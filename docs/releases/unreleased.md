@@ -117,3 +117,11 @@
 - 예제 `mortgage.cy`의 `ask_field` · `ask_mode`를 `fn ask(prompt str, parse Func[fn(str) -> ?%T]) -> !?T` 하나로 합쳤다.
 - 매뉴얼 Closures 절을 새로 썼고 Function union types의 `sort` 예, `spawn` · `fiber:` 문단을 고쳤다. 결정
   `docs/decisions/project_closure_copy_capture.md`.
+
+## 예제 `change.cy` (2026-11-27)
+
+- 예제: 값과 낸 돈으로 거스름돈과 그것을 이루는 지폐 · 동전(100달러 ~ 1센트)을 큰 것부터 찍는다(`12.34 20` → `Change: 7.66`,
+  5달러 1장, 1달러 2장, 쿼터 2개, 다임 1개, 니켈 1개, 페니 1개). 인자 둘, 터미널의 프롬프트 둘, 파이프의 두 줄로 받는다. 값은 0도 되고,
+  낸 돈이 모자라거나 소수 셋째 자리가 있으면 이유를 말하고 끝난다. 지폐 · 동전 표는 `const Pieces = [10]Piece{...}`. 언어 변경 없음.
+- 남은 마찰: 소수 자릿수를 문자열 그대로 셀 방법이 없어 `float.parse` 뒤 `x * 100`과 그 반올림의 차이로 셋째 자리를 가려낸다
+  (한도 100만에서 오차는 1e-5 아래라 충분하다). 십진 고정소수 파싱(`decimal` 류)을 넣을지는 사용자 결정으로 남긴다.

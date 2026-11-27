@@ -131,6 +131,10 @@
   `owned: u32`로 나눴다(`vm.h`, `heap_value` · `core.freePinnedClosure`의 release). `spawn`에 클로저는 새 오류 문구. 예제 `mortgage.cy`는
   `ask(prompt, parse Func[fn(str) -> ?%T])` 하나로. 결정 `project_closure_copy_capture.md`, 매뉴얼 Closures 절. `map` · `filter`는
   사용자 결정으로 남김. tars-agent TODO 59행(안내 170행을 다음 빌드에서 고칠 것).
+- 2026-11-27(사용자: "Continue from the handoff."): 예제 `examples/change.cy`(Change Return Program, 값 · 낸 돈 → 거스름돈과
+  100달러 ~ 1센트 지폐 · 동전, `const Pieces = [10]Piece{...}`). 언어 변경 없음. 남은 마찰: 소수 셋째 자리를 `x * 100`과 반올림의
+  차이로 가려낸다(십진 파싱을 넣을지는 사용자 결정). `cyber fmt <파일>`은 제자리로 고쳐 쓰고 구조체 리터럴을 `name = 'x'`로 바꿔
+  예제의 `name='x'` 꼴과 다르다(예제는 되돌림). 다음 예제는 Binary to Decimal and Back Converter.
 
 ## 현재 브랜치
 
@@ -500,7 +504,7 @@
 0. 0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`). `unreleased.md`에는 넘침 · Fibonacci · 다중 대입 셋. cyber.nvim
    `30c59ed`(문법 동기화, SOURCE는 `4159f8b7`)와 tars-agent `bfac57a`(TODO 59행)는 push하지 않았다. 예제를 만들 때는 걸리는 곳을 우회하지
    말고 언어 쪽을 고친다(메모리 `feedback-examples-drive-language-fixes`). 다중 대입의 다음 후보: 튜플 분해(`q, r := divmod(...)`).
-   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator 순으로 왔다(karan/Projects Numbers 목록 순, 다음은 Change Return Program). 소인수분해에서 본 남은 마찰: 사용자 타입이
+   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program 순으로 왔다(karan/Projects Numbers 목록 순, 다음은 Binary to Decimal and Back Converter). 소인수분해에서 본 남은 마찰: 사용자 타입이
    `str(x)` · `join`에서 자기 글꼴을 정할 수 없다(`Factor` 대신 텍스트 함수를 썼다, Display 류 trait은 언어 결정이라 묻는다), 슬라이스
    `map`이 없다(값 캡처가 들어가 걸림돌은 풀렸다, 넣을지는 사용자 결정). `int_fmt_bad_sep_panic.cy`의 trace는 `core:739:12`를 담아 `core.cy` 앞부분이 바뀌면 줄 번호를 고친다.
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,

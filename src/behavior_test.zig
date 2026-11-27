@@ -1188,6 +1188,7 @@ test "Compile." {
     try compileCase("../examples/next_prime.cy");
     try compileCase("../examples/tile_cost.cy");
     try compileCase("../examples/mortgage.cy");
+    try compileCase("../examples/change.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

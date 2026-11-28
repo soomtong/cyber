@@ -148,6 +148,9 @@ type IsoWeek:
 #[bind]
 -fn mono_ns_() -> int
 
+#[bind]
+-fn sleep_ns_(ns int)
+
 -fn floor_div(a int, b int) -> int:
     q := a / b
     if a % b != 0 and (a < 0) != (b < 0):
@@ -443,6 +446,23 @@ fn now() -> Time:
 fn monotonic() -> Duration:
     ns := mono_ns_()
     return {sec=floor_div(ns, NsPerSec), nsec=floor_mod(ns, NsPerSec)}
+
+--| Pauses the current thread for `d`, measured by the monotonic clock. A negative or zero `d` returns at once.
+--| The host can stop the VM while it waits (`cl_vm_interrupt`).
+fn sleep(d Duration):
+    end := monotonic() + d
+    while:
+        left := end - monotonic()
+        if left.sec < 0 or (left.sec == 0 and left.nsec == 0):
+            return
+        -- A slice at a time, so that the loop looks at the interrupt request of the host in between.
+        if left.sec > 0 or left.nsec > SleepSliceNs:
+            sleep_ns_(SleepSliceNs)
+        else:
+            sleep_ns_(left.nsec)
+
+-- The longest sleep between two looks at the interrupt request: 100 ms, the poll of `os.input`.
+-const SleepSliceNs = 100000000
 
 --| Returns the instant `sec` seconds after 1970-01-01T00:00:00Z, or before it when `sec` is negative.
 fn unix(sec int) -> !Time:
@@ -1540,6 +1560,122 @@ fn (&Date) format(fmt str) -> !str:
 -fn report(s &Scan, diag &&Diag):
     diag.msg = s.msg
     diag.pos = s.err_pos
+
+--| Parses a duration in the form that `format` writes: numbers with units, such as `1h30m`, `1.5h`, `-2m3.5s` or
+--| `300ms`. The units are `h`, `m`, `s`, `ms`, `us` (or `µs`) and `ns`. A number can have a fraction, a sign can
+--| come first, and `0` needs no unit. Digits of a fraction below a nanosecond are dropped.
+--| `error.Syntax` when the text has another shape, `error.Range` when the duration is out of range.
+fn parse_duration(s str) -> !Duration:
+    var diag Diag = {}
+    return parse_duration(s, &&diag)
+
+--| On failure, `diag` tells where and why.
+fn parse_duration(s str, diag &&Diag) -> !Duration:
+    diag.msg = ''
+    diag.pos = 0
+    sc := Scan{src=s}
+    return sc.duration() !else |err|:
+        report(&sc, diag)
+        return err
+
+-- A unit of `parse_duration`: its nanoseconds, its whole seconds (0 below a second) and the digits of a fraction of
+-- it that are above a nanosecond.
+-type DurUnit:
+    name   str
+    nanos  int
+    secs   int
+    places int
+
+-const DurUnits = [7]DurUnit{
+    {name='h', nanos=3600000000000, secs=3600, places=11},
+    {name='m', nanos=60000000000, secs=60, places=10},
+    {name='s', nanos=1000000000, secs=1, places=9},
+    {name='ms', nanos=1000000, secs=0, places=6},
+    {name='us', nanos=1000, secs=0, places=3},
+    {name='µs', nanos=1000, secs=0, places=3},
+    {name='ns', nanos=1, secs=0, places=0},
+}
+
+-fn (&&Scan) duration() -> !Duration:
+    neg := false
+    c := self.peek()
+    if !self.at_end() and (c == '-' or c == '+'):
+        neg = c == '-'
+        self.pos += 1
+    if self.at_end():
+        return self.expected('a duration such as `1h30m`')
+    if self.src[self.pos..] == '0':
+        self.pos += 1
+        return {sec=0, nsec=0}
+    sec, nsec := 0, 0
+    while !self.at_end():
+        start := self.pos
+        -- The whole part. Past 18 digits no unit is in range.
+        whole := 0
+        while !self.at_end() and str.is_ascii_digit(self.peek()):
+            if whole >= 100000000000000000:
+                self.fail(start, DurRangeMsg)
+                return error.Range
+            whole = whole * 10 + int(self.peek() - '0')
+            self.pos += 1
+        has_digits := self.pos > start
+        -- The fraction, kept as `frac / scale` of the unit once the unit is known.
+        frac_start := self.pos
+        if !self.at_end() and self.peek() == '.':
+            self.pos += 1
+            frac_start = self.pos
+            while !self.at_end() and str.is_ascii_digit(self.peek()):
+                self.pos += 1
+            has_digits = has_digits or self.pos > frac_start
+        frac_end := self.pos
+        if !has_digits:
+            return self.expected('a number')
+        unit := self.dur_unit()!
+        -- The whole part, then the fraction: its digits above a nanosecond, which is below one unit.
+        if unit.secs > 0:
+            if whole > MaxDurSec / unit.secs:
+                self.fail(start, DurRangeMsg)
+                return error.Range
+            sec += whole * unit.secs
+        else:
+            per_sec := NsPerSec / unit.nanos
+            sec += whole / per_sec
+            nsec += whole % per_sec * unit.nanos
+        frac, scale := 0, 1
+        for frac_start..frac_end |i|:
+            if i - frac_start == unit.places:
+                break
+            frac = frac * 10 + int(self.src[i] - '0')
+            scale *= 10
+        ns := frac * (unit.nanos / scale)
+        sec += ns / NsPerSec + (nsec + ns % NsPerSec) / NsPerSec
+        nsec = (nsec + ns % NsPerSec) % NsPerSec
+        if sec > MaxDurSec or (sec == MaxDurSec and nsec > 0):
+            self.fail(start, DurRangeMsg)
+            return error.Range
+    res := Duration{sec=sec, nsec=nsec}
+    if neg:
+        return -res
+    return res
+
+-const DurRangeMsg = 'A duration is at most 87649416h, the days from 0001-01-01 to 9999-12-31.'
+
+-- Reads the unit after a number.
+-fn (&&Scan) dur_unit() -> !DurUnit:
+    start := self.pos
+    while !self.at_end():
+        c := self.peek()
+        if !((c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or c >= 0x80):
+            break
+        self.pos += 1
+    name := self.src[start..self.pos]
+    for DurUnits |unit|:
+        if unit.name == name:
+            return unit
+    if name.len() == 0:
+        return self.expected('a unit (`h`, `m`, `s`, `ms`, `us` or `ns`)')
+    self.fail(start, 'Expected a unit (`h`, `m`, `s`, `ms`, `us` or `ns`), found `' + name + '`.')
+    return error.Syntax
 
 --| Parses an RFC 3339 timestamp such as `2026-11-15T10:22:03.5+09:00`. The text must have a UTC offset.
 --| A space can stand for the `T`, `,` for the `.`, and the offset can be `Z`, `+09:00`, `+0900` or `+09`.

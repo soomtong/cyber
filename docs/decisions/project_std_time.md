@@ -437,3 +437,25 @@ HANDOFF "알려진 한계"의 두 줄을 닫는다. `DateTime`에 순서 연산�
 
 `src/test/modules/time.cy`: 네 형식으로 2023-12-25부터 800일 왕복, 주 00 · 53 · ISO 53주의 경계, 오류 문구 아홉. scratchpad에서
 1999-12-20부터 4000일 × 여섯 형식 왕복도 했다.
+
+## `parse_duration` · `sleep` (2026-11-28)
+
+Alarm Clock 예제(`examples/alarm.cy`)가 계기다(사용자: "다음 예제 진행해 (Alarm Clock)"). `25m` · `1h30m`을 받으려 했는데
+`Duration.format()`의 역이 없었고, `os.sleep`은 나노초 `int`만 받아 `d.secs() * 1_000_000_000 + d.subsec_nanos()`를 손으로 썼다.
+
+비교: Go `time.ParseDuration`(`ns us µs ms s m h`, 소수, 부호, `0`만 단위 없이), Rust · Python · Zig · Nim 표준에는 기간 파싱이 없다
+(Rust는 `humantime` 크레이트). 잠들기는 Go `time.Sleep(d)`, Rust `thread::sleep(Duration)`, Zig `std.Io.sleep(io, d, clock)`,
+Python `time.sleep(secs)`, Nim `os.sleep(ms)`.
+
+결정:
+
+1. `time.parse_duration(s) -> !Duration`과 `(s, diag &&Diag)`. Go의 문법을 따른다: 단위 `h` `m` `s` `ms` `us` `µs` `ns`, 수마다
+   소수, 앞에 부호 하나, `0`은 단위 없이. `format()`이 쓰는 것(`1h2m3.5s`, `0.000002s`)을 모두 읽는다. 일(`d`)은 받지 않는다(Go와
+   같다, `format`도 쓰지 않는다). 공백은 받지 않는다.
+2. 오류는 모듈의 관례대로 `error.Syntax` · `error.Range`와 `Diag`. 범위는 `Duration`의 범위(87649416h)이고 Go의 290년보다 넓다.
+   나노초 아래 소수 자릿수는 버린다(Go도 버린다). 계산은 단위마다 정수로 하여 정확하다(소수 자릿수를 단위의 10의 거듭제곱까지만 본다).
+3. `time.sleep(d Duration)`: 단조 시계로 `d`만큼 잔다. 음수 · 0은 바로 돌아온다. 오류는 없다(`os.sleep`의 `!void`와 다르다,
+   잠들기는 실패할 일이 없다). 100 ms씩 잠드는 반복이라 호스트의 `cl_vm_interrupt`에 멈춘다(`os.input`의 poll과 같은 간격).
+   `os.sleep`은 그대로 둔다.
+4. `time`은 `os`를 쓰지 않는다. 임베딩의 모듈 허용 표에서 `time`만 연 스크립트가 `os`를 끌어오지 않도록 네이티브
+   `sleep_ns_`(`std.Io.sleep`)를 따로 둔다.

@@ -5578,6 +5578,14 @@ print((time.monotonic() - start).format())   --> 1.204s
 ```
 A `Duration` is made with `time.nanos(n)`, `micros`, `millis`, `seconds`, `minutes`, `hours` and `days` (24 hours). It adds, subtracts, negates, multiplies by an `int` and compares. A result out of the range of `Duration`, about 10000 years either way, panics with 'The duration is out of range.'. `d.secs()` and `d.millis()` return it as a whole number rounded toward zero, `d.to_float()` in seconds, and `d.format()` as text such as `1h2m3.5s`.
 
+`time.parse_duration(s)` reads that text back. It takes numbers with the units `h`, `m`, `s`, `ms`, `us` (or `µs`) and `ns`, each with an optional fraction, and an optional sign in front. `0` needs no unit. It returns `error.Syntax` for another shape and `error.Range` past the range of `Duration`, and `time.parse_duration(s, &&diag)` tells where and why. `time.sleep(d)` pauses the thread for `d` by the monotonic clock, and the host can stop the VM while it sleeps:
+```cy
+d := time.parse_duration('1h30m')!
+print(d == time.minutes(90))                    --> true
+print(time.parse_duration('2.5s')!.millis())    --> 2500
+time.sleep(time.millis(200))
+```
+
 A `Time` has no calendar fields. `t.utc()` and `t.to_offset(minutes)` return a `DateTime`, which has `year()`, `month()` (1 to 12), `day()`, `hour()`, `minute()`, `second()`, `nanosecond()`, `offset()`, `weekday()`, `day_of_year()` and `date()`. `dt.time()` returns the instant, and `time.unix(sec)`, `time.unix(sec, nsec)`, `time.unix_millis(ms)`, `t.unix()` and `t.unix_millis()` convert between a `Time` and Unix time. `dt.to_offset(m)` is the same instant at another offset, `dt.replace_offset(m)` the same date and time of day at another offset. `<`, `<=`, `>` and `>=` compare two `DateTime` values by their instants, and `a - b` is the `Duration` between them, whatever the offsets and the zones. `==` compares all the fields, as for any value, so two values of the same instant at different offsets are not `==`. Compare the instants with `time()`:
 ```cy
 a := time.parse('2026-11-15T10:22:03+09:00')!

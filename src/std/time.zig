@@ -25,6 +25,7 @@ const zErrFunc = cy.core.zErrFunc;
 const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "real_ns_", zErrFunc(realNs) },
     .{ "mono_ns_", zErrFunc(monoNs) },
+    .{ "sleep_ns_", zErrFunc(sleepNs) },
     .{ "tz_read_", zErrFunc(tzRead) },
     .{ "tz_local_", zErrFunc(tzLocal) },
     .{ "tz_local_data_", zErrFunc(tzLocalData) },
@@ -46,6 +47,15 @@ fn realNs(t: *cy.Thread) anyerror!C.Ret {
 fn monoNs(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     ret.* = clockNs(.awake);
+    return C.RetOk;
+}
+
+/// `fn sleep_ns_(ns int)`: sleeps `ns` nanoseconds of the monotonic clock. `time.sleep` calls it a slice at a time.
+fn sleepNs(t: *cy.Thread) anyerror!C.Ret {
+    const ns = t.param(i64);
+    if (ns > 0) {
+        std.Io.sleep(stdx.io(), .fromNanoseconds(ns), .awake) catch {};
+    }
     return C.RetOk;
 }
 

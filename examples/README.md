@@ -23,3 +23,4 @@ Notable examples will be listed here:
 - [change.cy](change.cy) - Works out the change for a purchase and the fewest US bills and coins that make it up, from a `const` table of pieces.
 - [binary.cy](binary.cy) - Converts whole numbers from binary to decimal and back with `int.parse(s, .bin)` and `n.fmt(.bin)`.
 - [units.cy](units.cy) - Converts a value between units of length, mass, volume, temperature and time from a `const` table, printed to 6 significant digits (`float.fmt({digits=6})`).
+- [alarm.cy](alarm.cy) - Rings after a while (`time.parse_duration('25m')`) or at a time of the day on the local clock, with a countdown at a terminal.

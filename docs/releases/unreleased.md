@@ -153,3 +153,17 @@
     '`!else` is written without a space: `res !else 0`. ...' 파싱 오류다. `?else`는 그대로.
 - 매뉴얼 "String formatting."의 `digits` 문단, 연산자 표의 `!else` 줄. 결정 `docs/decisions/project_float_places.md` 끝 절,
   `docs/decisions/project_bang_else_spacing.md`.
+
+## 예제 `alarm.cy`, `time.parse_duration`, `time.sleep` (2026-11-28)
+
+- 예제: 알람 시계. 기간(`10s`, `1h30m`)이 지나거나 지역 시각(`7:30`, `07:30:15`, 지났으면 내일)이 되면 울린다. 터미널에서는 한 줄을
+  다시 쓰며 남은 시간을 세고 벨(`\a`)을 울린다. 시간 뒤의 낱말이 울릴 때의 말이다(`25m Tea is ready.`). 지역 시간대를 모르면 시각은
+  거절하고 기간은 받는다. 기간은 0초부터 일주일까지.
+- 예제가 드러낸 빈틈 둘:
+  - `time.parse_duration(s)`와 `(s, &&diag)`: `Duration.format()`의 역. Go처럼 단위 `h` · `m` · `s` · `ms` · `us`(`µs`) · `ns`,
+    수마다 소수, 앞에 부호, `0`은 단위 없이. `error.Syntax`(`'Expected a unit (`h`, `m`, `s`, `ms`, `us` or `ns`), found `d`.'`) ·
+    `error.Range`.
+  - `time.sleep(d Duration)`: 단조 시계로 잠든다. 음수 · 0은 바로 돌아오고, 100 ms씩 잠들어 호스트의 `cl_vm_interrupt`에 멈춘다.
+    전에는 `os.sleep(d.secs() * 1_000_000_000 + d.subsec_nanos())`처럼 나노초로 바꿔야 했고 중단도 받지 않았다.
+- 남은 마찰: `if f() |x|:`는 `?T`만 받아 `!T`를 다룰 때 `try:` 블록을 썼다(`time.local()`이 실패하면 시각 없이 알린다).
+- 매뉴얼 time 절의 Duration 문단, 결정 `docs/decisions/project_std_time.md` 끝 절.

@@ -78,6 +78,50 @@ t.eq(to_print_string(&store), '{7}')
 pt := Point{x=1, y=2}
 t.eq(to_print_string(&pt), 'Point{x=1, y=2}')
 
+-- A `Display` type gives its own text to str(), print, interpolation and join, also in a record, an option, a
+-- slice, a reference, a borrow and a `Dyn`.
+type Frac:
+    with Display
+    num int
+    den int
+
+fn (&Frac) text() -> str:
+    return '%{self.num}/%{self.den}'
+
+type Mixed:
+    whole int
+    part  ?Frac
+
+-- A `text()` method alone does not change the text.
+type Plain:
+    x int
+
+fn (&Plain) text() -> str:
+    return 'plain'
+
+half := Frac{num=1, den=2}
+t.eq(str(half), '1/2')
+t.eq(to_print_string(half), '1/2')
+t.eq('%{half}!', '1/2!')
+t.eq(to_print_string([]Frac{half, {num=3, den=4}}), '{1/2, 3/4}')
+t.eq([]Frac{half, {num=3, den=4}}.join(' + '), '1/2 + 3/4')
+t.eq(to_print_string(Mixed{whole=1, part=half}), 'Mixed{whole=1, part=1/2}')
+var opt_half ?Frac = half
+t.eq(to_print_string(opt_half), '1/2')
+t.eq(to_print_string(&half), '1/2')
+t.eq(str(&half), '1/2')
+ref_half := ^Frac{num=1, den=3}
+t.eq(to_print_string(ref_half), '1/3')
+t.eq(str(ref_half), '1/3')
+t.eq([]^Frac{ref_half}.join(''), '1/3')
+var dyn_half ^Dyn[Display] = ^Frac{num=2, den=3}
+t.eq(to_print_string(dyn_half), '2/3')
+t.eq(str(dyn_half), '2/3')
+var dyn_borrow &Dyn[Display] = &half
+t.eq(to_print_string(dyn_borrow), '1/2')
+t.eq(to_print_string(Plain{x=1}), 'Plain{x=1}')
+t.eq(to_print_string(^Plain{x=1}), '^Plain')
+
 -- dump_str(), scalars render like print and strings keep their quotes.
 t.eq(dump_str(123), '123')
 t.eq(dump_str('abc'), "'abc'")

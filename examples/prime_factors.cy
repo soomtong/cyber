@@ -14,8 +14,15 @@ fn grouped(n int) -> str:
 
 -- A prime that divides a number `power` times.
 type Factor:
+    with Display
     prime int
     power int
+
+-- `5`, or `2^3` for a power above 1.
+fn (&Factor) text() -> str:
+    if self.power == 1:
+        return '%{self.prime}'
+    return '%{self.prime}^%{self.power}'
 
 -- The prime factors of `n`, smallest first, by trial division. Each prime is divided out as often as it goes, so a
 -- later divisor that divides what is left is a prime. Above the square root of the rest, only the rest itself can.
@@ -34,13 +41,6 @@ fn prime_factors(n int) -> []Factor:
     if rest > 1:
         factors += Factor{prime=rest, power=1}
     return factors
-
--- `factors` as a product of powers: 2^3 × 3^2 × 5.
-fn product_text(factors []Factor) -> str:
-    var terms []str = {}
-    for factors |f|:
-        terms += if (f.power == 1) '%{f.prime}' else '%{f.prime}^%{f.power}'
-    return terms.join(' × ')
 
 -- The number in `text`, or `none` after saying what is wrong with it.
 fn parse_number(text str) -> ?int:
@@ -70,4 +70,4 @@ fn main() -> !void:
     else factors.len() == 1 and factors[0].power == 1:
         print('%{n} is prime.')
     else:
-        print('%{n} = %{product_text(factors)}')
+        print('%{n} = %{factors.join(' × ')}')

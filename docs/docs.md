@@ -885,6 +885,23 @@ print('%{[]Point{Point{x=1, y=2}}}') --> {Point{x=1, y=2}}
 ```
 A reference prints its type name (`^Point`) and a `Ptr` prints its address.
 
+A type that implements the `Display` trait gives its own text in place of the record form. `str(x)`, `print`, `%{}` and `join` call its `text()` method, also for the value in a record, an option, a slice, a reference (`^Point`), a borrow and a `Dyn[Display]`. The type declares `with Display`; a `text()` method alone does not change the text. The REPL still shows the fields:
+```cy
+type Frac:
+    with Display
+    num int
+    den int
+
+fn (&Frac) text() -> str:
+    return '%{self.num}/%{self.den}'
+
+half := Frac{num=1, den=2}
+print(half)                         --> 1/2
+print('%{half} cup')                --> 1/2 cup
+print([]Frac{half, {num=3, den=4}}) --> {1/2, 3/4}
+print(str(^Frac{num=1, den=3}))     --> 1/3
+```
+
 `Map` and `Array` can not be passed by value, so pass a borrow. A borrowed `Map` renders its entries, a borrowed `Array` or `ArrayStore` its elements, and any other borrow the value it borrows:
 ```cy
 m := Map[str, int]{a=1}

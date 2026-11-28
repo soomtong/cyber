@@ -205,7 +205,7 @@
   `1e-3+2E+2i` 꼴로 받고(`3+4i 1-2i` → `a * b = 11.0-2.0i`, `a / b = -1.0+2.0i`), 0의 역수는 `none`이다. 인자가 없으면 예 셋.
   언어 변경 없음.
 - 남은 마찰(두 번째): 사용자 타입이 `str(x)` · `print` · `%{}`에서 자기 글꼴을 정할 수 없어 `text()` 메서드를 불렀다(소인수분해의
-  `Factor`와 같다). 옵션을 식 안에서 풀 길(계획된 `?.`, `if` 식의 캡처)이 없어 `?Complex`를 글로 바꾸는 함수를 따로 두었다.
+  `Factor`와 같다). 아래 "`Display` trait" 절에서 풀었다. 옵션을 식 안에서 풀 길(계획된 `?.`, `if` 식의 캡처)이 없어 `?Complex`를 글로 바꾸는 함수를 따로 두었다.
 
 ## 예제 `happy.cy` (2026-11-28)
 
@@ -221,3 +221,11 @@
   `0xff`는 U+0080 ~ U+00FF(Go의 `string(rune(b))`, Rust의 `char::from(u8)`). 바이트 슬라이스는 `{H, i}`로 찍힌다.
 - 옮기기: 16진수가 필요하면 `b.fmt()`, 숫자는 `b.fmt(.dec)`. `r16` · `r32` · `r64`는 그대로 16진수다.
 - 매뉴얼 "String indexing." 절, 결정 `docs/decisions/project_str_byte.md`.
+
+## `Display` trait (2026-11-28)
+
+- 사용자 타입이 `with Display`와 `fn (&T) text() -> str`로 자기 글꼴을 정한다. `str(x)` · `print` · `%{}` · `join`이 `text()`를
+  부르고, 레코드 필드 · 옵션 · 슬라이스 원소 · `^T` · `&T` · `Dyn[Display]` 안에서도 따른다(`print(Frac{num=1, den=2})` → `1/2`).
+  `with` 없이 `text()`만 있는 타입은 전처럼 `Frac{num=1, den=2}`이고, REPL 결과와 `dump`는 필드를 보인다.
+- 예제 `prime_factors.cy`(`factors.join(' × ')`)와 `complex.cy`(`'a = %{a}'`)가 따로 둔 글꼴 함수를 덜었다.
+- 매뉴얼 "String interpolation." 절, 결정 `docs/decisions/project_display_trait.md`.

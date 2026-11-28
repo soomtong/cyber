@@ -8,6 +8,7 @@ use os
 use math
 
 type Complex:
+    with Display
     re float
     im float
 
@@ -64,7 +65,7 @@ fn num_text(x float) -> str:
     return x.fmt({digits=6})
 
 -- `3.0+4.0i`, `3.0-4.0i`, `-i`, `2.5`, `0.0`.
-fn (Complex) text() -> str:
+fn (&Complex) text() -> str:
     if self.im == 0.0:
         return num_text(self.re)
     im := switch self.im:
@@ -111,20 +112,21 @@ fn parse_complex(text str) -> ?Complex:
             return none
     return Complex{re=re, im=im}
 
+-- A result that is `none` (the inverse of 0) says why.
 fn or_none(c ?Complex) -> str:
     if c |v|:
-        return v.text()
+        return str(v)
     return 'none: 0 has no inverse'
 
 fn show(a Complex, b Complex):
-    print('a = %{a.text()}, b = %{b.text()}')
-    print('  a + b = %{add(a, b).text()}')
-    print('  a * b = %{mul(a, b).text()}')
-    print('     -a = %{neg(a).text()}')
+    print('a = %{a}, b = %{b}')
+    print('  a + b = %{add(a, b)}')
+    print('  a * b = %{mul(a, b)}')
+    print('     -a = %{neg(a)}')
     print('    1/a = %{or_none(inv(a))}')
-    print('  a - b = %{sub(a, b).text()}   (a + -b)')
+    print('  a - b = %{sub(a, b)}   (a + -b)')
     print('  a / b = %{or_none(div(a, b))}   (a * 1/b)')
-    print('    |a| = %{num_text(a.abs())}, arg a = %{num_text(a.arg())}°, conj a = %{a.conj().text()}')
+    print('    |a| = %{num_text(a.abs())}, arg a = %{num_text(a.arg())}°, conj a = %{a.conj()}')
     -- The operators give the same numbers as the functions.
     agree := a + b == add(a, b) and a - b == sub(a, b) and a * b == mul(a, b) and -a == neg(a)
     print('  The operators %{if (agree) 'agree' else 'differ'}.')

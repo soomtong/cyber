@@ -5,7 +5,7 @@ _ = int(x)
 --panic: The float is NaN or out of the range of `int`.
 --
 --[trace]
---core:547:17 Int.@init:
+--core:565:17 Int.@init:
 --        i_64 := @floatToInt(float, x)
 --                ^
 --@MainPath():2:5 main:

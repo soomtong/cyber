@@ -242,6 +242,8 @@ fn to_print_string(x %T) -> str:
         return str(x)
     #else T == str:
         return x
+    #else type.implements(T, Display):
+        return x.text()
     #else type.is_instance_of(T, Slice):
         parts := []str{}
         for x |elem|:
@@ -300,6 +302,22 @@ fn to_print_string(x %T) -> str:
             #case .func |func|:
                 #if func.kind == .ptr:
                     return '@' + (as[r64] x).fmt()
+                #else:
+                    return type.name(T)
+            #case .ref |info|:
+                -- A reference is not followed (it can be part of a cycle), unless the type gives its own text.
+                #if type.implements(info.child, Display):
+                    return x.text()
+                #else:
+                    return type.name(T)
+            #case .ref_trait |info|:
+                #if info.child == Display:
+                    return x.text()
+                #else:
+                    return type.name(T)
+            #case .borrow_trait |info|:
+                #if info.child == Display:
+                    return x.text()
                 #else:
                     return type.name(T)
             #else:
@@ -1008,6 +1026,23 @@ fn Copyable :: @predicate(T type) -> bool:
 --| Describes a type that forbids implicit copying disregarding whether the type is implicitly `Copyable`.
 #[bind]
 type NoCopy trait
+
+--| A type that gives its own text to `str(x)`, `print`, `%{x}` and `join`, in place of the record form
+--| `Point{x=1, y=2}`. It is declared with `with Display`; a `text()` method alone does not change the text.
+--| The REPL still shows the fields.
+--| ```cy
+--| type Point:
+--|     with Display
+--|     x int
+--|     y int
+--|
+--| fn (&Point) text() -> str:
+--|     return '(%{self.x}, %{self.y})'
+--|
+--| print(Point{x=1, y=2})     --> (1, 2)
+--| ```
+type Display trait:
+    fn text() -> str
 
 type ExDefaultInner[T Any]:
     child T
@@ -3846,10 +3881,33 @@ fn str :: @init(x %T) -> str:
         return 'error.' + x.sym().name()
     #else T == symbol:
         return 'symbol.' + x.name()
+    #else type.implements(T, Display):
+        return x.text()
     #else type.implements(T, AsSpan[byte]):
         return str(x[..])
     #else:
-        meta.error('Unsupported conversion to `str`: ' + type.name(T))
+        -- A reference, a borrow or a `Dyn` of a `Display` type gives the text of the value.
+        #if str_through_display(T):
+            return x.text()
+        #else:
+            meta.error('Unsupported conversion to `str`: ' + type.name(T))
+
+-- Whether `T` is a reference, a borrow or a `Dyn` of a `Display` type, which `str(x)` gives the text of.
+-fn str_through_display(%T type) -> bool:
+    #switch type.info(T):
+        #case .ref |info|:
+            return type.implements(info.child, Display)
+        #case .borrow |info|:
+            return type.implements(info.child, Display)
+        #case .ref_trait |info|:
+            #if info.child == Display:
+                return true
+        #case .borrow_trait |info|:
+            #if info.child == Display:
+                return true
+        #else:
+            pass
+    return false
 
 --| Converts a rune to a string. Panics for a negative number, a number beyond 0x10FFFF and a surrogate.
 #[bind]

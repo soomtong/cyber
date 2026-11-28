@@ -160,7 +160,7 @@ const CharAdvance = struct {
 };
 
 /// Reports the first escape sequence in `lit` that `unescapeSeq` does not take.
-fn reportEscapeError(c: *cy.Chunk, lit: []const u8, node: *ast.Node) anyerror {
+pub fn reportEscapeError(c: *cy.Chunk, lit: []const u8, node: *ast.Node) anyerror {
     var i: usize = 0;
     while (std.mem.findScalarPos(u8, lit, i, '\\')) |pos| {
         const seq = lit[pos + 1 ..];

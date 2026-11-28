@@ -754,6 +754,8 @@ line %{title}
 ```
 A single line literal can not contain a line break. Write `\n` for one, or use a multi-line literal.
 
+A string constant (`const Help = """..."""`) takes any of these literals and reads the escape sequences as a runtime string does.
+
 A string literal can hold at most 65535 bytes. Each literal piece of an interpolated string counts on its own. A longer literal is a compile error; split the text into several literals and join them at runtime.
 
 ### Escape sequences.
@@ -2141,6 +2143,16 @@ s = Shape.line(20)
 A choice without a payload is initialized like an enum case:
 ```cy
 s = Shape.point
+```
+
+When the type is known from the target, the type name can be left out, for a case with a payload as for one without. A `?Shape` target looks in `Shape`, and an argument of an overloaded function tries the overloads whose parameter type has the case:
+```cy
+fn make(n int) -> ?Shape:
+    if n == 0:
+        return .point
+    return .line(n)
+
+shapes := []Shape{.line(20), .point}
 ```
 
 ### Choice `switch`.

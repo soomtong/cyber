@@ -1574,13 +1574,19 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             }
         },
         .sq_string_lit => {
-            // TODO: Escape.
             const str = node.cast(.sq_string_lit).asString();
             return evalStringLiteral(c, str, opt_target, node);
         },
         .string_lit => {
-            // TODO: Escape.
             const str = node.cast(.string_lit).asString();
+            return evalStringLiteral(c, str, opt_target, node);
+        },
+        .string_multi_lit => {
+            const str = node.cast(.string_multi_lit).asStringMulti();
+            return evalStringLiteral(c, str, opt_target, node);
+        },
+        .sq_string_multi_lit => {
+            const str = node.cast(.sq_string_multi_lit).asStringMulti();
             return evalStringLiteral(c, str, opt_target, node);
         },
         .raw_string_lit => {
@@ -2638,9 +2644,14 @@ fn evalStringLiteral(c: *cy.Chunk, str: []const u8, opt_target: ?*cy.Type, node:
         }
     }
 
+    // Escapes are read as in a runtime string: `const Tab = '\t'` is one byte.
+    const raw = c.unescapeString(str) catch |err| {
+        if (err == error.InvalidEscapeSeq) return sema_lit.reportEscapeError(c, str, node);
+        return err;
+    };
     return Expr.initValue(.{
         .type = c.sema.eval_str_t,
-        .value = try c.heap.init_eval_str(str),
+        .value = try c.heap.init_eval_str(raw),
     });
 }
 

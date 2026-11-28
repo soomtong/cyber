@@ -255,3 +255,16 @@
   (`Heads: 11 (55.0%)`, `Longest run: 5 tails`). 60번 넘게 던지면 앞 60개만 보인다. 난수는 `math.random()`이다. 시드를 줄 수 없어
   결과를 되풀이할 수 없다(`rand` 모듈은 시드가 필요한 예제가 나올 때 설계한다, 사용자 결정).
 - 매뉴얼 "Traits." 절, 결정 `docs/decisions/project_enum_traits.md`.
+
+## 예제 `limit.cy`, `.case(payload)` 추론, `const` 문자열, span `join` (2026-11-28)
+
+- 예제: f(x)를 `peg` 문법으로 읽어(`+ - * / ^`, 괄호, `x` · `pi` · `e`, `sin` · `sqrt` 등 14개 함수) x가 수 또는 `inf` · `-inf`로 갈
+  때의 극한을 구한다. 양쪽에서 10^-k(무한대는 10^k)씩 다가간 값 세 개의 차이 비율로 꼬리를 외삽한다(`sin(x)/x` → `1.0`,
+  `(1 + 1/x)^x` → `2.7183`, `1/x` at 0 → `none: -inf from the left, inf from the right`, `sin(1/x)` → `not settling`).
+- 고친 것(언어): 대상 타입이 있으면 `.circle(2.0)`처럼 payload 있는 케이스 · 타입 함수도 줄여 쓴다(`return .value(x)`,
+  `[]Shape{.circle(1.0), .empty}`, 오버로드 인자). 없는 이름은 '`Shape` has no case or function `square`.'. 결정
+  `docs/decisions/project_dot_case_call.md`.
+- 고친 것: `const`에 여러 줄 문자열(`"""..."""`, `'''...'''`)을 쓰면 'Unsupported compile-time expression'이었고, `const`
+  문자열은 이스케이프를 풀지 않았다(`const Tab = 'a\tb'`의 길이가 4). 이제 런타임 문자열과 같다. 잘못된 이스케이프는 같은 오류다.
+- 더한 것: span `[&]T`의 `join`(고정 배열은 `Words[..].join(', ')`). 슬라이스의 `join`은 이를 부른다.
+- 매뉴얼 "Initialize choice." · "String literal." 절.

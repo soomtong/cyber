@@ -1191,6 +1191,15 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                 }
             },
         }
+    } else if (call.callee.type() == .dot_lit and opt_target != null) {
+        // `.circle(2.0)` and `return .value(x)` find the case or function in the target type, as `.empty` does.
+        // `?Shape` looks in `Shape`.
+        const target_t = if (opt_target.?.kind() == .option) opt_target.?.cast(.option).child_t else opt_target.?;
+        const name = call.callee.cast(.dot_lit).as_dot_infer_name();
+        if (try c.getResolvedSym(&target_t.sym().head, name, call.callee)) |sym| {
+            return callSym(c, sym, call.callee, call.args.slice(), false, node);
+        }
+        return c.reportErrorFmt("`{}` has no case or function `{}`.", &.{v(target_t.name()), v(name)}, call.callee);
     } else {
         const calleeRes = try c.semaExprSkipSym(call.callee, .{});
         if (calleeRes.resType == .sym) {

@@ -298,6 +298,7 @@
         {"name": "vec", "recv": "Span[]", "sig": "vec(idx int, size int) -> &[size]T"},
         {"name": "==", "recv": "&Span[]", "sig": "==(o Self) -> bool"},
         {"name": "contains", "recv": "&Span[]", "sig": "contains(needle T) -> bool"},
+        {"name": "join", "recv": "&Span[]", "sig": "join(sep str) -> str", "doc": "Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`."},
         {"name": "index", "recv": "&Span[]", "sig": "index(needle T) -> ?int"},
         {"name": "iterator", "recv": "&Span[]", "sig": "iterator() -> int"},
         {"name": "len", "recv": "&Span[]", "sig": "len() -> int"},

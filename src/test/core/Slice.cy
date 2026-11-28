@@ -282,4 +282,11 @@ rv_empty := []int{}
 rv_empty.reverse()
 t.eq(rv_empty.len(), 0)
 
+-- join() of a span and of a fixed array through a span.
+const Words = [_]str{'a', 'b', 'c'}
+t.eq('a, b, c', Words[..].join(', '))
+join_xs := []int{4, 5, 6}
+t.eq('5+6', join_xs[1..].join('+'))
+t.eq('', join_xs[0..0].join('+'))
+
 --cytest: pass

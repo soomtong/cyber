@@ -1410,6 +1410,17 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
             // }
         },
         .callExpr => {
+            const call = node.cast(.callExpr);
+            if (call.callee.type() == .dot_lit and cstr.return_infer_error) {
+                // The argument of an overload whose parameter type has no such case or function: the call tries
+                // the next one, as for `.case` without a call.
+                const opt_target = cstr.target_t orelse return sema.ExprResult.initInferError(error.DotLitTarget);
+                const target_t = if (opt_target.kind() == .option) opt_target.cast(.option).child_t else opt_target;
+                const name = call.callee.cast(.dot_lit).as_dot_infer_name();
+                if ((try c.getResolvedSym(&target_t.sym().head, name, call.callee)) == null) {
+                    return sema.ExprResult.initInferError(error.DotLitTarget);
+                }
+            }
             const res = try c.semaCallExpr(node, cstr.target_t);
             if (res.resType == .ct_value) {
                 const ct_value = res.data.ct_value;

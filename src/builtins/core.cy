@@ -1677,16 +1677,7 @@ fn (&Slice[]) iterator() -> int:
 
 --| Returns a new string that joins the elements with `separator`.
 fn (&Slice[]) join(sep str) -> str:
-    if self._len == 0:
-        return ''
-    -- The result is built as bytes. Appending to a `str` copies it each time.
-    out := []byte{}
-    for 0..self._len |i|:
-        if i > 0:
-            out += sep.span()
-        elem := str(self.ptr[i])
-        out += elem.span()
-    return str(out)
+    return self.span().join(sep)
 
 fn (&Slice[]) last() -> T:
     return self[self._len-1]
@@ -1884,6 +1875,20 @@ fn (&Span[]) `==`(o Self) -> bool:
 
 fn (&Span[]) contains(needle T) -> bool:
     return self.index(needle) != none
+
+--| Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`.
+fn (&Span[]) join(sep str) -> str:
+    if self.length == 0:
+        return ''
+    ptr := as[Ptr[T]] self.base
+    -- The result is built as bytes. Appending to a `str` copies it each time.
+    out := []byte{}
+    for 0..self.length |i|:
+        if i > 0:
+            out += sep.span()
+        elem := str(ptr[i])
+        out += elem.span()
+    return str(out)
 
 fn (&Span[]) index(needle T) -> ?int:
     return (as[Ptr[T]] self.base)[0..self.length].index(needle)

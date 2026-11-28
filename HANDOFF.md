@@ -154,7 +154,8 @@
   언어 결정이라 묻는다). tars-agent TODO(`2a0849b`). 다음 예제는 karan Numbers 목록에서 Alarm Clock 다음(Distance Between Two Cities).
 - 2026-11-28(사용자 질문 "Zig의 if (res) |x| else |err|처럼 !T도 받는 경우가 많을까?"): 권고 "지금은 넣지 않음". 저장소의 `!else`
   블록 91개가 거의 다 빠져나가는 guard이고 두 갈래가 이어지는 꼴은 `alarm.cy`의 `try:` 하나. 두세 번 더 나오면 다시 보고, 그 전 대안은
-  Rust의 `res.ok()` 꼴 메서드. 사용자는 이어서 다음 예제를 지시했다(명시적 승인 없음, 미결로 둔다).
+  Rust의 `res.ok()` 꼴 메서드. 사용자 결정(2026-11-28): "!T if 언랩은 하지 않도록 하자. 더 필요해지는 케이스가 나오면 다시
+  검토". 결정 `project_result_if_unwrap.md`. 두 갈래가 이어지는 꼴을 만나면 그 문서에 사례를 더한다.
 - 2026-11-28(사용자: "다음 예제 진행해 (Distance Between Two Cities)"): 예제 `examples/distance.cy`(도시 32곳 또는 좌표, haversine,
   방위각 · 8방위, km · mi · nmi). 드러낸 빈틈: `math.deg_to_rad`가 `f32`만 받음 → `%T` 제네릭, `rad_to_deg` 추가(결정
   `project_math_angles.md`). 다음 예제는 karan Numbers 목록에서 Distance 다음(Credit Card Validator).

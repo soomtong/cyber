@@ -114,6 +114,14 @@ if meta.is_vm_target():
     t.eq(16.fmt(.hex, {pad='0', width=4}), '0010')
     t.eq(0xdeadbeef.fmt(.hex, {sep='_'}), 'dead_beef')
     t.eq(0b10110.fmt(.bin, {sep='_'}), '1_0110')
+    -- A negative number is a `-` and the digits of its magnitude in every base, at every width. `ufmt` gives the bits.
+    t.eq((-5).fmt(.bin), '-101')
+    t.eq((-255).fmt(.hex), '-ff')
+    t.eq((-8).fmt(.oct), '-10')
+    t.eq(i8(-5).fmt(.bin), '-101')
+    t.eq(int.min.fmt(.hex), '-8000000000000000')
+    t.eq((-255).fmt(.hex, {pad='0', width=6}), '-000ff')
+    t.eq((-5).ufmt(.bin), '0b' + '1'.repeat(61) + '011')
 
 -- fmt() with a separator: groups of 3 in decimal, the sign in front.
 t.eq(1_000_000_000_000.fmt(.dec, {sep=','}), '1,000,000,000,000')
@@ -178,6 +186,36 @@ t.eq(99, i8.parse('1000') !else 99)
 t.eq(-2147483648, i32.parse('-2147483648') !else 99)
 t.eq(99, i32.parse('2147483648') !else 99)
 t.eq(0, int('99999999999999999999'))
+
+-- parse() in a base. Hex digits in either case, no prefix or separator.
+t.eq(11, int.parse('1011', .bin) !else 99)
+t.eq(-5, int.parse('-101', .bin) !else 99)
+t.eq(3, int.parse('+11', .bin) !else 99)
+t.eq(-511, int.parse('-777', .oct) !else 99)
+t.eq(42, int.parse('42', .dec) !else 99)
+t.eq(0xdeadbeef, int.parse('DeadBeef', .hex) !else 99)
+t.eq(int.max, int.parse('7fffffffffffffff', .hex) !else 99)
+t.eq(int.min, int.parse('-8000000000000000', .hex) !else 99)
+t.eq(-128, i8.parse('-10000000', .bin) !else 99)
+fn parse_base_err(s str, format NumberFormat) -> error:
+    v := int.parse(s, format) !else |err|:
+        return err
+    t.eq(0, v)
+    return error.None
+t.eq(error.InvalidCharacter, parse_base_err('102', .bin))
+t.eq(error.InvalidCharacter, parse_base_err('8', .oct))
+t.eq(error.InvalidCharacter, parse_base_err('g', .hex))
+t.eq(error.InvalidCharacter, parse_base_err('0b11', .bin))
+t.eq(error.InvalidCharacter, parse_base_err('0x1f', .hex))
+t.eq(error.InvalidCharacter, parse_base_err('1_0', .bin))
+t.eq(error.InvalidCharacter, parse_base_err('-', .hex))
+t.eq(error.Overflow, parse_base_err('8000000000000000', .hex))
+t.eq(error.Overflow, parse_base_err('1' + '0'.repeat(63), .bin))
+t.eq(99, i8.parse('10000000', .bin) !else 99)
+-- What `fmt` writes, `parse` reads back.
+for {int.min, -255, -1, 0, 1, 122, int.max} |n|:
+    for {NumberFormat.bin, .oct, .dec, .hex} |format|:
+        t.eq(n, int.parse(n.fmt(format), format) !else 99)
 t.eq(-7, int('-7'))
 t.eq(0, int(''))
 t.eq(0, int('abc'))

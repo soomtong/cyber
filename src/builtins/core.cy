@@ -586,7 +586,21 @@ fn Int[] :: unsigned(x %T) -> Self:
             #else:
                 meta.error('Unsupported: ' + type.name(T))
 
+--| Parses decimal digits with an optional `-` or `+` in front. Gives `error.InvalidCharacter` or `error.Overflow`.
 fn Int[] :: parse(s str) -> !Self:
+    return Self.parse(s, .dec)
+
+--| Parses digits in the base of `format`, with an optional `-` or `+` in front: `int.parse('-101', .bin)` is `-5`.
+--| Hex digits can be in either case. A prefix (`0b`, `0o`, `0x`) and digit separators are not digits, so the string
+--| reads back what `fmt(format)` writes. Gives `error.InvalidCharacter` or `error.Overflow`. `.ch` panics.
+fn Int[] :: parse(s str, format NumberFormat) -> !Self:
+    base := 10
+    switch format:
+        case .bin: base = 2
+        case .oct: base = 8
+        case .dec: base = 10
+        case .hex: base = 16
+        case .ch: panic('`.ch` is not a base to parse digits in.')
     slen := s.len()
     start := 0
     neg := false
@@ -599,17 +613,18 @@ fn Int[] :: parse(s str) -> !Self:
     if start == slen:
         return error.InvalidCharacter
 
-    -- Accumulates as a negative number so that `Self.min` fits. Checks every digit before overflow.
+    -- Checks every digit before overflow.
     for start..slen |i|:
-        if !str.is_ascii_digit(s[i]):
+        if digit_value(s[i]) >= base:
             return error.InvalidCharacter
-    lim := Self.min / 10
+    -- Accumulates as a negative number so that `Self.min` fits.
+    lim := Self.min / Self(base)
     res := Self(0)
     for start..slen |i|:
-        d := Self(s[i] - '0')
+        d := Self(digit_value(s[i]))
         if res < lim:
             return error.Overflow
-        res = res * 10
+        res = res * Self(base)
         if res < Self.min + d:
             return error.Overflow
         res = res - d
@@ -619,6 +634,16 @@ fn Int[] :: parse(s str) -> !Self:
         return error.Overflow
     pos := -res
     return pos
+
+-- The value of an ASCII digit in bases up to 16, or 16 for a byte that is not one.
+fn digit_value(b byte) -> int:
+    if b >= '0' and b <= '9':
+        return int(b - '0')
+    if b >= 'a' and b <= 'f':
+        return int(b - 'a') + 10
+    if b >= 'A' and b <= 'F':
+        return int(b - 'A') + 10
+    return 16
 
 #[reserve] fn (Int[]) `~`() -> Self
 #[reserve] fn (Int[]) `-`() -> Self

@@ -621,6 +621,12 @@ b := int(a)
 ```cy
 n := int.parse('42') !else 0
 ```
+`int.parse(s, format)` reads the digits in the base of a `NumberFormat` (`.bin`, `.oct`, `.dec`, `.hex`), with an optional `-` or `+` in front. Hex digits can be in either case. A prefix like `0b` and digit separators are not digits, so it reads back what `fmt(format)` writes. `.ch` panics:
+```cy
+print(int.parse('1011', .bin)!)     --> 11
+print(int.parse('-ff', .hex)!)      --> -255
+print(int.parse('0b11', .bin) !else -1)  --> -1
+```
 
 Integer types can perform [arithmetic](#arithmetic-operators), [bitwise](#bitwise-operators), and [comparison](#comparison-operators) operations.
 
@@ -916,6 +922,8 @@ Values that can be formatted into a string typically have a `fmt` method:
 x := 123
 print(x.fmt(.hex))  --> 7b
 ```
+
+A negative integer is a `-` and the digits of its magnitude in every base, at every width: `(-5).fmt(.bin)` is `-101`, also for an `i8`. `ufmt` writes the two's complement bits as an unsigned number: `(-5).ufmt(.hex)` is `0xfffffffffffffffb`.
 
 An integer also takes a `NumberFormatConfig` with a minimum `width`, the `pad` rune and a digit separator `sep`. The separator goes between groups of 3 digits in decimal and 4 in the other bases. The width counts the separators and the sign, and a `0` pad goes after the sign:
 ```cy

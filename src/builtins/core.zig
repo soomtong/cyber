@@ -2869,13 +2869,11 @@ pub fn intFmtExt(heap: *cy.Heap, val: i64, format: NumberFormat, opts: cy.heap.N
         };
         // 65 bytes hold any `i64` in base 2 with a sign.
         var buf: [65]u8 = undefined;
-        var n: usize = undefined;
-        if (format == .dec and val < 0) {
-            n = std.fmt.printInt(&buf, val, base, .lower, .{});
-        } else {
-            // Format as u64 to prevent emitting the `+` character.
-            n = std.fmt.printInt(&buf, @as(u64, @bitCast(val)), base, .lower, .{});
-        }
+        // A negative number is a `-` and the digits of its magnitude in every base, so `int.parse(s, format)` reads it
+        // back. `ufmt` writes the two's complement bits. The magnitude is a u64 so that no `+` is emitted.
+        const sign: usize = if (val < 0) 1 else 0;
+        buf[0] = '-';
+        const n = sign + std.fmt.printInt(buf[sign..], @abs(val), base, .lower, .{});
         return initPaddedDigits(heap, buf[0..n], digitGroup(base), opts);
     }
 }

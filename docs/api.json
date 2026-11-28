@@ -113,7 +113,8 @@
       ],
       "funcs": [
         {"name": "unsigned", "sig": "unsigned(x %T) -> Self"},
-        {"name": "parse", "sig": "parse(s str) -> !Self"}
+        {"name": "parse", "sig": "parse(s str) -> !Self", "doc": "Parses decimal digits with an optional `-` or `+` in front. Gives `error.InvalidCharacter` or `error.Overflow`."},
+        {"name": "parse", "sig": "parse(s str, format NumberFormat) -> !Self", "doc": "Parses digits in the base of `format`, with an optional `-` or `+` in front: `int.parse('-101', .bin)` is `-5`. Hex digits can be in either case. A prefix (`0b`, `0o`, `0x`) and digit separators are not digits, so the string reads back what `fmt(format)` writes. Gives `error.InvalidCharacter` or `error.Overflow`. `.ch` panics."}
       ],
       "aliases": {}},
     {"module": "core", "name": "Endian", "syntax": "Endian", "kind": "enum",
@@ -1750,6 +1751,7 @@
     {"module": "core", "name": "to_print_string", "sig": "to_print_string(x %T) -> str"},
     {"module": "core", "name": "panic_unwrap_error", "sig": "panic_unwrap_error(err error) -> never"},
     {"module": "core", "name": "raw_fmt", "sig": "raw_fmt(x r64, format NumberFormat, config NumberFormatConfig) -> str"},
+    {"module": "core", "name": "digit_value", "sig": "digit_value(b byte) -> int"},
     {"module": "core", "name": "int_fmt", "sig": "int_fmt(x int, format NumberFormat) -> str"},
     {"module": "core", "name": "int_fmt_config", "sig": "int_fmt_config(x int, format NumberFormat, config NumberFormatConfig) -> str"},
     {"module": "core", "name": "is_float_str", "sig": "is_float_str(x str) -> bool"},

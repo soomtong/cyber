@@ -844,6 +844,7 @@ fn test_core(run: *Runner) void {
     run.case("core/str_seek_pos_neg_panic.cy");
     run.case("core/raw_fmt_neg_width_panic.cy");
     run.case("core/int_fmt_bad_sep_panic.cy");
+    run.case("core/int_parse_ch_panic.cy");
     run.case("core/float_fmt_bad_places_panic.cy");
     run.case("core/float_to_int_range_panic.cy");
     run.case("core/Slice_neg_oob_panic.cy");
@@ -1189,6 +1190,7 @@ test "Compile." {
     try compileCase("../examples/tile_cost.cy");
     try compileCase("../examples/mortgage.cy");
     try compileCase("../examples/change.cy");
+    try compileCase("../examples/binary.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

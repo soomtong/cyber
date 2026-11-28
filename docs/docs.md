@@ -794,9 +794,12 @@ if str.is_utf8(data.span()):
 The index operator returns the `byte` from a given index:
 ```cy
 a := 'abcxyz'
-print(a[1])         --> 0x62
+print(a[1])         --> b
 print(a[1] == 'b')  --> true
+print(a[1].fmt())   --> 0x62
 ```
+
+`str(b)` (and so `print` and interpolation) turns a `byte` into the rune with the same value, like Go's `string(rune(b))`: ASCII stays one byte, and `0x80` to `0xff` become U+0080 to U+00FF (two bytes in UTF-8). `b.fmt()` gives the hex digits and `b.fmt(.dec)` the number.
 
 Since indexing operates at the byte level, it should not be relied upon for iterating runes or rune indexing.
 However, if the string is known to only contain ASCII runes (each rune occupies one byte), indexing will return the expected rune.

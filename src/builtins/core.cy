@@ -3818,7 +3818,9 @@ fn str :: @init(x %T) -> str:
     #if T == bool:
         return if (x) 'true' else 'false'
     #else T == byte:
-        return x.fmt(.hex)
+        -- The rune with the byte's value, as Go's `string(rune(b))` and Rust's `char::from(u8)`:
+        -- ASCII stays one byte and 0x80..0xff are U+0080..U+00FF. `fmt(.hex)` gives the digits.
+        return str.init_rune(int(x))
     #else T == r16:
         return x.fmt(.hex)
     #else T == r32:

@@ -59,6 +59,15 @@ test.eq(byte(0), byte(2) >> 2)
 -- Bitwise left shift.
 test.eq(byte(32), byte(2) << 4)
 
+-- str() is the rune with the same value. fmt() gives the hex digits.
+test.eq('z', str(byte(122)))
+test.eq('b', str('abc'[1]))
+test.eq('b!', '%{'abc'[1]}!')
+test.eq('é', str(byte(0xe9)))
+test.eq(2, str(byte(0xe9)).len())
+bytes := []byte{72, 105}
+test.eq('{H, i}', '%{bytes}')
+
 -- fmt()
 test.eq('122', byte(122).fmt(.dec))
 test.eq('0b1111010', byte(122).fmt(.bin))

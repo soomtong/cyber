@@ -1,4 +1,4 @@
-# HANDOFF (2026-11-28): karan Numbers 예제 연속(Change Return ~ Factorial Finder)과 예제가 드러낸 언어 · std 빈틈
+# HANDOFF (2026-11-29): karan Numbers 예제 완주(Change Return ~ Fast Exponentiation)와 예제가 드러낸 언어 · std 빈틈
 
 ## 목표
 
@@ -203,11 +203,16 @@
 
 ## 현재 브랜치
 
-`master`. 0.4.23 태그 `090fd62f`가 마지막 릴리스. origin/master는 `715d988d`(람다 값 캡처)까지. 그 뒤 push하지 않은 커밋 9개:
-`199cdae5`(change) · `c0c36499`(binary, `int.parse(s, format)`) · `03590a1a`(units, `digits`, `!else` 붙여 쓰기) · `0d3a3e6d`(alarm,
-`time.parse_duration` · `time.sleep`) · `abb5f64f`(distance, `deg_to_rad` · `rad_to_deg`) · `f0d07a57`(`!T` if 언랩 하지 않기 결정) ·
-`e6b920c8`(card_check) · `01173225`(tax) · `5e7b7109`(factorial), `3262018d`(`str(byte)`) · `094ae1fd`(complex) · `2ba2f90e`(happy) · `2b71dc3b`(`Display`), `935ae7fa`(number_names), `f552b63e`(`str.runes()`), `94d2cc00`(enum trait · coin_flip), `0a0c718b`(limit), 그리고 fast_pow 예제와 이 파일의 커밋. 작업 트리는 깨끗하다.
-tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `0be5983` · `18a516e` · `968f9d5` · `6306592` · `52bf401` · `399d600` · `c95b1c1`(모두 `docs/TODO.md` 59행 덧붙임).
+`master`. 0.4.23 태그 `090fd62f`가 마지막 릴리스. origin/master는 `715d988d`(람다 값 캡처)까지. 그 뒤 push하지 않은 커밋 18개
+(`git log --oneline 715d988d..HEAD`): `199cdae5`(change) · `c0c36499`(binary, `int.parse(s, format)`) · `03590a1a`(units, `digits`,
+`!else` 붙여 쓰기) · `0d3a3e6d`(alarm, `time.parse_duration` · `time.sleep`) · `abb5f64f`(distance, `deg_to_rad` · `rad_to_deg`) ·
+`f0d07a57`(`!T` if 언랩 하지 않기 결정) · `e6b920c8`(card_check) · `01173225`(tax) · `5e7b7109`(factorial) · `3262018d`(`str(byte)`) ·
+`094ae1fd`(complex) · `2ba2f90e`(happy) · `2b71dc3b`(`Display`) · `935ae7fa`(number_names) · `f552b63e`(`str.runes()`) ·
+`94d2cc00`(enum trait · coin_flip) · `0a0c718b`(limit, `.case(x)`, `const` 문자열, span `join`) · `6e02152c`(fast_pow, `math.abs`).
+모두 16단계 검증 rc=0 뒤 커밋했다. 이 파일의 갱신은 다음 커밋에 들어간다.
+tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `0be5983` · `18a516e` · `968f9d5` · `6306592` · `52bf401` ·
+`399d600` · `c95b1c1`(모두 `docs/TODO.md` 59행 덧붙임). cyber.nvim `30c59ed`도 push하지 않았다(이번 세션은 문법 변경 없음:
+타입 본문의 `with`는 이미 순서 없이 받는다).
 
 ## 완료된 작업
 
@@ -379,6 +384,16 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
 - `xs.append(xs.span())`은 빌림 오류다(안전). 같은 구조체의 두 필드(`self.sets.append(self.ops.span())`)도 `self`를 두 번
   빌린다고 막힌다. 지역 사본(`ops := self.ops`)으로 우회한다.
 - zsh는 `$files`를 단어로 나누지 않는다. 여러 파일 치환은 `rg -l0 ... | xargs -0`.
+- 2026-11-28~29: `math.abs`에 정수 오버로드를 `float` 판 옆에 더하면 정수 인자가 암시적 변환으로 `float` 판에 먼저 맞아
+  쓰이지 않는다. 제네릭 하나(`fn abs(x %T) -> T`)로 합쳐야 했다.
+- 제네릭 함수 안의 `#switch type.info(T)`에서 `return`한 뒤 `meta.error`를 두면 컴파일 타임에 늘 평가되어 오류다. `meta.error`는
+  `#else` 갈래 안에 두거나, 판정을 비공개 함수(`str_through_display`)로 뺀다. 그 함수 안에서 `info.child == Display` 비교는
+  런타임 값으로 펼쳐지지 않아 `#if info.child == Display: return true`로 쓴다.
+- enum `with` 파싱에서 `parseImplDecls` 뒤에 줄을 한 번 더 소비하면 안 된다. 마지막 `with` 뒤 줄바꿈까지 이미 소비한다.
+- payload 없는 enum의 `with NoCopy`는 케이스 상수를 쓸 때마다 'Cannot copy'라 선언에서 막았다.
+- 극한 예제의 첫 판정(가장 잘 맞는 두 값, 커지면 무한대)은 `sqrt(x)` · `ln(x)`(0 근처)에서 '수렴하지 않음'이었다. 세 값의 차이
+  비율로 외삽하고, 값이 맞는 쌍을 무한대 판정보다 먼저 본다(뒤쪽 상쇄 오차가 무한대처럼 보인다).
+- 도구: `cat >> /dev/null`을 명령에 섞으면 stdin을 기다려 멈춘다. macOS `head -n -3`은 없다(`sed '$d'`).
 
 ## 남은 작업
 
@@ -569,18 +584,25 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
 
 ## 다음 에이전트에게
 
-0. 먼저: karan Numbers 목록을 마쳤다. 다음 범주(Classic Algorithms의 Collatz Conjecture 등)로 갈지 사용자에게 확인한다. `str.runes()`는 2026-11-28에 넣었다.
-   결정된 것(2026-11-28): `str(byte)`는 같은 값의 rune(`project_str_byte.md`), 소수의 정확한 파싱 표준 함수는 넣지 않음
-   (`project_parse_fixed.md`, 세 번째 사례에서 다시), `!T`의 `if` 언랩은 하지 않는다(`project_result_if_unwrap.md`, 두 갈래가 이어지는 사례가 나오면 그 문서에 더한다).
-   이번 세션의 언어 변경(모두 `unreleased.md` 끝 절들): `int.parse(s, format)`, 정수 진법 `fmt`의 음수 `-101`(깨짐), `float.fmt({digits})`,
-   `!else` 붙여 쓰기(깨짐), `time.parse_duration` · `time.sleep`, `math.deg_to_rad`의 `float` · `rad_to_deg`. `cyber fmt <파일>`은 제자리로
-   고쳐 쓰고 구조체 리터럴을 `name = 'x'`로 바꾼다(예제의 `name='x'`와 다름, 예제에 돌리지 말 것).
-   0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`). cyber.nvim
-   `30c59ed`(문법 동기화, SOURCE는 `4159f8b7`)와 tars-agent `bfac57a`(TODO 59행)는 push하지 않았다. 예제를 만들 때는 걸리는 곳을 우회하지
-   말고 언어 쪽을 고친다(메모리 `feedback-examples-drive-language-fixes`). 다중 대입의 다음 후보: 튜플 분해(`q, r := divmod(...)`).
-   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator · Tax Calculator · Factorial Finder · Complex Number Algebra · Happy Numbers · Number Names · Coin Flip Simulation · Limit Calculator · Fast Exponentiation 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, Numbers 목록 끝). 사용자 타입의 글꼴은 `Display` trait으로 풀었다(2026-11-28).
-   소인수분해에서 본 남은 마찰: 슬라이스
-   `map`이 없다(값 캡처가 들어가 걸림돌은 풀렸다, 넣을지는 사용자 결정). `int_fmt_bad_sep_panic.cy`의 trace는 `core:795:12`를 담아 `core.cy` 앞부분이 바뀌면 줄 번호를 고친다.
+0. 먼저: karan Numbers 목록을 마쳤다(Pi ~ Fast Exponentiation, Calculator는 기존 예제가 있어 건너뜀). 다음 범주(karan Classic
+   Algorithms: Collatz Conjecture, Sorting, Closest Pair, Sieve of Eratosthenes ...)로 갈지 사용자에게 확인한다. 사용자는 보통
+   "다음 예제 진행해 (이름)"으로 지시한다.
+   예제 규칙: 걸리는 곳을 우회하지 말고 언어 · std를 고친다(메모리 `feedback-examples-drive-language-fixes`). 언어 결정이 갈리면
+   권고를 붙여 AskUserQuestion으로 묻는다. 예제마다 `src/behavior_test.zig` 끝의 `compileCase("../examples/<이름>.cy")`,
+   `examples/README.md` 한 줄, `unreleased.md` 절, tars-agent `docs/TODO.md` 59행 덧붙임(사용자 영향 변경만), 이 파일의 목표 절.
+   가능하면 Python 참조 구현과 대조한다(number_names 2000개, fast_pow 54개).
+   이번 세션(2026-11-28~29)의 결정 · 변경(모두 `unreleased.md` 끝 절들, 결정 문서 `docs/decisions/`):
+   `str(byte)`는 같은 값의 rune(깨짐, `project_str_byte.md`), 소수의 정확한 파싱 표준 함수는 넣지 않음(`project_parse_fixed.md`),
+   `Display` trait(`fn text() -> str`, `with` 필수, `project_display_trait.md`), `str.runes()` → `r32`와 raw 폭 변환
+   (`project_str_runes.md`), enum · choice의 `with Trait`(`project_enum_traits.md`), `.case(payload)` 점 줄임 꼴 호출
+   (`project_dot_case_call.md`), `const`의 여러 줄 문자열 · 이스케이프, span `join`, `math.abs`의 정수(깨짐, `project_math_abs.md`).
+   `rand` 모듈은 시드가 필요한 예제(주사위 · 몬테카를로)가 나오면 Python random · Go math/rand/v2 · Zig std.Random · Nim std/random
+   비교 뒤 설계(사용자 결정 "나중에"). `!T`의 `if` 언랩은 하지 않는다(`project_result_if_unwrap.md`).
+   남은 마찰(사용자 결정 대기 아님, 다시 걸리면 본다): 제너레이터 값을 슬라이스로 모으는 `collect` 류(happy), 슬라이스 `map`(소인수분해),
+   튜플 분해(`q, r := divmod(...)`), 고정 배열 `[N]T`의 메서드는 `F[..]`를 거친다.
+   core.cy 앞부분을 바꾸면 panic trace 줄이 밀린다. `rg -ln 'core:[0-9]+' src/test`의 파일마다 Debug CLI 출력의 `core:줄:열`로 바꾼다
+   (이번 세션에 네 번 함). `cyber fmt <파일>`은 구조체 리터럴을 `name = 'x'`로 바꾸니 예제에 돌리지 말 것.
+   0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`).
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,
    `deny_ffi`, `time` · `regex` · `peg`(주 날짜 파싱 포함), 빌림 자리 대상, `&&h` 인자와 F-216). push하지 않았다.
    표준 입력 절도 있다(`os.input` 등, F-217 · F-218). tars-agent `docs/TODO.md` 59행에 오늘 저녁 변경을 덧붙였다(`398acfc`, push 안 함).

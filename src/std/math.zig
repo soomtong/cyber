@@ -23,7 +23,6 @@ pub fn bind(_: *C.VM, mod: *C.Sym) callconv(.c) C.Bytes {
 const cFunc = cy.core.cFunc;
 
 const funcs = [_]struct{[]const u8, C.BindFunc}{
-    .{"abs",    cFunc(abs)},
     .{"acos",   cFunc(acos)},
     .{"acosh",  cFunc(acosh)},
     .{"asin",   cFunc(asin)},
@@ -34,6 +33,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"cbrt",   cFunc(cbrt)},
     .{"ceil",   cFunc(ceil)},
     .{"clz32",  cFunc(clz32)},
+    .{"c_fabs", cFunc(fabs)},
     .{"c_cos",  cFunc(cos)},
     .{"c_cosf", cFunc(cosf)},
     .{"cosh",   cFunc(cosh)},
@@ -66,7 +66,8 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"trunc",  cFunc(trunc)},
 };
 
-pub fn abs(t: *cy.Thread) callconv(.c) C.Ret {
+/// The absolute value of a `float`, for `math.abs`.
+pub fn fabs(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(f64);
     ret.* = @abs(t.param(f64));
     return C.RetOk;

@@ -268,3 +268,13 @@
   문자열은 이스케이프를 풀지 않았다(`const Tab = 'a\tb'`의 길이가 4). 이제 런타임 문자열과 같다. 잘못된 이스케이프는 같은 오류다.
 - 더한 것: span `[&]T`의 `join`(고정 배열은 `Words[..].join(', ')`). 슬라이스의 `join`은 이를 부른다.
 - 매뉴얼 "Initialize choice." · "String literal." 절.
+
+## 예제 `fast_pow.cy`, `math.abs`의 정수 (2026-11-29)
+
+- 예제: a^b를 제곱으로 O(log b)번 곱해 구한다. b의 비트를 위에서부터 읽어 제곱하고 1인 비트에서 a를 곱하는 함수 하나
+  (`power[T](base, exp, mul Func[fn(T, T) -> T])`)가 `int`, 자릿수 제한 없는 수(10^9 limb, b ≤ 10,000), 법 m(≤ 3,037,000,499)을 다룬다.
+  `3 13` → `3^13 = 1594323`, `13 = 0b1101: 3 squarings and 2 multiplications, where multiplying 12 times would do.`. Python `pow`와
+  54개가 같다.
+- 깨지는 변경: `math.abs`가 인자의 타입을 돌려준다(`math.abs(-3)`은 `3.0`이 아니라 `3`, `f32`는 `f32`). 정수도 받고(`int.min`은
+  'Integer overflow.' panic), 함수 템플릿이라 `f := math.abs`처럼 값으로 쓸 수 없다(`|x| math.abs(x)`). 결정
+  `docs/decisions/project_math_abs.md`.

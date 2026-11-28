@@ -19,8 +19,14 @@ t.eq(true,  m.nan != m.nan)
 t.eq(false, m.nan == m.nan + 1)
 t.eq(true,  m.nan != m.nan + 1)
 
-t.eq(1.0, m.abs(1))
-t.eq(1.0, m.abs(-1))
+-- abs keeps the type of its argument.
+t.eq(1, m.abs(1))
+t.eq(1, m.abs(-1))
+t.eq(1.5, m.abs(-1.5))
+t.eq(0.0, m.abs(-0.0))
+t.eq(i32(7), m.abs(i32(-7)))
+t.eq(f32(1.25), m.abs(f32(-1.25)))
+t.eq(int.max, m.abs(-int.max))
 t.eq(0.0, m.ceil(0))
 t.eq(1.0, m.ceil(0.1))
 t.eq(0.0, m.floor(0))
@@ -188,8 +194,8 @@ t.eq_near(0.001, m.frac(40000000.001))
 -- Host function as a value.
 sqrt_fn := m.sqrt
 t.eq(4.0, sqrt_fn(16.0))
-abs_fn := m.abs
-t.eq(2.5, abs_fn(-2.5))
+floor_fn := m.floor
+t.eq(2.0, floor_fn(2.5))
 
 -- deg_to_rad, rad_to_deg for float and f32.
 t.eq(m.pi, m.deg_to_rad(180.0))

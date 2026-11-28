@@ -1873,7 +1873,7 @@
     {"module": "json", "name": "is_finite", "sig": "is_finite(x float) -> bool", "doc": "Returns whether `x` is neither NaN nor infinite."},
     {"module": "json", "name": "parse_number", "sig": "parse_number(text str) -> ?Value", "doc": "Parses a token that matches the JSON number grammar as `parse` does. Returns `none` for another token."},
     {"module": "json", "name": "parse_number", "sig": "parse_number(text str, exact bool) -> ?Value", "doc": "Parses a number token. `exact` keeps a number with a fraction or an exponent as `Value.number`."},
-    {"module": "math", "name": "abs", "sig": "abs(a float) -> float", "doc": "Returns the absolute value of x."},
+    {"module": "math", "name": "abs", "sig": "abs(x %T) -> T", "doc": "Returns the absolute value of x, in the type of x: `abs(-2.5)` is `2.5` and `abs(-3)` is `3`. Takes a `float`, an `f32` or an integer. `int.min` has no absolute value in its type and panics with 'Integer overflow.', as `-int.min` does."},
     {"module": "math", "name": "acos", "sig": "acos(a float) -> float", "doc": "Returns the arccosine of x."},
     {"module": "math", "name": "acosh", "sig": "acosh(a float) -> float", "doc": "Returns the hyperbolic arccosine of x."},
     {"module": "math", "name": "asin", "sig": "asin(a float) -> float", "doc": "Returns the arcsine of x."},

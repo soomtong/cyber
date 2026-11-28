@@ -654,6 +654,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/path_basename_error.cy");
 
     run.case("modules/math.cy");
+    run.case("modules/math_abs_int_min_panic.cy");
     run.case("modules/meta.cy");
     run.case("modules/test_eq_panic.cy");
     run.case("modules/test.cy");
@@ -1214,6 +1215,7 @@ test "Compile." {
     try compileCase("../examples/number_names.cy");
     try compileCase("../examples/coin_flip.cy");
     try compileCase("../examples/limit.cy");
+    try compileCase("../examples/fast_pow.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

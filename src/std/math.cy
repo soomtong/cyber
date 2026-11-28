@@ -44,7 +44,7 @@ use core
 #[extern='exp']
 -fn c_exp(a float) -> float
 
-#[extern='fabs']
+#[bind, extern='fabs']
 -fn c_fabs(a float) -> float
 
 #[extern='floor']
@@ -127,10 +127,20 @@ const sqrt1_2 = 0.707106781186547524400844362104849039
 --| Square root of 2; approximately 1.414.
 const sqrt2 = 1.414213562373095048801688724209698079
 
---| Returns the absolute value of x.
-#[bind]
-fn abs(a float) -> float:
-    return c_fabs(a)
+--| Returns the absolute value of x, in the type of x: `abs(-2.5)` is `2.5` and `abs(-3)` is `3`. Takes a `float`, an
+--| `f32` or an integer. `int.min` has no absolute value in its type and panics with 'Integer overflow.', as
+--| `-int.min` does.
+fn abs(x %T) -> T:
+    #if T == float:
+        return c_fabs(x)
+    #else T == f32:
+        return f32(c_fabs(float(x)))
+    #else:
+        #switch type.info(T):
+            #case .int:
+                return if (x < 0) -x else x
+            #else:
+                meta.error('`math.abs` takes a `float`, an `f32` or an integer, found `' + type.name(T) + '`.')
 
 --| Returns the arccosine of x.
 #[bind]

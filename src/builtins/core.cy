@@ -411,6 +411,10 @@ type FloatFormatConfig:
     --| `places` is the number of digits after the point, from 0 to 100. Without it, the digits are those of `fmt()`.
     places ?int = none
 
+    --| `digits` is the most significant digits, from 1 to 17: `3.1068559611866697` with 6 is `3.10686`. Zeros at the
+    --| end of the fraction are dropped down to `.0`, and there is no exponent. It can not be given with `places`.
+    digits ?int = none
+
 type byte = Raw[8]
 type r8  = Raw[8]
 type r16 = Raw[16]

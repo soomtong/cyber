@@ -370,7 +370,7 @@ All infix operators have left-to-right associativity and all prefix operators ha
 | `and` | infix | Logical and. |
 | `or` | infix | Logical or. |
 | `..` | infix | Range. |
-| `?else` `!else` | infix | Default value for an optional or a result. The right side takes the rest of the expression, so `opt ?else '' == 'x'` compares the default. Write `(opt ?else '') == 'x'`. |
+| `?else` `!else` | infix | Default value for an optional or a result. The right side takes the rest of the expression, so `opt ?else '' == 'x'` compares the default. Write `(opt ?else '') == 'x'`. `!else` is written without a space: `f()! else` unwraps with `!`, and the `else` belongs to an `if` expression (`if (c) f()! else 0`). |
 
 ### Arithmetic operators.
 The following arithmetic operators are supported for [numeric data types](#numbers).
@@ -937,6 +937,13 @@ A float takes a `FloatFormatConfig`, which adds `places`, the number of digits a
 print(1234.5.fmt({places=2, sep=','}))      --> 1,234.50
 print(2.675.fmt({places=2}))                --> 2.68
 print(4.5.fmt({places=2, width=8}))         -->     4.50
+```
+
+`digits` keeps the most significant digits instead, from 1 to 17, for values whose size is not known ahead. It rounds the same way, writes no exponent and drops the zeros at the end of the fraction down to `.0`. It can not be given with `places`, and either one out of its range panics:
+```cy
+print(3.1068559611866697.fmt({digits=6}))   --> 3.10686
+print(0.000000621371192.fmt({digits=6}))    --> 0.000000621371
+print(37.0.fmt({digits=6}))                 --> 37.0
 ```
 
 ## Symbols.

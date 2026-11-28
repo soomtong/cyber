@@ -845,6 +845,8 @@ fn test_core(run: *Runner) void {
     run.case("core/raw_fmt_neg_width_panic.cy");
     run.case("core/int_fmt_bad_sep_panic.cy");
     run.case("core/int_parse_ch_panic.cy");
+    run.case("core/float_fmt_bad_digits_panic.cy");
+    run.case("core/float_fmt_places_digits_panic.cy");
     run.case("core/float_fmt_bad_places_panic.cy");
     run.case("core/float_to_int_range_panic.cy");
     run.case("core/Slice_neg_oob_panic.cy");
@@ -891,6 +893,7 @@ fn test_core(run: *Runner) void {
     run.case("syntax/string_interp_backslash_error.cy");
     run.case("syntax/string_interp_nested_error.cy");
     run.case("syntax/comment_pound_error.cy");
+    run.case("syntax/bang_else_space_error.cy");
     run.case("syntax/comment_pound_line_end_error.cy");
     run.case("syntax/dot_bang_without_case_error.cy");
     run.case("control_flow/for_each_swapped_error.cy");
@@ -1090,6 +1093,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/unwrap_not_result_error.cy");
     run.case("control_flow/unwrap_option_with_bang_error.cy");
     run.case("control_flow/bang_in_infer_ret_lambda.cy");
+    run.case("control_flow/bang_in_if_expr.cy");
     run.case("control_flow/return_in_infer_ret_lambda.cy");
     run.case("control_flow/bang_in_non_result_func_error.cy");
     run.case("control_flow/bang_in_non_result_lambda_error.cy");
@@ -1191,6 +1195,7 @@ test "Compile." {
     try compileCase("../examples/mortgage.cy");
     try compileCase("../examples/change.cy");
     try compileCase("../examples/binary.cy");
+    try compileCase("../examples/units.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

@@ -38,4 +38,30 @@ test.eq((-1.0 / 0.0).fmt({places=2}), '-inf')
 test.eq((as[f32] 0.1).fmt({places=3}), '0.100')
 test.eq((as[f32] 1234.5).fmt({places=1, sep=','}), '1,234.5')
 
+
+-- `digits` keeps the most significant digits, rounded half away from zero, without an exponent. Zeros at the end of
+-- the fraction are dropped down to `.0`.
+test.eq(3.1068559611866697.fmt({digits=6}), '3.10686')
+test.eq(0.000000621371192237334.fmt({digits=6}), '0.000000621371')
+test.eq(45.359237.fmt({digits=6}), '45.3592')
+test.eq(37.0.fmt({digits=6}), '37.0')
+test.eq(1200.0.fmt({digits=2}), '1200.0')
+test.eq(123456.789.fmt({digits=6}), '123457.0')
+test.eq(999999.5.fmt({digits=6}), '1000000.0')
+test.eq(9.96.fmt({digits=2}), '10.0')
+test.eq(2.675.fmt({digits=3}), '2.68')
+test.eq((1.0 / 3.0).fmt({digits=3}), '0.333')
+test.eq((-2.5).fmt({digits=3}), '-2.5')
+test.eq(0.0.fmt({digits=3}), '0.0')
+test.eq((-0.0).fmt({digits=3}), '-0.0')
+test.eq(1e21.fmt({digits=1}), '1000000000000000000000.0')
+-- 17 digits are those of `fmt()`.
+test.eq(0.1.fmt({digits=17}), '0.1')
+test.eq(5e-324.fmt({digits=1}), '0.' + '0'.repeat(323) + '5')
+test.eq(1234567.0.fmt({digits=3, sep=','}), '1,230,000.0')
+test.eq((-2.5).fmt({digits=3, width=8, pad='0'}), '-00002.5')
+test.eq((1.0 / 0.0).fmt({digits=3}), 'inf')
+test.eq((as[f32] 0.1).fmt({digits=17}), '0.1')
+test.eq((as[f32] 3.14159).fmt({digits=3}), '3.14')
+
 --cytest: pass

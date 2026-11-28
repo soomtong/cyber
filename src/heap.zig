@@ -829,6 +829,7 @@ pub const FloatFormatConfig = extern struct {
     width: cy.value.Option(i64) = .{},
     sep: cy.value.Option(u8) = .{},
     places: cy.value.Option(i64) = .{},
+    digits: cy.value.Option(i64) = .{},
 
     pub fn number(self: FloatFormatConfig) NumberFormatConfig {
         return .{ .pad = self.pad, .width = self.width, .sep = self.sep };

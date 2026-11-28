@@ -2669,6 +2669,66 @@ fn f32_fmt_config(t: *cy.Thread) anyerror!C.Ret {
 /// The most digits after the point that `float.fmt` writes.
 const max_float_places: i64 = 100;
 
+/// The most significant digits that `float.fmt` writes. 17 tell any two `f64` apart.
+const max_float_digits: i64 = 17;
+
+/// `val` rounded to `n` significant digits, written without an exponent: `3.10686`, `0.000000621371`, `1200.0`.
+/// Like `places`, the shortest digits are rounded half away from zero. Zeros at the end of the fraction are dropped
+/// down to `.0`, the form of `fmt()`. The longest result, the digits of `f64` max or of the smallest subnormal,
+/// fits in `buf`.
+fn renderSignificant(buf: *[cy.fmt.float_buf_size + max_float_places]u8, val: anytype, n: usize) []const u8 {
+    var sci_buf: [64]u8 = undefined;
+    const sci = std.fmt.float.render(&sci_buf, val, .{ .mode = .scientific, .precision = n - 1 }) catch unreachable;
+    if (!std.math.isFinite(val)) {
+        @memcpy(buf[0..sci.len], sci);
+        return buf[0..sci.len];
+    }
+    // `-d.ddde-x`: the sign, the digits without the point and the exponent of the first digit.
+    const e_idx = std.mem.indexOfScalar(u8, sci, 'e').?;
+    const exp = std.fmt.parseInt(i32, sci[e_idx + 1 ..], 10) catch unreachable;
+    const neg = sci[0] == '-';
+    var mant: [32]u8 = undefined;
+    var mlen: usize = 0;
+    for (sci[@intFromBool(neg)..e_idx]) |c| {
+        if (c == '.') continue;
+        mant[mlen] = c;
+        mlen += 1;
+    }
+    var i: usize = 0;
+    if (neg) {
+        buf[0] = '-';
+        i = 1;
+    }
+    if (exp < 0) {
+        // 0.000ddd
+        const zeros: usize = @intCast(-exp - 1);
+        @memcpy(buf[i..][0..2], "0.");
+        i += 2;
+        @memset(buf[i..][0..zeros], '0');
+        i += zeros;
+        @memcpy(buf[i..][0..mlen], mant[0..mlen]);
+        i += mlen;
+    } else {
+        const whole: usize = @as(usize, @intCast(exp)) + 1;
+        for (0..whole) |j| {
+            buf[i] = if (j < mlen) mant[j] else '0';
+            i += 1;
+        }
+        buf[i] = '.';
+        i += 1;
+        if (mlen > whole) {
+            @memcpy(buf[i..][0 .. mlen - whole], mant[whole..mlen]);
+            i += mlen - whole;
+        } else {
+            buf[i] = '0';
+            i += 1;
+        }
+    }
+    // Drop the zeros at the end of the fraction, keeping one after the point.
+    while (buf[i - 1] == '0' and buf[i - 2] != '.') i -= 1;
+    return buf[0..i];
+}
+
 fn floatFmtConfig(t: *cy.Thread, comptime F: type) anyerror!C.Ret {
     const ret = t.ret(cy.heap.Str);
     const val = t.param(F);
@@ -2676,7 +2736,15 @@ fn floatFmtConfig(t: *cy.Thread, comptime F: type) anyerror!C.Ret {
     if (checkFormatConfig(t, config.number())) |panic_ret| return panic_ret;
     var buf: [cy.fmt.float_buf_size + max_float_places]u8 = undefined;
     var digits: []const u8 = undefined;
-    if (config.places.from()) |places| {
+    if (config.digits.from()) |n| {
+        if (config.places.from() != null) {
+            return t.ret_panic("Give `places` or `digits`, not both.");
+        }
+        if (n < 1 or n > max_float_digits) {
+            return t.ret_panic_fmt("Invalid digits: {}, expected 1 to {}", &.{ cy.fmt.v(n), cy.fmt.v(max_float_digits) });
+        }
+        digits = renderSignificant(&buf, val, @intCast(n));
+    } else if (config.places.from()) |places| {
         if (places < 0 or places > max_float_places) {
             return t.ret_panic_fmt("Invalid places: {}, expected 0 to {}", &.{ cy.fmt.v(places), cy.fmt.v(max_float_places) });
         }

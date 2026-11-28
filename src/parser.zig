@@ -3372,6 +3372,9 @@ pub const Parser = struct {
         if (tag == .pound) {
             try self.checkPoundComment(self.peek());
         }
+        if (tag == .else_k and self.next_pos > 0 and self.tokens[self.next_pos - 1].tag() == .bang) {
+            return self.reportError("`!else` is written without a space: `res !else 0`. `f()! else` unwraps, and its `else` belongs to an `if` expression.", &.{});
+        }
         return self.reportError("Expected end of line or file. Got {}.", &.{v(tag)});
     }
 
@@ -3914,7 +3917,9 @@ pub const Parser = struct {
                     });
                 },
                 .bang => {
-                    if (self.peekAhead(1).tag() == .else_k) {
+                    // `res !else d` is written together. With a space, `f()! else` unwraps and the `else` belongs to an
+                    // `if` expression: `if (c) f()! else g()`.
+                    if (self.peekAhead(1).tag() == .else_k and self.tokenPos(self.next_pos + 1) == self.tokenPos(self.next_pos) + 1) {
                         break;
                     }
                     const end = self.next_pos;

@@ -795,7 +795,7 @@ A: 코드에서 확인되는 사실은 이렇다. 토크나이저는 줄 맨 앞
 
 ### Q2. `x !else 0`에서 `!else`가 한 토큰이 아니라 두 토큰이라는 사실이 문법에 어떤 영향을 주는가?
 
-A: 토크나이저는 `!`를 `bang`으로, 바로 뒤가 `=`일 때만 `bang_equal`로 낸다(`tokenizer.zig:473-479`). `else`는 키워드 `else_k`다. 후위 `!`(Result 언랩)를 읽는 `parseTightTermWithLeft`는 다음 토큰이 `else_k`면 후위 연산을 멈추고(`3310-3313`), `parseExprWithLeft`가 `bang` -> `else_k`를 이어서 `!else`로 해석한다(`4134-4182`). 결과적으로 `x ! else 0`처럼 띄어 써도 같은 의미가 되고, `?else`도 마찬가지다. 문법 도구(tree-sitter, 하이라이터)는 이 두 토큰 결합을 알아야 한다.
+A: 토크나이저는 `!`를 `bang`으로, 바로 뒤가 `=`일 때만 `bang_equal`로 낸다(`tokenizer.zig:473-479`). `else`는 키워드 `else_k`다. 후위 `!`(Result 언랩)를 읽는 `parseTightTermWithLeft`는 다음 토큰이 `else_k`면 후위 연산을 멈추고(`3310-3313`), `parseExprWithLeft`가 `bang` -> `else_k`를 이어서 `!else`로 해석한다(`4134-4182`). 2026-11-28부터 후위 `!`는 `else`가 바로 붙어 있을 때(`!else`)만 멈춘다. `x! else`는 `x!` 언랩 뒤의 `else`라 `if (c) f()! else 0`이 되고, 문장 끝의 `x ! else 0`은 '`!else` is written without a space' 오류다. `?else`는 `?`가 후위 연산자가 아니라 띄어 써도 같다. 문법 도구(tree-sitter, 하이라이터)는 `!else`를 한 토큰으로 본다.
 
 ### Q3. `compileInner`가 사용자 청크보다 core 청크를 먼저 `loadBuiltinChunk` + `resolveChunkSyms`하는 이유는?
 

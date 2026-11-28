@@ -141,6 +141,12 @@
   core.cy의 `Int.parse` 아래가 25줄 밀려 panic trace 줄을 고쳤다(`int_fmt_bad_sep_panic` 764, `float_fmt_bad_places_panic` 881,
   `generator_take_negative_panic` 5055, 새 `int_parse_ch_panic` 603). tars-agent TODO 59행(`41097f4`). 다음 예제는 Calculator
   (karan 목록에서 Binary 다음. 이미 `examples/calculator.cy`가 있으니 그 다음 Unit Converter일 수도, 사용자에게 확인).
+- 2026-11-28(사용자: "다음 예제 진행해 (Unit Converter)"): 예제 `examples/units.cy`(33 단위, 기준 단위로 `(x + offset) * factor`).
+  드러낸 빈틈 둘: `FloatFormatConfig.digits`(유효 숫자 1 ~ 17, `core.zig` `renderSignificant`, 지수 없음, 결정
+  `project_float_places.md` 끝 절)와, 깨지는 변경으로 `!else`는 붙여 쓸 때만(파서의 인접 검사, 띄어 쓴 문장 끝은 전용 오류, 결정
+  `project_bang_else_spacing.md`). core.cy가 다시 밀려 panic trace 줄: `int_parse_ch` 607, `float_fmt_*` 885, `float_to_int_range` 547,
+  `int_fmt_bad_sep` 768, `generator_take_negative` 5059. tars-agent TODO(`20a9099`). 다음 예제는 karan Numbers 목록에서 Unit Converter
+  다음(Alarm Clock).
 
 ## 현재 브랜치
 
@@ -510,9 +516,9 @@
 0. 0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`). `unreleased.md`에는 넘침 · Fibonacci · 다중 대입 셋. cyber.nvim
    `30c59ed`(문법 동기화, SOURCE는 `4159f8b7`)와 tars-agent `bfac57a`(TODO 59행)는 push하지 않았다. 예제를 만들 때는 걸리는 곳을 우회하지
    말고 언어 쪽을 고친다(메모리 `feedback-examples-drive-language-fixes`). 다중 대입의 다음 후보: 튜플 분해(`q, r := divmod(...)`).
-   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter 순으로 왔다(karan/Projects Numbers 목록 순, 다음은 Calculator 또는 Unit Converter). 소인수분해에서 본 남은 마찰: 사용자 타입이
+   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Alarm Clock). 소인수분해에서 본 남은 마찰: 사용자 타입이
    `str(x)` · `join`에서 자기 글꼴을 정할 수 없다(`Factor` 대신 텍스트 함수를 썼다, Display 류 trait은 언어 결정이라 묻는다), 슬라이스
-   `map`이 없다(값 캡처가 들어가 걸림돌은 풀렸다, 넣을지는 사용자 결정). `int_fmt_bad_sep_panic.cy`의 trace는 `core:764:12`를 담아 `core.cy` 앞부분이 바뀌면 줄 번호를 고친다.
+   `map`이 없다(값 캡처가 들어가 걸림돌은 풀렸다, 넣을지는 사용자 결정). `int_fmt_bad_sep_panic.cy`의 trace는 `core:768:12`를 담아 `core.cy` 앞부분이 바뀌면 줄 번호를 고친다.
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,
    `deny_ffi`, `time` · `regex` · `peg`(주 날짜 파싱 포함), 빌림 자리 대상, `&&h` 인자와 F-216). push하지 않았다.
    표준 입력 절도 있다(`os.input` 등, F-217 · F-218). tars-agent `docs/TODO.md` 59행에 오늘 저녁 변경을 덧붙였다(`398acfc`, push 안 함).

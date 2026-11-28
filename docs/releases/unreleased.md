@@ -137,3 +137,19 @@
   - 깨지는 변경: 정수의 `fmt(.bin/.oct/.hex)`가 음수를 64비트 2의 보수(`(-5).fmt(.bin)`은 `111...1011`)로 찍던 것을 `-`와 크기의
     자릿수(`-101`)로 찍는다. `parse`로 왕복하고 `i8(-5)`도 같은 `-101`이다(전에는 64자리). 비트 모양은 `ufmt`로 찍는다.
 - 매뉴얼 Integers의 `int.parse` 문단과 "String formatting."의 음수 문장, 결정 `docs/decisions/project_int_parse_base.md`.
+
+## 예제 `units.cy`, float의 유효 숫자, 띄어 쓴 `! else` (2026-11-28)
+
+- 예제: 값을 길이 · 질량 · 부피 · 온도 · 시간의 한 단위에서 다른 단위로 바꾼다(`5 km mi` → `5.0 km = 3.10686 mi`,
+  `98.6 F C` → `98.6 F = 37.0 C`). 단위 표는 `const Units = [33]Unit{...}`, 기준 단위로 `(x + offset) * factor`(온도만 offset).
+  단위는 대 · 소문자를 가리지 않고, 모르는 단위는 종류별 목록을, 종류가 다르면 이유를, 절대영도 아래 온도는 거절한다. 인자 셋,
+  터미널의 프롬프트 셋, 파이프의 세 줄로 받는다.
+- 예제가 드러낸 빈틈 둘:
+  - `FloatFormatConfig.digits`: 유효 숫자의 최대 개수(1 ~ 17). `3.1068559611866697.fmt({digits=6})`은 `3.10686`, `0.000000621371192`는
+    `0.000000621371`. `places`처럼 보이는 자릿수를 0에서 먼 쪽으로 반올림하고, 지수 꼴은 쓰지 않으며, 소수부 끝 0은 `.0`까지 지운다.
+    범위 밖은 'Invalid digits: 0, expected 1 to 17', `places`와 함께 주면 'Give `places` or `digits`, not both.' panic.
+  - 깨지는 변경: `!else`는 붙여 쓸 때만 연산자다. 전에는 후위 `!` 다음에 `else`가 오면 띄어 써도 `!else`로 읽어
+    `if (c) f()! else 0`이 'Expected `else`.'였다. 이제 띄어 쓴 `f()! else`는 언랩 뒤 `if` 식의 `else`이고, 문장 끝의 `x ! else 0`은
+    '`!else` is written without a space: `res !else 0`. ...' 파싱 오류다. `?else`는 그대로.
+- 매뉴얼 "String formatting."의 `digits` 문단, 연산자 표의 `!else` 줄. 결정 `docs/decisions/project_float_places.md` 끝 절,
+  `docs/decisions/project_bang_else_spacing.md`.

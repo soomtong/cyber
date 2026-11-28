@@ -4,7 +4,7 @@ _ = int.parse('a', .ch)
 --panic: `.ch` is not a base to parse digits in.
 --
 --[trace]
---core:603:19 Int.parse:
+--core:607:19 Int.parse:
 --        case .ch: panic('`.ch` is not a base to parse digits in.')
 --                  ^
 --@MainPath():1:5 main:

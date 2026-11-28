@@ -36,3 +36,21 @@
 
 - 슬라이스 `const`(`const Fields = []Field{...}`)는 막혀 있었다. 사용자 결정(2026-11-27)으로 고정 배열 `const`에 `str`을 허용하고
   슬라이스 `const`는 전용 오류로 했다: `project_const_aggregates.md`.
+
+## 유효 숫자 `digits` (2026-11-28)
+
+Unit Converter 예제(`examples/units.cy`)가 계기다(사용자: "다음 예제 진행해 (Unit Converter)"). `5 km`는 `3.1068559611866697 mi`로
+찍혔고, `places`로는 `1 mm = 0.000000621371 mi`와 `100 lb = 45.3592 kg`을 한 설정으로 다룰 수 없었다(크기를 모르는 값).
+
+비교: Python `format(x, '.6g')`(유효 숫자, 큰 · 작은 값은 지수, 끝 0 제거), C `%g`(같다), Rust는 유효 숫자 서식이 없다(`{:e}`의
+정밀도), Zig `std.fmt.float.render(.scientific, precision)`(지수 꼴), Nim `formatFloat(x, ffDefault, 6)`(유효 숫자, 필요하면 지수).
+
+결정:
+
+1. `FloatFormatConfig.digits ?int`: 유효 숫자의 최대 개수, 1 ~ 17. 17은 어떤 두 `f64`도 가르는 자릿수이고, Zig가 가장 짧은 자릿수를
+   반올림하므로 17이면 `fmt()`와 같다. 벗어나면 'Invalid digits: 0, expected 1 to 17' panic.
+2. 반올림은 `places`와 같다(보이는 자릿수를 0에서 먼 쪽으로). 구현은 Zig의 scientific 렌더링을 10진 표기로 펼친다.
+3. 지수를 쓰지 않는다. `fmt()`가 지수를 쓰지 않는 원칙(`1e21`은 `1000000000000000000000.0`)을 따른다. `%g`와 다른 점이다.
+4. 소수부 끝의 0은 지우고 `.0`까지 남긴다(`37.0`, `1200.0`). "최대 N자리"라는 뜻이고, 자릿수를 맞춰 찍을 때는 `places`를 쓴다.
+5. `places`와 함께 주면 'Give `places` or `digits`, not both.' panic. 둘 중 하나를 고르는 규칙을 정하지 않는다.
+

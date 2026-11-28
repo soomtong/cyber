@@ -175,3 +175,11 @@
   모르는 도시는 아는 도시 목록을, 범위 밖 좌표와 모르는 단위는 이유를 말한다.
 - 예제가 드러낸 빈틈: `math.deg_to_rad`가 `f32`만 받아 `float` 좌표가 7자리로 깎였고, 방위각을 도로 바꿀 `rad_to_deg`가 없었다.
   둘 다 `fn (x %T) -> T`로 `float` · `f32`를 받는다(`deg_to_rad(180.0) == math.pi`). 결정 `docs/decisions/project_math_angles.md`.
+
+## 예제 `card_check.cy` (2026-11-28)
+
+- 예제: 신용카드 번호를 Luhn 체크섬으로 검사하고 앞자리와 길이로 네트워크(Visa, Mastercard, American Express, Discover, JCB,
+  Diners Club, UnionPay)를 찾는다. 틀린 번호에는 맞는 마지막 자리를 알려 준다(`4111 1111 1111 1112  not valid: the last digit would
+  be 1 (Visa)`). 공백 · 대시는 받고, 다른 글자와 12 ~ 19자리 밖은 이유를 말한다. 인자 여럿, 또는 터미널 · 파이프의 줄마다 하나(빈 줄에서
+  멈춘다). 틀린 번호가 있으면 종료 코드 1. 언어 변경 없음.
+- 본 것: 문자열을 돌며 얻는 `byte`를 `str(c)`로 바꾸면 16진수(`0x78`)다. 잘못된 글자를 보이려고 `t.rune_str_at(i)`를 썼다.

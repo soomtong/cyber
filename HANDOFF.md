@@ -159,6 +159,9 @@
 - 2026-11-28(사용자: "다음 예제 진행해 (Distance Between Two Cities)"): 예제 `examples/distance.cy`(도시 32곳 또는 좌표, haversine,
   방위각 · 8방위, km · mi · nmi). 드러낸 빈틈: `math.deg_to_rad`가 `f32`만 받음 → `%T` 제네릭, `rad_to_deg` 추가(결정
   `project_math_angles.md`). 다음 예제는 karan Numbers 목록에서 Distance 다음(Credit Card Validator).
+- 2026-11-28(사용자: "다음 예제 진행해 (Credit Card Validator)"): 예제 `examples/card_check.cy`(Luhn, 네트워크 표 13줄, 맞는
+  마지막 자리). 언어 변경 없음. 본 것: `str(c)`가 `byte`를 16진수(`0x78`)로 바꿔 `rune_str_at(i)`를 씀(`str :: @init`의 `byte` 갈래,
+  바꿀지는 사용자에게 물음). 다음 예제는 karan Numbers 목록에서 Credit Card Validator 다음(Tax Calculator).
 
 ## 현재 브랜치
 
@@ -528,7 +531,7 @@
 0. 0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`). `unreleased.md`에는 넘침 · Fibonacci · 다중 대입 셋. cyber.nvim
    `30c59ed`(문법 동기화, SOURCE는 `4159f8b7`)와 tars-agent `bfac57a`(TODO 59행)는 push하지 않았다. 예제를 만들 때는 걸리는 곳을 우회하지
    말고 언어 쪽을 고친다(메모리 `feedback-examples-drive-language-fixes`). 다중 대입의 다음 후보: 튜플 분해(`q, r := divmod(...)`).
-   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Credit Card Validator). 소인수분해에서 본 남은 마찰: 사용자 타입이
+   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Tax Calculator). 소인수분해에서 본 남은 마찰: 사용자 타입이
    `str(x)` · `join`에서 자기 글꼴을 정할 수 없다(`Factor` 대신 텍스트 함수를 썼다, Display 류 trait은 언어 결정이라 묻는다), 슬라이스
    `map`이 없다(값 캡처가 들어가 걸림돌은 풀렸다, 넣을지는 사용자 결정). `int_fmt_bad_sep_panic.cy`의 trace는 `core:768:12`를 담아 `core.cy` 앞부분이 바뀌면 줄 번호를 고친다.
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,

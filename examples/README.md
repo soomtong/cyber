@@ -27,3 +27,4 @@ Notable examples will be listed here:
 - [distance.cy](distance.cy) - Prints the great-circle distance between two cities or coordinates in km, mi or nmi by the haversine formula, and the bearing to set out on.
 - [card_check.cy](card_check.cy) - Checks credit card numbers with the Luhn checksum, names the network from a `const` table of prefixes and gives the right last digit of a wrong number.
 - [tax.cy](tax.cy) - Adds the VAT of a country, the sales tax of a US state or a given rate to a cost, exactly in cents with rates in thousandths of a percent.
+- [factorial.cy](factorial.cy) - Prints n! with a loop and with recursion up to 20!, the last that fits in an `int`, and exactly past it by long multiplication in base 10^9.

@@ -1,4 +1,4 @@
-# HANDOFF (2026-11-27): 표준 입력, 예제 여섯, 0.4.23 릴리스, 정수 넘침 panic, 다중 대입, 자릿수 구분자
+# HANDOFF (2026-11-28): karan Numbers 예제 연속(Change Return ~ Factorial Finder)과 예제가 드러낸 언어 · std 빈틈
 
 ## 목표
 
@@ -165,11 +165,16 @@
 - 2026-11-28(사용자: "다음 예제 진행해 (Tax Calculator)"): 예제 `examples/tax.cy`(나라 20곳 · 미국 주 14곳 · 준 세율, 센트와
   1000분의 1 퍼센트 정수). 언어 변경 없음. 소수의 정확한 파싱이 두 번째로 걸려 예제에 `parse_fixed`를 씀(표준 함수로 넣을지는 사용자에게
   물음). karan Numbers 목록의 다음은 Factorial Finder.
+- 2026-11-28(사용자: "다음 예제 진행해 (Factorial Finder)"): 예제 `examples/factorial.cy`(20!까지 반복 · 재귀, 그 위는 10^9 limb
+  긴 곱셈, 10000!을 Python과 대조). 언어 변경 없음. karan Numbers 목록의 다음은 Complex Number Algebra.
 
 ## 현재 브랜치
 
-`master`. 0.4.23 태그 `090fd62f`(`build-1211-090fd62`, 에셋 15개, Latest). `d1bb6b11`까지 origin에 있다. 그 뒤 `60123da4`(충돌
-표지 제거), `9a243981`(소인수분해 예제 · 자릿수 구분자), `1d29584e`(다음 소수 예제), `516c4091`(`take` · F-221), HANDOFF 커밋은 push하지 않았다.
+`master`. 0.4.23 태그 `090fd62f`가 마지막 릴리스. origin/master는 `715d988d`(람다 값 캡처)까지. 그 뒤 push하지 않은 커밋 9개:
+`199cdae5`(change) · `c0c36499`(binary, `int.parse(s, format)`) · `03590a1a`(units, `digits`, `!else` 붙여 쓰기) · `0d3a3e6d`(alarm,
+`time.parse_duration` · `time.sleep`) · `abb5f64f`(distance, `deg_to_rad` · `rad_to_deg`) · `f0d07a57`(`!T` if 언랩 하지 않기 결정) ·
+`e6b920c8`(card_check) · `01173225`(tax), 그리고 factorial 예제와 이 파일의 커밋(16단계 rc=0). 작업 트리는 깨끗하다.
+tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `0be5983`(모두 `docs/TODO.md` 59행 덧붙임).
 
 ## 완료된 작업
 
@@ -531,10 +536,18 @@
 
 ## 다음 에이전트에게
 
-0. 0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`). `unreleased.md`에는 넘침 · Fibonacci · 다중 대입 셋. cyber.nvim
+0. 먼저: 사용자에게 다음 예제(karan Numbers의 Complex Number Algebra)를 확인하고 이어 간다.
+   사용자 답을 기다리는 결정 둘: (1) 문자열을 돌며 얻은 `byte`의 `str(c)`가 16진수(`0x78`)다. 바꿀지 매뉴얼 경고만 둘지
+   (`card_check.cy`는 `rune_str_at(i)`로 피함, `core.cy`의 `str :: @init` `byte` 갈래). (2) 소수를 정수 단위로 정확히 읽는 표준 함수
+   (`change.cy`는 float 오차, `tax.cy`는 예제 안 `parse_fixed`. Go · Rust · Zig · Nim 표준에 없고 Python만 `decimal`). 결정된 것:
+   `!T`의 `if` 언랩은 하지 않는다(`project_result_if_unwrap.md`, 두 갈래가 이어지는 사례가 나오면 그 문서에 더한다).
+   이번 세션의 언어 변경(모두 `unreleased.md` 끝 절들): `int.parse(s, format)`, 정수 진법 `fmt`의 음수 `-101`(깨짐), `float.fmt({digits})`,
+   `!else` 붙여 쓰기(깨짐), `time.parse_duration` · `time.sleep`, `math.deg_to_rad`의 `float` · `rad_to_deg`. `cyber fmt <파일>`은 제자리로
+   고쳐 쓰고 구조체 리터럴을 `name = 'x'`로 바꾼다(예제의 `name='x'`와 다름, 예제에 돌리지 말 것).
+   0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`). cyber.nvim
    `30c59ed`(문법 동기화, SOURCE는 `4159f8b7`)와 tars-agent `bfac57a`(TODO 59행)는 push하지 않았다. 예제를 만들 때는 걸리는 곳을 우회하지
    말고 언어 쪽을 고친다(메모리 `feedback-examples-drive-language-fixes`). 다중 대입의 다음 후보: 튜플 분해(`q, r := divmod(...)`).
-   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator · Tax Calculator 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Factorial Finder). 소인수분해에서 본 남은 마찰: 사용자 타입이
+   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator · Tax Calculator · Factorial Finder 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Complex Number Algebra). 소인수분해에서 본 남은 마찰: 사용자 타입이
    `str(x)` · `join`에서 자기 글꼴을 정할 수 없다(`Factor` 대신 텍스트 함수를 썼다, Display 류 trait은 언어 결정이라 묻는다), 슬라이스
    `map`이 없다(값 캡처가 들어가 걸림돌은 풀렸다, 넣을지는 사용자 결정). `int_fmt_bad_sep_panic.cy`의 trace는 `core:768:12`를 담아 `core.cy` 앞부분이 바뀌면 줄 번호를 고친다.
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,

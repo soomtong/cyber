@@ -26,3 +26,4 @@ Notable examples will be listed here:
 - [alarm.cy](alarm.cy) - Rings after a while (`time.parse_duration('25m')`) or at a time of the day on the local clock, with a countdown at a terminal.
 - [distance.cy](distance.cy) - Prints the great-circle distance between two cities or coordinates in km, mi or nmi by the haversine formula, and the bearing to set out on.
 - [card_check.cy](card_check.cy) - Checks credit card numbers with the Luhn checksum, names the network from a `const` table of prefixes and gives the right last digit of a wrong number.
+- [tax.cy](tax.cy) - Adds the VAT of a country, the sales tax of a US state or a given rate to a cost, exactly in cents with rates in thousandths of a percent.

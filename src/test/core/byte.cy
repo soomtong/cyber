@@ -68,6 +68,11 @@ test.eq(2, str(byte(0xe9)).len())
 bytes := []byte{72, 105}
 test.eq('{H, i}', '%{bytes}')
 
+-- From another raw width: wider zero-extends, narrower must fit.
+test.eq(byte(55), byte(r32(55)))
+test.eq(r64(200), r64(byte(200)))
+test.eq(r32(0xffff), r32(r16(0xffff)))
+
 -- fmt()
 test.eq('122', byte(122).fmt(.dec))
 test.eq('0b1111010', byte(122).fmt(.bin))

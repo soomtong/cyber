@@ -480,6 +480,15 @@ fn Raw[] :: @init(x %T) -> Self:
                         panic('Lossy conversion to `%{type.name(Self)}`.')
                 #else:
                     return @zext(Self, x)
+            #case .raw |raw_t|:
+                -- `byte(r)` for a rune `r r32` below 0x100. A wider value that does not fit panics.
+                #if raw_t.bits > Bits:
+                    if (x >> Bits) == 0:
+                        return @bitTrunc(Self, x)
+                    else:
+                        panic('Lossy conversion to `%{type.name(Self)}`.')
+                #else:
+                    return @zext(Self, x)
             #else:
                 meta.error('Unsupported: ' + type.name(T))
 
@@ -3914,6 +3923,10 @@ fn str :: @init(x %T) -> str:
 fn str :: init_rune(val int) -> str:
     panic('Unsupported')
 
+--| Converts a rune from `str.runes` or `str.rune_at` to a string.
+fn str :: init_rune(r r32) -> str:
+    return str.init_rune(int(r))
+
 --| Reallocates with zero sentinel for C compatibility.
 --| The sentinel does not count as a character in the string.
 fn str :: initz(src str) -> str:
@@ -4113,19 +4126,17 @@ fn utf8_check(s Ptr[byte], remaining int) -> bool:
         return false
 
 fn utf8_decode(s Ptr[byte]) -> r32:
+    -- Each byte is widened to `r32` before the shift: a shift of a `byte` keeps 8 bits.
     if 0xf0 == (0xf8 && s[0]):
         -- 4 byte utf8 codepoint
-        return ((0x07 && s[0]) << 18) || ((0x3f && s[1]) << 12) ||
-                    ((0x3f && s[2]) << 6) || (0x3f && s[3])
-        -- str += 4
+        return (r32(0x07 && s[0]) << 18) || (r32(0x3f && s[1]) << 12) ||
+                    (r32(0x3f && s[2]) << 6) || r32(0x3f && s[3])
     else 0xe0 == (0xf0 && s[0]):
         -- 3 byte utf8 codepoint
-        return ((0x0f && s[0]) << 12) || ((0x3f && s[1]) << 6) || (0x3f && s[2])
-        -- str += 3
+        return (r32(0x0f && s[0]) << 12) || (r32(0x3f && s[1]) << 6) || r32(0x3f && s[2])
     else 0xc0 == (0xe0 && s[0]):
         -- 2 byte utf8 codepoint
-        return ((0x1f && s[0]) << 6) || (0x3f && s[1])
-        -- str += 2
+        return (r32(0x1f && s[0]) << 6) || r32(0x3f && s[1])
     else:
         -- 1 byte utf8 codepoint otherwise
         return s[0]
@@ -4423,6 +4434,58 @@ fn (&str) seek_pos(n int) -> int:
     if rune_i == n:
         return i
     panic('OutOfBounds')
+
+--| Returns the runes of the string in order, decoded from UTF-8. A byte that does not start a valid sequence
+--| (a stray continuation byte, a cut or overlong sequence, a surrogate) gives the replacement rune 0xFFFD and the
+--| next rune starts after it, as Go's `range` over a string does. `str.init_rune(r)` turns a rune back into text.
+--| ```cy
+--| for 'añ🐶'.runes() |r|:
+--|     print(str.init_rune(r))    --> a, ñ, 🐶
+--| ```
+fn (&str) runes() -> StrRunes:
+    return {s=self.*, pos=0}
+
+--| The runes of a string, from `str.runes`. After the last one, `next` keeps returning `none`.
+type StrRunes:
+    s   str
+    pos int
+
+fn (&StrRunes) next() -> ?r32:
+    return str_next_rune(self.s, &self.pos)
+
+fn (&StrRunes) iterator() -> int:
+    return 0
+
+fn (&StrRunes) next(idx &int) -> ?r32:
+    return str_next_rune(self.s, idx)
+
+-- The rune at byte `pos.*` of `s`, moving `pos` past it, or `none` at the end.
+-fn str_next_rune(s str, pos &int) -> ?r32:
+    i := pos.*
+    len := s.len()
+    if i >= len:
+        return none
+    first := s[i]
+    if first < 0x80:
+        pos.* = i + 1
+        return r32(first)
+    n := utf8_seq_len(first)
+    -- A continuation byte, 0xf8 and above, or a sequence that the string cuts short.
+    if n == 1 or first >= 0xf8 or n > len - i:
+        pos.* = i + 1
+        return 0xFFFD
+    for 1..n |k|:
+        if (s[i + k] && 0xc0) != 0x80:
+            pos.* = i + 1
+            return 0xFFFD
+    r := utf8_decode(s.ptr + i)
+    -- The shortest encoding only, no surrogates, nothing past 0x10FFFF.
+    min := if (n == 2) r32(0x80) else if (n == 3) r32(0x800) else r32(0x10000)
+    if r < min or (r >= 0xD800 and r <= 0xDFFF) or r > 0x10FFFF:
+        pos.* = i + 1
+        return 0xFFFD
+    pos.* = i + n
+    return r
 
 --| Returns the UTF-8 rune starting at byte index `idx` as a string.
 #[bind]

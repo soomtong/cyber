@@ -40,11 +40,11 @@ const Networks = [13]Network{
 fn parse_digits(text str) -> ?str:
     t := text.trim()
     var digits []byte = {}
-    for t |i, c|:
-        if str.is_ascii_digit(c):
-            digits += c
-        else c != ' ' and c != '-':
-            eprint('`%{t}` has `%{t.rune_str_at(i)}`, which is not a digit, a space or a dash.')
+    for t.runes() |r|:
+        if r >= '0' and r <= '9':
+            digits += byte(r)
+        else r != ' ' and r != '-':
+            eprint('`%{t}` has `%{str.init_rune(r)}`, which is not a digit, a space or a dash.')
             return none
     if digits.len() < MinDigits or digits.len() > MaxDigits:
         eprint('`%{t}` has %{digits.len()} digits. A card number has %{MinDigits} to %{MaxDigits}.')

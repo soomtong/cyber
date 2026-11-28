@@ -26,3 +26,5 @@ Credit Card Validator 예제(`examples/card_check.cy`)에서 문자열을 돌며
 
 문자열을 바이트로 돌면 여러 바이트 글자의 첫 바이트만 보인다(`é`의 `0xc3`은 `Ã`). 그래서 `card_check.cy`는 잘못된 글자를
 `t.rune_str_at(i)`로 보인다. rune 단위로 돌 길은 따로 본다.
+
+2026-11-28: `str.runes()`로 풀었다(`project_str_runes.md`). 두 예제는 `for t.runes() |r|`로 돈다.

@@ -128,4 +128,44 @@ t.eq('한글'.pad_right(4, '·'), '한글··')
 t.eq('abc'.pad_left(2), 'abc')
 t.eq('abc'.pad_right(-1), 'abc')
 
+-- runes()
+var rs []r32 = {}
+for 'añ🐶'.runes() |r|:
+    rs += r
+t.eq(rs.len(), 3)
+t.eq(rs[0], r32(0x61))
+t.eq(rs[1], r32(0xf1))
+t.eq(rs[2], r32(0x1f436))
+t.eq(str.init_rune(rs[2]), '🐶')
+var counted []int = {}
+for '한글'.runes() |i, r|:
+    counted += i
+t.eq(counted.len(), 2)
+t.eq(counted[1], 1)
+it := 'xé'.runes()
+t.eq(it.next().?, r32(0x78))
+t.eq(it.next().?, r32(0xe9))
+t.eq(it.next(), none)
+t.eq(it.next(), none)
+var none_runes []r32 = {}
+for ''.runes() |r|:
+    none_runes += r
+t.eq(none_runes.len(), 0)
+-- A stray continuation, a cut sequence, an overlong `/` and a surrogate give 0xFFFD, one for each byte that does not
+-- start a valid sequence. The euro sign between them decodes.
+bad := str([]byte{0x61, 0x80, 0xc3, 0xe2, 0x82, 0xac, 0xc0, 0xaf, 0xed, 0xa0, 0x80, 0x62})
+var bad_runes []r32 = {}
+for bad.runes() |r|:
+    bad_runes += r
+t.eq(bad_runes.len(), 10)
+t.eq(bad_runes[3], r32(0x20ac))
+t.eq(bad_runes[1], r32(0xfffd))
+t.eq(bad_runes[9], r32(0x62))
+t.eq(str(bad_runes.len()), '10')
+-- A cut sequence at the end.
+var cut_runes []r32 = {}
+for str([]byte{0xf0, 0x9f, 0x90}).runes() |r|:
+    cut_runes += r
+t.eq(cut_runes.len(), 3)
+
 --cytest: pass

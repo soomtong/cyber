@@ -537,6 +537,7 @@
         {"name": "repeat", "recv": "&str", "sig": "repeat(n int) -> str", "doc": "Returns a new string with this string repeated `n` times."},
         {"name": "seek", "recv": "&str", "sig": "seek(n int) -> r32", "doc": "Returns the n'th rune."},
         {"name": "seek_pos", "recv": "&str", "sig": "seek_pos(n int) -> int", "doc": "Returns the starting byte index for the n'th rune. `n` equal to the rune count gives the length of the string. Panics for a negative `n` or one beyond the rune count."},
+        {"name": "runes", "recv": "&str", "sig": "runes() -> StrRunes", "doc": "Returns the runes of the string in order, decoded from UTF-8. A byte that does not start a valid sequence (a stray continuation byte, a cut or overlong sequence, a surrogate) gives the replacement rune 0xFFFD and the next rune starts after it, as Go's `range` over a string does. `str.init_rune(r)` turns a rune back into text. ```cy for 'añ🐶'.runes() |r|: print(str.init_rune(r))    --> a, ñ, 🐶 ```"},
         {"name": "rune_str_at", "recv": "&str", "sig": "rune_str_at(idx int) -> str", "doc": "Returns the UTF-8 rune starting at byte index `idx` as a string."},
         {"name": "set", "recv": "&str", "sig": "set(idx int, x byte) -> str"},
         {"name": "lines", "recv": "&str", "sig": "lines() -> []str", "doc": "Returns the lines of the string. A line ends with `\\n` or `\\r\\n`, and the line break is not part of the line. A line break at the end does not start another line, so `'a\\nb\\n'` and `'a\\nb'` both give `{'a', 'b'}`. An empty string gives no lines."},
@@ -564,6 +565,7 @@
         {"name": "is_utf8", "sig": "is_utf8(span PtrSpan[byte]) -> bool", "doc": "Returns whether the bytes are valid UTF-8."},
         {"name": "is_utf8", "sig": "is_utf8(span [&]byte) -> bool"},
         {"name": "init_rune", "sig": "init_rune(val int) -> str", "doc": "Converts a rune to a string. Panics for a negative number, a number beyond 0x10FFFF and a surrogate."},
+        {"name": "init_rune", "sig": "init_rune(r r32) -> str", "doc": "Converts a rune from `str.runes` or `str.rune_at` to a string."},
         {"name": "initz", "sig": "initz(src str) -> str", "doc": "Reallocates with zero sentinel for C compatibility. The sentinel does not count as a character in the string."},
         {"name": "interpolate", "sig": "interpolate(strs [&]str, args [&]str) -> str"},
         {"name": "is_ascii_alpha", "sig": "is_ascii_alpha(ch byte) -> bool", "doc": "Returns whether a byte is an ASCII alphabetic letter."},
@@ -574,6 +576,14 @@
         {"name": "ascii_upper", "sig": "ascii_upper(ch byte) -> byte"}
       ],
       "aliases": {"startswith": "starts_with", "startsWith": "starts_with", "hasPrefix": "starts_with", "endswith": "ends_with", "endsWith": "ends_with", "hasSuffix": "ends_with", "find": "index", "indexOf": "index", "rfind": "last_index", "rindex": "last_index", "lastIndexOf": "last_index", "indexOfNewLine": "index_newline", "strip": "trim", "trimSpace": "trim", "lstrip": "trim_left", "trimStart": "trim_left", "trim_start": "trim_left", "ltrim": "trim_left", "rstrip": "trim_right", "trimEnd": "trim_right", "trim_end": "trim_right", "rtrim": "trim_right", "toLowerCase": "lower", "toUpperCase": "upper", "toLower": "lower", "toUpper": "upper", "lowercase": "lower", "uppercase": "upper", "to_lowercase": "lower", "to_uppercase": "upper", "length": "len", "size": "len", "includes": "contains", "has": "contains", "splitlines": "lines", "rjust": "pad_left", "padStart": "pad_left", "pad_start": "pad_left", "ljust": "pad_right", "padEnd": "pad_right", "pad_end": "pad_right"}},
+    {"module": "core", "name": "StrRunes", "syntax": "StrRunes", "kind": "struct", "doc": "The runes of a string, from `str.runes`. After the last one, `next` keeps returning `none`.",
+      "methods": [
+        {"name": "next", "recv": "&StrRunes", "sig": "next() -> ?r32"},
+        {"name": "iterator", "recv": "&StrRunes", "sig": "iterator() -> int"},
+        {"name": "next", "recv": "&StrRunes", "sig": "next(idx &int) -> ?r32"}
+      ],
+      "funcs": [],
+      "aliases": {}},
     {"module": "core", "name": "GenericVector", "syntax": "GenericVector[T]", "kind": "builtin", "tparams": "[T Any]",
       "methods": [],
       "funcs": [],

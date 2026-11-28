@@ -220,8 +220,7 @@
 - 예제: 수를 영어로 읽는다(`1234567` → `one million two hundred thirty-four thousand five hundred sixty-seven`). `int.min` ~ `int.max`
   전부(`str(n)`의 숫자를 세 자리씩 읽어 `int.min`도 따로 다루지 않는다), 음수(`minus forty`), 점 뒤 자리(`3.14` → `three point one
   four`). 인자 여럿, 또는 터미널 · 파이프의 줄마다 하나. Python 참조 구현과 2000개가 같다. 언어 변경 없음.
-- 본 것(두 번째): 문자열을 바이트로 돌면 `é`가 `Ã`로 보여 잘못된 글자를 `rune_str_at(i)`로 보였다(`card_check.cy`와 같다). rune
-  단위로 도는 길은 사용자 결정으로 남긴다.
+- 본 것(두 번째): 문자열을 바이트로 돌면 `é`가 `Ã`로 보였다(`card_check.cy`와 같다). 아래 "`str.runes()`" 절에서 풀었다.
 
 ## `str(byte)`는 글자 (2026-11-28, 깨지는 변경)
 
@@ -237,3 +236,12 @@
   `with` 없이 `text()`만 있는 타입은 전처럼 `Frac{num=1, den=2}`이고, REPL 결과와 `dump`는 필드를 보인다.
 - 예제 `prime_factors.cy`(`factors.join(' × ')`)와 `complex.cy`(`'a = %{a}'`)가 따로 둔 글꼴 함수를 덜었다.
 - 매뉴얼 "String interpolation." 절, 결정 `docs/decisions/project_display_trait.md`.
+
+## `str.runes()`, `byte(r32)` (2026-11-28)
+
+- `for s.runes() |r|`가 문자열의 rune(`r32`)을 UTF-8에서 풀어 준다(`'añ🐶'` → `0x61`, `0xf1`, `0x1f436`). 올바른 시퀀스를 시작하지
+  않는 바이트마다 `0xfffd`를 내고 다음 바이트에서 이어 간다(Go의 `range`). `str.init_rune(r)`이 `r32`도 받아 글자로 돌린다.
+- 다른 폭의 raw 정수로 바꾼다: `byte(r)`, `r64(byte(200))`. 좁히면 맞을 때만, 아니면 'Lossy conversion to `byte`.' panic.
+- 고친 것: core.cy의 `utf8_decode`가 3 · 4바이트 rune을 틀리게 풀었다(VM에서는 네이티브 `rune_at`이 돌아 드러나지 않았다).
+- 예제 `card_check.cy` · `number_names.cy`가 `rune_str_at(i)` 대신 `runes()`로 돈다. 매뉴얼 "String indexing." 절, 결정
+  `docs/decisions/project_str_runes.md`.

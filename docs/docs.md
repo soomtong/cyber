@@ -652,6 +652,8 @@ print(int.max.wrapping_add(1) == int.min)  --> true
 ```
 The raw integer types (`byte`, `r16`, `r32`, `r64`) hold bits for masks and memory: their arithmetic wraps at their width. Shifts and bitwise operators never overflow.
 
+One raw type converts to another by its call: a wider type zero-extends (`r64(byte(200))`), and a narrower one keeps the value when it fits and panics with 'Lossy conversion to `byte`.' when it does not (`byte(r32(0x100))`).
+
 ### Floats.
 `float` (an alias for `f64`) is the default floating point type. It's encoded as 64-bit IEEE 754.
 
@@ -803,6 +805,16 @@ print(a[1].fmt())   --> 0x62
 
 Since indexing operates at the byte level, it should not be relied upon for iterating runes or rune indexing.
 However, if the string is known to only contain ASCII runes (each rune occupies one byte), indexing will return the expected rune.
+
+`for` over a string gives its bytes, so a letter of several bytes comes in pieces (`é` is `0xc3`, `0xa9`). `str.runes` gives the runes (`r32`), decoded from UTF-8. A byte that does not start a valid sequence gives the replacement rune `0xfffd`, and the next rune starts after it. `str.init_rune(r)` turns a rune back into text:
+```cy
+for 'añ🐶'.runes() |r|:
+    print(str.init_rune(r))    --> a, ñ, 🐶
+
+for '7x'.runes() |r|:
+    if r >= '0' and r <= '9':
+        print(int(r - '0'))    --> 7
+```
 
 `str.rune_at` returns the rune from a given byte index:
 ```cy

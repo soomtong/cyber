@@ -68,12 +68,11 @@ fn number_name(text str) -> ?str:
             eprint('`%{t}` has no digits after the point.')
             return none
         var words []str = {name, 'point'}
-        for fraction |i, c|:
-            if !str.is_ascii_digit(c):
-                -- `c` is one byte. The whole letter starts there: `é` is two bytes.
-                eprint('`%{t}` has `%{fraction.rune_str_at(i)}` after the point, which is not a digit.')
+        for fraction.runes() |r|:
+            if r < '0' or r > '9':
+                eprint('`%{t}` has `%{str.init_rune(r)}` after the point, which is not a digit.')
                 return none
-            words += Ones[int(c - '0')]
+            words += Ones[int(r - '0')]
         name = words.join(' ')
     return if (negative) 'minus ' + name else name
 

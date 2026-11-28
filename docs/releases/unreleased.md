@@ -215,6 +215,14 @@
 - 본 것: 제너레이터의 값을 슬라이스로 모으는 함수(Rust `collect`, Python `list(...)`)가 없어 `for`로 모았다. 처음 걸린 것이라
   두고 본다.
 
+## 예제 `number_names.cy` (2026-11-28)
+
+- 예제: 수를 영어로 읽는다(`1234567` → `one million two hundred thirty-four thousand five hundred sixty-seven`). `int.min` ~ `int.max`
+  전부(`str(n)`의 숫자를 세 자리씩 읽어 `int.min`도 따로 다루지 않는다), 음수(`minus forty`), 점 뒤 자리(`3.14` → `three point one
+  four`). 인자 여럿, 또는 터미널 · 파이프의 줄마다 하나. Python 참조 구현과 2000개가 같다. 언어 변경 없음.
+- 본 것(두 번째): 문자열을 바이트로 돌면 `é`가 `Ã`로 보여 잘못된 글자를 `rune_str_at(i)`로 보였다(`card_check.cy`와 같다). rune
+  단위로 도는 길은 사용자 결정으로 남긴다.
+
 ## `str(byte)`는 글자 (2026-11-28, 깨지는 변경)
 
 - `str(b)` · `print(b)` · `'%{b}'`가 `byte`를 16진수(`0x62`) 대신 같은 값의 rune으로 바꾼다(`b`). ASCII는 한 바이트, `0x80` ~

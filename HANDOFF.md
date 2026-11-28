@@ -180,13 +180,16 @@
   그대로. `prime_factors.cy` · `complex.cy`를 고쳤다. 결정 `project_display_trait.md`. core.cy가 밀려 panic trace 일곱 줄
   (`generator_take_negative` 5119, `int_parse_ch` 625, `float_fmt_*` 903, `float_to_int_range` 565, `int_fmt_bad_sep` 786).
   tars-agent TODO 59행(`968f9d5`).
+- 2026-11-28(사용자: "다음 예제 진행해 (Number Names)"): 예제 `examples/number_names.cy`(`int.min` ~ `int.max`를 `str(n)`의 세 자리씩,
+  음수, 점 뒤 자리, Python 참조와 2000개 대조). 언어 변경 없음. 본 것(두 번째): 문자열을 rune 단위로 돌 길이 없어 `rune_str_at(i)`.
+  `runes()` 류를 넣을지(원소가 `str`인지 `r32`인지) 사용자에게 물음. karan Numbers 목록의 다음은 Coin Flip Simulation.
 
 ## 현재 브랜치
 
 `master`. 0.4.23 태그 `090fd62f`가 마지막 릴리스. origin/master는 `715d988d`(람다 값 캡처)까지. 그 뒤 push하지 않은 커밋 9개:
 `199cdae5`(change) · `c0c36499`(binary, `int.parse(s, format)`) · `03590a1a`(units, `digits`, `!else` 붙여 쓰기) · `0d3a3e6d`(alarm,
 `time.parse_duration` · `time.sleep`) · `abb5f64f`(distance, `deg_to_rad` · `rad_to_deg`) · `f0d07a57`(`!T` if 언랩 하지 않기 결정) ·
-`e6b920c8`(card_check) · `01173225`(tax) · `5e7b7109`(factorial), `3262018d`(`str(byte)`) · `094ae1fd`(complex) · `2ba2f90e`(happy), 그리고 `Display` trait과 이 파일의 커밋. 작업 트리는 깨끗하다.
+`e6b920c8`(card_check) · `01173225`(tax) · `5e7b7109`(factorial), `3262018d`(`str(byte)`) · `094ae1fd`(complex) · `2ba2f90e`(happy) · `2b71dc3b`(`Display`), 그리고 number_names 예제와 이 파일의 커밋. 작업 트리는 깨끗하다.
 tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `0be5983` · `18a516e` · `968f9d5`(모두 `docs/TODO.md` 59행 덧붙임).
 
 ## 완료된 작업
@@ -549,7 +552,8 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
 
 ## 다음 에이전트에게
 
-0. 먼저: 사용자에게 다음 예제(karan Numbers의 Number Names)를 확인하고 이어 간다.
+0. 먼저: 사용자에게 다음 예제(karan Numbers의 Coin Flip Simulation)를 확인하고 이어 간다. 답을 기다리는 결정: 문자열을 rune
+   단위로 도는 `runes()` 류(원소 `str` 또는 `r32`, `card_check.cy` · `number_names.cy`가 `rune_str_at(i)`로 피함).
    결정된 것(2026-11-28): `str(byte)`는 같은 값의 rune(`project_str_byte.md`), 소수의 정확한 파싱 표준 함수는 넣지 않음
    (`project_parse_fixed.md`, 세 번째 사례에서 다시), `!T`의 `if` 언랩은 하지 않는다(`project_result_if_unwrap.md`, 두 갈래가 이어지는 사례가 나오면 그 문서에 더한다).
    이번 세션의 언어 변경(모두 `unreleased.md` 끝 절들): `int.parse(s, format)`, 정수 진법 `fmt`의 음수 `-101`(깨짐), `float.fmt({digits})`,
@@ -558,7 +562,7 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
    0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`). cyber.nvim
    `30c59ed`(문법 동기화, SOURCE는 `4159f8b7`)와 tars-agent `bfac57a`(TODO 59행)는 push하지 않았다. 예제를 만들 때는 걸리는 곳을 우회하지
    말고 언어 쪽을 고친다(메모리 `feedback-examples-drive-language-fixes`). 다중 대입의 다음 후보: 튜플 분해(`q, r := divmod(...)`).
-   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator · Tax Calculator · Factorial Finder · Complex Number Algebra · Happy Numbers 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Number Names). 사용자 타입의 글꼴은 `Display` trait으로 풀었다(2026-11-28).
+   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator · Tax Calculator · Factorial Finder · Complex Number Algebra · Happy Numbers · Number Names 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Coin Flip Simulation). 사용자 타입의 글꼴은 `Display` trait으로 풀었다(2026-11-28).
    소인수분해에서 본 남은 마찰: 슬라이스
    `map`이 없다(값 캡처가 들어가 걸림돌은 풀렸다, 넣을지는 사용자 결정). `int_fmt_bad_sep_panic.cy`의 trace는 `core:786:12`를 담아 `core.cy` 앞부분이 바뀌면 줄 번호를 고친다.
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,

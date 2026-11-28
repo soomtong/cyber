@@ -1197,6 +1197,7 @@ test "Compile." {
     try compileCase("../examples/binary.cy");
     try compileCase("../examples/units.cy");
     try compileCase("../examples/alarm.cy");
+    try compileCase("../examples/distance.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

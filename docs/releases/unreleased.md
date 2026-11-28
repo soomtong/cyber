@@ -167,3 +167,11 @@
     전에는 `os.sleep(d.secs() * 1_000_000_000 + d.subsec_nanos())`처럼 나노초로 바꿔야 했고 중단도 받지 않았다.
 - 남은 마찰: `if f() |x|:`는 `?T`만 받아 `!T`를 다룰 때 `try:` 블록을 썼다(`time.local()`이 실패하면 시각 없이 알린다).
 - 매뉴얼 time 절의 Duration 문단, 결정 `docs/decisions/project_std_time.md` 끝 절.
+
+## 예제 `distance.cy`, `math.deg_to_rad`의 `float`, `math.rad_to_deg` (2026-11-28)
+
+- 예제: 두 도시(표의 32곳, 대 · 소문자 무시) 또는 위도 · 경도(`37.57,126.98`) 사이의 대권 거리를 haversine 식으로 km · mi · nmi로
+  찍고, 출발할 방위각과 8방위를 덧붙인다(`Seoul Tokyo` → `1,149 km`, `97° (E)`; `'New York' London mi` → `3,461 mi`).
+  모르는 도시는 아는 도시 목록을, 범위 밖 좌표와 모르는 단위는 이유를 말한다.
+- 예제가 드러낸 빈틈: `math.deg_to_rad`가 `f32`만 받아 `float` 좌표가 7자리로 깎였고, 방위각을 도로 바꿀 `rad_to_deg`가 없었다.
+  둘 다 `fn (x %T) -> T`로 `float` · `f32`를 받는다(`deg_to_rad(180.0) == math.pi`). 결정 `docs/decisions/project_math_angles.md`.

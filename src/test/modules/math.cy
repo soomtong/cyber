@@ -191,4 +191,12 @@ t.eq(4.0, sqrt_fn(16.0))
 abs_fn := m.abs
 t.eq(2.5, abs_fn(-2.5))
 
+-- deg_to_rad, rad_to_deg for float and f32.
+t.eq(m.pi, m.deg_to_rad(180.0))
+t.eq(m.piHalf, m.deg_to_rad(90.0))
+t.eq(180.0, m.rad_to_deg(m.pi))
+t.eq(-45.0, m.rad_to_deg(m.deg_to_rad(-45.0)))
+t.eq(f32(m.piHalf), m.deg_to_rad(f32(90)))
+t.eq(f32(180), m.rad_to_deg(f32(m.pi)))
+
 --cytest: pass

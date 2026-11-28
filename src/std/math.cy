@@ -290,8 +290,13 @@ fn cos(x %T) -> T:
 fn cosh(a float) -> float:
     return c_cosh(a)
 
-fn deg_to_rad(deg f32) -> f32:
-    return deg * f32(pi2) / 360
+--| Returns the angle `deg` in degrees as radians: `deg_to_rad(180.0)` is `pi`. Takes a `float` or an `f32`.
+fn deg_to_rad(deg %T) -> T:
+    return deg * T(pi / 180)
+
+--| Returns the angle `rad` in radians as degrees: `rad_to_deg(pi)` is `180.0`. Takes a `float` or an `f32`.
+fn rad_to_deg(rad %T) -> T:
+    return rad * T(180 / pi)
 
 --| Returns e^x, where x is the argument, and e is Euler's number (2.718…, the base of the natural logarithm).
 #[bind]

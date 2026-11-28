@@ -342,8 +342,8 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
         .ref_trait => {
             if (expr.type.isRefPointer()) {
                 const child_t = expr.type.cast(.pointer).child_t;
-                if (child_t.kind() == .struct_t) {
-                    if (child_t.cast(.struct_t).implements(target_t.cast(.ref_trait).generic)) {
+                if (child_t.kind() == .struct_t or child_t.kind() == .enum_t or child_t.kind() == .choice) {
+                    if (child_t.implementsTrait(target_t.cast(.ref_trait).generic)) {
                         try sema_type.checkDynReceivers(c, child_t, target_t.cast(.ref_trait).generic, node);
                         _ = try sema.getDeinitObjFunc(c, child_t, node);
                         const loc = try c.ir.newExpr(.trait, target_t, node, .{
@@ -393,8 +393,8 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
         .borrow_trait => {
             if (expr.type.kind() == .borrow) {
                 const child_t = expr.type.cast(.borrow).child_t;
-                if (child_t.kind() == .struct_t) {
-                    if (child_t.cast(.struct_t).implements(target_t.cast(.borrow_trait).generic)) {
+                if (child_t.kind() == .struct_t or child_t.kind() == .enum_t or child_t.kind() == .choice) {
+                    if (child_t.implementsTrait(target_t.cast(.borrow_trait).generic)) {
                         try sema_type.checkDynReceivers(c, child_t, target_t.cast(.borrow_trait).generic, node);
                         const loc = try c.ir.newExpr(.trait, target_t, node, .{
                             .ref = expr.ir,

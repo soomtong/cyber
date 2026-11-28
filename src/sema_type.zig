@@ -338,6 +338,25 @@ pub fn resolve_enum_type(c: *cy.Chunk, enum_t: *cy.types.Enum, node: *ast.Node) 
     defer sema_resolve.popResolveContext(c);
 
     const decl = sym.decl.?.cast(.enumDecl);
+    if (!enum_t.base.isResolved()) {
+        try resolve_type_impls(c, &enum_t.base, decl.impls.slice());
+        // A case of an enum is a constant that each use copies (`Side.heads`), so `NoCopy` would refuse every use.
+        if (enum_t.base.info.no_copy) {
+            cy.types.freeImpls(c.alloc, enum_t.impls());
+            enum_t.impls_len = 0;
+            enum_t.base.info.no_copy = false;
+            for (decl.impls.slice()) |impl| {
+                const trait_t = try cte.eval_type2(c, false, impl.trait);
+                if (trait_t.id() == bt.NoCopy) {
+                    return c.reportError("An enum without payloads can not implement `NoCopy`: each use of a case copies it.", @ptrCast(impl.trait));
+                }
+            }
+        }
+    }
+    errdefer if (!enum_t.base.isResolved()) {
+        cy.types.freeImpls(c.alloc, enum_t.impls());
+        enum_t.impls_len = 0;
+    };
     try declare_enum_cases(c, enum_t, decl);
 }
 
@@ -459,6 +478,14 @@ pub fn resolve_choice_type(c: *cy.Chunk, choice_t: *cy.types.Choice, node: *ast.
     const tag_t = sym.getMod().getSym("Tag").?.cast(.type).type;
     // The tag has the same cases. Resolved on its own after a failure, it would report the same error again.
     errdefer sema_resolve.markDeclFailed(c, tag_t);
+    // The traits belong to the choice. Its `Tag` has the cases only.
+    if (!choice_t.base.isResolved()) {
+        try resolve_type_impls(c, &choice_t.base, decl.impls.slice());
+    }
+    errdefer if (!choice_t.base.isResolved()) {
+        cy.types.freeImpls(c.alloc, choice_t.impls());
+        choice_t.impls_len = 0;
+    };
     try declare_choice_cases(c, choice_t, decl);
     try declare_enum_cases(c, tag_t.cast(.enum_t), decl);
 }
@@ -1149,6 +1176,16 @@ pub fn resolve_type_impls(c: *cy.Chunk, type_: *cy.Type, impl_decls: []*ast.Impl
             struct_t.impls_ptr = impls.ptr;
             struct_t.impls_len = @intCast(impls.len);
         },
+        .enum_t => {
+            const enum_t = type_.cast(.enum_t);
+            enum_t.impls_ptr = impls.ptr;
+            enum_t.impls_len = @intCast(impls.len);
+        },
+        .choice => {
+            const choice_t = type_.cast(.choice);
+            choice_t.impls_ptr = impls.ptr;
+            choice_t.impls_len = @intCast(impls.len);
+        },
         else => {
             return error.TODO;
         },
@@ -1655,6 +1692,10 @@ pub fn implements(c: *cy.Chunk, impl_t: *cy.Type, trait: *cy.types.GenericTrait,
                 try ensure_resolved_type(c, impl_t, node);
             }
             res = struct_t.implements(trait);
+        },
+        .enum_t, .choice => {
+            try ensure_resolved_type(c, impl_t, node);
+            res = impl_t.implementsTrait(trait);
         },
         else => {
         },

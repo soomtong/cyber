@@ -187,14 +187,19 @@
   raw 폭끼리 변환(`byte(r)`), `utf8_decode`의 3 · 4바이트 결함 수정. `card_check.cy` · `number_names.cy`가 `runes()`로 돈다. 결정
   `project_str_runes.md`. panic trace 줄(`generator_take_negative` 5182, `int_parse_ch` 634, `float_fmt_*` 912, `float_to_int_range` 574,
   `int_fmt_bad_sep` 795, 새 `raw_from_wider_raw` 489). tars-agent TODO 59행(`6306592`).
+- 2026-11-28(사용자: "다음 예제 진행해 (Coin Flip Simulation)", 질문에 "지금 넣음" · "ok to go", `rand` 모듈은 "나중에"): enum ·
+  choice의 `with Trait`(파서 · `EnumDecl.impls` · `Enum`/`Choice` impls · `Type.impls()` · vtable · `Dyn`, 결정 `project_enum_traits.md`).
+  예제 `examples/coin_flip.cy`(`Side` enum이 `Display`, `math.random()`). `rand` 모듈은 시드가 필요한 예제가 나오면 Python ·
+  Go math/rand/v2 · Zig std.Random · Nim std/random 비교 뒤 설계. tars-agent TODO 59행(`52bf401`). karan Numbers 목록의 다음은
+  Limit Calculator.
 
 ## 현재 브랜치
 
 `master`. 0.4.23 태그 `090fd62f`가 마지막 릴리스. origin/master는 `715d988d`(람다 값 캡처)까지. 그 뒤 push하지 않은 커밋 9개:
 `199cdae5`(change) · `c0c36499`(binary, `int.parse(s, format)`) · `03590a1a`(units, `digits`, `!else` 붙여 쓰기) · `0d3a3e6d`(alarm,
 `time.parse_duration` · `time.sleep`) · `abb5f64f`(distance, `deg_to_rad` · `rad_to_deg`) · `f0d07a57`(`!T` if 언랩 하지 않기 결정) ·
-`e6b920c8`(card_check) · `01173225`(tax) · `5e7b7109`(factorial), `3262018d`(`str(byte)`) · `094ae1fd`(complex) · `2ba2f90e`(happy) · `2b71dc3b`(`Display`), `935ae7fa`(number_names), 그리고 `str.runes()`와 이 파일의 커밋. 작업 트리는 깨끗하다.
-tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `0be5983` · `18a516e` · `968f9d5` · `6306592`(모두 `docs/TODO.md` 59행 덧붙임).
+`e6b920c8`(card_check) · `01173225`(tax) · `5e7b7109`(factorial), `3262018d`(`str(byte)`) · `094ae1fd`(complex) · `2ba2f90e`(happy) · `2b71dc3b`(`Display`), `935ae7fa`(number_names), `f552b63e`(`str.runes()`), 그리고 enum trait · coin_flip과 이 파일의 커밋. 작업 트리는 깨끗하다.
+tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `0be5983` · `18a516e` · `968f9d5` · `6306592` · `52bf401`(모두 `docs/TODO.md` 59행 덧붙임).
 
 ## 완료된 작업
 
@@ -556,7 +561,7 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
 
 ## 다음 에이전트에게
 
-0. 먼저: 사용자에게 다음 예제(karan Numbers의 Coin Flip Simulation)를 확인하고 이어 간다. `str.runes()`는 2026-11-28에 넣었다.
+0. 먼저: 사용자에게 다음 예제(karan Numbers의 Limit Calculator)를 확인하고 이어 간다. `str.runes()`는 2026-11-28에 넣었다.
    결정된 것(2026-11-28): `str(byte)`는 같은 값의 rune(`project_str_byte.md`), 소수의 정확한 파싱 표준 함수는 넣지 않음
    (`project_parse_fixed.md`, 세 번째 사례에서 다시), `!T`의 `if` 언랩은 하지 않는다(`project_result_if_unwrap.md`, 두 갈래가 이어지는 사례가 나오면 그 문서에 더한다).
    이번 세션의 언어 변경(모두 `unreleased.md` 끝 절들): `int.parse(s, format)`, 정수 진법 `fmt`의 음수 `-101`(깨짐), `float.fmt({digits})`,
@@ -565,7 +570,7 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
    0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`). cyber.nvim
    `30c59ed`(문법 동기화, SOURCE는 `4159f8b7`)와 tars-agent `bfac57a`(TODO 59행)는 push하지 않았다. 예제를 만들 때는 걸리는 곳을 우회하지
    말고 언어 쪽을 고친다(메모리 `feedback-examples-drive-language-fixes`). 다중 대입의 다음 후보: 튜플 분해(`q, r := divmod(...)`).
-   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator · Tax Calculator · Factorial Finder · Complex Number Algebra · Happy Numbers · Number Names 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Coin Flip Simulation). 사용자 타입의 글꼴은 `Display` trait으로 풀었다(2026-11-28).
+   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator · Tax Calculator · Factorial Finder · Complex Number Algebra · Happy Numbers · Number Names · Coin Flip Simulation 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Limit Calculator). 사용자 타입의 글꼴은 `Display` trait으로 풀었다(2026-11-28).
    소인수분해에서 본 남은 마찰: 슬라이스
    `map`이 없다(값 캡처가 들어가 걸림돌은 풀렸다, 넣을지는 사용자 결정). `int_fmt_bad_sep_panic.cy`의 trace는 `core:795:12`를 담아 `core.cy` 앞부분이 바뀌면 줄 번호를 고친다.
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,

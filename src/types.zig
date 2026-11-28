@@ -641,6 +641,30 @@ pub const Type = extern struct {
         }
     }
 
+    /// The traits that the type declares with `with`: a struct, an enum or a choice. Empty for the other kinds and
+    /// for a struct that is not resolved.
+    pub fn impls(self: *cy.Type) []Impl {
+        return switch (self.kind()) {
+            .struct_t => b: {
+                const struct_t = self.cast(.struct_t);
+                if (struct_t.impls_len == cy.NullId) break :b &.{};
+                break :b struct_t.impls();
+            },
+            .enum_t => self.cast(.enum_t).impls(),
+            .choice => self.cast(.choice).impls(),
+            else => &.{},
+        };
+    }
+
+    pub fn implementsTrait(self: *cy.Type, trait_t: *GenericTrait) bool {
+        for (self.impls()) |impl| {
+            if (impl.trait == trait_t) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// Assumes types and functions are already resolved.
     ///
     /// The receiver is not compared here. A trait method is called with a shared borrow of the implementing
@@ -823,8 +847,17 @@ pub const Enum = extern struct {
     cases_ptr: [*]*cy.sym.EnumCase = undefined,
     cases_len: u32 = 0,
 
+    /// The traits of `with` (`type Side enum: with Display`). Set when the enum is resolved.
+    impls_ptr: [*]Impl = undefined,
+    impls_len: u32 = 0,
+
     pub fn deinit(self: *Enum, alloc: std.mem.Allocator) void {
         alloc.free(self.cases());
+        freeImpls(alloc, self.impls());
+    }
+
+    pub fn impls(self: *Enum) []Impl {
+        return self.impls_ptr[0..self.impls_len];
     }
 
     pub fn getCaseByIdx(self: *Enum, idx: u32) *cy.sym.EnumCase {
@@ -943,8 +976,17 @@ pub const Choice = extern struct {
 
     fields_arr: [2]Field = undefined,
 
+    /// The traits of `with`. Set when the choice is resolved.
+    impls_ptr: [*]Impl = undefined,
+    impls_len: u32 = 0,
+
     pub fn deinit(self: *Choice, alloc: std.mem.Allocator) void {
         alloc.free(self.cases());
+        freeImpls(alloc, self.impls());
+    }
+
+    pub fn impls(self: *Choice) []Impl {
+        return self.impls_ptr[0..self.impls_len];
     }
 
     pub fn cases(self: *Choice) []Case {
@@ -1084,6 +1126,13 @@ pub const Impl = struct {
         alloc.free(self.funcs);
     }
 };
+
+pub fn freeImpls(alloc: std.mem.Allocator, impls: []Impl) void {
+    for (impls) |impl| {
+        impl.deinit(alloc);
+    }
+    alloc.free(impls);
+}
 
 pub const TraitMember = struct {
     func: *cy.Func,

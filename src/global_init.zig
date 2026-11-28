@@ -176,10 +176,7 @@ fn collectIndirectTargets(compiler: *cy.Compiler, out: *std.ArrayListUnmanaged(*
         }
     }
     for (compiler.sema.types.items) |type_| {
-        if (type_.kind() != .struct_t) {
-            continue;
-        }
-        for (type_.cast(.struct_t).impls()) |impl| {
+        for (type_.impls()) |impl| {
             try out.appendSlice(compiler.alloc, impl.funcs);
         }
     }

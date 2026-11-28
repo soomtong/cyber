@@ -31,3 +31,4 @@ Notable examples will be listed here:
 - [complex.cy](complex.cy) - Adds, multiplies, negates and inverts complex numbers in separate functions, with subtraction and division made from pairs of them and operator methods that agree.
 - [happy.cy](happy.cy) - Lists the first 8 happy numbers from a generator, or shows the path of each given number to 1 or round its cycle.
 - [number_names.cy](number_names.cy) - Spells out any `int` in English, from `int.min` to `int.max`, and the digits after a point.
+- [coin_flip.cy](coin_flip.cy) - Flips a coin as many times as asked, records each outcome as an enum that implements `Display`, and counts the heads, the tails and the longest run.

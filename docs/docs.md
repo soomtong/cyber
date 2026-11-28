@@ -2213,6 +2213,20 @@ type Rectangle:
 fn (&Rectangle) area() -> float:
     return self.width * self.height
 ```
+An enum or a choice implements a trait the same way. The `with` lines come before the cases:
+```cy
+type Side enum:
+    with Display
+    case heads
+    case tails
+
+fn (&Side) text() -> str:
+    return if (self.* == .heads) 'H' else 'T'
+
+print([]Side{.heads, .tails}.join(' '))     --> H T
+```
+The `Tag` of a choice has the cases only, not the traits. An enum without payloads can not implement `NoCopy`, since each use of a case copies it.
+
 A type that intends to implement a trait but does not satisfy the trait's interface results in a compile error. The implementing method must have the same number of parameters, the same parameter types and the same return type as the trait method. Implicit conversions such as `int` to `float` do not count, so `fn (&Circle) scale(k int)` does not implement `fn scale(k float)`.
 
 A trait method without a body is a required method. A trait method with a body is a [default method](#default-methods).

@@ -2359,10 +2359,20 @@ fn typeSurvives(type_: *cy.Type, start: u32, type_start: u32, depth: u32) bool {
 }
 
 /// The functions of a type that implement each of its traits.
+/// The trait expression of the `j`th `with` of a struct, enum or choice declaration.
+fn implTraitNode(decl: *ast.Node, j: usize) *ast.Node {
+    return switch (decl.type()) {
+        .enumDecl => @ptrCast(decl.cast(.enumDecl).impls.ptr[j].trait),
+        else => @ptrCast(decl.cast(.struct_decl).impls.ptr[j].trait),
+    };
+}
+
 fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
-    if (type_.kind() != .struct_t) return;
-    const struct_t = type_.cast(.struct_t);
-    const impls = struct_t.impls();
+    switch (type_.kind()) {
+        .struct_t, .enum_t, .choice => {},
+        else => return,
+    }
+    const impls = type_.impls();
     if (impls.len == 0) return;
     const chunk = self.getSymChunk(&type_.sym().head);
     const sym = type_.sym();
@@ -2383,7 +2393,7 @@ fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
                 defer self.alloc.free(type_name);
                 return chunk.reportErrorFmt("`{}` does not implement `fn {}{}` from `{}`.", &.{
                     v(type_name), v(member.func.name()), v(sig_str), 
-                    v(impl.trait.base.name()) }, @ptrCast(sym.decl.?.cast(.struct_decl).impls.ptr[j].trait));
+                    v(impl.trait.base.name()) }, implTraitNode(sym.decl.?, j));
             };
             // A trait method is called through a shared view (`^Dyn[Trait]`, `&Dyn[Trait]`, `self` of a default
             // method) while other borrows of the value can be alive. A method that needs exclusive access can
@@ -2398,7 +2408,7 @@ fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
                 return chunk.reportErrorFmt("`{}` does not implement `fn {}{}` from `{}`. The method `{}` takes an exclusive borrow `&&{}`, but a trait method takes a shared borrow `&{}`. Keep what `{}` changes behind a reference `^T`, or call `{}` on `{}` without the trait.", &.{
                     v(type_name), v(name), v(sig_str), v(impl.trait.base.name()),
                     v(name), v(type_name), v(type_name), v(name), v(name), v(type_name),
-                }, @ptrCast(sym.decl.?.cast(.struct_decl).impls.ptr[j].trait));
+                }, implTraitNode(sym.decl.?, j));
             }
             // A default method from another trait of the type views `self` as that trait.
             if (func.default_trait) |other| {
@@ -2411,7 +2421,7 @@ fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
                     defer self.alloc.free(trait_name);
                     return chunk.reportErrorFmt("`{}` has the method `{}` only as a default method of `{}`. Declare `{}` for `{}` to implement `{}`.", &.{
                         v(type_name), v(member.func.name()), v(other_name), v(member.func.name()), v(type_name), v(trait_name),
-                    }, @ptrCast(sym.decl.?.cast(.struct_decl).impls.ptr[j].trait));
+                    }, implTraitNode(sym.decl.?, j));
                 }
             }
             funcs[i] = func;
@@ -2577,8 +2587,8 @@ fn semaCarriedFuncs(self: *Compiler, main: *cy.Chunk) !void {
 
 /// Whether a function of `type_` that implements a trait has a failed body (`FuncInfo.body_failed`).
 fn hasFailedImpl(type_: *cy.Type) bool {
-    if (type_.kind() != .struct_t or !type_.isResolved()) return false;
-    for (type_.cast(.struct_t).impls()) |*impl| {
+    if (!type_.isResolved()) return false;
+    for (type_.impls()) |*impl| {
         for (impl.trait.members()) |member| {
             const func = type_.get_trait_method_impl(member) orelse continue;
             if (func.info.body_failed) return true;

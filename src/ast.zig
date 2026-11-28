@@ -844,6 +844,8 @@ pub const EnumMember = extern struct {
 
 pub const EnumDecl = extern struct {
     name: *Node,
+    /// `with Trait` lines before the cases.
+    impls: Slice(*ImplDecl),
     members: Slice(*EnumMember),
     isChoiceType: bool,
     hidden: bool,

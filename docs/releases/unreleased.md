@@ -245,3 +245,13 @@
 - 고친 것: core.cy의 `utf8_decode`가 3 · 4바이트 rune을 틀리게 풀었다(VM에서는 네이티브 `rune_at`이 돌아 드러나지 않았다).
 - 예제 `card_check.cy` · `number_names.cy`가 `rune_str_at(i)` 대신 `runes()`로 돈다. 매뉴얼 "String indexing." 절, 결정
   `docs/decisions/project_str_runes.md`.
+
+## enum · choice의 `with Trait`, 예제 `coin_flip.cy` (2026-11-28)
+
+- enum과 choice도 케이스 앞의 `with Trait` 줄로 trait을 구현한다(`type Side enum: with Display`). 구현 검사 · default method ·
+  `type.implements` · 템플릿 제약 · `^Dyn[T]` · `&Dyn[T]`가 struct와 같다. 케이스 뒤의 `with`는 'A `with` line comes before the cases
+  of an enum.', payload 없는 enum의 `with NoCopy`는 오류다. choice의 `Tag`는 trait을 가지지 않는다.
+- 예제 `coin_flip.cy`: 동전을 준 횟수(1 ~ 1,000,000)만큼 던져 결과를 `[]Side`에 담고 앞면 · 뒷면 수와 비율, 가장 긴 연속을 찍는다
+  (`Heads: 11 (55.0%)`, `Longest run: 5 tails`). 60번 넘게 던지면 앞 60개만 보인다. 난수는 `math.random()`이다. 시드를 줄 수 없어
+  결과를 되풀이할 수 없다(`rand` 모듈은 시드가 필요한 예제가 나올 때 설계한다, 사용자 결정).
+- 매뉴얼 "Traits." 절, 결정 `docs/decisions/project_enum_traits.md`.

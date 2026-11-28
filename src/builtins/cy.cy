@@ -871,6 +871,7 @@ type EnumMember:
 
 type EnumDecl:
     name         ^Node
+    impls        []^Node
     members      []^Node
     isChoiceType bool
     hidden       bool

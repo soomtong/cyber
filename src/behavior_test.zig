@@ -572,6 +572,10 @@ fn test_types(run: *Runner) void {
     run.case("types/trait_param_count_error.cy");
     run.case("types/trait_param_extra_error.cy");
     run.case("types/trait.cy");
+    run.case("types/trait_enum.cy");
+    run.case("types/trait_enum_missing_error.cy");
+    run.case("types/trait_enum_after_case_error.cy");
+    run.case("types/trait_enum_no_copy_error.cy");
     run.case("types/trait_default.cy");
     run.case("types/trait_default_field_error.cy");
     run.case("types/trait_default_clash_error.cy");
@@ -1205,6 +1209,7 @@ test "Compile." {
     try compileCase("../examples/complex.cy");
     try compileCase("../examples/happy.cy");
     try compileCase("../examples/number_names.cy");
+    try compileCase("../examples/coin_flip.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

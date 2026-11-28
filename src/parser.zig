@@ -1100,6 +1100,9 @@ pub const Parser = struct {
         const start = self.next_pos;
 
         if (self.peek().tag() != .case_k) {
+            if (self.peek().tag() == .with_k) {
+                return self.reportError("A `with` line comes before the cases of an enum.", &.{});
+            }
             return self.reportError("Expected case keyword.", &.{});
         }
         self.advance();
@@ -1424,6 +1427,9 @@ pub const Parser = struct {
         const prev_indent = self.pushIndent(req_indent);
         defer self.cur_indent = prev_indent;
 
+        // `with` lines come first, as in a struct.
+        const impls = try self.parseImplDecls(req_indent);
+
         var member = try self.parseEnumMember();
 
         const member_start = self.node_stack.items.len;
@@ -1449,6 +1455,7 @@ pub const Parser = struct {
         const members: []*ast.Node = try self.ast.dupeNodes(self.node_stack.items[member_start..]);
         return self.ast.newNode(.enumDecl, .{
             .name = name,
+            .impls = .{ .ptr = impls.ptr, .len = impls.len },
             .members = .{ .ptr = @ptrCast(members.ptr), .len = members.len },
             .isChoiceType = isChoiceType,
             .hidden = config.hidden,

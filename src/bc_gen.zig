@@ -191,17 +191,16 @@ pub fn genAll(c: *cy.Compiler) !void {
 fn reserveVtables(c: *cy.Compiler, sym: *cy.Sym) !void {
     if (sym.type != .type) return;
     const type_sym = sym.cast(.type);
-    if (type_sym.type.kind() != .struct_t) return;
     // rt funcs have been reserved. Create impl vtables.
-    const struct_t = type_sym.type.cast(.struct_t);
-    for (struct_t.impls()) |impl| {
+    const impl_t = type_sym.type;
+    for (impl_t.impls()) |impl| {
         // Reserved first, so that a vtable that was allocated is always handed to `vm.vtables`.
         try c.vm.vtables.ensureUnusedCapacity(c.alloc, 1);
         try c.gen_vtables.ensureUnusedCapacity(c.alloc, 1);
         const vtable = try c.alloc.alloc(u64, impl.funcs.len);
         const vtable_idx = c.vm.vtables.items.len;
         c.vm.vtables.appendAssumeCapacity(vtable);
-        c.gen_vtables.putAssumeCapacity(VtableKey{ .type = struct_t.base.id(), .trait = impl.trait.base.id() }, @intCast(vtable_idx));
+        c.gen_vtables.putAssumeCapacity(VtableKey{ .type = impl_t.id(), .trait = impl.trait.base.id() }, @intCast(vtable_idx));
     }
 }
 
@@ -209,10 +208,9 @@ fn reserveVtables(c: *cy.Compiler, sym: *cy.Sym) !void {
 fn fillVtables(c: *cy.Compiler, chunk: *cy.Chunk, sym: *cy.Sym) void {
     if (sym.type != .type) return;
     const type_sym = sym.cast(.type);
-    if (type_sym.type.kind() != .struct_t) return;
-    const struct_t = type_sym.type.cast(.struct_t);
-    for (struct_t.impls()) |impl| {
-        const vtable_idx = c.gen_vtables.get(VtableKey{ .type = struct_t.base.id(), .trait = impl.trait.base.id() }).?;
+    const impl_t = type_sym.type;
+    for (impl_t.impls()) |impl| {
+        const vtable_idx = c.gen_vtables.get(VtableKey{ .type = impl_t.id(), .trait = impl.trait.base.id() }).?;
         const vtable = c.vm.vtables.items[vtable_idx];
         for (impl.funcs, 0..) |func, i| {
             // A host function has no bytecode: the entry is the function pointer with the top bit set (`zCallTrait`).

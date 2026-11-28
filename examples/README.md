@@ -29,3 +29,4 @@ Notable examples will be listed here:
 - [tax.cy](tax.cy) - Adds the VAT of a country, the sales tax of a US state or a given rate to a cost, exactly in cents with rates in thousandths of a percent.
 - [factorial.cy](factorial.cy) - Prints n! with a loop and with recursion up to 20!, the last that fits in an `int`, and exactly past it by long multiplication in base 10^9.
 - [complex.cy](complex.cy) - Adds, multiplies, negates and inverts complex numbers in separate functions, with subtraction and division made from pairs of them and operator methods that agree.
+- [happy.cy](happy.cy) - Lists the first 8 happy numbers from a generator, or shows the path of each given number to 1 or round its cycle.

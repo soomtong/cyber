@@ -1202,6 +1202,7 @@ test "Compile." {
     try compileCase("../examples/tax.cy");
     try compileCase("../examples/factorial.cy");
     try compileCase("../examples/complex.cy");
+    try compileCase("../examples/happy.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

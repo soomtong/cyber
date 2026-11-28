@@ -28,3 +28,4 @@ Notable examples will be listed here:
 - [card_check.cy](card_check.cy) - Checks credit card numbers with the Luhn checksum, names the network from a `const` table of prefixes and gives the right last digit of a wrong number.
 - [tax.cy](tax.cy) - Adds the VAT of a country, the sales tax of a US state or a given rate to a cost, exactly in cents with rates in thousandths of a percent.
 - [factorial.cy](factorial.cy) - Prints n! with a loop and with recursion up to 20!, the last that fits in an `int`, and exactly past it by long multiplication in base 10^9.
+- [complex.cy](complex.cy) - Adds, multiplies, negates and inverts complex numbers in separate functions, with subtraction and division made from pairs of them and operator methods that agree.

@@ -167,14 +167,19 @@
   물음). karan Numbers 목록의 다음은 Factorial Finder.
 - 2026-11-28(사용자: "다음 예제 진행해 (Factorial Finder)"): 예제 `examples/factorial.cy`(20!까지 반복 · 재귀, 그 위는 10^9 limb
   긴 곱셈, 10000!을 Python과 대조). 언어 변경 없음. karan Numbers 목록의 다음은 Complex Number Algebra.
+- 2026-11-28(사용자: "continue from the handoff", 질문에 답함: 다음 예제 Complex Number Algebra, `str(byte)`는 글자로, 소수의 정확한
+  파싱 표준 함수는 넣지 않음): `str(b)`는 `str.init_rune(int(b))`(깨지는 변경, 결정 `project_str_byte.md`, core.cy가 2줄 밀려
+  `generator_take_negative` trace 5061), `project_parse_fixed.md`(하지 않기). 예제 `examples/complex.cy`(add · mul · neg · inv, sub · div는
+  그 짝, 연산자 메서드, 크기 · 편각 · 켤레). 언어 변경 없음. 남은 마찰: 사용자 타입의 `str(x)` 글꼴(두 번째, Display 류 trait은 사용자
+  결정), 식 안의 옵션 풀기(`?.`는 계획만). tars-agent TODO 59행(`18a516e`). karan Numbers 목록의 다음은 Happy Numbers.
 
 ## 현재 브랜치
 
 `master`. 0.4.23 태그 `090fd62f`가 마지막 릴리스. origin/master는 `715d988d`(람다 값 캡처)까지. 그 뒤 push하지 않은 커밋 9개:
 `199cdae5`(change) · `c0c36499`(binary, `int.parse(s, format)`) · `03590a1a`(units, `digits`, `!else` 붙여 쓰기) · `0d3a3e6d`(alarm,
 `time.parse_duration` · `time.sleep`) · `abb5f64f`(distance, `deg_to_rad` · `rad_to_deg`) · `f0d07a57`(`!T` if 언랩 하지 않기 결정) ·
-`e6b920c8`(card_check) · `01173225`(tax), 그리고 factorial 예제와 이 파일의 커밋(16단계 rc=0). 작업 트리는 깨끗하다.
-tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `0be5983`(모두 `docs/TODO.md` 59행 덧붙임).
+`e6b920c8`(card_check) · `01173225`(tax) · `5e7b7109`(factorial), 그리고 `str(byte)` · complex 예제와 이 파일의 커밋. 작업 트리는 깨끗하다.
+tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `0be5983` · `18a516e`(모두 `docs/TODO.md` 59행 덧붙임).
 
 ## 완료된 작업
 
@@ -536,18 +541,17 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
 
 ## 다음 에이전트에게
 
-0. 먼저: 사용자에게 다음 예제(karan Numbers의 Complex Number Algebra)를 확인하고 이어 간다.
-   사용자 답을 기다리는 결정 둘: (1) 문자열을 돌며 얻은 `byte`의 `str(c)`가 16진수(`0x78`)다. 바꿀지 매뉴얼 경고만 둘지
-   (`card_check.cy`는 `rune_str_at(i)`로 피함, `core.cy`의 `str :: @init` `byte` 갈래). (2) 소수를 정수 단위로 정확히 읽는 표준 함수
-   (`change.cy`는 float 오차, `tax.cy`는 예제 안 `parse_fixed`. Go · Rust · Zig · Nim 표준에 없고 Python만 `decimal`). 결정된 것:
-   `!T`의 `if` 언랩은 하지 않는다(`project_result_if_unwrap.md`, 두 갈래가 이어지는 사례가 나오면 그 문서에 더한다).
+0. 먼저: 사용자에게 다음 예제(karan Numbers의 Happy Numbers)를 확인하고 이어 간다.
+   사용자에게 물을 것: 사용자 타입이 `str(x)` · `print`에서 자기 글꼴을 정하는 Display 류 trait(소인수분해 · complex 두 번 걸림).
+   결정된 것(2026-11-28): `str(byte)`는 같은 값의 rune(`project_str_byte.md`), 소수의 정확한 파싱 표준 함수는 넣지 않음
+   (`project_parse_fixed.md`, 세 번째 사례에서 다시), `!T`의 `if` 언랩은 하지 않는다(`project_result_if_unwrap.md`, 두 갈래가 이어지는 사례가 나오면 그 문서에 더한다).
    이번 세션의 언어 변경(모두 `unreleased.md` 끝 절들): `int.parse(s, format)`, 정수 진법 `fmt`의 음수 `-101`(깨짐), `float.fmt({digits})`,
    `!else` 붙여 쓰기(깨짐), `time.parse_duration` · `time.sleep`, `math.deg_to_rad`의 `float` · `rad_to_deg`. `cyber fmt <파일>`은 제자리로
    고쳐 쓰고 구조체 리터럴을 `name = 'x'`로 바꾼다(예제의 `name='x'`와 다름, 예제에 돌리지 말 것).
    0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`). cyber.nvim
    `30c59ed`(문법 동기화, SOURCE는 `4159f8b7`)와 tars-agent `bfac57a`(TODO 59행)는 push하지 않았다. 예제를 만들 때는 걸리는 곳을 우회하지
    말고 언어 쪽을 고친다(메모리 `feedback-examples-drive-language-fixes`). 다중 대입의 다음 후보: 튜플 분해(`q, r := divmod(...)`).
-   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator · Tax Calculator · Factorial Finder 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Complex Number Algebra). 소인수분해에서 본 남은 마찰: 사용자 타입이
+   예제는 Pi · e · Fibonacci · Prime Factorization · Next Prime Number · Find Cost of Tile · Mortgage Calculator · Change Return Program · Binary to Decimal and Back Converter · Unit Converter · Alarm Clock · Distance Between Two Cities · Credit Card Validator · Tax Calculator · Factorial Finder · Complex Number Algebra 순으로 왔다(karan/Projects Numbers 목록 순, Calculator는 기존 예제가 있어 건너뜀, 다음은 Happy Numbers). 소인수분해에서 본 남은 마찰: 사용자 타입이
    `str(x)` · `join`에서 자기 글꼴을 정할 수 없다(`Factor` 대신 텍스트 함수를 썼다, Display 류 trait은 언어 결정이라 묻는다), 슬라이스
    `map`이 없다(값 캡처가 들어가 걸림돌은 풀렸다, 넣을지는 사용자 결정). `int_fmt_bad_sep_panic.cy`의 trace는 `core:768:12`를 담아 `core.cy` 앞부분이 바뀌면 줄 번호를 고친다.
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,

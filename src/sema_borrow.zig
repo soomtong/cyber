@@ -729,8 +729,12 @@ fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace
             },
             else => {},
         }
-        // The elements of a span are behind the shared borrow that the span is. The span value itself is not.
-        if (inside and isSpanType(c, cur.type)) return .span;
+        // The elements of a span are behind the shared borrow that the span is. The span value itself is not, and
+        // neither is an exclusive borrow of it (`s` of `s &&[&]T`), but the elements behind that are (`s[0] = v`).
+        if (inside) {
+            const span_t = if (cur.type.kind() == .ex_borrow) cur.type.cast(.ex_borrow).child_t else cur.type;
+            if (isSpanType(c, span_t)) return .span;
+        }
         switch (cur.type.kind()) {
             .borrow => return .borrow,
             .pointer => return .none,

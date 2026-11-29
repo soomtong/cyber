@@ -1,4 +1,4 @@
-# HANDOFF (2026-11-29): karan Numbers 예제 완주(Change Return ~ Fast Exponentiation)와 예제가 드러낸 언어 · std 빈틈
+# HANDOFF (2026-11-29): 0.5.1 릴리스(표준 모듈 `random`)와 numpy 같은 배열 모듈 조사
 
 ## 목표
 
@@ -189,8 +189,8 @@
   `int_fmt_bad_sep` 795, 새 `raw_from_wider_raw` 489). tars-agent TODO 59행(`6306592`).
 - 2026-11-28(사용자: "다음 예제 진행해 (Coin Flip Simulation)", 질문에 "지금 넣음" · "ok to go", `rand` 모듈은 "나중에"): enum ·
   choice의 `with Trait`(파서 · `EnumDecl.impls` · `Enum`/`Choice` impls · `Type.impls()` · vtable · `Dyn`, 결정 `project_enum_traits.md`).
-  예제 `examples/coin_flip.cy`(`Side` enum이 `Display`, `math.random()`). `rand` 모듈은 시드가 필요한 예제가 나오면 Python ·
-  Go math/rand/v2 · Zig std.Random · Nim std/random 비교 뒤 설계. tars-agent TODO 59행(`52bf401`). karan Numbers 목록의 다음은
+  예제 `examples/coin_flip.cy`(`Side` enum이 `Display`, `math.random()`, 2026-11-29부터 `random.chance(0.5)`). `rand` 모듈은
+  2026-11-29 `random`으로 들어갔다(아래 0.5.1). tars-agent TODO 59행(`52bf401`). karan Numbers 목록의 다음은
   Limit Calculator.
 - 2026-11-28(사용자: "다음 예제 진행해 (Limit Calculator)"): 예제 `examples/limit.cy`(`peg` 문법으로 f(x), 세 값의 차이 비율로 외삽).
   고친 것: `.case(payload)` 점 줄임 꼴 호출(결정 `project_dot_case_call.md`), `const`의 여러 줄 문자열 · 이스케이프(`cte.evalStringLiteral`),
@@ -200,21 +200,32 @@
   법, Python `pow`와 54개 대조). 깨지는 변경: `math.abs`가 `fn abs(x %T) -> T`(정수 · `f32`, 함수 값으로 못 씀, 결정
   `project_math_abs.md`). tars-agent TODO 59행(`c95b1c1`). karan Numbers 목록을 마쳤다. 다음 범주는 Classic Algorithms(Collatz
   Conjecture부터), 사용자에게 확인.
+- 2026-11-28(사용자: "python의 numpy 같은 모듈을 만들기 위해 필요한게 무엇인지 알아보자. 이 모듈은 0.6 릴리즈에 탑재", 다음 날 "save it
+  todos we will do it later"): 조사만. `docs/decisions/project_std_ndarray_todo.md`(`35a064db`). VM 루프 원소당 약 16 ns라 커널은 Zig
+  바인딩, `a[i, j]`가 sema에서 'Unsupported array expr.', 시작 전에 용도 · 차원 · BLAS · 이름을 묻는다.
+- 2026-11-29(사용자: "let's plan to make random module. then that release 0.5.1 version.", 결정 "agree all of 4. 가중치, 샘플 작업은
+  array(nd) 쪽 할 때 다시 검토. 보안 난수도 이번 작업에 포함. 같은 시드는 같은 수열. 기존 random 함수는 이동 안내 오류 내기"):
+  표준 모듈 `random`과 0.5.1 릴리스. 결정 `docs/decisions/project_std_random.md`(네 언어 비교, 결정, 구현).
 
 ## 현재 브랜치
 
-`master`. 0.4.23 태그 `090fd62f`가 마지막 릴리스. origin/master는 `715d988d`(람다 값 캡처)까지. 그 뒤 push하지 않은 커밋 18개
-(`git log --oneline 715d988d..HEAD`): `199cdae5`(change) · `c0c36499`(binary, `int.parse(s, format)`) · `03590a1a`(units, `digits`,
-`!else` 붙여 쓰기) · `0d3a3e6d`(alarm, `time.parse_duration` · `time.sleep`) · `abb5f64f`(distance, `deg_to_rad` · `rad_to_deg`) ·
-`f0d07a57`(`!T` if 언랩 하지 않기 결정) · `e6b920c8`(card_check) · `01173225`(tax) · `5e7b7109`(factorial) · `3262018d`(`str(byte)`) ·
-`094ae1fd`(complex) · `2ba2f90e`(happy) · `2b71dc3b`(`Display`) · `935ae7fa`(number_names) · `f552b63e`(`str.runes()`) ·
-`94d2cc00`(enum trait · coin_flip) · `0a0c718b`(limit, `.case(x)`, `const` 문자열, span `join`) · `6e02152c`(fast_pow, `math.abs`).
-모두 16단계 검증 rc=0 뒤 커밋했다. 이 파일의 갱신은 다음 커밋에 들어간다.
-tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `0be5983` · `18a516e` · `968f9d5` · `6306592` · `52bf401` ·
-`399d600` · `c95b1c1`(모두 `docs/TODO.md` 59행 덧붙임). cyber.nvim `30c59ed`도 push하지 않았다(이번 세션은 문법 변경 없음:
-타입 본문의 `with`는 이미 순서 없이 받는다).
+`master`, origin/master와 같다(`0f0fb566` Record the 0.5.1 release). 마지막 릴리스는 0.5.1(태그 `0.5.1` → `dec1be19`,
+`build-46-dec1be1`, 노트 `docs/releases/0.5.1.md`, 기록 `docs/decisions/project_fork_release_ci.md`). 0.5.0 뒤 커밋:
+`35a064db`(배열 모듈 할 일) · `d3553717`(random 계획) · `4d6f26b3`(builtin 타입 이름의 함수 F-223, `&&[]%T` 추론 F-224) ·
+`5664bbf4`(random 모듈) · `dec1be19`(Release 0.5.1) · `0f0fb566`(기록). `unreleased.md`는 머리말만 남았다.
+tars-agent: `55002b9`(`docs/TODO.md`에 "cyber 0.5.0 뒤 변경" 항목, random · `math.random` 제거) 하나가 push 전. cyber.nvim은 깨끗하다.
 
 ## 완료된 작업
+
+- [x] 0.5.1 릴리스(2026-11-29): master run `46217477426` · 태그 run `46218564346` 모두 통과, 에셋 15개, Latest. `install.sh 0.5.1`로
+  버전 · `cyber-lsp` · `coin_flip.cy` · 시드 고정값 · 이동 안내 오류 확인.
+- [x] 표준 모듈 `random`(`5664bbf4`): `src/std/random.zig`(Xoshiro256++ · SplitMix64 · Lemire · 53비트 float · polar · `randomSecure`,
+  바인딩마다 `t_*`(스레드 생성기)와 `Rng` 상태 span 판), `src/std/random.cy`(검사 panic, `choice` · `shuffle`, `secure_int`, `token_hex`),
+  스레드 상태 `cy.Thread.rng`(`src/thread.zig`). 등록: `compiler.zig` · `cli.zig` · `capi.zig` · `cyber.h` · `doc_cli.zig` ·
+  `docs/gen-api-json.cy` · `docs/gen-docs.cy`. `math.random` 제거와 안내(`sema_hint.zig` `moved_module_syms`). 테스트
+  `modules/random*.cy` · `math_random_moved_error.cy`, 기준값은 참조 C · Python 구현과 대조. 매뉴얼 "Random numbers.".
+- [x] 컴파일러(`4d6f26b3`): builtin 타입 이름을 가진 함수는 타입 자리에서 그 타입(`cte.builtinTypeOverFunc`, F-223, 전에는 crash),
+  `&&[]%T` 추론(`findInferParams` · `firstInferParam` · `inferCtArgs`의 `.ex_borrow`, F-224). 매뉴얼 "Function declaration.".
 
 - [x] `Slice` 제자리 API와 전역 take-and-restore(`e323ebaf`, `221c9c93`). 결정 `project_slice_append_aliasing.md` 결정 3 · 3-1.
 - [x] `os` 파일 함수 옛 꼴의 힌트(`86bb5fc5`): `sema.zig`의 `moved_module_syms` · `call_arg_hints` · `result_type_hints`,
@@ -396,6 +407,12 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
 - 도구: `cat >> /dev/null`을 명령에 섞으면 stdin을 기다려 멈춘다. macOS `head -n -3`은 없다(`sed '$d'`).
 
 ## 남은 작업
+
+- [ ] numpy 같은 배열 모듈(0.6 후보): `docs/decisions/project_std_ndarray_todo.md`의 "정할 것"부터 사용자에게 묻고, 네 언어 비교 문서
+  뒤 구현. 가중치 선택 · 비복원 추출(`random`)도 그때 다시 본다.
+- [ ] F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
+  `Array` · `[N]T` 판을 더한다.
+- [ ] tars-agent: 세션 허용 목록에 `random`을 열지(그쪽 TODO 항목, `55002b9`는 push 전).
 
 - [x] `/code-review high` 0.4.0(3815c4c0)..23df09eb의 10건(2026-11-22, 사용자: "fix them step by step from easy one to difficult one.
   ok to use sub agents max 7", 기존 커밋 제목의 80자 초과는 "no need to change commit messages"). 서브 에이전트 일곱이 worktree에서
@@ -596,13 +613,14 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
    `Display` trait(`fn text() -> str`, `with` 필수, `project_display_trait.md`), `str.runes()` → `r32`와 raw 폭 변환
    (`project_str_runes.md`), enum · choice의 `with Trait`(`project_enum_traits.md`), `.case(payload)` 점 줄임 꼴 호출
    (`project_dot_case_call.md`), `const`의 여러 줄 문자열 · 이스케이프, span `join`, `math.abs`의 정수(깨짐, `project_math_abs.md`).
-   `rand` 모듈은 시드가 필요한 예제(주사위 · 몬테카를로)가 나오면 Python random · Go math/rand/v2 · Zig std.Random · Nim std/random
-   비교 뒤 설계(사용자 결정 "나중에"). `!T`의 `if` 언랩은 하지 않는다(`project_result_if_unwrap.md`).
+ `random` 모듈은 0.5.1에 들어갔다(`project_std_random.md`). `!T`의 `if` 언랩은 하지 않는다(`project_result_if_unwrap.md`).
    남은 마찰(사용자 결정 대기 아님, 다시 걸리면 본다): 제너레이터 값을 슬라이스로 모으는 `collect` 류(happy), 슬라이스 `map`(소인수분해),
    튜플 분해(`q, r := divmod(...)`), 고정 배열 `[N]T`의 메서드는 `F[..]`를 거친다.
    core.cy 앞부분을 바꾸면 panic trace 줄이 밀린다. `rg -ln 'core:[0-9]+' src/test`의 파일마다 Debug CLI 출력의 `core:줄:열`로 바꾼다
    (이번 세션에 네 번 함). `cyber fmt <파일>`은 구조체 리터럴을 `name = 'x'`로 바꾸니 예제에 돌리지 말 것.
-   0.5.0이 마지막 릴리스다(2026-11-29, 노트 `docs/releases/0.5.0.md`, 사용자: "release new minor version 0.5").
+   0.5.1이 마지막 릴리스다(2026-11-29, 노트 `docs/releases/0.5.1.md`, 표준 모듈 `random`). `random`의 같은 시드 수열은 매뉴얼의
+   약속이다: `src/std/random.zig`의 알고리즘을 바꾸면 `src/test/modules/random.cy`의 기준값이 깨지고, 바꾼다면 릴리스 노트 호환성 절에
+   적는다. `random.cy`의 줄이 밀리면 `modules/random_empty_range_panic.cy`의 trace 줄도 고친다.
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,
    `deny_ffi`, `time` · `regex` · `peg`(주 날짜 파싱 포함), 빌림 자리 대상, `&&h` 인자와 F-216). push하지 않았다.
    표준 입력 절도 있다(`os.input` 등, F-217 · F-218). tars-agent `docs/TODO.md` 59행에 오늘 저녁 변경을 덧붙였다(`398acfc`, push 안 함).

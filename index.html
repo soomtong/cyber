@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.2-dev 80-55f57af</div>
+    <div class="sub-title">v0.5.2-dev 96-2e39d14</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1225,7 +1225,7 @@ xs[0], xs[1] = xs[1], xs[0]
 <p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function.</p>
 <a href="#syntax">^topic</a>
 <h3 id="var-declaration"><code>var</code> declaration. <a href="#var-declaration">#</a></h3>
-<p>When a local variable is declared with <code>var</code>, a type specifier is required.
+<p>When a local variable is declared with <code>var</code>, a type specifier is required. <code>var a = 123</code> is an error that points to <code>a := 123</code>: 'Expected variable type. Write <code>a := 123</code> to infer the type, or <code>var a T = 123</code>.'
 The initializer must satisfy the type constraint:</p>
 <pre><code class="language-cy">-- Correct.
 var a float = 123.0
@@ -1373,7 +1373,7 @@ Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields
 <p>The following operators are supported.
 They are ordered from highest to lowest precedence.
 All infix operators have left-to-right associativity and all prefix operators have the same precedence and right-to-left associativity, except <code>not</code>, which has its own row.</p>
-<table><thead><tr><th>Operator</th><th>Kind</th><th>Description</th></tr></thead><tbody><tr><td><code>()</code></td><td>special</td><td>Grouping.</td></tr><tr><td><code>.</code></td><td>infix</td><td>Accessor.</td></tr><tr><td><code>[]</code></td><td>special</td><td>Indexing.</td></tr><tr><td><code>as</code></td><td>prefix</td><td>Type casting.</td></tr><tr><td><code>!</code></td><td>prefix</td><td>Logic not.</td></tr><tr><td><code>~</code></td><td>prefix</td><td>Bitwise not.</td></tr><tr><td><code>^</code></td><td>prefix</td><td>Lift.</td></tr><tr><td><code>&</code></td><td>prefix</td><td>Borrow.</td></tr><tr><td><code>*</code></td><td>prefix</td><td>Address of.</td></tr><tr><td><code>&&</code></td><td>infix</td><td>Bitwise and.</td></tr><tr><td><code>||</code> <code>~</code></td><td>infix</td><td>Bitwise or, exclusive or.</td></tr><tr><td><code>**</code></td><td>infix</td><td>Power or repeat.</td></tr><tr><td><code>/</code> <code>%</code> <code>*</code></td><td>infix</td><td>Division, modulus, multiplication.</td></tr><tr><td><code>+</code> <code>-</code></td><td>infix</td><td>Addition, subtraction.</td></tr><tr><td><code><<</code> <code>>></code></td><td>infix</td><td>Bitwise left shift, right shift. Append.</td></tr><tr><td><code>></code> <code>>=</code><br/><code><</code> <code><=</code></br><code>!=</code> <code>==</code></td><td>infix</td><td>Greater, greater or equal, less, less or equal, not equals, equals.</td></tr><tr><td><code>not</code></td><td>prefix</td><td>Logical not.</td></tr><tr><td><code>and</code></td><td>infix</td><td>Logical and.</td></tr><tr><td><code>or</code></td><td>infix</td><td>Logical or.</td></tr><tr><td><code>..</code></td><td>infix</td><td>Range.</td></tr><tr><td><code>?else</code> <code>!else</code></td><td>infix</td><td>Default value for an optional or a result. The right side takes the rest of the expression, so <code>opt ?else '' == 'x'</code> compares the default. Write <code>(opt ?else '') == 'x'</code>. <code>!else</code> is written without a space: <code>f()! else</code> unwraps with <code>!</code>, and the <code>else</code> belongs to an <code>if</code> expression (<code>if (c) f()! else 0</code>).</td></tr></tbody></table><p>The shift operators are below the arithmetic operators, as in Python and C: <code>1 << n - 1</code> is <code>1 << (n - 1)</code>, and <code>xs << x + 1</code> appends <code>x + 1</code> to an array. The other bitwise operators are above the arithmetic operators, so <code>flags && 1 << bit</code> is <code>(flags && 1) << bit</code>. Write <code>flags && (1 << bit)</code>.</p>
+<table><thead><tr><th>Operator</th><th>Kind</th><th>Description</th></tr></thead><tbody><tr><td><code>()</code></td><td>special</td><td>Grouping.</td></tr><tr><td><code>.</code> <code>?.</code></td><td>infix</td><td>Accessor. <code>?.</code> is <code>none</code> for a <code>none</code> option, see <a href="#optional-chaining" title="">Optional chaining</a>.</td></tr><tr><td><code>[]</code></td><td>special</td><td>Indexing.</td></tr><tr><td><code>as</code></td><td>prefix</td><td>Type casting.</td></tr><tr><td><code>!</code></td><td>prefix</td><td>Logic not.</td></tr><tr><td><code>~</code></td><td>prefix</td><td>Bitwise not.</td></tr><tr><td><code>^</code></td><td>prefix</td><td>Lift.</td></tr><tr><td><code>&</code></td><td>prefix</td><td>Borrow.</td></tr><tr><td><code>*</code></td><td>prefix</td><td>Address of.</td></tr><tr><td><code>&&</code></td><td>infix</td><td>Bitwise and.</td></tr><tr><td><code>||</code> <code>~</code></td><td>infix</td><td>Bitwise or, exclusive or.</td></tr><tr><td><code>**</code></td><td>infix</td><td>Power or repeat.</td></tr><tr><td><code>/</code> <code>%</code> <code>*</code></td><td>infix</td><td>Division, modulus, multiplication.</td></tr><tr><td><code>+</code> <code>-</code></td><td>infix</td><td>Addition, subtraction.</td></tr><tr><td><code><<</code> <code>>></code></td><td>infix</td><td>Bitwise left shift, right shift. Append.</td></tr><tr><td><code>></code> <code>>=</code><br/><code><</code> <code><=</code></br><code>!=</code> <code>==</code></td><td>infix</td><td>Greater, greater or equal, less, less or equal, not equals, equals.</td></tr><tr><td><code>not</code></td><td>prefix</td><td>Logical not.</td></tr><tr><td><code>and</code></td><td>infix</td><td>Logical and.</td></tr><tr><td><code>or</code></td><td>infix</td><td>Logical or.</td></tr><tr><td><code>..</code></td><td>infix</td><td>Range.</td></tr><tr><td><code>?else</code> <code>!else</code></td><td>infix</td><td>Default value for an optional or a result. The right side takes the rest of the expression, so <code>opt ?else '' == 'x'</code> compares the default. Write <code>(opt ?else '') == 'x'</code>. <code>!else</code> is written without a space: <code>f()! else</code> unwraps with <code>!</code>, and the <code>else</code> belongs to an <code>if</code> expression (<code>if (c) f()! else 0</code>).</td></tr></tbody></table><p>The shift operators are below the arithmetic operators, as in Python and C: <code>1 << n - 1</code> is <code>1 << (n - 1)</code>, and <code>xs << x + 1</code> appends <code>x + 1</code> to an array. The other bitwise operators are above the arithmetic operators, so <code>flags && 1 << bit</code> is <code>(flags && 1) << bit</code>. Write <code>flags && (1 << bit)</code>.</p>
 <a href="#syntax">^topic</a>
 <h3 id="arithmetic-operators">Arithmetic operators. <a href="#arithmetic-operators">#</a></h3>
 <p>The following arithmetic operators are supported for <a href="#numbers" title="">numeric data types</a>.
@@ -1403,7 +1403,10 @@ print(i / 2.0)    --> 3.5
 Primitive values compare with their underlying bytes.
 The comparison recurses for composite types.
 For the <code>str</code> type, the underlying bytes are compared for equality.
-For references types, the comparison checks that the two references point to the same value.</p>
+Slices (<code>[]T</code>), spans (<code>[&]T</code>), <code>Array</code> and fixed-size arrays (<code>[N]T</code>) compare their elements: they are equal when they have the same length and each pair of elements is <code>==</code>, whether or not they share a buffer.
+For references types, the comparison checks that the two references point to the same value.
+A type that declares a <code>==</code> method (see <a href="#operator-methods" title="">Operator methods</a>) compares with it, also as a field, an element or a payload.
+<code>a != b</code> is <code>!(a == b)</code>.</p>
 <pre><code class="language-cy">1 == 1          --> true
 1 == 2          --> false
 1 == true       --> false
@@ -1414,8 +1417,11 @@ a == 'abc'      --> true
 la := []int{1, 2, 3}
 lb := la
 la == lb             --> true
-la == []int{1, 2, 3} --> false
+la == []int{1, 2, 3} --> true
+la == {1, 2}         --> false
+la[1..] == {2, 3}    --> true
 </code></pre>
+<p>An element type with no <code>==</code> of its own, such as a trait object <code>^Dyn[Shape]</code>, is a compile error: '<code>^Dyn[Shape]</code> has no <code>==</code> operator.' A <code>float</code> element compares with <code>==</code> of <code>float</code>, so a slice that holds NaN is not equal to itself.</p>
 <p>The not equals operator returns true if the two values are not equal.</p>
 <pre><code class="language-cy">1 != 1          --> false
 1 != 2          --> true
@@ -1951,9 +1957,21 @@ for items |item|:
 </code></pre>
 <a href="#basic-types">^topic</a>
 <h3 id="optional-chaining">Optional chaining. <a href="#optional-chaining">#</a></h3>
-<p>Given the last member's type <code>T</code> in a chain of <code>?.</code> operators, the expression will evaluate to <code>?T(none)</code> upon the first encounter of <code>none</code> or the value of the last member as <code>?T</code>: <em>Planned Feature</em></p>
-<pre><code class="language-cy">last := root?.a?.b?.c?.last
+<p><code>opt?.member</code> reads a field or calls a method of the payload. It is <code>none</code> when <code>opt</code> is <code>none</code>, and the member as an option otherwise:</p>
+<pre><code class="language-cy">var name ?str = 'abc'
+print(name?.len())      --> 3
+name = none
+print(name?.len())      --> none
 </code></pre>
+<p>The rest of the chain runs on the payload: when <code>opt</code> is <code>none</code>, <code>opt?.a.b(x)</code> does not read <code>.a</code>, evaluate <code>x</code> or call <code>.b</code>. <code>opt</code> is evaluated once. A member that is already an option is not wrapped again, so a chain of methods that return <code>?T</code> is a <code>?T</code>:</p>
+<pre><code class="language-cy">n := 5
+print(n.checked_mul(3)?.checked_add(1))         --> 16
+print(int.max.checked_mul(3)?.checked_add(1))   --> none
+last := root?.next?.next?.name                  -- ?str
+</code></pre>
+<p><code>?else</code> gives a default to the whole chain (<code>name?.len() ?else 0</code>), and <code>.?</code> unwraps the member it follows: write <code>(name?.len()).?</code> to unwrap the chain. An operator takes the chain as an option, so <code>name?.len() + 1</code> is a compile error. A method that returns nothing makes a statement that runs only for a payload: <code>counter?.bump()</code>.</p>
+<p>The left side must be an option. <code>n?.checked_add(1)</code> with an <code>int</code> is the compile error 'Expected an option before <code>?.</code>, found <code>int</code>. The value can not be <code>none</code>: use <code>.</code>.', and a result reports 'Unwrap a result with <code>!</code> (<code>f()!.x</code>), or give it a default with <code>!else</code>.' A chain is not a place: <code>b?.v = 2</code> is the parse error 'Cannot assign through <code>?.</code>: there is no place to assign when the option is <code>none</code>. Unwrap it with <code>.?</code> (<code>opt.?.x = 1</code>), which panics on <code>none</code>.' The rest of the chain is evaluated conditionally, so like the default of <code>?else</code> it can not move an outer variable ('Cannot move <code>xs</code> inside a <code>?.</code> chain: ...').</p>
+<p>An option that is read from a variable stays there: <code>opt?.len()</code> reads the payload in place, also for a <code>NoCopy</code> payload. A new option (<code>make()?.close()</code>) is held for the chain, and a method that takes <code>self</code> by value moves the payload out of it. <code>?.</code> is written together, and indexing through an option (<code>xs?[0]</code>) is not supported: write <code>if xs |s|:</code>.</p>
 <a href="#basic-types">^topic</a>
 <h3 id="if-unwrap"><code>if</code> unwrap. <a href="#if-unwrap">#</a></h3>
 <p>The <code>if</code> statement can be amended to unwrap an optional value with the capture <code>|_|</code> clause:</p>
@@ -2047,7 +2065,7 @@ print(arr[1..=2])   --> {2, 3}
 </code></pre>
 <p>The start, the end, or both can be omitted. A missing start is <code>0</code> and a missing end is the length. A range without a start or an end is only a slice index. Anywhere else (<code>r := ..3</code>, <code>for ..3 |i|</code>, <code>case ..5</code>) it is a compile error.</p>
 <p><code>a[i..=j]</code> includes the end: it is <code>a[i..j+1]</code>. A decreasing range (<code>..></code>, <code>..>=</code>) can not be a slice index.</p>
-<p>A range outside a slice index or a <code>for</code> loop is a <code>Range{start, end}</code> value with an exclusive end. <code>0..=3</code> is <code>Range{start=0, end=4}</code>. A decreasing range is only allowed in a <code>for</code> loop.</p>
+<p>A range outside a slice index or a <code>for</code> loop is a <code>Range{start, end}</code> value with an exclusive end. <code>0..=3</code> is <code>Range{start=0, end=4}</code>. A decreasing range is only allowed in a <code>for</code> loop. <code>r.step_by(k)</code> iterates every <code>k</code>th value of a <code>Range</code> (see <a href="#for-range" title=""><code>for</code> range</a>).</p>
 <p>A sub-slice will clone the underlying buffer upon any resize operation such as <code>append</code>, <code>insert</code>, <code>remove</code>, etc.
 Once cloned, the slice will no longer point to the same elements as the original slice:</p>
 <pre><code class="language-cy">arr := []int{1, 2, 3}
@@ -2067,14 +2085,15 @@ print('%{arr[0]} %{slice[0]')   --> 100 101
 -- Append a value in place.
 arr += 123
 
--- Another way to append in place.
+-- Other ways to append in place. `<<` is the same as `+=`, as for `Array`.
 arr.append(123)
+arr << 123
 
 -- Inserting a value at an index in place.
 arr.insert(1, 345)
 
 -- Get the length.
-print(arr.len())  --> 4
+print(arr.len())  --> 5
 
 -- Sort the slice in place. Without a function, `sort` uses `<` of the element type.
 arr.sort(|a, b| a < b)
@@ -2082,6 +2101,18 @@ arr.sort()
 
 -- Sort by a key. Elements with the same key keep their order.
 arr.sort_by_key(|a| -a)
+
+-- The largest and the smallest element, or `none` when the slice is empty.
+print(arr.max().?)    --> 345
+print(arr.min().?)    --> 123
+
+-- The element with the largest or the smallest key.
+words := []str{'kiwi', 'fig', 'banana'}
+print(words.max_by_key(|w| w.len()).?)  --> banana
+print(words.min_by_key(|w| w.len()).?)  --> fig
+
+-- Compare the elements.
+print(arr == {345, 234, 123, 123})   --> true
 
 -- Reverse the slice in place.
 arr.reverse()
@@ -2093,6 +2124,14 @@ for arr |it|:
 -- Remove an element at a specific index in place.
 arr.remove(1)
 </code></pre>
+<p><code>sort</code> and <code>sort_by_key</code> are a stable merge sort: they take O(n log n) time, and elements that are not less than each other
+keep their order.</p>
+<p><code>max</code>, <code>min</code>, <code>max_by_key</code> and <code>min_by_key</code> (also on <code>Array</code> and <code>[&]T</code>) return an option: <code>none</code> for an empty slice.
+Of equal elements or keys, they return the first one, for <code>max</code> as well as for <code>min</code> (like Python's <code>max(key=)</code> and Go's
+<code>slices.MaxFunc</code>), so <code>xs.index(xs.max().?)</code> is the index of the element they return. <code>max</code> and <code>min</code> need a <code><</code> on the element
+type, the <code>_by_key</code> forms on the key type: 'The key type <code>P</code> of <code>max_by_key</code> has no <code><</code> operator.' <code>key</code> is called once for
+each element. They return a copy of the element, so they are not available for elements that can not be copied ('<code>max_by_key</code>
+returns a copy of an element, and the element type <code>Array[int]</code> can not be copied.').</p>
 <p><code>append</code>, <code>insert</code>, <code>remove</code>, <code>clear</code>, <code>size_down</code>, <code>size_up</code> and <code>+=</code> change the slice in place and return nothing.
 <code>appended</code>, <code>inserted</code>, <code>removed</code> and <code>+</code> return a new slice and leave the receiver as it was:</p>
 <pre><code class="language-cy">arr := []int{1, 2, 3}
@@ -2124,9 +2163,27 @@ print(ys.len())   --> 2
 xs[0] = 9
 print(ys[0])      --> 1
 </code></pre>
-<p>The last <code>print</code> shows <code>1</code> because <code>append</code> already gave <code>xs</code> its own buffer. Without the <code>append</code>, <code>ys[0]</code> would be <code>9</code>.</p>
+<p>The last <code>print</code> shows <code>1</code> because <code>append</code> already gave <code>xs</code> its own buffer. Without the <code>append</code>, <code>ys[0]</code> would be <code>9</code>.
+<code>clone()</code> gives a slice its own buffer from the start, so writes and sorts of the copy are not seen through the original:</p>
+<pre><code class="language-cy">xs := []int{3, 1, 2}
+ys := xs.clone()
+ys.sort()
+print(xs)         --> {3, 1, 2}
+</code></pre>
 <p>A slice that holds its buffer alone resizes in place without copying. A loop of <code>append</code> or <code>+=</code> takes amortized constant
 time per element, while a loop of <code>xs = xs + v</code> copies the slice every time.</p>
+<p><code>ensure_cap(n)</code> makes room for <code>n</code> elements in all (not <code>n</code> more), so appends up to that length do not move the elements
+again. The length and the elements stay as they were. A slice that shares its buffer gets its own copy, as the first
+append would give it. <code>Array</code> has the same <code>ensure_cap(n)</code> and <code>cap()</code>:</p>
+<pre><code class="language-cy">var merged []int = {}
+merged.ensure_cap(left.len() + right.len())
+</code></pre>
+<p><code>to_slice()</code> copies the elements of a span into a new slice that can grow, such as the elements of a fixed size array:</p>
+<pre><code class="language-cy">const Words = [_]str{'pear', 'fig'}
+words := Words[..].to_slice()
+words += 'kiwi'
+print(words)      --> {'pear', 'fig', 'kiwi'}
+</code></pre>
 <a href="#basic-types">^topic</a>
 <h4 id="changing-a-global-slice-in-place">Changing a global slice in place. <a href="#changing-a-global-slice-in-place">#</a></h4>
 <p>A global can not be borrowed exclusively: a function could reach the global by its name while it also holds a <code>&&</code>
@@ -2162,8 +2219,10 @@ the list. Call the method on the target: <code>rows.*.append('a')</code>. <code>
 <code>remove</code> and <code>insert</code> need a valid index, the start and the end of a slice expression can not be negative,
 and a negative or too large length (<code>[]int(n, 0)</code>, <code>size_up</code>) panics with <code>Invalid allocation length</code>.
 <code>str.repeat</code> panics with <code>InvalidArgument</code> when the result would be longer than 4 GiB.</p>
-<p>An <code>Array</code> changes in place. <code>pop</code> removes the last element and returns it, or <code>none</code> when the array is empty:</p>
-<pre><code class="language-cy">a := Array[str]{'x', 'y'}
+<p>An <code>Array</code> changes in place. <code>a << v</code> and <code>a += v</code> both append, as for a slice. <code>pop</code> removes the last element and
+returns it, or <code>none</code> when the array is empty:</p>
+<pre><code class="language-cy">a := Array[str]{'x'}
+a += 'y'
 print(a.pop().?)       --> y
 print(a.len())         --> 1
 </code></pre>
@@ -2586,7 +2645,7 @@ print(first.*)
 <h3 id="operator-methods">Operator methods. <a href="#operator-methods">#</a></h3>
 <p>Most operators are implemented as type methods.</p>
 <p>The following is a list of operators:</p>
-<table><thead><tr><th>Operator</th><th>Name</th></tr></thead><tbody><tr><td>Bitwise not, xor</td><td><code>~</code></td></tr><tr><td>Minus, Subtract</td><td><code>-</code></td></tr><tr><td>Greater</td><td><code>></code></td></tr><tr><td>Greater equal</td><td><code>>=</code></td></tr><tr><td>Less</td><td><code><</code></td></tr><tr><td>Less equal</td><td><code><=</code></td></tr><tr><td>Add</td><td><code>+</code></td></tr><tr><td>Multiply</td><td><code>*</code></td></tr><tr><td>Divide</td><td><code>/</code></td></tr><tr><td>Modulus</td><td><code>%</code></td></tr><tr><td>Power</td><td><code>**</code></td></tr><tr><td>Bitwise and</td><td><code>&&</code></td></tr><tr><td>Bitwise or</td><td><code>||</code></td></tr><tr><td>Bitwise left shift</td><td><code><<</code></td></tr><tr><td>Bitwise right shift</td><td><code>>></code></td></tr><tr><td>Address of index</td><td><code>@index_addr</code></td></tr><tr><td>Index</td><td><code>@index</code></td></tr><tr><td>Set index</td><td><code>@set_index</code></td></tr><tr><td>Slice</td><td><code>@slice</code></td></tr></tbody></table><p>Prefix operators only have a receiver parameter while infix operators have a receiver and RHS parameter. Currently, postfix operators cannot be overloaded. Since operator characters aren't allowed as standard identifiers, they are wrapped as raw string literals:</p>
+<table><thead><tr><th>Operator</th><th>Name</th></tr></thead><tbody><tr><td>Bitwise not, xor</td><td><code>~</code></td></tr><tr><td>Minus, Subtract</td><td><code>-</code></td></tr><tr><td>Greater</td><td><code>></code></td></tr><tr><td>Greater equal</td><td><code>>=</code></td></tr><tr><td>Less</td><td><code><</code></td></tr><tr><td>Less equal</td><td><code><=</code></td></tr><tr><td>Equals (also used by <code>!=</code>)</td><td><code>==</code></td></tr><tr><td>Add</td><td><code>+</code></td></tr><tr><td>Multiply</td><td><code>*</code></td></tr><tr><td>Divide</td><td><code>/</code></td></tr><tr><td>Modulus</td><td><code>%</code></td></tr><tr><td>Power</td><td><code>**</code></td></tr><tr><td>Bitwise and</td><td><code>&&</code></td></tr><tr><td>Bitwise or</td><td><code>||</code></td></tr><tr><td>Bitwise left shift</td><td><code><<</code></td></tr><tr><td>Bitwise right shift</td><td><code>>></code></td></tr><tr><td>Address of index</td><td><code>@index_addr</code></td></tr><tr><td>Index</td><td><code>@index</code></td></tr><tr><td>Set index</td><td><code>@set_index</code></td></tr><tr><td>Slice</td><td><code>@slice</code></td></tr></tbody></table><p>Prefix operators only have a receiver parameter while infix operators have a receiver and RHS parameter. Currently, postfix operators cannot be overloaded. Since operator characters aren't allowed as standard identifiers, they are wrapped as raw string literals:</p>
 <pre><code class="language-cy">type Vec2:
     x float
     y float
@@ -2834,7 +2893,7 @@ Shape.line(20) == Shape.line(30)   --> false
 Shape.line(20) == Shape.point      --> false
 Shape.point == Shape.point         --> true
 </code></pre>
-<p>A payload compares by the rules of its type, so a slice payload compares by reference (see <a href="#comparison-operators" title="">Comparison operators</a>). An optional choice can be compared with <code>none</code>.</p>
+<p>A payload compares by the rules of its type, so a slice payload compares its elements (see <a href="#comparison-operators" title="">Comparison operators</a>). An optional choice can be compared with <code>none</code>.</p>
 <a href="#custom-types">^topic</a>
 <h3 id="unwrap-choice">Unwrap choice. <a href="#unwrap-choice">#</a></h3>
 <p>A choice can be unwrapped with the <code>.!</code> operator. This will either return the payload or signals a thread panic if the expected case is not active:</p>
@@ -3159,6 +3218,19 @@ while running:
 <pre><code class="language-cy">for 100..>=0 |i|:
     print(i)   --> 100, 99, 98, ... , 0
 </code></pre>
+<p><code>step_by(k)</code> on a range in parentheses moves the counter <code>k</code> at a time. It takes each of the forms above, and the range
+gives the direction, so <code>k</code> is 1 or more:</p>
+<pre><code class="language-cy">for (0..10).step_by(3) |i|:
+    print(i)   --> 0, 3, 6, 9
+
+for (10..>0).step_by(3) |i|:
+    print(i)   --> 10, 7, 4, 1
+</code></pre>
+<p>A constant step below 1 is the compile error 'Expected a step of 1 or more, found 0.', and a variable step below 1 panics
+with the same message when the loop starts. The counter never passes the end, so <code>(0..=int.max).step_by(2)</code> stops at
+<code>int.max - 1</code> without an overflow. The parentheses are needed: <code>for 0..n.step_by(2)</code> would call <code>step_by</code> on <code>n</code>, and is a
+parse error that says so. A <code>Range</code> value has the same <code>step_by</code> (<code>r := 0..10</code>, <code>for r.step_by(4) |i|:</code>), which returns
+a <code>RangeStep</code> iterator. <code>#for</code> takes <code>step_by</code> too.</p>
 <a href="#control-flow">^topic</a>
 <h3 id="for-each"><code>for</code> each. <a href="#for-each">#</a></h3>
 <p>The <code>for</code> clause can iterate over any type that implements the <code>Iterable</code> trait. An Iterable contains an <code>iterator()</code> method which returns a value that implements the <code>Iterator</code> trait. The for loop continually invokes the iterator's <code>next()</code> method until <code>none</code> is returned.</p>
@@ -3630,6 +3702,9 @@ cs.sort_by_key(|c| c.name)     -- app, db, web
 <pre><code class="language-cy">add_int := add[int]
 print(add_int(1, 2))    --> 3
 print(add[float](1, 2)) --> 3.0
+</code></pre>
+<p>A call does not infer the template parameters from the arguments. To infer them, declare them in the parameter types with <code>%</code> (see <a href="#infer-parameter" title="">Infer parameter</a>):</p>
+<pre><code class="language-cy">add(1, 2)    --> CompileError: `add` is a function template, so a call does not infer its template parameters. Give them, `add[int](...)`, or declare them in the parameter types with `%`, `fn add(x %T)`.
 </code></pre>
 <a href="#functions">^topic</a>
 <h3 id="generic-functions">Generic functions. <a href="#generic-functions">#</a></h3>
@@ -4608,6 +4683,7 @@ If the main thread panics, then the program aborts without unwinding other child
 <li><a href="#generator-rules" title="">Generator rules.</a></li>
 <li><a href="#resuming-a-generator" title="">Resuming a generator.</a></li>
 <li><a href="#taking-the-first-values" title="">Taking the first values.</a></li>
+<li><a href="#collecting-the-values" title="">Collecting the values.</a></li>
 <li><a href="#ending-a-generator" title="">Ending a generator.</a></li>
 </ul>
 </li>
@@ -5183,6 +5259,17 @@ print(gen.next().?)     --> 2
 <p>After the last value, the result's <code>next</code> keeps returning <code>none</code>, also when the generator ended first. A negative <code>n</code> panics: <code>Expected a count of 0 or more, found -1.</code></p>
 <p>Slices and other collections have no <code>take</code>, <code>map</code>, <code>filter</code> or <code>reduce</code>. Write a <code>for</code> loop, or a slice range such as <code>xs[0..n]</code>.</p>
 <a href="#concurrency">^topic</a>
+<h3 id="collecting-the-values">Collecting the values. <a href="#collecting-the-values">#</a></h3>
+<p><code>collect()</code> resumes a generator until it ends and returns its values in a new slice. A generator that never ends does not return, so take the first values with <code>take(n).collect()</code>:</p>
+<pre><code class="language-cy">generator fn countdown(n int) -> int:
+    for 0..n |i|:
+        yield n - i
+
+print(countdown(3).collect())          --> {3, 2, 1}
+print(naturals().take(4).collect())    --> {0, 1, 2, 3}
+</code></pre>
+<p>A generator that already ended collects an empty slice, and the values that were taken from it before are not in the result.</p>
+<a href="#concurrency">^topic</a>
 <h3 id="ending-a-generator">Ending a generator. <a href="#ending-a-generator">#</a></h3>
 <p><code>end</code> ends a generator that is not done. The values of its body are destructed and the status becomes <code>.done</code>:</p>
 <pre><code class="language-cy">gen := iterate()
@@ -5626,7 +5713,7 @@ print(x[1].number_text().?)         --> 1.5
 <p><code>number_text()</code> returns any number in one form (<code>1.50</code> and <code>1.5</code> give <code>1.5</code>, <code>1e2</code> gives <code>100</code>), and <code>json.fmt_number(text)</code> does the same for a token. <code>json.stringify</code> writes a <code>number</code> as it is, so its text must match the JSON number grammar. An object keeps its keys in insertion order, and a duplicate key keeps its first position and takes the last value.</p>
 <ul>
 <li>Read: <code>v['key']</code> and <code>v[idx]</code> return <code>Value.null</code> when the member is missing. <code>get(key)</code> and <code>at(idx)</code> return an option. <code>as_bool</code>, <code>as_int</code>, <code>as_float</code> (also converts an <code>int</code> and a <code>number</code>, <code>none</code> beyond the <code>float</code> range), <code>as_str</code>, <code>as_array</code> and <code>as_object</code> return an option of the payload. <code>kind()</code> returns the JSON type name.</li>
-<li>Compare: <code>a.eq(b)</code> compares by the JSON model (<code>1</code> equals <code>1.0</code>, key order does not matter). A <code>number</code> compares by <code>number_text()</code>. <code>==</code> compares the case and payload as for any choice, so <code>1 == 1.0</code> is false and an <code>array</code> or <code>object</code> compares by reference. An option can be tested with <code>== none</code>.</li>
+<li>Compare: <code>a.eq(b)</code> compares by the JSON model (<code>1</code> equals <code>1.0</code>, key order does not matter). A <code>number</code> compares by <code>number_text()</code>. <code>==</code> compares the case and payload as for any choice, so <code>1 == 1.0</code> is false, an <code>array</code> compares its elements in order and an <code>object</code> its entries in order (key order matters). An option can be tested with <code>== none</code>.</li>
 <li>Build: <code>json.Object</code> has <code>set</code>, <code>get</code>, <code>remove</code>, <code>contains</code>, <code>keys</code> and <code>len</code>. <code>json.object</code> and <code>json.array</code> make values from lists.</li>
 <li>Write: <code>json.stringify(v)</code> is compact and <code>json.stringify(v, 2)</code> puts each element on its own line. NaN and infinities become <code>null</code>. A float uses the shortest digits that read back as the same value, without a trailing <code>.0</code>, and an exponent below <code>1e-6</code> or from <code>1e21</code> (<code>1e+21</code>).</li>
 <li>Convert: <code>json.encode(x)</code> and <code>json.from(x)</code> take a Cyber value: numbers, <code>bool</code>, <code>str</code>, slices, structs (fields in order), optionals (<code>none</code> is <code>null</code>), enums (the case name), choices (<code>{"case": payload}</code>) and <code>Map</code> with <code>str</code> keys (sorted). An <code>r64</code> from 2^63, which does not fit <code>int</code>, becomes a <code>number</code> with its unsigned digits (<code>18446744073709551615</code>). Pass a borrow for a value that can not be copied: <code>json.encode(&map)</code>.</li>
@@ -5810,9 +5897,15 @@ if time.now() - b > time.hours(24):
 <p>The system clock can be set, so it can go back. To measure how long something takes, use <code>time.monotonic()</code>, a <code>Duration</code> that only grows and that has a meaning only as the difference of two readings:</p>
 <pre><code class="language-cy">start := time.monotonic()
 work()
-print((time.monotonic() - start).format())   --> 1.204s
+print((time.monotonic() - start).format())   --> 1.204375s
 </code></pre>
-<p>A <code>Duration</code> is made with <code>time.nanos(n)</code>, <code>micros</code>, <code>millis</code>, <code>seconds</code>, <code>minutes</code>, <code>hours</code> and <code>days</code> (24 hours). It adds, subtracts, negates, multiplies by an <code>int</code> and compares. A result out of the range of <code>Duration</code>, about 10000 years either way, panics with 'The duration is out of range.'. <code>d.secs()</code> and <code>d.millis()</code> return it as a whole number rounded toward zero, <code>d.to_float()</code> in seconds, and <code>d.format()</code> as text such as <code>1h2m3.5s</code>.</p>
+<p>A <code>Duration</code> is made with <code>time.nanos(n)</code>, <code>micros</code>, <code>millis</code>, <code>seconds</code>, <code>minutes</code>, <code>hours</code> and <code>days</code> (24 hours). It adds, subtracts, negates, multiplies by an <code>int</code> and compares. A result out of the range of <code>Duration</code>, about 10000 years either way, panics with 'The duration is out of range.'. <code>d.secs()</code> and <code>d.millis()</code> return it as a whole number rounded toward zero, <code>d.to_float()</code> in seconds, and <code>d.format()</code> as text. Below a second <code>format</code> takes the largest of <code>ms</code>, <code>µs</code> and <code>ns</code> that is at most the duration, and from a second it writes hours, minutes and seconds. It keeps every digit, so <code>d.round(m)</code>, the nearest multiple of <code>m</code> (halfway away from zero), shortens it for display:</p>
+<pre><code class="language-cy">print(time.nanos(7292).format())                          --> 7.292µs
+print(time.nanos(271490000).format())                     --> 271.49ms
+print(time.millis(1500).format())                         --> 1.5s
+print((time.hours(1) + time.millis(2500)).format())       --> 1h2.5s
+print(time.nanos(133842125).round(time.millis(1)).format())   --> 134ms
+</code></pre>
 <p><code>time.parse_duration(s)</code> reads that text back. It takes numbers with the units <code>h</code>, <code>m</code>, <code>s</code>, <code>ms</code>, <code>us</code> (or <code>µs</code>) and <code>ns</code>, each with an optional fraction, and an optional sign in front. <code>0</code> needs no unit. It returns <code>error.Syntax</code> for another shape and <code>error.Range</code> past the range of <code>Duration</code>, and <code>time.parse_duration(s, &&diag)</code> tells where and why. <code>time.sleep(d)</code> pauses the thread for <code>d</code> by the monotonic clock, and the host can stop the VM while it sleeps:</p>
 <pre><code class="language-cy">d := time.parse_duration('1h30m')!
 print(d == time.minutes(90))                    --> true

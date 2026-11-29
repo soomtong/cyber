@@ -371,10 +371,14 @@ fn test_memory(run: *Runner) void {
     run.case("memory/partial_move_borrow_error.cy");
     run.case("memory/partial_move_whole_error.cy");
     run.case("memory/partial_move_member_assign_block_error.cy");
+    run.case("memory/partial_move_ex_borrow_member_error.cy");
+    run.case("memory/partial_move_borrow_member_error.cy");
     run.case("memory/program_deinit_order.cy");
     run.case("memory/return_moves_rvalue.cy");
     run.case("memory/return_borrow_scope_missing_error.cy");
     run.case("memory/return_borrow_container_scope_missing_error.cy");
+    run.case("memory/return_borrow_choice_scope_missing_error.cy");
+    run.case("memory/lift_borrow_choice_error.cy");
     run.case("memory/closure_borrow_return_error.cy");
     run.case("memory/closure_borrow_outlive_error.cy");
     run.case("memory/closure_borrow_scope.cy");
@@ -722,6 +726,8 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/generator_take_negative_panic.cy");
     run.case("concurrency/yield_outside_generator_error.cy");
     run.case("concurrency/generator_borrow_param_error.cy");
+    run.case("concurrency/generator_borrow_across_yield_error.cy");
+    run.case("concurrency/generator_borrow_before_yield.cy");
     run.case("concurrency/generator_borrow_option_param_error.cy");
     run.case("concurrency/fiber.cy");
     run.case("concurrency/fiber_generator_entry_error.cy");

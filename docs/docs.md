@@ -3573,6 +3573,12 @@ h := move f
 --> error: Cannot move a partially moved value.
 f = Foo{a=1, b='x'}     -- Ok. `f` is whole again.
 ```
+A member is moved out of the variable that owns the value. Through a borrow the value belongs to another variable, so its members stay where they are:
+```cy
+fn take(f &&Foo) -> str:
+    return move f.b
+--> error: Cannot move a member from a borrow. Move it from the variable that owns the value.
+```
 Assigning to a moved member revives that member. The old value is not deinitialized since it belongs to its new owner. Once every member is alive again, the value can be used as a whole:
 ```cy
 f := Foo{a=123, b='abc'}
@@ -3860,6 +3866,8 @@ A case capture of a `switch` borrows what the control borrows: a value capture `
 A borrow of a place in a borrow container (`&&r`, `&r.p`) points into the container, so it can not outlive the container either, even when the local that the container borrows from lives longer. A copy of a borrow that is read out of a container (`p = r.p`, `p = xs[i]`, `p = r.inner.p`, an option field `r.o`) borrows what the container borrows instead: it can outlive the container, but not the locals that the container borrows, and it keeps all of them borrowed. When the container can hold a borrow of a place in another borrow container (`H{b=&w.x}`, `h.b = &w.x`, or after `&&h` was taken), the copy can not outlive the container. The same holds for a borrow of a place that is read through a borrow of the container (`&hr.b` of `hr := &h`), and for a copy of a container that holds a borrow of a place in another container (`r = h` of `h := H{b=&w.x}`).
 
 An unwrap capture of `if` and `while` (`if o |q|:`) borrows what the option borrows, like a `switch` capture: `r = q` compiles when `r` does not outlive that owner. A borrow of a capture of a value (`r = &q`) can not leave the branch.
+
+A choice with a borrow payload (`case some &int`) is a borrow container like a struct with a borrow member: it is returned through a `scope` return type and it can not be lifted with `^`.
 
 A vector of borrows (`[2]&int`) is a borrow container: it lives only as long as the shortest lived local that its elements borrow, and it keeps all of them borrowed. It can be iterated, also through a span (`for xs[1..] |p|:`), and a capture borrows what the vector borrows. A copy of a borrow container (`r = h`) keeps all the owners of `h` borrowed, and it can not outlive any of them, also a borrow that was stored in `h` after it was declared (`h.b = &z`). A borrow stored through a borrow (`pp.* = &z`) is checked like one stored in a field.
 
@@ -4779,6 +4787,16 @@ generator fn watch(p &int) -> int:    --> CompileError: A `generator fn` can not
 generator fn watch(p ^int) -> int:    -- OK
     yield p.*
 ```
+A generator keeps its variables while it waits at a `yield`, and they can be at another place of the stack when it continues. A borrow of a variable of the generator can not be used across a `yield`:
+```cy
+generator fn count(n int) -> int:
+    x := n
+    p := &x
+    yield p.*       --> CompileError: `x` is borrowed across a `yield`.
+    x = 100
+    yield p.*
+```
+A borrow that is not named after the `yield` statement is allowed (`p := &x` then `yield p.*` as its last use), and so is a new borrow after the `yield`. What a `^T` variable points to does not move, so a borrow into it can stay.
 
 A method can be a generator. The receiver is kept by the generator like any other parameter, so it must be a `^T` pointer and not a borrow:
 ```cy
@@ -6510,7 +6528,7 @@ bool resolver(CLVM* vm, CLResolverParams params, size_t* res_uri_len) {
 Before returning false, the resolver can give its own message with `clReportApiError`. The compiler's own lookups of the builtin modules it needs (`c` for a module with `#[extern]` functions such as `math`, `meta`) do not call the resolver, so it sees only the `use` declarations of the sources. Modules to keep from an untrusted script include `c` (raw memory and foreign calls), `os` (files and processes, when the host's loader provides it), `cy` (`cy.eval`, `cy.VM()` and `cy.repl` run code in a new VM that has none of the host's settings) and `meta` (`meta.load` reads a file at compile time).
 
 ### Denying raw pointers.
-A host that runs untrusted scripts can set `deny_raw_ptrs` in `CLEvalConfig` or `CLCompileConfig`. Every chunk that is not a standard module (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`) then gets a compile error for any expression of a raw pointer type: `Ptr[T]`, `PtrSpan[T]` or an option of them. That covers `as[Ptr[int]] 8`, `Ptr[int](8)`, `as[Ptr[int]] &x`, `alloc(int)` and `PtrSpan[int]{length=4}`, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.
+A host that runs untrusted scripts can set `deny_raw_ptrs` in `CLEvalConfig` or `CLCompileConfig`. Every chunk that is not a standard module (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`) then gets a compile error for any expression of a raw pointer type: `Ptr[T]`, `PtrSpan[T]` or an option of them. That covers `as[Ptr[int]] 8`, `Ptr[int](8)`, `as[Ptr[int]] &x`, `alloc(int)` and `PtrSpan[int]{length=4}`, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.
 ```c
 CLEvalConfig cfg = clDefaultEvalConfig();
 cfg.deny_raw_ptrs = true;
@@ -6525,7 +6543,7 @@ cfg.deny_spawn = true;
 ```
 
 ### Denying C FFI.
-A module allowlist does not keep a script from C: `math` imports `c`, so a script that may only `use math` can still declare `#[extern] fn getpid() -> i32` and call any symbol of the host process. A host that runs untrusted scripts sets `deny_ffi` in `CLEvalConfig` or `CLCompileConfig`. In every chunk that is not a builtin module (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`) these are then compile errors:
+A module allowlist does not keep a script from C: `math` imports `c`, so a script that may only `use math` can still declare `#[extern] fn getpid() -> i32` and call any symbol of the host process. A host that runs untrusted scripts sets `deny_ffi` in `CLEvalConfig` or `CLCompileConfig`. In every chunk that is not a builtin module (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`) these are then compile errors:
 
 * `#[extern]` on a function, a global or a function type (`#[extern] fn() -> i32`): '`#[extern]` is not allowed. The host disabled C FFI for this script (`deny_ffi`).' A `none` of an extern function type is a call to the null address.
 * `use c`, under any alias: 'The module `c` is not allowed. The host disabled C FFI for this script (`deny_ffi`).' Its `#c.bind_lib` loads a library, and `#c.include` and `#c.flag` add to the C compile of every extern function, those of `math` too.

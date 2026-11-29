@@ -503,6 +503,9 @@ pub fn declare_choice_cases(c: *cy.Chunk, choice_t: *cy.types.Choice, decl: *ast
     var has_copy_payload = false;
     var has_no_copy_payload = false;
     var has_ct_child = false;
+    // A borrow in a payload makes the choice a borrow, like a field does for a struct.
+    var has_borrow_payload = false;
+    var has_ex_borrow_payload = false;
     const cases = try c.alloc.alloc(cy.types.Case, decl.members.len);
     // Until the type takes the list. `resolve_type_info` can still fail after that.
     var cases_owned = false;
@@ -528,6 +531,12 @@ pub fn declare_choice_cases(c: *cy.Chunk, choice_t: *cy.types.Choice, decl: *ast
         }
         if (payload_t.info.no_copy) {
             has_no_copy_payload = true;
+        }
+        if (payload_t.info.borrow_only) {
+            has_borrow_payload = true;
+        }
+        if (payload_t.info.ex_borrow) {
+            has_ex_borrow_payload = true;
         }
 
         const payload_size = payload_t.size();
@@ -566,6 +575,8 @@ pub fn declare_choice_cases(c: *cy.Chunk, choice_t: *cy.types.Choice, decl: *ast
     choice_t.fields_arr[1] = .{ .sym = undefined, .type = c.sema.void_t, .offset = 8 };
 
     choice_t.base.info.managed = has_managed_payload;
+    choice_t.base.info.borrow_only = has_borrow_payload;
+    choice_t.base.info.ex_borrow = has_ex_borrow_payload;
 
     try resolve_type_info(c, sym, &choice_t.base.info, has_copy_payload, has_no_copy_payload, decl.name);
 

@@ -472,6 +472,12 @@ pub fn build_move_access_path(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Nod
                 if (expr.type.isObjectLike()) {
                     return c.reportError("Cannot move a member from a shared reference.", node);
                 }
+                // The value behind a borrow or a pointer is not owned by the local: its members stay where they are.
+                switch (expr.type.kind()) {
+                    .borrow, .ex_borrow => return c.reportError("Cannot move a member from a borrow. Move it from the variable that owns the value.", node),
+                    .pointer => return c.reportError("Cannot move a member from a pointer.", node),
+                    else => {},
+                }
                 const rec_struct = expr.type.cast(.struct_t);
                 if (rec_struct.base.sym().has_decl("@deinit")) {
                     return c.reportErrorFmt("Cannot move a member out of `{}`. The type has a custom `@deinit`.", &.{v(expr.type.name())}, node);

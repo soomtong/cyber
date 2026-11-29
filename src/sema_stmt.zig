@@ -52,6 +52,42 @@ pub fn semaStmts(c: *cy.Chunk, stmts: []const *ast.Node) anyerror!void {
     }
 }
 
+/// The frame of a generator is saved at a `yield` and restored where the consumer calls `next`, which can be another
+/// place of the stack. A borrow of a variable of the generator would still point to the old place, so no variable of
+/// the generator can be borrowed while it waits. A `^T` variable is not the value: what it points to does not move.
+/// A borrow that the `yield` statement is the last one to name is read before the generator waits (`yield p.*`).
+fn checkNoBorrowAcrossYield(c: *cy.Chunk, node: *ast.Node) !void {
+    var id: usize = c.proc().varStart;
+    while (id < c.varStack.items.len) : (id += 1) {
+        const local = &c.varStack.items[id];
+        if (local.type != .local) continue;
+        const borrows = @as(usize, local.active_borrows) + local.active_ex_borrows;
+        if (borrows == 0) continue;
+        if (local.decl_t.isObjectLike()) continue;
+        if (borrowsEndAtStmt(c, @intCast(id)) == borrows) continue;
+        return c.reportErrorFmt("`{}` is borrowed across a `yield`. A generator moves its variables while it waits, so a borrow of one can not be used after `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.", &.{v(local.name())}, node);
+    }
+}
+
+/// How many borrows of `owner` are held by a local of the current block that no statement after the current one
+/// names (`endBorrowsAfter` ends them after it).
+fn borrowsEndAtStmt(c: *cy.Chunk, owner: sema.LocalId) usize {
+    const ctx = c.stmt_ctx;
+    if (ctx.block != c.semaBlocks.items.len - 1) return 0;
+    var n: usize = 0;
+    var id: usize = c.block().varStart;
+    while (id < c.varStack.items.len) : (id += 1) {
+        const holder = c.varStack.items[id];
+        if (holder.type != .local or holder.inner.local.hidden) continue;
+        if (holder.parent_local != owner) continue;
+        if (!holder.decl_t.info.borrow_only or holder.decl_t.isManaged()) continue;
+        const last = lastNamingStmt(c, ctx.stmts, ctx.idx, holder.name()) orelse continue;
+        if (last != ctx.idx or sema_borrow.isPointedInto(c, @intCast(id))) continue;
+        n += 1;
+    }
+    return n;
+}
+
 const BorrowEnd = struct {
     local: sema.LocalId,
     /// The index of the last statement of the block that names the local.
@@ -696,6 +732,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             const funcptr_t = gen_t.sym().instance.?.params[0].asPtr(*cy.Type);
             const val_t = funcptr_t.cast(.func_ptr).sig.ret;
             const opt_t = try sema.getOptionType(c, val_t);
+            try checkNoBorrowAcrossYield(c, node);
             if (yield.child) |child| {
                 const var_start = c.varStack.items.len;
                 var expr = try c.semaExprCstr(child, val_t);

@@ -244,6 +244,11 @@ zig build cli -Doptimize=ReleaseSafe   # 네이티브 산출물 되돌리기(-Dd
   CI `cyber-macos-x64`와 로컬 arm64의 버전 문자열이 같다. zsh의 배열 확장으로 파일 목록을 넘기면 Claude Code 안전 검사에 걸려
   `fd -0 | xargs -0 gh release create ...`로 넘겼다. 설치 확인은 `install.sh 0.4.23`(arm64 macOS, `CYBER_HOME` · `CYBER_BIN`을
   scratchpad로): 버전 문자열, `examples/hello.cy` · `pi_digits.cy`(파이프) · `e_digits.cy`, 파이프 stdin, `cyber-lsp` `initialize`.
+- 0.5.0(2026-11-29): 태그 `0.5.0` → `8d6a6e8e`, `build-38-8d6a6e8`(빌드 번호는 새 `0.4` 태그부터), 에셋 15개(CI, 대체 절차 없음).
+  0.4.23 뒤 master run의 docs job이 `gen-docs.cy` panic으로 실패하고 있었고, 릴리스 커밋 `5fcfd3f8`의 run은 `0.4` 태그가 없어
+  Setup에서 실패했다. 둘을 고친 `8d6a6e8e`의 master run `46206692786`(Latest Build) · Gen Docs가 통과한 뒤 태그를 push했다
+  (태그 run `46207881697`, 13분 43초). `0.4` 태그 push가 만든 run은 같은 concurrency 그룹에서 취소돼 릴리스가 생기지 않았다.
+  설치 확인은 `install.sh 0.5.0`(arm64 macOS): 버전 문자열, `cyber-lsp` `initialize`, `examples/fast_pow.cy 3 13`.
 
 ## CI 시간 줄이기 (2026-11-18)
 

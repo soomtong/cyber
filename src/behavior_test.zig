@@ -654,6 +654,7 @@ fn test_modules(run: *Runner) void {
         run.case("modules/private_type_template_error.cy");
         run.case("modules/private_global_error.cy");
         run.case("modules/private_const_error.cy");
+        run.case("modules/const_ex_borrow_error.cy");
         run.case("modules/private_variant_func_error.cy");
         run.case("modules/private_variant_field_error.cy");
         run.case("modules/import_all_private_error.cy");
@@ -944,6 +945,8 @@ fn test_vars(run: *Runner) void {
     run.case("vars/const_ex_borrow_method_error.cy");
     run.case("vars/const_ex_borrow_arg_error.cy");
     run.case("vars/const_ex_borrow_part_error.cy");
+    run.case("vars/const_ex_borrow_elem_error.cy");
+    run.case("vars/const_ex_borrow_group_error.cy");
     run.case("vars/const_number_conv.cy");
     run.case("vars/const_float_to_int_error.cy");
     run.case("vars/local_assign_error.cy");

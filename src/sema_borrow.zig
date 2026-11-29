@@ -1131,30 +1131,82 @@ fn checkOwnerOutlives(c: *cy.Chunk, var_idx: sema.LocalId, owner: sema.LocalId, 
 
 /// A constant is expanded at each use, so `C.inc()` of a `fn (&&P) inc` and `&&C` would change a temporary copy, like
 /// an assignment to a part of it (`sema_assign.checkConstPart`). `place_n` is the expression that is borrowed. A place
-/// through a pointer that the constant holds (`C.p.*`) is not part of the copy.
+/// through a pointer that the constant holds (`C.p.*`) is not part of the copy. An element of a vector in it
+/// (`C.v[0]`) is.
 pub fn checkExBorrowConst(c: *cy.Chunk, place: sema.ExprResult, place_n: *ast.Node) !void {
     var cur = place.ir;
     while (true) {
         switch (cur.code) {
             .field => cur = cur.cast(.field).rec,
-            .deref => return,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => {
+                // `v[0]` of a vector is `@index_addr(&v, 0).*`: the element is in the value of `v`.
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) return;
+                const call = inner.cast(.call);
+                if (call.numArgs == 0 or !std.mem.eql(u8, call.func.name(), "@index_addr")) return;
+                switch (receiverType(call.args[0]).kind()) {
+                    .vector, .partial_vector => cur = call.args[0],
+                    else => return,
+                }
+            },
             else => break,
         }
     }
+    // The names from the place down to its root: `m.C.p` of a module `m` is `p`, `C`, `m`.
+    var path: [16]*ast.Node = undefined;
+    var len: usize = 0;
     var root = place_n;
     while (true) {
         switch (root.type()) {
-            .index_expr => root = root.cast(.index_expr).left,
-            .accessExpr => root = root.cast(.accessExpr).left,
+            .group => root = root.cast(.group).child,
+            .index_expr => {
+                root = root.cast(.index_expr).left;
+                len = 0;
+            },
+            .accessExpr => {
+                const access = root.cast(.accessExpr);
+                if (access.right.type() != .ident or len == path.len) {
+                    len = 0;
+                } else {
+                    path[len] = access.right;
+                    len += 1;
+                }
+                root = access.left;
+            },
             else => break,
         }
     }
     if (root.type() != .ident) return;
-    const name = root.cast(.ident).name.slice();
+    var name = root.cast(.ident).name.slice();
     const res = try cy.sema_local.lookupIdent(c, name, root);
-    if (res != .static or res.static.type != .const_) return;
-    const part = if (root == place_n) "" else "a part of ";
+    if (res != .static) return;
+    // A constant of a module or a type (`m.C`, `T.C`). `path` holds only the names since the last index: a constant is
+    // not found behind one.
+    var sym = res.static;
+    var whole = ungrouped(place_n) == root;
+    while (sym.type != .const_) {
+        if (len == 0) return;
+        len -= 1;
+        const next_n = path[len];
+        name = next_n.cast(.ident).name.slice();
+        sym = (try c.getResolvedSym(sym, name, next_n)) orelse return;
+        whole = len == 0 and wholePlace(place_n, next_n);
+    }
+    const part = if (whole) "" else "a part of ";
     return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`. It is copied at each use; declare it with `global` to change it.", &.{v(part), v(name)}, place_n);
+}
+
+/// Whether `place_n` is the access that ends with the name `last` (`m.C`, `(m.C)`), not a part of what it names.
+fn wholePlace(place_n: *ast.Node, last: *ast.Node) bool {
+    const cur = ungrouped(place_n);
+    return cur.type() == .accessExpr and cur.cast(.accessExpr).right == last;
+}
+
+fn ungrouped(node: *ast.Node) *ast.Node {
+    var cur = node;
+    while (cur.type() == .group) cur = cur.cast(.group).child;
+    return cur;
 }
 
 pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Type, node: *ast.Node) !sema.ExprResult {

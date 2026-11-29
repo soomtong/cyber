@@ -63,6 +63,30 @@
   이제 'Can not convert `Point` to `str`. Interpolate it in a string for the text that `print` shows, or declare the type
   `with Display` and give it a `text()` method.'다. 컴파일 타임 평가가 `pass` 문을 받지 않던 것이 원인이었다.
 
+## 예제 `closest_pair.cy`, 병합 정렬, `math.is_finite` (2026-11-29)
+
+- 예제: 평면의 점 n개에서 가장 가까운 두 점을 분할 정복으로 O(n log n)에 찾는다. x로 정렬한 점을 가운데 x에서 나눠 양쪽을
+  풀고, 두 쪽을 y로 병합하면서 가운데 선에서 지금 최단 거리 안에 든 띠의 점만 위쪽 몇 개와 잰다. 점 5,000개까지는 모든 쌍을 재는
+  방법(O(n^2))과 결과가 같은지 확인한다. 점은 인자(`x,y`), 파이프의 줄, 또는 시드를 준 `random.Rng`의 점(기본 1,000개, 시드 1)이다.
+  `cyber examples/closest_pair.cy 5000 7`:
+
+  ```
+  5,000 random points in the square from 0 to 1000, seed 7.
+  Closest pair: (608.501, 442.436) and (608.665, 442.508), 0.179241 apart.
+  Divide and conquer measured 3,883 of the 12,497,500 pairs.
+  Brute force measured them all and agrees.
+  ```
+
+  Python 참조 구현(x로 정렬한 뒤 y로 정렬된 창을 쓰는 스윕, 500개 이하는 전수 비교로 다시 확인)과 300개 입력(실수 · 겹치는
+  정수 격자 · 한 직선 위 · 큰 좌표에 몰린 점, 2~2,000개, 인자와 파이프)의 최단 거리가 6자리까지 같다. 100,000개는 ReleaseSafe로
+  0.35초, 1,000,000개는 4.1초.
+- `sort` · `sort_by_key`(`Slice` · `Array` · `Span`)가 삽입 정렬(O(n^2))이던 것을 안정 병합 정렬(O(n log n))로 바꿨다. 거꾸로 된
+  `int` 20,000개가 ReleaseSafe로 5.6초에서 0.05초, 1,000,000개는 2.1초다. 같은 키 · 서로 `less`가 아닌 원소는 순서를 지킨다
+  (`sort(less)`도 이제 안정 정렬로 약속한다). 16개씩 삽입 정렬한 뒤 짝지어 병합해 순서(인덱스)를 구하고, 원소는 바이트로 한 번
+  옮긴다. 그래서 복사할 수 없는 원소의 `Array`도 같은 길을 쓴다. 매뉴얼 "Slice operations." 절, 결정
+  `docs/decisions/project_merge_sort.md`.
+- 더한 것: `math.is_finite(x)`(무한도 NaN도 아니면 `true`). `float.parse`는 `'inf'` · `'nan'`도 받으므로 읽은 수를 거를 때 쓴다.
+
 CI: PR 빌드(`pr-build.yml`)의 macOS 러너를 릴리스 빌드와 같은 `macos-26` · `macos-26-intel`로 맞췄다.
 
 ## 예제 `collatz.cy` (2026-11-29)

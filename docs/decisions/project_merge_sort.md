@@ -1,0 +1,29 @@
+# `sort` · `sort_by_key`를 안정 병합 정렬로 (2026-11-29)
+
+상태: 구현됨. Closest pair 예제(`examples/closest_pair.cy`)에서 드러났다.
+
+## 계기
+
+O(n log n) 분할 정복의 첫 단계인 `points.sort_by_key(|p| p.x)`가 점 100,000개에서 몇 분이 걸렸다. `Span.sort` ·
+`sort_by_key`는 "will be upgraded to pdqsort later on"이라는 주석과 함께 삽입 정렬이었다. 거꾸로 된 `int` 20,000개가
+ReleaseSafe로 5.6초, 40,000개가 22초(O(n^2)).
+
+## 비교
+
+- Rust: `sort` · `sort_by_key`는 안정 정렬(병합 계열, driftsort), `sort_unstable`이 pdqsort.
+- Python: `list.sort`는 안정 정렬(Timsort).
+- Zig: `std.sort.block`(안정) · `std.sort.pdq`(불안정)를 고른다.
+- Go: `slices.Sort`는 pdqsort(불안정), `slices.SortStableFunc`가 따로 있다.
+
+## 결정
+
+1. `sort()` · `sort(less)` · `sort_by_key(key)` 모두 안정 병합 정렬이다. `sort_by_key`는 이미 안정을 약속했고, `sort(less)`도
+   같이 약속한다(Rust · Python). 불안정 정렬(`sort_unstable`)은 필요가 드러날 때 따로 더한다.
+2. 구현: `sort_order`가 인덱스 `0..n`을 16개씩 삽입 정렬한 뒤 짝지어 병합하고(비교는 원소나 키를 보는 클로저), `sort_apply`가
+   원소를 그 순서로 바이트째 한 번 옮긴다. 원소를 복사하지 않으므로 복사할 수 없는 원소의 `Array`도 같은 길이고, 키는
+   원소마다 한 번만 구한다. 추가 메모리는 인덱스 두 벌과 원소 한 벌.
+3. 결과: 거꾸로 된 `int` 20,000개 0.05초, 1,000,000개 2.1초(ReleaseSafe).
+
+## 구현
+
+`src/builtins/core.cy` `Span.sort` · `Span.sort_by_key` · `sort_order` · `sort_apply`. 테스트 `src/test/core/sort_merge.cy`.

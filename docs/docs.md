@@ -1278,6 +1278,9 @@ for arr |it|:
 arr.remove(1)
 ```
 
+`sort` and `sort_by_key` are a stable merge sort: they take O(n log n) time, and elements that are not less than each other
+keep their order.
+
 `append`, `insert`, `remove`, `clear`, `size_down`, `size_up` and `+=` change the slice in place and return nothing.
 `appended`, `inserted`, `removed` and `+` return a new slice and leave the receiver as it was:
 ```cy

@@ -835,6 +835,7 @@ fn test_core(run: *Runner) void {
     run.case("core/op_precedence.cy");
     run.case("core/sort_by_key.cy");
     run.case("core/sort_by_key_no_less_error.cy");
+    run.case("core/sort_merge.cy");
     run.case("core/str_init_struct_error.cy");
     run.case("core/optionals_incompat_value_error.cy");
     run.case("core/optionals_unwrap_panic.cy");
@@ -1267,6 +1268,7 @@ test "Compile." {
     try compileCase("../examples/fast_pow.cy");
     try compileCase("../examples/collatz.cy");
     try compileCase("../examples/sieve.cy");
+    try compileCase("../examples/closest_pair.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

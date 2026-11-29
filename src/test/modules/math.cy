@@ -168,6 +168,14 @@ t.eq(true, m.is_inf(m.neginf))
 t.eq(false, m.is_inf(m.nan))
 t.eq(false, m.is_inf(123.0))
 
+-- is_finite
+t.eq(true, m.is_finite(123.0))
+t.eq(true, m.is_finite(-1e308))
+t.eq(true, m.is_finite(0.0))
+t.eq(false, m.is_finite(m.inf))
+t.eq(false, m.is_finite(m.neginf))
+t.eq(false, m.is_finite(m.nan))
+
 -- is_int
 t.eq(true, m.is_int(1.0))
 t.eq(true, m.is_int(40000000.0))

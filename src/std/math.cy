@@ -343,6 +343,11 @@ fn hypot(a float, b float) -> float:
 fn is_inf(a float) -> bool:
     return (@bitCast(int, a) && (~0 >> 1)) == @bitCast(int, inf)
 
+--| Returns whether x is neither infinite nor NaN: `is_finite(1e308)` is `true`, `is_finite(inf)` and
+--| `is_finite(nan)` are `false`. `float.parse` takes `'inf'` and `'nan'`, so it checks a number that was read.
+fn is_finite(a float) -> bool:
+    return a - a == 0.0
+
 --| Returns true if the float has no fractional part, otherwise false.
 #[bind]
 fn is_int(a float) -> bool:

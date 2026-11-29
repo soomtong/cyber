@@ -1991,27 +1991,16 @@ fn (&Span[]) sort():
 
 --| Sorts the span with the given `less` function.
 --| If element `a` should be ordered before `b`, the function should return `true` otherwise `false`.
+--| The sort is stable (elements that are not `less` than each other keep their order) and takes O(n log n) time.
 --| When the elements can not be copied, `less` receives borrows: `fn(&T, &T) -> bool`.
 fn (&Span[]) sort(less &OpaqueFunc[LessFn[T]]):
-    -- Simple insertion sort, will be upgraded to pdqsort later on.
+    if self.length < 2:
+        return
     buf := as[Ptr[T]] self.base
     #if type.is_copyable(T):
-        for 1..self.length |i|:
-            cur := buf[i]
-            ii := i-1
-            while ii >= 0:
-                if less.*(cur, buf[ii]):
-                    buf[ii+1] = buf[ii]
-                    ii -= 1
-                else: break
-            buf[ii + 1] = cur
+        sort_apply(T, buf, sort_order(self.length, |a, b| less.*(buf[a], buf[b])))
     #else:
-        -- Elements that can not be copied are compared by borrow and moved by swapping their bytes.
-        for 1..self.length |i|:
-            j := i
-            while j > 0 and less.*(&buf[j], &buf[j-1]):
-                swap_bytes(as (buf + j), as (buf + (j - 1)), type.size(T))
-                j -= 1
+        sort_apply(T, buf, sort_order(self.length, |a, b| less.*(&buf[a], &buf[b])))
 
 --| Sorts in ascending order of the key that `key` returns for an element: `xs.sort_by_key(|c| c.n)`.
 --| The key type needs a `<` operator. `key` is called once for each element, and elements with the same key
@@ -2020,40 +2009,80 @@ fn (&Span[]) sort(less &OpaqueFunc[LessFn[T]]):
 fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
     #if !meta.has_decl(K, '<'):
         meta.error('The key type `' + type.name(K) + '` of `sort_by_key` has no `<` operator.')
+    if self.length < 2:
+        return
     buf := as[Ptr[T]] self.base
     keys := []K{}
     for 0..self.length |i|:
         keys += key.*(buf[i])
-    for 1..self.length |i|:
-        cur := buf[i]
-        cur_key := keys[i]
-        ii := i-1
-        while ii >= 0:
-            if cur_key < keys[ii]:
-                buf[ii+1] = buf[ii]
-                keys[ii+1] = keys[ii]
-                ii -= 1
-            else: break
-        buf[ii + 1] = cur
-        keys[ii + 1] = cur_key
+    sort_apply(T, buf, sort_order(self.length, |a, b| keys[a] < keys[b]))
 
 --| When the elements can not be copied, `key` receives a borrow: `fn(&T) -> K`.
 #[cond=!type.is_copyable(T)]
 fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
     #if !meta.has_decl(K, '<'):
         meta.error('The key type `' + type.name(K) + '` of `sort_by_key` has no `<` operator.')
+    if self.length < 2:
+        return
     buf := as[Ptr[T]] self.base
     keys := []K{}
     for 0..self.length |i|:
         keys += key.*(&buf[i])
-    for 1..self.length |i|:
-        j := i
-        while j > 0 and keys[j] < keys[j-1]:
-            swap_bytes(as (buf + j), as (buf + (j - 1)), type.size(T))
-            tmp := keys[j]
-            keys[j] = keys[j-1]
-            keys[j-1] = tmp
-            j -= 1
+    sort_apply(T, buf, sort_order(self.length, |a, b| keys[a] < keys[b]))
+
+-- The indices `0..n` in the order that sorts them by `less`, stable: a merge sort. Runs of 16 are sorted by
+-- insertion, then pairs of runs are merged into runs twice as long.
+-fn sort_order(n int, less &OpaqueFunc[fn(int, int) -> bool]) -> []int:
+    order := []int(n, 0)
+    for 0..n |i|:
+        order[i] = i
+    run := 16
+    start := 0
+    while start < n:
+        end := if (start + run < n) start + run else n
+        for start+1..end |i|:
+            cur := order[i]
+            j := i - 1
+            while j >= start and less.*(cur, order[j]):
+                order[j+1] = order[j]
+                j -= 1
+            order[j+1] = cur
+        start = end
+    other := []int(n, 0)
+    width := run
+    while width < n:
+        lo := 0
+        while lo < n:
+            mid := if (lo + width < n) lo + width else n
+            hi := if (mid + width < n) mid + width else n
+            i, j := lo, mid
+            for lo..hi |k|:
+                -- The left element comes first unless the right one is less, which keeps equal elements in order.
+                if j == hi or (i < mid and !less.*(order[j], order[i])):
+                    other[k] = order[i]
+                    i += 1
+                else:
+                    other[k] = order[j]
+                    j += 1
+            lo = hi
+        merged := other
+        other = order
+        order = merged
+        width *= 2
+    return order
+
+-- Moves the `order.len()` elements at `buf` so that the element at `i` is the one that was at `order[i]`. The
+-- elements are moved by their bytes, so each one stays a single value and nothing is copied or deinitialized.
+-fn sort_apply(%T type, buf Ptr[T], order []int):
+    n := order.len()
+    size := type.size(T)
+    if size == 0:
+        return
+    tmp := alloc(byte, n * size).ptr
+    for 0..n |i|:
+        @memcpy(tmp + i * size, as (buf + order[i]), size)
+    @memcpy(as buf, tmp, n * size)
+    free(tmp)
 
 --| Reverses the order of the elements in place.
 fn (&Span[]) reverse():

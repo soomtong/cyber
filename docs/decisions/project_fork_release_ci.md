@@ -249,6 +249,10 @@ zig build cli -Doptimize=ReleaseSafe   # 네이티브 산출물 되돌리기(-Dd
   Setup에서 실패했다. 둘을 고친 `8d6a6e8e`의 master run `46206692786`(Latest Build) · Gen Docs가 통과한 뒤 태그를 push했다
   (태그 run `46207881697`, 13분 43초). `0.4` 태그 push가 만든 run은 같은 concurrency 그룹에서 취소돼 릴리스가 생기지 않았다.
   설치 확인은 `install.sh 0.5.0`(arm64 macOS): 버전 문자열, `cyber-lsp` `initialize`, `examples/fast_pow.cy 3 13`.
+- 0.5.1(2026-11-29): 태그 `0.5.1` → `dec1be19`, `build-46-dec1be1`, 에셋 15개(CI, 대체 절차 없음). 릴리스 커밋의 master run
+  `46217477426`(Latest Build) · Gen Docs가 모두 통과한 뒤 태그를 push했다(태그 run `46218564346`, 15분 29초). 설치 확인은
+  `install.sh 0.5.1`(arm64 macOS, `CYBER_HOME` · `CYBER_BIN`을 scratchpad로): 버전 문자열, `cyber-lsp` `initialize`,
+  `examples/coin_flip.cy 8`, `random.Rng(7)`의 고정 값(Debug 빌드와 같음), `math.random`의 이동 안내 오류.
 
 ## CI 시간 줄이기 (2026-11-18)
 

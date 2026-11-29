@@ -267,6 +267,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/static.cy");
     run.case("functions/struct_funcs.cy");
     run.case("functions/template_functions.cy");
+    run.case("functions/func_name_own_ret_type_error.cy");
+    run.case("functions/func_named_like_type.cy");
     run.case("functions/template_method_error.cy");
 }
 

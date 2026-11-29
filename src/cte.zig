@@ -1028,7 +1028,9 @@ pub fn deriveCtExprType2(c: *cy.Chunk, expr: Expr) !*cy.Type {
             }
             if (sym.type == .func) {
                 const func_sym = sym.cast(.func);
-                if (func_sym.numFuncs == 1) {
+                // A function whose signature is still resolving has no `sig` yet: `fn float() -> float` names
+                // itself in its return type.
+                if (func_sym.numFuncs == 1 and func_sym.first.isResolved()) {
                     return sema.getFuncSymType(c, func_sym.first.sig);
                 }
             }
@@ -1059,6 +1061,7 @@ pub fn deriveCtExprType2(c: *cy.Chunk, expr: Expr) !*cy.Type {
 }
 
 fn deriveCtExprType(c: *cy.Chunk, expr: Expr, node: *ast.Node) !*cy.Type {
+    if (try builtinTypeOverFunc(c, expr, node)) |type_| return type_;
     return deriveCtExprType2(c, expr) catch |err| {
         if (err == error.TemplateSym) {
             return c.reportErrorFmt("Expected a type symbol. `{}` is a type template and must be expanded to a type first.", &.{
@@ -1122,6 +1125,15 @@ pub fn evalFitTarget(c: *cy.Chunk, tval: TypeValue, target_t: *cy.Type, node: *a
     return null;
 }
 
+/// A function named like a builtin type, such as `fn float()` of the `random` module, in a type position: the
+/// position names the builtin type (`fn float() -> float`, `[4]int`), since a function is never the type that a
+/// declaration means there.
+fn builtinTypeOverFunc(c: *cy.Chunk, expr: Expr, node: *ast.Node) !?*cy.Type {
+    if (expr.kind != .sym or expr.data.sym.type != .func or node.type() != .ident) return null;
+    const core_sym = try c.getResolvedSym(c.compiler.builtins_chunk.sym.sym(), expr.data.sym.name(), node) orelse return null;
+    return core_sym.getStaticType();
+}
+
 pub fn evalExpr(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
     if (cy.Trace) {
         const node_str = c.encoder.formatTrunc(node);
@@ -1135,7 +1147,14 @@ pub fn evalExpr(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
         }
     }
 
-    const res = try evalExprNoCheck(c, node, cstr);
+    var res = try evalExprNoCheck(c, node, cstr);
+    if (cstr.type) |target_t| {
+        if (cstr.match_generic_type or target_t.id() == bt.Type) {
+            if (try builtinTypeOverFunc(c, res, node)) |type_| {
+                res = Expr.initSym(&type_.sym().head);
+            }
+        }
+    }
     if (!cstr.fit_target and !cstr.check) {
         return res;
     }

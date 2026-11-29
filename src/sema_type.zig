@@ -1494,6 +1494,9 @@ fn findInferParams(c: *cy.Chunk, node: *ast.Node) !void {
             const borrow = node.cast(.borrow);
             try findInferParams(c, borrow.child);
         },
+        .ex_borrow => {
+            try findInferParams(c, node.cast(.ex_borrow).child);
+        },
         .option_type => {
             try findInferParams(c, node.cast(.option_type).child);
         },

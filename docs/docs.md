@@ -2770,6 +2770,15 @@ print(p.a + p.b)    --> 3
 ```
 A return type that lists several types, `-> (int, int)`, and `return 1, 2` are parse errors that say so.
 
+A function can be named like a builtin type, as `random.int` and `random.float` are. In the module that declares it, a type position still names the builtin type, and a call calls the function:
+```cy
+fn float() -> float:      -- returns the builtin `float`
+    return 1.5
+
+xs := [2]float{float(), 2.0}
+```
+A function that names itself in a type position and is not named like a builtin type is a compile error: `fn foo() -> foo` reports 'Can not derive type from `foo`. Found `func`.'.
+
 ### Function overloading.
 Functions can be overloaded by their type signature:
 ```cy

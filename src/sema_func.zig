@@ -1604,6 +1604,7 @@ fn firstInferParam(node: *ast.Node, ctx: ?*sema_resolve.ResolveContext) ?*ast.No
         },
         .ref => return firstInferParam(node.cast(.ref).child, ctx),
         .borrow => return firstInferParam(node.cast(.borrow).child, ctx),
+        .ex_borrow => return firstInferParam(node.cast(.ex_borrow).child, ctx),
         .option_type => return firstInferParam(node.cast(.option_type).child, ctx),
         .unary_expr => {
             const unary = node.cast(.unary_expr);
@@ -2352,6 +2353,13 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
                 return inferCtArgs(c, arg, template, template_ctx, borrow.child, alias, soft, node);
             }
             const variant = try expectTypeFromTemplate(c, arg_t, c.sema.borrow_tmpl, soft, node);
+            try inferCtArgs(c, variant.getParamAt(0), template, template_ctx, borrow.child, alias, soft, node);
+        },
+        .ex_borrow => {
+            // `&&[]%T`: the argument is an exclusive borrow (`&&xs`).
+            const borrow = template_n.cast(.ex_borrow);
+            const arg_t = try expectTypeArg(c, arg, soft, node);
+            const variant = try expectTypeFromTemplate(c, arg_t, c.sema.ex_borrow_tmpl, soft, node);
             try inferCtArgs(c, variant.getParamAt(0), template, template_ctx, borrow.child, alias, soft, node);
         },
         .fn_type => {

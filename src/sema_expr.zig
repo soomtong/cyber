@@ -2918,8 +2918,12 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         .bang_equal => {
             var left = try c.semaExpr(left_n, .{});
             try checkNoneCompare(c, left.type, left_n, right_n);
-            const right = try semaComparedOperand(c, &left, left_n, right_n);
-            const res = try semaCompare(c, left_n, left, right_n, right, node);
+            const res = if (try eqMethodSym(c, left.type, node)) |func_sym|
+                try semaOpMethod(c, func_sym, left_n, &left, right_n, node)
+            else b: {
+                const right = try semaComparedOperand(c, &left, left_n, right_n);
+                break :b try semaCompare(c, left_n, left, right_n, right, node);
+            };
             const not = try c.ir.newExpr(.unary_op, c.sema.bool_t, node, .{
                 .childT = c.sema.bool_t, .op = .lnot, .expr = res.ir,
             });
@@ -2928,6 +2932,9 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         .equal_equal => {
             var left = try c.semaExpr(left_n, .{});
             try checkNoneCompare(c, left.type, left_n, right_n);
+            if (try eqMethodSym(c, left.type, node)) |func_sym| {
+                return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
+            }
             const right = try semaComparedOperand(c, &left, left_n, right_n);
             return semaCompare(c, left_n, left, right_n, right, node);
         },
@@ -2953,6 +2960,16 @@ fn opMethodSym(c: *cy.Chunk, left_t: *cy.Type, op: cy.BinaryExprOp, compare: boo
         }
     }
     return null;
+}
+
+/// The `==` method of the type of the left operand (`` fn (&Slice[]) `==`(o &Self) ``), also used by `!=`. A type
+/// without one compares by `@eq`, field by field.
+fn eqMethodSym(c: *cy.Chunk, left_t: *cy.Type, node: *ast.Node) !?*cy.sym.FuncSym {
+    switch (left_t.kind()) {
+        .int, .raw, .float, .pointer, .enum_t, .option, .result, .choice => return null,
+        else => {},
+    }
+    return opMethodSym(c, left_t, .equal_equal, true, node);
 }
 
 /// Whether an overload of the operator method `sym` takes the right operand by borrow (`` fn (&R) `<`(o &R) ``).
@@ -3180,6 +3197,12 @@ pub fn semaCompare(c: *cy.Chunk, left_n: *ast.Node, left: sema.ExprResult, right
                 .result,
                 .struct_t => {
                     simple_cmp = false;
+                },
+                // No comparison of their own: a trait object, a borrow or a function.
+                .ref_trait, .borrow_trait, .borrow, .ex_borrow, .func, .func_sym => {
+                    const name = try c.sema.allocTypeName(left.type);
+                    defer c.alloc.free(name);
+                    return c.reportErrorFmt("`{}` has no `==` operator.", &.{v(name)}, node);
                 },
                 else => {},
             }

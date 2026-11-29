@@ -252,6 +252,7 @@
         {"name": "clear", "recv": "&&Slice[]", "sig": "clear()", "doc": "Removes all elements in place."},
         {"name": "clone", "recv": "&Slice[]", "sig": "clone() -> Self", "doc": "A copy of the elements in a new buffer that only the result holds. A copy of a slice (`ys := xs`) shares the elements, so a write to one (`ys[0] = 9`, `ys.sort()`) is seen through the other. `xs.clone()` is not."},
         {"name": "contains", "recv": "&Slice[]", "sig": "contains(needle T) -> bool"},
+        {"name": "==", "recv": "&Slice[]", "sig": "==(o &Self) -> bool", "doc": "Whether both slices have the same length and equal elements in the same order (`Span.==`), whether or not they share a buffer: `[]int{1, 2} == {1, 2}` is true."},
         {"name": "owns_buffer", "recv": "&Slice[]", "sig": "owns_buffer() -> bool", "doc": "Whether this `Slice` holds its buffer alone (it is not a sub-slice and no other value holds the buffer). Only then can a resize op change the buffer in place."},
         {"name": "owns_room", "recv": "&Slice[]", "sig": "owns_room(new_cap int) -> bool", "doc": "Whether this `Slice` owns its buffer and the buffer has room for `new_cap` elements."},
         {"name": "drop_tail", "recv": "&Slice[]", "sig": "drop_tail()", "doc": "Destructs the elements past this view's length in a buffer that this `Slice` owns. A `Slice` that shared the buffer and was longer left them (`size_down` on a shared buffer keeps them alive), and it is gone now, so nothing else can see them."},
@@ -276,6 +277,10 @@
         {"name": "sort", "recv": "&Slice[]", "sig": "sort()", "cond": "meta.has_decl(T, '<')", "doc": "Sorts in ascending order with `<`. The element type needs a `<` operator."},
         {"name": "sort", "recv": "&Slice[]", "sig": "sort(less &OpaqueFunc[LessFn[T]])", "doc": "Sorts the array with the given `less` function. If element `a` should be ordered before `b`, the function should return `true` otherwise `false`."},
         {"name": "sort_by_key", "recv": "&Slice[]", "sig": "sort_by_key(key &OpaqueFunc[fn(T) -> %K])", "doc": "Sorts in ascending order of the key that `key` returns for an element: `xs.sort_by_key(|c| c.n)`. The key type needs a `<` operator. `key` is called once for each element, and elements with the same key keep their order. For descending order, call `reverse()` after it or negate the key."},
+        {"name": "max", "recv": "&Slice[]", "sig": "max() -> ?T", "doc": "The largest element by `<`, the first of equal ones, or `none` when the slice is empty."},
+        {"name": "min", "recv": "&Slice[]", "sig": "min() -> ?T", "doc": "The smallest element by `<`, the first of equal ones, or `none` when the slice is empty."},
+        {"name": "max_by_key", "recv": "&Slice[]", "sig": "max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T", "doc": "The element with the largest key that `key` returns, the first of those with equal keys, or `none` when the slice is empty: `words.max_by_key(|w| w.len())`. `key` is called once for each element."},
+        {"name": "min_by_key", "recv": "&Slice[]", "sig": "min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T", "doc": "The element with the smallest key that `key` returns, the first of those with equal keys, or `none` when the slice is empty. `key` is called once for each element."},
         {"name": "reverse", "recv": "&Slice[]", "sig": "reverse()", "doc": "Reverses the order of the elements in place."},
         {"name": "span", "recv": "&Slice[]", "sig": "span() -> [&]T"}
       ],
@@ -298,7 +303,7 @@
         {"name": "as_bytes", "recv": "Span[]", "sig": "as_bytes() -> [&]byte"},
         {"name": "span", "recv": "Span[]", "sig": "span() -> [&]T"},
         {"name": "vec", "recv": "Span[]", "sig": "vec(idx int, size int) -> &[size]T"},
-        {"name": "==", "recv": "&Span[]", "sig": "==(o Self) -> bool"},
+        {"name": "==", "recv": "&Span[]", "sig": "==(o &Self) -> bool", "doc": "Whether both spans have the same length and equal elements in the same order, each pair compared with `==`. `!=` is its negation."},
         {"name": "contains", "recv": "&Span[]", "sig": "contains(needle T) -> bool"},
         {"name": "join", "recv": "&Span[]", "sig": "join(sep str) -> str", "doc": "Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`."},
         {"name": "index", "recv": "&Span[]", "sig": "index(needle T) -> ?int"},
@@ -313,6 +318,14 @@
         {"name": "sort", "recv": "&Span[]", "sig": "sort(less &OpaqueFunc[LessFn[T]])", "doc": "Sorts the span with the given `less` function. If element `a` should be ordered before `b`, the function should return `true` otherwise `false`. The sort is stable (elements that are not `less` than each other keep their order) and takes O(n log n) time. When the elements can not be copied, `less` receives borrows: `fn(&T, &T) -> bool`."},
         {"name": "sort_by_key", "recv": "&Span[]", "sig": "sort_by_key(key &OpaqueFunc[fn(T) -> %K])", "cond": "type.is_copyable(T)", "doc": "Sorts in ascending order of the key that `key` returns for an element: `xs.sort_by_key(|c| c.n)`. The key type needs a `<` operator. `key` is called once for each element, and elements with the same key keep their order. For descending order, call `reverse()` after it or negate the key."},
         {"name": "sort_by_key", "recv": "&Span[]", "sig": "sort_by_key(key &OpaqueFunc[fn(&T) -> %K])", "cond": "!type.is_copyable(T)", "doc": "When the elements can not be copied, `key` receives a borrow: `fn(&T) -> K`."},
+        {"name": "max", "recv": "&Span[]", "sig": "max() -> ?T", "cond": "type.is_copyable(T)", "doc": "The largest element by `<`, the first of equal ones, or `none` when the span is empty."},
+        {"name": "min", "recv": "&Span[]", "sig": "min() -> ?T", "cond": "type.is_copyable(T)", "doc": "The smallest element by `<`, the first of equal ones, or `none` when the span is empty."},
+        {"name": "max_by_key", "recv": "&Span[]", "sig": "max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T", "cond": "type.is_copyable(T)", "doc": "The element with the largest key that `key` returns, the first of those with equal keys, or `none` when the span is empty: `words.max_by_key(|w| w.len())`. The key type needs a `<` operator. `key` is called once for each element."},
+        {"name": "min_by_key", "recv": "&Span[]", "sig": "min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T", "cond": "type.is_copyable(T)", "doc": "The element with the smallest key that `key` returns, the first of those with equal keys, or `none` when the span is empty. The key type needs a `<` operator. `key` is called once for each element."},
+        {"name": "max", "recv": "&Span[]", "sig": "max() -> ?T", "cond": "!type.is_copyable(T)", "doc": "An element can not be copied out of the span when its type can not be copied (`Array`)."},
+        {"name": "min", "recv": "&Span[]", "sig": "min() -> ?T", "cond": "!type.is_copyable(T)"},
+        {"name": "max_by_key", "recv": "&Span[]", "sig": "max_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T", "cond": "!type.is_copyable(T)"},
+        {"name": "min_by_key", "recv": "&Span[]", "sig": "min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T", "cond": "!type.is_copyable(T)"},
         {"name": "reverse", "recv": "&Span[]", "sig": "reverse()", "doc": "Reverses the order of the elements in place."},
         {"name": "ends_with", "recv": "&Span[]", "sig": "ends_with(target Self) -> bool", "doc": "Returns whether the `Span` ends with `target`."},
         {"name": "starts_with", "recv": "&Span[]", "sig": "starts_with(target Self) -> bool", "doc": "Returns whether the `Span` starts with `target`."}
@@ -346,6 +359,7 @@
         {"name": "cap", "recv": "&Array[]", "sig": "cap() -> int"},
         {"name": "clear", "recv": "&&Array[]", "sig": "clear()"},
         {"name": "clone", "recv": "&Array[]", "sig": "clone() -> Self", "cond": "type.is_copyable(T)"},
+        {"name": "==", "recv": "&Array[]", "sig": "==(o &Self) -> bool", "doc": "Whether both arrays have the same length and equal elements in the same order (`Span.==`)."},
         {"name": "contains", "recv": "&Array[]", "sig": "contains(needle T) -> bool", "cond": "type.is_copyable(T)"},
         {"name": "ensure_cap", "recv": "&&Array[]", "sig": "ensure_cap(new_cap int)"},
         {"name": "ensure_unused_cap", "recv": "&&Array[]", "sig": "ensure_unused_cap(unused int)"},
@@ -367,7 +381,13 @@
         {"name": "reverse", "recv": "&Array[]", "sig": "reverse()", "doc": "Reverses the order of the elements in place."},
         {"name": "sort", "recv": "&Array[]", "sig": "sort(less &OpaqueFunc[LessFn[T]])", "doc": "Sorts the array with the given `less` function. If element `a` should be ordered before `b`, the function should return `true` otherwise `false`. When the elements can not be copied, `less` receives borrows: `fn(&T, &T) -> bool`."},
         {"name": "sort_by_key", "recv": "&Array[]", "sig": "sort_by_key(key &OpaqueFunc[fn(T) -> %K])", "cond": "type.is_copyable(T)", "doc": "Sorts in ascending order of the key that `key` returns for an element: `xs.sort_by_key(|c| c.n)`. The key type needs a `<` operator. `key` is called once for each element, and elements with the same key keep their order. For descending order, call `reverse()` after it or negate the key."},
-        {"name": "sort_by_key", "recv": "&Array[]", "sig": "sort_by_key(key &OpaqueFunc[fn(&T) -> %K])", "cond": "!type.is_copyable(T)", "doc": "When the elements can not be copied, `key` receives a borrow: `fn(&T) -> K`."}
+        {"name": "sort_by_key", "recv": "&Array[]", "sig": "sort_by_key(key &OpaqueFunc[fn(&T) -> %K])", "cond": "!type.is_copyable(T)", "doc": "When the elements can not be copied, `key` receives a borrow: `fn(&T) -> K`."},
+        {"name": "max", "recv": "&Array[]", "sig": "max() -> ?T", "doc": "The largest element by `<`, the first of equal ones, or `none` when the array is empty."},
+        {"name": "min", "recv": "&Array[]", "sig": "min() -> ?T", "doc": "The smallest element by `<`, the first of equal ones, or `none` when the array is empty."},
+        {"name": "max_by_key", "recv": "&Array[]", "sig": "max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T", "cond": "type.is_copyable(T)", "doc": "The element with the largest key that `key` returns, the first of those with equal keys, or `none` when the array is empty. `key` is called once for each element."},
+        {"name": "min_by_key", "recv": "&Array[]", "sig": "min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T", "cond": "type.is_copyable(T)", "doc": "The element with the smallest key that `key` returns, the first of those with equal keys, or `none` when the array is empty. `key` is called once for each element."},
+        {"name": "max_by_key", "recv": "&Array[]", "sig": "max_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T", "cond": "!type.is_copyable(T)"},
+        {"name": "min_by_key", "recv": "&Array[]", "sig": "min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T", "cond": "!type.is_copyable(T)"}
       ],
       "funcs": [],
       "aliases": {"find": "index", "indexOf": "index", "push": "append", "add": "append", "length": "len", "size": "len", "count": "len", "includes": "contains", "has": "contains", "reversed": "reverse"}},
@@ -606,6 +626,7 @@
       "aliases": {"push": "append", "add": "append", "length": "len", "size": "len", "count": "len"}},
     {"module": "core", "name": "Vector", "syntax": "[N]T", "kind": "builtin", "tparams": "[T Any, N int]",
       "methods": [
+        {"name": "==", "recv": "&Vector[]", "sig": "==(o &Self) -> bool", "doc": "Whether the elements are equal in order (`Span.==`)."},
         {"name": "+", "recv": "&Vector[]", "sig": "+(o Vector[T, %M]) -> Vector[T, N + M]"},
         {"name": "ct_repeat", "recv": "&Vector[]", "sig": "ct_repeat(M int) -> Vector[T, N * M]"},
         {"name": "**", "recv": "&Vector[]", "sig": "**(M int) -> Vector[T, N * M]"},
@@ -711,7 +732,8 @@
         {"name": "iterator", "recv": "&Generator[]", "sig": "iterator() -> int", "doc": "Returns an iterator so a generator can be used in a `for` loop. The generator keeps its own position, so the iterator state is unused."},
         {"name": "next", "recv": "&Generator[]", "sig": "next(idx &int) -> ?(type.fn_ret(FnPtr))"},
         {"name": "status", "recv": "&Generator[]", "sig": "status() -> GeneratorStatus"},
-        {"name": "take", "recv": "^Generator[]", "sig": "take(n int) -> GeneratorTake[FnPtr]", "doc": "Returns the next `n` values of the generator, or fewer if it ends before them. The result shares the generator and resumes it only when it is iterated, so a generator in a variable goes on after them. Panics for a negative `n`. ```cy for primes().take(3) |p|: print(p)    --> 2, 3, 5 ```"}
+        {"name": "take", "recv": "^Generator[]", "sig": "take(n int) -> GeneratorTake[FnPtr]", "doc": "Returns the next `n` values of the generator, or fewer if it ends before them. The result shares the generator and resumes it only when it is iterated, so a generator in a variable goes on after them. Panics for a negative `n`. ```cy for primes().take(3) |p|: print(p)    --> 2, 3, 5 ```"},
+        {"name": "collect", "recv": "^Generator[]", "sig": "collect() -> [](type.fn_ret(FnPtr))", "doc": "Resumes the generator until it ends and returns the values in a new slice. It does not return for a generator that never ends; take the first values with `take(n).collect()`. ```cy print(primes().take(3).collect())    --> {2, 3, 5} ```"}
       ],
       "funcs": [],
       "aliases": {}},
@@ -719,7 +741,8 @@
       "methods": [
         {"name": "next", "recv": "&GeneratorTake[]", "sig": "next() -> ?(type.fn_ret(FnPtr))"},
         {"name": "iterator", "recv": "&GeneratorTake[]", "sig": "iterator() -> int"},
-        {"name": "next", "recv": "&GeneratorTake[]", "sig": "next(idx &int) -> ?(type.fn_ret(FnPtr))"}
+        {"name": "next", "recv": "&GeneratorTake[]", "sig": "next(idx &int) -> ?(type.fn_ret(FnPtr))"},
+        {"name": "collect", "recv": "&GeneratorTake[]", "sig": "collect() -> [](type.fn_ret(FnPtr))", "doc": "The remaining values in a new slice (`Generator.collect`)."}
       ],
       "funcs": [],
       "aliases": {}},

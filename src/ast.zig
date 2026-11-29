@@ -1816,6 +1816,7 @@ pub const BinaryExprOp = enum(u8) {
             .greater => ">",
             .less_equal => "<=",
             .greater_equal => ">=",
+            .equal_equal => "==",
             .minus => "-",
             .plus => "+",
             .star => "*",

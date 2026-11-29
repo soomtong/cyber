@@ -733,6 +733,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/generator_method.cy");
     run.case("concurrency/generator_take.cy");
     run.case("concurrency/generator_take_negative_panic.cy");
+    run.case("concurrency/generator_collect.cy");
     run.case("concurrency/yield_outside_generator_error.cy");
     run.case("concurrency/generator_borrow_param_error.cy");
     run.case("concurrency/generator_borrow_across_yield_error.cy");
@@ -838,6 +839,11 @@ fn test_core(run: *Runner) void {
     run.case("core/sort_by_key_no_less_error.cy");
     run.case("core/sort_merge.cy");
     run.case("core/slice_clone.cy");
+    run.case("core/slice_eq.cy");
+    run.case("core/slice_eq_no_eq_error.cy");
+    run.case("core/slice_max_min.cy");
+    run.case("core/slice_max_no_less_error.cy");
+    run.case("core/slice_max_no_copy_error.cy");
     run.case("core/str_init_struct_error.cy");
     run.case("core/optionals_incompat_value_error.cy");
     run.case("core/optionals_unwrap_panic.cy");

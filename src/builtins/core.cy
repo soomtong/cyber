@@ -1626,6 +1626,11 @@ fn (&Slice[]) clone() -> Self:
 fn (&Slice[]) contains(needle T) -> bool:
     return self.span().contains(needle)
 
+--| Whether both slices have the same length and equal elements in the same order (`Span.==`), whether or not they
+--| share a buffer: `[]int{1, 2} == {1, 2}` is true.
+fn (&Slice[]) `==`(o &Self) -> bool:
+    return self.span() == o.span()
+
 --| Whether this `Slice` holds its buffer alone (it is not a sub-slice and no other value holds the buffer).
 --| Only then can a resize op change the buffer in place.
 fn (&Slice[]) owns_buffer() -> bool:
@@ -1844,6 +1849,24 @@ fn (&Slice[]) sort(less &OpaqueFunc[LessFn[T]]):
 fn (&Slice[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
     self.span().sort_by_key(key)
 
+--| The largest element by `<`, the first of equal ones, or `none` when the slice is empty.
+fn (&Slice[]) max() -> ?T:
+    return self.span().max()
+
+--| The smallest element by `<`, the first of equal ones, or `none` when the slice is empty.
+fn (&Slice[]) min() -> ?T:
+    return self.span().min()
+
+--| The element with the largest key that `key` returns, the first of those with equal keys, or `none` when the
+--| slice is empty: `words.max_by_key(|w| w.len())`. `key` is called once for each element.
+fn (&Slice[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    return self.span().max_by_key(key)
+
+--| The element with the smallest key that `key` returns, the first of those with equal keys, or `none` when the
+--| slice is empty. `key` is called once for each element.
+fn (&Slice[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    return self.span().min_by_key(key)
+
 --| Reverses the order of the elements in place.
 fn (&Slice[]) reverse():
     self.span().reverse()
@@ -1921,16 +1944,17 @@ fn (scope Span[]) vec(idx int, %size int) -> scope &[size]T:
     ptr := (as[Ptr[T]] self.base) + idx
     return @scope_ptr_to_borrow('self', as[Ptr[[size]T]] ptr)
 
-fn (&Span[]) `==`(o Self) -> bool:
-    a_len := a.len()
-    if a_len != b.len():
+--| Whether both spans have the same length and equal elements in the same order, each pair compared with `==`.
+--| `!=` is its negation.
+fn (&Span[]) `==`(o &Self) -> bool:
+    if self.length != o.length:
         return false
-    if a_len == 0 or a.ptr == b.ptr:
-        return true
-    for 0..a_len |i|:
+    a := as[Ptr[T]] self.base
+    b := as[Ptr[T]] o.base
+    for 0..self.length |i|:
         if a[i] != b[i]:
             return false
-    return true 
+    return true
 
 fn (&Span[]) contains(needle T) -> bool:
     return self.index(needle) != none
@@ -2025,6 +2049,88 @@ fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
     for 0..self.length |i|:
         keys += key.*(&buf[i])
     sort_apply(T, buf, sort_order(self.length, |a, b| keys[a] < keys[b]))
+
+--| The largest element by `<`, the first of equal ones, or `none` when the span is empty.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) max() -> ?T:
+    #if !meta.has_decl(T, '<'):
+        meta.error('The element type `' + type.name(T) + '` of `max` has no `<` operator.')
+    if self.length == 0:
+        return none
+    buf := as[Ptr[T]] self.base
+    best := 0
+    for 1..self.length |i|:
+        if buf[best] < buf[i]:
+            best = i
+    return buf[best]
+
+--| The smallest element by `<`, the first of equal ones, or `none` when the span is empty.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) min() -> ?T:
+    #if !meta.has_decl(T, '<'):
+        meta.error('The element type `' + type.name(T) + '` of `min` has no `<` operator.')
+    if self.length == 0:
+        return none
+    buf := as[Ptr[T]] self.base
+    best := 0
+    for 1..self.length |i|:
+        if buf[i] < buf[best]:
+            best = i
+    return buf[best]
+
+--| The element with the largest key that `key` returns, the first of those with equal keys, or `none` when the
+--| span is empty: `words.max_by_key(|w| w.len())`. The key type needs a `<` operator. `key` is called once for
+--| each element.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    #if !meta.has_decl(K, '<'):
+        meta.error('The key type `' + type.name(K) + '` of `max_by_key` has no `<` operator.')
+    if self.length == 0:
+        return none
+    buf := as[Ptr[T]] self.base
+    best := 0
+    best_key := key.*(buf[0])
+    for 1..self.length |i|:
+        k := key.*(buf[i])
+        if best_key < k:
+            best = i
+            best_key = k
+    return buf[best]
+
+--| The element with the smallest key that `key` returns, the first of those with equal keys, or `none` when the
+--| span is empty. The key type needs a `<` operator. `key` is called once for each element.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    #if !meta.has_decl(K, '<'):
+        meta.error('The key type `' + type.name(K) + '` of `min_by_key` has no `<` operator.')
+    if self.length == 0:
+        return none
+    buf := as[Ptr[T]] self.base
+    best := 0
+    best_key := key.*(buf[0])
+    for 1..self.length |i|:
+        k := key.*(buf[i])
+        if k < best_key:
+            best = i
+            best_key = k
+    return buf[best]
+
+--| An element can not be copied out of the span when its type can not be copied (`Array`).
+#[cond=!type.is_copyable(T)]
+fn (&Span[]) max() -> ?T:
+    meta.error('`max` returns a copy of an element, and the element type `' + type.name(T) + '` can not be copied.')
+
+#[cond=!type.is_copyable(T)]
+fn (&Span[]) min() -> ?T:
+    meta.error('`min` returns a copy of an element, and the element type `' + type.name(T) + '` can not be copied.')
+
+#[cond=!type.is_copyable(T)]
+fn (&Span[]) max_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
+    meta.error('`max_by_key` returns a copy of an element, and the element type `' + type.name(T) + '` can not be copied.')
+
+#[cond=!type.is_copyable(T)]
+fn (&Span[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
+    meta.error('`min_by_key` returns a copy of an element, and the element type `' + type.name(T) + '` can not be copied.')
 
 -- The indices `0..n` in the order that sorts them by `less`, stable: a merge sort. Runs of 16 are sorted by
 -- insertion, then pairs of runs are merged into runs twice as long.
@@ -2421,6 +2527,10 @@ fn (&Array[]) clone() -> Self:
         header = self.length,
     }
 
+--| Whether both arrays have the same length and equal elements in the same order (`Span.==`).
+fn (&Array[]) `==`(o &Self) -> bool:
+    return self[..] == o[..]
+
 #[cond=type.is_copyable(T)]
 fn (&Array[]) contains(needle T) -> bool:
     return self[..].contains(needle)
@@ -2626,6 +2736,34 @@ fn (&Array[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
 #[cond=!type.is_copyable(T)]
 fn (&Array[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
     self[0..].sort_by_key(key)
+
+--| The largest element by `<`, the first of equal ones, or `none` when the array is empty.
+fn (&Array[]) max() -> ?T:
+    return self[0..].max()
+
+--| The smallest element by `<`, the first of equal ones, or `none` when the array is empty.
+fn (&Array[]) min() -> ?T:
+    return self[0..].min()
+
+--| The element with the largest key that `key` returns, the first of those with equal keys, or `none` when the
+--| array is empty. `key` is called once for each element.
+#[cond=type.is_copyable(T)]
+fn (&Array[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    return self[0..].max_by_key(key)
+
+--| The element with the smallest key that `key` returns, the first of those with equal keys, or `none` when the
+--| array is empty. `key` is called once for each element.
+#[cond=type.is_copyable(T)]
+fn (&Array[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    return self[0..].min_by_key(key)
+
+#[cond=!type.is_copyable(T)]
+fn (&Array[]) max_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
+    return self[0..].max_by_key(key)
+
+#[cond=!type.is_copyable(T)]
+fn (&Array[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
+    return self[0..].min_by_key(key)
 
 -- --| Returns the first index of any `bytes` in `set` or `none` if not found.
 -- #[bind] fn Array.findAny(self, set []T) -> ?int
@@ -3276,6 +3414,9 @@ fn @memEqs(a PtrSpan[%T], b PtrSpan[T]) -> bool:
 fn @eq(a &%T, b &T) -> bool:
     #switch type.info(T):
         #case .struct |struct_t|:
+            #if meta.has_decl(T, '=='):
+                -- The type's own `==` (`Slice`, `Array`): a field of such a type compares by it too.
+                return a.* == b.*
             #if T == str:
                 -- TODO: Consider moving this overloaded operator for `str`.
                 return @memByteEqs(a.ptr[0..a.len()], b.ptr[0..b.len()])
@@ -3336,6 +3477,9 @@ fn @eq(a &%T, b &T) -> bool:
             return a.* == b.*
 
         #case .ptr:
+            return a.* == b.*
+
+        #case .vector:
             return a.* == b.*
 
         #else:
@@ -4889,6 +5033,10 @@ fn (scope &Vector[]) @slice(start int, end int) -> scope [&]T:
         length = end - start,
     }
 
+--| Whether the elements are equal in order (`Span.==`).
+fn (&Vector[]) `==`(o &Self) -> bool:
+    return self[0..] == o[0..]
+
 fn (&Vector[]) `+`(o Vector[T, %M]) -> Vector[T, N + M]:
     new := as[Vector[T, N + M]] undef
     new[0..N].init(self[0..])
@@ -5358,6 +5506,17 @@ fn (^Generator[]) take(n int) -> GeneratorTake[FnPtr]:
         panic('Expected a count of 0 or more, found %{n}.')
     return {gen=self, left=n}
 
+--| Resumes the generator until it ends and returns the values in a new slice. It does not return for a generator
+--| that never ends; take the first values with `take(n).collect()`.
+--| ```cy
+--| print(primes().take(3).collect())    --> {2, 3, 5}
+--| ```
+fn (^Generator[]) collect() -> [](type.fn_ret(FnPtr)):
+    var res [](type.fn_ret(FnPtr)) = {}
+    while self.status() != .done:
+        res += self.next() ?else break
+    return res
+
 --| The next values of a generator, from `Generator.take`. After the last one, `next` keeps returning `none`.
 type GeneratorTake[FnPtr Any]:
     gen  ^Generator[FnPtr]
@@ -5374,6 +5533,13 @@ fn (&GeneratorTake[]) iterator() -> int:
 
 fn (&GeneratorTake[]) next(idx &int) -> ?(type.fn_ret(FnPtr)):
     return self.next()
+
+--| The remaining values in a new slice (`Generator.collect`).
+fn (&GeneratorTake[]) collect() -> [](type.fn_ret(FnPtr)):
+    var res [](type.fn_ret(FnPtr)) = {}
+    while self.next() |x|:
+        res += x
+    return res
 
 type GeneratorStatus enum:
     case suspended

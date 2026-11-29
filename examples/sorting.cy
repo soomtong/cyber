@@ -77,19 +77,9 @@ fn sort_both(xs []%T, less Func[fn(T, T) -> bool]) -> Run[T]:
     bubble_sort(&&bubbled, less, &&bubble_steps)
     return {merged=merged, merge_steps=merge_steps, bubbled=bubbled, bubble_steps=bubble_steps}
 
--- Whether `a` and `b` hold the same elements in the same order. `==` on two slices asks whether they are the
--- same slice.
-fn same(a [&]%T, b [&]T) -> bool:
-    if a.len() != b.len():
-        return false
-    for a |i, x|:
-        if x != b[i]:
-            return false
-    return true
-
 -- Stops the program when a sort does not give the order of `expected`, which a built-in sort gave.
 fn check(run &Run[%T], expected []T, builtin str):
-    if !same(run.merged.span(), expected.span()) or !same(run.bubbled.span(), expected.span()):
+    if run.merged != expected or run.bubbled != expected:
         eprint('The sorts do not agree with %{builtin}: %{expected.join(' ')}')
         os.exit(1)
 

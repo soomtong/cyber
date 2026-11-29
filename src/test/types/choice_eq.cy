@@ -36,11 +36,12 @@ test.eq(false, Wrap.pt(Pt{x=1, y=2}) == Wrap.pt(Pt{x=1, y=3}))
 test.eq(true, Wrap.opt(none) == Wrap.opt(none))
 test.eq(false, Wrap.opt(3) == Wrap.opt(none))
 
--- A slice payload compares like a slice: by reference.
+-- A slice payload compares like a slice: by its elements.
 xs := []int{1, 2}
 w := Wrap.list(xs)
 test.eq(true, w == Wrap.list(xs))
-test.eq(false, w == Wrap.list([]int{1, 2}))
+test.eq(true, w == Wrap.list([]int{1, 2}))
+test.eq(false, w == Wrap.list([]int{2, 1}))
 
 -- An optional choice.
 s := ?Shape(Shape.point)

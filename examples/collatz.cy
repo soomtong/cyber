@@ -63,12 +63,9 @@ fn parse_n(text str) -> ?int:
     return n
 
 fn show(n int):
-    var numbers []int = {}
-    peak, peak_at := n, 0
-    for path(n) |x|:
-        if x > peak:
-            peak, peak_at = x, numbers.len()
-        numbers += x
+    numbers := path(n).collect()
+    peak := numbers.max().?
+    peak_at := numbers.index(peak).?
     steps := numbers.len() - 1
     if numbers.last() != 1:
         print('%{grouped(n)} leaves the range of an `int`: 3 × %{grouped(numbers.last())} + 1 at step %{steps + 1} is past `int.max`.')
@@ -84,11 +81,8 @@ fn main():
     args := os.args()[1..]
     if args.len() == 0:
         steps := steps_below(SearchLimit)
-        best := 1
-        for steps |n, count|:
-            if count > steps[best]:
-                best = n
-        print('Below %{grouped(SearchLimit)}, %{grouped(best)} takes the most steps to reach 1: %{steps[best]}.')
+        most := steps.max().?
+        print('Below %{grouped(SearchLimit)}, %{grouped(steps.index(most).?)} takes the most steps to reach 1: %{most}.')
         return
     var numbers []int = {}
     for args |arg|:

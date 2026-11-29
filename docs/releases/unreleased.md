@@ -4,6 +4,27 @@
 사용자에게 보이는 동작이 바뀌는 커밋은 여기에 바로 적고, 언어 규칙이면 `docs/docs.md`에도 같이 적는다.
 전체 발견 이슈 표는 `docs/study/10-findings-register.md`, 컴파일러 한계의 결정은 `docs/decisions/project_compiler_limits.md`.
 
+## 슬라이스 `==`는 원소 비교, `max_by_key` · `min_by_key`, 제너레이터 `collect` (2026-11-29)
+
+호환성: 깨지는 변경. 같은 원소를 가진 서로 다른 슬라이스의 `==`가 `false`에서 `true`로 바뀐다(사용자 결정, `docs/decisions/project_slice_eq.md`).
+
+- 깨지는 변경: `[]T` · `[&]T` · `Array[T]` · `[N]T`의 `==` · `!=`는 길이와 원소를 차례로 `==`로 비교한다. 전에는 슬라이스가 같은
+  버퍼인지를 보았다(매뉴얼의 `la == []int{1, 2, 3} --> false`는 이제 `true`). struct 필드 · option · choice payload 안의 슬라이스,
+  `json.Value`의 `array` · `object`(항목 순서대로)도 원소 비교가 된다. `xs == {1, 2, 3}`처럼 오른쪽에 리터럴을 바로 쓴다.
+  `float` NaN 원소는 같지 않고, `^T` 원소는 여전히 같은 객체인지를 본다. 같은 버퍼인지 묻는 메서드는 두지 않았다.
+- 깨지는 변경: 타입이 `==` 메서드(`` fn (&T) `==`(o &T) -> bool ``)를 선언하면 `==` · `!=`와 필드 · 원소 비교가 그 메서드를
+  쓴다. 전에는 메서드가 무시되고 필드를 비교했다.
+- `xs.span() == ys.span()`이 'Unsupported: &int'로, `[N]T`의 `==`가 'Unsupported comparison: Vector'로 컴파일되지 않던 결함을
+  고쳤다. 원소 타입에 `==`가 없으면(trait 객체 등) '`^Dyn[Shape]` has no `==` operator.'(전에는 'Unsupported comparison: Ref').
+- `max()` · `min()` · `max_by_key(key)` · `min_by_key(key)`(`Slice` · `Array` · `Span`): `?T`를 돌려주고 빈 것은 `none`이다.
+  같은 값 · 키 가운데 첫 원소를 돌려주므로(`max`도) `xs.index(xs.max().?)`가 그 원소의 인덱스다. `key`는 원소마다 한 번 불린다.
+  `<`가 없으면 'The key type `P` of `max_by_key` has no `<` operator.', 복사할 수 없는 원소는 '`max_by_key` returns a copy of an
+  element, and the element type `Array[int]` can not be copied.'
+- 제너레이터 `collect()`: `gen().collect()`는 제너레이터가 끝날 때까지 돌려 값을 슬라이스로 돌려준다. 끝나지 않는 제너레이터는
+  `gen().take(n).collect()`. 이미 끝난 제너레이터는 빈 슬라이스.
+- 예제: `sorting.cy`의 `same` 도우미를 지우고 `run.merged != expected`로, `collatz.cy`는 `path(n).collect()` · `max().?` ·
+  `index`로 최댓값과 그 위치를, `happy.cy`는 `happy_numbers().take(FirstCount).collect()`로 바꿨다. 출력은 그대로다.
+
 ## 결정 문서 점검에서 나온 수정 (2026-11-29)
 
 `docs/decisions/`의 결정 기록을 코드와 대조하다 찾은 결함이다. 앞의 셋은 전에는 컴파일이 됐거나 컴파일러가 죽던 코드가 컴파일 오류가 되고, 나머지는 오류이던 코드가 컴파일되거나 출력 · 오류 문구가 바로잡힌다.

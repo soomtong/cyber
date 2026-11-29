@@ -7,11 +7,11 @@ cs.sort_by_key(|c| c)
 --cytest: error
 --CompileError: The key type `C` of `sort_by_key` has no `<` operator.
 --
---core:2007:9:
+--core:2031:9:
 --        meta.error('The key type `' + type.name(K) + '` of `sort_by_key` has no `<` operator.')
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `[&]C.sort_by_key[C]` here:
---core:1845:5:
+--core:1850:5:
 --    self.span().sort_by_key(key)
 --    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `[]C.sort_by_key[C]` here:

@@ -411,7 +411,10 @@ The `==` equals operator returns true if the two values are equal.
 Primitive values compare with their underlying bytes.
 The comparison recurses for composite types.
 For the `str` type, the underlying bytes are compared for equality.
+Slices (`[]T`), spans (`[&]T`), `Array` and fixed-size arrays (`[N]T`) compare their elements: they are equal when they have the same length and each pair of elements is `==`, whether or not they share a buffer.
 For references types, the comparison checks that the two references point to the same value.
+A type that declares a `==` method (see [Operator methods](#operator-methods)) compares with it, also as a field, an element or a payload.
+`a != b` is `!(a == b)`.
 ```cy
 1 == 1          --> true
 1 == 2          --> false
@@ -423,8 +426,11 @@ a == 'abc'      --> true
 la := []int{1, 2, 3}
 lb := la
 la == lb             --> true
-la == []int{1, 2, 3} --> false
+la == []int{1, 2, 3} --> true
+la == {1, 2}         --> false
+la[1..] == {2, 3}    --> true
 ```
+An element type with no `==` of its own, such as a trait object `^Dyn[Shape]`, is a compile error: '`^Dyn[Shape]` has no `==` operator.' A `float` element compares with `==` of `float`, so a slice that holds NaN is not equal to itself.
 
 The not equals operator returns true if the two values are not equal.
 ```cy
@@ -1267,6 +1273,18 @@ arr.sort()
 -- Sort by a key. Elements with the same key keep their order.
 arr.sort_by_key(|a| -a)
 
+-- The largest and the smallest element, or `none` when the slice is empty.
+print(arr.max().?)    --> 345
+print(arr.min().?)    --> 123
+
+-- The element with the largest or the smallest key.
+words := []str{'kiwi', 'fig', 'banana'}
+print(words.max_by_key(|w| w.len()).?)  --> banana
+print(words.min_by_key(|w| w.len()).?)  --> fig
+
+-- Compare the elements.
+print(arr == {345, 234, 123, 123})   --> true
+
 -- Reverse the slice in place.
 arr.reverse()
 
@@ -1280,6 +1298,13 @@ arr.remove(1)
 
 `sort` and `sort_by_key` are a stable merge sort: they take O(n log n) time, and elements that are not less than each other
 keep their order.
+
+`max`, `min`, `max_by_key` and `min_by_key` (also on `Array` and `[&]T`) return an option: `none` for an empty slice.
+Of equal elements or keys, they return the first one, for `max` as well as for `min` (like Python's `max(key=)` and Go's
+`slices.MaxFunc`), so `xs.index(xs.max().?)` is the index of the element they return. `max` and `min` need a `<` on the element
+type, the `_by_key` forms on the key type: 'The key type `P` of `max_by_key` has no `<` operator.' `key` is called once for
+each element. They return a copy of the element, so they are not available for elements that can not be copied ('`max_by_key`
+returns a copy of an element, and the element type `Array[int]` can not be copied.').
 
 `append`, `insert`, `remove`, `clear`, `size_down`, `size_up` and `+=` change the slice in place and return nothing.
 `appended`, `inserted`, `removed` and `+` return a new slice and leave the receiver as it was:
@@ -1908,6 +1933,7 @@ The following is a list of operators:
 | Greater equal | `>=` |
 | Less | `<` |
 | Less equal | `<=` |
+| Equals (also used by `!=`) | `==` |
 | Add | `+` |
 | Multiply | `*` |
 | Divide | `/` |
@@ -2228,7 +2254,7 @@ Shape.line(20) == Shape.point      --> false
 Shape.point == Shape.point         --> true
 ```
 
-A payload compares by the rules of its type, so a slice payload compares by reference (see [Comparison operators](#comparison-operators)). An optional choice can be compared with `none`.
+A payload compares by the rules of its type, so a slice payload compares its elements (see [Comparison operators](#comparison-operators)). An optional choice can be compared with `none`.
 
 ### Unwrap choice.
 A choice can be unwrapped with the `.!` operator. This will either return the payload or signals a thread panic if the expected case is not active:
@@ -4280,6 +4306,7 @@ fn some_nested_func():
   * [Generator rules.](#generator-rules)
   * [Resuming a generator.](#resuming-a-generator)
   * [Taking the first values.](#taking-the-first-values)
+  * [Collecting the values.](#collecting-the-values)
   * [Ending a generator.](#ending-a-generator)
 * [Planned concurrency features.](#planned-concurrency-features)
 </td>
@@ -4937,6 +4964,18 @@ After the last value, the result's `next` keeps returning `none`, also when the 
 
 Slices and other collections have no `take`, `map`, `filter` or `reduce`. Write a `for` loop, or a slice range such as `xs[0..n]`.
 
+### Collecting the values.
+`collect()` resumes a generator until it ends and returns its values in a new slice. A generator that never ends does not return, so take the first values with `take(n).collect()`:
+```cy
+generator fn countdown(n int) -> int:
+    for 0..n |i|:
+        yield n - i
+
+print(countdown(3).collect())          --> {3, 2, 1}
+print(naturals().take(4).collect())    --> {0, 1, 2, 3}
+```
+A generator that already ended collects an empty slice, and the values that were taken from it before are not in the result.
+
 ### Ending a generator.
 `end` ends a generator that is not done. The values of its body are destructed and the status becomes `.done`:
 ```cy
@@ -5475,7 +5514,7 @@ print(x[1].number_text().?)         --> 1.5
 `number_text()` returns any number in one form (`1.50` and `1.5` give `1.5`, `1e2` gives `100`), and `json.fmt_number(text)` does the same for a token. `json.stringify` writes a `number` as it is, so its text must match the JSON number grammar. An object keeps its keys in insertion order, and a duplicate key keeps its first position and takes the last value.
 
 - Read: `v['key']` and `v[idx]` return `Value.null` when the member is missing. `get(key)` and `at(idx)` return an option. `as_bool`, `as_int`, `as_float` (also converts an `int` and a `number`, `none` beyond the `float` range), `as_str`, `as_array` and `as_object` return an option of the payload. `kind()` returns the JSON type name.
-- Compare: `a.eq(b)` compares by the JSON model (`1` equals `1.0`, key order does not matter). A `number` compares by `number_text()`. `==` compares the case and payload as for any choice, so `1 == 1.0` is false and an `array` or `object` compares by reference. An option can be tested with `== none`.
+- Compare: `a.eq(b)` compares by the JSON model (`1` equals `1.0`, key order does not matter). A `number` compares by `number_text()`. `==` compares the case and payload as for any choice, so `1 == 1.0` is false, an `array` compares its elements in order and an `object` its entries in order (key order matters). An option can be tested with `== none`.
 - Build: `json.Object` has `set`, `get`, `remove`, `contains`, `keys` and `len`. `json.object` and `json.array` make values from lists.
 - Write: `json.stringify(v)` is compact and `json.stringify(v, 2)` puts each element on its own line. NaN and infinities become `null`. A float uses the shortest digits that read back as the same value, without a trailing `.0`, and an exponent below `1e-6` or from `1e21` (`1e+21`).
 - Convert: `json.encode(x)` and `json.from(x)` take a Cyber value: numbers, `bool`, `str`, slices, structs (fields in order), optionals (`none` is `null`), enums (the case name), choices (`{"case": payload}`) and `Map` with `str` keys (sorted). An `r64` from 2^63, which does not fit `int`, becomes a `number` with its unsigned digits (`18446744073709551615`). Pass a borrow for a value that can not be copied: `json.encode(&map)`.

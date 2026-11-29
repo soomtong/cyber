@@ -63,9 +63,7 @@ fn show(n int):
 fn main():
     args := os.args()[1..]
     if args.len() == 0:
-        var first []int = {}
-        for happy_numbers().take(FirstCount) |n|:
-            first += n
+        first := happy_numbers().take(FirstCount).collect()
         print('The first %{FirstCount} happy numbers: %{first.join(', ')}')
         return
     var numbers []int = {}

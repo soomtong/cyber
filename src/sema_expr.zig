@@ -2847,7 +2847,7 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
             if (left.type.kind() == .int or left.type.kind() == .raw) {
                 var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
                 if (!isNumberType(right.type) and right.type.id() != bt.Never) {
-                    if (try semaFreeOp(c, op, left_n, left, right_n, right, node)) |res| return res;
+                    if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
                 }
                 if (right.type.kind() == .float and isArithmeticOp(op) and isNumberType(left.type)) {
                     // `int op float` is `float op int`: the integer converts, whichever side it is on.
@@ -2886,7 +2886,7 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
             } else if (left.type.kind() == .float) {
                 const right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
                 if (!isNumberType(right.type) and right.type.id() != bt.Never) {
-                    if (try semaFreeOp(c, op, left_n, left, right_n, right, node)) |res| return res;
+                    if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
                 }
                 if (left.type.id() != right.type.id() and right.type.id() != bt.Never) {
                     // The right operand did not convert to the type of the left one. `f32 op float` widens the left
@@ -2954,6 +2954,12 @@ fn freeOpSym(c: *cy.Chunk, op: cy.BinaryExprOp, type_: *cy.Type) ?*cy.sym.FuncSy
     const sym = mod_chunk.sym.getMod().getSym(op.name()) orelse return null;
     if (sym.type != .func) return null;
     return sym.cast(.func);
+}
+
+/// The left operand for `semaFreeOp`: null for a number literal such as `-2` or `2.5`, which takes the type of
+/// the parameter like `2` does, instead of the `int` or `float` it was analyzed as.
+fn freeOpLeft(left_n: *ast.Node, left: sema.ExprResult) ?sema.ExprResult {
+    return if (isNumberLitNode(left_n)) null else left;
 }
 
 /// A number literal, also with a minus: its type comes from where it goes.

@@ -6,7 +6,7 @@
 
 ## 결정 문서 점검에서 나온 수정 (2026-11-29)
 
-`docs/decisions/`의 결정 기록을 코드와 대조하다 찾은 결함이다. 셋 다 전에는 컴파일이 됐거나 컴파일러가 죽던 코드가 컴파일 오류가 된다.
+`docs/decisions/`의 결정 기록을 코드와 대조하다 찾은 결함이다. 앞의 셋은 전에는 컴파일이 됐거나 컴파일러가 죽던 코드가 컴파일 오류가 되고, 마지막 하나는 오류이던 코드가 컴파일된다.
 
 - 빌림이나 포인터를 거쳐 멤버를 옮기는 것(`fn take(f &&Foo) -> str: return move f.b`, `r := &f` 뒤 `move r.b`):
   'Cannot move a member from a borrow. Move it from the variable that owns the value.' raw 포인터는 'Cannot move a member from a
@@ -18,5 +18,9 @@
   so a borrow of one can not be used after `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.' 제너레이터의
   프레임은 `yield`에서 저장됐다가 `next`를 부른 자리에 복원되므로, 더 깊은 스택에서 재개하면 빌림이 옛 주소를 가리켰다. `yield` 문이
   마지막으로 이름을 쓰는 빌림(`p := &x` 뒤 `yield p.*`)과 `^T`가 가리키는 값의 빌림은 그대로 된다.
+- 모듈 수준 연산자 함수의 왼쪽 음수 리터럴: `fn `*`(s float, v Vec2)`가 있을 때 `-2 * v`가 'Expected argument `float`, found
+  `int`, when calling `fn *(float, Vec2) -> Vec2`.' 오류였다. 이제 `2 * v`와 오른쪽의 `c * -2`처럼 리터럴이 매개변수 타입을
+  따른다. `-2.5 * v`도 같고, `fn `*`(s f32, b Small)`에 `2.5 * b`처럼 float 리터럴이 `f32` 매개변수를 받는 것도 된다(전에는
+  'Can not apply `*` to `float` and `Small`.' 오류).
 
 CI: PR 빌드(`pr-build.yml`)의 macOS 러너를 릴리스 빌드와 같은 `macos-26` · `macos-26-intel`로 맞췄다.

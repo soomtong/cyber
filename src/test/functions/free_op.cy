@@ -24,6 +24,22 @@ t.eq((f * v).y, 1.0)
 -- The literal takes the type of the parameter.
 t.eq((2 * v).x, 2.0)
 t.eq((3 + v).y, 5.0)
+-- A negative or float literal on the left too, like `c * -2` on the right.
+t.eq((-2 * v).x, -2.0)
+t.eq((-2.5 * v).y, -5.0)
+t.eq((-0x3 + v).y, -1.0)
+a := 3.0
+t.eq((-a * v).x, -3.0)
+
+-- A float literal on the left takes an `f32` parameter.
+type Small:
+    x f32
+
+fn `*`(s f32, b Small) -> Small:
+    return {x=s * b.x}
+
+t.eq((2.5 * Small{x=2}).x, f32(5))
+t.eq((-2.5 * Small{x=2}).x, f32(-5))
 n := 4
 t.eq((n + v).y, 6.0)
 -- The operands are not moved.
@@ -60,5 +76,7 @@ fn `*`(s %T, b Box[T]) -> Box[T]:
 
 t.eq((2 * Box[int]{x=3}).x, 6)
 t.eq((2.5 * Box[float]{x=2}).x, 5.0)
+t.eq((-2 * Box[int]{x=3}).x, -6)
+t.eq((-2.5 * Box[float]{x=2}).x, -5.0)
 
 --cytest: pass

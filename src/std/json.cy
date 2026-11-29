@@ -1,3 +1,4 @@
+use math
 use meta
 
 --| JSON (RFC 8259) values, parser and serializer.
@@ -185,7 +186,7 @@ fn (&Value) as_float() -> ?float:
             return f
         case .number |s|:
             f := float(s)
-            if is_finite(f):
+            if math.is_finite(f):
                 return f
             return none
         else:
@@ -197,7 +198,7 @@ fn (&Value) number_text() -> ?str:
         case .int |i|:
             return i.fmt()
         case .float |f|:
-            if is_finite(f):
+            if math.is_finite(f):
                 return fmt_float(f)
             return none
         case .number |s|:
@@ -457,7 +458,7 @@ fn to(%T type, v Value, diag &&Diag) -> !T:
 
 -fn to_float(s str, diag &&Diag) -> !float:
     f := float(s)
-    if !is_finite(f):
+    if !math.is_finite(f):
         diag.msg = 'The number `%{s}` does not fit `float`.'
         return error.Overflow
     return f
@@ -465,7 +466,7 @@ fn to(%T type, v Value, diag &&Diag) -> !T:
 -- A finite number beyond the range of `f32` is an error. One that is too small rounds to 0, as in Go.
 -fn to_f32(f float, text str, diag &&Diag) -> !f32:
     r := f32(f)
-    if is_finite(f) and !is_finite(float(r)):
+    if math.is_finite(f) and !math.is_finite(float(r)):
         diag.msg = 'The number `%{text}` does not fit `f32`.'
         return error.Overflow
     return r
@@ -499,7 +500,7 @@ fn to(%T type, v Value, diag &&Diag) -> !T:
                     return i
                 diag.msg = 'Expected an integer, found `%{fmt_float(f)}`.'
                 return error.Type
-            if is_finite(f):
+            if math.is_finite(f):
                 diag.msg = 'The number `%{fmt_float(f)}` does not fit `int`.'
                 return error.Overflow
             return mismatch(diag, 'an integer', v)
@@ -850,10 +851,6 @@ fn fmt_number(text str) -> str:
     out += if (e < 0) 'e-%{-e}' else 'e+%{e}'
     return out
 
---| Returns whether `x` is neither NaN nor infinite.
-fn is_finite(x float) -> bool:
-    return x == x and x - x == 0
-
 --| Parses a token that matches the JSON number grammar as `parse` does. Returns `none` for another token.
 fn parse_number(text str) -> ?Value:
     return parse_number(text, false)
@@ -922,7 +919,7 @@ fn (&&Writer) value(v Value, depth int):
         case .int |i|:
             self.put(i.fmt())
         case .float |f|:
-            if is_finite(f):
+            if math.is_finite(f):
                 self.put(fmt_float(f))
             else:
                 self.put('null')
@@ -1232,7 +1229,7 @@ fn (&&Parser) number() -> !Value:
     if self.exact:
         return Value.number(text)
     f := float(text)
-    if !is_finite(f):
+    if !math.is_finite(f):
         return Value.number(text)
     return Value.float(f)
 

@@ -1,3 +1,5 @@
+use math
+
 --| Pseudo-random numbers and secure random bytes.
 --| The functions use a generator of the current thread, seeded from the system on first use, so each run differs
 --| and a spawned thread does not share the generator of another thread. `seed(n)` makes the thread's sequence
@@ -39,11 +41,8 @@
     if r.end <= r.start:
         panic('Empty range: %{r.start}..%{r.end}.')
 
--fn is_finite(x float) -> bool:
-    return x - x == 0.0
-
 -fn check_uniform(lo float, hi float):
-    if !is_finite(lo) or !is_finite(hi) or lo > hi:
+    if !math.is_finite(lo) or !math.is_finite(hi) or lo > hi:
         panic('Expected finite bounds with lo <= hi, found %{lo} and %{hi}.')
 
 -fn check_chance(p float):
@@ -51,7 +50,7 @@
         panic('Expected a probability from 0.0 to 1.0, found %{p}.')
 
 -fn check_normal(mean float, sd float):
-    if !is_finite(mean) or !is_finite(sd) or sd < 0.0:
+    if !math.is_finite(mean) or !math.is_finite(sd) or sd < 0.0:
         panic('Expected a finite mean and a finite sd of 0.0 or more, found %{mean} and %{sd}.')
 
 --| Returns the next 64 random bits.

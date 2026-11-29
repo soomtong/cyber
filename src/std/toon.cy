@@ -1,4 +1,5 @@
 use json
+use math
 
 --| TOON (Token-Oriented Object Notation, spec v4.4) encoder and decoder.
 --| TOON encodes the JSON data model (`json.Value`) with indentation, declared array lengths
@@ -306,7 +307,7 @@ fn (&Encoder) prim(v json.Value, root bool) -> str:
         case .bool |b|: return if (b) 'true' else 'false'
         case .int |i|: return i.fmt()
         case .float |f|:
-            if json.is_finite(f):
+            if math.is_finite(f):
                 return json.fmt_float(f)
             return 'null'
         case .number |s|:

@@ -257,4 +257,27 @@ for mv_keys |i, k|:
     t.eq(mv[k], mv_vals[i])
 t.eq(Map[str, int]{}.values().len(), 0)
 
+-- An enum key hashes by its value.
+type Side enum:
+    case heads
+    case tails
+    case edge
+es := Map[Side, int]{}
+es[.heads] = 1
+es[.tails] = 2
+es[.edge] = 3
+es[.heads] = 10
+t.eq(es.size(), 3)
+t.eq(es[.heads], 10)
+t.eq(es[.tails], 2)
+t.eq(es[.edge], 3)
+t.eq(es.contains(.tails), true)
+es.remove(.tails)
+t.eq(es.contains(.tails), false)
+t.eq(es.size(), 2)
+es_sum := 0
+for es |e|:
+    es_sum += e.value
+t.eq(es_sum, 13)
+
 --cytest: pass

@@ -3586,7 +3586,7 @@ fn AutoHash[K Any](key K) -> int:
     #else:
         #switch type.info(K):
             #case .enum:
-                return splitmix64_hash(key)
+                return splitmix64_hash(int(key))
             #case .int:
                 -- Extends from the width of `K`. The upper bits of a narrow int are undefined.
                 return splitmix64_hash(int(key))

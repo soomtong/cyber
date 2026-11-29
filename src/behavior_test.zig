@@ -268,6 +268,9 @@ fn test_functions(run: *Runner) void {
     run.case("functions/closure_copy_ex_borrow.cy");
     run.case("functions/closure_copy_ex_borrow_error.cy");
     run.case("functions/closure_copy_slice_borrow_error.cy");
+    run.case("functions/closure_copy_dropped_lambda_borrow.cy");
+    run.case("functions/closure_copy_dropped_lambda_borrow_error.cy");
+    run.case("functions/closure_copy_borrow_ends.cy");
     run.case("functions/static.cy");
     run.case("functions/struct_funcs.cy");
     run.case("functions/template_functions.cy");

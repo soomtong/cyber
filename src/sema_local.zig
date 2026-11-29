@@ -560,15 +560,32 @@ pub fn popProc(self: *cy.Chunk) !cy.ir.StmtBlock {
 pub fn popProc2(self: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
     const stmtBlock = try popBlock2(self, destruct_locals);
     const proc = self.proc();
+    const var_start = proc.varStart;
+    sema_borrow.truncateBorrowLoans(self, var_start);
+    restoreCaptureBorrows(self, proc);
     proc.deinit(self.alloc);
     self.semaProcs.items.len -= 1;
     if (self.semaProcs.items.len > 0) {
         self.cur_sema_proc = &self.semaProcs.items[self.semaProcs.items.len-1];
     }
-    sema_borrow.truncateBorrowLoans(self, proc.varStart);
-    self.varStack.items.len = proc.varStart;
+    self.varStack.items.len = var_start;
     self.active_field_stack.items.len = proc.active_field_start;
     return stmtBlock;
+}
+
+/// Gives the locals that the lambda `proc` captured a copy of the borrow counts that `sema_expr.semaCaptured` set
+/// aside. Called when the lambda's locals are gone, however the lambda ends (`popLambdaProc`, `dropLambdaProc`,
+/// `sema.StackMark.restore`): every borrow of a copy ended with them, so what the local counts now is dropped. A local
+/// of the lambda that is removed without `unbindBorrowLocal` (the function block of a body that ends with `return`)
+/// would stay counted otherwise.
+pub fn restoreCaptureBorrows(c: *cy.Chunk, proc: *sema.Proc) void {
+    for (proc.captures.items) |*info| {
+        if (!info.borrows_set_aside) continue;
+        const outer = &c.varStack.items[info.parent_var_idx];
+        outer.active_borrows = info.outer_borrows;
+        outer.active_ex_borrows = info.outer_ex_borrows;
+        info.borrows_set_aside = false;
+    }
 }
 
 pub fn pushLambdaProc(c: *cy.Chunk, func: *cy.Func) !sema.ProcId {
@@ -1268,19 +1285,13 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
     const proc = c.proc();
     const params = c.getProcParams(proc);
     
-    const captures = try proc.captures.toOwnedSlice(c.alloc);
+    // A copy: `popProc` reads the captures of the proc to give back the borrows that `semaCaptured` set aside
+    // (`restoreCaptureBorrows`).
+    const captures = try c.alloc.dupe(sema.CaptureInfo, proc.captures.items);
     // Also when the function ends with an error ('Missing return statement.').
     defer c.alloc.free(captures);
     try procPrologue(c);
     const stmtBlock = try popProc(c);
-    // The borrows of the captured locals that `semaCaptured` set aside. The lambda's own borrows of its copies ended
-    // with its locals.
-    for (captures) |info| {
-        if (!info.borrows_set_aside) continue;
-        const outer = &c.varStack.items[info.parent_var_idx];
-        outer.active_borrows += info.outer_borrows;
-        outer.active_ex_borrows += info.outer_ex_borrows;
-    }
 
     const ir_params = try c.ir.allocArray(ir.FuncParam, params.len);
     for (params, 0..) |param, i| {

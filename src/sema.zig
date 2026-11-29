@@ -745,7 +745,12 @@ pub const StackMark = struct {
         while (c.resolve_stack.items.len > self.resolve_contexts) {
             sema_resolve.popResolveContext(c);
         }
+        // The loans of the locals that go. A loan that stays would be taken for the loan of the local that gets
+        // the same id in the next pass over the body, and end a borrow that its owner never counted.
+        sema_borrow.truncateBorrowLoans(c, self.vars);
         while (c.semaProcs.items.len > self.procs) {
+            // A lambda that failed in its body: the local that it captured a copy of may stay.
+            sema_local.restoreCaptureBorrows(c, &c.semaProcs.items[c.semaProcs.items.len - 1]);
             c.semaProcs.items[c.semaProcs.items.len - 1].deinit(c.alloc);
             c.semaProcs.items.len -= 1;
         }
@@ -753,9 +758,6 @@ pub const StackMark = struct {
             c.cur_sema_proc = &c.semaProcs.items[c.semaProcs.items.len - 1];
         }
         truncate(&c.semaBlocks, self.blocks);
-        // The loans of the locals that go. A loan that stays would be taken for the loan of the local that gets
-        // the same id in the next pass over the body, and end a borrow that its owner never counted.
-        sema_borrow.truncateBorrowLoans(c, self.vars);
         truncate(&c.varStack, self.vars);
         truncate(&c.varShadowStack, self.var_shadows);
         truncate(&c.active_field_stack, self.active_fields);

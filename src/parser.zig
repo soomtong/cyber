@@ -5249,13 +5249,37 @@ pub const Parser = struct {
         }
     }
 
+    /// Whether the `,` at `from` continues a one-line multiple assignment (`if c: a, b = b, a`) rather than ending a
+    /// one-line body inside a list (`run(fn(): f(), 2)`, `H{f=fn(): f(), n=1}`, `add(o ?else: panic('x'), 2)`).
+    /// The rest of the line must close no bracket it did not open and must hold a `=` or `:=` outside brackets.
+    fn isMultiStmtOnLine(self: *Parser, from: u32) bool {
+        var depth: u32 = 0;
+        var has_equal = false;
+        var i = from;
+        while (i < self.tokens.len) : (i += 1) {
+            switch (self.tokens[i].tag()) {
+                .left_paren, .left_bracket, .left_brace => depth += 1,
+                .right_paren, .right_bracket, .right_brace => {
+                    if (depth == 0) return false;
+                    depth -= 1;
+                },
+                .equal, .colon_equal => if (depth == 0) {
+                    has_equal = true;
+                },
+                .new_line, .null => break,
+                else => {},
+            }
+        }
+        return has_equal;
+    }
+
     fn parseExprOrAssignStatement(self: *Parser, allow_block: bool) !?*ast.Node {
         const start = self.next_pos;
         var expr = (try self.parseExpr(.{})) orelse {
             return null;
         };
 
-        if (self.peek().tag() == .comma) {
+        if (self.peek().tag() == .comma and (allow_block or self.isMultiStmtOnLine(self.next_pos))) {
             return self.parseMultiStmt(start, expr);
         }
 

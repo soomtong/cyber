@@ -4,7 +4,7 @@
 --   cyber examples/coin_flip.cy 1000000
 --   cyber examples/coin_flip.cy
 use os
-use math
+use random
 
 const MaxFlips = 1_000_000
 -- More outcomes than this are counted but not all printed.
@@ -24,7 +24,7 @@ fn (&Side) count_text(count int) -> str:
     return if (count == 1) '1 %{word}' else '%{count} %{word}s'
 
 fn flip() -> Side:
-    return if (math.random() < 0.5) .heads else .tails
+    return if (random.chance(0.5)) .heads else .tails
 
 -- The count in `text`, or `none` after saying what is wrong with it.
 fn parse_count(text str) -> ?int:

@@ -443,6 +443,9 @@ pub const Thread = struct {
     shared_epoch: u32 = 0,
     /// The queues of the thread's `Scope` values.
     scope_queues: ?*cy.fiber_wait.ScopeQueue = null,
+    /// The state of the thread's generator for the functions of the `random` module, seeded on first use
+    /// (`std/random.zig`). Each thread has its own, so spawned threads do not share one.
+    rng: ?[4]u64 = null,
 
     /// Leaves nothing allocated when it fails.
     pub fn init(self: *Thread, id: usize, alloc: std.mem.Allocator, vm: *cy.VM) !void {

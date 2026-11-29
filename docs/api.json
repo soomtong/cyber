@@ -1743,6 +1743,20 @@
     {"module": "toon", "name": "DecodeOptions", "syntax": "DecodeOptions", "kind": "struct",
       "methods": [],
       "funcs": [],
+      "aliases": {}},
+    {"module": "random", "name": "Rng", "syntax": "Rng", "kind": "struct", "doc": "A generator of its own. `Rng(n)` gives the same values for the same `n`, and `Rng()` is seeded from the system. It can not be copied, so two parts of a program do not draw the same values by accident. Its methods are the functions of the module.",
+      "methods": [
+        {"name": "next", "recv": "&&Rng", "sig": "next() -> r64", "doc": "Returns the next 64 random bits."},
+        {"name": "int", "recv": "&&Rng", "sig": "int(r Range) -> int", "doc": "Returns an integer of the range, like `random.int`."},
+        {"name": "float", "recv": "&&Rng", "sig": "float() -> float", "doc": "Returns a float from `0.0` up to, but not including, `1.0`, like `random.float`."},
+        {"name": "uniform", "recv": "&&Rng", "sig": "uniform(lo float, hi float) -> float", "doc": "Returns a float from `lo` up to, but not including, `hi`, like `random.uniform`."},
+        {"name": "chance", "recv": "&&Rng", "sig": "chance(p float) -> bool", "doc": "Returns `true` with the probability `p`, like `random.chance`."},
+        {"name": "normal", "recv": "&&Rng", "sig": "normal(mean float, sd float) -> float", "doc": "Returns a float of the normal distribution, like `random.normal`."},
+        {"name": "choice", "recv": "&&Rng", "sig": "choice(xs []%T) -> ?T", "doc": "Returns an element of `xs`, or `none` when `xs` is empty, like `random.choice`."},
+        {"name": "shuffle", "recv": "&&Rng", "sig": "shuffle(xs &&[]%T)", "doc": "Puts the elements of `xs` in a random order, like `random.shuffle`."},
+        {"name": "seed", "recv": "&&Rng", "sig": "seed(n int)", "doc": "Seeds the generator again, like `Rng(n)`."}
+      ],
+      "funcs": [],
       "aliases": {}}
   ],
   "funcs": [
@@ -1909,7 +1923,6 @@
     {"module": "math", "name": "min_f64", "sig": "min_f64(a float, b float) -> float"},
     {"module": "math", "name": "mul32", "sig": "mul32(a float, b float) -> float", "doc": "Returns the result of the 32-bit integer multiplication of x and y. Integer overflow is allowed."},
     {"module": "math", "name": "pow", "sig": "pow(a float, b float) -> float", "doc": "Returns base x to the exponent power y (that is, x^y)."},
-    {"module": "math", "name": "random", "sig": "random() -> float", "doc": "Returns a pseudo-random number between 0 and 1."},
     {"module": "math", "name": "round", "sig": "round(a float) -> float", "doc": "Returns the value of the number x rounded to the nearest integer."},
     {"module": "math", "name": "sign", "sig": "sign(a float) -> float", "doc": "Returns the sign of the x, indicating whether x is positive, negative, or zero."},
     {"module": "math", "name": "sin", "sig": "sin(x int) -> float", "doc": "Returns the sine of x."},
@@ -2039,6 +2052,19 @@
     {"module": "path", "name": "ext", "sig": "ext(p str) -> str", "doc": "Returns the extension of the last part, from its last `.`: `ext('a/b.tar.gz')` is `'.gz'`. A name without a `.` and a name that only starts with one (`'.bashrc'`) give `''`."},
     {"module": "path", "name": "stem", "sig": "stem(p str) -> str", "doc": "Returns the last part without its extension: `stem('a/b.tar.gz')` is `'b.tar'`, `stem('.bashrc')` is `'.bashrc'`."},
     {"module": "path", "name": "is_absolute", "sig": "is_absolute(p str) -> bool"},
-    {"module": "path", "name": "trim_slashes", "sig": "trim_slashes(p str) -> str"}
+    {"module": "path", "name": "trim_slashes", "sig": "trim_slashes(p str) -> str"},
+    {"module": "random", "name": "next", "sig": "next() -> r64", "doc": "Returns the next 64 random bits."},
+    {"module": "random", "name": "int", "sig": "int(r Range) -> int", "doc": "Returns an integer of the range: `int(0..n)` is one of `0` to `n - 1`, `int(1..=6)` one of `1` to `6`. Every value is equally likely. An empty range panics with 'Empty range: 5..5.'."},
+    {"module": "random", "name": "float", "sig": "float() -> float", "doc": "Returns a float from `0.0` up to, but not including, `1.0`, in steps of 2^-53."},
+    {"module": "random", "name": "uniform", "sig": "uniform(lo float, hi float) -> float", "doc": "Returns a float from `lo` up to, but not including, `hi`, or `lo` when the two are equal. Bounds that are not finite or `lo > hi` panic."},
+    {"module": "random", "name": "chance", "sig": "chance(p float) -> bool", "doc": "Returns `true` with the probability `p`: `chance(0.25)` is `true` one time in four. `p` outside `0.0` to `1.0` panics."},
+    {"module": "random", "name": "normal", "sig": "normal(mean float, sd float) -> float", "doc": "Returns a float of the normal distribution with the mean `mean` and the standard deviation `sd`."},
+    {"module": "random", "name": "choice", "sig": "choice(xs []%T) -> ?T", "doc": "Returns an element of `xs`, each equally likely, or `none` when `xs` is empty."},
+    {"module": "random", "name": "shuffle", "sig": "shuffle(xs &&[]%T)", "doc": "Puts the elements of `xs` in a random order, each order equally likely (Fisher-Yates)."},
+    {"module": "random", "name": "seed", "sig": "seed(n int)", "doc": "Seeds the generator of the current thread, so that the values after it are the same in every run. Other threads keep their own generators."},
+    {"module": "random", "name": "seed_os", "sig": "seed_os()", "doc": "Seeds the generator of the current thread from the system again."},
+    {"module": "random", "name": "secure_bytes", "sig": "secure_bytes(n int) -> []byte", "doc": "Returns `n` bytes from the secure source of the system, which does not keep a generator in the process. For keys and tokens. Panics when the system has no secure source."},
+    {"module": "random", "name": "secure_int", "sig": "secure_int(r Range) -> int", "doc": "Returns an integer of the range from the secure source, every value equally likely: for a password, a code or a choice that must not be guessed. An empty range panics."},
+    {"module": "random", "name": "token_hex", "sig": "token_hex(n int) -> str"}
   ]
 }

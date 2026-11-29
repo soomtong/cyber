@@ -614,6 +614,8 @@ fn test_modules(run: *Runner) void {
         run.case("modules/free_op_import.cy");
         run.case("modules/import_template_take.cy");
         run.case("modules/import_implied_rel_path.cy");
+        // Spawns threads.
+        run.case("modules/random_spawn.cy");
         run.case("modules/import_stmt_error.cy");
         run.case("modules/import_unresolved_rel_path.cy");
         
@@ -666,6 +668,9 @@ fn test_modules(run: *Runner) void {
     run.case("modules/time.cy");
     run.case("modules/toon.cy");
     run.case("modules/path.cy");
+    run.case("modules/random.cy");
+    run.case("modules/random_empty_range_panic.cy");
+    run.case("modules/math_random_moved_error.cy");
     if (!is_wasm) {
         // Both call libc through extern functions, which need FFI.
         if (test_config.ffi and builtin.target.os.tag != .windows) {

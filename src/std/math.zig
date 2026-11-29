@@ -53,7 +53,6 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"min_f64", cFunc(min_f64)},
     .{"mul32",  cFunc(mul32)},
     .{"pow",    cFunc(pow)},
-    .{"random", cFunc(random)},
     .{"round",  cFunc(round)},
     .{"sign",   cFunc(sign)},
     .{"c_sin",  cFunc(sin)},
@@ -270,23 +269,6 @@ pub fn mul32(t: *cy.Thread) callconv(.c) C.Ret {
 pub fn pow(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(f64);
     ret.* = std.math.pow(f64, t.param(f64), t.param(f64));
-    return C.RetOk;
-}
-
-/// Returns a pseudo-random number between 0 and 1.
-/// Seeded from the system's entropy at the first call. With the fixed seed it had before, every run of a
-/// program returned the same sequence.
-pub var rand = std.Random.DefaultPrng.init(0);
-var rand_seeded = false;
-pub fn random(t: *cy.Thread) callconv(.c) C.Ret {
-    const ret = t.ret(f64);
-    if (!rand_seeded) {
-        var seed: u64 = undefined;
-        std.Io.random(stdx.io(), std.mem.asBytes(&seed));
-        rand = std.Random.DefaultPrng.init(seed);
-        rand_seeded = true;
-    }
-    ret.* = rand.random().float(f64);
     return C.RetOk;
 }
 

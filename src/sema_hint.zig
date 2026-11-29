@@ -151,6 +151,7 @@ const moved_module_syms = [_][4][]const u8{
     .{ "os", "dirname", " Use `path.dir` from `use path`.", "" },
     .{ "os", "read_file_str", " Use `os.read_file`. It returns `str`.", "read_file" },
     .{ "os", "readFileStr", " Use `os.read_file`. It returns `str`.", "read_file" },
+    .{ "math", "random", " Use `random.float` from `use random`.", "" },
 };
 
 /// Hints for an argument that a std function does not take: module uri, function name, argument type, hint.

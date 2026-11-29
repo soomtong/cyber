@@ -252,6 +252,7 @@ std_mods := []ModulePair{
     {path='../src/std/test.cy', section='test'},
     {path='../src/std/toon.cy', section='toon'},
     {path='../src/std/path.cy', section='path'},
+    {path='../src/std/random.cy', section='random'},
 }
 
 types := []TypeEntry{}

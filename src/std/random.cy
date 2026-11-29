@@ -1,0 +1,209 @@
+--| Pseudo-random numbers and secure random bytes.
+--| The functions use a generator of the current thread, seeded from the system on first use, so each run differs
+--| and a spawned thread does not share the generator of another thread. `seed(n)` makes the thread's sequence
+--| repeat, and `Rng(n)` is a generator of its own:
+--| ```cy
+--| use random
+--|
+--| random.int(1..=6)                 -- one of 1 to 6
+--| random.float()                    -- 0.0 up to, but not including, 1.0
+--| random.choice({'rock', 'paper', 'scissors'}).?
+--| xs := []int{1, 2, 3, 4}
+--| random.shuffle(&&xs)
+--|
+--| rng := random.Rng(42)
+--| rng.int(0..100)                   --> 81, in every run
+--| ```
+--| The generator is Xoshiro256++, seeded through SplitMix64. The same seed gives the same values in every version
+--| and on every system: a change to the stream of a seed is a breaking change of a release. It is not secure:
+--| use `secure_bytes`, `secure_int` and `token_hex` for keys, tokens and passwords.
+
+-- The thread's generator (`t_*`) and the generator of an `Rng` (state as the first parameter). See `random.zig`.
+#[bind] -fn t_next_() -> r64
+#[bind] -fn next_(state [&]int) -> r64
+#[bind] -fn t_range_(start int, end int) -> int
+#[bind] -fn range_(state [&]int, start int, end int) -> int
+#[bind] -fn t_float_() -> float
+#[bind] -fn float_(state [&]int) -> float
+#[bind] -fn t_uniform_(lo float, hi float) -> float
+#[bind] -fn uniform_(state [&]int, lo float, hi float) -> float
+#[bind] -fn t_normal_(mean float, sd float) -> float
+#[bind] -fn normal_(state [&]int, mean float, sd float) -> float
+#[bind] -fn t_seed_(n int)
+#[bind] -fn seed_(state [&]int, n int)
+#[bind] -fn t_seed_os_()
+#[bind] -fn seed_os_(state [&]int)
+#[bind] -fn secure_fill_(buf [&]byte) -> bool
+
+-fn check_range(r Range):
+    if r.end <= r.start:
+        panic('Empty range: %{r.start}..%{r.end}.')
+
+-fn is_finite(x float) -> bool:
+    return x - x == 0.0
+
+-fn check_uniform(lo float, hi float):
+    if !is_finite(lo) or !is_finite(hi) or lo > hi:
+        panic('Expected finite bounds with lo <= hi, found %{lo} and %{hi}.')
+
+-fn check_chance(p float):
+    if !(p >= 0.0 and p <= 1.0):
+        panic('Expected a probability from 0.0 to 1.0, found %{p}.')
+
+-fn check_normal(mean float, sd float):
+    if !is_finite(mean) or !is_finite(sd) or sd < 0.0:
+        panic('Expected a finite mean and a finite sd of 0.0 or more, found %{mean} and %{sd}.')
+
+--| Returns the next 64 random bits.
+fn next() -> r64:
+    return t_next_()
+
+--| Returns an integer of the range: `int(0..n)` is one of `0` to `n - 1`, `int(1..=6)` one of `1` to `6`. Every value
+--| is equally likely. An empty range panics with 'Empty range: 5..5.'.
+fn int(r Range) -> int:
+    check_range(r)
+    return t_range_(r.start, r.end)
+
+--| Returns a float from `0.0` up to, but not including, `1.0`, in steps of 2^-53.
+fn float() -> float:
+    return t_float_()
+
+--| Returns a float from `lo` up to, but not including, `hi`, or `lo` when the two are equal. Bounds that are not
+--| finite or `lo > hi` panic.
+fn uniform(lo float, hi float) -> float:
+    check_uniform(lo, hi)
+    return t_uniform_(lo, hi)
+
+--| Returns `true` with the probability `p`: `chance(0.25)` is `true` one time in four. `p` outside `0.0` to `1.0`
+--| panics.
+fn chance(p float) -> bool:
+    check_chance(p)
+    return t_float_() < p
+
+--| Returns a float of the normal distribution with the mean `mean` and the standard deviation `sd`.
+fn normal(mean float, sd float) -> float:
+    check_normal(mean, sd)
+    return t_normal_(mean, sd)
+
+--| Returns an element of `xs`, each equally likely, or `none` when `xs` is empty.
+fn choice(xs []%T) -> ?T:
+    if xs.len() == 0:
+        return none
+    return xs[t_range_(0, xs.len())]
+
+--| Puts the elements of `xs` in a random order, each order equally likely (Fisher-Yates).
+fn shuffle(xs &&[]%T):
+    i := xs.len() - 1
+    while i > 0:
+        j := t_range_(0, i + 1)
+        xs[i], xs[j] = xs[j], xs[i]
+        i -= 1
+
+--| Seeds the generator of the current thread, so that the values after it are the same in every run. Other
+--| threads keep their own generators.
+fn seed(n int):
+    t_seed_(n)
+
+--| Seeds the generator of the current thread from the system again.
+fn seed_os():
+    t_seed_os_()
+
+--| A generator of its own. `Rng(n)` gives the same values for the same `n`, and `Rng()` is seeded from the system.
+--| It can not be copied, so two parts of a program do not draw the same values by accident. Its methods are the
+--| functions of the module.
+type Rng:
+    with NoCopy
+    -state [4]int
+
+fn Rng :: @init(n int) -> Self:
+    rng := Rng{state=[4]int(0)}
+    seed_(rng.state[..], n)
+    return rng
+
+fn Rng :: @init() -> Self:
+    rng := Rng{state=[4]int(0)}
+    seed_os_(rng.state[..])
+    return rng
+
+--| Returns the next 64 random bits.
+fn (&&Rng) next() -> r64:
+    return next_(self.state[..])
+
+--| Returns an integer of the range, like `random.int`.
+fn (&&Rng) int(r Range) -> int:
+    check_range(r)
+    return range_(self.state[..], r.start, r.end)
+
+--| Returns a float from `0.0` up to, but not including, `1.0`, like `random.float`.
+fn (&&Rng) float() -> float:
+    return float_(self.state[..])
+
+--| Returns a float from `lo` up to, but not including, `hi`, like `random.uniform`.
+fn (&&Rng) uniform(lo float, hi float) -> float:
+    check_uniform(lo, hi)
+    return uniform_(self.state[..], lo, hi)
+
+--| Returns `true` with the probability `p`, like `random.chance`.
+fn (&&Rng) chance(p float) -> bool:
+    check_chance(p)
+    return float_(self.state[..]) < p
+
+--| Returns a float of the normal distribution, like `random.normal`.
+fn (&&Rng) normal(mean float, sd float) -> float:
+    check_normal(mean, sd)
+    return normal_(self.state[..], mean, sd)
+
+--| Returns an element of `xs`, or `none` when `xs` is empty, like `random.choice`.
+fn (&&Rng) choice(xs []%T) -> ?T:
+    if xs.len() == 0:
+        return none
+    return xs[range_(self.state[..], 0, xs.len())]
+
+--| Puts the elements of `xs` in a random order, like `random.shuffle`.
+fn (&&Rng) shuffle(xs &&[]%T):
+    i := xs.len() - 1
+    while i > 0:
+        j := range_(self.state[..], 0, i + 1)
+        xs[i], xs[j] = xs[j], xs[i]
+        i -= 1
+
+--| Seeds the generator again, like `Rng(n)`.
+fn (&&Rng) seed(n int):
+    seed_(self.state[..], n)
+
+--| Returns `n` bytes from the secure source of the system, which does not keep a generator in the process. For
+--| keys and tokens. Panics when the system has no secure source.
+fn secure_bytes(n int) -> []byte:
+    if n < 0:
+        panic('Expected a count of 0 or more, found %{n}.')
+    buf := []byte(n, 0)
+    if !secure_fill_(buf.span()):
+        panic('The system has no secure random source.')
+    return buf
+
+--| Returns an integer of the range from the secure source, every value equally likely: for a password, a code or
+--| a choice that must not be guessed. An empty range panics.
+fn secure_int(r Range) -> int:
+    check_range(r)
+    n := as[r64] r.end.wrapping_sub(r.start)
+    -- The largest multiple of `n` below 2^64 is the limit of an unbiased draw.
+    limit := r64(0) - (r64(0) - n) % n
+    v := secure_r64()
+    while limit != 0 and v >= limit:
+        v = secure_r64()
+    return r.start.wrapping_add(as[int] (v % n))
+
+-fn secure_r64() -> r64:
+    bytes := secure_bytes(8)
+    v := r64(0)
+    for 0..8 |i|:
+        v = (v << 8) || r64(bytes[i])
+    return v
+
+--| Returns `n` secure random bytes as `2 * n` lowercase hex digits: `token_hex(16)` is a 32-digit token.
+fn token_hex(n int) -> str:
+    bytes := secure_bytes(n)
+    res := ''
+    for bytes |b|:
+        res += b.fmt(.hex, {pad='0', width=2})
+    return res

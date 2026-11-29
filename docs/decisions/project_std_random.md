@@ -1,7 +1,7 @@
 # 표준 모듈 `random` (계획, 0.5.1)
 
-상태: 계획. 사용자(2026-11-29): "let's plan to make random module. then that release 0.5.1 version." 메모리 규칙대로 Rust · Zig ·
-Nim · Python을 1차 자료로 비교했다(아래 출처). 구현은 "정할 것"의 답을 받은 뒤 시작한다.
+상태: 구현됨(2026-11-29). 사용자(2026-11-29): "let's plan to make random module. then that release 0.5.1 version." 메모리 규칙대로
+Rust · Zig · Nim · Python을 1차 자료로 비교했다(아래 출처). 결정은 아래 "결정" 절.
 
 ## 지금 상태
 
@@ -91,7 +91,36 @@ API(모듈 함수 = 암묵 생성기, 같은 이름의 `Rng` 메서드):
 - 문서: 매뉴얼 새 절, `docs/api.json`, `docs/releases/unreleased.md`, tars-agent 프롬프트 · 스펙(메모리 규칙), 예제 `coin_flip.cy` ·
   `hello.cy`를 `random`으로.
 
-## 정할 것 (사용자)
+## 결정 (사용자, 2026-11-29)
+
+"agree all of 4. 가중치, 샘플 작업은 array(nd) 쪽 할 때 다시 검토. 보안 난수도 이번 작업에 포함. 같은 시드는 같은 수열. 기존 random
+함수는 이동 안내 오류 내기"
+
+1. `math.random()`은 지우고 이동 안내 오류를 낸다(권고와 다름). `sema_hint.zig`의 `moved_module_syms`에 한 줄: 'Can not find the
+   symbol `random` in `math`. Use `random.float` from `use random`.' 0.5.1의 호환성 절에 적는다.
+2. 같은 시드는 같은 수열: 매뉴얼의 약속.
+3. 보안 난수 `secure_bytes(n)` · `secure_int(r)` · `token_hex(n)`을 넣는다.
+4. 1차 API는 제안 표 그대로. 가중치 선택 · `sample`은 배열 모듈(`project_std_ndarray_todo.md`) 때 다시 본다.
+
+## 구현 (2026-11-29)
+
+- `src/std/random.zig`: SplitMix64 · Xoshiro256++ · Lemire · 53비트 float · polar · `randomSecure`. 바인딩마다 둘(`t_*`는 스레드의
+  생성기, 나머지는 `Rng`의 상태 span `[&]int`를 첫 인자로). 스레드의 상태는 `cy.Thread.rng`(`?[4]u64`, 처음 쓸 때 `std.Io.random`
+  64비트를 SplitMix64로 펼침). Cyber `global`은 `spawn` 스레드와 공유되므로(scratchpad에서 확인) 쓰지 않았다.
+- `src/std/random.cy`: 인자 검사(panic), `choice` · `shuffle`(Fisher-Yates를 Cyber로, 정수는 `range_`), `secure_int`(2^64 아래의 `n`의
+  배수로 거부 표본), `token_hex`.
+- 모듈 안에서 `int` · `float`는 이 모듈의 함수다. 처음에 `fn float() -> float`가 컴파일러를 죽였다(F-223). 타입을 `core.int` ·
+  `core.float`로 적어 피했더니 그 이름이 `docs/api.json` · `cyber doc` · hover의 시그니처에 드러나, 우회 대신 언어 규칙을 더했다:
+  builtin 타입 이름을 가진 함수는 타입 자리에서 그 builtin 타입을 가리킨다(`cte.builtinTypeOverFunc`, 타입을 기대하는 `evalExpr`과
+  `deriveCtExprType`). 다른 이름(`fn foo() -> foo`)은 오류. 같은 모듈의 `int.max` 같은 식은 여전히 함수를 가리킨다.
+- `shuffle(xs &&[]%T)`의 추론이 안 됐다(F-224, `.ex_borrow` 갈래 추가로 수정). `Array` 오버로드는 같은 시그니처 오류, `AsSpan[%T]`는
+  추론되지 않아(F-225) `choice` · `shuffle`은 `[]T`만 받는다.
+- 기준값: 시드 0 · 42 · -1의 `next`와 시드 42의 float은 참조 C 코드(scratchpad에서 `cc`로 빌드), 시드 7의 `int` · `uniform` ·
+  `normal` · `shuffle` · `choice`는 Python으로 다시 짠 알고리즘과 맞춰 `src/test/modules/random.cy`에 박았다.
+- 등록: `compiler.zig`(라이브러리 기본 로더) · `cli.zig` · `capi.zig` · `cyber.h`(`cl_mod_bind_random`) · `doc_cli.zig` ·
+  `docs/gen-api-json.cy` · `docs/gen-docs.cy`.
+
+## 처음 제안할 때의 질문
 
 1. `math.random()`: 남기고 `random` 모듈의 암묵 생성기로 돌린다(권고, 패치 릴리스라 깨지 않는다) / 지우고 '`math.random` moved to
    `random.float`' 오류.

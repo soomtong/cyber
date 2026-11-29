@@ -37,10 +37,10 @@ These docs provide a reference manual for the language. It can be read in order 
 ## Hello World.
 Here is a simple example that offers a sneak peek into the language:
 ```cy
-use math
+use random
 
 nouns := []str{'World', '世界', 'दुनिया', 'mundo'}
-nouns += math.random().fmt()
+nouns += random.float().fmt()
 for nouns |n|:
     print('Hello, %{n}!')
 ```
@@ -5218,6 +5218,7 @@ fn (&Box[]) dup() -> T:
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
   * [Dates and times.](#dates-and-times)
+  * [Random numbers.](#random-numbers)
 * [Importing.](#importing)
   * [Import file.](#import-file)
   * [Import URL.](#import-url)
@@ -5760,6 +5761,43 @@ The offset in the text says which of two readings it is. `parse_zoned` returns `
 
 An offset of the database that is not a whole minute is rounded to the minute. These are the local mean times from before standard time, mostly before 1920. Two zones are `==` when their name and their data are the same, and both or neither came from the database (`time.zone`, `time.local`).
 
+### Random numbers.
+The `random` module draws numbers, picks and shuffles. Its functions use a generator of the current thread that is seeded from the system on first use, so each run differs:
+```cy
+use random
+
+random.int(1..=6)             -- one of 1 to 6
+random.int(0..len)            -- an index below `len`
+random.float()                -- 0.0 up to, but not including, 1.0
+random.uniform(2.0, 5.0)      -- 2.0 up to, but not including, 5.0
+random.chance(0.25)           -- `true` one time in four
+random.normal(170.0, 8.0)     -- normal distribution: mean, standard deviation
+random.choice(names) ?else '' -- an element, `none` when `names` is empty
+random.shuffle(&&names)       -- in place
+```
+`int` takes a range, with an exclusive (`..`) or inclusive (`..=`) end, and every value of it is equally likely. An empty range panics with 'Empty range: 5..5.'. So do bounds of `uniform` that are not finite or in the wrong order, a probability outside `0.0` to `1.0` and a negative standard deviation. `random.next()` returns 64 random bits as an `r64`.
+
+`random.seed(n)` seeds the generator of the current thread, so that the values after it are the same in every run. Each thread has its own generator: a spawned thread is seeded from the system and is not repeated by a seed of another thread. A `random.Rng(n)` is a generator of its own with the same methods, and `random.Rng()` is seeded from the system:
+```cy
+rng := random.Rng(42)
+print(rng.int(0..100))        --> 81, in every run
+print(rng.float())
+rng.seed(42)                  -- starts over
+```
+An `Rng` can not be copied (`r2 := rng` moves it), so two parts of a program do not draw the same values by accident. Pass it as `&&rng`.
+
+The same seed gives the same values in every version and on every system: the generator is Xoshiro256++ with the seed spread by SplitMix64, integers are drawn by Lemire's method without bias, floats take the top 53 bits, `normal` uses Marsaglia's polar method and `shuffle` is Fisher-Yates. A release that changes the values of a seed says so in its notes.
+
+The generator is not secure: its next values can be found from the values it gave. For keys, tokens and passwords use the secure functions, which read the secure random source of the system each time:
+```cy
+random.secure_bytes(32)       -- []byte
+random.secure_int(0..10)      -- an integer of the range, equally likely
+random.token_hex(16)          -- 32 hex digits
+```
+They panic when the system has no secure source.
+
+`math.random()` was moved: write `random.float()`.
+
 ## Importing.
 The `use` statement can import modules. Builtin and std modules such as `math` can be imported without any configuration:
 ```cy
@@ -5773,7 +5811,7 @@ To bind to a different local name, the `use` statement requires a name before th
 ```cy
 use m 'math'
 
-print(m.random())
+print(m.sqrt(2.0))
 ```
 
 ### Import file.
@@ -5809,7 +5847,7 @@ If the alias name is the wildcard character, all symbols from the module are imp
 ```cy
 use * 'math'
 
-print(random())
+print(sqrt(2.0))
 ```
 
 ### Circular imports.
@@ -6728,8 +6766,8 @@ An attribute line such as `#[inline]` is held until the declaration it annotates
 
 Top level declarations such as imports, types, and functions can be referenced in subsequent evals:
 ```bash
-> use math
-> math.random()
+> use random
+> random.float()
 `float` 0.3650744641604983
 ```
 

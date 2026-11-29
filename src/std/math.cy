@@ -404,11 +404,6 @@ fn mul32(a float, b float) -> float:
 fn pow(a float, b float) -> float:
     return c_pow(a, b)
 
---| Returns a pseudo-random number between 0 and 1.
-#[bind]
-fn random() -> float:
-    panic('TODO: move to rand module')
-
 --| Returns the value of the number x rounded to the nearest integer.
 #[bind]
 fn round(a float) -> float:

@@ -52,12 +52,6 @@ if meta.is_vm_target():
     t.eq(6.0, m.mul32(2, 3))
     t.eq(-2.0, m.mul32(2147483647, 2))
 
-    -- random
-    rand := m.random()
-    t.eq(true, rand >= 0 and rand < 1)
-    -- Two values of one sequence differ.
-    t.eq(true, m.random() != m.random())
-
 t.eq(1.0, m.exp(0))
 t.eq_near(2.7182818, m.exp(1))
 t.eq_near(0.36787944, m.exp(-1))

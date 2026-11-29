@@ -1,6 +1,6 @@
 # `sort` · `sort_by_key`를 안정 병합 정렬로 (2026-11-29)
 
-상태: 구현됨. Closest pair 예제(`examples/closest_pair.cy`)에서 드러났다.
+상태: 구현됨, 사용자 확인(2026-11-29, "agree that"). Closest pair 예제(`examples/closest_pair.cy`)에서 드러났다.
 
 ## 계기
 

@@ -42,7 +42,7 @@
 - [ ] tars-agent: 세션 허용 목록에 `random`을 열지(그쪽 `docs/TODO.md` 59행 항목).
 - [ ] 예제: karan Classic Algorithms 네 개를 서브에이전트(worktree)로 마쳤다(2026-11-29): `collatz.cy`, `sieve.cy`,
   `closest_pair.cy`(내장 `sort`를 안정 병합 정렬로, `math.is_finite`), `sorting.cy`(슬라이스 `clone()`, 함수 템플릿 호출 오류
-  문구). 다음 범주(Data Structures 등)는 사용자에게 확인한다. 사용자 확인 전: `sort(less)`의 안정 정렬 약속
+  문구). 다음 범주(Data Structures 등)는 사용자에게 확인한다. `sort(less)`의 안정 정렬 약속은 사용자가 확인했다
   (`project_merge_sort.md`).
 - [ ] Classic Algorithms 예제에서 모은 제안(고치지 않음, 결정 필요는 권고와 함께 묻는다):
   - 보폭 있는 범위(`sieve` · 병합 정렬의 `while`): 권고 `Range.step_by(k)` 메서드(문법 추가 없음), 0 · 음수 보폭 처리 결정.

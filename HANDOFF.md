@@ -10,7 +10,7 @@
   `0.4..0.5.1` 전체 코드 리뷰(`/code-review xhigh`)의 발견 15건과 재검토 발견을 고친 패치 릴리스. 노트 `docs/releases/0.5.2.md`.
   릴리스 커밋은 16단계 검증 rc=0 뒤 master에 push했다.
 - tars-agent(`/Users/dp/Repository/tars-agent`): `prompt/cyber-subset.md` · `cyber-subset.en.md`에 const 배타 빌림 · 클로저 복사본
-  메서드 규칙을 반영했고 커밋하지 않았다(그 저장소는 지시 때만 커밋). `55002b9`(random 항목)까지 push되어 있다.
+  메서드 규칙을 반영해 `7962685`로 커밋했다(push 전). origin에는 `55002b9`(random 항목)까지 있다.
 - cyber.nvim은 깨끗하다.
 
 ## 남은 작업

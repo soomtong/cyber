@@ -413,12 +413,61 @@ fn (&Duration) `>`(o Duration) -> bool:
 fn (&Duration) `>=`(o Duration) -> bool:
     return self.sec > o.sec or (self.sec == o.sec and self.nsec >= o.nsec)
 
---| Returns the duration as hours, minutes and seconds, such as `1h2m3.5s`, `-1h30m` or `0s`.
+--| Returns the duration rounded to the nearest multiple of `m`, halfway away from zero:
+--| `time.nanos(133842125).round(time.millis(1))` is `134ms`. A zero or negative `m` returns the duration unchanged,
+--| and a result past the range of `Duration` is the longest duration of that sign.
+fn (&Duration) round(m Duration) -> Duration:
+    if m.sec < 0 or (m.sec == 0 and m.nsec == 0):
+        return self.*
+    a := self.abs()
+    r := dur_mod(a, m)
+    res := a - r
+    if r >= m - r:
+        longest := Duration{sec=MaxDurSec, nsec=0}
+        if res > longest - m:
+            res = longest
+        else:
+            res = res + m
+    if self.sec < 0:
+        return -res
+    return res
+
+-- `a` modulo `m`, both zero or positive and `m` not zero. A count of nanoseconds can pass the range of `int`, so
+-- `m` is doubled up to `a` and taken off on the way back down.
+-fn dur_mod(a Duration, m Duration) -> Duration:
+    t := m
+    k := 0
+    while t <= a - t:
+        t = t + t
+        k += 1
+    r := a
+    while:
+        if r >= t:
+            r = r - t
+        if k == 0:
+            return r
+        t = Duration{sec=t.sec / 2, nsec=t.sec % 2 * 500000000 + t.nsec / 2}
+        k -= 1
+
+--| Returns the duration as text that `parse_duration` reads back. Below a second it is in the largest unit of
+--| `ms`, `µs` and `ns` that is at most the duration, such as `271.49ms`, `7.292µs` or `15ns`. From a second it is
+--| in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or `-1h30m`. Zero is `0s`. No digit is rounded off.
 fn (&Duration) format() -> str:
     a := self.abs()
     var buf []byte = {}
     if self.sec < 0:
         buf.append('-')
+    if a.sec == 0 and a.nsec > 0:
+        if a.nsec < 1000:
+            buf.append(str(a.nsec).span())
+            buf.append('ns'.span())
+        else a.nsec < 1000000:
+            buf = put_frac(put_num(buf, a.nsec / 1000, 1), a.nsec % 1000 * 1000000)
+            buf.append('µs'.span())
+        else:
+            buf = put_frac(put_num(buf, a.nsec / 1000000, 1), a.nsec % 1000000 * 1000)
+            buf.append('ms'.span())
+        return str(buf)
     h := a.sec / 3600
     m := a.sec % 3600 / 60
     s := a.sec % 60

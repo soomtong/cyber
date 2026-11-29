@@ -452,7 +452,7 @@ Python `time.sleep(secs)`, Nim `os.sleep(ms)`.
 결정:
 
 1. `time.parse_duration(s) -> !Duration`과 `(s, diag &&Diag)`. Go의 문법을 따른다: 단위 `h` `m` `s` `ms` `us` `µs` `ns`, 수마다
-   소수, 앞에 부호 하나, `0`은 단위 없이. `format()`이 쓰는 것(`1h2m3.5s`, `0.000002s`)을 모두 읽는다. 일(`d`)은 받지 않는다(Go와
+   소수, 앞에 부호 하나, `0`은 단위 없이. `format()`이 쓰는 것(`1h2m3.5s`, `0.000002s`, 2026-11-29부터는 `2µs`, `project_duration_format.md`)을 모두 읽는다. 일(`d`)은 받지 않는다(Go와
    같다, `format`도 쓰지 않는다). 공백은 받지 않는다.
 2. 오류는 모듈의 관례대로 `error.Syntax` · `error.Range`와 `Diag`. 범위는 `Duration`의 범위(87649416h)이고 Go의 290년보다 넓다.
    나노초 아래 소수 자릿수는 버린다(Go도 버린다). 계산은 단위마다 정수로 한다. 소수는 `h`에서 13자리, `m`에서 11자리까지 읽고 그보다 긴 소수는 버려 끝자리가 1 ns 작을 수 있다.

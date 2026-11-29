@@ -130,3 +130,22 @@ CI: PR 빌드(`pr-build.yml`)의 macOS 러너를 릴리스 빌드와 같은 `mac
 - 오류 문구: `fn first[T Any](xs []T)`를 `first(xs)`로 부르면 'Unsupported call from symbol: `func_template`'이던 것이 이제
   '`first` is a function template, so a call does not infer its template parameters. Give them, `first[int](...)`, or
   declare them in the parameter types with `%`, `fn first(x %T)`.'다. `[T]`는 명시적 확장 전용, 추론은 `%T`라는 구분은 그대로다.
+
+## `Duration.format`의 단위 선택, `Duration.round`, `var x = ...` 힌트 (2026-11-29)
+
+호환성: 깨지는 변경. 1초 미만 `Duration`의 `format()` 출력이 바뀌고, `json.is_finite`가 없어진다.
+
+- `d.format()`이 1초 미만에서 크기에 맞는 단위를 고른다(Go `Duration.String`, Rust `Debug`와 같다, 사용자 결정). `ms` · `µs` ·
+  `ns` 가운데 길이 이하인 가장 큰 단위로 쓴다: `time.nanos(7292)` → `7.292µs`(전에는 `0.000007292s`), `271.49ms`(전에는
+  `0.27149s`), `15ns`, `-1ms`. 1초부터는 그대로 `1.5s` · `1h2m3.5s` · `-1h30m`이고 0은 `0s`다. 자릿수를 버리지 않으므로
+  `time.parse_duration(d.format()) == d`가 그대로 성립한다(`µs`는 원래 읽었다). 마이크로초는 Go · Rust처럼 `µs`(U+00B5)로 쓴다.
+  출력을 비교하거나 파싱하던 코드는 확인한다. 결정 `docs/decisions/project_duration_format.md`.
+- 더한 것: `d.round(m)`. `m`의 가장 가까운 배수로 반올림한다(가운데는 0에서 먼 쪽, Go `Duration.Round`).
+  `time.nanos(133842125).round(time.millis(1))` → `134ms`. `m`이 0 이하면 그대로, 범위를 넘으면 그 부호의 가장 긴 길이다.
+  `format`이 모든 자릿수를 쓰니 표시용으로 줄일 때 쓴다.
+- `examples/sieve.cy`가 `took.to_float() * 1000`을 `fmt`로 찍던 것을 `took.round(time.micros(100)).format()`으로 바꿨다:
+  `Sieved the odd numbers up to 1,000,000 in 133.7ms.`
+- `json.is_finite`를 없애고 `math.is_finite`로 합쳤다. `json` · `toon` · `random`이 `math.is_finite`를 쓴다. 동작은 같다.
+  `json.is_finite(x)`를 부르던 코드는 `use math` 뒤 `math.is_finite(x)`로 바꾼다.
+- 타입 없는 `var x = expr`의 오류에 힌트를 붙였다: 'Expected variable type. Write `total := 1 + 2` to infer the type, or
+  `var total T = 1 + 2`.'(전에는 'Expected variable type.'만). 값이 40자를 넘으면 `value`로 줄인다.

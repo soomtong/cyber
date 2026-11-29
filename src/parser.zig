@@ -5013,6 +5013,19 @@ pub const Parser = struct {
         };
 
         const var_t = try self.parseOptTypeSpec() orelse {
+            if (self.peek().tag() == .equal) {
+                // `var x = value`: the type is left out.
+                const src = self.ast.src;
+                const name_src = src[name.pos()..name.end()];
+                const eq_src = self.peek().pos();
+                var line_end: usize = eq_src + 1;
+                while (line_end < src.len and src[line_end] != '\n') : (line_end += 1) {}
+                var value = std.mem.trim(u8, src[eq_src+1..line_end], " \t\r");
+                if (value.len == 0 or value.len > 40) value = "value";
+                return self.reportError("Expected variable type. Write `{} := {}` to infer the type, or `var {} T = {}`.", &.{
+                    v(name_src), v(value), v(name_src), v(value),
+                });
+            }
             return self.reportError("Expected variable type.", &.{});
         };
 

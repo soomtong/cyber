@@ -179,7 +179,7 @@ Each side has the same number of items: '2 places take 2 values, found 3.' The p
 A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an `if` or a `switch` case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain `if` body without `else` can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function.
 
 ### `var` declaration.
-When a local variable is declared with `var`, a type specifier is required.
+When a local variable is declared with `var`, a type specifier is required. `var a = 123` is an error that points to `a := 123`: 'Expected variable type. Write `a := 123` to infer the type, or `var a T = 123`.'
 The initializer must satisfy the type constraint:
 ```cy
 -- Correct.
@@ -5717,9 +5717,16 @@ The system clock can be set, so it can go back. To measure how long something ta
 ```cy
 start := time.monotonic()
 work()
-print((time.monotonic() - start).format())   --> 1.204s
+print((time.monotonic() - start).format())   --> 1.204375s
 ```
-A `Duration` is made with `time.nanos(n)`, `micros`, `millis`, `seconds`, `minutes`, `hours` and `days` (24 hours). It adds, subtracts, negates, multiplies by an `int` and compares. A result out of the range of `Duration`, about 10000 years either way, panics with 'The duration is out of range.'. `d.secs()` and `d.millis()` return it as a whole number rounded toward zero, `d.to_float()` in seconds, and `d.format()` as text such as `1h2m3.5s`.
+A `Duration` is made with `time.nanos(n)`, `micros`, `millis`, `seconds`, `minutes`, `hours` and `days` (24 hours). It adds, subtracts, negates, multiplies by an `int` and compares. A result out of the range of `Duration`, about 10000 years either way, panics with 'The duration is out of range.'. `d.secs()` and `d.millis()` return it as a whole number rounded toward zero, `d.to_float()` in seconds, and `d.format()` as text. Below a second `format` takes the largest of `ms`, `µs` and `ns` that is at most the duration, and from a second it writes hours, minutes and seconds. It keeps every digit, so `d.round(m)`, the nearest multiple of `m` (halfway away from zero), shortens it for display:
+```cy
+print(time.nanos(7292).format())                          --> 7.292µs
+print(time.nanos(271490000).format())                     --> 271.49ms
+print(time.millis(1500).format())                         --> 1.5s
+print((time.hours(1) + time.millis(2500)).format())       --> 1h2.5s
+print(time.nanos(133842125).round(time.millis(1)).format())   --> 134ms
+```
 
 `time.parse_duration(s)` reads that text back. It takes numbers with the units `h`, `m`, `s`, `ms`, `us` (or `µs`) and `ns`, each with an optional fraction, and an optional sign in front. `0` needs no unit. It returns `error.Syntax` for another shape and `error.Range` past the range of `Duration`, and `time.parse_duration(s, &&diag)` tells where and why. `time.sleep(d)` pauses the thread for `d` by the monotonic clock, and the host can stop the VM while it sleeps:
 ```cy

@@ -1711,7 +1711,8 @@
         {"name": "<=", "recv": "&Duration", "sig": "<=(o Duration) -> bool"},
         {"name": ">", "recv": "&Duration", "sig": ">(o Duration) -> bool"},
         {"name": ">=", "recv": "&Duration", "sig": ">=(o Duration) -> bool"},
-        {"name": "format", "recv": "&Duration", "sig": "format() -> str", "doc": "Returns the duration as hours, minutes and seconds, such as `1h2m3.5s`, `-1h30m` or `0s`."}
+        {"name": "round", "recv": "&Duration", "sig": "round(m Duration) -> Duration", "doc": "Returns the duration rounded to the nearest multiple of `m`, halfway away from zero: `time.nanos(133842125).round(time.millis(1))` is `134ms`. A zero or negative `m` returns the duration unchanged, and a result past the range of `Duration` is the longest duration of that sign."},
+        {"name": "format", "recv": "&Duration", "sig": "format() -> str", "doc": "Returns the duration as text that `parse_duration` reads back. Below a second it is in the largest unit of `ms`, `µs` and `ns` that is at most the duration, such as `271.49ms`, `7.292µs` or `15ns`. From a second it is in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or `-1h30m`. Zero is `0s`. No digit is rounded off."}
       ],
       "funcs": [],
       "aliases": {}},
@@ -1890,7 +1891,6 @@
     {"module": "json", "name": "to", "sig": "to(T type, v Value, diag &&Diag) -> !T", "doc": "Converts a `Value` to `T`. On failure, `diag.msg` tells why and `diag.path` where, such as `$.users[1].id`."},
     {"module": "json", "name": "fmt_float", "sig": "fmt_float(x float) -> str", "doc": "Formats a finite float in the shortest form that reads back as the same value. `1e-6 <= |x| < 1e21` and 0 use plain decimals without a trailing `.0` (`1.5`, `100`, `-0` becomes `0`). Other values use an exponent (`1e-7`, `1.5e+300`). NaN and infinities are not formatted, see `stringify`."},
     {"module": "json", "name": "fmt_number", "sig": "fmt_number(text str) -> str", "doc": "Rewrites a token of the JSON number grammar in the form of `fmt_float`, with all of its digits: plain decimals for `1e-6 <= |x| < 1e21` and 0, without leading or trailing zeros (`1.50` is `1.5`, `1e2` is `100`, `-0` is `0`), and `d.ddde+N` outside. An exponent that does not fit `int` keeps the text as it is."},
-    {"module": "json", "name": "is_finite", "sig": "is_finite(x float) -> bool", "doc": "Returns whether `x` is neither NaN nor infinite."},
     {"module": "json", "name": "parse_number", "sig": "parse_number(text str) -> ?Value", "doc": "Parses a token that matches the JSON number grammar as `parse` does. Returns `none` for another token."},
     {"module": "json", "name": "parse_number", "sig": "parse_number(text str, exact bool) -> ?Value", "doc": "Parses a number token. `exact` keeps a number with a fraction or an exponent as `Value.number`."},
     {"module": "math", "name": "abs", "sig": "abs(x %T) -> T", "doc": "Returns the absolute value of x, in the type of x: `abs(-2.5)` is `2.5` and `abs(-3)` is `3`. Takes a `float`, an `f32` or an integer. `int.min` has no absolute value in its type and panics with 'Integer overflow.', as `-int.min` does."},

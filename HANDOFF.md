@@ -12,7 +12,8 @@
   `0.4..0.5.1` 전체 코드 리뷰(`/code-review xhigh`)의 발견 15건과 재검토 발견을 고친 패치 릴리스. 노트 `docs/releases/0.5.2.md`.
   릴리스 커밋은 16단계 검증 rc=0 뒤 master에 push했다.
 - tars-agent(`/Users/dp/Repository/tars-agent`): 안내 두 판 · 스펙 05 · 08 · `docs/TODO.md`에 0.5.2 뒤 변경(빌림 이동 규칙, `deny_ffi`,
-  `sort_by_key`, 시프트 우선순위)을 반영해 커밋했다(push 전). origin에는 `55002b9`(random 항목)까지 있다.
+  `sort_by_key`, 시프트 우선순위)을 반영해 커밋했다(push 전). origin에는 `55002b9`(random 항목)까지 있다. 이어서 `93e2576`:
+  안정 정렬 · 슬라이스 `clone()` · `math.is_finite` · 템플릿 호출 오류 문구(안내 32 · 108행, `docs/TODO.md` 59행).
 - cyber.nvim: `exts/tree-sitter`의 시프트 우선순위 변경을 `task sync -- ~/Repository/cyberscript`로 가져와 `9d25807`로
   커밋했다(push 전).
 
@@ -39,8 +40,20 @@
 - [ ] F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
   `Array` · `[N]T` 판을 더한다.
 - [ ] tars-agent: 세션 허용 목록에 `random`을 열지(그쪽 `docs/TODO.md` 59행 항목).
-- [ ] 예제: karan Numbers 목록을 마쳤다(Pi ~ Fast Exponentiation). 다음 범주(Classic Algorithms: Collatz Conjecture, Sorting,
-  Closest Pair, Sieve of Eratosthenes ...)로 갈지 사용자에게 확인한다. 사용자는 보통 "다음 예제 진행해 (이름)"으로 지시한다.
+- [ ] 예제: karan Classic Algorithms 네 개를 서브에이전트(worktree)로 마쳤다(2026-11-29): `collatz.cy`, `sieve.cy`,
+  `closest_pair.cy`(내장 `sort`를 안정 병합 정렬로, `math.is_finite`), `sorting.cy`(슬라이스 `clone()`, 함수 템플릿 호출 오류
+  문구). 다음 범주(Data Structures 등)는 사용자에게 확인한다. 사용자 확인 전: `sort(less)`의 안정 정렬 약속
+  (`project_merge_sort.md`).
+- [ ] Classic Algorithms 예제에서 모은 제안(고치지 않음, 결정 필요는 권고와 함께 묻는다):
+  - 보폭 있는 범위(`sieve` · 병합 정렬의 `while`): 권고 `Range.step_by(k)` 메서드(문법 추가 없음), 0 · 음수 보폭 처리 결정.
+  - 슬라이스 `==`가 동일성 비교(docs 약속), `Span ==` 본문이 없는 `a` · `b`를 참조해 'Unsupported: &int'로 죽는다(버그). 권고
+    원소별 비교로 바꾸고 `Span ==`을 살린다(깨지는 변경).
+  - `Duration.format()`이 짧은 시간을 `0.000007292s`로 찍는다. 권고 단위 자동 선택(`7.292µs`, Go · Rust), `alarm.cy` · time
+    기준값 영향.
+  - `Array`에 `+=`가 없다(`Slice`는 `+=`, `Array`는 `append`). 권고 alias.
+  - 메서드 `?.` 체이닝(계획됨), 제너레이터 `collect`(다시 걸림: collatz · happy), `max_by_key` · `min_by_key`, 슬라이스
+    `reserve(n)`, span → 슬라이스 변환(`[]str{} + Words[..]`), `json.is_finite`를 `math.is_finite`로 합치기, `var x = expr`
+    오류에 `:=` 힌트, `sort_unstable`(pdqsort)은 필요가 드러나면.
 - 사용자 확인 전: 세션 뒤 입력의 같은 시그니처 메서드를 교체하지 않고 오류로 한 것과 `@deinit` · `@copy` · `@clone` · `@send`
   거절(`project_session_methods.md` 규칙 3 · 5).
 - 다시 걸리면 볼 마찰(결정 대기 아님): 제너레이터를 슬라이스로 모으는 `collect` 류, 슬라이스 `map`, 튜플 분해

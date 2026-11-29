@@ -44,16 +44,17 @@
   `closest_pair.cy`(내장 `sort`를 안정 병합 정렬로, `math.is_finite`), `sorting.cy`(슬라이스 `clone()`, 함수 템플릿 호출 오류
   문구). 다음 범주(Data Structures 등)는 사용자에게 확인한다. `sort(less)`의 안정 정렬 약속은 사용자가 확인했다
   (`project_merge_sort.md`).
-- [ ] Classic Algorithms 예제에서 모은 제안(고치지 않음, 결정 필요는 권고와 함께 묻는다):
-  - 보폭 있는 범위(`sieve` · 병합 정렬의 `while`): 권고 `Range.step_by(k)` 메서드(문법 추가 없음), 0 · 음수 보폭 처리 결정.
-  - 슬라이스 `==`가 동일성 비교(docs 약속), `Span ==` 본문이 없는 `a` · `b`를 참조해 'Unsupported: &int'로 죽는다(버그). 권고
-    원소별 비교로 바꾸고 `Span ==`을 살린다(깨지는 변경).
-  - `Duration.format()`이 짧은 시간을 `0.000007292s`로 찍는다. 권고 단위 자동 선택(`7.292µs`, Go · Rust), `alarm.cy` · time
-    기준값 영향.
-  - `Array`에 `+=`가 없다(`Slice`는 `+=`, `Array`는 `append`). 권고 alias.
-  - 메서드 `?.` 체이닝(계획됨), 제너레이터 `collect`(다시 걸림: collatz · happy), `max_by_key` · `min_by_key`, 슬라이스
-    `reserve(n)`, span → 슬라이스 변환(`[]str{} + Words[..]`), `json.is_finite`를 `math.is_finite`로 합치기, `var x = expr`
-    오류에 `:=` 힌트, `sort_unstable`(pdqsort)은 필요가 드러나면.
+- [x] Classic Algorithms 예제의 제안을 사용자 승인("ok them all")으로 네 서브에이전트가 구현했다(2026-11-29): `Range.step_by`
+  (`project_range_step.md`), `Array +=` · `Slice <<` · `Slice.ensure_cap` · `Span.to_slice`(`project_collection_append_cap.md`),
+  목록 `==`의 원소 비교 · `max` · `min` · `max_by_key` · `min_by_key` · 제너레이터 `collect`(`project_slice_eq.md`),
+  `Duration.format` 단위 자동 · `Duration.round` · `json.is_finite` 제거 · `var` 힌트(`project_duration_format.md`),
+  `?.`(`project_optional_chaining.md`). tars-agent `ad7951f`, cyber.nvim `9b1affc`(문법 sync).
+- [ ] 사용자 확인 전: `?.` 결정(대입 금지, option 아닌 왼쪽은 컴파일 오류, `opt?[i]` 없음, `collatz.cy`가 `MaxOdd` 대신 `?.`)과
+  요청 밖에서 더한 `Duration.round(m)`.
+- [ ] 그 작업에서 나온 남은 것: `Map` · `HashMap`의 `==`가 아직 동일성(항목 비교로 바꿀지 결정), 백틱 메서드 호출
+  ``a.`<`(b)``가 'Expected name. .raw_string_lit' panic(버그), `xs == {}`가 'Expected a target type or at least one element.',
+  `Slice == Span` 섞기 불가, `==` 없는 원소 오류 사슬이 선언 줄을 가리킴, 내려가는 범위의 `step_by`는 `for` 머리에서만,
+  `step_by` 루프가 `while`보다 약 3% 느림, `?.` 뒤 LSP 완성 미확인, `Duration.truncate` 없음.
 - 사용자 확인 전: 세션 뒤 입력의 같은 시그니처 메서드를 교체하지 않고 오류로 한 것과 `@deinit` · `@copy` · `@clone` · `@send`
   거절(`project_session_methods.md` 규칙 3 · 5).
 - 다시 걸리면 볼 마찰(결정 대기 아님): 제너레이터를 슬라이스로 모으는 `collect` 류, 슬라이스 `map`, 튜플 분해

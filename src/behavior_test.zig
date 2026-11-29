@@ -937,6 +937,9 @@ fn test_vars(run: *Runner) void {
     run.case("vars/const_slice_error.cy");
     run.case("vars/const_slice_typed_error.cy");
     run.case("vars/const_part_write_error.cy");
+    run.case("vars/const_ex_borrow_method_error.cy");
+    run.case("vars/const_ex_borrow_arg_error.cy");
+    run.case("vars/const_ex_borrow_part_error.cy");
     run.case("vars/const_number_conv.cy");
     run.case("vars/const_float_to_int_error.cy");
     run.case("vars/local_assign_error.cy");

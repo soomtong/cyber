@@ -2148,6 +2148,7 @@ pub fn sema_ex_borrow_or_type(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !s
         return sema.ExprResult.initCustom(undefined, .sym, c.sema.type_t, .{ .sym = &borrow_t.sym().head });
     }
 
+    try sema_borrow.checkExBorrowConst(c, child, borrow.child);
     if (cstr.assign_to_local and !child.addressable) {
         // try semaInitLocal(c, extended_temp, child, borrow.child);
         // child = try semaLocal(c, extended_temp, node);

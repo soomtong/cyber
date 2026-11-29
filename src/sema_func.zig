@@ -1410,6 +1410,7 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                     const target_child_t = target_t.cast(.ex_borrow).child_t;
                     if (arg.data.receiver.type == target_child_t) {
                         // T -> &>T
+                        try sema_borrow.checkExBorrowConst(c, arg.data.receiver, node);
                         const rec = try sema_move.semaManage(c, arg.data.receiver, node);
                         return sema_borrow.sema_ex_borrow2(c, rec, target_t, node);
                     }

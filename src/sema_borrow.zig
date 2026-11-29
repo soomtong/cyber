@@ -1125,6 +1125,34 @@ fn checkOwnerOutlives(c: *cy.Chunk, var_idx: sema.LocalId, owner: sema.LocalId, 
     }
 }
 
+/// A constant is expanded at each use, so `C.inc()` of a `fn (&&P) inc` and `&&C` would change a temporary copy, like
+/// an assignment to a part of it (`sema_assign.checkConstPart`). `place_n` is the expression that is borrowed. A place
+/// through a pointer that the constant holds (`C.p.*`) is not part of the copy.
+pub fn checkExBorrowConst(c: *cy.Chunk, place: sema.ExprResult, place_n: *ast.Node) !void {
+    var cur = place.ir;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => return,
+            else => break,
+        }
+    }
+    var root = place_n;
+    while (true) {
+        switch (root.type()) {
+            .index_expr => root = root.cast(.index_expr).left,
+            .accessExpr => root = root.cast(.accessExpr).left,
+            else => break,
+        }
+    }
+    if (root.type() != .ident) return;
+    const name = root.cast(.ident).name.slice();
+    const res = try cy.sema_local.lookupIdent(c, name, root);
+    if (res != .static or res.static.type != .const_) return;
+    const part = if (root == place_n) "" else "a part of ";
+    return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`. It is copied at each use; declare it with `global` to change it.", &.{v(part), v(name)}, place_n);
+}
+
 pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
     try sema_access.checkPartialMoveWhole(c, child, "borrow", node);
     const eff_child = try sema_move.semaEnsureAddressable(c, child, node);

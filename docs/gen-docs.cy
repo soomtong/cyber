@@ -537,6 +537,8 @@ fn get_base_type(node ^cy.Node) -> ^cy.Node:
             return get_base_type(n.child)
         case .ex_borrow |n|:
             return get_base_type(n.child)
+        case .ref |n|:
+            return get_base_type(n.child)
         else:
             panic('unsupported %{meta.choice_tag(node.*)}')
 
@@ -584,6 +586,8 @@ fn gen_mods_content(cur_dir str, mods []ModulePair) -> !str:
                     index_entries += {stmt=stmt, name=decl.name.name()}
 
                 case .const_decl |decl|:
+                    if decl.hidden:
+                        continue
                     if decl.parent |parent|:
                         parent = get_base_type(parent)
                         entry_id := type_to_entry.get(parent.name()) ?else:

@@ -8,6 +8,8 @@
   (`CYBER_REPO`로 바꿀 수 있음).
 - 워크플로의 Setup 스크립트는 `git rev-list --count <major>.<minor-1>..HEAD`로 빌드 번호를 센다.
   그 태그(현재 `0.3`)가 origin에 있어야 한다. 로컬에만 있던 `0.2`, `0.3`을 푸시해 두었다.
+  0.5.0(2026-11-29): `0.4` 태그가 없어 master run의 Setup이 실패했다. upstream의 `0.3`처럼 마지막 0.4 릴리스 커밋(`0.4.23`의
+  `090fd62f`)에 annotated `0.4`를 찍어 push했다. 0.5.x 빌드 번호는 거기서 센다. 0.6을 낼 때는 `0.5`를 마지막 0.5.x 커밋에 찍는다.
 - 버전 태그를 push하면 `latest-build.yml`이 릴리스를 만든다. `on.push.tags`가 없으면 태그 push에
   워크플로가 아예 돌지 않는다.
 - 태그 체크아웃에서는 `actions/checkout`이 만든 로컬 태그 때문에 `git fetch --tags`가 거부된다.

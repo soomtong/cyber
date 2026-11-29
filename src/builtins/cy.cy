@@ -294,6 +294,11 @@ fn (&Node) end() -> int:
         -- .exprStmt       => self.cast(.exprStmt).child.end(),
         -- .falseLit       => self.cast(.falseLit).pos + 5,
         case .float_lit |node|: return node.end()
+        case .raw_string_lit |node|: return node.end()
+        case .sq_string_lit |node|: return node.end()
+        case .sq_string_multi_lit |node|: return node.end()
+        case .string_lit |node|: return node.end()
+        case .string_multi_lit |node|: return node.end()
         -- .for_iter_stmt  => {
         --     const stmt = self.cast(.for_iter_stmt);
         --     return stmt.stmts[stmt.stmts.len-1].end();
@@ -562,6 +567,11 @@ fn (&Node) pos() -> int:
         -- .falseLit       => self.cast(.falseLit).pos,
         -- .fixed_array_type => self.cast(.fixed_array_type).pos,
         case .float_lit |node|: return node.pos
+        case .raw_string_lit |node|: return node.pos
+        case .sq_string_lit |node|: return node.pos
+        case .sq_string_multi_lit |node|: return node.pos
+        case .string_lit |node|: return node.pos
+        case .string_multi_lit |node|: return node.pos
         -- .for_iter_stmt  => self.cast(.for_iter_stmt).pos,
         -- .for_range_stmt => self.cast(.for_range_stmt).pos,
         case .func_decl |node|:   return node.pos

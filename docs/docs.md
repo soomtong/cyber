@@ -1234,7 +1234,7 @@ The start, the end, or both can be omitted. A missing start is `0` and a missing
 
 `a[i..=j]` includes the end: it is `a[i..j+1]`. A decreasing range (`..>`, `..>=`) can not be a slice index.
 
-A range outside a slice index or a `for` loop is a `Range{start, end}` value with an exclusive end. `0..=3` is `Range{start=0, end=4}`. A decreasing range is only allowed in a `for` loop.
+A range outside a slice index or a `for` loop is a `Range{start, end}` value with an exclusive end. `0..=3` is `Range{start=0, end=4}`. A decreasing range is only allowed in a `for` loop. `r.step_by(k)` iterates every `k`th value of a `Range` (see [`for` range](#for-range)).
 
 A sub-slice will clone the underlying buffer upon any resize operation such as `append`, `insert`, `remove`, etc.
 Once cloned, the slice will no longer point to the same elements as the original slice:
@@ -1257,14 +1257,15 @@ arr := []int{234}
 -- Append a value in place.
 arr += 123
 
--- Another way to append in place.
+-- Other ways to append in place. `<<` is the same as `+=`, as for `Array`.
 arr.append(123)
+arr << 123
 
 -- Inserting a value at an index in place.
 arr.insert(1, 345)
 
 -- Get the length.
-print(arr.len())  --> 4
+print(arr.len())  --> 5
 
 -- Sort the slice in place. Without a function, `sort` uses `<` of the element type.
 arr.sort(|a, b| a < b)
@@ -1353,6 +1354,22 @@ print(xs)         --> {3, 1, 2}
 A slice that holds its buffer alone resizes in place without copying. A loop of `append` or `+=` takes amortized constant
 time per element, while a loop of `xs = xs + v` copies the slice every time.
 
+`ensure_cap(n)` makes room for `n` elements in all (not `n` more), so appends up to that length do not move the elements
+again. The length and the elements stay as they were. A slice that shares its buffer gets its own copy, as the first
+append would give it. `Array` has the same `ensure_cap(n)` and `cap()`:
+```cy
+var merged []int = {}
+merged.ensure_cap(left.len() + right.len())
+```
+
+`to_slice()` copies the elements of a span into a new slice that can grow, such as the elements of a fixed size array:
+```cy
+const Words = [_]str{'pear', 'fig'}
+words := Words[..].to_slice()
+words += 'kiwi'
+print(words)      --> {'pear', 'fig', 'kiwi'}
+```
+
 #### Changing a global slice in place.
 A global can not be borrowed exclusively: a function could reach the global by its name while it also holds a `&&`
 borrow of it. The in-place methods still work on a global `Slice` or `Array`, on a field of a global, and on the target
@@ -1389,9 +1406,11 @@ An index or a length that is out of range panics. This holds for `Array`, `Slice
 and a negative or too large length (`[]int(n, 0)`, `size_up`) panics with `Invalid allocation length`.
 `str.repeat` panics with `InvalidArgument` when the result would be longer than 4 GiB.
 
-An `Array` changes in place. `pop` removes the last element and returns it, or `none` when the array is empty:
+An `Array` changes in place. `a << v` and `a += v` both append, as for a slice. `pop` removes the last element and
+returns it, or `none` when the array is empty:
 ```cy
-a := Array[str]{'x', 'y'}
+a := Array[str]{'x'}
+a += 'y'
 print(a.pop().?)       --> y
 print(a.len())         --> 1
 ```
@@ -2612,6 +2631,21 @@ To decrement the counter instead, use either `..>` or `..>=`:
 for 100..>=0 |i|:
     print(i)   --> 100, 99, 98, ... , 0
 ```
+
+`step_by(k)` on a range in parentheses moves the counter `k` at a time. It takes each of the forms above, and the range
+gives the direction, so `k` is 1 or more:
+```cy
+for (0..10).step_by(3) |i|:
+    print(i)   --> 0, 3, 6, 9
+
+for (10..>0).step_by(3) |i|:
+    print(i)   --> 10, 7, 4, 1
+```
+A constant step below 1 is the compile error 'Expected a step of 1 or more, found 0.', and a variable step below 1 panics
+with the same message when the loop starts. The counter never passes the end, so `(0..=int.max).step_by(2)` stops at
+`int.max - 1` without an overflow. The parentheses are needed: `for 0..n.step_by(2)` would call `step_by` on `n`, and is a
+parse error that says so. A `Range` value has the same `step_by` (`r := 0..10`, `for r.step_by(4) |i|:`), which returns
+a `RangeStep` iterator. `#for` takes `step_by` too.
 
 ### `for` each.
 The `for` clause can iterate over any type that implements the `Iterable` trait. An Iterable contains an `iterator()` method which returns a value that implements the `Iterator` trait. The for loop continually invokes the iterator's `next()` method until `none` is returned.

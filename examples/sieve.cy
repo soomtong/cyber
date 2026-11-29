@@ -7,11 +7,13 @@
 --   cyber examples/sieve.cy
 --   cyber examples/sieve.cy 30
 --   cyber examples/sieve.cy 10000000
+use math
 use os
 use time
 
 const DefaultN = 100
--- 50 MB of flags, and 5,761,455 primes of 8 bytes each: about 160 MB in all, and a few seconds.
+-- 50 MB of flags, and room for 6.84 million primes of 8 bytes each (5,761,455 are found): about 110 MB in all, and a
+-- few seconds.
 const MaxN = 100_000_000
 -- Up to this many primes are all printed. Past it, only the last few.
 const ShowAll = 100
@@ -28,12 +30,13 @@ fn primes_up_to(n int) -> []int:
     while p * p <= n:
         if !crossed[p / 2]:
             -- The odd multiples p^2, p^2 + 2p, ... are p apart in the flags. The even ones have no flag.
-            i := p * p / 2
-            while i < crossed.len():
+            for (p * p / 2..crossed.len()).step_by(p) |i|:
                 crossed[i] = true
-                i += p
         p += 2
     var primes []int = {2}
+    -- There are fewer than 1.26 n / ln n primes up to n (Rosser and Schoenfeld), so with room for that many
+    -- `primes` never moves its elements on the way.
+    primes.ensure_cap(int(1.26 * float(n) / math.ln(float(n))) + 1)
     for crossed |i, c|:
         if !c:
             primes += 2 * i + 1

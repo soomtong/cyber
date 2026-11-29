@@ -1987,6 +1987,7 @@ fn check_inline_stmts(head: ?*ir.Stmt, count: *InlineCount) bool {
                 const data = stmt.cast(.forRangeStmt);
                 if (!check_inline_expr(data.start, count)) return false;
                 if (!check_inline_expr(data.end, count)) return false;
+                if (data.step) |step| if (!check_inline_expr(step, count)) return false;
                 if (!check_inline_stmts(data.declHead, count)) return false;
                 if (!check_inline_stmts(data.bodyHead, count)) return false;
             },
@@ -3385,6 +3386,13 @@ fn gen_for_range_stmt(c: *Chunk, stmt: *ir.ForRangeStmt, node: *ast.Node) !void 
     const counter = try reserve_reg(c, c.sema.i64_t);
     const cond = try reserve_reg(c, c.sema.bool_t);
     const rangeEnd = try bc.reserve_reg(c, c.sema.i64_t);
+    // `for (a..b).step_by(k)`: the step and the distance left to the end.
+    var step_reg: Reg = undefined;
+    var rest_reg: Reg = undefined;
+    if (stmt.step != null) {
+        step_reg = try reserve_reg(c, c.sema.i64_t);
+        rest_reg = try reserve_reg(c, c.sema.i64_t);
+    }
 
     // Range start.
     const startv = try genExpr(c, stmt.start, Cstr.localOrTemp());
@@ -3392,6 +3400,10 @@ fn gen_for_range_stmt(c: *Chunk, stmt: *ir.ForRangeStmt, node: *ast.Node) !void 
     // Range end.
     const endv = try genExpr(c, stmt.end, Cstr.toTemp(rangeEnd));
     _ = endv;
+
+    if (stmt.step) |step| {
+        _ = try genExpr(c, step, Cstr.toTemp(step_reg));
+    }
 
     // Initialize counter.
     try push_mov(c, counter, startv.reg, 1, node);
@@ -3418,6 +3430,8 @@ fn gen_for_range_stmt(c: *Chunk, stmt: *ir.ForRangeStmt, node: *ast.Node) !void 
 
     // Jump to end if cond is false.
     const exit_jump = try c.pushEmptyJumpNotCond(cond, node);
+    // A step that fits keeps the counter in the range, so the stepped loop jumps back past the comparison.
+    const body_pc = c.buf.ops.items.len;
 
     // Copy counter.
     // TODO: Shouldn't be necessary since the counter will be read-only.
@@ -3440,16 +3454,34 @@ fn gen_for_range_stmt(c: *Chunk, stmt: *ir.ForRangeStmt, node: *ast.Node) !void 
     const cont_pc = c.buf.ops.items.len;
 
     // Update counter.
-    var inc: u16 = undefined;
-    if (stmt.increment) {
-        inc = 1;
+    var step_exit: ?u32 = null;
+    if (stmt.step != null) {
+        // The counter is inside the range here, so the distance to the end does not overflow as unsigned. Stopping
+        // when the step does not fit in it never moves the counter past `int.max` or `int.min`.
+        if (stmt.increment) {
+            try pushInlineBinExpr(c, .sub, GenValue.initTemp(rest_reg), rangeEnd, counter, node);
+        } else {
+            try pushInlineBinExpr(c, .sub, GenValue.initTemp(rest_reg), counter, rangeEnd, node);
+        }
+        const fits: cy.OpCode = if (stmt.end_inclusive) .ule else .ult;
+        try pushInlineBinExpr(c, fits, GenValue.initTemp(cond), step_reg, rest_reg, node);
+        step_exit = try c.pushEmptyJumpNotCond(cond, node);
+        const move: cy.OpCode = if (stmt.increment) .add else .sub;
+        try pushInlineBinExpr(c, move, GenValue.initTemp(counter), counter, step_reg, node);
+        try c.pushJumpBackTo(body_pc, node);
     } else {
-        inc = @bitCast(@as(i16, -1));
+        var inc: u16 = undefined;
+        if (stmt.increment) {
+            inc = 1;
+        } else {
+            inc = @bitCast(@as(i16, -1));
+        }
+        try c.pushCode(.add_i16, &.{ counter, counter, inc}, node);
+        try c.pushJumpBackTo(iter_pc, node);
     }
-    try c.pushCode(.add_i16, &.{ counter, counter, inc}, node);
 
-    try c.pushJumpBackTo(iter_pc, node);
     try c.patchJumpNotCondToCurPc(exit_jump, node);
+    if (step_exit) |jump| try c.patchJumpNotCondToCurPc(jump, node);
 
     c.blockJumpStack.items.len = try c.patchForBlockJumps(jumpStackSave, block_offset, c.buf.ops.items.len, cont_pc, node);
 

@@ -877,6 +877,8 @@ pub const ForRangeStmt = struct {
     each: ?*Node,
     increment: bool,
     end_inclusive: bool,
+    /// `k` of `for (a..b).step_by(k)`, or `null` for a step of 1.
+    step: ?*Node = null,
     stmts: []*Node,
     pos: u32,
 };

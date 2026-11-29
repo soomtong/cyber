@@ -1097,6 +1097,8 @@ pub const Sema = struct {
     destruct_box_fn: ?*cy.Func = null,
     panic_fn: *cy.Func = undefined,
     panic_unwrap_error_fn: *cy.Func = undefined,
+    /// `@range_step`, which checks the step of `for (a..b).step_by(k)`.
+    range_step_sym: *cy.sym.FuncSym = undefined,
     track_main_local_fn: *cy.Func = undefined,
     untrack_main_local_fn: *cy.Func = undefined,
     main_result_fn: *cy.Func = undefined,

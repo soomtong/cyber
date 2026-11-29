@@ -114,6 +114,11 @@ fn test_syntax(run: *Runner) void {
     run.case("control_flow/for_comma_error.cy");
     run.case("control_flow/for_capture_in_error.cy");
     run.case("control_flow/for_range_capture_in_error.cy");
+    run.case("control_flow/for_range_step_zero_error.cy");
+    run.case("control_flow/for_range_step_negative_error.cy");
+    run.case("control_flow/for_range_step_paren_error.cy");
+    run.case("control_flow/for_range_step_panic.cy");
+    run.case("control_flow/range_step_by_panic.cy");
     run.case("syntax/typed_decl_colon_error.cy");
     run.case("syntax/typed_decl_no_var_error.cy");
     run.case("syntax/foreign_decl_let_error.cy");
@@ -844,6 +849,7 @@ fn test_core(run: *Runner) void {
     run.case("core/slice_max_min.cy");
     run.case("core/slice_max_no_less_error.cy");
     run.case("core/slice_max_no_copy_error.cy");
+    run.case("core/append_aliases.cy");
     run.case("core/str_init_struct_error.cy");
     run.case("core/optionals_incompat_value_error.cy");
     run.case("core/optionals_unwrap_panic.cy");
@@ -1120,6 +1126,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("meta/ct_switch_top_level_error.cy");
     run.case("control_flow/for_iter_borrow_mutate_error.cy");
     run.case("control_flow/for_range.cy");
+    run.case("control_flow/for_range_step.cy");
     run.case("control_flow/if_expr.cy");
     run.case("control_flow/if_expr_error.cy");
     run.case("control_flow/if_stmt.cy");

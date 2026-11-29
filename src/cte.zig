@@ -331,9 +331,21 @@ pub fn forRangeStmt(c: *cy.Chunk, node: *ast.ForRangeStmt, cb: *const fn(*cy.Chu
         return c.reportErrorFmt("Expected integer.", &.{}, node.start);
     }
     const end = try cte.evalCheck(c, node.end, start.type);
+    var step: i64 = 1;
+    if (node.step) |step_n| {
+        const step_v = try cte.evalCheck(c, step_n, start.type);
+        step = step_v.value.asInt();
+        if (step < 1) {
+            return c.reportErrorFmt("Expected a step of 1 or more, found {}.", &.{v(step)}, step_n);
+        }
+    }
+    const end_i = end.value.asInt();
     var i = start.value.asInt();
 
-    while (i < end.value.asInt()) {
+    while (if (node.increment)
+        (if (node.end_inclusive) i <= end_i else i < end_i)
+    else
+        (if (node.end_inclusive) i >= end_i else i > end_i)) {
         const local_start = push_ct_block(c);
 
         if (node.each) |each| {
@@ -345,7 +357,11 @@ pub fn forRangeStmt(c: *cy.Chunk, node: *ast.ForRangeStmt, cb: *const fn(*cy.Chu
 
         pop_ct_block(c, local_start);
 
-        i += 1;
+        // Stops before the counter would pass the end, so it never overflows.
+        const rest: u64 = if (node.increment) @bitCast(end_i -% i) else @bitCast(i -% end_i);
+        const step_u: u64 = @intCast(step);
+        if (if (node.end_inclusive) step_u > rest else step_u >= rest) break;
+        i = if (node.increment) i + step else i - step;
     }
 }
 

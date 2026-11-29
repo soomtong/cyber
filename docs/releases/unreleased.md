@@ -25,6 +25,28 @@
 - 예제: `sorting.cy`의 `same` 도우미를 지우고 `run.merged != expected`로, `collatz.cy`는 `path(n).collect()` · `max().?` ·
   `index`로 최댓값과 그 위치를, `happy.cy`는 `happy_numbers().take(FirstCount).collect()`로 바꿨다. 출력은 그대로다.
 
+## 건너뛰는 범위 `step_by`, `Array` `+=` · `Slice` `<<`, `ensure_cap`, `to_slice` (2026-11-29)
+
+호환성: 깨지는 변경은 없다. 전에 오류이던 코드가 컴파일되고, `#for`의 끝 포함 · 내려가는 범위가 바로잡힌다.
+
+- `for (a..b).step_by(k) |i|:`는 카운터를 `k`씩 옮긴다. `..=` · `..>` · `..>=`도 받고 방향은 범위가 정한다:
+  `(10..>0).step_by(3)`은 10, 7, 4, 1. `k`는 1 이상이다. 상수 `k`가 그보다 작으면 컴파일 오류 'Expected a step of 1 or more,
+  found 0.', 변수면 반복을 시작할 때 같은 문구의 panic이다. 카운터는 끝을 넘지 않아 `(0..=int.max).step_by(2)`도 넘침 없이
+  멈춘다. 괄호 없는 `for 0..n.step_by(2)`는 'Write `(a..b).step_by(k)`: the range goes in parentheses.'다. `Range` 값에도
+  `step_by`가 있어(`r.step_by(4)`) `RangeStep` 반복자를 돌려준다. Rust `step_by` · Python `range(a, b, k)` · Nim `countup`과
+  비교한 결정은 `docs/decisions/project_range_step.md`.
+- `#for`가 `..=` · `..>` · `..>=`를 무시하고 언제나 `..`처럼 돌던 결함을 고쳤다(`#for 0..=2`가 0, 1만 돌았다). `step_by`도 받는다.
+- `Array`가 `a += v`(값 · span · `AsSpan`)를, `Slice`가 `xs << v`를 받는다. 둘 다 `append`의 별칭이다. 전에는 `Array`에
+  `+=`, `Slice`에 `<<`가 없어 'Can not find the symbol `<<` for `[]int`.'였다.
+- `Slice.ensure_cap(n)`: 원소 `n`개(더할 개수가 아니라 전체)의 자리를 잡아 그 길이까지 덧붙여도 원소를 다시 옮기지 않는다.
+  `Array.ensure_cap(n)`과 같은 이름 · 뜻이고(`reserve`를 따로 두지 않았다), 둘 다 매뉴얼에 적었다.
+- `Span.to_slice()`: span의 원소를 새 `Slice`로 복사한다(Rust `to_vec`). `Words[..].to_slice()`가 `[]str{} + Words[..]`를
+  대신한다. 결정은 `docs/decisions/project_collection_append_cap.md`.
+- 예제: `sieve.cy`의 지우기 반복이 `for (p * p / 2..crossed.len()).step_by(p) |i|:` 한 줄이 되고, 소수 개수의 위 한계
+  1.26 n / ln n(Rosser · Schoenfeld)로 `primes.ensure_cap`을 불러 10^8에서 최대 메모리가 약 154 MB에서 113 MB로 줄었다.
+  `sorting.cy`는 `merged.ensure_cap(xs.len())`과 `Words[..].to_slice()`를 쓴다. 두 예제의 출력은 그대로다. core 병합 정렬
+  (`sort_order`)의 구간 반복도 `step_by`로 썼다.
+
 ## 결정 문서 점검에서 나온 수정 (2026-11-29)
 
 `docs/decisions/`의 결정 기록을 코드와 대조하다 찾은 결함이다. 앞의 셋은 전에는 컴파일이 됐거나 컴파일러가 죽던 코드가 컴파일 오류가 되고, 나머지는 오류이던 코드가 컴파일되거나 출력 · 오류 문구가 바로잡힌다.

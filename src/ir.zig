@@ -430,6 +430,8 @@ pub const ForRangeStmt = extern struct {
     base: Stmt = undefined,
     start: *Expr,
     end: *Expr,
+    /// The step of `for (a..b).step_by(k)`, at least 1, or `null` for 1.
+    step: ?*Expr,
     has_each_local: bool,
     eachLocal: u8,
     increment: bool,

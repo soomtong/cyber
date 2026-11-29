@@ -586,6 +586,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 return c.reportError("Expected integer type.", stmt.start);
             }
             const range_end = try c.semaExprCstr(stmt.end, range_start.type);
+            const range_step = if (stmt.step) |step| try semaRangeStep(c, step, range_start.type) else null;
 
             const loop_idx = try sema_local.pushBlock(c, node);
             beginLoopBlock(c, wrap);
@@ -612,6 +613,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 .eachLocal = eachLocal orelse undefined,
                 .start = range_start.ir,
                 .end = range_end.ir,
+                .step = range_step,
                 .bodyHead = stmtBlock.first,
                 .increment = stmt.increment,
                 .end_inclusive = stmt.end_inclusive,
@@ -822,6 +824,21 @@ pub fn semaBreakTo(c: *cy.Chunk, block_idx: usize, node: *ast.Node) !void {
 
 /// Begins the block that wraps a loop statement. A `break` that leaves the loop after it moved outer locals jumps
 /// to the end of this block, past the destructors that `popLoopWrap` puts after the loop for the other ways out.
+/// `k` of `for (a..b).step_by(k)`. A constant below 1 is a compile error. Any other value goes through
+/// `@range_step`, which panics when it is below 1, once before the loop.
+fn semaRangeStep(c: *cy.Chunk, node: *ast.Node, range_t: *cy.Type) !*ir.Expr {
+    const step = try c.semaExprCstr(node, range_t);
+    if (step.ir.code == .const64) {
+        const k: i64 = @bitCast(step.ir.cast(.const64).val);
+        if (k < 1) {
+            return c.reportErrorFmt("Expected a step of 1 or more, found {}.", &.{v(k)}, node);
+        }
+        return step.ir;
+    }
+    const call = try cy.sema_call.semaCallFuncSym1(c, c.sema.range_step_sym, node, step, node);
+    return call.ir;
+}
+
 fn pushLoopWrap(c: *cy.Chunk, node: *ast.Node) !usize {
     const idx = try sema_local.pushBlock(c, node);
     c.block().move_branch = .plain;

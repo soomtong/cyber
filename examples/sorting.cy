@@ -34,6 +34,7 @@ fn merge_sort(xs []%T, less Func[fn(T, T) -> bool], steps &&Steps) -> []T:
     left := merge_sort(xs[..mid], less, steps)
     right := merge_sort(xs[mid..], less, steps)
     var merged []T = {}
+    merged.ensure_cap(xs.len())
     i, j := 0, 0
     while i < left.len() and j < right.len():
         steps.comparisons += 1
@@ -163,7 +164,7 @@ fn main():
     show(&sort_both(xs, less_int), sorted_ints(xs), 'the built-in sort')
     print('')
 
-    words := []str{} + Words[..]
+    words := Words[..].to_slice()
     by_length := words.clone()
     by_length.sort_by_key(|w| w.len())
     print('Words to sort by length: %{words.join(' ')}')

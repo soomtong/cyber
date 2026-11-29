@@ -2781,6 +2781,26 @@ pub const Parser = struct {
         }
     }
 
+    /// `(a..b).step_by(k)` in a `for` header: a `for` range with a step.
+    fn steppedRange(expr: *ast.Node) ?struct { range: *ast.Range, step: *ast.Node } {
+        if (!isStepByCall(expr)) return null;
+        const call = expr.cast(.callExpr);
+        const left = call.callee.cast(.accessExpr).left;
+        if (left.type() != .group) return null;
+        const child = left.cast(.group).child;
+        if (child.type() != .range) return null;
+        return .{ .range = child.cast(.range), .step = call.args.ptr[0] };
+    }
+
+    /// `x.step_by(k)` with one positional argument.
+    fn isStepByCall(expr: *ast.Node) bool {
+        if (expr.type() != .callExpr) return false;
+        const call = expr.cast(.callExpr);
+        if (call.callee.type() != .accessExpr or call.args.len != 1 or call.hasNamedArg) return false;
+        const name = call.callee.cast(.accessExpr).right.nameOrNull() orelse return false;
+        return std.mem.eql(u8, name, "step_by");
+    }
+
     fn parseForStatement(self: *Parser, comptime ct: bool) !*ast.Node {
         const start = self.next_pos;
         // Assumes first token is the `for` keyword.
@@ -2794,8 +2814,20 @@ pub const Parser = struct {
             return self.reportError("Expected condition expression.", &.{});
         };
 
+        var range_step: ?*ast.Node = null;
+        var range_node: ?*ast.Range = null;
         if (expr.type() == .range) {
-            const range = expr.cast(.range);
+            range_node = expr.cast(.range);
+        } else if (steppedRange(expr)) |stepped| {
+            range_node = stepped.range;
+            range_step = stepped.step;
+        }
+        if (range_node) |range| {
+            if (range.end) |end| {
+                if (isStepByCall(end)) {
+                    return self.reportErrorAtSrc("Write `(a..b).step_by(k)`: the range goes in parentheses.", &.{}, end.pos());
+                }
+            }
             if (range.end == null) {
                 return self.reportError("Expected right range expression.", &.{});
             }
@@ -2847,6 +2879,7 @@ pub const Parser = struct {
                 .end = range.end.?,
                 .end_inclusive = range.end_inclusive,
                 .increment = range.inc,
+                .step = range_step,
                 .each = each,
                 .pos = self.tokenPos(start),
             });

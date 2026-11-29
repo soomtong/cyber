@@ -1563,6 +1563,18 @@ fn (&&Slice[]) `+=`(slice [&]T):
 fn (&&Slice[]) `+=`(arr AsSpan[T]):
     Self.append[2](self, arr)
 
+--| Alias for `append`, as for `Array`: `xs << v` appends in place.
+fn (&&Slice[]) `<<`(val T):
+    Self.append[0](self, val)
+
+--| Alias for `append`, as for `Array`: `xs << v` appends in place.
+fn (&&Slice[]) `<<`(slice [&]T):
+    Self.append[1](self, slice)
+
+--| Alias for `append`, as for `Array`: `xs << v` appends in place.
+fn (&&Slice[]) `<<`(arr AsSpan[T]):
+    Self.append[2](self, arr)
+
 --| Appends a value to the end of the `Slice` in place.
 fn (&&Slice[]) append(val T):
     self.reserve_own(self._len + 1)
@@ -1693,6 +1705,12 @@ fn (&Slice[]) clone_copy(new_cap int) -> Self:
         _len = self._len,
         header = new_cap,
     }
+
+--| Makes room for at least `new_cap` elements, so appends up to that length do not move the elements again.
+--| Like `Array.ensure_cap`, `new_cap` is the whole length, not the number of elements to add. A `Slice` that shares
+--| its buffer gets a copy that it holds alone. The length and the elements do not change.
+fn (&&Slice[]) ensure_cap(new_cap int):
+    self.reserve_own(new_cap)
 
 -- fn (&&Slice[]) ensure_unused_cap(unused int):
 --     cap := self.cap()
@@ -1956,6 +1974,14 @@ fn (&Span[]) `==`(o &Self) -> bool:
             return false
     return true
 
+--| A new `Slice` with a copy of the elements, as Rust's `to_vec`. `Words[..].to_slice()` turns a fixed size
+--| array into a `Slice` that can grow.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) to_slice() -> []T:
+    res := []T{}
+    res.append(self.*)
+    return res
+
 fn (&Span[]) contains(needle T) -> bool:
     return self.index(needle) != none
 
@@ -2139,8 +2165,7 @@ fn (&Span[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
     for 0..n |i|:
         order[i] = i
     run := 16
-    start := 0
-    while start < n:
+    for (0..n).step_by(run) |start|:
         end := if (start + run < n) start + run else n
         for start+1..end |i|:
             cur := order[i]
@@ -2149,12 +2174,10 @@ fn (&Span[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
                 order[j+1] = order[j]
                 j -= 1
             order[j+1] = cur
-        start = end
     other := []int(n, 0)
     width := run
     while width < n:
-        lo := 0
-        while lo < n:
+        for (0..n).step_by(2 * width) |lo|:
             mid := if (lo + width < n) lo + width else n
             hi := if (mid + width < n) mid + width else n
             i, j := lo, mid
@@ -2166,7 +2189,6 @@ fn (&Span[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
                 else:
                     other[k] = order[j]
                     j += 1
-            lo = hi
         merged := other
         other = order
         order = merged
@@ -2474,6 +2496,23 @@ fn (&&Array[]) `<<`(span [&]T):
 --| Alias for `append`.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) `<<`(arr AsSpan[T]):
+    Self.append[2](self, move arr)
+
+--| Alias for `append`, as for `Slice`: `xs += v` appends in place.
+fn (&&Array[]) `+=`(val T):
+    #if type.is_copyable(T):
+        Self.append[0](self, move val)
+    #else:
+        Self.append(self, move val)
+
+--| Alias for `append`, as for `Slice`: `xs += v` appends in place.
+#[cond=type.is_copyable(T)]
+fn (&&Array[]) `+=`(span [&]T):
+    Self.append[1](self, span)
+
+--| Alias for `append`, as for `Slice`: `xs += v` appends in place.
+#[cond=type.is_copyable(T)]
+fn (&&Array[]) `+=`(arr AsSpan[T]):
     Self.append[2](self, move arr)
 
 --| Appends a value to the end of the array.
@@ -5154,6 +5193,39 @@ fn (Ptr[]) `<`(right Self) -> bool:
 type Range:
     start int
     end   int
+
+--| Returns every `k`th value of the range: `start`, `start + k`, `start + 2*k` and so on while below `end`.
+--| `k` below 1 panics. In a `for` header, `(a..b).step_by(k)` also takes `..=`, `..>` and `..>=`, and a constant
+--| `k` below 1 is a compile error there.
+--| ```cy
+--| for (0..10).step_by(3) |i|:
+--|     print(i)    --> 0, 3, 6, 9
+--| ```
+fn (Range) step_by(k int) -> RangeStep:
+    return {start=self.start, end=self.end, step=@range_step(k)}
+
+--| The values of a `Range` `step` apart, from `Range.step_by`.
+type RangeStep:
+    start int
+    end   int
+    step  int
+
+fn (&RangeStep) iterator() -> int:
+    return self.start
+
+fn (&RangeStep) next(idx &int) -> ?int:
+    i := idx.*
+    if i >= self.end:
+        return none
+    -- Past `int.max` is past the end too.
+    idx.* = i.checked_add(self.step) ?else self.end
+    return i
+
+-- The step of `Range.step_by` and of `for (a..b).step_by(k)`.
+fn @range_step(k %T) -> T:
+    if k < 1:
+        panic('Expected a step of 1 or more, found %{k}.')
+    return k
 
 #[bind]
 type TccState:

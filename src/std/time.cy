@@ -158,7 +158,10 @@ type IsoWeek:
     return q
 
 -fn floor_mod(a int, b int) -> int:
-    return a - floor_div(a, b) * b
+    r := a % b
+    if r != 0 and (r < 0) != (b < 0):
+        return r + b
+    return r
 
 -fn abs_int(a int) -> int:
     if a < 0:
@@ -1587,8 +1590,8 @@ fn parse_duration(s str, diag &&Diag) -> !Duration:
     places int
 
 -const DurUnits = [7]DurUnit{
-    {name='h', nanos=3600000000000, secs=3600, places=11},
-    {name='m', nanos=60000000000, secs=60, places=10},
+    {name='h', nanos=3600000000000, secs=3600, places=13},
+    {name='m', nanos=60000000000, secs=60, places=11},
     {name='s', nanos=1000000000, secs=1, places=9},
     {name='ms', nanos=1000000, secs=0, places=6},
     {name='us', nanos=1000, secs=0, places=3},
@@ -1641,13 +1644,24 @@ fn parse_duration(s str, diag &&Diag) -> !Duration:
             per_sec := NsPerSec / unit.nanos
             sec += whole / per_sec
             nsec += whole % per_sec * unit.nanos
-        frac, scale := 0, 1
+        frac, digits := 0, 0
         for frac_start..frac_end |i|:
-            if i - frac_start == unit.places:
+            if digits == unit.places:
                 break
             frac = frac * 10 + int(self.src[i] - '0')
-            scale *= 10
-        ns := frac * (unit.nanos / scale)
+            digits += 1
+        -- `frac * nanos / 10^digits` with the powers of ten cancelled first, so the product stays in range.
+        m, e := unit.nanos, 0
+        while m % 10 == 0:
+            m /= 10
+            e += 1
+        ns := frac * m
+        while e > digits:
+            ns *= 10
+            digits += 1
+        while digits > e:
+            ns /= 10
+            digits -= 1
         sec += ns / NsPerSec + (nsec + ns % NsPerSec) / NsPerSec
         nsec = (nsec + ns % NsPerSec) % NsPerSec
         if sec > MaxDurSec or (sec == MaxDurSec and nsec > 0):

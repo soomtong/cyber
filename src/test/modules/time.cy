@@ -575,8 +575,23 @@ t.eq('5s', dur_str('5.s'))
 t.eq('1h30m', dur_str('1.h30m'))
 t.eq('1.000000001s', dur_str('1.0000000019s'))
 t.eq('0s', dur_str('0.5ns'))
+t.eq('0.000000003s', dur_str('0.000000000001h'))
+t.eq('1h59m59.999999996s', dur_str('1.999999999999h'))
+t.eq('59.999999999s', dur_str('0.99999999999m'))
+t.eq('-1h15m', dur_str('-1.25h'))
 t.eq('87649416h', dur_str('87649416h'))
 t.eq('-87649416h', dur_str('-87649416h'))
+-- The extremes of nanoseconds do not overflow.
+lo := time.unix(0, int.min)!
+t.eq(-9223372037, lo.unix())
+t.eq(145224192, lo.subsec_nanos())
+hi := time.unix(0, int.max)!
+t.eq(9223372036, hi.unix())
+t.eq(854775807, hi.subsec_nanos())
+t.eq(-9223372036, time.nanos(int.min).secs())
+t.eq(-854775808, time.nanos(int.min).subsec_nanos())
+t.eq(9223372036, time.nanos(int.max).secs())
+t.eq(854775807, time.nanos(int.max).subsec_nanos())
 t.eq(time.minutes(90), time.parse_duration('1h30m')!)
 for {time.seconds(0), time.nanos(1), time.millis(-1500), time.hours(25) + time.nanos(999999999), -time.days(3)} |dur|:
     t.eq(dur, time.parse_duration(dur.format())!)

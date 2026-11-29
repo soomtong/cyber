@@ -3,6 +3,7 @@ const cy = @import("cyber.zig");
 const bt = cy.types.BuiltinTypes;
 const sema = cy.sema;
 const sema_access = cy.sema_access;
+const sema_assign = cy.sema_assign;
 const sema_call = cy.sema_call;
 const sema_expr = cy.sema_expr;
 const sema_lit = cy.sema_lit;
@@ -529,19 +530,6 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
     }
 }
 
-/// A literal: its value does not depend on the variables that a `multi_stmt` stores to. The same as
-/// `sema_assign.isLiteralOperand`.
-fn isMultiLiteral(node: *ast.Node) bool {
-    return switch (node.type()) {
-        .binLit, .decLit, .hexLit, .octLit, .floatLit, .trueLit, .falseLit, .noneLit, .void_lit,
-        .string_lit, .raw_string_lit, .sq_string_lit, .string_multi_lit, .raw_string_multi_lit, .sq_string_multi_lit,
-        .dot_lit, .error_lit => true,
-        .group => isMultiLiteral(node.cast(.group).child),
-        .unary_expr => isMultiLiteral(node.cast(.unary_expr).child),
-        else => false,
-    };
-}
-
 /// `a, b = b, a + b` and `a, b := 0, 1`, like `sema_assign.semaMultiStmt`: every right side that is not a literal is
 /// evaluated, from left to right, before the first store. A literal is evaluated at its store, so that it takes the
 /// type of its target.
@@ -554,7 +542,7 @@ fn evalMultiStmt(c: *cy.Chunk, multi: *ast.MultiStmt) !void {
     };
     for (multi.stmts, 0..) |stmt, i| {
         const right = if (multi.decl) stmt.cast(.var_decl).right else stmt.cast(.assign_stmt).right;
-        if (isMultiLiteral(right)) continue;
+        if (sema_assign.isLiteralOperand(right)) continue;
         vals[i] = try cte.eval(c, right);
     }
     for (multi.stmts, 0..) |stmt, i| {

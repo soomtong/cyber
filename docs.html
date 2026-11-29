@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.4.23-dev 1216-d1bb6b1</div>
+    <div class="sub-title">v0.5.0-dev 38-8d6a6e8</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1314,6 +1314,24 @@ const lib = switch meta.system():
     case .macos => 'mylib.dylib'
     else => meta.unsupported()
 </code></pre>
+<p>A constant can be a struct or a fixed array, also one that holds strings. It is copied at each use, so a copy is a value of its own, and writing to an element or a field of the constant itself is a compile error:</p>
+<pre><code class="language-cy">type Field:
+    name str
+    max  float
+
+const Fields = [2]Field{
+    {name='Width', max=10.0},
+    {name='Price', max=100.0},
+}
+
+for Fields |f|:
+    print(f.name)
+Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields`. ...
+</code></pre>
+<p>A slice cannot be a constant: its copies share one buffer until it grows, so a change through one copy would show in the others. The error suggests the fixed array of the same length, and the language server offers that edit. Use <code>global</code> for a list that changes:</p>
+<pre><code class="language-cy">const names = []str{'a', 'b'}
+--> error: A slice cannot be a constant: its copies share one buffer. Use a fixed array `[2]str`, ...
+</code></pre>
 <a href="#syntax">^topic</a>
 <h2 id="reserved-identifiers">Reserved identifiers. <a href="#reserved-identifiers">#</a></h2>
 <a href="#syntax">^topic</a>
@@ -1352,7 +1370,7 @@ const lib = switch meta.system():
 <p>The following operators are supported.
 They are ordered from highest to lowest precedence.
 All infix operators have left-to-right associativity and all prefix operators have the same precedence and right-to-left associativity, except <code>not</code>, which has its own row.</p>
-<table><thead><tr><th>Operator</th><th>Kind</th><th>Description</th></tr></thead><tbody><tr><td><code>()</code></td><td>special</td><td>Grouping.</td></tr><tr><td><code>.</code></td><td>infix</td><td>Accessor.</td></tr><tr><td><code>[]</code></td><td>special</td><td>Indexing.</td></tr><tr><td><code>as</code></td><td>prefix</td><td>Type casting.</td></tr><tr><td><code>!</code></td><td>prefix</td><td>Logic not.</td></tr><tr><td><code>~</code></td><td>prefix</td><td>Bitwise not.</td></tr><tr><td><code>^</code></td><td>prefix</td><td>Lift.</td></tr><tr><td><code>&</code></td><td>prefix</td><td>Borrow.</td></tr><tr><td><code>*</code></td><td>prefix</td><td>Address of.</td></tr><tr><td><code><<</code> <code>>></code></td><td>infix</td><td>Bitwise left shift, right shift.</td></tr><tr><td><code>&&</code></td><td>infix</td><td>Bitwise and.</td></tr><tr><td><code>||</code> <code>~</code></td><td>infix</td><td>Bitwise or, exclusive or.</td></tr><tr><td><code>**</code></td><td>infix</td><td>Power or repeat.</td></tr><tr><td><code>/</code> <code>%</code> <code>*</code></td><td>infix</td><td>Division, modulus, multiplication.</td></tr><tr><td><code>+</code> <code>-</code></td><td>infix</td><td>Addition, subtraction.</td></tr><tr><td><code>></code> <code>>=</code><br/><code><</code> <code><=</code></br><code>!=</code> <code>==</code></td><td>infix</td><td>Greater, greater or equal, less, less or equal, not equals, equals.</td></tr><tr><td><code>not</code></td><td>prefix</td><td>Logical not.</td></tr><tr><td><code>and</code></td><td>infix</td><td>Logical and.</td></tr><tr><td><code>or</code></td><td>infix</td><td>Logical or.</td></tr><tr><td><code>..</code></td><td>infix</td><td>Range.</td></tr><tr><td><code>?else</code> <code>!else</code></td><td>infix</td><td>Default value for an optional or a result. The right side takes the rest of the expression, so <code>opt ?else '' == 'x'</code> compares the default. Write <code>(opt ?else '') == 'x'</code>.</td></tr></tbody></table><a href="#syntax">^topic</a>
+<table><thead><tr><th>Operator</th><th>Kind</th><th>Description</th></tr></thead><tbody><tr><td><code>()</code></td><td>special</td><td>Grouping.</td></tr><tr><td><code>.</code></td><td>infix</td><td>Accessor.</td></tr><tr><td><code>[]</code></td><td>special</td><td>Indexing.</td></tr><tr><td><code>as</code></td><td>prefix</td><td>Type casting.</td></tr><tr><td><code>!</code></td><td>prefix</td><td>Logic not.</td></tr><tr><td><code>~</code></td><td>prefix</td><td>Bitwise not.</td></tr><tr><td><code>^</code></td><td>prefix</td><td>Lift.</td></tr><tr><td><code>&</code></td><td>prefix</td><td>Borrow.</td></tr><tr><td><code>*</code></td><td>prefix</td><td>Address of.</td></tr><tr><td><code><<</code> <code>>></code></td><td>infix</td><td>Bitwise left shift, right shift.</td></tr><tr><td><code>&&</code></td><td>infix</td><td>Bitwise and.</td></tr><tr><td><code>||</code> <code>~</code></td><td>infix</td><td>Bitwise or, exclusive or.</td></tr><tr><td><code>**</code></td><td>infix</td><td>Power or repeat.</td></tr><tr><td><code>/</code> <code>%</code> <code>*</code></td><td>infix</td><td>Division, modulus, multiplication.</td></tr><tr><td><code>+</code> <code>-</code></td><td>infix</td><td>Addition, subtraction.</td></tr><tr><td><code>></code> <code>>=</code><br/><code><</code> <code><=</code></br><code>!=</code> <code>==</code></td><td>infix</td><td>Greater, greater or equal, less, less or equal, not equals, equals.</td></tr><tr><td><code>not</code></td><td>prefix</td><td>Logical not.</td></tr><tr><td><code>and</code></td><td>infix</td><td>Logical and.</td></tr><tr><td><code>or</code></td><td>infix</td><td>Logical or.</td></tr><tr><td><code>..</code></td><td>infix</td><td>Range.</td></tr><tr><td><code>?else</code> <code>!else</code></td><td>infix</td><td>Default value for an optional or a result. The right side takes the rest of the expression, so <code>opt ?else '' == 'x'</code> compares the default. Write <code>(opt ?else '') == 'x'</code>. <code>!else</code> is written without a space: <code>f()! else</code> unwraps with <code>!</code>, and the <code>else</code> belongs to an <code>if</code> expression (<code>if (c) f()! else 0</code>).</td></tr></tbody></table><a href="#syntax">^topic</a>
 <h3 id="arithmetic-operators">Arithmetic operators. <a href="#arithmetic-operators">#</a></h3>
 <p>The following arithmetic operators are supported for <a href="#numbers" title="">numeric data types</a>.
 Some types such as <code>math.Vec</code> and <code>math.Mat</code> also overload these operators.</p>
@@ -1497,6 +1515,7 @@ a << b
 <li><a href="#slices" title="">Slices.</a><ul>
 <li><a href="#sub-slices" title="">Sub-slices.</a></li>
 <li><a href="#slice-operations" title="">Slice operations.</a></li>
+<li><a href="#passing-a-slice-to-a-function" title="">Passing a slice to a function.</a></li>
 </ul>
 </li>
 <li><a href="#maps" title="">Maps.</a><ul>
@@ -1571,6 +1590,11 @@ b := int(a)
 <code>error.InvalidCharacter</code> or <code>error.Overflow</code>:</p>
 <pre><code class="language-cy">n := int.parse('42') !else 0
 </code></pre>
+<p><code>int.parse(s, format)</code> reads the digits in the base of a <code>NumberFormat</code> (<code>.bin</code>, <code>.oct</code>, <code>.dec</code>, <code>.hex</code>), with an optional <code>-</code> or <code>+</code> in front. Hex digits can be in either case. A prefix like <code>0b</code> and digit separators are not digits, so it reads back what <code>fmt(format)</code> writes. <code>.ch</code> panics:</p>
+<pre><code class="language-cy">print(int.parse('1011', .bin)!)     --> 11
+print(int.parse('-ff', .hex)!)      --> -255
+print(int.parse('0b11', .bin) !else -1)  --> -1
+</code></pre>
 <p>Integer types can perform <a href="#arithmetic-operators" title="">arithmetic</a>, <a href="#bitwise-operators" title="">bitwise</a>, and <a href="#comparison-operators" title="">comparison</a> operations.</p>
 <a href="#basic-types">^topic</a>
 <h4 id="integer-overflow">Integer overflow. <a href="#integer-overflow">#</a></h4>
@@ -1580,7 +1604,8 @@ print(n + 1)           --> panic: Integer overflow.
 print(i8(100) + i8(28)) --> panic: Integer overflow.
 const k = int.max + 1  -- error: Integer overflow.
 </code></pre>
-<p>When a result may not fit, ask for it with <code>checked_add</code>, <code>checked_sub</code> and <code>checked_mul</code>, which return <code>none</code> instead. Where wrapping is the intent, as in a hash, a checksum or a random number generator, write <code>wrapping_add</code>, <code>wrapping_sub</code> and <code>wrapping_mul</code>:</p>
+<p>Converting a float to an integer with <code>int(x)</code> cuts off the fraction (<code>int(-2.9)</code> is <code>-2</code>). NaN or a float outside of the range of <code>int</code> panics with 'The float is NaN or out of the range of <code>int</code>.' instead of giving some value, and in a constant it is a compile error. <code>float(n)</code> and <code>int(x)</code> also work in a constant: <code>const max = float(MaxYears)</code>.
+When a result may not fit, ask for it with <code>checked_add</code>, <code>checked_sub</code> and <code>checked_mul</code>, which return <code>none</code> instead. Where wrapping is the intent, as in a hash, a checksum or a random number generator, write <code>wrapping_add</code>, <code>wrapping_sub</code> and <code>wrapping_mul</code>:</p>
 <pre><code class="language-cy">-- The nth Fibonacci number, or `none` when it does not fit in an `int` (from `fib(93)` on).
 fn fib(n int) -> ?int:
     a, b := 1, 0
@@ -1591,6 +1616,7 @@ fn fib(n int) -> ?int:
 print(int.max.wrapping_add(1) == int.min)  --> true
 </code></pre>
 <p>The raw integer types (<code>byte</code>, <code>r16</code>, <code>r32</code>, <code>r64</code>) hold bits for masks and memory: their arithmetic wraps at their width. Shifts and bitwise operators never overflow.</p>
+<p>One raw type converts to another by its call: a wider type zero-extends (<code>r64(byte(200))</code>), and a narrower one keeps the value when it fits and panics with 'Lossy conversion to <code>byte</code>.' when it does not (<code>byte(r32(0x100))</code>).</p>
 <a href="#basic-types">^topic</a>
 <h3 id="floats">Floats. <a href="#floats">#</a></h3>
 <p><code>float</code> (an alias for <code>f64</code>) is the default floating point type. It's encoded as 64-bit IEEE 754.</p>
@@ -1666,6 +1692,7 @@ line %{title}
 """
 </code></pre>
 <p>A single line literal can not contain a line break. Write <code>\n</code> for one, or use a multi-line literal.</p>
+<p>A string constant (<code>const Help = """..."""</code>) takes any of these literals and reads the escape sequences as a runtime string does.</p>
 <p>A string literal can hold at most 65535 bytes. Each literal piece of an interpolated string counts on its own. A longer literal is a compile error; split the text into several literals and join them at runtime.</p>
 <a href="#basic-types">^topic</a>
 <h3 id="escape-sequences">Escape sequences. <a href="#escape-sequences">#</a></h3>
@@ -1688,11 +1715,21 @@ if str.is_utf8(data.span()):
 <h3 id="string-indexing">String indexing. <a href="#string-indexing">#</a></h3>
 <p>The index operator returns the <code>byte</code> from a given index:</p>
 <pre><code class="language-cy">a := 'abcxyz'
-print(a[1])         --> 0x62
+print(a[1])         --> b
 print(a[1] == 'b')  --> true
+print(a[1].fmt())   --> 0x62
 </code></pre>
+<p><code>str(b)</code> (and so <code>print</code> and interpolation) turns a <code>byte</code> into the rune with the same value, like Go's <code>string(rune(b))</code>: ASCII stays one byte, and <code>0x80</code> to <code>0xff</code> become U+0080 to U+00FF (two bytes in UTF-8). <code>b.fmt()</code> gives the hex digits and <code>b.fmt(.dec)</code> the number.</p>
 <p>Since indexing operates at the byte level, it should not be relied upon for iterating runes or rune indexing.
 However, if the string is known to only contain ASCII runes (each rune occupies one byte), indexing will return the expected rune.</p>
+<p><code>for</code> over a string gives its bytes, so a letter of several bytes comes in pieces (<code>é</code> is <code>0xc3</code>, <code>0xa9</code>). <code>str.runes</code> gives the runes (<code>r32</code>), decoded from UTF-8. A byte that does not start a valid sequence gives the replacement rune <code>0xfffd</code>, and the next rune starts after it. <code>str.init_rune(r)</code> turns a rune back into text:</p>
+<pre><code class="language-cy">for 'añ🐶'.runes() |r|:
+    print(str.init_rune(r))    --> a, ñ, 🐶
+
+for '7x'.runes() |r|:
+    if r >= '0' and r <= '9':
+        print(int(r - '0'))    --> 7
+</code></pre>
 <p><code>str.rune_at</code> returns the rune from a given byte index:</p>
 <pre><code class="language-cy">a := '🐶abcxyz'
 print(a.rune_at(0)) --> 0x1f436
@@ -1758,6 +1795,21 @@ print([]str{'a', 'b'})              --> {'a', 'b'}
 print('%{[]Point{Point{x=1, y=2}}}') --> {Point{x=1, y=2}}
 </code></pre>
 <p>A reference prints its type name (<code>^Point</code>) and a <code>Ptr</code> prints its address.</p>
+<p>A type that implements the <code>Display</code> trait gives its own text in place of the record form. <code>str(x)</code>, <code>print</code>, <code>%{}</code> and <code>join</code> call its <code>text()</code> method, also for the value in a record, an option, a slice, a reference (<code>^Point</code>), a borrow and a <code>Dyn[Display]</code>. The type declares <code>with Display</code>; a <code>text()</code> method alone does not change the text. The REPL still shows the fields:</p>
+<pre><code class="language-cy">type Frac:
+    with Display
+    num int
+    den int
+
+fn (&Frac) text() -> str:
+    return '%{self.num}/%{self.den}'
+
+half := Frac{num=1, den=2}
+print(half)                         --> 1/2
+print('%{half} cup')                --> 1/2 cup
+print([]Frac{half, {num=3, den=4}}) --> {1/2, 3/4}
+print(str(^Frac{num=1, den=3}))     --> 1/3
+</code></pre>
 <p><code>Map</code> and <code>Array</code> can not be passed by value, so pass a borrow. A borrowed <code>Map</code> renders its entries, a borrowed <code>Array</code> or <code>ArrayStore</code> its elements, and any other borrow the value it borrows:</p>
 <pre><code class="language-cy">m := Map[str, int]{a=1}
 a := Array[int]{1, 2}
@@ -1789,6 +1841,22 @@ dump(&m)
 <p>Values that can be formatted into a string typically have a <code>fmt</code> method:</p>
 <pre><code class="language-cy">x := 123
 print(x.fmt(.hex))  --> 7b
+</code></pre>
+<p>A negative integer is a <code>-</code> and the digits of its magnitude in every base, at every width: <code>(-5).fmt(.bin)</code> is <code>-101</code>, also for an <code>i8</code>. <code>ufmt</code> writes the two's complement bits as an unsigned number: <code>(-5).ufmt(.hex)</code> is <code>0xfffffffffffffffb</code>.</p>
+<p>An integer also takes a <code>NumberFormatConfig</code> with a minimum <code>width</code>, the <code>pad</code> rune and a digit separator <code>sep</code>. The separator goes between groups of 3 digits in decimal and 4 in the other bases. The width counts the separators and the sign, and a <code>0</code> pad goes after the sign:</p>
+<pre><code class="language-cy">print(1234567.fmt(.dec, {sep=','}))         --> 1,234,567
+print(0xdeadbeef.fmt(.hex, {sep='_'}))      --> dead_beef
+print((-42).fmt(.dec, {pad='0', width=6}))  --> -00042
+</code></pre>
+<p>A float takes a <code>FloatFormatConfig</code>, which adds <code>places</code>, the number of digits after the point. It rounds the digits that <code>print</code> shows, half away from zero, so <code>2.675</code> gives <code>2.68</code> (Python and C round the binary value and give <code>2.67</code>). Without <code>places</code>, the digits are those of <code>fmt()</code>. The separator groups only the digits before the point:</p>
+<pre><code class="language-cy">print(1234.5.fmt({places=2, sep=','}))      --> 1,234.50
+print(2.675.fmt({places=2}))                --> 2.68
+print(4.5.fmt({places=2, width=8}))         -->     4.50
+</code></pre>
+<p><code>digits</code> keeps the most significant digits instead, from 1 to 17, for values whose size is not known ahead. It rounds the same way, writes no exponent and drops the zeros at the end of the fraction down to <code>.0</code>. It can not be given with <code>places</code>, and either one out of its range panics:</p>
+<pre><code class="language-cy">print(3.1068559611866697.fmt({digits=6}))   --> 3.10686
+print(0.000000621371192.fmt({digits=6}))    --> 0.000000621371
+print(37.0.fmt({digits=6}))                 --> 37.0
 </code></pre>
 <a href="#basic-types">^topic</a>
 <h2 id="symbols">Symbols. <a href="#symbols">#</a></h2>
@@ -2096,6 +2164,39 @@ print(a.len())         --> 1
 print(xs.pop().?)      --> 2
 print(xs.len())        --> 1
 </code></pre>
+<a href="#basic-types">^topic</a>
+<h3 id="passing-a-slice-to-a-function">Passing a slice to a function. <a href="#passing-a-slice-to-a-function">#</a></h3>
+<p>A function takes a slice in one of four forms. Pick the one that says what the function does with it:</p>
+<table><thead><tr><th>Parameter</th><th>Call</th><th>The function can</th></tr></thead><tbody><tr><td><code>xs [&]T</code></td><td><code>f(nums.span())</code></td><td>read the elements, and write those that are not managed (<code>int</code>, <code>float</code>, a struct of them). Any run of elements is taken: a slice, a part of one (<code>nums[1..].span()</code>), an <code>Array</code>, a literal <code>[&]int{1, 2}</code>.</td></tr><tr><td><code>xs &[]T</code></td><td><code>f(&nums)</code></td><td>the same, and use what the slice itself has, such as <code>len()</code> and its <code>&</code> methods.</td></tr><tr><td><code>xs &&[]T</code></td><td><code>f(&&nums)</code></td><td>change the slice: grow or shrink it (<code>append</code>, <code>remove</code>), replace managed elements (<code>str</code>, <code>[]T</code>, a struct with one), call its <code>&&</code> methods.</td></tr><tr><td><code>xs []T</code></td><td><code>f(nums)</code></td><td>keep it: store it or return it.</td></tr></tbody></table><pre><code class="language-cy">-- Reads the elements, and writes them in place (`int` is not managed).
+fn scale(xs [&]int, k int):
+    for 0..xs.len() |i|:
+        xs[i] *= k
+
+-- Reads the slice itself.
+fn describe(names &[]str) -> str:
+    return '%{names.len()} names, first %{names[0]}'
+
+-- Replaces a managed element and grows the slice.
+fn add_guest(names &&[]str):
+    names[0] = names[0].upper()
+    names.append('guest')
+
+nums := []int{3, 1, 2}
+scale(nums.span(), 10)
+print(nums)                    --> {30, 10, 20}
+scale(nums[1..].span(), 2)
+print(nums)                    --> {30, 20, 40}
+
+names := []str{'ann', 'bob'}
+print(describe(&names))        --> 2 names, first ann
+add_guest(&&names)
+print(names)                   --> {'ANN', 'bob', 'guest'}
+</code></pre>
+<p><code>[&]T</code> and <code>&[]T</code> are shared borrows. A managed element can not be replaced through them, and a <code>&&</code> method can not be called on one: either would free or move what another borrow can point into. The error names the form to use:</p>
+<pre><code class="language-cy">fn rename(names [&]str):
+    names[0] = 'z'    --> CompileError: Cannot replace a managed value through a span `[&]T`, which is a shared borrow of its elements. Take the slice as `&&[]T`.
+</code></pre>
+<p>A <code>[]T</code> parameter is a copy, and a copy of a slice shares the elements until one of them is resized (see <a href="#sub-slices" title="">Sub-slices</a>). Writing an element of the parameter in place (<code>xs[0] = 9</code>, <code>xs.sort(...)</code>) is seen by the caller. Growing it (<code>append</code>) gives the parameter its own elements first. A function that only reads takes <code>[&]T</code>, and one that writes in place says so with <code>&&[]T</code>.</p>
 <a href="#basic-types">^topic</a>
 <h2 id="maps">Maps. <a href="#maps">#</a></h2>
 <p>A <code>Map</code> type is a dynamic data structure that stores key value pairs in a lookup table governed by hashing functions (key hash and equality functions).
@@ -2628,6 +2729,7 @@ print(int(fruit))  --> 3
 fruit = .orange
 print(fruit == Fruit.orange)   --> true
 </code></pre>
+<p>An optional target infers from its payload type, so a function that returns <code>?Fruit</code> can <code>return .orange</code>.</p>
 <a href="#custom-types">^topic</a>
 <h3 id="enum-switch">Enum <code>switch</code>. <a href="#enum-switch">#</a></h3>
 <p><code>switch case</code> can match enum cases:</p>
@@ -2669,6 +2771,14 @@ s = Shape.line(20)
 </code></pre>
 <p>A choice without a payload is initialized like an enum case:</p>
 <pre><code class="language-cy">s = Shape.point
+</code></pre>
+<p>When the type is known from the target, the type name can be left out, for a case with a payload as for one without. A <code>?Shape</code> target looks in <code>Shape</code>, and an argument of an overloaded function tries the overloads whose parameter type has the case:</p>
+<pre><code class="language-cy">fn make(n int) -> ?Shape:
+    if n == 0:
+        return .point
+    return .line(n)
+
+shapes := []Shape{.line(20), .point}
 </code></pre>
 <a href="#custom-types">^topic</a>
 <h3 id="choice-switch">Choice <code>switch</code>. <a href="#choice-switch">#</a></h3>
@@ -2732,6 +2842,18 @@ type Rectangle:
 fn (&Rectangle) area() -> float:
     return self.width * self.height
 </code></pre>
+<p>An enum or a choice implements a trait the same way. The <code>with</code> lines come before the cases:</p>
+<pre><code class="language-cy">type Side enum:
+    with Display
+    case heads
+    case tails
+
+fn (&Side) text() -> str:
+    return if (self.* == .heads) 'H' else 'T'
+
+print([]Side{.heads, .tails}.join(' '))     --> H T
+</code></pre>
+<p>The <code>Tag</code> of a choice has the cases only, not the traits. An enum without payloads can not implement <code>NoCopy</code>, since each use of a case copies it.</p>
 <p>A type that intends to implement a trait but does not satisfy the trait's interface results in a compile error. The implementing method must have the same number of parameters, the same parameter types and the same return type as the trait method. Implicit conversions such as <code>int</code> to <code>float</code> do not count, so <code>fn (&Circle) scale(k int)</code> does not implement <code>fn scale(k float)</code>.</p>
 <p>A trait method without a body is a required method. A trait method with a body is a <a href="#default-methods" title="">default method</a>.</p>
 <a href="#custom-types">^topic</a>
@@ -3319,19 +3441,54 @@ app.on_update = |delta_ms| update_physics(delta_ms)
 </code></pre>
 <a href="#functions">^topic</a>
 <h3 id="closures">Closures. <a href="#closures">#</a></h3>
-<p>Lambdas can capture local variables with reference types from an immediate parent scope. The following example shows the lambda <code>f</code> capturing <code>a</code> from the main scope:</p>
-<pre><code class="language-cy">a := ^1
-f := fn() -> int:
-    return a.* + 2
-print(f())     --> 3
+<p>A lambda can use the local variables of the function that declares it. It captures them and becomes a closure.</p>
+<p>A local of a value type is copied when the lambda is created. The lambda keeps that copy, so a change to the local after that is not seen by the lambda:</p>
+<pre><code class="language-cy">limit := 10
+over := fn(x int) -> bool => x > limit
+limit = 100
+print(over(50))     --> true
 </code></pre>
-<p>A local that is not a reference <code>^T</code> or a borrow <code>&T</code> can not be captured. Borrow it before the lambda and capture the borrow. A closure that captures a borrow becomes a pinned closure of the type <code>OpaqueFunc[F]</code>:</p>
+<p>Each lambda that is created in a loop keeps the value of its own round:</p>
+<pre><code class="language-cy">var fs []Func[fn() -> int] = {}
+for 0..3 |i|:
+    fs += fn() -> int => i * 10
+print(fs[2]())     --> 20
+</code></pre>
+<p>A closure with copies can leave the function that created it:</p>
+<pre><code class="language-cy">fn adder(n int) -> Func[fn(int) -> int]:
+    return |x| x + n
+
+add3 := adder(3)
+print(add3(4))     --> 7
+</code></pre>
+<p>The copy is made like any other <a href="#copy-semantics" title="">copy</a> of the type: a <code>str</code> or a number as it is, a struct field by field, and a slice <code>[]T</code> shares the elements with the local but keeps its own length.</p>
+<p>Assigning to a copied local, or to a part of it, in the lambda is a compile error, since it would not change the local outside:</p>
+<pre><code class="language-cy">count := 0
+inc := fn():
+    count += 1
+--> error: Cannot assign to `count` in the lambda. The lambda keeps a copy of it from when it was created; declare it with `^T` to share it with the lambda.
+</code></pre>
+<p>To share a variable with the lambda, declare it with the reference type <code>^T</code>. The lambda captures the reference, and both see the changes:</p>
+<pre><code class="language-cy">count := ^0
+inc := fn():
+    count.* += 1
+inc()
+inc()
+print(count.*)     --> 2
+</code></pre>
+<p>A <a href="#copy-semantics" title=""><code>NoCopy</code></a> value (such as a <code>Map</code>) or a value that holds borrows can not be copied. Borrow it before the lambda and capture the borrow, or declare it with <code>^T</code>:</p>
+<pre><code class="language-cy">counts := Map[str, int]{app=7}
+f := fn() -> int => counts['app']
+--> error: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` can not be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.
+</code></pre>
+<p>A closure that captures a borrow <code>&T</code> becomes a pinned closure of the type <code>OpaqueFunc[F]</code>. It can also keep copies of other locals (up to the first 32 captures):</p>
 <pre><code class="language-cy">a := 1
 b := &a
 f := fn() -> int:
     return b.* + 2
 print(f())     --> 3
 </code></pre>
+<p>Only the locals of the function right above the lambda are captured, and a function that is declared with <code>fn name()</code> captures nothing. A closure that captures copies or references <code>^T</code> has the type <code>Func[F]</code>; the <a href="#function-union-types" title="">function union types</a> take it.</p>
 <p>A pinned closure keeps its captured values without a reference, so it is a <a href="#scope-parameter" title="">borrow container</a>: it can not outlive the locals it captures, it is returned only through a <code>scope</code> return type, and it can not be lifted with <code>^</code> or stored in a global:</p>
 <pre><code class="language-cy">type F = fn() -> int
 
@@ -3405,8 +3562,12 @@ print(filter([]float{1, 4, 5}, |x| x > 3.0))    --> {4.0, 5.0}
 var func Func[fn(int, int) -> int] = |a, b| a + b + c.*
 func(10, 20)       --> 35
 </code></pre>
-<p>A parameter of type <code>&OpaqueFunc[FN]</code> (such as the <code>less</code> function of <code>sort</code>) takes a function, a lambda, or a closure that captures <code>^T</code> or <code>&T</code> variables. A local variable that is not a reference can not be captured yet: borrow it first.</p>
-<pre><code class="language-cy">counts := Map[str, int]{app=7, db=8, web=23}
+<p>A parameter of type <code>&OpaqueFunc[FN]</code> (such as the <code>less</code> function of <code>sort</code>) takes a function, a lambda, or any closure. A <code>Map</code> is <code>NoCopy</code>, so a comparator borrows it first:</p>
+<pre><code class="language-cy">weights := []int{30, 10, 20}
+order := []int{0, 1, 2}
+order.sort(|a, b| weights[a] < weights[b])    -- {1, 2, 0}
+
+counts := Map[str, int]{app=7, db=8, web=23}
 c := &counts
 names := counts.keys()
 names.sort(|a, b| c[a] > c[b])    -- {'web', 'db', 'app'}
@@ -4400,6 +4561,7 @@ If the main thread panics, then the program aborts without unwinding other child
 <li><a href="#generators" title="">Generators.</a><ul>
 <li><a href="#generator-rules" title="">Generator rules.</a></li>
 <li><a href="#resuming-a-generator" title="">Resuming a generator.</a></li>
+<li><a href="#taking-the-first-values" title="">Taking the first values.</a></li>
 <li><a href="#ending-a-generator" title="">Ending a generator.</a></li>
 </ul>
 </li>
@@ -4445,7 +4607,7 @@ fn fib(n int) -> int:
     return fib(n - 1) + fib(n - 2)
 </code></pre>
 <p><code>spawn</code> takes the first call only, so <code>spawn fib(40).await()</code> waits for the thread, like <code>(spawn fib(40)).await()</code>. A prefix operator takes the whole term: <code>-spawn fib(40).await()</code> is <code>-(spawn fib(40).await())</code>. <code>fiber</code> is read the same way.</p>
-<p>The entry point can be a lambda in a variable. It can not capture variables, because a closure is not <code>Sendable</code>:</p>
+<p>The entry point can be a lambda in a variable. It can not capture variables, because a closure is not <code>Sendable</code>: a lambda that uses a local of the spawning function is the compile error 'A closure can not be the entry of <code>spawn</code>: what it captures stays with this thread. Pass the values as arguments of a function instead.'</p>
 <pre><code class="language-cy">inc := fn(n int) -> int => n + 1
 print(spawn inc(3).await())    --> 4
 </code></pre>
@@ -4615,7 +4777,7 @@ while a.status() != .done or b.status() != .done:
 <p>A fiber of a <a href="#scope-block" title=""><code>scope</code> block</a> can borrow a value instead (see <a href="#scope-borrows" title="">Scope borrows</a>).</p>
 <a href="#concurrency">^topic</a>
 <h3 id="fiber-blocks"><code>fiber</code> blocks. <a href="#fiber-blocks">#</a></h3>
-<p><code>fiber:</code> takes a body instead of a call. The body is a closure, so it captures variables that are declared with a reference type:</p>
+<p><code>fiber:</code> takes a body instead of a call. The body is a <a href="#closures" title="">closure</a>: it keeps copies of the locals it uses from when the fiber is made, and shares the ones that are declared with a reference type:</p>
 <pre><code class="language-cy">log := ^ArrayStore[str]{}
 t := fiber:
     log << 'step 1'
@@ -4945,6 +5107,26 @@ print(gen.status())
 --> GeneratorStatus.done
 </code></pre>
 <p><code>next</code> returns <code>none</code> once when the function returns: at the end of its body or at a <code>return</code> without a value. After that the generator is <code>.done</code>, and another <code>next</code> panics: <code>Generator is already done.</code></p>
+<a href="#concurrency">^topic</a>
+<h3 id="taking-the-first-values">Taking the first values. <a href="#taking-the-first-values">#</a></h3>
+<p><code>take(n)</code> gives the next <code>n</code> values of a generator, or fewer if it ends before them. It does not run the generator: the values are made when the result is iterated, so a generator that never ends can be taken from:</p>
+<pre><code class="language-cy">generator fn naturals() -> int:
+    i := 0
+    while:
+        yield i
+        i += 1
+
+for naturals().take(3) |n|:
+    print(n)    --> 0, 1, 2
+</code></pre>
+<p>The result (a <code>GeneratorTake</code>) shares the generator. A generator in a variable goes on after the values that were taken, and one that is only in the result is ended when the result is destructed:</p>
+<pre><code class="language-cy">gen := naturals()
+for gen.take(2) |n|:
+    print(n)            --> 0, 1
+print(gen.next().?)     --> 2
+</code></pre>
+<p>After the last value, the result's <code>next</code> keeps returning <code>none</code>, also when the generator ended first. A negative <code>n</code> panics: <code>Expected a count of 0 or more, found -1.</code></p>
+<p>Slices and other collections have no <code>take</code>, <code>map</code>, <code>filter</code> or <code>reduce</code>. Write a <code>for</code> loop, or a slice range such as <code>xs[0..n]</code>.</p>
 <a href="#concurrency">^topic</a>
 <h3 id="ending-a-generator">Ending a generator. <a href="#ending-a-generator">#</a></h3>
 <p><code>end</code> ends a generator that is not done. The values of its body are destructed and the status becomes <code>.done</code>:</p>
@@ -5575,6 +5757,12 @@ work()
 print((time.monotonic() - start).format())   --> 1.204s
 </code></pre>
 <p>A <code>Duration</code> is made with <code>time.nanos(n)</code>, <code>micros</code>, <code>millis</code>, <code>seconds</code>, <code>minutes</code>, <code>hours</code> and <code>days</code> (24 hours). It adds, subtracts, negates, multiplies by an <code>int</code> and compares. A result out of the range of <code>Duration</code>, about 10000 years either way, panics with 'The duration is out of range.'. <code>d.secs()</code> and <code>d.millis()</code> return it as a whole number rounded toward zero, <code>d.to_float()</code> in seconds, and <code>d.format()</code> as text such as <code>1h2m3.5s</code>.</p>
+<p><code>time.parse_duration(s)</code> reads that text back. It takes numbers with the units <code>h</code>, <code>m</code>, <code>s</code>, <code>ms</code>, <code>us</code> (or <code>µs</code>) and <code>ns</code>, each with an optional fraction, and an optional sign in front. <code>0</code> needs no unit. It returns <code>error.Syntax</code> for another shape and <code>error.Range</code> past the range of <code>Duration</code>, and <code>time.parse_duration(s, &&diag)</code> tells where and why. <code>time.sleep(d)</code> pauses the thread for <code>d</code> by the monotonic clock, and the host can stop the VM while it sleeps:</p>
+<pre><code class="language-cy">d := time.parse_duration('1h30m')!
+print(d == time.minutes(90))                    --> true
+print(time.parse_duration('2.5s')!.millis())    --> 2500
+time.sleep(time.millis(200))
+</code></pre>
 <p>A <code>Time</code> has no calendar fields. <code>t.utc()</code> and <code>t.to_offset(minutes)</code> return a <code>DateTime</code>, which has <code>year()</code>, <code>month()</code> (1 to 12), <code>day()</code>, <code>hour()</code>, <code>minute()</code>, <code>second()</code>, <code>nanosecond()</code>, <code>offset()</code>, <code>weekday()</code>, <code>day_of_year()</code> and <code>date()</code>. <code>dt.time()</code> returns the instant, and <code>time.unix(sec)</code>, <code>time.unix(sec, nsec)</code>, <code>time.unix_millis(ms)</code>, <code>t.unix()</code> and <code>t.unix_millis()</code> convert between a <code>Time</code> and Unix time. <code>dt.to_offset(m)</code> is the same instant at another offset, <code>dt.replace_offset(m)</code> the same date and time of day at another offset. <code><</code>, <code><=</code>, <code>></code> and <code>>=</code> compare two <code>DateTime</code> values by their instants, and <code>a - b</code> is the <code>Duration</code> between them, whatever the offsets and the zones. <code>==</code> compares all the fields, as for any value, so two values of the same instant at different offsets are not <code>==</code>. Compare the instants with <code>time()</code>:</p>
 <pre><code class="language-cy">a := time.parse('2026-11-15T10:22:03+09:00')!
 b := time.parse('2026-11-15T01:22:03Z')!

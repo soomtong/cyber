@@ -472,6 +472,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/span_assign_managed_error.cy");
     run.case("memory/span_ex_receiver_error.cy");
     run.case("memory/span_ex_borrow_elem_error.cy");
+    run.case("memory/span_ex_borrow_whole.cy");
     run.case("memory/span_write.cy");
     run.case("memory/borrow_container_two_owners_error.cy");
     run.case("memory/borrow_container_field_store_error.cy");

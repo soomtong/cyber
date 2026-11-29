@@ -695,8 +695,19 @@ pub fn readThroughShared(expr: *ir.Expr) bool {
 /// (`xs[0]` of `xs [&]T`) is reached through the shared borrow that the span is.
 const SharedPlace = enum { none, borrow, span };
 
-fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr) SharedPlace {
+/// What the place passed to `placeThroughShared` is.
+const PlaceRole = enum {
+    /// The value that is borrowed or replaced: a span there is the span value itself (`&&sp`, `&&r.buf`), whose
+    /// elements are not touched.
+    target,
+    /// The container of what is written (`xs` of `xs[0] = v`): a span there means its elements are written.
+    container,
+};
+
+fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace {
     var cur = expr;
+    // Whether `cur` is a value that the place is inside of, not the place itself.
+    var inside = role == .container;
     while (true) {
         switch (cur.code) {
             .address_of => {
@@ -713,12 +724,13 @@ fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr) SharedPlace {
                     return if (span) .span else .none;
                 }
                 cur = call.args[0];
+                inside = true;
                 continue;
             },
             else => {},
         }
-        // The elements of a span are behind the shared borrow that the span is.
-        if (isSpanType(c, cur.type)) return .span;
+        // The elements of a span are behind the shared borrow that the span is. The span value itself is not.
+        if (inside and isSpanType(c, cur.type)) return .span;
         switch (cur.type.kind()) {
             .borrow => return .borrow,
             .pointer => return .none,
@@ -729,6 +741,7 @@ fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr) SharedPlace {
             .field => cur = cur.cast(.field).rec,
             else => return .none,
         }
+        inside = true;
     }
 }
 
@@ -741,7 +754,11 @@ pub fn checkExclusiveReceiver(c: *cy.Chunk, rec: *ir.Expr, node: *ast.Node) !voi
 }
 
 fn checkNoWriteThroughShared(c: *cy.Chunk, place: *ir.Expr, comptime what: []const u8, node: *ast.Node) !void {
-    const shared = placeThroughShared(c, place);
+    return checkNoAccessThroughShared(c, place, .target, what, node);
+}
+
+fn checkNoAccessThroughShared(c: *cy.Chunk, place: *ir.Expr, role: PlaceRole, comptime what: []const u8, node: *ast.Node) !void {
+    const shared = placeThroughShared(c, place, role);
     if (shared == .none) return;
     // A destructor has the only access to the value that it ends.
     if (c.proc().func) |func| {
@@ -914,7 +931,7 @@ pub fn checkWriteAccess(c: *cy.Chunk, left: sema.ExprResult, node: *ast.Node) !v
 
 /// `checkWriteAccess` for an assignment to the field `field_idx` of `left`.
 pub fn checkFieldWriteAccess(c: *cy.Chunk, left: sema.ExprResult, field_idx: ?u16, node: *ast.Node) !void {
-    try checkNoWriteThroughShared(c, left.ir, "replace a managed value", node);
+    try checkNoAccessThroughShared(c, left.ir, .container, "replace a managed value", node);
     const local = left.recParentLocal() orelse return;
     var field = borrowField(c, left);
     if (field == sema.borrow_field_whole) {

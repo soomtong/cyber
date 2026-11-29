@@ -18,7 +18,7 @@ caller의 proc 안에서 그대로 생성한다.
 
 1. 반환값용 임시 레지스터를 잡고, 인자를 차례로 임시 레지스터에 생성한다(호출과 같은 평가 순서).
 2. `Chunk.inline_ctx`를 켜고, callee IR local id `i`가 `bc_local_map[local_base + i]`를 가리키도록 한다. 매개변수 `i`는
-   인자 레지스터에 묶는다. `toLocalReg` · `reserve_local` · `gen_pop_locals`가 `local_base`를 더한다.
+   인자 레지스터에 묶는다. `local_slot`(`toLocalReg`가 부름) · `reserve_local` · `gen_pop_locals`가 `inline_local_base`를 더한다.
 3. `ret_expr` · `set_ret`은 `Cstr.toLocal(0)` 대신 반환 레지스터로, `ret` · `ret_expr` 뒤에는 끝으로 가는 `jump`를 내고
    마지막에 고친다. 본문 최상위의 마지막 `ret_expr`이면 jump를 생략한다.
 4. 끝나면 local map과 레지스터를 되돌리고, cstr에 따라 반환 레지스터를 옮기거나(`push_mov`) 임시로 돌려주거나 버린다.
@@ -48,7 +48,7 @@ panic할 수 있는 함수를 인라인 대상에서 빼는 쪽을 택했다. �
 
 ## 구현 메모
 
-- 캐시: `FuncInfo.bc_inline: u2`(0 미정, 1 가능, 2 불가). `padding`을 u5 → u3으로 줄였다.
+- 캐시: `FuncInfo.bc_inline: u2`(0 미정, 1 가능, 2 불가).
 - `Chunk.inline_ctx`(`bc.InlineCtx`)와 `Chunk.inline_local_base`. 인라인 안의 인라인은 하지 않는다(leaf라 해당 없음).
 - 반환 레지스터: cstr가 `localReg` · `tempReg`면 그 레지스터에 바로 쓴다(인자는 먼저 새 임시로 복사되므로 `x = f(x)`도
   옛 값을 읽는다). 그 밖에는 임시를 잡는다. 처음에는 항상 임시 + `mov`였고, 바로 쓰기로 for가 약 5% 더 빨라졌다.
@@ -185,26 +185,22 @@ for 벤치에서 새로 펼쳐진 것은 오류 경로의 `@destruct`뿐이다. 
 `<main>`은 +60뿐이다. `[N]str`의 `@destruct`에 `for 0..len`이 있어 인라인 대상이 됐는데, 옛 덤프의 `call core.@destruct`
 460개 중 438개는 `panic(...)` 바로 뒤(문자열 보간 임시값 해제)라 실행되지 않는 코드였다.
 
-`sema.semaExprStmt`에서 `never` 타입 식문 뒤에는 `popLocals2(..., false, ...)`로 지역을 해제 없이 내린다. 결과:
+`sema_stmt.semaExprStmtEnd`에서 `never` 타입 식문 뒤에는 `sema_local.popLocals2(..., false, ...)`로 지역을 해제 없이 내린다. 결과:
 for +23.9% → +8.2%, alloc +24.8% → +9.5%. 남은 증가는 `Slice.@deinit` · `File.close`(해제 코드가 빠져 한도 안으로 들어옴) ·
 `compute_new_cap` · `PtrSpan.init`. 시간(hyperfine, `8fbc0f21` 대비): for +1.3%, heap −1.8%, fiber +1.9%, alloc −1.1%,
 fib 잡음. 모두 잡음 범위.
 
-### 재귀 가드와 인라인 검증 테스트
-
-`inline_cost_fits`는 가장 바깥 호출에서 callee가 지금 생성 중인 proc의 함수(`funcs_debug[cur_proc.id].func`)와 같으면
-인라인하지 않는다. 전에는 `InlineCtx` 체인만 봐서 루프 있는 재귀 함수가 자기 본문 사본을 한 단계 펼쳤다(`main`에는 한 번
-펼쳐지는 것이 맞다).
+### 인라인 검증 테스트
 
 트레이스는 인라인 여부와 관계없이 같아서 동작 테스트로는 인라인 회귀를 못 잡는다. lib-test `Bytecode inlining of functions with
 loops.`가 main chunk의 `funcs_debug`에서 이름별 항목 수(함수 본문 1 + 인라인 지점마다 1)를 센다: `for` 함수 2곳 → 3,
-`while opt |v|` 함수 → 2, 재귀 함수 → 2(가드 없이는 3). `functions/inline_loop.cy`에 `while opt |v|`(`drain`) 동작도 더했다.
+`while opt |v|` 함수 → 2, 재귀 함수 → 3(아래 "자기 호출 지점 한 단계 펼치기"). `functions/inline_loop.cy`에 `while opt |v|`(`drain`) 동작도 더했다.
 `?str` 버전은 기본 한도 40을 넘어 인라인되지 않는다.
 
 ### 도달 불가 블록 끝의 해제 코드 제거, 비용 캐시, 덤프 수정
 
 인라인 리뷰 후속으로 `inline_ret_jump`가 `return` 뒤의 `trap`만 건너뛰어 루프 뒤 `return -1` 다음에 param 해제와 끝으로
-가는 jump가 남는다고 보았는데, 덤프를 보니 인라인이 아닌 일반 함수 본문에도 같은 코드가 있었다. `sema.popBlock2`가 블록 끝에
+가는 jump가 남는다고 보았는데, 덤프를 보니 인라인이 아닌 일반 함수 본문에도 같은 코드가 있었다. `sema_local.popBlock2`가 블록 끝에
 도달할 수 없어도(`endReachable == false`) main proc이 아니면 지역 해제를 냈기 때문이다. 함수 proc 블록의 끝은 `return`(명시
 또는 `popFuncBlock`이 넣는 암시)이 이미 해제를 끝낸 뒤라 항상 도달 불가이고, `break` · `continue` · `never` 호출로 끝나는
 안쪽 블록도 마찬가지다. 그래서 `popBlock2`는 proc 종류와 관계없이 `endReachable`이 거짓이면 해제를 내지 않는다. 생성기의
@@ -221,9 +217,8 @@ lib-test `A function body ends at its last return.`이 main chunk의 `markers`�
 까지 걸으며 마지막 `ret` 뒤의 명령 수를 센다(`trap`만 허용). 수정 전에는 `find_first`에서 "expected 0, found 15"로 실패한다.
 
 비용 캐시: `inline_cost`가 호출 지점마다 callee 본문을 다시 순회하던 것을 없애고, `can_inline`이 `check_inline`에서 센
-노드 수를 `ir.FuncBlock.bc_inline_cost`에 저장한다. 처음에는 `FuncInfo`의 padding(u3) 자리에 u7로 두었는데 packed struct가
-20비트가 되어 wasm32에서 `@sizeOf(Func)` 테스트가 36 → 40으로 깨졌다(64비트는 정렬 여유로 통과). IR 노드는 크기 제약이 없고
-비용은 본문의 속성이라 그쪽이 맞다.
+노드 수를 `ir.FuncBlock.bc_inline_cost`에 저장한다. packed struct인 `FuncInfo`에 u7로 두면 `Func`가 커져 wasm32의
+`@sizeOf(Func)` 테스트(`sym.zig` "sym internals")가 깨졌다. IR 노드는 크기 제약이 없고 비용은 본문의 속성이라 그쪽이 맞다.
 
 덤프 수정: `bytecode.write_inst`의 `.jump`가 오프셋을 u16으로 읽어 역방향 jump 대상이 `@65811`처럼 찍혔다(`pushJumpBackTo`는
 `@bitCast(-i16)`으로 쓴다). `i16`으로 읽어 `jmp @313`처럼 나온다. 실행에는 영향 없음.
@@ -266,6 +261,10 @@ Map의 시간은 호출이 아니라 메모리 접근 · 해시 계산 쪽으로
   `Proc.loop_depth`를 `gen_loop_block` · `gen_for_range_stmt`가 올리며, 인라인된 본문 안의 루프도 같은 proc의 깊이라
   중첩 인라인의 호출 지점도 루프 안으로 센다. `#[inline]` 여부는 `ir.FuncBlock.bc_inline_attr`에 비용과 함께 캐시한다.
 
+`inline_cost_fits`는 비용 규칙보다 먼저 `inline_keeps_cancel`을 본다. fiber가 멈출 수 있는 인라인 지점은 사슬의 모든
+프레임이 소멸 루틴이거나 모두 아니어야 하므로, 사용자 `@deinit`에 닿을 수 있는 소멸 루틴을 일반 함수에 인라인하지 않고
+소멸 루틴 사슬 안에 스크립트 함수를 인라인하지 않는다. 자세한 것은 `project_coroutines.md`의 cancel 절.
+
 인라인 가능 함수 35개의 비용 분포(for 벤치, 규칙 A 적용 후): 0~7 6개, 8~15 8개, 16~23 8개, 24~31 6개, 32~39 6개, 40 1개
 (`File.close`). `Array.append` 39, `Slice.@slice` 38, `next` 36, `Slice.@deinit` 32, `@index_addr` 23 · 18.
 
@@ -295,7 +294,8 @@ lib-test `Inline site rules.`: 작은 함수는 어디서나 펼쳐지지만 `ne
 
 ## 자기 호출 지점 한 단계 펼치기 (2026-11-04)
 
-재귀 가드(`1d3b8e72`) 뒤 fib 시간을 재지 않았었다. 현재 트리(`ab626361`)에서 fib(30)은 32.7 ms로 2단계의 29 ms에서
+4단계 뒤 한때 `inline_cost_fits`에 재귀 가드(`1d3b8e72`, callee가 지금 생성 중인 proc의 함수면 인라인하지 않음)를
+두었고, 그 뒤 fib 시간을 재지 않았었다. 현재 트리(`ab626361`)에서 fib(30)은 32.7 ms로 2단계의 29 ms에서
 되돌아가 있었고, 가드를 빼도 규칙 C(16노드 넘는 본문은 루프 안 지점만)가 자기 호출 지점을 막아 덤프가 같았다.
 `inline_cost_fits`에서 callee가 현재 proc의 함수(자기 호출)면 규칙 C를 면제하고 가드를 없앴다. 펼쳐진 복사본 안의 자기
 호출은 인라인 컨텍스트 사슬에 그 함수가 있어 호출로 남으므로 한 단계만 펼쳐진다(상호 재귀는 깊이 3에서 멈춤).
@@ -315,8 +315,8 @@ lib-test `Bytecode inlining of functions with loops.`의 `rec`는 본문 1 + `ma
 빌드로 확인). "한 줄 래퍼를 깊이에서 빼는 규칙"은 측정해 보니 요점이 아니었다. Map 사슬에서 남는 호출은 깊이가 아니라
 `findSlot`(117노드) 자체이고, main의 지점에는 이미 `findSlot` · `findSetSlot`까지 펼쳐져 있다.
 
-sema가 호출 IR을 만들 때(`sema_call_ir` · `sema_func.matchFuncSym2`) 호출 지점이 루프 블록 안이면 callee에
-`FuncInfo.bc_hot`을 표시하고(`markHotCall`, padding u3 → u2), `inline_cost_fits`는 `loop_depth > 0`이거나 현재 proc의
+sema가 호출 IR을 만들 때(`sema_call.sema_call_ir` · `sema_func.matchFuncSym2`) 호출 지점이 루프 블록 안이면 callee에
+`FuncInfo.bc_hot`을 표시하고(`sema_call.markHotCall`), `inline_cost_fits`는 `loop_depth > 0`이거나 현재 proc의
 함수가 `bc_hot`이면 지점을 핫으로 본다. 모든 chunk의 sema가 끝난 뒤 codegen이 돌므로 순서 문제는 없다. 호출 그래프를
 따라 전파하지는 않는다(core는 거의 모든 함수가 어떤 루프에서든 불리므로 전파하면 규칙 C가 사라진다). 호출된 함수가
 인라인되면 그 본문의 지점은 같은 proc 안이라 핫함을 이어받는다.

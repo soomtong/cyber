@@ -48,8 +48,9 @@
    값(문자열, 버퍼)은 sym을 따라가서는 닿지 않는다. 스윕은 sym이 쥔 값을 모두 놓은 뒤, 객체 크기를 주는 타입이 아직 살아 있을 때 돈다.
 9. `cl_find_type`은 할당 실패를 "없음"과 구분하지 않고 `NULL`을 돌려주지만 안쪽 `findType`은 `OutOfMemory`를 전파한다.
    이전에는 comptime 평가의 모든 오류를 null로 삼켜, 타입이 있다고 아는 호출자(`findType(...).?`)가 null을 풀었다.
-10. 하지 않는 것: VM을 만드는 구간(`cl_vm_init*`)과 호스트가 값을 만드는 API(`cl_str_init*`, `cl_array_empty`, `cl_map_empty`,
-    `cl_vm_alloc` 등)의 할당 실패는 여전히 `fatal`이다. VM 포인터나 값을 돌려주는 시그니처라 실패를 알릴 길을 새로 정해야 한다.
+10. VM을 만드는 구간(`cl_vm_init*`)과 호스트가 값을 만드는 API(`cl_str_init*`, `cl_array_empty`, `cl_map_empty`,
+    `cl_vm_alloc` 등)의 할당 실패는 이 문서의 범위가 아니다. `fatal`이 아니라 `NULL` 반환과 `panic: OutOfMemory`로 처리한다
+    (`project_capi_alloc_failure.md`).
 
 ## 구현 메모
 
@@ -99,11 +100,9 @@ struct 필드, enum case, choice case, cunion case의 이름이 한 타입 안�
   아니라 코드로 가른다. `OutOfMemory`로 모으지는 않았다.
 - 실패를 삼키는 지점이 남아 있다. 퍼즈에서 "실패를 한 번 맞고도 eval이 성공"한 경우는 대부분 제자리 성장(`resize` · `remap`)
   거절 뒤 새 블록으로 넘어간 것이지만, 일부는 선택적 기록(디버그 정보, 캐시)을 건너뛴 것이다.
-- `PANIC_INFLIGHT_OOM`은 이제 아무도 켜지 않는다. 마지막 사용처 `z_panic_unexpected_choice`가 정적 `OutOfMemory` 메시지를 쓰고,
-  `allocPanicMsg`의 그 분기는 abort 대신 `OutOfMemory`를 돌려준다(F-52가 남긴 것). 퍼즈 스크립트는 이 경로에 닿지 않는다.
-- 남은 `catch fatal()`: `lib.zig` 23(VM 생성, 값 생성 API, `resetVM`, `setApiError`, `cl_vm_resolve` 등), `runtime.zig` 11,
-  `string.zig` 5, `vm.zig` 3, `os_ffi.zig` 3, `core.zig` 2, `mem_account.zig` · `heap_value.zig` · `cgen.zig` ·
-  `builtins/string.zig` 각 1. 이번 퍼즈의 스크립트가 닿지 않은 경로(FFI, C 백엔드, 문자열 포맷 일부)다.
+- `PANIC_INFLIGHT_OOM`은 `Thread.panicFmt`가 메시지 형식화에서 `OutOfMemory`를 만나면 켠다(`thread.zig`). `z_panic_unexpected_choice`는
+  정적 `OutOfMemory` 메시지를 쓰고, `allocPanicMsg`의 `inflightOom` 분기는 abort 대신 'OutOfMemory' 문자열을 돌려준다(F-52가 남긴 것).
+  퍼즈 스크립트는 이 경로에 닿지 않는다.
 - 퍼즈는 스크립트 하나(와 세션 스크립트 하나)의 경로만 본다. 그 밖의 문법 · 모듈 로더 · `spawn` 경로는 같은 방식으로 다시
   돌려야 드러난다. `ProbeAlloc`은 빌드에 넣지 않고 `src/tools/alloc_fuzz/`에 두었다(`fuzz.sh build`가 `src/lib.zig`에 잠깐 덧붙여
   빌드한다). 평소 회귀는 lib 테스트의 `FailingAlloc`(`src/lib_test/alloc_fail.zig`)이 본다.
@@ -130,7 +129,6 @@ struct 필드, enum case, choice case, cunion case의 이름이 한 타입 안�
 
 ## 남은 것
 
-- VM 생성 구간과 값 생성 API의 `fatal`(결정 10). 2026-11-26에 고쳤다: `project_capi_alloc_failure.md`.
 - 요약의 `WriteFailed`를 `OutOfMemory`로 모으기.
 - 컴파일 OOM 뒤에도 세션을 지키는 되감기. 필요해지면 컴파일을 세션의 사본 위에서 하는 쪽을 먼저 본다.
 
@@ -138,4 +136,4 @@ struct 필드, enum case, choice case, cunion case의 이름이 한 타입 안�
 
 `MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
 
-호스트 할당자가 컴파일 · panic 처리 중 실패해도 abort · 누수 없이 끝난다. `MemAccount.failed`를 `Compiler.compile`이 시작 값과 비교해 `Compiler.alloc_failed`(comptime 안의 실패는 평범한 `CompileError`로 올라와 오류 값만으로는 못 가림), `VM.eval` · `validate`는 `first_compile_failed or alloc_failed`면 `resetVM()`(대가: `persist_main` 세션 상실, 호스트 설정은 유지). 오류를 못 돌려주는 호스트 콜백(`cl_mod_add_*`, `CLCreateTypeFn`)은 `Compiler.host_error`. 결과 코드: 컴파일 `CL_ERROR_COMPILE`(리포트 메모리도 없으면 빈 요약) · 실행 `panic: OutOfMemory` · 실행 뒤 정리 `CL_ERROR_UNKNOWN`, 요약 API는 null `CLBytes`. panic 메시지를 못 만들면 정적 `OutOfMemory`(`PANIC_STATIC_MSG`), 트레이스 없이도 스레드 힙은 해제. `alloc_failed`면 `Compiler.deinit`이 comptime 힙 `Heap.sweep`. 반복 패턴: `getOrPut` 뒤 `errdefer removeByPtr`, `create` 전에 `ensureUnusedCapacity` + `appendAssumeCapacity`, 구조체 리터럴 안 `try`는 지역 변수로. 컴파일러가 만든 노드(`@init` 등)는 `pos == NullId`라 위치 없는 오류로. 퍼즈 `ProbeAlloc`(N번째 할당만 실패, N마다 새 프로세스)은 `src/tools/alloc_fuzz/`(`fuzz.sh build` · `run` · `where`, 빌드에는 미포함), 회귀는 lib-test의 `FailingAlloc`. VM 생성 · 값 생성 API의 `fatal`은 남음. 부수 발견 F-81: 중복 필드 · case 이름이 `declNode()` panic으로 컴파일러 abort → `Sym.declNodeOrNull`(2026-11-10 F-41 · F-81)
+호스트 할당자가 컴파일 · panic 처리 중 실패해도 abort · 누수 없이 끝난다. `MemAccount.failed`를 `Compiler.compile`이 시작 값과 비교해 `Compiler.alloc_failed`(comptime 안의 실패는 평범한 `CompileError`로 올라와 오류 값만으로는 못 가림), `VM.eval` · `validate`는 `first_compile_failed or alloc_failed`면 `resetVM()`(대가: `persist_main` 세션 상실, 호스트 설정은 유지). 오류를 못 돌려주는 호스트 콜백(`cl_mod_add_*`, `CLCreateTypeFn`)은 `Compiler.host_error`. 결과 코드: 컴파일 `CL_ERROR_COMPILE`(리포트 메모리도 없으면 빈 요약) · 실행 `panic: OutOfMemory` · 실행 뒤 정리 `CL_ERROR_UNKNOWN`, 요약 API는 null `CLBytes`. panic 메시지를 못 만들면 정적 `OutOfMemory`(`PANIC_STATIC_MSG`), 트레이스 없이도 스레드 힙은 해제. `alloc_failed`면 `Compiler.deinit`이 comptime 힙 `Heap.sweep`. 반복 패턴: `getOrPut` 뒤 `errdefer removeByPtr`, `create` 전에 `ensureUnusedCapacity` + `appendAssumeCapacity`, 구조체 리터럴 안 `try`는 지역 변수로. 컴파일러가 만든 노드(`@init` 등)는 `pos == NullId`라 위치 없는 오류로. 퍼즈 `ProbeAlloc`(N번째 할당만 실패, N마다 새 프로세스)은 `src/tools/alloc_fuzz/`(`fuzz.sh build` · `run` · `where`, 빌드에는 미포함), 회귀는 lib-test의 `FailingAlloc`. VM 생성 · 값 생성 API는 `project_capi_alloc_failure.md`. 부수 발견 F-81: 중복 필드 · case 이름이 `declNode()` panic으로 컴파일러 abort → `Sym.declNodeOrNull`(2026-11-10 F-41 · F-81)

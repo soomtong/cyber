@@ -45,4 +45,4 @@ else |err|:
 
 - behavior 테스트 `control_flow/for_iter_else.cy`(오류로 끝남, 오류 없이 끝남, 인덱스, 함수 안의 `return`, 블록 안의 다른
   반복문의 `continue`), 오류 테스트 셋(`_missing_error`, `_not_failing_error`, `_continue_error`).
-- `os.Process.lines()`(`modules/os_cmd.cy`, 예제 `examples/stream_lines.cy`).
+- `os.Process.lines()`(`src/std/os.cy`의 `ProcessLines`, 테스트 `src/test/modules/os_cmd.cy`, 예제 `examples/stream_lines.cy`).

@@ -16,4 +16,7 @@ Cities)"). haversine 식에 위도 · 경도를 라디안으로 바꿔 넣어야
 1. `fn deg_to_rad(deg %T) -> T`와 `fn rad_to_deg(rad %T) -> T`. `sin` · `cos`처럼 `float` · `f32`에 제네릭이다. 이름은 있던
    `deg_to_rad`(0.4.14)에 짝을 맞췄다.
 2. `deg * T(pi / 180)`: 상수 곱 하나라 `deg_to_rad(180.0)`이 `pi`와 비트까지 같다. `f32`는 상수를 `f32`로 바꿔 곱한다.
-3. 깨지는 것은 없다. `f32`를 넘기던 호출은 그대로 `f32`를 돌려받고, `float`를 넘기면 전에는 타입 오류였다.
+3. `int` 인자는 제네릭 `T`가 `int`가 되어 상수 `T(pi / 180)`이 정수로 잘렸다(`deg_to_rad(90)`이 `0`). 그래서 `int` 오버로드
+   `fn deg_to_rad(deg int) -> float` · `fn rad_to_deg(rad int) -> float`를 따로 두어 `float`로 계산해 `float`를 돌려준다
+   (`deg_to_rad(90)`은 `1.5707963267948966`). 0.5.2에서 더했다(`docs/releases/0.5.2.md`).
+4. `float` · `f32`를 넘기던 호출은 그대로 같은 타입을 돌려받는다. `float`를 넘기면 전에는 타입 오류였다.

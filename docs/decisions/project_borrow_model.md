@@ -1,4 +1,4 @@
-# 빌림 모델: 지역에 저장된 빌림만 세고, 블록 끝에 풀린다 (2026-11-08)
+# 빌림 모델: 지역에 저장된 빌림을 세고, 그 지역의 마지막 사용 뒤에 풀린다 (2026-11-08)
 
 상태: 구현됨(`77d3e881`). 발견 이슈 F-25(06장 §7.1의 1 · 2 · 3번).
 
@@ -8,7 +8,7 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 
 - `semaBorrow`(명시적 `&x`)는 부모 지역의 `active_borrows`를 올리기만 한다. 내리는 곳은 `popLocals2`의
   `Local.parent_local`인데 이 필드는 `cy.NullId`로 초기화될 뿐 대입되지 않아 죽은 코드였다. 그래서 `peek(&a)`처럼 호출 인자로
-  잠깐 빌려도 그 함수 안에서 `a`는 영원히 "빌림 중"이고 뒤의 `a.append(4)`가 `Expected exclusive access.`로 거부됐다(bb1 · bb3).
+  잠깐 빌려도 그 함수 안에서 `a`는 영원히 "빌림 중"이고 뒤의 `a.append(4)`가 'Expected exclusive access.'로 거부됐다(bb1 · bb3).
 - `sema_ex_borrow2`(`&&x`와 `&&self` 수신자)는 `active_borrows > 0`만 보고 아무것도 기록하지 않는다. `&&`를 먼저 쥐고 `&`를
   나중에 만들면(`ex := &&a; r := &a[0]; ex.append(..)`) 통과하고, 재할당된 버퍼를 가리키는 `r`이 남는다(b7). 같은 호출의 인자도
   `grow(&&a, &a[0])`은 통과하고 반대 순서 `append_to(&a[2], &&a)`만 거부된다(b9 · b4). `&&`를 둘 쥐는 것도 통과한다.
@@ -18,29 +18,32 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 
 매뉴얼(`docs/docs.md` Borrows · Exclusive borrows)은 "빌림은 값보다 오래 살 수 없다", "`&&`가 살아 있는 동안 다른 빌림은 없다",
 "`&`가 살아 있는 동안 `&&`는 없다", "컴파일러가 다른 빌림의 수명을 먼저 끝내려 시도한다(`elem := &a[2]; a << 4`는 OK)"를
-약속한다. 마지막 약속(비어휘적 수명, NLL)은 구현이 없다.
+약속한다. 마지막 약속(비어휘적 수명, NLL)은 그때 구현이 없었다.
 
 ## 모델
 
-빌림의 수명은 어휘적(lexical)이다. 지역 변수에 저장된 빌림은 그 지역의 블록이 끝날 때까지 산다. 저장되지 않은 빌림(호출
-인자, 식 안의 `&x`, 수신자 빌림)은 그 문장이 끝나면 끝난다.
+지역 변수에 저장된 빌림은 그 지역의 이름이 나오는 같은 블록의 마지막 문장이 끝날 때 끝난다. 소멸자가 있는 지역은 블록 끝까지
+산다(아래 "비어휘적 수명"). 저장되지 않은 빌림(호출 인자, 식 안의 `&x`, 수신자 빌림)은 그 문장이 끝나면 끝난다.
 
 1. 지역 `L`의 초기값이나 대입값이 빌림(`&T` · `&&T`, 또는 그 둘을 품은 `borrow_only` 값)이고 부모 지역 `P`를 알 수 있으면
    (`ExprResult.recParentLocal()`), `L.parent_local = P`로 묶고 `P`의 계수를 올린다. 공유 빌림은 `active_borrows`, 배타 빌림은
-   `active_ex_borrows`. `L`이 블록을 벗어나 `popLocals2`에서 빠질 때 같은 계수를 내린다. 숨은 지역(`for` 루프의 `_iterable` 등)도
-   같다. 대입으로 부모가 바뀌면 옛 부모의 계수를 내리고 새 부모의 계수를 올린다.
+   `active_ex_borrows`. `L`의 빌림이 끝날 때(마지막 사용 문장 뒤, 또는 블록을 벗어나 `popLocals2`에서 빠질 때) 같은 계수를
+   내린다. 숨은 지역(`for` 루프의 `_iterable` 등)도 같다. 대입으로 부모가 바뀌면 옛 부모의 계수를 내리고 새 부모의 계수를 올린다.
 2. 배타 빌림을 만들 때(`&&x`, `&&self` 수신자) `P.active_borrows > 0`이거나 `P.active_ex_borrows > 0`이면 오류
-   `Expected exclusive access. There is another active borrow to \`a\`.`.
+   'Expected exclusive access. There is another active borrow to `a`.'
 3. 공유 빌림을 만들 때(`&x`, `&self` 수신자, 스코프 반환으로 파생된 빌림) `P.active_ex_borrows > 0`이면 오류
-   `Cannot borrow \`a\`. There is an active exclusive borrow to it.`.
+   'Cannot borrow `a`. There is an active exclusive borrow to it.'
 4. 한 호출의 인자 안에서, 배타 빌림 인자의 부모 `P`가 다른 인자(빌림이든 값이든 부모가 `P`인 식)의 부모와 같으면 순서와 무관하게
-   오류 `Cannot pass \`&&a\` with another argument that borrows \`a\`.`. 호출 안에서는 두 인자가 동시에 살아 있기 때문이다.
+   오류 'Cannot pass an exclusive borrow of `a` with another argument that borrows `a`.' 호출 안에서는 두 인자가 동시에 살아 있기
+   때문이다. 관리형도 빌림도 포인터도 아닌 값 인자는 복사되어 빌리는 것이 없으므로 세지 않는다(아래 "R6 구현").
 5. 빌림 지역 `L`에 부모가 `P`인 빌림을 대입할 때 `P`의 블록 깊이가 `L`의 블록 깊이보다 깊으면 오류
-   `\`ref\` can not outlive \`b\`.`. 선언(`localDecl`)은 같은 블록이라 항상 통과하고, 기존 `temp` 검사(`Cannot assign to local
-   ... shorter lifetime`)는 그대로 둔다.
-6. 세지 않는 것(기존과 같음): 구조체 필드 · 컨테이너에 들어간 빌림(`Holder{p=&a}`), 클로저가 잡은 빌림, 스코프 반환이 아닌
-   함수 결과. 매뉴얼의 "컴파일러가 다른 빌림의 수명을 먼저 끝낸다"는 구현하지 않는다. `elem := &a[2]; a << 4`는 `elem`의 블록이
-   끝날 때까지 오류이며, `elem`을 안쪽 블록에 두면 된다. 매뉴얼을 이 모델로 고친다.
+   '`ref` can not outlive `b`.' 선언(`localDecl`)은 같은 블록이라 항상 통과하고, 기존 `temp` 검사('Cannot assign to local `ref`
+   with a value that has a shorter lifetime.')는 그대로 둔다.
+6. 스코프 반환이 아닌 함수 결과는 빌림이 아니다. 구조체 필드 · 컨테이너에 들어간 빌림(`Holder{p=&a}`, `o.v = View{a=&y}`)과
+   클로저가 잡은 빌림은 그 값을 담은 지역(빌림 컨테이너, pinned closure)이 주인의 빌림으로 센다. 주인 하나는 `parent_local`,
+   나머지는 대여(`Chunk.borrow_loans`, 아래 "남은 구멍 조사"의 R4)다.
+   매뉴얼의 "컴파일러가 다른 빌림의 수명을 먼저 끝낸다"는 아래 "비어휘적 수명"이 문장 단위로 한다. `elem := &a[2]; a << 4`는
+   `elem`을 뒤에서 쓰지 않으면 되고, 쓰면 오류다.
 
 ## 기대 동작(scratchpad `f25/`)
 
@@ -49,8 +52,8 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 | bb1 `print(peek(&a)); a.append(4)` | 오류(과잉) | 통과 |
 | bb3 `if: r := &a` 뒤 `a.append(4)` | 오류(과잉) | 통과 |
 | ok1 블록 안 `ex := &&a` 뒤 밖에서 `r := &a` | 오류(과잉) | 통과(그 뒤 `r`이 살아 있는 동안 다시 `&&a`는 오류) |
-| bb6 `r := &a; r.len(); a.append(4)` 같은 블록 | 오류 | 오류(어휘적 수명) |
-| b2 `elem := &a[2]; a.append(4)` 같은 블록 | 오류 | 오류(매뉴얼 수정) |
+| bb6 `r := &a; r.len(); a.append(4)` 같은 블록 | 오류 | 통과(`r`을 뒤에서 쓰지 않음, 비어휘적 수명) |
+| b2 `elem := &a[2]; a.append(4)` 같은 블록 | 오류 | 통과(`elem`을 뒤에서 쓰지 않음). 뒤에서 `elem.*`를 쓰면 오류 |
 | b7 `ex := &&a; r := &a[0]` | 통과 → 해제된 버퍼 읽기 | 오류(규칙 3) |
 | exr `ex := &&a; r := &a` | 통과 | 오류(규칙 3) |
 | ex2 `ex := &&a; ex2 := &&a` | 통과 | 오류(규칙 2) |
@@ -62,13 +65,14 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 
 ## 구현 메모
 
-- `src/sema.zig`: `Local.active_ex_borrows` · `ex_borrow` 추가. `borrowOwner`(빌림 지역을 따라 소유 지역까지) · `bindBorrowLocal` ·
-  `unbindBorrowLocal` · `checkSharedBorrow` · `checkExclusiveBorrow` · `checkBorrowOutlives`. 묶는 곳은 `localDecl`(지역이 살아난 직후),
-  `for` 루프의 `_iterable` 숨은 지역, 지역 대입(`.ident` → `.value_local` 경로, 옛 부모 해제 뒤 새 부모 묶기). 푸는 곳은 `popLocals2`와
-  `popBlock`(안쪽 블록은 `popLocals2`를 거치지 않고 `varStack`을 자르므로 거기서도 푼다). `semaBorrow`는 더 이상 계수를 올리지 않고
-  배타 빌림 검사만, `sema_ex_borrow2`는 두 계수를 본다.
-- `src/sema_func.zig`: 수신자 `T → &T` 변환에 배타 빌림 검사, `matchFuncSig`가 인자마다 소유 지역 · 배타 여부를 모아 같은 호출 안 충돌을
-  거부(인자는 최대 255개라 고정 배열).
+- `src/sema.zig`: `Local.active_ex_borrows` · `ex_borrow`. `src/sema_borrow.zig`: `borrowOwner`(빌림 지역을 따라 소유 지역까지) ·
+  `bindBorrowLocal` · `unbindBorrowLocal` · `checkSharedBorrow` · `checkExclusiveBorrow` · `checkBorrowOutlives`. 묶는 곳은
+  `sema_local.localDecl`(지역이 살아난 직후), `sema_stmt`의 `for` 루프 `_iterable` 숨은 지역, 지역 대입(옛 부모 해제 뒤 새 부모 묶기).
+  푸는 곳은 `sema_local.popLocals2`와 `sema_local.popBlock`(안쪽 블록은 `popLocals2`를 거치지 않고 `varStack`을 자르므로 거기서도
+  푼다), 그리고 비어휘적 수명의 `sema_stmt.endBorrowsAfter`. `sema_borrow.semaBorrow`는 계수를 올리지 않고 배타 빌림 검사만,
+  `sema_borrow.sema_ex_borrow2`는 두 계수를 본다.
+- `src/sema_func.zig`: 수신자 `T → &T` 변환에 배타 빌림 검사. 같은 호출 안 충돌은 `ArgBorrows`가 인자마다 소유 지역 · 배타 여부를
+  모아 거부한다(인자는 최대 255개라 고정 배열). `matchFuncSig`와 `matchGenericFuncRt`가 같이 쓴다.
 - `src/builtins/core.cy` `Wyhash.final`: `scratch := [16]byte(0)`이 안쪽 `if` 블록에 있고 밖의 `input`이 그것을 빌려 블록 뒤에 썼다
   (규칙 5가 잡은 실제 use-after-scope. 슬롯이 재사용되지 않아 우연히 동작). `input`과 같은 깊이로 올렸다.
 - `src/test/core/Array.cy`: `a2_view := a2[0..1]`이 최상위에 살아 있어 뒤의 `a2.remove(1)`이 규칙 2에 걸린다. 블록으로 감쌌다.
@@ -78,16 +82,11 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 
 ## 남은 것
 
-- 비어휘적 수명(마지막 사용 뒤 빌림 종료)은 sema가 한 번 훑는 구조라 사용 지점을 미리 알 수 없어 보류. 필요해지면 선행 패스로
-  각 빌림 지역의 마지막 사용 문장을 구한다.
-- 구조체 · 컨테이너에 저장된 빌림, 클로저 캡처는 세지 않는다. `borrow_only` 전파(F-14의 Option)는 타입 수준의 보호만 한다.
-- 06장 §7.1의 5번(`f(a, &a)`: +0 전달 값과 같은 지역의 빌림)은 규칙 4의 "값이든" 쪽으로 일부 잡힌다. 값 인자의 부모를 sema가
-  주지 않으면 잡지 못한다.
+- 06장 §7.1의 5번(`f(a, &a)`: 관리형 값과 같은 지역의 빌림)은 값 인자가 마지막 사용의 암시적 이동이 되어
+  '`a` was moved at 4:3. Borrow it with `&a` or clone it to use it here.'로 막힌다(`project_last_use.md`).
 - 2026-11-21(0.4.15..HEAD 리뷰): 빌림 지역을 거친 재빌림은 문장 동안만 허용하고, 지역에 담을 때는 예외 없이 검사한다
   (`checkBindBorrow`). 필드 · 원소 대입, option 감싸기, `if` 식의 결과에도 수명 검사(`checkFieldBorrowOutlives`)가 붙었다. 그때
   남긴 구멍 셋은 아래 "쓰는 자리 검사"에서 고쳤다.
-- 필드에 넣은 빌림은 주인의 계수에 더하지 않는다(`o.v = View{a=&y}` 뒤 `&&y`). 지역 하나가 주인 하나만 기록하기 때문이다
-  (`Local.parent_local`). 고치려면 지역마다 빌림 목록(주인, 종류)이 필요하다.
 - 빌림 지역을 거친 필드 대입의 수명 검사는 그 지역이 빌린 뿌리 주인의 깊이로 본다(`r := &&o` 뒤 `r.v = ...`). `o`가 빌림
   컨테이너면 `o`가 빌린 지역의 이름이 문구에 나오고, 그 지역과 `o` 사이 깊이의 지역을 빌리는 대입도 거절한다(안전한 쪽).
 - 배타 빌림의 복사가 살아 있는 동안 공유 빌림을 지역에 담는 것은 거절한다(`r2 := r` 뒤 `s := &r.xs[0]`). 공유 검사는
@@ -110,8 +109,9 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 
 - A. 빌림 컨테이너를 주인의 배타 빌림으로 센다. `h`가 사는 동안 `f`를 읽는 기존 코드(`types/method_mut_self_array_field.cy`)가
   깨지고 둘째 · 셋째 구멍은 그대로다. 기각.
-- B. 쓰는 자리 검사(채택). 어휘적 수명과 계수는 그대로 두고 검사 지점만 늘린다.
-- C. 비어휘적 수명(마지막 사용 분석). 오류는 줄지만 선행 패스가 필요하다. B 위에 나중에 얹을 수 있어 미뤘다.
+- B. 쓰는 자리 검사(채택). 수명과 계수는 그대로 두고 검사 지점만 늘린다.
+- C. 비어휘적 수명(마지막 사용 분석). 오류는 줄지만 선행 조사가 필요하다. B와 따로 얹을 수 있어 B를 먼저 넣었고, C는 아래
+  "비어휘적 수명"으로 넣었다.
 - D. 런타임 검사. 고성능 우선순위와 맞지 않아 기각.
 
 ### 규칙
@@ -157,18 +157,8 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 
 ### 남은 것
 
-독립 탐침(다른 에이전트, 스크립트 110여 개, 2026-11-21)에서 나온 구멍. 모두 0.4.15에도 있다.
-
-- 배타 빌림을 담은 컨테이너를 `&&`가 아닌 꼴로 넘기는 것: `fn go(h Holder): h.r.grow()`에 `s := &f.xs[0]`을 둔 채 `go(h)`,
-  `go(&h)`, `go(Holder{r=r})`. 받은 쪽에서는 `h`가 주인이라 충돌을 알 수 없다. 넘기는 자리에서 "배타 빌림을 담은 타입"을 알아야
-  하고, 타입 플래그(`borrow_only`처럼 `ex_borrow`를 전파)가 필요하다. 2026-11-21에 그 플래그를 시도했다가 컨테이너를 배타로
-  세는 안 A와 함께 되돌렸다. 플래그만 넣고 넘기는 자리에서 규칙 7을 적용하는 것이 다음 후보다.
-- 주인 기록이 없는 길: 배열 원소의 컨테이너(`hs[0].r.grow()`), option을 `if o |h|:`로 푼 것(`o.?.r.grow()`는 막힌다), 필드만
-  바꾼 컨테이너(`h.r = &&f`, 기록은 옛 주인 `g`로 남는다). 필드에 넣은 빌림을 세지 않는 것(위 "남은 것")과 같은 뿌리다.
-- 클로저: `b := &r`, `g := fn() => b.*.grow()`, `s := &r.xs[0]`, `g()`. 캡처한 빌림의 사용은 호출 자리에서 보이지 않는다.
-- `&self` 메서드 안의 관리형 필드 대입(`fn (&Foo) reset(): self.xs = {7}`에 `s := &f.xs[0]`을 둔 채 `f.reset()`). 공유 빌림으로
-  쓸 수 있다는 언어 규칙(매뉴얼의 `fn (&Foo) mutate()`)에서 온다. 막으려면 관리형 필드 대입에 `&&self`를 요구해야 하고 기존
-  코드가 넓게 깨진다. 0.5 결정 사항.
+독립 탐침(다른 에이전트, 스크립트 110여 개, 2026-11-21)에서 나온 구멍은 아래 "남은 구멍 조사"의 R1 · R3 · R4 · R5 · R6으로
+닫았다.
 
 알고 둔 오탐(안전하지만 거절):
 
@@ -179,11 +169,10 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 
 - `Map`의 `m[k] = v`는 값이 관리형일 때만 검사한다. 재해시로 버킷이 옮겨 가는 경우는 원소 빌림을 지역에 담을 수 없어
   (`&m[k]`는 임시 값의 빌림이라 거절된다) 따로 막지 않았다.
-- 비어휘적 수명은 그대로 보류다. 규칙 7로 생기는 오류가 실제로 불편하면 그때 얹는다.
 
 ## 남은 구멍 조사 (2026-11-21)
 
-상태: 1 ~ 4안 구현됨(2026-11-21, 사용자 "continue"). 5안(R6)은 보류. 처음 요청은 조사였다("research to fix them"). 프로토타입 패치와 탐침 스크립트는 세션 scratchpad에 있었고
+상태: 1 ~ 4안 구현됨(2026-11-21, 사용자 "continue"). 5안(R6)은 아래 "R6 구현"에서 안 A로 구현됨. 처음 요청은 조사였다("research to fix them"). 프로토타입 패치와 탐침 스크립트는 세션 scratchpad에 있었고
 저장소에는 넣지 않았다. 아래 수치는 `5f5a130a` 위에 프로토타입을 얹어 탐침 132개와 behavior 테스트로 잰 것이다.
 
 ### 구멍과 뿌리
@@ -210,8 +199,8 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 
 ### 안과 측정
 
-1. R1: 타입 플래그 `TypeInfo.ex_borrow`(배타 빌림이거나 그것을 담은 타입, struct · option으로 전파)를 두고 `bindBorrowLocal`이
-   그 타입의 지역을 배타로 센다. 넘기는 자리의 규칙 7도 이 플래그로 넓힌다(`go(Holder{r=r})`). 약 25줄.
+1. R1: 타입 플래그 `TypeInfo.ex_borrow`(배타 빌림이거나 그것을 담은 타입, struct · option · result · vector · choice로 전파)를
+   두고 `bindBorrowLocal`이 그 타입의 지역을 배타로 센다. 넘기는 자리의 규칙 7도 이 플래그로 넓힌다(`go(Holder{r=r})`). 약 25줄.
    - 닫히는 탐침: A 전부, B2, B3, C2(12개 중 8개).
    - 깨지는 것: 컨테이너가 사는 동안 주인을 읽는 코드. `h := Holder{r=&&f}` 뒤 `f.items.len()`. `r := &&f` 뒤 `f.xs.len()`이
      이미 오류인 것과 같은 규칙이 된다. 저장소에서는 `types/method_mut_self_array_field.cy` 118행 하나다(블록으로 감싸면 된다).
@@ -222,13 +211,13 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
    템플릿 인스턴스에 전파해야 한다(타입 인자가 `borrow_only`면 인스턴스도). 전파된 뒤에는 `[]&int`를 만드는 core 함수가
    'Returning a borrow container requires a `scope` modifier.'에 걸려 사실상 쓸 수 없게 된다. 저장소(테스트 · std · 예제 · 매뉴얼)에
    `[]&T` · `Array[&T]` · 빌림 값의 `Map` 사용은 없다. 그래서 더 단순한 안은 힙 컨테이너의 타입 인자로 빌림 타입을 거절하는
-   것이다('A borrow can not be an element of `[]T`. Use `[&]T` or `^T`.' 같은 문구). 추천은 거절 쪽. 미구현, 미측정.
+   것이다. 추천은 거절 쪽.
 3. R4: 추가 대여 목록. 주인을 하나로 합치는 네 곳(struct 리터럴 둘, `if` 식, 클로저 캡처의 `shorterOwner`)에서 버려지는 주인을
    문장 단위 대기 목록에 넣고, `bindBorrowLocal`이 그 지역의 대여로 옮겨 주인 계수를 올린다. 필드 대입(`h.r = &&f`)은 왼쪽 뿌리
    지역에 대여를 더한다. 지역이 사라질 때 내린다. `checkExclusiveBorrowOfField`의 느린 경로가 대여도 훑는다. 대여가 없으면 비용
-   없음. 약 120줄. B4 · F를 닫는다. 미구현.
+   없음. 약 120줄. B4 · F를 닫는다.
 4. R5: `&&T` 매개변수에 넘기는 값의 경로가 공유 빌림을 지나면 거절한다(Rust에서 `&&mut T`가 공유 접근만 주는 것과 같다).
-   계측: behavior 테스트(실행된 범위)에서 0건. C1을 닫는다. 약 30줄. 미구현(계측만).
+   계측: behavior 테스트(실행된 범위)에서 0건. C1을 닫는다. 약 30줄.
 5. R6: 관리형 필드 대입에 `&&self`를 요구한다. 계측: 같은 실행에서 59건 이상(std의 `json` · `peg` · `time` · `cy` · `core`,
    `docs/gen-docs.cy`, `src/tools/cbindgen.cy`). shard가 첫 실패에서 멈춰 하한이다. 패치로는 불가. `&T`의 뜻을 바꾸는 언어 결정이다.
 
@@ -237,14 +226,15 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
 - 1(R1)과 4(R5)는 작고 저장소 코드가 거의 깨지지 않는다. 같이 넣는다.
 - 2(R3)는 거절 문구로 넣는다. 저장소에 쓰는 곳이 없다.
 - 3(R4)은 그다음. 독립적이다.
-- 5(R6)는 0.5 뒤 결정. `&T` 쓰기를 관리형이 아닌 값으로 좁히는 것이라 std를 먼저 고쳐야 한다.
+- 5(R6)는 `&T` 쓰기를 관리형이 아닌 값으로 좁히는 언어 결정이라 std를 함께 고쳐야 한다. 아래 "R6 다시 재기"에서 정했다.
 
 ### 구현 결과 (2026-11-21)
 
 - 1안(R1) · 4안(R5): 조사대로. `TypeInfo.ex_borrow`, `readThroughShared`. 저장소에서 고친 것은
   `types/method_mut_self_array_field.cy` 하나.
-- 2안(R3): 거절로 넣었다. 판정은 "템플릿 인스턴스에 빌림 필드가 없는데 타입 인자가 `borrow_only`"다. 빌림을 필드로 직접 가진
-  인스턴스(`[3]&int`, option, 사용자 템플릿 struct)는 `borrow_only`가 되어 걸리지 않는다. 타입 인자가 아직 해석되지 않은
+- 2안(R3): 거절로 넣었다. 문구는 '`[]&int` keeps values of the borrow type `&int` in a buffer, where a borrow is not checked. Use
+  an owned type, `^T` or a vector `[N]T`.'(`sema_type.reportBorrowInBuffer`). 판정은 "템플릿 인스턴스에 빌림 필드가 없는데 타입
+  인자가 `borrow_only`"다. 빌림을 필드로 직접 가진 인스턴스(`[3]&int`, option, 사용자 템플릿 struct)는 `borrow_only`가 되어 걸리지 않는다. 타입 인자가 아직 해석되지 않은
   struct면(`type Tree: kids []Tree`, 빌림 필드는 뒤에) `Compiler.pending_buffer_args`에 두었다가 그 struct가 빌림을 담은 것으로
   해석될 때 거절한다. 전에는 이 꼴이 core의 `PtrSpan[Tree]`에서 우연히 걸려 오류가 core 안을 가리켰다.
 - 3안(R4): `Chunk.borrow_loans`. 대기 목록은 문장 단위라, 한 문장 안에서 값에 들어가지 않고 버려진 빌림 리터럴의 주인도 그
@@ -287,8 +277,7 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
   - B. 효과 추론: 본문이 `&T` 매개변수를 거쳐 쓰는 함수를 표시하고 부르는 자리에서 그 인자를 배타 사용으로 검사한다. 소스는
     충돌하는 호출만 깨진다. 본문 검사 순서(뒤에 오는 함수 · 재귀), 함수 값 · trait · host 함수에서는 알 수 없어 구멍이 남는다.
   - C. 그대로 두고 한계로 적는다.
-- 추천: A를 0.5 뒤 첫 언어 결정으로. B는 닫지 못하는 길이 남아 들인 복잡도만큼의 보장이 없다. A를 하면 먼저 경고(LSP 힌트)로
-  한 판 내보내 고칠 자리를 보이고, 다음 판에서 오류로 올리는 순서가 깨지는 폭을 줄인다.
+- 추천: A. B는 닫지 못하는 길이 남아 들인 복잡도만큼의 보장이 없다.
 
 ### R6 구현 (2026-11-21)
 
@@ -300,7 +289,7 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
   `&&T`.', 'Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.'
 - 그대로 되는 것: 관리형이 아닌 값의 대입(`self.n += 1`, `n.* += 1`), 참조 · 포인터 뒤(`self.node.xs.append(1)`의 `node ^Node`),
   `@deinit` 본문(끝나는 값에 닿는 것은 소멸자뿐이다).
-- 판정 `sema.placeThroughShared`: IR 경로(`deref` · `field` · `address_of`)를 뿌리 쪽으로 따라가며 타입이 `&T`인 식을 만나면
+- 판정 `sema_borrow.placeThroughShared`: IR 경로(`deref` · `field` · `address_of`)를 뿌리 쪽으로 따라가며 타입이 `&T`인 식을 만나면
   참, 포인터를 만나면 거짓. 빌림을 돌려주는 호출(`@index_addr`)은 첫 인자(수신자)를 따라간다. 검사 자리는
   `checkFieldWriteAccess`(관리형 대입 넷)와 `sema_ex_borrow2`(`&&` 생성).
 - 같이 푼 것: `&&` 인자와 주인이 같은 다른 인자의 충돌 검사(`matchFuncSig`)에서 관리형도 빌림도 포인터도 아닌 값은 뺀다
@@ -326,7 +315,7 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
   `elem := &a[2]; print(elem.*); a << 4`가 된다. 마지막으로 이름이 나오는 문장이 반복문이면 그 반복문이 끝날 때 끝난다.
 - 소멸자가 있는 지역(관리형 필드를 함께 품은 빌림 컨테이너, 빌림을 잡은 클로저)은 그대로 블록 끝까지다. 소멸자는 블록 끝에서
   돌고 빌림을 읽을 수 있다(Rust의 drop check). 클로저의 해제는 빌림을 읽지 않지만 처음 판은 좁게 잡았다.
-- 판정은 sema 안의 선행 조사다(`sema.endBorrowsAfter` · `lastNamingStmt`). 지역을 선언한 문장 뒤의 같은 블록 문장마다 소스
+- 판정은 sema 안의 선행 조사다(`sema_stmt.endBorrowsAfter` · `lastNamingStmt`). 지역을 선언한 문장 뒤의 같은 블록 문장마다 소스
   텍스트에 이름이 단어로 나오는지 본다(문장 `k`의 범위는 `pos(k)`부터 다음 문장의 `pos`까지, 마지막 문장은 `end()`의 줄 끝까지).
   안쪽 블록 · 람다 · 보간 안의 언급도 잡히고, 주석 · 문자열 · 구조체 리터럴의 필드 이름(`Holder{r=...}`)도 언급으로 센다(빌림이
   길어지는 쪽이라 안전하다). `.` 하나 뒤의 이름(`h.r`, `a.len()`)은 멤버라 세지 않는다. `..` 뒤(`0..n`)는 센다. 문장의 소스가
@@ -337,8 +326,8 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
   `BorrowLoan`을 따로 가져서 원래 지역이 끝나도 남는다.
 - 빼는 곳: REPL의 최상위(`persist_main`, 뒤 입력이 지역을 읽는다). `for` 캡처 · `if` 언랩 같은 블록 문장이 아닌 지역, `s.start`의
   인자 빌림(`scope_borrows`)은 그대로 어휘적이다.
-- IR 위의 역방향 활성 분석(2.4의 A)과는 다르다. 빌림 검사는 IR을 만들며 함께 돌아 IR 분석의 결과를 쓸 수 없다. B · D · E(값
-  의미 · 암시적 이동 · 분기 안 이동)는 IR 분석이 필요하고 아직 없다.
+- IR 위의 역방향 활성 분석(2.4의 A)과는 다르다. 빌림 검사는 IR을 만들며 함께 돌아 IR 분석의 결과를 쓸 수 없다. B · D · E(버퍼
+  재사용 · 암시적 이동 · 분기 안 이동)도 A 없이 sema가 이동 상태를 앞에서부터 따라가는 것으로 넣었다(`project_last_use.md`).
 - 깨지는 것은 없다(거절하던 코드를 받아들이는 쪽). 오류 예제 · 테스트 중 빌림을 뒤에서 쓰지 않던 것은 빌림을 뒤에서 쓰게 고쳤다.
 
 ### 갈래가 주는 빌림 (2026-11-22)

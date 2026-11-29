@@ -19,7 +19,7 @@
 | Optional chaining `a?.b?.c` | Optionals | JSON 같은 중첩 데이터를 다루는 스크립트에 필요하다. 이번 질문 목록에 넣지 않아 그대로 둔다 |
 | Named parameters · arguments | Functions | 인자가 많은 호출의 가독성. `docs/study/09` 로드맵 5단계 |
 | `error` set 타입 | Error handling | 0.5의 표준 오류 어휘(설계 원칙 1.7 A)와 이어진다 |
-| 더 많은 `Sendable` 타입 | Concurrency | `[]T` · `Array` · `Map` · 구조체 · choice를 `spawn`으로 보내는 것은 실용성이 크다 |
+| 더 많은 `Sendable` 타입 | Concurrency | `[]T` · `Array` · `Map`과 관리 필드를 가진 구조체 · choice를 `spawn`으로 보내는 것은 실용성이 크다. 관리 필드가 없는 구조체 · choice와 `@send`를 선언한 구조체는 이미 보낸다(`core.cy`의 `@sendable`) |
 | Destructure import | Modules | 꼴을 `use { cos, pi } from 'math'`로 바꿔서 남긴다(전의 꼴은 `use { cos, pi } 'math'`) |
 
 빼는 계획(매뉴얼에서 지우거나, 대신 쓸 방법만 남긴다):
@@ -45,7 +45,7 @@
 | 타입이 다른 future를 기다리는 `await` | 한 타입의 `Future.wait_any` |
 | 스레드 상태 조회 | `await`가 결과와 panic을 받는다 |
 | 언어 차원의 SIMD 벡터 타입 | 없음(런타임은 안에서 SIMD를 쓴다) |
-| Sandbox 모드(전역 · 수동 메모리를 막는 언어 모드) | 호스트의 임베딩 옵션: `deny_raw_ptrs`, 모듈 허용 목록, 메모리 · 스택 상한, fuel · interrupt |
+| Sandbox 모드(전역 · 수동 메모리를 막는 언어 모드) | 호스트의 임베딩 옵션: `deny_raw_ptrs`, `deny_ffi`, `deny_spawn`, 모듈 허용 목록, 메모리 · 스택 상한, fuel · interrupt |
 | `os.open_lib` | `#c.bind_lib(path)` 런타임 바인딩 |
 
 ## 바꾼 것

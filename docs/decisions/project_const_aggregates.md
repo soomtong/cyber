@@ -30,10 +30,12 @@
 4. 슬라이스 `const`는 전용 문구와 fix: 'A slice cannot be a constant: its copies share one buffer. Use a fixed array `[2]str`, or
    `global` for a value that changes.' fix는 `[]`를 `[N]`으로 바꾼다(N은 리터럴의 원소 수). 리터럴이 아니면 `[N]`으로 적고 fix는
    없다. 1.0 전이라 경고 단계 없이 오류다(전에도 오류였고 문구만 바뀐다).
+5. 상수나 그 일부를 `&&`로 빌리는 것(`&&` 수신자 메서드 호출 `C.inc()`, `&&C` 인자)도 대입과 같은 임시 값 문제라 오류다
+   (`sema_borrow.checkExBorrowConst`): 'Cannot exclusively borrow the constant `C`. It is copied at each use; declare it with
+   `global` to change it.', 일부면 'Cannot exclusively borrow a part of the constant `C`. ...'. 모듈 · 타입의 상수(`m.C` · `T.C`)와
+   상수 안 벡터의 원소(`C.v[0]`)도 같고, 상수가 든 포인터를 거친 자리(`C.p.*`)는 복사본의 일부가 아니라 허용된다.
 
 ## 하지 않은 것
 
 - 읽기 전용 슬라이스 타입과 정적 데이터: 쓰는 곳이 생기면 본다.
-- 상수의 `&&` 메서드 호출(`Fields[0].name.append(...)` 같은 꼴)은 대입과 같은 임시 값 문제다. `str`에는 그런 메서드가 없어 지금 경로로
-  드러나지 않는다. 쓰는 곳이 생기면 같은 검사로 넓힌다.
 - `const E = .a`(열거 점 리터럴)는 'Unsupported compile-time expression: `dot_lit`'로 막혀 있다. 이번 범위 밖.

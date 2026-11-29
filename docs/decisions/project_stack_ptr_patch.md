@@ -20,8 +20,10 @@ VM 스택은 `Value[]` 하나이고 `growStackAuto`가 1.5배로 재할당한다
   들어온 경우)은 레이아웃 조회를 건너뛴다.
 - `gen_call_ptr` · `gen_call_union` · `gen_call_trait`가 명령을 낸 pc로 `push_site_ptr_layout`을 부른다. 레이아웃은 `reserve_reg`가
   잡은 모든 레지스터(인자 임시 포함)를 덮으므로 `f(&x)`처럼 인자로 넘긴 빌림도 호출자 레이아웃에서 고쳐진다.
-- extern 함수 포인터 호출(`genCallExternPtr`, `call_host`)은 C 코드라 VM 스택을 키우지 않으므로 그대로 둔다. 호스트 함수가 VM을
-  재진입하는 경로는 이 fork에 없다.
+- extern 함수 포인터 호출(`genCallExternPtr`, `call_host`)은 레이아웃을 남기지 않는다. C 코드 자체는 VM 스택을 키우지 않는다.
+  다만 C에서 스크립트 함수를 다시 부르는 경로가 있다: `#[extern]` 바인딩이 만드는 래퍼(`src/cgen.zig` `genExternToVmFunc`)가
+  `host_call_func`(`cgen.zig`, TCC에 등록은 `src/builtins/c.zig`)를 거쳐 `Thread.callFunc2`(`src/thread.zig`)로 VM을 다시
+  돌린다. 그 안의 호출이 스택을 키우면 바깥 프레임도 걷게 된다(아래 "남은 것").
 
 ## 검증
 
@@ -41,7 +43,7 @@ VM 스택은 `Value[]` 하나이고 `growStackAuto`가 1.5배로 재할당한다
   (`@sizeOf(usize)`, 바이트 코드는 컴파일한 곳에서 돈다) 정렬로 판정한다. 태그가 있는 옵션 · result · choice는 태그가 8바이트라
   늘 칸 경계에서 시작한다. 4바이트 원소 벡터는 둘째 원소가 0을 세므로 원소를 다 본다.
 - 보정은 32비트에서 해당 절반만 바꾸고 나머지 절반은 그대로 둔다(다른 필드이거나 쓰레기).
-- 검증: native는 포인터가 8바이트라 변화가 없다. 수정 전 wasm은 `functions/packed_borrow_stack_grow.cy`에서 `Expected 78, found 120`,
+- 검증: native는 포인터가 8바이트라 변화가 없다. 수정 전 wasm은 `functions/packed_borrow_stack_grow.cy`에서 'Expected 78, found 120',
   `concurrency/scope_block_borrow_cancel.cy`에서 trap.
 
 ## wasm32에서 절반마다 다른 case (2026-11-16, F-159)
@@ -67,5 +69,13 @@ VM 스택은 `Value[]` 하나이고 `growStackAuto`가 1.5배로 재할당한다
 
 ## 남은 것
 
-- 호스트 함수 안에서 VM을 다시 부르는 경로가 생기면 `.host` 프레임의 pc가 null이라 그 아래 프레임의 레이아웃 조회가 빠진다.
-  그때 `FrameInfo.prev_context`에 호출 지점 pc를 남기는 방식을 정해야 한다.
+- C 콜백으로 VM에 다시 들어간 뒤 스택이 옮겨질 때 그 바깥 프레임이 모두 보정되는지는 확인하지 않았다(재현하지 않은 위험).
+  짚이는 곳은 셋이다.
+  - `CALL_HOST`(`src/vm.c`)는 `t->c.pc`를 NULL로 두고 호스트 프레임을 연다. `callFunc2`는 콜백 프레임의 반환 pc로 로컬
+    `end` 명령(`retPcPtr = &end`)을 넣는다. 둘 다 `ptr_table`에 없는 pc라 `growStackPrecise`의 걷기는 그 프레임에서 레이아웃
+    조회를 건너뛴다(`if (pc)`).
+  - `genCallExternPtr`(`src/bc_gen.zig`)의 `call_host` 지점에는 레이아웃이 없다. extern 함수 포인터를 부른 프레임의 빌림은
+    그 C 코드가 콜백으로 스택을 키우면 고쳐지지 않을 수 있다.
+  - 걷기가 호스트 프레임을 지나 호출자 프레임과 그 호출 지점 pc로 제대로 이어지는지 테스트가 없다.
+  재현되면 `FrameInfo.prev_context`가 호출 지점 pc를 돌려주게 하고 `genCallExternPtr`에도 `push_site_ptr_layout`을 붙이는
+  방식을 정해야 한다.

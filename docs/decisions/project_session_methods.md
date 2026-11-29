@@ -33,7 +33,7 @@ REPL은 빈 줄이 입력을 끝내므로 타입과 메서드를 빈 줄로 나�
 source, for struct types at least. If some case can not be supported, it must be a compile error with a clear message, never a
 panic of the host."
 
-목표는 사용자의 것이다. 아래 규칙의 세부는 그 목표 안에서 구현하며 정했고 사용자의 확인 전이다. 갈림길이 있던 곳은 둘이다:
+목표는 사용자의 것이다. 아래 규칙의 세부는 그 목표 안에서 구현하며 정했고, 0.4.20에 이 규칙대로 나갔다(`docs/releases/0.4.20.md`). 갈림길이 있던 곳은 둘이다:
 규칙 3의 같은 시그니처(오류로 할지 교체할지)와 규칙 5의 `@` 메서드 넷(거절). 규칙 1은 매뉴얼이 이미 적은 것을 구현이 따르게 한
 것이다.
 

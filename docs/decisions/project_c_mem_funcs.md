@@ -32,13 +32,11 @@ VM의 메모리를 자기 아레나 · 풀 · 계수기로 돌릴 방법이 없�
 4. `align`은 2의 거듭제곱이고 계약상 `malloc`이 보장하는 정렬보다 클 수 있다. 호스트가 맞춰야 한다. 지금 VM이 실제로 요청하는
    최대 정렬은 8이다(arm64 macOS, lib 테스트에서 측정). `size`는 0이 아니다.
 5. 두 함수는 스레드에 안전해야 한다. `spawn`한 스레드가 같은 할당자로 동시에 할당한다.
-6. `alloc`이 `NULL`을 돌려주는 것은 `cl_vm_initx`에 실패하는 할당자를 넘긴 것과 같다. 런타임의 힙 · 스택 성장에서는
-   `panic: OutOfMemory`가 되지만 컴파일 단계에서는 정의된 동작이 아니다(`project_memory_limit.md`의 퍼즈). 스크립트의
-   메모리를 묶는 수단은 `cl_vm_set_memory_limit`이고, 헤더에 그렇게 적는다.
-   갱신(같은 날): eval 중의 `NULL`은 이제 컴파일 단계에서도 그 eval의 오류다(`project_compile_alloc_failure.md`). 컴파일이
-   메모리 부족으로 끝나면 세션이 reset되므로 상한의 수단은 여전히 `cl_vm_set_memory_limit`이다.
-7. VM을 만들 때의 할당 실패는 `cl_vm_init` · `cl_vm_initx`와 같이 `fatal`이다.
-   갱신(2026-11-26): 세 함수 모두 `NULL`을 돌려주고 받은 블록을 모두 돌려준다(`project_capi_alloc_failure.md`).
+6. `alloc`이 `NULL`을 돌려주는 것은 `cl_vm_initx`에 실패하는 할당자를 넘긴 것과 같다. eval 중이면 그 eval의 오류이고
+   (`project_compile_alloc_failure.md`), 런타임의 힙 · 스택 성장에서는 `panic: OutOfMemory`다. 컴파일이 메모리 부족으로 끝나면
+   세션이 reset되므로 스크립트의 메모리를 묶는 수단은 `cl_vm_set_memory_limit`이고, 헤더에 그렇게 적는다.
+7. VM을 만들 때 할당이 실패하면 `cl_vm_init` · `cl_vm_initx` · `cl_vm_init_mem` 모두 `NULL`을 돌려주고 받은 블록을 모두
+   돌려준다(`project_capi_alloc_failure.md`).
 
 ## 구현 메모
 
@@ -59,5 +57,3 @@ VM의 메모리를 자기 아레나 · 풀 · 계수기로 돌릴 방법이 없�
 ## 남은 것
 
 - 제자리 성장(`realloc`) 훅.
-- `alloc`의 `NULL`을 컴파일 단계에서도 깨끗한 오류로 만드는 일은 했다(`project_compile_alloc_failure.md`). VM을 만드는 중의
-  `NULL`(결정 7)과 값 생성 API의 `fatal`은 남았다.

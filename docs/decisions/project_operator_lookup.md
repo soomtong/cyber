@@ -22,7 +22,8 @@
 ## 구현
 
 - `src/sema_expr.zig` `semaBinExpr`의 산술 · 비트 갈래: 수 리터럴 · 정수 · float 왼쪽에서 오른쪽이 수가 아니면 `semaFreeOp`,
-  사용자 타입 왼쪽에서 메서드가 없으면 `hasFreeOp` 뒤 `semaFreeOp`. 두 피연산자는 receiver 인자로 넘겨 `&T` 매개변수가 자동
+  사용자 타입 왼쪽에서 메서드가 없으면 오른쪽이 수 리터럴일 때 바로, 아니면 왼쪽 타입이 수가 아닐 때(`freeOpOwnerType`)
+  오른쪽을 분석한 뒤 `semaFreeOp`. 두 피연산자는 receiver 인자로 넘겨 `&T` 매개변수가 자동
   빌림을 받는다. 리터럴 왼쪽은 보통 인자(`Argument.init`)라 매개변수 타입으로 맞춘다.
 - `freeOpSym`: 타입 심볼의 root chunk 모듈에서 연산자 이름을 찾는다. core(`builtins_chunk`)와 수 타입은 보지 않는다.
 - `src/module.zig` `checkFreeOperatorFunc`(`resolveUserFunc`에서): 위 3 · 4의 선언 검사.
@@ -32,8 +33,8 @@
 - 오른쪽 수 리터럴: 메서드가 없는 왼쪽 타입의 `c * 2`가 리터럴을 먼저 `int`로 정해 `fn `*`(c Cents, f float)`에 맞지 않았다.
   오른쪽이 수 리터럴(앞의 `-` 포함, `isNumberLitNode`)이면 분석하지 않은 인자(`Argument.init`)로 넘겨 매개변수 타입을 따른다.
   리터럴에는 모듈이 없으니 왼쪽 타입의 모듈만 본다.
-- 오른쪽 타입의 모듈: 왼쪽이 수가 아닌 타입이고 메서드가 없을 때 왼쪽 모듈만 보던 것(`hasFreeOp(left, null)`)을, 오른쪽을 분석해
-  두 모듈을 다 보게 했다(결정 1). `'abc' * v`가 `v` 타입 모듈의 `fn `*`(s str, v Vec2)`를 찾는다. 테스트
+- 오른쪽 타입의 모듈: 왼쪽이 수가 아닌 타입이고 메서드가 없을 때 왼쪽 모듈만 보던 것을, 오른쪽을 분석해 두 모듈을 다 보게
+  했다(결정 1). `'abc' * v`가 `v` 타입 모듈의 `fn `*`(s str, v Vec2)`를 찾는다. 테스트
   `modules/free_op_import.cy`.
 
 ## 하지 않은 것
@@ -42,4 +43,7 @@
 - 메서드와 모듈 수준 함수 사이의 오버로드 해석. 왼쪽 타입에 메서드 `op`가 있으면 그것만 본다(오른쪽 타입이 맞지 않아도).
 - REPL 세션에서 앞 입력의 타입에 뒤 입력이 연산자 함수를 선언하는 것: 조회가 타입을 선언한 입력의 모듈만 보고, 선언 검사도
   같은 입력의 타입만 인정해 오류다.
+- 왼쪽의 음수 리터럴. 왼쪽 리터럴 갈래는 `decLit` · `binLit` · `octLit` · `hexLit`만 받아 `-2 * v`의 `-2`는 먼저 `int`로
+  정해지고, 'Expected argument `float`, found `int`, when calling `fn *(float, Vec2) -> Vec2`.' 오류다. 오른쪽(`c * -2`)은
+  `isNumberLitNode`가 `-`를 받아 된다.
 - 직접 호출 `` `*`(3.0, v) ``는 core의 포인터 타입 이름 `*`로 해석돼 되지 않는다(전과 같다).

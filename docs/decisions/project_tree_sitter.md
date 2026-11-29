@@ -6,7 +6,7 @@
 
 `exts/README.md`가 가리키던 instance-id/tree-sitter-cyber(마지막 커밋 2023-04-28 `fd1440e`)는 2023년 문법
 (`func`, `var x = 1`, `import`, `object`)용이라 지금 문법(`fn`, `:=`, `use`, `type X:`, `#[bind]`, `?else`,
-`%{}` 보간 등)을 거의 파싱하지 못한다. 라이선스는 `Cargo.toml`의 `license = "MIT"` 한 줄뿐이고 `LICENSE` 파일과
+`%{}` 보간 등)을 거의 파싱하지 못한다. 라이선스는 그 저장소 `Cargo.toml`의 `license = "MIT"` 한 줄뿐이고 `LICENSE` 파일과
 GitHub 라이선스 표시는 없다.
 
 ## 결정
@@ -21,10 +21,9 @@ GitHub 라이선스 표시는 없다.
 
 ## 검증
 
-- `tree-sitter test`: 코퍼스 15건 통과.
-- 저장소 `.cy` 333개 중 311개가 오류 노드 없이 파싱된다. 나머지 22개는 파싱 오류를 기대하는 테스트(`*_error.cy`,
-  `src/test/syntax/`)이거나 옛 문법(`var a = 1`, `func`)이 남은 파일이다.
+- 작성 당시(2026-11-02): `tree-sitter test` 코퍼스 15건 통과, 저장소 `.cy` 333개 중 311개가 오류 노드 없이 파싱됐다. 나머지는 파싱 오류를 기대하는 테스트(`*_error.cy`, `src/test/syntax/`)이거나 옛 문법 파일이었다. 이 대조는 아래 2026-11-11 갱신에서 `cyber fmt --check` 기준으로 바뀌었다.
 - `tree-sitter build`로 공유 라이브러리 생성 확인(macOS arm64, 약 1.4 MB).
+- 코퍼스(`exts/tree-sitter/test/corpus/`의 `declarations.txt` · `expressions.txt` · `statements.txt`)는 2026-11-29 기준 24건이다.
 
 ## 컴파일러 파서와 다른 점
 
@@ -36,8 +35,8 @@ GitHub 라이선스 표시는 없다.
 - 대조 방법을 바꿨다. `cyber fmt --check`(컴파일러 파서)가 받아들이는 파일만 골라 `tree-sitter parse -q`에 넣는다. 오류 기대
   테스트와 옛 문법 파일이 자동으로 빠진다.
 - 차이는 둘이었다. `try: … else |err|:`의 캡처(문법은 `else err:`였다. `project_try_block.md`에서 `|err|`로 정해졌다)와 이번에
-  생긴 숫자 구분자 `100_000`. `catch_clause`와 `number`를 고치고 코퍼스에 `Numbers`를 더했다(16건 통과).
-- 결과: 컴파일러가 파싱하는 `.cy` 417개(`src` · `examples` · `docs` · `exts`) 모두 오류 노드 없음. tree-sitter CLI 0.27.2.
+  생긴 숫자 구분자 `100_000`. `catch_clause`와 `number`를 고치고 코퍼스에 `Numbers`를 더했다.
+- 결과(2026-11-11): 컴파일러가 파싱하는 `.cy` 417개(`src` · `examples` · `docs` · `exts`) 모두 오류 노드 없음. tree-sitter CLI 0.27.2.
 - 쿼리 네 개(`highlights` · `indents` · `locals` · `tags`)는 `tree-sitter query`로 로드되는 것만 확인했다. 에디터에서의 실제
   하이라이트는 확인하지 않았다.
 
@@ -50,5 +49,5 @@ GitHub 라이선스 표시는 없다.
   플러그인의 `grammar/SOURCE`에 적힌다. 여기서 문법이나 쿼리를 고치면 커밋한 뒤 플러그인에서 sync를 돌린다(커밋 안 된
   변경이 있으면 sync가 거부한다).
 - nvim-treesitter(`main`)에 직접 등록하는 안내는 `exts/vim/README.md` · `exts/tree-sitter/README.md`에서 뺐다. 그 안내에는
-  `master`와의 비호환, `lazy = false` · `build` 누락, `main`에 없는 `ensure_installed`, CLI 버전(0.26.1 이상) 누락이 있었다.
+  `master`와의 비호환, `lazy = false` · `build` 누락, `main`에 없는 `ensure_installed`, CLI 버전 누락이 있었다(필요한 버전은 0.25 이상, `exts/tree-sitter/README.md`).
 - 에디터에서의 실제 하이라이트는 Neovim 0.12.6에서 확인했다(플러그인의 `task test`, 캡처 `keyword.type` · `string` · `comment`).

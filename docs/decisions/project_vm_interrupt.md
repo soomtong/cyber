@@ -17,17 +17,18 @@ VM 핫 루프에 검사점을 두고, 호스트가 두 가지 방법으로 실�
 2. fuel: `cl_vm_set_fuel(vm, n)`. eval마다 검사점 n개를 통과시키고 n+1번째 검사점에서 멈춘다(`--fuel < 0`, F-42는 이 뜻으로 확정). 0 이하는 무제한(기본값). 실행 시간과 무관하게
    결정적이라 테스트와 재현에 쓰기 좋다.
 
-검사점은 두 곳이다.
+검사점은 세 곳이다.
 
-- 역방향 `JUMP`(오프셋 < 0). 모든 루프의 반복은 역방향 점프를 지난다(`Chunk.pushJumpBackTo`, `continue`).
+- 역방향 `JUMP`(오프셋 <= 0, 아래 "오프셋 0의 점프"). 모든 루프의 반복은 역방향 점프를 지난다(`Chunk.pushJumpBackTo`, `continue`).
 - 호출 명령(`CALL` 계열). 재귀와 호스트를 거친 재진입을 잡는다. 처음에는 `CHK_STK`(함수 진입)를 생각했지만
   구현에서 바꿨다(아래 구현 메모).
+- `FIBER_RESUME`. fiber를 다시 돌리는 명령이다.
 
 명령마다 검사하지 않으므로 직선 코드는 비용이 없다. 루프 한 번과 호출 한 번마다 로드 · 감소 · 분기가 붙는다.
 
 멈추면 panic과 같은 경로로 unwind한다(스택 트레이스, 힙 스윕. panic 경로는 지역 소멸자를 돌리지 않는다). panic과 구분되도록 결과 코드는
-`CL_ERROR_INTERRUPT`(enum 끝에 추가해 기존 값은 그대로)이고, 요약(`cl_vm_error_summary`)은 panic 요약에 사유
-("Interrupted." 또는 "Out of fuel.")가 들어간다. 같은 VM은 계속 쓸 수 있다. `persist_main` 변수는 panic과 같이 버려진다.
+`CL_ERROR_INTERRUPT`(추가할 때 enum 끝에 두어 기존 값은 그대로. 뒤에 `CL_ERROR_SUSPENDED`가 붙었다)이고, 요약
+(`cl_vm_error_summary`)은 panic 요약에 사유('Interrupted.' 또는 'Out of fuel.')가 들어간다. 같은 VM은 계속 쓸 수 있다. `persist_main` 변수는 panic과 같이 버려진다.
 
 ## 고른 이유와 버린 대안
 
@@ -41,7 +42,7 @@ VM 핫 루프에 검사점을 두고, 호스트가 두 가지 방법으로 실�
 
 - C `Thread`(`src/vm.h`)에 `fuel` · `fuel_limit` · `interrupt` 필드, Zig `ThreadC` 미러. `CHECKPOINT()` 매크로는
   `interrupt`를 volatile로 읽고 `fuel`을 감소시킨다. 무제한은 `fuel = INT64_MAX`라 분기가 하나다.
-- 검사점은 역방향 `JUMP`와 `CALL` · `CALL_TRAIT` · `CALL_PTR` · `CALL_UNION`. `CHK_STK`(함수 진입)는 프레임이
+- 검사점은 역방향 `JUMP`와 `CALL` · `CALL_TRAIT` · `CALL_PTR` · `CALL_UNION`, `FIBER_RESUME`(`src/vm.c`). `CHK_STK`(함수 진입)는 프레임이
   바뀌는 도중이라(`stack -= ret_size`) 피했다. 재귀는 반드시 호출 명령을 지난다.
 - 멈춘 pc에서 스택 트레이스를 만들려면 debug sym이 있어야 한다. trace 빌드는 모든 명령에 debug sym을 붙이지만
   릴리스 빌드는 실패 가능 명령만 붙여서, 처음에는 ReleaseFast에서 `NoDebugSym`으로 `CL_ERROR_UNKNOWN`이 나왔다.
@@ -64,28 +65,28 @@ interrupt도 받지 않았고, 메인은 `zAwait`의 spin 루프에 갇혀 검�
 - `zAwait`의 spin은 플래그를 확인해 `RES_INTERRUPT`를 돌려준다. `AWAIT` 명령은 원래 `RES_AWAIT` 말고는 결과를 무시했다.
   이제 오류면 pc를 `AWAIT`로 되돌려 반환하고, 트레이스용으로 `await_op`을 `pushFCode`로 내보낸다.
 - 작업 스레드가 실패하면 프로세스를 죽이지 않고 future 상태를 바꾼다. 4는 멈춤(interrupt, fuel)이라 메인의 await는
-  `CL_ERROR_INTERRUPT`, 3은 그 밖의 panic이라 "Spawned thread did not finish." panic이 된다(2026-11-08부터 메시지가 있으면
-  "Spawned thread panicked: <메시지>", 비-main 스레드의 await도 같은 루프. `project_spawn_nested_await.md`).
+  `CL_ERROR_INTERRUPT`, 3은 그 밖의 panic이라 'Spawned thread did not finish.' panic이 된다(2026-11-08부터 메시지가 있으면
+  'Spawned thread panicked: <메시지>', 비-main 스레드의 await도 같은 루프. `project_spawn_nested_await.md`).
 - 메인이 panic이나 중단으로 힙을 스윕하기 전에 `VM.stopSpawnedThreads`가 플래그 2를 세우고 worker 풀이 빌 때까지
   기다린다(`Pool.wait_idle`). 작업 스레드가 메인 힙의 `FutureValue`에 쓰는 것과 스윕이 겹치지 않게 하려는 것이다.
 - 처리한 요청은 지운다. 남겨 두면 eval 밖에서 호스트가 VM 함수를 다시 부를 때 곧바로 멈춘다.
 - 테스트: lib "Spawned threads stop with the eval and do not abort the host."(fuel 상속, 다른 스레드의 interrupt가 await
   중인 메인과 작업 스레드에 도달, 작업 스레드 panic, 이후 재사용). ReleaseSafe 캐시 없이 3회 반복 통과.
 - 별개의 기존 버그: 프로세스의 두 번째 이후 VM에서 인자 없는 `spawn(f, {})`는 ReleaseSafe 컴파일 중
-  "incorrect alignment"(템플릿 확장, `value.zig` `asPtr`)로 죽었다. 원인은 중단 기능과 무관한 컴파일 타임 평가의
+  'incorrect alignment'(템플릿 확장, `value.zig` `asPtr`)로 죽었다. 원인은 중단 기능과 무관한 컴파일 타임 평가의
   미초기화 결과였고 2026-11-01에 고쳤다(`project_ct_eval_loop_result.md`).
 
 ## 미정
 
-- 호스트 함수 안(예: `os.exec`, 긴 I/O)에서 막힌 경우는 이 방법으로 끊지 못한다. 호스트 함수가 직접 확인해야 한다.
-  2026-11-25: 그 확인을 `cl_thread_interrupted(t)`로 공개했다(다른 스레드에서 불러도 된다). `os.cmd`가 쓴다
-  (`project_os_cmd.md` "시간 제한 · 중단 · 파일 리다이렉션"). `os.exec`는 그대로 막힌다.
+- 호스트 함수 안(예: 긴 I/O)에서 막힌 경우는 이 방법으로 끊지 못한다. 호스트 함수가 직접 확인해야 한다.
+  2026-11-25: 그 확인을 `cl_thread_interrupted(t)`로 공개했다(다른 스레드에서 불러도 된다). `os.cmd`가 쓰고, `os.exec`도
+  `os.cmd` 위에서 돌므로 실행 중인 프로그램을 끝내고 멈춘다(`project_os_cmd.md` "시간 제한 · 중단 · 파일 리다이렉션", 0.4.21).
+  그런 호스트 함수 안에 있는 작업 스레드도 `stopSpawnedThreads`가 기다린다.
+- fuel은 스레드마다 따로 세므로 스크립트가 스레드를 많이 만들면 총량이 늘어난다(`spawn` 자체도 호출이라 메인 fuel을 쓰므로
+  상한은 있다).
 
 ## 오프셋 0의 점프 (2026-11-25, F-208)
 
 조건 없는 `while:`에 본문이 `pass`뿐이면 반복이 자기 자신으로 뛰는 `jmp`(오프셋 0) 하나가 된다. 검사점이 오프셋 < 0에만 있어
 `cl_vm_interrupt`도 fuel도 이 반복을 멈추지 못했다. 오프셋 <= 0으로 고쳤다. 앞으로 뛰는 점프의 오프셋은 0이 될 수 없어 다른
 점프의 비용은 그대로다. lib 테스트 `cl_vm_set_fuel stops runaway loops and recursion.`에 이 반복을 더했다.
-  `stopSpawnedThreads`도 그런 작업 스레드를 기다린다.
-- fuel은 스레드마다 따로 세므로 스크립트가 스레드를 많이 만들면 총량이 늘어난다(`spawn` 자체도 호출이라 메인 fuel을 쓰므로
-  상한은 있다).

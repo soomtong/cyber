@@ -14,8 +14,7 @@
   `?(type.fn_ret(Fn))`, `status()`가 `paused` · `running` · `done`을 준다. 스택리스라 프레임 하나만 저장한다
   (`src/builtins/core.cy`의 `type Generator`). 테스트는 `src/test/concurrency/generator.cy`.
 - 스택형 `Fiber` 타입은 `docs/docs.md`의 "Fibers." 절에 설계만 있다(`Fiber(fn, args)` · `f.resume()` · `Fiber.yield()`). (2026-11-11에 구현했다. 아래 "Fiber 구현" 절)
-  본문에 TODO 표시가 있고 소스 어디에도 `type Fiber` 선언이 없다. `src/fiber.zig`는 옛 VM용 코드이며 현재 어디서도
-  import하지 않는다.
+  본문에 TODO 표시가 있고 소스 어디에도 `type Fiber` 선언이 없다. 옛 VM용 `src/fiber.zig`는 지웠다.
 - 2026-11-02, `examples/fiber.cy`를 제너레이터로 다시 썼다. 옛 fiber API는 deprecated로 보고, 예제는 `#[generator]`
   함수와 `gen.next()` · `gen.status()`로 같은 흐름(`start` 출력 후 0..99를 한 번에 하나씩)을 보여 준다.
 - 제너레이터 10만 개를 만들어 두 번씩 resume하는 벤치는 ReleaseSafe CLI에서 28 ms다(`fiber.cy`, 결과 200000).
@@ -32,12 +31,12 @@
 
 ## `#[generator]` 표기에 대한 평가
 
-- `#[...]` 속성은 언어 안에 이미 자리 잡았다. 현재 `extern` · `bind` · `reserve` · `cond` · `generator` · `unsafe` ·
-  `consteval` · `call` · `inline` 아홉 개이고(`jit`는 2026-11-06 삭제) `src/parser.zig`의 `attributes` 고정 목록으로 검사한다. Rust와 같은 모양이다.
+- `#[...]` 속성은 언어 안에 이미 자리 잡았다. `src/parser.zig`의 `attributes` 고정 목록으로 검사한다. Rust와 같은 모양이다.
+  지금은 `bind` · `extern` · `reserve` · `call` · `cond` · `unsafe` · `consteval` · `inline` 여덟 개다(`jit`는 2026-11-06,
+  `generator`는 2026-11-11 삭제).
 - 다만 다른 속성은 선언의 메타데이터인데 `#[generator]`는 호출 결과 타입을 `int`에서 `Generator[fn() -> int]`로 바꾼다.
   시그니처의 `-> int`만 보고 반환 타입을 오해할 수 있다. JS는 `function*`로 선언에 표시하고 Python은 `yield`로 추론한다.
   의미상으로는 `gen fn` 같은 선언 키워드나 `yield` 기반 추론이 더 가깝다.
-- 문서의 "Attributes." 절은 `TBD`로 비어 있다. 속성 목록과 `#[generator]`가 반환 타입을 바꾼다는 점은 fork 문서에 적어 둔다.
 
 ## 결정
 
@@ -79,8 +78,9 @@
 깊이 sweep이 실패한다.
 
 남은 것:
-- 프레임은 `next()`마다 다른 위치로 옮겨 다닌다. 제너레이터 자기 프레임 안을 가리키는 빌림(`&local`)을 `yield` 너머로 들고 가면
-  여전히 무효다. sema가 막는 규칙은 없다(학습 문서 실습 8).
+- 프레임은 `next()`마다 다른 위치로 옮겨 다닌다. 제너레이터 자기 프레임 안을 가리키는 빌림(`&local`)은 `yield` 너머로 들고 갈 수
+  없다. sema가 컴파일 오류로 막는다(`src/sema_stmt.zig` `checkNoBorrowAcrossYield`, 학습 문서 실습 8). 자세한 것은
+  `project_generator_borrow_params.md`.
 - `unwindStack`의 `.gen` 분기는 ret 슬롯 1개를 가정한다(학습 문서 2.5 (1)). 이번 수정 범위 밖이다.
 
 ## 제너레이터 프레임을 지나는 언와인드 · 스택 트레이스 수정 (2026-11-04)
@@ -127,7 +127,7 @@ REPL에서는 속성 줄이 `:`로 끝나지 않아 블록으로 묶이지 않�
 같이 드러난 sema 버그: `for_iter_stmt`가 ref pointer(`^T`) iterable을 숨은 지역 `_iterable`에 넣을 때 `semaOwn`을 거치지 않아,
 기존 지역(`for gen |v|`)을 돌리면 루프 끝에서 숨은 지역과 원래 지역이 둘 다 해제해 이중 해제가 났다(소진 뒤 `status()`가 해제된
 메모리를 읽어 `paused`, 다음 `next()`는 segfault). 지금까지 `^T` 중 `iterator`를 가진 타입이 없어 드러나지 않았다. ref pointer면
-`semaOwn`(retain)하도록 고쳤다(`sema.zig` `.for_iter_stmt`). 임시값(`for g() |v|`)은 이미 owned라 복사가 없다.
+`semaOwn`(retain)하도록 고쳤다(`sema_stmt.zig` `.for_iter_stmt`). 임시값(`for g() |v|`)은 이미 owned라 복사가 없다.
 
 `^ArrayStore`도 같은 이유로 `for`가 안 되던 것을 `iterator()` · `next(idx &int)`를 더해 돌게 했다(테스트 `core/ArrayStore.cy`).
 테스트는 `concurrency/generator.cy` 끝의 `for` 절 5개.
@@ -144,7 +144,7 @@ REPL에서는 속성 줄이 `:`로 끝나지 않아 블록으로 묶이지 않�
    - `generator f(...) -> T:`가 `#[generator]` 속성을 대체한다. 속성은 키워드 도입과 함께 제거한다(테스트 · 예제 · 문서 24곳).
      `iter` · `gen`은 변수명으로 이미 쓰여(13건) 기각했다. (2026-11-11: 모양을 `generator fn f(...) -> T:`로 바꿨다.)
    - `fiber f(args)`가 `Fiber(f, {args})` 생성자를 대체한다. Go의 `go f(x)`와 같은 "키워드 + 호출식"이다. 인자는 지금 평가하고
-     호출은 첫 `resume()`에서 한다. 블록이 필요하면 `fiber:` 뒤에 본문을 둔다(트레일링 블록 람다와 같은 파싱, `^T`만 캡처).
+     호출은 첫 `resume()`에서 한다. 블록이 필요하면 `fiber:` 뒤에 본문을 둔다(트레일링 블록 람다와 같은 파싱과 캡처 규칙).
    - `suspend`가 `Fiber.yield()`를 대체한다. 값을 싣지 않는 문장이다. 원칙: 수신자가 있는 조작은 메서드(`f.resume()`, `g.next()`),
      현재 실행 맥락을 멈추는 조작은 키워드(`return` · `yield` · `suspend`). `pause`는 식별자 충돌 가능성으로, 값 없는 `yield`는
      generator 본문 안에서의 혼동으로 기각했다.
@@ -232,7 +232,7 @@ Nim처럼 `iterator`를 `proc`과 다른 선언 종류로 두는 길(`generator 
 - panic. 트레이스는 `allocContextTrace`가 fiber 스택을 다 걷고 `Fiber.prev_*`로 resume 지점의 스택으로 넘어가 이어 붙인다.
   그 뒤 `exitFibers`가 스레드를 루트 스택으로 돌려놓는다. `prepEval`도 같은 일을 한다.
 - `Thread.host_depth`는 `callFunc2`가 바이트코드를 도는 동안 1 늘어난다. resume 때의 값과 다른 깊이의 `suspend`는
-  `Cannot suspend across a host call.` panic이다. 지금은 스크립트에서 닿는 경로가 없다(호스트가 VM으로 되부르는 곳은
+  'Cannot suspend across a host call.' panic이다. 지금은 스크립트에서 닿는 경로가 없다(호스트가 VM으로 되부르는 곳은
   spawn 스레드 진입뿐이고(AOT는 2026-11-23 C 백엔드와 함께 삭제), C API에는 스크립트 함수 호출이 없다). 그런 API가 생길 때를 위한 가드다.
 
 검사.
@@ -250,11 +250,12 @@ Nim처럼 `iterator`를 `proc`과 다른 선언 종류로 두는 길(`generator 
    `Fiber.@deinit`이 `@fiber_cancel`로 `vmc.Fiber.cancelled`를 켜고 한 번 resume하면 `@fiber_entry`가
    `@fiber_cancelled()`를 보고 호출 없이 반환한다. 인자는 진입 프레임의 매개변수라 그 반환에서 해제된다.
    `Sig`를 아는 해제 함수를 `Fiber`에 따로 둘 필요가 없다. 대가는 fiber 시작마다 호스트 함수 호출 한 번이다.
-   인자의 `@deinit`이 `suspend`하면 fiber가 끝나지 않아 `Fiber is still in progress.` panic이 된다.
+   인자의 `@deinit`이 `suspend`하면 fiber가 끝나지 않아 'Fiber is still in progress.' panic이 된다.
 4. 진입점은 함수 이름이다. `fiber obj.work()`는 수신자를 묶지 못한다. 메서드는 `fiber Job.work(job, 2)`로 쓴다
    (원래 되던 형태다). 값에 대한 메서드 호출 꼴은 2026-11-12부터 이 표기를 알려 주는 컴파일 오류다(수신자가
    식별자일 때만 본다. 그 밖의 수신자 식은 이전의 필드 오류 그대로). `obj.work()` 꼴을 받아들일지는 정하지 않았다.
-5. `fiber:` 본문은 기존 클로저 규칙을 그대로 따른다(`^T` 또는 `&T`로 선언한 변수만 캡처). `&T` 캡처를 fiber에서 막는
+5. `fiber:` 본문은 람다의 캡처 규칙을 그대로 따른다. `^T`는 공유, `&T`는 빌림, 그 밖의 지역은 fiber를 만들 때의 값을
+   복사한다(`project_closure_copy_capture.md`, 테스트 `concurrency/fiber_block_capture_copy.cy`). `&T` 캡처를 fiber에서 막는
    규칙은 넣지 않았다.
 6. `Future.await()`는 fiber 안에서도 spin했다(spawn의 Future). 2026-11-12 단계 3부터 fiber를 멈춘다(아래 "단계 3 구현" 절).
 7. 루트 맥락의 `suspend`는 no-op이다. 임베딩의 `CL_YIELD`는 없다.
@@ -284,8 +285,8 @@ tars-agent(이 언어를 code-act 주 언어로 내장할 에이전트)의 요�
 결정(사용자 동의 2026-11-12).
 
 1. fiber 안의 await도 eval을 탈출한다(요청 8번). 재개는 그 fiber 안에서 이어진다. 단계 3(다른 fiber에 양보)은 아니다.
-2. spawn한 스레드 안에서는 panic이다(요청 9번). `Cannot wait in a spawned thread for a future that the host or another context
-   completes.` 이전의 `Local future will never complete.` 자리다.
+2. spawn한 스레드 안에서는 panic이다(요청 9번). 'Cannot wait in a spawned thread for a future that the host or another context
+   completes.' 이전의 'Local future will never complete.' 자리다.
 3. Future 완료는 eval을 돌리는 스레드에서만 한다(요청 12번). 완료는 힙 값을 쓰는 일이고 힙은 스레드 소유다. 원자 연산을 넣지
    않았다.
 4. 완료하지 않고 `cl_vm_resume`을 부르면 다시 `CL_AWAIT`다.
@@ -296,7 +297,7 @@ tars-agent(이 언어를 code-act 주 언어로 내장할 에이전트)의 요�
 5. 스크립트가 만든 미완료 Future(`FutureResolver`)도 같은 경로로 `CL_AWAIT`가 된다. 호스트 Future와 구조가 같아 구분하지 않는다.
    호스트는 모르는 Future면 버린다. CLI(`main.zig` `reportAbandonedAwait`)와 `cy.eval`(자식 VM)은 버리고 panic으로 보고한다.
 6. 켜는 옵션은 두지 않았다. `CL_AWAIT`를 모르는 호스트는 이전의 panic 대신 `CL_AWAIT`를 받는다.
-7. 호스트 함수가 스크립트를 다시 부른 안쪽(`host_depth != 0`)은 C 프레임이 끼어 있어 `Cannot await across a host call.` panic이다.
+7. 호스트 함수가 스크립트를 다시 부른 안쪽(`host_depth != 0`)은 C 프레임이 끼어 있어 'Cannot await across a host call.' panic이다.
 
 C API(`cyber.h`의 "Suspended evals and host futures" 절).
 
@@ -345,7 +346,7 @@ void cl_vm_abandon(CLVM* vm);
 
 조사 중 찾은 것: `yield` 식의 임시 값 누수(F-97, 수정), 임시 수신자의 평가 순서(F-98, 미수정).
 
-테스트: lib `src/lib_test/await.zig` 10개(누수 검사 할당자). 기본 · 연속 await, 깊은 호출 · generator 본문 · fiber, 값 · 오류
+테스트: lib `src/lib_test/await.zig`(누수 검사 할당자). 기본 · 연속 await, 깊은 호출 · generator 본문 · fiber, 값 · 오류
 완료와 `!else`, 완료된 Future의 빠른 경로, await하지 않은 · 미완료 Future, `persist_main` 지역 이월과 결과, 버리기 뒤 재사용 ·
 멈춘 동안의 거부 · fiber 안에서 버리기 · reset · deinit, resume 뒤 연료 · interrupt · 메모리 상한 · panic, 스크립트 Future와
 spawn 스레드. 예제 `examples/libcyber/host_await.c`(`lib-standalone-test`에 등록).
@@ -449,7 +450,7 @@ panic 대신 취소. 목표는 0.5.
   반환 주소(`base[1]`)를 패드로 바꾼다. 패드가 없는 프레임(패드 안에서 부른 소멸자. 제너레이터 본문은 아래 "제너레이터 본문 프레임의 취소"에서 풀림)이 있으면 아무것도 바꾸지
   않고 false. `Fiber.cancel()`(core.cy)이 그 뒤 한 번 resume하면 패드들이 차례로 돌아 `FIBER_END`에 닿는다. 그 resume이
   `.done`이 아니면(소멸자가 suspend) panic.
-- `Fiber.@deinit`은 `cancel()`을 먼저 부른다. 취소 못 한 fiber는 이전처럼 `Fiber is still in progress.` panic.
+- `Fiber.@deinit`은 `cancel()`을 먼저 부른다. 취소 못 한 fiber는 이전처럼 'Fiber is still in progress.' panic.
 - `Scope.run`은 오류 뒤 남은 자식을 `cancel()`한다. 취소 못 한 자식은 끝까지 돌린다.
 
 `scope` 블록 구현(2026-11-12).
@@ -466,14 +467,13 @@ panic 대신 취소. 목표는 0.5.
 
 남은 것: `seq_pending` 밖의 임시 값. 2026-11-14 탐침(식 모양 35가지, `@deinit` 횟수와 Debug 누수 보고)에서 새는 것은
 `move x`뿐이었다. move는 지역을 바로 `.dead`로 두는데 IR은 지역 읽기라 `seqOrderFree`가 대기 목록에서 뺐다. 고침:
-move 결과를 `ExprResult.initOwned`(값, 자리 아님)로 돌려주고 그 IR을 `Chunk.moved_locals`에 적는다. `seqPush`는 거기 있고
-실제로 죽은 지역을 읽는 IR이면(`isDeadLocalRead`, 오래된 주소가 다른 IR과 겹쳐도 살아 있는 지역은 걸러진다) 대기 목록에
-넣는다. 덤으로 `take(move a)`(`^T`)의 정상 경로 누수도 사라졌다(전에는 `.value_local`이라 `ownOrManageArg`가 관리하지
+move 결과를 `ExprResult.initOwned`(값, 자리 아님)로 돌려주고 그 지역 읽기 IR에 `ir.Local.moved`를 세운다(`sema_move.zig`).
+`seqPush`는 소유한 값이 `moved`가 선 지역 읽기이면 `seqOrderFree`와 상관없이 대기 목록에 넣는다. 덤으로 `take(move a)`(`^T`)의 정상 경로 누수도 사라졌다(전에는 `.value_local`이라 `ownOrManageArg`가 관리하지
 않았다). 테스트 `concurrency/fiber_cancel_move.cy`.
 
 제너레이터 본문 프레임의 취소(2026-11-12).
 
-- `sema.cancelPadApplies`가 제너레이터 proc을 더는 빼지 않는다. 제너레이터 proc의 패드는 `.ret` 대신
+- `sema_call.cancelPadApplies`가 제너레이터 proc을 더는 빼지 않는다. 제너레이터 proc의 패드는 `.ret` 대신
   `.yield{deinit_head=null, end=true}`로 끝난다(`yield`의 정리 블록과 같은 모양). `RET_Y`의 end 경로가 `gen->done`을
   세우고 `base[1]`의 주소로, `gen->prev_fp`의 프레임으로 돌아간다.
 - 소비자 쪽 지점은 `GEN_NEXT`다. `core.zig`의 `gen_next` builtin이 `semaCancelHoist` · `semaCancelPad`를 부르고
@@ -485,22 +485,22 @@ move 결과를 `ExprResult.initOwned`(값, 자리 아님)로 돌려주고 그 IR
 - 2026-11-14 아래 둘을 풀고 필드 미해제도 고쳤다("`@deinit` 안의 취소" 절).
 - 남은 취소 불가: (1) `^T` 참조의 해제(`release` 문)가 부른 `@deinit` 안에서 멈춘 fiber. `release`는 호출 IR이 아니라
   패드가 없다. (2) `GEN_END`가 돌리는 `yield` 정리 블록의 `@deinit` 안에서 멈춘 fiber. `Generator.end`의 `GEN_END`
-  지점에 패드를 달지 않았다. 둘 다 소멸은 `panic: Fiber is still in progress.`
+  지점에 패드를 달지 않았다. 둘 다 소멸은 'panic: Fiber is still in progress.'
 - 같이 고친 것(F-106): 블록 끝 소멸 순서의 소멸자 호출 지점 패드가 이미 해제된 지역과 해제 중인 지역을 다시 해제했다.
   `semaDestructBlock3`이 해제 중인 지역 번호(`Chunk.cancel_pad_var_end`, proc 깊이와 함께)를 두고 `semaCancelPad`가
-  그 아래만 넣는다. `g2` 꼴(정상 경로의 `@deinit`이 매번 suspend)은 전에는 `A fiber was suspended while it was
-  cancelled.` panic이었고 이제 취소된다.
+  그 아래만 넣는다. `g2` 꼴(정상 경로의 `@deinit`이 매번 suspend)은 전에는 'A fiber was suspended while it was
+  cancelled.' panic이었고 이제 취소된다.
 
 범위 안 빌림 구현(2026-11-12).
 
 - 시작 상태: `Scope.start`는 빌림 인자를 그냥 받고 있었다(F-105). `FnTuple[Sig]`는 `meta.new_struct` →
   `reifyStructType`으로 만들어져 `borrow_only`가 서지 않는다. 이 표시를 세우는 쪽은 택하지 않았다: `spawn` ·
   `@new_fiber` · `@call`이 같은 타입을 쓰므로 영향 범위가 넓다. 대신 `Scope.start` 호출 자리에서 필드를 본다.
-- 거부: `sema_func.matchFuncSym2`가 `Scope.start`(`Sema.scope_start_sym`)로 풀린 호출마다 `sema.checkScopeStartCall`을
+- 거부: `sema_func.matchFuncSym2`가 `Scope.start`(`Sema.scope_start_sym`)로 풀린 호출마다 `sema_hint.checkScopeStartCall`을
   부른다. 인자 튜플에 빌림 필드가 있고 그 호출이 `Chunk.scope_start_call`이 아니면 오류다. 템플릿 인스턴스는 `Sig`마다
   한 번만 만들어지므로 검사를 `start` 본문(`meta.error`)에 둘 수 없다.
 - 허용: `semaCallExpr`의 메서드 호출 경로가 수신자가 `scope` 블록의 이름(`Local.scope_block`)이고 둘째 인자가 리터럴이면
-  `sema.semaScopeStart`로 간다. `semaTupleInit`이 그 리터럴의 빌림 원소마다 소유 지역(`borrowOwner`)을
+  `sema_stmt.semaScopeStart`로 간다. `semaTupleInit`이 그 리터럴의 빌림 원소마다 소유 지역(`borrowOwner`)을
   `Chunk.scope_start_borrows`에 적고, 호출 뒤에 검사한다: 임시 값이면 오류, 소유 지역이 `scope` 지역보다 뒤에
   선언됐으면 오류(`varStack` 번호 비교), 그 밖에는 `checkSharedBorrow` · `checkExclusiveBorrow`를 거쳐 소유 지역의
   `active_borrows` · `active_ex_borrows`를 올린다. 올린 것은 `Chunk.scope_borrows`에 두었다가 `sema_scope_stmt`가
@@ -546,8 +546,8 @@ move 결과를 `ExprResult.initOwned`(값, 자리 아님)로 돌려주고 그 IR
   `v := fut.await()` 뒤에 더한다. 탐침 하나가 이것 때문에 틀린 합을 냈다.
 - F-107 수정의 후속: 다른 청크의 패드를 재생성할 때 `nop_label`은 그 청크의 IR 버퍼를 가리키므로 건너뛴다
   (`gen_nop_label`의 `cancel_replay` 조건. Debug 빌드의 `modules/core.cy`가 범위 밖 인덱스로 잡았다).
-- `Scope`의 새 구조: `fibers Array[Ptr[void]]`(끝나지 않은 fiber만, 시작 순서), `ScopeState.running`. `Fiber.cancel`의
-  본체는 `fiber_cancel(state)`로 빼서 `Scope`가 `Fiber` 값 없이 쓴다. `Array[Fiber]`를 유지하지 않은 이유: `NoCopy` 원소를
+- `Scope`의 새 구조: 끝나지 않은 fiber만 시작 순서로 들고(2026-11-26부터 host의 `ScopeQueue`, 아래 "Scope 준비 큐"),
+  `ScopeState.running`을 둔다. `Fiber.cancel`의 본체는 `fiber_cancel(state)`로 빼서 `Scope`가 `Fiber` 값 없이 쓴다. `Array[Fiber]`를 유지하지 않은 이유: `NoCopy` 원소를
   배열 밖으로 옮기는 연산이 없어 끝난 것만 골라 버릴 수 없다.
 - 고치지 않은 관찰: (1) 루트의 `await`와 `Fiber.wait_ready`는 워커 스레드를 기다릴 때 spin한다(큐에 남은 작업은 직접
   돌린다. 이번 시즌 이전부터의 설계). 오래 걸리는 작업을 워커가 잡고 있으면 코어 하나를 쓴다. 2026-11-14 고침: `worker.zig`의
@@ -582,14 +582,14 @@ move 결과를 `ExprResult.initOwned`(값, 자리 아님)로 돌려주고 그 IR
 사용자 지시(0.4.11 전에 고칠 것). 0.4.9 알려진 문제 중 셋: `release` · `Generator.end`가 부른 `@deinit` 안의 fiber는 취소
 불가, 취소로 끊긴 `@deinit`의 값은 필드 미해제.
 
-- keep 지점: 소멸 루틴(`sema.isCancelKeepFunc`: builtin 모듈의 `@destruct` · `@partial_destruct` · `@deinitObject` ·
-  `@destructBox` 인스턴스와 builtin 모듈에 선언된 `@deinit`) 안의 지점은 패드 대신 표지 `sema.cancel_keep`을 받는다.
+- keep 지점: 소멸 루틴(`sema_call.isCancelKeepFunc`: builtin 모듈의 `@destruct` · `@partial_destruct` · `@deinitObject` ·
+  `@destructBox` 인스턴스와 builtin 모듈에 선언된 `@deinit`) 안의 지점은 패드 대신 `sema_call.CancelPad.keep`을 받는다.
   bc_gen은 패드를 만들지 않고 표에 `PcCancelPad.keep`을 적는다. `Thread.unwindFiber`는 그 프레임의 반환 주소를 바꾸지
   않는다: 프레임은 소멸을 끝까지 하고 자기 호출자의 패드로 돌아간다. 사용자 `@deinit`의 프레임은 보통 패드(반환)라
   사용자 코드는 더 돌지 않고, 그 아래 `@destruct`가 필드를 해제한다.
 - 인라인: 지점의 사슬(자기 패드와 바깥 인라인 호출들의 패드)이 모두 keep이거나 모두 아니어야 한다. 섞이면 지점을 적지
   않는다(그 자리의 취소는 false). 섞임이 fiber가 멈출 수 있는 곳에 생기지 않도록 `bc_gen.inline_keeps_cancel`이
-  (1) 사용자 `@deinit`에 닿을 수 있는 타입(`sema.destructMayRunScript`: 필드, 옵션 · result · choice payload, 벡터 원소,
+  (1) 사용자 `@deinit`에 닿을 수 있는 타입(`sema_call.destructMayRunScript`: 필드, 옵션 · result · choice payload, 벡터 원소,
   `^T`의 대상, builtin 컬렉션의 타입 인자를 따라간다. 함수 값 · trait 객체는 true)의 소멸 루틴을 일반 함수에 인라인하지
   않고, (2) 소멸 루틴 사슬 안에 스크립트 함수를 인라인하지 않는다.
 - `release`: sema가 `.release` 문에 패드를 달고(`semaReleaseLocal`), bc_gen `pushRelease`가 `deinit_obj` 호출 pc에 지점과
@@ -601,15 +601,15 @@ move 결과를 `ExprResult.initOwned`(값, 자리 아님)로 돌려주고 그 IR
   `semaDestructLocal`은 `Chunk.cancel_pad_skip`으로 그 지역 하나를 패드에서 뺀다.
 - 남은 것: 취소 도중 `@deinit`이 다시 멈추면 panic(설계대로. 매뉴얼 예제를 이것으로 바꿨다). 2026-11-16 풀림(아래 절).
 - 테스트 `concurrency/fiber_cancel_deinit.cy`(블록 끝, `release`, 목록 리터럴의 임시 값, `Generator.end`).
-- 리뷰 뒤 정리(2026-11-14). (1) keep 표지는 `*ir.Stmt` 맵에 넣던 전역 sentinel(`sema.cancel_keep`) 대신
-  `sema.CancelPad` union(`keep` · `pad`)이다. (2) `isCancelKeepFunc`는 이름 문자열 대신 템플릿 동일성(`Sema.dtor_fn` ·
+- 리뷰 뒤 정리(2026-11-14). (1) keep 표지는 `*ir.Stmt` 맵에 넣던 전역 sentinel 대신
+  `sema_call.CancelPad` union(`keep` · `pad`)이다. (2) `isCancelKeepFunc`는 이름 문자열 대신 템플릿 동일성(`Sema.dtor_fn` ·
   `partial_dtor_fn` · `deinit_obj_tmpl`, `Sema.destruct_box_fn`)으로 판정하고 `Func.info.cancel_keep`에 캐시한다. builtin
   `@deinit`만 언어가 정한 이름으로 본다. 쓰이지 않던 `@destruct_span`은 keep
   판정 밖이라 지웠다(2026-11-26). 원소 구간을 소멸하는 루틴을 다시 두면 이 판정에 더해야 한다(패드를 받으면 나머지 원소를 놓친다). (3) `semaReleaseLocal`은 대상 타입의 소멸이
   스크립트 코드를 부를 수 있을 때(`destructMayRunScript`)만 지점을 단다. 그 판정은 제너레이터 인스턴스를 명시적으로
   true로 본다(본문의 deinit 블록이 스크립트 코드다).
-- `move x`의 표시는 `Chunk.moved_locals`(IR 포인터 키의 사이드 테이블) 대신 `ir.Local.moved` 플래그다. 표가 seqPush에
-  닿지 않은 move 항목을 chunk 끝까지 들고 있었고, IR 버퍼 재사용 때 주소가 겹칠 수 있었다.
+- `move x`의 표시를 IR 포인터 키의 사이드 테이블이 아니라 `ir.Local.moved` 플래그로 둔 이유: 표는 seqPush에 닿지 않은 move
+  항목을 chunk 끝까지 들고 있었고, IR 버퍼 재사용 때 주소가 겹칠 수 있었다.
 
 ## `scope` 블록 규칙 사용자 확정 (2026-11-14)
 
@@ -641,11 +641,11 @@ TaskGroup / Nursery can lead to counterintuitive behaviour". 고치는 법으로
 
 ### 우리 쪽 안 (2026-11-18 구현: 안 1과 안 3)
 
-컴파일러에는 경고가 없고 LSP 진단은 오류(severity 1)뿐이다(`src/lsp/server.zig`).
+컴파일러에는 경고가 없고, 이 작업 전의 LSP 진단은 오류(severity 1)뿐이었다(`src/lsp/server.zig`).
 
 - 안 1: sema의 `semaScopeExitJoin`이 합류를 넣는 출구 문장의 위치를 `Chunk`에 메모로 남기고, LSP가 그 위치에 severity 3
-  (Information) 진단을 낸다: "`return` waits for the fibers of the `scope` block before it leaves. Errors of the fibers
-  replace its result." 컴파일 결과(CLI · `cl_vm_eval`)에는 나오지 않는다. 메모 통로를 새로 만든다.
+  (Information) 진단을 낸다: '`return` waits for the fibers of the `scope` block before it leaves, and its value is computed
+  after them. An error of a fiber leaves in its place.' 컴파일 결과(CLI · `cl_vm_eval`)에는 나오지 않는다. 메모 통로를 새로 만든다.
 - 안 2: hover만. `return` 위에 같은 문장. 작지만 사람이 마우스를 올려야 보인다.
 - 안 3: inlay hint(P5 계획)로 문장 끝에 `waits for fibers`. P5 기반이 먼저 필요하다.
 - Java처럼 오류로 만드는 것은 확정한 규칙 1과 맞지 않아 제외한다.
@@ -661,14 +661,14 @@ https://git.openjdk.org/loom/commit/ef84eca96d7ac8929b0dd5ba9d9d56f7722fd274
 ## 취소 도중 다시 멈춘 `@deinit` (2026-11-16)
 
 0.5 작업의 첫 항목. 패드가 부른 `@deinit`이 `suspend` · `await`에서 멈추면 `fiber_cancel`이
-`A fiber was suspended while it was cancelled.`로 panic했다.
+'A fiber was suspended while it was cancelled.'로 panic했다.
 
 - 의미: 그 `@deinit`도 fiber가 있던 다른 함수처럼 멈춘 자리에서 끝난다(뒤 코드는 돌지 않음). 값의 나머지는 keep 프레임
   (`@destruct` 등)이 해제하고 패드는 다음 지역으로 간다. Kotlin(`finally`의 suspend가 곧바로 취소 예외)과 Trio(취소된
   범위의 checkpoint가 곧바로 `Cancelled`)와 같은 선택이다. 끝까지 돌려 주는 쪽(asyncio의 `finally` 안 await)은 택하지 않았다:
   취소가 Future를 기다리며 막힐 수 있고, "멈춘 함수는 더 돌지 않는다"는 규칙이 둘로 갈린다.
 - `fiber_cancel`(core.cy): unwind 뒤 resume이 `.done`이 아니면 다시 unwind하고 resume한다. 다시 unwind하지 못하면
-  `A fiber that was cancelled stopped where it can not be cancelled.`(패드가 없는 지점: 인라인 사슬의 keep 섞임, 호스트 호출 너머).
+  'A fiber that was cancelled stopped where it can not be cancelled.'(패드가 없는 지점: 인라인 사슬의 keep 섞임, 호스트 호출 너머).
 - 다시 unwind할 때 막히던 두 곳. (1) 패드 안의 호출 지점은 표에 없었다. `push_cancel_site`가 `cancel_replay` 중이면 그 pc를
   `Chunk.cancel_replay_keeps`에 모으고 `gen_cancel_pads`가 몸체 지점 뒤에 `keep`으로 붙인다(패드는 몸체 뒤에 생성되므로 표의
   정렬이 유지된다). (2) 첫 unwind가 반환 주소를 패드 시작으로 바꾼 프레임. `thread.get_unwind_target`이 표에 없는 pc가
@@ -684,11 +684,11 @@ https://git.openjdk.org/loom/commit/ef84eca96d7ac8929b0dd5ba9d9d56f7722fd274
   `scope`의 형제. Debug(누수 보고 없음) · ReleaseSafe 통과. 테스트 `concurrency/fiber_cancel_deinit_suspend.cy`.
   `fiber_in_progress_panic.cy`(이 panic의 테스트)는 지웠고 매뉴얼 예제는 새 동작으로 바꿨다.
 - (2026-11-16 보완) 취소하지 못하는 fiber의 테스트를 다시 넣었다: `concurrency/fiber_in_progress_panic.cy`는 실행 중인 fiber가
-  자기 마지막 참조를 버리는 경우다(`Fiber is still in progress.`, 매뉴얼의 문장). `A fiber that was cancelled stopped where it
-  can not be cancelled.`은 스크립트로 닿는 경로를 찾지 못해 테스트가 없다(패드 없는 지점에서 `@deinit`이 다시 멈춰야 한다).
+  자기 마지막 참조를 버리는 경우다('Fiber is still in progress.', 매뉴얼의 문장). 'A fiber that was cancelled stopped where it
+  can not be cancelled.'은 스크립트로 닿는 경로를 찾지 못해 테스트가 없다(패드 없는 지점에서 `@deinit`이 다시 멈춰야 한다).
   찾아 본 경로(모두 정상 취소): 타입 템플릿의 `@deinit`에서 부른 함수 템플릿, 함수 포인터, 람다, trait 메서드, `@deinit`이 소비하는
   제너레이터의 본문, `Future.wait_any`, `Fiber.wait_ready`, `@deinit` 자신의 `scope` 블록. 패드 생성 중에 처음 인스턴스화되는
-  템플릿의 지점에도 패드가 있다. 호스트 프레임 너머는 `Cannot suspend across a host call.`이 먼저 막는다. 이 panic은 패드 없는 지점이
+  템플릿의 지점에도 패드가 있다. 호스트 프레임 너머는 'Cannot suspend across a host call.'이 먼저 막는다. 이 panic은 패드 없는 지점이
   생겼을 때의 불변식 보호로 둔다. 위 경로들은 `fiber_cancel_deinit_suspend.cy`에 테스트로 넣었다.
 
 ## 중첩 `scope`의 `Fiber.waiting` 비용 (2026-11-16)
@@ -731,7 +731,7 @@ https://git.openjdk.org/loom/commit/ef84eca96d7ac8929b0dd5ba9d9d56f7722fd274
 - 변종 빌드로 판정했다. `patchFiberPtrs`를 통째로 끈 빌드는 (1) 350건, (2) 393건이 틀린 값(`0xaa`)을 읽었다. 시작한 fiber만
   건너뛰는 빌드는 0건. Debug · ReleaseSafe 계측(시작한 fiber의 레지스터가 실제로 고쳐질 때 출력)도 기존 테스트 전체를 포함해
   0번이었다.
-- 이유: 자식이 멈춘 동안 부모 스택에서 도는 코드는 `Scope.run`의 호출(`size_down` · `wait_ready` · `fiber_cancel`)뿐이다.
+- 이유: 자식이 멈춘 동안 부모 스택에서 도는 코드는 `Scope.run`의 호출(`@scope_pop` · `@scope_wait` · `@scope_park` 같은 호스트 함수와 `fiber_cancel`)뿐이다.
   첫 바퀴는 자식을 처음 resume하기 전에 `@scope_join` → `join` → `run`으로 같은 깊이까지 이미 내려가 있고, 스택은 줄지 않는다.
   취소 쪽(`Scope.@deinit` → `abort` → `fiber_cancel`)도 그 깊이를 넘지 않는다. 그래서 지금의 core.cy에서는 이 경로가 생기지 않는다.
   두 지점의 레이아웃은 `Scope.run`이 더 깊은 호출을 하게 될 때를 위한 방어로 남긴다.

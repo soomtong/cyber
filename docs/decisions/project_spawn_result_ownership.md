@@ -100,8 +100,8 @@ VM에서 spawn을 반복하는 호스트(세션 · persist_main)나 루프에서
    빠지고, 마지막 해제 루프는 남은 것만 돈다.
 
 확인: lib `The sync states of spawned threads are freed when both sides are done.`(await한 것과 버린 것, 스레드 안의 spawn을 섞은
-4011개 spawn eval을 같은 VM에서 5회. 첫 eval 뒤 4회 동안 목록 64개 이하, 메모리 증가 512 KiB 이하. 해제를 끄면 목록 20055개로
-실패). scratchpad `stress.cy`(버린 `int` · `?str` future 4천 개, await하는 `?str` 500개, `?str` · `!str` 인자, main의 2만 개 문자열) Debug 200회 0 실패, ReleaseSafe 200회 0 실패(출력 비교, Debug의 refcount 검사 포함).
+4011개 spawn eval을 같은 VM에서 5회. 스레드가 끝난 뒤 목록이 0개, 첫 eval 뒤 4회 동안 메모리 증가 2 MiB 이하. spawn 없이도
+eval마다 VM이 조금 자라므로 메모리 상한은 느슨하게 두고 목록 수가 정확한 검사다. 해제를 끄면 목록 20055개로 실패). scratchpad `stress.cy`(버린 `int` · `?str` future 4천 개, await하는 `?str` 500개, `?str` · `!str` 인자, main의 2만 개 문자열) Debug 200회 0 실패, ReleaseSafe 200회 0 실패(출력 비교, Debug의 refcount 검사 포함).
 
 ## 버린 future의 큐에 있는 작업은 끝까지 돈다 (결정 유지)
 
@@ -158,7 +158,7 @@ VM 해제는 예외다. `stopSpawnedThreads`가 interrupt로 남은 작업을 �
 - `src/builtins/core.cy`: `Future.await`, `@thread_entry`, `@thread_drop`, `@cur_thread` · `@thread_result` · `@thread_result_done`
   바인딩. `@start_thread`는 drop 함수와 `FutureValue` 대신 공유 상태를 받는다. 스택의 진입 인자에서 `result_thread`가 빠졌다.
 - `src/worker.zig`: `run_task` 성공 경로, `dropThreadResult` · `claimThreadResult` · `dropUnclaimedResults`. 결과 버퍼 할당이
-  실패하면 스레드 힙을 panic처럼 쓸어 버리고 상태 3(`Spawned thread did not finish.`).
+  실패하면 스레드 힙을 panic처럼 쓸어 버리고 상태 3('Spawned thread did not finish.').
 - `src/vm.zig` `zAwait`: 상태 5도 완료.
 - 확인: `heap.cy` Debug 200회 0 실패(수정 전 10회 중 4회 abort), ReleaseSafe 200회 0 실패. behavior
   `concurrency/spawn_send.cy`(main이 할당하는 동안 `str` 결과 64개, 두 번 await, 자식을 await하며 할당하는 스레드,

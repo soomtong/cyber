@@ -9,8 +9,9 @@
 
 ## 원인
 
-VM의 `CALL` · `CHK_STK` · `RET`은 이미 가볍다(`src/vm.c:902`, `:917`). 문제는 디스패치 수다. 바이트코드 VM에 인라인이
-없어서, 표준 라이브러리 메서드가 부르는 작은 보조 함수가 모두 실제 호출이 된다.
+VM의 `CALL` · `CHK_STK` · `RET`은 이미 가볍다(`src/vm.c`의 `CASE(CALL)` · `CASE(CHK_STK)` · `CASE(RET)`). 문제는 디스패치 수다.
+당시 바이트코드 생성에 인라인이 없어서(다음 날 `project_bc_inline.md`로 넣었다), 표준 라이브러리 메서드가 부르는 작은 보조
+함수가 모두 실제 호출이 됐다.
 
 - `arr[i]`: `Array.@index_addr` → `Int.uge`(본문은 `.uge` 한 명령) → `Ptr.+`(`mul` + `add`). 호출 3회.
 - `for arr`: `Array.next` → `@index_addr` → `uge` · `Ptr.+`. 호출 4회.
@@ -30,36 +31,38 @@ VM의 `CALL` · `CHK_STK` · `RET`은 이미 가볍다(`src/vm.c:902`, `:917`). 
 
 결과(ReleaseSafe): append 39 → 29 ms, `for arr` 50 → 30 ms, `arr[i]` 29 → 17 ms.
 
-## 제외한 것
+## 처음에 뺐다가 나중에 적용한 것
 
-- `Span.@index_addr`의 `as[Ptr[T]] self.base + idx`를 `*(as[Ptr[T]] self.base)[idx]`로 바꾸면 Debug 빌드에서
-  "Retaining untracked heap object" panic이 난다. `base`가 `&T`(빌림)라 캐스트 결과의 인덱스 주소가 다르게 처리되는
-  것으로 보인다. 원인은 조사하지 않았고 `uge`만 바꿨다.
-- `Vector.@index_addr`의 `idx.uge(N)`을 `as[r64] N`으로 바꾸면 컴파일러가 "integer does not fit in destination type"으로
-  panic한다(ct 상수 `N`의 `as[r64]` 변환). 원래대로 둔다.
+- `Span.@index_addr`의 `as[Ptr[T]] self.base + idx` → `*(as[Ptr[T]] self.base)[idx]`: 처음에는 Debug 빌드에서
+  'Retaining untracked heap object' panic이 나서 `uge`만 바꿨다. 원인은 `semaDeref`였고 고친 뒤 적용했다(아래 "포인터 역참조의
+  주소").
+- `Vector.@index_addr`의 `idx.uge(N)` → `(as[r64] idx) >= (as[r64] N)`: 처음에는 컴파일러가 'integer does not fit in
+  destination type'으로 panic해 원래대로 두었다. 2026-11-04 재검토에서 panic이 없어 적용했다(아래 "재검토").
 
 ## 2단계: 상수 접기와 주소 계산 명령 (2026-11-01)
 
-- 상수 접기(`src/sema.zig` `fold_const_int`): 정수 이항 연산(`+ - * && || ~ << >>`)과 `~` 단항에서 피연산자가 모두
-  `const64`이고 타입이 `int` · `r64`이면 `const64` 하나로 바꾼다. VM과 같게 덧셈 · 뺄셈 · 곱셈은 wrap, 시프트 양이 64
-  이상이면 접지 않는다(VM은 `& 0xff`로 자르므로 결과가 플랫폼 따라 다를 수 있음). 나눗셈 · 나머지는 0 나누기 오류를
+- 상수 접기(`src/sema_expr.zig` `fold_const_int`): 정수 이항 연산(`+ - * && || ~ << >>`)과 `~` 단항에서 피연산자가 모두
+  `const64`이고 타입이 `int` · `r64`이면 `const64` 하나로 바꾼다. `int`의 덧셈 · 뺄셈 · 곱셈은 넘치면 접지 않는다. VM이
+  런타임에 넘침 panic을 내도록 남긴다(`add_ovf` 등과 같은 결과). `r64`는 wrap해 접는다. 시프트 양이 64 이상이면 접지 않는다
+  (VM은 `& 0xff`로 자르므로 결과가 플랫폼 따라 다를 수 있음). 나눗셈 · 나머지는 0 나누기 오류를
   런타임에 남기려고 접지 않는다. 64비트가 아닌 타입은 리터럴이 `const8` · `const16` 등으로 오므로 대상에서 뺐다.
   `3 << 62` · `~(...)`가 명령 4개에서 `const_64` 하나가 됐다.
 - `add_mul_i16`(`src/vm.c` `AddMulI16`): `dst = left + idx * scale`, `scale`은 u16 즉시값. `Ptr[T]` 인덱싱
-  (`sema_ptr_index`)이 만드는 `add(p, mul(idx, const))`를 bc_gen `gen_add`가 이 명령 하나로 내린다. 명령 3개 → 1개.
-- `gen_add`는 오른쪽이 i16 범위 상수인 덧셈도 기존 `add_i16`으로 내린다(`x + 1`이 `const_16s` + `add`였음).
-- 새 opcode는 `CodeAddI16` 바로 뒤에 넣었다. jump table(`JENTRY`)이 enum 순서를 따르므로 두 곳을 같이 고쳐야 한다.
-  JIT(`src/jit/gen.zig`)에는 `add_mul_i16` · `add_i16` 처리가 없지만 JIT는 동작하지 않는 코드라 대응하지 않는다.
-  상태는 `project_direction.md`의 "복사-패치 JIT" 항목에 적었다.
+  (`sema_access.sema_ptr_index`)이 만드는 `add(p, mul(idx, const))`를 bc_gen `gen_add`가 이 명령 하나로 내린다. 명령 3개 → 1개.
+  주소 계산이라 wrap한다.
+- `gen_add`는 오른쪽이 i16 범위 상수인 덧셈도 즉시값 명령으로 내린다(`x + 1`이 `const_16s` + `add`였음). 넘치면 panic하는
+  부호 있는 정수(`int`, `i32`)는 `add_i16_ovf`, 나머지는 `add_i16`이다.
+- 새 opcode는 `CodeAddI16` 바로 뒤에 넣었다(`src/vm.h`). jump table(`JENTRY`, `src/vm.c`)이 enum 순서를 따르므로 두 곳을 같이
+  고쳐야 한다.
 
 결과(ReleaseSafe): append 29 → 23 ms, `for arr` 30 → 24 ms, `arr[i]` 17 → 15 ms. 벤치 전체(hyperfine)는 for 70 → 58 ms
-(Lua 16 ms), heap 47 → 39 ms(Lua 28.5 ms), fib는 33 ms로 변화 없음. opcode 수 검사(`src/bytecode.zig` 테스트)를 131로 올렸다.
+(Lua 16 ms), heap 47 → 39 ms(Lua 28.5 ms), fib는 33 ms로 변화 없음. opcode를 더하면 `src/bytecode.zig` 테스트의 opcode 수
+검사도 함께 올린다.
 
-## 남은 일
+## 이어진 일
 
-- 작은 함수(본문이 `return <식>` 하나 등)를 sema 또는 IR 단계에서 인라인. 남은 비용의 대부분은 `@index_addr` ·
-  `next` · `append` 호출 자체(호출 · `chk_stk` · 인자 `mov` · `ret`)다. 사용자 코드의 메서드 호출에도 듣는다.
-- `Span.@index_addr`의 포인터 식 문제(아래 재검토).
+- 작은 함수의 인라인. 남은 비용의 대부분은 `@index_addr` · `next` · `append` 호출 자체(호출 · `chk_stk` · 인자 `mov` ·
+  `ret`)였다. 2026-11-02 bc_gen 단계의 leaf 함수 인라인으로 넣었다: `project_bc_inline.md`.
 
 ## 재검토 (2026-11-04)
 
@@ -77,9 +80,9 @@ VM의 `CALL` · `CHK_STK` · `RET`은 이미 가볍다(`src/vm.c:902`, `:917`). 
 숨은 지역 `_temp`에 `load_4w`로 복사하고 그 임시의 주소를 돌려준 뒤 임시를 `dtor_str`로 해제했다. retain 없는 복사를 해제하니
 Map이 소유한 키 문자열이 풀려 헤더가 깨진다.
 
-원인은 sema다. `p[i]`(포인터 인덱스)는 `sema_ptr_index`가 포인터 산술을 만들고 `semaDeref`가 `.deref`로 감싸는데, `semaDeref`가
-`res.addressable = ptr.addressable`로 두어 포인터 식이 지역 · 필드가 아니면(`as[Ptr[T]] self.base`는 bitcast) 역참조 결과가
-"주소 없는 값"으로 분류됐다. `*expr`(`semaPtrOrType`)은 `semaEnsureAddressable`로 그런 값을 `_temp`에 복사한 뒤 주소를 잡는다.
+원인은 sema다. `p[i]`(포인터 인덱스)는 `sema_access.sema_ptr_index`가 포인터 산술을 만들고 `sema_expr.semaDeref`가 `.deref`로
+감싸는데, `semaDeref`가 `res.addressable = ptr.addressable`로 두어 포인터 식이 지역 · 필드가 아니면(`as[Ptr[T]] self.base`는
+bitcast) 역참조 결과가 "주소 없는 값"으로 분류됐다. `*expr`(`sema_expr.semaPtrOrType`)은 `sema_move.semaEnsureAddressable`로 그런 값을 `_temp`에 복사한 뒤 주소를 잡는다.
 `PtrSpan.@index_addr`의 `*self.ptr[idx]`는 `self.ptr`이 필드라 addressable이어서 같은 문제가 안 보였다.
 
 역참조는 항상 addressable이다(그 주소가 포인터 값 자체이고 bc_gen `genAddressOf2`의 `.deref` 분기도 포인터 식을 그대로 생성한다).

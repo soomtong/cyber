@@ -16,7 +16,7 @@ placeholder"로 거절한다. 그래서 REPL에서 `1 + 2` · `x`는 컴파일 �
   eval 결과로 돌려준다(`CLEvalResult.res` · `res_t`). 값이 없으면 지금처럼 식문 규칙을 따른다(`print(1)`은 void라 결과 없음,
   `!T`는 여전히 오류). 일반 스크립트(`persist_main` 꺼짐)는 바뀌지 않는다.
 - 구현은 `localDecl`을 본뜬다(`sema.semaMainResultStmt`): 숨은 지역 `_main_res`를 먼저 예약하고 식을 sema한 뒤 `semaOwn`으로
-  소유권을 가져와 지역에 넣고, 호스트 함수 `@mainResult(type_id, addr)`로 VM에 레지스터 위치를 알린다. `persist_main`은
+  소유권을 가져와 지역에 넣고, 호스트 함수 `@mainResult(type_id, addr, borrowed)`로 VM에 레지스터 위치를 알린다. `persist_main`은
   main 범위 지역을 해제하지 않으므로(`shouldGenMainScopeReleaseOps`) 실행이 끝난 뒤에도 값이 살아 있고, `VM.eval`이 그 레지스터를
   VM 소유 버퍼로 복사해(`Compiler.main_res`, `VM` 구조체는 `vm.h`가 패딩으로 레이아웃을 미러하므로 필드를 더하지 않음) 결과로 돌려준다. 지속 지역(`@trackMainLocal`)과 같은 방식이다.
 - 복사본은 다음 eval 시작 때나 VM deinit 때 타입에 맞게 해제한다(`destructValueAt`). panic은 힙을 비우므로 그때는 해제 없이 버린다.
@@ -65,13 +65,7 @@ REPL 입력은 `cy.cy`의 `REPL.read`가 줄 단위로 모은다. `:`로 끝나�
   `fn f():if true:`처럼 붙었는데 파서가 받아들여서 드러나지 않았을 뿐이다.
 - 프롬프트는 버퍼가 비어 있지 않으면 들여쓰기 0에서도 `| `를 보여 이어지는 입력임을 알린다.
 - 들여쓰기 0에서 빈 줄이 들어오면 음수로 내려가지 않는다.
-- 제너레이터를 `for` 루프로 돌리는 것(`for g() |v|:`)은 `^Generator`에 `iterator`가 없어 별개 과제다. `g().next().?`는 된다.
+- 제너레이터는 `Generator.iterator` · `next(idx &int)`가 있어 `for g() |v|:`로 돌릴 수 있다.
 
-테스트는 `src/test/modules/cy.cy` 끝의 `REPL.read()` 절. 전역 `[]str`에서 줄을 공급하는 `ReadLineFn`으로 세 경우(단일 줄 ·
+테스트는 `src/test/modules/cy.cy`의 `REPL.read()` 절(79행부터). 전역 `[]str`에서 줄을 공급하는 `ReadLineFn`으로 세 경우(단일 줄 ·
 중첩 블록 · 속성 줄)의 제출 문자열과 프롬프트 열을 확인한다.
-
-## 옛 MEMORY.md 요약 (2026-11-29 옮김)
-
-`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
-
-`persist_main`에서 마지막 맨 표현식을 숨은 지역 `_main_res`에 넣고 `@mainResult`로 VM에 알려 `CLEvalResult`로 돌려줌(`Compiler.main_res`, VM 구조체는 `vm.h` 패딩 때문에 필드 추가 불가), 지역 하나면 복사 없이 빌림, `VM.deinit`은 힙 정리 전에 해제(2026-11-04). 입력 묶기: `REPL.read`가 `#[` 속성 줄을 다음 선언과 묶고 더하는 줄마다 줄바꿈 · 들여쓰기를 넣음, 제너레이터 `for` 순회는 `Generator.iterator` · `next(idx &int)`로 지원, `for`가 `^T` iterable을 retain하지 않던 이중 해제 수정, 결과 값 포매터가 타입 레이아웃을 걸어 option · enum · choice · struct · Slice · Array · Vector · Map · `^T`를 펼침(깊이 3 · 10개 한도), `destructValueAt`에 choice 추가(2026-11-04)

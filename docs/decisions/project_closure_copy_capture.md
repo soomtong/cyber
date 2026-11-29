@@ -41,7 +41,8 @@
 2. 람다 안에서 복사한 지역이나 그 일부에 대입하면 컴파일 오류다: 'Cannot assign to `count` in the lambda. The lambda keeps
    a copy of it from when it was created; declare it with `^T` to share it with the lambda.' 바깥이 바뀐다고 오해할
    대입(Python의 `nonlocal`이 필요한 자리)을 막고, 바꾸려면 지금처럼 `^T`로 공유한다. C++ `[=]`(`mutable` 없이)와 같다.
-   메서드로 값을 바꾸는 것(`&self`)은 막지 않는다. 바뀌는 것은 람다의 복사다.
+   복사에 값을 바꾸는 메서드를 부르거나(`&&self`, `acc.add(x)`) `&&acc`로 넘기는 것은 막지 않는다. 바뀌는 것은 람다의
+   복사다.
 3. 복사의 깊이는 그 타입의 복사와 같다. `str`과 수는 그대로, 구조체는 필드별로, 슬라이스 `[]T`는 원소 버퍼를 공유하고 길이는
    제 것을 갖는다(`project_slice_append_aliasing.md`의 Go 같은 공유). 사용자 `@copy`가 있으면 그것을 부른다.
 4. `NoCopy` 값과 빌림 컨테이너(빌림을 담은 구조체 등)는 복사할 수 없어 오류다: 'A lambda captures a copy of a local, but

@@ -5,8 +5,10 @@
 ## 배경
 
 tars-agent는 모델이 쓴 스크립트를 세션 VM에서 돌린다. 바깥에 닿는 길은 호스트 능력(`fs`, `proc`)뿐이어야 하고, 능력은
-정책 게이트를 지난다. tars-agent 문서(`docs/spec/05` 1층, `08`의 C3)는 표준 모듈 일부만 허용하고 `c`, `io`, `meta`, `cy`,
-`test`, `os`를 막는 표를 두며, "호스트 로더로 되면 cyber에 올리지 않는다"고 적었다.
+정책 게이트를 지난다. tars-agent 문서(`docs/spec/05` 1층, `08`의 C3)는 표준 모듈 일부만 싣는 허용 목록을 둔다. 지금 spec 05는 `core`, `meta`, `c`, `math`,
+`json`, `toon`, `regex`, `peg`, `time`, `path`, `test`를 허용하고 `io`, `cy`는 막으며, `os`는 열지 않고 능력으로만 대신한다.
+`meta`와 `c`는 의존 모듈(`core`, `json`, `math`가 쓴다)이라 로더 목록에 들어 있다. 스크립트의 `use`만 가리는 길로 이 문서의
+resolver 방식을 spec 05가 따로 적어 두었고, 쓸지는 본체 단계에서 정한다.
 
 ## 로더로는 안 되는 이유 (s1 재현, 0.4.13)
 
@@ -36,7 +38,9 @@ tars-agent는 모델이 쓴 스크립트를 세션 VM에서 돌린다. 바깥에
 
 ## 남은 위험
 
-- `cy`: `cy.eval`은 새 `VM()`을 만들어 호스트 설정(로더, `deny_raw_ptrs`, `deny_spawn`)을 물려받지 않는다. 0.4.13 라이브러리
-  빌드에서는 `cy.eval("1 + 1")`도 `error.EvalError`라 탈출은 재현되지 않았다. 허용 표에서 뺀다.
-- `meta.load(path)`: 메인 스크립트 폴더 기준으로 컴파일 시점에 파일을 읽는다(`src/builtins/meta.zig` `load_`). 지금은 인자
-  `str`이 컴파일 시점 값이 될 수 없어 어떤 꼴로도 부를 수 없었다. 고쳐지면 능력을 거치지 않는 읽기가 된다.
+- `cy`: `cy.eval`은 새 `VM()`을 만들어 호스트 설정(로더, resolver, `deny_raw_ptrs`, `deny_spawn`)을 물려받지 않는다
+  (`src/builtins/cy.zig`의 `UserVM_init`). 0.4.13 라이브러리 빌드에서는 `cy.eval("1 + 1")`도 `error.EvalError`라 탈출은 재현되지
+  않았다. 허용 표에서 뺀다. 호스트가 `deny_ffi`를 켜면 `cy.VM` 생성이 panic이다(docs.md 'Denying C FFI').
+- `meta.load(path)`: 메인 스크립트 폴더 기준으로 컴파일 시점에 파일을 읽는다(`src/builtins/meta.zig` `load_`). 0.4.13에서는 인자
+  `str`이 컴파일 시점 값이 될 수 없어 어떤 꼴로도 부를 수 없었다. 지금도 이 호출을 재현하는 테스트는 없다. 부를 수 있게 되면
+  능력을 거치지 않는 읽기이므로 docs.md는 `meta`를 스크립트에서 막을 모듈로 적는다.

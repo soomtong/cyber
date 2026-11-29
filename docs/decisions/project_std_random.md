@@ -1,11 +1,11 @@
-# 표준 모듈 `random` (계획, 0.5.1)
+# 표준 모듈 `random` (0.5.1)
 
 상태: 구현됨(2026-11-29). 사용자(2026-11-29): "let's plan to make random module. then that release 0.5.1 version." 메모리 규칙대로
 Rust · Zig · Nim · Python을 1차 자료로 비교했다(아래 출처). 결정은 아래 "결정" 절.
 
-## 지금 상태
+## 도입 전 상태
 
-- `math.random() -> float`만 있다. Zig 바인딩(`src/std/math.zig` `random`)이 `std.Random.DefaultPrng`(Xoshiro256++)를 쓰고, 첫 호출에
+- `math.random() -> float`만 있었다(0.5.1에서 삭제). Zig 바인딩(`src/std/math.zig` `random`)이 `std.Random.DefaultPrng`(Xoshiro256++)를 쓰고, 첫 호출에
   `std.Io.random`으로 시드를 만든다.
 - 생성기는 프로세스 전역 `pub var rand` 하나다. 같은 프로세스의 VM들과 `spawn` 스레드가 잠금 없이 같이 쓴다(데이터 경합).
 - 시드를 줄 방법이 없어 같은 결과를 다시 낼 수 없다. 정수 범위 · `choice` · `shuffle` · 정규분포가 없어 스크립트가 `int(math.random() * n)`
@@ -65,17 +65,17 @@ API(모듈 함수 = 암묵 생성기, 같은 이름의 `Rng` 메서드):
 | `uniform(lo float, hi float) -> float` | [lo, hi) | `lo > hi` 또는 유한하지 않으면 panic |
 | `int(r Range) -> int` | `int(0..n)`, `int(1..=6)` | 빈 범위 panic: 'Empty range: 5..5.' |
 | `chance(p float) -> bool` | 확률 `p`로 `true` | `p`가 [0, 1] 밖이면 panic |
-| `choice(xs [&]T) -> ?T` | 원소 하나, 비면 `none` | |
+| `choice(xs []T) -> ?T` | 원소 하나, 비면 `none` | |
 | `shuffle(xs &&[]T)` | 제자리 Fisher-Yates | |
 | `normal(mean float, sd float) -> float` | 정규분포(Marsaglia polar) | `sd < 0` panic |
 | `seed(n int)` | 암묵 생성기를 다시 시드 | |
 
-- `Rng`: `random.Rng(42)`는 시드 생성기, `random.Rng()`는 OS 엔트로피. 메서드는 위 표와 같고 `next() -> r64`가 더 있다. 복사하면 같은
+- `Rng`: `random.Rng(42)`는 시드 생성기, `random.Rng()`는 OS 엔트로피. 메서드는 위 표와 같고 `next() -> r64`와 `seed(n)`이 더 있다. 모듈에는 암묵 생성기를 OS 엔트로피로 다시 시드하는 `seed_os()`도 있다. 복사하면 같은
   스트림이 둘이 되므로 `NoCopy`로 둔다(메서드 수신자 `&&Rng`).
 - 암묵 생성기는 스레드마다 하나, 처음 쓸 때 OS 엔트로피로 시드한다. VM끼리, `spawn` 스레드끼리 섞이지 않는다.
 - panic은 프로그래머 오류(빈 범위, 확률 범위 밖)에만 쓴다. 빈 시퀀스의 `choice`는 `?T`(`pop() -> ?T`, `index -> ?int`와 같은 꼴).
 - `shuffle`이 `[&]T`가 아니라 `&&[]T`인 이유: span `[&]T`를 거쳐 관리형 원소(`str` 등)를 바꾸는 것은 컴파일 오류다(F-221).
-  `Array`에도 같은 오버로드를 둔다.
+  `Array` 오버로드는 두지 않는다(아래 "구현").
 
 1차에서 뺄 것(2차 후보): 가중치 선택(`weighted(weights [&]float) -> int`), 비복원 추출 `sample(xs, k)`, 지수 · 감마 등 분포,
 `bytes(n)`, 상태 저장 · 복원.

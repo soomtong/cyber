@@ -12,7 +12,7 @@ main 지역의 `@deinit`이 전역(로그 · 카운터 · 풀)을 읽으면 해�
 ## 결정
 
 1. 정상 종료에서 main 블록의 지역을 선언 역순으로 먼저 정리하고 그 뒤 `@program_deinit`을 부른다. `return`과 같은 순서다.
-   `sema_program`이 끝이 도달 가능하면 `semaDestructBlock`을 낸 뒤 `sema_program_deinit`을 내고, `popProc2(c, false)`로 블록을 닫아 중복 정리를 피한다.
+   `sema_program`이 끝이 도달 가능하면 `shouldGenMainScopeReleaseOps`일 때 `semaDestructBlock`을 낸 뒤 `sema_program_deinit`을 내고, `popProc2(c, destruct_locals)`로 블록을 닫는다. 정리 코드를 이미 냈으면 `destruct_locals`는 `false`라 중복 정리가 없고, 내지 않는 경우(`single_run` · `persist_main`)는 `popBlock2`가 `shouldGenMainScopeReleaseOps`로 건너뛴다.
 2. `single_run`(ReleaseFast CLI, `main.zig`의 `config.single_run = builtin.mode == .fast`)과 `persist_main`(REPL)은 main 지역의 정리 코드를 내지 않는
    기존 규칙(`shouldGenMainScopeReleaseOps`) 그대로다. 그 경우 `@program_deinit`만 돌고 main 지역은 `VM.deinit`의 `freeHeapPages` 스윕이 해제한다.
    스윕은 `@deinit`을 부르지 않는다. 패닉 뒤의 스윕도 같다.

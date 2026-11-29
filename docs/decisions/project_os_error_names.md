@@ -1,16 +1,15 @@
 # OS 오류의 표준 이름
 
-2026-11-20. 설계 원칙 검토(`docs/study/11-design-principles-review.md`) 1.4 A를 사용자가 0.5에 넣기로 했다("0.5에, 호환성 절로":
+2026-11-20. 상태: 구현됨(0.4.16). 설계 원칙 검토(`docs/study/11-design-principles-review.md`) 1.4 A를 사용자가 넣기로 했다("호환성 절로":
 옛 이름은 언어 별칭 없이 릴리스 노트의 호환성 절로 처리).
 
-## 지금 (`0cca0bae` 이후 master)
+## 결정 당시의 문제
 
 - `os.cy`의 `from_errno`가 errno 여섯 개만 이름을 붙이고(`OperationDenied` · `FileNotFound` · `BadAddress` · `BadFile` ·
-  `AccessDenied` · `InvalidArgument`), 나머지는 stderr에 `errno: N`을 찍은 뒤 `error.Unknown`을 돌려준다. Windows에서는 panic.
-  흔한 실패(`EEXIST` · `ENOTDIR` · `EISDIR` · `ENOSPC` · `ENOTEMPTY` · `EINTR` · `EAGAIN`)가 모두 `Unknown`이다.
-- `os.windows.cy`는 자체 표로 `FileNotFound` · `AccessDenied` · `BadFile` · `OutOfMemory` · `InvalidArgument` · `FileExists` ·
-  `Unknown`을 쓴다. 같은 실패가 플랫폼마다 다른 이름이다(`EEXIST`는 `Unknown`, Windows는 `FileExists`).
-- 거부가 `AccessDenied` · `OperationDenied` 두 이름이다. 스크립트(특히 모델이 쓴 코드)가 이름으로 분기하면 틀린다.
+  `AccessDenied` · `InvalidArgument`), 나머지는 stderr에 `errno: N`을 찍은 뒤 `error.Unknown`을 돌려주었다. 흔한 실패(`EEXIST` ·
+  `ENOTDIR` · `EISDIR` · `ENOSPC` · `ENOTEMPTY` · `EINTR` · `EAGAIN`)가 모두 `Unknown`이었다.
+- `os.windows.cy`는 자체 표를 써서 같은 실패가 플랫폼마다 다른 이름이었다(`EEXIST`는 `Unknown`, Windows는 `FileExists`).
+- 거부가 `AccessDenied` · `OperationDenied` 두 이름이라 스크립트(특히 모델이 쓴 코드)가 이름으로 분기하면 틀렸다.
 - Zig 쪽 네이티브의 `error.UnknownError` · `error.Unexpected`는 스크립트에 값으로 오지 않는다(`zErrFunc`가 panic으로 바꾼다).
 
 ## 다른 언어 (일반 지식)
@@ -64,5 +63,5 @@
 - errno 번호는 34 이하만 Linux · macOS가 같다. 그 위(`EAGAIN` · `ENAMETOOLONG` · `ENOTEMPTY` · `ENOSYS` · `ENOTSUP` ·
   `ETIMEDOUT` · `ECONNREFUSED`)는 플랫폼별 상수로 둔다.
 - 옛 이름(`FileNotFound` · `AccessDenied` · `OperationDenied` · `FileExists` · `BadFile` · `BadAddress`)은 언어 별칭 없이
-  사라진다. 0.5 릴리스 노트의 호환성 절에 옛 → 새 표를 둔다. OS와 관계없는 `os`의 이름(`Closed` · `NotAllowed` · `Unicode`)은
+  사라진다. 0.4.16 릴리스 노트의 호환성 절에 옛 → 새 표를 둔다. OS와 관계없는 `os`의 이름(`Closed` · `NotAllowed` · `Unicode`)은
   그대로다.

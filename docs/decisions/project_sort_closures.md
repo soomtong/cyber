@@ -4,7 +4,7 @@
 나온 요청: Map 값으로 정렬할 길이 없다. 사용자 지시로 바로 구현하지 않고 Swift 같은 언어의 쓰임새를 참고해 설계를 고른다.
 이 문서는 결정 전의 검토이고, 결정은 사용자가 한다.
 
-## 지금의 상태
+## 검토 당시의 상태 (2026-11-13)
 
 `sort`의 선언(`src/builtins/core.cy`):
 
@@ -29,18 +29,17 @@ master `78b23f89` Debug 빌드로 실행한 결과:
 | `Func` 변수 | `var f Func[F] = ...` 뒤 `xs.sort(&f)` | '... found `&Func[...]` ' |
 | 일반 지역을 캡처 | `names.sort(\|a, b\| counts[a] > counts[b])` | 'Can only capture variables declared with the reference types `^T` or `&T`.' |
 
-관련 코드:
+관련 코드(위치는 지금 기준):
 
-- 람다의 타입(`sema.zig` `popLambdaProc`): 캡처가 없으면 `FuncPtr`, `^T`만 캡처하면 `Func[Sig]`, 참조가 아닌 것(`&T`)을
+- 람다의 타입(`src/sema_local.zig` `popLambdaProc`): 캡처가 없으면 `FuncPtr`, `^T`만 캡처하면 `Func[Sig]`, 참조가 아닌 것(`&T`)을
   캡처하면 `OpaqueFunc[Sig]`(pinned closure, `ir.Lambda.pinned_closure`). 둘 다 힙 클로저 객체다(`bc_gen.gen_lambda`,
   VM `CLOSURE`의 0x8000 비트, `zAllocClosure`).
-- 캡처 제한: `sema.zig` `lookupIdent2` · `lookupSelf`의 "TODO: Capture non-reference stack variables too." 선언 타입이
-  객체(`^T`)나 빌림(`&T`)일 때만 캡처한다.
-- 암시 변환(`sema.zig`의 `.borrow` 목표 분기): `FuncPtr`만 `&Func` · `&OpaqueFunc`로 바꾼다(임시 값을 만들어 빌림).
-  `Func` · `OpaqueFunc` 값은 바꾸지 않는다.
+- 캡처 제한: 당시에는 선언 타입이 객체(`^T`)나 빌림(`&T`)일 때만 캡처했다. 지금은 `sema_local.zig` `captureParentLocal`이
+  다른 지역을 값으로 복사해 캡처한다(아래 "값 캡처").
+- 암시 변환(`.borrow` 목표 분기, 지금은 `src/sema_lit.zig`): 당시에는 `FuncPtr`만 `&Func` · `&OpaqueFunc`로 바꿨다(임시 값을
+  만들어 빌림). `Func` · `OpaqueFunc` 값은 바꾸지 않았다.
 - `core.cy`의 `OpaqueFunc` 주석: "Cannot be moved or copied. These constraints allow it to contain a pinned closure which
-  can capture locals as well as references." `sort`가 `&OpaqueFunc`를 받는 이유가 이것이다. 문서(`docs.md` Closures)는
-  pinned closure를 *Still experimental*로 적는다.
+  can capture locals as well as references." `sort`가 `&OpaqueFunc`를 받는 이유가 이것이다.
 
 정리하면 원래 설계는 "지역을 캡처한 클로저를 복사 · 이동이 막힌 값으로 만들어 그 자리에서만 쓰게 한다"이고, 구현이 그 앞에서
 멈춰 있다.
@@ -88,7 +87,6 @@ names.sort(|a, b| counts[a] > counts[b])
 3. 스택 이동: fiber 스택이 옮겨지면 클로저 객체(힙) 안의 스택 주소가 낡는다. `thread.patch_frame_ptrs`는 프레임 안의 포인터만
    고친다. 처음에는 fiber 안에서 지역을 캡처하는 것을 막거나, 클로저 안의 주소도 고친다. `&T` 캡처가 이미 같은 문제를 가지고
    있는지 먼저 확인한다.
-4. 문서: Closures 절의 *Still experimental* 정리.
 
 비용: 크다. sema(캡처, 사용, 제약 검사)와 런타임(스택 이동)에 걸친다. 얻는 것은 가장 자연스러운 쓰임새다.
 
@@ -130,26 +128,28 @@ cs.sort_by_key(|c| c.n)                       -- []Count, 오름차순
 
 사용자 지시 "C와 B 먼저 진행해".
 
-- B: 넣었다. `sema.zig` 암시 변환의 `.borrow` 분기가 같은 시그니처의 `Func` · `OpaqueFunc` 값을 빌린 뒤 `&OpaqueFunc`로,
+- B: 넣었다. 암시 변환의 `.borrow` 분기(`sema_lit.zig`)가 같은 시그니처의 `Func` · `OpaqueFunc` 값을 빌린 뒤 `&OpaqueFunc`로,
   `&Func`는 그대로 `&OpaqueFunc`로 비트캐스트한다(둘 다 같은 힙 함수 유니언이고 `opaque_` 표시만 다르다). 캡처 오류 문구:
-  "... Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda." fiber 본문에서도 같은
-  오류가 나므로 `^T`를 먼저 적었다.
+  '... Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.' fiber 본문에서도 같은
+  오류가 나므로 `^T`를 먼저 적었다. 값 캡처 뒤로는 복사할 수 없는 지역(`NoCopy`, 빌림 컨테이너)에서만 나는 오류다(`sema_local.zig`
+  `captureParentLocal`).
 - C: `str`의 `<` `<=` `>` `>=`(`compare`로), 인자 없는 `sort()`(`#[cond=meta.has_decl(T, '<')]`, `<`가 없는 원소에서는
-  `sort()`가 없어 호출 자리에서 인자 수 오류). `sort_by_key`는 넣지 못했다:
-  - `fn sort_by_key(key &OpaqueFunc[KeyFn[T, %K]])`는 람다 `|c| c.n`의 타입을 추론하지 못한다("Can not infer function
-    type."). `inferLambdaFuncSig`는 목표 타입이 정해져 있어야 하고, 제네릭 `%K`를 람다 본문의 반환 타입으로 추론하는 길이 없다.
-  - 키 타입별 오버로드(`KeyFn[T, int]` · `KeyFn[T, str]`)도 첫 오버로드의 목표로 람다를 검사해 'Expected type `str`, got
-    `int`.'가 난다.
-  - 필요한 것: 람다 매개변수는 목표에서, 반환 타입은 본문에서 추론해 제네릭 인자를 정하는 단계. 안 A와 같이 검토한다.
+  `sort()`가 없어 호출 자리에서 인자 수 오류). `sort_by_key`는 그때 넣지 못했다. 람다 `|c| c.n`의 반환 타입으로 제네릭 `%K`를
+  추론하는 길이 없었다('Can not infer function type.').
+  - 이 걸림돌은 0.4.19에서 풀렸다: 추론 람다는 매개변수를 목표 함수 타입에서, 템플릿 인자는 본문의 타입에서 정한다(매뉴얼
+    "Infer parameter." 절, `fn map(items []%T, f fn(T) -> %U)`). `fn key_of(x %T, key &OpaqueFunc[fn(T) -> %K]) -> K`에
+    `key_of(c, |c| c.n)`이 `int`를 돌려준다.
+  - `sort_by_key`는 아직 없다(`core.cy`).
 
 ## 결정할 것
 
 - A를 할지, 한다면 B · C 뒤에 할지.
-- 키 정렬: 람다 반환 타입으로 제네릭을 추론하는 기능을 넣을지, 넣는다면 이름(Rust의 `sort_by_key` 또는 다른 이름).
+- 키 정렬: 넣을지, 넣는다면 이름(Rust의 `sort_by_key` 또는 다른 이름)과 내림차순을 쓰는 법.
 - 인자 없는 `sort()`의 원소 조건: `<`를 가진 타입(트레이트로 둘지).
 
 결정(2026-11-20, 사용자): A는 구현하지 않고 조사만 먼저 한다. 갈림길인 "`&T` 캡처가 fiber 스택 이동에 이미 안전한가"를 확인해
-아래 절에 적는다. A 구현과 `sort_by_key`는 0.5 뒤에 다시 정한다.
+아래 절에 적는다. A 구현과 `sort_by_key`는 0.5 뒤에 다시 정한다. 0.5.2가 나왔으므로 지금이 다시 정할 차례다. A는 아직
+하지 않았고 흔한 경우는 값 캡처(아래)가 푼다. `sort_by_key`는 걸림돌이 풀려 넣을지만 정하면 된다.
 
 ## 안 A 조사 (2026-11-20)
 
@@ -177,10 +177,10 @@ master `1bc5426e` Debug CLI로 확인했다.
   잇는다(`borrowOwner`). 반환 · lift · 전역 · 바깥 블록 대입이 기존 검사로 막힌다. 캡처가 없거나 `^T`만 캡처한 람다는 `Func`라
   영향이 없다. findings register에 올리고 0.5에서 고친다.
 - 고쳤다(2026-11-20, F-162): `OpaqueFunc`는 생성 때 `borrow_only`(`core.zig` `createOpaqueFuncType`, 반환 타입 검사가 타입 정보 해석보다
-  먼저라 그 자리에 둔다). `sema.popLambdaProc`가 pinned closure의 결과에 캡처한 지역 중 먼저 끝나는 주인을
-  `parent_local`로 단다(`shorterOwner`). 구조체 · 튜플 리터럴도 빌림 필드로 같게 한다. 빌림 타입 전역은 `resolveUserVar`에서 거절한다.
+  먼저라 그 자리에 둔다). `sema_local.popLambdaProc`가 pinned closure의 결과에 캡처한 지역 중 먼저 끝나는 주인을
+  `parent_local`로 단다(`sema_borrow.shorterOwner`). 구조체 · 튜플 리터럴도 빌림 필드로 같게 한다. 빌림 타입 전역은 `resolveUserVar`에서 거절한다.
   그 테스트를 쓰다 캡처 둘 이상인 pinned closure의 누수(F-163)도 고쳤다. 이제 안 A의 남은 일은 필요한 것 1(일반 지역의 주소를
-  담는 캡처)과 문서뿐이다.
+  담는 캡처)뿐이다. 매뉴얼 Closures는 pinned closure를 빌림 컨테이너로 설명한다.
 
 ## 값 캡처 (2026-11-27)
 

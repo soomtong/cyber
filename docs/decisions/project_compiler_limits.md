@@ -10,12 +10,13 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 
 폭을 넓히지 않고 sema가 한계를 세어 `CompileError`로 보고한다. 폭을 u16으로 넓히려면 IR의 `extern struct`(`DeclareLocal.id` ·
 `FuncParam.reg` · `Call.nargs` · `Field.idx`), `FuncSig.numParams()`, `Proc.numParams`, bc_gen의 지역 매핑과 wasm32 `@sizeOf`
-검사까지 번지는데, 에이전트 스크립트가 그 한계에 정상적으로 닿을 이유가 없다. 한계는 상수 `sema.max_proc_locals` ·
-`sema.max_func_params` · `sema.max_struct_fields`로 두고 오류 메시지에 값을 찍는다(`04096230`).
+검사까지 번지는데, 에이전트 스크립트가 그 한계에 정상적으로 닿을 이유가 없다. 한계는 상수 `sema_local.max_proc_locals` ·
+`sema_local.max_func_params` · `sema_local.max_struct_fields`로 두고 오류 메시지에 값을 찍는다(`04096230`).
 
 ## 한계 표
 
-사용자 문서(`docs/docs.md` Local variables 절)에는 "지역 256 · 매개변수 255 · 필드 255"만 적었다. 아래가 전체다.
+사용자 문서(`docs/docs.md`)는 Local variables 절에 지역 256 · 매개변수 255 · 필드 255와 점프 거리(32767, `else` 없는 `if`
+본문은 65535)를, 문자열 절에 리터럴 65535바이트를 적었다. 아래가 전체다.
 
 | 대상 | 한계 | 폭이 좁은 곳 | 넘으면 | 상태 |
 | --- | --- | --- | --- | --- |
@@ -28,7 +29,7 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 | 점프 거리. `jump`(`break` · `continue` · 루프 끝 · if 갈래 끝) · `release` · `release_opt` | 32767 명령 슬롯 | `vm.c` `JUMP`의 `int16_t`, `Inst.val u16` | `Function body too large. A jump can span at most 32767 bytecode slots. Move part of the body into another function.` | `8560b025` 컴파일 오류. `chunk.zig` `checkJump` · `backJump`(`patchJumpToCurPc` · `patchBreaks` · `patchForBlockJumps` · `pushJumpBackTo`), F-09 |
 | 조건 점프 거리. `jump_f` · `jump_t`(앞으로만) | 65535 명령 슬롯 | `vm.c` `JUMP_F` · `JUMP_T`의 `pc += pc[2]`(부호 없음) | 같은 메시지, 65535 | `8560b025`. `patchJumpCondToCurPc` · `patchJumpNotCondToCurPc`. 수정 전: 32768~65535 슬롯의 앞 `jump`는 VM이 음수로 읽어 세그폴트, 그 이상은 `@intCast` panic |
 | 한 청크의 함수 수 · 심볼 수 | u32 | `FuncSig.id` 등 | 실질적으로 닿지 않음 | 한계 아님 |
-| VM 스택 크기 | 상한 없음 | `thread.zig` `growStackAuto`(1.5배) | 무한 재귀가 메모리를 다 쓴다 | 미처리, F-40. 스택 상한과 `RES_STACK_OVERFLOW` 오류가 필요 |
+| VM 스택 크기 | 스레드마다 기본 128 MiB(`thread.default_stack_limit`), 호스트가 `cl_vm_set_stack_limit`로 바꾼다 | `thread.zig` `growStackAuto`(1.5배, `stack_limit`에서 멈춤) | 'Stack overflow. The stack limit is N bytes.' panic, VM은 계속 쓸 수 있다 | `f03cf24c`(0.4.4), F-40. `project_stack_limit.md` |
 
 ## 검증
 

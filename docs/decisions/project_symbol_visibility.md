@@ -19,11 +19,11 @@
 - 접근하는 쪽은 `c`(sema가 도는 청크)가 아니라 접근 노드의 청크(`node.src()`)다. core.cy의 템플릿 본문(`Array[T]`)이 사용자 타입으로
   확장될 때도 core의 `-fn compute_new_cap`을 그대로 부를 수 있어야 하고, 사용자 청크 문맥에서 평가되는 필드 기본값도 선언 파일 기준으로
   판정돼야 하기 때문이다(F-06 `deny_raw_ptrs`와 같은 기준).
-- `persist_main` 세션(REPL · 임베딩의 연속 eval)은 main 청크가 eval마다 새로 만들어지지만 `srcUri`가 같다. `srcUri`가 같은 청크는 같은
-  모듈로 본다. 앞 eval이 선언한 `-fn (&Foo) m()`을 다음 eval이 `f.m()`으로 부를 수 있다. 앞 eval의 최상위 선언은 `use_alias`로
+- `persist_main` 세션(REPL · 임베딩의 연속 eval)은 main 청크가 eval마다 새로 만들어진다. 세션의 main 청크(`Chunk.session_main`,
+  F-202)끼리는 eval에 준 uri와 상관없이 같은 모듈로 보고, 그 밖에는 `srcUri`가 같은 청크를 같은 모듈로 본다(`module.sameModule`). 앞 eval이 선언한 `-fn (&Foo) m()`을 다음 eval이 `f.m()`으로 부를 수 있다. 앞 eval의 최상위 선언은 `use_alias`로
   넘어오는데 별칭은 현재 청크 소유라 어차피 통과한다.
 - 검사 위치는 이름으로 심볼을 찾는 한 곳 `module.getResolvedSym`(모듈 · 타입 멤버 · 템플릿 인스턴스 멤버)과, 필드를 `getMod().getSym`으로
-  직접 찾는 sema의 네 곳(필드 읽기 · 포인터 필드 · 필드 대입 · 레코드 초기화)이다. 별칭은 찾은 별칭 심볼 자체를 검사하고 가리키는
+  직접 찾는 네 곳(`sema_access.zig`의 필드 읽기 · 포인터 필드 · 레코드 초기화 `checkSymInitField`, `sema_assign.zig`의 필드 대입)이다. 별칭은 찾은 별칭 심볼 자체를 검사하고 가리키는
   대상은 검사하지 않는다. 그래서 `use *`로 들여온 공개 심볼과 `persist_main` 별칭은 통과한다. `use` 별칭(`use_alias` · `module_alias`)은
   전부터 private이지만(`use *`가 다시 내보내지 않도록) 검사에서 제외해 한정 경로 `libc.macos.Stat`은 그대로 열어 둔다
   (`modules/libc.cy` 테스트가 의존, 매뉴얼 "not exported"는 `use *` 기준).
@@ -57,12 +57,12 @@
 ## 2026-11-13 보충: `meta.access` (F-116)
 
 위 결정의 "메타프로그래밍은 검사하지 않는다"가 `meta.access`에는 적용돼 있지 않았다. `meta.access(x, name)`은
-`sema.semaAccessExpr2`를 그대로 불러 `x.name`과 같은 검사를 받았고, 접근 노드가 `core.cy`에 있으므로 사용자 타입의
+`sema_access.semaAccessExpr2`를 그대로 불러 `x.name`과 같은 검사를 받았고, 접근 노드가 `core.cy`에 있으므로 사용자 타입의
 private 필드에서 막혔다. `to_print_string` · `dump_str` · `@eq` · `@destruct`가 `type.info(T).fields`를 돌며 `meta.access`로
 필드를 읽기 때문에, private 필드가 하나라도 있는 struct는 `print(v)` · `'%{v}'` · `v == w`가 컴파일되지 않았다
 (같은 모듈 안에서도. 접근하는 쪽이 `core`이기 때문이다).
 
-- `meta.access`가 값의 필드를 읽을 때는 가시성을 검사하지 않는다(`sema.semaMetaAccess` → `semaAccessFieldName`의
+- `meta.access`가 값의 필드를 읽을 때는 가시성을 검사하지 않는다(`sema_access.semaMetaAccess` → `semaAccessFieldName`의
   `check_visible = false`). `type.info`가 private 필드를 이미 나열하므로 이름을 감추는 효과는 원래 없었다.
 - `meta.access`의 받는 쪽이 모듈이나 타입일 때(`meta.access(mod, 'name')`)는 `mod.name`과 같이 검사한다. 값의 필드만 연다.
 - `v.secret`으로 직접 쓴 접근, 초기화 · 대입 · 주소 취하기는 그대로 오류다.
@@ -75,4 +75,4 @@ private 필드에서 막혔다. `to_print_string` · `dump_str` · `@eq` · `@de
 
 `MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
 
-`fn` · 메서드 · `global` · `const` · 타입 · 템플릿 · 별칭 · 필드의 `-`가 `Sym.metadata.private`(struct · trait · cunion AST에 `hidden` 추가, cy.cy 미러), `module.getResolvedSym` · sema 필드 조회 네 곳이 `check_sym_visible`로 접근 노드의 청크(`node.src()`, `srcUri` 같으면 같은 모듈 = REPL 세션)와 선언 청크를 비교, 별칭은 자기 자신만 검사(`use *` · persist 별칭 통과), 오버로드 가시성 일치, 폴백(core) 조회는 private을 없음으로(2026-11-09 F-30)
+`fn` · 메서드 · `global` · `const` · 타입 · 템플릿 · 별칭 · 필드의 `-`가 `Sym.metadata.private`(struct · trait · cunion AST에 `hidden` 추가, cy.cy 미러), `module.getResolvedSym` · sema 필드 조회 네 곳이 `check_sym_visible`로 접근 노드의 청크(`node.src()`, `module.sameModule`: 같은 청크 · 세션의 main 청크끼리(F-202) · `srcUri`가 같음)와 선언 청크를 비교, 별칭은 자기 자신만 검사(`use *` · persist 별칭 통과), 오버로드 가시성 일치, 폴백(core) 조회는 private을 없음으로(2026-11-09 F-30)

@@ -33,7 +33,7 @@ C에 닿는 길을 라이브러리 빌드(기본 로더)와 허용 표 로더로
 
 컴파일 옵션 `deny_ffi`(`CLEvalConfig` · `CLCompileConfig`, 기본 false)를 둔다. `deny_raw_ptrs` · `deny_spawn`과 같은 꼴이다.
 켜지면 builtin 모듈(bind 함수가 `markBuiltinModule`로 표시한 `core` · `meta` · `math` · `cy` · `c` · `io` · `test` · `time` ·
-`json` · `peg` · `regex` · `toon` · `path`)이 아닌 chunk에서 다음이 컴파일 오류다.
+`json` · `peg` · `regex` · `toon` · `path` · `random`)이 아닌 chunk에서 다음이 컴파일 오류다.
 
 - `#[extern]` 함수 선언(제네릭 포함), `#[extern]` 전역, `#[extern] fn(...)` 함수 타입:
   '`#[extern]` is not allowed. The host disabled C FFI for this script (`deny_ffi`).' 오류 위치는 속성이다. 함수는
@@ -70,4 +70,3 @@ lib-test `deny_ffi rejects C FFI in script chunks.`(`src/lib_test/compile.zig`):
   더한다(`deny_raw_ptrs`의 같은 한계).
 - 옵션은 eval마다 받는다. 앞 eval이 `deny_ffi` 없이 `use c`나 extern 함수를 세션에 남겼다면 뒤 eval이 그것을 쓸 수 있다.
   호스트는 세션의 모든 eval에 같은 설정을 준다.
-- tars-agent 쪽 반영(`cfg.deny_ffi = true`)은 이 작업에서 하지 않았다.

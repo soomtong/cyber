@@ -29,7 +29,7 @@ tars-agent ADR 0010은 세계에 닿지 않는 순수 계산의 예로 "경로 �
   `dir`은 옵션이 아니라 `str`이고 폴더가 없으면 `'.'`(Go). 에이전트가 `.?`를 빠뜨리는 실수를 줄인다.
 - `ext`는 `.`을 포함하고(Python · Zig · Go), `'.bashrc'`는 확장자가 없다(Python · Rust · Zig). `stem`은 Rust · Zig 이름.
 - 이름은 snake_case 한 단어 위주(`base`, `dir`, `ext`, `stem`, `normalize`, `is_absolute`).
-- `os.baseName`, `os.dirname`은 뺐다. 옛 이름에는 옮긴 곳을 알려 주는 힌트(`sema.moved_module_syms`).
+- `os.baseName`, `os.dirname`은 뺐다. 옛 이름에는 옮긴 곳을 알려 주는 힌트(`src/sema_hint.zig`의 `moved_module_syms`).
 
 ## 넣지 않은 것
 

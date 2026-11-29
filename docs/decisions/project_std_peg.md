@@ -202,16 +202,16 @@
 ```cy
 use peg
 
-p := peg.compile(`
+p := peg.compile("""
     pair  <- {:key: word :} '=' {:val: value :}
     value <- quote / word
     quote <- {:q: ['"] :} (!=q .)* =q
     word  <- [_%w]+
-`)!
+""")!
 p.match(s)                --> ?Capture     위치 0에서. 앞부분만 맞아도 된다
 p.match(s, start)         --> ?Capture     바이트 start에서
 p.parse(s)                --> !Capture     입력 전체. error.NoMatch
-p.parse(s, &diag)         --> !Capture     diag.msg · pos · line · col · expected
+p.parse(s, &&diag)        --> !Capture     diag.msg · pos · line · col · expected
 p.find(s)                 --> ?Capture     가장 왼쪽에서 맞는 것
 p.find(s, start)          --> ?Capture
 p.find_all(s)             --> []Capture    겹치지 않게 모두
@@ -227,7 +227,7 @@ c.all('key')              --> []Capture    그 이름의 모든 자손
 c.len()                   --> int          자식 수
 
 var diag peg.Diag = {}
-p2 := peg.compile(src, &diag) !else |err|: ...     -- error.Syntax · error.TooBig
+p2 := peg.compile(src, &&diag) !else |err|: ...     -- error.Syntax · error.TooBig
 ```
 
 ## 한도

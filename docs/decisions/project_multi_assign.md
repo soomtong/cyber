@@ -25,7 +25,8 @@ expression.'이라 두 줄 블록으로 써야 했다.
 ## 결정
 
 1. `a, b = x, y`와 `a, b := x, y`(Go · Lua · Python의 꼴). 괄호 없이 쉼표만 쓴다. 다중 반환이 없어 오른쪽은 늘 값의 목록이고,
-   개수가 다르면 파서 오류('2 places take 2 values, found 3. Write one value for each: `a, b = x, y`.').
+   개수가 다르면 파서 오류다. `=`는 '2 places take 2 values, found 3. Write one value for each: `a, b = x, y`.',
+   `:=`는 '2 variables take 2 values, found 3. ...'다.
 2. 오른쪽 값을 왼쪽부터 모두 계산한 뒤 왼쪽부터 대입한다(Python · Go · Lua). 맞바꾸기에 임시 변수가 필요 없다.
 3. `=`의 자리는 변수 · 필드 · 원소 · 역참조, `:=`의 이름은 새 변수다. `+=` 등은 한 자리만('Expected `=` or `:=` after the list of
    variables. ...').
@@ -50,3 +51,7 @@ expression.'이라 두 줄 블록으로 써야 했다.
 - `control_flow/multi_assign.cy`(피보나치, 문자열 맞바꾸기, 평가 순서, `i32` 리터럴, 필드 · 원소, `Array` 맞바꾸기, 바깥 이름을 읽는
   선언, 함수 안), 오류 테스트 넷(개수, `+=`, 선언의 이름 아닌 것, 옮긴 값의 재사용), `control_flow/else_jump.cy`.
 - tree-sitter 코퍼스 두 항목.
+
+## 남은 것
+
+- 함수 안의 컴파일 타임 다중 선언 `#a, b := 1, 2`는 아직 'Unsupported compile-time statement.' 오류다(0.5.2 릴리스 기록).

@@ -20,6 +20,8 @@
 
 ## 파일
 
+줄 수는 분할한 2026-11-22 시점의 값이다. 그 뒤 코드가 늘어 지금과 다르다.
+
 | 파일 | 줄 수 | 내용 |
 |---|---|---|
 | `sema.zig` | 1,500 | `Local` · `Block` · `Proc` · `StmtCtx` · `ExprResult` · `Cstr` · `StackMark` · `FuncSig`, `Sema` 상태, 타입 getter(`getPtrType` 등), `sema_program` |

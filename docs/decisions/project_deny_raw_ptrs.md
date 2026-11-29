@@ -19,17 +19,17 @@
 Raw pointer type `Ptr[int]` is not allowed. The host disabled raw pointers for this script (`deny_raw_ptrs`).
 ```
 
-- 판별은 식 노드가 속한 청크(`node.src()`)가 표준 모듈(`compiler.is_std_module_uri`: `core` · `meta` · `math` · `cy` ·
-  `c` · `io` · `test`)이 아닐 때만 한다. 현재 청크(`c`)가 아니라 노드의 청크를 보는 이유는 구조체 필드 기본값
-  (`PtrSpan.ptr = none`, `core:4314`)이 초기화 식을 쓴 사용자 청크 문맥에서 평가되기 때문이다. core 제네릭을 사용자 타입으로
+- 판별은 식 노드가 속한 청크(`node.src()`)가 표준 모듈(`compiler.is_std_module_uri`, 기본 로더의 모듈 표 전체: `core` · `meta` · `math` · `cy` ·
+  `c` · `io` · `test` · `time` · `json` · `peg` · `regex` · `toon` · `path` · `random`)이 아닐 때만 한다. 현재 청크(`c`)가
+  아니라 노드의 청크를 보는 이유는 구조체 필드 기본값(`PtrSpan.ptr = none`, `core.cy:27`)이 초기화 식을 쓴 사용자 청크 문맥에서 평가되기 때문이다. core 제네릭을 사용자 타입으로
   펼친 본문의 노드는 core 것이라 면제된다. 사용자 모듈(`use foo 'foo.cy'`)은 사용자 청크다.
 - 값이 나오는 자리를 막으므로 타입 이름을 쓰지 않고 추론으로 얻는 경우(`alloc(int)`, `StaticMap.get`의 `?Ptr[V]`,
   `Vector.as_ptr_span()`)도 걸린다. 역참조 · 인덱스 · 캐스트 각각을 막는 것보다 구멍이 적다.
 - 기본값은 false다. CLI와 기존 임베딩은 그대로다(CLI는 의도적으로 열려 있다, 08장 §7.4). 에이전트 루프 호스트는 허용 목록
   로더와 함께 `cfg.deny_raw_ptrs = true`를 켠다.
 - 타입 이름만 쓰는 선언(`fn f(p Ptr[int])`)은 그 자체로는 오류가 아니고, 매개변수를 쓰거나 호출 인자를 만드는 순간 걸린다.
-- `use c`(`c.to_strz` 등 포인터 도구)와 FFI는 이 옵션과 별개다. 로더에서 `c`를 거르되 `math`가 `c`에 의존하는 점은 그대로
-  (`project_embedding_agent_loop.md`). 다만 `c`를 열어도 `deny_raw_ptrs`가 켜져 있으면 스크립트가 `Ptr` 값을 들 수 없다.
+- `use c`(`c.to_strz` 등 포인터 도구)와 FFI는 이 옵션과 별개다. FFI는 `deny_ffi`가 막는다(`project_deny_ffi.md`). 로더에서 `c`를
+  거르되 `math`가 `c`에 의존하는 점은 그대로(`project_embedding_agent_loop.md`). 다만 `c`를 열어도 `deny_raw_ptrs`가 켜져 있으면 스크립트가 `Ptr` 값을 들 수 없다.
 
 ## 검증
 
@@ -40,7 +40,7 @@ lib-test `deny_raw_ptrs rejects raw pointers in script chunks.`: 위 다섯 경�
 ## 남은 것
 
 - CLI 옵션(`--deny-raw-ptrs`)은 두지 않았다. 필요하면 `cli.zig`에서 `EvalConfig`에 넣으면 된다.
-- 호스트가 자체 로더로 제공하는 Cyber 소스 모듈(예: `agent`)도 사용자 청크로 취급되어 `Ptr`를 쓸 수 없다. 표준 모듈 이름 목록만
+- 호스트가 자체 로더로 제공하는 Cyber 소스 모듈(예: `agent`)도 사용자 청크로 취급되어 `Ptr`를 쓸 수 없다. 기본 로더의 표준 모듈만
   면제한다. 호스트 모듈을 면제하려면 로더 결과에 플래그를 더해야 한다.
 - 컴파일타임 평가(`cte`)는 `semaExpr`를 거치지 않는다. `const`에서 `Ptr` 역참조가 되는지는 확인하지 않았다.
 
@@ -48,4 +48,4 @@ lib-test `deny_raw_ptrs rejects raw pointers in script chunks.`: 위 다섯 경�
 
 `MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
 
-`CLEvalConfig` · `CLCompileConfig`의 `deny_raw_ptrs`(기본 false)를 켜면 표준 모듈이 아닌 청크의 식이 `Ptr[T]` · `PtrSpan[T]` · `?Ptr[T]` 타입일 때 컴파일 오류(`sema.check_raw_ptr`, 판별은 노드의 청크 기준: 필드 기본값이 사용자 문맥에서 평가됨). `use c` 없이도 `as[Ptr[int]] 8` · `alloc(int)` · `PtrSpan{length=4}`로 호스트를 죽이던 F-06(2026-11-08). 호스트 로더가 주는 Cyber 모듈도 제한됨, CLI 옵션 없음
+`CLEvalConfig` · `CLCompileConfig`의 `deny_raw_ptrs`(기본 false)를 켜면 표준 모듈이 아닌 청크의 식이 `Ptr[T]` · `PtrSpan[T]` · `?Ptr[T]` 타입일 때 컴파일 오류(`sema_expr.check_raw_ptr`, 판별은 노드의 청크 기준: 필드 기본값이 사용자 문맥에서 평가됨). `use c` 없이도 `as[Ptr[int]] 8` · `alloc(int)` · `PtrSpan{length=4}`로 호스트를 죽이던 F-06(2026-11-08). 호스트 로더가 주는 Cyber 모듈도 제한됨, CLI 옵션 없음

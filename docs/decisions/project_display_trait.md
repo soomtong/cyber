@@ -16,7 +16,7 @@ Factorization(`examples/prime_factors.cy`)의 `product_text`(`Factor`를 `2^3`�
 - Go: `fmt.Stringer`(`String() string`) interface. 구조적이라 메서드만 있으면 `%v` · `Println`이 부른다. 필드는 `%+v`.
 - Python: `__str__`(`print`, `str()`)과 `__repr__`(REPL, 컨테이너 안). 컨테이너 안 원소는 `repr`이다.
 - Zig 0.17: `pub fn format(self, w: *std.Io.Writer) !void` 메서드를 `{f}` 지정자로 명시해 부른다(구조적). `{any}`는 필드.
-- Nim: `$` proc 오버로드(구조적). `echo`가 `$`를 부르고, 정의가 없으면 객체는 필드를 찍는다.
+- Nim: `$` proc 오버로드(구조적). `echo`가 `$`를 부른다.
 
 ## 결정
 

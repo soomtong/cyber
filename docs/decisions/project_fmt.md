@@ -61,10 +61,10 @@ upstream에도 없다. upstream의 도구 관련 논의는 fubark/cyber#86(2024-
 
 ## 확인
 
-- 저장소 `.cy` 445개(`src` · `examples` · `docs` · `exts`): 417개 포맷, 28개는 구문 오류(오류 기대 테스트 26개, 옛 문법
+- 2026-11-11 기준 저장소 `.cy` 445개(`src` · `examples` · `docs` · `exts`): 417개 포맷, 28개는 구문 오류(오류 기대 테스트 26개, 옛 문법
   `src/web.cy` · `src/test/cli_test.cy`). 417개 모두 검증 통과, 두 번 포맷한 결과가 같다. Debug와 ReleaseFast 출력이 같다.
-- `core.cy`(4649줄) `--check`가 ReleaseFast에서 12 ms.
-- lib 테스트 `fmt: …` 13개와 `cl_vm_format()`. `zig build test` 통과.
+- 당시 `core.cy`(4649줄) `--check`가 ReleaseFast에서 12 ms.
+- lib 테스트 `fmt: …`(2026-11-29 기준 17개, `src/lib_test/format.zig`)와 `cl_vm_format()`. `zig build test` 통과.
 - 교차 빌드: `x86_64-windows-gnu` · `aarch64-macos-none` · `wasm32-wasi` CLI, `wasm32-wasi` build-test.
 
 ## 한계
@@ -74,7 +74,7 @@ upstream에도 없다. upstream의 도구 관련 논의는 fubark/cyber#86(2024-
   피한다. 그래도 맞지 않으면 검증이 실패로 끝낸다.
 - 열 정렬을 보존하거나 만들어 주지 않는다.
 - Cyber에서 부르는 `cy.format`은 아직 없다. 에이전트 루프에서는 `cl_vm_format`을 쓴다.
-- 저장소의 기존 `.cy` 파일은 다시 포맷하지 않았다. 297개가 바뀌므로 별도 커밋으로 결정한다.
+- 저장소의 기존 `.cy` 파일은 다시 포맷하지 않았다. 2026-11-29 기준 `cyber fmt --check src examples docs exts`가 1087개 중 761개를 바뀔 파일로 꼽고 74개는 구문 오류(오류 기대 테스트 등)로 보고한다. 일괄 포맷은 별도 커밋으로 결정한다.
 
 ## 코드 리뷰 뒤 수정(2026-11-11, PR #5)
 
@@ -105,7 +105,7 @@ upstream에도 없다. upstream의 도구 관련 논의는 fubark/cyber#86(2024-
 
 ## `examples/fmt.cy`
 
-Cyber로 쓴 토큰 기반 포매터다(758줄). AST 없이 같은 규칙을 휴리스틱으로 적용한다(단항/이항은 앞 토큰으로, 블록은 원래
+Cyber로 쓴 토큰 기반 포매터다(777줄). AST 없이 같은 규칙을 휴리스틱으로 적용한다(단항/이항은 앞 토큰으로, 블록은 원래
 들여쓰기로 판단). 순서는 tokenize → 연산자 분류 → 들여쓰기 → 출력 → 검증(출력을 다시 토큰화해 토큰 원문이 같은지 본다)이고,
 먼저 `cy.parse`로 구문 오류를 거른다. 실제로 쓸 도구는 `cyber fmt`이고, 이 파일은 언어 활용 예제다.
 
@@ -115,20 +115,14 @@ Cyber로 쓴 토큰 기반 포매터다(758줄). AST 없이 같은 규칙을 휴
 - AST가 없어 다른 곳: (1) 4칸이 아닌 들여쓰기에서 이어지는 줄에 놓인 한 줄 블록 본문(`case 10,` / `   123: res = 2`),
   (2) 비대칭으로 쓴 이항 `*` · `%` · `&&`(`a *b`는 `a *T`처럼 보여 그대로 둔다), (3) 선언의 붙은 `*`(`var p*int`), (4) `if (c) - a
   else a`의 단항/이항, (5) 연산자 · 쉼표로 끝나지 않은 줄 뒤의 더 깊은 줄을 블록으로 본다.
-- 속도: `core.cy`(4649줄)에 Debug 빌드로 약 3.3초(`cyber fmt`는 0.1초). 스크립트와 `cy` 모듈 컴파일이 0.8초다.
+- 속도(2026-11-11 당시): `core.cy`(4649줄)에 Debug 빌드로 약 3.3초(`cyber fmt`는 0.1초). 스크립트와 `cy` 모듈 컴파일이 0.8초다.
 
 ### 예제를 쓰면서 드러난 언어 · 라이브러리 문제
 
-고치지 않았고 예제는 우회했다. 앞의 둘은 다시 실행해 확인했다. `os.exit`를 뺀 넷은 2026-11-12에 고쳤다(findings 표 F-96).
+예제는 처음에 아래 문제들을 우회해 썼다. 2026-11-12에 앞의 넷을 고쳤다(findings 표 F-96).
 
-- `fn main() -> !void`가 돌려준 오류가 버려진다. `os.read_file_str('nofile')!`로 끝나도 아무것도 출력하지 않고 종료 코드 0이다.
-- `str.trimRight(delims)`가 구분자마다 한 번씩만 훑는다. `'abc  \r'.trimRight({' ', '\r', '\t'})`가 `'abc  '`를 돌려준다.
-- `[]str.join`이 `res += sep + …`로 이어 붙여 길이에 대해 제곱 시간이다(10만 개에 6초). 예제는 `[]byte`에 모아 한 번에 `str`로 바꾼다.
-- `cy.parse`는 구문 오류에서 오류 값을 돌려주지 않고 panic한다. 예제는 잡을 수 없어 스택 트레이스와 함께 종료 코드 1로 끝난다.
-- Debug 빌드에서 `os.exit()`가 `error(SafeAllocator): leaked …`를 출력한다.
-
-## 옛 MEMORY.md 요약 (2026-11-29 옮김)
-
-`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
-
-Zig 구현 `src/format.zig`(VM 불필요, tokenizer · parser · AST만), 토큰을 그대로 다시 내보내고 AST는 블록 들여쓰기 · 이항/단항 구분 · 결과 검증(재파싱 후 AST · 주석 비교)에만 사용, comptime 리플렉션으로 만든 일반 순회 · 비교(`ast.NodeData` pub), 줄 재배치 · 옵션 없음, 괄호 안 이어지는 줄은 연 줄 + 4칸, CLI `src/format_cli.zig`(`--check` · `--stdout` · stdin · 디렉터리, 권한 유지 원자적 쓰기), C API `cl_vm_format`, 같이 고친 tokenizer 두 글자 연산자 끝 위치 · `parseRightExpr2` `op_pos`, 저장소 `.cy` 416개 검증 · 멱등, Cyber 판은 예제 `examples/fmt.cy`, upstream은 계획 없음(#86뿐)
+- `fn main() -> !void`가 돌려준 오류가 버려지던 문제: 이제 main의 결과가 오류면 `panic_unwrap_error`를 부른다.
+- `str.trim_left` · `trim_right` · `trim`의 여러 구분자 판이 구분자마다 한 번씩만 훑던 문제: 길이가 줄지 않을 때까지 반복한다.
+- `[]str.join`이 `res += sep + …`로 이어 붙여 제곱 시간이던 문제: `[]byte`에 모아 한 번에 `str`로 바꾼다.
+- `cy.parse`가 구문 오류에서 panic하던 문제: 오류를 기록하고 `root`가 `none`이다.
+- 남은 것: Debug 빌드에서 `os.exit()`가 `error(SafeAllocator): leaked …`를 출력한다.

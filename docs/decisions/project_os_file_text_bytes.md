@@ -54,12 +54,12 @@ tars-agent 요청(`cyber-0.4.12-spike-defects.md` (c))에서 모델이 `write_fi
 | `os.read_file_bytes(p)!`를 `str` 자리에 | `os.read_file_bytes` returns `[]byte`. Read text with `os.read_file`. |
 
 - 출처 힌트(아래 두 줄)는 값이 그 호출에서 바로 왔거나(`!`, 괄호를 벗겨서) 그 호출로 초기화한 지역 변수일 때 붙는다
-  (`LocalVarS.init_node`). 대입으로 값이 바뀐 변수도 선언의 초기식을 본다. 모듈 이름은 쓴 그대로 비교한다(`use os`의 `os`).
+  (`sema.zig`의 `LocalVarS.init_node`). 대입으로 값이 바뀐 변수도 선언의 초기식을 본다. 모듈 이름은 쓴 그대로 비교한다(`use os`의 `os`).
 - 인자 불일치에서 출처 힌트가 쓰기 함수 힌트보다 먼저다. `os.write_file_bytes(p, os.read_file(q)!)`는 바이트 복사를 하려다
   읽기를 잘못 고른 경우가 많다.
-- 표는 `sema.zig`의 `moved_module_syms`(없는 이름), `call_arg_hints`(함수 · 인자 타입), `result_type_hints`(출처 호출 ·
-  기대 타입 · 실제 타입). 다른 std 이름을 나누거나 옮기면 이 표에 한 줄을 더한다. 0.4.14의 snake_case 이름은
-  `toSnakeCase` · `member_aliases`로, `os.baseName` · `os.dirname`은 `moved_module_syms`로 이미 알려 준다.
+- 표는 `sema_hint.zig`의 `moved_module_syms`(없는 이름, 같은 모듈에 새 이름이 있으면 그것도), `call_arg_hints`(함수 · 인자 타입),
+  `result_type_hints`(출처 호출 · 기대 타입 · 실제 타입). 다른 std 이름을 나누거나 옮기면 이 표에 한 줄을 더한다. 0.4.14의 snake_case 이름은
+  `toSnakeCase` · `member_aliases`로, `os.baseName` · `os.basename` · `os.base_name` · `os.dirname`은 `moved_module_syms`로 이미 알려 준다.
 - 테스트 `modules/os_read_file_str_error.cy` · `os_write_file_bytes_arg_error.cy` · `os_read_file_bytes_hint_error.cy` ·
   `os_read_file_text_hint_error.cy`.
 

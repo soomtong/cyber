@@ -19,8 +19,9 @@
   문장이다. 매개변수 이름도 `res`다. 실제로는 `fn main() -> T`의 반환값, 또는 `persist_main` eval의 마지막 맨 표현식만 값이 된다.
 - 캐럿 줄은 `'~' * (cp_len - 1)`인데 노드 범위가 그 줄에서 비면(`cp_len == 0`) safe 빌드에서 정수 언더플로 panic이 된다.
 
-리포트 목록(`Compiler.reports`)은 실제로는 항상 한 개다. `reportError`가 곧바로 `error.CompileError`를 돌려주고 컴파일이 멈추기 때문이다
-(오류 복구 없음, F-78). 표의 "첫 리포트만"은 API가 나머지를 버린다는 뜻이 아니라 컴파일러가 첫 오류에서 멈춘다는 뜻이다.
+리포트 목록(`Compiler.reports`)은 기본 상태에서 한 개다. `reportError`가 곧바로 `error.CompileError`를 돌려주고 컴파일이 멈추기 때문이다.
+호스트가 `cl_vm_set_error_recovery`를 켜면 안전한 곳에서 컴파일을 이어 여러 개를 모은다(`cl_vm_compile_report_count` ·
+`cl_vm_compile_report`). 요약 문자열과 `cl_vm_compile_error`는 어느 쪽이든 첫 오류를 설명한다.
 한 리포트는 `next` 사슬로 문맥(`First declared at:`)과 템플릿 확장 호출 지점을 달고 있고, 요약 문자열이 이를 모두 적는다.
 
 ## 결정
@@ -35,7 +36,7 @@
 - `cy.VM`(Cyber 쪽 `VM()` · REPL의 자식 VM)은 printer처럼 부모 VM의 색 설정을 물려받는다. REPL은 자식 VM의 요약을 `eprint`로 찍기 때문이다.
 - 구조화된 위치: `bool cl_vm_compile_error(CLVM* vm, CLCompileError* out)`.
   `CLCompileError{ kind, msg, uri, has_loc, line, col, len }`.
-  - `kind`는 요약의 제목과 같은 `CL_REPORT_TOKEN_ERROR` · `CL_REPORT_PARSE_ERROR` · `CL_REPORT_COMPILE_ERROR`(`CLReportKind`),
+  - `kind`는 요약의 제목과 같은 `CL_REPORT_TOKEN_ERROR` · `CL_REPORT_PARSE_ERROR` · `CL_REPORT_COMPILE_ERROR`(`CLReportKind`, `cl_vm_compile_error`는 `CL_REPORT_NOTE`를 돌려주지 않는다),
     `msg`는 제목 뒤 한 줄.
   - `uri`는 오류가 난 청크의 해석된 uri. 청크가 없으면(모듈 해석 실패 · JIT 거절) 빈 문자열.
   - `line` · `col`은 `CLStackFrame`과 같이 0부터 세고 `col`은 바이트 단위다(요약의 `uri:line:col`은 1부터). `len`은 그 줄에서 표시되는
@@ -43,7 +44,8 @@
   - `has_loc`이 false면(노드 없는 오류) `line` · `col` · `len`은 0.
   - 마지막 eval · compile · validate가 컴파일 오류로 끝나지 않았으면 false를 돌려주고 `out`은 0으로 채운다.
   - `msg` · `uri`는 VM 소유다. 그 VM의 다음 eval · compile · validate · reset 전까지만 유효하고 해제하지 않는다.
-  - 문맥 · 템플릿 호출 지점 사슬은 주지 않는다(요약 문자열에는 그대로 있다). 필요해지면 프레임 배열을 따로 더한다.
+  - 문맥 · 템플릿 호출 지점 사슬은 이 구조체에 없다(요약 문자열에는 그대로 있다). `CLReport`와 `cl_vm_compile_report_note`가
+    `kind == CL_REPORT_NOTE`인 항목으로 따로 준다.
 - `cl_vm_compile_error_summary`는 리포트가 없으면, `cl_thread_panic_summary`는 panic이 없으면 빈 `CLBytes`(`ptr == NULL`, `len == 0`)를
   돌려준다. `cl_vm_freeb`에 그대로 넘겨도 된다.
 - `cl_vm_eval` 주석을 실제 동작으로 고친다. 결과 코드가 `CL_SUCCESS`가 아니면 `res`는 정의되지 않는다는 것도 적는다.
@@ -51,7 +53,7 @@
 
 ## 하지 않는 것
 
-- 오류 복구(여러 오류 보고). 파서 · sema가 첫 오류에서 `error.CompileError`로 풀리는 구조라 범위가 다르다(F-78).
+- 오류 복구(여러 오류 보고). 이 작업의 범위가 아니다. 나중에 `cl_vm_set_error_recovery`로 따로 들어왔고 기본은 꺼져 있다.
 - 열 번호의 표시 폭 보정(한글 등 다바이트 문자 뒤 캐럿 어긋남, F-78).
 - panic 요약 · 스택 프레임의 색.
 - CLI 옵션(`--color`). 환경 변수로 충분하다.
@@ -77,4 +79,4 @@
 
 `MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
 
-요약 문자열은 데이터라 이스케이프 코드를 넣지 않는다. 색은 `Compiler.report_color`(`cl_vm_set_error_color`, VM 구조체는 `vm.h` padding 때문에 못 늘림, `cl_vm_reset`을 넘어 유지, `cy.VM` 자식이 상속)이고 CLI만 `std.Io.Terminal.Mode.detect`가 `.escape_codes`일 때 켠다(테스트 러너의 `init_cli`는 켜지 않음). `cl_vm_compile_error`는 `last_res == ErrorCompile`일 때만 `debug.reportLoc`의 위치(0부터 · 바이트 · 그 줄까지의 길이)를 주고 `msg` · `uri`는 VM 소유. 리포트는 항상 1개(`reportError`가 곧 `error.CompileError`), 문맥은 `next` 사슬로 요약에만. 오류 없이 부른 summary 둘은 abort 대신 빈 `CLBytes`(스크립트의 `cy.VM().compile_error_summary()`로 닿던 abort). `PANIC_INFLIGHT_OOM`의 panic 요약 abort는 할당 실패 작업에서 `OutOfMemory` 메시지로 바뀜(2026-11-10 F-52)
+요약 문자열은 데이터라 이스케이프 코드를 넣지 않는다. 색은 `Compiler.report_color`(`cl_vm_set_error_color`, VM 구조체는 `vm.h` padding 때문에 못 늘림, `cl_vm_reset`을 넘어 유지, `cy.VM` 자식이 상속)이고 CLI만 `std.Io.Terminal.Mode.detect`가 `.escape_codes`일 때 켠다(테스트 러너의 `init_cli`는 켜지 않음). `cl_vm_compile_error`는 `last_res == ErrorCompile`일 때만 `debug.reportLoc`의 위치(0부터 · 바이트 · 그 줄까지의 길이)를 주고 `msg` · `uri`는 VM 소유. 리포트는 기본으로 1개(`reportError`가 곧 `error.CompileError`, `cl_vm_set_error_recovery`를 켜면 여러 개), 문맥은 `next` 사슬로 요약과 `CL_REPORT_NOTE` 항목에만. 오류 없이 부른 summary 둘은 abort 대신 빈 `CLBytes`(스크립트의 `cy.VM().compile_error_summary()`로 닿던 abort). `PANIC_INFLIGHT_OOM`의 panic 요약 abort는 할당 실패 작업에서 `OutOfMemory` 메시지로 바뀜(2026-11-10 F-52)

@@ -22,10 +22,16 @@ core.cy에는 깊은 덤프용 `dump_str`가 있지만 여러 줄 형식이고 �
 - 중첩된 문자열은 `{'a', 'b'}` · `Named{name='rex'}`처럼 따옴표를 유지한다. 최상위 `print('abc')`는 여전히 `abc`.
   이를 위해 `to_elem_string(x %T)`(비공개)을 두어 `str`과 `?str`만 따옴표를 붙이고 나머지는 `to_print_string`에 넘긴다.
 - `^T`는 `^Point`처럼 타입 이름 그대로(순환 참조 · 중복 캐시 문제, 기존 테스트 `objects.cy`가 이 형식을 기대). `Ptr[T]`는 주소.
+  단 `Display`를 구현한 타입은 `^T` · `&T`도 안쪽의 `text()`를 쓴다(`project_display_trait.md`). 이 규칙은 `Display`가 아닌 타입에만 해당한다.
+- `Display`를 구현한 타입은 `to_print_string`에서 기본 타입 다음, Slice · struct · choice 앞의 `type.implements(T, Display)` 갈래가
+  먼저 잡아 `x.text()`를 돌려준다. 위의 레코드 · choice 꼴은 `Display`가 아닌 타입의 표시다.
 - 깊이 제한은 없다. 값 타입은 순환할 수 없고 ref는 펼치지 않으므로 끝난다.
 
-`Map` · `Array`는 `NoCopy`라 `print(m)`이 값 매개변수 복사 단계에서 컴파일 오류가 난다("Cannot copy `Map[str, int]`").
-`print`가 빌림(`&%T`)을 받게 하는 것은 호출 규약을 바꾸는 별개 과제라 여기서는 다루지 않았다.
+`Map` · `Array`는 복사할 수 없는 값(`Array`는 `NoCopy`, `Map`은 `NoCopy`인 `HashMap`을 담는다)이라 `print(m)` · `print(a)`는 복사가 아니라
+이동이 된다. 지역 변수의 마지막 사용이면 컴파일은 되고, 항목이 아니라 내부 필드가 찍힌다(`Array[int]{buf=@0x..., length=1, header=8}`,
+`Map[str, int]{base=HashMap[...]{meta=@0x..., ..., len=1, ...}}`). 이동한 변수를 뒤에서 쓰면 '`a` was moved at 3:7. Borrow it with `&a` or
+clone it to use it here.' 컴파일 오류다. 항목을 보려면 `print(&m)`처럼 빌린다. `print`가 빌림(`&%T`)을 받게 하는 것은 호출 규약을 바꾸는
+별개 과제라 여기서는 다루지 않았다.
 
 ## 구현
 
@@ -52,13 +58,13 @@ option 원소 · 중첩 struct). 문서는 `docs/docs.md` "String interpolation.
 - Slice · Vector는 `[]int{\n  1\n  2\n}` · `[3]int{...}`처럼 타입 이름을 붙이고 한 줄에 원소 하나. 비어 있으면 `[]int{}` · `[0]int{}`.
   `print`의 `{1, 2}`와 달리 타입 이름을 두는 것은 덤프가 타입 확인 용도이기 때문이다(이전 Slice는 `[]int(3)`으로 길이만).
 - `^T`는 타입 이름 그대로(중복 캐시 없음), `dump`는 `dump_str(&val, 0)`로 빌려 `^T` 인자도 받는다.
-- `Map` · `Array`는 `print`와 같은 이유(NoCopy 값 인자)로 못 넘긴다.
+- `Map` · `Array`는 `print`와 같은 이유(복사할 수 없는 값 인자)로 `dump(m)`이 이동이 되어 내부 필드가 펼쳐진다. 항목은 `dump(&m)`으로 본다.
 
 테스트는 `src/test/modules/core.cy`의 `dump_str()` 절 네 묶음, 문서는 `docs/docs.md` "String interpolation." 절 끝.
 
 ## 빌림으로 넘긴 `Map` · `Array` 표시
 
-2026-11-04. `print(m)` · `dump(m)`은 값 매개변수 복사 단계에서 "Cannot copy `Map[str, int]`"다. `print`가 `&%T`를 받게 하는
+2026-11-04. `print(m)` · `dump(m)`은 값 인자라 `m`을 이동하고 내부 필드를 찍는다. `print`가 `&%T`를 받게 하는
 대신, 이미 되는 `print(&m)`(`type.info(T)`가 `.borrow`, 이전에는 `&Map[str, int]`라는 타입 이름만 찍음)에 분기를 두었다.
 
 - `to_print_string` `.borrow |info|`: `info.child`가 `Map` · `HashMap`이면 `{'a': 1}`(REPL 포매터와 같은 모양, 키 · 값은

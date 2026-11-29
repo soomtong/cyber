@@ -37,14 +37,14 @@ Julia는 `+(x::Number, y::Number) = +(promote(x,y)...)`로 두 순서가 같은 
 - 두 정수의 나눗셈은 그대로 정수 나눗셈이다. `var h float = i / 2`는 3.0이다. 변환은 피연산자 한 쌍마다 정해지고 목표
   타입이 식 안으로 번지지 않는다.
 - 비트 연산자(`&& || ~ << >>`)는 바뀌지 않았다. `i && f`는 전과 같은 'Expected `int`, found `float`.'다.
-- 컴파일 타임 평가(`const`, `#{}`)의 산술 · 순서 비교도 같은 규칙이다. `==` · `!=`는 아니다. 컴파일 타임 평가기가 float의 같음
-  비교를 지원하지 않아('Unsupported float.') 정수와 float의 `==`는 어느 순서든 전과 같은 타입 오류다.
+- 컴파일 타임 평가(`const`, `#{}`)의 산술 · 비교(`==` · `!=` 포함)도 같은 규칙이다. `const e = 1 == 1.0`은 `true`다
+  (아래 "컴파일 타임 수 연산").
 - 수가 아닌 raw 타입은 변환하지 않는다. `symbol` · `error`는 distinct raw 타입이라 종류로는 raw지만 이름이다.
   `symbol.a * 2.5`, `symbol.a < 2.5`, `error.X == 2.5`는 타입 오류다(`sema_expr.isNumberType`).
 - 비교에서 부호 있는 정수는 raw 타입으로 변환하지 않는다. `Int[X]` → `Raw[W]`는 0 확장이라 음수가 큰 수가 된다.
   `i8 < r64`는 전과 같은 타입 오류다. 반대 방향(`r64 < i8`)은 전부터 오른쪽을 0 확장해 통과했고 그대로 두었다.
 
-지금 오류이던 코드만 통과하게 되므로 기존 스크립트의 뜻은 바뀌지 않는다. 예외는 아래 "함께 고친 결함"의 세 가지다.
+지금 오류이던 코드만 통과하게 되므로 기존 스크립트의 뜻은 바뀌지 않는다. 예외는 아래 "함께 고친 결함"의 네 가지다.
 그 코드들은 전에 틀린 값을 냈다.
 
 ## 함께 고친 결함
@@ -74,13 +74,12 @@ Julia는 `+(x::Number, y::Number) = +(promote(x,y)...)`로 두 순서가 같은 
 - 평가 순서는 그대로다. 왼쪽은 오른쪽보다 먼저 분석 · 실행되고(`semaRightOperand`의 `seqPushRes`), 변환은 이미 계산된 왼쪽
   값을 감쌀 뿐이다. 테스트가 호출 순서 `LRLR`을 확인한다.
 - `src/cte.zig` `eval_bin_expr`: `evalFitNumbers`가 같은 순서(오른쪽 → 왼쪽 타입, 안 되면 왼쪽 → 오른쪽 타입)로 값을 바꾼다.
-  변환은 `evalNumberToFloat` · `evalIntToFloat`(부호 있는 정수는 값으로, raw는 부호 없는 값으로). 왼쪽이 float 리터럴인 갈래도
+  변환은 `evalNumberCast` · `evalIntToFloat`(부호 있는 정수는 값으로, raw는 부호 없는 값으로). 왼쪽이 float 리터럴인 갈래도
   같은 함수를 거친다. 시프트(`<<`)는 전처럼 오른쪽을 왼쪽 타입으로 검사한다.
 
 ## 하지 않은 것
 
-- 사용자 타입의 양쪽 연산자 조회(검토 3.4 B의 2). `v * 2.0`은 되고 `2.0 * v`는 안 되는 것은 그대로다. 정의하는 꼴(반사
-  메서드인가 자유 함수인가)을 먼저 정해야 한다.
+- 사용자 타입의 양쪽 연산자 조회(검토 3.4 B의 2). 뒤에 모듈 수준 연산자 함수로 넣었다(`project_operator_lookup.md`).
 - 사용자 확장 승격 규칙(Julia `promote_rule`). 내장 수 타입은 닫혀 있다.
 - 컴파일 타임 평가기의 float 연산 확장과 정수 폭 넓히기. 뒤 절 "컴파일 타임 수 연산"(2026-11-24)에서 했다.
 - 오버로드 선택. `fn show(x float)` 하나에 `int`를 넘기는 2단계 변환은 그대로다(`project_overload_exact_match.md`).
@@ -90,7 +89,7 @@ Julia는 `+(x::Number, y::Number) = +(promote(x,y)...)`로 두 순서가 같은 
 - behavior 테스트 일곱(`src/test/core`): `number_mixed_ops.cy`(산술 · 비교 · 폭 · 평가 순서 · 복합 대입 · 필드와 원소 ·
   컴파일 타임), 오류 케이스 `number_mixed_bitwise_error.cy` · `number_mixed_op_assign_error.cy` ·
   `number_mixed_compare_str_error.cy` · `float_op_str_error.cy` · `float_op_bool_error.cy` · `float_op_assign_wider_error.cy`.
-- 실행 결과는 `docs/releases/unreleased.md`의 같은 이름의 절에 적는다.
+- 실행 결과는 `docs/releases/0.4.20.md`의 같은 이름의 절에 있다.
 
 ## PR 리뷰에서 고친 것 (2026-11-24, soomtong/cyber#12)
 
@@ -105,13 +104,14 @@ Julia는 `+(x::Number, y::Number) = +(promote(x,y)...)`로 두 순서가 같은 
 ## 컴파일 타임 수 연산 (2026-11-24)
 
 HANDOFF의 알려진 한계("컴파일 타임 평가기는 float 연산이 `*`뿐이고 정수 폭을 넓히지 않는다")를 좇다 호스트 panic 넷을 찾았다
-(F-206 · F-207). 사용자 결정 없이 고쳤다: 런타임과 다른 값을 내던 것을 같게 하는 수정이고, 새 규칙은 0 나눗셈 하나다.
+(F-206 · F-207). 사용자 결정 없이 고쳤다: 런타임과 다른 값을 내던 것을 같게 하는 수정이다.
 
-규칙: 컴파일 타임 연산은 런타임 명령과 같은 값을 낸다(`vm.c`의 `Add` · `IMUL` · `IDIV` · `IMOD` · `LSL` · `LSR`, `Int.**`, `float_pow`).
+규칙: 컴파일 타임 연산은 런타임과 같은 값을 내고, 런타임이 panic하는 자리는 같은 문구의 컴파일 오류다(`vm.c`의 정수 · 시프트
+명령, `Int.**`, `float_pow`).
 
-- 정수는 자기 폭에서 래핑한다. `i8` 100 + 100은 -56, `2 ** 70`은 0.
-- `/`는 0 쪽으로 자르고 `%`는 나눠지는 수의 부호를 따른다(C). 가장 작은 값 / -1은 래핑해 자기 자신, `%`는 0이다. 런타임에서
-  `int`의 이 나눗셈은 C의 정의되지 않은 동작이고, arm64는 같은 값을 낸다(x86-64는 트랩).
+- 부호 있는 정수(`int`, `i32`, `i16`, `i8`)의 `+ - * **`가 타입에 들어가지 않으면 'Integer overflow.' 컴파일 오류다. `i8` 100 + 100,
+  `2 ** 70`이 그렇다. raw 정수는 자기 폭에서 감긴다. 넘침 규칙은 `project_int_overflow.md`다.
+- `/`는 0 쪽으로 자르고 `%`는 나눠지는 수의 부호를 따른다(C). 가장 작은 값 / -1은 'Integer overflow.' 오류이고, `% -1`은 0이다.
 - 정수의 `/` · `%` 0은 컴파일 오류 'Division by zero.'다. 런타임은 같은 문구의 panic이다. 컴파일 타임에는 값을 낼 수 없으므로
   오류가 맞다(Zig · Rust의 상수 평가도 오류). float의 0 나눗셈은 런타임처럼 `inf` · `nan`이다.
 - 시프트는 값을 0 확장한 64비트 레지스터를 시프트하고 폭으로 자른다. 양은 아래 6비트(`1 << 70`은 64). 런타임은 C의 `<<`라
@@ -121,7 +121,7 @@ HANDOFF의 알려진 한계("컴파일 타임 평가기는 float 연산이 `*`�
 - 피연산자 맞추기(`evalFitNumbers`)는 `semaBinExpr`와 같다. 오른쪽을 왼쪽 타입으로 바꿔 보고, 안 되면 왼쪽을 오른쪽 타입으로.
   변환은 암시적 변환 표(`evalNumberCast`): 정수 → float, `f32` → `float`, 좁은 정수 → 넓은 정수(부호 있는 것은 `Int[W]`로 부호 확장,
   모두 `Raw[W]`로 0 확장, 같은 폭의 raw ↔ int는 비트 그대로). 비트 연산자는 float로 바꾸지 않고, 비교는 부호 있는 정수를 raw로
-  바꾸지 않는다. `==` · `!=`도 이제 같은 길이다.
+  바꾸지 않는다. `==` · `!=`도 같은 길이다.
 - `EvalInt`(타입 없는 컴파일 타임 정수)는 `int`와 같은 64비트 연산이고, 다른 정수 타입과 섞이지 않는다(전과 같다).
 
 구현: `cte.zig` `evalNumberOp` · `evalIntOp` · `evalIntPow` · `evalFloatOp` · `evalNumberCast` · `evalFitNumbers`(op를 받음) ·

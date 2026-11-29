@@ -24,7 +24,7 @@
 
 ## D 구현 (2026-11-21)
 
-- `sema.semaOwn`(값을 새 주인에게 넘기는 자리 44곳이 모두 거친다)이 복사 전에 `canMoveImplicitly`를 본다. `NoCopy` 값이고
+- `sema_move.semaOwn`(값을 새 주인에게 넘기는 자리가 모두 거친다)이 복사 전에 `canMoveImplicitly`를 본다. `NoCopy` 값이고
   IR이 지역 읽기 또는 지역에서 시작하는 필드 사슬이면(`@deinit`이 있는 구조체의 필드는 빼고, 부분 이동된 지역 전체는 빼고,
   참조 매개변수 · 빌림 타입은 빼고) `move_expr`의 본문을 뽑은 `semaMove`를 부른다. 그래서 결과가 사용자가 `move x`를 적은 것과
   같고, 그 뒤의 처리(IR `local.moved`, 지역 `.dead`, 블록 끝 소멸 생략)도 같다.
@@ -69,7 +69,7 @@
 
 ## B 구현 (2026-11-21)
 
-- `sema.reuseSliceBuffer`(`semaCallFuncSymRec` 첫머리): `Slice`의 `appended` · `inserted` · `removed` · `+`이고 수신자가 이
+- `sema_call.reuseSliceBuffer`(`sema_call.semaCallFuncSymRec` 첫머리): `Slice`의 `appended` · `inserted` · `removed` · `+`이고 수신자가 이
   블록에서 선언한 지역 이름 하나(`Slice` 값 자체, 참조 · 빌림 아님, 빌려진 상태 아님)이면, 지금 문장의 텍스트에 그 이름이 한 번만
   나오고 블록의 뒤 문장이 그 이름을 말하지 않을 때 `_reuse := move xs`, `_reuse.append(v)`, 결과 `move _reuse`로 바꾼다. 제자리
   메서드는 버퍼가 유일하지 않으면 먼저 복사하므로(결정 3) 다른 값과 나눈 버퍼는 그대로다.
@@ -82,8 +82,8 @@
 - 코드 리뷰 수정(2026-11-21):
   - 제자리 메서드가 복사하지 않는 경우(마지막 원소의 `remove`는 `size_down`만, 빈 span의 `append`는 바로 반환)에 결과가 버퍼를
     공유했다. 제자리 호출 뒤에 `_reuse.own_buffer()`(`reserve_own(len)`)를 부른다. "결과는 같다"는 전제는 이 호출이 지킨다.
-  - overload 후보 매칭 중의 이동은 `Chunk.move_undo`에 적고, 후보가 맞지 않으면 `sema.undoMoves`가 되돌린다
-    (`sema_func.matchRtOverload`). `semaMove`의 통째 · 멤버 이동과 sink 매개변수(`sema.noteMove`)를 적는다.
+  - overload 후보 매칭 중의 이동은 `Chunk.move_undo`에 적고, 후보가 맞지 않으면 `sema_move.undoMoves`가 되돌린다
+    (`sema_func.matchRtOverload`). `sema_move.semaMove`의 통째 · 멤버 이동과 sink 매개변수(`sema_move.noteMove`)를 적는다.
   - `#for` 본문은 같은 블록에 반복해 펼쳐지므로 `ct_inline.forRangeInner`가 `stmt_ctx`를 비워 재사용을 끈다.
   - 불일치 오류는 `Chunk.reuse_call`로 적은 메서드의 같은 순번 overload를 보인다(`reportCallFuncMismatch2`). 새 목록 메서드와
     제자리 메서드의 overload 선언 순서가 같아야 한다. 런타임 stack trace의 `Slice.remove`는 그대로 둔다.
@@ -138,9 +138,9 @@ E · B 절의 "남은 것" 가운데 "이동한 지역에 다시 대입"과 `xs 
   - 반복 본문의 이동은 `branch_moves`의 L의 `moves_start` 뒤에 쌓인다. 지금 경로에서 죽어 있는 것만 남는다(끝에 닿지 않는
     `if` 갈래는 `endIfBranch`가 되돌리고 뺀다).
   - `continue`(본문 끝의 암시적인 것 포함, `checkLoopMoves`): W 밖 지역의 항목이 남아 있으면 옮긴 자리의 오류다.
-  - `break`(`semaMovedBreak`): 남은 항목이 없으면 전처럼 L로 간다. 있으면 그 집합을 W에 적고(`Chunk.break_moves`,
-    `Block.moved_break`) W의 끝으로 뛴다. 둘째부터는 집합이 같아야 한다(다르면 오류). 집합이 달라도 되게 하려면 앞서 만든
-    `break` 앞에 소멸을 끼워 넣어야 해서 하지 않았다.
+  - `break`(`semaMovedBreak`): 남은 항목이 없으면 전처럼 L로 간다. 있으면 그 집합을 W에 적고(`Chunk.moved_breaks` ·
+    `Chunk.break_moves`, W의 `Block.moved_breaks_start` · `break_moves_start`부터) W의 끝으로 뛴다. `break`마다 집합이 달라도
+    된다(아래 "남은 다섯"의 "옮긴 집합이 다른 `break`들").
   - `return`은 그 시점 상태로 소멸을 만들므로 손대지 않는다.
   - L이 끝나면 남은 항목을 모두 되살린다(`restoreMoves`): 다음 반복에 닿지 않는 경로의 것뿐이다.
   - `popLoopWrap`: L 뒤, W 안에 `break`가 옮긴 지역들의 소멸을 넣는다. 반복이 끝나서 나오는 길과 옮기지 않은 `break`가 여기를

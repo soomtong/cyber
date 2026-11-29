@@ -1,7 +1,7 @@
 # libcyber 임베딩 검토 (에이전트 루프용)
 
 2026-10-31, TARS 에이전트 루프(CodeAct 계열)의 실행 언어 후보로 Cyber를 라이브러리로 붙일 수 있는지 검토한 기록.
-측정은 macOS arm64, Zig 0.17.0, `zig build lib -Doptimize=ReleaseFast`로 만든 `libcyber.a`에 C 프로그램을
+측정은 macOS arm64, Zig 0.17.x, `zig build lib -Doptimize=ReleaseFast`로 만든 `libcyber.a`에 C 프로그램을
 링크해서 했다. 재현 프로그램은 `examples/libcyber/host_tool.c`이며 `zig build lib-standalone-test`에 포함했다.
 
 ## 결론
@@ -18,7 +18,7 @@
 
 | 항목 | 값 |
 | --- | --- |
-| `libcyber.a` 크기 (ReleaseFast, FFI 끔) | 2.1 MB |
+| `libcyber.a` 크기 (ReleaseFast, FFI 끔, 2026-10-31 측정) | 2.1 MB |
 | `cl_vm_init` | 0.2 ms |
 | 첫 eval (`print('hello')`, core 모듈 로드 포함) | 2.8 ms |
 | 같은 VM에서 두 번째 eval | 0.01 ms |
@@ -27,14 +27,16 @@
 
 ## 라이브러리 구성
 
-- `zig build lib`는 FFI를 끄고(`standalone_opts.ffi = false`) 정적 라이브러리를 만든다. `build.zig:165`.
+- `zig build lib`는 FFI를 끄고(`standalone_opts.ffi = false`) 정적 라이브러리를 만든다. `build.zig`의 `lib` 단계.
 - 내장 모듈은 소스를 `@embedFile`로 포함하므로 디스크의 `src/`가 필요 없다. 라이브러리의 기본 로더
-  (`cl_default_loader`, `src/compiler.zig`의 `mods`)가 제공하는 모듈은 `core` · `meta` · `math` · `cy` · `c` · `io` · `test`다.
+  (`cl_default_loader`, `src/compiler.zig`의 `mods`)가 제공하는 모듈은 `core` · `meta` · `math` · `cy` · `c` · `io` · `test` · `time` ·
+  `json` · `peg` · `regex` · `toon` · `path` · `random`이다.
 - `os` · `libc` · `cli`는 CLI 전용이다(`src/cli.zig`의 `named_std_mods`. 2026-11-11부터 CLI도 내장 소스를 쓴다). 라이브러리에서 `use os`는 "Failed to load module: os"
   컴파일 에러가 된다. 파일 · 프로세스 · 환경변수 접근은 호스트가 도구 함수로 열어 주는 것만 가능하다.
 - `c` 모듈은 FFI를 꺼도 남는다. `c.to_strz` · `c.from_strz`와 `Ptr[byte]`로 raw 포인터를 다룰 수 있고, extern
-  호출만 panic으로 막힌다. 스크립트를 신뢰하지 않는다면 로더에서 `c`를 거르는 것을 고려한다. `use c` 없이도 `as[Ptr[int]] 8`로
-  임의 주소를 읽을 수 있었으므로(F-06) 2026-11-08부터는 `CLEvalConfig.deny_raw_ptrs = true`를 함께 켠다
+  호출만 panic으로 막힌다. 스크립트를 신뢰하지 않는다면 호스트 resolver로 스크립트의 `use c`를 거르고(`project_embedding_module_allowlist.md`), `math`가
+  `c`를 쓰므로 모듈 허용 표만으로는 막히지 않는 extern 선언은 `deny_ffi`로 막는다. `use c` 없이도 `as[Ptr[int]] 8`로
+  임의 주소를 읽을 수 있었으므로(F-06) 2026-11-08부터는 `CLEvalConfig.deny_raw_ptrs = true`를 함께 켠다(`deny_spawn` · `deny_ffi`도 같은 자리의 옵션이다)
   (`project_deny_raw_ptrs.md`).
 - `cl_vm_initx(CLAllocator)`로 할당자를 바꿀 수 있어 메모리 상한을 호스트 할당자에서 걸 수 있다.
 

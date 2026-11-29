@@ -160,7 +160,7 @@ c.expand(repl)                  --> str
 regex.escape(s)                 --> str
 
 var diag regex.Diag = {}
-re2 := regex.compile(pat, &diag) !else |err|: ...   -- diag.msg, diag.pos
+re2 := regex.compile(pat, &&diag) !else |err|: ...   -- diag.msg, diag.pos
 ```
 
 ## 한도

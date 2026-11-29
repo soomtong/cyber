@@ -7,9 +7,11 @@
 - soomtong/cyber는 Cyber를 평소 쓰는 Python · Perl · Shell 스크립트의 대용으로 쓰기 위해 직접 fork해서
   빌드하는 저장소다. 목표는 스크립트를 바로 실행하는 CLI이고, Cyber로 네이티브 바이너리를 만들 이유는 없다.
   바이너리가 필요한 일은 Zig나 Odin 같은 안정된 언어로 한다.
-- 더 나아가 TARS 리눅스(`/Users/dp/Repository/tars-linux`)에 붙일 내장 에이전트 루프의 실행 언어 후보로
-  Cyber를 살펴보는 중이다. 에이전트가 도구 호출을 JSON으로 나열하지 않고 스크립트를 써서 실행하는
-  CodeAct 계열 설계라, 작은 런타임 · 빠른 시작 · 임베딩 가능한 라이브러리(`libcyber`)가 중요하다.
+- 또 하나의 용도는 TARS 리눅스용 내장 에이전트 tars-agent(`/Users/dp/Repository/tars-agent`)의 실행 언어다.
+  tars-agent ADR 0001이 Cyber로 정했다. 에이전트가 도구 호출을 JSON으로 나열하지 않고 스크립트를 써서 실행하는
+  CodeAct 방식이고, Zig 호스트가 `libcyber`를 정적 링크해 모델이 쓴 스크립트를 VM에서 돌린다. 그래서 작은 런타임 ·
+  빠른 시작 · 임베딩 API가 중요하다. 런타임에 대한 tars-agent 쪽 사실 정리는 그 저장소의
+  `docs/spec/08-cyber-implementation.md`다.
 
 ## 백엔드
 
@@ -80,22 +82,25 @@
   `Compiler.jitBuf` · `CompileResult.jit`, `Chunk.jit_funcs` · `Chunk.jit`, `bc_gen`의 JIT 생성 단계와 `func.info.jit`
   분기, `FuncInfo.jit`(packed라 `padding`을 u3으로 늘려 크기 유지), `#[jit]` 속성(parser · ast · sema, 테스트
   `functions/jit_func.cy`), `ByteCodeBuffer.labels`(JIT만 쓰던 역방향 점프 표), `enter_jit` opcode(`vm.h` enum ·
-  `vm.c` `JENTRY` · `CASE`, `FRAME_JIT`, `JitEntry`, x86_64 `i2c` naked 어댑터, opcode 수 132 → 131), `-Djit` 빌드 옵션과
+  `vm.c` `JENTRY` · `CASE`, `FRAME_JIT`, `JitEntry`, x86_64 `i2c` naked 어댑터), `-Djit` 빌드 옵션과
   `cy.hasJIT`, `TestBackend.jit`, lib-test `All declarations compile.`의 `jitgen` 예외. 남긴 것: `CL_JIT` enum 값과
   `cy.Backend.jit`(ABI), CLI `-jit`과 `Compiler.compile()`의 거절 오류, 그 lib 테스트. `docs/docs.md` JIT 절은
   코드가 제거됐다고 한 문장 고쳤다.
 
 ## 따라오는 우선순위
 
-- 릴리스 번들과 `install.sh`는 CLI 실행 환경(실행 파일 하나. 0.4.6까지는 실행 파일 + `src/` 표준 모듈)을 바로 쓰게 하는 데 맞춘다.
+- 릴리스 번들과 `install.sh`는 CLI 실행 환경(실행 파일 `cyber`와 언어 서버 `cyber-lsp`. 표준 모듈은 실행 파일에 들어 있다)을 바로 쓰게 하는 데 맞춘다.
 - 에이전트 루프 쪽 검토는 임베딩 API(`src/lib.zig`, `cyber.h`)와 `-Dffi=false` 같은 작은 구성이 기준이 된다.
 
 ## upstream과의 관계 (2026-10-31 추가)
 
-- upstream(fubark/cyber)은 2025-11 커밋 이후 사실상 멈춰 있다. 재설계가 끝나지 않은 부분(스택형 `Fiber`, 제너레이터
-  reset, REPL의 지역 변수 이월, Attributes 문서 등)은 기다리지 않고 이 fork가 직접 설계하고 구현한다.
-- 순서는 용도를 따른다. 스크립트 CLI와 에이전트 루프 임베딩에 필요한 것부터 하고, 언어 문법은 upstream과 호환을 깨지
-  않는 범위에서 바꾼다. 바꿀 때는 `docs/decisions`에 결정을 먼저 적는다.
+- upstream(fubark/cyber)은 2025-11 커밋 이후 사실상 멈춰 있다. upstream이 끝내지 못한 재설계는 기다리지 않고 이 fork가
+  직접 설계하고 구현한다. 당시 꼽은 것(스택형 `Fiber`, REPL의 지역 변수 이월, Attributes 문서)은 모두 들어갔고
+  (`project_coroutines.md` Fiber 구현 절, `persist_main`, `docs/docs.md` Attributes 절), 제너레이터 reset은 하지 않기로 했다
+  (새 제너레이터는 함수를 다시 부른다).
+- 순서는 용도를 따른다. 스크립트 CLI와 에이전트 루프 임베딩에 필요한 것부터 한다. 1.0 전까지는 upstream과의 호환보다
+  설계를 앞세워 깨지는 변경을 허용하고, 막을 구멍은 경고 단계 없이 바로 오류로 한다(`project_borrow_model.md`,
+  `project_str_byte.md`). 바꿀 때는 `docs/decisions`에 결정을 먼저 적는다.
 - 코루틴 관련 경위와 평가는 `project_coroutines.md`에 있다.
 
 ## 정체성 (2026-11-20 추가)

@@ -45,7 +45,7 @@ if res.code != 0:
 ### 정한 것
 
 1. `Cmd`는 복사되는 값이다(`NoCopy`가 아니다). 메서드는 새 `Cmd`를 돌려주고 받는 쪽을 바꾸지 않는다. 같은 `Cmd`를 여러 번
-   실행할 수 있다. 명령은 자원이 아니라 설명이기 때문이다. 필드는 모듈 밖에서 보이지 않는다(`-stages`, `-input`).
+   실행할 수 있다. 명령은 자원이 아니라 설명이기 때문이다. 필드는 모듈 밖에서 보이지 않는다(`-stages`, `-in_io`, `-in`, `-out_io`, `-out`, `-limit_ms`).
 2. 실패한 종료는 `run` · `read`에서 `error.ExitStatus`다. Julia는 예외를 던지지만 사이버에서는 `!T`라서 호출마다 `!`가 보인다.
    종료 코드나 stderr가 필요하면 `run_status`를 쓴다. `error`에 payload가 없으므로(`project_planned_features.md`) 코드를 오류에
    실어 보내지 않는다.
@@ -88,8 +88,9 @@ if res.code != 0:
 
 ## 구현
 
-- `os.cy`: `Cmd{stages []CmdStage, input ?str}`, `CmdStage{args, dir, env}`. 실행 메서드는 `start(mode)`에서 단계들을 평평한
-  span 다섯(`args`, `counts`, `dirs`, `envs`, `input`)으로 풀어 `#[bind] _cmd_run`에 넘긴다. 호스트는 `CmdRaw{out, err, code, fail}`을
+- `os.cy`: `Cmd{-stages []CmdStage, -in_io, -in, -out_io, -out, -limit_ms}`, 비공개 `CmdStage{args, dir, env, err_io, err}`. 실행 메서드는
+  `launch(mode)`에서 단계들을 평평한 span 일곱(`args`, `counts`, `dirs`, `envs`, `errs`, `texts`, `opts`)과 `mode`로 풀어
+  `#[bind] _cmd_run`에 넘긴다. 호스트는 `CmdRaw{out, err, code, fail}`을
   돌려주고 `cmd_error`가 `fail`을 오류 이름으로 바꾼다. Zig 오류는 `zErrFunc`가 panic으로 바꾸므로 값으로 돌려줄 길이 이것뿐이다.
 - `os.zig` `cmdRun` · `cmdRunPipeline`:
   - `std.process.spawn`을 단계마다 부른다. 앞 단계의 stdout은 `.pipe`, 다음 단계의 stdin은 `.{ .file = 앞 단계.stdout }`이고,
@@ -139,14 +140,12 @@ libc의 `setenv`는 `environ`을 새 배열로 옮기므로 옛 블록에는 새
   자동 테스트: 1은 behavior 테스트가 자기 프로세스의 신호 처리를 바꿀 길이 없어 없다. 2는 `modules/os_cmd.cy`의 순서(`stdin()`
   뒤의 `yes | head -1`)가 macOS CI에서 잡는다.
 
-## 확인한 것과 못 한 것
+## 확인
 
-- Linux(이 세션의 컨테이너)에서 behavior 테스트 `modules/os_cmd.cy`가 Debug에서 누수 검사와 함께 통과한다. 파이프 · 디렉터리 ·
-  환경 · stdin(파이프 용량보다 큰 글을 다 읽는 · 일부만 읽는 · 안 읽는 프로그램) · 실패 종류 · 출력 한도 · 단계 한도 ·
-  spawn한 스레드에서의 실행을 본다.
-- x86_64-windows-gnu, aarch64-macos, x86_64-macos로 교차 컴파일이 된다.
-- 실행해 보지 못한 것: macOS와 Windows에서의 동작. 테스트는 POSIX 프로그램(`sh`, `sort`, `tr` 등)을 쓰므로 Windows에서는
-  본문을 건너뛴다. Windows의 파이프 · 인자 인용은 Zig 표준 라이브러리에 맡겼고 직접 확인하지 않았다. macOS는 CI가 돌린다.
+- behavior 테스트 `modules/os_cmd.cy`가 파이프 · 디렉터리 · 환경 · stdin(파이프 용량보다 큰 글을 다 읽는 · 일부만 읽는 · 안 읽는
+  프로그램) · 실패 종류 · 출력 한도 · 단계 한도 · spawn한 스레드에서의 실행을 본다. macOS는 CI가 돌린다.
+- Windows는 실행하지 못했다. 테스트는 POSIX 프로그램(`sh`, `sort`, `tr` 등)을 쓰므로 Windows에서는 본문을 건너뛰고, Windows의
+  파이프 · 인자 인용은 Zig 표준 라이브러리에 맡겼다. 교차 컴파일(x86_64-windows-gnu 등)만 했다.
 
 ## 시간 제한 · 중단 · 파일 리다이렉션 (2026-11-25)
 

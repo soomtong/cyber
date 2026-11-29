@@ -97,9 +97,9 @@ JavaScript의 `try/catch`와는 하는 일이 다르다. JS의 `try`는 어느 �
 
 ## 구현
 
-sema만 바뀐다. 새 IR · 바이트코드는 없다.
+sema와 파서만 바뀐다. 새 IR · 바이트코드는 없다.
 
-- `sema.Proc.try_ctx: ?TryCtx{body_block, err_local}`. `sema_try_stmt`가 다음으로 낮춘다.
+- `sema.Proc.try_ctx: ?TryCtx{body_block, err_local, track_moves}`. `sema_try_stmt`가 다음으로 낮춘다.
 
       block outer:
           _try_err: error      -- 숨은 지역, dead 표시(파괴자 없음)
@@ -109,11 +109,19 @@ sema만 바뀐다. 새 IR · 바이트코드는 없다.
           err := _try_err      -- 캡처가 있을 때
           <else 본문>
 
-  `_try_err`는 `outer` 안 · `body` 밖에 선언해 본문의 파괴자(`semaBreakTo(body)`는 `body.varStart`까지만 파괴)에 살아남게 하고,
+  `_try_err`는 `outer` 안 · `body` 밖에 선언해 본문의 파괴자(`semaTryExit`의 `semaDestructBlock2`는 `body.varStart`까지만 파괴)에 살아남게 하고,
   `outer`가 끝나면 varStack에서 빠져 문 단위 `check_locals`(Trace 빌드의 `Expected var_start` 검사)를 통과한다.
-- `unwrap_res`의 오류 분기: `proc.try_ctx`가 있으면 `semaUnwrapResultErrorNoCheck` → `set_local(_try_err)` → `semaBreakTo(body)`.
-  없으면 이전과 같이 함수면 `return`, main이면 `panic_unwrap_error_fn`.
-- 기존 인프라(`semaBreakTo` · IR `.block` · `bc_gen.gen_block`의 `patchBreaks`)만 쓰므로 루프 · `if` · 식 안의 `!`도 같은 점프로
+- `unwrap_res`의 오류 분기: `proc.try_ctx`가 있으면 `semaUnwrapResultErrorNoCheck` → `set_local(_try_err)` → 이탈. `track_moves`가 참이면
+  (`try` 문은 항상 참) `semaTryExit`, 아니면 `semaBreakTo(body)`다. 없으면 이전과 같이 함수면 `return`, main이면
+  `panic_unwrap_error_fn`.
+- 이동 추적(`docs/decisions/project_last_use.md` "try 블록" 참조): 본문과 `else`가 바깥 지역을 옮길 수 있어서, 런타임 플래그 없이
+  경로마다 그 지역의 상태를 하나로 맞춘다. 실패한 `!`는 `semaTryExit`가 본문의 파괴자를 만들고, 본문이 그 `!`까지 오는 길에 옮긴
+  바깥 지역을 `Chunk.try_moves`에 적고, `break` 앞의 빈 슬롯 블록을 `Chunk.try_exits`에 올린다. `sema_try_stmt`는 끝에서
+  `else`에서 죽은 지역(`fail_moves`)을 정하고, 다른 `!`만 옮긴 지역의 파괴자를 그 슬롯에 채운다. 본문 끝에 닿는 길(`end_moves`)과
+  `else` 끝에 닿는 길도 같은 식으로 맞춰, 문 다음에서 지역이 죽었는지는 한 가지가 된다.
+- `scope |s|:` 블록(`sema_scope_stmt`)도 같은 `try_ctx` 방식으로 낮춘다. 본문의 실패한 `!`는 `scope` 밖으로 오류를 넘기고, 바깥에
+  `try`가 있으면 그 `else`로 간다.
+- 기존 인프라(`semaBreakTo` · `semaTryExit` · IR `.block` · `bc_gen.gen_block`의 `patchBreaks`)만 쓰므로 루프 · `if` · 식 안의 `!`도 같은 점프로
   빠져나가고, 인라인되는 작은 함수(`check_inline_stmts`가 `.block` · `.break_` 허용)에서도 동작한다.
 - 파서 `parseTryStmt`: `else` 뒤 `|ident|` 캡처. AST(`TryStmt` · `CatchStmt`)는 그대로라 `cy.cy` 미러는 바뀌지 않는다.
 - 삭제: `ir.TryStmt` · `ir.StmtCode.tryStmt` · `bc_gen.gen_try_stmt` · `cgen.zig`의 주석 한 줄.
@@ -127,6 +135,6 @@ sema만 바뀐다. 새 IR · 바이트코드는 없다.
 
 ## 남은 것
 
-- `else` 블록이 값을 내는 식 형태(`x := try: … else |e|: …`)는 없다. `!else` 블록의 `break value`(Planned)와 함께 볼 일이다.
+- `else` 블록이 값을 내는 식 형태(`x := try: … else |e|: …`)는 없다. `try`는 문이다.
 - 캡처는 `error` 하나다. error payload · error set(둘 다 TBD)이 생기면 캡처 타입이 넓어진다.
 - `try` 본문 안에서 `.?`(옵션 unwrap or panic)는 영향받지 않는다. 옵션은 오류가 아니다.

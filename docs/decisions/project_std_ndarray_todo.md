@@ -4,7 +4,7 @@
 릴리즈에 탑재해 보려고 해." 2026-11-29 사용자: "save it todos we will do it later". 시작할 때 아래 "정할 것"부터 묻고, 메모리 규칙대로
 Python numpy · Rust `ndarray` · Zig · Nim `Arraymancer` 비교 문서(`project_std_<name>.md`)를 먼저 쓴다.
 
-## 측정 (2026-11-28, `zig-out/bin/cyber`, arm64 macOS, 빌드 모드 미확인)
+## 측정 (2026-11-28, `zig-out/bin/cyber`, arm64 macOS)
 
 원소 1천만 개 `[]float`의 제곱합.
 
@@ -47,17 +47,16 @@ Python numpy · Rust `ndarray` · Zig · Nim `Arraymancer` 비교 문서(`projec
 5. Zig 커널: 원소별 연산, 축별 합 · 평균 · 최대최소, 내적, 행렬곱, ufunc(`sqrt` · `exp` ...). `src/simd.zig` · `@Vector`.
 6. 메모리 배치: shape · strides · offset 뷰(numpy · `ndarray`) 대 연속 버퍼만. 뷰는 빌림 모델(F-221, `[&]T` 쓰기 제약)과 맞춰야 한다.
 7. BLAS: `#[extern]` + TCC FFI는 `deny_ffi` · `-Dffi=false`에서 막힘. 순수 Zig 권고.
-8. 난수: `random` 모듈(0.5.1, `project_std_random.md`)을 쓴다.
+8. 난수: 이미 있는 `random` 모듈(`src/std/random.zig`, `project_std_random.md`)을 쓴다.
 9. 입출력: CSV · `.npy` 범위.
 10. 출력: `Display`, `float.fmt({digits=...})`로 열 맞춤.
 
 ## 순서 제안
 
-1. `random` 모듈(0.5.1).
-2. 비교 검토 문서.
-3. 언어 변경: 다중 인자 인덱스 훅, 원소별 비교 방식.
-4. 1차 범위(0.6): `float` 1 · 2차원, 원소별 산술 + 스칼라 broadcast, 축별 축약, 행렬곱, 슬라이스 뷰, 출력.
-5. 뒤로: N차원 일반 broadcast, 마스크 · fancy 인덱싱, 분해(LU · QR · SVD), 정수 dtype.
+1. 비교 검토 문서.
+2. 언어 변경: 다중 인자 인덱스 훅, 원소별 비교 방식.
+3. 1차 범위(0.6): `float` 1 · 2차원, 원소별 산술 + 스칼라 broadcast, 축별 축약, 행렬곱, 슬라이스 뷰, 출력.
+4. 뒤로: N차원 일반 broadcast, 마스크 · fancy 인덱싱, 분해(LU · QR · SVD), 정수 dtype.
 
 ## 정할 것 (사용자)
 

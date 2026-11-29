@@ -7,7 +7,7 @@
 
 - 커스텀 러너 `src/test_runner.zig`(behavior-test · trace-test가 씀)가 모든 테스트가 끝난 뒤
   `_ = std.testing.allocator_instance.deinit()`로 결과를 버렸다. 보고는 찍히지만 실패로 세지 않았다.
-- behavior 케이스 518개가 테스트 함수 `Tests.` 하나 안에서 같은 allocator를 썼다. 보고에 케이스 이름이 없어서, 할당 위치 스택만
+- 당시 behavior 케이스 518개가 테스트 함수 `Tests.` 하나 안에서 같은 allocator를 썼다. 보고에 케이스 이름이 없어서, 할당 위치 스택만
   보고는 어느 `.cy` 파일인지 알 수 없었다.
 
 원인 파일은 테스트 526개를 Debug CLI로 하나씩 실행해서 찾았다(`meta/type_size_str_arg_error.cy`, F-153). 이 수정이 다시 깨져도
@@ -35,16 +35,16 @@ Zig 기본 러너를 쓰는 lib-test · lsp-test · cli-test는 원래 테스트
 
 ## 검증
 
-- 현재 코드: `zig build test` 통과(behavior 518/518), 누수 보고 0건. 같은 allocator를 쓰던 때와 비교해 오탐은 없었다.
-  wasm32-wasi `behavior_test.wasm`도 `wasmtime --dir .::/`로 480/480 통과(2026-11-15).
+- 2026-11-15 당시: `zig build test` 통과(behavior 518/518), 누수 보고 0건. 같은 allocator를 쓰던 때와 비교해 오탐은 없었다.
+  wasm32-wasi `behavior_test.wasm`도 `wasmtime --dir .::/`로 480/480 통과.
 - F-153 수정(`f0300aa8`)을 잠시 되돌리면: 함수 단위만 있을 때 `behavior_test.test.Tests. fail: leaked 1 blocks`,
   케이스 단위를 넣은 뒤 `leaked 1 blocks in src/test/meta/type_size_str_arg_error.cy`로 실패, 종료 코드 1.
 
 ## 한계와 메모
 
-- behavior 하네스는 첫 실패에서 멈춘다(`failFast`). 누수 하나가 뒤 케이스들을 가린다.
+- behavior 하네스는 첫 실패에서 멈춘다(`failFast`). 누수 하나가 같은 shard의 뒤 케이스들을 가린다. 케이스는 `-Dtest-shards`(기본 4)개의 프로세스가 나눠 돌린다.
 - 케이스 하나만 볼 때는 Debug CLI(`zig build cli` 후 `zig-out/bin/cyber <파일>`)를 쓴다. CLI도 Debug 빌드면 끝에 누수를
-  보고한다(`src/cli.zig` `gpa`). behavior 러너에는 파일 필터가 없다.
+  보고한다(`src/cli.zig` `gpa`). behavior 러너는 `zig build test -Dtest-filter=<경로 일부>`(예: `control_flow/`)로 경로가 그 글자를 포함하는 케이스만 돌릴 수 있다(`docs/build.md`).
 - wasm 테스트를 wasmtime으로 돌릴 때는 저장소 루트를 `/`로 매핑해야 오류 보고의 경로(`/src/test/...`)가 맞는다.
   `--dir .`로는 `./src/test/...`가 되어 오류 메시지 비교가 전부 실패한다. `docs/build.md`는 wasm3를 예로 든다.
 - 실행 시간은 재지 않았다. 할당기 종류가 같아 차이가 작을 것으로 본다.

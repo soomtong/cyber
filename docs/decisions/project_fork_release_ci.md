@@ -1,13 +1,23 @@
 # fork(soomtong/cyber) 릴리스와 CI에서 정한 것
 
-2026-10-29, 0.4.1 릴리스를 내면서 확인한 사실과 결정.
+2026-10-29, 0.4.1 릴리스를 내면서 확인한 사실과 결정. 이후 릴리스마다 덧붙인 기록이고, 아래 현재 규칙이 먼저다.
+
+## 현재 규칙
+
+- 빌드 번호는 `<major>.<minor-1>` 태그부터 센다(0.4.x는 `0.3`, 0.5.x는 `0.4`). 새 minor를 내기 전에 직전 minor 태그를 마지막
+  릴리스 커밋에 찍어 origin에 push한다.
+- CLI는 표준 모듈을 실행 파일에 내장한다. Linux · macOS(selinux 포함) 번들은 `cyber`와 `cyber-lsp`(0.4.10부터), Windows 번들은
+  `cyber.exe` 하나다. 번들에 `src/`는 없다.
+- `latest-build.yml`과 `pr-build.yml`은 같은 macOS 레이블 `macos-26`(arm64) · `macos-26-intel`(x64)을 쓴다.
+- 커밋 전 로컬 검증은 `src/tools/verify.sh`(16단계)다. arm64 macOS의 Debug 테스트는 CI에서 빼고 이 스크립트 1단계가 맡는다.
+- 릴리스는 master를 먼저 push해 그 run이 끝난 뒤 annotated 태그를 push한다(`concurrency: latest`가 먼저 들어온 run을 취소한다).
 
 ## 저장소와 태그
 
 - origin은 `soomtong/cyber`, upstream은 `fubark/cyber`. `install.sh`는 origin 릴리스를 받는다
   (`CYBER_REPO`로 바꿀 수 있음).
 - 워크플로의 Setup 스크립트는 `git rev-list --count <major>.<minor-1>..HEAD`로 빌드 번호를 센다.
-  그 태그(현재 `0.3`)가 origin에 있어야 한다. 로컬에만 있던 `0.2`, `0.3`을 푸시해 두었다.
+  그 태그가 origin에 있어야 한다. 0.4.1을 낼 때는 로컬에만 있던 `0.2`, `0.3`을 푸시해 두었다.
   0.5.0(2026-11-29): `0.4` 태그가 없어 master run의 Setup이 실패했다. upstream의 `0.3`처럼 마지막 0.4 릴리스 커밋(`0.4.23`의
   `090fd62f`)에 annotated `0.4`를 찍어 push했다. 0.5.x 빌드 번호는 거기서 센다. 0.6을 낼 때는 `0.5`를 마지막 0.5.x 커밋에 찍는다.
 - 버전 태그를 push하면 `latest-build.yml`이 릴리스를 만든다. `on.push.tags`가 없으면 태그 push에
@@ -35,8 +45,7 @@
 
 ## 릴리스 번들
 
-- 2026-11-11(0.4.7)부터 CLI는 표준 모듈을 실행 파일에 내장한다. 번들은 `cyber`(Windows는 `cyber.exe`) 하나다. 아래 항목의
-  `src/` 이야기는 0.4.6까지의 번들에 해당한다.
+- 2026-11-11(0.4.7)부터 CLI는 표준 모듈을 실행 파일에 내장한다. 번들에 `src/`는 없다(0.4.10부터 Linux · macOS 번들은 `cyber-lsp`도 담는다, 아래 "번들에 언어 서버").
   - `src/cli.zig`의 `std_mods`가 이름을 소스(`@embedFile` 또는 bind 함수가 돌려주는 소스)와 bind 함수에 잇는다. 이름으로
     import하는 모듈은 `core` · `meta` · `math` · `cy` · `c` · `io` · `test` · `libc` · `os` · `cli`, 플랫폼 모듈
     (`os.macos.cy` 등)은 타깃 것만 내장하고 표준 모듈 안에서 상대 경로로만 import된다.
@@ -47,15 +56,12 @@
     고친 사람에게 열린다. `.cy`를 고치면 `zig build cli`가 다시 내장한다.
   - `install.sh`의 배치(`CYBER_HOME`에 풀고 `CYBER_BIN`에 심링크)는 그대로다. 이전 설치의 `CYBER_HOME/src`는 남아도 읽지 않는다.
   - `build_config.mod_root`는 테스트 바이너리만 받는다(기대 트레이스의 테스트 스크립트 경로).
-- 릴리스 CLI는 `build_config.mod_root`가 없어서 실행 파일 디렉터리에서 `src/builtins/*.cy`,
-  `src/std/*.cy`를 읽는다. 번들에 `src/`를 함께 넣는다(`cli` 스텝이 `zig-out/bin/src`에 설치).
 - `install.sh`는 번들을 `CYBER_HOME`(기본 `/usr/local/lib/cyber`)에 풀고 `CYBER_BIN`(기본
-  `/usr/local/bin`)에 `cyber`를 심링크한다. 실행 파일 경로는 심링크를 푼 실제 경로로 잡히므로 `src/`를
-  찾는다. sudo는 대상 디렉터리(또는 가장 가까운 존재하는 상위)가 쓰기 불가일 때만 쓴다
+  `/usr/local/bin`)에 `cyber`를 심링크한다. sudo는 대상 디렉터리(또는 가장 가까운 존재하는 상위)가 쓰기 불가일 때만 쓴다
   (`CYBER_SUDO=0|1`로 강제). 실제 `/usr/local` 설치는 2026-10-31에 사용자가 `install.sh`로 0.4.2를 받아
   `cyber version`까지 확인했다. macOS arm64(build-552, 이후 build-562)와 Rocky Linux 9(el9_6 x86_64, 일반 사용자
   `rocky`로 실행해 sudo 자동 사용 경로를 지남, build-562-56e3740) 두 곳이다. Rocky에서는 `print('hello')` 스크립트
-  실행까지 확인했고 번들 내용은 `cyber`와 `src/` 둘뿐이다(`examples/`는 들어가지 않는다). 그 VM은 `getenforce`가
+  실행까지 확인했고 당시 번들 내용은 `cyber`와 `src/` 둘뿐이었다(`examples/`는 들어가지 않았다). 그 VM은 `getenforce`가
   `Disabled`라 SELinux Enforcing 환경은 아직 확인하지 않았다. `-Dselinux` 번들은 TCC 백엔드의
   JIT 메모리 확보 방식만 바꾸므로 기본 VM 백엔드로 스크립트를 돌리는 데는 일반 Linux 번들이면 되고, `install.sh`가
   SELinux 번들을 자동으로 고르지 않는 것은 그대로 둔다.
@@ -102,11 +108,11 @@
   `cyber-lsp` 링크와 응답, `fiber_await_spawn.cy` 통과를 확인했다.
 - 0.4.11은 2026-11-14에 `097b831f`(버전 올림 커밋 그대로)로 찍었다. 내용은 tars-agent M0 스파이크의 결함 수정과 오류 문구,
   `deny_spawn` · `cl_vm_reset_pending` · `build.zig.zon` 의존, `@deinit` 안의 fiber 취소 · payload 빌림 · 워커 spin 수정이다.
-  버전 올림 커밋에서 13단계 검증 rc=0 → master · annotated 태그 push → 릴리스 run 43597628878 성공(`build-883-097b831`,
+  버전 올림 커밋에서 로컬 검증(verify.sh) rc=0 → master · annotated 태그 push → 릴리스 run 43597628878 성공(`build-883-097b831`,
   에셋 15개, `api.json` · `api.html`이 늘었다) → `gh release edit 0.4.11 --notes-file --latest` → `install.sh 0.4.11`을 임시
   경로에 설치해 `Cyber 0.4.11 build-883-097b831`, `cyber-lsp` 링크와 `initialize` 응답, `fiber_await_spawn.cy` 통과를 확인했다.
 - 0.4.12는 2026-11-16에 `67a2735c`(버전 올림 커밋 그대로)로 찍었다. 내용은 표준 모듈 `json` · `toon` · `regex` · `peg` · `time`,
-  CodeAct 오류 문구, F-141 ~ F-155 수정이다. 13단계 검증 rc=0 → master · annotated 태그를 한 번에 push했더니 이번에는 태그 쪽
+  CodeAct 오류 문구, F-141 ~ F-155 수정이다. 로컬 검증(verify.sh) rc=0 → master · annotated 태그를 한 번에 push했더니 이번에는 태그 쪽
   릴리스 run 43789249904가 `concurrency: latest`로 취소됐다(master run이 나중에 들어감). master run이 끝난 뒤 `gh run rerun`으로
   다시 돌렸고, 둘째 시도에서 macOS Intel cli job이 `Run tests. (debug)` 46분 뒤 "The hosted runner lost communication with the
   server"로 실패했다(같은 커밋의 master run에서는 3분). `gh run rerun --failed` 셋째 시도에서 성공(`build-919-67a2735`, 에셋 15개)
@@ -120,12 +126,6 @@
   (`build-945-1dee651`, 에셋 15개, 약 2시간 20분). → `gh release edit 0.4.13 --notes-file --latest` → `install.sh 0.4.13`을 임시
   경로에 설치해 `Cyber 0.4.13 build-945-1dee651`, `cyber-lsp` `initialize` 응답, `examples/hello.cy`, `let x := 1`의 새 문구를
   확인했다. arm64 러너 미배정은 재시도만으로 풀렸으므로 로컬 빌드 대체는 쓰지 않았다.
-- 번들의 `src/`는 타깃별로 다르다. `build.zig`의 `cli` 스텝이 공통 10개에 macOS(`os.macos.cy`,
-  `libc.macos.cy`) · Linux(`os.linux.cy`, `libc.linux.cy`) · Windows(`os.windows.cy`, `windows/*.cy`)만
-  더한다. 플랫폼 모듈은 전부 `#[cond=meta.system() == ...]` 뒤의 `use`라서 다른 타깃 파일이 없어도 된다.
-  0.4.1 릴리스 번들은 트리밍 전 17개 파일 그대로다(태그를 다시 찍지 않음). 0.4.2(2026-10-30)부터
-  트리밍된 번들(macOS · Linux 12개)이 나간다. `CYBER_HOME`/`CYBER_BIN`을 임시 디렉터리로 두고 `install.sh`로
-  받은 macOS arm64 바이너리가 `examples/hello.cy`를 실행하는 것까지 확인했다.
 - `-Doptimize=ReleaseFast`/`ReleaseSmall` CLI가 `examples/hello.cy`에서도 세그폴트하던 문제는 고쳤다(2026-10-30).
   원인은 두 가지였다. `vm.h`의 `ZHeap`/`ZVM` padding이 safety를 켠 배치만 맞췄고, `resolveFuncSig`가
   variant 경로에서 `out_generic`을 쓰지 않아 호출자의 `assert(!generic.generic)`가 undefined를 읽었다.
@@ -154,20 +154,21 @@
   시작조차 못 하고 취소). Release job은 `needs: build`라 arm64 job 하나가 취소되면 릴리스가 skipped다.
 - 중간에 arm64 두 job을 매트릭스에서 빼고 로컬(Apple Silicon) 빌드로 대신하는 커밋(`8ad0d43d`)을 넣었다가, 사용자 결정으로 되돌려
   x86_64 · arm64 둘 다 CI에서 만든다. 레이블은 GitHub 현재 체계(2026-11)에 맞춰 `macos-26`(arm64, `macos-latest`와 같음) ·
-  `macos-26-intel`(x64)로 올렸다. macOS 14 이미지는 2026-11-02 퇴역했고 GitHub는 OS 계열당 GA 이미지를 둘만 유지하므로 `macos-15`는
+  `macos-26-intel`(x64)로 올렸다. `latest-build.yml`과 `pr-build.yml` 둘 다 같은 레이블을 쓴다. macOS 14 이미지는 2026-11-02 퇴역했고 GitHub는 OS 계열당 GA 이미지를 둘만 유지하므로 `macos-15`는
   macOS 27 GA 뒤 퇴역 수순이다. 큐 지연은 무료 arm64 풀 전체의 문제라 레이블로 해결되지는 않는다(GitHub 상태 페이지 2025-03 ·
   2025-10 기록).
 - arm64 job이 또 배정되지 않으면 아래 명령으로 이 머신에서 두 자산을 만들어 `gh release upload`로 올린다(0.4.4 때 `build-729-8ad0d43`
   번들을 이 방법으로 만들어 실행 · 버전 문자열을 확인했다). CI와 같은 버전 문자열을 내려면 `-Dbuild` · `-Dcommit` 옵션이 필요하다
   (2026-11-10부터. 그 전에는 `BUILD` · `COMMIT` 환경 변수였고 지금도 폴백으로 읽는다). `BUILD`는 CI의
-  `git rev-list --count 0.3..<태그 커밋>`(짧은 버전 0.4.x의 직전 minor 태그 `0.3`부터 센다), `COMMIT`은 태그 커밋 앞 7자리.
+  `git rev-list --count <직전 minor 태그>..<태그 커밋>`(짧은 버전 0.5.x는 `0.4`, 0.4.x는 `0.3`부터 센다), `COMMIT`은 태그 커밋 앞 7자리.
 
 ```bash
-sha=$(git rev-parse <태그>); n=$(git rev-list --count 0.3..$sha)
+base=0.4   # 짧은 버전의 <major>.<minor-1>
+sha=$(git rev-parse <태그>); n=$(git rev-list --count $base..$sha)
 zig build cli -Doptimize=ReleaseSafe -Dtarget=aarch64-macos-none -Dcpu=baseline -Ddev=false -Dbuild=$n -Dcommit=${sha:0:7}
 zig-out/bin/cyber version            # Cyber 0.4.4 build-N-xxxxxxx
 zig build lsp -Doptimize=ReleaseSafe -Dtarget=aarch64-macos-none -Dcpu=baseline -Ddev=false -Dbuild=$n -Dcommit=${sha:0:7}
-tar -C zig-out/bin -czvf cyber-macos-arm64.tar.gz cyber cyber-lsp   # 번들은 두 실행 파일(0.4.15부터)
+tar -C zig-out/bin -czvf cyber-macos-arm64.tar.gz cyber cyber-lsp   # 번들은 두 실행 파일(0.4.10부터)
 zig build lib -Doptimize=ReleaseSafe -Dtarget=aarch64-macos-none -Dcpu=baseline -Ddev=false -Dbuild=$n -Dcommit=${sha:0:7}
 cp zig-out/lib/libcyber.a libcyber-macos-arm64.a
 gh release upload <태그> cyber-macos-arm64.tar.gz libcyber-macos-arm64.a -R soomtong/cyber --clobber
@@ -194,7 +195,7 @@ zig build cli -Doptimize=ReleaseSafe   # 네이티브 산출물 되돌리기(-Dd
   다른 플랫폼 cli job은 같은 테스트를 통과했다. 태그 run을 `gh run rerun <run> --failed`로 다시 돌려 통과했고 Release job이 이어서
   릴리스를 만들었다(`build-969-93a9ca4`, 에셋 15개). CPU 시간 검사는 부하 걸린 x64 러너에서 흔들릴 수 있다.
 - 0.4.16(2026-11-21): 태그 `0.4.16` → `ca000225`, `build-1010-ca00022`, 에셋 15개, 재실행 없이 통과. 그 앞의 master run은 두 번
-  실패했다. 로컬 14단계 검증은 macOS에서 돌아 Linux · Windows에서만 읽히는 소스를 보지 못한다.
+  실패했다. 로컬 verify.sh 검증은 macOS에서 돌아 Linux · Windows에서만 읽히는 소스를 보지 못한다.
   - `7943c648`: `src/std/libc.linux.cy`의 `const EAGAIN = c_int(11)`이 'Could not find the symbol `c_int`.'(`a76e5aea`에서 넣은
     상수, macOS 파일에만 `-type c_int = c.c_int`가 있었다). `os`를 쓰는 Linux의 모든 스크립트가 컴파일되지 않았다. Windows는
     `modules/os.cy`가 `os.from_errno(2)`를 `NotFound`로 기대했다(Windows에서는 설계대로 `Unknown`).
@@ -212,7 +213,7 @@ zig build cli -Doptimize=ReleaseSafe   # 네이티브 산출물 되돌리기(-Dd
 - 0.4.18(2026-11-22): 태그 `0.4.18` → `80126d0e`, `build-1092-80126d0`, 에셋 15개. 릴리스 커밋 `456527dc`의 master run은
   Linux 두 job에서 lib 테스트 'The sync states of spawned threads are freed when both sides are done.'가 실패했다(메모리 증가
   1.55 MB, 기준 512 KiB). 버린 future의 스레드가 아직 도는 동안 쟀고, 스레드가 끝난 뒤에도 eval마다 VM이 20~40 KiB 자란다
-  (spawn 없이도, 0.4.17에서도 같다). 상태 수(0)로 검사하고 메모리는 2 MiB로 느슨하게 했다(`3ff30939`, `80126d0e`). 로컬 14단계는
+  (spawn 없이도, 0.4.17에서도 같다). 상태 수(0)로 검사하고 메모리는 2 MiB로 느슨하게 했다(`3ff30939`, `80126d0e`). 로컬 verify.sh는
   macOS라 이 차이를 못 봤다. 태그 run은 macOS Intel의 'A thread that awaits a spawned thread sleeps instead of spinning.'(cpu 시간
   200 ms 기준)이 한 번 실패해 그 job만 재실행해 통과했다(같은 커밋의 master run은 통과, 러너 부하로 본다).
 - 0.4.19(2026-11-24): 태그 `0.4.19` → `7184e279`, `build-1135-7184e27`, 에셋 15개. master와 태그를 함께 push해 master run은
@@ -330,7 +331,7 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
 
 ## 번들에 언어 서버 (2026-11-13)
 
-- Linux · macOS 번들은 `cyber`와 `cyber-lsp` 둘을 담는다(0.4.9 다음 릴리스부터). `latest-build.yml`의 `cli` 작업이
+- Linux · macOS 번들은 `cyber`와 `cyber-lsp` 둘을 담는다(0.4.10부터). `latest-build.yml`의 `cli` 작업이
   `zig build lsp`를 같은 옵션(`-Dbuild` · `-Dcommit` 포함)으로 한 번 더 돌리고 `tar`에 둘 다 넣는다. Linux는 둘 다 strip한다.
   `x86_64-selinux-gnu` 번들도 같다.
 - 한 번들에 둔 이유: 서버는 스크립트를 실행하는 `cyber`와 같은 버전이어야 한다(진단이 실행 결과와 같다는 것이 이 서버의 전제다).

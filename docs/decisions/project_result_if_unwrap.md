@@ -5,13 +5,14 @@
 ## 계기
 
 Alarm Clock 예제(`examples/alarm.cy`)에서 `time.local()`(`!Zone`)이 되면 시각을, 안 되면 기간만 알리려고 `if time.local() |zone|:`을
-썼다. `if` 언랩은 `?T`만 받아 'Expected type instance of `Option`, found `!Zone`.'였고, `try:` / `else:` 블록으로 같은 줄 수에 썼다.
+썼다. `if` 언랩은 `?T`만 받아 'Expected type instance of `Option`, found `!Zone`. ...'로 시작하는 오류였고, `try:` / `else:` 블록으로 같은 줄 수에 썼다.
 Zig는 `if (res) |x| ... else |err| ...`로 이 꼴을 쓴다.
 
 ## 근거
 
-- 저장소(`src/std`, `examples`)의 `!else` 블록 91개는 거의 모두 실패하면 빠져나가는 guard다(`return` 48, `panic` 4, `os.exit` 2,
-  `continue` 2, 나머지는 알린 뒤 빠져나감). 성공 · 실패 두 갈래가 모두 이어지는 꼴은 `alarm.cy`의 `try:` 하나다.
+- 저장소(`src/std`, `examples`)의 `!else` 73곳(2026-11-29, `rg -o '!else'`)은 거의 모두 실패하면 빠져나가는 guard(`return` ·
+  `panic` · `os.exit` · `continue`)이거나 값을 대신 내는 꼴이다. 성공 · 실패 두 갈래가 모두 이어지는 문 꼴로 `try:`를 쓴 코드는
+  `examples/alarm.cy` 하나다(같은 범위의 다른 `try:`는 문서 주석의 예제뿐이다).
 - Zig에서 이 꼴이 흔한 것은 `!else` 블록 같은 guard가 없어서다(`catch |err|`는 식 하나). Rust도 `?` · `let-else`가 주류이고
   `if let Ok(x)`는 오류를 버린다고 lint된다.
 - 넣으면 같은 일을 하는 길이 셋(`!else` 블록, `try:`, `if` 언랩)이 되고, `else |err|`를 빼면 오류가 조용히 버려지며, `!?T`에서

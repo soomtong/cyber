@@ -300,11 +300,17 @@ fn cos(x %T) -> T:
 fn cosh(a float) -> float:
     return c_cosh(a)
 
---| Returns the angle `deg` in degrees as radians: `deg_to_rad(180.0)` is `pi`. Takes a `float` or an `f32`.
+--| Returns the angle `deg` in degrees as radians: `deg_to_rad(180.0)` is `pi`. Takes a `float`, an `f32` or an `int`;
+--| an `int` is converted to a `float` and the result is a `float`.
+fn deg_to_rad(deg int) -> float:
+    return float(deg) * (pi / 180)
 fn deg_to_rad(deg %T) -> T:
     return deg * T(pi / 180)
 
---| Returns the angle `rad` in radians as degrees: `rad_to_deg(pi)` is `180.0`. Takes a `float` or an `f32`.
+--| Returns the angle `rad` in radians as degrees: `rad_to_deg(pi)` is `180.0`. Takes a `float`, an `f32` or an `int`;
+--| an `int` is converted to a `float` and the result is a `float`.
+fn rad_to_deg(rad int) -> float:
+    return float(rad) * (180 / pi)
 fn rad_to_deg(rad %T) -> T:
     return rad * T(180 / pi)
 

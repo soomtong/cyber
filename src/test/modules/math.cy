@@ -199,4 +199,11 @@ t.eq(-45.0, m.rad_to_deg(m.deg_to_rad(-45.0)))
 t.eq(f32(m.piHalf), m.deg_to_rad(f32(90)))
 t.eq(f32(180), m.rad_to_deg(f32(m.pi)))
 
+-- An int argument is converted to a float and returns a float.
+t.eq(m.piHalf, m.deg_to_rad(90))
+t.eq(m.pi, m.deg_to_rad(180))
+t.eq(0.0, m.deg_to_rad(0))
+t.eq_near(171.887338539, m.rad_to_deg(3))
+t.eq(0.0, m.rad_to_deg(0))
+
 --cytest: pass

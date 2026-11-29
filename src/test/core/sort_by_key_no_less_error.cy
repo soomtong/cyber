@@ -11,7 +11,7 @@ cs.sort_by_key(|c| c)
 --        meta.error('The key type `' + type.name(K) + '` of `sort_by_key` has no `<` operator.')
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `[&]C.sort_by_key[C]` here:
---core:2057:9:
+--core:1868:5:
 --    self.span().sort_by_key(key)
 --    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `[]C.sort_by_key[C]` here:

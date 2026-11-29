@@ -13,8 +13,8 @@
   릴리스 커밋은 16단계 검증 rc=0 뒤 master에 push했다.
 - tars-agent(`/Users/dp/Repository/tars-agent`): 안내 두 판 · 스펙 05 · 08 · `docs/TODO.md`에 0.5.2 뒤 변경(빌림 이동 규칙, `deny_ffi`,
   `sort_by_key`, 시프트 우선순위)을 반영해 커밋했다(push 전). origin에는 `55002b9`(random 항목)까지 있다.
-- cyber.nvim: `exts/tree-sitter`의 시프트 우선순위 변경을 `task sync -- ~/Repository/cyberscript`로 가져왔다(커밋 전이면
-  `git status`로 확인).
+- cyber.nvim: `exts/tree-sitter`의 시프트 우선순위 변경을 `task sync -- ~/Repository/cyberscript`로 가져와 `9d25807`로
+  커밋했다(push 전).
 
 ## 남은 작업
 

@@ -63,4 +63,16 @@ fn fib(n int) -> int:
     return a
 test.eq(6765, fib(20))
 
+-- A variable in parentheses or under a negation is read before the first value is stored.
+g1, g2 := 1, 2
+g1, g2 = (g2), (g1)
+test.eq(2, g1)
+test.eq(1, g2)
+g1, g2 = g2, -(g1)
+test.eq(1, g1)
+test.eq(-2, g2)
+g1, g2 = (-(g2)), (5)
+test.eq(2, g1)
+test.eq(5, g2)
+
 --cytest: pass

@@ -386,10 +386,12 @@ fn isConstOperand(node: *ast.Node) bool {
     };
 }
 
-/// A literal: its value does not depend on the variables that a `multi_stmt` stores to.
+/// A literal: its value does not depend on the variables that a `multi_stmt` stores to. A group or a unary operation
+/// is one when its operand is (`(1)`, `-4`), not when it reads a variable (`(a)`, `-(x)`).
 fn isLiteralOperand(node: *ast.Node) bool {
     return switch (node.type()) {
         .ident, .at_lit => false,
+        .group => isLiteralOperand(node.cast(.group).child),
         .unary_expr => isLiteralOperand(node.cast(.unary_expr).child),
         else => isConstOperand(node),
     };

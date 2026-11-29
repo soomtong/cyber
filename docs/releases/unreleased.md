@@ -192,3 +192,23 @@ CI: PR 빌드(`pr-build.yml`)의 macOS 러너를 릴리스 빌드와 같은 `mac
   `json.is_finite(x)`를 부르던 코드는 `use math` 뒤 `math.is_finite(x)`로 바꾼다.
 - 타입 없는 `var x = expr`의 오류에 힌트를 붙였다: 'Expected variable type. Write `total := 1 + 2` to infer the type, or
   `var total T = 1 + 2`.'(전에는 'Expected variable type.'만). 값이 40자를 넘으면 `value`로 줄인다.
+
+## 옵셔널 체이닝 `?.` (2026-11-29)
+
+매뉴얼의 Planned Feature이던 `?.`를 구현했다. 결정은 `docs/decisions/project_optional_chaining.md`.
+
+- `opt?.member`는 payload의 필드나 메서드 결과를 option으로 주고, `opt`가 `none`이면 `none`이다. `?.` 뒤의 후위 체인 전체가
+  단락되어 `none`이면 멤버를 읽지도, 인자를 평가하지도 않는다. `opt`는 한 번만 평가한다.
+- 이미 option인 멤버는 다시 감싸지 않는다: `n.checked_mul(3)?.checked_add(1)`은 `??int`가 아니라 `?int`, `root?.next?.name`은
+  `?str`. 반환이 없는 메서드는 문장이 된다(`counter?.bump()`). `?else`는 체인 전체의 기본값이고(`name?.len() ?else 0`), `.?`는 바로
+  앞의 멤버를 푼다(체인을 풀려면 `(name?.len()).?`).
+- 변수 · 필드에서 읽은 option은 그 자리에서 읽는다. `NoCopy` payload도 옮겨지지 않는다. 새 option(`mk()?.eat()`)의 payload는
+  `self`를 값으로 받는 메서드로 옮겨진다.
+- 오류: option이 아닌 왼쪽 'Expected an option before `?.`, found `int`. The value can not be `none`: use `.`.', result에는
+  'Unwrap a result with `!` (`f()!.x`), or give it a default with `!else`.', 대입 `b?.v = 2`는 'Cannot assign through `?.`: there is
+  no place to assign when the option is `none`. Unwrap it with `.?` (`opt.?.x = 1`), which panics on `none`.', 체인 안에서 바깥
+  변수를 옮기면 'Cannot move `xs` inside a `?.` chain: ...'.
+- tree-sitter 문법(`exts/tree-sitter`)의 `member_expression`이 `?.`를 받고 `"?."`가 연산자로 강조된다.
+- 하지 않은 것: `opt?[i]` 색인.
+- 예제 `examples/collatz.cy`의 `next`가 경계 상수 `MaxOdd` 대신 `n.checked_mul(3)?.checked_add(1)`로 3n + 1을 구한다. 출력은
+  같다.

@@ -1529,42 +1529,24 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
         },
         .unwrap => {
             const unwrap = node.cast(.unwrap);
-            var opt = try c.sema_expr_cstr_template(unwrap.opt, c.sema.option_tmpl);
-            const owned = opt.owned;
-            opt = try sema_move.semaEnsureAddressable(c, opt, unwrap.opt);
-            const payload_t = opt.type.cast(.option).child_t;
-
-            if (opt.type.cast(.option).zero_union) {
-                const expr = try c.ir.newExpr(.unwrap_nz, payload_t, node, .{
-                    .option = opt.ir,
-                });
-                var res = sema.ExprResult.init2(expr);
-                res.addressable = opt.addressable;
-                return res;
+            const opt = try c.sema_expr_cstr_template(unwrap.opt, c.sema.option_tmpl);
+            return semaUnwrapOption(c, opt, unwrap.opt, node);
+        },
+        .opt_chain => {
+            return semaOptChain(c, node.cast(.opt_chain), node);
+        },
+        .opt_chain_ref => {
+            const frame = c.opt_chains.items[c.opt_chains.items.len - 1];
+            var opt = try semaLocal(c, frame.id, node);
+            if (frame.is_ptr) {
+                // The option is read in place: the payload belongs to the local it was read from.
+                opt = try semaDeref(c, opt, node);
+                opt.data.value.parent_local = frame.owner;
             } else {
-                const opt_ptr_t = try sema.getPtrType(c, opt.type);
-                const addr = try semaAddressOf(c, opt, opt_ptr_t, node);
-
-                const ptr_t = try sema.getPtrType(c, payload_t);
-                const loc = try c.ir.newExpr(.unwrap_addr, ptr_t, node, .{
-                    .choice = addr.ir,
-                    .tag = 1,
-                });
-                var ptr = sema.ExprResult.init2(loc);
-                ptr.addressable = opt.addressable;
-                ptr.data.value.parent_local = opt.recParentLocal();
-
-                var res = try semaDeref(c, ptr, node);
-                if (owned) {
-                    // Consume from option container.
-                    const owner = res.data.value.parent_local.?;
-                    c.varStack.items[owner].type = .dead;
-                    res.owned = true;
-                    // The payload is a new value, not a place: a borrow (`==`, `for`) must give it a temp to release.
-                    res.addressable = false;
-                }
-                return res;
+                // A new option: the payload moves out of the hidden local, like `make().?`.
+                opt.owned = true;
             }
+            return semaUnwrapOption(c, opt, node, node);
         },
         .unwrap_res => {
             const unwrap_res = node.cast(.unwrap_res);
@@ -2019,6 +2001,150 @@ pub fn semaIsError(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.Ex
     });
     const field = sema.ExprResult.init2(loc);
     return semaIsZero(c, field, node);
+}
+
+/// `opt?.body`: the body when `opt` is not `none`, as an option, and `none` otherwise. A body that is already an
+/// option is not wrapped again (`a?.checked_add(1)` is a `?int`), and a `void` body makes a `void` statement
+/// (`f?.close()`). `opt` is evaluated once, held in a hidden local or, when it is read in place, by its address.
+/// The body is evaluated conditionally, so like the default of `?else` it can not move an outer local.
+fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprResult {
+    var opt = try c.semaExpr(chain.opt, .{});
+    if (opt.type.kind() != .option) {
+        const type_name = try c.sema.allocTypeName(opt.type);
+        defer c.alloc.free(type_name);
+        if (opt.type.kind() == .result) {
+            return c.reportErrorFmt("Expected an option before `?.`, found `{}`. Unwrap a result with `!` (`f()!.x`), or give it a default with `!else`.", &.{v(type_name)}, chain.opt);
+        }
+        if (opt.type.id() != bt.Never) {
+            return c.reportErrorFmt("Expected an option before `?.`, found `{}`. The value can not be `none`: use `.`.", &.{v(type_name)}, chain.opt);
+        }
+    }
+
+    const res_local = try sema_local.declareHiddenLocal(c, "_chain", c.sema.void_t, null, node);
+    // NOTE: The `none` branch sets it after the body.
+    c.varStack.items[res_local.id].type = .dead;
+    var res_t: *cy.Type = c.sema.void_t;
+    var owner: ?sema.LocalId = null;
+
+    const outer = try sema_local.pushBlock(c, node);
+    {
+        var frame: cy.chunk.OptChainFrame = undefined;
+        if (opt.owned) {
+            const held = try sema_local.declareHiddenLocal(c, "_chain_opt", opt.type, opt, chain.opt);
+            frame = .{ .id = held.id, .is_ptr = false, .owner = held.id };
+        } else {
+            opt = try sema_move.semaEnsureAddressable(c, opt, chain.opt);
+            const ptr_t = try sema.getPtrType(c, opt.type);
+            const addr = try semaAddressOf(c, opt, ptr_t, chain.opt);
+            const held = try sema_local.declareHiddenLocal(c, "_chain_ptr", ptr_t, addr, chain.opt);
+            frame = .{ .id = held.id, .is_ptr = true, .owner = opt.recParentLocal() };
+        }
+        var get_opt = try semaLocal(c, frame.id, chain.opt);
+        if (frame.is_ptr) {
+            get_opt = try semaDeref(c, get_opt, chain.opt);
+        }
+
+        // if !isNone(opt)
+        var cond = try c.semaIsNone(get_opt, chain.opt);
+        cond.ir = try c.ir.newExpr(.unary_op, c.sema.bool_t, chain.opt, .{
+            .childT = c.sema.bool_t, .op = .lnot, .expr = cond.ir,
+        });
+
+        _ = try sema_local.pushBlock(c, node);
+        {
+            try c.opt_chains.append(c.alloc, frame);
+            var body = body: {
+                defer c.opt_chains.items.len -= 1;
+                break :body try c.semaExpr(chain.body, .{});
+            };
+            if (body.type.id() == bt.Void) {
+                try sema_local.sema_discard(c, body, chain.body);
+            } else {
+                owner = try sema_borrow.joinBranchOwner(c, null, body);
+                body = try sema_move.semaOwn(c, body, chain.body);
+                if (body.type.kind() == .option) {
+                    res_t = body.type;
+                } else {
+                    res_t = try sema.getOptionType(c, body.type);
+                    body = try sema_init.semaWrapSome(c, res_t.cast(.option), body, chain.body);
+                }
+                c.varStack.items[res_local.id].inner.local.declIrStart.cast(.declare_local).decl_t = res_t;
+                c.varStack.items[res_local.id].decl_t = res_t;
+                _ = try c.ir.pushStmt(.set_local, chain.body, .{
+                    .id = @intCast(res_local.ir_id),
+                    .right = body.ir,
+                });
+            }
+            try sema_stmt.semaBreakTo(c, outer, chain.body);
+        }
+        const block = try sema_local.popBlock2(c, false);
+        _ = try c.ir.pushStmt(.if_block, node, .{
+            .cond_expr = cond.ir,
+            .body_head = block.first,
+        });
+
+        if (res_t.id() != bt.Void) {
+            const none = try semaNone(c, res_t, node);
+            _ = try c.ir.pushStmt(.set_local, node, .{
+                .id = @intCast(res_local.ir_id),
+                .right = none.ir,
+            });
+        }
+    }
+    const stmts = try sema_local.popBlock(c);
+    _ = try c.ir.pushStmt(.block, node, .{
+        .bodyHead = stmts.first,
+    });
+
+    if (res_t.id() == bt.Void) {
+        return c.semaVoid(node);
+    }
+    c.varStack.items[res_local.id].type = .local;
+    const res = (try semaLocal(c, res_local.id, node)).ir;
+    c.varStack.items[res_local.id].type = .dead;
+    var chain_res = sema.ExprResult.initOwned(res);
+    chain_res.data.value.parent_local = owner;
+    return chain_res;
+}
+
+/// `opt.?` without the check: the payload of `opt`, which is not `none`.
+fn semaUnwrapOption(c: *cy.Chunk, opt_: sema.ExprResult, opt_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
+    var opt = opt_;
+    const owned = opt.owned;
+    opt = try sema_move.semaEnsureAddressable(c, opt, opt_n);
+    const payload_t = opt.type.cast(.option).child_t;
+
+    if (opt.type.cast(.option).zero_union) {
+        const expr = try c.ir.newExpr(.unwrap_nz, payload_t, node, .{
+            .option = opt.ir,
+        });
+        var res = sema.ExprResult.init2(expr);
+        res.addressable = opt.addressable;
+        return res;
+    } else {
+        const opt_ptr_t = try sema.getPtrType(c, opt.type);
+        const addr = try semaAddressOf(c, opt, opt_ptr_t, node);
+
+        const ptr_t = try sema.getPtrType(c, payload_t);
+        const loc = try c.ir.newExpr(.unwrap_addr, ptr_t, node, .{
+            .choice = addr.ir,
+            .tag = 1,
+        });
+        var ptr = sema.ExprResult.init2(loc);
+        ptr.addressable = opt.addressable;
+        ptr.data.value.parent_local = opt.recParentLocal();
+
+        var res = try semaDeref(c, ptr, node);
+        if (owned) {
+            // Consume from option container.
+            const owner = res.data.value.parent_local.?;
+            c.varStack.items[owner].type = .dead;
+            res.owned = true;
+            // The payload is a new value, not a place: a borrow (`==`, `for`) must give it a temp to release.
+            res.addressable = false;
+        }
+        return res;
+    }
 }
 
 pub fn semaIsNone(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.ExprResult {

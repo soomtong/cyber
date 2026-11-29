@@ -3980,6 +3980,25 @@ pub const Parser = struct {
                         .right = right,
                     });
                 },
+                .question => {
+                    // `opt?.name` is written together. The rest of the postfix chain runs on the payload, so it is the
+                    // body of the chain: `a?.b.c(1)` is `none` without reading `.b` or calling `.c` when `a` is `none`.
+                    if (self.peekAhead(1).tag() != .dot or self.tokenPos(self.next_pos + 1) != self.tokenPos(self.next_pos) + 1) {
+                        break;
+                    }
+                    const pos = self.tokenPos(self.next_pos);
+                    self.advance();
+                    const ref = try self.ast.newNodeErase(.opt_chain_ref, .{
+                        .src = self.ast.src_id,
+                        .pos = pos,
+                    });
+                    const body = try self.parseTightTermWithLeft(ref, config);
+                    left = try self.ast.newNodeErase(.opt_chain, .{
+                        .opt = left,
+                        .body = body,
+                    });
+                    break;
+                },
                 .dot_question => {
                     const end = self.next_pos;
                     self.advance();
@@ -5389,6 +5408,10 @@ pub const Parser = struct {
             .deref,
             .index_expr,
             .ident => {},
+            .opt_chain => {
+                // `a?.b = 1` would assign nothing when `a` is `none`, without a word.
+                return self.reportErrorAtSrc("Cannot assign through `?.`: there is no place to assign when the option is `none`. Unwrap it with `.?` (`opt.?.x = 1`), which panics on `none`.", &.{}, expr.pos());
+            },
             else => {
                 return self.reportError("Unsupported assignment left expression: {}", &.{v(expr.type())});
             },

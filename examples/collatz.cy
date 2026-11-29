@@ -13,16 +13,11 @@ const MaxShownSteps = 24
 -- The longest path that starts below 1,000,000 has 524 steps.
 const SearchLimit = 1_000_000
 
--- An odd number above this has no 3n + 1 in an `int`.
-const MaxOdd = (int.max - 1) / 3
-
 -- The number after `n`, or `none` when 3n + 1 does not fit in an `int`.
 fn next(n int) -> ?int:
     if n % 2 == 0:
         return n / 2
-    if n > MaxOdd:
-        return none
-    return 3 * n + 1
+    return n.checked_mul(3)?.checked_add(1)
 
 -- The numbers from `n` down to 1. The generator ends early, before 1, when the path rises past `int.max`.
 generator fn path(n int) -> int:

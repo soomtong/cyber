@@ -116,6 +116,8 @@ type Node enum:
     case noneLit             void
     case octLit              void
     case op_assign_stmt      void
+    case opt_chain           void
+    case opt_chain_ref       void
     case option_type         OptionType
     case partial_vector_type void
     case pass_stmt           void

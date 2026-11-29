@@ -356,7 +356,7 @@ All infix operators have left-to-right associativity and all prefix operators ha
 |Operator|Kind|Description|
 |---|---|---|
 | `()` | special | Grouping. |
-| `.` | infix | Accessor. |
+| `.` `?.` | infix | Accessor. `?.` is `none` for a `none` option, see [Optional chaining](#optional-chaining). |
 | `[]` | special | Indexing. |
 | `as` | prefix | Type casting. |
 | `!` | prefix | Logic not. |
@@ -1107,10 +1107,27 @@ for items |item|:
 ```
 
 ### Optional chaining.
-Given the last member's type `T` in a chain of `?.` operators, the expression will evaluate to `?T(none)` upon the first encounter of `none` or the value of the last member as `?T`: *Planned Feature*
+`opt?.member` reads a field or calls a method of the payload. It is `none` when `opt` is `none`, and the member as an option otherwise:
 ```cy
-last := root?.a?.b?.c?.last
+var name ?str = 'abc'
+print(name?.len())      --> 3
+name = none
+print(name?.len())      --> none
 ```
+
+The rest of the chain runs on the payload: when `opt` is `none`, `opt?.a.b(x)` does not read `.a`, evaluate `x` or call `.b`. `opt` is evaluated once. A member that is already an option is not wrapped again, so a chain of methods that return `?T` is a `?T`:
+```cy
+n := 5
+print(n.checked_mul(3)?.checked_add(1))         --> 16
+print(int.max.checked_mul(3)?.checked_add(1))   --> none
+last := root?.next?.next?.name                  -- ?str
+```
+
+`?else` gives a default to the whole chain (`name?.len() ?else 0`), and `.?` unwraps the member it follows: write `(name?.len()).?` to unwrap the chain. An operator takes the chain as an option, so `name?.len() + 1` is a compile error. A method that returns nothing makes a statement that runs only for a payload: `counter?.bump()`.
+
+The left side must be an option. `n?.checked_add(1)` with an `int` is the compile error 'Expected an option before `?.`, found `int`. The value can not be `none`: use `.`.', and a result reports 'Unwrap a result with `!` (`f()!.x`), or give it a default with `!else`.' A chain is not a place: `b?.v = 2` is the parse error 'Cannot assign through `?.`: there is no place to assign when the option is `none`. Unwrap it with `.?` (`opt.?.x = 1`), which panics on `none`.' The rest of the chain is evaluated conditionally, so like the default of `?else` it can not move an outer variable ('Cannot move `xs` inside a `?.` chain: ...').
+
+An option that is read from a variable stays there: `opt?.len()` reads the payload in place, also for a `NoCopy` payload. A new option (`make()?.close()`) is held for the chain, and a method that takes `self` by value moves the payload out of it. `?.` is written together, and indexing through an option (`xs?[0]`) is not supported: write `if xs |s|:`.
 
 ### `if` unwrap.
 The `if` statement can be amended to unwrap an optional value with the capture `|_|` clause:

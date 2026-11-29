@@ -171,6 +171,7 @@ An embedding host can refuse a module. Then `use name` fails with 'Failed to loa
 ## Errors and Option (instead of exceptions)
 
 - A value that may be absent has type `?T`. To unwrap: `if x |v|:`, `x ?else default`, `x.?` (panics when absent).
+- `x?.member` reads a field or calls a method only when `x` is not `none`, and gives an option: `n.checked_mul(3)?.checked_add(1)` is a `?int`. The left side must be a `?T`, and it can not be assigned to.
 - `?else` and `!else` take the whole rest of the expression as the default. Put them in parentheses inside a larger expression: `(h() ?else '') == 'server'`, `(f() !else 0) + 1`.
 - An operation that may fail returns `!T`. A failure is `return error.Name`. The caller uses `f()!` (pass the failure to the caller; the enclosing function must return `!U`), `f() !else default`, or a `f() !else |e|:` block (the block must end with `return` or `panic`).
 - `s.index(x)` gives `?int`. Test it with `if s.index(x) |i|:` (found at `i`) and `else:`, or with `if idx == none:`. `not idx`, `idx >= 0` and `idx!` are errors.

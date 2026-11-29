@@ -79,6 +79,8 @@ pub const NodeType = enum(u8) {
     noneLit,
     octLit,
     op_assign_stmt,
+    opt_chain,
+    opt_chain_ref,
     option_type,
     partial_vector_type,
     passStmt,
@@ -488,6 +490,13 @@ const UnwrapChoice = struct {
 const DerefExpr = struct {
     left: *Node align(8),
     end: u32,
+};
+
+/// `opt?.body`: `body` is the rest of the postfix chain on an `opt_chain_ref`, the payload of `opt`. It runs when
+/// `opt` is not `none` (docs/decisions/project_optional_chaining.md).
+pub const OptChain = struct {
+    opt: *Node align(8),
+    body: *Node,
 };
 
 const Unwrap = struct {
@@ -1016,6 +1025,8 @@ pub fn NodeData(comptime node_t: NodeType) type {
         .noneLit        => Token,
         .octLit         => Literal,
         .op_assign_stmt => OpAssignStmt,
+        .opt_chain      => OptChain,
+        .opt_chain_ref  => Token,
         .option_type    => OptionType,
         .partial_vector_type => VectorType,
         .passStmt       => Token,
@@ -1225,6 +1236,8 @@ pub const Node = struct {
             .noneLit        => self.cast(.noneLit).src,
             .octLit         => self.cast(.octLit).src,
             .op_assign_stmt => self.cast(.op_assign_stmt).left.src(),
+            .opt_chain      => self.cast(.opt_chain).opt.src(),
+            .opt_chain_ref  => self.cast(.opt_chain_ref).src,
             .option_type    => self.cast(.option_type).child.src(),
             .partial_vector_type => self.cast(.partial_vector_type).n.src(),
             .passStmt       => self.cast(.passStmt).src,
@@ -1355,6 +1368,8 @@ pub const Node = struct {
             .noneLit        => self.cast(.noneLit).pos,
             .octLit         => self.cast(.octLit).pos,
             .op_assign_stmt => self.cast(.op_assign_stmt).left.pos(),
+            .opt_chain      => self.cast(.opt_chain).opt.pos(),
+            .opt_chain_ref  => self.cast(.opt_chain_ref).pos,
             .option_type    => self.cast(.option_type).pos,
             .partial_vector_type => self.cast(.partial_vector_type).pos,
             .passStmt       => self.cast(.passStmt).pos,
@@ -1629,6 +1644,8 @@ pub const Node = struct {
             .noneLit        => self.cast(.noneLit).pos + 4,
             .octLit         => self.cast(.octLit).end(),
             .op_assign_stmt => self.cast(.op_assign_stmt).right.end(),
+            .opt_chain      => self.cast(.opt_chain).body.end(),
+            .opt_chain_ref  => self.cast(.opt_chain_ref).pos + 1,
             .option_type    => self.cast(.option_type).child.end(),
             .partial_vector_type => self.cast(.partial_vector_type).child.end(),
             .passStmt       => self.cast(.passStmt).pos + 4,
@@ -1854,7 +1871,7 @@ pub const UnaryOp = enum(u8) {
 };
 
 test "ast internals." {
-    try t.eq(125, std.enums.values(NodeType).len);
+    try t.eq(127, std.enums.values(NodeType).len);
     try t.eq(1, @sizeOf(NodeHeader));
 }
 

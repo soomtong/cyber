@@ -257,6 +257,7 @@ fn reportMoveAcross(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) anyerror {
             else => null,
         },
         .unwrap_or, .unwrap_or_block => "a `?else` expression",
+        .opt_chain => "a `?.` chain",
         .unwrap_res_or, .unwrap_res_or_block => "a `!else` expression",
         else => null,
     };

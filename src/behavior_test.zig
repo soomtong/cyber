@@ -104,6 +104,7 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/slice_decreasing_range_error.cy");
     run.case("syntax/python_slice_error.cy");
     run.case("syntax/for_placeholder_capture_error.cy");
+    run.case("syntax/option_chain_assign_error.cy");
     run.case("syntax/init_colon_error.cy");
     run.case("syntax/init_infer_empty_error.cy");
     run.case("syntax/init_infer_pairs_error.cy");
@@ -336,6 +337,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/move_branch_kinds.cy");
     run.case("memory/move_loop.cy");
     run.case("memory/move_loop_continue_error.cy");
+    run.case("memory/option_chain_move_error.cy");
     run.case("memory/move_loop_breaks.cy");
     run.case("memory/move_loop_after_error.cy");
     run.case("memory/move_while_cond_error.cy");
@@ -352,6 +354,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/move_overload_undo.cy");
     run.case("memory/move_overload_undo_loop_error.cy");
     run.case("memory/unwrap_nocopy_capture.cy");
+    run.case("memory/option_chain_nocopy.cy");
     run.case("memory/move_unwrap_after_error.cy");
     run.case("memory/array_append_move.cy");
     run.case("memory/array_nocopy_elem.cy");
@@ -578,6 +581,7 @@ fn test_types(run: *Runner) void {
     run.case("types/struct_init_mixed_error.cy");
     run.case("types/struct_init_mixed_const_error.cy");
     run.case("types/dot_lit_option.cy");
+    run.case("types/option_chain.cy");
     run.case("types/structs.cy");
     run.case("types/struct_default_initializer.cy");
     run.case("types/struct_default_nocopy_global_error.cy");
@@ -1171,6 +1175,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/else_not_option_error.cy");
     run.case("control_flow/else_block_not_option_error.cy");
     run.case("types/none_compare_not_option_error.cy");
+    run.case("types/option_chain_not_option_error.cy");
+    run.case("types/option_chain_result_error.cy");
     run.case("types/compare_str_int_error.cy");
     run.case("types/str_plus_int_error.cy");
     run.case("types/str_lit_plus_int_error.cy");

@@ -730,8 +730,9 @@ module.exports = grammar({
 
     parenthesized_expression: ($) => seq('(', $._expression, ')'),
 
+    // `a.b`, and `opt?.b`, which is `none` when `opt` is `none`.
     member_expression: ($) =>
-      prec(PREC.postfix, seq(field('object', $._primary), '.', field('member', $._member_name))),
+      prec(PREC.postfix, seq(field('object', $._primary), choice('.', '?.'), field('member', $._member_name))),
 
     _member_name: ($) =>
       choice(

@@ -169,6 +169,9 @@ pub const Chunk = struct {
     /// The outer locals that a branch of an `if` statement moved, until the statement joins its branches
     /// (`sema_stmt.semaIfStmt`).
     branch_moves: std.ArrayList(u32) = .empty,
+    /// The options of the `?.` chains that are being checked, innermost last (`sema_expr.semaOptChain`). An
+    /// `opt_chain_ref` reads the payload of the last one.
+    opt_chains: std.ArrayList(OptChainFrame) = .empty,
     /// The outer locals that the `break` statements of a loop moved, from `Block.break_moves_start` of the wrap block
     /// of the loop (`sema_stmt.semaBreak`).
     break_moves: std.ArrayList(u32) = .empty,
@@ -449,6 +452,7 @@ pub const Chunk = struct {
         self.borrow_place_targets.deinit(self.alloc);
         self.moved_sites.deinit(self.alloc);
         self.branch_moves.deinit(self.alloc);
+        self.opt_chains.deinit(self.alloc);
         self.break_moves.deinit(self.alloc);
         self.moved_breaks.deinit(self.alloc);
         self.try_exits.deinit(self.alloc);
@@ -1087,4 +1091,12 @@ pub const ListData = union {
     node: ?*ast.Node,
     constIdx: u16,
     jumpToEndPc: u32,
+};
+
+/// The option of a `?.` chain: a hidden local that holds it (`is_ptr` false) or its address (`is_ptr` true, for an
+/// option that is read in place). `owner` is the local that the payload belongs to.
+pub const OptChainFrame = struct {
+    id: u32,
+    is_ptr: bool,
+    owner: ?u32,
 };

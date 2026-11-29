@@ -61,6 +61,39 @@ d := -x.!y.?.*
             (identifier)))))))
 
 ============================================================
+Optional chaining
+============================================================
+
+a := n.checked_mul(3)?.checked_add(1) ?else 0
+b := root?.next?.name
+
+------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (identifier)
+    (unwrap_or_expression
+      (call_expression
+        (member_expression
+          (call_expression
+            (member_expression
+              (identifier)
+              (identifier))
+            (arguments
+              (number)))
+          (identifier))
+        (arguments
+          (number)))
+      (number)))
+  (variable_declaration
+    (identifier)
+    (member_expression
+      (member_expression
+        (identifier)
+        (identifier))
+      (identifier))))
+
+============================================================
 Types as expressions
 ============================================================
 

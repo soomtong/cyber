@@ -736,6 +736,7 @@ b
 
 - `if opt |v|:` / `while it.next() |v|:`: 값이 있을 때만 블록 실행
 - `opt ?else 기본값`: 기본값 대체
+- `opt?.멤버`: 값이 있으면 필드 · 메서드 결과를 option으로, 없으면 `none`(`n.checked_mul(3)?.checked_add(1)`은 `?int`, 2026-11-29)
 - `opt.?`: 없으면 패닉 ("panic: Expected active choice tag `1`, found `0`.". 문서의 "Option is empty."와 메시지가 다르다)
 - `none`은 목표 타입이 있어야 한다. `tn(none)` 같은 곳에서는 "Could not determine optional type for `none`."이다.
 
@@ -1063,7 +1064,7 @@ print(Future.complete(100).await())
 | `interface` / `type X = {...}` | struct는 `type X:`, 인터페이스는 `trait` |
 | `class` / `this` / 메서드 | `type` + `fn (&X) m():` + `self`. 상속은 없다 |
 | 판별 유니온 (`kind` 필드) | choice(`enum` + 페이로드) + `switch` (모든 case 검사) |
-| `T \| undefined`, `?.`, `??` | `?T`, `if x \|v\|`, `.?`, `?else` |
+| `T \| undefined`, `?.`, `??` | `?T`, `if x \|v\|`, `?.`, `.?`, `?else` |
 | `throw` / `try-catch` | `!T`, `error.X`, `expr!`, `expr !else ...`, `panic` |
 | `T[]` / `Array<T>` | `[]T`(Slice), `Array[T]` |
 | `Map<K, V>` | `Map[K, V]` (순회 순서는 해시 순서) |

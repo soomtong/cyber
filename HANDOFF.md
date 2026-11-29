@@ -1,14 +1,14 @@
-# HANDOFF (2026-11-29): 0.5.2 릴리스(0.4..0.5.1 코드 리뷰 수정)
+# HANDOFF (2026-11-29): 0.5.3 릴리스
 
 지난 작업의 연대기(2026-11-18 ~ 29, 0.4.15 ~ 0.5.1의 목표 · 완료 목록 · 당시 남은 것)는 `docs/history/handoff-archive-2026-11.md`.
 릴리스별 내용은 `docs/releases/<버전>.md`, 결정은 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-236까지).
 
 ## 현재 상태
 
-- 브랜치 `master`, origin/master보다 앞서 있다(push 전). `unreleased.md`에 0.5.2 뒤 변경 두 절이 있다: 결정 문서 점검에서 나온
-  수정(빌림 멤버 이동, 빌림 payload choice, `yield` 너머 빌림, 왼쪽 리터럴 연산자, `Map` · `Array` 값 출력, `NoCopy` 원소 정렬),
-  그리고 시프트 우선순위 · `sort_by_key` · 복사할 수 없는 타입의 연산자 · `[N]T` 이동(2026-11-29).
-- 0.5.2 릴리스(2026-11-29): 태그 `0.5.2` → `694fb3c9`, 빌드 `build-69-694fb3c`, 에셋 15개, Latest.
+- 브랜치 `master`, origin/master와 같다. `unreleased.md`는 머리말만 있다(0.5.3에 모두 옮겼다).
+- 0.5.3 릴리스(2026-11-29): 태그 `0.5.3` → `0bf3828a`, 빌드 `build-97-0bf3828`, 에셋 15개, Latest. 노트 `docs/releases/0.5.3.md`.
+  `?.`, `step_by`, `sort_by_key` · `max_by_key` · `min_by_key`, 병합 정렬, 슬라이스 원소 `==`, 시프트 우선순위, `Duration.format` 단위.
+- 0.5.2 릴리스(2026-11-29): 태그 `0.5.2` → `694fb3c9`, 빌드 `build-69-694fb3c`, 에셋 15개.
   `0.4..0.5.1` 전체 코드 리뷰(`/code-review xhigh`)의 발견 15건과 재검토 발견을 고친 패치 릴리스. 노트 `docs/releases/0.5.2.md`.
   릴리스 커밋은 16단계 검증 rc=0 뒤 master에 push했다.
 - tars-agent(`/Users/dp/Repository/tars-agent`): 안내 두 판 · 스펙 05 · 08 · `docs/TODO.md`에 0.5.2 뒤 변경(빌림 이동 규칙, `deny_ffi`,

@@ -6,7 +6,7 @@
 
 ## 결정 문서 점검에서 나온 수정 (2026-11-29)
 
-`docs/decisions/`의 결정 기록을 코드와 대조하다 찾은 결함이다. 앞의 셋은 전에는 컴파일이 됐거나 컴파일러가 죽던 코드가 컴파일 오류가 되고, 마지막 하나는 오류이던 코드가 컴파일된다.
+`docs/decisions/`의 결정 기록을 코드와 대조하다 찾은 결함이다. 앞의 셋은 전에는 컴파일이 됐거나 컴파일러가 죽던 코드가 컴파일 오류가 되고, 나머지는 오류이던 코드가 컴파일되거나 출력 · 오류 문구가 바로잡힌다.
 
 - 빌림이나 포인터를 거쳐 멤버를 옮기는 것(`fn take(f &&Foo) -> str: return move f.b`, `r := &f` 뒤 `move r.b`):
   'Cannot move a member from a borrow. Move it from the variable that owns the value.' raw 포인터는 'Cannot move a member from a
@@ -22,5 +22,15 @@
   `int`, when calling `fn *(float, Vec2) -> Vec2`.' 오류였다. 이제 `2 * v`와 오른쪽의 `c * -2`처럼 리터럴이 매개변수 타입을
   따른다. `-2.5 * v`도 같고, `fn `*`(s f32, b Small)`에 `2.5 * b`처럼 float 리터럴이 `f32` 매개변수를 받는 것도 된다(전에는
   'Can not apply `*` to `float` and `Small`.' 오류).
+- `print(m)` · `'%{m}'` · `dump(m)`처럼 `Map` · `HashMap` · `Array` · `ArrayStore`를 값으로 넘기면(이동) 항목 대신
+  `Map[str, int]{base=HashMap[...]{meta=@0x..., ...}}` · `Array[int]{buf=@0x..., length=1, header=8}`처럼 내부 필드와 포인터를
+  찍던 결함을 고쳤다. 이제 빌림과 같이 `{'a': 1}` · `{1, 2}`(dump는 `Map[str, int]{\n  'a': 1\n}`)이고, struct 필드 · option
+  payload · `Array` 원소 안에서도 같다. `print(&bag)`(필드가 `Map` · `Array`인 struct) · `print(&Array[Map[str, int]])` ·
+  `dump(&...)`이 'Cannot copy `Bag`, type member implements `NoCopy`.'로 컴파일되지 않던 것도 함께 고쳤다.
+- 복사할 수 없는 원소의 `Array`에서 `sort(less)` · `reverse`가 된다. 원소를 옮겨 정렬하고, `less`는 빌림을 받는다
+  (`fn(&T, &T) -> bool`, 람다는 그대로 `|x, y| x.id < y.id`). 전에는 core 안을 가리키는 'Cannot copy `R`, type implements
+  `NoCopy`.'였다. `join`과 인자 없는 `sort()`는 복사할 수 있는 원소에만 있어 사용자 줄에서 오류가 난다.
+- 원소를 복사할 수 없는 `Array`의 `pop` 오류는 없는 `last()`를 권하지 않고 이유와 `&xs[i]` · `for xs |&e|:` · `remove(i)`를 알려
+  준다. `Map`의 `pop`에는 틀린 힌트('Use `last()` and `remove(i)`.')가 붙지 않는다.
 
 CI: PR 빌드(`pr-build.yml`)의 macOS 러너를 릴리스 빌드와 같은 `macos-26` · `macos-26-intel`로 맞췄다.

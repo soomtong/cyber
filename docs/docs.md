@@ -3418,7 +3418,7 @@ for a |&e|:         -- Iterate by borrow.
 x := a[0]
 --> error: Cannot copy `Foo`, type implements `NoCopy`.
 ```
-The methods that copy an element, such as `clone`, `last`, `contains` and `index`, do not exist for such an array. This includes an array of arrays: `Array[Array[int]]{{1}, {2, 3}}`.
+The methods that copy an element, such as `clone`, `last`, `pop`, `contains`, `index` and `join`, do not exist for such an array. `remove(i)` deinitializes the element instead of returning it. `sort(less)` and `reverse` move the elements, and `less` receives borrows (`fn(&T, &T) -> bool`): `a.sort(|x, y| x.a < y.a)`. `sort()` without a function needs copyable elements. All of this applies to an array of arrays too: `Array[Array[int]]{{1}, {2, 3}}`.
 
 Some types such as `Array` disallows copying but can still be [cloned](#cloning) or [moved](#moving).
 

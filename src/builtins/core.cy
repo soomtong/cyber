@@ -1977,37 +1977,60 @@ fn (&Span[]) set(o Self):
 fn (&Span[]) set(val T):
     @unsafeCast(&PtrSpan[T], self).set(val)
 
---| Sorts in ascending order with `<`. The element type needs a `<` operator.
-#[cond=meta.has_decl(T, '<')]
+--| Sorts in ascending order with `<`. The element type needs a `<` operator and must be copyable.
+--| Sort other elements with `sort(less)`.
+#[cond=meta.has_decl(T, '<') and type.is_copyable(T)]
 fn (&Span[]) sort():
     self.sort(|a, b| a < b)
 
 --| Sorts the span with the given `less` function.
 --| If element `a` should be ordered before `b`, the function should return `true` otherwise `false`.
+--| When the elements can not be copied, `less` receives borrows: `fn(&T, &T) -> bool`.
 fn (&Span[]) sort(less &OpaqueFunc[LessFn[T]]):
     -- Simple insertion sort, will be upgraded to pdqsort later on.
     buf := as[Ptr[T]] self.base
-    for 1..self.length |i|:
-        cur := buf[i]
-        ii := i-1
-        while ii >= 0:
-            if less.*(cur, buf[ii]):
-                buf[ii+1] = buf[ii]
-                ii -= 1
-            else: break
-        buf[ii + 1] = cur
+    #if type.is_copyable(T):
+        for 1..self.length |i|:
+            cur := buf[i]
+            ii := i-1
+            while ii >= 0:
+                if less.*(cur, buf[ii]):
+                    buf[ii+1] = buf[ii]
+                    ii -= 1
+                else: break
+            buf[ii + 1] = cur
+    #else:
+        -- Elements that can not be copied are compared by borrow and moved by swapping their bytes.
+        for 1..self.length |i|:
+            j := i
+            while j > 0 and less.*(&buf[j], &buf[j-1]):
+                swap_bytes(as (buf + j), as (buf + (j - 1)), type.size(T))
+                j -= 1
 
 --| Reverses the order of the elements in place.
 fn (&Span[]) reverse():
     buf := as[Ptr[T]] self.base
     i := 0
     j := self.length - 1
-    while i < j:
-        tmp := buf[i]
-        buf[i] = buf[j]
-        buf[j] = tmp
-        i += 1
-        j -= 1
+    #if type.is_copyable(T):
+        while i < j:
+            tmp := buf[i]
+            buf[i] = buf[j]
+            buf[j] = tmp
+            i += 1
+            j -= 1
+    #else:
+        while i < j:
+            swap_bytes(as (buf + i), as (buf + j), type.size(T))
+            i += 1
+            j -= 1
+
+-- Swaps the `n` bytes at `a` and `b`. Moves elements that can not be copied.
+-fn swap_bytes(a Ptr[byte], b Ptr[byte], n int):
+    for 0..n |k|:
+        tmp := a[k]
+        a[k] = b[k]
+        b[k] = tmp
 
 --| Returns whether the `Span` ends with `target`.
 fn (&Span[]) ends_with(target Self) -> bool:
@@ -2404,6 +2427,7 @@ fn (&Array[]) iterator() -> int:
     return 0
 
 --| Returns a new string that joins the elements with `separator`.
+#[cond=type.is_copyable(T)]
 fn (&Array[]) join(sep str) -> str:
     if self.length == 0:
         return ''
@@ -2502,8 +2526,9 @@ fn (&&Array[]) size_up(new_len int, init T):
 fn (&Array[]) set_last(val T) -> void:
     self[self.length-1] = val
 
---| Sorts in ascending order with `<`. The element type needs a `<` operator.
-#[cond=meta.has_decl(T, '<')]
+--| Sorts in ascending order with `<`. The element type needs a `<` operator and must be copyable.
+--| Sort other elements with `sort(less)`.
+#[cond=meta.has_decl(T, '<') and type.is_copyable(T)]
 fn (&Array[]) sort():
     self[0..].sort(|a, b| a < b)
 
@@ -2513,6 +2538,7 @@ fn (&Array[]) reverse():
 
 --| Sorts the array with the given `less` function.
 --| If element `a` should be ordered before `b`, the function should return `true` otherwise `false`.
+--| When the elements can not be copied, `less` receives borrows: `fn(&T, &T) -> bool`.
 fn (&Array[]) sort(less &OpaqueFunc[LessFn[T]]):
     return self[0..].sort(less)
 
@@ -2585,7 +2611,10 @@ type Func[SIG Any] _
 -- Function symbol.
 #[bind] type funcsym_t[SIG FuncSig] _
 
-type LessFn[T Any] = fn(T, T) -> bool
+--| Elements that can not be copied are compared by borrow.
+type LessFn[T Any] = if (type.is_copyable(T)) LessValFn[T] else LessBorrowFn[T]
+type LessValFn[T Any] = fn(T, T) -> bool
+type LessBorrowFn[T Any] = fn(&T, &T) -> bool
 
 #[bind]
 type Table:

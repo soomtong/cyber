@@ -81,8 +81,20 @@ pub fn suggestMember(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast
     if (base_t.id() == bt.Str and std.mem.eql(u8, name, "join")) {
         return " `join` is a method of a list: `xs.join(sep)`.";
     }
-    if (std.mem.eql(u8, name, "pop") and try hasMember(c, base_t, "remove", node)) {
-        return " Use `last()` and `remove(i)`.";
+    if (std.mem.eql(u8, name, "pop")) {
+        // `Array.pop` and `Array.last` exist only for elements that can be copied.
+        if (base_t.instanceOf(c.sema.array_tmpl)) |inst| {
+            const elem_t = inst.params[0].asPtr(*cy.Type);
+            if (!elem_t.is_copyable()) {
+                const elem_name = try c.sema.allocTypeName(elem_t);
+                defer c.alloc.free(elem_name);
+                return std.fmt.bufPrint(&suggest_buf, " `pop` would copy the element out, and `{s}` can not be copied. Borrow an element with `&xs[i]` or `for xs |&e|:`, and remove it with `remove(i)`.", .{elem_name}) catch "";
+            }
+        }
+        // A list type without `pop`. `Map.remove` takes a key, so a type without `last` gets no hint.
+        if (try hasMember(c, base_t, "last", node) and try hasMember(c, base_t, "remove", node)) {
+            return " Use `last()` and `remove(i)`.";
+        }
     }
     if (std.mem.eql(u8, name, "items") and try hasMember(c, base_t, "keys", node)) {
         return " Iterate the map with `for m |e|:` and use `e.key` and `e.value`.";

@@ -347,11 +347,15 @@ fn test_memory(run: *Runner) void {
     run.case("memory/move_unwrap_after_error.cy");
     run.case("memory/array_append_move.cy");
     run.case("memory/array_nocopy_elem.cy");
+    run.case("memory/array_nocopy_sort.cy");
     run.case("memory/array_nocopy_index_copy_error.cy");
     run.case("memory/slice_nocopy_elem_error.cy");
     run.case("memory/slice_nocopy_elem_field_error.cy");
     run.case("memory/array_nocopy_for_copy_error.cy");
     run.case("memory/array_nocopy_last_error.cy");
+    run.case("memory/array_nocopy_pop_error.cy");
+    run.case("memory/array_nocopy_join_error.cy");
+    run.case("memory/array_nocopy_sort_default_error.cy");
     run.case("memory/array_nocopy_literal_var_error.cy");
     run.case("memory/borrow_outlive_error.cy");
     run.case("memory/borrow_while_exclusive_error.cy");
@@ -840,6 +844,7 @@ fn test_core(run: *Runner) void {
     run.case("core/method_suggest_camel_error.cy");
     run.case("core/method_suggest_alias_error.cy");
     run.case("core/method_suggest_join_error.cy");
+    run.case("core/method_suggest_pop_map_error.cy");
     run.case("core/method_suggest_none_error.cy");
     run.case("core/result_unwrap_block_reachable_error.cy");
     run.case("core/result_infer_return.cy");

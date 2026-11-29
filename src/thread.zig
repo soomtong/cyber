@@ -504,6 +504,8 @@ pub const Thread = struct {
         self.stack_trace.deinit(self.alloc);
 
         if (reset) {
+            // The next program seeds from the system again.
+            self.rng = null;
             self.compact_trace.clearRetainingCapacity();
         } else {
             self.compact_trace.deinit(self.alloc);

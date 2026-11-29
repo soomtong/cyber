@@ -849,6 +849,41 @@ test "cl_vm_reset_pending tells that the next eval starts from a reset VM." {
     try zt.eq(false, C.vm_reset_pending(vm));
 }
 
+test "cl_vm_reset drops the seed of the random module." {
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    const ref = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(ref);
+
+    var res: C.EvalResult = undefined;
+    // The second value of the stream of seed 42, from a VM that is never reset.
+    try zt.eq(C.Success, C.vm_eval(ref,
+        \\use random
+        \\fn main() -> int:
+        \\  random.seed(42)
+        \\  _ = random.next()
+        \\  return int(random.next())
+    , &res));
+    const second = @as(*i64, @ptrCast(@alignCast(res.res))).*;
+
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use random
+        \\fn main():
+        \\  random.seed(42)
+        \\  _ = random.next()
+    , &res));
+    C.vm_reset(vm);
+    // A kept generator would continue the stream of seed 42 with its second value. Seeded from the system
+    // instead, a clash is a chance of 2^-64.
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use random
+        \\fn main() -> int:
+        \\  return int(random.next())
+    , &res));
+    const after = @as(*i64, @ptrCast(@alignCast(res.res))).*;
+    try zt.expect(after != second);
+}
+
 test "persist_main: the capture error suggests the borrow for a function only." {
     // A top level `b := &x` can not be kept across evals, so the hint must not lead there.
     const vm = C.vm_initx(zt.alloc);

@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.0-dev 39-f4d4192</div>
+    <div class="sub-title">v0.5.1-dev 46-dec1be1</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1097,10 +1097,10 @@ strong {
 <p>These docs provide a reference manual for the language. It can be read in order or browsed from the navigation. Features that are marked <code>Planned</code> have not been completed at the time of writing.</p>
 <h2 id="hello-world">Hello World. <a href="#hello-world">#</a></h2>
 <p>Here is a simple example that offers a sneak peek into the language:</p>
-<pre><code class="language-cy">use math
+<pre><code class="language-cy">use random
 
 nouns := []str{'World', '世界', 'दुनिया', 'mundo'}
-nouns += math.random().fmt()
+nouns += random.float().fmt()
 for nouns |n|:
     print('Hello, %{n}!')
 </code></pre>
@@ -3336,6 +3336,13 @@ p := f()
 print(p.a + p.b)    --> 3
 </code></pre>
 <p>A return type that lists several types, <code>-> (int, int)</code>, and <code>return 1, 2</code> are parse errors that say so.</p>
+<p>A function can be named like a builtin type, as <code>random.int</code> and <code>random.float</code> are. In the module that declares it, a type position still names the builtin type, and a call calls the function:</p>
+<pre><code class="language-cy">fn float() -> float:      -- returns the builtin `float`
+    return 1.5
+
+xs := [2]float{float(), 2.0}
+</code></pre>
+<p>A function that names itself in a type position and is not named like a builtin type is a compile error: <code>fn foo() -> foo</code> reports 'Can not derive type from <code>foo</code>. Found <code>func</code>.'.</p>
 <a href="#functions">^topic</a>
 <h3 id="function-overloading">Function overloading. <a href="#function-overloading">#</a></h3>
 <p>Functions can be overloaded by their type signature:</p>
@@ -5434,6 +5441,7 @@ fn (&Box[]) dup() -> T:
 <li><a href="#regular-expressions" title="">Regular expressions.</a></li>
 <li><a href="#parsing-expression-grammars" title="">Parsing expression grammars.</a></li>
 <li><a href="#dates-and-times" title="">Dates and times.</a></li>
+<li><a href="#random-numbers" title="">Random numbers.</a></li>
 </ul>
 </li>
 <li><a href="#importing" title="">Importing.</a><ul>
@@ -5843,6 +5851,36 @@ print(b.add_days(1)!.format_zoned())                        --> 2026-11-02T01:30
 <p>The offset in the text says which of two readings it is. <code>parse_zoned</code> returns <code>error.Conflict</code> when it is not the offset of the zone at that time (the rules of a zone can change after a text is written) and <code>error.NotFound</code> when the system does not have the zone. With <code>Z</code> in the place of the offset the instant is kept and the zone gives the offset, and without an offset the text is a clock reading in the zone. A text without brackets is read as <code>time.parse</code> reads it, and a value without a zone is written as <code>format()</code> writes it. So is a value in a zone made from data with <code>zone_from_tzif</code> or <code>zone_from_posix</code>: <code>parse_zoned</code> could not look its name up.</p>
 <p>An offset of the database that is not a whole minute is rounded to the minute. These are the local mean times from before standard time, mostly before 1920. Two zones are <code>==</code> when their name and their data are the same, and both or neither came from the database (<code>time.zone</code>, <code>time.local</code>).</p>
 <a href="#modules">^topic</a>
+<h3 id="random-numbers">Random numbers. <a href="#random-numbers">#</a></h3>
+<p>The <code>random</code> module draws numbers, picks and shuffles. Its functions use a generator of the current thread that is seeded from the system on first use, so each run differs:</p>
+<pre><code class="language-cy">use random
+
+random.int(1..=6)             -- one of 1 to 6
+random.int(0..len)            -- an index below `len`
+random.float()                -- 0.0 up to, but not including, 1.0
+random.uniform(2.0, 5.0)      -- 2.0 up to, but not including, 5.0
+random.chance(0.25)           -- `true` one time in four
+random.normal(170.0, 8.0)     -- normal distribution: mean, standard deviation
+random.choice(names) ?else '' -- an element, `none` when `names` is empty
+random.shuffle(&&names)       -- in place
+</code></pre>
+<p><code>int</code> takes a range, with an exclusive (<code>..</code>) or inclusive (<code>..=</code>) end, and every value of it is equally likely. An empty range panics with 'Empty range: 5..5.'. So do bounds of <code>uniform</code> that are not finite or in the wrong order, a probability outside <code>0.0</code> to <code>1.0</code> and a negative standard deviation. <code>random.next()</code> returns 64 random bits as an <code>r64</code>.</p>
+<p><code>random.seed(n)</code> seeds the generator of the current thread, so that the values after it are the same in every run. Each thread has its own generator: a spawned thread is seeded from the system and is not repeated by a seed of another thread. A <code>random.Rng(n)</code> is a generator of its own with the same methods, and <code>random.Rng()</code> is seeded from the system:</p>
+<pre><code class="language-cy">rng := random.Rng(42)
+print(rng.int(0..100))        --> 81, in every run
+print(rng.float())
+rng.seed(42)                  -- starts over
+</code></pre>
+<p>An <code>Rng</code> can not be copied (<code>r2 := rng</code> moves it), so two parts of a program do not draw the same values by accident. Pass it as <code>&&rng</code>.</p>
+<p>The same seed gives the same values in every version and on every system: the generator is Xoshiro256++ with the seed spread by SplitMix64, integers are drawn by Lemire's method without bias, floats take the top 53 bits, <code>normal</code> uses Marsaglia's polar method and <code>shuffle</code> is Fisher-Yates. A release that changes the values of a seed says so in its notes.</p>
+<p>The generator is not secure: its next values can be found from the values it gave. For keys, tokens and passwords use the secure functions, which read the secure random source of the system each time:</p>
+<pre><code class="language-cy">random.secure_bytes(32)       -- []byte
+random.secure_int(0..10)      -- an integer of the range, equally likely
+random.token_hex(16)          -- 32 hex digits
+</code></pre>
+<p>They panic when the system has no secure source.</p>
+<p><code>math.random()</code> was moved: write <code>random.float()</code>.</p>
+<a href="#modules">^topic</a>
 <h2 id="importing">Importing. <a href="#importing">#</a></h2>
 <p>The <code>use</code> statement can import modules. Builtin and std modules such as <code>math</code> can be imported without any configuration:</p>
 <pre><code class="language-cy">use math
@@ -5853,7 +5891,7 @@ print(math.cos(0))
 <p>To bind to a different local name, the <code>use</code> statement requires a name before the import specifier. Note that this also requires the import specifier to be a string literal:</p>
 <pre><code class="language-cy">use m 'math'
 
-print(m.random())
+print(m.sqrt(2.0))
 </code></pre>
 <a href="#modules">^topic</a>
 <h3 id="import-file">Import file. <a href="#import-file">#</a></h3>
@@ -5884,7 +5922,7 @@ print(read_file('bar.cy'))
 <p>If the alias name is the wildcard character, all symbols from the module are imported into the using namespace: <em>This feature is experimental and may be removed in a future version.</em></p>
 <pre><code class="language-cy">use * 'math'
 
-print(random())
+print(sqrt(2.0))
 </code></pre>
 <a href="#modules">^topic</a>
 <h3 id="circular-imports">Circular imports. <a href="#circular-imports">#</a></h3>
@@ -6656,8 +6694,8 @@ hello!
 `int` 1
 </code></pre>
 <p>Top level declarations such as imports, types, and functions can be referenced in subsequent evals:</p>
-<pre><code class="language-bash">> use math
-> math.random()
+<pre><code class="language-bash">> use random
+> random.float()
 `float` 0.3650744641604983
 </code></pre>
 <p>The session imports what a script run by <code>cyber</code> imports: the standard modules, files and urls. The path of a file is relative to the working directory, since the session is not a file:</p>

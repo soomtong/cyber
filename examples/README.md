@@ -35,3 +35,4 @@ Notable examples will be listed here:
 - [limit.cy](limit.cy) - Reads f(x) with a `peg` grammar and finds its limit at a number or at infinity from each side, extrapolating the steps toward the point.
 - [fast_pow.cy](fast_pow.cy) - Computes a^b by squaring with one generic function for an `int`, a number of any size and a modulus, and counts the multiplications it saves.
 - [collatz.cy](collatz.cy) - Counts the steps of the Collatz process from a generator, stops where 3n + 1 would leave the range of an `int`, and finds the start below 1,000,000 with the most steps.
+- [sieve.cy](sieve.cy) - Finds every prime up to N, as far as 10^8, with a sieve of Eratosthenes that keeps a flag for each odd number only.

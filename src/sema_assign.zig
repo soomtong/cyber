@@ -405,6 +405,7 @@ fn isLiteralOperand(node: *ast.Node) bool {
 /// hidden local (`place_subst`). A literal is left in place, so that it takes the type of its target (`i32` `x, y = 0, 1`).
 pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const multi = node.cast(.multi_stmt);
+    const var_start = c.varStack.items.len;
     const subst_start = c.place_subst.items.len;
     defer c.place_subst.items.len = subst_start;
     for (multi.stmts) |stmt| {
@@ -426,6 +427,10 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
             try semaAssignStmt(c, stmt, assign.left, assign.right, .{});
         }
     }
+    // The hidden locals end with the statement, so that `a, b = b, a` in a loop body or many times in a function
+    // does not use up the locals. Their values were taken, and they have nothing to destruct. The hidden locals of a
+    // declaration stay below the names it declares until the block ends.
+    if (!multi.decl) try sema_local.popLocals(c, var_start, node);
 }
 
 /// Evaluates `node` into a hidden local that lives until the statement ends, when its evaluation calls a function:

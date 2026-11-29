@@ -96,6 +96,33 @@ fn dump_str(val &%T, indent int) -> str:
         out += '  '.repeat(indent)
         out += '}'
         return out
+    #else type.is_instance_of(T, Map) or type.is_instance_of(T, HashMap):
+        -- Checked before the record branch so the entries show, not the private fields.
+        if val.size() == 0:
+            return type.name(T) + '{}'
+        out := type.name(T) + '{\n'
+        for val.* |entry|:
+            out += '  '.repeat(indent+1)
+            out += dump_str(&entry.key, indent+1) + ': ' + dump_str(&entry.value, indent+1) + '\n'
+        out += '  '.repeat(indent)
+        out += '}'
+        return out
+    #else type.is_instance_of(T, Array) or type.is_instance_of(T, ArrayStore):
+        if val.len() == 0:
+            return type.name(T) + '{}'
+        out := type.name(T) + '{\n'
+        #if type.is_instance_of(T, Array):
+            -- Indexed through borrows so an element that can not be copied is not copied.
+            for 0..val.len() |i|:
+                out += '  '.repeat(indent+1)
+                out += dump_str(&val[i], indent+1) + '\n'
+        #else:
+            for val.* |elem|:
+                out += '  '.repeat(indent+1)
+                out += dump_str(&elem, indent+1) + '\n'
+        out += '  '.repeat(indent)
+        out += '}'
+        return out
     #else:
         #switch type.info(T):
             #case .struct |info|:
@@ -131,30 +158,7 @@ fn dump_str(val &%T, indent int) -> str:
                 return type.name(T) + '.' + meta.enum_name(val.*)
 
             #case .borrow |info|:
-                #if type.is_instance_of(info.child, Map) or type.is_instance_of(info.child, HashMap):
-                    b := val.*
-                    if b.size() == 0:
-                        return type.name(info.child) + '{}'
-                    out := type.name(info.child) + '{\n'
-                    for b.* |entry|:
-                        out += '  '.repeat(indent+1)
-                        out += dump_str(&entry.key, indent+1) + ': ' + dump_str(&entry.value, indent+1) + '\n'
-                    out += '  '.repeat(indent)
-                    out += '}'
-                    return out
-                #else type.is_instance_of(info.child, Array) or type.is_instance_of(info.child, ArrayStore):
-                    b := val.*
-                    if b.len() == 0:
-                        return type.name(info.child) + '{}'
-                    out := type.name(info.child) + '{\n'
-                    for b.* |elem|:
-                        out += '  '.repeat(indent+1)
-                        out += dump_str(&elem, indent+1) + '\n'
-                    out += '  '.repeat(indent)
-                    out += '}'
-                    return out
-                #else:
-                    return dump_str(val.*, indent)
+                return dump_str(val.*, indent)
 
             #case .ref |info|:
                 -- Skip dereferencing since that would need a dedupe cache.
@@ -249,6 +253,9 @@ fn to_print_string(x %T) -> str:
         for x |elem|:
             parts += to_elem_string(elem)
         return '{' + parts.join(', ') + '}'
+    #else !type.is_copyable(T):
+        -- A `Map`, an `Array` or a value holding one is read through a borrow so nothing is copied.
+        return to_borrowed_string(&x)
     #else:
         #switch type.info(T):
             #case .enum:
@@ -279,18 +286,10 @@ fn to_print_string(x %T) -> str:
                     parts += to_elem_string(x[i])
                 return '{' + parts.join(', ') + '}'
             #case .borrow |info|:
-                #if type.is_instance_of(info.child, Map) or type.is_instance_of(info.child, HashMap):
-                    parts := []str{}
-                    for x.* |entry|:
-                        parts += to_elem_string(entry.key) + ': ' + to_elem_string(entry.value)
-                    return '{' + parts.join(', ') + '}'
-                #else type.is_instance_of(info.child, Array) or type.is_instance_of(info.child, ArrayStore):
-                    parts := []str{}
-                    for x.* |elem|:
-                        parts += to_elem_string(elem)
-                    return '{' + parts.join(', ') + '}'
-                #else:
+                #if type.is_copyable(info.child):
                     return to_print_string(x.*)
+                #else:
+                    return to_borrowed_string(x)
             #case .result:
                 -- Script code can not print a `!T` (`checkPrintCall`). Generic code such as `test.eq` prints the
                 -- value or the error.
@@ -336,6 +335,64 @@ fn to_print_string(x %T) -> str:
                     return 'none'
             #else:
                 return to_print_string(x)
+
+-- `to_print_string` of a value that can not be copied: a `Map` or `HashMap` gives its entries, an `Array` or
+-- `ArrayStore` its elements, and a record, option, choice or vector holding one its parts, read through borrows.
+-fn to_borrowed_string(x &%T) -> str:
+    #if type.implements(T, Display):
+        return x.text()
+    #else type.is_instance_of(T, Map) or type.is_instance_of(T, HashMap):
+        parts := []str{}
+        for x.* |entry|:
+            parts += to_elem_string(entry.key) + ': ' + to_elem_string(entry.value)
+        return '{' + parts.join(', ') + '}'
+    #else type.is_instance_of(T, Array):
+        -- Indexed through borrows so an element that can not be copied is not copied.
+        parts := []str{}
+        for 0..x.len() |i|:
+            parts += to_borrowed_elem_string(&x[i])
+        return '{' + parts.join(', ') + '}'
+    #else type.is_instance_of(T, ArrayStore):
+        parts := []str{}
+        for x.* |elem|:
+            parts += to_elem_string(elem)
+        return '{' + parts.join(', ') + '}'
+    #else:
+        #switch type.info(T):
+            #case .option:
+                if meta.is_none(x):
+                    return 'none'
+                else:
+                    return to_borrowed_elem_string(&meta.access_option_payload(x.*))
+            #case .choice:
+                out := type.name(T) + '.'
+                switch meta.choice_tag(x.*):
+                    #for meta.enum_values(T.Tag) |Tag|:
+                        case Tag:
+                            out += #{meta.enum_case(Tag).name}
+                            #if meta.CasePayload[T, Tag] != void:
+                                out += '(' + to_borrowed_elem_string(&meta.access_choice_case(x.*, Tag)) + ')'
+                return out
+            #case .struct |info|:
+                parts := []str{}
+                #for 0..info.fields.len() |i|:
+                    #field := info.fields[i]
+                    parts += #{field.name} + '=' + to_borrowed_elem_string(&meta.access(x, #{field.name}))
+                return type.name(T) + '{' + parts.join(', ') + '}'
+            #case .vector |info|:
+                parts := []str{}
+                for 0..#{info.len} |i|:
+                    parts += to_borrowed_elem_string(&x[i])
+                return '{' + parts.join(', ') + '}'
+            #else:
+                return type.name(T)
+
+-- `to_elem_string` of a borrowed part: a copyable part is read by value, any other through the borrow.
+-fn to_borrowed_elem_string(x &%T) -> str:
+    #if type.is_copyable(T):
+        return to_elem_string(x.*)
+    #else:
+        return to_borrowed_string(x)
 
 #[bind] fn @compute_int_max(%T type) -> T
 #[bind] fn @compute_int_min(%T type) -> T

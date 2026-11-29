@@ -78,6 +78,44 @@ t.eq(to_print_string(&store), '{7}')
 pt := Point{x=1, y=2}
 t.eq(to_print_string(&pt), 'Point{x=1, y=2}')
 
+-- to_print_string(), a Map or Array passed by value (moved) renders like the borrow, also nested.
+fn map_a1() -> Map[str, int]:
+    res := Map[str, int]{}
+    res['a'] = 1
+    return res
+fn arr_12() -> Array[int]:
+    res := Array[int]{}
+    res << 1
+    res << 2
+    return res
+type Bag:
+    items Array[int]
+    names Map[str, int]
+t.eq(to_print_string(map_a1()), "{'a': 1}")
+t.eq(to_print_string(Map[str, int]{}), '{}')
+t.eq(to_print_string(arr_12()), '{1, 2}')
+arr_s := Array[str]{}
+arr_s << 'a'
+t.eq(to_print_string(arr_s), "{'a'}")
+store_v := ArrayStore[int]{}
+store_v << 7
+t.eq(to_print_string(store_v), '{7}')
+hmap := HashMap[str, int, AutoHash[str], AutoEq[str]]{}
+hmap['h'] = 1
+t.eq(to_print_string(hmap), "{'h': 1}")
+m_v := map_a1()
+t.eq('%{m_v}', "{'a': 1}")
+bag := Bag{items=arr_12(), names=map_a1()}
+t.eq(to_print_string(&bag), "Bag{items={1, 2}, names={'a': 1}}")
+t.eq(to_print_string(bag), "Bag{items={1, 2}, names={'a': 1}}")
+maps := Array[Map[str, int]]{}
+maps << map_a1()
+t.eq(to_print_string(&maps), "{{'a': 1}}")
+t.eq(to_print_string(maps), "{{'a': 1}}")
+t.eq(to_print_string(?Array[int](arr_12())), '{1, 2}')
+t.eq(to_print_string(?Array[int](none)), 'none')
+t.eq(to_print_string(^Map[str, int]{}), '^Map[str, int]')
+
 -- A `Display` type gives its own text to str(), print, interpolation and join, also in a record, an option, a
 -- slice, a reference, a borrow and a `Dyn`.
 type Frac:
@@ -162,6 +200,16 @@ t.eq(dump_str(&arr), 'Array[int]{\n  1\n  2\n}')
 t.eq(dump_str(&Array[str]{}), 'Array[str]{}')
 t.eq(dump_str(&store), 'ArrayStore[int]{\n  7\n}')
 t.eq(dump_str(&pt), 'Point{\n  x: 1\n  y: 2\n}')
+
+-- dump_str(), a Map or Array passed by value dumps like the borrow, also nested.
+t.eq(dump_str(map_a1()), "Map[str, int]{\n  'a': 1\n}")
+t.eq(dump_str(Map[str, int]{}), 'Map[str, int]{}')
+t.eq(dump_str(arr_12()), 'Array[int]{\n  1\n  2\n}')
+t.eq(dump_str(Bag{items=arr_12(), names=map_a1()}), "Bag{\n  items: Array[int]{\n    1\n    2\n  }\n  names: Map[str, int]{\n    'a': 1\n  }\n}")
+maps2 := Array[Map[str, int]]{}
+maps2 << map_a1()
+t.eq(dump_str(maps2), "Array[Map[str, int]]{\n  Map[str, int]{\n    'a': 1\n  }\n}")
+t.eq(dump_str(?Array[int](arr_12())), 'Array[int]{\n  1\n  2\n}')
 
 -- assert()
 assert(true)

@@ -921,13 +921,14 @@ print([]Frac{half, {num=3, den=4}}) --> {1/2, 3/4}
 print(str(^Frac{num=1, den=3}))     --> 1/3
 ```
 
-`Map` and `Array` can not be passed by value, so pass a borrow. A borrowed `Map` renders its entries, a borrowed `Array` or `ArrayStore` its elements, and any other borrow the value it borrows:
+A `Map` or `HashMap` renders its entries and an `Array` or `ArrayStore` its elements, also as a struct field, an option payload or an element. Passing one by value moves it, so using the variable afterwards is the error '`m` was moved at ...'; pass a borrow to keep using it. The text is the same either way, and any other borrow renders the value it borrows:
 ```cy
 m := Map[str, int]{a=1}
 a := Array[int]{1, 2}
 print(&m)                           --> {'a': 1}
 print(&a)                           --> {1, 2}
 print('%{&Point{x=1, y=2}}')        --> Point{x=1, y=2}
+print(a)                            --> {1, 2}, and `a` is moved
 ```
 
 `dump` and `dump_str` render the same values over several lines for inspection. Each struct field or sequence element takes its own line, slices and vectors carry their type name, and scalars render like `print`:

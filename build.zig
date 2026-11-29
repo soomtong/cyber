@@ -507,11 +507,12 @@ fn testFilters(b: *std.Build) []const []const u8 {
     return b.dupeStrings(&.{filter});
 }
 
-/// A test is built when its name contains one of the filters. "Tests." of behavior_test.zig holds every `.cy` case,
-/// so it is always built, and it selects its cases at run time with `CYBER_TEST_FILTER`.
+/// A test is built when its name contains one of the filters. "Tests." of behavior_test.zig holds every `.cy` case
+/// and "Compile." every example, so both are always built, and they select their paths at run time with
+/// `CYBER_TEST_FILTER`.
 fn behaviorTestFilters(b: *std.Build) []const []const u8 {
     const filter = testFilter orelse return &.{};
-    return b.dupeStrings(&.{ filter, "test.Tests." });
+    return b.dupeStrings(&.{ filter, "test.Tests.", "test.Compile." });
 }
 
 fn add_cli_test(b: *std.Build, cli: *std.Build.Module) !*std.Build.Step.Compile {

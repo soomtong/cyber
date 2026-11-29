@@ -28,6 +28,13 @@ zig build trace-test
 zig build test -Dtest-filter=switch
 zig build behavior-test -Dtest-filter=control_flow/
 
+# The examples and tools that "Compile." compiles are named by their path too: `-Dtest-filter=happy.cy`
+# compiles `examples/happy.cy`, and `-Dtest-filter=Compile.` compiles all of them.
+zig build behavior-test -Dtest-filter=examples/
+
+# Zig 0.17.1 prints `failed command: ...` after the stderr of a test run that passed.
+# The exit code of `zig build` (0) and the `Tests passed: n/m` lines tell whether it passed.
+
 # A test that leaks memory fails. A behavior case that leaks prints `leaked N blocks in <path>`
 # and the allocator prints where each block was allocated.
 

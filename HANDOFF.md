@@ -55,6 +55,8 @@
 - 걸리는 곳을 우회하지 말고 언어 · std를 고친다. 언어 결정이 갈리면 권고를 붙여 AskUserQuestion으로 묻는다.
 - 예제마다: `src/behavior_test.zig` 끝의 `compileCase("../examples/<이름>.cy")`, `examples/README.md` 한 줄, `unreleased.md` 절,
   tars-agent `docs/TODO.md`의 cyber 변경 항목(사용자 영향 변경만), 가능하면 Python 참조 구현과 대조.
+- 예제 확인: `task test:behavior FILTER=<이름>.cy`가 `Compile.`의 그 예제도 컴파일한다(`FILTER=Compile.`은 전부). 통과한
+  실행에도 붙는 `failed command:` 줄은 Zig 0.17.1 빌드 러너 버그다(rc=0이면 통과, `docs/build.md`).
 - `cyber fmt <파일>`은 구조체 리터럴을 `name = 'x'`로 바꾸니 예제에 돌리지 않는다.
 - `random`의 같은 시드 수열은 매뉴얼의 약속이다. `src/std/random.zig`의 알고리즘을 바꾸면 `src/test/modules/random.cy` 기준값이
   깨지고, 바꾼다면 릴리스 노트 호환성 절에 적는다.

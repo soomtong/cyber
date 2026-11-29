@@ -1224,6 +1224,11 @@ test "Tests." {
 
 test "Compile." {
     if (!inFirstShard()) return;
+    // A filter that names this test ("Compile") compiles every example, any other filter the paths that contain it.
+    const filter = testCaseFilter();
+    defer if (filter) |f| t.alloc.free(f);
+    compile_filter = if (filter) |f| (if (std.mem.find(u8, "test.Compile.", f) != null) null else f) else null;
+    defer compile_filter = null;
     // examples.
     // try compileCase(.{}, "../examples/fiber.cy");
     try compileCase("../examples/fizzbuzz.cy");
@@ -1281,7 +1286,13 @@ test "Compile." {
     try compileCase("test/bench/string/index.cy");
 }
 
+/// The path filter of "Compile.", `null` for every path.
+var compile_filter: ?[]const u8 = null;
+
 fn compileCase(path: []const u8) !void {
+    if (compile_filter) |filter| {
+        if (std.mem.find(u8, path, filter) == null) return;
+    }
     std.debug.print("test: {s}\n", .{path});
     const fpath = try std.mem.concat(t.alloc, u8, &.{ "src/", path });
     defer t.alloc.free(fpath);

@@ -202,10 +202,9 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
             return c.semaCallFuncSym(funcSym, args, req_value, node);
         },
         .func_template => {
-            // const template = sym.cast(.func_template);
-            // if (template.callable) {
-            //     return c.semaCallGenericFunc(template, args, req_value, node);
-            // }
+            // A call does not infer the parameters of `fn f[T Any]`, only those declared with `%T`.
+            const name = sym.name();
+            return c.reportErrorFmt("`{}` is a function template, so a call does not infer its template parameters. Give them, `{}[int](...)`, or declare them in the parameter types with `%`, `fn {}(x %T)`.", &.{v(name), v(name), v(name)}, sym_node);
         },
         .variant_func => {
             return c.reportErrorFmt("`{}` was declared as a template instance function. Expand the template first.", &.{v(sym.name())}, sym_node);

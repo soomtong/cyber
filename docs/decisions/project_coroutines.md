@@ -203,6 +203,8 @@ Nim처럼 `iterator`를 `proc`과 다른 선언 종류로 두는 길(`generator 
   `[T]`에 추론을 넣지 않는다. 실제 결함은 그 다음에 있었다: 인스턴스가 `resolveUserFuncVariant`로 해석돼 제너레이터 설정을
   건너뛰었고 `rep[int](1, 3)` · `%T` 형태가 'Can not find the symbol `iterator` for `int`.'였다. 같은 날 수정:
   시그니처 변환을 `resolveGeneratorSig`로 뽑아 인스턴스에도 적용한다. 테스트 `concurrency/generator_method.cy`.
+  2026-11-29: `f[T]` 템플릿을 인자로 부르는 오류 문구를 '`f` is a function template, so a call does not infer its template
+  parameters. Give them, `f[int](...)`, or declare them in the parameter types with `%`, `fn f(x %T)`.'로 바꿨다.
 - 함수 본문 안의 `generator fn`은 일반 `fn`과 같이 '`fn` declarations are not allowed here.'
 
 남은 것: `.paused` → `.suspended` 개명(단계 1.5의 나머지), `fiber` · `suspend`(단계 2). 둘 다 같은 날 아래 절에서 했다.

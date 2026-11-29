@@ -881,7 +881,7 @@ release C
 
 ### 3.14 템플릿(제네릭)과 컴파일 타임 분기
 
-- `fn add[T Any](a T, b T) -> T`: 명시적 템플릿. `add[int](1, 2)`처럼 대괄호로 확장한다. 인자만으로는 추론되지 않아 `add(1, 2)`는 "Unsupported call from symbol: `func_template`".
+- `fn add[T Any](a T, b T) -> T`: 명시적 템플릿. `add[int](1, 2)`처럼 대괄호로 확장한다. 인자만으로는 추론되지 않아 `add(1, 2)`는 '`add` is a function template, so a call does not infer its template parameters. ...'.
 - `fn largest(a %T, b T) -> T`: `%T`가 인자 타입에서 추론되는 템플릿 매개변수다. `[]%T`처럼 안쪽 타입도 추론된다.
 - `fn zero(%T type) -> T`: 타입을 값처럼 받는 제네릭 함수.
 - `type Box[T Any]:`: 타입 템플릿. 같은 인자로 확장하면 같은 타입이 나온다(memoized).
@@ -1379,7 +1379,7 @@ print(total)
 | `Can not find the symbol `&&` for `bool`.` | JS의 `&&` | `and` (`&&`는 비트 AND) |
 | `Expected type `bool`, got `int`.` | `if x:` (truthy) | `if x != 0:` |
 | `Return statement is not allowed in the main block.` | 최상위에서 `return` | `fn main():` 로 감싼다 |
-| "Unsupported call from symbol: `func_template`". | `fn f[T Any]`를 `f(x)`로 호출 | `f[int](x)` 또는 `fn f(x %T)` |
+| '`f` is a function template, so a call does not infer its template parameters.' | `fn f[T Any]`를 `f(x)`로 호출 | `f[int](x)` 또는 `fn f(x %T)` |
 | `Could not determine optional type for `none`.` | 목표 타입 없는 `none` | `var a ?int = none` |
 | `Field `len` does not exist in `[]int`.` | `xs.len` (속성 아님) | `xs.len()` |
 | `Can not find the symbol `+` for `?int`.` | Option 을 풀지 않고 산술 | `x.?`, `if x \|v\|`, `?else` |

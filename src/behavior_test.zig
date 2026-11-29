@@ -836,6 +836,7 @@ fn test_core(run: *Runner) void {
     run.case("core/sort_by_key.cy");
     run.case("core/sort_by_key_no_less_error.cy");
     run.case("core/sort_merge.cy");
+    run.case("core/slice_clone.cy");
     run.case("core/str_init_struct_error.cy");
     run.case("core/optionals_incompat_value_error.cy");
     run.case("core/optionals_unwrap_panic.cy");
@@ -1097,6 +1098,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("functions/builtin_func_value_error.cy");
     run.case("functions/func_sym_lift_error.cy");
     run.case("functions/func_sym_addr_error.cy");
+    run.case("functions/func_template_infer_error.cy");
     run.case("syntax/func_parent_no_name_error.cy");
     run.case("syntax/global_parent_no_name_error.cy");
     run.case("syntax/if_expr_no_paren_error.cy");
@@ -1269,6 +1271,7 @@ test "Compile." {
     try compileCase("../examples/collatz.cy");
     try compileCase("../examples/sieve.cy");
     try compileCase("../examples/closest_pair.cy");
+    try compileCase("../examples/sorting.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

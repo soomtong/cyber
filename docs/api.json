@@ -250,6 +250,7 @@
         {"name": "appended", "recv": "&Slice[]", "sig": "appended(span [&]T) -> Self", "doc": "A new `Slice` with the elements of `span` at the end. The receiver is unchanged."},
         {"name": "appended", "recv": "&Slice[]", "sig": "appended(arr AsSpan[T]) -> Self", "doc": "A new `Slice` with the elements of `arr` at the end. The receiver is unchanged."},
         {"name": "clear", "recv": "&&Slice[]", "sig": "clear()", "doc": "Removes all elements in place."},
+        {"name": "clone", "recv": "&Slice[]", "sig": "clone() -> Self", "doc": "A copy of the elements in a new buffer that only the result holds. A copy of a slice (`ys := xs`) shares the elements, so a write to one (`ys[0] = 9`, `ys.sort()`) is seen through the other. `xs.clone()` is not."},
         {"name": "contains", "recv": "&Slice[]", "sig": "contains(needle T) -> bool"},
         {"name": "owns_buffer", "recv": "&Slice[]", "sig": "owns_buffer() -> bool", "doc": "Whether this `Slice` holds its buffer alone (it is not a sub-slice and no other value holds the buffer). Only then can a resize op change the buffer in place."},
         {"name": "owns_room", "recv": "&Slice[]", "sig": "owns_room(new_cap int) -> bool", "doc": "Whether this `Slice` owns its buffer and the buffer has room for `new_cap` elements."},

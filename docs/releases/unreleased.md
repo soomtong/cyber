@@ -113,3 +113,20 @@ CI: PR 빌드(`pr-build.yml`)의 macOS 러너를 릴리스 빌드와 같은 `mac
   넘으면 개수와 마지막 10개를 찍고 체에 걸린 시간을 ms로 덧붙인다. `10000000` → `664,579 primes up to 10,000,000, the last 10:
   9999889, ..., 9999991`(ReleaseSafe에서 약 270 ms). 하나씩 나눠 보는 `next_prime.cy`, 한 수를 분해하는 `prime_factors.cy`와
   짝이다. 2 ~ 120과 소수의 제곱 근처 · 10^k · 10^8까지 155개 n의 첫 줄이 Python 체 참조 구현과 같다.
+
+## 예제 `sorting.cy`, 슬라이스 `clone`, 함수 템플릿 호출 오류 (2026-11-29)
+
+- 예제: 병합 정렬과 거품 정렬을 `less` 함수로 원소 타입에 대해 일반화하고(`fn merge_sort(xs []%T, less Func[fn(T, T) -> bool],
+  steps &&Steps) -> []T`, `fn bubble_sort(xs &&[]%T, ...)`), 비교 · 교환 횟수를 세어 내장 `sort` · `sort_by_key`와 대조한다. 거품
+  정렬은 마지막 교환 자리에서 다음 순회를 멈춘다. 인자 없이는 시드 2026의 수 16개, 길이로 정렬하는 단어 10개(같은 길이의 순서를
+  지키는 안정 정렬 확인), n = 10 · 100 · 1,000의 표를 보이고, 인자로는 그 정수를 정렬한다(최대 10,000개).
+  `5 -2 9 1 5` → `Merge sort:  -2 1 5 5 9 (7 comparisons)`, `Bubble sort: -2 1 5 5 9 (8 comparisons, 4 swaps)`,
+  `Both agree with the built-in sort.`. 표의 1,000개 무작위 수는 병합 8,670 · 거품 495,823 비교(교환 249,463), 정렬된 입력은
+  4,932 · 999다. 같은 알고리즘 · 계수와 Xoshiro256++ 시드 수열을 옮긴 Python 참조와 기본 출력 전체 및 인자 73개(빈 · 1개 ·
+  정렬된 · 역순 · 같은 값 · `int` 양 끝 포함)의 출력이 글자 그대로 같다.
+- 더한 것: `[]T`의 `clone()`. 슬라이스의 복사(`ys := xs`)는 원소를 공유해 `ys[0] = 9` · `ys.sort()`가 `xs`에도 보이는데, 따로
+  쓰는 복사를 만드는 공개 메서드가 없었다(`Array.clone`만 있었다). 이제 `xs.clone()`은 원소를 새 버퍼에 복사한다. 부분 슬라이스는 그
+  원소만 복사한다.
+- 오류 문구: `fn first[T Any](xs []T)`를 `first(xs)`로 부르면 'Unsupported call from symbol: `func_template`'이던 것이 이제
+  '`first` is a function template, so a call does not infer its template parameters. Give them, `first[int](...)`, or
+  declare them in the parameter types with `%`, `fn first(x %T)`.'다. `[T]`는 명시적 확장 전용, 추론은 `%T`라는 구분은 그대로다.

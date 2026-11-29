@@ -1317,6 +1317,13 @@ xs[0] = 9
 print(ys[0])      --> 1
 ```
 The last `print` shows `1` because `append` already gave `xs` its own buffer. Without the `append`, `ys[0]` would be `9`.
+`clone()` gives a slice its own buffer from the start, so writes and sorts of the copy are not seen through the original:
+```cy
+xs := []int{3, 1, 2}
+ys := xs.clone()
+ys.sort()
+print(xs)         --> {3, 1, 2}
+```
 
 A slice that holds its buffer alone resizes in place without copying. A loop of `append` or `+=` takes amortized constant
 time per element, while a loop of `xs = xs + v` copies the slice every time.
@@ -3128,6 +3135,11 @@ The function template can then be expanded to a function:
 add_int := add[int]
 print(add_int(1, 2))    --> 3
 print(add[float](1, 2)) --> 3.0
+```
+
+A call does not infer the template parameters from the arguments. To infer them, declare them in the parameter types with `%` (see [Infer parameter](#infer-parameter)):
+```cy
+add(1, 2)    --> CompileError: `add` is a function template, so a call does not infer its template parameters. Give them, `add[int](...)`, or declare them in the parameter types with `%`, `fn add(x %T)`.
 ```
 
 ### Generic functions.

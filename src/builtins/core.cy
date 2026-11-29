@@ -1618,14 +1618,10 @@ fn (&Slice[]) appended(arr AsSpan[T]) -> Self:
 fn (&&Slice[]) clear():
     self.size_down(0)
 
--- fn (&Slice[]) clone() -> Self:
---     new_buf := alloc(T, self.length).ptr
---     new_buf[0..self.length].init(self.buf[0..self.length])
---     return {
---         buf    = new_buf,
---         length = self.length,
---         cap    = self.length,
---     }
+--| A copy of the elements in a new buffer that only the result holds. A copy of a slice (`ys := xs`) shares the
+--| elements, so a write to one (`ys[0] = 9`, `ys.sort()`) is seen through the other. `xs.clone()` is not.
+fn (&Slice[]) clone() -> Self:
+    return self.clone_copy(self._len)
 
 fn (&Slice[]) contains(needle T) -> bool:
     return self.span().contains(needle)

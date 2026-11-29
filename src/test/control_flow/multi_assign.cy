@@ -92,4 +92,25 @@ bag[0], bag[1] = bag_num(), bag_str()
 test.eq(3, bag.n)
 test.eq('bagged', bag.s)
 
+-- A right side that is not a literal takes the type of its place, like a single assignment.
+var k1 i32 = 1
+var k2 i32 = 2
+k1, k2 = k2 * 2, 10 + 1
+test.eq(i32(4), k1)
+test.eq(i32(11), k2)
+pa := Pt{x=1, y=2}
+pb := Pt{x=3, y=4}
+pa, pb = {x=9, y=8}, pa
+test.eq(9, pa.x)
+test.eq(1, pb.x)
+type Span:
+    lo i32
+    hi i32
+fn (&&Span) flip():
+    self.lo, self.hi = self.hi + 0, -self.lo
+sp := Span{lo=1, hi=5}
+sp.flip()
+test.eq(i32(5), sp.lo)
+test.eq(i32(-1), sp.hi)
+
 --cytest: pass

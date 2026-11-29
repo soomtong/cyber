@@ -411,7 +411,15 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
     for (multi.stmts) |stmt| {
         const right = if (multi.decl) stmt.cast(.var_decl).right else stmt.cast(.assign_stmt).right;
         if (isLiteralOperand(right)) continue;
-        const res = try c.semaExpr(right, .{});
+        // The type of the place is a hint, like the target type of a single assignment (`i32` `a, b = b * 2, 1 + 1`,
+        // `p, q = {x=1, y=2}, p`). The assignment then checks the value as before.
+        var cstr: sema.Cstr = .{};
+        if (!multi.decl) {
+            if (placeTypeHint(c, stmt.cast(.assign_stmt).left)) |place_t| {
+                cstr = .{ .target_t = place_t, .fit_target = true };
+            }
+        }
+        const res = try c.semaExpr(right, cstr);
         if (res.type.kind() == .void or res.type.kind() == .never) {
             return c.reportError("Expected a value.", right);
         }
@@ -431,6 +439,36 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
     // does not use up the locals. Their values were taken, and they have nothing to destruct. The hidden locals of a
     // declaration stay below the names it declares until the block ends.
     if (!multi.decl) try sema_local.popLocals(c, var_start, node);
+}
+
+/// The type of a place of a `multi_stmt` that is known without analyzing it: a local (`a`) or a field of one
+/// (`p.x`, `self.x`). Analyzing the place would evaluate it before the right side and could move or borrow. Other
+/// places (`xs[i]`, `f().x`, a global) give no hint.
+fn placeTypeHint(c: *cy.Chunk, node: *ast.Node) ?*cy.Type {
+    switch (node.type()) {
+        .group => return placeTypeHint(c, node.cast(.group).child),
+        .ident => {
+            if (c.semaProcs.items.len == 0) return null;
+            const entry = c.proc().var_cache_entries.get(c.nodeString(node)) orelse return null;
+            if (entry.type != .local) return null;
+            const local = &c.varStack.items[entry.data.local.varId];
+            if (local.type != .local) return null;
+            return local.decl_t;
+        },
+        .accessExpr => {
+            const access = node.cast(.accessExpr);
+            if (access.right.type() != .ident) return null;
+            var rec_t = placeTypeHint(c, access.left) orelse return null;
+            if (rec_t.getRefLikeChild()) |child_t| rec_t = child_t;
+            if (rec_t.kind() != .struct_t) return null;
+            const name = c.nodeString(access.right);
+            for (rec_t.cast(.struct_t).fields()) |field| {
+                if (std.mem.eql(u8, field.sym.head.name(), name)) return field.type;
+            }
+            return null;
+        },
+        else => return null,
+    }
 }
 
 /// Evaluates `node` into a hidden local that lives until the statement ends, when its evaluation calls a function:

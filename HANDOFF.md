@@ -602,7 +602,7 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
    튜플 분해(`q, r := divmod(...)`), 고정 배열 `[N]T`의 메서드는 `F[..]`를 거친다.
    core.cy 앞부분을 바꾸면 panic trace 줄이 밀린다. `rg -ln 'core:[0-9]+' src/test`의 파일마다 Debug CLI 출력의 `core:줄:열`로 바꾼다
    (이번 세션에 네 번 함). `cyber fmt <파일>`은 구조체 리터럴을 `name = 'x'`로 바꾸니 예제에 돌리지 말 것.
-   0.4.23이 마지막 릴리스다(노트 `docs/releases/0.4.23.md`).
+   0.5.0이 마지막 릴리스다(2026-11-29, 노트 `docs/releases/0.5.0.md`, 사용자: "release new minor version 0.5").
 1. 0.4.22 뒤의 기록(노트 `docs/releases/0.4.22.md`). `unreleased.md`에 2026-11-26의 절들이 있다(예제, C API 할당 실패,
    `deny_ffi`, `time` · `regex` · `peg`(주 날짜 파싱 포함), 빌림 자리 대상, `&&h` 인자와 F-216). push하지 않았다.
    표준 입력 절도 있다(`os.input` 등, F-217 · F-218). tars-agent `docs/TODO.md` 59행에 오늘 저녁 변경을 덧붙였다(`398acfc`, push 안 함).
@@ -674,6 +674,8 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
 5. `install.sh <v>`를 scratchpad에 설치해 버전 문자열 · `cyber-lsp initialize` · 예제 하나 확인.
 6. 노트에 태그 커밋 · 빌드 번호를 적어 커밋하고 `docs/decisions/project_fork_release_ci.md`에도 기록.
 - 재태깅 · macOS arm64 로컬 자산 업로드 절차는 `project_fork_release_ci.md`.
+- minor를 올릴 때(0.6.0 등)는 먼저 `<major>.<minor-1>` annotated 태그(예: `0.5`)를 마지막 이전 minor 릴리스 커밋에 찍어 push한다.
+  CI 빌드 번호가 그 태그에서 센다(없으면 Setup 실패).
 
 ## 테스트 요령
 

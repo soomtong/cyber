@@ -263,6 +263,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/closure_copy_nocopy_error.cy");
     run.case("functions/closure_copy_assign_error.cy");
     run.case("functions/closure_copy_part_assign_error.cy");
+    run.case("functions/closure_borrow_only_part_assign_error.cy");
     run.case("functions/closure_copy_borrow_container_error.cy");
     run.case("functions/static.cy");
     run.case("functions/struct_funcs.cy");

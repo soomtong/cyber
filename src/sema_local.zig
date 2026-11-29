@@ -1010,7 +1010,8 @@ pub fn isCopyCapture(c: *cy.Chunk, name: []const u8) bool {
     const entry = prev.var_cache_entries.get(name) orelse return false;
     if (entry.type != .local) return false;
     const decl_t = c.varStack.items[entry.data.local.varId].decl_t;
-    return !decl_t.isObjectLike() and decl_t.kind() != .borrow;
+    if (decl_t.isObjectLike() or decl_t.kind() == .borrow) return false;
+    return !(decl_t.info.borrow_only or decl_t.info.no_copy);
 }
 
 fn pushCapturedVar(c: *cy.Chunk, name: []const u8, parentVarId: sema.LocalId, val_t: *cy.Type, copy: bool) !u32 {

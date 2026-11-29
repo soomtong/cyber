@@ -326,6 +326,11 @@ pub const CaptureInfo = struct {
     /// The lambda keeps a copy of a local that is not a reference: the slot holds a new `^T` of it, made when the
     /// lambda is created (`popLambdaProc`), and a use in the lambda reads through it (`semaCaptured`).
     copy: bool = false,
+    /// The borrows of the copy in the lambda are counted on the captured local (`semaCaptured`). The borrows that the
+    /// local had before are of the local, not of the copy: they are set aside here until the lambda ends.
+    outer_borrows: u8 = 0,
+    outer_ex_borrows: u8 = 0,
+    borrows_set_aside: bool = false,
 };
 
 /// Container for main, fiber, function, and lambda blocks.

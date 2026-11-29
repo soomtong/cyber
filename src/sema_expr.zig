@@ -338,8 +338,22 @@ pub fn semaCaptured(c: *cy.Chunk, idx: usize, node: *ast.Node) !sema.ExprResult 
     const info = &c.proc().captures.items[idx];
     const loc = try c.ir.newExpr(.captured, info.val_t, node, .{ .idx = @intCast(idx) });
     if (info.copy) {
-        // The closure's own `^T` copy of the local.
-        return semaDeref(c, sema.ExprResult.init2(loc), node);
+        // The closure's own `^T` copy of the local. The borrows of the copy in the lambda are checked against the
+        // captured local (`acc.add(1)` of a `fn (&&Acc) add`, `&&acc`, `r := &acc.items[0]`): it outlives the lambda's
+        // locals, and the copy lives as long as the closure. Changing the copy through a method is allowed, assigning
+        // to it is not (`sema_assign.checkConstPart`). The borrows of the local itself are set aside until
+        // `popLambdaProc`: they point into the local, not into the copy.
+        if (!info.borrows_set_aside) {
+            const outer = &c.varStack.items[info.parent_var_idx];
+            info.outer_borrows = outer.active_borrows;
+            info.outer_ex_borrows = outer.active_ex_borrows;
+            outer.active_borrows = 0;
+            outer.active_ex_borrows = 0;
+            info.borrows_set_aside = true;
+        }
+        var res = try semaDeref(c, sema.ExprResult.init2(loc), node);
+        res.data.value.parent_local = info.parent_var_idx;
+        return res;
     }
     var res = sema.ExprResult.initCustom(loc, .capturedLocal, info.val_t, undefined);
     res.addressable = true;

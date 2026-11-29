@@ -1273,6 +1273,14 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
     defer c.alloc.free(captures);
     try procPrologue(c);
     const stmtBlock = try popProc(c);
+    // The borrows of the captured locals that `semaCaptured` set aside. The lambda's own borrows of its copies ended
+    // with its locals.
+    for (captures) |info| {
+        if (!info.borrows_set_aside) continue;
+        const outer = &c.varStack.items[info.parent_var_idx];
+        outer.active_borrows += info.outer_borrows;
+        outer.active_ex_borrows += info.outer_ex_borrows;
+    }
 
     const ir_params = try c.ir.allocArray(ir.FuncParam, params.len);
     for (params, 0..) |param, i| {

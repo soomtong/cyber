@@ -879,7 +879,10 @@ pub fn checkExclusiveBorrowOfField(c: *cy.Chunk, local: sema.LocalId, field: u16
     // the borrow), when `local` was read through it (a borrow container), or when it points into another field.
     var left: usize = @as(usize, b.shared) + b.ex;
     const alias = borrowAlias(c, local);
-    for (c.varStack.items, 0..) |other, i| {
+    // The owner is a local that the lambda captured a copy of (`sema_expr.semaCaptured`): only the lambda's locals
+    // borrow the copy.
+    const start: usize = if (b.owner < c.proc().varStart) c.proc().varStart else 0;
+    for (c.varStack.items[start..], start..) |other, i| {
         if (i == local or other.parent_local != b.owner) continue;
         const copy = other.decl_t == c.varStack.items[local].decl_t and borrowAlias(c, @intCast(i)) == alias;
         if (!copy and !isBorrowVia(c, local, @intCast(i)) and !borrowFieldsDisjoint(field, other.borrow_field) and

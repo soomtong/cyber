@@ -34,12 +34,12 @@ jobs:
             target: x86_64-selinux-gnu
             mode: release
             cmd: cli
-          - host: macos-15-intel
+          - host: macos-26-intel
             target: x86_64-macos-none
             mode: release
             cmd: cli
             lib: true
-          - host: macos-15
+          - host: macos-26
             target: aarch64-macos-none
             mode: release
             cmd: cli
@@ -105,13 +105,13 @@ jobs:
           make
 
       - name: Install zig.
-        if: env.BUILD_HOST == 'macos-15-intel'
+        if: env.BUILD_HOST == 'macos-26-intel'
         run: |
           wget -c https://ziglang.org/download/${{ env.ZIG_VERSION }}/zig-x86_64-macos-${{ env.ZIG_VERSION }}.tar.xz -O - | tar -xJ --strip-components=1 -C /usr/local/bin
           xcode-select --print-path
 
       - name: Install zig.
-        if: env.BUILD_HOST == 'macos-15'
+        if: env.BUILD_HOST == 'macos-26'
         run: |
           wget -c https://ziglang.org/download/${{ env.ZIG_VERSION }}/zig-aarch64-macos-${{ env.ZIG_VERSION }}.tar.xz -O - | tar -xJ --strip-components=1 -C /usr/local/bin
           xcode-select --print-path

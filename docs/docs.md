@@ -309,6 +309,11 @@ for Fields |f|:
 Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields`. ...
 ```
 
+A method that changes its receiver (`fn (&&T)`) and an exclusive borrow `&&C` would change a copy too, so they are compile errors on a constant or a part of it. Copy the constant to a local (`f := Fields[0]`) to change the copy:
+```cy
+Fields[0].rename('x')  --> error: Cannot exclusively borrow a part of the constant `Fields`. It is copied at each use; declare it with `global` to change it.
+```
+
 A slice cannot be a constant: its copies share one buffer until it grows, so a change through one copy would show in the others. The error suggests the fixed array of the same length, and the language server offers that edit. Use `global` for a list that changes:
 ```cy
 const names = []str{'a', 'b'}
@@ -2929,6 +2934,8 @@ inc := fn():
     count += 1
 --> error: Cannot assign to `count` in the lambda. The lambda keeps a copy of it from when it was created; declare it with `^T` to share it with the lambda.
 ```
+
+A method that changes its receiver can be called on the copy (`acc.add(x)`, `xs.append(x)`), and the copy can be passed as `&&acc`. It changes the copy of the lambda, which keeps the change between calls, not the local outside.
 
 To share a variable with the lambda, declare it with the reference type `^T`. The lambda captures the reference, and both see the changes:
 ```cy

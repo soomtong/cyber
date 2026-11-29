@@ -126,3 +126,9 @@ Cyber로 쓴 토큰 기반 포매터다(758줄). AST 없이 같은 규칙을 휴
 - `[]str.join`이 `res += sep + …`로 이어 붙여 길이에 대해 제곱 시간이다(10만 개에 6초). 예제는 `[]byte`에 모아 한 번에 `str`로 바꾼다.
 - `cy.parse`는 구문 오류에서 오류 값을 돌려주지 않고 panic한다. 예제는 잡을 수 없어 스택 트레이스와 함께 종료 코드 1로 끝난다.
 - Debug 빌드에서 `os.exit()`가 `error(SafeAllocator): leaked …`를 출력한다.
+
+## 옛 MEMORY.md 요약 (2026-11-29 옮김)
+
+`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
+
+Zig 구현 `src/format.zig`(VM 불필요, tokenizer · parser · AST만), 토큰을 그대로 다시 내보내고 AST는 블록 들여쓰기 · 이항/단항 구분 · 결과 검증(재파싱 후 AST · 주석 비교)에만 사용, comptime 리플렉션으로 만든 일반 순회 · 비교(`ast.NodeData` pub), 줄 재배치 · 옵션 없음, 괄호 안 이어지는 줄은 연 줄 + 4칸, CLI `src/format_cli.zig`(`--check` · `--stdout` · stdin · 디렉터리, 권한 유지 원자적 쓰기), C API `cl_vm_format`, 같이 고친 tokenizer 두 글자 연산자 끝 위치 · `parseRightExpr2` `op_pos`, 저장소 `.cy` 416개 검증 · 멱등, Cyber 판은 예제 `examples/fmt.cy`, upstream은 계획 없음(#86뿐)

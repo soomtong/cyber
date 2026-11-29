@@ -70,3 +70,9 @@ private 필드에서 막혔다. `to_print_string` · `dump_str` · `@eq` · `@de
   감춰야 하는 값은 타입이 출력 방법을 직접 정한다.
 
 테스트 `modules/private_field_meta.cy`.
+
+## 옛 MEMORY.md 요약 (2026-11-29 옮김)
+
+`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
+
+`fn` · 메서드 · `global` · `const` · 타입 · 템플릿 · 별칭 · 필드의 `-`가 `Sym.metadata.private`(struct · trait · cunion AST에 `hidden` 추가, cy.cy 미러), `module.getResolvedSym` · sema 필드 조회 네 곳이 `check_sym_visible`로 접근 노드의 청크(`node.src()`, `srcUri` 같으면 같은 모듈 = REPL 세션)와 선언 청크를 비교, 별칭은 자기 자신만 검사(`use *` · persist 별칭 통과), 오버로드 가시성 일치, 폴백(core) 조회는 private을 없음으로(2026-11-09 F-30)

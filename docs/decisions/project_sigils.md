@@ -67,3 +67,9 @@
 - `@name`은 호출이 아니면 symbol이라는 옛 규칙 때문에 core 안에서 `@` 이름의 함수를 값으로 넘길 수 없었다
   (`fiber_block_entry`를 `-fn`으로 둔 이유). 이제는 풀리지 않을 때만 오류다.
 - 검색 정규식이 소문자로 시작하는 이름만 잡아 `@Oops` · `@Tiger`를 놓쳤다. 대소문자를 모두 본다.
+
+## 옛 MEMORY.md 요약 (2026-11-29 옮김)
+
+`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
+
+symbol 리터럴은 `symbol.usd`(`@usd`는 대체 표기를 알려 주는 오류, 출력도 `symbol.usd`), 스크립트가 선언할 수 있는 `@` 함수는 hook 13개뿐(`Unknown hook`), `#[unsafe]` · `#[consteval]` · `#[reserve]`는 builtin 전용, builtin 판별은 `Chunk.is_builtin`(각 모듈 bind 함수의 `core.markBuiltinModule`, CLI는 URI가 파일 경로라 `is_std_module_uri`로 안 됨), `#[consteval]`은 `comptime`으로 안 바꿈, 스크립트는 intrinsic 사용 불가(`checkIntrinsicUse`, 컴파일러가 넣는 호출은 `Chunk.internal_callee`), 필요한 기능은 표준 모듈의 일반 이름으로(`c.memcpy` · `meta.consume` · `meta.enum_from_int`, 사용자 결정 2026-11-11)

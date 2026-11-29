@@ -69,3 +69,9 @@ REPL 입력은 `cy.cy`의 `REPL.read`가 줄 단위로 모은다. `:`로 끝나�
 
 테스트는 `src/test/modules/cy.cy` 끝의 `REPL.read()` 절. 전역 `[]str`에서 줄을 공급하는 `ReadLineFn`으로 세 경우(단일 줄 ·
 중첩 블록 · 속성 줄)의 제출 문자열과 프롬프트 열을 확인한다.
+
+## 옛 MEMORY.md 요약 (2026-11-29 옮김)
+
+`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
+
+`persist_main`에서 마지막 맨 표현식을 숨은 지역 `_main_res`에 넣고 `@mainResult`로 VM에 알려 `CLEvalResult`로 돌려줌(`Compiler.main_res`, VM 구조체는 `vm.h` 패딩 때문에 필드 추가 불가), 지역 하나면 복사 없이 빌림, `VM.deinit`은 힙 정리 전에 해제(2026-11-04). 입력 묶기: `REPL.read`가 `#[` 속성 줄을 다음 선언과 묶고 더하는 줄마다 줄바꿈 · 들여쓰기를 넣음, 제너레이터 `for` 순회는 `Generator.iterator` · `next(idx &int)`로 지원, `for`가 `^T` iterable을 retain하지 않던 이중 해제 수정, 결과 값 포매터가 타입 레이아웃을 걸어 option · enum · choice · struct · Slice · Array · Vector · Map · `^T`를 펼침(깊이 3 · 10개 한도), `destructValueAt`에 choice 추가(2026-11-04)

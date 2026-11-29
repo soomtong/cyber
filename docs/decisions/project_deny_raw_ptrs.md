@@ -43,3 +43,9 @@ lib-test `deny_raw_ptrs rejects raw pointers in script chunks.`: 위 다섯 경�
 - 호스트가 자체 로더로 제공하는 Cyber 소스 모듈(예: `agent`)도 사용자 청크로 취급되어 `Ptr`를 쓸 수 없다. 표준 모듈 이름 목록만
   면제한다. 호스트 모듈을 면제하려면 로더 결과에 플래그를 더해야 한다.
 - 컴파일타임 평가(`cte`)는 `semaExpr`를 거치지 않는다. `const`에서 `Ptr` 역참조가 되는지는 확인하지 않았다.
+
+## 옛 MEMORY.md 요약 (2026-11-29 옮김)
+
+`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
+
+`CLEvalConfig` · `CLCompileConfig`의 `deny_raw_ptrs`(기본 false)를 켜면 표준 모듈이 아닌 청크의 식이 `Ptr[T]` · `PtrSpan[T]` · `?Ptr[T]` 타입일 때 컴파일 오류(`sema.check_raw_ptr`, 판별은 노드의 청크 기준: 필드 기본값이 사용자 문맥에서 평가됨). `use c` 없이도 `as[Ptr[int]] 8` · `alloc(int)` · `PtrSpan{length=4}`로 호스트를 죽이던 F-06(2026-11-08). 호스트 로더가 주는 Cyber 모듈도 제한됨, CLI 옵션 없음

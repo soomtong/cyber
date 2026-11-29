@@ -38,3 +38,9 @@ locals across evals."에 오류 세 경우와 블록 안 허용 한 경우를 �
 REPL 값 포매터(`debug.write_value`)는 `[&]T`를 `{base=, length=3}`로 보여 줬다(빌림 필드는 `else => {}`). `Span`(`base` · `length`) ·
 `PtrSpan`(`ptr` · `length`)을 원소 목록으로, `&T` · `&&T`는 `^T`처럼 `&` 뒤에 가리키는 값으로 보이게 했다. lib-test
 "value_desc renders values from the type layout."에 `[&]int{7, 8}` · `&x`.
+
+## 옛 MEMORY.md 요약 (2026-11-29 옮김)
+
+`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
+
+`sp := [&]int{1,2,3}`이 bc_gen "expected mapping to IR local" panic: `has_aux_local`(숨은 `_vec`)이면 `_vec` 선언이 뒤에 오므로 `declare_local` init 대신 `set_local`로(2026-11-04), 테스트 `types/Span.cy`. `persist_main` 맨 위 지역은 이월 시 값을 옮기므로 빌림 타입(`&T` · `[&]T`)이면 컴파일 오류(스택 재할당 뒤 `r.*`가 해제된 메모리를 읽는 것을 확인, 블록 안은 허용), REPL 포매터가 `[&]T` · `PtrSpan`을 원소로, `&T`를 `&값`으로 표시

@@ -55,3 +55,9 @@
   `38272a0c` 이후 애초에 `addr`를 내지 않는다.
 - (완료 2026-11-10) 덤프의 `addr` 표기 `%dst = *%src`는 "레지스터 `src`의 주소"라는 뜻이었고 이 조사에서 역참조로 오독됐다. 덤프 기대
   문자열을 쓰는 테스트는 없어 `bytecode.zig`의 표기를 `%dst = &%src`로 바꿨다. 이 문서와 발견 이슈 표의 `*%` 인용은 당시 출력 그대로다.
+
+## 옛 MEMORY.md 요약 (2026-11-29 옮김)
+
+`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
+
+F-73의 진짜 원인: `bc_gen.genAddressOfField` · `fold_rec_offset`이 `.pointer` · `.borrow`만 주소로 보고 `ex_borrow`(`&&T`)를 값 레코드로 취급해 `addr`(VM에서는 `&stack[reg]`, 덤프 `*%reg`는 역참조가 아님)로 빌림 슬롯의 주소를 필드 주소로 썼다. `38272a0c`의 인라인 `.addr_of` 묶기는 인라인된 호출에서만 증상을 가림. 둘 다 `isRefLike()`로(2026-11-09). 이분 탐색은 scratchpad에 커밋별 worktree + ReleaseSafe 빌드(약 50초)로 `git bisect run`

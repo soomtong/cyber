@@ -72,3 +72,9 @@
 
 - `docs/docs.md` 임베딩 절 예제의 `summary.buf`(`CLBytes`의 필드는 `ptr`), `fn main() -> int:` 뒤에 빠진 `\n`, 선언 없는 `code`.
 - `src/test/setup.zig`의 `expectErrorReport2`가 요약에서 이스케이프 코드를 지우던 두 줄을 없앴다.
+
+## 옛 MEMORY.md 요약 (2026-11-29 옮김)
+
+`MEMORY.md`를 줄이면서 이 문서 본문에 없던 세부가 있어 그 항목을 그대로 옮겼다.
+
+요약 문자열은 데이터라 이스케이프 코드를 넣지 않는다. 색은 `Compiler.report_color`(`cl_vm_set_error_color`, VM 구조체는 `vm.h` padding 때문에 못 늘림, `cl_vm_reset`을 넘어 유지, `cy.VM` 자식이 상속)이고 CLI만 `std.Io.Terminal.Mode.detect`가 `.escape_codes`일 때 켠다(테스트 러너의 `init_cli`는 켜지 않음). `cl_vm_compile_error`는 `last_res == ErrorCompile`일 때만 `debug.reportLoc`의 위치(0부터 · 바이트 · 그 줄까지의 길이)를 주고 `msg` · `uri`는 VM 소유. 리포트는 항상 1개(`reportError`가 곧 `error.CompileError`), 문맥은 `next` 사슬로 요약에만. 오류 없이 부른 summary 둘은 abort 대신 빈 `CLBytes`(스크립트의 `cy.VM().compile_error_summary()`로 닿던 abort). `PANIC_INFLIGHT_OOM`의 panic 요약 abort는 할당 실패 작업에서 `OutOfMemory` 메시지로 바뀜(2026-11-10 F-52)

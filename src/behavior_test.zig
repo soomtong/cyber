@@ -206,6 +206,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/free_op_compare_error.cy");
     run.case("functions/free_op_not_owned_error.cy");
     run.case("functions/free_op_params_error.cy");
+    run.case("types/op_method_borrow.cy");
+    run.case("types/op_method_nocopy_value_error.cy");
     run.case("functions/call_recursive.cy");
     run.case("functions/call_static_lambda_incompat_arg_error.cy");
     run.case("functions/call_struct_param.cy");
@@ -357,6 +359,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/array_nocopy_join_error.cy");
     run.case("memory/array_nocopy_sort_default_error.cy");
     run.case("memory/array_nocopy_literal_var_error.cy");
+    run.case("memory/vector_nocopy_move.cy");
+    run.case("memory/vector_nocopy_copy_error.cy");
     run.case("memory/borrow_outlive_error.cy");
     run.case("memory/borrow_while_exclusive_error.cy");
     run.case("memory/exclusive_borrow_arg_conflict_error.cy");
@@ -829,6 +833,9 @@ fn test_core(run: *Runner) void {
     run.case("core/map_index_panic.cy");
     run.case("core/Map.cy");
     run.case("core/op_precedence.cy");
+    run.case("core/sort_by_key.cy");
+    run.case("core/sort_by_key_no_less_error.cy");
+    run.case("core/str_init_struct_error.cy");
     run.case("core/optionals_incompat_value_error.cy");
     run.case("core/optionals_unwrap_panic.cy");
     run.case("core/Option.cy");

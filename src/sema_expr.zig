@@ -2809,10 +2809,12 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
                 },
                 else => {},
             }
+            if (try opMethodSym(c, left.type, op, true, node)) |func_sym| {
+                return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
+            }
             const leftTypeSym = left.type.sym();
-            const sym = try c.getResolvedSymOrFail(@ptrCast(leftTypeSym), op.name(), node);
-            const func_sym = try sema_call.requireFuncSym(c, sym, node);
-            return c.semaCallFuncSymRec(func_sym, left_n, left, &.{ right_n }, false, node);
+            _ = try c.getResolvedSymOrFail(@ptrCast(leftTypeSym), op.name(), node);
+            unreachable;
         },
         .bitwiseAnd,
         .bitwiseOr,
@@ -2898,9 +2900,8 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
             }
 
             // Look for a method of the left type, then for a free operator function of either operand type.
-            if (try c.accessResolvedSym(left.type, op.name(), node)) |sym| {
-                const func_sym = try sema_call.requireFuncSym(c, sym, node);
-                return c.semaCallFuncSymRec(func_sym, left_n, left, &.{ right_n }, false, node);
+            if (try opMethodSym(c, left.type, op, false, node)) |func_sym| {
+                return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
             }
             if (isNumberLitNode(right_n)) {
                 // `c * 2`: only the module of the left type can declare the operator, and the literal takes the type
@@ -2932,6 +2933,50 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         },
         else => return c.reportErrorFmt("Unsupported binary op: {}", &.{v(op)}, node),
     }
+}
+
+/// The operator method `op` of `left_t`. A comparison of a borrow (`&R`, `&&R`) finds a method of the type it
+/// borrows only when the method takes `self` by borrow (`` fn (&R) `<`(o &R) ``): a method that takes `self` by
+/// value would need a copy of it.
+fn opMethodSym(c: *cy.Chunk, left_t: *cy.Type, op: cy.BinaryExprOp, compare: bool, node: *ast.Node) !?*cy.sym.FuncSym {
+    const sym = (try c.accessResolvedSym(left_t, op.name(), node)) orelse return null;
+    const borrowed = left_t.kind() == .borrow or left_t.kind() == .ex_borrow;
+    if (!compare or !borrowed) return try sema_call.requireFuncSym(c, sym, node);
+    if (sym.type != .func) return null;
+    var func: ?*cy.Func = sym.cast(.func).first;
+    while (func) |f| : (func = f.next) {
+        const params = f.sig.params();
+        if (params.len != 2) continue;
+        switch (params[0].get_type().kind()) {
+            .borrow, .ex_borrow => return sym.cast(.func),
+            else => {},
+        }
+    }
+    return null;
+}
+
+/// Whether an overload of the operator method `sym` takes the right operand by borrow (`` fn (&R) `<`(o &R) ``).
+fn takesRightByBorrow(sym: *cy.sym.FuncSym) bool {
+    if (!sym.isResolved()) return false;
+    var func: ?*cy.Func = sym.first;
+    while (func) |f| : (func = f.next) {
+        const params = f.sig.params();
+        if (params.len == 2 and params[1].get_type().kind() == .borrow) return true;
+    }
+    return false;
+}
+
+/// `a op b` with the operator method `sym` of the type of `a`. When the method takes the right operand by borrow,
+/// `b` is borrowed like the receiver: `a < b` then works for a type that can not be copied.
+fn semaOpMethod(c: *cy.Chunk, sym: *cy.sym.FuncSym, left_n: *ast.Node, left: *sema.ExprResult, right_n: *ast.Node,
+    node: *ast.Node) !sema.ExprResult {
+    if (takesRightByBorrow(sym)) {
+        const right = try semaRightOperand(c, left, left_n, right_n, .{ .reqTypeCstr = false });
+        return sema_call.semaCallFuncSymRec2(c, sym, &.{
+            Argument.initReceiver(left_n, left.*), Argument.initReceiver(right_n, right),
+        }, node);
+    }
+    return c.semaCallFuncSymRec(sym, left_n, left.*, &.{ right_n }, false, node);
 }
 
 /// The type whose declaring module can hold a free operator function for `type_`: borrows look at their child.

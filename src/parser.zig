@@ -5498,21 +5498,23 @@ fn toBinExprOp(op: cy.tokenizer.TokenType) ?cy.ast.BinaryExprOp {
 
 pub fn getBinOpPrecedence(op: cy.ast.BinaryExprOp) u8 {
     switch (op) {
-        .bitwiseLeftShift, .bitwiseRightShift => return 10,
+        .bitwiseAnd => return 10,
 
-        .bitwiseAnd => return 9,
+        .bitwiseXor, .bitwiseOr => return 9,
 
-        .bitwiseXor, .bitwiseOr => return 8,
-
-        .pow => return 7,
+        .pow => return 8,
 
         .slash, .percent, .star => {
-            return 6;
+            return 7;
         },
 
         .minus, .plus => {
-            return 5;
+            return 6;
         },
+
+        // Below the arithmetic operators, as in Python, C, Rust and Zig: `a << n % 8` is `a << (n % 8)` and
+        // `xs << x + 1` appends `x + 1`.
+        .bitwiseLeftShift, .bitwiseRightShift => return 5,
 
         .cast => return 4,
 

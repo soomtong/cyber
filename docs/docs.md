@@ -364,18 +364,20 @@ All infix operators have left-to-right associativity and all prefix operators ha
 | `^` | prefix | Lift. |
 | `&` | prefix | Borrow. |
 | `*` | prefix | Address of. |
-| `<<` `>>` | infix | Bitwise left shift, right shift. |
 | `&&` | infix | Bitwise and. |
 | `||` `~` | infix | Bitwise or, exclusive or. |
 | `**` | infix | Power or repeat. |
 | `/` `%` `*` | infix | Division, modulus, multiplication. |
 | `+` `-` | infix | Addition, subtraction. |
+| `<<` `>>` | infix | Bitwise left shift, right shift. Append. |
 | `>` `>=`<br/>`<` `<=`</br>`!=` `==` | infix | Greater, greater or equal, less, less or equal, not equals, equals. |
 | `not` | prefix | Logical not. |
 | `and` | infix | Logical and. |
 | `or` | infix | Logical or. |
 | `..` | infix | Range. |
 | `?else` `!else` | infix | Default value for an optional or a result. The right side takes the rest of the expression, so `opt ?else '' == 'x'` compares the default. Write `(opt ?else '') == 'x'`. `!else` is written without a space: `f()! else` unwraps with `!`, and the `else` belongs to an `if` expression (`if (c) f()! else 0`). |
+
+The shift operators are below the arithmetic operators, as in Python and C: `1 << n - 1` is `1 << (n - 1)`, and `xs << x + 1` appends `x + 1` to an array. The other bitwise operators are above the arithmetic operators, so `flags && 1 << bit` is `(flags && 1) << bit`. Write `flags && (1 << bit)`.
 
 ### Arithmetic operators.
 The following arithmetic operators are supported for [numeric data types](#numbers).
@@ -1262,6 +1264,9 @@ print(arr.len())  --> 4
 arr.sort(|a, b| a < b)
 arr.sort()
 
+-- Sort by a key. Elements with the same key keep their order.
+arr.sort_by_key(|a| -a)
+
 -- Reverse the slice in place.
 arr.reverse()
 
@@ -1937,6 +1942,21 @@ e := 2 * a      -- The literal takes the type of the parameter.
 ```
 A number literal on either side takes the type of the parameter (`c * 2` with `fn `*`(c Cents, f float)`). A left operand of a type from another module, such as `str`, finds a function in the module of the right type.
 This works for the arithmetic and bitwise operators (`+ - * / % ** && || ~ << >>`). A module-level operator function takes two parameters, and one of them must be a type declared in the same module. A module can not add an operator to two types that it does not own, since `a op b` would never find it. Comparison operators (`< <= > >=`) are only methods of the left operand type.
+
+A type that can not be copied declares its operators with borrows. `a < b` then borrows both operands instead of moving them, and a borrowed operand (`&a < &b`) works too. A comparison operator of such a type must take borrows:
+```cy
+type Job struct:
+    with NoCopy
+    id int
+
+fn (&Job) `<`(o &Job) -> bool:
+    return self.id < o.id
+
+a := Job{id=1}
+b := Job{id=2}
+print(a < b)        --> true
+print(a.id)         --> 1
+```
 
 Special operators have their own name. This example overloads the `index` operator and the `set index` operator:
 ```cy
@@ -3069,6 +3089,18 @@ names := counts.keys()
 names.sort(|a, b| c[a] > c[b])    -- {'web', 'db', 'app'}
 ```
 
+`sort_by_key` takes a function that returns the key of an element, and sorts in ascending order of the keys. The key type needs a `<` operator. The function is called once for each element, and elements with the same key keep their order. For descending order, negate the key or call `reverse()` afterwards (which also reverses the elements with the same key):
+```cy
+type Count struct:
+    name str
+    n    int
+
+cs := []Count{{name='db', n=8}, {name='app', n=7}, {name='web', n=23}}
+cs.sort_by_key(|c| c.n)        -- app, db, web
+cs.sort_by_key(|c| -c.n)       -- web, db, app
+cs.sort_by_key(|c| c.name)     -- app, db, web
+```
+
 ## Function calls.
 Functions can be called with arguments wrapped in parentheses:
 ```cy
@@ -3418,7 +3450,9 @@ for a |&e|:         -- Iterate by borrow.
 x := a[0]
 --> error: Cannot copy `Foo`, type implements `NoCopy`.
 ```
-The methods that copy an element, such as `clone`, `last`, `pop`, `contains`, `index` and `join`, do not exist for such an array. `remove(i)` deinitializes the element instead of returning it. `sort(less)` and `reverse` move the elements, and `less` receives borrows (`fn(&T, &T) -> bool`): `a.sort(|x, y| x.a < y.a)`. `sort()` without a function needs copyable elements. All of this applies to an array of arrays too: `Array[Array[int]]{{1}, {2, 3}}`.
+The methods that copy an element, such as `clone`, `last`, `pop`, `contains`, `index` and `join`, do not exist for such an array. `remove(i)` deinitializes the element instead of returning it. `sort(less)`, `sort_by_key(key)` and `reverse` move the elements. `less` and `key` receive borrows (`fn(&T, &T) -> bool`, `fn(&T) -> K`): `a.sort(|x, y| x.a < y.a)`, `a.sort_by_key(|x| x.a)`. `sort()` without a function needs a `<` operator that takes borrows (``fn (&Foo) `<`(o &Foo) -> bool``). All of this applies to an array of arrays too: `Array[Array[int]]{{1}, {2, 3}}`.
+
+A vector of such elements (`[2]Foo`) can not be copied either. It moves like its elements: after `w := v`, `v` can not be used.
 
 Some types such as `Array` disallows copying but can still be [cloned](#cloning) or [moved](#moving).
 

@@ -14,14 +14,14 @@ d := -x.!y.?.*
   (variable_declaration
     (identifier)
     (binary_expression
-      (number)
       (binary_expression
         (number)
         (binary_expression
           (number)
           (binary_expression
             (number)
-            (number))))))
+            (number))))
+      (number)))
   (variable_declaration
     (identifier)
     (binary_expression

@@ -1,17 +1,20 @@
 # HANDOFF (2026-11-29): 0.5.2 릴리스(0.4..0.5.1 코드 리뷰 수정)
 
 지난 작업의 연대기(2026-11-18 ~ 29, 0.4.15 ~ 0.5.1의 목표 · 완료 목록 · 당시 남은 것)는 `docs/history/handoff-archive-2026-11.md`.
-릴리스별 내용은 `docs/releases/<버전>.md`, 결정은 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-225까지).
+릴리스별 내용은 `docs/releases/<버전>.md`, 결정은 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-236까지).
 
 ## 현재 상태
 
-- 브랜치 `master`, origin/master와 같다. `unreleased.md`는 머리말만 있다.
+- 브랜치 `master`, origin/master보다 앞서 있다(push 전). `unreleased.md`에 0.5.2 뒤 변경 두 절이 있다: 결정 문서 점검에서 나온
+  수정(빌림 멤버 이동, 빌림 payload choice, `yield` 너머 빌림, 왼쪽 리터럴 연산자, `Map` · `Array` 값 출력, `NoCopy` 원소 정렬),
+  그리고 시프트 우선순위 · `sort_by_key` · 복사할 수 없는 타입의 연산자 · `[N]T` 이동(2026-11-29).
 - 0.5.2 릴리스(2026-11-29): 태그 `0.5.2` → `694fb3c9`, 빌드 `build-69-694fb3c`, 에셋 15개, Latest.
   `0.4..0.5.1` 전체 코드 리뷰(`/code-review xhigh`)의 발견 15건과 재검토 발견을 고친 패치 릴리스. 노트 `docs/releases/0.5.2.md`.
   릴리스 커밋은 16단계 검증 rc=0 뒤 master에 push했다.
-- tars-agent(`/Users/dp/Repository/tars-agent`): `prompt/cyber-subset.md` · `cyber-subset.en.md`에 const 배타 빌림 · 클로저 복사본
-  메서드 규칙을 반영해 `7962685`로 커밋했다(push 전). origin에는 `55002b9`(random 항목)까지 있다.
-- cyber.nvim은 깨끗하다.
+- tars-agent(`/Users/dp/Repository/tars-agent`): 안내 두 판 · 스펙 05 · 08 · `docs/TODO.md`에 0.5.2 뒤 변경(빌림 이동 규칙, `deny_ffi`,
+  `sort_by_key`, 시프트 우선순위)을 반영해 커밋했다(push 전). origin에는 `55002b9`(random 항목)까지 있다.
+- cyber.nvim: `exts/tree-sitter`의 시프트 우선순위 변경을 `task sync -- ~/Repository/cyberscript`로 가져왔다(커밋 전이면
+  `git status`로 확인).
 
 ## 남은 작업
 
@@ -29,6 +32,10 @@
 - [ ] numpy 같은 배열 모듈(0.6 후보, 조사만 함): `docs/decisions/project_std_ndarray_todo.md`의 "정할 것"(용도 · 차원 · BLAS ·
   이름)을 사용자에게 먼저 묻고, 네 언어(numpy · Rust `ndarray` · Zig · Nim `Arraymancer`) 비교 문서 뒤 구현. `random`의 가중치
   선택 · 비복원 추출도 그때 다시 본다.
+- [ ] 시프트 우선순위(2026-11-29): `&&` · `||` · `~`는 산술 위에 남아 `flags && 1 << bit`에 괄호가 필요하다. 자주 걸리면 비트
+  연산 전부를 Python 순서로 내리는 안을 다시 본다(`project_operator_lookup.md` "시프트 우선순위").
+- [ ] `Span`(`v[..]`)의 빌림 순회(`for v[..] |&e|`)가 없다('`[&]R` can not be iterated by borrow.'). 복사할 수 없는 원소의
+  vector `[N]R`을 돌려면 인덱스로 `&v[i]`를 쓴다.
 - [ ] F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
   `Array` · `[N]T` 판을 더한다.
 - [ ] tars-agent: 세션 허용 목록에 `random`을 열지(그쪽 `docs/TODO.md` 59행 항목).

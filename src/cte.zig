@@ -633,6 +633,7 @@ fn evalStmt(c: *cy.Chunk, ctx: EvalContext, stmt: *ast.Node) !EvalStmtResult {
             const ct_stmt = stmt.cast(.ct_stmt);
             return evalStmt(c, ctx, ct_stmt.child);
         },
+        .passStmt => {},
         else => {
             return c.reportErrorFmt("Inline eval: Unsupported {}.", &.{v(stmt.type())}, stmt);
         }

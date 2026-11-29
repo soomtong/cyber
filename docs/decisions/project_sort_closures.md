@@ -139,7 +139,7 @@ cs.sort_by_key(|c| c.n)                       -- []Count, 오름차순
   - 이 걸림돌은 0.4.19에서 풀렸다: 추론 람다는 매개변수를 목표 함수 타입에서, 템플릿 인자는 본문의 타입에서 정한다(매뉴얼
     "Infer parameter." 절, `fn map(items []%T, f fn(T) -> %U)`). `fn key_of(x %T, key &OpaqueFunc[fn(T) -> %K]) -> K`에
     `key_of(c, |c| c.n)`이 `int`를 돌려준다.
-  - `sort_by_key`는 아직 없다(`core.cy`).
+  - `sort_by_key`는 2026-11-29에 넣었다(끝의 "`sort_by_key`" 절).
 
 ## 결정할 것
 
@@ -149,7 +149,7 @@ cs.sort_by_key(|c| c.n)                       -- []Count, 오름차순
 
 결정(2026-11-20, 사용자): A는 구현하지 않고 조사만 먼저 한다. 갈림길인 "`&T` 캡처가 fiber 스택 이동에 이미 안전한가"를 확인해
 아래 절에 적는다. A 구현과 `sort_by_key`는 0.5 뒤에 다시 정한다. 0.5.2가 나왔으므로 지금이 다시 정할 차례다. A는 아직
-하지 않았고 흔한 경우는 값 캡처(아래)가 푼다. `sort_by_key`는 걸림돌이 풀려 넣을지만 정하면 된다.
+하지 않았고 흔한 경우는 값 캡처(아래)가 푼다. `sort_by_key`는 2026-11-29에 넣었다(끝 절).
 
 ## 안 A 조사 (2026-11-20)
 
@@ -187,3 +187,20 @@ master `1bc5426e` Debug CLI로 확인했다.
 일반 지역을 쓰는 람다는 이제 그 값의 복사를 갖는다(`project_closure_copy_capture.md`). `weights`가 `[]int`면
 `order.sort(|a, b| weights[a] < weights[b])`가 그대로 된다. 안 A(빌려 캡처)는 하지 않았다. `Map`은 `NoCopy`라 여전히
 `c := &counts`를 먼저 쓴다(그 오류 문구가 이것을 권한다).
+
+## `sort_by_key` (2026-11-29)
+
+결정(사용자): 넣는다. 이름은 Rust의 `sort_by_key`, 내림차순은 방향 인자 없이 키를 음수로 하거나 뒤에 `reverse()`를 부른다.
+
+- `fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K])`, `Slice` · `Array`는 span으로 넘긴다. 람다 `|c| c.n`의 반환 타입이
+  `%K`를 정한다(0.4.19의 추론). 이름 있는 함수와 클로저 값도 받는다.
+- 키 타입은 `<`가 있으면 된다. 없으면 본문 첫 줄의 `meta.error`가 'The key type `C` of `sort_by_key` has no `<` operator.'를 낸다
+  (`%K`는 시그니처의 `#[cond]`에서 볼 수 없어 본문에서 검사한다. 오류 trace는 core 두 줄을 거쳐 사용자 줄에 닿는다).
+- `key`는 원소마다 한 번만 부른다. 키를 `[]K`에 모은 뒤 원소와 키를 같이 옮기는 삽입 정렬이다(안정 정렬). Rust의
+  `sort_by_cached_key`에 해당한다. 키 함수가 `Map` 조회나 문자열 만들기일 때 비교마다 다시 부르지 않게 하려는 것이다.
+- 복사할 수 없는 원소(`Array[R]`)는 `key`가 빌림을 받는다(`fn(&T) -> %K`). `#[cond=type.is_copyable(T)]` · `#[cond=!...]`로
+  오버로드를 가른다(infer 자리만 다른 오버로드는 F-225로 같이 둘 수 없다).
+- `reverse()`로 내림차순을 만들면 같은 키의 원소 순서도 뒤집힌다. 순서를 지키려면 음수 키를 쓴다(매뉴얼에 적음).
+- 테스트 `core/sort_by_key.cy` · `core/sort_by_key_no_less_error.cy`.
+
+"결정할 것"의 남은 항목은 A(일반 지역 캡처)뿐이다.

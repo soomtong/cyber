@@ -33,4 +33,34 @@
 - 원소를 복사할 수 없는 `Array`의 `pop` 오류는 없는 `last()`를 권하지 않고 이유와 `&xs[i]` · `for xs |&e|:` · `remove(i)`를 알려
   준다. `Map`의 `pop`에는 틀린 힌트('Use `last()` and `remove(i)`.')가 붙지 않는다.
 
+## 시프트 우선순위, 키 정렬, 복사할 수 없는 타입의 연산자 (2026-11-29)
+
+호환성: 앞의 둘은 전에 컴파일되던 코드의 뜻이 바뀌거나 컴파일 오류가 된다.
+
+- `<<` · `>>`의 우선순위를 이항 연산자 가운데 가장 높은 자리에서 `+` · `-` 아래, 비교 위로 내렸다(Python · C · Rust · Zig와 같다,
+  사용자 결정). `1 << n - 1`은 `1 << (n - 1)`이고(전에는 `(1 << n) - 1`), `a << seed % 1000` · `a << x + 1`은 계산한 값을
+  `Array`에 더한다(전에는 `(a << seed) % 1000`으로 읽혀 'Can not find the symbol `%` for `void`.'). `&&` · `||` · `~`는 그대로
+  산술 연산자보다 높아서 `flags && 1 << bit`는 이제 `(flags && 1) << bit`다(전에는 `flags && (1 << bit)`). 괄호를 쓴다.
+  괄호 없이 시프트와 다른 연산자를 섞은 코드는 조용히 값이 달라지므로 확인한다. core · std · 예제에는 그런 식이 없었다.
+- 복사할 수 없는 원소의 vector(`[2]R`, `R`이 `NoCopy`이거나 `NoCopy` 멤버를 가짐, `[2]Array[int]`)가 복사되던 결함을 고쳤다.
+  `w := v` · `take(v)`가 원소를 비트 복사해 원소마다 `@deinit`이 여러 번 돌았다(`Array` 원소면 이중 해제). 이제 원소처럼
+  옮겨지고, 옮긴 뒤 쓰면 '`v` was moved at 7:10. Borrow it with `&v` or clone it to use it here.'다. 그런 vector를 가진 struct ·
+  option도 같이 복사 불가가 된다.
+- `sort_by_key(key)`(`Slice` · `Array` · `Span`): `cs.sort_by_key(|c| c.n)`은 키의 오름차순으로 정렬한다. 키 타입은 `<`가
+  있으면 된다(`int` · `float` · `str` · 사용자 타입). `key`는 원소마다 한 번만 불리고 같은 키의 원소는 순서를 지킨다(안정 정렬).
+  내림차순은 키를 음수로 하거나(`|c| -c.n`) 뒤에 `reverse()`를 부른다(사용자 결정, 방향 인자는 없다). 복사할 수 없는 원소의
+  `Array`에서는 `key`가 빌림을 받는다(`fn(&T) -> K`, 람다는 그대로 `|r| r.id`). 키 타입에 `<`가 없으면
+  'The key type `C` of `sort_by_key` has no `<` operator.'
+- 복사할 수 없는 타입의 연산자 메서드: 오른쪽 피연산자를 빌림으로 받는 메서드(``fn (&R) `<`(o &R) -> bool``)에는 `a < b`가
+  두 피연산자를 빌려 넘긴다. 전에는 'Can not compare `R` with `R`. Convert one side so that both have the same type.'였고
+  `a < &b`로만 됐다. 빌린 왼쪽(`&a < &b`, `fn lt(x &R, y &R)` 안의 `x < y`, `sort`의 `|x, y| x < y`)도 된다(전에는 'Can not
+  find the symbol `<` in `&R`.'). `+` 같은 산술 연산자도 같다. 이에 따라 인자 없는 `sort()`가 복사할 수 없는 원소의 `Array`에서도
+  된다(`<`가 있을 때).
+- 복사할 수 없는 타입의 비교 연산자(`< <= > >=`)를 값으로 받게 선언하면 오류다: 'The comparison operator `<` must borrow its
+  operands, since `R` can not be copied: `fn (&R) `<`(o &R) -> bool`.' 값으로 받으면 `a < b`가 두 값을 옮겨 버리고, `sort()`가
+  빌린 원소를 비교할 수 없다.
+- `str(Point{x=1, y=2})`처럼 `str`로 바꿀 수 없는 타입을 넘기면 'Inline eval: Unsupported passStmt.'라는 엉뚱한 오류가 났다.
+  이제 'Can not convert `Point` to `str`. Interpolate it in a string for the text that `print` shows, or declare the type
+  `with Display` and give it a `text()` method.'다. 컴파일 타임 평가가 `pass` 문을 받지 않던 것이 원인이었다.
+
 CI: PR 빌드(`pr-build.yml`)의 macOS 러너를 릴리스 빌드와 같은 `macos-26` · `macos-26-intel`로 맞췄다.

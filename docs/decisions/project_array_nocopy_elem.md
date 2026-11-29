@@ -45,10 +45,16 @@
   `if (type.is_copyable(T)) LessValFn[T] else LessBorrowFn[T]`(`fn(T, T) -> bool`과 `fn(&T, &T) -> bool`. 파서가
   `if` 식의 갈래에 함수 타입을 바로 받지 못해 별칭을 둘 둔다)라 람다는 그대로 `|x, y| x.id < y.id`로 쓰고,
   이름 있는 함수는 `fn by_id(a &R, b &R) -> bool`로 쓴다. 복사할 수 있는 원소의 코드와 시그니처는 바뀌지 않는다.
-- 인자 없는 `sort()`(`Array` · `Span`)는 `#[cond=meta.has_decl(T, '<') and type.is_copyable(T)]`. `sort(less)`를 찾을 때
-  같은 이름의 `sort()`도 컴파일되는데, 빌린 원소에는 `<`가 걸리지 않아(`&R`에서 'Can not find the symbol `<`') core 안의
-  오류가 났다. 이제 `NoCopy` 원소의 `a.sort()`는 사용자 줄에서
+- 인자 없는 `sort()`(`Array` · `Span`)는 `#[cond=meta.has_decl(T, '<')]`. `NoCopy` 원소에서도 `<`가 있으면 된다(2026-11-29).
+  빌린 원소의 비교(`|a, b| a < b`에서 `a` · `b`가 `&R`)는 `self`를 빌림으로 받는 `<` 메서드를 찾고, 오른쪽도 빌려 넘긴다
+  (`sema_expr.opMethodSym` · `semaOpMethod`). 복사할 수 없는 타입의 비교 연산자는 빌림으로만 선언할 수 있어
+  (`module.checkCompareMethod`, 'The comparison operator `<` must borrow its operands, ...') `sort()`의 본문이 core 안에서
+  실패하지 않는다. `<`가 없는 원소의 `a.sort()`는 사용자 줄에서
   'Expected `2` arguments, found `1`, when calling the function `fn sort(&Array[R], &OpaqueFunc[fn(&R, &R) -> bool]) -> void`.'다.
+- `sort_by_key(key)`: 복사할 수 없는 원소면 `key`가 `fn(&T) -> K`다(`#[cond=!type.is_copyable(T)]`인 오버로드). 키를 한 번씩
+  모아 두고 원소와 키를 같이 맞바꾼다. `project_sort_closures.md`.
+- vector: `[N]R`은 원소의 `no_copy`를 물려받는다(`sema_type.resolveVectorType` · `resolvePartialVectorType`, 2026-11-29).
+  전에는 `w := v`가 원소를 비트 복사해 `@deinit`이 원소마다 여러 번 돌았다(F-233).
 - `<<`(val T)는 `move val`로 넘긴다. `NoCopy`에서는 `append` 오버로드가 하나라 `Self.append[0]`을 쓸 수 없어 `#if`로 가른다.
 - `@set_index`: `NoCopy`면 `self.buf[idx] = move val`(옛 원소 파괴 뒤 새 값 이동).
 - 리터럴: 컴파일러는 원소를 숨은 지역 `_vec`(`Vector[N, T]`)에 만들고 `@init_sequence(init [&]T)`에 span으로 넘긴다.
@@ -61,6 +67,8 @@
 
 ## 확인
 
+- 테스트 `memory/vector_nocopy_move.cy` · `vector_nocopy_copy_error.cy`, `types/op_method_borrow.cy` ·
+  `op_method_nocopy_value_error.cy`, `core/sort_by_key.cy`.
 - 테스트 `memory/array_nocopy_sort.cy`: 람다 · 이름 있는 함수의 `sort(less)`, 안정성, `reverse`, 빈 배열과 원소 하나,
   배열의 배열, 원소당 `@deinit` 한 번.
 - 테스트 `memory/array_nocopy_elem.cy`: 빈 리터럴 · `append` · `<<`, 리터럴 이동과 `move x`, 루프 안 리터럴, 반환 · 이동,

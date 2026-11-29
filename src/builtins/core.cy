@@ -1842,6 +1842,12 @@ fn (&Slice[]) sort():
 fn (&Slice[]) sort(less &OpaqueFunc[LessFn[T]]):
     return self.span().sort(less)
 
+--| Sorts in ascending order of the key that `key` returns for an element: `xs.sort_by_key(|c| c.n)`.
+--| The key type needs a `<` operator. `key` is called once for each element, and elements with the same key
+--| keep their order. For descending order, call `reverse()` after it or negate the key.
+fn (&Slice[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
+    self.span().sort_by_key(key)
+
 --| Reverses the order of the elements in place.
 fn (&Slice[]) reverse():
     self.span().reverse()
@@ -1977,9 +1983,9 @@ fn (&Span[]) set(o Self):
 fn (&Span[]) set(val T):
     @unsafeCast(&PtrSpan[T], self).set(val)
 
---| Sorts in ascending order with `<`. The element type needs a `<` operator and must be copyable.
---| Sort other elements with `sort(less)`.
-#[cond=meta.has_decl(T, '<') and type.is_copyable(T)]
+--| Sorts in ascending order with `<`. The element type needs a `<` operator.
+--| When the elements can not be copied, the operator takes borrows: ``fn (&T) `<`(o &T) -> bool``.
+#[cond=meta.has_decl(T, '<')]
 fn (&Span[]) sort():
     self.sort(|a, b| a < b)
 
@@ -2006,6 +2012,48 @@ fn (&Span[]) sort(less &OpaqueFunc[LessFn[T]]):
             while j > 0 and less.*(&buf[j], &buf[j-1]):
                 swap_bytes(as (buf + j), as (buf + (j - 1)), type.size(T))
                 j -= 1
+
+--| Sorts in ascending order of the key that `key` returns for an element: `xs.sort_by_key(|c| c.n)`.
+--| The key type needs a `<` operator. `key` is called once for each element, and elements with the same key
+--| keep their order. For descending order, call `reverse()` after it or negate the key.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
+    #if !meta.has_decl(K, '<'):
+        meta.error('The key type `' + type.name(K) + '` of `sort_by_key` has no `<` operator.')
+    buf := as[Ptr[T]] self.base
+    keys := []K{}
+    for 0..self.length |i|:
+        keys += key.*(buf[i])
+    for 1..self.length |i|:
+        cur := buf[i]
+        cur_key := keys[i]
+        ii := i-1
+        while ii >= 0:
+            if cur_key < keys[ii]:
+                buf[ii+1] = buf[ii]
+                keys[ii+1] = keys[ii]
+                ii -= 1
+            else: break
+        buf[ii + 1] = cur
+        keys[ii + 1] = cur_key
+
+--| When the elements can not be copied, `key` receives a borrow: `fn(&T) -> K`.
+#[cond=!type.is_copyable(T)]
+fn (&Span[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
+    #if !meta.has_decl(K, '<'):
+        meta.error('The key type `' + type.name(K) + '` of `sort_by_key` has no `<` operator.')
+    buf := as[Ptr[T]] self.base
+    keys := []K{}
+    for 0..self.length |i|:
+        keys += key.*(&buf[i])
+    for 1..self.length |i|:
+        j := i
+        while j > 0 and keys[j] < keys[j-1]:
+            swap_bytes(as (buf + j), as (buf + (j - 1)), type.size(T))
+            tmp := keys[j]
+            keys[j] = keys[j-1]
+            keys[j-1] = tmp
+            j -= 1
 
 --| Reverses the order of the elements in place.
 fn (&Span[]) reverse():
@@ -2526,9 +2574,9 @@ fn (&&Array[]) size_up(new_len int, init T):
 fn (&Array[]) set_last(val T) -> void:
     self[self.length-1] = val
 
---| Sorts in ascending order with `<`. The element type needs a `<` operator and must be copyable.
---| Sort other elements with `sort(less)`.
-#[cond=meta.has_decl(T, '<') and type.is_copyable(T)]
+--| Sorts in ascending order with `<`. The element type needs a `<` operator.
+--| When the elements can not be copied, the operator takes borrows: ``fn (&T) `<`(o &T) -> bool``.
+#[cond=meta.has_decl(T, '<')]
 fn (&Array[]) sort():
     self[0..].sort(|a, b| a < b)
 
@@ -2541,6 +2589,18 @@ fn (&Array[]) reverse():
 --| When the elements can not be copied, `less` receives borrows: `fn(&T, &T) -> bool`.
 fn (&Array[]) sort(less &OpaqueFunc[LessFn[T]]):
     return self[0..].sort(less)
+
+--| Sorts in ascending order of the key that `key` returns for an element: `xs.sort_by_key(|c| c.n)`.
+--| The key type needs a `<` operator. `key` is called once for each element, and elements with the same key
+--| keep their order. For descending order, call `reverse()` after it or negate the key.
+#[cond=type.is_copyable(T)]
+fn (&Array[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
+    self[0..].sort_by_key(key)
+
+--| When the elements can not be copied, `key` receives a borrow: `fn(&T) -> K`.
+#[cond=!type.is_copyable(T)]
+fn (&Array[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
+    self[0..].sort_by_key(key)
 
 -- --| Returns the first index of any `bytes` in `set` or `none` if not found.
 -- #[bind] fn Array.findAny(self, set []T) -> ?int
@@ -3990,7 +4050,7 @@ fn str :: @init(x %T) -> str:
         #if str_through_display(T):
             return x.text()
         #else:
-            meta.error('Unsupported conversion to `str`: ' + type.name(T))
+            meta.error('Can not convert `' + type.name(T) + '` to `str`. Interpolate it in a string for the text that `print` shows, or declare the type `with Display` and give it a `text()` method.')
 
 -- Whether `T` is a reference, a borrow or a `Dyn` of a `Display` type, which `str(x)` gives the text of.
 -fn str_through_display(%T type) -> bool:

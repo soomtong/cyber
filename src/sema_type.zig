@@ -1328,6 +1328,8 @@ pub fn resolvePartialVectorType(c: *cy.Chunk, array_t: *cy.types.PartialVector, 
     array_t.base.info.managed = has_managed_child;
     array_t.base.info.copy_base = has_copy_child;
     array_t.base.info.copy_user = false;
+    // A vector of elements that can not be copied (`[2]R` with `R` `NoCopy`) can not be copied either: it moves.
+    array_t.base.info.no_copy = array_t.elem_t.info.no_copy;
     // A vector of borrows (`[2]&int`) holds the borrows like a struct with borrow fields.
     array_t.base.info.borrow_only = array_t.elem_t.info.borrow_only;
     array_t.base.info.ex_borrow = array_t.elem_t.info.ex_borrow;
@@ -1348,6 +1350,8 @@ pub fn resolveVectorType(c: *cy.Chunk, array_t: *cy.types.Vector, decl: *ast.Nod
     array_t.base.info.managed = has_managed_child;
     array_t.base.info.copy_base = has_copy_child;
     array_t.base.info.copy_user = false;
+    // A vector of elements that can not be copied (`[2]R` with `R` `NoCopy`) can not be copied either: it moves.
+    array_t.base.info.no_copy = array_t.elem_t.info.no_copy;
     // A vector of borrows (`[2]&int`) holds the borrows like a struct with borrow fields.
     array_t.base.info.borrow_only = array_t.elem_t.info.borrow_only;
     array_t.base.info.ex_borrow = array_t.elem_t.info.ex_borrow;

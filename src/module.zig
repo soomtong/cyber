@@ -553,7 +553,8 @@ const compare_ops = [_][]const u8{ "<", "<=", ">", ">=" };
 /// (`sema_expr.semaFreeOp`). Anywhere else it would never be called, so it is an error: one module can not add an
 /// operator to two types that it does not own. Comparison operators are only methods of the left type.
 fn checkFreeOperatorFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
-    if (func.isMethod() or func.decl == null) return;
+    if (func.decl == null) return;
+    if (func.isMethod()) return checkCompareMethod(c, func, sig);
     const parent = func.parent.parent orelse return;
     if (parent.type != .chunk) return;
     const name = func.name();
@@ -581,6 +582,27 @@ fn checkFreeOperatorFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
         if (param_t.sym().head.getRootChunk() == c) return;
     }
     return c.reportErrorFmt("The operator function `{}` must take a type declared in this module, so that `a {} b` can find it from the type of `a` or `b`.", &.{v(name), v(name)}, func.decl);
+}
+
+/// A comparison method of a type that can not be copied borrows both operands (`` fn (&R) `<`(o &R) -> bool ``).
+/// By value, `a < b` would move `a` and `b` away, and `sort()` could not compare the elements that it borrows.
+fn checkCompareMethod(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
+    if (sig.params_len != 2) return;
+    const name = func.name();
+    for (compare_ops) |op| {
+        if (std.mem.eql(u8, name, op)) break;
+    } else return;
+    for (sig.params()) |param| {
+        const param_t = param.get_type();
+        if (param_t.kind() == .null or param_t.id() == bt.Infer or param_t.id() == bt.Dependent) continue;
+        try sema_type.ensure_resolved_type(c, param_t, func.decl.?);
+        if (!param_t.info.no_copy or param_t.info.borrow_only) continue;
+        const type_name = try c.sema.allocTypeName(param_t);
+        defer c.alloc.free(type_name);
+        return c.reportErrorFmt("The comparison operator `{}` must borrow its operands, since `{}` can not be copied: `fn (&{}) `{}`(o &{}) -> bool`.", &.{
+            v(name), v(type_name), v(type_name), v(name), v(type_name),
+        }, func.decl);
+    }
 }
 
 pub fn resolveFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {

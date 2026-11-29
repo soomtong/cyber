@@ -75,4 +75,21 @@ g1, g2 = (-(g2)), (5)
 test.eq(2, g1)
 test.eq(5, g2)
 
+-- A value that an overloaded `@set_index` takes: the second overload reads the value again.
+type Bag:
+    n int
+    s str
+fn (&&Bag) @set_index(i int, v int):
+    self.n = v
+fn (&&Bag) @set_index(i int, v str):
+    self.s = v
+fn bag_num() -> int:
+    return 3
+fn bag_str() -> str:
+    return 'bag' + 'ged'
+bag := Bag{n=0, s=''}
+bag[0], bag[1] = bag_num(), bag_str()
+test.eq(3, bag.n)
+test.eq('bagged', bag.s)
+
 --cytest: pass

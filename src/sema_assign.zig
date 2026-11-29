@@ -323,6 +323,9 @@ pub fn semaPlaceSubst(c: *cy.Chunk, node: *ast.Node) !?sema.ExprResult {
         i -= 1;
         const e = c.place_subst.items[i];
         if (e.node != node) continue;
+        // The node is analyzed again when a call tries another overload (`@set_index` of `int` and of `str`), and the
+        // IR of the first analysis is dropped. The value is taken once, by the IR that is kept.
+        if (e.take) c.varStack.items[e.id].type = .local;
         var res = try sema_expr.semaLocal(c, e.id, node);
         if (e.take) {
             c.varStack.items[e.id].type = .dead;

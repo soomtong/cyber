@@ -589,7 +589,7 @@ tars-agent의 push하지 않은 커밋: `41097f4` · `20a9099` · `2a0849b` · `
    "다음 예제 진행해 (이름)"으로 지시한다.
    예제 규칙: 걸리는 곳을 우회하지 말고 언어 · std를 고친다(메모리 `feedback-examples-drive-language-fixes`). 언어 결정이 갈리면
    권고를 붙여 AskUserQuestion으로 묻는다. 예제마다 `src/behavior_test.zig` 끝의 `compileCase("../examples/<이름>.cy")`,
-   `examples/README.md` 한 줄, `unreleased.md` 절, tars-agent `docs/TODO.md` 59행 덧붙임(사용자 영향 변경만), 이 파일의 목표 절.
+   `examples/README.md` 한 줄, `unreleased.md` 절, tars-agent `docs/TODO.md`에 "cyber 0.5.0 뒤 변경" 항목을 새로 만들어 덧붙임(사용자 영향 변경만. 0.4.22 뒤 항목은 0.5.0으로 옮기며 닫았다, tars-agent `9b14a38`), 이 파일의 목표 절.
    가능하면 Python 참조 구현과 대조한다(number_names 2000개, fast_pow 54개).
    이번 세션(2026-11-28~29)의 결정 · 변경(모두 `unreleased.md` 끝 절들, 결정 문서 `docs/decisions/`):
    `str(byte)`는 같은 값의 rune(깨짐, `project_str_byte.md`), 소수의 정확한 파싱 표준 함수는 넣지 않음(`project_parse_fixed.md`),

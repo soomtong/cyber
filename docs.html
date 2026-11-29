@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.2-dev 71-d134209</div>
+    <div class="sub-title">v0.5.2-dev 80-55f57af</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1373,7 +1373,8 @@ Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields
 <p>The following operators are supported.
 They are ordered from highest to lowest precedence.
 All infix operators have left-to-right associativity and all prefix operators have the same precedence and right-to-left associativity, except <code>not</code>, which has its own row.</p>
-<table><thead><tr><th>Operator</th><th>Kind</th><th>Description</th></tr></thead><tbody><tr><td><code>()</code></td><td>special</td><td>Grouping.</td></tr><tr><td><code>.</code></td><td>infix</td><td>Accessor.</td></tr><tr><td><code>[]</code></td><td>special</td><td>Indexing.</td></tr><tr><td><code>as</code></td><td>prefix</td><td>Type casting.</td></tr><tr><td><code>!</code></td><td>prefix</td><td>Logic not.</td></tr><tr><td><code>~</code></td><td>prefix</td><td>Bitwise not.</td></tr><tr><td><code>^</code></td><td>prefix</td><td>Lift.</td></tr><tr><td><code>&</code></td><td>prefix</td><td>Borrow.</td></tr><tr><td><code>*</code></td><td>prefix</td><td>Address of.</td></tr><tr><td><code><<</code> <code>>></code></td><td>infix</td><td>Bitwise left shift, right shift.</td></tr><tr><td><code>&&</code></td><td>infix</td><td>Bitwise and.</td></tr><tr><td><code>||</code> <code>~</code></td><td>infix</td><td>Bitwise or, exclusive or.</td></tr><tr><td><code>**</code></td><td>infix</td><td>Power or repeat.</td></tr><tr><td><code>/</code> <code>%</code> <code>*</code></td><td>infix</td><td>Division, modulus, multiplication.</td></tr><tr><td><code>+</code> <code>-</code></td><td>infix</td><td>Addition, subtraction.</td></tr><tr><td><code>></code> <code>>=</code><br/><code><</code> <code><=</code></br><code>!=</code> <code>==</code></td><td>infix</td><td>Greater, greater or equal, less, less or equal, not equals, equals.</td></tr><tr><td><code>not</code></td><td>prefix</td><td>Logical not.</td></tr><tr><td><code>and</code></td><td>infix</td><td>Logical and.</td></tr><tr><td><code>or</code></td><td>infix</td><td>Logical or.</td></tr><tr><td><code>..</code></td><td>infix</td><td>Range.</td></tr><tr><td><code>?else</code> <code>!else</code></td><td>infix</td><td>Default value for an optional or a result. The right side takes the rest of the expression, so <code>opt ?else '' == 'x'</code> compares the default. Write <code>(opt ?else '') == 'x'</code>. <code>!else</code> is written without a space: <code>f()! else</code> unwraps with <code>!</code>, and the <code>else</code> belongs to an <code>if</code> expression (<code>if (c) f()! else 0</code>).</td></tr></tbody></table><a href="#syntax">^topic</a>
+<table><thead><tr><th>Operator</th><th>Kind</th><th>Description</th></tr></thead><tbody><tr><td><code>()</code></td><td>special</td><td>Grouping.</td></tr><tr><td><code>.</code></td><td>infix</td><td>Accessor.</td></tr><tr><td><code>[]</code></td><td>special</td><td>Indexing.</td></tr><tr><td><code>as</code></td><td>prefix</td><td>Type casting.</td></tr><tr><td><code>!</code></td><td>prefix</td><td>Logic not.</td></tr><tr><td><code>~</code></td><td>prefix</td><td>Bitwise not.</td></tr><tr><td><code>^</code></td><td>prefix</td><td>Lift.</td></tr><tr><td><code>&</code></td><td>prefix</td><td>Borrow.</td></tr><tr><td><code>*</code></td><td>prefix</td><td>Address of.</td></tr><tr><td><code>&&</code></td><td>infix</td><td>Bitwise and.</td></tr><tr><td><code>||</code> <code>~</code></td><td>infix</td><td>Bitwise or, exclusive or.</td></tr><tr><td><code>**</code></td><td>infix</td><td>Power or repeat.</td></tr><tr><td><code>/</code> <code>%</code> <code>*</code></td><td>infix</td><td>Division, modulus, multiplication.</td></tr><tr><td><code>+</code> <code>-</code></td><td>infix</td><td>Addition, subtraction.</td></tr><tr><td><code><<</code> <code>>></code></td><td>infix</td><td>Bitwise left shift, right shift. Append.</td></tr><tr><td><code>></code> <code>>=</code><br/><code><</code> <code><=</code></br><code>!=</code> <code>==</code></td><td>infix</td><td>Greater, greater or equal, less, less or equal, not equals, equals.</td></tr><tr><td><code>not</code></td><td>prefix</td><td>Logical not.</td></tr><tr><td><code>and</code></td><td>infix</td><td>Logical and.</td></tr><tr><td><code>or</code></td><td>infix</td><td>Logical or.</td></tr><tr><td><code>..</code></td><td>infix</td><td>Range.</td></tr><tr><td><code>?else</code> <code>!else</code></td><td>infix</td><td>Default value for an optional or a result. The right side takes the rest of the expression, so <code>opt ?else '' == 'x'</code> compares the default. Write <code>(opt ?else '') == 'x'</code>. <code>!else</code> is written without a space: <code>f()! else</code> unwraps with <code>!</code>, and the <code>else</code> belongs to an <code>if</code> expression (<code>if (c) f()! else 0</code>).</td></tr></tbody></table><p>The shift operators are below the arithmetic operators, as in Python and C: <code>1 << n - 1</code> is <code>1 << (n - 1)</code>, and <code>xs << x + 1</code> appends <code>x + 1</code> to an array. The other bitwise operators are above the arithmetic operators, so <code>flags && 1 << bit</code> is <code>(flags && 1) << bit</code>. Write <code>flags && (1 << bit)</code>.</p>
+<a href="#syntax">^topic</a>
 <h3 id="arithmetic-operators">Arithmetic operators. <a href="#arithmetic-operators">#</a></h3>
 <p>The following arithmetic operators are supported for <a href="#numbers" title="">numeric data types</a>.
 Some types such as <code>math.Vec</code> and <code>math.Mat</code> also overload these operators.</p>
@@ -1813,12 +1814,13 @@ print('%{half} cup')                --> 1/2 cup
 print([]Frac{half, {num=3, den=4}}) --> {1/2, 3/4}
 print(str(^Frac{num=1, den=3}))     --> 1/3
 </code></pre>
-<p><code>Map</code> and <code>Array</code> can not be passed by value, so pass a borrow. A borrowed <code>Map</code> renders its entries, a borrowed <code>Array</code> or <code>ArrayStore</code> its elements, and any other borrow the value it borrows:</p>
+<p>A <code>Map</code> or <code>HashMap</code> renders its entries and an <code>Array</code> or <code>ArrayStore</code> its elements, also as a struct field, an option payload or an element. Passing one by value moves it, so using the variable afterwards is the error '<code>m</code> was moved at ...'; pass a borrow to keep using it. The text is the same either way, and any other borrow renders the value it borrows:</p>
 <pre><code class="language-cy">m := Map[str, int]{a=1}
 a := Array[int]{1, 2}
 print(&m)                           --> {'a': 1}
 print(&a)                           --> {1, 2}
 print('%{&Point{x=1, y=2}}')        --> Point{x=1, y=2}
+print(a)                            --> {1, 2}, and `a` is moved
 </code></pre>
 <p><code>dump</code> and <code>dump_str</code> render the same values over several lines for inspection. Each struct field or sequence element takes its own line, slices and vectors carry their type name, and scalars render like <code>print</code>:</p>
 <pre><code class="language-cy">dump([]Point{Point{x=1, y=2}})
@@ -2077,6 +2079,9 @@ print(arr.len())  --> 4
 -- Sort the slice in place. Without a function, `sort` uses `<` of the element type.
 arr.sort(|a, b| a < b)
 arr.sort()
+
+-- Sort by a key. Elements with the same key keep their order.
+arr.sort_by_key(|a| -a)
 
 -- Reverse the slice in place.
 arr.reverse()
@@ -2608,6 +2613,19 @@ e := 2 * a      -- The literal takes the type of the parameter.
 </code></pre>
 <p>A number literal on either side takes the type of the parameter (<code>c * 2</code> with <code>fn </code>*<code>(c Cents, f float)</code>). A left operand of a type from another module, such as <code>str</code>, finds a function in the module of the right type.
 This works for the arithmetic and bitwise operators (<code>+ - * / % ** && || ~ << >></code>). A module-level operator function takes two parameters, and one of them must be a type declared in the same module. A module can not add an operator to two types that it does not own, since <code>a op b</code> would never find it. Comparison operators (<code>< <= > >=</code>) are only methods of the left operand type.</p>
+<p>A type that can not be copied declares its operators with borrows. <code>a < b</code> then borrows both operands instead of moving them, and a borrowed operand (<code>&a < &b</code>) works too. A comparison operator of such a type must take borrows:</p>
+<pre><code class="language-cy">type Job struct:
+    with NoCopy
+    id int
+
+fn (&Job) `<`(o &Job) -> bool:
+    return self.id < o.id
+
+a := Job{id=1}
+b := Job{id=2}
+print(a < b)        --> true
+print(a.id)         --> 1
+</code></pre>
 <p>Special operators have their own name. This example overloads the <code>index</code> operator and the <code>set index</code> operator:</p>
 <pre><code class="language-cy">type MyCollection:
     arr []int
@@ -3583,6 +3601,16 @@ c := &counts
 names := counts.keys()
 names.sort(|a, b| c[a] > c[b])    -- {'web', 'db', 'app'}
 </code></pre>
+<p><code>sort_by_key</code> takes a function that returns the key of an element, and sorts in ascending order of the keys. The key type needs a <code><</code> operator. The function is called once for each element, and elements with the same key keep their order. For descending order, negate the key or call <code>reverse()</code> afterwards (which also reverses the elements with the same key):</p>
+<pre><code class="language-cy">type Count struct:
+    name str
+    n    int
+
+cs := []Count{{name='db', n=8}, {name='app', n=7}, {name='web', n=23}}
+cs.sort_by_key(|c| c.n)        -- app, db, web
+cs.sort_by_key(|c| -c.n)       -- web, db, app
+cs.sort_by_key(|c| c.name)     -- app, db, web
+</code></pre>
 <a href="#functions">^topic</a>
 <h2 id="function-calls">Function calls. <a href="#function-calls">#</a></h2>
 <p>Functions can be called with arguments wrapped in parentheses:</p>
@@ -3887,7 +3915,8 @@ for a |&e|:         -- Iterate by borrow.
 x := a[0]
 --> error: Cannot copy `Foo`, type implements `NoCopy`.
 </code></pre>
-<p>The methods that copy an element, such as <code>clone</code>, <code>last</code>, <code>contains</code> and <code>index</code>, do not exist for such an array. This includes an array of arrays: <code>Array[Array[int]]{{1}, {2, 3}}</code>.</p>
+<p>The methods that copy an element, such as <code>clone</code>, <code>last</code>, <code>pop</code>, <code>contains</code>, <code>index</code> and <code>join</code>, do not exist for such an array. <code>remove(i)</code> deinitializes the element instead of returning it. <code>sort(less)</code>, <code>sort_by_key(key)</code> and <code>reverse</code> move the elements. <code>less</code> and <code>key</code> receive borrows (<code>fn(&T, &T) -> bool</code>, <code>fn(&T) -> K</code>): <code>a.sort(|x, y| x.a < y.a)</code>, <code>a.sort_by_key(|x| x.a)</code>. <code>sort()</code> without a function needs a <code><</code> operator that takes borrows (<code>fn (&Foo) `<`(o &Foo) -> bool</code>). All of this applies to an array of arrays too: <code>Array[Array[int]]{{1}, {2, 3}}</code>.</p>
+<p>A vector of such elements (<code>[2]Foo</code>) can not be copied either. It moves like its elements: after <code>w := v</code>, <code>v</code> can not be used.</p>
 <p>Some types such as <code>Array</code> disallows copying but can still be <a href="#cloning" title="">cloned</a> or <a href="#moving" title="">moved</a>.</p>
 <a href="#memory">^topic</a>
 <h3 id="cloning">Cloning. <a href="#cloning">#</a></h3>
@@ -4016,6 +4045,11 @@ peek(&f)
 h := move f
 --> error: Cannot move a partially moved value.
 f = Foo{a=1, b='x'}     -- Ok. `f` is whole again.
+</code></pre>
+<p>A member is moved out of the variable that owns the value. Through a borrow the value belongs to another variable, so its members stay where they are:</p>
+<pre><code class="language-cy">fn take(f &&Foo) -> str:
+    return move f.b
+--> error: Cannot move a member from a borrow. Move it from the variable that owns the value.
 </code></pre>
 <p>Assigning to a moved member revives that member. The old value is not deinitialized since it belongs to its new owner. Once every member is alive again, the value can be used as a whole:</p>
 <pre><code class="language-cy">f := Foo{a=123, b='abc'}
@@ -4257,6 +4291,7 @@ begin:
 <p>A case capture of a <code>switch</code> borrows what the control borrows: a value capture <code>|p|</code> of a borrow payload borrows the value that the control borrows from, and a borrow capture <code>|&v|</code> borrows the local that holds the control. A borrow of a case local can not leave the case: <code>case .one |n| => &n</code> is the compile error 'The result of <code>switch</code> can not outlive <code>n</code>.'</p>
 <p>A borrow of a place in a borrow container (<code>&&r</code>, <code>&r.p</code>) points into the container, so it can not outlive the container either, even when the local that the container borrows from lives longer. A copy of a borrow that is read out of a container (<code>p = r.p</code>, <code>p = xs[i]</code>, <code>p = r.inner.p</code>, an option field <code>r.o</code>) borrows what the container borrows instead: it can outlive the container, but not the locals that the container borrows, and it keeps all of them borrowed. When the container can hold a borrow of a place in another borrow container (<code>H{b=&w.x}</code>, <code>h.b = &w.x</code>, or after <code>&&h</code> was taken), the copy can not outlive the container. The same holds for a borrow of a place that is read through a borrow of the container (<code>&hr.b</code> of <code>hr := &h</code>), and for a copy of a container that holds a borrow of a place in another container (<code>r = h</code> of <code>h := H{b=&w.x}</code>).</p>
 <p>An unwrap capture of <code>if</code> and <code>while</code> (<code>if o |q|:</code>) borrows what the option borrows, like a <code>switch</code> capture: <code>r = q</code> compiles when <code>r</code> does not outlive that owner. A borrow of a capture of a value (<code>r = &q</code>) can not leave the branch.</p>
+<p>A choice with a borrow payload (<code>case some &int</code>) is a borrow container like a struct with a borrow member: it is returned through a <code>scope</code> return type and it can not be lifted with <code>^</code>.</p>
 <p>A vector of borrows (<code>[2]&int</code>) is a borrow container: it lives only as long as the shortest lived local that its elements borrow, and it keeps all of them borrowed. It can be iterated, also through a span (<code>for xs[1..] |p|:</code>), and a capture borrows what the vector borrows. A copy of a borrow container (<code>r = h</code>) keeps all the owners of <code>h</code> borrowed, and it can not outlive any of them, also a borrow that was stored in <code>h</code> after it was declared (<code>h.b = &z</code>). A borrow stored through a borrow (<code>pp.* = &z</code>) is checked like one stored in a field.</p>
 <a href="#memory">^topic</a>
 <h3 id="sink-parameter"><code>sink</code> parameter. <a href="#sink-parameter">#</a></h3>
@@ -5064,6 +5099,15 @@ print(gen)
 generator fn watch(p ^int) -> int:    -- OK
     yield p.*
 </code></pre>
+<p>A generator keeps its variables while it waits at a <code>yield</code>, and they can be at another place of the stack when it continues. A borrow of a variable of the generator can not be used across a <code>yield</code>:</p>
+<pre><code class="language-cy">generator fn count(n int) -> int:
+    x := n
+    p := &x
+    yield p.*       --> CompileError: `x` is borrowed across a `yield`.
+    x = 100
+    yield p.*
+</code></pre>
+<p>A borrow that is not named after the <code>yield</code> statement is allowed (<code>p := &x</code> then <code>yield p.*</code> as its last use), and so is a new borrow after the <code>yield</code>. What a <code>^T</code> variable points to does not move, so a borrow into it can stay.</p>
 <p>A method can be a generator. The receiver is kept by the generator like any other parameter, so it must be a <code>^T</code> pointer and not a borrow:</p>
 <pre><code class="language-cy">type Bag:
     n int
@@ -6480,7 +6524,7 @@ int main() {
 <p>Before returning false, the resolver can give its own message with <code>clReportApiError</code>. The compiler's own lookups of the builtin modules it needs (<code>c</code> for a module with <code>#[extern]</code> functions such as <code>math</code>, <code>meta</code>) do not call the resolver, so it sees only the <code>use</code> declarations of the sources. Modules to keep from an untrusted script include <code>c</code> (raw memory and foreign calls), <code>os</code> (files and processes, when the host's loader provides it), <code>cy</code> (<code>cy.eval</code>, <code>cy.VM()</code> and <code>cy.repl</code> run code in a new VM that has none of the host's settings) and <code>meta</code> (<code>meta.load</code> reads a file at compile time).</p>
 <a href="#libcyber">^topic</a>
 <h3 id="denying-raw-pointers">Denying raw pointers. <a href="#denying-raw-pointers">#</a></h3>
-<p>A host that runs untrusted scripts can set <code>deny_raw_ptrs</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. Every chunk that is not a standard module (<code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>) then gets a compile error for any expression of a raw pointer type: <code>Ptr[T]</code>, <code>PtrSpan[T]</code> or an option of them. That covers <code>as[Ptr[int]] 8</code>, <code>Ptr[int](8)</code>, <code>as[Ptr[int]] &x</code>, <code>alloc(int)</code> and <code>PtrSpan[int]{length=4}</code>, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.</p>
+<p>A host that runs untrusted scripts can set <code>deny_raw_ptrs</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. Every chunk that is not a standard module (<code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>, <code>time</code>, <code>json</code>, <code>peg</code>, <code>regex</code>, <code>toon</code>, <code>path</code>, <code>random</code>) then gets a compile error for any expression of a raw pointer type: <code>Ptr[T]</code>, <code>PtrSpan[T]</code> or an option of them. That covers <code>as[Ptr[int]] 8</code>, <code>Ptr[int](8)</code>, <code>as[Ptr[int]] &x</code>, <code>alloc(int)</code> and <code>PtrSpan[int]{length=4}</code>, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.</p>
 <pre><code class="language-c">CLEvalConfig cfg = clDefaultEvalConfig();
 cfg.deny_raw_ptrs = true;
 cl_vm_evalx(vm, CL_BYTES("turn"), src, cfg, &res);
@@ -6493,7 +6537,7 @@ cfg.deny_spawn = true;
 </code></pre>
 <a href="#libcyber">^topic</a>
 <h3 id="denying-c-ffi">Denying C FFI. <a href="#denying-c-ffi">#</a></h3>
-<p>A module allowlist does not keep a script from C: <code>math</code> imports <code>c</code>, so a script that may only <code>use math</code> can still declare <code>#[extern] fn getpid() -> i32</code> and call any symbol of the host process. A host that runs untrusted scripts sets <code>deny_ffi</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. In every chunk that is not a builtin module (<code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>, <code>time</code>, <code>json</code>, <code>peg</code>, <code>regex</code>, <code>toon</code>, <code>path</code>) these are then compile errors:</p>
+<p>A module allowlist does not keep a script from C: <code>math</code> imports <code>c</code>, so a script that may only <code>use math</code> can still declare <code>#[extern] fn getpid() -> i32</code> and call any symbol of the host process. A host that runs untrusted scripts sets <code>deny_ffi</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. In every chunk that is not a builtin module (<code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>, <code>time</code>, <code>json</code>, <code>peg</code>, <code>regex</code>, <code>toon</code>, <code>path</code>, <code>random</code>) these are then compile errors:</p>
 <ul>
 <li><code>#[extern]</code> on a function, a global or a function type (<code>#[extern] fn() -> i32</code>): '<code>#[extern]</code> is not allowed. The host disabled C FFI for this script (<code>deny_ffi</code>).' A <code>none</code> of an extern function type is a call to the null address.</li>
 <li><code>use c</code>, under any alias: 'The module <code>c</code> is not allowed. The host disabled C FFI for this script (<code>deny_ffi</code>).' Its <code>#c.bind_lib</code> loads a library, and <code>#c.include</code> and <code>#c.flag</code> add to the C compile of every extern function, those of <code>math</code> too.</li>

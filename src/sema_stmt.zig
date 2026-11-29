@@ -170,6 +170,7 @@ pub fn stmtText(c: *cy.Chunk, stmts: []const *ast.Node, i: usize) ?[]const u8 {
 fn declaresLocal(stmt: *ast.Node) bool {
     return switch (stmt.type()) {
         .var_decl => true,
+        .multi_stmt => stmt.cast(.multi_stmt).decl,
         .ct_stmt => stmt.cast(.ct_stmt).child.type() == .var_decl,
         else => false,
     };

@@ -383,6 +383,30 @@ test "Every body with an error gets a diagnostic." {
     try t.expectEqual(@as(usize, 1), items(out[0], &.{ "params", "diagnostics" }).len);
 }
 
+test "A declaration that fails does not make its names undeclared." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+
+    // The names of `x, y := ...` are not reported after the error in its value, like those of `x := ...`.
+    try s.open(main_uri, 1,
+        \\fn a() -> int:
+        \\    x, y := nope1, 2
+        \\    return x + y
+        \\
+        \\fn b() -> int:
+        \\    z := nope2
+        \\    return z
+        \\
+    );
+    const out = try s.flush();
+    const diags = items(out[0], &.{ "params", "diagnostics" });
+    try t.expectEqual(@as(usize, 2), diags.len);
+    try t.expectEqualStrings("Undeclared variable `nope1`.", str(diags[0], &.{"message"}));
+    try t.expectEqualStrings("Undeclared variable `nope2`.", str(diags[1], &.{"message"}));
+}
+
 test "Every syntax error gets a diagnostic." {
     var s: Session = undefined;
     try s.init();

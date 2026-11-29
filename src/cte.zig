@@ -403,26 +403,45 @@ const RecOp = struct {
     op: ast.BinaryExprOp,
 };
 
+/// The right side of an assignment: a node, or a value that a `multi_stmt` evaluated before its stores.
+const AssignRight = union(enum) {
+    node: *ast.Node,
+    /// Owned by the assignment, which stores or destroys it.
+    value: struct { tval: TypeValue, node: *ast.Node },
+};
+
 /// Evaluates the right side of an assignment and checks it against the destination type.
 /// For a compound assignment (`+=` etc.) the right side is `left op right`, same as sema does for the runtime path.
-fn eval_assign_right(c: *cy.Chunk, right: *ast.Node, rec_op_opt: ?RecOp, target_t: *cy.Type) !TypeValue {
+/// A value already evaluated is taken out of `right`.
+fn eval_assign_right(c: *cy.Chunk, right: *AssignRight, rec_op_opt: ?RecOp, target_t: *cy.Type) !TypeValue {
+    switch (right.*) {
+        .node => {},
+        .value => |pre| {
+            right.* = .{ .node = pre.node };
+            return fitAssignValue(c, pre.tval, target_t, pre.node);
+        },
+    }
     const rec_op = rec_op_opt orelse {
-        return evalCheck(c, right, target_t);
+        return evalCheck(c, right.node, target_t);
     };
-    const res = try eval_bin_expr(c, rec_op.left, rec_op.op, right, rec_op.node);
+    const res = try eval_bin_expr(c, rec_op.left, rec_op.op, right.node, rec_op.node);
+    return fitAssignValue(c, res, target_t, rec_op.node);
+}
+
+/// Takes `res` and gives it as a value of `target_t`.
+fn fitAssignValue(c: *cy.Chunk, res: TypeValue, target_t: *cy.Type, node: *ast.Node) !TypeValue {
     if (res.type.id() == target_t.id()) {
         return res;
     }
-    if (try evalFitTarget(c, res, target_t, rec_op.node)) |new| {
-        c.heap.destructValue(res);
+    defer c.heap.destructValue(res);
+    if (try evalFitTarget(c, res, target_t, node)) |new| {
         return TypeValue.init(target_t, new);
     }
-    defer c.heap.destructValue(res);
     const exp_name = try c.sema.allocTypeName(target_t);
     defer c.alloc.free(exp_name);
     const act_name = try c.sema.allocTypeName(res.type);
     defer c.alloc.free(act_name);
-    return c.reportErrorFmt("Expected type `{}`. Found `{}`.", &.{v(exp_name), v(act_name)}, rec_op.node);
+    return c.reportErrorFmt("Expected type `{}`. Found `{}`.", &.{v(exp_name), v(act_name)}, node);
 }
 
 /// Checks a compile-time vector index and returns the element address.
@@ -435,8 +454,13 @@ fn ct_vector_elem_ptr(c: *cy.Chunk, ct_var: *sema_resolve.CtParam, vector_t: *cy
     return ct_var.value.asPtr([*]u8) + @as(usize, @intCast(idx))*vector_t.elem_t.size();
 }
 
-fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, op_opt: ?ast.BinaryExprOp, node: *ast.Node) !void {
+fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?ast.BinaryExprOp, node: *ast.Node) !void {
     const rec_op: ?RecOp = if (op_opt) |op| .{ .left = left_n, .op = op, .node = node } else null;
+    var rhs = right_in;
+    errdefer switch (rhs) {
+        .node => {},
+        .value => |pre| c.heap.destructValue(pre.tval),
+    };
     switch (left_n.type()) {
         .ident => {
             const name = left_n.as_name();
@@ -450,7 +474,7 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, op_opt: ?ast
                 },
                 .ct_var => |ct_var| {
                     const var_t = ct_var.getType();
-                    const right = try eval_assign_right(c, right_n, rec_op, var_t);
+                    const right = try eval_assign_right(c, &rhs, rec_op, var_t);
                     c.heap.destructValue2(var_t, ct_var.value);
                     ct_var.* = sema_resolve.CtParam.initVar(right);
                 },
@@ -467,7 +491,7 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, op_opt: ?ast
             const child_t = rec.type.getRefLikeChild() orelse {
                 return c.reportError("Expected reference type.", left_n);
             };
-            const right = try eval_assign_right(c, right_n, rec_op, child_t);
+            const right = try eval_assign_right(c, &rhs, rec_op, child_t);
 
             const dst = rec.value.asBytes();
             c.heap.destructValueAt(child_t, dst);
@@ -486,7 +510,7 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, op_opt: ?ast
                         const vector_t = rec_t.cast(.vector);
                         const dst = try ct_vector_elem_ptr(c, rec.data.ct_var, vector_t, index_expr.args.ptr[0]);
 
-                        const right = try eval_assign_right(c, right_n, rec_op, vector_t.elem_t);
+                        const right = try eval_assign_right(c, &rhs, rec_op, vector_t.elem_t);
 
                         c.heap.destructValueAt(vector_t.elem_t, dst);
                         c.heap.moveValueTo(vector_t.elem_t, dst, right.value);
@@ -505,19 +529,66 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, op_opt: ?ast
     }
 }
 
+/// A literal: its value does not depend on the variables that a `multi_stmt` stores to. The same as
+/// `sema_assign.isLiteralOperand`.
+fn isMultiLiteral(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .binLit, .decLit, .hexLit, .octLit, .floatLit, .trueLit, .falseLit, .noneLit, .void_lit,
+        .string_lit, .raw_string_lit, .sq_string_lit, .string_multi_lit, .raw_string_multi_lit, .sq_string_multi_lit,
+        .dot_lit, .error_lit => true,
+        .group => isMultiLiteral(node.cast(.group).child),
+        .unary_expr => isMultiLiteral(node.cast(.unary_expr).child),
+        else => false,
+    };
+}
+
+/// `a, b = b, a + b` and `a, b := 0, 1`, like `sema_assign.semaMultiStmt`: every right side that is not a literal is
+/// evaluated, from left to right, before the first store. A literal is evaluated at its store, so that it takes the
+/// type of its target.
+fn evalMultiStmt(c: *cy.Chunk, multi: *ast.MultiStmt) !void {
+    const vals = try c.alloc.alloc(?TypeValue, multi.stmts.len);
+    defer c.alloc.free(vals);
+    @memset(vals, null);
+    defer for (vals) |opt| {
+        if (opt) |val| c.heap.destructValue(val);
+    };
+    for (multi.stmts, 0..) |stmt, i| {
+        const right = if (multi.decl) stmt.cast(.var_decl).right else stmt.cast(.assign_stmt).right;
+        if (isMultiLiteral(right)) continue;
+        vals[i] = try cte.eval(c, right);
+    }
+    for (multi.stmts, 0..) |stmt, i| {
+        const pre = vals[i];
+        vals[i] = null;
+        if (multi.decl) {
+            const decl = stmt.cast(.var_decl);
+            const init = pre orelse try cte.eval(c, decl.right);
+            errdefer c.heap.destructValue(init);
+            try localDecl2(c, decl.name.cast(.ident).name.slice(), init.type, init.value, stmt);
+        } else {
+            const assign = stmt.cast(.assign_stmt);
+            const right: AssignRight = if (pre) |val| .{ .value = .{ .tval = val, .node = assign.right } } else .{ .node = assign.right };
+            try eval_assign(c, assign.left, right, null, stmt);
+        }
+    }
+}
+
 fn evalStmt(c: *cy.Chunk, ctx: EvalContext, stmt: *ast.Node) !EvalStmtResult {
     log.tracev("evalStmt {}", .{stmt.type()});
     switch (stmt.type()) {
         .op_assign_stmt => {
             const assign_stmt = stmt.cast(.op_assign_stmt);
-            try eval_assign(c, assign_stmt.left, assign_stmt.right, assign_stmt.op, stmt);
+            try eval_assign(c, assign_stmt.left, .{ .node = assign_stmt.right }, assign_stmt.op, stmt);
         },
         .assign_stmt => {
             const assign_stmt = stmt.cast(.assign_stmt);
-            try eval_assign(c, assign_stmt.left, assign_stmt.right, null, stmt);
+            try eval_assign(c, assign_stmt.left, .{ .node = assign_stmt.right }, null, stmt);
         },
         .var_decl => {
             try cte.localDecl(c, stmt.cast(.var_decl));
+        },
+        .multi_stmt => {
+            try evalMultiStmt(c, stmt.cast(.multi_stmt));
         },
         .for_range_stmt => {
             var mut_ctx = EvalContextAndResult{ .ctx = ctx, .res = .{ .ret = false, .ret_value = undefined } };

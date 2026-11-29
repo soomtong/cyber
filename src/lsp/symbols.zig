@@ -141,6 +141,13 @@ const Collector = struct {
                     try out.append(self.arena, self.symbol(node, decl.name, .variable));
                 }
             },
+            .multi_stmt => {
+                // `a, b := 0, 1`: a variable for each name.
+                const multi = node.cast(.multi_stmt);
+                if (multi.decl) {
+                    for (multi.stmts) |stmt| try self.add(out, stmt);
+                }
+            },
             .template => try self.add(out, node.cast(.template).child_decl),
             else => {},
         }
@@ -253,9 +260,11 @@ test "The outline lists the declarations of a source." {
         \\
         \\total := add(1, 2)
         \\
+        \\lo, hi := 0, 1
+        \\
     ;
     const syms = (try documentSymbols(arena, src)).?;
-    try t.expectEqual(@as(usize, 6), syms.len);
+    try t.expectEqual(@as(usize, 8), syms.len);
 
     try t.expectEqualStrings("Vec2", syms[0].name);
     try t.expectEqual(Kind.@"struct", syms[0].kind);
@@ -283,6 +292,13 @@ test "The outline lists the declarations of a source." {
 
     try t.expectEqualStrings("total", syms[5].name);
     try t.expectEqual(Kind.variable, syms[5].kind);
+
+    // Each name of `lo, hi := ...` is a variable.
+    try t.expectEqualStrings("lo", syms[6].name);
+    try t.expectEqual(Kind.variable, syms[6].kind);
+    try t.expectEqualStrings("lo", src[syms[6].name_pos..syms[6].name_end]);
+    try t.expectEqualStrings("hi", syms[7].name);
+    try t.expectEqualStrings("hi", src[syms[7].name_pos..syms[7].name_end]);
 
     // A declaration with a syntax error is left out. The ones around it are listed.
     const broken = (try documentSymbols(arena, "fn add(a int:\n    return a\n\nfn sub(a int) -> int:\n    b := )\n    return a\n\nx := 1\n")).?;

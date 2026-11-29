@@ -113,4 +113,50 @@ sp.flip()
 test.eq(i32(5), sp.lo)
 test.eq(i32(-1), sp.hi)
 
+-- A borrow on the right is bound to its owner, not to the hidden local that holds it.
+bx := []int{1, 2}
+by := []int{3}
+br := &by
+bq := 0
+br, bq = &bx, 1
+bz := []int{5}
+test.eq(2, br.len())
+test.eq(1, bz.len())
+bs := &by
+br, bs = bs, br
+test.eq(1, br.len())
+test.eq(2, bs.len())
+type BorrowHolder:
+    r &[]int
+bh := BorrowHolder{r=&by}
+bh.r, bq = &bx, 2
+test.eq(2, bh.r.len())
+fn swap_ex():
+    m := []int{1}
+    n := []int{2, 3}
+    p, k := &&m, &&n
+    p.append(5)
+    p, k = k, p
+    p.append(7)
+    test.eq(2, m.len())
+    test.eq(3, n.len())
+swap_ex()
+
+-- A field place takes the value that was evaluated first, also for `xs + ...`, and evaluates it once.
+type ListHolder:
+    xs []int
+global tick_count int = 0
+fn tick() -> []int:
+    tick_count += 1
+    return {tick_count}
+lh := ListHolder{xs={1}}
+ln := 5
+ln, lh.xs = 7, lh.xs + {ln}
+test.eq(2, lh.xs.len())
+test.eq(5, lh.xs[1])
+lh.xs, ln = lh.xs + tick(), 0
+test.eq(3, lh.xs.len())
+test.eq(1, lh.xs[2])
+test.eq(1, tick_count)
+
 --cytest: pass

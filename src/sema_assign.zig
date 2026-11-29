@@ -316,6 +316,14 @@ pub const PlaceSubst = struct {
     take: bool = false,
 };
 
+/// Whether `node` was evaluated into a hidden local. Its node is then not the source of its value.
+fn isPlaceSubst(c: *cy.Chunk, node: *ast.Node) bool {
+    for (c.place_subst.items) |e| {
+        if (e.node == node) return true;
+    }
+    return false;
+}
+
 /// Sema of a node that `stabilizeOpAssignLeft` or `semaMultiStmt` evaluated reads its local.
 pub fn semaPlaceSubst(c: *cy.Chunk, node: *ast.Node) !?sema.ExprResult {
     var i = c.place_subst.items.len;
@@ -425,6 +433,9 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
         }
         const owned = try sema_move.semaOwn(c, res, right);
         const temp = try sema_local.declareHiddenLocal(c, "_multi", owned.type, owned, right);
+        // A borrow (`r, q = &x, 1`) keeps its owner borrowed while it waits in the hidden local, and the place that
+        // takes it is bound to that owner, not to the hidden local.
+        try sema_borrow.bindBorrowLocal(c, temp.id, owned);
         try c.place_subst.append(c.alloc, .{ .node = right, .id = temp.id, .take = true });
     }
     for (multi.stmts) |stmt| {
@@ -434,6 +445,10 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
             const assign = stmt.cast(.assign_stmt);
             try semaAssignStmt(c, stmt, assign.left, assign.right, .{});
         }
+    }
+    // The borrows moved to their places.
+    for (c.place_subst.items[subst_start..]) |e| {
+        sema_borrow.unbindBorrowLocal(c, &c.varStack.items[e.id]);
     }
     // The hidden locals end with the statement, so that `a, b = b, a` in a loop body or many times in a function
     // does not use up the locals. Their values were taken, and they have nothing to destruct. The hidden locals of a
@@ -556,7 +571,8 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
         .accessExpr => {
             const left = left_n.cast(.accessExpr);
 
-            if (!opts.rhsOpAssignBinExpr and try sema_call.reuseMemberSliceBuffer(c, left_n, right, node)) {
+            // A value that `semaMultiStmt` evaluated is read from its hidden local, not analyzed again from its node.
+            if (!opts.rhsOpAssignBinExpr and !isPlaceSubst(c, right) and try sema_call.reuseMemberSliceBuffer(c, left_n, right, node)) {
                 try sema_local.popLocals(c, var_start, node);
                 return;
             }

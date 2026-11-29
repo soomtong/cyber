@@ -989,6 +989,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/multi_assign.cy");
     run.case("control_flow/multi_assign_locals.cy");
     run.case("control_flow/multi_assign_const.cy");
+    run.case("control_flow/multi_assign_ex_borrow_error.cy");
     run.case("control_flow/multi_assign_count_error.cy");
     run.case("control_flow/multi_assign_op_error.cy");
     run.case("control_flow/multi_decl_name_error.cy");

@@ -1265,6 +1265,7 @@ test "Compile." {
     try compileCase("../examples/coin_flip.cy");
     try compileCase("../examples/limit.cy");
     try compileCase("../examples/fast_pow.cy");
+    try compileCase("../examples/collatz.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

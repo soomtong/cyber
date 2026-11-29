@@ -64,3 +64,20 @@
   `with Display` and give it a `text()` method.'다. 컴파일 타임 평가가 `pass` 문을 받지 않던 것이 원인이었다.
 
 CI: PR 빌드(`pr-build.yml`)의 macOS 러너를 릴리스 빌드와 같은 `macos-26` · `macos-26-intel`로 맞췄다.
+
+## 예제 `collatz.cy` (2026-11-29)
+
+- 예제: n이 짝수면 2로 나누고 홀수면 3n + 1로 바꿔 1에 닿기까지의 걸음 수를 센다. 경로는 `generator fn path(n)`이 내놓고,
+  가장 높이 오른 수와 그 걸음도 보인다(24걸음 이하면 경로 전체). 3n + 1이 `int`를 넘을 홀수(`(int.max - 1) / 3`보다 큰 수)에서는
+  제너레이터가 1 전에 끝나고 그 자리를 알린다. 인자가 없으면 1,000,000 아래에서 걸음이 가장 많은 수를 앞서 구한 걸음 수를
+  다시 써서 찾는다. `6 27 3074457345618942` →
+
+  ```
+  6 reaches 1 in 8 steps, rising to 16 at step 4.
+    6 → 3 → 10 → 5 → 16 → 8 → 4 → 2 → 1
+  27 reaches 1 in 111 steps, rising to 9,232 at step 77.
+  3,074,457,345,618,942 leaves the range of an `int`: 3 × 3,234,734,993,628,278,369 + 1 at step 53 is past `int.max`.
+  ```
+
+  인자 없이 → `Below 1,000,000, 837,799 takes the most steps to reach 1: 524.`. Python 참조 구현과 760개 입력
+  (2 ~ 300, 무작위 10^6 · 10^12 · 2^63 아래 각 150개, 경계값, 넘침 94개)의 출력 전체와 1,000,000 아래 최장 경로가 같다.

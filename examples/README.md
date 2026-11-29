@@ -34,3 +34,4 @@ Notable examples will be listed here:
 - [coin_flip.cy](coin_flip.cy) - Flips a coin as many times as asked, records each outcome as an enum that implements `Display`, and counts the heads, the tails and the longest run.
 - [limit.cy](limit.cy) - Reads f(x) with a `peg` grammar and finds its limit at a number or at infinity from each side, extrapolating the steps toward the point.
 - [fast_pow.cy](fast_pow.cy) - Computes a^b by squaring with one generic function for an `int`, a number of any size and a modulus, and counts the multiplications it saves.
+- [collatz.cy](collatz.cy) - Counts the steps of the Collatz process from a generator, stops where 3n + 1 would leave the range of an `int`, and finds the start below 1,000,000 with the most steps.

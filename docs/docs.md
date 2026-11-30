@@ -6142,6 +6142,34 @@ The offset in the text says which of two readings it is. `parse_zoned` returns `
 
 An offset of the database that is not a whole minute is rounded to the minute. These are the local mean times from before standard time, mostly before 1920. Two zones are `==` when their name and their data are the same, and both or neither came from the database (`time.zone`, `time.local`).
 
+The functions that fail return an [error set](#error-set-type) of the module, so a comparison with a name that a function can not return is a compile error and a `switch` over all the names needs no `else`:
+
+| Set | Names | Returned by |
+|---|---|---|
+| `time.RangeError` | `Range` | `date`, `datetime`, `unix`, `unix_millis`, `add`, `add_days`, `add_months`, `add_years`, `at`, `to_offset`, `replace_offset`, `replace_zone`, `Zone.datetime` without a `Disambiguation` |
+| `time.FormatError` | `Format` | `format(fmt)` |
+| `time.ParseError` | `Syntax`, `Range` | `parse`, `parse_date`, `parse_duration`, `parse_offset`, and `parse_format` with `FormatError` |
+| `time.ZoneError` | `NotFound`, `Syntax` | `zone`, `local`, `zone_from_tzif`, `zone_from_posix` |
+| `time.DisambiguationError` | `Ambiguous`, `Skipped` | `Zone.datetime` with a `Disambiguation`, with `RangeError` |
+| `time.ZonedParseError` | `Syntax`, `Range`, `NotFound`, `Conflict` | `parse_zoned` |
+
+`RangeError` is a subset of `ParseError`, so a function declared with `time.ParseError` propagates both with `!`:
+```cy
+fn first_of_next_month(s str) -> time.ParseError!time.Date:
+    d := time.parse_date(s)!
+    return time.date(d.year(), d.month(), 1)!.add_months(1)!
+
+try:
+    print(first_of_next_month('2026-11-15')!.format())   --> 2026-12-01
+    print(first_of_next_month('9999-12-15')!.format())
+else |err|:
+    switch err:
+        case error.Syntax:
+            print('not a date')
+        case error.Range:
+            print('out of range')                        --> out of range
+```
+
 ### Random numbers.
 The `random` module draws numbers, picks and shuffles. Its functions use a generator of the current thread that is seeded from the system on first use, so each run differs:
 ```cy

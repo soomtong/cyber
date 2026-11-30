@@ -24,14 +24,14 @@ type LARGE_INTEGER = core.LARGE_INTEGER
 const FALSE = core.FALSE
 
 -- The error of the last failed Windows call. See `os.from_win32_error`.
-fn fromWin32Error() -> error:
+fn fromWin32Error() -> os.Error:
     err := kernel32.GetLastError()
     if err == core.ERROR_SUCCESS:
         panic('expected error')
     return from_win32_error(int(err))
 
 --| Converts a Windows error code (`GetLastError`) to the standard error name. See `os.from_errno`.
-fn from_win32_error(code int) -> error:
+fn from_win32_error(code int) -> os.Error:
     -- A Windows error code is a `DWORD`. A code outside it has no name.
     if code < 0 or code > 0xffffffff:
         return error.Unknown
@@ -68,7 +68,7 @@ fn from_win32_error(code int) -> error:
 -- BMP (U+0000 to U+D7FF, U+E000 to U+FFFF): Single 16-bit code unit
 -- Supplementary (U+10000 to U+10FFFF): Surrogate pair (high + low)
 -- High surrogate: 0xD800-0xDBFF, Low surrogate: 0xDC00-0xDFFF
-fn utf8ToUtf16Le(utf8 str) -> ![]WCHAR:
+fn utf8ToUtf16Le(utf8 str) -> os.Error![]WCHAR:
     utf8_len := utf8.len()
     if utf8_len == 0:
         -- Empty string - just null terminator
@@ -218,7 +218,7 @@ fn utf8ToUtf16Le(utf8 str) -> ![]WCHAR:
 -- 2-byte: 110xxxxx 10xxxxxx (U+0080 to U+07FF)
 -- 3-byte: 1110xxxx 10xxxxxx 10xxxxxx (U+0800 to U+FFFF)
 -- 4-byte: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx (U+10000 to U+10FFFF)
-fn utf16LeToUtf8(utf16 []WCHAR) -> !str:
+fn utf16LeToUtf8(utf16 []WCHAR) -> os.Error!str:
     -- Find null terminator (Windows APIs return null-terminated strings)
     var utf16_len int = 0
     while utf16_len < utf16.len() and utf16[utf16_len] != 0:
@@ -316,7 +316,7 @@ fn utf16LeToUtf8(utf16 []WCHAR) -> !str:
     
     return str(result)
 
-fn create_file(path str, truncate bool) -> !os.File:
+fn create_file(path str, truncate bool) -> os.Error!os.File:
     path16 := utf8ToUtf16Le(path)!
     
     access := core.GENERIC_READ || core.GENERIC_WRITE
@@ -339,7 +339,7 @@ fn create_file(path str, truncate bool) -> !os.File:
     return os.File{fd=handle}
 
 -- Open existing file for reading
-fn open_file(path str, mode os.OpenMode) -> !os.File:
+fn open_file(path str, mode os.OpenMode) -> os.Error!os.File:
     path16 := utf8ToUtf16Le(path)!
     access := switch mode:
         case .read       => core.GENERIC_READ
@@ -353,7 +353,7 @@ fn open_file(path str, mode os.OpenMode) -> !os.File:
     return {fd=handle}
 
 -- Get current directory.
-fn cwd() -> !str:
+fn cwd() -> os.Error!str:
     -- First call to get required buffer size
     size := kernel32.GetCurrentDirectoryW(0, none)
     if size == 0:
@@ -368,13 +368,13 @@ fn cwd() -> !str:
     return utf16LeToUtf8(buf)
 
 -- Change current directory.
-fn set_cwd(path str) -> !void:
+fn set_cwd(path str) -> os.Error!void:
     path16 := utf8ToUtf16Le(path)!
     if kernel32.SetCurrentDirectoryW(path16.ptr) == core.FALSE:
         return fromWin32Error()
 
 -- Get executable path on Windows
-fn getExePathWindows() -> !str:
+fn getExePathWindows() -> os.Error!str:
     -- Windows MAX_PATH is 260, but we use larger buffer for long paths
     buf := []WCHAR(32768, 0)
     
@@ -385,7 +385,7 @@ fn getExePathWindows() -> !str:
     return utf16LeToUtf8(buf[0..size])!
 
 -- Check file access on Windows
-fn access_file(path str) -> !void:
+fn access_file(path str) -> os.Error!void:
     path16 := utf8ToUtf16Le(path)!
     
     attrs := kernel32.GetFileAttributesW(path16.ptr)
@@ -397,7 +397,7 @@ fn access_file(path str) -> !void:
 --| Read bytes from file into buffer.
 --| Returns number of bytes actually read.
 --| Returns 0 when end of file is reached.
-fn read_file(handle HANDLE, buf [&]byte) -> !int:
+fn read_file(handle HANDLE, buf [&]byte) -> os.Error!int:
     var bytes_read DWORD = 0
     
     result := kernel32.ReadFile(
@@ -415,7 +415,7 @@ fn read_file(handle HANDLE, buf [&]byte) -> !int:
 
 --| Write bytes from buffer to file.
 --| Returns number of bytes actually written.
-fn write_file(handle HANDLE, buf []byte) -> !int:
+fn write_file(handle HANDLE, buf []byte) -> os.Error!int:
     var bytes_written DWORD = 0
     
     result := kernel32.WriteFile(
@@ -432,7 +432,7 @@ fn write_file(handle HANDLE, buf []byte) -> !int:
     return as[int] bytes_written
 
 --| Write string to file (convenience wrapper).
-fn write_file_str(handle HANDLE, val str) -> !int:
+fn write_file_str(handle HANDLE, val str) -> os.Error!int:
     var bytes_written DWORD = 0
     result := kernel32.WriteFile(handle, as val.ptr, DWORD(val.len()), &bytes_written, none)
     if result == FALSE:
@@ -440,25 +440,25 @@ fn write_file_str(handle HANDLE, val str) -> !int:
     return as[int] bytes_written
 
 --| Seek to position relative to current location.
-fn seek_file(handle HANDLE, offset int) -> !void:
+fn seek_file(handle HANDLE, offset int) -> os.Error!void:
     return seek_file(handle, offset, core.FILE_CURRENT)
 
 --| Seek to absolute position from start.
 --| Negative offset is invalid.
-fn seek_file_from_start(handle HANDLE, offset int) -> !void:
+fn seek_file_from_start(handle HANDLE, offset int) -> os.Error!void:
     if offset < 0:
         return error.InvalidArgument
     return seek_file(handle, offset, core.FILE_BEGIN)
 
 --| Seek to position relative to end.
 --| Positive offset is invalid.
-fn seek_file_from_end(handle HANDLE, offset int) -> !void:
+fn seek_file_from_end(handle HANDLE, offset int) -> os.Error!void:
     if offset > 0:
         return error.InvalidArgument
     return seek_file(handle, offset, core.FILE_END)
 
 --| Internal seek implementation using SetFilePointerEx.
-fn seek_file(handle HANDLE, offset int, whence DWORD) -> !void:
+fn seek_file(handle HANDLE, offset int, whence DWORD) -> os.Error!void:
     -- Create LARGE_INTEGER for 64-bit offset
     var distance kernel32.LARGE_INTEGER = undef
     distance.QuadPart = offset
@@ -487,7 +487,7 @@ type DirIteratorImpl:
 --| Get next directory entry.
 --| Returns none when no more entries.
 --| Automatically skips '.' and '..' entries.
-fn (&DirIteratorImpl) next(dir &os.Dir) -> !?os.DirEntry:
+fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
     if self.first_call:
         -- First call - initialize FindFirstFileW
         -- Use dir.path directly to avoid string copy/double-free issues
@@ -550,7 +550,7 @@ fn fileKindFromAttributes(attrs DWORD) -> os.FileKind:
 
 --| Open directory for iteration.
 --| On Windows, we store the path for later use in FindFirstFileW.
-fn openDirWindows(path str, iterable bool) -> !os.Dir:
+fn openDirWindows(path str, iterable bool) -> os.Error!os.Dir:
     -- Verify directory exists
     path16 := utf8ToUtf16Le(path)!
     attrs := kernel32.GetFileAttributesW(path16.ptr)

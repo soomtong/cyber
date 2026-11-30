@@ -732,6 +732,11 @@ fn test_modules(run: *Runner) void {
             run.case("modules/os.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/cli_os.cy");
+            // The error sets of `os` (os.Error, os.CmdError, os.RunError).
+            run.case("modules/os_error_set.cy");
+            run.case("modules/os_error_compare_old_name_error.cy");
+            run.case("modules/os_error_propagate_utf8_error.cy");
+            run.case("modules/os_error_propagate_exit_error.cy");
             // Reads the fixtures with `os.read_file`.
             run.case("modules/regex_spec.cy");
             run.case("modules/time_zone.cy");

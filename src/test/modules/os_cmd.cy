@@ -201,7 +201,7 @@ fn run_all() -> !void:
         got += 'error'
     t.eq(2, got.len())
     t.eq('y', got[1])
-    var stopped ?error = none
+    var stopped ?os.CmdError = none
     limited := os.cmd({'sh', '-c', 'echo first; sleep 5'}).timeout_ms(300).start()!
     for limited.lines() |line|:
         got += line

@@ -45,6 +45,49 @@ type FileHandle = switch meta.system():
     case .windows => Ptr[void]
     else => lc.fd_t
 
+--| The errors of an OS call: the same names on every platform. `from_errno` and `from_win32_error` map the codes
+--| to them, and the code itself is `last_os_error()`. The table of codes is in the manual ('OS errors').
+type Error error:
+    case NotFound
+    case PermissionDenied
+    case AlreadyExists
+    case NotADirectory
+    case IsADirectory
+    case DirectoryNotEmpty
+    case NoSpace
+    case ReadOnly
+    case NameTooLong
+    case TooManyOpenFiles
+    case Busy
+    case CrossesDevices
+    case Interrupted
+    case WouldBlock
+    case TimedOut
+    case BrokenPipe
+    case ConnectionRefused
+    case OutOfMemory
+    case InvalidArgument
+    case Unsupported
+    case Unknown
+
+--| An output of a command over its limit of 10 MiB: the stdout or stderr that `Cmd.read` and `Cmd.run_status`
+--| capture, or a line or the rest that `Process` reads.
+type OutputError error:
+    case TooBig
+
+--| A stage of a command that ended with an exit code other than 0 or was stopped by a signal.
+type ExitError error:
+    case ExitStatus
+
+--| The errors of a command that does not check the exit code (`Cmd.run_status`, `Cmd.start`, `Cmd.detach` and the
+--| reads of a `Process`): the OS errors, where `TimedOut` is the time limit of `Cmd.timeout_ms` and `Interrupted` a
+--| stop that the thread does not take, and `TooBig`.
+type CmdError = Error || OutputError
+
+--| The errors of a command that checks the exit code (`Cmd.run`, `Cmd.read`, `Process.wait`): those of `CmdError`
+--| and `ExitStatus`.
+type RunError = CmdError || ExitError
+
 --| Default SIMD vector bit size.
 #[bind] global vecBitSize int
 
@@ -75,10 +118,10 @@ fn stdout() -> File:
 --| Reads the next line of stdin and returns it without its line break (`\n` or `\r\n`). The last line can be
 --| without one. Returns `none` at the end of the input: when a pipe or a file runs out, or after Ctrl-D (Ctrl-Z
 --| and Enter on Windows) at a terminal. The host can stop the VM while it waits (`cl_vm_interrupt`).
-fn read_line() -> !?str:
+fn read_line() -> Error!?str:
     raw := stdin_op(0, 0)
     if raw.fail != 0:
-        return cmd_error(raw.fail)
+        return os_error(raw.fail)
     if raw.code == 0:
         return none
     return raw.out
@@ -89,28 +132,28 @@ fn read_line() -> !?str:
 --| ```cy
 --| name := os.input('Name: ')! ?else 'stranger'
 --| ```
-fn input(prompt str) -> !?str:
+fn input(prompt str) -> Error!?str:
     if stdin().is_terminal():
         prints(prompt)
     return read_line()
 
 --| Prints `prompt` and reads a line of stdin without showing what is typed, for a password. When stdin is not a
 --| terminal (a pipe), the line is read as `input` reads it, without the prompt.
-fn read_password(prompt str) -> !?str:
+fn read_password(prompt str) -> Error!?str:
     if stdin().is_terminal():
         prints(prompt)
     raw := stdin_op(2, 0)
     if raw.fail != 0:
-        return cmd_error(raw.fail)
+        return os_error(raw.fail)
     if raw.code == 0:
         return none
     return raw.out
 
 --| Returns the rest of stdin, until its end.
-fn read_stdin() -> !str:
+fn read_stdin() -> Error!str:
     raw := stdin_op(1, 0)
     if raw.fail != 0:
-        return cmd_error(raw.fail)
+        return os_error(raw.fail)
     return raw.out
 
 --| Returns the lines of stdin, for `for`. An error ends the loop in the `else |err|:` block:
@@ -130,7 +173,7 @@ type StdinLines:
 fn (&StdinLines) iterator() -> int:
     return 0
 
-fn (&StdinLines) next(count &int) -> !?str:
+fn (&StdinLines) next(count &int) -> Error!?str:
     line := read_line()!
     if line == none:
         return none
@@ -160,7 +203,7 @@ const ns_per_ms = 1000 * ns_per_us
 const ns_per_s = 1000 * ns_per_ms
 
 --| Attempts to access a file at the given `path` with `mode`.
-fn access_file(path str, mode AccessMode) -> !void:
+fn access_file(path str, mode AccessMode) -> Error!void:
     #if meta.system() == .windows:
         return windows.access_file(path)
     #else:
@@ -180,7 +223,7 @@ fn args() -> []str:
 #[bind] fn cache_url(url str) -> str
 
 --| Copies a file to a destination path.
-fn copy_file(src_path str, dst_path str) -> !void:
+fn copy_file(src_path str, dst_path str) -> Error!void:
     #if meta.system() == .macos:
         src := open_file(src_path)!
         dst := create_file(dst_path)!
@@ -197,7 +240,7 @@ fn copy_file(src_path str, dst_path str) -> !void:
         panic('copy_file not supported on this platform')
 
 --| Creates the directory at `path`.
-fn create_dir(path str) -> !void:
+fn create_dir(path str) -> Error!void:
     #if meta.system() == .windows:
         path16 := windows.utf8ToUtf16Le(path)!
         if kernel32.CreateDirectoryW(path16.ptr, none) == windows.FALSE:
@@ -207,11 +250,11 @@ fn create_dir(path str) -> !void:
         if lc.mkdir(cpath.ptr, lc.DefaultDirMode) != 0:
             return last_error()
 
-fn create_file(path str) -> !File:
+fn create_file(path str) -> Error!File:
     return create_file(path, true)
 
 --| Creates and opens the file at `path`. If `truncate` is true, an existing file will be truncated.
-fn create_file(path str, truncate bool) -> !File:
+fn create_file(path str, truncate bool) -> Error!File:
     #if meta.system() == .windows:
         file := windows.create_file(path, truncate)!
         file.guard = _fd_guard(as[int] file.fd)
@@ -227,7 +270,7 @@ fn create_file(path str, truncate bool) -> !File:
         return {fd=fd, guard=_fd_guard(as[int] fd)}
 
 --| Returns the current working directory.
-fn cwd() -> !str:
+fn cwd() -> Error!str:
     #if meta.system() == .windows:
         return windows.cwd()
     #else:
@@ -237,7 +280,7 @@ fn cwd() -> !str:
         return c.from_strz(*buf[0])
 
 --| Change the current working directory.
-fn chdir(path str) -> !void:
+fn chdir(path str) -> Error!void:
     #if meta.system() == .windows:
         return windows.set_cwd(path)
     #else:
@@ -405,7 +448,7 @@ fn (&Cmd) timeout_ms(ms int) -> Cmd:
 --| `error.TimedOut` when the time limit passed, and `error.NotFound`, `error.PermissionDenied` and the like when a
 --| program can not be started or a file can not be opened.
 --| When the host asks the VM to stop (`cl_vm_interrupt`), the stages are stopped and so is the VM.
-fn (&Cmd) run() -> !void:
+fn (&Cmd) run() -> RunError!void:
     raw := self.launch(0)
     if raw.fail != 0:
         return cmd_error(raw.fail)
@@ -416,7 +459,7 @@ fn (&Cmd) run() -> !void:
 --| Without `stdin` or `stdin_file`, the first stage reads an empty input.
 --| Returns the errors of `run`, `error.TooBig` when the output is over 10 MiB, and `error.InvalidArgument` when
 --| `stdout_file` or `stdout_append` sent the output to a file.
-fn (&Cmd) read() -> !str:
+fn (&Cmd) read() -> RunError!str:
     if self.out_io != 0:
         return error.InvalidArgument
     raw := self.launch(1)
@@ -434,7 +477,7 @@ fn (&Cmd) read() -> !str:
 --| Returns an error only when a program can not be started or a file can not be opened (`error.NotFound` and
 --| the like), when the time limit passed (`error.TimedOut`), or when stdout or stderr is over 10 MiB
 --| (`error.TooBig`).
-fn (&Cmd) run_status() -> !ExecResult:
+fn (&Cmd) run_status() -> CmdError!ExecResult:
     raw := self.launch(2)
     if raw.fail != 0:
         return cmd_error(raw.fail)
@@ -478,7 +521,7 @@ fn (&Cmd) run_status() -> !ExecResult:
 --|     print('> ' + line)
 --| p.wait()!
 --| ```
-fn (&Cmd) start() -> !Process:
+fn (&Cmd) start() -> CmdError!Process:
     if self.out_io != 0:
         return error.InvalidArgument
     raw := self.launch(3)
@@ -498,7 +541,7 @@ fn (&Cmd) start() -> !Process:
 --| ```cy
 --| pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log').stderr_to_stdout().detach()!
 --| ```
-fn (&Cmd) detach() -> !int:
+fn (&Cmd) detach() -> CmdError!int:
     if self.limit_ms != 0:
         return error.InvalidArgument
     raw := self.launch(4)
@@ -521,7 +564,7 @@ fn (&Process) @deinit():
 --| Returns the next line that the last stage wrote to stdout, without its line break (`\n` or `\r\n`), or `none`
 --| when the output ended. Waits until a whole line or the end comes.
 --| Returns `error.TimedOut` when the time limit passed, and `error.TooBig` for a line over 10 MiB.
-fn (&Process) read_line() -> !?str:
+fn (&Process) read_line() -> CmdError!?str:
     raw := self.op(0)
     if raw.fail != 0:
         return cmd_error(raw.fail)
@@ -547,7 +590,7 @@ type ProcessLines:
 fn (&ProcessLines) iterator() -> int:
     return 0
 
-fn (&ProcessLines) next(count &int) -> !?str:
+fn (&ProcessLines) next(count &int) -> CmdError!?str:
     raw := proc_op(self.id, 0)
     if raw.fail != 0:
         return cmd_error(raw.fail)
@@ -558,7 +601,7 @@ fn (&ProcessLines) next(count &int) -> !?str:
 
 --| Returns the rest of what the last stage writes to stdout, until its end.
 --| Returns `error.TimedOut` when the time limit passed, and `error.TooBig` when the rest is over 10 MiB.
-fn (&Process) read_all() -> !str:
+fn (&Process) read_all() -> CmdError!str:
     raw := self.op(1)
     if raw.fail != 0:
         return cmd_error(raw.fail)
@@ -568,14 +611,14 @@ fn (&Process) read_all() -> !str:
 --| for room in a full pipe.
 --| Returns `error.ExitStatus` when a stage ends with an exit code other than 0 or is stopped by a signal (also
 --| by `kill`), and `error.TimedOut` when the time limit passed. Waiting again returns the same.
-fn (&Process) wait() -> !void:
+fn (&Process) wait() -> RunError!void:
     code := self.wait_code()!
     if code != 0:
         return error.ExitStatus
 
 --| Like `wait`, but returns the exit code instead of `error.ExitStatus`: 0 when every stage succeeded, otherwise
 --| that of the last stage that failed, and 128 plus the signal number for a stage that a signal stopped.
-fn (&Process) wait_code() -> !int:
+fn (&Process) wait_code() -> CmdError!int:
     raw := self.op(2)
     if raw.fail != 0:
         return cmd_error(raw.fail)
@@ -618,12 +661,17 @@ fn (&Process) kill():
     fail int
 
 -- `fail` is the `CmdFail` of `os.zig`.
--fn cmd_error(fail int) -> error:
+-fn cmd_error(fail int) -> CmdError:
+    if fail == 4:
+        return error.TooBig
+    return os_error(fail)
+
+-- The OS error of a `CmdFail` other than `too_big` (4), which does not come from stdin.
+-fn os_error(fail int) -> Error:
     switch fail:
         case 1: return error.NotFound
         case 2: return error.PermissionDenied
         case 3: return error.InvalidArgument
-        case 4: return error.TooBig
         case 5: return error.NotADirectory
         case 6: return error.IsADirectory
         case 7: return error.TooManyOpenFiles
@@ -652,7 +700,7 @@ fn file_exists(path str) -> bool:
         return false
     return true
 
-fn file_info(path str) -> !FileInfo:
+fn file_info(path str) -> Error!FileInfo:
     cpath := str.initz(path)
     #if meta.system() == .linux:
         return linux.file_info(cpath.ptr)
@@ -696,7 +744,7 @@ fn free(ptr Ptr[void]):
 
 --| The error of the last failed OS call, from `errno` (POSIX) or `GetLastError` (Windows). Read it right after the
 --| call: a later call can change it. `last_os_error` gives the code itself.
-fn last_error() -> error:
+fn last_error() -> Error:
     #if meta.system() == .windows:
         return windows.fromWin32Error()
     #else:
@@ -711,7 +759,7 @@ fn last_os_error() -> int:
 
 --| Converts a Windows error code (`GetLastError`) to the standard error name. See `from_errno`.
 --| Off Windows it gives `error.Unknown`.
-fn from_win32_error(code int) -> error:
+fn from_win32_error(code int) -> Error:
     #if meta.system() == .windows:
         return windows.from_win32_error(code)
     #else:
@@ -719,11 +767,8 @@ fn from_win32_error(code int) -> error:
 
 --| Converts an `errno` code to the standard error name. Codes without a name give `error.Unknown`, and so does
 --| every code on Windows.
---| The names are the same on every platform (`from_win32_error` for Windows codes):
---| `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `DirectoryNotEmpty`, `NoSpace`,
---| `ReadOnly`, `NameTooLong`, `TooManyOpenFiles`, `Busy`, `CrossesDevices`, `Interrupted`, `WouldBlock`, `TimedOut`,
---| `BrokenPipe`, `ConnectionRefused`, `OutOfMemory`, `InvalidArgument`, `Unsupported`, `Unknown`.
-fn from_errno(code int) -> error:
+--| The names are those of `os.Error`, the same on every platform (`from_win32_error` for Windows codes).
+fn from_errno(code int) -> Error:
     #if meta.system() == .windows:
         return error.Unknown
     #else:
@@ -780,7 +825,7 @@ fn get_env_all() -> ^Map[str, str]:
         panic('get_env_all not yet implemented on this platform')
 
 --| Allocates `size` bytes of memory and returns a pointer.
-fn malloc(size int) -> !Ptr[void]:
+fn malloc(size int) -> Error!Ptr[void]:
     #if meta.system() == .windows:
         heap := kernel32.GetProcessHeap()
         ptr := kernel32.HeapAlloc(heap, 0, size)
@@ -824,11 +869,11 @@ fn num_cpus() -> int:
     #else:
         panic('num_cpus not supported on this platform')
 
-fn open_dir(path str) -> !Dir:
+fn open_dir(path str) -> Error!Dir:
     return open_dir(path, true)
 
 --| Opens a directory at the given `path`. `iterable` indicates that the directory's entries can be iterated.
-fn open_dir(path str, iterable bool) -> !Dir:
+fn open_dir(path str, iterable bool) -> Error!Dir:
     #if meta.system() == .windows:
         -- Verify directory exists
         path16 := windows.utf8ToUtf16Le(path)!
@@ -848,7 +893,7 @@ fn open_dir(path str, iterable bool) -> !Dir:
         return {fd=fd, guard=_fd_guard(as[int] fd)}
 
 --| Returns the current time in nanoseconds since the Epoch.
-fn nano_time() -> !int:
+fn nano_time() -> Error!int:
     #if meta.system() == .macos:
         tp := lc.timespec{}
         if lc.clock_gettime(lc.macos.CLOCK_REALTIME, *tp) != 0:
@@ -871,7 +916,7 @@ fn nano_time() -> !int:
         panic('nano_time not supported on this platform')
 
 --| High resolution timestamp. Returns a relative up-time in nanoseconds.
-fn now() -> !int:
+fn now() -> Error!int:
     #if meta.system() == .macos:
         tp := lc.timespec{}
         if lc.clock_gettime(lc.macos.CLOCK_UPTIME_RAW, *tp) != 0:
@@ -902,11 +947,11 @@ fn now() -> !int:
         panic('now not supported on this platform')
 
 
-fn open_file(path str) -> !File:
+fn open_file(path str) -> Error!File:
     return open_file(path, .read)
 
 --| Opens a file at the given `path` with an `OpenMode`.
-fn open_file(path str, mode OpenMode) -> !File:
+fn open_file(path str, mode OpenMode) -> Error!File:
     #if meta.system() == .windows:
         file := windows.open_file(path, mode)!
         file.guard = _fd_guard(as[int] file.fd)
@@ -953,18 +998,19 @@ fn parse_args(opts []str) -> ArgsResult:
         rest = rest,
     }
 
---| Reads the file at `path` as text. Returns `error.Unicode` when the contents are not valid UTF-8.
+--| Reads the file at `path` as text. Returns an `os.Error`, or `error.Unicode` (`Utf8Error`) when the contents are
+--| not valid UTF-8.
 --| Read bytes with `read_file_bytes`.
-fn read_file(path str) -> !str:
+fn read_file(path str) -> (Error || Utf8Error)!str:
     return str.from_utf8(read_file_bytes(path)!)
 
 --| Reads the file contents from `path` as bytes.
-fn read_file_bytes(path str) -> ![]byte:
+fn read_file_bytes(path str) -> Error![]byte:
     file := open_file(path)!
     return file.read_all()
 
 --| Removes an empty directory at `path`.
-fn remove_dir(path str) -> !void:
+fn remove_dir(path str) -> Error!void:
     #if meta.system() == .windows:
         path16 := windows.utf8ToUtf16Le(path)!
         if kernel32.RemoveDirectoryW(path16.ptr) == windows.FALSE:
@@ -975,7 +1021,7 @@ fn remove_dir(path str) -> !void:
             return last_error()
 
 --| Removes the file at `path`.
-fn remove_file(path str) -> !void:
+fn remove_file(path str) -> Error!void:
     #if meta.system() == .windows:
         path16 := windows.utf8ToUtf16Le(path)!
         if kernel32.DeleteFileW(path16.ptr) == windows.FALSE:
@@ -986,7 +1032,7 @@ fn remove_file(path str) -> !void:
             return last_error()
 
 --| Returns the current executable's path.
-fn resolve_exe_path() -> !str:
+fn resolve_exe_path() -> Error!str:
     #if meta.system() == .windows:
         return windows.getExePathWindows()
     #else meta.system() == .macos:
@@ -1000,7 +1046,7 @@ fn resolve_exe_path() -> !str:
         panic('unsupported')
 
 --| Returns the absolute path of the given path.
-fn resolve_path(path str) -> !str:
+fn resolve_path(path str) -> Error!str:
     #if meta.system() == .windows:
         path16 := windows.utf8ToUtf16Le(path)!
         -- First call to get required buffer size
@@ -1038,7 +1084,7 @@ fn resolve_path(path str) -> !str:
             panic('resolve_path not supported on this platform')
 
 --| Sets an environment variable by key.
-fn set_env(key str, val str) -> !void:
+fn set_env(key str, val str) -> Error!void:
     #if meta.system() == .windows:
         key16 := windows.utf8ToUtf16Le(key)!
         val16 := windows.utf8ToUtf16Le(val)!
@@ -1052,7 +1098,7 @@ fn set_env(key str, val str) -> !void:
             return last_error()
 
 --| Pauses the current thread for `nsecs` nanoseconds.
-fn sleep(nsecs int) -> !void:
+fn sleep(nsecs int) -> Error!void:
     #if meta.system() == .windows:
         -- Windows Sleep takes milliseconds
         ms := nsecs / 1000000
@@ -1072,7 +1118,7 @@ fn sleep(nsecs int) -> !void:
             return last_error()
 
 --| Removes an environment variable by key.
-fn unset_env(key str) -> !void:
+fn unset_env(key str) -> Error!void:
     #if meta.system() == .windows:
         key16 := windows.utf8ToUtf16Le(key)!
         -- Setting value to none removes the variable
@@ -1085,12 +1131,12 @@ fn unset_env(key str) -> !void:
             return last_error()
 
 --| Writes the text `contents` to a file. Write bytes with `write_file_bytes`.
-fn write_file(path str, contents str) -> !void:
+fn write_file(path str, contents str) -> Error!void:
     file := create_file(path)!
     file.write_all(contents)!
 
 --| Writes the bytes `contents` to a file.
-fn write_file_bytes(path str, contents []byte) -> !void:
+fn write_file_bytes(path str, contents []byte) -> Error!void:
     file := create_file(path)!
     file.write_all(contents)!
 
@@ -1145,7 +1191,7 @@ fn (&File) @deinit():
 fn (&File) is_closed() -> bool:
     return self.closed
 
---| Closes the file handle. File ops invoked afterwards will return `error.Closed`.
+--| Closes the file handle. Do not use the file afterwards: the OS can give its handle to another file.
 fn (&File) close() -> void:
     if self.closed:
         return
@@ -1166,7 +1212,7 @@ fn (&File) close() -> void:
     self.closed = true
 
 --| Returns info about the file.
-fn (&File) info() -> !FileInfo:
+fn (&File) info() -> Error!FileInfo:
     #if meta.system() == .linux:
         return linux.file_info(self.fd)
     #else meta.system() == .macos:
@@ -1188,15 +1234,19 @@ fn (&File) info() -> !FileInfo:
     #else:
         panic('File.info not supported on this platform')
 
---| Returns number of bytes read. If 0 is returned, then the file has reached the end.
+--| Returns number of bytes read. If 0 is returned, then the file has reached the end. Implements `io.Reader`, so
+--| its result is the open `!int` of `io.Reader.read`. The errors are those of `os.Error`.
 fn (&File) read(buf [&]byte) -> !int:
+    return self.read_span(buf)
+
+-fn (&File) read_span(buf [&]byte) -> Error!int:
     if self.std == 1:
         -- Through the buffer of `read_line`, which has what it read past its line.
         if buf.length == 0:
             return 0
         raw := stdin_op(3, buf.length)
         if raw.fail != 0:
-            return cmd_error(raw.fail)
+            return os_error(raw.fail)
         for 0..raw.out.len() |i|:
             buf[i] = raw.out[i]
         return raw.out.len()
@@ -1212,14 +1262,14 @@ fn (&File) read(buf [&]byte) -> !int:
             return last_error()
         return read
 
-fn (&File) read(bytes int) -> ![]byte:
+fn (&File) read(bytes int) -> Error![]byte:
     buf := []byte(bytes, 0)
-    read := self.read(buf.span())!
+    read := self.read_span(buf.span())!
     buf.size_down(read)
     return buf
 
 --| Reads to the end of the file.
-fn (&File) read_all() -> ![]byte:
+fn (&File) read_all() -> Error![]byte:
     res := []byte{}
     buf := [4096]byte(0)
     while:
@@ -1231,11 +1281,11 @@ fn (&File) read_all() -> ![]byte:
 
 --| Returns number of bytes read to the buffer `to`.
 --| If read bytes is less than `to.len()`, the end of file was reached.
-fn (&File) read_fill(as_buf AsSpan[byte]) -> !int:
+fn (&File) read_fill(as_buf AsSpan[byte]) -> Error!int:
     buf := as_buf.span()
     i := 0
     while i < buf.len():
-        read := self.read(buf[i..])!
+        read := self.read_span(buf[i..])!
         if read == 0:
             break
         i += read
@@ -1244,13 +1294,13 @@ fn (&File) read_fill(as_buf AsSpan[byte]) -> !int:
 --| Reads the next line and returns it without its line break (`\n` or `\r\n`), or `none` at the end of the file.
 --| A file other than stdin is read one byte at a time, so that nothing past the line is consumed: use
 --| `io.Scanner` to read many lines.
-fn (&File) read_line() -> !?str:
+fn (&File) read_line() -> Error!?str:
     if self.std == 1:
         return read_line()
     var line []byte = {}
     buf := [1]byte(0)
     while:
-        n := self.read(buf[..])!
+        n := self.read_span(buf[..])!
         if n == 0:
             if line.len() == 0:
                 return none
@@ -1270,7 +1320,7 @@ fn (&File) is_terminal() -> bool:
         return _is_terminal(int(self.fd))
 
 --| Seeks the read/write position by `pos` bytes from the current position.
-fn (&File) seek(n int) -> !void:
+fn (&File) seek(n int) -> Error!void:
     #if meta.system() == .windows:
         windows.seek_file(self.fd, n, windows.core.FILE_CURRENT)!
     #else:
@@ -1279,7 +1329,7 @@ fn (&File) seek(n int) -> !void:
             return last_error()
 
 --| Seeks the read/write position by `pos` bytes from the end. Positive `pos` is invalid.
-fn (&File) seek_from_end(n int) -> !void:
+fn (&File) seek_from_end(n int) -> Error!void:
     #if meta.system() == .windows:
         windows.seek_file_from_end(self.fd, n)!
     #else:
@@ -1288,7 +1338,7 @@ fn (&File) seek_from_end(n int) -> !void:
             return last_error()
 
 --| Seeks the read/write position to `pos` bytes from the start. Negative `pos` is invalid.
-fn (&File) seek_from_start(n int) -> !void:
+fn (&File) seek_from_start(n int) -> Error!void:
     #if meta.system() == .windows:
         windows.seek_file_from_start(self.fd, n)!
     #else:
@@ -1297,7 +1347,7 @@ fn (&File) seek_from_start(n int) -> !void:
             return last_error()
 
 --| Writes a string to the current file position.
-fn (&File) write(val str) -> !int:
+fn (&File) write(val str) -> Error!int:
     #if meta.system() == .windows:
         var bytes_written windows.DWORD = 0
         result := kernel32.WriteFile(self.fd, as val.ptr, windows.DWORD(val.len()), &bytes_written, none)
@@ -1311,8 +1361,12 @@ fn (&File) write(val str) -> !int:
             return last_error()
         return written
 
---| Writes the span `buf` to the file and returns the number of bytes written. Implements `io.Writer`.
+--| Writes the span `buf` to the file and returns the number of bytes written. Implements `io.Writer`, so its
+--| result is the open `!int` of `io.Writer.write`. The errors are those of `os.Error`.
 fn (&File) write(buf [&]byte) -> !int:
+    return self.write_span(buf)
+
+-fn (&File) write_span(buf [&]byte) -> Error!int:
     #if meta.system() == .windows:
         var bytes_written windows.DWORD = 0
         result := kernel32.WriteFile(self.fd, as buf.base, windows.DWORD(buf.length), &bytes_written, none)
@@ -1327,7 +1381,7 @@ fn (&File) write(buf [&]byte) -> !int:
         return written
 
 --| Writes `buf` to the file and returns the number of bytes written.
-fn (&File) write(buf []byte) -> !int:
+fn (&File) write(buf []byte) -> Error!int:
     #if meta.system() == .windows:
         var bytes_written windows.DWORD = 0
         result := kernel32.WriteFile(self.fd, as buf.ptr, windows.DWORD(buf.len()), &bytes_written, none)
@@ -1341,11 +1395,11 @@ fn (&File) write(buf []byte) -> !int:
             return last_error()
         return written
 
-fn (&File) write_all(val str) -> !void:
+fn (&File) write_all(val str) -> Error!void:
     slice := val.ptr[0..val.len()]
     self.write_all(val.span())!
 
-fn (&File) write_all(as_val AsSpan[byte]) -> !void:
+fn (&File) write_all(as_val AsSpan[byte]) -> Error!void:
     val := as_val.span()
     i := 0
     while i < val.length:
@@ -1390,7 +1444,7 @@ fn (&Dir) close():
     self.closed = true
 
 --| Returns info about the directory.
-fn (&Dir) info() -> !FileInfo:
+fn (&Dir) info() -> Error!FileInfo:
     #if meta.system() == .linux:
         return linux.file_info(self.fd)
     #else meta.system() == .macos:
@@ -1405,7 +1459,6 @@ fn (&Dir) info() -> !FileInfo:
         panic('Dir.info not supported on this platform')
 
 --| Returns a new iterator over the directory entries.
---| If this directory was not opened with the iterable flag, `error.NotAllowed` is returned instead.
 fn (&Dir) iterator() -> DirIterator:
     var new DirIterator = undef
     #if meta.system() == .macos:
@@ -1421,7 +1474,6 @@ fn (&Dir) iterator() -> DirIterator:
     return new
 
 --| Returns a new iterator over the directory recursive entries.
---| If this directory was not opened with the iterable flag, `error.NotAllowed` is returned instead.
 fn (&Dir) walk() -> DirIterator:
     panic('TODO')
 
@@ -1429,12 +1481,12 @@ type DirIterator:
     impl DirIteratorImpl
 
 --| Returns the next directory entry.
-fn (&DirIterator) next(dir &Dir) -> !?DirEntry:
+fn (&DirIterator) next(dir &Dir) -> Error!?DirEntry:
     return self.impl.next(dir)
 
 type DirIteratorStub
 
-fn (&DirIteratorStub) next(dir &Dir) -> !?DirEntry:
+fn (&DirIteratorStub) next(dir &Dir) -> Error!?DirEntry:
     panic('unsupported')
 
 type DirIteratorImpl = switch meta.system():

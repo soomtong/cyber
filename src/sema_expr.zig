@@ -900,8 +900,12 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
         },
         .error_lit => {
             const name = node.cast(.error_lit).name.as_name();
-            if (cstr.target_t) |target_t| {
-                // `error.X` where a set is expected: X must be one of its names.
+            if (cstr.target_t) |target_t_| {
+                // `error.X` where a set is expected: X must be one of its names. `?E` expects one of `E`.
+                const target_t = if (target_t_.kind() == .option and cy.types.errSetOf(target_t_.cast(.option).child_t) != null)
+                    target_t_.cast(.option).child_t
+                else
+                    target_t_;
                 if (cy.types.errSetOf(target_t) != null) {
                     return cy.sema_err.semaErrorName(c, target_t, name, "", node);
                 }
@@ -1137,7 +1141,10 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 c.semaBlocks.items[outer].moves_start = @intCast(else_moves_start);
                 // Without a target type, the type is the one of the first branch and the other must have it.
                 const else_fits = if (cstr.target_t != null) cstr.soft_fits else null;
-                var else_body = try semaExprCstrOptSoft(c, if_expr.else_expr, target_t, else_fits);
+                var else_body = if (cstr.target_t == null and isErrorOrResult(target_t))
+                    try semaElseJoin(c, if_expr.else_expr, &target_t, res_local.id)
+                else
+                    try semaExprCstrOptSoft(c, if_expr.else_expr, target_t, else_fits);
                 if_owner = try sema_borrow.joinBranchOwner(c, if_owner, else_body);
                 else_body = try sema_move.semaOwn(c, else_body, if_expr.else_expr);
                 _ = try c.ir.pushStmt(.set_local, if_expr.else_expr, .{
@@ -3083,54 +3090,78 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
             unreachable;
         },
         .bang_equal => {
-            if (isErrorLitNode(left_n) and try isErrorSetLocal(c, right_n)) {
-                // `error.X != err` is checked like `err != error.X`, against the set of `err`.
-                return semaBinExpr(c, expr, right_n, op, left_n, node);
-            }
-            var left = try c.semaExpr(left_n, .{});
-            try checkNoneCompare(c, left.type, left_n, right_n);
-            try cy.sema_err.checkCompareLit(c, left.type, right_n);
-            const res = if (try eqMethodSym(c, left.type, node)) |func_sym|
-                try semaOpMethod(c, func_sym, left_n, &left, right_n, node)
-            else b: {
-                const right = try semaComparedOperand(c, &left, left_n, right_n);
-                break :b try semaCompare(c, left_n, left, right_n, right, node);
-            };
+            const res = try semaEq(c, left_n, right_n, node);
             const not = try c.ir.newExpr(.unary_op, c.sema.bool_t, node, .{
                 .childT = c.sema.bool_t, .op = .lnot, .expr = res.ir,
             });
             return sema.ExprResult.init2(not);
         },
         .equal_equal => {
-            if (isErrorLitNode(left_n) and try isErrorSetLocal(c, right_n)) {
-                // `error.X == err` is checked like `err == error.X`, against the set of `err`.
-                return semaBinExpr(c, expr, right_n, op, left_n, node);
-            }
-            var left = try c.semaExpr(left_n, .{});
-            try checkNoneCompare(c, left.type, left_n, right_n);
-            try cy.sema_err.checkCompareLit(c, left.type, right_n);
-            if (try eqMethodSym(c, left.type, node)) |func_sym| {
-                return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
-            }
-            const right = try semaComparedOperand(c, &left, left_n, right_n);
-            return semaCompare(c, left_n, left, right_n, right, node);
+            return semaEq(c, left_n, right_n, node);
         },
         else => return c.reportErrorFmt("Unsupported binary op: {}", &.{v(op)}, node),
     }
 }
 
-/// Whether `node` names a local of an error set type (`err` in `error.X == err`).
-fn isErrorSetLocal(c: *cy.Chunk, node_: *ast.Node) !bool {
-    var node = node_;
-    while (node.type() == .group) node = node.cast(.group).child;
-    if (node.type() != .ident) return false;
-    const res = try sema_local.lookupIdent2(c, node.cast(.ident).name.slice(), node);
-    switch (res) {
-        .local => |id| return cy.types.errSetOf(c.varStack.items[id].decl_t) != null,
-        .ct_value => |ct_value| c.heap.destructValue(ct_value),
-        else => {},
+/// `a == b`. Two error values or two results of error sets are compared as the wider of their types, in either
+/// order (`A` and `A || B`, a set and `error`). A literal `error.X` on either side must be a name of the set of the
+/// other side.
+fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
+    if (isErrorLitNode(left_n) and !isErrorLitNode(right_n)) {
+        // The literal is a constant, so the other side is checked first and gives the literal its type.
+        const right = try c.semaExpr(right_n, .{});
+        if (!isErrorOrResult(right.type)) {
+            return sema_lit.reportExpectedType(c, c.sema.error_t, right.type, right_n);
+        }
+        try cy.sema_err.checkCompareLit(c, right.type, left_n);
+        const left = try c.semaExprCstr(left_n, right.type);
+        return semaCompare(c, left_n, left, right_n, right, node);
     }
-    return false;
+    var left = try c.semaExpr(left_n, .{});
+    try checkNoneCompare(c, left.type, left_n, right_n);
+    try cy.sema_err.checkCompareLit(c, left.type, right_n);
+    if (isErrorOrResult(left.type) and !isErrorLitNode(right_n)) {
+        var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .fit_target = false, .reqTypeCstr = false });
+        if (right.type != left.type and right.type.id() != bt.Never) {
+            if (try cy.sema_err.joinTypes(c, left.type, right.type, node)) |wide_t| {
+                if (left.type != wide_t) left = (try cy.sema_err.fitTarget(c, left, wide_t, left_n)) orelse left;
+                if (right.type != wide_t) right = (try cy.sema_err.fitTarget(c, right, wide_t, right_n)) orelse right;
+            } else if (try sema_lit.semaFitTarget(c, right, left.type, right_n)) |new| {
+                right = new;
+            } else {
+                return sema_lit.reportExpectedType(c, left.type, right.type, right_n);
+            }
+        }
+        return semaCompare(c, left_n, left, right_n, right, node);
+    }
+    if (try eqMethodSym(c, left.type, node)) |func_sym| {
+        return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
+    }
+    const right = try semaComparedOperand(c, &left, left_n, right_n);
+    return semaCompare(c, left_n, left, right_n, right, node);
+}
+
+/// The `else` branch of an `if` expression whose first branch is an error value or a result and that has no target
+/// type: both branches take the wider type (`A` and `A || B`, `A!T` and `!T`), and the result local is retyped.
+fn semaElseJoin(c: *cy.Chunk, else_n: *ast.Node, target_t: **cy.Type, res_local: sema.LocalId) !sema.ExprResult {
+    var res = try semaExprHint(c, else_n, target_t.*);
+    if (res.type == target_t.* or res.type.id() == bt.Never) return res;
+    if (try cy.sema_err.joinTypes(c, target_t.*, res.type, else_n)) |wide_t| {
+        if (res.type != wide_t) res = (try cy.sema_err.fitTarget(c, res, wide_t, else_n)) orelse res;
+        if (wide_t != target_t.*) {
+            // The first branch has the same layout: only the type of the local changes.
+            target_t.* = wide_t;
+            c.varStack.items[res_local].inner.local.declIrStart.cast(.declare_local).decl_t = wide_t;
+            c.varStack.items[res_local].decl_t = wide_t;
+        }
+        return res;
+    }
+    if (try sema_lit.semaFitTarget(c, res, target_t.*, else_n)) |new| return new;
+    return sema_lit.reportExpectedType(c, target_t.*, res.type, else_n);
+}
+
+fn isErrorOrResult(type_: *cy.Type) bool {
+    return cy.types.isErrorValueType(type_) or type_.kind() == .result;
 }
 
 fn isErrorLitNode(node_: *ast.Node) bool {

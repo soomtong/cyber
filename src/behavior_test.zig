@@ -1228,6 +1228,16 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_int_parse_typo_error.cy");
     run.case("types/error_set_member_error.cy");
     run.case("types/error_set_main_panic.cy");
+    run.case("types/error_set_switch_other_set_error.cy");
+    run.case("types/error_set_switch_const_error.cy");
+    run.case("types/error_set_switch_int_error.cy");
+    run.case("types/error_set_switch_symbol_error.cy");
+    run.case("types/enum_switch_other_enum_error.cy");
+    run.case("types/error_set_compare_left_field_error.cy");
+    run.case("types/error_set_result_err_type_error.cy");
+    run.case("types/error_set_template_error.cy");
+    run.case("types/error_set_shadow_core_error.cy");
+    run.case("types/error_set_unwrap_parse.cy");
     run.case("types/error_set_not_set_error.cy");
     run.case("types/error_set_payload_error.cy");
     run.case("types/error_set_propagate_error.cy");

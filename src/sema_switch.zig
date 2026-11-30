@@ -2,6 +2,7 @@ const std = @import("std");
 const cy = @import("cyber.zig");
 const ir = cy.ir;
 const sema_func = cy.sema_func;
+const sema_lit = cy.sema_lit;
 const ct_inline = cy.ct_inline;
 const Argument = cy.sema_func.Argument;
 const cte = cy.cte;
@@ -634,7 +635,25 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
             const var_start = c.varStack.items.len;
             const right = try cte.evalTarget(c, cond, info.control_t); 
             defer c.heap.destructValue(right);
-            const right_ir = try ct_inline.value(c, right, info.control_t, cond);
+            if (right.type != info.control_t) {
+                // A case of an enum or an error set has the type of the control: `case E2.b` for an `E1` would
+                // count the wrong case.
+                if (cy.types.errSetOf(info.control_t)) |set| {
+                    if (!cy.types.isErrorValueType(right.type)) {
+                        return sema_lit.reportExpectedType(c, info.control_t, right.type, cond);
+                    }
+                    const id: u32 = @intCast(right.value.val);
+                    if (!set.has(id)) {
+                        return cy.sema_err.reportNotInSet(c, info.control_t, c.sema.symbols.items[id], "", cond);
+                    }
+                } else if (info.control_t.kind() == .enum_t) {
+                    return sema_lit.reportExpectedType(c, info.control_t, right.type, cond);
+                }
+            }
+            const right_ir = if (cy.types.errSetOf(info.control_t) != null)
+                try c.semaConst(right.value.val, info.control_t, cond)
+            else
+                try ct_inline.value(c, right, info.control_t, cond);
 
             if (info.exhaust_enum) {
                 const idx: usize = if (cy.types.errSetOf(info.control_t)) |set|

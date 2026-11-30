@@ -48,6 +48,8 @@ fn writeClosest(c: *cy.Chunk, w: *std.Io.Writer, set: *const ErrorSet, name: []c
     for (set.names) |id| {
         const cand = c.sema.symbols.items[id];
         if (cy.sema_hint.editDistance(name, cand, limit)) |dist| {
+            // A one-letter name is not a typo of another one-letter name.
+            if (dist * 2 >= @max(name.len, cand.len)) continue;
             if (dist < best_dist) {
                 best = cand;
                 best_dist = dist;
@@ -196,6 +198,14 @@ pub fn fitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: 
     if (target_t.kind() == .result) {
         const target_res = target_t.cast(.result);
         if (isErrorValueType(expr_t)) {
+            if (errSetOf(target_res.err_t) != null and isErrorValueType(target_res.child_t) and
+                errTypeFits(expr_t, target_res.child_t) and !(expr_t == target_res.err_t))
+            {
+                // `B!A` with a value of `A`: the payload is an error value of another type than the error case. A
+                // value of the error set `B` itself, or a literal (`error.X`), is still the error case.
+                const payload = try bitcast(c, expr, target_res.child_t, node);
+                return try cy.sema_init.semaInitChoice(c, target_t, 1, 1, payload, node);
+            }
             if (!errTypeFits(expr_t, target_res.err_t)) {
                 return reportErrTypeMismatch(c, expr_t, target_res.err_t, expr_t, target_t, node);
             }
@@ -317,4 +327,27 @@ pub fn joinErrTypes(c: *cy.Chunk, acc: ?*cy.Type, err_t: *cy.Type, node: *ast.No
     const prev = acc orelse return err_t;
     if (prev.id() == bt.Error or err_t.id() == bt.Error) return c.sema.error_t;
     return sema.unionErrorSets(c, prev, err_t, node);
+}
+
+/// The wider of two error types or two results of the same payload type: the one that the other fits, or else
+/// `error` (an open `!T`). Null for other types. Comparisons and the branches of an `if` expression use it.
+pub fn joinTypes(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) !?*cy.Type {
+    _ = node;
+    if (isErrorValueType(a) and isErrorValueType(b)) {
+        return joinErr(c, a, b);
+    }
+    if (a.kind() == .result and b.kind() == .result) {
+        const ra = a.cast(.result);
+        const rb = b.cast(.result);
+        if (ra.child_t != rb.child_t) return null;
+        const err_t = joinErr(c, ra.err_t, rb.err_t);
+        return try sema.getErrorResultType(c, ra.child_t, err_t);
+    }
+    return null;
+}
+
+fn joinErr(c: *cy.Chunk, a: *cy.Type, b: *cy.Type) *cy.Type {
+    if (errTypeFits(a, b)) return b;
+    if (errTypeFits(b, a)) return a;
+    return c.sema.error_t;
 }

@@ -1224,6 +1224,9 @@ pub const Parser = struct {
                 decl = @ptrCast(try self.parseEnumDecl(start, name, config));
             },
             .error_k => {
+                if (opt_template != null) {
+                    return self.reportError("An error set can not have template parameters. It only lists names.", &.{});
+                }
                 decl = @ptrCast(try self.parseErrorSetDecl(start, name, config));
             },
             .cstruct_k => {
@@ -4046,15 +4049,26 @@ pub const Parser = struct {
         });
     }
 
-    /// Whether the `!` at `next_pos` is the infix `!` of `E!T`: the payload type follows without a space. It starts
-    /// with a name (`E!str`, `E!void`), `?`, `&`, `^`, `%` or `[]`. `f()![0]` stays an index of the unwrapped value.
-    fn startsErrorUnionChild(self: *Parser) bool {
+    /// Whether the `!` at `next_pos` is the infix `!` of `E!T`: `left` is a name of a type (`E`, `mod.E`, `(A || B)`)
+    /// and the payload type follows without a space. Otherwise `!` unwraps: `f()!%2`, `r!?else 0`, `f()![0]`.
+    fn startsErrorUnionChild(self: *Parser, left: *ast.Node) bool {
+        if (!isTypeNameNode(left)) return false;
         if (self.next_pos + 1 >= self.tokens.len) return false;
-        const next = self.peekAhead(1);
         if (self.tokenPos(self.next_pos + 1) != self.tokenPos(self.next_pos) + 1) return false;
-        return switch (next.tag()) {
-            .ident, .void_k, .question, .ampersand, .caret, .percent => true,
-            .left_bracket => self.peekAhead(2).tag() == .right_bracket,
+        return self.startsTypeAt(1);
+    }
+
+    /// Whether the tokens from `next_pos + n` start a type: a name, `void`, `?T`, `&T`, `^T`, `%T`, `[]T` or `[N]T`.
+    fn startsTypeAt(self: *Parser, n: u32) bool {
+        return switch (self.peekAhead(n).tag()) {
+            .ident, .void_k => true,
+            .question, .ampersand, .caret => self.startsTypeAt(n + 1),
+            .percent => self.peekAhead(n + 1).tag() == .ident,
+            .left_bracket => switch (self.peekAhead(n + 1).tag()) {
+                .right_bracket => self.startsTypeAt(n + 2),
+                .dec, .ident => self.peekAhead(n + 2).tag() == .right_bracket and self.startsTypeAt(n + 3),
+                else => false,
+            },
             else => false,
         };
     }
@@ -4087,7 +4101,7 @@ pub const Parser = struct {
                     if (self.peekAhead(1).tag() == .else_k and self.tokenPos(self.next_pos + 1) == self.tokenPos(self.next_pos) + 1) {
                         break;
                     }
-                    if (self.startsErrorUnionChild()) {
+                    if (self.startsErrorUnionChild(left)) {
                         // `E!T`: a result type with the error set `E`.
                         self.advance();
                         const child = try self.parseTightTerm(.{
@@ -5681,6 +5695,16 @@ pub const ResultView = struct {
     name: []const u8,
     deps: *std.StringHashMapUnmanaged(*ast.Node),
 };
+
+/// A name that can be an error set: `E`, `mod.E` or a parenthesized union `(A || B)`.
+fn isTypeNameNode(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .ident => true,
+        .accessExpr => isTypeNameNode(node.cast(.accessExpr).left),
+        .group => true,
+        else => false,
+    };
+}
 
 fn toBinExprOp(op: cy.tokenizer.TokenType) ?cy.ast.BinaryExprOp {
     return switch (op) {

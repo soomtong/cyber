@@ -752,6 +752,16 @@ pub const Compiler = struct {
                 if (e.value_ptr.*.id() >= type_start) try stale.append(self.alloc, e.key_ptr.*);
             }
             for (stale.items) |key| _ = self.sema.err_set_map.remove(key);
+            // An alias that the failed compile declared no longer names a union of an earlier compile.
+            for (self.sema.types.items[0..type_start]) |type_| {
+                const set = cy.types.errSetOf(type_) orelse continue;
+                const alias = set.alias orelse continue;
+                const parent = alias.parent orelse continue;
+                if (parent.type != .chunk) continue;
+                if (std.mem.indexOfScalar(*cy.Chunk, self.newChunks(), parent.cast(.chunk).chunk) != null) {
+                    set.alias = null;
+                }
+            }
         }
         var funcs: std.ArrayListUnmanaged(*cy.Func) = .empty;
         errdefer funcs.deinit(self.alloc);

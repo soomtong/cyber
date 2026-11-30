@@ -1707,7 +1707,15 @@ pub fn errSetModuleName(s: *cy.Sema, sym: *cy.Sym) ?[]const u8 {
     if (!set.named) return null;
     const parent = sym.parent orelse return null;
     if (parent.type != .chunk) return null;
-    if (parent == s.result_tmpl.head.parent.?) return null;
+    if (parent == s.result_tmpl.head.parent.?) {
+        // A core set is global, unless the script declares another type with its name.
+        if (s.compiler.chunks.items.len > 0) {
+            if (s.compiler.main_chunk.sym.getMod().getSym(sym.name())) |other| {
+                if (other != sym) return "core";
+            }
+        }
+        return null;
+    }
     if (!isForeignChunk(s, parent.cast(.chunk).chunk)) return null;
     return parent.name();
 }

@@ -1492,6 +1492,11 @@ pub fn resolveResultType(c: *cy.Chunk, res_t: *cy.types.Result, decl: *ast.Node)
     if (res_t.base.isResolved()) {
         return;
     }
+    if (!cy.types.isErrorValueType(res_t.err_t)) {
+        const name = try c.sema.allocTypeName(res_t.err_t);
+        defer c.alloc.free(name);
+        return c.reportErrorFmt("The error type of a result (`Result[T, E]`) must be `error` or an error set, found `{}`.", &.{v(name)}, decl);
+    }
 
     // Tag field.
     const alignment: u8 = 8;

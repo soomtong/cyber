@@ -44,6 +44,9 @@ fn load2(path str) -> (FsError || ParseError)!int:
 fn open(path str) -> !int:
     return load(path)
 
+fn open_str(path str) -> !str:
+    return path
+
 -- Values.
 e := FsError.NotFound
 test.eq(e, error.NotFound)
@@ -82,6 +85,40 @@ test.eq(int.parse('5').unwrap(), 5)
 var oe ?error = none
 oe = e
 test.eq(oe.?, error.NotFound)
+-- `error.X` where an option of a set is expected.
+fn maybe(path str) -> ?FsError:
+    if path == '':
+        return error.NotFound
+    return none
+test.eq(maybe('').?, error.NotFound)
+var oset ?FsError = error.PermissionDenied
+test.eq(oset.?, error.PermissionDenied)
+
+-- Comparisons and `if` branches take the wider type, in either order.
+var wide2 LoadError = error.Syntax
+test.eq(e == wide2, false)
+test.eq(wide2 == e, false)
+test.eq(e == any, true)
+test.eq(any == e, true)
+test.eq(load('abc') == open('abc'), true)
+test.eq(open('') == load(''), true)
+c := true
+j1 := if (c) read('a') else open_str('a')
+test.eq(type.name(type.of(j1)), '!str')
+test.eq(j1!, 'text of a')
+j2 := if (c) open_str('a') else read('a')
+test.eq(type.name(type.of(j2)), '!str')
+j3 := if (c) e else wide2
+test.eq(type.name(type.of(j3)), 'LoadError')
+
+-- A closed result whose payload is a value of another set: the value of the payload type is the payload.
+fn pick(n int) -> ParseError!FsError:
+    if n == 0:
+        return error.Syntax
+    return FsError.PermissionDenied
+test.eq(pick(1)!, error.PermissionDenied)
+test.eq(pick(0) !else FsError.NotFound, error.NotFound)
+
 var opt ?!int = parse('x')
 test.eq(opt.?!, 1)
 

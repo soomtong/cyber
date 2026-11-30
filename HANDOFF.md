@@ -11,11 +11,9 @@
 - 0.5.2 릴리스(2026-11-29): 태그 `0.5.2` → `694fb3c9`, 빌드 `build-69-694fb3c`, 에셋 15개.
   `0.4..0.5.1` 전체 코드 리뷰(`/code-review xhigh`)의 발견 15건과 재검토 발견을 고친 패치 릴리스. 노트 `docs/releases/0.5.2.md`.
   릴리스 커밋은 16단계 검증 rc=0 뒤 master에 push했다.
-- tars-agent(`/Users/dp/Repository/tars-agent`): 안내 두 판 · 스펙 05 · 08 · `docs/TODO.md`에 0.5.2 뒤 변경(빌림 이동 규칙, `deny_ffi`,
-  `sort_by_key`, 시프트 우선순위)을 반영해 커밋했다(push 전). origin에는 `55002b9`(random 항목)까지 있다. 이어서 `93e2576`:
-  안정 정렬 · 슬라이스 `clone()` · `math.is_finite` · 템플릿 호출 오류 문구(안내 32 · 108행, `docs/TODO.md` 59행).
-- cyber.nvim: `exts/tree-sitter`의 시프트 우선순위 변경을 `task sync -- ~/Repository/cyberscript`로 가져와 `9d25807`로
-  커밋했다(push 전).
+- tars-agent(`/Users/dp/Repository/tars-agent`): 0.5.3까지의 변경을 안내 두 판 · 스펙 · `docs/TODO.md`에 반영했고 `ad7951f`까지
+  push했다(`step_by`, 슬라이스 `==`, `max`, `?.`, `Duration.format`).
+- cyber.nvim: `exts/tree-sitter`의 `?.` 문법을 `task sync -- ~/Repository/cyberscript`로 가져와 `9b1affc`까지 push했다.
 
 ## 남은 작업
 

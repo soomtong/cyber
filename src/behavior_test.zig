@@ -824,6 +824,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_drop.cy");
         run.case("concurrency/spawn_send_option.cy");
+        run.case("types/error_set_spawn.cy");
     }
     run.case("concurrency/spawn_old_form_error.cy");
     run.case("concurrency/spawn_method_entry_error.cy");

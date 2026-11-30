@@ -1,11 +1,19 @@
-# HANDOFF (2026-11-29): 0.5.3 릴리스
+# HANDOFF (2026-12-01): 0.5.5 릴리스 (error set)
 
 지난 작업의 연대기(2026-11-18 ~ 29, 0.4.15 ~ 0.5.1의 목표 · 완료 목록 · 당시 남은 것)는 `docs/history/handoff-archive-2026-11.md`.
 릴리스별 내용은 `docs/releases/<버전>.md`, 결정은 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-238까지).
 
 ## 현재 상태
 
-- 브랜치 `master`, origin/master와 같다. `unreleased.md`는 머리말만 있다(0.5.4에 모두 옮겼다).
+- 브랜치 `master`, origin/master와 같다. `unreleased.md`는 머리말만 있다(0.5.5에 모두 옮겼다).
+- 0.5.5 릴리스(2026-12-01): 태그 `0.5.5` → `d2d1028f`, 빌드 `build-141-d2d1028`, 에셋 15개, Latest. 노트 `docs/releases/0.5.5.md`.
+  `error` set 타입(`type E error:`, `E!T`, `(A || B)!T`, 이름 · 전파 · `switch` 완전성 검사)과 표준 모듈 전체의 닫힌 집합
+  (`os.Error` · `CmdError` · `RunError`, `json`, `toon`, `regex`, `peg`, `time`, core의 `ParseIntError` 등). 결정 · 사양 · 구현 안내 ·
+  리뷰 기록은 `docs/decisions/project_error_sets.md`. 계기는 effect 시스템 논의(effect.ts): E 채널(error set)을 먼저 했고 R 채널
+  (서비스 요구 · Layer)은 아직이다. 설계 원칙은 `project_direction.md` "0.5부터의 설계 원칙". tars-agent `40d3fb5`, cyber.nvim
+  `2d204eb`(tree-sitter `9620fe3f` 동기화)까지 push.
+- 작업 방식(0.5.5): 핵심 구현 1 에이전트 → 표준 모듈 4 에이전트(worktree 병렬) → Fable 5.2 리뷰 4회(사용자 요청, 회귀 둘을
+  잡음). 병합 뒤 `behavior_test.zig`에 등록 안 된 테스트가 있었으니(json · time), 서브에이전트의 "통과" 보고는 등록을 따로 본다.
 - 0.5.4 릴리스(2026-11-30): 태그 `0.5.4` → `fcbcedd5`, 빌드 `build-107-fcbcedd`, 에셋 15개, Latest. 노트 `docs/releases/0.5.4.md`.
   newtype(`type UserId(int)`, `.0`, `int(u)`, `with Ops[...]`), struct `Map` 키, private tuple 위치 초기화(F-237), tuple `use`
   임베딩 panic(F-238). 결정 `docs/decisions/project_branded_types.md`(연산자 기본 제공은 하지 않기로 함). tars-agent `c3e06b6`, cyber.nvim `b8c83ce`까지 push.
@@ -20,6 +28,12 @@
 
 ## 남은 작업
 
+- [ ] effect 시스템 R 채널(서비스 요구와 Layer 공급, effect.ts의 `R`): 지금은 서비스 trait + `Env` struct 관용구(A안)로 된다.
+  암시적 context 파라미터(B안)는 error set의 합 · 다형성 규칙을 다시 쓰는 방향. 설계 문서 없음(대화에서 A · B · C · D안 비교).
+- [ ] error set 남은 것(`project_error_sets.md`): 괄호로 감싼 안쪽 `if`의 합류, 함수 타입 · trait의 부분집합 변성(`os.File.read`
+  span판이 열린 `!int`로 남은 이유), 닫힌 함수 안의 `scope` 블록(`s.join()!`가 열린 결과), 식 람다의 집합 추론, `Box[A!%T]`
+  추론, 네이티브 `#[bind]` 함수의 이름 미검증. 기존 버그: `type.of(if ...)`가 관리 payload를 샌다.
+- [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").
 - [ ] 0.5.2 리뷰에서 보았으나 고치지 않은 것(`docs/releases/0.5.2.md` 끝 문단). 우선순위 높은 것부터:
   - 람다가 지역의 빌림을 반환하는 것(`fn(n int) -> &int: return &n`)을 검사하지 않는다. 해제된 메모리 읽기, 건전성 구멍.
   - 전역 구조체의 `G.inc()` · `bump(&&G)`가 'Cannot acquire exclusive borrow. Consider wrapping type in `Ex`.'(상수 오류 문구가

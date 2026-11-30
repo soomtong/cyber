@@ -266,6 +266,11 @@ zig build cli -Doptimize=ReleaseSafe   # 네이티브 산출물 되돌리기(-Dd
   뒤 태그를 push했다. 태그 run `46388484571`에서 `macos-26` arm64 cli job이 러너를 받지 못해 15분 뒤 취소되고 Release가 skipped였다.
   `gh run rerun --failed` 첫 시도에서 성공(나머지 8 job은 첫 실행에서 성공). 설치 확인은 `install.sh 0.5.4`(arm64 macOS,
   scratchpad): 버전 문자열, `cyber-lsp` `initialize`, `with Ops[`+`, `<`]` newtype 연산 · struct `Map` 키 · `int(UserId{7})`.
+- 0.5.5(2026-12-01): 태그 `0.5.5` → `d2d1028f`, `build-141-d2d1028`, 에셋 15개. 릴리스 커밋의 master run `46453823297`에서
+  `macos-26` arm64 cli job이 두 번(첫 실행, `rerun --failed`) 러너를 받지 못해 취소됐고 나머지 8 job은 성공했다(Windows의 `os`
+  error set 분기가 여기서 처음 컴파일 · 테스트됐다). 0.4.7의 선례대로 코드 문제가 아니므로 태그를 push했다. 태그 run
+  `46463800711`은 첫 실행에서 9 job과 Release가 모두 성공. 설치 확인은 `install.sh 0.5.5`(arm64 macOS, scratchpad): 버전 문자열,
+  error set 예제(`switch` 완전성, `||` 합, `!` 전파), 오타 `error.NotFoud`의 컴파일 오류, REPL `print(1)`.
 
 ## CI 시간 줄이기 (2026-11-18)
 

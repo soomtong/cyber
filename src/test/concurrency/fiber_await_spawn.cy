@@ -5,8 +5,7 @@ use os
 -- `slow` sleeps first: without it the thread of `a` could finish before `a` awaits, so `a` would not
 -- suspend and its result would come before `b start`.
 fn slow(n int) -> int:
-    os.sleep(100000000) !else:
-        panic('sleep failed')
+    os.sleep(100000000).unwrap()
     sum := 0
     for 0..n |i|:
         sum += i

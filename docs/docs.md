@@ -2205,6 +2205,31 @@ a + 2                    --> error: Expected type `Meters`, got `int`.
 ```
 `Ops` takes `+ - * / % ** && || ~ << >>` and `< <= > >=`. `-` also gives the unary `-a`, and the count of a shift (`<<`, `>>`) is of the field type. An operator left out stays an error, so a product of two lengths or a sum of two ids is not written by mistake. A `<` listed in `Ops` sorts the newtype with `sort()` and finds it with `max()`, like a declared method. `with Ops` is for a type with one field of a number type, named or not; another operator, a type that declares the same operator as a method, and `==` (a newtype compares already) are compile errors. `Ops` is a name of core: a trait that the script declares as `Ops` is an ordinary trait. For another field type, declare the operator as a [method](#operator-overloading).
 
+`Ops` takes a list and no shorthand: `with Ops` alone is a compile error, and no operator comes with a newtype by default. Each operator a newtype has is one that its declaration names, because the right set differs by the meaning of the value: lengths add but do not multiply into a length, ids do not add at all, and a rank only orders. So list `>` too when the code writes `a > b`; `sort()`, `max()` and `min()` need only `<`.
+
+An operator with another operand type, such as scaling a length by a number, is a method of the newtype:
+```cy
+type Meters(float):
+    with Ops[`+`, `-`, `<`]
+
+fn (Meters) `*`(k float) -> Meters:
+    return Meters{self.0 * k}
+
+print(Meters{1.5} * 2)   --> Meters{3.0}
+```
+
+What a newtype needs depends on its use:
+
+| Use | Example | Declaration |
+| --- | --- | --- |
+| An id that keys a map and compares | `UserId`, `OrderId` | `type UserId(int)` |
+| A value that a function has checked | `Email`, `Slug` | `type Email(-str)` with a `parse` function and a reader method in its module |
+| A value that orders | `Rank`, `Version` | `type Rank(int)` with `with Ops[`<`]`, and `>` when written |
+| A quantity with a unit | `Meters`, `Cents` | `type Meters(float)` with the operators that keep the unit, and methods for scaling |
+| A text that takes the methods of `str` | `Title` | `type Title(use str)` |
+
+At the edge of a program (input, JSON, a database), make the newtype from the plain value once with `UserId{n}` or the checking function, and pass the newtype inside. Read the plain value with `.0` or `int(u)` only where it leaves again.
+
 ## Type namespace.
 Functions and other symbols (except types) can be declared within the type's namespace.
 `Self` is alias for the parent type:

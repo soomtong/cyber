@@ -3,13 +3,13 @@ use linux_lc 'libc.linux.cy'
 use os
 use c
 
-fn file_info(fd lc.fd_t) -> !os.FileInfo:
+fn file_info(fd lc.fd_t) -> os.Error!os.FileInfo:
     stat := linux_lc.statx_t{}
     if linux_lc.statx(fd, '', linux_lc.AT_EMPTY_PATH, linux_lc.STATX_TYPE || linux_lc.STATX_MODE || linux_lc.STATX_ATIME || linux_lc.STATX_MTIME || linux_lc.STATX_CTIME, *stat) != 0:
         return os.last_error()
     return from_statx(*stat)
 
-fn file_info(path Ptr[byte]) -> !os.FileInfo:
+fn file_info(path Ptr[byte]) -> os.Error!os.FileInfo:
     stat := linux_lc.statx_t{}
     if linux_lc.statx(linux_lc.AT_FDCWD, path, 0, linux_lc.STATX_TYPE || linux_lc.STATX_MODE || linux_lc.STATX_ATIME || linux_lc.STATX_MTIME || linux_lc.STATX_CTIME, *stat) != 0:
         return os.last_error()
@@ -54,7 +54,7 @@ fn DirIteratorImpl :: @init() -> DirIteratorImpl:
         init = false,
     }
 
-fn (&DirIteratorImpl) next(dir &os.Dir) -> !?os.DirEntry:
+fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
     while:
         if !self.init:
             res := lc.lseek(dir.fd, lc.off_t(0), lc.SEEK_SET)

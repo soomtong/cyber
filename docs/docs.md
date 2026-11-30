@@ -4275,7 +4275,7 @@ An `else` after every name is a compile error, like for an enum.
 Generic code sees a value of a set as an `error`: a `%T` parameter that takes one is bound to `error`.
 
 ### OS errors.
-A failed OS call in `os` returns one of a fixed set of error names, the same on every platform:
+A failed OS call in `os` returns one of a fixed set of error names, the same on every platform. They are the [error set](#error-set-type) `os.Error`, and the functions of `os` that call the OS return `os.Error!T` (`os.open_file`, `os.cwd`, `File.read_all`, ...):
 
 | Error | Cause (POSIX / Windows) |
 |---|---|
@@ -4291,15 +4291,18 @@ A failed OS call in `os` returns one of a fixed set of error names, the same on 
 ```cy
 use os
 
-fn load_config() -> !str:
-    data := os.read_file('config.txt') !else |err|:
+fn load_config() -> os.Error!str:
+    data := os.read_file_bytes('config.txt') !else |err|:
         if err == error.NotFound:
             return ''
         return err
-    return data
+    return str(data)
 ```
+Since the set is closed, a comparison with a name that `os` does not return (`err == error.FileNotFound`) is a compile error, and a `switch` over the names of `os.Error` needs no `else`. A function that returns `os.Error!T` passes on the errors of the calls with `!`. `os.read_file` returns `(os.Error || Utf8Error)!str`: the contents that are not valid UTF-8 are `error.Unicode`.
 
-`os.last_os_error()` gives the code of the last failed OS call (`errno`, or `GetLastError` on Windows). `os.from_errno(code)` and `os.from_win32_error(code)` convert a code to its name, for example after a call through the C FFI. A code without a name, or one outside the range of the C type (`int`, `DWORD`), is `error.Unknown`.
+`os.last_os_error()` gives the code of the last failed OS call (`errno`, or `GetLastError` on Windows). `os.from_errno(code)` and `os.from_win32_error(code)` convert a code to its name, for example after a call through the C FFI. A code without a name, or one outside the range of the C type (`int`, `DWORD`), is `error.Unknown`. They return an `os.Error` value, as `os.last_error()` does, so a function that returns `os.Error!T` can return it as it is.
+
+`File.read(buf [&]byte)` and `File.write(buf [&]byte)` implement `io.Reader` and `io.Writer`, whose results are the open `!int`, so they return `!int` too. The other `File` methods return `os.Error!T`.
 
 ## Results.
 A result value forces the call site to unwrap it in order to use the payload.
@@ -5604,7 +5607,7 @@ while os.input('> ')! |cmd|:
         break
     print('you typed `%{cmd}`')
 ```
-`os.stdin_lines()` gives the lines for a `for` loop, whose `else |err|:` block handles an error. `os.read_stdin()` returns the rest of the input as one string:
+`os.stdin_lines()` gives the lines for a `for` loop, whose `else |err|:` block handles an error. `os.read_stdin()` returns the rest of the input as one string. The reads of stdin return `os.Error` (`os.Error!?str` for a line):
 ```cy
 -- cat names.txt | cyber upper.cy
 for os.stdin_lines() |line|:
@@ -5642,13 +5645,15 @@ There is no shell. An argument reaches the program as it is, with its spaces, qu
 
 | Method | Starts the command and |
 |---|---|
-| `run() -> !void` | waits for it. stdin, stdout and stderr are those of this process. |
-| `read() -> !str` | returns the stdout of the last program. stderr is that of this process. |
-| `run_status() -> !ExecResult` | returns the stdout of the last program, the stderr of all programs and the exit code (`out`, `err`, `code`). |
+| `run() -> RunError!void` | waits for it. stdin, stdout and stderr are those of this process. |
+| `read() -> RunError!str` | returns the stdout of the last program. stderr is that of this process. |
+| `run_status() -> CmdError!ExecResult` | returns the stdout of the last program, the stderr of all programs and the exit code (`out`, `err`, `code`). |
 
 `run` and `read` return `error.ExitStatus` when a program ends with an exit code other than 0 or is stopped by a signal. With `run_status` that is not an error: `code` is 0 when every program succeeded, otherwise the code of the last program that failed (128 plus the signal number for a signal). A pipeline fails when any of its programs fails. A program that is stopped because the next one closed its input, like `yes` in front of `head -1`, succeeded.
 
 A program that can not be started is an [OS error](#os-errors) from all three: `error.NotFound` for a missing program or working directory, `error.PermissionDenied`, and `error.InvalidArgument` for an empty list of arguments. Captured output is limited to 10 MiB for stdout and for stderr: more is `error.TooBig` and the programs are stopped. A pipeline has at most 16 programs.
+
+The errors are error sets of `os`. `os.CmdError` is `os.Error || os.OutputError`: the [OS errors](#os-errors) and `TooBig`. `os.RunError` is `os.CmdError || os.ExitError` and adds `ExitStatus`, for the methods that check the exit code (`run`, `read`, `Process.wait`). The other methods, `start` and `detach` among them, return `os.CmdError`. Here `TimedOut` is the time limit of `timeout_ms` and `Interrupted` a stop that the thread does not take.
 
 `dir(path)` and `env(name, value)` apply to the programs that the command has when they are called, so `a.dir('x').pipe(b)` runs only `a` in `x`. In `a.pipe(b)` the input is that of `a`: text that `stdin` gave to `b` is not used. A program gets the environment of this process as it is when the command runs, with the variables of `env` on top. `stdin(text)` gives the first program its input. Without it, `read` and `run_status` give an empty input.
 
@@ -5675,17 +5680,17 @@ code := p.wait_code()!
 
 | Method | |
 |---|---|
-| `read_line() -> !?str` | returns the next line without its line break (`\n` or `\r\n`), or `none` at the end of the output. |
-| `read_all() -> !str` | returns the rest of the output. |
+| `read_line() -> CmdError!?str` | returns the next line without its line break (`\n` or `\r\n`), or `none` at the end of the output. |
+| `read_all() -> CmdError!str` | returns the rest of the output. |
 | `lines() -> ProcessLines` | the lines for `for p.lines() \|line\|: ... else \|err\|: ...`. |
-| `wait() -> !void` | waits for the end, with the errors of `run`. Output that was not read is dropped. |
-| `wait_code() -> !int` | waits for the end and returns the exit code, like `code` of `run_status`. |
+| `wait() -> RunError!void` | waits for the end, with the errors of `run`. Output that was not read is dropped. |
+| `wait_code() -> CmdError!int` | waits for the end and returns the exit code, like `code` of `run_status`. |
 | `kill()` | stops the programs that still run. `wait` then returns `error.ExitStatus`. |
 | `pid() -> int` | the process id of the last program. |
 
 stderr is that of this process, and without `stdin` or `stdin_file` the first program reads an empty input. The time limit counts from `start`: once it passes, `read_line` and `wait` return `error.TimedOut`. A command whose stdout goes to a file can not be started this way (`error.InvalidArgument`). A `Process` is not copied. When it goes away before the command ended, its programs are stopped, also when the eval ends with a panic or an interrupt. A thread that keeps running after the host asked the VM to stop, such as a `@deinit` that runs to its end, gets `error.Interrupted` from a command whose programs were stopped. `lines()` gives the lines for a `for` loop, whose `else |err|:` block handles an error such as `error.TimedOut`.
 
-`detach() -> !int` starts the command and returns without waiting, for a program that keeps running on its own such as a server. It returns the process id of the last program. stdin is empty unless `stdin` or `stdin_file` gives one, and stdout and stderr are dropped unless they go to a file. The programs are not stopped when the eval or the VM ends, nor by `cl_vm_interrupt`. On POSIX they are in a process group of their own, so a Ctrl-C at the terminal does not reach them. A time limit with `detach` is `error.InvalidArgument`.
+`detach() -> CmdError!int` starts the command and returns without waiting, for a program that keeps running on its own such as a server. It returns the process id of the last program. stdin is empty unless `stdin` or `stdin_file` gives one, and stdout and stderr are dropped unless they go to a file. The programs are not stopped when the eval or the VM ends, nor by `cl_vm_interrupt`. On POSIX they are in a process group of their own, so a Ctrl-C at the terminal does not reach them. A time limit with `detach` is `error.InvalidArgument`.
 ```cy
 pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log').stderr_to_stdout().detach()!
 ```

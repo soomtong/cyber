@@ -50,7 +50,7 @@ fn DirIteratorImpl :: @init() -> DirIteratorImpl:
     #else:
         panic('DirIteratorImpl not supported on this platform')
 
-fn (&DirIteratorImpl) next(dir &os.Dir) -> !?os.DirEntry:
+fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
     #if meta.system() == .macos:
         while:
             if !self.init:

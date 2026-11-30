@@ -1,4 +1,4 @@
-# error set 타입 검토 (2026-11-30, 조사 · 결정 전)
+# error set 타입 (2026-11-30, 결정 · 구현 중)
 
 ## 계기
 
@@ -197,3 +197,58 @@ Kotlin과 effect.ts는 오류에 데이터를 싣는다. Cyber는 2026-11-24에 
   (`type LoadError = FsError || ParseError`), 반환 타입에서는 괄호를 쓰게 한다(`(FsError || ParseError)!Config`). 괄호 없는
   `A || B!T`는 괄호를 쓰라는 컴파일 오류.
 - 피연산자가 error set이 아닌 타입이면(`int || FsError`) 컴파일 오류.
+
+## 결정 (2026-11-30, 사용자)
+
+"`||`로 하고 추천대로 진행". 첫 단계에서 표준 모듈 전체를 옮긴다. 작업은 서브에이전트로 나누고, 코드가 끝나면 Fable 5.2
+서브에이전트의 리뷰를 받은 뒤 패치 릴리스(0.5.5)를 낸다.
+
+## 사양 (첫 단계)
+
+선언과 표기:
+
+```cy
+type FsError error:
+    case NotFound
+    case PermissionDenied
+
+type LoadError = FsError || ParseError     -- 합은 별칭으로
+fn read(path str) -> FsError!str           -- 닫힌 집합
+fn load(path str) -> (FsError || ParseError)!Config
+fn run() -> !void                          -- 열린 집합, 지금과 같음
+```
+
+1. `type E error:` 본문은 `case Name` 줄들이다. 빈 집합과 같은 이름 두 번은 오류. case는 지금의 `error.Name`과 같은 심볼이라
+   `FsError.NotFound == error.NotFound`이다. 집합은 이름의 묶음이고 새 이름 공간이 아니다.
+2. `||`: 피연산자가 둘 다 error set 타입이면 합집합 타입이다. 같은 이름은 하나로 합쳐지고, 원소가 같은 집합은 같은 타입으로
+   본다(순서 무관). 피연산자가 error set이 아니면 컴파일 오류.
+3. `E!T`: 결과 타입에 집합을 붙인다. 레이아웃 · 런타임 값은 `!T`와 같다(집합은 정적 정보뿐). 괄호 없는 `A || B!T`는 괄호를
+   쓰라는 컴파일 오류.
+4. error set 타입 `E`의 값: `E.Name`, 그리고 `E` 자리에 오는 `error.Name`(Name ∈ E). `E` → `error`는 암시 변환, `E1` → `E2`는
+   E1 ⊆ E2일 때 암시 변환. `error` → `E`는 컴파일 오류.
+5. 결과 변환: `E1!T` → `E2!T`(E1 ⊆ E2), `E!T` → `!T`는 암시. `!T` → `E!T`는 오류.
+
+검사:
+
+6. `E!T`를 돌려주는 함수에서 `return error.X`는 X ∈ E여야 한다. `return err`는 `err`의 집합이 E에 들어야 한다(열린 `error`면 오류).
+7. `f()!`의 전파: 호출한 함수가 `E!T`를 돌려주는 함수 안이면, `f`의 집합 ⊆ E. `f`가 열린 `!U`면 오류. 열린 `!T` 함수 안,
+   main 블록(panic)은 지금과 같다.
+8. `!else |err|`의 `err`는 결과의 집합 타입(열린 결과면 `error`). `try ... else |err|`의 `err`는 본문 `!`들의 집합의 합이고,
+   하나라도 열린 결과면 `error`.
+9. `err == error.X` · `!=`: `err`가 집합 타입이면 X ∈ 집합이어야 한다(오타와 죽은 분기를 막는다).
+10. `switch err`: 집합 타입이면 `case error.X` · `case E.X`의 X가 집합에 있어야 하고, 모든 이름을 다루면 `else`가 필요 없다.
+    다루지 않은 이름이 있고 `else`가 없으면 빠진 이름을 대는 오류.
+
+그대로 두는 것:
+
+11. 선언된 함수의 집합은 추론하지 않는다. 식 람다는 지금처럼 열린 `!U`를 추론한다.
+12. 함수 타입 · trait 메서드는 집합까지 같아야 맞는다(지금의 "반환 타입이 같아야 함" 규칙). 부분집합 변성은 열지 않는다.
+13. 집합 infer 파라미터(`%E`)는 없다. 제네릭 코드(`%T`가 결과)는 `E!T`를 `!T`와 같이 다룬다(`meta.is_result_error` 등).
+14. payload는 없다.
+
+표준 모듈:
+
+15. 공개 `-> !T` 함수는 실패 경로가 정해져 있으면 닫힌 집합을 쓴다. 사용자 콜백 등 밖에서 온 오류를 그대로 넘기는 함수만 열린
+    `!T`로 두고 문서 주석에 이유를 적는다.
+16. 이름은 모듈이 내보내는 이름 있는 집합으로 묶는다(`<영역>Error`). OS 호출은 `from_errno`가 고정 어휘 전체로 옮기므로
+    `os.Error`(고정 어휘 전체)를 쓴다. 집합마다 문서 주석을 단다.

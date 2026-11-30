@@ -269,6 +269,8 @@ fn run() -> !void                          -- 열린 집합, 지금과 같음
 - 이름이 다른 두 이름 있는 집합이 원소가 같으면(`type A error: case X`, `type B error: case X`) 둘은 다른 타입이다. 서로 암시
   변환되므로 값으로는 차이가 없지만, 함수 타입 · trait 메서드(사양 12)에서는 다른 타입이다. 합(`A || B`)의 결과가 원소가 같은
   이름 있는 집합이 있으면 그 타입이 된다.
+- `Result.unwrap()` · `unwrap_error()`는 `E!T`에서도 된다. `unwrap_error()`는 `E`의 값을 돌려준다. 집합 값은 `?error` ·
+  `?E2`(E ⊆ E2)로도 암시 변환된다.
 - `scope` 블록은 집합 검사를 하지 않는다. 블록 끝의 `s.join()!`가 열린 `!void`라 `E!T` 함수 안의 `scope`는 '`!` would return
   any `error` ...' 오류다. `scope`는 열린 `!T` 함수나 `try` 안에서 쓴다.
 
@@ -294,6 +296,12 @@ fn run() -> !void                          -- 열린 집합, 지금과 같음
   `unbox2`, `debug.write_value`, `bc_gen`의 비교, `meta.type_info`의 `.error`)은 집합도 `error`로 본다.
 - 제네릭: `%T`가 집합 값을 받으면 `error`로 묶는다(`sema_func`의 infer 인자 처리). 문자열 보간도 `error`로 바꿔 출력한다.
   집합의 값에서 `error`의 메서드(`err.sym()`)는 `module.accessResolvedSym`이 찾는다.
+- 이름 출력(`src/sym.zig` `errSetModuleName`): 다른 모듈의 이름 있는 집합은 모듈 이름을 붙여 쓴다(`json.ParseError`,
+  `os.Error`). core의 집합과 main 청크(REPL 세션의 앞선 eval 포함)의 집합은 맨 이름이다. 이름 없는 합도 같은 이름으로 이어
+  붙인다(`(ConfigError || json.Error)!int`). `type.name`도 같다.
+- 고칠 수 없는 집합(다른 모듈의 집합, 이름 없는 합)에 이름이 빠지면 '`Add them to ...`' 대신 합을 쓴 반환 타입
+  (`(peg.Error || peg.ParseError)!str`)이나 `!else |err|`로 이름을 바꾸라고 안내한다(`sema_err.isEditableSet`).
+- 실패한 세션 컴파일(REPL · LSP)이 선언하거나 만든 집합은 `Compiler.carryFailedCompile`이 `Sema.err_set_map`에서 지운다.
 - 문서 생성(`docs/gen-api-json.cy`): 집합은 `kind: "error"`이고 doc 끝에 이름 목록이 붙는다.
 
 ### 표준 모듈을 옮기는 법

@@ -29,6 +29,10 @@
   `(ConfigError || json.Error)!int`). 별칭이 이름 붙인 합은 그 별칭으로 나온다(`os.CmdError`). 고칠 수 없는 집합에 이름이 빠진 전파 오류는 합을 쓴 반환 타입이나 `!else |err|`를 권한다.
 - `E!T`의 `unwrap()`이 컴파일 오류이던 것, `unwrap_error()`가 열린 `error`를 돌려주던 것, 집합 값이 `?error`로 변환되지
   않던 것을 고쳤다.
+- 리뷰 반영: 값 뒤의 `!`는 언제나 언랩이다(`h()!%2`, `g()!?else 'd'`가 0.5.4처럼 다시 된다). `E![N]T`를 읽는다. 집합 ·
+  enum `switch`의 case 값이 제어와 타입이 다르면(`case B.Z`, `case 1`, 다른 enum의 case) 컴파일 오류다(전에는 컴파일러
+  panic). 비교와 `if` 식은 두 집합 · 결과를 넓은 타입으로 맞추고, 리터럴은 어느 쪽에 있어도 이름 검사를 한다. `?E`에
+  `error.X`, `B!A`의 payload `A.X`가 된다. `Result[int, str]`과 `type E[T Any] error:`는 오류다.
 - 결정과 구현 안내는 `docs/decisions/project_error_sets.md`.
 
 ## 표준 모듈의 error set (2026-11-30)
@@ -38,7 +42,7 @@
 
 - `os`: OS 호출은 고정 어휘 21개의 `os.Error`를 돌려준다. 파일 · 디렉터리 · 환경(`open_file`, `create_file`, `read_file_bytes`,
   `write_file`, `cwd`, `chdir`, `remove_file`, `open_dir`, `resolve_path`, `sleep`, `set_env` 등), `File` · `Dir`의 메서드,
-  stdin 읽기(`read_line`, `input`, `read_password`, `read_stdin`, `stdin_lines`). `os.read_file`은 `(os.Error || Utf8Error)!str`.
+  stdin 읽기(`read_line`, `input`, `read_password`, `read_stdin`, `stdin_lines`). `os.read_file`은 `(Utf8Error || os.Error)!str`.
   `os.from_errno` · `os.from_win32_error` · `os.last_error`는 `error` 대신 `os.Error` 값을 돌려준다.
 - `os` 명령: `os.OutputError`(`TooBig`), `os.ExitError`(`ExitStatus`), `os.CmdError` = `os.Error || os.OutputError`,
   `os.RunError` = `os.CmdError || os.ExitError`. `Cmd.run` · `Cmd.read` · `Process.wait`는 `os.RunError`, `Cmd.run_status` ·

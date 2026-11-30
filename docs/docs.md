@@ -4247,21 +4247,21 @@ type LoadError = FsError || ParseError
 ```
 Both operands of `||` must be error sets: `FsError || int` and `FsError || error` are compile errors. A union prints as the first alias that names it (`LoadError`), and as its sets when no alias does (`FsError || ParseError`). A set of another module prints with the module (`json.Error`).
 
-A value converts implicitly to a set that has all of its names, and to `error`:
+A value converts implicitly to a set that has all of its names, to `error`, and to an option of those (`?error`):
 ```cy
 var wide LoadError = FsError.NotFound
 var any error = wide
 ```
 The other way is a compile error: an `error` can hold any name, so `var e FsError = any` says to pick a name of `FsError` with a `switch` instead. Where a set is expected, `error.X` must be one of its names, so `var e FsError = error.Syntax` is a compile error that lists the names of `FsError`.
 
-A comparison with a name that is not in the set of the value is a compile error, since it would always be false. This catches a typo in the name of an error:
+A comparison with a name that is not in the set of the value is a compile error, since it would always be false, with the name on either side. Two values of different sets, or a set and `error`, are compared as the wider of the two types, and so are two results of the same payload type. The branches of an `if` expression take the wider type the same way. This catches a typo in the name of an error:
 ```cy
 _ = read(path) !else |err|:
     if err == error.NotFoud:    -- CompileError: `error.NotFoud` is not in the error set `FsError`, ...
         ...
 ```
 
-A `switch` on a value of a set checks its cases against the set. A `case` with a name that is not in the set is a compile error. A `switch` that names every case does not need an `else`, and one that misses a name and has no `else` is a compile error that lists the missing names:
+A `switch` on a value of a set checks its cases against the set. A `case` with a name that is not in the set, or with a value that is not an error, is a compile error. A `switch` that names every case does not need an `else`, and one that misses a name and has no `else` is a compile error that lists the missing names:
 ```cy
 fn describe(err FsError) -> str:
     switch err:
@@ -4298,7 +4298,7 @@ fn load_config() -> os.Error!str:
         return err
     return str(data)
 ```
-Since the set is closed, a comparison with a name that `os` does not return (`err == error.FileNotFound`) is a compile error, and a `switch` over the names of `os.Error` needs no `else`. A function that returns `os.Error!T` passes on the errors of the calls with `!`. `os.read_file` returns `(os.Error || Utf8Error)!str`: the contents that are not valid UTF-8 are `error.Unicode`.
+Since the set is closed, a comparison with a name that `os` does not return (`err == error.FileNotFound`) is a compile error, and a `switch` over the names of `os.Error` needs no `else`. A function that returns `os.Error!T` passes on the errors of the calls with `!`. `os.read_file` returns `(Utf8Error || os.Error)!str`: the contents that are not valid UTF-8 are `error.Unicode`.
 
 `os.last_os_error()` gives the code of the last failed OS call (`errno`, or `GetLastError` on Windows). `os.from_errno(code)` and `os.from_win32_error(code)` convert a code to its name, for example after a call through the C FFI. A code without a name, or one outside the range of the C type (`int`, `DWORD`), is `error.Unknown`. They return an `os.Error` value, as `os.last_error()` does, so a function that returns `os.Error!T` can return it as it is.
 
@@ -4310,7 +4310,7 @@ A result value forces the call site to unwrap it in order to use the payload.
 A result type is a choice type that holds either an `error` or a payload.
 It is denoted as `!T` where `T` is the payload type. `!T` is open: its error can have any name.
 
-`E!T` is a closed result: its error is one of the names of the [error set](#error-set-type) `E`. It has the same layout as `!T`, and the set is checked by the compiler only. A union of sets in a result type is written in parentheses, since `A || B!T` would read as `A || (B!T)`; `A || B!T` is a compile error that says so:
+`E!T` is a closed result: its error is one of the names of the [error set](#error-set-type) `E`. `E` must be an error set or `error`: `Result[int, str]` is a compile error. It has the same layout as `!T`, and the set is checked by the compiler only. A union of sets in a result type is written in parentheses, since `A || B!T` would read as `A || (B!T)`; `A || B!T` is a compile error that says so:
 ```cy
 fn read(path str) -> FsError!str:
     if path.len() == 0:
@@ -4347,6 +4347,8 @@ fn validate(name str) -> !void:
 ```
 
 A closed result converts implicitly to a result with a larger set or to the open `!T` of the same payload type: `FsError!str` to `LoadError!str` or `!str`. An open `!T` does not convert to `E!T`, and neither does an `error` or a set with a name that is not in `E`. `return err` in a function that returns `E!T` needs `err` to be of `E` or of a set inside it.
+
+When the payload type is itself an error set (`ParseError!FsError`), a value of the payload type is the payload and a value of `E` or a literal `error.X` is the error. With an open `!FsError` every error value is the error case, so `return err` returns an error, not a payload.
 
 Only the declared return type gives a function its set: the set is not inferred from the body. The type of a function value or a trait method includes the set, and it must match exactly: a `fn(str) -> FsError!str` is not a `fn(str) -> !str`. An expression lambda without a declared return type returns an open `!U`, also when its body is a closed result.
 

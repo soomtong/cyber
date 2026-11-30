@@ -358,3 +358,22 @@ n := int.parse(s) !else |err|:
 - `io.cy`: 바꾸지 않았다. `Reader.read` · `Writer.write`는 구현마다 오류가 달라(`os.File`, `StrReader`) 열린 `!int`이고, 사양
   12 때문에 구현도 같은 타입이어야 한다. `Scanner.next`는 사용자 콜백(`ScannerNextFn`), `next_line`은 reader의 오류를 넘긴다.
   모두 사양 15의 "밖에서 온 오류를 넘기는 함수"다.
+
+### 리뷰 반영 (2026-11-30)
+
+- 파서: `E!T`는 왼쪽이 타입 이름(`E`, `mod.E`, `(A || B)`)이고 `!` 바로 뒤가 타입의 시작일 때만이다
+  (`parser.startsErrorUnionChild` · `startsTypeAt` · `isTypeNameNode`). 값 뒤의 `!`는 언제나 언랩이다(`h()!%2`,
+  `g()!?else 'd'`, `g()!?.len()`, `xs![0]`). `E![N]T`도 읽는다. `type E[T Any] error:`는 파싱 오류.
+- `switch`: 집합 · enum 제어의 case 값은 제어와 같은 타입이어야 한다(`sema_switch.semaCaseCond`). 다른 집합 · 상수는 이름이
+  집합에 있어야 하고, 정수 · 심볼 · 다른 enum은 타입 오류다. 전에는 컴파일러 panic이거나(집합) 범위 밖 인덱스(enum)였다.
+- `?E` 대상의 `error.X` 리터럴은 `E`의 이름으로 검사하고 값이 된다.
+- 비교와 `if` 식의 분기는 넓은 타입으로 맞춘다(`sema_err.joinTypes`, `sema_expr.semaEq` · `semaElseJoin`): 한쪽이 다른 쪽에
+  들면 그쪽, 아니면 `error`(결과면 열린 `!T`). 리터럴 쪽은 어느 편에 있어도 이름 검사를 한다.
+- 닫힌 결과의 payload가 집합(`B!A`)이면 payload 타입에 맞는 값(`A.X`)은 payload, `B`의 값과 리터럴은 오류 case다. 열린
+  `!A`에서는 모든 오류 값이 오류 case다(매뉴얼에 적음).
+- `Result[T, E]`의 `E`는 `error`나 집합이어야 한다(`sema_type.resolveResultType`).
+- 스크립트가 core 집합과 같은 이름의 타입을 선언하면 core 쪽을 `core.ParseIntError`로 쓴다(`sym.errSetModuleName`).
+- 'Did you mean'은 편집 거리가 이름 길이의 절반보다 작을 때만 낸다.
+- 실패한 세션 컴파일이 선언한 별칭은 이전 합의 표시 이름에서 지운다(`carryFailedCompile`).
+- 남은 것: `type.of(if ...)`가 결과의 관리 값을 새게 하는 것은 이전부터의 문제다(`type.of`가 식을 버릴 때 `if` 식의 숨은
+  지역이 파괴되지 않음). error set과 관계없어 그대로 두었다.

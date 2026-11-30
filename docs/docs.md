@@ -5725,7 +5725,7 @@ print(x[1].number_text().?)         --> 1.5
 - Write: `json.stringify(v)` is compact and `json.stringify(v, 2)` puts each element on its own line. NaN and infinities become `null`. A float uses the shortest digits that read back as the same value, without a trailing `.0`, and an exponent below `1e-6` or from `1e21` (`1e+21`).
 - Convert: `json.encode(x)` and `json.from(x)` take a Cyber value: numbers, `bool`, `str`, slices, structs (fields in order), optionals (`none` is `null`), enums (the case name), choices (`{"case": payload}`) and `Map` with `str` keys (sorted). An `r64` from 2^63, which does not fit `int`, becomes a `number` with its unsigned digits (`18446744073709551615`). Pass a borrow for a value that can not be copied: `json.encode(&map)`.
 
-`json.to(T, v)` converts a `Value` back to a Cyber type, and `json.decode(T, src)` parses and converts in one step. It takes the same types as `from`, except `Array` and fixed size arrays. A struct field must be present unless it has a default value (`port int = 8080`, a missing member takes it) or is an optional (a missing member is `none`), and members that are not fields are ignored. An integer type takes a whole float such as `3e2`, a float type takes an integer, and `str` takes any number as its text, so a large ID can be read whole whatever its size. On failure it returns `error.Type` (another kind of value or an unknown case name), `error.MissingField` or `error.Overflow` (a number out of the type's range, such as `1e39` for `f32`; a number too small for `f32` becomes 0), and a `json.Diag` tells where through `path`:
+`json.to(T, v)` converts a `Value` back to a Cyber type, and `json.decode(T, src)` parses and converts in one step. It takes the same types as `from`, except `Array` and fixed size arrays. A struct field must be present unless it has a default value (`port int = 8080`, a missing member takes it) or is an optional (a missing member is `none`), and members that are not fields are ignored. An integer type takes a whole float such as `3e2`, a float type takes an integer, and `str` takes any number as its text, so a large ID can be read whole whatever its size. On failure `to` returns a name of `json.ConvertError`: `error.Type` (another kind of value or an unknown case name), `error.MissingField` or `error.Overflow` (a number out of the type's range, such as `1e39` for `f32`; a number too small for `f32` becomes 0), and a `json.Diag` tells where through `path`. `decode` returns `json.Error`, the names of both `json.ParseError` and `json.ConvertError`:
 ```cy
 type User:
     id    int
@@ -5743,7 +5743,7 @@ else |err|:
 --> error.Type $[0].name: Expected a string, found number.
 ```
 
-Parsing returns `error.Syntax` for malformed text and `error.Unicode` for text that is not UTF-8. Arrays and objects can nest 256 levels. A `json.Diag` passed to `parse` tells where and why parsing failed:
+Parsing returns `json.ParseError`: `error.Syntax` for malformed text and `error.Unicode` for text that is not UTF-8. Arrays and objects can nest 256 levels. A `json.Diag` passed to `parse` tells where and why parsing failed:
 ```cy
 var diag json.Diag = {}
 try:
@@ -5754,9 +5754,34 @@ else |err|:
 --> error.Syntax at 1:7: Expected a value, found `t`.
 ```
 
-`toon.encode(v)` follows the spec's forms: `key: value`, nested objects by indentation, inline primitive arrays (`tags[2]: a,b`), a table for an array of uniform objects (`users[2]{id,name}:`), a keyed table for an object whose values are uniform objects (`env[2:]{region}:`), and `- ` items otherwise. `toon.EncodeOptions` sets `indent` (2) and `delim` (`.comma`, `.tab` or `.pipe`). It returns `error.Unicode` for a string that is not UTF-8.
+The [error sets](#error-set-type) are closed, so a `switch` over them needs no `else` and a function that declares a set can pass them on with `!`:
+```cy
+type LoadError = json.Error || ConfigError
 
-`toon.decode(src)` checks declared lengths, table widths, indentation and duplicate keys. `toon.DecodeOptions{strict=false}` applies the spec's non-strict recoveries. Errors are `error.Syntax` with a `json.Diag` (line and column). `indent` in `toon.EncodeOptions` and `toon.DecodeOptions` must be at least 1: below that `encode` and `decode` return `error.Range`. An unquoted token that matches the JSON number grammar is a number, others are strings (`05` stays `"05"`); numbers decode as `json.parse` reads them, and `toon.DecodeOptions{exact=true}` keeps them as text like `json.ParseOptions`. A `number` encodes in the canonical form of `json.fmt_number`. `toon.from_json(src)` and `toon.to_json(src)` convert text directly. The implementation passes the spec's 564 conformance fixtures (`src/test/assets/toon-spec`).
+type ConfigError error:
+    case BadPort
+
+fn port(src str) -> LoadError!int:
+    p := json.decode(int, src)!
+    if p < 1 or p > 65535:
+        return error.BadPort
+    return p
+
+fn check(src str) -> str:
+    _ = json.parse(src) !else |err|:
+        switch err:
+            case error.Syntax: return 'not JSON'
+            case error.Unicode: return 'not UTF-8'
+    return 'ok'
+
+print(port('8080')!)        --> 8080
+print(port('0').unwrap_error()) --> error.BadPort
+print(check('[1,'))         --> not JSON
+```
+
+`toon.encode(v)` follows the spec's forms: `key: value`, nested objects by indentation, inline primitive arrays (`tags[2]: a,b`), a table for an array of uniform objects (`users[2]{id,name}:`), a keyed table for an object whose values are uniform objects (`env[2:]{region}:`), and `- ` items otherwise. `toon.EncodeOptions` sets `indent` (2) and `delim` (`.comma`, `.tab` or `.pipe`). It returns `toon.EncodeError`: `error.Unicode` for a string that is not UTF-8 and `error.Range` for an `indent` below 1.
+
+`toon.decode(src)` checks declared lengths, table widths, indentation and duplicate keys. `toon.DecodeOptions{strict=false}` applies the spec's non-strict recoveries. It returns `toon.Error`: `error.Syntax` with a `json.Diag` (line and column), `error.Unicode` for text that is not UTF-8, and `error.Range` when `indent` in `toon.DecodeOptions` is below 1. `toon.from_json` and `toon.to_json` return `toon.Error` too, so the names match those of `json.parse`. An unquoted token that matches the JSON number grammar is a number, others are strings (`05` stays `"05"`); numbers decode as `json.parse` reads them, and `toon.DecodeOptions{exact=true}` keeps them as text like `json.ParseOptions`. A `number` encodes in the canonical form of `json.fmt_number`. `toon.from_json(src)` and `toon.to_json(src)` convert text directly. The implementation passes the spec's 564 conformance fixtures (`src/test/assets/toon-spec`).
 
 ### Regular expressions.
 The `regex` module searches text with regular expressions. Matching never backtracks: a search takes time linear in the length of the input, whatever the pattern. The syntax is a subset of the Rust `regex` crate's, which is the default syntax of [ripgrep](https://github.com/BurntSushi/ripgrep). A pattern that compiles here matches what it matches there:

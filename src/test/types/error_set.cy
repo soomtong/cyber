@@ -66,6 +66,10 @@ test.eq(load2('') !else -1, -1)
 test.eq(open('bad') !else -2, -2)
 test.eq(read('a') == read('a'), true)
 test.eq(read('') == read('secret'), false)
+-- `unwrap_error` gives a value of the set.
+fn take(e FsError) -> str:
+    return '%{e}'
+test.eq(take(read('').unwrap_error()), 'error.NotFound')
 var opt ?!int = parse('x')
 test.eq(opt.?!, 1)
 

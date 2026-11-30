@@ -1383,8 +1383,10 @@ pub fn result_unwrap(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResul
 }
 
 pub fn result_unwrap_error(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void {
-    const res = try c.semaExpr(ctx.args[0], .{});
-    const ptr_t = try sema.getPtrType(c, c.sema.error_t);
+    // `error`, or the error set of `E!T`.
+    const err_t = try cte.evalType(c, ctx.args[0]);
+    const res = try c.semaExpr(ctx.args[1], .{});
+    const ptr_t = try sema.getPtrType(c, err_t);
     const loc = try c.ir.newExpr(.unwrap_addr, ptr_t, ctx.node, .{
         .choice = res.ir,
         .tag = 0,

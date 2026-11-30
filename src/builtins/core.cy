@@ -5365,12 +5365,12 @@ fn (&Result[]) unwrap() -> T:
 #[bind]
 fn @result_unwrap(%T type, res Code) -> T
 
---| Returns the Result's error case or panics.
-fn (&Result[]) unwrap_error() -> error:
-    return @result_unwrap_error(self)
+--| Returns the Result's error case or panics. For `E!T` it is a value of the error set `E`.
+fn (&Result[]) unwrap_error() -> E:
+    return @result_unwrap_error(E, self)
 
 #[bind]
-fn @result_unwrap_error(res Code) -> error
+fn @result_unwrap_error(%E type, res Code) -> E
 
 #[bind]
 type Option[T Any] _

@@ -102,8 +102,8 @@ fn parse(s str) -> error{Syntax, Range}!int  -- 익명 집합 (후보)
 fn load(path str) -> !Config               -- 열린 집합 = 지금과 같음
 ```
 
-- 합치기: `FsError || ParseError`(Zig) 또는 `FsError | ParseError`(Kotlin). Cyber에서 `|`는 비트 OR, 캡처 `|err|`,
-  람다 `|a, b|`에 이미 쓰인다. 어느 쪽이 덜 헷갈리는지 정해야 한다.
+- 합치기: `FsError || ParseError`(Zig) 또는 `FsError | ParseError`(Kotlin). Cyber에서 `||`는 비트 OR 연산자이고(`&&`가
+  비트 AND), 홑 `|`는 연산자가 아니라 캡처 `|err|` · 람다 `|a, b|` · `if opt |v|:` · `scope |s|`의 구분자다. 아래 "합치기 연산자".
 - 익명 집합 `error{...}`을 둘지. Kotlin은 `typealias`로만 이름을 붙인다. 두면 작은 함수가 편하고, 안 두면 표면이 작다.
 - case 값은 지금의 `error.X`와 같은 심볼이어야 한다. 그래야 `FsError.NotFound == error.NotFound`이고 두 집합이 같은 이름을
   가져도 하나로 합쳐진다(Zig와 같음). 집합은 이름의 묶음이지 새 이름 공간이 아니다.
@@ -172,3 +172,28 @@ Kotlin과 effect.ts는 오류에 데이터를 싣는다. Cyber는 2026-11-24에 
   [클로저 추론 제한 스레드](https://forums.swift.org/t/typed-throws-do-not-infer-type-in-generic-type-throwing-functions/79036).
 - Roc: [Zulip, tag union 합치기](https://roc-lang.github.io/zulip-export/stream/395097-compiler-development/topic/combining.20tags.html).
 - Zig · Rust · effect.ts: 일반 지식, 이번에 다시 확인하지 않음.
+
+## 합치기 연산자 (2026-11-30, 검토자 추천: `||`)
+
+사실(매뉴얼 연산자 표, `src/parser.zig`):
+
+- `||`는 비트 OR 중위 연산자, `&&`는 비트 AND다. 논리 연산은 `and` · `or` · `not`이다.
+- 홑 `|`는 중위 연산자가 아니다. 캡처와 람다 파라미터를 감싸는 구분자다(`!else |err|`, `if opt |v|:`, `|a, b| a + b`,
+  `scope |s|`).
+- 타입은 식 파서로 읽는다. `!T`는 전치 `!`(`.lnot`)를 타입 자리에서 결과 타입으로 해석한 것이다(`parseTightTerm`).
+
+추천 `||`, 이유:
+
+1. 새 연산자가 아니다. 이미 있는 비트 OR를 타입 피연산자에서 집합 합으로 해석한다. 오류 이름 집합을 비트 집합으로 보면 뜻이
+   같고, `!`가 값에서는 not, 타입에서는 결과 타입인 것과 같은 방식이다. Zig도 error set 합에 `||`를 쓴다.
+2. `|`를 중위 연산자로 만들면 구분자와 부딪친다. `if opt |v|:`는 `opt | v`로, `f() !else |err|:`의 앞부분도 연산으로 읽힐 수
+   있다. 파서가 문맥으로 가를 수는 있어도 사람과 모델이 읽기에 모호하다. Kotlin은 `|x|` 구분자가 없어 `|`를 쓸 수 있었다.
+3. `|`는 일반 union 타입(`str | int`)을 기대하게 한다. Cyber의 집합 합은 오류 이름끼리만 되는 연산이라 다른 기호가 그 한계를
+   드러낸다.
+
+비용과 정할 것:
+
+- `E!T` 중위 표기와의 우선순위. Zig에서 `A || B!T`는 `A || (B!T)`로 읽혀 흔한 함정이다. 추천: 합은 별칭으로 이름을 붙이고
+  (`type LoadError = FsError || ParseError`), 반환 타입에서는 괄호를 쓰게 한다(`(FsError || ParseError)!Config`). 괄호 없는
+  `A || B!T`는 괄호를 쓰라는 컴파일 오류.
+- 피연산자가 error set이 아닌 타입이면(`int || FsError`) 컴파일 오류.

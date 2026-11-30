@@ -1,5 +1,5 @@
 type Meters(float):
-    with Borrow[`+`]
+    with Ops[`+`]
 
 type Secs(float)
 

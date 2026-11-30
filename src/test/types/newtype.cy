@@ -31,9 +31,9 @@ names := Map[UserId, str]{}
 names[UserId{1}] = 'one'
 test.eq(names[UserId{1}], 'one')
 
--- `with Borrow[...]` takes the listed operators of the number type it wraps.
+-- `with Ops[...]` takes the listed operators of the number type it wraps.
 type Meters(float):
-    with Borrow[`+`, `-`, `<`, `>=`]
+    with Ops[`+`, `-`, `<`, `>=`]
 
 a := Meters{1.5}
 b := Meters{2}
@@ -44,7 +44,7 @@ test.eq(a < b, true)
 test.eq(a >= b, false)
 
 type Count(int):
-    with Borrow[`+`, `*`, `%`, `<`]
+    with Ops[`+`, `*`, `%`, `<`]
 
 c := Count{1}
 c += Count{2}
@@ -60,7 +60,7 @@ test.eq(cs.max().?, Count{3})
 
 -- The count of a shift is of the field type.
 type Flags(r8):
-    with Borrow[`&&`, `||`, `~`, `<<`, `>>`]
+    with Ops[`&&`, `||`, `~`, `<<`, `>>`]
 
 f := Flags{1} << 3
 test.eq(f.0, 8)
@@ -70,13 +70,13 @@ test.eq((Flags{3} ~ Flags{1}).0, 2)
 test.eq((f >> 2).0, 2)
 
 type Small(i32):
-    with Borrow[`+`]
+    with Ops[`+`]
 
 test.eq((Small{1} + Small{2}).0, 3)
 
--- A named field is a newtype too: `with Borrow` reads its one field.
+-- A named field is a newtype too: `with Ops` reads its one field.
 type Secs(n float):
-    with Borrow[`+`]
+    with Ops[`+`]
 
 test.eq((Secs{n=1} + Secs{n=2}).n, 3.0)
 

@@ -2190,10 +2190,10 @@ ids.Email{'nope'}        --> error: Can not access the private field `0` in `Ema
 ```
 A newtype compares with `==` and is a `Map` key by its field. `use` on the field (`type Title(use str)`, [type embedding](#type-embedding)) gives it the methods of the wrapped type.
 
-A newtype of a number type takes chosen operators of that type with `with Borrow[...]`. Both operands are of the newtype and so is the result, and a comparison gives a `bool`:
+A newtype of a number type takes chosen operators of that type with `with Ops[...]`. Both operands are of the newtype and so is the result, and a comparison gives a `bool`:
 ```cy
 type Meters(float):
-    with Borrow[`+`, `-`, `<`]
+    with Ops[`+`, `-`, `<`]
 
 a := Meters{1.5}
 b := Meters{2}
@@ -2203,7 +2203,7 @@ print(a < b)             --> true
 a * b                    --> error: Can not find the symbol `*` for `Meters`.
 a + 2                    --> error: Expected type `Meters`, got `int`.
 ```
-`Borrow` takes `+ - * / % ** && || ~ << >>` and `< <= > >=`. `-` also gives the unary `-a`, and the count of a shift (`<<`, `>>`) is of the field type. An operator left out stays an error, so a product of two lengths or a sum of two ids is not written by mistake. A borrowed `<` sorts the newtype with `sort()` and finds it with `max()`, like a declared method. `with Borrow` is for a type with one field of a number type, named or not; another operator, a type that declares the same operator as a method, and `==` (a newtype compares already) are compile errors. For another field type, declare the operator as a [method](#operator-overloading).
+`Ops` takes `+ - * / % ** && || ~ << >>` and `< <= > >=`. `-` also gives the unary `-a`, and the count of a shift (`<<`, `>>`) is of the field type. An operator left out stays an error, so a product of two lengths or a sum of two ids is not written by mistake. A `<` listed in `Ops` sorts the newtype with `sort()` and finds it with `max()`, like a declared method. `with Ops` is for a type with one field of a number type, named or not; another operator, a type that declares the same operator as a method, and `==` (a newtype compares already) are compile errors. `Ops` is a name of core: a trait that the script declares as `Ops` is an ordinary trait. For another field type, declare the operator as a [method](#operator-overloading).
 
 ## Type namespace.
 Functions and other symbols (except types) can be declared within the type's namespace.

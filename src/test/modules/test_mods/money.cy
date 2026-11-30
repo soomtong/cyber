@@ -1,6 +1,6 @@
 -- A newtype whose field is private: other modules make it with `of` and read it with `value`.
 type Cents(-int):
-    with Borrow[`+`, `-`, `<`]
+    with Ops[`+`, `-`, `<`]
 
 fn Cents :: of(n int) -> ?Cents:
     if n < 0: return none

@@ -1626,6 +1626,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.ptr_tmpl = core.getSym("Ptr").?.cast(.template);
     c.sema.ref_tmpl = core.getSym("Ref").?.cast(.template);
     c.sema.borrow_tmpl = core.getSym("Borrow").?.cast(.template);
+    c.sema.ops_sym = core.getSym("Ops").?;
     c.sema.ex_borrow_tmpl = core.getSym("ExBorrow").?.cast(.template);
     c.sema.slice_tmpl = core.getSym("Slice").?.cast(.template);
     c.sema.span_tmpl = core.getSym("Span").?.cast(.template);

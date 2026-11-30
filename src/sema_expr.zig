@@ -2431,8 +2431,8 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                 child = try c.semaExprTarget(unary.child, neg_target_t);
             }
 
-            if (borrowedOp(child.type, .minus)) |struct_t| {
-                // `-a` of a newtype that borrows `-`: `T{-a.0}`.
+            if (fieldOpOf(child.type, .minus)) |struct_t| {
+                // `-a` of a newtype that takes `-` from its field: `T{-a.0}`.
                 const field_t = struct_t.fields()[0].type;
                 const f = try sema_access.semaField(c, child, unary.child, 0, field_t, node);
                 const neg = switch (field_t.kind()) {
@@ -2951,8 +2951,8 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
                 },
                 else => {},
             }
-            if (borrowedOp(left.type, op)) |struct_t| {
-                return semaBorrowedOp(c, struct_t, left_n, left, op, right_n, node);
+            if (fieldOpOf(left.type, op)) |struct_t| {
+                return semaFieldOp(c, struct_t, left_n, left, op, right_n, node);
             }
             if (try opMethodSym(c, left.type, op, true, node)) |func_sym| {
                 return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
@@ -3044,8 +3044,8 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
                 return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
             }
 
-            if (borrowedOp(left.type, op)) |struct_t| {
-                return semaBorrowedOp(c, struct_t, left_n, left, op, right_n, node);
+            if (fieldOpOf(left.type, op)) |struct_t| {
+                return semaFieldOp(c, struct_t, left_n, left, op, right_n, node);
             }
             // Look for a method of the left type, then for a free operator function of either operand type.
             if (try opMethodSym(c, left.type, op, false, node)) |func_sym| {
@@ -3090,17 +3090,17 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
     }
 }
 
-/// The newtype that borrows `op` from its field (`with Borrow[...]`), when `left_t` is one.
-fn borrowedOp(left_t: *cy.Type, op: cy.BinaryExprOp) ?*cy.types.Struct {
+/// The newtype that takes `op` from its field (`with Ops[...]`), when `left_t` is one.
+fn fieldOpOf(left_t: *cy.Type, op: cy.BinaryExprOp) ?*cy.types.Struct {
     if (left_t.kind() != .struct_t) return null;
     const struct_t = left_t.cast(.struct_t);
-    if (!struct_t.borrows(op)) return null;
+    if (!struct_t.takesOp(op)) return null;
     return struct_t;
 }
 
-/// `a op b` of a newtype that borrows `op`: `T{a.0 op b.0}`, and a comparison `a.0 op b.0`. The right operand is of
+/// `a op b` of a newtype that takes `op` from its field: `T{a.0 op b.0}`, and a comparison `a.0 op b.0`. The right operand is of
 /// the newtype, so another newtype or a bare number is an error. The count of a shift is of the field type.
-fn semaBorrowedOp(c: *cy.Chunk, struct_t: *cy.types.Struct, left_n: *ast.Node, left: sema.ExprResult, op: cy.BinaryExprOp,
+fn semaFieldOp(c: *cy.Chunk, struct_t: *cy.types.Struct, left_n: *ast.Node, left: sema.ExprResult, op: cy.BinaryExprOp,
     right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
     const field_t = struct_t.fields()[0].type;
     const left_f = try sema_access.semaField(c, left, left_n, 0, field_t, node);

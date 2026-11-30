@@ -1075,6 +1075,8 @@ pub const Sema = struct {
     ptr_tmpl: *cy.sym.Template,
     ref_tmpl: *cy.sym.Template,
     borrow_tmpl: *cy.sym.Template,
+    /// The marker trait of `with Ops[...]` (`sema_type.resolveOpsImpl`).
+    ops_sym: *cy.Sym,
     ex_borrow_tmpl: *cy.sym.Template,
     table_type: *cy.sym.TypeSym,
     generic_vector_tmpl: *cy.sym.Template,
@@ -1132,6 +1134,7 @@ pub const Sema = struct {
             .ptr_tmpl = undefined,
             .ref_tmpl = undefined,
             .borrow_tmpl = undefined,
+            .ops_sym = undefined,
             .ex_borrow_tmpl = undefined,
             .slice_tmpl = undefined,
             .span_tmpl = undefined,

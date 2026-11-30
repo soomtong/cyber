@@ -1040,9 +1040,9 @@ pub const EmbeddedFieldInfo = struct {
 
 /// TODO: Hash fields for static casting.
 pub const Struct = extern struct {
-    /// Whether the struct takes the operator `op` from its field with `with Borrow[...]`.
-    pub fn borrows(self: *const Struct, op: cy.BinaryExprOp) bool {
-        return self.borrow_ops & (@as(u32, 1) << @as(u5, @intCast(@intFromEnum(op)))) != 0;
+    /// Whether the struct takes the operator `op` from its field with `with Ops[...]`.
+    pub fn takesOp(self: *const Struct, op: cy.BinaryExprOp) bool {
+        return self.field_ops & (@as(u32, 1) << @as(u5, @intCast(@intFromEnum(op)))) != 0;
     }
 
     base: Type = undefined,
@@ -1071,9 +1071,9 @@ pub const Struct = extern struct {
     opaque_t: bool,
     tuple: bool,
 
-    /// `with Borrow[`+`, `<`]`: a bit for each `BinaryExprOp` that the struct takes from the type of its one field.
-    /// The bit of `minus` also gives the unary `-`. See `sema_type.resolveBorrowImpl`.
-    borrow_ops: u32 = 0,
+    /// `with Ops[`+`, `<`]`: a bit for each `BinaryExprOp` that the struct takes from the type of its one field.
+    /// The bit of `minus` also gives the unary `-`. See `sema_type.resolveOpsImpl`.
+    field_ops: u32 = 0,
 
     /// Only relevant for structs/cstructs.
     /// Used to detect circular dependency.

@@ -1,5 +1,5 @@
 type W(int):
-    with Borrow[`+`]
+    with Ops[`+`]
 
 fn (W) `+`(o W) -> W:
     return W{1}
@@ -7,11 +7,11 @@ fn (W) `+`(o W) -> W:
 _ = W{1}
 
 --cytest: error
---CompileError: `W` declares the operator `+` and also borrows it.
+--CompileError: `W` declares the operator `+` and also lists it in `Ops`.
 --
 --@MainPath():2:10:
---    with Borrow[`+`]
---         ^~~~~~~~~~~
+--    with Ops[`+`]
+--         ^~~~~~~~
 --@MainPath():1:1:
 --type W(int):
 --^~~~~~~~~~

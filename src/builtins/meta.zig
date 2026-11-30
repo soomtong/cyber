@@ -716,12 +716,12 @@ fn has_decl(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const res = try c.getResolvedSym(parent, name, ctx.node);
     var has = res != null;
     if (!has) {
-        // An operator that a newtype borrows (`with Borrow[`<`]`) is a declaration of the type too.
+        // An operator that a newtype takes from its field (`with Ops[`<`]`) is a declaration of the type too.
         if (parent.getStaticType()) |type_| {
             if (type_.kind() == .struct_t) {
                 for (0..@intFromEnum(cy.BinaryExprOp.dummy)) |i| {
                     const op: cy.BinaryExprOp = @enumFromInt(i);
-                    if (type_.cast(.struct_t).borrows(op) and std.mem.eql(u8, op.name(), name)) has = true;
+                    if (type_.cast(.struct_t).takesOp(op) and std.mem.eql(u8, op.name(), name)) has = true;
                 }
             }
         }

@@ -1,5 +1,5 @@
 type Mask(byte):
-    with Borrow[`-`]
+    with Ops[`-`]
 
 _ = -Mask{1}
 

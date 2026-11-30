@@ -1,5 +1,5 @@
 type Meters(float):
-    with Borrow[`+`]
+    with Ops[`+`]
 
 _ = Meters{1} * Meters{2}
 

@@ -1125,6 +1125,11 @@ fn Copyable :: @predicate(T type) -> bool:
 #[bind]
 type NoCopy trait
 
+--| `with Ops[`+`, `-`, `<`]` in a newtype gives it the listed operators of the number type it wraps: `a + b` is
+--| `Meters{a.0 + b.0}` and `a < b` is `a.0 < b.0`. Both operands are of the newtype, the count of a shift (`<<`, `>>`)
+--| is of the field type, and `-` also gives the unary `-a`. A type does not implement `Ops` itself.
+type Ops trait
+
 --| A type that gives its own text to `str(x)`, `print`, `%{x}` and `join`, in place of the record form
 --| `Point{x=1, y=2}`. It is declared with `with Display`; a `text()` method alone does not change the text.
 --| The REPL still shows the fields.
@@ -5478,8 +5483,6 @@ fn (&FutureResolver[]) future() -> Future[T]:
 #[bind]
 type Ref[T Any] _
 
---| `&T`. In a type, `with Borrow[`+`, `-`, `<`]` is not this type: it gives a newtype `type Meters(float)` the listed
---| operators of the number type it wraps. `a + b` is `Meters{a.0 + b.0}` and `a < b` is `a.0 < b.0`.
 #[bind]
 type Borrow[T Any] _
 

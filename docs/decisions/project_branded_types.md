@@ -74,7 +74,7 @@ B. 연산자 opt-in 빌림 (중간, spike 필요)
 
 ```cy
 type Meters(v float):
-    with Borrow[`+`, `-`, `<`, `==`]
+    with Ops[`+`, `-`, `<`, `==`]
 ```
 
 `Meters + Meters -> Meters`, `Meters < Meters -> bool`. 빌린 연산자만 열리므로 `Meters * Meters` 같은 뜻 없는 연산은 막힌 채다.
@@ -97,9 +97,9 @@ A를 먼저 하고, 예제에서 반복이 보이면 B를 한다. C는 하지 �
 
 ## 결정 (2026-11-30, 사용자)
 
-A부터 하고 B까지 설계 · 구현한다. `with Borrow` 표기를 받는다. 이어진 질문과 결정:
+A부터 하고 B까지 설계 · 구현한다. 처음에는 `with Borrow` 표기를 받았다가 `with Ops`로 바꿨다(아래). 이어진 질문과 결정:
 
-- "`.v`가 붙는 경우 연산자가 `.v`를 추적할 수 있나?" 필드가 정확히 하나인 타입에만 `Borrow`를 허용하므로 컴파일러는 이름과
+- "`.v`가 붙는 경우 연산자가 `.v`를 추적할 수 있나?" 필드가 정확히 하나인 타입에만 `Ops`를 허용하므로 컴파일러는 이름과
   상관없이 그 필드를 꺼내 바탕 연산자를 적용하고 다시 감싼다. 필드가 둘 이상이면 오류.
 - 이름 없는 필드: `type UserId(int)`를 newtype 문법으로 일반화한다. 필드 하나에 한한다. 둘 이상(`(int, str)`)은 필드 묶음
   `(x, y float)`과 겉모양이 같고 `x.0.1`이 실수 토큰과 부딪쳐(Rust가 겪은 문제) 받지 않는다.
@@ -107,6 +107,10 @@ A부터 하고 B까지 설계 · 구현한다. `with Borrow` 표기를 받는다
   result를 푸는 `.?` · `!`(실패하면 panic)의 뜻이라, 실패하지 않는 newtype 꺼내기에 같은 이름을 쓰면 헷갈린다. 또 감싼 타입의
   메서드를 `use`로 물려받을 때 이름이 부딪칠 수 있다.
 - private: 기존처럼 `-`로 적는다(`type Email(-str)`). 이름 없는 필드를 기본 private으로 두지 않는다.
+- 이름 `Borrow` → `Ops` (사용자 결정): Cyber에서 borrow는 소유권 모델의 말(`&T` · `&&T`, 빌림 검사, 오류 문구)이고 core에
+  `Borrow[T]`(= `&T`)가 이미 있어 `with` 자리만 예외로 읽어야 했다. Nim `{.borrow.}`는 소유권 borrow가 없어 겹치지 않았다.
+  `Ops`는 core의 표지 trait이고(`sema.ops_sym`), 스크립트가 선언한 `Ops` trait은 보통 trait이다. 후보 `Forward` · `Derive` ·
+  `Lift`는 길거나 다른 언어에서 뜻이 달라 고르지 않았다.
 
 ## 구현 (2026-11-30)
 
@@ -123,12 +127,11 @@ B:
 - 출력(`to_print_string` 계열)은 이름이 `0`인 필드를 `UserId{5}`로 찍는다. `dump`는 `0: 5`.
 - 변환: core `Int` · `Raw` · `Float` · `str`의 `@init(x %T)`에 `is_newtype_of(T, Self)` 분기. private 필드는 core가 호출한 모듈을
   모르므로 언제나 오류다(`meta.StructField.private`를 새로 둠). 그 모듈 안에서도 `.0`을 쓴다.
-- `with Borrow[...]`: `Borrow`는 core의 `&T` 템플릿(`borrow_tmpl`)이다. trait이 아니므로 `with` 자리에서 이름이 그 템플릿으로
-  풀리면 연산자 빌림으로 읽는다(`sema_type.resolveBorrowImpl`). 인자는 backquote 연산자(raw string). `Struct.borrow_ops`에
-  `BinaryExprOp` 비트로 남기고 impls 배열에는 넣지 않는다. 필드 검사(`checkBorrowField`: 필드 하나, 수 타입, 같은 연산자 메서드 없음)는
+- `with Ops[...]`: 이름이 core의 `Ops`(`sema.ops_sym`)로 풀리면 연산자 목록으로 읽는다(`sema_type.resolveOpsImpl`). 인자는
+  backquote 연산자(raw string). `Struct.field_ops`에 `BinaryExprOp` 비트로 남기고 impls 배열에는 넣지 않는다. 필드 검사(`checkOpsField`: 필드 하나, 수 타입, 같은 연산자 메서드 없음)는
   필드가 풀린 뒤, 타입을 resolved로 표시한 뒤에 한다(실패해도 필드 · impls가 타입과 함께 풀린다).
-- 낮추기: `sema_expr.semaBinExpr`에서 연산자 메서드를 찾기 전에 `borrowedOp`. 오른쪽은 newtype 타입으로 sema(시프트는 필드 타입),
+- 낮추기: `sema_expr.semaBinExpr`에서 연산자 메서드를 찾기 전에 `fieldOpOf`. 오른쪽은 newtype 타입으로 sema(시프트는 필드 타입),
   필드를 꺼내 기존 `sema_bin_expr2` · `sema_bin_expr3`로 계산하고 산술이면 `.init`으로 감싼다. 단항 `-`는 `semaUnExpr`. 복합 대입
-  `+=`는 이 경로를 탄다. `meta.has_decl(T, '<')`이 빌린 연산자를 참으로 보아 core의 `sort()` · `max_by_key` 검사가 통과한다.
+  `+=`는 이 경로를 탄다. `meta.has_decl(T, '<')`이 `Ops`의 연산자를 참으로 보아 core의 `sort()` · `max_by_key` 검사가 통과한다.
 - 수가 아닌 필드(`str`의 `+` · `<`)는 받지 않는다. 받으려면 관리형 값의 소유(복사 · 이동)를 낮추기에서 다뤄야 한다. 필요해지면 연다.
 

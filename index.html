@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.4-dev 109-674cc3d</div>
+    <div class="sub-title">v0.5.5-dev 141-d2d1028</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -4567,32 +4567,74 @@ free(s.ptr)
 <p>An <code>error</code> value holds only its name, and it does not carry a payload. To return details with a failure, return a struct or a choice type that describes it, or fill a value that the caller passes in, as the standard modules do with a <code>Diag</code> (<code>json.parse(s, &&diag)</code>).</p>
 <a href="#error-handling">^topic</a>
 <h3 id="error-set-type"><code>error</code> set type. <a href="#error-set-type">#</a></h3>
-<p>An error set type is an exhaustive type of possible error values: <em>Planned Feature</em></p>
-<pre><code class="language-cy">type MyError error:
-    case Boom
-    case BadArgument
-    case NameTooLong
+<p>An error set type lists the error names that a value can have. It is declared with <code>case</code> lines, like an enum:</p>
+<pre><code class="language-cy">type FsError error:
+    case NotFound
+    case PermissionDenied
 
-err := MyError.NameTooLong
+err := FsError.NotFound
+print(err == error.NotFound)    --> true
 </code></pre>
+<p>A set is only a list of names, not a new namespace: <code>FsError.NotFound</code> is the value <code>error.NotFound</code>, and two sets can have the same name. A value of a set is an <code>error</code> at runtime, so it prints, compares and sends like one. A set needs at least one name, a name can not be listed twice, and a case has no payload.</p>
+<p><code>||</code> combines two sets into a set that has the names of both. A name that is in both counts once, and sets with the same names are the same type, in any order. A union is named with a type alias:</p>
+<pre><code class="language-cy">type ParseError error:
+    case Syntax
+    case NotFound
+
+type LoadError = FsError || ParseError
+</code></pre>
+<p>Both operands of <code>||</code> must be error sets: <code>FsError || int</code> and <code>FsError || error</code> are compile errors. A union prints as the first alias that names it (<code>LoadError</code>), and as its sets when no alias does (<code>FsError || ParseError</code>). A set of another module prints with the module (<code>json.Error</code>).</p>
+<p>A value converts implicitly to a set that has all of its names, to <code>error</code>, and to an option of those (<code>?error</code>):</p>
+<pre><code class="language-cy">var wide LoadError = FsError.NotFound
+var any error = wide
+</code></pre>
+<p>The other way is a compile error: an <code>error</code> can hold any name, so <code>var e FsError = any</code> says to pick a name of <code>FsError</code> with a <code>switch</code> instead. Where a set is expected, <code>error.X</code> must be one of its names, so <code>var e FsError = error.Syntax</code> is a compile error that lists the names of <code>FsError</code>.</p>
+<p>A comparison with a name that is not in the set of the value is a compile error, since it would always be false, with the name on either side. Two values of different sets, or a set and <code>error</code>, are compared as the wider of the two types, and so are two results of the same payload type. The branches of an <code>if</code> expression take the wider type the same way. This catches a typo in the name of an error:</p>
+<pre><code class="language-cy">_ = read(path) !else |err|:
+    if err == error.NotFoud:    -- CompileError: `error.NotFoud` is not in the error set `FsError`, ...
+        ...
+</code></pre>
+<p>A <code>switch</code> on a value of a set checks its cases against the set. A <code>case</code> with a name that is not in the set, or with a value that is not an error, is a compile error. A <code>switch</code> that names every case does not need an <code>else</code>, and one that misses a name and has no <code>else</code> is a compile error that lists the missing names:</p>
+<pre><code class="language-cy">fn describe(err FsError) -> str:
+    switch err:
+        case error.NotFound:
+            return 'missing'
+        case FsError.PermissionDenied:
+            return 'denied'
+</code></pre>
+<p>An <code>else</code> after every name is a compile error, like for an enum.</p>
+<p>Generic code sees a value of a set as an <code>error</code>: a <code>%T</code> parameter that takes one is bound to <code>error</code>.</p>
 <a href="#error-handling">^topic</a>
 <h3 id="os-errors">OS errors. <a href="#os-errors">#</a></h3>
-<p>A failed OS call in <code>os</code> returns one of a fixed set of error names, the same on every platform:</p>
+<p>A failed OS call in <code>os</code> returns one of a fixed set of error names, the same on every platform. They are the <a href="#error-set-type" title="">error set</a> <code>os.Error</code>, and the functions of <code>os</code> that call the OS return <code>os.Error!T</code> (<code>os.open_file</code>, <code>os.cwd</code>, <code>File.read_all</code>, ...):</p>
 <table><thead><tr><th>Error</th><th>Cause (POSIX / Windows)</th></tr></thead><tbody><tr><td><code>NotFound</code></td><td><code>ENOENT</code> / <code>ERROR_FILE_NOT_FOUND</code>, <code>ERROR_PATH_NOT_FOUND</code></td></tr><tr><td><code>PermissionDenied</code></td><td><code>EPERM</code>, <code>EACCES</code> / <code>ERROR_ACCESS_DENIED</code>, <code>ERROR_SHARING_VIOLATION</code></td></tr><tr><td><code>AlreadyExists</code></td><td><code>EEXIST</code> / <code>ERROR_ALREADY_EXISTS</code>, <code>ERROR_FILE_EXISTS</code></td></tr><tr><td><code>NotADirectory</code>, <code>IsADirectory</code>, <code>DirectoryNotEmpty</code></td><td><code>ENOTDIR</code>, <code>EISDIR</code>, <code>ENOTEMPTY</code> / <code>ERROR_DIRECTORY</code>, <code>ERROR_DIR_NOT_EMPTY</code></td></tr><tr><td><code>NoSpace</code>, <code>ReadOnly</code>, <code>NameTooLong</code>, <code>TooManyOpenFiles</code>, <code>Busy</code>, <code>CrossesDevices</code></td><td><code>ENOSPC</code>, <code>EROFS</code>, <code>ENAMETOOLONG</code>, <code>EMFILE</code>, <code>EBUSY</code>, <code>EXDEV</code> and the Windows codes of the same causes</td></tr><tr><td><code>Interrupted</code>, <code>WouldBlock</code>, <code>TimedOut</code>, <code>BrokenPipe</code>, <code>ConnectionRefused</code></td><td><code>EINTR</code>, <code>EAGAIN</code>, <code>ETIMEDOUT</code>, <code>EPIPE</code>, <code>ECONNREFUSED</code></td></tr><tr><td><code>OutOfMemory</code>, <code>InvalidArgument</code>, <code>Unsupported</code></td><td><code>ENOMEM</code>, <code>EINVAL</code>, <code>EBADF</code>, <code>ENOSYS</code>, ...</td></tr><tr><td><code>Unknown</code></td><td>any other code</td></tr></tbody></table><pre><code class="language-cy">use os
 
-fn load_config() -> !str:
-    data := os.read_file('config.txt') !else |err|:
+fn load_config() -> os.Error!str:
+    data := os.read_file_bytes('config.txt') !else |err|:
         if err == error.NotFound:
             return ''
         return err
-    return data
+    return str(data)
 </code></pre>
-<p><code>os.last_os_error()</code> gives the code of the last failed OS call (<code>errno</code>, or <code>GetLastError</code> on Windows). <code>os.from_errno(code)</code> and <code>os.from_win32_error(code)</code> convert a code to its name, for example after a call through the C FFI. A code without a name, or one outside the range of the C type (<code>int</code>, <code>DWORD</code>), is <code>error.Unknown</code>.</p>
+<p>Since the set is closed, a comparison with a name that <code>os</code> does not return (<code>err == error.FileNotFound</code>) is a compile error, and a <code>switch</code> over the names of <code>os.Error</code> needs no <code>else</code>. A function that returns <code>os.Error!T</code> passes on the errors of the calls with <code>!</code>. <code>os.read_file</code> returns <code>(Utf8Error || os.Error)!str</code>: the contents that are not valid UTF-8 are <code>error.Unicode</code>.</p>
+<p><code>os.last_os_error()</code> gives the code of the last failed OS call (<code>errno</code>, or <code>GetLastError</code> on Windows). <code>os.from_errno(code)</code> and <code>os.from_win32_error(code)</code> convert a code to its name, for example after a call through the C FFI. A code without a name, or one outside the range of the C type (<code>int</code>, <code>DWORD</code>), is <code>error.Unknown</code>. They return an <code>os.Error</code> value, as <code>os.last_error()</code> does, so a function that returns <code>os.Error!T</code> can return it as it is.</p>
+<p><code>File.read(buf [&]byte)</code> and <code>File.write(buf [&]byte)</code> implement <code>io.Reader</code> and <code>io.Writer</code>, whose results are the open <code>!int</code>, so they return <code>!int</code> too. The other <code>File</code> methods return <code>os.Error!T</code>.</p>
 <a href="#error-handling">^topic</a>
 <h2 id="results">Results. <a href="#results">#</a></h2>
 <p>A result value forces the call site to unwrap it in order to use the payload.</p>
 <p>A result type is a choice type that holds either an <code>error</code> or a payload.
-It is denoted as <code>!T</code> where <code>T</code> is the payload type.</p>
+It is denoted as <code>!T</code> where <code>T</code> is the payload type. <code>!T</code> is open: its error can have any name.</p>
+<p><code>E!T</code> is a closed result: its error is one of the names of the <a href="#error-set-type" title="">error set</a> <code>E</code>. <code>E</code> must be an error set or <code>error</code>: <code>Result[int, str]</code> is a compile error. It has the same layout as <code>!T</code>, and the set is checked by the compiler only. A union of sets in a result type is written in parentheses, since <code>A || B!T</code> would read as <code>A || (B!T)</code>; <code>A || B!T</code> is a compile error that says so:</p>
+<pre><code class="language-cy">fn read(path str) -> FsError!str:
+    if path.len() == 0:
+        return error.NotFound    -- `NotFound` must be a name of `FsError`.
+    if path.starts_with('/root'):
+        return FsError.PermissionDenied
+    return load_text(path)
+
+fn load(path str) -> (FsError || ParseError)!Config:
+    ...
+</code></pre>
 <p>It can be constructed by inferring an error or a payload value:</p>
 <pre><code class="language-cy">var res !str = error.Failed
 
@@ -4610,6 +4652,10 @@ res = 'abcxyz'
     if name.len() > 64:
         return error.NameTooLong
 </code></pre>
+<p>A closed result converts implicitly to a result with a larger set or to the open <code>!T</code> of the same payload type: <code>FsError!str</code> to <code>LoadError!str</code> or <code>!str</code>. An open <code>!T</code> does not convert to <code>E!T</code>, and neither does an <code>error</code> or a set with a name that is not in <code>E</code>. <code>return err</code> in a function that returns <code>E!T</code> needs <code>err</code> to be of <code>E</code> or of a set inside it.</p>
+<p>A value of <code>error</code> or of an error set is always the error case of a result, also when the payload type is an error set: in <code>fn f() -> ParseError!FsError</code>, <code>return FsError.NotFound</code> is a compile error, and an error that <code>!</code> or <code>return err</code> passes on is never a payload. To return an error value as data, return a struct that holds it.</p>
+<p>Only the declared return type gives a function its set: the set is not inferred from the body. The type of a function value or a trait method includes the set, and it must match exactly: a <code>fn(str) -> FsError!str</code> is not a <code>fn(str) -> !str</code>. An expression lambda without a declared return type returns an open <code>!U</code>, also when its body is a closed result. For a parameter of a closed function type (<code>f fn(int) -> A!%U</code>), declare the lambda's return type: <code>fn(x int) -> A!int => g(x)</code>.</p>
+<p>A parameter type <code>E!%T</code> (also <code>?E!%T</code> and <code>(A || B)!%T</code>) infers <code>T</code> from the payload of a result argument, which must convert to <code>E!T</code>. Inside a type argument (<code>Box[E!%T]</code>) it is not read: infer <code>T</code> from another parameter.</p>
 <a href="#error-handling">^topic</a>
 <h3 id="unwrap-or-rethrow">Unwrap or rethrow. <a href="#unwrap-or-rethrow">#</a></h3>
 <p>The <code>!</code> postfix operator unwraps a result's payload or rethrows the error:</p>
@@ -4620,6 +4666,11 @@ res = 'abcxyz'
 <pre><code class="language-cy">fn content_length(path str) -> !int:
     data := os.read_file(path)!
     return data.len()
+</code></pre>
+<p>In a function that returns a closed <code>E!T</code>, the errors of the unwrapped result must be in <code>E</code>. A result of another set with names that <code>E</code> does not have, or an open <code>!T</code>, is a compile error that names the missing names. Handle them in place with <code>!else</code> or <code>try</code>, add them to <code>E</code>, or declare the function <code>-> !T</code>:</p>
+<pre><code class="language-cy">fn load(path str) -> LoadError!int:
+    data := read(path)!          -- FsError is in LoadError.
+    return parse(data)!          -- ParseError is in LoadError.
 </code></pre>
 <p>In a function that returns another type, <code>!</code> is a compile error that names the return type and the two fixes: declare it <code>-> !T</code>, or handle the error in place with <code>!else</code> or a <code>try</code> block.</p>
 <p><code>.!</code> unwraps a choice case (<code>s.!line</code>), not an option or a result. <code>x.!</code> with no case name is a parse error that names <code>.?</code> for an option and <code>f()!</code> for a result.</p>
@@ -4637,6 +4688,7 @@ res = 'abcxyz'
 <pre><code class="language-cy">res := do_something() !else |err|:
     panic('Failed with %{err}')
 </code></pre>
+<p>The capture has the error type of the result: the set <code>E</code> of an <code>E!T</code>, or <code>error</code> of an open <code>!T</code>.</p>
 <p>Like <code>?else</code>, one <code>return</code>, <code>break</code> or <code>continue</code> can follow on the same line without <code>:</code>:</p>
 <pre><code class="language-cy">n := int.parse(s) !else return 0
 data := os.read_file(path) !else |err| return err
@@ -4665,7 +4717,7 @@ else |err|:
     print('Failed with %{err}.')
 </code></pre>
 <p>Only the <code>!</code> operator in the body is redirected. <code>!else</code>, <code>return error.X</code>, a <code>Result</code> value that is not unwrapped, and panics keep their meaning. Since errors are values, nothing is thrown at runtime: the compiler lowers the block to a branch on each <code>!</code>.</p>
-<p>The capture <code>|err|</code> is optional and has the type <code>error</code>. When the body reaches its end, the <code>else</code> block is skipped. Both paths continue after the <code>try</code> statement, so unlike an <code>!else</code> block, the <code>else</code> block does not have to end with <code>return</code> or <code>panic</code>:</p>
+<p>The capture <code>|err|</code> is optional. Its type is the union of the error sets of the <code>!</code>s in the body, or <code>error</code> when one of them unwraps an open <code>!T</code>. When the body reaches its end, the <code>else</code> block is skipped. Both paths continue after the <code>try</code> statement, so unlike an <code>!else</code> block, the <code>else</code> block does not have to end with <code>return</code> or <code>panic</code>:</p>
 <pre><code class="language-cy">var count int = 0
 try:
     count += parse(a)!
@@ -5707,7 +5759,7 @@ while os.input('> ')! |cmd|:
         break
     print('you typed `%{cmd}`')
 </code></pre>
-<p><code>os.stdin_lines()</code> gives the lines for a <code>for</code> loop, whose <code>else |err|:</code> block handles an error. <code>os.read_stdin()</code> returns the rest of the input as one string:</p>
+<p><code>os.stdin_lines()</code> gives the lines for a <code>for</code> loop, whose <code>else |err|:</code> block handles an error. <code>os.read_stdin()</code> returns the rest of the input as one string. The reads of stdin return <code>os.Error</code> (<code>os.Error!?str</code> for a line):</p>
 <pre><code class="language-cy">-- cat names.txt | cyber upper.cy
 for os.stdin_lines() |line|:
     print(line.upper())
@@ -5739,8 +5791,9 @@ if res.code != 0:
 os.cmd({'make'}).stdout_file('build.log').stderr_append('errors.log').timeout_ms(60000).run()!
 </code></pre>
 <p>There is no shell. An argument reaches the program as it is, with its spaces, quotes and <code>$</code>, so a file name or other text from outside can not turn into more arguments or another command. The list of arguments is built like any list: <code>os.cmd([]str{'grep', '-n', pattern} + files)</code>.</p>
-<table><thead><tr><th>Method</th><th>Starts the command and</th></tr></thead><tbody><tr><td><code>run() -> !void</code></td><td>waits for it. stdin, stdout and stderr are those of this process.</td></tr><tr><td><code>read() -> !str</code></td><td>returns the stdout of the last program. stderr is that of this process.</td></tr><tr><td><code>run_status() -> !ExecResult</code></td><td>returns the stdout of the last program, the stderr of all programs and the exit code (<code>out</code>, <code>err</code>, <code>code</code>).</td></tr></tbody></table><p><code>run</code> and <code>read</code> return <code>error.ExitStatus</code> when a program ends with an exit code other than 0 or is stopped by a signal. With <code>run_status</code> that is not an error: <code>code</code> is 0 when every program succeeded, otherwise the code of the last program that failed (128 plus the signal number for a signal). A pipeline fails when any of its programs fails. A program that is stopped because the next one closed its input, like <code>yes</code> in front of <code>head -1</code>, succeeded.</p>
+<table><thead><tr><th>Method</th><th>Starts the command and</th></tr></thead><tbody><tr><td><code>run() -> RunError!void</code></td><td>waits for it. stdin, stdout and stderr are those of this process.</td></tr><tr><td><code>read() -> RunError!str</code></td><td>returns the stdout of the last program. stderr is that of this process.</td></tr><tr><td><code>run_status() -> CmdError!ExecResult</code></td><td>returns the stdout of the last program, the stderr of all programs and the exit code (<code>out</code>, <code>err</code>, <code>code</code>).</td></tr></tbody></table><p><code>run</code> and <code>read</code> return <code>error.ExitStatus</code> when a program ends with an exit code other than 0 or is stopped by a signal. With <code>run_status</code> that is not an error: <code>code</code> is 0 when every program succeeded, otherwise the code of the last program that failed (128 plus the signal number for a signal). A pipeline fails when any of its programs fails. A program that is stopped because the next one closed its input, like <code>yes</code> in front of <code>head -1</code>, succeeded.</p>
 <p>A program that can not be started is an <a href="#os-errors" title="">OS error</a> from all three: <code>error.NotFound</code> for a missing program or working directory, <code>error.PermissionDenied</code>, and <code>error.InvalidArgument</code> for an empty list of arguments. Captured output is limited to 10 MiB for stdout and for stderr: more is <code>error.TooBig</code> and the programs are stopped. A pipeline has at most 16 programs.</p>
+<p>The errors are error sets of <code>os</code>. <code>os.CmdError</code> is <code>os.Error || os.OutputError</code>: the <a href="#os-errors" title="">OS errors</a> and <code>TooBig</code>. <code>os.RunError</code> is <code>os.CmdError || os.ExitError</code> and adds <code>ExitStatus</code>, for the methods that check the exit code (<code>run</code>, <code>read</code>, <code>Process.wait</code>). The other methods, <code>start</code> and <code>detach</code> among them, return <code>os.CmdError</code>. Here <code>TimedOut</code> is the time limit of <code>timeout_ms</code> and <code>Interrupted</code> a stop that the thread does not take.</p>
 <p><code>dir(path)</code> and <code>env(name, value)</code> apply to the programs that the command has when they are called, so <code>a.dir('x').pipe(b)</code> runs only <code>a</code> in <code>x</code>. In <code>a.pipe(b)</code> the input is that of <code>a</code>: text that <code>stdin</code> gave to <code>b</code> is not used. A program gets the environment of this process as it is when the command runs, with the variables of <code>env</code> on top. <code>stdin(text)</code> gives the first program its input. Without it, <code>read</code> and <code>run_status</code> give an empty input.</p>
 <table><thead><tr><th>Method</th><th>Sends</th></tr></thead><tbody><tr><td><code>stdin_file(path)</code></td><td>the file to the stdin of the first program, in place of the text of <code>stdin</code>.</td></tr><tr><td><code>stdout_file(path)</code>, <code>stdout_append(path)</code></td><td>the stdout of the last program to the file, which is emptied or added to.</td></tr><tr><td><code>stderr_file(path)</code>, <code>stderr_append(path)</code></td><td>the stderr of the programs that the command has so far to the file.</td></tr><tr><td><code>stderr_to_stdout()</code></td><td>the stderr of the programs that the command has so far where their stdout goes, like <code>2>&1</code>: into the pipe to the next program, into what <code>read</code> or <code>start</code> reads, into the file of <code>stdout_file</code>, or to the stdout of this process.</td></tr></tbody></table><p>The files are opened when the command runs, before any program starts. A relative path is relative to the working directory of this process, not to that of <code>dir</code>. A file that can not be opened is an OS error like a program that can not be started. In <code>a.pipe(b)</code> the stdout is that of <code>b</code>. A stream that goes to a file is not in the result of <code>run_status</code>, and <code>read</code> of a command whose stdout goes to a file is <code>error.InvalidArgument</code>. Programs that send stderr to the same file write to it together.</p>
 <p><code>timeout_ms(ms)</code> stops the programs (<code>SIGKILL</code>, <code>TerminateProcess</code>) when the command has run for <code>ms</code> milliseconds, and <code>run</code>, <code>read</code> and <code>run_status</code> return <code>error.TimedOut</code>. The programs that a program started itself are not stopped. In <code>a.pipe(b)</code> the limit is the shorter one. A limit that is not over 0 is <code>error.InvalidArgument</code>. When the host of an embedded VM asks it to stop (<code>cl_vm_interrupt</code>), a running command stops its programs too.</p>
@@ -5752,8 +5805,8 @@ while p.read_line()! |line|:
 p.kill()
 code := p.wait_code()!
 </code></pre>
-<table><thead><tr><th>Method</th><th></th></tr></thead><tbody><tr><td><code>read_line() -> !?str</code></td><td>returns the next line without its line break (<code>\n</code> or <code>\r\n</code>), or <code>none</code> at the end of the output.</td></tr><tr><td><code>read_all() -> !str</code></td><td>returns the rest of the output.</td></tr><tr><td><code>lines() -> ProcessLines</code></td><td>the lines for <code>for p.lines() \|line\|: ... else \|err\|: ...</code>.</td></tr><tr><td><code>wait() -> !void</code></td><td>waits for the end, with the errors of <code>run</code>. Output that was not read is dropped.</td></tr><tr><td><code>wait_code() -> !int</code></td><td>waits for the end and returns the exit code, like <code>code</code> of <code>run_status</code>.</td></tr><tr><td><code>kill()</code></td><td>stops the programs that still run. <code>wait</code> then returns <code>error.ExitStatus</code>.</td></tr><tr><td><code>pid() -> int</code></td><td>the process id of the last program.</td></tr></tbody></table><p>stderr is that of this process, and without <code>stdin</code> or <code>stdin_file</code> the first program reads an empty input. The time limit counts from <code>start</code>: once it passes, <code>read_line</code> and <code>wait</code> return <code>error.TimedOut</code>. A command whose stdout goes to a file can not be started this way (<code>error.InvalidArgument</code>). A <code>Process</code> is not copied. When it goes away before the command ended, its programs are stopped, also when the eval ends with a panic or an interrupt. A thread that keeps running after the host asked the VM to stop, such as a <code>@deinit</code> that runs to its end, gets <code>error.Interrupted</code> from a command whose programs were stopped. <code>lines()</code> gives the lines for a <code>for</code> loop, whose <code>else |err|:</code> block handles an error such as <code>error.TimedOut</code>.</p>
-<p><code>detach() -> !int</code> starts the command and returns without waiting, for a program that keeps running on its own such as a server. It returns the process id of the last program. stdin is empty unless <code>stdin</code> or <code>stdin_file</code> gives one, and stdout and stderr are dropped unless they go to a file. The programs are not stopped when the eval or the VM ends, nor by <code>cl_vm_interrupt</code>. On POSIX they are in a process group of their own, so a Ctrl-C at the terminal does not reach them. A time limit with <code>detach</code> is <code>error.InvalidArgument</code>.</p>
+<table><thead><tr><th>Method</th><th></th></tr></thead><tbody><tr><td><code>read_line() -> CmdError!?str</code></td><td>returns the next line without its line break (<code>\n</code> or <code>\r\n</code>), or <code>none</code> at the end of the output.</td></tr><tr><td><code>read_all() -> CmdError!str</code></td><td>returns the rest of the output.</td></tr><tr><td><code>lines() -> ProcessLines</code></td><td>the lines for <code>for p.lines() \|line\|: ... else \|err\|: ...</code>.</td></tr><tr><td><code>wait() -> RunError!void</code></td><td>waits for the end, with the errors of <code>run</code>. Output that was not read is dropped.</td></tr><tr><td><code>wait_code() -> CmdError!int</code></td><td>waits for the end and returns the exit code, like <code>code</code> of <code>run_status</code>.</td></tr><tr><td><code>kill()</code></td><td>stops the programs that still run. <code>wait</code> then returns <code>error.ExitStatus</code>.</td></tr><tr><td><code>pid() -> int</code></td><td>the process id of the last program.</td></tr></tbody></table><p>stderr is that of this process, and without <code>stdin</code> or <code>stdin_file</code> the first program reads an empty input. The time limit counts from <code>start</code>: once it passes, <code>read_line</code> and <code>wait</code> return <code>error.TimedOut</code>. A command whose stdout goes to a file can not be started this way (<code>error.InvalidArgument</code>). A <code>Process</code> is not copied. When it goes away before the command ended, its programs are stopped, also when the eval ends with a panic or an interrupt. A thread that keeps running after the host asked the VM to stop, such as a <code>@deinit</code> that runs to its end, gets <code>error.Interrupted</code> from a command whose programs were stopped. <code>lines()</code> gives the lines for a <code>for</code> loop, whose <code>else |err|:</code> block handles an error such as <code>error.TimedOut</code>.</p>
+<p><code>detach() -> CmdError!int</code> starts the command and returns without waiting, for a program that keeps running on its own such as a server. It returns the process id of the last program. stdin is empty unless <code>stdin</code> or <code>stdin_file</code> gives one, and stdout and stderr are dropped unless they go to a file. The programs are not stopped when the eval or the VM ends, nor by <code>cl_vm_interrupt</code>. On POSIX they are in a process group of their own, so a Ctrl-C at the terminal does not reach them. A time limit with <code>detach</code> is <code>error.InvalidArgument</code>.</p>
 <pre><code class="language-cy">pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log').stderr_to_stdout().detach()!
 </code></pre>
 <p>The older <code>os.exec(args)</code> runs one program and returns its <code>ExecResult</code>, like <code>os.cmd(args).run_status()</code>. It panics when the program can not be started.</p>
@@ -5788,7 +5841,7 @@ print(x[1].number_text().?)         --> 1.5
 <li>Write: <code>json.stringify(v)</code> is compact and <code>json.stringify(v, 2)</code> puts each element on its own line. NaN and infinities become <code>null</code>. A float uses the shortest digits that read back as the same value, without a trailing <code>.0</code>, and an exponent below <code>1e-6</code> or from <code>1e21</code> (<code>1e+21</code>).</li>
 <li>Convert: <code>json.encode(x)</code> and <code>json.from(x)</code> take a Cyber value: numbers, <code>bool</code>, <code>str</code>, slices, structs (fields in order), optionals (<code>none</code> is <code>null</code>), enums (the case name), choices (<code>{"case": payload}</code>) and <code>Map</code> with <code>str</code> keys (sorted). An <code>r64</code> from 2^63, which does not fit <code>int</code>, becomes a <code>number</code> with its unsigned digits (<code>18446744073709551615</code>). Pass a borrow for a value that can not be copied: <code>json.encode(&map)</code>.</li>
 </ul>
-<p><code>json.to(T, v)</code> converts a <code>Value</code> back to a Cyber type, and <code>json.decode(T, src)</code> parses and converts in one step. It takes the same types as <code>from</code>, except <code>Array</code> and fixed size arrays. A struct field must be present unless it has a default value (<code>port int = 8080</code>, a missing member takes it) or is an optional (a missing member is <code>none</code>), and members that are not fields are ignored. An integer type takes a whole float such as <code>3e2</code>, a float type takes an integer, and <code>str</code> takes any number as its text, so a large ID can be read whole whatever its size. On failure it returns <code>error.Type</code> (another kind of value or an unknown case name), <code>error.MissingField</code> or <code>error.Overflow</code> (a number out of the type's range, such as <code>1e39</code> for <code>f32</code>; a number too small for <code>f32</code> becomes 0), and a <code>json.Diag</code> tells where through <code>path</code>:</p>
+<p><code>json.to(T, v)</code> converts a <code>Value</code> back to a Cyber type, and <code>json.decode(T, src)</code> parses and converts in one step. It takes the same types as <code>from</code>, except <code>Array</code> and fixed size arrays. A struct field must be present unless it has a default value (<code>port int = 8080</code>, a missing member takes it) or is an optional (a missing member is <code>none</code>), and members that are not fields are ignored. An integer type takes a whole float such as <code>3e2</code>, a float type takes an integer, and <code>str</code> takes any number as its text, so a large ID can be read whole whatever its size. On failure <code>to</code> returns a name of <code>json.ConvertError</code>: <code>error.Type</code> (another kind of value or an unknown case name), <code>error.MissingField</code> or <code>error.Overflow</code> (a number out of the type's range, such as <code>1e39</code> for <code>f32</code>; a number too small for <code>f32</code> becomes 0), and a <code>json.Diag</code> tells where through <code>path</code>. <code>decode</code> returns <code>json.Error</code>, the names of both <code>json.ParseError</code> and <code>json.ConvertError</code>:</p>
 <pre><code class="language-cy">type User:
     id    int
     name  str
@@ -5804,7 +5857,7 @@ else |err|:
     print('%{err} %{diag.path}: %{diag.msg}')
 --> error.Type $[0].name: Expected a string, found number.
 </code></pre>
-<p>Parsing returns <code>error.Syntax</code> for malformed text and <code>error.Unicode</code> for text that is not UTF-8. Arrays and objects can nest 256 levels. A <code>json.Diag</code> passed to <code>parse</code> tells where and why parsing failed:</p>
+<p>Parsing returns <code>json.ParseError</code>: <code>error.Syntax</code> for malformed text and <code>error.Unicode</code> for text that is not UTF-8. Arrays and objects can nest 256 levels. A <code>json.Diag</code> passed to <code>parse</code> tells where and why parsing failed:</p>
 <pre><code class="language-cy">var diag json.Diag = {}
 try:
     v := json.parse('{"a": tru}', &&diag)!
@@ -5813,8 +5866,31 @@ else |err|:
     print('%{err} at %{diag.line}:%{diag.col}: %{diag.msg}')
 --> error.Syntax at 1:7: Expected a value, found `t`.
 </code></pre>
-<p><code>toon.encode(v)</code> follows the spec's forms: <code>key: value</code>, nested objects by indentation, inline primitive arrays (<code>tags[2]: a,b</code>), a table for an array of uniform objects (<code>users[2]{id,name}:</code>), a keyed table for an object whose values are uniform objects (<code>env[2:]{region}:</code>), and <code>- </code> items otherwise. <code>toon.EncodeOptions</code> sets <code>indent</code> (2) and <code>delim</code> (<code>.comma</code>, <code>.tab</code> or <code>.pipe</code>). It returns <code>error.Unicode</code> for a string that is not UTF-8.</p>
-<p><code>toon.decode(src)</code> checks declared lengths, table widths, indentation and duplicate keys. <code>toon.DecodeOptions{strict=false}</code> applies the spec's non-strict recoveries. Errors are <code>error.Syntax</code> with a <code>json.Diag</code> (line and column). <code>indent</code> in <code>toon.EncodeOptions</code> and <code>toon.DecodeOptions</code> must be at least 1: below that <code>encode</code> and <code>decode</code> return <code>error.Range</code>. An unquoted token that matches the JSON number grammar is a number, others are strings (<code>05</code> stays <code>"05"</code>); numbers decode as <code>json.parse</code> reads them, and <code>toon.DecodeOptions{exact=true}</code> keeps them as text like <code>json.ParseOptions</code>. A <code>number</code> encodes in the canonical form of <code>json.fmt_number</code>. <code>toon.from_json(src)</code> and <code>toon.to_json(src)</code> convert text directly. The implementation passes the spec's 564 conformance fixtures (<code>src/test/assets/toon-spec</code>).</p>
+<p>The <a href="#error-set-type" title="">error sets</a> are closed, so a <code>switch</code> over them needs no <code>else</code> and a function that declares a set can pass them on with <code>!</code>:</p>
+<pre><code class="language-cy">type LoadError = json.Error || ConfigError
+
+type ConfigError error:
+    case BadPort
+
+fn port(src str) -> LoadError!int:
+    p := json.decode(int, src)!
+    if p < 1 or p > 65535:
+        return error.BadPort
+    return p
+
+fn check(src str) -> str:
+    _ = json.parse(src) !else |err|:
+        switch err:
+            case error.Syntax: return 'not JSON'
+            case error.Unicode: return 'not UTF-8'
+    return 'ok'
+
+print(port('8080')!)        --> 8080
+print(port('0').unwrap_error()) --> error.BadPort
+print(check('[1,'))         --> not JSON
+</code></pre>
+<p><code>toon.encode(v)</code> follows the spec's forms: <code>key: value</code>, nested objects by indentation, inline primitive arrays (<code>tags[2]: a,b</code>), a table for an array of uniform objects (<code>users[2]{id,name}:</code>), a keyed table for an object whose values are uniform objects (<code>env[2:]{region}:</code>), and <code>- </code> items otherwise. <code>toon.EncodeOptions</code> sets <code>indent</code> (2) and <code>delim</code> (<code>.comma</code>, <code>.tab</code> or <code>.pipe</code>). It returns <code>toon.EncodeError</code>: <code>error.Unicode</code> for a string that is not UTF-8 and <code>error.Range</code> for an <code>indent</code> below 1.</p>
+<p><code>toon.decode(src)</code> checks declared lengths, table widths, indentation and duplicate keys. <code>toon.DecodeOptions{strict=false}</code> applies the spec's non-strict recoveries. It returns <code>toon.Error</code>: <code>error.Syntax</code> with a <code>json.Diag</code> (line and column), <code>error.Unicode</code> for text that is not UTF-8, and <code>error.Range</code> when <code>indent</code> in <code>toon.DecodeOptions</code> is below 1. <code>toon.from_json</code> and <code>toon.to_json</code> return <code>toon.Error</code> too, so the names match those of <code>json.parse</code>. An unquoted token that matches the JSON number grammar is a number, others are strings (<code>05</code> stays <code>"05"</code>); numbers decode as <code>json.parse</code> reads them, and <code>toon.DecodeOptions{exact=true}</code> keeps them as text like <code>json.ParseOptions</code>. A <code>number</code> encodes in the canonical form of <code>json.fmt_number</code>. <code>toon.from_json(src)</code> and <code>toon.to_json(src)</code> convert text directly. The implementation passes the spec's 564 conformance fixtures (<code>src/test/assets/toon-spec</code>).</p>
 <a href="#modules">^topic</a>
 <h3 id="regular-expressions">Regular expressions. <a href="#regular-expressions">#</a></h3>
 <p>The <code>regex</code> module searches text with regular expressions. Matching never backtracks: a search takes time linear in the length of the input, whatever the pattern. The syntax is a subset of the Rust <code>regex</code> crate's, which is the default syntax of <a href="https://github.com/BurntSushi/ripgrep" title="">ripgrep</a>. A pattern that compiles here matches what it matches there:</p>
@@ -5857,6 +5933,16 @@ else |err|:
 --> error.Syntax at 8: Backreferences (`\1`) and octal escapes are not supported: matching never backtracks. Capture both parts and compare them in code. A character by number is `\x41` or `\x{1F600}`.
 </code></pre>
 <p>A counted repetition is expanded, so <code>\w{100}</code> is 100 steps of the program. A program over <code>regex.MaxInsts</code> (32768) instructions is <code>error.TooBig</code>, and groups, classes and repetitions nest at most <code>regex.MaxDepth</code> (250) deep. The number of instructions times the capture slots (two per group, counting group 0) must not be over <code>regex.MaxSlotTable</code> (1048576), or <code>compile</code> returns <code>error.TooBig</code>, so a search with captures takes at most 16 MiB. Write <code>(?:...)</code> for a group that needs no capture. One search takes at most the size of the program times the length of the input. A compiled <code>Regex</code> does not change: compile once and use it for every search.</p>
+<p><code>regex.compile</code> returns <code>regex.Error!Regex</code>: the error set <code>regex.Error</code> has <code>Syntax</code> and <code>TooBig</code>, and a search does not fail. A <code>switch</code> on the error needs no <code>else</code> when it handles both, and comparing it with a name that is not in the set is a compile error. A function that compiles a pattern can declare the set and propagate with <code>!</code>:</p>
+<pre><code class="language-cy">type KvError = regex.Error || ParseIntError
+
+fn kv_sum(s str) -> KvError!int:
+    re := regex.compile(`(\w+)=(\d+)`)!
+    sum := 0
+    for re.captures_all(s) |c|:
+        sum += int.parse(c[2])!
+    return sum
+</code></pre>
 <a href="#modules">^topic</a>
 <h3 id="parsing-expression-grammars">Parsing expression grammars. <a href="#parsing-expression-grammars">#</a></h3>
 <p>The <code>peg</code> module matches text with a parsing expression grammar (PEG): patterns with rules that call each other. It is for input that a regular expression can not describe, such as nested brackets, and for a format with several parts that is easier to read as rules. The syntax is that of the <code>re</code> module of <a href="https://www.inf.puc-rio.br/~roberto/lpeg/re.html" title="">LPeg</a>:</p>
@@ -5914,6 +6000,21 @@ else |err|:
 <p><code>diag.line</code> and <code>diag.col</code> start at 1, and <code>diag.expected</code> has the expected patterns as they are written in the grammar. <code>peg.compile(grammar, &&diag)</code> fills the same <code>Diag</code> for a grammar that does not compile (<code>error.Syntax</code>). A grammar is checked when it is compiled: a rule that is not defined, a repetition of something that can match nothing (<code>('a'?)*</code>), and a rule that is left recursive, that is, calls itself before it takes any input (<code>expr <- expr '+' num</code>), are errors. Write a left recursive rule as a loop: <code>expr <- num ('+' num)*</code>.</p>
 <p>Matching is by Unicode code point: <code>.</code> and <code>[가-힣]</code> take a whole character, and offsets are in bytes. A byte of the input that is not UTF-8 is one character for <code>.</code> and for a negated class. The syntax is a subset of LPeg's <code>re</code> with the same meaning, with these differences: strings and classes have escapes, <code>'text'i</code> ignores case, a named capture is a node of the result, <code>=name</code> matches the whole text of the capture, and what calls a Lua function (<code>p -> name</code>, <code>p => name</code>) or builds a table (<code>{| p |}</code>) is not supported. In a class, a <code>%</code> name goes on to the last letter, as in <code>re</code>: write <code>[_%w]</code>, not <code>[%w_]</code>.</p>
 <p>A grammar backtracks, so there is no bound on the time of a match as there is for <code>regex</code>: a grammar can take time that grows fast with the length of the input. A match keeps a stack of open rule calls and choices. When the stack is over <code>peg.MaxStack</code> (100000) entries, for input that nests very deep, <code>parse</code> returns <code>error.TooDeep</code>, and for a match with more than <code>peg.MaxCaptures</code> (1000000) captures it returns <code>error.TooBig</code>. The functions that return an option panic in these cases. A call at the end of the last choice of a rule takes no stack: <code>tail <- !. / . tail</code> runs over any length of input. A grammar over <code>peg.MaxInsts</code> (65536) instructions is <code>error.TooBig</code> (<code>p^100</code> takes 100 times the instructions of <code>p</code>), and patterns nest at most <code>peg.MaxDepth</code> (250) deep. A compiled <code>Peg</code> does not change: compile once and use it for every match.</p>
+<p>The errors are two sets. <code>peg.compile</code> returns <code>peg.Error!Peg</code>, with <code>Syntax</code> and <code>TooBig</code>. <code>Peg.parse</code> returns <code>peg.ParseError!Capture</code>, with <code>NoMatch</code>, <code>TooDeep</code> and <code>TooBig</code>. A function that does both declares the union:</p>
+<pre><code class="language-cy">fn count_nums(grammar str, s str) -> (peg.Error || peg.ParseError)!int:
+    c := peg.compile(grammar)!.parse(s)!
+    return c.all('num').len()
+
+try:
+    print(count_nums(`{:num: %d+ :}`, 'x')!)
+else |err|:
+    switch err:
+        case error.Syntax, error.TooBig:
+            print('grammar')
+        case error.NoMatch, error.TooDeep:
+            print('input')
+--> input
+</code></pre>
 <a href="#modules">^topic</a>
 <h3 id="paths">Paths. <a href="#paths">#</a></h3>
 <p>The <code>path</code> module reads and builds path strings with <code>/</code> as the separator. It does not look at the file system, so an embedding host that refuses <code>os</code> can still allow it. It works like Go's <code>path</code> package: a Windows path with <code>\</code> is not split.</p>
@@ -6061,6 +6162,22 @@ print(b.add_days(1)!.format_zoned())                        --> 2026-11-02T01:30
 </code></pre>
 <p>The offset in the text says which of two readings it is. <code>parse_zoned</code> returns <code>error.Conflict</code> when it is not the offset of the zone at that time (the rules of a zone can change after a text is written) and <code>error.NotFound</code> when the system does not have the zone. With <code>Z</code> in the place of the offset the instant is kept and the zone gives the offset, and without an offset the text is a clock reading in the zone. A text without brackets is read as <code>time.parse</code> reads it, and a value without a zone is written as <code>format()</code> writes it. So is a value in a zone made from data with <code>zone_from_tzif</code> or <code>zone_from_posix</code>: <code>parse_zoned</code> could not look its name up.</p>
 <p>An offset of the database that is not a whole minute is rounded to the minute. These are the local mean times from before standard time, mostly before 1920. Two zones are <code>==</code> when their name and their data are the same, and both or neither came from the database (<code>time.zone</code>, <code>time.local</code>).</p>
+<p>The functions that fail return an <a href="#error-set-type" title="">error set</a> of the module, so a comparison with a name that a function can not return is a compile error and a <code>switch</code> over all the names needs no <code>else</code>:</p>
+<table><thead><tr><th>Set</th><th>Names</th><th>Returned by</th></tr></thead><tbody><tr><td><code>time.RangeError</code></td><td><code>Range</code></td><td><code>date</code>, <code>datetime</code>, <code>unix</code>, <code>unix_millis</code>, <code>add</code>, <code>add_days</code>, <code>add_months</code>, <code>add_years</code>, <code>at</code>, <code>to_offset</code>, <code>replace_offset</code>, <code>replace_zone</code>, <code>Zone.datetime</code> without a <code>Disambiguation</code></td></tr><tr><td><code>time.FormatError</code></td><td><code>Format</code></td><td><code>format(fmt)</code></td></tr><tr><td><code>time.ParseError</code></td><td><code>Syntax</code>, <code>Range</code></td><td><code>parse</code>, <code>parse_date</code>, <code>parse_duration</code>, <code>parse_offset</code>, and <code>parse_format</code> with <code>FormatError</code></td></tr><tr><td><code>time.ZoneError</code></td><td><code>NotFound</code>, <code>Syntax</code></td><td><code>zone</code>, <code>local</code>, <code>zone_from_tzif</code>, <code>zone_from_posix</code></td></tr><tr><td><code>time.DisambiguationError</code></td><td><code>Ambiguous</code>, <code>Skipped</code></td><td><code>Zone.datetime</code> with a <code>Disambiguation</code>, with <code>RangeError</code></td></tr><tr><td><code>time.ZonedParseError</code></td><td><code>Syntax</code>, <code>Range</code>, <code>NotFound</code>, <code>Conflict</code></td><td><code>parse_zoned</code></td></tr></tbody></table><p><code>RangeError</code> is a subset of <code>ParseError</code>, so a function declared with <code>time.ParseError</code> propagates both with <code>!</code>:</p>
+<pre><code class="language-cy">fn first_of_next_month(s str) -> time.ParseError!time.Date:
+    d := time.parse_date(s)!
+    return time.date(d.year(), d.month(), 1)!.add_months(1)!
+
+try:
+    print(first_of_next_month('2026-11-15')!.format())   --> 2026-12-01
+    print(first_of_next_month('9999-12-15')!.format())
+else |err|:
+    switch err:
+        case error.Syntax:
+            print('not a date')
+        case error.Range:
+            print('out of range')                        --> out of range
+</code></pre>
 <a href="#modules">^topic</a>
 <h3 id="random-numbers">Random numbers. <a href="#random-numbers">#</a></h3>
 <p>The <code>random</code> module draws numbers, picks and shuffles. Its functions use a generator of the current thread that is seeded from the system on first use, so each run differs:</p>

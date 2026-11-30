@@ -22,6 +22,30 @@ use meta
 --| Parsing stops with `error.Syntax` when arrays and objects nest deeper than this.
 const MaxDepth = 256
 
+--| The errors of `parse`. `diag` tells where and why.
+type ParseError error:
+    --| The input is not valid JSON, or arrays and objects nest deeper than `MaxDepth`.
+    case Syntax
+    --| The input is not valid UTF-8.
+    case Unicode
+
+--| The errors of `to`. `diag` tells why and where in the value.
+type ConvertError error:
+    --| A value of another kind, or a name that is not a case of the enum or choice.
+    case Type
+    --| A struct field without a default value or an optional type is missing.
+    case MissingField
+    --| A number does not fit the target type.
+    case Overflow
+
+--| The errors of `decode`: `ParseError || ConvertError`.
+type Error error:
+    case Syntax
+    case Unicode
+    case Type
+    case MissingField
+    case Overflow
+
 --| A JSON value.
 --| A number without a fraction or an exponent that fits `int` is parsed as `int`, another integer as `number`.
 --| A number with a fraction or an exponent is `float`, or `number` when it is beyond the `float` range
@@ -307,20 +331,20 @@ fn array(elems [&]Value) -> Value:
     return Value.array(arr)
 
 --| Parses a JSON text. Returns `error.Syntax` for malformed input and `error.Unicode` for input that is not UTF-8.
-fn parse(src str) -> !Value:
+fn parse(src str) -> ParseError!Value:
     var diag Diag = {}
     return parse(src, &&diag)
 
 --| Parses a JSON text. On failure, `diag` tells where and why.
-fn parse(src str, diag &&Diag) -> !Value:
+fn parse(src str, diag &&Diag) -> ParseError!Value:
     return parse(src, ParseOptions{}, diag)
 
 --| Parses a JSON text with options, such as `ParseOptions{exact=true}` to keep every number without loss.
-fn parse(src str, opts ParseOptions) -> !Value:
+fn parse(src str, opts ParseOptions) -> ParseError!Value:
     var diag Diag = {}
     return parse(src, opts, &&diag)
 
-fn parse(src str, opts ParseOptions, diag &&Diag) -> !Value:
+fn parse(src str, opts ParseOptions, diag &&Diag) -> ParseError!Value:
     if !str.is_utf8(src.span()):
         diag.msg = 'The input is not valid UTF-8.'
         return error.Unicode
@@ -428,12 +452,12 @@ fn from(x %T) -> Value:
                 meta.error('`json.from` does not support `' + type.name(T) + '`.')
 
 --| Parses a JSON text and converts it to `T`, see `to`.
-fn decode(%T type, src str) -> !T:
+fn decode(%T type, src str) -> Error!T:
     var diag Diag = {}
     return decode(T, src, &&diag)
 
 --| Parses a JSON text and converts it to `T`. On failure, `diag` tells where and why.
-fn decode(%T type, src str, diag &&Diag) -> !T:
+fn decode(%T type, src str, diag &&Diag) -> Error!T:
     v := parse(src, diag)!
     return to(T, v, diag)
 
@@ -444,19 +468,19 @@ fn decode(%T type, src str, diag &&Diag) -> !T:
 --| A struct field must be present unless it has a default value, which a missing member takes, or is an optional,
 --| which is `none` when missing. Members that are not fields are ignored.
 --| Returns `error.Type` for a value of another kind or an unknown case name and `error.MissingField` for a missing field.
-fn to(%T type, v Value) -> !T:
+fn to(%T type, v Value) -> ConvertError!T:
     var diag Diag = {}
     return to(T, v, &&diag)
 
 --| Converts a `Value` to `T`. On failure, `diag.msg` tells why and `diag.path` where, such as `$.users[1].id`.
-fn to(%T type, v Value, diag &&Diag) -> !T:
+fn to(%T type, v Value, diag &&Diag) -> ConvertError!T:
     diag.path = ''
     res := to_ref(T, &v, diag) !else |err|:
         diag.path = '$' + diag.path
         return err
     return res
 
--fn to_float(s str, diag &&Diag) -> !float:
+-fn to_float(s str, diag &&Diag) -> ConvertError!float:
     f := float(s)
     if !math.is_finite(f):
         diag.msg = 'The number `%{s}` does not fit `float`.'
@@ -464,19 +488,19 @@ fn to(%T type, v Value, diag &&Diag) -> !T:
     return f
 
 -- A finite number beyond the range of `f32` is an error. One that is too small rounds to 0, as in Go.
--fn to_f32(f float, text str, diag &&Diag) -> !f32:
+-fn to_f32(f float, text str, diag &&Diag) -> ConvertError!f32:
     r := f32(f)
     if math.is_finite(f) and !math.is_finite(float(r)):
         diag.msg = 'The number `%{text}` does not fit `f32`.'
         return error.Overflow
     return r
 
--fn mismatch(diag &&Diag, expected str, v &Value) -> error:
+-fn mismatch(diag &&Diag, expected str, v &Value) -> ConvertError:
     diag.msg = 'Expected %{expected}, found %{v.kind()}.'
     return error.Type
 
 --| Returns a whole number as an `int`. A float must have no fraction and fit `int`.
--fn to_whole(v &Value, diag &&Diag) -> !int:
+-fn to_whole(v &Value, diag &&Diag) -> ConvertError!int:
     switch v.*:
         case .int |i|:
             return i
@@ -508,7 +532,7 @@ fn to(%T type, v Value, diag &&Diag) -> !T:
             return mismatch(diag, 'an integer', v)
 
 --| Returns an `r64` from 2^63, which `to_whole` cannot return as an `int`. Other values give `none`.
--fn to_big_r64(v &Value, diag &&Diag) -> !?r64:
+-fn to_big_r64(v &Value, diag &&Diag) -> ConvertError!?r64:
     switch v.*:
         case .number |s|:
             t := fmt_number(s)
@@ -532,7 +556,7 @@ fn to(%T type, v Value, diag &&Diag) -> !T:
         else:
             return none
 
--fn to_ref(%T type, v &Value, diag &&Diag) -> !T:
+-fn to_ref(%T type, v &Value, diag &&Diag) -> ConvertError!T:
     #if T == Value:
         return v.*
     #else T == Object:
@@ -745,7 +769,7 @@ fn to(%T type, v Value, diag &&Diag) -> !T:
                 meta.error('`json.to` does not support `' + type.name(T) + '`.')
 
 --| Converts the member `name` of `o` to the field type `T`. A missing member is `none` for an optional field.
--fn field_to(%T type, o &Object, name str, diag &&Diag) -> !T:
+-fn field_to(%T type, o &Object, name str, diag &&Diag) -> ConvertError!T:
     idx := o.index_of(name) ?else:
         #if type.is_instance_of(T, Option):
             return none
@@ -977,7 +1001,7 @@ fn (&&Parser) report(diag &&Diag):
     diag.line = line
     diag.col = self.pos - line_start + 1
 
-fn (&&Parser) fail(msg str) -> error:
+fn (&&Parser) fail(msg str) -> ParseError:
     self.msg = msg
     return error.Syntax
 
@@ -999,7 +1023,7 @@ fn (&Parser) skip_ws():
         else:
             return
 
-fn (&&Parser) value() -> !Value:
+fn (&&Parser) value() -> ParseError!Value:
     switch self.peek():
         case '{':
             return self.object()
@@ -1022,18 +1046,18 @@ fn (&&Parser) value() -> !Value:
                 return self.number()
             return self.fail('Expected a value, found %{self.found()}.')
 
-fn (&&Parser) word(w str) -> !void:
+fn (&&Parser) word(w str) -> ParseError!void:
     if self.src[self.pos..].starts_with(w):
         self.pos += w.len()
         return
     return self.fail('Expected a value, found %{self.found()}.')
 
-fn (&&Parser) enter() -> !void:
+fn (&&Parser) enter() -> ParseError!void:
     self.depth += 1
     if self.depth > MaxDepth:
         return self.fail('Arrays and objects nest deeper than %{MaxDepth} levels.')
 
-fn (&&Parser) array() -> !Value:
+fn (&&Parser) array() -> ParseError!Value:
     self.enter()!
     self.pos += 1
     var arr []Value = {}
@@ -1056,7 +1080,7 @@ fn (&&Parser) array() -> !Value:
         else:
             return self.fail('Expected `,` or `]` in an array, found %{self.found()}.')
 
-fn (&&Parser) object() -> !Value:
+fn (&&Parser) object() -> ParseError!Value:
     self.enter()!
     self.pos += 1
     var obj Object = {}
@@ -1111,7 +1135,7 @@ fn (&&Parser) object() -> !Value:
         return int(c - 'A') + 10
     return -1
 
-fn (&&Parser) hex4() -> !int:
+fn (&&Parser) hex4() -> ParseError!int:
     if self.pos + 4 > self.src.len():
         return self.fail('Expected four hex digits after `\\u`.')
     res := 0
@@ -1125,7 +1149,7 @@ fn (&&Parser) hex4() -> !int:
     return res
 
 --| Parses a string at the opening quote.
-fn (&&Parser) string() -> !str:
+fn (&&Parser) string() -> ParseError!str:
     self.pos += 1
     start := self.pos
     src := self.src
@@ -1197,7 +1221,7 @@ fn (&Parser) digits() -> int:
         self.pos += 1
     return self.pos - start
 
-fn (&&Parser) number() -> !Value:
+fn (&&Parser) number() -> ParseError!Value:
     start := self.pos
     if self.peek() == '-':
         self.pos += 1

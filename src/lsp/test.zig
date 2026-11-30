@@ -316,6 +316,46 @@ test "Compile errors are published as diagnostics." {
     try t.expect(!s.server.hasPending());
 }
 
+test "Error sets are checked again on each change." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+
+    // A typo in the name compared with an error of a set, a union and an `E!T`.
+    const head =
+        \\type FsError error:
+        \\    case NotFound
+        \\type ParseError error:
+        \\    case Syntax
+        \\type LoadError = FsError || ParseError
+        \\fn read(p str) -> LoadError!str:
+        \\    return p
+        \\
+    ;
+    const src = head ++
+        \\_ = read('a') !else |err|:
+        \\    if err == error.NotFoud:
+        \\        pass
+        \\    panic('x')
+        \\
+    ;
+    try s.open(main_uri, 1, src);
+    var out = try s.flush();
+    const diags = items(out[0], &.{ "params", "diagnostics" });
+    try t.expectEqual(@as(usize, 1), diags.len);
+    try t.expect(std.mem.startsWith(u8, str(diags[0], &.{"message"}), "`error.NotFoud` is not in the error set `FsError || ParseError`"));
+
+    // The same sets in the next check, and the outline lists them.
+    try s.change(main_uri, 2, head ++ "print(read('a') !else 'b')\n");
+    out = try s.flush();
+    try t.expectEqual(@as(usize, 0), items(out[0], &.{ "params", "diagnostics" }).len);
+    const reply = try s.request("textDocument/documentSymbol", main_uri);
+    try t.expect(items(reply, &.{"result"}).len >= 3);
+    const hover = try s.requestAt("textDocument/hover", main_uri, 5, 3);
+    try t.expectEqualStrings("```cyber\nfn read(p str) -> LoadError!str\n```", str(hover, &.{ "result", "contents", "value" }));
+}
+
 test "A document that the compiler used to abort on is a diagnostic." {
     // F-112: this document ended the server process.
     var s: Session = undefined;

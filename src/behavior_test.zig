@@ -1205,6 +1205,34 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/type_prefix_bang_callee.cy");
     run.case("types/type_prefix_bang_callee_arg_error.cy");
     run.case("types/option_type_record_init_error.cy");
+    // Error set types (docs/decisions/project_error_sets.md).
+    run.case("types/error_set.cy");
+    run.case("types/error_set_compare_left_error.cy");
+    run.case("types/error_set_compare_typo_error.cy");
+    run.case("types/error_set_duplicate_error.cy");
+    run.case("types/error_set_empty_error.cy");
+    run.case("types/error_set_fn_type_error.cy");
+    run.case("types/error_set_int_parse_typo_error.cy");
+    run.case("types/error_set_member_error.cy");
+    run.case("types/error_set_main_panic.cy");
+    run.case("types/error_set_not_set_error.cy");
+    run.case("types/error_set_payload_error.cy");
+    run.case("types/error_set_propagate_error.cy");
+    run.case("types/error_set_propagate_open_error.cy");
+    run.case("types/error_set_result_open_error.cy");
+    run.case("types/error_set_return_name_error.cy");
+    run.case("types/error_set_return_open_error.cy");
+    run.case("types/error_set_subset_error.cy");
+    run.case("types/error_set_switch_case_error.cy");
+    run.case("types/error_set_switch_else_error.cy");
+    run.case("types/error_set_switch_missing_error.cy");
+    run.case("types/error_set_trait_error.cy");
+    run.case("types/error_set_try_capture_error.cy");
+    run.case("types/error_set_union_open_error.cy");
+    run.case("types/error_set_union_operand_error.cy");
+    run.case("types/error_set_union_parens_alias_error.cy");
+    run.case("types/error_set_union_parens_error.cy");
+    run.case("types/error_set_value_open_error.cy");
 }
 
 // TODO: This could be split into compiler only tests and backend tests.

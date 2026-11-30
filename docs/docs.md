@@ -1737,7 +1737,7 @@ type Info:
     -b      int
     -secret str
 ```
-The module is the file that declares the type. From another module, reading, assigning or initializing a private field (`Info{a=1, b=2}`), also through a borrow or pointer, is a compile error: `Can not access the private field `b` in `Info`.` A type that other modules need to initialize gives its private fields a default value. A `persist_main` session (the REPL) counts as one module.
+The module is the file that declares the type. From another module, reading, assigning or initializing a private field (`Info{a=1, b=2}`, and a tuple by position, `Email{'a@b.c'}` for `type Email(-v str)`), also through a borrow or pointer, is a compile error: `Can not access the private field `b` in `Info`.` A type that other modules need to initialize gives its private fields a default value, or a function of its module makes the value (`Email.parse(s)`), which can check it first. A `persist_main` session (the REPL) counts as one module.
 
 ### Circular references.
 Field declarations may have circular type references if the struct can be initialized:

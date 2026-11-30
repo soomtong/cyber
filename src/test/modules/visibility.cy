@@ -17,4 +17,9 @@ test.eq(b.v, 5)
 lim := p.Limits{}
 test.eq(3, lim.n)
 
+-- A tuple with a private field is made by a function of its module.
+e := p.Email.parse('a@b.c').?
+test.eq(e.text(), 'a@b.c')
+test.eq(p.Email.parse('nope'), none)
+
 --cytest: pass

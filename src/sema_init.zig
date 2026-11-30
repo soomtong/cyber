@@ -29,6 +29,8 @@ pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Fie
         defer sema_move.seqPop(c, seq_start);
         const record_borrows = c.scope_start_lit == @as(*ast.Node, @ptrCast(lit));
         for (fields, 0..) |field, i| {
+            // A positional value initializes the field as `T{name=...}` does, so a `-` field is private here too.
+            try cy.module.check_sym_visible(c, @ptrCast(field.sym), lit.args.ptr[i]);
             var arg = try c.semaExprCstr(lit.args.ptr[i], field.type);
             if (field.type.info.borrow_only) {
                 try sema_borrow.noteBorrowValue(c, arg);

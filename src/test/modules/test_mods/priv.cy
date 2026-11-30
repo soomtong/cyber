@@ -41,3 +41,13 @@ fn reveal() -> int:
 -- A field default that names a private declaration of this module.
 type Limits:
     n int = LIMIT
+
+-- A tuple whose only field is private: other modules make one through `parse`.
+type Email(-v str)
+
+fn Email :: parse(s str) -> ?Email:
+    if s.index('@') == none: return none
+    return Email{s}
+
+fn (&Email) text() -> str:
+    return self.v

@@ -670,6 +670,8 @@ fn test_modules(run: *Runner) void {
         run.case("modules/private_method_error.cy");
         run.case("modules/private_field_error.cy");
         run.case("modules/private_field_init_error.cy");
+        run.case("modules/private_field_tuple_init_error.cy");
+        run.case("modules/private_field_tuple_infer_error.cy");
         run.case("modules/private_field_assign_error.cy");
         run.case("modules/private_field_borrow_error.cy");
         run.case("modules/private_type_error.cy");

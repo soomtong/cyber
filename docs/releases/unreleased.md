@@ -3,3 +3,13 @@
 0.5.3(2026-11-29) 뒤 master에 들어간 변경을 커밋 순으로 모은다. 다음 릴리스 노트와 `docs/docs.md` 매뉴얼 갱신의 원본이다.
 사용자에게 보이는 동작이 바뀌는 커밋은 여기에 바로 적고, 언어 규칙이면 `docs/docs.md`에도 같이 적는다.
 전체 발견 이슈 표는 `docs/study/10-findings-register.md`, 컴파일러 한계의 결정은 `docs/decisions/project_compiler_limits.md`.
+
+## private 필드를 가진 tuple의 위치 인자 초기화 (2026-11-30)
+
+호환성: 깨지는 변경. 다른 모듈에서 컴파일되던 코드가 컴파일 오류가 된다.
+
+- 다른 모듈의 tuple을 위치 인자로 만들면(`ids.Email{'nope'}`, `var e ids.Email = {'nope'}`, `type Email(-v str)`) private
+  필드 검사를 건너뛰었다. 이름으로 만드는 `ids.Email{v='nope'}`만 오류였다. 이제 둘 다 'Can not access the private field `v` in
+  `Email`. A symbol declared with `-` is only visible to the module that declares it.'다. 필드 하나를 private으로 감싼 tuple을
+  모듈의 생성 함수(`Email.parse(s) -> ?Email`)로만 만들게 하는 newtype이 이제 우회되지 않는다. 그 모듈의 함수로 값을 만든다.
+

@@ -1,0 +1,98 @@
+# branded type(newtype) 지원 검토 (2026-11-30, 제안 · 사용자 결정 대기)
+
+사용자 질문: "cyber lang에서 branded type 기법을 사용할 수 있나?" 이어서 "장단점 조사, 큰 비용 없이 구현 가능하다면 타입 선언을
+확장하는 디자인 추천". 같은 표현(`int`, `str`)을 가진 값을 서로 섞이지 않는 타입으로 나누는 기법이다(`UserId` · `OrderId`, `Meters` ·
+`Seconds`, 검증을 거친 `Email`).
+
+## 지금 되는 것 (0.5.3 + 2026-11-30 수정)
+
+필드 하나짜리 tuple이 newtype이다. 타입은 이름으로 구분되므로 `find(OrderId{1})`은 'Expected argument `UserId`, found `OrderId`'.
+
+```cy
+type Email(-v str)                 -- private 필드: 다른 모듈은 parse로만 만든다
+
+fn Email :: parse(s str) -> ?Email:
+    if s.index('@') == none: return none
+    return Email{s}
+
+fn (&Email) text() -> str:
+    return self.v
+```
+
+- 값 타입이라 힙 할당이 없다. `==`(필드 비교) · `print` · `sort_by_key` · `@init`(`UserId(5)`) · 연산자 메서드가 된다.
+- `type X = T`는 별칭이라 브랜드가 아니다. `type X int`(distinct) 문법은 없다.
+- 이 검토 중 고친 구멍 둘: 다른 모듈에서 위치 인자로 private 필드를 채우던 것(F-237), tuple 필드의 `use` 임베딩 panic(F-238).
+
+남은 마찰(실측):
+
+| 항목 | 현재 | 영향 |
+| --- | --- | --- |
+| `Map` 키 | `Map[UserId, str]`이 'Unsupported: UserId'. `AutoHash`가 struct를 받지 않음 | ID 브랜드의 가장 흔한 쓰임이 막힘 |
+| 비교 `<` | 'Can not find the symbol `<` in `UserId`.' 직접 선언해야 함 | 정렬 · `max` 키로 쓰려면 보일러플레이트 |
+| 산술 | `+` · `-` 등을 하나씩 선언 | 단위 타입(`Meters`)에서 반복 코드 |
+| 같은 모듈의 리터럴 | `f({3})`이 `UserId{3}`로 추론됨 | 모듈 밖은 private 필드로 막을 수 있어 실제 피해는 작음 |
+
+## 다른 언어
+
+| 언어 | 방식 | 표현 비용 | 연산자 | 변환 | 비고 |
+| --- | --- | --- | --- | --- | --- |
+| Rust | `struct UserId(u64);` newtype | 0(`#[repr(transparent)]`) | `#[derive(PartialEq, Eq, Hash, PartialOrd, Ord)]`, 산술은 `impl Add` | `UserId(5)` · `.0` | derive가 보일러플레이트를 없앰. 산술 forwarding은 여전히 수동(crate `derive_more`) |
+| Go | `type UserID int` (defined type) | 0 | 바탕 타입의 연산자를 같은 타입끼리 그대로 | `UserID(5)` · `int(u)`, 타입 없는 상수는 암시 변환 | 메서드는 물려받지 않음. 가장 가볍지만 `UserID * UserID`처럼 뜻 없는 연산도 열림 |
+| Nim | `type UserId = distinct int` | 0 | 기본 없음, `proc `+`(a, b: Meters): Meters {.borrow.}`로 골라 빌림 | `UserId(5)` · `int(u)` | 열 연산을 고르는 opt-in. 단위 타입에 정확 |
+| Zig | `enum(u32) { _ }` (non-exhaustive enum) 또는 `struct { v: u32 }` | 0 | 없음 | `@enumFromInt` · `@intFromEnum` | 정수만. 컴파일러 자체(InternPool.Index)가 쓰는 관용구 |
+| Python | `typing.NewType('UserId', int)` | 런타임 0(항등 함수) | 바탕 타입 그대로 | `UserId(5)` | 정적 검사기 전용, `UserId`는 `int`의 부분 타입이라 한 방향으로 섞임 |
+| TypeScript | `number & { __brand: 'UserId' }` | 0 | 바탕 타입 그대로 | `as UserId` | 구조적 타입계의 우회책. 캐스트가 검증 없이 됨 |
+
+## 장단점
+
+장점:
+
+- 인자 순서 실수(`transfer(to, from)`), 단위 혼동(m vs ft), 검증 전 문자열의 유입을 컴파일 타임에 막는다.
+- "검증을 거친 값"을 타입으로 표현한다(parse, don't validate). private 필드 + 생성 함수면 모듈 밖에서는 우회할 수 없다.
+- 시그니처가 문서가 된다(`fn charge(id CustomerId, amt Cents)`).
+- Cyber에서는 값 타입 tuple이라 런타임 비용이 거의 없다.
+
+단점 · 운영 비용:
+
+- 연산자 · 비교 · 해시 · 출력 forwarding 보일러플레이트. 이것이 실제 채택을 막는 주 원인이다(Rust가 derive, Nim이 borrow를 둔 이유).
+- 경계에서 감싸고 푸는 코드(`UserId{n}`, `.v`)가 늘어난다. JSON · DB · FFI 경계에서 특히.
+- 과용하면 타입이 폭증하고 제네릭 코드(`sum`, `max`)를 쓰기 어렵다. 바탕 타입의 메서드를 다 물려주면(Go) 브랜드가 약해지고, 하나도
+  안 주면(Nim 기본) 불편하다.
+- 오류 문구가 바탕 타입 대신 브랜드 이름을 보여야 디버깅이 쉽다(현재 tuple이면 그렇다).
+
+## 디자인 후보와 비용
+
+A. 지금의 tuple newtype을 관용구로 정하고 마찰만 없앤다 (작음)
+
+1. `AutoHash`의 `.struct` 분기: 타입이 `hash` 메서드를 선언하면 그것을, 아니면 필드 해시를 섞는다(`@eq`가 이미 필드를 도는 것과
+   같은 `#for` 패턴, core 15줄 안팎). 브랜드뿐 아니라 모든 레코드 키가 풀린다. 'Unsupported: P' 문구도 함께 고친다.
+2. 매뉴얼에 newtype 절(private 필드 + `parse` + `use` 임베딩)을 둔다.
+
+B. 연산자 opt-in 빌림 (중간, spike 필요)
+
+필드 하나짜리 tuple에 한해 고른 연산자를 바탕 타입에서 빌린다. Nim `{.borrow.}`와 Rust derive의 중간:
+
+```cy
+type Meters(v float):
+    with Borrow[`+`, `-`, `<`, `==`]
+```
+
+`Meters + Meters -> Meters`, `Meters < Meters -> bool`. 빌린 연산자만 열리므로 `Meters * Meters` 같은 뜻 없는 연산은 막힌 채다.
+구현은 새 타입 종류 없이 sema가 연산자 메서드를 찾을 때 "빌린 목록에 있으면 필드에 적용하고 다시 감싼다"로 내리면 된다. 트레이트
+default method(`meta.access`)로 core에서 할 수 있는지, sema에 넣어야 하는지는 spike로 정한다.
+
+C. `distinct` 타입 종류 (큼)
+
+`type Meters distinct float`처럼 바탕 타입과 같은 표현의 새 타입. Go처럼 연산자를 모두 물려받거나 Nim처럼 빌린다. 정수 · 실수
+연산자가 `#[reserve]`로 sema에 박혀 있고 `.int` 종류 분기가 src에 34곳 넘게 있어, 새 정체성을 가진 원시 타입을 모든 경로(산술,
+비교, 해시, 출력, FFI, `meta`, 코드 생성)에 통과시켜야 한다. 얻는 것은 `.v`가 없어지는 정도인데 비용이 크다.
+
+## 추천
+
+A를 먼저 하고, 예제에서 반복이 보이면 B를 한다. C는 하지 않는다.
+
+- 이유: Cyber는 이미 이름 기반 tuple, private 필드, 생성 함수, `use` 임베딩, `==` 메서드를 가져 newtype의 뼈대가 다 있다. 막힌
+  곳은 해시(Map 키) 하나가 크고, 나머지는 보일러플레이트다. 새 타입 종류(C)는 비용 대비 이득이 작고 1.0 전 컴파일러 표면을 넓힌다.
+- B의 문법은 `with`(트레이트 구현 선언)를 재사용해 새 키워드 없이 들어간다. 빌릴 연산자를 고르게 해서 Go식 "다 열림"의 약점을 피한다.
+
+결정 대기: A만 할지, B까지 할지, B의 문법(`with Borrow[...]` 대 다른 표기).

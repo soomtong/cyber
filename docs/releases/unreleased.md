@@ -26,3 +26,35 @@
 - `Result` 템플릿의 파라미터가 둘이 됐다(`Result[T, E]`, `!T`는 `Result[T, error]`). `Result[int]`로 직접 쓰던 코드는
   `Result[int, error]`나 `!int`로 고친다.
 - 결정과 구현 안내는 `docs/decisions/project_error_sets.md`.
+
+## 표준 모듈의 error set (2026-11-30)
+
+호환성: 깨지는 변경. 아래 함수의 오류를 그 집합에 없는 이름과 비교하면(원래 늘 거짓이던 분기) 컴파일 오류다. 닫힌 집합을 돌려주는
+사용자 함수에서 이 함수들을 `!`로 넘기려면 그 집합에 해당 이름이 있어야 한다. 열린 `!T` 함수 안의 `!`는 그대로 동작한다.
+
+- `os`: OS 호출은 고정 어휘 21개의 `os.Error`를 돌려준다. 파일 · 디렉터리 · 환경(`open_file`, `create_file`, `read_file_bytes`,
+  `write_file`, `cwd`, `chdir`, `remove_file`, `open_dir`, `resolve_path`, `sleep`, `set_env` 등), `File` · `Dir`의 메서드,
+  stdin 읽기(`read_line`, `input`, `read_password`, `read_stdin`, `stdin_lines`). `os.read_file`은 `(os.Error || Utf8Error)!str`.
+  `os.from_errno` · `os.from_win32_error` · `os.last_error`는 `error` 대신 `os.Error` 값을 돌려준다.
+- `os` 명령: `os.OutputError`(`TooBig`), `os.ExitError`(`ExitStatus`), `os.CmdError` = `os.Error || os.OutputError`,
+  `os.RunError` = `os.CmdError || os.ExitError`. `Cmd.run` · `Cmd.read` · `Process.wait`는 `os.RunError`, `Cmd.run_status` ·
+  `Cmd.start` · `Cmd.detach` · `Process.read_line` · `read_all` · `wait_code` · `Process.lines()`의 반복은 `os.CmdError`.
+- `os`에서 열린 채로 남은 것: `File.read(buf [&]byte)` · `File.write(buf [&]byte)`는 `io.Reader` · `io.Writer` 구현이라 `!int`다
+  (함수 타입 · trait 메서드는 집합까지 같아야 한다). os 함수를 `fn(...) -> !T` 타입의 값으로 넘기던 코드도 같은 이유로 맞지 않게 된다.
+- 옛 이름: `os` 함수의 오류를 `error.FileNotFound` · `error.Closed`와 비교하던 코드는 컴파일 오류이고 `error.NotFound`를 제안한다.
+- `json`: `json.parse` → `json.ParseError`(`Syntax`, `Unicode`), `json.to` → `json.ConvertError`(`Type`, `MissingField`,
+  `Overflow`), `json.decode` → `json.Error`(다섯 이름 전부).
+- `toon`: `toon.encode` → `toon.EncodeError`(`Unicode`, `Range`), `toon.decode` · `toon.from_json` · `toon.to_json` →
+  `toon.Error`(`Syntax`, `Unicode`, `Range`).
+- `regex`: `regex.compile` → `regex.Error`(`Syntax`, `TooBig`).
+- `peg`: `peg.compile` → `peg.Error`(`Syntax`, `TooBig`), `Peg.parse` → `peg.ParseError`(`NoMatch`, `TooDeep`, `TooBig`).
+  둘 다 하는 함수는 `(peg.Error || peg.ParseError)!T`로 선언한다.
+- `time`: `time.RangeError`(`Range`: `date`, `datetime`, `unix`, `add` 계열, `to_offset`, `Date.at` 등), `time.FormatError`
+  (`format`), `time.ParseError`(`Syntax`, `Range`: `parse`, `parse_date`, `parse_duration`, `parse_offset`), `parse_format`은
+  `(time.ParseError || time.FormatError)`, `time.ZoneError`(`NotFound`, `Syntax`: `zone`, `local`, `zone_from_tzif`,
+  `zone_from_posix`), `time.DisambiguationError`(`Ambiguous`, `Skipped`: `Disambiguation`을 받는 `Zone.datetime`은
+  `(time.RangeError || time.DisambiguationError)`), `time.ZonedParseError`(`Syntax`, `Range`, `NotFound`, `Conflict`:
+  `parse_zoned`). `time.RangeError` ⊆ `time.ParseError`라 파싱 뒤 날짜 산술을 하는 함수는 `time.ParseError` 하나로 선언할 수 있다.
+- `Result.unwrap_error()`는 `E!T`에서 집합 `E`의 값을 돌려준다(열린 `!T`는 그대로 `error`).
+- 바뀌지 않은 모듈: `io`(`Reader` · `Writer`가 구현마다 오류가 달라 열린 결과, `Scanner`는 콜백의 오류를 넘김), `random` ·
+  `math` · `test` · `path` · `cli`(결과를 돌려주는 공개 함수가 없음).

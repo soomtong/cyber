@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.3-dev 98-85f9a68",
+  "version": "v0.5.4-dev 107-fcbcedd",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],
@@ -179,6 +179,10 @@
       "funcs": [],
       "aliases": {}},
     {"module": "core", "name": "NoCopy", "syntax": "NoCopy", "kind": "trait", "doc": "Describes a type that forbids implicit copying disregarding whether the type is implicitly `Copyable`.",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "core", "name": "Ops", "syntax": "Ops", "kind": "trait", "doc": "`with Ops[`+`, `-`, `<`]` in a newtype gives it the listed operators of the number type it wraps: `a + b` is `Meters{a.0 + b.0}` and `a < b` is `a.0 < b.0`. Both operands are of the newtype, the count of a shift (`<<`, `>>`) is of the field type, and `-` also gives the unary `-a`. A type does not implement `Ops` itself.",
       "methods": [],
       "funcs": [],
       "aliases": {}},

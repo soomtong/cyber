@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.3-dev 98-85f9a68</div>
+    <div class="sub-title">v0.5.4-dev 107-fcbcedd</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -2268,7 +2268,12 @@ print(names)                   --> {'ANN', 'bob', 'guest'}
 <h2 id="maps">Maps. <a href="#maps">#</a></h2>
 <p>A <code>Map</code> type is a dynamic data structure that stores key value pairs in a lookup table governed by hashing functions (key hash and equality functions).
 <code>Map</code> provides default hashing functions while <code>HashMap</code> requires custom hash functions.
-The default functions accept these key types: <code>str</code>, integers (<code>Int</code> and <code>Raw</code> of any width), <code>float</code>, <code>f32</code>, <code>bool</code>, <code>symbol</code>, <code>error</code>, enums, <code>Object</code> and references (<code>^T</code>, hashed by address). Another key type is a compile error.</p>
+The default functions accept these key types: <code>str</code>, integers (<code>Int</code> and <code>Raw</code> of any width), <code>float</code>, <code>f32</code>, <code>bool</code>, <code>symbol</code>, <code>error</code>, enums, <code>Object</code> and references (<code>^T</code>, hashed by address). A struct of those types is a key too: its hash mixes the hashes of its fields, as <code>==</code> compares them. A struct that declares its own <code>==</code> also declares <code>fn (&T) hash() -> int</code>, which the map then uses; with <code>==</code> alone the key is a compile error, since two equal keys could hash apart. A slice key is a compile error, since its <code>==</code> compares elements that can change. Another key type is a compile error.</p>
+<pre><code class="language-cy">type Pt(x int, y int)
+seen := Map[Pt, bool]{}
+seen[Pt{1, 2}] = true
+print(seen.contains(Pt{1, 2}))   --> true
+</code></pre>
 <p>Maps are constructed with the initializer expression:</p>
 <pre><code class="language-cy">map := Map[str, int]{a=123, b=234}
 </code></pre>
@@ -2448,7 +2453,7 @@ print(v.y)       --> 0.0
     -b      int
     -secret str
 </code></pre>
-<p>The module is the file that declares the type. From another module, reading, assigning or initializing a private field (<code>Info{a=1, b=2}</code>), also through a borrow or pointer, is a compile error: <code>Can not access the private field </code>b<code>in</code>Info<code>.</code> A type that other modules need to initialize gives its private fields a default value. A <code>persist_main</code> session (the REPL) counts as one module.</p>
+<p>The module is the file that declares the type. From another module, reading, assigning or initializing a private field (<code>Info{a=1, b=2}</code>, and a tuple by position, <code>Email{'a@b.c'}</code> for <code>type Email(-v str)</code>), also through a borrow or pointer, is a compile error: <code>Can not access the private field </code>b<code>in</code>Info<code>.</code> A type that other modules need to initialize gives its private fields a default value, or a function of its module makes the value (<code>Email.parse(s)</code>), which can check it first. A <code>persist_main</code> session (the REPL) counts as one module.</p>
 <a href="#custom-types">^topic</a>
 <h3 id="circular-references">Circular references. <a href="#circular-references">#</a></h3>
 <p>Field declarations may have circular type references if the struct can be initialized:</p>
@@ -2497,6 +2502,13 @@ print(c.double())
 <p>Since the embedding field is named, it can be used just like any other field:</p>
 <pre><code class="language-cy">print(c.b.a)
 --> 123
+</code></pre>
+<p>A <a href="#tuples" title="">tuple</a> field embeds the same way. A single-field tuple then takes the methods of the type it wraps:</p>
+<pre><code class="language-cy">type Name(v use str)
+
+n := Name{'abc'}
+print(n.upper())
+--> ABC
 </code></pre>
 <a href="#custom-types">^topic</a>
 <h2 id="@init"><code>@init</code>. <a href="#@init">#</a></h2>
@@ -2760,6 +2772,52 @@ fn (&Vec2) scale(s float):
 <p>Tuples can still be initialized with explicit field names:</p>
 <pre><code class="language-cy">v := Vec2{x=3, y=4}
 </code></pre>
+<a href="#custom-types">^topic</a>
+<h3 id="newtypes">Newtypes. <a href="#newtypes">#</a></h3>
+<p>A tuple with one field gives a value a type of its own, which other types with the same field type do not convert to. It costs nothing at runtime. The field can be given by its type alone: its name is then <code>0</code>, read as <code>x.0</code>, and the value prints like its literal:</p>
+<pre><code class="language-cy">type UserId(int)
+type OrderId(int)
+
+fn find(id UserId) -> str:
+    return 'user %{id.0}'
+
+u := UserId{42}
+print(u)                 --> UserId{42}
+print(find(u))           --> user 42
+find(OrderId{42})        --> error: Expected argument `UserId`, found `OrderId`, ...
+</code></pre>
+<p><code>int(u)</code>, <code>float(m)</code>, <code>str(n)</code> and the other number conversions give back the field of a newtype that wraps that type. A newtype of another type is a compile error: <code>float(u)</code> is 'Can not convert <code>UserId</code> to <code>float</code>: the newtype wraps another type. Convert its field, <code>x.0</code>.' Only the unnamed field converts: <code>type Secs(n float)</code> is read as <code>s.n</code>.</p>
+<p>Declare the field private and give the type's module a function that checks the value, and other modules can only make the value through that function. They can not read <code>.0</code> or convert the value either, so the module gives a method for that:</p>
+<pre><code class="language-cy">-- ids.cy
+type Email(-str)
+
+fn Email :: parse(s str) -> ?Email:
+    if s.index('@') == none: return none
+    return Email{s}
+
+fn (&Email) text() -> str:
+    return self.0
+</code></pre>
+<pre><code class="language-cy">use ids './ids.cy'
+
+e := ids.Email.parse('a@b.c').?
+print(e.text())          --> a@b.c
+ids.Email{'nope'}        --> error: Can not access the private field `0` in `Email`. ...
+</code></pre>
+<p>A newtype compares with <code>==</code> and is a <code>Map</code> key by its field. <code>use</code> on the field (<code>type Title(use str)</code>, <a href="#type-embedding" title="">type embedding</a>) gives it the methods of the wrapped type.</p>
+<p>A newtype of a number type takes chosen operators of that type with <code>with Ops[...]</code>. Both operands are of the newtype and so is the result, and a comparison gives a <code>bool</code>:</p>
+<pre><code class="language-cy">type Meters(float):
+    with Ops[`+`, `-`, `<`]
+
+a := Meters{1.5}
+b := Meters{2}
+print(a + b)             --> Meters{3.5}
+print(-a)                --> Meters{-1.5}
+print(a < b)             --> true
+a * b                    --> error: Can not find the symbol `*` for `Meters`.
+a + 2                    --> error: Expected type `Meters`, got `int`.
+</code></pre>
+<p><code>Ops</code> takes <code>+ - * / % ** && || ~ << >></code> and <code>< <= > >=</code>. <code>-</code> also gives the unary <code>-a</code>, and the count of a shift (<code><<</code>, <code>>></code>) is of the field type. An operator left out stays an error, so a product of two lengths or a sum of two ids is not written by mistake. A <code><</code> listed in <code>Ops</code> sorts the newtype with <code>sort()</code> and finds it with <code>max()</code>, like a declared method. <code>with Ops</code> is for a type with one field of a number type, named or not; another operator, a type that declares the same operator as a method, and <code>==</code> (a newtype compares already) are compile errors. <code>Ops</code> is a name of core: a trait that the script declares as <code>Ops</code> is an ordinary trait. For another field type, declare the operator as a <a href="#operator-overloading" title="">method</a>.</p>
 <a href="#custom-types">^topic</a>
 <h2 id="type-namespace">Type namespace. <a href="#type-namespace">#</a></h2>
 <p>Functions and other symbols (except types) can be declared within the type's namespace.

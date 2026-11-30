@@ -717,6 +717,9 @@ fn test_modules(run: *Runner) void {
     run.case("modules/json.cy");
     run.case("modules/peg.cy");
     run.case("modules/regex.cy");
+    run.case("modules/regex_error_typo_error.cy");
+    run.case("modules/peg_error_switch_missing_error.cy");
+    run.case("modules/peg_error_propagate_error.cy");
     run.case("modules/time.cy");
     run.case("modules/toon.cy");
     run.case("modules/path.cy");

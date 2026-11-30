@@ -32,6 +32,12 @@ const MaxSlotTable = 1 << 20
 --| Compiling stops with `error.Syntax` when groups, classes and repetitions nest deeper than this.
 const MaxDepth = 250
 
+--| The errors of `regex.compile`. `Syntax`: the pattern is malformed, is not valid UTF-8 or uses a feature that is
+--| not supported. `TooBig`: the pattern is over `MaxInsts` or `MaxSlotTable`. A search does not fail.
+type Error error:
+    case Syntax
+    case TooBig
+
 --| Where and why compiling failed. `pos` is a byte offset into the pattern.
 type Diag:
     msg str = ''
@@ -150,12 +156,12 @@ fn unicode_version() -> str
 
 --| Compiles a pattern. Returns `error.Syntax` for a pattern that is malformed or uses a feature that is not supported,
 --| and `error.TooBig` for one that is over `MaxInsts` or `MaxSlotTable`.
-fn compile(pattern str) -> !Regex:
+fn compile(pattern str) -> Error!Regex:
     var diag Diag = {}
     return compile(pattern, &&diag)
 
 --| Compiles a pattern. On failure, `diag` tells where and why.
-fn compile(pattern str, diag &&Diag) -> !Regex:
+fn compile(pattern str, diag &&Diag) -> Error!Regex:
     diag.msg = ''
     diag.pos = 0
     if !str.is_utf8(pattern.span()):
@@ -531,17 +537,17 @@ fn (&Captures) expand(repl str) -> str:
     -- Nodes visited by `gen`, to stop a pattern that repeats nothing a great many times.
     work    int = 0
 
-fn (&&Builder) fail(msg str) -> error:
+fn (&&Builder) fail(msg str) -> Error:
     self.msg = msg
     self.err_pos = self.pos
     return error.Syntax
 
-fn (&&Builder) fail_at(pos int, msg str) -> error:
+fn (&&Builder) fail_at(pos int, msg str) -> Error:
     self.msg = msg
     self.err_pos = pos
     return error.Syntax
 
-fn (&&Builder) too_big(msg str) -> error:
+fn (&&Builder) too_big(msg str) -> Error:
     self.msg = msg
     self.err_pos = self.pos
     return error.TooBig
@@ -580,19 +586,19 @@ fn (&Builder) skip_x():
         else:
             return
 
-fn (&&Builder) add(node Node) -> !int:
+fn (&&Builder) add(node Node) -> Error!int:
     if node.depth > MaxDepth:
         return self.fail('The pattern nests deeper than %{MaxDepth} levels.')
     self.nodes.append(node)
     return self.nodes.len() - 1
 
-fn (&&Builder) enter(open int) -> !void:
+fn (&&Builder) enter(open int) -> Error!void:
     self.depth += 1
     if self.depth > MaxDepth:
         return self.fail_at(open, 'The pattern nests deeper than %{MaxDepth} levels.')
 
 -- Joins child nodes into a concatenation or an alternation.
-fn (&&Builder) join(kind int, items []int) -> !int:
+fn (&&Builder) join(kind int, items []int) -> Error!int:
     start := self.kids.len()
     depth := 0
     empty := kind == NCat
@@ -607,7 +613,7 @@ fn (&&Builder) join(kind int, items []int) -> !int:
     return self.add(Node{kind=kind, a=start, b=items.len(), depth=depth + 1, empty=empty})
 
 -- alt := cat ('|' cat)*. Stops at `)` and at the end.
-fn (&&Builder) parse_alt() -> !int:
+fn (&&Builder) parse_alt() -> Error!int:
     var branches []int = {}
     branches.append(self.parse_cat()!)
     while self.peek() == '|':
@@ -617,7 +623,7 @@ fn (&&Builder) parse_alt() -> !int:
         return branches[0]
     return self.join(NAlt, branches)
 
-fn (&&Builder) parse_cat() -> !int:
+fn (&&Builder) parse_cat() -> Error!int:
     var items []int = {}
     while:
         self.skip_x()
@@ -648,7 +654,7 @@ fn (&&Builder) parse_cat() -> !int:
         return items[0]
     return self.join(NCat, items)
 
-fn (&&Builder) parse_number() -> !int:
+fn (&&Builder) parse_number() -> Error!int:
     start := self.pos
     n := 0
     while is_digit(self.peek()):
@@ -662,7 +668,7 @@ fn (&&Builder) parse_number() -> !int:
         return self.too_big('The repetition count is over the limit of %{MaxInsts}.')
     return n
 
-fn (&&Builder) parse_repeat(child int) -> !int:
+fn (&&Builder) parse_repeat(child int) -> Error!int:
     open := self.pos
     c := self.peek()
     self.pos += 1
@@ -702,11 +708,11 @@ fn (&&Builder) parse_repeat(child int) -> !int:
     cn := self.nodes[child]
     return self.add(Node{kind=NRepeat, a=child, b=min, c=max, d=g, depth=cn.depth + 1, empty=min == 0 or cn.empty})
 
-fn (&&Builder) assertion(kind int) -> !int:
+fn (&&Builder) assertion(kind int) -> Error!int:
     return self.add(Node{kind=NAssert, a=kind, empty=true})
 
 -- Returns a node, or -1 for `(?flags)`.
-fn (&&Builder) parse_atom() -> !int:
+fn (&&Builder) parse_atom() -> Error!int:
     c := self.peek()
     switch c:
         case '(':
@@ -736,7 +742,7 @@ fn (&&Builder) parse_atom() -> !int:
         else:
             return self.literal(self.rune())
 
-fn (&&Builder) literal(cp int) -> !int:
+fn (&&Builder) literal(cp int) -> Error!int:
     if self.has(FlagI) and (cp >= 128 or is_alpha(cp)):
         self.ops = {}
         self.leaf(SetRange, cp, cp)
@@ -749,7 +755,7 @@ fn (&&Builder) leaf(op int, a int, b int):
     self.ops.append(b)
 
 -- Makes a set of the ops in `ops` and returns its node.
-fn (&&Builder) finish_set(fold bool) -> !int:
+fn (&&Builder) finish_set(fold bool) -> Error!int:
     off := self.sets.len()
     flags := 0
     if fold:
@@ -765,7 +771,7 @@ fn (&&Builder) finish_set(fold bool) -> !int:
     self.sets[off + 1] = set_ascii(self.sets.span(), off, 1)
     return self.add(Node{kind=NSet, a=off})
 
-fn (&&Builder) parse_group() -> !int:
+fn (&&Builder) parse_group() -> Error!int:
     open := self.pos
     self.pos += 1
     saved := self.flags
@@ -814,7 +820,7 @@ fn (&&Builder) parse_group() -> !int:
     cn := self.nodes[child]
     return self.add(Node{kind=NGroup, a=child, b=group, depth=cn.depth + 1, empty=cn.empty})
 
-fn (&&Builder) parse_name() -> !str:
+fn (&&Builder) parse_name() -> Error!str:
     start := self.pos
     while:
         c := self.peek()
@@ -838,7 +844,7 @@ fn (&&Builder) parse_name() -> !str:
     return name
 
 -- Parses `flags)` or `flags:` after `(?`. Returns whether a group body follows.
-fn (&&Builder) parse_flags(open int) -> !bool:
+fn (&&Builder) parse_flags(open int) -> Error!bool:
     negate := false
     count := 0
     seen := 0
@@ -906,7 +912,7 @@ fn (&&Builder) perl_class(c int):
         self.leaf(SetNot, 0, 0)
 
 -- An escape outside a class. `pos` is at the backslash.
-fn (&&Builder) parse_escape() -> !int:
+fn (&&Builder) parse_escape() -> Error!int:
     start := self.pos
     c := self.peek_at(1)
     switch c:
@@ -963,7 +969,7 @@ fn (&&Builder) parse_escape() -> !int:
             return self.literal(cp)
 
 -- Reads `n` hex digits, or `{...}` when a brace follows.
-fn (&&Builder) hex_escape(start int, n int) -> !int:
+fn (&&Builder) hex_escape(start int, n int) -> Error!int:
     cp := 0
     if self.peek() == '{':
         self.pos += 1
@@ -989,7 +995,7 @@ fn (&&Builder) hex_escape(start int, n int) -> !int:
     return cp
 
 -- Reads the character of an escape. `pos` is after the backslash, `start` at it.
-fn (&&Builder) escape_char(start int, in_class bool) -> !int:
+fn (&&Builder) escape_char(start int, in_class bool) -> Error!int:
     c := self.peek()
     if c == -1:
         return self.fail_at(start, 'The pattern ends with a `\\`. Write `\\\\` to match a backslash.')
@@ -1032,7 +1038,7 @@ fn (&&Builder) escape_char(start int, in_class bool) -> !int:
 
 -- `\pL`, `\p{Name}`, `\p{gc=Name}`, `\p{sc=Name}`, and `\P` for the rest. `pos` is at the backslash.
 -- Adds one value to `ops`.
-fn (&&Builder) unicode_class() -> !void:
+fn (&&Builder) unicode_class() -> Error!void:
     start := self.pos
     negated := self.peek_at(1) == 'P'
     self.pos += 2
@@ -1122,7 +1128,7 @@ fn (&&Builder) ascii_class(name str) -> bool:
     return true
 
 -- A class from `[` to `]`. Adds one value to `ops`.
-fn (&&Builder) class_bracket() -> !void:
+fn (&&Builder) class_bracket() -> Error!void:
     open := self.pos
     self.pos += 1
     self.enter(open)!
@@ -1172,7 +1178,7 @@ fn (&&Builder) class_add(op int, a int, b int, count int):
         self.leaf(SetOr, 0, 0)
 
 -- The members of a class up to `]` or a set operator. Adds one value to `ops`.
-fn (&&Builder) class_union(open int, start_count int) -> !void:
+fn (&&Builder) class_union(open int, start_count int) -> Error!void:
     count := start_count
     while:
         self.skip_x()
@@ -1258,7 +1264,7 @@ fn (&&Builder) class_union(open int, start_count int) -> !void:
 fn (&Builder) pc() -> int:
     return self.insts.len() / 3
 
-fn (&&Builder) emit(op int, a int, b int) -> !int:
+fn (&&Builder) emit(op int, a int, b int) -> Error!int:
     if self.insts.len() / 3 >= MaxInsts:
         self.msg = 'The pattern is too big: its program has more than %{MaxInsts} instructions. Lower the repetition counts.'
         self.err_pos = 0
@@ -1269,7 +1275,7 @@ fn (&&Builder) emit(op int, a int, b int) -> !int:
     return self.insts.len() / 3 - 1
 
 -- Emits a split whose first way enters the code that follows it. Returns the split, to set its other way later.
-fn (&&Builder) split_enter(greedy bool) -> !int:
+fn (&&Builder) split_enter(greedy bool) -> Error!int:
     s := self.emit(OpSplit, 0, 0)!
     if greedy:
         self.insts[s * 3 + 1] = s + 1
@@ -1285,7 +1291,7 @@ fn (&Builder) split_leave(s int, greedy bool):
         self.insts[s * 3 + 1] = self.pc()
 
 -- Emits a split that goes back to `top` first when greedy, and on to the next instruction otherwise.
-fn (&&Builder) split_back(top int, greedy bool) -> !void:
+fn (&&Builder) split_back(top int, greedy bool) -> Error!void:
     s := self.emit(OpSplit, 0, 0)!
     if greedy:
         self.insts[s * 3 + 1] = top
@@ -1294,13 +1300,13 @@ fn (&&Builder) split_back(top int, greedy bool) -> !void:
         self.insts[s * 3 + 1] = s + 1
         self.insts[s * 3 + 2] = top
 
-fn (&&Builder) gen_all(root int) -> !void:
+fn (&&Builder) gen_all(root int) -> Error!void:
     _ = self.emit(OpSave, 0, 0)!
     self.gen(root)!
     _ = self.emit(OpSave, 1, 0)!
     _ = self.emit(OpMatch, 0, 0)!
 
-fn (&&Builder) gen(n int) -> !void:
+fn (&&Builder) gen(n int) -> Error!void:
     self.work += 1
     if self.work > MaxInsts * 8:
         self.msg = 'The pattern is too big: it repeats too many times. Lower the repetition counts.'
@@ -1343,7 +1349,7 @@ fn (&&Builder) gen(n int) -> !void:
         else:
             self.gen_repeat(node)!
 
-fn (&&Builder) gen_repeat(node Node) -> !void:
+fn (&&Builder) gen_repeat(node Node) -> Error!void:
     greedy := node.d == 1
     child := node.a
     if node.c == -1:

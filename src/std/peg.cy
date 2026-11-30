@@ -41,6 +41,20 @@ const MaxStack = 100000
 --| A match stops when it has more captures than this: `parse` returns `error.TooBig`, the other functions panic.
 const MaxCaptures = 1000000
 
+--| The errors of `peg.compile`. `Syntax`: the grammar is malformed, is not valid UTF-8, calls a rule that is not
+--| defined, is left recursive or repeats something that can match nothing. `TooBig`: the grammar is over `MaxInsts`.
+type Error error:
+    case Syntax
+    case TooBig
+
+--| The errors of `Peg.parse`. `NoMatch`: the grammar does not match or stops before the end of the input.
+--| `TooDeep`: the match is over `MaxStack`. `TooBig`: the match is over `MaxCaptures`.
+--| A function that compiles and parses can return `(peg.Error || peg.ParseError)!T`.
+type ParseError error:
+    case NoMatch
+    case TooDeep
+    case TooBig
+
 --| Where and why compiling or `parse` failed. `pos` is a byte offset into the grammar or the input.
 --| `line` and `col` start at 1, `col` counts bytes.
 --| After `parse`, `expected` has what the grammar could have matched at `pos`, as written in the grammar.
@@ -154,12 +168,12 @@ const NBackref = 11  -- a: name
 
 --| Compiles a grammar. Returns `error.Syntax` for a grammar that is malformed, calls a rule that is not defined,
 --| is left recursive or repeats something that can match nothing, and `error.TooBig` for one that is over `MaxInsts`.
-fn compile(grammar str) -> !Peg:
+fn compile(grammar str) -> Error!Peg:
     var diag Diag = {}
     return compile(grammar, &&diag)
 
 --| Compiles a grammar. On failure, `diag` tells where and why.
-fn compile(grammar str, diag &&Diag) -> !Peg:
+fn compile(grammar str, diag &&Diag) -> Error!Peg:
     diag.* = Diag{}
     if !str.is_utf8(grammar.span()):
         diag.msg = 'The grammar is not valid UTF-8.'
@@ -226,13 +240,13 @@ fn (&Peg) match(s str, start int) -> ?Capture:
 
 --| Matches all of `s`. Returns `error.NoMatch` when the grammar does not match or stops before the end,
 --| `error.TooDeep` when the match is over `MaxStack` and `error.TooBig` when it is over `MaxCaptures`.
-fn (&Peg) parse(s str) -> !Capture:
+fn (&Peg) parse(s str) -> ParseError!Capture:
     var diag Diag = {}
     return self.parse(s, &&diag)
 
 --| Matches all of `s`. On failure, `diag` tells the farthest place that the match reached and what the grammar
 --| expected there.
-fn (&Peg) parse(s str, diag &&Diag) -> !Capture:
+fn (&Peg) parse(s str, diag &&Diag) -> ParseError!Capture:
     diag.* = Diag{}
     r := new_run()
     res := self.run(s, 0, ModeTrack, &&r)
@@ -706,12 +720,12 @@ fn (&Capture) expand(repl str) -> str:
     -- Set by `parse_percent` for a class such as `%D` outside brackets.
     negated bool = false
 
-fn (&&Builder) fail(msg str) -> error:
+fn (&&Builder) fail(msg str) -> Error:
     self.msg = msg
     self.err_pos = self.pos
     return error.Syntax
 
-fn (&&Builder) fail_at(pos int, msg str) -> error:
+fn (&&Builder) fail_at(pos int, msg str) -> Error:
     self.msg = msg
     self.err_pos = pos
     return error.Syntax
@@ -744,13 +758,13 @@ fn (&Builder) skip():
         else:
             return
 
-fn (&&Builder) add(node Node) -> !int:
+fn (&&Builder) add(node Node) -> Error!int:
     if node.depth > MaxDepth:
         return self.fail_at(node.from, 'The grammar nests deeper than %{MaxDepth} levels.')
     self.nodes.append(node)
     return self.nodes.len() - 1
 
-fn (&&Builder) enter() -> !void:
+fn (&&Builder) enter() -> Error!void:
     self.depth += 1
     if self.depth > MaxDepth:
         return self.fail('The grammar nests deeper than %{MaxDepth} levels.')
@@ -780,7 +794,7 @@ fn (&Builder) at_rule() -> bool:
     self.pos = save
     return res
 
-fn (&&Builder) build() -> !void:
+fn (&&Builder) build() -> Error!void:
     self.skip()
     if self.at_rule():
         while self.pos < self.src.len():
@@ -816,7 +830,7 @@ fn (&&Builder) build() -> !void:
     self.gen_all()!
 
 -- alt := seq ('/' seq)*
-fn (&&Builder) parse_alt() -> !int:
+fn (&&Builder) parse_alt() -> Error!int:
     self.enter()!
     from := self.pos
     var branches []int = {}
@@ -832,7 +846,7 @@ fn (&&Builder) parse_alt() -> !int:
         return branches[0]
     return self.join(NAlt, branches, from)
 
-fn (&&Builder) join(kind int, items []int, from int) -> !int:
+fn (&&Builder) join(kind int, items []int, from int) -> Error!int:
     start := self.kids.len()
     depth := 0
     for items |n|:
@@ -841,7 +855,7 @@ fn (&&Builder) join(kind int, items []int, from int) -> !int:
             depth = self.nodes[n].depth
     return self.add(Node{kind=kind, a=start, b=items.len(), from=from, to=self.pos, depth=depth + 1})
 
-fn (&&Builder) parse_seq() -> !int:
+fn (&&Builder) parse_seq() -> Error!int:
     self.skip()
     from := self.pos
     var items []int = {}
@@ -861,7 +875,7 @@ fn (&&Builder) parse_seq() -> !int:
         return items[0]
     return self.join(NSeq, items, from)
 
-fn (&&Builder) parse_prefix() -> !int:
+fn (&&Builder) parse_prefix() -> Error!int:
     c := self.peek()
     if c != '&' and c != '!':
         return self.parse_suffix()
@@ -879,7 +893,7 @@ fn (&&Builder) parse_prefix() -> !int:
         kind = NNot
     return self.add(Node{kind=kind, a=child, from=from, to=self.pos, depth=self.nodes[child].depth + 1})
 
-fn (&&Builder) parse_number(what str) -> !int:
+fn (&&Builder) parse_number(what str) -> Error!int:
     start := self.pos
     n := 0
     while is_digit(self.peek()):
@@ -895,10 +909,10 @@ fn (&&Builder) parse_number(what str) -> !int:
         return error.TooBig
     return n
 
-fn (&&Builder) rep(child int, min int, max int, from int) -> !int:
+fn (&&Builder) rep(child int, min int, max int, from int) -> Error!int:
     return self.add(Node{kind=NRep, a=child, b=min, c=max, from=from, to=self.pos, depth=self.nodes[child].depth + 1})
 
-fn (&&Builder) parse_suffix() -> !int:
+fn (&&Builder) parse_suffix() -> Error!int:
     from := self.pos
     node := self.parse_primary()!
     while:
@@ -947,7 +961,7 @@ fn (&&Builder) parse_suffix() -> !int:
     return node
 
 -- Reads the string after `->` and checks its `%` references.
-fn (&&Builder) parse_template() -> !str:
+fn (&&Builder) parse_template() -> Error!str:
     at := self.pos
     lit := self.parse_literal()!
     var buf []byte = {}
@@ -972,7 +986,7 @@ fn (&&Builder) parse_template() -> !str:
     b int
 
 -- Reads an escape after `\` in a literal or a class and returns its code point.
-fn (&&Builder) parse_escape() -> !int:
+fn (&&Builder) parse_escape() -> Error!int:
     at := self.pos - 1
     c := self.peek()
     if c == -1:
@@ -1021,7 +1035,7 @@ fn (&&Builder) parse_escape() -> !int:
             return self.fail_at(at, 'Unknown escape `\\%{str.init_rune(cp)}`. The escapes are `\\n \\r \\t \\\\ \\\' \\" \\[ \\] \\- \\^ \\xHH \\u{H..}`.')
 
 -- Reads a literal in quotes into `lits`.
-fn (&&Builder) parse_literal() -> !Lit:
+fn (&&Builder) parse_literal() -> Error!Lit:
     open := self.pos
     quote := self.peek()
     self.pos += 1
@@ -1045,7 +1059,7 @@ fn (&&Builder) parse_literal() -> !Lit:
     return Lit{a=start, b=self.lits.len() - start}
 
 -- Turns the bytes of `lit`, the last literal in `lits`, into code points, for a literal `'..'i` that ignores case.
-fn (&&Builder) fold_literal(lit Lit, from int) -> !int:
+fn (&&Builder) fold_literal(lit Lit, from int) -> Error!int:
     var buf []byte = {}
     for 0..lit.b |i|:
         buf.append(byte(self.lits[lit.a + i]))
@@ -1059,7 +1073,7 @@ fn (&&Builder) fold_literal(lit Lit, from int) -> !int:
     return self.add(Node{kind=NStr, a=lit.a, b=self.lits.len() - lit.a, c=1, from=from, to=self.pos})
 
 -- Adds a set of code point ranges to `sets` and returns its node.
-fn (&&Builder) set_node(ranges []int, negated bool, from int) -> !int:
+fn (&&Builder) set_node(ranges []int, negated bool, from int) -> Error!int:
     off := self.sets.len()
     lo := 0
     hi := 0
@@ -1087,7 +1101,7 @@ fn (&&Builder) set_node(ranges []int, negated bool, from int) -> !int:
     return self.add(Node{kind=NSet, a=off, from=from, to=self.pos})
 
 -- Reads the letter of a `%x` class after the `%` and returns its ranges.
-fn (&&Builder) parse_percent(in_class bool) -> ![]int:
+fn (&&Builder) parse_percent(in_class bool) -> Error![]int:
     at := self.pos - 1
     c := self.peek()
     if c == '{':
@@ -1110,7 +1124,7 @@ fn (&&Builder) parse_percent(in_class bool) -> ![]int:
         return self.fail('In a class, the name of a class goes on to the last letter, digit or `_`, so this reads as `' + '%' + name + '`. Put the other characters first: `[' + name[1..] + '%' + name[0..1] + ']`.')
     return self.fail('Unknown class `' + '%' + name + '`. The classes are `%a %c %d %g %l %p %s %u %w %x`, their upper case forms for the opposite, and `%nl`.')
 
-fn (&&Builder) parse_class() -> !int:
+fn (&&Builder) parse_class() -> Error!int:
     open := self.pos
     self.pos += 1
     negated := false
@@ -1153,20 +1167,20 @@ fn (&&Builder) parse_class() -> !int:
         return self.fail_at(open, 'This class is empty. Write `\\]` for a `]` in a class.')
     return self.set_node(ranges, negated, open)
 
-fn (&&Builder) expect_close(open int, close str, what str) -> !void:
+fn (&&Builder) expect_close(open int, close str, what str) -> Error!void:
     self.skip()
     for 0..close.len() |i|:
         if self.peek_at(i) != int(close[i]):
             return self.fail('Expected `%{close}` to close the %{what} that starts at offset %{open}, found %{show(self.peek())}.')
     self.pos += close.len()
 
-fn (&&Builder) cap(child int, kind int, aux int, from int) -> !int:
+fn (&&Builder) cap(child int, kind int, aux int, from int) -> Error!int:
     depth := 0
     if child >= 0:
         depth = self.nodes[child].depth + 1
     return self.add(Node{kind=NCap, a=child, b=kind, c=aux, from=from, to=self.pos, depth=depth})
 
-fn (&&Builder) parse_primary() -> !int:
+fn (&&Builder) parse_primary() -> Error!int:
     from := self.pos
     c := self.peek()
     switch c:
@@ -1221,7 +1235,7 @@ fn (&&Builder) parse_primary() -> !int:
                 return self.fail('Unexpected %{show(cp)}. Text goes in quotes: `\'%{str.init_rune(cp)}\'`.')
             return self.fail('Unexpected %{show(c)}. Text goes in quotes: `\'%{str.init_rune(c)}\'`.')
 
-fn (&&Builder) parse_capture() -> !int:
+fn (&&Builder) parse_capture() -> Error!int:
     from := self.pos
     self.enter()!
     self.pos += 1
@@ -1254,7 +1268,7 @@ fn (&&Builder) parse_capture() -> !int:
     return node
 
 -- Points each call at its rule.
-fn (&&Builder) resolve() -> !void:
+fn (&&Builder) resolve() -> Error!void:
     for 0..self.nodes.len() |i|:
         if self.nodes[i].kind != NCall:
             continue
@@ -1325,7 +1339,7 @@ fn (&Builder) left_calls(n int, out &&[]int):
         else:
             pass
 
-fn (&&Builder) check() -> !void:
+fn (&&Builder) check() -> Error!void:
     nrules := self.rules.len()
     if nrules > 0:
         self.nulls = []bool(nrules, false)
@@ -1375,7 +1389,7 @@ fn (&&Builder) check() -> !void:
 fn (&Builder) here() -> int:
     return self.insts.len() / 3
 
-fn (&&Builder) emit(op int, a int, b int) -> !int:
+fn (&&Builder) emit(op int, a int, b int) -> Error!int:
     if self.insts.len() / 3 >= MaxInsts:
         self.msg = 'The grammar is too big: its program has more than %{MaxInsts} instructions.'
         self.err_pos = 0
@@ -1404,7 +1418,7 @@ fn (&Builder) text_of(n int) -> str:
         return txt[0..end] + '...'
     return txt
 
-fn (&&Builder) gen(n int) -> !void:
+fn (&&Builder) gen(n int) -> Error!void:
     self.work += 1
     if self.work > MaxInsts * 8:
         self.msg = 'The grammar is too big: it repeats too many times.'
@@ -1499,7 +1513,7 @@ fn (&&Builder) gen(n int) -> !void:
         else:
             pass
 
-fn (&&Builder) gen_all() -> !void:
+fn (&&Builder) gen_all() -> Error!void:
     if self.rules.len() == 0:
         self.gen(self.roots[0])!
         _ = self.emit(OpEnd, 0, 0)!

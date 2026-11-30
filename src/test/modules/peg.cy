@@ -481,4 +481,54 @@ t.eq('Expected `\'select\'i` at line 1, column 2, found `s`.', ci_diag.msg)
 -- A grammar that backtracks a lot still ends: `(a / a)* b` is linear, since a repetition gives nothing back.
 t.eq(-1, ends(`('a' / 'a')* 'b'`, str([]byte(100000, 'a'))))
 
+-- Error sets: `compile` returns `peg.Error`, `parse` returns `peg.ParseError`. The `switch`es cover every name
+-- without an `else`.
+fn compile_kind(grammar str) -> str:
+    _ = peg.compile(grammar) !else |err|:
+        switch err:
+            case error.Syntax:
+                return 'syntax'
+            case peg.Error.TooBig:
+                return 'too big'
+    return 'ok'
+
+fn parse_kind(grammar str, s str) -> str:
+    p := peg.compile(grammar) !else:
+        return 'grammar'
+    _ = p.parse(s) !else |err|:
+        switch err:
+            case error.NoMatch:
+                return 'no match'
+            case peg.ParseError.TooDeep:
+                return 'too deep'
+            case error.TooBig:
+                return 'too big'
+    return 'ok'
+
+t.eq('syntax', compile_kind('[]'))
+t.eq('too big', compile_kind("'a'^70000"))
+t.eq('ok', compile_kind("'a'"))
+t.eq('no match', parse_kind("'a'", 'b'))
+t.eq('too deep', parse_kind("s <- '(' s ')' / 'x'", str([]byte(100001, '(')) + 'x' + str([]byte(100001, ')'))))
+t.eq('too big', parse_kind(`{.}*`, str([]byte(1000001, 'a'))))
+t.eq('ok', parse_kind("'a'", 'a'))
+
+-- A function declared with the union of both sets propagates either with `!`.
+fn count_nums(grammar str, s str) -> (peg.Error || peg.ParseError)!int:
+    c := peg.compile(grammar)!.parse(s)!
+    return c.all('num').len()
+
+fn count_err(grammar str, s str) -> str:
+    _ = count_nums(grammar, s) !else |err|:
+        if err == error.Syntax:
+            return 'syntax'
+        if err == error.NoMatch:
+            return 'no match'
+        return '%{err}'
+    return 'ok'
+
+t.eq(3, count_nums(`{:num: %d+ :} (',' {:num: %d+ :})*`, '1,22,3')!)
+t.eq('syntax', count_err(`'a`, ''))
+t.eq('no match', count_err(`{:num: %d+ :}`, 'x'))
+
 --cytest: pass

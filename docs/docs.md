@@ -5819,6 +5819,18 @@ else |err|:
 ```
 A counted repetition is expanded, so `\w{100}` is 100 steps of the program. A program over `regex.MaxInsts` (32768) instructions is `error.TooBig`, and groups, classes and repetitions nest at most `regex.MaxDepth` (250) deep. The number of instructions times the capture slots (two per group, counting group 0) must not be over `regex.MaxSlotTable` (1048576), or `compile` returns `error.TooBig`, so a search with captures takes at most 16 MiB. Write `(?:...)` for a group that needs no capture. One search takes at most the size of the program times the length of the input. A compiled `Regex` does not change: compile once and use it for every search.
 
+`regex.compile` returns `regex.Error!Regex`: the error set `regex.Error` has `Syntax` and `TooBig`, and a search does not fail. A `switch` on the error needs no `else` when it handles both, and comparing it with a name that is not in the set is a compile error. A function that compiles a pattern can declare the set and propagate with `!`:
+```cy
+type KvError = regex.Error || ParseIntError
+
+fn kv_sum(s str) -> KvError!int:
+    re := regex.compile(`(\w+)=(\d+)`)!
+    sum := 0
+    for re.captures_all(s) |c|:
+        sum += int.parse(c[2])!
+    return sum
+```
+
 ### Parsing expression grammars.
 The `peg` module matches text with a parsing expression grammar (PEG): patterns with rules that call each other. It is for input that a regular expression can not describe, such as nested brackets, and for a format with several parts that is easier to read as rules. The syntax is that of the `re` module of [LPeg](https://www.inf.puc-rio.br/~roberto/lpeg/re.html):
 ```cy
@@ -5905,6 +5917,23 @@ else |err|:
 Matching is by Unicode code point: `.` and `[가-힣]` take a whole character, and offsets are in bytes. A byte of the input that is not UTF-8 is one character for `.` and for a negated class. The syntax is a subset of LPeg's `re` with the same meaning, with these differences: strings and classes have escapes, `'text'i` ignores case, a named capture is a node of the result, `=name` matches the whole text of the capture, and what calls a Lua function (`p -> name`, `p => name`) or builds a table (`{| p |}`) is not supported. In a class, a `%` name goes on to the last letter, as in `re`: write `[_%w]`, not `[%w_]`.
 
 A grammar backtracks, so there is no bound on the time of a match as there is for `regex`: a grammar can take time that grows fast with the length of the input. A match keeps a stack of open rule calls and choices. When the stack is over `peg.MaxStack` (100000) entries, for input that nests very deep, `parse` returns `error.TooDeep`, and for a match with more than `peg.MaxCaptures` (1000000) captures it returns `error.TooBig`. The functions that return an option panic in these cases. A call at the end of the last choice of a rule takes no stack: `tail <- !. / . tail` runs over any length of input. A grammar over `peg.MaxInsts` (65536) instructions is `error.TooBig` (`p^100` takes 100 times the instructions of `p`), and patterns nest at most `peg.MaxDepth` (250) deep. A compiled `Peg` does not change: compile once and use it for every match.
+
+The errors are two sets. `peg.compile` returns `peg.Error!Peg`, with `Syntax` and `TooBig`. `Peg.parse` returns `peg.ParseError!Capture`, with `NoMatch`, `TooDeep` and `TooBig`. A function that does both declares the union:
+```cy
+fn count_nums(grammar str, s str) -> (peg.Error || peg.ParseError)!int:
+    c := peg.compile(grammar)!.parse(s)!
+    return c.all('num').len()
+
+try:
+    print(count_nums(`{:num: %d+ :}`, 'x')!)
+else |err|:
+    switch err:
+        case error.Syntax, error.TooBig:
+            print('grammar')
+        case error.NoMatch, error.TooDeep:
+            print('input')
+--> input
+```
 
 ### Paths.
 The `path` module reads and builds path strings with `/` as the separator. It does not look at the file system, so an embedding host that refuses `os` can still allow it. It works like Go's `path` package: a Windows path with `\` is not split.

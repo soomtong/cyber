@@ -348,4 +348,41 @@ re2 := re
 t.eq(true, re2.is_match('a=1'))
 t.eq(true, regex.unicode_version().len() >= 5)
 
+-- Error sets: `compile` returns `regex.Error`. The `switch` covers every name without an `else`.
+fn compile_kind(pat str) -> str:
+    _ = regex.compile(pat) !else |err|:
+        switch err:
+            case error.Syntax:
+                return 'syntax'
+            case regex.Error.TooBig:
+                return 'too big'
+    return 'ok'
+
+t.eq('syntax', compile_kind('('))
+t.eq('too big', compile_kind('\\w{100}{100}{100}'))
+t.eq('ok', compile_kind('a'))
+
+-- A function declared with a set that includes `regex.Error` propagates with `!`.
+type KvError = regex.Error || ParseIntError
+
+fn kv_sum(s str) -> KvError!int:
+    re := regex.compile(`(\w+)=(\w+)`)!
+    sum := 0
+    for re.captures_all(s) |c|:
+        sum += int.parse(c[2])!
+    return sum
+
+fn kv_err(s str) -> str:
+    _ = kv_sum(s) !else |err|:
+        switch err:
+            case error.Syntax, error.TooBig:
+                return 'pattern'
+            case error.InvalidCharacter, error.Overflow:
+                return 'number'
+    return 'ok'
+
+t.eq(5, kv_sum('a=2 b=3')!)
+t.eq('number', kv_err('a=x'))
+t.eq('ok', kv_err('a=1'))
+
 --cytest: pass

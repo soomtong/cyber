@@ -6,8 +6,8 @@ const mimalloc_lib = @import("lib/mimalloc/lib.zig");
 const tcc_lib = @import("lib/tcc/lib.zig");
 const Translator = @import("translate_c").Translator;
 
-// FIND: v0.5.4
-const Version = "0.5.4";
+// FIND: v0.5.5
+const Version = "0.5.5";
 
 var optMalloc: ?Allocator = undefined;
 var selinux: bool = undefined;

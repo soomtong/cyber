@@ -5,10 +5,10 @@
 
 ## 현재 상태
 
-- 브랜치 `master`, origin/master와 같다(이 기록 커밋 뒤 push 전). `unreleased.md`는 머리말만 있다(0.5.4에 모두 옮겼다).
+- 브랜치 `master`, origin/master와 같다. `unreleased.md`는 머리말만 있다(0.5.4에 모두 옮겼다).
 - 0.5.4 릴리스(2026-11-30): 태그 `0.5.4` → `fcbcedd5`, 빌드 `build-107-fcbcedd`, 에셋 15개, Latest. 노트 `docs/releases/0.5.4.md`.
   newtype(`type UserId(int)`, `.0`, `int(u)`, `with Ops[...]`), struct `Map` 키, private tuple 위치 초기화(F-237), tuple `use`
-  임베딩 panic(F-238). 결정 `docs/decisions/project_branded_types.md`. tars-agent `72ef4d7`, cyber.nvim `b8c83ce`는 push 전.
+  임베딩 panic(F-238). 결정 `docs/decisions/project_branded_types.md`(연산자 기본 제공은 하지 않기로 함). tars-agent `c3e06b6`, cyber.nvim `b8c83ce`까지 push.
 - 0.5.3 릴리스(2026-11-29): 태그 `0.5.3` → `0bf3828a`, 빌드 `build-97-0bf3828`, 에셋 15개. 노트 `docs/releases/0.5.3.md`.
   `?.`, `step_by`, `sort_by_key` · `max_by_key` · `min_by_key`, 병합 정렬, 슬라이스 원소 `==`, 시프트 우선순위, `Duration.format` 단위.
 - 0.5.2 릴리스(2026-11-29): 태그 `0.5.2` → `694fb3c9`, 빌드 `build-69-694fb3c`, 에셋 15개.

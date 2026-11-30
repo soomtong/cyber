@@ -668,6 +668,11 @@ pub const Cstr = struct {
 
     allow_ct_sym: bool = false,
 
+    /// For an `if` expression that is the `else` of another one (`sema_expr.semaElseJoin`): `target_t` is the type
+    /// of the outer first branch. A branch that has it, or that converts to it (a payload, a literal), takes it, and
+    /// an error value or result of another set joins with it to the wider type.
+    join_hint: bool = false,
+
     target_t: ?*cy.Type = null,
 
     pub fn initRequire(type_: *cy.Type) Cstr {

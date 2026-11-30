@@ -2040,6 +2040,10 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             const sym = try cy.template.expand_template_ast(c, c.sema.ref_tmpl, &.{ ref.child }, node);
             return Expr.initSym(sym);
         },
+        .unwrap_res => {
+            // `Box[A!%T]`: in a type argument, `!%` is read as an unwrap followed by `%`.
+            return c.reportErrorFmt("`!` unwraps a result and can not be evaluated here. `E!%T` infers `T` only as a parameter type or after `?` (`res A!%T`, `res ?A!%T`), not inside a type argument such as `Box[A!%T]`. Infer `T` from another parameter, or take `Box[%B]`.", &.{}, node);
+        },
         .error_union => {
             const eu = node.cast(.error_union);
             const err_t = try evalType(c, eu.err);

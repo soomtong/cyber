@@ -374,7 +374,14 @@ n := int.parse(s) !else |err|:
   2026-11-30). `semaPropagateError`는 `fitTarget`을 거치지 않고 오류 case를 바로 만든다. `fn f() -> B!A: return A.X`는 오류다.
 - `E!%T`는 시그니처의 타입 자리에서만 읽는다(infer 파라미터, `sema_func.inferCtArgs`의 `.error_union`). 식에서 `r!%n`은
   언랩한 값의 나머지다.
-- `else if` 사슬도 분기를 넓은 타입으로 맞춘다. `error.X == opt`(옵션)도 된다.
+- `else if` 사슬: 안쪽 `if`는 바깥 첫 분기의 타입을 join 힌트(`Cstr.join_hint`)로 받는다. 그 타입이거나 그 타입으로
+  변환되는 분기(payload, 리터럴)는 그 타입이 되고, 다른 집합의 결과는 넓은 타입으로 맞춘다(`sema_expr.semaJoinBranch`).
+  힌트를 아예 넘기지 않던 중간 수정은 `if (d) open() else if (c) 3 else open()` 같은 error set 없는 코드를 깨서 고쳤다.
+  `error.X == opt`(옵션)도 된다.
+- `E!%T`는 파라미터 타입의 바깥(`res A!%T`), `?` 뒤(`?A!%T`), 괄호 합 뒤(`(A || B)!%T`)에서 추론한다. 타입 인자 안
+  (`Box[A!%T]`)은 식으로 읽혀 `cte`의 `.unwrap_res`가 그렇다고 알리는 오류다.
+- 닫힌 함수 타입 파라미터(`f fn(int) -> A!%U`)에 반환 타입 없는 식 람다를 넘기면 람다가 열린 `!U`라 맞지 않는다(사양 11).
+  람다의 반환 타입을 적는다(매뉴얼에 적음).
 - `Result[T, E]`의 `E`는 `error`나 집합이어야 한다(`sema_type.resolveResultType`).
 - 스크립트가 core 집합과 같은 이름의 타입을 선언하면 core 쪽을 `core.ParseIntError`로 쓴다(`sym.errSetModuleName`).
 - 'Did you mean'은 편집 거리가 이름 길이의 절반보다 작을 때만 낸다.

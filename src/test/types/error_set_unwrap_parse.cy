@@ -45,6 +45,21 @@ fn ok() -> A!int:
 
 test.eq(un(ok()), 3)
 
+type B error:
+    case Z
+
+fn un_opt(res ?A!%T) -> T:
+    r := res.?
+    return r !else panic('failed')
+
+var oa ?A!int = ok()
+test.eq(un_opt(oa), 3)
+
+fn un_union(res (A || B)!%T) -> T:
+    return res !else panic('failed')
+
+test.eq(un_union(ok()), 3)
+
 -- `E![N]T` and the other payload types.
 fn pair() -> A![2]int:
     return [2]int{1, 2}

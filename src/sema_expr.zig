@@ -1109,9 +1109,15 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 var body_end_reachable = true;
                 {
                     var body: sema.ExprResult = undefined;
-                    if (cstr.target_t) |cstr_target_t| {
+                    if (cstr.target_t != null and !cstr.join_hint) {
+                        const cstr_target_t = cstr.target_t.?;
                         body = try semaExprCstrOptSoft(c, if_expr.body, cstr_target_t, cstr.soft_fits);
                         target_t = cstr_target_t;
+                    } else if (cstr.join_hint) {
+                        body = try semaJoinBranch(c, if_expr.body, cstr.target_t.?);
+                        target_t = body.type;
+                        c.varStack.items[res_local.id].inner.local.declIrStart.cast(.declare_local).decl_t = target_t;
+                        c.varStack.items[res_local.id].decl_t = target_t;
                     } else {
                         body = try c.semaExpr(if_expr.body, .{});
                         target_t = body.type;
@@ -1141,7 +1147,7 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 c.semaBlocks.items[outer].moves_start = @intCast(else_moves_start);
                 // Without a target type, the type is the one of the first branch and the other must have it.
                 const else_fits = if (cstr.target_t != null) cstr.soft_fits else null;
-                var else_body = if (cstr.target_t == null and isErrorOrResult(target_t))
+                var else_body = if ((cstr.target_t == null or cstr.join_hint) and isErrorOrResult(target_t))
                     try semaElseJoin(c, if_expr.else_expr, &target_t, res_local.id)
                 else
                     try semaExprCstrOptSoft(c, if_expr.else_expr, target_t, else_fits);
@@ -3149,8 +3155,11 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) 
 /// The `else` branch of an `if` expression whose first branch is an error value or a result and that has no target
 /// type: both branches take the wider type (`A` and `A || B`, `A!T` and `!T`), and the result local is retyped.
 fn semaElseJoin(c: *cy.Chunk, else_n: *ast.Node, target_t: **cy.Type, res_local: sema.LocalId) !sema.ExprResult {
-    // An `else if` joins its own branches first: a hint would make it check them against the first branch.
-    var res = if (else_n.type() == .if_expr) try c.semaExpr(else_n, .{}) else try semaExprHint(c, else_n, target_t.*);
+    // An `else if` takes the first branch's type as a join hint: its branches convert to it or join with it.
+    var res = if (else_n.type() == .if_expr)
+        try c.semaExpr(else_n, .{ .target_t = target_t.*, .join_hint = true })
+    else
+        try semaExprHint(c, else_n, target_t.*);
     if (res.type == target_t.* or res.type.id() == bt.Never) return res;
     if (try cy.sema_err.joinTypes(c, target_t.*, res.type, else_n)) |wide_t| {
         if (res.type != wide_t) res = (try cy.sema_err.fitTarget(c, res, wide_t, else_n)) orelse res;
@@ -3164,6 +3173,22 @@ fn semaElseJoin(c: *cy.Chunk, else_n: *ast.Node, target_t: **cy.Type, res_local:
     }
     if (try sema_lit.semaFitTarget(c, res, target_t.*, else_n)) |new| return new;
     return sema_lit.reportExpectedType(c, target_t.*, res.type, else_n);
+}
+
+/// The first branch of an `if` expression under a join hint (`Cstr.join_hint`): the hint's type when the branch has
+/// it or converts to it, the wider type of an error value or result that joins with it, or else its own type.
+fn semaJoinBranch(c: *cy.Chunk, node: *ast.Node, hint_t: *cy.Type) !sema.ExprResult {
+    var res = if (node.type() == .if_expr)
+        try c.semaExpr(node, .{ .target_t = hint_t, .join_hint = true })
+    else
+        try semaExprHint(c, node, hint_t);
+    if (res.type == hint_t or res.type.id() == bt.Never) return res;
+    if (try cy.sema_err.joinTypes(c, hint_t, res.type, node)) |wide_t| {
+        if (res.type != wide_t) res = (try cy.sema_err.fitTarget(c, res, wide_t, node)) orelse res;
+        return res;
+    }
+    if (try sema_lit.semaFitTarget(c, res, hint_t, node)) |new| return new;
+    return res;
 }
 
 fn isErrorOrResult(type_: *cy.Type) bool {

@@ -283,6 +283,10 @@ pub fn resolve_type_alias(c: *cy.Chunk, sym: *cy.sym.TypeAlias) anyerror!void {
         const type_ = try cte.evalType(c, sym.decl.?.target);
         sym.sym = type_.sym();
         sym.resolved = true;
+        if (cy.types.errSetOf(type_)) |set| {
+            // An unnamed union prints with the first alias that names it.
+            if (!set.named and set.alias == null) set.alias = @ptrCast(sym);
+        }
     } else {
         try resolveCustomTypeAlias(c, sym);
     }

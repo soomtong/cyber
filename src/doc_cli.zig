@@ -620,7 +620,7 @@ test "doc: --api prints a module of the embedded api.json." {
     defer out.deinit(t.allocator);
     try t.expect(try apiText(t.allocator, &out, "test", "json"));
     try t.expect(std.mem.startsWith(u8, out.items, "-- Module `json` of Cyber test: "));
-    try t.expect(std.mem.indexOf(u8, out.items, "\nfn parse(src str) -> !Value\n") != null);
+    try t.expect(std.mem.indexOf(u8, out.items, "\nfn parse(src str) -> ParseError!Value\n") != null);
     try t.expect(std.mem.indexOf(u8, out.items, "\ntype Value  (choice)\n") != null);
     try t.expect(std.mem.indexOf(u8, out.items, "\n  fn (&Value) get(key str) -> ?Value\n") != null);
 

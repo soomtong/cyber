@@ -344,7 +344,7 @@ test "Error sets are checked again on each change." {
     var out = try s.flush();
     const diags = items(out[0], &.{ "params", "diagnostics" });
     try t.expectEqual(@as(usize, 1), diags.len);
-    try t.expect(std.mem.startsWith(u8, str(diags[0], &.{"message"}), "`error.NotFoud` is not in the error set `FsError || ParseError`"));
+    try t.expect(std.mem.startsWith(u8, str(diags[0], &.{"message"}), "`error.NotFoud` is not in the error set `LoadError`"));
 
     // The same sets in the next check, and the outline lists them.
     try s.change(main_uri, 2, head ++ "print(read('a') !else 'b')\n");

@@ -4245,7 +4245,7 @@ type ParseError error:
 
 type LoadError = FsError || ParseError
 ```
-Both operands of `||` must be error sets: `FsError || int` and `FsError || error` are compile errors. A union that is not named prints as its sets (`FsError || ParseError`).
+Both operands of `||` must be error sets: `FsError || int` and `FsError || error` are compile errors. A union prints as the first alias that names it (`LoadError`), and as its sets when no alias does (`FsError || ParseError`). A set of another module prints with the module (`json.Error`).
 
 A value converts implicitly to a set that has all of its names, and to `error`:
 ```cy

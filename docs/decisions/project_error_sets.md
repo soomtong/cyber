@@ -299,6 +299,9 @@ fn run() -> !void                          -- 열린 집합, 지금과 같음
 - 이름 출력(`src/sym.zig` `errSetModuleName`): 다른 모듈의 이름 있는 집합은 모듈 이름을 붙여 쓴다(`json.ParseError`,
   `os.Error`). core의 집합과 main 청크(REPL 세션의 앞선 eval 포함)의 집합은 맨 이름이다. 이름 없는 합도 같은 이름으로 이어
   붙인다(`(ConfigError || json.Error)!int`). `type.name`도 같다.
+- 별칭이 이름 붙인 합은 그 별칭으로 출력한다(`os.CmdError`, `LoadError!int`, 다른 모듈이면 모듈 이름을 붙임). 원소가 같은
+  합을 여러 별칭이 이름 붙이면 처음 resolve된 별칭이다(`sema_type.resolve_type_alias`, `ErrorSet.alias`). 최상위 별칭은
+  모듈마다 선언 순서로 resolve되므로 결과는 결정적이다. 같은 원소의 합을 별칭 없이 `(A || B)`로 써도 그 별칭으로 나온다.
 - 고칠 수 없는 집합(다른 모듈의 집합, 이름 없는 합)에 이름이 빠지면 '`Add them to ...`' 대신 합을 쓴 반환 타입
   (`(peg.Error || peg.ParseError)!str`)이나 `!else |err|`로 이름을 바꾸라고 안내한다(`sema_err.isEditableSet`).
 - 실패한 세션 컴파일(REPL · LSP)이 선언하거나 만든 집합은 `Compiler.carryFailedCompile`이 `Sema.err_set_map`에서 지운다.

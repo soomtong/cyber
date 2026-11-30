@@ -1501,8 +1501,8 @@ pub fn unionErrorSets(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) !
     defer for (named_names) |name| if (name) |n| c.alloc.free(n);
     for ([_]*cy.Type{ a, b }, 0..) |operand, k| {
         const set = cy.types.errSetOf(operand).?;
-        if (set.named) {
-            // With its module when it is declared in another one (`json.Error`).
+        if (set.hasName()) {
+            // With its module when it is declared in another one (`json.Error`), or the alias of a union.
             named_names[k] = try c.sema.allocTypeName(operand);
             try parts.append(c.alloc, named_names[k].?);
         } else {

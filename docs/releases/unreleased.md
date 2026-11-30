@@ -26,7 +26,7 @@
 - `Result` 템플릿의 파라미터가 둘이 됐다(`Result[T, E]`, `!T`는 `Result[T, error]`). `Result[int]`로 직접 쓰던 코드는
   `Result[int, error]`나 `!int`로 고친다.
 - 다른 모듈의 집합은 메시지와 `type.name`에서 모듈 이름과 함께 나온다(`json.ParseError`, `os.Error`,
-  `(ConfigError || json.Error)!int`). 고칠 수 없는 집합에 이름이 빠진 전파 오류는 합을 쓴 반환 타입이나 `!else |err|`를 권한다.
+  `(ConfigError || json.Error)!int`). 별칭이 이름 붙인 합은 그 별칭으로 나온다(`os.CmdError`). 고칠 수 없는 집합에 이름이 빠진 전파 오류는 합을 쓴 반환 타입이나 `!else |err|`를 권한다.
 - `E!T`의 `unwrap()`이 컴파일 오류이던 것, `unwrap_error()`가 열린 `error`를 돌려주던 것, 집합 값이 `?error`로 변환되지
   않던 것을 고쳤다.
 - 결정과 구현 안내는 `docs/decisions/project_error_sets.md`.

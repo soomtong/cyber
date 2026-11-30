@@ -860,6 +860,15 @@ pub const ErrorSet = struct {
     /// The type name of an unnamed union: `parts` joined by ` || `. Owned.
     union_name: []const u8 = "",
 
+    /// The first type alias that names an unnamed union (`type LoadError = FsError || ParseError`), the name it
+    /// prints with. Set when the alias is resolved (`sema_type.resolve_type_alias`).
+    alias: ?*cy.Sym = null,
+
+    /// Whether the set prints with a name of its own: declared, or named by an alias.
+    pub fn hasName(self: *const ErrorSet) bool {
+        return self.named or self.alias != null;
+    }
+
     pub fn deinit(self: *ErrorSet, alloc: std.mem.Allocator) void {
         alloc.free(self.names);
         for (self.parts) |part| alloc.free(part);

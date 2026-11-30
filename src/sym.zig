@@ -1606,7 +1606,7 @@ pub fn writeSymName(s: *cy.Sema, w: *std.Io.Writer, sym: *cy.Sym, config: SymFor
             const err_t = variant.params[1].asPtr(*cy.Type);
             if (err_t != s.error_t) {
                 // `E!T`, and `(A || B)!T` for an unnamed union.
-                const unnamed = if (cy.types.errSetOf(err_t)) |set| !set.named else false;
+                const unnamed = if (cy.types.errSetOf(err_t)) |set| !set.hasName() else false;
                 if (unnamed) try w.writeByte('(');
                 try writeSymName(s, w, &err_t.sym().head, config);
                 if (unnamed) try w.writeByte(')');
@@ -1671,6 +1671,20 @@ pub fn writeSymName(s: *cy.Sema, w: *std.Io.Writer, sym: *cy.Sym, config: SymFor
         try writeLocalVariantParams(s, w, variant, config);
         try w.writeByte(']');
     } else {
+        if (sym.type == .type) {
+            if (cy.types.errSetOf(sym.cast(.type).type)) |set| {
+                if (!set.named and set.alias != null) {
+                    // An unnamed union that an alias names prints as the alias (`os.CmdError`).
+                    const alias = set.alias.?;
+                    if (aliasModuleName(s, alias)) |mod_name| {
+                        try w.writeAll(mod_name);
+                        try w.writeByte('.');
+                    }
+                    try w.writeAll(alias.name());
+                    return;
+                }
+            }
+        }
         if (sym.parent) |parent| {
             if (shouldWriteSym(parent, config)) {
                 try writeSymName(s, w, parent, config);
@@ -1692,6 +1706,15 @@ pub fn errSetModuleName(s: *cy.Sema, sym: *cy.Sym) ?[]const u8 {
     const set = cy.types.errSetOf(sym.cast(.type).type) orelse return null;
     if (!set.named) return null;
     const parent = sym.parent orelse return null;
+    if (parent.type != .chunk) return null;
+    if (parent == s.result_tmpl.head.parent.?) return null;
+    if (!isForeignChunk(s, parent.cast(.chunk).chunk)) return null;
+    return parent.name();
+}
+
+/// The module name to write before an alias that names an error set union, as for `errSetModuleName`.
+fn aliasModuleName(s: *cy.Sema, alias: *cy.Sym) ?[]const u8 {
+    const parent = alias.parent orelse return null;
     if (parent.type != .chunk) return null;
     if (parent == s.result_tmpl.head.parent.?) return null;
     if (!isForeignChunk(s, parent.cast(.chunk).chunk)) return null;

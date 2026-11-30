@@ -14,6 +14,9 @@ type Again error:
     case PermissionDenied
     case NotFound
 
+type Third error:
+    case Z
+
 -- A union is named with an alias. `NotFound` is in both and counts once.
 type LoadError = FsError || ParseError
 
@@ -54,9 +57,12 @@ test.eq(wide, error.NotFound)
 var same Again = e
 test.eq(same, error.NotFound)
 test.eq(type.name(FsError), 'FsError')
-test.eq(type.name(LoadError), 'FsError || ParseError')
+-- A union prints as its first alias, and as its sets when no alias names it.
+test.eq(type.name(LoadError), 'LoadError')
+test.eq(type.name(ParseError || Third), 'ParseError || Third')
 test.eq(type.name(FsError!str), 'FsError!str')
-test.eq(type.name((FsError || ParseError)!int), '(FsError || ParseError)!int')
+test.eq(type.name((FsError || ParseError)!int), 'LoadError!int')
+test.eq(type.name((ParseError || Third)!int), '(ParseError || Third)!int')
 test.eq(type.name(FsError || Again), 'FsError')
 
 -- Results.

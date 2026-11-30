@@ -75,3 +75,10 @@ Known differences from the compiler parser:
   expression or an assignment. The compiler accepts any statement there.
 - `-` directly before `fn`, `type`, `const`, `global` or `use` at the start of a
   statement is always read as visibility, like the compiler.
+- `E!T` (a result with an error set) after a name, `->` or in a field must have
+  `!` right after `E`: `a !T` is a parameter `a` of type `!T`. The compiler also
+  reads `E !T` as `E!T` there.
+- Inside an expression (`Future[E!T]`, `?E!T`, `type R = E!T`) `E!T` is read
+  the way the compiler reads it in a value: `T` must start with a name, `void`,
+  `?`, `&`, `^`, `[]` or `[N]`, so `xs![0]` and `r!%n` unwrap. `E!%T` is read only
+  directly after a name or `->`, not inside `Future[...]` or `?...`.

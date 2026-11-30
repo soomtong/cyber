@@ -48,6 +48,9 @@
 (type_alias
   name: (_) @type.definition)
 
+(type_declaration
+  "error" @keyword.type)
+
 (field_declaration
   name: (_) @property)
 
@@ -92,6 +95,13 @@
 
 (member_expression
   member: (identifier) @property)
+
+(error_union_type
+  error: (identifier) @type)
+
+(error_union_type
+  error: (member_expression
+    member: (identifier) @type))
 
 (unwrap_choice
   case: (_) @constant)

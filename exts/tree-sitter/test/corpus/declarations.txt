@@ -481,3 +481,150 @@ n := u.0
     (member_expression
       (identifier)
       (number))))
+
+============================================================
+Error sets
+============================================================
+
+type FsError error:
+    case NotFound
+    case PermissionDenied
+-type ParseError error:
+    case Syntax
+type LoadError = FsError || ParseError
+type ReadResult = FsError!str
+
+---
+
+(source_file
+  (type_declaration
+    (identifier)
+    (member_block
+      (case_declaration
+        (identifier))
+      (case_declaration
+        (identifier))))
+  (type_declaration
+    (visibility)
+    (identifier)
+    (member_block
+      (case_declaration
+        (identifier))))
+  (type_alias
+    (identifier)
+    (binary_expression
+      (identifier)
+      (identifier)))
+  (type_alias
+    (identifier)
+    (error_union_type
+      (identifier)
+      (identifier))))
+
+============================================================
+Error set result types
+============================================================
+
+fn read(path str) -> FsError!str:
+    pass
+fn run(a os.Error!void, b A![2]int, c A!?int) -> (FsError || ParseError)!Config:
+    pass
+fn wait(f Future[A!int], o ?A!int, s ^A![]int) -> A!%T
+fn open(a !%T, A!int) -> !void
+var res FsError!str = 'abc'
+
+---
+
+(source_file
+  (function_definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (identifier)))
+    (return_type
+      (error_union_type
+        (identifier)
+        (identifier)))
+    (block
+      (pass_statement)))
+  (function_definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (error_union_type
+          (member_expression
+            (identifier)
+            (identifier))
+          (identifier)))
+      (parameter
+        (identifier)
+        (error_union_type
+          (identifier)
+          (vector_type
+            (number)
+            (identifier))))
+      (parameter
+        (identifier)
+        (error_union_type
+          (identifier)
+          (option_type
+            (identifier)))))
+    (return_type
+      (error_union_type
+        (parenthesized_expression
+          (binary_expression
+            (identifier)
+            (identifier)))
+        (identifier)))
+    (block
+      (pass_statement)))
+  (function_definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (generic_type
+          (identifier)
+          (error_union_type
+            (identifier)
+            (identifier))))
+      (parameter
+        (identifier)
+        (option_type
+          (error_union_type
+            (identifier)
+            (identifier))))
+      (parameter
+        (identifier)
+        (ref_type
+          (error_union_type
+            (identifier)
+            (slice_type
+              (identifier))))))
+    (return_type
+      (error_union_type
+        (identifier)
+        (template_parameter))))
+  (function_definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (unary_expression
+          (template_parameter)))
+      (parameter
+        (error_union_type
+          (identifier)
+          (identifier))))
+    (return_type
+      (unary_expression
+        (identifier))))
+  (var_declaration
+    (identifier)
+    (error_union_type
+      (identifier)
+      (identifier))
+    (string
+      (string_content))))

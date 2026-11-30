@@ -439,3 +439,72 @@ w := x ?else continue
       (identifier)
       (block
         (continue_statement)))))
+
+============================================================
+Unwrap before an operator
+============================================================
+
+a := h()!%2
+b := g()!?else 'd'
+c := g()!?.len()
+d := xs![0]
+e := r!%n
+f := xs![i] - 1
+k := r! + 1
+
+---
+
+(source_file
+  (variable_declaration
+    (identifier)
+    (binary_expression
+      (unwrap_expression
+        (call_expression
+          (identifier)
+          (arguments)))
+      (number)))
+  (variable_declaration
+    (identifier)
+    (unwrap_or_expression
+      (unwrap_expression
+        (call_expression
+          (identifier)
+          (arguments)))
+      (string
+        (string_content))))
+  (variable_declaration
+    (identifier)
+    (call_expression
+      (member_expression
+        (unwrap_expression
+          (call_expression
+            (identifier)
+            (arguments)))
+        (identifier))
+      (arguments)))
+  (variable_declaration
+    (identifier)
+    (index_expression
+      (unwrap_expression
+        (identifier))
+      (number)))
+  (variable_declaration
+    (identifier)
+    (binary_expression
+      (unwrap_expression
+        (identifier))
+      (identifier)))
+  (variable_declaration
+    (identifier)
+    (binary_expression
+      (index_expression
+        (unwrap_expression
+          (identifier))
+        (identifier))
+      (number)))
+  (variable_declaration
+    (identifier)
+    (binary_expression
+      (unwrap_expression
+        (identifier))
+      (number))))

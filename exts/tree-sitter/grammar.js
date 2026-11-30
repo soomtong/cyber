@@ -68,6 +68,8 @@ module.exports = grammar({
     [$.field_declaration, $._type],
     [$.field_declaration, $._keyword_identifier],
     [$.field_declaration, $._type_only],
+    // `xs![0]` unwraps and indexes, `A![2]int` is a result type: the token after `]` decides.
+    [$.unwrap_expression, $.error_union_type],
   ],
 
   rules: {
@@ -387,6 +389,8 @@ module.exports = grammar({
             choice($._newline, seq(':', $._indent, field('body', $.member_block))),
           ),
           seq('enum', ':', $._indent, field('body', $.member_block)),
+          // `type FsError error:` with `case NotFound` lines.
+          seq('error', ':', $._indent, field('body', $.member_block)),
           seq('cunion', ':', $._indent, field('body', $.member_block)),
           seq('trait', ':', $._indent, field('body', $.block)),
           seq('const', ':', field('body', $._suite)),
@@ -556,6 +560,7 @@ module.exports = grammar({
         $.span_type,
         $.vector_type,
         alias($._error_union_type, $.unary_expression),
+        alias($._error_set_union_type, $.error_union_type),
         $.generic_type,
         alias($._member_type, $.member_expression),
         alias($._generic_expand_type, $.generic_expand),
@@ -580,6 +585,15 @@ module.exports = grammar({
 
     // `!T`
     _error_union_type: ($) => prec(PREC.prefix, seq(field('operator', '!'), field('argument', $._type))),
+
+    // `FsError!str`, `os.Error!T`, `(A || B)!T`, `E!%T` after a name, `->` or in a field.
+    _error_set_union_type: ($) =>
+      prec.right(PREC.postfix, seq(
+        field('error', choice($.identifier, alias($._member_type, $.member_expression), $.parenthesized_expression)),
+        // Written together, so that the parameter `a !T` stays a name and a type.
+        token.immediate('!'),
+        field('type', choice($._type, $.template_parameter)),
+      )),
 
     _member_type: ($) =>
       prec(PREC.postfix, seq(field('object', choice($.identifier, alias($._member_type, $.member_expression))), '.', field('member', $._member_name))),
@@ -606,6 +620,7 @@ module.exports = grammar({
         $.generic_expand,
         $.init_expression,
         $.unwrap_expression,
+        $.error_union_type,
         $.unwrap_option,
         $.unwrap_choice,
         $.dereference,
@@ -776,6 +791,38 @@ module.exports = grammar({
 
     // `res!`
     unwrap_expression: ($) => prec(PREC.postfix, seq($._primary, '!')),
+
+    // `E!T` inside an expression: `Future[A!int]`, `?A!int`, `type R = A!str`. As in the compiler, it is a
+    // result type only when a type starts after `!`: a name, `void`, `?T`, `&T`, `^T`, `[]T`, `[N]T`.
+    // Otherwise `!` unwraps: `xs![0]`, `r!%n`, `g()!?else d`.
+    error_union_type: ($) => prec(PREC.postfix, seq(field('error', $._primary), '!', field('type', $._error_union_child))),
+
+    _error_union_child: ($) =>
+      choice(
+        $.identifier,
+        alias('void', $.identifier),
+        $.generic_type,
+        alias($._member_type, $.member_expression),
+        alias($._error_union_option, $.option_type),
+        alias($._error_union_borrow, $.borrow_expression),
+        alias($._error_union_ref, $.ref_type),
+        alias($._error_union_slice, $.slice_type),
+        alias($._error_union_vector, $.vector_type),
+      ),
+
+    _error_union_option: ($) => seq('?', $._error_union_child),
+    _error_union_borrow: ($) => seq('&', field('argument', $._error_union_child)),
+    _error_union_ref: ($) => seq('^', $._error_union_child),
+    // `[` right after `!` is the same token as the one of `xs![0]`: the parser tries both.
+    _error_union_slice: ($) =>
+      seq(choice(seq(choice('[', token.immediate('[')), ']'), token.immediate('[]')), field('element', $._error_union_child)),
+    _error_union_vector: ($) =>
+      seq(
+        choice('[', token.immediate('[')),
+        field('size', choice($.number, $.identifier)),
+        ']',
+        field('element', $._error_union_child),
+      ),
 
     // `opt.?`
     unwrap_option: ($) => prec(PREC.postfix, seq($._primary, '.?')),

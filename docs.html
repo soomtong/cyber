@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.4-dev 108-1a06a69</div>
+    <div class="sub-title">v0.5.4-dev 109-674cc3d</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -2818,6 +2818,18 @@ a * b                    --> error: Can not find the symbol `*` for `Meters`.
 a + 2                    --> error: Expected type `Meters`, got `int`.
 </code></pre>
 <p><code>Ops</code> takes <code>+ - * / % ** && || ~ << >></code> and <code>< <= > >=</code>. <code>-</code> also gives the unary <code>-a</code>, and the count of a shift (<code><<</code>, <code>>></code>) is of the field type. An operator left out stays an error, so a product of two lengths or a sum of two ids is not written by mistake. A <code><</code> listed in <code>Ops</code> sorts the newtype with <code>sort()</code> and finds it with <code>max()</code>, like a declared method. <code>with Ops</code> is for a type with one field of a number type, named or not; another operator, a type that declares the same operator as a method, and <code>==</code> (a newtype compares already) are compile errors. <code>Ops</code> is a name of core: a trait that the script declares as <code>Ops</code> is an ordinary trait. For another field type, declare the operator as a <a href="#operator-overloading" title="">method</a>.</p>
+<p><code>Ops</code> takes a list and no shorthand: <code>with Ops</code> alone is a compile error, and no operator comes with a newtype by default. Each operator a newtype has is one that its declaration names, because the right set differs by the meaning of the value: lengths add but do not multiply into a length, ids do not add at all, and a rank only orders. So list <code>></code> too when the code writes <code>a > b</code>; <code>sort()</code>, <code>max()</code> and <code>min()</code> need only <code><</code>.</p>
+<p>An operator with another operand type, such as scaling a length by a number, is a method of the newtype:</p>
+<pre><code class="language-cy">type Meters(float):
+    with Ops[`+`, `-`, `<`]
+
+fn (Meters) `*`(k float) -> Meters:
+    return Meters{self.0 * k}
+
+print(Meters{1.5} * 2)   --> Meters{3.0}
+</code></pre>
+<p>What a newtype needs depends on its use:</p>
+<table><thead><tr><th>Use</th><th>Example</th><th>Declaration</th></tr></thead><tbody><tr><td>An id that keys a map and compares</td><td><code>UserId</code>, <code>OrderId</code></td><td><code>type UserId(int)</code></td></tr><tr><td>A value that a function has checked</td><td><code>Email</code>, <code>Slug</code></td><td><code>type Email(-str)</code> with a <code>parse</code> function and a reader method in its module</td></tr><tr><td>A value that orders</td><td><code>Rank</code>, <code>Version</code></td><td><code>type Rank(int)</code> with <code>with Ops[</code><<code>]</code>, and <code>></code> when written</td></tr><tr><td>A quantity with a unit</td><td><code>Meters</code>, <code>Cents</code></td><td><code>type Meters(float)</code> with the operators that keep the unit, and methods for scaling</td></tr><tr><td>A text that takes the methods of <code>str</code></td><td><code>Title</code></td><td><code>type Title(use str)</code></td></tr></tbody></table><p>At the edge of a program (input, JSON, a database), make the newtype from the plain value once with <code>UserId{n}</code> or the checking function, and pass the newtype inside. Read the plain value with <code>.0</code> or <code>int(u)</code> only where it leaves again.</p>
 <a href="#custom-types">^topic</a>
 <h2 id="type-namespace">Type namespace. <a href="#type-namespace">#</a></h2>
 <p>Functions and other symbols (except types) can be declared within the type's namespace.

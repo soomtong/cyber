@@ -1366,9 +1366,11 @@ pub fn prints(t: *cy.Thread) callconv(.c) C.Ret {
 
 pub fn result_unwrap(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void {
     const val_t = try cte.evalType(c, ctx.args[0]);
-    const res_t = try sema.getResultType(c, val_t);
+    // `error` for `!T`, or the error set of `E!T`.
+    const err_t = try cte.evalType(c, ctx.args[1]);
+    const res_t = try sema.getErrorResultType(c, val_t, err_t);
 
-    const res_n = ctx.args[1];
+    const res_n = ctx.args[2];
     const borrow_res_t = try sema.getBorrowType(c, res_t);
     const res = try c.semaExprCstr(res_n, borrow_res_t);
 

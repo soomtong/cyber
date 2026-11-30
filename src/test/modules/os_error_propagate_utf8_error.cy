@@ -7,7 +7,7 @@ fn load(path str) -> os.Error!str:
 _ = load('a.txt')
 
 --cytest: error
---CompileError: `!` would return `error.Unicode` from a function that returns `Error!str`, and the error set `Error` does not have it. Add it to `Error`, or handle the error here with `!else` or `try`.
+--CompileError: `!` would return `error.Unicode` from a function that returns `os.Error!str`, and the error set `os.Error` does not have it. Declare the function with a union that has it, such as `(Utf8Error || os.Error)!str`, or map it to names of `os.Error` with `!else |err|`.
 --
 --@MainPath():5:12:
 --    return os.read_file(path)!

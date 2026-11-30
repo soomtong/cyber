@@ -70,6 +70,12 @@ test.eq(read('') == read('secret'), false)
 fn take(e FsError) -> str:
     return '%{e}'
 test.eq(take(read('').unwrap_error()), 'error.NotFound')
+-- `unwrap` of a closed result, and a set value into an option.
+test.eq(read('a').unwrap(), 'text of a')
+test.eq(int.parse('5').unwrap(), 5)
+var oe ?error = none
+oe = e
+test.eq(oe.?, error.NotFound)
 var opt ?!int = parse('x')
 test.eq(opt.?!, 1)
 

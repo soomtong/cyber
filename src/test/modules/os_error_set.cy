@@ -3,8 +3,8 @@ use meta
 use test
 
 -- The OS calls of `os` return the closed set `os.Error`.
-test.eq(type.name(os.Error), 'Error')
-test.eq(type.name(type.of(os.remove_file('src/test/assets/missing.txt'))), 'Error!void')
+test.eq(type.name(os.Error), 'os.Error')
+test.eq(type.name(type.of(os.remove_file('src/test/assets/missing.txt'))), 'os.Error!void')
 
 -- A `switch` that names every name of `os.Error` needs no `else`.
 fn describe(err os.Error) -> str:

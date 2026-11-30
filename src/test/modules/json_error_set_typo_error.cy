@@ -8,7 +8,7 @@ fn kind(src str) -> str:
     return 'ok'
 
 --cytest: error
---CompileError: `error.MissingField` is not in the error set `ParseError`, so the comparison is always false. Its names are `Syntax` and `Unicode`.
+--CompileError: `error.MissingField` is not in the error set `json.ParseError`, so the comparison is always false. Its names are `Syntax` and `Unicode`.
 --
 --@MainPath():5:19:
 --        if err == error.MissingField:

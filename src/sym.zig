@@ -1675,10 +1675,34 @@ pub fn writeSymName(s: *cy.Sema, w: *std.Io.Writer, sym: *cy.Sym, config: SymFor
             if (shouldWriteSym(parent, config)) {
                 try writeSymName(s, w, parent, config);
                 try w.writeByte('.');
+            } else if (errSetModuleName(s, sym)) |mod_name| {
+                // An error set of another module is named with it: `json.Error` and `os.Error` differ.
+                try w.writeAll(mod_name);
+                try w.writeByte('.');
             }
         }
         try w.writeAll(sym.name());
     }
+}
+
+/// The module name to write before a named error set: the module that declares it, unless that is the core
+/// module (its names are global) or the main chunk.
+pub fn errSetModuleName(s: *cy.Sema, sym: *cy.Sym) ?[]const u8 {
+    if (sym.type != .type) return null;
+    const set = cy.types.errSetOf(sym.cast(.type).type) orelse return null;
+    if (!set.named) return null;
+    const parent = sym.parent orelse return null;
+    if (parent.type != .chunk) return null;
+    if (parent == s.result_tmpl.head.parent.?) return null;
+    if (!isForeignChunk(s, parent.cast(.chunk).chunk)) return null;
+    return parent.name();
+}
+
+/// Whether `chunk` is a module other than the script that is compiled (or an earlier eval of its session).
+pub fn isForeignChunk(s: *cy.Sema, chunk: *cy.Chunk) bool {
+    if (chunk.session_main) return false;
+    if (s.compiler.chunks.items.len > 0 and chunk == s.compiler.main_chunk) return false;
+    return true;
 }
 
 /// Type template instances share the parameter printer with function template instances.

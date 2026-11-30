@@ -1497,10 +1497,14 @@ pub fn unionErrorSets(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) !
     // The named parts, sorted and unique.
     var parts: std.ArrayListUnmanaged([]const u8) = .empty;
     defer parts.deinit(c.alloc);
-    for ([_]*cy.Type{ a, b }) |operand| {
+    var named_names: [2]?[]const u8 = .{ null, null };
+    defer for (named_names) |name| if (name) |n| c.alloc.free(n);
+    for ([_]*cy.Type{ a, b }, 0..) |operand, k| {
         const set = cy.types.errSetOf(operand).?;
         if (set.named) {
-            try parts.append(c.alloc, operand.name());
+            // With its module when it is declared in another one (`json.Error`).
+            named_names[k] = try c.sema.allocTypeName(operand);
+            try parts.append(c.alloc, named_names[k].?);
         } else {
             try parts.appendSlice(c.alloc, set.parts);
         }

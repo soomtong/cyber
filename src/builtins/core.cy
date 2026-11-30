@@ -5360,10 +5360,10 @@ fn Result[] :: @init(x Self) -> Self:
 
 --| Returns the Result's successful value case or panics.
 fn (&Result[]) unwrap() -> T:
-    return @result_unwrap(T, self)
+    return @result_unwrap(T, E, self)
 
 #[bind]
-fn @result_unwrap(%T type, res Code) -> T
+fn @result_unwrap(%T type, %E type, res Code) -> T
 
 --| Returns the Result's error case or panics. For `E!T` it is a value of the error set `E`.
 fn (&Result[]) unwrap_error() -> E:

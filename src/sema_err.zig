@@ -133,6 +133,13 @@ pub fn reportErrTypeMismatch(c: *cy.Chunk, from: *cy.Type, to: *cy.Type, expr_t:
         var count: usize = 0;
         const missing = try allocMissing(c, from_set, to_set, &count);
         defer c.alloc.free(missing);
+        if (!isEditableSet(c, to)) {
+            const union_name = try allocUnionName(c, to, from, node);
+            defer c.alloc.free(union_name);
+            return c.reportErrorFmt("Expected `{}`, got `{}`. The error set `{}` does not have {}. Use a union that has them, such as `{}`, or map them to names of `{}` with `!else |err|` or `switch`.", &.{
+                v(target_name), v(expr_name), v(to_name), v(missing), v(union_name), v(to_name),
+            }, node);
+        }
         return c.reportErrorFmt("Expected `{}`, got `{}`. The error set `{}` does not have {}. Add {} to `{}`, or handle the error before with `!else`, `try` or `switch`.", &.{
             v(target_name), v(expr_name), v(to_name), v(missing), v(if (count == 1) "it" else "them"), v(to_name),
         }, node);
@@ -140,6 +147,23 @@ pub fn reportErrTypeMismatch(c: *cy.Chunk, from: *cy.Type, to: *cy.Type, expr_t:
     return c.reportErrorFmt("Expected `{}`, got `{}`. An open `error` can hold any name and `{}` has only some. Pick a name of `{}` with `switch` on the error, or use an open `!T`.", &.{
         v(target_name), v(expr_name), v(to_name), v(to_name),
     }, node);
+}
+
+/// Whether the script can add names to `set_t`: a named set declared in the main chunk. A set of another module
+/// and an unnamed union are not.
+fn isEditableSet(c: *cy.Chunk, set_t: *cy.Type) bool {
+    const set = errSetOf(set_t) orelse return false;
+    if (!set.named) return false;
+    const parent = set_t.sym().head.parent orelse return false;
+    if (parent.type != .chunk) return false;
+    if (parent == c.sema.result_tmpl.head.parent.?) return false;
+    return !cy.sym.isForeignChunk(c.sema, parent.cast(.chunk).chunk);
+}
+
+/// The type name of the union of `a` and `b` (`json.Error || json.ParseError`).
+fn allocUnionName(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) ![]const u8 {
+    const union_t = try sema.unionErrorSets(c, a, b, node);
+    return c.sema.allocTypeName(union_t);
 }
 
 /// The implicit conversions of error sets, for `sema_lit.semaFitTarget`:
@@ -154,6 +178,13 @@ pub fn fitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: 
             return reportErrTypeMismatch(c, expr_t, target_t, expr_t, target_t, node);
         }
         return try bitcast(c, expr, target_t, node);
+    }
+    if (target_t.kind() == .option and isErrorValueType(expr_t)) {
+        // `E` -> `?error`, `?E2`.
+        const child_t = target_t.cast(.option).child_t;
+        if (!isErrorValueType(child_t) or child_t == expr_t) return null;
+        const res = (try fitTarget(c, expr, child_t, node)) orelse return null;
+        return try cy.sema_init.semaWrapSome(c, target_t.cast(.option), res, node);
     }
     if (target_t.kind() == .option and expr_t.kind() == .result) {
         // `E!T` -> `?!T`.
@@ -248,6 +279,16 @@ pub fn checkPropagate(c: *cy.Chunk, err_t: *cy.Type, ret_t: *cy.Type, node: *ast
         const missing = try allocMissing(c, set, errSetOf(fn_err_t).?, &count);
         defer c.alloc.free(missing);
         const it: []const u8 = if (count == 1) "it" else "them";
+        if (!isEditableSet(c, fn_err_t)) {
+            // The set is declared in another module, or is a union: name a union that has them.
+            const union_t = try sema.unionErrorSets(c, fn_err_t, err_t, node);
+            const wide_t = try sema.getErrorResultType(c, ret_t.cast(.result).child_t, union_t);
+            const wide_name = try c.sema.allocTypeName(wide_t);
+            defer c.alloc.free(wide_name);
+            return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, and the error set `{}` does not have {}. Declare the function with a union that has {}, such as `{}`, or map {} to names of `{}` with `!else |err|`.", &.{
+                v(missing), v(ret_name), v(fn_err_name), v(it), v(it), v(wide_name), v(it), v(fn_err_name),
+            }, node);
+        }
         return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, and the error set `{}` does not have {}. Add {} to `{}`, or handle the error here with `!else` or `try`.", &.{
             v(missing), v(ret_name), v(fn_err_name), v(it), v(it), v(fn_err_name),
         }, node);

@@ -742,6 +742,17 @@ pub const Compiler = struct {
     fn carryFailedCompile(self: *Compiler) !void {
         const start = self.chunk_start;
         const type_start = self.type_start;
+        // An error set that the failed compile declared or combined is not one of the next compile's sets: a
+        // union with the same names must not be resolved to it.
+        {
+            var iter = self.sema.err_set_map.iterator();
+            var stale: std.ArrayListUnmanaged([]const u32) = .empty;
+            defer stale.deinit(self.alloc);
+            while (iter.next()) |e| {
+                if (e.value_ptr.*.id() >= type_start) try stale.append(self.alloc, e.key_ptr.*);
+            }
+            for (stale.items) |key| _ = self.sema.err_set_map.remove(key);
+        }
         var funcs: std.ArrayListUnmanaged(*cy.Func) = .empty;
         errdefer funcs.deinit(self.alloc);
         var syms: std.ArrayListUnmanaged(*cy.Sym) = .empty;

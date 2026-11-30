@@ -1,6 +1,8 @@
 --| SIMD accelerated.
 #[bind] fn index_newline(buf [&]byte) -> ?int
 
+--| A source of bytes. `read` returns an open `!int`: each implementation has its own errors (`os.File`, `StrReader`),
+--| and an implementation must declare the same return type.
 type Reader trait:
     fn read(bytes [&]byte) -> !int
 
@@ -50,6 +52,7 @@ type NextRange:
 
 --| Returns the next piece that `next_fn` finds in the buffered input, reading more while it finds none. `next_fn`
 --| returns `none` to ask for more. At the end of the input, the rest is the last piece, and `none` follows.
+--| The errors are those of `next_fn` and of the reader, so the result is an open `!T`.
 fn (&Scanner[]) next(next_fn ScannerNextFn) -> !?[]byte:
     var res []byte = {}
     while:
@@ -72,7 +75,7 @@ fn (&Scanner[]) next(next_fn ScannerNextFn) -> !?[]byte:
         self.read_more()!
 
 --| Returns the next line without its line break (`\n`, `\r\n` or `\r`). The last line can be without one.
---| Returns `none` at the end of the input.
+--| Returns `none` at the end of the input. The errors are those of the reader.
 fn (&Scanner[]) next_line() -> !?[]byte:
     next := fn(span [&]byte) -> !?NextRange:
         idx := index_newline(span) ?else:
@@ -92,6 +95,7 @@ fn (&Scanner[]) next_line() -> !?[]byte:
         return line[0..line.len() - 1]
     return line
 
+--| A sink of bytes. `write` returns an open `!int` for the same reason as `Reader.read`.
 type Writer trait:
     fn write(bytes [&]byte) -> !int
 

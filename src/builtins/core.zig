@@ -854,9 +854,11 @@ fn createResultType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C
     var ctx = sema_resolve.getResolveContext(c);
     const instance = ctx.data.sym.instance().?;
     const child_t = instance.getParamValue("T").?.asPtr(*cy.Type);
+    const err_t = instance.getParamValue("E").?.asPtr(*cy.Type);
 
     const new_t = c.sema.createType(.result, .{
         .child_t = child_t,
+        .err_t = err_t,
     }) catch |err| return cy.compiler.failCreateType(c, err);
     return @ptrCast(new_t);
 }

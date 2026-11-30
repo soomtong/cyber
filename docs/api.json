@@ -113,9 +113,25 @@
       ],
       "funcs": [
         {"name": "unsigned", "sig": "unsigned(x %T) -> Self"},
-        {"name": "parse", "sig": "parse(s str) -> !Self", "doc": "Parses decimal digits with an optional `-` or `+` in front. Gives `error.InvalidCharacter` or `error.Overflow`."},
-        {"name": "parse", "sig": "parse(s str, format NumberFormat) -> !Self", "doc": "Parses digits in the base of `format`, with an optional `-` or `+` in front: `int.parse('-101', .bin)` is `-5`. Hex digits can be in either case. A prefix (`0b`, `0o`, `0x`) and digit separators are not digits, so the string reads back what `fmt(format)` writes. Gives `error.InvalidCharacter` or `error.Overflow`. `.ch` panics."}
+        {"name": "parse", "sig": "parse(s str) -> ParseIntError!Self", "doc": "Parses decimal digits with an optional `-` or `+` in front. Gives `error.InvalidCharacter` or `error.Overflow`."},
+        {"name": "parse", "sig": "parse(s str, format NumberFormat) -> ParseIntError!Self", "doc": "Parses digits in the base of `format`, with an optional `-` or `+` in front: `int.parse('-101', .bin)` is `-5`. Hex digits can be in either case. A prefix (`0b`, `0o`, `0x`) and digit separators are not digits, so the string reads back what `fmt(format)` writes. Gives `error.InvalidCharacter` or `error.Overflow`. `.ch` panics."}
       ],
+      "aliases": {}},
+    {"module": "core", "name": "ParseIntError", "syntax": "ParseIntError", "kind": "error", "doc": "The errors of `int.parse`: a byte that is not a digit of the base (or an empty string), and a number that does not fit the integer type.\n\nNames: `error.InvalidCharacter`, `error.Overflow`.",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "core", "name": "ParseFloatError", "syntax": "ParseFloatError", "kind": "error", "doc": "The error of `float.parse`: the string is not a number.\n\nNames: `error.InvalidCharacter`.",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "core", "name": "Utf8Error", "syntax": "Utf8Error", "kind": "error", "doc": "The error of `str.from_utf8`: the bytes are not valid UTF-8.\n\nNames: `error.Unicode`.",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "core", "name": "EnumValueError", "syntax": "EnumValueError", "kind": "error", "doc": "The error of `meta.enum_from_int`: no case of the enum has the integer value.\n\nNames: `error.InvalidArgument`.",
+      "methods": [],
+      "funcs": [],
       "aliases": {}},
     {"module": "core", "name": "Endian", "syntax": "Endian", "kind": "enum",
       "methods": [],
@@ -143,7 +159,7 @@
         {"name": "fmt", "recv": "Float[]", "sig": "fmt(config FloatFormatConfig) -> str", "doc": "Formats the float using a FloatFormatConfig: `x.fmt({places=2, sep=','})` is `1,234.50` for `1234.5`. `places` rounds the digits that `fmt()` shows, half away from zero, so `2.675` gives `2.68`."}
       ],
       "funcs": [
-        {"name": "parse", "sig": "parse(s str) -> !Self", "doc": "Reads a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Unlike `float(s)`, which gives 0 for a string that is not a number, returns `error.InvalidCharacter`. Spaces around the number are not allowed."}
+        {"name": "parse", "sig": "parse(s str) -> ParseFloatError!Self", "doc": "Reads a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Unlike `float(s)`, which gives 0 for a string that is not a number, returns `error.InvalidCharacter`. Spaces around the number are not allowed."}
       ],
       "aliases": {}},
     {"module": "core", "name": "Object", "syntax": "Object", "kind": "struct",
@@ -598,9 +614,9 @@
         {"name": "upper", "recv": "&str", "sig": "upper() -> str", "doc": "Returns this string in uppercase."}
       ],
       "funcs": [
-        {"name": "from_utf8", "sig": "from_utf8(span PtrSpan[byte]) -> !str", "doc": "Returns a `str` copied from the bytes, or `error.Unicode` when they are not valid UTF-8. Use this for bytes from outside the program (files, sockets, process output); `str(bytes)` does not validate."},
-        {"name": "from_utf8", "sig": "from_utf8(span [&]byte) -> !str"},
-        {"name": "from_utf8", "sig": "from_utf8(slice []byte) -> !str"},
+        {"name": "from_utf8", "sig": "from_utf8(span PtrSpan[byte]) -> Utf8Error!str", "doc": "Returns a `str` copied from the bytes, or `error.Unicode` when they are not valid UTF-8. Use this for bytes from outside the program (files, sockets, process output); `str(bytes)` does not validate."},
+        {"name": "from_utf8", "sig": "from_utf8(span [&]byte) -> Utf8Error!str"},
+        {"name": "from_utf8", "sig": "from_utf8(slice []byte) -> Utf8Error!str"},
         {"name": "is_utf8", "sig": "is_utf8(span PtrSpan[byte]) -> bool", "doc": "Returns whether the bytes are valid UTF-8."},
         {"name": "is_utf8", "sig": "is_utf8(span [&]byte) -> bool"},
         {"name": "init_rune", "sig": "init_rune(val int) -> str", "doc": "Converts a rune to a string. Panics for a negative number, a number beyond 0x10FFFF and a surrogate."},
@@ -674,7 +690,7 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "core", "name": "Result", "syntax": "Result[T]", "kind": "builtin", "tparams": "[T Any]",
+    {"module": "core", "name": "Result", "syntax": "Result[T, E]", "kind": "builtin", "tparams": "[T Any, E Any]", "doc": "`!T` is `Result[T, error]` and `E!T` is `Result[T, E]` for an error set type `E`.",
       "methods": [
         {"name": "unwrap", "recv": "&Result[]", "sig": "unwrap() -> T", "doc": "Returns the Result's successful value case or panics."},
         {"name": "unwrap_error", "recv": "&Result[]", "sig": "unwrap_error() -> error", "doc": "Returns the Result's error case or panics."}
@@ -806,6 +822,10 @@
       "funcs": [],
       "aliases": {}},
     {"module": "core", "name": "Thread", "syntax": "Thread", "kind": "builtin", "doc": "Handle to a thread. Should only be used internally and in `@send` implementations.",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "cy", "name": "EvalError", "syntax": "EvalError", "kind": "error", "doc": "The error of `eval`: the source did not compile, or it panicked. The report is printed to stderr.\n\nNames: `error.EvalError`.",
       "methods": [],
       "funcs": [],
       "aliases": {}},
@@ -1005,6 +1025,10 @@
       "funcs": [],
       "aliases": {}},
     {"module": "cy", "name": "OptionType", "syntax": "OptionType", "kind": "struct",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "cy", "name": "ErrorUnion", "syntax": "ErrorUnion", "kind": "struct", "doc": "`E!T`.",
       "methods": [],
       "funcs": [],
       "aliases": {}},
@@ -1857,7 +1881,7 @@
     {"module": "core", "name": "pad_count", "sig": "pad_count(s str, width int, fill str) -> int"},
     {"module": "core", "name": "min", "sig": "min(a %T, b T) -> T", "doc": "Returns the smallest of two values."},
     {"module": "core", "name": "max", "sig": "max(a %T, b T) -> T", "doc": "Returns the largest of two values."},
-    {"module": "cy", "name": "eval", "sig": "eval(src str) -> !Object", "doc": "Evaluates source code in an isolated VM. The result is the value that `main` returns."},
+    {"module": "cy", "name": "eval", "sig": "eval(src str) -> EvalError!Object", "doc": "Evaluates source code in an isolated VM. The result is the value that `main` returns."},
     {"module": "cy", "name": "is_adjacent_stmt", "sig": "is_adjacent_stmt(src str, a_end int, b_start int) -> bool"},
     {"module": "cy", "name": "from_znodes", "sig": "from_znodes(znodes ZNodes) -> []^Node"},
     {"module": "cy", "name": "from_znode", "sig": "from_znode(znode Ptr[ZNode]) -> ?^Node"},
@@ -1883,7 +1907,7 @@
     {"module": "meta", "name": "enum_name", "sig": "enum_name(enum_value %T) -> str"},
     {"module": "meta", "name": "enum_values", "sig": "enum_values(T type) -> EvalBuffer[T]"},
     {"module": "meta", "name": "consume", "sig": "consume(a Code)", "doc": "Raise compile-time error. Ends the lifetime of a local without running its destructor. For a `sink` method that takes over the fields of `self`."},
-    {"module": "meta", "name": "enum_from_int", "sig": "enum_from_int(T type, val int) -> !T", "doc": "Returns the case of the enum `T` that has the integer value `val`, or an error when there is none."},
+    {"module": "meta", "name": "enum_from_int", "sig": "enum_from_int(T type, val int) -> EnumValueError!T", "doc": "Returns the case of the enum `T` that has the integer value `val`, or an error when there is none."},
     {"module": "meta", "name": "error", "sig": "error(msg EvalStr) -> never"},
     {"module": "meta", "name": "eval", "sig": "eval(code Code) -> Any", "doc": "Equivalent to the compile-time expression `#{}`."},
     {"module": "meta", "name": "event", "sig": "event() -> int", "doc": "For debugging. Returns the current event ID."},

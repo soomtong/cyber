@@ -295,6 +295,9 @@ pub fn semaStringLitCodepoint(c: *cy.Chunk, lit: []const u8, node: *ast.Node) !u
 }
 
 pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !?sema.ExprResult {
+    if (try cy.sema_err.fitTarget(c, expr, target_t, node)) |res| {
+        return res;
+    }
     switch (target_t.kind()) {
         .struct_t => {
             // if (target_t.id() == bt.Object and expr.type.id() != bt.Object) {

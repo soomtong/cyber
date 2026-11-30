@@ -1002,6 +1002,10 @@ pub fn accessResolvedSym(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: 
     if (try getRefLikeChildSym(c, rec_t, name, node)) |sym| {
         return sym;
     }
+    if (cy.types.errSetOf(rec_t) != null) {
+        // A value of an error set is an `error`: `err.sym()`.
+        return c.getResolvedSym(@ptrCast(c.sema.error_t.sym()), name, node);
+    }
     return null;
 }
 

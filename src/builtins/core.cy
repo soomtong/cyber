@@ -698,14 +698,32 @@ fn Int[] :: unsigned(x %T) -> Self:
             #else:
                 meta.error('Unsupported: ' + type.name(T))
 
+--| The errors of `int.parse`: a byte that is not a digit of the base (or an empty string), and a number that does
+--| not fit the integer type.
+type ParseIntError error:
+    case InvalidCharacter
+    case Overflow
+
+--| The error of `float.parse`: the string is not a number.
+type ParseFloatError error:
+    case InvalidCharacter
+
+--| The error of `str.from_utf8`: the bytes are not valid UTF-8.
+type Utf8Error error:
+    case Unicode
+
+--| The error of `meta.enum_from_int`: no case of the enum has the integer value.
+type EnumValueError error:
+    case InvalidArgument
+
 --| Parses decimal digits with an optional `-` or `+` in front. Gives `error.InvalidCharacter` or `error.Overflow`.
-fn Int[] :: parse(s str) -> !Self:
+fn Int[] :: parse(s str) -> ParseIntError!Self:
     return Self.parse(s, .dec)
 
 --| Parses digits in the base of `format`, with an optional `-` or `+` in front: `int.parse('-101', .bin)` is `-5`.
 --| Hex digits can be in either case. A prefix (`0b`, `0o`, `0x`) and digit separators are not digits, so the string
 --| reads back what `fmt(format)` writes. Gives `error.InvalidCharacter` or `error.Overflow`. `.ch` panics.
-fn Int[] :: parse(s str, format NumberFormat) -> !Self:
+fn Int[] :: parse(s str, format NumberFormat) -> ParseIntError!Self:
     base := 10
     switch format:
         case .bin: base = 2
@@ -948,7 +966,7 @@ fn Float[] :: @init(x %T) -> Self:
 
 --| Reads a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Unlike `float(s)`, which gives 0 for a
 --| string that is not a number, returns `error.InvalidCharacter`. Spaces around the number are not allowed.
-fn Float[] :: parse(s str) -> !Self:
+fn Float[] :: parse(s str) -> ParseFloatError!Self:
     if !is_float_str(s):
         return error.InvalidCharacter
     return Self(s)
@@ -3736,7 +3754,7 @@ fn @intToEnum(%T type, val int) -> T:
     return @intToEnumResult(T, val) !else:
         panic('Cannot convert `%{val}` to the enum `%{type.name(T)}`')
 
-fn @intToEnumResult(%T type, val int) -> !T:
+fn @intToEnumResult(%T type, val int) -> EnumValueError!T:
     switch val:
         #for meta.enum_int_values(T) |TagValue|:
             case TagValue:
@@ -4001,6 +4019,9 @@ fn AutoHash[K Any](key K) -> int:
                 return splitmix64_hash(int(key))
             #case .raw:
                 return splitmix64_hash(int(key))
+            #case .error:
+                -- An error set: the same hash as its `error`.
+                return AutoHash[error](key)
             #case .ref:
                 return splitmix64_hash(@ref_addr(key))
             #else:
@@ -4257,15 +4278,15 @@ fn str :: @init(span PtrSpan[byte]) -> str
 
 --| Returns a `str` copied from the bytes, or `error.Unicode` when they are not valid UTF-8.
 --| Use this for bytes from outside the program (files, sockets, process output); `str(bytes)` does not validate.
-fn str :: from_utf8(span PtrSpan[byte]) -> !str:
+fn str :: from_utf8(span PtrSpan[byte]) -> Utf8Error!str:
     if !str.is_utf8(span):
         return error.Unicode
     return str(span)
 
-fn str :: from_utf8(span [&]byte) -> !str:
+fn str :: from_utf8(span [&]byte) -> Utf8Error!str:
     return str.from_utf8(as[PtrSpan[byte]] span)
 
-fn str :: from_utf8(slice []byte) -> !str:
+fn str :: from_utf8(slice []byte) -> Utf8Error!str:
     return str.from_utf8(slice.span())
 
 --| Returns whether the bytes are valid UTF-8.
@@ -5331,7 +5352,8 @@ fn @range_step(k %T) -> T:
 type TccState:
     inner Ptr[void]
 
-#[bind] type Result[T Any] _
+--| `!T` is `Result[T, error]` and `E!T` is `Result[T, E]` for an error set type `E`.
+#[bind] type Result[T Any, E Any] _
 
 fn Result[] :: @init(x Self) -> Self:
     return x

@@ -113,6 +113,9 @@ pub fn value(c: *cy.Chunk, val_: cy.TypeValue, target_opt: ?*cy.Type, node: *ast
             return c.semaConst(val.value.val, c.sema.error_t, node);
         },
         else => {
+            if (cy.types.errSetOf(val.type) != null) {
+                return c.semaConst(val.value.val, val.type, node);
+            }
             switch (val.type.kind()) {
                 .partial_vector => {
                     const vector_t = val.type.cast(.partial_vector);

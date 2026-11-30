@@ -214,12 +214,13 @@ pub fn semaUnwrapResultErrorNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *a
     if (base_t.kind() != .result) {
         return c.reportErrorFmt("Expected result type.", &.{}, node);
     }
+    const err_t = base_t.cast(.result).err_t;
     const final_rec = try sema_move.semaManage(c, rec, node);
-    var loc = try c.ir.newExpr(.field, c.sema.error_t, node, .{
+    var loc = try c.ir.newExpr(.field, err_t, node, .{
         .idx = 1,
         .rec = final_rec.ir,
     });
-    loc = try c.ir.newExpr(.case, c.sema.error_t, node, .{
+    loc = try c.ir.newExpr(.case, err_t, node, .{
         .child = loc,
         .union_t = rec.type,
         .case = 0,
@@ -620,6 +621,12 @@ fn semaAccessExpr3(c: *cy.Chunk, left_n: *ast.Node, right_name: []const u8, righ
         if (sym.getStaticType() == c.sema.symbol_t) {
             // `symbol.name` is a symbol literal, like `error.Name`.
             return sema_expr.sema_at_symbol(c, right_name, right_n);
+        }
+        if (sym.getStaticType()) |set_t| {
+            if (cy.types.errSetOf(set_t) != null) {
+                // `E.Name` is `error.Name` of the set `E`.
+                return cy.sema_err.semaErrorName(c, set_t, right_name, "", right_n);
+            }
         }
         const rightSym = try c.getResolvedSymOrFail(sym, right_name, right_n);
         return sema_expr.symbol2(c, rightSym, prefer_ct_sym, target_t, right_n);

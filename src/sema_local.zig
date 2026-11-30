@@ -1141,7 +1141,7 @@ fn reportBorrowEnded(c: *cy.Chunk, name: []const u8, node: *ast.Node) anyerror {
     return c.reportErrorFmt("Internal error: the borrow of `{}` was ended before this use.", &.{v(name)}, node);
 }
 
-fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupIdentResult {
+pub fn lookupIdent2(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupIdentResult {
     if (self.semaProcs.items.len == 0) {
         return (try lookupStaticIdent2(self, name, node)) orelse {
             return self.reportErrorFmt("Could not find the symbol `{}`.", &.{v(name)}, node);

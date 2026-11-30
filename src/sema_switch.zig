@@ -82,6 +82,13 @@ pub const SwitchInfo = struct {
             @memset(info.enum_coverage, false);
             info.enum_num_covered = 0;
         }
+        if (cy.types.errSetOf(info.control_t)) |set| {
+            // A value of an error set: every name is a case.
+            info.exhaust_enum = true;
+            info.enum_coverage = try c.alloc.alloc(bool, set.names.len);
+            @memset(info.enum_coverage, false);
+            info.enum_num_covered = 0;
+        }
         if (info.control_t.kind() == .enum_t) {
             info.exhaust_enum = true;
             info.enum_coverage = try c.alloc.alloc(bool, info.control_t.cast(.enum_t).cases().len);
@@ -348,6 +355,9 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
 
     if (info.exhaust_enum) {
         if (info.enum_num_covered < info.enum_coverage.len) {
+            if (cy.types.errSetOf(info.control_t)) |set| {
+                return reportUnhandledErrors(c, info, set, @ptrCast(block));
+            }
             return c.reportErrorFmt("Unhandled cases in `switch`. `else` can be used to handle the remaining cases.", &.{}, @ptrCast(block));
         }
         return;
@@ -627,10 +637,14 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
             const right_ir = try ct_inline.value(c, right, info.control_t, cond);
 
             if (info.exhaust_enum) {
-                if (info.enum_coverage[@intCast(right.value.asInt())]) {
+                const idx: usize = if (cy.types.errSetOf(info.control_t)) |set|
+                    set.indexOf(@intCast(right.value.val)).?
+                else
+                    @intCast(right.value.asInt());
+                if (info.enum_coverage[idx]) {
                     return c.reportError("Duplicate case.", cond);
                 }
-                info.enum_coverage[@intCast(right.value.asInt())] = true;
+                info.enum_coverage[idx] = true;
                 info.enum_num_covered += 1;
             }
 
@@ -639,4 +653,20 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
             try conds_buf.append(c.alloc, cond_res);
         }
     }
+}
+
+/// A `switch` on a value of an error set that does not handle every name and has no `else`.
+fn reportUnhandledErrors(c: *cy.Chunk, info: *SwitchInfo, set: *const cy.types.ErrorSet, node: *ast.Node) anyerror {
+    var w: std.Io.Writer.Allocating = .init(c.alloc);
+    defer w.deinit();
+    var n: usize = 0;
+    for (set.names, 0..) |id, i| {
+        if (info.enum_coverage[i]) continue;
+        if (n > 0) try w.writer.writeAll(", ");
+        try w.writer.print("`error.{s}`", .{c.sema.symbols.items[id]});
+        n += 1;
+    }
+    const set_name = try c.sema.allocTypeName(info.control_t);
+    defer c.alloc.free(set_name);
+    return c.reportErrorFmt("The `switch` on the error set `{}` does not handle {}. Add a `case` for each, or an `else`.", &.{v(set_name), v(w.written())}, node);
 }

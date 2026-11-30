@@ -602,7 +602,7 @@ pub fn freeOnly(self: *cy.Heap, obj: *cy.HeapObject) void {
 }
 
 pub fn unbox2(self: *cy.Heap, val: Value, type_id: cy.TypeId) !Value {
-    switch (type_id) {
+    switch (errorSetAsError(self, type_id)) {
         bt.Void => {
             return Value.initRaw(0);
         },
@@ -1001,8 +1001,16 @@ pub fn writeValue2(self: *const cy.Heap, w: anytype, val_static_t: cy.TypeId, va
 /// Assumes `val` is unboxed.
 /// Returns whether the string written can be assumed to be ASCII.
 /// `skip_full_type_names` can be useful when printing a value during teardown.
+/// `bt.Error` for an error set type, whose values are `error` values.
+fn errorSetAsError(self: *const cy.Heap, type_id: cy.TypeId) cy.TypeId {
+    if (type_id < self.sema.types.items.len and cy.types.errSetOf(self.sema.types.items[type_id]) != null) {
+        return bt.Error;
+    }
+    return type_id;
+}
+
 pub fn writeValue(self: *const cy.Heap, w: *std.Io.Writer, val_t: cy.TypeId, val: Value, skip_full_type_names: bool) !bool {
-    switch (val_t) {
+    switch (errorSetAsError(self, val_t)) {
         bt.F64 => {
             var buf: [cy.fmt.float_buf_size]u8 = undefined;
             try w.writeAll(cy.fmt.renderFloat(&buf, val.asF64()));

@@ -150,6 +150,13 @@ fn func_entry(res &cy.ParseResult, stmt ^cy.Node, decl cy.FuncDecl, tparams str)
         doc = res.stmt_docs(stmt) ?else '',
     }
 
+-- The names of an error set (`type E error:`), as "`error.A`, `error.B`".
+fn error_names(stmt ^cy.Node) -> str:
+    names := []str{}
+    for stmt.!enum_decl.members |member|:
+        names += '`error.%{member.!enum_member.name.name()}`'
+    return names.join(', ')
+
 fn type_decl_info(stmt ^cy.Node) -> ?TypeEntry:
     switch stmt.*:
         case .struct_decl |decl|:
@@ -163,7 +170,7 @@ fn type_decl_info(stmt ^cy.Node) -> ?TypeEntry:
             return TypeEntry{module='', name=decl.name.name(), kind='cunion', tparams='', doc='', methods={}, funcs={}}
         case .enum_decl |decl|:
             if decl.hidden: return none
-            kind := if (decl.isChoiceType) 'choice' else 'enum'
+            kind := if (decl.is_error_set) 'error' else if (decl.isChoiceType) 'choice' else 'enum'
             return TypeEntry{module='', name=decl.name.name(), kind=kind, tparams='', doc='', methods={}, funcs={}}
         case .trait_decl |decl|:
             return TypeEntry{module='', name=decl.name.name(), kind='trait', tparams='', doc='', methods={}, funcs={}}
@@ -280,6 +287,8 @@ for {core_mods, std_mods} |mods|:
                 entry.module = m.section
                 entry.tparams = tparams
                 entry.doc = res.stmt_docs(stmt) ?else ''
+                if entry.kind == 'error':
+                    entry.doc = (entry.doc + '\n\nNames: ' + error_names(decl_stmt) + '.').trim()
                 type_idx['%{m.section}.%{entry.name}'] = types.len()
                 types += entry
                 continue

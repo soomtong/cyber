@@ -1749,6 +1749,11 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         .error_lit => {
             const name = node.cast(.error_lit).name.as_name();
+            if (opt_target) |target_t| {
+                if (cy.types.errSetOf(target_t) != null) {
+                    return Expr.initValue(try cy.sema_err.evalErrorName(c, target_t, name, "", node));
+                }
+            }
             return Expr.initValue(.{
                 .type = c.sema.error_t,
                 .value = try c.sema.initSymbol(name),
@@ -2035,6 +2040,17 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             const sym = try cy.template.expand_template_ast(c, c.sema.ref_tmpl, &.{ ref.child }, node);
             return Expr.initSym(sym);
         },
+        .error_union => {
+            const eu = node.cast(.error_union);
+            const err_t = try evalType(c, eu.err);
+            const child = try eval(c, eu.child);
+            defer c.heap.destructValue(child);
+            if (child.type.id() != bt.Type) {
+                return c.reportErrorFmt("Expected a payload type after `!`.", &.{}, eu.child);
+            }
+            const res_t = try cy.sema_err.resultType(c, err_t, eu.err, child.value.asPtr(*cy.Type));
+            return Expr.initSym(@ptrCast(res_t.sym()));
+        },
         .option_type => {
             const option_type = node.cast(.option_type);
             const sym = try cy.template.expand_template_ast(c, c.sema.option_tmpl, &.{option_type.child}, node);
@@ -2092,6 +2108,12 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                             .type = c.sema.symbol_t,
                             .value = try c.sema.initSymbol(name),
                         });
+                    }
+                    if (parent.data.sym.getStaticType()) |set_t| {
+                        if (cy.types.errSetOf(set_t) != null) {
+                            // `E.Name` is `error.Name` of the set `E`.
+                            return Expr.initValue(try cy.sema_err.evalErrorName(c, set_t, name, "", access_expr.right));
+                        }
                     }
                     const sym = try c.getResolvedSymOrFail(parent.data.sym, name, access_expr.right);
                     try c.checkResolvedSymIsDistinct(sym, access_expr.right);
@@ -2249,7 +2271,7 @@ fn eval_un_expr(c: *cy.Chunk, opt_target: ?*cy.Type, unary: *ast.Unary) !Expr {
 
             switch (child.type.id()) {
                 bt.Type => {
-                    const sym = try cy.template.expand_template(c, c.sema.result_tmpl, &.{c.sema.type_t}, &.{child.value});
+                    const sym = try cy.template.expand_template(c, c.sema.result_tmpl, &.{ c.sema.type_t, c.sema.type_t }, &.{ child.value, Value.initType(c.sema.error_t) });
                     return Expr.initSym(sym);
                 },
                 bt.Bool => {
@@ -2629,6 +2651,12 @@ fn eval_bin_expr(c: *cy.Chunk, left_n: *ast.Node, op: ast.BinaryExprOp, right_n:
             }
             var left = try eval(c, left_n);
             defer c.heap.destructValue(left);
+            if (op == .bitwiseOr and left.type.id() == bt.Type) {
+                // `A || B` of error sets.
+                const right_t = try evalType(c, right_n);
+                const union_t = try cy.sema_err.unionTypes(c, left.value.asPtr(*cy.Type), left_n, right_t, right_n);
+                return TypeValue.init(c.sema.type_t, Value.initPtr(union_t));
+            }
             // An operand that is the placeholder of an infer parameter: a value parameter of a type alias
             // that is not known yet (`[N + 1]T`). The result is not known either.
             if (cy.template.isInferPlaceholder(left)) {

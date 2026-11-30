@@ -427,7 +427,8 @@ pub fn semaStringTemplate(c: *cy.Chunk, template: *ast.StringTemplate) !sema.Exp
     errdefer sema_move.seqPop(c, seq_tmpl_start);
     for (0..nexprs) |i| {
         const expr = template.parts[1 + i*2].cast(.stringt_expr);
-        const res = try c.semaExpr(expr.child, .{});
+        var res = try c.semaExpr(expr.child, .{});
+        res = try cy.sema_err.toOpenError(c, res, expr.child);
         if (res.type.kind() == .result and !sema_hint.inGenericCode(c)) {
             const type_name = try c.sema.allocTypeName(res.type);
             defer c.alloc.free(type_name);
@@ -711,6 +712,11 @@ pub fn semaExprSkipSym(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Exp
             const sym = try cy.template.expand_template_ast(c, c.sema.option_tmpl, &.{ option_type.child }, node);
             return sema.ExprResult.initCustom(undefined, .sym, sym.getStaticType().?, .{ .sym = sym });
         },
+        .error_union => {
+            const res_t = try cte.evalType(c, node);
+            const sym: *cy.Sym = @ptrCast(res_t.sym());
+            return sema.ExprResult.initCustom(undefined, .sym, res_t, .{ .sym = sym });
+        },
         else => {
             // Not a symbol path.
             return c.semaExpr(node, cstr);
@@ -894,6 +900,19 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
         },
         .error_lit => {
             const name = node.cast(.error_lit).name.as_name();
+            if (cstr.target_t) |target_t| {
+                // `error.X` where a set is expected: X must be one of its names.
+                if (cy.types.errSetOf(target_t) != null) {
+                    return cy.sema_err.semaErrorName(c, target_t, name, "", node);
+                }
+                if (cy.types.resultErrSet(target_t) != null) {
+                    const res_name = try c.sema.allocTypeName(target_t);
+                    defer c.alloc.free(res_name);
+                    const what = try std.fmt.allocPrint(c.alloc, " of `{s}`", .{res_name});
+                    defer c.alloc.free(what);
+                    return cy.sema_err.semaErrorName(c, target_t.cast(.result).err_t, name, what, node);
+                }
+            }
             const id = try c.sema.ensureSymbol(name);
             return c.semaConst(@intCast(id), c.sema.error_t, node);
         },
@@ -3064,8 +3083,13 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
             unreachable;
         },
         .bang_equal => {
+            if (isErrorLitNode(left_n) and try isErrorSetLocal(c, right_n)) {
+                // `error.X != err` is checked like `err != error.X`, against the set of `err`.
+                return semaBinExpr(c, expr, right_n, op, left_n, node);
+            }
             var left = try c.semaExpr(left_n, .{});
             try checkNoneCompare(c, left.type, left_n, right_n);
+            try cy.sema_err.checkCompareLit(c, left.type, right_n);
             const res = if (try eqMethodSym(c, left.type, node)) |func_sym|
                 try semaOpMethod(c, func_sym, left_n, &left, right_n, node)
             else b: {
@@ -3078,8 +3102,13 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
             return sema.ExprResult.init2(not);
         },
         .equal_equal => {
+            if (isErrorLitNode(left_n) and try isErrorSetLocal(c, right_n)) {
+                // `error.X == err` is checked like `err == error.X`, against the set of `err`.
+                return semaBinExpr(c, expr, right_n, op, left_n, node);
+            }
             var left = try c.semaExpr(left_n, .{});
             try checkNoneCompare(c, left.type, left_n, right_n);
+            try cy.sema_err.checkCompareLit(c, left.type, right_n);
             if (try eqMethodSym(c, left.type, node)) |func_sym| {
                 return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
             }
@@ -3088,6 +3117,26 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         },
         else => return c.reportErrorFmt("Unsupported binary op: {}", &.{v(op)}, node),
     }
+}
+
+/// Whether `node` names a local of an error set type (`err` in `error.X == err`).
+fn isErrorSetLocal(c: *cy.Chunk, node_: *ast.Node) !bool {
+    var node = node_;
+    while (node.type() == .group) node = node.cast(.group).child;
+    if (node.type() != .ident) return false;
+    const res = try sema_local.lookupIdent2(c, node.cast(.ident).name.slice(), node);
+    switch (res) {
+        .local => |id| return cy.types.errSetOf(c.varStack.items[id].decl_t) != null,
+        .ct_value => |ct_value| c.heap.destructValue(ct_value),
+        else => {},
+    }
+    return false;
+}
+
+fn isErrorLitNode(node_: *ast.Node) bool {
+    var node = node_;
+    while (node.type() == .group) node = node.cast(.group).child;
+    return node.type() == .error_lit;
 }
 
 /// The newtype that takes `op` from its field (`with Ops[...]`), when `left_t` is one.
@@ -3452,6 +3501,14 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
 
         const body_t = try sema_stmt.semaReturnExprStmt(c, lambda.expr, ret_opt, lambda.expr);
         const proc = c.proc();
+        if (ret_opt == null and cy.types.resultErrSet(body_t) != null) {
+            // An inferred lambda returns an open `!U`, also for a body of a closed `E!U`: the set is not
+            // inferred. The body is checked again with the signature, which converts it.
+            const open_t = try sema.getResultType(c, body_t.cast(.result).child_t);
+            try sema_local.dropLambdaProc(c, mark);
+            ret_opt = open_t;
+            continue;
+        }
         if (!proc.infer_ret_bang and !proc.infer_ret_return) {
             if (ret_opt == null) {
                 const sig = try c.sema.ensureFuncSig(@ptrCast(params), body_t);
@@ -3471,7 +3528,7 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
 
 /// Whether a function that returns `ret_t` can return the error of a failing `!` (`sema_stmt.semaPropagateError`).
 fn passesError(ret_t: *cy.Type) bool {
-    return ret_t.kind() == .result or ret_t.id() == bt.Error;
+    return ret_t.kind() == .result or cy.types.isErrorValueType(ret_t);
 }
 
 /// The signature that an inferred lambda (`|x| expr`, `|x|` with a block) takes from the target type, or `null`
@@ -3769,7 +3826,7 @@ pub fn semaUnwrapResElse(c: *cy.Chunk, res_init: sema.ExprResult, res_n: *ast.No
 
             var capture_init = try sema_access.semaUnwrapResultErrorNoCheck(c, res, capture);
             capture_init = try sema_copy(c, capture_init, capture);
-            _ = try sema_local.declareLocalInit(c, err_name, c.sema.error_t, capture_init, capture);
+            _ = try sema_local.declareLocalInit(c, err_name, capture_init.type, capture_init, capture);
         }
         try sema_stmt.semaStmts(c, else_stmts);
         if (c.block().endReachable) {

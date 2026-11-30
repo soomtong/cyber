@@ -23,6 +23,7 @@ pub const sema_assign = @import("sema_assign.zig");
 pub const sema_access = @import("sema_access.zig");
 pub const sema_resolve = @import("sema_resolve.zig");
 pub const sema_switch = @import("sema_switch.zig");
+pub const sema_err = @import("sema_err.zig");
 pub const sema_move = @import("sema_move.zig");
 pub const sema_init = @import("sema_init.zig");
 pub const sema_lit = @import("sema_lit.zig");

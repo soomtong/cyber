@@ -1,0 +1,279 @@
+//! Error set types (`type E error:`, `A || B`, `E!T`).
+//!
+//! An error set is static information only: its values are `error` values and `E!T` has the layout of `!T`. This
+//! file holds the checks and the implicit conversions that the set adds. See `docs/decisions/project_error_sets.md`.
+
+const std = @import("std");
+const cy = @import("cyber.zig");
+const ast = cy.ast;
+const sema = cy.sema;
+const bt = cy.types.BuiltinTypes;
+const v = cy.fmt.v;
+const ErrorSet = cy.types.ErrorSet;
+
+pub const errSetOf = cy.types.errSetOf;
+pub const resultErrSet = cy.types.resultErrSet;
+pub const isErrorValueType = cy.types.isErrorValueType;
+
+/// The most names a message lists. For a larger set it gives the count, after the closest name (`writeClosest`).
+const max_listed = 8;
+
+/// Writes the names of `set` in alphabetical order, or their count for a large set.
+fn writeNames(c: *cy.Chunk, w: *std.Io.Writer, set: *const ErrorSet) !void {
+    if (set.names.len > max_listed) {
+        try w.print("It has {} names.", .{set.names.len});
+        return;
+    }
+    var buf: [max_listed][]const u8 = undefined;
+    for (set.names, 0..) |id, i| buf[i] = c.sema.symbols.items[id];
+    const names = buf[0..set.names.len];
+    std.mem.sort([]const u8, names, {}, lessThanStr);
+    try w.writeAll(if (names.len == 1) "Its name is " else "Its names are ");
+    for (names, 0..) |name, i| {
+        if (i > 0) try w.writeAll(if (i == names.len - 1) " and " else ", ");
+        try w.print("`{s}`", .{name});
+    }
+    try w.writeByte('.');
+}
+
+fn lessThanStr(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
+/// " Did you mean `X`?" for the name of `set` closest to `name`, or "".
+fn writeClosest(c: *cy.Chunk, w: *std.Io.Writer, set: *const ErrorSet, name: []const u8) !void {
+    var best: ?[]const u8 = null;
+    var best_dist: usize = std.math.maxInt(usize);
+    const limit = @max(@as(usize, 2), name.len / 3);
+    for (set.names) |id| {
+        const cand = c.sema.symbols.items[id];
+        if (cy.sema_hint.editDistance(name, cand, limit)) |dist| {
+            if (dist < best_dist) {
+                best = cand;
+                best_dist = dist;
+            }
+        }
+    }
+    if (best) |b| {
+        try w.print(" Did you mean `error.{s}`?", .{b});
+    }
+}
+
+/// Reports that `error.<name>` is not in the error set `set_t`. `what` says where the name was written.
+pub fn reportNotInSet(c: *cy.Chunk, set_t: *cy.Type, name: []const u8, what: []const u8, node: *ast.Node) anyerror {
+    const set = errSetOf(set_t).?;
+    const set_name = try c.sema.allocTypeName(set_t);
+    defer c.alloc.free(set_name);
+    var w: std.Io.Writer.Allocating = .init(c.alloc);
+    defer w.deinit();
+    try w.writer.print("`error.{s}` is not in the error set `{s}`{s}.", .{ name, set_name, what });
+    try writeClosest(c, &w.writer, set, name);
+    try w.writer.writeByte(' ');
+    try writeNames(c, &w.writer, set);
+    return c.reportErrorFmt("{}", &.{v(w.written())}, node);
+}
+
+/// The constant `error.<name>` of the error set type `set_t`. Reports when the name is not in the set.
+pub fn semaErrorName(c: *cy.Chunk, set_t: *cy.Type, name: []const u8, what: []const u8, node: *ast.Node) !sema.ExprResult {
+    const id: u32 = @intCast(try c.sema.ensureSymbol(name));
+    if (!errSetOf(set_t).?.has(id)) {
+        return reportNotInSet(c, set_t, name, what, node);
+    }
+    return c.semaConst(id, set_t, node);
+}
+
+/// The value of `error.<name>` for the error set type `set_t` at compile time.
+pub fn evalErrorName(c: *cy.Chunk, set_t: *cy.Type, name: []const u8, what: []const u8, node: *ast.Node) !cy.TypeValue {
+    const id: u32 = @intCast(try c.sema.ensureSymbol(name));
+    if (!errSetOf(set_t).?.has(id)) {
+        return reportNotInSet(c, set_t, name, what, node);
+    }
+    return cy.TypeValue.init(set_t, cy.Value.initInt(@intCast(id)));
+}
+
+/// The names of `sub` that are not in `super`, as "`error.A` and `error.B`". `count` is set to their number.
+fn allocMissing(c: *cy.Chunk, sub: *const ErrorSet, super: *const ErrorSet, count: *usize) ![]const u8 {
+    var names: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer names.deinit(c.alloc);
+    for (sub.names) |id| {
+        if (super.has(id)) continue;
+        try names.append(c.alloc, c.sema.symbols.items[id]);
+    }
+    std.mem.sort([]const u8, names.items, {}, lessThanStr);
+    var w: std.Io.Writer.Allocating = .init(c.alloc);
+    defer w.deinit();
+    for (names.items, 0..) |name, i| {
+        if (i > 0) try w.writer.writeAll(if (i == names.items.len - 1) " and " else ", ");
+        try w.writer.print("`error.{s}`", .{name});
+    }
+    count.* = names.items.len;
+    return w.toOwnedSlice();
+}
+
+/// Whether a value of the error type `from` (`error` or a set) converts to the error type `to` implicitly: a set
+/// to `error`, and a set to a set that has all of its names.
+pub fn errTypeFits(from: *cy.Type, to: *cy.Type) bool {
+    if (from == to) return true;
+    const to_set = errSetOf(to) orelse return to.id() == bt.Error and errSetOf(from) != null;
+    const from_set = errSetOf(from) orelse return false;
+    return from_set.isSubsetOf(to_set);
+}
+
+/// Reports a value of the error type `from` where the error type `to` is expected and does not fit. `expr_t` and
+/// `target_t` are the types of the expression and of the place (an error type or a result type).
+pub fn reportErrTypeMismatch(c: *cy.Chunk, from: *cy.Type, to: *cy.Type, expr_t: *cy.Type, target_t: *cy.Type, node: *ast.Node) anyerror {
+    const to_name = try c.sema.allocTypeName(to);
+    defer c.alloc.free(to_name);
+    const expr_name = try c.sema.allocTypeName(expr_t);
+    defer c.alloc.free(expr_name);
+    const target_name = try c.sema.allocTypeName(target_t);
+    defer c.alloc.free(target_name);
+    const to_set = errSetOf(to).?;
+    if (errSetOf(from)) |from_set| {
+        var count: usize = 0;
+        const missing = try allocMissing(c, from_set, to_set, &count);
+        defer c.alloc.free(missing);
+        return c.reportErrorFmt("Expected `{}`, got `{}`. The error set `{}` does not have {}. Add {} to `{}`, or handle the error before with `!else`, `try` or `switch`.", &.{
+            v(target_name), v(expr_name), v(to_name), v(missing), v(if (count == 1) "it" else "them"), v(to_name),
+        }, node);
+    }
+    return c.reportErrorFmt("Expected `{}`, got `{}`. An open `error` can hold any name and `{}` has only some. Pick a name of `{}` with `switch` on the error, or use an open `!T`.", &.{
+        v(target_name), v(expr_name), v(to_name), v(to_name),
+    }, node);
+}
+
+/// The implicit conversions of error sets, for `sema_lit.semaFitTarget`:
+/// `E` -> `error`, `E1` -> `E2` (E1 ⊆ E2), `error`/`E` -> `E2!T`, `E1!T` -> `E2!T` and `E!T` -> `!T`.
+/// Returns null when `expr` is not an error value or a result of the same payload type. Reports when it is one
+/// that does not fit.
+pub fn fitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !?sema.ExprResult {
+    const expr_t = expr.type;
+    if (isErrorValueType(target_t)) {
+        if (!isErrorValueType(expr_t)) return null;
+        if (!errTypeFits(expr_t, target_t)) {
+            return reportErrTypeMismatch(c, expr_t, target_t, expr_t, target_t, node);
+        }
+        return try bitcast(c, expr, target_t, node);
+    }
+    if (target_t.kind() == .option and expr_t.kind() == .result) {
+        // `E!T` -> `?!T`.
+        const child_t = target_t.cast(.option).child_t;
+        if (child_t.kind() != .result) return null;
+        const res = (try fitTarget(c, expr, child_t, node)) orelse return null;
+        return try cy.sema_init.semaWrapSome(c, target_t.cast(.option), res, node);
+    }
+    if (target_t.kind() == .result) {
+        const target_res = target_t.cast(.result);
+        if (isErrorValueType(expr_t)) {
+            if (!errTypeFits(expr_t, target_res.err_t)) {
+                return reportErrTypeMismatch(c, expr_t, target_res.err_t, expr_t, target_t, node);
+            }
+            const err = try bitcast(c, expr, target_res.err_t, node);
+            return try cy.sema_init.semaInitChoice(c, target_t, 0, 0, err, node);
+        }
+        if (expr_t.kind() == .result) {
+            const expr_res = expr_t.cast(.result);
+            if (expr_res.child_t != target_res.child_t) return null;
+            if (!errTypeFits(expr_res.err_t, target_res.err_t)) {
+                return reportErrTypeMismatch(c, expr_res.err_t, target_res.err_t, expr_t, target_t, node);
+            }
+            const owned = try cy.sema_move.semaOwn(c, expr, node);
+            const res = try cy.sema_expr.sema_bitcast_nocheck(c, owned, target_t, node);
+            return sema.ExprResult.initOwned(res.ir);
+        }
+    }
+    return null;
+}
+
+/// `expr` with the error type `target_t`. Same value.
+fn bitcast(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
+    if (expr.type == target_t) return expr;
+    var res = expr;
+    res.ir = (try cy.sema_expr.sema_bitcast_nocheck(c, expr, target_t, node)).ir;
+    res.type = target_t;
+    return res;
+}
+
+/// `expr` as an `error`, for code that handles every error the same way (printing, generic code).
+pub fn toOpenError(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+    if (errSetOf(expr.type) == null) return expr;
+    return bitcast(c, expr, c.sema.error_t, node);
+}
+
+/// `a || b` in a type: the union of two error sets.
+pub fn unionTypes(c: *cy.Chunk, a: *cy.Type, a_n: *ast.Node, b: *cy.Type, b_n: *ast.Node) !*cy.Type {
+    inline for (.{ .{ a, a_n }, .{ b, b_n } }) |operand| {
+        if (errSetOf(operand[0]) == null) {
+            const name = try c.sema.allocTypeName(operand[0]);
+            defer c.alloc.free(name);
+            if (operand[0].id() == bt.Error) {
+                return c.reportErrorFmt("`||` combines error sets, and `error` is the open set of every name. Use `!T` for a result with any error.", &.{}, operand[1]);
+            }
+            return c.reportErrorFmt("`||` of types combines error sets, and `{}` is not an error set. Declare one with `type E error:`.", &.{v(name)}, operand[1]);
+        }
+    }
+    return sema.unionErrorSets(c, a, b, b_n);
+}
+
+/// `E!T` in a type.
+pub fn resultType(c: *cy.Chunk, err_t: *cy.Type, err_n: *ast.Node, child_t: *cy.Type) !*cy.Type {
+    if (errSetOf(err_t) == null and err_t.id() != bt.Error) {
+        const name = try c.sema.allocTypeName(err_t);
+        defer c.alloc.free(name);
+        return c.reportErrorFmt("The type before `!` in `E!T` must be an error set, and `{}` is not one. Declare one with `type E error:`, or write `!T` for a result with any error.", &.{v(name)}, err_n);
+    }
+    return sema.getErrorResultType(c, child_t, err_t);
+}
+
+/// The error set of the function that `!` and `return` leave, or null when it returns an open `!T` (or
+/// `error`), or is not a result.
+pub fn procErrType(ret_t: *cy.Type) ?*cy.Type {
+    if (ret_t.kind() == .result) {
+        const err_t = ret_t.cast(.result).err_t;
+        if (errSetOf(err_t) != null) return err_t;
+    }
+    return null;
+}
+
+/// `f()!` in a function that returns `E!T`: the errors of `f` (`err_t`) must be in `E`.
+pub fn checkPropagate(c: *cy.Chunk, err_t: *cy.Type, ret_t: *cy.Type, node: *ast.Node) !void {
+    const fn_err_t = procErrType(ret_t) orelse return;
+    if (errTypeFits(err_t, fn_err_t)) return;
+    const ret_name = try c.sema.allocTypeName(ret_t);
+    defer c.alloc.free(ret_name);
+    const fn_err_name = try c.sema.allocTypeName(fn_err_t);
+    defer c.alloc.free(fn_err_name);
+    if (errSetOf(err_t)) |set| {
+        var count: usize = 0;
+        const missing = try allocMissing(c, set, errSetOf(fn_err_t).?, &count);
+        defer c.alloc.free(missing);
+        const it: []const u8 = if (count == 1) "it" else "them";
+        return c.reportErrorFmt("`!` would return {} from a function that returns `{}`, and the error set `{}` does not have {}. Add {} to `{}`, or handle the error here with `!else` or `try`.", &.{
+            v(missing), v(ret_name), v(fn_err_name), v(it), v(it), v(fn_err_name),
+        }, node);
+    }
+    return c.reportErrorFmt("`!` would return any `error` from a function that returns `{}`, and only the names of `{}` can leave it. The call returns an open `!T`. Handle the error here with `!else` or `try`, or give the function an open `!T` return type.", &.{
+        v(ret_name), v(fn_err_name),
+    }, node);
+}
+
+/// `err == error.X`: `X` must be a name of the set of `err`. `lit_n` is the `error.X` operand.
+pub fn checkCompareLit(c: *cy.Chunk, set_t: *cy.Type, lit_n: *ast.Node) !void {
+    if (errSetOf(set_t) == null) return;
+    var node = lit_n;
+    while (node.type() == .group) node = node.cast(.group).child;
+    if (node.type() != .error_lit) return;
+    const name = node.cast(.error_lit).name.as_name();
+    const id: u32 = @intCast(try c.sema.ensureSymbol(name));
+    if (!errSetOf(set_t).?.has(id)) {
+        return reportNotInSet(c, set_t, name, ", so the comparison is always false", node);
+    }
+}
+
+/// The type of the capture of a `try` block: the union of the error types of its `!`s. `acc` is null before the
+/// first one, and `error` once one is open.
+pub fn joinErrTypes(c: *cy.Chunk, acc: ?*cy.Type, err_t: *cy.Type, node: *ast.Node) !*cy.Type {
+    const prev = acc orelse return err_t;
+    if (prev.id() == bt.Error or err_t.id() == bt.Error) return c.sema.error_t;
+    return sema.unionErrorSets(c, prev, err_t, node);
+}

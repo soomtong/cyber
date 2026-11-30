@@ -2350,6 +2350,11 @@ fn pushCmp(c: *Chunk, val_t: *cy.Type, dst: Reg, left: Reg, right: Reg, node: *a
             try c.pushCode(.cmp, &.{dst, left, right}, node);
         },
         else => {
+            if (cy.types.errSetOf(val_t) != null) {
+                // A value of an error set is an `error`.
+                try c.pushCode(.cmp, &.{dst, left, right}, node);
+                return;
+            }
             switch (val_t.kind()) {
                 .pointer,
                 .func_ptr,

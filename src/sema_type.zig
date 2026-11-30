@@ -332,6 +332,36 @@ pub fn reserve_enum(c: *cy.Chunk, decl: *ast.EnumDecl) !*cy.sym.TypeSym {
     return sym;
 }
 
+/// `type E error:`. The type is complete when it is reserved: its names are symbols, which need no other
+/// declaration. A union with the same names (`A || B`) is this type (`sema.unionErrorSets`).
+pub fn reserve_error_set(c: *cy.Chunk, decl: *ast.EnumDecl) !*cy.sym.TypeSym {
+    const name = decl.name.declName();
+
+    var names: std.ArrayListUnmanaged(u32) = .empty;
+    defer names.deinit(c.alloc);
+    for (decl.members.slice()) |member| {
+        const case_name = member.name.as_name();
+        const id: u32 = @intCast(try c.sema.ensureSymbol(case_name));
+        for (names.items) |prev| {
+            if (prev == id) {
+                return c.reportErrorFmt("The error set `{}` lists `{}` twice.", &.{v(name), v(case_name)}, @ptrCast(member));
+            }
+        }
+        try names.append(c.alloc, id);
+    }
+    std.mem.sort(u32, names.items, {}, std.sort.asc(u32));
+
+    const set = try c.alloc.create(cy.types.ErrorSet);
+    errdefer c.alloc.destroy(set);
+    set.* = .{ .names = try c.alloc.dupe(u32, names.items), .named = true };
+    errdefer c.alloc.free(set.names);
+
+    const new_t = try c.sema.createType(.raw, .{ .bits = 64, .distinct = true, .err_set = set });
+    const sym = try c.reserveTypeSym(@ptrCast(c.sym), name, new_t, @ptrCast(decl));
+    try cy.sema.registerErrorSet(c.sema, new_t);
+    return sym;
+}
+
 pub fn resolve_enum_type(c: *cy.Chunk, enum_t: *cy.types.Enum, node: *ast.Node) !void {
     const sym = enum_t.base.sym();
     try sema_resolve.pushSymResolveContext(c, @ptrCast(sym), node);
@@ -1493,7 +1523,7 @@ pub fn resolveResultType(c: *cy.Chunk, res_t: *cy.types.Result, decl: *ast.Node)
     res_t.fields_arr[0] = .{ .sym = undefined, .type = c.sema.i64_t, .offset = 0 };
     res_t.fields_arr[1] = .{ .sym = undefined, .type = res_t.child_t, .offset = 8 };
 
-    res_t.cases_arr[0] = .{ .sym=null, .name_ptr="error", .name_len="error".len, .payload_t = c.sema.error_t, .val = 0 };
+    res_t.cases_arr[0] = .{ .sym=null, .name_ptr="error", .name_len="error".len, .payload_t = res_t.err_t, .val = 0 };
     res_t.cases_arr[1] = .{ .sym=null, .name_ptr="result", .name_len="result".len, .payload_t = res_t.child_t, .val = 1 };
 
     res_t.base.info.managed = has_managed_payload;

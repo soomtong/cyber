@@ -29,6 +29,7 @@ const sema_access = cy.sema_access;
 const sema_resolve = cy.sema_resolve;
 const sema_move = cy.sema_move;
 const sema_borrow = cy.sema_borrow;
+const sema_type = cy.sema_type;
 
 pub const LocalId = u32;
 
@@ -317,6 +318,9 @@ pub const TryCtx = struct {
     err_local: LocalId,
     /// A `try` statement: a failing `!` notes the outer locals that the body moved on the way (`semaTryExit`).
     track_moves: bool = false,
+    /// The union of the error types of the `!`s in the body, the type of the capture of `else |err|`. `null`
+    /// before the first one, `error` once one of them is an open result.
+    err_t: ?*cy.Type = null,
 };
 
 pub const CaptureInfo = struct {
@@ -861,7 +865,7 @@ pub fn sema_program(c: *cy.Chunk, opt_main_func: ?*cy.Func) !*ir.Stmt {
             _ = try sema_local.pushBlock(c, node);
             {
                 const err = try sema_access.semaUnwrapResultErrorNoCheck(c, res, node);
-                const arg = Argument.initPreResolved(node, err);
+                const arg = Argument.initPreResolved(node, try cy.sema_err.toOpenError(c, err, node));
                 const panic_call = try c.semaCallFunc2(c.sema.panic_unwrap_error_fn, &.{arg}, &.{}, node);
                 _ = try sema_local.declareHiddenLocal(c, "_res", c.sema.void_t, panic_call, node);
             }
@@ -870,11 +874,11 @@ pub fn sema_program(c: *cy.Chunk, opt_main_func: ?*cy.Func) !*ir.Stmt {
                 .cond_expr = cond.ir,
                 .body_head = block.first,
             });
-        } else if (call_main.type.id() == bt.Error) {
+        } else if (cy.types.isErrorValueType(call_main.type)) {
             // `fn main() -> error` has no value case. What it returns is an error that nothing handles.
             const node: *ast.Node = @ptrCast(main_func.decl.?);
             const err = try sema_expr.semaLocal(c, main_res.id, node);
-            const arg = Argument.initPreResolved(node, err);
+            const arg = Argument.initPreResolved(node, try cy.sema_err.toOpenError(c, err, node));
             const panic_call = try c.semaCallFunc2(c.sema.panic_unwrap_error_fn, &.{arg}, &.{}, node);
             _ = try sema_local.declareHiddenLocal(c, "_res", c.sema.void_t, panic_call, node);
         }
@@ -1018,6 +1022,9 @@ pub const Sema = struct {
 
     symbols: std.ArrayList([]const u8),
     symbols_map: std.StringHashMapUnmanaged(u64),
+
+    /// Error set types by their sorted names (`unionErrorSets`). The keys are owned by the types.
+    err_set_map: std.HashMapUnmanaged([]const u32, *cy.Type, ErrorSetNamesContext, 80) = .empty,
 
     object_t: *cy.Type = &cy.types.NullType,
     table_t: *cy.Type = &cy.types.NullType,
@@ -1198,6 +1205,7 @@ pub const Sema = struct {
             self.func_sig_map.clearRetainingCapacity();
             self.symbols.clearRetainingCapacity();
             self.symbols_map.clearRetainingCapacity();
+            self.err_set_map.clearRetainingCapacity();
             self.vm_c_variadic_funcs.clearRetainingCapacity();
         } else {
             self.types.deinit(alloc);
@@ -1206,6 +1214,7 @@ pub const Sema = struct {
             self.func_sig_map.deinit(alloc);
             self.symbols.deinit(alloc);
             self.symbols_map.deinit(alloc);
+            self.err_set_map.deinit(alloc);
             self.vm_c_variadic_funcs.deinit(alloc);
         }
     }
@@ -1429,11 +1438,122 @@ pub fn getRefType(c: *cy.Chunk, child_t: *cy.Type) !*cy.Type {
     return sym.getStaticType().?;
 }
 
+/// The open result type `!T`.
 pub fn getResultType(c: *cy.Chunk, child_t: *cy.Type) !*cy.Type {
-    const arg = cy.Value.initType(child_t);
-    const sym = try cy.template.expand_template(c, c.sema.result_tmpl, &.{c.sema.type_t}, &.{ arg });
+    return getErrorResultType(c, child_t, c.sema.error_t);
+}
+
+/// `E!T`. `err_t` is `error` for the open `!T`, otherwise an error set type.
+pub fn getErrorResultType(c: *cy.Chunk, child_t: *cy.Type, err_t: *cy.Type) !*cy.Type {
+    const args = [_]cy.Value{ cy.Value.initType(child_t), cy.Value.initType(err_t) };
+    const sym = try cy.template.expand_template(c, c.sema.result_tmpl, &.{ c.sema.type_t, c.sema.type_t }, &args);
     return sym.getStaticType().?;
 }
+
+/// The result type `res_t` with the error type `err_t` instead of its own.
+pub fn withResultErrType(c: *cy.Chunk, res_t: *cy.Type, err_t: *cy.Type) !*cy.Type {
+    const result_t = res_t.cast(.result);
+    if (result_t.err_t == err_t) return res_t;
+    return getErrorResultType(c, result_t.child_t, err_t);
+}
+
+/// Registers a named error set (`type E error:`) so that a union with the same names is that type.
+pub fn registerErrorSet(s: *Sema, set_t: *cy.Type) !void {
+    const set = cy.types.errSetOf(set_t).?;
+    const res = try s.err_set_map.getOrPut(s.alloc, set.names);
+    if (!res.found_existing) {
+        res.value_ptr.* = set_t;
+    }
+}
+
+/// `a || b` of two error set types. Sets with the same names are the same type: when the union has the names of
+/// `a` or `b` (or of a named set declared before), that type is returned. Otherwise the union is an unnamed set
+/// that is named after the named sets it is made of (`FsError || ParseError`).
+pub fn unionErrorSets(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) !*cy.Type {
+    const sa = cy.types.errSetOf(a).?;
+    const sb = cy.types.errSetOf(b).?;
+
+    var names: std.ArrayListUnmanaged(u32) = .empty;
+    defer names.deinit(c.alloc);
+    var i: usize = 0;
+    var j: usize = 0;
+    while (i < sa.names.len or j < sb.names.len) {
+        if (j == sb.names.len or (i < sa.names.len and sa.names[i] < sb.names[j])) {
+            try names.append(c.alloc, sa.names[i]);
+            i += 1;
+        } else if (i == sa.names.len or sb.names[j] < sa.names[i]) {
+            try names.append(c.alloc, sb.names[j]);
+            j += 1;
+        } else {
+            try names.append(c.alloc, sa.names[i]);
+            i += 1;
+            j += 1;
+        }
+    }
+    if (std.mem.eql(u32, names.items, sa.names)) return a;
+    if (std.mem.eql(u32, names.items, sb.names)) return b;
+    if (c.sema.err_set_map.get(names.items)) |existing| return existing;
+
+    // The named parts, sorted and unique.
+    var parts: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer parts.deinit(c.alloc);
+    for ([_]*cy.Type{ a, b }) |operand| {
+        const set = cy.types.errSetOf(operand).?;
+        if (set.named) {
+            try parts.append(c.alloc, operand.name());
+        } else {
+            try parts.appendSlice(c.alloc, set.parts);
+        }
+    }
+    std.mem.sort([]const u8, parts.items, {}, lessThanStr);
+    var w: std.Io.Writer.Allocating = .init(c.alloc);
+    defer w.deinit();
+    var owned_parts: std.ArrayListUnmanaged([]const u8) = .empty;
+    errdefer {
+        for (owned_parts.items) |part| c.alloc.free(part);
+        owned_parts.deinit(c.alloc);
+    }
+    for (parts.items, 0..) |part, k| {
+        if (k > 0 and std.mem.eql(u8, part, parts.items[k - 1])) continue;
+        if (owned_parts.items.len > 0) try w.writer.writeAll(" || ");
+        try w.writer.writeAll(part);
+        try owned_parts.append(c.alloc, try c.alloc.dupe(u8, part));
+    }
+
+    const set = try c.alloc.create(cy.types.ErrorSet);
+    errdefer c.alloc.destroy(set);
+    const owned_names = try c.alloc.dupe(u32, names.items);
+    errdefer c.alloc.free(owned_names);
+    const union_name = try w.toOwnedSlice();
+    errdefer c.alloc.free(union_name);
+    const parts_slice = try owned_parts.toOwnedSlice(c.alloc);
+    set.* = .{
+        .names = owned_names,
+        .named = false,
+        .parts = parts_slice,
+        .union_name = union_name,
+    };
+    const new_t = try c.sema.createType(.raw, .{ .bits = 64, .distinct = true, .err_set = set });
+    const parent: *cy.Sym = c.sema.result_tmpl.head.parent.?;
+    _ = try c.createTypeSym(parent, union_name, new_t, node);
+    try sema_type.ensure_resolved_type(c, new_t, node);
+    try c.sema.err_set_map.put(c.alloc, owned_names, new_t);
+    return new_t;
+}
+
+fn lessThanStr(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
+/// Hash map context for the names of an error set.
+pub const ErrorSetNamesContext = struct {
+    pub fn hash(_: ErrorSetNamesContext, key: []const u32) u64 {
+        return std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(key));
+    }
+    pub fn eql(_: ErrorSetNamesContext, a: []const u32, b: []const u32) bool {
+        return std.mem.eql(u32, a, b);
+    }
+};
 
 pub fn getOptionType(c: *cy.Chunk, child_t: *cy.Type) !*cy.Type {
     const arg = cy.Value.initType(child_t);

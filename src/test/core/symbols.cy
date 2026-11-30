@@ -1,6 +1,6 @@
 use test
 
 n := symbol.Tiger
-test.eq(50, as n)
+test.eq(52, as n)
 
 --cytest: pass

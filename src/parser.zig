@@ -1223,6 +1223,9 @@ pub const Parser = struct {
             .enum_k => {
                 decl = @ptrCast(try self.parseEnumDecl(start, name, config));
             },
+            .error_k => {
+                decl = @ptrCast(try self.parseErrorSetDecl(start, name, config));
+            },
             .cstruct_k => {
                 decl = @ptrCast(try self.parseStructDecl(start, name, true, config));
             },
@@ -1333,7 +1336,12 @@ pub const Parser = struct {
             .error_k,
             .percent,
             .ident => {
-                return try self.parseTermExpr(config);
+                const term = try self.parseTermExpr(config);
+                if (self.peek().tag() == .double_vert_bar) {
+                    // `-> A || B!T` or `x A || B`: a union of error sets in a type is written in parentheses.
+                    return self.reportError("A union of error sets in a type is written in parentheses, `(A || B)` or `(A || B)!T`, or named with `type E = A || B`.", &.{});
+                }
+                return term;
             },
             // A function type. Never a lambda: `fn make() -> fn(int) -> int:` returns a function.
             .fn_k => {
@@ -1458,6 +1466,56 @@ pub const Parser = struct {
             .impls = .{ .ptr = impls.ptr, .len = impls.len },
             .members = .{ .ptr = @ptrCast(members.ptr), .len = members.len },
             .isChoiceType = isChoiceType,
+            .hidden = config.hidden,
+            .pos = self.tokenPos(start),
+        });
+    }
+
+    /// `type E error:` followed by `case Name` lines.
+    fn parseErrorSetDecl(self: *Parser, start: TokenId, name: *ast.Node, config: TypeDeclConfig) !*ast.EnumDecl {
+        // Assumes `error`.
+        self.advance();
+
+        if (self.peek().tag() != .colon) {
+            return self.reportError("Expected `:` after `error`. An error set lists its names in `case` lines: `type E error:`.", &.{});
+        }
+        self.advance();
+
+        const save = self.next_pos;
+        const first = try self.consumeFirstIndent();
+        self.next_pos = save;
+        if (first == null or self.cur_indent == first.?) {
+            return self.reportError("An error set needs at least one name: `case Name` on an indented line.", &.{});
+        }
+        const req_indent = try self.parseFirstChildIndent(self.cur_indent);
+        const prev_indent = self.pushIndent(req_indent);
+        defer self.cur_indent = prev_indent;
+
+        const member_start = self.node_stack.items.len;
+        defer self.node_stack.items.len = member_start;
+        while (true) {
+            if (self.peek().tag() != .case_k) {
+                return self.reportError("Expected `case Name`. An error set only lists names.", &.{});
+            }
+            const member = try self.parseEnumMember();
+            if (member.cast(.enumMember).typeSpec != null) {
+                return self.reportErrorAt("An error set case has no payload. Return a struct or a choice, or fill a `Diag`, for the details of a failure.", &.{}, self.next_pos);
+            }
+            try self.pushNode(@ptrCast(member));
+
+            const start2 = self.next_pos;
+            if (!try self.consumeNextLineIndent(req_indent)) {
+                self.next_pos = start2;
+                break;
+            }
+        }
+        const members: []*ast.Node = try self.ast.dupeNodes(self.node_stack.items[member_start..]);
+        return self.ast.newNode(.enumDecl, .{
+            .name = name,
+            .impls = .{ .ptr = undefined, .len = 0 },
+            .members = .{ .ptr = @ptrCast(members.ptr), .len = members.len },
+            .isChoiceType = false,
+            .is_error_set = true,
             .hidden = config.hidden,
             .pos = self.tokenPos(start),
         });
@@ -3988,6 +4046,19 @@ pub const Parser = struct {
         });
     }
 
+    /// Whether the `!` at `next_pos` is the infix `!` of `E!T`: the payload type follows without a space. It starts
+    /// with a name (`E!str`, `E!void`), `?`, `&`, `^`, `%` or `[]`. `f()![0]` stays an index of the unwrapped value.
+    fn startsErrorUnionChild(self: *Parser) bool {
+        if (self.next_pos + 1 >= self.tokens.len) return false;
+        const next = self.peekAhead(1);
+        if (self.tokenPos(self.next_pos + 1) != self.tokenPos(self.next_pos) + 1) return false;
+        return switch (next.tag()) {
+            .ident, .void_k, .question, .ampersand, .caret, .percent => true,
+            .left_bracket => self.peekAhead(2).tag() == .right_bracket,
+            else => false,
+        };
+    }
+
     fn parseTightTermWithLeft(self: *Parser, left_: *ast.Node, config: ParseTermConfig) !*ast.Node {
         var left = left_;
         while (true) {
@@ -4015,6 +4086,19 @@ pub const Parser = struct {
                     // `if` expression: `if (c) f()! else g()`.
                     if (self.peekAhead(1).tag() == .else_k and self.tokenPos(self.next_pos + 1) == self.tokenPos(self.next_pos) + 1) {
                         break;
+                    }
+                    if (self.startsErrorUnionChild()) {
+                        // `E!T`: a result type with the error set `E`.
+                        self.advance();
+                        const child = try self.parseTightTerm(.{
+                            .parse_call_expr = config.parse_call_expr,
+                            .parse_record_expr = config.parse_record_expr,
+                        });
+                        left = try self.ast.newNodeErase(.error_union, .{
+                            .err = left,
+                            .child = child,
+                        });
+                        continue;
                     }
                     const end = self.next_pos;
                     self.advance();
@@ -4868,6 +4952,10 @@ pub const Parser = struct {
                     const op_start = self.next_pos;
                     self.advance();
                     const right = try self.parseRightExpr(bin_op);
+                    if (bin_op == .bitwiseOr and right.type() == .error_union) {
+                        // `A || B!T` would read as `A || (B!T)`.
+                        return self.reportErrorAt("`A || B!T` is ambiguous. Put the union of error sets in parentheses: `(A || B)!T`.", &.{}, op_start);
+                    }
                     left = try self.ast.newNodeErase(.binExpr, .{
                         .left = left,
                         .right = right,

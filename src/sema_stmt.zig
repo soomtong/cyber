@@ -1577,12 +1577,14 @@ fn noteInferRetBang(c: *cy.Chunk) bool {
 /// returns it, or the main block panics.
 pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !void {
     const proc = c.proc();
-    if (proc.try_ctx) |try_ctx| {
+    if (proc.try_ctx) |*try_ctx| {
         // Inside a `try` block: hand the error to the `else` block instead of leaving the proc.
+        try_ctx.err_t = try cy.sema_err.joinErrTypes(c, try_ctx.err_t, err.type, node);
         const err_local = &c.varStack.items[try_ctx.err_local];
+        const open_err = try cy.sema_err.toOpenError(c, err, node);
         _ = try c.ir.pushStmt(.set_local, node, .{
             .id = @intCast(err_local.inner.local.id),
-            .right = err.ir,
+            .right = open_err.ir,
         });
         if (try_ctx.track_moves) {
             try semaTryExit(c, try_ctx.body_block, node);
@@ -1592,10 +1594,14 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
     } else if (proc.func != null) {
         if (noteInferRetExit(c, .bang)) return;
         const ret_t = proc.getReturnType(c.sema);
-        if (ret_t.id() == bt.Error) {
-            try semaReturnExpr(c, err, node);
+        if (cy.types.isErrorValueType(ret_t)) {
+            // `-> error`, or `-> E` of a set that must have the names of `err`.
+            const ret = (try cy.sema_err.fitTarget(c, err, ret_t, node)) orelse err;
+            try semaReturnExpr(c, ret, node);
         } else if (ret_t.kind() == .result) {
-            const ret = try sema_init.semaInitChoice(c, ret_t, 0, 0, err, node);
+            // `f()!` in a function that returns `E!T`: the errors of `f` must be in `E`.
+            try cy.sema_err.checkPropagate(c, err.type, ret_t, node);
+            const ret = (try cy.sema_err.fitTarget(c, err, ret_t, node)).?;
             try semaReturnExpr(c, ret, node);
         } else {
             if (noteInferRetBang(c)) return;
@@ -1620,7 +1626,7 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
         }
     } else {
         // Panic.
-        const arg = Argument.initPreResolved(node, err);
+        const arg = Argument.initPreResolved(node, try cy.sema_err.toOpenError(c, err, node));
         const call = try c.semaCallFunc2(c.sema.panic_unwrap_error_fn, &.{arg}, &.{}, node);
         _ = try sema_local.declareHiddenLocal(c, "_res", c.sema.void_t, call, node);
     }
@@ -1657,7 +1663,7 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
                     proc.infer_ret_bang = true;
                 } else {
                     const ret_t = proc.getReturnType(c.sema);
-                    if (ret_t.id() != bt.Error and ret_t.kind() != .result) {
+                    if (!cy.types.isErrorValueType(ret_t) and ret_t.kind() != .result) {
                         if (proc.infer_ret_open) {
                             proc.infer_ret_bang = true;
                         } else return c.reportError("A `scope` block needs a function that returns `!T` or `error`, or an enclosing `try` block. An error of its fibers leaves the block like a failing `!`.", node);
@@ -1991,6 +1997,8 @@ fn sema_try_stmt(c: *cy.Chunk, stmt: *ast.TryStmt) !void {
             }
             restoreMoves(c, moves_start);
         }
+        // The capture has the union of the error types of the body's `!`s.
+        const body_err_t = c.proc().try_ctx.?.err_t orelse c.sema.error_t;
         proc.try_ctx = prev_ctx;
         const exits = try c.alloc.dupe(sema.MovedBreak, c.try_exits.items[exits_start..]);
         defer c.alloc.free(exits);
@@ -2027,7 +2035,8 @@ fn sema_try_stmt(c: *cy.Chunk, stmt: *ast.TryStmt) !void {
                 c.varStack.items[err_local.id].type = .local;
                 const err = try sema_expr.semaLocal(c, err_local.id, capture);
                 c.varStack.items[err_local.id].type = .dead;
-                _ = try sema_local.declareLocalInit(c, capture.cast(.ident).name.slice(), c.sema.error_t, err, capture);
+                const capture_err = try sema_expr.sema_bitcast_nocheck(c, err, body_err_t, capture);
+                _ = try sema_local.declareLocalInit(c, capture.cast(.ident).name.slice(), body_err_t, capture_err, capture);
             }
             try semaStmts(c, catch_stmt.stmts);
             handler_end_reachable = c.block().endReachable;

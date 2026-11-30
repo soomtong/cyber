@@ -241,12 +241,14 @@ pub fn access(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !voi
 
 pub fn access_result_error(c: *cy.Chunk, ctx: *cy.BuiltinContext, res: *sema.ExprResult) !void {
     const result = try c.sema_expr_cstr_template(ctx.args[0], c.sema.result_tmpl);
+    // `error`, or the error set of `E!T`.
+    const err_t = result.type.cast(.result).err_t;
 
-    const field = try c.ir.newExpr(.field, c.sema.error_t, ctx.node, .{
+    const field = try c.ir.newExpr(.field, err_t, ctx.node, .{
         .idx = 1,
         .rec = result.ir,
     });
-    const case = try c.ir.newExpr(.case, c.sema.error_t, ctx.node, .{
+    const case = try c.ir.newExpr(.case, err_t, ctx.node, .{
         .union_t = result.type,
         .case = 1,
         .child = field,
@@ -892,6 +894,10 @@ fn type_info2(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !cy.Value {
     // The cases and the info structs are declared when `TypeInfo` is resolved. A `type.info` call that is
     // evaluated before anything else used the type (at the top level of a script) comes here first.
     try sema_type.ensure_resolved_type(c, info_t, c.ast.null_node);
+    if (cy.types.errSetOf(type_) != null) {
+        // A value of an error set is an `error`.
+        return c.heap.newChoice(info_t, "error", cy.Value.Void);
+    }
     switch (type_.id()) {
         bt.Never => {
             return c.heap.newChoice(info_t, "never", cy.Value.Void);

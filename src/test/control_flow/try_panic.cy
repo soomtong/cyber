@@ -1,4 +1,4 @@
-res := Result[int](error.Invalid)
+res := Result[int, error](error.Invalid)
 _ = res!
 
 --cytest: panic

@@ -590,6 +590,10 @@ pub const Type = extern struct {
             },
             .raw => {
                 const impl = self.cast(.raw);
+                if (impl.err_set) |set| {
+                    set.deinit(alloc);
+                    alloc.destroy(set);
+                }
                 alloc.destroy(impl);
             },
             .int => {
@@ -835,7 +839,70 @@ pub const Raw = extern struct {
 
     bits: u32,
     distinct: bool,
+
+    /// The names of an error set type (`type E error:`, `A || B`). Its values are `error` values whose name is one
+    /// of them, and the set is static information only: the runtime handles them as `error`.
+    err_set: ?*ErrorSet = null,
 };
+
+/// The names of an error set type. See `Raw.err_set`.
+pub const ErrorSet = struct {
+    /// Symbol ids, sorted and unique.
+    names: []const u32,
+
+    /// Whether the set was declared with `type E error:`. A union (`A || B`) is unnamed: its type name lists the
+    /// named sets it was made of, `parts`.
+    named: bool,
+
+    /// The named sets of an unnamed union, sorted by name. Owned.
+    parts: []const []const u8 = &.{},
+
+    /// The type name of an unnamed union: `parts` joined by ` || `. Owned.
+    union_name: []const u8 = "",
+
+    pub fn deinit(self: *ErrorSet, alloc: std.mem.Allocator) void {
+        alloc.free(self.names);
+        for (self.parts) |part| alloc.free(part);
+        alloc.free(self.parts);
+        alloc.free(self.union_name);
+    }
+
+    pub fn indexOf(self: *const ErrorSet, id: u32) ?usize {
+        return std.sort.binarySearch(u32, self.names, id, orderU32);
+    }
+
+    pub fn has(self: *const ErrorSet, id: u32) bool {
+        return self.indexOf(id) != null;
+    }
+
+    pub fn isSubsetOf(self: *const ErrorSet, other: *const ErrorSet) bool {
+        for (self.names) |id| {
+            if (!other.has(id)) return false;
+        }
+        return true;
+    }
+
+    fn orderU32(a: u32, b: u32) std.math.Order {
+        return std.math.order(a, b);
+    }
+};
+
+/// The error set of `type_`, when it is an error set type.
+pub fn errSetOf(type_: *Type) ?*ErrorSet {
+    if (type_.kind() != .raw) return null;
+    return type_.cast(.raw).err_set;
+}
+
+/// Whether the values of `type_` are `error` values: `error` or an error set type.
+pub fn isErrorValueType(type_: *Type) bool {
+    return type_.id() == bt.Error or errSetOf(type_) != null;
+}
+
+/// The error set of a result type (`E!T`). `null` for an open `!T`.
+pub fn resultErrSet(type_: *Type) ?*ErrorSet {
+    if (type_.kind() != .result) return null;
+    return errSetOf(type_.cast(.result).err_t);
+}
 
 pub const Empty = extern struct {
     base: Type = undefined,
@@ -897,6 +964,9 @@ pub const Result = extern struct {
     base: Type = undefined,
 
     child_t: *Type,
+
+    /// The type of the error case: `error` for an open `!T`, an error set type for `E!T`.
+    err_t: *Type,
 
     /// Byte size.
     size: cy.Nullable(u32) = cy.NullId,

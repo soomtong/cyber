@@ -1343,6 +1343,10 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                     }
                 }
                 const target_t = target.get_type();
+                if (target_t.id() == bt.Error and cy.types.errSetOf(arg.data.receiver.type) != null) {
+                    // A method of `error` on a value of an error set (`err.sym()`).
+                    return cy.sema_err.toOpenError(c, arg.data.receiver, node);
+                }
                 if (target_t.kind() == .pointer) {
                     if (target_t.cast(.pointer).ref) {
                         const child_t = target_t.cast(.pointer).child_t;
@@ -1815,6 +1819,10 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
     }
 
     if (infer) {
+        if (cy.types.errSetOf(res.type) != null and paramTypeSpec(template, param_idx).type() == .infer_param) {
+            // Generic code sees an error set as `error` (`print(err)`, `T == error`). There is no `%E`.
+            res = try cy.sema_err.toOpenError(c, res, arg.node);
+        }
         // Infer template params.
         const targ = cy.TypeValue.init(c.sema.type_t, Value.initPtr(res.type));
         inferCtArgs(c, targ, template, template_ctx, paramTypeSpec(template, param_idx), null, overloaded, arg.node) catch |err| {

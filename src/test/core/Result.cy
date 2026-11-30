@@ -18,13 +18,13 @@ test.eq(error.Invalid, res.unwrap_error())
 
 -- Unwrap value.
 fn ok() -> !str:
-    res := Result[int](123)
+    res := Result[int, error](123)
     return str(res!)
 test.eq('123', ok()!)
 
 -- Unwrap error and propagate.
 fn fail() -> !str:
-    res := Result[int](error.Invalid)
+    res := Result[int, error](error.Invalid)
     return str(res!)
 test.eq(error.Invalid, fail().unwrap_error())
 
@@ -44,14 +44,14 @@ test.eq(res, act)
 
 -- !else block branches to error case.
 fn foo() -> int:
-    res := Result[int](error.Invalid)
+    res := Result[int, error](error.Invalid)
     return res !else:
         return 0
 test.eq(0, foo())
 
 -- !else block branches and captures error.
 fn foo2() -> int:
-    res := Result[int](error.Invalid)
+    res := Result[int, error](error.Invalid)
     return res !else |err|:
         test.eq(error.Invalid, err)
         return 0

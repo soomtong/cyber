@@ -41,6 +41,7 @@ pub const NodeType = enum(u8) {
     enumDecl,
     enumMember,
     error_lit,
+    error_union,
     ex_borrow,
     expand_lit,
     exprStmt,
@@ -176,6 +177,12 @@ pub const AttributeType = enum(u8) {
 const OptionType = extern struct {
     child: *Node,
     pos: u32,
+};
+
+/// `E!T`: a result type whose errors are the names of the error set `E`.
+const ErrorUnion = extern struct {
+    err: *Node,
+    child: *Node,
 };
 
 const Borrow = extern struct {
@@ -857,6 +864,8 @@ pub const EnumDecl = extern struct {
     impls: Slice(*ImplDecl),
     members: Slice(*EnumMember),
     isChoiceType: bool,
+    /// `type E error:`. The members are the names of the set.
+    is_error_set: bool = false,
     hidden: bool,
     pos: u32,
 };
@@ -988,6 +997,7 @@ pub fn NodeData(comptime node_t: NodeType) type {
         .enumDecl       => EnumDecl,
         .enumMember     => EnumMember,
         .error_lit      => PrefixLit,
+        .error_union    => ErrorUnion,
         .ex_borrow      => ExBorrow,
         .expand_lit     => ExpandLit,
         .exprStmt       => ExprStmt,
@@ -1199,6 +1209,7 @@ pub const Node = struct {
             .enumDecl       => self.cast(.enumDecl).name.src(),
             .enumMember     => self.cast(.enumMember).name.src(),
             .error_lit      => self.cast(.error_lit).name.src(),
+            .error_union    => self.cast(.error_union).err.src(),
             .ex_borrow      => self.cast(.ex_borrow).child.src(),
             .expand_lit     => self.cast(.expand_lit).child.src(),
             .exprStmt       => self.cast(.exprStmt).child.src(),
@@ -1331,6 +1342,7 @@ pub const Node = struct {
             .enumDecl       => self.cast(.enumDecl).pos,
             .enumMember     => self.cast(.enumMember).name.pos(),
             .error_lit      => self.cast(.error_lit).pos,
+            .error_union    => self.cast(.error_union).err.pos(),
             .ex_borrow      => self.cast(.ex_borrow).pos,
             .expand_lit     => self.cast(.expand_lit).pos,
             .exprStmt       => self.cast(.exprStmt).child.pos(),
@@ -1537,6 +1549,7 @@ pub const Node = struct {
                 return member.name.end();
             },
             .error_lit      => self.cast(.error_lit).name.end(),
+            .error_union    => self.cast(.error_union).child.end(),
             .expand_lit     => self.cast(.expand_lit).end,
             .exprStmt       => self.cast(.exprStmt).child.end(),
             .falseLit       => self.cast(.falseLit).pos + 5,
@@ -1871,7 +1884,7 @@ pub const UnaryOp = enum(u8) {
 };
 
 test "ast internals." {
-    try t.eq(127, std.enums.values(NodeType).len);
+    try t.eq(128, std.enums.values(NodeType).len);
     try t.eq(1, @sizeOf(NodeHeader));
 }
 

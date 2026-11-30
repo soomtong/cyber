@@ -1603,6 +1603,14 @@ pub fn writeSymName(s: *cy.Sema, w: *std.Io.Writer, sym: *cy.Sym, config: SymFor
             try writeSymName(s, w, &child_t.sym().head, config);
             return;
         } else if (template == s.result_tmpl) {
+            const err_t = variant.params[1].asPtr(*cy.Type);
+            if (err_t != s.error_t) {
+                // `E!T`, and `(A || B)!T` for an unnamed union.
+                const unnamed = if (cy.types.errSetOf(err_t)) |set| !set.named else false;
+                if (unnamed) try w.writeByte('(');
+                try writeSymName(s, w, &err_t.sym().head, config);
+                if (unnamed) try w.writeByte(')');
+            }
             try w.writeAll("!");
             const child_t = variant.params[0].asPtr(*cy.Type);
             try writeSymName(s, w, &child_t.sym().head, config);

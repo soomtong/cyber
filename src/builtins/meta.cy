@@ -46,7 +46,7 @@ fn enum_name(enum_value %T) -> str:
 #[bind] fn consume(a Code)
 
 --| Returns the case of the enum `T` that has the integer value `val`, or an error when there is none.
-fn enum_from_int(%T type, val int) -> !T:
+fn enum_from_int(%T type, val int) -> EnumValueError!T:
     return @intToEnumResult(T, val)
 
 #[bind] fn error(msg EvalStr) -> never

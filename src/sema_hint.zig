@@ -343,7 +343,7 @@ fn hasMember(c: *cy.Chunk, type_: *cy.Type, name: []const u8, node: *ast.Node) !
 }
 
 /// Levenshtein distance, or null when it is more than `limit`.
-fn editDistance(a: []const u8, b: []const u8, limit: usize) ?usize {
+pub fn editDistance(a: []const u8, b: []const u8, limit: usize) ?usize {
     if (a.len > 64 or b.len > 64) return null;
     const diff = if (a.len > b.len) a.len - b.len else b.len - a.len;
     if (diff > limit) return null;

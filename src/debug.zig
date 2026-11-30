@@ -959,7 +959,8 @@ const DescMaxStrLen = 30;
 
 fn write_value(vm: *cy.VM, w: *std.Io.Writer, type_: *cy.Type, ptr: [*]const u8, depth: u32) anyerror!void {
     const heap = &vm.main_thread.heap;
-    switch (type_.id()) {
+    const type_id = if (cy.types.errSetOf(type_) != null) bt.Error else type_.id();
+    switch (type_id) {
         bt.Bool => try w.print("{}", .{ptr[0] != 0}),
         bt.I64 => try w.print("{}", .{read(i64, ptr)}),
         bt.F64 => try write_float(w, read(f64, ptr)),

@@ -1955,7 +1955,9 @@ fn reserveChunkSyms(c: *cy.Chunk) anyerror!void {
             },
             .enumDecl => {
                 const decl = stmt.cast(.enumDecl);
-                if (decl.isChoiceType) {
+                if (decl.is_error_set) {
+                    _ = try sema_type.reserve_error_set(c, decl);
+                } else if (decl.isChoiceType) {
                     _ = try sema_type.reserve_choice(c, stmt.cast(.enumDecl));
                 } else {
                     _ = try sema_type.reserve_enum(c, stmt.cast(.enumDecl));

@@ -26,9 +26,13 @@ const TypeF64   = 13
 const TypeFloat = TypeF64
 const TypeStr   = 23
 
+--| The error of `eval`: the source did not compile, or it panicked. The report is printed to stderr.
+type EvalError error:
+    case EvalError
+
 --| Evaluates source code in an isolated VM.
 --| The result is the value that `main` returns.
-fn eval(src str) -> !Object:
+fn eval(src str) -> EvalError!Object:
     vm := VM()  
     res := vm.eval(src)
     if res.code != Success:
@@ -78,6 +82,7 @@ type Node enum:
     case enum_decl           EnumDecl
     case enum_member         EnumMember
     case error_lit           void
+    case error_union         ErrorUnion
     case ex_borrow           ExBorrow
     case expand_lit          void
     case exprStmt            void
@@ -291,6 +296,7 @@ fn (&Node) end() -> int:
         --     return member.name.end();
         -- },
         -- .error_lit      => self.cast(.error_lit).name.end(),
+        case .error_union |node|: return node.child.end()
         case .ex_borrow |node|: return node.child.end()
         -- .expand_lit     => self.cast(.expand_lit).end,
         -- .exprStmt       => self.cast(.exprStmt).child.end(),
@@ -563,6 +569,7 @@ fn (&Node) pos() -> int:
         case .enum_decl |node|: return node.pos
         -- .enumMember     => self.cast(.enumMember).name.pos(),
         -- .error_lit      => self.cast(.error_lit).pos,
+        case .error_union |node|: return node.err.pos()
         case .ex_borrow |node|: return node.pos
         -- .expand_lit     => self.cast(.expand_lit).pos,
         -- .exprStmt       => self.cast(.exprStmt).child.pos(),
@@ -886,6 +893,7 @@ type EnumDecl:
     impls        []^Node
     members      []^Node
     isChoiceType bool
+    is_error_set bool
     hidden       bool
     pos          i32
 
@@ -962,6 +970,11 @@ type GenericVectorType:
 type OptionType:
     child ^Node
     pos   i32
+
+--| `E!T`.
+type ErrorUnion:
+    err   ^Node
+    child ^Node
 
 type SpanType:
     child ^Node

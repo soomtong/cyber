@@ -262,6 +262,10 @@ zig build cli -Doptimize=ReleaseSafe   # 네이티브 산출물 되돌리기(-Dd
   `46257393451`이 통과한 뒤 릴리스 커밋을 push했고, 그 run `46259495727`(Latest Build)이 통과한 뒤 태그를 push했다(태그 run
   `46261364891`). 설치 확인은 `install.sh 0.5.3`(arm64 macOS, `CYBER_HOME` · `CYBER_BIN`을 scratchpad로): 버전 문자열,
   `cyber-lsp` `initialize`, `examples/collatz.cy 6 27`.
+- 0.5.4(2026-11-30): 태그 `0.5.4` → `fcbcedd5`, `build-107-fcbcedd`, 에셋 15개. 릴리스 커밋의 master run `46385682876`이 통과한
+  뒤 태그를 push했다. 태그 run `46388484571`에서 `macos-26` arm64 cli job이 러너를 받지 못해 15분 뒤 취소되고 Release가 skipped였다.
+  `gh run rerun --failed` 첫 시도에서 성공(나머지 8 job은 첫 실행에서 성공). 설치 확인은 `install.sh 0.5.4`(arm64 macOS,
+  scratchpad): 버전 문자열, `cyber-lsp` `initialize`, `with Ops[`+`, `<`]` newtype 연산 · struct `Map` 키 · `int(UserId{7})`.
 
 ## CI 시간 줄이기 (2026-11-18)
 

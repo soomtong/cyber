@@ -753,6 +753,8 @@ pub const StructField = extern struct {
     type: *cy.Type,
     offset: i64,
     state_offset: i64,
+    /// Same layout as `meta.StructField`, which ends with `private bool`.
+    private: bool,
 
     pub fn name(self: *const StructField) *cy.heap.EvalStr {
         const addr: usize = @intCast(self.name_ref);
@@ -880,13 +882,17 @@ pub fn resolveStructType(c: *cy.Chunk, struct_t: *cy.types.Struct, node: *ast.No
         decl = sym.decl.?.cast(.struct_decl);
     }
     try resolve_type_impls(c, &struct_t.base, decl.impls.slice());
-    // An unresolved struct does not free its impls.
-    errdefer {
-        c.alloc.free(struct_t.impls());
-        struct_t.impls_len = cy.NullId;
+    {
+        // An unresolved struct does not free its impls.
+        errdefer {
+            c.alloc.free(struct_t.impls());
+            struct_t.impls_len = cy.NullId;
+        }
+        try resolveStructFields(c, struct_t, decl); 
     }
-    try resolveStructFields(c, struct_t, decl); 
     struct_t.base.info.resolved = true;
+    // After `resolved`, so that the fields and impls are freed with the type when the check fails.
+    try checkBorrowField(c, struct_t, decl);
 
     // TODO: Create builtin @default_ctor that accepts non-default fields as a tuple.
 }
@@ -1155,7 +1161,14 @@ pub fn resolve_type_impls(c: *cy.Chunk, type_: *cy.Type, impl_decls: []*ast.Impl
     errdefer c.alloc.free(impls);
 
     var no_copy = false;
-    for (impl_decls, 0..) |impl, i| {
+    var n: usize = 0;
+    for (impl_decls) |impl| {
+        if (try resolveBorrowImpl(c, type_, impl)) {
+            // Not a trait: the operators are recorded on the type.
+            continue;
+        }
+        const i = n;
+        n += 1;
         const trait_t = try cte.eval_type2(c, false, impl.trait);
         if (trait_t.kind() != .generic_trait) {
             return c.reportErrorFmt("Expected `{}` to be trait type. Found {}.", &.{v(trait_t.name()), v(trait_t.kind())}, @ptrCast(impl.trait));
@@ -1180,26 +1193,108 @@ pub fn resolve_type_impls(c: *cy.Chunk, type_: *cy.Type, impl_decls: []*ast.Impl
     }
 
     type_.info.no_copy = no_copy;
+    const impls_len = n;
+    // `with Borrow` takes no entry: the array keeps the length that `freeImpls` gives back.
+    const final_impls = if (n == impls.len) impls else try c.alloc.realloc(impls, n);
 
     switch (type_.kind()) {
         .struct_t => {
             const struct_t = type_.cast(.struct_t);
-            struct_t.impls_ptr = impls.ptr;
-            struct_t.impls_len = @intCast(impls.len);
+            struct_t.impls_ptr = final_impls.ptr;
+            struct_t.impls_len = @intCast(impls_len);
         },
         .enum_t => {
             const enum_t = type_.cast(.enum_t);
-            enum_t.impls_ptr = impls.ptr;
-            enum_t.impls_len = @intCast(impls.len);
+            enum_t.impls_ptr = final_impls.ptr;
+            enum_t.impls_len = @intCast(impls_len);
         },
         .choice => {
             const choice_t = type_.cast(.choice);
-            choice_t.impls_ptr = impls.ptr;
-            choice_t.impls_len = @intCast(impls.len);
+            choice_t.impls_ptr = final_impls.ptr;
+            choice_t.impls_len = @intCast(impls_len);
         },
         else => {
             return error.TODO;
         },
+    }
+}
+
+/// `with Borrow[`+`, `<`]`: records the operators that the newtype `type_` takes from the type of its field in
+/// `Struct.borrow_ops`. `Borrow` is the template of `&T`, which is no trait, so the name is free for this use. False
+/// for another impl. The field is checked once the fields are resolved (`checkBorrowField`).
+fn resolveBorrowImpl(c: *cy.Chunk, type_: *cy.Type, impl: *ast.ImplDecl) !bool {
+    const name_n = switch (impl.trait.type()) {
+        .index_expr => impl.trait.cast(.index_expr).left,
+        .ident => impl.trait,
+        else => return false,
+    };
+    if (name_n.type() != .ident or !std.mem.eql(u8, name_n.cast(.ident).name.slice(), "Borrow")) return false;
+    const sym = try cte.evalSym(c, name_n);
+    if (sym != @as(*cy.Sym, @ptrCast(c.sema.borrow_tmpl))) return false;
+
+    if (impl.trait.type() != .index_expr or impl.trait.cast(.index_expr).args.len == 0) {
+        return c.reportError("Expected the operators to borrow: `with Borrow[`+`, `<`]`.", impl.trait);
+    }
+    if (type_.kind() != .struct_t) {
+        return c.reportError("`with Borrow` is for a newtype, a tuple with one field: `type Meters(float)`.", impl.trait);
+    }
+    const struct_t = type_.cast(.struct_t);
+    for (impl.trait.cast(.index_expr).args.slice()) |arg| {
+        const op_name = switch (arg.type()) {
+            .raw_string_lit => arg.cast(.raw_string_lit).asRawString(),
+            else => return c.reportError("Expected an operator in backquotes: `with Borrow[`+`, `<`]`.", arg),
+        };
+        const op = borrowOp(op_name) orelse {
+            if (std.mem.eql(u8, op_name, "==") or std.mem.eql(u8, op_name, "!=")) {
+                return c.reportError("A newtype compares with `==` and `!=` without `Borrow`.", arg);
+            }
+            return c.reportErrorFmt("`{}` can not be borrowed. `Borrow` takes the arithmetic, bitwise and ordering operators: `+ - * / % ** && || ~ << >> < <= > >=`.", &.{v(op_name)}, arg);
+        };
+        if (struct_t.borrows(op)) {
+            return c.reportErrorFmt("`{}` is borrowed twice.", &.{v(op_name)}, arg);
+        }
+        struct_t.borrow_ops |= @as(u32, 1) << @as(u5, @intCast(@intFromEnum(op)));
+    }
+    return true;
+}
+
+fn borrowOp(name: []const u8) ?cy.BinaryExprOp {
+    const ops = [_]cy.BinaryExprOp{
+        .plus, .minus, .star, .slash, .percent, .pow, .bitwiseAnd, .bitwiseOr, .bitwiseXor,
+        .bitwiseLeftShift, .bitwiseRightShift, .less, .less_equal, .greater, .greater_equal,
+    };
+    for (ops) |op| {
+        if (std.mem.eql(u8, op.name(), name)) return op;
+    }
+    return null;
+}
+
+/// The newtype of `with Borrow` has one field of a number type, and declares no method for a borrowed operator.
+fn checkBorrowField(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.StructDecl) !void {
+    if (struct_t.borrow_ops == 0) return;
+    var borrow_n: *ast.Node = @ptrCast(decl);
+    for (decl.impls.slice()) |impl| {
+        if (impl.trait.type() == .index_expr) borrow_n = impl.trait;
+    }
+    const fields = struct_t.fields();
+    if (fields.len != 1) {
+        return c.reportErrorFmt("`with Borrow` is for a newtype, a tuple with one field: `type Meters(float)`. `{}` has {} fields.", &.{v(struct_t.base.name()), v(fields.len)}, borrow_n);
+    }
+    switch (fields[0].type.kind()) {
+        .int, .raw, .float => {},
+        else => {
+            const field_name = try c.sema.allocTypeName(fields[0].type);
+            defer c.alloc.free(field_name);
+            return c.reportErrorFmt("`with Borrow` takes the operators of a number type, and `{}` wraps `{}`. Declare the operator as a method.", &.{v(struct_t.base.name()), v(field_name)}, borrow_n);
+        },
+    }
+    const mod = struct_t.base.sym().getMod();
+    for (0..@intFromEnum(cy.BinaryExprOp.dummy)) |i| {
+        const op: cy.BinaryExprOp = @enumFromInt(i);
+        if (!struct_t.borrows(op)) continue;
+        if (mod.getSym(op.name()) != null) {
+            return c.reportErrorFmt("`{}` declares the operator `{}` and also borrows it.", &.{v(struct_t.base.name()), v(op.name())}, borrow_n);
+        }
     }
 }
 

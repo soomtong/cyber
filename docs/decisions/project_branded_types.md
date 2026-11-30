@@ -1,4 +1,4 @@
-# branded type(newtype) 지원 검토 (2026-11-30, 제안 · 사용자 결정 대기)
+# branded type(newtype) 지원 검토 (2026-11-30, 결정 · A와 B 구현)
 
 사용자 질문: "cyber lang에서 branded type 기법을 사용할 수 있나?" 이어서 "장단점 조사, 큰 비용 없이 구현 가능하다면 타입 선언을
 확장하는 디자인 추천". 같은 표현(`int`, `str`)을 가진 값을 서로 섞이지 않는 타입으로 나누는 기법이다(`UserId` · `OrderId`, `Meters` ·
@@ -95,4 +95,40 @@ A를 먼저 하고, 예제에서 반복이 보이면 B를 한다. C는 하지 �
   곳은 해시(Map 키) 하나가 크고, 나머지는 보일러플레이트다. 새 타입 종류(C)는 비용 대비 이득이 작고 1.0 전 컴파일러 표면을 넓힌다.
 - B의 문법은 `with`(트레이트 구현 선언)를 재사용해 새 키워드 없이 들어간다. 빌릴 연산자를 고르게 해서 Go식 "다 열림"의 약점을 피한다.
 
-결정 대기: A만 할지, B까지 할지, B의 문법(`with Borrow[...]` 대 다른 표기).
+## 결정 (2026-11-30, 사용자)
+
+A부터 하고 B까지 설계 · 구현한다. `with Borrow` 표기를 받는다. 이어진 질문과 결정:
+
+- "`.v`가 붙는 경우 연산자가 `.v`를 추적할 수 있나?" 필드가 정확히 하나인 타입에만 `Borrow`를 허용하므로 컴파일러는 이름과
+  상관없이 그 필드를 꺼내 바탕 연산자를 적용하고 다시 감싼다. 필드가 둘 이상이면 오류.
+- 이름 없는 필드: `type UserId(int)`를 newtype 문법으로 일반화한다. 필드 하나에 한한다. 둘 이상(`(int, str)`)은 필드 묶음
+  `(x, y float)`과 겉모양이 같고 `x.0.1`이 실수 토큰과 부딪쳐(Rust가 겪은 문제) 받지 않는다.
+- 값 꺼내기: `.0`(Rust)과 `int(u)` 변환(Go · Nim) 둘 다 둔다. `unwrap()` 메서드는 두지 않는다. Cyber에서 unwrap은 option ·
+  result를 푸는 `.?` · `!`(실패하면 panic)의 뜻이라, 실패하지 않는 newtype 꺼내기에 같은 이름을 쓰면 헷갈린다. 또 감싼 타입의
+  메서드를 `use`로 물려받을 때 이름이 부딪칠 수 있다.
+- private: 기존처럼 `-`로 적는다(`type Email(-str)`). 이름 없는 필드를 기본 private으로 두지 않는다.
+
+## 구현 (2026-11-30)
+
+A:
+
+- `AutoHash`의 `.struct` 분기(필드 해시를 `splitmix64`로 섞음), 타입의 `hash` 메서드, `==`만 있는 타입 · 슬라이스 키 · 지원 안 되는
+  키의 오류 문구. core의 `meta.error`는 메시지를 CT 변수로 나눠 만든다(CT는 문자열 보간 · 재대입을 받지 않고, 긴 소스 줄은 테스트
+  기대 출력 버퍼 1024바이트를 넘긴다).
+
+B:
+
+- parser `parseUnnamedTupleField`: `(` 뒤에 `-`? `use`? 타입 하나와 `)`면 이름이 `0`인 필드. 아니면 되돌려 이름 있는 필드로 읽는다.
+  멤버 접근은 `.` 뒤의 `0` 토큰 하나를 이름으로 받는다. tuple 선언의 `:` 본문이 `with` 줄(`parseImplDecls`)을 읽는다.
+- 출력(`to_print_string` 계열)은 이름이 `0`인 필드를 `UserId{5}`로 찍는다. `dump`는 `0: 5`.
+- 변환: core `Int` · `Raw` · `Float` · `str`의 `@init(x %T)`에 `is_newtype_of(T, Self)` 분기. private 필드는 core가 호출한 모듈을
+  모르므로 언제나 오류다(`meta.StructField.private`를 새로 둠). 그 모듈 안에서도 `.0`을 쓴다.
+- `with Borrow[...]`: `Borrow`는 core의 `&T` 템플릿(`borrow_tmpl`)이다. trait이 아니므로 `with` 자리에서 이름이 그 템플릿으로
+  풀리면 연산자 빌림으로 읽는다(`sema_type.resolveBorrowImpl`). 인자는 backquote 연산자(raw string). `Struct.borrow_ops`에
+  `BinaryExprOp` 비트로 남기고 impls 배열에는 넣지 않는다. 필드 검사(`checkBorrowField`: 필드 하나, 수 타입, 같은 연산자 메서드 없음)는
+  필드가 풀린 뒤, 타입을 resolved로 표시한 뒤에 한다(실패해도 필드 · impls가 타입과 함께 풀린다).
+- 낮추기: `sema_expr.semaBinExpr`에서 연산자 메서드를 찾기 전에 `borrowedOp`. 오른쪽은 newtype 타입으로 sema(시프트는 필드 타입),
+  필드를 꺼내 기존 `sema_bin_expr2` · `sema_bin_expr3`로 계산하고 산술이면 `.init`으로 감싼다. 단항 `-`는 `semaUnExpr`. 복합 대입
+  `+=`는 이 경로를 탄다. `meta.has_decl(T, '<')`이 빌린 연산자를 참으로 보아 core의 `sort()` · `max_by_key` 검사가 통과한다.
+- 수가 아닌 필드(`str`의 `+` · `<`)는 받지 않는다. 받으려면 관리형 값의 소유(복사 · 이동)를 낮추기에서 다뤄야 한다. 필요해지면 연다.
+

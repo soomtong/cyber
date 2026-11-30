@@ -64,6 +64,10 @@ module.exports = grammar({
     [$.if_expression, $.parenthesized_expression],
     [$.capture, $.infer_lambda],
     [$.multiple_declaration, $._primary],
+    // `(int)`: one field given by its type alone, or a field named `int` that `x, y float` would type.
+    [$.field_declaration, $._type],
+    [$.field_declaration, $._keyword_identifier],
+    [$.field_declaration, $._type_only],
   ],
 
   rules: {
@@ -390,7 +394,10 @@ module.exports = grammar({
         ),
       ),
 
-    tuple_fields: ($) => seq('(', commaSepTrail($.field_declaration), ')'),
+    // `(x float, y float)`, or one field given by its type alone, a newtype: `(int)`, `(-str)`, `(use str)`.
+    tuple_fields: ($) => seq('(', choice(prec(1, $.newtype_field), commaSepTrail($.field_declaration)), ')'),
+
+    newtype_field: ($) => seq(optional($.visibility), optional(alias('use', $.embed)), field('type', $._type)),
 
     member_block: ($) =>
       seq(repeat(seq(choice($.field_declaration, $.case_declaration, $.impl_declaration), $._newline)), $._dedent),
@@ -737,6 +744,8 @@ module.exports = grammar({
     _member_name: ($) =>
       choice(
         $.identifier,
+        // `id.0`: the field of a newtype.
+        alias('0', $.number),
         $.at_identifier,
         $.comptime_expression,
         alias(choice('type', 'error', 'none', 'void', 'struct', 'enum', 'trait', 'global', 'scope', 'with'), $.identifier),

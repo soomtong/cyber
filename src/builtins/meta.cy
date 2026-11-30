@@ -223,6 +223,9 @@ type StructField:
 
     state_offset int
 
+    --| Declared with `-`: only its module may use it.
+    private bool = false
+
 type StructInfo:
     name   ?EvalStr
     fields EvalBuffer[StructField]

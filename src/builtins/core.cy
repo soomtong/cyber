@@ -278,7 +278,11 @@ fn to_print_string(x %T) -> str:
                 parts := []str{}
                 #for 0..info.fields.len() |i|:
                     #field := info.fields[i]
-                    parts += #{field.name} + '=' + to_elem_string(meta.access(x, #{field.name}))
+                    #if field.name == '0':
+                        -- The unnamed field of a newtype `type Id(int)` prints as it is written, `Id{5}`.
+                        parts += to_elem_string(meta.access(x, #{field.name}))
+                    #else:
+                        parts += #{field.name} + '=' + to_elem_string(meta.access(x, #{field.name}))
                 return type.name(T) + '{' + parts.join(', ') + '}'
             #case .vector |info|:
                 parts := []str{}
@@ -377,7 +381,11 @@ fn to_print_string(x %T) -> str:
                 parts := []str{}
                 #for 0..info.fields.len() |i|:
                     #field := info.fields[i]
-                    parts += #{field.name} + '=' + to_borrowed_elem_string(&meta.access(x, #{field.name}))
+                    #if field.name == '0':
+                        -- The unnamed field of a newtype `type Id(int)` prints as it is written, `Id{5}`.
+                        parts += to_borrowed_elem_string(&meta.access(x, #{field.name}))
+                    #else:
+                        parts += #{field.name} + '=' + to_borrowed_elem_string(&meta.access(x, #{field.name}))
                 return type.name(T) + '{' + parts.join(', ') + '}'
             #case .vector |info|:
                 parts := []str{}
@@ -509,6 +517,14 @@ fn Raw[] :: @init(x Self) -> Self:
 fn Raw[] :: @init(x %T) -> Self:
     #if T == bool:
         return if (x) 1 else 0
+    #else is_newtype_of(T, Self):
+        #if is_private_newtype(T):
+            #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: its field is private. '
+            meta.error(why + 'Read it with `.0` in the module that declares it.')
+        return meta.access(x, '0')
+    #else is_newtype(T):
+        #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
+        meta.error(why + 'Convert its field, `x.0`.')
     #else T == float:
         -- A raw integer is unsigned. `@floatToInt` gives an `int`, so the upper half of `r64` is converted
         -- below 2^63 and moved back up.
@@ -625,6 +641,14 @@ fn Int[] :: @init(x Self) -> Self:
 fn Int[] :: @init(x %T) -> Self:
     #if T == str:
         return Self.parse(x) !else 0
+    #else is_newtype_of(T, Self):
+        #if is_private_newtype(T):
+            #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: its field is private. '
+            meta.error(why + 'Read it with `.0` in the module that declares it.')
+        return meta.access(x, '0')
+    #else is_newtype(T):
+        #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
+        meta.error(why + 'Convert its field, `x.0`.')
     #else T == bool:
         return if (x) 1 else 0
     #else T == float:
@@ -902,6 +926,14 @@ fn Float[] :: @init(x int) -> Self:
 fn Float[] :: @init(x %T) -> Self:
     #if T == bool:
         return if (x) 1 else 0
+    #else is_newtype_of(T, Self):
+        #if is_private_newtype(T):
+            #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: its field is private. '
+            meta.error(why + 'Read it with `.0` in the module that declares it.')
+        return meta.access(x, '0')
+    #else is_newtype(T):
+        #why := 'Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`: the newtype wraps another type. '
+        meta.error(why + 'Convert its field, `x.0`.')
     #else T == f32:
         return f32_to_f64(x)
     #else T == float:
@@ -4241,6 +4273,14 @@ fn str :: is_utf8(span [&]byte) -> bool:
 fn str :: @init(x %T) -> str:
     #if T == bool:
         return if (x) 'true' else 'false'
+    #else is_newtype_of(T, str):
+        #if is_private_newtype(T):
+            #why := 'Can not convert `' + type.name(T) + '` to `' + 'str' + '`: its field is private. '
+            meta.error(why + 'Read it with `.0` in the module that declares it.')
+        return meta.access(x, '0')
+    #else is_newtype(T):
+        #why := 'Can not convert `' + type.name(T) + '` to `' + 'str' + '`: the newtype wraps another type. '
+        meta.error(why + 'Convert its field, `x.0`.')
     #else T == byte:
         -- The rune with the byte's value, as Go's `string(rune(b))` and Rust's `char::from(u8)`:
         -- ASCII stays one byte and 0x80..0xff are U+0080..U+00FF. `fmt(.hex)` gives the digits.
@@ -4293,6 +4333,40 @@ fn str :: @init(x %T) -> str:
                 return true
         #case .borrow_trait |info|:
             #if info.child == Display:
+                return true
+        #else:
+            pass
+    return false
+
+-- Whether `T` is a newtype `type Id(S)` of `S`: a tuple with one unnamed field of type `S`. `S(id)` gives the field.
+-fn is_newtype_of(%T type, %S type) -> bool:
+    #switch type.info(T):
+        #case .struct |info|:
+            #if info.fields.len() == 1:
+                #if info.fields[0].name == '0':
+                    #if info.fields[0].type == S:
+                        return true
+        #else:
+            pass
+    return false
+
+-- Whether `T` is a newtype: a tuple with one unnamed field, `type Id(int)`.
+-fn is_newtype(%T type) -> bool:
+    #switch type.info(T):
+        #case .struct |info|:
+            #if info.fields.len() == 1:
+                #if info.fields[0].name == '0':
+                    return true
+        #else:
+            pass
+    return false
+
+-- Whether the field of the newtype `T` is private (`type Email(-str)`). `S(x)` is then a compile error, and its module
+-- reads the field with `x.0`.
+-fn is_private_newtype(%T type) -> bool:
+    #switch type.info(T):
+        #case .struct |info|:
+            #if info.fields[0].private:
                 return true
         #else:
             pass
@@ -5404,6 +5478,8 @@ fn (&FutureResolver[]) future() -> Future[T]:
 #[bind]
 type Ref[T Any] _
 
+--| `&T`. In a type, `with Borrow[`+`, `-`, `<`]` is not this type: it gives a newtype `type Meters(float)` the listed
+--| operators of the number type it wraps. `a + b` is `Meters{a.0 + b.0}` and `a < b` is `a.0 < b.0`.
 #[bind]
 type Borrow[T Any] _
 

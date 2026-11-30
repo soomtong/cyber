@@ -707,7 +707,7 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "core", "name": "Borrow", "syntax": "Borrow[T]", "kind": "builtin", "tparams": "[T Any]",
+    {"module": "core", "name": "Borrow", "syntax": "Borrow[T]", "kind": "builtin", "tparams": "[T Any]", "doc": "`&T`. In a type, `with Borrow[`+`, `-`, `<`]` is not this type: it gives a newtype `type Meters(float)` the listed operators of the number type it wraps. `a + b` is `Meters{a.0 + b.0}` and `a < b` is `a.0 < b.0`.",
       "methods": [],
       "funcs": [],
       "aliases": {}},

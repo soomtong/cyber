@@ -433,3 +433,51 @@ l := fn(f fn(int) -> int) -> fn(int) -> int => f
           (return_type
             (identifier))))
       (identifier))))
+
+============================================================
+Newtypes
+============================================================
+
+type UserId(int)
+type Email(-str)
+type Name(use str)
+type Meters(float):
+    with Borrow[`+`, `<`]
+n := u.0
+
+---
+
+(source_file
+  (type_declaration
+    (identifier)
+    (tuple_fields
+      (newtype_field
+        (identifier))))
+  (type_declaration
+    (identifier)
+    (tuple_fields
+      (newtype_field
+        (visibility)
+        (identifier))))
+  (type_declaration
+    (identifier)
+    (tuple_fields
+      (newtype_field
+        (embed)
+        (identifier))))
+  (type_declaration
+    (identifier)
+    (tuple_fields
+      (newtype_field
+        (identifier)))
+    (member_block
+      (impl_declaration
+        (index_expression
+          (identifier)
+          (raw_string)
+          (raw_string)))))
+  (variable_declaration
+    (identifier)
+    (member_expression
+      (identifier)
+      (number))))

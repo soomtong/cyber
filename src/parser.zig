@@ -1529,6 +1529,9 @@ pub const Parser = struct {
 
     fn parseTupleFields(self: *Parser) ![]*ast.Field {
         self.consumeWhitespaceTokens();
+        if (try self.parseUnnamedTupleField()) |field| {
+            return @ptrCast(try self.ast.dupeNodes(&.{@ptrCast(field)}));
+        }
         var field = (try self.parseStructField()) orelse return &.{};
 
         const field_start = self.node_stack.items.len;
@@ -1549,6 +1552,44 @@ pub const Parser = struct {
             try self.pushNode(@ptrCast(field));
         }
         return @ptrCast(try self.ast.dupeNodes(self.node_stack.items[field_start..]));
+    }
+
+    /// A newtype `type Id(int)`, `type Email(-str)`, `type Name(use str)`: one field given by its type alone. Its name
+    /// is `0`, read as `x.0`. Anything else is parsed again as named fields.
+    fn parseUnnamedTupleField(self: *Parser) !?*ast.Field {
+        const start = self.next_pos;
+        var hidden = false;
+        if (self.peek().tag() == .minus) {
+            hidden = true;
+            self.advance();
+        }
+        var embedded = false;
+        if (self.peek().tag() == .use_k) {
+            embedded = true;
+            self.advance();
+        }
+        const type_start = self.next_pos;
+        const spec = (try self.parseOptTypeSpec()) orelse {
+            self.next_pos = start;
+            return null;
+        };
+        if (self.peek().tag() != .right_paren) {
+            self.next_pos = start;
+            return null;
+        }
+        self.advance();
+        const name = try self.ast.newNodeErase(.ident, .{
+            .src = self.ast.src_id,
+            .pos = self.tokenPos(type_start),
+            .name = .{ .ptr = "0", .len = 1 },
+        });
+        return try self.ast.newNode(.struct_field, .{
+            .name = name,
+            .typeSpec = spec,
+            .init = null,
+            .hidden = hidden,
+            .embedded = embedded,
+        });
     }
 
     fn parseTypeFields(self: *Parser, req_indent: u32, out_num_embedded_fields: *usize) ![]*ast.Field {
@@ -1710,7 +1751,9 @@ pub const Parser = struct {
             const prev_indent = self.pushIndent(req_indent);
             defer self.cur_indent = prev_indent;
 
-            return self.newStructDecl(start, ntype, name, config, &.{}, fields, num_embedded, true);
+            // The body holds the traits of the tuple: `type Meters(float):` then `with Borrow[`+`]`.
+            const impls = try self.parseImplDecls(req_indent);
+            return self.newStructDecl(start, ntype, name, config, impls, fields, num_embedded, true);
         } else {
             // Only declaration. No members.
             return self.newStructDecl(start, ntype, name, config, &.{}, &.{}, 0, false);
@@ -3952,8 +3995,14 @@ pub const Parser = struct {
             switch (next.tag()) {
                 .dot => {
                     self.advance();
-                    // Access expr.
-                    const right = (try self.parseOptName()) orelse {
+                    // Access expr. `x.0` is the field of a newtype `type Id(int)`, whose one field has no name.
+                    const right = (try self.parseOptName()) orelse b: {
+                        const tok = self.peek();
+                        if (tok.tag() == .dec and tok.data.end - tok.pos() == 1 and self.ast.src[tok.pos()] == '0') {
+                            const start = self.next_pos;
+                            self.advance();
+                            break :b try self.newIdentNode(start);
+                        }
                         return self.reportError("Expected ident.", &.{});
                     };
                     left = try self.ast.newNodeErase(.accessExpr, .{

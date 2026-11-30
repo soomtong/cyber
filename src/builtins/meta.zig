@@ -714,7 +714,19 @@ fn has_decl(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     defer c.heap.release(ctx.args[1]);
     const parent = try cy.cte.evalSym(c, parent_n);
     const res = try c.getResolvedSym(parent, name, ctx.node);
-    return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initBool(res != null));
+    var has = res != null;
+    if (!has) {
+        // An operator that a newtype borrows (`with Borrow[`<`]`) is a declaration of the type too.
+        if (parent.getStaticType()) |type_| {
+            if (type_.kind() == .struct_t) {
+                for (0..@intFromEnum(cy.BinaryExprOp.dummy)) |i| {
+                    const op: cy.BinaryExprOp = @enumFromInt(i);
+                    if (type_.cast(.struct_t).borrows(op) and std.mem.eql(u8, op.name(), name)) has = true;
+                }
+            }
+        }
+    }
+    return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initBool(has));
 }
 
 /// Returns the index of the struct field `name` of `type_`.
@@ -1091,6 +1103,7 @@ fn type_info2(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !cy.Value {
                             field_init("type", cy.Value.initPtr(field.type)),
                             field_init("offset", cy.Value.initInt(@intCast(field.offset))),
                             field_init("state_offset", cy.Value.initInt(@intCast(field.state_offset))),
+                            field_init("private", cy.Value.initBool(field.sym.head.getMetadata().private)),
                         });
                         defer c.heap.release(f);
                         try buffer.asHeapObject().eval_buffer.init_elem(c.heap, field_t, i, f.asHeapObject().object.getBytePtr());
@@ -1159,6 +1172,7 @@ pub fn type_field(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
         field_init("type", cy.Value.initPtr(struct_field.type)),
         field_init("offset", cy.Value.initInt(@intCast(struct_field.offset))),
         field_init("state_offset", cy.Value.initInt(@intCast(struct_field.state_offset))),
+        field_init("private", cy.Value.initBool(field.head.getMetadata().private)),
     });
     return cy.TypeValue.init(field_t, val);
 }

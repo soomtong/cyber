@@ -4,7 +4,7 @@ _ = 1.5.fmt({places=2, digits=3})
 --panic: Give `places` or `digits`, not both.
 --
 --[trace]
---core:969:16 Float.fmt:
+--core:1001:16 Float.fmt:
 --        return f64_fmt_config(self, config)
 --               ^
 --@MainPath():1:5 main:

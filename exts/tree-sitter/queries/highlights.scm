@@ -51,6 +51,9 @@
 (field_declaration
   name: (_) @property)
 
+(newtype_field
+  type: (identifier) @type)
+
 (case_declaration
   name: (_) @constant)
 

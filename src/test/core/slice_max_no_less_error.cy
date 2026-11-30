@@ -7,11 +7,11 @@ print(ps.max_by_key(|p| p))
 --cytest: error
 --CompileError: The key type `P` of `max_by_key` has no `<` operator.
 --
---core:2113:9:
+--core:2145:9:
 --        meta.error('The key type `' + type.name(K) + '` of `max_by_key` has no `<` operator.')
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `[&]P.max_by_key[P]` here:
---core:1881:12:
+--core:1913:12:
 --    return self.span().max_by_key(key)
 --           ^~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `[]P.max_by_key[P]` here:

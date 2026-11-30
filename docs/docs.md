@@ -2154,26 +2154,56 @@ v := Vec2{x=3, y=4}
 ```
 
 ### Newtypes.
-A tuple with one field gives a value a type of its own, which other types with the same field type do not convert to. It costs nothing at runtime. Declare the field private and give the type's module a function that checks the value, and other modules can only make the value through that function:
+A tuple with one field gives a value a type of its own, which other types with the same field type do not convert to. It costs nothing at runtime. The field can be given by its type alone: its name is then `0`, read as `x.0`, and the value prints like its literal:
+```cy
+type UserId(int)
+type OrderId(int)
+
+fn find(id UserId) -> str:
+    return 'user %{id.0}'
+
+u := UserId{42}
+print(u)                 --> UserId{42}
+print(find(u))           --> user 42
+find(OrderId{42})        --> error: Expected argument `UserId`, found `OrderId`, ...
+```
+`int(u)`, `float(m)`, `str(n)` and the other number conversions give back the field of a newtype that wraps that type. A newtype of another type is a compile error: `float(u)` is 'Can not convert `UserId` to `float`: the newtype wraps another type. Convert its field, `x.0`.' Only the unnamed field converts: `type Secs(n float)` is read as `s.n`.
+
+Declare the field private and give the type's module a function that checks the value, and other modules can only make the value through that function. They can not read `.0` or convert the value either, so the module gives a method for that:
 ```cy
 -- ids.cy
-type Email(-v str)
+type Email(-str)
 
 fn Email :: parse(s str) -> ?Email:
     if s.index('@') == none: return none
     return Email{s}
 
 fn (&Email) text() -> str:
-    return self.v
+    return self.0
 ```
 ```cy
 use ids './ids.cy'
 
 e := ids.Email.parse('a@b.c').?
 print(e.text())          --> a@b.c
-ids.Email{'nope'}        --> error: Can not access the private field `v` in `Email`. ...
+ids.Email{'nope'}        --> error: Can not access the private field `0` in `Email`. ...
 ```
-A newtype compares with `==` and is a `Map` key by its field. Other operators are declared as [methods](#operator-overloading), and `use` on the field ([type embedding](#type-embedding)) gives it the methods of the wrapped type.
+A newtype compares with `==` and is a `Map` key by its field. `use` on the field (`type Title(use str)`, [type embedding](#type-embedding)) gives it the methods of the wrapped type.
+
+A newtype of a number type takes chosen operators of that type with `with Borrow[...]`. Both operands are of the newtype and so is the result, and a comparison gives a `bool`:
+```cy
+type Meters(float):
+    with Borrow[`+`, `-`, `<`]
+
+a := Meters{1.5}
+b := Meters{2}
+print(a + b)             --> Meters{3.5}
+print(-a)                --> Meters{-1.5}
+print(a < b)             --> true
+a * b                    --> error: Can not find the symbol `*` for `Meters`.
+a + 2                    --> error: Expected type `Meters`, got `int`.
+```
+`Borrow` takes `+ - * / % ** && || ~ << >>` and `< <= > >=`. `-` also gives the unary `-a`, and the count of a shift (`<<`, `>>`) is of the field type. An operator left out stays an error, so a product of two lengths or a sum of two ids is not written by mistake. A borrowed `<` sorts the newtype with `sort()` and finds it with `max()`, like a declared method. `with Borrow` is for a type with one field of a number type, named or not; another operator, a type that declares the same operator as a method, and `==` (a newtype compares already) are compile errors. For another field type, declare the operator as a [method](#operator-overloading).
 
 ## Type namespace.
 Functions and other symbols (except types) can be declared within the type's namespace.

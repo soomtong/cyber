@@ -631,6 +631,21 @@ fn test_types(run: *Runner) void {
     run.case("types/type_alias.cy");
     run.case("types/type_alias_path_decl_error.cy");
     run.case("types/type_embedding.cy");
+    run.case("types/newtype.cy");
+    run.case("types/newtype_borrow_declared_error.cy");
+    run.case("types/newtype_borrow_eq_error.cy");
+    run.case("types/newtype_borrow_fields_error.cy");
+    run.case("types/newtype_borrow_missing_op_error.cy");
+    run.case("types/newtype_borrow_no_ops_error.cy");
+    run.case("types/newtype_borrow_not_number_error.cy");
+    run.case("types/newtype_borrow_number_error.cy");
+    run.case("types/newtype_borrow_other_type_error.cy");
+    run.case("types/newtype_borrow_raw_neg_error.cy");
+    run.case("types/newtype_borrow_twice_error.cy");
+    run.case("types/newtype_borrow_unknown_op_error.cy");
+    run.case("types/newtype_convert_other_error.cy");
+    run.case("types/newtype_convert_private_error.cy");
+    run.case("types/newtype_field_index_error.cy");
     run.case("types/type_spec.cy");
     run.case("types/void.cy");
 }
@@ -672,6 +687,9 @@ fn test_modules(run: *Runner) void {
         run.case("modules/private_field_init_error.cy");
         run.case("modules/private_field_tuple_init_error.cy");
         run.case("modules/private_field_tuple_infer_error.cy");
+        run.case("modules/newtype_import.cy");
+        run.case("modules/newtype_private_field_error.cy");
+        run.case("modules/newtype_private_init_error.cy");
         run.case("modules/private_field_assign_error.cy");
         run.case("modules/private_field_borrow_error.cy");
         run.case("modules/private_type_error.cy");

@@ -5,7 +5,9 @@
 
 ## 현재 상태
 
-- 브랜치 `master`, origin/master와 같다. `unreleased.md`는 머리말만 있다(0.5.3에 모두 옮겼다).
+- 브랜치 `master`, origin/master보다 앞서 있다(push 전). `unreleased.md`에 0.5.3 뒤 변경: private tuple 위치 초기화(F-237),
+  tuple `use` 임베딩 panic(F-238), struct `Map` 키, newtype(`type UserId(int)`, `.0`, `int(u)`, `with Borrow[...]`).
+  결정 `docs/decisions/project_branded_types.md`. tars-agent `c9b7b64`, cyber.nvim 문법 동기화 커밋도 push 전.
 - 0.5.3 릴리스(2026-11-29): 태그 `0.5.3` → `0bf3828a`, 빌드 `build-97-0bf3828`, 에셋 15개, Latest. 노트 `docs/releases/0.5.3.md`.
   `?.`, `step_by`, `sort_by_key` · `max_by_key` · `min_by_key`, 병합 정렬, 슬라이스 원소 `==`, 시프트 우선순위, `Duration.format` 단위.
 - 0.5.2 릴리스(2026-11-29): 태그 `0.5.2` → `694fb3c9`, 빌드 `build-69-694fb3c`, 에셋 15개.

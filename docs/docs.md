@@ -4225,15 +4225,54 @@ if err == error.Oops:
 An `error` value holds only its name, and it does not carry a payload. To return details with a failure, return a struct or a choice type that describes it, or fill a value that the caller passes in, as the standard modules do with a `Diag` (`json.parse(s, &&diag)`).
 
 ### `error` set type.
-An error set type is an exhaustive type of possible error values: *Planned Feature*
+An error set type lists the error names that a value can have. It is declared with `case` lines, like an enum:
 ```cy
-type MyError error:
-    case Boom
-    case BadArgument
-    case NameTooLong
+type FsError error:
+    case NotFound
+    case PermissionDenied
 
-err := MyError.NameTooLong
+err := FsError.NotFound
+print(err == error.NotFound)    --> true
 ```
+
+A set is only a list of names, not a new namespace: `FsError.NotFound` is the value `error.NotFound`, and two sets can have the same name. A value of a set is an `error` at runtime, so it prints, compares and sends like one. A set needs at least one name, a name can not be listed twice, and a case has no payload.
+
+`||` combines two sets into a set that has the names of both. A name that is in both counts once, and sets with the same names are the same type, in any order. A union is named with a type alias:
+```cy
+type ParseError error:
+    case Syntax
+    case NotFound
+
+type LoadError = FsError || ParseError
+```
+Both operands of `||` must be error sets: `FsError || int` and `FsError || error` are compile errors. A union that is not named prints as its sets (`FsError || ParseError`).
+
+A value converts implicitly to a set that has all of its names, and to `error`:
+```cy
+var wide LoadError = FsError.NotFound
+var any error = wide
+```
+The other way is a compile error: an `error` can hold any name, so `var e FsError = any` says to pick a name of `FsError` with a `switch` instead. Where a set is expected, `error.X` must be one of its names, so `var e FsError = error.Syntax` is a compile error that lists the names of `FsError`.
+
+A comparison with a name that is not in the set of the value is a compile error, since it would always be false. This catches a typo in the name of an error:
+```cy
+_ = read(path) !else |err|:
+    if err == error.NotFoud:    -- CompileError: `error.NotFoud` is not in the error set `FsError`, ...
+        ...
+```
+
+A `switch` on a value of a set checks its cases against the set. A `case` with a name that is not in the set is a compile error. A `switch` that names every case does not need an `else`, and one that misses a name and has no `else` is a compile error that lists the missing names:
+```cy
+fn describe(err FsError) -> str:
+    switch err:
+        case error.NotFound:
+            return 'missing'
+        case FsError.PermissionDenied:
+            return 'denied'
+```
+An `else` after every name is a compile error, like for an enum.
+
+Generic code sees a value of a set as an `error`: a `%T` parameter that takes one is bound to `error`.
 
 ### OS errors.
 A failed OS call in `os` returns one of a fixed set of error names, the same on every platform:
@@ -4266,7 +4305,20 @@ fn load_config() -> !str:
 A result value forces the call site to unwrap it in order to use the payload.
 
 A result type is a choice type that holds either an `error` or a payload.
-It is denoted as `!T` where `T` is the payload type.
+It is denoted as `!T` where `T` is the payload type. `!T` is open: its error can have any name.
+
+`E!T` is a closed result: its error is one of the names of the [error set](#error-set-type) `E`. It has the same layout as `!T`, and the set is checked by the compiler only. A union of sets in a result type is written in parentheses, since `A || B!T` would read as `A || (B!T)`; `A || B!T` is a compile error that says so:
+```cy
+fn read(path str) -> FsError!str:
+    if path.len() == 0:
+        return error.NotFound    -- `NotFound` must be a name of `FsError`.
+    if path.starts_with('/root'):
+        return FsError.PermissionDenied
+    return load_text(path)
+
+fn load(path str) -> (FsError || ParseError)!Config:
+    ...
+```
 
 It can be constructed by inferring an error or a payload value:
 ```cy
@@ -4291,6 +4343,10 @@ fn validate(name str) -> !void:
         return error.NameTooLong
 ```
 
+A closed result converts implicitly to a result with a larger set or to the open `!T` of the same payload type: `FsError!str` to `LoadError!str` or `!str`. An open `!T` does not convert to `E!T`, and neither does an `error` or a set with a name that is not in `E`. `return err` in a function that returns `E!T` needs `err` to be of `E` or of a set inside it.
+
+Only the declared return type gives a function its set: the set is not inferred from the body. The type of a function value or a trait method includes the set, and it must match exactly: a `fn(str) -> FsError!str` is not a `fn(str) -> !str`. An expression lambda without a declared return type returns an open `!U`, also when its body is a closed result.
+
 ### Unwrap or rethrow.
 The `!` postfix operator unwraps a result's payload or rethrows the error:
 ```cy
@@ -4303,6 +4359,12 @@ If the unwrap expression is inside a function, the rethrow case would bubble up 
 fn content_length(path str) -> !int:
     data := os.read_file(path)!
     return data.len()
+```
+In a function that returns a closed `E!T`, the errors of the unwrapped result must be in `E`. A result of another set with names that `E` does not have, or an open `!T`, is a compile error that names the missing names. Handle them in place with `!else` or `try`, add them to `E`, or declare the function `-> !T`:
+```cy
+fn load(path str) -> LoadError!int:
+    data := read(path)!          -- FsError is in LoadError.
+    return parse(data)!          -- ParseError is in LoadError.
 ```
 In a function that returns another type, `!` is a compile error that names the return type and the two fixes: declare it `-> !T`, or handle the error in place with `!else` or a `try` block.
 
@@ -4327,6 +4389,7 @@ The error value can be captured:
 res := do_something() !else |err|:
     panic('Failed with %{err}')
 ```
+The capture has the error type of the result: the set `E` of an `E!T`, or `error` of an open `!T`.
 
 Like `?else`, one `return`, `break` or `continue` can follow on the same line without `:`:
 ```cy
@@ -4362,7 +4425,7 @@ else |err|:
 
 Only the `!` operator in the body is redirected. `!else`, `return error.X`, a `Result` value that is not unwrapped, and panics keep their meaning. Since errors are values, nothing is thrown at runtime: the compiler lowers the block to a branch on each `!`.
 
-The capture `|err|` is optional and has the type `error`. When the body reaches its end, the `else` block is skipped. Both paths continue after the `try` statement, so unlike an `!else` block, the `else` block does not have to end with `return` or `panic`:
+The capture `|err|` is optional. Its type is the union of the error sets of the `!`s in the body, or `error` when one of them unwraps an open `!T`. When the body reaches its end, the `else` block is skipped. Both paths continue after the `try` statement, so unlike an `!else` block, the `else` block does not have to end with `return` or `panic`:
 ```cy
 var count int = 0
 try:

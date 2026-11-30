@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | Optional chaining `a?.b?.c` | Optionals | JSON 같은 중첩 데이터를 다루는 스크립트에 필요하다. 이번 질문 목록에 넣지 않아 그대로 둔다 |
 | Named parameters · arguments | Functions | 인자가 많은 호출의 가독성. `docs/study/09` 로드맵 5단계 |
-| `error` set 타입 | Error handling | 0.5의 표준 오류 어휘(설계 원칙 1.7 A)와 이어진다 |
+| `error` set 타입 | Error handling | 0.5의 표준 오류 어휘(설계 원칙 1.7 A)와 이어진다. 2026-11-30 구현(`project_error_sets.md`), 매뉴얼의 Planned 표시를 지웠다 |
 | 더 많은 `Sendable` 타입 | Concurrency | `[]T` · `Array` · `Map`과 관리 필드를 가진 구조체 · choice를 `spawn`으로 보내는 것은 실용성이 크다. 관리 필드가 없는 구조체 · choice와 `@send`를 선언한 구조체는 이미 보낸다(`core.cy`의 `@sendable`) |
 | Destructure import | Modules | 꼴을 `use { cos, pi } from 'math'`로 바꿔서 남긴다(전의 꼴은 `use { cos, pi } 'math'`) |
 

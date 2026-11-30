@@ -1,4 +1,4 @@
-# error set 타입 (2026-11-30, 결정 · 구현 중)
+# error set 타입 (2026-11-30, 결정 · 핵심 구현)
 
 ## 계기
 
@@ -252,3 +252,98 @@ fn run() -> !void                          -- 열린 집합, 지금과 같음
     `!T`로 두고 문서 주석에 이유를 적는다.
 16. 이름은 모듈이 내보내는 이름 있는 집합으로 묶는다(`<영역>Error`). OS 호출은 `from_errno`가 고정 어휘 전체로 옮기므로
     `os.Error`(고정 어휘 전체)를 쓴다. 집합마다 문서 주석을 단다.
+
+## 구현 (2026-11-30)
+
+사양 1~14를 구현했다. 표준 모듈은 `core.cy` · `meta.cy` · `cy.cy`만 옮겼고, 나머지는 이 절을 읽고 옮긴다.
+
+### 사양과 다른 점
+
+- `Result` 템플릿의 파라미터가 둘이 됐다(`Result[T, E]`). `!T`는 `Result[T, error]`, `E!T`는 `Result[T, E]`다. 같은 템플릿이라
+  `result_tmpl`을 보는 코드(`meta.is_result_error`, `!`, `!else`, 제네릭의 `!%T` 추론)가 그대로 `E!T`를 받는다.
+  `Result[int]`로 직접 쓰던 테스트 세 곳은 `Result[int, error]`로 고쳤다.
+- 식 람다(사양 11): 본문이 이미 `E!U`인 람다(`|s| int.parse(s)`)도 열린 `!U`를 돌려준다. 본문의 타입을 그대로 쓰면
+  `fn(T) -> !%U` 파라미터와 맞지 않아 기존 코드(`map(xs, |s| int.parse(s))`)가 깨지기 때문이다.
+- 비교(사양 9): `err == error.X`뿐 아니라 `error.X == err`(`err`가 지역일 때)도 검사한다.
+- `||`의 피연산자로 `error`는 받지 않는다(열린 집합과의 합은 `!T`를 쓰라는 오류).
+- 이름이 다른 두 이름 있는 집합이 원소가 같으면(`type A error: case X`, `type B error: case X`) 둘은 다른 타입이다. 서로 암시
+  변환되므로 값으로는 차이가 없지만, 함수 타입 · trait 메서드(사양 12)에서는 다른 타입이다. 합(`A || B`)의 결과가 원소가 같은
+  이름 있는 집합이 있으면 그 타입이 된다.
+- `scope` 블록은 집합 검사를 하지 않는다. 블록 끝의 `s.join()!`가 열린 `!void`라 `E!T` 함수 안의 `scope`는 '`!` would return
+  any `error` ...' 오류다. `scope`는 열린 `!T` 함수나 `try` 안에서 쓴다.
+
+### 어디에 있나
+
+- 파서(`src/parser.zig`): `parseErrorSetDecl`이 `type E error:`를 `enumDecl`(`is_error_set = true`, 멤버는 `enumMember`)로
+  만든다. `E!T`는 `parseTightTermWithLeft`의 `.bang`에서 `startsErrorUnionChild`가 참일 때(`!` 바로 뒤에 공백 없이 이름,
+  `void`, `?`, `&`, `^`, `%`, `[]`) `error_union` 노드다. `f()![0]`은 그대로 언랩 뒤 인덱스다. `A || B!T`는
+  `parseExprWithLeft`, 타입 자리의 `A || B`는 `parseOptTypeSpecWith`가 괄호를 쓰라고 거부한다.
+- AST(`src/ast.zig`): `NodeType.error_union`(`ErrorUnion{err, child}`), `EnumDecl.is_error_set`. `cy.cy`의 `Node`
+  · `EnumDecl`도 같이 늘었다(`cy.parse`가 같은 레이아웃을 읽는다).
+- 타입(`src/types.zig`): error set은 `.raw` 타입(64비트)이고 `Raw.err_set: ?*ErrorSet`가 이름(정렬된 심볼 id)을 든다.
+  `errSetOf`, `isErrorValueType`, `resultErrSet`. `Result.err_t`는 `error` 또는 집합 타입.
+- 선언 · 합 · 결과(`src/sema_type.zig` `reserve_error_set`, `src/sema.zig` `unionErrorSets` · `getErrorResultType` ·
+  `registerErrorSet`): 원소가 같은 집합은 `Sema.err_set_map`으로 같은 타입이 된다. 이름 없는 합은 core 모듈 아래의 타입 심볼이고
+  이름은 그것을 이룬 이름 있는 집합을 이름순으로 `||`로 잇는다.
+- 검사와 변환(`src/sema_err.zig`): `fitTarget`(사양 4 · 5, `sema_lit.semaFitTarget` 맨 앞에서 부른다), `semaErrorName`
+  (`error.X` · `E.X`, 사양 4 · 6), `checkPropagate`(사양 7, `sema_stmt.semaPropagateError`), `checkCompareLit`(사양 9),
+  `joinErrTypes`(사양 8, `TryCtx.err_t`), `toOpenError`(출력 · 제네릭 · panic에 넘길 때). `switch` 완전성(사양 10)은
+  `sema_switch.zig`의 `SwitchInfo.init`과 `reportUnhandledErrors`.
+- 컴파일 타임 평가(`src/cte.zig`): `.error_union`, 타입 피연산자의 `||`, 대상이 집합인 `error.X`, `E.X`.
+- 런타임: 집합 값은 `error`와 같은 심볼이다. 타입 id가 다르므로 id로 `bt.Error`를 가르던 곳(`heap_value.writeValue` ·
+  `unbox2`, `debug.write_value`, `bc_gen`의 비교, `meta.type_info`의 `.error`)은 집합도 `error`로 본다.
+- 제네릭: `%T`가 집합 값을 받으면 `error`로 묶는다(`sema_func`의 infer 인자 처리). 문자열 보간도 `error`로 바꿔 출력한다.
+  집합의 값에서 `error`의 메서드(`err.sym()`)는 `module.accessResolvedSym`이 찾는다.
+- 문서 생성(`docs/gen-api-json.cy`): 집합은 `kind: "error"`이고 doc 끝에 이름 목록이 붙는다.
+
+### 표준 모듈을 옮기는 법
+
+선언과 내보내기. 모듈 최상위에 문서 주석과 함께 쓴다. `-`를 붙이지 않으면 공개이고 밖에서는 `모듈.이름`이다.
+
+```cy
+--| `json.parse`의 오류. ...
+type Error error:
+    case Syntax
+    case TooBig
+```
+
+- 함수는 `-> Error!T`로 쓴다. 모듈 안에서는 맨 이름, 밖에서는 `json.Error!T`다.
+- 다른 모듈의 집합과 합칠 때는 별칭(`type LoadError = Error || os.Error`)이나 괄호(`-> (Error || os.Error)!T`)를 쓴다.
+  괄호 없는 `Error || os.Error!T`는 오류다.
+- 본문이 부르는 함수의 집합이 반환 집합에 없으면 `!`가 오류다. 이름을 집합에 더하거나 `!else |err|`에서 바꿔 돌려준다.
+  열린 `!T`를 돌려주는 함수(사용자 콜백, `io.Reader` 구현)의 `!`는 닫힌 함수 안에서 언제나 오류이므로 `!else`로 이름을 고른다.
+
+```cy
+n := int.parse(s) !else |err|:
+    return error.Syntax          -- ParseIntError를 json.Error의 이름으로 바꾼다.
+```
+
+- 열린 `error`를 집합으로 바꾸는 암시 변환은 없다. `switch err:`로 이름마다 돌려주고 `else`에서 대표 이름(`error.Unknown` 등)을
+  고른다.
+- 값을 돌려주는 함수(`-> Error`, 결과가 아님)도 된다. `os.from_errno` 같은 변환 함수는 `-> Error`로 선언하면 호출자가 그 값을
+  바로 `return`할 수 있다.
+- `#[bind]` 네이티브 함수: `.cy` 선언의 반환 타입에 집합을 쓰면 된다(`#[bind] fn f() -> Error!int`). 레이아웃이 `!T`와 같아
+  Zig 쪽은 바뀌지 않는다. 대신 컴파일러는 네이티브가 돌려주는 이름을 확인하지 못한다. 집합에 없는 이름을 돌려주면 `else` 없는
+  `switch`가 아무 case도 타지 않으므로, 네이티브가 낼 수 있는 이름을 모두 집합에 넣는다.
+- trait 메서드와 함수 타입은 집합까지 같아야 한다(사양 12). `io.Reader.read`가 열린 `!int`이므로 그것을 구현하는
+  `os.File.read(buf [&]byte)`도 `!int`로 남는다. 같은 이름의 다른 오버로드(`read(bytes int) -> ![]byte`)는 닫을 수 있다.
+- 집합 이름은 `<영역>Error`(사양 16). core의 이름(`ParseIntError`, `ParseFloatError`, `Utf8Error`, `EnumValueError`)은
+  전역이므로 모듈 집합은 모듈 이름 아래(`os.Error`, `json.Error`)에 둔다.
+
+옮긴 뒤 확인할 것:
+
+- `docs/api.json`을 다시 만든다(`zig-out/bin/cyber docs/gen-api-json.cy`).
+- `core.cy`의 줄이 바뀌면 테스트의 `--core:N:` 기대값이 밀린다. `src/test/core/symbols.cy`는 심볼 id를 보므로, 선언 시점에
+  새 오류 이름을 심볼로 만드는 집합이 core에 늘면 값이 바뀐다.
+- 기존 테스트 중 집합에 없는 이름과 비교하는 분기가 있으면 이제 컴파일 오류다. 그 분기는 원래 죽은 코드였으니 지운다.
+
+### 이번 단계에서 옮긴 것
+
+- `core.cy`: `int.parse` 두 오버로드 → `ParseIntError!Self`(`InvalidCharacter`, `Overflow`), `float.parse` →
+  `ParseFloatError!Self`, `str.from_utf8` 세 오버로드 → `Utf8Error!str`, `@intToEnumResult` → `EnumValueError!T`.
+  `Scope.join`은 fiber의 오류를 그대로 넘기므로 열린 `!void`로 둔다.
+- `meta.cy`: `meta.enum_from_int` → `EnumValueError!T`.
+- `cy.cy`: `cy.eval` → `cy.EvalError!Object`(`EvalError`).
+- `io.cy`: 바꾸지 않았다. `Reader.read` · `Writer.write`는 구현마다 오류가 달라(`os.File`, `StrReader`) 열린 `!int`이고, 사양
+  12 때문에 구현도 같은 타입이어야 한다. `Scanner.next`는 사용자 콜백(`ScannerNextFn`), `next_line`은 reader의 오류를 넘긴다.
+  모두 사양 15의 "밖에서 온 오류를 넘기는 함수"다.

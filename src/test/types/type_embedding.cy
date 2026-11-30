@@ -23,4 +23,17 @@ test.eq(999, c2.a)
 test.eq(123, c2.b.a)
 test.eq(246, c2.double())
 
+-- A tuple field embeds too.
+type Wrap(b use Base)
+
+w := Wrap{Base{a=4}}
+test.eq(4, w.a)
+test.eq(8, w.double())
+
+type Name(v use str)
+
+n := Name{'abc'}
+test.eq(3, n.len())
+test.eq('ABC', n.upper())
+
 --cytest: pass

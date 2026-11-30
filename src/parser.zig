@@ -1696,8 +1696,13 @@ pub const Parser = struct {
         } else if (token.tag() == .left_paren) {
             self.advance();
             const fields = try self.parseTupleFields();
+            // `type W(b use B)` embeds like the field `b use B` of a record type.
+            var num_embedded: usize = 0;
+            for (fields) |f| {
+                if (f.embedded) num_embedded += 1;
+            }
             if (self.peek().tag() != .colon) {
-                return self.newStructDecl(start, ntype, name, config, &.{}, fields, 0, true);
+                return self.newStructDecl(start, ntype, name, config, &.{}, fields, num_embedded, true);
             }
 
             self.advance();
@@ -1705,7 +1710,7 @@ pub const Parser = struct {
             const prev_indent = self.pushIndent(req_indent);
             defer self.cur_indent = prev_indent;
 
-            return self.newStructDecl(start, ntype, name, config, &.{}, fields, 0, true);
+            return self.newStructDecl(start, ntype, name, config, &.{}, fields, num_embedded, true);
         } else {
             // Only declaration. No members.
             return self.newStructDecl(start, ntype, name, config, &.{}, &.{}, 0, false);

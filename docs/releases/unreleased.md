@@ -13,3 +13,8 @@
   `Email`. A symbol declared with `-` is only visible to the module that declares it.'다. 필드 하나를 private으로 감싼 tuple을
   모듈의 생성 함수(`Email.parse(s) -> ?Email`)로만 만들게 하는 newtype이 이제 우회되지 않는다. 그 모듈의 함수로 값을 만든다.
 
+## tuple 필드의 `use` 임베딩 (2026-11-30)
+
+- `type Wrap(b use Base)` · `type Name(v use str)`처럼 tuple 필드에 `use`를 붙이면 컴파일러가 'index out of bounds' panic으로
+  죽었다. 이제 레코드 형태(`b use Base`)와 같이 임베딩한다: `Name{'abc'}.len()`은 3, `Wrap{Base{a=4}}.double()`은 8.
+

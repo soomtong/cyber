@@ -1799,6 +1799,15 @@ print(c.b.a)
 --> 123
 ```
 
+A [tuple](#tuples) field embeds the same way. A single-field tuple then takes the methods of the type it wraps:
+```cy
+type Name(v use str)
+
+n := Name{'abc'}
+print(n.upper())
+--> ABC
+```
+
 ## `@init`.
 Types can declare an `@init` function that gets invoked when calling the type as a function:
 ```cy

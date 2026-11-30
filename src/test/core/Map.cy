@@ -280,4 +280,42 @@ for es |e|:
     es_sum += e.value
 t.eq(es_sum, 13)
 
+-- A struct key hashes its fields, so keys with equal fields find one entry.
+type Pt(x int, label str, on bool)
+ps := Map[Pt, int]{}
+ps[Pt{1, 'a', true}] = 1
+ps[Pt{1, 'a', false}] = 2
+ps[Pt{1, 'a', true}] = 3
+t.eq(ps.size(), 2)
+t.eq(ps[Pt{1, 'a', true}], 3)
+t.eq(ps.contains(Pt{2, 'a', true}), false)
+
+-- A nested struct key, and a newtype key with a private field.
+type Cell(at Pt, n int)
+cs := Map[Cell, str]{}
+cs[Cell{Pt{1, 'b', true}, 2}] = 'ok'
+t.eq(cs[Cell{Pt{1, 'b', true}, 2}], 'ok')
+t.eq(cs.contains(Cell{Pt{1, 'b', true}, 3}), false)
+
+type UserId(-v int)
+us := Map[UserId, str]{}
+us[UserId{7}] = 'seven'
+t.eq(us[UserId{7}], 'seven')
+
+-- A struct with its own `==` and `hash` keys by them.
+type Folded:
+    s str
+
+fn (&Folded) `==`(o &Folded) -> bool:
+    return self.s.lower() == o.s.lower()
+
+fn (&Folded) hash() -> int:
+    return self.s.lower().len()
+
+fs := Map[Folded, int]{}
+fs[Folded{s='Ab'}] = 1
+fs[Folded{s='aB'}] = 2
+t.eq(fs.size(), 1)
+t.eq(fs[Folded{s='ab'}], 2)
+
 --cytest: pass

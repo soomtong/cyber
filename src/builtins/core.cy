@@ -3937,8 +3937,26 @@ fn AutoHash[K Any](key K) -> int:
         meta.error('Hashing an `Array` key is ambiguous. Consider using `ArrayMemMap` or `HashMap`.')
     #else type.is_instance_of(K, Map):
         meta.error('Hashing a `Map` key is ambiguous. Consider using `HashMap`.')
+    #else type.is_instance_of(K, Slice):
+        meta.error('Hashing a slice key is not supported: `==` compares its elements, which can change. Consider a `str` key or `HashMap`.')
     #else:
         #switch type.info(K):
+            #case .struct |info|:
+                #if meta.has_decl(K, 'hash'):
+                    -- The type's own hash, which agrees with its own `==`.
+                    return key.hash()
+                #else meta.has_decl(K, '=='):
+                    #name := type.name(K)
+                    #why := '`' + name + '` declares `==` but not `hash`, so two equal keys could hash apart. '
+                    #fix := 'Declare `fn (&' + name + ') hash() -> int` too.'
+                    meta.error(why + fix)
+                #else:
+                    -- `==` compares the fields, so the hash mixes the hash of each field.
+                    h := 0
+                    #for 0..info.fields.len() |i|:
+                        #field := info.fields[i]
+                        h = splitmix64_hash(h ~ AutoHash[field.type](meta.access(key, field.name)))
+                    return h
             #case .enum:
                 return splitmix64_hash(int(key))
             #case .int:
@@ -3949,7 +3967,10 @@ fn AutoHash[K Any](key K) -> int:
             #case .ref:
                 return splitmix64_hash(@ref_addr(key))
             #else:
-                meta.error('Unsupported: ' + type.name(K))
+                #why := '`' + type.name(K) + '` can not be a `Map` key. '
+                #keys := 'A key is a `str`, a number, a `bool`, a `symbol`, an `error`, an enum, a reference or a struct of those. '
+                #fix := 'Consider `HashMap` with your own hash function.'
+                meta.error(why + keys + fix)
 
 fn AutoEq[K Any](a K, b K) -> bool:
     #if K == str:

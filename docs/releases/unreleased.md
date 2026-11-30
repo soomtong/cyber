@@ -18,3 +18,16 @@
 - `type Wrap(b use Base)` · `type Name(v use str)`처럼 tuple 필드에 `use`를 붙이면 컴파일러가 'index out of bounds' panic으로
   죽었다. 이제 레코드 형태(`b use Base`)와 같이 임베딩한다: `Name{'abc'}.len()`은 3, `Wrap{Base{a=4}}.double()`은 8.
 
+
+## struct `Map` 키, newtype 관용구 (2026-11-30)
+
+branded type 검토(`docs/decisions/project_branded_types.md`)의 A안이다.
+
+- `Map`이 struct 키를 받는다. 필드가 모두 기본 키 타입(`str`, 수, `bool`, enum, 참조, 그런 struct)이면 필드 해시를 섞는다.
+  `==`가 필드를 비교하므로 같은 필드의 키는 한 항목이다. `type UserId(-v int)` 같은 newtype이 키가 된다(전에는 'Unsupported:
+  UserId'). 타입이 `==`를 선언했으면 `fn (&T) hash() -> int`도 선언해야 하고 맵이 그것을 쓴다. `==`만 있으면 '`P` declares `==`
+  but not `hash`, so two equal keys could hash apart. Declare `fn (&P) hash() -> int` too.'
+- 키가 될 수 없는 타입의 오류가 'Unsupported: F' 대신 '`fn(int) -> int` can not be a `Map` key. A key is a `str`, a number, a
+  `bool`, a `symbol`, an `error`, an enum, a reference or a struct of those. Consider `HashMap` with your own hash function.'다.
+  슬라이스 키는 'Hashing a slice key is not supported: ...'.
+- 매뉴얼에 "Newtypes." 절(필드 하나짜리 tuple, private 필드와 검사하는 생성 함수, `use` 임베딩)을 두었다.

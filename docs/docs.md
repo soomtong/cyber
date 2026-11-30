@@ -1486,7 +1486,13 @@ A `[]T` parameter is a copy, and a copy of a slice shares the elements until one
 ## Maps.
 A `Map` type is a dynamic data structure that stores key value pairs in a lookup table governed by hashing functions (key hash and equality functions).
 `Map` provides default hashing functions while `HashMap` requires custom hash functions.
-The default functions accept these key types: `str`, integers (`Int` and `Raw` of any width), `float`, `f32`, `bool`, `symbol`, `error`, enums, `Object` and references (`^T`, hashed by address). Another key type is a compile error.
+The default functions accept these key types: `str`, integers (`Int` and `Raw` of any width), `float`, `f32`, `bool`, `symbol`, `error`, enums, `Object` and references (`^T`, hashed by address). A struct of those types is a key too: its hash mixes the hashes of its fields, as `==` compares them. A struct that declares its own `==` also declares `fn (&T) hash() -> int`, which the map then uses; with `==` alone the key is a compile error, since two equal keys could hash apart. A slice key is a compile error, since its `==` compares elements that can change. Another key type is a compile error.
+```cy
+type Pt(x int, y int)
+seen := Map[Pt, bool]{}
+seen[Pt{1, 2}] = true
+print(seen.contains(Pt{1, 2}))   --> true
+```
 
 Maps are constructed with the initializer expression:
 ```cy
@@ -2146,6 +2152,28 @@ Tuples can still be initialized with explicit field names:
 ```cy
 v := Vec2{x=3, y=4}
 ```
+
+### Newtypes.
+A tuple with one field gives a value a type of its own, which other types with the same field type do not convert to. It costs nothing at runtime. Declare the field private and give the type's module a function that checks the value, and other modules can only make the value through that function:
+```cy
+-- ids.cy
+type Email(-v str)
+
+fn Email :: parse(s str) -> ?Email:
+    if s.index('@') == none: return none
+    return Email{s}
+
+fn (&Email) text() -> str:
+    return self.v
+```
+```cy
+use ids './ids.cy'
+
+e := ids.Email.parse('a@b.c').?
+print(e.text())          --> a@b.c
+ids.Email{'nope'}        --> error: Can not access the private field `v` in `Email`. ...
+```
+A newtype compares with `==` and is a `Map` key by its field. Other operators are declared as [methods](#operator-overloading), and `use` on the field ([type embedding](#type-embedding)) gives it the methods of the wrapped type.
 
 ## Type namespace.
 Functions and other symbols (except types) can be declared within the type's namespace.

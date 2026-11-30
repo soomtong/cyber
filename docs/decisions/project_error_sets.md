@@ -102,8 +102,8 @@ fn parse(s str) -> error{Syntax, Range}!int  -- 익명 집합 (후보)
 fn load(path str) -> !Config               -- 열린 집합 = 지금과 같음
 ```
 
-- 합치기: `FsError || ParseError`(Zig) 또는 `FsError | ParseError`(Kotlin). Cyber에서 `|`는 비트 연산 · 함수 union 타입에
-  이미 쓰인다. 어느 쪽이 덜 헷갈리는지 정해야 한다.
+- 합치기: `FsError || ParseError`(Zig) 또는 `FsError | ParseError`(Kotlin). Cyber에서 `|`는 비트 OR, 캡처 `|err|`,
+  람다 `|a, b|`에 이미 쓰인다. 어느 쪽이 덜 헷갈리는지 정해야 한다.
 - 익명 집합 `error{...}`을 둘지. Kotlin은 `typealias`로만 이름을 붙인다. 두면 작은 함수가 편하고, 안 두면 표면이 작다.
 - case 값은 지금의 `error.X`와 같은 심볼이어야 한다. 그래야 `FsError.NotFound == error.NotFound`이고 두 집합이 같은 이름을
   가져도 하나로 합쳐진다(Zig와 같음). 집합은 이름의 묶음이지 새 이름 공간이 아니다.

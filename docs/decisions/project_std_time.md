@@ -461,3 +461,27 @@ Python `time.sleep(secs)`, Nim `os.sleep(ms)`.
    `os.sleep`은 그대로 둔다.
 4. `time`은 `os`를 쓰지 않는다. 임베딩의 모듈 허용 표에서 `time`만 연 스크립트가 `os`를 끌어오지 않도록 네이티브
    `sleep_ns_`(`std.Io.sleep`)를 따로 둔다.
+
+## error set (2026-11-30)
+
+`project_error_sets.md`의 사양 15 · 16에 따라 결과를 돌려주는 공개 함수 모두를 닫힌 집합으로 바꿨다. 이름은 그대로다.
+
+1. 집합은 함수의 무리마다 하나다. 하나의 `time.Error`(일곱 이름)로 묶으면 `time.date`의 `switch`가 `Conflict`까지 다뤄야
+   해서, 실패할 수 있는 이름만 담는다.
+   - `RangeError` {Range}: 생성자 · 산술 · 오프셋(`date`, `datetime`, `unix`, `add*`, `at`, `to_offset`, `replace_*`,
+     `Disambiguation` 없는 `Zone.datetime`).
+   - `FormatError` {Format}: `format(fmt)`.
+   - `ParseError` {Syntax, Range}: `parse`, `parse_date`, `parse_duration`, `parse_offset`. `parse_format`은
+     `(ParseError || FormatError)`.
+   - `ZoneError` {NotFound, Syntax}: `zone`, `local`, `zone_from_tzif`, `zone_from_posix`. `local`은 전처럼 모두
+     `NotFound`로 돌려주고, `zone_from_*`는 `Syntax`만 낸다. 영역(시간대 얻기)을 하나로 묶는 편을 골랐다.
+   - `DisambiguationError` {Ambiguous, Skipped}: `Disambiguation`을 받는 `Zone.datetime`은
+     `(RangeError || DisambiguationError)`.
+   - `ZonedParseError` {Syntax, Range, NotFound, Conflict}: `parse_zoned`.
+2. `RangeError` ⊆ `ParseError`라 파싱 뒤 산술을 하는 사용자 함수가 `time.ParseError` 하나로 둘 다 `!`로 넘긴다.
+3. `.compatible`은 `Ambiguous` · `Skipped`를 내지 않는다. 그 경로(`replace_zone`, `add_days` 등, 인자 여섯의
+   `Zone.datetime`, `Date.at(…, zone)`)는 비공개 `Zone.at_compatible`을 거쳐 `RangeError`로 둔다.
+4. TZif · POSIX 규칙의 비공개 파서는 `Scan.digits`를 같이 쓰므로 `ParseError`다. 공개 함수에서 `!else`로 `Syntax`로
+   바꾼다(`Range`는 그 경로에서 나지 않는다).
+5. 네이티브(`time.zig`)는 결과를 돌려주지 않는다. `random` · `math` · `test` · `path`에는 결과를 돌려주는 공개 함수가 없다
+   (`test`의 단언은 panic한다).

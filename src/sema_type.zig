@@ -1650,6 +1650,10 @@ fn findInferParams(c: *cy.Chunk, node: *ast.Node) !void {
         .option_type => {
             try findInferParams(c, node.cast(.option_type).child);
         },
+        .error_union => {
+            // `E!%T`.
+            try findInferParams(c, node.cast(.error_union).child);
+        },
         .unary_expr => {
             // `!%T`. The result type is parsed as a unary expression.
             const unary = node.cast(.unary_expr);

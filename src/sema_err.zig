@@ -168,6 +168,19 @@ fn allocUnionName(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) ![]co
     return c.sema.allocTypeName(union_t);
 }
 
+/// An error value for `E!A` where `A` is an error set and the value is not in `E`.
+fn reportErrorPayload(c: *cy.Chunk, expr_t: *cy.Type, target_t: *cy.Type, node: *ast.Node) anyerror {
+    const expr_name = try c.sema.allocTypeName(expr_t);
+    defer c.alloc.free(expr_name);
+    const target_name = try c.sema.allocTypeName(target_t);
+    defer c.alloc.free(target_name);
+    const err_name = try c.sema.allocTypeName(target_t.cast(.result).err_t);
+    defer c.alloc.free(err_name);
+    return c.reportErrorFmt("Expected `{}`, got `{}`. An error value is always the error case of a result, and `{}` does not have its names. A result can not hold an error value as its payload: return a struct that holds it.", &.{
+        v(target_name), v(expr_name), v(err_name),
+    }, node);
+}
+
 /// The implicit conversions of error sets, for `sema_lit.semaFitTarget`:
 /// `E` -> `error`, `E1` -> `E2` (E1 ⊆ E2), `error`/`E` -> `E2!T`, `E1!T` -> `E2!T` and `E!T` -> `!T`.
 /// Returns null when `expr` is not an error value or a result of the same payload type. Reports when it is one
@@ -198,15 +211,12 @@ pub fn fitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: 
     if (target_t.kind() == .result) {
         const target_res = target_t.cast(.result);
         if (isErrorValueType(expr_t)) {
-            if (errSetOf(target_res.err_t) != null and isErrorValueType(target_res.child_t) and
-                errTypeFits(expr_t, target_res.child_t) and !(expr_t == target_res.err_t))
-            {
-                // `B!A` with a value of `A`: the payload is an error value of another type than the error case. A
-                // value of the error set `B` itself, or a literal (`error.X`), is still the error case.
-                const payload = try bitcast(c, expr, target_res.child_t, node);
-                return try cy.sema_init.semaInitChoice(c, target_t, 1, 1, payload, node);
-            }
+            // An error value is always the error case, also when the payload type is an error set (`B!A`):
+            // otherwise a failure passed on with `!` or `return err` could become a payload.
             if (!errTypeFits(expr_t, target_res.err_t)) {
+                if (isErrorValueType(target_res.child_t)) {
+                    return reportErrorPayload(c, expr_t, target_t, node);
+                }
                 return reportErrTypeMismatch(c, expr_t, target_res.err_t, expr_t, target_t, node);
             }
             const err = try bitcast(c, expr, target_res.err_t, node);
@@ -233,6 +243,11 @@ fn bitcast(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node: *ast.N
     res.ir = (try cy.sema_expr.sema_bitcast_nocheck(c, expr, target_t, node)).ir;
     res.type = target_t;
     return res;
+}
+
+/// `expr` (an error value that fits) with the error type `err_t`.
+pub fn toErrType(c: *cy.Chunk, expr: sema.ExprResult, err_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
+    return bitcast(c, expr, err_t, node);
 }
 
 /// `expr` as an `error`, for code that handles every error the same way (printing, generic code).

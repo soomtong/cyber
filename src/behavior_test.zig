@@ -1239,6 +1239,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_template_error.cy");
     run.case("types/error_set_shadow_core_error.cy");
     run.case("types/error_set_unwrap_parse.cy");
+    run.case("types/error_set_payload_set.cy");
+    run.case("types/error_set_payload_set_error.cy");
     run.case("types/error_set_not_set_error.cy");
     run.case("types/error_set_payload_error.cy");
     run.case("types/error_set_propagate_error.cy");

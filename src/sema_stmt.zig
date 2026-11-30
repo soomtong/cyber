@@ -1601,7 +1601,9 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
         } else if (ret_t.kind() == .result) {
             // `f()!` in a function that returns `E!T`: the errors of `f` must be in `E`.
             try cy.sema_err.checkPropagate(c, err.type, ret_t, node);
-            const ret = (try cy.sema_err.fitTarget(c, err, ret_t, node)).?;
+            // Always the error case: the error of `f()!` never becomes a payload.
+            const err_case = try cy.sema_err.toErrType(c, err, ret_t.cast(.result).err_t, node);
+            const ret = try sema_init.semaInitChoice(c, ret_t, 0, 0, err_case, node);
             try semaReturnExpr(c, ret, node);
         } else {
             if (noteInferRetBang(c)) return;

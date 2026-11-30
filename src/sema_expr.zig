@@ -3111,6 +3111,11 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) 
         // The literal is a constant, so the other side is checked first and gives the literal its type.
         const right = try c.semaExpr(right_n, .{});
         if (!isErrorOrResult(right.type)) {
+            if (right.type.kind() == .option) {
+                // `error.X == opt`: the literal is wrapped like on the right side.
+                const left = try c.semaExprCstr(left_n, right.type);
+                return semaCompare(c, left_n, left, right_n, right, node);
+            }
             return sema_lit.reportExpectedType(c, c.sema.error_t, right.type, right_n);
         }
         try cy.sema_err.checkCompareLit(c, right.type, left_n);
@@ -3144,7 +3149,8 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) 
 /// The `else` branch of an `if` expression whose first branch is an error value or a result and that has no target
 /// type: both branches take the wider type (`A` and `A || B`, `A!T` and `!T`), and the result local is retyped.
 fn semaElseJoin(c: *cy.Chunk, else_n: *ast.Node, target_t: **cy.Type, res_local: sema.LocalId) !sema.ExprResult {
-    var res = try semaExprHint(c, else_n, target_t.*);
+    // An `else if` joins its own branches first: a hint would make it check them against the first branch.
+    var res = if (else_n.type() == .if_expr) try c.semaExpr(else_n, .{}) else try semaExprHint(c, else_n, target_t.*);
     if (res.type == target_t.* or res.type.id() == bt.Never) return res;
     if (try cy.sema_err.joinTypes(c, target_t.*, res.type, else_n)) |wide_t| {
         if (res.type != wide_t) res = (try cy.sema_err.fitTarget(c, res, wide_t, else_n)) orelse res;

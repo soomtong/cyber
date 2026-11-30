@@ -32,7 +32,7 @@
 - 리뷰 반영: 값 뒤의 `!`는 언제나 언랩이다(`h()!%2`, `g()!?else 'd'`가 0.5.4처럼 다시 된다). `E![N]T`를 읽는다. 집합 ·
   enum `switch`의 case 값이 제어와 타입이 다르면(`case B.Z`, `case 1`, 다른 enum의 case) 컴파일 오류다(전에는 컴파일러
   panic). 비교와 `if` 식은 두 집합 · 결과를 넓은 타입으로 맞추고, 리터럴은 어느 쪽에 있어도 이름 검사를 한다. `?E`에
-  `error.X`, `B!A`의 payload `A.X`가 된다. `Result[int, str]`과 `type E[T Any] error:`는 오류다.
+  `error.X`가 된다. 오류 값은 payload 타입이 집합이어도(`B!A`) 언제나 오류 case다. `Result[int, str]`과 `type E[T Any] error:`는 오류다.
 - 결정과 구현 안내는 `docs/decisions/project_error_sets.md`.
 
 ## 표준 모듈의 error set (2026-11-30)

@@ -4348,7 +4348,7 @@ fn validate(name str) -> !void:
 
 A closed result converts implicitly to a result with a larger set or to the open `!T` of the same payload type: `FsError!str` to `LoadError!str` or `!str`. An open `!T` does not convert to `E!T`, and neither does an `error` or a set with a name that is not in `E`. `return err` in a function that returns `E!T` needs `err` to be of `E` or of a set inside it.
 
-When the payload type is itself an error set (`ParseError!FsError`), a value of the payload type is the payload and a value of `E` or a literal `error.X` is the error. With an open `!FsError` every error value is the error case, so `return err` returns an error, not a payload.
+A value of `error` or of an error set is always the error case of a result, also when the payload type is an error set: in `fn f() -> ParseError!FsError`, `return FsError.NotFound` is a compile error, and an error that `!` or `return err` passes on is never a payload. To return an error value as data, return a struct that holds it.
 
 Only the declared return type gives a function its set: the set is not inferred from the body. The type of a function value or a trait method includes the set, and it must match exactly: a `fn(str) -> FsError!str` is not a `fn(str) -> !str`. An expression lambda without a declared return type returns an open `!U`, also when its body is a closed result.
 

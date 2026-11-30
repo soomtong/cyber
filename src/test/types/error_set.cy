@@ -111,13 +111,15 @@ test.eq(type.name(type.of(j2)), '!str')
 j3 := if (c) e else wide2
 test.eq(type.name(type.of(j3)), 'LoadError')
 
--- A closed result whose payload is a value of another set: the value of the payload type is the payload.
-fn pick(n int) -> ParseError!FsError:
-    if n == 0:
-        return error.Syntax
-    return FsError.PermissionDenied
-test.eq(pick(1)!, error.PermissionDenied)
-test.eq(pick(0) !else FsError.NotFound, error.NotFound)
+-- An `else if` chain joins its branches too.
+dd := false
+j4 := if (dd) read('a') else if (c) open_str('b') else read('c')
+test.eq(type.name(type.of(j4)), '!str')
+test.eq(j4!, 'b')
+
+-- A literal on the left of an option.
+var oerr ?error = error.NotFound
+test.eq(error.NotFound == oerr, true)
 
 var opt ?!int = parse('x')
 test.eq(opt.?!, 1)

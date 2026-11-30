@@ -369,8 +369,12 @@ n := int.parse(s) !else |err|:
 - `?E` 대상의 `error.X` 리터럴은 `E`의 이름으로 검사하고 값이 된다.
 - 비교와 `if` 식의 분기는 넓은 타입으로 맞춘다(`sema_err.joinTypes`, `sema_expr.semaEq` · `semaElseJoin`): 한쪽이 다른 쪽에
   들면 그쪽, 아니면 `error`(결과면 열린 `!T`). 리터럴 쪽은 어느 편에 있어도 이름 검사를 한다.
-- 닫힌 결과의 payload가 집합(`B!A`)이면 payload 타입에 맞는 값(`A.X`)은 payload, `B`의 값과 리터럴은 오류 case다. 열린
-  `!A`에서는 모든 오류 값이 오류 case다(매뉴얼에 적음).
+- 오류 값(`error`, 집합의 값)은 결과의 payload 타입이 집합이어도(`B!A`) 언제나 오류 case다. 한때 payload 타입에 맞는 값을
+  payload로 넣는 규칙을 두었다가, `f()!`와 `return err`로 넘긴 실패가 성공(payload)이 되는 문제가 있어 되돌렸다(사용자 결정,
+  2026-11-30). `semaPropagateError`는 `fitTarget`을 거치지 않고 오류 case를 바로 만든다. `fn f() -> B!A: return A.X`는 오류다.
+- `E!%T`는 시그니처의 타입 자리에서만 읽는다(infer 파라미터, `sema_func.inferCtArgs`의 `.error_union`). 식에서 `r!%n`은
+  언랩한 값의 나머지다.
+- `else if` 사슬도 분기를 넓은 타입으로 맞춘다. `error.X == opt`(옵션)도 된다.
 - `Result[T, E]`의 `E`는 `error`나 집합이어야 한다(`sema_type.resolveResultType`).
 - 스크립트가 core 집합과 같은 이름의 타입을 선언하면 core 쪽을 `core.ParseIntError`로 쓴다(`sym.errSetModuleName`).
 - 'Did you mean'은 편집 거리가 이름 길이의 절반보다 작을 때만 낸다.

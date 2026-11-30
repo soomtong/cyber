@@ -1611,6 +1611,7 @@ fn firstInferParam(node: *ast.Node, ctx: ?*sema_resolve.ResolveContext) ?*ast.No
         .borrow => return firstInferParam(node.cast(.borrow).child, ctx),
         .ex_borrow => return firstInferParam(node.cast(.ex_borrow).child, ctx),
         .option_type => return firstInferParam(node.cast(.option_type).child, ctx),
+        .error_union => return firstInferParam(node.cast(.error_union).child, ctx),
         .unary_expr => {
             const unary = node.cast(.unary_expr);
             if (unary.op != .lnot) return null;
@@ -2341,6 +2342,14 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
             const arg_t = try expectTypeArg(c, arg, soft, node);
             const variant = try expectTypeFromTemplate(c, arg_t, c.sema.option_tmpl, soft, node);
             try inferCtArgs(c, variant.getParamAt(0), template, template_ctx, option_type.child, alias, soft, node);
+        },
+        .error_union => {
+            // `E!%T`: `T` is the payload type of the result. The error set is checked when the argument is
+            // converted to the parameter type.
+            const eu = template_n.cast(.error_union);
+            const arg_t = try expectTypeArg(c, arg, soft, node);
+            const variant = try expectTypeFromTemplate(c, arg_t, c.sema.result_tmpl, soft, node);
+            try inferCtArgs(c, variant.getParamAt(0), template, template_ctx, eu.child, alias, soft, node);
         },
         .unary_expr => {
             // `!%T`. The result type is parsed as a unary expression. Any other unary expression is a

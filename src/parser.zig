@@ -4051,22 +4051,24 @@ pub const Parser = struct {
 
     /// Whether the `!` at `next_pos` is the infix `!` of `E!T`: `left` is a name of a type (`E`, `mod.E`, `(A || B)`)
     /// and the payload type follows without a space. Otherwise `!` unwraps: `f()!%2`, `r!?else 0`, `f()![0]`.
-    fn startsErrorUnionChild(self: *Parser, left: *ast.Node) bool {
+    /// An infer parameter (`E!%T`) is only read where a type is expected (`type_pos`): in an expression, `r!%n` is
+    /// the remainder of the unwrapped value.
+    fn startsErrorUnionChild(self: *Parser, left: *ast.Node, type_pos: bool) bool {
         if (!isTypeNameNode(left)) return false;
         if (self.next_pos + 1 >= self.tokens.len) return false;
         if (self.tokenPos(self.next_pos + 1) != self.tokenPos(self.next_pos) + 1) return false;
-        return self.startsTypeAt(1);
+        return self.startsTypeAt(1, type_pos);
     }
 
     /// Whether the tokens from `next_pos + n` start a type: a name, `void`, `?T`, `&T`, `^T`, `%T`, `[]T` or `[N]T`.
-    fn startsTypeAt(self: *Parser, n: u32) bool {
+    fn startsTypeAt(self: *Parser, n: u32, type_pos: bool) bool {
         return switch (self.peekAhead(n).tag()) {
             .ident, .void_k => true,
-            .question, .ampersand, .caret => self.startsTypeAt(n + 1),
-            .percent => self.peekAhead(n + 1).tag() == .ident,
+            .question, .ampersand, .caret => self.startsTypeAt(n + 1, type_pos),
+            .percent => type_pos and self.peekAhead(n + 1).tag() == .ident,
             .left_bracket => switch (self.peekAhead(n + 1).tag()) {
-                .right_bracket => self.startsTypeAt(n + 2),
-                .dec, .ident => self.peekAhead(n + 2).tag() == .right_bracket and self.startsTypeAt(n + 3),
+                .right_bracket => self.startsTypeAt(n + 2, type_pos),
+                .dec, .ident => self.peekAhead(n + 2).tag() == .right_bracket and self.startsTypeAt(n + 3, type_pos),
                 else => false,
             },
             else => false,
@@ -4101,7 +4103,7 @@ pub const Parser = struct {
                     if (self.peekAhead(1).tag() == .else_k and self.tokenPos(self.next_pos + 1) == self.tokenPos(self.next_pos) + 1) {
                         break;
                     }
-                    if (self.startsErrorUnionChild(left)) {
+                    if (self.startsErrorUnionChild(left, config.type_spec or self.parse_func_types)) {
                         // `E!T`: a result type with the error set `E`.
                         self.advance();
                         const child = try self.parseTightTerm(.{

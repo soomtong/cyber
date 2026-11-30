@@ -4350,7 +4350,9 @@ A closed result converts implicitly to a result with a larger set or to the open
 
 A value of `error` or of an error set is always the error case of a result, also when the payload type is an error set: in `fn f() -> ParseError!FsError`, `return FsError.NotFound` is a compile error, and an error that `!` or `return err` passes on is never a payload. To return an error value as data, return a struct that holds it.
 
-Only the declared return type gives a function its set: the set is not inferred from the body. The type of a function value or a trait method includes the set, and it must match exactly: a `fn(str) -> FsError!str` is not a `fn(str) -> !str`. An expression lambda without a declared return type returns an open `!U`, also when its body is a closed result.
+Only the declared return type gives a function its set: the set is not inferred from the body. The type of a function value or a trait method includes the set, and it must match exactly: a `fn(str) -> FsError!str` is not a `fn(str) -> !str`. An expression lambda without a declared return type returns an open `!U`, also when its body is a closed result. For a parameter of a closed function type (`f fn(int) -> A!%U`), declare the lambda's return type: `fn(x int) -> A!int => g(x)`.
+
+A parameter type `E!%T` (also `?E!%T` and `(A || B)!%T`) infers `T` from the payload of a result argument, which must convert to `E!T`. Inside a type argument (`Box[E!%T]`) it is not read: infer `T` from another parameter.
 
 ### Unwrap or rethrow.
 The `!` postfix operator unwraps a result's payload or rethrows the error:

@@ -4734,7 +4734,7 @@ pub const Parser = struct {
                 // slice of `?int`.
                 const child = if (self.peek().tag() == .fn_k)
                     try self.parseFuncType(null, .{ .parse_call_expr = false, .parse_record_expr = config.parse_record_expr })
-                else (try self.parseTermExpr(.{ .parse_call_expr = false, .parse_record_expr = false })) orelse {
+                else (try self.parseTermExpr(.{ .parse_call_expr = false, .parse_record_expr = false, .type_spec = config.type_spec })) orelse {
                     return self.reportError("Expected `Option` child type.", &.{});
                 };
                 return self.ast.newNodeErase(.option_type, .{
@@ -4921,7 +4921,7 @@ pub const Parser = struct {
                     .pos = self.tokenPos(start),
                     .end = self.tokenPos(end) + 1,
                 });
-                const term = try self.parseTightTermWithLeft(group, .{});
+                const term = try self.parseTightTermWithLeft(group, .{ .type_spec = config.type_spec });
                 // A group is a term. The caller goes on with the operators after it, so that the precedence of the
                 // operator before the group holds: `a - (b) / 2 + 1` is `(a - ((b) / 2)) + 1`.
                 return term;

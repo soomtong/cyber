@@ -1578,7 +1578,7 @@
         {"name": "is_closed", "recv": "&File", "sig": "is_closed() -> bool", "doc": "Whether `close` was called."},
         {"name": "close", "recv": "&File", "sig": "close() -> void", "doc": "Closes the file handle. Do not use the file afterwards: the OS can give its handle to another file."},
         {"name": "info", "recv": "&File", "sig": "info() -> Error!FileInfo", "doc": "Returns info about the file."},
-        {"name": "read", "recv": "&File", "sig": "read(buf [&]byte) -> !int", "doc": "Returns number of bytes read. If 0 is returned, then the file has reached the end. Implements `io.Reader`, so its result is the open `!int` of `io.Reader.read`. The errors are those of `os.Error`."},
+        {"name": "read", "recv": "&File", "sig": "read(buf [&]byte) -> Error!int", "doc": "Returns number of bytes read. If 0 is returned, then the file has reached the end. Implements `io.Reader` (`io.Reader.read` returns an open `!int`, and `os.Error!int` stands for it)."},
         {"name": "read", "recv": "&File", "sig": "read(bytes int) -> Error![]byte"},
         {"name": "read_all", "recv": "&File", "sig": "read_all() -> Error![]byte", "doc": "Reads to the end of the file."},
         {"name": "read_fill", "recv": "&File", "sig": "read_fill(as_buf AsSpan[byte]) -> Error!int", "doc": "Returns number of bytes read to the buffer `to`. If read bytes is less than `to.len()`, the end of file was reached."},
@@ -1588,7 +1588,7 @@
         {"name": "seek_from_end", "recv": "&File", "sig": "seek_from_end(n int) -> Error!void", "doc": "Seeks the read/write position by `pos` bytes from the end. Positive `pos` is invalid."},
         {"name": "seek_from_start", "recv": "&File", "sig": "seek_from_start(n int) -> Error!void", "doc": "Seeks the read/write position to `pos` bytes from the start. Negative `pos` is invalid."},
         {"name": "write", "recv": "&File", "sig": "write(val str) -> Error!int", "doc": "Writes a string to the current file position."},
-        {"name": "write", "recv": "&File", "sig": "write(buf [&]byte) -> !int", "doc": "Writes the span `buf` to the file and returns the number of bytes written. Implements `io.Writer`, so its result is the open `!int` of `io.Writer.write`. The errors are those of `os.Error`."},
+        {"name": "write", "recv": "&File", "sig": "write(buf [&]byte) -> Error!int", "doc": "Writes the span `buf` to the file and returns the number of bytes written. Implements `io.Writer` (`io.Writer.write` returns an open `!int`, and `os.Error!int` stands for it)."},
         {"name": "write", "recv": "&File", "sig": "write(buf []byte) -> Error!int", "doc": "Writes `buf` to the file and returns the number of bytes written."},
         {"name": "write_all", "recv": "&File", "sig": "write_all(val str) -> Error!void"},
         {"name": "write_all", "recv": "&File", "sig": "write_all(as_val AsSpan[byte]) -> Error!void"}

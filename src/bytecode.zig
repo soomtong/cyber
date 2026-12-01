@@ -770,6 +770,11 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
             const src = pc[2].val;
             try w.print("%{} = %{}.?", .{dst, src});
         },
+        .chk_err_set => {
+            const ptr_int = std.mem.readInt(u48, @ptrCast(pc + 3), .little);
+            const func: *cy.Func = @ptrFromInt(@as(usize, @intCast(ptr_int)));
+            try w.print("%{} in {s}{s}", .{pc[1].val, func.name(), if (pc[2].val == 1) " result" else ""});
+        },
         .unwrap_addr => {
             const dst = pc[1].val;
             const choice_s = pc[2].val;
@@ -1066,6 +1071,7 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .nops => {
             return 5;
         },
+        .chk_err_set,
         .const_64 => {
             return 6;
         },
@@ -1247,6 +1253,9 @@ pub const OpCode = enum(u8) {
     fn_host = vmc.CodeFN_HOST,
     fn_union = vmc.CodeFN_UNION,
     extern_func = vmc.CodeExternFunc,
+    /// After a call of a `#[bind]` function that returns an error set: panics when the error is not in the set.
+    /// [ret reg] [0: `E`, 1: `E!T`] [*cy.Func u48]
+    chk_err_set = vmc.CodeCHK_ERR_SET,
 
     cast = vmc.CodeCast,
     castAbstract = vmc.CodeCastAbstract,
@@ -1263,7 +1272,7 @@ pub const OpCode = enum(u8) {
 };
 
 test "bytecode internals." {
-    try t.eq(143, std.enums.values(OpCode).len);
+    try t.eq(144, std.enums.values(OpCode).len);
     try t.eq(@sizeOf(Inst), 2);
     try t.eq(@sizeOf(DebugSym), 16);
 }

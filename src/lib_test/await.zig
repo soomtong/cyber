@@ -74,6 +74,9 @@ const Host = struct {
     fn ask_void(t: *C.Thread) callconv(.c) C.Ret {
         return pending(t, "Future[!void]", 0);
     }
+    fn ask_set(t: *C.Thread) callconv(.c) C.Ret {
+        return pendingInt(t, "Future[host.Error!int]");
+    }
     fn ask_res_str(t: *C.Thread) callconv(.c) C.Ret {
         return pending(t, "Future[!str]", 0);
     }
@@ -108,6 +111,7 @@ const Host = struct {
             C.mod_add_func(mod, "ask_str", C.BIND_FUNC(&ask_str));
             C.mod_add_func(mod, "ask_void", C.BIND_FUNC(&ask_void));
             C.mod_add_func(mod, "ask_res_str", C.BIND_FUNC(&ask_res_str));
+            C.mod_add_func(mod, "ask_set", C.BIND_FUNC(&ask_set));
             C.mod_add_func(mod, "ask_res_ints", C.BIND_FUNC(&ask_res_ints));
             C.mod_add_func(mod, "ask_done", C.BIND_FUNC(&ask_done));
             C.mod_add_func(mod, "stop", C.BIND_FUNC(&stop));
@@ -117,6 +121,9 @@ const Host = struct {
                 \\#[bind] fn ask_str() -> Future[str]
                 \\#[bind] fn ask_void() -> Future[!void]
                 \\#[bind] fn ask_res_str() -> Future[!str]
+                \\type Error error:
+                \\    case Denied
+                \\#[bind] fn ask_set(n int) -> Future[Error!int]
                 \\#[bind] fn ask_res_ints() -> Future[![]int]
                 \\#[bind] fn ask_done(n int) -> Future[int]
                 \\#[bind] fn stop()
@@ -453,6 +460,31 @@ test "A host future completes with a value or an error." {
     try zt.eq(false, C.future_complete_error(vm, f, C.symbol(vm, "Denied")));
     const s = C.str_init(t, "from the host");
     try zt.eq(true, C.future_complete(vm, f, &s));
+    try zt.eq(C.Success, C.vm_resume(vm, &res));
+}
+
+test "A host future of a result with an error set takes only the names of the set." {
+    const vm = Host.init();
+    defer C.vm_deinit(vm);
+
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Await, C.vm_eval(vm,
+        \\use host
+        \\use test
+        \\fn get(n int) -> str:
+        \\    v := host.ask_set(n).await() !else |err|:
+        \\        switch err:
+        \\            case error.Denied: return 'denied'
+        \\    return '%{v}'
+        \\test.eq(get(1), 'denied')
+        \\test.eq(get(2), '7')
+    , &res));
+    const f = C.vm_pending_future(vm);
+    // `switch` on the set has no `else`: a name outside the set is refused.
+    try zt.eq(false, C.future_complete_error(vm, f, C.symbol(vm, "Other")));
+    try zt.eq(true, C.future_complete_error(vm, f, C.symbol(vm, "Denied")));
+    try zt.eq(C.Await, C.vm_resume(vm, &res));
+    try zt.eq(true, completeInt(vm, C.vm_pending_future(vm), 7));
     try zt.eq(C.Success, C.vm_resume(vm, &res));
 }
 

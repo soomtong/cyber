@@ -646,6 +646,7 @@ ResultCode execBytecode(ZThread* t) {
         JENTRY(FN_HOST),
         JENTRY(FN_UNION),
         JENTRY(ExternFunc),
+        JENTRY(CHK_ERR_SET),
         JENTRY(NOP32),
         JENTRY(NOPS),
         JENTRY(TRAP),
@@ -1998,6 +1999,19 @@ beginSwitch:
         void* ptr = zGetExternFunc(t->c.vm, func_id);
         stack[dst] = (Value)ptr;
         pc += 3;
+        NEXT();
+    }
+    CASE(CHK_ERR_SET): {
+        // After a call of a `#[bind]` function that returns an error set (`E`, pc[2] == 0) or a result with one
+        // (`E!T`, pc[2] == 1): the error that the host gave must be a name of the set. The error case of a result
+        // has tag 0, so a success costs one compare.
+        Value* val = stack + pc[1];
+        if (pc[2] == 0 || val[0] == 0) {
+            if (!zCheckErrSet(t, READ_U48(3), pc[2] == 0 ? val[0] : val[1])) {
+                RETURN(RES_PANIC);
+            }
+        }
+        pc += 6;
         NEXT();
     }
     CASE(NOP32): {

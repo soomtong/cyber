@@ -2477,6 +2477,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
             if (fieldOpOf(child.type, .minus)) |struct_t| {
                 // `-a` of a newtype that takes `-` from its field: `T{-a.0}`.
                 const field_t = struct_t.fields()[0].type;
+                child = (try derefFieldOpOperand(c, child, struct_t, unary.child)).?;
                 const f = try sema_access.semaField(c, child, unary.child, 0, field_t, node);
                 const neg = switch (field_t.kind()) {
                     .float => try c.ir.newExpr(.fneg, field_t, node, .{ .expr = f.ir }),
@@ -3219,24 +3220,52 @@ fn ungroup(node_: *ast.Node) *ast.Node {
     return node;
 }
 
-/// The newtype that takes `op` from its field (`with Ops[...]`), when `left_t` is one.
+/// The newtype that takes `op` from its field (`with Ops[...]`), when `left_t` is one or a borrow of one (`&Meters`),
+/// like an operator method that it would declare.
 fn fieldOpOf(left_t: *cy.Type, op: cy.BinaryExprOp) ?*cy.types.Struct {
-    if (left_t.kind() != .struct_t) return null;
-    const struct_t = left_t.cast(.struct_t);
+    const t = switch (left_t.kind()) {
+        .borrow => left_t.cast(.borrow).child_t,
+        .ex_borrow => left_t.cast(.ex_borrow).child_t,
+        else => left_t,
+    };
+    if (t.kind() != .struct_t) return null;
+    const struct_t = t.cast(.struct_t);
     if (!struct_t.takesOp(op)) return null;
     return struct_t;
 }
 
+/// A newtype operand of `with Ops`, read through a borrow (`&Meters`). The field is a number, so the value is copied.
+fn derefFieldOpOperand(c: *cy.Chunk, val: sema.ExprResult, struct_t: *cy.types.Struct, node: *ast.Node) !?sema.ExprResult {
+    if (val.type == &struct_t.base) return val;
+    switch (val.type.kind()) {
+        .borrow => if (val.type.cast(.borrow).child_t == &struct_t.base) return try semaDeref(c, val, node),
+        .ex_borrow => if (val.type.cast(.ex_borrow).child_t == &struct_t.base) return try semaDeref(c, val, node),
+        else => {},
+    }
+    return null;
+}
+
 /// `a op b` of a newtype that takes `op` from its field: `T{a.0 op b.0}`, and a comparison `a.0 op b.0`. The right operand is of
-/// the newtype, so another newtype or a bare number is an error. The count of a shift is of the field type.
-fn semaFieldOp(c: *cy.Chunk, struct_t: *cy.types.Struct, left_n: *ast.Node, left: sema.ExprResult, op: cy.BinaryExprOp,
+/// the newtype or a borrow of it, so another newtype or a bare number is an error. The count of a shift is of the field type.
+fn semaFieldOp(c: *cy.Chunk, struct_t: *cy.types.Struct, left_n: *ast.Node, left_: sema.ExprResult, op: cy.BinaryExprOp,
     right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
     const field_t = struct_t.fields()[0].type;
+    const left = (try derefFieldOpOperand(c, left_, struct_t, left_n)).?;
     const left_f = try sema_access.semaField(c, left, left_n, 0, field_t, node);
     const right_f = switch (op) {
         .bitwiseLeftShift, .bitwiseRightShift => try c.semaExprCstr(right_n, field_t),
         else => b: {
-            const right = try c.semaExprCstr(right_n, &struct_t.base);
+            var fits = true;
+            var right = try semaExprCstrSoft(c, right_n, &struct_t.base, &fits);
+            if (!fits) {
+                right = try derefFieldOpOperand(c, right, struct_t, right_n) orelse {
+                    if (right.type.id() == bt.Void) {
+                        // A literal that can not be made for the newtype: report it as the literal would.
+                        _ = try c.semaExprCstr(right_n, &struct_t.base);
+                    }
+                    return sema_lit.reportExpectedType(c, &struct_t.base, right.type, right_n);
+                };
+            }
             break :b try sema_access.semaField(c, right, right_n, 0, field_t, node);
         },
     };

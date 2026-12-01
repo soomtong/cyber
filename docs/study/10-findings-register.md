@@ -293,6 +293,7 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-253 | `[]i32{1, 2} == {1, 2}` · `xs == {{x=1, y=2}}` · `Map[str, int]{...} == {b=2, a=1}`가 대상 타입 오류(0.5.1은 컴파일됨, `Map.==` 문서의 예도 실패) | `sema_expr.semaOpMethod`가 오른쪽을 빌려 받는 메서드에서 오른쪽을 대상 타입 없이 검사 | 0.5.6 뒤 리뷰 | 중간(회귀) | 2026-12-02 수정. 왼쪽 타입(빌림이면 그 대상)을 힌트로 줌. 테스트 `core/slice_eq.cy` · `core/map_eq.cy` |
 | F-254 | `type P(f !int)`가 newtype `f!int`로 읽혀 `p.f`가 'Could not find the symbol `f`.'(0.5.1은 됨) | `parser.startsErrorUnionChild`가 `!`와 뒤 타입의 붙음만 보고 앞 이름과의 공백을 보지 않음 | 0.5.6 뒤 리뷰 | 중간(회귀) | 2026-12-02 수정. 앞 이름 끝과 `!`가 붙어야 함. tree-sitter는 이미 맞게 읽음. 테스트 `syntax/tuple_field_group.cy` |
 | F-255 | newtype의 newtype에서 `b.0.0`이 'ParseError: Expected ident.' | 토크나이저가 `0.0`을 float 토큰 하나로 읽고, 접근식은 한 글자 `0` dec 토큰만 받음 | 0.5.6 뒤 리뷰 | 낮음 | 2026-12-02 수정. 접근식 자리의 `0.0` float 토큰을 `.0` 둘로 나눔. tree-sitter는 이미 맞게 읽음. 테스트 `types/newtype.cy` |
+| F-256 | `with Ops`의 연산자가 빌림을 거치면 실패(`ra < rb`, `ra + b`, `-ra`, `for xs \|&m\|: m < b`), 선언한 연산자 메서드와 `meta.has_decl`은 됨 | `sema_expr.fieldOpOf`가 `.struct_t`만 보고, 오른쪽은 newtype 값만 받음 | 0.5.6 뒤 리뷰 | 중간 | 2026-12-02 수정. 양쪽 피연산자를 빌림에서 읽음(`derefFieldOpOperand`). 테스트 `types/newtype.cy` |
 
 ## 우선순위 한 장 요약
 

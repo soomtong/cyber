@@ -50,6 +50,20 @@ test.eq(-a, Meters{-1.5})
 test.eq(a < b, true)
 test.eq(a >= b, false)
 
+-- The operators work through a borrow, like operator methods.
+ra := &a
+rb := &b
+test.eq(ra < rb, true)
+test.eq(a < rb, true)
+test.eq(ra + b, Meters{3.5})
+test.eq(-ra, Meters{-1.5})
+ms := []Meters{{1}, {5}}
+below := 0
+for ms |&m|:
+    if m < b:
+        below += 1
+test.eq(below, 1)
+
 type Count(int):
     with Ops[`+`, `*`, `%`, `<`]
 

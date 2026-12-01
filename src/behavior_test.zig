@@ -1261,7 +1261,9 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_unwrap_parse.cy");
     run.case("types/error_set_payload_set.cy");
     run.case("types/error_set_payload_set_error.cy");
+    run.case("types/error_set_infer_type_arg.cy");
     run.case("types/error_set_infer_type_arg_error.cy");
+    run.case("types/error_set_unwrap_type_arg_error.cy");
     run.case("control_flow/if_expr_else_if_result.cy");
     run.case("types/error_set_not_set_error.cy");
     run.case("types/error_set_payload_error.cy");

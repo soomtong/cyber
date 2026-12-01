@@ -2045,8 +2045,8 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             return Expr.initSym(sym);
         },
         .unwrap_res => {
-            // `Box[A!%T]`: in a type argument, `!%` is read as an unwrap followed by `%`.
-            return c.reportErrorFmt("`!` unwraps a result and can not be evaluated here. `E!%T` infers `T` only as a parameter type or after `?` (`res A!%T`, `res ?A!%T`), not inside a type argument such as `Box[A!%T]`. Infer `T` from another parameter, or take `Box[%B]`.", &.{}, node);
+            // `Box[f()!]`: a value unwrapped where a type is expected. `Box[A!T]` and `Box[A!%T]` are result types.
+            return c.reportErrorFmt("`!` unwraps a result and can not be evaluated here. A result type is written `E!T`, `!T` or `E!%T` in a parameter type.", &.{}, node);
         },
         .error_union => {
             const eu = node.cast(.error_union);

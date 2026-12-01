@@ -628,3 +628,84 @@ var res FsError!str = 'abc'
       (identifier))
     (string
       (string_content))))
+
+============================================================
+Error set result types in type arguments
+============================================================
+
+fn un(b Box[A!%T], xs []A!%T, o Box[?A!%T], m Map[str, Box[A!%T]]) -> T:
+    pass
+fn at(xs [2]A!%T, p ?A!%T) -> T:
+    pass
+v := xs[r!%n]
+
+---
+
+(source_file
+  (function_definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (generic_type
+          (identifier)
+          (error_union_type
+            (identifier)
+            (template_parameter))))
+      (parameter
+        (identifier)
+        (slice_type
+          (error_union_type
+            (identifier)
+            (template_parameter))))
+      (parameter
+        (identifier)
+        (generic_type
+          (identifier)
+          (option_type
+            (error_union_type
+              (identifier)
+              (template_parameter)))))
+      (parameter
+        (identifier)
+        (generic_type
+          (identifier)
+          (identifier)
+          (index_expression
+            (identifier)
+            (binary_expression
+              (unwrap_expression
+                (identifier))
+              (identifier))))))
+    (return_type
+      (identifier))
+    (block
+      (pass_statement)))
+  (function_definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (vector_type
+          (number)
+          (error_union_type
+            (identifier)
+            (template_parameter))))
+      (parameter
+        (identifier)
+        (option_type
+          (error_union_type
+            (identifier)
+            (template_parameter)))))
+    (return_type
+      (identifier))
+    (block
+      (pass_statement)))
+  (variable_declaration
+    (identifier)
+    (index_expression
+      (identifier)
+      (binary_expression
+        (unwrap_expression
+          (identifier))
+        (identifier)))))

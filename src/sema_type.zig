@@ -1440,6 +1440,11 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
 
     // Get return type.
     const ret_t = try resolveReturnType(c, func_type.ret);
+    if (ret_t.info.borrow_only) {
+        // A call of a function value does not tie its result to an argument (`module.resolveUserLambda`).
+        const what: []const u8 = if (ret_t.kind() == .borrow) "a borrow" else "a borrow container";
+        return c.reportErrorFmt("A function type can not return {}. Only a named function with a `scope` parameter and a `scope` return type can.", &.{v(what)}, func_type.ret orelse @ptrCast(func_type));
+    }
     try sema_local.checkParamLimit(c, c.func_param_stack.items.len - start, @ptrCast(func_type));
     return c.sema.ensureFuncSig2(@ptrCast(c.func_param_stack.items[start..]), ret_t, func_type.extern_ != null, null);
 }

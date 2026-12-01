@@ -363,8 +363,22 @@ pub fn addUserLambda(c: *cy.Chunk, parent: *cy.Sym, decl: *ast.Node) !*cy.Func {
     return func;
 }
 
+/// A lambda can not return a borrow (`&T`, `?&T`, `!&T`, a borrow container): a call of a function value does not
+/// tie its result to an argument, and a lambda has no `scope` parameter that its body is checked against. Only a
+/// named function with a `scope` parameter and a `scope` return type returns one.
 pub fn resolveUserLambda(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
-    _ = c;
+    if (sig.ret.info.borrow_only) {
+        const decl = func.decl.?;
+        const ret_n: ?*ast.Node = switch (decl.type()) {
+            .lambda_expr => decl.cast(.lambda_expr).ret,
+            .lambda_multi => decl.cast(.lambda_multi).ret,
+            else => null,
+        };
+        const what: []const u8 = if (sig.ret.kind() == .borrow) "a borrow" else "a borrow container";
+        const name = try c.sema.allocTypeName(sig.ret);
+        defer c.alloc.free(name);
+        return c.reportErrorFmt("A lambda can not return {} (`{}`). Declare a named function with a `scope` parameter and a `scope` return type.", &.{v(what), v(name)}, ret_n orelse decl);
+    }
     func.sig = sig;
     func.info.resolved = true;
 }

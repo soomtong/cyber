@@ -1327,7 +1327,7 @@ pub const Sema = struct {
         try writeFuncParams(s, w, sig.params(), sig.scope_param_idx, from);
         try w.writeAll(") -> ");
         if (sig.scope_param_idx != cy.NullU8) {
-            try w.writeAll(") -> scope ");
+            try w.writeAll("scope ");
         }
         try s.writeTypeName(w, sig.ret, from);
     }

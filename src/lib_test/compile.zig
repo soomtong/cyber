@@ -2125,9 +2125,11 @@ test "Source that stops in the middle is a compile error, not a crash." {
     try zt.expect(std.mem.startsWith(u8, C.from_bytes(err.msg), "Unsupported expansion of compile-time value"));
 
     // A lambda that returns a borrow has no signature while its return type is inferred. The check of the
-    // returned borrow read it.
+    // returned borrow read it. A lambda can not return a borrow, so it is a compile error once the type is known.
     C.vm_reset(vm);
-    try zt.eq(C.Success, C.vm_validate(vm, "local_a := 123\nborrow_a := &local_a\nstack_fn := fn() => borrow_a\n"));
+    try zt.eq(C.ErrorCompile, C.vm_validate(vm, "local_a := 123\nborrow_a := &local_a\nstack_fn := fn() => borrow_a\n"));
+    try zt.expect(C.vm_compile_error(vm, &err));
+    try zt.expect(std.mem.startsWith(u8, C.from_bytes(err.msg), "A lambda can not return a borrow"));
 }
 
 test "Error summaries are empty when there is no error." {

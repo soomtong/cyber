@@ -34,8 +34,9 @@
   span판이 열린 `!int`로 남은 이유), 닫힌 함수 안의 `scope` 블록(`s.join()!`가 열린 결과), 식 람다의 집합 추론, `Box[A!%T]`
   추론, 네이티브 `#[bind]` 함수의 이름 미검증. 기존 버그: `type.of(if ...)`가 관리 payload를 샌다.
 - [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").
+- [x] F-239(2026-12-01): 람다와 함수 타입은 빌림 · 빌림 컨테이너를 반환할 수 없다(A안, 사용자 결정). 람다 본문 검사가 없었고
+  함수 값 호출 결과가 인자에 묶이지 않았다. `scope`를 람다 · 함수 타입으로 넓히는 B안은 쓰임이 생기면 다시 본다.
 - [ ] 0.5.2 리뷰에서 보았으나 고치지 않은 것(`docs/releases/0.5.2.md` 끝 문단). 우선순위 높은 것부터:
-  - 람다가 지역의 빌림을 반환하는 것(`fn(n int) -> &int: return &n`)을 검사하지 않는다. 해제된 메모리 읽기, 건전성 구멍.
   - 전역 구조체의 `G.inc()` · `bump(&&G)`가 'Cannot acquire exclusive borrow. Consider wrapping type in `Ex`.'(상수 오류 문구가
     `global`을 권하는데 필드 대입 · 슬라이스 `append`에만 맞는다).
   - `^T` 캡처의 `acc.*.add(x)`('Expected parent local.'), `p &&int`의 `p.*` 읽기와 `s &&[&]int`의 `s[1..]`.

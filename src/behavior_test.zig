@@ -525,6 +525,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/scope_return_option_error.cy");
     run.case("memory/scope_return_result_error.cy");
     run.case("memory/scope_return_container_error.cy");
+    run.case("memory/lambda_return_borrow_error.cy");
+    run.case("memory/lambda_return_borrow_infer_error.cy");
+    run.case("memory/lambda_return_borrow_container_error.cy");
+    run.case("memory/func_type_return_borrow_error.cy");
     run.case("memory/scope_assign_shorter_span_lifetime_error.cy");
     run.case("memory/scope_assign_shorter_borrow_lifetime_error.cy");
     run.case("memory/sink_use_rec_after_error.cy");

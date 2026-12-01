@@ -1399,7 +1399,7 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                         // NOTE: This implicit conversion is only possible if the function doesn't have a `&|T` parameter.
                         //       Multiple `&T` are allowed because they are guaranteed to not outlive the receiver `&|T`.
                         // TODO: Check that no other parameter accepts `&|T`.
-                        // &>T -> &T
+                        // &&T -> &T
                         if (rec_t.kind() == .ex_borrow) {
                             const borrow = rec_t.cast(.ex_borrow);
                             if (borrow.child_t == target_child_t) {
@@ -1413,7 +1413,7 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                 } else if (target_t.kind() == .ex_borrow) {
                     const target_child_t = target_t.cast(.ex_borrow).child_t;
                     if (arg.data.receiver.type == target_child_t) {
-                        // T -> &>T
+                        // T -> &&T
                         try sema_borrow.checkExBorrowConst(c, arg.data.receiver, node);
                         const rec = try sema_move.semaManage(c, arg.data.receiver, node);
                         return sema_borrow.sema_ex_borrow2(c, rec, target_t, node);
@@ -1423,7 +1423,7 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
 
                         if (pointer.child_t == target_child_t) {
                             if (!pointer.ref) {
-                                // *T -> &>T
+                                // *T -> &&T
                                 try sema_borrow.checkExclusiveReceiver(c, arg.data.receiver.ir, node);
                                 var new_rec = try sema_move.semaManage(c, arg.data.receiver, node);
                                 new_rec.type = target_t;
@@ -2087,8 +2087,8 @@ pub fn reportCallFuncMismatch2(c: *cy.Chunk, pre_args: []const Argument, end_arg
     return reportCallFuncMismatch3(c, pre_args, end_args, func.name(), func.sig, func, match_err, node);
 }
 
-/// A method that changes its receiver in place (`&>T`) called on a `^T`: name the `.*` form.
-/// `^T` does not turn into `&>T` on its own, since other references may share the value.
+/// A method that changes its receiver in place (`&&T`) called on a `^T`: name the `.*` form.
+/// `^T` does not turn into `&&T` on its own, since other references may share the value.
 fn refReceiverHint(c: *cy.Chunk, param_t: *cy.Type, arg_t: *cy.Type, rec_n: *ast.Node, func_name: []const u8, buf: []u8) []const u8 {
     if (param_t.kind() != .ex_borrow or arg_t.kind() != .pointer) return "";
     const pointer = arg_t.cast(.pointer);

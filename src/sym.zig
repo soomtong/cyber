@@ -1618,12 +1618,20 @@ pub fn writeSymName(s: *cy.Sema, w: *std.Io.Writer, sym: *cy.Sym, config: SymFor
         } else if (template == s.borrow_tmpl) {
             try w.writeAll("&");
             const child_t = variant.params[0].asPtr(*cy.Type);
+            // `&(&int)` is not written `&&int`, the exclusive borrow.
+            const group = child_t.kind() == .borrow or child_t.kind() == .ex_borrow;
+            if (group) try w.writeByte('(');
             try writeSymName(s, w, &child_t.sym().head, config);
+            if (group) try w.writeByte(')');
             return;
         } else if (template == s.ex_borrow_tmpl) {
-            try w.writeAll("&>");
+            try w.writeAll("&&");
             const child_t = variant.params[0].asPtr(*cy.Type);
+            // `&(&int)` is not written `&&int`, the exclusive borrow.
+            const group = child_t.kind() == .borrow or child_t.kind() == .ex_borrow;
+            if (group) try w.writeByte('(');
             try writeSymName(s, w, &child_t.sym().head, config);
+            if (group) try w.writeByte(')');
             return;
         } else if (template == s.ref_tmpl) {
             try w.writeAll("^");

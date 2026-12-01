@@ -38,3 +38,7 @@
   복사할 수 없는 값(`NoCopy`)은 'The method takes the receiver `R` by value, and it can not be copied out of the borrow.
   Declare the receiver as `&R`.'
 
+## 오류 문구의 배타 빌림 표기
+
+- 오류 문구와 타입 이름에서 배타 빌림을 소스와 같이 `&&T`로 쓴다(전에는 `&>T`). 빌림의 빌림은 `&(&int)`로 괄호를 친다.
+

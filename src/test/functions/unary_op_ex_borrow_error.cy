@@ -10,7 +10,7 @@ b := &x
 print(!b)
 
 --cytest: error
---CompileError: Expected argument `&>Ix`, found `&Ix`, when calling `fn !(&>Ix) -> bool`.
+--CompileError: Expected argument `&&Ix`, found `&Ix`, when calling `fn !(&&Ix) -> bool`.
 --
 --@MainPath():10:8:
 --print(!b)

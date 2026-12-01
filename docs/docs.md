@@ -1967,9 +1967,9 @@ fn (&Counter) rename(name str):
 
 fn (&Counter) add_one():
     self.add(1)
-    --> error: Expected argument `&>Counter`, found `&Counter`, when calling `fn add(&>Counter, int) -> void`.
+    --> error: Expected argument `&&Counter`, found `&Counter`, when calling `fn add(&&Counter, int) -> void`.
 ```
-The first is 'Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.' and the second is 'Cannot replace a managed value through a shared borrow. Declare the borrow as `&&T`.' In the third message, `&>Counter` is the exclusive borrow `&&Counter`.
+The first is 'Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.' and the second is 'Cannot replace a managed value through a shared borrow. Declare the borrow as `&&T`.'
 
 A call of a `&&T` method needs exclusive access to the value. No other borrow of the value can be in use:
 ```cy

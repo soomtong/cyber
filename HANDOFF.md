@@ -1,10 +1,17 @@
-# HANDOFF (2026-12-01): 0.5.6 릴리스 (0.5.2 리뷰 잔여 버그 F-239 ~ F-246)
+# HANDOFF (2026-12-02): error set 남은 항목 정리 (0.5.6 뒤, 미릴리스)
 
 지난 작업의 연대기(2026-11-18 ~ 29, 0.4.15 ~ 0.5.1의 목표 · 완료 목록 · 당시 남은 것)는 `docs/history/handoff-archive-2026-11.md`.
 릴리스별 내용은 `docs/releases/<버전>.md`, 결정은 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-249까지).
 
 ## 현재 상태
 
+- 2026-12-02: `project_error_sets.md`의 남은 것을 사용자 결정(모두 권고안)으로 정리했다. 괄호 `if` 합류, 함수 타입 · trait 반환
+  집합 공변(파라미터 · 컨테이너 안은 불공변, `os.File.read` · `write`가 `os.Error!int`), 식 람다가 본문의 집합을 그대로 반환,
+  `scope` 블록 집합 추론(`E!void` fiber 허용, `s`가 빠져나가면 열린 `error`), 타입 인자 안 `E!%T` 추론(파서 `in_type_args`,
+  tree-sitter 문법도), `#[bind]` 직접 호출의 이름 런타임 검사(opcode `chk_err_set`, `cl_future_complete_error`도 집합 검사).
+  F-249(지역 `^T` → `^Dyn` 이중 해제)를 변성 테스트 중 발견해 고쳤다. 세 항목은 worktree 에이전트가 구현해 병합했다.
+  `unreleased.md`에 절 여섯, `docs.md`에 "Variance of error sets." 절. tars-agent `docs/TODO.md` 59행에 덧붙였고 커밋하지 않았다.
+  cyber.nvim tree-sitter sync는 아직이다(`exts/tree-sitter` 문법이 바뀜).
 - 브랜치 `master`, origin/master보다 앞(push 안 함). `Map` · `HashMap`의 `==` 항목 비교(깨지는 변경)도 `unreleased.md`에 있다.
   tars-agent는 안내 두 판 58행 · `docs/TODO.md`를 고쳤고 커밋하지 않았다. `unreleased.md`에 F-247(백틱 메서드 호출 panic) · F-248
   (`type.of`가 식을 실행하고 관리 값을 샘, 이제 `if false` 블록 안에서 검사만, 그 안의 `move`는 오류) 두 절. 검증 rc=0.
@@ -37,9 +44,11 @@
 
 - [ ] effect 시스템 R 채널(서비스 요구와 Layer 공급, effect.ts의 `R`): 지금은 서비스 trait + `Env` struct 관용구(A안)로 된다.
   암시적 context 파라미터(B안)는 error set의 합 · 다형성 규칙을 다시 쓰는 방향. 설계 문서 없음(대화에서 A · B · C · D안 비교).
-- [ ] error set 남은 것(`project_error_sets.md`): 괄호로 감싼 안쪽 `if`의 합류, 함수 타입 · trait의 부분집합 변성(`os.File.read`
-  span판이 열린 `!int`로 남은 이유), 닫힌 함수 안의 `scope` 블록(`s.join()!`가 열린 결과), 식 람다의 집합 추론, `Box[A!%T]`
-  추론, 네이티브 `#[bind]` 함수의 이름 미검증. `type.of(if ...)` 누수는 F-248로 고쳤다(2026-12-01, `4a40209f`).
+- [x] error set 남은 것(2026-12-02, 위 "현재 상태" 첫 항목): 모두 처리. 남은 한계: `#[bind]` 함수 값 · trait 경로 · 결과를 버리는
+  호출은 이름 미검사, 바깥 `scope`를 안쪽 `scope` · `try` 안에서 떠나는 탈출은 열린 `error`, `Scope.start(&&s, ...)` 정적 호출은
+  보수적으로 열린 결과, 본문에 `!`가 있는 식 람다는 열린 `!U`(`!`들의 집합 합은 추론 안 함), 파라미터 반공변은 열지 않음,
+  `io.StrReader.read`는 열린 `!int`(`EndOfFile`뿐이지만 io 집합이 없음), tree-sitter는 중첩 제네릭 안 `A!%T`를 식으로 읽음.
+- [ ] cyber.nvim: `exts/tree-sitter` 문법(타입 자리의 `E!%T`)을 `task sync -- ~/Repository/cyberscript`로 가져온다(push는 지시 때).
 - [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").
 - [x] F-239(2026-12-01): 람다와 함수 타입은 빌림 · 빌림 컨테이너를 반환할 수 없다(A안, 사용자 결정). 람다 본문 검사가 없었고
   함수 값 호출 결과가 인자에 묶이지 않았다. `scope`를 람다 · 함수 타입으로 넓히는 B안은 쓰임이 생기면 다시 본다.
@@ -118,6 +127,8 @@
   15단계는 REPL에 줄을 파이프로, 16단계는 스크립트 stdin 파이프 검사(옛 기록의 "14단계" · "15단계 검증"은 그때의 단계 수).
   `run_in_background`로 돌리고 완료 알림 뒤 `rc=`를 확인하고 커밋한다(`tail`만 보지 않는다). 도는 동안 `src/`를 고치지 않는다
   (고쳤으면 죽이고 다시). 다른 작업을 이어 가려면 git worktree에서 돌리고 끝나면 `git worktree remove`.
+- worktree 에이전트를 병렬로 띄울 때 Debug CLI 경로를 에이전트마다 다르게 준다(`<scratchpad>/dbg`를 같이 써서 내 빌드가 덮인 적 있음,
+  2026-12-01). 에이전트에게는 공유 문서(`unreleased.md` · 결정 문서 · `docs.md`)를 고치지 말고 문단을 보고하게 하면 병합이 깨끗하다.
 - 커밋은 의미 있는 diff면 묻지 않고 한다. push · 태그 · 릴리스는 사용자 지시 때만. `gh`는 `-R soomtong/cyber`.
 - 사용자에게 보이는 변경은 같은 커밋에서 `unreleased.md`에, 언어 규칙이면 `docs/docs.md`에도. 설계 결정은 `docs/decisions/`,
   발견 이슈는 findings register에. 문서는 한국어, `**` 금지. 전체 `zig fmt` 금지(바꾼 줄만).

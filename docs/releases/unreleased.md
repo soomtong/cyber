@@ -91,3 +91,6 @@ tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Futu
   the option in a local first (`o := f()`, then `o?.x`).' 지역 옵션의 `o?.name_ref()`는 전처럼 그 지역을 빌린다.
 - 컴파일러 segfault 수정: 이미 쓰인 이름으로 error set을 선언하면(`type E error:`를 두 번, 같은 이름의 struct · 함수 뒤) 오류를
   보고한 뒤 정리 단계에서 집합을 두 번 해제했다(F-251). LSP는 입력하는 동안 이 경로를 탄다.
+- 회귀 수정: 비교 연산자를 `&Self`로 받는 trait(``type Less trait: fn `<`(o &Self) -> bool``)가 있으면 쓰지 않아도 프로그램이
+  'Maximum resolve depth reached.'로 컴파일되지 않았다(F-252). 복사할 수 없는 타입의 비교 연산자 검사가 trait 메서드에서 trait를
+  다시 해석했다. trait 메서드는 구현하는 타입에서 검사한다.

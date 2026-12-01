@@ -602,6 +602,9 @@ fn checkFreeOperatorFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
 /// By value, `a < b` would move `a` and `b` away, and `sort()` could not compare the elements that it borrows.
 fn checkCompareMethod(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
     if (sig.params_len != 2) return;
+    // A trait method is checked where a type implements it. Its `Self` is the trait, and resolving the trait again
+    // from its own method would not end.
+    if (func.type == .trait) return;
     const name = func.name();
     for (compare_ops) |op| {
         if (std.mem.eql(u8, name, op)) break;

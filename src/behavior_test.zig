@@ -1250,6 +1250,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_compare_typo_error.cy");
     run.case("types/error_set_duplicate_error.cy");
     run.case("types/error_set_redeclare_error.cy");
+    run.case("types/trait_compare_op.cy");
     run.case("types/error_set_empty_error.cy");
     run.case("types/error_set_fn_type_error.cy");
     run.case("types/error_set_fn_param_error.cy");

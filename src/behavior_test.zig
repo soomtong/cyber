@@ -339,6 +339,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/move_loop.cy");
     run.case("memory/move_loop_continue_error.cy");
     run.case("memory/option_chain_move_error.cy");
+    run.case("memory/option_chain_borrow_temp_error.cy");
     run.case("memory/move_loop_breaks.cy");
     run.case("memory/move_loop_after_error.cy");
     run.case("memory/move_while_cond_error.cy");
@@ -1248,6 +1249,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_compare_left_error.cy");
     run.case("types/error_set_compare_typo_error.cy");
     run.case("types/error_set_duplicate_error.cy");
+    run.case("types/error_set_redeclare_error.cy");
     run.case("types/error_set_empty_error.cy");
     run.case("types/error_set_fn_type_error.cy");
     run.case("types/error_set_fn_param_error.cy");

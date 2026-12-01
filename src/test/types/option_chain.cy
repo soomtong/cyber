@@ -103,4 +103,15 @@ if mul3(2)?.checked_add(1) |seven|:
 else:
     test.fail()
 
+-- A member that borrows from a local option borrows from that local.
+type Named:
+    name str
+
+fn (scope &Named) name_ref() -> scope &str:
+    return &self.name
+
+var named ?Named = Named{name='ab'}
+nr := named?.name_ref()
+test.eq('ab', nr.?.*)
+
 --cytest: pass

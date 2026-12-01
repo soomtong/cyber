@@ -81,3 +81,13 @@ can return any `error`: the block uses `s` other than in `s.start(...)` and `s.a
 which is not in `mod.Error`.' 전에는 그 이름이 `else` 없는 `switch`의 어느 case에도 맞지 않고 조용히 지나갔다. 성공 경로에는
 tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Future[E!U]`에 집합 밖 이름을 주면 `false`를 돌려준다.
 함수 값이나 trait를 거친 호출은 검사하지 않는다. 표준 모듈에는 닫힌 집합을 돌려주는 bind 함수가 없어 영향이 없다.
+
+## 0.5.1 이후 변경의 코드 리뷰에서 나온 수정 (2026-12-02)
+
+`0.5.1..0.5.6` 뒤 master까지의 변경을 리뷰(`/code-review xhigh`)해 찾은 결함을 고쳤다.
+
+- 컴파일러 panic 수정: 소유한 옵션에 건 `?.`의 결과가 그 옵션을 빌리면(`mk()?.name_ref()`, `scope &str`를 돌려주는 메서드)
+  컴파일러가 'index out of bounds'로 죽었다(F-250). 이제 오류다: 'The result of `?.` can not borrow from a temporary option. Keep
+  the option in a local first (`o := f()`, then `o?.x`).' 지역 옵션의 `o?.name_ref()`는 전처럼 그 지역을 빌린다.
+- 컴파일러 segfault 수정: 이미 쓰인 이름으로 error set을 선언하면(`type E error:`를 두 번, 같은 이름의 struct · 함수 뒤) 오류를
+  보고한 뒤 정리 단계에서 집합을 두 번 해제했다(F-251). LSP는 입력하는 동안 이 경로를 탄다.

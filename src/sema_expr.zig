@@ -2061,6 +2061,8 @@ fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprR
     var owner: ?sema.LocalId = null;
 
     const outer = try sema_local.pushBlock(c, node);
+    // Locals from here on (the held option) end with the chain.
+    const chain_var_start = c.varStack.items.len;
     {
         var frame: cy.chunk.OptChainFrame = undefined;
         if (opt.owned) {
@@ -2094,6 +2096,13 @@ fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprR
             if (body.type.id() == bt.Void) {
                 try sema_local.sema_discard(c, body, chain.body);
             } else {
+                if (body.type.info.borrow_only) {
+                    if (sema_borrow.borrowOwner(c, body)) |body_owner| {
+                        if (body_owner >= chain_var_start) {
+                            return c.reportError("The result of `?.` can not borrow from a temporary option. Keep the option in a local first (`o := f()`, then `o?.x`).", node);
+                        }
+                    }
+                }
                 owner = try sema_borrow.joinBranchOwner(c, null, body);
                 body = try sema_move.semaOwn(c, body, chain.body);
                 if (body.type.kind() == .option) {

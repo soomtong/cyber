@@ -356,11 +356,14 @@ pub fn reserve_error_set(c: *cy.Chunk, decl: *ast.EnumDecl) !*cy.sym.TypeSym {
     std.mem.sort(u32, names.items, {}, std.sort.asc(u32));
 
     const set = try c.alloc.create(cy.types.ErrorSet);
-    errdefer c.alloc.destroy(set);
+    // The type owns the set once it is created, and `Type.destroy` frees it.
+    var owned_by_type = false;
+    errdefer if (!owned_by_type) c.alloc.destroy(set);
     set.* = .{ .names = try c.alloc.dupe(u32, names.items), .named = true };
-    errdefer c.alloc.free(set.names);
+    errdefer if (!owned_by_type) c.alloc.free(set.names);
 
     const new_t = try c.sema.createType(.raw, .{ .bits = 64, .distinct = true, .err_set = set });
+    owned_by_type = true;
     const sym = try c.reserveTypeSym(@ptrCast(c.sym), name, new_t, @ptrCast(decl));
     try cy.sema.registerErrorSet(c.sema, new_t);
     return sym;

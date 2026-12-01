@@ -287,6 +287,8 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-247 | 연산자 메서드를 백틱 이름으로 부르는 ``a.`<`(b)``가 'Expected name. .raw_string_lit' panic | `ast.Node.nameOrNull`에 `raw_string_lit` 갈래가 없음(`declName`에는 있음) | 0.5.3 예제 작업(`project_slice_eq.md`) | 낮음 | 2026-12-01 수정. 테스트 `types/op_method_borrow.cy` |
 | F-248 | `type.of(if ...)`가 갈래를 실행하고 결과의 관리 값을 샘, `type.of`의 `and` · 템플릿 · 호출도 실행됨 | `type.of`가 `semaExpr`의 IR 문장(숨은 지역 · 갈래)을 현재 블록에 그대로 두고 결과를 버림 | 0.5.5 error set 작업(`project_error_sets.md`) | 중간(누수 · 부수 효과) | 2026-12-01 수정. 식을 `if false` 블록 안에서 검사하고 버림, 그 안의 `move`는 오류(`Block.type_of`). 테스트 `meta/type_of_no_eval.cy` · `meta/type_of_move_error.cy` |
 | F-249 | 지역 `^T`를 `var d ^Dyn[Trait] = r`(목록 원소도)로 넣으면 블록 끝에서 'double free' · 'retaining dangling pointer' panic | `sema_lit.semaFitTarget`의 `.ref_trait`가 `semaOwn` 없이 지역의 참조를 `trait` IR로 감쌈(참조 수가 늘지 않음) | 0.5.6 뒤 error set 변성 작업(`project_error_sets.md` "변성") | 높음(메모리 안전) | 2026-12-01 수정. 감싸기 전에 `semaOwn`. 테스트 `types/dyn_ref_local.cy` |
+| F-250 | 소유한 옵션의 `?.` 결과가 그 옵션을 빌리면(`mk()?.name_ref()`) 컴파일러가 'index out of bounds' panic | `sema_expr.semaOptChain`이 결과의 주인을 체인 블록과 함께 사라지는 숨은 지역 `_chain_opt`로 둠 | 0.5.6 뒤 리뷰 | 중간(컴파일러 panic) | 2026-12-02 수정. 체인 블록의 지역을 빌린 결과는 오류. 테스트 `memory/option_chain_borrow_temp_error.cy` · `types/option_chain.cy` |
+| F-251 | 이미 쓰인 이름의 error set 선언(`type E error:` 두 번) 뒤 정리 단계에서 segfault | `sema_type.reserve_error_set` · `sema.unionErrorSets`의 `errdefer`가 집합을 타입에 넘긴 뒤에도 해제 | 0.5.6 뒤 리뷰 | 중간(이중 해제) | 2026-12-02 수정. 타입이 소유한 뒤에는 `errdefer`를 끔. 테스트 `types/error_set_redeclare_error.cy` |
 
 ## 우선순위 한 장 요약
 

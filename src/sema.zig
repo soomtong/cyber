@@ -1538,12 +1538,18 @@ pub fn unionErrorSets(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) !
     }
 
     const set = try c.alloc.create(cy.types.ErrorSet);
-    errdefer c.alloc.destroy(set);
+    // The type owns the set once it is created, and `Type.destroy` frees it.
+    var owned_by_type = false;
+    errdefer if (!owned_by_type) c.alloc.destroy(set);
     const owned_names = try c.alloc.dupe(u32, names.items);
-    errdefer c.alloc.free(owned_names);
+    errdefer if (!owned_by_type) c.alloc.free(owned_names);
     const union_name = try w.toOwnedSlice();
-    errdefer c.alloc.free(union_name);
+    errdefer if (!owned_by_type) c.alloc.free(union_name);
     const parts_slice = try owned_parts.toOwnedSlice(c.alloc);
+    errdefer if (!owned_by_type) {
+        for (parts_slice) |part| c.alloc.free(part);
+        c.alloc.free(parts_slice);
+    };
     set.* = .{
         .names = owned_names,
         .named = false,
@@ -1551,6 +1557,7 @@ pub fn unionErrorSets(c: *cy.Chunk, a: *cy.Type, b: *cy.Type, node: *ast.Node) !
         .union_name = union_name,
     };
     const new_t = try c.sema.createType(.raw, .{ .bits = 64, .distinct = true, .err_set = set });
+    owned_by_type = true;
     const parent: *cy.Sym = c.sema.result_tmpl.head.parent.?;
     _ = try c.createTypeSym(parent, union_name, new_t, node);
     try sema_type.ensure_resolved_type(c, new_t, node);

@@ -46,8 +46,8 @@
 - [x] F-244(2026-12-01): 목록 안 한 줄 본문 뒤 `,`는 언제나 본문을 끝냄(파서 `list_depth`, A안). 호출 이름 인자(`f(n: 1)`)는
   sema가 'Unsupported named args.'다(파서만 받음).
 - [x] F-245(2026-12-01): 다중 대입도 버퍼 재사용(`project_last_use.md` "다중 대입").
-- [ ] 0.5.2 리뷰에서 보았으나 고치지 않은 것(`docs/releases/0.5.2.md` 끝 문단). 우선순위 높은 것부터:
-  - `time.parse_duration`의 `h` 13자리 · `m` 11자리 넘는 소수는 끝자리가 1 ns 작을 수 있다.
+- [x] F-246(2026-12-01): `time.parse_duration` 소수를 자릿수 제한 없이 정확히.
+- [x] 0.5.2 리뷰에서 보았으나 고치지 않은 것(`docs/releases/0.5.2.md` 끝 문단): 2026-12-01에 위 F-239 ~ F-246으로 모두 고쳤다.
 - [ ] numpy 같은 배열 모듈(0.6 후보, 조사만 함): `docs/decisions/project_std_ndarray_todo.md`의 "정할 것"(용도 · 차원 · BLAS ·
   이름)을 사용자에게 먼저 묻고, 네 언어(numpy · Rust `ndarray` · Zig · Nim `Arraymancer`) 비교 문서 뒤 구현. `random`의 가중치
   선택 · 비복원 추출도 그때 다시 본다.

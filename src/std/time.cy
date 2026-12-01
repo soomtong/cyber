@@ -1666,22 +1666,20 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
         report(&sc, diag)
         return err
 
--- A unit of `parse_duration`: its nanoseconds, its whole seconds (0 below a second) and the digits of a fraction of
--- it that are above a nanosecond.
+-- A unit of `parse_duration`: its nanoseconds and its whole seconds (0 below a second).
 -type DurUnit:
-    name   str
-    nanos  int
-    secs   int
-    places int
+    name  str
+    nanos int
+    secs  int
 
 -const DurUnits = [7]DurUnit{
-    {name='h', nanos=3600000000000, secs=3600, places=13},
-    {name='m', nanos=60000000000, secs=60, places=11},
-    {name='s', nanos=1000000000, secs=1, places=9},
-    {name='ms', nanos=1000000, secs=0, places=6},
-    {name='us', nanos=1000, secs=0, places=3},
-    {name='µs', nanos=1000, secs=0, places=3},
-    {name='ns', nanos=1, secs=0, places=0},
+    {name='h', nanos=3600000000000, secs=3600},
+    {name='m', nanos=60000000000, secs=60},
+    {name='s', nanos=1000000000, secs=1},
+    {name='ms', nanos=1000000, secs=0},
+    {name='us', nanos=1000, secs=0},
+    {name='µs', nanos=1000, secs=0},
+    {name='ns', nanos=1, secs=0},
 }
 
 -fn (&&Scan) duration() -> ParseError!Duration:
@@ -1729,24 +1727,14 @@ fn parse_duration(s str, diag &&Diag) -> ParseError!Duration:
             per_sec := NsPerSec / unit.nanos
             sec += whole / per_sec
             nsec += whole % per_sec * unit.nanos
-        frac, digits := 0, 0
-        for frac_start..frac_end |i|:
-            if digits == unit.places:
-                break
-            frac = frac * 10 + int(self.src[i] - '0')
-            digits += 1
-        -- `frac * nanos / 10^digits` with the powers of ten cancelled first, so the product stays in range.
-        m, e := unit.nanos, 0
-        while m % 10 == 0:
-            m /= 10
-            e += 1
-        ns := frac * m
-        while e > digits:
-            ns *= 10
-            digits += 1
-        while digits > e:
-            ns /= 10
-            digits -= 1
+        -- The whole nanoseconds of `0.d1 d2 ... dn` of the unit, from the last digit: `f = (d * nanos + f) / 10`.
+        -- Each step keeps the floor exactly, since `(a + x) / 10` and `(a + floor(x)) / 10` have the same floor for
+        -- an integer `a`, and `f` stays below `nanos`.
+        ns := 0
+        i := frac_end
+        while i > frac_start:
+            i -= 1
+            ns = (int(self.src[i] - '0') * unit.nanos + ns) / 10
         sec += ns / NsPerSec + (nsec + ns % NsPerSec) / NsPerSec
         nsec = (nsec + ns % NsPerSec) % NsPerSec
         if sec > MaxDurSec or (sec == MaxDurSec and nsec > 0):

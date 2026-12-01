@@ -598,6 +598,11 @@ t.eq('0s', dur_str('0.5ns'))
 t.eq('3ns', dur_str('0.000000000001h'))
 t.eq('1h59m59.999999996s', dur_str('1.999999999999h'))
 t.eq('59.999999999s', dur_str('0.99999999999m'))
+-- Every digit of a fraction counts toward the whole nanoseconds, also past the 13th of `h` and the 11th of `m`:
+-- 0.00000000000089h is 3.204ns and 0.000000000099999m is 5.99994ns.
+t.eq('3ns', dur_str('0.00000000000089h'))
+t.eq('5ns', dur_str('0.000000000099999m'))
+t.eq('1.999999999s', dur_str('1.999999999999999999999999999999999999999999999999999999999999s'))
 t.eq('-1h15m', dur_str('-1.25h'))
 t.eq('87649416h', dur_str('87649416h'))
 t.eq('-87649416h', dur_str('-87649416h'))

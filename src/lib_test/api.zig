@@ -231,6 +231,90 @@ test "Bind functions." {
     , &res);
 }
 
+test "A bind function that returns an error set panics for an error outside the set." {
+    // `switch` on the set needs no `else`, so a name the host gives from outside the set would match no case.
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const S = struct {
+        /// 0: `error.A`, 1: `error.Foo`, otherwise `n * 2`.
+        fn get(t_: *C.Thread) callconv(.c) C.Ret {
+            // A value slot is 8 bytes on every target: the tag, then the payload or the error symbol.
+            const ret = C.thread_ret(t_, [2]u64);
+            const n = C.thread_int(t_);
+            switch (n) {
+                0 => ret.* = .{ 0, @intCast(C.symbol(C.thread_vm(t_), "A")) },
+                1 => ret.* = .{ 0, @intCast(C.symbol(C.thread_vm(t_), "Foo")) },
+                else => ret.* = .{ 1, @bitCast(n * 2) },
+            }
+            return C.RetOk;
+        }
+        /// 0: `error.B`, otherwise `error.Foo`.
+        fn name(t_: *C.Thread) callconv(.c) C.Ret {
+            const ret = C.thread_ret(t_, u64);
+            const n = C.thread_int(t_);
+            ret.* = @intCast(C.symbol(C.thread_vm(t_), if (n == 0) "B" else "Foo"));
+            return C.RetOk;
+        }
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "mod")) {
+                C.mod_add_func(mod, "get", C.BIND_FUNC(&get));
+                C.mod_add_func(mod, "name", C.BIND_FUNC(&name));
+                res[0].src = C.to_bytes(
+                    \\type Error error:
+                    \\    case A
+                    \\    case B
+                    \\#[bind] fn get(n int) -> Error!int
+                    \\#[bind] fn name(n int) -> Error
+                );
+                return true;
+            } else {
+                return C.default_loader(vm_, mod, uri, res);
+            }
+        }
+    };
+    C.vm_set_loader(vm, @ptrCast(&S.loader));
+
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use mod
+        \\use test
+        \\test.eq(mod.get(4)!, 8)
+        \\fn which(n int) -> str:
+        \\    _ = mod.get(n) !else |err|:
+        \\        switch err:
+        \\            case error.A: return 'A'
+        \\            case error.B: return 'B'
+        \\    return 'ok'
+        \\test.eq(which(0), 'A')
+        \\test.eq(which(3), 'ok')
+        \\test.eq(mod.name(0), error.B)
+    , &res));
+
+    try zt.eq(C.ErrorPanic, C.vm_eval(vm,
+        \\use mod
+        \\v := mod.get(1) !else 0
+        \\print(v)
+    , &res));
+    {
+        const report = C.vm_error_summary(vm);
+        defer C.vm_freeb(vm, report);
+        try zt.expect(std.mem.find(u8, report, "panic: Native function `mod.get` returned `error.Foo`, which is not in `mod.Error`.") != null);
+    }
+
+    try zt.eq(C.ErrorPanic, C.vm_eval(vm,
+        \\use mod
+        \\print(mod.name(1))
+    , &res));
+    {
+        const report = C.vm_error_summary(vm);
+        defer C.vm_freeb(vm, report);
+        try zt.expect(std.mem.find(u8, report, "panic: Native function `mod.name` returned `error.Foo`, which is not in `mod.Error`.") != null);
+    }
+}
+
 test "A host function can read its parameters before it takes the return slot." {
     // `cl_thread_str` before `cl_thread_ret` used to read from a null pointer.
     const vm = C.vm_init();

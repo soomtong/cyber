@@ -526,7 +526,8 @@ uint64_t cl_future_tag(CLFuture* future);
 bool cl_future_complete(CLVM* vm, CLFuture* future, const void* value);
 
 // Completes a pending `Future[!U]` with an error value from `cl_error`.
-// Returns false if the future is already completed, was created by `spawn`, or is not a `Future[!U]`.
+// Returns false if the future is already completed, was created by `spawn`, or is not a `Future[!U]`, and for a
+// `Future[E!U]` whose error set `E` does not have the name (a `switch` on `E` needs no `else`).
 bool cl_future_complete_error(CLVM* vm, CLFuture* future, int64_t err);
 
 // The future that the suspended eval waits for, or `NULL` when no eval is suspended. The pointer is borrowed:

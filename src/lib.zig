@@ -433,6 +433,10 @@ export fn cl_future_complete(vm: *cy.VM, future: *cy.heap.FutureValue, value: ?*
 export fn cl_future_complete_error(vm: *cy.VM, future: *cy.heap.FutureValue, err: i64) bool {
     const slot = futureSlot(vm, future) orelse return false;
     if (slot.type.kind() != .result) return false;
+    if (cy.types.resultErrSet(slot.type)) |set| {
+        // `Future[E!U]`: the compiler trusts the names of `E` (`switch` without `else`).
+        if (err < 0 or err > std.math.maxInt(u32) or !set.has(@intCast(err))) return false;
+    }
     // The result's tag 0 is the error case.
     @as(*u64, @ptrCast(@alignCast(slot.ptr))).* = 0;
     @as(*i64, @ptrCast(@alignCast(slot.ptr + 8))).* = err;

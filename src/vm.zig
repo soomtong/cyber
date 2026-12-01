@@ -1442,7 +1442,55 @@ fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) voi
     t.log_tracev("{s}", .{msg});
 }
 
+/// `chk_err_set`: whether the error `err` that the `#[bind]` function `func_bits` (a `*cy.Func`) gave is a name of
+/// the error set of its return type. Not, and the call panics: the compiler trusts the declaration (`switch`
+/// without `else`), so a name from outside the set would match no case.
+fn zCheckErrSet(t: *cy.Thread, func_bits: u64, err: u64) callconv(.c) bool {
+    const func: *cy.Func = @ptrFromInt(@as(usize, @intCast(func_bits)));
+    const ret_t = func.sig.ret;
+    const err_t = if (ret_t.kind() == .result) ret_t.cast(.result).err_t else ret_t;
+    const set = cy.types.errSetOf(err_t).?;
+    if (err <= std.math.maxInt(u32) and set.has(@intCast(err))) return true;
+    panicNativeErrSet(t, func, err, err_t);
+    return false;
+}
+
+fn panicNativeErrSet(t: *cy.Thread, func: *cy.Func, err: u64, err_t: *cy.Type) void {
+    @branchHint(.cold);
+    const s = t.c.vm.sema;
+    var buf = std.Io.Writer.Allocating.init(t.alloc);
+    defer buf.deinit();
+    writeNativeErrSetPanic(s, &buf.writer, func, err, err_t) catch {
+        // No memory for the message: `ret_panic` falls back to a static one.
+        _ = t.ret_panic("OutOfMemory");
+        return;
+    };
+    _ = t.ret_panic(buf.written());
+}
+
+fn writeNativeErrSetPanic(s: *cy.Sema, w: *std.Io.Writer, func: *cy.Func, err: u64, err_t: *cy.Type) !void {
+    try w.writeAll("Native function `");
+    // A function of another module is written with its module name (`os.read_file`), as an error set is
+    // (`sym.errSetModuleName`). A core function is global.
+    var parent: *cy.Sym = func.parent;
+    while (parent.type != .chunk) parent = parent.parent orelse break;
+    if (parent.type == .chunk and parent != s.result_tmpl.head.parent.? and
+        cy.sym.isForeignChunk(s, parent.cast(.chunk).chunk))
+    {
+        try w.print("{s}.", .{parent.name()});
+    }
+    try cy.sym.writeFuncName(s, w, func, .{});
+    if (err < s.symbols.items.len) {
+        try w.print("` returned `error.{s}`, which is not in `", .{s.symbols.items[@intCast(err)]});
+    } else {
+        try w.print("` returned the unknown symbol {}, which is not in `", .{err});
+    }
+    try cy.types.writeTypeName(s, w, err_t, null);
+    try w.writeAll("`.");
+}
+
 comptime {
+    @export(&zCheckErrSet, .{ .name = "zCheckErrSet", .linkage = .strong });
     @export(&zAwait, .{ .name = "zAwait", .linkage = .strong });
     @export(&zFiberAwaitReady, .{ .name = "zFiberAwaitReady", .linkage = .strong });
     @export(&zFiberSetOwner, .{ .name = "zFiberSetOwner", .linkage = .strong });

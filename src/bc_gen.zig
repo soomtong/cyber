@@ -1753,8 +1753,24 @@ fn gen_call(c: *Chunk, expr: *ir.Call, cstr: Cstr, node: *ast.Node) !GenValue {
         try pushCall(c, inst.base, expr.func, node);
     }
     try push_cancel_site(c, @intFromPtr(expr), call_pc);
+    if (expr.func.type == .hostFunc and inst.ret.type != .discard) {
+        try push_chk_err_set(c, inst.ret.reg, expr.func, node);
+    }
 
     return endCall(c, inst, ret_t, node);
+}
+
+/// A `#[bind]` function that returns an error set (`-> E`) or a result with one (`-> E!T`): the compiler trusts
+/// the names of the set (`switch` without `else`), which the host code may not keep to. `chk_err_set` checks the
+/// error after the call and panics for a name outside the set. A success only compares the tag.
+fn push_chk_err_set(c: *Chunk, ret: Reg, func: *cy.Func, node: *ast.Node) !void {
+    const ret_t = func.sig.ret;
+    const is_result = ret_t.kind() == .result;
+    const err_t = if (is_result) ret_t.cast(.result).err_t else ret_t;
+    if (cy.types.errSetOf(err_t) == null) return;
+    const start = c.buf.ops.items.len;
+    try c.pushFCode(.chk_err_set, &.{ ret, @intFromBool(is_result), 0, 0, 0 }, node);
+    c.buf.setOpArgU48(start + 3, @intCast(@intFromPtr(func)));
 }
 
 /// State while generating an inlined callee body. See `docs/decisions/project_bc_inline.md`.

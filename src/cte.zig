@@ -89,7 +89,11 @@ const EvalContext = struct {
 
 pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     const name = node.name.cast(.ident).name.slice();
-    const init = try cte.eval(c, node.right);
+    // `#var x i32 = 1` takes the declared type, like `var x i32 = 1`.
+    const init = if (node.typeSpec) |type_spec|
+        try cte.evalCheck(c, node.right, try cte.eval_type2(c, false, type_spec))
+    else
+        try cte.eval(c, node.right);
     try localDecl2(c, name, init.type, init.value, @ptrCast(node));
 }
 

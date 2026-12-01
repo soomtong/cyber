@@ -326,6 +326,19 @@ pub fn evalStmt(c: *cy.Chunk, ct_stmt: *ast.ComptimeStmt) !void {
         .var_decl => {
             try cte.localDecl(c, ct_stmt.child.cast(.var_decl));
         },
+        .multi_stmt => {
+            // `#a, b := 1, 2` declares `a` and then `b`, like `#a := 1` and `#b := 2`.
+            const multi = ct_stmt.child.cast(.multi_stmt);
+            if (!multi.decl) {
+                return c.reportError("A compile-time variable can not be assigned. Declare another one: `#b := ...`.", @ptrCast(ct_stmt));
+            }
+            for (multi.stmts) |stmt| {
+                try cte.localDecl(c, stmt.cast(.var_decl));
+            }
+        },
+        .assign_stmt, .op_assign_stmt => {
+            return c.reportError("A compile-time variable can not be assigned. Declare another one: `#b := ...`.", @ptrCast(ct_stmt));
+        },
         .for_range_stmt => {
             try cte.forRangeStmt(c, ct_stmt.child.cast(.for_range_stmt), forRangeInner, null);
         },

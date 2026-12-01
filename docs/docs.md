@@ -5353,6 +5353,7 @@ Compile-time variables are assigned with a leading `#`:
 ```cy
 #info := type.info(Foo)
 ```
+`#var x i32 = 1` declares the type like `var x i32 = 1`: the value must be an `i32`, and a literal takes that type. `#a, b := 1, a + 1` declares `a` and then `b`, the same as `#a := 1` and `#b := a + 1`. A compile-time variable is not assigned after its declaration: `#a = 2` and `#a, b = b, a` are the compile error 'A compile-time variable can not be assigned. Declare another one: `#b := ...`.'
 
 ## Conditional compilation.
 Code is compiled conditionally with [`#if`](#if-inline) and a condition that is known at compile-time. Only the branch that is taken is analyzed, so the other branch can use declarations that do not exist on the current target:

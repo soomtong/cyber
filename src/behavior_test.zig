@@ -768,6 +768,9 @@ fn test_meta(run: *Runner) void {
     run.case("meta/type_const.cy");
     run.case("meta/ct_if.cy");
     run.case("meta/ct_op_assign.cy");
+    run.case("meta/ct_var_decl.cy");
+    run.case("meta/ct_var_decl_type_error.cy");
+    run.case("meta/ct_var_assign_error.cy");
     run.case("meta/ct_vector_index_error.cy");
     run.case("meta/meta_eval_error.cy");
     run.case("meta/get_panic.cy"); 

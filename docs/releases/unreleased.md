@@ -42,3 +42,13 @@
 
 - 오류 문구와 타입 이름에서 배타 빌림을 소스와 같이 `&&T`로 쓴다(전에는 `&>T`). 빌림의 빌림은 `&(&int)`로 괄호를 친다.
 
+## 컴파일 타임 변수
+
+- `#var x i32 = 1`이 타입 표기를 무시하고 `int`로 선언했다(`#var y str = 1`도 오류 없이 통과). 이제 런타임 `var`처럼 표기한
+  타입으로 계산하고, 맞지 않으면 'Expected type `str`. Found `int`.', 넘치는 리터럴은 'Integer literal does not fit the target
+  type.'
+- `#a, b := 1, 2`가 'Unsupported compile-time statement. multi_stmt'였다. 이제 `#a := 1`, `#b := 2`를 차례로 선언한다(`b`의 식이
+  `a`를 읽을 수 있다).
+- 컴파일 타임 변수 대입(`#a = 2`, `#a, b = b, a`)은 계속 안 되고, 내부 노드 이름 대신 'A compile-time variable can not be
+  assigned. Declare another one: `#b := ...`.'
+

@@ -349,8 +349,10 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                     if (child_t.implementsTrait(target_t.cast(.ref_trait).generic)) {
                         try sema_type.checkDynReceivers(c, child_t, target_t.cast(.ref_trait).generic, node);
                         _ = try sema.getDeinitObjFunc(c, child_t, node);
+                        // The `Dyn` value holds its own count of the reference: a local `^T` stays alive.
+                        const owned = try sema_move.semaOwn(c, expr, node);
                         const loc = try c.ir.newExpr(.trait, target_t, node, .{
-                            .ref = expr.ir,
+                            .ref = owned.ir,
                             .impl_t = child_t,
                             .trait_t = target_t,
                             .generic_t = target_t.cast(.ref_trait).generic,
@@ -380,13 +382,13 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                 // Both are the same function union, so only the type changes.
                 const target_func = borrow.child_t.cast(.func);
                 if (target_func.opaque_) {
-                    if (expr.type.kind() == .func and expr.type.cast(.func).sig == target_func.sig) {
+                    if (expr.type.kind() == .func and cy.sema_err.sigFits(expr.type.cast(.func).sig, target_func.sig)) {
                         const res = try sema_borrow.semaBorrow(c, expr, node);
                         return try sema_expr.semaBitcast(c, res, target_t, node);
                     }
                     if (expr.type.kind() == .borrow) {
                         const child_t = expr.type.cast(.borrow).child_t;
-                        if (child_t.kind() == .func and child_t.cast(.func).sig == target_func.sig) {
+                        if (child_t.kind() == .func and cy.sema_err.sigFits(child_t.cast(.func).sig, target_func.sig)) {
                             return try sema_expr.semaBitcast(c, expr, target_t, node);
                         }
                     }
@@ -414,13 +416,29 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
             if (expr.type.id() == c.sema.ptr_void_t.id()) {
                 return try sema_expr.semaBitcast(c, expr, target_t, node);
             }
+            // A smaller error set of the return type (`sema_err.sigFits`): the same pointer.
+            if (expr.type.kind() == .func_ptr and cy.sema_err.sigFits(expr.type.cast(.func_ptr).sig, target_t.cast(.func_ptr).sig)) {
+                return try sema_expr.semaBitcast(c, expr, target_t, node);
+            }
         },
         .func => {
-            if (expr.type.kind() == .func_ptr and expr.type.cast(.func_ptr).sig == target_t.cast(.func).sig) {
+            const target_sig = target_t.cast(.func).sig;
+            if (expr.type.kind() == .func_ptr and cy.sema_err.sigFits(expr.type.cast(.func_ptr).sig, target_sig)) {
+                var ptr = expr;
+                if (expr.type.cast(.func_ptr).sig != target_sig) {
+                    ptr = try sema_expr.semaBitcast(c, expr, try sema.getFuncPtrType(c, target_sig), node);
+                }
                 const loc = try c.ir.newExpr(.func, target_t, node, .{
-                    .expr = expr.ir,
+                    .expr = ptr.ir,
                 });
                 return sema.ExprResult.initOwned(loc);
+            }
+            // A closure of the same kind with a smaller error set of the return type: the same function union.
+            if (expr.type.kind() == .func and expr.type.cast(.func).opaque_ == target_t.cast(.func).opaque_ and
+                cy.sema_err.sigFits(expr.type.cast(.func).sig, target_sig)) {
+                const owned = try sema_move.semaOwn(c, expr, node);
+                const res = try sema_expr.sema_bitcast_nocheck(c, owned, target_t, node);
+                return sema.ExprResult.initOwned(res.ir);
             }
         },
         .pointer => {

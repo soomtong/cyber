@@ -2,18 +2,16 @@ type FsError error:
     case NotFound
     case PermissionDenied
 
-type ParseError error:
-    case Syntax
-
-fn read(path str) -> FsError!str:
+fn read(path str) -> !str:
     return path
 
-var f fn(str) -> !str = read
+-- An open `!T` does not stand for a closed set.
+var f fn(str) -> FsError!str = read
 
 --cytest: error
---CompileError: Expected type `fn(str) -> !str`, got `fn(str) -> FsError!str`.
+--CompileError: Expected type `fn(str) -> FsError!str`, got `fn(str) -> !str`.
 --
---@MainPath():11:25:
---var f fn(str) -> !str = read
---                        ^~~~
+--@MainPath():9:32:
+--var f fn(str) -> FsError!str = read
+--                               ^~~~
 --

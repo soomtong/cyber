@@ -267,7 +267,11 @@ pub fn sema_func_sym(c: *cy.Chunk, func: *cy.Func, prefer_ct_sym: bool, opt_targ
     var loc = try c.ir.newExpr(.func_ptr, ptr_t, node, .{ .func = func });
     var res = sema.ExprResult.initCustom(loc, .func, ptr_t, .{ .func = func });
     if (opt_target) |target_t| {
-        if (target_t.kind() == .func and func.sig == target_t.cast(.func).sig) {
+        if (target_t.kind() == .func and cy.sema_err.sigFits(func.sig, target_t.cast(.func).sig)) {
+            if (func.sig != target_t.cast(.func).sig) {
+                // A smaller error set of the return type: the same function under the target's signature.
+                loc.type = try cy.sema.getFuncPtrType(c, target_t.cast(.func).sig);
+            }
             loc = try c.ir.newExpr(.func, target_t, node, .{
                 .expr = res.ir,
             });

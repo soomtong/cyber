@@ -286,6 +286,7 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-246 | `time.parse_duration`의 `h` 13자리 · `m` 11자리를 넘는 소수가 끝자리 1 ns 작음(`'0.00000000000089h'`가 2 ns, 정확히는 3.204 ns) | 단위마다 정한 자릿수(`places`)까지만 읽고 버림 | 0.5.2 리뷰 | 낮음 | 2026-12-01 수정. 끝자리부터 `f = (d * nanos + f) / 10`으로 접어 정확한 바닥값. 테스트 `modules/time.cy`, 정확한 분수와 3002개 비교 0개 다름, time 차분 15000 `0 differ` |
 | F-247 | 연산자 메서드를 백틱 이름으로 부르는 ``a.`<`(b)``가 'Expected name. .raw_string_lit' panic | `ast.Node.nameOrNull`에 `raw_string_lit` 갈래가 없음(`declName`에는 있음) | 0.5.3 예제 작업(`project_slice_eq.md`) | 낮음 | 2026-12-01 수정. 테스트 `types/op_method_borrow.cy` |
 | F-248 | `type.of(if ...)`가 갈래를 실행하고 결과의 관리 값을 샘, `type.of`의 `and` · 템플릿 · 호출도 실행됨 | `type.of`가 `semaExpr`의 IR 문장(숨은 지역 · 갈래)을 현재 블록에 그대로 두고 결과를 버림 | 0.5.5 error set 작업(`project_error_sets.md`) | 중간(누수 · 부수 효과) | 2026-12-01 수정. 식을 `if false` 블록 안에서 검사하고 버림, 그 안의 `move`는 오류(`Block.type_of`). 테스트 `meta/type_of_no_eval.cy` · `meta/type_of_move_error.cy` |
+| F-249 | 지역 `^T`를 `var d ^Dyn[Trait] = r`(목록 원소도)로 넣으면 블록 끝에서 'double free' · 'retaining dangling pointer' panic | `sema_lit.semaFitTarget`의 `.ref_trait`가 `semaOwn` 없이 지역의 참조를 `trait` IR로 감쌈(참조 수가 늘지 않음) | 0.5.6 뒤 error set 변성 작업(`project_error_sets.md` "변성") | 높음(메모리 안전) | 2026-12-01 수정. 감싸기 전에 `semaOwn`. 테스트 `types/dyn_ref_local.cy` |
 
 ## 우선순위 한 장 요약
 

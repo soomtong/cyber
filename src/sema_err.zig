@@ -121,6 +121,31 @@ pub fn errTypeFits(from: *cy.Type, to: *cy.Type) bool {
     return from_set.isSubsetOf(to_set);
 }
 
+/// Whether a function of the signature `from` can stand for a function of the signature `to`: the same
+/// parameters, and a return type that is the same or that converts without a change of the value. Only the error
+/// set of the return type can differ (`A!T` for `(A || B)!T` or `!T`, `A` for `error`): the return position is
+/// covariant. Parameters are invariant, and so are the error sets inside other types (`[]A!T`).
+pub fn sigFits(from: *const cy.sema.FuncSig, to: *const cy.sema.FuncSig) bool {
+    if (from == to) return true;
+    if (from.params_len != to.params_len or from.extern_ != to.extern_ or from.scope_param_idx != to.scope_param_idx) {
+        return false;
+    }
+    for (from.params(), to.params()) |a, b| {
+        if (@as(u64, @bitCast(a)) != @as(u64, @bitCast(b))) return false;
+    }
+    return retFits(from.ret, to.ret);
+}
+
+/// The return type `from` stands for `to` (`sigFits`).
+pub fn retFits(from: *cy.Type, to: *cy.Type) bool {
+    if (from == to) return true;
+    if (isErrorValueType(from) and isErrorValueType(to)) return errTypeFits(from, to);
+    if (from.kind() != .result or to.kind() != .result) return false;
+    const from_res = from.cast(.result);
+    const to_res = to.cast(.result);
+    return from_res.child_t == to_res.child_t and errTypeFits(from_res.err_t, to_res.err_t);
+}
+
 /// Reports a value of the error type `from` where the error type `to` is expected and does not fit. `expr_t` and
 /// `target_t` are the types of the expression and of the place (an error type or a result type).
 pub fn reportErrTypeMismatch(c: *cy.Chunk, from: *cy.Type, to: *cy.Type, expr_t: *cy.Type, target_t: *cy.Type, node: *ast.Node) anyerror {

@@ -12,7 +12,8 @@ type Disk:
     with Source
     n int
 
-fn (&Disk) fetch(path str) -> !str:
+-- A larger set than the trait's does not implement it.
+fn (&Disk) fetch(path str) -> (FsError || ParseError)!str:
     return path
 
 --cytest: error

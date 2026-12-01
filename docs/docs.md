@@ -4324,7 +4324,7 @@ Since the set is closed, a comparison with a name that `os` does not return (`er
 
 `os.last_os_error()` gives the code of the last failed OS call (`errno`, or `GetLastError` on Windows). `os.from_errno(code)` and `os.from_win32_error(code)` convert a code to its name, for example after a call through the C FFI. A code without a name, or one outside the range of the C type (`int`, `DWORD`), is `error.Unknown`. They return an `os.Error` value, as `os.last_error()` does, so a function that returns `os.Error!T` can return it as it is.
 
-`File.read(buf [&]byte)` and `File.write(buf [&]byte)` implement `io.Reader` and `io.Writer`, whose results are the open `!int`, so they return `!int` too. The other `File` methods return `os.Error!T`.
+`File.read(buf [&]byte)` and `File.write(buf [&]byte)` implement `io.Reader` and `io.Writer`, whose results are the open `!int`. They return `os.Error!int` like the other `File` methods, which stands for `!int` ([variance](#variance-of-error-sets)).
 
 ## Results.
 A result value forces the call site to unwrap it in order to use the payload.
@@ -4372,7 +4372,25 @@ A closed result converts implicitly to a result with a larger set or to the open
 
 A value of `error` or of an error set is always the error case of a result, also when the payload type is an error set: in `fn f() -> ParseError!FsError`, `return FsError.NotFound` is a compile error, and an error that `!` or `return err` passes on is never a payload. To return an error value as data, return a struct that holds it.
 
-Only the declared return type gives a function its set: the set is not inferred from the body. The type of a function value or a trait method includes the set, and it must match exactly: a `fn(str) -> FsError!str` is not a `fn(str) -> !str`. An expression lambda without a declared return type returns an open `!U`, also when its body is a closed result. For a parameter of a closed function type (`f fn(int) -> A!%U`), declare the lambda's return type: `fn(x int) -> A!int => g(x)`.
+Only the declared return type gives a function its set: the set is not inferred from the body. An expression lambda without a declared return type returns the type of its body, a closed result too: `fn(s str) => int.parse(s)` is a `fn(str) -> ParseIntError!int`. A `!` in the body of such a lambda makes it return an open `!U`.
+
+#### Variance of error sets.
+The type of a function value or a trait method includes the set. Where one function stands for another, the error sets follow these rules:
+
+* The return type is covariant: a function that returns a smaller set stands for one that returns a larger set or an open `!T`. A `fn(str) -> FsError!str` can be assigned to or passed as a `fn(str) -> LoadError!str` or a `fn(str) -> !str` (also `Func[...]` and `&OpaqueFunc[...]`), and a trait method `fn fetch(path str) -> !str` can be implemented by a method that returns `FsError!str`. Every error the function returns is still one that the caller expects. `os.File.read` returns `os.Error!int` and implements `io.Reader.read`, which returns `!int`.
+* A parameter is invariant: a parameter type `E!T` must match exactly. A covariant parameter would let a caller pass names that the function does not handle. A contravariant one (a function that takes `(A || B)!int` for a `fn(A!int) -> int`) would be sound, but it is not done: results are rarely parameters, and an exact match keeps overloads simple.
+* A set inside another type is invariant: `[]FsError!str` is not a `[]!str`, `Box[FsError!int]` is not a `Box[!int]`. A container can be written through, and a write of another name would break the set of the container.
+
+```cy
+type FsError error:
+    case NotFound
+
+fn read(path str) -> FsError!str:
+    return path
+
+var f fn(str) -> !str = read       -- The return type is covariant.
+var g fn(str) -> FsError!str = f   -- Error: an open `!str` does not stand for `FsError!str`.
+```
 
 A parameter type `E!%T` (also `?E!%T` and `(A || B)!%T`) infers `T` from the payload of a result argument, which must convert to `E!T`. Inside a type argument (`Box[E!%T]`) it is not read: infer `T` from another parameter.
 

@@ -689,10 +689,11 @@ pub const Type = extern struct {
             }
             const trait_sig = member.func.sig;
 
-            // Skip receiver. Every parameter type and the return type must match exactly.
+            // Skip receiver. Every parameter type must match exactly. The return type can have a smaller error set
+            // (`os.Error!int` for `!int`, `sema_err.retFits`).
             const trait_params = trait_sig.params()[1..];
             const func_params = func.sig.params()[1..];
-            if (trait_params.len != func_params.len or trait_sig.ret != func.sig.ret) {
+            if (trait_params.len != func_params.len or !cy.sema_err.retFits(func.sig.ret, trait_sig.ret)) {
                 next = func.next;
                 continue;
             }

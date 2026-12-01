@@ -636,6 +636,7 @@ fn test_types(run: *Runner) void {
     run.case("types/trait_ex_receiver_error.cy");
     run.case("types/trait_default_ex_receiver_error.cy");
     run.case("types/trait_value_receiver_dyn_error.cy");
+    run.case("types/dyn_ref_local.cy");
     run.case("types/trait_ref_receiver_dyn_error.cy");
     run.case("types/trait_value_receiver_default_error.cy");
     run.case("types/tuple.cy");
@@ -1246,6 +1247,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_duplicate_error.cy");
     run.case("types/error_set_empty_error.cy");
     run.case("types/error_set_fn_type_error.cy");
+    run.case("types/error_set_fn_param_error.cy");
+    run.case("types/error_set_variance.cy");
     run.case("types/error_set_int_parse_typo_error.cy");
     run.case("types/error_set_member_error.cy");
     run.case("types/error_set_main_panic.cy");

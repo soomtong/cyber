@@ -30,3 +30,25 @@
 `else (if (c) a else b)`와 `else if (d) (if (c) a else b)`처럼 괄호로 감싼 안쪽 `if` 식이 `else if`와 같이 첫 갈래의 타입에
 합류한다. 전에는 괄호 때문에 합류하지 않아, 첫 갈래가 `A!str`이고 안쪽 갈래가 리터럴이나 다른 집합이면 'Expected `B!str`, got
 `A!str`.' 같은 오류였다.
+
+## 함수 타입 · trait 메서드의 반환 error set은 공변이다
+
+함수 값과 trait 메서드의 반환 타입이 집합에 대해 공변이 됐다(사용자 결정, 2026-12-01). 더 작은 집합을 돌려주는 함수가 더 큰
+집합이나 열린 `!T`를 돌려주는 함수 자리에 들어간다: `fn(str) -> FsError!str` 값을 `fn(str) -> !str` · `fn(str) -> LoadError!str`
+변수 · 인자(`Func[...]`, `&OpaqueFunc[...]`도)에 넣을 수 있고, trait 메서드 `-> !int`를 `-> os.Error!int` 메서드로 구현할 수
+있다. 전에는 'Expected type `fn(str) -> !str`, got `fn(str) -> FsError!str`.'와 '`Disk` does not implement ...' 오류였다.
+파라미터 자리의 `E!T`와 다른 타입 안의 집합(`[]A!T`, `Box[A!T]`)은 지금처럼 같아야 한다(불공변). 열린 `!T`는 닫힌 집합 자리에
+들어가지 않는다.
+
+`os.File.read(buf [&]byte)` · `File.write(buf [&]byte)`가 `!int`에서 `os.Error!int`로 닫혔다(`io.Reader` · `io.Writer` 구현은 그대로).
+
+## 식 람다는 본문의 error set을 그대로 돌려준다
+
+반환 타입을 적지 않은 식 람다가 본문의 닫힌 결과를 그대로 돌려준다: `fn(s str) => int.parse(s)`의 타입이 `fn(str) -> !int`에서
+`fn(str) -> ParseIntError!int`로 바뀌었다(사용자 결정). 공변 덕분에 `map(xs, |s| int.parse(s))`처럼 `fn(T) -> !%U` 파라미터에는
+그대로 맞는다. 본문에 `!`가 있는 람다는 지금처럼 열린 `!U`를 돌려준다. `type.of`로 람다 타입 이름을 보던 코드는 출력이 바뀐다.
+
+## 지역 `^T`를 `^Dyn[Trait]`로 넣으면 이중 해제되던 것
+
+`r := ^R{...}` 뒤 `var d ^Dyn[T] = r`(또는 `[]^Dyn[T]{r}`)이 참조 수를 늘리지 않아, 블록 끝에서 'double free'나
+'retaining dangling pointer' panic이었다(F-249). `^Dyn` 값이 자기 참조 수를 갖는다. 함수 인자 · 반환 · `move`는 전에도 맞았다.

@@ -3572,14 +3572,6 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
 
         const body_t = try sema_stmt.semaReturnExprStmt(c, lambda.expr, ret_opt, lambda.expr);
         const proc = c.proc();
-        if (ret_opt == null and cy.types.resultErrSet(body_t) != null) {
-            // An inferred lambda returns an open `!U`, also for a body of a closed `E!U`: the set is not
-            // inferred. The body is checked again with the signature, which converts it.
-            const open_t = try sema.getResultType(c, body_t.cast(.result).child_t);
-            try sema_local.dropLambdaProc(c, mark);
-            ret_opt = open_t;
-            continue;
-        }
         if (!proc.infer_ret_bang and !proc.infer_ret_return) {
             if (ret_opt == null) {
                 const sig = try c.sema.ensureFuncSig(@ptrCast(params), body_t);

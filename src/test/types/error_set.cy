@@ -190,9 +190,9 @@ test.eq(f('b')!, 'text of b')
 g := fn(p str) -> FsError!str => read(p)
 test.eq(g('c')!, 'text of c')
 
--- An expression lambda infers an open `!U`.
+-- An expression lambda returns the type of its body, a closed set too.
 h := fn(s str) => parse(s)
-test.eq(type.name(type.of(h)), 'fn(str) -> !int')
+test.eq(type.name(type.of(h)), 'fn(str) -> ParseError!int')
 test.eq(h('abc')!, 3)
 
 -- Trait methods.

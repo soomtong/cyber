@@ -1234,9 +1234,9 @@ fn (&File) info() -> Error!FileInfo:
     #else:
         panic('File.info not supported on this platform')
 
---| Returns number of bytes read. If 0 is returned, then the file has reached the end. Implements `io.Reader`, so
---| its result is the open `!int` of `io.Reader.read`. The errors are those of `os.Error`.
-fn (&File) read(buf [&]byte) -> !int:
+--| Returns number of bytes read. If 0 is returned, then the file has reached the end. Implements `io.Reader`
+--| (`io.Reader.read` returns an open `!int`, and `os.Error!int` stands for it).
+fn (&File) read(buf [&]byte) -> Error!int:
     return self.read_span(buf)
 
 -fn (&File) read_span(buf [&]byte) -> Error!int:
@@ -1361,9 +1361,9 @@ fn (&File) write(val str) -> Error!int:
             return last_error()
         return written
 
---| Writes the span `buf` to the file and returns the number of bytes written. Implements `io.Writer`, so its
---| result is the open `!int` of `io.Writer.write`. The errors are those of `os.Error`.
-fn (&File) write(buf [&]byte) -> !int:
+--| Writes the span `buf` to the file and returns the number of bytes written. Implements `io.Writer`
+--| (`io.Writer.write` returns an open `!int`, and `os.Error!int` stands for it).
+fn (&File) write(buf [&]byte) -> Error!int:
     return self.write_span(buf)
 
 -fn (&File) write_span(buf [&]byte) -> Error!int:

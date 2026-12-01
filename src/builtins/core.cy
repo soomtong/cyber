@@ -3987,7 +3987,7 @@ fn AutoHash[K Any](key K) -> int:
     #else K == error:
         return splitmix64_hash(int(key))
     #else K == Object:
-        return splitmix64_hash(as key)
+        return splitmix64_hash(as[int] key.inner)
     #else type.is_instance_of(K, Array):
         meta.error('Hashing an `Array` key is ambiguous. Consider using `ArrayMemMap` or `HashMap`.')
     #else type.is_instance_of(K, Map):

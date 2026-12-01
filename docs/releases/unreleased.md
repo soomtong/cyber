@@ -52,3 +52,8 @@
 - 컴파일 타임 변수 대입(`#a = 2`, `#a, b = b, a`)은 계속 안 되고, 내부 노드 이름 대신 'A compile-time variable can not be
   assigned. Declare another one: `#b := ...`.'
 
+## `Object` 키
+
+- 매뉴얼이 기본 키로 약속한 `Map[Object, V]`가 'Cannot cast a struct type.'(`AutoHash[Object]`)으로 컴파일되지 않았다. 이제
+  `^T` 키처럼 대상의 주소로 해시한다. 같은 대상을 담은 `Object`는 같은 키이고, 내용이 같아도 따로 만든 참조는 다른 키다.
+

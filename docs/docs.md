@@ -1347,7 +1347,8 @@ statement of the block names it), `appended`, `inserted`, `removed` and `+` take
 `ys := xs.appended(4)` as the last use of `xs` then costs no copy. When another value shares the buffer, the result gets its own copy
 as before. The body of `#for` does not take the buffer. A statement that assigns the result to the receiver
 (`xs = xs.appended(v)`, with no other use of `xs` in it) takes the buffer too, also in a loop body, so building a list
-this way does not copy it for each element. So does a member of a variable or of the `&&T` receiver of a method
+this way does not copy it for each element. A multiple assignment does the same for each of its variables
+(`xs, n = xs.appended(v), n + 1`), and its right side can move the variable it assigns (`r, n = eat(move r), n + 1`). So does a member of a variable or of the `&&T` receiver of a method
 (`self.xs = self.xs.appended(v)`), when the variable is not borrowed and the arguments do not name it.
 
 Copies of a slice share its buffer until one of them resizes: an in-place resize of a slice whose buffer another value

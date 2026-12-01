@@ -497,8 +497,16 @@ fn canLeaveAssign(c: *cy.Chunk, text: []const u8, id: sema.LocalId) bool {
     return false;
 }
 
-/// Whether `stmt` is `name = ...`.
+/// Whether `stmt` is `name = ...`, or a multiple assignment with `name` among its places (`name, n = ...`).
 fn assignsToName(stmt: *ast.Node, name: []const u8) bool {
+    if (stmt.type() == .multi_stmt) {
+        const multi = stmt.cast(.multi_stmt);
+        if (multi.decl) return false;
+        for (multi.stmts) |pair| {
+            if (assignsToName(pair, name)) return true;
+        }
+        return false;
+    }
     if (stmt.type() != .assign_stmt) return false;
     const left = stmt.cast(.assign_stmt).left;
     return left.type() == .ident and std.mem.eql(u8, left.cast(.ident).name.slice(), name);

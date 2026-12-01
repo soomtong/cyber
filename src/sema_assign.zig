@@ -416,7 +416,10 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const var_start = c.varStack.items.len;
     const subst_start = c.place_subst.items.len;
     defer c.place_subst.items.len = subst_start;
-    for (multi.stmts) |stmt| {
+    // The pairs whose right side moved the local that they assign.
+    var moved_by_right: [256]bool = @splat(false);
+    if (multi.stmts.len > 256) return c.reportError("Too many places in a multiple assignment.", node);
+    for (multi.stmts, 0..) |stmt, pair_idx| {
         const right = if (multi.decl) stmt.cast(.var_decl).right else stmt.cast(.assign_stmt).right;
         if (isLiteralOperand(right)) continue;
         // The type of the place is a hint, like the target type of a single assignment (`i32` `a, b = b * 2, 1 + 1`,
@@ -427,7 +430,19 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
                 cstr = .{ .target_t = place_t, .fit_target = true };
             }
         }
-        const res = try c.semaExpr(right, cstr);
+        // The right side of a pair can move the local that the pair assigns (`xs, n = xs.appended(v), n + 1`, the
+        // buffer reuse of `sema_call.reuseSliceBuffer`): the assignment gives it a value again, as in `xs = ...`.
+        const revive_id: ?sema.LocalId = if (multi.decl) null else placeLocal(c, stmt.cast(.assign_stmt).left);
+        const revive = AssignRevive{ .id = revive_id orelse 0, .block = @intCast(c.semaBlocks.items.len - 1), .prev = c.assign_revive };
+        const saved_revive = c.assign_revive;
+        if (revive_id != null) c.assign_revive = &revive;
+        const res = blk: {
+            defer c.assign_revive = saved_revive;
+            break :blk try c.semaExpr(right, cstr);
+        };
+        if (revive_id) |id| {
+            if (c.varStack.items[id].type == .dead) moved_by_right[pair_idx] = true;
+        }
         if (res.type.kind() == .void or res.type.kind() == .never) {
             return c.reportError("Expected a value.", right);
         }
@@ -438,12 +453,12 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
         try sema_borrow.bindBorrowLocal(c, temp.id, owned);
         try c.place_subst.append(c.alloc, .{ .node = right, .id = temp.id, .take = true });
     }
-    for (multi.stmts) |stmt| {
+    for (multi.stmts, 0..) |stmt, pair_idx| {
         if (multi.decl) {
             try sema_local.localDecl(c, stmt.cast(.var_decl));
         } else {
             const assign = stmt.cast(.assign_stmt);
-            try semaAssignStmt(c, stmt, assign.left, assign.right, .{});
+            try semaAssignStmt(c, stmt, assign.left, assign.right, .{ .moved_by_right = moved_by_right[pair_idx] });
         }
     }
     // The borrows moved to their places.
@@ -454,6 +469,18 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
     // does not use up the locals. Their values were taken, and they have nothing to destruct. The hidden locals of a
     // declaration stay below the names it declares until the block ends.
     if (!multi.decl) try sema_local.popLocals(c, var_start, node);
+}
+
+/// The local that a place of a `multi_stmt` names (`a`), if it is one that an assignment can give a value again:
+/// not hidden and not a top level local that the next input of a session reads.
+fn placeLocal(c: *cy.Chunk, node: *ast.Node) ?sema.LocalId {
+    if (node.type() != .ident or c.semaProcs.items.len == 0) return null;
+    const entry = c.proc().var_cache_entries.get(c.nodeString(node)) orelse return null;
+    if (entry.type != .local) return null;
+    const id = entry.data.local.varId;
+    const local = &c.varStack.items[id];
+    if (local.type != .local or local.inner.local.hidden or sema_move.isPersistedMainLocal(c, id)) return null;
+    return id;
 }
 
 /// The type of a place of a `multi_stmt` that is known without analyzing it: a local (`a`) or a field of one
@@ -508,6 +535,9 @@ fn holdOperand(c: *cy.Chunk, node: *ast.Node) !void {
 
 const AssignOptions = struct {
     rhsOpAssignBinExpr: bool = false,
+    /// A `multi_stmt` moved the local on the left in the right side of this pair, under `assign_revive`
+    /// (`xs, n = xs.appended(v), n + 1`): the assignment gives it its value again.
+    moved_by_right: bool = false,
 };
 
 /// Pass rightId explicitly to perform custom sema on op assign rhs.
@@ -687,7 +717,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     return c.reportError("TODO: Write to a reference parameter.", node);
                 }
 
-                if (svar.type == .dead and id < c.block().varStart and !movedInBlock(c, id)) {
+                if (svar.type == .dead and id < c.block().varStart and !movedInBlock(c, id) and !opts.moved_by_right) {
                     // A loop body or a branch would leave the local alive on one path and moved on another.
                     return reportAssignMovedOuter(c, id, left_n);
                 }

@@ -247,3 +247,14 @@ E · B 절의 "남은 것" 가운데 "이동한 지역에 다시 대입"과 `xs 
 - 재사용 경로의 호출 기록(`sema_call.recordCallRef`): 제자리 메서드는 사용자가 적은 메서드로 한 번만 기록하고 `own_buffer`는
   기록하지 않는다. 전에는 한 호출 노드에 선언 둘이 기록돼 LSP의 매개변수 이름 inlay가 빠졌다.
 - 확인하지 못한 것: 조건식 안의 `switch` 식(그 자리에 넣는 문법이 없다), 문장 텍스트에 보이지 않는 점프가 있는 대입 꼴.
+
+## 다중 대입 (2026-12-01)
+
+- `xs, n = xs.appended(v), n + 1`은 버퍼를 재사용하지 않고 매번 복사했다(Release 3만 번에 2.0 ms 대 340.7 ms). `assignsToName`이
+  `assign_stmt`만 보았고, `semaMultiStmt`가 오른쪽을 먼저 계산하는 동안 `assign_revive`가 없었다.
+- 이제 `semaMultiStmt`가 쌍마다 왼쪽 지역(`placeLocal`, 숨은 지역 · 세션 최상위 제외)의 `assign_revive`를 두고 오른쪽을 계산한다.
+  그 오른쪽이 지역을 옮겼으면 저장 단계의 바깥 지역 검사(`reportAssignMovedOuter`)를 건너뛴다(`AssignOptions.moved_by_right`).
+  재사용 조건은 단일 대입과 같다: 문장 전체에서 이름 두 번, `canLeaveAssign`이면 복사.
+- 같은 문맥이라 `r, n = eat(move r), n + 1`도 반복 본문에서 된다(단일 대입 `r = eat(move r)`와 같다). 다른 오른쪽이 `r`을 읽으면
+  'was moved' 오류다.
+

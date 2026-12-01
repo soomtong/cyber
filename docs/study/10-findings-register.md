@@ -282,6 +282,7 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-242 | `#var x i32 = 1`이 타입 표기를 무시(`#var y str = 1` 통과), `#a, b := 1, 2`가 'Unsupported compile-time statement. multi_stmt' | `cte.localDecl`이 `typeSpec`을 읽지 않음, `ct_inline.evalStmt`에 `multi_stmt` 분기가 없음 | 0.5.2 리뷰 | 중간(조용한 오답) | 2026-12-01 수정. `cte.evalCheck`로 표기 타입 적용, 다중 선언은 차례로 선언, 대입은 뜻이 통하는 오류. 테스트 `meta/ct_var_decl*.cy` · `meta/ct_var_assign_error.cy` |
 | F-243 | `Map[Object, V]`가 'Cannot cast a struct type.'(매뉴얼은 `Object`를 기본 키로 약속) | `AutoHash`의 `Object` 분기가 struct `Object` 전체를 `as`로 정수 변환 | 0.5.2 리뷰 | 낮음 | 2026-12-01 수정. `inner` 주소로 해시(`==`와 일치). 테스트 `core/map_object_key.cy` |
 | F-244 | `run(fn(): print(3), 2)`가 'Expected closing parenthesis.', 여러 줄 목록의 `f=fn(): g(), n=5,` · `o ?else: panic('x'), 2,`가 다중 대입으로 읽혀 ParseError | 호출 인자 목록이 블록 람다 뒤에서 목록을 끝냄(`endsWithBlock`), 다중 대입 판단이 그 줄만 훑어 윗줄의 여는 괄호를 못 봄 | 0.5.2 리뷰 | 중간 | 2026-12-01 수정. 파서의 `list_depth`(호출 인자 · 리터럴, 들여쓴 본문에서 0으로), 목록 안 한 줄 본문은 `,`에서 끝남. 테스트 `control_flow/one_line_body_comma*.cy` |
+| F-245 | `xs, n = xs.appended(v), n + 1`이 버퍼를 재사용하지 않아 반복문에서 O(n²)(3만 번에 340 ms 대 2 ms) | `sema_call.assignsToName`이 `multi_stmt`를 보지 않음, `semaMultiStmt`의 오른쪽 계산에 `assign_revive` 문맥이 없음 | 0.5.2 리뷰 | 중간(성능) | 2026-12-01 수정. 쌍마다 `assign_revive`, `AssignOptions.moved_by_right`. 테스트 `memory/slice_reuse_multi_assign.cy` |
 
 ## 우선순위 한 장 요약
 

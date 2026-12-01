@@ -67,3 +67,10 @@
 - 호환성: 목록 안 한 줄 본문 람다의 다중 대입(`run(fn(): a, b = b, a)`)은 'A `,` in an argument list ends the one-line body of
   a lambda before it. Write the body as an indented block to assign more than one value.' 들여쓴 본문으로 쓴다.
 
+## 다중 대입의 버퍼 재사용
+
+- `xs, n = xs.appended(v), n + 1`이 `xs = xs.appended(v)`와 달리 버퍼를 재사용하지 않고 매번 목록을 복사했다(반복문에서 O(n²),
+  3만 번에 2.0 ms 대 340.7 ms). 이제 다중 대입도 대입하는 변수마다 재사용한다. 다른 오른쪽이 그 변수를 읽거나 `!`로 빠져나갈 수
+  있으면 전처럼 복사한다.
+- 다중 대입의 오른쪽이 그 쌍의 변수를 옮길 수 있다(`r, n = eat(move r), n + 1`, 반복 본문에서도). 단일 대입과 같은 규칙이다.
+

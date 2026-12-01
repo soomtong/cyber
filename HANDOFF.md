@@ -1,11 +1,12 @@
 # HANDOFF (2026-12-01): 0.5.6 릴리스 (0.5.2 리뷰 잔여 버그 F-239 ~ F-246)
 
 지난 작업의 연대기(2026-11-18 ~ 29, 0.4.15 ~ 0.5.1의 목표 · 완료 목록 · 당시 남은 것)는 `docs/history/handoff-archive-2026-11.md`.
-릴리스별 내용은 `docs/releases/<버전>.md`, 결정은 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-238까지).
+릴리스별 내용은 `docs/releases/<버전>.md`, 결정은 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-248까지).
 
 ## 현재 상태
 
-- 브랜치 `master`, origin/master와 같다. `unreleased.md`는 머리말만 있다(0.5.6에 모두 옮겼다).
+- 브랜치 `master`, origin/master보다 커밋 셋 앞(push 안 함). `unreleased.md`에 F-247(백틱 메서드 호출 panic) · F-248
+  (`type.of`가 식을 실행하고 관리 값을 샘, 이제 `if false` 블록 안에서 검사만, 그 안의 `move`는 오류) 두 절. 검증 rc=0.
 - 0.5.6 릴리스(2026-12-01): 태그 `0.5.6` → `05f6e8e0`, 빌드 `build-152-05f6e8e`, 에셋 15개, Latest. 노트 `docs/releases/0.5.6.md`.
   0.5.2 리뷰에서 미룬 여덟 가지(F-239 ~ F-246)를 사용자와 하나씩 논의해 고쳤다: 람다 · 함수 타입의 빌림 반환 금지(건전성),
   관리 값 없는 전역의 `&&`, `^T` 대상 빌림 · `&&T` 읽기 · 값 receiver 호출, 오류 문구의 `&&T` 표기, `#a, b :=` · `#var` 타입,
@@ -37,7 +38,7 @@
   암시적 context 파라미터(B안)는 error set의 합 · 다형성 규칙을 다시 쓰는 방향. 설계 문서 없음(대화에서 A · B · C · D안 비교).
 - [ ] error set 남은 것(`project_error_sets.md`): 괄호로 감싼 안쪽 `if`의 합류, 함수 타입 · trait의 부분집합 변성(`os.File.read`
   span판이 열린 `!int`로 남은 이유), 닫힌 함수 안의 `scope` 블록(`s.join()!`가 열린 결과), 식 람다의 집합 추론, `Box[A!%T]`
-  추론, 네이티브 `#[bind]` 함수의 이름 미검증. 기존 버그: `type.of(if ...)`가 관리 payload를 샌다.
+  추론, 네이티브 `#[bind]` 함수의 이름 미검증. `type.of(if ...)` 누수는 F-248로 고쳤다(2026-12-01, `4a40209f`).
 - [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").
 - [x] F-239(2026-12-01): 람다와 함수 타입은 빌림 · 빌림 컨테이너를 반환할 수 없다(A안, 사용자 결정). 람다 본문 검사가 없었고
   함수 값 호출 결과가 인자에 묶이지 않았다. `scope`를 람다 · 함수 타입으로 넓히는 B안은 쓰임이 생기면 다시 본다.
@@ -75,7 +76,7 @@
 - [ ] 사용자 확인 전: `?.` 결정(대입 금지, option 아닌 왼쪽은 컴파일 오류, `opt?[i]` 없음, `collatz.cy`가 `MaxOdd` 대신 `?.`)과
   요청 밖에서 더한 `Duration.round(m)`.
 - [ ] 그 작업에서 나온 남은 것: `Map` · `HashMap`의 `==`가 아직 동일성(항목 비교로 바꿀지 결정), 백틱 메서드 호출
-  ``a.`<`(b)``가 'Expected name. .raw_string_lit' panic(버그), `xs == {}`가 'Expected a target type or at least one element.',
+  ``a.`<`(b)`` panic은 F-247로 고쳤다(`95bc3b0d`), `xs == {}`가 'Expected a target type or at least one element.',
   `Slice == Span` 섞기 불가, `==` 없는 원소 오류 사슬이 선언 줄을 가리킴, 내려가는 범위의 `step_by`는 `for` 머리에서만,
   `step_by` 루프가 `while`보다 약 3% 느림, `?.` 뒤 LSP 완성 미확인, `Duration.truncate` 없음.
 - 사용자 확인 전: 세션 뒤 입력의 같은 시그니처 메서드를 교체하지 않고 오류로 한 것과 `@deinit` · `@copy` · `@clone` · `@send`

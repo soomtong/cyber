@@ -283,6 +283,9 @@ fn run() -> !void                          -- 열린 집합, 지금과 같음
   본문 안 조기 탈출의 join은 오류 타입을 블록 끝(mid)에서 fiber 전체 합으로 더한다. 바깥 블록을 안쪽 `scope`나 `try` 안에서
   떠나는 탈출은 열린 `error`라 닫힌 함수에서 오류다. 구현은 `sema_stmt.zig`의 `OpenScopeBlock`(`fiber_err_t` · `uses` ·
   `known_uses`) · `addScopeFiber` · `semaScopeError`, 사용 횟수는 `sema_local.lookupIdent`.
+
+### 어디에 있나
+
 - 파서(`src/parser.zig`): `parseErrorSetDecl`이 `type E error:`를 `enumDecl`(`is_error_set = true`, 멤버는 `enumMember`)로
   만든다. `E!T`는 `parseTightTermWithLeft`의 `.bang`에서 `startsErrorUnionChild`가 참일 때(`!` 바로 뒤에 공백 없이 이름,
   `void`, `?`, `&`, `^`, `%`, `[]`) `error_union` 노드다. `f()![0]`은 그대로 언랩 뒤 인덱스다. `A || B!T`는

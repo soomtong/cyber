@@ -1,16 +1,21 @@
 type A error:
     case X
 
+type B error:
+    case Y
+
 type Box[T Any]:
     v T
 
 fn un(b Box[A!%T]) -> T:
     return b.v !else panic('failed')
 
+print(un(Box[B!int]{v=3}))
+
 --cytest: error
---CompileError: `!` unwraps a result and can not be evaluated here. `E!%T` infers `T` only as a parameter type or after `?` (`res A!%T`, `res ?A!%T`), not inside a type argument such as `Box[A!%T]`. Infer `T` from another parameter, or take `Box[%B]`.
+--CompileError: Expected type `Box[A!int]`. Found `Box[B!int]`.
 --
---@MainPath():7:13:
---fn un(b Box[A!%T]) -> T:
---            ^~
+--@MainPath():13:10:
+--print(un(Box[B!int]{v=3}))
+--         ^~~~~~~~~~~~~~~
 --

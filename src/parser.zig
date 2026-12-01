@@ -91,6 +91,10 @@ pub const Parser = struct {
 
     parse_func_types: bool,
 
+    /// Inside the type arguments or the element type of a type (`Box[A!%T]`, `[]A!%T`). The `!` of `E!%T` there is
+    /// the infix of a result type, as in the outer type. Cleared in call arguments, which are expressions.
+    in_type_args: bool,
+
     /// `ParseOptions.recover`.
     recover: bool,
     /// Syntax errors reported in this parse.
@@ -128,6 +132,7 @@ pub const Parser = struct {
             .ctx = undefined,
             .has_error = false,
             .parse_func_types = false,
+            .in_type_args = false,
             .recover = false,
             .error_count = 0,
             .last_error_pos = 0,
@@ -153,6 +158,7 @@ pub const Parser = struct {
         self.deps.clearRetainingCapacity();
         self.has_error = false;
         self.parse_func_types = opts.parse_func_types;
+        self.in_type_args = false;
         self.recover = opts.recover;
         self.error_count = 0;
         self.last_error_pos = 0;
@@ -3938,7 +3944,12 @@ pub const Parser = struct {
 
     fn parseCallExpression(self: *Parser, callee: *ast.Node) !*ast.CallExpr {
         var hasNamedArg: bool = undefined;
-        const args = try self.parseCallArgs(&hasNamedArg);
+        const saved = self.in_type_args;
+        self.in_type_args = false;
+        const args = args: {
+            defer self.in_type_args = saved;
+            break :args try self.parseCallArgs(&hasNamedArg);
+        };
         return self.ast.newNode(.callExpr, .{
             .callee = callee,
             .args = .{ .ptr = args.ptr, .len = args.len },
@@ -4097,6 +4108,13 @@ pub const Parser = struct {
         };
     }
 
+    /// Sets `in_type_args` when the term is a type (`type_spec`) or already inside one. Returns the old value.
+    fn enterTypeArgs(self: *Parser, type_spec: bool) bool {
+        const saved = self.in_type_args;
+        if (type_spec) self.in_type_args = true;
+        return saved;
+    }
+
     fn parseTightTermWithLeft(self: *Parser, left_: *ast.Node, config: ParseTermConfig) !*ast.Node {
         var left = left_;
         while (true) {
@@ -4125,7 +4143,7 @@ pub const Parser = struct {
                     if (self.peekAhead(1).tag() == .else_k and self.tokenPos(self.next_pos + 1) == self.tokenPos(self.next_pos) + 1) {
                         break;
                     }
-                    if (self.startsErrorUnionChild(left, config.type_spec or self.parse_func_types)) {
+                    if (self.startsErrorUnionChild(left, config.type_spec or self.parse_func_types or self.in_type_args)) {
                         // `E!T`: a result type with the error set `E`.
                         self.advance();
                         const child = try self.parseTightTerm(.{
@@ -4200,6 +4218,9 @@ pub const Parser = struct {
                             .end = self.tokenPos(self.next_pos-1) + 1,
                         });
                     } else {
+                        // The arguments of a type (`Box[A!%T]`) are types too.
+                        const saved = self.enterTypeArgs(config.type_spec);
+                        defer self.in_type_args = saved;
                         const args = try self.parseBracketArgs();
                         left = try self.ast.newNodeErase(.index_expr, .{
                             .left = left,
@@ -4581,6 +4602,9 @@ pub const Parser = struct {
             .space_left_bracket,
             .left_bracket => {
                 self.advance();
+                // The element type of a type (`[]A!%T`) is a type too.
+                const saved_type_args = self.enterTypeArgs(config.type_spec);
+                defer self.in_type_args = saved_type_args;
 
                 if (self.peek().tag() == .underscore) {
                     // generic_vector_type

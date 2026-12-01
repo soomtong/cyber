@@ -555,13 +555,13 @@ module.exports = grammar({
         $.borrow_expression,
         $.pointer_type,
         $.ref_type,
-        $.option_type,
-        $.slice_type,
+        alias($._type_option, $.option_type),
+        alias($._type_slice, $.slice_type),
         $.span_type,
-        $.vector_type,
+        alias($._type_vector, $.vector_type),
         alias($._error_union_type, $.unary_expression),
         alias($._error_set_union_type, $.error_union_type),
-        $.generic_type,
+        alias($._type_generic, $.generic_type),
         alias($._member_type, $.member_expression),
         alias($._generic_expand_type, $.generic_expand),
         alias($._call_type, $.call_expression),
@@ -636,6 +636,47 @@ module.exports = grammar({
 
     generic_type: ($) =>
       prec(PREC.call, seq(field('name', choice($.identifier, alias($._member_type, $.member_expression))), token.immediate('['), commaSep1($._expression), optional(','), ']')),
+
+    // `Box[A!%T]` in a type: an argument is a type, so `A!%T` is a result type with an inferred payload, as in
+    // the compiler. In an expression (`generic_type`), `r!%n` is the remainder of the unwrapped value.
+    _type_generic: ($) =>
+      prec(PREC.call, seq(
+        field('name', choice($.identifier, alias($._member_type, $.member_expression))),
+        token.immediate('['),
+        commaSep1(choice($._expression, $._type_arg)),
+        optional(','),
+        ']',
+      )),
+
+    // A type inside a type: `A!%T`, `?A!%T`, `[]A!%T` or `[N]A!%T`, besides what an expression reads.
+    _type_arg: ($) =>
+      choice(
+        alias($._type_arg_error_union, $.error_union_type),
+        alias($._type_option, $.option_type),
+        alias($._type_slice, $.slice_type),
+        alias($._type_vector, $.vector_type),
+      ),
+
+    // `A!%T`, `mod.E!%T`, `(A || B)!%T`. The error set is read as an expression (`member_expression`, not
+    // `_member_type`), so that `Ptr[lc.Stat]` and `Future[Sig.ret()]` stay what an expression reads.
+    _type_arg_error_union: ($) =>
+      prec.right(PREC.postfix, seq(
+        field('error', choice($.identifier, $.member_expression, $.parenthesized_expression)),
+        token.immediate('!'),
+        field('type', choice($._type, $.template_parameter)),
+      )),
+
+    _type_elem: ($) => choice($._term, $._type_arg),
+
+    _type_option: ($) => prec(PREC.prefix, seq('?', $._type_elem)),
+
+    _type_slice: ($) => prec(PREC.type_prefix, seq('[', ']', field('element', $._type_elem))),
+
+    _type_vector: ($) =>
+      prec(
+        PREC.type_prefix,
+        seq('[', field('size', choice($._expression, seq('..', $._expression))), ']', field('element', $._type_elem)),
+      ),
 
     binary_expression: ($) => {
       const table = [

@@ -358,3 +358,8 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
   번들에 서버가 없으면(0.4.9까지의 번들) 이전 설치가 남긴 심링크도 지운다. 실행 파일과 버전이 다른 서버가 남지 않게 하기 위해서다.
   로컬 번들 둘(서버 있음 · 없음)을 `curl` 대역으로 번갈아 설치해 확인했다. 실제 릴리스에서의 확인은 다음 태그에서 한다.
 - 크기(ReleaseSafe, strip 전): Linux x64 `cyber-lsp` 약 5MB, macOS arm64 3.4MB, macOS x64 3.9MB.
+- 0.5.6은 2026-12-01에 `05f6e8e0`(버전 올림 + `docs/releases/0.5.6.md`)로 찍었다. master push → Latest Build run 46611539658은
+  `macos-26` arm64 cli job이 러너 미배정으로 실패(나머지 성공) → 코드 문제가 아니므로 annotated 태그 push → 릴리스 run
+  46614316295는 arm64 미배정 때마다 `gh run rerun --failed`를 되풀이해 다섯째 시도에서 성공(`build-152-05f6e8e`, 에셋 15개) →
+  `gh release edit 0.5.6 --notes-file --latest` → `install.sh 0.5.6`을 임시 경로에 설치해 `Cyber 0.5.6 build-152-05f6e8e`,
+  `cyber-lsp` `initialize` 응답, `examples/hello.cy`, 람다 빌림 반환의 새 오류를 확인했다.

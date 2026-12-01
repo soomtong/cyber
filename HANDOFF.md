@@ -1,11 +1,16 @@
-# HANDOFF (2026-12-01): 0.5.5 릴리스 (error set)
+# HANDOFF (2026-12-01): 0.5.6 릴리스 (0.5.2 리뷰 잔여 버그 F-239 ~ F-246)
 
 지난 작업의 연대기(2026-11-18 ~ 29, 0.4.15 ~ 0.5.1의 목표 · 완료 목록 · 당시 남은 것)는 `docs/history/handoff-archive-2026-11.md`.
 릴리스별 내용은 `docs/releases/<버전>.md`, 결정은 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-238까지).
 
 ## 현재 상태
 
-- 브랜치 `master`, origin/master와 같다. `unreleased.md`는 머리말만 있다(0.5.5에 모두 옮겼다).
+- 브랜치 `master`, origin/master와 같다. `unreleased.md`는 머리말만 있다(0.5.6에 모두 옮겼다).
+- 0.5.6 릴리스(2026-12-01): 태그 `0.5.6` → `05f6e8e0`, 빌드 `build-152-05f6e8e`, 에셋 15개, Latest. 노트 `docs/releases/0.5.6.md`.
+  0.5.2 리뷰에서 미룬 여덟 가지(F-239 ~ F-246)를 사용자와 하나씩 논의해 고쳤다: 람다 · 함수 타입의 빌림 반환 금지(건전성),
+  관리 값 없는 전역의 `&&`, `^T` 대상 빌림 · `&&T` 읽기 · 값 receiver 호출, 오류 문구의 `&&T` 표기, `#a, b :=` · `#var` 타입,
+  `Map[Object, V]`, 목록 안 한 줄 본문 뒤 `,`(파서 `list_depth`), 다중 대입 버퍼 재사용, `parse_duration` 정확한 소수.
+  릴리스 run은 arm64 러너 미배정으로 rerun 다섯째에 성공. tars-agent `docs/TODO.md`에 F-239 ~ F-241을 적었으나 커밋하지 않았다.
 - 0.5.5 릴리스(2026-12-01): 태그 `0.5.5` → `d2d1028f`, 빌드 `build-141-d2d1028`, 에셋 15개, Latest. 노트 `docs/releases/0.5.5.md`.
   `error` set 타입(`type E error:`, `E!T`, `(A || B)!T`, 이름 · 전파 · `switch` 완전성 검사)과 표준 모듈 전체의 닫힌 집합
   (`os.Error` · `CmdError` · `RunError`, `json`, `toon`, `regex`, `peg`, `time`, core의 `ParseIntError` 등). 결정 · 사양 · 구현 안내 ·

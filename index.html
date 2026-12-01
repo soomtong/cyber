@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.5-dev 142-3a7d035</div>
+    <div class="sub-title">v0.5.6-dev 152-05f6e8e</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1222,6 +1222,7 @@ pt.x, pt.y = pt.y, pt.x
 xs[0], xs[1] = xs[1], xs[0]
 </code></pre>
 <p>Each side has the same number of items: '2 places take 2 values, found 3.' The places of <code>=</code> are variables, fields and elements, the names of <code>:=</code> are new variables. A value that can not be copied (<code>NoCopy</code>, such as <code>Array</code>) moves, as in a single assignment. A literal takes the type of its place (<code>i, j = 0, 1</code> for <code>i32</code> variables). Compound assignments (<code>+=</code>) take one variable. A function returns one value, so <code>q, r := divmod(7, 2)</code> is an error: the right side has one value.</p>
+<p>A one-line body (<code>if c: a, b = b, a</code>) holds a multiple assignment. Inside an argument list or a literal, a <code>,</code> ends a one-line body instead and starts the next item, also when the list goes over lines: <code>run(fn(): note('a'), 2)</code>, <code>H{f=fn(): note('h'), n=1}</code>, <code>add(o ?else: panic('none'), 2)</code>. A lambda there that assigns more than one value is written with an indented body; <code>run(fn(): a, b = b, a)</code> is the parse error 'A <code>,</code> in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'</p>
 <p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function.</p>
 <a href="#syntax">^topic</a>
 <h3 id="var-declaration"><code>var</code> declaration. <a href="#var-declaration">#</a></h3>
@@ -2151,7 +2152,8 @@ statement of the block names it), <code>appended</code>, <code>inserted</code>, 
 <code>ys := xs.appended(4)</code> as the last use of <code>xs</code> then costs no copy. When another value shares the buffer, the result gets its own copy
 as before. The body of <code>#for</code> does not take the buffer. A statement that assigns the result to the receiver
 (<code>xs = xs.appended(v)</code>, with no other use of <code>xs</code> in it) takes the buffer too, also in a loop body, so building a list
-this way does not copy it for each element. So does a member of a variable or of the <code>&&T</code> receiver of a method
+this way does not copy it for each element. A multiple assignment does the same for each of its variables
+(<code>xs, n = xs.appended(v), n + 1</code>), and its right side can move the variable it assigns (<code>r, n = eat(move r), n + 1</code>). So does a member of a variable or of the <code>&&T</code> receiver of a method
 (<code>self.xs = self.xs.appended(v)</code>), when the variable is not borrowed and the arguments do not name it.</p>
 <p>Copies of a slice share its buffer until one of them resizes: an in-place resize of a slice whose buffer another value
 also holds (<code>ys := xs</code>, a sub-slice) first copies the buffer, so the other value keeps its elements and its length. Writing
@@ -2210,11 +2212,18 @@ method takes <code>g</code> out while it runs, so this argument can not read <co
 the same global is fine: <code>st.xs.append(st.ys.span())</code>.</li>
 <li>Code that runs inside the method and reads the global by its name sees the empty list. The methods of <code>Slice</code> and
 <code>Array</code> do not, but a <code>@deinit</code> of an element type that reads the global would.</li>
-<li>Only a type with an empty value (<code>[]T</code>, <code>Array[T]</code>) can be taken. An exclusive borrow of a global of another type is a
-compile error.</li>
+<li>Only a type with an empty value (<code>[]T</code>, <code>Array[T]</code>) can be taken.</li>
 </ul>
+<p>A global value that owns no memory (an <code>int</code>, a struct of numbers) is lent by <code>&&</code> without a take: <code>G.inc()</code> and
+<code>bump(&&G)</code> change the global in place, and so do a field and a <code>[N]T</code> element stored in it (<code>G.c.inc()</code>,
+<code>&&G.arr[1]</code>). A function that holds the borrow and changes the global by its name changes the same memory. A global
+value that owns memory (a <code>str</code>, a list, a struct with such a field) can not be borrowed exclusively, since an
+assignment to the global would free what the borrow points into: <code>H.set('b')</code> is the compile error 'Cannot exclusively
+borrow the global <code>H</code>: a function could reach it by its name while it holds the borrow, and an assignment to it frees
+the memory that <code>N</code> owns. Copy it into a local and assign it back: <code>g := H</code>, change <code>g</code>, <code>H = g</code>.'</p>
 <p>A <code>^[]T</code> reference does not turn into the <code>&&</code> borrow of an in-place method by itself, since other references may share
 the list. Call the method on the target: <code>rows.*.append('a')</code>. <code>rows.append('a')</code> is a compile error that names this form.</p>
+<p>The target of a reference that no local holds, a captured <code>acc ^T</code> in a lambda or a global <code>G ^T</code>, is borrowed through a copy of the reference that the call holds: <code>acc.*.add(x)</code> and <code>G.*.add(x)</code> work, and a method that assigns <code>G</code> while it runs does not free the target that it changes.</p>
 <p>An index or a length that is out of range panics. This holds for <code>Array</code>, <code>Slice</code>, spans and <code>Buffer</code>:
 <code>remove</code> and <code>insert</code> need a valid index, the start and the end of a slice expression can not be negative,
 and a negative or too large length (<code>[]int(n, 0)</code>, <code>size_up</code>) panics with <code>Invalid allocation length</code>.
@@ -2590,6 +2599,7 @@ fn (^Node) inc(n int)
 fn (Ptr[Node]) inc(n int)
 </code></pre>
 <p>It's recommended to use a borrow for the receiver unless there is a good reason not to.</p>
+<p>A method that takes the receiver by value can be called through a borrow: <code>p.val()</code> with <code>p &P</code> or <code>p &&P</code> passes a copy of <code>p.*</code>. A value that can not be copied (<code>NoCopy</code>) is not copied out of the borrow: 'The method takes the receiver <code>R</code> by value, and it can not be copied out of the borrow. Declare the receiver as <code>&R</code>.' The same holds for an operator method, such as the <code>@slice</code> of a span: <code>s[1..]</code> with <code>s &&[&]int</code>.</p>
 <a href="#custom-types">^topic</a>
 <h3 id="choosing-a-receiver">Choosing a receiver. <a href="#choosing-a-receiver">#</a></h3>
 <p>Start with a shared borrow <code>&T</code>. Change the receiver to an exclusive borrow <code>&&T</code> when the method does something that can invalidate another borrow of the value. The rules behind this are in <a href="#exclusive-borrows" title="">Exclusive borrows</a>.</p>
@@ -2642,9 +2652,9 @@ fn (&Counter) rename(name str):
 
 fn (&Counter) add_one():
     self.add(1)
-    --> error: Expected argument `&>Counter`, found `&Counter`, when calling `fn add(&>Counter, int) -> void`.
+    --> error: Expected argument `&&Counter`, found `&Counter`, when calling `fn add(&&Counter, int) -> void`.
 </code></pre>
-<p>The first is 'Cannot borrow exclusively through a shared borrow. Declare the borrow as <code>&&T</code>.' and the second is 'Cannot replace a managed value through a shared borrow. Declare the borrow as <code>&&T</code>.' In the third message, <code>&>Counter</code> is the exclusive borrow <code>&&Counter</code>.</p>
+<p>The first is 'Cannot borrow exclusively through a shared borrow. Declare the borrow as <code>&&T</code>.' and the second is 'Cannot replace a managed value through a shared borrow. Declare the borrow as <code>&&T</code>.'</p>
 <p>A call of a <code>&&T</code> method needs exclusive access to the value. No other borrow of the value can be in use:</p>
 <pre><code class="language-cy">c := Counter{n=0, name='c', items={1}, tag=Tag{label='t'}}
 first := &c.items[0]
@@ -4409,6 +4419,7 @@ f.mutate()
     return &self.inner[idx]
 </code></pre>
 <p>The <code>scope</code> binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a <code>scope</code> parameter that is passed by value (<code>return &w.x</code>). Every branch of the returned value (<code>if</code>, <code>switch</code>, <code>?else</code>, <code>!else</code>) must borrow from a <code>scope</code> parameter, whatever their order, and the same check applies to <code>?&T</code>, <code>!&T</code> and borrow containers: <code>return if (k == 1) &p[0] else &y</code> is the compile error 'Expected to return a borrow from the same scope as <code>p</code>.'</p>
+<p>Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (<code>&T</code>, <code>?&T</code>, <code>!&T</code>, a struct with a borrow member): a lambda has no <code>scope</code> parameter, and a call of a function value does not tie its result to an argument. <code>fn(n int) -> &int: return &n</code> is the compile error 'A lambda can not return a borrow (<code>&int</code>). Declare a named function with a <code>scope</code> parameter and a <code>scope</code> return type.', and so is a lambda whose inferred return type is a borrow (<code>fn(n int) => &n</code>). A function type <code>fn(&int) -> &int</code> is 'A function type can not return a borrow. Only a named function with a <code>scope</code> parameter and a <code>scope</code> return type can.'</p>
 <p>Any type that contains a borrow member becomes a borrow container and requires the <code>scope</code> binding:</p>
 <pre><code class="language-cy">type FooIterator:
     rec &FooArray
@@ -5530,6 +5541,7 @@ res := #{fib(30)}
 <p>Compile-time variables are assigned with a leading <code>#</code>:</p>
 <pre><code class="language-cy">#info := type.info(Foo)
 </code></pre>
+<p><code>#var x i32 = 1</code> declares the type like <code>var x i32 = 1</code>: the value must be an <code>i32</code>, and a literal takes that type. <code>#a, b := 1, a + 1</code> declares <code>a</code> and then <code>b</code>, the same as <code>#a := 1</code> and <code>#b := a + 1</code>. A compile-time variable is not assigned after its declaration: <code>#a = 2</code> and <code>#a, b = b, a</code> are the compile error 'A compile-time variable can not be assigned. Declare another one: <code>#b := ...</code>.'</p>
 <a href="#metaprogramming">^topic</a>
 <h2 id="conditional-compilation">Conditional compilation. <a href="#conditional-compilation">#</a></h2>
 <p>Code is compiled conditionally with <a href="#if-inline" title=""><code>#if</code></a> and a condition that is known at compile-time. Only the branch that is taken is analyzed, so the other branch can use declarations that do not exist on the current target:</p>

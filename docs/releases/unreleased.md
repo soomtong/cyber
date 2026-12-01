@@ -52,3 +52,11 @@
 
 `r := ^R{...}` 뒤 `var d ^Dyn[T] = r`(또는 `[]^Dyn[T]{r}`)이 참조 수를 늘리지 않아, 블록 끝에서 'double free'나
 'retaining dangling pointer' panic이었다(F-249). `^Dyn` 값이 자기 참조 수를 갖는다. 함수 인자 · 반환 · `move`는 전에도 맞았다.
+
+## 타입 인자 안의 `E!%T` 추론
+
+제네릭 함수 시그니처의 타입 인자 · 원소 타입 안에서도 `E!%T`가 payload 타입을 추론한다: `fn un(b Box[A!%T]) -> T`, `[]A!%T`,
+`Slice[A!%T]`, `[2]A!%T`, `Box[?A!%T]`, `Box[(A || B)!%T]`. 전에는 `A!%T`가 언랩 뒤 나머지(`(A!) % T`)로 읽혀 오류였다. 집합이
+다른 결과(`Box[B!int]`)는 타입 불일치 오류다. 값 뒤의 `!`는 그대로 언랩이다(`h()!%2`, `xs[r!%n]`). 타입 자리의 값 언랩
+(`Box[f()!]`)은 '`!` unwraps a result and can not be evaluated here. A result type is written `E!T`, `!T` or `E!%T` in a
+parameter type.' 오류다. tree-sitter 문법도 타입 자리의 `A!%T` · `[]A!%T` · `?A!%T`를 결과 타입으로 읽는다.

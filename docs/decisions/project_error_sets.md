@@ -381,8 +381,12 @@ n := int.parse(s) !else |err|:
   변환되는 분기(payload, 리터럴)는 그 타입이 되고, 다른 집합의 결과는 넓은 타입으로 맞춘다(`sema_expr.semaJoinBranch`).
   힌트를 아예 넘기지 않던 중간 수정은 `if (d) open() else if (c) 3 else open()` 같은 error set 없는 코드를 깨서 고쳤다.
   `error.X == opt`(옵션)도 된다.
-- `E!%T`는 파라미터 타입의 바깥(`res A!%T`), `?` 뒤(`?A!%T`), 괄호 합 뒤(`(A || B)!%T`)에서 추론한다. 타입 인자 안
-  (`Box[A!%T]`)은 식으로 읽혀 `cte`의 `.unwrap_res`가 그렇다고 알리는 오류다.
+- `E!%T`는 파라미터 타입의 바깥(`res A!%T`), `?` 뒤(`?A!%T`), 괄호 합 뒤(`(A || B)!%T`)와 타입 인자 · 원소 타입 안
+  (`Box[A!%T]`, `[]A!%T`, `[2]A!%T`, `Box[Box[A!%T]]`)에서 추론한다(2026-12-01). 파서가 타입 안이라는 문맥
+  (`Parser.in_type_args`, `type_spec`인 항의 대괄호 인자와 `[`로 시작하는 타입의 원소에서 켜고, 호출 인자에서 끈다)에서만
+  `!%`를 `E!%T`로 읽고, 그 뒤는 기존 `inferCtArgs`의 `.error_union`이 맡는다. 값 뒤의 `!`는 계속 언랩이다. `Box[f()!]`처럼
+  타입 자리의 값 언랩은 `cte`의 `.unwrap_res` 오류다. tree-sitter는 중첩 제네릭 안(`Map[str, Box[A!%T]]`의 안쪽)을 아직 식으로
+  읽는다(ERROR 노드는 아님).
 - 닫힌 함수 타입 파라미터(`f fn(int) -> A!%U`)에 반환 타입 없는 식 람다를 넘기면 람다가 열린 `!U`라 맞지 않았다(사양 11).
   2026-12-01부터 람다가 본문의 집합을 돌려주므로 맞는다.
 - `Result[T, E]`의 `E`는 `error`나 집합이어야 한다(`sema_type.resolveResultType`).

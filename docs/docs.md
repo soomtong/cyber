@@ -4392,7 +4392,7 @@ var f fn(str) -> !str = read       -- The return type is covariant.
 var g fn(str) -> FsError!str = f   -- Error: an open `!str` does not stand for `FsError!str`.
 ```
 
-A parameter type `E!%T` (also `?E!%T` and `(A || B)!%T`) infers `T` from the payload of a result argument, which must convert to `E!T`. Inside a type argument (`Box[E!%T]`) it is not read: infer `T` from another parameter.
+A parameter type `E!%T` (also `?E!%T` and `(A || B)!%T`) infers `T` from the payload of a result argument, which must convert to `E!T`. It is inferred inside type arguments and element types too: `fn un(b Box[A!%T]) -> T`, `fn first(xs []A!%T) -> T`. There the set of the argument must be `A` (`Box[B!int]` is a type error).
 
 ### Unwrap or rethrow.
 The `!` postfix operator unwraps a result's payload or rethrows the error:

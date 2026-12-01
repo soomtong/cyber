@@ -3305,7 +3305,14 @@ fn takesRightByBorrow(sym: *cy.sym.FuncSym) bool {
 fn semaOpMethod(c: *cy.Chunk, sym: *cy.sym.FuncSym, left_n: *ast.Node, left: *sema.ExprResult, right_n: *ast.Node,
     node: *ast.Node) !sema.ExprResult {
     if (takesRightByBorrow(sym)) {
-        const right = try semaRightOperand(c, left, left_n, right_n, .{ .reqTypeCstr = false });
+        // The left type is a hint for a literal on the right (`xs == {1, 2}`, `m == {a=1}`). An overload can take
+        // another type, so it is not required.
+        const left_t = switch (left.type.kind()) {
+            .borrow => left.type.cast(.borrow).child_t,
+            .ex_borrow => left.type.cast(.ex_borrow).child_t,
+            else => left.type,
+        };
+        const right = try semaRightOperand(c, left, left_n, right_n, .{ .target_t = left_t, .reqTypeCstr = false, .fit_target = true });
         return sema_call.semaCallFuncSymRec2(c, sym, &.{
             Argument.initReceiver(left_n, left.*), Argument.initReceiver(right_n, right),
         }, node);

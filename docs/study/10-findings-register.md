@@ -290,6 +290,7 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-250 | 소유한 옵션의 `?.` 결과가 그 옵션을 빌리면(`mk()?.name_ref()`) 컴파일러가 'index out of bounds' panic | `sema_expr.semaOptChain`이 결과의 주인을 체인 블록과 함께 사라지는 숨은 지역 `_chain_opt`로 둠 | 0.5.6 뒤 리뷰 | 중간(컴파일러 panic) | 2026-12-02 수정. 체인 블록의 지역을 빌린 결과는 오류. 테스트 `memory/option_chain_borrow_temp_error.cy` · `types/option_chain.cy` |
 | F-251 | 이미 쓰인 이름의 error set 선언(`type E error:` 두 번) 뒤 정리 단계에서 segfault | `sema_type.reserve_error_set` · `sema.unionErrorSets`의 `errdefer`가 집합을 타입에 넘긴 뒤에도 해제 | 0.5.6 뒤 리뷰 | 중간(이중 해제) | 2026-12-02 수정. 타입이 소유한 뒤에는 `errdefer`를 끔. 테스트 `types/error_set_redeclare_error.cy` |
 | F-252 | ``type Less trait: fn `<`(o &Self) -> bool``가 있으면 쓰지 않아도 'Maximum resolve depth reached.'(0.5.1은 컴파일됨) | `module.checkCompareMethod`가 trait 메서드의 `&Self`를 `ensure_resolved_type`으로 풀며 trait를 다시 해석 | 0.5.6 뒤 리뷰 | 중간(회귀) | 2026-12-02 수정. trait 메서드는 건너뜀. 테스트 `types/trait_compare_op.cy` |
+| F-253 | `[]i32{1, 2} == {1, 2}` · `xs == {{x=1, y=2}}` · `Map[str, int]{...} == {b=2, a=1}`가 대상 타입 오류(0.5.1은 컴파일됨, `Map.==` 문서의 예도 실패) | `sema_expr.semaOpMethod`가 오른쪽을 빌려 받는 메서드에서 오른쪽을 대상 타입 없이 검사 | 0.5.6 뒤 리뷰 | 중간(회귀) | 2026-12-02 수정. 왼쪽 타입(빌림이면 그 대상)을 힌트로 줌. 테스트 `core/slice_eq.cy` · `core/map_eq.cy` |
 
 ## 우선순위 한 장 요약
 

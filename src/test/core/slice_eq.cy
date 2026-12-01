@@ -84,4 +84,12 @@ test.eq(true, Name{text='x', note='a'} == Name{text='x', note='b'})
 test.eq(false, Name{text='x', note='a'} != Name{text='x', note='b'})
 test.eq(true, []Name{{text='x', note='a'}} == []Name{{text='x', note='b'}})
 
+-- A literal on the right takes the type of the left slice, also through a borrow.
+test.eq(true, []i32{1, 2} == {1, 2})
+test.eq(true, []Name{{text='x', note='a'}} == {{text='x', note='b'}})
+nums := []int{1, 2}
+nums_ref := &nums
+test.eq(true, nums_ref.* == {1, 2})
+test.eq(false, nums != {1, 2})
+
 --cytest: pass

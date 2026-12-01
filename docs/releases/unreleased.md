@@ -94,3 +94,7 @@ tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Futu
 - 회귀 수정: 비교 연산자를 `&Self`로 받는 trait(``type Less trait: fn `<`(o &Self) -> bool``)가 있으면 쓰지 않아도 프로그램이
   'Maximum resolve depth reached.'로 컴파일되지 않았다(F-252). 복사할 수 없는 타입의 비교 연산자 검사가 trait 메서드에서 trait를
   다시 해석했다. trait 메서드는 구현하는 타입에서 검사한다.
+- 회귀 수정: 오른쪽 피연산자를 빌려 받는 연산자 메서드(슬라이스 · `Array` · `Map`의 `==`)에서 오른쪽 리터럴이 왼쪽 타입을 받지
+  못했다(F-253). `[]i32{1, 2} == {1, 2}`가 'Expected argument `&[]i32`, found `[]int`', `xs == {{x=1, y=2}}`가 대상 타입 없음
+  오류였다(0.5.1에서는 됐다). 위 `Map` 절의 `Map[str, int]{a=1, b=2} == {b=2, a=1}`도 이 수정으로 컴파일된다. 왼쪽 타입은
+  힌트이고, 다른 타입을 받는 오버로드는 그대로 고른다.

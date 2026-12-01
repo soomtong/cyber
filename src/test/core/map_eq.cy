@@ -59,4 +59,8 @@ type Shape trait:
 m := Map[str, ^Dyn[Shape]]{}
 test.eq(0, m.size())
 
+-- A literal on the right takes the type of the left map.
+test.eq(true, Map[str, int]{a=1, b=2} == {b=2, a=1})
+test.eq(false, Map[str, int]{a=1} != {a=1})
+
 --cytest: pass

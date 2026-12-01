@@ -3158,8 +3158,10 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) 
 /// type: both branches take the wider type (`A` and `A || B`, `A!T` and `!T`), and the result local is retyped.
 fn semaElseJoin(c: *cy.Chunk, else_n: *ast.Node, target_t: **cy.Type, res_local: sema.LocalId) !sema.ExprResult {
     // An `else if` takes the first branch's type as a join hint: its branches convert to it or join with it.
-    var res = if (else_n.type() == .if_expr)
-        try c.semaExpr(else_n, .{ .target_t = target_t.*, .join_hint = true })
+    // `else (if ...)` joins like `else if`.
+    const inner_n = ungroup(else_n);
+    var res = if (inner_n.type() == .if_expr)
+        try c.semaExpr(inner_n, .{ .target_t = target_t.*, .join_hint = true })
     else
         try semaExprHint(c, else_n, target_t.*);
     if (res.type == target_t.* or res.type.id() == bt.Never) return res;
@@ -3180,8 +3182,9 @@ fn semaElseJoin(c: *cy.Chunk, else_n: *ast.Node, target_t: **cy.Type, res_local:
 /// The first branch of an `if` expression under a join hint (`Cstr.join_hint`): the hint's type when the branch has
 /// it or converts to it, the wider type of an error value or result that joins with it, or else its own type.
 fn semaJoinBranch(c: *cy.Chunk, node: *ast.Node, hint_t: *cy.Type) !sema.ExprResult {
-    var res = if (node.type() == .if_expr)
-        try c.semaExpr(node, .{ .target_t = hint_t, .join_hint = true })
+    const inner_n = ungroup(node);
+    var res = if (inner_n.type() == .if_expr)
+        try c.semaExpr(inner_n, .{ .target_t = hint_t, .join_hint = true })
     else
         try semaExprHint(c, node, hint_t);
     if (res.type == hint_t or res.type.id() == bt.Never) return res;
@@ -3198,9 +3201,13 @@ fn isErrorOrResult(type_: *cy.Type) bool {
 }
 
 fn isErrorLitNode(node_: *ast.Node) bool {
+    return ungroup(node_).type() == .error_lit;
+}
+
+fn ungroup(node_: *ast.Node) *ast.Node {
     var node = node_;
     while (node.type() == .group) node = node.cast(.group).child;
-    return node.type() == .error_lit;
+    return node;
 }
 
 /// The newtype that takes `op` from its field (`with Ops[...]`), when `left_t` is one.

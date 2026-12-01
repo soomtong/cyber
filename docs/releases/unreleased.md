@@ -24,3 +24,9 @@
 없으면 map을 비교하는 자리에서만 컴파일 오류다('`^Dyn[Shape]` has no `==` operator.'). Rust · Python · Nim과 같은 규칙이고,
 0.5.3의 슬라이스 `==`(원소 비교)와 맞춘 것이다.
 
+
+## 괄호로 감싼 안쪽 `if`도 합류한다
+
+`else (if (c) a else b)`와 `else if (d) (if (c) a else b)`처럼 괄호로 감싼 안쪽 `if` 식이 `else if`와 같이 첫 갈래의 타입에
+합류한다. 전에는 괄호 때문에 합류하지 않아, 첫 갈래가 `A!str`이고 안쪽 갈래가 리터럴이나 다른 집합이면 'Expected `B!str`, got
+`A!str`.' 같은 오류였다.

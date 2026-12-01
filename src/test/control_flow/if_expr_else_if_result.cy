@@ -42,4 +42,20 @@ test.eq(r5!, 'text o')
 r6 := if (d) sa(true) else if (d) so(true) else 'end'
 test.eq(r6!, 'end')
 
+-- A parenthesized `if` in an `else` or in a branch of an `else if` joins like a bare `else if`.
+type B error:
+    case Z
+
+fn sb() -> B!str:
+    return error.Z
+
+r7 := if (d) sa(true) else (if (c) 'lit' else sa(false))
+test.eq(type.name(type.of(r7)), 'A!str')
+test.eq(r7!, 'lit')
+r8 := if (d) sa(true) else if (c) (if (c) sb() else 'x') else sa(false)
+test.eq(type.name(type.of(r8)), '!str')
+test.eq(r8 !else 'e', 'e')
+r9 := if (d) sa(true) else ((if (d) so(true) else 'end'))
+test.eq(r9!, 'end')
+
 --cytest: pass

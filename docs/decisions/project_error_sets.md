@@ -388,9 +388,8 @@ n := int.parse(s) !else |err|:
 - 실패한 세션 컴파일이 선언한 별칭은 이전 합의 표시 이름에서 지운다(`carryFailedCompile`).
 - `type.of(if ...)`가 결과의 관리 값을 새게 하던 것(`type.of`가 식을 버릴 때 `if` 식의 숨은 지역이 파괴되지 않음)은
   2026-12-01에 고쳤다(F-248): `type.of`의 식은 `if false` 블록 안에서 검사만 한다.
-- 남은 것(Fable 최종 리뷰의 비차단 메모, 2026-12-01): 괄호로 감싼 안쪽 `if`(`else if (c) (if (d) so() else 'x')`)는 합류하지
-  않는다. `semaElseJoin` · `semaJoinBranch`가 노드가 `.if_expr`일 때만 힌트를 주기 때문이고, `.group`을 벗기면 된다. 0.5.4에는
-  닫힌 결과가 없어 회귀는 아니다.
+- 괄호로 감싼 안쪽 `if`(`else if (c) (if (d) so() else 'x')`, `else (if ...)`)도 합류한다(2026-12-01, Fable 최종 리뷰의
+  비차단 메모). `semaElseJoin` · `semaJoinBranch`가 `.group`을 벗기고 `.if_expr`인지 본다(`sema_expr.ungroup`).
 
 ## 리뷰 (2026-11-30 ~ 12-01)
 

@@ -274,11 +274,15 @@ fn run() -> !void                          -- 열린 집합, 지금과 같음
   이름 있는 집합이 있으면 그 타입이 된다.
 - `Result.unwrap()` · `unwrap_error()`는 `E!T`에서도 된다. `unwrap_error()`는 `E`의 값을 돌려준다. 집합 값은 `?error` ·
   `?E2`(E ⊆ E2)로도 암시 변환된다.
-- `scope` 블록은 집합 검사를 하지 않는다. 블록 끝의 `s.join()!`가 열린 `!void`라 `E!T` 함수 안의 `scope`는 '`!` would return
-  any `error` ...' 오류다. `scope`는 열린 `!T` 함수나 `try` 안에서 쓴다.
-
-### 어디에 있나
-
+- `scope |s|:` 블록의 오류 집합은 블록 안에서 추론한다(2026-12-01, 사용자 결정 "블록 안 추론"): 그 이름으로 `s.start(...)`한
+  fiber들의 반환 집합의 합이다(`void` fiber는 빈 기여, 열린 `!void` fiber가 있으면 열린 `error`). 전에는 집합 검사를 하지 않아
+  블록 끝의 `s.join()!`가 열린 `!void`였고, `E!void` fiber는 `Scope.start`가 거부했다. 건전성을 위해 본문이 `s`를
+  `s.start` · `s.active()`의 수신자 밖에서 쓰면(빌려 넘기기, `s.join()` 직접 호출, 다른 지역에 담기, 람다 캡처,
+  `Scope.start(&&s, ...)`) 열린 `error`로 물러나고, 닫힌 함수에서는 전용 오류('The fibers of the `scope` block can return any
+  `error`: ...')다. 집합 밖 fiber는 `s.start` 자리, 본문의 `!`는 그 자리에서 함수의 반환 집합과 검사한다(`TryCtx.check_ret`).
+  본문 안 조기 탈출의 join은 오류 타입을 블록 끝(mid)에서 fiber 전체 합으로 더한다. 바깥 블록을 안쪽 `scope`나 `try` 안에서
+  떠나는 탈출은 열린 `error`라 닫힌 함수에서 오류다. 구현은 `sema_stmt.zig`의 `OpenScopeBlock`(`fiber_err_t` · `uses` ·
+  `known_uses`) · `addScopeFiber` · `semaScopeError`, 사용 횟수는 `sema_local.lookupIdent`.
 - 파서(`src/parser.zig`): `parseErrorSetDecl`이 `type E error:`를 `enumDecl`(`is_error_set = true`, 멤버는 `enumMember`)로
   만든다. `E!T`는 `parseTightTermWithLeft`의 `.bang`에서 `startsErrorUnionChild`가 참일 때(`!` 바로 뒤에 공백 없이 이름,
   `void`, `?`, `&`, `^`, `%`, `[]`) `error_union` 노드다. `f()![0]`은 그대로 언랩 뒤 인덱스다. `A || B!T`는

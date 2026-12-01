@@ -60,3 +60,16 @@
 다른 결과(`Box[B!int]`)는 타입 불일치 오류다. 값 뒤의 `!`는 그대로 언랩이다(`h()!%2`, `xs[r!%n]`). 타입 자리의 값 언랩
 (`Box[f()!]`)은 '`!` unwraps a result and can not be evaluated here. A result type is written `E!T`, `!T` or `E!%T` in a
 parameter type.' 오류다. tree-sitter 문법도 타입 자리의 `A!%T` · `[]A!%T` · `?A!%T`를 결과 타입으로 읽는다.
+
+## 닫힌 error set 함수 안의 `scope` 블록
+
+`fn w() -> A!void` 같은 닫힌 집합 fiber를 `s.start(w, {})`에 넘기면 'A fiber of a scope must return `void` or `!void`.'로
+거부되던 것을 고쳤다. `Scope.start`는 이제 `void` · `!void` · `E!void`를 받는다.
+`scope |s|:` 블록의 오류는 그 블록 이름으로 `s.start(...)`한 fiber들의 반환 집합의 합이다(사용자 결정, `void` fiber는 기여가
+없고, 열린 `!void` fiber가 하나라도 있으면 열린 `error`). 그래서 `fn run() -> A!void: scope |s|: s.start(w, {})`가 컴파일된다.
+전에는 블록 끝의 `s.join()!`가 열린 결과라 '`!` would return any `error` ...' 오류였다. 집합 밖 fiber는 그 `s.start(...)`
+자리에서 빠진 이름을 대는 오류다. 본문의 `!`도 블록 끝이 아니라 그 `!` 자리에서 함수의 집합과 검사한다. `try:` 안의 `scope`
+뒤 `else |err|`도 합 타입을 받는다. 본문이 `s`를 `s.start` · `s.active()` 밖에서 쓰면(`f(&&s)`, `s.join()`, 다른 지역에 담기,
+람다 캡처) 다른 코드가 아무 fiber나 시작할 수 있으므로 열린 `error`로 본다. 닫힌 함수에서는 'The fibers of the `scope` block
+can return any `error`: the block uses `s` other than in `s.start(...)` and `s.active()`, ...' 오류다. 바깥 `scope`를 안쪽 블록이나
+`try:` 안에서 떠나는 탈출은 여전히 열린 `error`다.

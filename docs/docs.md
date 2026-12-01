@@ -4942,7 +4942,7 @@ The fibers of a scope do not outlive the block:
 Blocks can be nested, and a fiber of a scope can have a `scope` block of its own.
 
 ### Scope errors.
-The entry function of a fiber returns `void` or `!void`. An error ends the whole group:
+The entry function of a fiber returns `void`, `!void` or `E!void`. An error ends the whole group:
 
 * When a fiber returns an error, the other fibers are [cancelled](#cancellation) and the error leaves the block like a failing `!`: the function returns it, or it goes to the `else` block of an enclosing `try`, or it panics at the top level. The fibers that come after it in the same round are cancelled at once.
 * When a `!` in the body fails, the fibers that were started are cancelled and the error goes on the same way.
@@ -4981,6 +4981,20 @@ fn run() -> int:
     return 1
 ```
 
+The error of the block has the error sets of the fibers that `start` on its name starts: a `void` fiber adds nothing, and an open `!void` fiber makes it any `error`. So a function with a closed error set can hold the block, and a fiber with a name outside the set is an error at its `start`:
+```cy
+type A error:
+    case X
+
+fn work() -> A!void:
+    return error.X
+
+fn run() -> A!void:
+    scope |s|:
+        s.start(work, {})
+```
+When the body uses the name in another way than `s.start(...)` and `s.active()` (passing `&&s` to a function, calling `s.join()`), other code could start any fiber, and the error is any `error`.
+
 ### Scope borrows.
 Because the fibers are done when the block is left, `start` on the name of the block takes borrows. A fiber can read and write a value of the function that holds the block without a `^T` reference:
 ```cy
@@ -5006,7 +5020,7 @@ The rules follow from the lifetime of the fibers:
 The block is built on the `Scope` type, which can be used directly when the group does not fit a block:
 
 * `Scope.new()` returns an empty scope.
-* `start(func, {args})` adds a fiber. It does not take borrows.
+* `start(func, {args})` adds a fiber whose function returns `void`, `!void` or `E!void`. It does not take borrows.
 * `join() -> !void` runs the fibers until all are done. It returns the first error after cancelling the others.
 * `abort()` cancels the fibers that are not done.
 * `active()` returns how many fibers are not done.

@@ -264,6 +264,9 @@ fn reportMoveAcross(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) anyerror {
     if (expr_name) |expr| {
         return c.reportErrorFmt("Cannot move `{}` inside {}: a part of the expression is evaluated conditionally. Borrow it with `&{}`, or move it to a variable in a statement before this one.", &.{v(name), v(expr), v(name)}, node);
     }
+    if (b.type_of) {
+        return c.reportErrorFmt("Cannot move `{}` inside `type.of`: its expression is only checked, never evaluated. Borrow it with `&{}`, or leave out `move`.", &.{v(name), v(name)}, node);
+    }
     if (b.move_branch == .else_cond) {
         return c.reportErrorFmt("Cannot move `{}` in the condition of an `else` branch: the condition is evaluated conditionally. Move it inside the branch, or borrow it with `&{}`.", &.{v(name), v(name)}, node);
     }

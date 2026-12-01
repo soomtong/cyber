@@ -769,6 +769,8 @@ fn test_meta(run: *Runner) void {
     run.case("meta/type_const.cy");
     run.case("meta/ct_if.cy");
     run.case("meta/ct_op_assign.cy");
+    run.case("meta/type_of_no_eval.cy");
+    run.case("meta/type_of_move_error.cy");
     run.case("meta/ct_var_decl.cy");
     run.case("meta/ct_var_decl_type_error.cy");
     run.case("meta/ct_var_assign_error.cy");

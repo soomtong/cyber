@@ -257,6 +257,9 @@ pub const Block = struct {
     /// Whether a local of an outer block can be moved here (`canMoveAcross`).
     move_branch: MoveBranch = .none,
 
+    /// The block of the expression of `type.of`, which is checked and never runs.
+    type_of: bool = false,
+
     /// The length of `Chunk.branch_moves` where the block began: the moves of outer locals after it are made in this
     /// block, or come from a statement of it that joined its branches.
     moves_start: u32 = 0,

@@ -3,3 +3,16 @@
 0.5.6(2026-12-01) 뒤 master에 들어간 변경을 커밋 순으로 모은다. 다음 릴리스 노트와 `docs/docs.md` 매뉴얼 갱신의 원본이다.
 사용자에게 보이는 동작이 바뀌는 커밋은 여기에 바로 적고, 언어 규칙이면 `docs/docs.md`에도 같이 적는다.
 전체 발견 이슈 표는 `docs/study/10-findings-register.md`, 컴파일러 한계의 결정은 `docs/decisions/project_compiler_limits.md`.
+
+## 연산자 메서드의 백틱 이름 호출
+
+연산자 메서드를 이름으로 부르는 ``a.`<`(b)``가 파서 panic('Expected name. .raw_string_lit')으로 죽던 것을 고쳤다(F-247).
+접근식 오른쪽의 백틱 이름을 메서드 이름으로 읽는다. 없는 이름은 다른 메서드처럼 'Can not find the symbol ...' 오류다.
+
+## `type.of`는 식을 실행하지 않는다
+
+`type.of(if (c) a else b)`가 `if` 식의 갈래를 실제로 실행하고 결과를 해제하지 않아 관리 값이 새던 것을 고쳤다(F-248).
+`and` · `or` · 문자열 템플릿처럼 문장으로 낮춰지는 식도 같았다(`type.of(side() + (if (c) 1 else 2))`가 `side()`를 불렀다).
+이제 `type.of`의 식은 검사만 하고 실행하지 않는다. 그 안의 `move`는 일어나지 않으므로 오류다: 'Cannot move `s` inside
+`type.of`: its expression is only checked, never evaluated. Borrow it with `&s`, or leave out `move`.'
+

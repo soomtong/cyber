@@ -386,8 +386,8 @@ n := int.parse(s) !else |err|:
 - 스크립트가 core 집합과 같은 이름의 타입을 선언하면 core 쪽을 `core.ParseIntError`로 쓴다(`sym.errSetModuleName`).
 - 'Did you mean'은 편집 거리가 이름 길이의 절반보다 작을 때만 낸다.
 - 실패한 세션 컴파일이 선언한 별칭은 이전 합의 표시 이름에서 지운다(`carryFailedCompile`).
-- 남은 것: `type.of(if ...)`가 결과의 관리 값을 새게 하는 것은 이전부터의 문제다(`type.of`가 식을 버릴 때 `if` 식의 숨은
-  지역이 파괴되지 않음). error set과 관계없어 그대로 두었다.
+- `type.of(if ...)`가 결과의 관리 값을 새게 하던 것(`type.of`가 식을 버릴 때 `if` 식의 숨은 지역이 파괴되지 않음)은
+  2026-12-01에 고쳤다(F-248): `type.of`의 식은 `if false` 블록 안에서 검사만 한다.
 - 남은 것(Fable 최종 리뷰의 비차단 메모, 2026-12-01): 괄호로 감싼 안쪽 `if`(`else if (c) (if (d) so() else 'x')`)는 합류하지
   않는다. `semaElseJoin` · `semaJoinBranch`가 노드가 `.if_expr`일 때만 힌트를 주기 때문이고, `.group`을 벗기면 된다. 0.5.4에는
   닫힌 결과가 없어 회귀는 아니다.

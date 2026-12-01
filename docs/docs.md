@@ -5417,6 +5417,8 @@ The `meta` module contains metaprogramming utilities. See the [`meta` docs](api.
 #meta.log(info.fields.length)
 ```
 
+`type.of(e)` is the type of the expression `e`. The expression is only checked, never evaluated: `type.of(if (c) make() else other())` calls neither function, and a `move` inside it is a compile error.
+
 A trait has the case `.trait` with its name:
 ```cy
 type Shape trait:

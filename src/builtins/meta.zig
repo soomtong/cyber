@@ -845,7 +845,24 @@ pub fn type_size(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
 
 pub fn type_of(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const expr = ctx.args[0].asPtr(*cy.ast.Node);
+    if (c.semaBlocks.items.len == 0) {
+        const res = try c.semaExpr(expr, .{});
+        return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initPtr(res.type));
+    }
+    // The expression is only looked at. Statements it lowers to (the hidden local of an `if` expression and its
+    // branches) go in a block behind `if false`, so they never run and its value is dropped where it ends.
+    const block_id = try sema_local.pushBlock(c, expr);
+    c.semaBlocks.items[block_id].type_of = true;
     const res = try c.semaExpr(expr, .{});
+    if (res.resType != .ct_value and res.type.id() != bt.Void) {
+        _ = try c.ir.pushStmt(.discard, expr, .{ .expr = res.ir });
+    }
+    const stmts = try sema_local.popBlock(c);
+    const cond = try c.ir.newExpr(.falsev, c.sema.bool_t, expr, .{});
+    _ = try c.ir.pushStmt(.if_block, expr, .{
+        .cond_expr = cond,
+        .body_head = stmts.first,
+    });
     const val = cy.Value.initPtr(res.type);
     return cy.TypeValue.init(ctx.func.sig.ret, val);
 }

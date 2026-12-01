@@ -284,6 +284,8 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-244 | `run(fn(): print(3), 2)`가 'Expected closing parenthesis.', 여러 줄 목록의 `f=fn(): g(), n=5,` · `o ?else: panic('x'), 2,`가 다중 대입으로 읽혀 ParseError | 호출 인자 목록이 블록 람다 뒤에서 목록을 끝냄(`endsWithBlock`), 다중 대입 판단이 그 줄만 훑어 윗줄의 여는 괄호를 못 봄 | 0.5.2 리뷰 | 중간 | 2026-12-01 수정. 파서의 `list_depth`(호출 인자 · 리터럴, 들여쓴 본문에서 0으로), 목록 안 한 줄 본문은 `,`에서 끝남. 테스트 `control_flow/one_line_body_comma*.cy` |
 | F-245 | `xs, n = xs.appended(v), n + 1`이 버퍼를 재사용하지 않아 반복문에서 O(n²)(3만 번에 340 ms 대 2 ms) | `sema_call.assignsToName`이 `multi_stmt`를 보지 않음, `semaMultiStmt`의 오른쪽 계산에 `assign_revive` 문맥이 없음 | 0.5.2 리뷰 | 중간(성능) | 2026-12-01 수정. 쌍마다 `assign_revive`, `AssignOptions.moved_by_right`. 테스트 `memory/slice_reuse_multi_assign.cy` |
 | F-246 | `time.parse_duration`의 `h` 13자리 · `m` 11자리를 넘는 소수가 끝자리 1 ns 작음(`'0.00000000000089h'`가 2 ns, 정확히는 3.204 ns) | 단위마다 정한 자릿수(`places`)까지만 읽고 버림 | 0.5.2 리뷰 | 낮음 | 2026-12-01 수정. 끝자리부터 `f = (d * nanos + f) / 10`으로 접어 정확한 바닥값. 테스트 `modules/time.cy`, 정확한 분수와 3002개 비교 0개 다름, time 차분 15000 `0 differ` |
+| F-247 | 연산자 메서드를 백틱 이름으로 부르는 ``a.`<`(b)``가 'Expected name. .raw_string_lit' panic | `ast.Node.nameOrNull`에 `raw_string_lit` 갈래가 없음(`declName`에는 있음) | 0.5.3 예제 작업(`project_slice_eq.md`) | 낮음 | 2026-12-01 수정. 테스트 `types/op_method_borrow.cy` |
+| F-248 | `type.of(if ...)`가 갈래를 실행하고 결과의 관리 값을 샘, `type.of`의 `and` · 템플릿 · 호출도 실행됨 | `type.of`가 `semaExpr`의 IR 문장(숨은 지역 · 갈래)을 현재 블록에 그대로 두고 결과를 버림 | 0.5.5 error set 작업(`project_error_sets.md`) | 중간(누수 · 부수 효과) | 2026-12-01 수정. 식을 `if false` 블록 안에서 검사하고 버림, 그 안의 `move`는 오류(`Block.type_of`). 테스트 `meta/type_of_no_eval.cy` · `meta/type_of_move_error.cy` |
 
 ## 우선순위 한 장 요약
 

@@ -1162,6 +1162,7 @@ pub const Node = struct {
     pub fn nameOrNull(self: *Node) ?[]const u8 {
         switch (self.type()) {
             .sq_string_lit => return self.cast(.sq_string_lit).asString(),
+            .raw_string_lit => return self.cast(.raw_string_lit).asRawString(),
             .at_lit => return self.cast(.at_lit).value.slice(),
             .ident => return self.cast(.ident).name.slice(),
             else => return null,

@@ -68,6 +68,11 @@ fn run():
 
     test.eq(true, P{n=1} < P{n=2})
 
+    -- An operator method can be called by its backtick name.
+    test.eq(true, a.`<`(&b))
+    test.eq(3, a.`+`(&b))
+    test.eq(false, P{n=2}.`<`(P{n=1}))
+
 run()
 test.eq(8, deinits)
 

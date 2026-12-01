@@ -343,9 +343,14 @@ n := int.parse(s) !else |err|:
   고른다.
 - 값을 돌려주는 함수(`-> Error`, 결과가 아님)도 된다. `os.from_errno` 같은 변환 함수는 `-> Error`로 선언하면 호출자가 그 값을
   바로 `return`할 수 있다.
-- `#[bind]` 네이티브 함수: `.cy` 선언의 반환 타입에 집합을 쓰면 된다(`#[bind] fn f() -> Error!int`). 레이아웃이 `!T`와 같아
-  Zig 쪽은 바뀌지 않는다. 대신 컴파일러는 네이티브가 돌려주는 이름을 확인하지 못한다. 집합에 없는 이름을 돌려주면 `else` 없는
-  `switch`가 아무 case도 타지 않으므로, 네이티브가 낼 수 있는 이름을 모두 집합에 넣는다.
+- `#[bind]` 네이티브 함수: `.cy` 선언의 반환 타입에 집합을 쓰면 된다(`#[bind] fn f() -> Error!int`, 값이면 `-> Error`).
+  레이아웃이 `!T`와 같아 Zig 쪽은 바뀌지 않는다. 직접 호출은 런타임에 이름을 검사한다(2026-12-01, 사용자 결정 "런타임 검사"):
+  `bc_gen.push_chk_err_set`이 `call_host` 뒤에 opcode `chk_err_set`을 넣고, 결과는 오류 case(tag 0)일 때만 `vm.zCheckErrSet`이
+  `ErrorSet.has`로 찾아 집합 밖이면 panic('Native function `os.f` returned `error.Foo`, which is not in `os.Error`.')한다. 성공
+  경로에는 opcode dispatch와 tag 비교 한 번이 남는다(host 호출 명령에는 fn 포인터뿐이라 모든 host 호출에서 메타데이터를 찾는 안을
+  피함). 함수 값(`call_ptr`) · trait vtable · 결과를 버리는 호출 · `-> ?E` · 컴파일 타임 평가는 검사하지 않으므로, 네이티브가 낼
+  수 있는 이름은 여전히 모두 집합에 넣는다. `cl_future_complete_error`는 `Future[E!U]`에 집합 밖 이름이면 `false`다. 2026-12-01
+  점검: std · core에 닫힌 집합을 돌려주는 `#[bind]`는 없다(닫힌 집합 함수는 모두 `.cy` 구현).
 - trait 메서드와 함수 타입의 반환 집합은 공변이다("변성 (2026-12-01)"). `io.Reader.read`는 열린 `!int`이고, 그것을 구현하는
   `os.File.read(buf [&]byte)` · `write`는 `os.Error!int`다(전에는 사양 12 때문에 `!int`로 남았다).
 - 집합 이름은 `<영역>Error`(사양 16). core의 이름(`ParseIntError`, `ParseFloatError`, `Utf8Error`, `EnumValueError`)은

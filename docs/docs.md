@@ -5487,6 +5487,8 @@ The `#[bind]` annotation creates a compiler hook for a type or function declarat
 [`libcyber`](#libcyber) allows an embedder to register these hooks.
 Many of the builtins in Cyber core and std modules are implemented using these bind hooks.
 
+A bound function can return a closed [error set](#error-set-type) (`#[bind] fn get() -> Error!int`, or a value `-> Error`). A direct call checks the name that the host gives: a name outside the set panics at the call with 'Native function `mod.get` returned `error.Foo`, which is not in `mod.Error`.' A call through a function value or a trait is not checked, so the host must give only names of the set.
+
 ## Templates.
 Templates generate varying types and functions with template parameters.
 See [Custom types / Type templates](#type-templates) and [Functions / Function templates](#function-templates).
@@ -7096,7 +7098,7 @@ fn write(path str, text str) -> !void:
     return write_async(path, text).await()
 ```
 
-* `cl_future_complete` copies the value and the future owns it afterwards, as a return slot does. For a `Future[!U]` the value is the `U`. `cl_future_complete_error` completes a `Future[!U]` with an error.
+* `cl_future_complete` copies the value and the future owns it afterwards, as a return slot does. For a `Future[!U]` the value is the `U`. `cl_future_complete_error` completes a `Future[!U]` with an error. For a `Future[E!U]` it returns `false` for a name that is not in `E`.
 * `cl_vm_resume` follows the rules of `cl_vm_evalx`. It returns `CL_AWAIT` again at the next `await`, and also when the pending future was not completed. A resume clears an interrupt request that arrived while the eval was suspended, as the start of an eval does, so a wall clock timer does not count the time the host waited. The fuel is not refilled.
 * While an eval is suspended, `cl_vm_eval*`, `cl_vm_validate` and `cl_vm_compile*` return `CL_ERROR_SUSPENDED`. `cl_vm_reset` and `cl_vm_deinit` abandon the suspended eval first.
 * `cl_vm_abandon` drops the suspended eval with the outcome of an interrupt: the main locals are gone, the declarations stay. The panic summary names the abandoned `await`.

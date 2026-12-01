@@ -73,3 +73,11 @@ parameter type.' 오류다. tree-sitter 문법도 타입 자리의 `A!%T` · `[]
 람다 캡처) 다른 코드가 아무 fiber나 시작할 수 있으므로 열린 `error`로 본다. 닫힌 함수에서는 'The fibers of the `scope` block
 can return any `error`: the block uses `s` other than in `s.start(...)` and `s.active()`, ...' 오류다. 바깥 `scope`를 안쪽 블록이나
 `try:` 안에서 떠나는 탈출은 여전히 열린 `error`다.
+
+## `#[bind]` 함수의 오류 이름 검사
+
+네이티브 `#[bind]` 함수의 `.cy` 선언이 닫힌 error set 결과(`-> Error!int`, `-> (A || B)!T`)나 집합 값(`-> Error`)을 돌려줄 때,
+네이티브가 준 오류 이름이 집합에 없으면 호출 자리에서 panic한다(사용자 결정): 'Native function `mod.get` returned `error.Foo`,
+which is not in `mod.Error`.' 전에는 그 이름이 `else` 없는 `switch`의 어느 case에도 맞지 않고 조용히 지나갔다. 성공 경로에는
+tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Future[E!U]`에 집합 밖 이름을 주면 `false`를 돌려준다.
+함수 값이나 trait를 거친 호출은 검사하지 않는다. 표준 모듈에는 닫힌 집합을 돌려주는 bind 함수가 없어 영향이 없다.

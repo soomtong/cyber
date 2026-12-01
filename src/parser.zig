@@ -70,6 +70,11 @@ pub const Parser = struct {
     blockStack: std.ArrayList(Block),
     cur_indent: u32,
 
+    /// The number of argument lists and literals (`f(...)`, `{...}`) around the current position, since the start of
+    /// the indented body the position is in. A `,` after a one-line body inside one ends the body
+    /// (`run(fn(): f(), 2)`); outside, it can continue a multiple assignment (`if c: a, b = b, a`).
+    list_depth: u32 = 0,
+
     has_top_ct_stmt: bool,
 
     // TODO: This should be implemented by user callbacks.
@@ -209,6 +214,7 @@ pub const Parser = struct {
         try self.ast.clearNodes();
         self.blockStack.clearRetainingCapacity();
         self.cur_indent = 0;
+        self.list_depth = 0;
 
         const indent = (try self.consumeFirstIndent()) orelse {
             return self.ast.newNode(.root, .{
@@ -383,6 +389,10 @@ pub const Parser = struct {
         const prevIndent = self.cur_indent;
         self.cur_indent = reqIndent;
         defer self.cur_indent = prevIndent;
+        // The statements of an indented body start new lines: a list around the body does not hold them.
+        const prev_list_depth = self.list_depth;
+        self.list_depth = 0;
+        defer self.list_depth = prev_list_depth;
 
         const stmt_start = self.node_stack.items.len;
         defer self.node_stack.items.len = stmt_start;
@@ -3760,6 +3770,8 @@ pub const Parser = struct {
         const start = self.next_pos;
         // Assume first token is left brace.
         self.advance();
+        self.list_depth += 1;
+        defer self.list_depth -= 1;
         self.consumeWhitespaceTokens();
 
         if (self.peek().tag() == .right_brace) {
@@ -3871,6 +3883,8 @@ pub const Parser = struct {
     fn parseCallArgs(self: *Parser, hasNamedArg: *bool) ![]*ast.Node {
         // Assume first token is left paren.
         self.advance();
+        self.list_depth += 1;
+        defer self.list_depth -= 1;
 
         const start = self.node_stack.items.len;
         defer self.node_stack.items.len = start;
@@ -3889,7 +3903,8 @@ pub const Parser = struct {
                 if (token.tag() != .comma and token.tag() != .new_line) {
                     break;
                 }
-                if (endsWithBlock(arg)) {
+                // An indented block ends the list. A `,` right after a lambda ends its one-line body instead.
+                if (endsWithBlock(arg) and token.tag() != .comma) {
                     break;
                 }
                 self.advance();
@@ -3907,6 +3922,13 @@ pub const Parser = struct {
 
         self.consumeWhitespaceTokens();
         if (self.peek().tag() != .right_paren) {
+            const tag = self.peek().tag();
+            if (tag == .equal or tag == .colon_equal) {
+                for (self.node_stack.items[start..]) |arg| {
+                    if (arg.type() != .lambda_multi) continue;
+                    return self.reportError("A `,` in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.", &.{});
+                }
+            }
             return self.reportError("Expected closing parenthesis.", &.{});
         }
         self.advance();
@@ -5502,7 +5524,7 @@ pub const Parser = struct {
             return null;
         };
 
-        if (self.peek().tag() == .comma and (allow_block or self.isMultiStmtOnLine(self.next_pos))) {
+        if (self.peek().tag() == .comma and (allow_block or (self.list_depth == 0 and self.isMultiStmtOnLine(self.next_pos)))) {
             return self.parseMultiStmt(start, expr);
         }
 

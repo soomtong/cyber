@@ -176,6 +176,8 @@ xs[0], xs[1] = xs[1], xs[0]
 ```
 Each side has the same number of items: '2 places take 2 values, found 3.' The places of `=` are variables, fields and elements, the names of `:=` are new variables. A value that can not be copied (`NoCopy`, such as `Array`) moves, as in a single assignment. A literal takes the type of its place (`i, j = 0, 1` for `i32` variables). Compound assignments (`+=`) take one variable. A function returns one value, so `q, r := divmod(7, 2)` is an error: the right side has one value.
 
+A one-line body (`if c: a, b = b, a`) holds a multiple assignment. Inside an argument list or a literal, a `,` ends a one-line body instead and starts the next item, also when the list goes over lines: `run(fn(): note('a'), 2)`, `H{f=fn(): note('h'), n=1}`, `add(o ?else: panic('none'), 2)`. A lambda there that assigns more than one value is written with an indented body; `run(fn(): a, b = b, a)` is the parse error 'A `,` in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'
+
 A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an `if` or a `switch` case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain `if` body without `else` can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function.
 
 ### `var` declaration.

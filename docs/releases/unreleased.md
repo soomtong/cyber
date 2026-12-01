@@ -57,3 +57,13 @@
 - 매뉴얼이 기본 키로 약속한 `Map[Object, V]`가 'Cannot cast a struct type.'(`AutoHash[Object]`)으로 컴파일되지 않았다. 이제
   `^T` 키처럼 대상의 주소로 해시한다. 같은 대상을 담은 `Object`는 같은 키이고, 내용이 같아도 따로 만든 참조는 다른 키다.
 
+## 목록 안 한 줄 본문 뒤의 쉼표
+
+- 호출 인자의 한 줄 본문 람다 뒤에 인자가 더 오면 ParseError였다(`run(fn(): print(3), 2)`가 'Expected closing parenthesis.').
+  0.5.2에서 리터럴과 `?else`는 고쳤지만 호출 인자의 람다는 빠져 있었다.
+- 여러 줄에 걸친 목록에서 한 줄 본문 뒤 같은 줄에 항목이 더 오면(`f=fn(): note('t'), n=5,`, `o ?else: panic('x'), 2,`)
+  다중 대입으로 읽어 ParseError였다. 이제 파서가 목록(호출 인자 · 리터럴) 안인지를 추적해서, 목록 안의 한 줄 본문에서는 `,`가
+  언제나 본문을 끝낸다. 목록 밖(`if c: a, b = b, a`)과 목록 안 람다의 들여쓴 본문은 전처럼 다중 대입이다.
+- 호환성: 목록 안 한 줄 본문 람다의 다중 대입(`run(fn(): a, b = b, a)`)은 'A `,` in an argument list ends the one-line body of
+  a lambda before it. Write the body as an indented block to assign more than one value.' 들여쓴 본문으로 쓴다.
+

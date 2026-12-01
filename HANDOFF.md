@@ -43,9 +43,9 @@
 - [x] F-242(2026-12-01): `#var x T = e`가 표기 타입 적용, `#a, b := 1, 2`는 차례로 선언(사용자 결정: 구조분해가 아닌 단순
   선언 둘), 컴파일 타임 대입은 뜻이 통하는 오류.
 - [x] F-243(2026-12-01): `Map[Object, V]`의 해시를 대상 주소로.
+- [x] F-244(2026-12-01): 목록 안 한 줄 본문 뒤 `,`는 언제나 본문을 끝냄(파서 `list_depth`, A안). 호출 이름 인자(`f(n: 1)`)는
+  sema가 'Unsupported named args.'다(파서만 받음).
 - [ ] 0.5.2 리뷰에서 보았으나 고치지 않은 것(`docs/releases/0.5.2.md` 끝 문단). 우선순위 높은 것부터:
-  - 여러 줄 목록 안 한 줄 본문 뒤 쉼표의 ParseError(같은 줄에 `n=1` 같은 이름 인자가 있을 때). 괄호 안 한 줄 람다 본문의
-    다중 대입(`run(fn(): a, b = b, a)`)은 인자로 읽힌다.
   - `sema_call.assignsToName`이 `multi_stmt`를 보지 않아 버퍼 재사용 최적화가 빠진다.
   - `time.parse_duration`의 `h` 13자리 · `m` 11자리 넘는 소수는 끝자리가 1 ns 작을 수 있다.
 - [ ] numpy 같은 배열 모듈(0.6 후보, 조사만 함): `docs/decisions/project_std_ndarray_todo.md`의 "정할 것"(용도 · 차원 · BLAS ·

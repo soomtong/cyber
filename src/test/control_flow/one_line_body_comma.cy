@@ -26,6 +26,37 @@ r := int.parse('3')
 test.eq(5, add(r !else: panic('bad'), 2))
 test.eq(5, add(r !else |e|: panic('bad: %{e}'), 2))
 
+-- A lambda with a one-line body in an argument list, also when the list goes over lines.
+fn run(f fn() -> void, n int) -> int:
+    f()
+    return n
+test.eq(2, run(fn(): note('r'), 2))
+test.eq(3, run(
+    fn(): note('s'), 3,
+))
+test.eq('r', calls[3])
+test.eq('s', calls[4])
+
+-- In a literal that goes over lines, a field after the body on the same line is the next field.
+h2 := H{
+    f=fn(): note('t'), n=5,
+}
+h2.f()
+test.eq(5, h2.n)
+test.eq(7, add(
+    o ?else: panic('none'), 2,
+))
+
+-- In the indented body of a lambda in a list, a line is a statement again.
+fn run_last(n int, f fn() -> void) -> int:
+    f()
+    return n
+test.eq(4, run_last(4, fn():
+    a, b := 1, 2
+    if true: a, b = b, a
+    test.eq(2, a)
+))
+
 -- A one-line body is still a multiple assignment when the line holds `=` or `:=`.
 a, b := 1, 2
 if true: a, b = b, a

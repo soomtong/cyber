@@ -1090,6 +1090,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/multi_assign_moved_error.cy");
     run.case("control_flow/else_jump.cy");
     run.case("control_flow/one_line_body_comma.cy");
+    run.case("control_flow/one_line_body_comma_assign_error.cy");
     run.case("control_flow/for_iter_else_missing_error.cy");
     run.case("control_flow/for_iter_else_not_failing_error.cy");
     run.case("control_flow/for_iter_else_continue_error.cy");

@@ -22,6 +22,13 @@ test.eq(byte(Mask{65}), 65)
 test.eq(Ids{{1, 2}}.0.len(), 2)
 test.eq(Pick{none}.0 ?else 3, 3)
 
+-- A newtype of a newtype reads its fields in a chain (the tokenizer reads `0.0` as one number).
+type Outer(UserId)
+type Outer2(Outer)
+o := Outer{UserId{7}}
+test.eq(o.0.0, 7)
+test.eq(Outer2{o}.0.0.0, 7)
+
 -- `use` gives the newtype the methods of the type it wraps.
 type Title(use str)
 test.eq(Title{'abc'}.upper(), 'ABC')

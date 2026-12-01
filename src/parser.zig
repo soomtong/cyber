@@ -4132,6 +4132,25 @@ pub const Parser = struct {
                             self.advance();
                             break :b try self.newIdentNode(start);
                         }
+                        // `b.0.0` of a newtype of a newtype: the tokenizer reads `0.0` as a float.
+                        if (tok.tag() == .float and std.mem.eql(u8, self.ast.src[tok.pos()..tok.data.end], "0.0")) {
+                            self.advance();
+                            const pos = tok.pos();
+                            const first = try self.ast.newNodeErase(.ident, .{
+                                .src = self.ast.src_id,
+                                .pos = pos,
+                                .name = .{ .ptr = self.ast.src.ptr + pos, .len = 1 },
+                            });
+                            left = try self.ast.newNodeErase(.accessExpr, .{
+                                .left = left,
+                                .right = first,
+                            });
+                            break :b try self.ast.newNodeErase(.ident, .{
+                                .src = self.ast.src_id,
+                                .pos = pos + 2,
+                                .name = .{ .ptr = self.ast.src.ptr + pos + 2, .len = 1 },
+                            });
+                        }
                         return self.reportError("Expected ident.", &.{});
                     };
                     left = try self.ast.newNodeErase(.accessExpr, .{

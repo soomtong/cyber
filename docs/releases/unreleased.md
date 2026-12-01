@@ -100,3 +100,5 @@ tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Futu
   힌트이고, 다른 타입을 받는 오버로드는 그대로 고른다.
 - 회귀 수정: 열린 결과 타입의 이름 있는 필드 하나인 tuple(`type P(f !int)`)을 newtype `f!int`로 읽어 `p.f`가 'Could not find the
   symbol `f`.'였다(F-254, 0.5.1에서는 됐다). `E!T`의 중위 `!`는 앞의 이름과 뒤의 타입에 모두 붙어 있을 때만이다.
+- newtype을 감싼 newtype의 필드를 이어 읽는 `b.0.0`이 'ParseError: Expected ident.'였다(F-255). 토크나이저가 `0.0`을 수 하나로
+  읽었다. 이제 `.0` 둘로 읽는다(`c.0.0.0`도). 전에는 `(b.0).0`으로 써야 했다.

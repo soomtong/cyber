@@ -1579,6 +1579,7 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
     const proc = c.proc();
     if (proc.try_ctx) |*try_ctx| {
         // Inside a `try` block: hand the error to the `else` block instead of leaving the proc.
+        if (try_ctx.check_ret) |ret_t| try cy.sema_err.checkPropagate(c, err.type, ret_t, node);
         try_ctx.err_t = try cy.sema_err.joinErrTypes(c, try_ctx.err_t, err.type, node);
         const err_local = &c.varStack.items[try_ctx.err_local];
         const open_err = try cy.sema_err.toOpenError(c, err, node);
@@ -1649,6 +1650,11 @@ pub fn semaPropagateError(c: *cy.Chunk, err: sema.ExprResult, node: *ast.Node) !
 ///         s.join()!                 -- the body reached its end: wait for the fibers
 ///
 /// A `return`, `break` or `continue` that leaves the body destructs `s`, which joins the fibers first.
+///
+/// The error of `s.join()!` has the union of the error sets of the fibers that the body starts with `s.start`
+/// (`OpenScopeBlock.fiber_err_t`), so the block works in a function that returns `E!T`. When the body names `s`
+/// in another way, other code can start a fiber with any error: the error is an open `error`. The error of the
+/// body at `mid` has the sets of its failing `!` and of the joins at its early exits.
 fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
     const node: *ast.Node = @ptrCast(stmt);
     if (stmt.name.type() != .ident) {
@@ -1678,6 +1684,9 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
     const borrow_t = try sema.get_ex_borrow_type(c, scope_t);
 
     var body_end_reachable = false;
+    // The error type of the fibers (`scopeFiberErrType`), and whether an early exit joined them.
+    var fiber_err_t: ?*cy.Type = null;
+    var exit_joined = false;
     // The outer locals that the body moved where it reaches its end: they are dead after the statement.
     var end_moves: std.ArrayListUnmanaged(sema.LocalId) = .empty;
     defer end_moves.deinit(c.alloc);
@@ -1708,15 +1717,32 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
             const exits_start = c.try_exits.items.len;
             const exit_moves_start = c.try_moves.items.len;
             const prev_ctx = proc.try_ctx;
-            proc.try_ctx = .{ .body_block = @intCast(body_block), .err_local = err_local.id, .track_moves = true };
+            const check_ret: ?*cy.Type = if (prev_ctx) |ctx| ctx.check_ret else b: {
+                if (proc.func == null or !proc.func.?.isResolved()) break :b null;
+                const ret_t = proc.getReturnType(c.sema);
+                break :b if (cy.sema_err.procErrType(ret_t) != null) ret_t else null;
+            };
+            proc.try_ctx = .{ .body_block = @intCast(body_block), .err_local = err_local.id, .track_moves = true, .check_ret = check_ret };
             {
                 try c.scope_blocks.append(c.alloc, .{
                     .local = scope_local.id,
                     .body_block = body_block,
                     .proc_depth = c.semaProcs.items.len,
+                    .check_ret = check_ret,
                 });
                 defer c.scope_blocks.items.len -= 1;
                 try semaStmts(c, stmt.stmts);
+                const open = c.scope_blocks.items[c.scope_blocks.items.len - 1];
+                fiber_err_t = scopeFiberErrType(c, open);
+                exit_joined = open.exit_joined;
+                if (open.check_ret != null and (open.captured or open.uses > open.known_uses)) {
+                    const ret_name = try c.sema.allocTypeName(open.check_ret.?);
+                    defer c.alloc.free(ret_name);
+                    const name = stmt.name.cast(.ident).name.slice();
+                    return c.reportErrorFmt("The fibers of the `scope` block can return any `error`: the block uses `{}` other than in `{}.start(...)` and `{}.active()`, so other code can start a fiber with it, and the function returns `{}`. Use `{}` only in `{}.start` and `{}.active()`, or give the function an open `!T` return type.", &.{
+                        v(name), v(name), v(name), v(ret_name), v(name), v(name), v(name),
+                    }, node);
+                }
                 body_end_reachable = c.block().endReachable;
                 const moves_start = c.block().moves_start;
                 if (body_end_reachable) {
@@ -1725,7 +1751,12 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
                 }
                 restoreMoves(c, moves_start);
             }
+            var body_err_t = c.proc().try_ctx.?.err_t;
             c.proc().try_ctx = prev_ctx;
+            if (exit_joined) {
+                // The joins at the early exits left their error type out (`semaScopeExitJoin`).
+                if (fiber_err_t) |err_t| body_err_t = try cy.sema_err.joinErrTypes(c, body_err_t, err_t, node);
+            }
             const exits = try c.alloc.dupe(sema.MovedBreak, c.try_exits.items[exits_start..]);
             defer c.alloc.free(exits);
             c.try_exits.items.len = exits_start;
@@ -1771,7 +1802,7 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
             c.varStack.items[err_local.id].type = .local;
             const err = try sema_expr.semaLocal(c, err_local.id, node);
             c.varStack.items[err_local.id].type = .dead;
-            try semaPropagateError(c, err, node);
+            try semaScopeError(c, err, body_err_t, node);
         }
         const mid_block = try sema_local.popBlock2(c, false);
         _ = try c.ir.pushStmt(.block, node, .{ .bodyHead = mid_block.first });
@@ -1784,7 +1815,7 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
 
         if (body_end_reachable) {
             // `s.join()!`
-            try semaScopeJoinCheck(c, scope_local.id, node);
+            try semaScopeJoinCheck(c, scope_local.id, fiber_err_t, false, node);
         }
     }
     endPlainBlockMoves(c, scope_idx);
@@ -1800,11 +1831,92 @@ pub const OpenScopeBlock = struct {
     /// Index of the body's block in `semaBlocks`.
     body_block: usize,
     proc_depth: usize,
+    /// The union of the error sets of the fibers that `s.start` started so far. Null while none can fail,
+    /// `error` when one returns an open `!void`.
+    fiber_err_t: ?*cy.Type = null,
+    /// The uses of the name `s`, and how many of them are `s.start(...)` or `s.active()`. Any other use can
+    /// hand the scope to code that starts a fiber with any error.
+    uses: u32 = 0,
+    known_uses: u32 = 0,
+    /// A lambda names `s`.
+    captured: bool = false,
+    /// An early exit joined the fibers and handed the error to the block's own `mid` (`semaScopeExitJoin`).
+    exit_joined: bool = false,
+    /// The `E!T` return type that the error of the block leaves (`TryCtx.check_ret`): `s.start` checks the
+    /// fiber against it.
+    check_ret: ?*cy.Type = null,
 };
 
+fn findScopeBlock(c: *cy.Chunk, local: sema.LocalId) ?*OpenScopeBlock {
+    var i = c.scope_blocks.items.len;
+    while (i > 0) {
+        i -= 1;
+        if (c.scope_blocks.items[i].local == local) return &c.scope_blocks.items[i];
+    }
+    return null;
+}
+
+/// A lookup of the name of a `scope |s|:` block (`sema_local.lookupIdent`). `captured` when a lambda names it.
+pub fn countScopeNameUse(c: *cy.Chunk, local: sema.LocalId, captured: bool) void {
+    const open = findScopeBlock(c, local) orelse return;
+    open.uses += 1;
+    if (captured) open.captured = true;
+}
+
+/// `s.active()` on the name of a `scope |s|:` block: a use that starts no fiber.
+pub fn noteScopeNameUse(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult) void {
+    if (rec.type() != .ident or rec_res.resType != .value_local) return;
+    const id = rec_res.data.value_local;
+    if (!c.varStack.items[id].scope_block) return;
+    const open = findScopeBlock(c, id) orelse return;
+    open.known_uses += 1;
+}
+
+/// The error type of the fibers of a `scope` block: null when none can fail, `error` when the body names `s` in
+/// a way other than `s.start` and `s.active()`.
+fn scopeFiberErrType(c: *cy.Chunk, open: OpenScopeBlock) ?*cy.Type {
+    if (open.captured or open.uses > open.known_uses) return c.sema.error_t;
+    return open.fiber_err_t;
+}
+
+/// `s.start(func, args)` of a `scope |s|:` block: the errors of `func` are errors of the block.
+fn addScopeFiber(c: *cy.Chunk, local: sema.LocalId, res: sema.ExprResult, node: *ast.Node) !void {
+    const open = findScopeBlock(c, local) orelse return;
+    open.known_uses += 1;
+    const ret_t: *cy.Type = b: {
+        if (res.ir.code == .call) {
+            const params = res.ir.cast(.call).func.sig.params();
+            if (params.len >= 2) {
+                const func_t = params[1].get_type();
+                if (func_t.kind() == .func_ptr) break :b func_t.cast(.func_ptr).sig.ret;
+            }
+        }
+        // Not known: any error.
+        break :b c.sema.error_t;
+    };
+    if (ret_t.id() == bt.Void) return;
+    const err_t = if (ret_t.kind() == .result) ret_t.cast(.result).err_t else c.sema.error_t;
+    // Say it at the call instead of at the end of the block.
+    if (open.check_ret) |check_t| try cy.sema_err.checkPropagate(c, err_t, check_t, node);
+    open.fiber_err_t = try cy.sema_err.joinErrTypes(c, open.fiber_err_t, err_t, node);
+}
+
+/// The error of a `scope` block goes on like at a failing `!`, as an `err_t`. Without `err_t` nothing fails and
+/// the code is not reached.
+fn semaScopeError(c: *cy.Chunk, err: sema.ExprResult, err_t: ?*cy.Type, node: *ast.Node) !void {
+    if (err_t) |t| {
+        try semaPropagateError(c, try cy.sema_err.toErrType(c, err, t, node), node);
+    } else {
+        const arg = Argument.initPreResolved(node, err);
+        const call = try c.semaCallFunc2(c.sema.panic_unwrap_error_fn, &.{arg}, &.{}, node);
+        _ = try sema_local.declareHiddenLocal(c, "_res", c.sema.void_t, call, node);
+    }
+}
+
 /// `s.join()!` for the `Scope` in the local `scope_local`: the fibers run to their end, and an error of a fiber
-/// goes on like at a failing `!`.
-fn semaScopeJoinCheck(c: *cy.Chunk, scope_local: sema.LocalId, node: *ast.Node) !void {
+/// goes on like at a failing `!`, as an `err_t` (`semaScopeError`). With `keep_ctx_type`, the error goes to the
+/// block's own `mid` and leaves the error type of the `try` context as it was: `mid` adds the fibers' type.
+fn semaScopeJoinCheck(c: *cy.Chunk, scope_local: sema.LocalId, err_t: ?*cy.Type, keep_ctx_type: bool, node: *ast.Node) !void {
     const scope_t = c.sema.scope_new_fn.sig.ret;
     const borrow_t = try sema.get_ex_borrow_type(c, scope_t);
     const scope_v = try sema_expr.semaLocal(c, scope_local, node);
@@ -1819,7 +1931,17 @@ fn semaScopeJoinCheck(c: *cy.Chunk, scope_local: sema.LocalId, node: *ast.Node) 
     _ = try sema_local.pushBlock(c, node);
     {
         const err = try sema_access.semaUnwrapResultErrorNoCheck(c, res, node);
-        try semaPropagateError(c, err, node);
+        if (keep_ctx_type) {
+            const ctx = &c.proc().try_ctx.?;
+            const prev_err_t = ctx.err_t;
+            const prev_check = ctx.check_ret;
+            ctx.check_ret = null;
+            try semaPropagateError(c, err, node);
+            c.proc().try_ctx.?.err_t = prev_err_t;
+            c.proc().try_ctx.?.check_ret = prev_check;
+        } else {
+            try semaScopeError(c, err, err_t, node);
+        }
     }
     const err_block = try sema_local.popBlock2(c, false);
     _ = try c.ir.pushStmt(.if_block, node, .{
@@ -1844,8 +1966,13 @@ fn semaScopeExitJoin(c: *cy.Chunk, loop_block: ?usize, node: *ast.Node) !void {
             if (open.body_block < idx) break;
         }
         if (c.compiler.record_refs and i == c.scope_blocks.items.len - 1) cy.refs.recordScopeExit(c, node);
+        // The block's own `try` context takes the error: its `mid` gives it the type of all the fibers of the
+        // body once the body is done (in a loop, a fiber that comes after the exit can have started in an earlier
+        // round). Another context (an inner `try` or `scope`) is done before that and takes an open `error`.
+        const own = if (c.proc().try_ctx) |ctx| ctx.body_block == open.body_block else false;
+        if (own) c.scope_blocks.items[i].exit_joined = true;
         _ = try sema_local.pushBlock(c, node);
-        try semaScopeJoinCheck(c, open.local, node);
+        try semaScopeJoinCheck(c, open.local, c.sema.error_t, own, node);
         const block = try sema_local.popBlock(c);
         _ = try c.ir.pushStmt(.block, node, .{ .bodyHead = block.first });
     }
@@ -1886,7 +2013,9 @@ pub fn semaScopeStart(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, ca
     const args = call.args.slice();
     const lit: ?*ast.Node = if (args.len == 2 and args[1].type() == .init_lit) args[1] else null;
     if (scope_local == null or lit == null) {
-        return c.semaCallFuncSymRec(c.sema.scope_start_sym, rec, rec_res, args, false, node);
+        const res = try c.semaCallFuncSymRec(c.sema.scope_start_sym, rec, rec_res, args, false, node);
+        if (scope_local) |id| try addScopeFiber(c, id, res, node);
+        return res;
     }
 
     const prev_call = c.scope_start_call;
@@ -1900,6 +2029,7 @@ pub fn semaScopeStart(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, ca
         c.scope_start_borrows.items.len = start;
     }
     const res = try c.semaCallFuncSymRec(c.sema.scope_start_sym, rec, rec_res, args, false, node);
+    try addScopeFiber(c, scope_local.?, res, node);
 
     for (c.scope_start_borrows.items[start..]) |borrow| {
         const owner_id = borrow.owner orelse continue;

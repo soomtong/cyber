@@ -5873,7 +5873,7 @@ fn @new_fiber_block(body Func[FiberBlockFn]) -> Fiber:
 --| A group of fibers that do not outlive it. `start` adds a fiber and `join` runs the fibers until all of
 --| them are done. A scope that is destructed joins its fibers first, so a fiber of a scope never runs after
 --| the block that holds the scope.
---| The entry function of a fiber returns `void` or `!void`. `join` returns the first error that a fiber
+--| The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber
 --| returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on.
 type Scope:
     with NoCopy
@@ -5911,11 +5911,19 @@ fn (&&Scope) @deinit():
 
 --| Adds a fiber that calls `func(args)`. The arguments are evaluated now. The fiber starts in `join`.
 fn (&&Scope) start(func funcptr_t[%Sig], args FnTuple[Sig]):
-    #if Sig.ret() != void and Sig.ret() != !void:
-        meta.error('A fiber of a scope must return `void` or `!void`.')
+    #if !@scope_fiber_ret(Sig.ret()):
+        meta.error('A fiber of a scope must return `void`, `!void` or `E!void`.')
     -- The state takes one value slot, which is 8 bytes on every target. A reference is not.
     args_size := 8 + type.size(FnTuple[Sig])
     @scope_add(self.queue, @start_scope_fiber(@scope_entry[Sig], func, args_size, self.state, move args))
+
+-- Whether `T` is a return type of a fiber of a scope: `void`, `!void` or `E!void`.
+fn @scope_fiber_ret(T type) -> bool:
+    #switch type.info(T):
+        #case .result |result_t|:
+            #if result_t.child == void:
+                return true
+    return T == void
 
 --| The number of fibers that are not done.
 fn (&Scope) active() -> int:

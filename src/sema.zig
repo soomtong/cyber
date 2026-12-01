@@ -324,6 +324,9 @@ pub const TryCtx = struct {
     /// The union of the error types of the `!`s in the body, the type of the capture of `else |err|`. `null`
     /// before the first one, `error` once one of them is an open result.
     err_t: ?*cy.Type = null,
+    /// The body of a `scope` block whose error leaves a function that returns `E!T`: a failing `!` is checked
+    /// against this return type where it is, not at the end of the block.
+    check_ret: ?*cy.Type = null,
 };
 
 pub const CaptureInfo = struct {
@@ -1124,6 +1127,8 @@ pub const Sema = struct {
     scope_join_fn: *cy.Func = undefined,
     /// `Scope.start`.
     scope_start_sym: *cy.sym.FuncSym = undefined,
+    /// `Scope.active`.
+    scope_active_sym: *cy.sym.FuncSym = undefined,
     /// `spawn`, which `deny_spawn` rejects.
     spawn_sym: *cy.sym.FuncSym = undefined,
     /// `print` and the functions like it, which do not take a `!T` (`checkPrintCall`).

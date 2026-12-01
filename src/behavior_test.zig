@@ -821,6 +821,9 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/scope_block_exit.cy");
     run.case("concurrency/scope_nested_wait.cy");
     run.case("concurrency/scope_ready_queue.cy");
+    run.case("concurrency/scope_error_set.cy");
+    run.case("concurrency/scope_error_set_fiber_error.cy");
+    run.case("concurrency/scope_error_set_borrow_error.cy");
     run.case("concurrency/fiber_wait_owner.cy");
     run.case("concurrency/fiber_method_entry_error.cy");
     run.case("concurrency/fiber_borrow_receiver_error.cy");

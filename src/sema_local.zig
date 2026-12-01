@@ -1117,6 +1117,17 @@ const LookupIdentResult = union(enum) {
 /// symbol with overloaded signatures.
 pub fn lookupIdent(self: *cy.Chunk, name: []const u8, node: *ast.Node) !LookupIdentResult {
     const res = try lookupIdent2(self, name, node);
+    switch (res) {
+        .local => |id| {
+            if (self.varStack.items[id].scope_block) cy.sema_stmt.countScopeNameUse(self, id, false);
+        },
+        .capture => |idx| {
+            // A lambda that names `s` can use it in any way.
+            const parent_id = self.proc().captures.items[idx].parent_var_idx;
+            if (self.varStack.items[parent_id].scope_block) cy.sema_stmt.countScopeNameUse(self, parent_id, true);
+        },
+        else => {},
+    }
     if (self.compiler.record_refs) {
         switch (res) {
             .local => |id| {

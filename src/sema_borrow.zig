@@ -1181,7 +1181,8 @@ pub fn checkExBorrowConst(c: *cy.Chunk, place: sema.ExprResult, place_n: *ast.No
     }
     if (root.type() != .ident) return;
     var name = root.cast(.ident).name.slice();
-    const res = try cy.sema_local.lookupIdent(c, name, root);
+    // The place was looked up already: no second use of a local (`sema_stmt.countScopeNameUse`) or reference.
+    const res = try cy.sema_local.lookupIdent2(c, name, root);
     if (res != .static) return;
     // A constant of a module or a type (`m.C`, `T.C`). `path` holds only the names since the last index: a constant is
     // not found behind one.

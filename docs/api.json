@@ -804,7 +804,7 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "core", "name": "Scope", "syntax": "Scope", "kind": "struct", "doc": "A group of fibers that do not outlive it. `start` adds a fiber and `join` runs the fibers until all of them are done. A scope that is destructed joins its fibers first, so a fiber of a scope never runs after the block that holds the scope. The entry function of a fiber returns `void` or `!void`. `join` returns the first error that a fiber returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on.",
+    {"module": "core", "name": "Scope", "syntax": "Scope", "kind": "struct", "doc": "A group of fibers that do not outlive it. `start` adds a fiber and `join` runs the fibers until all of them are done. A scope that is destructed joins its fibers first, so a fiber of a scope never runs after the block that holds the scope. The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on.",
       "methods": [
         {"name": "start", "recv": "&&Scope", "sig": "start(func funcptr_t[%Sig], args FnTuple[Sig])", "doc": "Adds a fiber that calls `func(args)`. The arguments are evaluated now. The fiber starts in `join`."},
         {"name": "active", "recv": "&Scope", "sig": "active() -> int", "doc": "The number of fibers that are not done."},

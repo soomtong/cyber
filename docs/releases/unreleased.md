@@ -16,3 +16,11 @@
 이제 `type.of`의 식은 검사만 하고 실행하지 않는다. 그 안의 `move`는 일어나지 않으므로 오류다: 'Cannot move `s` inside
 `type.of`: its expression is only checked, never evaluated. Borrow it with `&s`, or leave out `move`.'
 
+## `Map` · `HashMap`의 `==`는 항목을 비교한다
+
+깨지는 변경: `Map` · `HashMap`의 `==`가 버퍼 포인터 비교(사실상 동일성)에서 항목 비교로 바뀌었다(사용자 결정, 2026-12-01).
+키가 같고 각 키의 값이 `==`로 같으면 같다. 넣은 순서는 상관없다: `Map[str, int]{a=1, b=2} == {b=2, a=1}`이 `true`(전에는
+`false`). struct 필드 · option 안의 map도 같다. `HashMap`은 한쪽의 키를 다른 쪽에서 자기 `EQ`로 찾는다. 값 타입에 `==`가
+없으면 map을 비교하는 자리에서만 컴파일 오류다('`^Dyn[Shape]` has no `==` operator.'). Rust · Python · Nim과 같은 규칙이고,
+0.5.3의 슬라이스 `==`(원소 비교)와 맞춘 것이다.
+

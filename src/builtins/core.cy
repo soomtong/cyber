@@ -3121,6 +3121,11 @@ fn (&Map[]) remove(key K):
 fn (&Map[]) contains(key K) -> bool:
     return self.base.contains(key)
 
+--| Whether both maps have the same keys, each mapped to an equal value (`HashMap.==`). The order of insertion does
+--| not matter: `Map[str, int]{a=1, b=2} == {b=2, a=1}` is true.
+fn (&Map[]) `==`(o &Self) -> bool:
+    return self.base == o.base
+
 --| Generic hash map implemented with open addressing and linear probing.
 type HashMap[K Any, V Any, const HASH HashFn[K], const EQ EqFn[K]]:
     with NoCopy
@@ -3178,6 +3183,21 @@ fn (&HashMap[]) clear():
 --| Returns whether there is a value mapped to `key`.
 fn (&HashMap[]) contains(key K) -> bool:
     return self.find_slot(key) != -1
+
+--| Whether both maps have the same number of entries and every key of this map is in `o` with a value that is equal
+--| by `==`. Keys are looked up with `EQ`, so the order of the entries does not matter. `!=` is its negation.
+fn (&HashMap[]) `==`(o &Self) -> bool:
+    if self.len != o.len:
+        return false
+    for 0..self.cap |i|:
+        if self.meta[i] != 1:
+            continue
+        slot := o.find_slot(self._keys[i])
+        if slot == -1:
+            return false
+        if self.vals[i] != o.vals[slot]:
+            return false
+    return true
 
 --| Returns value mapped to `key` or returns `none`.
 fn (&HashMap[]) get(key K) -> ?V:

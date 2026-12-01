@@ -1551,6 +1551,12 @@ for map |entry|:
     print('%{entry.key} -> %{entry.value}')
 ```
 
+`==` compares the entries: two maps are equal when they have the same keys, each mapped to an equal value, in any order. `!=` is its negation. The values compare with their own `==`, so a value type without `==` is a compile error where maps are compared. A `HashMap` looks up the keys of one map in the other with its `EQ` function.
+```cy
+a := Map[str, int]{a=1, b=2}
+print(a == Map[str, int]{b=2, a=1})   --> true
+```
+
 ## Implicit casts.
 Closely related types are implicitly casted to fit the target type:
 ```cy

@@ -82,6 +82,10 @@
 
 - `xs == {}`(빈 리터럴)은 빌림 매개변수로는 대상 타입이 전해지지 않아 'Expected a target type or at least one element.'다.
   `xs.len() == 0`을 쓴다.
-- `Map` · `HashMap`의 `==`는 여전히 필드(포인터) 비교라 사실상 동일성이다. 항목 비교로 바꿀지는 따로 정한다.
+- `Map` · `HashMap`의 `==`는 2026-12-01에 항목 비교로 바꿨다(사용자 결정). 크기가 같고 한쪽의 키마다 다른 쪽에서 `EQ`로
+  찾은 값이 `==`로 같으면 같다(순서 무관). 비교 대상: Rust `HashMap: PartialEq`(값 `PartialEq` 필요) · Python `dict` ·
+  Nim `Table`의 `==`는 항목 비교, Go는 map `==`가 컴파일 오류(`nil`과만), Zig는 `==`가 없다. map은 복사되지 않고 옮겨지므로
+  동일성 `==`는 `a == a`밖에 쓸 데가 없었다. 구현 `core.cy`의 `HashMap.==` · `Map.==`, 테스트 `core/map_eq.cy` ·
+  `core/map_eq_no_eq_error.cy`.
 - 원소 타입에 `==`가 없을 때의 오류 위치는 `[&]T` 특수화 사슬을 따라 슬라이스 선언 줄을 가리키고 `==`를 쓴 줄은 아니다.
 - 백틱 메서드 호출(``a.`<`(b)``)이 파서 panic 'Expected name. .raw_string_lit'로 죽던 것은 2026-12-01에 고쳤다(F-247).

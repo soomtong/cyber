@@ -894,6 +894,8 @@ fn test_core(run: *Runner) void {
     run.case("core/map_index_panic.cy");
     run.case("core/Map.cy");
     run.case("core/map_object_key.cy");
+    run.case("core/map_eq.cy");
+    run.case("core/map_eq_no_eq_error.cy");
     run.case("core/map_key_eq_no_hash_error.cy");
     run.case("core/map_key_unsupported_error.cy");
     run.case("core/op_precedence.cy");

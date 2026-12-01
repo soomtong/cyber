@@ -651,6 +651,7 @@ fn test_types(run: *Runner) void {
     run.case("types/newtype_ops_missing_op_error.cy");
     run.case("types/newtype_ops_no_ops_error.cy");
     run.case("types/newtype_ops_not_number_error.cy");
+    run.case("types/newtype_ops_error_set_error.cy");
     run.case("types/newtype_ops_number_error.cy");
     run.case("types/newtype_ops_other_type_error.cy");
     run.case("types/newtype_ops_raw_neg_error.cy");

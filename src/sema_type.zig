@@ -1318,13 +1318,16 @@ fn checkOpsField(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.StructDecl
     if (fields.len != 1) {
         return c.reportErrorFmt("`with Ops` is for a newtype, a tuple with one field: `type Meters(float)`. `{}` has {} fields.", &.{v(struct_t.base.name()), v(fields.len)}, borrow_n);
     }
-    switch (fields[0].type.kind()) {
-        .int, .raw, .float => {},
-        else => {
-            const field_name = try c.sema.allocTypeName(fields[0].type);
-            defer c.alloc.free(field_name);
-            return c.reportErrorFmt("`with Ops` takes the operators of a number type, and `{}` wraps `{}`. Declare the operator as a method.", &.{v(struct_t.base.name()), v(field_name)}, borrow_n);
-        },
+    // An error set is a `.raw` type too, but its values are names, not numbers.
+    const is_number = switch (fields[0].type.kind()) {
+        .int, .float => true,
+        .raw => cy.types.errSetOf(fields[0].type) == null,
+        else => false,
+    };
+    if (!is_number) {
+        const field_name = try c.sema.allocTypeName(fields[0].type);
+        defer c.alloc.free(field_name);
+        return c.reportErrorFmt("`with Ops` takes the operators of a number type, and `{}` wraps `{}`. Declare the operator as a method.", &.{v(struct_t.base.name()), v(field_name)}, borrow_n);
     }
     const mod = struct_t.base.sym().getMod();
     for (0..@intFromEnum(cy.BinaryExprOp.dummy)) |i| {

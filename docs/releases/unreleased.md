@@ -104,3 +104,5 @@ tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Futu
   읽었다. 이제 `.0` 둘로 읽는다(`c.0.0.0`도). 전에는 `(b.0).0`으로 써야 했다.
 - `with Ops[...]`로 연 newtype 연산자가 빌림을 거치면 동작하지 않았다(F-256). `ra < rb`, `ra + b`(`ra &Meters`), `-ra`,
   `for xs |&m|: m < b`가 'Can not find the symbol `<` in `&Meters`' 오류였다. 직접 선언한 연산자 메서드처럼 빌림을 거쳐 읽는다.
+- error set을 감싼 newtype(`type W(E)`)에 `with Ops`가 통과하고 쓰는 자리에서 엉뚱한 오류('Can not find the symbol `+` in `E`.')가
+  났다. 이제 선언에서 다른 수가 아닌 타입과 같은 오류다: '`with Ops` takes the operators of a number type, and `W` wraps `E`. ...'

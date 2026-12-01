@@ -1425,6 +1425,8 @@ the memory that `N` owns. Copy it into a local and assign it back: `g := H`, cha
 A `^[]T` reference does not turn into the `&&` borrow of an in-place method by itself, since other references may share
 the list. Call the method on the target: `rows.*.append('a')`. `rows.append('a')` is a compile error that names this form.
 
+The target of a reference that no local holds, a captured `acc ^T` in a lambda or a global `G ^T`, is borrowed through a copy of the reference that the call holds: `acc.*.add(x)` and `G.*.add(x)` work, and a method that assigns `G` while it runs does not free the target that it changes.
+
 An index or a length that is out of range panics. This holds for `Array`, `Slice`, spans and `Buffer`:
 `remove` and `insert` need a valid index, the start and the end of a slice expression can not be negative,
 and a negative or too large length (`[]int(n, 0)`, `size_up`) panics with `Invalid allocation length`.
@@ -1909,6 +1911,8 @@ fn (^Node) inc(n int)
 fn (Ptr[Node]) inc(n int)
 ```
 It's recommended to use a borrow for the receiver unless there is a good reason not to.
+
+A method that takes the receiver by value can be called through a borrow: `p.val()` with `p &P` or `p &&P` passes a copy of `p.*`. A value that can not be copied (`NoCopy`) is not copied out of the borrow: 'The method takes the receiver `R` by value, and it can not be copied out of the borrow. Declare the receiver as `&R`.' The same holds for an operator method, such as the `@slice` of a span: `s[1..]` with `s &&[&]int`.
 
 ### Choosing a receiver.
 Start with a shared borrow `&T`. Change the receiver to an exclusive borrow `&&T` when the method does something that can invalidate another borrow of the value. The rules behind this are in [Exclusive borrows](#exclusive-borrows).

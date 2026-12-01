@@ -8,6 +8,8 @@ const Sym = cy.Sym;
 const sema = cy.sema;
 const sema_access = cy.sema_access;
 const sema_move = cy.sema_move;
+const sema_local = cy.sema_local;
+const sema_expr = cy.sema_expr;
 
 /// The local that owns the value an expression borrows from. Borrow locals are followed to their owner,
 /// so `r := &a; x := r` and `&r.field` all resolve to `a`.
@@ -1215,12 +1217,13 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
 
     // Before the owner is looked up: an element of a span (`&&xs[0]` of `xs [&]T`) has none.
     try checkNoWriteThroughShared(c, eff_child.ir, "borrow exclusively", node);
-    const parent_local = eff_child.recParentLocal() orelse {
+    const parent_local = eff_child.recParentLocal() orelse hold: {
         if (c.global_take_rec == node and c.global_take == null and eff_child.addressable) {
             if (try sema_move.takeGlobal(c, eff_child, node)) |local_res| {
                 return sema_ex_borrow2(c, local_res, ex_borrow_t, node);
             }
         }
+        if (try holdRefTarget(c, eff_child.ir, node)) |id| break :hold id;
         if (globalPlaceRoot(eff_child.ir)) |global_ir| {
             // A global lives until the program ends, so a borrow of a place in its own memory can not dangle. A
             // function that holds the borrow can still reach the global by its name, so only a value that owns no
@@ -1255,6 +1258,40 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
     var res = sema.ExprResult.init2(addr_of);
     res.data.value.parent_local = parent_local;
     return res;
+}
+
+/// A place in the target of a reference that no local holds (`acc.*` of a captured `acc ^T`, `G.*` of a global
+/// `G ^T`): the reference is copied into a hidden local, which keeps the target alive while the borrow is held and
+/// is the owner of the borrow. Without it, a function that holds the borrow could assign `G` and free the target.
+/// Returns the hidden local, or null for a place that is not behind such a reference.
+fn holdRefTarget(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !?sema.LocalId {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .field => {
+                cur = cur.cast(.field).rec;
+                switch (cur.type.kind()) {
+                    .pointer, .borrow, .ex_borrow => if (!cur.type.isRefPointer()) return null,
+                    else => {},
+                }
+            },
+            .deref => {
+                const deref = cur.cast(.deref);
+                const ref = deref.expr;
+                if (!ref.type.isRefPointer()) return null;
+                switch (ref.code) {
+                    .captured, .global => {},
+                    else => return null,
+                }
+                const copy = try sema_expr.sema_copy(c, sema.ExprResult.init(ref, ref.type), node);
+                const local = try sema_local.declareHiddenLocal(c, "_ref", ref.type, copy, node);
+                const local_res = try sema_expr.semaLocal(c, local.id, node);
+                deref.expr = local_res.ir;
+                return local.id;
+            },
+            else => return null,
+        }
+    }
 }
 
 /// The global that `expr` is a place in, through the fields and the `[N]T` elements stored in the global itself.

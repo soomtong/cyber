@@ -1431,7 +1431,21 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                             }
                         }
                     }
-                } else if (target_t.kind() == .generic_trait) {
+                } else if (target_t.kind() != .generic_trait) {
+                    // &T -> T, &&T -> T: a method that takes the receiver by value (`fn (P) val()`, the `@slice` of
+                    // `[&]T`) is called with a copy of the value that the borrow points to, like `p.*.val()`.
+                    const rec_t = arg.data.receiver.type;
+                    if ((rec_t.kind() == .borrow or rec_t.kind() == .ex_borrow) and rec_t.getRefLikeChild().? == target_t) {
+                        if (target_t.info.no_copy) {
+                            const name = try c.sema.allocTypeName(target_t);
+                            defer c.alloc.free(name);
+                            return c.reportErrorFmt("The method takes the receiver `{}` by value, and it can not be copied out of the borrow. Declare the receiver as `&{}`.", &.{v(name), v(name)}, node);
+                        }
+                        const rec = try sema_move.semaManage(c, arg.data.receiver, node);
+                        return sema_expr.semaDeref(c, rec, node);
+                    }
+                }
+                if (target_t.kind() == .generic_trait) {
                     if (arg.data.receiver.type.kind() == .ref_trait) {
                         if (arg.data.receiver.type.cast(.ref_trait).generic.base.id() == target_t.id()) {
                             return sema.ExprResult.init(arg.data.receiver.ir, target_t);

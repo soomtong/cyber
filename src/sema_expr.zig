@@ -1826,6 +1826,8 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 child_t = left.type.cast(.pointer).child_t;
             } else if (left.type.kind() == .borrow) {
                 child_t = left.type.cast(.borrow).child_t;
+            } else if (left.type.kind() == .ex_borrow) {
+                child_t = left.type.cast(.ex_borrow).child_t;
             } else {
                 const name = try c.sema.allocTypeName(left.type);
                 defer c.alloc.free(name);

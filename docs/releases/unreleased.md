@@ -28,3 +28,13 @@
   the memory that `N` owns. Copy it into a local and assign it back: `g := H`, change `g`, `H = g`.' 전역 `[]T` ·
   `Array`의 제자리 메서드(`gs.append(v)`)는 전처럼 take-and-restore로 된다.
 
+## 빌림을 거친 읽기와 호출
+
+- 람다가 캡처한 `^T`나 전역 `^T`의 대상을 배타 빌림하면(`acc.*.add(x)`, `G.*.add(2)`) 'Expected parent local.'이었다. 이제
+  호출이 참조를 숨은 지역에 복사해 쥐고 빌린다. 메서드가 실행 중에 `G`에 대입해도 바꾸는 대상은 해제되지 않는다.
+- `p &&int`의 `p.*` 읽기와 `p.* += 1`이 'Expected reference type, found `&>int`.'였다(`p.* = 5`는 됐다).
+- 값 receiver 메서드를 빌림으로 부를 수 없었다(`p.val()`에 `p &P`면 'Expected argument `P`, found `&P`'). `&T` · `&&T`
+  receiver로 부르면 `p.*`의 복사본을 넘긴다. span의 `@slice`도 값으로 받으니 `s &&[&]int` · `s &[&]int`의 `s[1..]`가 된다.
+  복사할 수 없는 값(`NoCopy`)은 'The method takes the receiver `R` by value, and it can not be copied out of the borrow.
+  Declare the receiver as `&R`.'
+

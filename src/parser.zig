@@ -4083,12 +4083,14 @@ pub const Parser = struct {
     }
 
     /// Whether the `!` at `next_pos` is the infix `!` of `E!T`: `left` is a name of a type (`E`, `mod.E`, `(A || B)`)
-    /// and the payload type follows without a space. Otherwise `!` unwraps: `f()!%2`, `r!?else 0`, `f()![0]`.
+    /// and `!` touches both the name and the payload type. Otherwise `!` unwraps: `f()!%2`, `r!?else 0`, `f()![0]`.
+    /// `f !int` is a name followed by an open result type (a field `f` of type `!int`).
     /// An infer parameter (`E!%T`) is only read where a type is expected (`type_pos`): in an expression, `r!%n` is
     /// the remainder of the unwrapped value.
     fn startsErrorUnionChild(self: *Parser, left: *ast.Node, type_pos: bool) bool {
         if (!isTypeNameNode(left)) return false;
         if (self.next_pos + 1 >= self.tokens.len) return false;
+        if (left.end() != self.tokenPos(self.next_pos)) return false;
         if (self.tokenPos(self.next_pos + 1) != self.tokenPos(self.next_pos) + 1) return false;
         return self.startsTypeAt(1, type_pos);
     }

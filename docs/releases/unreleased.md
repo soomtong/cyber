@@ -98,3 +98,5 @@ tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Futu
   못했다(F-253). `[]i32{1, 2} == {1, 2}`가 'Expected argument `&[]i32`, found `[]int`', `xs == {{x=1, y=2}}`가 대상 타입 없음
   오류였다(0.5.1에서는 됐다). 위 `Map` 절의 `Map[str, int]{a=1, b=2} == {b=2, a=1}`도 이 수정으로 컴파일된다. 왼쪽 타입은
   힌트이고, 다른 타입을 받는 오버로드는 그대로 고른다.
+- 회귀 수정: 열린 결과 타입의 이름 있는 필드 하나인 tuple(`type P(f !int)`)을 newtype `f!int`로 읽어 `p.f`가 'Could not find the
+  symbol `f`.'였다(F-254, 0.5.1에서는 됐다). `E!T`의 중위 `!`는 앞의 이름과 뒤의 타입에 모두 붙어 있을 때만이다.

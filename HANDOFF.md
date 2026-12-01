@@ -36,9 +36,9 @@
 - [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").
 - [x] F-239(2026-12-01): 람다와 함수 타입은 빌림 · 빌림 컨테이너를 반환할 수 없다(A안, 사용자 결정). 람다 본문 검사가 없었고
   함수 값 호출 결과가 인자에 묶이지 않았다. `scope`를 람다 · 함수 타입으로 넓히는 B안은 쓰임이 생기면 다시 본다.
+- [x] F-240(2026-12-01): 관리 값이 없는 전역은 `&&`로 빌려준다(`G.inc()`, `bump(&&G)`), 관리 값을 가진 전역은 이유 · 우회법
+  문구(A안, 사용자 결정).
 - [ ] 0.5.2 리뷰에서 보았으나 고치지 않은 것(`docs/releases/0.5.2.md` 끝 문단). 우선순위 높은 것부터:
-  - 전역 구조체의 `G.inc()` · `bump(&&G)`가 'Cannot acquire exclusive borrow. Consider wrapping type in `Ex`.'(상수 오류 문구가
-    `global`을 권하는데 필드 대입 · 슬라이스 `append`에만 맞는다).
   - `^T` 캡처의 `acc.*.add(x)`('Expected parent local.'), `p &&int`의 `p.*` 읽기와 `s &&[&]int`의 `s[1..]`.
   - 함수 안의 `#a, b := 1, 2`('Unsupported compile-time statement. multi_stmt'), CTE의 `var x i32 = 1`이 타입 표기를 무시.
   - `Map[Object, int]`.

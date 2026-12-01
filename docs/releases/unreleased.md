@@ -16,3 +16,15 @@
   함수를 쓴다. 바깥에서 캡처한 빌림을 돌려주는 람다도 같은 오류다.
 - 함수 타입에 쓴 `scope`(`fn(scope &int) -> scope &int`)는 조용히 버려졌다. 이제는 위 오류다.
 - 오류 문구에서 `scope` 함수의 타입 이름이 `fn(scope &int) -> ) -> scope &int`로 깨지던 것을 고쳤다.
+
+## 전역의 배타 빌림
+
+- 전역 struct에 `&&` 메서드를 부르거나(`G.inc()`) `&&G`로 넘기면 'Cannot acquire exclusive borrow. Consider wrapping type in
+  `Ex`.' 오류였다. `Ex`는 이 경우의 해법이 아니었고, 상수 오류가 권하는 `global`로 바꿔도 막혔다.
+- 관리 값이 없는 전역(`int`, 숫자만 가진 struct)은 이제 `&&`로 빌려준다. `G.inc()`, `bump(&&G)`, 전역 안의 필드 · `[N]T`
+  원소(`G.c.inc()`, `&&G.arr[1]`)가 된다. 빌림을 쥔 함수가 이름으로 바꾼 것도 같은 메모리라 바로 보인다.
+- 관리 값을 가진 전역(`str` · 목록 필드를 가진 struct 등)은 계속 오류이고, 문구가 이유와 우회법을 말한다: 'Cannot exclusively
+  borrow the global `H`: a function could reach it by its name while it holds the borrow, and an assignment to it frees
+  the memory that `N` owns. Copy it into a local and assign it back: `g := H`, change `g`, `H = g`.' 전역 `[]T` ·
+  `Array`의 제자리 메서드(`gs.append(v)`)는 전처럼 take-and-restore로 된다.
+

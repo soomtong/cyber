@@ -1412,8 +1412,15 @@ print(log.pop().?)      --> !
   the same global is fine: `st.xs.append(st.ys.span())`.
 - Code that runs inside the method and reads the global by its name sees the empty list. The methods of `Slice` and
   `Array` do not, but a `@deinit` of an element type that reads the global would.
-- Only a type with an empty value (`[]T`, `Array[T]`) can be taken. An exclusive borrow of a global of another type is a
-  compile error.
+- Only a type with an empty value (`[]T`, `Array[T]`) can be taken.
+
+A global value that owns no memory (an `int`, a struct of numbers) is lent by `&&` without a take: `G.inc()` and
+`bump(&&G)` change the global in place, and so do a field and a `[N]T` element stored in it (`G.c.inc()`,
+`&&G.arr[1]`). A function that holds the borrow and changes the global by its name changes the same memory. A global
+value that owns memory (a `str`, a list, a struct with such a field) can not be borrowed exclusively, since an
+assignment to the global would free what the borrow points into: `H.set('b')` is the compile error 'Cannot exclusively
+borrow the global `H`: a function could reach it by its name while it holds the borrow, and an assignment to it frees
+the memory that `N` owns. Copy it into a local and assign it back: `g := H`, change `g`, `H = g`.'
 
 A `^[]T` reference does not turn into the `&&` borrow of an in-place method by itself, since other references may share
 the list. Call the method on the target: `rows.*.append('a')`. `rows.append('a')` is a compile error that names this form.

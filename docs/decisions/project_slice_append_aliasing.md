@@ -139,6 +139,10 @@ Beans"(IFL 2019) 및 Lean 발표 자료, Reinking 외 "Perceus"(PLDI 2021), Go B
   전역을 읽는 경우가 남은 경우다(매뉴얼 "Changing a global slice in place."에 적음). Rust의 `std::mem::take` 뒤 되돌리기와 같은
   꼴이다.
 - 빈 값이 없는 타입의 전역은 전처럼 'Cannot acquire exclusive borrow. Consider wrapping type in `Ex`.' 오류다.
+  2026-12-01: 관리 값이 없는 타입(`int`, 숫자만 가진 struct)은 take 없이 `&&`로 빌려준다. 전역은 프로그램 끝까지 살고, 대입이
+  해제할 것이 없어서 이름으로 닿아도 빌림이 매달리지 않는다(C와 같은 의미). 전역 안에 저장된 필드와 `[N]T` 원소까지이고, 포인터 ·
+  빌림 · 참조 · 목록 버퍼를 거친 자리(`&&gs[0]`)는 아니다(`sema_borrow.globalPlaceRoot`). 관리 값을 가진 타입은 이유와
+  복사-대입 우회법을 말하는 문구로 바꿨다. 사용자가 고른 안(문구만 고치는 안, take를 비트 복사로 넓히는 안과 비교).
 - 처음(같은 날)에는 전역의 `g += v`를 `g = g + v`(복사)로 되돌리고 `g.append(v)`를 오류로 두었다. 전에는 `g = g.append(v)`가
   버퍼를 다시 써서 빨랐으니 성능 후퇴였고, 사용자가 take-and-restore를 택했다.
 

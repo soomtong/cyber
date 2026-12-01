@@ -513,6 +513,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/shared_borrow_write.cy");
     run.case("memory/assign_in_loop_while_borrowed_error.cy");
     run.case("memory/global_borrow_error.cy");
+    run.case("memory/global_ex_borrow.cy");
+    run.case("memory/global_ex_borrow_managed_error.cy");
     run.case("memory/scope_param_missing_error.cy");
     run.case("memory/scope_too_many_params_error.cy");
     run.case("memory/scope_return_error.cy");

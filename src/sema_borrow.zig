@@ -1221,11 +1221,21 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
                 return sema_ex_borrow2(c, local_res, ex_borrow_t, node);
             }
         }
-        if (eff_child.resType == .varSym) {
-            return c.reportError("Cannot acquire exclusive borrow. Consider wrapping type in `Ex`.", node);
-        } else {
-            return c.reportError("Expected parent local.", node);
+        if (globalPlaceRoot(eff_child.ir)) |global_ir| {
+            // A global lives until the program ends, so a borrow of a place in its own memory can not dangle. A
+            // function that holds the borrow can still reach the global by its name, so only a value that owns no
+            // memory is lent: an assignment to the global then frees nothing that the borrow points into.
+            if (!eff_child.type.isManaged() and !eff_child.type.info.borrow_only) {
+                const addr_of = try c.ir.newExpr(.address_of, ex_borrow_t, node, .{
+                    .expr = eff_child.ir,
+                });
+                var res = sema.ExprResult.init2(addr_of);
+                res.data.value.parent_local = null;
+                return res;
+            }
+            return reportGlobalExBorrow(c, global_ir, eff_child.type, node);
         }
+        return c.reportError("Expected parent local.", node);
     };
 
     try checkExclusiveBorrowOfField(c, parent_local, borrowField(c, eff_child), false, node);
@@ -1245,6 +1255,45 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
     var res = sema.ExprResult.init2(addr_of);
     res.data.value.parent_local = parent_local;
     return res;
+}
+
+/// The global that `expr` is a place in, through the fields and the `[N]T` elements stored in the global itself.
+/// Null for a place behind a pointer, a borrow, a reference or the buffer of a list (`G.xs[0]`): an assignment to
+/// the global can free that memory.
+fn globalPlaceRoot(expr: *ir.Expr) ?*ir.Expr {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .global => return cur,
+            .field => {
+                cur = cur.cast(.field).rec;
+                switch (cur.type.kind()) {
+                    .pointer, .borrow, .ex_borrow => return null,
+                    else => if (cur.type.isRefPointer()) return null,
+                }
+            },
+            .deref => {
+                // `A[i]` of a vector is `@index_addr(&A, i).*`.
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) return null;
+                const call = inner.cast(.call);
+                if (call.numArgs == 0 or call.func.sig.scope_param_idx != 0) return null;
+                const rec = call.args[0];
+                if (rec.code != .address_of) return null;
+                const rec_t = rec.cast(.address_of).expr.type;
+                if (rec_t.kind() != .vector and rec_t.kind() != .partial_vector) return null;
+                cur = rec.cast(.address_of).expr;
+            },
+            else => return null,
+        }
+    }
+}
+
+fn reportGlobalExBorrow(c: *cy.Chunk, global_ir: *ir.Expr, type_: *cy.Type, node: *ast.Node) anyerror {
+    const name = global_ir.cast(.global).sym.name();
+    const type_name = try c.sema.allocTypeName(type_);
+    defer c.alloc.free(type_name);
+    return c.reportErrorFmt("Cannot exclusively borrow the global `{}`: a function could reach it by its name while it holds the borrow, and an assignment to it frees the memory that `{}` owns. Copy it into a local and assign it back: `g := {}`, change `g`, `{} = g`.", &.{v(name), v(type_name), v(name), v(name)}, node);
 }
 
 pub fn sema_ex_borrow(c: *cy.Chunk, child: sema.ExprResult, node: *ast.Node) !sema.ExprResult {

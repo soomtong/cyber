@@ -20,12 +20,13 @@ const PREC = {
   and: 3,
   not: 4, // weaker than a comparison, tighter than `and`
   compare: 5,
-  shift: 6, // `<<`, `>>`: below the arithmetic operators
-  plus: 7,
-  times: 8,
-  power: 9,
-  bitor: 10, // `||`, `~`
-  bitand: 11, // `&&`
+  bitor: 6, // `||`: the bitwise operators are below the shifts and above the comparisons
+  bitxor: 7, // `~`
+  bitand: 8, // `&&`
+  shift: 9, // `<<`, `>>`: below the arithmetic operators
+  plus: 10,
+  times: 11,
+  power: 12,
   prefix: 15, // `-x`, `!x`, `~x`, `&x`, `*x`, `^x`, `?T`
   type_prefix: 16, // `[]T`, `[N]T`, `[&]T`
   postfix: 17,
@@ -681,7 +682,8 @@ module.exports = grammar({
     binary_expression: ($) => {
       const table = [
         [prec.left, PREC.bitand, '&&'],
-        [prec.left, PREC.bitor, choice('||', '~')],
+        [prec.left, PREC.bitor, '||'],
+        [prec.left, PREC.bitxor, '~'],
         [prec.left, PREC.power, '**'],
         [prec.left, PREC.times, choice('*', '/', '%')],
         [prec.left, PREC.plus, choice('+', '-')],

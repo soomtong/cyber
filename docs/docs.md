@@ -366,12 +366,13 @@ All infix operators have left-to-right associativity and all prefix operators ha
 | `^` | prefix | Lift. |
 | `&` | prefix | Borrow. |
 | `*` | prefix | Address of. |
-| `&&` | infix | Bitwise and. |
-| `||` `~` | infix | Bitwise or, exclusive or. |
 | `**` | infix | Power or repeat. |
 | `/` `%` `*` | infix | Division, modulus, multiplication. |
 | `+` `-` | infix | Addition, subtraction. |
 | `<<` `>>` | infix | Bitwise left shift, right shift. Append. |
+| `&&` | infix | Bitwise and. |
+| `~` | infix | Bitwise exclusive or. |
+| `||` | infix | Bitwise or. Union of error sets. |
 | `>` `>=`<br/>`<` `<=`</br>`!=` `==` | infix | Greater, greater or equal, less, less or equal, not equals, equals. |
 | `not` | prefix | Logical not. |
 | `and` | infix | Logical and. |
@@ -379,7 +380,7 @@ All infix operators have left-to-right associativity and all prefix operators ha
 | `..` | infix | Range. |
 | `?else` `!else` | infix | Default value for an optional or a result. The right side takes the rest of the expression, so `opt ?else '' == 'x'` compares the default. Write `(opt ?else '') == 'x'`. `!else` is written without a space: `f()! else` unwraps with `!`, and the `else` belongs to an `if` expression (`if (c) f()! else 0`). |
 
-The shift operators are below the arithmetic operators, as in Python and C: `1 << n - 1` is `1 << (n - 1)`, and `xs << x + 1` appends `x + 1` to an array. The other bitwise operators are above the arithmetic operators, so `flags && 1 << bit` is `(flags && 1) << bit`. Write `flags && (1 << bit)`.
+The bitwise operators are in the order of Python and Rust. The shift operators are below the arithmetic operators: `1 << n - 1` is `1 << (n - 1)`, and `xs << x + 1` appends `x + 1` to an array. `&&`, `~` and `||` are below the shifts and above the comparisons, in that order: `flags && 1 << bit` is `flags && (1 << bit)`, `a || b && mask` is `a || (b && mask)`, and `x && 0xff == 0` is `(x && 0xff) == 0`.
 
 ### Arithmetic operators.
 The following arithmetic operators are supported for [numeric data types](#numbers).

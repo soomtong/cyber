@@ -61,6 +61,41 @@ d := -x.!y.?.*
             (identifier)))))))
 
 ============================================================
+Bitwise operators below the shifts
+============================================================
+
+a := f && 1 << b
+c := x || y ~ z && m
+d := x && 255 == 0
+
+------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (identifier)
+    (binary_expression
+      (identifier)
+      (binary_expression
+        (number)
+        (identifier))))
+  (variable_declaration
+    (identifier)
+    (binary_expression
+      (identifier)
+      (binary_expression
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier)))))
+  (variable_declaration
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (identifier)
+        (number))
+      (number))))
+
+============================================================
 Optional chaining
 ============================================================
 

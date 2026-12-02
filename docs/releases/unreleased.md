@@ -144,3 +144,11 @@ enum · choice의 `switch`가 case를 빠뜨리면 이제 빠진 이름을 나�
   말하지 않았다(사용자 결정, 2026-12-02: 검사는 그대로, 문구만). 이제 '`xs` is borrowed by the `for` loop across a `yield`. A generator
   moves its variables while it waits, so the loop could not go on after `yield`. Loop over the indexes instead (`for 0..xs.len() |i|:`,
   then `yield xs[i]`), or keep the value in a `^T`.' 0.5.1은 이 꼴을 컴파일했지만 깊이 재개하면 멈췄다.
+
+## 비트 연산 우선순위
+
+깨지는 변경(사용자 결정, 2026-12-02): `&&` · `~` · `||`가 시프트 아래, 비교 위로 내려가고 셋이 서로 다른 단계가 됐다. 순서는
+Python · Rust와 같다: `**`, `*` `/` `%`, `+` `-`, `<<` `>>`, `&&`, `~`, `||`, 비교, `not`, `and`, `or`. 이제 `flags && 1 << bit`가
+`flags && (1 << bit)`이고(전에는 `(flags && 1) << bit`), `a || b && m`은 전처럼 `a || (b && m)`, `1 || 3 ~ 1`은 `1 || (3 ~ 1)`
+(전에는 `(1 || 3) ~ 1`)이다. 산술과 괄호 없이 섞은 비트 연산은 값이 바뀐다: `2 * 3 && 5`는 `(2 * 3) && 5` = 4(전에는 2).
+비교와 섞은 식(`x && 0xff == 0`)은 전과 같다. 0.5.2에서 시프트만 내리며 남겨 둔 함정을 닫는다.

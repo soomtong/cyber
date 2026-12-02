@@ -14,29 +14,7 @@ t.eq(2 * (3 + 4), 14)
 t.eq(2 + ((3 + 4) / 7), 3)
 
 --|
---| Precedence=10, Bitwise and
---|
-
--- Bitwise and before bitwise or.
-t.eq(8 || 1 && 1, 9)
-
--- Bitwise and before bitwise shift.
-t.eq(2 && 1 << 1, 0)
-t.eq(2 && (1 << 1), 2)
-
---|
---| Precedence=9, Bitwise or, xor
---|
-
--- Bitwise or before power.
-t.eq(3 ** 2 || 1, 27)
-
--- Bitwise or before bitwise shift.
-t.eq(1 || 1 << 1, 2)
-t.eq(1 || (1 << 1), 3)
-
---|
---| Precedence=8, Power
+--| Precedence=11, Power
 --|
 
 -- Power before multiplication.
@@ -46,7 +24,7 @@ t.eq(2 * 3 ** 2, 18)
 t.eq(2 + 3 ** 2, 11)
 
 --|
---| Precedence=7, Divide, Modulus, Multiply
+--| Precedence=10, Divide, Modulus, Multiply
 --|
 
 -- Multiply before subtract, then subtract before greater comparison.
@@ -62,14 +40,14 @@ t.eq(2 + 4 / 4, 3)
 t.eq(5 == 21 % 16, true)
 
 --|
---| Precedence=6, Add, Subtract
+--| Precedence=9, Add, Subtract
 --|
 
 -- Add before comparison.
 t.eq(5 == 2 + 3, true)
 
 --|
---| Precedence=5, Bitwise shift
+--| Precedence=8, Bitwise shift
 --|
 
 -- Add, subtract, multiply and modulus before bitwise shift, on both sides.
@@ -94,6 +72,41 @@ arr << seed % 1000
 arr << 2 * 3 + 1
 t.eq(345, arr[0])
 t.eq(7, arr[1])
+
+--|
+--| Precedence=7, Bitwise and. 6, Bitwise xor. 5, Bitwise or.
+--| Below the shifts and above the comparisons, as in Python and Rust.
+--|
+
+-- Arithmetic before the bitwise operators.
+t.eq(2 * 3 && 5, 4)
+t.eq(1 || 1 + 1, 3)
+t.eq(3 ** 2 || 1, 9)
+t.eq(2 + 2 ~ 1, 5)
+
+-- Bitwise shift before the bitwise operators.
+t.eq(2 && 1 << 1, 2)
+t.eq(1 || 1 << 1, 3)
+t.eq(1 ~ 1 << 1, 3)
+flags := 0b1010
+t.eq(flags && 1 << 3, 8)
+t.eq(flags && 1 << 2, 0)
+t.eq(flags || 1 << 0, 11)
+
+-- Bitwise and before xor before or.
+t.eq(8 || 1 && 1, 9)
+t.eq(6 ~ 3 && 1, 7)
+t.eq(1 || 3 ~ 1, 3)
+t.eq(4 ~ 5 || 2, 3)
+
+-- Each is left associative.
+t.eq(1 ~ 3 ~ 7, 5)
+t.eq(12 && 10 && 8, 8)
+
+-- The bitwise operators before comparison.
+t.eq(1 && 3 == 1, true)
+t.eq(8 == 8 || 0, true)
+t.eq(5 ~ 1 != 4, false)
 
 --|
 --| Precedence=1, Logical and.

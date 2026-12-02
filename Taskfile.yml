@@ -24,6 +24,7 @@ vars:
   MD4C_DIR: '{{.DEPS_DIR}}/md4c'
   MD4C_LIB_DIR: '{{.MD4C_DIR}}/build/src'
   DOCS_OUT: docs/public
+  WORKTREES_DIR: .claude/worktrees
   INSTALL_PREFIX: '{{.INSTALL_PREFIX | default "/usr/local/bin"}}'
 
 tasks:
@@ -375,12 +376,29 @@ tasks:
   # -------------------------------------------------------------------- clean
 
   clean:
-    desc: 'Remove build outputs and the local Zig cache.'
+    desc: 'Remove build outputs and the local Zig cache, here and in the agent worktrees under .claude/worktrees.'
+    deps: ['clean:worktrees']
     cmds:
       - rm -rf zig-out .zig-cache
+
+  # Only the build outputs: the worktrees themselves may hold uncommitted work,
+  # so removing them stays with `git worktree remove`.
+  clean:worktrees:
+    desc: 'Remove zig-out and .zig-cache in every worktree under .claude/worktrees.'
+    cmds:
+      - |
+        for d in {{.WORKTREES_DIR}}/*/; do
+          [ -d "$d" ] || continue
+          rm -rf "$d"zig-out "$d".zig-cache
+        done
 
   clean:all:
     desc: 'Remove build outputs, the Zig cache, generated docs and fetched dependencies.'
     deps: [clean, 'docs:clean']
     cmds:
       - rm -rf {{.DEPS_DIR}}
+      - |
+        for d in {{.WORKTREES_DIR}}/*/; do
+          [ -d "$d" ] || continue
+          rm -rf "$d".deps "$d"docs/public
+        done

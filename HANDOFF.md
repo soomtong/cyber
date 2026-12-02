@@ -10,7 +10,7 @@
   trait의 무한 해석, 회귀), F-253(빌림 받는 연산자 메서드의 `==` 오른쪽 리터럴, 회귀), F-254(`type P(f !int)`, 회귀), F-255(`b.0.0`),
   F-256(`with Ops`가 빌림을 거쳐 동작), error set newtype의 `with Ops` 거절, `writeValue` doc 주석. `unreleased.md` 끝 절, `docs.md`
   newtype 절 한 문장, tars-agent `docs/TODO.md` 59행(커밋 안 함). 0.5.7로 묶을지 · push는 사용자 지시 대기.
-  남은 둘은 사용자와 논의(아래 "남은 작업" 첫 두 항목).
+  남은 둘(8번 · 10번)도 A안으로 고쳤다(아래 "남은 작업" 첫 두 항목, F-257 포함).
 - 2026-12-02: `project_error_sets.md`의 남은 것을 사용자 결정(모두 권고안)으로 정리했다. 괄호 `if` 합류, 함수 타입 · trait 반환
   집합 공변(파라미터 · 컨테이너 안은 불공변, `os.File.read` · `write`가 `os.Error!int`), 식 람다가 본문의 집합을 그대로 반환,
   `scope` 블록 집합 추론(`E!void` fiber 허용, `s`가 빠져나가면 열린 `error`), 타입 인자 안 `E!%T` 추론(파서 `in_type_args`,
@@ -48,11 +48,10 @@
 
 ## 남은 작업
 
-- [ ] 리뷰 8번: `&?T`의 `?.`이 'Expected an option ... The value can not be `none`: use `.`.'로 거절되고 문구가 틀렸다
-  (`sema_expr.semaOptChain`). 자동 역참조(`is_ptr`로 제자리 읽기)할지, 문구만 `o.*?.x`로 고칠지 사용자 결정.
-- [ ] 리뷰 10번: 제너레이터 안 `for xs |x|: yield x`(`xs`가 매개변수 · 지역 값)가 '`xs` is borrowed across a `yield`.'(0.5.1은
-  컴파일됐지만 깊은 재개에서 멈췄다, `sema_stmt.checkNoBorrowAcrossYield`). 문구에 `for`와 인덱스 순회를 안내할지, 값 지역을 도는
-  `for`가 머리를 복사해 프레임을 빌리지 않게 할지 사용자 결정.
+- [x] 리뷰 8번(2026-12-02, A안 사용자 결정): `?.`이 `&?T` · `&&?T`를 제자리에서 읽는다(`f96d3c2d`). 같이 찾은 F-257(`?.` 결과의
+  빌림이 자리 빌림으로 판정되어 `n = none`이 통과, 해제된 값 읽기)을 `sema_borrow.borrowField2`에서 고쳤다.
+- [x] 리뷰 10번(2026-12-02, A안 사용자 결정): 검사는 그대로, 문구가 `for`와 인덱스 순회를 안내(`b6fa368e`). 예제에서 자주 걸리면
+  값 지역을 도는 `for`가 머리를 복사하는 B안을 다시 본다.
 - [ ] effect 시스템 R 채널(서비스 요구와 Layer 공급, effect.ts의 `R`): 지금은 서비스 trait + `Env` struct 관용구(A안)로 된다.
   암시적 context 파라미터(B안)는 error set의 합 · 다형성 규칙을 다시 쓰는 방향. 설계 문서 없음(대화에서 A · B · C · D안 비교).
 - [x] error set 남은 것(2026-12-02, 위 "현재 상태" 첫 항목): 모두 처리. 남은 한계: `#[bind]` 함수 값 · trait 경로 · 결과를 버리는

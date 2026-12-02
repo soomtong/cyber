@@ -10,21 +10,21 @@
 - 0.5.6 뒤 미릴리스: error set 다듬기(점 리터럴 `.X`, 반환 집합 공변, 식 람다 · `scope` · 타입 인자 안 `E!%T` 추론, `#[bind]` 이름
   검사), LSP quick fix(빠진 case, 이름 오타, 셋 이하 `else` 힌트), `Map` · `HashMap` `==` 항목 비교(깨짐), F-247 ~ F-257 리뷰 수정,
   비트 연산 우선순위(깨짐). 자세한 것은 `unreleased.md`.
-- 진행 중, 비트 연산 우선순위(사용자 결정, Python · Rust 순서 `<< >>` > `&&` > `~` > `||` > 비교): 구현 · 테스트 · 문서는 끝났고
-  커밋 전이다. 16단계 검증 rc=0을 보고 커밋한다. 그 뒤 cyber.nvim에서 `task sync -- ~/Repository/cyberscript`. 결정은
+- 비트 연산 우선순위(사용자 결정, Python · Rust 순서 `<< >>` > `&&` > `~` > `||` > 비교): `3d92e243`, 16단계 rc=0, cyber.nvim
+  문법 sync. 결정은
   `project_operator_lookup.md` "비트 연산 우선순위". 저장소 `.cy` 1242개를 tree-sitter 옛 · 새 문법으로 비교해 뜻이 바뀐 정상 파일은
   `core/op_precedence.cy`뿐이었다.
 - 0.5.7 릴리스 대기(사용자 지시): 준비 변경(버전 세 곳, `unreleased.md` 비우기)은 `git stash`의 "0.5.7 release prep", 노트
   `docs/releases/0.5.7.md`는 추적 안 된 파일(태그 · 빌드 `TBD`). 재개 때 stash pop은 `unreleased.md`가 충돌하니, 그 뒤 들어간 절
   ("비트 연산 우선순위")을 노트 본문 · 요약 · 호환성에 옮기고 `unreleased.md`는 머리말만 남긴다.
 - 다른 저장소:
-  - cyber.nvim: `0feacca`(`:checkhealth`의 `cyber-lsp` 최소 버전 0.5.6 경고)까지 origin/main과 같다.
+  - cyber.nvim: `0feacca`(`:checkhealth`의 `cyber-lsp` 최소 버전 0.5.6 경고)까지 origin/main과 같고, 그 뒤 비트 연산 문법
+    sync 한 커밋(push 안 함).
   - tars-agent: origin/main보다 2커밋 앞(`9843116`, `6e29b6b` `random` 허용 ADR 0032). 비트 연산의 안내 두 판 70행 ·
     `docs/TODO.md`는 커밋 안 함.
 
 ## 남은 작업
 
-- [ ] 비트 연산 우선순위 커밋 · cyber.nvim 문법 sync(위).
 - [ ] 0.5.7 릴리스(지시 대기). 뒤이어 cyber.nvim `min_lsp_version`을 0.5.7로(릴리스 7번).
 - [ ] tars-agent: spike의 cyber 의존을 최신 릴리스로 올리고(ADR 0023) `use random` 검사 7a5를 더한다.
 - [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").

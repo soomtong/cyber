@@ -15,7 +15,7 @@ pub const errSetOf = cy.types.errSetOf;
 pub const resultErrSet = cy.types.resultErrSet;
 pub const isErrorValueType = cy.types.isErrorValueType;
 
-/// The most names a message lists. For a larger set it gives the count, after the closest name (`writeClosest`).
+/// The most names a message lists. For a larger set it gives the count, after the closest name (`closestName`).
 const max_listed = 8;
 
 /// Writes the names of `set` in alphabetical order, or their count for a large set.
@@ -40,8 +40,8 @@ fn lessThanStr(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.lessThan(u8, a, b);
 }
 
-/// " Did you mean `X`?" for the name of `set` closest to `name`, or "".
-fn writeClosest(c: *cy.Chunk, w: *std.Io.Writer, set: *const ErrorSet, name: []const u8) !void {
+/// The name of `set` closest to `name`, a likely typo of it.
+fn closestName(c: *cy.Chunk, set: *const ErrorSet, name: []const u8) ?[]const u8 {
     var best: ?[]const u8 = null;
     var best_dist: usize = std.math.maxInt(usize);
     const limit = @max(@as(usize, 2), name.len / 3);
@@ -56,23 +56,46 @@ fn writeClosest(c: *cy.Chunk, w: *std.Io.Writer, set: *const ErrorSet, name: []c
             }
         }
     }
-    if (best) |b| {
-        try w.print(" Did you mean `error.{s}`?", .{b});
-    }
+    return best;
 }
 
-/// Reports that `error.<name>` is not in the error set `set_t`. `what` says where the name was written.
+/// Reports that `error.<name>` is not in the error set `set_t`. `what` says where the name was written. A name
+/// written as `.X` is reported as `.X`. When a name of the set is close, the report carries the edit that writes it.
 pub fn reportNotInSet(c: *cy.Chunk, set_t: *cy.Type, name: []const u8, what: []const u8, node: *ast.Node) anyerror {
     const set = errSetOf(set_t).?;
     const set_name = try c.sema.allocTypeName(set_t);
     defer c.alloc.free(set_name);
+    const prefix: []const u8 = if (node.type() == .dot_lit) "." else "error.";
     var w: std.Io.Writer.Allocating = .init(c.alloc);
     defer w.deinit();
-    try w.writer.print("`error.{s}` is not in the error set `{s}`{s}.", .{ name, set_name, what });
-    try writeClosest(c, &w.writer, set, name);
+    try w.writer.print("`{s}{s}` is not in the error set `{s}`{s}.", .{ prefix, name, set_name, what });
+    const closest = closestName(c, set, name);
+    if (closest) |b| {
+        try w.writer.print(" Did you mean `{s}{s}`?", .{ prefix, b });
+    }
     try w.writer.writeByte(' ');
     try writeNames(c, &w.writer, set);
-    return c.reportErrorFmt("{}", &.{v(w.written())}, node);
+    var fix: cy.compiler.ReportFix = .{ .pos = cy.NullId, .end_pos = 0, .text = "" };
+    var fix_buf: [128]u8 = undefined;
+    if (closest) |b| {
+        // Only where the source holds the name as written: `B.Z` for a name of another set gets no edit.
+        const src = c.compiler.chunks.items[node.src()].src;
+        const pos = node.pos();
+        const end = node.end();
+        if (pos != cy.NullId and pos <= end and end <= src.len and
+            std.mem.startsWith(u8, src[pos..end], prefix) and std.mem.eql(u8, src[pos + prefix.len .. end], name))
+        {
+            if (std.fmt.bufPrint(&fix_buf, "{s}{s}", .{ prefix, b })) |text| {
+                fix = .{ .pos = pos, .end_pos = end, .text = text };
+            } else |_| {}
+        }
+    }
+    return c.reportErrorFix("{}", &.{v(w.written())}, node, fix);
+}
+
+/// Reports `.name` where an open `error` is expected: any name fits, so a typo would not be caught.
+pub fn reportOpenDotName(c: *cy.Chunk, name: []const u8, node: *ast.Node) anyerror {
+    return c.reportErrorFmt("Can not infer `.{}` from an open `error`: it can hold any name. Write `error.{}`, or declare an error set.", &.{v(name), v(name)}, node);
 }
 
 /// The constant `error.<name>` of the error set type `set_t`. Reports when the name is not in the set.

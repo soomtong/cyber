@@ -162,6 +162,16 @@ pub fn semaLogicAnd2(c: *cy.Chunk, left: *ast.Node, left_value: sema.ExprResult,
     return sema.ExprResult.init2(res);
 }
 
+/// Whether `.name` names a member of `type_`: a case of an enum or a choice, or a symbol of the type.
+fn hasDotMember(c: *cy.Chunk, type_: *cy.Type, name: []const u8, node: *ast.Node) !bool {
+    switch (type_.kind()) {
+        .enum_t => return type_.cast(.enum_t).getCase(name) != null,
+        .choice => return type_.cast(.choice).getCase(name) != null,
+        .struct_t => return (try c.getResolvedSym(&type_.sym().head, name, node)) != null,
+        else => return false,
+    }
+}
+
 pub fn symbol(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, node: *ast.Node) !sema.ExprResult {
     return symbol2(c, sym, prefer_ct_sym, null, node);
 }
@@ -924,7 +934,54 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
             const name = node.cast(.dot_lit).as_dot_infer_name();
             if (cstr.target_t) |opt_target_t| {
                 // `?Mode` infers from `Mode`, and the value becomes the payload: `return .payment`.
-                const target_t = if (opt_target_t.kind() == .option) opt_target_t.cast(.option).child_t else opt_target_t;
+                var target_t = if (opt_target_t.kind() == .option) opt_target_t.cast(.option).child_t else opt_target_t;
+                // `E!T` infers from the names of `E` and the members of `T`. A name in both is ambiguous.
+                if (target_t.kind() == .result) {
+                    const res_t = target_t.cast(.result);
+                    const payload_t = if (res_t.child_t.kind() == .option) res_t.child_t.cast(.option).child_t else res_t.child_t;
+                    const in_payload = try hasDotMember(c, payload_t, name, node);
+                    if (cy.types.errSetOf(res_t.err_t)) |set| {
+                        const id: u32 = @intCast(try c.sema.ensureSymbol(name));
+                        if (set.has(id)) {
+                            if (in_payload) {
+                                const res_name = try c.sema.allocTypeName(target_t);
+                                defer c.alloc.free(res_name);
+                                const payload_name = try c.sema.allocTypeName(payload_t);
+                                defer c.alloc.free(payload_name);
+                                return c.reportErrorFmt("`.{}` is ambiguous in `{}`: it is a name of the error set and a member of `{}`. Write `error.{}` or `{}.{}`.", &.{
+                                    v(name), v(res_name), v(payload_name), v(name), v(payload_name), v(name),
+                                }, node);
+                            }
+                            return c.semaConst(id, res_t.err_t, node);
+                        }
+                        if (!in_payload and payload_t.kind() != .enum_t and payload_t.kind() != .choice) {
+                            if (cstr.return_infer_error) {
+                                return sema.ExprResult.initInferError(error.DotLitTarget);
+                            }
+                            const res_name = try c.sema.allocTypeName(target_t);
+                            defer c.alloc.free(res_name);
+                            const what = try std.fmt.allocPrint(c.alloc, " of `{s}`", .{res_name});
+                            defer c.alloc.free(what);
+                            return cy.sema_err.reportNotInSet(c, res_t.err_t, name, what, node);
+                        }
+                    } else if (!in_payload and payload_t.kind() != .enum_t and payload_t.kind() != .choice and !cstr.return_infer_error) {
+                        return cy.sema_err.reportOpenDotName(c, name, node);
+                    }
+                    target_t = payload_t;
+                }
+                // `.NotFound` where a value of an error set is expected: a name of the set.
+                if (cy.types.errSetOf(target_t) != null) {
+                    if (cstr.return_infer_error) {
+                        const id: u32 = @intCast(try c.sema.ensureSymbol(name));
+                        if (!cy.types.errSetOf(target_t).?.has(id)) {
+                            return sema.ExprResult.initInferError(error.DotLitTarget);
+                        }
+                    }
+                    return cy.sema_err.semaErrorName(c, target_t, name, "", node);
+                }
+                if (target_t.id() == bt.Error and !cstr.return_infer_error) {
+                    return cy.sema_err.reportOpenDotName(c, name, node);
+                }
                 if (target_t.kind() == .enum_t) {
                     const case = target_t.cast(.enum_t).getCase(name) orelse {
                         if (cstr.return_infer_error) {

@@ -712,6 +712,10 @@ typedef struct CLReport {
     uint32_t fix_pos;
     uint32_t fix_end_pos;
     CLBytes fix_text;
+
+    /// What the edit does, for a code action ("Add the missing cases"). Empty when the edit writes a name or a
+    /// type over the range: an editor then says "Change to `fix_text`". Owned by the VM.
+    CLBytes fix_title;
 } CLReport;
 
 /// Whether the compiler goes on after a compile error to report more than one. Off by default.
@@ -887,6 +891,10 @@ typedef enum {
     /// to compile ahead of the run. A literal with an interpolation is not listed. The range is the literal with its
     /// quotes, `detail` is the module (`regex` or `peg`).
     CL_HINT_PATTERN_LITERAL = 5,
+    /// The `else` of a `switch` on a value of an error set that takes names of the set: a name that the set gets
+    /// later goes there too, unchecked. The range is the `else` keyword, `detail` is the names that no `case`
+    /// names, as dot literals (`.Busy, .Denied`).
+    CL_HINT_SWITCH_ELSE = 6,
 } CLHintKind;
 
 /// A note on the main source for an editor, see `cl_vm_symbol_hints`. `kind` is a `CLHintKind`.

@@ -5,6 +5,12 @@
 
 ## 현재 상태
 
+- 2026-12-02: error set의 점 리터럴과 편집기 fix(사용자 결정, 모두 권고안). 닫힌 집합 자리의 `.X`(`case` · 대입 · 인자 · 필드 ·
+  `==` · `?E` · `E!T`의 `return`), 열린 `error` · `!T`는 추론 안 함(오류), `E!T`에서 이름과 payload 멤버가 겹치면 모호함 오류.
+  enum · choice의 빠진 case 오류가 이름을 나열하고 "Add the missing cases" fix(`ReportFix.title` · `CLReport.fix_title` 신설),
+  error 이름 오타 fix, 닫힌 집합 `else`의 hint `CL_HINT_SWITCH_ELSE`(LSP `switch-else`, `else` → `case .A, .B`). 결정은
+  `project_error_sets.md` 끝 절, `unreleased.md` 세 절, `docs.md`. 16단계 rc=0. tars-agent 안내 157행 · `docs/TODO.md`,
+  cyber.nvim README(code action 표)도 커밋(push 안 함). 남은 것: enum `else`에도 hint를 낼지, `case .X |p|` 같은 choice fix의 캡처.
 - 2026-12-02: `0.5.1..HEAD` 코드 리뷰(`/code-review xhigh`)에서 11건. 분명한 9건을 고쳤다(`62b1532a` ~ `7844448e`, 16단계 rc=0):
   F-250(`?.` 결과가 임시 옵션을 빌리면 컴파일러 panic → 오류), F-251(error set 이름 중복 뒤 이중 해제), F-252(`&Self` 비교 연산자
   trait의 무한 해석, 회귀), F-253(빌림 받는 연산자 메서드의 `==` 오른쪽 리터럴, 회귀), F-254(`type P(f !int)`, 회귀), F-255(`b.0.0`),

@@ -82,6 +82,8 @@ const Diagnostic = struct {
 const TextFix = struct {
     range: Range,
     new_text: []const u8,
+    /// The title of the code action. Empty for "Change to `new_text`".
+    title: []const u8 = "",
 };
 
 const Group = struct {
@@ -648,6 +650,7 @@ pub const Server = struct {
                                 .end = position.fromOffset(doc.text, rep.fix_end_pos, self.encoding),
                             },
                             .new_text = try validText(arena, c.from_bytes(rep.fix_text)),
+                            .title = try validText(arena, c.from_bytes(rep.fix_title)),
                         };
                     }
                     try groups.items[0].diags.append(arena, .{ .range = range, .msg = msg, .notes = notes.items, .fix = fix });
@@ -721,7 +724,8 @@ pub const Server = struct {
     }
 
     /// The hints of the compiler for the checked document that are worth a diagnostic: statements that wait for
-    /// the fibers of a `scope` block (information) and names that are never used (warning, faded).
+    /// the fibers of a `scope` block (information), names that are never used (warning, faded), and the `else` of
+    /// a `switch` on an error set that takes names of the set (hint, with the edit that names them).
     fn hintDiagnostics(self: *Server, arena: std.mem.Allocator, doc: *Document, diags: *std.ArrayList(Diagnostic)) !void {
         var ptr: [*c]const c.Hint = null;
         const count = c.vm_symbol_hints(self.vm, &ptr);
@@ -769,6 +773,23 @@ pub const Server = struct {
                         .code = assist.code_pattern_literal,
                     };
                 },
+                c.HintSwitchElse => {
+                    const names = try std.mem.replaceOwned(u8, arena, detail, ", ", "` and `");
+                    diag = .{
+                        .range = undefined,
+                        .msg = try std.fmt.allocPrint(arena, "This `else` takes `{s}`, and any name that the error set gets later, unchecked. Write `case {s}` to have each checked.", .{ names, detail }),
+                        .severity = 4,
+                        .code = assist.code_switch_else,
+                        .fix = .{
+                            .range = .{
+                                .start = position.fromOffset(doc.text, start, self.encoding),
+                                .end = position.fromOffset(doc.text, end, self.encoding),
+                            },
+                            .new_text = try std.fmt.allocPrint(arena, "case {s}", .{detail}),
+                            .title = "Name the cases that `else` takes",
+                        },
+                    };
+                },
                 c.HintUnusedUse => {
                     // The statement without the line break.
                     while (end > start and std.ascii.isWhitespace(doc.text[end - 1])) end -= 1;
@@ -811,8 +832,9 @@ pub const Server = struct {
                         const start = self.offsetAt(doc, getPath(data_fix, &.{ "range", "start" })) orelse continue;
                         const end = self.offsetAt(doc, getPath(data_fix, &.{ "range", "end" })) orelse continue;
                         if (start > end) continue;
+                        const title = getStr(data_fix, "title") orelse "";
                         fix = .{
-                            .title = try std.fmt.allocPrint(arena, "Change to `{s}`", .{new_text}),
+                            .title = if (title.len > 0) title else try std.fmt.allocPrint(arena, "Change to `{s}`", .{new_text}),
                             .start = start,
                             .end = end,
                             .new_text = new_text,
@@ -2051,6 +2073,10 @@ pub const Server = struct {
                 try writeRange(jw, fix.range);
                 try jw.objectField("newText");
                 try jw.write(fix.new_text);
+                if (fix.title.len > 0) {
+                    try jw.objectField("title");
+                    try jw.write(fix.title);
+                }
                 try jw.endObject();
                 try jw.endObject();
             }

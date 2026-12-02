@@ -814,6 +814,7 @@ pub const Chunk = struct {
                 .pos = fix.pos,
                 .end_pos = fix.end_pos,
                 .text = try self.alloc.dupe(u8, fix.text),
+                .title = try self.alloc.dupe(u8, fix.title),
             };
         }
         try self.appendErrorTrace(&self.compiler.reports.items[id]);

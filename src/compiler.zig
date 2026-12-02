@@ -133,6 +133,10 @@ pub const Compiler = struct {
     /// The `return`, `break` and `continue` statements of the main source that wait for the fibers of a
     /// `scope` block before they leave it (`refs.hints`).
     ref_scope_exits: std.ArrayList([2]u32) = .empty,
+    /// The `else`s of `switch`es on a value of an error set that take names of the set (`refs.hints`), and the
+    /// text of their names.
+    ref_switch_elses: std.ArrayList(cy.refs.SwitchElse) = .empty,
+    ref_switch_else_text: std.ArrayList(u8) = .empty,
     /// The calls of the main source and the functions they call (`refs.hints`).
     ref_calls: std.ArrayList(cy.refs.Call) = .empty,
     /// The hints that the last `refs.hints` returned, and the text they point into.
@@ -370,6 +374,8 @@ pub const Compiler = struct {
             self.ref_tokens.deinit(self.alloc);
             self.ref_locals.deinit(self.alloc);
             self.ref_scope_exits.deinit(self.alloc);
+            self.ref_switch_elses.deinit(self.alloc);
+            self.ref_switch_else_text.deinit(self.alloc);
             self.ref_calls.deinit(self.alloc);
             self.recover_skip.deinit(self.alloc);
             self.failed_decls.deinit(self.alloc);
@@ -518,6 +524,8 @@ pub const Compiler = struct {
         self.ref_tokens.clearRetainingCapacity();
         self.ref_locals.clearRetainingCapacity();
         self.ref_scope_exits.clearRetainingCapacity();
+        self.ref_switch_elses.clearRetainingCapacity();
+        self.ref_switch_else_text.clearRetainingCapacity();
         self.ref_calls.clearRetainingCapacity();
         self.ref_hints.clearRetainingCapacity();
         self.ref_hint_text.clearRetainingCapacity();
@@ -1119,7 +1127,10 @@ pub const Report = struct {
             next.deinit(alloc);
             alloc.destroy(next);
         }
-        if (self.fix) |fix| alloc.free(fix.text);
+        if (self.fix) |fix| {
+            alloc.free(fix.text);
+            alloc.free(fix.title);
+        }
         alloc.free(self.msg);
     }
 };
@@ -1130,6 +1141,10 @@ pub const ReportFix = struct {
     pos: u32,
     end_pos: u32,
     text: []const u8,
+
+    /// What the edit does, for an editor: "Add the missing cases". Empty for an edit that writes a name over the
+    /// range, which an editor shows as "Change to `text`". In a `Report`, owned by the report.
+    title: []const u8 = "",
 };
 
 /// Tokenize and parse.
@@ -1351,7 +1366,7 @@ fn ownerTypeFailed(c: *cy.Chunk, func: *cy.Func) bool {
 }
 
 /// The lists of the symbol info that a body adds to (`refs.zig`). Each pass of `BodyRecover` adds to them.
-pub const refListNames = [_][]const u8{ "refs", "ref_locals", "ref_scope_exits", "ref_calls" };
+pub const refListNames = [_][]const u8{ "refs", "ref_locals", "ref_scope_exits", "ref_switch_elses", "ref_calls" };
 
 /// The checks of one body with error recovery. A pass that fails at a statement of the body is followed by
 /// another without that statement, until a pass gets through the body or fails where no statement of the body

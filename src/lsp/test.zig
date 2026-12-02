@@ -2029,3 +2029,116 @@ test "The fix of a compile error is the edit that the compiler sends with it." {
     try t.expectEqualStrings("[2]", str(edit, &.{"newText"}));
     try expectRange(get(edit, &.{"range"}).?, 0, 14, 0, 16);
 }
+
+test "A switch that misses cases gets the edit that adds them, and a typo of an error name gets the name." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    try s.open(main_uri, 1, "print(1)\n");
+    _ = try s.flush();
+
+    // An enum: a block case for each missing case, with the indent of the last case and of its body.
+    var actions = try codeActionsOf(&s, 2,
+        \\type Fruit enum:
+        \\    case apple
+        \\    case kiwi
+        \\    case pear
+        \\
+        \\fn name(f Fruit) -> str:
+        \\    switch f:
+        \\        case .apple:
+        \\            return 'apple'
+        \\
+        \\print(name(.kiwi))
+        \\
+    );
+    try t.expectEqual(@as(usize, 1), actions.len);
+    try t.expectEqualStrings("Add the missing cases", str(actions[0], &.{"title"}));
+    var edit = items(actions[0], &.{ "edit", "changes", main_uri })[0];
+    try expectRange(get(edit, &.{"range"}).?, 8, 26, 8, 26);
+    try t.expectEqualStrings("\n        case .kiwi:\n            panic('TODO')\n        case .pear:\n            panic('TODO')", str(edit, &.{"newText"}));
+
+    // An error set in a `switch` expression: an expression case, written as a dot literal.
+    actions = try codeActionsOf(&s, 3,
+        \\type FsError error:
+        \\    case NotFound
+        \\    case Denied
+        \\
+        \\fn say(err FsError) -> str:
+        \\    return switch err:
+        \\        case .NotFound => 'missing'
+        \\
+        \\print(say(.Denied))
+        \\
+    );
+    try t.expectEqual(@as(usize, 1), actions.len);
+    try t.expectEqualStrings("Add the missing case", str(actions[0], &.{"title"}));
+    edit = items(actions[0], &.{ "edit", "changes", main_uri })[0];
+    try expectRange(get(edit, &.{"range"}).?, 6, 35, 6, 35);
+    try t.expectEqualStrings("\n        case .Denied => panic('TODO')", str(edit, &.{"newText"}));
+
+    // A typo of a name of the set, as it was written.
+    actions = try codeActionsOf(&s, 4,
+        \\type FsError error:
+        \\    case NotFound
+        \\
+        \\var e FsError = .NotFund
+        \\print(e == error.NotFond)
+        \\
+    );
+    try t.expectEqual(@as(usize, 1), actions.len);
+    try t.expectEqualStrings("Change to `.NotFound`", str(actions[0], &.{"title"}));
+    edit = items(actions[0], &.{ "edit", "changes", main_uri })[0];
+    try expectRange(get(edit, &.{"range"}).?, 3, 16, 3, 24);
+    actions = try codeActionsOf(&s, 5,
+        \\type FsError error:
+        \\    case NotFound
+        \\
+        \\var e FsError = .NotFound
+        \\print(e == error.NotFond)
+        \\
+    );
+    try t.expectEqual(@as(usize, 1), actions.len);
+    try t.expectEqualStrings("Change to `error.NotFound`", str(actions[0], &.{"title"}));
+    edit = items(actions[0], &.{ "edit", "changes", main_uri })[0];
+    try expectRange(get(edit, &.{"range"}).?, 4, 11, 4, 24);
+}
+
+test "The else of a switch on an error set that takes names is a hint whose fix names them." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    try s.open(main_uri, 1, "print(1)\n");
+    _ = try s.flush();
+
+    const actions = try codeActionsOf(&s, 2,
+        \\type FsError error:
+        \\    case NotFound
+        \\    case Denied
+        \\    case Busy
+        \\
+        \\fn say(err FsError) -> str:
+        \\    switch err:
+        \\        case .NotFound:
+        \\            return 'missing'
+        \\        else:
+        \\            return 'other'
+        \\
+        \\print(say(.Busy))
+        \\
+    );
+    try t.expectEqual(@as(usize, 1), actions.len);
+    try t.expectEqualStrings("Name the cases that `else` takes", str(actions[0], &.{"title"}));
+    const diag = items(actions[0], &.{"diagnostics"})[0];
+    try t.expectEqual(@as(i64, 4), int(diag, &.{"severity"}));
+    try t.expectEqualStrings("switch-else", str(diag, &.{"code"}));
+    const edit = items(actions[0], &.{ "edit", "changes", main_uri })[0];
+    try expectRange(get(edit, &.{"range"}).?, 9, 8, 9, 12);
+    // The names in the order of the set, which need not be the order of the declaration.
+    const text = str(edit, &.{"newText"});
+    try t.expect(std.mem.startsWith(u8, text, "case ."));
+    try t.expect(std.mem.indexOf(u8, text, ".Denied") != null and std.mem.indexOf(u8, text, ".Busy") != null);
+    try t.expect(std.mem.indexOf(u8, text, ".NotFound") == null);
+}

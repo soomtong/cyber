@@ -7,7 +7,7 @@ switch Number.one:
         pass
 
 --cytest: error
---CompileError: Unhandled cases in `switch`. `else` can be used to handle the remaining cases.
+--CompileError: The `switch` on `Number` does not handle `.two`. Add a `case` for each, or an `else`.
 --
 --@MainPath():5:1:
 --switch Number.one:

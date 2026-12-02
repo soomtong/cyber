@@ -2869,7 +2869,7 @@ switch val:
         print('val is %{val}')
 ```
 An `else` fallback case is branched to when no other cases were matched.
-A switch statement requires an `else` case unless the type is [`exhaustive`](#enum-switch).
+A switch statement requires an `else` case unless the type is [`exhaustive`](#enum-switch): an enum, a choice or an [error set](#error-set-type). A `switch` on one of those that misses cases and has no `else` is a compile error that lists them: 'The `switch` on `Fruit` does not handle `.kiwi` and `.pear`.' `cyber-lsp` offers a quick fix that adds a `case` for each after the last case, with a body that panics with 'TODO'.
 
 ### `case` range.
 Case ranges can be declared for integer types. Unlike other range clauses, a case range's last value is inclusive:
@@ -4276,6 +4276,18 @@ var any error = wide
 ```
 The other way is a compile error: an `error` can hold any name, so `var e FsError = any` says to pick a name of `FsError` with a `switch` instead. Where a set is expected, `error.X` must be one of its names, so `var e FsError = error.Syntax` is a compile error that lists the names of `FsError`.
 
+Where a set is expected, a name can be written as a dot literal, like a case of an enum: `.NotFound` is `error.NotFound`. It works for a variable, an argument, a field, a comparison with a value of the set, a `case` and the `return` of a function that returns `E!T` or `?E`:
+```cy
+var e FsError = .NotFound
+print(e == .PermissionDenied)    --> false
+
+fn open(path str) -> FsError!str:
+    if path.len() == 0:
+        return .NotFound
+    return path
+```
+In `E!T`, `.X` is a name of `E` or a member of `T` (`return .point` for a `LoadError!Shape`). A name that is in both is a compile error that asks for `error.X` or `T.X`. An open `error` or `!T` can hold any name, so a dot literal does not infer one: `return .NotFound` in a function that returns `!int` is a compile error that asks for `error.NotFound`, since a typo would not be caught.
+
 A comparison with a name that is not in the set of the value is a compile error, since it would always be false, with the name on either side. Two values of different sets, or a set and `error`, are compared as the wider of the two types, and so are two results of the same payload type. The branches of an `if` expression take the wider type the same way. This catches a typo in the name of an error:
 ```cy
 _ = read(path) !else |err|:
@@ -4287,12 +4299,12 @@ A `switch` on a value of a set checks its cases against the set. A `case` with a
 ```cy
 fn describe(err FsError) -> str:
     switch err:
-        case error.NotFound:
+        case .NotFound:
             return 'missing'
-        case FsError.PermissionDenied:
+        case .PermissionDenied:
             return 'denied'
 ```
-An `else` after every name is a compile error, like for an enum.
+`case error.NotFound` and `case FsError.NotFound` are the same case. An `else` after every name is a compile error, like for an enum. An `else` that takes some names is allowed, but a name that the set gets later goes there too, unchecked: `cyber-lsp` marks such an `else` with a hint whose quick fix writes the names it takes (`else:` becomes `case .Busy, .Denied:`).
 
 Generic code sees a value of a set as an `error`: a `%T` parameter that takes one is bound to `error`.
 
@@ -5846,8 +5858,8 @@ fn port(src str) -> LoadError!int:
 fn check(src str) -> str:
     _ = json.parse(src) !else |err|:
         switch err:
-            case error.Syntax: return 'not JSON'
-            case error.Unicode: return 'not UTF-8'
+            case .Syntax: return 'not JSON'
+            case .Unicode: return 'not UTF-8'
     return 'ok'
 
 print(port('8080')!)        --> 8080
@@ -6029,9 +6041,9 @@ try:
     print(count_nums(`{:num: %d+ :}`, 'x')!)
 else |err|:
     switch err:
-        case error.Syntax, error.TooBig:
+        case .Syntax, .TooBig:
             print('grammar')
-        case error.NoMatch, error.TooDeep:
+        case .NoMatch, .TooDeep:
             print('input')
 --> input
 ```
@@ -6240,9 +6252,9 @@ try:
     print(first_of_next_month('9999-12-15')!.format())
 else |err|:
     switch err:
-        case error.Syntax:
+        case .Syntax:
             print('not a date')
-        case error.Range:
+        case .Range:
             print('out of range')                        --> out of range
 ```
 
@@ -6873,7 +6885,7 @@ for (size_t i = 0; i < count; i += 1) {
 ```
 A range can end on a later line than it starts. A token or parse error reports a position: its range is the code point there, or empty at the end of a line. 
 
-When the compiler knows the edit that fixes an error, `has_fix` is set: replace the bytes `fix_pos` to `fix_end_pos` (exclusive) of the source with `fix_text`. A misspelled member (`Did you mean ...?`), a function that was renamed in its module, and `xs = xs.append(v)` have one. `cyber-lsp` offers it as a quick fix. A note never has a fix.
+When the compiler knows the edit that fixes an error, `has_fix` is set: replace the bytes `fix_pos` to `fix_end_pos` (exclusive) of the source with `fix_text`. A misspelled member (`Did you mean ...?`), a function that was renamed in its module, and `xs = xs.append(v)` have one, and so does a misspelled name of an error set. `fix_title` says what an edit does when it is not one name written over another (`Add the missing cases`: a `switch` that misses cases of an enum, a choice or an error set gets the `case`s after its last case), and is empty otherwise. `cyber-lsp` offers the edit as a quick fix. A note never has a fix.
 By default the compiler stops at its first error and the count is 0 or 1. `cl_vm_set_error_recovery(vm, true)` lets it go on. Every syntax error is reported: a statement with a syntax error is skipped together with the lines indented under it, and parsing goes on at the next line of the same block or of a block around it. A source with a syntax error is not checked further, so its other errors are reported once the syntax errors are fixed. In a source without syntax errors, the main block, each function and each method is checked again without the statement that failed, so the errors of its other statements are reported too, and the other bodies are still checked. A statement that failed to declare a local (`x := ...`) ends its block, so the uses of the local after it are not reported as undeclared. A body is checked at most ten times. Every declaration is resolved too: a signature, the fields of a type, the type of a global or of a const and a type alias that fail are reported, and the next declaration is resolved. A declaration that refers to one that failed fails without a report of its own. With an error in a declaration no body is checked, so the errors in bodies are reported once the declarations are fixed. An error in a top level compile-time statement, a `use` or a template header still ends the compile. The result is `CL_ERROR_COMPILE` either way and nothing is run. The summary and `cl_vm_compile_error` describe the first error.
 
 A compile error does not end a session. The next eval or validate compiles on top of what the evals before the failed one left: with `persist_main` their locals and declarations are still there, and nothing that the failed script declared is kept, including a method that it declared for a type of an earlier eval. A module that the failed compile loaded for the first time is loaded again by the next `use`. The template instances that it expanded from earlier modules (`[]str` with `sort`) are checked and generated by the next compile. If the body of such an instance does not compile (`Map[[]int, int]` behind an earlier error), the next compile drops the instance instead of reporting its error, and a later use of it reports that it could not be expanded. These instances are checked before the next compile resolves the script, so the script itself is compiled once, and the module loader, the resolvers and the compile-time host functions are not called again for it. The loader is called again for a module that the failed compile loaded first. Make it return the same source for the same module. When the first compile of a VM fails, the next eval resets the VM.
@@ -6898,7 +6910,7 @@ if (cl_vm_symbol_at(vm, pos, &info)) {
 `cl_vm_symbol_refs(vm, pos, &ranges)` returns the number of places in the main source that name the same thing as the name at `pos`, and sets `ranges` to them: the uses and, if it is declared in the main source, the name in the declaration. Uses in other modules are not found. 
 For completion, `cl_vm_members_at(vm, pos, &items)` lists the members of the expression that ends at `pos` (the fields and methods of its type, or what a module or a type declares), and `cl_vm_names_at(vm, pos, &items)` lists the names that can be used at `pos`: the locals and parameters of the function around it, what the main source declares and uses, and the builtins. Each `CLItem` has a `name`, a one line `detail` and a `kind`. Source that is being typed usually does not parse, so a host compiles a copy without the unfinished part (`v.` as `v`) and asks at the end of the receiver. 
 A name in a declaration of the main source can be asked like a use of it. To find the uses of a symbol in the other sources of a project, a host compiles each of them as the main source and calls `cl_vm_symbol_refs_to(vm, def_uri, def_pos, &ranges)` with the declaration that `cl_vm_symbol_at` reported. `cl_vm_symbol_tokens(vm, &tokens)` lists every resolved name of the main source with its `CLItemKind`, for highlighting by meaning. 
-`cl_vm_symbol_hints(vm, &hints)` lists notes on the main source for an editor, sorted by position: the type inferred for each `x := expr` (`CL_HINT_LOCAL_TYPE`), each `return`, `break` and `continue` that waits for the fibers of a `scope` block before it leaves it (`CL_HINT_SCOPE_EXIT`), the name of the parameter at each argument of a call to a function with two or more parameters, from the overload that the call picked, unless the argument is a name that ends in it (`CL_HINT_PARAM_NAME`), and, after a compile without errors, the locals and `use`s that are never used (`CL_HINT_UNUSED_LOCAL`, `CL_HINT_UNUSED_USE`). A name that starts with `_` is not called unused, nor is one that is also written where the compiler did not look (a branch of `#if` that was not taken). The language server `cyber-lsp` uses all of these.
+`cl_vm_symbol_hints(vm, &hints)` lists notes on the main source for an editor, sorted by position: the type inferred for each `x := expr` (`CL_HINT_LOCAL_TYPE`), each `return`, `break` and `continue` that waits for the fibers of a `scope` block before it leaves it (`CL_HINT_SCOPE_EXIT`), the name of the parameter at each argument of a call to a function with two or more parameters, from the overload that the call picked, unless the argument is a name that ends in it (`CL_HINT_PARAM_NAME`), the `else` of each `switch` on a value of an error set that takes names of the set, with those names (`CL_HINT_SWITCH_ELSE`), and, after a compile without errors, the locals and `use`s that are never used (`CL_HINT_UNUSED_LOCAL`, `CL_HINT_UNUSED_USE`). A name that starts with `_` is not called unused, nor is one that is also written where the compiler did not look (a branch of `#if` that was not taken). The language server `cyber-lsp` uses all of these.
 
 ### Checking a script without running it.
 `cl_vm_validate` compiles a script against the current session and reports compile errors without running it. Locals and declarations persisted by earlier evals (`persist_main`) are visible to it, and nothing the script declares is kept for the next eval, including a method that it declares for a type of an earlier eval. It compiles the script as part of the session, so it accepts what the eval of the same script accepts: a private field of an earlier eval, a method for a type of an earlier eval. The VM is not reset. A module the script loads for the first time (`use math`) is initialized by the next eval that runs. It checks with the options of the last eval (`persist_main`, `deny_raw_ptrs`, `deny_spawn`, `deny_ffi`). Before the first eval they are all off, so eval a prelude with the session's config first.

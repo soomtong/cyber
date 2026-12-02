@@ -82,6 +82,33 @@ which is not in `mod.Error`.' 전에는 그 이름이 `else` 없는 `switch`의 
 tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Future[E!U]`에 집합 밖 이름을 주면 `false`를 돌려준다.
 함수 값이나 trait를 거친 호출은 검사하지 않는다. 표준 모듈에는 닫힌 집합을 돌려주는 bind 함수가 없어 영향이 없다.
 
+## error set의 점 리터럴 `.NotFound`
+
+대상이 닫힌 error set이면 이름을 enum case처럼 점 리터럴로 쓸 수 있다(사용자 결정, 2026-12-02): `case .NotFound:`,
+`var e FsError = .NotFound`, `e == .Denied`, `Rec{err=.NotFound}`, `-> FsError!str` 함수의 `return .NotFound`, `?FsError`. 전에는
+모두 'Unsupported compile-time expression: `dot_lit`'이나 'Can not infer symbol from `.NotFound`.'였다. 집합에 없는 이름은
+`error.X`와 같은 오류이고, 쓴 꼴로 제안한다('`.NotFoud` is not in the error set `FsError`. Did you mean `.NotFound`? ...').
+
+- `E!T`의 `return .X`는 `E`의 이름이거나 `T`의 멤버다. 열린 `!Shape`의 `return .point`도 이제 된다(전에는 오류). 둘 다에 있는
+  이름은 오류: '`.empty` is ambiguous in `ParseError!Token`: it is a name of the error set and a member of `Token`. Write
+  `error.empty` or `Token.empty`.'
+- 열린 `error` · `!T`는 점 리터럴을 추론하지 않는다(오타를 잡지 못하므로): 'Can not infer `.NotFound` from an open `error`: it can
+  hold any name. Write `error.NotFound`, or declare an error set.'
+
+## 빠진 `case`를 나열하고 채우는 quick fix
+
+enum · choice의 `switch`가 case를 빠뜨리면 이제 빠진 이름을 나열한다: 'The `switch` on `Fruit` does not handle `.kiwi` and
+`.pear`. Add a `case` for each, or an `else`.'(전에는 'Unhandled cases in `switch`. ...'). error set은 전처럼 `error.X`로 나열한다.
+`cyber-lsp`는 이 오류에 "Add the missing cases" code action을 낸다: 마지막 case 뒤에 빠진 이름마다 `case .X:`와 `panic('TODO')`
+본문을 같은 들여쓰기로 넣는다(식 case면 `case .X => panic('TODO')`). error set 이름의 오타('Did you mean ...?')도 이제 그 이름으로
+바꾸는 code action이 있다. C API: `CLReport.fix_title`이 더해졌다(빈 값이면 이름 바꾸기).
+
+## 닫힌 error set `switch`의 `else` 힌트
+
+닫힌 error set의 `switch`에서 이름 일부를 받는 `else`는 그대로 허용되지만, 집합에 나중에 이름이 늘면 검사 없이 그리로 간다.
+`cyber-lsp`가 이런 `else`에 hint 진단(`switch-else`)을 띄우고, `else`를 받는 이름들의 `case .Busy, .Denied`로 바꾸는 quick fix를
+낸다(본문은 그대로). C API: `CL_HINT_SWITCH_ELSE`.
+
 ## 0.5.1 이후 변경의 코드 리뷰에서 나온 수정 (2026-12-02)
 
 `0.5.1..0.5.6` 뒤 master까지의 변경을 리뷰(`/code-review xhigh`)해 찾은 결함을 고쳤다.

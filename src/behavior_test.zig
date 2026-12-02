@@ -1295,6 +1295,11 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_union_parens_alias_error.cy");
     run.case("types/error_set_union_parens_error.cy");
     run.case("types/error_set_value_open_error.cy");
+    run.case("types/error_set_dot_lit.cy");
+    run.case("types/error_set_dot_lit_typo_error.cy");
+    run.case("types/error_set_dot_lit_open_error.cy");
+    run.case("types/error_set_dot_lit_ambiguous_error.cy");
+    run.case("types/error_set_dot_lit_result_error.cy");
 }
 
 // TODO: This could be split into compiler only tests and backend tests.

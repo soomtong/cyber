@@ -427,6 +427,27 @@ n := int.parse(s) !else |err|:
 - 같이 고친 것: 지역 `^T`를 `^Dyn[Trait]`로 바꾸는 `semaFitTarget`의 `.ref_trait`가 `semaOwn` 없이 참조를 감싸 이중 해제였다
   (F-249, 변성 테스트를 쓰다 발견).
 
+## 점 리터럴 · 빠진 case · `else` 힌트 (2026-12-02)
+
+사용자 결정(2026-12-02, 모두 권고안): error set이 enum처럼 `switch`에서 편하게 쓰이도록 점 리터럴을 열고, 편집기(Neovim의
+`vim.lsp.buf.code_action()`)에서 고칠 수 있는 fix를 붙인다.
+
+- 점 리터럴 `.X`: 대상이 닫힌 집합이면 `error.X`다. 변수 · 인자 · 필드 · `==` 오른쪽 · `case` · `?E` · `E!T`의 `return`
+  (`sema_expr`의 `.dot_lit`, `case`는 `cte.evalExpr`의 `.dot_lit`). 집합에 없는 이름은 `error.X`와 같은 오류이고 문구는 쓴 꼴을
+  따른다('`.NotFoud` is not in ... Did you mean `.NotFound`?').
+- 열린 `error` · `!T`는 추론하지 않는다: 어떤 이름이든 받으므로 오타를 잡지 못한다. 'Can not infer `.X` from an open `error` ...'.
+- `E!T`: `E`의 이름이면 오류, `T`(enum · choice · struct의 멤버)면 payload. 둘 다면 모호함 오류로 `error.X`나 `T.X`를 쓰게 한다.
+  `?T`처럼 payload를 먼저 보는 안, 오류를 먼저 보는 안은 고르지 않았다. 열린 `!T`의 payload 추론(`return .point` in `!Shape`)도
+  이때 같이 열렸다(전에는 'Can not infer symbol').
+- 빠진 case: enum · choice도 error set처럼 빠진 이름을 나열한다(전에는 'Unhandled cases in `switch`.'). 보고는 마지막 case 뒤에
+  `case .X:` + `panic('TODO')`를 넣는 fix를 싣는다(`sema_switch.missingCasesFix`, 들여쓰기는 마지막 case와 그 본문을 따름, 식
+  case면 `case .X => panic('TODO')`). rust-analyzer의 "Fill match arms"와 같은 자리.
+- fix 제목: `ReportFix.title` · C API `CLReport.fix_title`을 더했다. 비면 LSP가 전처럼 "Change to `...`"라 부른다.
+- 닫힌 집합의 `else` 힌트: 이름 일부를 받는 `else`는 허용하되(오류 아님), 집합에 나중에 이름이 늘면 조용히 그리로 간다.
+  컴파일러가 `CL_HINT_SWITCH_ELSE`(범위는 `else` 키워드, detail은 받는 이름들)를 남기고, LSP가 hint(severity 4)와 `else` →
+  `case .A, .B`로 바꾸는 fix를 낸다. 본문은 그대로 남는다. clippy `wildcard_enum_match_arm`과 비슷하지만 기본으로 켜고 수준을
+  hint로 낮췄다. enum의 `else`에는 아직 내지 않는다.
+
 ## 리뷰 (2026-11-30 ~ 12-01)
 
 코드가 끝난 뒤 Fable 5.2 서브에이전트가 읽기 전용으로 네 번 리뷰했다(사용자 요청). 구현자에게 결론을 주지 않고 사양 · 코드만 주었다.

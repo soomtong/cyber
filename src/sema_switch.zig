@@ -334,6 +334,10 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
                 try cases_buf.append(c.alloc, case_ir);
             },
             .else_ => {
+                if (cy.types.errSetOf(info.control_t)) |set| {
+                    // The names that the `else` takes, before it marks every name covered.
+                    if (info.enum_num_covered < set.names.len) try recordElseNames(c, info, set, case_n);
+                }
                 const case_ir = try semaSwitchElseCase(c, info, case);
                 try cases_buf.append(c.alloc, case_ir);
                 has_else = true;
@@ -356,10 +360,7 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
 
     if (info.exhaust_enum) {
         if (info.enum_num_covered < info.enum_coverage.len) {
-            if (cy.types.errSetOf(info.control_t)) |set| {
-                return reportUnhandledErrors(c, info, set, @ptrCast(block));
-            }
-            return c.reportErrorFmt("Unhandled cases in `switch`. `else` can be used to handle the remaining cases.", &.{}, @ptrCast(block));
+            return reportUnhandledCases(c, info, block);
         }
         return;
     }
@@ -674,18 +675,105 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
     }
 }
 
-/// A `switch` on a value of an error set that does not handle every name and has no `else`.
-fn reportUnhandledErrors(c: *cy.Chunk, info: *SwitchInfo, set: *const cy.types.ErrorSet, node: *ast.Node) anyerror {
+/// Records the `else` of a `switch` on a value of the error set `set` with the names that no `case` names, for an
+/// editor (`refs.HintKind.switch_else`).
+fn recordElseNames(c: *cy.Chunk, info: *SwitchInfo, set: *const cy.types.ErrorSet, else_n: *ast.Node) !void {
+    if (!c.compiler.record_refs) return;
+    var names: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer names.deinit(c.alloc);
+    for (info.enum_coverage, 0..) |covered, i| {
+        if (!covered) try names.append(c.alloc, c.sema.symbols.items[set.names[i]]);
+    }
+    cy.refs.recordSwitchElse(c, else_n, names.items);
+}
+
+/// A `switch` on an enum, a choice or a value of an error set that does not handle every case and has no `else`.
+/// The report lists the cases and carries the edit that adds them after the last case (`missingCasesFix`).
+fn reportUnhandledCases(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock) anyerror {
+    var names: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer names.deinit(c.alloc);
+    const set = cy.types.errSetOf(info.control_t);
+    for (info.enum_coverage, 0..) |covered, i| {
+        if (covered) continue;
+        const name = if (set) |set_|
+            c.sema.symbols.items[set_.names[i]]
+        else if (info.control_t.kind() == .choice)
+            info.control_t.cast(.choice).getCaseByIdx(@intCast(i)).head.name()
+        else
+            info.control_t.cast(.enum_t).getCaseByIdx(@intCast(i)).head.name();
+        try names.append(c.alloc, name);
+    }
+
     var w: std.Io.Writer.Allocating = .init(c.alloc);
     defer w.deinit();
-    var n: usize = 0;
-    for (set.names, 0..) |id, i| {
-        if (info.enum_coverage[i]) continue;
-        if (n > 0) try w.writer.writeAll(", ");
-        try w.writer.print("`error.{s}`", .{c.sema.symbols.items[id]});
-        n += 1;
+    for (names.items, 0..) |name, i| {
+        if (i > 0) try w.writer.writeAll(if (i == names.items.len - 1) " and " else ", ");
+        if (set != null) {
+            try w.writer.print("`error.{s}`", .{name});
+        } else {
+            try w.writer.print("`.{s}`", .{name});
+        }
     }
-    const set_name = try c.sema.allocTypeName(info.control_t);
-    defer c.alloc.free(set_name);
-    return c.reportErrorFmt("The `switch` on the error set `{}` does not handle {}. Add a `case` for each, or an `else`.", &.{v(set_name), v(w.written())}, node);
+    const type_name = try c.sema.allocTypeName(info.control_t);
+    defer c.alloc.free(type_name);
+
+    var fix_text: std.Io.Writer.Allocating = .init(c.alloc);
+    defer fix_text.deinit();
+    const fix = try missingCasesFix(c, block, names.items, &fix_text.writer);
+    const what: []const u8 = if (set != null) "the error set " else "";
+    return c.reportErrorFix("The `switch` on {}`{}` does not handle {}. Add a `case` for each, or an `else`.", &.{
+        v(what), v(type_name), v(w.written()),
+    }, @ptrCast(block), fix);
+}
+
+/// The edit that adds `case .<name>` for each of `names` after the last case of `block`, with the indent of that
+/// case and a body that panics. A case with an expression body (`case .a => 1`) gets `case .b => panic('TODO')`.
+/// No edit when the last case is not a plain `case` that starts its line (`#for`, a fallthrough case).
+fn missingCasesFix(c: *cy.Chunk, block: *ast.SwitchBlock, names: []const []const u8, w: *std.Io.Writer) !cy.compiler.ReportFix {
+    const none: cy.compiler.ReportFix = .{ .pos = cy.NullId, .end_pos = 0, .text = "" };
+    if (block.cases.len == 0) return none;
+    const last_n = block.cases.ptr[block.cases.len - 1];
+    if (last_n.type() != .case_stmt) return none;
+    const last = last_n.cast(.case_stmt);
+    if (last.body_kind == .fallthrough) return none;
+
+    const src = c.compiler.chunks.items[last_n.src()].src;
+    const case_pos = last_n.pos();
+    const case_end = last_n.end();
+    if (case_pos == cy.NullId or case_pos > case_end or case_end > src.len) return none;
+    const line_start = if (std.mem.lastIndexOfScalar(u8, src[0..case_pos], '\n')) |i| i + 1 else 0;
+    const indent = src[line_start..case_pos];
+    for (indent) |ch| {
+        if (ch != ' ' and ch != '\t') return none;
+    }
+    // After the last line of the case, before its line break.
+    const insert_pos = if (std.mem.indexOfScalarPos(u8, src, case_end, '\n')) |i| i else src.len;
+    const line_end = if (insert_pos > 0 and src[insert_pos - 1] == '\r') insert_pos - 1 else insert_pos;
+    const nl: []const u8 = if (line_end < insert_pos) "\r\n" else "\n";
+
+    // The body of a block case on its own line has the indent of the body of the last case.
+    var body_indent: []const u8 = "";
+    if (last.body_kind == .block) {
+        const first = last.body_data.block.ptr[0];
+        const first_pos = first.pos();
+        if (first_pos != cy.NullId and first_pos <= src.len) {
+            const first_line = if (std.mem.lastIndexOfScalar(u8, src[0..first_pos], '\n')) |i| i + 1 else 0;
+            if (first_line > case_pos and std.mem.trim(u8, src[first_line..first_pos], " \t").len == 0) {
+                body_indent = src[first_line..first_pos];
+            }
+        }
+    }
+
+    for (names) |name| {
+        try w.print("{s}{s}case .{s}", .{ nl, indent, name });
+        if (last.body_kind == .expr) {
+            try w.writeAll(" => panic('TODO')");
+        } else if (body_indent.len > 0) {
+            try w.print(":{s}{s}panic('TODO')", .{ nl, body_indent });
+        } else {
+            try w.print(":{s}{s}    panic('TODO')", .{ nl, indent });
+        }
+    }
+    const title = if (names.len == 1) "Add the missing case" else "Add the missing cases";
+    return .{ .pos = @intCast(line_end), .end_pos = @intCast(line_end), .text = w.buffered(), .title = title };
 }

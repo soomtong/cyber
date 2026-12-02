@@ -1749,6 +1749,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                         .value = Value.initInt(@intCast(case.val)),
                     });
                 }
+                // `case .NotFound` on a value of an error set: a name of the set.
+                if (cy.types.errSetOf(target_t) != null) {
+                    return Expr.initValue(try cy.sema_err.evalErrorName(c, target_t, name, "", node));
+                }
+                if (target_t.id() == bt.Error) {
+                    return cy.sema_err.reportOpenDotName(c, name, node);
+                }
             }
         },
         .error_lit => {

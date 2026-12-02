@@ -974,7 +974,30 @@ pub const HintKind = enum(u32) {
     /// A string literal that is passed as the pattern of `regex.compile` or the grammar of `peg.compile`. The
     /// range is the literal with its quotes, `detail` is the module (`regex` or `peg`).
     pattern_literal = 5,
+    /// The `else` of a `switch` on a value of an error set that takes names of the set: a name that the set gets
+    /// later goes there too, unchecked. The range is the `else` keyword, `detail` is the names that no `case`
+    /// names, as dot literals (`.Busy, .Denied`).
+    switch_else = 6,
 };
+
+/// See `HintKind.switch_else`. `start` and `len` are the names in `Compiler.ref_switch_else_text`.
+pub const SwitchElse = struct { pos: u32, end: u32, start: u32, len: u32 };
+
+/// The `else` of a `switch` on a value of an error set that does not name `names`.
+pub fn recordSwitchElse(c: *cy.Chunk, else_n: *ast.Node, names: []const []const u8) void {
+    const compiler = c.compiler;
+    if (!compiler.record_refs or c != compiler.main_chunk or else_n.src() != c.id) return;
+    const pos = else_n.pos();
+    if (pos == cy.NullId or pos + 4 > c.src.len or !std.mem.eql(u8, c.src[pos..][0..4], "else")) return;
+    const text = &compiler.ref_switch_else_text;
+    const start = text.items.len;
+    for (names, 0..) |name, i| {
+        if (i > 0) text.appendSlice(compiler.alloc, ", ") catch return;
+        text.append(compiler.alloc, '.') catch return;
+        text.appendSlice(compiler.alloc, name) catch return;
+    }
+    compiler.ref_switch_elses.append(compiler.alloc, .{ .pos = pos, .end = pos + 4, .start = @intCast(start), .len = @intCast(text.items.len - start) }) catch {};
+}
 
 pub const Hint = extern struct {
     pos: u32,
@@ -1037,6 +1060,11 @@ pub fn hints(compiler: *cy.Compiler, complete: bool) ![]const Hint {
         const kw = src[0..kw_len];
         if (!std.mem.eql(u8, kw, "return") and !std.mem.eql(u8, kw, "break") and !std.mem.eql(u8, kw, "continue")) continue;
         try pending.append(alloc, .{ .pos = range[0], .end = range[1], .kind = .scope_exit, .start = @intFromPtr(src.ptr) - @intFromPtr(main.src.ptr), .len = kw_len });
+    }
+    for (compiler.ref_switch_elses.items) |sw| {
+        const start = text.items.len;
+        try text.appendSlice(alloc, compiler.ref_switch_else_text.items[sw.start..][0..sw.len]);
+        try pending.append(alloc, .{ .pos = sw.pos, .end = sw.end, .kind = .switch_else, .start = start, .len = sw.len });
     }
     try paramNames(compiler, main, text, &pending);
     try patternLiterals(compiler, main, text, &pending);

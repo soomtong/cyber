@@ -114,4 +114,23 @@ var named ?Named = Named{name='ab'}
 nr := named?.name_ref()
 test.eq('ab', nr.?.*)
 
+-- A borrow of an option is read in place: a `&?T` parameter, a `for` borrow, and `&&?T` for a `&&` method.
+fn len_of(o &?str) -> ?int:
+    return o?.len()
+
+fn bump_in(o &&?Counter):
+    o?.bump()
+
+test.eq(3, len_of(&?str('abc')) ?else 0)
+var no_str ?str = none
+test.eq(true, len_of(&no_str) == none)
+var opts []?str = {'ab', none, 'cde'}
+total := 0
+for opts |&o|:
+    total += o?.len() ?else 100
+test.eq(105, total)
+var held ?Counter = Counter{n=1}
+bump_in(&&held)
+test.eq(2, held?.get() ?else 0)
+
 --cytest: pass

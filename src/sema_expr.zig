@@ -2041,9 +2041,14 @@ pub fn semaIsError(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.Ex
 /// option is not wrapped again (`a?.checked_add(1)` is a `?int`), and a `void` body makes a `void` statement
 /// (`f?.close()`). `opt` is evaluated once, held in a hidden local or, when it is read in place, by its address.
 /// The body is evaluated conditionally, so like the default of `?else` it can not move an outer local.
+/// A borrow of an option (`o &?str`, `for xs |&o|`) is read in place through the borrow.
 fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprResult {
     var opt = try c.semaExpr(chain.opt, .{});
-    if (opt.type.kind() != .option) {
+    const borrows_opt = switch (opt.type.kind()) {
+        .borrow, .ex_borrow => opt.type.getRefLikeChild().?.kind() == .option,
+        else => false,
+    };
+    if (opt.type.kind() != .option and !borrows_opt) {
         const type_name = try c.sema.allocTypeName(opt.type);
         defer c.alloc.free(type_name);
         if (opt.type.kind() == .result) {
@@ -2065,7 +2070,10 @@ fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprR
     const chain_var_start = c.varStack.items.len;
     {
         var frame: cy.chunk.OptChainFrame = undefined;
-        if (opt.owned) {
+        if (borrows_opt) {
+            const held = try sema_local.declareHiddenLocal(c, "_chain_ptr", opt.type, opt, chain.opt);
+            frame = .{ .id = held.id, .is_ptr = true, .owner = opt.recParentLocal() };
+        } else if (opt.owned) {
             const held = try sema_local.declareHiddenLocal(c, "_chain_opt", opt.type, opt, chain.opt);
             frame = .{ .id = held.id, .is_ptr = false, .owner = held.id };
         } else {

@@ -106,3 +106,9 @@ tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Futu
   `for xs |&m|: m < b`가 'Can not find the symbol `<` in `&Meters`' 오류였다. 직접 선언한 연산자 메서드처럼 빌림을 거쳐 읽는다.
 - error set을 감싼 newtype(`type W(E)`)에 `with Ops`가 통과하고 쓰는 자리에서 엉뚱한 오류('Can not find the symbol `+` in `E`.')가
   났다. 이제 선언에서 다른 수가 아닌 타입과 같은 오류다: '`with Ops` takes the operators of a number type, and `W` wraps `E`. ...'
+- `?.`이 빌린 옵션을 받는다(사용자 결정, 2026-12-02): `fn f(o &?str) -> ?int: return o?.len()`, `for xs |&o|: o?.len()`, `&&?T`의
+  `o?.bump()`(`&&` 메서드). 빌림을 거쳐 제자리에서 읽는다. 전에는 'Expected an option before `?.`, found `&?str`. The value can not be
+  `none`: use `.`.'로 거절했고, 그 안내는 틀렸다(`.`도 컴파일되지 않는다).
+- 건전성 수정: `?.` 결과가 옵션 지역을 빌리면(`r := n?.name_ref()`) 그 뒤 `n = none`이 컴파일되어 해제된 문자열을 읽었다(F-257,
+  0.5.3부터). 결과를 담는 숨은 지역을 소유자의 자리로 보아 "자리를 빌린 것"이라 대입을 허용했다. 이제 'Expected exclusive access.
+  There is another active borrow to `n`.' 오류다.

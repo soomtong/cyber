@@ -669,6 +669,12 @@ fn borrowField2(c: *cy.Chunk, expr: sema.ExprResult, inline_: *bool) u16 {
                 cur = call.args[idx];
             },
             .local => {
+                // A hidden local that holds a result (`_chain` of `n?.name_ref()`, the result of an `if` expression)
+                // is not the place that the borrow points into. Where in the owner it points is not known, and an
+                // assignment to the owner can free it (`n = none`).
+                if (via_local.type == .local and cur.cast(.local).id != via_local.inner.local.id) {
+                    return sema.borrow_field_unknown;
+                }
                 inline_.* = base_inline and path_inline;
                 return if (base != sema.borrow_field_whole) base else field;
             },

@@ -107,7 +107,8 @@ enum · choice의 `switch`가 case를 빠뜨리면 이제 빠진 이름을 나�
 
 닫힌 error set의 `switch`에서 이름 일부를 받는 `else`는 그대로 허용되지만, 집합에 나중에 이름이 늘면 검사 없이 그리로 간다.
 `cyber-lsp`가 이런 `else`에 hint 진단(`switch-else`)을 띄우고, `else`를 받는 이름들의 `case .Busy, .Denied`로 바꾸는 quick fix를
-낸다(본문은 그대로). C API: `CL_HINT_SWITCH_ELSE`.
+낸다(본문은 그대로). `else`가 받는 이름이 셋 이하일 때만이다(사용자 결정, 2026-12-02): `os.Error`처럼 큰 집합에서 몇 이름만
+다루고 나머지를 `else`로 넘기는 흔한 꼴에는 뜨지 않는다. C API: `CL_HINT_SWITCH_ELSE`.
 
 ## 0.5.1 이후 변경의 코드 리뷰에서 나온 수정 (2026-12-02)
 

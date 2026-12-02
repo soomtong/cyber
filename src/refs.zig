@@ -975,7 +975,7 @@ pub const HintKind = enum(u32) {
     /// range is the literal with its quotes, `detail` is the module (`regex` or `peg`).
     pattern_literal = 5,
     /// The `else` of a `switch` on a value of an error set that takes names of the set: a name that the set gets
-    /// later goes there too, unchecked. The range is the `else` keyword, `detail` is the names that no `case`
+    /// later goes there too, unchecked. Only for an `else` that takes 3 names or fewer. The range is the `else` keyword, `detail` is the names that no `case`
     /// names, as dot literals (`.Busy, .Denied`).
     switch_else = 6,
 };

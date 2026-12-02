@@ -675,10 +675,15 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
     }
 }
 
+/// The most names an `else` can take and still get the hint of `recordElseNames`. An `else` that takes more
+/// (`case .NotFound` and `else` for `os.Error`) is the usual way to handle a few names of a large set.
+pub const max_else_hint_names = 3;
+
 /// Records the `else` of a `switch` on a value of the error set `set` with the names that no `case` names, for an
-/// editor (`refs.HintKind.switch_else`).
+/// editor (`refs.HintKind.switch_else`). Only when it takes `max_else_hint_names` or fewer.
 fn recordElseNames(c: *cy.Chunk, info: *SwitchInfo, set: *const cy.types.ErrorSet, else_n: *ast.Node) !void {
     if (!c.compiler.record_refs) return;
+    if (set.names.len - info.enum_num_covered > max_else_hint_names) return;
     var names: std.ArrayListUnmanaged([]const u8) = .empty;
     defer names.deinit(c.alloc);
     for (info.enum_coverage, 0..) |covered, i| {

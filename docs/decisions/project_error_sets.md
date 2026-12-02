@@ -446,7 +446,12 @@ n := int.parse(s) !else |err|:
 - 닫힌 집합의 `else` 힌트: 이름 일부를 받는 `else`는 허용하되(오류 아님), 집합에 나중에 이름이 늘면 조용히 그리로 간다.
   컴파일러가 `CL_HINT_SWITCH_ELSE`(범위는 `else` 키워드, detail은 받는 이름들)를 남기고, LSP가 hint(severity 4)와 `else` →
   `case .A, .B`로 바꾸는 fix를 낸다. 본문은 그대로 남는다. clippy `wildcard_enum_match_arm`과 비슷하지만 기본으로 켜고 수준을
-  hint로 낮췄다. enum의 `else`에는 아직 내지 않는다.
+  hint로 낮췄다. `else`가 받는 이름이 셋 이하일 때만 낸다(사용자 결정, 2026-12-02, `sema_switch.max_else_hint_names`): 큰 집합
+  (`os.Error`)의 몇 이름만 다루고 나머지를 `else`로 넘기는 꼴이 흔하고, 그때 fix가 이름 십수 개를 늘어놓기 때문이다.
+- enum · choice의 `else`에는 내지 않는다(사용자 결정, 2026-12-02): enum은 대개 자기 코드 안의 상태라 바깥에서 case가 늘지 않고,
+  case가 많은 enum(토큰 종류 등)의 `else`는 정상적인 쓰임이다. clippy도 기본으로 끈다. 필요해지면 같은 개수 제한으로 연다.
+- choice의 빠진 case fix는 캡처를 넣지 않는다(사용자 결정, 2026-12-02): 캡처는 선택이고, 본문이 `panic('TODO')`라 넣으면 바로
+  안 쓰는 이름 경고가 붙는다.
 
 ## 리뷰 (2026-11-30 ~ 12-01)
 

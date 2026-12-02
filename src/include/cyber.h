@@ -892,7 +892,7 @@ typedef enum {
     /// quotes, `detail` is the module (`regex` or `peg`).
     CL_HINT_PATTERN_LITERAL = 5,
     /// The `else` of a `switch` on a value of an error set that takes names of the set: a name that the set gets
-    /// later goes there too, unchecked. The range is the `else` keyword, `detail` is the names that no `case`
+    /// later goes there too, unchecked. Only for an `else` that takes 3 names or fewer. The range is the `else` keyword, `detail` is the names that no `case`
     /// names, as dot literals (`.Busy, .Denied`).
     CL_HINT_SWITCH_ELSE = 6,
 } CLHintKind;

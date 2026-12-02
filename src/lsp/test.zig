@@ -2142,3 +2142,33 @@ test "The else of a switch on an error set that takes names is a hint whose fix 
     try t.expect(std.mem.indexOf(u8, text, ".Denied") != null and std.mem.indexOf(u8, text, ".Busy") != null);
     try t.expect(std.mem.indexOf(u8, text, ".NotFound") == null);
 }
+
+test "The else of a switch that takes more than three names of an error set gets no hint." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    try s.open(main_uri, 1, "print(1)\n");
+    _ = try s.flush();
+
+    // `case .NotFound` and `else` for a large set is the usual way.
+    const actions = try codeActionsOf(&s, 2,
+        \\type FsError error:
+        \\    case NotFound
+        \\    case Denied
+        \\    case Busy
+        \\    case Exists
+        \\    case TooBig
+        \\
+        \\fn say(err FsError) -> str:
+        \\    switch err:
+        \\        case .NotFound:
+        \\            return 'missing'
+        \\        else:
+        \\            return 'other'
+        \\
+        \\print(say(.Busy))
+        \\
+    );
+    try t.expectEqual(@as(usize, 0), actions.len);
+}

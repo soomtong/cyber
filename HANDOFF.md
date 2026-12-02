@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-02): 0.5.6 뒤 미릴리스, 비트 연산 우선순위 마무리 중
+# HANDOFF (2026-12-02): 0.5.7 릴리스 뒤
 
 지난 연대기는 `docs/history/handoff-archive-2026-11.md`(0.4.15 ~ 0.5.1), `docs/history/handoff-archive-2026-12.md`(0.5.2 ~ 0.5.6 뒤,
 끝난 항목 원문). 릴리스별 내용은 `docs/releases/<버전>.md`, 미릴리스 변경은 `docs/releases/unreleased.md`, 결정은
@@ -6,26 +6,18 @@
 
 ## 현재 상태
 
-- 최근 릴리스 0.5.6(2026-12-01, 태그 `05f6e8e0`, `build-152-05f6e8e`, Latest). master는 origin보다 앞서 있다(push 안 함).
-- 0.5.6 뒤 미릴리스: error set 다듬기(점 리터럴 `.X`, 반환 집합 공변, 식 람다 · `scope` · 타입 인자 안 `E!%T` 추론, `#[bind]` 이름
-  검사), LSP quick fix(빠진 case, 이름 오타, 셋 이하 `else` 힌트), `Map` · `HashMap` `==` 항목 비교(깨짐), F-247 ~ F-257 리뷰 수정,
-  비트 연산 우선순위(깨짐). 자세한 것은 `unreleased.md`.
-- 비트 연산 우선순위(사용자 결정, Python · Rust 순서 `<< >>` > `&&` > `~` > `||` > 비교): `3d92e243`, 16단계 rc=0, cyber.nvim
-  문법 sync. 결정은
-  `project_operator_lookup.md` "비트 연산 우선순위". 저장소 `.cy` 1242개를 tree-sitter 옛 · 새 문법으로 비교해 뜻이 바뀐 정상 파일은
-  `core/op_precedence.cy`뿐이었다.
-- 0.5.7 릴리스 대기(사용자 지시): 준비 변경(버전 세 곳, `unreleased.md` 비우기)은 `git stash`의 "0.5.7 release prep", 노트
-  `docs/releases/0.5.7.md`는 추적 안 된 파일(태그 · 빌드 `TBD`). 재개 때 stash pop은 `unreleased.md`가 충돌하니, 그 뒤 들어간 절
-  ("비트 연산 우선순위")을 노트 본문 · 요약 · 호환성에 옮기고 `unreleased.md`는 머리말만 남긴다.
+- 최근 릴리스 0.5.7(2026-12-02, 태그 `97609a99`, `build-192-97609a9`, 에셋 15개, Latest). 노트 `docs/releases/0.5.7.md`.
+  error set 다듬기(점 리터럴 `.X`, 반환 집합 공변, 식 람다 · `scope` · 타입 인자 안 `E!%T` 추론, `#[bind]` 이름 검사), LSP quick fix
+  (빠진 case, 이름 오타, 셋 이하 `else` 힌트), F-247 ~ F-257 리뷰 수정, 깨지는 변경 둘(`Map` · `HashMap` `==` 항목 비교, 비트 연산
+  `&&` > `~` > `||`를 시프트 아래 · 비교 위로, `project_operator_lookup.md` "비트 연산 우선순위"). master는 origin과 같다.
+  릴리스 run은 arm64 미배정 재시도 여섯째에 성공, Latest Build의 Windows rename `AccessDenied`는 재시도로 통과
+  (`project_fork_release_ci.md`).
 - 다른 저장소:
-  - cyber.nvim: `0feacca`(`:checkhealth`의 `cyber-lsp` 최소 버전 0.5.6 경고)까지 origin/main과 같고, 그 뒤 비트 연산 문법
-    sync 한 커밋(push 안 함).
-  - tars-agent: origin/main보다 2커밋 앞(`9843116`, `6e29b6b` `random` 허용 ADR 0032). 비트 연산의 안내 두 판 70행 ·
-    `docs/TODO.md`는 커밋 안 함.
+  - cyber.nvim: `:checkhealth cyber`의 `min_lsp_version`이 0.5.7(2026-12-02), 비트 연산 문법 sync까지 커밋(push 안 함).
+  - tars-agent: origin/main보다 3커밋 앞(`9843116`, `6e29b6b` `random` 허용 ADR 0032, `711858c` 비트 연산 안내). push 안 함.
 
 ## 남은 작업
 
-- [ ] 0.5.7 릴리스(지시 대기). 뒤이어 cyber.nvim `min_lsp_version`을 0.5.7로(릴리스 7번).
 - [ ] tars-agent: spike의 cyber 의존을 최신 릴리스로 올리고(ADR 0023) `use random` 검사 7a5를 더한다.
 - [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").
 - [ ] effect 시스템 R 채널(서비스 요구와 Layer 공급): 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context

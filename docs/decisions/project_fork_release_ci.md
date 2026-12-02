@@ -363,3 +363,11 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
   46614316295는 arm64 미배정 때마다 `gh run rerun --failed`를 되풀이해 다섯째 시도에서 성공(`build-152-05f6e8e`, 에셋 15개) →
   `gh release edit 0.5.6 --notes-file --latest` → `install.sh 0.5.6`을 임시 경로에 설치해 `Cyber 0.5.6 build-152-05f6e8e`,
   `cyber-lsp` `initialize` 응답, `examples/hello.cy`, 람다 빌림 반환의 새 오류를 확인했다.
+- 0.5.7은 2026-12-02에 `97609a99`(버전 올림 + `docs/releases/0.5.7.md`)로 찍었다. master push → Latest Build run 46866085095에서
+  `windows-2022` cli job이 `.zig-cache\tmp\...`를 `.zig-cache\o\...`로 옮기는 rename의 `AccessDenied`(translate-c libtcc,
+  병렬 단계의 캐시 경합)로 실패하고 arm64는 미배정 → `gh run rerun --failed`로 Windows 통과(arm64는 그대로 미배정) → annotated
+  태그 push → 릴리스 run 46871449447은 arm64 미배정 재시도 여섯째에 성공(`build-192-97609a9`, 에셋 15개) → `gh release edit 0.5.7
+  --notes-file --latest` → `install.sh 0.5.7`을 임시 경로에 설치해 `Cyber 0.5.7 build-192-97609a9`, `cyber-lsp` `initialize`
+  응답(`codeActionProvider`), `examples/hello.cy`, 비트 연산 새 우선순위(`flags && 1 << 3`이 8)를 확인했다.
+- Windows의 rename `AccessDenied`는 처음 본 것이다(0.5.6까지 같은 `build.zig`로 통과). 다시 나오면 재시도로 넘기고, 잦아지면 원인을
+  본다.

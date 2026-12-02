@@ -65,8 +65,23 @@ fn checkNoBorrowAcrossYield(c: *cy.Chunk, node: *ast.Node) !void {
         if (borrows == 0) continue;
         if (local.decl_t.isObjectLike()) continue;
         if (borrowsEndAtStmt(c, @intCast(id)) == borrows) continue;
+        if (borrowedByForLoop(c, @intCast(id))) {
+            return c.reportErrorFmt("`{}` is borrowed by the `for` loop across a `yield`. A generator moves its variables while it waits, so the loop could not go on after `yield`. Loop over the indexes instead (`for 0..{}.len() |i|:`, then `yield {}[i]`), or keep the value in a `^T`.", &.{v(local.name()), v(local.name()), v(local.name())}, node);
+        }
         return c.reportErrorFmt("`{}` is borrowed across a `yield`. A generator moves its variables while it waits, so a borrow of one can not be used after `yield`. Borrow it again after the `yield`, or keep the value in a `^T`.", &.{v(local.name())}, node);
     }
+}
+
+/// Whether a `for` loop holds a borrow of `owner`: the hidden `_iterable` local of `for owner |x|:`.
+fn borrowedByForLoop(c: *cy.Chunk, owner: sema.LocalId) bool {
+    var id: usize = c.proc().varStart;
+    while (id < c.varStack.items.len) : (id += 1) {
+        const holder = c.varStack.items[id];
+        if (holder.type != .local or !holder.inner.local.hidden) continue;
+        if (holder.parent_local != owner) continue;
+        if (std.mem.eql(u8, holder.name(), "_iterable")) return true;
+    }
+    return false;
 }
 
 /// How many borrows of `owner` are held by a local of the current block that no statement after the current one

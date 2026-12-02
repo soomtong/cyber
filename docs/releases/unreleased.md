@@ -112,3 +112,7 @@ tag 비교 한 번이 더해진다. C API의 `cl_future_complete_error`도 `Futu
 - 건전성 수정: `?.` 결과가 옵션 지역을 빌리면(`r := n?.name_ref()`) 그 뒤 `n = none`이 컴파일되어 해제된 문자열을 읽었다(F-257,
   0.5.3부터). 결과를 담는 숨은 지역을 소유자의 자리로 보아 "자리를 빌린 것"이라 대입을 허용했다. 이제 'Expected exclusive access.
   There is another active borrow to `n`.' 오류다.
+- 제너레이터 안에서 제너레이터의 변수를 도는 `for xs |x|:` 안의 `yield`는 0.5.6에서도 오류였지만, 문구가 무엇이 빌렸는지와 고칠 길을
+  말하지 않았다(사용자 결정, 2026-12-02: 검사는 그대로, 문구만). 이제 '`xs` is borrowed by the `for` loop across a `yield`. A generator
+  moves its variables while it waits, so the loop could not go on after `yield`. Loop over the indexes instead (`for 0..xs.len() |i|:`,
+  then `yield xs[i]`), or keep the value in a `^T`.' 0.5.1은 이 꼴을 컴파일했지만 깊이 재개하면 멈췄다.

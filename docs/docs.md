@@ -5142,6 +5142,14 @@ generator fn count(n int) -> int:
 ```
 A borrow that is not named after the `yield` statement is allowed (`p := &x` then `yield p.*` as its last use), and so is a new borrow after the `yield`. What a `^T` variable points to does not move, so a borrow into it can stay.
 
+A `for` loop borrows what it iterates until the loop ends, so a generator can not `yield` inside `for xs |x|:` when `xs` is a variable of the generator ('`xs` is borrowed by the `for` loop across a `yield`. ...'). Loop over the indexes instead, which reads `xs` again after each `yield`:
+```cy
+generator fn evens(xs []int) -> int:
+    for 0..xs.len() |i|:
+        if xs[i] % 2 == 0:
+            yield xs[i]
+```
+
 A method can be a generator. The receiver is kept by the generator like any other parameter, so it must be a `^T` pointer and not a borrow:
 ```cy
 type Bag:

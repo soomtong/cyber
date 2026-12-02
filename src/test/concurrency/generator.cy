@@ -271,4 +271,14 @@ test.eq(yield_out, 'n0n1n2')
 yield_gen := yield_temps(3)
 test.eq(yield_gen.next().?, 'n0')
 
+-- A `for` over a slice parameter can not go on across `yield`, so the indexes are iterated.
+generator fn evens_of(xs []int) -> int:
+    for 0..xs.len() |i|:
+        if xs[i] % 2 == 0:
+            yield xs[i]
+evens_sum := 0
+for evens_of({1, 2, 3, 4}) |e|:
+    evens_sum += e
+test.eq(evens_sum, 6)
+
 --cytest: pass

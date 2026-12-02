@@ -799,6 +799,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/yield_outside_generator_error.cy");
     run.case("concurrency/generator_borrow_param_error.cy");
     run.case("concurrency/generator_borrow_across_yield_error.cy");
+    run.case("concurrency/generator_for_borrow_yield_error.cy");
     run.case("concurrency/generator_borrow_before_yield.cy");
     run.case("concurrency/generator_borrow_option_param_error.cy");
     run.case("concurrency/fiber.cy");

@@ -11,8 +11,10 @@
   error 이름 오타 fix, 닫힌 집합 `else`의 hint `CL_HINT_SWITCH_ELSE`(LSP `switch-else`, `else` → `case .A, .B`). 결정은
   `project_error_sets.md` 끝 절, `unreleased.md` 세 절, `docs.md`. 16단계 rc=0. tars-agent 안내 157행 · `docs/TODO.md`,
   cyber.nvim README(code action 표)도 커밋(push 안 함). 이어서(사용자 결정): `else` hint는 받는 이름이 셋 이하일 때만
-  (`sema_switch.max_else_hint_names`), enum `else` hint와 choice fix의 캡처는 하지 않음. 다음 후보: 0.5.7 릴리스, cyber.nvim
-  `:checkhealth`의 `cyber-lsp` 버전 확인.
+  (`sema_switch.max_else_hint_names`), enum `else` hint와 choice fix의 캡처는 하지 않음. 다음 후보: 0.5.7 릴리스.
+- 2026-12-02: cyber.nvim `:checkhealth cyber`가 `cyber-lsp --version`을 읽어 `health.min_lsp_version`(지금 0.5.6)보다 낮으면
+  warn(`0feacca`, push 안 함, 사용자 결정: 릴리스 전 health 먼저). `-DEV` 빌드는 그 버전으로 본다(master는 마지막 릴리스 번호를
+  달고 있음). 테스트는 가짜 `cyber-lsp`를 PATH 앞에 둔다. 0.5.7 릴리스 뒤 0.5.7로 올린다(아래 "릴리스" 7번).
 - 2026-12-02: `0.5.1..HEAD` 코드 리뷰(`/code-review xhigh`)에서 11건. 분명한 9건을 고쳤다(`62b1532a` ~ `7844448e`, 16단계 rc=0):
   F-250(`?.` 결과가 임시 옵션을 빌리면 컴파일러 panic → 오류), F-251(error set 이름 중복 뒤 이중 해제), F-252(`&Self` 비교 연산자
   trait의 무한 해석, 회귀), F-253(빌림 받는 연산자 메서드의 `==` 오른쪽 리터럴, 회귀), F-254(`type P(f !int)`, 회귀), F-255(`b.0.0`),
@@ -163,6 +165,8 @@
 4. 릴리스 run 확인(`gh run list`), `gh release edit <v> --notes-file docs/releases/<v>.md --latest`. Latest는 `gh release list`로 본다.
 5. `install.sh <v>`를 scratchpad에 설치해 버전 문자열 · `cyber-lsp initialize` · 예제 하나 확인.
 6. 노트에 태그 커밋 · 빌드 번호를 적어 커밋하고 `docs/decisions/project_fork_release_ci.md`에도 기록.
+7. 새 문법 · 서버 기능이 든 릴리스면 cyber.nvim `lua/cyber/health.lua`의 `min_lsp_version`과 README `:checkhealth` 줄의 버전을
+   올리고 `task test`.
 
 - 재태깅 · macOS arm64 로컬 자산 업로드 · 러너 미배정 대응은 `project_fork_release_ci.md`.
 - minor를 올릴 때(0.6.0 등)는 먼저 `<major>.<minor-1>` annotated 태그(예: `0.5`)를 마지막 이전 minor 릴리스 커밋에 찍어 push한다.

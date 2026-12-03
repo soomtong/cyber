@@ -1601,8 +1601,18 @@
         {"name": "close", "recv": "&Dir", "sig": "close()"},
         {"name": "info", "recv": "&Dir", "sig": "info() -> Error!FileInfo", "doc": "Returns info about the directory."},
         {"name": "iterator", "recv": "&Dir", "sig": "iterator() -> DirIterator", "doc": "Returns a new iterator over the directory entries."},
-        {"name": "walk", "recv": "&Dir", "sig": "walk() -> DirIterator", "doc": "Returns a new iterator over the directory recursive entries."}
+        {"name": "walk", "recv": "&Dir", "sig": "walk() -> Walker", "doc": "Returns a depth-first walker over the entries of the directory and of its subdirectories: `while w.next()! |e|:`. A directory is yielded before its contents. The order inside one directory is the order of the OS. Symbolic links are yielded with their kind and are not followed. The walker opens its own handle to the directory, so it does not borrow `self`. An error from opening it comes from the first `next`."}
       ],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "os", "name": "Walker", "syntax": "Walker", "kind": "struct", "doc": "A depth-first walk over a directory tree, from `Dir.walk`. It keeps the directories on the current path open, and closes each one when the walk leaves it or when the walker is destroyed.",
+      "methods": [
+        {"name": "next", "recv": "&&Walker", "sig": "next() -> Error!?WalkEntry", "doc": "Returns the next entry, or `none` when the walk is done. An error from reading a directory closes that directory, and the next call goes on with the rest of its parent. An error from opening a subdirectory skips it: its entry is not returned, and the next call goes on after it."}
+      ],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "os", "name": "WalkEntry", "syntax": "WalkEntry", "kind": "struct", "doc": "An entry of `Walker.next`.",
+      "methods": [],
       "funcs": [],
       "aliases": {}},
     {"module": "os", "name": "DirIterator", "syntax": "DirIterator", "kind": "struct",

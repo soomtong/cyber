@@ -539,14 +539,14 @@ fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
     }
 
 --| Map Windows file attributes to FileKind enum.
+--| A reparse point (a symbolic link or a junction) is `.sym_link` also when it points to a directory, so
+--| `Dir.walk` does not follow it.
 fn fileKindFromAttributes(attrs DWORD) -> os.FileKind:
+    if (attrs && core.FILE_ATTRIBUTE_REPARSE_POINT) != 0:
+        return .sym_link
     if (attrs && core.FILE_ATTRIBUTE_DIRECTORY) != 0:
         return .directory
-    else:
-        if (attrs && core.FILE_ATTRIBUTE_REPARSE_POINT) != 0:
-            return .sym_link
-        else:
-            return .file
+    return .file
 
 --| Open directory for iteration.
 --| On Windows, we store the path for later use in FindFirstFileW.

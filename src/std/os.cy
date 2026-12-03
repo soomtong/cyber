@@ -1460,6 +1460,9 @@ fn (&Dir) info() -> Error!FileInfo:
 
 --| Returns a new iterator over the directory entries.
 fn (&Dir) iterator() -> DirIterator:
+    return new_dir_iterator()
+
+-fn new_dir_iterator() -> DirIterator:
     var new DirIterator = undef
     #if meta.system() == .macos:
         new = {impl = macos.DirIteratorImpl()}
@@ -1473,9 +1476,102 @@ fn (&Dir) iterator() -> DirIterator:
         panic('DirIterator not supported on this platform')
     return new
 
---| Returns a new iterator over the directory recursive entries.
-fn (&Dir) walk() -> DirIterator:
-    panic('TODO')
+--| Returns a depth-first walker over the entries of the directory and of its subdirectories:
+--| `while w.next()! |e|:`. A directory is yielded before its contents. The order inside one directory is
+--| the order of the OS. Symbolic links are yielded with their kind and are not followed. The walker opens
+--| its own handle to the directory, so it does not borrow `self`. An error from opening it comes from the
+--| first `next`.
+fn (&Dir) walk() -> Walker:
+    w := Walker{}
+    dir := open_walk_root(self) !else |err|:
+        w.pending = err
+        return w
+    w.stack << WalkFrame{dir=dir, iter=new_dir_iterator(), path=''}
+    return w
+
+--| A depth-first walk over a directory tree, from `Dir.walk`. It keeps the directories on the current path
+--| open, and closes each one when the walk leaves it or when the walker is destroyed.
+type Walker:
+    with NoCopy
+    -stack Array[WalkFrame] = {}
+    -- An error from opening the root, returned by the first `next`.
+    -pending ?Error = none
+
+-type WalkFrame:
+    with NoCopy
+    dir  Dir
+    iter DirIterator
+    -- The path of `dir` relative to the walk root, empty for the root.
+    path str
+
+-const path_sep str = switch meta.system():
+    case .windows => '\\'
+    else => '/'
+
+-- Opens a new handle to `dir` for a walk.
+-fn open_walk_root(dir &Dir) -> Error!Dir:
+    -- The number of a closed handle can belong to another file by now.
+    if dir.closed:
+        return error.InvalidArgument
+    #if meta.system() == .windows:
+        return open_dir(dir.path, true)
+    #else:
+        return open_dir_at(dir.fd, '.')
+
+#[cond=meta.system() != .windows]
+-fn open_dir_at(dir_fd FileHandle, name str) -> Error!Dir:
+    cname := str.initz(name)
+    fd := lc.openat(dir_fd, cname.ptr, lc.O_RDONLY || lc.O_DIRECTORY || lc.O_CLOEXEC, lc.mode_t(0))
+    if fd == -1:
+        return last_error()
+    return {fd=fd, guard=_fd_guard(as[int] fd)}
+
+-fn (&&Walker) top_next() -> Error!?DirEntry:
+    top := &self.stack[self.stack.len() - 1]
+    return top.iter.next(&top.dir)
+
+-fn (&&Walker) top_path() -> str:
+    top := &self.stack[self.stack.len() - 1]
+    return top.path
+
+-- Opens the subdirectory `name` of the directory on top of the stack.
+-fn (&&Walker) top_open(name str) -> Error!Dir:
+    top := &self.stack[self.stack.len() - 1]
+    #if meta.system() == .windows:
+        return open_dir(top.dir.path + path_sep + name, true)
+    #else:
+        return open_dir_at(top.dir.fd, name)
+
+--| Returns the next entry, or `none` when the walk is done. An error from reading a directory closes that
+--| directory, and the next call goes on with the rest of its parent. An error from opening a subdirectory
+--| skips it: its entry is not returned, and the next call goes on after it.
+fn (&&Walker) next() -> Error!?WalkEntry:
+    if self.pending |err|:
+        self.pending = none
+        return err
+    while self.stack.len() > 0:
+        entry := self.top_next() !else |err|:
+            self.stack.remove(self.stack.len() - 1)
+            return err
+        if entry |e|:
+            parent := self.top_path()
+            var path str = e.name
+            if parent.len() > 0:
+                path = parent + path_sep + e.name
+            if e.kind == .directory:
+                sub := self.top_open(e.name)!
+                self.stack << WalkFrame{dir=sub, iter=new_dir_iterator(), path=path}
+            return WalkEntry{path=path, name=e.name, kind=e.kind}
+        self.stack.remove(self.stack.len() - 1)
+    return none
+
+--| An entry of `Walker.next`.
+type WalkEntry:
+    --| The path relative to the walk root, joined with the separator of the OS (`/`, `\` on Windows).
+    path str
+    --| The base name.
+    name str
+    kind FileKind
 
 type DirIterator:
     impl DirIteratorImpl

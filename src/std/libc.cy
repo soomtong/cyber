@@ -232,6 +232,9 @@ fn nanosleep(duration Ptr[timespec], rem Ptr[timespec]) -> c_int
 fn open(pathname Ptr[byte], flags O, mode c.variadic) -> c_int
 
 #[extern]
+fn openat(dirfd fd_t, pathname Ptr[byte], flags O, mode c.variadic) -> c_int
+
+#[extern]
 fn printf(format Ptr[byte], args c.variadic) -> c_int
 
 #[extern]

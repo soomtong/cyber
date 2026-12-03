@@ -149,21 +149,85 @@ t.eq(os.FileKind.file, entries[1].kind)
 t.eq('file2.txt', entries[2].name)
 t.eq(os.FileKind.file, entries[2].kind)
 
--- -- Dir.walk()
--- dir = os.open_dir('src/test/assets/dir', true)!
--- iter = dir.walk()
--- entries = {}
--- while iter.next() -> n:
---     entries.append(n)
--- t.eq(4, entries.len())
--- entries.sort((a, b) => a.path.less(b.path))
--- t.eq('dir2', entries[0].path)
--- if meta.system() == .windows:
---     t.eq('dir2\file.txt', entries[1].path)
--- else:
---     t.eq('dir2/file.txt', entries[1].path)
--- t.eq('file.txt', entries[2].path)
--- t.eq('file2.txt', entries[3].path)
+-- Dir.walk()
+-- A path with `/` written with the separator of the OS.
+fn os_path(p str) -> str:
+    if meta.system() == .windows:
+        return p.replace('/', '\\')
+    return p
+
+-- The entries of a walk in the order of the walk. A directory comes before its contents.
+fn walk_all(path str) -> os.Error!Array[os.WalkEntry]:
+    d := os.open_dir(path)!
+    w := d.walk()
+    res := Array[os.WalkEntry]{}
+    while w.next()! |e|:
+        for res |&prev|:
+            t.assert(prev.path != e.path)
+        res << e
+    for 0..res.len() |i|:
+        sep := res[i].path.last_index(os_path('/')) ?else continue
+        parent := res[i].path[0..sep]
+        found := false
+        for 0..i |j|:
+            if res[j].path == parent:
+                t.eq(os.FileKind.directory, res[j].kind)
+                found = true
+        t.assert(found)
+    res.sort(|a, b| a.path.less(b.path))
+    return res
+
+walked := walk_all('src/test/assets/dir')!
+t.eq(4, walked.len())
+t.eq('dir2', walked[0].path)
+t.eq('dir2', walked[0].name)
+t.eq(os.FileKind.directory, walked[0].kind)
+t.eq(os_path('dir2/file.txt'), walked[1].path)
+t.eq('file.txt', walked[1].name)
+t.eq(os.FileKind.file, walked[1].kind)
+t.eq('file.txt', walked[2].path)
+t.eq(os.FileKind.file, walked[2].kind)
+t.eq('file2.txt', walked[3].path)
+t.eq('file2.txt', walked[3].name)
+
+-- Deeper nesting, with an empty directory.
+os.create_dir('src/test/assets/walk/empty')!
+walked = walk_all('src/test/assets/walk')!
+os.remove_dir('src/test/assets/walk/empty')!
+t.eq(6, walked.len())
+t.eq('a', walked[0].path)
+t.eq(os_path('a/b'), walked[1].path)
+t.eq(os.FileKind.directory, walked[1].kind)
+t.eq(os_path('a/b/deep.txt'), walked[2].path)
+t.eq('deep.txt', walked[2].name)
+t.eq(os.FileKind.file, walked[2].kind)
+t.eq(os_path('a/mid.txt'), walked[3].path)
+t.eq('empty', walked[4].path)
+t.eq(os.FileKind.directory, walked[4].kind)
+t.eq('top.txt', walked[5].path)
+
+-- The walker has its own handle: closing the directory does not end the walk.
+dir = os.open_dir('src/test/assets/walk')!
+w := dir.walk()
+dir.close()
+n := 0
+while w.next()! |e|:
+    n += 1
+t.eq(5, n)
+t.assert(w.next()! == none)
+
+-- A walk that stops early closes the directories it holds open.
+dir = os.open_dir('src/test/assets/walk')!
+for 0..3:
+    w = dir.walk()
+    _ = w.next()!
+    _ = w.next()!
+
+-- A walk of a closed directory returns the error from the first `next`.
+dir.close()
+w = dir.walk()
+t.eq(error.InvalidArgument, w.next().unwrap_error())
+t.assert(w.next()! == none)
 
 -- File times as `time.Time`.
 os.write_file('src/test/assets/write.txt', 'x')!

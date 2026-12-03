@@ -1412,6 +1412,7 @@ test "Compile." {
     try compileCase("../examples/sieve.cy");
     try compileCase("../examples/closest_pair.cy");
     try compileCase("../examples/sorting.cy");
+    try compileCase("../examples/inverted_index.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

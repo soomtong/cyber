@@ -565,6 +565,7 @@
         {"name": "contains", "recv": "&str", "sig": "contains(needle str) -> bool"},
         {"name": "compare", "recv": "str", "sig": "compare(right str) -> CompareOrder"},
         {"name": "count", "recv": "&str", "sig": "count() -> int", "doc": "Returns the number of runes in the string."},
+        {"name": "count", "recv": "&str", "sig": "count(needle str) -> int", "doc": "Returns the number of times `needle` is in the string, without overlaps: `'aaaa'.count('aa')` is 2. An empty `needle` matches before and after each rune, as in Python and Go, so it gives the rune count plus 1."},
         {"name": "ends_with", "recv": "&str", "sig": "ends_with(suffix str) -> bool", "doc": "Returns whether the string ends with `suffix`."},
         {"name": "index", "recv": "&str", "sig": "index(needle str) -> ?int", "doc": "Returns the first byte index of substring `needle` in the string or `none` if not found. SIMD accelerated."},
         {"name": "index_rune", "recv": "&str", "sig": "index_rune(needle int) -> ?int", "doc": "Returns the first byte index of a rune `needle` in the string or `none` if not found. SIMD accelerated."},

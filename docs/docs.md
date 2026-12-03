@@ -522,7 +522,9 @@ See [Custom types -> Operator methods](#operator-methods).
   * [String literal.](#string-literal)
   * [Escape sequences.](#escape-sequences)
   * [String indexing.](#string-indexing)
+  * [Searching.](#searching)
   * [String concatenation.](#string-concatenation)
+  * [Case conversion.](#case-conversion)
   * [String interpolation.](#string-interpolation)
   * [String formatting.](#string-formatting)
 * [Symbols.](#symbols)
@@ -547,6 +549,7 @@ See [Custom types -> Operator methods](#operator-methods).
   * [Passing a slice to a function.](#passing-a-slice-to-a-function)
 * [Maps.](#maps)
   * [Map operations.](#map-operations)
+  * [Changing a value in place.](#changing-a-value-in-place)
 * [Implicit casts.](#implicit-casts)
 * [Type casts.](#type-casts)
 </td>
@@ -5732,9 +5735,13 @@ fn (&Box[]) dup() -> T:
 * [Main module.](#main-module)
 * [Main function.](#main-function)
 * [Builtin modules.](#builtin-modules)
+  * [Reading input.](#reading-input)
+  * [Running programs.](#running-programs)
+  * [Files and directories.](#files-and-directories)
   * [JSON and TOON.](#json-and-toon)
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
+  * [Paths.](#paths)
   * [Dates and times.](#dates-and-times)
   * [Random numbers.](#random-numbers)
 * [Importing.](#importing)
@@ -6073,6 +6080,31 @@ fn kv_sum(s str) -> KvError!int:
     for re.captures_all(s) |c|:
         sum += int.parse(c[2])!
     return sum
+```
+
+`find_all` with an index capture splits text into words and numbers them, which is how a search index records where each word is. `\w+` takes letters of any script, and `lower()` folds the case of all of them. A word that runs into another script without a space, such as Korean `Windows는`, stays one word:
+```cy
+word := regex.compile(`\w+`)!
+for word.find_all('The cat, the CAFÉ.') |i, m|:
+    print('%{i} %{m.start} %{m.text.lower()}')
+--> 0 0 the
+--> 1 4 cat
+--> 2 9 the
+--> 3 13 café
+```
+Alternatives with their own groups read input of several forms in one pass. `c.get(1)` tells whether the first alternative matched, and the groups of the others are `''` then:
+```cy
+part := regex.compile(`"([^"]*)"|(-?)(\w+)`)!
+for part.captures_all('hash "linked list" -tree') |c|:
+    if c.get(1) |quoted|:
+        print('phrase: %{quoted.text}')
+    else c[2] == '-':
+        print('without: %{c[3]}')
+    else:
+        print('word: %{c[3]}')
+--> word: hash
+--> phrase: linked list
+--> without: tree
 ```
 
 ### Parsing expression grammars.

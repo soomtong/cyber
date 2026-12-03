@@ -39,3 +39,16 @@
 `for xs |m|:`가 `NoCopy` 원소를 복사하려 하면 오류가 빌림을 안내한다: '`Map[int, int]` can not be copied into `m`
 (`NoCopy`). Borrow each element instead: write `&m` in the capture.'(전에는 'Cannot copy `R`, type implements `NoCopy`.')
 결정 `docs/decisions/project_map_place.md`.
+
+## `str.count(needle)`
+
+`s.count(needle)`가 `needle`이 겹치지 않게 나오는 횟수를 센다(`'aaaa'.count('aa')`는 2). 빈 `needle`은 Python · Go처럼 룬
+수 + 1이다. 인자 없는 `count()`는 전처럼 룬 수. 매뉴얼에 문자열 찾기 절("Searching.")을 더했다.
+
+## 예제 `examples/inverted_index.cy`
+
+karan Data Structures의 역색인. 주어진 파일과 디렉터리 아래의 텍스트 파일(없으면 내장 표본 다섯)을 낱말마다
+`Map[str, []Posting]`으로 색인하고, 한 줄씩 질의를 받는다: 모두 있어야 할 낱말, 따옴표 안의 구(차례대로 붙어 있어야 함),
+`-낱말`(없어야 함), 대소문자 무관. 맞는 문서는 tf-idf로 줄 세워 그 줄과 함께 보인다. 예제가 끌어낸 변경: `str.lower` ·
+`upper`의 유니코드 매핑, `os.Dir.walk`, `m[k]` 자리와 `Map.get_or_put`, `str.count(needle)`. 매뉴얼에는 Maps의 "Changing a value
+in place.", "Searching.", Regular expressions의 낱말 나누기와 갈래 질의 파싱을 더했다.

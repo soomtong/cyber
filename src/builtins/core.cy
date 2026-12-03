@@ -4722,6 +4722,18 @@ fn (&str) count() -> int:
         idx += cp_len
     return res
 
+--| Returns the number of times `needle` is in the string, without overlaps: `'aaaa'.count('aa')` is 2. An empty `needle`
+--| matches before and after each rune, as in Python and Go, so it gives the rune count plus 1.
+fn (&str) count(needle str) -> int:
+    if needle.len() == 0:
+        return self.count() + 1
+    res := 0
+    i := 0
+    while self[i..].index(needle) |j|:
+        res += 1
+        i += j + needle.len()
+    return res
+
 --| Returns whether the string ends with `suffix`.
 #[bind]
 fn (&str) ends_with(suffix str) -> bool:

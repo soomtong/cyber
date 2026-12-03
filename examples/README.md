@@ -38,3 +38,4 @@ Notable examples will be listed here:
 - [sieve.cy](sieve.cy) - Finds every prime up to N, as far as 10^8, with a sieve of Eratosthenes that keeps a flag for each odd number only.
 - [closest_pair.cy](closest_pair.cy) - Finds the closest pair of points by divide and conquer in O(n log n) and checks it against measuring every pair, for points from arguments, a pipe or a seeded `random` set.
 - [sorting.cy](sorting.cy) - Sorts with merge sort and bubble sort, generic over the element with a `less` function, counts their comparisons and swaps and checks both against the built-in sort.
+- [inverted_index.cy](inverted_index.cy) - Indexes the text files under a directory, or built-in samples, as a map from each word to where it is, and answers queries with words, phrases in quotes and `-word`, ranked by tf-idf.

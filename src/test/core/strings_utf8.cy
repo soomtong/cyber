@@ -36,6 +36,9 @@ t.eq(s.concat('123'), 'abc🦊xyz🐶123')
 
 -- count()
 t.eq(s.count(), 8)
+t.eq('añ🐶añ'.count('ñ'), 2)
+t.eq('añ🐶'.count(''), 4)
+t.eq('🐶🐶🐶'.count('🐶🐶'), 1)
 
 -- ends_with()
 t.eq(s.ends_with('xyz🐶'), true)

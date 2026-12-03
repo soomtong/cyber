@@ -2,7 +2,7 @@
 
 지난 연대기는 `docs/history/handoff-archive-2026-11.md`(0.4.15 ~ 0.5.1), `docs/history/handoff-archive-2026-12.md`(0.5.2 ~ 0.5.6 뒤,
 끝난 항목 원문). 릴리스별 내용은 `docs/releases/<버전>.md`, 미릴리스 변경은 `docs/releases/unreleased.md`, 결정은
-`docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-258까지).
+`docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-259까지).
 
 ## 현재 상태
 
@@ -28,9 +28,13 @@
 - [ ] `Span`의 빌림 순회(`for v[..] |&e|`)가 없다. 지금은 인덱스로 `&v[i]`.
 - [ ] F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
   `Array` · `[N]T` 판.
-- [ ] 예제: karan Classic Algorithms 네 개는 끝(2026-11-29). 다음은 Data Structures(사용자, 2026-12-03).
+- [ ] 예제: karan Classic Algorithms 네 개는 끝(2026-11-29). Data Structures의 역색인(`examples/inverted_index.cy`)은 끝(2026-12-03,
+  유니코드 `lower` · `upper`, `Dir.walk`, `m[k]` 자리 · `get_or_put`, `str.count(needle)`을 끌어냄). 다음 범주는 사용자에게 묻는다.
 - [ ] 매뉴얼 보강: 지난 예제(`examples/README.md`의 Numbers · Classic Algorithms 서른셋)에서 쓴 규칙 · 패턴 · 이디엄을 `docs/docs.md`의
   해당 절에 예와 함께 채운다(사용자, 2026-12-03). 새 예제는 위 규칙대로 그때그때.
+- `Dir.walk`·맵 남은 것: F-258(aarch64 linux `O_DIRECTORY`), walk의 정렬 · 깊이 제한 · `skip_dir` 없음, Windows 미실행
+  (`project_os_walk.md` 한계). `m[k]` 자리는 키가 있어야 함(`get_or_put` 사용), Rust `Entry`식 "있었는지" 없음. `\w+`는
+  `Windows는`을 한 낱말로 읽는다(예제 질의에서 드러남, 형태소 분리는 범위 밖).
 - 작은 남은 것: `xs == {}`가 'Expected a target type or at least one element.', `Slice == Span` 섞기 불가, `==` 없는 원소 오류
   사슬이 선언 줄을 가리킴, 내려가는 범위의 `step_by`는 `for` 머리에서만, `step_by` 루프가 `while`보다 약 3% 느림, `?.` 뒤 LSP
   완성 미확인, `Duration.truncate` 없음.

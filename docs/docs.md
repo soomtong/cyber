@@ -2724,7 +2724,7 @@ fn find_base(name str) -> ?Base:
             return b
     return none
 ```
-An enum that declares its own `fn E :: cases()` gets that one. A list of some of the cases names the type on the first one only:
+`str(e)` gives the same text as interpolation, so `Base.cases().join(', ')` is `Base.bin, Base.dec, Base.hex`. An enum that declares its own `fn E :: cases()` gets that one. A list of some of the cases names the type on the first one only:
 ```cy
 for {Base.bin, .hex} |b|:
     print(b.name())

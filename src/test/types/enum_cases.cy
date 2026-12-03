@@ -32,6 +32,12 @@ fn parse_base(text str) -> ?Base:
 test.eq(parse_base('decimal').?, Base.dec)
 test.eq(parse_base('octal'), none)
 
+-- `str(e)` is the text of interpolation, so `join` works.
+test.eq(str(Base.dec), 'Base.dec')
+test.eq(str(Base.dec), '%{Base.dec}')
+test.eq(Base.cases().join(', '), 'Base.bin, Base.dec, Base.hex')
+test.eq(time.Weekday.cases()[..2].join(' '), 'Weekday.monday Weekday.tuesday')
+
 -- An enum of a module.
 test.eq(time.Weekday.cases().len(), 7)
 test.eq(time.Weekday.cases()[6], time.Weekday.sunday)

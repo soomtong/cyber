@@ -127,4 +127,5 @@ infer `none` value, found `Int`.'. 예제 `parallel_jobs` · `background_job`은
 ## `E.cases()`
 
 모든 enum 타입에 `E.cases()`가 생겼다. 모든 case를 선언 순서로 담은 `[N]E`라 `for Base.cases() |b|:`로 돌고 `len` ·
-`index`를 쓴다. enum이 `fn E :: cases()`를 선언하면 그것이 먼저다. 결정 문서 `docs/decisions/project_enum_cases.md`.
+`index`를 쓴다. enum이 `fn E :: cases()`를 선언하면 그것이 먼저다. `str(e)`가 보간과 같은 `Weekday.monday`를 준다(전에는 'Can not convert `Weekday` to `str`.'), 그래서
+`Weekday.cases().join(' ')`도 된다. 결정 문서 `docs/decisions/project_enum_cases.md`.

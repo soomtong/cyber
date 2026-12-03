@@ -26,11 +26,16 @@ compile-time statement. for_iter_stmt'였고(컴파일 타임 `#for` 순회는 `
 3. 이름에서 case를 읽는 `E.from_name(s)`는 두지 않았다. case 이름은 코드의 이름이라 입력 형식과 다르기 쉽다(`bin` 대
    `binary`). `cases()`를 돌며 사용자 `name()`과 비교하는 꼴을 매뉴얼에 적었다.
 
+## 이어서: `str(e)` (사용자 결정 2026-12-03, "보간과 같게")
+
+`str(e)`는 보간 `'%{e}'`과 같은 `Weekday.monday`다(`type.name(T) + '.' + meta.enum_name(x)`, `Display`를 구현한 enum은
+`text()`가 먼저). 전에는 'Can not convert `Weekday` to `str`.'이라 `Weekday.cases().join(' ')`이 컴파일 오류였다.
+
 ## 하지 않은 것
 
 - `#for` 순회 문을 일반 본문에서 쓰기(`switch` 밖). `cases()`는 `#for 0..n`과 `#{meta.enum_values(E)[i]}`로 만들었다.
 - 값에서 부르는 `x.cases()`, choice의 case 목록.
-- `str(e)`: enum은 `str()`로 바꿀 수 없어 `Weekday.cases().join(' ')`이 컴파일 오류다(보간 `'%{e}'`과 `print`는 된다).
+
 
 ## 구현
 

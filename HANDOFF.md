@@ -12,11 +12,10 @@
   `&&` > `~` > `||`를 시프트 아래 · 비교 위로, `project_operator_lookup.md` "비트 연산 우선순위"). master는 origin과 같다.
   릴리스 run은 arm64 미배정 재시도 여섯째에 성공, Latest Build의 Windows rename `AccessDenied`는 재시도로 통과
   (`project_fork_release_ci.md`).
-- 다른 저장소:
-  - cyber.nvim: `:checkhealth cyber`의 `min_lsp_version`이 0.5.7(2026-12-02), 비트 연산 문법 sync까지 커밋(push 안 함).
-  - tars-agent: origin/main보다 3커밋 앞(`9843116`, `6e29b6b` `random` 허용 ADR 0032, `711858c` 비트 연산 안내). push 안 함.
-    그 위에 0.5.7로 옮긴 작업(2026-12-03)이 커밋되지 않은 채 있다: 두 스파이크 의존 `0.5.7`(`97609a99`), s1 52개(새 7a5 `use random`),
-    안내 · agent-guide 코드 블록 34개 CLI · 세션 통과, 문서 열다섯. 그쪽 `HANDOFF.md` 머리에 적었다. 커밋은 사용자 지시 때.
+- master는 0.5.7 뒤 미릴리스 변경을 담고 origin에 push됐다(2026-12-03, `6206e1eb`까지). 목록은 `docs/releases/unreleased.md`.
+- 다른 저장소(2026-12-03 모두 push):
+  - cyber.nvim: `48d1067` else capture 문법 sync까지.
+  - tars-agent: `bc70845`까지. 0.5.7로 옮김(`3c12267`), 0.5.7 뒤 cyber 변경은 `docs/TODO.md`의 "cyber 0.5.7 뒤 변경" 항목.
 
 ## 남은 작업
 
@@ -30,13 +29,13 @@
   `Array` · `[N]T` 판.
 - [ ] 예제: karan Classic Algorithms 네 개는 끝(2026-11-29). Data Structures의 역색인(`examples/inverted_index.cy`)은 끝(2026-12-03,
   유니코드 `lower` · `upper`, `Dir.walk`, `m[k]` 자리 · `get_or_put`, `str.count(needle)`을 끌어냄). Graph 넷(`connected` · `shortest_path` · `spanning_tree` · `euler_path`)도 끝
-  (2026-12-03, core `Heap[T]`와 trait 제약 오류 문구를 끌어냄). 다음 범주는 사용자에게 묻는다.
+  (2026-12-03, core `Heap[T]`와 trait 제약 오류 문구를 끌어냄). 다음은 Text 범주(사용자 결정 2026-12-03): Pig Latin, 모음 · 낱말
+  세기, 회문, Caesar · Vigenère 암호, regex 질의 도구 등.
 - [x] 매뉴얼 보강: 지난 예제 서른셋의 규칙 · 패턴 · 이디엄을 `docs/docs.md`에 채움(2026-12-03, unreleased.md "매뉴얼 보강").
   새 예제는 위 규칙대로 그때그때. 하다 드러난 마찰은 아래 "결정 대기: 매뉴얼에서 드러난 마찰".
 - [ ] 매뉴얼에서 드러난 마찰(사용자 결정 2026-12-03, 모두 권장안): `!else none` · `else none`의 `?T` 추론(끝,
   `project_none_default.md`), 예제의 숨은 `os.now` · `os.sleep`을 `time`으로(끝), `[N]T`에 슬라이스 읽기 메서드
-  (`contains` · `join` 등) 직접 추가(끝), enum `E.cases()` 추가(끝, `project_enum_cases.md`). `-0.0` 출력은 묻지 않음. 남은 것: `str(enum)`이 안 돼서
-  `Weekday.cases().join(' ')`이 오류(보간은 됨), 컴파일 타임 `#for` 순회는 `switch` 안에서만.
+  (`contains` · `join` 등) 직접 추가(끝), enum `E.cases()` 추가(끝, `project_enum_cases.md`). `-0.0` 출력은 묻지 않음. `str(enum)`은 보간과 같게(끝). 남은 것: 컴파일 타임 `#for` 순회는 `switch` 안에서만.
 - `G.get_or_put(...)`의 인자 검사(`sema_move.mayRunScript`)는 템플릿 타입 메서드가 사용자 hash · `==`를 부르는 길을 보지
   않는다(사용자 결정 2026-12-03, 한계로 둠, `project_map_place.md` 9번).
 - `Dir.walk`·맵 남은 것: F-258(aarch64 linux `O_DIRECTORY`), walk의 정렬 · 깊이 제한 · `skip_dir` 없음, Windows 미실행

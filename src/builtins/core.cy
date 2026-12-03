@@ -4470,6 +4470,9 @@ fn str :: @init(x %T) -> str:
         return x.text()
     #else type.implements(T, AsSpan[byte]):
         return str(x[..])
+    #else is_enum(T):
+        -- The text that interpolation gives: `Weekday.monday`.
+        return type.name(T) + '.' + meta.enum_name(x)
     #else:
         -- A reference, a borrow or a `Dyn` of a `Display` type gives the text of the value.
         #if str_through_display(T):
@@ -4490,6 +4493,14 @@ fn str :: @init(x %T) -> str:
         #case .borrow_trait |info|:
             #if info.child == Display:
                 return true
+        #else:
+            pass
+    return false
+
+-fn is_enum(%T type) -> bool:
+    #switch type.info(T):
+        #case .enum:
+            return true
         #else:
             pass
     return false

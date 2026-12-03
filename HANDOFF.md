@@ -33,7 +33,11 @@
   세기, 회문, Caesar · Vigenère 암호, regex 질의 도구 등. 첫 마찰(룬 분류, `str(runes)`, 인자 없는 `split()`)은 끝
   (`project_rune_class.md`). 둘째 마찰(`str(r32)`가 룬의 글자, `is_rune` · `len_utf8`, `\u{H..}`, `[]T` · `Array` · `[N]T`를
   `[&]T` 인자로 그대로)도 끝(`project_rune_class.md` 후속, `project_span_arg.md`). Text 일곱(reverse, pig_latin,
-  vowels, palindrome, word_count, ciphers, regex_query)은 examples/에 들어갔다(2026-12-03). 다음 범주는 사용자에게 묻는다.
+  vowels, palindrome, word_count, ciphers, regex_query)은 examples/에 들어갔다(2026-12-03). 다음은 Classes 범주(사용자 결정
+  2026-12-04): 초안 다섯(shapes, vending_machine, matrix, family_tree, library)이 만든 마찰 중 여러 인덱스 `m[r, c]`와 함수 안
+  `const`(사용자 결정, `project_index_multi.md` · `project_const_local.md`), `?^Dyn` 반환, 옵션 `== none`, 식 안 맨 `return`,
+  `[N]T.to_slice`, 임시 `^Dyn` 메서드 호출 누수는 고쳤다. 남은 일: matrix를 `m[r, c]`로, family_tree의 서수 표를 함수 안 `const`로
+  옮겨 examples/에 넣고 README · unreleased · 매뉴얼 이디엄 · tars-agent 메모.
 - [x] 매뉴얼 보강: 지난 예제 서른셋의 규칙 · 패턴 · 이디엄을 `docs/docs.md`에 채움(2026-12-03, unreleased.md "매뉴얼 보강").
   새 예제는 위 규칙대로 그때그때. 하다 드러난 마찰은 아래 "결정 대기: 매뉴얼에서 드러난 마찰".
 - [ ] 매뉴얼에서 드러난 마찰(사용자 결정 2026-12-03, 모두 권장안): `!else none` · `else none`의 `?T` 추론(끝,

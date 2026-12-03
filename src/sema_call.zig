@@ -285,11 +285,10 @@ pub fn sema_func_sym(c: *cy.Chunk, func: *cy.Func, prefer_ct_sym: bool, opt_targ
 pub fn semaCallFuncSymRec2(c: *cy.Chunk, sym: *cy.sym.FuncSym, args: []const Argument, node: *ast.Node) !sema.ExprResult {
     if (sym.first.type == .trait) {
         // Trait function will always match first argument.
-        const rec_arg = args[0];
         const res = try sema_func.matchFuncSym(c, sym, args, &.{}, false, node);
         try cy.global_init.recordIndirectCall(c);
         const loc = try c.ir.newExpr(.call_trait, res.func.sig.ret, node, .{
-            .trait = rec_arg.data.receiver.ir,
+            .trait = res.data.rt.args[0], // The receiver after `matchFuncSym`: a temporary is released.
             .vtable_idx = @intCast(res.func.data.trait.vtable_idx),
             .nargs = @intCast(res.data.rt.nargs),
             .args = res.data.rt.args,
@@ -524,7 +523,7 @@ fn semaCallFuncSymRecInner(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, r
         const res = try sema_func.matchFuncSym(c, sym, &.{rec_arg}, args, false, node);
         try cy.global_init.recordIndirectCall(c);
         const loc = try c.ir.newExpr(.call_trait, res.func.sig.ret, node, .{
-            .trait = rec_res.ir,
+            .trait = res.data.rt.args[0], // The receiver after `matchFuncSym`: a temporary is released.
             .vtable_idx = @intCast(res.func.data.trait.vtable_idx),
             .nargs = @intCast(res.data.rt.nargs),
             .args = res.data.rt.args,

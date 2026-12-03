@@ -628,6 +628,10 @@ fn test_types(run: *Runner) void {
     run.case("types/dot_lit_call.cy");
     run.case("types/dot_lit_call_error.cy");
     run.case("core/const_string.cy");
+    run.case("core/const_local.cy");
+    run.case("core/const_local_reads_local_error.cy");
+    run.case("core/const_local_scope_error.cy");
+    run.case("core/const_local_dup_error.cy");
     run.case("types/trait_enum_missing_error.cy");
     run.case("types/trait_enum_after_case_error.cy");
     run.case("types/trait_enum_no_copy_error.cy");
@@ -645,6 +649,10 @@ fn test_types(run: *Runner) void {
     run.case("types/trait_default_ex_receiver_error.cy");
     run.case("types/trait_value_receiver_dyn_error.cy");
     run.case("types/dyn_ref_local.cy");
+    run.case("types/dyn_option.cy");
+    run.case("types/index_multi.cy");
+    run.case("types/index_multi_count_error.cy");
+    run.case("types/index_multi_range_error.cy");
     run.case("types/trait_ref_receiver_dyn_error.cy");
     run.case("types/trait_value_receiver_default_error.cy");
     run.case("types/tuple.cy");
@@ -1125,6 +1133,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/multi_decl_name_error.cy");
     run.case("control_flow/multi_assign_moved_error.cy");
     run.case("control_flow/else_jump.cy");
+    run.case("control_flow/else_return_bare.cy");
     run.case("control_flow/one_line_body_comma.cy");
     run.case("control_flow/one_line_body_comma_assign_error.cy");
     run.case("control_flow/for_iter_else_missing_error.cy");
@@ -1446,6 +1455,11 @@ test "Compile." {
     try compileCase("../examples/word_count.cy");
     try compileCase("../examples/ciphers.cy");
     try compileCase("../examples/regex_query.cy");
+    try compileCase("../examples/shapes.cy");
+    try compileCase("../examples/vending_machine.cy");
+    try compileCase("../examples/matrix.cy");
+    try compileCase("../examples/family_tree.cy");
+    try compileCase("../examples/library.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

@@ -1135,6 +1135,16 @@ pub fn getResolvedName(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?NameRe
         }
     }
 
+    // A local `const` of the function body, or one before a local `const` whose value is evaluated.
+    if (search_c.local_consts.items.len > 0) {
+        const found = switch (ctx.type) {
+            .sym => cy.sema_local.lookupLocalConst(search_c, ctx.data.sym, null, name),
+            .func => cy.sema_local.lookupLocalConst(search_c, null, ctx.data.func, name),
+            .chunk => cy.sema_local.lookupLocalConst(search_c, null, null, name),
+        };
+        if (found) |sym| return NameResult.initSym(sym);
+    }
+
     if (ctx.type == .func) {
         if (ctx.data.func.instance) |variant| {
             if (variant.getParam(name)) |param| {

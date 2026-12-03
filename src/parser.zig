@@ -3484,7 +3484,8 @@ pub const Parser = struct {
                 return try self.parseReturnStatement();
             },
             .const_k => {
-                return try self.parseConstDecl(start, .{ .attrs = &.{}, .hidden = false, .allow_static = config.allow_decls });
+                // A `const` in a block is seen only there (`sema_local.declareLocalConst`).
+                return try self.parseConstDecl(start, .{ .attrs = &.{}, .hidden = false, .allow_static = true });
             },
             .global_k => {
                 return try self.parseGlobalDecl(start, .{ .attrs = &.{}, .hidden = false, .allow_static = config.allow_decls });
@@ -5533,8 +5534,19 @@ pub const Parser = struct {
         self.advance();
         const token = self.peek();
         switch (token.tag()) {
+            // A `return` without a value also ends an expression: `f(x ?else return)`, `{a=o ?else return}`.
             .new_line,
-            .null => {
+            .null,
+            .right_paren,
+            .right_bracket,
+            .right_brace => {
+                return self.newTokenNode(.returnStmt, start);
+            },
+            // A `,` ends it only inside a list (`f(o ?else return, 2)`): `return ,a` is a missing value.
+            .comma => {
+                if (self.list_depth == 0) {
+                    return self.reportError("Expected an expression after `return`.", &.{});
+                }
                 return self.newTokenNode(.returnStmt, start);
             },
             else => {

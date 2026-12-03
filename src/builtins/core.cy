@@ -2098,7 +2098,7 @@ fn (&Span[]) `==`(o &Self) -> bool:
             return false
     return true
 
---| A new `Slice` with a copy of the elements, as Rust's `to_vec`. `Words[..].to_slice()` turns a fixed size
+--| A new `Slice` with a copy of the elements, as Rust's `to_vec`. `Words.to_slice()` turns a fixed size
 --| array into a `Slice` that can grow.
 #[cond=type.is_copyable(T)]
 fn (&Span[]) to_slice() -> []T:
@@ -5532,6 +5532,11 @@ fn (&Vector[]) join(sep str) -> str:
 #[cond=type.is_copyable(T)]
 fn (&Vector[]) last() -> T:
     return self[N-1]
+
+--| A new `Slice` with a copy of the elements: `Sample.to_slice()` for a list that starts from a constant.
+#[cond=type.is_copyable(T)]
+fn (&Vector[]) to_slice() -> []T:
+    return self[0..].to_slice()
 
 --| Sorts in ascending order with `<`. The element type needs a `<` operator.
 #[cond=meta.has_decl(T, '<')]

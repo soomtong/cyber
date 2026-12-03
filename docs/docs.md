@@ -322,6 +322,37 @@ const names = []str{'a', 'b'}
 --> error: A slice cannot be a constant: its copies share one buffer. Use a fixed array `[2]str`, ...
 ```
 
+A constant can also be declared in a function body or a block. It is visible from its declaration to the end of its block, like a local variable, so a table that only one function reads stays next to that function:
+```cy
+fn ordinal(n int) -> str:
+    const Words = [_]str{'first', 'second', 'third'}
+    return if (n <= Words.len()) Words[n - 1] else '%{n}th'
+
+print(ordinal(2))   --> second
+print(Words)        --> error: Undeclared variable `Words`.
+```
+
+A local constant is still known at compile time. A type expression and the next constant can read it, a lambda in the block sees it, and a template function gets it in each instance:
+```cy
+fn counts(text str) -> [5]int:
+    const Vowels = [_]byte{'a', 'e', 'i', 'o', 'u'}
+    const N = Vowels.len()
+    res := [N]int(0)
+    for text |c|:
+        if Vowels.index(c) |i|:
+            res[i] += 1
+    return res
+```
+
+It can not read a local variable or a parameter, since their values are only known when the function runs. Declare a local variable instead:
+```cy
+fn f(n int) -> int:
+    const K = n * 2
+--> error: The constant `K` is known at compile time, so it can not read the local `n`. Declare it with `K := ...`.
+```
+
+A local constant hides a top-level constant of the same name in its block only. Two constants of one name in the same block, or a constant with the name of a local variable, are compile errors ('`K` is already declared in this block.', '`k` is already a local variable.'). A local constant can not belong to a type (`const Shape.Max = 3`); declare that one at the top level.
+
 ## Reserved identifiers.
 
 ### Keywords.
@@ -1311,6 +1342,13 @@ for items |item|:
     size := item.size ?else continue
 ```
 
+In a function that returns nothing, a bare `return` ends the block, also inside a call or an argument list:
+```cy
+fn record(o ?int):
+    seen.append(o ?else return)
+    print(max(o ?else return, 0))
+```
+
 ### Optional chaining.
 `opt?.member` reads a field or calls a method of the payload. It is `none` when `opt` is `none`, and the member as an option otherwise:
 ```cy
@@ -1498,7 +1536,7 @@ var merged []int = {1, 2}
 merged += []int{5, 6, 7}[1..]
 print(merged)                   --> {1, 2, 6, 7}
 ```
-A vector `[N]T` has the methods that read or reorder a slice in place: `contains`, `index`, `join`, `last`, `max`, `min`, `max_by_key`, `min_by_key`, `sort`, `sort_by_key` and `reverse`. The others, such as `to_slice`, go through `[..]`, which gives a span of it:
+A vector `[N]T` has the methods that read or reorder a slice in place: `contains`, `index`, `join`, `last`, `max`, `min`, `max_by_key`, `min_by_key`, `sort`, `sort_by_key`, `reverse` and `to_slice`. The others, such as `starts_with`, go through `[..]`, which gives a span of it:
 ```cy
 const Functions = [_]str{'sin', 'cos', 'ln'}
 print(Functions.contains('cos'))   --> true
@@ -1686,10 +1724,10 @@ var merged []int = {}
 merged.ensure_cap(left.len() + right.len())
 ```
 
-`to_slice()` copies the elements of a span into a new slice that can grow, such as the elements of a fixed size array:
+`to_slice()` copies the elements of a span or a fixed size array into a new slice that can grow:
 ```cy
 const Words = [_]str{'pear', 'fig'}
-words := Words[..].to_slice()
+words := Words.to_slice()
 words += 'kiwi'
 print(words)      --> {'pear', 'fig', 'kiwi'}
 ```
@@ -2487,13 +2525,31 @@ type MyCollection:
 fn (&MyCollection) @index(idx int) -> int:
     return self.arr[idx * 2]
 
-fn (&MyCollection) @set_index(idx int, value int):
-    self.arr[idx * 2] = val 
+fn (&&MyCollection) @set_index(idx int, value int):
+    self.arr[idx * 2] = value
 
 a := MyCollection{arr={1, 2, 3, 4}}
 print(a[1])
 --> 3
 ```
+
+The index operators take more than one index: `m[r, c]` calls `@index(r, c)`, `m[r, c] = v` calls `@set_index(r, c, v)`, and a place (`&m[r, c]`, `m[r, c] += 1`) calls `@index_addr(r, c)`. A table, a matrix or a grid then reads like its math. Each index is evaluated once, left to right, also in `m[r, c] += 1`:
+```cy
+type Grid[T Any]:
+    cols  int
+    cells []T
+
+fn (scope &Grid[]) @index_addr(r int, c int) -> scope &T:
+    return &self.cells[r * self.cols + c]
+
+g := Grid[str]{cols=2, cells={'a', 'b', 'c', 'd'}}
+g[0, 1] = 'B'
+g[1, 1] += '!'
+print(g[1, 0])      --> c
+print(g.cells)      --> {'a', 'B', 'c', 'd!'}
+```
+
+The number of indexes must match the method: `xs[0, 1]` on a slice is a compile error ('`[]int` takes 1 index in `[]`, found 2.'). A range is the only index of a slice (`a[1..3]`), so a range mixed with other indexes is a compile error too. A pointer takes one index. Up to 8 indexes fit in one `[]`.
 
 ### Special methods.
 
@@ -3017,6 +3073,24 @@ s = ^Rectangle{width=4, height=5}
 print(s.area())       --> 20.0
 ```
 
+An optional `?^Dyn[Shape]` takes an implementing reference too, so a parser returns `^Circle{...}` or `none`. `== none` reads the tag of an option, so it works even though `^Dyn[Shape]` has no `==` of its own:
+```cy
+fn parse(text str) -> ?^Dyn[Shape]:
+    r := float.parse(text) !else return none
+    return ^Circle{radius=r}
+
+print(parse('x') == none)       --> true
+print(parse('1').?.area())      --> 3.14
+```
+
+Shapes of different types go in one list as `[]^Dyn[Shape]`. A call on an element, also in a key function, reaches the method of its own type:
+```cy
+shapes := []^Dyn[Shape]{^Circle{radius=1}, ^Rectangle{width=4, height=5}}
+shapes.sort_by_key(|s| s.area())
+for shapes |s|:
+    print(s.area())
+```
+
 ### Default methods.
 A trait method with a body is a default method. An implementing type that does not declare the method gets it:
 ```cy
@@ -3112,6 +3186,29 @@ a := MyContainer[str]{id=123, value='abc'}
 print(a.get())     --> abc
 ```
 Expanding the template with the same parameters returns the same generated type. In other words, the generated type is always memoized from the input parameters.
+
+`T(0)` and `T(1)` make the numbers of the parameter type, so a template computes over `int`, `float` and a number type of its own that has `@init(n int)` and the operators. `examples/matrix.cy` solves a linear system the same way in `float` and in exact fractions:
+```cy
+type Matrix[T Any]:
+    rows int
+    cols int
+    data []T
+
+fn Matrix[] :: zero(rows int, cols int) -> Self:
+    return {rows=rows, cols=cols, data=[]T(rows * cols, T(0))}
+
+fn (&Matrix[]) @index(r int, c int) -> T:
+    return self.data[r * self.cols + c]
+
+fn (&&Matrix[]) @set_index(r int, c int, v T):
+    self.data[r * self.cols + c] = v
+
+fn (&Matrix[]) trace() -> T:
+    sum := T(0)
+    for 0..self.rows |i|:
+        sum += self[i, i]
+    return sum
+```
 
 ### `const` template parameter.
 Template parameters can accept const values other than types with the `const` modifier:
@@ -4160,6 +4257,24 @@ Composite types are also copyable if all its members are copyable:
 type Foo:  -- Copyable struct.
     a int
     b str
+```
+
+A struct is copied field by field, so a slice field of the copy shares the elements with the original, as a copy of a slice does ([Sub-slices](#sub-slices)). Writing an element through one is seen through the other. A copy that changes its elements on its own clones the slice:
+```cy
+type Matrix:
+    cols int
+    data []float
+
+fn (&Matrix) copy() -> Matrix:
+    return {cols=self.cols, data=self.data.clone()}
+
+a := Matrix{cols=2, data={1, 2, 3, 4}}
+b := a              -- shares `data`
+b.data[0] = 9
+print(a.data[0])    --> 9.0
+c := a.copy()
+c.data[0] = 0
+print(a.data[0])    --> 9.0
 ```
 
 A custom type can also be copyable if it declares a `@copy` method:

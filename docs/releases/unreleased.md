@@ -159,3 +159,26 @@ karan Text 범주: `examples/reverse.cy`(룬 단위 뒤집기), `examples/pig_la
 카이제곱으로 Caesar 풀기), `examples/regex_query.cy`(일치 표시, 그룹 이름, 패턴 오류 아래 caret). 룬 분류 · `str(runes)` ·
 인자 없는 `split()`, `str(r32)` · `len_utf8` · `\u{H..}`, `[&]T` 인자 변환을 끌어냈다. 매뉴얼에는 글자별 개수 벡터와
 상수 벡터 조회, `capture_names`, 룬 단위 caret, "인자 아니면 한 줄씩" 입력 꼴을 더했다.
+
+## 여러 인덱스, 함수 안의 `const`, Classes 예제에서 나온 고침
+
+- `m[r, c]`: 인덱스 연산자가 여러 인덱스를 받는다. `@index(r, c)` · `@set_index(r, c, v)` · `@index_addr(r, c)`.
+  인덱스는 한 번씩 왼쪽부터 평가한다. 개수가 맞지 않거나 범위를 다른 인덱스와 섞으면 컴파일 오류. 결정
+  `docs/decisions/project_index_multi.md`.
+- 함수 본문과 블록의 `const`: 선언부터 블록 끝까지 보이는 컴파일 시간 상수. 지역 변수를 읽으면 오류. 결정
+  `docs/decisions/project_const_local.md`.
+- `?^Dyn[Shape]`를 돌려주는 함수가 `return ^Circle{...}`를 받는다(전에는 타입 오류).
+- 옵션의 `== none` · `!= none`이 페이로드의 `==` 없이 태그를 본다: `^Dyn[Shape]` · `Map`을 담은 옵션도 된다.
+- 반환값 없는 함수에서 맨 `return`이 식 안에도 온다: `seen.append(o ?else return)`, `max(o ?else return, 0)`.
+- `[N]T.to_slice()`: 상수 벡터를 늘릴 수 있는 슬라이스로 복사(전에는 `Words[0..].to_slice()`).
+- 고침: 임시 `^Dyn` 값의 메서드 호출(`parse().area()`)이 그 값을 해제하지 않아 누수가 났다.
+- 고침: 인자 목록 밖의 `return ,a`는 전처럼 'Expected an expression after `return`.'
+
+## Classes 예제 다섯
+
+karan Classes 범주: `examples/shapes.cy`(trait `Shape`과 `[]^Dyn[Shape]`, 면적순 정렬), `examples/vending_machine.cy`(동전
+상자로 거스름돈을 되짚어 찾고 못 주면 판매 거절, error set과 이유 `switch`), `examples/matrix.cy`(`float`과 정확한 분수 위의
+`Matrix[T]`, 가우스-조르당 소거로 행렬식 · 역행렬 · 연립방정식, `m[r, c]`), `examples/family_tree.cy`(가장 가까운 공통 조상으로
+촌수 이름, 사람은 `^Person`이 아니라 이름의 `Map`으로 가리킴), `examples/library.cy`(날짜 로그로 대출 · 반납 · 연장, 연체료).
+위 절의 여러 인덱스 · 함수 안 `const` · `?^Dyn` 반환 · 옵션 `== none` · 식 안 맨 `return` · `[N]T.to_slice`와 임시 `^Dyn` 누수
+수정을 끌어냈다. 매뉴얼에는 `[]^Dyn[Shape]` 목록과 템플릿의 `T(0)` 수 꼴을 더했다.

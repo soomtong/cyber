@@ -34,4 +34,11 @@ arrs := [2]Array[int]{Array[int]{1, 2, 3}, Array[int]{4}}
 arrs.sort_by_key(|a| a.len())
 test.eq(arrs[0].len(), 1)
 
+-- `to_slice` copies the elements into a slice that grows.
+const Fruits = [_]str{'pear', 'fig'}
+fruits := Fruits.to_slice()
+fruits += 'kiwi'
+test.eq(fruits, {'pear', 'fig', 'kiwi'})
+test.eq(Fruits.len(), 2)
+
 --cytest: pass

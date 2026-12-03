@@ -3214,6 +3214,11 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) 
     }
     var left = try c.semaExpr(left_n, .{});
     try checkNoneCompare(c, left.type, left_n, right_n);
+    if (ungroup(right_n).type() == .noneLit and left.type.kind() == .option) {
+        // `opt == none` reads the tag, so the payload needs no `==`: `?^Dyn[Shape]`, `?Map[K, V]`.
+        left = try sema_move.semaManage(c, left, left_n);
+        return semaIsNone(c, left, node);
+    }
     try cy.sema_err.checkCompareLit(c, left.type, right_n);
     if (isErrorOrResult(left.type) and !isErrorLitNode(right_n)) {
         var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .fit_target = false, .reqTypeCstr = false });

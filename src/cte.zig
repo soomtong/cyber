@@ -595,6 +595,14 @@ fn evalStmt(c: *cy.Chunk, ctx: EvalContext, stmt: *ast.Node) !EvalStmtResult {
         .var_decl => {
             try cte.localDecl(c, stmt.cast(.var_decl));
         },
+        .const_decl => {
+            // A local `const` is a local of the evaluation. The function compiled for runtime checks that it does
+            // not change.
+            const decl = stmt.cast(.const_decl);
+            const init = if (decl.type) |type_n| try cte.evalCheck(c, decl.right.?, try cte.eval_type2(c, true, type_n)) else try cte.eval(c, decl.right.?);
+            errdefer c.heap.destructValue(init);
+            try localDecl2(c, decl.name.as_name(), init.type, init.value, stmt);
+        },
         .multi_stmt => {
             try evalMultiStmt(c, stmt.cast(.multi_stmt));
         },
@@ -2003,13 +2011,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
 
                     if (try c.accessResolvedSym(rec.type, "@index", node)) |sym| {
                         const func_sym = try sema_call.requireFuncSym(c, sym, node);
-                        const res = try callFuncSymRec(c, func_sym, index_expr.left, sema.ExprResult.initCtValue(rec), &.{ index_expr.args.ptr[0] }, node);
+                        const res = try callFuncSymRec(c, func_sym, index_expr.left, sema.ExprResult.initCtValue(rec), index_expr.args.slice(), node);
                         return Expr.initValue(res);
                     }
 
                     if (try c.accessResolvedSym(rec.type, "@index_addr", node)) |sym| {
                         const func_sym = try sema_call.requireFuncSym(c, sym, node);
-                        const addr = try callFuncSymRec(c, func_sym, index_expr.left, sema.ExprResult.initCtValue(rec), &.{ index_expr.args.ptr[0] }, node);
+                        const addr = try callFuncSymRec(c, func_sym, index_expr.left, sema.ExprResult.initCtValue(rec), index_expr.args.slice(), node);
 
                         if (addr.type.isPointer() or addr.type.kind() == .borrow) {
                             const child_t = addr.type.getRefLikeChild().?;
@@ -2193,8 +2201,21 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
     return c.reportErrorFmt("Unsupported compile-time expression: `{}`", &.{v(node.type())}, node);
 }
 
+/// The name of the local `const` whose value is evaluated, when `name` is a local of the function around it.
+fn localConstReadsLocal(c: *cy.Chunk, name: []const u8) ?[]const u8 {
+    const ctx = c.resolve_stack.items[c.resolve_stack.items.len - 1];
+    if (ctx.type != .sym or !ctx.chunk.local_const_scope.contains(ctx.data.sym)) return null;
+    const body_c = ctx.chunk;
+    if (body_c.semaProcs.items.len == 0) return null;
+    if (!body_c.proc().var_cache_entries.contains(name)) return null;
+    return ctx.data.sym.cast(.const_).decl.?.name.as_name();
+}
+
 fn eval_ident(c: *cy.Chunk, name: []const u8, node: *ast.Node) !Expr {
     const res = try sema_local.lookupStaticIdent(c, name, node) orelse {
+        if (localConstReadsLocal(c, name)) |const_name| {
+            return c.reportErrorFmt("The constant `{}` is known at compile time, so it can not read the local `{}`. Declare it with `{} := ...`.", &.{v(const_name), v(name), v(const_name)}, node);
+        }
         return c.reportErrorFmt("Could not find the symbol `{}`.", &.{v(name)}, node);
     };
     switch (res) {

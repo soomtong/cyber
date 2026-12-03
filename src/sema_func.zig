@@ -1525,7 +1525,9 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                 if (target_t.kind() == .generic_trait) {
                     if (arg.data.receiver.type.kind() == .ref_trait) {
                         if (arg.data.receiver.type.cast(.ref_trait).generic.base.id() == target_t.id()) {
-                            return sema.ExprResult.init(arg.data.receiver.ir, target_t);
+                            // A temporary `^Dyn` (`parse().area()`) is released after the call.
+                            const rec = try sema_move.semaManage(c, arg.data.receiver, node);
+                            return sema.ExprResult.init(rec.ir, target_t);
                         }
                     } else if (arg.data.receiver.type.kind() == .borrow_trait) {
                         if (arg.data.receiver.type.cast(.borrow_trait).generic.base.id() == target_t.id()) {

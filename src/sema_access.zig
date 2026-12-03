@@ -125,11 +125,77 @@ pub fn sema_ptr_index(c: *cy.Chunk, ptr: sema.ExprResult, idx: sema.ExprResult, 
     return res;
 }
 
+/// The most indexes in one `a[i, j, ...]`.
+pub const MaxIndexArgs = 8;
+
+/// Checks the indexes of `a[i, j]`: a range only alone (`a[1..3]`), at most `MaxIndexArgs`.
+pub fn checkIndexArgs(c: *cy.Chunk, index_expr: *ast.IndexExpr, node: *ast.Node) !void {
+    const args = index_expr.args.slice();
+    if (args.len == 0) {
+        return c.reportErrorFmt("Expected an index in `[]`.", &.{}, node);
+    }
+    if (args.len > MaxIndexArgs) {
+        return c.reportErrorFmt("An index takes at most {} values.", &.{v(@as(u32, MaxIndexArgs))}, node);
+    }
+    if (args.len > 1) {
+        for (args) |arg| {
+            if (arg.type() == .range) {
+                return c.reportErrorFmt("A range is the only index of a slice: `a[1..3]`, not `a[1..3, 0]`.", &.{}, arg);
+            }
+        }
+    }
+}
+
+/// The arguments of `@index`, `@index_addr` or `@set_index` for `rec[args...]`, with `value` last for `@set_index`.
+pub fn indexCallArgs(buf: *[MaxIndexArgs + 2]sema_func.Argument, rec_n: *ast.Node, rec: sema.ExprResult,
+    index_expr: *ast.IndexExpr, value: ?*ast.Node) []const sema_func.Argument {
+    buf[0] = sema_func.Argument.initReceiver(rec_n, rec);
+    var n: usize = 1;
+    for (index_expr.args.slice()) |arg| {
+        buf[n] = sema_func.Argument.init(arg);
+        n += 1;
+    }
+    if (value) |val| {
+        buf[n] = sema_func.Argument.init(val);
+        n += 1;
+    }
+    return buf[0..n];
+}
+
+/// Reports `xs[0, 1]` for a type whose index operator takes another number of indexes, before the call would
+/// report its arguments. `extra` is 1 for the value of `@set_index`. A template overload is not counted.
+pub fn checkIndexArity(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, rec_t: *cy.Type, nidx: usize, extra: usize, node: *ast.Node) !void {
+    var counts: [MaxIndexArgs + 1]bool = @splat(false);
+    var next: ?*cy.Func = func_sym.first;
+    while (next) |func| : (next = func.next) {
+        if (func.type == .generic) return;
+        const nparams = func.sig.params().len;
+        if (nparams < 1 + extra) continue;
+        const n = nparams - 1 - extra;
+        if (n == nidx) return;
+        if (n <= MaxIndexArgs) counts[n] = true;
+    }
+    var buf: [64]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    var first = true;
+    var last: usize = 0;
+    for (counts, 0..) |has, n| {
+        if (!has) continue;
+        if (!first) w.writeAll(" or ") catch {};
+        w.print("{}", .{n}) catch {};
+        first = false;
+        last = n;
+    }
+    if (first) return;
+    w.writeAll(if (last == 1) " index" else " indexes") catch {};
+    const name = try c.sema.allocTypeName(rec_t);
+    defer c.alloc.free(name);
+    return c.reportErrorFmt("`{}` takes {} in `[]`, found {}.", &.{v(name), v(w.buffered()), v(@as(u32, @intCast(nidx)))}, node);
+}
+
 pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, cstr: sema.Cstr, node: *ast.Node) !sema.ExprResult {
     const index_expr = node.cast(.index_expr);
-    if (index_expr.args.len != 1) {
-        return c.reportErrorFmt("Unsupported array expr.", &.{}, node);
-    }
+    try checkIndexArgs(c, index_expr, node);
 
     if (index_expr.args.ptr[0].type() == .range) {
         return semaSliceExpr(c, left, left_res, index_expr.args.ptr[0].cast(.range), node);
@@ -137,6 +203,9 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
 
     const leftT = left_res.type;
     if (leftT.isPointer()) {
+        if (index_expr.args.len != 1) {
+            return c.reportErrorFmt("A pointer takes one index.", &.{}, node);
+        }
         // The pointer is evaluated before a statement that the index adds (`seqFlush`).
         var ptr_res = left_res;
         const seq_start = c.seq_pending.items.len;
@@ -148,15 +217,15 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
         return sema_expr.semaDeref(c, res, node);
     }
 
-    const args = [2]sema_func.Argument{
-        sema_func.Argument.initReceiver(left, left_res),
-        sema_func.Argument.init(index_expr.args.ptr[0]),
-    };
+    // `m[r, c]` passes each index: `@index(r, c)`.
+    var args_buf: [MaxIndexArgs + 2]sema_func.Argument = undefined;
+    const args = indexCallArgs(&args_buf, left, left_res, index_expr, null);
 
     // Will first look for @index_addr.
     if (try c.accessResolvedSym(leftT, "@index_addr", node)) |sym| {
         const func_sym = try sema_call.requireFuncSym(c, sym, node);
-        var res = try c.semaCallFuncSymRec2(func_sym, &args, node);
+        try checkIndexArity(c, func_sym, leftT, index_expr.args.len, 0, node);
+        var res = try c.semaCallFuncSymRec2(func_sym, args, node);
         res.addressable = true;
 
         if (res.type.isPointer() or res.type.kind() == .borrow) {
@@ -184,7 +253,8 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
     // Fallback to @index.
     const sym = try c.accessResolvedSymOrFail(leftT, "@index", node);
     const func_sym = try sema_call.requireFuncSym(c, sym, node);
-    return c.semaCallFuncSymRec2(func_sym, &args, node);
+    try checkIndexArity(c, func_sym, leftT, index_expr.args.len, 0, node);
+    return c.semaCallFuncSymRec2(func_sym, args, node);
 }
 
 pub fn semaUnwrapResultNoCheck(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !sema.ExprResult {

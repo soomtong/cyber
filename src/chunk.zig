@@ -200,6 +200,14 @@ pub const Chunk = struct {
     /// resolution tries a `[]T`, `Array[T]` or `[N]T` for a `[&]T` parameter only after the candidates that match
     /// without it. The arguments of a call nested in one of them are not in it.
     no_span_args: ?cy.sema_func.CallArgs = null,
+    /// The constants declared in the blocks being analyzed (`const Words = ...` in a function body), innermost last.
+    /// Each is a hidden constant of the module, seen by its name only in its block (`sema_local.lookupLocalConst`).
+    local_consts: std.ArrayList(cy.sema_local.LocalConst) = .empty,
+    /// The hidden constant of each local `const` declaration, made once though a template body is analyzed again.
+    local_const_syms: std.AutoHashMapUnmanaged(*ast.Node, *cy.Sym) = .empty,
+    /// For the hidden constant of a local `const`, the constants of `local_consts` that its value sees: those before
+    /// it, from `start` to `end` (`const Twice = Words * 2`).
+    local_const_scope: std.AutoHashMapUnmanaged(*cy.Sym, [2]u32) = .empty,
     seq_flushing: bool = false,
 
     /// The `s.start(func, {args})` call of a `scope` block that is being analyzed, and its argument literal.
@@ -442,6 +450,9 @@ pub const Chunk = struct {
         self.u16_stack.deinit(self.alloc);
 
         self.semaBlocks.deinit(self.alloc);
+        self.local_consts.deinit(self.alloc);
+        self.local_const_syms.deinit(self.alloc);
+        self.local_const_scope.deinit(self.alloc);
 
         for (self.semaProcs.items) |*sproc| {
             sproc.deinit(self.alloc);

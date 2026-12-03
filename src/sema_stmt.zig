@@ -383,8 +383,14 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
         .struct_decl,
         .cstruct_decl,
         .cunion_decl,
+        .const_decl => {
+            // A top-level constant of the main script is a module constant already.
+            const proc = c.proc();
+            if (proc.func != null or proc.block_depth > 1) {
+                try sema_local.declareLocalConst(c, node.cast(.const_decl));
+            }
+        },
         .passStmt,
-        .const_decl,
         .global_decl,
         .custom_type_decl,
         .type_alias_decl,

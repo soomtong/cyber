@@ -50,3 +50,8 @@ Notable examples will be listed here:
 - [word_count.cy](word_count.cy) - Counts the lines, words, runes and bytes of files or stdin as `wc` does, and lists the words used most.
 - [ciphers.cy](ciphers.cy) - Encrypts and decrypts with the Caesar, Vigenère and Vernam ciphers, the last with a one-time pad from the secure random source, and cracks a Caesar shift by letter frequencies.
 - [regex_query.cy](regex_query.cy) - Tries a regular expression on text, marks each match, lists the groups by number and name, and puts a caret under the place of a pattern that does not compile.
+- [shapes.cy](shapes.cy) - Computes the area and perimeter of circles, rectangles, triangles and regular polygons, each a type with the trait `Shape`, held in one `[]^Dyn[Shape]` and listed by area.
+- [vending_machine.cy](vending_machine.cy) - Runs a vending machine that takes coins, sells an item by its code and gives change from a cash box of few coins, refusing a sale it can not give change for, with an error set for each refusal.
+- [matrix.cy](matrix.cy) - Adds, multiplies and transposes matrices and finds the determinant, the inverse and the solution of a linear system by Gauss-Jordan elimination, generic over `float` and an exact fraction type, with `m[r, c]` indexing.
+- [family_tree.cy](family_tree.cy) - Builds a family tree from lines of people and parents and names how two people are related, from `grandmother` to `first cousin once removed`, by their nearest common ancestors.
+- [library.cy](library.cy) - Keeps the loans of a small library from a dated log of borrows, returns and renewals, with due dates, a limit of books per member and fines for late returns.

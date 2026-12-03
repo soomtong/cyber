@@ -811,6 +811,11 @@ pub fn popBlock(c: *cy.Chunk) !cy.ir.StmtBlock {
 pub fn popBlock2(c: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
     const proc = c.proc();
     const b = c.block();
+    // The constants of the block are out of scope.
+    const block_idx = c.semaBlocks.items.len - 1;
+    while (c.local_consts.items.len > 0 and c.local_consts.items[c.local_consts.items.len - 1].block >= block_idx) {
+        c.local_consts.items.len -= 1;
+    }
 
     // Execute destructors.
     var should_destruct = destruct_locals;
@@ -1098,6 +1103,96 @@ pub fn lookupSelf(self: *cy.Chunk, node: *ast.Node) !?LookupSelfResult {
             .id = id,
             .capture = true,
         };
+    }
+    return null;
+}
+
+/// A `const` declared in a block: `name` stands for the hidden module constant `sym` until the block ends.
+pub const LocalConst = struct {
+    name: []const u8,
+    sym: *Sym,
+    block: usize,
+    proc: usize,
+};
+
+/// Declares `const Name = value` in a function body. The value is a constant of the module under a hidden name,
+/// so it has the rules of a top-level constant: a compile-time value copied at each use, which can not read a local.
+pub fn declareLocalConst(c: *cy.Chunk, decl: *ast.ConstDecl) !void {
+    const node: *ast.Node = @ptrCast(decl);
+    if (decl.parent != null) {
+        return c.reportErrorFmt("A constant in a function body can not belong to a type. Declare it at the top level.", &.{}, node);
+    }
+    const name = decl.name.as_name();
+    const block_idx = c.semaBlocks.items.len - 1;
+    for (c.local_consts.items) |lc| {
+        if (lc.block == block_idx and std.mem.eql(u8, lc.name, name)) {
+            return c.reportErrorFmt("`{}` is already declared in this block.", &.{v(name)}, decl.name);
+        }
+    }
+    if (c.proc().var_cache_entries.contains(name)) {
+        return c.reportErrorFmt("`{}` is already a local variable.", &.{v(name)}, decl.name);
+    }
+    const sym = c.local_const_syms.get(node) orelse blk: {
+        const hidden = try std.fmt.allocPrint(c.alloc, "{s}#{}", .{name, c.local_const_syms.count()});
+        c.parser.ast.strs.append(c.alloc, hidden) catch |err| {
+            c.alloc.free(hidden);
+            return err;
+        };
+        const sym = try sema_resolve.reserveConst(c, @ptrCast(c.sym), hidden, decl);
+        sym.getMetadata().private = true;
+        try c.local_const_syms.put(c.alloc, node, sym);
+        break :blk sym;
+    };
+    try c.local_const_scope.put(c.alloc, sym, .{ @intCast(localConstStart(c)), @intCast(c.local_consts.items.len) });
+    try c.local_consts.append(c.alloc, .{
+        .name = name,
+        .sym = sym,
+        .block = block_idx,
+        .proc = c.semaProcs.items.len - 1,
+    });
+}
+
+/// The first of `local_consts` that the current function sees. A function body that is analyzed in the middle of
+/// another one (a template instance) does not see the constants of that one, a lambda sees those around it.
+fn localConstStart(c: *cy.Chunk) usize {
+    if (c.semaProcs.items.len == 0) return c.local_consts.items.len;
+    var first_proc: usize = c.semaProcs.items.len - 1;
+    while (first_proc > 0 and !c.semaProcs.items[first_proc].isStaticFuncBlock) {
+        first_proc -= 1;
+    }
+    var i = c.local_consts.items.len;
+    while (i > 0 and c.local_consts.items[i - 1].proc >= first_proc) {
+        i -= 1;
+    }
+    return i;
+}
+
+/// The local constant that `name` stands for: in the value of a local constant, one declared before it; in a
+/// function body, one of its blocks. `sema_resolve.getResolvedName` asks before the symbols of the module.
+/// `ctx_func` is the function whose names are resolved: only the function being analyzed, or a lambda in it, sees
+/// its constants, not the signature of another function that its body resolves. Without either, the main script.
+pub fn lookupLocalConst(c: *cy.Chunk, ctx_sym: ?*Sym, ctx_func: ?*cy.Func, name: []const u8) ?*Sym {
+    var start: usize = undefined;
+    var end: usize = undefined;
+    if (ctx_sym) |sym| {
+        const scope = c.local_const_scope.get(sym) orelse return null;
+        start, end = .{ scope[0], @min(scope[1], c.local_consts.items.len) };
+    } else {
+        if (c.semaProcs.items.len == 0) return null;
+        start, end = .{ localConstStart(c), c.local_consts.items.len };
+        if (start == end) return null;
+        const first_proc = c.local_consts.items[start].proc;
+        var in_chain = false;
+        for (c.semaProcs.items[first_proc..]) |proc| {
+            if (proc.func == ctx_func) in_chain = true;
+        }
+        if (!in_chain) return null;
+    }
+    var i = end;
+    while (i > start) {
+        i -= 1;
+        const lc = c.local_consts.items[i];
+        if (std.mem.eql(u8, lc.name, name)) return lc.sym;
     }
     return null;
 }

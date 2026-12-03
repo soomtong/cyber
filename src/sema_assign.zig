@@ -31,11 +31,9 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         // First look for `@set_index`.
         if (try c.accessResolvedSym(rec.type, "@set_index", node)) |set_index_sym| {
             const func_sym = try sema_call.requireFuncSym(c, set_index_sym, @ptrCast(left));
-            const args = [_]sema_func.Argument{
-                sema_func.Argument.initReceiver(left.left, rec),
-                sema_func.Argument.init(left.args.ptr[0]),
-                sema_func.Argument.init(right),
-            };
+            try sema_access.checkIndexArity(c, func_sym, rec.type, left.args.len, 1, @ptrCast(left));
+            var args_buf: [sema_access.MaxIndexArgs + 2]sema_func.Argument = undefined;
+            const args = sema_access.indexCallArgs(&args_buf, left.left, rec, left, right);
             // A `&&` receiver of a global (`G[k] = v` of a global `Map`) takes the global for the call and puts it
             // back after it, as a method call does (`sema_call.semaCallFuncSymRec`).
             const saved_rec = c.global_take_rec;
@@ -46,7 +44,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
                 c.global_take_rec = saved_rec;
                 c.global_take = saved_take;
             }
-            var res = try c.semaCallFuncSymRec2(func_sym, &args, node);
+            var res = try c.semaCallFuncSymRec2(func_sym, args, node);
             if (c.global_take) |take| {
                 res = try sema_move.restoreGlobal(c, take, res, node);
                 return;
@@ -54,7 +52,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
             if (res.ir.code == .call) {
                 // `@set_index` destructs the old element when it is managed.
                 const params = res.ir.cast(.call).func.sig.params();
-                if (params.len == 3 and params[2].get_type().isManaged()) {
+                if (params.len == args.len and params[params.len - 1].get_type().isManaged()) {
                     try sema_borrow.checkWriteAccess(c, rec, node);
                 }
             }
@@ -65,16 +63,18 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
 
     var ptr: sema.ExprResult = undefined;
     if (rec.type.isPointer()) {
+        if (left.args.len != 1) {
+            return c.reportErrorFmt("A pointer takes one index.", &.{}, @ptrCast(left));
+        }
         const idx = try c.semaExprCstr(left.args.ptr[0], c.sema.i64_t);
         ptr = try sema_access.sema_ptr_index(c, rec, idx, node);
     } else if (try c.accessResolvedSym(rec.type, "@index_addr", node)) |index_addr_sym| {
         // Default to `@index_addr` and `set_deref`.
         const index_addr_fsym = try sema_call.requireFuncSym(c, index_addr_sym, @ptrCast(left));
-        const args = [_]sema_func.Argument{
-            sema_func.Argument.initReceiver(left.left, rec),
-            sema_func.Argument.init(left.args.ptr[0]),
-        };
-        ptr = try c.semaCallFuncSymRec2(index_addr_fsym, &args, node);
+        try sema_access.checkIndexArity(c, index_addr_fsym, rec.type, left.args.len, 0, @ptrCast(left));
+        var args_buf: [sema_access.MaxIndexArgs + 2]sema_func.Argument = undefined;
+        const args = sema_access.indexCallArgs(&args_buf, left.left, rec, left, null);
+        ptr = try c.semaCallFuncSymRec2(index_addr_fsym, args, node);
     } else {
         const name = try c.sema.allocTypeName(rec.type);
         defer c.alloc.free(name);
@@ -388,8 +388,7 @@ fn stabilizeOpAssignLeft(c: *cy.Chunk, node: *ast.Node, top: bool) !void {
         .index_expr => {
             const index = node.cast(.index_expr);
             try stabilizeOpAssignLeft(c, index.left, false);
-            if (index.args.len == 1) {
-                const arg = index.args.ptr[0];
+            for (index.args.slice()) |arg| {
                 if (arg.type() != .range and !isConstOperand(arg)) {
                     try holdOperand(c, arg);
                 }
@@ -602,9 +601,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
     switch (left_n.type()) {
         .index_expr => {
             const left = left_n.cast(.index_expr);
-            if (left.args.len != 1) {
-                return c.reportErrorFmt("Unsupported array expr.", &.{}, left_n);
-            }
+            try sema_access.checkIndexArgs(c, left, left_n);
             var final_right = right;
             if (opts.rhsOpAssignBinExpr) {
                 // Push bin expr.

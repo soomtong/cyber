@@ -347,6 +347,12 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
             if (expr.type.id() == child_t.id()) {
                 return try sema_init.semaWrapSome(c, target_t.cast(.option), expr, node);
             }
+            // `^Circle` for `?^Dyn[Shape]`: the reference becomes the `Dyn` value, then the payload.
+            if (child_t.kind() == .ref_trait) {
+                if (try semaFitTarget(c, expr, child_t, node)) |new| {
+                    return try sema_init.semaWrapSome(c, target_t.cast(.option), new, node);
+                }
+            }
         },
         .result => {
             if (expr.type.id() == bt.Error) {

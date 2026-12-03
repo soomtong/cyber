@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.7-dev 193-f999018</div>
+    <div class="sub-title">v0.5.7-dev 208-6206e1e</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1397,6 +1397,12 @@ print(i / 2)      --> 3    (Both are integers: integer division.)
 print(i / 2.0)    --> 3.5
 </code></pre>
 <p>The result does not convert back to an integer. <code>i += f</code> and <code>var n int = i * f</code> report 'Expected type <code>int</code>, got <code>float</code>.' Write <code>int(i * f)</code>. The bitwise operators take integers only, so <code>i && f</code> is an error. An operand that is not a number is an error on either side: <code>f + 'abc'</code> reports 'Expected <code>float</code>, found <code>str</code>.'</p>
+<p>Integer division rounds toward zero, and the remainder <code>%</code> takes the sign of the left side, as in C, Go and Rust. A remainder in <code>0..m</code> for any sign adds <code>m</code> once more. Division that rounds up, or to the nearest, adds to the left side first:</p>
+<pre><code class="language-cy">print(-7 % 3)                 --> -1
+print(((-7 % 3) + 3) % 3)     --> 2
+print((10 + 3 - 1) / 3)       --> 4    (10 / 3 rounded up)
+print((1250 * 7 + 50) / 100)  --> 88   (87.5 rounded to the nearest)
+</code></pre>
 <a href="#syntax">^topic</a>
 <h3 id="comparison-operators">Comparison operators. <a href="#comparison-operators">#</a></h3>
 <p>The following comparison operators are supported and evaluate to a <a href="#booleans" title="">Boolean</a> value.</p>
@@ -1479,6 +1485,14 @@ a << b
 ~a
 </code></pre>
 <p>When the place of a <code>~</code> expression expects a wider integer type, the operand is converted to that type before its bits are flipped: <code>var z r32 = ~r16(5)</code> is <code>0xfffffffa</code>. Assign the result to a variable first to flip the bits in the width of the operand: <code>n := ~r16(5)</code> is <code>0xfffa</code>. A <code>float</code> target converts the result: <code>float(~5)</code> is <code>-6.0</code>.</p>
+<p>A shift and <code>&& 1</code> read one bit, and shifting until nothing is left counts the bits a number needs:</p>
+<pre><code class="language-cy">n := 37                        -- 0b100101
+print((n >> 2) && 1)           --> 1
+len := 0
+while (n >> len) > 0:
+    len += 1
+print(len)                     --> 6
+</code></pre>
 <a href="#syntax">^topic</a>
 <h3 id="operator-overloading">Operator overloading. <a href="#operator-overloading">#</a></h3>
 <p>See <a href="#operator-methods" title="">Custom types -> Operator methods</a>.</p>
@@ -1498,7 +1512,10 @@ a << b
 <li><a href="#string-literal" title="">String literal.</a></li>
 <li><a href="#escape-sequences" title="">Escape sequences.</a></li>
 <li><a href="#string-indexing" title="">String indexing.</a></li>
+<li><a href="#searching" title="">Searching.</a></li>
+<li><a href="#splitting-and-trimming" title="">Splitting and trimming.</a></li>
 <li><a href="#string-concatenation" title="">String concatenation.</a></li>
+<li><a href="#case-conversion" title="">Case conversion.</a></li>
 <li><a href="#string-interpolation" title="">String interpolation.</a></li>
 <li><a href="#string-formatting" title="">String formatting.</a></li>
 </ul>
@@ -1531,8 +1548,10 @@ a << b
 </li>
 <li><a href="#maps" title="">Maps.</a><ul>
 <li><a href="#map-operations" title="">Map operations.</a></li>
+<li><a href="#changing-a-value-in-place" title="">Changing a value in place.</a></li>
 </ul>
 </li>
+<li><a href="#heaps" title="">Heaps.</a></li>
 <li><a href="#implicit-casts" title="">Implicit casts.</a></li>
 <li><a href="#type-casts" title="">Type casts.</a></li>
 </ul>
@@ -1606,6 +1625,16 @@ b := int(a)
 print(int.parse('-ff', .hex)!)      --> -255
 print(int.parse('0b11', .bin) !else -1)  --> -1
 </code></pre>
+<p><code>!else |err|:</code> tells the two errors apart, to say what is wrong with the input:</p>
+<pre><code class="language-cy">fn parse_bin(digits str) -> ?int:
+    n := int.parse(digits, .bin) !else |err|:
+        if err == error.Overflow:
+            eprint('`%{digits}` is outside the range of a 64-bit int.')
+        else:
+            eprint('`%{digits}` is not a binary number.')
+        return none
+    return n
+</code></pre>
 <p>Integer types can perform <a href="#arithmetic-operators" title="">arithmetic</a>, <a href="#bitwise-operators" title="">bitwise</a>, and <a href="#comparison-operators" title="">comparison</a> operations.</p>
 <a href="#basic-types">^topic</a>
 <h4 id="integer-overflow">Integer overflow. <a href="#integer-overflow">#</a></h4>
@@ -1627,6 +1656,27 @@ fn fib(n int) -> ?int:
 print(int.max.wrapping_add(1) == int.min)  --> true
 </code></pre>
 <p>The raw integer types (<code>byte</code>, <code>r16</code>, <code>r32</code>, <code>r64</code>) hold bits for masks and memory: their arithmetic wraps at their width. Shifts and bitwise operators never overflow.</p>
+<p>A number larger than <code>int</code> can be kept in a slice of limbs, each a part of its digits. With limbs of 9 decimal digits a product of a limb and a small factor still fits in an <code>int</code>, and <code>fmt</code> pads each limb but the first to its 9 digits:</p>
+<pre><code class="language-cy">const LimbBase = 1_000_000_000
+
+-- n! exactly, in limbs of 9 decimal digits, the lowest first.
+fn factorial(n int) -> str:
+    var limbs []int = {1}
+    for 2..=n |k|:
+        carry := 0
+        for 0..limbs.len() |i|:
+            x := limbs[i] * k + carry
+            limbs[i], carry = x % LimbBase, x / LimbBase
+        while carry > 0:
+            limbs += carry % LimbBase
+            carry /= LimbBase
+    var out str = str(limbs.last())
+    for limbs.len() - 1..>0 |j|:
+        out += limbs[j - 1].fmt(.dec, {pad='0', width=9})
+    return out
+
+print(factorial(25))   --> 15511210043330985984000000
+</code></pre>
 <p>One raw type converts to another by its call: a wider type zero-extends (<code>r64(byte(200))</code>), and a narrower one keeps the value when it fits and panics with 'Lossy conversion to <code>byte</code>.' when it does not (<code>byte(r32(0x100))</code>).</p>
 <a href="#basic-types">^topic</a>
 <h3 id="floats">Floats. <a href="#floats">#</a></h3>
@@ -1663,6 +1713,23 @@ print(3)                --> 3
 </code></pre>
 <p><code>json.stringify</code> and <code>toon.encode</code> follow their own formats and write <code>3.0</code> as <code>3</code>.</p>
 <p>Float types can perform <a href="#arithmetic-operators" title="">arithmetic</a> and <a href="#comparison-operators" title="">comparison</a> operations.</p>
+<p>A comparison with NaN is <code>false</code>, so a check written as the range that a value must be in, negated as a whole, also turns NaN away. <code>x <= 0 or x > max</code> would let it through:</p>
+<pre><code class="language-cy">x := float.parse(text.trim()) !else return none
+if !(x > 0 and x <= max):
+    return none
+</code></pre>
+<p>Money is counted in whole cents, so that sums are exact. Round once where a price comes in, and divide by 100 only to print it:</p>
+<pre><code class="language-cy">use math
+
+fn cents(x float) -> int:
+    return int(math.round(x * 100))
+
+fn money(c int) -> str:
+    return (float(c) / 100.0).fmt({places=2, sep=','})
+
+print(money(cents(0.1) + cents(0.2)))   --> 0.30
+print(money(189621))                    --> 1,896.21
+</code></pre>
 <a href="#basic-types">^topic</a>
 <h2 id="strings">Strings. <a href="#strings">#</a></h2>
 <p>The <code>str</code> type represents a sequence of UTF-8 code points. Each code point is stored internally as 1-4 bytes.</p>
@@ -1722,6 +1789,16 @@ text := str.from_utf8(data) !else ''
 if str.is_utf8(data.span()):
     print('valid')
 </code></pre>
+<p>A string built from chosen bytes collects them in a <code>[]byte</code> and makes the string once at the end:</p>
+<pre><code class="language-cy">fn digits_of(text str) -> str:
+    var digits []byte = {}
+    for text |c|:
+        if str.is_ascii_digit(c):
+            digits += c
+    return str(digits)
+
+print(digits_of('4111 1111-1111 1111'))   --> 4111111111111111
+</code></pre>
 <a href="#basic-types">^topic</a>
 <h3 id="string-indexing">String indexing. <a href="#string-indexing">#</a></h3>
 <p>The index operator returns the <code>byte</code> from a given index:</p>
@@ -1761,6 +1838,44 @@ print(a[..3])   --> abc
 print(a[1..])   --> bcxyz
 </code></pre>
 <a href="#basic-types">^topic</a>
+<h3 id="searching">Searching. <a href="#searching">#</a></h3>
+<p><code>index</code> gives the byte index of the first match and <code>last_index</code> of the last one, as a <code>?int</code> (<code>none</code> when there is none). <code>contains</code>, <code>starts_with</code> and <code>ends_with</code> answer with a <code>bool</code>. <code>count(needle)</code> counts the matches that do not overlap, and <code>count()</code> with no argument counts the runes:</p>
+<pre><code class="language-cy">s := 'one two two three'
+print(s.index('two'))        --> 4
+print(s.last_index('two'))   --> 8
+print(s.index('four'))       --> none
+print(s.contains('three'))   --> true
+print(s.starts_with('one'))  --> true
+print(s.count('two'))        --> 2
+print('aaaa'.count('aa'))    --> 2
+print('añ🐶'.count())        --> 3
+</code></pre>
+<p>An empty needle matches before and after each rune, as in Python and Go: <code>'añ'.count('')</code> is 3.</p>
+<p>A byte index from <code>index</code> slices the string, so finding and cutting go together. The line that holds a byte, and its number:</p>
+<pre><code class="language-cy">text := 'first\nsecond line\nthird'
+at := text.index('line').?
+start := (text[..at].last_index('\n') ?else -1) + 1
+end := at + (text[at..].index('\n') ?else text.len() - at)
+print(text[start..end])            --> second line
+print(text[..start].count('\n') + 1) --> 2
+</code></pre>
+<a href="#basic-types">^topic</a>
+<h3 id="splitting-and-trimming">Splitting and trimming. <a href="#splitting-and-trimming">#</a></h3>
+<p><code>split(sep)</code> cuts a string at each <code>sep</code> into a slice, <code>trim()</code> takes the white space off both ends, and <code>trim_left(chars)</code> and <code>trim_right(chars)</code> take off the given runes. Together they read the fields of a line of input:</p>
+<pre><code class="language-cy">parts := '7:30:05'.split(':')
+print(parts)                  --> {'7', '30', '05'}
+print(parts.len())            --> 3
+print('  19.99 \n'.trim())    --> 19.99
+print('2.50'.trim_right('0')) --> 2.5
+</code></pre>
+<p>A <code>for</code> over a string goes through its bytes. <code>str.is_ascii_digit(c)</code> and the other byte tests check each one:</p>
+<pre><code class="language-cy">fn all_digits(s str) -> bool:
+    for s |c|:
+        if !str.is_ascii_digit(c):
+            return false
+    return s.len() > 0
+</code></pre>
+<a href="#basic-types">^topic</a>
 <h3 id="string-concatenation">String concatenation. <a href="#string-concatenation">#</a></h3>
 <p>Concatenate two strings together with the <code>+</code> operator or <code>str.concat</code>.</p>
 <pre><code class="language-cy">res := 'abc' + 'xyz'
@@ -1771,6 +1886,20 @@ res = res.concat('end')
 <p><code><</code>, <code><=</code>, <code>></code> and <code>>=</code> compare two strings by their bytes, like <code>str.compare</code>. <code>==</code> compares the contents:</p>
 <pre><code class="language-cy">'a' < 'b'       --> true
 'a' < 'ab'      --> true
+</code></pre>
+<a href="#basic-types">^topic</a>
+<h3 id="case-conversion">Case conversion. <a href="#case-conversion">#</a></h3>
+<p><code>lower</code> and <code>upper</code> map every letter by the case rules of Unicode, as Python's <code>str.lower</code> and Rust's <code>to_lowercase</code> do. A letter can become more than one, so the length can change, and a capital sigma at the end of a word becomes the final <code>ς</code>:</p>
+<pre><code class="language-cy">'NAÏVE Café'.lower()    --> 'naïve café'
+'Straße'.upper()        --> 'STRASSE'
+'ΟΔΟΣ ΣΑΣ'.lower()      --> 'οδος σας'
+'한국어 ABC'.lower()     --> '한국어 abc'
+</code></pre>
+<p>The rules of one language, such as the dotless <code>ı</code> of Turkish, are not applied. Bytes that are not UTF-8 stay as they are. To compare words without their case, compare their <code>lower()</code>:</p>
+<pre><code class="language-cy">fn same_word(a str, b str) -> bool:
+    return a.lower() == b.lower()
+
+same_word('Café', 'CAFÉ')   --> true
 </code></pre>
 <a href="#basic-types">^topic</a>
 <h3 id="lines-and-padding">Lines and padding. <a href="#lines-and-padding">#</a></h3>
@@ -1981,6 +2110,32 @@ if opt |value|:
     print(value)    --> abc
 </code></pre>
 <p>When the payload is a <code>NoCopy</code> type, the capture takes it out of the option. An option that is read from a variable is <a href="#moving" title="">moved</a> then, so the variable can not be used after the statement (<code>if make() |v|:</code> and <code>while it.next() |v|:</code> take the payload of a new value; <code>while o |v|:</code> with a variable <code>o</code> from outside the loop is an error, see <a href="#moving" title="">moving</a>). An option in a member (<code>if s.opt |v|:</code>) is not moved: 'Cannot copy <code>?Foo</code>, type member implements <code>NoCopy</code>.'</p>
+<p>An <code>else</code> with a condition takes a capture the same way, so a chain of lookups tries one option after another. Its capture is a variable of that branch only:</p>
+<pre><code class="language-cy">fn find(xs []int, x int) -> ?int:
+    for xs |i, y|:
+        if y == x:
+            return i
+    return none
+
+fn where(x int) -> str:
+    if find({1, 2}, x) |i|:
+        return 'first list, at %{i}'
+    else find({3, 4}, x) |i|:
+        return 'second list, at %{i}'
+    else:
+        return 'in neither'
+
+print(where(4))     --> second list, at 1
+</code></pre>
+<p>An <code>else</code> with a capture can come after an <code>if</code> without one, and a regex capture group that may not take part is a natural case:</p>
+<pre><code class="language-cy">part := regex.compile(`"([^"]*)"|-(\w+)`)!
+for part.captures_all('"a b" -c') |c|:
+    if c.get(1) |quoted|:
+        print('phrase %{quoted.text}')
+    else c.get(2) |word|:
+        print('without %{word.text}')
+</code></pre>
+<p><code>#else opt |v|:</code> does the same at compile time, after <code>#if</code>.</p>
 <p>The capture unwraps the whole condition. An operand of <code>and</code> or <code>or</code> is a <code>bool</code>, so <code>if ok and s.index('=') |i|:</code> is a compile error. Put the unwrap in an <code>if</code> of its own:</p>
 <pre><code class="language-cy">if ok:
     if s.index('=') |i|:
@@ -1990,9 +2145,9 @@ if opt |value|:
 <h3 id="while-unwrap"><code>while</code> unwrap. <a href="#while-unwrap">#</a></h3>
 <p>The <code>while</code> statement can be amended to unwrap an optional value using the capture <code>|_|</code> clause.
 The loop exits when <code>none</code> is encountered:</p>
-<pre><code class="language-cy">iter := dir.walk()
-while iter.next() |entry|:
-    print(entry.name)
+<pre><code class="language-cy">walker := dir.walk()
+while walker.next()! |entry|:
+    print(entry.path)
 </code></pre>
 <a href="#basic-types">^topic</a>
 <h2 id="vectors">Vectors. <a href="#vectors">#</a></h2>
@@ -2053,6 +2208,27 @@ ys.append(Array[int]{1, 2})
 <p>The first element of the slice starts at index 0.</p>
 <pre><code class="language-cy">print(arr[0])    --> 1
 </code></pre>
+<p><code>[]T(n, v)</code> makes a slice of <code>n</code> copies of <code>v</code>. <code>last()</code> is the last element, <code>contains(x)</code> tells whether an element equals <code>x</code>, and <code>+=</code> appends an element or a whole slice:</p>
+<pre><code class="language-cy">flags := []bool(4, false)
+print(flags)                    --> {false, false, false, false}
+
+var steps []int = {7}
+while steps.last() != 1:
+    next := digit_square_sum(steps.last())
+    if steps.contains(next):
+        break                   -- a cycle
+    steps += next
+print(steps)                    --> {7, 49, 97, 130, 10, 1}
+
+var merged []int = {1, 2}
+merged += []int{5, 6, 7}[1..]
+print(merged)                   --> {1, 2, 6, 7}
+</code></pre>
+<p>A vector <code>[N]T</code> has the methods that read or reorder a slice in place: <code>contains</code>, <code>index</code>, <code>join</code>, <code>last</code>, <code>max</code>, <code>min</code>, <code>max_by_key</code>, <code>min_by_key</code>, <code>sort</code>, <code>sort_by_key</code> and <code>reverse</code>. The others, such as <code>to_slice</code>, go through <code>[..]</code>, which gives a span of it:</p>
+<pre><code class="language-cy">const Functions = [_]str{'sin', 'cos', 'ln'}
+print(Functions.contains('cos'))   --> true
+print(Functions.join(', '))        --> sin, cos, ln
+</code></pre>
 <a href="#basic-types">^topic</a>
 <h3 id="sub-slices">Sub-slices. <a href="#sub-slices">#</a></h3>
 <p>Slices can be sliced into smaller sub-slices. Sub-slices share the same underlying element buffer as the original slice which enables read/write access to the same elements:</p>
@@ -2077,6 +2253,11 @@ print('%{arr[0]} %{slice[0]')   --> 100 100
 slice += 4
 slice[0] = 101
 print('%{arr[0]} %{slice[0]')   --> 100 101
+</code></pre>
+<p>A method that changes elements in place changes them in the slice it was cut from. Sorting a part sorts that part of the original:</p>
+<pre><code class="language-cy">var xs []int = {9, 5, 7, 1, 3}
+xs[1..4].sort()
+print(xs)          --> {9, 1, 5, 7, 3}
 </code></pre>
 <a href="#basic-types">^topic</a>
 <h3 id="slice-operations">Slice operations. <a href="#slice-operations">#</a></h3>
@@ -2127,6 +2308,33 @@ arr.remove(1)
 </code></pre>
 <p><code>sort</code> and <code>sort_by_key</code> are a stable merge sort: they take O(n log n) time, and elements that are not less than each other
 keep their order.</p>
+<p>A slice is also a stack and a queue. <code>pop()</code> removes the last element and returns it, or <code>none</code> when the slice is empty. A queue that only grows needs no removing: an index walks it from the front while the loop appends at the back. A breadth-first search finds the nodes in the order of their distance from the start, and the slice ends up holding them in that order:</p>
+<pre><code class="language-cy">links := [][]int{{1, 2}, {3}, {3}, {}}
+
+-- Depth-first, with a stack.
+var stack []int = {0}
+seen := []bool(links.len(), false)
+while stack.pop() |node|:
+    if seen[node]:
+        continue
+    seen[node] = true
+    print(node)                   --> 0, 2, 3, 1
+    for links[node] |next|:
+        stack += next
+
+-- Breadth-first, with a queue.
+var order []int = {0}
+found := []bool(links.len(), false)
+found[0] = true
+head := 0
+while head < order.len():
+    for links[order[head]] |next|:
+        if !found[next]:
+            found[next] = true
+            order += next
+    head += 1
+print(order)                      --> {0, 1, 2, 3}
+</code></pre>
 <p><code>max</code>, <code>min</code>, <code>max_by_key</code> and <code>min_by_key</code> (also on <code>Array</code> and <code>[&]T</code>) return an option: <code>none</code> for an empty slice.
 Of equal elements or keys, they return the first one, for <code>max</code> as well as for <code>min</code> (like Python's <code>max(key=)</code> and Go's
 <code>slices.MaxFunc</code>), so <code>xs.index(xs.max().?)</code> is the index of the element they return. <code>max</code> and <code>min</code> need a <code><</code> on the element
@@ -2320,10 +2528,103 @@ map.remove(123)
 for map |entry|:
     print('%{entry.key} -> %{entry.value}')
 </code></pre>
+<a href="#basic-types">^topic</a>
+<h3 id="changing-a-value-in-place">Changing a value in place. <a href="#changing-a-value-in-place">#</a></h3>
+<p><code>m[k]</code> reads a copy of the value (<code>v := m[k]</code>). Where the value is changed, <code>m[k]</code> is the value inside the map: a method call on it, an assignment to a field of it and a compound assignment change the map. The key must be in the map, otherwise it is <code>panic: MissingKey</code>:</p>
+<pre><code class="language-cy">type Stock:
+    count int
+
+lists := Map[str, []int]{a={1}}
+lists['a'].append(2)
+print(lists['a'])         --> {1, 2}
+
+stock := Map[str, Stock]{pen={count=3}}
+stock['pen'].count -= 1
+print(stock['pen'].count) --> 2
+
+totals := Map[str, int]{a=1}
+totals['a'] += 10
+print(totals['a'])        --> 11
+</code></pre>
+<p><code>get_or_put(key, val)</code> puts <code>val</code> when <code>key</code> is not in the map, and returns an exclusive borrow <code>&&V</code> of the value inside the map. It counts and groups with one lookup:</p>
+<pre><code class="language-cy">counts := Map[str, int]{}
+for 'to be or not to be'.split(' ') |w|:
+    counts.get_or_put(w, 0).* += 1
+print(counts['be'])       --> 2
+
+groups := Map[int, []str]{}
+for {'ox', 'cat', 'dog', 'emu'} |name|:
+    groups.get_or_put(name.len(), {}).append(name)
+print(groups[3])          --> {'cat', 'dog', 'emu'}
+</code></pre>
+<p>The methods that change a map (<code>m[k] = v</code>, <code>set</code>, <code>remove</code>, <code>try_remove</code>, <code>clear</code>) take it as <code>&&Map</code>. A <code>&Map</code> can still change a value that owns no memory in place (<code>m[k] += 1</code> for an <code>int</code>), as an <code>&Array</code> can (<code>a[0] = 5</code>), since the map keeps its shape. So a map can not change while a borrow of its value lives, since the change could move or free the value: 'Expected exclusive access. There is another active borrow to <code>m</code>.'</p>
+<pre><code class="language-cy">m := Map[str, int]{a=1}
+r := &m['a']
+m['b'] = 2
+print(r.*)
+--> error: Expected exclusive access. There is another active borrow to `m`.
+</code></pre>
+<p>A function that changes a map takes it as <code>&&Map</code>, and a map behind a reference <code>^Map</code> changes through <code>.*</code>, as an <code>^Array</code> does:</p>
+<pre><code class="language-cy">fn tally(counts &&Map[str, int], word str):
+    counts.get_or_put(word, 0).* += 1
+
+shared := ^Map[str, int]{}
+shared.*['a'] = 1
+tally(&&shared.*, 'a')
+print(shared['a'])        --> 2
+</code></pre>
+<p>The key is evaluated first, in the order of the source, and the place of the value is found after the arguments and after the right side of <code>+=</code>. So a call there can add to the same map: it reads the value, adds to the map, and the result goes to the key where it is now. A call that removes the key makes it <code>panic: MissingKey</code>. A list (<code>xs[i].append(f())</code>) works the same:</p>
+<pre><code class="language-cy">fn add_more(m &&Map[str, int]) -> int:
+    for 0..100 |i|:
+        m['k%{i}'] = i
+    return 1
+
+m := Map[str, int]{a=1}
+m['a'] += add_more(&&m)
+print(m['a'])             --> 2
+</code></pre>
+<p>A global map or list changes in place in the same ways (<code>G[k] += 1</code>, <code>G[k].append(v)</code>, <code>G.get_or_put(k, {}).append(v)</code>). A borrow of a value inside it can not be kept in a local, though: any function can change the global by its name and move the value, so the borrow is used in the statement that takes it. An argument of a call on <code>G.get_or_put(...)</code> that runs a function of the program (not a builtin method such as <code>k.concat('!')</code> or <code>G.size()</code>) is read into a local first:</p>
+<pre><code class="language-cy">global G Map[str, []int] = {}
+
+fn next_id() -> int:
+    return G.size()
+
+fn add(k str, v int):
+    G.get_or_put(k, {}).append(v)
+    n := next_id()
+    G.get_or_put('ids', {}).append(n)
+    r := &G[k]
+    --> error: `&G[k]` borrows into a list or a map that a global holds, and a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
+</code></pre>
+<p>A map is <code>NoCopy</code>, so a loop over a list of maps borrows each one, <code>for maps |&m|:</code>; <code>for maps |m|:</code> is the compile error '<code>Map[str, int]</code> can not be copied into <code>m</code> (<code>NoCopy</code>). Borrow each element instead: write <code>&m</code> in the capture.'</p>
 <p><code>==</code> compares the entries: two maps are equal when they have the same keys, each mapped to an equal value, in any order. <code>!=</code> is its negation. The values compare with their own <code>==</code>, so a value type without <code>==</code> is a compile error where maps are compared. A <code>HashMap</code> looks up the keys of one map in the other with its <code>EQ</code> function.</p>
 <pre><code class="language-cy">a := Map[str, int]{a=1, b=2}
 print(a == Map[str, int]{b=2, a=1})   --> true
 </code></pre>
+<a href="#basic-types">^topic</a>
+<h2 id="heaps">Heaps. <a href="#heaps">#</a></h2>
+<p>A <code>Heap</code> is a priority queue: <code>pop</code> takes out the least element, by the <code><</code> of the element type. <code>push</code> and <code>pop</code> take O(log n) time, and <code>peek</code> returns the least element without taking it out. Both return <code>none</code> when the heap is empty, so <code>while h.pop() |x|:</code> takes the elements out in order:</p>
+<pre><code class="language-cy">h := Heap[int]{5, 1, 4}
+h.push(2)
+print(h.len())       --> 4
+print(h.peek())      --> 1
+while h.pop() |x|:
+    print(x)         --> 1, 2, 4, 5
+</code></pre>
+<p>A heap built with elements in its initializer is arranged in O(n) time, less than pushing them one by one. A struct gets an order from a <code><</code> operator, which can compare one field. Dijkstra's shortest paths take the nearest place that is not settled yet:</p>
+<pre><code class="language-cy">type Step:
+    dist  int
+    place str
+
+fn (&Step) `<`(o &Step) -> bool:
+    return self.dist < o.dist
+
+queue := Heap[Step]{{dist=7, place='Brook'}, {dist=9, place='Corley'}}
+queue.push({dist=2, place='Ashby'})
+print(queue.pop().?.place)   --> Ashby
+</code></pre>
+<p>For the greatest element first, declare a <code><</code> that compares the other way (<code>self.dist > o.dist</code>), or push negated numbers. Elements that are equal come out in no set order; to keep the order they went in, add a counter to the element and compare it when the rest is equal.</p>
+<p>The elements must be copyable and have <code><</code>. Otherwise making the heap is a compile error: '<code>Heap</code> orders its elements with <code><</code>, and <code>Q</code> has none. Declare <code>fn (&Q) `<`(o &Q) -> bool</code>.' A <code>Heap</code> is <code>NoCopy</code>, like an <code>Array</code>.</p>
 <a href="#basic-types">^topic</a>
 <h2 id="implicit-casts">Implicit casts. <a href="#implicit-casts">#</a></h2>
 <p>Closely related types are implicitly casted to fit the target type:</p>
@@ -2759,6 +3060,22 @@ f := Foo{}
 f.abc = 123
 --> setting abc 123
 </code></pre>
+<p>A <code>@set</code> that stores the value takes the receiver as <code>&&Foo</code>, since it changes the object:</p>
+<pre><code class="language-cy">type Bag:
+    data Map[str, int]
+
+fn (&&Bag) @set(%name EvalStr, value int):
+    self.data[name] = value
+
+fn (&Bag) @get(%name EvalStr) -> int:
+    return self.data[name]
+
+b := Bag{data={}}
+b.apples = 3
+b.apples += 2
+print(b.apples)
+--> 5
+</code></pre>
 <a href="#custom-types">^topic</a>
 <h2 id="tuples">Tuples. <a href="#tuples">#</a></h2>
 <p>Tuples are declared using parentheses to wrap member fields:</p>
@@ -2861,6 +3178,16 @@ n := Node()
 print(n.value)             --> 123
 print(Node.DefaultValue)   --> 100
 </code></pre>
+<p>A function in the namespace that returns <code>Self</code> makes a value with a name that says how, next to <code>@init</code>:</p>
+<pre><code class="language-cy">type Steps:
+    comparisons int
+    swaps       int
+
+fn Steps :: none() -> Steps:
+    return {comparisons=0, swaps=0}
+
+s := Steps.none()
+</code></pre>
 <a href="#custom-types">^topic</a>
 <h2 id="type-aliases">Type aliases. <a href="#type-aliases">#</a></h2>
 <p>A type alias refers to a different type.
@@ -2894,6 +3221,48 @@ fruit = .orange
 print(fruit == Fruit.orange)   --> true
 </code></pre>
 <p>An optional target infers from its payload type, so a function that returns <code>?Fruit</code> can <code>return .orange</code>.</p>
+<p>An enum takes methods like a struct. The receiver can be the value itself, and a <code>switch</code> expression gives one result for each case:</p>
+<pre><code class="language-cy">type Base enum:
+    case bin
+    case dec
+    case hex
+
+fn (Base) name() -> str:
+    return switch self:
+        case .bin => 'binary'
+        case .dec => 'decimal'
+        case .hex => 'hexadecimal'
+
+print(Base.hex.name())   --> hexadecimal
+</code></pre>
+<p>Reading a case from text is a function that returns an option. A <code>case</code> takes several values:</p>
+<pre><code class="language-cy">fn parse_base(text str) -> ?Base:
+    switch text.trim().lower():
+        case 'bin', 'binary': return .bin
+        case 'dec', 'decimal': return .dec
+        case 'hex': return .hex
+        else: return none
+
+print(parse_base(' Binary ').?.name())   --> binary
+print(parse_base('oct'))                 --> none
+</code></pre>
+<p><code>E.cases()</code> returns every case in the order of declaration, as a vector <code>[N]E</code>. It goes through all of them, and a search in it reads a case from its name:</p>
+<pre><code class="language-cy">for Base.cases() |b|:
+    print(b.name())
+--> binary
+--> decimal
+--> hexadecimal
+
+fn find_base(name str) -> ?Base:
+    for Base.cases() |b|:
+        if b.name() == name:
+            return b
+    return none
+</code></pre>
+<p>An enum that declares its own <code>fn E :: cases()</code> gets that one. A list of some of the cases names the type on the first one only:</p>
+<pre><code class="language-cy">for {Base.bin, .hex} |b|:
+    print(b.name())
+</code></pre>
 <a href="#custom-types">^topic</a>
 <h3 id="enum-switch">Enum <code>switch</code>. <a href="#enum-switch">#</a></h3>
 <p><code>switch case</code> can match enum cases:</p>
@@ -2968,6 +3337,29 @@ shapes := []Shape{.line(20), .point}
     else:
         pass
 --> error: Only a case of a choice can capture a payload.
+</code></pre>
+<p>A method of a choice reads its payload with <code>switch self.*</code>:</p>
+<pre><code class="language-cy">type Approach enum:
+    case value float
+    case infinite int
+    case undefined
+
+fn (&Approach) number() -> ?float:
+    switch self.*:
+        case .value |v|: return v
+        else: return none
+
+print(Approach.value(2.5).number())     --> 2.5
+print(Approach.undefined.number())      --> none
+</code></pre>
+<p>A <code>switch</code> expression also matches several values in one case, and a case can leave the function from a block:</p>
+<pre><code class="language-cy">fn sign(text str) -> ?float:
+    s := switch text:
+        case '', '+' => 1.0
+        case '-' => -1.0
+        else => float.parse(text) !else:
+            return none
+    return s
 </code></pre>
 <a href="#custom-types">^topic</a>
 <h3 id="compare-choices">Compare choices. <a href="#compare-choices">#</a></h3>
@@ -3239,6 +3631,18 @@ Unlike the <code>if</code> statement, the <code>if</code> expression can not con
 <pre><code class="language-cy">x := 123
 b := if (x) 1 else 0
 </code></pre>
+<p>It fits where a statement does not, such as inside a string template:</p>
+<pre><code class="language-cy">n := 3
+print('%{n} %{if (n == 1) 'coin' else 'coins'}')   --> 3 coins
+
+fn count(n int, word str) -> str:
+    return if (n == 1) '1 %{word}' else '%{n} %{word}s'
+</code></pre>
+<p>An <code>else none</code> makes it an option, also without a target type, such as in a lambda: <code>|s| if (s.len() > 3) s else none</code> returns a <code>?str</code>.</p>
+<p><code>?else</code> binds tighter than the <code>else</code> of an <code>if</code> expression, so it goes with one branch. For the whole <code>if</code>, put it in parentheses:</p>
+<pre><code class="language-cy">n := (if (args.len() > 0) parse_n(args[0]) else ask()) ?else os.exit(1)
+k := if (args.len() == 1) parse_n(args[0]) ?else os.exit(1) else 10
+</code></pre>
 <a href="#control-flow">^topic</a>
 <h3 id="and-expression"><code>and</code> expression. <a href="#and-expression">#</a></h3>
 <p><code>and</code> evaluates to <code>true</code> if both operands are <code>true</code>. Otherwise, it evaluates to <code>false</code>. If the left operand is <code>false</code>, the evaluation of the right operand is skipped:</p>
@@ -3250,6 +3654,13 @@ false and false  --> false
 a := 10
 if a > 5 and a < 15:
     print('a is between 5 and 15')
+</code></pre>
+<p>Because the right side is skipped, a loop that checks every input and remembers a failure puts the check first. <code>all_ok and check(t)</code> would stop checking after the first failure:</p>
+<pre><code class="language-cy">all_ok := true
+for args |t|:
+    all_ok = check(t) and all_ok
+if !all_ok:
+    os.exit(1)
 </code></pre>
 <a href="#control-flow">^topic</a>
 <h3 id="or-expression"><code>or</code> expression. <a href="#or-expression">#</a></h3>
@@ -3802,6 +4213,16 @@ The template parameter(s) are used to generate the appropriate function:</p>
 print(add(float, 1, 2)) --> 3.0
 </code></pre>
 <p>Note that invoking the function again with the same template parameter(s) uses the same generated function. The generated function is always memoized from the template parameters.</p>
+<p>A function value parameter goes with the type parameter, so a lambda is checked against the type argument:</p>
+<pre><code class="language-cy">fn power[T Any](base T, exp int, mul Func[fn(T, T) -> T]) -> T:
+    res := base
+    for 1..exp:
+        res = mul(res, base)
+    return res
+
+print(power[int](3, 4, |x, y| x * y % 50))   --> 31
+print(power[str]('ab', 3, |x, y| x + y))     --> ababab
+</code></pre>
 <a href="#functions">^topic</a>
 <h3 id="infer-parameter">Infer parameter. <a href="#infer-parameter">#</a></h3>
 <p>When a template parameter is declared in a type specifier, it's inferred from the call  argument's type:</p>
@@ -4677,6 +5098,9 @@ res = 'abcxyz'
     if name.len() > 64:
         return error.NameTooLong
 </code></pre>
+<p><code>unwrap_error()</code> returns the error of a result and panics when it holds a payload. It is for a test, or for a place that knows the call failed:</p>
+<pre><code class="language-cy">print(os.cmd({'false'}).run().unwrap_error())   --> error.ExitStatus
+</code></pre>
 <p>A closed result converts implicitly to a result with a larger set or to the open <code>!T</code> of the same payload type: <code>FsError!str</code> to <code>LoadError!str</code> or <code>!str</code>. An open <code>!T</code> does not convert to <code>E!T</code>, and neither does an <code>error</code> or a set with a name that is not in <code>E</code>. <code>return err</code> in a function that returns <code>E!T</code> needs <code>err</code> to be of <code>E</code> or of a set inside it.</p>
 <p>A value of <code>error</code> or of an error set is always the error case of a result, also when the payload type is an error set: in <code>fn f() -> ParseError!FsError</code>, <code>return FsError.NotFound</code> is a compile error, and an error that <code>!</code> or <code>return err</code> passes on is never a payload. To return an error value as data, return a struct that holds it.</p>
 <p>Only the declared return type gives a function its set: the set is not inferred from the body. An expression lambda without a declared return type returns the type of its body, a closed result too: <code>fn(s str) => int.parse(s)</code> is a <code>fn(str) -> ParseIntError!int</code>. A <code>!</code> in the body of such a lambda makes it return an open <code>!U</code>.</p>
@@ -4721,6 +5145,12 @@ var g fn(str) -> FsError!str = f   -- Error: an open `!str` does not stand for `
 <h3 id="unwrap-or-default-1">Unwrap or default. <a href="#unwrap-or-default-1">#</a></h3>
 <p>The <code>!else</code> expression either unwraps a result's payload or defaults to a value:</p>
 <pre><code class="language-cy">res := do_something() !else 0
+</code></pre>
+<p>A default of <code>none</code> turns the error into an option: <code>x !else none</code> is a <code>?T</code> of the payload <code>T</code>, so a function that returns <code>?T</code> passes on a failed parse as <code>none</code>:</p>
+<pre><code class="language-cy">fn parse_port(text str) -> ?int:
+    return int.parse(text) !else none
+
+port := int.parse('80') !else none   -- `?int`
 </code></pre>
 <p>The default case can be implemented in a block:</p>
 <pre><code class="language-cy">res := do_something() !else:
@@ -5757,9 +6187,14 @@ fn (&Box[]) dup() -> T:
 <li><a href="#main-module" title="">Main module.</a></li>
 <li><a href="#main-function" title="">Main function.</a></li>
 <li><a href="#builtin-modules" title="">Builtin modules.</a><ul>
+<li><a href="#reading-input" title="">Reading input.</a></li>
+<li><a href="#running-programs" title="">Running programs.</a></li>
+<li><a href="#files-and-directories" title="">Files and directories.</a></li>
 <li><a href="#json-and-toon" title="">JSON and TOON.</a></li>
 <li><a href="#regular-expressions" title="">Regular expressions.</a></li>
 <li><a href="#parsing-expression-grammars" title="">Parsing expression grammars.</a></li>
+<li><a href="#paths" title="">Paths.</a></li>
+<li><a href="#math" title="">Math.</a></li>
 <li><a href="#dates-and-times" title="">Dates and times.</a></li>
 <li><a href="#random-numbers" title="">Random numbers.</a></li>
 </ul>
@@ -5806,6 +6241,25 @@ fn main() -> !void:
 
 --> panic: Unwrapped error `error.NotFound`.
 </code></pre>
+<p>A program that takes arguments reads them with <code>os.args()</code>, whose first element is the script. <code>eprint</code> writes to stderr, and <code>os.exit(code)</code> ends the program. <code>os.exit</code> returns <code>never</code>, so it can be the default of <code>?else</code> and <code>!else</code>:</p>
+<pre><code class="language-cy">use os
+
+fn main() -> !void:
+    args := os.args()[1..]
+    if args.len() != 2:
+        eprint('Give the cost and the place, such as `19.99 US-CA`.')
+        os.exit(1)
+    cost := parse_cost(args[0]) ?else os.exit(1)
+    print(cost)
+</code></pre>
+<p>A function that can fail to read its input and can also find no answer returns <code>!?T</code>. The caller unwraps the error with <code>!</code> and the option with <code>?else</code>:</p>
+<pre><code class="language-cy">fn ask_count() -> !?int:
+    line := os.input('How many? ')! ?else return none
+    return int.parse(line.trim()) !else none
+
+fn main() -> !void:
+    n := ask_count()! ?else os.exit(1)
+</code></pre>
 <a href="#modules">^topic</a>
 <h2 id="builtin-modules">Builtin modules. <a href="#builtin-modules">#</a></h2>
 <p>Builtin and std modules come with Cyber. See the <a href="api.html" title="">API docs</a>.</p>
@@ -5831,6 +6285,33 @@ else |err|:
 </code></pre>
 <p><code>os.read_password(prompt)</code> reads a line without showing what is typed when stdin is a terminal. The terminal is set back when the line is read, and also when Ctrl-C ends the program. From a pipe it reads a line as <code>input</code> does, without the prompt. <code>os.stdin().is_terminal()</code> tells a terminal from a pipe or a file, and <code>os.stdout().is_terminal()</code> whether the output is shown or goes on to another program.</p>
 <p>Stdin is one stream for the whole process. Every read of it goes through one buffer, so <code>read_line</code>, <code>input</code>, <code>stdin_lines</code>, <code>read_stdin</code> and the <code>File</code> methods of <code>os.stdin()</code> (<code>read</code>, <code>read_line</code>, <code>read_all</code>) can be used one after another without losing input. <code>close()</code> of <code>os.stdin()</code>, <code>os.stdout()</code> or <code>os.stderr()</code> leaves the stream open. While a script waits for input on Linux or macOS, the host can stop it (<code>cl_vm_interrupt</code>). A line can be as long as memory allows. For a file other than stdin, <code>File.read_line()</code> reads one byte at a time so that it consumes nothing past the line. To read many lines of a file, use <code>io.Scanner(&file).next_line()</code>.</p>
+<p>At a terminal, a prompt can ask again after a wrong answer. From a pipe there is no one to ask, so a wrong first line ends it. A parse function as a parameter makes one <code>ask</code> for every type:</p>
+<pre><code class="language-cy">fn ask(prompt str, parse Func[fn(str) -> ?%T]) -> !?T:
+    while os.input(prompt)! |line|:
+        if parse(line) |v|:
+            return v
+        if !os.stdin().is_terminal():
+            return none
+    return none
+
+fn parse_count(text str) -> ?int:
+    n := int.parse(text.trim()) !else return none
+    return if (n > 0) n else none
+
+n := ask('How many? ', parse_count)! ?else os.exit(1)
+word := ask('Word: ', |line| parse_word(line, 2))! ?else 'none'
+</code></pre>
+<p>A loop over prompts that ends at a blank line:</p>
+<pre><code class="language-cy">while os.input('Card number: ')! |line|:
+    if line.trim().len() == 0:
+        break
+    all_ok = check(line) and all_ok
+</code></pre>
+<p><code>os.stdout().write_all(s)</code> writes without a line break. At a terminal, <code>\r</code> goes back to the start of the line and <code>\e[K</code> clears the rest of it, so a countdown rewrites one line. <code>\a</code> rings the bell:</p>
+<pre><code class="language-cy">out := os.stdout()
+if out.is_terminal():
+    out.write_all('\rRings in %{left.format()}\e[K')!
+</code></pre>
 <a href="#modules">^topic</a>
 <h3 id="running-programs">Running programs. <a href="#running-programs">#</a></h3>
 <p><code>os.cmd</code> makes a command: a program and its arguments. A <code>Cmd</code> is a value. Its methods return a new command, and nothing starts until <code>run</code>, <code>read</code> or <code>run_status</code> is called:</p>
@@ -5869,10 +6350,46 @@ p.kill()
 code := p.wait_code()!
 </code></pre>
 <table><thead><tr><th>Method</th><th></th></tr></thead><tbody><tr><td><code>read_line() -> CmdError!?str</code></td><td>returns the next line without its line break (<code>\n</code> or <code>\r\n</code>), or <code>none</code> at the end of the output.</td></tr><tr><td><code>read_all() -> CmdError!str</code></td><td>returns the rest of the output.</td></tr><tr><td><code>lines() -> ProcessLines</code></td><td>the lines for <code>for p.lines() \|line\|: ... else \|err\|: ...</code>.</td></tr><tr><td><code>wait() -> RunError!void</code></td><td>waits for the end, with the errors of <code>run</code>. Output that was not read is dropped.</td></tr><tr><td><code>wait_code() -> CmdError!int</code></td><td>waits for the end and returns the exit code, like <code>code</code> of <code>run_status</code>.</td></tr><tr><td><code>kill()</code></td><td>stops the programs that still run. <code>wait</code> then returns <code>error.ExitStatus</code>.</td></tr><tr><td><code>pid() -> int</code></td><td>the process id of the last program.</td></tr></tbody></table><p>stderr is that of this process, and without <code>stdin</code> or <code>stdin_file</code> the first program reads an empty input. The time limit counts from <code>start</code>: once it passes, <code>read_line</code> and <code>wait</code> return <code>error.TimedOut</code>. A command whose stdout goes to a file can not be started this way (<code>error.InvalidArgument</code>). A <code>Process</code> is not copied. When it goes away before the command ended, its programs are stopped, also when the eval ends with a panic or an interrupt. A thread that keeps running after the host asked the VM to stop, such as a <code>@deinit</code> that runs to its end, gets <code>error.Interrupted</code> from a command whose programs were stopped. <code>lines()</code> gives the lines for a <code>for</code> loop, whose <code>else |err|:</code> block handles an error such as <code>error.TimedOut</code>.</p>
+<p>Commands started one after another run at the same time. An <code>Array[os.Process]</code> keeps them, and a loop over it waits for each:</p>
+<pre><code class="language-cy">procs := Array[os.Process]{}
+for []str{'a.txt', 'b.txt', 'c.txt'} |f|:
+    procs.append(os.cmd({'gzip', '-k', f}).start()!)
+failed := 0
+for procs |&p|:
+    if p.wait_code()! != 0:
+        failed += 1
+print('%{failed} of %{procs.len()} failed')
+</code></pre>
 <p><code>detach() -> CmdError!int</code> starts the command and returns without waiting, for a program that keeps running on its own such as a server. It returns the process id of the last program. stdin is empty unless <code>stdin</code> or <code>stdin_file</code> gives one, and stdout and stderr are dropped unless they go to a file. The programs are not stopped when the eval or the VM ends, nor by <code>cl_vm_interrupt</code>. On POSIX they are in a process group of their own, so a Ctrl-C at the terminal does not reach them. A time limit with <code>detach</code> is <code>error.InvalidArgument</code>.</p>
 <pre><code class="language-cy">pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log').stderr_to_stdout().detach()!
 </code></pre>
 <p>The older <code>os.exec(args)</code> runs one program and returns its <code>ExecResult</code>, like <code>os.cmd(args).run_status()</code>. It panics when the program can not be started.</p>
+<a href="#modules">^topic</a>
+<h3 id="files-and-directories">Files and directories. <a href="#files-and-directories">#</a></h3>
+<p><code>os.read_file(path)</code> returns the text of a file, and <code>error.Unicode</code> when it is not UTF-8, which tells text from a binary file. <code>os.write_file(path, text)</code> replaces a file. <code>os.open_dir(path)</code> opens a directory, and <code>dir.walk()</code> goes through it and every directory below it, depth-first: a directory comes before what is in it. Each <code>os.WalkEntry</code> has <code>path</code>, relative to the walked directory and joined with <code>/</code> (<code>\</code> on Windows), <code>name</code> and <code>kind</code>. The order inside one directory is the order of the OS, so sort the paths when the order matters:</p>
+<pre><code class="language-cy">use os
+
+-- The text files under `docs`, in order.
+dir := os.open_dir('docs')!
+var paths []str = {}
+walker := dir.walk()
+while walker.next()! |e|:
+    if e.kind == .file and e.name.ends_with('.md'):
+        paths += e.path
+paths.sort()
+for paths |p|:
+    text := os.read_file('docs/' + p) !else continue
+    print('%{p}: %{text.lines().len()} lines')
+</code></pre>
+<p>Symbolic links are listed with the kind <code>.sym_link</code> and are not followed. The walker opens a handle of its own, closes each directory when it has read it, and closes the rest when it is destroyed, so a walk can stop early with <code>break</code>. An error from opening a directory below skips it: the next call goes on after it. So a walk that should not stop at a directory it can not read handles the error and goes on:</p>
+<pre><code class="language-cy">while true:
+    next := walker.next() !else |err|:
+        eprint('Skipped a directory: %{err}')
+        continue
+    e := next ?else break
+    print(e.path)
+</code></pre>
+<p><code>dir.iterator()</code> lists one directory without going below it.</p>
 <a href="#modules">^topic</a>
 <h3 id="json-and-toon">JSON and TOON. <a href="#json-and-toon">#</a></h3>
 <p>The <code>json</code> module parses and writes JSON (RFC 8259). The <code>toon</code> module encodes and decodes <a href="https://github.com/toon-format/spec" title="">TOON</a> (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use <code>json.Value</code>:</p>
@@ -6006,6 +6523,30 @@ fn kv_sum(s str) -> KvError!int:
         sum += int.parse(c[2])!
     return sum
 </code></pre>
+<p><code>find_all</code> with an index capture splits text into words and numbers them, which is how a search index records where each word is. <code>\w+</code> takes letters of any script, and <code>lower()</code> folds the case of all of them. A word that runs into another script without a space, such as Korean <code>Windows는</code>, stays one word:</p>
+<pre><code class="language-cy">word := regex.compile(`\w+`)!
+for word.find_all('The cat, the CAFÉ.') |i, m|:
+    print('%{i} %{m.start} %{m.text.lower()}')
+--> 0 0 the
+--> 1 4 cat
+--> 2 9 the
+--> 3 13 café
+</code></pre>
+<p>Alternatives with their own groups read input of several forms in one pass. <code>c.get(i)</code> is <code>none</code> for a group that did not take part, so an <code>if</code> with an <code>else</code> for each alternative takes the one that matched. <code>(?:^|\s)</code> lets a <code>-</code> count only at the start of a word, so the <code>-</code> of <code>e-mail</code> excludes nothing:</p>
+<pre><code class="language-cy">part := regex.compile(`"([^"]*)"|(?:^|\s)-(\w+)|(\w+)`)!
+for part.captures_all('hash "linked list" -tree e-mail') |c|:
+    if c.get(1) |quoted|:
+        print('phrase: %{quoted.text}')
+    else c.get(2) |word|:
+        print('without: %{word.text}')
+    else:
+        print('word: %{c[3]}')
+--> word: hash
+--> phrase: linked list
+--> without: tree
+--> word: e
+--> word: mail
+</code></pre>
 <a href="#modules">^topic</a>
 <h3 id="parsing-expression-grammars">Parsing expression grammars. <a href="#parsing-expression-grammars">#</a></h3>
 <p>The <code>peg</code> module matches text with a parsing expression grammar (PEG): patterns with rules that call each other. It is for input that a regular expression can not describe, such as nested brackets, and for a format with several parts that is easier to read as rules. The syntax is that of the <code>re</code> module of <a href="https://www.inf.puc-rio.br/~roberto/lpeg/re.html" title="">LPeg</a>:</p>
@@ -6051,6 +6592,25 @@ csv := peg.compile("""
     field <- '"' [^"]* '"' / [^,]*
 """)!
 print(csv.match('a,"b,c",d').?[0])        --> a;"b,c";d
+</code></pre>
+<p>The tree of named captures is evaluated by a function that calls itself on <code>kids</code> and looks at <code>name</code>. The match itself is the root, without a name, and its first kid is the capture of the first rule:</p>
+<pre><code class="language-cy">sum := peg.compile("""
+    sum  <- {:sum: term ('+' term)* :}
+    term <- {:num: %d+ :} / '(' sum ')'
+""")!
+
+fn value(c &peg.Capture) -> int:
+    switch c.name:
+        case 'num': return int.parse(c.text) !else 0
+        case 'sum':
+            total := 0
+            for c.kids |&k|:
+                total += value(k)
+            return total
+        else: return 0
+
+m := sum.parse('1+(20+300)+4')!
+print(value(&m.kids[0]))   --> 325
 </code></pre>
 <p>When <code>parse</code> fails it returns <code>error.NoMatch</code>. Pass a <code>peg.Diag</code> to see the farthest place that the match reached and what the grammar could have matched there:</p>
 <pre><code class="language-cy">var diag peg.Diag = {}
@@ -6098,6 +6658,32 @@ path.is_absolute('/usr/bin')           --> true
 <li><code>ext</code> is the end of the last part from its last <code>.</code>, with the <code>.</code>. A name that only starts with a <code>.</code> (<code>'.bashrc'</code>) has no extension. <code>stem</code> is the last part without <code>ext</code>.</li>
 </ul>
 <p><code>os.baseName</code> and <code>os.dirname</code> were removed. Use <code>path.base</code> and <code>path.dir</code>.</p>
+<a href="#modules">^topic</a>
+<h3 id="math">Math. <a href="#math">#</a></h3>
+<p>The <code>math</code> module has the functions of C's <code>math.h</code> for <code>float</code> (<code>sqrt</code>, <code>sin</code>, <code>cos</code>, <code>atan2</code>, <code>exp</code>, <code>ln</code>, <code>log10</code>, <code>round</code>, <code>floor</code>, <code>ceil</code>, <code>abs</code>, <code>hypot</code> and more), the constants <code>pi</code>, <code>e</code>, <code>inf</code> and <code>nan</code>, and tests for the values that are not numbers:</p>
+<pre><code class="language-cy">use math
+
+print(math.hypot(3, 4))                     --> 5.0
+print(math.rad_to_deg(math.atan2(1, 1)))    --> 45.0
+print(math.sin(math.pi / 2))                --> 1.0
+print(math.is_nan(math.nan))                --> true
+print(math.is_finite(1.0 / 0.0))            --> false
+</code></pre>
+<p><code>math.inf</code> starts a search for the least value, and <code>math.nan</code> is a default that the checks after it turn away:</p>
+<pre><code class="language-cy">best := math.inf
+for points |p|:
+    best = math.min(best, dist(p))
+
+x := float.parse(text) !else math.nan
+if !math.is_finite(x):
+    eprint('`%{text}` is not a number.')
+</code></pre>
+<p>The haversine distance between two points on a sphere, and the compass point of a bearing:</p>
+<pre><code class="language-cy">h := math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+km := 2 * EarthRadiusKm * math.asin(math.sqrt(h))
+deg := math.rad_to_deg(math.atan2(y, x))
+print(Compass[int(math.round(deg / 45)) % 8])
+</code></pre>
 <a href="#modules">^topic</a>
 <h3 id="dates-and-times">Dates and times. <a href="#dates-and-times">#</a></h3>
 <p>The <code>time</code> module has four types. A <code>Time</code> is an instant, a <code>DateTime</code> is an instant seen at a UTC offset or in a time zone, a <code>Date</code> is a calendar day and a <code>Duration</code> is a length of time. An offset is an <code>int</code>: the minutes east of UTC, so <code>+09:00</code> is <code>540</code> and <code>-03:30</code> is <code>-210</code>:</p>
@@ -6214,6 +6800,23 @@ print(time.parse('2026-11-15 10:22:01', 0)!.replace_zone(ny)!.format())   --> 20
 <pre><code class="language-cy">noon := ny.datetime(2026, 3, 7, 12, 0, 0)!       -- the day before the clock is set forward
 print(noon.add_days(1)!.format())                --> 2026-03-08T12:00:00-04:00
 print((noon + time.hours(24)).format())          --> 2026-03-08T13:00:00-04:00
+</code></pre>
+<p>The wait until the next time a clock shows a time of day takes today's date in the zone, and the day after when that time has passed:</p>
+<pre><code class="language-cy">fn until(now time.Time, hour int, minute int, zone time.Zone) -> !time.Duration:
+    local := now.to_zone(zone)
+    at := local.date().at(hour, minute, 0, zone)!
+    if at <= local:
+        at = local.date().add_days(1)!.at(hour, minute, 0, zone)!
+    return at - local
+
+now := time.unix(1_700_000_000)!                        -- 2023-11-14T22:13:20Z
+print(until(now, 7, 30, time.zone('UTC')!)!.format())    --> 9h16m40s
+</code></pre>
+<p><code>d.secs()</code> rounds toward zero. To count the seconds that are left, round up with <code>d.subsec_nanos()</code>, the nanoseconds below the whole seconds:</p>
+<pre><code class="language-cy">d := time.millis(1500)
+left := d.secs() + (if (d.subsec_nanos() > 0) 1 else 0)
+print(left)              --> 2
+print(d.is_negative())   --> false
 </code></pre>
 <p>The database is the zoneinfo directory of the system: the one in <code>TZDIR</code>, or <code>/usr/share/zoneinfo</code> and the like. <code>time.zone</code> returns <code>error.NotFound</code> for a name that is not there. Windows and wasm have no such directory, so only <code>time.zone('UTC')</code> is found there. A zone can also be made from data: <code>time.zone_from_tzif(name, bytes)</code> takes the bytes of a TZif file (the format of the files in that directory), and <code>time.zone_from_posix('EST5EDT,M3.2.0,M11.1.0')</code> or <code>time.zone_from_posix('KST-9')</code> takes a POSIX <code>TZ</code> rule. <code>time.local()</code> returns the zone of the system: what the <code>TZ</code> environment variable says, or else <code>/etc/localtime</code>. It returns <code>error.NotFound</code> when the system does not say (Windows, wasm), or says something that can not be read.</p>
 <p><code>dt.format()</code> writes the offset and not the zone. To keep the zone in text, <code>dt.format_zoned()</code> writes RFC 9557, which is RFC 3339 with the name of the zone in brackets, and <code>time.parse_zoned(s)</code> reads it back:</p>

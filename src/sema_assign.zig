@@ -18,13 +18,16 @@ const sema_expr = cy.sema_expr;
 const sema_access = cy.sema_access;
 const sema_move = cy.sema_move;
 
-fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, node: *ast.Node) !void {
+fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, op_assign: bool, node: *ast.Node) !void {
     var rec = try c.semaExpr(left.left, .{});
     // rec = try semaManage(c, rec, left.left);
 
     // `T`, `&T`, `^T` will look for `T.@set_index`
     // `Ptr[T]` will skip @set_index.
-    if (!rec.type.isPointer()) {
+    // `x[k] += v` reads and writes the place when there is one (`@index_addr`): the right side reads `x[k]`, which
+    // `@set_index` would see as an argument that reads its receiver.
+    const op_place = op_assign and (try c.accessResolvedSym(rec.type, "@index_addr", node)) != null;
+    if (!rec.type.isPointer() and !op_place) {
         // First look for `@set_index`.
         if (try c.accessResolvedSym(rec.type, "@set_index", node)) |set_index_sym| {
             const func_sym = try sema_call.requireFuncSym(c, set_index_sym, @ptrCast(left));
@@ -33,7 +36,21 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, n
                 sema_func.Argument.init(left.args.ptr[0]),
                 sema_func.Argument.init(right),
             };
-            const res = try c.semaCallFuncSymRec2(func_sym, &args, node);
+            // A `&&` receiver of a global (`G[k] = v` of a global `Map`) takes the global for the call and puts it
+            // back after it, as a method call does (`sema_call.semaCallFuncSymRec`).
+            const saved_rec = c.global_take_rec;
+            const saved_take = c.global_take;
+            c.global_take_rec = left.left;
+            c.global_take = null;
+            defer {
+                c.global_take_rec = saved_rec;
+                c.global_take = saved_take;
+            }
+            var res = try c.semaCallFuncSymRec2(func_sym, &args, node);
+            if (c.global_take) |take| {
+                res = try sema_move.restoreGlobal(c, take, res, node);
+                return;
+            }
             if (res.ir.code == .call) {
                 // `@set_index` destructs the old element when it is managed.
                 const params = res.ir.cast(.call).func.sig.params();
@@ -591,7 +608,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 });
             }
 
-            try semaAssignToIndexStmt(c, left, final_right, node);
+            try semaAssignToIndexStmt(c, left, final_right, opts.rhsOpAssignBinExpr, node);
             try sema_local.popLocals(c, var_start, node);
             if (cy.Trace) {
                 try sema_stmt.check_locals(c, var_start, node);

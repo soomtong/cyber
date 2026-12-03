@@ -861,6 +861,31 @@ print(a[..3])   --> abc
 print(a[1..])   --> bcxyz
 ```
 
+### Searching.
+`index` gives the byte index of the first match and `last_index` of the last one, as a `?int` (`none` when there is none). `contains`, `starts_with` and `ends_with` answer with a `bool`. `count(needle)` counts the matches that do not overlap, and `count()` with no argument counts the runes:
+```cy
+s := 'one two two three'
+print(s.index('two'))        --> 4
+print(s.last_index('two'))   --> 8
+print(s.index('four'))       --> none
+print(s.contains('three'))   --> true
+print(s.starts_with('one'))  --> true
+print(s.count('two'))        --> 2
+print('aaaa'.count('aa'))    --> 2
+print('añ🐶'.count())        --> 3
+```
+An empty needle matches before and after each rune, as in Python and Go: `'añ'.count('')` is 3.
+
+A byte index from `index` slices the string, so finding and cutting go together. The line that holds a byte, and its number:
+```cy
+text := 'first\nsecond line\nthird'
+at := text.index('line').?
+start := (text[..at].last_index('\n') ?else -1) + 1
+end := at + (text[at..].index('\n') ?else text.len() - at)
+print(text[start..end])            --> second line
+print(text[..start].count('\n') + 1) --> 2
+```
+
 ### String concatenation.
 Concatenate two strings together with the `+` operator or `str.concat`. 
 ```cy
@@ -1568,6 +1593,59 @@ for map |entry|:
     print('%{entry.key} -> %{entry.value}')
 ```
 
+### Changing a value in place.
+`m[k]` reads a copy of the value (`v := m[k]`). Where the value is changed, `m[k]` is the value inside the map: a method call on it, an assignment to a field of it and a compound assignment change the map. The key must be in the map, otherwise it is `panic: MissingKey`:
+```cy
+type Stock:
+    count int
+
+lists := Map[str, []int]{a={1}}
+lists['a'].append(2)
+print(lists['a'])         --> {1, 2}
+
+stock := Map[str, Stock]{pen={count=3}}
+stock['pen'].count -= 1
+print(stock['pen'].count) --> 2
+
+totals := Map[str, int]{a=1}
+totals['a'] += 10
+print(totals['a'])        --> 11
+```
+
+`get_or_put(key, val)` puts `val` when `key` is not in the map, and returns an exclusive borrow `&&V` of the value inside the map. It counts and groups with one lookup:
+```cy
+counts := Map[str, int]{}
+for 'to be or not to be'.split(' ') |w|:
+    counts.get_or_put(w, 0).* += 1
+print(counts['be'])       --> 2
+
+groups := Map[int, []str]{}
+for {'ox', 'cat', 'dog', 'emu'} |name|:
+    groups.get_or_put(name.len(), {}).append(name)
+print(groups[3])          --> {'cat', 'dog', 'emu'}
+```
+
+The methods that change a map (`m[k] = v`, `set`, `remove`, `try_remove`, `clear`) take it as `&&Map`. So a map can not change while a borrow of its value lives, since the change could move or free the value: 'Expected exclusive access. There is another active borrow to `m`.'
+```cy
+m := Map[str, int]{a=1}
+r := &m['a']
+m['b'] = 2
+print(r.*)
+--> error: Expected exclusive access. There is another active borrow to `m`.
+```
+A function that changes a map takes it as `&&Map`, and a map behind a reference `^Map` changes through `.*`, as an `^Array` does:
+```cy
+fn tally(counts &&Map[str, int], word str):
+    counts.get_or_put(word, 0).* += 1
+
+shared := ^Map[str, int]{}
+shared.*['a'] = 1
+tally(&&shared.*, 'a')
+print(shared['a'])        --> 2
+```
+
+A map is `NoCopy`, so a loop over a list of maps borrows each one, `for maps |&m|:`; `for maps |m|:` is the compile error '`Map[str, int]` can not be copied into `m` (`NoCopy`). Borrow each element instead: write `&m` in the capture.'
+
 `==` compares the entries: two maps are equal when they have the same keys, each mapped to an equal value, in any order. `!=` is its negation. The values compare with their own `==`, so a value type without `==` is a compile error where maps are compared. A `HashMap` looks up the keys of one map in the other with its `EQ` function.
 ```cy
 a := Map[str, int]{a=1, b=2}
@@ -2150,6 +2228,23 @@ fn (&Foo) @set(%name EvalStr, value int):
 f := Foo{}
 f.abc = 123
 --> setting abc 123
+```
+A `@set` that stores the value takes the receiver as `&&Foo`, since it changes the object:
+```cy
+type Bag:
+    data Map[str, int]
+
+fn (&&Bag) @set(%name EvalStr, value int):
+    self.data[name] = value
+
+fn (&Bag) @get(%name EvalStr) -> int:
+    return self.data[name]
+
+b := Bag{data={}}
+b.apples = 3
+b.apples += 2
+print(b.apples)
+--> 5
 ```
 
 ## Tuples.

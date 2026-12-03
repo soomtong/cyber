@@ -565,7 +565,12 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         // `for a |r|` copies each element (`next` of `Array` does). The capture of an `if` or
                         // `while` unwrap would take a `NoCopy` payload, and the error would come from `next`.
                         const elem_t = next.type.cast(.option).child_t;
-                        if (elem_t.info.no_copy) return sema_expr.reportNoCopy(c, elem_t, each_n.?);
+                        if (elem_t.info.no_copy) {
+                            const name = try c.sema.allocTypeName(elem_t);
+                            defer c.alloc.free(name);
+                            const each_name = c.nodeString(each_n.?);
+                            return c.reportErrorFmt("`{}` can not be copied into `{}` (`NoCopy`). Borrow each element instead: write `&{}` in the capture.", &.{v(name), v(each_name), v(each_name)}, each_n.?);
+                        }
                     }
 
                     var closure_data = ClosureData{

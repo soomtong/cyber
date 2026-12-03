@@ -531,6 +531,25 @@ fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, bo
     return res;
 }
 
+fn semaEmptyRecord(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, span_t: *cy.Type, borrow_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
+    const ptr = try c.semaConst(0, borrow_t, node);
+    const init_span = try sema_span(c, span_t, ptr, 0, node);
+    return c.semaCallFuncSym1(func_sym, node, init_span, node);
+}
+
+/// An empty value from `@init_record` (`Map[K, V]{}`), for a global that a method call takes (`sema_move.takeGlobal`).
+pub fn sema_init_record_empty(c: *cy.Chunk, init_pairs: *cy.Sym, node: *ast.Node) !?sema.ExprResult {
+    const func_sym = try sema_call.requireFuncSym(c, init_pairs, node);
+    const sig = func_sym.first.sig;
+    if (sig.params_len != 1) return null;
+    const span_t = sig.params_ptr[0].get_type();
+    const instance = span_t.sym().instance orelse return null;
+    if (instance.getSymTemplate() != c.sema.span_tmpl) return null;
+    const pair_t = instance.params[0].asPtr(*cy.Type);
+    const borrow_t = try sema.getBorrowType(c, pair_t);
+    return try semaEmptyRecord(c, func_sym, span_t, borrow_t, node);
+}
+
 fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema.ExprResult {
     const node: *ast.Node = @ptrCast(init_n);
     const func_sym = try sema_call.requireFuncSym(c, init_pairs, node);
@@ -555,9 +574,7 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
     const val_t = pair_instance.params[1].asPtr(*cy.Type);
     const borrow_t = try sema.getBorrowType(c, pair_t);
     if (init_n.args.len == 0) {
-        const ptr = try c.semaConst(0, borrow_t, node);
-        const init_span = try sema_span(c, span_t, ptr, 0, node);
-        return c.semaCallFuncSym1(func_sym, node, init_span, node);
+        return semaEmptyRecord(c, func_sym, span_t, borrow_t, node);
     } else {
         const pairs = try c.ir.allocArray(*ir.Expr, init_n.args.len);
         const seq_start = c.seq_pending.items.len;

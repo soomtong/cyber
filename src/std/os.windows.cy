@@ -672,7 +672,7 @@ fn getEnvAllWindows() -> ^Map[str, str]:
         if eq_pos < entry.len():
             key := entry[0..eq_pos]
             val := entry[(eq_pos + 1)..]
-            result[key] = val
+            result.*[key] = val
         
         offset = str_end + 1
     

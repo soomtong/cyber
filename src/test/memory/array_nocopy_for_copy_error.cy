@@ -7,7 +7,7 @@ for a |r|:
     pass
 
 --cytest: error
---CompileError: Cannot copy `R`, type implements `NoCopy`.
+--CompileError: `R` can not be copied into `r` (`NoCopy`). Borrow each element instead: write `&r` in the capture.
 --
 --@MainPath():6:8:
 --for a |r|:

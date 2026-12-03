@@ -21,3 +21,21 @@
 `'NAÏVE Café'.lower()`는 `'naïve café'`(전에는 `'naÏve café'`), `'Straße'.upper()`는 `'STRASSE'`처럼 글자 수가 바뀔 수 있고,
 낱말 끝의 `Σ`는 `ς`가 된다(`'ΟΔΟΣ'.lower()`는 `'οδος'`). 터키어 같은 언어별 매핑은 하지 않는다. UTF-8이 아닌 바이트는 그대로
 둔다. 표는 UCD 18.0.0(regex와 같은 판)에서 만든다(`src/tools/gen_unicode_case.cy`). 결정 `docs/decisions/project_unicode_case.md`.
+
+## `m[k]`는 맵 안의 자리, `Map.get_or_put`
+
+버그 수정(F-259): `m[k].append(x)`, `m[k].inc()`처럼 `m[k]`를 바꾸는 메서드가 맵 안의 값을 바꾼다. 전에는 복사본을 바꾸고
+버려 아무 일도 없었다. `m[k].n = 5`(전에는 'CompileError: TODO')와 `m[k] += 1`도 맵 안의 값을 바로 바꾼다. 읽기
+(`v := m[k]`)는 전처럼 복사다. Map · HashMap에 `@index_addr`를 더했다.
+
+`get_or_put(key, val)`: 키가 없으면 `val`을 넣고 맵 안의 값을 `&&V`로 빌려 준다(Python `setdefault`, Rust
+`entry().or_insert()`). `counts.get_or_put(w, 0).* += 1`, `index.get_or_put(word, {}).append(p)`.
+
+깨지는 변경: 맵을 바꾸는 메서드(`m[k] = v`의 `@set_index`, `set`, `remove`, `try_remove`, `clear`)가 수신자를 `&&`로 받는다.
+`r := &m[k]`나 `get_or_put`의 결과가 살아 있는 동안 맵을 바꾸면 'Expected exclusive access. There is another active borrow to
+`m`.'이다. `&Map` 매개변수로 받은 맵은 바꿀 수 없어 `&&Map`으로 받는다. `^Map`은 `^Array`처럼 `.*`로 바꾼다
+(`counts.*[w] = 1`). 객체 안의 맵에 쓰는 `@set`은 `&&T` 수신자로 선언한다.
+
+`for xs |m|:`가 `NoCopy` 원소를 복사하려 하면 오류가 빌림을 안내한다: '`Map[int, int]` can not be copied into `m`
+(`NoCopy`). Borrow each element instead: write `&m` in the capture.'(전에는 'Cannot copy `R`, type implements `NoCopy`.')
+결정 `docs/decisions/project_map_place.md`.

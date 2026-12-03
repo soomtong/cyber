@@ -112,6 +112,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@isUniqueRef",   zErrFunc(isUniqueRef)},
     .{"@unsafeCast",    zErrBuiltinFunc(unsafeCast, null)},
     .{"@scope_ptr_to_borrow", zErrBuiltinFunc(scope_ptr_to_borrow, scope_ptr_to_borrow_eval)},
+    .{"@scope_ptr_to_ex_borrow", zErrBuiltinFunc(scope_ptr_to_ex_borrow, scope_ptr_to_ex_borrow_eval)},
     .{"@bitCast",       zErrBuiltinFunc(bitCast, bitCast_eval)},
     .{"@nop",           zErrConstEvalFunc(nop)},
     .{"@breakpoint",    zErrBuiltinFunc(breakpoint, null)},
@@ -2019,6 +2020,31 @@ fn scope_ptr_to_borrow(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprRes
     const borrow_t = try sema.getBorrowType(c, ptr.type.cast(.pointer).child_t);
 
     out.* = try sema_expr.semaBitcast(c, ptr, borrow_t, ctx.node);
+    out.*.data.value.parent_local = res.data.local.varId;
+}
+
+pub fn scope_ptr_to_ex_borrow_eval(c: *cy.Chunk, cx: *cy.BuiltinContext) !cy.TypeValue {
+    const scope_param = try cte.evalCheck(c, cx.args[0], c.sema.eval_str_t);
+    defer c.heap.release(scope_param.value);
+    const ptrv = try cte.eval_check_template(c, cx.args[1], c.sema.ptr_tmpl);
+    const ex_borrow_t = try sema.get_ex_borrow_type(c, ptrv.type.cast(.pointer).child_t);
+    return cy.TypeValue.init(ex_borrow_t, Value.initPtr(ptrv.value.asPtr(*anyopaque)));
+}
+
+/// `@scope_ptr_to_borrow` for an exclusive borrow: the pointer becomes a `&&T` that borrows from the `scope`
+/// parameter, as `HashMap.get_or_put` returns.
+fn scope_ptr_to_ex_borrow(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void {
+    const scope_param = try cte.evalCheck(c, ctx.args[0], c.sema.eval_str_t);
+    defer c.heap.release(scope_param.value);
+    const param_name = scope_param.value.as_eval_str();
+
+    const res = c.proc().var_cache_entries.get(param_name) orelse {
+        return c.reportErrorFmt("Expected param `{}`.", &.{v(param_name)}, ctx.node);
+    };
+    const ptr = try c.sema_expr_cstr_template(ctx.args[1], c.sema.ptr_tmpl);
+    const ex_borrow_t = try sema.get_ex_borrow_type(c, ptr.type.cast(.pointer).child_t);
+
+    out.* = try sema_expr.semaBitcast(c, ptr, ex_borrow_t, ctx.node);
     out.*.data.value.parent_local = res.data.local.varId;
 }
 

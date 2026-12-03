@@ -16,7 +16,7 @@ print(m == m)
 --cytest: error
 --CompileError: `^Dyn[Shape]` has no `==` operator.
 --
---core:3198:12:
+--core:3219:12:
 --        if self.vals[i] != o.vals[slot]:
 --           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `HashMap[str, ^Dyn[Shape], fn(str) -> int, fn(str, str) -> bool]` here:

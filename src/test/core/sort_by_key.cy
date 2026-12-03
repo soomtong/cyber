@@ -57,9 +57,9 @@ test.eq(5, calls.*)
 
 -- A captured map gives the key.
 weights := ^Map[str, int]{}
-weights['web'] = 3
-weights['db'] = 1
-weights['app'] = 2
+weights.*['web'] = 3
+weights.*['db'] = 1
+weights.*['app'] = 2
 keys := []str{'web', 'db', 'app'}
 keys.sort_by_key(|k| weights[k])
 test.eq_slice([]str{'db', 'app', 'web'}, keys)

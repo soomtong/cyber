@@ -3084,10 +3084,17 @@ fn Map[] :: @init_record(pairs [&]Pair[K, V]) -> Self:
 fn (&Map[]) @index(key K) -> V:
     return self.base.@index(key)
 
-fn (&Map[]) @set_index(key K, val V):
+fn (scope &Map[]) @index_addr(key K) -> scope &V:
+    return self.base.@index_addr(key)
+
+--| Returns the value of `key`, after mapping `key` to `val` when it is not in the map yet.
+fn (scope &&Map[]) get_or_put(key K, val V) -> scope &&V:
+    return self.base.get_or_put(key, val)
+
+fn (&&Map[]) @set_index(key K, val V):
     self.base.set(key, val)
 
-fn (&Map[]) clear():
+fn (&&Map[]) clear():
     self.base.clear()
 
 fn (&Map[]) get(key K) -> ?V:
@@ -3106,16 +3113,16 @@ fn (&Map[]) values() -> []V:
 fn (&Map[]) next(idx &int) -> ?MapEntry[K, V]:
     return self.base.next(idx)
 
-fn (&Map[]) set(key K, val V):
+fn (&&Map[]) set(key K, val V):
     self.base.set(key, val)
 
 fn (&Map[]) size() -> int:
     return self.base.size()
 
-fn (&Map[]) try_remove(key K) -> bool:
+fn (&&Map[]) try_remove(key K) -> bool:
     return self.base.try_remove(key)
 
-fn (&Map[]) remove(key K):
+fn (&&Map[]) remove(key K):
     self.base.remove(key)
 
 fn (&Map[]) contains(key K) -> bool:
@@ -3166,10 +3173,24 @@ fn (&HashMap[]) @index(key K) -> V:
         panic('MissingKey')
     return self.vals[slot]
 
-fn (&HashMap[]) @set_index(key K, val V):
+fn (scope &HashMap[]) @index_addr(key K) -> scope &V:
+    slot := self.find_slot(key)
+    if slot == -1:
+        panic('MissingKey')
+    return @scope_ptr_to_borrow('self', *self.vals[slot])
+
+--| Returns the value of `key`, after mapping `key` to `val` when it is not in the map yet.
+fn (scope &&HashMap[]) get_or_put(key K, val V) -> scope &&V:
+    slot := self.find_slot(key)
+    if slot == -1:
+        self.set(key, val)
+        slot = self.find_slot(key)
+    return @scope_ptr_to_ex_borrow('self', *self.vals[slot])
+
+fn (&&HashMap[]) @set_index(key K, val V):
     self.set(key, val)
 
-fn (&HashMap[]) clear():
+fn (&&HashMap[]) clear():
     for 0..self.cap |i|:
         if self.meta[i] == 1:
             #if type.managed(K):
@@ -3206,7 +3227,7 @@ fn (&HashMap[]) get(key K) -> ?V:
         return none
     return self.vals[slot]
 
-fn (&HashMap[]) grow():
+fn (&&HashMap[]) grow():
     if self.cap == 0:
         self.resize(8)
     else:
@@ -3309,7 +3330,7 @@ fn (&HashMap[]) next(idx &int) -> ?MapEntry[K, V]:
     return none
 
 --| Removes the element with the given key `key`.
-fn (&HashMap[]) try_remove(key K) -> bool:
+fn (&&HashMap[]) try_remove(key K) -> bool:
     slot := self.find_slot(key)
     if slot == -1:
         return false
@@ -3330,12 +3351,12 @@ fn (&HashMap[]) try_remove(key K) -> bool:
     return true
 
 --| Removes the element with the given key `key` or panic.
-fn (&HashMap[]) remove(key K):
+fn (&&HashMap[]) remove(key K):
     if !self.try_remove(key):
         panic('Missing key %{key}')
 
 --| Perform rehashing.
-fn (&HashMap[]) resize(new_cap int):
+fn (&&HashMap[]) resize(new_cap int):
     old_meta := self.meta
     old_keys := self._keys
     old_vals := self.vals
@@ -3375,7 +3396,7 @@ fn (&HashMap[]) resize(new_cap int):
     free(old_vals)
 
 #[inline]
-fn (&HashMap[]) set(key K, val V):
+fn (&&HashMap[]) set(key K, val V):
     if self.nvac == 0:
         self.grow()
 
@@ -3608,6 +3629,9 @@ fn @copyStruct(%T type, src_ptr Code) -> T
 
 #[bind, unsafe]
 fn @scope_ptr_to_borrow(scope_param EvalStr, ptr Ptr[%T]) -> &T
+
+#[bind, unsafe]
+fn @scope_ptr_to_ex_borrow(scope_param EvalStr, ptr Ptr[%T]) -> &&T
 
 #[bind] fn @bitCast(%T type, x %S) -> T
 

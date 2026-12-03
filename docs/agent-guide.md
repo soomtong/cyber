@@ -133,14 +133,15 @@ Python name to Cyber name:
 
 `xs.sort()` is ascending. For any other order give a function: `|a, b| a > b` for descending, `|a, b| a.n > b.n` for a field.
 
-To sort by a value in a Map, the function must reach the Map. A lambda can use an outer variable only when it is declared with `^` (a heap reference) or is a borrow `&T`. Declare the Map with `^` from the start, and use it as a normal Map:
+To sort by a value in a Map, the function must reach the Map. A lambda can use an outer variable only when it is declared with `^` (a heap reference) or is a borrow `&T`. Borrow the Map and use the borrow in the lambda:
 
 ~~~cy
-counts := ^Map[str, int]{}
+counts := Map[str, int]{}
 for {'b', 'a', 'b'} |w|:
-    counts[w] = (counts.get(w) ?else 0) + 1
+    counts.get_or_put(w, 0).* += 1
+c := &counts
 names := counts.keys()
-names.sort(|a, b| counts[a] > counts[b] or (counts[a] == counts[b] and a < b))
+names.sort(|a, b| c[a] > c[b] or (c[a] == c[b] and a < b))
 print(names.join(','))
 ~~~
 

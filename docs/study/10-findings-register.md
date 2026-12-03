@@ -296,6 +296,7 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-256 | `with Ops`의 연산자가 빌림을 거치면 실패(`ra < rb`, `ra + b`, `-ra`, `for xs \|&m\|: m < b`), 선언한 연산자 메서드와 `meta.has_decl`은 됨 | `sema_expr.fieldOpOf`가 `.struct_t`만 보고, 오른쪽은 newtype 값만 받음 | 0.5.6 뒤 리뷰 | 중간 | 2026-12-02 수정. 양쪽 피연산자를 빌림에서 읽음(`derefFieldOpOperand`). 테스트 `types/newtype.cy` |
 | F-257 | `r := n?.name_ref()` 뒤 `n = none`(또는 `n = Node{...}`)이 컴파일되어 `r`이 해제된 문자열을 읽음(0.5.3부터) | `sema_borrow.borrowField2`가 경로 끝의 숨은 지역 `_chain`을 소유자 자리로 보고 `borrow_inline`으로 판정, 대입 검사가 자리 빌림을 허용 | 리뷰 8번 작업 중 발견 | 높음(메모리 안전) | 2026-12-02 수정. 경로 끝 지역이 경유 지역이 아니면 자리를 모르는 빌림. 테스트 `memory/option_chain_borrow_assign_error.cy` |
 | F-258 | linux의 `lc.O_DIRECTORY`가 0x10000(x86_64 값)이라 aarch64 · arm linux에서는 `O_DIRECT`가 되고 `O_DIRECTORY`(0x4000)가 빠진다. `os.open_dir` · `Dir.walk`가 디렉터리 확인 없이 열리고, 일부 파일시스템은 `O_DIRECT`를 거절할 수 있다 | `src/std/libc.cy`의 `O_DIRECTORY`가 `meta.system()`만 보고 `meta.cpu()`를 보지 않음 | `os.Dir.walk` 구현 중 발견(2026-12-03) | 중간(tars-linux 대상) | 미수정. aarch64 linux에서 실행해 확인할 수단이 없다. 고칠 때 `case .linux => if (meta.cpu() == 'aarch64' or meta.cpu() == 'arm') 0x4000 else 0x10000` 꼴과 실기 확인 |
+| F-259 | `m[k].append(x)` · `m[k].inc()`(`&&` 메서드)가 컴파일 · 실행되는데 맵의 값은 그대로(0.5.7까지). `m[k].n = 5`는 'CompileError: TODO' | `Map` · `HashMap`에 `@index_addr`가 없어 `m[k]`가 늘 `@index`의 복사본이었고, 수신자 자리의 임시를 바꾼 뒤 버림 | 역색인 예제 작업 중 발견(2026-12-03) | 높음(조용한 오답) | 2026-12-03 수정. `@index_addr`로 `m[k]`를 자리로, 바꾸는 메서드는 `&&` 수신자, `get_or_put` 추가. 결정 `project_map_place.md`, 테스트 `core/map_place.cy` |
 
 ## 우선순위 한 장 요약
 

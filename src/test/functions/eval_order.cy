@@ -184,8 +184,8 @@ test.eq(ms['a'], 11)
 test.eq(joined(log), 'key-a')
 log = ^ArrayStore[str]{}
 hm := ^Map[str, int]{}
-hm['a'] = 2
-getm(log, hm)[key(log, 'a')] *= 3
+hm.*['a'] = 2
+getm(log, hm).*[key(log, 'a')] *= 3
 test.eq(hm['a'], 6)
 test.eq(joined(log), 'mkey-a')
 -- Nested index, a field of an element, a dereference.

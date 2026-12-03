@@ -647,13 +647,19 @@ test "placePath" {
 /// the empty value.
 pub fn takeGlobal(c: *cy.Chunk, place: sema.ExprResult, node: *ast.Node) !?sema.ExprResult {
     const var_t = place.type;
-    const init_seq = (try c.accessResolvedSym(var_t, "@init_sequence", node)) orelse return null;
-    if (init_seq.type != .func) return null;
+    // The global gets an empty value while the call has it: `{}` of a list (`@init_sequence`) or a map (`@init_record`).
+    const init_seq = try c.accessResolvedSym(var_t, "@init_sequence", node);
+    const init_rec = if (init_seq == null) try c.accessResolvedSym(var_t, "@init_record", node) else null;
+    const init_sym = init_seq orelse init_rec orelse return null;
+    if (init_sym.type != .func) return null;
     // The address is taken once, so the place is evaluated once.
     const ptr_t = try sema.getPtrType(c, var_t);
     const addr = try sema_expr.semaAddressOf(c, place, ptr_t, node);
     const ptr = try sema_local.declareHiddenLocal(c, "_place", ptr_t, addr, node);
-    const empty = try sema_init.sema_init_seq2(c, init_seq, &.{}, node);
+    const empty = if (init_seq) |seq|
+        try sema_init.sema_init_seq2(c, seq, &.{}, node)
+    else
+        (try sema_init.sema_init_record_empty(c, init_rec.?, node)) orelse return null;
     const taken = try sema_local.declareHiddenLocal(c, "_global", var_t, empty, node);
     c.global_take = .{ .ptr = ptr.id, .local = taken.id, .type = var_t, .rec = node };
     return try sema_expr.semaLocal(c, taken.id, node);

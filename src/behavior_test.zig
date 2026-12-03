@@ -900,6 +900,9 @@ fn test_core(run: *Runner) void {
     run.case("core/object_to_string.cy");
     run.case("core/logic_ops.cy");
     run.case("core/map_index_panic.cy");
+    run.case("core/map_place.cy");
+    run.case("core/map_place_borrow_error.cy");
+    run.case("core/map_get_or_put_borrow_error.cy");
     run.case("core/Map.cy");
     run.case("core/map_object_key.cy");
     run.case("core/map_eq.cy");

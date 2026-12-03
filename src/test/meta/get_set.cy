@@ -7,7 +7,7 @@ type Foo:
 fn (&Foo) @get(%name EvalStr) -> int:
     return self.data[name]
 
-fn (&Foo) @set(%name EvalStr, value int):
+fn (&&Foo) @set(%name EvalStr, value int):
     self.data[name] = value
 
 f := Foo{a=123, data={}}

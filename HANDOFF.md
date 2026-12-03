@@ -31,8 +31,12 @@
 - [ ] 예제: karan Classic Algorithms 네 개는 끝(2026-11-29). Data Structures의 역색인(`examples/inverted_index.cy`)은 끝(2026-12-03,
   유니코드 `lower` · `upper`, `Dir.walk`, `m[k]` 자리 · `get_or_put`, `str.count(needle)`을 끌어냄). Graph 넷(`connected` · `shortest_path` · `spanning_tree` · `euler_path`)도 끝
   (2026-12-03, core `Heap[T]`와 trait 제약 오류 문구를 끌어냄). 다음 범주는 사용자에게 묻는다.
-- [ ] 매뉴얼 보강: 지난 예제(`examples/README.md`의 Numbers · Classic Algorithms 서른셋)에서 쓴 규칙 · 패턴 · 이디엄을 `docs/docs.md`의
-  해당 절에 예와 함께 채운다(사용자, 2026-12-03). 새 예제는 위 규칙대로 그때그때.
+- [x] 매뉴얼 보강: 지난 예제 서른셋의 규칙 · 패턴 · 이디엄을 `docs/docs.md`에 채움(2026-12-03, unreleased.md "매뉴얼 보강").
+  새 예제는 위 규칙대로 그때그때. 하다 드러난 마찰은 아래 "결정 대기: 매뉴얼에서 드러난 마찰".
+- 결정 대기: 매뉴얼에서 드러난 마찰. `?int` 함수의 `return int.parse(t) !else none`과 `var y ?int = ... !else none`이 'Expected
+  `?T` to infer `none` value, found `Int`.', 람다의 `if (c) x else none`도 `?T`를 추론 못 함(`return if (c) 'a' else none`은
+  됨). `[N]T`에 `contains` · `join`이 없어 `[..]`를 거침. enum의 모든 case를 도는 방법이 없음. `-0.0` 출력 우회. 예제
+  `parallel_jobs` · `background_job`이 숨은 `os.now()` · `os.sleep(ns)`를 씀(`time` 모듈로 바꿀 것).
 - `G.get_or_put(...)`의 인자 검사(`sema_move.mayRunScript`)는 템플릿 타입 메서드가 사용자 hash · `==`를 부르는 길을 보지
   않는다(사용자 결정 2026-12-03, 한계로 둠, `project_map_place.md` 9번).
 - `Dir.walk`·맵 남은 것: F-258(aarch64 linux `O_DIRECTORY`), walk의 정렬 · 깊이 제한 · `skip_dir` 없음, Windows 미실행

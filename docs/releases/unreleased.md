@@ -99,3 +99,14 @@ Python `heapq` · Kruskal과 같다. 입력이 비면 'No links.' · 'No edges.'
 비공개(`-`)다. 매뉴얼에는 "Heaps." 절과 슬라이스를 스택(`pop()`) · 큐(앞에서 걷는 인덱스)로 쓰는 깊이 우선 · 너비 우선 탐색
 예를 더했고, 목차에서 빠졌던 절(Searching, Case conversion, Changing a value in place, Reading input,
 Running programs, Files and directories, Paths)을 넣었다.
+
+## 매뉴얼 보강: 지난 예제의 이디엄
+
+`examples/README.md`의 Numbers · Classic Algorithms 서른셋에서 쓴 규칙 · 패턴 · 이디엄을 `docs/docs.md`의 해당 절에 예와 함께
+채웠다. 나머지의 부호와 올림 · 반올림 나눗셈, 비트 읽기, `int.parse`의 `!else |err|` 분기, NaN을 막는 범위 검사, 센트로 세는
+돈, 새 "Splitting and trimming." 절, `[]T(n, v)` · `last` · `contains` · `+= xs[i..]`, `[N]T[..]`, 부분 슬라이스 정렬, 값을
+만드는 타입 네임스페이스 함수, enum 메서드 · 문자열에서 읽기 · case 목록, choice의 `switch self.*`, 값이 여럿인 `switch` 식,
+함수 템플릿의 타입 인자와 람다, 문자열 템플릿 안 `if` 식과 `?else` 우선순위, `check(t) and all_ok`, `os.args` · `eprint` ·
+`os.exit` · `!?T`, 파싱 함수를 받는 제네릭 `ask` · 빈 줄에서 멈춤 · `\r` `\e[K` `\a`, 새 "Math." 절, `int`를 넘는 수의 limb
+계산, `unwrap_error()`, `[]byte`로 모은 문자열, 다음 시각까지의 `Duration`과 `subsec_nanos`, 프로세스 여럿을 한꺼번에 띄우고
+기다리기, PEG 캡처 트리를 재귀로 계산하기.

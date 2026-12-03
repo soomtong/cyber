@@ -407,6 +407,14 @@ print(i / 2.0)    --> 3.5
 ```
 The result does not convert back to an integer. `i += f` and `var n int = i * f` report 'Expected type `int`, got `float`.' Write `int(i * f)`. The bitwise operators take integers only, so `i && f` is an error. An operand that is not a number is an error on either side: `f + 'abc'` reports 'Expected `float`, found `str`.'
 
+Integer division rounds toward zero, and the remainder `%` takes the sign of the left side, as in C, Go and Rust. A remainder in `0..m` for any sign adds `m` once more. Division that rounds up, or to the nearest, adds to the left side first:
+```cy
+print(-7 % 3)                 --> -1
+print(((-7 % 3) + 3) % 3)     --> 2
+print((10 + 3 - 1) / 3)       --> 4    (10 / 3 rounded up)
+print((1250 * 7 + 50) / 100)  --> 88   (87.5 rounded to the nearest)
+```
+
 ### Comparison operators.
 The following comparison operators are supported and evaluate to a [Boolean](#booleans) value.
 
@@ -505,6 +513,16 @@ a << b
 
 When the place of a `~` expression expects a wider integer type, the operand is converted to that type before its bits are flipped: `var z r32 = ~r16(5)` is `0xfffffffa`. Assign the result to a variable first to flip the bits in the width of the operand: `n := ~r16(5)` is `0xfffa`. A `float` target converts the result: `float(~5)` is `-6.0`.
 
+A shift and `&& 1` read one bit, and shifting until nothing is left counts the bits a number needs:
+```cy
+n := 37                        -- 0b100101
+print((n >> 2) && 1)           --> 1
+len := 0
+while (n >> len) > 0:
+    len += 1
+print(len)                     --> 6
+```
+
 ### Operator overloading.
 See [Custom types -> Operator methods](#operator-methods).
 
@@ -523,6 +541,7 @@ See [Custom types -> Operator methods](#operator-methods).
   * [Escape sequences.](#escape-sequences)
   * [String indexing.](#string-indexing)
   * [Searching.](#searching)
+  * [Splitting and trimming.](#splitting-and-trimming)
   * [String concatenation.](#string-concatenation)
   * [Case conversion.](#case-conversion)
   * [String interpolation.](#string-interpolation)
@@ -647,6 +666,17 @@ print(int.parse('1011', .bin)!)     --> 11
 print(int.parse('-ff', .hex)!)      --> -255
 print(int.parse('0b11', .bin) !else -1)  --> -1
 ```
+`!else |err|:` tells the two errors apart, to say what is wrong with the input:
+```cy
+fn parse_bin(digits str) -> ?int:
+    n := int.parse(digits, .bin) !else |err|:
+        if err == error.Overflow:
+            eprint('`%{digits}` is outside the range of a 64-bit int.')
+        else:
+            eprint('`%{digits}` is not a binary number.')
+        return none
+    return n
+```
 
 Integer types can perform [arithmetic](#arithmetic-operators), [bitwise](#bitwise-operators), and [comparison](#comparison-operators) operations.
 
@@ -671,6 +701,29 @@ fn fib(n int) -> ?int:
 print(int.max.wrapping_add(1) == int.min)  --> true
 ```
 The raw integer types (`byte`, `r16`, `r32`, `r64`) hold bits for masks and memory: their arithmetic wraps at their width. Shifts and bitwise operators never overflow.
+
+A number larger than `int` can be kept in a slice of limbs, each a part of its digits. With limbs of 9 decimal digits a product of a limb and a small factor still fits in an `int`, and `fmt` pads each limb but the first to its 9 digits:
+```cy
+const LimbBase = 1_000_000_000
+
+-- n! exactly, in limbs of 9 decimal digits, the lowest first.
+fn factorial(n int) -> str:
+    var limbs []int = {1}
+    for 2..=n |k|:
+        carry := 0
+        for 0..limbs.len() |i|:
+            x := limbs[i] * k + carry
+            limbs[i], carry = x % LimbBase, x / LimbBase
+        while carry > 0:
+            limbs += carry % LimbBase
+            carry /= LimbBase
+    var out str = str(limbs.last())
+    for limbs.len() - 1..>0 |j|:
+        out += limbs[j - 1].fmt(.dec, {pad='0', width=9})
+    return out
+
+print(factorial(25))   --> 15511210043330985984000000
+```
 
 One raw type converts to another by its call: a wider type zero-extends (`r64(byte(200))`), and a narrower one keeps the value when it fits and panics with 'Lossy conversion to `byte`.' when it does not (`byte(r32(0x100))`).
 
@@ -720,6 +773,27 @@ print(3)                --> 3
 `json.stringify` and `toon.encode` follow their own formats and write `3.0` as `3`.
 
 Float types can perform [arithmetic](#arithmetic-operators) and [comparison](#comparison-operators) operations.
+
+A comparison with NaN is `false`, so a check written as the range that a value must be in, negated as a whole, also turns NaN away. `x <= 0 or x > max` would let it through:
+```cy
+x := float.parse(text.trim()) !else return none
+if !(x > 0 and x <= max):
+    return none
+```
+
+Money is counted in whole cents, so that sums are exact. Round once where a price comes in, and divide by 100 only to print it:
+```cy
+use math
+
+fn cents(x float) -> int:
+    return int(math.round(x * 100))
+
+fn money(c int) -> str:
+    return (float(c) / 100.0).fmt({places=2, sep=','})
+
+print(money(cents(0.1) + cents(0.2)))   --> 0.30
+print(money(189621))                    --> 1,896.21
+```
 
 ## Strings.
 The `str` type represents a sequence of UTF-8 code points. Each code point is stored internally as 1-4 bytes.
@@ -813,6 +887,17 @@ text := str.from_utf8(data) !else ''
 if str.is_utf8(data.span()):
     print('valid')
 ```
+A string built from chosen bytes collects them in a `[]byte` and makes the string once at the end:
+```cy
+fn digits_of(text str) -> str:
+    var digits []byte = {}
+    for text |c|:
+        if str.is_ascii_digit(c):
+            digits += c
+    return str(digits)
+
+print(digits_of('4111 1111-1111 1111'))   --> 4111111111111111
+```
 
 ### String indexing.
 The index operator returns the `byte` from a given index:
@@ -888,6 +973,24 @@ start := (text[..at].last_index('\n') ?else -1) + 1
 end := at + (text[at..].index('\n') ?else text.len() - at)
 print(text[start..end])            --> second line
 print(text[..start].count('\n') + 1) --> 2
+```
+
+### Splitting and trimming.
+`split(sep)` cuts a string at each `sep` into a slice, `trim()` takes the white space off both ends, and `trim_left(chars)` and `trim_right(chars)` take off the given runes. Together they read the fields of a line of input:
+```cy
+parts := '7:30:05'.split(':')
+print(parts)                  --> {'7', '30', '05'}
+print(parts.len())            --> 3
+print('  19.99 \n'.trim())    --> 19.99
+print('2.50'.trim_right('0')) --> 2.5
+```
+A `for` over a string goes through its bytes. `str.is_ascii_digit(c)` and the other byte tests check each one:
+```cy
+fn all_digits(s str) -> bool:
+    for s |c|:
+        if !str.is_ascii_digit(c):
+            return false
+    return s.len() > 0
 ```
 
 ### String concatenation.
@@ -1312,6 +1415,30 @@ The first element of the slice starts at index 0.
 print(arr[0])    --> 1
 ```
 
+`[]T(n, v)` makes a slice of `n` copies of `v`. `last()` is the last element, `contains(x)` tells whether an element equals `x`, and `+=` appends an element or a whole slice:
+```cy
+flags := []bool(4, false)
+print(flags)                    --> {false, false, false, false}
+
+var steps []int = {7}
+while steps.last() != 1:
+    next := digit_square_sum(steps.last())
+    if steps.contains(next):
+        break                   -- a cycle
+    steps += next
+print(steps)                    --> {7, 49, 97, 130, 10, 1}
+
+var merged []int = {1, 2}
+merged += []int{5, 6, 7}[1..]
+print(merged)                   --> {1, 2, 6, 7}
+```
+A vector `[N]T` has no `contains` or `join` of its own: `[..]` gives a slice of it that has them:
+```cy
+const Functions = [_]str{'sin', 'cos', 'ln'}
+print(Functions[..].contains('cos'))   --> true
+print(Functions[..].join(', '))        --> sin, cos, ln
+```
+
 ### Sub-slices.
 Slices can be sliced into smaller sub-slices. Sub-slices share the same underlying element buffer as the original slice which enables read/write access to the same elements:
 ```cy
@@ -1341,6 +1468,13 @@ print('%{arr[0]} %{slice[0]')   --> 100 100
 slice += 4
 slice[0] = 101
 print('%{arr[0]} %{slice[0]')   --> 100 101
+```
+
+A method that changes elements in place changes them in the slice it was cut from. Sorting a part sorts that part of the original:
+```cy
+var xs []int = {9, 5, 7, 1, 3}
+xs[1..4].sort()
+print(xs)          --> {9, 1, 5, 7, 3}
 ```
 
 ### Slice operations.
@@ -2497,6 +2631,18 @@ print(n.value)             --> 123
 print(Node.DefaultValue)   --> 100
 ```
 
+A function in the namespace that returns `Self` makes a value with a name that says how, next to `@init`:
+```cy
+type Steps:
+    comparisons int
+    swaps       int
+
+fn Steps :: none() -> Steps:
+    return {comparisons=0, swaps=0}
+
+s := Steps.none()
+```
+
 ## Type aliases.
 A type alias refers to a different type.
 Once declared, the alias and the target type can be used interchangeably:
@@ -2536,6 +2682,39 @@ print(fruit == Fruit.orange)   --> true
 ```
 
 An optional target infers from its payload type, so a function that returns `?Fruit` can `return .orange`.
+
+An enum takes methods like a struct. The receiver can be the value itself, and a `switch` expression gives one result for each case:
+```cy
+type Base enum:
+    case bin
+    case dec
+    case hex
+
+fn (Base) name() -> str:
+    return switch self:
+        case .bin => 'binary'
+        case .dec => 'decimal'
+        case .hex => 'hexadecimal'
+
+print(Base.hex.name())   --> hexadecimal
+```
+Reading a case from text is a function that returns an option. A `case` takes several values:
+```cy
+fn parse_base(text str) -> ?Base:
+    switch text.trim().lower():
+        case 'bin', 'binary': return .bin
+        case 'dec', 'decimal': return .dec
+        case 'hex': return .hex
+        else: return none
+
+print(parse_base(' Binary ').?.name())   --> binary
+print(parse_base('oct'))                 --> none
+```
+A list of cases names the type on the first one only:
+```cy
+for {Base.bin, .hex} |b|:
+    print(b.name())
+```
 
 ### Enum `switch`.
 `switch case` can match enum cases:
@@ -2620,6 +2799,32 @@ switch 1:
     else:
         pass
 --> error: Only a case of a choice can capture a payload.
+```
+
+A method of a choice reads its payload with `switch self.*`:
+```cy
+type Approach enum:
+    case value float
+    case infinite int
+    case undefined
+
+fn (&Approach) number() -> ?float:
+    switch self.*:
+        case .value |v|: return v
+        else: return none
+
+print(Approach.value(2.5).number())     --> 2.5
+print(Approach.undefined.number())      --> none
+```
+A `switch` expression also matches several values in one case, and a case can leave the function from a block:
+```cy
+fn sign(text str) -> ?float:
+    s := switch text:
+        case '', '+' => 1.0
+        case '-' => -1.0
+        else => float.parse(text) !else:
+            return none
+    return s
 ```
 
 ### Compare choices.
@@ -2915,6 +3120,19 @@ Unlike the `if` statement, the `if` expression can not contain `else` conditions
 x := 123
 b := if (x) 1 else 0
 ```
+It fits where a statement does not, such as inside a string template:
+```cy
+n := 3
+print('%{n} %{if (n == 1) 'coin' else 'coins'}')   --> 3 coins
+
+fn count(n int, word str) -> str:
+    return if (n == 1) '1 %{word}' else '%{n} %{word}s'
+```
+`?else` binds tighter than the `else` of an `if` expression, so it goes with one branch. For the whole `if`, put it in parentheses:
+```cy
+n := (if (args.len() > 0) parse_n(args[0]) else ask()) ?else os.exit(1)
+k := if (args.len() == 1) parse_n(args[0]) ?else os.exit(1) else 10
+```
 
 ### `and` expression.
 `and` evaluates to `true` if both operands are `true`. Otherwise, it evaluates to `false`. If the left operand is `false`, the evaluation of the right operand is skipped:
@@ -2927,6 +3145,15 @@ false and false  --> false
 a := 10
 if a > 5 and a < 15:
     print('a is between 5 and 15')
+```
+
+Because the right side is skipped, a loop that checks every input and remembers a failure puts the check first. `all_ok and check(t)` would stop checking after the first failure:
+```cy
+all_ok := true
+for args |t|:
+    all_ok = check(t) and all_ok
+if !all_ok:
+    os.exit(1)
 ```
 
 ### `or` expression.
@@ -3575,6 +3802,18 @@ print(add(float, 1, 2)) --> 3.0
 ```
 
 Note that invoking the function again with the same template parameter(s) uses the same generated function. The generated function is always memoized from the template parameters.
+
+A function value parameter goes with the type parameter, so a lambda is checked against the type argument:
+```cy
+fn power[T Any](base T, exp int, mul Func[fn(T, T) -> T]) -> T:
+    res := base
+    for 1..exp:
+        res = mul(res, base)
+    return res
+
+print(power[int](3, 4, |x, y| x * y % 50))   --> 31
+print(power[str]('ab', 3, |x, y| x + y))     --> ababab
+```
 
 ### Infer parameter.
 When a template parameter is declared in a type specifier, it's inferred from the call  argument's type:
@@ -4607,6 +4846,11 @@ A function that can fail but has no payload would return `!void`:
 fn validate(name str) -> !void:
     if name.len() > 64:
         return error.NameTooLong
+```
+
+`unwrap_error()` returns the error of a result and panics when it holds a payload. It is for a test, or for a place that knows the call failed:
+```cy
+print(os.cmd({'false'}).run().unwrap_error())   --> error.ExitStatus
 ```
 
 A closed result converts implicitly to a result with a larger set or to the open `!T` of the same payload type: `FsError!str` to `LoadError!str` or `!str`. An open `!T` does not convert to `E!T`, and neither does an `error` or a set with a name that is not in `E`. `return err` in a function that returns `E!T` needs `err` to be of `E` or of a set inside it.
@@ -5856,6 +6100,7 @@ fn (&Box[]) dup() -> T:
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
   * [Paths.](#paths)
+  * [Math.](#math)
   * [Dates and times.](#dates-and-times)
   * [Random numbers.](#random-numbers)
 * [Importing.](#importing)
@@ -5907,6 +6152,29 @@ fn main() -> !void:
 --> panic: Unwrapped error `error.NotFound`.
 ```
 
+A program that takes arguments reads them with `os.args()`, whose first element is the script. `eprint` writes to stderr, and `os.exit(code)` ends the program. `os.exit` returns `never`, so it can be the default of `?else` and `!else`:
+```cy
+use os
+
+fn main() -> !void:
+    args := os.args()[1..]
+    if args.len() != 2:
+        eprint('Give the cost and the place, such as `19.99 US-CA`.')
+        os.exit(1)
+    cost := parse_cost(args[0]) ?else os.exit(1)
+    print(cost)
+```
+A function that can fail to read its input and can also find no answer returns `!?T`. The caller unwraps the error with `!` and the option with `?else`:
+```cy
+fn ask_count() -> !?int:
+    line := os.input('How many? ')! ?else return none
+    n := int.parse(line.trim()) !else return none
+    return n
+
+fn main() -> !void:
+    n := ask_count()! ?else os.exit(1)
+```
+
 ## Builtin modules.
 Builtin and std modules come with Cyber. See the [API docs](api.html).
 
@@ -5934,6 +6202,37 @@ else |err|:
 `os.read_password(prompt)` reads a line without showing what is typed when stdin is a terminal. The terminal is set back when the line is read, and also when Ctrl-C ends the program. From a pipe it reads a line as `input` does, without the prompt. `os.stdin().is_terminal()` tells a terminal from a pipe or a file, and `os.stdout().is_terminal()` whether the output is shown or goes on to another program.
 
 Stdin is one stream for the whole process. Every read of it goes through one buffer, so `read_line`, `input`, `stdin_lines`, `read_stdin` and the `File` methods of `os.stdin()` (`read`, `read_line`, `read_all`) can be used one after another without losing input. `close()` of `os.stdin()`, `os.stdout()` or `os.stderr()` leaves the stream open. While a script waits for input on Linux or macOS, the host can stop it (`cl_vm_interrupt`). A line can be as long as memory allows. For a file other than stdin, `File.read_line()` reads one byte at a time so that it consumes nothing past the line. To read many lines of a file, use `io.Scanner(&file).next_line()`.
+
+At a terminal, a prompt can ask again after a wrong answer. From a pipe there is no one to ask, so a wrong first line ends it. A parse function as a parameter makes one `ask` for every type:
+```cy
+fn ask(prompt str, parse Func[fn(str) -> ?%T]) -> !?T:
+    while os.input(prompt)! |line|:
+        if parse(line) |v|:
+            return v
+        if !os.stdin().is_terminal():
+            return none
+    return none
+
+fn parse_count(text str) -> ?int:
+    n := int.parse(text.trim()) !else return none
+    return if (n > 0) n else none
+
+n := ask('How many? ', parse_count)! ?else os.exit(1)
+word := ask('Word: ', |line| parse_word(line, 2))! ?else 'none'
+```
+A loop over prompts that ends at a blank line:
+```cy
+while os.input('Card number: ')! |line|:
+    if line.trim().len() == 0:
+        break
+    all_ok = check(line) and all_ok
+```
+`os.stdout().write_all(s)` writes without a line break. At a terminal, `\r` goes back to the start of the line and `\e[K` clears the rest of it, so a countdown rewrites one line. `\a` rings the bell:
+```cy
+out := os.stdout()
+if out.is_terminal():
+    out.write_all('\rRings in %{left.format()}\e[K')!
+```
 
 ### Running programs.
 `os.cmd` makes a command: a program and its arguments. A `Cmd` is a value. Its methods return a new command, and nothing starts until `run`, `read` or `run_status` is called:
@@ -6005,6 +6304,18 @@ code := p.wait_code()!
 | `pid() -> int` | the process id of the last program. |
 
 stderr is that of this process, and without `stdin` or `stdin_file` the first program reads an empty input. The time limit counts from `start`: once it passes, `read_line` and `wait` return `error.TimedOut`. A command whose stdout goes to a file can not be started this way (`error.InvalidArgument`). A `Process` is not copied. When it goes away before the command ended, its programs are stopped, also when the eval ends with a panic or an interrupt. A thread that keeps running after the host asked the VM to stop, such as a `@deinit` that runs to its end, gets `error.Interrupted` from a command whose programs were stopped. `lines()` gives the lines for a `for` loop, whose `else |err|:` block handles an error such as `error.TimedOut`.
+
+Commands started one after another run at the same time. An `Array[os.Process]` keeps them, and a loop over it waits for each:
+```cy
+procs := Array[os.Process]{}
+for []str{'a.txt', 'b.txt', 'c.txt'} |f|:
+    procs.append(os.cmd({'gzip', '-k', f}).start()!)
+failed := 0
+for procs |&p|:
+    if p.wait_code()! != 0:
+        failed += 1
+print('%{failed} of %{procs.len()} failed')
+```
 
 `detach() -> CmdError!int` starts the command and returns without waiting, for a program that keeps running on its own such as a server. It returns the process id of the last program. stdin is empty unless `stdin` or `stdin_file` gives one, and stdout and stderr are dropped unless they go to a file. The programs are not stopped when the eval or the VM ends, nor by `cl_vm_interrupt`. On POSIX they are in a process group of their own, so a Ctrl-C at the terminal does not reach them. A time limit with `detach` is `error.InvalidArgument`.
 ```cy
@@ -6304,6 +6615,26 @@ csv := peg.compile("""
 """)!
 print(csv.match('a,"b,c",d').?[0])        --> a;"b,c";d
 ```
+The tree of named captures is evaluated by a function that calls itself on `kids` and looks at `name`. The match itself is the root, without a name, and its first kid is the capture of the first rule:
+```cy
+sum := peg.compile("""
+    sum  <- {:sum: term ('+' term)* :}
+    term <- {:num: %d+ :} / '(' sum ')'
+""")!
+
+fn value(c &peg.Capture) -> int:
+    switch c.name:
+        case 'num': return int.parse(c.text) !else 0
+        case 'sum':
+            total := 0
+            for c.kids |&k|:
+                total += value(k)
+            return total
+        else: return 0
+
+m := sum.parse('1+(20+300)+4')!
+print(value(&m.kids[0]))   --> 325
+```
 When `parse` fails it returns `error.NoMatch`. Pass a `peg.Diag` to see the farthest place that the match reached and what the grammar could have matched there:
 ```cy
 var diag peg.Diag = {}
@@ -6355,6 +6686,35 @@ path.is_absolute('/usr/bin')           --> true
 - `ext` is the end of the last part from its last `.`, with the `.`. A name that only starts with a `.` (`'.bashrc'`) has no extension. `stem` is the last part without `ext`.
 
 `os.baseName` and `os.dirname` were removed. Use `path.base` and `path.dir`.
+
+### Math.
+The `math` module has the functions of C's `math.h` for `float` (`sqrt`, `sin`, `cos`, `atan2`, `exp`, `ln`, `log10`, `round`, `floor`, `ceil`, `abs`, `hypot` and more), the constants `pi`, `e`, `inf` and `nan`, and tests for the values that are not numbers:
+```cy
+use math
+
+print(math.hypot(3, 4))                     --> 5.0
+print(math.rad_to_deg(math.atan2(1, 1)))    --> 45.0
+print(math.sin(math.pi / 2))                --> 1.0
+print(math.is_nan(math.nan))                --> true
+print(math.is_finite(1.0 / 0.0))            --> false
+```
+`math.inf` starts a search for the least value, and `math.nan` is a default that the checks after it turn away:
+```cy
+best := math.inf
+for points |p|:
+    best = math.min(best, dist(p))
+
+x := float.parse(text) !else math.nan
+if !math.is_finite(x):
+    eprint('`%{text}` is not a number.')
+```
+The haversine distance between two points on a sphere, and the compass point of a bearing:
+```cy
+h := math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+km := 2 * EarthRadiusKm * math.asin(math.sqrt(h))
+deg := math.rad_to_deg(math.atan2(y, x))
+print(Compass[int(math.round(deg / 45)) % 8])
+```
 
 ### Dates and times.
 The `time` module has four types. A `Time` is an instant, a `DateTime` is an instant seen at a UTC offset or in a time zone, a `Date` is a calendar day and a `Duration` is a length of time. An offset is an `int`: the minutes east of UTC, so `+09:00` is `540` and `-03:30` is `-210`:
@@ -6503,6 +6863,25 @@ A value in a zone keeps the zone (`dt.zone()` returns it, or `none`). `add_days`
 noon := ny.datetime(2026, 3, 7, 12, 0, 0)!       -- the day before the clock is set forward
 print(noon.add_days(1)!.format())                --> 2026-03-08T12:00:00-04:00
 print((noon + time.hours(24)).format())          --> 2026-03-08T13:00:00-04:00
+```
+The wait until the next time a clock shows a time of day takes today's date in the zone, and the day after when that time has passed:
+```cy
+fn until(now time.Time, hour int, minute int, zone time.Zone) -> !time.Duration:
+    local := now.to_zone(zone)
+    at := local.date().at(hour, minute, 0, zone)!
+    if at <= local:
+        at = local.date().add_days(1)!.at(hour, minute, 0, zone)!
+    return at - local
+
+now := time.unix(1_700_000_000)!                        -- 2023-11-14T22:13:20Z
+print(until(now, 7, 30, time.zone('UTC')!)!.format())    --> 9h16m40s
+```
+`d.secs()` rounds toward zero. To count the seconds that are left, round up with `d.subsec_nanos()`, the nanoseconds below the whole seconds:
+```cy
+d := time.millis(1500)
+left := d.secs() + (if (d.subsec_nanos() > 0) 1 else 0)
+print(left)              --> 2
+print(d.is_negative())   --> false
 ```
 The database is the zoneinfo directory of the system: the one in `TZDIR`, or `/usr/share/zoneinfo` and the like. `time.zone` returns `error.NotFound` for a name that is not there. Windows and wasm have no such directory, so only `time.zone('UTC')` is found there. A zone can also be made from data: `time.zone_from_tzif(name, bytes)` takes the bytes of a TZif file (the format of the files in that directory), and `time.zone_from_posix('EST5EDT,M3.2.0,M11.1.0')` or `time.zone_from_posix('KST-9')` takes a POSIX `TZ` rule. `time.local()` returns the zone of the system: what the `TZ` environment variable says, or else `/etc/localtime`. It returns `error.NotFound` when the system does not say (Windows, wasm), or says something that can not be read.
 

@@ -241,6 +241,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     defer sema_move.seqPop(c, seq_start);
 
     const params = template.sig.params();
+    var place_rec = false;
     for (0..nargs) |i| {
         var arg: Argument = undefined;
         if (i < pre_args.len) {
@@ -267,6 +268,10 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
             } else {
                 try sema_move.seqPushTakeArg(c, &args[arg_idx], arg.node);
             }
+            if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and try sema_move.isPlaceThroughCall(c, args[0])) {
+                try sema_move.seqPushPlaceKeys(c, args[0], arg.node);
+                place_rec = true;
+            }
             arg_idx += 1;
         } else if (final_arg.resolve_t == .template) {
             const name = template.func_params[i].name_type.as_name();
@@ -275,6 +280,11 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     }
 
     try borrows.check(c, arg_idx);
+    // The place of the receiver is found after the arguments (`sema_move.seqPushPlaceKeys`).
+    if (place_rec) try sema_move.seqFlush(c);
+    if (pre_args.len > 0 and pre_args[0].type == .receiver and arg_idx > 1) {
+        try sema_move.checkGlobalTakeResArgs(c, args[0], args[1..arg_idx], borrows.nodes[0..arg_idx]);
+    }
 
     if (tookReceiver(c, pre_args) and arg_idx > 0) {
         try sema_move.finishGlobalTake(c, args[1..arg_idx], borrows.nodes[1..arg_idx]);
@@ -581,6 +591,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
     var scope_arg_idx: ?u32 = null;
 
     var arg_idx: u32 = 0;
+    var place_rec = false;
 
     // An argument is evaluated before a statement that a later argument adds (`sema_move.seqFlush`).
     const seq_start = c.seq_pending.items.len;
@@ -631,10 +642,19 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
         } else {
             try sema_move.seqPushTakeArg(c, &args[arg_idx], arg.node);
         }
+        if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and try sema_move.isPlaceThroughCall(c, args[0])) {
+            try sema_move.seqPushPlaceKeys(c, args[0], arg.node);
+            place_rec = true;
+        }
         arg_idx += 1;
     }
 
     try borrows.check(c, arg_idx);
+    // The place of the receiver is found after the arguments (`sema_move.seqPushPlaceKeys`).
+    if (place_rec) try sema_move.seqFlush(c);
+    if (pre_args.len > 0 and pre_args[0].type == .receiver and arg_idx > 1) {
+        try sema_move.checkGlobalTakeResArgs(c, args[0], args[1..arg_idx], borrows.nodes[0..arg_idx]);
+    }
     if (scope_arg_idx) |idx| try borrows.lendScopeArg(c, idx, arg_idx);
 
     if (tookReceiver(c, pre_args) and arg_idx > 0) {

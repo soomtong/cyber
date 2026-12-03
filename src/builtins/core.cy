@@ -2955,7 +2955,7 @@ type Table:
 --| give the element type a `<` that compares the other way. Elements that are equal come out in no set order.
 type Heap[T Any]:
     with NoCopy
-    items Array[T]
+    -items Array[T]
 
 fn Heap[] :: @init_sequence(init [&]T) -> Self:
     #if !type.is_copyable(T):
@@ -3016,7 +3016,7 @@ fn (&&Heap[]) clear():
     self.items.clear()
 
 -- Moves the element at `i` down below its smaller child while that child is less.
-fn (&&Heap[]) sift_down(i int):
+-fn (&&Heap[]) sift_down(i int):
     n := self.items.len()
     at := i
     while true:
@@ -3031,7 +3031,7 @@ fn (&&Heap[]) sift_down(i int):
         self.swap(at, least)
         at = least
 
-fn (&&Heap[]) swap(i int, j int):
+-fn (&&Heap[]) swap(i int, j int):
     tmp := self.items[i]
     self.items[i] = self.items[j]
     self.items[j] = tmp

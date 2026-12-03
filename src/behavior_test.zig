@@ -904,6 +904,12 @@ fn test_core(run: *Runner) void {
     run.case("core/map_place.cy");
     run.case("core/map_place_borrow_error.cy");
     run.case("core/map_get_or_put_borrow_error.cy");
+    run.case("core/map_place_order.cy");
+    run.case("core/map_place_removed_panic.cy");
+    run.case("core/global_place_borrow_error.cy");
+    run.case("core/global_get_or_put_borrow_error.cy");
+    run.case("core/global_get_or_put_arg_error.cy");
+    run.case("core/global_element_ex_borrow_error.cy");
     run.case("core/heap.cy");
     run.case("core/heap_no_less_error.cy");
     run.case("core/heap_nocopy_error.cy");

@@ -146,6 +146,9 @@ fn main() -> !void:
     else !os.stdin().is_terminal():
         text = os.read_stdin()!
     g := parse(text) !else os.exit(1)
+    if g.edges.len() == 0:
+        print('No edges.')
+        return
     all := total(g.edges)
     print('%{g.names.len()} nodes, %{g.edges.len()} edges, weighing %{all} in all.')
 

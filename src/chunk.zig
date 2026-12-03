@@ -185,6 +185,11 @@ pub const Chunk = struct {
     /// The moves made while an overload candidate is matched, so that a candidate that does not match leaves the
     /// locals as they were (`sema_move.undoMoves`). Recorded only while `move_undo_depth` is not 0.
     move_undo: std.ArrayList(cy.sema_move.MoveUndo) = .empty,
+    /// The IR slots that `sema_move.seqPushPlaceKeys` rewrote in a receiver, which the next candidate analyzes again.
+    slot_undo: std.ArrayList(cy.sema_move.SlotUndo) = .empty,
+    /// The declarations of the hidden locals that hold a borrow that a call on a taken global returns
+    /// (`G.get_or_put(k, v)`, `sema_move.restoreGlobal`). Such a borrow points into the memory of the global.
+    global_take_res: std.ArrayList(*cy.ir.Stmt) = .empty,
     move_undo_depth: u32 = 0,
     /// The copies of `branch_moves` from when the candidates that are being matched began (`sema_move.beginUndo`).
     move_undo_branch_moves: std.ArrayList(u32) = .empty,
@@ -458,6 +463,8 @@ pub const Chunk = struct {
         self.try_exits.deinit(self.alloc);
         self.try_moves.deinit(self.alloc);
         self.move_undo.deinit(self.alloc);
+        self.slot_undo.deinit(self.alloc);
+        self.global_take_res.deinit(self.alloc);
         self.move_undo_branch_moves.deinit(self.alloc);
         self.scope_start_borrows.deinit(self.alloc);
         self.scope_borrows.deinit(self.alloc);

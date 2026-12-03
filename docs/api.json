@@ -461,9 +461,7 @@
         {"name": "pop", "recv": "&&Heap[]", "sig": "pop() -> ?T", "doc": "Removes the least element and returns it, or returns `none` when the heap is empty."},
         {"name": "peek", "recv": "&Heap[]", "sig": "peek() -> ?T", "doc": "Returns the least element without removing it, or `none` when the heap is empty."},
         {"name": "len", "recv": "&Heap[]", "sig": "len() -> int", "doc": "Returns the number of elements."},
-        {"name": "clear", "recv": "&&Heap[]", "sig": "clear()", "doc": "Removes every element."},
-        {"name": "sift_down", "recv": "&&Heap[]", "sig": "sift_down(i int)"},
-        {"name": "swap", "recv": "&&Heap[]", "sig": "swap(i int, j int)"}
+        {"name": "clear", "recv": "&&Heap[]", "sig": "clear()", "doc": "Removes every element."}
       ],
       "funcs": [],
       "aliases": {"length": "len", "size": "len", "count": "len"}},

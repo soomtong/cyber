@@ -487,6 +487,10 @@ fn casedBefore(s: []const u8) bool {
     while (end > 0) {
         var start = end - 1;
         while (start > 0 and end - start < 4 and s[start] & 0xc0 == 0x80) start -= 1;
+        // A byte that is not part of a valid sequence (`\xff`, a lone continuation byte) is neither cased nor
+        // case-ignorable, as in the forward pass of `lower`.
+        const n = std.unicode.utf8ByteSequenceLength(s[start]) catch return false;
+        if (n != end - start) return false;
         const cp = std.unicode.utf8Decode(s[start..end]) catch return false;
         if (!inRanges(&unicode_case.case_ignorable, cp)) return inRanges(&unicode_case.cased, cp);
         end = start;

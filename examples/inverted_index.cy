@@ -41,11 +41,11 @@ type Index:
     words Map[str, []Posting]
     -- A word: a run of letters, digits and `_` in any script.
     word regex.Regex
-    -- A part of a query: `"a phrase"`, `-word` or `word`.
+    -- A part of a query: `"a phrase"`, `-word` or `word`. A `-` inside a word (`e-mail`) is no exclusion.
     part regex.Regex
 
 fn new_index() -> !Index:
-    return {docs={}, words={}, word=regex.compile(`\w+`)!, part=regex.compile(`"([^"]*)"|(-?)(\w+)`)!}
+    return {docs={}, words={}, word=regex.compile(`\w+`)!, part=regex.compile(`"([^"]*)"|(?:^|\s)-(\w+)|(\w+)`)!}
 
 fn (&&Index) add(name str, text str):
     doc := self.docs.len()
@@ -96,8 +96,8 @@ fn (&Index) parse(line str) -> Query:
                 phrase += m.text.lower()
             if phrase.len() > 0:
                 q.phrases += phrase
-        else c[2] == '-':
-            q.without += c[3].lower()
+        else c.get(2) != none:
+            q.without += c[2].lower()
         else:
             q.phrases += []str{c[3].lower()}
     return q
@@ -157,14 +157,19 @@ fn min(a int, b int) -> int:
     return if (a < b) a else b
 
 -- Adds the text files at `p`, a file or a directory. A file that is not UTF-8 is taken as binary and left out, and so
--- is a file or a directory whose name starts with `.`.
-fn (&&Index) add_path(p str) -> !void:
+-- is a file or a directory whose name starts with `.`. A directory that can not be read is left out with a message.
+fn (&&Index) add_path(p str):
     dir := os.open_dir(p) !else:
         self.add_file(p)
         return
     var paths []str = {}
     walker := dir.walk()
-    while walker.next()! |e|:
+    while true:
+        -- After an error, the walk goes on with the rest.
+        next := walker.next() !else |err|:
+            eprint('Can not read a directory under `%{p}`: %{err}')
+            continue
+        e := next ?else break
         if e.kind == .file and !hidden(e.path):
             paths += p + '/' + e.path
     paths.sort()
@@ -194,7 +199,7 @@ fn main() -> !void:
         if !os.file_exists(p):
             eprint('`%{p}` does not exist.')
             os.exit(1)
-        index.add_path(p)!
+        index.add_path(p)
     print('%{index.docs.len()} documents, %{index.words.size()} words.')
     while os.input('search> ')! |line|:
         if line.trim().len() > 0:

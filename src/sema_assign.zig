@@ -106,6 +106,15 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
             .right = res_local.ir,
         });
         c.varStack.items[res.id].type = .dead;
+    } else if (op_place) {
+        // `m[k] += f()`: the place is found after the right side, which can change `m` and move the place.
+        const res = try sema_local.declareHiddenLocal(c, "_res", target_t, val, right);
+        const res_local = try sema_expr.semaLocal(c, res.id, right);
+        _ = try c.ir.pushStmt(.set_deref, node, .{
+            .ptr = ptr.ir,
+            .right = res_local.ir,
+        });
+        c.varStack.items[res.id].type = .dead;
     } else {
         _ = try c.ir.pushStmt(.set_deref, node, .{
             .ptr = ptr.ir,

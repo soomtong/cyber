@@ -1658,7 +1658,7 @@ for {'ox', 'cat', 'dog', 'emu'} |name|:
 print(groups[3])          --> {'cat', 'dog', 'emu'}
 ```
 
-The methods that change a map (`m[k] = v`, `set`, `remove`, `try_remove`, `clear`) take it as `&&Map`. So a map can not change while a borrow of its value lives, since the change could move or free the value: 'Expected exclusive access. There is another active borrow to `m`.'
+The methods that change a map (`m[k] = v`, `set`, `remove`, `try_remove`, `clear`) take it as `&&Map`. A `&Map` can still change a value that owns no memory in place (`m[k] += 1` for an `int`), as an `&Array` can (`a[0] = 5`), since the map keeps its shape. So a map can not change while a borrow of its value lives, since the change could move or free the value: 'Expected exclusive access. There is another active borrow to `m`.'
 ```cy
 m := Map[str, int]{a=1}
 r := &m['a']
@@ -1675,6 +1675,33 @@ shared := ^Map[str, int]{}
 shared.*['a'] = 1
 tally(&&shared.*, 'a')
 print(shared['a'])        --> 2
+```
+
+The key is evaluated first, in the order of the source, and the place of the value is found after the arguments and after the right side of `+=`. So a call there can add to the same map: it reads the value, adds to the map, and the result goes to the key where it is now. A call that removes the key makes it `panic: MissingKey`. A list (`xs[i].append(f())`) works the same:
+```cy
+fn add_more(m &&Map[str, int]) -> int:
+    for 0..100 |i|:
+        m['k%{i}'] = i
+    return 1
+
+m := Map[str, int]{a=1}
+m['a'] += add_more(&&m)
+print(m['a'])             --> 2
+```
+
+A global map or list changes in place in the same ways (`G[k] += 1`, `G[k].append(v)`, `G.get_or_put(k, {}).append(v)`). A borrow of a value inside it can not be kept in a local, though: any function can change the global by its name and move the value, so the borrow is used in the statement that takes it. An argument of a call on `G.get_or_put(...)` that runs a function of the program (not a builtin method such as `k.concat('!')` or `G.size()`) is read into a local first:
+```cy
+global G Map[str, []int] = {}
+
+fn next_id() -> int:
+    return G.size()
+
+fn add(k str, v int):
+    G.get_or_put(k, {}).append(v)
+    n := next_id()
+    G.get_or_put('ids', {}).append(n)
+    r := &G[k]
+    --> error: `&G[k]` borrows into a list or a map that a global holds, and a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.
 ```
 
 A map is `NoCopy`, so a loop over a list of maps borrows each one, `for maps |&m|:`; `for maps |m|:` is the compile error '`Map[str, int]` can not be copied into `m` (`NoCopy`). Borrow each element instead: write `&m` in the capture.'
@@ -5974,7 +6001,16 @@ for paths |p|:
     text := os.read_file('docs/' + p) !else continue
     print('%{p}: %{text.lines().len()} lines')
 ```
-Symbolic links are listed with the kind `.sym_link` and are not followed. The walker opens a handle of its own, closes each directory when it has read it, and closes the rest when it is destroyed, so a walk can stop early with `break`. An error from opening a directory below skips it: the next call goes on after it. `dir.iterator()` lists one directory without going below it.
+Symbolic links are listed with the kind `.sym_link` and are not followed. The walker opens a handle of its own, closes each directory when it has read it, and closes the rest when it is destroyed, so a walk can stop early with `break`. An error from opening a directory below skips it: the next call goes on after it. So a walk that should not stop at a directory it can not read handles the error and goes on:
+```cy
+while true:
+    next := walker.next() !else |err|:
+        eprint('Skipped a directory: %{err}')
+        continue
+    e := next ?else break
+    print(e.path)
+```
+`dir.iterator()` lists one directory without going below it.
 
 ### JSON and TOON.
 The `json` module parses and writes JSON (RFC 8259). The `toon` module encodes and decodes [TOON](https://github.com/toon-format/spec) (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use `json.Value`:

@@ -150,6 +150,9 @@ fn main() -> !void:
     else !os.stdin().is_terminal():
         text = os.read_stdin()!
     g := parse(text) !else os.exit(1)
+    if g.names.len() == 0:
+        print('No links.')
+        return
     links := 0
     for g.out |out|:
         links += out.len()

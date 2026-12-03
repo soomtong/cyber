@@ -111,6 +111,12 @@ t.assert('K\xe2\x84\xaa'.lower().is_ascii())
 t.eq('kk', 'K\xe2\x84\xaa'.lower())
 -- Bytes that are not UTF-8 are kept.
 t.eq('a\xffb', 'A\xffB'.lower())
+-- Before a final `Σ`, a byte that is not UTF-8 is not cased.
+t.eq('a\xffσ', 'A\xffΣ'.lower())
+t.eq('aé\x80σ', 'Aé\x80Σ'.lower())
+t.eq('a\x80\x80\x80\x80σ', 'A\x80\x80\x80\x80Σ'.lower())
+t.eq('a\xf0\x9f\xa6σ', 'A\xf0\x9f\xa6Σ'.lower())
+t.eq('aς\xe9', 'AΣ\xe9'.lower())
 
 -- repeat()
 t.eq(s.repeat(0), '')

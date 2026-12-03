@@ -31,12 +31,32 @@
 4. 맵을 바꾸는 메서드(`@set_index` · `set` · `remove` · `try_remove` · `clear`와 내부 `grow` · `resize`)는 수신자를 `&&`로 받는다.
    전에는 `&`라 `r := &m['a']` 뒤 `m.remove('a')`가 컴파일되어 `r`이 해제된 값을 가리킬 수 있었다. 이제 빌림 검사가
    'Expected exclusive access. There is another active borrow to `m`.'으로 막는다(`get_or_put`의 결과도 같다).
-5. 따라서 `^Map`을 바꿀 때는 `^Array`처럼 `.*`를 쓴다(`m.*[k] = v`). `&Map` 매개변수로 받은 맵은 바꿀 수 없고 `&&Map`으로 받는다.
+5. 따라서 `^Map`을 바꿀 때는 `^Array`처럼 `.*`를 쓴다(`m.*[k] = v`). `&Map` 매개변수로 받은 맵은 키를 넣거나 빼거나 관리되는
+   값을 바꿀 수 없고 `&&Map`으로 받는다. 관리되지 않는 값을 제자리에서 바꾸는 것(`m['a'] += 2`, `int` 값)은 `&Array`의
+   `a[0] = 5`처럼 공유 빌림으로도 된다: 맵의 모양이 그대로라 다른 빌림이 가리키는 곳이 사라지지 않는다(리뷰에서 확인, 2026-12-03).
    `@set`처럼 객체 안의 맵에 쓰는 메서드는 `&&T` 수신자.
 6. 전역 맵의 `&&` 메서드 호출과 `G[k] = v`도 된다: 전역을 잠시 꺼내 빈 값(`@init_record`)을 두고 끝나면 되돌린다
-   (`sema_move.takeGlobal`). `G[k] += v`는 1번의 자리 경로라 꺼내지 않는다.
+   (`sema_move.takeGlobal`). `G[k] += v`는 1번의 자리 경로라 꺼내지 않는다. `G[k].append(v)`처럼 원소 자리를 꺼낼 때는
+   키를 먼저 숨은 지역에 계산해 두고, 자리는 인자를 계산한 뒤와 되돌릴 때 다시 찾는다(8번).
 7. `for maps |m|:`처럼 `NoCopy` 원소를 복사하는 순회의 오류를 빌려 쓰라는 안내로 바꿨다:
    '`Map[int, int]` can not be copied into `m` (`NoCopy`). Borrow each element instead: write `&m` in the capture.'
+
+8. 평가 순서(코드 리뷰, 2026-12-03): 키는 소스 순서대로 인자보다 먼저 계산하고, 자리(맵 · 리스트의 버퍼 안 주소)는 인자와
+   `+=`의 오른쪽을 계산한 뒤에 찾는다. 인자나 오른쪽이 맵에 넣어 버퍼가 옮겨지면 전에 찾은 자리는 해제된 메모리였다
+   (`m['a'] += ins(&&m)`가 1, 전역 `G['a'].append(grow())`가 panic). Python `d[k] += f()`와 같은 결과(읽고, `f`, 다시 찾아
+   쓴다)다. 인자가 키를 지우면 자리를 찾을 때 `panic: MissingKey`, 리스트를 비우면 범위 밖 panic. `Array` · 슬라이스도 같다.
+9. 전역 리스트 · 맵의 버퍼 안을 빌린 것은 지역에 둘 수 없다(`r := &G[k]`, `r := G.get_or_put(k, v)`). 어느 호출이든 이름으로
+   전역에 닿아 버퍼를 옮길 수 있고, 지역 빌림 검사는 전역을 따라가지 않는다. 전에는 쓰레기 값을 읽거나 컴파일러가 죽었다.
+   '`G.get_or_put('a', 0)` borrows into a list or a map that a global holds, and a call can change the global and move what
+   the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the
+   value.' 같은 문장 안에서 바로 쓰는 것(`G.get_or_put(k, {}).append(v)`)은 되지만, 그 인자가 프로그램의 코드를 부를 수 있으면 오류다
+   (builtin 모듈의 템플릿 인스턴스가 아닌 함수, `k.concat('!')` · `G.size()`는 된다. 템플릿 타입의 메서드가 사용자 타입의
+   hash · `==`를 부르는 길은 보지 않는다)
+   ('... this argument can run code that changes the global and moves what the borrow points to. Read the argument into
+   a local first.'). 인자를 먼저 지역에 읽는다. 지역 맵은 빌림 검사가 막으므로 이 제약이 없다. `[N]T` 전역의 원소는 전역
+   자체에 있어 빌려 둘 수 있다. 빈 값이 없어 꺼낼 수 없는 원소(구조체)의 `&&` 메서드(`A[0].inc()`)는 전에 'Expected parent
+   local.'이던 것을 'Cannot exclusively borrow `A[0]`, a value inside a list or a map that a global holds: ... copy the value
+   into a local and assign it back: `v := A[0]`, change `v`, `A[0] = v`.'로 바꿨다.
 
 ## 구현
 
@@ -44,6 +64,11 @@
 `@scope_ptr_to_borrow`의 `&&T`판), `src/sema_assign.zig`(`semaAssignToIndexStmt`의 `op_assign`과 전역 꺼내기),
 `src/sema_move.zig` · `src/sema_init.zig`(빈 레코드 값), `src/sema_stmt.zig`(순회 오류 문구). 테스트 `core/map_place.cy`,
 `core/map_place_borrow_error.cy`, `core/map_get_or_put_borrow_error.cy`.
+8 · 9번: `src/sema_func.zig`(`matchFuncSig`, 수신자 자리의 키를 대기 피연산자로), `src/sema_move.zig`(`seqPushPlaceKeys` ·
+`holdPlaceKeys` · `takeGlobal`의 미룬 자리 · `checkGlobalTakeResArgs`, 버린 overload 후보의 IR 되돌리기 `slot_undo`),
+`src/sema_assign.zig`(`+=`의 오른쪽을 먼저), `src/sema_borrow.zig`(`borrowsIntoGlobalBuffer`). 테스트 `core/map_place_order.cy`,
+`core/map_place_removed_panic.cy`, `core/global_place_borrow_error.cy`, `core/global_get_or_put_borrow_error.cy`,
+`core/global_get_or_put_arg_error.cy`.
 
 ## 한계
 

@@ -21,6 +21,7 @@
 `'NAÏVE Café'.lower()`는 `'naïve café'`(전에는 `'naÏve café'`), `'Straße'.upper()`는 `'STRASSE'`처럼 글자 수가 바뀔 수 있고,
 낱말 끝의 `Σ`는 `ς`가 된다(`'ΟΔΟΣ'.lower()`는 `'οδος'`). 터키어 같은 언어별 매핑은 하지 않는다. UTF-8이 아닌 바이트는 그대로
 둔다. 표는 UCD 18.0.0(regex와 같은 판)에서 만든다(`src/tools/gen_unicode_case.cy`). 결정 `docs/decisions/project_unicode_case.md`.
+`Σ` 앞에 UTF-8이 아닌 바이트가 있으면(`'A\xffΣ'.lower()`) 호스트가 assert로 죽던 것을 고쳤다(F-262): 그 바이트는 cased가 아니다.
 
 ## `m[k]`는 맵 안의 자리, `Map.get_or_put`
 
@@ -33,12 +34,28 @@
 
 깨지는 변경: 맵을 바꾸는 메서드(`m[k] = v`의 `@set_index`, `set`, `remove`, `try_remove`, `clear`)가 수신자를 `&&`로 받는다.
 `r := &m[k]`나 `get_or_put`의 결과가 살아 있는 동안 맵을 바꾸면 'Expected exclusive access. There is another active borrow to
-`m`.'이다. `&Map` 매개변수로 받은 맵은 바꿀 수 없어 `&&Map`으로 받는다. `^Map`은 `^Array`처럼 `.*`로 바꾼다
+`m`.'이다. `&Map` 매개변수로 받은 맵에는 키를 넣고 빼거나 관리되는 값을 바꿀 수 없어 `&&Map`으로 받는다(`int` 같은 값을
+제자리에서 바꾸는 `m[k] += 1`은 `&Array`의 `a[0] = 5`처럼 된다). `^Map`은 `^Array`처럼 `.*`로 바꾼다
 (`counts.*[w] = 1`). 객체 안의 맵에 쓰는 `@set`은 `&&T` 수신자로 선언한다.
 
 `for xs |m|:`가 `NoCopy` 원소를 복사하려 하면 오류가 빌림을 안내한다: '`Map[int, int]` can not be copied into `m`
 (`NoCopy`). Borrow each element instead: write `&m` in the capture.'(전에는 'Cannot copy `R`, type implements `NoCopy`.')
 결정 `docs/decisions/project_map_place.md`.
+
+## 자리를 찾는 순서와 전역 버퍼의 빌림
+
+버그 수정(F-260): `m[k].append(f())`, `xs[i].append(f())`, `m[k] += f()`에서 `f`가 같은 맵 · 리스트에 넣으면 해제된 메모리에
+쓰거나 값을 잃었다(`m['a'] += ins(&&m)`가 1, 전역 `G['a'].append(grow())`가 panic · 이중 해제). 이제 키는 소스 순서대로 먼저
+계산하고, 자리는 인자와 오른쪽을 계산한 뒤에 찾는다(Python과 같은 결과). 인자가 그 키를 지웠으면 `panic: MissingKey`,
+리스트를 비웠으면 범위 밖 panic이다. `Array`는 맵 자리 이전부터 있던 구멍이다.
+
+깨지는 변경(F-261): 전역 리스트 · 맵의 버퍼 안을 빌린 것을 지역에 둘 수 없다. `r := &G[k]`는 쓰레기 값을, `r := G.get_or_put(k, v)`는
+컴파일러 panic을 냈다. 이제 '`G.get_or_put('a', 0)` borrows into a list or a map that a global holds, and a call can change the
+global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`,
+`G.get_or_put(k, v).* += 1`), or copy the value.'이다. 같은 문장에서 쓰는 `G.get_or_put(k, {}).append(v)`는 되지만, 그 인자가
+프로그램의 함수를 부르면(`.append(f())`, core의 `k.concat('!')` · `G.size()`는 된다) '... this argument can run code that changes the global and moves what
+the borrow points to. Read the argument into a local first.'이다. 전역 리스트 · 맵 안의 구조체에 `&&` 메서드를 부르면
+(`A[0].inc()`) 'Expected parent local.' 대신 지역에 복사해 바꾸고 되돌리라는 오류다.
 
 ## `str.count(needle)`
 
@@ -49,7 +66,7 @@
 
 karan Data Structures의 역색인. 주어진 파일과 디렉터리 아래의 텍스트 파일(없으면 내장 표본 다섯)을 낱말마다
 `Map[str, []Posting]`으로 색인하고, 한 줄씩 질의를 받는다: 모두 있어야 할 낱말, 따옴표 안의 구(차례대로 붙어 있어야 함),
-`-낱말`(없어야 함), 대소문자 무관. 맞는 문서는 tf-idf로 줄 세워 그 줄과 함께 보인다. 예제가 끌어낸 변경: `str.lower` ·
+`-낱말`(없어야 함, 낱말 안의 `-`는 아님: `e-mail`), 대소문자 무관. 읽을 수 없는 디렉터리는 알리고 건너뛴다. 맞는 문서는 tf-idf로 줄 세워 그 줄과 함께 보인다. 예제가 끌어낸 변경: `str.lower` ·
 `upper`의 유니코드 매핑, `os.Dir.walk`, `m[k]` 자리와 `Map.get_or_put`, `str.count(needle)`. 매뉴얼에는 Maps의 "Changing a value
 in place.", "Searching.", Regular expressions의 낱말 나누기와 갈래 질의 파싱을 더했다.
 
@@ -72,6 +89,7 @@ karan Graph 범주: `examples/connected.cy`(links로 그래프 만들기, BFS �
 `examples/shortest_path.cy`(Dijkstra), `examples/spanning_tree.cy`(Kruskal + union-find, Prim으로 대조),
 `examples/euler_path.cy`(Hierholzer, 쾨니히스베르크 다리와 한붓그리기 집). 간선은 줄마다 `a - b`(양쪽) · `a -> b`(한쪽)와
 선택적 무게로, 넷이 같은 파일을 읽는다. 노드 10만 · 간선 50만에서 Dijkstra 약 3초, 최소 신장 트리 약 4초(Release), 결과는
-Python `heapq` · Kruskal과 같다. 매뉴얼에는 "Heaps." 절과 슬라이스를 스택(`pop()`) · 큐(앞에서 걷는 인덱스)로 쓰는 깊이 우선 ·
-너비 우선 탐색 예를 더했고, 목차에서 빠졌던 절(Searching, Case conversion, Changing a value in place, Reading input,
+Python `heapq` · Kruskal과 같다. 입력이 비면 'No links.' · 'No edges.'로 알린다. `Heap`의 `items` · `sift_down` · `swap`은
+비공개(`-`)다. 매뉴얼에는 "Heaps." 절과 슬라이스를 스택(`pop()`) · 큐(앞에서 걷는 인덱스)로 쓰는 깊이 우선 · 너비 우선 탐색
+예를 더했고, 목차에서 빠졌던 절(Searching, Case conversion, Changing a value in place, Reading input,
 Running programs, Files and directories, Paths)을 넣었다.

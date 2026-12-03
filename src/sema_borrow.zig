@@ -827,6 +827,7 @@ fn borrowAlias(c: *cy.Chunk, local: sema.LocalId) sema.LocalId {
 pub fn checkBindBorrow(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResult, node: *ast.Node) !void {
     const decl_t = c.varStack.items[var_idx].decl_t;
     if (!decl_t.info.borrow_only) return;
+    if (borrowsIntoGlobalBuffer(c, init.ir)) return reportGlobalBufferBorrow(c, node);
     // A copy of a borrow local (`r2 := r`) is no new borrow.
     if (init.resType == .value_local) return;
     const via = init.recParentLocal() orelse return;
@@ -1245,6 +1246,11 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
             }
             return reportGlobalExBorrow(c, global_ir, eff_child.type, node);
         }
+        if (borrowsIntoGlobalBuffer(c, eff_child.ir)) {
+            // A type without an empty value can not be taken out for the call (`sema_move.takeGlobal`).
+            const place = c.nodeString(node);
+            return c.reportErrorFmt("Cannot exclusively borrow `{}`, a value inside a list or a map that a global holds: the function that gets the borrow can change the global by its name and move the value. Assign to its fields in place, or copy the value into a local and assign it back: `v := {}`, change `v`, `{} = v`.", &.{v(place), v(place), v(place)}, node);
+        }
         return c.reportError("Expected parent local.", node);
     };
 
@@ -1299,6 +1305,52 @@ fn holdRefTarget(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !?sema.LocalId {
             else => return null,
         }
     }
+}
+
+/// Whether `expr` borrows into the memory that a global list or map manages: through a `scope` call on a global
+/// (`&G[k]`, `&G.xs[0]`), or the result of a call that took the global (`G.get_or_put(k, v)`,
+/// `sema_move.restoreGlobal`). Any call can change the global and move that memory, so such a borrow is used in the
+/// statement that takes it.
+pub fn borrowsIntoGlobalBuffer(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    var through_call = false;
+    while (true) {
+        switch (cur.code) {
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => cur = cur.cast(.deref).expr,
+            .field => cur = cur.cast(.field).rec,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.func.sig.scope_param_idx != 0 or call.numArgs == 0) return false;
+                cur = call.args[0];
+                // The elements of a `[N]T` are in the place itself (`globalPlaceRoot`).
+                const in_place = cur.code == .address_of and switch (cur.cast(.address_of).expr.type.kind()) {
+                    .vector, .partial_vector => true,
+                    else => false,
+                };
+                if (!in_place) through_call = true;
+            },
+            .global => return through_call,
+            .local => {
+                const ir_id = cur.cast(.local).id;
+                var i = c.varStack.items.len;
+                while (i > 0) {
+                    i -= 1;
+                    const local = &c.varStack.items[i];
+                    if (local.type == .local and local.inner.local.id == ir_id) {
+                        const decl: *ir.Stmt = @ptrCast(local.inner.local.declIrStart);
+                        return std.mem.indexOfScalar(*ir.Stmt, c.global_take_res.items, decl) != null;
+                    }
+                }
+                return false;
+            },
+            else => return false,
+        }
+    }
+}
+
+pub fn reportGlobalBufferBorrow(c: *cy.Chunk, node: *ast.Node) anyerror {
+    return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds, and a call can change the global and move what the borrow points to. Use the borrow in the statement that takes it (`G[k] += v`, `G.get_or_put(k, v).* += 1`), or copy the value.", &.{v(c.nodeString(node))}, node);
 }
 
 /// The global that `expr` is a place in, through the fields and the `[N]T` elements stored in the global itself.

@@ -114,6 +114,88 @@ pub fn seqFlush(c: *cy.Chunk) anyerror!void {
     }
 }
 
+/// The `scope` calls that a place or a borrow goes through, from the outermost: `m[k]` is a place in what
+/// `@index_addr(&m, k)` returns, `m.get_or_put(k, v)` a borrow of what it returns. The call finds the place in memory of
+/// its receiver (the buffer of a map or a list), which moves when the receiver grows, shrinks or is cleared.
+fn placeCalls(expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.Call), alloc: std.mem.Allocator) !void {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => cur = cur.cast(.deref).expr,
+            .field => cur = cur.cast(.field).rec,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.func.sig.scope_param_idx != 0 or call.numArgs == 0) return;
+                switch (call.args[0].type.kind()) {
+                    .borrow, .ex_borrow => {},
+                    else => return,
+                }
+                try out.append(alloc, call);
+                cur = call.args[0];
+            },
+            else => return,
+        }
+    }
+}
+
+/// Whether the receiver `expr` of a call is a place that a `scope` call finds (`placeCalls`).
+pub fn isPlaceThroughCall(c: *cy.Chunk, expr: *ir.Expr) !bool {
+    var calls: std.ArrayListUnmanaged(*ir.Call) = .empty;
+    defer calls.deinit(c.alloc);
+    try placeCalls(expr, &calls, c.alloc);
+    return calls.items.len > 0;
+}
+
+/// A receiver that is a place in the memory of another value (`m[k].append(f())`): the place is found when the call
+/// runs, after the arguments, since an argument can change the value and move the place (`f` inserts into `m`). The
+/// keys of the place (`k`) are registered as pending operands, so that they are still evaluated before the
+/// arguments, in the order of the source. `flushPlaceArgs` then evaluates them and the arguments into locals.
+pub fn seqPushPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
+    var calls: std.ArrayListUnmanaged(*ir.Call) = .empty;
+    defer calls.deinit(c.alloc);
+    try placeCalls(expr, &calls, c.alloc);
+    // The innermost call is evaluated first.
+    var i = calls.items.len;
+    while (i > 0) {
+        i -= 1;
+        const call = calls.items[i];
+        for (1..call.numArgs) |k| {
+            const slot: **ir.Expr = @constCast(&call.args[k]);
+            // The receiver is analyzed once for all the overload candidates: a candidate that does not match
+            // leaves the slot as it was (`undoMoves`).
+            if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = slot.* });
+            try seqPush(c, slot, slot.*.type.isManaged(), node);
+        }
+    }
+}
+
+/// Evaluates the keys of a place in the memory of another value (`placeCalls`) into hidden locals, so that the place
+/// can be found again later from the same keys. A key that is a local or a constant is read where it is used.
+fn holdPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
+    var calls: std.ArrayListUnmanaged(*ir.Call) = .empty;
+    defer calls.deinit(c.alloc);
+    try placeCalls(expr, &calls, c.alloc);
+    var i = calls.items.len;
+    while (i > 0) {
+        i -= 1;
+        const call = calls.items[i];
+        for (1..call.numArgs) |k| {
+            const slot: **ir.Expr = @constCast(&call.args[k]);
+            const key = slot.*;
+            if (seqOrderFree(key)) continue;
+            if (key.type.kind() == .borrow or key.type.kind() == .ex_borrow or key.type.info.borrow_only) continue;
+            if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = key });
+            const held = try sema_local.declareHiddenLocal(c, "_key", key.type, sema.ExprResult.init2(key), node);
+            c.varStack.items[held.id].lifetime = .initTemp();
+            var read = try sema_expr.semaLocal(c, held.id, node);
+            // Each use of the place takes its own copy of a key that the call takes.
+            if (key.type.isManaged()) read = try sema_expr.sema_copy(c, read, node);
+            slot.* = read.ir;
+        }
+    }
+}
+
 /// Ends the registrations since `start`. The consumer now owns the values held for it.
 pub fn seqPop(c: *cy.Chunk, start: usize) void {
     for (c.seq_pending.items[start..]) |*e| {
@@ -453,6 +535,12 @@ pub const UndoMark = struct {
     moved_breaks: usize,
     try_exits: usize,
     try_moves: usize,
+    slots: usize,
+};
+
+pub const SlotUndo = struct {
+    slot: **ir.Expr,
+    orig: *ir.Expr,
 };
 
 /// Starts the recording of moves for an overload candidate. `endUndo` ends it, whether the candidate matched or not.
@@ -465,6 +553,7 @@ pub fn beginUndo(c: *cy.Chunk) !UndoMark {
         .moved_breaks = c.moved_breaks.items.len,
         .try_exits = c.try_exits.items.len,
         .try_moves = c.try_moves.items.len,
+        .slots = c.slot_undo.items.len,
     };
     try c.move_undo_branch_moves.appendSlice(c.alloc, c.branch_moves.items);
     c.move_undo_depth += 1;
@@ -474,7 +563,10 @@ pub fn beginUndo(c: *cy.Chunk) !UndoMark {
 pub fn endUndo(c: *cy.Chunk, mark: UndoMark) void {
     c.move_undo_branch_moves.items.len = mark.branch_moves;
     c.move_undo_depth -= 1;
-    if (c.move_undo_depth == 0) c.move_undo.clearRetainingCapacity();
+    if (c.move_undo_depth == 0) {
+        c.move_undo.clearRetainingCapacity();
+        c.slot_undo.clearRetainingCapacity();
+    }
 }
 
 /// Takes back the moves made since `mark`: an overload candidate did not match, and the next one checks the
@@ -493,6 +585,13 @@ pub fn undoMoves(c: *cy.Chunk, mark: UndoMark, var_start: usize) void {
     c.moved_breaks.items.len = @min(c.moved_breaks.items.len, mark.moved_breaks);
     c.try_exits.items.len = @min(c.try_exits.items.len, mark.try_exits);
     c.try_moves.items.len = @min(c.try_moves.items.len, mark.try_moves);
+    var si = c.slot_undo.items.len;
+    while (si > mark.slots) {
+        si -= 1;
+        const u = c.slot_undo.items[si];
+        u.slot.* = u.orig;
+    }
+    c.slot_undo.items.len = mark.slots;
     var i = c.move_undo.items.len;
     while (i > start) {
         i -= 1;
@@ -526,6 +625,9 @@ pub fn undoMoves(c: *cy.Chunk, mark: UndoMark, var_start: usize) void {
 /// that the receiver borrows.
 pub const GlobalTake = struct {
     ptr: sema.LocalId,
+    /// The address of a place in the memory of another value (`G[k]`, `holdPlaceKeys`), found again each time it is
+    /// used, since the arguments and the call can change that value. `ptr` is not used then.
+    place_addr: ?*ir.Expr = null,
     local: sema.LocalId,
     type: *cy.Type,
     /// The receiver node, for the error of an argument that reads the place.
@@ -652,16 +754,25 @@ pub fn takeGlobal(c: *cy.Chunk, place: sema.ExprResult, node: *ast.Node) !?sema.
     const init_rec = if (init_seq == null) try c.accessResolvedSym(var_t, "@init_record", node) else null;
     const init_sym = init_seq orelse init_rec orelse return null;
     if (init_sym.type != .func) return null;
-    // The address is taken once, so the place is evaluated once.
     const ptr_t = try sema.getPtrType(c, var_t);
+    // A place in the memory of another value (`G[k]` of a global map) moves when the value grows or shrinks: an
+    // argument or the call can do that (`G[k].append(f())`, where `f` inserts into `G`). The keys are evaluated
+    // once, and the place is found again where it is used.
+    const through_call = try isPlaceThroughCall(c, place.ir);
+    if (through_call) try holdPlaceKeys(c, place.ir, node);
+    // Otherwise the address is taken once, so the place is evaluated once.
     const addr = try sema_expr.semaAddressOf(c, place, ptr_t, node);
-    const ptr = try sema_local.declareHiddenLocal(c, "_place", ptr_t, addr, node);
+    var ptr_id: sema.LocalId = cy.NullId;
+    if (!through_call) {
+        ptr_id = (try sema_local.declareHiddenLocal(c, "_place", ptr_t, addr, node)).id;
+    }
     const empty = if (init_seq) |seq|
         try sema_init.sema_init_seq2(c, seq, &.{}, node)
     else
         (try sema_init.sema_init_record_empty(c, init_rec.?, node)) orelse return null;
     const taken = try sema_local.declareHiddenLocal(c, "_global", var_t, empty, node);
-    c.global_take = .{ .ptr = ptr.id, .local = taken.id, .type = var_t, .rec = node };
+    c.global_take = .{ .ptr = ptr_id, .place_addr = if (through_call) addr.ir else null, .local = taken.id,
+        .type = var_t, .rec = node };
     return try sema_expr.semaLocal(c, taken.id, node);
 }
 
@@ -721,10 +832,10 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
     const node = take.rec;
     // Like `_temp` in `semaAssignToGlobal`: a local gets the value without a copy, and the place gets a new value
     // without a release.
-    const read = try c.ir.newExpr(.deref, take.type, node, .{ .expr = (try sema_expr.semaLocal(c, take.ptr, node)).ir });
+    const read = try c.ir.newExpr(.deref, take.type, node, .{ .expr = try takeAddr(c, take, node) });
     const swap = try sema_local.declareHiddenLocal(c, "_swap", take.type, sema.ExprResult.init(read, take.type), node);
     _ = try c.ir.pushStmt(.set_deref, node, .{
-        .ptr = (try sema_expr.semaLocal(c, take.ptr, node)).ir,
+        .ptr = try takeAddr(c, take, node),
         .right = (try sema_expr.semaLocal(c, take.local, node)).ir,
     });
     _ = try c.ir.pushStmt(.set_local, node, .{
@@ -744,6 +855,66 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
     }
 }
 
+/// Whether `expr` may run code of the program, which could change a global. A call of a builtin function that is not
+/// an instance of a template (`k.concat('!')`, `xs.len()`) runs no code of the program: a template instance can call
+/// a method of its type argument (`<`, `==`, a hash).
+fn mayRunScript(c: *cy.Chunk, expr: *ir.Expr) bool {
+    return switch (expr.code) {
+        .local, .captured, .global, .const8, .const16, .const32, .const64, .truev, .falsev, .voidv, .undef,
+        .func, .func_ptr, .string, .init_zero => false,
+        .address_of => mayRunScript(c, expr.cast(.address_of).expr),
+        .deref => mayRunScript(c, expr.cast(.deref).expr),
+        .field => mayRunScript(c, expr.cast(.field).rec),
+        .retain => mayRunScript(c, expr.cast(.retain).expr),
+        .bitcast => mayRunScript(c, expr.cast(.bitcast).expr),
+        .cast => mayRunScript(c, expr.cast(.cast).expr),
+        .sext, .zext => mayRunScript(c, expr.cast(.sext).expr),
+        .f2i, .i2f, .fabs, .fneg, .neg, .not => mayRunScript(c, expr.cast(.neg).expr),
+        .cmp => mayRunScript(c, expr.cast(.cmp).left) or mayRunScript(c, expr.cast(.cmp).right),
+        .fadd, .fsub, .fmod, .fmul, .fdiv, .asr, .lsr, .lsl, .xor, .or_op, .and_op, .add, .sub, .imul, .mul, .idiv,
+        .div, .imod, .mod => mayRunScript(c, expr.cast(.add).left) or mayRunScript(c, expr.cast(.add).right),
+        .call => {
+            const call = expr.cast(.call);
+            const func = call.func;
+            if (func.type == .userLambda or func.instance != null) return true;
+            const decl = func.decl orelse return true;
+            if (!c.compiler.chunks.items[decl.src()].is_builtin) return true;
+            for (call.args[0..call.numArgs]) |arg| {
+                if (mayRunScript(c, arg)) return true;
+            }
+            return false;
+        },
+        else => true,
+    };
+}
+
+/// The receiver `rec` of a call is a borrow that a call on a taken global returned (`G.get_or_put(k, v)`,
+/// `restoreGlobal`): it points into the memory of the global from before the arguments. An argument that calls a
+/// function could change the global and move that memory (`G.get_or_put(k, v).append(f())`).
+pub fn checkGlobalTakeResArgs(c: *cy.Chunk, rec: *ir.Expr, args: []const *ir.Expr, nodes: []const *ast.Node) !void {
+    var cur = rec;
+    while (true) {
+        switch (cur.code) {
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => cur = cur.cast(.deref).expr,
+            .field => cur = cur.cast(.field).rec,
+            else => break,
+        }
+    }
+    if (cur.code != .local) return;
+    if (!cy.sema_borrow.borrowsIntoGlobalBuffer(c, cur)) return;
+    for (args, nodes[1..]) |arg, arg_n| {
+        if (!mayRunScript(c, arg)) continue;
+        return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds, and this argument can run code that changes the global and moves what the borrow points to. Read the argument into a local first.", &.{v(c.nodeString(nodes[0]))}, arg_n);
+    }
+}
+
+/// The address of the place that `take` took.
+fn takeAddr(c: *cy.Chunk, take: GlobalTake, node: *ast.Node) !*ir.Expr {
+    if (take.place_addr) |addr| return addr;
+    return (try sema_expr.semaLocal(c, take.ptr, node)).ir;
+}
+
 /// Runs the call `res` that took a place (`takeGlobal`) and moves the value back. The result of the call is kept in a
 /// hidden local, so the place holds its value again when the result is used.
 pub fn restoreGlobal(c: *cy.Chunk, take: GlobalTake, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
@@ -760,15 +931,18 @@ pub fn restoreGlobal(c: *cy.Chunk, take: GlobalTake, res: sema.ExprResult, node:
     } else {
         const tmp = try sema_local.declareHiddenLocal(c, "_res", res.type, res, node);
         c.varStack.items[tmp.id].lifetime = .initTemp();
+        if (res.type.info.borrow_only) {
+            try c.global_take_res.append(c.alloc, @ptrCast(c.varStack.items[tmp.id].inner.local.declIrStart));
+        }
         out = try sema_expr.semaLocal(c, tmp.id, node);
     }
     // Destruct the empty value, then move the taken value back.
-    const read = try c.ir.newExpr(.deref, take.type, node, .{ .expr = (try sema_expr.semaLocal(c, take.ptr, node)).ir });
+    const read = try c.ir.newExpr(.deref, take.type, node, .{ .expr = try takeAddr(c, take, node) });
     const cur = try sema_local.declareHiddenLocal(c, "_temp", take.type, sema.ExprResult.init(read, take.type), node);
     try sema_local.semaDestructLocal(c, &c.varStack.items[cur.id], node);
     c.varStack.items[cur.id].type = .dead;
     const taken = try sema_expr.semaLocal(c, take.local, node);
-    _ = try c.ir.pushStmt(.set_deref, node, .{ .ptr = (try sema_expr.semaLocal(c, take.ptr, node)).ir, .right = taken.ir });
+    _ = try c.ir.pushStmt(.set_deref, node, .{ .ptr = try takeAddr(c, take, node), .right = taken.ir });
     c.varStack.items[take.local].type = .dead;
     return out;
 }

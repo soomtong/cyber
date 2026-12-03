@@ -15,10 +15,11 @@
 - 다른 저장소:
   - cyber.nvim: `:checkhealth cyber`의 `min_lsp_version`이 0.5.7(2026-12-02), 비트 연산 문법 sync까지 커밋(push 안 함).
   - tars-agent: origin/main보다 3커밋 앞(`9843116`, `6e29b6b` `random` 허용 ADR 0032, `711858c` 비트 연산 안내). push 안 함.
+    그 위에 0.5.7로 옮긴 작업(2026-12-03)이 커밋되지 않은 채 있다: 두 스파이크 의존 `0.5.7`(`97609a99`), s1 52개(새 7a5 `use random`),
+    안내 · agent-guide 코드 블록 34개 CLI · 세션 통과, 문서 열다섯. 그쪽 `HANDOFF.md` 머리에 적었다. 커밋은 사용자 지시 때.
 
 ## 남은 작업
 
-- [ ] tars-agent: spike의 cyber 의존을 최신 릴리스로 올리고(ADR 0023) `use random` 검사 7a5를 더한다.
 - [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").
 - [ ] effect 시스템 R 채널(서비스 요구와 Layer 공급): 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context
   파라미터(B안)는 error set의 합 · 다형성 규칙을 다시 쓰는 방향. 설계 문서 없음.

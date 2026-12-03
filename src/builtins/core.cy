@@ -4874,7 +4874,7 @@ fn (str) `>`(right str) -> bool:
 fn (str) `>=`(right str) -> bool:
     return self.compare(right) != .lt
 
---| Returns this string in lowercase.
+--| Returns this string in lowercase by the full case mappings of Unicode: `'ÉA'.lower()` is `'éa'`, a final `Σ` becomes `ς`.
 #[bind]
 fn (&str) lower() -> str:
     len := self.len()
@@ -5133,7 +5133,7 @@ fn (&str) trim_left() -> str:
 fn (&str) trim_right() -> str:
     return self.trim_right({' ', '\t', '\r', '\n'})
 
---| Returns this string in uppercase.
+--| Returns this string in uppercase by the full case mappings of Unicode: `'ß'.upper()` is `'SS'`.
 #[bind]
 fn (&str) upper() -> str:
     len := self.len()

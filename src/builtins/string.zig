@@ -1,4 +1,5 @@
 const std = @import("std");
+const unicode_case = @import("unicode_case.zig");
 const stdx = @import("stdx");
 const cy = @import("../cyber.zig");
 const Ret = cy.C.Ret;
@@ -361,39 +362,149 @@ pub fn index_newline(t: *cy.Thread) !Ret {
 }
 
 pub fn upper(t: *cy.Thread) !Ret {
-    const ret = t.ret(cy.heap.Str);
-    const str_v = t.param(*cy.heap.Str);
-    const str = str_v.slice();
-    if (str_v.ascii()) {
-        const new = try t.heap.init_astr_undef(str.len);
-        const newBuf = new.mutSlice();
-        _ = std.ascii.upperString(newBuf, str);
-        ret.* = new;
-    } else {
-        const new = try t.heap.init_ustr_undef(str.len);
-        const newBuf = new.mutSlice();
-        _ = std.ascii.upperString(newBuf, str);
-        ret.* = new;
-    }
-    return RetOk;
+    return caseMap(t, true);
 }
 
 pub fn lower(t: *cy.Thread) !Ret {
+    return caseMap(t, false);
+}
+
+/// `str.upper` and `str.lower`: the full case mappings of Unicode, as Python's `str.upper` and Rust's
+/// `str::to_uppercase`. A letter can become more than one (`ß` to `SS`), and a capital sigma becomes a final `ς` at the
+/// end of a word (Final_Sigma). The mappings of a language (Turkish, Lithuanian) are not applied. Bytes that are not
+/// valid UTF-8 are kept as they are.
+fn caseMap(t: *cy.Thread, comptime to_upper: bool) !Ret {
     const ret = t.ret(cy.heap.Str);
     const str_v = t.param(*cy.heap.Str);
     const str = str_v.slice();
     if (str_v.ascii()) {
         const new = try t.heap.init_astr_undef(str.len);
-        const newBuf = new.mutSlice();
-        _ = std.ascii.lowerString(newBuf, str);
+        if (to_upper) {
+            _ = std.ascii.upperString(new.mutSlice(), str);
+        } else {
+            _ = std.ascii.lowerString(new.mutSlice(), str);
+        }
         ret.* = new;
-    } else {
-        const new = try t.heap.init_ustr_undef(str.len);
-        const newBuf = new.mutSlice();
-        _ = std.ascii.lowerString(newBuf, str);
-        ret.* = new;
+        return RetOk;
     }
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(t.alloc);
+    try buf.ensureTotalCapacity(t.alloc, str.len);
+    var i: usize = 0;
+    while (i < str.len) {
+        const b = str[i];
+        if (b < 0x80) {
+            try buf.append(t.alloc, if (to_upper) std.ascii.toUpper(b) else std.ascii.toLower(b));
+            i += 1;
+            continue;
+        }
+        const n: usize = std.unicode.utf8ByteSequenceLength(b) catch 1;
+        const cp = if (n > 1 and i + n <= str.len) std.unicode.utf8Decode(str[i..i + n]) catch null else null;
+        if (cp == null) {
+            try buf.append(t.alloc, b);
+            i += 1;
+            continue;
+        }
+        if (to_upper) {
+            if (findFull(&unicode_case.upper_full, cp.?)) |to| {
+                for (to) |c| try appendRune(t.alloc, &buf, c);
+            } else {
+                try appendRune(t.alloc, &buf, findPair(&unicode_case.upper, cp.?) orelse cp.?);
+            }
+        } else if (cp.? == 0x3a3) {
+            const final = casedBefore(str[0..i]) and !casedAfter(str[i + n ..]);
+            try appendRune(t.alloc, &buf, if (final) 0x3c2 else 0x3c3);
+        } else if (findFull(&unicode_case.lower_full, cp.?)) |to| {
+            for (to) |c| try appendRune(t.alloc, &buf, c);
+        } else {
+            try appendRune(t.alloc, &buf, findPair(&unicode_case.lower, cp.?) orelse cp.?);
+        }
+        i += n;
+    }
+    ret.* = try t.heap.init_str(buf.items);
     return RetOk;
+}
+
+fn appendRune(alloc: std.mem.Allocator, buf: *std.ArrayList(u8), c: u32) !void {
+    var tmp: [4]u8 = undefined;
+    const n = std.unicode.utf8Encode(@intCast(c), &tmp) catch unreachable;
+    try buf.appendSlice(alloc, tmp[0..n]);
+}
+
+/// The mapping of `cp` in a sorted table of `{ from, to }`.
+fn findPair(table: []const [2]u32, cp: u32) ?u32 {
+    var lo: usize = 0;
+    var hi: usize = table.len;
+    while (lo < hi) {
+        const mid = (lo + hi) / 2;
+        if (table[mid][0] < cp) {
+            lo = mid + 1;
+        } else if (table[mid][0] > cp) {
+            hi = mid;
+        } else return table[mid][1];
+    }
+    return null;
+}
+
+/// The code points that `cp` maps to in a sorted table of `{ from, to... }`.
+fn findFull(table: []const [4]u32, cp: u32) ?[]const u32 {
+    var lo: usize = 0;
+    var hi: usize = table.len;
+    while (lo < hi) {
+        const mid = (lo + hi) / 2;
+        if (table[mid][0] < cp) {
+            lo = mid + 1;
+        } else if (table[mid][0] > cp) {
+            hi = mid;
+        } else {
+            const row = &table[mid];
+            var len: usize = 1;
+            while (len < 4 and row[len] != 0) len += 1;
+            return row[1..len];
+        }
+    }
+    return null;
+}
+
+/// Whether `cp` is in a sorted table of ranges `{ lo, hi }`.
+fn inRanges(table: []const [2]u32, cp: u32) bool {
+    var lo: usize = 0;
+    var hi: usize = table.len;
+    while (lo < hi) {
+        const mid = (lo + hi) / 2;
+        if (table[mid][1] < cp) {
+            lo = mid + 1;
+        } else if (table[mid][0] > cp) {
+            hi = mid;
+        } else return true;
+    }
+    return false;
+}
+
+/// Final_Sigma, before: after skipping case-ignorable code points backward, a cased one comes.
+fn casedBefore(s: []const u8) bool {
+    var end = s.len;
+    while (end > 0) {
+        var start = end - 1;
+        while (start > 0 and end - start < 4 and s[start] & 0xc0 == 0x80) start -= 1;
+        const cp = std.unicode.utf8Decode(s[start..end]) catch return false;
+        if (!inRanges(&unicode_case.case_ignorable, cp)) return inRanges(&unicode_case.cased, cp);
+        end = start;
+    }
+    return false;
+}
+
+/// Final_Sigma, after: after skipping case-ignorable code points, a cased one comes.
+fn casedAfter(s: []const u8) bool {
+    var i: usize = 0;
+    while (i < s.len) {
+        const n: usize = std.unicode.utf8ByteSequenceLength(s[i]) catch return false;
+        if (i + n > s.len) return false;
+        const cp = std.unicode.utf8Decode(s[i..i + n]) catch return false;
+        if (!inRanges(&unicode_case.case_ignorable, cp)) return inRanges(&unicode_case.cased, cp);
+        i += n;
+    }
+    return false;
 }
 
 pub fn less(t: *cy.Thread) callconv(.c) Ret {

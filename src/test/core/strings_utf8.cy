@@ -95,6 +95,19 @@ t.eq(s.less('aa'), false)
 
 -- lower()
 t.eq('AB🦊C'.lower(), 'ab🦊c')
+-- Unicode case mappings, full and with Final_Sigma, as Python's `str.lower`.
+t.eq('naïve café', 'NAÏVE Café'.lower())
+t.eq('éàü', 'ÉÀÜ'.lower())
+t.eq('i\xcc\x87', 'İ'.lower())
+t.eq('οδος σας σ', 'ΟΔΟΣ ΣΑΣ Σ'.lower())
+t.eq('ας.', 'ΑΣ.'.lower())
+t.eq('ǆ', 'ǅ'.lower())
+t.eq('한국어 abc', '한국어 ABC'.lower())
+-- The Kelvin sign becomes an ASCII `k`.
+t.assert('K\xe2\x84\xaa'.lower().is_ascii())
+t.eq('kk', 'K\xe2\x84\xaa'.lower())
+-- Bytes that are not UTF-8 are kept.
+t.eq('a\xffb', 'A\xffB'.lower())
 
 -- repeat()
 t.eq(s.repeat(0), '')
@@ -148,6 +161,11 @@ t.eq('abc'.trim_left({'', 'a'}), 'bc')
 
 -- upper()
 t.eq(s.upper(), 'ABC🦊XYZ🐶')
+t.eq('STRASSE FI ʼN', 'Straße ﬁ ŉ'.upper())
+t.eq('ÉÀÜ', 'éàü'.upper())
+t.eq('Ǆ', 'ǆ'.upper())
+t.eq('ΑΣ', 'ας'.upper())
+t.eq('A\xffB', 'a\xffb'.upper())
 
 -- from_utf8() validates, str(bytes) does not.
 t.eq(str.from_utf8('abc🦊'.span()) !else 'bad', 'abc🦊')

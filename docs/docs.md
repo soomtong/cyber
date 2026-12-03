@@ -875,6 +875,22 @@ res = res.concat('end')
 'a' < 'ab'      --> true
 ```
 
+### Case conversion.
+`lower` and `upper` map every letter by the case rules of Unicode, as Python's `str.lower` and Rust's `to_lowercase` do. A letter can become more than one, so the length can change, and a capital sigma at the end of a word becomes the final `ς`:
+```cy
+'NAÏVE Café'.lower()    --> 'naïve café'
+'Straße'.upper()        --> 'STRASSE'
+'ΟΔΟΣ ΣΑΣ'.lower()      --> 'οδος σας'
+'한국어 ABC'.lower()     --> '한국어 abc'
+```
+The rules of one language, such as the dotless `ı` of Turkish, are not applied. Bytes that are not UTF-8 stay as they are. To compare words without their case, compare their `lower()`:
+```cy
+fn same_word(a str, b str) -> bool:
+    return a.lower() == b.lower()
+
+same_word('Café', 'CAFÉ')   --> true
+```
+
 ### Lines and padding.
 `lines` splits a string at `\n` and `\r\n` and drops the line breaks. A line break at the end does not start another line, and an empty string has no lines:
 ```cy
@@ -1152,9 +1168,9 @@ if ok:
 The `while` statement can be amended to unwrap an optional value using the capture `|_|` clause.
 The loop exits when `none` is encountered:
 ```cy
-iter := dir.walk()
-while iter.next() |entry|:
-    print(entry.name)
+walker := dir.walk()
+while walker.next()! |entry|:
+    print(entry.path)
 ```
 
 ## Vectors.
@@ -5780,6 +5796,25 @@ pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log'
 ```
 
 The older `os.exec(args)` runs one program and returns its `ExecResult`, like `os.cmd(args).run_status()`. It panics when the program can not be started.
+
+### Files and directories.
+`os.read_file(path)` returns the text of a file, and `error.Unicode` when it is not UTF-8, which tells text from a binary file. `os.write_file(path, text)` replaces a file. `os.open_dir(path)` opens a directory, and `dir.walk()` goes through it and every directory below it, depth-first: a directory comes before what is in it. Each `os.WalkEntry` has `path`, relative to the walked directory and joined with `/` (`\` on Windows), `name` and `kind`. The order inside one directory is the order of the OS, so sort the paths when the order matters:
+```cy
+use os
+
+-- The text files under `docs`, in order.
+dir := os.open_dir('docs')!
+var paths []str = {}
+walker := dir.walk()
+while walker.next()! |e|:
+    if e.kind == .file and e.name.ends_with('.md'):
+        paths += e.path
+paths.sort()
+for paths |p|:
+    text := os.read_file('docs/' + p) !else continue
+    print('%{p}: %{text.lines().len()} lines')
+```
+Symbolic links are listed with the kind `.sym_link` and are not followed. The walker opens a handle of its own, closes each directory when it has read it, and closes the rest when it is destroyed, so a walk can stop early with `break`. An error from opening a directory below skips it: the next call goes on after it. `dir.iterator()` lists one directory without going below it.
 
 ### JSON and TOON.
 The `json` module parses and writes JSON (RFC 8259). The `toon` module encodes and decodes [TOON](https://github.com/toon-format/spec) (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use `json.Value`:

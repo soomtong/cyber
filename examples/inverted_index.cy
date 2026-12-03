@@ -96,8 +96,8 @@ fn (&Index) parse(line str) -> Query:
                 phrase += m.text.lower()
             if phrase.len() > 0:
                 q.phrases += phrase
-        else c.get(2) != none:
-            q.without += c[2].lower()
+        else c.get(2) |word|:
+            q.without += word.text.lower()
         else:
             q.phrases += []str{c[3].lower()}
     return q

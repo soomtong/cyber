@@ -57,6 +57,12 @@ global and move what the borrow points to. Use the borrow in the statement that 
 the borrow points to. Read the argument into a local first.'이다. 전역 리스트 · 맵 안의 구조체에 `&&` 메서드를 부르면
 (`A[0].inc()`) 'Expected parent local.' 대신 지역에 복사해 바꾸고 되돌리라는 오류다.
 
+## `else opt |x|:`
+
+`else`의 조건도 `if`처럼 옵션을 풀어 캡처로 받는다: `if find(a, x) |i|: ... else find(b, x) |i|: ... else: ...`. 캡처 없는 `if` 뒤에도
+쓰고, 컴파일 타임 `#else opt |x|:`도 된다. 전에는 'Expected colon after else if condition.'이라 조건을 `!= none`으로 보고 다시 읽어야
+했다. tree-sitter 문법(`else_if_clause`의 `capture`)도 고쳤다. 결정 `docs/decisions/project_else_capture.md`.
+
 ## `str.count(needle)`
 
 `s.count(needle)`가 `needle`이 겹치지 않게 나오는 횟수를 센다(`'aaaa'.count('aa')`는 2). 빈 `needle`은 Python · Go처럼 룬

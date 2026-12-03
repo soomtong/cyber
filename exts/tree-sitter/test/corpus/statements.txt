@@ -44,6 +44,31 @@ if opt |x|: print(x)
     (block)))
 
 ============================================================
+Else with a capture
+============================================================
+
+if a |x|:
+    pass
+else b |y|:
+    pass
+
+------------------------------------------------------------
+
+(source_file
+  (if_statement
+    (identifier)
+    (capture
+      (identifier))
+    (block
+      (pass_statement))
+    (else_if_clause
+      (identifier)
+      (capture
+        (identifier))
+      (block
+        (pass_statement)))))
+
+============================================================
 Loops
 ============================================================
 

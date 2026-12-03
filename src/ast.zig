@@ -467,6 +467,8 @@ pub const IfStmt = struct {
 pub const ElseIfBlock = struct {
     cond: *Node align(8),
     stmts: []const *Node,
+    /// The capture of `else opt |x|:`, which unwraps the option `cond` like `if opt |x|:`.
+    unwrap: ?*Node = null,
     pos: u32,
 };
 

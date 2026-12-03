@@ -2152,6 +2152,18 @@ pub const Parser = struct {
             const cond = (try self.parseExpr(.{})) orelse {
                 return self.reportError("Expected else if condition.", &.{});
             };
+            // `else opt |x|:` unwraps an option like `if opt |x|:`.
+            var unwrap: ?*ast.Node = null;
+            if (self.peek().tag() == .vert_bar) {
+                self.advance();
+                unwrap = (try self.parseExpr(.{})) orelse {
+                    return self.reportError("Expected unwrap variable.", &.{});
+                };
+                if (self.peek().tag() != .vert_bar) {
+                    return self.reportError("Expected vertical bar.", &.{});
+                }
+                self.advance();
+            }
             token = self.peek();
             if (token.tag() == .colon) {
                 self.advance();
@@ -2159,6 +2171,7 @@ pub const Parser = struct {
                 var res = try self.ast.newNodeErase(.elseif_block, .{
                     .cond = cond,
                     .stmts = stmts,
+                    .unwrap = unwrap,
                     .pos = self.tokenPos(start),
                 });
                 if (ct) {

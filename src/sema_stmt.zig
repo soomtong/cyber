@@ -1345,6 +1345,17 @@ fn semaIfBlock2(c: *cy.Chunk, cond_n: *ast.Node, stmts: []const *ast.Node, outer
     if (if_stmt) |out| out.* = stmt;
 }
 
+/// `else cond:`, or `else opt |x|:` that unwraps an option like `if opt |x|:`.
+fn semaElseIfBlock(c: *cy.Chunk, block: *ast.ElseIfBlock, outer: usize, is_last: bool, end_reachable: *bool,
+    if_stmt: **ir.Stmt, node: *ast.Node) !void {
+    if (block.unwrap) |unwrap| {
+        var cond_moves_end: usize = undefined;
+        return semaIfUnwrapBlock(c, block.cond, unwrap, block.stmts, outer, is_last, end_reachable, if_stmt,
+            &cond_moves_end, node);
+    }
+    return semaIfBlock2(c, block.cond, block.stmts, outer, is_last, end_reachable, if_stmt, null, node);
+}
+
 /// For `unwrap_or`, `unwrap_or_block`.
 fn semaIfUnwrapBlock2(c: *cy.Chunk, opt: sema.ExprResult, opt_n: *ast.Node, opt_unwrap: ?*ast.Node,
     elem_of: ?sema.LocalId, body: *const fn (*cy.Chunk, u32, sema.ExprResult, *anyopaque) anyerror!void,
@@ -1522,7 +1533,7 @@ fn semaIfUnwrapStmt(c: *cy.Chunk, stmt: *ast.IfUnwrapStmt) !void {
                     const start = c.branch_moves.items.len;
                     const is_last = i + 1 == stmt.else_blocks.len;
                     c.semaBlocks.items[outer].move_branch = .else_cond;
-                    try semaIfBlock2(c, else_.cond, else_.stmts, outer, is_last, &end_reachable, &if_stmt, null, node);
+                    try semaElseIfBlock(c, else_, outer, is_last, &end_reachable, &if_stmt, node);
                     try endIfBranch(c, &branches, &kept, &if_stmt.cast(.if_block).body_head, end_reachable, start,
                         outer_start, branchVarEnd(c, outer_start, is_last));
                     if (!blocks_end_reachable and end_reachable) {
@@ -2335,7 +2346,7 @@ fn semaIfStmt(c: *cy.Chunk, node: *ast.IfStmt) !void {
                     const start = c.branch_moves.items.len;
                     const is_last = i + 1 == node.else_blocks.len;
                     c.semaBlocks.items[outer].move_branch = .else_cond;
-                    try semaIfBlock2(c, elseif.cond, elseif.stmts, outer, is_last, &end_reachable, &if_stmt, null, else_block);
+                    try semaElseIfBlock(c, elseif, outer, is_last, &end_reachable, &if_stmt, else_block);
                     try endIfBranch(c, &branches, &kept, &if_stmt.cast(.if_block).body_head, end_reachable, start,
                         outer_start, branchVarEnd(c, outer_start, is_last));
                     if (!blocks_end_reachable and end_reachable) {

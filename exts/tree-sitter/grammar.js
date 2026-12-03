@@ -440,7 +440,13 @@ module.exports = grammar({
       )),
 
     else_if_clause: ($) =>
-      seq(choice('else', '#else'), field('condition', $._expression), ':', field('body', $._suite)),
+      seq(
+        choice('else', '#else'),
+        field('condition', $._expression),
+        optional(field('capture', $.capture)),
+        ':',
+        field('body', $._suite),
+      ),
 
     else_clause: ($) => seq(choice('else', '#else'), ':', field('body', $._suite)),
 

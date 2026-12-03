@@ -623,6 +623,9 @@ fn evalStmt(c: *cy.Chunk, ctx: EvalContext, stmt: *ast.Node) !EvalStmtResult {
                     }
                     if (block.type() == .elseif_block) {
                         const elseif_block = block.cast(.elseif_block);
+                        if (elseif_block.unwrap) |unwrap| {
+                            return c.reportError("Unsupported: an `else` with a capture in a compile-time function.", unwrap);
+                        }
                         cond_res = try cte.evalCheck(c, elseif_block.cond, c.sema.bool_t);
                         if (cond_res.value.asBool()) {
                             return evalStmts(c, ctx, elseif_block.stmts);

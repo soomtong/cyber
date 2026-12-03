@@ -1186,6 +1186,35 @@ if opt |value|:
 ```
 When the payload is a `NoCopy` type, the capture takes it out of the option. An option that is read from a variable is [moved](#moving) then, so the variable can not be used after the statement (`if make() |v|:` and `while it.next() |v|:` take the payload of a new value; `while o |v|:` with a variable `o` from outside the loop is an error, see [moving](#moving)). An option in a member (`if s.opt |v|:`) is not moved: 'Cannot copy `?Foo`, type member implements `NoCopy`.'
 
+An `else` with a condition takes a capture the same way, so a chain of lookups tries one option after another. Its capture is a variable of that branch only:
+```cy
+fn find(xs []int, x int) -> ?int:
+    for xs |i, y|:
+        if y == x:
+            return i
+    return none
+
+fn where(x int) -> str:
+    if find({1, 2}, x) |i|:
+        return 'first list, at %{i}'
+    else find({3, 4}, x) |i|:
+        return 'second list, at %{i}'
+    else:
+        return 'in neither'
+
+print(where(4))     --> second list, at 1
+```
+An `else` with a capture can come after an `if` without one, and a regex capture group that may not take part is a natural case:
+```cy
+part := regex.compile(`"([^"]*)"|-(\w+)`)!
+for part.captures_all('"a b" -c') |c|:
+    if c.get(1) |quoted|:
+        print('phrase %{quoted.text}')
+    else c.get(2) |word|:
+        print('without %{word.text}')
+```
+`#else opt |v|:` does the same at compile time, after `#if`.
+
 The capture unwraps the whole condition. An operand of `and` or `or` is a `bool`, so `if ok and s.index('=') |i|:` is a compile error. Put the unwrap in an `if` of its own:
 ```cy
 if ok:
@@ -6186,19 +6215,21 @@ for word.find_all('The cat, the CAFÉ.') |i, m|:
 --> 2 9 the
 --> 3 13 café
 ```
-Alternatives with their own groups read input of several forms in one pass. `c.get(1)` tells whether the first alternative matched, and the groups of the others are `''` then:
+Alternatives with their own groups read input of several forms in one pass. `c.get(i)` is `none` for a group that did not take part, so an `if` with an `else` for each alternative takes the one that matched. `(?:^|\s)` lets a `-` count only at the start of a word, so the `-` of `e-mail` excludes nothing:
 ```cy
-part := regex.compile(`"([^"]*)"|(-?)(\w+)`)!
-for part.captures_all('hash "linked list" -tree') |c|:
+part := regex.compile(`"([^"]*)"|(?:^|\s)-(\w+)|(\w+)`)!
+for part.captures_all('hash "linked list" -tree e-mail') |c|:
     if c.get(1) |quoted|:
         print('phrase: %{quoted.text}')
-    else c[2] == '-':
-        print('without: %{c[3]}')
+    else c.get(2) |word|:
+        print('without: %{word.text}')
     else:
         print('word: %{c[3]}')
 --> word: hash
 --> phrase: linked list
 --> without: tree
+--> word: e
+--> word: mail
 ```
 
 ### Parsing expression grammars.

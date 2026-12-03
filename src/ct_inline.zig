@@ -395,6 +395,25 @@ fn elseBlocks(c: *cy.Chunk, else_blocks: []*ast.Node) !void {
         const else_b = ct_else.cast(.ct_stmt).child;
         if (else_b.type() == .elseif_block) {
             const else_ = else_b.cast(.elseif_block);
+            if (else_.unwrap) |unwrap| {
+                // `#else opt |x|:`, like `#if opt |x|:` (`ifUnwrapStmt`).
+                const opt = try cte.eval(c, else_.cond);
+                defer c.heap.destructValue(opt);
+                if (opt.type.kind() != .option) {
+                    return c.reportErrorFmt("Expected optional type, found `{}`.", &.{v(opt.type.name())}, else_.cond);
+                }
+                const option_t = opt.type.cast(.option);
+                const unwrapped = (try c.heap.unwrap_option_or(option_t, opt.value)) orelse continue;
+                if (unwrap.type() != .ident) {
+                    c.heap.destructValue2(option_t.child_t, unwrapped);
+                    return c.reportErrorFmt("Unsupported unwrap declaration: {}", &.{v(unwrap.type())}, unwrap);
+                }
+                const start = try pushCtBlock(c, @ptrCast(else_b));
+                try cte.localDecl2(c, unwrap.cast(.ident).name.slice(), option_t.child_t, unwrapped, unwrap);
+                try evalStmts(c, else_.stmts);
+                try popInlineCtBlock(c, start);
+                return;
+            }
             const cond_res = try cte.evalCheck(c, else_.cond, c.sema.bool_t);
             if (!cond_res.value.asBool()) {
                 continue;

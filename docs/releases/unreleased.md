@@ -150,3 +150,12 @@ infer `none` value, found `Int`.'. 예제 `parallel_jobs` · `background_job`은
   scope [&]T`)이 컴파일되고 해제된 메모리를 읽었다. 이제 'Cannot assign to local `s` with a value that has a shorter
   lifetime.' 오버로드 호출에 옮길 수 없는 `NoCopy` 값(`self.out.append(self.arr)`)이 'Cannot copy `Array[str]`' 대신 맞는
   후보를 찾는다.
+
+## Text 예제 일곱
+
+karan Text 범주: `examples/reverse.cy`(룬 단위 뒤집기), `examples/pig_latin.cy`, `examples/vowels.cy`,
+`examples/palindrome.cy`(유니코드 글자 · 숫자로 판정, 가운데에서 넓혀 가장 긴 회문), `examples/word_count.cy`(`wc`와 많이
+쓴 낱말, 결과는 Python과 같다), `examples/ciphers.cy`(Caesar · Vigenère · Vernam, `random.secure_bytes` 일회용 패드,
+카이제곱으로 Caesar 풀기), `examples/regex_query.cy`(일치 표시, 그룹 이름, 패턴 오류 아래 caret). 룬 분류 · `str(runes)` ·
+인자 없는 `split()`, `str(r32)` · `len_utf8` · `\u{H..}`, `[&]T` 인자 변환을 끌어냈다. 매뉴얼에는 글자별 개수 벡터와
+상수 벡터 조회, `capture_names`, 룬 단위 caret, "인자 아니면 한 줄씩" 입력 꼴을 더했다.

@@ -43,3 +43,10 @@ Notable examples will be listed here:
 - [shortest_path.cy](shortest_path.cy) - Finds the shortest route between places of a road map with Dijkstra's algorithm and a `Heap`, or the distance from one place to every other.
 - [spanning_tree.cy](spanning_tree.cy) - Finds a minimum spanning tree with Kruskal's algorithm and a union-find structure, and checks its weight against Prim's algorithm with a `Heap`.
 - [euler_path.cy](euler_path.cy) - Finds an Eulerian path or cycle with Hierholzer's algorithm, or tells why there is none, for the bridges of Königsberg, a house drawn in one stroke or a given graph.
+- [reverse.cy](reverse.cy) - Reverses text by its runes, so `é` and `세` stay whole, from arguments or a line at a time.
+- [pig_latin.cy](pig_latin.cy) - Translates English into Pig Latin, moving `qu` as one, keeping a capital at the front and the punctuation where it was.
+- [vowels.cy](vowels.cy) - Counts the vowels of text, in all and each one, from arguments or all of stdin.
+- [palindrome.cy](palindrome.cy) - Tells whether text is a palindrome by its letters and digits in any script and case, and shows the longest palindrome in text that is not one.
+- [word_count.cy](word_count.cy) - Counts the lines, words, runes and bytes of files or stdin as `wc` does, and lists the words used most.
+- [ciphers.cy](ciphers.cy) - Encrypts and decrypts with the Caesar, Vigenère and Vernam ciphers, the last with a one-time pad from the secure random source, and cracks a Caesar shift by letter frequencies.
+- [regex_query.cy](regex_query.cy) - Tries a regular expression on text, marks each match, lists the groups by number and name, and puts a caret under the place of a pattern that does not compile.

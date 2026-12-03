@@ -1413,6 +1413,18 @@ a[2] = 300
 print(a[2])    --> 300
 ```
 
+`[N]T(v)` makes a vector of `N` copies of `v`. A table of counts by letter is a vector indexed by the distance from `'a'`, and a constant vector is a small set to look a value up in (`index`, `contains`):
+```cy
+counts := [26]int(0)
+for 'hello' |c|:
+    counts[int(c - 'a')] += 1
+print(counts[int('l' - 'a')])   --> 2
+
+const Vowels = [_]byte{'a', 'e', 'i', 'o', 'u'}
+print(Vowels.index('o').?)      --> 3
+print(Vowels.contains('y'))     --> false
+```
+
 ### Partial vectors.
 Sometimes a vector prefers to be incrementally initialized where the uninitialized elements are unowned. The partial vector type denoted as `[..N]T` keeps track of how many elements in the vector are initialized at runtime so that it can be properly deinitialized:
 ```cy
@@ -6306,6 +6318,20 @@ while os.input('Card number: ')! |line|:
         break
     all_ok = check(line) and all_ok
 ```
+A text tool takes its text from the arguments, or else a line at a time. At a terminal it prompts and stops at an empty line; from a pipe it reads every line and prints no prompt, so `echo 'abc' | cyber reverse.cy` prints only the answer:
+```cy
+fn main() -> !void:
+    args := os.args()[1..]
+    for args |text|:
+        print(reverse(text))
+    if args.len() > 0:
+        return
+    terminal := os.stdin().is_terminal()
+    while os.input(if (terminal) 'Text: ' else '')! |line|:
+        if terminal and line.len() == 0:
+            break
+        print(reverse(line))
+```
 `os.stdout().write_all(s)` writes without a line break. At a terminal, `\r` goes back to the start of the line and `\e[K` clears the rest of it, so a countdown rewrites one line. `\a` rings the bell:
 ```cy
 out := os.stdout()
@@ -6556,6 +6582,14 @@ print(re.replace_all('a=1 b=22', |c| c['key'].upper() + ':' + c[2]))   --> A:1 B
 ```
 `split(s)` returns the pieces between the matches, `split(s, limit)` at most `limit` pieces. `regex.escape(s)` returns a pattern that matches `s` itself.
 
+`re.capture_names()` has an entry for each group, group 0 first, with `''` for a group without a name. It labels the groups of each match:
+```cy
+re := regex.compile(`(?P<key>\w+)=(\d+)`)!
+print(re.capture_names())         --> {'', 'key', ''}
+for re.captures_all('a=1 b=22') |c|:
+    print('%{c['key']} %{c[2]}')  --> a 1, b 22
+```
+
 The syntax:
 
 | | |
@@ -6580,6 +6614,20 @@ try:
 else |err|:
     print('%{err} at %{diag.pos}: %{diag.msg}')
 --> error.Syntax at 8: Backreferences (`\1`) and octal escapes are not supported: matching never backtracks. Capture both parts and compare them in code. A character by number is `\x41` or `\x{1F600}`.
+```
+`diag.pos` is a byte offset. A caret under the place counts the runes before it, so it stands right under a pattern with letters of several bytes:
+```cy
+fn compile(pattern str) -> ?regex.Regex:
+    var diag regex.Diag = {}
+    re := regex.compile(pattern, &&diag) !else:
+        eprint(pattern)
+        eprint('%{' '.repeat(pattern[..diag.pos].count())}^ %{diag.msg}')
+        return none
+    return re
+
+_ = compile('세계(b')
+--> 세계(b
+-->   ^ This group is not closed. Add `)`, or write `\(` to match a parenthesis.
 ```
 A counted repetition is expanded, so `\w{100}` is 100 steps of the program. A program over `regex.MaxInsts` (32768) instructions is `error.TooBig`, and groups, classes and repetitions nest at most `regex.MaxDepth` (250) deep. The number of instructions times the capture slots (two per group, counting group 0) must not be over `regex.MaxSlotTable` (1048576), or `compile` returns `error.TooBig`, so a search with captures takes at most 16 MiB. Write `(?:...)` for a group that needs no capture. One search takes at most the size of the program times the length of the input. A compiled `Regex` does not change: compile once and use it for every search.
 

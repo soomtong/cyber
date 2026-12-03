@@ -32,8 +32,8 @@
   (2026-12-03, core `Heap[T]`와 trait 제약 오류 문구를 끌어냄). 다음은 Text 범주(사용자 결정 2026-12-03): Pig Latin, 모음 · 낱말
   세기, 회문, Caesar · Vigenère 암호, regex 질의 도구 등. 첫 마찰(룬 분류, `str(runes)`, 인자 없는 `split()`)은 끝
   (`project_rune_class.md`). 둘째 마찰(`str(r32)`가 룬의 글자, `is_rune` · `len_utf8`, `\u{H..}`, `[]T` · `Array` · `[N]T`를
-  `[&]T` 인자로 그대로)도 끝(`project_rune_class.md` 후속, `project_span_arg.md`). 초안(reverse, pig_latin, vowels,
-  palindrome, word_count, ciphers, regex_query)을 examples/로 옮기는 일이 남았다.
+  `[&]T` 인자로 그대로)도 끝(`project_rune_class.md` 후속, `project_span_arg.md`). Text 일곱(reverse, pig_latin,
+  vowels, palindrome, word_count, ciphers, regex_query)은 examples/에 들어갔다(2026-12-03). 다음 범주는 사용자에게 묻는다.
 - [x] 매뉴얼 보강: 지난 예제 서른셋의 규칙 · 패턴 · 이디엄을 `docs/docs.md`에 채움(2026-12-03, unreleased.md "매뉴얼 보강").
   새 예제는 위 규칙대로 그때그때. 하다 드러난 마찰은 아래 "결정 대기: 매뉴얼에서 드러난 마찰".
 - [ ] 매뉴얼에서 드러난 마찰(사용자 결정 2026-12-03, 모두 권장안): `!else none` · `else none`의 `?T` 추론(끝,

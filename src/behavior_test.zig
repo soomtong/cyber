@@ -1439,6 +1439,13 @@ test "Compile." {
     try compileCase("../examples/shortest_path.cy");
     try compileCase("../examples/spanning_tree.cy");
     try compileCase("../examples/euler_path.cy");
+    try compileCase("../examples/reverse.cy");
+    try compileCase("../examples/pig_latin.cy");
+    try compileCase("../examples/vowels.cy");
+    try compileCase("../examples/palindrome.cy");
+    try compileCase("../examples/word_count.cy");
+    try compileCase("../examples/ciphers.cy");
+    try compileCase("../examples/regex_query.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

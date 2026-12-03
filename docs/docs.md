@@ -1432,11 +1432,11 @@ var merged []int = {1, 2}
 merged += []int{5, 6, 7}[1..]
 print(merged)                   --> {1, 2, 6, 7}
 ```
-A vector `[N]T` has no `contains` or `join` of its own: `[..]` gives a slice of it that has them:
+A vector `[N]T` has the methods that read or reorder a slice in place: `contains`, `index`, `join`, `last`, `max`, `min`, `max_by_key`, `min_by_key`, `sort`, `sort_by_key` and `reverse`. The others, such as `to_slice`, go through `[..]`, which gives a span of it:
 ```cy
 const Functions = [_]str{'sin', 'cos', 'ln'}
-print(Functions[..].contains('cos'))   --> true
-print(Functions[..].join(', '))        --> sin, cos, ln
+print(Functions.contains('cos'))   --> true
+print(Functions.join(', '))        --> sin, cos, ln
 ```
 
 ### Sub-slices.

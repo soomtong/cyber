@@ -5374,6 +5374,74 @@ fn (&Vector[]) iterator() -> int:
 fn (&Vector[]) len() -> int:
     return N
 
+-- The methods that read a slice, so a vector needs no `[..]` for them: `Names.contains(x)`, `Names.join(', ')`.
+
+#[cond=type.is_copyable(T)]
+fn (&Vector[]) contains(needle T) -> bool:
+    return self[0..].contains(needle)
+
+#[cond=type.is_copyable(T)]
+fn (&Vector[]) index(needle T) -> ?int:
+    return self[0..].index(needle)
+
+--| Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`.
+#[cond=type.is_copyable(T)]
+fn (&Vector[]) join(sep str) -> str:
+    return self[0..].join(sep)
+
+#[cond=type.is_copyable(T)]
+fn (&Vector[]) last() -> T:
+    return self[N-1]
+
+--| Sorts in ascending order with `<`. The element type needs a `<` operator.
+#[cond=meta.has_decl(T, '<')]
+fn (&Vector[]) sort():
+    self[0..].sort(|a, b| a < b)
+
+--| Sorts with the given `less` function.
+fn (&Vector[]) sort(less &OpaqueFunc[LessFn[T]]):
+    self[0..].sort(less)
+
+--| Sorts in ascending order of the key that `key` returns for an element. Elements with the same key keep
+--| their order.
+#[cond=type.is_copyable(T)]
+fn (&Vector[]) sort_by_key(key &OpaqueFunc[fn(T) -> %K]):
+    self[0..].sort_by_key(key)
+
+#[cond=!type.is_copyable(T)]
+fn (&Vector[]) sort_by_key(key &OpaqueFunc[fn(&T) -> %K]):
+    self[0..].sort_by_key(key)
+
+--| Reverses the order of the elements in place.
+fn (&Vector[]) reverse():
+    self[0..].reverse()
+
+--| The largest element by `<`, the first of equal ones, or `none` when the vector is empty.
+fn (&Vector[]) max() -> ?T:
+    return self[0..].max()
+
+--| The smallest element by `<`, the first of equal ones, or `none` when the vector is empty.
+fn (&Vector[]) min() -> ?T:
+    return self[0..].min()
+
+--| The element with the largest key that `key` returns, the first of those with equal keys.
+#[cond=type.is_copyable(T)]
+fn (&Vector[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    return self[0..].max_by_key(key)
+
+--| The element with the smallest key that `key` returns, the first of those with equal keys.
+#[cond=type.is_copyable(T)]
+fn (&Vector[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    return self[0..].min_by_key(key)
+
+#[cond=!type.is_copyable(T)]
+fn (&Vector[]) max_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
+    return self[0..].max_by_key(key)
+
+#[cond=!type.is_copyable(T)]
+fn (&Vector[]) min_by_key(key &OpaqueFunc[fn(&T) -> %K]) -> ?T:
+    return self[0..].min_by_key(key)
+
 -- `scope` so a vector of borrows (`[2]&int`) can be iterated: an element borrows what the vector borrows.
 fn (scope &Vector[]) next(idx &int) -> scope ?T:
     if idx.* >= N:

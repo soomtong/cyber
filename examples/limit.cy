@@ -88,8 +88,8 @@ fn unknown_name(c &peg.Capture) -> ?str:
     if c.name == 'name' and c.text != 'x' and c.text != 'pi' and c.text != 'e':
         return '`%{c.text}` is not `x`, `pi` or `e`.'
     if c.name == 'call':
-        if !Functions[..].contains(c.kids[0].text):
-            return '`%{c.kids[0].text}` is not a function. The functions are %{Functions[..].join(', ')}.'
+        if !Functions.contains(c.kids[0].text):
+            return '`%{c.kids[0].text}` is not a function. The functions are %{Functions.join(', ')}.'
         -- The argument only: the first capture is the name of the function.
         return unknown_name(&c.kids[1])
     for c.kids |&k|:

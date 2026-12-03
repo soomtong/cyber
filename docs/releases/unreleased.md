@@ -117,3 +117,9 @@ Running programs, Files and directories, Paths)을 넣었다.
 목표 타입 없는 `if (c) x else none`도 `?T`라 람다에서 된다(`|s| if (s.len() > 3) s else none`). 전에는 'Expected `?T` to
 infer `none` value, found `Int`.'. 예제 `parallel_jobs` · `background_job`은 숨은 `os.now()` · `os.sleep(ns)` 대신
 `time.monotonic()` · `time.sleep(d)`를 쓴다. 결정 문서 `docs/decisions/project_none_default.md`.
+
+## `[N]T`의 슬라이스 읽기 메서드
+
+고정 길이 벡터 `[N]T`에 `contains` · `index` · `join` · `last` · `max` · `min` · `max_by_key` · `min_by_key` · `sort` ·
+`sort_by_key` · `reverse`가 생겼다(`Array`처럼 `Span`에 맡긴다). 전에는 `Functions[..].contains(x)`처럼 `[..]`를 거쳐야
+했다. 예제 `limit.cy`가 `Functions.contains` · `Functions.join`을 쓴다.

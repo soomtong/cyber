@@ -13,7 +13,7 @@ use os
 use regex
 
 -- The documents of a run without arguments.
-const Samples = [5]str{
+const Samples = [_]str{
     'An array keeps its elements next to each other, so the element at an index is found at once.',
     'A linked list keeps each element in a node that points to the next node. Finding an element walks the list.',
     'A hash map finds the value of a key at once on average: the hash of the key picks the place to look.',

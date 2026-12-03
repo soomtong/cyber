@@ -29,12 +29,15 @@
 - [ ] F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
   `Array` · `[N]T` 판.
 - [ ] 예제: karan Classic Algorithms 네 개는 끝(2026-11-29). Data Structures의 역색인(`examples/inverted_index.cy`)은 끝(2026-12-03,
-  유니코드 `lower` · `upper`, `Dir.walk`, `m[k]` 자리 · `get_or_put`, `str.count(needle)`을 끌어냄). 다음 범주는 사용자에게 묻는다.
+  유니코드 `lower` · `upper`, `Dir.walk`, `m[k]` 자리 · `get_or_put`, `str.count(needle)`을 끌어냄). Graph 넷(`connected` · `shortest_path` · `spanning_tree` · `euler_path`)도 끝
+  (2026-12-03, core `Heap[T]`와 trait 제약 오류 문구를 끌어냄). 다음 범주는 사용자에게 묻는다.
 - [ ] 매뉴얼 보강: 지난 예제(`examples/README.md`의 Numbers · Classic Algorithms 서른셋)에서 쓴 규칙 · 패턴 · 이디엄을 `docs/docs.md`의
   해당 절에 예와 함께 채운다(사용자, 2026-12-03). 새 예제는 위 규칙대로 그때그때.
 - `Dir.walk`·맵 남은 것: F-258(aarch64 linux `O_DIRECTORY`), walk의 정렬 · 깊이 제한 · `skip_dir` 없음, Windows 미실행
   (`project_os_walk.md` 한계). `m[k]` 자리는 키가 있어야 함(`get_or_put` 사용), Rust `Entry`식 "있었는지" 없음. `\w+`는
   `Windows는`을 한 낱말로 읽는다(예제 질의에서 드러남, 형태소 분리는 범위 밖).
+- 매뉴얼 목차(`docs/docs.md` 앞 표)에 원래부터 빠진 절이 스물 남짓(Hello World, Integer overflow, String comparison, `@init`
+  계열, Newtypes, OS errors 등). 목차 파서(`doc_cli.zig`)는 제목만 보므로 동작에는 영향이 없다.
 - 작은 남은 것: `xs == {}`가 'Expected a target type or at least one element.', `Slice == Span` 섞기 불가, `==` 없는 원소 오류
   사슬이 선언 줄을 가리킴, 내려가는 범위의 `step_by`는 `for` 머리에서만, `step_by` 루프가 `while`보다 약 3% 느림, `?.` 뒤 LSP
   완성 미확인, `Duration.truncate` 없음.

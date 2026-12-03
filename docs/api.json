@@ -455,6 +455,18 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
+    {"module": "core", "name": "Heap", "syntax": "Heap[T]", "kind": "struct", "tparams": "[T Any]", "doc": "A priority queue: a binary min-heap that `pop` takes the least element from, by the `<` of `T`. `push` and `pop` take O(log n) time, and `Heap[T]{...}` makes a heap of n elements in O(n). For the greatest element first, give the element type a `<` that compares the other way. Elements that are equal come out in no set order.",
+      "methods": [
+        {"name": "push", "recv": "&&Heap[]", "sig": "push(val T)", "doc": "Adds `val`."},
+        {"name": "pop", "recv": "&&Heap[]", "sig": "pop() -> ?T", "doc": "Removes the least element and returns it, or returns `none` when the heap is empty."},
+        {"name": "peek", "recv": "&Heap[]", "sig": "peek() -> ?T", "doc": "Returns the least element without removing it, or `none` when the heap is empty."},
+        {"name": "len", "recv": "&Heap[]", "sig": "len() -> int", "doc": "Returns the number of elements."},
+        {"name": "clear", "recv": "&&Heap[]", "sig": "clear()", "doc": "Removes every element."},
+        {"name": "sift_down", "recv": "&&Heap[]", "sig": "sift_down(i int)"},
+        {"name": "swap", "recv": "&&Heap[]", "sig": "swap(i int, j int)"}
+      ],
+      "funcs": [],
+      "aliases": {"length": "len", "size": "len", "count": "len"}},
     {"module": "core", "name": "Pair", "syntax": "Pair[K, V]", "kind": "struct", "tparams": "[K Any, V Any]",
       "methods": [],
       "funcs": [],

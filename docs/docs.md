@@ -550,6 +550,7 @@ See [Custom types -> Operator methods](#operator-methods).
 * [Maps.](#maps)
   * [Map operations.](#map-operations)
   * [Changing a value in place.](#changing-a-value-in-place)
+* [Heaps.](#heaps)
 * [Implicit casts.](#implicit-casts)
 * [Type casts.](#type-casts)
 </td>
@@ -1364,6 +1365,35 @@ arr.remove(1)
 `sort` and `sort_by_key` are a stable merge sort: they take O(n log n) time, and elements that are not less than each other
 keep their order.
 
+A slice is also a stack and a queue. `pop()` removes the last element and returns it, or `none` when the slice is empty. A queue that only grows needs no removing: an index walks it from the front while the loop appends at the back. A breadth-first search finds the nodes in the order of their distance from the start, and the slice ends up holding them in that order:
+```cy
+links := [][]int{{1, 2}, {3}, {3}, {}}
+
+-- Depth-first, with a stack.
+var stack []int = {0}
+seen := []bool(links.len(), false)
+while stack.pop() |node|:
+    if seen[node]:
+        continue
+    seen[node] = true
+    print(node)                   --> 0, 2, 3, 1
+    for links[node] |next|:
+        stack += next
+
+-- Breadth-first, with a queue.
+var order []int = {0}
+found := []bool(links.len(), false)
+found[0] = true
+head := 0
+while head < order.len():
+    for links[order[head]] |next|:
+        if !found[next]:
+            found[next] = true
+            order += next
+    head += 1
+print(order)                      --> {0, 1, 2, 3}
+```
+
 `max`, `min`, `max_by_key` and `min_by_key` (also on `Array` and `[&]T`) return an option: `none` for an empty slice.
 Of equal elements or keys, they return the first one, for `max` as well as for `min` (like Python's `max(key=)` and Go's
 `slices.MaxFunc`), so `xs.index(xs.max().?)` is the index of the element they return. `max` and `min` need a `<` on the element
@@ -1654,6 +1684,34 @@ A map is `NoCopy`, so a loop over a list of maps borrows each one, `for maps |&m
 a := Map[str, int]{a=1, b=2}
 print(a == Map[str, int]{b=2, a=1})   --> true
 ```
+
+## Heaps.
+A `Heap` is a priority queue: `pop` takes out the least element, by the `<` of the element type. `push` and `pop` take O(log n) time, and `peek` returns the least element without taking it out. Both return `none` when the heap is empty, so `while h.pop() |x|:` takes the elements out in order:
+```cy
+h := Heap[int]{5, 1, 4}
+h.push(2)
+print(h.len())       --> 4
+print(h.peek())      --> 1
+while h.pop() |x|:
+    print(x)         --> 1, 2, 4, 5
+```
+
+A heap built with elements in its initializer is arranged in O(n) time, less than pushing them one by one. A struct gets an order from a `<` operator, which can compare one field. Dijkstra's shortest paths take the nearest place that is not settled yet:
+```cy
+type Step:
+    dist  int
+    place str
+
+fn (&Step) `<`(o &Step) -> bool:
+    return self.dist < o.dist
+
+queue := Heap[Step]{{dist=7, place='Brook'}, {dist=9, place='Corley'}}
+queue.push({dist=2, place='Ashby'})
+print(queue.pop().?.place)   --> Ashby
+```
+For the greatest element first, declare a `<` that compares the other way (`self.dist > o.dist`), or push negated numbers. Elements that are equal come out in no set order; to keep the order they went in, add a counter to the element and compare it when the rest is equal.
+
+The elements must be copyable and have `<`. Otherwise making the heap is a compile error: '`Heap` orders its elements with `<`, and `Q` has none. Declare ``fn (&Q) `<`(o &Q) -> bool``.' A `Heap` is `NoCopy`, like an `Array`.
 
 ## Implicit casts.
 Closely related types are implicitly casted to fit the target type:

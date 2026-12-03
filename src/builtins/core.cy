@@ -2950,6 +2950,92 @@ type Table:
 -- fn Table.@set(self, name str, value Object):
 --     (self as ^MapValue.Auto[str, Object])[name] = value
 
+--| A priority queue: a binary min-heap that `pop` takes the least element from, by the `<` of `T`. `push` and
+--| `pop` take O(log n) time, and `Heap[T]{...}` makes a heap of n elements in O(n). For the greatest element first,
+--| give the element type a `<` that compares the other way. Elements that are equal come out in no set order.
+type Heap[T Any]:
+    with NoCopy
+    items Array[T]
+
+fn Heap[] :: @init_sequence(init [&]T) -> Self:
+    #if !type.is_copyable(T):
+        meta.error('`Heap` needs elements that can be copied, and `' + type.name(T) + '` is `NoCopy`.')
+    #if !meta.has_decl(T, '<'):
+        #name := type.name(T)
+        #decl := 'fn (&' + name + ') `<`(o &' + name + ') -> bool'
+        meta.error('`Heap` orders its elements with `<`, and `' + name + '` has none. Declare ``' + decl + '``.')
+    h := Self{items={}}
+    h.items.ensure_cap(init.len())
+    for init |x|:
+        h.items << x
+    -- From the last parent up, each parent moves down below its smaller child as far as needed.
+    for init.len() / 2..>0 |i|:
+        h.sift_down(i - 1)
+    return h
+
+--| Adds `val`.
+fn (&&Heap[]) push(val T):
+    #if !type.is_copyable(T):
+        meta.error('`Heap` needs elements that can be copied, and `' + type.name(T) + '` is `NoCopy`.')
+    #if !meta.has_decl(T, '<'):
+        #name := type.name(T)
+        #decl := 'fn (&' + name + ') `<`(o &' + name + ') -> bool'
+        meta.error('`Heap` orders its elements with `<`, and `' + name + '` has none. Declare ``' + decl + '``.')
+    self.items << val
+    i := self.items.len() - 1
+    while i > 0:
+        parent := (i - 1) / 2
+        if !(self.items[i] < self.items[parent]):
+            break
+        self.swap(i, parent)
+        i = parent
+
+--| Removes the least element and returns it, or returns `none` when the heap is empty.
+fn (&&Heap[]) pop() -> ?T:
+    if self.items.len() == 0:
+        return none
+    top := self.items[0]
+    last := self.items.pop().?
+    if self.items.len() > 0:
+        self.items[0] = last
+        self.sift_down(0)
+    return top
+
+--| Returns the least element without removing it, or `none` when the heap is empty.
+fn (&Heap[]) peek() -> ?T:
+    if self.items.len() == 0:
+        return none
+    return self.items[0]
+
+--| Returns the number of elements.
+fn (&Heap[]) len() -> int:
+    return self.items.len()
+
+--| Removes every element.
+fn (&&Heap[]) clear():
+    self.items.clear()
+
+-- Moves the element at `i` down below its smaller child while that child is less.
+fn (&&Heap[]) sift_down(i int):
+    n := self.items.len()
+    at := i
+    while true:
+        least := at
+        left := 2 * at + 1
+        if left < n and self.items[left] < self.items[least]:
+            least = left
+        if left + 1 < n and self.items[left + 1] < self.items[least]:
+            least = left + 1
+        if least == at:
+            return
+        self.swap(at, least)
+        at = least
+
+fn (&&Heap[]) swap(i int, j int):
+    tmp := self.items[i]
+    self.items[i] = self.items[j]
+    self.items[j] = tmp
+
 type Pair[K Any, V Any]:
     left  K
     right V

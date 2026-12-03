@@ -616,6 +616,7 @@ fn test_types(run: *Runner) void {
     run.case("types/trait_error.cy");
     run.case("types/trait_param_type_error.cy");
     run.case("types/trait_param_count_error.cy");
+    run.case("types/template_trait_constraint_error.cy");
     run.case("types/trait_param_extra_error.cy");
     run.case("types/trait.cy");
     run.case("types/trait_enum.cy");
@@ -903,6 +904,9 @@ fn test_core(run: *Runner) void {
     run.case("core/map_place.cy");
     run.case("core/map_place_borrow_error.cy");
     run.case("core/map_get_or_put_borrow_error.cy");
+    run.case("core/heap.cy");
+    run.case("core/heap_no_less_error.cy");
+    run.case("core/heap_nocopy_error.cy");
     run.case("core/Map.cy");
     run.case("core/map_object_key.cy");
     run.case("core/map_eq.cy");
@@ -1413,6 +1417,10 @@ test "Compile." {
     try compileCase("../examples/closest_pair.cy");
     try compileCase("../examples/sorting.cy");
     try compileCase("../examples/inverted_index.cy");
+    try compileCase("../examples/connected.cy");
+    try compileCase("../examples/shortest_path.cy");
+    try compileCase("../examples/spanning_tree.cy");
+    try compileCase("../examples/euler_path.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

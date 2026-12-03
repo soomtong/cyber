@@ -52,3 +52,26 @@ karan Data Structures의 역색인. 주어진 파일과 디렉터리 아래의 �
 `-낱말`(없어야 함), 대소문자 무관. 맞는 문서는 tf-idf로 줄 세워 그 줄과 함께 보인다. 예제가 끌어낸 변경: `str.lower` ·
 `upper`의 유니코드 매핑, `os.Dir.walk`, `m[k]` 자리와 `Map.get_or_put`, `str.count(needle)`. 매뉴얼에는 Maps의 "Changing a value
 in place.", "Searching.", Regular expressions의 낱말 나누기와 갈래 질의 파싱을 더했다.
+
+## `Heap[T]`
+
+core에 우선순위 큐 `Heap[T]`를 더했다. `T`의 `<`로 비교하는 이진 최소 힙이다: `Heap[int]{5, 1, 4}`(O(n)로 쌓는다),
+`push(val)`, `pop() -> ?T`(가장 작은 것), `peek() -> ?T`, `len()`, `clear()`. 다른 순서는 원소 구조체에 `<`를 선언한다.
+원소는 복사할 수 있어야 하고 `<`가 있어야 한다. 아니면 만드는 자리에서 '`Heap` orders its elements with `<`, and `Q` has none.
+Declare ``fn (&Q) `<`(o &Q) -> bool``.' 같은 오류다. 같은 원소가 나오는 순서는 정하지 않는다. 결정
+`docs/decisions/project_heap.md`.
+
+## 템플릿 매개변수 trait 제약의 오류 문구
+
+`type Box[T Copyable]`에 `Box[Array[int]]`처럼 제약을 구현하지 않는 타입을 주면 '`Array[int]` does not implement `Copyable`,
+which the parameter requires.'(전에는 'Expected type `Copyable`. Found `type`.').
+
+## 그래프 예제 넷
+
+karan Graph 범주: `examples/connected.cy`(links로 그래프 만들기, BFS 연결 성분, Kosaraju 강한 연결 성분),
+`examples/shortest_path.cy`(Dijkstra), `examples/spanning_tree.cy`(Kruskal + union-find, Prim으로 대조),
+`examples/euler_path.cy`(Hierholzer, 쾨니히스베르크 다리와 한붓그리기 집). 간선은 줄마다 `a - b`(양쪽) · `a -> b`(한쪽)와
+선택적 무게로, 넷이 같은 파일을 읽는다. 노드 10만 · 간선 50만에서 Dijkstra 약 3초, 최소 신장 트리 약 4초(Release), 결과는
+Python `heapq` · Kruskal과 같다. 매뉴얼에는 "Heaps." 절과 슬라이스를 스택(`pop()`) · 큐(앞에서 걷는 인덱스)로 쓰는 깊이 우선 ·
+너비 우선 탐색 예를 더했고, 목차에서 빠졌던 절(Searching, Case conversion, Changing a value in place, Reading input,
+Running programs, Files and directories, Paths)을 넣었다.

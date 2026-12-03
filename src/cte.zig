@@ -1262,6 +1262,13 @@ pub fn evalExpr(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
                     if (try sema_type.implements(c, _type, target_t.cast(.generic_trait), node)) {
                         return Expr.initValue(res_val);
                     }
+                    if (cstr.check) {
+                        const type_name = try c.sema.allocTypeName(_type);
+                        defer c.alloc.free(type_name);
+                        const trait_name = try c.sema.allocTypeName(target_t);
+                        defer c.alloc.free(trait_name);
+                        return c.reportErrorFmt("`{}` does not implement `{}`, which the parameter requires.", &.{v(type_name), v(trait_name)}, node);
+                    }
                 },
                 else => {},
             }

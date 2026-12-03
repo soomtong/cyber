@@ -39,3 +39,7 @@ Notable examples will be listed here:
 - [closest_pair.cy](closest_pair.cy) - Finds the closest pair of points by divide and conquer in O(n log n) and checks it against measuring every pair, for points from arguments, a pipe or a seeded `random` set.
 - [sorting.cy](sorting.cy) - Sorts with merge sort and bubble sort, generic over the element with a `less` function, counts their comparisons and swaps and checks both against the built-in sort.
 - [inverted_index.cy](inverted_index.cy) - Indexes the text files under a directory, or built-in samples, as a map from each word to where it is, and answers queries with words, phrases in quotes and `-word`, ranked by tf-idf.
+- [connected.cy](connected.cy) - Builds a graph from a list of links and tells whether it is connected, by breadth-first search, and finds the strongly connected components of one-way links with Kosaraju's algorithm.
+- [shortest_path.cy](shortest_path.cy) - Finds the shortest route between places of a road map with Dijkstra's algorithm and a `Heap`, or the distance from one place to every other.
+- [spanning_tree.cy](spanning_tree.cy) - Finds a minimum spanning tree with Kruskal's algorithm and a union-find structure, and checks its weight against Prim's algorithm with a `Heap`.
+- [euler_path.cy](euler_path.cy) - Finds an Eulerian path or cycle with Hierholzer's algorithm, or tells why there is none, for the bridges of Königsberg, a house drawn in one stroke or a given graph.

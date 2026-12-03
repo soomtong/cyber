@@ -1,6 +1,7 @@
 -- Runs several commands at once with `Cmd.start`, then waits for each and reports its exit code.
 -- Run it on a POSIX system: `cyber examples/parallel_jobs.cy`.
 use os
+use time
 
 -- Three jobs that take different times. One fails.
 jobs := []os.Cmd{
@@ -10,7 +11,7 @@ jobs := []os.Cmd{
 }
 
 -- `start` returns while the job runs, so all three run at the same time.
-start := os.now()!
+start := time.monotonic()
 procs := Array[os.Process]{}
 for jobs |job|:
     p := job.start()!
@@ -25,4 +26,4 @@ for procs |&p|:
     print('pid %{p.pid()}: exit %{code}, output: %{out}')
     if code != 0:
         failed += 1
-print('%{failed} of %{procs.len()} failed in about %{(os.now()! - start) / 100_000_000 * 100} ms')
+print('%{failed} of %{procs.len()} failed in about %{(time.monotonic() - start).round(time.millis(100)).format()}')

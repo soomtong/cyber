@@ -1,6 +1,7 @@
 -- Starts a program that keeps running on its own with `Cmd.detach`, talks to it, then stops it by its process id.
 -- Run it on a POSIX system with `python3` and `curl`: `cyber examples/background_job.cy`.
 use os
+use time
 
 port := '8765'
 dir := os.cmd({'mktemp', '-d'}).read()!.trim()
@@ -21,12 +22,12 @@ for 0..50:
     body = fetch.read() !else ''
     if body != '':
         break
-    os.sleep(100_000_000)!
+    time.sleep(time.millis(100))
 print('got: %{body.trim()}')
 
 -- The process id is all that is left of it: `kill` stops it.
 os.cmd({'kill', '%{pid}'}).run()!
-os.sleep(200_000_000)!
+time.sleep(time.millis(200))
 print('server log:')
 print(os.read_file(log)!.trim())
 

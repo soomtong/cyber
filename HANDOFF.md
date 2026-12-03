@@ -28,7 +28,9 @@
 - [ ] `Span`의 빌림 순회(`for v[..] |&e|`)가 없다. 지금은 인덱스로 `&v[i]`.
 - [ ] F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
   `Array` · `[N]T` 판.
-- [ ] 예제: karan Classic Algorithms 네 개는 끝(2026-11-29). 다음 범주(Data Structures 등)는 사용자에게 확인.
+- [ ] 예제: karan Classic Algorithms 네 개는 끝(2026-11-29). 다음은 Data Structures(사용자, 2026-12-03).
+- [ ] 매뉴얼 보강: 지난 예제(`examples/README.md`의 Numbers · Classic Algorithms 서른셋)에서 쓴 규칙 · 패턴 · 이디엄을 `docs/docs.md`의
+  해당 절에 예와 함께 채운다(사용자, 2026-12-03). 새 예제는 위 규칙대로 그때그때.
 - 작은 남은 것: `xs == {}`가 'Expected a target type or at least one element.', `Slice == Span` 섞기 불가, `==` 없는 원소 오류
   사슬이 선언 줄을 가리킴, 내려가는 범위의 `step_by`는 `for` 머리에서만, `step_by` 루프가 `while`보다 약 3% 느림, `?.` 뒤 LSP
   완성 미확인, `Duration.truncate` 없음.
@@ -45,6 +47,8 @@
 ## 예제 작업 규칙
 
 - 걸리는 곳을 우회하지 말고 언어 · std를 고친다. 언어 결정이 갈리면 권고를 붙여 AskUserQuestion으로 묻는다.
+- 예제마다 매뉴얼(`docs/docs.md`)에 그 예제의 규칙 · 코드 패턴 · 이디엄을 해당 절에 짧은 예와 함께 더한다. 사용자가 매뉴얼로
+  언어를 배우고 있어 예가 풍부하고 다양할수록 좋다(2026-12-03).
 - 예제마다: `src/behavior_test.zig` 끝의 `compileCase("../examples/<이름>.cy")`, `examples/README.md` 한 줄, `unreleased.md` 절,
   tars-agent `docs/TODO.md`의 cyber 변경 항목(사용자 영향 변경만), 가능하면 Python 참조 구현과 대조.
 - 예제 확인: `task test:behavior FILTER=<이름>.cy`가 `Compile.`의 그 예제도 컴파일한다(`FILTER=Compile.`은 전부). 통과한

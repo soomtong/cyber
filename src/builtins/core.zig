@@ -179,6 +179,9 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
 
     // str
     .{"str.init_rune",    zErrFunc(str_initRune)},
+    .{"str.rune_in",      cFunc(string.runeIn)},
+    .{"str.initRunes",    zErrFunc(string.initRunes)},
+    .{"str.rune_case",    cFunc(string.runeCase)},
     .{"str.initPtrSpan", zErrFunc(string.initPtrSpan)},
     .{"str.isUtf8",      cFunc(string.isUtf8)},
     .{"str.+",           zErrFunc(string.concat)},

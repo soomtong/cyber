@@ -913,6 +913,7 @@ fn test_core(run: *Runner) void {
     run.case("core/global_element_ex_borrow_error.cy");
     run.case("core/heap.cy");
     run.case("core/vector_slice_methods.cy");
+    run.case("core/rune_class.cy");
     run.case("core/heap_no_less_error.cy");
     run.case("core/heap_nocopy_error.cy");
     run.case("core/Map.cy");

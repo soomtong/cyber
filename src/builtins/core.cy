@@ -618,6 +618,56 @@ fn (Raw[]) fmt(format NumberFormat, config NumberFormatConfig) -> str:
 
 #[bind] fn raw_fmt(x r64, format NumberFormat, config NumberFormatConfig) -> str
 
+-- The tests and case mappings of a rune, an `r32` from `str.runes` or `rune_at`, by the Unicode tables of `regex`.
+-- The names are those of Go's `unicode` package.
+
+--| Whether the rune is a letter of any script (general category L): `'é'`, `'세'` and `'Ж'` are.
+#[cond=Bits == 32]
+fn (Raw[]) is_letter() -> bool:
+    return str.rune_in(int(self), 0)
+
+--| Whether the rune is a decimal digit of any script (Nd): `'7'` and `'٧'` are, `'½'` is not.
+#[cond=Bits == 32]
+fn (Raw[]) is_digit() -> bool:
+    return str.rune_in(int(self), 1)
+
+--| Whether the rune is a number of any kind (N): a digit, `'Ⅻ'` or `'½'`.
+#[cond=Bits == 32]
+fn (Raw[]) is_number() -> bool:
+    return str.rune_in(int(self), 2)
+
+--| Whether the rune is white space (White_Space): a space, a tab, a line break, `U+00A0` or `U+3000`.
+#[cond=Bits == 32]
+fn (Raw[]) is_space() -> bool:
+    return str.rune_in(int(self), 3)
+
+--| Whether the rune is an upper case letter (Lu).
+#[cond=Bits == 32]
+fn (Raw[]) is_upper() -> bool:
+    return str.rune_in(int(self), 4)
+
+--| Whether the rune is a lower case letter (Ll).
+#[cond=Bits == 32]
+fn (Raw[]) is_lower() -> bool:
+    return str.rune_in(int(self), 5)
+
+--| Whether the rune is punctuation (P): `'!'`, `'«'` and `'。'` are, `'+'` and `'$'` are symbols.
+#[cond=Bits == 32]
+fn (Raw[]) is_punct() -> bool:
+    return str.rune_in(int(self), 6)
+
+--| The upper case of the rune by the simple mapping, one rune to one: `'é'` to `'É'`. `'ß'` stays `'ß'`.
+--| `str.upper` maps whole strings, `'ß'` to `'SS'`.
+#[cond=Bits == 32]
+fn (Raw[]) upper() -> r32:
+    return r32(str.rune_case(int(self), true))
+
+--| The lower case of the rune by the simple mapping, one rune to one.
+#[cond=Bits == 32]
+fn (Raw[]) lower() -> r32:
+    return r32(str.rune_case(int(self), false))
+
+
 type i8  = Int[8]
 type i16 = Int[16]
 type i32 = Int[32]
@@ -4406,6 +4456,18 @@ fn str :: @init(span [&]byte) -> str:
 #[bind='str.initPtrSpan']
 fn str :: @init(span PtrSpan[byte]) -> str
 
+--| The runes in UTF-8, as Rust's `collect::<String>()` and Python's `''.join(chars)`: collect runes from
+--| `s.runes()` into a `[]r32`, change them, and make the string once. Panics for a value that is not a rune
+--| (a surrogate or beyond `0x10FFFF`).
+fn str :: @init(runes []r32) -> str:
+    return str(runes.span())
+
+fn str :: @init(runes [&]r32) -> str:
+    return str.init_runes(as[PtrSpan[r32]] runes)
+
+#[bind='str.initRunes']
+-fn str :: init_runes(span PtrSpan[r32]) -> str
+
 --| Returns a `str` copied from the bytes, or `error.Unicode` when they are not valid UTF-8.
 --| Use this for bytes from outside the program (files, sockets, process output); `str(bytes)` does not validate.
 fn str :: from_utf8(span PtrSpan[byte]) -> Utf8Error!str:
@@ -4538,6 +4600,10 @@ fn str :: @init(x %T) -> str:
         #else:
             pass
     return false
+
+-- The tests and case mappings of `r32` (`is_letter` and the others).
+#[bind] -fn str :: rune_in(r int, class int) -> bool
+#[bind] -fn str :: rune_case(r int, upper bool) -> int
 
 --| Converts a rune to a string. Panics for a negative number, a number beyond 0x10FFFF and a surrogate.
 #[bind]
@@ -5182,6 +5248,32 @@ fn pad_count(s str, width int, fill str) -> int:
     return n
 
 --| Returns a list of UTF-8 strings split at occurrences of `sep`.
+--| Splits at runs of white space (`r.is_space()`) and leaves out empty strings, as Python's `s.split()` and Go's
+--| `strings.Fields`: `'  a b\t\nc '.split()` is `{'a', 'b', 'c'}`. White space only gives an empty slice.
+fn (&str) split() -> []str:
+    res := []str{}
+    len := self.len()
+    start := -1
+    pos := 0
+    while pos < len:
+        at := pos
+        b := self[pos]
+        var space bool = undef
+        if b < 0x80:
+            space = b == ' ' or (b >= 0x09 and b <= 0x0d)
+            pos += 1
+        else:
+            space = (str_next_rune(self.*, &pos) ?else r32(0)).is_space()
+        if space:
+            if start >= 0:
+                res += self[start..at]
+                start = -1
+        else start < 0:
+            start = at
+    if start >= 0:
+        res += self[start..]
+    return res
+
 fn (&str) split(sep str) -> []str:
     res := []str{}
     if self.len() == 0:

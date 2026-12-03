@@ -129,3 +129,10 @@ infer `none` value, found `Int`.'. 예제 `parallel_jobs` · `background_job`은
 모든 enum 타입에 `E.cases()`가 생겼다. 모든 case를 선언 순서로 담은 `[N]E`라 `for Base.cases() |b|:`로 돌고 `len` ·
 `index`를 쓴다. enum이 `fn E :: cases()`를 선언하면 그것이 먼저다. `str(e)`가 보간과 같은 `Weekday.monday`를 준다(전에는 'Can not convert `Weekday` to `str`.'), 그래서
 `Weekday.cases().join(' ')`도 된다. 결정 문서 `docs/decisions/project_enum_cases.md`.
+
+## 룬 분류, `str(runes)`, `split()`
+
+`r32`(`s.runes()`의 룬)에 Go 이름의 유니코드 판정이 생겼다: `is_letter` · `is_digit` · `is_number` · `is_space` ·
+`is_upper` · `is_lower` · `is_punct`, 그리고 룬 하나를 바꾸는 `upper()` · `lower()`. `str(runes)`가 `[]r32`를 한 번에
+문자열로 만든다. 인자 없는 `s.split()`이 공백의 연속에서 나누고 빈 문자열을 버린다(Python `s.split()`). 결정 문서
+`docs/decisions/project_rune_class.md`.

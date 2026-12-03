@@ -922,6 +922,37 @@ for '7x'.runes() |r|:
     if r >= '0' and r <= '9':
         print(int(r - '0'))    --> 7
 ```
+A rune knows its kind by the tables of Unicode, with the names of Go's `unicode` package: `is_letter` (a letter of any script), `is_digit` (a decimal digit), `is_number` (also `½` and `Ⅻ`), `is_space`, `is_upper`, `is_lower` and `is_punct`. `r.upper()` and `r.lower()` map one rune to one rune (`ß` stays `ß`; `str.upper` maps it to `SS`):
+```cy
+for 'Été 7, 세계!'.runes() |r|:
+    if r.is_letter():
+        print(str.init_rune(r.upper()))   --> É, T, É, 세, 계
+```
+`str(runes)` turns a `[]r32` into a string at once. Collecting runes, changing them and making the string at the end is how a string is rebuilt rune by rune:
+```cy
+fn reverse(s str) -> str:
+    var rs []r32 = {}
+    for s.runes() |r|:
+        rs += r
+    rs.reverse()
+    return str(rs)
+
+print(reverse('Héllo, 세계!'))   --> !계세 ,olléH
+
+-- A palindrome reads the same both ways, by its letters and digits, in any case.
+fn is_palindrome(s str) -> bool:
+    var rs []r32 = {}
+    for s.runes() |r|:
+        if r.is_letter() or r.is_digit():
+            rs += r.lower()
+    for 0..rs.len() / 2 |i|:
+        if rs[i] != rs[rs.len() - 1 - i]:
+            return false
+    return true
+
+print(is_palindrome('A man, a plan, a canal: Panama'))   --> true
+```
+A rune is a code point, so a letter written with a combining mark (`e` and U+0301) is two runes, and `reverse` puts the mark on another letter. There is no grapheme cluster segmentation.
 
 `str.rune_at` returns the rune from a given byte index:
 ```cy
@@ -983,6 +1014,15 @@ print(parts)                  --> {'7', '30', '05'}
 print(parts.len())            --> 3
 print('  19.99 \n'.trim())    --> 19.99
 print('2.50'.trim_right('0')) --> 2.5
+```
+`split()` with no argument splits at runs of white space and leaves out the empty strings, as Python's `s.split()` and Go's `strings.Fields`, so it reads the words of a line however they are spaced:
+```cy
+print('  one  two\tthree\n'.split())   --> {'one', 'two', 'three'}
+print('   '.split())                    --> {}
+
+words := 0
+for text.lines() |line|:
+    words += line.split().len()
 ```
 A `for` over a string goes through its bytes. `str.is_ascii_digit(c)` and the other byte tests check each one:
 ```cy

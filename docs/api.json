@@ -65,13 +65,22 @@
         {"name": ">>", "recv": "Raw[]", "sig": ">>(right Self) -> Self"},
         {"name": "fmt", "recv": "Raw[]", "sig": "fmt() -> str"},
         {"name": "fmt", "recv": "Raw[]", "sig": "fmt(format NumberFormat) -> str", "doc": "Formats the integer (interpreted as unsigned) using a NumberFormat."},
-        {"name": "fmt", "recv": "Raw[]", "sig": "fmt(format NumberFormat, config NumberFormatConfig) -> str"}
+        {"name": "fmt", "recv": "Raw[]", "sig": "fmt(format NumberFormat, config NumberFormatConfig) -> str"},
+        {"name": "is_letter", "recv": "Raw[]", "sig": "is_letter() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is a letter of any script (general category L): `'é'`, `'세'` and `'Ж'` are."},
+        {"name": "is_digit", "recv": "Raw[]", "sig": "is_digit() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is a decimal digit of any script (Nd): `'7'` and `'٧'` are, `'½'` is not."},
+        {"name": "is_number", "recv": "Raw[]", "sig": "is_number() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is a number of any kind (N): a digit, `'Ⅻ'` or `'½'`."},
+        {"name": "is_space", "recv": "Raw[]", "sig": "is_space() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is white space (White_Space): a space, a tab, a line break, `U+00A0` or `U+3000`."},
+        {"name": "is_upper", "recv": "Raw[]", "sig": "is_upper() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is an upper case letter (Lu)."},
+        {"name": "is_lower", "recv": "Raw[]", "sig": "is_lower() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is a lower case letter (Ll)."},
+        {"name": "is_punct", "recv": "Raw[]", "sig": "is_punct() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is punctuation (P): `'!'`, `'«'` and `'。'` are, `'+'` and `'$'` are symbols."},
+        {"name": "upper", "recv": "Raw[]", "sig": "upper() -> r32", "cond": "Bits == 32", "doc": "The upper case of the rune by the simple mapping, one rune to one: `'é'` to `'É'`. `'ß'` stays `'ß'`. `str.upper` maps whole strings, `'ß'` to `'SS'`."},
+        {"name": "lower", "recv": "Raw[]", "sig": "lower() -> r32", "cond": "Bits == 32", "doc": "The lower case of the rune by the simple mapping, one rune to one."}
       ],
       "funcs": [
         {"name": "decode", "sig": "decode(data &[Bits/8]byte) -> Self"},
         {"name": "decode", "sig": "decode(data &[Bits/8]byte, endian Endian) -> Self", "doc": "Returns the integer value starting from the pointer with the given endian."}
       ],
-      "aliases": {}},
+      "aliases": {"toLowerCase": "lower", "toUpperCase": "upper", "toLower": "lower", "toUpper": "upper", "lowercase": "lower", "uppercase": "upper", "to_lowercase": "lower", "to_uppercase": "upper"}},
     {"module": "core", "name": "Int", "syntax": "Int[Bits]", "kind": "builtin", "tparams": "[Bits EvalInt]", "doc": "A two's complement signed integer for bit widths: 8, 16, 32, and 64.",
       "methods": [
         {"name": "~", "recv": "Int[]", "sig": "~() -> Self"},
@@ -615,7 +624,8 @@
         {"name": "pad_left", "recv": "&str", "sig": "pad_left(width int, fill str) -> str", "doc": "Returns the string with `fill` added at the start until it has `width` runes. `fill` must be one rune."},
         {"name": "pad_right", "recv": "&str", "sig": "pad_right(width int) -> str", "doc": "Returns the string with spaces added at the end until it has `width` runes. A string with `width` runes or more is returned as it is."},
         {"name": "pad_right", "recv": "&str", "sig": "pad_right(width int, fill str) -> str", "doc": "Returns the string with `fill` added at the end until it has `width` runes. `fill` must be one rune."},
-        {"name": "split", "recv": "&str", "sig": "split(sep str) -> []str", "doc": "Returns a list of UTF-8 strings split at occurrences of `sep`."},
+        {"name": "split", "recv": "&str", "sig": "split() -> []str", "doc": "Returns a list of UTF-8 strings split at occurrences of `sep`. Splits at runs of white space (`r.is_space()`) and leaves out empty strings, as Python's `s.split()` and Go's `strings.Fields`: `'  a b\\t\\nc '.split()` is `{'a', 'b', 'c'}`. White space only gives an empty slice."},
+        {"name": "split", "recv": "&str", "sig": "split(sep str) -> []str"},
         {"name": "starts_with", "recv": "&str", "sig": "starts_with(prefix str) -> bool", "doc": "Returns whether the `str` starts with `prefix`."},
         {"name": "trim_left", "recv": "&str", "sig": "trim_left(delim str) -> str"},
         {"name": "trim_left", "recv": "&str", "sig": "trim_left(delims AsSpan[str]) -> str", "doc": "Trims until none of `delims` is at that end, in any order."},

@@ -3,7 +3,7 @@ q := Heap[Array[int]]{}
 --cytest: error
 --CompileError: `Heap` needs elements that can be copied, and `Array[int]` is `NoCopy`.
 --
---core:2962:9:
+--core:3012:9:
 --        meta.error('`Heap` needs elements that can be copied, and `' + type.name(T) + '` is `NoCopy`.')
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `Heap[Array[int]]` here:

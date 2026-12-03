@@ -30,7 +30,8 @@
 - [ ] 예제: karan Classic Algorithms 네 개는 끝(2026-11-29). Data Structures의 역색인(`examples/inverted_index.cy`)은 끝(2026-12-03,
   유니코드 `lower` · `upper`, `Dir.walk`, `m[k]` 자리 · `get_or_put`, `str.count(needle)`을 끌어냄). Graph 넷(`connected` · `shortest_path` · `spanning_tree` · `euler_path`)도 끝
   (2026-12-03, core `Heap[T]`와 trait 제약 오류 문구를 끌어냄). 다음은 Text 범주(사용자 결정 2026-12-03): Pig Latin, 모음 · 낱말
-  세기, 회문, Caesar · Vigenère 암호, regex 질의 도구 등.
+  세기, 회문, Caesar · Vigenère 암호, regex 질의 도구 등. 첫 마찰(룬 분류, `str(runes)`, 인자 없는 `split()`)은 끝
+  (`project_rune_class.md`). 문자열의 `\u{...}` 이스케이프가 없다(룬 리터럴엔?).
 - [x] 매뉴얼 보강: 지난 예제 서른셋의 규칙 · 패턴 · 이디엄을 `docs/docs.md`에 채움(2026-12-03, unreleased.md "매뉴얼 보강").
   새 예제는 위 규칙대로 그때그때. 하다 드러난 마찰은 아래 "결정 대기: 매뉴얼에서 드러난 마찰".
 - [ ] 매뉴얼에서 드러난 마찰(사용자 결정 2026-12-03, 모두 권장안): `!else none` · `else none`의 `?T` 추론(끝,

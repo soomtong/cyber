@@ -1,5 +1,6 @@
 const std = @import("std");
 const unicode_case = @import("unicode_case.zig");
+const uni = @import("../std/regex_unicode.zig");
 const stdx = @import("stdx");
 const cy = @import("../cyber.zig");
 const Ret = cy.C.Ret;
@@ -21,6 +22,24 @@ pub fn initPtrSpan(t: *cy.Thread) !Ret {
         ret.* = try t.heap.init_str(span.items(u8));
         return RetOk;
     }
+}
+
+/// `str(runes)`: the runes of a `[]r32` in UTF-8.
+pub fn initRunes(t: *cy.Thread) !Ret {
+    const ret = t.ret(cy.heap.Str);
+    const span = t.param(cy.heap.PtrSpan);
+    const runes = if (span.len == 0) &[_]u32{} else span.items(u32);
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(t.alloc);
+    try buf.ensureTotalCapacity(t.alloc, runes.len);
+    for (runes) |cp| {
+        if (cp > 0x10FFFF or !std.unicode.utf8ValidCodepoint(@intCast(cp))) {
+            return t.ret_panic_fmt("Invalid rune: {}", &.{cy.fmt.v(cp)});
+        }
+        try appendRune(t.alloc, &buf, cp);
+    }
+    ret.* = try t.heap.init_str(buf.items);
+    return RetOk;
 }
 
 pub fn isUtf8(t: *cy.Thread) callconv(.c) Ret {
@@ -744,4 +763,61 @@ pub fn repeat(t: *cy.Thread) !Ret {
             return RetOk;
         }
     }
+}
+
+fn uniTable(comptime name: []const u8) u16 {
+    for (uni.names) |n| {
+        if (std.mem.eql(u8, n.name, name)) return n.table;
+    }
+    @compileError("no Unicode table " ++ name);
+}
+
+/// The tables of `r.is_letter()` and the others, by the class number that core.cy passes: letter (L), digit (Nd),
+/// number (N), space (White_Space), upper (Lu), lower (Ll), punctuation (P).
+const rune_tables = [_]u16{
+    uniTable("l"), uniTable("nd"), uniTable("n"), uni.space, uniTable("lu"), uniTable("ll"), uniTable("p"),
+};
+
+/// `r.is_letter()` and the other tests of a rune: whether the code point is in the Unicode table of the class `id`
+/// (`rune_tables`), from the tables of `regex`.
+pub fn runeIn(t: *cy.Thread) callconv(.c) Ret {
+    const ret = t.ret(bool);
+    const cp = t.param(i64);
+    const id = t.param(i64);
+    if (cp < 0 or cp > 0x10FFFF) {
+        ret.* = false;
+        return RetOk;
+    }
+    const table = uni.tables[rune_tables[@intCast(@min(@max(id, 0), rune_tables.len - 1))]];
+    const c: u32 = @intCast(cp);
+    var lo: usize = 0;
+    var hi: usize = table.len;
+    ret.* = false;
+    while (lo < hi) {
+        const mid = lo + (hi - lo) / 2;
+        const r = table[mid];
+        if (c < r[0]) {
+            hi = mid;
+        } else if (c > r[1]) {
+            lo = mid + 1;
+        } else {
+            ret.* = true;
+            break;
+        }
+    }
+    return RetOk;
+}
+
+/// `r.upper()` and `r.lower()`: the simple case mapping of a rune, one rune to one (`ß` stays `ß`).
+pub fn runeCase(t: *cy.Thread) callconv(.c) Ret {
+    const ret = t.ret(i64);
+    const cp = t.param(i64);
+    const to_upper = t.param(bool);
+    if (cp < 0 or cp > 0x10FFFF) {
+        ret.* = cp;
+        return RetOk;
+    }
+    const table: []const [2]u32 = if (to_upper) &unicode_case.upper else &unicode_case.lower;
+    ret.* = findPair(table, @intCast(cp)) orelse cp;
+    return RetOk;
 }

@@ -505,6 +505,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/span_ex_borrow_whole.cy");
     run.case("memory/span_ex_borrow_elem_write_error.cy");
     run.case("memory/span_write.cy");
+    run.case("memory/span_arg.cy");
+    run.case("memory/span_arg_ex_borrow_error.cy");
+    run.case("memory/span_arg_temp_escape_error.cy");
+    run.case("memory/span_arg_generic_scope_error.cy");
     run.case("memory/borrow_container_two_owners_error.cy");
     run.case("memory/borrow_container_field_store_error.cy");
     run.case("memory/borrow_in_buffer_error.cy");
@@ -1020,6 +1024,9 @@ fn test_core(run: *Runner) void {
     run.case("core/list_infer_int_elem_error.cy");
     run.case("syntax/string_escape_error.cy");
     run.case("syntax/string_escape_hex_error.cy");
+    run.case("syntax/string_escape_rune_error.cy");
+    run.case("syntax/string_escape_rune_range_error.cy");
+    run.case("syntax/string_escape_rune_byte_error.cy");
     run.case("control_flow/elif_error.cy");
     run.case("core/and_option_unwrap_error.cy");
     run.case("core/list_infer_bool_elem_error.cy");

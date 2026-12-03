@@ -656,6 +656,25 @@ fn (Raw[]) is_lower() -> bool:
 fn (Raw[]) is_punct() -> bool:
     return str.rune_in(int(self), 6)
 
+--| Whether the value is a Unicode scalar value: up to `0x10FFFF` and not a surrogate.
+#[cond=Bits == 32]
+fn (Raw[]) is_rune() -> bool:
+    n := int(self)
+    return n <= 0x10ffff and (n < 0xd800 or n > 0xdfff)
+
+--| The number of bytes of the rune in UTF-8, 1 to 4, as Rust's `char::len_utf8`: what `str.runes` steps over.
+--| A value that is not a rune counts as U+FFFD, 3 bytes.
+#[cond=Bits == 32]
+fn (Raw[]) len_utf8() -> int:
+    n := int(self)
+    if n < 0x80:
+        return 1
+    if n < 0x800:
+        return 2
+    if n < 0x10000 or !self.is_rune():
+        return 3
+    return 4
+
 --| The upper case of the rune by the simple mapping, one rune to one: `'é'` to `'É'`. `'ß'` stays `'ß'`.
 --| `str.upper` maps whole strings, `'ß'` to `'SS'`.
 #[cond=Bits == 32]
@@ -4506,7 +4525,9 @@ fn str :: @init(x %T) -> str:
     #else T == r16:
         return x.fmt(.hex)
     #else T == r32:
-        return x.fmt(.hex)
+        -- A rune, as from `str.runes`, gives its character like a `byte` does. A value that is not a rune (a
+        -- surrogate, beyond `0x10FFFF`) gives U+FFFD. `fmt(.hex)` gives the digits.
+        return str.init_rune(if (x.is_rune()) int(x) else 0xfffd)
     #else T == r64:
         return x.fmt(.hex)
     #else T == i8:
@@ -5432,6 +5453,10 @@ fn (scope &Vector[]) @index_addr(idx int) -> scope &T:
     return @scope_ptr_to_borrow('self', as[Ptr[T]] self + idx)
 
 fn (scope &Vector[]) @slice() -> scope [&]T:
+    return self[0..N]
+
+--| The elements as a span `[&]T`, as `self[..]`. A `[N]T` argument for a `[&]T` parameter is borrowed this way.
+fn (scope &Vector[]) span() -> scope [&]T:
     return self[0..N]
 
 fn (scope &Vector[]) @slice(start int) -> scope [&]T:

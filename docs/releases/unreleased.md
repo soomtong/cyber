@@ -136,3 +136,17 @@ infer `none` value, found `Int`.'. 예제 `parallel_jobs` · `background_job`은
 `is_upper` · `is_lower` · `is_punct`, 그리고 룬 하나를 바꾸는 `upper()` · `lower()`. `str(runes)`가 `[]r32`를 한 번에
 문자열로 만든다. 인자 없는 `s.split()`이 공백의 연속에서 나누고 빈 문자열을 버린다(Python `s.split()`). 결정 문서
 `docs/decisions/project_rune_class.md`.
+
+## 룬의 출력, `\u{H..}`, `[&]T` 인자
+
+- 깨지는 변경: `str(r32)`(그래서 `print`와 보간)는 룬의 글자다. 전에는 `0x1f436` 같은 16진수였다. 숫자는 `r.fmt()` ·
+  `int(r)`. 룬이 아닌 값은 U+FFFD로 쓴다. `r.is_rune()`과 `r.len_utf8()`(UTF-8 바이트 수)이 생겼다.
+- 문자열 이스케이프 `\u{H..}`: 16진 1..6자리의 룬을 UTF-8로(`'caf\u{e9}'`, `'\u{1F600}'`). 서로게이트와 `10FFFF` 너머는
+  컴파일 오류.
+- `[]T` · `Array[T]` · `[N]T`를 `[&]T` 매개변수에 그대로 넘긴다: `f(nums)`가 `f(nums.span())`과 같다. 제네릭 `[&]%T`도
+  원소 타입을 묶는다. 오버로드에서는 span 없이 맞는 후보가 먼저다(`xs += xs`는 전처럼 복사). 결정 문서
+  `docs/decisions/project_span_arg.md`, `project_rune_class.md`의 후속.
+- 고침: 제네릭 함수의 `scope` 반환이 인자의 수명을 이어받는다. 전에는 `keep(mk().span())`(`fn keep(scope xs [&]%T) ->
+  scope [&]T`)이 컴파일되고 해제된 메모리를 읽었다. 이제 'Cannot assign to local `s` with a value that has a shorter
+  lifetime.' 오버로드 호출에 옮길 수 없는 `NoCopy` 값(`self.out.append(self.arr)`)이 'Cannot copy `Array[str]`' 대신 맞는
+  후보를 찾는다.

@@ -73,6 +73,8 @@
         {"name": "is_upper", "recv": "Raw[]", "sig": "is_upper() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is an upper case letter (Lu)."},
         {"name": "is_lower", "recv": "Raw[]", "sig": "is_lower() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is a lower case letter (Ll)."},
         {"name": "is_punct", "recv": "Raw[]", "sig": "is_punct() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is punctuation (P): `'!'`, `'«'` and `'。'` are, `'+'` and `'$'` are symbols."},
+        {"name": "is_rune", "recv": "Raw[]", "sig": "is_rune() -> bool", "cond": "Bits == 32", "doc": "Whether the value is a Unicode scalar value: up to `0x10FFFF` and not a surrogate."},
+        {"name": "len_utf8", "recv": "Raw[]", "sig": "len_utf8() -> int", "cond": "Bits == 32", "doc": "The number of bytes of the rune in UTF-8, 1 to 4, as Rust's `char::len_utf8`: what `str.runes` steps over. A value that is not a rune counts as U+FFFD, 3 bytes."},
         {"name": "upper", "recv": "Raw[]", "sig": "upper() -> r32", "cond": "Bits == 32", "doc": "The upper case of the rune by the simple mapping, one rune to one: `'é'` to `'É'`. `'ß'` stays `'ß'`. `str.upper` maps whole strings, `'ß'` to `'SS'`."},
         {"name": "lower", "recv": "Raw[]", "sig": "lower() -> r32", "cond": "Bits == 32", "doc": "The lower case of the rune by the simple mapping, one rune to one."}
       ],
@@ -685,6 +687,7 @@
       "aliases": {"push": "append", "add": "append", "length": "len", "size": "len", "count": "len"}},
     {"module": "core", "name": "Vector", "syntax": "[N]T", "kind": "builtin", "tparams": "[T Any, N int]",
       "methods": [
+        {"name": "span", "recv": "&Vector[]", "sig": "span() -> [&]T", "doc": "The elements as a span `[&]T`, as `self[..]`. A `[N]T` argument for a `[&]T` parameter is borrowed this way."},
         {"name": "==", "recv": "&Vector[]", "sig": "==(o &Self) -> bool", "doc": "Whether the elements are equal in order (`Span.==`)."},
         {"name": "+", "recv": "&Vector[]", "sig": "+(o Vector[T, %M]) -> Vector[T, N + M]"},
         {"name": "ct_repeat", "recv": "&Vector[]", "sig": "ct_repeat(M int) -> Vector[T, N * M]"},

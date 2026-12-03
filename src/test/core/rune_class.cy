@@ -66,4 +66,27 @@ test.eq('one'.split(), {'one'})
 -- U+00A0 is white space too.
 test.eq('a b'.split().len(), 2)
 
+-- `str(r)` is the rune as text, like interpolation; `r.fmt()` is the hex number.
+test.eq(str(r('세')), '세')
+test.eq('<%{r('é')}>', '<é>')
+test.eq(r('A').fmt(), '0x41')
+test.eq(str(r32(0xd800)), '\u{fffd}')
+test.eq(str(r32(0x110000)), '\u{fffd}')
+
+-- `is_rune` is false for a surrogate and beyond U+10FFFF.
+test.eq(r('a').is_rune(), true)
+test.eq(r32(0x10ffff).is_rune(), true)
+test.eq(r32(0xd800).is_rune(), false)
+test.eq(r32(0xdfff).is_rune(), false)
+test.eq(r32(0x110000).is_rune(), false)
+
+-- `len_utf8` is the count of bytes in UTF-8, 3 for a non-rune (U+FFFD).
+test.eq(r('a').len_utf8(), 1)
+test.eq(r('é').len_utf8(), 2)
+test.eq(r('세').len_utf8(), 3)
+test.eq(r('😀').len_utf8(), 4)
+test.eq(r32(0xd800).len_utf8(), 3)
+for 'aé세😀'.runes() |c|:
+    test.eq(c.len_utf8(), str(c).len())
+
 --cytest: pass

@@ -31,7 +31,9 @@
   유니코드 `lower` · `upper`, `Dir.walk`, `m[k]` 자리 · `get_or_put`, `str.count(needle)`을 끌어냄). Graph 넷(`connected` · `shortest_path` · `spanning_tree` · `euler_path`)도 끝
   (2026-12-03, core `Heap[T]`와 trait 제약 오류 문구를 끌어냄). 다음은 Text 범주(사용자 결정 2026-12-03): Pig Latin, 모음 · 낱말
   세기, 회문, Caesar · Vigenère 암호, regex 질의 도구 등. 첫 마찰(룬 분류, `str(runes)`, 인자 없는 `split()`)은 끝
-  (`project_rune_class.md`). 문자열의 `\u{...}` 이스케이프가 없다(룬 리터럴엔?).
+  (`project_rune_class.md`). 둘째 마찰(`str(r32)`가 룬의 글자, `is_rune` · `len_utf8`, `\u{H..}`, `[]T` · `Array` · `[N]T`를
+  `[&]T` 인자로 그대로)도 끝(`project_rune_class.md` 후속, `project_span_arg.md`). 초안(reverse, pig_latin, vowels,
+  palindrome, word_count, ciphers, regex_query)을 examples/로 옮기는 일이 남았다.
 - [x] 매뉴얼 보강: 지난 예제 서른셋의 규칙 · 패턴 · 이디엄을 `docs/docs.md`에 채움(2026-12-03, unreleased.md "매뉴얼 보강").
   새 예제는 위 규칙대로 그때그때. 하다 드러난 마찰은 아래 "결정 대기: 매뉴얼에서 드러난 마찰".
 - [ ] 매뉴얼에서 드러난 마찰(사용자 결정 2026-12-03, 모두 권장안): `!else none` · `else none`의 `?T` 추론(끝,
@@ -51,8 +53,7 @@
   안에서 떠나는 탈출은 열린 `error`, `Scope.start(&&s, ...)` 정적 호출은 열린 결과, 본문에 `!`가 있는 식 람다는 열린 `!U`,
   파라미터 반공변 없음, `io.StrReader.read`는 열린 `!int`, tree-sitter는 중첩 제네릭 안 `A!%T`를 식으로 읽음.
 - 다시 걸리면 볼 마찰(결정 대기 아님): 제너레이터 안 `for xs |x|:` 너머 `yield`(문구만 고침, B안은 머리 복사), 제너레이터를
-  슬라이스로 모으는 `collect` 류, 슬라이스 `map`, 튜플 분해(`q, r := divmod(...)`), `[]T`를 `[&]T`
-  인자로 넘기려면 `.span()`, 두 갈래가 이어지는 `!T` 처리(`project_result_if_unwrap.md`).
+  슬라이스로 모으는 `collect` 류, 슬라이스 `map`, 튜플 분해(`q, r := divmod(...)`), 두 갈래가 이어지는 `!T` 처리(`project_result_if_unwrap.md`).
 - 그 밖에: `deny_ffi`의 호스트 계약 · tars-agent `cfg.deny_ffi`(`project_deny_ffi.md`), 런타임 안쪽의 `catch fatal()`, 키 단위
   raw 입력(`project_std_stdin.md` 결정 11), wasm의 `File.write`, 제네릭 함수 · 지역에 담은 `&&h`(`project_borrow_model.md` 끝 절),
   `os.cmd`의 Windows 실행 확인.

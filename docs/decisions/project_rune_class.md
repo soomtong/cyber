@@ -43,3 +43,20 @@ karan Text 범주(회문, 낱말 세기, 문자열 뒤집기)의 초안에서 �
 `src/builtins/core.cy` `Raw[]`의 `is_*` · `upper` · `lower`, `str :: rune_in` · `rune_case` · `init_runes`, `(&str) split()`.
 `src/builtins/string.zig` `runeIn`(`regex_unicode.zig`의 표, `rune_tables`) · `runeCase`(`unicode_case.zig`) · `initRunes`.
 테스트 `core/rune_class.cy`.
+
+## 후속: `str(r)` · `is_rune` · `len_utf8` · `\u{H..}` (2026-12-03)
+
+사용자 결정(2026-12-03, 권장안: "룬을 출력", "len_utf8 추가", "\u{} 추가"). Text 예제 초안의 마찰에서 나왔다.
+
+- `str(r32)`(그래서 `print`와 보간)는 룬의 글자다. 전에는 `0x1f436`이었다. `byte`가 이미 룬의 글자를 내므로(Go의
+  `string(rune(b))`) 같은 규칙이다. 숫자는 `r.fmt()`(`0x1f436`) · `int(r)`. 룬이 아닌 값은 U+FFFD로 쓴다(Go `string(rune)`과
+  같다). `str(runes)`는 그대로 panic한다: 문자열 하나를 만드는 변환에서 잘못된 룬은 버그에 가깝다.
+- `r.is_rune()`: 서로게이트와 `0x10FFFF` 너머가 아니면 참(Go `utf8.ValidRune`, Rust `char::from_u32`).
+- `r.len_utf8()`: UTF-8 바이트 수 1..4, 룬이 아니면 U+FFFD의 3(Go `utf8.RuneLen`은 -1, Rust `char::len_utf8`). 문자열을
+  만들지 않고 바이트 오프셋을 움직인다. 예제의 `str.init_rune(r).len()`을 대신한다.
+- `\u{H..}` 이스케이프: 16진 1..6자리의 룬을 UTF-8로 쓴다(Rust `\u{1F600}`, Zig `\u{1F600}`; Go · Python의 `\u`+4자리 ·
+  `\U`+8자리 대신 하나). 서로게이트와 `10FFFF` 너머는 컴파일 오류. `byte` 룬 리터럴에 `FF`를 넘으면 `'😀'`과 같은 타입 오류다.
+
+구현: `core.cy` `str :: @init(x %T)`의 `r32` 갈래, `Raw[]`의 `is_rune` · `len_utf8`; `src/sema_lit.zig`의 `CharAdvance.write` ·
+`unescapeSeq`의 `'u'` · `reportEscapeError`. 테스트 `core/rune_class.cy`, `core/escape_sequences.cy`,
+`syntax/string_escape_rune_error.cy` · `string_escape_rune_range_error.cy` · `string_escape_rune_byte_error.cy`.

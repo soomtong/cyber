@@ -869,12 +869,17 @@ The following escape sequences are supported in string literals:
 | `` \` `` | 0x60 | Backtick |
 | `\\` | 0x5c | Backslash |
 | `\x??` | -- | Hexidecimal number |
+| `\u{H..}` | -- | A rune by its code point, 1 to 6 hex digits, written as UTF-8 |
 
 Any other character after a backslash is a compile error. Write `\\` for a backslash: `'TODO\\|Todo'`.
+
+`\x` writes one byte and `\u{}` writes one rune in its UTF-8 bytes. A surrogate (`D800` to `DFFF`) and a number beyond `10FFFF` are a compile error, as is a rune beyond `FF` for a `byte` literal.
 
 Example:
 ```cy
 print('\xF0\x9F\x90\xB6')    --> 🐶
+print('\u{1F436}')           --> 🐶
+print('caf\u{e9}')           --> café
 ```
 
 ### Strings from bytes.
@@ -884,7 +889,7 @@ so it is the one to use for bytes that come from outside the program:
 ```cy
 data := os.read_file_bytes('notes.txt')!
 text := str.from_utf8(data) !else ''
-if str.is_utf8(data.span()):
+if str.is_utf8(data):
     print('valid')
 ```
 A string built from chosen bytes collects them in a `[]byte` and makes the string once at the end:
@@ -913,10 +918,11 @@ print(a[1].fmt())   --> 0x62
 Since indexing operates at the byte level, it should not be relied upon for iterating runes or rune indexing.
 However, if the string is known to only contain ASCII runes (each rune occupies one byte), indexing will return the expected rune.
 
-`for` over a string gives its bytes, so a letter of several bytes comes in pieces (`é` is `0xc3`, `0xa9`). `str.runes` gives the runes (`r32`), decoded from UTF-8. A byte that does not start a valid sequence gives the replacement rune `0xfffd`, and the next rune starts after it. `str.init_rune(r)` turns a rune back into text:
+`for` over a string gives its bytes, so a letter of several bytes comes in pieces (`é` is `0xc3`, `0xa9`). `str.runes` gives the runes (`r32`), decoded from UTF-8. A byte that does not start a valid sequence gives the replacement rune `0xfffd`, and the next rune starts after it. `str(r)` (and so `print` and interpolation) turns a rune back into text, and `r.fmt()` gives its hex number:
 ```cy
 for 'añ🐶'.runes() |r|:
-    print(str.init_rune(r))    --> a, ñ, 🐶
+    print(r)                   --> a, ñ, 🐶
+    print(r.fmt())             --> 0x61, 0xf1, 0x1f436
 
 for '7x'.runes() |r|:
     if r >= '0' and r <= '9':
@@ -926,7 +932,15 @@ A rune knows its kind by the tables of Unicode, with the names of Go's `unicode`
 ```cy
 for 'Été 7, 세계!'.runes() |r|:
     if r.is_letter():
-        print(str.init_rune(r.upper()))   --> É, T, É, 세, 계
+        print(r.upper())   --> É, T, É, 세, 계
+```
+An `r32` can hold a number that is no rune: a surrogate (`0xd800` to `0xdfff`) or one beyond `0x10ffff`. `r.is_rune()` tells, and `str(r)` writes such a number as U+FFFD. `r.len_utf8()` is the count of bytes of the rune in UTF-8, 1 to 4 (3 for a non-rune, the bytes of U+FFFD), so a byte offset moves along a string without making a string of the rune:
+```cy
+s := 'añ🐶!'
+at := 0
+for s.runes() |r|:
+    print('%{at}: %{r}')   --> 0: a, 1: ñ, 3: 🐶, 7: !
+    at += r.len_utf8()
 ```
 `str(runes)` turns a `[]r32` into a string at once. Collecting runes, changing them and making the string at the end is how a string is rebuilt rune by rune:
 ```cy
@@ -957,19 +971,19 @@ A rune is a code point, so a letter written with a combining mark (`e` and U+030
 `str.rune_at` returns the rune from a given byte index:
 ```cy
 a := '🐶abcxyz'
-print(a.rune_at(0)) --> 0x1f436
+print(a.rune_at(0)) --> 🐶
 ```
 
 If the index does not begin a sequence of valid UTF-8 bytes, the replacement character (0xFFFD, 65533) is returned:
 ```cy
 a := '🐶abcxyz'
-print(a.rune_at(1)) --> 0xfffd
+print(a.rune_at(1).fmt()) --> 0xfffd
 ```
 
 `str.seek` will return the n'th rune:
 ```cy
 a := '🐶abcxyz'
-print(a.seek(2))    --> 0x62 ('b')
+print(a.seek(2))    --> b
 ```
 
 Slicing also operates on byte indexes and returns a view of the string at the given start and end (exclusive) indexes:
@@ -1688,9 +1702,9 @@ print(log.pop().?)      --> !
 - An argument is evaluated before the value moves out, so it reads the global as it was: `g.append(g.len())`,
   `g.append(g[0])` and `g.append(next())` with a `next` that reads `g` all work. An argument that leaves the call (`g += f()!` when `f`
   returns an error) leaves the global as it was.
-- An argument that borrows the same global can not be evaluated first: `g.append(g.span())` is the compile error 'The
+- An argument that borrows the same global can not be evaluated first: `g.append(g)` is the compile error 'The
   method takes `g` out while it runs, so this argument can not read `g`. Read it into a local first.' Another field of
-  the same global is fine: `st.xs.append(st.ys.span())`.
+  the same global is fine: `st.xs.append(st.ys)`.
 - Code that runs inside the method and reads the global by its name sees the empty list. The methods of `Slice` and
   `Array` do not, but a `@deinit` of an element type that reads the global would.
 - Only a type with an empty value (`[]T`, `Array[T]`) can be taken.
@@ -1733,7 +1747,7 @@ A function takes a slice in one of four forms. Pick the one that says what the f
 
 | Parameter | Call | The function can |
 | --- | --- | --- |
-| `xs [&]T` | `f(nums.span())` | read the elements, and write those that are not managed (`int`, `float`, a struct of them). Any run of elements is taken: a slice, a part of one (`nums[1..].span()`), an `Array`, a literal `[&]int{1, 2}`. |
+| `xs [&]T` | `f(nums)` | read the elements, and write those that are not managed (`int`, `float`, a struct of them). Any run of elements is taken: a slice, a part of one (`nums[1..]`), an `Array`, a `[N]T`, a literal `[&]int{1, 2}`. |
 | `xs &[]T` | `f(&nums)` | the same, and use what the slice itself has, such as `len()` and its `&` methods. |
 | `xs &&[]T` | `f(&&nums)` | change the slice: grow or shrink it (`append`, `remove`), replace managed elements (`str`, `[]T`, a struct with one), call its `&&` methods. |
 | `xs []T` | `f(nums)` | keep it: store it or return it. |
@@ -1754,9 +1768,9 @@ fn add_guest(names &&[]str):
     names.append('guest')
 
 nums := []int{3, 1, 2}
-scale(nums.span(), 10)
+scale(nums, 10)
 print(nums)                    --> {30, 10, 20}
-scale(nums[1..].span(), 2)
+scale(nums[1..], 2)
 print(nums)                    --> {30, 20, 40}
 
 names := []str{'ann', 'bob'}
@@ -1764,6 +1778,8 @@ print(describe(&names))        --> 2 names, first ann
 add_guest(&&names)
 print(names)                   --> {'ANN', 'bob', 'guest'}
 ```
+
+A `[]T`, an `Array[T]` or a `[N]T` passed to a `[&]T` parameter is lent as a span of its elements, as if by `nums.span()`: the elements are not copied, and the caller keeps the value. A generic `[&]%T` binds `T` from the element type (`first(nums)` with `fn first(xs [&]%T) -> T`). A temporary (`f(load())`) lives until the call returns, so a span of it can not be kept after the statement. The span is a borrow, so passing `&&nums` in the same call is a compile error, and a parameter that takes the value (`sink`) gets no span. Among overloads, one that the argument matches without a span is picked first: `xs += xs` copies the elements of `xs` (the `AsSpan[T]` overload) rather than lending a span of `xs` beside `&&xs`.
 
 `[&]T` and `&[]T` are shared borrows. A managed element can not be replaced through them, and a `&&` method can not be called on one: either would free or move what another borrow can point into. The error names the form to use:
 ```cy
@@ -5288,7 +5304,7 @@ print(a.await() + b.await())    --> 81790
 `Future.wait_any` waits for the first of several futures and returns its index in the list. When several are done it returns the first of them in the list. The future at that index does not wait when it is awaited:
 ```cy
 futs := []Future[str]{tool_async('a'), tool_async('b'), tool_async('c')}
-i := Future.wait_any(futs.span())
+i := Future.wait_any(futs)
 print(futs[i].await())
 ```
 Futures of spawned threads are waited for inside the VM. When none of the futures belongs to a spawned thread, the program is suspended until the host completes one of them (see [Suspending an eval](#suspending-an-eval)). An empty list panics.

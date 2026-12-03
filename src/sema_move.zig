@@ -230,6 +230,12 @@ pub fn semaManage(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.Ex
     return sema_expr.semaLocal(c, tempv.id, node);
 }
 
+/// Whether `semaOwn` would copy a `NoCopy` value, which is an error. An overload that would take the value
+/// (`append(arr AsSpan[T])` with `self.arr`) is not a match then, and another one can borrow it.
+pub fn ownCopiesNoCopy(c: *cy.Chunk, expr: sema.ExprResult) bool {
+    return !expr.owned and expr.type.info.no_copy and !canMoveImplicitly(c, expr) and expr.ir.code != .local;
+}
+
 pub fn semaOwn(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     if (expr.owned) {
         return expr;

@@ -196,6 +196,10 @@ pub const Chunk = struct {
     /// The call that `sema_call.reuseSliceBuffer` turned into an in-place method, for the error of a mismatch
     /// (`sema_func.reportCallFuncMismatch2` names the method that the script wrote).
     reuse_call: ?cy.sema_call.ReuseCall = null,
+    /// The arguments of an overloaded call that may not be lent as a span yet (`sema_func.spanArg`): overload
+    /// resolution tries a `[]T`, `Array[T]` or `[N]T` for a `[&]T` parameter only after the candidates that match
+    /// without it. The arguments of a call nested in one of them are not in it.
+    no_span_args: ?cy.sema_func.CallArgs = null,
     seq_flushing: bool = false,
 
     /// The `s.start(func, {args})` call of a `scope` block that is being analyzed, and its argument literal.

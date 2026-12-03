@@ -132,8 +132,7 @@ pub fn unescapeString(buf: []u8, literal: []const u8, always_copy: bool) ![]cons
     @memcpy(buf[0..i], literal[0..i]);
     var len = i;
     var res = try unescapeSeq(literal[i+1..]);
-    buf[len] = res.char;
-    len += 1;
+    len += res.write(buf[len..]);
     var rest = literal[i+1+res.advance..];
 
     while (true) {
@@ -141,8 +140,7 @@ pub fn unescapeString(buf: []u8, literal: []const u8, always_copy: bool) ![]cons
         @memcpy(buf[len..len+i], rest[0..i]);
         len += i;
         res = try unescapeSeq(rest[i+1..]);
-        buf[len] = res.char;
-        len += 1;
+        len += res.write(buf[len..]);
         rest = rest[i+1+res.advance..];
     }
 
@@ -151,11 +149,22 @@ pub fn unescapeString(buf: []u8, literal: []const u8, always_copy: bool) ![]cons
 }
 
 const CharAdvance = struct {
-    char: u8,
+    /// A byte, or with `rune` a code point that is written in UTF-8.
+    char: u21,
     advance: u8,
+    rune: bool = false,
 
     pub fn init(char: u8, advance: u8) CharAdvance {
         return CharAdvance{ .char = char, .advance = advance };
+    }
+
+    /// Writes the byte or the UTF-8 of the rune to `buf` and returns the number of bytes.
+    fn write(self: CharAdvance, buf: []u8) usize {
+        if (!self.rune) {
+            buf[0] = @intCast(self.char);
+            return 1;
+        }
+        return std.unicode.utf8Encode(self.char, buf) catch unreachable;
     }
 };
 
@@ -169,13 +178,17 @@ pub fn reportEscapeError(c: *cy.Chunk, lit: []const u8, node: *ast.Node) anyerro
             continue;
         } else |_| {}
         if (seq.len == 0) break;
+        if (seq[0] == 'u') {
+            const end = (std.mem.indexOfScalar(u8, seq[0..@min(seq.len, 12)], '}') orelse @min(seq.len, 2) - 1) + 1;
+            return c.reportErrorFmt("Invalid escape sequence `\\{}`. `\\u` takes 1 to 6 hex digits of a rune in braces: `{}`, `{}`. A surrogate and a number beyond 10FFFF are no runes.", &.{v(seq[0..end]), v(@as([]const u8, "\\u{E9}")), v(@as([]const u8, "\\u{1F600}"))}, node);
+        }
         if (seq[0] == 'x') {
             const end = @min(seq.len, 3);
             return c.reportErrorFmt("Invalid escape sequence `\\{}`. `\\x` takes two hex digits: `\\x41`. Write `\\\\` for a backslash.", &.{v(seq[0..end])}, node);
         }
         const len = std.unicode.utf8ByteSequenceLength(seq[0]) catch 1;
         const end = @min(seq.len, len);
-        return c.reportErrorFmt("Invalid escape sequence `\\{}`. A backslash in a string is followed by one of: n t r 0 a b e \\ ' \" ` xHH. Write `\\\\{}` for a backslash.", &.{v(seq[0..end]), v(seq[0..end])}, node);
+        return c.reportErrorFmt("Invalid escape sequence `\\{}`. A backslash in a string is followed by one of: n t r 0 a b e \\ ' \" ` xHH u{H}. Write `\\\\{}` for a backslash.", &.{v(seq[0..end]), v(seq[0..end])}, node);
     }
     return c.reportErrorFmt("Invalid escape sequence. A string can not end with a single backslash. Write `\\\\` for a backslash.", &.{}, node);
 }
@@ -225,6 +238,15 @@ pub fn unescapeSeq(seq: []const u8) error{InvalidEscapeSeq}!CharAdvance {
             const ch = std.fmt.parseInt(u8, seq[1..3], 16) catch return error.InvalidEscapeSeq;
             return CharAdvance.init(ch, 3);
         },
+        'u' => {
+            // `\u{1F600}`: 1 to 6 hex digits of a Unicode scalar value, as in Rust and Swift.
+            if (seq.len < 4 or seq[1] != '{') return error.InvalidEscapeSeq;
+            const close = std.mem.indexOfScalar(u8, seq[2..@min(seq.len, 9)], '}') orelse return error.InvalidEscapeSeq;
+            if (close == 0) return error.InvalidEscapeSeq;
+            const cp = std.fmt.parseInt(u21, seq[2..2 + close], 16) catch return error.InvalidEscapeSeq;
+            if (!std.unicode.utf8ValidCodepoint(cp)) return error.InvalidEscapeSeq;
+            return CharAdvance{ .char = cp, .advance = @intCast(close + 3), .rune = true };
+        },
         else => {
             return error.InvalidEscapeSeq;
         }
@@ -242,7 +264,9 @@ pub fn semaTryStringLitCodepoint(c: *cy.Chunk, lit: []const u8, bits: u32, node:
         if (lit.len > res.advance + 1) {
             return null;
         }
-
+        if (res.char > 0xFF and bits < 32) {
+            return null;
+        }
         return Value.initRaw(res.char);
     } else {
         const len = std.unicode.utf8ByteSequenceLength(lit[0]) catch {

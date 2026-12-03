@@ -292,12 +292,18 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
 
     const func_instance = try genFunc(c, template, &template_ctx, node);
     const scope_idx = func_instance.sig.scope_param_idx;
-    if (scope_idx != cy.NullU8 and scope_idx < arg_idx) try borrows.lendScopeArg(c, scope_idx, arg_idx);
+    // The result of a `scope` return lives as long as the argument of the `scope` parameter, like that of a
+    // function that is not generic (`keep(mk())` with `fn keep(scope xs [&]%T) -> scope [&]T`).
+    var ret_parent_scope_local: ?u32 = null;
+    if (scope_idx != cy.NullU8 and scope_idx < arg_idx) {
+        try borrows.lendScopeArg(c, scope_idx, arg_idx);
+        ret_parent_scope_local = borrows.results[scope_idx].recParentLocal();
+    }
 
     return .{
         .func = func_instance,
         .nargs = arg_idx,
-        .ret_parent_scope_local = null,
+        .ret_parent_scope_local = ret_parent_scope_local,
     };
 }
 
@@ -415,7 +421,7 @@ pub fn matchFuncRt(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument,
                 .data = .{ .rt = .{
                     .args = args.ptr,
                     .nargs = @intCast(nargs),
-                    .ret_parent_scope_local = null,
+                    .ret_parent_scope_local = res.ret_parent_scope_local,
                 }},
             };
         },
@@ -874,6 +880,11 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
 
     // First pass: a candidate whose parameter types match the arguments without implicit conversions wins,
     // regardless of declaration order. Otherwise fall back to the first candidate that matches with conversions (F-21).
+    // A slice lent as a span (`spanArg`) is tried only when no candidate matches without it: `xs += xs` copies
+    // the elements through `AsSpan[T]` as before, instead of borrowing `xs` beside `&&xs`.
+    const saved_span_args = c.no_span_args;
+    defer c.no_span_args = saved_span_args;
+    c.no_span_args = CallArgs{ .pre = pre_args, .end = end_args };
     if (!req_value and func_sym.numFuncs > 1) {
         var next_exact: ?*cy.Func = func_sym.first;
         while (next_exact) |func| {
@@ -888,34 +899,41 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
         }
     }
 
+    for ([_]bool{ false, true }) |span| {
+        if (span and req_value) break;
+        c.no_span_args = if (span) null else CallArgs{ .pre = pre_args, .end = end_args };
+        var next: ?*cy.Func = func_sym.first;
+        while (next) |func| {
+            if (span and func.info.const_eval_only) {
+                next = func.next;
+                continue;
+            }
+            var match_err: FuncMatchError = undefined;
 
-    var next: ?*cy.Func = func_sym.first;
-    while (next) |func| {
-        var match_err: FuncMatchError = undefined;
-
-        const ct_call = req_value or func.info.const_eval_only;
-        if (ct_call) {
-            if (try matchOverloadedFuncCt(c, func, pre_args, end_args, req_value, &match_err, node)) |res| {
-                return .{
-                    .func = func,
-                    .kind = res.kind,
-                    .data = res.data,
-                };
+            const ct_call = req_value or func.info.const_eval_only;
+            if (ct_call) {
+                if (try matchOverloadedFuncCt(c, func, pre_args, end_args, req_value, &match_err, node)) |res| {
+                    return .{
+                        .func = func,
+                        .kind = res.kind,
+                        .data = res.data,
+                    };
+                }
+                if (match_err.arg > best_match_err.arg) {
+                    best_func = func;
+                    best_match_err = match_err;
+                }
+                next = func.next;
+            } else {
+                if (try matchRtOverload(c, func, pre_args, end_args, loc, false, &match_err, node)) |res| {
+                    return res;
+                }
+                if (match_err.arg > best_match_err.arg) {
+                    best_func = func;
+                    best_match_err = match_err;
+                }
+                next = func.next;
             }
-            if (match_err.arg > best_match_err.arg) {
-                best_func = func;
-                best_match_err = match_err;
-            }
-            next = func.next;
-        } else {
-            if (try matchRtOverload(c, func, pre_args, end_args, loc, false, &match_err, node)) |res| {
-                return res;
-            }
-            if (match_err.arg > best_match_err.arg) {
-                best_func = func;
-                best_match_err = match_err;
-            }
-            next = func.next;
         }
     }
 
@@ -969,7 +987,11 @@ fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const
     var num_matched: usize = 0;
     // The first pass of `matchFuncSym` picks an exact match. Only when there is none, the second pass picks the
     // first candidate that matches through implicit conversions.
-    for ([_]bool{ true, false }) |exact| {
+    // A slice lent as a span (`spanArg`) is the last resort, after the second pass without it.
+    const saved_span_args = c.no_span_args;
+    defer c.no_span_args = saved_span_args;
+    for ([_]bool{ true, false, false }, [_]bool{ false, false, true }) |exact, span| {
+        c.no_span_args = if (span) null else CallArgs{ .pre = pre_args, .end = end_args };
         var next: ?*cy.Func = func_sym.first;
         while (next) |func| : (next = func.next) {
             if (func.info.const_eval_only) continue;
@@ -1278,7 +1300,7 @@ fn matchOverloadedFunc(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument,
         return .{
             .func = res.func,
             .nargs = res.nargs,
-            .ret_parent_scope_local = null,
+            .ret_parent_scope_local = res.ret_parent_scope_local,
         };
     } else {
         const res = (try matchFuncSig(c, func.sig, pre_args, end_args, args, true, exact, match_err)) orelse {
@@ -1310,6 +1332,38 @@ pub fn ownOrManageArg(c: *cy.Chunk, arg: sema.ExprResult, node: *ast.Node) !sema
     }
 }
 
+/// A `[]T`, an `Array[T]` or a `[N]T` argument for a `[&]T` parameter is borrowed as a span: `f(xs)` is
+/// `f(xs.span())`, as Rust takes `&Vec<T>` for `&[T]`. The call goes through the `span()` method, so a borrow of a
+/// local and a temporary that must live through the call are those of `xs.span()`.
+pub const CallArgs = struct {
+    pre: []const Argument,
+    end: []const *ast.Node,
+
+    fn has(self: CallArgs, node: *ast.Node) bool {
+        for (self.pre) |arg| {
+            if (arg.node == node) return true;
+        }
+        return std.mem.indexOfScalar(*ast.Node, self.end, node) != null;
+    }
+};
+
+fn spanArg(c: *cy.Chunk, res: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !?sema.ExprResult {
+    if (!target_t.isInstanceOf(c.sema.span_tmpl)) return null;
+    if (c.no_span_args) |args| {
+        if (args.has(node)) return null;
+    }
+    const elem_t = target_t.sym().instance.?.params[0].asPtr(*cy.Type);
+    const arg_t = res.type;
+    const same_elem = if (arg_t.isInstanceOf(c.sema.slice_tmpl) or arg_t.isInstanceOf(c.sema.array_tmpl))
+        arg_t.sym().instance.?.params[0].asPtr(*cy.Type) == elem_t
+    else
+        arg_t.kind() == .vector and arg_t.cast(.vector).elem_t == elem_t;
+    if (!same_elem) return null;
+    const sym = try c.accessResolvedSymOrFail(arg_t, "span", node);
+    const func_sym = try cy.sema_call.requireFuncSym(c, sym, node);
+    return try c.semaCallFuncSymRec(func_sym, node, res, &.{}, false, node);
+}
+
 fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.FuncParam, overloaded: bool, fit_target: bool) !sema.ExprResult {
     if (arg.resolve_t == .rt) {
         return arg.res.rt;
@@ -1326,6 +1380,9 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
                 });
                 if (res.resType == .infer_error) {
                     return res;
+                }
+                if (fit_target and !target.sink) {
+                    if (try spanArg(c, res, target_t, node)) |span| res = span;
                 }
 
                 if (target.sink) {
@@ -1878,11 +1935,16 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
             // A function for a `Func[fn(T) -> %U]` parameter.
             if (try sema_lit.semaFitTarget(c, res, target_t, arg.node)) |new| {
                 res = new;
+            } else if (!param.sink) {
+                if (try spanArg(c, res, target_t, arg.node)) |span| res = span;
             }
         }
         target = sema.FuncParam.init(target_t);
     }
     if (!sema_func) {
+        if (overloaded and res.resType != .infer_error and sema_move.ownCopiesNoCopy(c, res)) {
+            return incompatArg(arg);
+        }
         res = try ownOrManageArg(c, res, arg.node);
     }
 
@@ -2071,6 +2133,11 @@ fn matchArg(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, overloaded: bool
     var res = try resolveRtArg(c, arg, arg.node, param, overloaded, !exact);
     if (res.resType == .infer_error) {
         // Only set for an overload: the argument can not take the type of the parameter.
+        out_match.* = false;
+        return res;
+    }
+    if (overloaded and (!cy.types.isTypeCompat(c.compiler, res.type, param.get_type()) or sema_move.ownCopiesNoCopy(c, res))) {
+        // Not this overload: an argument that can not be copied (`self.arr` of a `NoCopy` type) is not owned for it.
         out_match.* = false;
         return res;
     }
@@ -2342,6 +2409,16 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
         .span_type => {
             const span_type = template_n.cast(.span_type);
             const arg_t = try expectTypeArg(c, arg, soft, node);
+            // A slice, an array and a vector are passed as a span of their elements: `[&]%T` binds `T`
+            // from `[]int`, `Array[int]` and `[3]int`.
+            if (arg_t.isInstanceOf(c.sema.slice_tmpl) or arg_t.isInstanceOf(c.sema.array_tmpl)) {
+                const elem = arg_t.sym().instance.?.getParamAt(0);
+                return inferCtArgs(c, elem, template, template_ctx, span_type.child, alias, soft, node);
+            }
+            if (arg_t.kind() == .vector) {
+                const elem_t = arg_t.cast(.vector).elem_t;
+                return inferCtArgs(c, cy.TypeValue.init(c.sema.type_t, cy.Value.initPtr(elem_t)), template, template_ctx, span_type.child, alias, soft, node);
+            }
             const variant = try expectTypeFromTemplate(c, arg_t, c.sema.span_tmpl, soft, node);
             try inferCtArgs(c, variant.getParamAt(0), template, template_ctx, span_type.child, alias, soft, node);
         },

@@ -38,4 +38,17 @@ t.eq("ab\\nc"[3], 'n')
 -- Hex.
 t.eq("\x61"[0], 'a')
 
+-- A rune by its code point, as UTF-8.
+t.eq('caf\u{e9}', 'café')
+t.eq('\u{1F600}', '😀')
+t.eq('\u{1F600}'.len(), 4)
+t.eq('\u{41}\u{0}'.len(), 2)
+t.eq('\u{10FFFF}'.rune_at(0), r32(0x10ffff))
+t.eq('a%{1}\u{e9}', 'a1é')
+t.eq("""\u{c138}\u{acc4}""", '세계')
+r := '\u{c138}'.rune_at(0)
+t.eq(r, '세'.rune_at(0))
+var c r32 = '\u{c138}'
+t.eq(c, r)
+
 --cytest: pass

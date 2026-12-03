@@ -6,7 +6,7 @@ for (0..10).step_by(k) |i|:
 --panic: Expected a step of 1 or more, found 0.
 --
 --[trace]
---core:5673:9 @range_step[int]:
+--core:5698:9 @range_step[int]:
 --        panic('Expected a step of 1 or more, found %{k}.')
 --        ^
 --@MainPath():2:21 main:

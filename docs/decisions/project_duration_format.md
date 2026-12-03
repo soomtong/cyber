@@ -1,6 +1,6 @@
 # `Duration.format`의 단위 선택과 `Duration.round` (2026-11-29)
 
-상태: 구현됨, 사용자 확인(2026-11-29). 1.0 전이라 깨지는 변경을 받는다. `docs/decisions/project_std_time.md`의 출력 결정을 고친다.
+상태: 구현됨, 사용자 확인(2026-11-29). 요청 밖에서 더한 `round`도 사용자가 유지로 확인했다(2026-12-03). 1.0 전이라 깨지는 변경을 받는다. `docs/decisions/project_std_time.md`의 출력 결정을 고친다.
 
 ## 계기
 

@@ -1,7 +1,7 @@
 # 옵셔널 체이닝 `?.` (2026-11-29)
 
-상태: 구현됨, 사용자 승인(2026-11-29, 매뉴얼의 Planned Feature를 구현). 아래 "확인 필요" 항목은 권고대로 구현했고 사용자 확인을
-기다린다.
+상태: 구현됨, 사용자 승인(2026-11-29, 매뉴얼의 Planned Feature를 구현). 아래 "확인 필요" 항목(5 · 6)과 9는 권고대로 구현했고
+사용자가 그대로 확인했다(2026-12-03).
 
 ## 계기
 
@@ -36,17 +36,17 @@
    payload를 읽는다. 그래서 `NoCopy` option 변수에 `o?.first()`를 써도 `o`가 옮겨지지 않는다.
 4. 결과 타입: 몸의 타입 `T`에 대해 `?T`. 몸이 이미 option이면 다시 감싸지 않는다(평탄화, Swift · C#). 몸이 `void`면 식도 `void`라
    `counter?.bump()`가 문장으로 쓰인다(Swift의 `Void?` 대신. `?void`를 받을 쓰임이 없다).
-5. 확인 필요, 대입 금지: `a?.b = x` · `a?.b += x`는 파스 오류 'Cannot assign through `?.`: there is no place to assign when the option
+5. 사용자 확인(2026-12-03), 대입 금지: `a?.b = x` · `a?.b += x`는 파스 오류 'Cannot assign through `?.`: there is no place to assign when the option
    is `none`. Unwrap it with `.?` (`opt.?.x = 1`), which panics on `none`.' Swift · Kotlin · C# 14는 허용하지만 `none`이면 대입이
    조용히 사라지고, `?.`가 값을 읽는 식이라는 규칙이 단순하게 남는다. JS와 같다. 필요가 드러나면 나중에 연다.
-6. 확인 필요, option이 아닌 왼쪽: 컴파일 오류 'Expected an option before `?.`, found `int`. The value can not be `none`: use `.`.'
+6. 사용자 확인(2026-12-03), option이 아닌 왼쪽: 컴파일 오류 'Expected an option before `?.`, found `int`. The value can not be `none`: use `.`.'
    (Swift와 같고, Kotlin은 경고). 1.0 전에는 경고 단계 없이 오류로 둔다.
 7. `!T`: `?.`는 option만 받는다. result에는 'Expected an option before `?.`, found `!int`. Unwrap a result with `!` (`f()!.x`), or
    give it a default with `!else`.' 몸이 `!U`를 돌려주면 결과는 `?!U`다(따로 합치지 않는다).
 8. 이동: 몸은 조건부로 실행되므로 `?else`의 기본값처럼 바깥 변수를 옮길 수 없다('Cannot move `xs` inside a `?.` chain: a part of
    the expression is evaluated conditionally. ...'). 새 option의 payload는 체인이 가지므로 `self`를 값으로 받는 메서드에 옮겨진다
    (`mk()?.eat()`). 변수의 `NoCopy` payload를 값으로 받는 메서드는 'Cannot copy `R`, type implements `NoCopy`.'다.
-9. 하지 않은 것: `opt?[i]` 색인(C# · JS)은 넣지 않았다. 필요가 드러나면 같은 방식(`?` 다음에 붙은 `[`)으로 더할 수 있다.
+9. 하지 않은 것(사용자 확인 2026-12-03): `opt?[i]` 색인(C# · JS)은 넣지 않았다. 필요가 드러나면 같은 방식(`?` 다음에 붙은 `[`)으로 더할 수 있다.
 
 ## 구현
 

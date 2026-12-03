@@ -29,8 +29,6 @@
 - [ ] F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
   `Array` · `[N]T` 판.
 - [ ] 예제: karan Classic Algorithms 네 개는 끝(2026-11-29). 다음 범주(Data Structures 등)는 사용자에게 확인.
-- [ ] 사용자 확인 전: `?.` 결정(대입 금지, option 아닌 왼쪽은 오류, `opt?[i]` 없음)과 요청 밖에서 더한 `Duration.round(m)`, 세션 뒤
-  입력의 같은 시그니처 메서드를 오류로 한 것과 `@deinit` · `@copy` · `@clone` · `@send` 거절(`project_session_methods.md` 규칙 3 · 5).
 - 작은 남은 것: `xs == {}`가 'Expected a target type or at least one element.', `Slice == Span` 섞기 불가, `==` 없는 원소 오류
   사슬이 선언 줄을 가리킴, 내려가는 범위의 `step_by`는 `for` 머리에서만, `step_by` 루프가 `while`보다 약 3% 느림, `?.` 뒤 LSP
   완성 미확인, `Duration.truncate` 없음.

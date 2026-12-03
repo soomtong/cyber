@@ -1652,6 +1652,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.future_tmpl = core.getSym("Future").?.cast(.template);
     c.sema.va_list_tmpl = core.getSym("VaList").?.cast(.template);
     c.sema.option_tmpl = core.getSym("Option").?.cast(.template);
+    c.sema.enum_fns_tmpl = core.getSym("EnumFns").?.cast(.template);
     c.sema.int_tmpl = core.getSym("Int").?.cast(.template);
     c.sema.float_tmpl = core.getSym("Float").?.cast(.template);
     c.sema.fn_tuple_tmpl = core.getSym("FnTuple").?.cast(.template);

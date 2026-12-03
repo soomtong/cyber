@@ -1,0 +1,48 @@
+use test
+use time
+
+-- `E.cases()` is every case in the order of declaration.
+type Base enum:
+    case bin
+    case dec
+    case hex
+
+fn (Base) name() -> str:
+    return switch self:
+        case .bin => 'binary'
+        case .dec => 'decimal'
+        case .hex => 'hexadecimal'
+
+test.eq(Base.cases().len(), 3)
+test.eq(Base.cases()[0], Base.bin)
+test.eq(Base.cases()[2], Base.hex)
+test.eq(Base.cases().index(.dec).?, 1)
+
+names := []str{}
+for Base.cases() |b|:
+    names += b.name()
+test.eq(names.join(' '), 'binary decimal hexadecimal')
+
+-- Reading a case from its name.
+fn parse_base(text str) -> ?Base:
+    for Base.cases() |b|:
+        if b.name() == text:
+            return b
+    return none
+test.eq(parse_base('decimal').?, Base.dec)
+test.eq(parse_base('octal'), none)
+
+-- An enum of a module.
+test.eq(time.Weekday.cases().len(), 7)
+test.eq(time.Weekday.cases()[6], time.Weekday.sunday)
+
+-- A function that the enum declares is found first.
+type One enum:
+    case only
+
+fn One :: cases() -> int:
+    return 7
+
+test.eq(One.cases(), 7)
+
+--cytest: pass

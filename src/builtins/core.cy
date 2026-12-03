@@ -5264,6 +5264,18 @@ fn (&str) upper() -> str:
         res.ptr[i] = self.ptr[i].upper()
     return res
 
+--| The functions that every enum type `E` has, called on the type: `E.cases()`. A function of the same name that
+--| the enum declares is found first.
+type EnumFns[E Any]:
+    -unused int
+
+--| Every case of the enum in the order of declaration: `for Fruit.cases() |f|:`.
+fn EnumFns[] :: cases() -> [meta.enum_values(E).len()]E:
+    res := as[[meta.enum_values(E).len()]E] undef
+    #for 0..meta.enum_values(E).len() |i|:
+        res[#{i}] = #{meta.enum_values(E)[i]}
+    return res
+
 #[bind] 
 type GenericVector[T Any] _
 

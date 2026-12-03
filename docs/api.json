@@ -654,6 +654,12 @@
       ],
       "funcs": [],
       "aliases": {}},
+    {"module": "core", "name": "EnumFns", "syntax": "EnumFns[E]", "kind": "struct", "tparams": "[E Any]", "doc": "The functions that every enum type `E` has, called on the type: `E.cases()`. A function of the same name that the enum declares is found first.",
+      "methods": [],
+      "funcs": [
+        {"name": "cases", "sig": "cases() -> [meta.enum_values(E).len()]E", "doc": "Every case of the enum in the order of declaration: `for Fruit.cases() |f|:`."}
+      ],
+      "aliases": {}},
     {"module": "core", "name": "GenericVector", "syntax": "GenericVector[T]", "kind": "builtin", "tparams": "[T Any]",
       "methods": [],
       "funcs": [],

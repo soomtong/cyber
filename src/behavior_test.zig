@@ -572,6 +572,7 @@ fn test_types(run: *Runner) void {
     run.case("types/cunion_dup_case_error.cy");
     run.case("types/enum_dup_case_error.cy");
     run.case("types/enums.cy");
+    run.case("types/enum_cases.cy");
     run.case("types/func_return_type_error.cy");
     run.case("types/func_param_type_undeclared_error.cy");
     run.case("types/method_implicit_self_assign_error.cy");

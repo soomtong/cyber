@@ -2710,7 +2710,21 @@ fn parse_base(text str) -> ?Base:
 print(parse_base(' Binary ').?.name())   --> binary
 print(parse_base('oct'))                 --> none
 ```
-A list of cases names the type on the first one only:
+`E.cases()` returns every case in the order of declaration, as a vector `[N]E`. It goes through all of them, and a search in it reads a case from its name:
+```cy
+for Base.cases() |b|:
+    print(b.name())
+--> binary
+--> decimal
+--> hexadecimal
+
+fn find_base(name str) -> ?Base:
+    for Base.cases() |b|:
+        if b.name() == name:
+            return b
+    return none
+```
+An enum that declares its own `fn E :: cases()` gets that one. A list of some of the cases names the type on the first one only:
 ```cy
 for {Base.bin, .hex} |b|:
     print(b.name())

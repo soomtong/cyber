@@ -908,6 +908,14 @@ fn getResolvedSym2(c: *cy.Chunk, modSym: *cy.Sym, name: []const u8, node: *ast.N
         }
     }
 
+    // An enum type has the functions of `EnumFns[E]` in core that it does not declare itself: `E.cases()`.
+    if (modSym.getStaticType()) |type_| {
+        if (type_.kind() == .enum_t and c.sema.enum_fns_tmpl.getMod().getSym(name) != null) {
+            const fns = try cy.template.expand_template(c, c.sema.enum_fns_tmpl, &.{c.sema.type_t}, &.{cy.Value.initType(type_)});
+            return getResolvedSym2(c, fns, name, node);
+        }
+    }
+
     return null;
 }
 

@@ -123,3 +123,8 @@ infer `none` value, found `Int`.'. 예제 `parallel_jobs` · `background_job`은
 고정 길이 벡터 `[N]T`에 `contains` · `index` · `join` · `last` · `max` · `min` · `max_by_key` · `min_by_key` · `sort` ·
 `sort_by_key` · `reverse`가 생겼다(`Array`처럼 `Span`에 맡긴다). 전에는 `Functions[..].contains(x)`처럼 `[..]`를 거쳐야
 했다. 예제 `limit.cy`가 `Functions.contains` · `Functions.join`을 쓴다.
+
+## `E.cases()`
+
+모든 enum 타입에 `E.cases()`가 생겼다. 모든 case를 선언 순서로 담은 `[N]E`라 `for Base.cases() |b|:`로 돌고 `len` ·
+`index`를 쓴다. enum이 `fn E :: cases()`를 선언하면 그것이 먼저다. 결정 문서 `docs/decisions/project_enum_cases.md`.

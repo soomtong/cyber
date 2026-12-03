@@ -1177,6 +1177,10 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                         c.varStack.items[res_local.id].decl_t = target_t;
                     } else {
                         body = try c.semaExpr(if_expr.body, .{});
+                        // `if (c) x else none` gives `?T`: the first branch is wrapped.
+                        if (try noneDefaultOption(c, body.type, if_expr.else_expr)) |opt_t| {
+                            body = try sema_init.semaWrapSome(c, opt_t.cast(.option), body, if_expr.body);
+                        }
                         target_t = body.type;
                         c.varStack.items[res_local.id].inner.local.declIrStart.cast(.declare_local).decl_t = target_t;
                         c.varStack.items[res_local.id].decl_t = target_t;
@@ -1691,7 +1695,9 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
             res = try sema_move.semaEnsureAddressable(c, res, unwrap.res);
 
             const payload_t = res.type.cast(.result).child_t;
-            const dst_local = try sema_local.declareHiddenLocal(c, "_temp", payload_t, null, node);
+            // `x !else none` gives `?T`: the payload is wrapped.
+            const opt_t = try noneDefaultOption(c, payload_t, unwrap.default);
+            const dst_local = try sema_local.declareHiddenLocal(c, "_temp", opt_t orelse payload_t, null, node);
             const cond = try c.semaIsError(res, node);
 
             const outer = try sema_local.pushBlock(c, node);
@@ -1700,7 +1706,7 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 _ = try sema_local.pushBlock(c, node);
                 {
                     try checkElseDefaultPrec(c, "!else", unwrap.default, payload_t);
-                    const else_body = try c.semaExprCstr(unwrap.default, payload_t);
+                    const else_body = try c.semaExprCstr(unwrap.default, opt_t orelse payload_t);
                     owner = try sema_borrow.joinBranchOwner(c, owner, else_body);
                     _ = try c.ir.pushStmt(.set_local, unwrap.default, .{
                         .id = @intCast(dst_local.ir_id),
@@ -1715,7 +1721,8 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 });
 
                 // Else result branch.
-                const unwrap_res = try sema_stmt.semaMoveOrCopyResultPayload(c, res, owned, node);
+                var unwrap_res = try sema_stmt.semaMoveOrCopyResultPayload(c, res, owned, node);
+                if (opt_t) |t| unwrap_res = try sema_init.semaWrapSome(c, t.cast(.option), unwrap_res, unwrap.res);
                 _ = try c.ir.pushStmt(.set_local, unwrap.res, .{
                     .id = @intCast(dst_local.ir_id),
                     .right = unwrap_res.ir,
@@ -3898,6 +3905,20 @@ pub fn sema_at_symbol(c: *cy.Chunk, name: []const u8, node: *ast.Node) !sema.Exp
 
 /// `opt ?else '' == 'x'` parses as `opt ?else ('' == 'x')`. When the default is a comparison and the payload
 /// is not a `bool`, say so instead of only ``Expected type `str`, got `bool`.``.
+/// The option type of `x !else none` and `if (c) x else none` without a target type to give it: `?T` for a value
+/// of `T` that `none` can not be on its own (an option, a raw pointer, an `@extern` function pointer or a result).
+fn noneDefaultOption(c: *cy.Chunk, payload_t: *cy.Type, default_n: *ast.Node) !?*cy.Type {
+    if (ungroup(default_n).type() != .noneLit) return null;
+    switch (payload_t.kind()) {
+        .option, .result => return null,
+        .pointer => if (!payload_t.cast(.pointer).ref) return null,
+        .func_ptr => if (payload_t.cast(.func_ptr).sig.extern_) return null,
+        else => {},
+    }
+    if (payload_t.id() == bt.Never or payload_t.id() == bt.Void) return null;
+    return try cy.sema.getOptionType(c, payload_t);
+}
+
 fn checkElseDefaultPrec(c: *cy.Chunk, op: []const u8, default_n: *ast.Node, payload_t: *cy.Type) !void {
     if (default_n.type() != .binExpr or payload_t.id() == bt.Bool) return;
     const bin = default_n.cast(.binExpr);

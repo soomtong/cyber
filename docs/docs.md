@@ -3128,6 +3128,8 @@ print('%{n} %{if (n == 1) 'coin' else 'coins'}')   --> 3 coins
 fn count(n int, word str) -> str:
     return if (n == 1) '1 %{word}' else '%{n} %{word}s'
 ```
+An `else none` makes it an option, also without a target type, such as in a lambda: `|s| if (s.len() > 3) s else none` returns a `?str`.
+
 `?else` binds tighter than the `else` of an `if` expression, so it goes with one branch. For the whole `if`, put it in parentheses:
 ```cy
 n := (if (args.len() > 0) parse_n(args[0]) else ask()) ?else os.exit(1)
@@ -4910,6 +4912,14 @@ The `!else` expression either unwraps a result's payload or defaults to a value:
 res := do_something() !else 0
 ```
 
+A default of `none` turns the error into an option: `x !else none` is a `?T` of the payload `T`, so a function that returns `?T` passes on a failed parse as `none`:
+```cy
+fn parse_port(text str) -> ?int:
+    return int.parse(text) !else none
+
+port := int.parse('80') !else none   -- `?int`
+```
+
 The default case can be implemented in a block:
 ```cy
 res := do_something() !else:
@@ -6168,8 +6178,7 @@ A function that can fail to read its input and can also find no answer returns `
 ```cy
 fn ask_count() -> !?int:
     line := os.input('How many? ')! ?else return none
-    n := int.parse(line.trim()) !else return none
-    return n
+    return int.parse(line.trim()) !else none
 
 fn main() -> !void:
     n := ask_count()! ?else os.exit(1)

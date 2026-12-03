@@ -1209,7 +1209,9 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/for_range.cy");
     run.case("control_flow/for_range_step.cy");
     run.case("control_flow/if_expr.cy");
+    run.case("control_flow/none_default.cy");
     run.case("control_flow/if_expr_error.cy");
+    run.case("control_flow/none_default_target_error.cy");
     run.case("control_flow/if_stmt.cy");
     run.case("control_flow/if_unwrap.cy");
     run.case("control_flow/return.cy");

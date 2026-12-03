@@ -110,3 +110,10 @@ Running programs, Files and directories, Paths)을 넣었다.
 `os.exit` · `!?T`, 파싱 함수를 받는 제네릭 `ask` · 빈 줄에서 멈춤 · `\r` `\e[K` `\a`, 새 "Math." 절, `int`를 넘는 수의 limb
 계산, `unwrap_error()`, `[]byte`로 모은 문자열, 다음 시각까지의 `Duration`과 `subsec_nanos`, 프로세스 여럿을 한꺼번에 띄우고
 기다리기, PEG 캡처 트리를 재귀로 계산하기.
+
+## `x !else none`과 `if (c) x else none`
+
+`!else`의 기본값이 `none`이면 결과가 payload의 옵션 `?T`다(`return int.parse(t) !else none`, `port := int.parse(s) !else none`).
+목표 타입 없는 `if (c) x else none`도 `?T`라 람다에서 된다(`|s| if (s.len() > 3) s else none`). 전에는 'Expected `?T` to
+infer `none` value, found `Int`.'. 예제 `parallel_jobs` · `background_job`은 숨은 `os.now()` · `os.sleep(ns)` 대신
+`time.monotonic()` · `time.sleep(d)`를 쓴다. 결정 문서 `docs/decisions/project_none_default.md`.

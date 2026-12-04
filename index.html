@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.7-dev 215-a8e125a</div>
+    <div class="sub-title">v0.5.8-dev 222-e000d5b</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1272,6 +1272,9 @@ fn foo():
 
 global b int = a + 1
 </code></pre>
+<p>A global initialized from another global holds a copy of its value, like an assignment: <code>global ys []int = xs</code> copies
+the list, and <code>global cur ^H = a</code> retains the object. A value that can not be copied (<code>Map</code>, a <code>NoCopy</code> type) is the
+compile error 'Cannot copy <code>Map[str, int]</code>, type member implements <code>NoCopy</code>.'</p>
 <p>Using a global that is initialized later, or the global itself, is a compile error:</p>
 <pre><code class="language-cy">global b int = a + 1
 --> error: The initializer of `b` accesses the global `a`. `a` is initialized after `b`.
@@ -3888,7 +3891,25 @@ parse error that says so. A <code>Range</code> value has the same <code>step_by<
 a <code>RangeStep</code> iterator. <code>#for</code> takes <code>step_by</code> too.</p>
 <a href="#control-flow">^topic</a>
 <h3 id="for-each"><code>for</code> each. <a href="#for-each">#</a></h3>
-<p>The <code>for</code> clause can iterate over any type that implements the <code>Iterable</code> trait. An Iterable contains an <code>iterator()</code> method which returns a value that implements the <code>Iterator</code> trait. The for loop continually invokes the iterator's <code>next()</code> method until <code>none</code> is returned.</p>
+<p>The <code>for</code> clause can iterate over a value whose type has two methods. <code>iterator()</code> returns a cursor, where the loop starts. <code>next(cursor)</code> returns the next value and moves the cursor, or returns <code>none</code> at the end. A <code>Slice</code> or a <code>Map</code> has an <code>int</code> cursor, the index of the next element, and <code>next</code> takes it as <code>&int</code>. Only the loop sees the cursor, so <code>next</code> can take it as <code>&&S</code> and replace a managed value in it. A linked list moves a node reference along:</p>
+<pre><code class="language-cy">type Node:
+    value int
+    next  ?^Node
+
+type List:
+    head ?^Node
+
+fn (&List) iterator() -> ?^Node:
+    return self.head
+
+fn (&List) next(cur &&?^Node) -> ?int:
+    n := cur.* ?else return none
+    cur.* = n.next
+    return n.value
+
+for list |v|:
+    print(v)
+</code></pre>
 <p>A <code>Slice</code> can be iterated. The element value returned from an iterator's <code>next()</code> can be captured in the <code>|_|</code> clause:</p>
 <pre><code class="language-cy">arr := {1, 2, 3, 4, 5}
 
@@ -4396,6 +4417,14 @@ print(add(1.0, 2.0))    --> 3.0
 <pre><code class="language-cy">fn set(m Map[%K, %V], key K, val V):
     m[key] = val
 </code></pre>
+<p>A value for an option parameter <code>?%T</code> binds <code>T</code> from its own type and is wrapped, as it is for a <code>?int</code> parameter. A recursive function over a linked structure then takes a node and the field that may be <code>none</code> alike:</p>
+<pre><code class="language-cy">fn count(n ?^Node[%T]) -> int:
+    node := n ?else return 0
+    return 1 + count(node.next)
+
+print(count(first))        -- `first` is a `^Node[str]`.
+</code></pre>
+<p>An overloaded function takes only an option for <code>?%T</code>, so <code>shape({1, 2})</code> still picks <code>fn shape(x []%T)</code> over <code>fn shape(x ?%T)</code>.</p>
 <p>The arguments of a call are matched from left to right. A parameter type can use the template parameters that the arguments before it bound and declare new ones at the same time:</p>
 <pre><code class="language-cy">type Pair[T Any, U Any]:
     a T
@@ -4710,6 +4739,29 @@ print(a.len())
 --> error: `a` was moved at 3:19. Borrow it with `&a` or clone it to use it here.
 </code></pre>
 <p>In this case, the <code>Array</code> value is moved into the <code>compute_sum</code> function, so the <code>Array</code> is deinitialized by the callee function and not the callsite. A copyable value is still copied unless <code>move</code> is written.</p>
+<p>Printing only reads a value, so <code>print</code>, <code>eprint</code>, <code>log</code>, <code>str(x)</code> and interpolation borrow one that can not be copied instead of moving it:</p>
+<pre><code class="language-cy">m := Map[str, int]{a=1}
+print(m)              --> {'a': 1}
+print('%{m} %{m}')    --> {'a': 1} {'a': 1}
+m['b'] = 2            -- `m` is still here.
+</code></pre>
+<p>A function of the same kind declares it with <code>#[view]</code>: an argument for an inferred parameter (<code>x %T</code>) that is a variable or a field that can not be copied is passed as a borrow, so <code>T</code> is <code>&Map[str, int]</code>. A temporary (<code>print(load())</code>) is still moved in.</p>
+<p>A borrow that a call receives is alive until the call returns, so another argument of the same call can not move what it borrows. The same holds for the left side of <code>==</code> and for a borrow field of a literal:</p>
+<pre><code class="language-cy">fn keep(seen &Map[str, int], log Map[str, int]):
+    ...
+
+keep(&m, move m)          -- error
+keep(&h.m, move h.m)      -- error
+keep(&h.m, move h.k)      -- `h.k` is another field.
+p == rebuilt(move p)      -- error
+V{r=&m, o=move m}         -- error
+l.all.append(move l.cur)  -- the receiver borrows `l.all`, not `l.cur`.
+</code></pre>
+<p>'Cannot move <code>m</code>: <code>m</code> is borrowed earlier in the same call or expression, and the borrow is alive until it ends. Clone it, or move it in a statement of its own.'</p>
+<p>A later argument can not grow or clear a list or a map that an earlier argument borrows an element of: the element would move. 'Cannot borrow <code>xs</code> exclusively in a call that also borrows <code>xs[0]</code>: the call can grow or clear it and move what the borrow points to. Read <code>xs[0]</code> into a local first.' The receiver is not such an argument, since its place is found after the arguments: <code>xs.append(xs.pop().?)</code> is fine.</p>
+<pre><code class="language-cy">two(&xs[0], grow(&&xs))   -- error
+</code></pre>
+<p>A <code>&Dyn[T]</code> borrows like the <code>&T</code> it was made from: <code>var d &Dyn[Named] = &p</code> keeps <code>p</code> borrowed while <code>d</code> is alive.</p>
 <p>A variable is moved in the block that declares it, or in a branch inside that block: a branch of an <code>if</code> statement or expression, of an <code>if</code> unwrap statement or a case of a <code>switch</code> statement or expression. A <code>begin:</code> block moves it like the block around it. After the statement the variable is dead. The branches that do not move it, and the implicit <code>else</code> when there is none, deinitialize it at their end, so <code>@deinit</code> can run before the end of the block:</p>
 <pre><code class="language-cy">f := open_log()!
 if verbose:
@@ -5111,7 +5163,45 @@ For example, passing a reference to a function call doesn't need a retain since 
 <p>Currently, <code>mimalloc</code> is used as the default heap allocator for objects, but it can be swapped with libc <code>malloc</code> or a custom allocator.</p>
 <a href="#memory">^topic</a>
 <h3 id="back-references">Back references. <a href="#back-references">#</a></h3>
-<p>There is no weak reference type, and none is planned: a reference cycle is a bug, not a structure to support. A back reference from a child to its parent can not be a <code>^T</code> without forming a cycle. Keep an index or a key of the parent instead, or pass the parent to the function that needs it.</p>
+<p>There is no weak reference type, and none is planned: a reference cycle is a bug, not a structure to support. A back reference from a child to its parent can not be a <code>^T</code> without forming a cycle. Keep an index or a key of the parent instead, or pass the parent to the function that needs it. A doubly linked list keeps its nodes in a slice and links them by index, <code>prev ?int</code> and <code>next ?int</code>, so no two nodes keep each other alive (<code>examples/lru_cache.cy</code>).</p>
+<a href="#memory">^topic</a>
+<h3 id="changing-a-borrowed-place-through-another-name">Changing a borrowed place through another name. <a href="#changing-a-borrowed-place-through-another-name">#</a></h3>
+<p>The borrow checker counts locals. A place in a global or behind a <code>^T</code> has other names too: the global itself, or another
+reference to the same object. While a call or a <code>for</code> loop borrows such a place, changing it through another name would
+free what the borrow points to, so the runtime checks it and panics, like Swift's exclusivity enforcement:</p>
+<pre><code class="language-cy">type H:
+    xs []str
+
+global g ^H = ^H{xs={'a', 'b'}}
+
+fn reset():
+    g.xs = {}
+
+h := g
+for h.xs |x|:
+    reset()     -- panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, ...
+    print(x)
+</code></pre>
+<ul>
+<li>A borrow argument (<code>&</code>, <code>&&</code>, a method receiver, the view that <code>print</code> takes) of such a place is recorded while the call
+runs, and the place of a <code>for</code> loop until the loop ends. A reference lent as a borrow records its whole target: <code>h.walk()</code>
+with a <code>&H</code> receiver, <code>for l |x|</code> over <code>l ^[]str</code>. A borrow of a list or map element records the list or the map
+(<code>h.m</code> for <code>h.m[k]</code>): it moves its elements when it grows.</li>
+<li>Assigning a value that owns memory to an overlapping place panics: <code>g = v</code>, <code>h.xs = v</code>, <code>h.m[k] = v</code>, <code>g.append(v)</code>.
+The message is 'Cannot change <code>g.xs</code> while a call or a loop up the stack borrows <code>h.xs</code>, which shares its memory: the
+borrow would point to freed memory. Change it after that call or loop ends.'</li>
+<li>An exclusive borrow (<code>grow(&&h.xs)</code>, <code>h.*.clear()</code>) can not overlap a recorded borrow, and a shared borrow can not overlap
+an exclusive one: 'Cannot borrow <code>h.xs</code> exclusively while a call or a loop up the stack borrows <code>g.xs</code>, ...'.</li>
+<li>The unit is memory, not the object: another field of the same object can change (<code>p.b = v</code> in a loop over <code>p.a</code>).</li>
+<li>A call's record ends when the call returns, so <code>g.xs = plus(&g.xs)</code> works. A <code>return</code>, a <code>break</code> or an error ends it too.</li>
+<li>Code that goes through locals only is not checked. A builtin method that runs no code of the program (<code>h.xs.len()</code>) is
+not recorded.</li>
+<li>A borrow kept in a local (<code>r := &h.xs</code>) is recorded for its statement only. A call that returns a borrow
+(a <code>scope</code> function) keeps its record until the statement ends, so <code>if first(&g.xs).* == 1: g.xs = {}</code> panics: read
+the value into a local first (<code>v := first(&g.xs).*</code>).</li>
+</ul>
+<p>To change the value anyway, read what the loop needs into a local first (<code>xs := h.xs</code> copies it), or change it after the
+loop ends.</p>
 <a href="#memory">^topic</a>
 <h3 id="cycle-detection">Cycle detection. <a href="#cycle-detection">#</a></h3>
 <p>When shared references form a reference cycle, it's considered a runtime error.
@@ -6336,7 +6426,7 @@ fn add(a int, b int) -> int:
 
 #[extern] global errno Ptr[int]
 </code></pre>
-<table><thead><tr><th>Attribute</th><th>Applies to</th><th>Purpose</th></tr></thead><tbody><tr><td><code>#[inline]</code></td><td>function</td><td>Calls are inlined in bytecode with a larger size limit.</td></tr><tr><td><code>#[bind]</code></td><td>function, type, global</td><td>The declaration is provided by the host or by a compiler hook. See <a href="#bind-hooks" title=""><code>#[bind]</code> hooks</a>.</td></tr><tr><td><code>#[extern]</code></td><td>function, global</td><td>The declaration is a C symbol. <code>#[extern='name']</code> gives the symbol name. See <a href="#ffi" title="">FFI</a>.</td></tr><tr><td><code>#[unsafe]</code></td><td>function</td><td>The function is exempt from checks on borrow containers. Reserved for the builtin modules.</td></tr><tr><td><code>#[consteval]</code></td><td>function</td><td>The function is only evaluated at compile-time. Reserved for the builtin modules.</td></tr><tr><td><code>#[reserve]</code></td><td>function</td><td>Reserves the name for a declaration that the compiler provides. Reserved for the builtin modules.</td></tr><tr><td><code>#[cond=expr]</code></td><td>function, global, <code>use</code></td><td>The declaration exists only when the compile-time condition is <code>true</code>.</td></tr><tr><td><code>#[call]</code></td><td></td><td>Reserved.</td></tr></tbody></table><p>An unknown attribute name is a parse error: <code>Unknown attribute.</code></p>
+<table><thead><tr><th>Attribute</th><th>Applies to</th><th>Purpose</th></tr></thead><tbody><tr><td><code>#[inline]</code></td><td>function</td><td>Calls are inlined in bytecode with a larger size limit.</td></tr><tr><td><code>#[bind]</code></td><td>function, type, global</td><td>The declaration is provided by the host or by a compiler hook. See <a href="#bind-hooks" title=""><code>#[bind]</code> hooks</a>.</td></tr><tr><td><code>#[extern]</code></td><td>function, global</td><td>The declaration is a C symbol. <code>#[extern='name']</code> gives the symbol name. See <a href="#ffi" title="">FFI</a>.</td></tr><tr><td><code>#[unsafe]</code></td><td>function</td><td>The function is exempt from checks on borrow containers. Reserved for the builtin modules.</td></tr><tr><td><code>#[consteval]</code></td><td>function</td><td>The function is only evaluated at compile-time. Reserved for the builtin modules.</td></tr><tr><td><code>#[reserve]</code></td><td>function</td><td>Reserves the name for a declaration that the compiler provides. Reserved for the builtin modules.</td></tr><tr><td><code>#[view]</code></td><td>function</td><td>A variable or field that can not be copied is borrowed, not moved, when it is the argument of an inferred parameter (<code>x %T</code>). See <a href="#moving" title="">Moving</a>.</td></tr><tr><td><code>#[cond=expr]</code></td><td>function, global, <code>use</code></td><td>The declaration exists only when the compile-time condition is <code>true</code>.</td></tr><tr><td><code>#[call]</code></td><td></td><td>Reserved.</td></tr></tbody></table><p>An unknown attribute name is a parse error: <code>Unknown attribute.</code></p>
 <p>An attribute that is reserved for the builtin modules is a compile error in a script: 'The <code>#[consteval]</code> attribute is reserved for the builtin modules.'</p>
 <p>A declaration that <code>#[cond]</code> skips is not declared. Using its name is a compile error unless another declaration of that name exists:</p>
 <pre><code class="language-cy">#[cond=meta.system() == .windows]

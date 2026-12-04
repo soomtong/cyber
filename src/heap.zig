@@ -799,6 +799,8 @@ pub const Span = extern struct {
     len: u64, 
 
     pub fn items(self: *const Span, comptime T: type) []T {
+        // An empty slice has no buffer: its pointer can be 0, which `@ptrFromInt` does not take.
+        if (self.len == 0) return &.{};
         // On wasm32 the pointer only fills the low 4 bytes and the rest is padding.
         const addr: usize = @truncate(self.ptr);
         var buf: [*]T = @ptrFromInt(addr);
@@ -860,6 +862,8 @@ pub const PtrSpan = extern struct {
     len: u64,
 
     pub fn items(self: *const PtrSpan, comptime T: type) []T {
+        // An empty slice has no buffer: its pointer can be 0, which `@ptrFromInt` does not take.
+        if (self.len == 0) return &.{};
         // On wasm32 the pointer only fills the low 4 bytes and the rest is padding.
         const addr: usize = @truncate(self.ptr);
         var buf: [*]T = @ptrFromInt(addr);

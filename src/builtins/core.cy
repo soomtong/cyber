@@ -5493,8 +5493,9 @@ fn (scope &Vector[]) @slice(start int, end int) -> scope [&]T:
         panic_oob(end)
     if end.ult(start):
         panic('InvalidArgument')
+    -- Not `*self[start]`, which is out of bounds for the empty slice at the end (`v[N..N]`).
     return {
-        base   = as *self[start],
+        base   = as ((as[Ptr[T]] self) + start),
         length = end - start,
     }
 
@@ -5517,7 +5518,9 @@ fn (&Vector[]) `**`(%M int) -> Vector[T, N * M]:
     #else:
         var new Vector[T, N*M] = undef
         #if !type.managed(T):
-            @memset(as *new[0], as *self[0], type.size(T) * N, M)
+            -- `new[0]` is out of bounds when the result is empty (`[0]T ** 3`, `v ** 0`).
+            if N * M > 0:
+                @memset(as *new[0], as *self[0], type.size(T) * N, M)
         #else:
             for 0..M |i|:
                 new[i*N..i*N+N].init(self[0..])
@@ -5621,7 +5624,7 @@ fn (scope &Vector[]) next(idx &int) -> scope ?T:
 #[unsafe]
 fn (&Vector[]) as_ptr_span() -> PtrSpan[T]:
     return {
-        ptr = *self[0],
+        ptr = as[Ptr[T]] self,
         length = N,
     }
 

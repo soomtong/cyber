@@ -35,3 +35,10 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 
 예제(karan Files 범주): `examples/copy_tree.cy`(`rsync -rt`처럼 바뀐 파일만 복사하고 수정 시각을 옮긴다, `-delete` · `-dry`, 서로 안에 든
 두 트리는 거부).
+
+## 빈 조각 · 빈 span
+
+- 고침(F-264, Files 예제 탐침에서 찾음): 빈 슬라이스의 span을 네이티브 함수에 넘기면 호스트가 중단되었다
+  ('cast causes pointer to be null', `Wyhash.hash(0, []byte{}.span())`). 이제 빈 조각으로 받는다.
+- 고침(F-265): `[N]T`의 끝 빈 조각 `v[N..N]` · `v[N..]`이 'Out of bounds index: N' panic이었다. 그 때문에 `Wyhash.update`가
+  48바이트 버퍼를 꼭 채우는 조각에서 panic했다. 같은 꼴의 `[0]T ** n` · `v ** 0` · `[0]T.as_ptr_span()`도 고쳤다(Fable 리뷰).

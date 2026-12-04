@@ -1042,6 +1042,7 @@ fn test_core(run: *Runner) void {
     run.case("core/Vector_neg_oob_panic.cy");
     run.case("core/Vector_oob_panic.cy");
     run.case("core/wyhash.cy");
+    run.case("core/empty_span_end.cy");
     run.case("core/field_suggest_method_error.cy");
     run.case("core/method_suggest_rfind_error.cy");
     run.case("core/method_suggest_unwrap_error.cy");

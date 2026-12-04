@@ -301,6 +301,8 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-261 | `r := &G[k]` · `r := G.get_or_put(k, v)`(전역)이 쓰레기 값을 읽거나 컴파일러 panic('index out of bounds') | 지역 빌림 검사가 전역을 따라가지 않고, 꺼내기 결과를 담은 숨은 지역이 문장 끝에 사라짐 | Map 자리 코드 리뷰(2026-12-03) | 높음 | 2026-12-03 수정. 컴파일 오류. 결정 `project_map_place.md` 9번, 테스트 `core/global_place_borrow_error.cy` 외 둘 |
 | F-262 | `'A\xffΣ'.lower()`가 Zig assert로 호스트 중단 | 끝 시그마 판정(`casedBefore`)이 뒤로 모은 바이트를 첫 바이트 길이 확인 없이 `utf8Decode`에 넘김 | 코드 리뷰(2026-12-03) | 높음(호스트 중단) | 2026-12-03 수정. 올바른 UTF-8이 아니면 cased가 아님. 테스트 `core/strings_utf8.cy` |
 | F-263 | Linux에서 `os.copy_file`이 'copy_file not supported on this platform'으로 panic | macOS(`fcopyfile`) · Windows(`CopyFileW`)만 구현되고 나머지는 `panic` | karan Files 예제 초안(2026-12-04) | 높음(Linux 대상에서 std 함수가 죽음) | 2026-12-04 수정. 그 밖의 플랫폼은 64 KiB 버퍼로 읽고 쓰기. 테스트 `modules/os_files.cy` |
+| F-264 | 빈 슬라이스의 span을 네이티브 함수에 넘기면 호스트가 중단('cast causes pointer to be null'): `Wyhash.hash(0, []byte{}.span())` | `heap.Span.items` · `PtrSpan.items`가 길이 0의 포인터 0을 `@ptrFromInt`로 null이 될 수 없는 포인터에 넣음 | Files 예제(`dup_finder`) 탐침(2026-12-04) | 높음(호스트 중단) | 2026-12-04 수정. 길이 0이면 빈 조각. 테스트 `core/empty_span_end.cy` |
+| F-265 | `[N]T`의 끝 빈 조각 `v[N..N]` · `v[N..]`이 'Out of bounds index: N' panic. `Wyhash.update`가 버퍼(48바이트)를 꼭 채우는 조각에서 이 panic을 냄 | `Vector.@slice`가 시작 주소를 `*self[start]`(인덱스 검사)로 잡음 | 같은 탐침 | 중간 | 2026-12-04 수정. 주소를 포인터 산술로. 같은 테스트 |
 
 ## 우선순위 한 장 요약
 

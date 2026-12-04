@@ -107,6 +107,9 @@ fn put_back(dir str, renames &[]Rename, moved int, done int) -> !void:
         os.remove_dir(wait)!
     else |err|:
         eprint('Could not put the files back: %{err}. Their old names:')
+        for renames[..done] |r|:
+            if os.file_exists(dir + '/' + r.to):
+                eprint('  %{dir}/%{r.to} was %{r.from}')
         for renames[..moved] |i, r|:
             if os.file_exists('%{wait}/%{i}'):
                 eprint('  %{wait}/%{i} was %{r.from}')

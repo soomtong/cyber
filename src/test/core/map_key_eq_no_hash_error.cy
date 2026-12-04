@@ -9,7 +9,7 @@ m := Map[P, int]{}
 --cytest: error
 --CompileError: `P` declares `==` but not `hash`, so two equal keys could hash apart. Declare `fn (&P) hash() -> int` too.
 --
---core:4209:21:
+--core:4273:21:
 --                    meta.error(why + fix)
 --                    ^~~~~~~~~~~~~~~~~~~~~
 --While specializing `AutoHash[P]` here:

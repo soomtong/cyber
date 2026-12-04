@@ -58,7 +58,7 @@ fn sync(src str, dst str, opts Options) -> !Report:
     if !opts.dry:
         os.create_dir_all(dst)!
     -- The paths under `src`, for `-delete`.
-    seen := Map[str, bool]{}
+    seen := Set[str]{}
     walker := os.open_dir(src)!.walk()
     -- A directory of the source that could not be read is not in `seen`, so `-delete` would remove its copy.
     complete := true
@@ -69,7 +69,7 @@ fn sync(src str, dst str, opts Options) -> !Report:
             eprint('Could not read a directory under `%{src}`: %{err}')
             continue
         e := next ?else break
-        seen[e.path] = true
+        seen.add(e.path)
         step(&&r, &e, src, dst, opts) !else |err|:
             r.failed += 1
             eprint('Could not copy `%{e.path}`: %{err}')
@@ -129,7 +129,7 @@ fn remove(p str) -> !void:
 
 -- The entries under `dst` whose paths are not in `seen`, without what is under such a directory, since it goes with
 -- it. They are found before anything is removed, so that the walk does not read a directory that is going away.
-fn extras(dst str, seen &Map[str, bool]) -> ![]os.WalkEntry:
+fn extras(dst str, seen &Set[str]) -> ![]os.WalkEntry:
     var res []os.WalkEntry = {}
     walker := os.open_dir(dst)!.walk()
     while walker.next()! |e|:

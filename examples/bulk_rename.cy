@@ -49,13 +49,13 @@ fn is_name(s str) -> bool:
 -- name or its inode tells, so that `a.txt` to `A.txt` passes where the file system takes the two for one name.
 -- Windows gives no inode (0), and there such a clash is found only when the rename stops.
 fn check(dir str, renames &[]Rename) -> ?str:
-    moving := Map[int, bool]{}
-    froms := Map[str, bool]{}
+    moving := Set[int]{}
+    froms := Set[str]{}
     for renames |r|:
-        froms[r.from] = true
+        froms.add(r.from)
         inode := (os.file_info(dir + '/' + r.from) !else continue).inode
         if inode != 0:
-            moving[inode] = true
+            moving.add(inode)
     taken := Map[str, str]{}
     for renames |r|:
         if !is_name(r.to):

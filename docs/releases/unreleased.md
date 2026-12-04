@@ -74,3 +74,6 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   확인했다.
 - 더해짐: `os.Walker.skip()`(마지막 항목 아래를 건너뜀: 디렉터리면 그 안, 파일이면 그 디렉터리의 나머지, walkdir
   `skip_current_dir` · Go `fs.SkipDir`). `copy_tree`가 접두 검사 대신 쓴다.
+- 더해짐: core `Set[T]`(`add` · `contains` · `remove` · `try_remove` · `size` · `clear` · `to_slice` · `for` · `==`,
+  `print`은 `{1, 2}`). 값은 `Map`의 키로 두므로 키가 되는 타입을 받는다. `copy_tree` · `bulk_rename` · `dup_finder`가
+  `Map[T, bool]` 대신 쓴다.

@@ -3291,6 +3291,70 @@ fn (&Map[]) contains(key K) -> bool:
 fn (&Map[]) `==`(o &Self) -> bool:
     return self.base == o.base
 
+--| A set of distinct values: `Set[str]{'a', 'b'}`. `add` puts a value in, `contains` asks for one, and
+--| `for s |x|:` goes through the values in no set order. The values are kept as the keys of a `Map`, so a set takes
+--| the same types: `str`, numbers, enums, structs of those, and types with their own `hash` and `==`. Python's `set`,
+--| Rust's `HashSet`.
+type Set[T Any]:
+    with Display
+    -map Map[T, bool]
+
+--| The values as `print` shows them, in the order of `for`: `{'a', 'b'}`.
+fn (&Set[]) text() -> str:
+    parts := []str{}
+    for self |x|:
+        parts += to_elem_string(x)
+    return '{' + parts.join(', ') + '}'
+
+with [T Copyable]
+fn Set[] :: @init_sequence(init [&]T) -> Self:
+    new := Self{map={}}
+    for init |x|:
+        new.map[x] = true
+    return move new
+
+--| Adds `x`, which may be in the set already.
+fn (&&Set[]) add(x T):
+    self.map[x] = true
+
+--| Whether `x` is in the set.
+fn (&Set[]) contains(x T) -> bool:
+    return self.map.contains(x)
+
+--| Removes `x`, which must be in the set: a missing one panics. `try_remove` returns whether it was there.
+fn (&&Set[]) remove(x T):
+    if !self.map.try_remove(x):
+        panic('Missing value %{x}')
+
+--| Removes `x` and returns whether it was in the set.
+fn (&&Set[]) try_remove(x T) -> bool:
+    return self.map.try_remove(x)
+
+--| The number of values.
+fn (&Set[]) size() -> int:
+    return self.map.size()
+
+--| Removes every value.
+fn (&&Set[]) clear():
+    self.map.clear()
+
+--| The values, in the order of `for`.
+fn (&Set[]) to_slice() -> []T:
+    return self.map.keys()
+
+--| The start of a `for` loop over the values.
+fn (&Set[]) iterator() -> int:
+    return self.map.iterator()
+
+--| The value at or after `idx`, for `for`, which moves `idx` past it; `none` at the end.
+fn (&Set[]) next(idx &int) -> ?T:
+    e := self.map.next(idx) ?else return none
+    return e.key
+
+--| Whether both sets have the same values.
+fn (&Set[]) `==`(o &Self) -> bool:
+    return self.map == o.map
+
 --| Generic hash map implemented with open addressing and linear probing.
 type HashMap[K Any, V Any, const HASH HashFn[K], const EQ EqFn[K]]:
     with NoCopy

@@ -17,7 +17,7 @@ type FileId(device int, inode int)
 type Finder:
     -- The smallest size of a file to look at, in bytes. Empty files are never copies.
     min    int
-    seen   Map[FileId, bool]
+    seen   Set[FileId]
     errors int
 
 -- The hash of the contents of the file at `p`, read a piece at a time.
@@ -74,7 +74,7 @@ fn (&&Finder) by_size(roots &[]str) -> Map[int, []str]:
                 id := FileId{info.device, info.inode}
                 if self.seen.contains(id):
                     continue
-                self.seen[id] = true
+                self.seen.add(id)
             sizes.get_or_put(info.size, {}).append(p)
     return sizes
 

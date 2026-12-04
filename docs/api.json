@@ -513,6 +513,22 @@
       ],
       "funcs": [],
       "aliases": {"length": "size", "len": "size", "count": "size", "includes": "contains", "has": "contains"}},
+    {"module": "core", "name": "Set", "syntax": "Set[T]", "kind": "struct", "tparams": "[T Any]", "doc": "A set of distinct values: `Set[str]{'a', 'b'}`. `add` puts a value in, `contains` asks for one, and `for s |x|:` goes through the values in no set order. The values are kept as the keys of a `Map`, so a set takes the same types: `str`, numbers, enums, structs of those, and types with their own `hash` and `==`. Python's `set`, Rust's `HashSet`.",
+      "methods": [
+        {"name": "text", "recv": "&Set[]", "sig": "text() -> str", "doc": "The values as `print` shows them, in the order of `for`: `{'a', 'b'}`."},
+        {"name": "add", "recv": "&&Set[]", "sig": "add(x T)", "doc": "Adds `x`, which may be in the set already."},
+        {"name": "contains", "recv": "&Set[]", "sig": "contains(x T) -> bool", "doc": "Whether `x` is in the set."},
+        {"name": "remove", "recv": "&&Set[]", "sig": "remove(x T)", "doc": "Removes `x`, which must be in the set: a missing one panics. `try_remove` returns whether it was there."},
+        {"name": "try_remove", "recv": "&&Set[]", "sig": "try_remove(x T) -> bool", "doc": "Removes `x` and returns whether it was in the set."},
+        {"name": "size", "recv": "&Set[]", "sig": "size() -> int", "doc": "The number of values."},
+        {"name": "clear", "recv": "&&Set[]", "sig": "clear()", "doc": "Removes every value."},
+        {"name": "to_slice", "recv": "&Set[]", "sig": "to_slice() -> []T", "doc": "The values, in the order of `for`."},
+        {"name": "iterator", "recv": "&Set[]", "sig": "iterator() -> int", "doc": "The start of a `for` loop over the values."},
+        {"name": "next", "recv": "&Set[]", "sig": "next(idx &int) -> ?T", "doc": "The value at or after `idx`, for `for`, which moves `idx` past it; `none` at the end."},
+        {"name": "==", "recv": "&Set[]", "sig": "==(o &Self) -> bool", "doc": "Whether both sets have the same values."}
+      ],
+      "funcs": [],
+      "aliases": {"length": "size", "len": "size", "count": "size", "includes": "contains", "has": "contains"}},
     {"module": "core", "name": "HashMap", "syntax": "HashMap[K, V, HASH, EQ]", "kind": "struct", "tparams": "[K Any, V Any, HASH HashFn[K], EQ EqFn[K]]", "doc": "Generic hash map implemented with open addressing and linear probing.",
       "methods": [
         {"name": "get_or_put", "recv": "&&HashMap[]", "sig": "get_or_put(key K, val V) -> &&V", "doc": "Returns the value of `key`, after mapping `key` to `val` when it is not in the map yet."},

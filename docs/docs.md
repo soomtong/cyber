@@ -604,6 +604,7 @@ See [Custom types -> Operator methods](#operator-methods).
 * [Maps.](#maps)
   * [Map operations.](#map-operations)
   * [Changing a value in place.](#changing-a-value-in-place)
+* [Sets.](#sets)
 * [Heaps.](#heaps)
 * [Implicit casts.](#implicit-casts)
 * [Type casts.](#type-casts)
@@ -1854,8 +1855,8 @@ A `Map` type is a dynamic data structure that stores key value pairs in a lookup
 The default functions accept these key types: `str`, integers (`Int` and `Raw` of any width), `float`, `f32`, `bool`, `symbol`, `error`, enums, `Object` and references (`^T`, hashed by address). A struct of those types is a key too: its hash mixes the hashes of its fields, as `==` compares them. A struct that declares its own `==` also declares `fn (&T) hash() -> int`, which the map then uses; with `==` alone the key is a compile error, since two equal keys could hash apart. A slice key is a compile error, since its `==` compares elements that can change. Another key type is a compile error.
 ```cy
 type Pt(x int, y int)
-seen := Map[Pt, bool]{}
-seen[Pt{1, 2}] = true
+seen := Map[Pt, str]{}
+seen[Pt{1, 2}] = 'start'
 print(seen.contains(Pt{1, 2}))   --> true
 ```
 
@@ -1988,6 +1989,26 @@ A map is `NoCopy`, so a loop over a list of maps borrows each one, `for maps |&m
 ```cy
 a := Map[str, int]{a=1, b=2}
 print(a == Map[str, int]{b=2, a=1})   --> true
+```
+
+## Sets.
+A `Set` holds distinct values, as Python's `set` and Rust's `HashSet`. `add` puts a value in, and a value that is there already stays once; `contains` asks for one. The values are kept as the keys of a `Map`, so a set takes the same types as map keys:
+```cy
+seen := Set[str]{}
+for {'apple', 'pear', 'apple', 'fig'} |w|:
+    if seen.contains(w):
+        print('again: %{w}')            --> again: apple
+    seen.add(w)
+print(seen.size())                      --> 3
+```
+
+`Set[T]{...}` makes a set of the values given. `remove(x)` takes out a value that must be there, and `try_remove(x)` returns whether it was. `for s |x|:` goes through the values in no set order, `to_slice()` gives them as a slice, and `print` shows them as `{1, 2}`. `==` is true when both sets have the same values. Like a map, a set is `NoCopy`: a function takes `&Set[T]` to read it and `&&Set[T]` to change it.
+```cy
+primes := Set[int]{2, 3, 5, 7}
+print(primes.contains(4))               --> false
+var sorted []int = primes.to_slice()
+sorted.sort()
+print(sorted)                           --> {2, 3, 5, 7}
 ```
 
 ## Heaps.

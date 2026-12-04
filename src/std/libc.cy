@@ -170,12 +170,16 @@ const EPIPE  = c_int(32)
 const AT_FDCWD fd_t = switch meta.system():
     case .macos => -2
     case .linux => -100
+    -- wasi-libc `__header_fcntl.h`.
+    case .wasi => -2
     else => 0
 
 -- A `nsec` of `utimensat` that keeps the time as it is.
 const UTIME_OMIT = switch meta.system():
     case .macos => -2
     case .linux => 0x3ffffffe
+    -- wasi-libc `__header_sys_stat.h`.
+    case .wasi => -2
     else => 0
 
 const SEEK_SET = c_int(0)

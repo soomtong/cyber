@@ -1439,8 +1439,9 @@ fn set_file_mtime(path str, sec int, nsec int) -> Error!void:
     #else:
         cpath := str.initz(path)
         times := [2]lc.timespec{
-            lc.timespec{sec=0, nsec=lc.UTIME_OMIT},
-            lc.timespec{sec=sec, nsec=nsec},
+            -- `nsec` is a C `long`, which wasm32 keeps in 32 bits.
+            lc.timespec{sec=0, nsec=isize(lc.UTIME_OMIT)},
+            lc.timespec{sec=sec, nsec=isize(nsec)},
         }
         if lc.utimensat(lc.AT_FDCWD, cpath.ptr, *times[0], 0) != 0:
             return last_error()

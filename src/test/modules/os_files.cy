@@ -7,21 +7,15 @@ const Root = 'src/test/assets/os_files_tmp'
 fn at(name str) -> str:
     return Root + '/' + name
 
--- The names in `Root`. The directory is closed when this returns, before `clean` removes it (Windows).
-fn names() -> ![]str:
-    dir := os.open_dir(Root, true)!
-    iter := dir.iterator()
-    var res []str = {}
-    while iter.next(&dir)! |e|:
-        res += e.name
-    return res
-
+-- Removes what an earlier run that stopped early left, one level of directories deep.
 fn clean() -> !void:
     if !os.file_exists(Root):
         return
-    for names()! |name|:
-        p := at(name)
+    for os.read_dir(Root)! |e|:
+        p := at(e.name)
         if os.file_info(p)!.kind == .directory:
+            for os.read_dir(p)! |inner|:
+                os.remove_file(p + '/' + inner.name)!
             os.remove_dir(p)!
         else:
             os.remove_file(p)!
@@ -69,6 +63,23 @@ t.eq('hello', os.read_file(at('c.txt'))!)
 -- A directory is not copied, and the destination is not touched.
 t.eq(error.IsADirectory, os.copy_file(at('dir2'), at('c.txt')).unwrap_error())
 t.eq('hello', os.read_file(at('c.txt'))!)
+
+clean()!
+os.create_dir(Root)!
+
+-- read_dir() lists one directory by name, without what is below it.
+for {'b.txt', 'a.txt', 'C.txt', '_.txt'} |name|:
+    os.write_file(at(name), name)!
+os.create_dir(at('sub'))!
+os.write_file(at('sub/inner.txt'), '')!
+var listed []str = {}
+for os.read_dir(Root)! |e|:
+    listed += if (e.kind == .directory) e.name + '/' else e.name
+t.eq('C.txt _.txt a.txt b.txt sub/', listed.join(' '))
+t.eq('inner.txt', os.read_dir(at('sub'))![0].name)
+t.eq(error.NotFound, os.read_dir(at('none')).unwrap_error())
+t.eq(error.NotADirectory, os.read_dir(at('a.txt')).unwrap_error())
+os.remove_file(at('sub/inner.txt'))!
 
 clean()!
 

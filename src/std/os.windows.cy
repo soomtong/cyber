@@ -333,7 +333,8 @@ fn create_file(path str, truncate bool) -> os.Error!os.File:
         none  -- hTemplateFile (no template)
     )
     
-    if handle == none:
+    -- INVALID_HANDLE_VALUE is (HANDLE)-1.
+    if as[int] handle == -1:
         return fromWin32Error()
     
     return os.File{fd=handle}
@@ -493,9 +494,11 @@ fn (&DirIteratorImpl) next(dir &os.Dir) -> os.Error!?os.DirEntry:
         -- Use dir.path directly to avoid string copy/double-free issues
         pattern := dir.path + "\\*"
         pattern16 := utf8ToUtf16Le(pattern)!
-        self.handle = kernel32.FindFirstFileW(pattern16.ptr, &self.find_data)
-        if self.handle == none:
+        handle := kernel32.FindFirstFileW(pattern16.ptr, &self.find_data)
+        -- It fails with INVALID_HANDLE_VALUE, (HANDLE)-1.
+        if as[int] handle == -1:
             return fromWin32Error()
+        self.handle = handle
         self.first_call = false
     else:
         -- Subsequent calls - use FindNextFileW

@@ -900,6 +900,8 @@ fn open_dir(path str, iterable bool) -> Error!Dir:
         attrs := kernel32.GetFileAttributesW(path16.ptr)
         if attrs == kernel32.DWORD(4294967295):  -- INVALID_FILE_ATTRIBUTES
             return windows.fromWin32Error()
+        if (attrs && win32.FILE_ATTRIBUTE_DIRECTORY) == 0:
+            return error.NotADirectory
 
         -- On Windows, fd_t is void. We must provide fd field but it's unused.
         -- Return Dir directly (no local var) since Dir has NoCopy trait
@@ -1017,6 +1019,17 @@ fn parse_args(opts []str) -> ArgsResult:
         opts = arg_opts,
         rest = rest,
     }
+
+--| Returns the entries of the directory at `path`, sorted by name (byte order), without `.` and `..`. It lists one
+--| directory: `Dir.walk` goes below it. For a large directory read one entry at a time with `Dir.iterator`.
+fn read_dir(path str) -> Error![]DirEntry:
+    dir := open_dir(path, true)!
+    iter := dir.iterator()
+    var entries []DirEntry = {}
+    while iter.next(&dir)! |e|:
+        entries += e
+    entries.sort_by_key(|e| e.name)
+    return entries
 
 --| Reads the file at `path` as text. Returns an `os.Error`, or `error.Unicode` (`Utf8Error`) when the contents are
 --| not valid UTF-8.
@@ -1627,8 +1640,12 @@ type DirIteratorImpl = switch meta.system():
     case .windows => windows.DirIteratorImpl
     else => DirIteratorStub
 
+--| An entry of a directory, from `read_dir` and `Dir.iterator`.
 type DirEntry:
+    --| The kind that the directory tells. A link is `.sym_link`. On Linux a file system that does not tell
+    --| (some network and overlay file systems) gives `.unknown`: then `file_info` tells.
     kind FileKind
+    --| The base name.
     name str
 
 type FileInfo:

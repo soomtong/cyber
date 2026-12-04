@@ -6697,7 +6697,23 @@ while true:
     e := next ?else break
     print(e.path)
 ```
-`dir.iterator()` lists one directory without going below it.
+`os.read_dir(path)` lists one directory without going below it. It returns the entries (`os.DirEntry`, with `name` and `kind`) sorted by name, by bytes, so `B.txt` comes before `a.txt`, and leaves out `.` and `..`:
+```cy
+use os
+
+for os.read_dir('.')! |e|:
+    switch e.kind:
+        case .directory: print('%{e.name}/')
+        case .file:      print(e.name)
+        else:            print('%{e.name} (%{e.kind})')
+```
+`read_dir` reads the whole directory first. To read a large one an entry at a time, in the order of the OS, take `dir.iterator()` and pass the directory to each `next`:
+```cy
+dir := os.open_dir('logs')!
+iter := dir.iterator()
+while iter.next(&dir)! |e|:
+    print(e.name)
+```
 
 `os.rename(src, dst)` renames or moves a file or a directory, and replaces a file at `dst`. It does not cross file systems: there it returns `error.CrossesDevices`, and the way is to copy, then remove the original. `os.copy_file(src, dst)` copies the contents of a file and creates or replaces `dst`. It does not copy the permissions or the times. Outside Windows, a directory at `src` is the error `error.IsADirectory` and the same file at both paths `error.InvalidArgument`, and neither changes `dst`. On Windows, `rename` does not replace a directory, or a file that is read-only or open:
 ```cy

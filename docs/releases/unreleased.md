@@ -19,3 +19,8 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   다시 쓴다.
 - 고침(F-258): aarch64 · arm Linux에서 `os.open_dir` · `Dir.walk`가 `O_DIRECTORY` 대신 `O_DIRECT`(x86_64 값)로 열었다. 이제
   아키텍처로 갈린다. arm64 Linux 컨테이너에서 `modules/os.cy`로 확인했다.
+- 더함: `os.read_dir(path) -> Error![]DirEntry`. 디렉터리 하나의 항목을 이름(바이트) 순으로 돌려준다(Go `os.ReadDir`).
+  `for os.read_dir(p)! |e|:`로 돈다. 전에는 `iter := dir.iterator()` 뒤 `while iter.next(&dir)! |e|:`뿐이었다.
+- 고침(Fable 리뷰가 찾음, 예전부터 있던 것, Windows): `os.open_dir`이 파일 경로도 열었고, `FindFirstFileW` · `CreateFileW`의
+  실패(`INVALID_HANDLE_VALUE`, -1)를 `none`과 비교해 놓쳤다. 첫 항목이 쓰레기였고 `create_file`의 실패가 성공이 되었다. 이제
+  파일 경로의 `open_dir`은 `error.NotADirectory`이고 실패는 그 오류로 돌아온다. Windows에서 실행으로는 확인하지 못했다(CI).

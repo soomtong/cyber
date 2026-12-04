@@ -38,9 +38,17 @@ CSV 정렬, 로그)이 드러낸 빈 곳.
    컴파일 타임 `str`에는 `starts_with`가 없어(Linux 실행에서 드러남) 이름을 하나씩 비교한다. arm64 Linux
    컨테이너에서 `modules/os.cy`(walk 포함)가 통과한다.
 
+4. `os.read_dir(path) -> Error![]DirEntry`, 이름(바이트)순, `.` · `..` 없음(Go `ReadDir`). 디렉터리를 다 읽은 뒤 돌려주므로
+   `for`로 돈다. `dir.iterator()`는 큰 디렉터리를 하나씩 읽는 길로 그대로 둔다. 정렬은 대소문자 · 정규화를 보지 않는다(Go와
+   같다). 사용자 결정 "os.read_dir 추가". `kind`는 디렉터리가 알려 주는 값이라 Linux의 일부 파일시스템에서는 `.unknown`이다
+   (문서에 적음).
+   - 리뷰(Fable)가 찾은 Windows 결함을 같이 고쳤다: `open_dir`이 디렉터리 속성을 보지 않았고, `FindFirstFileW` ·
+     `CreateFileW` 실패를 `none`과 비교했다(실패 값은 -1).
+   - 남은 한계: Windows의 `DirIterator`에 `@deinit`이 없어 반복 도중 오류로 빠져나가면 Find 핸들이 남는다. 반복자를 복사하는
+     자리(`Walker`의 프레임)가 있어 Windows에서 돌려 보지 않고 소멸자를 더하지 않았다.
+
 남은 결정(사용자 답, 구현 순서대로 채운다):
 
-- `os.read_dir(path) -> Error![]DirEntry`, 이름순(Go `ReadDir`). `dir.iterator()`는 그대로 둔다.
 - `OpenMode.append`(없으면 만들고 끝에 덧붙임)와 `os.append_file(path, text)`.
 - `os.create_dir_all`, `os.remove_dir_all`, `os.temp_dir` · `os.make_temp_dir`, `os.set_file_mtime`.
 

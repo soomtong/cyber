@@ -24,3 +24,6 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 - 고침(Fable 리뷰가 찾음, 예전부터 있던 것, Windows): `os.open_dir`이 파일 경로도 열었고, `FindFirstFileW` · `CreateFileW`의
   실패(`INVALID_HANDLE_VALUE`, -1)를 `none`과 비교해 놓쳤다. 첫 항목이 쓰레기였고 `create_file`의 실패가 성공이 되었다. 이제
   파일 경로의 `open_dir`은 `error.NotADirectory`이고 실패는 그 오류로 돌아온다. Windows에서 실행으로는 확인하지 못했다(CI).
+- 더함: `os.OpenMode.append`(없으면 만들고, 쓰기마다 파일 끝에 붙인다, `O_APPEND` · Windows `FILE_APPEND_DATA`)와
+  `os.append_file(path, text)` · `os.append_file_bytes(path, bytes)`. 전에는 `create_file(p, false)` 뒤 `seek_from_end(0)`이라
+  여러 프로세스가 쓰면 서로 덮었다. `OpenMode`에 갈래가 늘어 그 위의 빠짐없는 `switch`는 `.append`를 더해야 한다.

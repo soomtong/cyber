@@ -972,7 +972,7 @@ fn now() -> Error!int:
 fn open_file(path str) -> Error!File:
     return open_file(path, .read)
 
---| Opens a file at the given `path` with an `OpenMode`.
+--| Opens a file at the given `path` with an `OpenMode`. The file must exist, except for `.append`, which creates it.
 fn open_file(path str, mode OpenMode) -> Error!File:
     #if meta.system() == .windows:
         file := windows.open_file(path, mode)!
@@ -984,7 +984,8 @@ fn open_file(path str, mode OpenMode) -> Error!File:
             case .read       => lc.O_RDONLY
             case .write      => lc.O_WRONLY
             case .read_write => lc.O_RDWR
-        fd := lc.open(pathz.ptr, access || lc.O_CLOEXEC, lc.mode_t(0))
+            case .append     => lc.O_WRONLY || lc.O_APPEND || lc.O_CREAT
+        fd := lc.open(pathz.ptr, access || lc.O_CLOEXEC, lc.DefaultFileMode)
         if fd == -1:
             return last_error()
         return {fd=fd, guard=_fd_guard(as[int] fd)}
@@ -1177,6 +1178,17 @@ fn unset_env(key str) -> Error!void:
         ckey := str.initz(key)
         if lc.unsetenv(ckey.ptr) != 0:
             return last_error()
+
+--| Adds the text `contents` at the end of the file at `path`, which is created if it is missing. Add bytes with
+--| `append_file_bytes`.
+fn append_file(path str, contents str) -> Error!void:
+    file := open_file(path, .append)!
+    file.write_all(contents)!
+
+--| Adds the bytes `contents` at the end of the file at `path`, which is created if it is missing.
+fn append_file_bytes(path str, contents []byte) -> Error!void:
+    file := open_file(path, .append)!
+    file.write_all(contents)!
 
 --| Writes the text `contents` to a file. Write bytes with `write_file_bytes`.
 fn write_file(path str, contents str) -> Error!void:
@@ -1681,5 +1693,9 @@ type FileKind enum:
 
 type OpenMode enum:
     case read
+    --| Writes from the start, over what is there.
     case write
     case read_write
+    --| Creates the file if it is missing, and puts each write at the end of the file, also when another process
+    --| writes to it (`O_APPEND`). The file can not be read through it.
+    case append

@@ -47,9 +47,15 @@ CSV 정렬, 로그)이 드러낸 빈 곳.
    - 남은 한계: Windows의 `DirIterator`에 `@deinit`이 없어 반복 도중 오류로 빠져나가면 Find 핸들이 남는다. 반복자를 복사하는
      자리(`Walker`의 프레임)가 있어 Windows에서 돌려 보지 않고 소멸자를 더하지 않았다.
 
+5. `OpenMode.append`: 없으면 만들고 쓰기마다 끝에 붙인다(POSIX `O_WRONLY | O_APPEND | O_CREAT`, Windows
+   `FILE_APPEND_DATA` + `OPEN_ALWAYS`). 다른 모드는 전처럼 파일이 있어야 한다. `os.append_file(path, text)` ·
+   `os.append_file_bytes(path, bytes)`는 `read_file` · `write_file`의 텍스트/바이트 이름 짝(`project_os_file_text_bytes.md`)을
+   따른다. 사용자 결정 "둘 다". `OpenMode`에 갈래를 더하는 것은 그 위의 빠짐없는 `switch`를 깨지만 1.0 전이라 허용.
+   `O_APPEND`의 원자성은 `write` 호출 하나 단위라 문서도 그만큼만 약속한다(`write_all`은 긴 줄을 여러 번에 쓸 수 있다, 리뷰).
+   Windows는 디렉터리를 파일로 열면 `PermissionDenied`라 `IsADirectory` 단언은 Windows 밖에서만.
+
 남은 결정(사용자 답, 구현 순서대로 채운다):
 
-- `OpenMode.append`(없으면 만들고 끝에 덧붙임)와 `os.append_file(path, text)`.
 - `os.create_dir_all`, `os.remove_dir_all`, `os.temp_dir` · `os.make_temp_dir`, `os.set_file_mtime`.
 
 ## 확인

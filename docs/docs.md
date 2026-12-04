@@ -6715,6 +6715,23 @@ while iter.next(&dir)! |e|:
     print(e.name)
 ```
 
+`os.append_file(path, text)` adds text at the end of a file and creates the file if it is missing, and `os.append_file_bytes` adds bytes. A file opened with `os.open_file(path, .append)` puts each write at the end, also when another process writes to the same file at the same time (`O_APPEND`). One write call goes out whole on a local file system, so a log line written with one `write` does not mix with the lines of another process (`write_all` can take several calls for a long line). A file opened with `.append` or `.write` can not be read. `.write` writes from the start of a file that must exist, over what is there, and `os.create_file(path)` empties the file first:
+```cy
+use os
+use time
+
+fn log(msg str) -> !void:
+    os.append_file('app.log', '%{time.now()} %{msg}\n')!
+
+log('started')!
+log('done')!
+
+-- One handle for many lines.
+out := os.open_file('app.log', .append)!
+for 0..3 |i|:
+    out.write_all('line %{i}\n')!
+```
+
 `os.rename(src, dst)` renames or moves a file or a directory, and replaces a file at `dst`. It does not cross file systems: there it returns `error.CrossesDevices`, and the way is to copy, then remove the original. `os.copy_file(src, dst)` copies the contents of a file and creates or replaces `dst`. It does not copy the permissions or the times. Outside Windows, a directory at `src` is the error `error.IsADirectory` and the same file at both paths `error.InvalidArgument`, and neither changes `dst`. On Windows, `rename` does not replace a directory, or a file that is read-only or open:
 ```cy
 use os

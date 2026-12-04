@@ -346,8 +346,11 @@ fn open_file(path str, mode os.OpenMode) -> os.Error!os.File:
         case .read       => core.GENERIC_READ
         case .write      => core.GENERIC_WRITE
         case .read_write => core.GENERIC_READ || core.GENERIC_WRITE
+        -- Without `GENERIC_WRITE`, each write goes to the end of the file.
+        case .append     => core.FILE_APPEND_DATA
     share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE
-    handle := kernel32.CreateFileW(path16.ptr, access, share, none, core.OPEN_EXISTING, core.FILE_ATTRIBUTE_NORMAL, none)
+    disposition := if (mode == .append) core.OPEN_ALWAYS else core.OPEN_EXISTING
+    handle := kernel32.CreateFileW(path16.ptr, access, share, none, disposition, core.FILE_ATTRIBUTE_NORMAL, none)
     -- INVALID_HANDLE_VALUE is (HANDLE)-1, check by casting to int
     if as[int] handle == -1:
         return fromWin32Error()

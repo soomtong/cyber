@@ -1,3 +1,4 @@
+use meta
 use os
 use t 'test'
 
@@ -61,8 +62,10 @@ t.eq(error.InvalidArgument, os.copy_file(at('c.txt'), at('c.txt')).unwrap_error(
 t.eq(error.InvalidArgument, os.copy_file(at('c.txt'), Root + '/./c.txt').unwrap_error())
 t.eq('hello', os.read_file(at('c.txt'))!)
 -- A directory is not copied, and the destination is not touched.
-t.eq(error.IsADirectory, os.copy_file(at('dir2'), at('c.txt')).unwrap_error())
-t.eq('hello', os.read_file(at('c.txt'))!)
+-- Windows reports a directory opened as a file as `PermissionDenied`.
+if meta.system() != .windows:
+    t.eq(error.IsADirectory, os.copy_file(at('dir2'), at('c.txt')).unwrap_error())
+    t.eq('hello', os.read_file(at('c.txt'))!)
 
 clean()!
 os.create_dir(Root)!
@@ -80,6 +83,34 @@ t.eq('inner.txt', os.read_dir(at('sub'))![0].name)
 t.eq(error.NotFound, os.read_dir(at('none')).unwrap_error())
 t.eq(error.NotADirectory, os.read_dir(at('a.txt')).unwrap_error())
 os.remove_file(at('sub/inner.txt'))!
+
+clean()!
+os.create_dir(Root)!
+
+-- append_file() creates the file, then adds at the end.
+os.append_file(at('log.txt'), 'one\n')!
+os.append_file(at('log.txt'), 'two\n')!
+os.append_file_bytes(at('log.txt'), []byte{0x33, 0x0a})!
+t.eq('one\ntwo\n3\n', os.read_file(at('log.txt'))!)
+-- `.append` writes at the end also after a seek, and with another handle open on the file.
+a := os.open_file(at('log.txt'), .append)!
+b := os.open_file(at('log.txt'), .append)!
+_ = a.write('a\n')!
+_ = b.write('b\n')!
+a.seek_from_start(0)!
+a.write_all('c\n')!
+t.eq('one\ntwo\n3\na\nb\nc\n', os.read_file(at('log.txt'))!)
+a.close()
+b.close()
+-- `.write` writes from the start, and needs the file.
+w := os.open_file(at('log.txt'), .write)!
+_ = w.write('ONE')!
+w.close()
+t.eq('ONE\ntwo\n3\na\nb\nc\n', os.read_file(at('log.txt'))!)
+t.eq(error.NotFound, os.open_file(at('none'), .write).unwrap_error())
+t.eq(error.NotFound, os.append_file(at('no/dir.txt'), '').unwrap_error())
+if meta.system() != .windows:
+    t.eq(error.IsADirectory, os.append_file(Root, '').unwrap_error())
 
 clean()!
 

@@ -4383,9 +4383,7 @@ fn (&Wyhash) update(input [&]byte):
         self.round(*self.buf[0])
         self.buf_len = 0
 
-    while i + 48 < input.length:
-        self.round(*input[i])
-        i += 48
+    i += Wyhash.rounds(*self.state[0], input[i..])
 
     remaining_bytes := input[i..]
     if remaining_bytes.length < 16 and i >= 48:
@@ -4445,6 +4443,11 @@ fn (&Wyhash) small_key(input [&]byte):
     else:
         self.a = 0
         self.b = 0
+
+--| Runs `round` on each 48-byte block of `input` but the last, which `final` needs, and returns the bytes used: a
+--| multiple of 48 that leaves 1 to 48 bytes. In Zig, as the loop in Cyber is far slower.
+#[bind='Wyhash.rounds']
+-fn Wyhash :: rounds(state Ptr[int], input [&]byte) -> int
 
 --@inline
 fn (&Wyhash) round(input Ptr[byte]):

@@ -77,3 +77,5 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 - 더해짐: core `Set[T]`(`add` · `contains` · `remove` · `try_remove` · `size` · `clear` · `to_slice` · `for` · `==`,
   `print`은 `{1, 2}`). 값은 `Map`의 키로 두므로 키가 되는 타입을 받는다. `copy_tree` · `bulk_rename` · `dup_finder`가
   `Map[T, bool]` 대신 쓴다.
+- 빨라짐: `Wyhash.update`가 48바이트 블록 라운드를 Zig에서 돌린다(`Wyhash.hash`처럼). 10 MiB를 64 KiB씩 넣을 때
+  ReleaseFast에서 252 ms → 3 ms. `update`를 조각 크기별로 `hash`와 대조하는 테스트를 더했다.

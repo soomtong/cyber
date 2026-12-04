@@ -20,4 +20,22 @@ vectors := [_]TestVector{
 for vectors |i, t|:
     test.eq(t.exp, Wyhash.hash(t.seed, t.input.span()))
 
+-- update() in pieces of any size gives the hash of the whole input.
+data := []byte(300, 0)
+for 0..data.len() |i|:
+    data[i] = byte((i * 31 + 7) % 251)
+for {0, 1, 15, 16, 17, 47, 48, 49, 95, 96, 97, 144, 145, 300} |n|:
+    want := Wyhash.hash(5, data[0..n])
+    for {1, 7, 16, 48, 49, 100, 300} |piece|:
+        h := Wyhash(5)
+        i := 0
+        while i < n:
+            end := if (i + piece < n) i + piece else n
+            h.update(data[i..end])
+            h.update(data[0..0])
+            i = end
+        test.eq(want, h.final())
+        -- final() leaves the state as it was.
+        test.eq(want, h.final())
+
 --cytest: pass

@@ -200,6 +200,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"str.index_any_rune", zErrFunc(string.index_any_rune)},
     .{"str.fmt_bytes",    zErrFunc(str_fmt_bytes)},
     .{"Wyhash.hash",     zErrFunc(Wyhash_hash)},
+    .{"Wyhash.rounds",   zErrFunc(Wyhash_rounds)},
     .{"str.rune_at",     zErrFunc(string.rune_at)},
     .{"str.@index",      zErrFunc(str_byteAt)},
     .{"str.insert",      zErrFunc(string.insertFn)},
@@ -2147,6 +2148,26 @@ fn Wyhash_hash(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
+fn Wyhash_rounds(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(i64);
+    const state = t.param([*]u64);
+    const input = t.param(cy.heap.Span).items(u8);
+    var i: usize = 0;
+    while (i + 48 < input.len) : (i += 48) {
+        wyRound(state[0..3], input, i);
+    }
+    ret.* = @intCast(i);
+    return C.RetOk;
+}
+
+inline fn wyRound(state: *[3]u64, input: []const u8, i: usize) void {
+    inline for (0..3) |k| {
+        const ra = wyRead64(input, i + 16 * k);
+        const rb = wyRead64(input, i + 16 * k + 8);
+        state[k] = wyMix(ra ^ wy_secret[k + 1], rb ^ state[k]);
+    }
+}
+
 /// Same 32-bit mum variant as `Wyhash` in core.cy (`WYHASH_32BIT_MUM`), not `std.hash.Wyhash`.
 const wy_secret = [4]u64{ 0xa0761d6478bd642f, 0xe7037ed1a0b428db, 0x8ebc6af09c88c6e3, 0x589965cc75374cc3 };
 
@@ -2192,11 +2213,7 @@ pub fn wyhash32(seed: u64, input: []const u8) u64 {
         var i: usize = 0;
         if (input.len >= 48) {
             while (i + 48 < input.len) : (i += 48) {
-                inline for (0..3) |k| {
-                    const ra = wyRead64(input, i + 16 * k);
-                    const rb = wyRead64(input, i + 16 * k + 8);
-                    state[k] = wyMix(ra ^ wy_secret[k + 1], rb ^ state[k]);
-                }
+                wyRound(&state, input, i);
             }
             state[0] ^= state[1] ^ state[2];
         }

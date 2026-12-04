@@ -60,3 +60,4 @@ Notable examples will be listed here:
 - [trie.cy](trie.cy) - Completes words from a prefix with a trie of runes, ranking the completions by how many words go through each branch.
 - [lru_cache.cy](lru_cache.cy) - Caches the last pages requested in a least recently used cache: a `Map` to the slot of each key and a doubly linked chain of slots by index.
 - [ring_buffer.cy](ring_buffer.cy) - Keeps the last lines of its input in a ring buffer, as `tail` does, with the running average of the numbers they end in.
+- [copy_tree.cy](copy_tree.cy) - Keeps a copy of a directory tree in step like `rsync -rt`: makes the directories, copies the new and changed files with their modification times, removes what the source dropped with `-delete`, tells what it would do with `-dry` and refuses two trees inside each other.

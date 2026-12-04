@@ -6728,6 +6728,29 @@ print(os.file_exists('out'))          --> false
 print(os.remove_dir_all('out').unwrap_error())  --> error.NotFound
 ```
 
+A file that may not be there yet is asked for with `!else none`, which turns the error into an option, and `if ... |x|:` takes the option apart. A walk of the source then copies what is new or changed, the way `examples/copy_tree.cy` keeps a copy of a tree in step:
+```cy
+use os
+
+os.create_dir_all('backup')!
+walker := os.open_dir('photos')!.walk()     -- the walker keeps its own handle
+while walker.next()! |e|:
+    from, to := 'photos/' + e.path, 'backup/' + e.path
+    switch e.kind:
+        case .directory:
+            os.create_dir_all(to)!
+        case .file:
+            info := os.file_info(from)!
+            if os.file_info(to) !else none |old|:
+                -- Whole seconds: some file systems keep no more.
+                if old.kind == .file and old.size == info.size and old.mtime_sec == info.mtime_sec:
+                    continue
+            os.copy_file(from, to)!
+            os.set_file_mtime(to, info.mtime_sec, info.mtime_nsec)!
+        else:
+            pass                                -- links and devices are left out
+```
+
 `os.temp_dir()` returns the directory for temporary files (`TMPDIR` or `/tmp`, and on Windows `TMP`, `TEMP`, `USERPROFILE` or the Windows directory). `os.make_temp_dir(prefix)` makes a new, empty directory in it, named by the prefix and random characters. Outside Windows only the user can read it. Remove it when done:
 ```cy
 use os

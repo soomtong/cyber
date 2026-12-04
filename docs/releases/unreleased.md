@@ -32,3 +32,6 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 - 더함: `os.temp_dir()`(`TMPDIR` 또는 `/tmp`, Windows는 `TMP` · `TEMP` · `USERPROFILE` · `SystemRoot`), `os.make_temp_dir(prefix)`(그 안에
   새 디렉터리, POSIX `mkdtemp`, 모드 0700), `os.set_file_mtime(path, sec, nsec)`(수정 시각만 바꾸고 접근 시각은 둔다,
   `utimensat` · Windows `SetFileTime`).
+
+예제(karan Files 범주): `examples/copy_tree.cy`(`rsync -rt`처럼 바뀐 파일만 복사하고 수정 시각을 옮긴다, `-delete` · `-dry`, 서로 안에 든
+두 트리는 거부).

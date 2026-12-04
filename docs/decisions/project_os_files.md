@@ -90,3 +90,19 @@ CSV 정렬, 로그)이 드러낸 빈 곳.
 - Linux: `zig build cli -Dtarget=<x86_64|aarch64>-linux-gnu -Dcpu=baseline -Doptimize=ReleaseSafe -p <dir>` 뒤
   `docker run --rm --platform linux/<amd64|arm64> ... debian:trixie-slim`에서 `modules/os.cy` · 탐침(`project_fork_release_ci.md`).
 - Windows는 로컬에서 돌릴 수단이 없다(CI master run).
+
+## 예제가 드러낸 다음 후보 (결정 대기)
+
+Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않고 모아 사용자에게 묻는다.
+
+- `void` 호출의 `x() !else |err|: ...` 블록이 끝에 닿으면 컴파일 오류('An `!else` block must not reach its end.'). 값을 낼 것이
+  없는 호출인데도 `try:` / `else |err|:`로 바꿔야 한다. `os.cy`(`create_dir_all`, `remove_tree`)와 `copy_tree.cy`에서 세 번.
+- `Walker`에 하위 트리를 건너뛰는 `skip()`(walkdir `skip_current_dir`, Go `SkipDir`)이 없어 접두 검사로 우회.
+- `Set[T]`이 없어 `Map[str, bool]`.
+- 권한 바꾸기(`chmod`), 링크 읽기 · 만들기(`read_link`, `symlink`)가 없어 권한 · 링크를 옮기지 못한다. `lstat` 꼴의 공개
+  함수(`link_info`)도 없다(`os.cy` 안에는 private `link_kind`). 그래서 `copy_tree`는 대상 쪽 링크를 알아보지 못하고
+  `copy_file`이 링크 너머에 쓸 수 있다(리뷰).
+- 사람이 읽는 바이트 크기(`1.5 KiB`) 포매터가 없다.
+- `'%{e.kind}'`가 `FileKind.sym_link`처럼 타입 이름을 붙인다(enum 값의 `name()`은 Classes 리뷰 후보와 같다).
+- `os.parse_args`가 `--`를 모르고, 모르는 `-x`는 조용히 `rest`로 간다. `rest[0]`이 스크립트 경로다.
+- `main`이 돌려준 오류의 trace가 `!` 자리가 아니라 `fn main`을 가리키고 파일 경로도 없다.

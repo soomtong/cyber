@@ -5,7 +5,8 @@
 # - Needs wasmtime for steps 9 to 12.
 # - Do not run it together with benchmarks or another test run, and do not edit src/ while it runs:
 #   a later step would compile the edited source.
-# - The last step leaves zig-out/bin/cyber as a ReleaseSafe build.
+# - Steps 13 to 16 use a ReleaseSafe zig-out/bin/cyber. At the end it is built again as Debug, which reports
+#   leaks ('unreleased refcount'), so a leak check after verify does not run on a build that reports none.
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root" || exit 1
 L=${1:-zig-out/verify}
@@ -57,5 +58,6 @@ script_stdin() {
   [ "$out" = "done" ] || { echo "unexpected output:"; printf '%s\n' "$out"; return 1; }
 }
 run 16-script-stdin      script_stdin
+zig build cli > "$L/debug-cli.log" 2>&1 || { echo "Debug CLI build failed, see $L/debug-cli.log"; fail=1; }
 if [ $fail -eq 0 ]; then echo "DONE all steps rc=0"; else echo "FAILED see $L"; fi
 exit $fail

@@ -99,6 +99,8 @@
   15단계는 REPL에 줄을 파이프로, 16단계는 스크립트 stdin 파이프 검사(옛 기록의 "14단계" · "15단계 검증"은 그때의 단계 수).
   `run_in_background`로 돌리고 완료 알림 뒤 `rc=`를 확인하고 커밋한다(`tail`만 보지 않는다). 도는 동안 `src/`를 고치지 않는다
   (고쳤으면 죽이고 다시). 다른 작업을 이어 가려면 git worktree에서 돌리고 끝나면 `git worktree remove`.
+  13 ~ 16단계는 ReleaseSafe CLI를 쓰고 끝에 Debug CLI를 다시 빌드한다. 전에는 ReleaseSafe가 남아 그 뒤의 누수 확인이
+  ('unreleased refcount' 없음) 아무것도 보지 못했다(2026-12-04). 누수 확인 전 `stat -f %z zig-out/bin/cyber`가 약 20MB(Debug)인지 본다(ReleaseSafe는 약 5MB).
 - 서브에이전트의 "통과" 보고는 `behavior_test.zig` 등록을 따로 본다(0.5.5 병합 뒤 json · time 테스트가 빠져 있었다).
 - worktree 에이전트를 병렬로 띄울 때 Debug CLI 경로를 에이전트마다 다르게 준다(`<scratchpad>/dbg`를 같이 써서 내 빌드가 덮인 적 있음,
   2026-12-01). 에이전트에게는 공유 문서(`unreleased.md` · 결정 문서 · `docs.md`)를 고치지 말고 문단을 보고하게 하면 병합이 깨끗하다.

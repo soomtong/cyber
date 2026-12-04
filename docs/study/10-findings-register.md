@@ -303,6 +303,7 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-263 | Linux에서 `os.copy_file`이 'copy_file not supported on this platform'으로 panic | macOS(`fcopyfile`) · Windows(`CopyFileW`)만 구현되고 나머지는 `panic` | karan Files 예제 초안(2026-12-04) | 높음(Linux 대상에서 std 함수가 죽음) | 2026-12-04 수정. 그 밖의 플랫폼은 64 KiB 버퍼로 읽고 쓰기. 테스트 `modules/os_files.cy` |
 | F-264 | 빈 슬라이스의 span을 네이티브 함수에 넘기면 호스트가 중단('cast causes pointer to be null'): `Wyhash.hash(0, []byte{}.span())` | `heap.Span.items` · `PtrSpan.items`가 길이 0의 포인터 0을 `@ptrFromInt`로 null이 될 수 없는 포인터에 넣음 | Files 예제(`dup_finder`) 탐침(2026-12-04) | 높음(호스트 중단) | 2026-12-04 수정. 길이 0이면 빈 조각. 테스트 `core/empty_span_end.cy` |
 | F-265 | `[N]T`의 끝 빈 조각 `v[N..N]` · `v[N..]`이 'Out of bounds index: N' panic. `Wyhash.update`가 버퍼(48바이트)를 꼭 채우는 조각에서 이 panic을 냄 | `Vector.@slice`가 시작 주소를 `*self[start]`(인덱스 검사)로 잡음 | 같은 탐침 | 중간 | 2026-12-04 수정. 주소를 포인터 산술로. 같은 테스트 |
+| F-266 | NUL 바이트가 든 바늘의 `str.index` · `contains`가 문자열 끝 너머를 맞힘: `'holiday-001.jpg'.contains('\x00')`가 true, `'abc'.index('\x00')`가 3 | `indexOfSimdRemain`이 끝 조각을 0으로 채워 읽고(`cy.simd.load`) 길이 마스크 없이 비교. 주석은 "first · last가 안 맞으니 마스크가 필요 없다"고 가정 | Files 예제(`bulk_rename`의 이름 검사) 작성 중(2026-12-04) | 높음(조용한 오답, 끝 너머 읽기) | 2026-12-04 수정. 바늘이 들어갈 시작 자리만 남기는 마스크. 테스트 `string.zig`(NUL 알파벳 무작위), `core/strings_utf8.cy` |
 
 ## 우선순위 한 장 요약
 

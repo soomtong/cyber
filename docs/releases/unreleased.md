@@ -50,3 +50,5 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   단계라 대소문자만 다른 이름(macOS) 같은 것도 덮지 않는다. `bulk_rename` 예제 리뷰가 `rename`으로 파일이 사라지는 경로를
   재현해 더했다(사용자 결정 "os.rename_new").
 - 고침: `os.parse_args`가 빈 인자(`''`)에서 'OutOfBounds' panic이었다. 이제 옵션이 아닌 인자로 `rest`에 간다.
+- 고침(F-266, Files 예제 작성 중 찾음): NUL 바이트가 든 바늘의 `str.index` · `contains`가 문자열 끝 너머를 맞혔다
+  (`'holiday-001.jpg'.contains('\x00')`가 `true`). SIMD 검색의 마지막 조각이 끝 너머를 0으로 채워 읽고 비교했다.

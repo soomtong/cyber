@@ -192,4 +192,10 @@ t.eq(8, 'abc🦊xyz🐶'.index_any({'z', 'y'}).?)
 t.eq(0, 'abc🦊xyz🐶'.index_any({0xf0, 'a'}).?)
 t.eq(?int(none), 'abc'.index_any({0xf0, 'q'}))
 
+-- A needle with a NUL byte. Before, the last vector of the search read zeros past the end and matched them.
+t.eq(?int(none), 'holiday-001.jpg'.index('\x00'))
+t.eq(?int(none), 'abc'.index('c\x00'))
+t.eq(false, 'abc'.contains('\x00'))
+t.eq(1, 'a\x00c'.index('\x00c').?)
+
 --cytest: pass

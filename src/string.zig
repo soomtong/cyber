@@ -270,9 +270,13 @@ fn indexOfSimdRemain(comptime VecSize: usize, str_: []const u8, needle: []const 
     const first: @Vector(VecSize, u8) = @splat(needle[0]);
     const last: @Vector(VecSize, u8) = @splat(needle[needle.len-1]);
 
-    // Don't need a remainMask since the eq op on `first` and `last` will be false.
+    // `load` fills the lanes past the end with 0, which a needle with a NUL byte matches: only the starts where the
+    // whole needle fits in `str_` count.
+    if (str_.len < needle.len) return null;
+    const starts = @min(str_.len - needle.len + 1, VecSize);
+    const remainMask: MaskInt = if (starts == VecSize) ~@as(MaskInt, 0) else (@as(MaskInt, 1) << @intCast(starts)) - 1;
     const buf1 = cy.simd.load(VecSize, u8, str);
-    const firstMask: MaskInt = @bitCast(buf1 == first);
+    const firstMask: MaskInt = @as(MaskInt, @bitCast(buf1 == first)) & remainMask;
     if (firstMask > 0) {
         const buf2 = cy.simd.load(VecSize, u8, str_[offset..]);
         const lastMask: MaskInt = @bitCast(buf2 == last);
@@ -632,6 +636,15 @@ test "string.indexOf matches std.mem.find." {
         } else {
             for (needle[0..nlen]) |*ch| ch.* = 'a' + rand.uintLessThan(u8, 3);
         }
+        try find.check(str[0..len], needle[0..nlen]);
+    }
+
+    // NUL bytes, which `cy.simd.load` puts in the lanes past the end. Before, a needle with one matched there.
+    for (0..3000) |_| {
+        const len = rand.uintAtMost(usize, 80);
+        for (str[0..len]) |*ch| ch.* = if (rand.uintLessThan(u8, 4) == 0) 0 else 'a';
+        const nlen = 1 + rand.uintLessThan(usize, 4);
+        for (needle[0..nlen]) |*ch| ch.* = if (rand.boolean()) 0 else 'a';
         try find.check(str[0..len], needle[0..nlen]);
     }
 }

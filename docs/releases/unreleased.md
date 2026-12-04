@@ -61,3 +61,7 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 - 더해짐: `os.FileInfo.device`(파일이 있는 장치, Windows는 볼륨 일련번호). `inode`는 한 장치 안에서만 유일하니 같은 파일인지는
   `(device, inode)`로 가린다. Windows `file_info`가 이제 `inode`(파일 번호)도 채우고, 링크를 따라간다(전에는 `inode`가 0이고 링크 자체의 속성). Linux는 statx로 `stat`의 모든 필드를 요청한다(NFS · FUSE에서 크기가 낡을 수 있던 것). `FileInfo`를 필드 이름으로
   만들던 코드는 `device`를 더해야 한다.
+- 바뀜: `f() !else |err|: block`이 문장일 때(`f`가 `!void`) 블록이 끝에 닿아도 된다. 블록 뒤에서 이어 간다(`try:` 한 줄과
+  `else |err|:`와 같다. 다만 호출 인자 안의 `!`는 블록이 아니라 전처럼 함수 밖이나 둘러싼 `try`로 가고, 호출의 임시 값은 블록이
+  끝난 뒤에 소멸한다). 전에는 'An `!else` block must not reach its end.'라 `try:`로 바꿔야 했다. 값을 내는 식
+  (`n := f() !else |err|: ...`)은 그대로 블록이 끝나야 한다(Files 예제의 마찰, 사용자 결정 2026-12-04).

@@ -533,6 +533,10 @@ pub const UnwrapOrBlock = struct {
 const UnwrapRes = struct {
     res: *Node align(8),
     end: u32,
+    /// The `!` that `f() !else |err|: block` as a statement becomes in its `try` body (`semaElseBlockStmt`): it
+    /// unwraps the result of `f()`, which was analyzed before the `try`, so that a `!` in the arguments does not go
+    /// to `block`.
+    outer_res: bool = false,
 };
 
 pub const UnwrapResOr = struct {

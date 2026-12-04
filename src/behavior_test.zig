@@ -987,6 +987,9 @@ fn test_core(run: *Runner) void {
     run.case("core/method_suggest_pop_map_error.cy");
     run.case("core/method_suggest_none_error.cy");
     run.case("core/result_unwrap_block_reachable_error.cy");
+    run.case("core/result_unwrap_block_stmt.cy");
+    run.case("core/result_unwrap_block_stmt_set_error.cy");
+    run.case("core/result_unwrap_block_stmt_move_error.cy");
     run.case("core/result_infer_return.cy");
     run.case("core/rune_empty_lit_error.cy");
     run.case("core/rune_multiple_lit_error.cy");

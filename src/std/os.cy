@@ -284,9 +284,7 @@ fn create_dir_all(path str) -> Error!void:
         parent := parent_dir(path) ?else return err
         create_dir_all(parent)!
     -- Another process can make it in between.
-    try:
-        create_dir(path)!
-    else |err|:
+    create_dir(path) !else |err|:
         if err != error.AlreadyExists or !is_dir(path):
             return err
 
@@ -1238,9 +1236,7 @@ fn remove_dir_all(path str) -> Error!void:
         else |err|:
             if err != error.NotFound:
                 return err
-    try:
-        remove_dir(path)!
-    else |err|:
+    remove_dir(path) !else |err|:
         if err != error.NotFound:
             return err
 

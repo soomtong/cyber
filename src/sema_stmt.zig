@@ -253,9 +253,49 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
 }
 
 fn semaExprStmt(c: *cy.Chunk, node: *ast.Node) !void {
+    if (node.type() == .unwrap_res_or_block) {
+        return semaElseBlockStmt(c, node.cast(.unwrap_res_or_block), node);
+    }
     const var_start = c.varStack.items.len;
     const expr = try c.semaExpr(node, .{});
     try semaExprStmtEnd(c, expr, var_start, node);
+}
+
+/// `f() !else |err|: block` as a statement is `try: f()!` with `else |err|: block`. A statement has no value to give
+/// after the block, so the block may reach its end, and the statement goes on after it: `os.remove_file(p) !else |err|:
+/// print(err)`. As an expression the block must still end (`return`, `break`, ...), since the expression needs a value.
+fn semaElseBlockStmt(c: *cy.Chunk, unwrap: *ast.UnwrapResOrBlock, node: *ast.Node) !void {
+    // The call first, where the statement is: a `!` in its arguments goes out of the function or to a `try` around,
+    // not to the block.
+    const var_start = c.varStack.items.len;
+    const res = try c.sema_expr_cstr_template(unwrap.res, c.sema.result_tmpl);
+    const res_local = try sema_local.declareHiddenLocal(c, "_else_res", res.type, res, unwrap.res);
+
+    const tree = &c.parser.ast;
+    const unwrap_res = try tree.newNode(.unwrap_res, .{
+        .res = unwrap.res,
+        // The whole statement, so that a message that quotes it (`_ = g() !else return`) keeps the `!else`.
+        .end = node.end(),
+        .outer_res = true,
+    });
+    const expr_stmt = try tree.newNode(.exprStmt, .{ .child = @ptrCast(unwrap_res) });
+    const body = try tree.dupeNodes(&.{@ptrCast(expr_stmt)});
+    const catch_stmt = try tree.newNode(.catchStmt, .{
+        .errorVar = unwrap.capture,
+        .stmts = @constCast(unwrap.else_stmts),
+        .src = node.src(),
+        .pos = node.pos(),
+    });
+    const try_stmt = try tree.newNode(.tryStmt, .{
+        .stmts = body,
+        .catchStmt = catch_stmt,
+        .pos = node.pos(),
+    });
+    c.updateAstView(tree.view());
+    try c.else_stmt_results.append(c.alloc, res_local.id);
+    defer c.else_stmt_results.items.len -= 1;
+    try sema_try_stmt(c, try_stmt);
+    try sema_local.popLocals(c, var_start, node);
 }
 
 /// The statement part of an expression statement, after the expression itself was analyzed.

@@ -143,9 +143,7 @@ fn demo() -> !void:
     print('\nClose the gap that a removed scan left, onto names that are being freed:')
     run(dir, `scan-\d+\.png`, 'scan-#.png', true)!
     print('\nA plan that puts two files on one name:')
-    try:
-        run(dir, `holiday-\d+\.jpg`, 'holiday.jpg', true)!
-    else |err|:
+    run(dir, `holiday-\d+\.jpg`, 'holiday.jpg', true) !else |err|:
         if err != error.Refused:
             return err
         print('Refused: nothing renamed.')
@@ -164,9 +162,7 @@ fn main() -> !void:
         eprint('Usage: cyber bulk_rename.cy [-apply] <directory> <pattern> <template>')
         os.exit(2)
     dir, pattern, template := rest[0], rest[1], rest[2]
-    try:
-        run(dir, pattern, template, args.contains('apply'))!
-    else |err|:
+    run(dir, pattern, template, args.contains('apply')) !else |err|:
         switch err:
             case error.Refused:
                 os.exit(1)

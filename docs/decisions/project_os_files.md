@@ -111,8 +111,10 @@ CSV 정렬, 로그)이 드러낸 빈 곳.
 ## 예제가 드러낸 다음 후보 (결정 대기)
 
 Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않고 모아 사용자에게 묻는다.
+사용자 결정(2026-12-04): `!else` void 블록, `link_info` · `symlink` · `chmod`, `Walker.skip` · `Set[T]`, `Wyhash.update` 속도를
+고친다(넷 모두). 그다음 예제 범주는 Networking.
 
-- `void` 호출의 `x() !else |err|: ...` 블록이 끝에 닿으면 컴파일 오류('An `!else` block must not reach its end.'). 값을 낼 것이
+- (고침 2026-12-04: 문장인 `!else` 블록은 `try`로 바꿔 분석해 끝에 닿아도 된다, `sema_stmt.semaElseBlockStmt`) `void` 호출의 `x() !else |err|: ...` 블록이 끝에 닿으면 컴파일 오류('An `!else` block must not reach its end.'). 값을 낼 것이
   없는 호출인데도 `try:` / `else |err|:`로 바꿔야 한다. `os.cy`(`create_dir_all`, `remove_tree`)와 `copy_tree.cy`에서 세 번.
 - `Walker`에 하위 트리를 건너뛰는 `skip()`(walkdir `skip_current_dir`, Go `SkipDir`)이 없어 접두 검사로 우회.
 - `Set[T]`이 없어 `Map[str, bool]`.

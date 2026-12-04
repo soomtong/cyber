@@ -5267,7 +5267,15 @@ n := int.parse(s) !else return 0
 data := os.read_file(path) !else |err| return err
 ```
 
-An `!else` block can not reach its end. It must end with `return`, `panic`, `break` or `continue`. To continue after handling the error, use the [unwrap block](#unwrap-block).
+An `!else` block that gives a value can not reach its end, since the code after it needs the value: it must end with `return`, `panic`, `break` or `continue`. A call with no value (`!void`) on a line of its own is a statement, and there the block may reach its end: the program goes on after it, as after a `try` block. It handles one failure and moves on:
+```cy
+for paths |p|:
+    os.remove_file(p) !else |err|:
+        if err != error.NotFound:
+            eprint('Could not remove `%{p}`: %{err}')
+print('done')
+```
+To handle the failures of several statements in one place, use the [unwrap block](#unwrap-block).
 
 ### Unwrap or guard.
 An `!else` block that captures the error is a guard: it handles the failure and leaves the function, and the code after it sees the payload:

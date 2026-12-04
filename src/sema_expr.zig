@@ -1645,7 +1645,10 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
         },
         .unwrap_res => {
             const unwrap_res = node.cast(.unwrap_res);
-            var res_expr = try c.sema_expr_cstr_template(unwrap_res.res, c.sema.result_tmpl);
+            var res_expr = if (unwrap_res.outer_res)
+                try semaLocal(c, c.else_stmt_results.items[c.else_stmt_results.items.len - 1], unwrap_res.res)
+            else
+                try c.sema_expr_cstr_template(unwrap_res.res, c.sema.result_tmpl);
             const owned = res_expr.owned;
             // A borrow payload of a new result (`f(&a)!`) borrows from the owner of the result, not from the temp that
             // holds it for the statement.

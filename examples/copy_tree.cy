@@ -70,9 +70,7 @@ fn sync(src str, dst str, opts Options) -> !Report:
             continue
         e := next ?else break
         seen[e.path] = true
-        try:
-            step(&&r, &e, src, dst, opts)!
-        else |err|:
+        step(&&r, &e, src, dst, opts) !else |err|:
             r.failed += 1
             eprint('Could not copy `%{e.path}`: %{err}')
     -- Without `-dry` the destination is there by now. With it, a destination that is not there has nothing to remove.

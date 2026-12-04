@@ -181,6 +181,9 @@ pub const Chunk = struct {
     /// The failing `!` of the body of a `try` statement and the outer locals that the body moved before each
     /// (`sema_stmt.semaTryExit`), until the body ends.
     try_exits: std.ArrayList(sema.MovedBreak) = .empty,
+    /// The hidden locals that hold the results of the `!else` statements being analyzed
+    /// (`sema_stmt.semaElseBlockStmt`), innermost last.
+    else_stmt_results: std.ArrayList(sema.LocalId) = .empty,
     try_moves: std.ArrayList(u32) = .empty,
     /// The moves made while an overload candidate is matched, so that a candidate that does not match leaves the
     /// locals as they were (`sema_move.undoMoves`). Recorded only while `move_undo_depth` is not 0.
@@ -487,6 +490,7 @@ pub const Chunk = struct {
         self.break_moves.deinit(self.alloc);
         self.moved_breaks.deinit(self.alloc);
         self.try_exits.deinit(self.alloc);
+        self.else_stmt_results.deinit(self.alloc);
         self.try_moves.deinit(self.alloc);
         self.move_undo.deinit(self.alloc);
         self.call_arg_borrows.deinit(self.alloc);

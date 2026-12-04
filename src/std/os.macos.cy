@@ -18,6 +18,7 @@ fn fromStat(cstat Ptr[lc.Stat]) -> os.FileInfo:
 
         return {
             inode = cstat.ino,
+            device = as[int] cstat.dev,
             size  = cstat.size,
             mode  = i32(cstat.mode),
             kind  = kind,

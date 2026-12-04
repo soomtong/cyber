@@ -98,6 +98,15 @@ CSV 정렬, 로그)이 드러낸 빈 곳.
     볼륨은 `ENOTSUP` → `error.Unsupported`. 두 경로가 같은 파일이면 macOS는 바꾸고(대소문자만 바꾸기가 된다) Linux는
     `error.AlreadyExists`(둘 다 실행으로 확인, 리뷰).
     Rust · Go · Python std에는 없다(Rust `renameat2`는 nix crate).
+12. `FileInfo.device`(2026-12-04, `dup_finder` 리뷰): inode는 한 장치 안에서만 유일해서, 두 볼륨의 같은 inode 번호를 하드
+    링크로 오인해 중복을 놓쳤다(HFS+ 이미지 둘로 재현). Rust `MetadataExt::dev` · Go `Stat_t.Dev` · Python `st_dev`처럼
+    `device`를 더했다. macOS `st_dev`, Linux statx의 major · minor를 glibc `makedev`로 합친 값(`stat`의 `st_dev`, Rust
+    `dev()`와 같은 수), Windows 볼륨 일련번호. Linux statx는 이제 `STATX_BASIC_STATS`를 요청한다(NFS · FUSE는 요청하지 않은
+    필드를 갱신하지 않는다, 리뷰). Windows `file_info(path)`는 이제 접근 권한 0과 `FILE_FLAG_BACKUP_SEMANTICS`로 열어
+    `GetFileInformationByHandle`의 파일 번호를 `inode`에 채운다. 링크를 따라가고(`stat`처럼, 전의 `GetFileAttributesExW`는
+    따라가지 않았다), 끊어진 링크는 `NotFound`. 있지만 열지 못하는 파일(접근 거부 · 공유 위반)만 전처럼 속성으로 답하고
+    `inode` · `device`는 0. ReFS의 128비트 ID는 64비트 index로 줄어든다(Go · Rust와 같은 수준). `copy_file`의 같은 파일 검사는
+    ctime 대신 `(device, inode)`.
 
 ## 예제가 드러낸 다음 후보 (결정 대기)
 
@@ -114,5 +123,3 @@ Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않�
 - `'%{e.kind}'`가 `FileKind.sym_link`처럼 타입 이름을 붙인다(enum 값의 `name()`은 Classes 리뷰 후보와 같다).
 - `os.parse_args`가 `--`를 모르고, 모르는 `-x`는 조용히 `rest`로 간다. `rest[0]`이 스크립트 경로다.
 - `main`이 돌려준 오류의 trace가 `!` 자리가 아니라 `fn main`을 가리키고 파일 경로도 없다.
-- Windows의 `FileInfo.inode`가 0이다(`os.windows.cy`). 같은 파일인지 inode로 가리는 코드(`bulk_rename`의 사전 검사,
-  `copy_file`의 같은 파일 검사)가 Windows에서는 판단하지 못한다. `GetFileInformationByHandle`의 file index로 채울 후보.

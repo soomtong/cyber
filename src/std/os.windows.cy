@@ -585,6 +585,7 @@ fn fileInfoFromWin32Attr(data Ptr[kernel32.WIN32_FILE_ATTRIBUTE_DATA]) -> os.Fil
     ctime_ns := fileTimeToNanos(&data.ftCreationTime)
     return os.FileInfo{
         inode = 0,
+        device = 0,
         size = size,
         mode = 0,
         kind = kind,
@@ -611,7 +612,8 @@ fn fileInfoFromHandle(info Ptr[kernel32.BY_HANDLE_FILE_INFORMATION]) -> os.FileI
     atime_ns := fileTimeToNanos(&info.ftLastAccessTime)
     ctime_ns := fileTimeToNanos(&info.ftCreationTime)
     return os.FileInfo{
-        inode = 0,
+        inode = (as[int] info.nFileIndexHigh << 32) || as[int] info.nFileIndexLow,
+        device = as[int] info.dwVolumeSerialNumber,
         size = size,
         mode = 0,
         kind = kind,

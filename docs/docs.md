@@ -6789,6 +6789,14 @@ os.write_file(work + '/data.csv', 'a,b\n1,2\n')!
 os.remove_dir_all(work)!
 ```
 
+`os.file_info(path)` (and `File.info()`) also tells which file a path is: `inode` and `device` together are the same for every name of one file, hard links included, and differ between two files. An `inode` alone repeats on another device, so the pair is the key:
+```cy
+os.write_file('a.txt', 'x')!
+os.write_file('b.txt', 'x')!
+a, b := os.file_info('a.txt')!, os.file_info('b.txt')!
+print(a.inode == b.inode and a.device == b.device)   --> false
+```
+
 `os.set_file_mtime(path, sec, nsec)` sets the last modification time, in the seconds and nanoseconds since the UNIX epoch that `os.FileInfo` has (`mtime_sec`, `mtime_nsec`). A copy that should look as old as the original takes its time with it, and `time.unix(sec, nsec)` turns it into a `time.Time`:
 ```cy
 use os

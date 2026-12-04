@@ -56,3 +56,6 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   (`'holiday-001.jpg'.contains('\x00')`가 `true`). SIMD 검색의 마지막 조각이 끝 너머를 0으로 채워 읽고 비교했다.
 - 바뀜: `str.split(sep)`이 끝의 빈 조각도 남긴다. `'a,'.split(',')`가 `{'a'}`에서 `{'a', ''}`가 된다(앞 · 가운데 빈 조각은
   이미 남겼고, `regex`의 `split`과 Python · Go도 그렇다). 줄 단위로 읽으며 빈 줄을 건너뛰는 코드는 그대로 동작한다.
+- 더해짐: `os.FileInfo.device`(파일이 있는 장치, Windows는 볼륨 일련번호). `inode`는 한 장치 안에서만 유일하니 같은 파일인지는
+  `(device, inode)`로 가린다. Windows `file_info`가 이제 `inode`(파일 번호)도 채우고, 링크를 따라간다(전에는 `inode`가 0이고 링크 자체의 속성). Linux는 statx로 `stat`의 모든 필드를 요청한다(NFS · FUSE에서 크기가 낡을 수 있던 것). `FileInfo`를 필드 이름으로
+  만들던 코드는 `device`를 더해야 한다.

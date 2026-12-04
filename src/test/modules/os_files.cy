@@ -25,6 +25,26 @@ os.rename(at('b.txt'), at('c.txt'))!
 t.eq('hello', os.read_file(at('c.txt'))!)
 t.eq(error.NotFound, os.rename(at('none'), at('x')).unwrap_error())
 
+-- inode and device: one file has one pair, two files on one device share the device.
+os.write_file(at('h1.txt'), 'h')!
+os.write_file(at('h2.txt'), 'h')!
+i1, i2 := os.file_info(at('h1.txt'))!, os.file_info(at('h2.txt'))!
+t.eq(i1.device, i2.device)
+t.assert(i1.inode != i2.inode)
+t.assert(i1.inode != 0)
+f1 := os.open_file(at('h1.txt'))!
+t.eq(i1.inode, f1.info()!.inode)
+t.eq(i1.device, f1.info()!.device)
+f1.close()
+if meta.system() != .windows:
+    t.eq(0, os.exec({'ln', at('h1.txt'), at('h3.txt')}).code)
+    i3 := os.file_info(at('h3.txt'))!
+    t.eq(i1.inode, i3.inode)
+    t.eq(i1.device, i3.device)
+    os.remove_file(at('h3.txt'))!
+os.remove_file(at('h1.txt'))!
+os.remove_file(at('h2.txt'))!
+
 -- rename_new() does not replace.
 os.write_file(at('n1.txt'), 'one')!
 os.write_file(at('n2.txt'), 'two')!

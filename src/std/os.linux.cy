@@ -5,7 +5,7 @@ use c
 
 fn file_info(fd lc.fd_t) -> os.Error!os.FileInfo:
     stat := linux_lc.statx_t{}
-    if linux_lc.statx(fd, '', linux_lc.AT_EMPTY_PATH, linux_lc.STATX_TYPE || linux_lc.STATX_MODE || linux_lc.STATX_ATIME || linux_lc.STATX_MTIME || linux_lc.STATX_CTIME, *stat) != 0:
+    if linux_lc.statx(fd, '', linux_lc.AT_EMPTY_PATH, linux_lc.STATX_BASIC_STATS, *stat) != 0:
         return os.last_error()
     return from_statx(*stat)
 
@@ -15,9 +15,13 @@ fn file_info(path Ptr[byte]) -> os.Error!os.FileInfo:
 -- With `AT_SYMLINK_NOFOLLOW` in `flags`, the info of a link itself.
 fn file_info(path Ptr[byte], flags lc.fd_t) -> os.Error!os.FileInfo:
     stat := linux_lc.statx_t{}
-    if linux_lc.statx(linux_lc.AT_FDCWD, path, flags, linux_lc.STATX_TYPE || linux_lc.STATX_MODE || linux_lc.STATX_ATIME || linux_lc.STATX_MTIME || linux_lc.STATX_CTIME, *stat) != 0:
+    if linux_lc.statx(linux_lc.AT_FDCWD, path, flags, linux_lc.STATX_BASIC_STATS, *stat) != 0:
         return os.last_error()
     return from_statx(*stat)
+
+-- The `dev_t` of glibc's `makedev`, which `stat` gives as `st_dev`, so the number is the one of other tools.
+fn makedev(major int, minor int) -> int:
+    return ((major && 0xfff) << 8) || (minor && 0xff) || ((minor && ~0xff) << 12) || ((major && ~0xfff) << 32)
 
 fn from_statx(stat Ptr[linux_lc.statx_t]) -> os.FileInfo:
     mode := stat.mode && lc.linux.IFMT
@@ -33,6 +37,7 @@ fn from_statx(stat Ptr[linux_lc.statx_t]) -> os.FileInfo:
 
     return {
         inode = stat.ino,
+        device = makedev(as[int] stat.dev_major, as[int] stat.dev_minor),
         size  = stat.size,
         mode  = stat.mode,
         kind  = kind,

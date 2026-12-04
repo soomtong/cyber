@@ -80,6 +80,8 @@ const STATX_MODE c.c_uint = 0x0002
 const STATX_ATIME c.c_uint = 0x0020
 const STATX_MTIME c.c_uint = 0x0040
 const STATX_CTIME c.c_uint = 0x0080
+-- Every field of `stat`: a file system such as NFS or FUSE does not refresh a field that was not asked for.
+const STATX_BASIC_STATS c.c_uint = 0x07ff
 
 const AT_FDCWD lc.fd_t = -100
 const AT_EMPTY_PATH lc.fd_t = 0x1000

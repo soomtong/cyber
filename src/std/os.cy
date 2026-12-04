@@ -240,8 +240,7 @@ fn copy_file(src_path str, dst_path str) -> Error!void:
         -- Opened without truncating, so that a path to the same file (or a link to it) does not empty it.
         dst := create_file(dst_path, false)!
         dst_info := dst.info()!
-        -- `FileInfo` has no device: the change time tells two files with the same inode apart.
-        if dst_info.inode == src_info.inode and dst_info.ctime_sec == src_info.ctime_sec and dst_info.ctime_nsec == src_info.ctime_nsec:
+        if dst_info.inode == src_info.inode and dst_info.device == src_info.device:
             return error.InvalidArgument
         if lc.ftruncate(dst.fd, lc.off_t(0)) != 0:
             return last_error()
@@ -827,6 +826,27 @@ fn file_info(path str) -> Error!FileInfo:
 
     #else meta.system() == .windows:
         path16 := windows.utf8ToUtf16Le(path)!
+        -- A handle gives the volume and the file index too. With no access asked for, it opens files that others hold
+        -- open, and `FILE_FLAG_BACKUP_SEMANTICS` opens a directory. A link is followed, as `stat` does. A file that
+        -- is there but still can not be opened falls back to its attributes, without `inode` and `device`.
+        share := win32.FILE_SHARE_READ || win32.FILE_SHARE_WRITE || win32.FILE_SHARE_DELETE
+        handle := kernel32.CreateFileW(path16.ptr, 0, share, none, win32.OPEN_EXISTING, win32.FILE_FLAG_BACKUP_SEMANTICS, none)
+        if as[int] handle != -1:
+            info := kernel32.BY_HANDLE_FILE_INFORMATION{
+                dwFileAttributes=undef, ftCreationTime=undef,
+                ftLastAccessTime=undef, ftLastWriteTime=undef,
+                dwVolumeSerialNumber=undef, nFileSizeHigh=undef,
+                nFileSizeLow=undef, nNumberOfLinks=undef,
+                nFileIndexHigh=undef, nFileIndexLow=undef,
+            }
+            ok := kernel32.GetFileInformationByHandle(handle, &info)
+            _ = kernel32.CloseHandle(handle)
+            if ok != windows.FALSE:
+                return windows.fileInfoFromHandle(&info)
+        else:
+            code := kernel32.GetLastError()
+            if code != win32.ERROR_ACCESS_DENIED and code != win32.ERROR_SHARING_VIOLATION:
+                return windows.from_win32_error(int(code))
         data := kernel32.WIN32_FILE_ATTRIBUTE_DATA{
             dwFileAttributes=undef, ftCreationTime=undef,
             ftLastAccessTime=undef, ftLastWriteTime=undef,
@@ -1920,7 +1940,11 @@ type DirEntry:
     name str
 
 type FileInfo:
+    --| The number of the file on its device, which hard links to one file share. With `device` it tells one file from
+    --| another. 0 on Windows when the file could not be opened to ask.
     inode int
+    --| The device (Windows: the volume serial number) that holds the file. An `inode` is unique only on one device.
+    device int
     size  int
     mode  i32
     kind  FileKind

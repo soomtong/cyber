@@ -181,6 +181,12 @@ t.eq(res.len(), 3)
 t.eq(res[0], 'abc')
 t.eq(res[1], 'ab')
 t.eq(res[2], 'a')
+-- Empty pieces stay, also the last one. Before, `'a,'` gave `{'a'}`.
+t.eq_slice([]str{'a', ''}, 'a,'.split(','))
+t.eq_slice([]str{'', 'a'}, ',a'.split(','))
+t.eq_slice([]str{'a', '', 'b', ''}, 'a,,b,'.split(','))
+t.eq_slice([]str{'', ''}, ','.split(','))
+t.eq_slice([]str{'x', ''}, 'x\n'.split('\n'))
 
 -- starts_with()
 t.eq(s.starts_with('abc'), true)

@@ -54,3 +54,5 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 - 고침: `os.parse_args`가 빈 인자(`''`)에서 'OutOfBounds' panic이었다. 이제 옵션이 아닌 인자로 `rest`에 간다.
 - 고침(F-266, Files 예제 작성 중 찾음): NUL 바이트가 든 바늘의 `str.index` · `contains`가 문자열 끝 너머를 맞혔다
   (`'holiday-001.jpg'.contains('\x00')`가 `true`). SIMD 검색의 마지막 조각이 끝 너머를 0으로 채워 읽고 비교했다.
+- 바뀜: `str.split(sep)`이 끝의 빈 조각도 남긴다. `'a,'.split(',')`가 `{'a'}`에서 `{'a', ''}`가 된다(앞 · 가운데 빈 조각은
+  이미 남겼고, `regex`의 `split`과 Python · Go도 그렇다). 줄 단위로 읽으며 빈 줄을 건너뛰는 코드는 그대로 동작한다.

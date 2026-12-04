@@ -1064,6 +1064,11 @@ print(parts.len())            --> 3
 print('  19.99 \n'.trim())    --> 19.99
 print('2.50'.trim_right('0')) --> 2.5
 ```
+Every `sep` cuts, so the pieces before a leading `sep`, between two of them and after a trailing one are empty strings, as Python's `s.split(',')` and Go's `strings.Split`:
+```cy
+print('a,,b,'.split(','))     --> {'a', '', 'b', ''}
+```
+An empty `sep` cuts nowhere and gives `{s}` (Python raises an error, Go cuts between runes).
 `split()` with no argument splits at runs of white space and leaves out the empty strings, as Python's `s.split()` and Go's `strings.Fields`, so it reads the words of a line however they are spaced:
 ```cy
 print('  one  two\tthree\n'.split())   --> {'one', 'two', 'three'}

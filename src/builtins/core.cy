@@ -5284,7 +5284,6 @@ fn pad_count(s str, width int, fill str) -> int:
         return 0
     return n
 
---| Returns a list of UTF-8 strings split at occurrences of `sep`.
 --| Splits at runs of white space (`r.is_space()`) and leaves out empty strings, as Python's `s.split()` and Go's
 --| `strings.Fields`: `'  a b\t\nc '.split()` is `{'a', 'b', 'c'}`. White space only gives an empty slice.
 fn (&str) split() -> []str:
@@ -5311,6 +5310,7 @@ fn (&str) split() -> []str:
         res += self[start..]
     return res
 
+--| Cuts at each `sep`. Empty pieces stay, also the last one: `'a,,b,'` is `{'a', '', 'b', ''}`. An empty `sep` gives `{self}`.
 fn (&str) split(sep str) -> []str:
     res := []str{}
     if self.len() == 0:
@@ -5321,10 +5321,8 @@ fn (&str) split(sep str) -> []str:
     while self[i..].index(sep) |found_idx|:
         res += self[i..i+found_idx]
         i += found_idx + sep.len()
-
-    if i < self.len():
-        res += self[i..]
-
+    -- What follows the last `sep`, also when it is empty (`'a,'` is `{'a', ''}`, as `regex` splits).
+    res += self[i..]
     return res
 
 --| Returns whether the `str` starts with `prefix`.

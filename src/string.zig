@@ -272,7 +272,6 @@ fn indexOfSimdRemain(comptime VecSize: usize, str_: []const u8, needle: []const 
 
     // `load` fills the lanes past the end with 0, which a needle with a NUL byte matches: only the starts where the
     // whole needle fits in `str_` count.
-    if (str_.len < needle.len) return null;
     const starts = @min(str_.len - needle.len + 1, VecSize);
     const remainMask: MaskInt = if (starts == VecSize) ~@as(MaskInt, 0) else (@as(MaskInt, 1) << @intCast(starts)) - 1;
     const buf1 = cy.simd.load(VecSize, u8, str);
@@ -307,8 +306,10 @@ inline fn unsetLowestBit(mask: anytype, idx: anytype) @TypeOf(mask) {
     return mask & ~(@as(Mask, 1) << @intCast(idx));
 }
 
-/// `needle.len` is assumed to be at most `str.len`.
+/// `null` for an empty needle or one longer than `str`.
 pub fn indexOf(str: []const u8, needle: []const u8) ?usize {
+    // The searches below take `str.len - needle.len` and `needle.len - 1`.
+    if (needle.len == 0 or needle.len > str.len) return null;
     if (comptime std.simd.suggestVectorLength(u8)) |VecSize| {
         return indexOfSimd(VecSize, str, needle);
     } else {
@@ -625,7 +626,7 @@ test "string.indexOf matches std.mem.find." {
     var prng = std.Random.DefaultPrng.init(0xc0ffee);
     const rand = prng.random();
     var str: [700]u8 = undefined;
-    var needle: [12]u8 = undefined;
+    var needle: [70]u8 = undefined;
     for (0..3000) |_| {
         const len = rand.uintAtMost(usize, str.len);
         for (str[0..len]) |*ch| ch.* = 'a' + rand.uintLessThan(u8, 3);
@@ -641,9 +642,10 @@ test "string.indexOf matches std.mem.find." {
 
     // NUL bytes, which `cy.simd.load` puts in the lanes past the end. Before, a needle with one matched there.
     for (0..3000) |_| {
-        const len = rand.uintAtMost(usize, 80);
+        const len = rand.uintAtMost(usize, 300);
         for (str[0..len]) |*ch| ch.* = if (rand.uintLessThan(u8, 4) == 0) 0 else 'a';
-        const nlen = 1 + rand.uintLessThan(usize, 4);
+        // Also longer than a vector.
+        const nlen = 1 + rand.uintLessThan(usize, if (rand.boolean()) 4 else needle.len);
         for (needle[0..nlen]) |*ch| ch.* = if (rand.boolean()) 0 else 'a';
         try find.check(str[0..len], needle[0..nlen]);
     }

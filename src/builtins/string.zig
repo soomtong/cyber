@@ -228,14 +228,9 @@ pub fn index(t: *cy.Thread) !Ret {
     defer t.heap.destructStr(&needle_s);
     const needle = needle_s.slice();
     if (needle.len > 0 and needle.len <= str.len) {
-        if (needle.len == 1) {
-            // One ascii char special case. Perform indexOfChar.
-            if (string.indexOfChar(str, needle[0])) |idx| {
-                ret.* = cy.value.Option(i64).some(@intCast(idx));
-                return RetOk;
-            }
-        }
-        if (string.indexOf(str, needle)) |idx| {
+        // One byte: `indexOfChar`, which needs no second search when it finds nothing.
+        const found = if (needle.len == 1) string.indexOfChar(str, needle[0]) else string.indexOf(str, needle);
+        if (found) |idx| {
             ret.* = cy.value.Option(i64).some(@intCast(idx));
             return RetOk;
         }

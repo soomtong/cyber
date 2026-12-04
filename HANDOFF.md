@@ -15,13 +15,13 @@
 - master는 origin과 같다(릴리스 기록 커밋까지). `docs/releases/unreleased.md`는 비었다.
 - 다른 저장소(2026-12-04 push):
   - cyber.nvim: `47b490a` checkhealth 최소 버전 0.5.8까지.
-  - tars-agent: `c4ed04a`까지. 0.5.8 뒤 할 일은 아래 남은 작업 첫 항목.
+  - tars-agent: `cc1d2ea`(cyber 0.5.8로 옮김, push 안 함).
 
 ## 남은 작업
 
-- [ ] tars-agent를 cyber 0.5.8로 옮기기: 0.5.7 때처럼 두 스파이크 의존(`?ref=0.5.8#e000d5b2...`, hash 새로), 안내 두 판의
-  기준 버전 줄, s1 · 안내 코드 블록 다시 돌리기, TODO의 "cyber 0.5.7 뒤 변경" 닫기. 깨지는 변경(맵 `&&` 수신자, 유니코드
-  `lower` · `upper`, 별칭 변경 panic)이 안내에 닿는지 본다.
+- [x] tars-agent를 cyber 0.5.8로 옮기기(2026-12-04, `cc1d2ea`): s1 52개, 교차 빌드, 안내 22개 CLI · 세션 통과.
+  안내의 `^Map` 정렬 조각을 `counts.*[w] = ...`로 고쳤다. agent-guide.md의 정렬 예(최상위 `c := &counts`)는 세션에서
+  'Cannot persist local `c` of borrow type ...'로 거부된다. CLI 안내라 두었지만 세션 겸용으로 바꿀지 볼 만하다.
 
 - [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").
 - [ ] effect 시스템 R 채널(서비스 요구와 Layer 공급): 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context

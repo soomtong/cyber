@@ -227,6 +227,14 @@ fn args() -> []str:
 --| at both paths `error.InvalidArgument`, before `dst_path` is changed.
 fn copy_file(src_path str, dst_path str) -> Error!void:
     #if meta.system() == .windows:
+        -- Two paths to one file: `CopyFileW` would answer that it is in use.
+        src_info := file_info(src_path)!
+        if src_info.kind == .directory:
+            return error.IsADirectory
+        dst_info := file_info(dst_path) !else none
+        if dst_info |d|:
+            if d.inode != 0 and d.inode == src_info.inode and d.device == src_info.device:
+                return error.InvalidArgument
         src16 := windows.utf8ToUtf16Le(src_path)!
         dst16 := windows.utf8ToUtf16Le(dst_path)!
         if kernel32.CopyFileW(src16.ptr, dst16.ptr, windows.FALSE) == windows.FALSE:
@@ -811,6 +819,8 @@ fn file_exists(path str) -> bool:
         return false
     return true
 
+--| The info of the file at `path`. A link is followed: the info is of what it points to, and a link that points
+--| nowhere is `error.NotFound`. `link_info` tells of the link itself.
 fn file_info(path str) -> Error!FileInfo:
     cpath := str.initz(path)
     #if meta.system() == .linux:
@@ -823,36 +833,7 @@ fn file_info(path str) -> Error!FileInfo:
         return file_info(&cstat)
 
     #else meta.system() == .windows:
-        path16 := windows.utf8ToUtf16Le(path)!
-        -- A handle gives the volume and the file index too. With no access asked for, it opens files that others hold
-        -- open, and `FILE_FLAG_BACKUP_SEMANTICS` opens a directory. A link is followed, as `stat` does. A file that
-        -- is there but still can not be opened falls back to its attributes, without `inode` and `device`.
-        share := win32.FILE_SHARE_READ || win32.FILE_SHARE_WRITE || win32.FILE_SHARE_DELETE
-        handle := kernel32.CreateFileW(path16.ptr, 0, share, none, win32.OPEN_EXISTING, win32.FILE_FLAG_BACKUP_SEMANTICS, none)
-        if as[int] handle != -1:
-            info := kernel32.BY_HANDLE_FILE_INFORMATION{
-                dwFileAttributes=undef, ftCreationTime=undef,
-                ftLastAccessTime=undef, ftLastWriteTime=undef,
-                dwVolumeSerialNumber=undef, nFileSizeHigh=undef,
-                nFileSizeLow=undef, nNumberOfLinks=undef,
-                nFileIndexHigh=undef, nFileIndexLow=undef,
-            }
-            ok := kernel32.GetFileInformationByHandle(handle, &info)
-            _ = kernel32.CloseHandle(handle)
-            if ok != windows.FALSE:
-                return windows.fileInfoFromHandle(&info)
-        else:
-            code := kernel32.GetLastError()
-            if code != win32.ERROR_ACCESS_DENIED and code != win32.ERROR_SHARING_VIOLATION:
-                return windows.from_win32_error(int(code))
-        data := kernel32.WIN32_FILE_ATTRIBUTE_DATA{
-            dwFileAttributes=undef, ftCreationTime=undef,
-            ftLastAccessTime=undef, ftLastWriteTime=undef,
-            nFileSizeHigh=undef, nFileSizeLow=undef,
-        }
-        if kernel32.GetFileAttributesExW(path16.ptr, kernel32.DWORD(kernel32.GetFileExInfoStandard), &data) == windows.FALSE:
-            return windows.fromWin32Error()
-        return windows.fileInfoFromWin32Attr(&data)
+        return windows.pathInfo(path, true)
 
     #else:
         panic('file_info not supported on this platform')
@@ -1161,7 +1142,12 @@ fn remove_dir(path str) -> Error!void:
     #if meta.system() == .windows:
         path16 := windows.utf8ToUtf16Le(path)!
         if kernel32.RemoveDirectoryW(path16.ptr) == windows.FALSE:
-            return windows.fromWin32Error()
+            code := kernel32.GetLastError()
+            attrs := windows.clearReadOnly(path16, code) ?else return windows.from_win32_error(int(code))
+            if kernel32.RemoveDirectoryW(path16.ptr) == windows.FALSE:
+                err := windows.fromWin32Error()
+                _ = kernel32.SetFileAttributesW(path16.ptr, attrs)
+                return err
     #else:
         cpath := str.initz(path)
         if lc.rmdir(cpath.ptr) != 0:
@@ -1181,7 +1167,7 @@ fn remove_dir_all(path str) -> Error!void:
     -- can not be removed (`rmdir` refuses them), so they are refused before what is in them is removed.
     if is_root(p) or p == '.' or p == '..' or ends_with_dot_part(p):
         return error.InvalidArgument
-    switch link_kind(p)!:
+    switch link_info(p)!.kind:
         case .directory:
             remove_tree(p)!
         case .sym_link:
@@ -1224,10 +1210,11 @@ fn remove_dir_all(path str) -> Error!void:
         child := path + path_sep + e.name
         kind := e.kind
         if kind == .unknown:
-            kind = link_kind(child) !else |err|:
+            info := link_info(child) !else |err|:
                 if err == error.NotFound:
                     continue
                 return err
+            kind = info.kind
         try:
             switch kind:
                 case .directory: remove_tree(child)!
@@ -1250,31 +1237,91 @@ fn remove_dir_all(path str) -> Error!void:
     return remove_file(path)
 
 -- The kind of the file at `path`, without following a link there.
--fn link_kind(path str) -> Error!FileKind:
+--| The info of the file at `path` without following a link: for a symbolic link, of the link itself, whose `kind` is
+--| `.sym_link` (POSIX `lstat`). Another file gives what `file_info` gives. On Windows a junction and any other reparse
+--| point is `.sym_link` too.
+fn link_info(path str) -> Error!FileInfo:
     #if meta.system() == .windows:
-        path16 := windows.utf8ToUtf16Le(path)!
-        attrs := kernel32.GetFileAttributesW(path16.ptr)
-        if attrs == kernel32.DWORD(4294967295):
-            return windows.fromWin32Error()
-        return windows.fileKindFromAttributes(attrs)
+        return windows.pathInfo(path, false)
     #else meta.system() == .linux:
         cpath := str.initz(path)
-        return linux.file_info(cpath.ptr, lc.linux.AT_SYMLINK_NOFOLLOW)!.kind
+        return linux.file_info(cpath.ptr, lc.linux.AT_SYMLINK_NOFOLLOW)
     #else meta.system() == .macos:
         cpath := str.initz(path)
         cstat := lc.Stat{}
         if lc.lstat(cpath.ptr, &cstat) != 0:
             return last_error()
-        return file_info(&cstat).kind
+        return file_info(&cstat)
     #else:
-        panic('remove_dir_all not supported on this platform')
+        panic('link_info not supported on this platform')
+
+--| The target of the symbolic link at `path`, as it was written: a relative target is relative to the directory of
+--| the link. A path that is not a link is `error.InvalidArgument`. On Windows a junction gives its target too.
+fn read_link(path str) -> Error!str:
+    #if meta.system() == .windows:
+        return windows.readLink(path)
+    #else:
+        cpath := str.initz(path)
+        -- The length of the target is not known before: a target that fills the buffer may have been cut.
+        var size int = 256
+        while:
+            buf := []byte(size, 0)
+            n := lc.readlink(cpath.ptr, buf.ptr, lc.size_t(size))
+            if n < 0:
+                return last_error()
+            if int(n) < size:
+                return str(buf[0..int(n)])
+            size *= 2
+
+--| Makes `path` a symbolic link to `target`, as `ln -s target path`. The target need not be there, and a relative
+--| one is relative to the directory of the link, not to the current directory. Something at `path` is
+--| `error.AlreadyExists`. On Windows a target that is a directory when the link is made gives a link to a directory,
+--| and making a link needs Developer Mode or the privilege to (`error.PermissionDenied`). An empty target is
+--| `error.InvalidArgument`.
+fn symlink(target str, path str) -> Error!void:
+    if target.len() == 0:
+        return error.InvalidArgument
+    #if meta.system() == .windows:
+        var seen str = target
+        if !is_absolute_target(target):
+            seen = (parent_dir(path) ?else '.') + path_sep + target
+        return windows.symlink(target, path, is_dir(seen))
+    #else:
+        ctarget, cpath := str.initz(target), str.initz(path)
+        if lc.symlink(ctarget.ptr, cpath.ptr) != 0:
+            return last_error()
+
+-- Whether a link target names a place without the directory of the link: `/x`, `\x`, `C:\x` or `C:x`.
+-fn is_absolute_target(target str) -> bool:
+    if target.len() > 0 and is_sep(target[0]):
+        return true
+    return target.len() >= 2 and target[1] == ':'
+
+--| Sets the permission bits of the file at `path` to `mode` (`0o644`, `0o755`), as `chmod`. A link is followed.
+--| `FileInfo.mode` gives them back. Windows keeps only whether a file is read-only: `mode` without the owner write
+--| bit (`0o200`) makes it read-only, and with it makes it writable, as Go does.
+fn set_file_mode(path str, mode int) -> Error!void:
+    if mode < 0 or mode > 0o7777:
+        return error.InvalidArgument
+    #if meta.system() == .windows:
+        return windows.setMode(path, mode)
+    #else:
+        cpath := str.initz(path)
+        if lc.chmod(cpath.ptr, lc.mode_t(mode)) != 0:
+            return last_error()
 
 --| Removes the file at `path`.
 fn remove_file(path str) -> Error!void:
     #if meta.system() == .windows:
         path16 := windows.utf8ToUtf16Le(path)!
         if kernel32.DeleteFileW(path16.ptr) == windows.FALSE:
-            return windows.fromWin32Error()
+            -- A read-only file, which POSIX removes when its directory can be written.
+            code := kernel32.GetLastError()
+            attrs := windows.clearReadOnly(path16, code) ?else return windows.from_win32_error(int(code))
+            if kernel32.DeleteFileW(path16.ptr) == windows.FALSE:
+                err := windows.fromWin32Error()
+                _ = kernel32.SetFileAttributesW(path16.ptr, attrs)
+                return err
     #else:
         cpath := str.initz(path)
         if lc.unlink(cpath.ptr) != 0:

@@ -65,3 +65,10 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   `else |err|:`와 같다. 다만 호출 인자 안의 `!`는 블록이 아니라 전처럼 함수 밖이나 둘러싼 `try`로 가고, 호출의 임시 값은 블록이
   끝난 뒤에 소멸한다). 전에는 'An `!else` block must not reach its end.'라 `try:`로 바꿔야 했다. 값을 내는 식
   (`n := f() !else |err|: ...`)은 그대로 블록이 끝나야 한다(Files 예제의 마찰, 사용자 결정 2026-12-04).
+- 더해짐(`os`): `link_info(path)`(링크를 따라가지 않는 `file_info`, POSIX `lstat`), `read_link(path)`, `symlink(target, path)`
+  (`ln -s`, Windows는 대상이 디렉터리인지 보고 디렉터리 링크로, Developer Mode나 권한이 없으면 `PermissionDenied`),
+  `set_file_mode(path, mode)`(`chmod`, Windows는 Go처럼 읽기 전용만). Windows `FileInfo.mode`가 이제 `0o444` · `0o666`
+  (디렉터리는 `0o111` 더함, 전에는 0). 고침: Windows `copy_file`로 같은 파일을 복사하면 `InvalidArgument`(전에는
+  `PermissionDenied`). Windows `remove_file` · `remove_dir`(그래서 `remove_dir_all`도)이 읽기 전용 파일을 지운다(Go
+  `os.Remove`처럼 속성을 풀고 다시 시도, 전에는 `PermissionDenied`). 이 판부터 Windows PC에서 `os_files` 테스트를 돌려
+  확인했다.

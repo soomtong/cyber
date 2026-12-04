@@ -6805,6 +6805,25 @@ a, b := os.file_info('a.txt')!, os.file_info('b.txt')!
 print(a.inode == b.inode and a.device == b.device)   --> false
 ```
 
+`os.file_info` follows a symbolic link and tells of what it points to; `os.link_info` tells of the link itself, whose `kind` is `.sym_link`. `os.symlink(target, path)` makes a link, as `ln -s target path`: a relative target is relative to the directory of the link, and it need not be there. `os.read_link(path)` gives the target back as it was written:
+```cy
+os.write_file('notes.txt', 'v1')!
+os.symlink('notes.txt', 'latest')!
+print(os.read_link('latest')!)            --> notes.txt
+print(os.read_file('latest')!)            --> v1
+print(os.link_info('latest')!.kind)       --> FileKind.sym_link
+print(os.file_info('latest')!.kind)       --> FileKind.file
+```
+On Windows making a link needs Developer Mode or the privilege to, and gives `error.PermissionDenied` without them.
+
+`os.set_file_mode(path, mode)` sets the permission bits, as `chmod`, and `FileInfo.mode` gives them back. A script that a program writes is made runnable this way:
+```cy
+os.write_file('run.sh', '#!/bin/sh\necho hi\n')!
+os.set_file_mode('run.sh', 0o755)!
+print((os.file_info('run.sh')!.mode && 0o777).fmt(.oct))   --> 755
+```
+Windows keeps only whether a file is read-only: a `mode` without the owner write bit (`0o200`) makes it read-only, and `FileInfo.mode` is `0o444` or `0o666` (`0o111` more for a directory), as Go has it. A read-only file can still be removed with `os.remove_file`, as on POSIX.
+
 `os.set_file_mtime(path, sec, nsec)` sets the last modification time, in the seconds and nanoseconds since the UNIX epoch that `os.FileInfo` has (`mtime_sec`, `mtime_nsec`). A copy that should look as old as the original takes its time with it, and `time.unix(sec, nsec)` turns it into a `time.Time`:
 ```cy
 use os

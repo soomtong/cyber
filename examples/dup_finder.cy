@@ -60,12 +60,11 @@ fn (&&Finder) by_size(roots &[]str) -> Map[int, []str]:
                 self.failed('a directory under `%{root}`', err)
                 continue
             e := next ?else break
-            -- A file system that does not tell the kind gives `.unknown`, and `file_info` then follows a link: such a
-            -- link to a file counts as the file.
             if e.kind != .file and e.kind != .unknown:
                 continue
             p := root.trim_right('/') + '/' + e.path
-            info := os.file_info(p) !else |err|:
+            -- `link_info` does not follow a link, which a file system that does not tell the kind (`.unknown`) can hide.
+            info := os.link_info(p) !else |err|:
                 self.failed('`%{p}`', err)
                 continue
             if info.kind != .file or info.size == 0 or info.size < self.min:

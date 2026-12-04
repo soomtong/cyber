@@ -37,7 +37,9 @@ fn from_win32_error(code int) -> os.Error:
         return error.Unknown
     return switch DWORD(code):
         case core.ERROR_FILE_NOT_FOUND, core.ERROR_PATH_NOT_FOUND => error.NotFound
-        case core.ERROR_ACCESS_DENIED, core.ERROR_SHARING_VIOLATION => error.PermissionDenied
+        case core.ERROR_ACCESS_DENIED, core.ERROR_SHARING_VIOLATION, core.ERROR_PRIVILEGE_NOT_HELD => error.PermissionDenied
+        -- `read_link` of a path that is not a link: `EINVAL` on POSIX.
+        case core.ERROR_NOT_A_REPARSE_POINT => error.InvalidArgument
         case core.ERROR_ALREADY_EXISTS, core.ERROR_FILE_EXISTS => error.AlreadyExists
         case core.ERROR_DIRECTORY => error.NotADirectory
         case core.ERROR_DIR_NOT_EMPTY => error.DirectoryNotEmpty
@@ -587,7 +589,7 @@ fn fileInfoFromWin32Attr(data Ptr[kernel32.WIN32_FILE_ATTRIBUTE_DATA]) -> os.Fil
         inode = 0,
         device = 0,
         size = size,
-        mode = 0,
+        mode = modeFromAttributes(data.dwFileAttributes),
         kind = kind,
         atime_sec = atime_ns / 1000000000,
         atime_nsec = atime_ns % 1000000000,
@@ -596,6 +598,14 @@ fn fileInfoFromWin32Attr(data Ptr[kernel32.WIN32_FILE_ATTRIBUTE_DATA]) -> os.Fil
         ctime_sec = ctime_ns / 1000000000,
         ctime_nsec = ctime_ns % 1000000000,
     }
+
+--| The permission bits that the attributes stand for, as Go has them: `0o444` for a read-only file and `0o666` for
+--| another, with `0o111` more for a directory.
+fn modeFromAttributes(attrs DWORD) -> i32:
+    var mode i32 = if ((attrs && core.FILE_ATTRIBUTE_READONLY) != 0) 0o444 else 0o666
+    if (attrs && core.FILE_ATTRIBUTE_DIRECTORY) != 0:
+        mode = mode || 0o111
+    return mode
 
 --| Convert Windows FILETIME to nanoseconds since Unix epoch.
 fn fileTimeToNanos(ft Ptr[core.FILETIME]) -> int:
@@ -615,7 +625,7 @@ fn fileInfoFromHandle(info Ptr[kernel32.BY_HANDLE_FILE_INFORMATION]) -> os.FileI
         inode = (as[int] info.nFileIndexHigh << 32) || as[int] info.nFileIndexLow,
         device = as[int] info.dwVolumeSerialNumber,
         size = size,
-        mode = 0,
+        mode = modeFromAttributes(info.dwFileAttributes),
         kind = kind,
         atime_sec = atime_ns / 1000000000,
         atime_nsec = atime_ns % 1000000000,
@@ -686,3 +696,164 @@ fn getEnvAllWindows() -> ^Map[str, str]:
     
     _ = kernel32.FreeEnvironmentStringsW(env_block)
     return result
+
+--| The info of the file at `path`. With `follow`, of what a link points to, else of the link itself, whose kind is
+--| then `.sym_link`. A handle gives the volume and the file index too. With no access asked for, it opens files that
+--| others hold open, and `FILE_FLAG_BACKUP_SEMANTICS` opens a directory. A file that is there but still can not be
+--| opened falls back to its attributes, without `inode` and `device`.
+fn pathInfo(path str, follow bool) -> os.Error!os.FileInfo:
+    path16 := utf8ToUtf16Le(path)!
+    share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE || core.FILE_SHARE_DELETE
+    var flags DWORD = core.FILE_FLAG_BACKUP_SEMANTICS
+    if !follow:
+        flags = flags || core.FILE_FLAG_OPEN_REPARSE_POINT
+    handle := kernel32.CreateFileW(path16.ptr, 0, share, none, core.OPEN_EXISTING, flags, none)
+    if as[int] handle != -1:
+        info := kernel32.BY_HANDLE_FILE_INFORMATION{
+            dwFileAttributes=undef, ftCreationTime=undef,
+            ftLastAccessTime=undef, ftLastWriteTime=undef,
+            dwVolumeSerialNumber=undef, nFileSizeHigh=undef,
+            nFileSizeLow=undef, nNumberOfLinks=undef,
+            nFileIndexHigh=undef, nFileIndexLow=undef,
+        }
+        ok := kernel32.GetFileInformationByHandle(handle, &info)
+        _ = kernel32.CloseHandle(handle)
+        if ok != FALSE:
+            res := fileInfoFromHandle(&info)
+            if !follow:
+                res.kind = fileKindFromAttributes(info.dwFileAttributes)
+            return res
+    else:
+        code := kernel32.GetLastError()
+        if code != core.ERROR_ACCESS_DENIED and code != core.ERROR_SHARING_VIOLATION:
+            return from_win32_error(int(code))
+    data := kernel32.WIN32_FILE_ATTRIBUTE_DATA{
+        dwFileAttributes=undef, ftCreationTime=undef,
+        ftLastAccessTime=undef, ftLastWriteTime=undef,
+        nFileSizeHigh=undef, nFileSizeLow=undef,
+    }
+    if kernel32.GetFileAttributesExW(path16.ptr, DWORD(kernel32.GetFileExInfoStandard), &data) == FALSE:
+        return fromWin32Error()
+    res := fileInfoFromWin32Attr(&data)
+    if !follow:
+        res.kind = fileKindFromAttributes(data.dwFileAttributes)
+    return res
+
+--| The target of the symbolic link or junction at `path`, from its reparse data: the name that it shows (`PrintName`),
+--| or the one that it resolves (`SubstituteName`) without its `\??\` when that is empty.
+fn readLink(path str) -> os.Error!str:
+    path16 := utf8ToUtf16Le(path)!
+    share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE || core.FILE_SHARE_DELETE
+    handle := kernel32.CreateFileW(path16.ptr, 0, share, none, core.OPEN_EXISTING,
+        core.FILE_FLAG_BACKUP_SEMANTICS || core.FILE_FLAG_OPEN_REPARSE_POINT, none)
+    if as[int] handle == -1:
+        return fromWin32Error()
+    buf := []byte(kernel32.MAXIMUM_REPARSE_DATA_BUFFER_SIZE, 0)
+    var got DWORD = 0
+    ok := kernel32.DeviceIoControl(handle, kernel32.FSCTL_GET_REPARSE_POINT, none, 0, as[Ptr[void]] buf.ptr,
+        DWORD(buf.len()), &got, none)
+    if ok == FALSE:
+        err := fromWin32Error()
+        _ = kernel32.CloseHandle(handle)
+        return err
+    _ = kernel32.CloseHandle(handle)
+    tag := u32At(buf, 0)
+    -- The names follow the header: 20 bytes for a link, which has `Flags`, 16 for a junction.
+    var names int = 0
+    if tag == kernel32.IO_REPARSE_TAG_SYMLINK:
+        names = 20
+    else tag == kernel32.IO_REPARSE_TAG_MOUNT_POINT:
+        names = 16
+    else:
+        return error.InvalidArgument
+    sub_off, sub_len := u16At(buf, 8), u16At(buf, 10)
+    print_off, print_len := u16At(buf, 12), u16At(buf, 14)
+    if print_len > 0:
+        return utf16At(buf, names + print_off, print_len)
+    target := utf16At(buf, names + sub_off, sub_len)!
+    if target.starts_with('\\??\\UNC\\'):
+        return '\\\\' + target[8..]
+    if target.starts_with('\\??\\'):
+        return target[4..]
+    return target
+
+-fn u16At(buf [&]byte, at int) -> int:
+    return int(buf[at]) || (int(buf[at + 1]) << 8)
+
+-fn u32At(buf [&]byte, at int) -> DWORD:
+    return DWORD(u16At(buf, at) || (u16At(buf, at + 2) << 16))
+
+-- The UTF-8 of `len` bytes of UTF-16 at `at`, which are not followed by a 0.
+-fn utf16At(buf [&]byte, at int, len int) -> os.Error!str:
+    if at < 0 or len < 0 or at + len > buf.len():
+        return error.InvalidArgument
+    units := []WCHAR(len / 2 + 1, 0)
+    for 0..len / 2 |i|:
+        units[i] = WCHAR(u16At(buf, at + i * 2))
+    return utf16LeToUtf8(units)
+
+--| Makes `path` a symbolic link to `target`. A target that is a directory, seen from the directory of the link when
+--| it is relative, makes a link to a directory, as Windows needs to know. `/` in the target becomes `\`, which
+--| Windows needs to follow it.
+fn symlink(target str, path str, target_is_dir bool) -> os.Error!void:
+    target16 := utf8ToUtf16Le(target.replace('/', '\\'))!
+    path16 := utf8ToUtf16Le(path)!
+    var flags DWORD = kernel32.SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
+    if target_is_dir:
+        flags = flags || kernel32.SYMBOLIC_LINK_FLAG_DIRECTORY
+    if kernel32.CreateSymbolicLinkW(path16.ptr, target16.ptr, flags) == 0:
+        code := kernel32.GetLastError()
+        -- A directory at `path` is refused as access denied.
+        if code == core.ERROR_ACCESS_DENIED and kernel32.GetFileAttributesW(path16.ptr) != DWORD(4294967295):
+            return error.AlreadyExists
+        return from_win32_error(int(code))
+
+--| Sets or clears the read-only attribute of the file at `path`, or of what a link there points to: the file is
+--| read-only when `mode` has no owner write bit (`0o200`), as Go does. The other bits have no meaning on Windows.
+fn setMode(path str, mode int) -> os.Error!void:
+    path16 := utf8ToUtf16Le(path)!
+    share := core.FILE_SHARE_READ || core.FILE_SHARE_WRITE || core.FILE_SHARE_DELETE
+    -- A handle follows a link, where `SetFileAttributesW` would change the link itself.
+    handle := kernel32.CreateFileW(path16.ptr, kernel32.FILE_READ_ATTRIBUTES || kernel32.FILE_WRITE_ATTRIBUTES, share, none,
+        core.OPEN_EXISTING, core.FILE_FLAG_BACKUP_SEMANTICS, none)
+    if as[int] handle == -1:
+        return fromWin32Error()
+    info := kernel32.BY_HANDLE_FILE_INFORMATION{
+        dwFileAttributes=undef, ftCreationTime=undef,
+        ftLastAccessTime=undef, ftLastWriteTime=undef,
+        dwVolumeSerialNumber=undef, nFileSizeHigh=undef,
+        nFileSizeLow=undef, nNumberOfLinks=undef,
+        nFileIndexHigh=undef, nFileIndexLow=undef,
+    }
+    if kernel32.GetFileInformationByHandle(handle, &info) == FALSE:
+        err := fromWin32Error()
+        _ = kernel32.CloseHandle(handle)
+        return err
+    attrs := info.dwFileAttributes
+    var next DWORD = attrs && ~core.FILE_ATTRIBUTE_READONLY
+    if (mode && 0o200) == 0:
+        next = attrs || core.FILE_ATTRIBUTE_READONLY
+    if next != attrs:
+        -- An attribute of 0 means "unchanged" here: a file that had only `READONLY` gets `NORMAL`.
+        if next == 0:
+            next = core.FILE_ATTRIBUTE_NORMAL
+        basic := kernel32.FILE_BASIC_INFO{CreationTime=0, LastAccessTime=0, LastWriteTime=0, ChangeTime=0,
+            FileAttributes=next, _pad=0}
+        if kernel32.SetFileInformationByHandle(handle, kernel32.FileBasicInfo, as[Ptr[void]] *basic, 40) == FALSE:
+            err := fromWin32Error()
+            _ = kernel32.CloseHandle(handle)
+            return err
+    _ = kernel32.CloseHandle(handle)
+
+--| After a remove that Windows refused with `code` (`ERROR_ACCESS_DENIED`): clears the read-only attribute of `path` and returns
+--| its attributes before, or `none` when it was not read-only (the refusal is for another reason). Go's `os.Remove`
+--| does the same, as POSIX lets a read-only file be removed.
+fn clearReadOnly(path16 []WCHAR, code DWORD) -> ?DWORD:
+    if code != core.ERROR_ACCESS_DENIED:
+        return none
+    attrs := kernel32.GetFileAttributesW(path16.ptr)
+    if attrs == DWORD(4294967295) or (attrs && core.FILE_ATTRIBUTE_READONLY) == 0:
+        return none
+    if kernel32.SetFileAttributesW(path16.ptr, attrs && ~core.FILE_ATTRIBUTE_READONLY) == FALSE:
+        return none
+    return attrs

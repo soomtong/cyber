@@ -108,6 +108,23 @@ CSV 정렬, 로그)이 드러낸 빈 곳.
     `inode` · `device`는 0. ReFS의 128비트 ID는 64비트 index로 줄어든다(Go · Rust와 같은 수준). `copy_file`의 같은 파일 검사는
     ctime 대신 `(device, inode)`.
 
+13. 링크와 권한(사용자 결정 2026-12-04, Files 마찰): Rust `symlink_metadata` · `read_link` · `os::unix::fs::symlink` ·
+    `set_permissions`, Go `Lstat` · `Readlink` · `Symlink` · `Chmod`, Python `lstat` · `readlink` · `symlink` · `chmod`를 보고
+    `os.link_info` · `read_link` · `symlink(target, path)` · `set_file_mode(path, mode)`. 이름은 Go · Python 쪽(`symlink`)과
+    `set_file_mtime`(`set_file_*`)에 맞췄다. 인자 순서는 `ln -s`와 셋 모두와 같은 (대상, 링크). Windows: Go처럼 대상이
+    디렉터리면 `SYMBOLIC_LINK_FLAG_DIRECTORY`(상대 대상은 링크의 디렉터리에서 본다), 언제나
+    `ALLOW_UNPRIVILEGED_CREATE`, 대상의 `/`는 `\`로. `read_link`는 `FSCTL_GET_REPARSE_POINT`의 PrintName(없으면
+    SubstituteName에서 `\??\`를 뗀 것), junction도 읽는다. 링크가 아닌 경로는 POSIX `EINVAL`처럼 `InvalidArgument`.
+    `set_file_mode`는 Go처럼 읽기 전용 속성만, `FileInfo.mode`도 Go의 `0o444` · `0o666`. 0o7777 밖은 `InvalidArgument`.
+    사용자 Windows PC(x64, Git Bash)에서 `os_files` 테스트(링크 포함)와 junction 탐침으로 확인했다. 그 시험이 Windows
+    `copy_file`의 같은 파일 검사가 없던 것(`PermissionDenied`)과 `os.windows.cy`의 컴파일 오류를 잡았다.
+    리뷰(Windows 실측): `set_file_mode`가 링크 자체의 속성을 바꾸던 것을 핸들(`SetFileInformationByHandle`)로 대상에,
+    디렉터리 위의 `symlink`가 `PermissionDenied`이던 것을 `AlreadyExists`로, `\??\UNC\`를 `\\`로, 빈 대상은
+    `InvalidArgument`. 읽기 전용으로 만든 파일을 Windows가 지우지 못하던 것은 Go처럼 `remove_file` · `remove_dir`이
+    `ERROR_ACCESS_DENIED`에서 읽기 전용을 풀고 다시 시도한다(실패하면 속성을 되돌린다). 남은 것: 대상 `C:x`(드라이브의
+    현재 디렉터리)는 `read_link`가 절대 경로로 돌려주고, `link_info`는 링크 · junction 밖의 reparse point(OneDrive 자리
+    표시자 등)도 `.sym_link`로 본다(tag를 보지 않음).
+
 ## 예제가 드러낸 다음 후보 (결정 대기)
 
 Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않고 모아 사용자에게 묻는다.
@@ -118,7 +135,7 @@ Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않�
   없는 호출인데도 `try:` / `else |err|:`로 바꿔야 한다. `os.cy`(`create_dir_all`, `remove_tree`)와 `copy_tree.cy`에서 세 번.
 - `Walker`에 하위 트리를 건너뛰는 `skip()`(walkdir `skip_current_dir`, Go `SkipDir`)이 없어 접두 검사로 우회.
 - `Set[T]`이 없어 `Map[str, bool]`.
-- 권한 바꾸기(`chmod`), 링크 읽기 · 만들기(`read_link`, `symlink`)가 없어 권한 · 링크를 옮기지 못한다. `lstat` 꼴의 공개
+- (고침 2026-12-04, 결정 13) 권한 바꾸기(`chmod`), 링크 읽기 · 만들기(`read_link`, `symlink`)가 없어 권한 · 링크를 옮기지 못한다. `lstat` 꼴의 공개
   함수(`link_info`)도 없다(`os.cy` 안에는 private `link_kind`). 그래서 `copy_tree`는 대상 쪽 링크를 알아보지 못하고
   `copy_file`이 링크 너머에 쓸 수 있다(리뷰). `dup_finder`도 d_type이 없는 파일시스템(`.unknown`)에서 파일을 가리키는
   링크를 파일로 센다.
@@ -136,3 +153,5 @@ Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않�
   `Stat`이 `void`라 `file_info` · `copy_file`이 컴파일되지 않고, wasi-libc에 `mkdtemp` 구현이 없다. 미지원 OS의
   `AT_FDCWD` · `UTIME_OMIT` · `DefaultDirMode`가 `else => 0`으로 조용히 틀린 값을 낸다(컴파일 오류가 낫다). wasi를
   `os`의 지원 대상으로 삼을지 정할 일(`set_file_mtime`의 wasm32 컴파일 오류만 `a902b2b8`에서 고쳤다).
+- `Result`에 `is_ok()` · `is_error()`가 없다(Rust `is_ok` · `is_err`). 실패를 값으로 들고 다니다 묻는 코드가 `!else` 문장과
+  플래그 변수로 우회한다(Windows 링크 탐침).

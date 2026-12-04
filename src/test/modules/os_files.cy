@@ -25,6 +25,78 @@ os.rename(at('b.txt'), at('c.txt'))!
 t.eq('hello', os.read_file(at('c.txt'))!)
 t.eq(error.NotFound, os.rename(at('none'), at('x')).unwrap_error())
 
+-- set_file_mode(): the bits come back in `mode`. Windows keeps only read-only.
+os.write_file(at('m.txt'), 'm')!
+os.set_file_mode(at('m.txt'), 0o600)!
+if meta.system() != .windows:
+    t.eq(0o600, os.file_info(at('m.txt'))!.mode && 0o777)
+    os.set_file_mode(at('m.txt'), 0o640)!
+    t.eq(0o640, os.file_info(at('m.txt'))!.mode && 0o777)
+os.set_file_mode(at('m.txt'), 0o444)!
+t.eq(0, os.file_info(at('m.txt'))!.mode && 0o222)
+-- A file whose only attribute is read-only (`attrib -A`): clearing it leaves no attribute.
+if meta.system() == .windows:
+    t.eq(0, os.exec({'attrib', '-A', at('m.txt').replace('/', '\\')}).code)
+os.set_file_mode(at('m.txt'), 0o644)!
+t.eq(0o200, os.file_info(at('m.txt'))!.mode && 0o200)
+t.eq(error.InvalidArgument, os.set_file_mode(at('m.txt'), 0o10000).unwrap_error())
+t.eq(error.NotFound, os.set_file_mode(at('none'), 0o644).unwrap_error())
+-- A read-only file and directory are removed, as POSIX does (Windows clears the attribute first).
+os.set_file_mode(at('m.txt'), 0o444)!
+os.remove_file(at('m.txt'))!
+t.eq(false, os.file_exists(at('m.txt')))
+os.create_dir(at('ro_dir'))!
+os.write_file(at('ro_dir/f.txt'), 'f')!
+os.set_file_mode(at('ro_dir/f.txt'), 0o444)!
+os.remove_dir_all(at('ro_dir'))!
+t.eq(false, os.file_exists(at('ro_dir')))
+
+-- symlink(), read_link() and link_info(). Windows needs Developer Mode or the privilege to make a link.
+os.write_file(at('target.txt'), 'linked')!
+can_link := true
+os.symlink('target.txt', at('ln')) !else |err|:
+    t.eq(true, meta.system() == .windows and err == error.PermissionDenied)
+    can_link = false
+if can_link:
+    os.symlink('nowhere', at('dangling_ln'))!
+    t.eq('target.txt', os.read_link(at('ln'))!)
+    t.eq('nowhere', os.read_link(at('dangling_ln'))!)
+    t.eq('linked', os.read_file(at('ln'))!)
+    t.eq(os.FileKind.sym_link, os.link_info(at('ln'))!.kind)
+    t.eq(os.FileKind.file, os.file_info(at('ln'))!.kind)
+    t.eq(os.FileKind.sym_link, os.link_info(at('dangling_ln'))!.kind)
+    t.eq(error.NotFound, os.file_info(at('dangling_ln')).unwrap_error())
+    t.eq(os.FileKind.file, os.link_info(at('target.txt'))!.kind)
+    t.eq(error.InvalidArgument, os.read_link(at('target.txt')).unwrap_error())
+    t.eq(error.AlreadyExists, os.symlink('x', at('ln')).unwrap_error())
+    os.create_dir(at('a_dir'))!
+    t.eq(error.AlreadyExists, os.symlink('x', at('a_dir')).unwrap_error())
+    os.remove_dir(at('a_dir'))!
+    t.eq(error.InvalidArgument, os.symlink('', at('empty_ln')).unwrap_error())
+    -- set_file_mode() follows the link.
+    os.set_file_mode(at('ln'), 0o444)!
+    t.eq(0, os.file_info(at('target.txt'))!.mode && 0o222)
+    os.set_file_mode(at('ln'), 0o644)!
+    t.eq(0o200, os.file_info(at('target.txt'))!.mode && 0o200)
+    t.eq(error.NotFound, os.link_info(at('none')).unwrap_error())
+    -- A target longer than the first buffer.
+    -- Windows writes `/` in a target as `\\`.
+    sep := if (meta.system() == .windows) '\\' else '/'
+    long := 'd%{sep}'.repeat(300) + 'f'
+    os.symlink(long, at('long_ln'))!
+    t.eq(long, os.read_link(at('long_ln'))!)
+    -- A link to a directory: `remove_dir_all` removes the link, not what it points to.
+    os.create_dir(at('ldir'))!
+    os.write_file(at('ldir/keep.txt'), 'k')!
+    os.symlink('ldir', at('ldir_ln'))!
+    t.eq(os.FileKind.directory, os.file_info(at('ldir_ln'))!.kind)
+    os.remove_dir_all(at('ldir_ln'))!
+    t.eq(true, os.file_exists(at('ldir/keep.txt')))
+    os.remove_dir_all(at('ldir'))!
+    for {'ln', 'dangling_ln', 'long_ln'} |name|:
+        os.remove_file(at(name))!
+os.remove_file(at('target.txt'))!
+
 -- inode and device: one file has one pair, two files on one device share the device.
 os.write_file(at('h1.txt'), 'h')!
 os.write_file(at('h2.txt'), 'h')!

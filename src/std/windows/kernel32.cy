@@ -196,6 +196,42 @@ type BY_HANDLE_FILE_INFORMATION cstruct:
 #[extern]
 fn GetFileInformationByHandle(hFile HANDLE, lpFileInformation Ptr[BY_HANDLE_FILE_INFORMATION]) -> BOOL
 
+#[extern]
+fn SetFileAttributesW(lpFileName LPCWSTR, dwFileAttributes DWORD) -> BOOL
+
+const FILE_READ_ATTRIBUTES = DWORD(0x80)
+
+--| `FileBasicInfo` of `SetFileInformationByHandle`. A time of 0 is left as it is.
+type FILE_BASIC_INFO cstruct:
+    CreationTime   i64
+    LastAccessTime i64
+    LastWriteTime  i64
+    ChangeTime     i64
+    FileAttributes DWORD
+    _pad           DWORD
+
+const FileBasicInfo = DWORD(0)
+
+#[extern]
+fn SetFileInformationByHandle(hFile HANDLE, FileInformationClass DWORD, lpFileInformation Ptr[void], dwBufferSize DWORD) -> BOOL
+
+--| `dwFlags`: `SYMBOLIC_LINK_FLAG_DIRECTORY` for a link to a directory. Returns a `BOOLEAN` (one byte).
+#[extern]
+fn CreateSymbolicLinkW(lpSymlinkFileName LPCWSTR, lpTargetFileName LPCWSTR, dwFlags DWORD) -> byte
+
+const SYMBOLIC_LINK_FLAG_DIRECTORY = DWORD(0x1)
+--| Lets a user without the privilege make a link when Developer Mode is on (Windows 10 1703 and later).
+const SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE = DWORD(0x2)
+
+#[extern]
+fn DeviceIoControl(hDevice HANDLE, dwIoControlCode DWORD, lpInBuffer Ptr[void], nInBufferSize DWORD,
+                   lpOutBuffer Ptr[void], nOutBufferSize DWORD, lpBytesReturned Ptr[DWORD], lpOverlapped Ptr[void]) -> BOOL
+
+const FSCTL_GET_REPARSE_POINT = DWORD(0x000900a8)
+const MAXIMUM_REPARSE_DATA_BUFFER_SIZE = 16 * 1024
+const IO_REPARSE_TAG_SYMLINK = DWORD(0xa000000c)
+const IO_REPARSE_TAG_MOUNT_POINT = DWORD(0xa0000003)
+
 -- Heap memory functions
 --| Get handle to the default process heap.
 #[extern]

@@ -273,6 +273,12 @@ fn read(fd fd_t, buf Ptr[void], count size_t) -> ssize_t
 fn readlink(path Ptr[byte], buf Ptr[byte], bufsiz size_t) -> ssize_t
 
 #[extern]
+fn symlink(target Ptr[byte], linkpath Ptr[byte]) -> c_int
+
+#[extern]
+fn chmod(pathname Ptr[byte], mode mode_t) -> c_int
+
+#[extern]
 fn rename(oldpath Ptr[byte], newpath Ptr[byte]) -> c_int
 
 #[extern]

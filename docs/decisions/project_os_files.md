@@ -129,3 +129,8 @@ Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않�
   ReleaseSafe(Linux arm64)에서도 20 MiB에 0.5초(약 40 MB/s)라 빌드 탓만은 아니다. core의 `update`(48바이트 블록 루프)를
   `Wyhash.hash`처럼 Zig 바인딩으로 옮길 후보.
 - `FileInfo`에 `device`가 없었다: 고침(결정 12).
+- wasi(wasm32)에서 `os`의 파일 함수가 맞지 않는다(리뷰 2026-12-04, 헤더 · 소스만 읽음, 기존 문제). `libc.cy`의 `O_*`가
+  wasi에서 0(실제는 `O_RDONLY=0x04000000` 등), errno 번호 체계가 달라 `from_errno`가 틀린 이름을 준다(ENOENT=44),
+  `Stat`이 `void`라 `file_info` · `copy_file`이 컴파일되지 않고, wasi-libc에 `mkdtemp` 구현이 없다. 미지원 OS의
+  `AT_FDCWD` · `UTIME_OMIT` · `DefaultDirMode`가 `else => 0`으로 조용히 틀린 값을 낸다(컴파일 오류가 낫다). wasi를
+  `os`의 지원 대상으로 삼을지 정할 일(`set_file_mtime`의 wasm32 컴파일 오류만 `a902b2b8`에서 고쳤다).

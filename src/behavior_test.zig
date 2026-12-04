@@ -1492,6 +1492,7 @@ test "Compile." {
     try compileCase("../examples/ring_buffer.cy");
     try compileCase("../examples/copy_tree.cy");
     try compileCase("../examples/bulk_rename.cy");
+    try compileCase("../examples/dup_finder.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

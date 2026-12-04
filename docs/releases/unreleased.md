@@ -37,6 +37,8 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 두 트리는 거부).
 `examples/bulk_rename.cy`(regex와 템플릿으로 이름을 한꺼번에 바꾼다, `#` 번호, 계획을 먼저 보이고 이름이 겹치는 계획은
 거부, `rename_new`로 두 단계를 거쳐 비워지는 이름을 받고 실패하면 모두 되돌린다).
+`examples/dup_finder.cy`(내용이 같은 파일 찾기, 크기로 먼저 묶고 `Wyhash`를 조각씩 갱신해 해시한 뒤 바이트로 확인,
+하드 링크는 한 번만 센다). docs.md에 `Wyhash`(한 번에 · 조각씩) 설명을 더했다.
 
 ## 빈 조각 · 빈 span
 

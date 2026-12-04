@@ -6850,6 +6850,26 @@ keep('notes.bak')!
 ```
 When both paths name the same file, macOS renames it (so `notes.txt` to `Notes.txt` changes only the case) and Linux returns `error.AlreadyExists`. A file system that can not rename without replacing gives `error.InvalidArgument` on Linux (some network file systems) and `error.Unsupported` on macOS.
 
+`Wyhash` is the 64-bit hash that `Map` uses for strings. `Wyhash.hash(seed, bytes)` hashes bytes at once, and a `Wyhash(seed)` takes them in pieces with `update` and gives the hash with `final`, so a file is hashed without holding all of it. The hash is not cryptographic: two files with one hash are probably the same, and comparing their bytes makes sure. `examples/dup_finder.cy` hashes the files of one size this way:
+```cy
+fn hash_file(p str) -> !int:
+    file := os.open_file(p)!
+    h := Wyhash(0)
+    buf := []byte(64 * 1024, 0)
+    while:
+        n := file.read(buf.span())!
+        if n == 0:
+            return h.final()
+        h.update(buf[0..n])
+```
+The pieces may be cut anywhere: the hash is that of all the bytes in order.
+```cy
+h := Wyhash(0)
+h.update('ab'.span())
+h.update('c'.span())
+print(h.final() == Wyhash.hash(0, 'abc'.span()))   --> true
+```
+
 ### JSON and TOON.
 The `json` module parses and writes JSON (RFC 8259). The `toon` module encodes and decodes [TOON](https://github.com/toon-format/spec) (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use `json.Value`:
 ```cy

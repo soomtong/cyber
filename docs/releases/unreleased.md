@@ -214,6 +214,14 @@ karan Classes 범주: `examples/shapes.cy`(trait `Shape`과 `[]^Dyn[Shape]`, 면
   `examples/lru_cache.cy`(맵 + 인덱스로 이은 이중 연결 슬롯), `examples/ring_buffer.cy`(`tail`과 이동 평균, `push`가 밀려난
   값을 돌려줌). 매뉴얼에 인덱스로 잇는 이중 연결과 커서 순회를 더했다.
 - 고침(리뷰): 한 호출에서 빌린 값을 다른 인자가 옮기면 컴파일 오류(`keep(&m, move m)`, `#[view]`의 `two(m, move m)`,
-  `two(&h.m, move h.m)`, `w.eat(move w)`). 전에는 통과해 호출 안의 빌림이 옮겨진 값을 가리켰다. 'Cannot move `m` in a call that
-  also borrows it: the borrow is alive until the call returns. Clone it, or make the call without the borrow.' 지역 단위라 다른
-  필드를 옮겨도(`keep(&h.m, move h.k)`) 오류다.
+  `two(&h.m, move h.m)`, `w.eat(move w)`). `==`의 왼쪽(`p == re(move p)`)과 리터럴의 빌림 필드(`V{r=&m, o=move m}`)도 같다.
+  전에는 통과해 빌림이 옮겨진 값을 가리켰다. 'Cannot move `m`: `m` is borrowed earlier in the same call or expression, and the
+  borrow is alive until it ends. Clone it, or move it in a statement of its own.' 필드 단위라 다른 필드는 옮겨진다
+  (`l.all.append(move l.cur)`).
+- 고침(리뷰): 앞 인자가 리스트 · 맵의 원소를 빌리면 뒤 인자의 중첩 호출이 그 지역을 `&&`로 빌리지 못한다
+  (`two(&xs[0], grow(&&xs))`, `two(&xs[0], xs.clear())`, 전에는 해제된 원소를 읽음). 'Cannot borrow `xs` exclusively in a call that
+  also borrows `xs[0]`: ...' 수신자는 인자 뒤에 자리를 찾으므로 `xs.append(xs.pop().?)`는 그대로.
+- 고침(리뷰): `&Dyn[T]`가 `&T`처럼 주인을 빌린다. `var d &Dyn[Named] = &p` 뒤 `move p`, `three(&p, move p)`가 이제 오류(전에는
+  해제된 값으로 `name()`을 부름).
+- `for`의 `&&` 커서를 `next`의 모든 overload에서 찾는다(`next()`가 먼저 선언돼도). `#[view]` 함수가 `-> T`로 빌림을 돌려주면
+  `scope x %T` · `-> scope T`를 안내한다.

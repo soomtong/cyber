@@ -7,7 +7,7 @@ h := H{m=Map[str, int]{a=1}}
 two(&h.m, move h.m)
 
 --cytest: error
---CompileError: Cannot move `h.m` in a call that also borrows it: the borrow is alive until the call returns. Clone it, or make the call without the borrow.
+--CompileError: Cannot move `h.m`: `h.m` is borrowed earlier in the same call or expression, and the borrow is alive until it ends. Clone it, or move it in a statement of its own.
 --
 --@MainPath():7:16:
 --two(&h.m, move h.m)

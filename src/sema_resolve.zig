@@ -1370,6 +1370,10 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
     if (func.type != .trait and ret_t.info.borrow_only) {
         if (!func_n.scope_ret and ast.findAttr(func_n.attrs.slice(), .unsafe) == null) {
             if (ret_t.kind() == .borrow) {
+                if (ast.findAttr(func_n.attrs.slice(), .view) != null) {
+                    // `#[view]` made `T` a borrow of the argument.
+                    return c.reportError("Returning a borrow requires a `scope` modifier. With `#[view]`, `T` is a borrow when the argument is a variable or a field that can not be copied: write `scope x %T` and `-> scope T`, or return something else.", func_n.ret);
+                }
                 return c.reportError("Returning a borrow requires a `scope` modifier.", func_n.ret);
             } else {
                 return c.reportError("Returning a borrow container requires a `scope` modifier.", func_n.ret);

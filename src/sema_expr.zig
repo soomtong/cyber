@@ -3215,6 +3215,13 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) 
         return semaCompare(c, left_n, left, right_n, right, node);
     }
     var left = try c.semaExpr(left_n, .{});
+    // `==` borrows a place on the left after the right side is analyzed, so the right side can not move it
+    // (`p == re(move p)`).
+    const held_start = c.call_arg_borrows.items.len;
+    defer c.call_arg_borrows.items.len = @min(c.call_arg_borrows.items.len, held_start);
+    if (left.addressable and !left.owned and left.type.isManaged()) {
+        try sema_borrow.holdBorrow(c, left, null, false, left_n);
+    }
     try checkNoneCompare(c, left.type, left_n, right_n);
     if (ungroup(right_n).type() == .noneLit and left.type.kind() == .option) {
         // `opt == none` reads the tag, so the payload needs no `==`: `?^Dyn[Shape]`, `?Map[K, V]`.

@@ -179,6 +179,8 @@ pub fn ensure_resolved_type(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) anye
             try resolve_trait_type(c, type_.cast(.generic_trait), node);
         },
         .borrow_trait => {
+            // A borrow of the value behind it, like `&T`: it can not outlive the owner or let it move.
+            type_.info.borrow_only = true;
             type_.info.managed = false;
             type_.info.copy_base = false;
             type_.info.copy_user = false;

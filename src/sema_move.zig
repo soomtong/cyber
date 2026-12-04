@@ -457,8 +457,11 @@ pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.Exp
         // The new owner can free what the borrow points to.
         return c.reportErrorFmt("Cannot move `{}`. There is an active borrow to it.", &.{v(local.name())}, child);
     }
-    if (res.type.isManaged() and std.mem.indexOfScalar(sema.LocalId, c.call_arg_borrows.items, c.temp_access_path.var_id) != null) {
-        return c.reportErrorFmt("Cannot move `{}` in a call that also borrows it: the borrow is alive until the call returns. Clone it, or make the call without the borrow.", &.{v(c.nodeString(child))}, child);
+    if (res.type.isManaged() and c.call_arg_borrows.items.len > 0) {
+        const moved_field = if (field_access) cy.sema_borrow.borrowField(c, res) else sema.borrow_field_whole;
+        if (cy.sema_borrow.heldBorrowOf(c, c.temp_access_path.var_id, moved_field)) |h| {
+            return c.reportErrorFmt("Cannot move `{}`: `{}` is borrowed earlier in the same call or expression, and the borrow is alive until it ends. Clone it, or move it in a statement of its own.", &.{v(c.nodeString(child)), v(cy.sema_borrow.heldBorrowName(c, h))}, child);
+        }
     }
 
     if (!field_access) {

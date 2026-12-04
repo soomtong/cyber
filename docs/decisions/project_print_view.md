@@ -34,6 +34,15 @@ that also borrows it: the borrow is alive until the call returns. Clone it, or m
 받는다. 복사되는 값(`two(&xs, xs)`의 `[]int`)은 옮기지 않으므로 그대로 된다. `active_borrows`를 쓰지 않은 것은 `&&` 인자
 충돌의 기존 문구('Cannot pass an exclusive borrow ...')를 지키려고.
 
+Fable 리뷰(2026-12-04) 반영:
+- 항목(`sema_borrow.HeldBorrow`)에 필드 · 원소 빌림 여부 · 수신자 · 노드를 둔다. 이동은 같은 필드(또는 전체)일 때만 오류라
+  `l.all.append(move l.cur)`가 된다. 옮긴 값(`move l.cur`)은 지역을 빌리는 인자로 세지 않는다(`ArgBorrows.add`).
+- 원소 빌림(`&xs[0]`, `&m['a']`)을 든 바깥 호출 안에서 그 지역의 `&&`를 만들면 오류(`sema_ex_borrow2`). 같은 호출의 인자끼리는
+  기존 검사가 보므로 바깥 호출 것만 본다(`Chunk.call_arg_borrows_call`). 수신자 자리는 인자 뒤에 찾으므로 빼다.
+- `==`의 왼쪽 자리(`semaEq`)와 struct 리터럴의 빌림 필드(`sema_init`)도 남은 피연산자를 분석하는 동안 든다.
+- `&Dyn[T]` 타입은 `borrow_only`이고, `&T`에서 바꿀 때 주인(`parent_local`)을 잇는다. 지역에 담아도 주인을 빌린다.
+- 남김: `fn f(x ??%T)`에 `5`는 'Expected type `??int`. Found `int`.'(한 겹만 감싼다, `?int(5)`는 된다).
+
 ## 2. `for`가 커서를 `&`로 넘겼다
 
 `for`는 `iterable.iterator()`로 커서를 얻고 `iterable.next(&cursor)`를 부른다(매뉴얼은 `Iterator` trait의 `next()`라고

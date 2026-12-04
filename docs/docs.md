@@ -4433,15 +4433,26 @@ m['b'] = 2            -- `m` is still here.
 ```
 A function of the same kind declares it with `#[view]`: an argument for an inferred parameter (`x %T`) that is a variable or a field that can not be copied is passed as a borrow, so `T` is `&Map[str, int]`. A temporary (`print(load())`) is still moved in.
 
-A borrow that a call receives is alive until the call returns, so another argument of the same call can not move what it borrows, a field of it included:
+A borrow that a call receives is alive until the call returns, so another argument of the same call can not move what it borrows. The same holds for the left side of `==` and for a borrow field of a literal:
 ```cy
 fn keep(seen &Map[str, int], log Map[str, int]):
     ...
 
-keep(&m, move m)      -- error
-keep(&h.m, move h.k)  -- error, `h` is borrowed.
+keep(&m, move m)          -- error
+keep(&h.m, move h.m)      -- error
+keep(&h.m, move h.k)      -- `h.k` is another field.
+p == rebuilt(move p)      -- error
+V{r=&m, o=move m}         -- error
+l.all.append(move l.cur)  -- the receiver borrows `l.all`, not `l.cur`.
 ```
-'Cannot move `m` in a call that also borrows it: the borrow is alive until the call returns. Clone it, or make the call without the borrow.'
+'Cannot move `m`: `m` is borrowed earlier in the same call or expression, and the borrow is alive until it ends. Clone it, or move it in a statement of its own.'
+
+A later argument can not grow or clear a list or a map that an earlier argument borrows an element of: the element would move. 'Cannot borrow `xs` exclusively in a call that also borrows `xs[0]`: the call can grow or clear it and move what the borrow points to. Read `xs[0]` into a local first.' The receiver is not such an argument, since its place is found after the arguments: `xs.append(xs.pop().?)` is fine.
+```cy
+two(&xs[0], grow(&&xs))   -- error
+```
+
+A `&Dyn[T]` borrows like the `&T` it was made from: `var d &Dyn[Named] = &p` keeps `p` borrowed while `d` is alive.
 
 A variable is moved in the block that declares it, or in a branch inside that block: a branch of an `if` statement or expression, of an `if` unwrap statement or a case of a `switch` statement or expression. A `begin:` block moves it like the block around it. After the statement the variable is dead. The branches that do not move it, and the implicit `else` when there is none, deinitialize it at their end, so `@deinit` can run before the end of the block:
 ```cy

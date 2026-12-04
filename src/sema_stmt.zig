@@ -552,9 +552,15 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     // Only the loop sees the iterator, so `next` can take it as `&&S` and replace a managed cursor
                     // in it (`fn (&List[]) next(cur &&?^Node[T])`).
                     var cursor = iterator_borrow;
-                    const next_params = func_sym.first.sig.params();
-                    if (next_params.len == 2 and next_params[1].get_type().kind() == .ex_borrow) {
-                        cursor = try sema_borrow.sema_ex_borrow(c, iterator, node);
+                    // Any overload with a cursor parameter decides it (`next()` can be declared next to it).
+                    var cand: ?*cy.Func = func_sym.first;
+                    while (cand) |f| : (cand = f.next) {
+                        const next_params = f.sig.params();
+                        if (next_params.len != 2) continue;
+                        if (next_params[1].get_type().kind() == .ex_borrow) {
+                            cursor = try sema_borrow.sema_ex_borrow(c, iterator, node);
+                        }
+                        break;
                     }
                     const args = [2]sema_func.Argument{
                         sema_func.Argument.initReceiver(iterable_n, iterable),

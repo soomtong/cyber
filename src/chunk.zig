@@ -193,7 +193,10 @@ pub const Chunk = struct {
     move_undo_depth: u32 = 0,
     /// The locals that the borrow arguments of the calls being matched borrow (`sema_func.ArgBorrows.hold`). A
     /// later argument of the same call can not move them (`two(&m, move m)`): the borrow is alive in the call.
-    call_arg_borrows: std.ArrayList(sema.LocalId) = .empty,
+    call_arg_borrows: std.ArrayList(cy.sema_borrow.HeldBorrow) = .empty,
+    /// Where the borrows of the call whose arguments are matched start in `call_arg_borrows`. Those before it are
+    /// held by outer calls.
+    call_arg_borrows_call: usize = 0,
     /// The copies of `branch_moves` from when the candidates that are being matched began (`sema_move.beginUndo`).
     move_undo_branch_moves: std.ArrayList(u32) = .empty,
     /// The call that `sema_call.reuseSliceBuffer` turned into an in-place method, for the error of a mismatch

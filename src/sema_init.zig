@@ -27,12 +27,15 @@ pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Fie
         // An element is evaluated before a statement that a later element adds (`seqFlush`).
         const seq_start = c.seq_pending.items.len;
         defer sema_move.seqPop(c, seq_start);
+        const held_start = c.call_arg_borrows.items.len;
+        defer c.call_arg_borrows.items.len = @min(c.call_arg_borrows.items.len, held_start);
         const record_borrows = c.scope_start_lit == @as(*ast.Node, @ptrCast(lit));
         for (fields, 0..) |field, i| {
             // A positional value initializes the field as `T{name=...}` does, so a `-` field is private here too.
             try cy.module.check_sym_visible(c, @ptrCast(field.sym), lit.args.ptr[i]);
             var arg = try c.semaExprCstr(lit.args.ptr[i], field.type);
             if (field.type.info.borrow_only) {
+                try sema_borrow.holdIfBorrow(c, arg, lit.args.ptr[i]);
                 try sema_borrow.noteBorrowValue(c, arg);
                 owner = sema_borrow.shorterOwner(c, owner, sema_borrow.borrowOwner(c, arg));
             }
@@ -160,6 +163,8 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
     // The order is the order of the fields in the type.
     const seq_start = c.seq_pending.items.len;
     errdefer sema_move.seqPop(c, seq_start);
+    const held_start = c.call_arg_borrows.items.len;
+    defer c.call_arg_borrows.items.len = @min(c.call_arg_borrows.items.len, held_start);
     // The local that the borrow fields keep alive the shortest.
     var owner: ?sema.LocalId = null;
     for (0..fieldNodes.len) |i| {
@@ -177,6 +182,8 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
         } else {
             var arg = try c.semaExprCstr(item.node.?, fieldT);
             if (fieldT.info.borrow_only) {
+                // A later field can not move what this one borrows (`V{r=&m, o=move m}`).
+                try sema_borrow.holdIfBorrow(c, arg, item.node.?);
                 try sema_borrow.noteBorrowValue(c, arg);
                 owner = sema_borrow.shorterOwner(c, owner, sema_borrow.borrowOwner(c, arg));
             }

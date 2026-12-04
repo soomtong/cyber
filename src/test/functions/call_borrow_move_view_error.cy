@@ -6,7 +6,7 @@ m := Map[str, int]{a=1}
 two(m, move m)
 
 --cytest: error
---CompileError: Cannot move `m` in a call that also borrows it: the borrow is alive until the call returns. Clone it, or make the call without the borrow.
+--CompileError: Cannot move `m`: `m` is borrowed earlier in the same call or expression, and the borrow is alive until it ends. Clone it, or move it in a statement of its own.
 --
 --@MainPath():6:13:
 --two(m, move m)

@@ -236,6 +236,9 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     var arg_idx: u32 = 0;
     var borrows: ArgBorrows = .{};
     defer borrows.release(c);
+    const prev_call = c.call_arg_borrows_call;
+    c.call_arg_borrows_call = c.call_arg_borrows.items.len;
+    defer c.call_arg_borrows_call = prev_call;
 
     // An argument is evaluated before a statement that a later argument adds (`sema_move.seqFlush`).
     const seq_start = c.seq_pending.items.len;
@@ -263,7 +266,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
             args[arg_idx] = final_arg.res.rt.ir;
             const arg_res = final_arg.res.rt;
             // The argument matched its parameter, so an exclusive borrow argument is for a `&&T` parameter.
-            try borrows.add(c, arg_idx, arg_res, arg_res.type.kind() == .ex_borrow, pending_start, arg.node);
+            try borrows.add(c, arg_idx, arg_res, arg_res.type.kind() == .ex_borrow, pending_start, arg.node, arg.type == .receiver);
             if (arg_res.resType == .value and !arg_res.addressable) {
                 try sema_move.seqPush(c, &args[arg_idx], arg_res.owned, arg.node);
             } else {
@@ -595,6 +598,9 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
 
     var borrows: ArgBorrows = .{};
     defer borrows.release(c);
+    const prev_call = c.call_arg_borrows_call;
+    c.call_arg_borrows_call = c.call_arg_borrows.items.len;
+    defer c.call_arg_borrows_call = prev_call;
     const call_pending_start = c.borrow_pending.items.len;
     var scope_arg_idx: ?u32 = null;
 
@@ -643,7 +649,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
             ret_parent_scope_local = arg_res.recParentLocal();
             scope_arg_idx = arg_idx;
         }
-        try borrows.add(c, arg_idx, arg_res, param.get_type().kind() == .ex_borrow, pending_start, arg.node);
+        try borrows.add(c, arg_idx, arg_res, param.get_type().kind() == .ex_borrow, pending_start, arg.node, arg.type == .receiver);
         args[arg_idx] = arg_res.ir;
         if (arg_res.resType == .value and !arg_res.addressable) {
             try sema_move.seqPush(c, &args[arg_idx], arg_res.owned, arg.node);
@@ -703,12 +709,16 @@ const ArgBorrows = struct {
     /// Records argument `idx`. `param_ex` is whether its parameter is `&&T`. The argument noted its other owners in
     /// `borrow_pending` from `pending_start`.
     fn add(self: *ArgBorrows, c: *cy.Chunk, idx: u32, arg_res: sema.ExprResult, param_ex: bool, pending_start: u32,
-        node: *ast.Node) !void {
+        node: *ast.Node, receiver: bool) !void {
         self.pending_start[idx] = pending_start;
         self.pending_end[idx] = @intCast(c.borrow_pending.items.len);
         self.owners[idx] = sema_borrow.borrowOwner(c, arg_res);
         if (!arg_res.type.isManaged() and !arg_res.type.info.borrow_only and !arg_res.type.isPointer()) {
             // A plain value (`self.pos`) is copied into the call. It borrows nothing.
+            self.owners[idx] = null;
+        }
+        if (arg_res.owned and !arg_res.type.info.borrow_only and !arg_res.type.isPointer()) {
+            // A value moved out of a local (`move l.cur`) is the call's own. It borrows nothing of the local.
             self.owners[idx] = null;
         }
         self.ex[idx] = arg_res.type.kind() == .ex_borrow;
@@ -724,23 +734,23 @@ const ArgBorrows = struct {
         }
         self.nodes[idx] = node;
         self.results[idx] = arg_res;
-        try self.hold(c, idx);
+        try self.hold(c, idx, receiver);
     }
 
     /// A borrow argument is alive inside the call, so a later argument can not move what it borrows
     /// (`two(&m, move m)`, `two(&h.m, move h.m)`, `w.eat(move w)`). The owners stay in `Chunk.call_arg_borrows`
     /// until `release`. An earlier move is already an error where the borrow reads the moved local.
-    fn hold(self: *ArgBorrows, c: *cy.Chunk, idx: u32) !void {
-        const t = self.results[idx].type;
-        if (t.kind() != .borrow and t.kind() != .ex_borrow and !t.info.borrow_only) return;
+    fn hold(self: *ArgBorrows, c: *cy.Chunk, idx: u32, receiver: bool) !void {
         if (self.held_start == null) self.held_start = @intCast(c.call_arg_borrows.items.len);
-        const owner = self.owners[idx] orelse return;
+        const res = self.results[idx];
+        if (!sema_borrow.isHeldBorrowType(res.type)) return;
+        const owner = self.owners[idx] orelse sema_borrow.borrowOwner(c, res) orelse return;
+        try sema_borrow.holdBorrow(c, res, owner, receiver, self.nodes[idx]);
+        // The other owners that it notes (`if c: &y else &a[0]`) are held whole.
         var k: u32 = self.pending_start[idx];
-        var cur: ?sema.LocalId = owner;
-        while (cur) |o| : ({
-            cur = nextArgOwner(c, self.pending_end[idx], &k);
-        }) {
-            try c.call_arg_borrows.append(c.alloc, o);
+        while (nextArgOwner(c, self.pending_end[idx], &k)) |o| {
+            try c.call_arg_borrows.append(c.alloc, .{ .local = o, .field = sema.borrow_field_unknown, .into = true,
+                .receiver = false, .node = self.nodes[idx] });
         }
     }
 

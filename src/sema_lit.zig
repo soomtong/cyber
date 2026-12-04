@@ -437,7 +437,10 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                             .trait_t = target_t,
                             .generic_t = target_t.cast(.borrow_trait).generic,
                         });
-                        return sema.ExprResult.init(loc, target_t);
+                        // `&Dyn[T]` borrows what the `&T` borrows: the owner stays borrowed while it is alive.
+                        var res = sema.ExprResult.init(loc, target_t);
+                        res.data.value.parent_local = expr.recParentLocal();
+                        return res;
                     }
                 }
             }

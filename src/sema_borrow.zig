@@ -623,6 +623,64 @@ pub fn unbindBorrowLocal(c: *cy.Chunk, local: *sema.Local) void {
 
 /// The field of the owner that `expr` reads or points into: a field index, `borrow_field_whole` when it is the whole
 /// value of the owner, or `borrow_field_unknown`.
+/// A borrow that is alive while the rest of an expression is analyzed: an argument of a call, the left side of `==`,
+/// a borrow field of a literal (`Chunk.call_arg_borrows`). A later operand can not move what it borrows, and can not
+/// change the local that it borrows into the memory of (`two(&xs[0], grow(&&xs))`).
+pub const HeldBorrow = struct {
+    local: sema.LocalId,
+    /// The field of `local` that it borrows, `borrow_field_whole` or `borrow_field_unknown`.
+    field: u16,
+    /// Whether it points into memory that `local` manages (an element of a list, a value of a map), which moves when
+    /// the local grows or shrinks.
+    into: bool,
+    /// The receiver of a method call, whose place is found after the arguments (`sema_move.seqPushPlaceKeys`).
+    receiver: bool,
+    node: *ast.Node,
+};
+
+/// Holds the owners of the borrow `res` in `Chunk.call_arg_borrows`. `owner` is the owner when it is already known.
+pub fn holdBorrow(c: *cy.Chunk, res: sema.ExprResult, owner_: ?sema.LocalId, receiver: bool, node: *ast.Node) !void {
+    const owner = owner_ orelse borrowOwner(c, res) orelse return;
+    var inline_: bool = undefined;
+    const field = borrowField2(c, res, &inline_);
+    try c.call_arg_borrows.append(c.alloc, .{
+        .local = owner, .field = field, .into = !inline_, .receiver = receiver, .node = node,
+    });
+}
+
+/// `holdBorrow` for a value that may be a borrow or hold one (`&p`, `&Dyn[T]`, `View{a=&m}`).
+pub fn holdIfBorrow(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !void {
+    if (!isHeldBorrowType(res.type)) return;
+    try holdBorrow(c, res, null, false, node);
+}
+
+pub fn isHeldBorrowType(t: *cy.Type) bool {
+    return switch (t.kind()) {
+        .borrow, .ex_borrow, .borrow_trait => true,
+        else => t.info.borrow_only,
+    };
+}
+
+/// The held borrow that a move of the field `field` of `local` conflicts with.
+pub fn heldBorrowOf(c: *cy.Chunk, local: sema.LocalId, field: u16) ?HeldBorrow {
+    for (c.call_arg_borrows.items) |h| {
+        if (h.local != local) continue;
+        if (h.field >= sema.borrow_field_whole or field >= sema.borrow_field_whole or h.field == field) return h;
+    }
+    return null;
+}
+
+/// A text of a borrow node without its `&` or `&&`.
+pub fn heldBorrowName(c: *cy.Chunk, h: HeldBorrow) []const u8 {
+    return trimBorrowText(c.nodeString(h.node));
+}
+
+fn trimBorrowText(text: []const u8) []const u8 {
+    var s = text;
+    while (s.len > 0 and s[0] == '&') s = s[1..];
+    return s;
+}
+
 pub fn borrowField(c: *cy.Chunk, expr: sema.ExprResult) u16 {
     var inline_: bool = undefined;
     return borrowField2(c, expr, &inline_);
@@ -1255,6 +1313,19 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
     };
 
     try checkExclusiveBorrowOfField(c, parent_local, borrowField(c, eff_child), false, node);
+    if (c.call_arg_borrows.items.len > 0) {
+        // An argument before this one in an outer call borrows into the memory of the local (`two(&xs[0],
+        // grow(&&xs))`): the call that gets this borrow can grow or clear it and move that memory. A receiver's place
+        // is found after its arguments, so it does not count.
+        const owner = borrowOwnerOf(c, parent_local);
+        const field = borrowField(c, eff_child);
+        // The arguments of the same call are checked together (`sema_func.ArgBorrows.check`).
+        for (c.call_arg_borrows.items[0..@min(c.call_arg_borrows_call, c.call_arg_borrows.items.len)]) |h| {
+            if (h.local != owner or !h.into or h.receiver) continue;
+            if (h.field < sema.borrow_field_whole and field < sema.borrow_field_whole and h.field != field) continue;
+            return c.reportErrorFmt("Cannot borrow `{}` exclusively in a call that also borrows `{}`: the call can grow or clear it and move what the borrow points to. Read `{}` into a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(heldBorrowName(c, h)), v(heldBorrowName(c, h))}, node);
+        }
+    }
     // A function that gets the exclusive borrow can store in the container a borrow of a place in another container.
     // Not in a value that holds no borrows, and not when the borrow goes straight to a `&&T` parameter of a call: the
     // callee stores only its `scope` argument there, and the call records what that points into.

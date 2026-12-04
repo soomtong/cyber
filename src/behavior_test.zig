@@ -178,6 +178,12 @@ fn test_functions(run: *Runner) void {
     run.case("functions/infer_option_value.cy");
     run.case("functions/call_borrow_move_error.cy");
     run.case("functions/call_borrow_move_view_error.cy");
+    run.case("memory/borrow_dyn_move_error.cy");
+    run.case("memory/borrow_nested_ex_arg_error.cy");
+    run.case("memory/borrow_compare_move_error.cy");
+    run.case("memory/borrow_literal_move_error.cy");
+    run.case("memory/borrow_arg_move_other_field.cy");
+    run.case("control_flow/for_iter_cursor_overload.cy");
     run.case("functions/consteval_attr_error.cy");
     run.case("functions/unknown_hook_error.cy");
     run.case("functions/intrinsic_call_error.cy");

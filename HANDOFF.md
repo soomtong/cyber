@@ -1,23 +1,27 @@
-# HANDOFF (2026-12-02): 0.5.7 릴리스 뒤
+# HANDOFF (2026-12-04): 0.5.8 릴리스 뒤
 
 지난 연대기는 `docs/history/handoff-archive-2026-11.md`(0.4.15 ~ 0.5.1), `docs/history/handoff-archive-2026-12.md`(0.5.2 ~ 0.5.6 뒤,
 끝난 항목 원문). 릴리스별 내용은 `docs/releases/<버전>.md`, 미릴리스 변경은 `docs/releases/unreleased.md`, 결정은
-`docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-259까지).
+`docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-262까지).
 
 ## 현재 상태
 
-- 최근 릴리스 0.5.7(2026-12-02, 태그 `97609a99`, `build-192-97609a9`, 에셋 15개, Latest). 노트 `docs/releases/0.5.7.md`.
-  error set 다듬기(점 리터럴 `.X`, 반환 집합 공변, 식 람다 · `scope` · 타입 인자 안 `E!%T` 추론, `#[bind]` 이름 검사), LSP quick fix
-  (빠진 case, 이름 오타, 셋 이하 `else` 힌트), F-247 ~ F-257 리뷰 수정, 깨지는 변경 둘(`Map` · `HashMap` `==` 항목 비교, 비트 연산
-  `&&` > `~` > `||`를 시프트 아래 · 비교 위로, `project_operator_lookup.md` "비트 연산 우선순위"). master는 origin과 같다.
-  릴리스 run은 arm64 미배정 재시도 여섯째에 성공, Latest Build의 Windows rename `AccessDenied`는 재시도로 통과
-  (`project_fork_release_ci.md`).
-- master는 0.5.7 뒤 미릴리스 변경을 담고 origin에 push됐다(2026-12-03, `6206e1eb`까지). 목록은 `docs/releases/unreleased.md`.
-- 다른 저장소(2026-12-03 모두 push):
-  - cyber.nvim: `48d1067` else capture 문법 sync까지.
-  - tars-agent: `bc70845`까지. 0.5.7로 옮김(`3c12267`), 0.5.7 뒤 cyber 변경은 `docs/TODO.md`의 "cyber 0.5.7 뒤 변경" 항목.
+- 최근 릴리스 0.5.8(2026-12-04, 태그 `e000d5b2`, `build-222-e000d5b`, 에셋 15개, Latest). 노트 `docs/releases/0.5.8.md`.
+  예제 범주(Text · Classes · Data Structures · Graph)가 끌어낸 언어 · std 개선, 맵 자리(`m[k]`, `get_or_put`), 유니코드
+  대소문자, `Heap[T]`, `print`의 빌림, 빌림 검사 구멍 수정, 전역 · `^` 자리의 실행 시간 배타성 검사
+  (`project_alias_exclusivity.md`), 전역 초기화 복사. 깨지는 변경은 노트의 "호환성". 릴리스 run은 arm64 미배정 재시도
+  둘째에 성공(`project_fork_release_ci.md`).
+- 이전 릴리스 0.5.7(2026-12-02, `97609a99`, `build-192-97609a9`).
+- master는 origin과 같다(릴리스 기록 커밋까지). `docs/releases/unreleased.md`는 비었다.
+- 다른 저장소(2026-12-04 push):
+  - cyber.nvim: `47b490a` checkhealth 최소 버전 0.5.8까지.
+  - tars-agent: `c4ed04a`까지. 0.5.8 뒤 할 일은 아래 남은 작업 첫 항목.
 
 ## 남은 작업
+
+- [ ] tars-agent를 cyber 0.5.8로 옮기기: 0.5.7 때처럼 두 스파이크 의존(`?ref=0.5.8#e000d5b2...`, hash 새로), 안내 두 판의
+  기준 버전 줄, s1 · 안내 코드 블록 다시 돌리기, TODO의 "cyber 0.5.7 뒤 변경" 닫기. 깨지는 변경(맵 `&&` 수신자, 유니코드
+  `lower` · `upper`, 별칭 변경 panic)이 안내에 닿는지 본다.
 
 - [ ] tars-agent: 능력(capability) 결과에 닫힌 집합을 줄지(그쪽 `docs/TODO.md` "cyber 0.5.4 뒤 변경").
 - [ ] effect 시스템 R 채널(서비스 요구와 Layer 공급): 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context

@@ -369,5 +369,10 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
   태그 push → 릴리스 run 46871449447은 arm64 미배정 재시도 여섯째에 성공(`build-192-97609a9`, 에셋 15개) → `gh release edit 0.5.7
   --notes-file --latest` → `install.sh 0.5.7`을 임시 경로에 설치해 `Cyber 0.5.7 build-192-97609a9`, `cyber-lsp` `initialize`
   응답(`codeActionProvider`), `examples/hello.cy`, 비트 연산 새 우선순위(`flags && 1 << 3`이 8)를 확인했다.
+- 0.5.8은 2026-12-04에 `e000d5b2`(버전 올림 + `docs/releases/0.5.8.md`)로 찍었다. master push → Latest Build run 47307904842는
+  arm64 cli job만 러너 미배정으로 취소(나머지 성공) → annotated 태그 push → 릴리스 run 47310534548은 arm64 미배정 재시도 둘째에
+  성공(`build-222-e000d5b`, 에셋 15개). 재시도는 `gh api -X POST .../runs/<id>/rerun-failed-jobs`로 했다(이 환경은 `gh run`을
+  쓰지 않는다). → `gh release edit 0.5.8 --notes-file --latest` → 받은 macOS arm64 번들로 `Cyber 0.5.8 build-222-e000d5b`,
+  `cyber-lsp` `initialize` 응답, `examples/hello.cy`, 새 별칭 변경 panic, 전역 초기화 복사를 확인했다.
 - Windows의 rename `AccessDenied`는 처음 본 것이다(0.5.6까지 같은 `build.zig`로 통과). 다시 나오면 재시도로 넘기고, 잦아지면 원인을
   본다.

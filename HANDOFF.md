@@ -39,7 +39,11 @@
   `[N]T.to_slice`, 임시 `^Dyn` 메서드 호출 누수는 고쳤다. Classes 다섯은 examples/에 들어갔다(2026-12-04,
   `711d6fe9`), 사용자 지시("우아하게, Pythonic하지 않게")로 다듬고 Fable 리뷰를 반영(`E.from_name`, 키워드 case,
   시간 타입 `Display`, `project_enum_from_name.md`). 리뷰가 낸 std 후보(`split_once`, `first()` · `get(i)`, enum 값의
-  `name()`, `strip_prefix`, `count(pred)`)는 정하지 않았다(같은 문서 끝). 다음 범주는 사용자에게 묻는다.
+  `name()`, `strip_prefix`, `count(pred)`)는 정하지 않았다(같은 문서 끝). karan Data Structures는 역색인 하나뿐이라 고전
+  자료구조 다섯(linked_list, binary_tree, trie, lru_cache, ring_buffer)을 더했다(사용자 결정 2026-12-04,
+  `project_print_view.md`, Fable 리뷰 반영). 다음 범주는 사용자에게 묻는다.
+- 빌림 검사 구멍(리뷰에서 확인, 예전부터 있던 것, `project_print_view.md`): 빌린 `Map`을 `^` · 전역 별칭으로 `text()` 도중
+  다시 대입하면 해제된 메모리 읽기, 한 호출의 `two(m, move m)` · `two(&m, move m)`이 통과. 호출 인자 사이 충돌 검사가 없다.
 - [x] 매뉴얼 보강: 지난 예제 서른셋의 규칙 · 패턴 · 이디엄을 `docs/docs.md`에 채움(2026-12-03, unreleased.md "매뉴얼 보강").
   새 예제는 위 규칙대로 그때그때. 하다 드러난 마찰은 아래 "결정 대기: 매뉴얼에서 드러난 마찰".
 - [ ] 매뉴얼에서 드러난 마찰(사용자 결정 2026-12-03, 모두 권장안): `!else none` · `else none`의 `?T` 추론(끝,

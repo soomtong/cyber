@@ -1397,6 +1397,19 @@ pub fn sema_ex_borrow(c: *cy.Chunk, child: sema.ExprResult, node: *ast.Node) !se
     return sema_ex_borrow2(c, child, borrow_ex_t, node);
 }
 
+/// An argument that is only read (`#[view] fn print(x %T)`, interpolation). A variable or a field that can not be
+/// copied is borrowed instead of moved, and an exclusive borrow `&&T` is read as a shared `&T`.
+pub fn semaViewArg(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+    if (res.type.kind() == .ex_borrow) {
+        const place = try cy.sema_expr.semaDeref(c, res, node);
+        return semaBorrow(c, place, node);
+    }
+    if (res.addressable and !res.owned and res.type.info.no_copy) {
+        return semaBorrow(c, res, node);
+    }
+    return res;
+}
+
 pub fn semaBorrow(c: *cy.Chunk, child: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     try sema_access.checkPartialMoveWhole(c, child, "borrow", node);
     // Assign expression to a temp to extend the lifetime.

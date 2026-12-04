@@ -180,6 +180,7 @@ fn dump_str(val &%T, indent int) -> str:
                 return to_print_string(val.*)
 
 --| Prints a value to the error stream.
+#[view]
 fn eprint(x %T):
     eprints(x)
     eprints_('\n')
@@ -200,6 +201,7 @@ fn eprints(x %T):
     panic('Out of bounds index: %{x}')
 
 --| Logs a value to the host. Thread-safe.
+#[view]
 fn log(x %T):
     log_(to_print_string(x))
     
@@ -207,6 +209,7 @@ fn log(x %T):
 -fn log_(s str)
 
 --| Prints a value to the output stream. Not thread-safe.
+#[view]
 fn print(x %T):
     prints(x)
     prints_('\n')
@@ -4507,6 +4510,7 @@ fn str :: is_utf8(span PtrSpan[byte]) -> bool
 fn str :: is_utf8(span [&]byte) -> bool:
     return str.is_utf8(as[PtrSpan[byte]] span)
 
+#[view]
 fn str :: @init(x %T) -> str:
     #if T == bool:
         return if (x) 'true' else 'false'
@@ -4560,6 +4564,9 @@ fn str :: @init(x %T) -> str:
         -- A reference, a borrow or a `Dyn` of a `Display` type gives the text of the value.
         #if str_through_display(T):
             return x.text()
+        #else str_through_span(T):
+            -- `str(a)` of an `Array[byte]` that `#[view]` borrowed.
+            return str(x.*[..])
         #else:
             meta.error('Can not convert `' + type.name(T) + '` to `str`. Interpolate it in a string for the text that `print` shows, or declare the type `with Display` and give it a `text()` method.')
 
@@ -4576,6 +4583,15 @@ fn str :: @init(x %T) -> str:
         #case .borrow_trait |info|:
             #if info.child == Display:
                 return true
+        #else:
+            pass
+    return false
+
+-- Whether `T` is a borrow of bytes, which `str(x)` gives the text of: `str(a)` of an `Array[byte]`.
+-fn str_through_span(%T type) -> bool:
+    #switch type.info(T):
+        #case .borrow |info|:
+            return type.implements(info.child, AsSpan[byte])
         #else:
             pass
     return false

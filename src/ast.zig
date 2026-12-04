@@ -172,6 +172,8 @@ pub const AttributeType = enum(u8) {
     reserve,
     /// Bytecode inlining with a larger size limit. See `bc_gen.has_inline_attr`.
     inline_,
+    /// A value that can not be copied is borrowed for an inferred parameter (`#[view] fn print(x %T)`), not moved.
+    view,
 };
 
 const OptionType = extern struct {

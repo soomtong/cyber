@@ -199,3 +199,17 @@ karan Classes 범주: `examples/shapes.cy`(trait `Shape`과 `[]^Dyn[Shape]`, 면
   아닌 행렬 · 크기가 다른 벡터가 panic 대신 안내, `map`으로 float 변환, 다중 대입 swap, family_tree의 `Sex.pick` ·
   `lineal`과 부모 중복 거절, vending_machine의 동전 오류를 따로 둔 error set · 대소문자 무시 명령, shapes의 `nan` · `inf`
   거절과 enum에서 만든 도형 목록. alarm · sieve · parallel_jobs도 `Duration`을 그대로 보간한다.
+
+## Data Structures 예제 다섯, 출력의 빌림
+
+- `print` · `eprint` · `log` · `str(x)`와 문자열 보간이 복사할 수 없는 변수 · 필드(`Map`, 맵을 가진 struct)를 옮기지 않고
+  빌린다. 전에는 `print(m)` 뒤의 `m`이 'was moved'. 같은 동작의 사용자 함수는 `#[view]`. 결정
+  `docs/decisions/project_print_view.md`.
+- `for`가 `next`의 커서 매개변수가 `&&S`이면 배타 빌림으로 넘긴다: 연결 리스트가 `?^Node` 커서로 순회한다. 매뉴얼의
+  `for` 설명을 실제 프로토콜(`iterator()`의 커서, `next(cursor)`)로 고쳤다.
+- 제네릭 `?%T` 매개변수가 옵션이 아닌 값을 받는다(`count(first)` with `fn count(n ?^Node[%T])`, 전에는 'Expected template
+  `Option`. Found `Ref`.'). 오버로드된 함수의 `?%T`는 그대로 옵션만 받아 오버로드 선택은 바뀌지 않는다.
+- 예제(karan 밖, 사용자 결정 2026-12-04): `examples/linked_list.cy`(뒤집기, 두 커서로 가운데, 병합 정렬, 반복 제거),
+  `examples/binary_tree.cy`(이진 탐색 트리, 스택 커서 순회, 범위, 삭제, 옆으로 그리기), `examples/trie.cy`(룬 트라이 자동 완성),
+  `examples/lru_cache.cy`(맵 + 인덱스로 이은 이중 연결 슬롯), `examples/ring_buffer.cy`(`tail`과 이동 평균, `push`가 밀려난
+  값을 돌려줌). 매뉴얼에 인덱스로 잇는 이중 연결과 커서 순회를 더했다.

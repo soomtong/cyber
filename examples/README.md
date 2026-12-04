@@ -55,3 +55,8 @@ Notable examples will be listed here:
 - [matrix.cy](matrix.cy) - Adds, multiplies and transposes matrices and finds the determinant, the inverse and the solution of a linear system by Gauss-Jordan elimination, generic over `float` and an exact fraction type, with `m[r, c]` indexing.
 - [family_tree.cy](family_tree.cy) - Builds a family tree from lines of people and parents and names how two people are related, from `grandmother` to `first cousin once removed`, by their nearest common ancestors.
 - [library.cy](library.cy) - Keeps the loans of a small library from a dated log of borrows, returns and renewals, with due dates, a limit of books per member and fines for late returns.
+- [linked_list.cy](linked_list.cy) - Builds a singly linked list of `?^Node[T]` links, reverses it, finds its middle with two cursors, sorts it by merge sort and drops repeats, all by relinking nodes.
+- [binary_tree.cy](binary_tree.cy) - Counts words in a binary search tree, lists them in order with a stack cursor, finds a range of keys, removes nodes and draws the tree on its side.
+- [trie.cy](trie.cy) - Completes words from a prefix with a trie of runes, ranking the completions by how many words go through each branch.
+- [lru_cache.cy](lru_cache.cy) - Caches the last pages requested in a least recently used cache: a `Map` to the slot of each key and a doubly linked chain of slots by index.
+- [ring_buffer.cy](ring_buffer.cy) - Keeps the last lines of its input in a ring buffer, as `tail` does, with the running average of the numbers they end in.

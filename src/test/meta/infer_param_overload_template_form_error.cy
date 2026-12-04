@@ -8,7 +8,7 @@ fn opt(x str, f fn(str) -> float) -> str:
 print(opt(1, |x| 1.5))
 
 --cytest: error
---CompileError: Expected template `Option`. Found `Float`.
+--CompileError: Expected type `fn(int) -> ?float`. Found `fn(int) -> float`.
 --
 --@MainPath():8:14:
 --print(opt(1, |x| 1.5))

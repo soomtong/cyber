@@ -175,6 +175,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/assign_capture_local_error.cy");
     run.case("functions/assign_error.cy");
     run.case("functions/call_at_ct.cy");
+    run.case("functions/infer_option_value.cy");
     run.case("functions/consteval_attr_error.cy");
     run.case("functions/unknown_hook_error.cy");
     run.case("functions/intrinsic_call_error.cy");
@@ -958,6 +959,7 @@ fn test_core(run: *Runner) void {
     run.case("core/raw_string_new_line_error.cy");
     run.case("core/Result.cy");
     run.case("core/print_result_error.cy");
+    run.case("core/print_borrows_nocopy.cy");
     run.case("core/interpolate_result_error.cy");
     run.case("core/method_suggest_camel_error.cy");
     run.case("core/method_suggest_alias_error.cy");
@@ -1121,6 +1123,7 @@ fn test_vars(run: *Runner) void {
 
 fn test_control_flow(run: *Runner) void {
     run.case("control_flow/for_iter.cy");
+    run.case("control_flow/for_iter_cursor.cy");
     run.case("control_flow/for_iter_unsupported_error.cy");
     run.case("control_flow/for_iter_borrow_unsupported_error.cy");
     run.case("control_flow/for_iter_borrowed_iterable.cy");
@@ -1461,6 +1464,11 @@ test "Compile." {
     try compileCase("../examples/matrix.cy");
     try compileCase("../examples/family_tree.cy");
     try compileCase("../examples/library.cy");
+    try compileCase("../examples/linked_list.cy");
+    try compileCase("../examples/binary_tree.cy");
+    try compileCase("../examples/trie.cy");
+    try compileCase("../examples/lru_cache.cy");
+    try compileCase("../examples/ring_buffer.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

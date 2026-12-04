@@ -1849,6 +1849,15 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
 /// have the result type of the parameter, a literal that can not be made for the parameter, and an argument
 /// whose type does not have the form that the infer parameters are bound from (`inferCtArgs`).
 /// An error inside the argument is reported, and so is an error of the declaration.
+/// `#[view] fn print(x %T)`: an argument that can not be copied is borrowed, not moved.
+fn hasViewAttr(template: *cy.sym.FuncTemplate) bool {
+    if (template.decl.type() != .funcDecl) return false;
+    for (template.decl.cast(.funcDecl).attrs.slice()) |attr| {
+        if (attr.type == .view) return true;
+    }
+    return false;
+}
+
 fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template: *cy.sym.FuncTemplate,
     template_ctx: *sema_resolve.ResolveContext, param_idx: usize, overloaded: bool, comptime sema_func: bool) !Argument {
 
@@ -1904,6 +1913,9 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
             return err;
         };
         res = opt_res orelse try resolveRtArg(c, arg, arg.node, null, overloaded, true);
+        if (hasViewAttr(template)) {
+            res = try sema_borrow.semaViewArg(c, res, arg.node);
+        }
     } else {
         res = try resolveRtArg(c, arg, arg.node, target, overloaded, true);
     }
@@ -2453,6 +2465,12 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
         .option_type => {
             const option_type = template_n.cast(.option_type);
             const arg_t = try expectTypeArg(c, arg, soft, node);
+            if (!soft and !arg_t.isInstanceOf(c.sema.option_tmpl) and arg_t.id() != bt.Infer) {
+                // A value for `?%T` binds `T` from its own type and is wrapped as for `?int`: `f(node)` with
+                // `fn f(n ?^Node[%T])`. An overloaded function still takes only an option here, so the
+                // overload that is picked does not change.
+                return inferCtArgs(c, arg, template, template_ctx, option_type.child, alias, soft, node);
+            }
             const variant = try expectTypeFromTemplate(c, arg_t, c.sema.option_tmpl, soft, node);
             try inferCtArgs(c, variant.getParamAt(0), template, template_ctx, option_type.child, alias, soft, node);
         },

@@ -25,6 +25,7 @@ const attributes = std.StaticStringMap(cy.ast.AttributeType).initComptime(.{
     .{ "unsafe", .unsafe },
     .{ "consteval", .consteval },
     .{ "inline", .inline_ },
+    .{ "view", .view },
 });
 
 const special_strings = std.StaticStringMap(cy.ast.SpecialStringKind).initComptime(.{

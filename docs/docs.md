@@ -3439,7 +3439,26 @@ parse error that says so. A `Range` value has the same `step_by` (`r := 0..10`, 
 a `RangeStep` iterator. `#for` takes `step_by` too.
 
 ### `for` each.
-The `for` clause can iterate over any type that implements the `Iterable` trait. An Iterable contains an `iterator()` method which returns a value that implements the `Iterator` trait. The for loop continually invokes the iterator's `next()` method until `none` is returned.
+The `for` clause can iterate over a value whose type has two methods. `iterator()` returns a cursor, where the loop starts. `next(cursor)` returns the next value and moves the cursor, or returns `none` at the end. A `Slice` or a `Map` has an `int` cursor, the index of the next element, and `next` takes it as `&int`. Only the loop sees the cursor, so `next` can take it as `&&S` and replace a managed value in it. A linked list moves a node reference along:
+```cy
+type Node:
+    value int
+    next  ?^Node
+
+type List:
+    head ?^Node
+
+fn (&List) iterator() -> ?^Node:
+    return self.head
+
+fn (&List) next(cur &&?^Node) -> ?int:
+    n := cur.* ?else return none
+    cur.* = n.next
+    return n.value
+
+for list |v|:
+    print(v)
+```
 
 A `Slice` can be iterated. The element value returned from an iterator's `next()` can be captured in the `|_|` clause:
 ```cy
@@ -4037,6 +4056,16 @@ fn set(m Map[%K, %V], key K, val V):
     m[key] = val
 ```
 
+A value for an option parameter `?%T` binds `T` from its own type and is wrapped, as it is for a `?int` parameter. A recursive function over a linked structure then takes a node and the field that may be `none` alike:
+```cy
+fn count(n ?^Node[%T]) -> int:
+    node := n ?else return 0
+    return 1 + count(node.next)
+
+print(count(first))        -- `first` is a `^Node[str]`.
+```
+An overloaded function takes only an option for `?%T`, so `shape({1, 2})` still picks `fn shape(x []%T)` over `fn shape(x ?%T)`.
+
 The arguments of a call are matched from left to right. A parameter type can use the template parameters that the arguments before it bound and declare new ones at the same time:
 ```cy
 type Pair[T Any, U Any]:
@@ -4394,6 +4423,15 @@ print(a.len())
 --> error: `a` was moved at 3:19. Borrow it with `&a` or clone it to use it here.
 ```
 In this case, the `Array` value is moved into the `compute_sum` function, so the `Array` is deinitialized by the callee function and not the callsite. A copyable value is still copied unless `move` is written.
+
+Printing only reads a value, so `print`, `eprint`, `log`, `str(x)` and interpolation borrow one that can not be copied instead of moving it:
+```cy
+m := Map[str, int]{a=1}
+print(m)              --> {'a': 1}
+print('%{m} %{m}')    --> {'a': 1} {'a': 1}
+m['b'] = 2            -- `m` is still here.
+```
+A function of the same kind declares it with `#[view]`: an argument for an inferred parameter (`x %T`) that is a variable or a field that can not be copied is passed as a borrow, so `T` is `&Map[str, int]`. A temporary (`print(load())`) is still moved in.
 
 A variable is moved in the block that declares it, or in a branch inside that block: a branch of an `if` statement or expression, of an `if` unwrap statement or a case of a `switch` statement or expression. A `begin:` block moves it like the block around it. After the statement the variable is dead. The branches that do not move it, and the implicit `else` when there is none, deinitialize it at their end, so `@deinit` can run before the end of the block:
 ```cy
@@ -4869,7 +4907,7 @@ For example, passing a reference to a function call doesn't need a retain since 
 Currently, `mimalloc` is used as the default heap allocator for objects, but it can be swapped with libc `malloc` or a custom allocator.
 
 ### Back references.
-There is no weak reference type, and none is planned: a reference cycle is a bug, not a structure to support. A back reference from a child to its parent can not be a `^T` without forming a cycle. Keep an index or a key of the parent instead, or pass the parent to the function that needs it.
+There is no weak reference type, and none is planned: a reference cycle is a bug, not a structure to support. A back reference from a child to its parent can not be a `^T` without forming a cycle. Keep an index or a key of the parent instead, or pass the parent to the function that needs it. A doubly linked list keeps its nodes in a slice and links them by index, `prev ?int` and `next ?int`, so no two nodes keep each other alive (`examples/lru_cache.cy`).
 
 ### Cycle detection.
 When shared references form a reference cycle, it's considered a runtime error.
@@ -6290,6 +6328,7 @@ fn add(a int, b int) -> int:
 | `#[unsafe]` | function | The function is exempt from checks on borrow containers. Reserved for the builtin modules. |
 | `#[consteval]` | function | The function is only evaluated at compile-time. Reserved for the builtin modules. |
 | `#[reserve]` | function | Reserves the name for a declaration that the compiler provides. Reserved for the builtin modules. |
+| `#[view]` | function | A variable or field that can not be copied is borrowed, not moved, when it is the argument of an inferred parameter (`x %T`). See [Moving](#moving). |
 | `#[cond=expr]` | function, global, `use` | The declaration exists only when the compile-time condition is `true`. |
 | `#[call]` | | Reserved. |
 

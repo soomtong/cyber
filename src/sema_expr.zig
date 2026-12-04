@@ -445,6 +445,8 @@ pub fn semaStringTemplate(c: *cy.Chunk, template: *ast.StringTemplate) !sema.Exp
             return c.reportErrorFmt("Can not print `{}`. Unwrap it with `!` first, or handle the error with `!else` or `try`.", &.{v(type_name)}, expr.child);
         }
 
+        // `'%{m}'` reads a `Map` through a borrow, as `print(m)` does: the value stays where it is.
+        res = try sema_borrow.semaViewArg(c, res, expr.child);
         const to_print_string_func = try sema.getToPrintStringFunc(c, res.type, expr.child);
         const expr_arg = Argument.initPreResolved(expr.child, res);
         const expr_str = try c.semaCallFunc2(to_print_string_func, &.{expr_arg}, &.{}, expr.child);

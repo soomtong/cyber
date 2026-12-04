@@ -549,9 +549,16 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     }
                     const next_sym = try c.accessResolvedSymOrFail(iterable_init.type, next_name, iterable_n);
                     func_sym = try sema_call.requireFuncSym(c, next_sym, iterable_n);
+                    // Only the loop sees the iterator, so `next` can take it as `&&S` and replace a managed cursor
+                    // in it (`fn (&List[]) next(cur &&?^Node[T])`).
+                    var cursor = iterator_borrow;
+                    const next_params = func_sym.first.sig.params();
+                    if (next_params.len == 2 and next_params[1].get_type().kind() == .ex_borrow) {
+                        cursor = try sema_borrow.sema_ex_borrow(c, iterator, node);
+                    }
                     const args = [2]sema_func.Argument{
                         sema_func.Argument.initReceiver(iterable_n, iterable),
-                        sema_func.Argument.initPreResolved(iterable_n, iterator_borrow),
+                        sema_func.Argument.initPreResolved(iterable_n, cursor),
                     };
                     var next = try c.semaCallFuncSymRec2(func_sym, &args, iterable_n);
                     if (next.type.kind() == .result and next.type.cast(.result).child_t.kind() == .option) {

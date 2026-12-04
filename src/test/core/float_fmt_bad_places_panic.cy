@@ -4,7 +4,7 @@ _ = 1.5.fmt({places=-1})
 --panic: Invalid places: -1, expected 0 to 100
 --
 --[trace]
---core:1088:16 Float.fmt:
+--core:1091:16 Float.fmt:
 --        return f64_fmt_config(self, config)
 --               ^
 --@MainPath():1:5 main:

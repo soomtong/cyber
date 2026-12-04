@@ -766,6 +766,8 @@ pub fn takeGlobal(c: *cy.Chunk, place: sema.ExprResult, node: *ast.Node) !?sema.
     const init_rec = if (init_seq == null) try c.accessResolvedSym(var_t, "@init_record", node) else null;
     const init_sym = init_seq orelse init_rec orelse return null;
     if (init_sym.type != .func) return null;
+    // The value leaves the global for the call: a call or a loop up the stack can not borrow it.
+    try cy.sema_alias.checkWrite(c, place.ir, node);
     const ptr_t = try sema.getPtrType(c, var_t);
     // A place in the memory of another value (`G[k]` of a global map) moves when the value grows or shrinks: an
     // argument or the call can do that (`G[k].append(f())`, where `f` inserts into `G`). The keys are evaluated

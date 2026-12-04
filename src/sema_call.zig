@@ -791,7 +791,8 @@ pub fn semaCancelPad(c: *cy.Chunk, key: usize, node: *ast.Node) anyerror!void {
 
 pub fn semaCallFuncResult(c: *cy.Chunk, res: sema_func.FuncResult, node: *ast.Node) !sema.ExprResult {
     // try referenceSym(c, @ptrCast(matcher.sym), node);
-    return sema_call_ir(c, res.func, res.data.rt.args[0..res.data.rt.nargs], node);
+    const out = try sema_call_ir(c, res.func, res.data.rt.args[0..res.data.rt.nargs], node);
+    return cy.sema_alias.endCallMarks(c, out, node);
 }
 
 pub fn semaCallValue(c: *cy.Chunk, callee: sema.ExprResult, callee_n: *ast.Node, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
@@ -827,7 +828,7 @@ pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, arg
         .args = ir_args.ptr,
     });
     try semaCancelPad(c, @intFromPtr(loc), node);
-    return sema.ExprResult.initOwned(loc);
+    return cy.sema_alias.endCallMarks(c, sema.ExprResult.initOwned(loc), node);
 }
 
 pub fn semaCallUnion(c: *cy.Chunk, func: sema.ExprResult, func_n: *ast.Node, sig: *sema.FuncSig, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
@@ -846,7 +847,7 @@ pub fn semaCallUnion(c: *cy.Chunk, func: sema.ExprResult, func_n: *ast.Node, sig
         .args = ir_args.ptr,
     });
     try semaCancelPad(c, @intFromPtr(loc), node);
-    return sema.ExprResult.initOwned(loc);
+    return cy.sema_alias.endCallMarks(c, sema.ExprResult.initOwned(loc), node);
 }
 
 pub fn semaCallFunc(c: *cy.Chunk, func: *cy.Func, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {

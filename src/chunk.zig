@@ -187,6 +187,11 @@ pub const Chunk = struct {
     move_undo: std.ArrayList(cy.sema_move.MoveUndo) = .empty,
     /// The IR slots that `sema_move.seqPushPlaceKeys` rewrote in a receiver, which the next candidate analyzes again.
     slot_undo: std.ArrayList(cy.sema_move.SlotUndo) = .empty,
+    /// The function that the next `sema_func.matchFuncSig` matches the arguments of, for the runtime exclusivity
+    /// check (`sema_alias.markCallArgs`). Null for a function value.
+    match_callee: ?*cy.Func = null,
+    /// The hidden locals of the marks of the call that is being analyzed (`sema_alias.endCallMarks`).
+    call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
     /// The declarations of the hidden locals that hold a borrow that a call on a taken global returns
     /// (`G.get_or_put(k, v)`, `sema_move.restoreGlobal`). Such a borrow points into the memory of the global.
     global_take_res: std.ArrayList(*cy.ir.Stmt) = .empty,
@@ -486,6 +491,7 @@ pub const Chunk = struct {
         self.move_undo.deinit(self.alloc);
         self.call_arg_borrows.deinit(self.alloc);
         self.slot_undo.deinit(self.alloc);
+        self.call_marks.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.move_undo_branch_moves.deinit(self.alloc);
         self.scope_start_borrows.deinit(self.alloc);

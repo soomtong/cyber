@@ -1116,6 +1116,9 @@ pub const Sema = struct {
     eq_fn: *cy.Func = undefined,
     deinit_obj_tmpl: *cy.sym.FuncTemplate = undefined,
     destruct_box_fn: ?*cy.Func = null,
+    /// `@borrow_mark` and `@borrow_check` of the runtime exclusivity check (`sema_alias.zig`).
+    borrow_mark_fn: *cy.Func = undefined,
+    borrow_check_fn: *cy.Func = undefined,
     panic_fn: *cy.Func = undefined,
     panic_unwrap_error_fn: *cy.Func = undefined,
     /// `@range_step`, which checks the step of `for (a..b).step_by(k)`.

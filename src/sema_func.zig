@@ -295,6 +295,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     }
 
     const func_instance = try genFunc(c, template, &template_ctx, node);
+    try cy.sema_alias.markCallArgs(c, func_instance, func_instance.sig.params(), args[0..arg_idx], borrows.nodes[0..arg_idx], &.{});
     const scope_idx = func_instance.sig.scope_param_idx;
     // The result of a `scope` return lives as long as the argument of the `scope` parameter, like that of a
     // function that is not generic (`keep(mk())` with `fn keep(scope xs [&]%T) -> scope [&]T`).
@@ -454,6 +455,7 @@ pub fn matchFuncRt(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument,
         else => {
             const args = try c.ir.allocArray(*ir.Expr, pre_args.len + end_args.len);
             const nargs = args.len;
+            c.match_callee = func;
             const res = (try matchFuncSig(c, func.sig, pre_args, end_args, args, false, false, &match_err)) orelse {
                 return reportCallFuncMismatch2(c, pre_args, end_args, func, match_err, node);
             };
@@ -595,6 +597,8 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
 
     const capture_param_scope = sig.scope_param_idx != cy.NullU8;
     var ret_parent_scope_local: ?u32 = null;
+    const callee = c.match_callee;
+    c.match_callee = null;
 
     var borrows: ArgBorrows = .{};
     defer borrows.release(c);
@@ -666,6 +670,11 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
     try borrows.check(c, arg_idx);
     // The place of the receiver is found after the arguments (`sema_move.seqPushPlaceKeys`).
     if (place_rec) try sema_move.seqFlush(c);
+    {
+        var skip: [256]bool = @splat(false);
+        for (pre_args, 0..) |a, i| skip[i] = a.type == .skip;
+        try cy.sema_alias.markCallArgs(c, callee, params, args[0..arg_idx], borrows.nodes[0..arg_idx], skip[0..arg_idx]);
+    }
     if (pre_args.len > 0 and pre_args[0].type == .receiver and arg_idx > 1) {
         try sema_move.checkGlobalTakeResArgs(c, args[0], args[1..arg_idx], borrows.nodes[0..arg_idx]);
     }
@@ -883,7 +892,7 @@ pub fn matchFuncSym2(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const 
             try sema_call.semaCancelPad(c, @intFromPtr(expr), node);
             var expr_res = sema.ExprResult.initOwned(expr);
             expr_res.data.value.parent_local = res.data.rt.ret_parent_scope_local;
-            return expr_res;
+            return cy.sema_alias.endCallMarks(c, expr_res, node);
         }
     }
 }
@@ -985,6 +994,7 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
         } else if (best_func.type == .generic) {
             _ = try matchGenericFuncRt(c, best_func, pre_args, end_args, loc, false, &match_err, node);
         } else {
+            c.match_callee = best_func;
             _ = try matchFuncSig(c, best_func.sig, pre_args, end_args, loc, false, false, &match_err);
         }
     }
@@ -1340,6 +1350,7 @@ fn matchOverloadedFunc(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument,
             .ret_parent_scope_local = res.ret_parent_scope_local,
         };
     } else {
+        c.match_callee = func;
         const res = (try matchFuncSig(c, func.sig, pre_args, end_args, args, true, exact, match_err)) orelse {
             return null;
         };

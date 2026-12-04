@@ -4930,6 +4930,44 @@ Currently, `mimalloc` is used as the default heap allocator for objects, but it 
 ### Back references.
 There is no weak reference type, and none is planned: a reference cycle is a bug, not a structure to support. A back reference from a child to its parent can not be a `^T` without forming a cycle. Keep an index or a key of the parent instead, or pass the parent to the function that needs it. A doubly linked list keeps its nodes in a slice and links them by index, `prev ?int` and `next ?int`, so no two nodes keep each other alive (`examples/lru_cache.cy`).
 
+### Changing a borrowed place through another name.
+The borrow checker counts locals. A place in a global or behind a `^T` has other names too: the global itself, or another
+reference to the same object. While a call or a `for` loop borrows such a place, changing it through another name would
+free what the borrow points to, so the runtime checks it and panics, like Swift's exclusivity enforcement:
+```cy
+type H:
+    xs []str
+
+global g ^H = ^H{xs={'a', 'b'}}
+
+fn reset():
+    g.xs = {}
+
+h := g
+for h.xs |x|:
+    reset()     -- panic: Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, ...
+    print(x)
+```
+- A borrow argument (`&`, `&&`, a method receiver, the view that `print` takes) of such a place is recorded while the call
+  runs, and the place of a `for` loop until the loop ends. A reference lent as a borrow records its whole target: `h.walk()`
+  with a `&H` receiver, `for l |x|` over `l ^[]str`. A borrow of a list or map element records the list or the map
+  (`h.m` for `h.m[k]`): it moves its elements when it grows.
+- Assigning a value that owns memory to an overlapping place panics: `g = v`, `h.xs = v`, `h.m[k] = v`, `g.append(v)`.
+  The message is 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the
+  borrow would point to freed memory. Change it after that call or loop ends.'
+- An exclusive borrow (`grow(&&h.xs)`, `h.*.clear()`) can not overlap a recorded borrow, and a shared borrow can not overlap
+  an exclusive one: 'Cannot borrow `h.xs` exclusively while a call or a loop up the stack borrows `g.xs`, ...'.
+- The unit is memory, not the object: another field of the same object can change (`p.b = v` in a loop over `p.a`).
+- A call's record ends when the call returns, so `g.xs = plus(&g.xs)` works. A `return`, a `break` or an error ends it too.
+- Code that goes through locals only is not checked. A builtin method that runs no code of the program (`h.xs.len()`) is
+  not recorded.
+- A borrow kept in a local (`r := &h.xs`) is recorded for its statement only. A call that returns a borrow
+  (a `scope` function) keeps its record until the statement ends, so `if first(&g.xs).* == 1: g.xs = {}` panics: read
+  the value into a local first (`v := first(&g.xs).*`).
+
+To change the value anyway, read what the loop needs into a local first (`xs := h.xs` copies it), or change it after the
+loop ends.
+
 ### Cycle detection.
 When shared references form a reference cycle, it's considered a runtime error.
 Cycle detection is dispatched at the end of a thread.

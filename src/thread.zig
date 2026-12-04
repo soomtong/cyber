@@ -422,6 +422,16 @@ pub const ThreadC = extern struct {
     }
 };
 
+/// A place that a call or a loop borrows (`Thread.borrow_marks`).
+pub const BorrowMark = struct {
+    id: i64,
+    addr: usize,
+    size: usize,
+    ex: bool,
+    /// The source text of the place, a string literal of the program.
+    what: []const u8,
+};
+
 pub const Thread = struct {
     alloc: std.mem.Allocator,
     c: ThreadC,
@@ -446,6 +456,10 @@ pub const Thread = struct {
     /// The state of the thread's generator for the functions of the `random` module, seeded on first use
     /// (`std/random.zig`). Each thread has its own, so spawned threads do not share one.
     rng: ?[4]u64 = null,
+    /// The places that calls and loops up the stack borrow, reached through a global or a reference
+    /// (`builtins/core.zig` `borrow_push`). An assignment to a place that overlaps one panics.
+    borrow_marks: std.ArrayList(BorrowMark) = .empty,
+    next_borrow_mark: i64 = 1,
 
     /// Leaves nothing allocated when it fails.
     pub fn init(self: *Thread, id: usize, alloc: std.mem.Allocator, vm: *cy.VM) !void {
@@ -507,8 +521,10 @@ pub const Thread = struct {
             // The next program seeds from the system again.
             self.rng = null;
             self.compact_trace.clearRetainingCapacity();
+            self.borrow_marks.clearRetainingCapacity();
         } else {
             self.compact_trace.deinit(self.alloc);
+            self.borrow_marks.deinit(self.alloc);
         }
 
         if (cy.Trace) {

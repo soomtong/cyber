@@ -92,6 +92,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         try sema_borrow.checkWriteAccess(c, rec, node);
         const res = try sema_local.declareHiddenLocal(c, "_res", target_t, val, right);
         const res_local = try sema_expr.semaLocal(c, res.id, right);
+        try cy.sema_alias.checkWrite(c, try c.ir.newExpr(.deref, target_t, node, .{ .expr = ptr.ir }), node);
 
         const deref_loc = try c.ir.newExpr(.deref, target_t, node, .{
             .expr = ptr.ir,
@@ -264,6 +265,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec:
         // Store new value.
         const res = try sema_local.declareHiddenLocal(c, "_res", field_s.type, right_res, right);
         const res_local = try sema_expr.semaLocal(c, res.id, right);
+        try cy.sema_alias.checkWrite(c, loc, node);
 
         // Move existing to temp local.
         const field = sema.ExprResult.init(loc, field_s.type);
@@ -315,6 +317,7 @@ fn semaAssignToGlobal(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, ri
     if (var_t.isManaged()) {
         const res = try sema_local.declareHiddenLocal(c, "_res", var_t, right, right_n);
         const res_local = try sema_expr.semaLocal(c, res.id, right_n);
+        try cy.sema_alias.checkWrite(c, left.ir, node);
 
         const temp = try sema_local.declareHiddenLocal(c, "_temp", var_t, left, left_n);
         try sema_local.semaDestructLocal(c, &c.varStack.items[temp.id], left_n);
@@ -693,6 +696,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 try sema_borrow.checkWriteAccess(c, ptr, node);
                 const res = try sema_local.declareHiddenLocal(c, "_res", child_t, right_res, right);
                 const res_local = try sema_expr.semaLocal(c, res.id, right);
+                try cy.sema_alias.checkWrite(c, try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir }), left_n);
 
                 const deref_loc = try c.ir.newExpr(.deref, child_t, node, .{
                     .expr = ptr.ir,

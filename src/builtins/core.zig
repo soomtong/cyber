@@ -110,6 +110,9 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@retain",        zErrFunc(retain)},
     .{"@refCount",      zErrFunc(refCount)},
     .{"@isUniqueRef",   zErrFunc(isUniqueRef)},
+    .{"@borrow_push",   zErrFunc(borrow_push)},
+    .{"@borrow_pop",    zErrFunc(borrow_pop)},
+    .{"@borrow_check",  zErrFunc(borrow_check)},
     .{"@unsafeCast",    zErrBuiltinFunc(unsafeCast, null)},
     .{"@scope_ptr_to_borrow", zErrBuiltinFunc(scope_ptr_to_borrow, scope_ptr_to_borrow_eval)},
     .{"@scope_ptr_to_ex_borrow", zErrBuiltinFunc(scope_ptr_to_ex_borrow, scope_ptr_to_ex_borrow_eval)},
@@ -1328,6 +1331,76 @@ pub fn isUniqueRef(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(bool);
     const obj = t.param(*cy.HeapObject);
     ret.* = obj.rc() == 1;
+    return C.RetOk;
+}
+
+/// The text of a place for a borrow mark: a string literal lives as long as the program.
+fn borrowWhat(t: *cy.Thread, str: *const cy.heap.Str) []const u8 {
+    defer t.heap.destructStr(str);
+    if (str.buf != null) return "";
+    return str.slice();
+}
+
+fn borrowOverlap(m: cy.thread.BorrowMark, addr: usize, size: usize) bool {
+    return addr < m.addr + m.size and m.addr < addr + size;
+}
+
+/// Records that a call or a loop borrows the place at `addr`, reached through a global or a reference. An exclusive
+/// borrow can not overlap another borrow, and a shared one can not overlap an exclusive one.
+pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(i64);
+    const addr: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
+    const size: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
+    const ex = t.param(bool);
+    const str = t.param(cy.heap.Str);
+    const what = borrowWhat(t, &str);
+    for (t.borrow_marks.items) |m| {
+        if (!borrowOverlap(m, addr, size)) continue;
+        if (!ex and !m.ex) continue;
+        const same = std.mem.eql(u8, what, m.what);
+        if (ex) {
+            if (same) return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows it. Read what that one needs into a local first.", &.{v(what)});
+            return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows `{}`, which shares its memory. Read what that one needs into a local first.", &.{v(what), v(m.what)});
+        }
+        if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a call up the stack borrows it exclusively.", &.{v(what)});
+        return t.ret_panic_fmt("Cannot borrow `{}` while a call up the stack borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
+    }
+    const id = t.next_borrow_mark;
+    t.next_borrow_mark += 1;
+    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .what = what });
+    ret.* = id;
+    return C.RetOk;
+}
+
+pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const id = t.param(i64);
+    var i = t.borrow_marks.items.len;
+    // The newest mark is usually the last.
+    while (i > 0) {
+        i -= 1;
+        if (t.borrow_marks.items[i].id == id) {
+            _ = t.borrow_marks.orderedRemove(i);
+            break;
+        }
+    }
+    return C.RetOk;
+}
+
+/// Panics when the place at `addr`, which an assignment changes, overlaps a borrowed place.
+pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const addr: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
+    const size: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
+    const str = t.param(cy.heap.Str);
+    const what = borrowWhat(t, &str);
+    for (t.borrow_marks.items) |m| {
+        if (!borrowOverlap(m, addr, size)) continue;
+        if (std.mem.eql(u8, what, m.what)) {
+            return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows it: the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what)});
+        }
+        return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows `{}`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what), v(m.what)});
+    }
     return C.RetOk;
 }
 

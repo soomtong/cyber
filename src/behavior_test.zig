@@ -491,6 +491,15 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_param_field_outlive_error.cy");
     run.case("memory/closure_borrow_field_outlive_error.cy");
     run.case("memory/reborrow_temp.cy");
+    run.case("memory/alias_borrow_ends.cy");
+    run.case("memory/alias_loop_write_panic.cy");
+    run.case("memory/alias_call_global_write_panic.cy");
+    run.case("memory/alias_call_map_insert_panic.cy");
+    run.case("memory/alias_print_view_panic.cy");
+    run.case("memory/alias_ex_borrow_panic.cy");
+    run.case("memory/alias_ex_receiver_loop_panic.cy");
+    run.case("memory/alias_receiver_panic.cy");
+    run.case("memory/alias_loop_ref_panic.cy");
     run.case("memory/reborrow_bind_error.cy");
     run.case("memory/reborrow_ex_bind_error.cy");
     run.case("memory/reborrow_scope_result_bind_error.cy");

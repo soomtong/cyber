@@ -16,6 +16,7 @@ pub const sema = @import("sema.zig");
 pub const sema_stmt = @import("sema_stmt.zig");
 pub const sema_local = @import("sema_local.zig");
 pub const sema_borrow = @import("sema_borrow.zig");
+pub const sema_alias = @import("sema_alias.zig");
 pub const sema_call = @import("sema_call.zig");
 pub const sema_expr = @import("sema_expr.zig");
 pub const sema_hint = @import("sema_hint.zig");

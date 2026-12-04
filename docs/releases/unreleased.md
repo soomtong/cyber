@@ -225,3 +225,18 @@ karan Classes 범주: `examples/shapes.cy`(trait `Shape`과 `[]^Dyn[Shape]`, 면
   해제된 값으로 `name()`을 부름).
 - `for`의 `&&` 커서를 `next`의 모든 overload에서 찾는다(`next()`가 먼저 선언돼도). `#[view]` 함수가 `-> T`로 빌림을 돌려주면
   `scope x %T` · `-> scope T`를 안내한다.
+
+## 전역 · `^` 뒤 자리의 실행 시간 배타성 검사
+
+- 고침(리뷰의 남은 구멍): 전역이나 `^T` 뒤의 자리를 호출이나 `for`가 빌린 동안 다른 이름(전역, 같은 객체를 가리키는 다른
+  `^`)으로 바꾸면 panic한다. 전에는 빌림이 해제된 메모리를 가리켰다(`for h.xs`의 몸에서 `g.xs = {}`, `f(&g)` 안의 `g = {}`,
+  `print(h.m)` 중 원소의 `text()`가 `g.m[k] = v`). 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`,
+  which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.'
+- 같은 자리를 `&&`로 빌리면(`for g.xs`의 몸에서 `grow(&&h.xs)`, `&&` 메서드 안에서 `for g.xs`) 'Cannot borrow `h.xs`
+  exclusively while a call or a loop up the stack borrows `g.xs`, ...'.
+- `^T`를 빌림으로 넘기면(`h.walk()`의 `&H` 수신자, `for l |x|`의 `l ^[]str`) 대상 전체가 적힌다. 그래서 `&` 메서드 안에서
+  전역 별칭으로 같은 객체의 관리형 필드를 바꾸면 panic한다.
+- 단위는 메모리 범위다: 같은 객체의 다른 필드(`for p.a` 중 `p.b = v`)는 된다. 호출의 빌림은 호출이 끝나면 풀린다
+  (`g.xs = plus(&g.xs)`). 빌림을 돌려주는 호출은 문장 끝까지 적혀 `if first(&g.xs).* == 1: g.xs = {}`는 panic한다.
+  지역만 쓰는 코드는 검사하지 않는다. 결정 `docs/decisions/project_alias_exclusivity.md`.
+

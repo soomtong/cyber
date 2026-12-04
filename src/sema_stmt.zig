@@ -433,7 +433,17 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     }
                     iterable_expr = try sema_borrow.semaBorrow(c, iterable_expr, node);
                 }
+                // A place reached through a global or a reference can be changed by another name in the loop.
+                if (iterable_expr.ir.code == .address_of) {
+                    try cy.sema_alias.markLoop(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
+                }
                 const iterable_v = try sema_local.declareHiddenLocal(c, "_iterable", iterable_expr.type, iterable_expr, iterable_n);
+                if (iterable_init.type.isRefPointer()) {
+                    // The target of a reference (`for l |x|` of `l ^[]str`) can be changed by another name in the loop.
+                    const ref = try sema_expr.semaLocal(c, iterable_v.id, iterable_n);
+                    const target = try c.ir.newExpr(.deref, iterable_init.type.cast(.pointer).child_t, iterable_n, .{ .expr = ref.ir });
+                    try cy.sema_alias.markLoop(c, target, iterable_n);
+                }
                 // The loop borrows the iterable until it ends.
                 try sema_borrow.bindBorrowLocal(c, iterable_v.id, iterable_expr);
                 // The iterator can keep a pointer into the value, so the value can not be replaced in the loop.

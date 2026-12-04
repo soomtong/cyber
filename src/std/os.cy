@@ -270,6 +270,56 @@ fn create_dir(path str) -> Error!void:
         if lc.mkdir(cpath.ptr, lc.DefaultDirMode) != 0:
             return last_error()
 
+--| Creates the directory at `path` and the missing directories above it. A directory that is already there is
+--| no error, and a file there is `error.AlreadyExists`.
+fn create_dir_all(path str) -> Error!void:
+    try:
+        create_dir(path)!
+        return
+    else |err|:
+        if err != error.NotFound:
+            -- Windows can answer `PermissionDenied` for a drive root that is there.
+            if is_dir(path):
+                return
+            return err
+        parent := parent_dir(path) ?else return err
+        create_dir_all(parent)!
+    -- Another process can make it in between.
+    try:
+        create_dir(path)!
+    else |err|:
+        if err != error.AlreadyExists or !is_dir(path):
+            return err
+
+-- Whether `path` is a directory or a link to one.
+-fn is_dir(path str) -> bool:
+    info := file_info(path) !else return false
+    return info.kind == .directory
+
+-- The path without its last part, or `none` when there is no part above it (`a`, `/a`, `C:\a`).
+-fn parent_dir(path str) -> ?str:
+    end := path.len()
+    while end > 0 and is_sep(path[end - 1]):
+        end -= 1
+    while end > 0 and !is_sep(path[end - 1]):
+        end -= 1
+    while end > 0 and is_sep(path[end - 1]):
+        end -= 1
+    if end == 0:
+        return none
+    parent := path[..end]
+    #if meta.system() == .windows:
+        -- A drive (`C:`) is there, or not, as a whole.
+        if parent.len() == 2 and parent[1] == ':':
+            return none
+    return parent
+
+-fn is_sep(b byte) -> bool:
+    #if meta.system() == .windows:
+        return b == '/' or b == '\\'
+    #else:
+        return b == '/'
+
 fn create_file(path str) -> Error!File:
     return create_file(path, true)
 
@@ -1053,6 +1103,110 @@ fn remove_dir(path str) -> Error!void:
         cpath := str.initz(path)
         if lc.rmdir(cpath.ptr) != 0:
             return last_error()
+
+--| Removes the directory at `path` and everything in it. It does not follow links: a link inside is removed,
+--| not what it points to, and a link at `path` is removed itself, also with a trailing `/`. A file at `path` is
+--| `error.NotADirectory`, and a root (`/`, `C:\`) or a path that ends with `.` or `..` `error.InvalidArgument`
+--| (a Windows share `\\server\share` is not taken for a root). An entry that another process removes in
+--| between is no error, and on another error the rest stays.
+fn remove_dir_all(path str) -> Error!void:
+    -- `lnk/` would name the directory behind a link: the trailing separators go, so that the link is removed.
+    p := trim_seps(path)
+    if p.len() == 0:
+        return error.NotFound
+    -- A root (`/`, `C:\`), or a drive (`C:`), whose entries a joined path would name from the root. `.` and `..`
+    -- can not be removed (`rmdir` refuses them), so they are refused before what is in them is removed.
+    if is_root(p) or p == '.' or p == '..' or ends_with_dot_part(p):
+        return error.InvalidArgument
+    switch link_kind(p)!:
+        case .directory:
+            remove_tree(p)!
+        case .sym_link:
+            remove_link(p)!
+        else:
+            return error.NotADirectory
+
+-- The path without trailing separators. A root keeps its separator (`/`, `C:\`).
+-fn trim_seps(path str) -> str:
+    end := path.len()
+    while end > 0 and is_sep(path[end - 1]):
+        end -= 1
+    if end == 0:
+        return if (path.len() == 0) path else path[..1]
+    #if meta.system() == .windows:
+        if end == 2 and path[1] == ':' and path.len() > 2:
+            return path[..3]
+    return path[..end]
+
+-fn ends_with_dot_part(p str) -> bool:
+    for {'.', '..'} |dots|:
+        if p.ends_with(dots) and p.len() > dots.len() and is_sep(p[p.len() - dots.len() - 1]):
+            return true
+    return false
+
+-fn is_root(p str) -> bool:
+    if p.len() == 1 and is_sep(p[0]):
+        return true
+    #if meta.system() == .windows:
+        if p.len() >= 2 and p[1] == ':' and (p.len() == 2 or (p.len() == 3 and is_sep(p[2]))):
+            return true
+    return false
+
+-fn remove_tree(path str) -> Error!void:
+    entries := read_dir(path) !else |err|:
+        if err == error.NotFound:
+            return
+        return err
+    for entries |e|:
+        child := path + path_sep + e.name
+        kind := e.kind
+        if kind == .unknown:
+            kind = link_kind(child) !else |err|:
+                if err == error.NotFound:
+                    continue
+                return err
+        try:
+            switch kind:
+                case .directory: remove_tree(child)!
+                case .sym_link:  remove_link(child)!
+                else:            remove_file(child)!
+        else |err|:
+            if err != error.NotFound:
+                return err
+    try:
+        remove_dir(path)!
+    else |err|:
+        if err != error.NotFound:
+            return err
+
+-- Removes a link without following it. On Windows a link to a directory is removed as a directory.
+-fn remove_link(path str) -> Error!void:
+    #if meta.system() == .windows:
+        path16 := windows.utf8ToUtf16Le(path)!
+        attrs := kernel32.GetFileAttributesW(path16.ptr)
+        if attrs != kernel32.DWORD(4294967295) and (attrs && win32.FILE_ATTRIBUTE_DIRECTORY) != 0:
+            return remove_dir(path)
+    return remove_file(path)
+
+-- The kind of the file at `path`, without following a link there.
+-fn link_kind(path str) -> Error!FileKind:
+    #if meta.system() == .windows:
+        path16 := windows.utf8ToUtf16Le(path)!
+        attrs := kernel32.GetFileAttributesW(path16.ptr)
+        if attrs == kernel32.DWORD(4294967295):
+            return windows.fromWin32Error()
+        return windows.fileKindFromAttributes(attrs)
+    #else meta.system() == .linux:
+        cpath := str.initz(path)
+        return linux.file_info(cpath.ptr, lc.linux.AT_SYMLINK_NOFOLLOW)!.kind
+    #else meta.system() == .macos:
+        cpath := str.initz(path)
+        cstat := lc.Stat{}
+        if lc.lstat(cpath.ptr, &cstat) != 0:
+            return last_error()
+        return file_info(&cstat).kind
+    #else:
+        panic('remove_dir_all not supported on this platform')
 
 --| Removes the file at `path`.
 fn remove_file(path str) -> Error!void:

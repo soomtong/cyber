@@ -54,9 +54,27 @@ CSV 정렬, 로그)이 드러낸 빈 곳.
    `O_APPEND`의 원자성은 `write` 호출 하나 단위라 문서도 그만큼만 약속한다(`write_all`은 긴 줄을 여러 번에 쓸 수 있다, 리뷰).
    Windows는 디렉터리를 파일로 열면 `PermissionDenied`라 `IsADirectory` 단언은 Windows 밖에서만.
 
+6. `os.create_dir_all(path)`: Rust `create_dir_all`처럼 위에서부터가 아니라 `path`를 먼저 만들어 보고 `NotFound`일 때만
+   부모로 올라간다. 이미 있는 디렉터리(링크가 가리키는 디렉터리 포함)는 성공, 파일은 `error.AlreadyExists`. 부모를 만드는 사이
+   다른 프로세스가 만든 것도 성공. 부모는 `/`(Windows는 `\`도)로 자르고 드라이브(`C:`)에서 멈춘다(`path` 모듈은 `/`만 본다).
+7. `os.remove_dir_all(path)`: 링크를 따라가지 않는다(Rust와 같다). 경로가 링크면 링크만 지우고, 파일이면
+   `error.NotADirectory`(Go `RemoveAll`은 무엇이든 지우지만 Rust를 따랐다). `read_dir`로 다 읽은 뒤 지운다(읽는 도중 지우면
+   항목을 건너뛰는 시스템이 있다). `kind`가 `.unknown`이면 `lstat`(Linux `statx` + `AT_SYMLINK_NOFOLLOW`, Windows 속성)로
+   본다. 도중에 다른 프로세스가 지운 항목(`NotFound`)은 넘어가고, 다른 오류에서는 멈춘다. Windows의 디렉터리 링크 ·
+   junction은 `RemoveDirectoryW`로 지운다.
+   - 리뷰(Fable)가 찾아 고친 것: `lnk/`처럼 끝에 구분자가 붙은 링크는 `lstat`이 링크 너머의 디렉터리를 보아 대상 트리를
+     지웠다(macOS 재현). 이제 끝 구분자를 떼고 판정한다. 루트(`/`, `C:\`)와 드라이브(`C:`, 그 드라이브의 현재 디렉터리인데
+     자식 경로가 `C:\name`이 된다)는 `error.InvalidArgument`로 거부한다(Rust · Go는 루트도 지운다, 안전 쪽을 골랐다).
+     `.` · `..`으로 끝나는 경로도 거부한다: 안을 다 지운 뒤 마지막 `rmdir`이 거절해 반쯤 지운 채 실패했다. UNC 공유 루트
+     (`\\server\share`)는 루트로 보지 않는다(재확인 리뷰가 남긴 비일관성).
+     `create_dir_all`은 `NotFound` 밖의 오류에서도 디렉터리가 있으면 성공(Windows 드라이브 루트의 `ACCESS_DENIED`).
+   - 한계: Rust처럼 `openat` · `unlinkat`으로 경로 바꿔치기 경쟁을 막지 않는다. 경로로 하나씩 지운다. Windows에서 읽기 전용
+     파일(`.git/objects` 등)은 `PermissionDenied`로 멈추고(속성을 풀지 않는다), 링크가 아닌 reparse point(OneDrive
+     placeholder 등)도 `.sym_link`로 보아 지우지 못한다(밖을 지우지는 않는다). Windows는 실행으로 확인하지 못했다.
+
 남은 결정(사용자 답, 구현 순서대로 채운다):
 
-- `os.create_dir_all`, `os.remove_dir_all`, `os.temp_dir` · `os.make_temp_dir`, `os.set_file_mtime`.
+- `os.temp_dir` · `os.make_temp_dir`, `os.set_file_mtime`.
 
 ## 확인
 

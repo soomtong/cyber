@@ -6715,6 +6715,19 @@ while iter.next(&dir)! |e|:
     print(e.name)
 ```
 
+`os.create_dir(path)` makes one directory, and its parent must be there. `os.create_dir_all(path)` makes the missing directories above it too, and a directory that is already there is no error. `os.remove_dir(path)` removes an empty directory, and `os.remove_dir_all(path)` removes a directory with everything in it. It does not follow links: a link inside is removed, not what it points to, and a link at `path` is removed itself, also when `path` ends with `/`. A root (`/`, `C:\`) and a path that ends with `.` or `..` are the error `error.InvalidArgument`, and nothing is removed:
+```cy
+use os
+
+os.create_dir_all('out/2026/12')!
+os.write_file('out/2026/12/report.txt', 'done')!
+os.create_dir_all('out/2026/12')!     -- already there: no error
+
+os.remove_dir_all('out')!
+print(os.file_exists('out'))          --> false
+print(os.remove_dir_all('out').unwrap_error())  --> error.NotFound
+```
+
 `os.append_file(path, text)` adds text at the end of a file and creates the file if it is missing, and `os.append_file_bytes` adds bytes. A file opened with `os.open_file(path, .append)` puts each write at the end, also when another process writes to the same file at the same time (`O_APPEND`). One write call goes out whole on a local file system, so a log line written with one `write` does not mix with the lines of another process (`write_all` can take several calls for a long line). A file opened with `.append` or `.write` can not be read. `.write` writes from the start of a file that must exist, over what is there, and `os.create_file(path)` empties the file first:
 ```cy
 use os

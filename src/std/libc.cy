@@ -263,6 +263,12 @@ fn rmdir(pathname Ptr[byte]) -> c_int
 fn setenv(name Ptr[byte], value Ptr[byte], overwrite c_int) -> c_int
 
 #[cond=meta.system() != .macos or meta.cpu() != 'x86_64', extern]
+fn lstat(pathname Ptr[byte], statbuf Ptr[Stat]) -> c_int
+
+#[cond=meta.system() == .macos and meta.cpu() == 'x86_64', extern='lstat$INODE64']
+fn lstat(pathname Ptr[byte], statbuf Ptr[Stat]) -> c_int
+
+#[cond=meta.system() != .macos or meta.cpu() != 'x86_64', extern]
 fn stat(pathname Ptr[byte], statbuf Ptr[Stat]) -> c_int
 
 #[cond=meta.system() == .macos and meta.cpu() == 'x86_64', extern='stat$INODE64']

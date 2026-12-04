@@ -77,6 +77,7 @@ const STATX_CTIME c.c_uint = 0x0080
 
 const AT_FDCWD lc.fd_t = -100
 const AT_EMPTY_PATH lc.fd_t = 0x1000
+const AT_SYMLINK_NOFOLLOW lc.fd_t = 0x100
 
 const IFMT   = r16(0o170000)
 const IFIFO  = r16(0o010000)

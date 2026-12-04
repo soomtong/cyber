@@ -10,8 +10,12 @@ fn file_info(fd lc.fd_t) -> os.Error!os.FileInfo:
     return from_statx(*stat)
 
 fn file_info(path Ptr[byte]) -> os.Error!os.FileInfo:
+    return file_info(path, 0)
+
+-- With `AT_SYMLINK_NOFOLLOW` in `flags`, the info of a link itself.
+fn file_info(path Ptr[byte], flags lc.fd_t) -> os.Error!os.FileInfo:
     stat := linux_lc.statx_t{}
-    if linux_lc.statx(linux_lc.AT_FDCWD, path, 0, linux_lc.STATX_TYPE || linux_lc.STATX_MODE || linux_lc.STATX_ATIME || linux_lc.STATX_MTIME || linux_lc.STATX_CTIME, *stat) != 0:
+    if linux_lc.statx(linux_lc.AT_FDCWD, path, flags, linux_lc.STATX_TYPE || linux_lc.STATX_MODE || linux_lc.STATX_ATIME || linux_lc.STATX_MTIME || linux_lc.STATX_CTIME, *stat) != 0:
         return os.last_error()
     return from_statx(*stat)
 

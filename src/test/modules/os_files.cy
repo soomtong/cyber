@@ -8,19 +8,9 @@ const Root = 'src/test/assets/os_files_tmp'
 fn at(name str) -> str:
     return Root + '/' + name
 
--- Removes what an earlier run that stopped early left, one level of directories deep.
 fn clean() -> !void:
-    if !os.file_exists(Root):
-        return
-    for os.read_dir(Root)! |e|:
-        p := at(e.name)
-        if os.file_info(p)!.kind == .directory:
-            for os.read_dir(p)! |inner|:
-                os.remove_file(p + '/' + inner.name)!
-            os.remove_dir(p)!
-        else:
-            os.remove_file(p)!
-    os.remove_dir(Root)!
+    if os.file_exists(Root):
+        os.remove_dir_all(Root)!
 
 clean()!
 os.create_dir(Root)!
@@ -113,5 +103,51 @@ if meta.system() != .windows:
     t.eq(error.IsADirectory, os.append_file(Root, '').unwrap_error())
 
 clean()!
+os.create_dir(Root)!
+
+-- create_dir_all() makes the missing directories, and is done when the directory is there.
+os.create_dir_all(at('x/y/z'))!
+t.eq(os.FileKind.directory, os.file_info(at('x/y/z'))!.kind)
+os.create_dir_all(at('x/y/z'))!
+os.create_dir_all(at('x/y/z2/'))!
+t.eq(os.FileKind.directory, os.file_info(at('x/y/z2'))!.kind)
+os.write_file(at('x/f.txt'), 'f')!
+t.eq(error.AlreadyExists, os.create_dir_all(at('x/f.txt')).unwrap_error())
+-- Windows tells a file on the path as `NotFound`, so the parent is tried and is there as a file.
+if meta.system() != .windows:
+    t.eq(error.NotADirectory, os.create_dir_all(at('x/f.txt/sub')).unwrap_error())
+
+-- remove_dir_all() removes the tree, and does not follow links.
+os.write_file(at('x/y/z/deep.txt'), 'deep')!
+os.create_dir_all(at('keep'))!
+os.write_file(at('keep/k.txt'), 'k')!
+if meta.system() != .windows:
+    t.eq(0, os.exec({'ln', '-s', '../../keep', at('x/y/link')}).code)
+    t.eq(0, os.exec({'ln', '-s', 'keep', at('keep_link')}).code)
+t.eq(error.NotADirectory, os.remove_dir_all(at('x/f.txt')).unwrap_error())
+os.remove_dir_all(at('x'))!
+t.eq(false, os.file_exists(at('x')))
+t.eq('k', os.read_file(at('keep/k.txt'))!)
+if meta.system() != .windows:
+    -- A link at the path is removed itself.
+    os.remove_dir_all(at('keep_link'))!
+    t.eq(false, os.file_exists(at('keep_link')))
+    t.eq('k', os.read_file(at('keep/k.txt'))!)
+    -- Also with a trailing `/`, which would name the directory behind the link. Before, it removed `keep`.
+    t.eq(0, os.exec({'ln', '-s', 'keep', at('keep_link')}).code)
+    os.remove_dir_all(at('keep_link/'))!
+    t.eq(false, os.file_exists(at('keep_link')))
+    t.eq('k', os.read_file(at('keep/k.txt'))!)
+-- A root is not removed.
+t.eq(error.InvalidArgument, os.remove_dir_all('/').unwrap_error())
+t.eq(error.InvalidArgument, os.remove_dir_all('//').unwrap_error())
+t.eq(error.NotFound, os.remove_dir_all('').unwrap_error())
+t.eq(error.InvalidArgument, os.remove_dir_all('.').unwrap_error())
+t.eq(error.InvalidArgument, os.remove_dir_all(at('keep/..')).unwrap_error())
+t.eq(error.InvalidArgument, os.remove_dir_all(at('keep/./')).unwrap_error())
+t.eq('k', os.read_file(at('keep/k.txt'))!)
+t.eq(error.NotFound, os.remove_dir_all(at('x')).unwrap_error())
+os.remove_dir_all(Root)!
+t.eq(false, os.file_exists(Root))
 
 --cytest: pass

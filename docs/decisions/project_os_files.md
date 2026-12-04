@@ -118,8 +118,13 @@ Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않�
 - `Set[T]`이 없어 `Map[str, bool]`.
 - 권한 바꾸기(`chmod`), 링크 읽기 · 만들기(`read_link`, `symlink`)가 없어 권한 · 링크를 옮기지 못한다. `lstat` 꼴의 공개
   함수(`link_info`)도 없다(`os.cy` 안에는 private `link_kind`). 그래서 `copy_tree`는 대상 쪽 링크를 알아보지 못하고
-  `copy_file`이 링크 너머에 쓸 수 있다(리뷰).
+  `copy_file`이 링크 너머에 쓸 수 있다(리뷰). `dup_finder`도 d_type이 없는 파일시스템(`.unknown`)에서 파일을 가리키는
+  링크를 파일로 센다.
 - 사람이 읽는 바이트 크기(`1.5 KiB`) 포매터가 없다.
 - `'%{e.kind}'`가 `FileKind.sym_link`처럼 타입 이름을 붙인다(enum 값의 `name()`은 Classes 리뷰 후보와 같다).
-- `os.parse_args`가 `--`를 모르고, 모르는 `-x`는 조용히 `rest`로 간다. `rest[0]`이 스크립트 경로다.
+- `os.parse_args`가 `--`를 모르고, 모르는 `-x`는 조용히 `rest`로 간다. `rest[0]`이 스크립트 경로다. `dup_finder -min=3`처럼
+  위치 인자 없이 옵션만 주면 예제가 옵션을 무시하고 데모로 간다(옵션이 주어졌는지 묻기 어렵다).
 - `main`이 돌려준 오류의 trace가 `!` 자리가 아니라 `fn main`을 가리키고 파일 경로도 없다.
+- `Wyhash.update`가 Debug 빌드에서 약 9 MB/s(바이트 비교는 약 40 MB/s, `dup_finder` 리뷰). 큰 파일을 해시하는 예제에 느리다.
+  release에서 재 보고, 느리면 core의 `update`(48바이트 블록 루프)를 고칠 후보.
+- `FileInfo`에 `device`가 없었다: 고침(결정 12).

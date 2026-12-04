@@ -235,6 +235,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
 
     var arg_idx: u32 = 0;
     var borrows: ArgBorrows = .{};
+    defer borrows.release(c);
 
     // An argument is evaluated before a statement that a later argument adds (`sema_move.seqFlush`).
     const seq_start = c.seq_pending.items.len;
@@ -593,6 +594,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
     var ret_parent_scope_local: ?u32 = null;
 
     var borrows: ArgBorrows = .{};
+    defer borrows.release(c);
     const call_pending_start = c.borrow_pending.items.len;
     var scope_arg_idx: ?u32 = null;
 
@@ -695,6 +697,8 @@ const ArgBorrows = struct {
     // The other owners that each argument notes (`if c: &y else &a[0]`) in `Chunk.borrow_pending`.
     pending_start: [256]u32 = @splat(0),
     pending_end: [256]u32 = @splat(0),
+    /// Where the owners that the arguments hold start in `Chunk.call_arg_borrows`.
+    held_start: ?u32 = null,
 
     /// Records argument `idx`. `param_ex` is whether its parameter is `&&T`. The argument noted its other owners in
     /// `borrow_pending` from `pending_start`.
@@ -720,6 +724,29 @@ const ArgBorrows = struct {
         }
         self.nodes[idx] = node;
         self.results[idx] = arg_res;
+        try self.hold(c, idx);
+    }
+
+    /// A borrow argument is alive inside the call, so a later argument can not move what it borrows
+    /// (`two(&m, move m)`, `two(&h.m, move h.m)`, `w.eat(move w)`). The owners stay in `Chunk.call_arg_borrows`
+    /// until `release`. An earlier move is already an error where the borrow reads the moved local.
+    fn hold(self: *ArgBorrows, c: *cy.Chunk, idx: u32) !void {
+        const t = self.results[idx].type;
+        if (t.kind() != .borrow and t.kind() != .ex_borrow and !t.info.borrow_only) return;
+        if (self.held_start == null) self.held_start = @intCast(c.call_arg_borrows.items.len);
+        const owner = self.owners[idx] orelse return;
+        var k: u32 = self.pending_start[idx];
+        var cur: ?sema.LocalId = owner;
+        while (cur) |o| : ({
+            cur = nextArgOwner(c, self.pending_end[idx], &k);
+        }) {
+            try c.call_arg_borrows.append(c.alloc, o);
+        }
+    }
+
+    fn release(self: *const ArgBorrows, c: *cy.Chunk) void {
+        const start = self.held_start orelse return;
+        c.call_arg_borrows.items.len = @min(c.call_arg_borrows.items.len, start);
     }
 
     /// A function can store a borrow that its `scope` parameter gives behind another borrow parameter

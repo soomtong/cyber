@@ -213,3 +213,7 @@ karan Classes 범주: `examples/shapes.cy`(trait `Shape`과 `[]^Dyn[Shape]`, 면
   `examples/binary_tree.cy`(이진 탐색 트리, 스택 커서 순회, 범위, 삭제, 옆으로 그리기), `examples/trie.cy`(룬 트라이 자동 완성),
   `examples/lru_cache.cy`(맵 + 인덱스로 이은 이중 연결 슬롯), `examples/ring_buffer.cy`(`tail`과 이동 평균, `push`가 밀려난
   값을 돌려줌). 매뉴얼에 인덱스로 잇는 이중 연결과 커서 순회를 더했다.
+- 고침(리뷰): 한 호출에서 빌린 값을 다른 인자가 옮기면 컴파일 오류(`keep(&m, move m)`, `#[view]`의 `two(m, move m)`,
+  `two(&h.m, move h.m)`, `w.eat(move w)`). 전에는 통과해 호출 안의 빌림이 옮겨진 값을 가리켰다. 'Cannot move `m` in a call that
+  also borrows it: the borrow is alive until the call returns. Clone it, or make the call without the borrow.' 지역 단위라 다른
+  필드를 옮겨도(`keep(&h.m, move h.k)`) 오류다.

@@ -18,8 +18,21 @@ Swift `print`는 값 의미지만 CoW라 옮기지 않는다.
 `#[view]`는 추론 매개변수에만 걸리고, 추론 매개변수가 없는 함수에 붙이면 조용히 무시된다.
 
 이미 있던 구멍(리뷰에서 확인, 이번 변경이 `&` 없이 닿게 했을 뿐): `print`가 빌린 `Map`을 `^` · 전역 별칭으로 `text()` 도중
-다시 대입하면 해제된 메모리를 읽는다(`&m`으로도 같다). 한 호출에서 빌림과 이동이 같이 오는 `two(m, move m)`도
-`two(&m, move m)`처럼 통과한다. 빌림 검사기가 호출 인자 사이의 충돌을 보지 않는 탓으로, 따로 고친다.
+다시 대입하면 해제된 메모리를 읽는다(`&m`으로도 같다). 아래 "4. 한 호출의 빌림과 이동"은 고쳤고, 별칭 쪽은
+"5. `^` · 전역 별칭"에 남았다.
+
+## 4. 한 호출의 빌림과 이동 (2026-12-04, 고침)
+
+`two(&m, move m)`, `two(m, move m)`(`#[view]`), `two(&h.m, move h.m)`, `w.eat(move w)`(`&` 수신자)가 통과해 호출 안에서
+빌림이 옮겨진 값을 가리켰다. 반대 순서 `two(move m, &m)`은 이미 'was moved'였다. 인자 사이 검사(`ArgBorrows.check`)는
+`&&` 인자의 충돌만 봤다.
+
+결정: 빌림 인자(`&T` · `&&T` · 빌림을 담은 값)를 맞춘 뒤부터 그 호출이 끝날 때까지 주인 지역을 `Chunk.call_arg_borrows`에
+둔다(`ArgBorrows.hold` · `release`). 이동(`sema_move`)은 거기 있는 지역의 관리형 값 · 필드를 옮기면 'Cannot move `m` in a call
+that also borrows it: the borrow is alive until the call returns. Clone it, or make the call without the borrow.' 필드 단위가
+아니라 지역 단위라 `two(&h.k, move h.m)`도 오류다(`r := &h.k` 뒤 `move h.m`이 이미 오류인 것과 같다). Rust는 필드가 다르면
+받는다. 복사되는 값(`two(&xs, xs)`의 `[]int`)은 옮기지 않으므로 그대로 된다. `active_borrows`를 쓰지 않은 것은 `&&` 인자
+충돌의 기존 문구('Cannot pass an exclusive borrow ...')를 지키려고.
 
 ## 2. `for`가 커서를 `&`로 넘겼다
 

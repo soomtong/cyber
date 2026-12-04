@@ -4433,6 +4433,16 @@ m['b'] = 2            -- `m` is still here.
 ```
 A function of the same kind declares it with `#[view]`: an argument for an inferred parameter (`x %T`) that is a variable or a field that can not be copied is passed as a borrow, so `T` is `&Map[str, int]`. A temporary (`print(load())`) is still moved in.
 
+A borrow that a call receives is alive until the call returns, so another argument of the same call can not move what it borrows, a field of it included:
+```cy
+fn keep(seen &Map[str, int], log Map[str, int]):
+    ...
+
+keep(&m, move m)      -- error
+keep(&h.m, move h.k)  -- error, `h` is borrowed.
+```
+'Cannot move `m` in a call that also borrows it: the borrow is alive until the call returns. Clone it, or make the call without the borrow.'
+
 A variable is moved in the block that declares it, or in a branch inside that block: a branch of an `if` statement or expression, of an `if` unwrap statement or a case of a `switch` statement or expression. A `begin:` block moves it like the block around it. After the statement the variable is dead. The branches that do not move it, and the implicit `else` when there is none, deinitialize it at their end, so `@deinit` can run before the end of the block:
 ```cy
 f := open_log()!

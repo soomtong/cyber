@@ -42,8 +42,9 @@
   `name()`, `strip_prefix`, `count(pred)`)는 정하지 않았다(같은 문서 끝). karan Data Structures는 역색인 하나뿐이라 고전
   자료구조 다섯(linked_list, binary_tree, trie, lru_cache, ring_buffer)을 더했다(사용자 결정 2026-12-04,
   `project_print_view.md`, Fable 리뷰 반영). 다음 범주는 사용자에게 묻는다.
-- 빌림 검사 구멍(리뷰에서 확인, 예전부터 있던 것, `project_print_view.md`): 빌린 `Map`을 `^` · 전역 별칭으로 `text()` 도중
-  다시 대입하면 해제된 메모리 읽기, 한 호출의 `two(m, move m)` · `two(&m, move m)`이 통과. 호출 인자 사이 충돌 검사가 없다.
+- 빌림 검사 구멍(리뷰에서 확인, 예전부터 있던 것, `project_print_view.md`): 한 호출의 빌림과 이동(`two(&m, move m)`)은 고쳤다
+  (2026-12-04, 4절). 남은 것: 전역이나 `^` 뒤의 자리를 빌려 넘기면(`f(&g)`, `print(h.m)`, `for h.xs`) 부른 쪽이 다른 이름으로
+  그 값을 바꿔 빌림이 해제된 메모리를 가리킨다(5절). 정적 규칙으로는 메서드 수신자 · `for`까지 닫지 못해 방향을 사용자에게 묻는다.
 - [x] 매뉴얼 보강: 지난 예제 서른셋의 규칙 · 패턴 · 이디엄을 `docs/docs.md`에 채움(2026-12-03, unreleased.md "매뉴얼 보강").
   새 예제는 위 규칙대로 그때그때. 하다 드러난 마찰은 아래 "결정 대기: 매뉴얼에서 드러난 마찰".
 - [ ] 매뉴얼에서 드러난 마찰(사용자 결정 2026-12-03, 모두 권장안): `!else none` · `else none`의 `?T` 추론(끝,

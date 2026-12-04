@@ -191,6 +191,9 @@ pub const Chunk = struct {
     /// (`G.get_or_put(k, v)`, `sema_move.restoreGlobal`). Such a borrow points into the memory of the global.
     global_take_res: std.ArrayList(*cy.ir.Stmt) = .empty,
     move_undo_depth: u32 = 0,
+    /// The locals that the borrow arguments of the calls being matched borrow (`sema_func.ArgBorrows.hold`). A
+    /// later argument of the same call can not move them (`two(&m, move m)`): the borrow is alive in the call.
+    call_arg_borrows: std.ArrayList(sema.LocalId) = .empty,
     /// The copies of `branch_moves` from when the candidates that are being matched began (`sema_move.beginUndo`).
     move_undo_branch_moves: std.ArrayList(u32) = .empty,
     /// The call that `sema_call.reuseSliceBuffer` turned into an in-place method, for the error of a mismatch
@@ -478,6 +481,7 @@ pub const Chunk = struct {
         self.try_exits.deinit(self.alloc);
         self.try_moves.deinit(self.alloc);
         self.move_undo.deinit(self.alloc);
+        self.call_arg_borrows.deinit(self.alloc);
         self.slot_undo.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.move_undo_branch_moves.deinit(self.alloc);

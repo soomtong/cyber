@@ -176,6 +176,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/assign_error.cy");
     run.case("functions/call_at_ct.cy");
     run.case("functions/infer_option_value.cy");
+    run.case("functions/call_borrow_move_error.cy");
+    run.case("functions/call_borrow_move_view_error.cy");
     run.case("functions/consteval_attr_error.cy");
     run.case("functions/unknown_hook_error.cy");
     run.case("functions/intrinsic_call_error.cy");

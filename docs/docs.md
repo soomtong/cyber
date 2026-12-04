@@ -238,6 +238,10 @@ global a int = 123
 global b int = a + 1
 ```
 
+A global initialized from another global holds a copy of its value, like an assignment: `global ys []int = xs` copies
+the list, and `global cur ^H = a` retains the object. A value that can not be copied (`Map`, a `NoCopy` type) is the
+compile error 'Cannot copy `Map[str, int]`, type member implements `NoCopy`.'
+
 Using a global that is initialized later, or the global itself, is a compile error:
 ```cy
 global b int = a + 1

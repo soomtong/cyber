@@ -540,6 +540,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/global_borrow_error.cy");
     run.case("memory/global_ex_borrow.cy");
     run.case("memory/global_ex_borrow_managed_error.cy");
+    run.case("memory/global_init_copy.cy");
+    run.case("memory/global_init_nocopy_error.cy");
     run.case("memory/ref_target_ex_borrow.cy");
     run.case("memory/ex_borrow_deref.cy");
     run.case("functions/value_receiver_borrow.cy");

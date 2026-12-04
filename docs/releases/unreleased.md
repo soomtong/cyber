@@ -240,3 +240,10 @@ karan Classes 범주: `examples/shapes.cy`(trait `Shape`과 `[]^Dyn[Shape]`, 면
   (`g.xs = plus(&g.xs)`). 빌림을 돌려주는 호출은 문장 끝까지 적혀 `if first(&g.xs).* == 1: g.xs = {}`는 panic한다.
   지역만 쓰는 코드는 검사하지 않는다. 결정 `docs/decisions/project_alias_exclusivity.md`.
 
+## 다른 전역으로 초기화한 전역
+
+- 고침(Fable 리뷰가 찾음, 예전부터 있던 것): 전역 초기화식이 다른 전역을 읽으면 복사하지 않고 같은 값을 공유했다.
+  `global cur ^H = a` 뒤 `cur = b`가 `a`의 객체를 해제하고, `global ys []int = xs`는 `xs = {}` 뒤 해제된 버퍼를, `Map`은
+  이중 해제로 abort했다. 이제 대입처럼 복사한다(`^T`는 retain). 복사할 수 없는 값은 컴파일 오류 'Cannot copy
+  `Map[str, int]`, type member implements `NoCopy`.'
+

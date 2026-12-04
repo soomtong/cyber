@@ -1004,7 +1004,8 @@ pub fn semaUserVarInit(c: *cy.Chunk, sym: *cy.sym.UserVar, ref_node: ?*ast.Node)
 
     // Wrap in block to keep the same local state when loading each static variable.
     _ = try sema_local.pushBlock(c, @ptrCast(node));
-    const res = try c.semaExprCstr(node.right.?, sym.type);
+    // The global owns its value: a read of another global (`global cur ^H = a`) is copied, as an assignment does.
+    const res = try cy.sema_move.semaOwn(c, try c.semaExprCstr(node.right.?, sym.type), node.right.?);
 
     try sema_expr.semaTraceNopFmt(c, "init {s}", .{sym.head.name()}, @ptrCast(node));
     _ = try c.ir.pushStmt(.set_global, @ptrCast(node), .{

@@ -206,6 +206,41 @@ t.eq('empty', walked[4].path)
 t.eq(os.FileKind.directory, walked[4].kind)
 t.eq('top.txt', walked[5].path)
 
+-- skip() after a directory leaves out its contents: walk `src/test/assets/walk` (a/b/deep.txt, a/mid.txt,
+-- top.txt) without what is under `a`.
+fn walk_skipping(path str, skip_dir str) -> os.Error![]str:
+    d := os.open_dir(path)!
+    w := d.walk()
+    var res []str = {}
+    while w.next()! |e|:
+        res += e.path
+        if e.path == skip_dir:
+            w.skip()
+    res.sort()
+    return res
+t.eq_slice([]str{'a', 'top.txt'}, walk_skipping('src/test/assets/walk', 'a')!)
+t.eq_slice([]str{'a', os_path('a/b'), os_path('a/mid.txt'), 'top.txt'}, walk_skipping('src/test/assets/walk', os_path('a/b'))!)
+
+-- skip() after a file leaves out the rest of its directory: no entry of that directory comes after it. A second
+-- skip() in a row, and one before the first entry, do nothing.
+fn parent_of(p str) -> str:
+    i := p.last_index(os_path('/')) ?else return ''
+    return p[0..i]
+dir = os.open_dir('src/test/assets/walk')!
+w0 := dir.walk()
+w0.skip()
+var skipped []str = {}
+var seen_paths []str = {}
+while w0.next()! |e|:
+    t.eq(false, skipped.contains(parent_of(e.path)))
+    seen_paths += e.path
+    if e.kind == .file and e.path != 'top.txt':
+        skipped += parent_of(e.path)
+        w0.skip()
+        w0.skip()
+t.assert(seen_paths.contains('a'))
+t.assert(seen_paths.contains('top.txt'))
+
 -- The walker has its own handle: closing the directory does not end the walk.
 dir = os.open_dir('src/test/assets/walk')!
 w := dir.walk()

@@ -1880,6 +1880,8 @@ type Walker:
     -stack Array[WalkFrame] = {}
     -- An error from opening the root, returned by the first `next`.
     -pending ?Error = none
+    -- Whether the last `next` gave an entry, which `skip` can skip below. Not after an error, `none` or a `skip`.
+    -can_skip bool = false
 
 -type WalkFrame:
     with NoCopy
@@ -1930,6 +1932,7 @@ type Walker:
 --| directory, and the next call goes on with the rest of its parent. An error from opening a subdirectory
 --| skips it: its entry is not returned, and the next call goes on after it.
 fn (&&Walker) next() -> Error!?WalkEntry:
+    self.can_skip = false
     if self.pending |err|:
         self.pending = none
         return err
@@ -1945,9 +1948,19 @@ fn (&&Walker) next() -> Error!?WalkEntry:
             if e.kind == .directory:
                 sub := self.top_open(e.name)!
                 self.stack << WalkFrame{dir=sub, iter=new_dir_iterator(), path=path}
+            self.can_skip = true
             return WalkEntry{path=path, name=e.name, kind=e.kind}
         self.stack.remove(self.stack.len() - 1)
     return none
+
+--| Skips what is left of the walk below the last entry: when `next` gave a directory, its contents, and otherwise
+--| the rest of the directory that holds the entry, as walkdir's `skip_current_dir` (Go: `fs.SkipDir`). The directory
+--| is closed now. It acts on the entry that the last `next` gave: after an error, after `none`, before the first
+--| entry and a second time in a row it does nothing.
+fn (&&Walker) skip():
+    if self.can_skip and self.stack.len() > 0:
+        self.stack.remove(self.stack.len() - 1)
+    self.can_skip = false
 
 --| An entry of `Walker.next`.
 type WalkEntry:

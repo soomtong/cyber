@@ -133,7 +133,7 @@ Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않�
 
 - (고침 2026-12-04: 문장인 `!else` 블록은 `try`로 바꿔 분석해 끝에 닿아도 된다, `sema_stmt.semaElseBlockStmt`) `void` 호출의 `x() !else |err|: ...` 블록이 끝에 닿으면 컴파일 오류('An `!else` block must not reach its end.'). 값을 낼 것이
   없는 호출인데도 `try:` / `else |err|:`로 바꿔야 한다. `os.cy`(`create_dir_all`, `remove_tree`)와 `copy_tree.cy`에서 세 번.
-- `Walker`에 하위 트리를 건너뛰는 `skip()`(walkdir `skip_current_dir`, Go `SkipDir`)이 없어 접두 검사로 우회.
+- (고침 2026-12-04, `Walker.skip`) `Walker`에 하위 트리를 건너뛰는 `skip()`(walkdir `skip_current_dir`, Go `SkipDir`)이 없어 접두 검사로 우회.
 - `Set[T]`이 없어 `Map[str, bool]`.
 - (고침 2026-12-04, 결정 13) 권한 바꾸기(`chmod`), 링크 읽기 · 만들기(`read_link`, `symlink`)가 없어 권한 · 링크를 옮기지 못한다. `lstat` 꼴의 공개
   함수(`link_info`)도 없다(`os.cy` 안에는 private `link_kind`). 그래서 `copy_tree`는 대상 쪽 링크를 알아보지 못하고

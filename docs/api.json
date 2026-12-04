@@ -1656,7 +1656,8 @@
       "aliases": {}},
     {"module": "os", "name": "Walker", "syntax": "Walker", "kind": "struct", "doc": "A depth-first walk over a directory tree, from `Dir.walk`. It keeps the directories on the current path open, and closes each one when the walk leaves it or when the walker is destroyed.",
       "methods": [
-        {"name": "next", "recv": "&&Walker", "sig": "next() -> Error!?WalkEntry", "doc": "Returns the next entry, or `none` when the walk is done. An error from reading a directory closes that directory, and the next call goes on with the rest of its parent. An error from opening a subdirectory skips it: its entry is not returned, and the next call goes on after it."}
+        {"name": "next", "recv": "&&Walker", "sig": "next() -> Error!?WalkEntry", "doc": "Returns the next entry, or `none` when the walk is done. An error from reading a directory closes that directory, and the next call goes on with the rest of its parent. An error from opening a subdirectory skips it: its entry is not returned, and the next call goes on after it."},
+        {"name": "skip", "recv": "&&Walker", "sig": "skip()", "doc": "Skips what is left of the walk below the last entry: when `next` gave a directory, its contents, and otherwise the rest of the directory that holds the entry, as walkdir's `skip_current_dir` (Go: `fs.SkipDir`). The directory is closed now. It acts on the entry that the last `next` gave: after an error, after `none`, before the first entry and a second time in a row it does nothing."}
       ],
       "funcs": [],
       "aliases": {}},

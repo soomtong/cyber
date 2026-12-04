@@ -72,3 +72,5 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   `PermissionDenied`). Windows `remove_file` · `remove_dir`(그래서 `remove_dir_all`도)이 읽기 전용 파일을 지운다(Go
   `os.Remove`처럼 속성을 풀고 다시 시도, 전에는 `PermissionDenied`). 이 판부터 Windows PC에서 `os_files` 테스트를 돌려
   확인했다.
+- 더해짐: `os.Walker.skip()`(마지막 항목 아래를 건너뜀: 디렉터리면 그 안, 파일이면 그 디렉터리의 나머지, walkdir
+  `skip_current_dir` · Go `fs.SkipDir`). `copy_tree`가 접두 검사 대신 쓴다.

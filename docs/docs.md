@@ -6701,6 +6701,16 @@ for paths |p|:
     text := os.read_file('docs/' + p) !else continue
     print('%{p}: %{text.lines().len()} lines')
 ```
+`walker.skip()` leaves out what is below the last entry: after a directory, everything in it, and after a file, the rest of its directory (walkdir's `skip_current_dir`, Go's `fs.SkipDir`). So a walk does not go into directories that it does not want:
+```cy
+w := os.open_dir('.')!.walk()
+while w.next()! |e|:
+    if e.kind == .directory and (e.name == '.git' or e.name == 'node_modules'):
+        w.skip()
+        continue
+    if e.kind == .file:
+        print(e.path)
+```
 Symbolic links are listed with the kind `.sym_link` and are not followed. The walker opens a handle of its own, closes each directory when it has read it, and closes the rest when it is destroyed, so a walk can stop early with `break`. An error from opening a directory below skips it: the next call goes on after it. So a walk that should not stop at a directory it can not read handles the error and goes on:
 ```cy
 while true:

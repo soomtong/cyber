@@ -135,9 +135,9 @@ fn extras(dst str, seen &Map[str, bool]) -> ![]os.WalkEntry:
     while walker.next()! |e|:
         if seen.contains(e.path):
             continue
-        if res.len() > 0 and under(e.path, res.last().path):
-            continue
         res += e
+        if e.kind == .directory:
+            walker.skip()
     return res
 
 fn demo() -> !void:

@@ -54,6 +54,19 @@ fn from_win32_error(code int) -> os.Error:
         case core.ERROR_NOT_ENOUGH_MEMORY, core.ERROR_OUTOFMEMORY => error.OutOfMemory
         case core.ERROR_INVALID_PARAMETER, core.ERROR_INVALID_HANDLE, core.ERROR_INVALID_NAME => error.InvalidArgument
         case core.ERROR_NOT_SUPPORTED, core.ERROR_CALL_NOT_IMPLEMENTED => error.Unsupported
+        case core.WSAEINTR => error.Interrupted
+        case core.WSAEACCES => error.PermissionDenied
+        case core.WSAEINVAL => error.InvalidArgument
+        case core.WSAEMFILE => error.TooManyOpenFiles
+        case core.WSAEWOULDBLOCK => error.WouldBlock
+        case core.WSAEADDRINUSE => error.AddressInUse
+        case core.WSAENETUNREACH, core.WSAEHOSTUNREACH, core.WSAEADDRNOTAVAIL, core.WSAENETDOWN => error.Unreachable
+        case core.WSAECONNABORTED, core.WSAECONNRESET, core.WSAENOTCONN => error.ConnectionReset
+        case core.WSAENOBUFS => error.OutOfMemory
+        case core.WSAESHUTDOWN => error.BrokenPipe
+        case core.WSAETIMEDOUT => error.TimedOut
+        case core.WSAECONNREFUSED => error.ConnectionRefused
+        case core.WSAHOST_NOT_FOUND, core.WSATRY_AGAIN, core.WSANO_RECOVERY, core.WSANO_DATA => error.HostNotFound
         else => error.Unknown
 
 -- Convert UTF-8 string to UTF-16LE for Windows APIs

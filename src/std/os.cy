@@ -65,6 +65,10 @@ type Error error:
     case TimedOut
     case BrokenPipe
     case ConnectionRefused
+    case ConnectionReset
+    case AddressInUse
+    case Unreachable
+    case HostNotFound
     case OutOfMemory
     case InvalidArgument
     case Unsupported
@@ -909,6 +913,10 @@ fn from_errno(code int) -> Error:
             if e == lc.macos.EAGAIN: return error.WouldBlock
             if e == lc.macos.ETIMEDOUT: return error.TimedOut
             if e == lc.macos.ECONNREFUSED: return error.ConnectionRefused
+            if e == lc.macos.ECONNRESET or e == lc.macos.ECONNABORTED or e == lc.macos.ENOTCONN: return error.ConnectionReset
+            if e == lc.macos.EADDRINUSE: return error.AddressInUse
+            -- `EADDRNOTAVAIL`: an address that is not of this computer (`listen`), or none to connect from.
+            if e == lc.macos.ENETUNREACH or e == lc.macos.EHOSTUNREACH or e == lc.macos.EADDRNOTAVAIL: return error.Unreachable
             if e == lc.macos.ENOSYS or e == lc.macos.ENOTSUP: return error.Unsupported
         #else meta.system() == .linux:
             if e == lc.linux.ENOTEMPTY: return error.DirectoryNotEmpty
@@ -916,6 +924,10 @@ fn from_errno(code int) -> Error:
             if e == lc.linux.EAGAIN: return error.WouldBlock
             if e == lc.linux.ETIMEDOUT: return error.TimedOut
             if e == lc.linux.ECONNREFUSED: return error.ConnectionRefused
+            if e == lc.linux.ECONNRESET or e == lc.linux.ECONNABORTED or e == lc.linux.ENOTCONN: return error.ConnectionReset
+            if e == lc.linux.EADDRINUSE: return error.AddressInUse
+            -- `EADDRNOTAVAIL`: an address that is not of this computer (`listen`), or none to connect from.
+            if e == lc.linux.ENETUNREACH or e == lc.linux.EHOSTUNREACH or e == lc.linux.EADDRNOTAVAIL: return error.Unreachable
             if e == lc.linux.ENOSYS or e == lc.linux.ENOTSUP: return error.Unsupported
         return error.Unknown
 

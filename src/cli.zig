@@ -63,6 +63,7 @@ const named_std_mods = [_]StdEntry{
     .{ "random", .{ .bind_fn = C.mod_bind_random } },
     .{ "libc", .{ .src = @embedFile("std/libc.cy") } },
     .{ "os", .{ .src = os_mod.Src, .bind_fn = &os_mod.bind } },
+    .{ "net", .{ .src = @embedFile("std/net.cy") } },
     .{ "cli", .{ .src = Src, .bind_fn = &bind } },
 };
 
@@ -81,6 +82,7 @@ const platform_std_mods: []const StdEntry = switch (builtin.target.os.tag) {
         .{ "os.windows.cy", .{ .src = @embedFile("std/os.windows.cy") } },
         .{ "windows/windows.cy", .{ .src = @embedFile("std/windows/windows.cy") } },
         .{ "windows/kernel32.cy", .{ .src = @embedFile("std/windows/kernel32.cy") } },
+        .{ "windows/ws2_32.cy", .{ .src = @embedFile("std/windows/ws2_32.cy") } },
     },
     else => &.{},
 };

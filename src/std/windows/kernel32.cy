@@ -197,6 +197,14 @@ type BY_HANDLE_FILE_INFORMATION cstruct:
 fn GetFileInformationByHandle(hFile HANDLE, lpFileInformation Ptr[BY_HANDLE_FILE_INFORMATION]) -> BOOL
 
 #[extern]
+fn GetCurrentProcessId() -> DWORD
+
+const HANDLE_FLAG_INHERIT = DWORD(1)
+
+#[extern]
+fn SetHandleInformation(handle HANDLE, mask DWORD, flags DWORD) -> BOOL
+
+#[extern]
 fn SetFileAttributesW(lpFileName LPCWSTR, dwFileAttributes DWORD) -> BOOL
 
 const FILE_READ_ATTRIBUTES = DWORD(0x80)

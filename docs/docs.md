@@ -5138,6 +5138,8 @@ A failed OS call in `os` returns one of a fixed set of error names, the same on 
 | `NotADirectory`, `IsADirectory`, `DirectoryNotEmpty` | `ENOTDIR`, `EISDIR`, `ENOTEMPTY` / `ERROR_DIRECTORY`, `ERROR_DIR_NOT_EMPTY` |
 | `NoSpace`, `ReadOnly`, `NameTooLong`, `TooManyOpenFiles`, `Busy`, `CrossesDevices` | `ENOSPC`, `EROFS`, `ENAMETOOLONG`, `EMFILE`, `EBUSY`, `EXDEV` and the Windows codes of the same causes |
 | `Interrupted`, `WouldBlock`, `TimedOut`, `BrokenPipe`, `ConnectionRefused` | `EINTR`, `EAGAIN`, `ETIMEDOUT`, `EPIPE`, `ECONNREFUSED` |
+| `ConnectionReset`, `AddressInUse`, `Unreachable` | `ECONNRESET`, `ECONNABORTED`, `ENOTCONN` / `EADDRINUSE` / `ENETUNREACH`, `EHOSTUNREACH`, `EADDRNOTAVAIL`, and the `WSAE...` codes of the same causes |
+| `HostNotFound` | a name without an address (`getaddrinfo`: `EAI_NONAME`, ... / `WSAHOST_NOT_FOUND`, ...) |
 | `OutOfMemory`, `InvalidArgument`, `Unsupported` | `ENOMEM`, `EINVAL`, `EBADF`, `ENOSYS`, ... |
 | `Unknown` | any other code |
 
@@ -5489,7 +5491,7 @@ The arguments of `spawn` and the return value of the entry function are sent. Th
 * Integers of any width: `int`, `i8`, `i16`, `i32`, `byte`, `r16`, `r32`, `r64`.
 * `bool`, `float`, `f32`, `symbol`, `error` and enums.
 * `str`. The string is copied to the receiving thread.
-* A struct that declares a `@send` method.
+* A struct that declares a `@send` method. A `NoCopy` one is moved into the call with `move` (`spawn serve(move server)`): the thread gets what `@send` returned, and the original is destroyed when it has been sent.
 * A struct without references is sent as its bytes.
 * `?T` and `!T` if `T` can be sent.
 
@@ -6464,6 +6466,7 @@ fn (&Box[]) dup() -> T:
   * [Reading input.](#reading-input)
   * [Running programs.](#running-programs)
   * [Files and directories.](#files-and-directories)
+  * [TCP connections.](#tcp-connections)
   * [JSON and TOON.](#json-and-toon)
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
@@ -6927,6 +6930,34 @@ h.update('ab'.span())
 h.update('c'.span())
 print(h.final() == Wyhash.hash(0, 'abc'.span()))   --> true
 ```
+
+### TCP connections.
+The `net` module connects to servers and listens for clients over TCP. `net.connect(host, port)` takes a name or an address, tries the addresses of a name one by one, and returns a `net.Conn`. `write` sends all of a `str` or bytes, `read(buf)` returns the number of bytes that arrived (0 once the other side has closed the connection), and `read_all()` reads until then. A whois server answers a line with text and closes:
+```cy
+use net
+use time
+
+conn := net.connect('whois.iana.org', 43, {timeout=time.seconds(5)})!
+conn.write('example.com\r\n')!
+print(str(conn.read_all()!))
+```
+
+`{timeout=...}` limits the time to connect, for all the addresses together, and `conn.set_timeout(d)` limits each `read` and `write` after that; `none` (the start) waits as long as it takes. The errors are those of `os.Error`: `HostNotFound`, `ConnectionRefused` when nothing listens on the port, `TimedOut`, `ConnectionReset` when the other side broke the connection, `Unreachable` (no route, or an address that is not of this computer for `listen`) and `AddressInUse`. When a name has several addresses, each gets an even share of the time, but at least 2 seconds when there is that much, as in Go, so an IPv6 address without a route leaves time for the IPv4 one. An empty name is `error.InvalidArgument`. `net.resolve(host)` returns the addresses of a name as text (`{'127.0.0.1', '::1'}`).
+
+`net.listen(host, port)` returns a `net.Listener`, and `accept()` waits for the next client. `'127.0.0.1'` takes connections from this computer alone, and port 0 picks a free port that `port()` tells. A connection and a listener are `NoCopy` and closed when they go out of scope. One can be moved to another thread (`spawn`), which gets its own handle to the socket, so a server can answer on a thread while the program goes on:
+```cy
+fn greet(server net.Listener) -> !void:
+    conn := server.accept()!
+    conn.write('hello\n')!
+
+server := net.listen('127.0.0.1', 0)!
+port := server.port()
+done := spawn greet(move server)
+conn := net.connect('127.0.0.1', port)!
+print(str(conn.read_all()!))     --> hello
+done.await()!
+```
+WebAssembly has no sockets.
 
 ### JSON and TOON.
 The `json` module parses and writes JSON (RFC 8259). The `toon` module encodes and decodes [TOON](https://github.com/toon-format/spec) (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use `json.Value`:

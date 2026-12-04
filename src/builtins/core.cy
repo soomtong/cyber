@@ -6514,7 +6514,8 @@ fn @start_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%Drop
 -- The result stays in the spawned thread's heap. The owner of the future copies it out (`Future.await`)
 -- or drops it (`@thread_drop`).
 fn @thread_entry[const Sig FuncSig](func funcptr_t[Sig], args FnTuple[Sig]) -> Sig.ret():
-    return @call(func, &args)
+    -- By value, so that a `NoCopy` argument (one with `@send`) moves into the call.
+    return @call(func, args)
 
 -- Runs on the spawned thread once its result was received or dropped. Destructs the result in its heap.
 fn @thread_drop[const Sig FuncSig](res Ptr[Sig.ret()]):

@@ -79,3 +79,9 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   `Map[T, bool]` 대신 쓴다.
 - 빨라짐: `Wyhash.update`가 48바이트 블록 라운드를 Zig에서 돌린다(`Wyhash.hash`처럼). 10 MiB를 64 KiB씩 넣을 때
   ReleaseFast에서 252 ms → 3 ms. `update`를 조각 크기별로 `hash`와 대조하는 테스트를 더했다.
+- 더해짐: 모듈 `net`(TCP). `net.connect(host, port, {timeout})` → `Conn`(`read` · `read_all` · `write` · `set_timeout` ·
+  `close`), `net.listen(host, port)` → `Listener`(`accept` · `port`, 포트 0은 빈 포트), `net.resolve(host)`. POSIX는
+  libc, Windows는 `ws2_32`. `os.Error`에 `ConnectionReset` · `AddressInUse` · `Unreachable` · `HostNotFound`가 더해졌다.
+  wasm은 지원하지 않는다.
+- 고침: `@send`를 가진 `NoCopy` 값을 `spawn`에 넘길 수 없었다(`@call`이 인자 튜플을 빌려 복사하려 해 'Cannot copy').
+  이제 `spawn f(move x)`가 값을 옮기고, 원본은 보낸 뒤 소멸된다. `net.Conn` · `Listener`는 이것으로 소켓을 복제해 보낸다.

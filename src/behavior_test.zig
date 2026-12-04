@@ -789,6 +789,7 @@ fn test_modules(run: *Runner) void {
         if (test_config.ffi and builtin.target.abi != .msvc) {
             run.case("modules/os.cy");
             run.case("modules/os_files.cy");
+            run.case("modules/net.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).
@@ -882,6 +883,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn.cy");
         run.case("concurrency/scope_ready_spawn.cy");
         run.case("concurrency/spawn_send.cy");
+        run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_drop.cy");
         run.case("concurrency/spawn_send_option.cy");
         run.case("types/error_set_spawn.cy");

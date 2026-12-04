@@ -1646,7 +1646,8 @@ pub fn completeFuture(t: *cy.Thread, future: cy.heap.Future) !void {
 pub fn call(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void {
     const func_ptr = try c.sema_expr_cstr_template(ctx.args[0], c.sema.func_ptr_tmpl);
     var args = try c.semaExpr(ctx.args[1], .{});
-    const tuple_t = args.type.cast(.borrow).child_t;
+    // A tuple in a local is taken by value: its `NoCopy` fields move into the call (`@thread_entry`).
+    const tuple_t = if (args.type.kind() == .borrow) args.type.cast(.borrow).child_t else args.type;
     if (!tuple_t.isInstanceOf(c.sema.fn_tuple_tmpl)) {
         return c.reportError("Expected FnTuple.", ctx.args[1]);
     }

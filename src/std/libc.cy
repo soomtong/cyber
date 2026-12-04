@@ -16,6 +16,18 @@ use meta
 -- `nanosleep`, `clock_gettime`
 #c.include('<time.h>')
 
+-- `socket`, `connect`, `bind`, `listen`, `accept`, `send`, `recv`, `setsockopt`, `getsockopt`, `getsockname`
+#c.include('<sys/socket.h>')
+
+-- `getaddrinfo`, `freeaddrinfo`
+#c.include('<netdb.h>')
+
+-- `poll`
+#c.include('<poll.h>')
+
+-- `inet_ntop`
+#c.include('<arpa/inet.h>')
+
 -- `sysctlbyname`
 #c.include('<sys/sysctl.h>')
 
@@ -181,6 +193,81 @@ const UTIME_OMIT = switch meta.system():
     -- wasi-libc `__header_sys_stat.h`.
     case .wasi => -2
     else => 0
+
+-- Sockets: the numbers that Linux and macOS share. The others are in `libc.linux.cy` and `libc.macos.cy`.
+type socklen_t = r32
+const AF_UNSPEC = c_int(0)
+const AF_INET = c_int(2)
+const SOCK_STREAM = c_int(1)
+const AI_PASSIVE = c_int(1)
+const F_GETFL = c_int(3)
+const F_SETFL = c_int(4)
+const F_SETFD = c_int(2)
+const FD_CLOEXEC = c_int(1)
+const POLLIN = i16(0x1)
+const POLLOUT = i16(0x4)
+
+type addrinfo = switch meta.system():
+    case .macos => macos.addrinfo
+    case .linux => linux.addrinfo
+    else => void
+
+type timeval = switch meta.system():
+    case .macos => macos.timeval
+    case .linux => linux.timeval
+    else => void
+
+type pollfd cstruct:
+    fd      c_int
+    events  i16
+    revents i16
+
+type nfds_t = switch meta.system():
+    case .macos => r32
+    case .linux => r64
+    else => r64
+
+#[extern]
+fn socket(domain c_int, kind c_int, protocol c_int) -> c_int
+
+#[extern]
+fn connect(fd c_int, addr Ptr[void], len socklen_t) -> c_int
+
+#[extern]
+fn bind(fd c_int, addr Ptr[void], len socklen_t) -> c_int
+
+#[extern]
+fn listen(fd c_int, backlog c_int) -> c_int
+
+#[extern]
+fn accept(fd c_int, addr Ptr[void], len Ptr[socklen_t]) -> c_int
+
+#[extern]
+fn send(fd c_int, buf Ptr[void], len size_t, flags c_int) -> ssize_t
+
+#[extern]
+fn recv(fd c_int, buf Ptr[void], len size_t, flags c_int) -> ssize_t
+
+#[extern]
+fn setsockopt(fd c_int, level c_int, name c_int, val Ptr[void], len socklen_t) -> c_int
+
+#[extern]
+fn getsockopt(fd c_int, level c_int, name c_int, val Ptr[void], len Ptr[socklen_t]) -> c_int
+
+#[extern]
+fn getsockname(fd c_int, addr Ptr[void], len Ptr[socklen_t]) -> c_int
+
+#[extern]
+fn getaddrinfo(node Ptr[byte], service Ptr[byte], hints Ptr[addrinfo], res Ptr[Ptr[addrinfo]]) -> c_int
+
+#[extern]
+fn freeaddrinfo(res Ptr[addrinfo]) -> void
+
+#[extern]
+fn poll(fds Ptr[pollfd], n nfds_t, timeout c_int) -> c_int
+
+#[extern]
+fn inet_ntop(af c_int, src Ptr[void], dst Ptr[byte], size socklen_t) -> Ptr[byte]
 
 const SEEK_SET = c_int(0)
 const SEEK_CUR = c_int(1)

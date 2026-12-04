@@ -129,3 +129,40 @@ const ENOTEMPTY = c_int(39)
 const ENOTSUP = c_int(95)
 const ETIMEDOUT = c_int(110)
 const ECONNREFUSED = c_int(111)
+const EINPROGRESS = c_int(115)
+const EADDRINUSE = c_int(98)
+const EADDRNOTAVAIL = c_int(99)
+const ENETUNREACH = c_int(101)
+const ECONNABORTED = c_int(103)
+const ECONNRESET = c_int(104)
+const ENOTCONN = c_int(107)
+const EHOSTUNREACH = c_int(113)
+
+-- Sockets (`<sys/socket.h>`, `<netdb.h>`).
+const AF_INET6 = c_int(10)
+const SOL_SOCKET = c_int(1)
+const SO_REUSEADDR = c_int(2)
+const SO_ERROR = c_int(4)
+const SO_RCVTIMEO = c_int(20)
+const SO_SNDTIMEO = c_int(21)
+-- A flag of `send`: a write to a closed connection fails with `EPIPE` in place of the signal.
+const MSG_NOSIGNAL = c_int(0x4000)
+const F_DUPFD_CLOEXEC = c_int(1030)
+-- glibc's codes (`<netdb.h>`), negative.
+const EAI_AGAIN = c_int(-3)
+const EAI_NODATA = c_int(-5)
+const EAI_NONAME = c_int(-2)
+
+type addrinfo cstruct:
+    flags     c_int
+    family    c_int
+    socktype  c_int
+    protocol  c_int
+    addrlen   r32
+    addr      Ptr[void]
+    canonname Ptr[byte]
+    next      Ptr[addrinfo]
+
+type timeval cstruct:
+    sec  i64
+    usec i64

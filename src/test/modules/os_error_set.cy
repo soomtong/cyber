@@ -19,7 +19,8 @@ fn describe(err os.Error) -> str:
             return 'resource'
         case error.Interrupted, error.WouldBlock, error.TimedOut:
             return 'again'
-        case error.BrokenPipe, error.ConnectionRefused:
+        case error.BrokenPipe, error.ConnectionRefused, error.ConnectionReset, error.AddressInUse, error.Unreachable,
+            error.HostNotFound:
             return 'pipe'
         case error.InvalidArgument, error.Unsupported, error.Unknown:
             return 'other'

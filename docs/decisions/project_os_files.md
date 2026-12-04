@@ -126,5 +126,6 @@ Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않�
   위치 인자 없이 옵션만 주면 예제가 옵션을 무시하고 데모로 간다(옵션이 주어졌는지 묻기 어렵다).
 - `main`이 돌려준 오류의 trace가 `!` 자리가 아니라 `fn main`을 가리키고 파일 경로도 없다.
 - `Wyhash.update`가 Debug 빌드에서 약 9 MB/s(바이트 비교는 약 40 MB/s, `dup_finder` 리뷰). 큰 파일을 해시하는 예제에 느리다.
-  release에서 재 보고, 느리면 core의 `update`(48바이트 블록 루프)를 고칠 후보.
+  ReleaseSafe(Linux arm64)에서도 20 MiB에 0.5초(약 40 MB/s)라 빌드 탓만은 아니다. core의 `update`(48바이트 블록 루프)를
+  `Wyhash.hash`처럼 Zig 바인딩으로 옮길 후보.
 - `FileInfo`에 `device`가 없었다: 고침(결정 12).

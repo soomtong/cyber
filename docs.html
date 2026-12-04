@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.7-dev 208-6206e1e</div>
+    <div class="sub-title">v0.5.7-dev 215-a8e125a</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1336,6 +1336,30 @@ Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields
 <pre><code class="language-cy">const names = []str{'a', 'b'}
 --> error: A slice cannot be a constant: its copies share one buffer. Use a fixed array `[2]str`, ...
 </code></pre>
+<p>A constant can also be declared in a function body or a block. It is visible from its declaration to the end of its block, like a local variable, so a table that only one function reads stays next to that function:</p>
+<pre><code class="language-cy">fn ordinal(n int) -> str:
+    const Words = [_]str{'first', 'second', 'third'}
+    return if (n <= Words.len()) Words[n - 1] else '%{n}th'
+
+print(ordinal(2))   --> second
+print(Words)        --> error: Undeclared variable `Words`.
+</code></pre>
+<p>A local constant is still known at compile time. A type expression and the next constant can read it, a lambda in the block sees it, and a template function gets it in each instance:</p>
+<pre><code class="language-cy">fn counts(text str) -> [5]int:
+    const Vowels = [_]byte{'a', 'e', 'i', 'o', 'u'}
+    const N = Vowels.len()
+    res := [N]int(0)
+    for text |c|:
+        if Vowels.index(c) |i|:
+            res[i] += 1
+    return res
+</code></pre>
+<p>It can not read a local variable or a parameter, since their values are only known when the function runs. Declare a local variable instead:</p>
+<pre><code class="language-cy">fn f(n int) -> int:
+    const K = n * 2
+--> error: The constant `K` is known at compile time, so it can not read the local `n`. Declare it with `K := ...`.
+</code></pre>
+<p>A local constant hides a top-level constant of the same name in its block only. Two constants of one name in the same block, or a constant with the name of a local variable, are compile errors ('<code>K</code> is already declared in this block.', '<code>k</code> is already a local variable.'). A local constant can not belong to a type (<code>const Shape.Max = 3</code>); declare that one at the top level.</p>
 <a href="#syntax">^topic</a>
 <h2 id="reserved-identifiers">Reserved identifiers. <a href="#reserved-identifiers">#</a></h2>
 <a href="#syntax">^topic</a>
@@ -1775,9 +1799,12 @@ line %{title}
 <a href="#basic-types">^topic</a>
 <h3 id="escape-sequences">Escape sequences. <a href="#escape-sequences">#</a></h3>
 <p>The following escape sequences are supported in string literals:</p>
-<table><thead><tr><th>Sequence</th><th>Code</th><th>Character</th></tr></thead><tbody><tr><td><code>\0</code></td><td>0x00</td><td>Null</td></tr><tr><td><code>\a</code></td><td>0x07</td><td>Terminal bell</td></tr><tr><td><code>\b</code></td><td>0x08</td><td>Backspace</td></tr><tr><td><code>\e</code></td><td>0x1b</td><td>Escape</td></tr><tr><td><code>\n</code></td><td>0x0a</td><td>Line feed</td></tr><tr><td><code>\r</code></td><td>0x0d</td><td>Carriage return</td></tr><tr><td><code>\t</code></td><td>0x09</td><td>Horizontal tab</td></tr><tr><td><code>\"</code></td><td>0x22</td><td>Double quote</td></tr><tr><td><code>\'</code></td><td>0x27</td><td>Single quote</td></tr><tr><td><code>\`</code></td><td>0x60</td><td>Backtick</td></tr><tr><td><code>\\</code></td><td>0x5c</td><td>Backslash</td></tr><tr><td><code>\x??</code></td><td>--</td><td>Hexidecimal number</td></tr></tbody></table><p>Any other character after a backslash is a compile error. Write <code>\\</code> for a backslash: <code>'TODO\\|Todo'</code>.</p>
+<table><thead><tr><th>Sequence</th><th>Code</th><th>Character</th></tr></thead><tbody><tr><td><code>\0</code></td><td>0x00</td><td>Null</td></tr><tr><td><code>\a</code></td><td>0x07</td><td>Terminal bell</td></tr><tr><td><code>\b</code></td><td>0x08</td><td>Backspace</td></tr><tr><td><code>\e</code></td><td>0x1b</td><td>Escape</td></tr><tr><td><code>\n</code></td><td>0x0a</td><td>Line feed</td></tr><tr><td><code>\r</code></td><td>0x0d</td><td>Carriage return</td></tr><tr><td><code>\t</code></td><td>0x09</td><td>Horizontal tab</td></tr><tr><td><code>\"</code></td><td>0x22</td><td>Double quote</td></tr><tr><td><code>\'</code></td><td>0x27</td><td>Single quote</td></tr><tr><td><code>\`</code></td><td>0x60</td><td>Backtick</td></tr><tr><td><code>\\</code></td><td>0x5c</td><td>Backslash</td></tr><tr><td><code>\x??</code></td><td>--</td><td>Hexidecimal number</td></tr><tr><td><code>\u{H..}</code></td><td>--</td><td>A rune by its code point, 1 to 6 hex digits, written as UTF-8</td></tr></tbody></table><p>Any other character after a backslash is a compile error. Write <code>\\</code> for a backslash: <code>'TODO\\|Todo'</code>.</p>
+<p><code>\x</code> writes one byte and <code>\u{}</code> writes one rune in its UTF-8 bytes. A surrogate (<code>D800</code> to <code>DFFF</code>) and a number beyond <code>10FFFF</code> are a compile error, as is a rune beyond <code>FF</code> for a <code>byte</code> literal.</p>
 <p>Example:</p>
 <pre><code class="language-cy">print('\xF0\x9F\x90\xB6')    --> 🐶
+print('\u{1F436}')           --> 🐶
+print('caf\u{e9}')           --> café
 </code></pre>
 <a href="#basic-types">^topic</a>
 <h3 id="strings-from-bytes">Strings from bytes. <a href="#strings-from-bytes">#</a></h3>
@@ -1786,7 +1813,7 @@ line %{title}
 so it is the one to use for bytes that come from outside the program:</p>
 <pre><code class="language-cy">data := os.read_file_bytes('notes.txt')!
 text := str.from_utf8(data) !else ''
-if str.is_utf8(data.span()):
+if str.is_utf8(data):
     print('valid')
 </code></pre>
 <p>A string built from chosen bytes collects them in a <code>[]byte</code> and makes the string once at the end:</p>
@@ -1810,25 +1837,62 @@ print(a[1].fmt())   --> 0x62
 <p><code>str(b)</code> (and so <code>print</code> and interpolation) turns a <code>byte</code> into the rune with the same value, like Go's <code>string(rune(b))</code>: ASCII stays one byte, and <code>0x80</code> to <code>0xff</code> become U+0080 to U+00FF (two bytes in UTF-8). <code>b.fmt()</code> gives the hex digits and <code>b.fmt(.dec)</code> the number.</p>
 <p>Since indexing operates at the byte level, it should not be relied upon for iterating runes or rune indexing.
 However, if the string is known to only contain ASCII runes (each rune occupies one byte), indexing will return the expected rune.</p>
-<p><code>for</code> over a string gives its bytes, so a letter of several bytes comes in pieces (<code>é</code> is <code>0xc3</code>, <code>0xa9</code>). <code>str.runes</code> gives the runes (<code>r32</code>), decoded from UTF-8. A byte that does not start a valid sequence gives the replacement rune <code>0xfffd</code>, and the next rune starts after it. <code>str.init_rune(r)</code> turns a rune back into text:</p>
+<p><code>for</code> over a string gives its bytes, so a letter of several bytes comes in pieces (<code>é</code> is <code>0xc3</code>, <code>0xa9</code>). <code>str.runes</code> gives the runes (<code>r32</code>), decoded from UTF-8. A byte that does not start a valid sequence gives the replacement rune <code>0xfffd</code>, and the next rune starts after it. <code>str(r)</code> (and so <code>print</code> and interpolation) turns a rune back into text, and <code>r.fmt()</code> gives its hex number:</p>
 <pre><code class="language-cy">for 'añ🐶'.runes() |r|:
-    print(str.init_rune(r))    --> a, ñ, 🐶
+    print(r)                   --> a, ñ, 🐶
+    print(r.fmt())             --> 0x61, 0xf1, 0x1f436
 
 for '7x'.runes() |r|:
     if r >= '0' and r <= '9':
         print(int(r - '0'))    --> 7
 </code></pre>
+<p>A rune knows its kind by the tables of Unicode, with the names of Go's <code>unicode</code> package: <code>is_letter</code> (a letter of any script), <code>is_digit</code> (a decimal digit), <code>is_number</code> (also <code>½</code> and <code>Ⅻ</code>), <code>is_space</code>, <code>is_upper</code>, <code>is_lower</code> and <code>is_punct</code>. <code>r.upper()</code> and <code>r.lower()</code> map one rune to one rune (<code>ß</code> stays <code>ß</code>; <code>str.upper</code> maps it to <code>SS</code>):</p>
+<pre><code class="language-cy">for 'Été 7, 세계!'.runes() |r|:
+    if r.is_letter():
+        print(r.upper())   --> É, T, É, 세, 계
+</code></pre>
+<p>An <code>r32</code> can hold a number that is no rune: a surrogate (<code>0xd800</code> to <code>0xdfff</code>) or one beyond <code>0x10ffff</code>. <code>r.is_rune()</code> tells, and <code>str(r)</code> writes such a number as U+FFFD. <code>r.len_utf8()</code> is the count of bytes of the rune in UTF-8, 1 to 4 (3 for a non-rune, the bytes of U+FFFD), so a byte offset moves along a string without making a string of the rune:</p>
+<pre><code class="language-cy">s := 'añ🐶!'
+at := 0
+for s.runes() |r|:
+    print('%{at}: %{r}')   --> 0: a, 1: ñ, 3: 🐶, 7: !
+    at += r.len_utf8()
+</code></pre>
+<p><code>str(runes)</code> turns a <code>[]r32</code> into a string at once. Collecting runes, changing them and making the string at the end is how a string is rebuilt rune by rune:</p>
+<pre><code class="language-cy">fn reverse(s str) -> str:
+    var rs []r32 = {}
+    for s.runes() |r|:
+        rs += r
+    rs.reverse()
+    return str(rs)
+
+print(reverse('Héllo, 세계!'))   --> !계세 ,olléH
+
+-- A palindrome reads the same both ways, by its letters and digits, in any case.
+fn is_palindrome(s str) -> bool:
+    var rs []r32 = {}
+    for s.runes() |r|:
+        if r.is_letter() or r.is_digit():
+            rs += r.lower()
+    for 0..rs.len() / 2 |i|:
+        if rs[i] != rs[rs.len() - 1 - i]:
+            return false
+    return true
+
+print(is_palindrome('A man, a plan, a canal: Panama'))   --> true
+</code></pre>
+<p>A rune is a code point, so a letter written with a combining mark (<code>e</code> and U+0301) is two runes, and <code>reverse</code> puts the mark on another letter. There is no grapheme cluster segmentation.</p>
 <p><code>str.rune_at</code> returns the rune from a given byte index:</p>
 <pre><code class="language-cy">a := '🐶abcxyz'
-print(a.rune_at(0)) --> 0x1f436
+print(a.rune_at(0)) --> 🐶
 </code></pre>
 <p>If the index does not begin a sequence of valid UTF-8 bytes, the replacement character (0xFFFD, 65533) is returned:</p>
 <pre><code class="language-cy">a := '🐶abcxyz'
-print(a.rune_at(1)) --> 0xfffd
+print(a.rune_at(1).fmt()) --> 0xfffd
 </code></pre>
 <p><code>str.seek</code> will return the n'th rune:</p>
 <pre><code class="language-cy">a := '🐶abcxyz'
-print(a.seek(2))    --> 0x62 ('b')
+print(a.seek(2))    --> b
 </code></pre>
 <p>Slicing also operates on byte indexes and returns a view of the string at the given start and end (exclusive) indexes:</p>
 <pre><code class="language-cy">a := 'abcxyz'
@@ -1867,6 +1931,14 @@ print(parts)                  --> {'7', '30', '05'}
 print(parts.len())            --> 3
 print('  19.99 \n'.trim())    --> 19.99
 print('2.50'.trim_right('0')) --> 2.5
+</code></pre>
+<p><code>split()</code> with no argument splits at runs of white space and leaves out the empty strings, as Python's <code>s.split()</code> and Go's <code>strings.Fields</code>, so it reads the words of a line however they are spaced:</p>
+<pre><code class="language-cy">print('  one  two\tthree\n'.split())   --> {'one', 'two', 'three'}
+print('   '.split())                    --> {}
+
+words := 0
+for text.lines() |line|:
+    words += line.split().len()
 </code></pre>
 <p>A <code>for</code> over a string goes through its bytes. <code>str.is_ascii_digit(c)</code> and the other byte tests check each one:</p>
 <pre><code class="language-cy">fn all_digits(s str) -> bool:
@@ -2085,6 +2157,11 @@ print(v)     --> 123
 for items |item|:
     size := item.size ?else continue
 </code></pre>
+<p>In a function that returns nothing, a bare <code>return</code> ends the block, also inside a call or an argument list:</p>
+<pre><code class="language-cy">fn record(o ?int):
+    seen.append(o ?else return)
+    print(max(o ?else return, 0))
+</code></pre>
 <a href="#basic-types">^topic</a>
 <h3 id="optional-chaining">Optional chaining. <a href="#optional-chaining">#</a></h3>
 <p><code>opt?.member</code> reads a field or calls a method of the payload. It is <code>none</code> when <code>opt</code> is <code>none</code>, and the member as an option otherwise:</p>
@@ -2166,6 +2243,16 @@ It's denoted as <code>[N]T</code> where <code>N</code> is the size of the vector
 <pre><code class="language-cy">a[2] = 300
 print(a[2])    --> 300
 </code></pre>
+<p><code>[N]T(v)</code> makes a vector of <code>N</code> copies of <code>v</code>. A table of counts by letter is a vector indexed by the distance from <code>'a'</code>, and a constant vector is a small set to look a value up in (<code>index</code>, <code>contains</code>):</p>
+<pre><code class="language-cy">counts := [26]int(0)
+for 'hello' |c|:
+    counts[int(c - 'a')] += 1
+print(counts[int('l' - 'a')])   --> 2
+
+const Vowels = [_]byte{'a', 'e', 'i', 'o', 'u'}
+print(Vowels.index('o').?)      --> 3
+print(Vowels.contains('y'))     --> false
+</code></pre>
 <a href="#basic-types">^topic</a>
 <h3 id="partial-vectors">Partial vectors. <a href="#partial-vectors">#</a></h3>
 <p>Sometimes a vector prefers to be incrementally initialized where the uninitialized elements are unowned. The partial vector type denoted as <code>[..N]T</code> keeps track of how many elements in the vector are initialized at runtime so that it can be properly deinitialized:</p>
@@ -2224,7 +2311,7 @@ var merged []int = {1, 2}
 merged += []int{5, 6, 7}[1..]
 print(merged)                   --> {1, 2, 6, 7}
 </code></pre>
-<p>A vector <code>[N]T</code> has the methods that read or reorder a slice in place: <code>contains</code>, <code>index</code>, <code>join</code>, <code>last</code>, <code>max</code>, <code>min</code>, <code>max_by_key</code>, <code>min_by_key</code>, <code>sort</code>, <code>sort_by_key</code> and <code>reverse</code>. The others, such as <code>to_slice</code>, go through <code>[..]</code>, which gives a span of it:</p>
+<p>A vector <code>[N]T</code> has the methods that read or reorder a slice in place: <code>contains</code>, <code>index</code>, <code>join</code>, <code>last</code>, <code>max</code>, <code>min</code>, <code>max_by_key</code>, <code>min_by_key</code>, <code>sort</code>, <code>sort_by_key</code>, <code>reverse</code> and <code>to_slice</code>. The others, such as <code>starts_with</code>, go through <code>[..]</code>, which gives a span of it:</p>
 <pre><code class="language-cy">const Functions = [_]str{'sin', 'cos', 'ln'}
 print(Functions.contains('cos'))   --> true
 print(Functions.join(', '))        --> sin, cos, ln
@@ -2388,9 +2475,9 @@ append would give it. <code>Array</code> has the same <code>ensure_cap(n)</code>
 <pre><code class="language-cy">var merged []int = {}
 merged.ensure_cap(left.len() + right.len())
 </code></pre>
-<p><code>to_slice()</code> copies the elements of a span into a new slice that can grow, such as the elements of a fixed size array:</p>
+<p><code>to_slice()</code> copies the elements of a span or a fixed size array into a new slice that can grow:</p>
 <pre><code class="language-cy">const Words = [_]str{'pear', 'fig'}
-words := Words[..].to_slice()
+words := Words.to_slice()
 words += 'kiwi'
 print(words)      --> {'pear', 'fig', 'kiwi'}
 </code></pre>
@@ -2415,9 +2502,9 @@ print(log.pop().?)      --> !
 <li>An argument is evaluated before the value moves out, so it reads the global as it was: <code>g.append(g.len())</code>,
 <code>g.append(g[0])</code> and <code>g.append(next())</code> with a <code>next</code> that reads <code>g</code> all work. An argument that leaves the call (<code>g += f()!</code> when <code>f</code>
 returns an error) leaves the global as it was.</li>
-<li>An argument that borrows the same global can not be evaluated first: <code>g.append(g.span())</code> is the compile error 'The
+<li>An argument that borrows the same global can not be evaluated first: <code>g.append(g)</code> is the compile error 'The
 method takes <code>g</code> out while it runs, so this argument can not read <code>g</code>. Read it into a local first.' Another field of
-the same global is fine: <code>st.xs.append(st.ys.span())</code>.</li>
+the same global is fine: <code>st.xs.append(st.ys)</code>.</li>
 <li>Code that runs inside the method and reads the global by its name sees the empty list. The methods of <code>Slice</code> and
 <code>Array</code> do not, but a <code>@deinit</code> of an element type that reads the global would.</li>
 <li>Only a type with an empty value (<code>[]T</code>, <code>Array[T]</code>) can be taken.</li>
@@ -2451,7 +2538,7 @@ print(xs.len())        --> 1
 <a href="#basic-types">^topic</a>
 <h3 id="passing-a-slice-to-a-function">Passing a slice to a function. <a href="#passing-a-slice-to-a-function">#</a></h3>
 <p>A function takes a slice in one of four forms. Pick the one that says what the function does with it:</p>
-<table><thead><tr><th>Parameter</th><th>Call</th><th>The function can</th></tr></thead><tbody><tr><td><code>xs [&]T</code></td><td><code>f(nums.span())</code></td><td>read the elements, and write those that are not managed (<code>int</code>, <code>float</code>, a struct of them). Any run of elements is taken: a slice, a part of one (<code>nums[1..].span()</code>), an <code>Array</code>, a literal <code>[&]int{1, 2}</code>.</td></tr><tr><td><code>xs &[]T</code></td><td><code>f(&nums)</code></td><td>the same, and use what the slice itself has, such as <code>len()</code> and its <code>&</code> methods.</td></tr><tr><td><code>xs &&[]T</code></td><td><code>f(&&nums)</code></td><td>change the slice: grow or shrink it (<code>append</code>, <code>remove</code>), replace managed elements (<code>str</code>, <code>[]T</code>, a struct with one), call its <code>&&</code> methods.</td></tr><tr><td><code>xs []T</code></td><td><code>f(nums)</code></td><td>keep it: store it or return it.</td></tr></tbody></table><pre><code class="language-cy">-- Reads the elements, and writes them in place (`int` is not managed).
+<table><thead><tr><th>Parameter</th><th>Call</th><th>The function can</th></tr></thead><tbody><tr><td><code>xs [&]T</code></td><td><code>f(nums)</code></td><td>read the elements, and write those that are not managed (<code>int</code>, <code>float</code>, a struct of them). Any run of elements is taken: a slice, a part of one (<code>nums[1..]</code>), an <code>Array</code>, a <code>[N]T</code>, a literal <code>[&]int{1, 2}</code>.</td></tr><tr><td><code>xs &[]T</code></td><td><code>f(&nums)</code></td><td>the same, and use what the slice itself has, such as <code>len()</code> and its <code>&</code> methods.</td></tr><tr><td><code>xs &&[]T</code></td><td><code>f(&&nums)</code></td><td>change the slice: grow or shrink it (<code>append</code>, <code>remove</code>), replace managed elements (<code>str</code>, <code>[]T</code>, a struct with one), call its <code>&&</code> methods.</td></tr><tr><td><code>xs []T</code></td><td><code>f(nums)</code></td><td>keep it: store it or return it.</td></tr></tbody></table><pre><code class="language-cy">-- Reads the elements, and writes them in place (`int` is not managed).
 fn scale(xs [&]int, k int):
     for 0..xs.len() |i|:
         xs[i] *= k
@@ -2466,9 +2553,9 @@ fn add_guest(names &&[]str):
     names.append('guest')
 
 nums := []int{3, 1, 2}
-scale(nums.span(), 10)
+scale(nums, 10)
 print(nums)                    --> {30, 10, 20}
-scale(nums[1..].span(), 2)
+scale(nums[1..], 2)
 print(nums)                    --> {30, 20, 40}
 
 names := []str{'ann', 'bob'}
@@ -2476,6 +2563,7 @@ print(describe(&names))        --> 2 names, first ann
 add_guest(&&names)
 print(names)                   --> {'ANN', 'bob', 'guest'}
 </code></pre>
+<p>A <code>[]T</code>, an <code>Array[T]</code> or a <code>[N]T</code> passed to a <code>[&]T</code> parameter is lent as a span of its elements, as if by <code>nums.span()</code>: the elements are not copied, and the caller keeps the value. A generic <code>[&]%T</code> binds <code>T</code> from the element type (<code>first(nums)</code> with <code>fn first(xs [&]%T) -> T</code>). A temporary (<code>f(load())</code>) lives until the call returns, so a span of it can not be kept after the statement. The span is a borrow, so passing <code>&&nums</code> in the same call is a compile error, and a parameter that takes the value (<code>sink</code>) gets no span. Among overloads, one that the argument matches without a span is picked first: <code>xs += xs</code> copies the elements of <code>xs</code> (the <code>AsSpan[T]</code> overload) rather than lending a span of <code>xs</code> beside <code>&&xs</code>.</p>
 <p><code>[&]T</code> and <code>&[]T</code> are shared borrows. A managed element can not be replaced through them, and a <code>&&</code> method can not be called on one: either would free or move what another borrow can point into. The error names the form to use:</p>
 <pre><code class="language-cy">fn rename(names [&]str):
     names[0] = 'z'    --> CompileError: Cannot replace a managed value through a span `[&]T`, which is a shared borrow of its elements. Take the slice as `&&[]T`.
@@ -3019,13 +3107,28 @@ print(a.id)         --> 1
 fn (&MyCollection) @index(idx int) -> int:
     return self.arr[idx * 2]
 
-fn (&MyCollection) @set_index(idx int, value int):
-    self.arr[idx * 2] = val 
+fn (&&MyCollection) @set_index(idx int, value int):
+    self.arr[idx * 2] = value
 
 a := MyCollection{arr={1, 2, 3, 4}}
 print(a[1])
 --> 3
 </code></pre>
+<p>The index operators take more than one index: <code>m[r, c]</code> calls <code>@index(r, c)</code>, <code>m[r, c] = v</code> calls <code>@set_index(r, c, v)</code>, and a place (<code>&m[r, c]</code>, <code>m[r, c] += 1</code>) calls <code>@index_addr(r, c)</code>. A table, a matrix or a grid then reads like its math. Each index is evaluated once, left to right, also in <code>m[r, c] += 1</code>:</p>
+<pre><code class="language-cy">type Grid[T Any]:
+    cols  int
+    cells []T
+
+fn (scope &Grid[]) @index_addr(r int, c int) -> scope &T:
+    return &self.cells[r * self.cols + c]
+
+g := Grid[str]{cols=2, cells={'a', 'b', 'c', 'd'}}
+g[0, 1] = 'B'
+g[1, 1] += '!'
+print(g[1, 0])      --> c
+print(g.cells)      --> {'a', 'B', 'c', 'd!'}
+</code></pre>
+<p>The number of indexes must match the method: <code>xs[0, 1]</code> on a slice is a compile error ('<code>[]int</code> takes 1 index in <code>[]</code>, found 2.'). A range is the only index of a slice (<code>a[1..3]</code>), so a range mixed with other indexes is a compile error too. A pointer takes one index. Up to 8 indexes fit in one <code>[]</code>.</p>
 <a href="#custom-types">^topic</a>
 <h3 id="special-methods">Special methods. <a href="#special-methods">#</a></h3>
 <p>A function name that starts with <code>@</code> is a hook: a function that the compiler calls by name. A script can declare these hooks:</p>
@@ -3259,7 +3362,29 @@ fn find_base(name str) -> ?Base:
             return b
     return none
 </code></pre>
-<p>An enum that declares its own <code>fn E :: cases()</code> gets that one. A list of some of the cases names the type on the first one only:</p>
+<p><code>E.from_name(text)</code> reads a case from its declared name, or gives <code>none</code>. A command or a tag in text then becomes an enum, and a <code>switch</code> on it must handle every case:</p>
+<pre><code class="language-cy">type Command enum:
+    case list
+    case quit
+
+cmd := Command.from_name(words[0]) ?else:
+    print('Commands: list, quit')
+    return
+switch cmd:
+    case .list: show()
+    case .quit: return
+</code></pre>
+<p>The name is compared as it is, so <code>Base.from_name('hex')</code> is <code>.hex</code> and <code>Base.from_name('HEX')</code> is <code>none</code>. A case whose name is a keyword is declared in backticks, and the backticks go with it in a dot literal and after the type. <code>from_name</code> takes the name without them:</p>
+<pre><code class="language-cy">type Action enum:
+    case borrow
+    case `return`
+
+act := Action.from_name('return').?
+switch act:
+    case .borrow: lend()
+    case .`return`: take_back()
+</code></pre>
+<p><code>str(e)</code> gives the same text as interpolation, so <code>Base.cases().join(', ')</code> is <code>Base.bin, Base.dec, Base.hex</code>. An enum that declares its own <code>fn E :: cases()</code> gets that one. The same goes for <code>fn E :: from_name(...)</code>. A list of some of the cases names the type on the first one only:</p>
 <pre><code class="language-cy">for {Base.bin, .hex} |b|:
     print(b.name())
 </code></pre>
@@ -3453,6 +3578,20 @@ print(s.area())       --> 12.56
 s = ^Rectangle{width=4, height=5}
 print(s.area())       --> 20.0
 </code></pre>
+<p>An optional <code>?^Dyn[Shape]</code> takes an implementing reference too, so a parser returns <code>^Circle{...}</code> or <code>none</code>. <code>== none</code> reads the tag of an option, so it works even though <code>^Dyn[Shape]</code> has no <code>==</code> of its own:</p>
+<pre><code class="language-cy">fn parse(text str) -> ?^Dyn[Shape]:
+    r := float.parse(text) !else return none
+    return ^Circle{radius=r}
+
+print(parse('x') == none)       --> true
+print(parse('1').?.area())      --> 3.14
+</code></pre>
+<p>Shapes of different types go in one list as <code>[]^Dyn[Shape]</code>. A call on an element, also in a key function, reaches the method of its own type:</p>
+<pre><code class="language-cy">shapes := []^Dyn[Shape]{^Circle{radius=1}, ^Rectangle{width=4, height=5}}
+shapes.sort_by_key(|s| s.area())
+for shapes |s|:
+    print(s.area())
+</code></pre>
 <a href="#custom-types">^topic</a>
 <h3 id="default-methods">Default methods. <a href="#default-methods">#</a></h3>
 <p>A trait method with a body is a default method. An implementing type that does not declare the method gets it:</p>
@@ -3540,6 +3679,27 @@ fn (&MyContainer[]) get() -> T:
 print(a.get())     --> abc
 </code></pre>
 <p>Expanding the template with the same parameters returns the same generated type. In other words, the generated type is always memoized from the input parameters.</p>
+<p><code>T(0)</code> and <code>T(1)</code> make the numbers of the parameter type, so a template computes over <code>int</code>, <code>float</code> and a number type of its own that has <code>@init(n int)</code> and the operators. <code>examples/matrix.cy</code> solves a linear system the same way in <code>float</code> and in exact fractions:</p>
+<pre><code class="language-cy">type Matrix[T Any]:
+    rows int
+    cols int
+    data []T
+
+fn Matrix[] :: zero(rows int, cols int) -> Self:
+    return {rows=rows, cols=cols, data=[]T(rows * cols, T(0))}
+
+fn (&Matrix[]) @index(r int, c int) -> T:
+    return self.data[r * self.cols + c]
+
+fn (&&Matrix[]) @set_index(r int, c int, v T):
+    self.data[r * self.cols + c] = v
+
+fn (&Matrix[]) trace() -> T:
+    sum := T(0)
+    for 0..self.rows |i|:
+        sum += self[i, i]
+    return sum
+</code></pre>
 <a href="#custom-types">^topic</a>
 <h3 id="const-template-parameter"><code>const</code> template parameter. <a href="#const-template-parameter">#</a></h3>
 <p>Template parameters can accept const values other than types with the <code>const</code> modifier:</p>
@@ -4455,6 +4615,22 @@ b := a
 type Foo:  -- Copyable struct.
     a int
     b str
+</code></pre>
+<p>A struct is copied field by field, so a slice field of the copy shares the elements with the original, as a copy of a slice does (<a href="#sub-slices" title="">Sub-slices</a>). Writing an element through one is seen through the other. A copy that changes its elements on its own clones the slice:</p>
+<pre><code class="language-cy">type Matrix:
+    cols int
+    data []float
+
+fn (&Matrix) copy() -> Matrix:
+    return {cols=self.cols, data=self.data.clone()}
+
+a := Matrix{cols=2, data={1, 2, 3, 4}}
+b := a              -- shares `data`
+b.data[0] = 9
+print(a.data[0])    --> 9.0
+c := a.copy()
+c.data[0] = 0
+print(a.data[0])    --> 9.0
 </code></pre>
 <p>A custom type can also be copyable if it declares a <code>@copy</code> method:</p>
 <pre><code class="language-cy">use c
@@ -5424,7 +5600,7 @@ print(a.await() + b.await())    --> 81790
 <h3 id="waiting-for-the-first-future">Waiting for the first future. <a href="#waiting-for-the-first-future">#</a></h3>
 <p><code>Future.wait_any</code> waits for the first of several futures and returns its index in the list. When several are done it returns the first of them in the list. The future at that index does not wait when it is awaited:</p>
 <pre><code class="language-cy">futs := []Future[str]{tool_async('a'), tool_async('b'), tool_async('c')}
-i := Future.wait_any(futs.span())
+i := Future.wait_any(futs)
 print(futs[i].await())
 </code></pre>
 <p>Futures of spawned threads are waited for inside the VM. When none of the futures belongs to a spawned thread, the program is suspended until the host completes one of them (see <a href="#suspending-an-eval" title="">Suspending an eval</a>). An empty list panics.</p>
@@ -6307,6 +6483,19 @@ word := ask('Word: ', |line| parse_word(line, 2))! ?else 'none'
         break
     all_ok = check(line) and all_ok
 </code></pre>
+<p>A text tool takes its text from the arguments, or else a line at a time. At a terminal it prompts and stops at an empty line; from a pipe it reads every line and prints no prompt, so <code>echo 'abc' | cyber reverse.cy</code> prints only the answer:</p>
+<pre><code class="language-cy">fn main() -> !void:
+    args := os.args()[1..]
+    for args |text|:
+        print(reverse(text))
+    if args.len() > 0:
+        return
+    terminal := os.stdin().is_terminal()
+    while os.input(if (terminal) 'Text: ' else '')! |line|:
+        if terminal and line.len() == 0:
+            break
+        print(reverse(line))
+</code></pre>
 <p><code>os.stdout().write_all(s)</code> writes without a line break. At a terminal, <code>\r</code> goes back to the start of the line and <code>\e[K</code> clears the rest of it, so a countdown rewrites one line. <code>\a</code> rings the bell:</p>
 <pre><code class="language-cy">out := os.stdout()
 if out.is_terminal():
@@ -6501,6 +6690,12 @@ print(regex.compile(`[,;]\s*`)!.split('a, b;c'))   --> {'a', 'b', 'c'}
 print(re.replace_all('a=1 b=22', |c| c['key'].upper() + ':' + c[2]))   --> A:1 B:22
 </code></pre>
 <p><code>split(s)</code> returns the pieces between the matches, <code>split(s, limit)</code> at most <code>limit</code> pieces. <code>regex.escape(s)</code> returns a pattern that matches <code>s</code> itself.</p>
+<p><code>re.capture_names()</code> has an entry for each group, group 0 first, with <code>''</code> for a group without a name. It labels the groups of each match:</p>
+<pre><code class="language-cy">re := regex.compile(`(?P<key>\w+)=(\d+)`)!
+print(re.capture_names())         --> {'', 'key', ''}
+for re.captures_all('a=1 b=22') |c|:
+    print('%{c['key']} %{c[2]}')  --> a 1, b 22
+</code></pre>
 <p>The syntax:</p>
 <table><thead><tr><th></th><th></th></tr></thead><tbody><tr><td>Characters</td><td><code>a</code>, <code>.</code> (any character but <code>\n</code>), <code>\n \t \r \a \f \v</code>, <code>\x7F</code>, <code>\x{1F600}</code>, <code>é</code>, <code>\u{E9}</code>, <code>\U0001F600</code>, <code>\.</code> and other escaped punctuation</td></tr><tr><td>Classes</td><td><code>[abc]</code>, <code>[^abc]</code>, <code>[a-z]</code>, nested <code>[a[^b]]</code>, <code>[a-z&&[^aeiou]]</code> (intersection), <code>[a-z--[aeiou]]</code> (difference), <code>[a-c~~b-d]</code> (in one but not both), <code>[[:alpha:]]</code>, <code>[[:^digit:]]</code></td></tr><tr><td>Perl classes</td><td><code>\d</code> (digit), <code>\s</code> (white space), <code>\w</code> (word character), <code>\D</code>, <code>\S</code>, <code>\W</code></td></tr><tr><td>Unicode classes</td><td><code>\pL</code>, <code>\p{Lu}</code>, <code>\p{Letter}</code>, <code>\p{Hangul}</code>, <code>\p{Greek}</code>, <code>\p{gc=Nd}</code>, <code>\p{sc=Latin}</code>, <code>\p{Alphabetic}</code>, <code>\p{Lowercase}</code>, <code>\p{Uppercase}</code>, <code>\p{White_Space}</code>, <code>\p{Any}</code>, <code>\p{ASCII}</code>, <code>\p{Assigned}</code>, and <code>\P{...}</code> for the rest</td></tr><tr><td>Repetition</td><td><code>*</code>, <code>+</code>, <code>?</code>, <code>{n}</code>, <code>{n,}</code>, <code>{n,m}</code>, and the lazy forms <code>*?</code>, <code>+?</code>, <code>??</code>, <code>{n,m}?</code></td></tr><tr><td>Assertions</td><td><code>^</code>, <code>$</code>, <code>\A</code>, <code>\z</code> (start and end of the input), <code>\b</code>, <code>\B</code>, <code>\b{start}</code> (<code>\<</code>), <code>\b{end}</code> (<code>\></code>), <code>\b{start-half}</code>, <code>\b{end-half}</code></td></tr><tr><td>Groups</td><td><code>(...)</code>, <code>(?:...)</code> (not captured), <code>(?P<name>...)</code>, <code>(?<name>...)</code>, <code>a\|b</code> (the first alternative that matches wins)</td></tr><tr><td>Flags</td><td><code>(?i)</code> ignore case, <code>(?m)</code> <code>^</code> and <code>$</code> match at line boundaries, <code>(?s)</code> <code>.</code> matches <code>\n</code>, <code>(?U)</code> swap greedy and lazy, <code>(?x)</code> ignore white space and <code>#</code> comments. <code>(?i:...)</code> for a group, <code>(?-i)</code> to turn off</td></tr></tbody></table><p>Matching is by Unicode code point. <code>\d</code>, <code>\s</code>, <code>\w</code>, <code>\b</code> and <code>(?i)</code> are Unicode aware (<code>\w+</code> matches <code>한글</code>, <code>(?i)k</code> matches the Kelvin sign), as in ripgrep. The tables are those of Unicode <code>regex.unicode_version()</code>. A byte of the input that is not UTF-8 matches no class, not even <code>.</code>, and the search goes on after it. <code>$</code> matches only at the end of the input unless <code>(?m)</code> is on. ripgrep searches line by line, this module the whole string: <code>\s</code> and <code>[^a]</code> match a line feed.</p>
 <p>Not supported, because they need backtracking or are rarely used: look-ahead and look-behind, backreferences (<code>\1</code>), possessive and atomic groups, <code>\Z</code>, octal escapes, the <code>R</code> flag, turning off <code>u</code>, and Unicode properties other than general categories, scripts and the ones listed. <code>regex.compile</code> returns <code>error.Syntax</code> for these and for a malformed pattern. Pass a <code>regex.Diag</code> to see why:</p>
@@ -6511,6 +6706,19 @@ try:
 else |err|:
     print('%{err} at %{diag.pos}: %{diag.msg}')
 --> error.Syntax at 8: Backreferences (`\1`) and octal escapes are not supported: matching never backtracks. Capture both parts and compare them in code. A character by number is `\x41` or `\x{1F600}`.
+</code></pre>
+<p><code>diag.pos</code> is a byte offset. A caret under the place counts the runes before it, so it stands right under a pattern with letters of several bytes:</p>
+<pre><code class="language-cy">fn compile(pattern str) -> ?regex.Regex:
+    var diag regex.Diag = {}
+    re := regex.compile(pattern, &&diag) !else:
+        eprint(pattern)
+        eprint('%{' '.repeat(pattern[..diag.pos].count())}^ %{diag.msg}')
+        return none
+    return re
+
+_ = compile('세계(b')
+--> 세계(b
+-->   ^ This group is not closed. Add `)`, or write `\(` to match a parenthesis.
 </code></pre>
 <p>A counted repetition is expanded, so <code>\w{100}</code> is 100 steps of the program. A program over <code>regex.MaxInsts</code> (32768) instructions is <code>error.TooBig</code>, and groups, classes and repetitions nest at most <code>regex.MaxDepth</code> (250) deep. The number of instructions times the capture slots (two per group, counting group 0) must not be over <code>regex.MaxSlotTable</code> (1048576), or <code>compile</code> returns <code>error.TooBig</code>, so a search with captures takes at most 16 MiB. Write <code>(?:...)</code> for a group that needs no capture. One search takes at most the size of the program times the length of the input. A compiled <code>Regex</code> does not change: compile once and use it for every search.</p>
 <p><code>regex.compile</code> returns <code>regex.Error!Regex</code>: the error set <code>regex.Error</code> has <code>Syntax</code> and <code>TooBig</code>, and a search does not fail. A <code>switch</code> on the error needs no <code>else</code> when it handles both, and comparing it with a name that is not in the set is a compile error. A function that compiles a pattern can declare the set and propagate with <code>!</code>:</p>
@@ -6698,6 +6906,7 @@ print(dt.offset())                       --> 540
 print(dt.to_offset(330)!.format())       --> 2026-11-15T06:52:03.5+05:30
 print(dt.add_months(3)!.format())        --> 2027-02-15T10:22:03.5+09:00
 </code></pre>
+<p>The four types are <code>Display</code>: <code>print(x)</code>, <code>str(x)</code> and <code>'%{x}'</code> give the text of <code>format()</code>, so <code>'due %{day}'</code> reads <code>due 2026-03-16</code> and a <code>Duration</code> reads <code>1h30m</code>.</p>
 <p>There is no date and time without an offset, and nothing uses the time zone of the system unless the script asks for it with <code>time.local()</code>: a value always says which instant it is. The calendar is the proleptic Gregorian one, with years 1 to 9999. Leap seconds are not counted, as in Unix time, and a <code>:60</code> in a text reads as <code>:59</code>.</p>
 <p><code>time.now()</code> returns the <code>Time</code> of the system clock. Instants compare with <code><</code>, <code><=</code>, <code>></code>, <code>>=</code> and <code>==</code>, and their difference is a <code>Duration</code>. The times of a file in <code>os.FileInfo</code> are Unix seconds and nanoseconds, and <code>time.unix</code> turns them into a <code>Time</code>:</p>
 <pre><code class="language-cy">use os

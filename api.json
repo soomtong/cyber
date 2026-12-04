@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.7-dev 208-6206e1e",
+  "version": "v0.5.7-dev 215-a8e125a",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],
@@ -65,13 +65,24 @@
         {"name": ">>", "recv": "Raw[]", "sig": ">>(right Self) -> Self"},
         {"name": "fmt", "recv": "Raw[]", "sig": "fmt() -> str"},
         {"name": "fmt", "recv": "Raw[]", "sig": "fmt(format NumberFormat) -> str", "doc": "Formats the integer (interpreted as unsigned) using a NumberFormat."},
-        {"name": "fmt", "recv": "Raw[]", "sig": "fmt(format NumberFormat, config NumberFormatConfig) -> str"}
+        {"name": "fmt", "recv": "Raw[]", "sig": "fmt(format NumberFormat, config NumberFormatConfig) -> str"},
+        {"name": "is_letter", "recv": "Raw[]", "sig": "is_letter() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is a letter of any script (general category L): `'é'`, `'세'` and `'Ж'` are."},
+        {"name": "is_digit", "recv": "Raw[]", "sig": "is_digit() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is a decimal digit of any script (Nd): `'7'` and `'٧'` are, `'½'` is not."},
+        {"name": "is_number", "recv": "Raw[]", "sig": "is_number() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is a number of any kind (N): a digit, `'Ⅻ'` or `'½'`."},
+        {"name": "is_space", "recv": "Raw[]", "sig": "is_space() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is white space (White_Space): a space, a tab, a line break, `U+00A0` or `U+3000`."},
+        {"name": "is_upper", "recv": "Raw[]", "sig": "is_upper() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is an upper case letter (Lu)."},
+        {"name": "is_lower", "recv": "Raw[]", "sig": "is_lower() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is a lower case letter (Ll)."},
+        {"name": "is_punct", "recv": "Raw[]", "sig": "is_punct() -> bool", "cond": "Bits == 32", "doc": "Whether the rune is punctuation (P): `'!'`, `'«'` and `'。'` are, `'+'` and `'$'` are symbols."},
+        {"name": "is_rune", "recv": "Raw[]", "sig": "is_rune() -> bool", "cond": "Bits == 32", "doc": "Whether the value is a Unicode scalar value: up to `0x10FFFF` and not a surrogate."},
+        {"name": "len_utf8", "recv": "Raw[]", "sig": "len_utf8() -> int", "cond": "Bits == 32", "doc": "The number of bytes of the rune in UTF-8, 1 to 4, as Rust's `char::len_utf8`: what `str.runes` steps over. A value that is not a rune counts as U+FFFD, 3 bytes."},
+        {"name": "upper", "recv": "Raw[]", "sig": "upper() -> r32", "cond": "Bits == 32", "doc": "The upper case of the rune by the simple mapping, one rune to one: `'é'` to `'É'`. `'ß'` stays `'ß'`. `str.upper` maps whole strings, `'ß'` to `'SS'`."},
+        {"name": "lower", "recv": "Raw[]", "sig": "lower() -> r32", "cond": "Bits == 32", "doc": "The lower case of the rune by the simple mapping, one rune to one."}
       ],
       "funcs": [
         {"name": "decode", "sig": "decode(data &[Bits/8]byte) -> Self"},
         {"name": "decode", "sig": "decode(data &[Bits/8]byte, endian Endian) -> Self", "doc": "Returns the integer value starting from the pointer with the given endian."}
       ],
-      "aliases": {}},
+      "aliases": {"toLowerCase": "lower", "toUpperCase": "upper", "toLower": "lower", "toUpper": "upper", "lowercase": "lower", "uppercase": "upper", "to_lowercase": "lower", "to_uppercase": "upper"}},
     {"module": "core", "name": "Int", "syntax": "Int[Bits]", "kind": "builtin", "tparams": "[Bits EvalInt]", "doc": "A two's complement signed integer for bit widths: 8, 16, 32, and 64.",
       "methods": [
         {"name": "~", "recv": "Int[]", "sig": "~() -> Self"},
@@ -328,7 +339,7 @@
         {"name": "span", "recv": "Span[]", "sig": "span() -> [&]T"},
         {"name": "vec", "recv": "Span[]", "sig": "vec(idx int, size int) -> &[size]T"},
         {"name": "==", "recv": "&Span[]", "sig": "==(o &Self) -> bool", "doc": "Whether both spans have the same length and equal elements in the same order, each pair compared with `==`. `!=` is its negation."},
-        {"name": "to_slice", "recv": "&Span[]", "sig": "to_slice() -> []T", "cond": "type.is_copyable(T)", "doc": "A new `Slice` with a copy of the elements, as Rust's `to_vec`. `Words[..].to_slice()` turns a fixed size array into a `Slice` that can grow."},
+        {"name": "to_slice", "recv": "&Span[]", "sig": "to_slice() -> []T", "cond": "type.is_copyable(T)", "doc": "A new `Slice` with a copy of the elements, as Rust's `to_vec`. `Words.to_slice()` turns a fixed size array into a `Slice` that can grow."},
         {"name": "contains", "recv": "&Span[]", "sig": "contains(needle T) -> bool"},
         {"name": "join", "recv": "&Span[]", "sig": "join(sep str) -> str", "doc": "Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`."},
         {"name": "index", "recv": "&Span[]", "sig": "index(needle T) -> ?int"},
@@ -615,7 +626,8 @@
         {"name": "pad_left", "recv": "&str", "sig": "pad_left(width int, fill str) -> str", "doc": "Returns the string with `fill` added at the start until it has `width` runes. `fill` must be one rune."},
         {"name": "pad_right", "recv": "&str", "sig": "pad_right(width int) -> str", "doc": "Returns the string with spaces added at the end until it has `width` runes. A string with `width` runes or more is returned as it is."},
         {"name": "pad_right", "recv": "&str", "sig": "pad_right(width int, fill str) -> str", "doc": "Returns the string with `fill` added at the end until it has `width` runes. `fill` must be one rune."},
-        {"name": "split", "recv": "&str", "sig": "split(sep str) -> []str", "doc": "Returns a list of UTF-8 strings split at occurrences of `sep`."},
+        {"name": "split", "recv": "&str", "sig": "split() -> []str", "doc": "Returns a list of UTF-8 strings split at occurrences of `sep`. Splits at runs of white space (`r.is_space()`) and leaves out empty strings, as Python's `s.split()` and Go's `strings.Fields`: `'  a b\\t\\nc '.split()` is `{'a', 'b', 'c'}`. White space only gives an empty slice."},
+        {"name": "split", "recv": "&str", "sig": "split(sep str) -> []str"},
         {"name": "starts_with", "recv": "&str", "sig": "starts_with(prefix str) -> bool", "doc": "Returns whether the `str` starts with `prefix`."},
         {"name": "trim_left", "recv": "&str", "sig": "trim_left(delim str) -> str"},
         {"name": "trim_left", "recv": "&str", "sig": "trim_left(delims AsSpan[str]) -> str", "doc": "Trims until none of `delims` is at that end, in any order."},
@@ -657,7 +669,8 @@
     {"module": "core", "name": "EnumFns", "syntax": "EnumFns[E]", "kind": "struct", "tparams": "[E Any]", "doc": "The functions that every enum type `E` has, called on the type: `E.cases()`. A function of the same name that the enum declares is found first.",
       "methods": [],
       "funcs": [
-        {"name": "cases", "sig": "cases() -> [meta.enum_values(E).len()]E", "doc": "Every case of the enum in the order of declaration: `for Fruit.cases() |f|:`."}
+        {"name": "cases", "sig": "cases() -> [meta.enum_values(E).len()]E", "doc": "Every case of the enum in the order of declaration: `for Fruit.cases() |f|:`."},
+        {"name": "from_name", "sig": "from_name(name str) -> ?E", "doc": "The case named `name`, or `none`: `Fruit.from_name('kiwi')` is `.kiwi`. The name is the case as declared."}
       ],
       "aliases": {}},
     {"module": "core", "name": "GenericVector", "syntax": "GenericVector[T]", "kind": "builtin", "tparams": "[T Any]",
@@ -675,6 +688,7 @@
       "aliases": {"push": "append", "add": "append", "length": "len", "size": "len", "count": "len"}},
     {"module": "core", "name": "Vector", "syntax": "[N]T", "kind": "builtin", "tparams": "[T Any, N int]",
       "methods": [
+        {"name": "span", "recv": "&Vector[]", "sig": "span() -> [&]T", "doc": "The elements as a span `[&]T`, as `self[..]`. A `[N]T` argument for a `[&]T` parameter is borrowed this way."},
         {"name": "==", "recv": "&Vector[]", "sig": "==(o &Self) -> bool", "doc": "Whether the elements are equal in order (`Span.==`)."},
         {"name": "+", "recv": "&Vector[]", "sig": "+(o Vector[T, %M]) -> Vector[T, N + M]"},
         {"name": "ct_repeat", "recv": "&Vector[]", "sig": "ct_repeat(M int) -> Vector[T, N * M]"},
@@ -685,6 +699,7 @@
         {"name": "index", "recv": "&Vector[]", "sig": "index(needle T) -> ?int", "cond": "type.is_copyable(T)"},
         {"name": "join", "recv": "&Vector[]", "sig": "join(sep str) -> str", "cond": "type.is_copyable(T)", "doc": "Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`."},
         {"name": "last", "recv": "&Vector[]", "sig": "last() -> T", "cond": "type.is_copyable(T)"},
+        {"name": "to_slice", "recv": "&Vector[]", "sig": "to_slice() -> []T", "cond": "type.is_copyable(T)", "doc": "A new `Slice` with a copy of the elements: `Sample.to_slice()` for a list that starts from a constant."},
         {"name": "sort", "recv": "&Vector[]", "sig": "sort()", "cond": "meta.has_decl(T, '<')", "doc": "Sorts in ascending order with `<`. The element type needs a `<` operator."},
         {"name": "sort", "recv": "&Vector[]", "sig": "sort(less &OpaqueFunc[LessFn[T]])", "doc": "Sorts with the given `less` function."},
         {"name": "sort_by_key", "recv": "&Vector[]", "sig": "sort_by_key(key &OpaqueFunc[fn(T) -> %K])", "cond": "type.is_copyable(T)", "doc": "Sorts in ascending order of the key that `key` returns for an element. Elements with the same key keep their order."},
@@ -1802,7 +1817,8 @@
         {"name": "utc", "recv": "&Time", "sig": "utc() -> DateTime", "doc": "Returns the date and time of day in UTC."},
         {"name": "to_offset", "recv": "&Time", "sig": "to_offset(offset int) -> RangeError!DateTime", "doc": "Returns the date and time of day at `offset` minutes east of UTC: 540 is +09:00, -210 is -03:30."},
         {"name": "to_zone", "recv": "&Time", "sig": "to_zone(zone Zone) -> DateTime", "doc": "Returns the date and time of day in a time zone."},
-        {"name": "format", "recv": "&Time", "sig": "format() -> str", "doc": "Returns the time as RFC 3339 in UTC, such as `2026-11-15T01:22:03.5Z`."},
+        {"name": "text", "recv": "&Time", "sig": "text() -> str", "doc": "Returns the time as RFC 3339 in UTC, such as `2026-11-15T01:22:03.5Z`. The text of `format()`: `print(x)` and `'%{x}'` show it."},
+        {"name": "format", "recv": "&Time", "sig": "format() -> str"},
         {"name": "format", "recv": "&Time", "sig": "format(fmt str) -> FormatError!str", "doc": "Returns the time in UTC in a `strftime` format. See `DateTime.format`."}
       ],
       "funcs": [],
@@ -1838,7 +1854,8 @@
         {"name": "add_days", "recv": "&DateTime", "sig": "add_days(n int) -> RangeError!DateTime", "doc": "Returns the value `n` days later, or earlier when `n` is negative. The time of day stays. In a time zone a day can be 23 or 25 hours, and a time of day that the new day does not have, or has twice, is read as `Disambiguation.compatible` says."},
         {"name": "add_months", "recv": "&DateTime", "sig": "add_months(n int) -> RangeError!DateTime", "doc": "Returns the value `n` months later. The day stays, or becomes the last day of a shorter month: January 31 plus one month is February 28 or 29."},
         {"name": "add_years", "recv": "&DateTime", "sig": "add_years(n int) -> RangeError!DateTime", "doc": "Returns the value `n` years later. February 29 becomes February 28 in a year that is not a leap year."},
-        {"name": "format", "recv": "&DateTime", "sig": "format() -> str", "doc": "Returns the value as RFC 3339, such as `2026-11-15T10:22:03.25+09:00`. UTC is written `Z`. The fraction of the second is left out when it is zero."},
+        {"name": "text", "recv": "&DateTime", "sig": "text() -> str", "doc": "Returns the value as RFC 3339, such as `2026-11-15T10:22:03.25+09:00`. UTC is written `Z`. The fraction of the second is left out when it is zero. The text of `format()`: `print(x)` and `'%{x}'` show it."},
+        {"name": "format", "recv": "&DateTime", "sig": "format() -> str"},
         {"name": "format", "recv": "&DateTime", "sig": "format(fmt str) -> FormatError!str", "doc": "Returns the value in a `strftime` format. Date: `%Y %y %m %d %e %j %b %h %B %a %A %u %w %G %V %U %W`. `%U` and `%W` are the week of the year, 00 to 53, with weeks that start on Sunday and on Monday: the days before the first Sunday or Monday are in week 00. Time of day: `%H %I %p %M %S %f %3f %6f %9f`. Offset: `%z` (`+0900`), `%:z` (`+09:00`), `%Z` (the abbreviation of the zone such as `KST`, or `UTC`, or the offset when the value has no zone). Others: `%F` (`%Y-%m-%d`), `%T` (`%H:%M:%S`), `%R` (`%H:%M`), `%D` (`%m/%d/%y`), `%s` (Unix seconds), `%n`, `%t`, `%%`. Names are in English. `error.Format` for another specifier."},
         {"name": "format_zoned", "recv": "&DateTime", "sig": "format_zoned() -> str", "doc": "Returns the value as RFC 9557: RFC 3339 with the name of the time zone in brackets, such as `2026-07-04T08:00:00-04:00[America/New_York]`. `time.parse_zoned` reads it back with its zone. A value without a zone, or in a zone that was not read from the time zone database by `time.zone` or `time.local` (one of `zone_from_tzif` or `zone_from_posix`, or the zone of the system when its name is not known), is written as `format()` writes it: `parse_zoned` could not find the zone by its name."}
       ],
@@ -1864,7 +1881,8 @@
         {"name": "at", "recv": "&Date", "sig": "at(hour int, minute int, second int) -> RangeError!DateTime", "doc": "Returns this day at a time of day in UTC."},
         {"name": "at", "recv": "&Date", "sig": "at(hour int, minute int, second int, zone Zone) -> RangeError!DateTime", "doc": "Returns this day at a time of day in a time zone. See `Zone.datetime`."},
         {"name": "at", "recv": "&Date", "sig": "at(hour int, minute int, second int, nsec int, offset int) -> RangeError!DateTime", "doc": "Returns this day at a time of day at `offset` minutes east of UTC."},
-        {"name": "format", "recv": "&Date", "sig": "format() -> str", "doc": "Returns the date as `2026-11-15`."},
+        {"name": "text", "recv": "&Date", "sig": "text() -> str", "doc": "Returns the date as `2026-11-15`. The text of `format()`: `print(x)` and `'%{x}'` show it."},
+        {"name": "format", "recv": "&Date", "sig": "format() -> str"},
         {"name": "format", "recv": "&Date", "sig": "format(fmt str) -> FormatError!str", "doc": "Returns the date in a `strftime` format. See `DateTime.format`. A specifier of the time of day or of the offset is `error.Format`."}
       ],
       "funcs": [],
@@ -1886,7 +1904,8 @@
         {"name": ">", "recv": "&Duration", "sig": ">(o Duration) -> bool"},
         {"name": ">=", "recv": "&Duration", "sig": ">=(o Duration) -> bool"},
         {"name": "round", "recv": "&Duration", "sig": "round(m Duration) -> Duration", "doc": "Returns the duration rounded to the nearest multiple of `m`, halfway away from zero: `time.nanos(133842125).round(time.millis(1))` is `134ms`. A zero or negative `m` returns the duration unchanged, and a result past the range of `Duration` is the longest duration of that sign."},
-        {"name": "format", "recv": "&Duration", "sig": "format() -> str", "doc": "Returns the duration as text that `parse_duration` reads back. Below a second it is in the largest unit of `ms`, `µs` and `ns` that is at most the duration, such as `271.49ms`, `7.292µs` or `15ns`. From a second it is in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or `-1h30m`. Zero is `0s`. No digit is rounded off."}
+        {"name": "text", "recv": "&Duration", "sig": "text() -> str", "doc": "Returns the duration as text that `parse_duration` reads back. Below a second it is in the largest unit of `ms`, `µs` and `ns` that is at most the duration, such as `271.49ms`, `7.292µs` or `15ns`. From a second it is in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or `-1h30m`. Zero is `0s`. No digit is rounded off. The text of `format()`: `print(x)` and `'%{x}'` show it."},
+        {"name": "format", "recv": "&Duration", "sig": "format() -> str"}
       ],
       "funcs": [],
       "aliases": {}},

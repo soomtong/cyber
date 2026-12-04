@@ -44,6 +44,12 @@ fn fcopyfile(from lc.fd_t, dst lc.fd_t, state copyfile_state_t, flags copyfile_f
 #[extern]
 fn __getdirentries64(fd lc.fd_t, buf Ptr[byte], nbytes c.size_t, basep Ptr[lc.off_t]) -> ssize_t
 
+-- `rename` that fails with `EEXIST` when `to` is there (`<stdio.h>`).
+#[extern]
+fn renamex_np(from Ptr[byte], to Ptr[byte], flags c.c_uint) -> c_int
+
+const RENAME_EXCL = c.c_uint(0x4)
+
 #[extern]
 fn _NSGetExecutablePath(buf Ptr[byte], size Ptr[i32]) -> c_int
 

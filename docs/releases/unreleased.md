@@ -42,3 +42,11 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   ('cast causes pointer to be null', `Wyhash.hash(0, []byte{}.span())`). 이제 빈 조각으로 받는다.
 - 고침(F-265): `[N]T`의 끝 빈 조각 `v[N..N]` · `v[N..]`이 'Out of bounds index: N' panic이었다. 그 때문에 `Wyhash.update`가
   48바이트 버퍼를 꼭 채우는 조각에서 panic했다. 같은 꼴의 `[0]T ** n` · `v ** 0` · `[0]T.as_ptr_span()`도 고쳤다(Fable 리뷰).
+
+## 덮어쓰지 않는 이름 바꾸기
+
+- 더함: `os.rename_new(src, dst)`. 대상에 무엇이 있으면 `error.AlreadyExists`로 아무것도 바꾸지 않는다(macOS `renamex_np`
+  `RENAME_EXCL`, Linux `renameat2` `RENAME_NOREPLACE`, Windows `MoveFileExW` 플래그 없이). 확인과 이름 바꾸기가 한
+  단계라 대소문자만 다른 이름(macOS) 같은 것도 덮지 않는다. `bulk_rename` 예제 리뷰가 `rename`으로 파일이 사라지는 경로를
+  재현해 더했다(사용자 결정 "os.rename_new").
+- 고침: `os.parse_args`가 빈 인자(`''`)에서 'OutOfBounds' panic이었다. 이제 옵션이 아닌 인자로 `rest`에 간다.

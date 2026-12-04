@@ -66,6 +66,12 @@ type statx_timestamp cstruct:
     nsec r32
     __pad1 r32
 	
+-- `rename` that fails with `EEXIST` when `newpath` is there (glibc 2.28, `<stdio.h>`).
+#[extern]
+fn renameat2(olddirfd c.c_int, oldpath Ptr[byte], newdirfd c.c_int, newpath Ptr[byte], flags c.c_uint) -> c.c_int
+
+const RENAME_NOREPLACE = c.c_uint(0x1)
+
 #[extern]
 fn statx(dirfd c.c_int, path Ptr[byte], flags c.c_int, mask c.c_uint, statxbuf Ptr[statx_t]) -> c.c_int
 

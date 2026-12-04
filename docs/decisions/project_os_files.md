@@ -90,6 +90,14 @@ CSV 정렬, 로그)이 드러낸 빈 곳.
 - Linux: `zig build cli -Dtarget=<x86_64|aarch64>-linux-gnu -Dcpu=baseline -Doptimize=ReleaseSafe -p <dir>` 뒤
   `docker run --rm --platform linux/<amd64|arm64> ... debian:trixie-slim`에서 `modules/os.cy` · 탐침(`project_fork_release_ci.md`).
 - Windows는 로컬에서 돌릴 수단이 없다(CI master run).
+11. `os.rename_new(src, dst)`: 덮어쓰지 않는 이름 바꾸기(사용자 결정 2026-12-04, "os.rename_new", 다른 안은 `rename`의
+    `replace bool` 인자, Python처럼 `rename`을 덮지 않게 하고 `replace`를 따로). `bulk_rename` 리뷰가 `rename`으로 파일을 잃는
+    경로를 재현했다: 대소문자 · 정규화만 다른 두 대상(APFS가 같은 이름으로 본다), 임시 이름과 같은 대상, 끊어진 링크인 대상.
+    바이트 비교 · `file_exists`로는 못 막는다. macOS `renamex_np(RENAME_EXCL)`, Linux `renameat2(RENAME_NOREPLACE)`(glibc 2.28.
+    받지 않는 파일시스템에서는 커널이 `EINVAL`을 주어 `error.InvalidArgument`), Windows `MoveFileExW(0)`. macOS에서 받지 않는
+    볼륨은 `ENOTSUP` → `error.Unsupported`. 두 경로가 같은 파일이면 macOS는 바꾸고(대소문자만 바꾸기가 된다) Linux는
+    `error.AlreadyExists`(둘 다 실행으로 확인, 리뷰).
+    Rust · Go · Python std에는 없다(Rust `renameat2`는 nix crate).
 
 ## 예제가 드러낸 다음 후보 (결정 대기)
 

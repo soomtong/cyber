@@ -6801,6 +6801,19 @@ print(os.read_file('notes.bak')!)           --> v2
 print(os.file_exists('notes.txt'))          --> false
 ```
 
+`os.rename_new(src, dst)` renames like `rename` but never replaces: when something is at `dst` it returns `error.AlreadyExists` and changes nothing. The check and the rename are one step, so no other process can put a file there in between, and a name that the file system takes for the same counts as there, such as `Notes.txt` for `notes.txt` on a macOS volume that ignores case. Asking `os.file_exists(dst)` first can not tell that, and leaves a gap:
+```cy
+fn keep(name str) -> !void:
+    os.rename_new('draft.txt', name) !else |err|:
+        print('`%{name}`: %{err}')         --> `notes.bak`: error.AlreadyExists
+        return
+    print('kept as `%{name}`')
+
+os.write_file('draft.txt', 'new')!
+keep('notes.bak')!
+```
+When both paths name the same file, macOS renames it (so `notes.txt` to `Notes.txt` changes only the case) and Linux returns `error.AlreadyExists`. A file system that can not rename without replacing gives `error.InvalidArgument` on Linux (some network file systems) and `error.Unsupported` on macOS.
+
 ### JSON and TOON.
 The `json` module parses and writes JSON (RFC 8259). The `toon` module encodes and decodes [TOON](https://github.com/toon-format/spec) (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use `json.Value`:
 ```cy

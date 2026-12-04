@@ -1094,7 +1094,8 @@ fn parse_args(opts []str) -> ArgsResult:
 
     for 0..cmd_args.len() |i|:
         arg := cmd_args[i]
-        if arg[0] == '-':
+        -- An empty argument (`''`) is not an option.
+        if arg.len() > 0 and arg[0] == '-':
             name_pair := arg[1..]
             val := ''
             name_end := name_pair.len()
@@ -1265,7 +1266,7 @@ fn remove_file(path str) -> Error!void:
 
 --| Renames or moves the file or directory at `src_path` to `dst_path`. A file at `dst_path` is replaced, and so
 --| is an empty directory when `src_path` is a directory (not on Windows). Across file systems it returns
---| `error.CrossesDevices`: copy, then remove the original.
+--| `error.CrossesDevices`: copy, then remove the original. `rename_new` does not replace.
 fn rename(src_path str, dst_path str) -> Error!void:
     #if meta.system() == .windows:
         src16 := windows.utf8ToUtf16Le(src_path)!
@@ -1277,6 +1278,32 @@ fn rename(src_path str, dst_path str) -> Error!void:
         cdst := str.initz(dst_path)
         if lc.rename(csrc.ptr, cdst.ptr) != 0:
             return last_error()
+
+--| Renames or moves the file or directory at `src_path` to `dst_path`, like `rename`, but never replaces: when
+--| something is at `dst_path` it returns `error.AlreadyExists` and changes nothing. The check and the rename are one
+--| step, so another process can not put a file there in between, and a name that the file system takes for the
+--| same (`A.txt` for `a.txt` on macOS) counts as there, unless it is the file itself: macOS then renames it, so a
+--| change of case works, and Linux returns `error.AlreadyExists`. A file system that can not do it gives
+--| `error.InvalidArgument` on Linux (some network file systems) and `error.Unsupported` on macOS.
+fn rename_new(src_path str, dst_path str) -> Error!void:
+    #if meta.system() == .windows:
+        src16 := windows.utf8ToUtf16Le(src_path)!
+        dst16 := windows.utf8ToUtf16Le(dst_path)!
+        -- Without `MOVEFILE_REPLACE_EXISTING` it fails when the destination is there.
+        if kernel32.MoveFileExW(src16.ptr, dst16.ptr, kernel32.DWORD(0)) == windows.FALSE:
+            return windows.fromWin32Error()
+    #else meta.system() == .macos:
+        csrc := str.initz(src_path)
+        cdst := str.initz(dst_path)
+        if lc.macos.renamex_np(csrc.ptr, cdst.ptr, lc.macos.RENAME_EXCL) != 0:
+            return last_error()
+    #else meta.system() == .linux:
+        csrc := str.initz(src_path)
+        cdst := str.initz(dst_path)
+        if lc.linux.renameat2(lc.AT_FDCWD, csrc.ptr, lc.AT_FDCWD, cdst.ptr, lc.linux.RENAME_NOREPLACE) != 0:
+            return last_error()
+    #else:
+        panic('rename_new not supported on this platform')
 
 --| Returns the current executable's path.
 fn resolve_exe_path() -> Error!str:

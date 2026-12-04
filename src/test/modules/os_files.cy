@@ -24,6 +24,29 @@ os.write_file(at('c.txt'), 'old')!
 os.rename(at('b.txt'), at('c.txt'))!
 t.eq('hello', os.read_file(at('c.txt'))!)
 t.eq(error.NotFound, os.rename(at('none'), at('x')).unwrap_error())
+
+-- rename_new() does not replace.
+os.write_file(at('n1.txt'), 'one')!
+os.write_file(at('n2.txt'), 'two')!
+t.eq(error.AlreadyExists, os.rename_new(at('n1.txt'), at('n2.txt')).unwrap_error())
+t.eq('one', os.read_file(at('n1.txt'))!)
+t.eq('two', os.read_file(at('n2.txt'))!)
+os.rename_new(at('n1.txt'), at('n3.txt'))!
+t.eq(false, os.file_exists(at('n1.txt')))
+t.eq('one', os.read_file(at('n3.txt'))!)
+os.create_dir(at('ndir'))!
+t.eq(error.AlreadyExists, os.rename_new(at('n3.txt'), at('ndir')).unwrap_error())
+t.eq(error.NotFound, os.rename_new(at('none'), at('x')).unwrap_error())
+-- A directory onto an empty one, which `rename` replaces outside Windows.
+os.create_dir(at('ndir2'))!
+t.eq(error.AlreadyExists, os.rename_new(at('ndir2'), at('ndir')).unwrap_error())
+os.remove_dir(at('ndir2'))!
+os.remove_dir(at('ndir'))!
+-- A link that points nowhere is there.
+if meta.system() != .windows:
+    t.eq(0, os.exec({'ln', '-s', 'nowhere', at('dangling')}).code)
+    t.eq(error.AlreadyExists, os.rename_new(at('n3.txt'), at('dangling')).unwrap_error())
+    os.remove_file(at('dangling'))!
 os.create_dir(at('dir1'))!
 os.rename(at('dir1'), at('dir2'))!
 t.eq(os.FileKind.directory, os.file_info(at('dir2'))!.kind)

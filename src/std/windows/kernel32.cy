@@ -168,6 +168,11 @@ const GetFileExInfoStandard = 0
 #[extern]
 fn GetFileAttributesExW(lpFileName LPCWSTR, fInfoLevelId DWORD, lpFileInformation Ptr[WIN32_FILE_ATTRIBUTE_DATA]) -> BOOL
 
+const MOVEFILE_REPLACE_EXISTING = DWORD(0x1)
+
+#[extern]
+fn MoveFileExW(lpExistingFileName LPCWSTR, lpNewFileName LPCWSTR, dwFlags DWORD) -> BOOL
+
 #[extern]
 fn CopyFileW(lpExistingFileName LPCWSTR, lpNewFileName LPCWSTR, bFailIfExists BOOL) -> BOOL
 

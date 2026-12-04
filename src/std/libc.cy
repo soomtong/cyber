@@ -106,9 +106,16 @@ const O_CLOEXEC O = switch meta.system():
     case .macos => 0x1000000
     case .linux => 0x80000
     else => 0
+-- On Linux the value of `O_DIRECTORY` differs between x86 and arm (F-258).
+const linux_arm = meta.cpu() == 'aarch64' or meta.cpu() == 'aarch64_be' or meta.cpu() == 'arm' or meta.cpu() == 'armeb' or
+    meta.cpu() == 'thumb' or meta.cpu() == 'thumbeb'
 const O_DIRECTORY O = switch meta.system():
     case .macos => 0x100000
-    case .linux => 0x10000
+    case .linux => if (linux_arm) 0x4000 else 0x10000
+    else => 0
+const O_APPEND O = switch meta.system():
+    case .macos => 0x0008
+    case .linux => 0x0400
     else => 0
 
 type off_t = switch meta.system():
@@ -211,6 +218,9 @@ fn fstat(fd fd_t, statbuf Ptr[void]) -> c_int
 fn fwrite(ptr Ptr[void], size size_t, n size_t, stream Ptr[FILE]) -> size_t
 
 #[extern]
+fn ftruncate(fd fd_t, length off_t) -> c_int
+
+#[extern]
 fn getcwd(buf Ptr[byte], size size_t) -> Ptr[byte]
 
 #[extern]
@@ -242,6 +252,9 @@ fn read(fd fd_t, buf Ptr[void], count size_t) -> ssize_t
 
 #[extern]
 fn readlink(path Ptr[byte], buf Ptr[byte], bufsiz size_t) -> ssize_t
+
+#[extern]
+fn rename(oldpath Ptr[byte], newpath Ptr[byte]) -> c_int
 
 #[extern]
 fn rmdir(pathname Ptr[byte]) -> c_int

@@ -6699,6 +6699,18 @@ while true:
 ```
 `dir.iterator()` lists one directory without going below it.
 
+`os.rename(src, dst)` renames or moves a file or a directory, and replaces a file at `dst`. It does not cross file systems: there it returns `error.CrossesDevices`, and the way is to copy, then remove the original. `os.copy_file(src, dst)` copies the contents of a file and creates or replaces `dst`. It does not copy the permissions or the times. Outside Windows, a directory at `src` is the error `error.IsADirectory` and the same file at both paths `error.InvalidArgument`, and neither changes `dst`. On Windows, `rename` does not replace a directory, or a file that is read-only or open:
+```cy
+use os
+
+os.write_file('notes.txt', 'v1')!
+os.copy_file('notes.txt', 'notes.bak')!     -- keep the old one
+os.write_file('notes.txt', 'v2')!
+os.rename('notes.txt', 'notes.bak')!        -- replaces `notes.bak`, `notes.txt` is gone
+print(os.read_file('notes.bak')!)           --> v2
+print(os.file_exists('notes.txt'))          --> false
+```
+
 ### JSON and TOON.
 The `json` module parses and writes JSON (RFC 8259). The `toon` module encodes and decodes [TOON](https://github.com/toon-format/spec) (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use `json.Value`:
 ```cy

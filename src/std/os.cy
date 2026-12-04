@@ -222,22 +222,42 @@ fn args() -> []str:
 --| If no such file exists locally, it's fetched from `url`.
 #[bind] fn cache_url(url str) -> str
 
---| Copies a file to a destination path.
+--| Copies the contents of the file at `src_path` to `dst_path`, which is created or replaced. The permissions and
+--| the times of the file are not copied. A directory at `src_path` returns `error.IsADirectory`, and the same file
+--| at both paths `error.InvalidArgument`, before `dst_path` is changed.
 fn copy_file(src_path str, dst_path str) -> Error!void:
-    #if meta.system() == .macos:
-        src := open_file(src_path)!
-        dst := create_file(dst_path)!
-        if lc.macos.fcopyfile(src.fd, dst.fd, none, lc.macos.COPYFILE_DATA) != 0:
-            return last_error()
-
-    #else meta.system() == .windows:
+    #if meta.system() == .windows:
         src16 := windows.utf8ToUtf16Le(src_path)!
         dst16 := windows.utf8ToUtf16Le(dst_path)!
         if kernel32.CopyFileW(src16.ptr, dst16.ptr, windows.FALSE) == windows.FALSE:
             return windows.fromWin32Error()
 
     #else:
-        panic('copy_file not supported on this platform')
+        src := open_file(src_path)!
+        src_info := src.info()!
+        if src_info.kind == .directory:
+            return error.IsADirectory
+        -- Opened without truncating, so that a path to the same file (or a link to it) does not empty it.
+        dst := create_file(dst_path, false)!
+        dst_info := dst.info()!
+        -- `FileInfo` has no device: the change time tells two files with the same inode apart.
+        if dst_info.inode == src_info.inode and dst_info.ctime_sec == src_info.ctime_sec and dst_info.ctime_nsec == src_info.ctime_nsec:
+            return error.InvalidArgument
+        if lc.ftruncate(dst.fd, lc.off_t(0)) != 0:
+            return last_error()
+        #if meta.system() == .macos:
+            if lc.macos.fcopyfile(src.fd, dst.fd, none, lc.macos.COPYFILE_DATA) != 0:
+                return last_error()
+        #else:
+            buf := []byte(64 * 1024, 0)
+            while:
+                n := src.read(buf.span()) !else |err|:
+                    if err == error.Interrupted:
+                        continue
+                    return err
+                if n == 0:
+                    break
+                dst.write_all(buf[0..n])!
 
 --| Creates the directory at `path`.
 fn create_dir(path str) -> Error!void:
@@ -1031,6 +1051,21 @@ fn remove_file(path str) -> Error!void:
         if lc.unlink(cpath.ptr) != 0:
             return last_error()
 
+--| Renames or moves the file or directory at `src_path` to `dst_path`. A file at `dst_path` is replaced, and so
+--| is an empty directory when `src_path` is a directory (not on Windows). Across file systems it returns
+--| `error.CrossesDevices`: copy, then remove the original.
+fn rename(src_path str, dst_path str) -> Error!void:
+    #if meta.system() == .windows:
+        src16 := windows.utf8ToUtf16Le(src_path)!
+        dst16 := windows.utf8ToUtf16Le(dst_path)!
+        if kernel32.MoveFileExW(src16.ptr, dst16.ptr, kernel32.MOVEFILE_REPLACE_EXISTING) == windows.FALSE:
+            return windows.fromWin32Error()
+    #else:
+        csrc := str.initz(src_path)
+        cdst := str.initz(dst_path)
+        if lc.rename(csrc.ptr, cdst.ptr) != 0:
+            return last_error()
+
 --| Returns the current executable's path.
 fn resolve_exe_path() -> Error!str:
     #if meta.system() == .windows:
@@ -1403,13 +1438,14 @@ fn (&File) write_all(as_val AsSpan[byte]) -> Error!void:
     val := as_val.span()
     i := 0
     while i < val.length:
-        -- Create a proper []byte slice from the span
-        remaining := val[i..]
-        buf := []byte(remaining.length, 0)
-        -- Copy bytes from span to buffer
-        for 0..remaining.length |j|:
-            buf[j] = remaining[j]
-        i += self.write(buf)!
+        n := self.write_span(val[i..]) !else |err|:
+            -- Nothing was written.
+            if err == error.Interrupted:
+                continue
+            return err
+        if n == 0:
+            return error.Unknown
+        i += n
 
 type Dir:
     with NoCopy

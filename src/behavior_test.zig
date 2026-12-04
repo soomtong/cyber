@@ -788,6 +788,7 @@ fn test_modules(run: *Runner) void {
         }
         if (test_config.ffi and builtin.target.abi != .msvc) {
             run.case("modules/os.cy");
+            run.case("modules/os_files.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).

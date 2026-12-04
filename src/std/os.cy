@@ -339,6 +339,50 @@ fn create_file(path str, truncate bool) -> Error!File:
             return last_error()
         return {fd=fd, guard=_fd_guard(as[int] fd)}
 
+--| Returns the directory for temporary files, without a trailing separator: `TMPDIR`, or `/tmp` when it is not
+--| set. On Windows `TMP`, `TEMP` or `USERPROFILE`, or the Windows directory. It does not check that it is there.
+fn temp_dir() -> str:
+    #if meta.system() == .windows:
+        for {'TMP', 'TEMP', 'USERPROFILE'} |name|:
+            if get_env(name) |dir|:
+                if dir.len() > 0:
+                    return trim_seps(dir)
+        return trim_seps(get_env('SystemRoot') ?else 'C:\\Windows')
+    #else:
+        dir := get_env('TMPDIR') ?else '/tmp'
+        if dir.len() == 0:
+            return '/tmp'
+        return trim_seps(dir)
+
+--| Creates a new directory in `temp_dir()` whose name starts with `prefix` and ends with random characters, and
+--| returns its path. Outside Windows only the user can read it (mode 0700, as `mkdtemp`). On Windows it has the
+--| permissions of `temp_dir()`. The caller removes it, with `remove_dir_all`. A `prefix` with a separator or a NUL
+--| is `error.InvalidArgument`.
+fn make_temp_dir(prefix str) -> Error!str:
+    for 0..prefix.len() |i|:
+        -- A NUL would end the C string before `XXXXXX`.
+        if is_sep(prefix[i]) or prefix[i] == 0:
+            return error.InvalidArgument
+    base := temp_dir() + path_sep + prefix
+    #if meta.system() == .windows:
+        seed := nano_time()!
+        for 0..100 |i|:
+            -- Not a secret: the name only has to be new. `CreateDirectoryW` fails when it is there.
+            n := (seed + i * 7919) && 0xffffffffff
+            dir := base + n.fmt(.hex)
+            create_dir(dir) !else |err|:
+                if err == error.AlreadyExists:
+                    continue
+                return err
+            return dir
+        return error.AlreadyExists
+    #else:
+        template := str.initz(base + 'XXXXXX')
+        res := lc.mkdtemp(template.ptr)
+        if res == none:
+            return last_error()
+        return c.from_strz(res)
+
 --| Returns the current working directory.
 fn cwd() -> Error!str:
     #if meta.system() == .windows:
@@ -1318,6 +1362,40 @@ fn sleep(nsecs int) -> Error!void:
         }
         rem := lc.timespec{}
         if lc.nanosleep(*req, *rem) != 0:
+            return last_error()
+
+--| Sets the last modification time of the file or directory at `path`, in seconds and nanoseconds since the UNIX
+--| epoch, as `FileInfo` has it (`mtime_sec`, `mtime_nsec`). The access time stays. A link is followed. On Windows
+--| a time before 1601 is `error.InvalidArgument`, and the time is kept to 100 ns.
+fn set_file_mtime(path str, sec int, nsec int) -> Error!void:
+    if nsec < 0 or nsec >= ns_per_s:
+        return error.InvalidArgument
+    #if meta.system() == .windows:
+        path16 := windows.utf8ToUtf16Le(path)!
+        share := win32.FILE_SHARE_READ || win32.FILE_SHARE_WRITE || win32.FILE_SHARE_DELETE
+        -- `FILE_FLAG_BACKUP_SEMANTICS` opens a directory too.
+        handle := kernel32.CreateFileW(path16.ptr, kernel32.FILE_WRITE_ATTRIBUTES, share, none, win32.OPEN_EXISTING,
+            win32.FILE_FLAG_BACKUP_SEMANTICS, none)
+        if as[int] handle == -1:
+            return windows.fromWin32Error()
+        -- 100 ns intervals since 1601, which must fit 63 bits.
+        if sec < -11644473600 or sec > 900000000000:
+            return error.InvalidArgument
+        intervals := sec * 10000000 + nsec / 100 + 116444736000000000
+        ft := win32.FILETIME{dwLowDateTime=win32.DWORD(intervals && 0xffffffff), dwHighDateTime=win32.DWORD(intervals >> 32)}
+        ok := kernel32.SetFileTime(handle, none, none, &ft)
+        if ok == win32.FALSE:
+            err := windows.fromWin32Error()
+            _ = kernel32.CloseHandle(handle)
+            return err
+        _ = kernel32.CloseHandle(handle)
+    #else:
+        cpath := str.initz(path)
+        times := [2]lc.timespec{
+            lc.timespec{sec=0, nsec=lc.UTIME_OMIT},
+            lc.timespec{sec=sec, nsec=nsec},
+        }
+        if lc.utimensat(lc.AT_FDCWD, cpath.ptr, *times[0], 0) != 0:
             return last_error()
 
 --| Removes an environment variable by key.

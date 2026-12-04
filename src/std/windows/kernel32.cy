@@ -169,6 +169,10 @@ const GetFileExInfoStandard = 0
 fn GetFileAttributesExW(lpFileName LPCWSTR, fInfoLevelId DWORD, lpFileInformation Ptr[WIN32_FILE_ATTRIBUTE_DATA]) -> BOOL
 
 const MOVEFILE_REPLACE_EXISTING = DWORD(0x1)
+const FILE_WRITE_ATTRIBUTES = DWORD(0x100)
+
+#[extern]
+fn SetFileTime(hFile HANDLE, lpCreationTime Ptr[FILETIME], lpLastAccessTime Ptr[FILETIME], lpLastWriteTime Ptr[FILETIME]) -> BOOL
 
 #[extern]
 fn MoveFileExW(lpExistingFileName LPCWSTR, lpNewFileName LPCWSTR, dwFlags DWORD) -> BOOL

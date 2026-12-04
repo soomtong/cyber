@@ -29,3 +29,6 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   여러 프로세스가 쓰면 서로 덮었다. `OpenMode`에 갈래가 늘어 그 위의 빠짐없는 `switch`는 `.append`를 더해야 한다.
 - 더함: `os.create_dir_all(path)`(중간 디렉터리까지 만들고, 이미 있으면 성공)와 `os.remove_dir_all(path)`(하위까지 지우고, 링크는
   따라가지 않는다. 경로가 링크면 링크만 지운다. 파일이면 `error.NotADirectory`).
+- 더함: `os.temp_dir()`(`TMPDIR` 또는 `/tmp`, Windows는 `TMP` · `TEMP` · `USERPROFILE` · `SystemRoot`), `os.make_temp_dir(prefix)`(그 안에
+  새 디렉터리, POSIX `mkdtemp`, 모드 0700), `os.set_file_mtime(path, sec, nsec)`(수정 시각만 바꾸고 접근 시각은 둔다,
+  `utimensat` · Windows `SetFileTime`).

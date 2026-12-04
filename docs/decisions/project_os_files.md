@@ -1,6 +1,6 @@
 # `os`: 파일 다루기 함수 보강 (2026-12-04)
 
-상태: 진행 중. 사용자 결정(2026-12-04, 모두 권장안). karan Files 범주 예제 초안(복사기, 이름 일괄 바꾸기, 중복 찾기,
+상태: 구현됨(2026-12-04). 사용자 결정(2026-12-04, 모두 권장안). karan Files 범주 예제 초안(복사기, 이름 일괄 바꾸기, 중복 찾기,
 CSV 정렬, 로그)이 드러낸 빈 곳.
 
 ## 계기
@@ -72,9 +72,17 @@ CSV 정렬, 로그)이 드러낸 빈 곳.
      파일(`.git/objects` 등)은 `PermissionDenied`로 멈추고(속성을 풀지 않는다), 링크가 아닌 reparse point(OneDrive
      placeholder 등)도 `.sym_link`로 보아 지우지 못한다(밖을 지우지는 않는다). Windows는 실행으로 확인하지 못했다.
 
-남은 결정(사용자 답, 구현 순서대로 채운다):
-
-- `os.temp_dir` · `os.make_temp_dir`, `os.set_file_mtime`.
+8. `os.temp_dir() -> str`: Rust `env::temp_dir`처럼 확인 없이 경로만. POSIX `TMPDIR`(비었으면 `/tmp`), Windows
+   `TMP` · `TEMP` · `USERPROFILE` · `SystemRoot`(`GetTempPathW`의 순서). 끝 구분자는 뗀다(macOS의 `TMPDIR`은 `/`로 끝난다).
+9. `os.make_temp_dir(prefix) -> Error!str`: POSIX는 `mkdtemp`(모드 0700, 이름 경쟁 없음). Windows는 시각에서 낸 16진 꼬리로
+   `CreateDirectoryW`를 100번까지(Go `MkdirTemp`와 같은 꼴). 부모 디렉터리 인자는 두지 않았다(필요하면 `create_dir`).
+   `prefix`의 구분자는 `error.InvalidArgument`.
+10. `os.set_file_mtime(path, sec, nsec)`: `FileInfo`의 `mtime_sec` · `mtime_nsec`와 같은 정수 꼴(`os`는 `time`을 쓰지 않는다,
+    `time.unix`로 잇는다). 접근 시각은 `UTIME_OMIT`로 둔다. 링크는 따라간다. Windows는 `FILE_WRITE_ATTRIBUTES` +
+    `FILE_FLAG_BACKUP_SEMANTICS`(디렉터리도)로 열어 `SetFileTime`, 100 ns 단위로 버린다. `nsec`가 0..10^9 밖이면
+    `error.InvalidArgument`.
+   - 리뷰(Fable) 반영: `prefix`의 NUL은 템플릿을 잘라 `XXXXXX` 없는 이름을 만들었다(거부). Windows는 1601년 이전과 63비트를
+     넘는 시각을 거부하고, 임시 디렉터리 권한은 부모를 따른다(문서를 POSIX 한정으로).
 
 ## 확인
 

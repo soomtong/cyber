@@ -166,6 +166,18 @@ const ENOSPC = c_int(28)
 const EROFS  = c_int(30)
 const EPIPE  = c_int(32)
 
+-- For the `*at` functions: the current directory.
+const AT_FDCWD fd_t = switch meta.system():
+    case .macos => -2
+    case .linux => -100
+    else => 0
+
+-- A `nsec` of `utimensat` that keeps the time as it is.
+const UTIME_OMIT = switch meta.system():
+    case .macos => -2
+    case .linux => 0x3ffffffe
+    else => 0
+
 const SEEK_SET = c_int(0)
 const SEEK_CUR = c_int(1)
 const SEEK_END = c_int(2)
@@ -236,6 +248,9 @@ fn malloc(size size_t) -> Ptr[void]
 fn mkdir(pathname Ptr[byte], mode mode_t) -> c_int
 
 #[extern]
+fn mkdtemp(template Ptr[byte]) -> Ptr[byte]
+
+#[extern]
 fn nanosleep(duration Ptr[timespec], rem Ptr[timespec]) -> c_int
 
 #[extern]
@@ -279,6 +294,9 @@ fn unlink(pathname Ptr[byte]) -> c_int
 
 #[extern]
 fn unsetenv(name Ptr[byte]) -> c_int
+
+#[extern]
+fn utimensat(dirfd fd_t, pathname Ptr[byte], times Ptr[timespec], flags c_int) -> c_int
 
 #[extern]
 fn write(fd fd_t, buf Ptr[void], count size_t) -> ssize_t

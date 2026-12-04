@@ -6728,6 +6728,27 @@ print(os.file_exists('out'))          --> false
 print(os.remove_dir_all('out').unwrap_error())  --> error.NotFound
 ```
 
+`os.temp_dir()` returns the directory for temporary files (`TMPDIR` or `/tmp`, and on Windows `TMP`, `TEMP`, `USERPROFILE` or the Windows directory). `os.make_temp_dir(prefix)` makes a new, empty directory in it, named by the prefix and random characters. Outside Windows only the user can read it. Remove it when done:
+```cy
+use os
+
+work := os.make_temp_dir('report-')!     -- /tmp/report-k3Xa9Q
+os.write_file(work + '/data.csv', 'a,b\n1,2\n')!
+-- ... use it ...
+os.remove_dir_all(work)!
+```
+
+`os.set_file_mtime(path, sec, nsec)` sets the last modification time, in the seconds and nanoseconds since the UNIX epoch that `os.FileInfo` has (`mtime_sec`, `mtime_nsec`). A copy that should look as old as the original takes its time with it, and `time.unix(sec, nsec)` turns it into a `time.Time`:
+```cy
+use os
+use time
+
+os.copy_file('a.txt', 'b.txt')!
+info := os.file_info('a.txt')!
+os.set_file_mtime('b.txt', info.mtime_sec, info.mtime_nsec)!
+print(time.unix(info.mtime_sec, info.mtime_nsec)!)    -- 2026-12-04T09:30:00Z
+```
+
 `os.append_file(path, text)` adds text at the end of a file and creates the file if it is missing, and `os.append_file_bytes` adds bytes. A file opened with `os.open_file(path, .append)` puts each write at the end, also when another process writes to the same file at the same time (`O_APPEND`). One write call goes out whole on a local file system, so a log line written with one `write` does not mix with the lines of another process (`write_all` can take several calls for a long line). A file opened with `.append` or `.write` can not be read. `.write` writes from the start of a file that must exist, over what is there, and `os.create_file(path)` empties the file first:
 ```cy
 use os

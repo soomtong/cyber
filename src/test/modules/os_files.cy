@@ -150,4 +150,37 @@ t.eq(error.NotFound, os.remove_dir_all(at('x')).unwrap_error())
 os.remove_dir_all(Root)!
 t.eq(false, os.file_exists(Root))
 
+-- temp_dir() has no trailing separator, and make_temp_dir() makes a new directory in it each time.
+tmp := os.temp_dir()
+t.assert(tmp.len() > 0)
+t.assert(tmp.len() == 1 or !(tmp.ends_with('/') or tmp.ends_with('\\')))
+d1 := os.make_temp_dir('cy-os-files-')!
+d2 := os.make_temp_dir('cy-os-files-')!
+t.assert(d1 != d2)
+t.assert(d1.starts_with(tmp))
+t.assert(d1.contains('cy-os-files-'))
+t.eq(0, os.read_dir(d1)!.len())
+if meta.system() != .windows:
+    t.eq(0o700, os.file_info(d1)!.mode && 0o777)
+t.eq(error.InvalidArgument, os.make_temp_dir('a/b').unwrap_error())
+t.eq(error.InvalidArgument, os.make_temp_dir('a\x00b').unwrap_error())
+
+-- set_file_mtime() sets the modification time and keeps the access time.
+f := d1 + '/f.txt'
+os.write_file(f, 'f')!
+before := os.file_info(f)!
+os.set_file_mtime(f, 1000000000, 123456789)!
+after := os.file_info(f)!
+t.eq(1000000000, after.mtime_sec)
+-- Windows keeps 100 ns.
+t.eq(if (meta.system() == .windows) 123456700 else 123456789, after.mtime_nsec)
+t.eq(before.atime_sec, after.atime_sec)
+os.set_file_mtime(d1, 2000000000, 0)!
+t.eq(2000000000, os.file_info(d1)!.mtime_sec)
+t.eq(error.InvalidArgument, os.set_file_mtime(f, 0, -1).unwrap_error())
+t.eq(error.NotFound, os.set_file_mtime(d1 + '/none', 0, 0).unwrap_error())
+os.remove_dir_all(d1)!
+os.remove_dir_all(d2)!
+t.eq(false, os.file_exists(d1))
+
 --cytest: pass

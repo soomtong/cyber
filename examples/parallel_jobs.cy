@@ -26,4 +26,4 @@ for procs |&p|:
     print('pid %{p.pid()}: exit %{code}, output: %{out}')
     if code != 0:
         failed += 1
-print('%{failed} of %{procs.len()} failed in about %{(time.monotonic() - start).round(time.millis(100)).format()}')
+print('%{failed} of %{procs.len()} failed in about %{(time.monotonic() - start).round(time.millis(100))}')

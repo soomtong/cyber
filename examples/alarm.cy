@@ -91,7 +91,7 @@ fn wait_for(wait time.Duration, out &os.File) -> !void:
         if left <= time.seconds(0):
             break
         -- `\r` goes back to the start of the line and `\e[K` clears what is left of the last count.
-        out.write_all('\rRings in %{whole_seconds(left).format()}\e[K')!
+        out.write_all('\rRings in %{whole_seconds(left)}\e[K')!
         -- Wakes when the count of whole seconds goes down.
         next := left.subsec_nanos()
         time.sleep(if (next > 0) time.nanos(next) else time.seconds(1))
@@ -103,9 +103,9 @@ fn main() -> !void:
     message := if (args.len() > 1) args[1..].join(' ') else 'Time is up!'
     try:
         at := (time.now() + wait).to_zone(time.local()!)
-        print('The alarm rings at %{at.format('%H:%M:%S')!}, in %{whole_seconds(wait).format()}.')
+        print('The alarm rings at %{at.format('%H:%M:%S')!}, in %{whole_seconds(wait)}.')
     else:
-        print('The alarm rings in %{whole_seconds(wait).format()}.')
+        print('The alarm rings in %{whole_seconds(wait)}.')
     out := os.stdout()
     wait_for(wait, &out)!
     -- `\a` rings the terminal's bell.

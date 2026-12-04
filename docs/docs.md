@@ -2848,7 +2848,32 @@ fn find_base(name str) -> ?Base:
             return b
     return none
 ```
-`str(e)` gives the same text as interpolation, so `Base.cases().join(', ')` is `Base.bin, Base.dec, Base.hex`. An enum that declares its own `fn E :: cases()` gets that one. A list of some of the cases names the type on the first one only:
+`E.from_name(text)` reads a case from its declared name, or gives `none`. A command or a tag in text then becomes an enum, and a `switch` on it must handle every case:
+```cy
+type Command enum:
+    case list
+    case quit
+
+cmd := Command.from_name(words[0]) ?else:
+    print('Commands: list, quit')
+    return
+switch cmd:
+    case .list: show()
+    case .quit: return
+```
+The name is compared as it is, so `Base.from_name('hex')` is `.hex` and `Base.from_name('HEX')` is `none`. A case whose name is a keyword is declared in backticks, and the backticks go with it in a dot literal and after the type. `from_name` takes the name without them:
+```cy
+type Action enum:
+    case borrow
+    case `return`
+
+act := Action.from_name('return').?
+switch act:
+    case .borrow: lend()
+    case .`return`: take_back()
+```
+
+`str(e)` gives the same text as interpolation, so `Base.cases().join(', ')` is `Base.bin, Base.dec, Base.hex`. An enum that declares its own `fn E :: cases()` gets that one. The same goes for `fn E :: from_name(...)`. A list of some of the cases names the type on the first one only:
 ```cy
 for {Base.bin, .hex} |b|:
     print(b.name())
@@ -6972,6 +6997,8 @@ print(dt.offset())                       --> 540
 print(dt.to_offset(330)!.format())       --> 2026-11-15T06:52:03.5+05:30
 print(dt.add_months(3)!.format())        --> 2027-02-15T10:22:03.5+09:00
 ```
+The four types are `Display`: `print(x)`, `str(x)` and `'%{x}'` give the text of `format()`, so `'due %{day}'` reads `due 2026-03-16` and a `Duration` reads `1h30m`.
+
 There is no date and time without an offset, and nothing uses the time zone of the system unless the script asks for it with `time.local()`: a value always says which instant it is. The calendar is the proleptic Gregorian one, with years 1 to 9999. Leap seconds are not counted, as in Unix time, and a `:60` in a text reads as `:59`.
 
 `time.now()` returns the `Time` of the system clock. Instants compare with `<`, `<=`, `>`, `>=` and `==`, and their difference is a `Duration`. The times of a file in `os.FileInfo` are Unix seconds and nanoseconds, and `time.unix` turns them into a `Time`:

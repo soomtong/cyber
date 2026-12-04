@@ -51,4 +51,15 @@ fn One :: cases() -> int:
 
 test.eq(One.cases(), 7)
 
+-- `from_name` reads a case from its declared name.
+type Fruit enum:
+    case apple
+    case kiwi
+
+test.eq(Fruit.from_name('kiwi').?, Fruit.kiwi)
+test.eq(Fruit.from_name('KIWI') == none, true)
+test.eq(Fruit.from_name('') == none, true)
+test.eq(time.Weekday.from_name('friday').?, time.Weekday.friday)
+test.eq(One.from_name('only').?, One.only)
+
 --cytest: pass

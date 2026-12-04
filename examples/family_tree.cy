@@ -6,6 +6,7 @@
 -- People point at each other by name in a `Map`, not by `^Person`: a parent and a child that held references to
 -- each other would keep each other alive. The relation comes from the nearest common ancestor: `up` generations
 -- from the first person and `down` from the second.
+use math
 use os
 
 const Sample = '''# A family of four generations.
@@ -37,15 +38,13 @@ type Tree:
 
 fn Tree :: parse(text str) -> ?Tree:
     t := Tree{people=Map[str, Person]{}}
-    for text.split('\n') |i, raw|:
+    for text.lines() |i, raw|:
         line := raw.trim()
         if line.len() == 0 or line.starts_with('#'):
             continue
-        head, tail := line, ''
-        if line.index(':') |at|:
-            head, tail = line[..at], line[at + 1..]
-        words := head.split()
-        if words.len() != 2 or (words[1] != 'm' and words[1] != 'f'):
+        parts := line.split(':')
+        words := parts[0].split()
+        sex := (if (words.len() == 2 and parts.len() <= 2) Sex.from_name(words[1]) else none) ?else:
             eprint('Line %{i + 1}: expected `name m` or `name f: parent, parent`, found `%{line}`.')
             return none
         name := words[0]
@@ -53,15 +52,20 @@ fn Tree :: parse(text str) -> ?Tree:
             eprint('Line %{i + 1}: `%{name}` is in the tree twice.')
             return none
         parents := []str{}
+        tail := if (parts.len() == 2) parts[1] else ''
         for tail.split(',') |p|:
-            if p.trim().len() > 0:
-                parents += p.trim()
-        for parents |p|:
-            if !t.people.contains(p):
-                eprint('Line %{i + 1}: the parent `%{p}` comes before the child.')
+            parent := p.trim()
+            if parent.len() == 0:
+                continue
+            if !t.people.contains(parent):
+                eprint('Line %{i + 1}: the parent `%{parent}` comes before the child.')
                 return none
-            t.people[p].children += name
-        t.people[name] = Person{sex=if (words[1] == 'm') Sex.m else Sex.f, parents=parents, children={}}
+            if parents.contains(parent) or parents.len() == 2:
+                eprint('Line %{i + 1}: `%{name}` can have two parents, each once.')
+                return none
+            t.people[parent].children += name
+            parents += parent
+        t.people[name] = Person{sex=sex, parents=parents, children={}}
     return t
 
 -- Each ancestor of `name`, with the number of generations up, `name` itself at 0. The nearest count wins.
@@ -92,28 +96,31 @@ fn times(n int) -> str:
         case 2 => 'twice'
         else => '%{n} times'
 
+-- The word for a man or for a woman.
+fn (Sex) pick(male str, female str) -> str:
+    return if (self == .m) male else female
+
+-- A parent or a child `n` generations away: `father`, `grandfather`, `great-grandfather`.
+fn lineal(n int, word str) -> str:
+    return if (n == 1) word else great(n - 2, 'grand' + word)
+
 -- What `a` is to `b`, by sex of `a`: `up` generations from `a` and `down` from `b` meet at a common ancestor.
 fn relation(sex Sex, up int, down int) -> str:
-    male := sex == .m
     if up == 0:
-        -- `a` is the ancestor.
-        word := if (male) 'father' else 'mother'
-        return if (down == 1) word else great(down - 2, 'grand' + word)
+        return lineal(down, sex.pick('father', 'mother'))
     if down == 0:
-        word := if (male) 'son' else 'daughter'
-        return if (up == 1) word else great(up - 2, 'grand' + word)
+        return lineal(up, sex.pick('son', 'daughter'))
     if up == 1 and down == 1:
-        return if (male) 'brother' else 'sister'
+        return sex.pick('brother', 'sister')
     if up == 1:
-        return great(down - 2, if (male) 'uncle' else 'aunt')
+        return great(down - 2, sex.pick('uncle', 'aunt'))
     if down == 1:
-        return great(up - 2, if (male) 'nephew' else 'niece')
-    removed := if (up > down) up - down else down - up
+        return great(up - 2, sex.pick('nephew', 'niece'))
     cousin := '%{ordinal(min(up, down) - 1)} cousin'
-    return if (removed == 0) cousin else '%{cousin} %{times(removed)} removed'
+    return if (up == down) cousin else '%{cousin} %{times(math.abs(up - down))} removed'
 
 fn (&Tree) describe(a str, b str) -> str:
-    for [_]str{a, b} |n|:
+    for {a, b} |n|:
         if !self.people.contains(n):
             return '`%{n}` is not in the tree.'
     if a == b:
@@ -153,5 +160,5 @@ fn main() -> !void:
     if names.len() % 2 != 0:
         eprint('The names come in pairs.')
         os.exit(1)
-    for 0..names.len() / 2 |i|:
-        print(tree.describe(names[2 * i], names[2 * i + 1]))
+    for (0..names.len()).step_by(2) |i|:
+        print(tree.describe(names[i], names[i + 1]))

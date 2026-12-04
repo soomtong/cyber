@@ -5400,6 +5400,13 @@ fn EnumFns[] :: cases() -> [meta.enum_values(E).len()]E:
         res[#{i}] = #{meta.enum_values(E)[i]}
     return res
 
+--| The case named `name`, or `none`: `Fruit.from_name('kiwi')` is `.kiwi`. The name is the case as declared.
+fn EnumFns[] :: from_name(name str) -> ?E:
+    for EnumFns[E].cases() |c|:
+        if meta.enum_name(c) == name:
+            return c
+    return none
+
 #[bind] 
 type GenericVector[T Any] _
 

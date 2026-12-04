@@ -182,3 +182,20 @@ karan Classes 범주: `examples/shapes.cy`(trait `Shape`과 `[]^Dyn[Shape]`, 면
 촌수 이름, 사람은 `^Person`이 아니라 이름의 `Map`으로 가리킴), `examples/library.cy`(날짜 로그로 대출 · 반납 · 연장, 연체료).
 위 절의 여러 인덱스 · 함수 안 `const` · `?^Dyn` 반환 · 옵션 `== none` · 식 안 맨 `return` · `[N]T.to_slice`와 임시 `^Dyn` 누수
 수정을 끌어냈다. 매뉴얼에는 `[]^Dyn[Shape]` 목록과 템플릿의 `T(0)` 수 꼴을 더했다.
+
+## `E.from_name`, Classes 예제 다듬기
+
+- 모든 enum에 `E.from_name(text) -> ?E`: 선언한 이름 그대로의 case, 없으면 `none`(Zig `std.meta.stringToEnum`과 같다).
+  명령 · 태그 문자열을 enum으로 바꿔 `switch`가 모든 case를 다루게 한다.
+- 키워드 이름의 case(`case `return``)를 dot 리터럴 `.`return``과 `Action.`return``으로 쓴다(전에는 선언만 되고
+  'Could not infer ...' · 'Expected identifier.').
+- 깨지는 변경: `time`의 `Time` · `DateTime` · `Date` · `Duration`이 `Display`다. `print(d)` · `str(d)` · `'%{d}'`가
+  `format()`의 텍스트(`2026-03-02`, `1h30m`)를 준다. 전에는 `Date{days=20514}` 같은 레코드 꼴. 결정
+  `docs/decisions/project_enum_from_name.md`.
+- Classes 예제에서 문자열 `switch`(명령, 도형 종류, 성별)를 enum과 `from_name`으로, 맵 키 모으기를 `keys()`로,
+  `split('\n')`을 `lines()`로, 짝 인덱스 계산을 `step_by(2)`로, 한 줄씩 넣던 맵을 맵 리터럴로 바꿨다. `Matrix`는
+  `with Display`로 `%{m}`에 찍히고, 파서는 행을 다시 복사하지 않는다.
+- Fable 리뷰(2026-12-04) 뒤: library의 카탈로그를 맵 리터럴로, 같은 책 두 번 대출 · 들여쓴 주석 줄 고침, matrix의 정사각이
+  아닌 행렬 · 크기가 다른 벡터가 panic 대신 안내, `map`으로 float 변환, 다중 대입 swap, family_tree의 `Sex.pick` ·
+  `lineal`과 부모 중복 거절, vending_machine의 동전 오류를 따로 둔 error set · 대소문자 무시 명령, shapes의 `nan` · `inf`
+  거절과 enum에서 만든 도형 목록. alarm · sieve · parallel_jobs도 `Duration`을 그대로 보간한다.

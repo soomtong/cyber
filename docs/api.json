@@ -669,7 +669,8 @@
     {"module": "core", "name": "EnumFns", "syntax": "EnumFns[E]", "kind": "struct", "tparams": "[E Any]", "doc": "The functions that every enum type `E` has, called on the type: `E.cases()`. A function of the same name that the enum declares is found first.",
       "methods": [],
       "funcs": [
-        {"name": "cases", "sig": "cases() -> [meta.enum_values(E).len()]E", "doc": "Every case of the enum in the order of declaration: `for Fruit.cases() |f|:`."}
+        {"name": "cases", "sig": "cases() -> [meta.enum_values(E).len()]E", "doc": "Every case of the enum in the order of declaration: `for Fruit.cases() |f|:`."},
+        {"name": "from_name", "sig": "from_name(name str) -> ?E", "doc": "The case named `name`, or `none`: `Fruit.from_name('kiwi')` is `.kiwi`. The name is the case as declared."}
       ],
       "aliases": {}},
     {"module": "core", "name": "GenericVector", "syntax": "GenericVector[T]", "kind": "builtin", "tparams": "[T Any]",
@@ -1816,7 +1817,8 @@
         {"name": "utc", "recv": "&Time", "sig": "utc() -> DateTime", "doc": "Returns the date and time of day in UTC."},
         {"name": "to_offset", "recv": "&Time", "sig": "to_offset(offset int) -> RangeError!DateTime", "doc": "Returns the date and time of day at `offset` minutes east of UTC: 540 is +09:00, -210 is -03:30."},
         {"name": "to_zone", "recv": "&Time", "sig": "to_zone(zone Zone) -> DateTime", "doc": "Returns the date and time of day in a time zone."},
-        {"name": "format", "recv": "&Time", "sig": "format() -> str", "doc": "Returns the time as RFC 3339 in UTC, such as `2026-11-15T01:22:03.5Z`."},
+        {"name": "text", "recv": "&Time", "sig": "text() -> str", "doc": "Returns the time as RFC 3339 in UTC, such as `2026-11-15T01:22:03.5Z`. The text of `format()`: `print(x)` and `'%{x}'` show it."},
+        {"name": "format", "recv": "&Time", "sig": "format() -> str"},
         {"name": "format", "recv": "&Time", "sig": "format(fmt str) -> FormatError!str", "doc": "Returns the time in UTC in a `strftime` format. See `DateTime.format`."}
       ],
       "funcs": [],
@@ -1852,7 +1854,8 @@
         {"name": "add_days", "recv": "&DateTime", "sig": "add_days(n int) -> RangeError!DateTime", "doc": "Returns the value `n` days later, or earlier when `n` is negative. The time of day stays. In a time zone a day can be 23 or 25 hours, and a time of day that the new day does not have, or has twice, is read as `Disambiguation.compatible` says."},
         {"name": "add_months", "recv": "&DateTime", "sig": "add_months(n int) -> RangeError!DateTime", "doc": "Returns the value `n` months later. The day stays, or becomes the last day of a shorter month: January 31 plus one month is February 28 or 29."},
         {"name": "add_years", "recv": "&DateTime", "sig": "add_years(n int) -> RangeError!DateTime", "doc": "Returns the value `n` years later. February 29 becomes February 28 in a year that is not a leap year."},
-        {"name": "format", "recv": "&DateTime", "sig": "format() -> str", "doc": "Returns the value as RFC 3339, such as `2026-11-15T10:22:03.25+09:00`. UTC is written `Z`. The fraction of the second is left out when it is zero."},
+        {"name": "text", "recv": "&DateTime", "sig": "text() -> str", "doc": "Returns the value as RFC 3339, such as `2026-11-15T10:22:03.25+09:00`. UTC is written `Z`. The fraction of the second is left out when it is zero. The text of `format()`: `print(x)` and `'%{x}'` show it."},
+        {"name": "format", "recv": "&DateTime", "sig": "format() -> str"},
         {"name": "format", "recv": "&DateTime", "sig": "format(fmt str) -> FormatError!str", "doc": "Returns the value in a `strftime` format. Date: `%Y %y %m %d %e %j %b %h %B %a %A %u %w %G %V %U %W`. `%U` and `%W` are the week of the year, 00 to 53, with weeks that start on Sunday and on Monday: the days before the first Sunday or Monday are in week 00. Time of day: `%H %I %p %M %S %f %3f %6f %9f`. Offset: `%z` (`+0900`), `%:z` (`+09:00`), `%Z` (the abbreviation of the zone such as `KST`, or `UTC`, or the offset when the value has no zone). Others: `%F` (`%Y-%m-%d`), `%T` (`%H:%M:%S`), `%R` (`%H:%M`), `%D` (`%m/%d/%y`), `%s` (Unix seconds), `%n`, `%t`, `%%`. Names are in English. `error.Format` for another specifier."},
         {"name": "format_zoned", "recv": "&DateTime", "sig": "format_zoned() -> str", "doc": "Returns the value as RFC 9557: RFC 3339 with the name of the time zone in brackets, such as `2026-07-04T08:00:00-04:00[America/New_York]`. `time.parse_zoned` reads it back with its zone. A value without a zone, or in a zone that was not read from the time zone database by `time.zone` or `time.local` (one of `zone_from_tzif` or `zone_from_posix`, or the zone of the system when its name is not known), is written as `format()` writes it: `parse_zoned` could not find the zone by its name."}
       ],
@@ -1878,7 +1881,8 @@
         {"name": "at", "recv": "&Date", "sig": "at(hour int, minute int, second int) -> RangeError!DateTime", "doc": "Returns this day at a time of day in UTC."},
         {"name": "at", "recv": "&Date", "sig": "at(hour int, minute int, second int, zone Zone) -> RangeError!DateTime", "doc": "Returns this day at a time of day in a time zone. See `Zone.datetime`."},
         {"name": "at", "recv": "&Date", "sig": "at(hour int, minute int, second int, nsec int, offset int) -> RangeError!DateTime", "doc": "Returns this day at a time of day at `offset` minutes east of UTC."},
-        {"name": "format", "recv": "&Date", "sig": "format() -> str", "doc": "Returns the date as `2026-11-15`."},
+        {"name": "text", "recv": "&Date", "sig": "text() -> str", "doc": "Returns the date as `2026-11-15`. The text of `format()`: `print(x)` and `'%{x}'` show it."},
+        {"name": "format", "recv": "&Date", "sig": "format() -> str"},
         {"name": "format", "recv": "&Date", "sig": "format(fmt str) -> FormatError!str", "doc": "Returns the date in a `strftime` format. See `DateTime.format`. A specifier of the time of day or of the offset is `error.Format`."}
       ],
       "funcs": [],
@@ -1900,7 +1904,8 @@
         {"name": ">", "recv": "&Duration", "sig": ">(o Duration) -> bool"},
         {"name": ">=", "recv": "&Duration", "sig": ">=(o Duration) -> bool"},
         {"name": "round", "recv": "&Duration", "sig": "round(m Duration) -> Duration", "doc": "Returns the duration rounded to the nearest multiple of `m`, halfway away from zero: `time.nanos(133842125).round(time.millis(1))` is `134ms`. A zero or negative `m` returns the duration unchanged, and a result past the range of `Duration` is the longest duration of that sign."},
-        {"name": "format", "recv": "&Duration", "sig": "format() -> str", "doc": "Returns the duration as text that `parse_duration` reads back. Below a second it is in the largest unit of `ms`, `µs` and `ns` that is at most the duration, such as `271.49ms`, `7.292µs` or `15ns`. From a second it is in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or `-1h30m`. Zero is `0s`. No digit is rounded off."}
+        {"name": "text", "recv": "&Duration", "sig": "text() -> str", "doc": "Returns the duration as text that `parse_duration` reads back. Below a second it is in the largest unit of `ms`, `µs` and `ns` that is at most the duration, such as `271.49ms`, `7.292µs` or `15ns`. From a second it is in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or `-1h30m`. Zero is `0s`. No digit is rounded off. The text of `format()`: `print(x)` and `'%{x}'` show it."},
+        {"name": "format", "recv": "&Duration", "sig": "format() -> str"}
       ],
       "funcs": [],
       "aliases": {}},

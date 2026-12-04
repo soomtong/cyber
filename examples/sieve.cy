@@ -73,4 +73,4 @@ fn main():
     else:
         last := primes[count - ShowLast..]
         print('%{grouped(count)} primes up to %{grouped(n)}, the last %{ShowLast}: %{last.join(', ')}')
-    print('Sieved the odd numbers up to %{grouped(n)} in %{took.round(time.micros(100)).format()}.')
+    print('Sieved the odd numbers up to %{grouped(n)} in %{took.round(time.micros(100))}.')

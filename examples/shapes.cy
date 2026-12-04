@@ -80,50 +80,60 @@ fn (&Polygon) perimeter() -> float:
 fn (&Polygon) name() -> str:
     return '%{self.n}-gon side %{self.side}'
 
--- The numbers each kind of shape takes.
-fn form(kind str) -> ?str:
-    return switch kind:
-        case 'circle' => 'circle <radius>'
-        case 'rect' => 'rect <width> <height>'
-        case 'square' => 'square <side>'
-        case 'triangle' => 'triangle <a> <b> <c>'
-        case 'polygon' => 'polygon <sides> <side>'
-        else => none
+type Kind enum:
+    case circle
+    case rect
+    case square
+    case triangle
+    case polygon
+
+-- The numbers that a shape of the kind takes.
+fn (Kind) usage() -> str:
+    return switch self:
+        case .circle => 'circle <radius>'
+        case .rect => 'rect <width> <height>'
+        case .square => 'square <side>'
+        case .triangle => 'triangle <a> <b> <c>'
+        case .polygon => 'polygon <sides> <side>'
+
+fn (Kind) arity() -> int:
+    return switch self:
+        case .circle, .square => 1
+        case .rect, .polygon => 2
+        case .triangle => 3
 
 -- A shape from words such as `rect 3 4`. A shape that is not one is told on stderr.
 fn parse(text str) -> ?^Dyn[Shape]:
     words := text.split()
-    if words.len() == 0:
-        eprint('An empty shape.')
+    kind := (if (words.len() > 0) Kind.from_name(words[0]) else none) ?else:
+        eprint('`%{text}` is not a shape. The shapes are:')
+        for Kind.cases() |k|:
+            eprint('  %{k.usage()}')
         return none
-    kind := words[0]
-    usage := form(kind) ?else:
-        eprint('`%{kind}` is not a shape: circle, rect, square, triangle or polygon.')
+    if words.len() != kind.arity() + 1:
+        eprint('Expected `%{kind.usage()}`, found `%{text}`.')
         return none
-    nums := []float{}
-    for words[1..] |w|:
-        n := float.parse(w) !else 0.0
-        if n <= 0:
+    n := [3]float(0)
+    for words[1..] |i, w|:
+        n[i] = float.parse(w) !else 0
+        if n[i] <= 0 or !math.is_finite(n[i]):
             eprint('`%{w}` in `%{text}` is not a number above 0.')
             return none
-        nums += n
-    if nums.len() != usage.split().len() - 1:
-        eprint('Expected `%{usage}`, found `%{text}`.')
-        return none
     switch kind:
-        case 'circle': return ^Circle{r=nums[0]}
-        case 'rect': return ^Rect{w=nums[0], h=nums[1]}
-        case 'square': return ^Rect{w=nums[0], h=nums[0]}
-        case 'triangle':
-            t := Triangle.make(nums[0], nums[1], nums[2]) ?else:
-                eprint('No triangle has the sides %{words[1..].join(', ')}: each side is shorter than the other two together.')
+        case .circle: return ^Circle{r=n[0]}
+        case .rect: return ^Rect{w=n[0], h=n[1]}
+        case .square: return ^Rect{w=n[0], h=n[0]}
+        case .triangle:
+            t := Triangle.make(n[0], n[1], n[2]) ?else:
+                eprint('`%{text}` is not a triangle: each side is shorter than the other two together.')
                 return none
             return ^t
-        else:
-            if nums[0] < 3 or nums[0] != math.floor(nums[0]):
+        case .polygon:
+            sides := int.parse(words[1]) !else 0
+            if sides < 3:
                 eprint('A polygon has a whole number of sides, 3 or more, found `%{words[1]}`.')
                 return none
-            return ^Polygon{n=int(nums[0]), side=nums[1]}
+            return ^Polygon{n=sides, side=n[1]}
 
 const Sample = [_]str{'circle 1', 'square 2', 'rect 3 1.5', 'triangle 3 4 5', 'polygon 6 1', 'polygon 100 0.1'}
 
@@ -134,9 +144,9 @@ fn main():
     for texts |t|:
         shapes += parse(t) ?else os.exit(1)
     shapes.sort_by_key(|s| s.area())
-    total_area, total_perimeter := 0.0, 0.0
+    area, perimeter := 0.0, 0.0
     for shapes |s|:
         print(s.describe())
-        total_area += s.area()
-        total_perimeter += s.perimeter()
-    print('%{shapes.len()} shapes: area %{total_area.fmt({places=2})}, perimeter %{total_perimeter.fmt({places=2})}')
+        area += s.area()
+        perimeter += s.perimeter()
+    print('%{shapes.len()} shapes: area %{area.fmt({places=2})}, perimeter %{perimeter.fmt({places=2})}')

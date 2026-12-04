@@ -8,12 +8,6 @@
 use os
 use time
 
-const Catalog = '''B1 | The Hobbit | J. R. R. Tolkien | 2
-B2 | Dune | Frank Herbert | 1
-B3 | Beloved | Toni Morrison | 1
-B4 | The Left Hand of Darkness | Ursula K. Le Guin | 1
-'''
-
 const SampleLog = '''2026-03-02 ann borrow B1
 2026-03-02 ann borrow B2
 2026-03-03 ben borrow B2
@@ -36,7 +30,6 @@ const MaxLoans = 3
 
 type Book:
     title  str
-    author str
     copies int
 
 type Loan:
@@ -47,12 +40,14 @@ type Loan:
 
 type Action enum:
     case borrow
-    case give_back
+    -- A keyword is a case name in backticks.
+    case `return`
     case renew
 
 type LoanError error:
     case NoSuchBook
     case NoCopyLeft
+    case AlreadyHas
     case TooMany
     case NotBorrowed
     case Late
@@ -70,17 +65,19 @@ fn money(cents int) -> str:
 fn days(n int) -> str:
     return if (n == 1) '1 day' else '%{n} days'
 
-fn parse_action(word str) -> ?Action:
-    return switch word:
-        case 'borrow' => .borrow
-        case 'return' => .give_back
-        case 'renew' => .renew
-        else => none
-
+-- The copies of `book` that are out.
 fn (&Library) out(book str) -> int:
     n := 0
     for self.loans |l|:
         if l.book == book:
+            n += 1
+    return n
+
+-- The books that `member` has.
+fn (&Library) held(member str) -> int:
+    n := 0
+    for self.loans |l|:
+        if l.member == member:
             n += 1
     return n
 
@@ -92,13 +89,11 @@ fn (&Library) find(member str, book str) -> ?int:
 
 fn (&&Library) borrow(day time.Date, member str, book str) -> LoanError!time.Date:
     b := self.books.get(book) ?else return .NoSuchBook
+    if self.find(member, book) != none:
+        return .AlreadyHas
     if self.out(book) >= b.copies:
         return .NoCopyLeft
-    held := 0
-    for self.loans |l|:
-        if l.member == member:
-            held += 1
-    if held >= MaxLoans:
+    if self.held(member) >= MaxLoans:
         return .TooMany
     due := day.add_days(LoanDays) !else panic('A date past the range of `time.Date`.')
     self.loans += Loan{member=member, book=book, due=due, renewed=false}
@@ -116,19 +111,25 @@ fn (&&Library) give_back(day time.Date, member str, book str) -> LoanError!int:
 
 fn (&&Library) renew(day time.Date, member str, book str) -> LoanError!time.Date:
     i := self.find(member, book) ?else return .NotBorrowed
-    if day > self.loans[i].due:
+    loan := &&self.loans[i]
+    if day > loan.due:
         return .Late
-    if self.loans[i].renewed:
+    if loan.renewed:
         return .RenewedOnce
-    self.loans[i].due = self.loans[i].due.add_days(LoanDays) !else panic('A date past the range of `time.Date`.')
-    self.loans[i].renewed = true
-    return self.loans[i].due
+    loan.due = loan.due.add_days(LoanDays) !else panic('A date past the range of `time.Date`.')
+    loan.renewed = true
+    return loan.due
+
+-- The title of the book, or the code of one that the library does not have.
+fn (&Library) title(book str) -> str:
+    return self.books.get(book)?.title ?else book
 
 fn (&Library) why(err LoanError, member str, book str) -> str:
-    title := self.books.get(book)?.title ?else book
+    title := self.title(book)
     return switch err:
         case .NoSuchBook => 'there is no book `%{book}`'
         case .NoCopyLeft => 'every copy of %{title} is out'
+        case .AlreadyHas => '%{member} has %{title} already'
         case .TooMany => '%{member} has %{MaxLoans} books already'
         case .NotBorrowed => '%{member} does not have %{title}'
         case .Late => '%{title} is late and must come back first'
@@ -140,47 +141,35 @@ fn (&&Library) run(line str) -> ?time.Date:
     if words.len() != 4:
         return none
     day := time.parse_date(words[0]) !else return none
-    action := parse_action(words[2]) ?else return none
+    action := Action.from_name(words[2]) ?else return none
     member, book := words[1], words[3]
-    title := self.books.get(book)?.title ?else book
-    head := '%{day.format()} %{member.pad_right(4)}'
+    title := self.title(book)
+    head := '%{day} %{member.pad_right(4)}'
     try:
         switch action:
             case .borrow:
                 due := self.borrow(day, member, book)!
-                print('%{head} borrows %{title}, due %{due.format()}')
-            case .give_back:
+                print('%{head} borrows %{title}, due %{due}')
+            case .`return`:
                 fine := self.give_back(day, member, book)!
                 late := if (fine > 0) ', %{days(fine / FinePerDay)} late: %{money(fine)}' else ''
                 print('%{head} returns %{title}%{late}')
             case .renew:
                 due := self.renew(day, member, book)!
-                print('%{head} renews %{title}, due %{due.format()}')
+                print('%{head} renews %{title}, due %{due}')
     else |err|:
         print('%{head} can not %{words[2]} %{book}: %{self.why(err, member, book)}')
     return day
 
-fn parse_catalog(text str) -> Map[str, Book]:
-    res := Map[str, Book]{}
-    for text.split('\n') |line|:
-        parts := line.split('|')
-        if parts.len() != 4:
-            continue
-        copies := int.parse(parts[3].trim()) !else 1
-        res[parts[0].trim()] = Book{title=parts[1].trim(), author=parts[2].trim(), copies=copies}
-    return res
-
 fn (&Library) report(today time.Date):
-    print('\nOn %{today.format()}:')
+    print('\nOn %{today}:')
     if self.loans.len() == 0:
         print('  No book is out.')
     for self.loans |l|:
         late := today - l.due
-        state := if (late > 0) '%{days(late)} late, %{money(late * FinePerDay)} so far' else 'due %{l.due.format()}'
+        state := if (late > 0) '%{days(late)} late, %{money(late * FinePerDay)} so far' else 'due %{l.due}'
         print('  %{l.member.pad_right(4)} %{self.books[l.book].title.pad_right(26)} %{state}')
-    members := []str{}
-    for self.fines |e|:
-        members += e.key
+    members := self.fines.keys()
     members.sort()
     for members |m|:
         print('  %{m} owes %{money(self.fines[m])}')
@@ -197,10 +186,20 @@ fn main() -> !void:
             log = os.read_file(arg) !else |err|:
                 eprint('%{arg}: %{err}')
                 os.exit(1)
-    lib := Library{books=parse_catalog(Catalog), loans={}, fines=Map[str, int]{}}
+    lib := Library{
+        books = Map[str, Book]{
+            B1 = {title='The Hobbit', copies=2},
+            B2 = {title='Dune', copies=1},
+            B3 = {title='Beloved', copies=1},
+            B4 = {title='The Left Hand of Darkness', copies=1},
+        },
+        loans = {},
+        fines = Map[str, int]{},
+    }
     var last ?time.Date = none
-    for log.split('\n') |i, line|:
-        if line.trim().len() == 0 or line.starts_with('#'):
+    for log.lines() |i, raw|:
+        line := raw.trim()
+        if line.len() == 0 or line.starts_with('#'):
             continue
         last = lib.run(line) ?else:
             eprint('Line %{i + 1}: expected `<date> <member> borrow|return|renew <book>`, found `%{line}`.')

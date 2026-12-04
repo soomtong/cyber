@@ -2119,10 +2119,11 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             const parent = try evalExprInfer(c, access_expr.left);
             defer deinitExpr(c, parent);
 
-            if (access_expr.right.type() != .ident) {
+            // A name that is a keyword is written in backticks: `Action.`return``.
+            if (access_expr.right.type() != .ident and access_expr.right.type() != .raw_string_lit) {
                 return c.reportErrorFmt("Expected identifier.", &.{}, access_expr.right);
             }
-            const name = access_expr.right.as_name();
+            const name = access_expr.right.declName();
             switch (parent.kind) {
                 .value => {
                     return accessValue(c, parent.data.value, name, access_expr.right);

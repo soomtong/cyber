@@ -274,7 +274,12 @@ pub const Literal = extern struct {
     }
 
     pub fn as_dot_infer_name(self: *Literal) []const u8 {
-        return self.value.ptr[1..self.value.len];
+        const name = self.value.ptr[1..self.value.len];
+        // A name that is a keyword is written in backticks: `.`return``.
+        if (name.len >= 2 and name[0] == '`' and name[name.len - 1] == '`') {
+            return name[1..name.len - 1];
+        }
+        return name;
     }
 
     pub fn as_at_infer_name(self: *Literal) []const u8 {

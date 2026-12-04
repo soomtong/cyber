@@ -44,8 +44,21 @@ fn (&Frac) `/`(o Frac) -> Frac:
 fn (&Frac) text() -> str:
     return if (self.den == 1) '%{self.num}' else '%{self.num}/%{self.den}'
 
+fn (&Frac) to_float() -> float:
+    return float(self.num) / float(self.den)
+
+-- `3`, `-2/4` or none.
+fn Frac :: parse(w str) -> ?Frac:
+    parts := w.split('/')
+    num := int.parse(parts[0]) !else return none
+    den := 1
+    if parts.len() == 2:
+        den = int.parse(parts[1]) !else return none
+    return if (den == 0 or parts.len() > 2) none else Frac.of(num, den)
+
 -- A matrix of `rows` x `cols` numbers, row by row.
 type Matrix[T Any]:
+    with Display
     rows int
     cols int
     data []T
@@ -95,9 +108,7 @@ fn (&Matrix[]) transpose() -> Self:
 
 fn (&&Matrix[]) swap_rows(a int, b int):
     for 0..self.cols |c|:
-        t := self[a, c]
-        self[a, c] = self[b, c]
-        self[b, c] = t
+        self[a, c], self[b, c] = self[b, c], self[a, c]
 
 -- A copy with its own numbers. A copy of the struct (`self.*`) would share `data`, as a copy of a slice does.
 fn (&Matrix[]) copy() -> Self:
@@ -119,7 +130,7 @@ fn (&Matrix[]) eliminate(rhs &&Self) -> T:
             rhs.swap_rows(pivot, col)
             det = -det
         p := m[col, col]
-        det = det * p
+        det *= p
         for 0..m.cols |c|:
             m[col, c] /= p
         for 0..rhs.cols |c|:
@@ -146,54 +157,60 @@ fn (&Matrix[]) inverse() -> ?Self:
         return none
     return inv
 
+-- A matrix of the same shape with `f` of each number.
+fn (&Matrix[]) map(f fn(T) -> %U) -> Matrix[U]:
+    data := []U{}
+    for self.data |v|:
+        data += f(v)
+    return {rows=self.rows, cols=self.cols, data=data}
+
+-- The rows in brackets, the numbers right-aligned in columns of one width.
 fn (&Matrix[]) text() -> str:
-    cells := []str{}
     width := 0
     for self.data |v|:
-        cells += str(v)
-        width = max(width, cells.last().count())
+        width = max(width, str(v).count())
     lines := []str{}
     for 0..self.rows |r|:
         row := []str{}
         for 0..self.cols |c|:
-            row += cells[r * self.cols + c].pad_left(width)
+            row += str(self[r, c]).pad_left(width)
         lines += '  [%{row.join('  ')}]'
     return lines.join('\n')
 
+-- Numbers split by spaces: `2 1 -1/2`.
+fn parse_row(text str) -> ?[]Frac:
+    row := []Frac{}
+    for text.split() |w|:
+        row += Frac.parse(w) ?else return none
+    return row
+
+-- Rows split by `;`, all of the same length: `2 1; -1 1/2`.
 fn parse_matrix(text str) -> ?Matrix[Frac]:
-    rows := [][]Frac{}
+    m := Matrix[Frac]{rows=0, cols=0, data={}}
     for text.split(';') |line|:
-        row := []Frac{}
-        for line.split() |w|:
-            row += parse_frac(w) ?else return none
-        rows += row
-    if rows.len() == 0 or rows[0].len() == 0:
-        return none
-    m := Matrix[Frac].zero(rows.len(), rows[0].len())
-    for 0..rows.len() |r|:
-        if rows[r].len() != m.cols:
+        row := parse_row(line) ?else return none
+        if m.rows == 0:
+            m.cols = row.len()
+        if row.len() != m.cols or m.cols == 0:
             return none
-        for 0..m.cols |c|:
-            m[r, c] = rows[r][c]
+        m.rows += 1
+        m.data += row
     return m
 
-fn parse_frac(w str) -> ?Frac:
-    parts := w.split('/')
-    num := int.parse(parts[0]) !else return none
-    if parts.len() == 1:
-        return Frac(num)
-    den := int.parse(parts[1]) !else return none
-    return if (den == 0 or parts.len() > 2) none else Frac.of(num, den)
+-- A column of the numbers of a row: `8 -11 -3`.
+fn parse_column(text str) -> ?Matrix[Frac]:
+    data := parse_row(text) ?else return none
+    return Matrix[Frac]{rows=data.len(), cols=1, data=data}
 
 fn report(a &Matrix[%T], b &Matrix[T]):
-    print('A =\n%{a.text()}')
+    print('A =\n%{a}')
     print('det A = %{a.det()}')
-    print('A^T =\n%{a.transpose().text()}')
-    print('A * A =\n%{(a * a).text()}')
+    print('A^T =\n%{a.transpose()}')
+    print('A * A =\n%{a * a}')
     if a.inverse() |inv|:
-        print('A^-1 =\n%{inv.text()}')
-        print('A * A^-1 =\n%{(a * inv).text()}')
-        print('x = A^-1 b =\n%{(inv * b).text()}')
+        print('A^-1 =\n%{inv}')
+        print('A * A^-1 =\n%{a * inv}')
+        print('x = A^-1 b =\n%{inv * b}')
     else:
         print('A has no inverse.')
 
@@ -202,13 +219,12 @@ fn main():
     a := parse_matrix(if (args.len() > 0) args[0] else '2 1 -1; -3 -1 2; -2 1 2') ?else:
         eprint('A matrix is rows of numbers split by `;`, all of the same length: `1 2; 3 4`.')
         os.exit(1)
-    b_text := if (args.len() > 1) args[1] else '8 -11 -3'
-    b := parse_matrix(b_text.split().join(';')) ?else:
+    b := parse_column(if (args.len() > 1) args[1] else '8 -11 -3') ?else:
         eprint('A vector is numbers split by spaces.')
         os.exit(1)
+    if a.rows != a.cols or b.rows != a.rows:
+        eprint('A is %{a.rows}x%{a.cols} and b has %{b.rows} numbers: give a square matrix and a vector of its size.')
+        os.exit(1)
     report(&a, &b)
-    fa := Matrix[float].zero(a.rows, a.cols)
-    for 0..a.data.len() |i|:
-        fa.data[i] = float(a.data[i].num) / float(a.data[i].den)
-    if fa.inverse() |inv|:
-        print('\nIn float, A^-1 =\n%{inv.text()}')
+    if a.map(|f| f.to_float()).inverse() |inv|:
+        print('\nIn float, A^-1 =\n%{inv}')

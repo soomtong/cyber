@@ -83,6 +83,7 @@ type Diag:
 --| An instant: seconds and nanoseconds since 1970-01-01T00:00:00Z.
 --| The range is 0001-01-02T00:00:00Z to 9999-12-30T23:59:59.999999999Z.
 type Time:
+    with Display
     -sec  int
     -nsec int
 
@@ -90,6 +91,7 @@ type Time:
 --| `==` looks at the offset and the zone too: two values of the same instant at different offsets or in different
 --| zones are not `==`. Compare `a.time() == b.time()` for the instant.
 type DateTime:
+    with Display
     -sec  int
     -nsec int
     -off  int
@@ -97,10 +99,12 @@ type DateTime:
 
 --| A calendar day, 0001-01-01 to 9999-12-31.
 type Date:
+    with Display
     -days int
 
 --| A length of time with nanosecond resolution, negative or positive. A day is 86400 seconds.
 type Duration:
+    with Display
     -sec  int
     -nsec int
 
@@ -488,6 +492,10 @@ fn (&Duration) round(m Duration) -> Duration:
 --| Returns the duration as text that `parse_duration` reads back. Below a second it is in the largest unit of
 --| `ms`, `µs` and `ns` that is at most the duration, such as `271.49ms`, `7.292µs` or `15ns`. From a second it is
 --| in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or `-1h30m`. Zero is `0s`. No digit is rounded off.
+--| The text of `format()`: `print(x)` and `'%{x}'` show it.
+fn (&Duration) text() -> str:
+    return self.format()
+
 fn (&Duration) format() -> str:
     a := self.abs()
     var buf []byte = {}
@@ -637,6 +645,10 @@ fn (&Time) to_zone(zone Zone) -> DateTime:
     return in_zone(self.sec, self.nsec, zone)
 
 --| Returns the time as RFC 3339 in UTC, such as `2026-11-15T01:22:03.5Z`.
+--| The text of `format()`: `print(x)` and `'%{x}'` show it.
+fn (&Time) text() -> str:
+    return self.format()
+
 fn (&Time) format() -> str:
     return self.utc().format()
 
@@ -805,6 +817,10 @@ fn (&DateTime) add_years(n int) -> RangeError!DateTime:
 
 --| Returns the value as RFC 3339, such as `2026-11-15T10:22:03.25+09:00`. UTC is written `Z`.
 --| The fraction of the second is left out when it is zero.
+--| The text of `format()`: `print(x)` and `'%{x}'` show it.
+fn (&DateTime) text() -> str:
+    return self.format()
+
 fn (&DateTime) format() -> str:
     var buf []byte = {}
     c := civil_from_days(self.local_day())
@@ -942,6 +958,10 @@ fn (&Date) at(hour int, minute int, second int, nsec int, offset int) -> RangeEr
     return make_datetime(self.days, hour, minute, second, nsec, offset)
 
 --| Returns the date as `2026-11-15`.
+--| The text of `format()`: `print(x)` and `'%{x}'` show it.
+fn (&Date) text() -> str:
+    return self.format()
+
 fn (&Date) format() -> str:
     var buf []byte = {}
     c := civil_from_days(self.days)

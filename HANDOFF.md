@@ -37,7 +37,9 @@
   2026-12-04): 초안 다섯(shapes, vending_machine, matrix, family_tree, library)이 만든 마찰 중 여러 인덱스 `m[r, c]`와 함수 안
   `const`(사용자 결정, `project_index_multi.md` · `project_const_local.md`), `?^Dyn` 반환, 옵션 `== none`, 식 안 맨 `return`,
   `[N]T.to_slice`, 임시 `^Dyn` 메서드 호출 누수는 고쳤다. Classes 다섯은 examples/에 들어갔다(2026-12-04,
-  `711d6fe9`). 다음 범주는 사용자에게 묻는다.
+  `711d6fe9`), 사용자 지시("우아하게, Pythonic하지 않게")로 다듬고 Fable 리뷰를 반영(`E.from_name`, 키워드 case,
+  시간 타입 `Display`, `project_enum_from_name.md`). 리뷰가 낸 std 후보(`split_once`, `first()` · `get(i)`, enum 값의
+  `name()`, `strip_prefix`, `count(pred)`)는 정하지 않았다(같은 문서 끝). 다음 범주는 사용자에게 묻는다.
 - [x] 매뉴얼 보강: 지난 예제 서른셋의 규칙 · 패턴 · 이디엄을 `docs/docs.md`에 채움(2026-12-03, unreleased.md "매뉴얼 보강").
   새 예제는 위 규칙대로 그때그때. 하다 드러난 마찰은 아래 "결정 대기: 매뉴얼에서 드러난 마찰".
 - [ ] 매뉴얼에서 드러난 마찰(사용자 결정 2026-12-03, 모두 권장안): `!else none` · `else none`의 `?T` 추론(끝,

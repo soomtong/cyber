@@ -646,4 +646,12 @@ time.sleep(time.seconds(0))
 time.sleep(-time.seconds(5))
 t.eq(true, time.monotonic() - start < time.seconds(5))
 
+-- The types are `Display`: their text is `format()`.
+day := time.parse_date('2026-03-02')!
+t.eq(str(day), '2026-03-02')
+t.eq('due %{day}', 'due 2026-03-02')
+t.eq(str(time.parse_duration('1h30m')!), '1h30m')
+t.eq(str(time.unix(0)!), '1970-01-01T00:00:00Z')
+t.eq(str(time.parse('2026-11-15T10:22:03.5+09:00')!), '2026-11-15T10:22:03.5+09:00')
+
 --cytest: pass

@@ -9,8 +9,10 @@ use os
 -- The coins the machine takes and gives, the largest first.
 const Coins = [_]int{100, 25, 10, 5}
 
-type VendError error:
+type CoinError error:
     case BadCoin
+
+type SaleError error:
     case UnknownCode
     case SoldOut
     case NotEnough
@@ -38,7 +40,7 @@ fn coins_text(coins []int) -> str:
         parts += if (c >= 100) money(c) else '%{c}c'
     return parts.join(' ')
 
-fn (&&Machine) insert(coin int) -> VendError!void:
+fn (&&Machine) insert(coin int) -> CoinError!void:
     i := Coins.index(coin) ?else return .BadCoin
     self.box[i] += 1
     self.credit += coin
@@ -68,7 +70,7 @@ fn (&&Machine) take(coins []int):
         self.box[Coins.index(c).?] -= 1
 
 -- Sells the item of `code` for the credit and returns the change. The credit stays when the sale fails.
-fn (&&Machine) select(code str) -> VendError![]int:
+fn (&&Machine) select(code str) -> SaleError![]int:
     item := self.items.get(code) ?else return .UnknownCode
     if item.stock == 0:
         return .SoldOut
@@ -88,9 +90,7 @@ fn (&&Machine) refund() -> []int:
     return coins
 
 fn (&Machine) list():
-    codes := []str{}
-    for self.items |e|:
-        codes += e.key
+    codes := self.items.keys()
     codes.sort()
     for codes |code|:
         item := self.items[code]
@@ -98,30 +98,40 @@ fn (&Machine) list():
         print('  %{code}  %{item.name.pad_right(14)} %{money(item.price).pad_left(6)}  %{stock}')
     print('  credit %{money(self.credit)}')
 
-fn (&Machine) why(err VendError, code str) -> str:
+fn (&Machine) why(err SaleError, code str) -> str:
+    item := self.items.get(code) ?else return 'There is no item `%{code}`.'
     return switch err:
-        case .BadCoin => 'The machine takes the coins %{Coins.join(', ')}.'
         case .UnknownCode => 'There is no item `%{code}`.'
-        case .SoldOut => '%{self.items[code].name} is sold out.'
-        case .NotEnough => '%{self.items[code].name} costs %{money(self.items[code].price)}, the credit is %{money(self.credit)}.'
-        case .NoChange => 'Exact change only: the box can not give %{money(self.credit - self.items[code].price)} back.'
+        case .SoldOut => '%{item.name} is sold out.'
+        case .NotEnough => '%{item.name} costs %{money(item.price)}, the credit is %{money(self.credit)}.'
+        case .NoChange => 'Exact change only: the box can not give %{money(self.credit - item.price)} back.'
+
+type Command enum:
+    case list
+    case insert
+    case select
+    case refund
+    case restock
+    case quit
 
 -- Runs one command. Whether to go on.
 fn (&&Machine) run(line str) -> bool:
     words := line.split()
     if words.len() == 0:
         return true
-    switch words[0]:
-        case 'list':
+    cmd := Command.from_name(words[0].lower()) ?else:
+        print('Commands: list, insert <coin>..., select <code>, refund, restock <code> <count>, quit')
+        return true
+    switch cmd:
+        case .list:
             self.list()
-        case 'insert':
+        case .insert:
             for words[1..] |w|:
-                coin := int.parse(w) !else 0
-                self.insert(coin) !else |err|:
-                    print(self.why(err, ''))
+                self.insert(int.parse(w) !else 0) !else:
+                    print('`%{w}` is not a coin: the machine takes %{Coins.join(', ')}.')
                     continue
             print('credit %{money(self.credit)}')
-        case 'select':
+        case .select:
             if words.len() != 2:
                 print('select <code>')
                 return true
@@ -130,9 +140,9 @@ fn (&&Machine) run(line str) -> bool:
                 print(self.why(err, code))
                 return true
             print('%{self.items[code].name}, change %{coins_text(change)}')
-        case 'refund':
+        case .refund:
             print('refund %{coins_text(self.refund())}')
-        case 'restock':
+        case .restock:
             if words.len() != 3:
                 print('restock <code> <count>')
                 return true
@@ -142,18 +152,22 @@ fn (&&Machine) run(line str) -> bool:
                 print('restock <code> <count>: a code of the list and a count above 0')
                 return true
             self.items[code].stock += n
-        case 'quit':
+            print('%{self.items[code].name}, %{self.items[code].stock} left')
+        case .quit:
             return false
-        else:
-            print('Commands: list, insert <coin>..., select <code>, refund, restock <code> <count>, quit')
     return true
 
 fn main() -> !void:
-    m := Machine{items=Map[str, Item]{}, box={4, 4, 4, 0}, credit=0}
-    m.items['A1'] = Item{name='Water', price=100, stock=5}
-    m.items['A2'] = Item{name='Cola', price=125, stock=3}
-    m.items['B1'] = Item{name='Chips', price=85, stock=1}
-    m.items['B2'] = Item{name='Chocolate', price=140, stock=0}
+    m := Machine{
+        items = Map[str, Item]{
+            A1 = {name='Water', price=100, stock=5},
+            A2 = {name='Cola', price=125, stock=3},
+            B1 = {name='Chips', price=85, stock=1},
+            B2 = {name='Chocolate', price=140, stock=0},
+        },
+        box = {4, 4, 4, 0},
+        credit = 0,
+    }
     args := os.args()[1..]
     for args |cmd|:
         print('> %{cmd}')

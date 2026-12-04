@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# FIND: v0.5.7
-TAG=0.5.7
+# FIND: v0.5.8
+TAG=0.5.8
 if [[ "$@" != "" ]]
 then
   TAG="$@"

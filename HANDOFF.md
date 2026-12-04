@@ -2,7 +2,7 @@
 
 지난 연대기는 `docs/history/handoff-archive-2026-11.md`(0.4.15 ~ 0.5.1), `docs/history/handoff-archive-2026-12.md`(0.5.2 ~ 0.5.6 뒤,
 끝난 항목 원문). 릴리스별 내용은 `docs/releases/<버전>.md`, 미릴리스 변경은 `docs/releases/unreleased.md`, 결정은
-`docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-262까지).
+`docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-266까지).
 
 ## 현재 상태
 
@@ -12,7 +12,9 @@
   (`project_alias_exclusivity.md`), 전역 초기화 복사. 깨지는 변경은 노트의 "호환성". 릴리스 run은 arm64 미배정 재시도
   둘째에 성공(`project_fork_release_ci.md`).
 - 이전 릴리스 0.5.7(2026-12-02, `97609a99`, `build-192-97609a9`).
-- master는 origin과 같다(릴리스 기록 커밋까지). `docs/releases/unreleased.md`는 비었다.
+- master는 origin보다 앞선다(Files 범주 작업, push 안 함). `docs/releases/unreleased.md`에 "파일 다루기(karan Files 범주)"
+  등이 쌓였다. 마지막 전체 verify는 `a902b2b8`에서 16단계 모두 rc=0(2026-12-04).
+- 구현 하나마다 Fable 서브에이전트 코드 리뷰 → 반영 → 커밋(사용자 지시 2026-12-04).
 - 다른 저장소(2026-12-04 push):
   - cyber.nvim: `47b490a` checkhealth 최소 버전 0.5.8까지.
   - tars-agent: `cc1d2ea`(cyber 0.5.8로 옮김, push 안 함).
@@ -45,7 +47,14 @@
   시간 타입 `Display`, `project_enum_from_name.md`). 리뷰가 낸 std 후보(`split_once`, `first()` · `get(i)`, enum 값의
   `name()`, `strip_prefix`, `count(pred)`)는 정하지 않았다(같은 문서 끝). karan Data Structures는 역색인 하나뿐이라 고전
   자료구조 다섯(linked_list, binary_tree, trie, lru_cache, ring_buffer)을 더했다(사용자 결정 2026-12-04,
-  `project_print_view.md`, Fable 리뷰 반영). 다음 범주는 사용자에게 묻는다.
+  `project_print_view.md`, Fable 리뷰 반영). Files 범주(사용자 결정 2026-12-04, `project_os_files.md` 결정 1~12)는 끝:
+  std에 `os.read_dir` · `rename` · `rename_new` · `copy_file` · `OpenMode.append` · `append_file` · `create_dir_all` ·
+  `remove_dir_all` · `temp_dir` · `make_temp_dir` · `set_file_mtime` · `FileInfo.device`, 예제 셋(copy_tree, bulk_rename,
+  dup_finder). 하며 고친 결함: F-263 ~ F-266(빈 span, `[N]T` 끝 조각, NUL 바늘 `str.index`), `parse_args` 빈 인자,
+  `str.split` 끝 빈 조각(깨지는 변경), wasm32 `set_file_mtime`. 결정 대기: `project_os_files.md` 끝 "예제가 드러낸 다음 후보"
+  (`!else` void 블록, `Walker.skip`, `Set`, chmod · symlink · `link_info`, 바이트 크기 포매터, enum 이름, `parse_args` `--`,
+  `main` 오류 trace, `Wyhash.update` 속도, wasi의 `os`). 사용자에게 묻고, 다음 범주도 묻는다.
+- [ ] tars-agent `docs/TODO.md`에 "cyber 0.5.8 뒤 변경" 열린 항목을 썼다(커밋 안 함, 지시 대기).
 - 빌림 검사 구멍(리뷰에서 확인, 예전부터 있던 것, `project_print_view.md`): 한 호출의 빌림과 이동(`two(&m, move m)`)은 고쳤다
   (2026-12-04, 4절, Fable 리뷰 반영: 필드 단위, `==` · 리터럴, 중첩 `&&`, `&Dyn`). 전역이나 `^` 뒤의 자리를 빌린 채 다른
   이름으로 바꾸는 구멍(5절)은 실행 시간 배타성 검사로 막았다(사용자 결정, 2026-12-04, `project_alias_exclusivity.md`,

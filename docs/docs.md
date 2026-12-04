@@ -6715,6 +6715,29 @@ while iter.next(&dir)! |e|:
     print(e.name)
 ```
 
+Renaming many files at once goes in two steps, so that a file can take a name that another file of the plan leaves (`scan-3.png` to `scan-2.png` while `scan-2.png` goes to `scan-1.png`): every file first moves into a directory of its own, then to its new name. With `rename_new` neither step replaces a file, so a name that the plan could not see as taken (`Name` for `name` on macOS) stops the rename instead of losing a file, and the files that moved go back. `examples/bulk_rename.cy` does this:
+```cy
+wait := dir + '/.bulk-rename'
+os.create_dir(wait)!
+moved, done := 0, 0
+try:
+    for renames |i, r|:
+        os.rename_new(dir + '/' + r.from, '%{wait}/%{i}')!
+        moved += 1
+    for renames |i, r|:
+        os.rename_new('%{wait}/%{i}', dir + '/' + r.to)!
+        done += 1
+else |err|:
+    -- Put every file that moved back under its old name.
+    for renames[..done] |i, r|:
+        os.rename_new(dir + '/' + r.to, '%{wait}/%{i}')!
+    for renames[..moved] |i, r|:
+        os.rename_new('%{wait}/%{i}', dir + '/' + r.from)!
+    os.remove_dir(wait)!
+    return err
+os.remove_dir(wait)!
+```
+
 `os.create_dir(path)` makes one directory, and its parent must be there. `os.create_dir_all(path)` makes the missing directories above it too, and a directory that is already there is no error. `os.remove_dir(path)` removes an empty directory, and `os.remove_dir_all(path)` removes a directory with everything in it. It does not follow links: a link inside is removed, not what it points to, and a link at `path` is removed itself, also when `path` ends with `/`. A root (`/`, `C:\`) and a path that ends with `.` or `..` are the error `error.InvalidArgument`, and nothing is removed:
 ```cy
 use os
@@ -6936,6 +6959,17 @@ In the replacement of `replace` (first match) and `replace_all`, `$1` and `${1}`
 ```cy
 re := regex.compile(`(?P<key>\w+)=(\d+)`)!
 print(re.replace_all('a=1 b=22', |c| c['key'].upper() + ':' + c[2]))   --> A:1 B:22
+```
+A closure sees the locals around it, so a template can be filled for each file before a pattern uses it. `examples/bulk_rename.cy` turns each run of `#` into the number of the file, as wide as the run, and then lets the groups of the name fill the rest. A pattern made from a user's text is wrapped in `^(?:...)$` so that it has to match the whole name:
+```cy
+pattern := `IMG_(\d+)\.JPG`
+names := regex.compile('^(?:%{pattern})$')!
+hashes := regex.compile(`#+`)!
+for {'IMG_0007.JPG', 'IMG_0101.JPG'} |i, name|:
+    numbered := hashes.replace_all('trip-###-$1.jpg', |c| str(i + 1).pad_left(c[0].len(), '0'))
+    print(names.replace(name, numbered))
+--> trip-001-0007.jpg
+--> trip-002-0101.jpg
 ```
 `split(s)` returns the pieces between the matches, `split(s, limit)` at most `limit` pieces. `regex.escape(s)` returns a pattern that matches `s` itself.
 

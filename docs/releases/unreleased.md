@@ -35,6 +35,8 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 
 예제(karan Files 범주): `examples/copy_tree.cy`(`rsync -rt`처럼 바뀐 파일만 복사하고 수정 시각을 옮긴다, `-delete` · `-dry`, 서로 안에 든
 두 트리는 거부).
+`examples/bulk_rename.cy`(regex와 템플릿으로 이름을 한꺼번에 바꾼다, `#` 번호, 계획을 먼저 보이고 이름이 겹치는 계획은
+거부, `rename_new`로 두 단계를 거쳐 비워지는 이름을 받고 실패하면 모두 되돌린다).
 
 ## 빈 조각 · 빈 span
 

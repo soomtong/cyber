@@ -114,3 +114,5 @@ Files 예제(`copy_tree` 등)와 그 리뷰에서 나온 마찰. 고치지 않�
 - `'%{e.kind}'`가 `FileKind.sym_link`처럼 타입 이름을 붙인다(enum 값의 `name()`은 Classes 리뷰 후보와 같다).
 - `os.parse_args`가 `--`를 모르고, 모르는 `-x`는 조용히 `rest`로 간다. `rest[0]`이 스크립트 경로다.
 - `main`이 돌려준 오류의 trace가 `!` 자리가 아니라 `fn main`을 가리키고 파일 경로도 없다.
+- Windows의 `FileInfo.inode`가 0이다(`os.windows.cy`). 같은 파일인지 inode로 가리는 코드(`bulk_rename`의 사전 검사,
+  `copy_file`의 같은 파일 검사)가 Windows에서는 판단하지 못한다. `GetFileInformationByHandle`의 file index로 채울 후보.

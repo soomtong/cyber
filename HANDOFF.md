@@ -1,8 +1,44 @@
-# HANDOFF (2026-12-04): 0.5.8 릴리스 뒤
+# HANDOFF (2026-12-05): 0.5.8 릴리스 뒤, Networking 예제 중
 
 지난 연대기는 `docs/history/handoff-archive-2026-11.md`(0.4.15 ~ 0.5.1), `docs/history/handoff-archive-2026-12.md`(0.5.2 ~ 0.5.6 뒤,
 끝난 항목 원문). 릴리스별 내용은 `docs/releases/<버전>.md`, 미릴리스 변경은 `docs/releases/unreleased.md`, 결정은
 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-266까지).
+
+## 지금 하던 일: karan Networking 범주 (2026-12-05)
+
+결정(사용자 2026-12-04 · 05): `net`은 libc · ws2_32 위의 Cyber로, `http` 모듈을 두고 `os.fetch_url`은 없앰, 예제 넷 =
+whois · port scanner · site checker · IP→국가 조회. 결정 문서 `docs/decisions/project_net.md`(끝의 "예제가 드러낸 빈 곳"),
+`project_spawn_result_ownership.md`("슬라이스와 레코드 보내기").
+
+- [x] `f8de4bbc` 대기열 spawn마다 작업자, 비ASCII 문자열 send. `b55105d7` `http` 모듈, `os.fetch_url` 제거.
+- [x] `56f0fe1c` · `e41e0034` `examples/whois.cy`. `9115dc72` 슬라이스 · 레코드 send. `f6b1b773` 상수를 옵션 자리에.
+  `b0bac852` `Listener.set_timeout` · `split_host_port` · `HostPort`.
+- [x] `987a7ca3` `examples/port_scanner.cy` + 리뷰가 끌어낸 것: 기다리는 스레드는 CPU 몫에서 빠짐(`src/worker.zig`
+  `enterBlocking` · `exitBlocking` · `MaxBlockedWorkers=256`, 공개 `c.blocking_begin()` · `c.blocking_end()`, `net` 소켓 ·
+  `http` · `time.sleep`에 표시), `xs[i] op= y`가 원소의 `op=` 메서드 호출(`src/sema_assign.zig` index 갈래,
+  `sema_call.semaOpAssignMethodOn(need_place)`), `str.from_utf8_lossy` · `str.escape()`, `io.Scanner`가 `os.File` · `Conn`에
+  컴파일되게(끝은 `read`가 0, `StrReader`도), `Conn with io.Reader`, `next_line(limit)` · `next(fn, limit)`(여분 1바이트 버퍼,
+  부분 줄 뒤 오류는 다음 호출), `net.resolve(host, {family})` · `net.Family`. Mac 전체 bt · lt rc=0, Linux(1 CPU 포함) ·
+  Windows에서 새 테스트와 예제 rc=0. Fable 리뷰 두 번 반영.
+- [ ] 다음: site checker 예제(URL 목록을 `http`로 병렬 점검, 상태 · 시간 · 리다이렉트). 그다음 IP→국가 조회. 각각
+  오프라인 데모(가짜 서버, `net.listen('127.0.0.1', 0)` + `spawn`), docs.md 절, compileCase, README 줄, unreleased 절,
+  Fable 리뷰, 마찰은 언어 · std에서 고침. 새 std 모듈이면 Rust · Zig · Nim · Python · Go 먼저 비교.
+- [ ] Networking 끝나면 worktree에서 16단계 verify(`src/tools/verify.sh`), 그 뒤 이 파일 갱신.
+- [ ] tars-agent `docs/TODO.md` 60행에 위 변경을 적었다(커밋 안 함, 지시 대기).
+- 남은 한계(`project_net.md`): `connect`가 숫자 주소에도 `getaddrinfo`, 루프백 고번호 포트의 드문 `InvalidArgument`(원인
+  미확인), `os.parse_args`가 모르는 옵션을 `rest`에 넣음, `f(?T)` · `f(T)` 겹쳐 싣기에 상수는 모호, send 도중 panic 누수,
+  세 레코드 넘는 상호 재귀 send, Listener RST 경쟁, fiber와 소켓 연동(이벤트 루프) 없음, `if` 식의 옵션 캡처 없음.
+
+시험 요령(Networking):
+- Windows: `es@192.168.219.111`, 키 `~/.ssh/id_ed25519_godot`. 늘 켜져 있지 않으니 필요하면 사용자에게 켜 달라고 한다.
+  scratchpad의 `wintest.sh`가 교차 빌드 · 전송 · 파일별 `timeout 120` 실행을 한다(zsh에서는 파일 목록을 `${=T}`로).
+  scratchpad가 지워졌으면 다시 만든다: `zig build cli -Dtarget=x86_64-windows-gnu -Dcpu=baseline -Doptimize=ReleaseSafe -p <dir>`,
+  `bin`과 `src/test` · `examples`를 tar로 보내 `~/cytest`에서 `./bin/cyber.exe`.
+- Linux: `zig build cli -Dtarget=aarch64-linux-gnu -Dcpu=baseline -Doptimize=ReleaseSafe -p <dir>` 뒤
+  `docker run --rm [--cpuset-cpus=0] -v <dir>:/cy -v $PWD:/src -w /src debian:trixie-slim` 안에서 `timeout`으로.
+- core.cy를 고치면 panic 테스트의 `core:N`이 밀린다. HEAD core.cy와 difflib 줄 대응으로 고치는 스크립트를 쓰면 빠르다(같은
+  줄이 여러 번 나오면 가까운 줄 찾기는 틀린다).
+- `net`은 builtin 모듈이 아니라 `@` 내장을 못 부른다(`markBuiltinModule`은 `src/builtins`·`src/std/*.zig` 바인드 모듈만).
 
 ## 현재 상태
 
@@ -12,7 +48,7 @@
   (`project_alias_exclusivity.md`), 전역 초기화 복사. 깨지는 변경은 노트의 "호환성". 릴리스 run은 arm64 미배정 재시도
   둘째에 성공(`project_fork_release_ci.md`).
 - 이전 릴리스 0.5.7(2026-12-02, `97609a99`, `build-192-97609a9`).
-- master는 origin보다 앞선다(Files 범주 작업, push 안 함). `docs/releases/unreleased.md`에 "파일 다루기(karan Files 범주)"
+- master는 origin보다 앞선다(Files · Networking 범주 작업, push 안 함, 마지막 `987a7ca3`). `docs/releases/unreleased.md`에 "파일 다루기(karan Files 범주)"
   등이 쌓였다. 마지막 전체 verify는 `a902b2b8`에서 16단계 모두 rc=0(2026-12-04).
 - 구현 하나마다 Fable 서브에이전트 코드 리뷰 → 반영 → 커밋(사용자 지시 2026-12-04).
 - 다른 저장소(2026-12-04 push):

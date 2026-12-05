@@ -374,5 +374,15 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
   성공(`build-222-e000d5b`, 에셋 15개). 재시도는 `gh api -X POST .../runs/<id>/rerun-failed-jobs`로 했다(이 환경은 `gh run`을
   쓰지 않는다). → `gh release edit 0.5.8 --notes-file --latest` → 받은 macOS arm64 번들로 `Cyber 0.5.8 build-222-e000d5b`,
   `cyber-lsp` `initialize` 응답, `examples/hello.cy`, 새 별칭 변경 panic, 전역 초기화 복사를 확인했다.
+- 0.5.9는 2026-12-05에 `2e698da0`로 찍었다(`build-269-2e698da`, 에셋 15개). 릴리스 커밋 `f4dd1642` 뒤 master CI에서 실패가
+  이어져 태그를 세 번 옮겼다(앞의 두 태그는 Release job이 건너뛰어 릴리스가 만들어지지 않았고, `git push origin :refs/tags/0.5.9`
+  뒤 다시 찍었다). 고친 것: 플랫폼마다 문구가 다른 시험, msvc `-Dffi=false`에서 `net`을 부르는 시험, macOS x64 Debug에서 시간
+  한도를 넘긴 `spawn_blocking_pool`(시간을 재지 않는 소켓 시험으로), wasm3 기본 스택 64KB(`--stack-size 4194304`), wasi CLI
+  빌드(SIGPIPE 처리). 새 `spawn_blocking_pool`이 Linux에서 `InvalidArgument`로 떨어져 `errno` 버그를 찾았다: `#[extern] global
+  errno`가 한 번 묶여 모든 스레드가 메인 스레드의 `errno`를 읽었다. `lc.errno()`(`__errno_location()` · `__error()`)로 고쳤다.
+  - 교훈: 로컬 verify(arm64 macOS)는 wasm3 · wasi CLI 빌드 · msvc `-Dffi=false` · Linux 스레드를 덮지 않는다. 릴리스 전에 master를
+    먼저 push해 CI를 한 바퀴 돌린 뒤 릴리스 커밋을 만들면 태그를 옮기지 않아도 된다.
+  - macOS x64 Debug job이 한 번 42분 넘게 멈췄다(로그는 취소로 남지 않음, 재실행은 6분 35초에 통과). `errno` 버그와 관련이 있는지는
+    확인하지 못했다. 다시 나오면 시험 이름을 찾는다.
 - Windows의 rename `AccessDenied`는 처음 본 것이다(0.5.6까지 같은 `build.zig`로 통과). 다시 나오면 재시도로 넘기고, 잦아지면 원인을
   본다.

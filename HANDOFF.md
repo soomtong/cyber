@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-05): 0.5.8 릴리스 뒤, Networking 예제 중
+# HANDOFF (2026-12-05): 0.5.9 릴리스 뒤, Networking 예제 중
 
 지난 연대기는 `docs/history/handoff-archive-2026-11.md`(0.4.15 ~ 0.5.1), `docs/history/handoff-archive-2026-12.md`(0.5.2 ~ 0.5.6 뒤,
 끝난 항목 원문). 릴리스별 내용은 `docs/releases/<버전>.md`, 미릴리스 변경은 `docs/releases/unreleased.md`, 결정은
@@ -23,10 +23,11 @@ whois · port scanner · site checker · IP→국가 조회. 결정 문서 `docs
 - [ ] 다음: site checker 예제(URL 목록을 `http`로 병렬 점검, 상태 · 시간 · 리다이렉트). 그다음 IP→국가 조회. 각각
   오프라인 데모(가짜 서버, `net.listen('127.0.0.1', 0)` + `spawn`), docs.md 절, compileCase, README 줄, unreleased 절,
   Fable 리뷰, 마찰은 언어 · std에서 고침. 새 std 모듈이면 Rust · Zig · Nim · Python · Go 먼저 비교.
+- [x] 여기까지를 0.5.9로 릴리스했다(2026-12-05, 아래 "현재 상태").
 - [ ] Networking 끝나면 worktree에서 16단계 verify(`src/tools/verify.sh`), 그 뒤 이 파일 갱신.
-- [ ] tars-agent `docs/TODO.md` 60행에 위 변경을 적었다(커밋 안 함, 지시 대기).
-- 남은 한계(`project_net.md`): `connect`가 숫자 주소에도 `getaddrinfo`, 루프백 고번호 포트의 드문 `InvalidArgument`(원인
-  미확인), `os.parse_args`가 모르는 옵션을 `rest`에 넣음, `f(?T)` · `f(T)` 겹쳐 싣기에 상수는 모호, send 도중 panic 누수,
+- [ ] tars-agent `docs/TODO.md` 60행 "cyber 0.5.8 뒤 변경"에 0.5.9의 변경을 적었다(컴파일 타임 평가 · `^T` 순환 탐지까지,
+  커밋 안 함, 지시 대기).
+- 남은 한계(`project_net.md`): `connect`가 숫자 주소에도 `getaddrinfo`, `os.parse_args`가 모르는 옵션을 `rest`에 넣음, `f(?T)` · `f(T)` 겹쳐 싣기에 상수는 모호, send 도중 panic 누수,
   세 레코드 넘는 상호 재귀 send, Listener RST 경쟁, fiber와 소켓 연동(이벤트 루프) 없음, `if` 식의 옵션 캡처 없음.
 
 시험 요령(Networking):
@@ -42,17 +43,22 @@ whois · port scanner · site checker · IP→국가 조회. 결정 문서 `docs
 
 ## 현재 상태
 
-- 최근 릴리스 0.5.8(2026-12-04, 태그 `e000d5b2`, `build-222-e000d5b`, 에셋 15개, Latest). 노트 `docs/releases/0.5.8.md`.
+- 최근 릴리스 0.5.9(2026-12-05, 태그 `2e698da0`, `build-269-2e698da`, 에셋 15개, Latest). 노트 `docs/releases/0.5.9.md`.
+  Files · Networking 범주(`net` · `http` 모듈, `os` 파일 다루기, `Set[T]`, `spawn`의 슬라이스 · 레코드, 기다리는 작업자),
+  컴파일 타임 평가 고침(F-267 ~ F-272), `^T` 순환 탐지(F-43). 릴리스 커밋 뒤 CI 실패로 태그를 두 번 옮겼고, 그 과정에서
+  `errno`가 메인 스레드 것만 읽히던 버그를 찾아 고쳤다(`lc.errno()`, `project_fork_release_ci.md` 0.5.9 항목).
+  macOS x64 Debug job이 한 번 42분 멈춘 원인은 모른다(재실행은 통과).
+  Windows 실기기에서 0.5.8 뒤 테스트 · 예제 60개와 `errno` 관련 7개 통과.
+- 이전 릴리스 0.5.8(2026-12-04, 태그 `e000d5b2`, `build-222-e000d5b`). 노트 `docs/releases/0.5.8.md`.
   예제 범주(Text · Classes · Data Structures · Graph)가 끌어낸 언어 · std 개선, 맵 자리(`m[k]`, `get_or_put`), 유니코드
   대소문자, `Heap[T]`, `print`의 빌림, 빌림 검사 구멍 수정, 전역 · `^` 자리의 실행 시간 배타성 검사
   (`project_alias_exclusivity.md`), 전역 초기화 복사. 깨지는 변경은 노트의 "호환성". 릴리스 run은 arm64 미배정 재시도
   둘째에 성공(`project_fork_release_ci.md`).
-- 이전 릴리스 0.5.7(2026-12-02, `97609a99`, `build-192-97609a9`).
-- master는 origin보다 앞선다(Files · Networking 범주 작업, push 안 함, 마지막 `987a7ca3`). `docs/releases/unreleased.md`에 "파일 다루기(karan Files 범주)"
-  등이 쌓였다. 마지막 전체 verify는 `a902b2b8`에서 16단계 모두 rc=0(2026-12-04).
+- master와 origin이 같다(0.5.9 기록 커밋까지 push). `docs/releases/unreleased.md`는 머리말만. 마지막 전체 verify는
+  `2e698da0`에서 16단계 모두 rc=0(2026-12-05).
 - 구현 하나마다 Fable 서브에이전트 코드 리뷰 → 반영 → 커밋(사용자 지시 2026-12-04).
-- 다른 저장소(2026-12-04 push):
-  - cyber.nvim: `47b490a` checkhealth 최소 버전 0.5.8까지.
+- 다른 저장소:
+  - cyber.nvim: `47b490a` checkhealth 최소 버전 0.5.8까지(0.5.9는 새 문법 · 서버 기능이 없어 올리지 않음).
   - tars-agent: `cc1d2ea`(cyber 0.5.8로 옮김, push 안 함).
 
 ## 남은 작업
@@ -168,6 +174,8 @@ whois · port scanner · site checker · IP→국가 조회. 결정 문서 `docs
 1. 버전 세 곳: `build.zig` · `build.zig.zon` · `install.sh`.
 2. `unreleased.md` → `docs/releases/<v>.md`(요약 · 호환성 절을 새로 쓴다), `unreleased.md`는 머리말만 남긴다.
 3. 16단계 검증 rc=0 → master push → 그 Latest Build가 끝난 뒤 annotated 태그 push(같이 올리면 `concurrency: latest`로 한쪽이 취소).
+   로컬 verify는 wasm3 · wasi CLI 빌드 · msvc `-Dffi=false` · Linux 스레드를 덮지 않는다. 릴리스 커밋 전에 master를 push해 CI를
+   한 바퀴 통과시키면 태그를 옮길 일이 준다(0.5.9).
 4. 릴리스 run 확인(`gh run list`), `gh release edit <v> --notes-file docs/releases/<v>.md --latest`. Latest는 `gh release list`로 본다.
 5. `install.sh <v>`를 scratchpad에 설치해 버전 문자열 · `cyber-lsp initialize` · 예제 하나 확인.
 6. 노트에 태그 커밋 · 빌드 번호를 적어 커밋하고 `docs/decisions/project_fork_release_ci.md`에도 기록.

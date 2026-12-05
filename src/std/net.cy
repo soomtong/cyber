@@ -51,7 +51,8 @@ type Conn:
 --| A socket that `accept`s connections. It is closed by `close` or when it goes out of scope.
 type Listener:
     with NoCopy
-    -sock Socket
+    -sock    Socket
+    -timeout ?time.Duration = none
 
 --| Connects to `port` of `host`: a name, or an IPv4 or IPv6 address. A name with several addresses is tried address
 --| by address until one connects, and the error of the last is returned.
@@ -100,6 +101,124 @@ fn listen(host str, port int) -> os.Error!Listener:
             continue
         return Listener{sock=sock}
     return last
+
+--| A host and a port: `example.com:43`, `[::1]:8080`.
+type HostPort:
+    with Display
+    host str
+    port int
+
+--| `host:port`, with the host in brackets when it is an IPv6 address (`[::1]:8080`), as `join_host_port`.
+fn (&HostPort) text() -> str:
+    return join_host_port(self.host, self.port)
+
+--| Joins a host and a port into `host:port`, with an IPv6 address in brackets: `[::1]:8080`.
+fn join_host_port(host str, port int) -> str:
+    if host.contains(':'):
+        return '[%{host}]:%{port}'
+    return '%{host}:%{port}'
+
+--| Splits `host:port` or `[ipv6]:port`, as Go's `SplitHostPort`: the host in brackets may be any host (`[::1]:80`,
+--| `[example.com]:22`) and may be empty (`:80`, `[]:80`). A missing port, a port that is not digits from 0 to 65535,
+--| a bare IPv6 address (`::1:80`, more than one colon) and stray brackets are `error.InvalidArgument`.
+fn split_host_port(s str) -> os.Error!HostPort:
+    return split_host_port_or(s, none)
+
+--| As `split_host_port`, but the port may be left out and is then `default_port`: `example.com`, `[::1]`, and a bare
+--| IPv6 address (`2001:db8::1`, `fe80::1%eth0`: hex digits, colons, dots and a zone) are on that port. An empty text
+--| is `error.InvalidArgument`.
+fn split_host_port(s str, default_port int) -> os.Error!HostPort:
+    check_port(default_port)!
+    if s.len() == 0:
+        return error.InvalidArgument
+    return split_host_port_or(s, default_port)
+
+-fn split_host_port_or(s str, default_port ?int) -> os.Error!HostPort:
+    var host str = s
+    var rest str = ''
+    if s.starts_with('['):
+        close := s.index(']') ?else return error.InvalidArgument
+        host = s[1..close]
+        rest = s[close + 1..]
+        if host.contains('[') or rest.contains('[') or rest.contains(']'):
+            return error.InvalidArgument
+        if rest.len() > 0 and !rest.starts_with(':'):
+            return error.InvalidArgument
+    else:
+        if s.contains('[') or s.contains(']'):
+            return error.InvalidArgument
+        if s.last_index(':') |i|:
+            host = s[0..i]
+            rest = s[i..]
+            if host.contains(':'):
+                -- `::1:80` is not one address and one port: an IPv6 address with a port is in brackets.
+                if default_port == none or !is_bare_ipv6(s):
+                    return error.InvalidArgument
+                host = s
+                rest = ''
+    if rest.len() == 0:
+        return HostPort{host=host, port=default_port ?else return error.InvalidArgument}
+    digits := rest[1..]
+    if digits.len() == 0:
+        return error.InvalidArgument
+    for 0..digits.len() |i|:
+        if digits[i] < '0' or digits[i] > '9':
+            return error.InvalidArgument
+    -- Leading zeros as in Go (`0080`); more digits than a port has are out of range.
+    significant := digits.trim_left('0')
+    if significant.len() > 5:
+        return error.InvalidArgument
+    port := if (significant.len() == 0) 0 else int.parse(significant) !else return error.InvalidArgument
+    check_port(port)!
+    return HostPort{host=host, port=port}
+
+-- Whether `s` is an IPv6 address without brackets: 8 groups of 1 to 4 hex digits, or fewer with one `::`, the last
+-- two of which may be an IPv4 address (`::ffff:1.2.3.4`), and a zone after `%` (`fe80::1%eth0`).
+-fn is_bare_ipv6(s str) -> bool:
+    end := s.index('%') ?else s.len()
+    if end == s.len() - 1:
+        return false
+    for end..s.len() |i|:
+        if s[i] <= ' ' or s[i] == '/':
+            return false
+    addr := s[0..end]
+    gaps := addr.split('::')
+    if gaps.len() > 2:
+        return false
+    groups := 0
+    for gaps |gap|:
+        if gap.len() == 0:
+            continue
+        parts := gap.split(':')
+        for 0..parts.len() |i|:
+            part := parts[i]
+            if i == parts.len() - 1 and part.contains('.') and gaps[gaps.len() - 1] == gap:
+                if !is_ipv4(part):
+                    return false
+                groups += 2
+                continue
+            if part.len() == 0 or part.len() > 4:
+                return false
+            for 0..part.len() |j|:
+                b := part[j]
+                if !((b >= '0' and b <= '9') or (b >= 'a' and b <= 'f') or (b >= 'A' and b <= 'F')):
+                    return false
+            groups += 1
+    return if (gaps.len() == 2) groups < 8 else groups == 8
+
+-fn is_ipv4(s str) -> bool:
+    parts := s.split('.')
+    if parts.len() != 4:
+        return false
+    for parts |part|:
+        if part.len() == 0 or part.len() > 3:
+            return false
+        for 0..part.len() |i|:
+            if part[i] < '0' or part[i] > '9':
+                return false
+        if (int.parse(part) !else 256) > 255:
+            return false
+    return true
 
 -fn check_port(port int) -> os.Error!void:
     if port < 0 or port > 65535:
@@ -173,11 +292,25 @@ fn (&Conn) @send(dst Thread) -> Conn:
 fn (&Listener) port() -> int:
     return sock_port(self.sock)
 
---| Waits for a client and returns its connection.
+--| Waits for a client and returns its connection, or `error.TimedOut` after the time of `set_timeout`.
 fn (&Listener) accept() -> os.Error!Conn:
     if self.sock == -1:
         return error.InvalidArgument
+    if self.timeout |t|:
+        #if meta.system() == .windows:
+            win_wait(ws.SOCKET(self.sock), ws.POLLRDNORM, t)!
+        #else meta.system() == .macos or meta.system() == .linux:
+            wait_ready(lc.c_int(self.sock), lc.POLLIN, t)!
     return Conn{sock=sock_accept(self.sock)!}
+
+--| Limits the time that each `accept` waits for a client. `none` (the start) waits as long as it takes.
+fn (&Listener) set_timeout(timeout ?time.Duration) -> os.Error!void:
+    if self.sock == -1:
+        return error.InvalidArgument
+    if timeout |t|:
+        if t.is_negative():
+            return error.InvalidArgument
+    self.timeout = timeout
 
 --| Closes the listener. Closing it again does nothing.
 fn (&Listener) close():
@@ -190,7 +323,7 @@ fn (&Listener) @deinit():
 
 --| A listener is sent to another thread (`spawn`) as a new handle to the same socket, as a `Conn` is.
 fn (&Listener) @send(dst Thread) -> Listener:
-    return Listener{sock=sock_dup(self.sock)}
+    return Listener{sock=sock_dup(self.sock), timeout=self.timeout}
 
 -- An address from `getaddrinfo`, copied out of its list.
 -type Addr:
@@ -348,17 +481,19 @@ const AF_INET = 2
     while:
         var ms lc.c_int = -1
         if end |e|:
+            -- A limit that is up still looks once, so a time of 0 takes what is already there.
             left := e - time.monotonic()
-            if left.is_negative():
-                return error.TimedOut
             -- Rounded up, and at most what a `c_int` holds: the loop waits again for the rest.
-            ms = lc.c_int(int(if (left.secs() >= 2000000) 0x7fffffff else left.millis() + 1))
+            ms = lc.c_int(int(if (left.is_negative()) 0 else if (left.secs() >= 2000000) 0x7fffffff else left.millis() + 1))
         p := lc.pollfd{fd=fd, events=events, revents=0}
         n := lc.poll(&p, 1, ms)
         if n > 0:
             return
         if n == 0:
-            return error.TimedOut
+            if end |e|:
+                if time.monotonic() >= e:
+                    return error.TimedOut
+            continue
         if lc.errno != lc.EINTR:
             return os.last_error()
 
@@ -548,14 +683,16 @@ const AF_INET = 2
     while:
         var ms i32 = -1
         if end |e|:
+            -- A limit that is up still looks once, so a time of 0 takes what is already there.
             left := e - time.monotonic()
-            if left.is_negative():
-                return error.TimedOut
             -- Rounded up, and at most what an `i32` holds: the loop waits again for the rest.
-            ms = i32(int(if (left.secs() >= 2000000) 0x7fffffff else left.millis() + 1))
+            ms = i32(int(if (left.is_negative()) 0 else if (left.secs() >= 2000000) 0x7fffffff else left.millis() + 1))
         p := ws.WSAPOLLFD{fd=s, events=events, revents=0, _pad=0}
         n := ws.WSAPoll(&p, 1, ms)
         if n > 0:
             return
         if n < 0:
             return os.from_win32_error(int(ws.WSAGetLastError()))
+        if end |e|:
+            if time.monotonic() >= e:
+                return error.TimedOut

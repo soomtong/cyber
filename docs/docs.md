@@ -6966,7 +6966,7 @@ print(str(conn.read_all()!))
 
 `{timeout=...}` limits the time to connect, for all the addresses together, and `conn.set_timeout(d)` limits each `read` and `write` after that; `none` (the start) waits as long as it takes. The errors are those of `os.Error`: `HostNotFound`, `ConnectionRefused` when nothing listens on the port, `TimedOut`, `ConnectionReset` when the other side broke the connection, `Unreachable` (no route, or an address that is not of this computer for `listen`) and `AddressInUse`. When a name has several addresses, each gets an even share of the time, but at least 2 seconds when there is that much, as in Go, so an IPv6 address without a route leaves time for the IPv4 one. An empty name is `error.InvalidArgument`. `net.resolve(host)` returns the addresses of a name as text (`{'127.0.0.1', '::1'}`).
 
-`net.listen(host, port)` returns a `net.Listener`, and `accept()` waits for the next client. `'127.0.0.1'` takes connections from this computer alone, and port 0 picks a free port that `port()` tells. A connection and a listener are `NoCopy` and closed when they go out of scope. One can be moved to another thread (`spawn`), which gets its own handle to the socket, so a server can answer on a thread while the program goes on:
+`net.listen(host, port)` returns a `net.Listener`, and `accept()` waits for the next client, as long as it takes or up to `l.set_timeout(d)`, after which it is `error.TimedOut`. `'127.0.0.1'` takes connections from this computer alone, and port 0 picks a free port that `port()` tells. A connection and a listener are `NoCopy` and closed when they go out of scope. One can be moved to another thread (`spawn`), which gets its own handle to the socket, so a server can answer on a thread while the program goes on:
 ```cy
 fn greet(server net.Listener) -> !void:
     conn := server.accept()!
@@ -6979,7 +6979,9 @@ conn := net.connect('127.0.0.1', port)!
 print(str(conn.read_all()!))     --> hello
 done.await()!
 ```
-Each task that `spawn` starts gets a thread of its own while there are CPUs for it, also when several start one after another, so two servers can wait on two threads while the program talks to them. WebAssembly has no sockets.
+Tasks that `spawn` starts one after another each get a worker thread while the pool has one free (one fewer than the CPUs, and at least 2), so two servers can wait on two threads while the program talks to them. WebAssembly has no sockets.
+
+An address in text, as a server names another one, is split with `net.split_host_port`: `'whois.arin.net:4321'` and `'[::1]:8080'` give a `net.HostPort` (`host`, `port`), and a missing port, a port out of 0 to 65535 or a bare IPv6 address is `error.InvalidArgument`, as in Go. With a default port the port may be left out: `net.split_host_port('2001:db8::1', 43)` is the address on port 43. `net.join_host_port(host, port)` and `str(hp)` write it back, with an IPv6 address in brackets.
 
 A chain of servers, each of which may send the question on to the next, is a loop over an option: `while next |server|:` runs as long as the last answer named another server, and a `Set` of the servers already asked stops a loop of referrals. `examples/whois.cy` follows the `refer:` of IANA to a registry and on to a registrar this way:
 ```cy

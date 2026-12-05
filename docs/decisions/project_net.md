@@ -104,3 +104,22 @@ std만으로 쓸 수 있는 것이 없다.
   기다리지 않게 하려는 것. 스레드를 못 만들어도 `spawn`은 실패하지 않고 쉬는 작업자나 `await`에서 돈다.
 - `spawn`에 ASCII가 아닌 문자열을 넘기면 panic('Retaining untracked heap object')하던 결함(HEAD에도 있었음):
   `@init_ustr_undef(thread, len)`가 다른 스레드의 버퍼를 `^StrBuffer`로 받아 이 스레드에서 retain했다. ASCII 쪽처럼 `Ptr`.
+
+## 예제가 드러낸 빈 곳 (2026-12-05)
+
+`whois.cy` 리뷰(Fable)에서:
+- `Listener.set_timeout(d)`: 가짜 서버가 연결을 못 받으면 데모가 `accept`에서 영원히 멈췄다. Go `SetDeadline`처럼
+  `accept` 전에 `poll`(Windows `WSAPoll`)로 기다린다. 시간이 0이어도 한 번은 본다(전에는 남은 시간이 음수면 `poll` 없이
+  `TimedOut`, `connect` 시간 제한도 같은 도우미).
+- `net.split_host_port` · `join_host_port` · `HostPort`: referral의 `host:port`를 콜론 위치로 가르던 우회. Go
+  `SplitHostPort`처럼 대괄호 안은 어떤 호스트든, `[]:80`과 `:80`은 빈 호스트, 앞의 0은 허용(`0080`), 숫자 아닌 포트 ·
+  대괄호 안의 `[`는 거부. Go와 다른 점: 빈 포트(`h:`)는 `InvalidArgument`(포트가 `int`라서). 기본 포트를 받는 겹쳐 싣기는
+  포트를 빼도 되고 맨 IPv6를 받되, 그룹 수와 `::`를 검사한다(`a:b:c`, `http://h:80`은 거부). Rust `SocketAddr`는 IP만,
+  Python은 `urllib`의 `hostname` · `port`, Zig std에는 없다. `join_host_port`는 포트를 검사하지 않는다.
+- 상수를 옵션 자리에 쓰지 못했다(`{timeout=Timeout}`가 'Unsupported expansion of compile-time value'). `ct_inline.value`가
+  옵션을 펼친다. 구조체 상수의 펼침은 owned(구조체 리터럴과 같게). 남은 것: `f(?T)`와 `f(T)` 겹쳐 싣기에 상수를 넘기면
+  모호하다는 오류(전에는 펼침 오류), 그 문구가 권하는 `Rec(R)`은 구조체에서 안 된다.
+- `trim_right('\r\n')`은 접미 문자열을 자른다(문자 집합 아님). 예제는 인자 없는 `trim_right()`.
+
+`port_scanner.cy`에서: `[]int`와 `str` 필드 레코드를 `spawn`에 주고받지 못했다. `project_spawn_result_ownership.md`
+"슬라이스와 레코드 보내기".

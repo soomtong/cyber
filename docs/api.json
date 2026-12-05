@@ -1727,8 +1727,15 @@
     {"module": "net", "name": "Listener", "syntax": "Listener", "kind": "struct", "doc": "A socket that `accept`s connections. It is closed by `close` or when it goes out of scope.",
       "methods": [
         {"name": "port", "recv": "&Listener", "sig": "port() -> int", "doc": "The port that the listener listens on, also when `listen` was given 0."},
-        {"name": "accept", "recv": "&Listener", "sig": "accept() -> os.Error!Conn", "doc": "Waits for a client and returns its connection."},
+        {"name": "accept", "recv": "&Listener", "sig": "accept() -> os.Error!Conn", "doc": "Waits for a client and returns its connection, or `error.TimedOut` after the time of `set_timeout`."},
+        {"name": "set_timeout", "recv": "&Listener", "sig": "set_timeout(timeout ?time.Duration) -> os.Error!void", "doc": "Limits the time that each `accept` waits for a client. `none` (the start) waits as long as it takes."},
         {"name": "close", "recv": "&Listener", "sig": "close()", "doc": "Closes the listener. Closing it again does nothing."}
+      ],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "net", "name": "HostPort", "syntax": "HostPort", "kind": "struct", "doc": "A host and a port: `example.com:43`, `[::1]:8080`.",
+      "methods": [
+        {"name": "text", "recv": "&HostPort", "sig": "text() -> str", "doc": "`host:port`, with the host in brackets when it is an IPv6 address (`[::1]:8080`), as `join_host_port`."}
       ],
       "funcs": [],
       "aliases": {}},
@@ -2061,6 +2068,7 @@
     {"module": "core", "name": "new_slice_buffer", "sig": "new_slice_buffer(T type, cap int) -> ^RawBuffer[byte]", "doc": "A `Slice` buffer holds the number of initialized elements in its first 8 bytes, then the elements. Slices that share a buffer can have different lengths, so `Slice.@deinit` destructs this count instead of its own length. Ops that resize keep it equal to the result's length. A `Slice` that owns its buffer (`owns_buffer`) is never a sub-slice, so its count is `(as[Ptr[int]] ptr)[-1]` (no call, hot path). Only managed element types read the count, so the resize ops skip it for the others."},
     {"module": "core", "name": "slice_buffer_count", "sig": "slice_buffer_count(buf Ptr[RawBuffer[byte]]) -> Ptr[int]"},
     {"module": "core", "name": "slice_buffer_elems", "sig": "slice_buffer_elems(T type, buf Ptr[RawBuffer[byte]]) -> Ptr[T]"},
+    {"module": "core", "name": "Slice_elem", "sig": "Slice_elem(T type) -> type"},
     {"module": "core", "name": "AutoHash", "sig": "AutoHash(key K) -> int", "tparams": "[K Any]"},
     {"module": "core", "name": "AutoEq", "sig": "AutoEq(a K, b K) -> bool", "tparams": "[K Any]"},
     {"module": "core", "name": "splitmix64_hash", "sig": "splitmix64_hash(x_ int) -> int"},
@@ -2267,6 +2275,9 @@
     {"module": "net", "name": "connect", "sig": "connect(host str, port int, opts ConnectOptions) -> os.Error!Conn"},
     {"module": "net", "name": "resolve", "sig": "resolve(host str) -> os.Error![]str", "doc": "The IPv4 and IPv6 addresses of `host`, as text: `'93.184.215.14'`, `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`. An address is returned as it is."},
     {"module": "net", "name": "listen", "sig": "listen(host str, port int) -> os.Error!Listener", "doc": "Listens for connections on `port` of `host`: `'127.0.0.1'` for this computer alone, `'0.0.0.0'` or `'::'` for every network. Port 0 picks a free port, which `port()` tells."},
+    {"module": "net", "name": "join_host_port", "sig": "join_host_port(host str, port int) -> str", "doc": "Joins a host and a port into `host:port`, with an IPv6 address in brackets: `[::1]:8080`."},
+    {"module": "net", "name": "split_host_port", "sig": "split_host_port(s str) -> os.Error!HostPort", "doc": "Splits `host:port` or `[ipv6]:port`, as Go's `SplitHostPort`: the host in brackets may be any host (`[::1]:80`, `[example.com]:22`) and may be empty (`:80`, `[]:80`). A missing port, a port that is not digits from 0 to 65535, a bare IPv6 address (`::1:80`, more than one colon) and stray brackets are `error.InvalidArgument`."},
+    {"module": "net", "name": "split_host_port", "sig": "split_host_port(s str, default_port int) -> os.Error!HostPort", "doc": "As `split_host_port`, but the port may be left out and is then `default_port`: `example.com`, `[::1]`, and a bare IPv6 address (`2001:db8::1`, `fe80::1%eth0`: hex digits, colons, dots and a zone) are on that port. An empty text is `error.InvalidArgument`."},
     {"module": "http", "name": "get", "sig": "get(url str) -> Error!Response", "doc": "Gets `url`."},
     {"module": "http", "name": "get", "sig": "get(url str, opts Options) -> Error!Response"},
     {"module": "http", "name": "request", "sig": "request(method str, url str, opts Options) -> Error!Response", "doc": "Sends a request with `method` (`'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'HEAD'`, `'PATCH'`, `'OPTIONS'`) to `url`."},

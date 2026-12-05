@@ -104,6 +104,9 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   되면 그 작업을 취소한다.
   리다이렉트는 직접 따라가, `Authorization` · `Proxy-Authorization` · `Cookie`는 첫 URL의 스킴 · 호스트 · 포트에만
   보낸다. 303과 `POST`의 301 · 302는 `GET`으로. 공백이나 제어 문자가 든 URL · `Location`은 거부한다.
+- 더해짐: `net.Listener.set_timeout(d)`(`accept`가 그 시간까지 기다리고 `error.TimedOut`, Go `SetDeadline`),
+  `net.split_host_port(s)` · `split_host_port(s, default_port)` · `join_host_port(host, port)`와 `net.HostPort`(Go
+  `SplitHostPort` · `JoinHostPort`, IPv6는 `[::1]:80`. 기본 포트가 있으면 포트를 빼도 되고 맨 IPv6 주소도 받는다).
 - 고침: 상수를 옵션 자리에 쓰면(`{timeout=Timeout}`, `var d ?Duration = Timeout`) 'Unsupported expansion of
   compile-time value of type: `?Duration`.' 컴파일 오류였다.
 - 없어짐(깨지는 변경): `os.fetch_url`. `http.get(url)!.text()`를 쓴다. 이 함수는 본문을 버려 늘 빈 문자열을 돌려주었다.

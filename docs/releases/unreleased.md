@@ -44,6 +44,9 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 `Registrar WHOIS Server:` · `ReferralServer:`를 따라 다음 서버로, `host:port`도 읽는다. 답은 오는 대로 보이고 referral이
 실패하면 알리고 멈춘다. 인자가 없으면 스레드 위의 가짜 서버 둘을 상대로 돈다). docs.md TCP 절에 옵션을 도는
 `while next |server|:` 고리를 더했다.
+`examples/port_scanner.cy`(`nmap -sT`처럼 포트 목록 · 범위를 스레드 여럿에 나눠 연결해 보고 열림 · 닫힘 · 응답 없음 ·
+실패로 가른다, 먼저 말하는 서버의 첫 줄을 정제해 보이고 잘 알려진 서비스 이름을 붙인다, 기본은 IPv4이고 `-6`). docs.md TCP
+절에 일을 나눠 `spawn`하고 레코드 목록을 모으는 꼴을 더했다.
 
 ## 빈 조각 · 빈 span
 
@@ -111,4 +114,18 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 - 고침: 상수를 옵션 자리에 쓰면(`{timeout=Timeout}`, `var d ?Duration = Timeout`) 'Unsupported expansion of
   compile-time value of type: `?Duration`.' 컴파일 오류였다.
 - 없어짐(깨지는 변경): `os.fetch_url`. `http.get(url)!.text()`를 쓴다. 이 함수는 본문을 버려 늘 빈 문자열을 돌려주었다.
+- 더해짐: `spawn`한 스레드가 `net` 소켓 · `http` 요청 · `time.sleep`에서 기다리는 동안은 CPU 몫에 세지 않는다. 대기열에
+  작업이 있으면 작업자를 더 띄운다(CPU 수보다 최대 256개 더, Go가 시스템 콜 중인 goroutine에 스레드를 더 주듯). 전에는
+  네트워크를 기다리는 작업도 CPU 수 - 1개까지만 동시에 돌아, `port_scanner.cy -workers=64`가 10코어에서 9개씩만 돌았다.
+  `#[extern]` C 함수는 `c.blocking_begin()` · `c.blocking_end()`로 감싸 같은 대접을 받는다.
+- 빨라짐: `rows[i] += x`(원소 · 필드 · 맵 값의 `op=`)가 그 타입의 `+=` 메서드를 불러 제자리에 덧붙인다. 전에는 원소를 읽어
+  새 슬라이스를 만들고 되써서 덧붙일 때마다 복사했다(1만 번에 0.97 s → 4 ms 꼴).
+- 더해짐: `str.from_utf8_lossy(bytes)`(UTF-8이 아닌 바이트마다 U+FFFD, `runes`처럼. Rust는 잘린 시퀀스에 하나)와 `s.escape()`(제어 문자를
+  `\n` · `\e` · `\x01` · `\u{9b}`처럼, UTF-8이 아닌 바이트는 `\x??`, 역슬래시는 `\\`). 밖에서 온 글을 터미널에 낼 때 쓴다.
+- 더해짐: `net.Conn`이 `io.Reader`라 `io.Scanner(&conn).next_line()`으로 한 줄씩 읽는다. `Scanner.next_line(limit)` ·
+  `next(next_fn, limit)`은 `limit` 바이트에서 자르고 나머지는 다음 조각으로(Python `readline(limit)`). 읽기가 조각 중간에서
+  실패하면(시간 초과) 받은 부분을 먼저 돌려주고 오류는 다음 호출에서(Go `bufio`). 전에는 받은 부분을 버렸다.
+- 고침: `io.Scanner`를 `os.File`에 쓰면 `error.EndOfFile`이 `os.Error`에 없다는 컴파일 오류였다. 이제 끝은 `read`가 0을
+  돌려주는 것 하나다. `io.StrReader.read`도 끝에서 오류 대신 0을 돌려준다(깨지는 변경).
+- 더해짐: `net.resolve(host, {family=.ipv4})`와 `net.Family`. 그 판의 주소가 없으면 `error.HostNotFound`.
 - 고침: URL import(`use m 'https://...'`)가 본문을 버려 빈 모듈을 읽었다(오류 없이). 이제 받은 소스를 읽는다.

@@ -1,5 +1,6 @@
 use meta
 use c
+use io
 use os
 use time
 
@@ -43,8 +44,10 @@ type ConnectOptions:
     --| long as the OS does, often more than a minute.
     timeout ?time.Duration = none
 
---| A TCP connection. It is closed by `close` or when it goes out of scope.
+--| A TCP connection. It is closed by `close` or when it goes out of scope. It is an `io.Reader`, so an
+--| `io.Scanner` reads it a line at a time.
 type Conn:
+    with io.Reader
     with NoCopy
     -sock Socket
 
@@ -82,12 +85,32 @@ fn connect(host str, port int, opts ConnectOptions) -> os.Error!Conn:
 --| The IPv4 and IPv6 addresses of `host`, as text: `'93.184.215.14'`, `'2606:2800:21f:cb07:6820:80da:af6b:8b2c'`.
 --| An address is returned as it is.
 fn resolve(host str) -> os.Error![]str:
+    return resolve(host, {})
+
+--| The addresses of `host` as `resolve(host)` gives them, only those of `opts.family` when it is given. A host
+--| without an address of that version is `error.HostNotFound`. The system often puts IPv6 first, which a scan
+--| or a probe of one address may not want: `resolve(host, {family=.ipv4})`.
+fn resolve(host str, opts ResolveOptions) -> os.Error![]str:
     var res []str = {}
     for lookup(host, 0, false)! |&a|:
         text := a.text()
+        if opts.family |f|:
+            if is_ipv4(text) != (f == .ipv4):
+                continue
         if !res.contains(text):
             res += text
+    if res.len() == 0:
+        return error.HostNotFound
     return res
+
+--| The version of an IP address.
+type Family enum:
+    case ipv4
+    case ipv6
+
+type ResolveOptions:
+    --| Only the addresses of this version. `none` gives both.
+    family ?Family = none
 
 --| Listens for connections on `port` of `host`: `'127.0.0.1'` for this computer alone, `'0.0.0.0'` or `'::'` for
 --| every network. Port 0 picks a free port, which `port()` tells.
@@ -360,7 +383,9 @@ const AF_INET = 2
         hints := ws.ADDRINFOA{flags=if (passive) ws.AI_PASSIVE else 0, family=ws.AF_UNSPEC, socktype=ws.SOCK_STREAM,
             protocol=0, addrlen=0, canonname=none, addr=none, next=none}
         var list Ptr[ws.ADDRINFOA] = none
+        c.blocking_begin()
         rc = ws.getaddrinfo(chost.ptr, cport.ptr, &hints, &list)
+        c.blocking_end()
         if rc != 0:
             return os.from_win32_error(int(rc))
         var res []Addr = {}
@@ -380,7 +405,9 @@ const AF_INET = 2
         hints := lc.addrinfo{flags=if (passive) lc.AI_PASSIVE else 0, family=lc.AF_UNSPEC, socktype=lc.SOCK_STREAM,
             protocol=0, addrlen=0, canonname=none, addr=none, next=none}
         var list Ptr[lc.addrinfo] = none
+        c.blocking_begin()
         rc := lc.getaddrinfo(chost.ptr, cport.ptr, &hints, &list)
+        c.blocking_end()
         if rc != 0:
             return gai_error(rc)
         var res []Addr = {}
@@ -486,7 +513,9 @@ const AF_INET = 2
             -- Rounded up, and at most what a `c_int` holds: the loop waits again for the rest.
             ms = lc.c_int(int(if (left.is_negative()) 0 else if (left.secs() >= 2000000) 0x7fffffff else left.millis() + 1))
         p := lc.pollfd{fd=fd, events=events, revents=0}
+        c.blocking_begin()
         n := lc.poll(&p, 1, ms)
+        c.blocking_end()
         if n > 0:
             return
         if n == 0:
@@ -525,14 +554,18 @@ const AF_INET = 2
 
 -fn sock_accept(sock Socket) -> os.Error!Socket:
     #if meta.system() == .windows:
+        c.blocking_begin()
         s := ws.accept(ws.SOCKET(sock), none, none)
+        c.blocking_end()
         if s == ws.INVALID_SOCKET:
             return os.from_win32_error(int(ws.WSAGetLastError()))
         _ = kernel32.SetHandleInformation(as s, kernel32.HANDLE_FLAG_INHERIT, 0)
         return as[int] s
     #else meta.system() == .macos or meta.system() == .linux:
         while:
+            c.blocking_begin()
             fd := lc.accept(lc.c_int(sock), none, none)
+            c.blocking_end()
             if fd != -1:
                 _ = lc.fcntl(fd, lc.F_SETFD, lc.FD_CLOEXEC)
                 #if meta.system() == .macos:
@@ -547,13 +580,17 @@ const AF_INET = 2
 -fn sock_recv(sock Socket, buf [&]byte) -> os.Error!int:
     #if meta.system() == .windows:
         len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
+        c.blocking_begin()
         n := ws.recv(ws.SOCKET(sock), as buf.base, i32(len), 0)
+        c.blocking_end()
         if n == ws.SOCKET_ERROR:
             return os.from_win32_error(int(ws.WSAGetLastError()))
         return int(n)
     #else meta.system() == .macos or meta.system() == .linux:
         while:
+            c.blocking_begin()
             n := lc.recv(lc.c_int(sock), as buf.base, lc.size_t(buf.length), 0)
+            c.blocking_end()
             if n >= 0:
                 return int(n)
             if lc.errno != lc.EINTR:
@@ -564,7 +601,9 @@ const AF_INET = 2
 -fn sock_send(sock Socket, buf [&]byte) -> os.Error!int:
     #if meta.system() == .windows:
         len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
+        c.blocking_begin()
         n := ws.send(ws.SOCKET(sock), as buf.base, i32(len), 0)
+        c.blocking_end()
         if n == ws.SOCKET_ERROR:
             return os.from_win32_error(int(ws.WSAGetLastError()))
         return int(n)
@@ -574,7 +613,9 @@ const AF_INET = 2
         #else:
             flags := lc.c_int(0)
         while:
+            c.blocking_begin()
             n := lc.send(lc.c_int(sock), as buf.base, lc.size_t(buf.length), flags)
+            c.blocking_end()
             if n >= 0:
                 return int(n)
             if lc.errno != lc.EINTR:
@@ -688,7 +729,9 @@ const AF_INET = 2
             -- Rounded up, and at most what an `i32` holds: the loop waits again for the rest.
             ms = i32(int(if (left.is_negative()) 0 else if (left.secs() >= 2000000) 0x7fffffff else left.millis() + 1))
         p := ws.WSAPOLLFD{fd=s, events=events, revents=0, _pad=0}
+        c.blocking_begin()
         n := ws.WSAPoll(&p, 1, ms)
+        c.blocking_end()
         if n > 0:
             return
         if n < 0:

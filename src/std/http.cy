@@ -1,3 +1,4 @@
+use c
 use os
 use time
 
@@ -97,8 +98,10 @@ fn request(method str, url str, opts Options) -> Error!Response:
         if t.is_negative():
             return error.TimedOut
         timeout_ns = if (t.secs() > 1000000000) 1000000000 * 1000000000 else t.secs() * 1000000000 + t.subsec_nanos()
+    c.blocking_begin()
     raw := _fetch(method, url, lines.join('\n'), opts.body ?else '', if (opts.body == none) 0 else 1, timeout_ns,
         if (opts.redirects < 0) 0 else opts.redirects)
+    c.blocking_end()
     if raw.fail != 0:
         return fetch_error(raw.fail)
     headers := Map[str, str]{}

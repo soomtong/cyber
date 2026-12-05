@@ -606,6 +606,13 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
             const left = left_n.cast(.index_expr);
             try sema_access.checkIndexArgs(c, left, left_n);
             var final_right = right;
+            if (opts.rhsOpAssignBinExpr and try sema_call.semaOpAssignMethodOn(c, node, true)) {
+                // An element with an `op=` method (`rows[i] += x`, a slice) is changed in place, with its container
+                // and index read once above. Without it the element would be read, a new value made and written
+                // back, which copies a slice for each append.
+                try sema_local.popLocals(c, var_start, node);
+                return;
+            }
             if (opts.rhsOpAssignBinExpr) {
                 // Push bin expr.
                 const op_assign = right.cast(.op_assign_stmt);

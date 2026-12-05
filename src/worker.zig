@@ -42,6 +42,11 @@ pub const Pool = struct {
     workers: []Worker,
     active_workers: usize,
     num_workers: usize,
+    // Workers for the CPU: `active_workers - blocked_workers` that run code stay below this, and `workers` has room
+    // for `MaxBlockedWorkers` more that wait in a blocking call (a socket, a sleep).
+    cpu_workers: usize,
+    // Active workers between `enterBlocking` and `exitBlocking` (`c.blocking_begin()`, a socket of `net`).
+    blocked_workers: usize,
     // Tasks in `task_queue`.
     queued_tasks: usize,
     task_queue: std.SinglyLinkedList,
@@ -49,11 +54,18 @@ pub const Pool = struct {
     // Set by `deinit`. Workers that wake up exit instead of waiting again.
     shutdown: bool,
 
+    /// The most workers that wait in blocking calls at once, besides those for the CPU. A thread that waits for a
+    /// socket or a timer takes no CPU, so tasks that do I/O (a scan of ports, a server per thread) are not held to
+    /// the number of CPUs, as Go starts a thread for a goroutine in a system call.
+    pub const MaxBlockedWorkers = 256;
+
     pub fn init(vm: *cy.VM, max_workers: usize) !Pool {
         return .{
             .vm = vm,
             .alloc = vm.alloc,
-            .workers = try vm.alloc.alloc(Worker, max_workers),
+            .workers = try vm.alloc.alloc(Worker, if (max_workers == 0) 0 else max_workers + MaxBlockedWorkers),
+            .cpu_workers = max_workers,
+            .blocked_workers = 0,
             .active_workers = 0,
             .queued_tasks = 0,
             .last_task_node = null,
@@ -138,11 +150,18 @@ pub const Pool = struct {
     pub fn request_idle_worker(self: *Pool) !void {
         // A single-threaded target (wasm32) never spawns workers. Keeps `std.Thread.spawn` out of its analysis.
         if (comptime builtin.single_threaded) return error.Unsupported;
+        // The CPU is taken: the task waits in the queue for a worker that ends a task or blocks.
+        if (self.active_workers - self.blocked_workers + self.queued_tasks >= self.cpu_workers) return;
         // An idle worker takes one queued task: the task being added needs a worker of its own when the queued ones
         // already have all the idle workers. Otherwise a second `spawn` right after a first waits until a task ends,
         // which a task that waits on the main thread (a server) never does.
         if (self.active_workers + self.queued_tasks < self.num_workers) return;
-        if (self.num_workers == self.workers.len) return;
+        try self.startWorker();
+    }
+
+    // Assumes in critical section.
+    fn startWorker(self: *Pool) !void {
+        if (self.num_workers == self.workers.len) return error.Unsupported;
 
         self.workers[self.num_workers] = .{
             .id = self.num_workers,
@@ -371,6 +390,43 @@ pub const Pool = struct {
     }
 };
 
+/// The pool of the worker that runs on this thread, none on the main thread and on threads of the host.
+threadlocal var current_pool: ?*Pool = null;
+/// `enterBlocking` calls without their `exitBlocking` on this worker. Only the first counts in the pool, and the
+/// worker takes back what a task left (an error or a panic between the two in a script, `c.blocking_begin()`
+/// without its end), so a call without its pair can not make the counts wrong.
+threadlocal var blocking_depth: u32 = 0;
+
+/// A worker is about to wait in a blocking call (`c.blocking_begin()`): its place for the CPU is free while it
+/// waits. When tasks wait in the queue and no idle worker can take them, one more worker starts. On the main thread
+/// it does nothing.
+pub fn enterBlocking() void {
+    if (comptime builtin.single_threaded) return;
+    const pool = current_pool orelse return;
+    blocking_depth += 1;
+    if (blocking_depth > 1) return;
+    pool.mutex.lockUncancelable(stdx.io());
+    defer pool.mutex.unlock(stdx.io());
+    pool.blocked_workers += 1;
+    const idle = pool.num_workers - pool.active_workers;
+    if (pool.queued_tasks > idle and pool.active_workers - pool.blocked_workers < pool.cpu_workers) {
+        pool.startWorker() catch return;
+        pool.cond.signal(stdx.io());
+    }
+}
+
+/// The blocking call of `enterBlocking` returned.
+pub fn exitBlocking() void {
+    if (comptime builtin.single_threaded) return;
+    const pool = current_pool orelse return;
+    if (blocking_depth == 0) return;
+    blocking_depth -= 1;
+    if (blocking_depth > 0) return;
+    pool.mutex.lockUncancelable(stdx.io());
+    defer pool.mutex.unlock(stdx.io());
+    pool.blocked_workers -= 1;
+}
+
 pub const Worker = struct {
     id: usize,
     os_thread: std.Thread,
@@ -378,6 +434,7 @@ pub const Worker = struct {
     pub fn run(self: *Worker, pool: *Pool) void {
         // Never spawned on a single-threaded target (wasm32); its `@fieldParentPtr` does not type-check there.
         if (comptime builtin.single_threaded) return;
+        current_pool = pool;
         pool.mutex.lockUncancelable(stdx.io());
         defer pool.mutex.unlock(stdx.io());
         while (true) {
@@ -393,6 +450,11 @@ pub const Worker = struct {
             defer {
                 pool.mutex.lockUncancelable(stdx.io());
                 pool.active_workers -= 1;
+                // A task that ended between `enterBlocking` and `exitBlocking`.
+                if (blocking_depth > 0) {
+                    blocking_depth = 0;
+                    pool.blocked_workers -= 1;
+                }
                 // `wait_idle` waits for this.
                 pool.notifyProgress();
             }

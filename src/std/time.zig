@@ -54,6 +54,9 @@ fn monoNs(t: *cy.Thread) anyerror!C.Ret {
 fn sleepNs(t: *cy.Thread) anyerror!C.Ret {
     const ns = t.param(i64);
     if (ns > 0) {
+        // A spawned thread that sleeps leaves its place for the CPU to another task.
+        cy.worker.enterBlocking();
+        defer cy.worker.exitBlocking();
         std.Io.sleep(stdx.io(), .fromNanoseconds(ns), .awake) catch {};
     }
     return C.RetOk;

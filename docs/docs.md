@@ -935,6 +935,11 @@ text := str.from_utf8(data) !else ''
 if str.is_utf8(data):
     print('valid')
 ```
+`str.from_utf8_lossy(bytes)` gives a string whatever the bytes, with U+FFFD (`�`) for each byte that is not part of valid UTF-8, as `str.runes` reads them; Rust's `String::from_utf8_lossy` puts one for a sequence cut short, this one for each of its bytes. `s.escape()` shows the control characters of a string as the escapes of a string literal (`\n`, `\t`, `\e`, `\x01`, `\u{9b}` for a C1 control), a byte that is not UTF-8 as `\x??`, and a backslash as `\\`. Text from a server or a file that goes to a terminal is shown through both, so that an escape sequence in it cannot move the cursor or change the colors. Other runes stay as they are, also those that change the direction of text (U+202E):
+```cy
+print(str.from_utf8_lossy([]byte{0x63, 0x61, 0x66, 0xe9}))    --> caf�
+print('\e[31mred\a'.escape())                                  --> \e[31mred\a
+```
 A string built from chosen bytes collects them in a `[]byte` and makes the string once at the end:
 ```cy
 fn digits_of(text str) -> str:
@@ -1609,6 +1614,11 @@ arr += 123
 -- Other ways to append in place. `<<` is the same as `+=`, as for `Array`.
 arr.append(123)
 arr << 123
+
+-- An element of a slice of slices or of a map, and a field, also append in place. A container whose
+-- `@index` gives a copy (`ArrayStore`) reads the element, appends and writes it back with `@set_index`.
+rows := [][]int(2, {})
+rows[0] += 7
 
 -- Inserting a value at an index in place.
 arr.insert(1, 345)
@@ -5551,6 +5561,8 @@ Types that don't implement `Sendable` include:
 ### Worker threads.
 Spawned threads run on a pool of operating system threads that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores. A spawned thread that no worker picks up stays queued, and a thread that waits in `await` runs the queued threads itself.
 
+A worker that waits without the CPU, in a socket of `net`, an `http` request or `time.sleep`, does not count against the CPUs: while threads are queued another worker starts, up to 256 more than the CPUs, as Go starts a thread for a goroutine in a system call. So 64 threads that each wait on the network take about as long as one. A C function that waits (`#[extern]`) is marked the same way with `c.blocking_begin()` before the call and `c.blocking_end()` after it, on the same thread; on the main thread both do nothing.
+
 The WebAssembly builds have no threads: `spawn` is not available there and stops the VM. Fibers, `scope` blocks and generators work on every target.
 
 There is no API to create or to name an operating system thread from a script.
@@ -6964,7 +6976,7 @@ conn.write('example.com\r\n')!
 print(str(conn.read_all()!))
 ```
 
-`{timeout=...}` limits the time to connect, for all the addresses together, and `conn.set_timeout(d)` limits each `read` and `write` after that; `none` (the start) waits as long as it takes. The errors are those of `os.Error`: `HostNotFound`, `ConnectionRefused` when nothing listens on the port, `TimedOut`, `ConnectionReset` when the other side broke the connection, `Unreachable` (no route, or an address that is not of this computer for `listen`) and `AddressInUse`. When a name has several addresses, each gets an even share of the time, but at least 2 seconds when there is that much, as in Go, so an IPv6 address without a route leaves time for the IPv4 one. An empty name is `error.InvalidArgument`. `net.resolve(host)` returns the addresses of a name as text (`{'127.0.0.1', '::1'}`).
+`{timeout=...}` limits the time to connect, for all the addresses together, and `conn.set_timeout(d)` limits each `read` and `write` after that; `none` (the start) waits as long as it takes. The errors are those of `os.Error`: `HostNotFound`, `ConnectionRefused` when nothing listens on the port, `TimedOut`, `ConnectionReset` when the other side broke the connection, `Unreachable` (no route, or an address that is not of this computer for `listen`) and `AddressInUse`. When a name has several addresses, each gets an even share of the time, but at least 2 seconds when there is that much, as in Go, so an IPv6 address without a route leaves time for the IPv4 one. An empty name is `error.InvalidArgument`. `net.resolve(host)` returns the addresses of a name as text (`{'127.0.0.1', '::1'}`), in the order of the system, which often puts IPv6 first. `net.resolve(host, {family=.ipv4})` keeps the addresses of one version (`net.Family`), and a name without one is `error.HostNotFound`.
 
 `net.listen(host, port)` returns a `net.Listener`, and `accept()` waits for the next client, as long as it takes or up to `l.set_timeout(d)`, after which it is `error.TimedOut`. `'127.0.0.1'` takes connections from this computer alone, and port 0 picks a free port that `port()` tells. A connection and a listener are `NoCopy` and closed when they go out of scope. One can be moved to another thread (`spawn`), which gets its own handle to the socket, so a server can answer on a thread while the program goes on:
 ```cy
@@ -6979,7 +6991,9 @@ conn := net.connect('127.0.0.1', port)!
 print(str(conn.read_all()!))     --> hello
 done.await()!
 ```
-Tasks that `spawn` starts one after another each get a worker thread while the pool has one free (one fewer than the CPUs, and at least 2), so two servers can wait on two threads while the program talks to them. WebAssembly has no sockets.
+Tasks that `spawn` starts one after another each get a worker thread while the pool has one free (one fewer than the CPUs, and at least 2), so two servers can wait on two threads while the program talks to them. A thread that waits in a socket leaves its place to another ([Worker threads](#worker-threads)), so there can be more threads that wait on the network than CPUs.
+
+A `Conn` is an `io.Reader`, so `io.Scanner(&conn).next_line()` reads a line at a time. `next_line(limit)` cuts a line at `limit` bytes, as Python's `readline(limit)` does, so that a server that sends without a line break cannot fill the memory. WebAssembly has no sockets.
 
 An address in text, as a server names another one, is split with `net.split_host_port`: `'whois.arin.net:4321'` and `'[::1]:8080'` give a `net.HostPort` (`host`, `port`), and a missing port, a port out of 0 to 65535 or a bare IPv6 address is `error.InvalidArgument`, as in Go. With a default port the port may be left out: `net.split_host_port('2001:db8::1', 43)` is the address on port 43. `net.join_host_port(host, port)` and `str(hp)` write it back, with an IPv6 address in brackets.
 
@@ -7001,6 +7015,23 @@ fn lookup(query str, first net.HostPort) -> !void:
         print('== %{server}')
         print(answer.trim_right())
         next = referral(answer)
+```
+
+Work that waits on the network goes faster on several threads, also more threads than CPUs. A list is shared out, each share goes to a thread as an argument of `spawn`, and the lists of records that come back are joined, as `examples/port_scanner.cy` tries the ports of a host. A refused connection is a closed port, and no answer before the time limit, or `error.Unreachable`, a filtered one; other errors, such as `TooManyOpenFiles`, are shown for the port:
+```cy
+fn scan_all(address str, ports []int, workers int, timeout time.Duration) -> []Probe:
+    n := if (ports.len() < workers) ports.len() else workers
+    shares := [][]int(n, {})
+    for 0..ports.len() |i|:
+        shares[i % n] += ports[i]
+    var tasks []Future[[]Probe] = {}
+    for shares |share|:
+        tasks += spawn scan(address, share, timeout)
+    var res []Probe = {}
+    for tasks |task|:
+        res += task.await()
+    res.sort_by_key(|p| p.port)
+    return res
 ```
 
 ### HTTP requests.

@@ -10,6 +10,16 @@
 #[bind]
 #fn flag(s EvalStr) -> void
 
+--| Marks a C call that waits without the CPU, such as `poll`, `recv` or `sleep`: write `blocking_begin()` before the
+--| call and `blocking_end()` after it, on the same thread. While a spawned thread waits there it leaves its place to
+--| another task, and the pool starts another thread when tasks are waiting, so threads that wait on the network
+--| are not held to the number of CPUs. On the main thread both do nothing.
+#[bind]
+fn blocking_begin()
+
+#[bind]
+fn blocking_end()
+
 --| Returns a `str` from a null terminated C string.
 #[bind]
 fn from_strz(ptr Ptr[byte]) -> str

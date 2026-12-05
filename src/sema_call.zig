@@ -147,11 +147,21 @@ fn isPlainPlace(node: *ast.Node) bool {
 pub fn semaOpAssignMethod(c: *cy.Chunk, node: *ast.Node) !bool {
     const stmt = node.cast(.op_assign_stmt);
     if (!isPlainPlace(stmt.left)) return false;
+    return semaOpAssignMethodOn(c, node, false);
+}
+
+/// `semaOpAssignMethod` for a place whose parts are read once: a name and its fields, or an element (`rows[i]`)
+/// whose container and index `semaAssignStmt` holds in hidden locals first (`stabilizeOpAssignLeft`).
+/// `need_place`: the element must be a place. An `@index` that gives a copy (`ArrayStore`, a type with
+/// `@set_index`) goes through `x = x op y`, which writes the new value back.
+pub fn semaOpAssignMethodOn(c: *cy.Chunk, node: *ast.Node, need_place: bool) !bool {
+    const stmt = node.cast(.op_assign_stmt);
     var name_buf: [8]u8 = undefined;
     const name = std.fmt.bufPrint(&name_buf, "{s}=", .{stmt.op.name()}) catch return false;
     const var_start = c.varStack.items.len;
     const left = try c.semaExprSkipSym(stmt.left, .{});
     if (left.resType == .sym) return false;
+    if (need_place and !left.addressable) return false;
     switch (left.type.kind()) {
         // A reference keeps the guided error of `x = x op y` (`checkRefOperand`).
         .int, .raw, .float, .pointer => return false,

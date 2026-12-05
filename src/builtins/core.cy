@@ -4658,6 +4658,21 @@ fn str :: from_utf8(span [&]byte) -> Utf8Error!str:
 fn str :: from_utf8(slice []byte) -> Utf8Error!str:
     return str.from_utf8(slice.span())
 
+--| Returns a `str` of the bytes with U+FFFD (`\u{fffd}`) in place of each byte that is not part of valid UTF-8, as
+--| `runes` reads them. For text from outside the program that is shown whatever it holds; `from_utf8` tells the
+--| error instead.
+fn str :: from_utf8_lossy(span [&]byte) -> str:
+    if str.is_utf8(span):
+        return str(span)
+    raw := str(span)
+    var runes []r32 = {}
+    for raw.runes() |r|:
+        runes += r
+    return str(runes.span())
+
+fn str :: from_utf8_lossy(slice []byte) -> str:
+    return str.from_utf8_lossy(slice.span())
+
 --| Returns whether the bytes are valid UTF-8.
 #[bind='str.isUtf8']
 fn str :: is_utf8(span PtrSpan[byte]) -> bool
@@ -5377,6 +5392,46 @@ fn (&StrRunes) next(idx &int) -> ?r32:
         return 0xFFFD
     pos.* = i + n
     return r
+
+--| Returns the string with its control characters shown as the escape sequences of string literals, for text from
+--| outside the program that goes to a terminal, where a control character would move the cursor or change colors:
+--| `\n`, `\r`, `\t`, `\0`, `\a`, `\b` and `\e`, the other bytes below 0x20 and DEL as `\x??`, the C1 controls
+--| (U+0080 to U+009F) as `\u{9b}`, and each byte that is not part of valid UTF-8 as `\x??`. A backslash becomes `\\`,
+--| so the result reads one way. Other runes stay as they are: `'tab\there'.escape()` is `tab\there`.
+fn (&str) escape() -> str:
+    var parts []str = {}
+    start := 0
+    pos := 0
+    while pos < self.len():
+        at := pos
+        b := self[at]
+        var esc ?str = none
+        if b < 0x80:
+            pos += 1
+            esc = switch b:
+                case '\n' => '\\n'
+                case '\r' => '\\r'
+                case '\t' => '\\t'
+                case 0 => '\\0'
+                case 7 => '\\a'
+                case 8 => '\\b'
+                case 0x1b => '\\e'
+                case '\\' => '\\\\'
+                else => if (b < 0x20 or b == 0x7f) '\\x' + b.fmt(.hex, {pad='0', width=2}) else none
+        else:
+            r := str_next_rune(self.*, &pos).?
+            if r == 0xFFFD and pos == at + 1:
+                esc = '\\x' + b.fmt(.hex, {pad='0', width=2})
+            else r >= 0x80 and r <= 0x9f:
+                esc = '\\u{' + int(r).fmt(.hex) + '}'
+        if esc |e|:
+            parts += self[start..at]
+            parts += e
+            start = pos
+    if start == 0:
+        return self.*
+    parts += self[start..]
+    return parts.join('')
 
 --| Returns the UTF-8 rune starting at byte index `idx` as a string.
 #[bind]

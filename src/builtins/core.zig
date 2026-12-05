@@ -1713,6 +1713,18 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
+pub fn blocking_begin(t: *cy.Thread) !C.Ret {
+    _ = t;
+    cy.worker.enterBlocking();
+    return C.RetOk;
+}
+
+pub fn blocking_end(t: *cy.Thread) !C.Ret {
+    _ = t;
+    cy.worker.exitBlocking();
+    return C.RetOk;
+}
+
 pub fn cur_thread(t: *cy.Thread) !C.Ret {
     const ret = t.ret(*cy.Thread);
     ret.* = t;

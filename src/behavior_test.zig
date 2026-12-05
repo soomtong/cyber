@@ -650,6 +650,8 @@ fn test_types(run: *Runner) void {
     run.case("types/dot_lit_call_error.cy");
     run.case("core/const_string.cy");
     run.case("core/const_option_target.cy");
+    run.case("core/str_escape_lossy.cy");
+    run.case("core/op_assign_element_in_place.cy");
     run.case("core/const_local.cy");
     run.case("core/const_local_reads_local_error.cy");
     run.case("core/const_local_scope_error.cy");
@@ -781,6 +783,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/path.cy");
     run.case("modules/random.cy");
     run.case("modules/random_empty_range_panic.cy");
+    run.case("modules/io_scanner_limit.cy");
     run.case("modules/math_random_moved_error.cy");
     if (!is_wasm) {
         // Both call libc through extern functions, which need FFI.
@@ -888,6 +891,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_back_to_back.cy");
         run.case("concurrency/spawn_send_unicode_str.cy");
+        run.case("concurrency/spawn_blocking_pool.cy");
         run.case("concurrency/spawn_send_records.cy");
         run.case("concurrency/spawn_send_nocopy_error.cy");
         run.case("concurrency/spawn_send_box_field_error.cy");
@@ -1510,6 +1514,7 @@ test "Compile." {
     try compileCase("../examples/bulk_rename.cy");
     try compileCase("../examples/dup_finder.cy");
     try compileCase("../examples/whois.cy");
+    try compileCase("../examples/port_scanner.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

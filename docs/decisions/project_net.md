@@ -123,3 +123,30 @@ std만으로 쓸 수 있는 것이 없다.
 
 `port_scanner.cy`에서: `[]int`와 `str` 필드 레코드를 `spawn`에 주고받지 못했다. `project_spawn_result_ownership.md`
 "슬라이스와 레코드 보내기".
+
+`port_scanner.cy` 리뷰(Fable)에서:
+- 소켓을 기다리는 스레드가 CPU 몫을 잡아, `-workers=64`가 10코어에서 9개씩만 돌았다(64포트 300 ms 대기 2.1 s, 기대
+  0.3 s). 비교: Go는 시스템 콜 중인 goroutine의 P를 떼어 다른 M에 준다(`entersyscall`). Rust tokio는 `spawn_blocking`
+  풀(기본 512)과 `block_in_place`. Nim · Python은 OS 스레드 그대로(GIL은 I/O에서 풀린다). Zig std는 `Io.Threaded`.
+  고른 것: Go 꼴. 작업자가 기다리는 C 호출 앞뒤에 `enterBlocking` · `exitBlocking`을 부르면 그동안 CPU 몫에서 빠지고,
+  대기열에 작업이 있고 쉬는 작업자가 없으면 작업자를 하나 더 띄운다(CPU 수보다 최대 256개 더, 스레드는 미리 만들지
+  않는다). 기다림이 끝나도 CPU 몫을 넘는 작업자가 그 작업을 마저 돌린다(잠깐 넘칠 수 있다, Go도 같다). 표시는 `net`
+  (`poll` · `recv` · `send` · `accept` · `getaddrinfo`), `http`(`_fetch` 전체), `time.sleep`. `net`은 builtin 모듈이
+  아니라 `@` 내장을 못 부르므로, 사용자도 쓸 수 있는 `c.blocking_begin()` · `c.blocking_end()`로 했다. FFI로 기다리는 C
+  함수를 부르는 사용자 코드도 같은 대접을 받는다. fiber와 소켓을 엮는 것(`scope` 안에서 `read`가 suspend)은 이벤트
+  루프가 필요해 미뤘다.
+- `shares[i % n] += x`가 원소를 읽어 새 슬라이스를 만들고 되써, 덧붙일 때마다 복사했다(1만 번 0.97 s). `op=` 메서드를
+  찾는 경로가 이름 · 필드만 받았다. 인덱스는 `stabilizeOpAssignLeft`가 그릇 · 인덱스를 숨은 지역에 한 번 담은 뒤
+  메서드를 찾는다(평가 순서 테스트가 인덱스 안의 호출을 한 번만 보는지 잡는다). 메서드가 없는 원소(`int`, `str`)는 전처럼
+  읽고 쓴다.
+- 배너를 검증 없이 `str(bytes)`로 터미널에 내, 서버가 ESC · BEL로 터미널을 조작할 수 있었다. `str.from_utf8_lossy`
+  (Rust 이름 · 뜻, Python `decode(errors='replace')`)와 `str.escape()`(Rust `escape_debug`에 가깝되 따옴표는 두고 C1 제어와
+  UTF-8이 아닌 바이트도 보인다, Python `repr`의 몸통).
+- 배너를 `read` 한 번으로 읽어 `220-fi`처럼 잘렸다. `Conn`이 `io.Reader`가 되어 `io.Scanner`로 줄을 읽는다. 줄바꿈 없이
+  끝없이 보내는 서버를 막으려고 `next_line(limit)`(Python `readline(limit)`: 잘라 돌려주고 나머지는 다음 줄. Go
+  `bufio.Scanner`는 `ErrTooLong` 오류, Rust는 `take(n).read_line`). 이때 `io.Scanner`가 `os.File` · `Conn`에 컴파일되지
+  않던 결함이 드러났다(`error.EndOfFile` 비교가 닫힌 `os.Error`에서 오류). 끝은 `read`가 0을 돌려주는 것 하나로 했다.
+- `net.resolve('localhost')`가 `::1`을 먼저 주어 스캐너가 IPv6를 훑었다. `resolve(host, {family=.ipv4})`(Go
+  `LookupIP("ip4", ...)`, Python `getaddrinfo(family=AF_INET)`). 예제는 nmap처럼 기본 IPv4, `-6`.
+- 남은 것: `connect`가 숫자 주소에도 `getaddrinfo`를 부른다. 루프백 고번호 포트에서 드물게 `InvalidArgument`(원인
+  미확인, 예제는 `failed`로 보인다). `os.parse_args`가 모르는 옵션을 `rest`에 넣는다.

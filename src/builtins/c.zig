@@ -37,6 +37,8 @@ pub fn bind(_: *C.VM, mod: *C.Sym) callconv(.c) C.Bytes {
 const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@initBindLib", core.zErrFunc(initBindLib)},
     .{"include",  core.zErrConstEvalFunc(import)},
+    .{"blocking_begin", core.zErrFunc(core.blocking_begin)},
+    .{"blocking_end", core.zErrFunc(core.blocking_end)},
     .{"flag",     core.zErrConstEvalFunc(flag)},
     .{"bind_lib",  core.zErrConstEvalFunc(bind_lib)},
     .{"from_strz", core.zErrFunc(from_strz)},

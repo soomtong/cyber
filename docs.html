@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.9-dev 268-3611c0f</div>
+    <div class="sub-title">v0.5.9-dev 269-2e698da</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -6565,7 +6565,7 @@ m := IntMap[str, my_hash]{}
 fn add(a int, b int) -> int:
     return a + b
 
-#[extern] global errno Ptr[int]
+#[extern] global environ Ptr[Ptr[byte]]
 </code></pre>
 <table><thead><tr><th>Attribute</th><th>Applies to</th><th>Purpose</th></tr></thead><tbody><tr><td><code>#[inline]</code></td><td>function</td><td>Calls are inlined in bytecode with a larger size limit.</td></tr><tr><td><code>#[bind]</code></td><td>function, type, global</td><td>The declaration is provided by the host or by a compiler hook. See <a href="#bind-hooks" title=""><code>#[bind]</code> hooks</a>.</td></tr><tr><td><code>#[extern]</code></td><td>function, global</td><td>The declaration is a C symbol. <code>#[extern='name']</code> gives the symbol name. See <a href="#ffi" title="">FFI</a>.</td></tr><tr><td><code>#[unsafe]</code></td><td>function</td><td>The function is exempt from checks on borrow containers. Reserved for the builtin modules.</td></tr><tr><td><code>#[consteval]</code></td><td>function</td><td>The function is only evaluated at compile-time. Reserved for the builtin modules.</td></tr><tr><td><code>#[reserve]</code></td><td>function</td><td>Reserves the name for a declaration that the compiler provides. Reserved for the builtin modules.</td></tr><tr><td><code>#[view]</code></td><td>function</td><td>A variable or field that can not be copied is borrowed, not moved, when it is the argument of an inferred parameter (<code>x %T</code>). See <a href="#moving" title="">Moving</a>.</td></tr><tr><td><code>#[cond=expr]</code></td><td>function, global, <code>use</code></td><td>The declaration exists only when the compile-time condition is <code>true</code>.</td></tr><tr><td><code>#[call]</code></td><td></td><td>Reserved.</td></tr></tbody></table><p>An unknown attribute name is a parse error: <code>Unknown attribute.</code></p>
 <p>An attribute that is reserved for the builtin modules is a compile error in a script: 'The <code>#[consteval]</code> attribute is reserved for the builtin modules.'</p>
@@ -7909,6 +7909,7 @@ print(bump())      --> 41
 int bump(void) { return ++count; }
 </code></pre>
 <p>An extern symbol name can be declared as for a function: <code>#[extern='lib_count'] global count i32</code>. An <code>extern</code> global can not be read in the initializer of another global, because it is bound after the global initializers run.</p>
+<p>An <code>extern</code> global is bound once, to one address. A thread-local C variable such as <code>errno</code> is not a fit: every thread would read the variable of the thread that bound it. Call the function that gives the variable of the calling thread instead (<code>lc.errno()</code> reads <code>__errno_location()</code> on Linux and <code>__error()</code> on macOS).</p>
 <a href="#ffi">^topic</a>
 <h2 id="cbindgency">cbindgen.cy <a href="#cbindgency">#</a></h2>
 <p><a href="https://github.com/fubark/cyber/blob/master/src/tools/cbindgen.cy" title="">cbindgen.cy</a> is a script that automatically generates bindings given a C header file. Some example bindings that were generated include: <a href="https://github.com/fubark/ray-cyber" title="">Raylib</a>, <a href="https://github.com/fubark/cyber/blob/master/src/x/sdl" title="">SDL3</a>, <a href="https://github.com/fubark/cyber/blob/master/src/x/vk" title="">Vulkan</a>, and <a href="https://github.com/fubark/cyber/blob/master/src/tools/llvm.cy" title="">LLVM</a>.</p>

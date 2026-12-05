@@ -40,9 +40,10 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 `examples/dup_finder.cy`(내용이 같은 파일 찾기, 크기로 먼저 묶고 `Wyhash`를 조각씩 갱신해 해시한 뒤 바이트로 확인,
 하드 링크는 한 번만 센다). docs.md에 `Wyhash`(한 번에 · 조각씩) 설명을 더했다.
 
-예제(karan Networking 범주): `examples/whois.cy`(IANA에 묻고 `refer:` · `Registrar WHOIS Server:` · `ReferralServer:`를
-따라 다음 서버로, `host:port`도 읽는다. 인자가 없으면 스레드 위의 가짜 서버 둘을 상대로 돈다). docs.md TCP 절에 옵션을
-도는 `while next |server|:` 고리를 더했다.
+예제(karan Networking 범주): `examples/whois.cy`(도메인 · IP · AS 번호를 IANA에 묻고 `refer:` · `whois:` ·
+`Registrar WHOIS Server:` · `ReferralServer:`를 따라 다음 서버로, `host:port`도 읽는다. 답은 오는 대로 보이고 referral이
+실패하면 알리고 멈춘다. 인자가 없으면 스레드 위의 가짜 서버 둘을 상대로 돈다). docs.md TCP 절에 옵션을 도는
+`while next |server|:` 고리를 더했다.
 
 ## 빈 조각 · 빈 span
 
@@ -92,7 +93,7 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 - 고침: `spawn` 둘을 잇달아 하면, 첫 작업이 아직 대기열에 있는 동안 두 번째 작업이 새 작업자를 얻지 못했다. 쉬는 작업자를
   두 작업이 함께 기다려, 메인 스레드가 `await` 없이 소켓을 기다리면 두 번째 작업이 영영 돌지 않았다(Windows · Linux에서
   `whois.cy` 데모가 멈춤). 이제 대기 중인 작업 수까지 세어 작업자를 더 띄운다.
-  작업자는 CPU가 적어도 최소 2개다.
+  작업자 수는 CPU 수보다 하나 적되 최소 2개다.
 - 고침: `spawn`에 ASCII가 아닌 문자열(`'é'`, `'\xb5'`)을 넘기면 panic('Retaining untracked heap object')했다.
 - 더해짐: `spawn`이 슬라이스 `[]T`(원소를 보낼 수 있으면)와 레코드(`@send`도 `@deinit`도 없고 `NoCopy`가 아니며 필드를 모두
   보낼 수 있는 구조체)를 인자와 결과로 주고받는다. 전에는 'Expected sendable: []int'라 구조체마다 `@send`를 써야 했다.

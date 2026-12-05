@@ -6983,21 +6983,24 @@ Tasks that `spawn` starts one after another each get a worker thread while the p
 
 An address in text, as a server names another one, is split with `net.split_host_port`: `'whois.arin.net:4321'` and `'[::1]:8080'` give a `net.HostPort` (`host`, `port`), and a missing port, a port out of 0 to 65535 or a bare IPv6 address is `error.InvalidArgument`, as in Go. With a default port the port may be left out: `net.split_host_port('2001:db8::1', 43)` is the address on port 43. `net.join_host_port(host, port)` and `str(hp)` write it back, with an IPv6 address in brackets.
 
-A chain of servers, each of which may send the question on to the next, is a loop over an option: `while next |server|:` runs as long as the last answer named another server, and a `Set` of the servers already asked stops a loop of referrals. `examples/whois.cy` follows the `refer:` of IANA to a registry and on to a registrar this way:
+A chain of servers, each of which may send the question on to the next, is a loop over an option: `while next |server|:` runs as long as the last answer named another server, and a `Set` of the servers already asked stops a loop of referrals. `examples/whois.cy` follows the `refer:` of IANA to a registry and on to a registrar this way, and shows each answer as it comes, so a referral that fails keeps what came before:
 ```cy
-fn lookup(query str, first Server) -> ![]Hop:
-    var hops []Hop = {}
+fn lookup(query str, first net.HostPort) -> !void:
     asked := Set[str]{}
-    var next ?Server = first
+    var next ?net.HostPort = first
     while next |server|:
         key := server.text().lower()
-        if asked.contains(key) or hops.len() == MaxHops:
+        if asked.contains(key):
             break
         asked.add(key)
-        answer := ask(&server, query)!
-        hops += Hop{server=server, answer=answer}
+        answer := ask(&server, query) !else |err|:
+            if asked.size() == 1:
+                return err
+            eprint('Could not ask `%{server}`: %{err}')
+            break
+        print('== %{server}')
+        print(answer.trim_right())
         next = referral(answer)
-    return hops
 ```
 
 ### HTTP requests.

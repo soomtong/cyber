@@ -1,9 +1,10 @@
--- Looks up who holds a domain name or an IP address, like `whois`. It asks the IANA server, which tells which
--- registry knows the name (`refer:`), asks that one, and goes on while an answer names another server (a registry
--- names the registrar with `Registrar WHOIS Server:`, ARIN another server with `ReferralServer: rwhois://host:port`).
--- A server is asked on TCP port 43 unless the referral names a port: the query and a line break go out, and the
--- answer is the text that comes back until the server closes the connection.
---   cyber examples/whois.cy example.com
+-- Looks up who holds a domain name, an IP address or an AS number, like `whois`. It asks the IANA server, which
+-- tells which registry knows the name (`refer:`, or `whois:` for some address blocks), asks that one, and goes on
+-- while an answer names another server: a registry names the registrar with `Registrar WHOIS Server:`, ARIN another
+-- server with `ReferralServer: rwhois://host:port`. A server is asked on TCP port 43 unless the referral names a
+-- port: the query and a line break go out, and the answer is the text that comes back until the server closes the
+-- connection. Each answer is shown as it comes; a referral that fails is reported and ends the lookup.
+--   cyber examples/whois.cy google.com
 --   cyber examples/whois.cy 8.8.8.8
 --   cyber examples/whois.cy
 -- Without arguments it asks two pretend servers on this computer, so it runs without the network.
@@ -13,73 +14,65 @@ use time
 
 const Port = 43
 const MaxHops = 4
+const Timeout = time.seconds(10)
 
--- A whois server.
-type Server(host str, port int)
+-- The fields of an answer that name the next server. RWhois (`rwhois://`) is another protocol, but its servers
+-- answer a query line in the same way, in a format of their own.
+const ReferralKeys = [5]str{'refer', 'whois', 'whois server', 'registrar whois server', 'referralserver'}
 
-fn (&Server) text() -> str:
-    return if (self.port == Port) self.host else '%{self.host}:%{self.port}'
-
-type Hop:
-    server Server
-    answer str
-
--- The answers from the first server on, following each referral to a server not asked yet.
-fn lookup(query str, first Server) -> ![]Hop:
-    var hops []Hop = {}
+-- Asks `first` about `query`, then each server that an answer refers to and that was not asked yet, and shows
+-- each answer as it comes. Only the first server's failure is an error.
+fn lookup(query str, first net.HostPort) -> !void:
     asked := Set[str]{}
-    var next ?Server = first
+    var next ?net.HostPort = first
     while next |server|:
         key := server.text().lower()
-        if asked.contains(key) or hops.len() == MaxHops:
+        if asked.contains(key):
+            break
+        if asked.size() == MaxHops:
+            eprint('Stopped after %{MaxHops} servers; `%{server}` is next.')
             break
         asked.add(key)
-        answer := ask(&server, query)!
-        hops += Hop{server=server, answer=answer}
+        answer := ask(&server, query) !else |err|:
+            if asked.size() == 1:
+                return err
+            eprint('Could not ask `%{server}`: %{err}')
+            break
+        print('== %{server}')
+        print(answer.trim_right())
+        print('')
         next = referral(answer)
-    return hops
 
 -- Sends the query to `server` and reads the answer. Some servers answer in Latin-1, whose bytes are kept as they are.
-fn ask(server &Server, query str) -> !str:
-    conn := net.connect(server.host, server.port, {timeout=time.seconds(10)})!
-    conn.set_timeout(time.seconds(10))!
+fn ask(server &net.HostPort, query str) -> !str:
+    conn := net.connect(server.host, server.port, {timeout=Timeout})!
+    conn.set_timeout(Timeout)!
     conn.write(query + '\r\n')!
     return str(conn.read_all()!)
 
 -- The server that an answer sends the question on to, if it names one.
-fn referral(answer str) -> ?Server:
+fn referral(answer str) -> ?net.HostPort:
     for answer.lines() |line|:
-        text := line.trim(' ')
+        text := line.trim()
         colon := text.index(':') ?else continue
-        key := text[0..colon].lower()
-        if key != 'refer' and key != 'whois' and key != 'registrar whois server' and key != 'referralserver':
+        if !ReferralKeys.contains(text[0..colon].lower()):
             continue
-        value := text[colon + 1..].trim(' ')
+        var value str = text[colon + 1..].trim()
         -- Some registries write a URL.
         for {'rwhois://', 'whois://'} |scheme|:
-            if value.starts_with(scheme):
+            if value.lower().starts_with(scheme):
                 value = value[scheme.len()..]
-        value = value.trim_right('/')
-        if value.len() == 0 or value.contains('/'):
-            continue
-        -- `host:port`, but not an IPv6 address, which has colons of its own.
-        if value.index(':') |i|:
-            if value.last_index(':') == i:
-                port := int.parse(value[i + 1..]) !else continue
-                return Server{value[0..i], port}
-        return Server{value, Port}
+        -- A web address (`https://...`) or a note is no server.
+        server := net.split_host_port(value.trim_right('/'), Port) !else continue
+        if server.host.len() > 0 and !server.host.contains(' '):
+            return server
     return none
 
-fn show(hops &[]Hop):
-    for hops |&h|:
-        print('== %{h.server.text()}')
-        print(h.answer.trim_right('\r\n'))
-        print('')
-
--- A pretend server that answers one query with `answer`.
+-- A pretend server that answers one query with `answer`, and gives up when no query comes.
 fn pretend(l net.Listener, answer str) -> !void:
+    l.set_timeout(Timeout)!
     conn := l.accept()!
-    conn.set_timeout(time.seconds(10))!
+    conn.set_timeout(Timeout)!
     buf := []byte(512, 0)
     _ = conn.read(buf.span())!
     conn.write(answer)!
@@ -87,10 +80,12 @@ fn pretend(l net.Listener, answer str) -> !void:
 -- A pretend IANA that refers to a pretend registry, both on this computer.
 fn demo() -> !void:
     registry, iana := net.listen('127.0.0.1', 0)!, net.listen('127.0.0.1', 0)!
-    registry_port, iana_port := registry.port(), iana.port()
-    a := spawn pretend(move registry, 'Domain Name: CYBER.EXAMPLE\r\nRegistrar: Pretend Names Ltd.\r\nCreation Date: 2026-12-05T00:00:00Z\r\n')
-    b := spawn pretend(move iana, 'domain:       EXAMPLE\r\n\r\nrefer:        whois://127.0.0.1:%{registry_port}\r\n\r\nsource:       IANA\r\n')
-    show(&lookup('cyber.example', Server{'127.0.0.1', iana_port})!)
+    registry_at := net.join_host_port('127.0.0.1', registry.port())
+    iana_port := iana.port()
+    a := spawn pretend(move registry, 'Domain Name: CYBER.EXAMPLE\r\nRegistrar: Pretend Names Ltd.\r\n' +
+        'Creation Date: 2026-12-05T00:00:00Z\r\n')
+    b := spawn pretend(move iana, 'domain:       EXAMPLE\n\nrefer:        whois://%{registry_at}\n\nsource:       IANA\n')
+    lookup('cyber.example', {host='127.0.0.1', port=iana_port})!
     a.await()!
     b.await()!
 
@@ -101,9 +96,8 @@ fn main() -> !void:
         demo()!
         return
     if queries.len() != 1:
-        eprint('Usage: cyber whois.cy <domain or address>')
+        eprint('Usage: cyber whois.cy <domain, address or AS number>')
         os.exit(2)
-    hops := lookup(queries[0], Server{'whois.iana.org', Port}) !else |err|:
-        eprint('Could not ask about `%{queries[0]}`: %{err}')
+    lookup(queries[0], {host='whois.iana.org', port=Port}) !else |err|:
+        eprint('Could not ask `whois.iana.org` about `%{queries[0]}`: %{err}')
         os.exit(1)
-    show(&hops)

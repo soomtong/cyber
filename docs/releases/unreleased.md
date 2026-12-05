@@ -40,6 +40,10 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 `examples/dup_finder.cy`(내용이 같은 파일 찾기, 크기로 먼저 묶고 `Wyhash`를 조각씩 갱신해 해시한 뒤 바이트로 확인,
 하드 링크는 한 번만 센다). docs.md에 `Wyhash`(한 번에 · 조각씩) 설명을 더했다.
 
+예제(karan Networking 범주): `examples/whois.cy`(IANA에 묻고 `refer:` · `Registrar WHOIS Server:` · `ReferralServer:`를
+따라 다음 서버로, `host:port`도 읽는다. 인자가 없으면 스레드 위의 가짜 서버 둘을 상대로 돈다). docs.md TCP 절에 옵션을
+도는 `while next |server|:` 고리를 더했다.
+
 ## 빈 조각 · 빈 span
 
 - 고침(F-264, Files 예제 탐침에서 찾음): 빈 슬라이스의 span을 네이티브 함수에 넘기면 호스트가 중단되었다

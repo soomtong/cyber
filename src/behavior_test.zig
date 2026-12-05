@@ -1504,6 +1504,7 @@ test "Compile." {
     try compileCase("../examples/copy_tree.cy");
     try compileCase("../examples/bulk_rename.cy");
     try compileCase("../examples/dup_finder.cy");
+    try compileCase("../examples/whois.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

@@ -6958,7 +6958,24 @@ conn := net.connect('127.0.0.1', port)!
 print(str(conn.read_all()!))     --> hello
 done.await()!
 ```
-WebAssembly has no sockets.
+Each task that `spawn` starts gets a thread of its own while there are CPUs for it, also when several start one after another, so two servers can wait on two threads while the program talks to them. WebAssembly has no sockets.
+
+A chain of servers, each of which may send the question on to the next, is a loop over an option: `while next |server|:` runs as long as the last answer named another server, and a `Set` of the servers already asked stops a loop of referrals. `examples/whois.cy` follows the `refer:` of IANA to a registry and on to a registrar this way:
+```cy
+fn lookup(query str, first Server) -> ![]Hop:
+    var hops []Hop = {}
+    asked := Set[str]{}
+    var next ?Server = first
+    while next |server|:
+        key := server.text().lower()
+        if asked.contains(key) or hops.len() == MaxHops:
+            break
+        asked.add(key)
+        answer := ask(&server, query)!
+        hops += Hop{server=server, answer=answer}
+        next = referral(answer)
+    return hops
+```
 
 ### HTTP requests.
 The `http` module sends HTTP and HTTPS requests. `http.get(url)` returns an `http.Response` with the `status` code, the `reason` (`OK`), the `headers` by name in lower case, and the `body` as bytes. `text()` reads the body as UTF-8, and `header(name)` finds a header whatever its case:

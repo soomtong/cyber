@@ -4,24 +4,25 @@ use time
 
 --| Retry and repeat policies: how long to wait before the next try, and when to give up.
 --| A `Policy` is a value. `spaced`, `exponential` and `fixed` make one, and `times`, `up_to`, `cap` and `jitter`
---| return a copy with a limit or a change. `retry` calls a function until it succeeds, and `repeat` calls it
+--| return a copy with a limit or a change. `run` calls a function until it succeeds, and `repeat` calls it
 --| again while it succeeds:
 --| ```cy
 --| use http
---| use schedule
+--| use retry
 --| use time
 --|
---| policy := schedule.exponential(time.millis(100))  -- 100 ms, 200 ms, 400 ms, ...
---|     .cap(time.seconds(5))                         -- no wait longer than 5 s
---|     .jitter(0.2)                                  -- each wait 20% shorter or longer at random
---|     .times(5)                                     -- at most 5 retries after the first try
+--| policy := retry.exponential(time.millis(100))  -- 100 ms, 200 ms, 400 ms, ...
+--|     .cap(time.seconds(5))                      -- no wait longer than 5 s
+--|     .jitter(0.2)                               -- each wait 20% shorter or longer at random
+--|     .times(5)                                  -- at most 5 retries after the first try
 --|
---| res := schedule.retry(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
+--| res := retry.run(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
 --|
---| schedule.repeat(schedule.spaced(time.minutes(1)), |_|)!:
+--| retry.repeat(retry.spaced(time.minutes(1)), |_|)!:
 --|     check_sites()!
 --| ```
---| The functions wait with `time.sleep`, so they block the thread that calls them.
+--| The result keeps the error set of the function: `retry.run(policy, |_| http.get(url))` is an
+--| `http.Error!http.Response`. The waits use `time.sleep`, so they block the thread that calls them.
 
 --| How long to wait before each retry, and when to stop. Make one with `spaced`, `exponential` or `fixed`.
 --| Without `times` or `up_to`, it does not stop.
@@ -118,7 +119,7 @@ fn (&Policy) start() -> Backoff:
 
 --| The retries of a `Policy` that started at a time: each `next` gives the wait before the next try, or `none`
 --| when the policy gives up. `next` counts on the caller to wait that long before the next try. A loop of its own
---| uses it like `retry` does:
+--| uses it like `run` does:
 --| ```cy
 --| b := policy.start()
 --| while:
@@ -176,11 +177,11 @@ fn (&Backoff) elapsed() -> time.Duration:
     return time.monotonic() - self.started
 
 --| Calls `op` until it succeeds and returns its value. After an error, it waits as `policy` says and tries again.
---| When the policy gives up, it returns the last error.
+--| When the policy gives up, it returns the last error. The result has the error set of `op`.
 --| ```cy
---| conn := schedule.retry(schedule.spaced(time.millis(200)).times(10), |_| net.connect(host, port))!
+--| conn := retry.run(retry.spaced(time.millis(200)).times(10), |_| net.connect(host, port))!
 --| ```
-fn retry(policy Policy, op &OpaqueFunc[fn() -> !%T]) -> !T:
+fn run(policy Policy, op &OpaqueFunc[fn() -> %E!%T]) -> E!T:
     b := policy.start()
     while:
         res := op() !else |err|:
@@ -189,12 +190,12 @@ fn retry(policy Policy, op &OpaqueFunc[fn() -> !%T]) -> !T:
             continue
         return res
 
---| Like `retry`, but only an error for which `when` returns `true` is tried again. Another error is returned at
---| once.
+--| Like `run`, but only an error for which `when` returns `true` is tried again. Another error is returned at
+--| once. `when` takes an error of the set of `op`, so a name that `op` does not return is a compile error.
 --| ```cy
---| res := schedule.retry_if(policy, |err| err == error.TimedOut, |_| http.get(url))!
+--| res := retry.run_if(policy, |_| http.get(url), |err| err == .TimedOut)!
 --| ```
-fn retry_if(policy Policy, when &OpaqueFunc[fn(error) -> bool], op &OpaqueFunc[fn() -> !%T]) -> !T:
+fn run_if(policy Policy, op &OpaqueFunc[fn() -> %E!%T], when &OpaqueFunc[fn(E) -> bool]) -> E!T:
     b := policy.start()
     while:
         res := op() !else |err|:
@@ -206,12 +207,12 @@ fn retry_if(policy Policy, when &OpaqueFunc[fn(error) -> bool], op &OpaqueFunc[f
         return res
 
 --| Calls `op`, and again after each wait of `policy` while it succeeds. Returns the first error, or nothing when
---| the policy stops: `times(n)` calls `op` `n + 1` times.
+--| the policy stops: `times(n)` calls `op` `n + 1` times. The result has the error set of `op`.
 --| ```cy
---| schedule.repeat(schedule.fixed(time.minutes(5)).up_to(time.hours(1)), |_|)!:
+--| retry.repeat(retry.fixed(time.minutes(5)).up_to(time.hours(1)), |_|)!:
 --|     print(check(url)!)
 --| ```
-fn repeat(policy Policy, op &OpaqueFunc[fn() -> !void]) -> !void:
+fn repeat(policy Policy, op &OpaqueFunc[fn() -> %E!void]) -> E!void:
     b := policy.start()
     while:
         op()!

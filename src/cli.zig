@@ -62,7 +62,7 @@ const named_std_mods = [_]StdEntry{
     .{ "toon", .{ .bind_fn = C.mod_bind_toon } },
     .{ "path", .{ .bind_fn = C.mod_bind_path } },
     .{ "random", .{ .bind_fn = C.mod_bind_random } },
-    .{ "schedule", .{ .bind_fn = C.mod_bind_schedule } },
+    .{ "retry", .{ .bind_fn = C.mod_bind_retry } },
     .{ "libc", .{ .src = @embedFile("std/libc.cy") } },
     .{ "os", .{ .src = os_mod.Src, .bind_fn = &os_mod.bind } },
     .{ "net", .{ .src = @embedFile("std/net.cy") } },

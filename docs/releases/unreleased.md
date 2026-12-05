@@ -6,7 +6,7 @@
 
 ## 블록 lambda의 결과 타입 추론과 함수 값 고침
 
-`schedule` 모듈(다음 커밋)의 `retry(policy, |_|):` 꼴이 드러낸 마찰. 결정 `docs/decisions/project_schedule.md`.
+`retry` 모듈(다음 커밋, 처음 이름은 `schedule`)의 `run(policy, |_|):` 꼴이 드러낸 마찰. 결정 `docs/decisions/project_schedule.md`.
 
 - 언어: lambda의 블록이 결과 타입을 정한다. `fn(T) -> %U` 자리의 `|x|:` · `|_|):` 블록이 `return` 값으로 `U`를 정한다(첫
   값의 타입, `none`도 돌려주면 `?U`, `return error.X`나 밖으로 나가는 `!`면 `!U`, 값이 없으면 `void`, `return panic(...)`은 세지
@@ -24,13 +24,24 @@
   choice tag' panic이 났다. 이제 'Expected type `&OpaqueFunc[fn() -> ?int]`. Found `fn() -> int`.' 컴파일 오류다. 오류 집합만
   작은 함수(`fn() -> E!int`를 `fn() -> !int` 자리에)는 전처럼 넘어간다.
 
-## 재시도 · 반복 정책(`schedule` 모듈)
+## 재시도 · 반복 정책(`retry` 모듈)
 
-Effect-ts `Schedule`처럼 정한 간격으로 다시 부르는 표준 모듈. 결정 `docs/decisions/project_schedule.md`(3층).
+Effect-ts `Schedule`처럼 정한 간격으로 다시 부르는 표준 모듈. 결정 `docs/decisions/project_schedule.md`(3층). 처음 커밋의
+이름은 `schedule`이었고 릴리스 전에 `retry`로 바꿨다(런타임 스케줄러나 cron으로 읽히는 이름이라).
 
-- 더함: 모듈 `schedule`. 정책 `schedule.Policy`를 `spaced(d)` · `exponential(base[, factor])` · `fixed(d)`로 만들고
-  `times(n)` · `up_to(d)` · `cap(d)` · `jitter(f)`로 제한한다. `retry(policy, op)`는 성공할 때까지 부르고 그만두면 마지막
-  오류를, `retry_if(policy, when, op)`는 `when`이 받은 오류만 다시, `repeat(policy, op)`는 성공하는 동안 다시 부른다.
+- 더함: 모듈 `retry`. 정책 `retry.Policy`를 `spaced(d)` · `exponential(base[, factor])` · `fixed(d)`로 만들고
+  `times(n)` · `up_to(d)` · `cap(d)` · `jitter(f)`로 제한한다. `run(policy, op)`는 성공할 때까지 부르고 그만두면 마지막
+  오류를, `run_if(policy, op, when)`는 `when`이 받은 오류만 다시, `repeat(policy, op)`는 성공하는 동안 다시 부른다.
   `policy.start()`의 `Backoff`(`next()` · `retries()` · `elapsed()`)로 직접 루프를 짠다. 대기는 `time.sleep`이라 스레드를 막는다.
-- 임베딩: 라이브러리 기본 로더가 `schedule`을 싣는다. `cyber.h`에 `cl_mod_bind_schedule`이 늘었다. 모듈 허용 표를 쓰는
-  호스트는 `schedule`을 표에 더해야 스크립트가 쓸 수 있다.
+- 결과는 `op`의 오류 집합을 지킨다: `retry.run(p, |_| http.get(url))`은 `http.Error!http.Response`이고, `run_if`의 `|err|`는
+  그 집합이라 `.TimedOut`으로 쓰고 집합에 없는 이름은 컴파일 오류다.
+- 임베딩: 라이브러리 기본 로더가 `retry`를 싣는다. `cyber.h`에 `cl_mod_bind_retry`가 늘었다. 모듈 허용 표를 쓰는
+  호스트는 `retry`를 표에 더해야 스크립트가 쓸 수 있다.
+
+## 오류 집합 infer 파라미터 `%E!%T`
+
+결정 `docs/decisions/project_error_sets.md`의 "집합 infer 파라미터 (2026-12-05)".
+
+- 더함: 매개변수 타입 `%E!%T`가 결과 인자의 오류 집합을 `E`로 묶는다(열린 `!T`면 `error`). 함수를 받아 그 결과를 돌려주는
+  고차 함수가 `-> E!T`로 집합을 지키고, 뒤따르는 매개변수가 `fn(E) -> bool`처럼 `E`를 쓴다. 전에는 집합 infer 파라미터가
+  없어서 그런 함수는 열린 `!T`로 넓혔다.

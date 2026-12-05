@@ -218,6 +218,9 @@ pub const Chunk = struct {
     /// lambda for it is not given the form of the parameter (`sema_func.inferRetForm`), as for an overload. Calls
     /// of other functions inside the lambda are not affected.
     rematch_template: ?*cy.sym.FuncTemplate = null,
+    /// A parameter type is evaluated with `Infer` for its infer parameters that are not bound yet
+    /// (`sema_func.evalParamTypeHint`). Only then is `Infer` taken as the error type of a result: `%E!%T`.
+    infer_hint: bool = false,
     /// The constants declared in the blocks being analyzed (`const Words = ...` in a function body), innermost last.
     /// Each is a hidden constant of the module, seen by its name only in its block (`sema_local.lookupLocalConst`).
     local_consts: std.ArrayList(cy.sema_local.LocalConst) = .empty,

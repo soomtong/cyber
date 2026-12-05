@@ -5301,6 +5301,19 @@ var g fn(str) -> FsError!str = f   -- Error: an open `!str` does not stand for `
 
 A parameter type `E!%T` (also `?E!%T` and `(A || B)!%T`) infers `T` from the payload of a result argument, which must convert to `E!T`. It is inferred inside type arguments and element types too: `fn un(b Box[A!%T]) -> T`, `fn first(xs []A!%T) -> T`. There the set of the argument must be `A` (`Box[B!int]` is a type error).
 
+A parameter type `%E!%T` infers the set too: `E` is the set of the result argument, or `error` for an open `!T`. A function that takes a function and returns what it returns keeps the set of the caller's function, so a caller with a closed set can return it with `!`, and the other parameters can use `E`:
+```cy
+fn attempt(f fn() -> %E!%T, on_err fn(E) -> T) -> T:
+    return f() !else |err|:
+        return on_err(err)
+
+fn read() -> FsError!str:
+    return error.NotFound
+
+text := attempt(read, |err| if (err == .NotFound) '' else 'other')
+```
+`E` of `on_err` is `FsError` here, so `err == .Missing` would be a compile error. A lambda without a declared result type gives the set of its body: `|_| read()` is a `FsError!str`. A lambda that does not fail is an open `!T`, and so is a block lambda whose first `return` is `return error.X` or that fails with a `!`; a block lambda whose first `return` value is a `FsError!str` keeps that set for its other `return`s. `E` can be used only by the parameters after the one that binds it: a parameter before it is a compile error ('Could not find the symbol `E`.'). A function passed for a parameter that uses `E` takes that set exactly, like any parameter type of a function value ([variance](#variance-of-error-sets)): a `fn(e error) -> bool` does not stand for a `fn(FsError) -> bool`. `%E` is also inferred through a type alias (`type Op[E Any, T Any] = fn() -> E!T` and `f Op[%E, %T]`), and in a parameter of a function type (`f fn(%E!int) -> int`). [`retry.run`](#retrying-and-repeating) is written this way.
+
 ### Unwrap or rethrow.
 The `!` postfix operator unwraps a result's payload or rethrows the error:
 ```cy
@@ -7798,18 +7811,18 @@ They panic when the system has no secure source.
 `math.random()` was moved: write `random.float()`.
 
 ### Retrying and repeating.
-The `schedule` module calls a function again after a wait. A `schedule.Policy` says how long each wait is and when to give up. `retry` calls the function until it succeeds and returns its value, or the last error when the policy gives up:
+The `retry` module calls a function again after a wait. A `retry.Policy` says how long each wait is and when to give up. `retry.run` calls the function until it succeeds and returns its value, or the last error when the policy gives up:
 ```cy
 use http
-use schedule
+use retry
 use time
 
-policy := schedule.exponential(time.millis(100))   -- 100 ms, 200 ms, 400 ms, ...
-    .cap(time.seconds(5))                          -- no wait longer than 5 s
-    .jitter(0.2)                                   -- each wait 80% to 120% of that, at random
-    .times(5)                                      -- at most 5 retries after the first try
+policy := retry.exponential(time.millis(100))   -- 100 ms, 200 ms, 400 ms, ...
+    .cap(time.seconds(5))                       -- no wait longer than 5 s
+    .jitter(0.2)                                -- each wait 80% to 120% of that, at random
+    .times(5)                                   -- at most 5 retries after the first try
 
-res := schedule.retry(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
+res := retry.run(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
 ```
 A policy is a value. These make one:
 
@@ -7823,36 +7836,38 @@ A policy is a value. These make one:
 These return a copy with a limit or a change, and can be chained in any order:
 
 * `times(n)`: at most `n` retries after the first try. `times(0)` does not retry.
-* `up_to(d)`: no retry that would start later than `d` after the first try.
+* `up_to(d)`: no retry that would start later than `d` after the first try. It does not stop a try that is running: bound each try with a timeout of its own (`http.get(url, {timeout=...})`).
 * `cap(d)`: no wait longer than `d` before jitter.
 * `jitter(f)`: each wait is made shorter or longer at random by up to the fraction `f` (`0.0` to `1.0`), so that clients that failed together do not retry together. The random numbers come from the generator of the thread (`random.seed`).
 
-Without `times` or `up_to` a policy does not give up, and `spaced(time.nanos(0))` without them tries again at once for as long as the function fails. `policy.delay(n)` returns the wait before retry `n` with `cap` and without jitter: `schedule.exponential(time.millis(100)).delay(3)` is 400 ms. A wait of `exponential` that grows past about 95 years stays there. A negative duration panics with 'Expected a wait of 0 or more, found -1s.', and so do the other limits.
+Without `times` or `up_to` a policy does not give up, and `spaced(time.nanos(0))` without them tries again at once for as long as the function fails. `policy.delay(n)` returns the wait before retry `n` with `cap` and without jitter: `retry.exponential(time.millis(100)).delay(3)` is 400 ms. A wait of `exponential` that grows past about 95 years stays there. A negative duration panics with 'Expected a wait of 0 or more, found -1s.', and so do the other limits.
 
-The function is the last argument, so a lambda with a block can be written after the call. The lambda keeps copies of the locals it uses ([closures](#closures)): share a counter with `^T`. Its result type comes from its `return` values, and `return error.X` makes it a `!T`:
+The result keeps the [error set](#error-sets) of the function: `retry.run(policy, |_| http.get(url))` is an `http.Error!http.Response`, and a function with a closed set can return it with `!`. The parameter is `op fn() -> %E!%T`, and `E` is the set of the function, or `error` for an open `!T`.
+
+The function is the second argument, so a lambda with a block can be written after the call. The lambda keeps copies of the locals it uses ([closures](#closures)): share a counter with `^T`. Its result type comes from its `return` values, and a first `return error.X` or a `!` that leaves it makes it an open `!T`:
 ```cy
 tries := ^0
-text := schedule.retry(schedule.spaced(time.millis(200)).times(3), |_|):
+text := retry.run(retry.spaced(time.millis(200)).times(3), |_|):
     tries.* += 1
     res := http.get(url)!
     if res.status >= 500:
-        return error.ServerError                   -- A status is not an error of `http.get`.
+        return error.ServerError                -- A status is not an error of `http.get`.
     return res.text()!
 print('%{text!} after %{tries.*} tries')
 ```
-`retry_if` tries again only after an error for which its second argument returns `true`. Another error is returned at once:
+`retry.run_if` tries again only after an error for which its last argument returns `true`. Another error is returned at once. The error is of the set of the function, so `.TimedOut` can be written for `error.TimedOut`, and a name that the function does not return is a compile error. A named function for `when` takes that set as its parameter (`fn(err os.Error) -> bool` here), not `error`:
 ```cy
-conn := schedule.retry_if(policy, |err| err == error.TimedOut or err == error.ConnectionRefused, |_|)!:
-    return net.connect(host, 43, {timeout=time.seconds(2)})
+conn := retry.run_if(policy, |_| net.connect(host, 43, {timeout=time.seconds(2)}), |err|)!:
+    return err == .TimedOut or err == .ConnectionRefused
 ```
-`repeat` calls the function, and again after each wait while it succeeds. It returns the first error, or nothing when the policy stops, so `times(n)` calls the function `n + 1` times:
+`retry.repeat` calls the function, and again after each wait while it succeeds. It returns the first error, or nothing when the policy stops, so `times(n)` calls the function `n + 1` times:
 ```cy
-schedule.repeat(schedule.fixed(time.minutes(1)).up_to(time.hours(1)), |_|)!:
+retry.repeat(retry.fixed(time.minutes(1)).up_to(time.hours(1)), |_|)!:
     for urls |url|:
         res := http.get(url)!
         print('%{url}: %{res.status}')
 ```
-`retry` and `retry_if` return `!T`: the error set of the function is not kept. A value that can not be copied (`net.Conn`) is moved out; unwrap it at the call (`schedule.retry(...)!:`).
+A value that can not be copied (`net.Conn`) is moved out of the result; unwrap it at the call (`retry.run(...)!:`).
 
 `policy.start()` returns a `Backoff` for a loop of its own. `next()` returns the wait before the next try, or `none` when the policy gives up, `retries()` the number of waits it gave and `elapsed()` the time since `start`. `next` counts on the caller to wait that long before the try:
 ```cy
@@ -7865,7 +7880,7 @@ while:
         continue
     return res
 ```
-The waits are `time.sleep`, so they block the thread that calls them, also inside a [fiber](#fibers). Several retries that run at the same time each need a thread: `spawn` them.
+The waits are `time.sleep`, so they block the thread that calls them. Inside a [fiber](#fibers) the other fibers of the thread wait too, and a fiber that is cancelled while it waits ends only after the wait. Several retries that run at the same time each need a thread: `spawn` them.
 
 ## Importing.
 The `use` statement can import modules. Builtin and std modules such as `math` can be imported without any configuration:

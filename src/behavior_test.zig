@@ -788,8 +788,9 @@ fn test_modules(run: *Runner) void {
     run.case("modules/path.cy");
     run.case("modules/random.cy");
     run.case("modules/random_empty_range_panic.cy");
-    run.case("modules/schedule.cy");
-    run.case("modules/schedule_jitter_panic.cy");
+    run.case("modules/retry.cy");
+    run.case("modules/retry_jitter_panic.cy");
+    run.case("modules/retry_error_set_error.cy");
     run.case("modules/io_scanner_limit.cy");
     run.case("modules/math_random_moved_error.cy");
     if (!is_wasm) {
@@ -1374,6 +1375,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_payload_set_error.cy");
     run.case("types/error_set_infer_type_arg.cy");
     run.case("types/error_set_infer_type_arg_error.cy");
+    run.case("types/error_set_infer_param.cy");
+    run.case("types/error_set_infer_placeholder_error.cy");
     run.case("types/error_set_unwrap_type_arg_error.cy");
     run.case("control_flow/if_expr_else_if_result.cy");
     run.case("types/error_set_not_set_error.cy");

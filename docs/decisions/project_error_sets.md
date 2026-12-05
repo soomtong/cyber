@@ -246,6 +246,7 @@ fn run() -> !void                          -- 열린 집합, 지금과 같음
 12. 함수 타입 · trait 메서드는 집합까지 같아야 맞는다(지금의 "반환 타입이 같아야 함" 규칙). 부분집합 변성은 열지 않는다.
     (2026-12-01 개정: 반환 타입은 공변. 아래 "변성 (2026-12-01)".)
 13. 집합 infer 파라미터(`%E`)는 없다. 제네릭 코드(`%T`가 결과)는 `E!T`를 `!T`와 같이 다룬다(`meta.is_result_error` 등).
+    (2026-12-05 개정: `%E!%T`를 연다. 아래 "집합 infer 파라미터 (2026-12-05)".)
 14. payload는 없다.
 
 표준 모듈:
@@ -464,3 +465,33 @@ n := int.parse(s) !else |err|:
 - 3차: `else if` 수정이 error set 없는 `if` 식을 깨는 회귀를 찾았다(`if (d) open() else if (c) 3 else open()`).
 - 4차: 차단 없음. error set 없는 `if` 식 50여 개의 출력이 0.5.4와 같았다.
 - 실행으로 확인하지 못한 것: LSP 경로, Windows 분기(읽기만 함). Windows는 릴리스 CI 빌드가 확인한다.
+
+## 집합 infer 파라미터 `%E!%T` (2026-12-05)
+
+사용자 결정(2026-12-05, "오류 집합이 무너지면 안 된다"): 사양 13을 다시 연다. 계기는 `retry` 모듈(전 `schedule`,
+`project_schedule.md`)이다. `retry(policy, op fn() -> !%T) -> !T`가 `http.Error!Response`를 열린 `!Response`로 넓혀,
+`retry_if`의 `err == error.TimedOt` 오타를 잡지 못하고 닫힌 함수가 결과를 `!`로 넘기지 못했다. 사양 5의 추천("`map` 같은 예제에서
+필요가 보이면 연다")이 말한 그 예제다.
+
+- 표기: 타입 자리의 `%E!%T`. `E`는 결과 인자의 집합, 열린 `!T`면 `error`다. 묶인 뒤로는 다른 타입처럼 쓴다(`-> E!T`,
+  `when fn(E) -> bool`). Kotlin · Swift처럼 "오류 타입 파라미터 하나"이고, 합집합 추론(`E1 || E2`)은 없다.
+- 파서: `parser.isTypeNameNode`가 `infer_param`을 받아 `%E!`가 `error_union`이 된다(`startsErrorUnionChild`는 원래대로 타입
+  자리에서만).
+- 추론: `sema_func.inferCtArgs`의 `.error_union`이 `err`가 `infer_param`이면 `Result`의 둘째 파라미터로 묶는다.
+  `firstInferParam` · `sema_type.findInferParams`도 `err`를 본다.
+- lambda: 뒤따르는 매개변수의 lambda는 `E`가 묶인 뒤라 `|err|`가 `E`로 타입된다. 앞선 매개변수의 lambda는 지금 규칙대로
+  타입을 알 수 없다(lambda 매개변수 타입은 앞 인자로 정한다). 그래서 `retry.run_if`는 `(policy, op, when)` 순서다.
+  `evalParamTypeHint`가 아직 묶이지 않은 `%E`를 `Infer` 자리표시자로 두므로 `sema_err.resultType` ·
+  `sema_type.resolveResultType`이 `Infer`를 오류 타입으로 받는다(그 자리표시자가 lambda 매개변수에 남으면 기존
+  `usesInferPlaceholder` 오류).
+- 값만 돌려주는 lambda(`|_| 3`)는 `!%U` 자리와 같이 열린 `!U`로 감싼다(`sema_func.inferRetForm`의 `.error_union`). 빈 집합
+  타입이 없어서이고, 실패하지 않는 함수이니 값에는 차이가 없다. 블록 lambda의 `return error.X` · `!`도 지금처럼 열린 `!U`다.
+- 별칭: `type Op[E Any, T Any] = fn() -> E!T`의 `f Op[%E, %T]`도 묶는다(`.error_union`의 `err`가 별칭 파라미터면 따라감).
+  값만 돌려주는 lambda를 별칭 자리에 넘기는 것은 `!%U`처럼 안 된다(`inferRetForm`은 별칭 안을 보지 않음, 예전부터의 한계).
+- 함수 타입의 매개변수 자리: `fn(%E!int)` · `fn(A!%T)`를 타입으로 읽는다(`parser.parseFuncParam`의 `errorUnionAfter`). 전에는
+  `fn(%E!int)`가 이름 `%E`와 타입 `!int`인 매개변수로, `fn(A!%T)`는 `A!`(언랩)과 `%T`로 읽혀 틀린 오류가 났다.
+- `Infer` 자리표시자는 힌트 평가 중에만 오류 타입으로 받는다(`Chunk.infer_hint`). 사용자가 `Infer!int`를 쓰면 전처럼 'must be
+  an error set' 오류다(첫 구현은 전역으로 열어 `reportErrTypeMismatch`의 null panic을 냈다, Fable 리뷰).
+- `when`처럼 `E`를 쓰는 매개변수에 이름 있는 함수를 넘기면 그 집합이 정확히 맞아야 한다(매개변수 불공변, 사양 12의 개정).
+  `fn(e error) -> bool`은 `fn(Fail) -> bool` 자리에 맞지 않는다. 문서에 적었다.
+- 시험: `types/error_set_infer_param.cy`, `types/error_set_infer_placeholder_error.cy`, `modules/retry_error_set_error.cy`.

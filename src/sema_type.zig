@@ -1556,7 +1556,8 @@ pub fn resolveResultType(c: *cy.Chunk, res_t: *cy.types.Result, decl: *ast.Node)
     if (res_t.base.isResolved()) {
         return;
     }
-    if (!cy.types.isErrorValueType(res_t.err_t)) {
+    // `Infer` stands for `%E` of `%E!%T` while a parameter type is evaluated before `E` is bound.
+    if (!cy.types.isErrorValueType(res_t.err_t) and !(res_t.err_t.id() == bt.Infer and c.infer_hint)) {
         const name = try c.sema.allocTypeName(res_t.err_t);
         defer c.alloc.free(name);
         return c.reportErrorFmt("The error type of a result (`Result[T, E]`) must be `error` or an error set, found `{}`.", &.{v(name)}, decl);
@@ -1715,8 +1716,10 @@ fn findInferParams(c: *cy.Chunk, node: *ast.Node) !void {
             try findInferParams(c, node.cast(.option_type).child);
         },
         .error_union => {
-            // `E!%T`.
-            try findInferParams(c, node.cast(.error_union).child);
+            // `E!%T` and `%E!%T`.
+            const eu = node.cast(.error_union);
+            try findInferParams(c, eu.err);
+            try findInferParams(c, eu.child);
         },
         .unary_expr => {
             // `!%T`. The result type is parsed as a unary expression.

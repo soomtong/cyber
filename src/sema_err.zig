@@ -321,7 +321,8 @@ pub fn unionTypes(c: *cy.Chunk, a: *cy.Type, a_n: *ast.Node, b: *cy.Type, b_n: *
 
 /// `E!T` in a type.
 pub fn resultType(c: *cy.Chunk, err_t: *cy.Type, err_n: *ast.Node, child_t: *cy.Type) !*cy.Type {
-    if (errSetOf(err_t) == null and err_t.id() != bt.Error) {
+    // `Infer` stands for `%E` of `%E!%T` while a parameter type is evaluated before `E` is bound.
+    if (errSetOf(err_t) == null and err_t.id() != bt.Error and !(err_t.id() == bt.Infer and c.infer_hint)) {
         const name = try c.sema.allocTypeName(err_t);
         defer c.alloc.free(name);
         return c.reportErrorFmt("The type before `!` in `E!T` must be an error set, and `{}` is not one. Declare one with `type E error:`, or write `!T` for a result with any error.", &.{v(name)}, err_n);

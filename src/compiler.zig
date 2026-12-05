@@ -30,7 +30,7 @@ const regex_mod = @import("std/regex.zig");
 const toon_mod = @import("std/toon.zig");
 const path_mod = @import("std/path.zig");
 const random_mod = @import("std/random.zig");
-const schedule_mod = @import("std/schedule.zig");
+const retry_mod = @import("std/retry.zig");
 const time_mod = @import("std/time.zig");
 const bcgen = @import("bc_gen.zig");
 const bindings = cy.bindings;
@@ -2271,7 +2271,7 @@ const mods = std.StaticStringMap(ModuleEntry).initComptime(.{
     .{"toon", ModuleEntry{.bind = &toon_mod.bind}},
     .{"path", ModuleEntry{.bind = &path_mod.bind}},
     .{"random", ModuleEntry{.bind = &random_mod.bind}},
-    .{"schedule", ModuleEntry{.bind = &schedule_mod.bind}},
+    .{"retry", ModuleEntry{.bind = &retry_mod.bind}},
 });
 
 /// Whether `uri` names a standard module (`core`, `meta`, ...). `deny_raw_ptrs` exempts these chunks: the core

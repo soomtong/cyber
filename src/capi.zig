@@ -54,7 +54,7 @@ pub const mod_bind_regex = c.cl_mod_bind_regex;
 pub const mod_bind_toon = c.cl_mod_bind_toon;
 pub const mod_bind_path = c.cl_mod_bind_path;
 pub const mod_bind_random = c.cl_mod_bind_random;
-pub const mod_bind_schedule = c.cl_mod_bind_schedule;
+pub const mod_bind_retry = c.cl_mod_bind_retry;
 pub const mod_set_fallback_func = c.cl_mod_set_fallback_func;
 pub fn mod_add_func(mod: *Sym, name: []const u8, binding: BindFunc) void {
     c.cl_mod_add_func(mod, to_bytes(name), binding);

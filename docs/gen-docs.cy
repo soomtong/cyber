@@ -744,7 +744,7 @@ fn gen_api_docs(version str) -> !void:
         {path='../src/std/toon.cy', section='toon'},
         {path='../src/std/path.cy', section='path'},
         {path='../src/std/random.cy', section='random'},
-        {path='../src/std/schedule.cy', section='schedule'},
+        {path='../src/std/retry.cy', section='retry'},
     }
 
     cur_dir := path.dir(meta.mod_uri())

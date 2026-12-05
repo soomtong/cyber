@@ -692,7 +692,12 @@ pub const Parser = struct {
         var sink_param = false;
         var const_param = false;
 
-        if (next.tag() == .percent) {
+        if (next.tag() == .percent and self.peekAhead(1).tag() == .ident and self.errorUnionAfter(self.next_pos + 1)) {
+            // `fn(%E!T)`: the type of a parameter of a function type, a result whose error set is inferred.
+            name_type = (try self.parseTermExpr(.{ .type_spec = true })) orelse {
+                return self.reportError("Expected param.", &.{});
+            };
+        } else if (next.tag() == .percent) {
             self.advance();
             if (self.peek().tag() != .ident) {
                 return self.reportError("Expected identifier.", &.{});
@@ -700,6 +705,11 @@ pub const Parser = struct {
             name_type = @ptrCast(try self.newIdentNode(self.next_pos));
             self.advance();
             template_param = true;
+        } else if (next.tag() == .ident and self.errorUnionAfter(self.next_pos)) {
+            // `fn(A!%T)`: the type of a parameter of a function type.
+            name_type = (try self.parseTermExpr(.{ .type_spec = true })) orelse {
+                return self.reportError("Expected param.", &.{});
+            };
         } else if (next.tag() == .sink_k) {
             self.advance();
             sink_param = true;
@@ -4110,6 +4120,16 @@ pub const Parser = struct {
         return self.startsTypeAt(1, type_pos);
     }
 
+    /// Whether the token at `pos` is followed by `!` and a type without spaces: `E!T` in a parameter list.
+    fn errorUnionAfter(self: *Parser, pos: u32) bool {
+        if (pos + 2 >= self.tokens.len) return false;
+        if (self.tokens[pos + 1].tag() != .bang) return false;
+        if (self.tokenEnd(pos) != self.tokenPos(pos + 1)) return false;
+        if (self.tokenPos(pos + 2) != self.tokenPos(pos + 1) + 1) return false;
+        const n = pos + 2 - self.next_pos;
+        return self.startsTypeAt(n, true);
+    }
+
     /// Whether the tokens from `next_pos + n` start a type: a name, `void`, `?T`, `&T`, `^T`, `%T`, `[]T` or `[N]T`.
     fn startsTypeAt(self: *Parser, n: u32, type_pos: bool) bool {
         return switch (self.peekAhead(n).tag()) {
@@ -5797,6 +5817,8 @@ fn isTypeNameNode(node: *ast.Node) bool {
         .ident => true,
         .accessExpr => isTypeNameNode(node.cast(.accessExpr).left),
         .group => true,
+        // `%E!%T`: an error set that a template infers from its argument.
+        .infer_param => true,
         else => false,
     };
 }

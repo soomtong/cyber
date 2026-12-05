@@ -1645,6 +1645,9 @@ fn evalParamTypeHint(c: *cy.Chunk, template: *cy.sym.FuncTemplate, ctx: *sema_re
         try ctx.initCtParam2(c.alloc, name, c.sema.type_t, Value.initPtr(c.sema.infer_t));
         names.appendAssumeCapacity(name);
     }
+    const saved_hint = c.infer_hint;
+    c.infer_hint = true;
+    defer c.infer_hint = saved_hint;
     return evalParamType(c, template, ctx, idx, false);
 }
 
@@ -1773,6 +1776,8 @@ fn inferRetForm(spec: *ast.Node) sema_expr.InferRetForm {
                 return switch (ret.type()) {
                     // `!%U`, read as a unary `!`. Not `E!%U`: a lambda gets an open `!U`, which is not an `E!U`.
                     .unary_expr => if (ret.cast(.unary_expr).op == .lnot) .result else .plain,
+                    // `%E!%U` takes the open `!U` too: `E` is bound to `error`.
+                    .error_union => if (ret.cast(.error_union).err.type() == .infer_param) .result else .plain,
                     .option_type => .option,
                     else => .plain,
                 };
@@ -1806,7 +1811,10 @@ fn firstInferParam(node: *ast.Node, ctx: ?*sema_resolve.ResolveContext) ?*ast.No
         .borrow => return firstInferParam(node.cast(.borrow).child, ctx),
         .ex_borrow => return firstInferParam(node.cast(.ex_borrow).child, ctx),
         .option_type => return firstInferParam(node.cast(.option_type).child, ctx),
-        .error_union => return firstInferParam(node.cast(.error_union).child, ctx),
+        .error_union => {
+            const eu = node.cast(.error_union);
+            return firstInferParam(eu.err, ctx) orelse firstInferParam(eu.child, ctx);
+        },
         .unary_expr => {
             const unary = node.cast(.unary_expr);
             if (unary.op != .lnot) return null;
@@ -2582,6 +2590,11 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
             const eu = template_n.cast(.error_union);
             const arg_t = try expectTypeArg(c, arg, soft, node);
             const variant = try expectTypeFromTemplate(c, arg_t, c.sema.result_tmpl, soft, node);
+            if (eu.err.type() == .infer_param or (eu.err.type() == .ident and alias != null)) {
+                // `%E!%T`: `E` is the error set of the result, or `error` for an open `!T`. Also `E!T` in the target
+                // of a type alias whose `E` is `%E` (`type Op[E Any, T Any] = fn() -> E!T`, `f Op[%E, %T]`).
+                try inferCtArgs(c, variant.getParamAt(1), template, template_ctx, eu.err, alias, soft, node);
+            }
             try inferCtArgs(c, variant.getParamAt(0), template, template_ctx, eu.child, alias, soft, node);
         },
         .unary_expr => {

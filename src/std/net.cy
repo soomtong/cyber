@@ -461,7 +461,7 @@ const AF_INET = 2
             if t.is_negative() or t.to_float() == 0:
                 return error.InvalidArgument
             whole := t.millis() + (if (t.subsec_nanos() % 1000000 != 0) 1 else 0)
-            ms = DWORD(if (whole > 0xffffffff) 0xffffffff else whole)
+            ms = DWORD(int(if (whole > 0xffffffff) 0xffffffff else whole))
         if ws.setsockopt(ws.SOCKET(sock), ws.SOL_SOCKET, ws.SO_RCVTIMEO, as *ms, 4) != 0 or
             ws.setsockopt(ws.SOCKET(sock), ws.SOL_SOCKET, ws.SO_SNDTIMEO, as *ms, 4) != 0:
             return os.from_win32_error(int(ws.WSAGetLastError()))

@@ -71,4 +71,5 @@ std만으로 쓸 수 있는 것이 없다.
 - 리뷰(Fable) 반영: 큰 시간 제한이 `poll`의 `c_int` ms를 넘쳐 panic하던 것(나눠 기다림), 첫 주소가 시간을 다 쓰던 것(위
   몫), `EADDRNOTAVAIL`이 `AddressInUse`이던 것(`Unreachable`로), 빈 이름이 macOS에선 이 컴퓨터 · Linux에선 없음이던 것
   (`InvalidArgument`), Windows `WSANO_RECOVERY` · `WSAENETDOWN` 매핑. 남은 것: Windows 10 2004 이전의 `WSAPoll`은 연결 실패를
-  알리지 않아 시간 제한 없는 연결이 멈출 수 있다. `set_timeout`은 `send`마다 새로 걸려 큰 `write`는 더 오래 걸릴 수 있다.- Windows 미검증(2026-12-05): 시험 PC가 꺼져 있어 `ws2_32` 경로는 코드 읽기로만 검토했다. 켜지면 `modules/net.cy`를 돌린다.
+  알리지 않아 시간 제한 없는 연결이 멈출 수 있다. `set_timeout`은 `send`마다 새로 걸려 큰 `write`는 더 오래 걸릴 수 있다.- Windows 실측(2026-12-05): `modules/net.cy`와 실제 `whois.iana.org` 조회가 통과. `set_timeout`의 `DWORD` 변환 컴파일 오류를
+  고쳤다(Windows 분기는 그곳에서만 컴파일된다).

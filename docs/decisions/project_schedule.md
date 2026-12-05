@@ -235,3 +235,48 @@ Kotlin의 `CancellationException`을 재시도하는 흔한 실수가 구조적�
 - 측정(ReleaseFast): fiber 5개 × 100 ms `time.sleep`이 101 ms(전 520 ms), 2000개 × 50 ms가 55 ms, 2만 개가 81 ms.
 - 시험: `concurrency/fiber_sleep.cy`(순서로 확인: 깨는 순서, 취소, 중첩 scope, spawn 스레드 안의 fiber, 루트 `after`,
   `wait_any`), `modules/retry.cy`의 두 fiber 재시도 순서.
+
+## 2층 구현: scope 시한 (2026-12-06)
+
+- `Scope.timeout(d)`: 시한이 지나면 끝나지 않은 fiber를 취소하고 scope가 `error.TimedOut`으로 실패한다(Trio `fail_after`,
+  Kotlin `withTimeout`). `Scope.cancel_after(d)`: 같은 취소에 오류가 없다(Trio `move_on_after`). 끝나지 않는 `repeat` fiber를
+  멈추는 수단이 이것이다. 시간은 부른 때부터 재고, 다시 부르면 바꾼다. 시한이 지난 scope에는 시한이 없다.
+- 이름: `deadline`(시각) 대신 기간을 받는 두 이름을 골랐다. 실패하는 쪽과 조용한 쪽을 메서드 이름으로 가른다(Trio와 같은
+  갈래). 시각을 받는 판은 `time.Instant`류의 쓰임이 나오면 더한다.
+- 오류: core에 닫힌 집합 `TimeoutError`(case `TimedOut`)를 두었다. sema가 `s.timeout(...)`을 블록 이름의 알려진 쓰임으로
+  보고 블록의 오류 타입에 `TimeoutError`를 합친다(`noteScopeTimeout`, `s.start`의 fiber 집합과 같은 길). 닫힌 집합을 돌려주는
+  함수에서는 `s.timeout` 자리에서 '`!` would return `error.TimedOut` ...' 오류가 난다. `cancel_after`는 아무것도 더하지 않는다.
+  오류 집합이 무너지지 않는다는 결정(위 1번)에 맞춘 것이다. 먼저 실패한 fiber가 있으면 그 오류가 남는다.
+- 인자: core는 `time`을 볼 수 없어서 `d %D`를 받고 `type.name(D) == 'Duration'`을 compile time에 확인한 뒤
+  `d.secs()` · `d.subsec_nanos()`로 나노초를 만든다(약 285년 넘으면 포화, 음수는 0). 다른 타입은
+  'Expected a `time.Duration`, found `int`.'.
+- 런타임: 1층 timer 힙에 `kind = .scope` 항목을 넣는다(`fiber_wait.setDeadline`, 대상은 `ScopeQueue`). 만료되면
+  `deadline_due`를 켜고 그 scope를 기다리는 fiber(`q.waiter`)를 깨운다. 루트의 `@scope_wait`은 `deadline_due`를 보고
+  돌아온다. `Scope.run`이 `ScopeState.deadline`일 때만 `@scope_deadline_due`를 불러(그 안에서 `fireTimers`) 오류를 넣거나
+  `cancel_all`한다. `suspend`만 하는 fiber도 다음 차례에서 취소된다. 큐가 해제되면 timer도 잊는다.
+- 호스트 · CLI: 시한이 있는 scope의 fiber가 timer 아닌 future(호스트 future, 아무도 완료하지 않는 `FutureResolver`)를
+  기다리면 eval은 `CL_AWAIT`로 나간다. CLI(`main.resumeAtTimers`)와 behavior 러너는 `cl_vm_next_timer`가 있으면 그때까지 자고
+  `cl_vm_resume`한다. 전에는 CLI가 바로 '버려진 await'로 끝냈다. timer가 없으면 전과 같다.
+- `time.timeout(d, op)`(함수 하나에 시한)는 두지 않았다. `scope` 하나로 쓸 수 있고, 값을 돌려주는 모양은 결과 타입 추론
+  (`%E!%T`)과 함께 따로 정한다.
+- 남은 한계: 취소는 fiber가 멈춘 자리에서만 일어난다. `suspend` 없이 계산만 하는 fiber, fiber 밖에서 스레드를 막는 호출,
+  spawn한 스레드의 일은 시한에 끊기지 않는다(spawn한 스레드는 끝까지 돌고 결과는 버려진다).
+- 시험: `concurrency/scope_timeout.cy`(timeout · 먼저 실패한 fiber · 시한 전 완료 · `retry.repeat` + `cancel_after` ·
+  `FutureResolver` · `suspend`만 하는 fiber · fiber 안 scope · 바깥 시한의 중첩 취소 · 교체 · 시한 뒤 재사용 · 포화 · 0),
+  `scope_timeout_set_error.cy`, `scope_timeout_duration_error.cy`, lib 테스트 "The deadline of a scope cancels a fiber that
+  waits for a host future.".
+
+### 리뷰 뒤 고침 (2026-12-06)
+
+1층 커밋(`095fa016`)의 Fable 리뷰가 찾은 것:
+
+- `Fiber.wait_ready` 없이 `resume`이나 `waiting`만 쓰는 루프에서 timer가 완료되지 않아 끝나지 않았다. `FIBER_RESUME`(기다리던
+  fiber일 때, `zFireTimers`)와 `@fiber_waiting`이 `fireTimers`를 부른다.
+- timer와 다른 future(아무도 완료하지 않는 듯한 `FutureResolver`)가 섞이면 자던 fiber가 그것을 완료할 수 있는데도 eval이
+  끝났다. 호스트에 넘길 수 있는 곳에서는 넘기고(`CL_AWAIT`, CLI와 behavior 러너는 `cl_vm_next_timer`에 재개), 넘길 수 없는
+  곳(spawn한 스레드, 호스트 함수 안)에서는 timer가 있으면 잔다(`fiber_wait.sleepsForTimers`). `cyber.h`의 "호스트는 abandon"
+  안내에 "timer가 없을 때"를 붙였다.
+- `time.after`에 아주 큰 음수 기간을 주면 `sat_ns`가 넘쳤다. 음수는 0.
+- 이 커밋과 무관하게 panic 뒤 `cl_vm_reset` → `cl_vm_deinit`이 메시지를 두 번 해제했다. 고쳤다.
+- 남긴 것: `time.after(d).await()`를 fiber 안 호스트 콜백에서 부르면 'Cannot await across a host call.'(`time.sleep`은 그
+  자리에서 스레드를 막는다). `Future.inner.completed`를 손으로 켜고 버리면 timer가 잊히지 않는다(의도적 오용).

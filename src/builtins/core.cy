@@ -788,6 +788,10 @@ type Utf8Error error:
 type EnumValueError error:
     case InvalidArgument
 
+--| The error of a scope whose deadline is due (`Scope.timeout`).
+type TimeoutError error:
+    case TimedOut
+
 --| Parses decimal digits with an optional `-` or `+` in front. Gives `error.InvalidCharacter` or `error.Overflow`.
 fn Int[] :: parse(s str) -> ParseIntError!Self:
     return Self.parse(s, .dec)
@@ -6451,6 +6455,7 @@ fn @new_fiber_block(body Func[FiberBlockFn]) -> Fiber:
 --| the block that holds the scope.
 --| The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber
 --| returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on.
+--| `timeout` and `cancel_after` give the fibers a deadline.
 type Scope:
     with NoCopy
     -- The fibers that are not done, in the order they were started, and the ones that can run
@@ -6464,10 +6469,12 @@ type ScopeState:
     taken   bool
     -- `run` is in its loop.
     running bool
+    -- `timeout` or `cancel_after` set a deadline that is not over (`fiber_wait.ScopeQueue.deadline_mode`).
+    deadline bool
 
 --| Returns a scope without fibers.
 fn Scope :: new() -> Scope:
-    return {queue = @scope_queue_new(), state = ^ScopeState{err = none, taken = false, running = false}}
+    return {queue = @scope_queue_new(), state = ^ScopeState{err = none, taken = false, running = false, deadline = false}}
 
 fn (&&Scope) @deinit():
     if @fiber_cancelled():
@@ -6522,6 +6529,27 @@ fn (&&Scope) abort():
     self.run()
     self.state.taken = true
 
+--| The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope fails with
+--| `error.TimedOut` (`TimeoutError`) unless a fiber failed first. The time counts from the call, and a later call of
+--| `timeout` or `cancel_after` replaces the deadline. A fiber is cancelled where it waits: at an `await`, a
+--| `time.sleep`, a `suspend` or a nested scope.
+fn (&&Scope) timeout(d %D):
+    self.set_deadline(d, 1)
+
+--| The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope ends without an error:
+--| the work of a fiber that repeats until it is stopped. Otherwise as `timeout`.
+fn (&&Scope) cancel_after(d %D):
+    self.set_deadline(d, 2)
+
+-fn (&&Scope) set_deadline(d %D, mode int):
+    #if type.name(D) != 'Duration':
+        meta.error('Expected a `time.Duration`, found `' + type.name(D) + '`.')
+    secs := d.secs()
+    -- Saturated: past 292 years the deadline is never due.
+    ns := if (secs < 0) 0 else if (secs >= 9_000_000_000) 9_000_000_000_000_000_000 else secs * 1_000_000_000 + d.subsec_nanos()
+    @scope_set_deadline(self.queue, ns, mode)
+    self.state.deadline = true
+
 -- Cancels every fiber that is not done, in the order they were started, and frees the ones that are done then.
 -fn (&&Scope) cancel_all():
     child := @scope_first(self.queue)
@@ -6552,6 +6580,15 @@ fn @scope_join(s &&Scope) -> !void:
             -- After an error the others end where they are. One that can not be cancelled runs on.
             cancelled = true
             self.cancel_all()
+        if self.state.deadline:
+            mode := @scope_deadline_due(self.queue)
+            if mode != 0:
+                self.state.deadline = false
+                if mode == 1:
+                    if self.state.err == none:
+                        self.state.err = TimeoutError.TimedOut
+                    continue
+                self.cancel_all()
         -- Only the fibers that can go on are resumed: one that awaits a future is put in the queue when the
         -- future is completed (`fiber_wait.zig`).
         child := @scope_pop(self.queue)
@@ -6579,6 +6616,8 @@ fn @scope_join(s &&Scope) -> !void:
 #[bind] fn @scope_park(queue Ptr[void], f Ptr[void])
 #[bind] fn @scope_wait(queue Ptr[void]) -> bool
 #[bind] fn @scope_wake_all(queue Ptr[void])
+#[bind] fn @scope_set_deadline(queue Ptr[void], ns int, mode int)
+#[bind] fn @scope_deadline_due(queue Ptr[void]) -> int
 #[bind] fn @scope_count(queue Ptr[void]) -> int
 #[bind] fn @scope_first(queue Ptr[void]) -> Ptr[void]
 #[bind] fn @scope_next(f Ptr[void]) -> Ptr[void]

@@ -1005,6 +1005,7 @@ bool zFiberAwaitReady(ZThread* t, Value value);
 void zFiberSetOwner(Fiber* fiber, Fiber* owner);
 ResultCode zFiberRegisterWait(ZThread* t, Fiber* fiber);
 void zFiberUnregisterWait(ZThread* t, Fiber* fiber);
+void zFireTimers(ZThread* t);
 
 // The return address of a fiber's entry frame. One `FIBER_END` inst.
 extern Inst fiber_end_code[1];

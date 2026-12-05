@@ -102,5 +102,49 @@ t.eq(Future.wait_any({time.after(time.millis(30)), time.after(time.millis(1))}),
 time.sleep(time.nanos(0))
 time.sleep(time.millis(-5))
 _ = time.after(time.seconds(100))
+-- A negative duration past the range of nanoseconds is due at once too.
+time.after(time.seconds(-9223372036) + time.seconds(-9223372036)).await()
+
+-- A loop that resumes a fiber without `Fiber.wait_ready` sees its timer.
+fn steps(log ^ArrayStore[str]):
+    log << '1'
+    suspend
+    time.sleep(time.millis(10))
+    log << '2'
+
+log = ^ArrayStore[str]{}
+f := fiber steps(log)
+while f.resume() != .done:
+    pass
+t.eq(joined(log, ' '), '1 2')
+
+-- `waiting` sees it too.
+fn nap_only():
+    time.sleep(time.millis(10))
+g := fiber nap_only()
+_ = g.resume()
+while g.waiting():
+    time.sleep(time.millis(5))
+t.eq(g.resume(), .done)
+
+-- A fiber that sleeps completes a future that another fiber waits for: the wait sleeps until the timer instead
+-- of handing the future to the host.
+fn waiter(fut Future[int], out ^int) -> !void:
+    out.* = fut.await()
+
+fn producer(r ^FutureResolver[int]) -> !void:
+    time.sleep(time.millis(10))
+    r.complete(7)
+
+r := ^FutureResolver.new(int)
+out := ^0
+scope |s|:
+    s.start(waiter, {r.future(), out})
+    s.start(producer, {r})
+t.eq(out.*, 7)
+
+-- A future of the script that is never completed, and a timer: the timer is first.
+r2 := FutureResolver.new(void)
+t.eq(Future.wait_any({r2.future(), time.after(time.millis(10))}), 1)
 
 --cytest: pass

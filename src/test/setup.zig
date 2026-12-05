@@ -293,6 +293,13 @@ pub const VMrunner = struct {
         } else {
             res_code = c.vm_eval_path(vm, config.uri, c_config, &res);
         }
+        // As the CLI (`main.resumeAtTimers`): an eval that waits while timers are left resumes at the next one.
+        while (res_code == c.Await) {
+            const ns = c.vm_next_timer(vm);
+            if (ns < 0) break;
+            if (ns > 0) std.Io.sleep(io, .fromNanoseconds(ns), .awake) catch {};
+            res_code = c.vm_resume(vm, &res);
+        }
 
         defer {
             const main_thread = c.vm_main_thread(vm);

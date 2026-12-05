@@ -873,6 +873,9 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/suspend_value_error.cy");
     run.case("concurrency/fiber_await.cy");
     run.case("concurrency/fiber_sleep.cy");
+    run.case("concurrency/scope_timeout.cy");
+    run.case("concurrency/scope_timeout_set_error.cy");
+    run.case("concurrency/scope_timeout_duration_error.cy");
     run.case("concurrency/fiber_cancel.cy");
     run.case("concurrency/fiber_cancel_move.cy");
     run.case("concurrency/fiber_cancel_deinit.cy");

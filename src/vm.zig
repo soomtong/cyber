@@ -1265,6 +1265,12 @@ fn zFiberRegisterWait(t: *cy.Thread, fiber: *vmc.Fiber) callconv(.c) vmc.ResultC
     return vmc.RES_SUCCESS;
 }
 
+/// `Fiber.resume` of a fiber that waits: a loop that resumes fibers without `Fiber.wait_ready` sees the timers
+/// that are due.
+fn zFireTimers(t: *cy.Thread) callconv(.c) void {
+    cy.fiber_wait.fireTimers(t);
+}
+
 fn zFiberUnregisterWait(t: *cy.Thread, fiber: *vmc.Fiber) callconv(.c) void {
     cy.fiber_wait.unregister(t, fiber);
 }
@@ -1548,6 +1554,7 @@ comptime {
     @export(&zFiberSetOwner, .{ .name = "zFiberSetOwner", .linkage = .strong });
     @export(&zFiberRegisterWait, .{ .name = "zFiberRegisterWait", .linkage = .strong });
     @export(&zFiberUnregisterWait, .{ .name = "zFiberUnregisterWait", .linkage = .strong });
+    @export(&zFireTimers, .{ .name = "zFireTimers", .linkage = .strong });
     @export(&z_panic_unexpected_choice, .{ .name = "z_panic_unexpected_choice", .linkage = .strong });
     @export(&zAllocBigObject, .{ .name = "zAllocBigObject", .linkage = .strong });
     @export(&zAllocPoolObject, .{ .name = "zAllocPoolObject", .linkage = .strong });

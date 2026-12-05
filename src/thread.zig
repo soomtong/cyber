@@ -467,8 +467,8 @@ pub const Thread = struct {
     /// The timers of `time.after` by time (`fiber_wait.zig`). An entry of a future that was freed stays until it
     /// comes up.
     timers: cy.fiber_wait.TimerQueue = .empty,
-    /// The live timers: the id of the entry in `timers` of each future.
-    timer_ids: std.AutoHashMapUnmanaged(*cy.heap.FutureValue, u64) = .empty,
+    /// The live timers: the id of the entry in `timers` of each future and scope queue.
+    timer_ids: std.AutoHashMapUnmanaged(*anyopaque, u64) = .empty,
     next_timer_id: u64 = 1,
     /// The state of the thread's generator for the functions of the `random` module, seeded on first use
     /// (`std/random.zig`). Each thread has its own, so spawned threads do not share one.
@@ -1260,10 +1260,13 @@ pub const Thread = struct {
         return @as([*]const u8, @ptrFromInt(ptr))[0..len];
     }
 
-    pub fn free_panic(self: *const Thread) void {
+    /// Frees the message of the panic and forgets the panic, so that a `deinit` after a reset does not free the
+    /// message again.
+    pub fn free_panic(self: *Thread) void {
         if (self.panic_msg()) |msg| {
             self.alloc.free(msg);
         }
+        self.c.panic_type = vmc.PANIC_NONE;
     }
 
     pub fn ret_panic_fmt(self: *cy.Thread, format: []const u8, args: []const fmt.FmtValue) c.Ret {

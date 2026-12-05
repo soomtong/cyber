@@ -580,6 +580,8 @@ fn after(d Duration) -> Future[void]:
 
 -- `d` in nanoseconds, the largest `int` for a longer one.
 -fn sat_ns(d Duration) -> int:
+    if d.sec < 0:
+        return 0
     if d.sec >= MaxNsSec:
         return MaxNs
     return d.sec * NsPerSec + d.nsec

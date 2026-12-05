@@ -23,14 +23,19 @@ const stdx = @import("stdx");
 const FutureValue = cy.heap.FutureValue;
 const Fiber = vmc.Fiber;
 
-/// A timer of `time.after`: its future is completed at `at`, nanoseconds of the monotonic clock.
+/// A timer at `at`, nanoseconds of the monotonic clock: the future of `time.after` is completed, or the deadline
+/// of a scope (`Scope.timeout`, `Scope.cancel_after`) is due.
 pub const Timer = struct {
     at: i64,
     /// Orders the timers of the same time, and tells an entry of a future that was freed from one of a later
     /// future at the same address (`Thread.timer_ids`).
     id: u64,
-    /// Not retained: a future that is freed takes its timer out (`forgetTimer`).
-    future: *FutureValue,
+    /// A `*FutureValue` or a `*ScopeQueue`. Not retained: a future that is freed and a queue that is freed take
+    /// their timer out (`forgetTimer`).
+    target: *anyopaque,
+    kind: Kind,
+
+    pub const Kind = enum(u8) { future, scope };
 
     fn order(_: void, a: Timer, b: Timer) std.math.Order {
         if (a.at != b.at) return std.math.order(a.at, b.at);
@@ -49,17 +54,26 @@ pub fn nowNs() i64 {
 
 /// Adds a timer that completes `future` after `ns` nanoseconds.
 pub fn addTimer(t: *cy.Thread, future: *FutureValue, ns: i64) !void {
+    return addTimerOf(t, future, .future, ns);
+}
+
+/// Adds a timer of `target` after `ns` nanoseconds, in place of the one it has.
+fn addTimerOf(t: *cy.Thread, target: *anyopaque, kind: Timer.Kind, ns: i64) !void {
     const id = t.next_timer_id;
-    try t.timer_ids.put(t.alloc, future, id);
-    errdefer _ = t.timer_ids.remove(future);
-    try t.timers.push(t.alloc, .{ .at = nowNs() +| @max(ns, 0), .id = id, .future = future });
+    const res = try t.timer_ids.getOrPut(t.alloc, target);
+    const prev = if (res.found_existing) res.value_ptr.* else null;
+    res.value_ptr.* = id;
+    t.timers.push(t.alloc, .{ .at = nowNs() +| @max(ns, 0), .id = id, .target = target, .kind = kind }) catch |err| {
+        if (prev) |p| res.value_ptr.* = p else _ = t.timer_ids.remove(target);
+        return err;
+    };
     t.next_timer_id += 1;
 }
 
-/// Takes out the timer of a future that is freed before it fired. Its entry in `Thread.timers` is skipped when
-/// it comes up, and the entries are compacted when most of them are such.
-pub fn forgetTimer(t: *cy.Thread, future: *FutureValue) void {
-    if (!t.timer_ids.remove(future)) return;
+/// Takes out the timer of a future or a queue that is freed before it fired. Its entry in `Thread.timers` is
+/// skipped when it comes up, and the entries are compacted when most of them are such.
+pub fn forgetTimer(t: *cy.Thread, target: *anyopaque) void {
+    if (!t.timer_ids.remove(target)) return;
     const live = t.timer_ids.count();
     if (t.timers.count() > 64 and t.timers.count() > 2 * live) {
         var i: usize = 0;
@@ -75,11 +89,11 @@ pub fn forgetTimer(t: *cy.Thread, future: *FutureValue) void {
 }
 
 fn liveTimer(t: *const cy.Thread, timer: Timer) bool {
-    return (t.timer_ids.get(timer.future) orelse return false) == timer.id;
+    return (t.timer_ids.get(timer.target) orelse return false) == timer.id;
 }
 
 pub fn isTimer(t: *const cy.Thread, future: *const FutureValue) bool {
-    return t.timer_ids.contains(@constCast(future));
+    return t.timer_ids.contains(@ptrCast(@constCast(future)));
 }
 
 /// The next live timer, after dropping the entries of freed futures before it.
@@ -98,8 +112,11 @@ pub fn fireTimers(t: *cy.Thread) void {
     while (peekTimer(t)) |timer| {
         if (timer.at > now) return;
         _ = t.timers.pop();
-        _ = t.timer_ids.remove(timer.future);
-        completeTimer(t, timer.future);
+        _ = t.timer_ids.remove(timer.target);
+        switch (timer.kind) {
+            .future => completeTimer(t, @ptrCast(@alignCast(timer.target))),
+            .scope => deadlineDue(@ptrCast(@alignCast(timer.target))),
+        }
     }
 }
 
@@ -116,6 +133,24 @@ fn completeTimer(t: *cy.Thread, future: *FutureValue) void {
     wakeFuture(t, future);
 }
 
+/// The deadline of a scope is due. The fiber that waits in its `@scope_wait` goes on, and `Scope.run` cancels the
+/// fibers that are not done.
+fn deadlineDue(q: *ScopeQueue) void {
+    q.deadline_due = true;
+    const waiter = q.waiter orelse return;
+    q.waiter = null;
+    waiter.waiting_in = null;
+    wakeFiber(waiter);
+}
+
+/// `Scope.timeout` (`mode` 1) and `Scope.cancel_after` (2): the fibers that are not done after `ns` nanoseconds are
+/// cancelled. A later call replaces the deadline.
+pub fn setDeadline(t: *cy.Thread, q: *ScopeQueue, ns: i64, mode: u8) !void {
+    try addTimerOf(t, q, .scope, ns);
+    q.deadline_mode = mode;
+    q.deadline_due = false;
+}
+
 /// Whether every future in `pending` that a spawned thread does not complete is a timer: only time can wake the
 /// wait, and the host is not asked.
 pub fn onlyTimers(t: *const cy.Thread, pending: []const *FutureValue) bool {
@@ -127,6 +162,14 @@ pub fn onlyTimers(t: *const cy.Thread, pending: []const *FutureValue) bool {
         any = true;
     }
     return any;
+}
+
+/// Whether a wait for `pending` sleeps until the next timer instead of handing the futures to the host: only timers
+/// are left, or the eval can not leave the VM (a spawned thread, inside a host call) and a fiber that sleeps can
+/// still complete one of the others.
+pub fn sleepsForTimers(t: *cy.Thread, pending: []const *FutureValue) bool {
+    if (onlyTimers(t, pending)) return true;
+    return !cy.vm.canSuspendEval(t) and peekTimer(t) != null;
 }
 
 /// Nanoseconds until the next timer, 0 when one is due, or null without timers.
@@ -177,6 +220,10 @@ pub const ScopeQueue = struct {
     ready_tail: ?*Fiber = null,
     /// The fiber that is suspended in `@scope_wait` of this queue.
     waiter: ?*Fiber = null,
+    /// 0 without a deadline, 1 for `Scope.timeout`, 2 for `Scope.cancel_after`.
+    deadline_mode: u8 = 0,
+    /// The timer of the deadline fired (`deadlineDue`). `Scope.run` takes it (`@scope_deadline_due`).
+    deadline_due: bool = false,
     prev: ?*ScopeQueue = null,
     next: ?*ScopeQueue = null,
 
@@ -395,6 +442,7 @@ fn ownedReady(root: *Fiber) bool {
 /// Frees a queue. A fiber that is left in it (one that could not be cancelled and was not run to its end) is
 /// no fiber of a scope anymore.
 pub fn freeQueue(t: *cy.Thread, q: *ScopeQueue) void {
+    forgetTimer(t, q);
     while (q.first) |fiber| q.remove(fiber);
     if (q.waiter) |waiter| waiter.waiting_in = null;
     if (q.prev) |prev| prev.next = q.next else t.scope_queues = q.next;

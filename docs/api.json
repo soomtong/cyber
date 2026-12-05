@@ -144,6 +144,10 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
+    {"module": "core", "name": "TimeoutError", "syntax": "TimeoutError", "kind": "error", "doc": "The error of a scope whose deadline is due (`Scope.timeout`).\n\nNames: `error.TimedOut`.",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
     {"module": "core", "name": "Endian", "syntax": "Endian", "kind": "enum",
       "methods": [],
       "funcs": [],
@@ -872,12 +876,14 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "core", "name": "Scope", "syntax": "Scope", "kind": "struct", "doc": "A group of fibers that do not outlive it. `start` adds a fiber and `join` runs the fibers until all of them are done. A scope that is destructed joins its fibers first, so a fiber of a scope never runs after the block that holds the scope. The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on.",
+    {"module": "core", "name": "Scope", "syntax": "Scope", "kind": "struct", "doc": "A group of fibers that do not outlive it. `start` adds a fiber and `join` runs the fibers until all of them are done. A scope that is destructed joins its fibers first, so a fiber of a scope never runs after the block that holds the scope. The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on. `timeout` and `cancel_after` give the fibers a deadline.",
       "methods": [
         {"name": "start", "recv": "&&Scope", "sig": "start(func funcptr_t[%Sig], args FnTuple[Sig])", "doc": "Adds a fiber that calls `func(args)`. The arguments are evaluated now. The fiber starts in `join`."},
         {"name": "active", "recv": "&Scope", "sig": "active() -> int", "doc": "The number of fibers that are not done."},
         {"name": "join", "recv": "&&Scope", "sig": "join() -> !void", "doc": "Runs the fibers until all of them are done. A fiber that stops at `suspend` gives the others a turn. When every fiber waits for a future, the scope waits like `Fiber.wait_ready`. Returns the first error that a fiber returned. More fibers can be started after a `join`."},
-        {"name": "abort", "recv": "&&Scope", "sig": "abort()", "doc": "Cancels the fibers that are not done (`Fiber.cancel`) and drops an error that a fiber returned. A fiber that can not be cancelled runs to its end first."}
+        {"name": "abort", "recv": "&&Scope", "sig": "abort()", "doc": "Cancels the fibers that are not done (`Fiber.cancel`) and drops an error that a fiber returned. A fiber that can not be cancelled runs to its end first."},
+        {"name": "timeout", "recv": "&&Scope", "sig": "timeout(d %D)", "doc": "The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope fails with `error.TimedOut` (`TimeoutError`) unless a fiber failed first. The time counts from the call, and a later call of `timeout` or `cancel_after` replaces the deadline. A fiber is cancelled where it waits: at an `await`, a `time.sleep`, a `suspend` or a nested scope."},
+        {"name": "cancel_after", "recv": "&&Scope", "sig": "cancel_after(d %D)", "doc": "The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope ends without an error: the work of a fiber that repeats until it is stopped. Otherwise as `timeout`."}
       ],
       "funcs": [
         {"name": "new", "sig": "new() -> Scope", "doc": "Returns a scope without fibers."}

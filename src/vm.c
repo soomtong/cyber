@@ -1591,6 +1591,7 @@ beginSwitch:
         f->state = FIBER_RUNNING;
         f->started = true;
         if (f->wait_registered) {
+            zFireTimers(t);
             // The inst that suspended the fiber runs again and registers it again when the wait is not over.
             zFiberUnregisterWait(t, f);
         }

@@ -268,6 +268,8 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@scope_park",       cFunc(scope_park)},
     .{"@scope_wait",       zErrFunc(scope_wait)},
     .{"@scope_wake_all",   cFunc(scope_wake_all)},
+    .{"@scope_set_deadline", zErrFunc(scope_set_deadline)},
+    .{"@scope_deadline_due", cFunc(scope_deadline_due)},
     .{"@scope_count",      cFunc(scope_count)},
     .{"@scope_first",      cFunc(scope_first)},
     .{"@scope_next",       cFunc(scope_next)},
@@ -1832,8 +1834,8 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
             return vmc.RET_FIBER_AWAIT;
         }
         if (!has_shared) {
-            if (cy.fiber_wait.onlyTimers(t, futures)) {
-                // Only timers: the thread sleeps until the next one.
+            if (cy.fiber_wait.sleepsForTimers(t, futures)) {
+                // Only time can wake the wait: the thread sleeps until the next timer.
                 if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
                     ret.* = -1;
                     return C.RetOk;
@@ -2516,8 +2518,8 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
                 if (fiber.state != vmc.FIBER_SUSPENDED) continue;
                 try compiler.await_buf.appendSlice(compiler.alloc, fiberFutures(fiber));
             }
-            if (cy.fiber_wait.onlyTimers(t, compiler.await_buf.items)) {
-                // Only timers: the thread sleeps until the next one.
+            if (cy.fiber_wait.sleepsForTimers(t, compiler.await_buf.items)) {
+                // Only time can wake the wait: the thread sleeps until the next timer.
                 if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
                     ret.* = -1;
                     return C.RetOk;
@@ -2582,6 +2584,8 @@ fn fiber_waiting(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(bool);
     const fiber = t.param(*vmc.Fiber);
     ret.* = false;
+    // A loop that resumes fibers without `Fiber.wait_ready` sees the timers that are due.
+    cy.fiber_wait.fireTimers(t);
     if (fiber.state == vmc.FIBER_SUSPENDED) {
         // The one that asks is the one that runs the fiber: a scheduler loop asks before it waits itself.
         cy.thread.setFiberOwner(fiber, t.c.cur_fiber);
@@ -2643,6 +2647,30 @@ fn scope_park(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
+/// `Scope.timeout` and `Scope.cancel_after`.
+fn scope_set_deadline(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const q = t.param(*ScopeQueue);
+    const ns = t.param(i64);
+    const mode = t.param(i64);
+    try cy.fiber_wait.setDeadline(t, q, ns, @intCast(mode));
+    return C.RetOk;
+}
+
+/// The mode of the deadline when it is due (1 `timeout`, 2 `cancel_after`), or 0. Takes it: the deadline is over.
+fn scope_deadline_due(t: *cy.Thread) callconv(.c) C.Ret {
+    const ret = t.ret(i64);
+    const q = t.param(*ScopeQueue);
+    cy.fiber_wait.fireTimers(t);
+    ret.* = 0;
+    if (q.deadline_due) {
+        ret.* = q.deadline_mode;
+        q.deadline_due = false;
+        q.deadline_mode = 0;
+    }
+    return C.RetOk;
+}
+
 fn scope_wake_all(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     t.param(*ScopeQueue).wakeAll();
@@ -2690,7 +2718,8 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
         const epoch = pool.progressEpoch();
         cy.fiber_wait.fireTimers(t);
         cy.fiber_wait.pollShared(t, true);
-        if (q.ready_head != null) return C.RetOk;
+        // The deadline is due: `Scope.run` cancels the fibers.
+        if (q.ready_head != null or q.deadline_due) return C.RetOk;
         if (t.waits.count() == 0) {
             ret.* = false;
             return C.RetOk;
@@ -2718,8 +2747,8 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
                 if (!fiber.wait_registered) continue;
                 try compiler.await_buf.appendSlice(compiler.alloc, fiberFutures(fiber));
             }
-            if (cy.fiber_wait.onlyTimers(t, compiler.await_buf.items)) {
-                // Only timers: the thread sleeps until the next one.
+            if (cy.fiber_wait.sleepsForTimers(t, compiler.await_buf.items)) {
+                // Only time can wake the wait: the thread sleeps until the next timer.
                 if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
                     return C.RetOk;
                 }

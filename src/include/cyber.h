@@ -532,8 +532,9 @@ bool cl_future_complete_error(CLVM* vm, CLFuture* future, int64_t err);
 
 // The future that the suspended eval waits for, or `NULL` when no eval is suspended. The pointer is borrowed:
 // it is valid until `cl_vm_resume` or `cl_vm_abandon`. `cl_future_tag` tells which request it belongs to.
-// A script can also wait for a future of its own that it never completes (`FutureResolver`). The host does not
-// know such a future and abandons the eval.
+// A script can also wait for a future of its own (`FutureResolver`). The host does not know such a future. While
+// `cl_vm_next_timer` is 0 or more a fiber that sleeps can still complete it: the host resumes the eval at the
+// timer. Without timers nothing will, and the host abandons the eval.
 CLFuture* cl_vm_pending_future(CLVM* vm);
 
 // The futures that the suspended eval waits for: one for `await`, the whole list for `Future.wait_any`, in the
@@ -544,11 +545,13 @@ CLFuture* cl_vm_pending_future(CLVM* vm);
 // the first of this list.
 size_t cl_vm_pending_futures(CLVM* vm, CLFuture** out, size_t cap);
 
-// Nanoseconds until the next timer of the eval is due (`time.after`, `time.sleep` in a fiber), 0 when one is due
-// already, or -1 when there is none. The VM completes the futures of timers itself, so they are not among
-// `cl_vm_pending_futures`, and an eval that waits only for timers sleeps in the VM instead of returning `CL_AWAIT`.
-// When it waits for futures of the host and for timers, the host resumes it by this time at the latest, also
-// when it completed none of its futures, so that the fibers that sleep go on.
+// Nanoseconds until the next timer of the eval is due (`time.after`, `time.sleep` in a fiber, the deadline of a
+// scope), 0 when one is due already, or -1 when there is none. The VM completes the futures of timers itself, so
+// they are not among `cl_vm_pending_futures`, and an eval that waits only for timers sleeps in the VM instead of
+// returning `CL_AWAIT`. When it waits for other futures and for timers, the host resumes it by this time at the
+// latest, also when it completed none of its futures, so that the fibers that sleep go on. The value is meant
+// for an eval that returned `CL_AWAIT`: a timer future that a global of a `persist_main` session holds is also
+// counted after an eval that ended.
 int64_t cl_vm_next_timer(CLVM* vm);
 
 // Continues the suspended eval. The result code and `res` follow the rules of `cl_vm_evalx`, including another

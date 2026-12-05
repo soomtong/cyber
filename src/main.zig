@@ -310,6 +310,20 @@ fn repl(alloc: std.mem.Allocator) !void {
 
 /// The program awaits a future that nothing completes: the CLI is not a host that completes futures.
 /// The eval is dropped and reported like a panic at the `await`.
+/// The CLI completes no futures. An eval that waits for one that is not a timer while timers are left (a scope
+/// deadline, a sleeping fiber) is resumed at the next timer: one of them can complete the future or cancel its
+/// fiber. Without timers the wait is over.
+fn resumeAtTimers(vm: *c.VM, first: c.ResultCode, eval_res: *c.EvalResult) c.ResultCode {
+    var res = first;
+    while (res == c.Await) {
+        const ns = c.vm_next_timer(vm);
+        if (ns < 0) break;
+        if (ns > 0) std.Io.sleep(stdx.io(), .fromNanoseconds(ns), .awake) catch {};
+        res = c.vm_resume(vm, eval_res);
+    }
+    return res;
+}
+
 fn reportAbandonedAwait(vm: *c.VM) void {
     c.vm_abandon(vm);
     if (!c.silent()) {
@@ -338,7 +352,7 @@ fn evalPath(alloc: std.mem.Allocator, path: []const u8) !void {
     config.backend = backend;
 
     var eval_res: c.EvalResult = undefined;
-    const res = c.vm_eval_path(vm, path, config, &eval_res);
+    const res = resumeAtTimers(vm, c.vm_eval_path(vm, path, config, &eval_res), &eval_res);
     if (res != c.Success) {
         switch (res) {
             c.Await => reportAbandonedAwait(vm),

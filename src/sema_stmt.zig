@@ -2004,13 +2004,26 @@ pub fn countScopeNameUse(c: *cy.Chunk, local: sema.LocalId, captured: bool) void
     if (captured) open.captured = true;
 }
 
-/// `s.active()` on the name of a `scope |s|:` block: a use that starts no fiber.
+/// `s.active()` or `s.cancel_after(d)` on the name of a `scope |s|:` block: a use that starts no fiber.
 pub fn noteScopeNameUse(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult) void {
-    if (rec.type() != .ident or rec_res.resType != .value_local) return;
+    _ = scopeBlockOf(c, rec, rec_res);
+}
+
+fn scopeBlockOf(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult) ?*OpenScopeBlock {
+    if (rec.type() != .ident or rec_res.resType != .value_local) return null;
     const id = rec_res.data.value_local;
-    if (!c.varStack.items[id].scope_block) return;
-    const open = findScopeBlock(c, id) orelse return;
+    if (!c.varStack.items[id].scope_block) return null;
+    const open = findScopeBlock(c, id) orelse return null;
     open.known_uses += 1;
+    return open;
+}
+
+/// `s.timeout(d)` of a `scope |s|:` block: `error.TimedOut` is an error of the block.
+pub fn noteScopeTimeout(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, node: *ast.Node) !void {
+    const open = scopeBlockOf(c, rec, rec_res) orelse return;
+    const err_t = c.sema.timeout_error_t;
+    if (open.check_ret) |check_t| try cy.sema_err.checkPropagate(c, err_t, check_t, node);
+    open.fiber_err_t = try cy.sema_err.joinErrTypes(c, open.fiber_err_t, err_t, node);
 }
 
 /// The error type of the fibers of a `scope` block: null when none can fail, `error` when the body names `s` in

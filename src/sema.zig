@@ -1140,6 +1140,10 @@ pub const Sema = struct {
     scope_start_sym: *cy.sym.FuncSym = undefined,
     /// `Scope.active`.
     scope_active_sym: *cy.sym.FuncSym = undefined,
+    /// `Scope.timeout` adds `TimeoutError` to the error of a `scope` block, `Scope.cancel_after` adds nothing.
+    scope_timeout_sym: *cy.sym.FuncSym = undefined,
+    scope_cancel_after_sym: *cy.sym.FuncSym = undefined,
+    timeout_error_t: *cy.Type = undefined,
     /// `spawn`, which `deny_spawn` rejects.
     spawn_sym: *cy.sym.FuncSym = undefined,
     /// `print` and the functions like it, which do not take a `!T` (`checkPrintCall`).

@@ -421,3 +421,12 @@ fn eqStackFrame(act: C.StackFrame, exp: C.StackFrame) !void {
     try zt.eq(exp.col, act.col);
     try zt.eq(exp.line_pos, act.line_pos);
 }
+
+test "A reset after a panic and the deinit free its message once." {
+    // Leak-checking allocator: a message freed twice aborts.
+    const vm = C.vm_initx(zt.alloc);
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.ErrorPanic, C.vm_eval(vm, "panic('some message here')", &res));
+    C.vm_reset(vm);
+    C.vm_deinit(vm);
+}

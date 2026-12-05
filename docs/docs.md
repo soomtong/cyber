@@ -5488,6 +5488,7 @@ fn some_nested_func():
   * [`scope` block.](#scope-block)
   * [Scope errors.](#scope-errors)
   * [Scope borrows.](#scope-borrows)
+  * [Scope deadlines.](#scope-deadlines)
   * [`Scope` type.](#scope-type)
 * [Cancellation.](#cancellation)
   * [`cancel`.](#cancel)
@@ -5854,7 +5855,7 @@ scope |s|:
     s.start(nap, {20, log})
 -- The block took about 30 ms. The log is 10, 20, 30.
 ```
-`time.after(d)` returns a `Future[void]` that the thread completes after `d`: `time.sleep` in a fiber is `time.after(d).await()`. A timer future works where any future does: `Future.wait_any` of timers returns the first that is due, and in the root context its `await` sleeps until then. A timer that is dropped before it is due is forgotten. When every fiber of the thread waits for a timer, the wait sleeps until the next one instead of asking the host (see [suspending an eval](#suspending-an-eval) for a wait on both).
+`time.after(d)` returns a `Future[void]` that the thread completes after `d`: `time.sleep` in a fiber is `time.after(d).await()`. A timer future works where any future does: `Future.wait_any` of timers returns the first that is due, and in the root context its `await` sleeps until then. A timer that is dropped before it is due is forgotten. When every fiber of the thread waits for a timer, the wait sleeps until the next one instead of asking the host (see [suspending an eval](#suspending-an-eval) for a wait on both). In a spawned thread the wait sleeps until the next timer also when some fibers wait for other futures: a fiber that wakes can complete them. A loop that resumes fibers itself sees the timers at `resume` and `waiting`.
 
 ### Waiting for fibers.
 A loop that resumes fibers calls `Fiber.wait_ready()` when every fiber waits. It blocks the root context until a future that a suspended fiber awaits is done and returns `true`. It returns `false` at once when no fiber awaits a future:
@@ -5962,7 +5963,7 @@ fn run() -> A!void:
     scope |s|:
         s.start(work, {})
 ```
-When the body uses the name in another way than `s.start(...)` and `s.active()` (passing `&&s` to a function, calling `s.join()`), other code could start any fiber, and the error is any `error`.
+When the body uses the name in another way than `s.start(...)`, `s.active()`, `s.timeout(d)` and `s.cancel_after(d)` (passing `&&s` to a function, calling `s.join()`), other code could start any fiber, and the error is any `error`.
 
 ### Scope borrows.
 Because the fibers are done when the block is left, `start` on the name of the block takes borrows. A fiber can read and write a value of the function that holds the block without a `^T` reference:
@@ -5985,6 +5986,44 @@ The rules follow from the lifetime of the fibers:
 * The arguments are written as a literal at the call: `s.start(func, {&a, 1})`.
 * Only the name of a `scope` block takes borrows. `start` on any other `Scope`, including a `&Scope` that is passed to a function, and `fiber f(&a)` are compile errors: `Cannot borrow a stack value across fibers.`
 
+### Scope deadlines.
+`s.timeout(d)` gives the fibers of a scope a deadline: when they are not done after `d` (a `time.Duration`), they are [cancelled](#cancellation) where they wait, and the scope fails with `error.TimedOut`. The error is `TimeoutError.TimedOut`, and the block adds the set `TimeoutError` to its error type, so a function with a closed set needs it: `fn fetch_all() -> (http.Error || TimeoutError)!void`. A fiber that failed before the deadline keeps its own error.
+```cy
+use time
+
+fn fetch(name str, ms int, log ^ArrayStore[str]) -> !void:
+    time.sleep(time.millis(ms))      -- stands for a request
+    log << name
+
+log := ^ArrayStore[str]{}
+try:
+    scope |s|:
+        s.timeout(time.millis(100))
+        s.start(fetch, {'a', 20, log})
+        s.start(fetch, {'b', 5000, log})
+else |err|:
+    print(err)                       --> error.TimedOut
+print(log.len())                     --> 1
+```
+
+`s.cancel_after(d)` cancels the same way and ends the scope without an error. It stops the fibers that do not stop by themselves, such as a [`retry.repeat`](#retrying-and-repeating) loop:
+```cy
+use retry
+use time
+
+fn poll(log ^ArrayStore[str]) -> !void:
+    retry.repeat(retry.spaced(time.seconds(1)), |_|)!:
+        log << 'checked'
+
+log := ^ArrayStore[str]{}
+scope |s|:
+    s.cancel_after(time.seconds(10))
+    s.start(poll, {log})
+-- About ten checks, and the block goes on.
+```
+
+The time counts from the call, and a later `timeout` or `cancel_after` replaces the deadline. The deadline covers the fibers of the scope with all they wait for: their `await`, their `time.sleep`, a nested scope and its fibers. A fiber is cancelled only where it is suspended. One that computes without a `suspend` runs until it suspends or returns, and a call that blocks the thread (blocking I/O outside a fiber's `await`) ends before the cancel. A per-try limit of a request is the request's own `timeout` option. The deadline of a scope bounds the whole group, and `retry`'s `up_to` bounds the retries.
+
 ### `Scope` type.
 The block is built on the `Scope` type, which can be used directly when the group does not fit a block:
 
@@ -5993,6 +6032,7 @@ The block is built on the `Scope` type, which can be used directly when the grou
 * `join() -> !void` runs the fibers until all are done. It returns the first error after cancelling the others.
 * `abort()` cancels the fibers that are not done.
 * `active()` returns how many fibers are not done.
+* `timeout(d)` and `cancel_after(d)` set a [deadline](#scope-deadlines). After it is due the scope has none.
 
 ```cy
 fn work(n int, log ^ArrayStore[int]) -> !void:
@@ -7900,9 +7940,11 @@ while:
 The waits are `time.sleep`. Inside a [fiber](#sleeping-in-a-fiber) they suspend only the fiber, so the retries of several fibers run at the same time on one thread, and a fiber that is cancelled while it waits ends there. Outside a fiber they block the thread.
 ```cy
 scope |s|:
+    s.timeout(time.seconds(30))        -- all the retries of all the URLs
     for urls |url|:
         s.start(check, {url})          -- `check` calls `retry.run(...)`: all of them wait together.
 ```
+`up_to` bounds the retries of one `run`, and a [scope deadline](#scope-deadlines) bounds a group of them. A `repeat` that runs until it is stopped goes in a scope with `cancel_after`.
 
 ## Importing.
 The `use` statement can import modules. Builtin and std modules such as `math` can be imported without any configuration:

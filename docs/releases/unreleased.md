@@ -57,7 +57,28 @@ Effect-ts `Schedule`처럼 정한 간격으로 다시 부르는 표준 모듈. �
 - 더함: `time.after(d) -> Future[void]`. 스레드가 `d` 뒤에 완료한다. fiber에서 `await`하면 그 fiber만, 루트에서는 스레드가
   그때까지 잔다. `Future.wait_any`에 함께 넣을 수 있다(한 타입의 future만 받으므로 `Future[void]`끼리). 버린 timer는 잊힌다.
 - 대기 루프(`await`, `Future.wait_any`, `Fiber.wait_ready`, `scope`)가 기다릴 것이 timer뿐이면 호스트로 넘기지 않고 다음
-  timer까지 잔다(100 ms마다 `cl_vm_interrupt`를 본다).
+  timer까지 잔다(100 ms마다 `cl_vm_interrupt`를 본다). spawn한 스레드와 호스트 함수 안처럼 eval이 VM을 나갈 수 없는 곳에서는
+  다른 future가 섞여 있어도 timer가 있으면 잔다(자던 fiber가 그 future를 완료할 수 있다). `Fiber.resume`과
+  `Fiber.waiting`도 만료된 timer를 완료하므로, `wait_ready` 없이 fiber를 돌리는 루프도 깨어난다.
 - 임베딩: `cl_vm_next_timer(vm)`(다음 timer까지의 나노초, 없으면 -1)가 늘었다. timer future는
   `cl_vm_pending_futures`에 들어가지 않는다. 호스트 future와 timer를 함께 기다리는 eval은 `CL_AWAIT`로 나오고, 호스트는
   늦어도 그 시각에 `cl_vm_resume`한다.
+
+## scope 시한: `Scope.timeout` · `Scope.cancel_after`
+
+결정 `docs/decisions/project_schedule.md`의 2층.
+
+- 더함: `s.timeout(d)`는 끝나지 않은 fiber를 `d` 뒤에 취소하고 scope가 `error.TimedOut`으로 실패한다. `s.cancel_after(d)`는
+  같은 취소에 오류가 없다(끝나지 않는 `retry.repeat` fiber를 멈출 때). `d`는 `time.Duration`이고, 다른 타입은
+  'Expected a `time.Duration`, found `int`.'.
+- 더함: core 오류 집합 `TimeoutError`(case `TimedOut`). `scope` 블록에서 `s.timeout`을 부르면 블록의 오류 타입에 들어간다.
+  닫힌 집합을 돌려주는 함수는 그 집합에 `TimeoutError`를 합쳐야 한다(`(Fail || TimeoutError)!void`). 아니면
+  '`!` would return `error.TimedOut` from a function that returns `Fail!void`, ...'.
+- 고침: CLI가 `CL_AWAIT`로 나온 eval을 timer가 남아 있으면 다음 timer에 재개한다. 전에는 아무도 완료하지 않는 future를
+  기다리는 fiber가 있으면 sleeping fiber나 시한이 있어도 '버려진 await' panic으로 끝났다.
+
+## 고침: panic 뒤 `cl_vm_reset`과 `cl_vm_deinit`의 double free
+
+- panic(또는 `cl_vm_abandon`) 뒤 `cl_vm_reset`을 하고 `cl_vm_deinit`하면 panic 메시지를 두 번 해제했다(Debug allocator가
+  abort). `Thread.free_panic`이 메시지를 해제한 뒤 panic 상태도 지운다. lib 테스트 "A reset after a panic and the deinit free
+  its message once.".

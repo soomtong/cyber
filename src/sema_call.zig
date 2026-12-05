@@ -1172,8 +1172,10 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                 if (rightSym.cast(.func) == c.sema.scope_start_sym) {
                     return sema_stmt.semaScopeStart(c, callee.left, leftRes, call, node);
                 }
-                if (rightSym.cast(.func) == c.sema.scope_active_sym) {
+                if (rightSym.cast(.func) == c.sema.scope_active_sym or rightSym.cast(.func) == c.sema.scope_cancel_after_sym) {
                     sema_stmt.noteScopeNameUse(c, callee.left, leftRes);
+                } else if (rightSym.cast(.func) == c.sema.scope_timeout_sym) {
+                    try sema_stmt.noteScopeTimeout(c, callee.left, leftRes, node);
                 }
                 return c.semaCallFuncSymRec(rightSym.cast(.func), callee.left, leftRes, call.args.slice(), false, node);
             } else if (rightSym.type == .func_template) {

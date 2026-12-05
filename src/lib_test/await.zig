@@ -383,6 +383,40 @@ test "Fibers that sleep do not ask the host, and a wait on both gives the host t
     try zt.eq(C.Success, C.vm_resume(vm, &res));
 }
 
+test "The deadline of a scope cancels a fiber that waits for a host future." {
+    const vm = Host.init();
+    defer C.vm_deinit(vm);
+
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Await, C.vm_eval(vm,
+        \\use host
+        \\use time
+        \\use test
+        \\fn ask(log ^ArrayStore[str]) -> !void:
+        \\    log << 'asked %{host.ask(1).await()}'
+        \\log := ^ArrayStore[str]{}
+        \\try:
+        \\    scope |s|:
+        \\        s.timeout(time.millis(20))
+        \\        s.start(ask, {log})
+        \\else |err|:
+        \\    log << '%{err}'
+        \\test.eq(log.len(), 1)
+        \\test.eq(log[0], 'error.TimedOut')
+    , &res));
+    try zt.eq(1, C.vm_pending_futures(vm, null, 0));
+    const next = C.vm_next_timer(vm);
+    try zt.eq(true, next >= 0 and next <= 20 * std.time.ns_per_ms);
+    // Before the deadline a resume waits again.
+    if (next > 5 * std.time.ns_per_ms) {
+        try zt.eq(C.Await, C.vm_resume(vm, &res));
+    }
+    std.Io.sleep(stdx.io(), .fromNanoseconds(C.vm_next_timer(vm) + std.time.ns_per_ms), .awake) catch {};
+    // The fiber is cancelled at its `await`: the host's future is not waited for anymore.
+    try zt.eq(C.Success, C.vm_resume(vm, &res));
+    try zt.eq(-1, C.vm_next_timer(vm));
+}
+
 test "A scope cancels the fibers that wait for host futures when another fiber fails." {
     // Leak-checking allocator: the cancelled fibers release their frames, the futures they waited for and the
     // list of a `Future.wait_any`. The host never completes anything and the eval never leaves the VM.

@@ -59,14 +59,14 @@ fn twice(x float, f fn(float) -> float) -> float:
     return f(f(x))
 test.eq('float', opt(1, |x| twice(0.5, |y| y + 1)))
 
--- A lambda with a block: its result type is not inferred, so the overload that needs it does not match.
+-- A lambda with a block infers its result type like an expression lambda: the generic overload matches both.
 fn conv(x %T, f fn(T) -> %U) -> str:
     return 'generic'
 fn conv(x float, f fn(float) -> float) -> str:
     return 'float'
 r := conv(1, |x|):
     return x * 2
-test.eq('float', r)
+test.eq('generic', r)
 test.eq('generic', conv(1, |x| x * 2))
 
 -- An argument that is not a lambda and does not have the type of its parameter.

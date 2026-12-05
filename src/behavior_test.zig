@@ -252,7 +252,11 @@ fn test_functions(run: *Runner) void {
     run.case("functions/func_type_inline_assign_error.cy");
     run.case("functions/func_type_inline_closure_error.cy");
     run.case("functions/func_type_inline_dup_error.cy");
-    run.case("functions/func_type_inline_infer_param_error.cy");
+    run.case("functions/lambda_block_infer_untyped_error.cy");
+    run.case("functions/lambda_block_infer_missing_return_error.cy");
+    run.case("functions/lambda_block_infer_result.cy");
+    run.case("functions/func_type_dependent_param.cy");
+    run.case("functions/func_borrow_sig_mismatch_error.cy");
     run.case("functions/func_type_inline_infer_param_only_error.cy");
     run.case("functions/func_type_inline_template.cy");
     run.case("functions/func_union_type.cy");

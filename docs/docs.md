@@ -4030,7 +4030,7 @@ var func Func[fn(int, int) -> int] = |a, b| a + b + c.*
 func(10, 20)       --> 35
 ```
 
-A parameter of type `&OpaqueFunc[FN]` (such as the `less` function of `sort`) takes a function, a lambda, or any closure. A `Map` is `NoCopy`, so a comparator borrows it first:
+A parameter of type `&OpaqueFunc[FN]` (such as the `less` function of `sort`) takes a function, a lambda, or any closure. The function is called through the borrow like a function value: `less(a, b)` is `less.*(a, b)`. A `Map` is `NoCopy`, so a comparator borrows it first:
 ```cy
 weights := []int{30, 10, 20}
 order := []int{0, 1, 2}
@@ -4189,11 +4189,15 @@ print(rmap(|x| x + 1, []int{1, 2}))
 ```
 A function or a lambda with declared types (`fn(x int) => x + 1`) binds `T` itself, so it can come first. Declare the function parameter after the parameters that its lambda depends on, like `map` above.
 
-The result type of an inferred lambda with a block is not inferred. Where it would bind a template parameter, the call reports 'Can not infer the template parameter `U` from the lambda for `f`. The result type of a lambda with a block is not inferred. Use an expression lambda (`|x| expr`), declare the types of the lambda (`fn(x T) -> U:`), or declare `%U type` as its own parameter and pass the type in the call.':
+An inferred lambda with a block binds the result type from its `return` values. The type of the first value is the result type, and the other values must have it. A `return none` with another value makes it `?U`, a `return error.X` or a `!` that leaves the lambda makes it `!U`, a `!T` value after a `T` value makes it `!T`, and a block without a value returns `void`. A value of the type `never` (`return panic(...)`) does not set it. Since the first value decides, `return parse(s)` that returns `ParseError!int` first keeps that error set, and a later `!` with another error set does not fit it. A block that can reach its end needs a `return` there ('Missing return statement.'):
 ```cy
-print(map([]int{1, 2}, |x|)):
-    return x + 1
+names := map([]int{1, 2, 3}, |x|):
+    if x == 2:
+        return 'two'
+    return 'n%{x}'
+print(names)                                        --> {'n1', 'two', 'n3'}
 ```
+A value that has no type without a target (`{...}`, `.name`, `none` alone) does not bind it: when no `return` has another value, the call reports 'Can not infer the result type of the lambda: its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).'
 
 When no argument binds a template parameter, the call reports 'Can not infer the template parameter `U` from the argument for `f`. Declare it as its own parameter (`%U type`) and pass the type in the call.' A parameter inside a computed size (`fn(T) -> [%N + 1]T`) is never bound by an argument and reports the same. An explicit parameter is always an alternative to inference:
 ```cy
@@ -4205,6 +4209,7 @@ fn convert(%U type, items []%T, f fn(T) -> U) -> []U:
 
 print(convert(str, []float{1, 2}, |x| 'v%{x}'))   --> {'v1.0', 'v2.0'}
 ```
+The function type can name the explicit parameter in its result type only (`op fn() -> T`, `op &OpaqueFunc[fn() -> T]`): `run(int, |_| 3)` gives the lambda the type `fn() -> int`.
 
 A template parameter is declared once. `fn two(a %T, b %T) -> T` reports 'The template parameter `T` is already declared. Write `T` without `%` to use it.'
 
@@ -4222,7 +4227,7 @@ print(conv(1, |x| x + 1))      --> 2
 The body does not have the result type when:
 * The type of an expression body is another type, or a literal in it can not be made for the result type (`{1, 2}` for `str`).
 * A branch of an `if` expression that is the body has another type. The same goes for a `return` with a `switch` expression.
-* A `return` in a block has another type, or the block needs a `return` and reaches its end without one.
+* A `return` in a block has another type, or the block needs a `return` and reaches its end without one. For a parameter that infers the result type (`f fn(T) -> %U`), the type is the one that the first `return` value of the block gives.
 * A `!` leaves the lambda and the result type is not a `!T` or `error`.
 
 ```cy
@@ -4243,7 +4248,7 @@ print(r)                                   --> str big
 An overload that infers template parameters is compared the same way when its function parameter declares the result type (`f fn(T) -> str`), also when it is declared before another overload. Such an overload does not match either, and the call goes on to the next one, when:
 * An argument does not have the type of its parameter (`2` for `y str`).
 * The type of an argument does not have the form that the parameter declares: a function or a lambda that returns `float` for `f fn(T) -> ?%U` (the same goes for `!%U`, `[]%U` and `Map[%K, int]`), or a closure for `f fn(T) -> %U`.
-* The argument is a lambda with a block and the parameter infers its result type (`f fn(T) -> %U`), or the lambda has another number of parameters.
+* The lambda has another number of parameters than the function type.
 
 ```cy
 fn opt(x %T, f fn(T) -> ?%U) -> str:

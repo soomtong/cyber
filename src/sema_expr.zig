@@ -3729,6 +3729,78 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
     }
 }
 
+/// An inferred lambda with a block (`|x|:` and the statements, or `|x|` that continues in the block of the
+/// statement) whose parameter types are known and whose result type is not, for `f fn(T) -> %U`.
+///
+/// Like `semaLambdaInferRetBody`, the body is checked without a signature first. Each `return` notes the type of
+/// its value (`sema_stmt.noteInferRetValue`), and a `!` or a `return error.X` that leaves the lambda notes it. The
+/// result type is the type of the first value, `?U` when a `return none` is there too, `!U` when an error can leave
+/// the lambda, and `void` without a value. The check is dropped, with the lambdas inside it, and the body is checked
+/// again with that signature: the other `return` values must fit it, and a block that can reach its end must
+/// return a value.
+///
+/// With `soft` (the argument of an overload), a body that does not fit the result type is a mismatch of the
+/// overload like in `semaLambdaMulti`: the lambda is dropped and the result is an infer error.
+pub fn semaLambdaMultiInferRet(c: *cy.Chunk, node: *ast.Node, stmts: []const *ast.Node, params: []const sema.FuncParam, soft: bool) !sema.ExprResult {
+    const lambda: *ast.LambdaMulti = if (node.type() == .lambda_cont) node.cast(.lambda_cont) else node.cast(.lambda_multi);
+    // Before the lambda: a mismatch drops it too.
+    const outer_mark = sema_local.LambdaMark.take(c);
+    const func = try c.addUserLambda(@ptrCast(c.sym), @ptrCast(lambda));
+    // After the lambda itself: it is kept for the next check, the lambdas inside it are dropped.
+    const mark = sema_local.LambdaMark.take(c);
+
+    var ret_opt: ?*cy.Type = null;
+    var fits = true;
+    while (true) {
+        _ = try sema_local.pushLambdaProc(c, func);
+        if (ret_opt) |ret_t| {
+            const sig = try c.sema.ensureFuncSig(@ptrCast(params), ret_t);
+            try c.resolveUserLambda(func, sig);
+            c.proc().infer_ret_open = !passesError(ret_t);
+            if (soft) c.proc().soft_ret_fits = &fits;
+        } else {
+            c.proc().infer_ret_block = true;
+        }
+        try sema_local.appendFuncParamVars(c, lambda.params, params);
+        try sema_stmt.semaStmts(c, stmts);
+
+        const proc = c.proc();
+        if (ret_opt != null) {
+            if (soft and fits and sema_local.missingReturn(c)) {
+                fits = false;
+            }
+            if (!fits) {
+                try sema_local.dropLambdaProc(c, outer_mark);
+                return sema.ExprResult.initInferError(error.LambdaResult);
+            }
+            if (!proc.infer_ret_bang) {
+                return sema_local.popLambdaProc(c);
+            }
+        }
+        var ret_t = ret_opt orelse b: {
+            if (proc.infer_ret_t) |t| {
+                if (proc.infer_ret_none and t.kind() != .option) {
+                    break :b try sema.getOptionType(c, t);
+                }
+                break :b t;
+            }
+            if (proc.infer_ret_none or proc.infer_ret_untyped) {
+                if (soft) {
+                    try sema_local.dropLambdaProc(c, outer_mark);
+                    return sema.ExprResult.initInferError(error.LambdaResult);
+                }
+                return c.reportError("Can not infer the result type of the lambda: its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).", node);
+            }
+            break :b c.sema.void_t;
+        };
+        if (proc.infer_ret_bang and !passesError(ret_t)) {
+            ret_t = try sema.getResultType(c, ret_t);
+        }
+        try sema_local.dropLambdaProc(c, mark);
+        ret_opt = ret_t;
+    }
+}
+
 /// Whether a function that returns `ret_t` can return the error of a failing `!` (`sema_stmt.semaPropagateError`).
 fn passesError(ret_t: *cy.Type) bool {
     return ret_t.kind() == .result or cy.types.isErrorValueType(ret_t);

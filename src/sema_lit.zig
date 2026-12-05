@@ -401,9 +401,17 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                 }
             }
             if (borrow.child_t.kind() == .func) {
-                if (expr.type.kind() == .func_ptr) {
+                // A function for a `&OpaqueFunc[F]` parameter, when its signature stands for `F`: a `fn() -> int`
+                // is not a `fn() -> ?int`.
+                const target_sig = borrow.child_t.cast(.func).sig;
+                if (expr.type.kind() == .func_ptr and cy.sema_err.sigFits(expr.type.cast(.func_ptr).sig, target_sig)) {
+                    var ptr = expr;
+                    if (expr.type.cast(.func_ptr).sig != target_sig) {
+                        // A smaller error set of the return type: the same pointer.
+                        ptr = try sema_expr.semaBitcast(c, expr, try sema.getFuncPtrType(c, target_sig), node);
+                    }
                     const ir_expr = try c.ir.newExpr(.func, borrow.child_t, node, .{
-                        .expr = expr.ir,
+                        .expr = ptr.ir,
                     });
                     const new = sema.ExprResult.initOwned(ir_expr);
                     return try sema_borrow.semaBorrow(c, new, node);

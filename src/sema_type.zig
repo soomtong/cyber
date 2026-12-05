@@ -1495,8 +1495,10 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
         try c.func_param_stack.append(c.alloc, .init(param_t));
     }
 
-    // Get return type.
-    const ret_t = try resolveReturnType(c, func_type.ret);
+    // Get return type. A return type that names a template parameter that is not bound yet (`op fn() -> T` after
+    // `%T type`) makes the whole parameter type dependent, like such a parameter type does (`fn(T) -> T`):
+    // `resolveAnyParamType` evaluates it again once the arguments before it are bound.
+    const ret_t = if (func_type.ret) |ret| try cte.evalType(c, ret) else c.sema.void_t;
     if (ret_t.info.borrow_only) {
         // A call of a function value does not tie its result to an argument (`module.resolveUserLambda`).
         const what: []const u8 = if (ret_t.kind() == .borrow) "a borrow" else "a borrow container";

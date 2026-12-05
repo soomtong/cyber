@@ -1713,23 +1713,43 @@ fn resolveInferLambdaArg(c: *cy.Chunk, arg: Argument, template: *cy.sym.FuncTemp
 
     const hint_t = (try evalParamTypeHint(c, template, ctx, idx)) orelse return null;
     const sig = funcSigOfType(hint_t) orelse return null;
-    if (soft and (block_lambda or lambda_n.cast(.lambda_expr).params.len != sig.params().len)) {
+    const lambda_params: []const *ast.FuncParam = if (block_lambda) lambdaMultiOf(lambda_n).params else lambda_n.cast(.lambda_expr).params;
+    // The same count as `sema_expr.inferLambdaSig`. `|_|` is the lambda without parameters.
+    var nparams: usize = 0;
+    for (lambda_params) |param| {
+        if (!param.template_param) nparams += 1;
+    }
+    if (sig.params().len == 0 and nparams == 1 and std.mem.eql(u8, lambda_params[0].name_type.as_name(), "_")) {
+        nparams = 0;
+    }
+    if (soft and nparams != sig.params().len) {
         return error.InferMismatch;
     }
-    if (block_lambda) {
-        return c.reportErrorFmt("Can not infer the template parameter `{}` from the lambda for `{}`. The result type of a lambda with a block is not inferred. Use an expression lambda (`|x| expr`), declare the types of the lambda (`fn(x T) -> {}:`), or declare `%{} type` as its own parameter and pass the type in the call.", &.{v(name), v(param_name), v(name), v(name)}, arg.node);
-    }
-    const lambda = lambda_n.cast(.lambda_expr);
-    if (lambda.params.len != sig.params().len) {
-        return c.reportErrorFmt("Expected a lambda with `{}` parameter(s) for `{}`. Found `{}`.", &.{v(sig.params().len), v(param_name), v(lambda.params.len)}, arg.node);
+    if (nparams != sig.params().len) {
+        return c.reportErrorFmt("Expected a lambda with `{}` parameter(s) for `{}`. Found `{}`.", &.{v(sig.params().len), v(param_name), v(nparams)}, arg.node);
     }
     for (sig.params(), 0..) |param, i| {
         if (cy.template.usesInferPlaceholder(param.get_type())) {
-            const lambda_param = lambda.params[i].name_type.as_name();
+            const lambda_param = lambda_params[i].name_type.as_name();
             return c.reportErrorFmt("Can not infer the template parameter `{}` from the lambda for `{}`. The type of the lambda parameter `{}` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%{} type` as its own parameter and pass the type in the call.", &.{v(name), v(param_name), v(lambda_param), v(name)}, arg.node);
         }
     }
+    if (block_lambda) {
+        if (lambda_n.type() == .lambda_cont) {
+            // The block of the statement (`retry(p, |_|):`). Its statements clear `cur_cont_expr`.
+            const cont_expr = c.cur_cont_expr orelse {
+                return c.reportError("Expected lambda body.", lambda_n);
+            };
+            defer c.cur_cont_expr = cont_expr;
+            return try sema_expr.semaLambdaMultiInferRet(c, lambda_n, cont_expr.stmts, sig.params(), soft);
+        }
+        return try sema_expr.semaLambdaMultiInferRet(c, lambda_n, lambda_n.cast(.lambda_multi).stmts, sig.params(), soft);
+    }
     return try sema_expr.semaLambdaInferRet(c, lambda_n, sig.params());
+}
+
+fn lambdaMultiOf(node: *ast.Node) *ast.LambdaMulti {
+    return if (node.type() == .lambda_cont) node.cast(.lambda_cont) else node.cast(.lambda_multi);
 }
 
 /// The first infer parameter (`%T`) in a type specifier that is not bound in `ctx`.

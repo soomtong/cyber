@@ -882,6 +882,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             }
             // The fibers are done before the result is evaluated.
             try semaScopeExitJoin(c, null, node);
+            if (proc.infer_ret_block and !proc.func.?.isResolved()) {
+                try noteInferRetValue(c, child);
+            }
             if (noteInferRetExit(c, .ret)) return;
             const retType = proc.getReturnType(c.sema);
             _ = try semaReturnExprStmt2(c, child, retType, proc.soft_ret_fits, node);
@@ -1660,6 +1663,44 @@ fn noteInferRetExit(c: *cy.Chunk, kind: enum { bang, ret }) bool {
     }
     c.block().endReachable = false;
     return true;
+}
+
+/// The value of a `return` in the first check of a lambda with a block that infers its return type
+/// (`sema_expr.semaLambdaMultiInferRet`). The value is checked without a target and its type is noted: the first
+/// type is the result type, a `!T` after a `T` makes it `!T`, and an error (`return error.Failed`) makes it `!U`.
+/// The other values are checked against the result type by the second check. A value that has no type without a
+/// target (`none`, `{...}`, `.name`) is only noted, and so is a `never` value (`return panic(...)`).
+fn noteInferRetValue(c: *cy.Chunk, child: *ast.Node) !void {
+    const proc = c.proc();
+    var value = child;
+    while (value.type() == .group) value = value.cast(.group).child;
+    switch (value.type()) {
+        .noneLit => {
+            proc.infer_ret_none = true;
+            return;
+        },
+        .init_lit, .dot_lit => {
+            proc.infer_ret_untyped = true;
+            return;
+        },
+        else => {},
+    }
+    const res = try c.semaExpr(child, .{});
+    // `semaExpr` can add procs. Get it again.
+    const cur = c.proc();
+    const ret_t = res.type;
+    if (ret_t.id() == bt.Never) return;
+    if (cy.types.isErrorValueType(ret_t)) {
+        cur.infer_ret_bang = true;
+        return;
+    }
+    if (cur.infer_ret_t) |prev| {
+        if (prev.kind() != .result and ret_t.kind() == .result and ret_t.cast(.result).child_t == prev) {
+            cur.infer_ret_t = ret_t;
+        }
+    } else {
+        cur.infer_ret_t = ret_t;
+    }
 }
 
 /// A `!` that leaves a lambda whose inferred return type `U` is not a `!T` (`Proc.infer_ret_open`): the first check

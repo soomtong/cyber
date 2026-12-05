@@ -402,6 +402,13 @@ pub const Proc = struct {
     infer_ret_bang: bool = false,
     infer_ret_return: bool = false,
     infer_ret_open: bool = false,
+    /// A lambda with a block that infers its return type (`sema_expr.semaLambdaMultiInferRet`). The first check notes
+    /// the type of each `return` value in `infer_ret_t` (`sema_stmt.noteInferRetValue`). `infer_ret_none`: a
+    /// `return none`. `infer_ret_untyped`: another value that has no type without a target (`{...}`, `.name`).
+    infer_ret_block: bool = false,
+    infer_ret_t: ?*cy.Type = null,
+    infer_ret_none: bool = false,
+    infer_ret_untyped: bool = false,
 
     /// Set for an inferred lambda that is the argument of an overload (`sema_expr.semaLambdaMulti`, `|x| expr`):
     /// a `return` whose expression does not fit the return type sets this to false instead of reporting it,

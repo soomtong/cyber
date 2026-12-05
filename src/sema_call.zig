@@ -811,7 +811,19 @@ pub fn semaCallFuncResult(c: *cy.Chunk, res: sema_func.FuncResult, node: *ast.No
     return cy.sema_alias.endCallMarks(c, out, node);
 }
 
-pub fn semaCallValue(c: *cy.Chunk, callee: sema.ExprResult, callee_n: *ast.Node, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
+pub fn semaCallValue(c: *cy.Chunk, callee_: sema.ExprResult, callee_n: *ast.Node, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
+    var callee = callee_;
+    switch (callee.type.kind()) {
+        .borrow, .ex_borrow => {
+            // A borrowed function (`f &OpaqueFunc[fn(int) -> int]`) is called without `.*`: `f(1)` is `f.*(1)`.
+            const child_t = callee.type.getRefLikeChild().?;
+            if (child_t.kind() == .func or child_t.kind() == .func_ptr) {
+                callee = try sema_move.semaManage(c, callee, callee_n);
+                callee = try sema_expr.semaDeref(c, callee, callee_n);
+            }
+        },
+        else => {},
+    }
     if (callee.type.kind() == .func_ptr) {
         return c.semaCallPtr(callee, callee.type.cast(.func_ptr).sig, args, node);
     } else if (callee.type.kind() == .func) {

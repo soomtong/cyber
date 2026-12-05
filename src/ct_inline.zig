@@ -3,6 +3,7 @@ const cy = @import("cyber.zig");
 const C = @import("capi.zig");
 const ast = cy.ast;
 const sema = cy.sema;
+const sema_init = cy.sema_init;
 const sema_expr = cy.sema_expr;
 const sema_lit = cy.sema_lit;
 const sema_resolve = cy.sema_resolve;
@@ -149,12 +150,27 @@ pub fn value(c: *cy.Chunk, val_: cy.TypeValue, target_opt: ?*cy.Type, node: *ast
                     return c.semaConst(val.value.val, val.type, node);
                 },
                 .option => {
+                    // A constant used where an option is expected (`var d ?Duration = Timeout`, a `?Duration`
+                    // field): `none`, or the payload expanded and wrapped.
                     const option = val.type.cast(.option);
                     if (option.zero_union) {
                         if (val.value.val == 0) {
                             return c.semaConst(0, val.type, node);
                         }
+                        // The value is the payload (a reference).
+                        const inner = try value(c, cy.TypeValue.init(option.child_t, val.value), null, node);
+                        return sema_init.semaWrapSome(c, option, inner, node);
                     }
+                    // A tag of 8 bytes, then the payload.
+                    const src = val.value.asPtr([*]const u8);
+                    if (@as(*const i64, @ptrCast(@alignCast(src))).* == 0) {
+                        return sema_expr.semaNone(c, val.type, node);
+                    }
+                    const payload_t = option.child_t;
+                    const copy = try c.heap.copyValue3(payload_t, src + option.fields()[1].offset);
+                    defer c.heap.destructValue2(payload_t, copy);
+                    const inner = try value(c, cy.TypeValue.init(payload_t, copy), null, node);
+                    return sema_init.semaWrapSome(c, option, inner, node);
                 },
                 .borrow => {
                     // Only emit if address is 0.
@@ -196,7 +212,8 @@ pub fn value(c: *cy.Chunk, val_: cy.TypeValue, target_opt: ?*cy.Type, node: *ast
                         .nargs = @as(u32, @intCast(struct_t.fields_len)),
                         .args = ir_args.ptr,
                     });
-                    return sema.ExprResult.init2(res);
+                    // A new value, as a struct literal is: an option can take it without a copy.
+                    return sema.ExprResult.initOwned(res);
                 },
                 else => {},
             }

@@ -649,6 +649,7 @@ fn test_types(run: *Runner) void {
     run.case("types/dot_lit_call.cy");
     run.case("types/dot_lit_call_error.cy");
     run.case("core/const_string.cy");
+    run.case("core/const_option_target.cy");
     run.case("core/const_local.cy");
     run.case("core/const_local_reads_local_error.cy");
     run.case("core/const_local_scope_error.cy");

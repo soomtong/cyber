@@ -104,5 +104,7 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   되면 그 작업을 취소한다.
   리다이렉트는 직접 따라가, `Authorization` · `Proxy-Authorization` · `Cookie`는 첫 URL의 스킴 · 호스트 · 포트에만
   보낸다. 303과 `POST`의 301 · 302는 `GET`으로. 공백이나 제어 문자가 든 URL · `Location`은 거부한다.
+- 고침: 상수를 옵션 자리에 쓰면(`{timeout=Timeout}`, `var d ?Duration = Timeout`) 'Unsupported expansion of
+  compile-time value of type: `?Duration`.' 컴파일 오류였다.
 - 없어짐(깨지는 변경): `os.fetch_url`. `http.get(url)!.text()`를 쓴다. 이 함수는 본문을 버려 늘 빈 문자열을 돌려주었다.
 - 고침: URL import(`use m 'https://...'`)가 본문을 버려 빈 모듈을 읽었다(오류 없이). 이제 받은 소스를 읽는다.

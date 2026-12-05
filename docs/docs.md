@@ -315,6 +315,13 @@ for Fields |f|:
 Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields`. ...
 ```
 
+A constant also goes where an option of its type is expected, such as a `?time.Duration` field of options:
+```cy
+const Timeout = time.seconds(10)
+
+conn := net.connect(host, 43, {timeout=Timeout})!
+```
+
 A method that changes its receiver (`fn (&&T)`) and an exclusive borrow `&&C` would change a copy too, so they are compile errors on a constant or a part of it. Copy the constant to a local (`f := Fields[0]`) to change the copy:
 ```cy
 Fields[0].rename('x')  --> error: Cannot exclusively borrow a part of the constant `Fields`. It is copied at each use; declare it with `global` to change it.

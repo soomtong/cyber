@@ -28,14 +28,14 @@ const EvalStmtResult = struct {
 };
 
 pub fn evalFunc(c: *cy.Chunk, func: *cy.Func, args: []const Value, node: *ast.Node) !Value {
-    try sema_resolve.pushFuncResolveContext(c, func, node);
+    try sema_resolve.pushInlineEvalFuncContext(c, func, node);
     const ctx = sema_resolve.getResolveContext(c);
     ctx.has_ct_params = true;
     ctx.is_inline_eval = true;
     const start = push_ct_block(c);
     defer {
         pop_ct_block(c, start);
-        sema_resolve.popResolveContext(c);
+        sema_resolve.popInlineEvalFuncContext(c);
     }
 
     // Push param arguments.
@@ -2367,6 +2367,12 @@ fn eval_un_expr(c: *cy.Chunk, opt_target: ?*cy.Type, unary: *ast.Unary) !Expr {
     return c.reportErrorFmt("Unsupported compile-time expression: `{}`", &.{v(node.type())}, node);
 }
 
+/// The bytes of a compile-time `EvalStr` or `str`.
+fn ctStrBytes(val: TypeValue) []const u8 {
+    if (val.type.id() == bt.EvalStr) return val.value.as_eval_str();
+    return val.value.asPtr(*cy.heap.Str).slice();
+}
+
 fn eval_bin_expr2(c: *cy.Chunk, left: cy.TypeValue, left_n: *ast.Node, right: cy.TypeValue, right_n: *ast.Node, op: cy.BinaryExprOp, node: *ast.Node) !TypeValue {
     if (left.type.id() == right.type.id()) {
         if (try evalNumberOp(c, left, right, op, node)) |res| {
@@ -2716,6 +2722,33 @@ fn eval_bin_expr(c: *cy.Chunk, left_n: *ast.Node, op: ast.BinaryExprOp, right_n:
                     return TypeValue.init(c.sema.type_t, Value.initPtr(c.sema.infer_t));
                 }
                 try evalFitNumbers(c, &left, &right, right_n, op);
+                return eval_bin_expr2(c, left, left_n, right, right_n, op, node);
+            }
+
+            // A text literal is an `EvalStr` and a converted value (`str(i)`) is a `str`: `'field' + str(i)` joins
+            // them into an `EvalStr`, which expands to a `str` where one is expected. Two `str` values join into a `str`.
+            if (op == .plus and (left.type.id() == bt.EvalStr or left.type.id() == bt.Str)) {
+                const right = try eval(c, right_n);
+                defer c.heap.destructValue(right);
+                const r_id = right.type.id();
+                if ((r_id == bt.EvalStr or r_id == bt.Str) and r_id != left.type.id()) {
+                    const l = ctStrBytes(left);
+                    const r = ctStrBytes(right);
+                    const ascii = cy.string.isAstring(l) and cy.string.isAstring(r);
+                    const res = try c.heap.init_eval_str_concat(l, r, ascii);
+                    return TypeValue.init(c.sema.eval_str_t, res);
+                }
+                // Two `str` values (`s + s` with a parameter `s str`): the runtime `str.+` is a host function that
+                // the evaluator can not call.
+                if (r_id == bt.Str and left.type.id() == bt.Str) {
+                    const l = ctStrBytes(left);
+                    const r = ctStrBytes(right);
+                    const res = if (cy.string.isAstring(l) and cy.string.isAstring(r))
+                        try c.heap.init_astr_concat(l, r)
+                    else
+                        try c.heap.init_ustr_concat(l, r);
+                    return TypeValue.init(c.sema.str_t, try c.heap.lift(bt.Str, res));
+                }
                 return eval_bin_expr2(c, left, left_n, right, right_n, op, node);
             }
 

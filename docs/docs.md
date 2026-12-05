@@ -6211,6 +6211,8 @@ fn fib(n int) -> int:
 const fib30 = fib(30)
 ```
 
+A call that a compile-time evaluation makes runs on the compiler's own stack, so the calls can be nested at most 100 deep, and fewer when their bodies are large expressions: `fib(30)` recurses 30 calls deep and is fine, and a recursion that goes past the limit is the compile error 'Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.' Write a deep recursion as a loop. The limit of template expansions does not count these calls.
+
 An expression needs to be wrapped with `#{}` to perform inline evaluation if it's not already in a compile-time context:
 ```cy
 -- Assign pre-computed value to a local.
@@ -6224,8 +6226,8 @@ Types can be created from inline evaluation. Currently, only structs can be crea
 ```cy
 type MyType[T Any] const: 
     struct_t := type.info(T).!struct
-    fields := [struct_t.fields.length]meta.StructField({name='', type=void, offset=0, state_offset=0})
-    for 0..struct_t.fields.length |i|:
+    fields := [struct_t.fields.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    for 0..struct_t.fields.len() |i|:
         field := struct_t.fields[i]
         fields[i] = {
             name = 'myfield' + str(i),
@@ -6234,7 +6236,15 @@ type MyType[T Any] const:
             state_offset = 0,
         }
     return meta.new_struct(fields, {})
+
+type Foo:
+    a int
+    b str
+
+v := MyType[Foo]{myfield0=1, myfield1='x'}
+print(v.myfield1)    --> x
 ```
+A text literal is an `EvalStr` at compile-time and `str(i)` is a `str`: `+` joins the two into an `EvalStr`, which is a `str` where one is expected.
 
 ### `#if` inline.
 The `#if` statement performs inline evaluation on the condition expression and inserts it's child statements if the condition evaluates to `true`:
@@ -6248,13 +6258,15 @@ fn report():
 See [Conditional compilation](#conditional-compilation) for what an `#if` can hold at the top level of a file.
 
 ### `#for` inline.
-The `#for` statement iterates at compile-time and inserts it's child statements on every iteration. The following prints the name of every field in the type `Foo`:
+The `#for` statement iterates at compile-time and inserts it's child statements on every iteration. The following function prints the name of every field in the type `Foo`:
 ```cy
-#struct_t := type.info(Foo).!struct
-#for 0..struct_t.fields.length |i|:
-    #field := struct_t.fields[i]
-    print(#{field.name})
+fn field_names():
+    #struct_t := type.info(Foo).!struct
+    #for 0..struct_t.fields.len() |i|:
+        #field := struct_t.fields[i]
+        print(#{field.name})
 ```
+The body of a `#for` at the top level of a file can hold compile-time statements only (see [`#switch` inline](#switch-inline)), so a `#for` that inserts `print` calls goes in a function.
 
 ### `#switch` inline.
 The `#switch` statement evaluates at compile-time and inserts the child statements of the matching case block:
@@ -6347,7 +6359,7 @@ The `meta` module contains metaprogramming utilities. See the [`meta` docs](api.
 `type.info` returns compile-time type info. See [`TypeInfo` docs](api.html#meta):
 ```cy
 #info := type.info(Foo).!struct
-#meta.log(info.fields.length)
+#meta.log(info.fields.len())
 ```
 
 `type.of(e)` is the type of the expression `e`. The expression is only checked, never evaluated: `type.of(if (c) make() else other())` calls neither function, and a `move` inside it is a compile error.

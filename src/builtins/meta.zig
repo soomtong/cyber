@@ -911,6 +911,9 @@ fn type_info2(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !cy.Value {
     // The cases and the info structs are declared when `TypeInfo` is resolved. A `type.info` call that is
     // evaluated before anything else used the type (at the top level of a script) comes here first.
     try sema_type.ensure_resolved_type(c, info_t, c.ast.null_node);
+    // The type itself, for the same reason: a struct read by a top-level `#info := type.info(T)` has no fields
+    // until it is resolved.
+    try sema_type.ensure_resolved_type(c, type_, node);
     if (cy.types.errSetOf(type_) != null) {
         // A value of an error set is an `error`.
         return c.heap.newChoice(info_t, "error", cy.Value.Void);

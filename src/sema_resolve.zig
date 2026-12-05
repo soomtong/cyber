@@ -510,10 +510,57 @@ pub fn pushResolveContext2(c: *cy.Chunk, ctx: ResolveContext, node: ?*ast.Node) 
     // Maximum limit to prevent recursive template expansions.
     // TODO: Another approach might involve determining if expanding template args contain a derived type from a type parameter.
     //       If it does and the template is already expanding, it would be a cycle.
-    if (c.resolve_stack.items.len > 20) {
+    if (c.resolve_stack.items.len - c.inline_eval_calls > 20) {
         return c.reportError("Maximum resolve depth reached.", node);
     }
     try c.resolve_stack.append(c.alloc, ctx);
+}
+
+/// The most nested calls of a compile-time evaluation.
+pub const MaxInlineEvalCalls: u32 = 100;
+
+/// The most of the compiler's own stack that the nested calls of a compile-time evaluation may use. Each call
+/// evaluates its body on that stack, and a body with deeply nested expressions takes much more of it than a simple
+/// one: a debug build used about 35 KiB for a call of `count(n - 1)` and over 300 KiB for a body of 20 nested
+/// parentheses. The main thread has 8 MiB and a worker 16 MiB.
+pub const MaxInlineEvalStack: usize = 4 * 1024 * 1024;
+
+/// Pushes the context of a call that a compile-time evaluation makes. It is limited by the depth of the calls and by
+/// the stack they use, not by the depth limit of template expansions, so `const x = fib(25)` recurses 25 calls deep.
+pub fn pushInlineEvalFuncContext(c: *cy.Chunk, func: *cy.Func, caller: ?*ast.Node) !void {
+    if (c.inline_eval_calls >= MaxInlineEvalCalls) {
+        return reportInlineEvalTooDeep(c, caller);
+    }
+    const frame = @frameAddress();
+    if (c.inline_eval_calls == 0) {
+        c.inline_eval_stack_base = frame;
+    } else {
+        const base = c.inline_eval_stack_base;
+        const used = if (base > frame) base - frame else frame - base;
+        if (used > MaxInlineEvalStack) {
+            return reportInlineEvalTooDeep(c, caller);
+        }
+    }
+    try c.resolve_stack.append(c.alloc, .{
+        .type = .func,
+        .has_ct_params = false,
+        .ct_params = .empty,
+        .ct_locals = .empty,
+        .chunk = c.compiler.chunks.items[func.src()],
+        .caller = caller,
+        .data = .{ .func = func },
+    });
+    c.inline_eval_calls += 1;
+}
+
+/// One message for both limits: which one a recursion meets first depends on the build and on the bodies.
+fn reportInlineEvalTooDeep(c: *cy.Chunk, caller: ?*ast.Node) anyerror {
+    return c.reportErrorFmt("Inline eval: The calls are nested too deep. The limit is {} calls, and fewer when the bodies are large.", &.{v(MaxInlineEvalCalls)}, caller);
+}
+
+pub fn popInlineEvalFuncContext(c: *cy.Chunk) void {
+    c.inline_eval_calls -= 1;
+    popResolveContext(c);
 }
 
 pub fn pushSavedResolveContext(c: *cy.Chunk, ctx: ResolveContext) !void {

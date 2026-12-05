@@ -2,7 +2,7 @@
 
 지난 연대기는 `docs/history/handoff-archive-2026-11.md`(0.4.15 ~ 0.5.1), `docs/history/handoff-archive-2026-12.md`(0.5.2 ~ 0.5.6 뒤,
 끝난 항목 원문). 릴리스별 내용은 `docs/releases/<버전>.md`, 미릴리스 변경은 `docs/releases/unreleased.md`, 결정은
-`docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-266까지).
+`docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-269까지).
 
 ## 지금 하던 일: karan Networking 범주 (2026-12-05)
 

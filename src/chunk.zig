@@ -291,6 +291,12 @@ pub const Chunk = struct {
     /// Reference the current resolve context.
     resolve_stack: std.ArrayList(sema_resolve.ResolveContext),
 
+    /// The contexts of `resolve_stack` that are calls of a compile-time evaluation (`const x = fib(20)`).
+    /// They do not count toward the depth limit of template expansions.
+    inline_eval_calls: u32 = 0,
+    /// The frame address of the outermost of those calls: the stack that the calls use is measured from it.
+    inline_eval_stack_base: usize = 0,
+
     has_pending_ct_stmts: bool,
     resolving_ct_stmts: bool,
 

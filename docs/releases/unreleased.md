@@ -129,3 +129,22 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   돌려주는 것 하나다. `io.StrReader.read`도 끝에서 오류 대신 0을 돌려준다(깨지는 변경).
 - 더해짐: `net.resolve(host, {family=.ipv4})`와 `net.Family`. 그 판의 주소가 없으면 `error.HostNotFound`.
 - 고침: URL import(`use m 'https://...'`)가 본문을 버려 빈 모듈을 읽었다(오류 없이). 이제 받은 소스를 읽는다.
+
+## 컴파일 타임 평가(발표 예제 검증에서 찾음)
+
+docs.md의 메타프로그래밍 예제를 그대로 실행해 보다 드러난 것. 테스트 `meta/type_info_struct_top_level.cy` ·
+`meta/ct_call_depth.cy` · `meta/ct_call_depth_error.cy` · `meta/type_const_template_init.cy`.
+
+- 고침(F-267): 파일 맨 위의 `#info := type.info(Point).!struct`가 컴파일러를 세그폴트로 죽였다. 그 자리에서는 struct의
+  필드가 아직 해석되지 않았다. 이제 `type.info`가 대상 타입을 먼저 해석한다.
+- 고침(F-268): 컴파일 타임 함수 호출이 템플릿 확장의 깊이 제한(20)을 같이 써서 `const F = fib(25)`가 'Maximum resolve
+  depth reached.'였다(docs.md의 `fib(30)` 예제도). 이제 호출은 따로 센다. 호출마다 컴파일러의 스택에서 본문을 평가하므로
+  깊이는 100단계까지, 그리고 맨 바깥 호출부터 스택을 4 MiB 넘게 쓰면 거기서 멈춘다. 본문이 큰 식이면 한 단계가 수백 KiB를
+  써서(디버그 빌드) 전에는 한도 안에서도 컴파일러가 세그폴트로 죽을 수 있었다. 둘 다 'Inline eval: The calls are nested too
+  deep. The limit is 100 calls, and fewer when the bodies are large.'
+- 고침(F-269): 컴파일 타임의 `'field' + str(i)`(`EvalStr`과 `str`)가 'Can not apply `+` to `EvalStr` and `str`.'였다. 이제
+  `EvalStr`로 잇는다. `str` 둘(`fn twice(s str) -> str: return s + s`의 `const T = twice('ab')`)은 'Inline eval: Unsupported
+  function: `hostFunc`'였다. 이제 `str`로 잇는다. `type X[T] const:` 템플릿의 `X[Foo]{...}` 초기화가 'Unsupported: type_const'였다(`var v X[Foo] = {...}`는
+  되었다). 이제 본문이 돌려준 타입으로 초기화한다.
+- 문서: Reflection · `#for` · Inline type creation 예제가 없어진 `fields.length`를 썼다(`fields.len()`). 파일 맨 위 `#for`의
+  본문에는 실행문을 둘 수 없어서, `print`를 끼우는 `#for` 예제를 함수 안으로 옮겼다.

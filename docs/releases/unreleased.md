@@ -85,3 +85,8 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   wasm은 지원하지 않는다.
 - 고침: `@send`를 가진 `NoCopy` 값을 `spawn`에 넘길 수 없었다(`@call`이 인자 튜플을 빌려 복사하려 해 'Cannot copy').
   이제 `spawn f(move x)`가 값을 옮기고, 원본은 보낸 뒤 소멸된다. `net.Conn` · `Listener`는 이것으로 소켓을 복제해 보낸다.
+- 고침: `spawn` 둘을 잇달아 하면, 첫 작업이 아직 대기열에 있는 동안 두 번째 작업이 새 작업자를 얻지 못했다. 쉬는 작업자를
+  두 작업이 함께 기다려, 메인 스레드가 `await` 없이 소켓을 기다리면 두 번째 작업이 영영 돌지 않았다(Windows · Linux에서
+  `whois.cy` 데모가 멈춤). 이제 대기 중인 작업 수까지 세어 작업자를 더 띄운다.
+  작업자는 CPU가 적어도 최소 2개다.
+- 고침: `spawn`에 ASCII가 아닌 문자열(`'é'`, `'\xb5'`)을 넘기면 panic('Retaining untracked heap object')했다.

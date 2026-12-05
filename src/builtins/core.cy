@@ -3712,11 +3712,14 @@ fn @init_ustr_undef(len int) -> str:
     }
 
 fn @init_ustr_undef(thread Thread, len int) -> str:
-    buf := as[^StrBuffer] @new_object_undef(thread, type.id(StrBuffer), 8 + len)
+    -- A `Ptr`, as in `@init_astr_undef`: a `^` here would retain and release the buffer on this thread, whose heap
+    -- does not have it.
+    buf := as[Ptr[StrBuffer]] @new_object_undef(thread, type.id(StrBuffer), 8 + len)
     buf.inner.length = len
+    var ptr Ptr[byte] = as *buf.inner.data
     return {
-        buf    = buf,
-        ptr    = as *buf.inner.data,
+        buf    = as buf,
+        ptr    = ptr,
         header = len,
     }
 

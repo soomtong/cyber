@@ -42,6 +42,8 @@ pub const Pool = struct {
     workers: []Worker,
     active_workers: usize,
     num_workers: usize,
+    // Tasks in `task_queue`.
+    queued_tasks: usize,
     task_queue: std.SinglyLinkedList,
     last_task_node: ?*std.SinglyLinkedList.Node,
     // Set by `deinit`. Workers that wake up exit instead of waiting again.
@@ -53,6 +55,7 @@ pub const Pool = struct {
             .alloc = vm.alloc,
             .workers = try vm.alloc.alloc(Worker, max_workers),
             .active_workers = 0,
+            .queued_tasks = 0,
             .last_task_node = null,
             .task_queue = .{},
             .num_workers = 0,
@@ -135,7 +138,10 @@ pub const Pool = struct {
     pub fn request_idle_worker(self: *Pool) !void {
         // A single-threaded target (wasm32) never spawns workers. Keeps `std.Thread.spawn` out of its analysis.
         if (comptime builtin.single_threaded) return error.Unsupported;
-        if (self.active_workers < self.num_workers) return;
+        // An idle worker takes one queued task: the task being added needs a worker of its own when the queued ones
+        // already have all the idle workers. Otherwise a second `spawn` right after a first waits until a task ends,
+        // which a task that waits on the main thread (a server) never does.
+        if (self.active_workers + self.queued_tasks < self.num_workers) return;
         if (self.num_workers == self.workers.len) return;
 
         self.workers[self.num_workers] = .{
@@ -156,7 +162,8 @@ pub const Pool = struct {
             self.mutex.lockUncancelable(stdx.io());
             defer self.mutex.unlock(stdx.io());
 
-            try self.request_idle_worker();       
+            // Without a new worker the task still runs: on an idle worker, or in an `await`.
+            self.request_idle_worker() catch {};
 
             const task = try self.alloc.create(Task);
             task.* = .{
@@ -175,6 +182,7 @@ pub const Pool = struct {
                 self.task_queue.first = &task.node;
             }
             self.last_task_node = &task.node;
+            self.queued_tasks += 1;
         }
 
         self.cond.signal(stdx.io());
@@ -186,6 +194,7 @@ pub const Pool = struct {
     // Assumes in critical section.
     fn pop_task(self: *Pool) ?*Task {
         const node = self.task_queue.popFirst() orelse return null;
+        self.queued_tasks -= 1;
         if (self.task_queue.first == null) {
             // No more tasks in queue.
             self.last_task_node = null;

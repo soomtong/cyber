@@ -884,6 +884,8 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/scope_ready_spawn.cy");
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");
+        run.case("concurrency/spawn_back_to_back.cy");
+        run.case("concurrency/spawn_send_unicode_str.cy");
         run.case("concurrency/spawn_drop.cy");
         run.case("concurrency/spawn_send_option.cy");
         run.case("types/error_set_spawn.cy");

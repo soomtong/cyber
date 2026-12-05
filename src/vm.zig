@@ -165,7 +165,9 @@ pub const VM = struct {
 
         var num_cpus: usize = 1;
         if (build_config.threads) {
-            num_cpus = try std.Thread.getCpuCount();
+            // At least 2 workers: a task that waits for a socket holds its worker, and two servers on threads
+            // (a test, an example with pretend servers) must not wait on each other on a machine with 1 or 2 CPUs.
+            num_cpus = @max(try std.Thread.getCpuCount(), 3);
         }
         self.* = .{
             .alloc = alloc,

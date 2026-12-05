@@ -296,6 +296,9 @@ pub const Chunk = struct {
     inline_eval_calls: u32 = 0,
     /// The frame address of the outermost of those calls: the stack that the calls use is measured from it.
     inline_eval_stack_base: usize = 0,
+    /// Emptied maps and lists of returned calls, reused by the next call. Each call used to allocate its own,
+    /// and a debug build records a stack trace for every allocation: `fib(25)` took a minute.
+    inline_eval_pool: std.ArrayList(sema_resolve.CtStorage) = .empty,
 
     has_pending_ct_stmts: bool,
     resolving_ct_stmts: bool,
@@ -463,6 +466,10 @@ pub const Chunk = struct {
         }) |list| {
             if (list.items.len == 0) list.clearAndFree(self.alloc);
         }
+        for (self.inline_eval_pool.items) |*storage| {
+            storage.deinit(self.alloc);
+        }
+        self.inline_eval_pool.clearAndFree(self.alloc);
     }
 
     pub fn deinit(self: *Chunk) void {
@@ -525,6 +532,10 @@ pub const Chunk = struct {
         self.ir.deinit(self.alloc);
         self.listDataStack.deinit(self.alloc);
         self.resolve_stack.deinit(self.alloc);
+        for (self.inline_eval_pool.items) |*storage| {
+            storage.deinit(self.alloc);
+        }
+        self.inline_eval_pool.deinit(self.alloc);
 
         self.fallback_modules.deinit(self.alloc);
         self.imports.deinit(self.alloc);

@@ -319,7 +319,11 @@ pub const Sym = extern struct {
             .type            => return self.cast(.type).type,
             .use_alias       => return self.cast(.use_alias).sym.getStaticType(),
             .type_alias      => return self.cast(.type_alias).sym.type,
-            .type_const      => return self.cast(.type_const).type,
+            .type_const      => {
+                // Before its body has run there is no type: `type` is undefined.
+                const type_const = self.cast(.type_const);
+                return if (type_const.resolved) type_const.type else null;
+            },
             .null,
             .field,
             .func_template,
@@ -763,6 +767,8 @@ pub const TypeConst = extern struct {
     mod: vmc.Module,
     instance: ?*cy.Instance,
     resolved: bool,
+    /// The body is being evaluated: `type` is not set yet.
+    resolving: bool,
 
     pub fn getMod(self: *TypeConst) *cy.Module {
         return @ptrCast(&self.mod);
@@ -1395,6 +1401,7 @@ pub fn createTypeConst(c: *cy.Chunk, parent: *Sym, name: []const u8, private: bo
         .type = undefined,
         .instance = null,
         .resolved = false,
+        .resolving = false,
         .mod = undefined,
     });
     sym.getMod().* = cy.Module.init();

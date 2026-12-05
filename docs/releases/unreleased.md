@@ -133,7 +133,8 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
 ## 컴파일 타임 평가(발표 예제 검증에서 찾음)
 
 docs.md의 메타프로그래밍 예제를 그대로 실행해 보다 드러난 것. 테스트 `meta/type_info_struct_top_level.cy` ·
-`meta/ct_call_depth.cy` · `meta/ct_call_depth_error.cy` · `meta/type_const_template_init.cy`.
+`meta/ct_call_depth.cy` · `meta/ct_call_depth_error.cy` · `meta/type_const_template_init.cy` ·
+`meta/type_const_self_error.cy`.
 
 - 고침(F-267): 파일 맨 위의 `#info := type.info(Point).!struct`가 컴파일러를 세그폴트로 죽였다. 그 자리에서는 struct의
   필드가 아직 해석되지 않았다. 이제 `type.info`가 대상 타입을 먼저 해석한다.
@@ -146,5 +147,12 @@ docs.md의 메타프로그래밍 예제를 그대로 실행해 보다 드러난 
   `EvalStr`로 잇는다. `str` 둘(`fn twice(s str) -> str: return s + s`의 `const T = twice('ab')`)은 'Inline eval: Unsupported
   function: `hostFunc`'였다. 이제 `str`로 잇는다. `type X[T] const:` 템플릿의 `X[Foo]{...}` 초기화가 'Unsupported: type_const'였다(`var v X[Foo] = {...}`는
   되었다). 이제 본문이 돌려준 타입으로 초기화한다.
+- 고침(F-270): `type S const:` 본문 안에서 `S`를 쓰면(`type.info(S)`, `var x S = 1`, 필드 타입 `?^S`) 아직 정해지지 않은
+  타입을 읽어 컴파일러가 'panic: incorrect alignment'로 죽었다. 타입은 본문이 돌려준 것이라 본문이 그 이름을 쓸 수 없다. 이제
+  쓴 자리에서 'The type `S` can not be used before its `const` body returns it.' 오류. 테스트
+  `meta/type_const_self_error.cy`.
+- 고침(F-271): 컴파일 타임 함수 호출이 호출마다 매개변수 표와 지역 목록을 새로 할당했다. 디버그 빌드의 할당기는 할당과 해제마다
+  스택 트레이스를 기록해서 `const F = fib(25)`가 51초 걸렸다. 이제 돌아온 호출의 저장소를 다음 호출이 재사용해 2.6초.
+  ReleaseSafe는 원래 호출 하나에 1µs 아래였고(`fib(30)` 약 1초) 그대로다.
 - 문서: Reflection · `#for` · Inline type creation 예제가 없어진 `fields.length`를 썼다(`fields.len()`). 파일 맨 위 `#for`의
   본문에는 실행문을 둘 수 없어서, `print`를 끼우는 `#for` 예제를 함수 안으로 옮겼다.

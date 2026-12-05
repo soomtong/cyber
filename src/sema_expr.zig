@@ -293,7 +293,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
         .type_const => {
             // `MyType[Foo]{...}` of a `type X[T] const:` template: the type that its body returns.
             const type_const = sym.cast(.type_const);
-            try sema_type.resolve_type_const(c, type_const);
+            try sema_type.resolve_type_const2(c, type_const, node);
             return symbol2(c, @ptrCast(type_const.type.sym()), prefer_ct_sym, opt_target, node);
         },
         .type_alias => {

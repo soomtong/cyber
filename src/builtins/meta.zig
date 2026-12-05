@@ -715,6 +715,10 @@ fn has_decl(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const name = ctx.args[1].as_eval_str();
     defer c.heap.release(ctx.args[1]);
     const parent = try cy.cte.evalSym(c, parent_n);
+    if (parent.type == .type_const) {
+        // The declarations are those of the type that the body returns: `S` in its own body is an error.
+        try cy.sema_type.resolve_type_const2(c, parent.cast(.type_const), parent_n);
+    }
     const res = try c.getResolvedSym(parent, name, ctx.node);
     var has = res != null;
     if (!has) {

@@ -366,13 +366,17 @@ pub const ResolveContext = struct {
     },
 
     pub fn deinit(self: *ResolveContext, c: *cy.Chunk) void {
+        self.destructCtParams(c);
+        self.ct_params.deinit(c.alloc);
+        self.ct_locals.deinit(c.alloc);
+    }
+
+    fn destructCtParams(self: *ResolveContext, c: *cy.Chunk) void {
         var iter = self.ct_params.iterator();
         while (iter.next()) |e| {
             const param = e.value_ptr.*;
             c.heap.destructValue2(param.getType(), param.value);
         }
-        self.ct_params.deinit(c.alloc);
-        self.ct_locals.deinit(c.alloc);
     }
 
     pub fn pushCtBlock(self: *ResolveContext) usize {
@@ -541,17 +545,30 @@ pub fn pushInlineEvalFuncContext(c: *cy.Chunk, func: *cy.Func, caller: ?*ast.Nod
             return reportInlineEvalTooDeep(c, caller);
         }
     }
-    try c.resolve_stack.append(c.alloc, .{
+    try c.resolve_stack.ensureUnusedCapacity(c.alloc, 1);
+    const storage = c.inline_eval_pool.pop() orelse CtStorage{};
+    c.resolve_stack.appendAssumeCapacity(.{
         .type = .func,
         .has_ct_params = false,
-        .ct_params = .empty,
-        .ct_locals = .empty,
+        .ct_params = storage.ct_params,
+        .ct_locals = storage.ct_locals,
         .chunk = c.compiler.chunks.items[func.src()],
         .caller = caller,
         .data = .{ .func = func },
     });
     c.inline_eval_calls += 1;
 }
+
+/// The storage of a compile-time call's parameters and locals, kept in `Chunk.inline_eval_pool` between calls.
+pub const CtStorage = struct {
+    ct_params: std.StringHashMapUnmanaged(CtParam) = .empty,
+    ct_locals: std.ArrayList([]const u8) = .empty,
+
+    pub fn deinit(self: *CtStorage, alloc: std.mem.Allocator) void {
+        self.ct_params.deinit(alloc);
+        self.ct_locals.deinit(alloc);
+    }
+};
 
 /// One message for both limits: which one a recursion meets first depends on the build and on the bodies.
 fn reportInlineEvalTooDeep(c: *cy.Chunk, caller: ?*ast.Node) anyerror {
@@ -560,7 +577,15 @@ fn reportInlineEvalTooDeep(c: *cy.Chunk, caller: ?*ast.Node) anyerror {
 
 pub fn popInlineEvalFuncContext(c: *cy.Chunk) void {
     c.inline_eval_calls -= 1;
-    popResolveContext(c);
+    const last = &c.resolve_stack.items[c.resolve_stack.items.len-1];
+    last.destructCtParams(c);
+    last.ct_params.clearRetainingCapacity();
+    last.ct_locals.clearRetainingCapacity();
+    c.inline_eval_pool.append(c.alloc, .{ .ct_params = last.ct_params, .ct_locals = last.ct_locals }) catch {
+        last.ct_params.deinit(c.alloc);
+        last.ct_locals.deinit(c.alloc);
+    };
+    c.resolve_stack.items.len -= 1;
 }
 
 pub fn pushSavedResolveContext(c: *cy.Chunk, ctx: ResolveContext) !void {

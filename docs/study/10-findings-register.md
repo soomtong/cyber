@@ -307,6 +307,8 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-267 | 파일 맨 위 `#info := type.info(Point).!struct`가 컴파일러 세그폴트 | 맨 위 `#` 문은 선언 해석 중에 돌아, struct 필드가 아직 비어 있는데 `type_info2`가 `fields()`를 읽음 | 발표 예제 검증(docs.md Reflection, 2026-12-05) | 높음(컴파일러 중단) | 2026-12-05 수정. `type.info`가 대상 타입을 `ensure_resolved_type`. 테스트 `meta/type_info_struct_top_level.cy` |
 | F-268 | `const F = fib(25)`가 'Maximum resolve depth reached.'(docs.md `fib(30)` 예제) | 컴파일 타임 호출(`cte.evalFunc`)이 템플릿 확장용 깊이 제한 20을 함께 씀 | 같은 검증 | 중간(문서 예제 실패) | 2026-12-05 수정. 호출은 따로 100단계(`MaxInlineEvalCalls`), 스택 4 MiB(`MaxInlineEvalStack`, 큰 본문이 한도 안에서 세그폴트하던 것도 막음). 테스트 `meta/ct_call_depth.cy` · `_error.cy` |
 | F-269 | 컴파일 타임 `'field' + str(i)`가 컴파일 오류, `type X[T] const:`의 `X[Foo]{...}`가 'Unsupported: type_const' | `EvalStr.+`가 `EvalStr`만 받고 `str.+`는 평가기가 못 부르는 호스트 함수, `symbol2`에 `type_const` 갈래가 없음 | 같은 검증(Inline type creation 예제) | 중간 | 2026-12-05 수정. 테스트 `meta/type_const_template_init.cy` |
+| F-270 | `type S const:` 본문의 `type.info(S)` · `var x S`가 'panic: incorrect alignment' | 해석 중인 `TypeConst.type`(undefined)을 `getStaticType` · `exprToValue`가 그대로 읽음 | F-267~269 리뷰 | 중간 | 2026-12-05 수정. 쓴 자리의 컴파일 오류, 테스트 `meta/type_const_self_error.cy` |
+| F-271 | 디버그 빌드에서 `const F = fib(25)`가 51초 | 컴파일 타임 호출마다 `ct_params` · `ct_locals`를 할당, 디버그 할당기의 스택 트레이스 기록이 97% | F-268 검증 | 낮음 | 2026-12-05 수정. `Chunk.inline_eval_pool` 재사용, 2.6초 |
 
 ## 우선순위 한 장 요약
 

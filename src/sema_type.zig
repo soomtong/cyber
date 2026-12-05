@@ -15,9 +15,20 @@ const bt = cy.types.BuiltinTypes;
 const log = cy.log.scoped(.sema_type);
 
 pub fn resolve_type_const(c: *cy.Chunk, sym: *cy.sym.TypeConst) !void {
+    return resolve_type_const2(c, sym, @ptrCast(sym.decl));
+}
+
+/// `node` is where the type is used, for the error when it is used in its own body.
+pub fn resolve_type_const2(c: *cy.Chunk, sym: *cy.sym.TypeConst, node: *ast.Node) !void {
     if (sym.resolved) {
         return;
     }
+    if (sym.resolving) {
+        // The type is what the body returns, so the body can not refer to it.
+        return c.reportErrorFmt("The type `{}` can not be used before its `const` body returns it.", &.{v(sym.head.name())}, node);
+    }
+    sym.resolving = true;
+    defer sym.resolving = false;
     try sema_resolve.pushSymResolveContext(c, @ptrCast(sym), @ptrCast(sym.decl));
     defer sema_resolve.popResolveContext(c);
 
@@ -741,7 +752,7 @@ pub fn resolve_all_types_after(c: *cy.Chunk, start: usize, node: *ast.Node) !voi
                 try resolve_type_alias(c, @ptrCast(sym));
             },
             .type_const => {
-                try resolve_type_const(c, sym.cast(.type_const));
+                try resolve_type_const2(c, sym.cast(.type_const), node);
             },
             else => {},
         }
@@ -758,7 +769,7 @@ pub fn resolve_type_sym(c: *cy.Chunk, sym: *cy.Sym, node: *ast.Node) anyerror!vo
             try resolve_type_alias(c, @ptrCast(sym));
         },
         .type_const => {
-            try resolve_type_const(c, sym.cast(.type_const));
+            try resolve_type_const2(c, sym.cast(.type_const), node);
         },
         else => {
             return error.Unsupported;

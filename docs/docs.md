@@ -6246,6 +6246,8 @@ print(v.myfield1)    --> x
 ```
 A text literal is an `EvalStr` at compile-time and `str(i)` is a `str`: `+` joins the two into an `EvalStr`, which is a `str` where one is expected.
 
+The type is what the body returns, so the body can not name the type it creates: `type.info(S)` or a field of type `?^S` inside `type S const:` is the compile error 'The type `S` can not be used before its `const` body returns it.' A struct that refers to itself is declared with `type S:`.
+
 ### `#if` inline.
 The `#if` statement performs inline evaluation on the condition expression and inserts it's child statements if the condition evaluates to `true`:
 ```cy

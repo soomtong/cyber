@@ -1069,6 +1069,15 @@ pub fn exprToValue(c: *cy.Chunk, expr: Expr, node: *ast.Node) !TypeValue {
                         .value = Value.initInt(@intCast(enum_case.val)),
                     };
                 },
+                .type_const => {
+                    // `type.info(S)` in a `type X const:` body: the const is resolved when it is first used.
+                    const type_const = sym.cast(.type_const);
+                    try sema_type.resolve_type_const2(c, type_const, node);
+                    return TypeValue{
+                        .type = c.sema.type_t,
+                        .value = Value.initPtr(type_const.type),
+                    };
+                },
                 else => {
                     if (sym.getStaticType()) |type_| {
                         return TypeValue{
@@ -1114,6 +1123,9 @@ pub fn deriveCtExprType2(c: *cy.Chunk, expr: Expr) !*cy.Type {
     switch (expr.kind) {
         .sym => {
             const sym = expr.data.sym;
+            if (sym.type == .type_const) {
+                try sema_type.resolve_type_const(c, sym.cast(.type_const));
+            }
             if (sym.getStaticType()) |type_| {
                 return type_;
             }
@@ -1153,6 +1165,10 @@ pub fn deriveCtExprType2(c: *cy.Chunk, expr: Expr) !*cy.Type {
 
 fn deriveCtExprType(c: *cy.Chunk, expr: Expr, node: *ast.Node) !*cy.Type {
     if (try builtinTypeOverFunc(c, expr, node)) |type_| return type_;
+    if (expr.kind == .sym and expr.data.sym.type == .type_const) {
+        // Resolved here for the error position when it names itself in its own body.
+        try sema_type.resolve_type_const2(c, expr.data.sym.cast(.type_const), node);
+    }
     return deriveCtExprType2(c, expr) catch |err| {
         if (err == error.TemplateSym) {
             return c.reportErrorFmt("Expected a type symbol. `{}` is a type template and must be expanded to a type first.", &.{

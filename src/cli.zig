@@ -193,7 +193,8 @@ fn print(_: ?*C.Thread, str: C.Bytes) callconv(.c) void {
 /// The reader of stdout went away (`cyber app.cy | head -1`). The program ends as it would by `SIGPIPE`, which
 /// `std.Io.Threaded.init` (the `http` module) turns into an error: quietly, with status 141 for the shell.
 fn stdoutClosed() noreturn {
-    if (builtin.os.tag != .windows) {
+    // wasi has no signals.
+    if (builtin.os.tag != .windows and builtin.os.tag != .wasi) {
         const act: std.posix.Sigaction = .{
             .handler = .{ .handler = std.posix.SIG.DFL },
             .mask = std.posix.sigemptyset(),

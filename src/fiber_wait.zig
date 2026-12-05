@@ -115,7 +115,7 @@ pub fn fireTimers(t: *cy.Thread) void {
         _ = t.timer_ids.remove(timer.target);
         switch (timer.kind) {
             .future => completeTimer(t, @ptrCast(@alignCast(timer.target))),
-            .scope => deadlineDue(t, @ptrCast(@alignCast(timer.target))),
+            .scope => deadlineDue(@ptrCast(@alignCast(timer.target))),
         }
     }
 }
@@ -134,14 +134,23 @@ fn completeTimer(t: *cy.Thread, future: *FutureValue) void {
 }
 
 /// The deadline of a scope is due. The fiber that waits in its `@scope_wait` goes on, and `Scope.run` cancels the
-/// fibers that are not done.
-fn deadlineDue(t: *cy.Thread, q: *ScopeQueue) void {
+/// fibers that are not done. A waiter of a scope goes to its ready queue. Another one keeps `waiting_in`, so
+/// that the loop that resumes it sees it can go on (`deadlineWakes`); its `@scope_wait` lets go when it resumes.
+fn deadlineDue(q: *ScopeQueue) void {
     q.deadline_due = true;
-    t.deadline_fired = true;
     const waiter = q.waiter orelse return;
-    q.waiter = null;
-    waiter.waiting_in = null;
+    if (ScopeQueue.of(waiter) != null) {
+        q.waiter = null;
+        waiter.waiting_in = null;
+    }
     wakeFiber(waiter);
+}
+
+/// Whether a fiber waits in `@scope_wait` of a scope whose deadline is due: it can go on.
+pub fn deadlineWakes(fiber: *const Fiber) bool {
+    const ptr = fiber.waiting_in orelse return false;
+    const q: *const ScopeQueue = @ptrCast(@alignCast(ptr));
+    return q.deadline_due;
 }
 
 /// `Scope.timeout` (`mode` 1) and `Scope.cancel_after` (2): the fibers that are not done after `ns` nanoseconds are
@@ -431,7 +440,8 @@ pub fn park(t: *cy.Thread, q: *ScopeQueue, fiber: *Fiber) void {
     }
     if (fiber.await_fibers) {
         if (fiber.waiting_in != null) {
-            // In `@scope_wait` of a scope of its own, which had nothing to run.
+            // In `@scope_wait` of a scope of its own, which had nothing to run. Its deadline can be due already.
+            if (deadlineWakes(fiber)) return q.push(fiber);
             fiber.parked = true;
             return;
         }
@@ -455,7 +465,7 @@ fn anyDone(fiber: *const Fiber) bool {
 fn ownedReady(root: *Fiber) bool {
     var it = root;
     while (cy.thread.nextOwnedFiber(root, it)) |fiber| : (it = fiber) {
-        if (fiber.state == vmc.FIBER_SUSPENDED and anyDone(fiber)) return true;
+        if (fiber.state == vmc.FIBER_SUSPENDED and (anyDone(fiber) or deadlineWakes(fiber))) return true;
     }
     return false;
 }

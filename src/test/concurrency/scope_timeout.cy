@@ -155,4 +155,26 @@ while f.resume() != .done:
         break
 t.eq(joined(log), 'loop error.TimedOut ')
 
+-- The same with a loop that resumes only a fiber that is not `waiting`: the deadline ends the wait.
+log = ^ArrayStore[str]{}
+g := fiber in_loop(log, r.future())
+rounds := 0
+while g.status() != .done:
+    rounds += 1
+    if !g.waiting():
+        _ = g.resume()
+        continue
+    if !Fiber.wait_ready() or rounds > 20:
+        break
+t.eq(joined(log), 'loop error.TimedOut ')
+
+-- After the deadline of a scope no fiber waits.
+try:
+    scope |s|:
+        s.timeout(time.millis(5))
+        s.start(never, {r.future(), log})
+else:
+    pass
+t.eq(Fiber.wait_ready(), false)
+
 --cytest: pass

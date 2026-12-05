@@ -2481,14 +2481,13 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
                 num_awaiting += fiberFutures(fiber).len;
             }
         } else {
-            if (t.deadline_fired) {
-                // A fiber that waits in a scope whose deadline is due goes on (`fiber_wait.deadlineDue`).
-                t.deadline_fired = false;
-                ret.* = 1;
-                return C.RetOk;
-            }
             while (opt_fiber) |fiber| : (opt_fiber = fiber.list_next) {
                 if (fiber.state != vmc.FIBER_SUSPENDED) continue;
+                if (cy.fiber_wait.deadlineWakes(fiber)) {
+                    // It waits in a scope whose deadline is due (`fiber_wait.deadlineDue`).
+                    ret.* = 1;
+                    return C.RetOk;
+                }
                 for (fiberFutures(fiber)) |future| {
                     num_awaiting += 1;
                     if (cy.vm.futureDone(future)) {
@@ -2545,9 +2544,6 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
     }
 }
 
-/// The futures that the host is asked to complete when the eval is suspended (`CL_AWAIT`,
-/// `cl_vm_pending_futures`): those of `pending` that are not timers, which the thread completes itself. The host
-/// resumes the eval by the next timer at the latest (`cl_vm_next_timer`). `pending` can be `await_buf` itself.
 /// The list that a wait collects the futures of the fibers in. The main thread's is the one that the host reads
 /// (`cl_vm_pending_futures`). A spawned thread has its own: the threads wait at the same time.
 fn awaitBuf(t: *cy.Thread) struct { list: *std.ArrayListUnmanaged(*cy.heap.FutureValue), alloc: std.mem.Allocator } {
@@ -2555,6 +2551,9 @@ fn awaitBuf(t: *cy.Thread) struct { list: *std.ArrayListUnmanaged(*cy.heap.Futur
     return .{ .list = &t.await_scratch, .alloc = t.alloc };
 }
 
+/// The futures that the host is asked to complete when the eval is suspended (`CL_AWAIT`,
+/// `cl_vm_pending_futures`): those of `pending` that are not timers, which the thread completes itself. The host
+/// resumes the eval by the next timer at the latest (`cl_vm_next_timer`). `pending` can be `await_buf` itself.
 fn setHostPending(t: *cy.Thread, pending: []const *cy.heap.FutureValue) !void {
     const compiler = t.c.vm.compiler;
     var n: usize = 0;
@@ -2609,7 +2608,7 @@ fn fiber_waiting(t: *cy.Thread) callconv(.c) C.Ret {
         if (fiber.await_len > 0) {
             ret.* = !fiberFutureReady(fiber);
         } else if (fiber.await_fibers) {
-            ret.* = !ownedFiberFutureReady(fiber);
+            ret.* = !(cy.fiber_wait.deadlineWakes(fiber) or ownedFiberFutureReady(fiber));
         }
     }
     return C.RetOk;
@@ -2620,7 +2619,8 @@ fn fiber_waiting(t: *cy.Thread) callconv(.c) C.Ret {
 fn ownedFiberFutureReady(root: *vmc.Fiber) bool {
     var it = root;
     while (cy.thread.nextOwnedFiber(root, it)) |fiber| : (it = fiber) {
-        if (fiber.state == vmc.FIBER_SUSPENDED and fiberFutureReady(fiber)) return true;
+        if (fiber.state != vmc.FIBER_SUSPENDED) continue;
+        if (fiberFutureReady(fiber) or cy.fiber_wait.deadlineWakes(fiber)) return true;
     }
     return false;
 }
@@ -2725,8 +2725,13 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
     ret.* = true;
     if (t.c.cur_fiber) |fiber| {
         if (fiber.await_yielded) {
-            // Resumed after the wait.
+            // Resumed after the wait. A waiter that is not a fiber of a scope still holds the queue when its
+            // deadline woke it (`fiber_wait.deadlineDue`).
             fiber.await_yielded = false;
+            if (fiber.waiting_in != null) {
+                q.waiter = null;
+                fiber.waiting_in = null;
+            }
             return C.RetOk;
         }
     }

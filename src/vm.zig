@@ -1231,13 +1231,13 @@ fn z_ret_generator(t: *cy.Thread, type_id: cy.TypeId, ret_size: u16, fp: [*]Valu
     return vmc.RES_SUCCESS;
 }
 
-/// Whether the eval can leave the VM at an await of a future that only the host can complete.
-/// Sets the panic otherwise.
 /// Whether a wait of `t` can leave the VM with `CL_AWAIT`, without the panic of `canSuspendEval`.
 pub fn evalCanLeave(t: *const cy.Thread) bool {
     return t == t.c.vm.main_thread and t.c.host_depth == 0;
 }
 
+/// Whether the eval can leave the VM at an await of a future that only the host can complete.
+/// Sets the panic otherwise.
 pub fn canSuspendEval(t: *cy.Thread) bool {
     if (t != t.c.vm.main_thread) {
         _ = t.ret_panic("Cannot wait in a spawned thread for a future that the host or another context completes.");

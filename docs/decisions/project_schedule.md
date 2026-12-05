@@ -302,5 +302,11 @@ Kotlin의 `CancellationException`을 재시도하는 흔한 실수가 구조적�
   `Thread.await_scratch`에 모은다(`core.awaitBuf`). 루트 `Future.wait_any`의 timer는 fiber가 기다리는 것이 아니어서
   `nextWakeNs`에 잡히지 않으므로 `setHostPending`이 `Compiler.await_timer`로 남기고, spawn한 스레드에서는
   `sleepsForTimers`가 목록 안의 timer를 본다.
+- 세 번째 리뷰(`b271a988`): 스레드 단위 `deadline_fired` 플래그는 `waiting()`으로 거르는 루프(문서의 이디엄)를 깨우지 못했고
+  낡은 채 남아 `Fiber.wait_ready()`가 한 번 헛되이 `true`였다. 플래그를 없애고 fiber 단위로 본다: scope가 아닌 waiter는
+  시한이 와도 `waiting_in`을 쥐고(`deadlineDue`), `fiber_wait.deadlineWakes`를 `Fiber.waiting` · 루트 `@fibers_wait` ·
+  `ownedReady` · `park`가 본다. waiter가 다시 돌면 `@scope_wait`이 큐를 놓는다.
+- 남긴 것: 아무도 돌리지 않는 fiber의 `time.sleep`이나 join하지 않은 `Scope`의 시한도 `nextWakeNs`에 잡혀, 그런 eval은 그
+  시각까지 기다린 뒤 abandon된다(변수에만 쥔 timer보다 드물다).
 - 남긴 것: `D` 확인은 이름(`Duration`)만 본다. `join` 뒤에도 아직 오지 않은 시한은 다음 `join`까지 남는다(문서에 적음). CLI의
   `resumeAtTimers`는 한 번에 잔다(CLI에 SIGINT 처리가 없어 지금은 차이가 없다).

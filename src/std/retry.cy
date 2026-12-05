@@ -22,7 +22,8 @@ use time
 --|     check_sites()!
 --| ```
 --| The result keeps the error set of the function: `retry.run(policy, |_| http.get(url))` is an
---| `http.Error!http.Response`. The waits use `time.sleep`, so they block the thread that calls them.
+--| `http.Error!http.Response`. The waits use `time.sleep`: inside a fiber they suspend only that fiber, so the
+--| retries of several fibers of a `scope` wait together, and a fiber that is cancelled while it waits ends there.
 
 --| How long to wait before each retry, and when to stop. Make one with `spaced`, `exponential` or `fixed`.
 --| Without `times` or `up_to`, it does not stop.

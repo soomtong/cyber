@@ -5479,6 +5479,7 @@ fn some_nested_func():
   * [`fiber` blocks.](#fiber-blocks)
   * [Fiber entry rules.](#fiber-entry-rules)
   * [`await` in a fiber.](#await-in-a-fiber)
+  * [Sleeping in a fiber.](#sleeping-in-a-fiber)
   * [Waiting for fibers.](#waiting-for-fibers)
   * [Fiber panics.](#fiber-panics)
 </td><td valign="top">
@@ -5838,6 +5839,22 @@ print(out.*)          --> 7
 ```
 
 In the root context, outside of any fiber, `await` waits as before.
+
+### Sleeping in a fiber.
+`time.sleep(d)` inside a fiber suspends only the fiber: the other fibers of the thread run, and the fiber goes on after `d`. A fiber that is [cancelled](#cancellation) while it sleeps ends there. Outside a fiber `time.sleep` pauses the thread:
+```cy
+fn nap(ms int, log ^ArrayStore[str]) -> !void:
+    time.sleep(time.millis(ms))
+    log << '%{ms}'
+
+log := ^ArrayStore[str]{}
+scope |s|:
+    s.start(nap, {30, log})
+    s.start(nap, {10, log})
+    s.start(nap, {20, log})
+-- The block took about 30 ms. The log is 10, 20, 30.
+```
+`time.after(d)` returns a `Future[void]` that the thread completes after `d`: `time.sleep` in a fiber is `time.after(d).await()`. A timer future works where any future does: `Future.wait_any` of timers returns the first that is due, and in the root context its `await` sleeps until then. A timer that is dropped before it is due is forgotten. When every fiber of the thread waits for a timer, the wait sleeps until the next one instead of asking the host (see [suspending an eval](#suspending-an-eval) for a wait on both).
 
 ### Waiting for fibers.
 A loop that resumes fibers calls `Fiber.wait_ready()` when every fiber waits. It blocks the root context until a future that a suspended fiber awaits is done and returns `true`. It returns `false` at once when no fiber awaits a future:
@@ -7611,7 +7628,7 @@ print((time.hours(1) + time.millis(2500)).format())       --> 1h2.5s
 print(time.nanos(133842125).round(time.millis(1)).format())   --> 134ms
 ```
 
-`time.parse_duration(s)` reads that text back. It takes numbers with the units `h`, `m`, `s`, `ms`, `us` (or `µs`) and `ns`, each with an optional fraction, and an optional sign in front. `0` needs no unit. It returns `error.Syntax` for another shape and `error.Range` past the range of `Duration`, and `time.parse_duration(s, &&diag)` tells where and why. `time.sleep(d)` pauses the thread for `d` by the monotonic clock, and the host can stop the VM while it sleeps:
+`time.parse_duration(s)` reads that text back. It takes numbers with the units `h`, `m`, `s`, `ms`, `us` (or `µs`) and `ns`, each with an optional fraction, and an optional sign in front. `0` needs no unit. It returns `error.Syntax` for another shape and `error.Range` past the range of `Duration`, and `time.parse_duration(s, &&diag)` tells where and why. `time.sleep(d)` pauses for `d` by the monotonic clock, and the host can stop the VM while it sleeps. Inside a [fiber](#sleeping-in-a-fiber) only the fiber pauses:
 ```cy
 d := time.parse_duration('1h30m')!
 print(d == time.minutes(90))                    --> true
@@ -7880,7 +7897,12 @@ while:
         continue
     return res
 ```
-The waits are `time.sleep`, so they block the thread that calls them. Inside a [fiber](#fibers) the other fibers of the thread wait too, and a fiber that is cancelled while it waits ends only after the wait. Several retries that run at the same time each need a thread: `spawn` them.
+The waits are `time.sleep`. Inside a [fiber](#sleeping-in-a-fiber) they suspend only the fiber, so the retries of several fibers run at the same time on one thread, and a fiber that is cancelled while it waits ends there. Outside a fiber they block the thread.
+```cy
+scope |s|:
+    for urls |url|:
+        s.start(check, {url})          -- `check` calls `retry.run(...)`: all of them wait together.
+```
 
 ## Importing.
 The `use` statement can import modules. Builtin and std modules such as `math` can be imported without any configuration:
@@ -8712,6 +8734,7 @@ fn write(path str, text str) -> !void:
 * While an eval is suspended, `cl_vm_eval*`, `cl_vm_validate` and `cl_vm_compile*` return `CL_ERROR_SUSPENDED`. `cl_vm_reset` and `cl_vm_deinit` abandon the suspended eval first.
 * `cl_vm_abandon` drops the suspended eval with the outcome of an interrupt: the main locals are gone, the declarations stay. The panic summary names the abandoned `await`.
 * A script can start several requests before it waits. `cl_vm_pending_futures` returns the futures the suspended eval waits for: one for `await`, the whole list for `Future.wait_any`. The host completes any of them, in any order and more than one if it likes, before the resume.
+* Timers (`time.after`, `time.sleep` in a fiber) are completed by the VM, and they are not among the pending futures. An eval whose fibers wait only for timers sleeps in the VM instead of returning `CL_AWAIT`. When it waits for the host's futures and for timers, `cl_vm_next_timer` returns the nanoseconds until the next timer, and the host resumes the eval by then at the latest, also when it completed none of its futures: `CL_AWAIT` again means it still waits.
 * The tag given to `cl_future_new` is the host's number for the request, read back with `cl_future_tag`. Futures that the host did not create have the tag 0. Find the request of a pending future by its tag and not by its pointer: a future that the script never awaits, or that is still pending when the eval ends, is freed like any other object, and its address can be given to the next future.
 * The host does not have to keep future pointers. A host that completes a future the eval is not waiting for at that moment keeps its pointer and retains it with `cl_thread_retain`. It releases it after it completed the future or when the eval ends with `CL_SUCCESS`. After a panic, an interrupt or `cl_vm_abandon` the heap of the eval is already freed with the futures in it: the host forgets its pointers without releasing them.
 * All of these functions are called from the thread that runs the evals of the VM. A future is not completed from another thread.

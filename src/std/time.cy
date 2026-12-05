@@ -191,6 +191,12 @@ type IsoWeek:
 #[bind]
 -fn sleep_ns_(ns int)
 
+#[bind]
+-fn timer_add_(fut &FutureValue[void], ns int)
+
+#[bind]
+-fn in_fiber_() -> bool
+
 -fn floor_div(a int, b int) -> int:
     q := a / b
     if a % b != 0 and (a < 0) != (b < 0):
@@ -543,9 +549,16 @@ fn monotonic() -> Duration:
     ns := mono_ns_()
     return {sec=floor_div(ns, NsPerSec), nsec=floor_mod(ns, NsPerSec)}
 
---| Pauses the current thread for `d`, measured by the monotonic clock. A negative or zero `d` returns at once.
+--| Pauses for `d`, measured by the monotonic clock. A negative or zero `d` returns at once.
+--| Inside a [fiber](#fibers) only the fiber pauses: it awaits `after(d)`, the other fibers of the thread run, and a
+--| fiber that is cancelled while it sleeps ends there. Elsewhere the thread pauses.
 --| The host can stop the VM while it waits (`cl_vm_interrupt`).
 fn sleep(d Duration):
+    if d.sec < 0 or (d.sec == 0 and d.nsec == 0):
+        return
+    if in_fiber_():
+        after(d).await()
+        return
     end := monotonic() + d
     while:
         left := end - monotonic()
@@ -556,6 +569,23 @@ fn sleep(d Duration):
             sleep_ns_(SleepSliceNs)
         else:
             sleep_ns_(left.nsec)
+
+--| Returns a future that is completed after `d`, measured by the monotonic clock. A negative or zero `d` is due at
+--| once. Awaiting it in a fiber suspends only the fiber, and elsewhere the thread sleeps until then.
+--| The future does not need to be awaited: one that is dropped before its time is forgotten.
+fn after(d Duration) -> Future[void]:
+    fut := Future(void)
+    timer_add_(as[&FutureValue[void]] fut.inner, sat_ns(d))
+    return fut
+
+-- `d` in nanoseconds, the largest `int` for a longer one.
+-fn sat_ns(d Duration) -> int:
+    if d.sec >= MaxNsSec:
+        return MaxNs
+    return d.sec * NsPerSec + d.nsec
+
+-const MaxNsSec = 9223372035
+-const MaxNs = 9223372035000000000
 
 -- The longest sleep between two looks at the interrupt request: 100 ms, the poll of `os.input`.
 -const SleepSliceNs = 100000000

@@ -213,3 +213,25 @@ Kotlin의 `CancellationException`을 재시도하는 흔한 실수가 구조적�
 5. 끝나지 않는 `repeat` fiber가 있으면 `scope`가 끝나지 않는다. 2층에서 Trio `move_on_after`에 해당하는 조용한 끝냄을 함께 둔다.
 6. (남김) 지터가 스레드 생성기를 소비해 `random.seed`로 재현하던 사용자 난수 순서가 재시도 횟수에 따라 달라진다. 필요가 보이면
    `Policy`에 생성기를 둔다.
+
+## 1층 구현: 런타임 timer (2026-12-05)
+
+제안대로 하되 자료 구조와 호스트 경로를 정했다.
+
+- 스레드마다 `Thread.timers`(시각 · 번호 · future의 이진 힙, `std.PriorityQueue`)와 `Thread.timer_ids`(future → 번호). timer는
+  future를 retain하지 않는다. 완료되지 않은 future가 해제되면 `FutureValue.@deinit`이 `@timer_forget`을 불러 `timer_ids`에서만
+  빼고, 힙의 항목은 맨 앞에 올 때 버린다(같은 주소의 새 future와는 번호로 가른다). 버린 항목이 산 것의 두 배를 넘으면 힙을
+  줄인다. 처음 구현(정렬된 배열 + 선형 `isTimer`)은 마감이 흩어진 fiber 5000개에서 CPU를 0.46 s 썼다. 지금은 0.17 s.
+- 완료: `fiber_wait.fireTimers`가 만료된 timer의 `data ?void`를 `some`으로, `completed`를 켜고 `wakeFuture`한다. 대기 루프
+  네 곳(`vm.zAwait`의 루트 경로, `await_any`, `fibers_wait`, `scope_wait`)과 `scope_pop`이 먼저 부른다.
+- 잠: 기다릴 future 중 spawn 스레드 것이 아닌 것이 모두 timer면(`onlyTimers`) 다음 timer까지, 길어야 100 ms 잔다
+  (`waitTimer`, 작업자 진행이 깨움, `enterBlocking`). spawn 스레드를 기다리는 루프의 10 ms 대기도 다음 timer까지로 줄인다
+  (`Pool.waitProgressFor`). 호스트 future가 섞이면 `CL_AWAIT`로 나가되 timer는 호스트 목록에서 뺀다(`setHostPending`), 호스트는
+  `cl_vm_next_timer`로 재개 시각을 안다.
+- `time.sleep`: fiber 안(그리고 그 fiber가 부른 호스트 함수 안이 아님, `in_fiber_`)이면 `after(d).await()`, 아니면 전처럼
+  100 ms 조각의 블로킹 sleep.
+- panic 스윕(`freeAllQueues`)과 스레드 정리가 timer를 비운다. future가 `@deinit` 없이 함께 사라지기 때문이다.
+- `Future.wait_any`는 한 타입의 future만 받아서 `time.after`로 다른 타입의 future 대기에 시한을 걸 수 없다. 그 일은 2층이 한다.
+- 측정(ReleaseFast): fiber 5개 × 100 ms `time.sleep`이 101 ms(전 520 ms), 2000개 × 50 ms가 55 ms, 2만 개가 81 ms.
+- 시험: `concurrency/fiber_sleep.cy`(순서로 확인: 깨는 순서, 취소, 중첩 scope, spawn 스레드 안의 fiber, 루트 `after`,
+  `wait_any`), `modules/retry.cy`의 두 fiber 재시도 순서.

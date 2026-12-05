@@ -184,6 +184,27 @@ tok := retry.run(retry.spaced(time.millis(1)), |_|):
     return Token{id=7}
 t.eq(tok!.id, 7)
 
+-- Inside the fibers of a scope the waits suspend only the fiber: two retries run at the same time. `a` tries at
+-- 0, 30 and 60 ms, and `b` at 0, 10 and 20 ms.
+fn try_once(name str, n ^int, log ^ArrayStore[str]) -> Fail!int:
+    log << '%{name}%{n.*}'
+    n.* += 1
+    return error.Flaky
+
+fn tries_of(name str, wait_ms int, log ^ArrayStore[str]) -> !void:
+    n := ^0
+    res := retry.run(retry.spaced(time.millis(wait_ms)).times(2), |_| try_once(name, n, log))
+    t.eq(res !else -1, -1)
+
+seq := ^ArrayStore[str]{}
+scope |s|:
+    s.start(tries_of, {'a', 30, seq})
+    s.start(tries_of, {'b', 10, seq})
+order := ''
+for 0..seq.len() |i|:
+    order += seq[i] + ' '
+t.eq(order, 'a0 b0 b1 b2 a1 a2 ')
+
 -- `jitter(f)` waits `1 - f` to `1 + f` of the wait, and `cap` is before jitter.
 b6 := retry.exponential(time.millis(100)).cap(time.millis(100)).jitter(0.2).start()
 for 0..20:

@@ -26,6 +26,8 @@ const funcs = [_]struct { []const u8, C.BindFunc }{
     .{ "real_ns_", zErrFunc(realNs) },
     .{ "mono_ns_", zErrFunc(monoNs) },
     .{ "sleep_ns_", zErrFunc(sleepNs) },
+    .{ "timer_add_", zErrFunc(timerAdd) },
+    .{ "in_fiber_", zErrFunc(inFiber) },
     .{ "tz_read_", zErrFunc(tzRead) },
     .{ "tz_local_", zErrFunc(tzLocal) },
     .{ "tz_local_data_", zErrFunc(tzLocalData) },
@@ -59,6 +61,23 @@ fn sleepNs(t: *cy.Thread) anyerror!C.Ret {
         defer cy.worker.exitBlocking();
         std.Io.sleep(stdx.io(), .fromNanoseconds(ns), .awake) catch {};
     }
+    return C.RetOk;
+}
+
+/// `fn timer_add_(fut &FutureValue[void], ns int)`: completes the future after `ns` nanoseconds (`time.after`).
+fn timerAdd(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const future = t.param(*cy.heap.FutureValue);
+    const ns = t.param(i64);
+    try cy.fiber_wait.addTimer(t, future, ns);
+    return C.RetOk;
+}
+
+/// `fn in_fiber_() -> bool`: whether an `await` here suspends a fiber instead of the thread. Not inside a host call
+/// that a fiber made, whose C frame can not be suspended.
+fn inFiber(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(bool);
+    ret.* = if (t.c.cur_fiber) |fiber| fiber.host_depth == t.c.host_depth else false;
     return C.RetOk;
 }
 

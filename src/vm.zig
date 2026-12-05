@@ -1312,7 +1312,15 @@ fn zAwait(t: *cy.Thread, fut_value_bits: u64) callconv(.c) vmc.ResultCode {
             pool.waitProgress(epoch);
         }
     } else {
-        if (!future.completed) {
+        while (!future.completed) {
+            if (cy.fiber_wait.isTimer(t, future)) {
+                // `time.after(d).await()`: the thread sleeps until the timer fires.
+                if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
+                    return vmc.RES_INTERRUPT;
+                }
+                cy.fiber_wait.waitTimer(t, t.c.vm.worker_pool.progressEpoch());
+                continue;
+            }
             // Nothing in this thread can complete the future while it waits. Only the host can, so the eval
             // leaves the VM with `CL_AWAIT` and `cl_vm_resume` runs this `AWAIT` inst again.
             if (!canSuspendEval(t)) return vmc.RES_PANIC;

@@ -9,13 +9,154 @@
 //!
 //! So `Scope.run` resumes the fibers that can go on instead of asking every fiber of the scope in each round
 //! (`docs/decisions/project_coroutines.md` "Scope 준비 큐").
+//!
+//! Timers (`time.after`, `time.sleep` in a fiber) are futures that the thread completes itself at a time of the
+//! monotonic clock. Each wait loop fires the timers that are due first (`fireTimers`), and a wait that has only
+//! timers left sleeps until the next one instead of handing the eval to the host (`waitTimer`)
+//! (`docs/decisions/project_schedule.md` 1층).
 
 const std = @import("std");
 const builtin = @import("builtin");
 const cy = @import("cyber.zig");
 const vmc = @import("vmc");
+const stdx = @import("stdx");
 const FutureValue = cy.heap.FutureValue;
 const Fiber = vmc.Fiber;
+
+/// A timer of `time.after`: its future is completed at `at`, nanoseconds of the monotonic clock.
+pub const Timer = struct {
+    at: i64,
+    /// Orders the timers of the same time, and tells an entry of a future that was freed from one of a later
+    /// future at the same address (`Thread.timer_ids`).
+    id: u64,
+    /// Not retained: a future that is freed takes its timer out (`forgetTimer`).
+    future: *FutureValue,
+
+    fn order(_: void, a: Timer, b: Timer) std.math.Order {
+        if (a.at != b.at) return std.math.order(a.at, b.at);
+        return std.math.order(a.id, b.id);
+    }
+};
+
+pub const TimerQueue = std.PriorityQueue(Timer, void, Timer.order);
+
+/// The longest sleep between two looks at the interrupt request, like `time.sleep`.
+const max_timer_sleep_ns: i64 = 100 * std.time.ns_per_ms;
+
+pub fn nowNs() i64 {
+    return @intCast(std.Io.Timestamp.now(stdx.io(), .awake).toNanoseconds());
+}
+
+/// Adds a timer that completes `future` after `ns` nanoseconds.
+pub fn addTimer(t: *cy.Thread, future: *FutureValue, ns: i64) !void {
+    const id = t.next_timer_id;
+    try t.timer_ids.put(t.alloc, future, id);
+    errdefer _ = t.timer_ids.remove(future);
+    try t.timers.push(t.alloc, .{ .at = nowNs() +| @max(ns, 0), .id = id, .future = future });
+    t.next_timer_id += 1;
+}
+
+/// Takes out the timer of a future that is freed before it fired. Its entry in `Thread.timers` is skipped when
+/// it comes up, and the entries are compacted when most of them are such.
+pub fn forgetTimer(t: *cy.Thread, future: *FutureValue) void {
+    if (!t.timer_ids.remove(future)) return;
+    const live = t.timer_ids.count();
+    if (t.timers.count() > 64 and t.timers.count() > 2 * live) {
+        var i: usize = 0;
+        while (i < t.timers.count()) {
+            const timer = t.timers.items[i];
+            if (liveTimer(t, timer)) {
+                i += 1;
+            } else {
+                _ = t.timers.popIndex(i);
+            }
+        }
+    }
+}
+
+fn liveTimer(t: *const cy.Thread, timer: Timer) bool {
+    return (t.timer_ids.get(timer.future) orelse return false) == timer.id;
+}
+
+pub fn isTimer(t: *const cy.Thread, future: *const FutureValue) bool {
+    return t.timer_ids.contains(@constCast(future));
+}
+
+/// The next live timer, after dropping the entries of freed futures before it.
+fn peekTimer(t: *cy.Thread) ?Timer {
+    while (t.timers.peek()) |timer| {
+        if (liveTimer(t, timer)) return timer;
+        _ = t.timers.pop();
+    }
+    return null;
+}
+
+/// Completes the futures of the timers that are due and wakes the fibers that await them.
+pub fn fireTimers(t: *cy.Thread) void {
+    if (t.timer_ids.count() == 0) return;
+    const now = nowNs();
+    while (peekTimer(t)) |timer| {
+        if (timer.at > now) return;
+        _ = t.timers.pop();
+        _ = t.timer_ids.remove(timer.future);
+        completeTimer(t, timer.future);
+    }
+}
+
+/// `Future[void]`: the `data ?void` of a `FutureValue` is `some`.
+fn completeTimer(t: *cy.Thread, future: *FutureValue) void {
+    if (future.completed) return;
+    const obj: *cy.HeapObject = @ptrCast(@alignCast(future));
+    const value_t = t.c.vm.sema.getType(obj.getTypeId());
+    const option_t = value_t.cast(.struct_t).fields()[5].type.cast(.option);
+    if (!option_t.zero_union) {
+        @as(*u64, @ptrCast(&future.data)).* = 1;
+    }
+    future.completed = true;
+    wakeFuture(t, future);
+}
+
+/// Whether every future in `pending` that a spawned thread does not complete is a timer: only time can wake the
+/// wait, and the host is not asked.
+pub fn onlyTimers(t: *const cy.Thread, pending: []const *FutureValue) bool {
+    if (t.timer_ids.count() == 0) return false;
+    var any = false;
+    for (pending) |future| {
+        if (future.shared_state != null or future.completed) continue;
+        if (!isTimer(t, future)) return false;
+        any = true;
+    }
+    return any;
+}
+
+/// Nanoseconds until the next timer, 0 when one is due, or null without timers.
+pub fn nextTimerNs(t: *cy.Thread) ?i64 {
+    const timer = peekTimer(t) orelse return null;
+    return @max(timer.at - nowNs(), 0);
+}
+
+/// Sleeps until the next timer, for at most 100 ms so that the caller looks at the interrupt request in between,
+/// and fires the timers that are due. A spawned thread that makes progress ends the sleep early.
+pub fn waitTimer(t: *cy.Thread, epoch: u32) void {
+    const ns = @min(nextTimerNs(t) orelse return, max_timer_sleep_ns);
+    if (ns > 0) {
+        // A spawned thread that sleeps leaves its place for the CPU to another task, like `time.sleep`.
+        cy.worker.enterBlocking();
+        defer cy.worker.exitBlocking();
+        if (comptime builtin.single_threaded) {
+            std.Io.sleep(stdx.io(), .fromNanoseconds(ns), .awake) catch {};
+        } else {
+            t.c.vm.worker_pool.waitProgressFor(epoch, ns);
+        }
+    }
+    fireTimers(t);
+}
+
+/// How long a wait for spawned threads sleeps at most: until the next timer.
+pub fn progressWaitNs(t: *cy.Thread) i64 {
+    const default_ns: i64 = 10 * std.time.ns_per_ms;
+    return @min(nextTimerNs(t) orelse default_ns, default_ns);
+}
 
 pub const WaitEntry = struct {
     /// The fibers that await the future. A fiber of `Future.wait_any` can be in it more than once.
@@ -280,12 +421,22 @@ pub fn forgetFiber(t: *cy.Thread, fiber: *Fiber) void {
     }
 }
 
-/// Frees the queues whose `Scope` went away without its `@deinit` (a panic, the end of the thread).
+/// Frees the queues whose `Scope` went away without its `@deinit` (a panic, the end of the thread). The futures
+/// of the timers go away the same way.
 pub fn freeAllQueues(t: *cy.Thread) void {
     while (t.scope_queues) |q| freeQueue(t, q);
+    t.timers.clearRetainingCapacity();
+    t.timer_ids.clearRetainingCapacity();
 }
 
 pub fn deinit(t: *cy.Thread, reset: bool) void {
+    if (reset) {
+        t.timers.clearRetainingCapacity();
+        t.timer_ids.clearRetainingCapacity();
+    } else {
+        t.timers.deinit(t.alloc);
+        t.timer_ids.deinit(t.alloc);
+    }
     var it = t.waits.valueIterator();
     while (it.next()) |entry| entry.fibers.deinit(t.alloc);
     if (reset) {

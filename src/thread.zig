@@ -464,6 +464,12 @@ pub const Thread = struct {
     shared_epoch: u32 = 0,
     /// The queues of the thread's `Scope` values.
     scope_queues: ?*cy.fiber_wait.ScopeQueue = null,
+    /// The timers of `time.after` by time (`fiber_wait.zig`). An entry of a future that was freed stays until it
+    /// comes up.
+    timers: cy.fiber_wait.TimerQueue = .empty,
+    /// The live timers: the id of the entry in `timers` of each future.
+    timer_ids: std.AutoHashMapUnmanaged(*cy.heap.FutureValue, u64) = .empty,
+    next_timer_id: u64 = 1,
     /// The state of the thread's generator for the functions of the `random` module, seeded on first use
     /// (`std/random.zig`). Each thread has its own, so spawned threads do not share one.
     rng: ?[4]u64 = null,

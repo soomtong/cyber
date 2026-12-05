@@ -872,6 +872,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_borrow_param_error.cy");
     run.case("concurrency/suspend_value_error.cy");
     run.case("concurrency/fiber_await.cy");
+    run.case("concurrency/fiber_sleep.cy");
     run.case("concurrency/fiber_cancel.cy");
     run.case("concurrency/fiber_cancel_move.cy");
     run.case("concurrency/fiber_cancel_deinit.cy");
@@ -908,6 +909,7 @@ fn test_concurrency(run: *Runner) void {
     }
     if (!is_wasm) {
         run.case("concurrency/spawn.cy");
+        run.case("concurrency/fiber_sleep_spawn.cy");
         run.case("concurrency/scope_ready_spawn.cy");
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");

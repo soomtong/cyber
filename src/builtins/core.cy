@@ -5974,6 +5974,9 @@ fn @await_(fut &FutureValue[%T])
 #[bind]
 fn @notifyFutureComplete(fut &FutureValue[%T])
 
+#[bind]
+fn @timer_forget(fut &FutureValue[%T])
+
 type Future[T Any]:
     inner ^FutureValue[T]
 
@@ -6011,9 +6014,13 @@ type FutureValue[T Any]:
 
     data      ?T
 
--- A spawned thread's future that was never awaited still owns the thread and its result.
+-- A spawned thread's future that was never awaited still owns the thread and its result. A timer of
+-- `time.after` that has not fired is taken out.
 fn (&FutureValue[]) @deinit():
-    @future_drop(self.shared_state)
+    if self.shared_state != none:
+        @future_drop(self.shared_state)
+    else !self.completed:
+        @timer_forget(self)
 
 -- type AsyncTask[T Any]:
 --     cb   FutureOnResultFn[T]

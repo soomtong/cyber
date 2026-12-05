@@ -544,6 +544,13 @@ CLFuture* cl_vm_pending_future(CLVM* vm);
 // the first of this list.
 size_t cl_vm_pending_futures(CLVM* vm, CLFuture** out, size_t cap);
 
+// Nanoseconds until the next timer of the eval is due (`time.after`, `time.sleep` in a fiber), 0 when one is due
+// already, or -1 when there is none. The VM completes the futures of timers itself, so they are not among
+// `cl_vm_pending_futures`, and an eval that waits only for timers sleeps in the VM instead of returning `CL_AWAIT`.
+// When it waits for futures of the host and for timers, the host resumes it by this time at the latest, also
+// when it completed none of its futures, so that the fibers that sleep go on.
+int64_t cl_vm_next_timer(CLVM* vm);
+
 // Continues the suspended eval. The result code and `res` follow the rules of `cl_vm_evalx`, including another
 // `CL_AWAIT`, which is also the result when the pending future was not completed.
 // An interrupt request that arrived while the eval was suspended is cleared, as at the start of an eval: only a

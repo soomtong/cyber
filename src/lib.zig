@@ -446,6 +446,10 @@ export fn cl_future_complete_error(vm: *cy.VM, future: *cy.heap.FutureValue, err
     return true;
 }
 
+export fn cl_vm_next_timer(vm: *cy.VM) i64 {
+    return cy.fiber_wait.nextTimerNs(vm.main_thread) orelse -1;
+}
+
 export fn cl_vm_interrupt(vm: *cy.VM) void {
     @atomicStore(u8, vm.main_thread.c.interrupt, 1, .release);
     // A thread that waits for a spawned thread sleeps until something happens. Can be called from a signal handler.

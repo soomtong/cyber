@@ -32,7 +32,8 @@ Effect-ts `Schedule`처럼 정한 간격으로 다시 부르는 표준 모듈. �
 - 더함: 모듈 `retry`. 정책 `retry.Policy`를 `spaced(d)` · `exponential(base[, factor])` · `fixed(d)`로 만들고
   `times(n)` · `up_to(d)` · `cap(d)` · `jitter(f)`로 제한한다. `run(policy, op)`는 성공할 때까지 부르고 그만두면 마지막
   오류를, `run_if(policy, op, when)`는 `when`이 받은 오류만 다시, `repeat(policy, op)`는 성공하는 동안 다시 부른다.
-  `policy.start()`의 `Backoff`(`next()` · `retries()` · `elapsed()`)로 직접 루프를 짠다. 대기는 `time.sleep`이라 스레드를 막는다.
+  `policy.start()`의 `Backoff`(`next()` · `retries()` · `elapsed()`)로 직접 루프를 짠다. 대기는 `time.sleep`이라 fiber
+  안에서는 그 fiber만 멈춘다(아래 "fiber 안의 `time.sleep`").
 - 결과는 `op`의 오류 집합을 지킨다: `retry.run(p, |_| http.get(url))`은 `http.Error!http.Response`이고, `run_if`의 `|err|`는
   그 집합이라 `.TimedOut`으로 쓰고 집합에 없는 이름은 컴파일 오류다.
 - 임베딩: 라이브러리 기본 로더가 `retry`를 싣는다. `cyber.h`에 `cl_mod_bind_retry`가 늘었다. 모듈 허용 표를 쓰는
@@ -45,3 +46,18 @@ Effect-ts `Schedule`처럼 정한 간격으로 다시 부르는 표준 모듈. �
 - 더함: 매개변수 타입 `%E!%T`가 결과 인자의 오류 집합을 `E`로 묶는다(열린 `!T`면 `error`). 함수를 받아 그 결과를 돌려주는
   고차 함수가 `-> E!T`로 집합을 지키고, 뒤따르는 매개변수가 `fn(E) -> bool`처럼 `E`를 쓴다. 전에는 집합 infer 파라미터가
   없어서 그런 함수는 열린 `!T`로 넓혔다.
+
+## fiber 안의 `time.sleep`과 `time.after`
+
+결정 `docs/decisions/project_schedule.md`의 1층.
+
+- 깨지는 변경: fiber 안의 `time.sleep(d)`가 그 fiber만 멈춘다(형제 fiber가 돈다). 전에는 스레드를 막아 `scope`의 fiber 5개가
+  각자 100 ms를 자면 약 520 ms였고, 이제 약 100 ms다. 자는 동안 취소된 fiber는 그 자리에서 끝난다. fiber 밖에서는 전처럼
+  스레드를 막는다. 자는 순서에 기대어 차례로 도는 것을 가정한 fiber 코드는 순서가 바뀐다.
+- 더함: `time.after(d) -> Future[void]`. 스레드가 `d` 뒤에 완료한다. fiber에서 `await`하면 그 fiber만, 루트에서는 스레드가
+  그때까지 잔다. `Future.wait_any`에 함께 넣을 수 있다(한 타입의 future만 받으므로 `Future[void]`끼리). 버린 timer는 잊힌다.
+- 대기 루프(`await`, `Future.wait_any`, `Fiber.wait_ready`, `scope`)가 기다릴 것이 timer뿐이면 호스트로 넘기지 않고 다음
+  timer까지 잔다(100 ms마다 `cl_vm_interrupt`를 본다).
+- 임베딩: `cl_vm_next_timer(vm)`(다음 timer까지의 나노초, 없으면 -1)가 늘었다. timer future는
+  `cl_vm_pending_futures`에 들어가지 않는다. 호스트 future와 timer를 함께 기다리는 eval은 `CL_AWAIT`로 나오고, 호스트는
+  늦어도 그 시각에 `cl_vm_resume`한다.

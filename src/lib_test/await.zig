@@ -331,6 +331,58 @@ test "Fibers that await host futures run interleaved, and the host sees all of t
     try zt.eq(null, C.vm_pending_future(vm));
 }
 
+test "Fibers that sleep do not ask the host, and a wait on both gives the host the next timer." {
+    const vm = Host.init();
+    defer C.vm_deinit(vm);
+
+    var res: C.EvalResult = undefined;
+    // Only timers: the eval sleeps in the VM and does not leave it.
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use time
+        \\use test
+        \\fn nap(ms int, log ^ArrayStore[int]) -> !void:
+        \\    time.sleep(time.millis(ms))
+        \\    log << ms
+        \\log := ^ArrayStore[int]{}
+        \\scope |s|:
+        \\    s.start(nap, {20, log})
+        \\    s.start(nap, {5, log})
+        \\test.eq(log[0], 5)
+        \\test.eq(log[1], 20)
+    , &res));
+    try zt.eq(-1, C.vm_next_timer(vm));
+
+    // A fiber that waits for the host and one that sleeps.
+    try zt.eq(C.Await, C.vm_eval(vm,
+        \\use host
+        \\use time
+        \\use test
+        \\fn ask(log ^ArrayStore[str]) -> !void:
+        \\    log << 'asked %{host.ask(1).await()}'
+        \\fn nap(log ^ArrayStore[str]) -> !void:
+        \\    time.sleep(time.millis(20))
+        \\    log << 'slept'
+        \\log := ^ArrayStore[str]{}
+        \\scope |s|:
+        \\    s.start(ask, {log})
+        \\    s.start(nap, {log})
+        \\test.eq(log.len(), 2)
+        \\test.eq(log[0], 'slept')
+        \\test.eq(log[1], 'asked 7')
+    , &res));
+    // The timer is not the host's to complete.
+    try zt.eq(1, C.vm_pending_futures(vm, null, 0));
+    try zt.eq(Host.asked[0], C.vm_pending_future(vm));
+    const next = C.vm_next_timer(vm);
+    try zt.eq(true, next >= 0 and next <= 20 * std.time.ns_per_ms);
+    // The host waits until the timer and resumes without completing its future: the fiber that slept goes on.
+    std.Io.sleep(stdx.io(), .fromNanoseconds(next + std.time.ns_per_ms), .awake) catch {};
+    try zt.eq(C.Await, C.vm_resume(vm, &res));
+    try zt.eq(-1, C.vm_next_timer(vm));
+    try zt.eq(true, completeInt(vm, Host.asked[0], 7));
+    try zt.eq(C.Success, C.vm_resume(vm, &res));
+}
+
 test "A scope cancels the fibers that wait for host futures when another fiber fails." {
     // Leak-checking allocator: the cancelled fibers release their frames, the futures they waited for and the
     // list of a `Future.wait_any`. The host never completes anything and the eval never leaves the VM.

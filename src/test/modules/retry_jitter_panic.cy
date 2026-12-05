@@ -7,7 +7,7 @@ _ = retry.spaced(time.millis(10)).jitter(1.5)
 --panic: Expected a jitter from 0.0 to 1.0, found 1.5.
 --
 --[trace]
---retry:98:9 Policy.jitter:
+--retry:99:9 Policy.jitter:
 --        panic('Expected a jitter from 0.0 to 1.0, found %{f}.')
 --        ^
 --@MainPath():4:5 main:

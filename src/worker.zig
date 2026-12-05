@@ -116,6 +116,18 @@ pub const Pool = struct {
         stdx.io().futexWaitTimeout(u32, &progress.raw, seen, timeout) catch {};
     }
 
+    /// Like `waitProgress`, for at most `ns` nanoseconds: until the next timer of the waiting thread.
+    pub fn waitProgressFor(self: *Pool, seen: u32, ns: i64) void {
+        _ = self;
+        if (comptime builtin.single_threaded) {
+            std.atomic.spinLoopHint();
+            return;
+        }
+        if (ns <= 0) return;
+        const timeout: std.Io.Timeout = .{ .duration = .{ .raw = .fromNanoseconds(ns), .clock = .awake } };
+        stdx.io().futexWaitTimeout(u32, &progress.raw, seen, timeout) catch {};
+    }
+
     /// Waits until no task is queued or running. Queued tasks are run on the calling thread when
     /// no worker picks them up (a pool without workers, or workers that are all busy).
     pub fn wait_idle(self: *Pool) void {

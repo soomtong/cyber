@@ -139,6 +139,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@thread_result", zErrFunc(thread_result)},
     .{"@thread_result_done", zErrFunc(thread_result_done)},
     .{"@future_drop",   zErrFunc(future_drop)},
+    .{"@timer_forget",  zErrFunc(timer_forget)},
     .{"@call",          zErrBuiltinFunc(call, null)},
 
     .{"EvalBuffer[].@index_addr", zErrConstEvalFunc(EvalBuffer_index_addr)},
@@ -1761,6 +1762,13 @@ pub fn future_drop(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
+/// A future that is not completed is freed: a timer (`time.after`) that has not fired is taken out.
+pub fn timer_forget(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    cy.fiber_wait.forgetTimer(t, t.param(*cy.heap.FutureValue));
+    return C.RetOk;
+}
+
 pub fn await_(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void {
     const fut = try c.semaExpr(ctx.args[0], .{});
     const stmt = try c.ir.pushStmt(.await_, ctx.node, .{ .expr = fut.ir });
@@ -1790,6 +1798,7 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
     const pool = &t.c.vm.worker_pool;
     while (true) {
         const epoch = pool.progressEpoch();
+        cy.fiber_wait.fireTimers(t);
         var has_shared = false;
         for (futures, 0..) |future, i| {
             // 2: done. 3 and 4: the thread failed or was stopped, which the `await` of that future reports.
@@ -1823,10 +1832,17 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
             return vmc.RET_FIBER_AWAIT;
         }
         if (!has_shared) {
+            if (cy.fiber_wait.onlyTimers(t, futures)) {
+                // Only timers: the thread sleeps until the next one.
+                if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
+                    ret.* = -1;
+                    return C.RetOk;
+                }
+                cy.fiber_wait.waitTimer(t, epoch);
+                continue;
+            }
             if (!cy.vm.canSuspendEval(t)) return C.RetInterrupt;
-            const compiler = t.c.vm.compiler;
-            compiler.await_future = futures[0];
-            compiler.await_any = futures;
+            try setHostPending(t, futures);
             return vmc.RET_AWAIT;
         }
         // A spawned thread will complete one of them. Wait like `await` does.
@@ -1837,7 +1853,7 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
         if (pool.run_queued_task()) {
             continue;
         }
-        pool.waitProgress(epoch);
+        pool.waitProgressFor(epoch, cy.fiber_wait.progressWaitNs(t));
     }
 }
 
@@ -2449,6 +2465,7 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
     const pool = &t.c.vm.worker_pool;
     while (true) {
         const epoch = pool.progressEpoch();
+        cy.fiber_wait.fireTimers(t);
         var num_awaiting: usize = 0;
         var has_shared = false;
         var opt_fiber = t.c.fibers;
@@ -2492,7 +2509,6 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             continue;
         }
         if (!has_shared) {
-            if (!cy.vm.canSuspendEval(t)) return C.RetInterrupt;
             const compiler = t.c.vm.compiler;
             compiler.await_buf.clearRetainingCapacity();
             opt_fiber = t.c.fibers;
@@ -2500,16 +2516,49 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
                 if (fiber.state != vmc.FIBER_SUSPENDED) continue;
                 try compiler.await_buf.appendSlice(compiler.alloc, fiberFutures(fiber));
             }
-            compiler.await_future = compiler.await_buf.items[0];
-            compiler.await_any = compiler.await_buf.items;
+            if (cy.fiber_wait.onlyTimers(t, compiler.await_buf.items)) {
+                // Only timers: the thread sleeps until the next one.
+                if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
+                    ret.* = -1;
+                    return C.RetOk;
+                }
+                cy.fiber_wait.waitTimer(t, epoch);
+                continue;
+            }
+            if (!cy.vm.canSuspendEval(t)) return C.RetInterrupt;
+            try setHostPending(t, compiler.await_buf.items);
             return vmc.RET_AWAIT;
         }
         if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
             ret.* = -1;
             return C.RetOk;
         }
-        pool.waitProgress(epoch);
+        pool.waitProgressFor(epoch, cy.fiber_wait.progressWaitNs(t));
     }
+}
+
+/// The futures that the host is asked to complete when the eval is suspended (`CL_AWAIT`,
+/// `cl_vm_pending_futures`): those of `pending` that are not timers, which the thread completes itself. The host
+/// resumes the eval by the next timer at the latest (`cl_vm_next_timer`). `pending` can be `await_buf` itself.
+fn setHostPending(t: *cy.Thread, pending: []const *cy.heap.FutureValue) !void {
+    const compiler = t.c.vm.compiler;
+    var n: usize = 0;
+    if (pending.ptr == compiler.await_buf.items.ptr) {
+        for (pending) |future| {
+            if (cy.fiber_wait.isTimer(t, future)) continue;
+            compiler.await_buf.items[n] = future;
+            n += 1;
+        }
+        compiler.await_buf.items.len = n;
+    } else {
+        compiler.await_buf.clearRetainingCapacity();
+        for (pending) |future| {
+            if (cy.fiber_wait.isTimer(t, future)) continue;
+            try compiler.await_buf.append(compiler.alloc, future);
+        }
+    }
+    compiler.await_future = compiler.await_buf.items[0];
+    compiler.await_any = compiler.await_buf.items;
 }
 
 /// `Fiber.cancel` for a fiber that was started: see `Thread.unwindFiber`.
@@ -2580,6 +2629,7 @@ fn scope_add(t: *cy.Thread) callconv(.c) C.Ret {
 fn scope_pop(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(?*vmc.Fiber);
     const q = t.param(*ScopeQueue);
+    cy.fiber_wait.fireTimers(t);
     cy.fiber_wait.pollShared(t, false);
     ret.* = q.pop();
     return C.RetOk;
@@ -2638,6 +2688,7 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
     const pool = &t.c.vm.worker_pool;
     while (true) {
         const epoch = pool.progressEpoch();
+        cy.fiber_wait.fireTimers(t);
         cy.fiber_wait.pollShared(t, true);
         if (q.ready_head != null) return C.RetOk;
         if (t.waits.count() == 0) {
@@ -2659,7 +2710,6 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
             continue;
         }
         if (!has_shared) {
-            if (!cy.vm.canSuspendEval(t)) return C.RetInterrupt;
             const compiler = t.c.vm.compiler;
             compiler.await_buf.clearRetainingCapacity();
             // The same list as `Fiber.wait_ready` hands out, in the order of the thread's fibers.
@@ -2668,14 +2718,22 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
                 if (!fiber.wait_registered) continue;
                 try compiler.await_buf.appendSlice(compiler.alloc, fiberFutures(fiber));
             }
-            compiler.await_future = compiler.await_buf.items[0];
-            compiler.await_any = compiler.await_buf.items;
+            if (cy.fiber_wait.onlyTimers(t, compiler.await_buf.items)) {
+                // Only timers: the thread sleeps until the next one.
+                if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
+                    return C.RetOk;
+                }
+                cy.fiber_wait.waitTimer(t, epoch);
+                continue;
+            }
+            if (!cy.vm.canSuspendEval(t)) return C.RetInterrupt;
+            try setHostPending(t, compiler.await_buf.items);
             return vmc.RET_AWAIT;
         }
         if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
             return C.RetOk;
         }
-        pool.waitProgress(epoch);
+        pool.waitProgressFor(epoch, cy.fiber_wait.progressWaitNs(t));
     }
 }
 

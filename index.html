@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.8-dev 223-0a8ceae</div>
+    <div class="sub-title">v0.5.9-dev 268-3611c0f</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1332,6 +1332,11 @@ for Fields |f|:
     print(f.name)
 Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields`. ...
 </code></pre>
+<p>A constant also goes where an option of its type is expected, such as a <code>?time.Duration</code> field of options:</p>
+<pre><code class="language-cy">const Timeout = time.seconds(10)
+
+conn := net.connect(host, 43, {timeout=Timeout})!
+</code></pre>
 <p>A method that changes its receiver (<code>fn (&&T)</code>) and an exclusive borrow <code>&&C</code> would change a copy too, so they are compile errors on a constant or a part of it. Copy the constant to a local (<code>f := Fields[0]</code>) to change the copy:</p>
 <pre><code class="language-cy">Fields[0].rename('x')  --> error: Cannot exclusively borrow a part of the constant `Fields`. It is copied at each use; declare it with `global` to change it.
 </code></pre>
@@ -1578,6 +1583,7 @@ print(len)                     --> 6
 <li><a href="#changing-a-value-in-place" title="">Changing a value in place.</a></li>
 </ul>
 </li>
+<li><a href="#sets" title="">Sets.</a></li>
 <li><a href="#heaps" title="">Heaps.</a></li>
 <li><a href="#implicit-casts" title="">Implicit casts.</a></li>
 <li><a href="#type-casts" title="">Type casts.</a></li>
@@ -1819,6 +1825,10 @@ text := str.from_utf8(data) !else ''
 if str.is_utf8(data):
     print('valid')
 </code></pre>
+<p><code>str.from_utf8_lossy(bytes)</code> gives a string whatever the bytes, with U+FFFD (<code>�</code>) for each byte that is not part of valid UTF-8, as <code>str.runes</code> reads them; Rust's <code>String::from_utf8_lossy</code> puts one for a sequence cut short, this one for each of its bytes. <code>s.escape()</code> shows the control characters of a string as the escapes of a string literal (<code>\n</code>, <code>\t</code>, <code>\e</code>, <code>\x01</code>, <code>\u{9b}</code> for a C1 control), a byte that is not UTF-8 as <code>\x??</code>, and a backslash as <code>\\</code>. Text from a server or a file that goes to a terminal is shown through both, so that an escape sequence in it cannot move the cursor or change the colors. Other runes stay as they are, also those that change the direction of text (U+202E):</p>
+<pre><code class="language-cy">print(str.from_utf8_lossy([]byte{0x63, 0x61, 0x66, 0xe9}))    --> caf�
+print('\e[31mred\a'.escape())                                  --> \e[31mred\a
+</code></pre>
 <p>A string built from chosen bytes collects them in a <code>[]byte</code> and makes the string once at the end:</p>
 <pre><code class="language-cy">fn digits_of(text str) -> str:
     var digits []byte = {}
@@ -1935,7 +1945,11 @@ print(parts.len())            --> 3
 print('  19.99 \n'.trim())    --> 19.99
 print('2.50'.trim_right('0')) --> 2.5
 </code></pre>
-<p><code>split()</code> with no argument splits at runs of white space and leaves out the empty strings, as Python's <code>s.split()</code> and Go's <code>strings.Fields</code>, so it reads the words of a line however they are spaced:</p>
+<p>Every <code>sep</code> cuts, so the pieces before a leading <code>sep</code>, between two of them and after a trailing one are empty strings, as Python's <code>s.split(',')</code> and Go's <code>strings.Split</code>:</p>
+<pre><code class="language-cy">print('a,,b,'.split(','))     --> {'a', '', 'b', ''}
+</code></pre>
+<p>An empty <code>sep</code> cuts nowhere and gives <code>{s}</code> (Python raises an error, Go cuts between runes).
+<code>split()</code> with no argument splits at runs of white space and leaves out the empty strings, as Python's <code>s.split()</code> and Go's <code>strings.Fields</code>, so it reads the words of a line however they are spaced:</p>
 <pre><code class="language-cy">print('  one  two\tthree\n'.split())   --> {'one', 'two', 'three'}
 print('   '.split())                    --> {}
 
@@ -2361,6 +2375,11 @@ arr += 123
 arr.append(123)
 arr << 123
 
+-- An element of a slice of slices or of a map, and a field, also append in place. A container whose
+-- `@index` gives a copy (`ArrayStore`) reads the element, appends and writes it back with `@set_index`.
+rows := [][]int(2, {})
+rows[0] += 7
+
 -- Inserting a value at an index in place.
 arr.insert(1, 345)
 
@@ -2578,8 +2597,8 @@ print(names)                   --> {'ANN', 'bob', 'guest'}
 <code>Map</code> provides default hashing functions while <code>HashMap</code> requires custom hash functions.
 The default functions accept these key types: <code>str</code>, integers (<code>Int</code> and <code>Raw</code> of any width), <code>float</code>, <code>f32</code>, <code>bool</code>, <code>symbol</code>, <code>error</code>, enums, <code>Object</code> and references (<code>^T</code>, hashed by address). A struct of those types is a key too: its hash mixes the hashes of its fields, as <code>==</code> compares them. A struct that declares its own <code>==</code> also declares <code>fn (&T) hash() -> int</code>, which the map then uses; with <code>==</code> alone the key is a compile error, since two equal keys could hash apart. A slice key is a compile error, since its <code>==</code> compares elements that can change. Another key type is a compile error.</p>
 <pre><code class="language-cy">type Pt(x int, y int)
-seen := Map[Pt, bool]{}
-seen[Pt{1, 2}] = true
+seen := Map[Pt, str]{}
+seen[Pt{1, 2}] = 'start'
 print(seen.contains(Pt{1, 2}))   --> true
 </code></pre>
 <p>Maps are constructed with the initializer expression:</p>
@@ -2691,6 +2710,23 @@ fn add(k str, v int):
 <p><code>==</code> compares the entries: two maps are equal when they have the same keys, each mapped to an equal value, in any order. <code>!=</code> is its negation. The values compare with their own <code>==</code>, so a value type without <code>==</code> is a compile error where maps are compared. A <code>HashMap</code> looks up the keys of one map in the other with its <code>EQ</code> function.</p>
 <pre><code class="language-cy">a := Map[str, int]{a=1, b=2}
 print(a == Map[str, int]{b=2, a=1})   --> true
+</code></pre>
+<a href="#basic-types">^topic</a>
+<h2 id="sets">Sets. <a href="#sets">#</a></h2>
+<p>A <code>Set</code> holds distinct values, as Python's <code>set</code> and Rust's <code>HashSet</code>. <code>add</code> puts a value in, and a value that is there already stays once; <code>contains</code> asks for one. The values are kept as the keys of a <code>Map</code>, so a set takes the same types as map keys:</p>
+<pre><code class="language-cy">seen := Set[str]{}
+for {'apple', 'pear', 'apple', 'fig'} |w|:
+    if seen.contains(w):
+        print('again: %{w}')            --> again: apple
+    seen.add(w)
+print(seen.size())                      --> 3
+</code></pre>
+<p><code>Set[T]{...}</code> makes a set of the values given. <code>remove(x)</code> takes out a value that must be there, and <code>try_remove(x)</code> returns whether it was. <code>for s |x|:</code> goes through the values in no set order, <code>to_slice()</code> gives them as a slice, and <code>print</code> shows them as <code>{1, 2}</code>. <code>==</code> is true when both sets have the same values. Like a map, a set is <code>NoCopy</code>: a function takes <code>&Set[T]</code> to read it and <code>&&Set[T]</code> to change it.</p>
+<pre><code class="language-cy">primes := Set[int]{2, 3, 5, 7}
+print(primes.contains(4))               --> false
+var sorted []int = primes.to_slice()
+sorted.sort()
+print(sorted)                           --> {2, 3, 5, 7}
 </code></pre>
 <a href="#basic-types">^topic</a>
 <h2 id="heaps">Heaps. <a href="#heaps">#</a></h2>
@@ -3658,14 +3694,39 @@ print(Square{width=2}.describe())       --> a square of 2.0
 </ul>
 <a href="#custom-types">^topic</a>
 <h2 id="type-evaluation">Type evaluation. <a href="#type-evaluation">#</a></h2>
-<p>Types can be declared from const evaluation:</p>
-<pre><code class="language-">type File const:
+<p>A <code>type X const:</code> declaration runs its body at compile time and names the type that the body returns. It picks one of several types from a compile-time value, such as the system that compiles the program:</p>
+<pre><code class="language-cy">use meta
+
+type UnixPath:
+    text str
+
+type WinPath:
+    text str
+
+fn UnixPath :: sep() -> str:
+    return '/'
+
+fn WinPath :: sep() -> str:
+    return '\\'
+
+fn (&UnixPath) join(name str) -> UnixPath:
+    return {text=self.text + UnixPath.sep() + name}
+
+fn (&WinPath) join(name str) -> WinPath:
+    return {text=self.text + WinPath.sep() + name}
+
+type Path const:
     if meta.system() == .windows:
-        return WinFile
-    else:
-        return PosixFile
+        return WinPath
+    return UnixPath
+
+p := Path{text='home'}.join('notes.txt')
+print(p.text)              --> home/notes.txt (on macOS and Linux)
+const Sep = Path.sep()     -- A constant: `Path` is known at compile time.
+print(type.name(Path))     --> UnixPath
 </code></pre>
-<p>This can be used to specialize types based on compile-time values.</p>
+<p>Code that uses <code>Path</code> is written once for both systems. The name stands for the returned type like a <a href="#type-aliases" title="">type alias</a>: a value, an initializer (<code>Path{...}</code>, <code>Path(...)</code>), a member (<code>Path.sep()</code>), a method (<code>p.join(...)</code>) and <code>meta.has_decl(Path, 'sep')</code> are those of <code>UnixPath</code>, at runtime and in a compile-time evaluation.</p>
+<p>A method can not be declared with the name of a <code>const</code> type that returns an existing type. <code>fn (&Path) is_abs()</code> would be a method of <code>UnixPath</code> on one system and of <code>WinPath</code> on the other, so the program would compile on one system and fail on the other. It is the compile error '<code>is_abs</code> can not be declared for <code>Path</code>: the <code>const</code> body returns the existing type <code>UnixPath</code>. Declare it for <code>UnixPath</code>.' Declare it for each type. A type that the body creates takes methods, see <a href="#inline-type-creation" title="">Inline type creation</a>.</p>
 <a href="#custom-types">^topic</a>
 <h2 id="type-templates">Type templates. <a href="#type-templates">#</a></h2>
 <p>Type declarations can include template parameters.
@@ -5204,9 +5265,31 @@ the value into a local first (<code>v := first(&g.xs).*</code>).</li>
 loop ends.</p>
 <a href="#memory">^topic</a>
 <h3 id="cycle-detection">Cycle detection. <a href="#cycle-detection">#</a></h3>
-<p>When shared references form a reference cycle, it's considered a runtime error.
-Cycle detection is dispatched at the end of a thread.
-The thread will panic if a cycle is detected which subsequently begins the runtime's <a href="#deinitializers" title="">fatal deinitialization procedure</a>.</p>
+<p>When shared references form a reference cycle, it's considered a runtime error. The cycle is found when the program ends:
+the locals of the main block and the globals are deinitialized by then, so nothing of the program holds a heap object,
+and an object still on the heap is kept alive by another one on the heap. The eval then panics and names the types:</p>
+<pre><code class="language-cy">type Node:
+    next ?^Node
+
+a := ^Node{next=none}
+b := ^Node{next=a}
+a.next = b
+-- End of program: panic: Reference cycle: 2 heap objects are still alive after the program ended: `Node` x2. ...
+</code></pre>
+<ul>
+<li>The objects of the cycle are freed without their <code>@deinit</code>, like the objects of any <a href="#deinitializers" title="">panic</a>, and the CLI
+exits with status 1.</li>
+<li>The check counts the objects on the heap once at the end. It costs nothing while the program runs, and it does not say
+where the cycle was made: look for a <code>^T</code> field that points back to an owner.</li>
+<li>A spawned thread is checked after its result is destructed. <code>await</code> on its <code>Future</code> panics with 'Spawned thread
+panicked: Reference cycle: ... after the thread ended: ...'. When the <code>Future</code> is dropped without <code>await</code>, the cycle is
+freed without a report.</li>
+<li>An eval is not checked when its main locals outlive it or are swept: <code>persist_main</code> and <code>single_run</code> in
+<code>CLEvalConfig</code>. Nor when <code>main</code> returns a value that owns heap objects, which the VM keeps for the host, and not when
+the heap held objects as the eval started (main locals of an earlier <code>persist_main</code> eval, values the host made) or the
+host kept a reference with <code>cl_thread_retain</code> during the eval. Such a host can count what is left with
+<code>cl_thread_check_memory</code> after it released its references.</li>
+</ul>
 <a href="#memory">^topic</a>
 <h2 id="manual-memory">Manual memory. <a href="#manual-memory">#</a></h2>
 <p>Memory can be managed by hand with pointers. This memory is not tracked: the compiler and the runtime do not check its lifetime or its bounds.</p>
@@ -5319,7 +5402,7 @@ fn open(path str) -> FsError!str:
 <a href="#error-handling">^topic</a>
 <h3 id="os-errors">OS errors. <a href="#os-errors">#</a></h3>
 <p>A failed OS call in <code>os</code> returns one of a fixed set of error names, the same on every platform. They are the <a href="#error-set-type" title="">error set</a> <code>os.Error</code>, and the functions of <code>os</code> that call the OS return <code>os.Error!T</code> (<code>os.open_file</code>, <code>os.cwd</code>, <code>File.read_all</code>, ...):</p>
-<table><thead><tr><th>Error</th><th>Cause (POSIX / Windows)</th></tr></thead><tbody><tr><td><code>NotFound</code></td><td><code>ENOENT</code> / <code>ERROR_FILE_NOT_FOUND</code>, <code>ERROR_PATH_NOT_FOUND</code></td></tr><tr><td><code>PermissionDenied</code></td><td><code>EPERM</code>, <code>EACCES</code> / <code>ERROR_ACCESS_DENIED</code>, <code>ERROR_SHARING_VIOLATION</code></td></tr><tr><td><code>AlreadyExists</code></td><td><code>EEXIST</code> / <code>ERROR_ALREADY_EXISTS</code>, <code>ERROR_FILE_EXISTS</code></td></tr><tr><td><code>NotADirectory</code>, <code>IsADirectory</code>, <code>DirectoryNotEmpty</code></td><td><code>ENOTDIR</code>, <code>EISDIR</code>, <code>ENOTEMPTY</code> / <code>ERROR_DIRECTORY</code>, <code>ERROR_DIR_NOT_EMPTY</code></td></tr><tr><td><code>NoSpace</code>, <code>ReadOnly</code>, <code>NameTooLong</code>, <code>TooManyOpenFiles</code>, <code>Busy</code>, <code>CrossesDevices</code></td><td><code>ENOSPC</code>, <code>EROFS</code>, <code>ENAMETOOLONG</code>, <code>EMFILE</code>, <code>EBUSY</code>, <code>EXDEV</code> and the Windows codes of the same causes</td></tr><tr><td><code>Interrupted</code>, <code>WouldBlock</code>, <code>TimedOut</code>, <code>BrokenPipe</code>, <code>ConnectionRefused</code></td><td><code>EINTR</code>, <code>EAGAIN</code>, <code>ETIMEDOUT</code>, <code>EPIPE</code>, <code>ECONNREFUSED</code></td></tr><tr><td><code>OutOfMemory</code>, <code>InvalidArgument</code>, <code>Unsupported</code></td><td><code>ENOMEM</code>, <code>EINVAL</code>, <code>EBADF</code>, <code>ENOSYS</code>, ...</td></tr><tr><td><code>Unknown</code></td><td>any other code</td></tr></tbody></table><pre><code class="language-cy">use os
+<table><thead><tr><th>Error</th><th>Cause (POSIX / Windows)</th></tr></thead><tbody><tr><td><code>NotFound</code></td><td><code>ENOENT</code> / <code>ERROR_FILE_NOT_FOUND</code>, <code>ERROR_PATH_NOT_FOUND</code></td></tr><tr><td><code>PermissionDenied</code></td><td><code>EPERM</code>, <code>EACCES</code> / <code>ERROR_ACCESS_DENIED</code>, <code>ERROR_SHARING_VIOLATION</code></td></tr><tr><td><code>AlreadyExists</code></td><td><code>EEXIST</code> / <code>ERROR_ALREADY_EXISTS</code>, <code>ERROR_FILE_EXISTS</code></td></tr><tr><td><code>NotADirectory</code>, <code>IsADirectory</code>, <code>DirectoryNotEmpty</code></td><td><code>ENOTDIR</code>, <code>EISDIR</code>, <code>ENOTEMPTY</code> / <code>ERROR_DIRECTORY</code>, <code>ERROR_DIR_NOT_EMPTY</code></td></tr><tr><td><code>NoSpace</code>, <code>ReadOnly</code>, <code>NameTooLong</code>, <code>TooManyOpenFiles</code>, <code>Busy</code>, <code>CrossesDevices</code></td><td><code>ENOSPC</code>, <code>EROFS</code>, <code>ENAMETOOLONG</code>, <code>EMFILE</code>, <code>EBUSY</code>, <code>EXDEV</code> and the Windows codes of the same causes</td></tr><tr><td><code>Interrupted</code>, <code>WouldBlock</code>, <code>TimedOut</code>, <code>BrokenPipe</code>, <code>ConnectionRefused</code></td><td><code>EINTR</code>, <code>EAGAIN</code>, <code>ETIMEDOUT</code>, <code>EPIPE</code>, <code>ECONNREFUSED</code></td></tr><tr><td><code>ConnectionReset</code>, <code>AddressInUse</code>, <code>Unreachable</code></td><td><code>ECONNRESET</code>, <code>ECONNABORTED</code>, <code>ENOTCONN</code> / <code>EADDRINUSE</code> / <code>ENETUNREACH</code>, <code>EHOSTUNREACH</code>, <code>EADDRNOTAVAIL</code>, and the <code>WSAE...</code> codes of the same causes</td></tr><tr><td><code>HostNotFound</code></td><td>a name without an address (<code>getaddrinfo</code>: <code>EAI_NONAME</code>, ... / <code>WSAHOST_NOT_FOUND</code>, ...)</td></tr><tr><td><code>OutOfMemory</code>, <code>InvalidArgument</code>, <code>Unsupported</code></td><td><code>ENOMEM</code>, <code>EINVAL</code>, <code>EBADF</code>, <code>ENOSYS</code>, ...</td></tr><tr><td><code>Unknown</code></td><td>any other code</td></tr></tbody></table><pre><code class="language-cy">use os
 
 fn load_config() -> os.Error!str:
     data := os.read_file_bytes('config.txt') !else |err|:
@@ -5431,7 +5514,14 @@ port := int.parse('80') !else none   -- `?int`
 <pre><code class="language-cy">n := int.parse(s) !else return 0
 data := os.read_file(path) !else |err| return err
 </code></pre>
-<p>An <code>!else</code> block can not reach its end. It must end with <code>return</code>, <code>panic</code>, <code>break</code> or <code>continue</code>. To continue after handling the error, use the <a href="#unwrap-block" title="">unwrap block</a>.</p>
+<p>An <code>!else</code> block that gives a value can not reach its end, since the code after it needs the value: it must end with <code>return</code>, <code>panic</code>, <code>break</code> or <code>continue</code>. A call with no value (<code>!void</code>) on a line of its own is a statement, and there the block may reach its end: the program goes on after it, as after a <code>try</code> block. It handles one failure and moves on:</p>
+<pre><code class="language-cy">for paths |p|:
+    os.remove_file(p) !else |err|:
+        if err != error.NotFound:
+            eprint('Could not remove `%{p}`: %{err}')
+print('done')
+</code></pre>
+<p>To handle the failures of several statements in one place, use the <a href="#unwrap-block" title="">unwrap block</a>.</p>
 <a href="#error-handling">^topic</a>
 <h3 id="unwrap-or-guard">Unwrap or guard. <a href="#unwrap-or-guard">#</a></h3>
 <p>An <code>!else</code> block that captures the error is a guard: it handles the failure and leaves the function, and the code after it sees the payload:</p>
@@ -5606,12 +5696,28 @@ The result stays in the heap of the spawned thread until <code>await</code> copi
 <li>Integers of any width: <code>int</code>, <code>i8</code>, <code>i16</code>, <code>i32</code>, <code>byte</code>, <code>r16</code>, <code>r32</code>, <code>r64</code>.</li>
 <li><code>bool</code>, <code>float</code>, <code>f32</code>, <code>symbol</code>, <code>error</code> and enums.</li>
 <li><code>str</code>. The string is copied to the receiving thread.</li>
-<li>A struct that declares a <code>@send</code> method.</li>
+<li><code>[]T</code> if <code>T</code> can be sent. The slice and its elements are copied; a sub-slice sends its own elements alone, and two slices that shared a buffer get a buffer each.</li>
+<li>A function pointer and a <code>Ptr[T]</code>, as they are: the address goes, not the memory it points to.</li>
 <li>A struct without references is sent as its bytes.</li>
+<li>A struct whose fields can all be sent, when it is copyable (not <code>NoCopy</code>) and has no <code>@deinit</code>: each field is sent.</li>
+<li>A struct that declares a <code>@send</code> method. A <code>NoCopy</code> one is moved into the call with <code>move</code> (<code>spawn serve(move server)</code>): the thread gets what <code>@send</code> returned, and the original is destroyed when it has been sent.</li>
 <li><code>?T</code> and <code>!T</code> if <code>T</code> can be sent.</li>
 </ul>
-<p>Sending another type is a compile error: <code>Expected sendable: []int</code>. An option or a result is sent when its payload can be sent: <code>?str</code> and <code>!str</code> are sent with the <code>@send</code> of <code>str</code>, and <code>?[]int</code> is a compile error: <code>Expected sendable: ?[]int</code>. The arguments and the result follow the same rules.</p>
-<p>A struct is sent with its <code>@send</code> method. It receives the thread that the value is sent to and returns the value for that thread:</p>
+<p>A list of records goes to a thread and comes back without more code:</p>
+<pre><code class="language-cy">type Found:
+    port int
+    name str
+
+fn scan(ports []int) -> []Found:
+    var res []Found = {}
+    for ports |p|:
+        res += Found{port=p, name='port %{p}'}
+    return res
+
+print(spawn scan({22, 80}).await()[1].name)    --> port 80
+</code></pre>
+<p>Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: <code>Node</code>. ...' for a struct with a box <code>^Node</code> field. The arguments and the result follow the same rules. A type that holds itself through a slice (<code>Tree{kids []Tree}</code>) can be sent; a box <code>^T</code> cannot yet.</p>
+<p>A struct with a <code>@send</code> method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>). This is the way for a <code>NoCopy</code> type or a type with <code>@deinit</code> that owns a resource:</p>
 <pre><code class="language-cy">type Point:
     x int
     y int
@@ -5626,15 +5732,11 @@ print(spawn sum(Point{x = 1, y = 2}).await())    --> 3
 </code></pre>
 <p>These types are not <code>Sendable</code> yet: <em>Planned Feature</em></p>
 <ul>
-<li><code>[]T</code> if <code>T</code> is <code>Sendable</code>. <code>[]T</code> is cloned when sending.</li>
 <li><code>Array[T]</code> if <code>T</code>  is <code>Sendable</code></li>
-<li><code>Map[K, V]</code> if <code>K</code> and <code>V</code> are <code>Sendable</code></li>
-<li><code>[N]T</code> if <code>T</code> is <code>Sendable</code></li>
-<li><code>[..N]T</code> if <code>T</code> is <code>Sendable</code></li>
-<li>Composite types if all member types are <code>Sendable</code>.</li>
-<li>Choice types if all member payload types are <code>Sendable</code>.</li>
-<li>Function pointers.</li>
-<li><code>Ptr[T]</code>.</li>
+<li><code>Map[K, V]</code> and <code>Set[T]</code> if <code>K</code>, <code>V</code> and <code>T</code> are <code>Sendable</code></li>
+<li><code>[N]T</code> and <code>[..N]T</code> with references, if <code>T</code> is <code>Sendable</code></li>
+<li>Choice types with references, if all member payload types are <code>Sendable</code>.</li>
+<li><code>^T</code> if <code>T</code> is <code>Sendable</code>.</li>
 </ul>
 <p>Types that don't implement <code>Sendable</code> include:</p>
 <ul>
@@ -5644,6 +5746,7 @@ print(spawn sum(Point{x = 1, y = 2}).await())    --> 3
 <a href="#concurrency">^topic</a>
 <h3 id="worker-threads">Worker threads. <a href="#worker-threads">#</a></h3>
 <p>Spawned threads run on a pool of operating system threads that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores. A spawned thread that no worker picks up stays queued, and a thread that waits in <code>await</code> runs the queued threads itself.</p>
+<p>A worker that waits without the CPU, in a socket of <code>net</code>, an <code>http</code> request or <code>time.sleep</code>, does not count against the CPUs: while threads are queued another worker starts, up to 256 more than the CPUs, as Go starts a thread for a goroutine in a system call. So 64 threads that each wait on the network take about as long as one. A C function that waits (<code>#[extern]</code>) is marked the same way with <code>c.blocking_begin()</code> before the call and <code>c.blocking_end()</code> after it, on the same thread; on the main thread both do nothing.</p>
 <p>The WebAssembly builds have no threads: <code>spawn</code> is not available there and stops the VM. Fibers, <code>scope</code> blocks and generators work on every target.</p>
 <p>There is no API to create or to name an operating system thread from a script.</p>
 <a href="#concurrency">^topic</a>
@@ -6218,6 +6321,7 @@ print(gen.status())    --> GeneratorStatus.done
 
 const fib30 = fib(30)
 </code></pre>
+<p>A call that a compile-time evaluation makes runs on the compiler's own stack, so the calls can be nested at most 100 deep, and fewer when their bodies are large expressions: <code>fib(30)</code> recurses 30 calls deep and is fine, and a recursion that goes past the limit is the compile error 'Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.' Write a deep recursion as a loop. The limit of template expansions does not count these calls.</p>
 <p>An expression needs to be wrapped with <code>#{}</code> to perform inline evaluation if it's not already in a compile-time context:</p>
 <pre><code class="language-cy">-- Assign pre-computed value to a local.
 res := #{fib(30)}
@@ -6228,8 +6332,8 @@ res := #{fib(30)}
 <p>Types can be created from inline evaluation. Currently, only structs can be created with <code>meta.new_struct</code>:</p>
 <pre><code class="language-cy">type MyType[T Any] const: 
     struct_t := type.info(T).!struct
-    fields := [struct_t.fields.length]meta.StructField({name='', type=void, offset=0, state_offset=0})
-    for 0..struct_t.fields.length |i|:
+    fields := [struct_t.fields.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    for 0..struct_t.fields.len() |i|:
         field := struct_t.fields[i]
         fields[i] = {
             name = 'myfield' + str(i),
@@ -6238,7 +6342,42 @@ res := #{fib(30)}
             state_offset = 0,
         }
     return meta.new_struct(fields, {})
+
+type Foo:
+    a int
+    b str
+
+v := MyType[Foo]{myfield0=1, myfield1='x'}
+print(v.myfield1)    --> x
 </code></pre>
+<p>A text literal is an <code>EvalStr</code> at compile-time and <code>str(i)</code> is a <code>str</code>: <code>+</code> joins the two into an <code>EvalStr</code>, which is a <code>str</code> where one is expected.</p>
+<p>A type that the body creates (<code>meta.new_struct</code>) belongs to the declaration, so methods can be declared with its name. A flag set whose fields come from a list is declared in one place, and the methods read the same list:</p>
+<pre><code class="language-cy">use meta
+
+const FlagNames = [_]str{'verbose', 'color', 'dry_run'}
+
+type Flags const:
+    fields := [FlagNames.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    for 0..FlagNames.len() |i|:
+        fields[i] = {name=FlagNames[i], type=bool, offset=0, state_offset=0}
+    return meta.new_struct(fields, {})
+
+fn (&Flags) enabled() -> []str:
+    names := []str{}
+    #for 0..FlagNames.len() |i|:
+        if meta.access(self, #{FlagNames[i]}):
+            names.append(#{FlagNames[i]})
+    return names
+
+fn Flags :: all_off() -> Flags:
+    return {verbose=false, color=false, dry_run=false}
+
+f := Flags{verbose=true, color=false, dry_run=true}
+print(f.enabled())                     --> {'verbose', 'dry_run'}
+print(Flags.all_off().enabled().len()) --> 0
+</code></pre>
+<p>Adding <code>'trace'</code> to <code>FlagNames</code> adds the field and its place in <code>enabled()</code>. The methods move to the created type when the body has run. The body completes the type before that, so <code>@deinit</code>, <code>@copy</code>, <code>@clone</code> and <code>@send</code> can not be declared for it yet ('<code>@deinit</code> can not be declared for <code>Gen</code>: a type that a <code>const</code> body creates can not have <code>@deinit</code>, <code>@copy</code>, <code>@clone</code> or <code>@send</code> yet.'). A method can not be declared yet for a <code>type X[T] const:</code> template ('<code>m</code> can not be declared for <code>X</code>: a method can not be declared for a <code>type X[...] const:</code> template yet.').</p>
+<p>The type is what the body returns, so the body can not name the type it creates: <code>type.info(S)</code> or a field of type <code>?^S</code> inside <code>type S const:</code> is the compile error 'The type <code>S</code> can not be used before its <code>const</code> body returns it.' A struct that refers to itself is declared with <code>type S:</code>.</p>
 <a href="#metaprogramming">^topic</a>
 <h3 id="if-inline"><code>#if</code> inline. <a href="#if-inline">#</a></h3>
 <p>The <code>#if</code> statement performs inline evaluation on the condition expression and inserts it's child statements if the condition evaluates to <code>true</code>:</p>
@@ -6251,12 +6390,14 @@ res := #{fib(30)}
 <p>See <a href="#conditional-compilation" title="">Conditional compilation</a> for what an <code>#if</code> can hold at the top level of a file.</p>
 <a href="#metaprogramming">^topic</a>
 <h3 id="for-inline"><code>#for</code> inline. <a href="#for-inline">#</a></h3>
-<p>The <code>#for</code> statement iterates at compile-time and inserts it's child statements on every iteration. The following prints the name of every field in the type <code>Foo</code>:</p>
-<pre><code class="language-cy">#struct_t := type.info(Foo).!struct
-#for 0..struct_t.fields.length |i|:
-    #field := struct_t.fields[i]
-    print(#{field.name})
+<p>The <code>#for</code> statement iterates at compile-time and inserts it's child statements on every iteration. The following function prints the name of every field in the type <code>Foo</code>:</p>
+<pre><code class="language-cy">fn field_names():
+    #struct_t := type.info(Foo).!struct
+    #for 0..struct_t.fields.len() |i|:
+        #field := struct_t.fields[i]
+        print(#{field.name})
 </code></pre>
+<p>The body of a <code>#for</code> at the top level of a file can hold compile-time statements only (see <a href="#switch-inline" title=""><code>#switch</code> inline</a>), so a <code>#for</code> that inserts <code>print</code> calls goes in a function.</p>
 <a href="#metaprogramming">^topic</a>
 <h3 id="switch-inline"><code>#switch</code> inline. <a href="#switch-inline">#</a></h3>
 <p>The <code>#switch</code> statement evaluates at compile-time and inserts the child statements of the matching case block:</p>
@@ -6336,7 +6477,7 @@ print(vm.value_desc(res.val_t, res.value))
 <h2 id="reflection">Reflection. <a href="#reflection">#</a></h2>
 <p><code>type.info</code> returns compile-time type info. See <a href="api.html#meta" title=""><code>TypeInfo</code> docs</a>:</p>
 <pre><code class="language-cy">#info := type.info(Foo).!struct
-#meta.log(info.fields.length)
+#meta.log(info.fields.len())
 </code></pre>
 <p><code>type.of(e)</code> is the type of the expression <code>e</code>. The expression is only checked, never evaluated: <code>type.of(if (c) make() else other())</code> calls neither function, and a <code>move</code> inside it is a compile error.</p>
 <p>A trait has the case <code>.trait</code> with its name:</p>
@@ -6456,6 +6597,8 @@ fn (&Box[]) dup() -> T:
 <li><a href="#reading-input" title="">Reading input.</a></li>
 <li><a href="#running-programs" title="">Running programs.</a></li>
 <li><a href="#files-and-directories" title="">Files and directories.</a></li>
+<li><a href="#tcp-connections" title="">TCP connections.</a></li>
+<li><a href="#http-requests" title="">HTTP requests.</a></li>
 <li><a href="#json-and-toon" title="">JSON and TOON.</a></li>
 <li><a href="#regular-expressions" title="">Regular expressions.</a></li>
 <li><a href="#parsing-expression-grammars" title="">Parsing expression grammars.</a></li>
@@ -6660,6 +6803,15 @@ for paths |p|:
     text := os.read_file('docs/' + p) !else continue
     print('%{p}: %{text.lines().len()} lines')
 </code></pre>
+<p><code>walker.skip()</code> leaves out what is below the last entry: after a directory, everything in it, and after a file, the rest of its directory (walkdir's <code>skip_current_dir</code>, Go's <code>fs.SkipDir</code>). So a walk does not go into directories that it does not want:</p>
+<pre><code class="language-cy">w := os.open_dir('.')!.walk()
+while w.next()! |e|:
+    if e.kind == .directory and (e.name == '.git' or e.name == 'node_modules'):
+        w.skip()
+        continue
+    if e.kind == .file:
+        print(e.path)
+</code></pre>
 <p>Symbolic links are listed with the kind <code>.sym_link</code> and are not followed. The walker opens a handle of its own, closes each directory when it has read it, and closes the rest when it is destroyed, so a walk can stop early with <code>break</code>. An error from opening a directory below skips it: the next call goes on after it. So a walk that should not stop at a directory it can not read handles the error and goes on:</p>
 <pre><code class="language-cy">while true:
     next := walker.next() !else |err|:
@@ -6668,7 +6820,243 @@ for paths |p|:
     e := next ?else break
     print(e.path)
 </code></pre>
-<p><code>dir.iterator()</code> lists one directory without going below it.</p>
+<p><code>os.read_dir(path)</code> lists one directory without going below it. It returns the entries (<code>os.DirEntry</code>, with <code>name</code> and <code>kind</code>) sorted by name, by bytes, so <code>B.txt</code> comes before <code>a.txt</code>, and leaves out <code>.</code> and <code>..</code>:</p>
+<pre><code class="language-cy">use os
+
+for os.read_dir('.')! |e|:
+    switch e.kind:
+        case .directory: print('%{e.name}/')
+        case .file:      print(e.name)
+        else:            print('%{e.name} (%{e.kind})')
+</code></pre>
+<p><code>read_dir</code> reads the whole directory first. To read a large one an entry at a time, in the order of the OS, take <code>dir.iterator()</code> and pass the directory to each <code>next</code>:</p>
+<pre><code class="language-cy">dir := os.open_dir('logs')!
+iter := dir.iterator()
+while iter.next(&dir)! |e|:
+    print(e.name)
+</code></pre>
+<p>Renaming many files at once goes in two steps, so that a file can take a name that another file of the plan leaves (<code>scan-3.png</code> to <code>scan-2.png</code> while <code>scan-2.png</code> goes to <code>scan-1.png</code>): every file first moves into a directory of its own, then to its new name. With <code>rename_new</code> neither step replaces a file, so a name that the plan could not see as taken (<code>Name</code> for <code>name</code> on macOS) stops the rename instead of losing a file, and the files that moved go back. <code>examples/bulk_rename.cy</code> does this:</p>
+<pre><code class="language-cy">wait := dir + '/.bulk-rename'
+os.create_dir(wait)!
+moved, done := 0, 0
+try:
+    for renames |i, r|:
+        os.rename_new(dir + '/' + r.from, '%{wait}/%{i}')!
+        moved += 1
+    for renames |i, r|:
+        os.rename_new('%{wait}/%{i}', dir + '/' + r.to)!
+        done += 1
+else |err|:
+    -- Put every file that moved back under its old name.
+    for renames[..done] |i, r|:
+        os.rename_new(dir + '/' + r.to, '%{wait}/%{i}')!
+    for renames[..moved] |i, r|:
+        os.rename_new('%{wait}/%{i}', dir + '/' + r.from)!
+    os.remove_dir(wait)!
+    return err
+os.remove_dir(wait)!
+</code></pre>
+<p><code>os.create_dir(path)</code> makes one directory, and its parent must be there. <code>os.create_dir_all(path)</code> makes the missing directories above it too, and a directory that is already there is no error. <code>os.remove_dir(path)</code> removes an empty directory, and <code>os.remove_dir_all(path)</code> removes a directory with everything in it. It does not follow links: a link inside is removed, not what it points to, and a link at <code>path</code> is removed itself, also when <code>path</code> ends with <code>/</code>. A root (<code>/</code>, <code>C:\</code>) and a path that ends with <code>.</code> or <code>..</code> are the error <code>error.InvalidArgument</code>, and nothing is removed:</p>
+<pre><code class="language-cy">use os
+
+os.create_dir_all('out/2026/12')!
+os.write_file('out/2026/12/report.txt', 'done')!
+os.create_dir_all('out/2026/12')!     -- already there: no error
+
+os.remove_dir_all('out')!
+print(os.file_exists('out'))          --> false
+print(os.remove_dir_all('out').unwrap_error())  --> error.NotFound
+</code></pre>
+<p>A file that may not be there yet is asked for with <code>!else none</code>, which turns the error into an option, and <code>if ... |x|:</code> takes the option apart. A walk of the source then copies what is new or changed, the way <code>examples/copy_tree.cy</code> keeps a copy of a tree in step:</p>
+<pre><code class="language-cy">use os
+
+os.create_dir_all('backup')!
+walker := os.open_dir('photos')!.walk()     -- the walker keeps its own handle
+while walker.next()! |e|:
+    from, to := 'photos/' + e.path, 'backup/' + e.path
+    switch e.kind:
+        case .directory:
+            os.create_dir_all(to)!
+        case .file:
+            info := os.file_info(from)!
+            if os.file_info(to) !else none |old|:
+                -- Whole seconds: some file systems keep no more.
+                if old.kind == .file and old.size == info.size and old.mtime_sec == info.mtime_sec:
+                    continue
+            os.copy_file(from, to)!
+            os.set_file_mtime(to, info.mtime_sec, info.mtime_nsec)!
+        else:
+            pass                                -- links and devices are left out
+</code></pre>
+<p><code>os.temp_dir()</code> returns the directory for temporary files (<code>TMPDIR</code> or <code>/tmp</code>, and on Windows <code>TMP</code>, <code>TEMP</code>, <code>USERPROFILE</code> or the Windows directory). <code>os.make_temp_dir(prefix)</code> makes a new, empty directory in it, named by the prefix and random characters. Outside Windows only the user can read it. Remove it when done:</p>
+<pre><code class="language-cy">use os
+
+work := os.make_temp_dir('report-')!     -- /tmp/report-k3Xa9Q
+os.write_file(work + '/data.csv', 'a,b\n1,2\n')!
+-- ... use it ...
+os.remove_dir_all(work)!
+</code></pre>
+<p><code>os.file_info(path)</code> (and <code>File.info()</code>) also tells which file a path is: <code>inode</code> and <code>device</code> together are the same for every name of one file, hard links included, and differ between two files. An <code>inode</code> alone repeats on another device, so the pair is the key:</p>
+<pre><code class="language-cy">os.write_file('a.txt', 'x')!
+os.write_file('b.txt', 'x')!
+a, b := os.file_info('a.txt')!, os.file_info('b.txt')!
+print(a.inode == b.inode and a.device == b.device)   --> false
+</code></pre>
+<p><code>os.file_info</code> follows a symbolic link and tells of what it points to; <code>os.link_info</code> tells of the link itself, whose <code>kind</code> is <code>.sym_link</code>. <code>os.symlink(target, path)</code> makes a link, as <code>ln -s target path</code>: a relative target is relative to the directory of the link, and it need not be there. <code>os.read_link(path)</code> gives the target back as it was written:</p>
+<pre><code class="language-cy">os.write_file('notes.txt', 'v1')!
+os.symlink('notes.txt', 'latest')!
+print(os.read_link('latest')!)            --> notes.txt
+print(os.read_file('latest')!)            --> v1
+print(os.link_info('latest')!.kind)       --> FileKind.sym_link
+print(os.file_info('latest')!.kind)       --> FileKind.file
+</code></pre>
+<p>On Windows making a link needs Developer Mode or the privilege to, and gives <code>error.PermissionDenied</code> without them.</p>
+<p><code>os.set_file_mode(path, mode)</code> sets the permission bits, as <code>chmod</code>, and <code>FileInfo.mode</code> gives them back. A script that a program writes is made runnable this way:</p>
+<pre><code class="language-cy">os.write_file('run.sh', '#!/bin/sh\necho hi\n')!
+os.set_file_mode('run.sh', 0o755)!
+print((os.file_info('run.sh')!.mode && 0o777).fmt(.oct))   --> 755
+</code></pre>
+<p>Windows keeps only whether a file is read-only: a <code>mode</code> without the owner write bit (<code>0o200</code>) makes it read-only, and <code>FileInfo.mode</code> is <code>0o444</code> or <code>0o666</code> (<code>0o111</code> more for a directory), as Go has it. A read-only file can still be removed with <code>os.remove_file</code>, as on POSIX.</p>
+<p><code>os.set_file_mtime(path, sec, nsec)</code> sets the last modification time, in the seconds and nanoseconds since the UNIX epoch that <code>os.FileInfo</code> has (<code>mtime_sec</code>, <code>mtime_nsec</code>). A copy that should look as old as the original takes its time with it, and <code>time.unix(sec, nsec)</code> turns it into a <code>time.Time</code>:</p>
+<pre><code class="language-cy">use os
+use time
+
+os.copy_file('a.txt', 'b.txt')!
+info := os.file_info('a.txt')!
+os.set_file_mtime('b.txt', info.mtime_sec, info.mtime_nsec)!
+print(time.unix(info.mtime_sec, info.mtime_nsec)!)    -- 2026-12-04T09:30:00Z
+</code></pre>
+<p><code>os.append_file(path, text)</code> adds text at the end of a file and creates the file if it is missing, and <code>os.append_file_bytes</code> adds bytes. A file opened with <code>os.open_file(path, .append)</code> puts each write at the end, also when another process writes to the same file at the same time (<code>O_APPEND</code>). One write call goes out whole on a local file system, so a log line written with one <code>write</code> does not mix with the lines of another process (<code>write_all</code> can take several calls for a long line). A file opened with <code>.append</code> or <code>.write</code> can not be read. <code>.write</code> writes from the start of a file that must exist, over what is there, and <code>os.create_file(path)</code> empties the file first:</p>
+<pre><code class="language-cy">use os
+use time
+
+fn log(msg str) -> !void:
+    os.append_file('app.log', '%{time.now()} %{msg}\n')!
+
+log('started')!
+log('done')!
+
+-- One handle for many lines.
+out := os.open_file('app.log', .append)!
+for 0..3 |i|:
+    out.write_all('line %{i}\n')!
+</code></pre>
+<p><code>os.rename(src, dst)</code> renames or moves a file or a directory, and replaces a file at <code>dst</code>. It does not cross file systems: there it returns <code>error.CrossesDevices</code>, and the way is to copy, then remove the original. <code>os.copy_file(src, dst)</code> copies the contents of a file and creates or replaces <code>dst</code>. It does not copy the permissions or the times. Outside Windows, a directory at <code>src</code> is the error <code>error.IsADirectory</code> and the same file at both paths <code>error.InvalidArgument</code>, and neither changes <code>dst</code>. On Windows, <code>rename</code> does not replace a directory, or a file that is read-only or open:</p>
+<pre><code class="language-cy">use os
+
+os.write_file('notes.txt', 'v1')!
+os.copy_file('notes.txt', 'notes.bak')!     -- keep the old one
+os.write_file('notes.txt', 'v2')!
+os.rename('notes.txt', 'notes.bak')!        -- replaces `notes.bak`, `notes.txt` is gone
+print(os.read_file('notes.bak')!)           --> v2
+print(os.file_exists('notes.txt'))          --> false
+</code></pre>
+<p><code>os.rename_new(src, dst)</code> renames like <code>rename</code> but never replaces: when something is at <code>dst</code> it returns <code>error.AlreadyExists</code> and changes nothing. The check and the rename are one step, so no other process can put a file there in between, and a name that the file system takes for the same counts as there, such as <code>Notes.txt</code> for <code>notes.txt</code> on a macOS volume that ignores case. Asking <code>os.file_exists(dst)</code> first can not tell that, and leaves a gap:</p>
+<pre><code class="language-cy">fn keep(name str) -> !void:
+    os.rename_new('draft.txt', name) !else |err|:
+        print('`%{name}`: %{err}')         --> `notes.bak`: error.AlreadyExists
+        return
+    print('kept as `%{name}`')
+
+os.write_file('draft.txt', 'new')!
+keep('notes.bak')!
+</code></pre>
+<p>When both paths name the same file, macOS renames it (so <code>notes.txt</code> to <code>Notes.txt</code> changes only the case) and Linux returns <code>error.AlreadyExists</code>. A file system that can not rename without replacing gives <code>error.InvalidArgument</code> on Linux (some network file systems) and <code>error.Unsupported</code> on macOS.</p>
+<p><code>Wyhash</code> is the 64-bit hash that <code>Map</code> uses for strings. <code>Wyhash.hash(seed, bytes)</code> hashes bytes at once, and a <code>Wyhash(seed)</code> takes them in pieces with <code>update</code> and gives the hash with <code>final</code>, so a file is hashed without holding all of it. The hash is not cryptographic: two files with one hash are probably the same, and comparing their bytes makes sure. <code>examples/dup_finder.cy</code> hashes the files of one size this way:</p>
+<pre><code class="language-cy">fn hash_file(p str) -> !int:
+    file := os.open_file(p)!
+    h := Wyhash(0)
+    buf := []byte(64 * 1024, 0)
+    while:
+        n := file.read(buf.span())!
+        if n == 0:
+            return h.final()
+        h.update(buf[0..n])
+</code></pre>
+<p>The pieces may be cut anywhere: the hash is that of all the bytes in order.</p>
+<pre><code class="language-cy">h := Wyhash(0)
+h.update('ab'.span())
+h.update('c'.span())
+print(h.final() == Wyhash.hash(0, 'abc'.span()))   --> true
+</code></pre>
+<a href="#modules">^topic</a>
+<h3 id="tcp-connections">TCP connections. <a href="#tcp-connections">#</a></h3>
+<p>The <code>net</code> module connects to servers and listens for clients over TCP. <code>net.connect(host, port)</code> takes a name or an address, tries the addresses of a name one by one, and returns a <code>net.Conn</code>. <code>write</code> sends all of a <code>str</code> or bytes, <code>read(buf)</code> returns the number of bytes that arrived (0 once the other side has closed the connection), and <code>read_all()</code> reads until then. A whois server answers a line with text and closes:</p>
+<pre><code class="language-cy">use net
+use time
+
+conn := net.connect('whois.iana.org', 43, {timeout=time.seconds(5)})!
+conn.write('example.com\r\n')!
+print(str(conn.read_all()!))
+</code></pre>
+<p><code>{timeout=...}</code> limits the time to connect, for all the addresses together, and <code>conn.set_timeout(d)</code> limits each <code>read</code> and <code>write</code> after that; <code>none</code> (the start) waits as long as it takes. The errors are those of <code>os.Error</code>: <code>HostNotFound</code>, <code>ConnectionRefused</code> when nothing listens on the port, <code>TimedOut</code>, <code>ConnectionReset</code> when the other side broke the connection, <code>Unreachable</code> (no route, or an address that is not of this computer for <code>listen</code>) and <code>AddressInUse</code>. When a name has several addresses, each gets an even share of the time, but at least 2 seconds when there is that much, as in Go, so an IPv6 address without a route leaves time for the IPv4 one. An empty name is <code>error.InvalidArgument</code>. <code>net.resolve(host)</code> returns the addresses of a name as text (<code>{'127.0.0.1', '::1'}</code>), in the order of the system, which often puts IPv6 first. <code>net.resolve(host, {family=.ipv4})</code> keeps the addresses of one version (<code>net.Family</code>), and a name without one is <code>error.HostNotFound</code>.</p>
+<p><code>net.listen(host, port)</code> returns a <code>net.Listener</code>, and <code>accept()</code> waits for the next client, as long as it takes or up to <code>l.set_timeout(d)</code>, after which it is <code>error.TimedOut</code>. <code>'127.0.0.1'</code> takes connections from this computer alone, and port 0 picks a free port that <code>port()</code> tells. A connection and a listener are <code>NoCopy</code> and closed when they go out of scope. One can be moved to another thread (<code>spawn</code>), which gets its own handle to the socket, so a server can answer on a thread while the program goes on:</p>
+<pre><code class="language-cy">fn greet(server net.Listener) -> !void:
+    conn := server.accept()!
+    conn.write('hello\n')!
+
+server := net.listen('127.0.0.1', 0)!
+port := server.port()
+done := spawn greet(move server)
+conn := net.connect('127.0.0.1', port)!
+print(str(conn.read_all()!))     --> hello
+done.await()!
+</code></pre>
+<p>Tasks that <code>spawn</code> starts one after another each get a worker thread while the pool has one free (one fewer than the CPUs, and at least 2), so two servers can wait on two threads while the program talks to them. A thread that waits in a socket leaves its place to another (<a href="#worker-threads" title="">Worker threads</a>), so there can be more threads that wait on the network than CPUs.</p>
+<p>A <code>Conn</code> is an <code>io.Reader</code>, so <code>io.Scanner(&conn).next_line()</code> reads a line at a time. <code>next_line(limit)</code> cuts a line at <code>limit</code> bytes, as Python's <code>readline(limit)</code> does, so that a server that sends without a line break cannot fill the memory. WebAssembly has no sockets.</p>
+<p>An address in text, as a server names another one, is split with <code>net.split_host_port</code>: <code>'whois.arin.net:4321'</code> and <code>'[::1]:8080'</code> give a <code>net.HostPort</code> (<code>host</code>, <code>port</code>), and a missing port, a port out of 0 to 65535 or a bare IPv6 address is <code>error.InvalidArgument</code>, as in Go. With a default port the port may be left out: <code>net.split_host_port('2001:db8::1', 43)</code> is the address on port 43. <code>net.join_host_port(host, port)</code> and <code>str(hp)</code> write it back, with an IPv6 address in brackets.</p>
+<p>A chain of servers, each of which may send the question on to the next, is a loop over an option: <code>while next |server|:</code> runs as long as the last answer named another server, and a <code>Set</code> of the servers already asked stops a loop of referrals. <code>examples/whois.cy</code> follows the <code>refer:</code> of IANA to a registry and on to a registrar this way, and shows each answer as it comes, so a referral that fails keeps what came before:</p>
+<pre><code class="language-cy">fn lookup(query str, first net.HostPort) -> !void:
+    asked := Set[str]{}
+    var next ?net.HostPort = first
+    while next |server|:
+        key := server.text().lower()
+        if asked.contains(key):
+            break
+        asked.add(key)
+        answer := ask(&server, query) !else |err|:
+            if asked.size() == 1:
+                return err
+            eprint('Could not ask `%{server}`: %{err}')
+            break
+        print('== %{server}')
+        print(answer.trim_right())
+        next = referral(answer)
+</code></pre>
+<p>Work that waits on the network goes faster on several threads, also more threads than CPUs. A list is shared out, each share goes to a thread as an argument of <code>spawn</code>, and the lists of records that come back are joined, as <code>examples/port_scanner.cy</code> tries the ports of a host. A refused connection is a closed port, and no answer before the time limit, or <code>error.Unreachable</code>, a filtered one; other errors, such as <code>TooManyOpenFiles</code>, are shown for the port:</p>
+<pre><code class="language-cy">fn scan_all(address str, ports []int, workers int, timeout time.Duration) -> []Probe:
+    n := if (ports.len() < workers) ports.len() else workers
+    shares := [][]int(n, {})
+    for 0..ports.len() |i|:
+        shares[i % n] += ports[i]
+    var tasks []Future[[]Probe] = {}
+    for shares |share|:
+        tasks += spawn scan(address, share, timeout)
+    var res []Probe = {}
+    for tasks |task|:
+        res += task.await()
+    res.sort_by_key(|p| p.port)
+    return res
+</code></pre>
+<a href="#modules">^topic</a>
+<h3 id="http-requests">HTTP requests. <a href="#http-requests">#</a></h3>
+<p>The <code>http</code> module sends HTTP and HTTPS requests. <code>http.get(url)</code> returns an <code>http.Response</code> with the <code>status</code> code, the <code>reason</code> (<code>OK</code>), the <code>headers</code> by name in lower case, and the <code>body</code> as bytes. <code>text()</code> reads the body as UTF-8, and <code>header(name)</code> finds a header whatever its case:</p>
+<pre><code class="language-cy">use http
+use time
+
+res := http.get('https://example.com', {timeout=time.seconds(10)})!
+print('%{res.status} %{res.reason}')               --> 200 OK
+print(res.header('Content-Type') ?else '?')        --> text/html; charset=utf-8
+print(res.text()!.len())
+</code></pre>
+<p>A response is a <code>Response</code> whatever its status, also 404 or 500: <code>res.ok()</code> tells a 2xx. Only a request that gets no answer is an error, from <code>os.Error</code> (<code>HostNotFound</code>, <code>ConnectionRefused</code>, <code>TimedOut</code>, ...) or <code>http.HttpError</code>: <code>InvalidUrl</code>, <code>TooManyRedirects</code>, <code>TlsFailed</code> (a certificate that is not trusted) and <code>BadResponse</code> (a server that does not speak HTTP, or a body cut short). <code>timeout</code> limits the whole request, from connecting to the end of the body. Redirects to <code>http</code> and <code>https</code> URLs are followed up to <code>redirects</code> (10); with <code>redirects=0</code> the 3xx comes back as it is, and so does the redirect of a request with a body. A 303, and a 301 or 302 after a <code>POST</code>, go on with <code>GET</code>; the other methods are sent again as they are. <code>Authorization</code>, <code>Proxy-Authorization</code> and <code>Cookie</code> go only to the scheme, host and port of the URL: after a redirect elsewhere, also from <code>http</code> to <code>https</code> on the same host, they are left out. A <code>Host</code> of the caller is sent only to the server of the URL. A body in gzip, deflate or zstd is unpacked. A URL with a space or a control character is <code>error.InvalidUrl</code>; an IPv6 address in brackets (<code>http://[::1]/</code>) is not supported yet.</p>
+<p><code>http.request(method, url, opts)</code> sends another method, with <code>headers</code> and a <code>body</code>:</p>
+<pre><code class="language-cy">res := http.request('POST', 'https://httpbin.org/post', {
+    headers = {'Content-Type'='application/json'},
+    body = '{"name": "cyber"}',
+})!
+</code></pre>
+<p>WebAssembly has no HTTP.</p>
 <a href="#modules">^topic</a>
 <h3 id="json-and-toon">JSON and TOON. <a href="#json-and-toon">#</a></h3>
 <p>The <code>json</code> module parses and writes JSON (RFC 8259). The <code>toon</code> module encodes and decodes <a href="https://github.com/toon-format/spec" title="">TOON</a> (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use <code>json.Value</code>:</p>
@@ -6778,6 +7166,16 @@ print(regex.compile(`[,;]\s*`)!.split('a, b;c'))   --> {'a', 'b', 'c'}
 <p>In the replacement of <code>replace</code> (first match) and <code>replace_all</code>, <code>$1</code> and <code>${1}</code> stand for a group by number, <code>$name</code> and <code>${name}</code> by name, and <code>$$</code> for a dollar sign. A name takes the longest run of letters, digits and <code>_</code>, so write <code>${1}a</code>: <code>$1a</code> is the group named <code>1a</code>. A group that does not exist gives nothing. <code>replace</code> and <code>replace_all</code> also take a function of the groups in place of the replacement. It is called once for each match, from left to right, and what it returns goes in as it is: <code>$</code> has no meaning in it. A closure works too:</p>
 <pre><code class="language-cy">re := regex.compile(`(?P<key>\w+)=(\d+)`)!
 print(re.replace_all('a=1 b=22', |c| c['key'].upper() + ':' + c[2]))   --> A:1 B:22
+</code></pre>
+<p>A closure sees the locals around it, so a template can be filled for each file before a pattern uses it. <code>examples/bulk_rename.cy</code> turns each run of <code>#</code> into the number of the file, as wide as the run, and then lets the groups of the name fill the rest. A pattern made from a user's text is wrapped in <code>^(?:...)$</code> so that it has to match the whole name:</p>
+<pre><code class="language-cy">pattern := `IMG_(\d+)\.JPG`
+names := regex.compile('^(?:%{pattern})$')!
+hashes := regex.compile(`#+`)!
+for {'IMG_0007.JPG', 'IMG_0101.JPG'} |i, name|:
+    numbered := hashes.replace_all('trip-###-$1.jpg', |c| str(i + 1).pad_left(c[0].len(), '0'))
+    print(names.replace(name, numbered))
+--> trip-001-0007.jpg
+--> trip-002-0101.jpg
 </code></pre>
 <p><code>split(s)</code> returns the pieces between the matches, <code>split(s, limit)</code> at most <code>limit</code> pieces. <code>regex.escape(s)</code> returns a pattern that matches <code>s</code> itself.</p>
 <p><code>re.capture_names()</code> has an entry for each group, group 0 first, with <code>''</code> for a group without a name. It labels the groups of each match:</p>

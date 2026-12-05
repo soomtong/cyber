@@ -445,6 +445,17 @@ pub const Thread = struct {
 
     stack_trace: cy.StackTrace,
 
+    /// The host kept a reference with `cl_thread_retain` during this eval (main thread) or this thread's run
+    /// (spawned thread). The objects that it holds are alive without a cycle, so the end does not look for cycles
+    /// (`VM.checkCycles`, `Pool.dropThreadResult`). A reference still held at the next eval keeps the heap from
+    /// being empty at its start, which skips the check there too.
+    host_retained: bool = false,
+
+    /// The objects on the main thread's heap when the eval started: the main locals that `persist_main` carried
+    /// over, values that the host owns. Not zero, the end of the eval can not tell them from a cycle
+    /// (`VM.checkCycles`).
+    objects_at_eval_start: usize = 0,
+
     /// The suspended fibers by the futures that they await (`fiber_wait.zig`).
     waits: std.AutoHashMapUnmanaged(*cy.heap.FutureValue, cy.fiber_wait.WaitEntry) = .empty,
     /// The futures of spawned threads in `waits`.
@@ -1591,15 +1602,76 @@ pub const Thread = struct {
         }
     }
 
+    /// The objects that a `^T` cycle keeps alive (the docs' "Cycle detection"). Valid where nothing of the
+    /// program holds a heap object any more: the end of an eval after the main block and the globals were
+    /// released, and a spawned thread after its result was destructed. Every object still on the heap is then
+    /// kept alive by other objects on the heap, so the count needs no roots and no walk of the object graph.
     pub fn check_memory(self: *cy.Thread) !c.MemoryCheck {
         self.log_tracev("check memory.", .{});
-
-        // TODO: Detect cycles by iterating heap.
-        // Mark-sweep isn't a good fit since in unsafe sections of code, stack pointers might not point to a rc object.
-        // TODO: Optimize by only looking at cyclable objects.
         return c.MemoryCheck{
-            .num_cyc_objects = 0,
+            .num_cyc_objects = @intCast(self.heap.count_objects()),
         };
+    }
+
+    /// The panic message of a cycle that `check_memory` found: how many objects, and of which types.
+    /// `when` says when the check ran, as in 'after the program ended'.
+    pub fn allocCycleMsg(self: *cy.Thread, alloc: std.mem.Allocator, when: []const u8) ![]const u8 {
+        var counts: std.AutoArrayHashMapUnmanaged(cy.TypeId, u32) = .empty;
+        defer counts.deinit(alloc);
+        var total: usize = 0;
+        for (self.heap.heapPages.items) |page| {
+            for (&page.objects) |*pobj| {
+                if (pobj.head.free_span.meta == cy.NullId) continue;
+                var obj: *cy.HeapObject = @ptrCast(&pobj.data);
+                if (pobj.head.free_span.meta == cy.heap.BigObjectPtrType) {
+                    obj = @ptrCast(@alignCast(obj.pointer.ptr));
+                }
+                const res = try counts.getOrPut(alloc, obj.getTypeId());
+                if (!res.found_existing) res.value_ptr.* = 0;
+                res.value_ptr.* += 1;
+                total += 1;
+            }
+        }
+        // The types of the program first: a cycle can keep many strings and buffers alive, which would hide
+        // the type that forms it.
+        const core = self.c.vm.compiler.builtins_chunk;
+        const Sort = struct {
+            keys: []const cy.TypeId,
+            vals: []const u32,
+            heap: *cy.Heap,
+            core: *cy.Chunk,
+            fn isCore(ctx: @This(), id: cy.TypeId) bool {
+                const type_ = ctx.heap.getType(id);
+                if (type_.kind() == .null) return true;
+                return type_.sym().head.getRootChunk() == ctx.core;
+            }
+            pub fn lessThan(ctx: @This(), a: usize, b: usize) bool {
+                const a_core = ctx.isCore(ctx.keys[a]);
+                const b_core = ctx.isCore(ctx.keys[b]);
+                if (a_core != b_core) return b_core;
+                return ctx.vals[a] > ctx.vals[b];
+            }
+        };
+        counts.sort(Sort{ .keys = counts.keys(), .vals = counts.values(), .heap = &self.heap, .core = core });
+
+        var w = std.Io.Writer.Allocating.init(alloc);
+        defer w.deinit();
+        const noun = if (total == 1) "object is" else "objects are";
+        try w.writer.print("Reference cycle: {} heap {s} still alive {s}: ", .{total, noun, when});
+        const max_listed = 4;
+        for (counts.keys(), counts.values(), 0..) |type_id, n, i| {
+            if (i == max_listed) {
+                try w.writer.print(", ...", .{});
+                break;
+            }
+            if (i > 0) try w.writer.writeAll(", ");
+            try w.writer.print("`{s}` x{}", .{self.heap.getType(type_id).name(), n});
+        }
+        const them = if (total == 1) "it" else "them";
+        const their = if (total == 1) "its" else "their";
+        try w.writer.print(". A cycle of `^T` references keeps {s} alive, and {s} `@deinit` did not run. " ++
+            "Point back to a parent with an index or a key instead of a `^T`.", .{them, their});
+        return w.toOwnedSlice();
     }
 
     pub fn dump_stats(self: *const Thread) !void {

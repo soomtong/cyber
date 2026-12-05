@@ -5062,8 +5062,9 @@ a.next = b
   panicked: Reference cycle: ... after the thread ended: ...'. When the `Future` is dropped without `await`, the cycle is
   freed without a report.
 - An eval is not checked when its main locals outlive it or are swept: `persist_main` and `single_run` in
-  `CLEvalConfig`. Nor when `main` returns a value that owns heap objects, which the VM keeps for the host, or once the
-  host kept a reference of its own with `cl_thread_retain`. Such a host can count what is left with
+  `CLEvalConfig`. Nor when `main` returns a value that owns heap objects, which the VM keeps for the host, and not when
+  the heap held objects as the eval started (main locals of an earlier `persist_main` eval, values the host made) or the
+  host kept a reference with `cl_thread_retain` during the eval. Such a host can count what is left with
   `cl_thread_check_memory` after it released its references.
 
 ## Manual memory.

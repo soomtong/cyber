@@ -939,6 +939,7 @@ export fn cl_thread_release(t: *cy.Thread, val: u64) void {
 }
 
 export fn cl_thread_retain(t: *cy.Thread, val: u64) void {
+    t.host_retained = true;
     t.heap.retain(.{ .val = val });
 }
 

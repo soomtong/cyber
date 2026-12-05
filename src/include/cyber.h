@@ -1027,8 +1027,7 @@ size_t cl_thread_rc(CLThread* t);
 // Logs eval stats about the thread.
 void cl_thread_dump_stats(CLThread* t);
 
-// Returns the number of live objects.
-// This can be used to check if all objects were cleaned up after `clDeinit`.
+// Returns the number of live objects on the thread's heap.
 size_t cl_thread_count_objects(CLThread* t);
 
 // TRACE mode: Dump live objects recorded in global object map.
@@ -1041,7 +1040,10 @@ typedef struct CLMemoryCheck {
     uint32_t num_cyc_objects;
 } CLMemoryCheck;
 
-// Check memory for reference cycles which indicates a bug in the program.
+// Counts the objects that a reference cycle keeps alive. Valid where nothing holds a heap object of the thread any
+// more: after an eval without `persist_main` and `single_run`, once the host released the result
+// (`cl_vm_release_result`) and its own references (`cl_thread_retain`). Every object left then is in a cycle or kept
+// by one. The eval itself already panics for a cycle when the host kept no reference (docs: Cycle detection).
 CLMemoryCheck cl_thread_check_memory(CLThread* t);
 
 typedef struct CLTraceInfo {

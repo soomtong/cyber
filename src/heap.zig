@@ -207,7 +207,7 @@ pub const Heap = struct {
     pub fn count_objects(self: *Heap) usize {
         var count: usize = 0;
         for (self.heapPages.items) |page| {
-            var i: u32 = 1;
+            var i: u32 = 0;
             while (i < page.objects.len) {
                 const obj = &page.objects[i];
                 if (obj.head.free_span.meta != cy.NullId) {

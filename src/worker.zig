@@ -307,7 +307,7 @@ pub const Pool = struct {
                 if (@cmpxchgStrong(u8, &sync_state.state, 0, 2, .acq_rel, .acquire)) |actual| {
                     // The owner destructed the future while the thread ran (6). The thread drops its result.
                     std.debug.assert(actual == 6);
-                    pool.dropThreadResult(sync_state);
+                    pool.dropThreadResultQuiet(sync_state);
                 }
                 // The producer is done with the state. The owner can free it from here on.
                 pool.vm.releaseSharedState(sync_state);
@@ -319,8 +319,10 @@ pub const Pool = struct {
     /// Destructs a done thread's result in the thread's own heap and frees the thread. The caller owns the
     /// thread exclusively: the producer after the owner abandoned the future (6), or the owner after 2.
     /// Runs the thread's drop function on the calling OS thread, like `run_queued_task` runs a task there.
-    pub fn dropThreadResult(pool: *Pool, sync_state: *cy.sync.FutureSyncState) void {
-        const thread: *cy.Thread = @ptrCast(@alignCast(sync_state.thread orelse return));
+    /// Then nothing of the thread holds a heap object, so what is left is a `^T` cycle (`Thread.check_memory`):
+    /// returns its panic message, allocated with `pool.alloc`, and the heap is swept without `@deinit`.
+    pub fn dropThreadResult(pool: *Pool, sync_state: *cy.sync.FutureSyncState) ?[]const u8 {
+        const thread: *cy.Thread = @ptrCast(@alignCast(sync_state.thread orelse return null));
         const result = sync_state.result;
         const result_len = sync_state.result_len;
         sync_state.thread = null;
@@ -339,7 +341,18 @@ pub const Pool = struct {
         thread.c.fp_end = thread.c.stack_ptr + 1;
         // `@thread_drop(res Ptr[T])` returns `void`. Its argument is right after the call info.
         thread.c.stack_ptr[cy.thread.CallArgStart] = cy.Value{ .val = @intFromPtr(result) };
+        var cycle_msg: ?[]const u8 = null;
         if (thread.callFunc2(thread.c.stack_ptr, 0, .{ .val = sync_state.drop_func })) |_| {
+            const check = thread.check_memory() catch cy.fatal();
+            if (check.num_cyc_objects > 0) {
+                // Objects that the host kept with `cl_thread_retain` are alive without a cycle. They go with the
+                // thread's heap as before.
+                if (!thread.host_retained) {
+                    cycle_msg = thread.allocCycleMsg(pool.alloc, "after the thread ended") catch
+                        (pool.alloc.dupe(u8, "Reference cycle.") catch null);
+                }
+                _ = cy.thread.freeHeapPages(thread) catch {};
+            }
             if (cy.Trace) {
                 const grc = thread.heap.c.refCounts;
                 if (grc != 0) {
@@ -356,14 +369,25 @@ pub const Pool = struct {
         }
         thread.deinit(false);
         pool.alloc.destroy(thread);
+        return cycle_msg;
+    }
+
+    /// `dropThreadResult` where no thread is there to panic: the future was abandoned or never awaited.
+    /// A cycle is swept all the same.
+    fn dropThreadResultQuiet(pool: *Pool, sync_state: *cy.sync.FutureSyncState) void {
+        if (pool.dropThreadResult(sync_state)) |msg| {
+            log.tracev("{s}", .{msg});
+            pool.alloc.free(msg);
+        }
     }
 
     /// The owner took a done thread's result (`Future.await`): 2 -> 5, and the thread is freed.
-    pub fn claimThreadResult(pool: *Pool, sync_state: *cy.sync.FutureSyncState) void {
+    /// Returns the panic message of a cycle that the thread left (`dropThreadResult`).
+    pub fn claimThreadResult(pool: *Pool, sync_state: *cy.sync.FutureSyncState) ?[]const u8 {
         // Only the owner moves the state on from 2.
         std.debug.assert(@atomicLoad(u8, &sync_state.state, .acquire) == 2);
         @atomicStore(u8, &sync_state.state, 5, .release);
-        pool.dropThreadResult(sync_state);
+        return pool.dropThreadResult(sync_state);
     }
 
     /// The owner destructs the future of a spawned thread. Whichever of the owner and the producer ends
@@ -372,7 +396,10 @@ pub const Pool = struct {
     pub fn dropFuture(pool: *Pool, sync_state: *cy.sync.FutureSyncState) void {
         if (@cmpxchgStrong(u8, &sync_state.state, 0, 6, .acq_rel, .acquire)) |actual| {
             if (actual == 2) {
-                pool.claimThreadResult(sync_state);
+                if (pool.claimThreadResult(sync_state)) |msg| {
+                    log.tracev("{s}", .{msg});
+                    pool.alloc.free(msg);
+                }
             }
             // 3, 4: the producer freed the thread. 5: the result was received.
         }
@@ -384,7 +411,10 @@ pub const Pool = struct {
     pub fn dropUnclaimedResults(pool: *Pool, states: []const *cy.sync.FutureSyncState) void {
         for (states) |sync_state| {
             if (@atomicLoad(u8, &sync_state.state, .acquire) == 2) {
-                pool.claimThreadResult(sync_state);
+                if (pool.claimThreadResult(sync_state)) |msg| {
+                    log.tracev("{s}", .{msg});
+                    pool.alloc.free(msg);
+                }
             }
         }
     }

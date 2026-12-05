@@ -181,7 +181,8 @@ docs.md가 약속한 순환 탐지가 없었다(F-43). 결정 `docs/decisions/pr
   종료 코드는 1이다. 실행 중에는 비용이 없고, 끝에서 힙을 한 번 센다.
 - spawn 스레드는 결과를 destruct한 뒤 검사한다. 그 future의 `await`가 'Spawned thread panicked: Reference cycle: ... after the
   thread ended: ...'로 panic한다. await하지 않은 future의 순환은 보고 없이 정리된다.
-- 검사하지 않는 경우: `persist_main`, `single_run`, 관리되는 값을 돌려주는 `fn main() -> T`, `cl_thread_retain`을 부른 호스트.
+- 검사하지 않는 경우: `persist_main`, `single_run`, 관리되는 값을 돌려주는 `fn main() -> T`, 시작할 때 힙이 비어 있지 않던
+  eval(앞선 persist eval의 지역, 호스트가 만든 값), eval 중에 `cl_thread_retain`을 부른 호스트.
   tars-agent 세션 VM(`persist_main`)의 동작은 바뀌지 않는다.
 - C API: `cl_thread_check_memory`가 이제 남은 객체 수를 돌려준다(전에는 늘 0). `cl_thread_count_objects`가 각 힙 페이지의
   첫 칸을 세지 않던 것을 고쳤다.

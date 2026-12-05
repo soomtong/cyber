@@ -310,6 +310,7 @@ LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법�
 | F-270 | `type S const:` 본문의 `type.info(S)` · `var x S`가 'panic: incorrect alignment' | 해석 중인 `TypeConst.type`(undefined)을 `getStaticType` · `exprToValue`가 그대로 읽음 | F-267~269 리뷰 | 중간 | 2026-12-05 수정. 쓴 자리의 컴파일 오류, 테스트 `meta/type_const_self_error.cy` |
 | F-271 | 디버그 빌드에서 `const F = fib(25)`가 51초 | 컴파일 타임 호출마다 `ct_params` · `ct_locals`를 할당, 디버그 할당기의 스택 트레이스 기록이 97% | F-268 검증 | 낮음 | 2026-12-05 수정. `Chunk.inline_eval_pool` 재사용, 2.6초 |
 | F-272 | type const를 거친 컴파일 타임 멤버 접근 실패, const 이름으로 선언한 메서드가 사라짐 | 이름 조회가 type const를 돌려준 타입으로 넘기지 않음, 메서드가 TypeConst 자신의 모듈에 들어감 | F-270 리뷰 | 중간 | 2026-12-05 정책 결정 · 수정. 조회는 alias처럼, 메서드는 생성 타입만, 테스트 `meta/type_const_members.cy` 외 2 |
+| F-273 | spawn 스레드가 관리 타입 전역에 값을 쓰면(`g = {'x', 'y'}`) 그 값이 스레드 힙에 있다. 스레드가 끝나 힙이 해제되면 전역이 해제된 메모리를 가리킨다. 2026-12-05부터는 결과 destruct 뒤 검사가 남은 객체를 세어 await가 'Spawned thread panicked: Reference cycle: ...'로 멈추지만 순환은 아니다 | 전역은 스레드 사이에 공유되고, spawn 스레드의 전역 쓰기를 sema가 막지 않음 | F-43 수정의 Fable 리뷰 | 높음 | 열림. 후보: spawn 스레드의 관리 타입 전역 쓰기를 컴파일 오류로, 또는 전역을 스레드마다 |
 
 ## 우선순위 한 장 요약
 

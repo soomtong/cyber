@@ -606,6 +606,7 @@ pub const VM = struct {
     /// The tail of an eval whose program ran to its end: carries the main locals over and returns the result.
     fn finishExec(self: *VM, val: *Value) !C.EvalResult {
         self.markChunksInited();
+        try self.checkCycles();
         if (self.config.persist_main) {
             self.copyMainLocalSaves() catch |err| {
                 // The program ran, but its main locals cannot be carried over. The next eval starts over.
@@ -651,6 +652,45 @@ pub const VM = struct {
             .res = @ptrCast(val),
             .res_t = if (self.compiler.main_func) |main_func| main_func.sig.ret.id() else bt.Void,
         };
+    }
+
+    /// Panics the eval when objects outlived the program: a `^T` cycle keeps them alive (`Thread.check_memory`).
+    /// Checked where the main block released its locals and the globals, so not with `persist_main` or
+    /// `single_run`, and not when `main` returns a value that owns heap objects, which the VM keeps for the host.
+    /// Nor when the heap was not empty at the start (main locals of an earlier `persist_main` eval, values that the
+    /// host owns) or the host kept a reference during the eval (`cl_thread_retain`): those objects are alive without
+    /// a cycle. Like any panic, the heap is swept without the objects' `@deinit`.
+    fn checkCycles(self: *VM) !void {
+        if (self.config.persist_main or self.config.single_run) return;
+        if (self.main_thread.objects_at_eval_start > 0 or self.env_local_saves.items.len > 0) return;
+        if (self.main_thread.host_retained) return;
+        if (self.compiler.main_func) |main_func| {
+            if (main_func.sig.ret.isManaged()) return;
+        }
+        const t = self.main_thread;
+        const check = try t.check_memory();
+        if (check.num_cyc_objects == 0) return;
+
+        if (t.allocCycleMsg(t.alloc, "after the program ended")) |msg| {
+            t.c.panic_payload = (@as(u64, @intCast(@intFromPtr(msg.ptr))) & 0xffffffffffff) | (@as(u64, msg.len) << 48);
+            t.c.panic_type = vmc.PANIC_MSG;
+        } else |_| {
+            const msg: []const u8 = "OutOfMemory";
+            t.c.panic_payload = (@as(u64, @intCast(@intFromPtr(msg.ptr))) & 0xffffffffffff) | (@as(u64, msg.len) << 48);
+            t.c.panic_type = vmc.PANIC_STATIC_MSG;
+        }
+        // The program ended, so the panic has no frames.
+        t.stack_trace.deinit(t.alloc);
+        t.stack_trace.frames = &.{};
+        t.compact_trace.clearAndFree(t.alloc);
+
+        _ = try cy.thread.freeHeapPages(t);
+        // The values that the host cleanups stand in for are gone without their `@deinit`.
+        self.runCleanups();
+        t.heap.releaseFreePages();
+        self.dropMainResult(false);
+        t.resetStack();
+        return error.Panic;
     }
 
     /// The tail of an eval whose program stopped with `err`.
@@ -800,6 +840,8 @@ pub const VM = struct {
     pub fn prepEval(self: *VM, buf: *cy.ByteCodeBuffer) !void {
         self.main_thread.free_panic();
         self.main_thread.c.panic_type = vmc.PANIC_NONE;
+        self.main_thread.objects_at_eval_start = self.main_thread.heap.count_objects();
+        self.main_thread.host_retained = false;
         self.debug_tables = self.compiler.debug_tables.items;
     
         self.main_thread.c.pc = @ptrCast(&buf.ops.items[buf.main_pc]);

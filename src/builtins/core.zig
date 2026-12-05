@@ -1744,7 +1744,11 @@ pub fn thread_result(t: *cy.Thread) !C.Ret {
 pub fn thread_result_done(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
     const sync_state = t.param(*cy.sync.FutureSyncState);
-    t.c.vm.worker_pool.claimThreadResult(sync_state);
+    if (t.c.vm.worker_pool.claimThreadResult(sync_state)) |msg| {
+        // The result is already out. The awaiting thread panics for the cycle that the spawned one left.
+        defer t.c.vm.worker_pool.alloc.free(msg);
+        return t.ret_panic_fmt("Spawned thread panicked: {}", &.{cy.fmt.v(msg)});
+    }
     return C.RetOk;
 }
 

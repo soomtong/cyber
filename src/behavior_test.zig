@@ -887,6 +887,10 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_back_to_back.cy");
         run.case("concurrency/spawn_send_unicode_str.cy");
+        run.case("concurrency/spawn_send_records.cy");
+        run.case("concurrency/spawn_send_nocopy_error.cy");
+        run.case("concurrency/spawn_send_box_field_error.cy");
+        run.case("concurrency/spawn_send_deinit_error.cy");
         run.case("concurrency/spawn_drop.cy");
         run.case("concurrency/spawn_send_option.cy");
         run.case("types/error_set_spawn.cy");

@@ -172,3 +172,30 @@ VM 해제는 예외다. `stopSpawnedThreads`가 interrupt로 남은 작업을 �
   취소는 명시적 API가 생길 때 한다.
 - (해결) `VM.shared_states`가 VM 수명 동안 자랐다. "공유 상태의 회수" 절.
 - 스크립트가 끝난 뒤 남은 fire-and-forget 작업은 VM 해제의 interrupt로 멈춘다. 끝까지 기다리는 옵션은 필요해지면 한다.
+
+## 슬라이스와 레코드 보내기 (2026-12-05)
+
+예제 `port_scanner.cy`(포트 목록을 작업 여럿에 나누고 결과 목록을 받는다)가 `[]int`도 `[]Found`도 `spawn`에 넘기거나
+돌려받지 못했다('Expected sendable: []int'). 구조체마다 `@send`를 손으로 쓰는 것이 유일한 길이었다(`spawn_send.cy`의
+`Box`). 계획 목록의 두 항목을 했다.
+
+- `[]T`: `T`를 보낼 수 있으면 `Slice.@send`가 받는 스레드의 힙에 버퍼를 만들고 원소마다 `@send`. 하위 슬라이스는 제 원소만
+  보낸다(용량 = 길이). 버퍼는 `Ptr`로 받는다(`^`면 이 스레드가 남의 힙 객체를 retain한다, ustr 결함과 같은 이유).
+- 레코드: `@send`가 없는 구조체가 복사 가능하고(`NoCopy` 아님) `@deinit`이 없고 필드를 모두 보낼 수 있으면 필드마다
+  `@send`. `NoCopy` · `@deinit`은 자원을 가진다는 표시라 필드 복사는 틀리다(소켓 두 핸들). 이들과 상자 `^T` 필드를 가진
+  구조체는 전처럼 `@send`를 직접 쓴다. 상자 `^T`는 스크립트가 받는 스레드의 힙에 만들 길이 없어 아직 보내지 못한다
+  (`@new_object_undef(thread, ...)`는 core 안에서만).
+- 슬라이스로 자신을 담는 타입(`Tree{kids []Tree}`, std `peg.Capture`): `@sendable`이 끝없이 돌아 'Maximum resolve
+  depth'였고, `Future.@receive`의 `#if @sendable(T)` 때문에 `spawn` 없는 `Future[Tree]`도 깨졌다(리뷰에서 발견). 지나온
+  레코드 셋을 타입 매개변수로 넘기다가(`@sendable(T, a, b, c)`) 다시 만나면 참으로 본다: 그 레코드의 다른 필드는 위에서
+  본다. comptime 평가는 문자열 `contains`를 못 해 이름 목록 대신 타입 비교를 쓴다. 깊이 한도는 resolve 스택(20)에
+  정상 중첩이 먼저 걸려 버렸다. 레코드 넷 이상을 도는 상호 재귀는 여전히 resolve 한도 오류다.
+- 참조 없는 원소의 슬라이스는 `@memcpy` 한 번(20 MB `[]byte` 1.5 s → 4 ms, Debug).
+- 레코드 분기의 `@send`도 `@check_sendable`을 건다: 사용자 `@send`가 `self.xs.@send(dst)`로 `@deinit` 원소를 보내던 구멍.
+- 남은 것: 보내는 도중 panic하면 받는 힙에 만든 버퍼가 남는다(panic은 프로세스를 끝내므로 둔다).
+- `@sendable`은 `Slice`를 `@send` 유무보다 먼저 보고 원소 타입(`ptr` 필드의 child)으로 판단한다. `Future.@receive`가
+  `#if @sendable(T)`로 가르므로 보낼 수 없는 원소의 슬라이스가 참이 되면 안 된다.
+- 오류 문구: 'Expected sendable: `T`. `spawn` copies its arguments and its result to the other thread, which takes values
+  without references, `str`, and slices, options and structs of those. A `NoCopy` struct, one with `@deinit` or one with
+  a box `^T` field needs a method `@send(dst Thread) -> Self`.' 전에는 타입 이름뿐이었다.
+- 남은 계획: `Array` · `Map` · `Set`, 참조를 가진 `[N]T`, 참조 payload를 가진 choice.

@@ -5491,13 +5491,31 @@ The arguments of `spawn` and the return value of the entry function are sent. Th
 * Integers of any width: `int`, `i8`, `i16`, `i32`, `byte`, `r16`, `r32`, `r64`.
 * `bool`, `float`, `f32`, `symbol`, `error` and enums.
 * `str`. The string is copied to the receiving thread.
-* A struct that declares a `@send` method. A `NoCopy` one is moved into the call with `move` (`spawn serve(move server)`): the thread gets what `@send` returned, and the original is destroyed when it has been sent.
+* `[]T` if `T` can be sent. The slice and its elements are copied; a sub-slice sends its own elements alone, and two slices that shared a buffer get a buffer each.
+* A function pointer and a `Ptr[T]`, as they are: the address goes, not the memory it points to.
 * A struct without references is sent as its bytes.
+* A struct whose fields can all be sent, when it is copyable (not `NoCopy`) and has no `@deinit`: each field is sent.
+* A struct that declares a `@send` method. A `NoCopy` one is moved into the call with `move` (`spawn serve(move server)`): the thread gets what `@send` returned, and the original is destroyed when it has been sent.
 * `?T` and `!T` if `T` can be sent.
 
-Sending another type is a compile error: `Expected sendable: []int`. An option or a result is sent when its payload can be sent: `?str` and `!str` are sent with the `@send` of `str`, and `?[]int` is a compile error: `Expected sendable: ?[]int`. The arguments and the result follow the same rules.
+A list of records goes to a thread and comes back without more code:
+```cy
+type Found:
+    port int
+    name str
 
-A struct is sent with its `@send` method. It receives the thread that the value is sent to and returns the value for that thread:
+fn scan(ports []int) -> []Found:
+    var res []Found = {}
+    for ports |p|:
+        res += Found{port=p, name='port %{p}'}
+    return res
+
+print(spawn scan({22, 80}).await()[1].name)    --> port 80
+```
+
+Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a box `^Node` field. The arguments and the result follow the same rules. A type that holds itself through a slice (`Tree{kids []Tree}`) can be sent; a box `^T` cannot yet.
+
+A struct with a `@send` method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own `@send` (`self.name.@send(dst)`). This is the way for a `NoCopy` type or a type with `@deinit` that owns a resource:
 ```cy
 type Point:
     x int
@@ -5513,15 +5531,11 @@ print(spawn sum(Point{x = 1, y = 2}).await())    --> 3
 ```
 
 These types are not `Sendable` yet: *Planned Feature*
-* `[]T` if `T` is `Sendable`. `[]T` is cloned when sending.
 * `Array[T]` if `T`  is `Sendable`
-* `Map[K, V]` if `K` and `V` are `Sendable`
-* `[N]T` if `T` is `Sendable`
-* `[..N]T` if `T` is `Sendable`
-* Composite types if all member types are `Sendable`.
-* Choice types if all member payload types are `Sendable`.
-* Function pointers.
-* `Ptr[T]`.
+* `Map[K, V]` and `Set[T]` if `K`, `V` and `T` are `Sendable`
+* `[N]T` and `[..N]T` with references, if `T` is `Sendable`
+* Choice types with references, if all member payload types are `Sendable`.
+* `^T` if `T` is `Sendable`.
 
 Types that don't implement `Sendable` include:
 * Reference types: `^T`, `&T`, `&&T`, `[&]T`.

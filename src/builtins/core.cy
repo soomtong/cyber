@@ -1507,6 +1507,39 @@ type Slice[T Any]:
     -- The rest represents the buffer capacity.
     header  int
 
+--| Copies the slice and its elements (`@send`) to the heap of thread `dst`. Elements that cannot be sent are a
+--| compile error at `spawn` (`@sendable`).
+fn (&Slice[]) @send(dst Thread) -> Self:
+    n := self.len()
+    if n == 0:
+        return {
+            buf    = none,
+            ptr    = none,
+            _len   = 0,
+            header = 1 << 63,
+        }
+    -- As `new_slice_buffer`, in the heap of `dst`: a `Ptr`, since this thread's heap does not have the buffer.
+    nbytes := 8 + type.size(T) * n
+    raw := as[Ptr[RawBuffer[byte]]] @new_object_undef(dst, type.id(RawBuffer[byte]), 8 + nbytes)
+    raw.length = nbytes
+    count := slice_buffer_count(raw)
+    count.* = 0
+    elems := slice_buffer_elems(T, raw)
+    #if !type.managed(T) and type.is_copyable(T):
+        -- Values without references are their bytes.
+        @memcpy(as elems, as self.ptr, type.size(T) * n)
+        count.* = n
+    #else:
+        for 0..n |i|:
+            @ptr_init(elems + i, @send(dst, self.ptr + i))
+            count.* = i + 1
+    return {
+        buf    = as raw,
+        ptr    = elems,
+        _len   = n,
+        header = n,
+    }
+
 fn Slice[] :: @init_sequence(init [&]T) -> Self:
     if init.length == 0:
         return {
@@ -3870,9 +3903,18 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
     @nop('@send: ' + type.name(T))
 
     #switch type.info(T):
-        #case .struct:
+        #case .struct |struct_t|:
             #if meta.has_decl(T, '@send'):
                 return src.@send(dst)
+            #else type.managed(T):
+                -- A record (`@sendable_fields`): each field is sent. A `@send` of the user that sends a field of
+                -- another type gets here without the check of `spawn`.
+                @check_sendable(T)
+                var res T = undef
+                #for 0..struct_t.fields.len() |i|:
+                    #field := struct_t.fields[i]
+                    @ptr_init(*meta.access(res, field.name), @send(dst, *meta.access(src, field.name)))
+                return move res
             #else:
                 return @send_bytes(T, src)
         #case .option |option_t|:
@@ -3896,6 +3938,35 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
         #else:
             return @send_bytes(T, src)
 
+-- A struct of references that has no `@send` is sent field by field when it is a plain record: copyable (not
+-- `NoCopy`, which owns a resource), without `@deinit`, and with fields that can all be sent.
+#[consteval]
+fn @sendable_fields(T type, a type, b type) -> bool:
+    #if !type.is_copyable(T) or meta.has_decl(T, '@deinit'):
+        return false
+    #switch type.info(T):
+        #case .struct |struct_t|:
+            #for 0..struct_t.fields.len() |i|:
+                #field := struct_t.fields[i]
+                #if !@sendable(field.type, T, a, b):
+                    return false
+            return true
+        #else:
+            return false
+
+-- The element type of `Slice[E]`: the child of its `ptr` field.
+#[consteval]
+fn Slice_elem(T type) -> type:
+    #switch type.info(T):
+        #case .struct |struct_t|:
+            #for 0..struct_t.fields.len() |i|:
+                #field := struct_t.fields[i]
+                #if field.name == 'ptr':
+                    #switch type.info(field.type):
+                        #case .ptr |p|:
+                            return p.child
+    meta.error('Expected a slice: ' + type.name(T))
+
 -- A value without references is sent as its bytes.
 fn @send_bytes(%T type, src Ptr[T]) -> T:
     #if !type.managed(T) and type.is_copyable(T):
@@ -3903,20 +3974,34 @@ fn @send_bytes(%T type, src Ptr[T]) -> T:
     #else:
         meta.error('Expected sendable: ' + type.name(T))
 
---| Whether `@send` can copy a value of `T` to another thread: a struct with a `@send` method, a value without
---| references, or an option or a result whose payload can be sent.
+--| Whether `@send` can copy a value of `T` to another thread: a value without references, a struct with a `@send`
+--| method, a slice of values that can be sent, a struct whose fields can all be sent (and that is copyable and
+--| has no `@deinit`), or an option or a result whose payload can be sent.
 #[consteval]
 fn @sendable(T type) -> bool:
+    return @sendable(T, void, void, void)
+
+-- `a`, `b` and `c` are the last records on the way down, the nearest first (`void` for none). A type that holds
+-- itself through a slice (`Tree{kids []Tree}`, or `A{bs []B}` and `B{as []A}`) comes back to one of them: it is
+-- taken as sendable there, as the check of that record higher up looks at its other fields.
+#[consteval]
+fn @sendable(T type, a type, b type, c type) -> bool:
+    #if T == a or T == b or T == c:
+        return true
     #switch type.info(T):
         #case .struct:
+            #if type.is_instance_of(T, Slice):
+                return @sendable(Slice_elem(T), a, b, c)
             #if meta.has_decl(T, '@send'):
                 return true
+            #if type.managed(T):
+                return @sendable_fields(T, a, b)
         #case .option |option_t|:
             #if type.managed(T):
-                return @sendable(option_t.child)
+                return @sendable(option_t.child, a, b, c)
         #case .result |result_t|:
             #if type.managed(T):
-                return @sendable(result_t.child)
+                return @sendable(result_t.child, a, b, c)
     return !type.managed(T) and type.is_copyable(T)
 
 --| Generic copy for any type.
@@ -6499,7 +6584,10 @@ fn @spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
 -- The arguments of `spawn` and the result of the spawned function are copied by `@send`.
 fn @check_sendable(%T type):
     #if !@sendable(T):
-        meta.error('Expected sendable: ' + type.name(T))
+        meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
+            'other thread, which takes values without references, `str`, and slices, options and structs of those. ' +
+            'A `NoCopy` struct or one with `@deinit` needs a method `@send(dst Thread) -> Self`; a box `^T` ' +
+            'cannot be sent yet.')
 
 #[bind]
 fn @new_shared_state() -> Ptr[byte]

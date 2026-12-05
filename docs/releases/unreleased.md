@@ -94,6 +94,9 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   `whois.cy` 데모가 멈춤). 이제 대기 중인 작업 수까지 세어 작업자를 더 띄운다.
   작업자는 CPU가 적어도 최소 2개다.
 - 고침: `spawn`에 ASCII가 아닌 문자열(`'é'`, `'\xb5'`)을 넘기면 panic('Retaining untracked heap object')했다.
+- 더해짐: `spawn`이 슬라이스 `[]T`(원소를 보낼 수 있으면)와 레코드(`@send`도 `@deinit`도 없고 `NoCopy`가 아니며 필드를 모두
+  보낼 수 있는 구조체)를 인자와 결과로 주고받는다. 전에는 'Expected sendable: []int'라 구조체마다 `@send`를 써야 했다.
+  보낼 수 없는 타입의 오류 문구가 무엇을 보낼 수 있고 어떻게 고치는지 말한다.
 - 더해짐: 모듈 `http`. `http.get(url, {timeout, headers, redirects})` · `http.request(method, url, {body, ...})` →
   `Response`(`status` · `reason` · `headers`(소문자 이름) · `body` []byte, `text()` · `header(name)` · `ok()`). 4xx · 5xx는
   오류가 아니다. 오류는 `os.Error`와 `HttpError`(`InvalidUrl` · `TooManyRedirects` · `TlsFailed` · `BadResponse`).

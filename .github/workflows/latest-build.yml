@@ -248,16 +248,17 @@ jobs:
       - name: Run tests.
         if: env.BUILD_TARGET == 'wasm32-wasi'
         run: |
+          # wasm3's default stack of 64 KiB overflows in 100 nested compile-time calls (meta/ct_call_depth_error.cy).
           zig build build-test -Dtarget=wasm32-wasi -Doptimize=ReleaseSafe ${{ env.DEV_FLAG }}
-          wasm3/build/wasm3 zig-out/bin/lib_test.wasm
-          wasm3/build/wasm3 zig-out/bin/cli_test.wasm
-          wasm3/build/wasm3 zig-out/bin/trace_test.wasm
-          wasm3/build/wasm3 zig-out/bin/behavior_test.wasm
+          wasm3/build/wasm3 --stack-size 4194304 zig-out/bin/lib_test.wasm
+          wasm3/build/wasm3 --stack-size 4194304 zig-out/bin/cli_test.wasm
+          wasm3/build/wasm3 --stack-size 4194304 zig-out/bin/trace_test.wasm
+          wasm3/build/wasm3 --stack-size 4194304 zig-out/bin/behavior_test.wasm
           zig build build-test -Dtarget=wasm32-wasi -Doptimize=ReleaseFast ${{ env.DEV_FLAG }}
-          wasm3/build/wasm3 zig-out/bin/lib_test.wasm
-          wasm3/build/wasm3 zig-out/bin/cli_test.wasm
-          wasm3/build/wasm3 zig-out/bin/trace_test.wasm
-          wasm3/build/wasm3 zig-out/bin/behavior_test.wasm
+          wasm3/build/wasm3 --stack-size 4194304 zig-out/bin/lib_test.wasm
+          wasm3/build/wasm3 --stack-size 4194304 zig-out/bin/cli_test.wasm
+          wasm3/build/wasm3 --stack-size 4194304 zig-out/bin/trace_test.wasm
+          wasm3/build/wasm3 --stack-size 4194304 zig-out/bin/behavior_test.wasm
 
       - name: Build.
         run: zig build ${{ env.BUILD_CMD }} ${{ env.ZIG_MODE_FLAG }} ${{ env.ZIG_TARGET_FLAG }} ${{ env.DEV_FLAG }} -Dbuild=${{ env.BUILD }} -Dcommit=${{ env.COMMIT }}

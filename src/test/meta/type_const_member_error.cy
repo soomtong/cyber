@@ -1,27 +1,22 @@
-use meta
-
 type UnixPath:
     text str
 
-type WinPath:
-    text str
-
+-- A body that returns `WinPath` on Windows and `UnixPath` elsewhere would get a method declared for `Path` on only one
+-- of the two types, depending on the system. So a method can not be declared for a `const` name whose body returns an
+-- existing type. The body here returns one type on every system, so that the message is the same everywhere.
 type Path const:
-    if meta.system() == .windows:
-        return WinPath
     return UnixPath
 
--- The method would be declared for only one of the two types, depending on the system.
 fn (&Path) is_abs() -> bool:
     return self.text.starts_with('/')
 
 --cytest: error
 --CompileError: `is_abs` can not be declared for `Path`: the `const` body returns the existing type `UnixPath`. Declare it for `UnixPath`.
 --
---@MainPath():15:1:
+--@MainPath():10:1:
 --fn (&Path) is_abs() -> bool:
 --^~~~~~~~~~~~~~~~~~~~~~~~~~~~
---@MainPath():9:1:
+--@MainPath():7:1:
 --type Path const:
 --^~~~~~~~~~~~~~~~
 --

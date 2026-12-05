@@ -796,6 +796,8 @@ fn test_modules(run: *Runner) void {
             run.case("modules/os_files.cy");
             run.case("modules/net.cy");
             run.case("modules/http.cy");
+            // It waits on sockets of `net`.
+            run.case("concurrency/spawn_back_to_back.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).
@@ -899,7 +901,6 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/scope_ready_spawn.cy");
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");
-        run.case("concurrency/spawn_back_to_back.cy");
         run.case("concurrency/spawn_send_unicode_str.cy");
         run.case("concurrency/spawn_blocking_pool.cy");
         run.case("concurrency/spawn_send_records.cy");

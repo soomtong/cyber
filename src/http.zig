@@ -85,17 +85,18 @@ pub const StdHttpClient = struct {
 
     fn fetch(ptr: *anyopaque, alloc: std.mem.Allocator, method: std.http.Method, uri: std.Uri, headers: Headers) anyerror!Response {
         const self: *StdHttpClient = @ptrCast(@alignCast(ptr));
-        var buf = try std.ArrayList(u8).initCapacity(alloc, 0);
-        defer buf.deinit(alloc);
+        // The body goes to `buf`: without a `response_writer` the client reads it and drops it.
+        var buf: std.Io.Writer.Allocating = .init(alloc);
+        defer buf.deinit();
         const res = try self.client.fetch(.{
-            .response_writer = null,
+            .response_writer = &buf.writer,
             .method = method,
             .location = .{ .uri = uri },
             .headers = headers,
         });
         return Response{
             .status = res.status,
-            .body = try buf.toOwnedSlice(alloc),
+            .body = try buf.toOwnedSlice(),
         };
     }
 

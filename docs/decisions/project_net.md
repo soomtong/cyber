@@ -73,3 +73,34 @@ std만으로 쓸 수 있는 것이 없다.
   (`InvalidArgument`), Windows `WSANO_RECOVERY` · `WSAENETDOWN` 매핑. 남은 것: Windows 10 2004 이전의 `WSAPoll`은 연결 실패를
   알리지 않아 시간 제한 없는 연결이 멈출 수 있다. `set_timeout`은 `send`마다 새로 걸려 큰 `write`는 더 오래 걸릴 수 있다.- Windows 실측(2026-12-05): `modules/net.cy`와 실제 `whois.iana.org` 조회가 통과. `set_timeout`의 `DWORD` 변환 컴파일 오류를
   고쳤다(Windows 분기는 그곳에서만 컴파일된다).
+
+## 구현 (`http`, 2026-12-05)
+
+- `src/std/http.cy`(API) · `src/std/http.zig`(바인딩 `_fetch`). Zig `std.http.Client`의 낮은 수준 API(`request` ·
+  `receiveHead` · `readerDecompressing`)로 상태 · 이유 · 헤더 · 본문을 얻는다. `fetch`는 상태만 돌려준다.
+- 시간 제한: Zig 클라이언트에는 동작하는 제한이 없다(`ConnectTcpOptions.timeout`은 쓰이지 않음). `stdx.io()`는 동시성이 없어,
+  `http` 전용 `Io.Threaded`(처음 쓸 때 만듦)와 그 위의 클라이언트를 두고 `Io.Select`로 요청과 `sleep`을 경주시킨다. 진 쪽은
+  취소된다(막힌 시스템 호출은 신호로 깨움). 실측: 응답 대기 500 ms 제한이 505 ms, 연결 대기 300 ms가 306 ms에 끝난다.
+- 잘린 본문: 클라이언트가 연결이 닫히면 `Content-Length`보다 짧아도 성공으로 끝내서, 압축 없는 본문은 길이를 비교해
+  `BadResponse`로 돌린다.
+- 기존 결함: `StdHttpClient.fetch`가 `response_writer = null`로 본문을 버려 `os.fetch_url`과 URL import가 늘 빈 본문이었다.
+  `Allocating` writer로 고쳤다.
+- 리뷰(Fable) 반영: 본문을 받는 중의 취소 · 잘린 gzip이 `bodyErr().?`에서 프로세스를 죽이던 것, URL의 공백 · CR LF로 요청
+  줄에 헤더를 끼우던 것, 빈 헤더 이름의 assert, 304 · 204 · 1xx의 `Content-Length`를 본문 길이로 보던 것, `[::1]`이
+  `Unknown`이던 것(`InvalidUrl`, 문서에 미지원). 클라이언트가 스스로 보내는 헤더(`Host` · `User-Agent` · `Accept-Encoding` ·
+  `Content-Type`)는 대체하고, `Content-Length` · `Transfer-Encoding` · `Connection`은 거부한다.
+- 리다이렉트를 직접 따라간다: Zig 0.17 클라이언트는 `privileged_headers`를 받기만 하고 보내지 않아(결함), 인증 헤더를
+  다른 호스트에 넘기지 않으려면 처음부터 막을 수밖에 없었다. `Authorization` · `Proxy-Authorization` · `Cookie`는 첫 URL과
+  같은 스킴 · 호스트 · 포트에만 보낸다(Zig는 상위 도메인이 같으면 보냄, 더 엄격하게). 303은 GET으로 바꾼다. `Location`은
+  64 KiB 버퍼에 쌓는다.
+- `Threaded.init`이 `SIGPIPE`에 처리기를 달아, `cyber app.cy | head -1`이 `print`의 `BrokenPipe`로 panic(rc 134)했다.
+  `print`가 그때 기본 동작으로 되돌려 신호로 끝난다(rc 141, 전과 같음).
+- 두 번째 리뷰 반영: `Location`의 공백 · LF가 다음 요청 줄에 실리던 것(이제 `BadResponse`), 다른 서버로 간 뒤에도
+  사용자 `Host`가 남던 것, 본문 없는 `POST`가 301 · 302에서 `POST`로 다시 나가던 것(브라우저 · curl · Zig처럼 `GET`),
+  zstd가 `Accept-Encoding`에 없어 `BadResponse`이던 것(버퍼도 `window_len + block_size_max`가 필요), 사용자
+  `Authorization`과 URL의 `user:pass@`가 둘 다 나가던 것.
+- 작업자 풀: `spawn` 둘을 잇달아 하면 두 번째가 작업자를 못 얻던 결함을 대기열 수로 고쳤고, 작업자는 CPU가 적어도
+  최소 2개로 한다. 소켓을 기다리는 작업이 작업자를 붙잡으므로, 서버 둘을 띄우는 테스트 · 예제가 1 · 2 CPU에서 서로를
+  기다리지 않게 하려는 것. 스레드를 못 만들어도 `spawn`은 실패하지 않고 쉬는 작업자나 `await`에서 돈다.
+- `spawn`에 ASCII가 아닌 문자열을 넘기면 panic('Retaining untracked heap object')하던 결함(HEAD에도 있었음):
+  `@init_ustr_undef(thread, len)`가 다른 스레드의 버퍼를 `^StrBuffer`로 받아 이 스레드에서 retain했다. ASCII 쪽처럼 `Ptr`.

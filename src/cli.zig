@@ -4,6 +4,7 @@ const zt = stdx.testing;
 const builtin = @import("builtin");
 const build_config = @import("build_config");
 const os_mod = @import("std/os.zig");
+const http_mod = @import("std/http.zig");
 const test_mod = @import("std/test.zig");
 const cache = @import("cache.zig");
 const C = @import("capi.zig");
@@ -64,6 +65,7 @@ const named_std_mods = [_]StdEntry{
     .{ "libc", .{ .src = @embedFile("std/libc.cy") } },
     .{ "os", .{ .src = os_mod.Src, .bind_fn = &os_mod.bind } },
     .{ "net", .{ .src = @embedFile("std/net.cy") } },
+    .{ "http", .{ .src = http_mod.Src, .bind_fn = &http_mod.bind } },
     .{ "cli", .{ .src = Src, .bind_fn = &bind } },
 };
 
@@ -182,7 +184,25 @@ fn print(_: ?*C.Thread, str: C.Bytes) callconv(.c) void {
     }
 
     const slice = C.from_bytes(str);
-    std.Io.File.stdout().writeStreamingAll(stdx.io(), slice) catch @panic("error");
+    std.Io.File.stdout().writeStreamingAll(stdx.io(), slice) catch |err| {
+        if (err == error.BrokenPipe) stdoutClosed();
+        @panic("error");
+    };
+}
+
+/// The reader of stdout went away (`cyber app.cy | head -1`). The program ends as it would by `SIGPIPE`, which
+/// `std.Io.Threaded.init` (the `http` module) turns into an error: quietly, with status 141 for the shell.
+fn stdoutClosed() noreturn {
+    if (builtin.os.tag != .windows) {
+        const act: std.posix.Sigaction = .{
+            .handler = .{ .handler = std.posix.SIG.DFL },
+            .mask = std.posix.sigemptyset(),
+            .flags = 0,
+        };
+        std.posix.sigaction(.PIPE, &act, null);
+        if (builtin.link_libc) _ = std.c.raise(.PIPE);
+    }
+    std.process.exit(141);
 }
 
 pub fn loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec_: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {

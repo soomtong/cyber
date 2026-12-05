@@ -1,0 +1,391 @@
+const std = @import("std");
+const builtin = @import("builtin");
+const stdx = @import("stdx");
+const C = @import("../capi.zig");
+const cli = @import("../cli.zig");
+const zErrFunc = cli.zErrFunc;
+const is_wasm = builtin.target.cpu.arch.isWasm();
+
+pub const Src = @embedFile("http.cy");
+
+const funcs = [_]struct { []const u8, C.BindFunc }{
+    .{ "_fetch", zErrFunc(fetch) },
+};
+
+pub fn bind(_: ?*C.VM, mod: ?*C.Sym) callconv(.c) C.Bytes {
+    for (funcs) |e| {
+        C.mod_add_func(mod.?, e.@"0", e.@"1");
+    }
+    return C.to_bytes("");
+}
+
+/// Mirrored by `FetchRaw` in `http.cy`.
+const FetchRaw = extern struct {
+    status: i64,
+    reason: C.str,
+    headers: C.str,
+    body: C.str,
+    fail: i64,
+};
+
+/// Mirrored by `fetch_error` in `http.cy`.
+const Fail = enum(i64) {
+    none = 0,
+    invalid_url = 1,
+    host_not_found = 2,
+    refused = 3,
+    reset = 4,
+    unreachable_ = 5,
+    timed_out = 6,
+    tls = 7,
+    redirects = 8,
+    bad_response = 9,
+    out_of_memory = 10,
+    unknown = 11,
+    unsupported = 12,
+};
+
+/// The response, in the allocator of the VM thread.
+const Out = struct {
+    status: i64 = 0,
+    reason: []u8 = &.{},
+    headers: []u8 = &.{},
+    body: []u8 = &.{},
+    fail: Fail = .none,
+
+    fn deinit(o: Out, alloc: std.mem.Allocator) void {
+        alloc.free(o.reason);
+        alloc.free(o.headers);
+        alloc.free(o.body);
+    }
+};
+
+/// `fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int) -> FetchRaw`.
+/// `headers` holds `name: value` lines, and so does the `headers` of the result. A `timeout_ns` below 0 waits as
+/// long as it takes. The request runs on a task of `Io` that is canceled when the time is up.
+fn fetch(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, FetchRaw);
+    var method_s = C.thread_param(t, C.str);
+    defer C.str_deinit(t, &method_s);
+    var url_s = C.thread_param(t, C.str);
+    defer C.str_deinit(t, &url_s);
+    var headers_s = C.thread_param(t, C.str);
+    defer C.str_deinit(t, &headers_s);
+    var body_s = C.thread_param(t, C.str);
+    defer C.str_deinit(t, &body_s);
+    const has_body = C.thread_int(t) != 0;
+    const timeout_ns = C.thread_int(t);
+    const redirects = C.thread_int(t);
+
+    if (comptime is_wasm) {
+        ret.* = .{ .status = 0, .reason = C.str_init(t, ""), .headers = C.str_init(t, ""), .body = C.str_init(t, ""), .fail = @intFromEnum(Fail.unsupported) };
+        return C.RetOk;
+    }
+
+    const alloc = C.thread_allocator(t);
+    const g = global();
+
+    const method = std.meta.stringToEnum(std.http.Method, C.str_bytes(method_s)) orelse {
+        return C.thread_ret_panic(t, "Unknown method.");
+    };
+
+    // `http.cy` checked the names and the values. The headers that the client sends by itself are replaced, and
+    // those that carry credentials are not sent on to another host after a redirect.
+    var extra: std.ArrayList(std.http.Header) = .empty;
+    defer extra.deinit(alloc);
+    var privileged: std.ArrayList(std.http.Header) = .empty;
+    defer privileged.deinit(alloc);
+    var std_headers: std.http.Client.Request.Headers = .{};
+    var lines = std.mem.splitScalar(u8, C.str_bytes(headers_s), '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
+        const name = line[0..colon];
+        const value = std.mem.trimStart(u8, line[colon + 1 ..], " ");
+        const header: std.http.Header = .{ .name = name, .value = value };
+        if (std.ascii.eqlIgnoreCase(name, "host")) {
+            std_headers.host = .{ .override = value };
+        } else if (std.ascii.eqlIgnoreCase(name, "user-agent")) {
+            std_headers.user_agent = .{ .override = value };
+        } else if (std.ascii.eqlIgnoreCase(name, "accept-encoding")) {
+            std_headers.accept_encoding = .{ .override = value };
+        } else if (std.ascii.eqlIgnoreCase(name, "content-type")) {
+            std_headers.content_type = .{ .override = value };
+        } else if (std.ascii.eqlIgnoreCase(name, "authorization") or std.ascii.eqlIgnoreCase(name, "proxy-authorization") or
+            std.ascii.eqlIgnoreCase(name, "cookie"))
+        {
+            // It replaces the one that the client makes of `user:pass@` in the URL.
+            if (std.ascii.eqlIgnoreCase(name, "authorization")) std_headers.authorization = .omit;
+            try privileged.append(alloc, header);
+        } else {
+            try extra.append(alloc, header);
+        }
+    }
+
+    const args = Args{
+        .client = &g.client,
+        .alloc = gpa,
+        .method = method,
+        .url = C.str_bytes(url_s),
+        .headers = extra.items,
+        .privileged = privileged.items,
+        .std_headers = std_headers,
+        .body = if (has_body) C.str_bytes(body_s) else null,
+        .redirects = @intCast(std.math.clamp(redirects, 0, std.math.maxInt(u16) - 1)),
+    };
+    const out = if (timeout_ns < 0) request(args) else withTimeout(&g.threaded, args, @intCast(timeout_ns));
+    defer out.deinit(gpa);
+
+    ret.* = .{
+        .status = out.status,
+        .reason = C.str_init(t, out.reason),
+        .headers = C.str_init(t, out.headers),
+        .body = C.str_init(t, out.body),
+        .fail = @intFromEnum(out.fail),
+    };
+    return C.RetOk;
+}
+
+/// For the memory that a request task uses on another thread.
+const gpa = std.heap.smp_allocator;
+
+/// The client of `http` and the `Io` that it runs on. `stdx.io()` has no concurrency, and a time limit needs a
+/// task that can be canceled: the request runs on a task of this `Threaded`, which interrupts its blocking calls
+/// when it is canceled. Made on first use and kept until the process ends.
+const Global = struct {
+    threaded: std.Io.Threaded,
+    client: std.http.Client,
+};
+
+var global_state: Global = undefined;
+/// 0: not made, 1: being made, 2: ready.
+var global_ready = std.atomic.Value(u8).init(0);
+
+fn global() *Global {
+    if (global_ready.load(.acquire) != 2) {
+        if (global_ready.cmpxchgStrong(0, 1, .acquire, .acquire) == null) {
+            global_state.threaded = std.Io.Threaded.init(gpa, .{});
+            global_state.client = .{ .allocator = gpa, .io = global_state.threaded.io() };
+            global_ready.store(2, .release);
+        } else {
+            while (global_ready.load(.acquire) != 2) std.atomic.spinLoopHint();
+        }
+    }
+    return &global_state;
+}
+
+const Args = struct {
+    client: *std.http.Client,
+    alloc: std.mem.Allocator,
+    method: std.http.Method,
+    url: []const u8,
+    headers: []const std.http.Header,
+    privileged: []const std.http.Header,
+    std_headers: std.http.Client.Request.Headers,
+    body: ?[]const u8,
+    redirects: u16,
+};
+
+const Race = union(enum) {
+    done: Out,
+    time_up: void,
+};
+
+/// Runs the request and a sleep of `ns` side by side. The first to end wins, and the other is canceled.
+fn withTimeout(threaded: *std.Io.Threaded, args: Args, ns: u64) Out {
+    const io = threaded.io();
+    var buf: [2]Race = undefined;
+    var select = std.Io.Select(Race).init(io, &buf);
+    select.concurrent(.done, request, .{args}) catch {
+        // No thread to run it on: without the time limit.
+        return request(args);
+    };
+    select.concurrent(.time_up, sleep, .{ io, ns }) catch {
+        const first = select.await() catch Race{ .time_up = {} };
+        while (select.cancel()) |rest| freeRace(rest, args.alloc);
+        return switch (first) {
+            .done => |o| o,
+            .time_up => .{ .fail = .timed_out },
+        };
+    };
+    const first = select.await() catch Race{ .time_up = {} };
+    while (select.cancel()) |rest| freeRace(rest, args.alloc);
+    return switch (first) {
+        .done => |o| o,
+        .time_up => .{ .fail = .timed_out },
+    };
+}
+
+fn freeRace(r: Race, alloc: std.mem.Allocator) void {
+    switch (r) {
+        .done => |o| o.deinit(alloc),
+        .time_up => {},
+    }
+}
+
+fn sleep(io: std.Io, ns: u64) void {
+    io.sleep(.fromNanoseconds(@intCast(ns)), .awake) catch {};
+}
+
+fn request(args: Args) Out {
+    return requestInner(args) catch |err| .{ .fail = failFor(err) };
+}
+
+fn requestInner(args: Args) !Out {
+    const alloc = args.alloc;
+    var uri = std.Uri.parse(args.url) catch return .{ .fail = .invalid_url };
+    if (uri.host == null) return .{ .fail = .invalid_url };
+    const first_uri = uri;
+
+    // The redirects are followed here: the client of Zig 0.17 keeps `privileged_headers` but never sends them.
+    // Each `Location` is kept in `aux`, which the URI that it resolves to points into.
+    const aux_all = try alloc.alloc(u8, 64 * 1024);
+    defer alloc.free(aux_all);
+    var aux: []u8 = aux_all;
+    var method = args.method;
+    var std_headers = args.std_headers;
+    var with_credentials = true;
+    var hops: u16 = 0;
+    var sent: std.ArrayList(std.http.Header) = .empty;
+    defer sent.deinit(alloc);
+
+    while (true) {
+        sent.clearRetainingCapacity();
+        try sent.appendSlice(alloc, args.headers);
+        if (with_credentials) try sent.appendSlice(alloc, args.privileged);
+        var req = try args.client.request(method, uri, .{
+            .redirect_behavior = .unhandled,
+            .headers = std_headers,
+            .extra_headers = sent.items,
+            .keep_alive = false,
+        });
+        defer req.deinit();
+        req.accept_encoding[@intFromEnum(std.http.ContentEncoding.zstd)] = true;
+
+        if (args.body) |body| {
+            req.transfer_encoding = .{ .content_length = body.len };
+            var bw = try req.sendBodyUnflushed(&.{});
+            try bw.writer.writeAll(body);
+            try bw.end();
+            try req.connection.?.flush();
+        } else {
+            try req.sendBodiless();
+        }
+
+        var response = try req.receiveHead(&.{});
+        const code = @intFromEnum(response.head.status);
+        const is_redirect = code == 301 or code == 302 or code == 303 or code == 307 or code == 308;
+        // A request with a body is not sent again, so its redirects come back as they are.
+        if (is_redirect and args.body == null and args.redirects > 0) {
+            if (response.head.location) |location| {
+                if (hops == args.redirects) return error.TooManyHttpRedirects;
+                if (location.len > aux.len) return error.HttpRedirectLocationOversize;
+                // The URI keeps the bytes of `Location` as they are: a space or a line break would end the request
+                // line of the next request early and start a header of its own.
+                for (location) |b| {
+                    if (b <= 0x20 or b == 0x7f) return error.HttpRedirectLocationInvalid;
+                }
+                @memcpy(aux[0..location.len], location);
+                const next = uri.resolveInPlace(location.len, &aux) catch return error.HttpRedirectLocationInvalid;
+                if (!std.ascii.eqlIgnoreCase(next.scheme, "http") and !std.ascii.eqlIgnoreCase(next.scheme, "https"))
+                    return error.UnsupportedUriScheme;
+                // Credentials go only where the first request went: the same scheme, host and port.
+                if (!sameOrigin(first_uri, next)) with_credentials = false;
+                // A `Host` of the caller names the server of the first URL.
+                if (!sameOrigin(uri, next)) std_headers.host = .default;
+                // 303, and 301 and 302 after a `POST` (as browsers, curl and Zig do), go on with `GET`.
+                if ((code == 303 and method != .HEAD) or ((code == 301 or code == 302) and method == .POST)) {
+                    method = .GET;
+                    std_headers.content_type = .omit;
+                }
+                uri = next;
+                hops += 1;
+                continue;
+            }
+        }
+        return readResponse(args, method, &response);
+    }
+}
+
+fn sameOrigin(a: std.Uri, b: std.Uri) bool {
+    if (!std.ascii.eqlIgnoreCase(a.scheme, b.scheme)) return false;
+    var buf_a: [std.Io.net.HostName.max_len]u8 = undefined;
+    var buf_b: [std.Io.net.HostName.max_len]u8 = undefined;
+    const host_a = std.Io.net.HostName.fromUri(a, &buf_a) catch return false;
+    const host_b = std.Io.net.HostName.fromUri(b, &buf_b) catch return false;
+    if (!std.ascii.eqlIgnoreCase(host_a.bytes, host_b.bytes)) return false;
+    const default_port: u16 = if (std.ascii.eqlIgnoreCase(a.scheme, "https")) 443 else 80;
+    return (a.port orelse default_port) == (b.port orelse default_port);
+}
+
+fn readResponse(args: Args, method: std.http.Method, response: *std.http.Client.Response) !Out {
+    const alloc = args.alloc;
+    // The head is gone once the body is read.
+    var headers: std.ArrayList(u8) = .empty;
+    errdefer headers.deinit(alloc);
+    var it = response.head.iterateHeaders();
+    while (it.next()) |h| {
+        try headers.print(alloc, "{s}: {s}\n", .{ h.name, h.value });
+    }
+    const reason = try alloc.dupe(u8, response.head.reason);
+    errdefer alloc.free(reason);
+    const status: i64 = @intFromEnum(response.head.status);
+    // The client ends the body where the connection ends, also before `Content-Length`.
+    // A response to `HEAD`, a 1xx, 204 and 304 have no body whatever `Content-Length` says.
+    const no_body = method == .HEAD or status < 200 or status == 204 or status == 304;
+    const expect_len: ?u64 = if (response.head.content_encoding == .identity and !no_body)
+        response.head.content_length
+    else
+        null;
+
+    const decompress_buffer: []u8 = switch (response.head.content_encoding) {
+        .identity => &.{},
+        .zstd => try alloc.alloc(u8, std.compress.zstd.default_window_len + std.compress.zstd.block_size_max),
+        .deflate, .gzip => try alloc.alloc(u8, std.compress.flate.max_window_len),
+        .compress => return error.UnsupportedCompressionMethod,
+    };
+    defer alloc.free(decompress_buffer);
+
+    var body: std.Io.Writer.Allocating = .init(alloc);
+    errdefer body.deinit();
+    var transfer_buffer: [64]u8 = undefined;
+    var decompress: std.http.Decompress = undefined;
+    const reader = response.readerDecompressing(&transfer_buffer, &decompress, decompress_buffer);
+    _ = reader.streamRemaining(&body.writer) catch |err| switch (err) {
+        // The reader keeps the error of the connection, or of the unpacking.
+        error.ReadFailed => return response.bodyErr() orelse error.HttpBodyUnreadable,
+        else => |e| return e,
+    };
+
+    if (expect_len) |n| {
+        if (body.written().len != n) return error.HttpBodyTruncated;
+    }
+    const headers_out = try headers.toOwnedSlice(alloc);
+    errdefer alloc.free(headers_out);
+    return .{
+        .status = status,
+        .reason = reason,
+        .headers = headers_out,
+        .body = try body.toOwnedSlice(),
+    };
+}
+
+fn failFor(err: anyerror) Fail {
+    const name = @errorName(err);
+    const eq = std.mem.eql;
+    if (eq(u8, name, "OutOfMemory")) return .out_of_memory;
+    if (eq(u8, name, "Canceled") or eq(u8, name, "Timeout") or eq(u8, name, "ConnectionTimedOut")) return .timed_out;
+    if (eq(u8, name, "ConnectionRefused")) return .refused;
+    if (eq(u8, name, "ConnectionResetByPeer") or eq(u8, name, "ConnectionAborted") or eq(u8, name, "BrokenPipe")) return .reset;
+    if (eq(u8, name, "NetworkUnreachable") or eq(u8, name, "HostUnreachable") or eq(u8, name, "NetworkDown")) return .unreachable_;
+    if (eq(u8, name, "UnknownHostName") or eq(u8, name, "NameServerFailure") or eq(u8, name, "HostLacksNetworkAddresses") or
+        eq(u8, name, "TemporaryNameServerFailure") or eq(u8, name, "NoAddressReturned")) return .host_not_found;
+    if (eq(u8, name, "InvalidHostName") or eq(u8, name, "NameTooLong")) return .invalid_url;
+    if (std.mem.startsWith(u8, name, "Tls") or std.mem.startsWith(u8, name, "Certificate")) return .tls;
+    if (eq(u8, name, "TooManyHttpRedirects")) return .redirects;
+    if (eq(u8, name, "UnsupportedUriScheme") or eq(u8, name, "UriMissingHost") or eq(u8, name, "InvalidFormat") or
+        eq(u8, name, "InvalidPort") or eq(u8, name, "UnexpectedCharacter") or eq(u8, name, "UriHostTooLong")) return .invalid_url;
+    if (std.mem.startsWith(u8, name, "Http") or eq(u8, name, "UnsupportedCompressionMethod") or eq(u8, name, "EndOfStream") or
+        eq(u8, name, "ReadFailed") or eq(u8, name, "InvalidContentLength") or eq(u8, name, "RedirectRequiresResend")) return .bad_response;
+    return .unknown;
+}

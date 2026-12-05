@@ -790,6 +790,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/os.cy");
             run.case("modules/os_files.cy");
             run.case("modules/net.cy");
+            run.case("modules/http.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).

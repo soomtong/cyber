@@ -6467,6 +6467,7 @@ fn (&Box[]) dup() -> T:
   * [Running programs.](#running-programs)
   * [Files and directories.](#files-and-directories)
   * [TCP connections.](#tcp-connections)
+  * [HTTP requests.](#http-requests)
   * [JSON and TOON.](#json-and-toon)
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
@@ -6958,6 +6959,29 @@ print(str(conn.read_all()!))     --> hello
 done.await()!
 ```
 WebAssembly has no sockets.
+
+### HTTP requests.
+The `http` module sends HTTP and HTTPS requests. `http.get(url)` returns an `http.Response` with the `status` code, the `reason` (`OK`), the `headers` by name in lower case, and the `body` as bytes. `text()` reads the body as UTF-8, and `header(name)` finds a header whatever its case:
+```cy
+use http
+use time
+
+res := http.get('https://example.com', {timeout=time.seconds(10)})!
+print('%{res.status} %{res.reason}')               --> 200 OK
+print(res.header('Content-Type') ?else '?')        --> text/html; charset=utf-8
+print(res.text()!.len())
+```
+
+A response is a `Response` whatever its status, also 404 or 500: `res.ok()` tells a 2xx. Only a request that gets no answer is an error, from `os.Error` (`HostNotFound`, `ConnectionRefused`, `TimedOut`, ...) or `http.HttpError`: `InvalidUrl`, `TooManyRedirects`, `TlsFailed` (a certificate that is not trusted) and `BadResponse` (a server that does not speak HTTP, or a body cut short). `timeout` limits the whole request, from connecting to the end of the body. Redirects to `http` and `https` URLs are followed up to `redirects` (10); with `redirects=0` the 3xx comes back as it is, and so does the redirect of a request with a body. A 303, and a 301 or 302 after a `POST`, go on with `GET`; the other methods are sent again as they are. `Authorization`, `Proxy-Authorization` and `Cookie` go only to the scheme, host and port of the URL: after a redirect elsewhere, also from `http` to `https` on the same host, they are left out. A `Host` of the caller is sent only to the server of the URL. A body in gzip, deflate or zstd is unpacked. A URL with a space or a control character is `error.InvalidUrl`; an IPv6 address in brackets (`http://[::1]/`) is not supported yet.
+
+`http.request(method, url, opts)` sends another method, with `headers` and a `body`:
+```cy
+res := http.request('POST', 'https://httpbin.org/post', {
+    headers = {'Content-Type'='application/json'},
+    body = '{"name": "cyber"}',
+})!
+```
+WebAssembly has no HTTP.
 
 ### JSON and TOON.
 The `json` module parses and writes JSON (RFC 8259). The `toon` module encodes and decodes [TOON](https://github.com/toon-format/spec) (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use `json.Value`:

@@ -1,0 +1,184 @@
+use t 'test'
+use http
+use net
+use time
+
+-- A server on a thread that answers each of its connections with the next of `replies` (split by `|`), and
+-- returns the requests it got, joined by `|`.
+fn serve(l net.Listener, replies str) -> !str:
+    var got []str = {}
+    for replies.split('|') |reply|:
+        conn := l.accept()!
+        conn.set_timeout(time.seconds(5))!
+        req := read_request(&conn)!
+        got += req
+        conn.write(reply)!
+    return got.join('|')
+
+-- The head and the body of a request: the body is as long as `Content-Length` says.
+fn read_request(conn &net.Conn) -> !str:
+    var data []byte = {}
+    buf := []byte(4096, 0)
+    while:
+        text := str(data)
+        if text.index('\r\n\r\n') |end|:
+            len := 0
+            for text[0..end].split('\r\n') |line|:
+                if line.lower().starts_with('content-length:'):
+                    len = int.parse(line[15..].trim(' '))!
+            if data.len() >= end + 4 + len:
+                return text
+        n := conn.read(buf.span())!
+        if n == 0:
+            return str(data)
+        data += buf[0..n]
+
+-- A server that takes a request and does not answer for 2 seconds.
+fn hold(l net.Listener) -> !void:
+    conn := l.accept()!
+    conn.set_timeout(time.seconds(5))!
+    _ = read_request(&conn)!
+    time.sleep(time.seconds(2))
+
+-- A server that sends the head and a part of the body, and then nothing for 2 seconds.
+fn trickle(l net.Listener) -> !void:
+    conn := l.accept()!
+    conn.set_timeout(time.seconds(5))!
+    _ = read_request(&conn)!
+    conn.write('HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npart')!
+    time.sleep(time.seconds(2))
+
+type Server:
+    port int
+    task Future[!str]
+
+fn start(replies str) -> !Server:
+    l := net.listen('127.0.0.1', 0)!
+    port := l.port()
+    return Server{port=port, task=spawn serve(move l, replies)}
+
+-- A response with any status, its headers by name in lower case, and the body.
+srv := start('HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Twice: a\r\nX-Twice: b\r\nContent-Length: 5\r\n\r\nhello')!
+res := http.get('http://127.0.0.1:%{srv.port}/path?q=1')!
+t.eq(200, res.status)
+t.eq('OK', res.reason)
+t.eq(true, res.ok())
+t.eq('text/plain', res.header('Content-Type').?)
+t.eq('a, b', res.header('x-twice').?)
+t.eq(true, res.header('missing') == none)
+t.eq('hello', res.text()!)
+req := srv.task.await()!
+t.eq(true, req.starts_with('GET /path?q=1 HTTP/1.1\r\n'))
+
+srv = start('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n')!
+res = http.get('http://127.0.0.1:%{srv.port}/')!
+t.eq(404, res.status)
+t.eq(false, res.ok())
+t.eq(0, res.body.len())
+_ = srv.task.await()!
+
+-- A redirect is followed; with `redirects=0` it is returned.
+moved := 'HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n'
+srv = start(moved + '|HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext')!
+res = http.get('http://127.0.0.1:%{srv.port}/old')!
+t.eq('next', res.text()!)
+t.eq(true, srv.task.await()!.contains('GET /next '))
+srv = start(moved)!
+res = http.get('http://127.0.0.1:%{srv.port}/old', {redirects=0})!
+t.eq(302, res.status)
+t.eq('/next', res.header('location').?)
+_ = srv.task.await()!
+
+-- A redirect beyond `redirects`.
+loop := 'HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\n\r\n'
+srv = start(loop + '|' + loop + '|' + loop)!
+t.eq(error.TooManyRedirects, http.get('http://127.0.0.1:%{srv.port}/', {redirects=2}).unwrap_error())
+_ = srv.task.await()!
+
+-- A request with a method, headers and a body.
+srv = start('HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n')!
+res = http.request('POST', 'http://127.0.0.1:%{srv.port}/items', {headers={'Content-Type'='application/json'}, body='{"a":1}'})!
+t.eq(201, res.status)
+req = srv.task.await()!
+t.eq(true, req.starts_with('POST /items '))
+t.eq(true, req.lower().contains('content-type: application/json\r\n'))
+t.eq(1, req.lower().split('content-type:').len() - 1)
+t.eq(true, req.lower().contains('content-length: 7\r\n'))
+t.eq(true, req.ends_with('\r\n\r\n{"a":1}'))
+
+-- Errors: a time limit, a server that does not speak HTTP, nothing listening, and URLs.
+l := net.listen('127.0.0.1', 0)!
+hold_port := l.port()
+held := spawn hold(move l)
+start_t := time.monotonic()
+t.eq(error.TimedOut, http.get('http://127.0.0.1:%{hold_port}/', {timeout=time.millis(300)}).unwrap_error())
+t.eq(true, (time.monotonic() - start_t).millis() < 1500)
+held.await()!
+-- A body cut short of its `Content-Length`.
+srv = start('HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nsl')!
+t.eq(error.BadResponse, http.get('http://127.0.0.1:%{srv.port}/').unwrap_error())
+_ = srv.task.await()!
+srv = start('this is not http\r\n\r\n')!
+t.eq(error.BadResponse, http.get('http://127.0.0.1:%{srv.port}/').unwrap_error())
+_ = srv.task.await()!
+closed := net.listen('127.0.0.1', 0)!
+closed_port := closed.port()
+closed.close()
+t.eq(error.ConnectionRefused, http.get('http://127.0.0.1:%{closed_port}/').unwrap_error())
+t.eq(error.InvalidUrl, http.get('ftp://example.com/').unwrap_error())
+t.eq(error.InvalidUrl, http.get('not a url').unwrap_error())
+t.eq(error.HostNotFound, http.get('http://no-such-host.invalid/').unwrap_error())
+t.eq(error.InvalidArgument, http.request('FETCH', 'http://127.0.0.1/', {}).unwrap_error())
+t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers={'X'='a\r\nb'}}).unwrap_error())
+t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers={''='v'}}).unwrap_error())
+t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers={'A B'='v'}}).unwrap_error())
+t.eq(error.InvalidArgument, http.get('http://127.0.0.1/', {headers={'Content-Length'='3'}}).unwrap_error())
+-- A space or a line break in the URL would start a header of its own.
+t.eq(error.InvalidUrl, http.get('http://127.0.0.1/x a\r\nX-Inj: 1').unwrap_error())
+
+-- A body that stops coming before the time limit is up.
+l2 := net.listen('127.0.0.1', 0)!
+slow_port := l2.port()
+slow := spawn trickle(move l2)
+t.eq(error.TimedOut, http.get('http://127.0.0.1:%{slow_port}/', {timeout=time.millis(300)}).unwrap_error())
+slow.await()!
+
+-- A body in zstd is unpacked.
+srv = start('HTTP/1.1 200 OK\r\nContent-Encoding: zstd\r\nContent-Length: 18\r\n\r\n\x28\xb5\x2f\xfd\x04\x58\x29\x00\x00\x68\x65\x6c\x6c\x6f\xa3\x6d\x9f\x88')!
+t.eq('hello', http.get('http://127.0.0.1:%{srv.port}/')!.text()!)
+t.eq(true, srv.task.await()!.lower().contains('accept-encoding: zstd'))
+
+-- A `Location` with a line break would start a header of its own in the next request.
+srv = start('HTTP/1.1 302 Found\r\nLocation: /x HTTP/1.1\nX-Inj: 1\r\nContent-Length: 0\r\n\r\n')!
+t.eq(error.BadResponse, http.get('http://127.0.0.1:%{srv.port}/').unwrap_error())
+_ = srv.task.await()!
+
+-- `POST` without a body goes on with `GET` after 302.
+srv = start('HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n|HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n')!
+t.eq(200, http.request('POST', 'http://127.0.0.1:%{srv.port}/', {})!.status)
+t.eq(true, srv.task.await()!.split('|')[1].starts_with('GET /next '))
+
+-- 304 has no body, whatever `Content-Length` says.
+srv = start('HTTP/1.1 304 Not Modified\r\nContent-Length: 50\r\n\r\n')!
+t.eq(304, http.get('http://127.0.0.1:%{srv.port}/')!.status)
+_ = srv.task.await()!
+
+-- Credentials do not go on to another host after a redirect, the other headers do.
+target := net.listen('127.0.0.1', 0)!
+target_port := target.port()
+to_target := spawn serve(move target, 'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n')
+srv = start('HTTP/1.1 302 Found\r\nLocation: http://localhost:%{target_port}/\r\nContent-Length: 0\r\n\r\n')!
+res = http.get('http://127.0.0.1:%{srv.port}/', {headers={'Authorization'='Bearer x', 'Cookie'='a=1', 'X-Kept'='1',
+    'Host'='virtual.example'}, timeout=time.seconds(10)})!
+t.eq(200, res.status)
+first := srv.task.await()!.lower()
+
+t.eq(true, first.contains('authorization: bearer x') and first.contains('cookie: a=1'))
+second := to_target.await()!.lower()
+t.eq(false, second.contains('authorization') or second.contains('cookie'))
+t.eq(true, second.contains('x-kept: 1'))
+-- A `Host` of the caller names the first server alone.
+t.eq(true, first.contains('host: virtual.example'))
+t.eq(false, second.contains('virtual.example'))
+
+--cytest: pass

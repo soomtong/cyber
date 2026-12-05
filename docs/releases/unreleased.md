@@ -90,3 +90,12 @@ karan Files 범주의 예제 초안이 드러낸 `os`의 빈 곳. 결정 `docs/d
   `whois.cy` 데모가 멈춤). 이제 대기 중인 작업 수까지 세어 작업자를 더 띄운다.
   작업자는 CPU가 적어도 최소 2개다.
 - 고침: `spawn`에 ASCII가 아닌 문자열(`'é'`, `'\xb5'`)을 넘기면 panic('Retaining untracked heap object')했다.
+- 더해짐: 모듈 `http`. `http.get(url, {timeout, headers, redirects})` · `http.request(method, url, {body, ...})` →
+  `Response`(`status` · `reason` · `headers`(소문자 이름) · `body` []byte, `text()` · `header(name)` · `ok()`). 4xx · 5xx는
+  오류가 아니다. 오류는 `os.Error`와 `HttpError`(`InvalidUrl` · `TooManyRedirects` · `TlsFailed` · `BadResponse`).
+  `timeout`은 요청 전체(Go `Client.Timeout`). Zig `std.http.Client`(TLS)를 `http` 전용 `Io.Threaded`에서 돌리고, 시간이 다
+  되면 그 작업을 취소한다.
+  리다이렉트는 직접 따라가, `Authorization` · `Proxy-Authorization` · `Cookie`는 첫 URL의 스킴 · 호스트 · 포트에만
+  보낸다. 303과 `POST`의 301 · 302는 `GET`으로. 공백이나 제어 문자가 든 URL · `Location`은 거부한다.
+- 없어짐(깨지는 변경): `os.fetch_url`. `http.get(url)!.text()`를 쓴다. 이 함수는 본문을 버려 늘 빈 문자열을 돌려주었다.
+- 고침: URL import(`use m 'https://...'`)가 본문을 버려 빈 모듈을 읽었다(오류 없이). 이제 받은 소스를 읽는다.

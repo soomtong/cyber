@@ -254,6 +254,7 @@ std_mods := []ModulePair{
     {path='../src/std/math.cy', section='math'},
     {path='../src/std/os.cy', section='os'},
     {path='../src/std/net.cy', section='net'},
+    {path='../src/std/http.cy', section='http'},
     {path='../src/std/peg.cy', section='peg'},
     {path='../src/std/regex.cy', section='regex'},
     {path='../src/std/time.cy', section='time'},

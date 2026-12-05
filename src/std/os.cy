@@ -814,9 +814,6 @@ fn exit(status int) -> never:
     #else:
         lc.exit(c_int(status))
 
---| Fetches the contents at `url` using the HTTP GET request method.
-#[bind] fn fetch_url(url str) -> str
-
 --| Checks whether the file at the given `path` exists.
 fn file_exists(path str) -> bool:
     access_file(path, AccessExists) !else:

@@ -26,7 +26,6 @@ pub var process_args: ?std.process.Args = null;
 const funcs = [_]struct{[]const u8, C.BindFunc}{
     // Top level
     .{"cache_url",       zErrFunc(cacheUrl)},
-    .{"fetch_url",       zErrFunc(fetchUrl)},
     
     .{"_stdin_op",      zErrFunc(stdinOp)},
     .{"_is_terminal",   zErrFunc(isTerminal)},
@@ -1157,25 +1156,6 @@ pub fn procFree(t: *C.Thread) anyerror!C.Ret {
     const proc = procTake(@bitCast(id)) orelse return C.RetOk;
     if (proc.vm) |vm| C.vm_remove_cleanup(vm, proc.cleanup_id);
     proc.destroy();
-    return C.RetOk;
-}
-
-pub fn fetchUrl(t: *C.Thread) anyerror!C.Ret {
-    // if (is_wasm) return t.ret_panic("Unsupported.");
-
-    const ret = C.thread_ret(t, C.str);
-    var url_s = C.thread_param(t, C.str);
-    defer C.str_deinit(t, &url_s);
-    const url = C.str_bytes(url_s);
-
-    const vm = C.thread_vm(t);
-    const alloc = C.thread_allocator(t);
-
-    const a: *cli.App = @ptrCast(@alignCast(C.vm_user_data(vm)));
-    const resp = try http.get(alloc, a.httpClient, url);
-    defer alloc.free(resp.body);
-    ret.* = C.str_init(t, resp.body);
-
     return C.RetOk;
 }
 

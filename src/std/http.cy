@@ -1,0 +1,150 @@
+use os
+use time
+
+--| HTTP and HTTPS requests: `get` a page, or send a `request` with a method, headers and a body.
+--|
+--| ```cy
+--| use http
+--|
+--| res := http.get('https://example.com', {timeout=time.seconds(10)})!
+--| print('%{res.status} %{res.header('content-type') ?else '?'}')
+--| print(res.text()!)
+--| ```
+--|
+--| A response with any status is a `Response`, also 404 and 500: only a request that gets no response is an error.
+--| Redirects are followed, up to `Options.redirects`. A body in `gzip`, `deflate` or `zstd` is unpacked.
+--| WebAssembly has no HTTP: requests are `error.Unsupported` there.
+
+--| The errors of a request: those of `os.Error` (`HostNotFound`, `ConnectionRefused`, `TimedOut`, ...), and these.
+type HttpError error:
+    --| The URL is not one of `http://host/...` and `https://host/...`, or has a space or a control character. An IPv6
+    --| address in brackets (`http://[::1]/`) is not supported yet.
+    case InvalidUrl
+    --| A redirect beyond `Options.redirects`.
+    case TooManyRedirects
+    --| The TLS of an `https` URL failed: the certificate is not trusted, or the handshake broke off.
+    case TlsFailed
+    --| The server answered with something that is not HTTP.
+    case BadResponse
+
+type Error = os.Error || HttpError
+
+--| How a request is sent.
+type Options:
+    --| The longest time for the whole request, from connecting to the end of the body. `none` waits as long as it
+    --| takes.
+    timeout ?time.Duration = none
+    --| Headers to send. `Host`, `User-Agent`, `Accept-Encoding` and `Content-Type` replace those of the client;
+    --| `Content-Length`, `Transfer-Encoding` and `Connection` are the client's and `error.InvalidArgument`.
+    --| `Authorization`, `Proxy-Authorization` and `Cookie` go only to the scheme, host and port of the URL, not on
+    --| after a redirect elsewhere, and `Host` only to the server of the URL.
+    headers Map[str, str] = {}
+    --| The body to send, with `Content-Length`. A request with a body does not follow redirects.
+    body ?str = none
+    --| The most redirects to follow. With 0 a redirect is returned as it is (status 301, 302, ...).
+    redirects int = 10
+
+--| A response of the server.
+type Response:
+    --| The status code: 200, 404, ...
+    status  int
+    --| The text after the status code: `OK`, `Not Found`, ...
+    reason  str
+    --| The headers, by name in lower case. A header that came more than once has its values joined with `, `.
+    headers Map[str, str]
+    body    []byte
+
+--| The value of the header `name`, whatever its case.
+fn (&Response) header(name str) -> ?str:
+    return self.headers.get(name.lower())
+
+--| The body as text, or `error.Unicode` when it is not UTF-8.
+fn (&Response) text() -> Utf8Error!str:
+    return str.from_utf8(self.body)
+
+--| Whether the status is 2xx.
+fn (&Response) ok() -> bool:
+    return self.status >= 200 and self.status < 300
+
+--| Gets `url`.
+fn get(url str) -> Error!Response:
+    return request('GET', url, {})
+
+fn get(url str, opts Options) -> Error!Response:
+    return request('GET', url, opts)
+
+--| Sends a request with `method` (`'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'HEAD'`, `'PATCH'`, `'OPTIONS'`) to
+--| `url`.
+fn request(method str, url str, opts Options) -> Error!Response:
+    if !{'GET', 'POST', 'PUT', 'DELETE', 'HEAD', 'PATCH', 'OPTIONS'}.contains(method):
+        return error.InvalidArgument
+    -- A space or a control character would end the request line early and start a header of its own.
+    for 0..url.len() |i|:
+        b := url[i]
+        if b <= 0x20 or b == 0x7f:
+            return error.InvalidUrl
+    var lines []str = {}
+    for opts.headers |e|:
+        if !is_token(e.key) or e.value.contains('\n') or e.value.contains('\r') or e.value.contains('\x00'):
+            return error.InvalidArgument
+        -- The framing of the request is the client's.
+        name := e.key.lower()
+        if name == 'content-length' or name == 'transfer-encoding' or name == 'connection':
+            return error.InvalidArgument
+        lines += e.key + ': ' + e.value
+    timeout_ns := -1
+    if opts.timeout |t|:
+        if t.is_negative():
+            return error.TimedOut
+        timeout_ns = if (t.secs() > 1000000000) 1000000000 * 1000000000 else t.secs() * 1000000000 + t.subsec_nanos()
+    raw := _fetch(method, url, lines.join('\n'), opts.body ?else '', if (opts.body == none) 0 else 1, timeout_ns,
+        if (opts.redirects < 0) 0 else opts.redirects)
+    if raw.fail != 0:
+        return fetch_error(raw.fail)
+    headers := Map[str, str]{}
+    for raw.headers.split('\n') |line|:
+        colon := line.index(':') ?else continue
+        name := line[0..colon].lower()
+        value := line[colon + 1..].trim(' ')
+        if headers.get(name) |prev|:
+            headers[name] = prev + ', ' + value
+        else:
+            headers[name] = value
+    return Response{status=raw.status, reason=raw.reason, headers=move headers, body=raw.body.to_bytes()}
+
+-- Whether `s` is a header name: a token of RFC 9110.
+-fn is_token(s str) -> bool:
+    if s.len() == 0:
+        return false
+    for 0..s.len() |i|:
+        b := s[i]
+        if (b >= '0' and b <= '9') or (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z'):
+            continue
+        if "!#$%&'*+-.^_`|~".index(b) == none:
+            return false
+    return true
+
+-type FetchRaw:
+    status  int
+    reason  str
+    headers str
+    body    str
+    fail    int
+
+#[bind] -fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int) -> FetchRaw
+
+-- `fail` is the `Fail` of `http.zig`.
+-fn fetch_error(fail int) -> Error:
+    return switch fail:
+        case 1 => error.InvalidUrl
+        case 2 => error.HostNotFound
+        case 3 => error.ConnectionRefused
+        case 4 => error.ConnectionReset
+        case 5 => error.Unreachable
+        case 6 => error.TimedOut
+        case 7 => error.TlsFailed
+        case 8 => error.TooManyRedirects
+        case 9 => error.BadResponse
+        case 10 => error.OutOfMemory
+        case 12 => error.Unsupported
+        else => error.Unknown

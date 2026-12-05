@@ -6580,7 +6580,8 @@ fn @scope_join(s &&Scope) -> !void:
             -- After an error the others end where they are. One that can not be cancelled runs on.
             cancelled = true
             self.cancel_all()
-        if self.state.deadline:
+        -- A deadline without fibers left fails nothing.
+        if self.state.deadline and @scope_count(self.queue) > 0:
             mode := @scope_deadline_due(self.queue)
             if mode != 0:
                 self.state.deadline = false
@@ -6607,6 +6608,9 @@ fn @scope_join(s &&Scope) -> !void:
             @fiber_deinit(child)
         else:
             @scope_park(self.queue, child)
+    if self.state.deadline and @scope_deadline_due(self.queue) != 0:
+        -- It was due when no fibers were left: it is over, and the fibers of a later `start` do not see it.
+        self.state.deadline = false
     self.state.running = false
 
 #[bind] fn @scope_queue_new() -> Ptr[void]

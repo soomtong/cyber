@@ -447,7 +447,11 @@ export fn cl_future_complete_error(vm: *cy.VM, future: *cy.heap.FutureValue, err
 }
 
 export fn cl_vm_next_timer(vm: *cy.VM) i64 {
-    return cy.fiber_wait.nextTimerNs(vm.main_thread) orelse -1;
+    // A plain `await` of the root context runs no fiber while it waits: no timer can complete its future.
+    if (vm.isSuspended() and vm.compiler.await_any.len == 0) return -1;
+    // The timers of a `Future.wait_any` of the root context are not awaited by a fiber: any timer can be one.
+    if (vm.compiler.await_timer) return cy.fiber_wait.nextTimerNs(vm.main_thread) orelse -1;
+    return cy.fiber_wait.nextWakeNs(vm.main_thread) orelse -1;
 }
 
 export fn cl_vm_interrupt(vm: *cy.VM) void {

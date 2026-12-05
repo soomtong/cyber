@@ -125,4 +125,34 @@ scope |s|:
     s.start(work, {'y', 1000, log})
 t.eq(joined(log), 'later x ')
 
+-- A fiber that runs past the deadline without a `suspend` and is done then: nothing is cancelled, no error.
+fn busy() -> !void:
+    start := time.monotonic()
+    while time.monotonic() - start < time.millis(30):
+        pass
+
+scope |s|:
+    s.timeout(time.millis(10))
+    s.start(busy, {})
+-- A scope without fibers.
+scope |s|:
+    s.timeout(time.nanos(0))
+
+-- A scope in a fiber that a `Fiber.wait_ready` loop runs: the deadline wakes the loop.
+fn in_loop(log ^ArrayStore[str], r Future[int]) -> void:
+    try:
+        scope |s|:
+            s.timeout(time.millis(20))
+            s.start(never, {r, log})
+            s.start(work, {'long', 5000, log})
+    else |err|:
+        log << 'loop %{err}'
+
+log = ^ArrayStore[str]{}
+f := fiber in_loop(log, r.future())
+while f.resume() != .done:
+    if !Fiber.wait_ready():
+        break
+t.eq(joined(log), 'loop error.TimedOut ')
+
 --cytest: pass

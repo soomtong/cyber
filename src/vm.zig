@@ -701,6 +701,7 @@ pub const VM = struct {
         }
         self.compiler.await_future = null;
         self.compiler.await_any = &.{};
+        self.compiler.await_timer = false;
         self.markChunksInited();
         if (self.config.persist_main) self.dropMainLocalSaves();
         self.dropMainResult(false);
@@ -722,6 +723,7 @@ pub const VM = struct {
         }
         self.compiler.await_future = null;
         self.compiler.await_any = &.{};
+        self.compiler.await_timer = false;
         @atomicStore(u8, self.main_thread.c.interrupt, 0, .release);
         cy.Thread.exec_auto(self.main_thread, true) catch |err| {
             self.failExec(err);
@@ -1231,6 +1233,11 @@ fn z_ret_generator(t: *cy.Thread, type_id: cy.TypeId, ret_size: u16, fp: [*]Valu
 
 /// Whether the eval can leave the VM at an await of a future that only the host can complete.
 /// Sets the panic otherwise.
+/// Whether a wait of `t` can leave the VM with `CL_AWAIT`, without the panic of `canSuspendEval`.
+pub fn evalCanLeave(t: *const cy.Thread) bool {
+    return t == t.c.vm.main_thread and t.c.host_depth == 0;
+}
+
 pub fn canSuspendEval(t: *cy.Thread) bool {
     if (t != t.c.vm.main_thread) {
         _ = t.ret_panic("Cannot wait in a spawned thread for a future that the host or another context completes.");
@@ -1319,6 +1326,10 @@ fn zAwait(t: *cy.Thread, fut_value_bits: u64) callconv(.c) vmc.ResultCode {
         }
     } else {
         while (!future.completed) {
+            // A timer that is due is completed here: also one that is not this future, so that the host that
+            // resumes at `cl_vm_next_timer` does not see it again.
+            cy.fiber_wait.fireTimers(t);
+            if (future.completed) break;
             if (cy.fiber_wait.isTimer(t, future)) {
                 // `time.after(d).await()`: the thread sleeps until the timer fires.
                 if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {

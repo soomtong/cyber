@@ -74,6 +74,8 @@ pub const Compiler = struct {
     /// The futures of a suspended `Future.wait_any`. Empty when the eval waits for one future.
     /// Points into the list that the script passed, which stays in place while the eval is suspended.
     await_any: []const *cy.heap.FutureValue = &.{},
+    /// The suspended `Future.wait_any` waits for timers too, which are not in `await_any` (`cl_vm_next_timer`).
+    await_timer: bool = false,
     /// Storage of `await_any` when the list is collected from the fibers (`Fiber.wait_ready`).
     await_buf: std.ArrayListUnmanaged(*cy.heap.FutureValue) = .empty,
 
@@ -367,6 +369,7 @@ pub const Compiler = struct {
         }
         self.await_buf.clearAndFree(self.alloc);
         self.await_any = &.{};
+        self.await_timer = false;
         self.vm.log_tracev("Deinit compiler reset={}", .{reset});
         self.clearReports();
         if (!reset) {

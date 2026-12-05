@@ -470,6 +470,11 @@ pub const Thread = struct {
     /// The live timers: the id of the entry in `timers` of each future and scope queue.
     timer_ids: std.AutoHashMapUnmanaged(*anyopaque, u64) = .empty,
     next_timer_id: u64 = 1,
+    /// A scope deadline fired since the last `Fiber.wait_ready` of the root context: the fiber that waits in the
+    /// scope can be inside the fibers that the loop runs.
+    deadline_fired: bool = false,
+    /// The futures that a wait of a spawned thread collects from its fibers (`core.awaitBuf`).
+    await_scratch: std.ArrayListUnmanaged(*cy.heap.FutureValue) = .empty,
     /// The state of the thread's generator for the functions of the `random` module, seeded on first use
     /// (`std/random.zig`). Each thread has its own, so spawned threads do not share one.
     rng: ?[4]u64 = null,

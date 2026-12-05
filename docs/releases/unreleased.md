@@ -74,6 +74,10 @@ Effect-ts `Schedule`처럼 정한 간격으로 다시 부르는 표준 모듈. �
 - 더함: core 오류 집합 `TimeoutError`(case `TimedOut`). `scope` 블록에서 `s.timeout`을 부르면 블록의 오류 타입에 들어간다.
   닫힌 집합을 돌려주는 함수는 그 집합에 `TimeoutError`를 합쳐야 한다(`(Fail || TimeoutError)!void`). 아니면
   '`!` would return `error.TimedOut` from a function that returns `Fail!void`, ...'.
+- 시한이 오기 전에 fiber가 모두 끝났으면(시한을 넘겨 돌다 끝난 fiber 포함) 오류가 없다. `join` 뒤에 다시 쓰는 `Scope`에서는
+  아직 오지 않은 시한이 다음 `join`까지 남는다.
+- `cl_vm_next_timer`는 eval을 깨울 수 있는 timer만 센다: fiber가 기다리는 future의 timer와 fiber가 남은 scope의 시한. 변수에만
+  쥔 timer는 세지 않고, 루트의 plain `await`에서 멈춘 eval에는 -1이다.
 - 고침: CLI가 `CL_AWAIT`로 나온 eval을 timer가 남아 있으면 다음 timer에 재개한다. 전에는 아무도 완료하지 않는 future를
   기다리는 fiber가 있으면 sleeping fiber나 시한이 있어도 '버려진 await' panic으로 끝났다.
 

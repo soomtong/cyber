@@ -16,9 +16,12 @@ fn in_thread() -> int:
         return -1
     return m.*
 
+-- The threads wait at the same time, each with the futures of its own fibers.
 a := spawn in_thread()
 b := spawn in_thread()
-t.eq(a.await() + b.await(), 40)
+c := spawn in_thread()
+d := spawn in_thread()
+t.eq(a.await() + b.await() + c.await() + d.await(), 80)
 
 -- In a spawned thread the wait can not go to the host: it sleeps until the timer of the fiber that completes
 -- the future.
@@ -41,5 +44,12 @@ fn produced() -> int:
     return out.*
 
 t.eq(spawn produced().await(), 7)
+
+-- `Future.wait_any` of a future that no one completes and a timer, in a spawned thread.
+fn first_due() -> int:
+    r := FutureResolver.new(void)
+    return Future.wait_any({r.future(), time.after(time.millis(10))})
+
+t.eq(spawn first_due().await(), 1)
 
 --cytest: pass

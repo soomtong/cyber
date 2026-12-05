@@ -115,7 +115,7 @@ pub fn fireTimers(t: *cy.Thread) void {
         _ = t.timer_ids.remove(timer.target);
         switch (timer.kind) {
             .future => completeTimer(t, @ptrCast(@alignCast(timer.target))),
-            .scope => deadlineDue(@ptrCast(@alignCast(timer.target))),
+            .scope => deadlineDue(t, @ptrCast(@alignCast(timer.target))),
         }
     }
 }
@@ -135,8 +135,9 @@ fn completeTimer(t: *cy.Thread, future: *FutureValue) void {
 
 /// The deadline of a scope is due. The fiber that waits in its `@scope_wait` goes on, and `Scope.run` cancels the
 /// fibers that are not done.
-fn deadlineDue(q: *ScopeQueue) void {
+fn deadlineDue(t: *cy.Thread, q: *ScopeQueue) void {
     q.deadline_due = true;
+    t.deadline_fired = true;
     const waiter = q.waiter orelse return;
     q.waiter = null;
     waiter.waiting_in = null;
@@ -169,7 +170,27 @@ pub fn onlyTimers(t: *const cy.Thread, pending: []const *FutureValue) bool {
 /// still complete one of the others.
 pub fn sleepsForTimers(t: *cy.Thread, pending: []const *FutureValue) bool {
     if (onlyTimers(t, pending)) return true;
-    return !cy.vm.canSuspendEval(t) and peekTimer(t) != null;
+    if (cy.vm.evalCanLeave(t)) return false;
+    for (pending) |future| {
+        if (!future.completed and isTimer(t, future)) return true;
+    }
+    return nextWakeNs(t) != null;
+}
+
+/// Nanoseconds until the next timer that can wake a wait: one whose future a fiber awaits, or the deadline of a
+/// scope with fibers. A timer future that a variable only holds wakes nothing. Null without such a timer.
+pub fn nextWakeNs(t: *cy.Thread) ?i64 {
+    var at: ?i64 = null;
+    for (t.timers.items) |timer| {
+        if (!liveTimer(t, timer)) continue;
+        const wakes = switch (timer.kind) {
+            .future => t.waits.contains(@ptrCast(@alignCast(timer.target))),
+            .scope => @as(*ScopeQueue, @ptrCast(@alignCast(timer.target))).count > 0,
+        };
+        if (!wakes) continue;
+        if (at == null or timer.at < at.?) at = timer.at;
+    }
+    return @max((at orelse return null) - nowNs(), 0);
 }
 
 /// Nanoseconds until the next timer, 0 when one is due, or null without timers.
@@ -484,6 +505,7 @@ pub fn deinit(t: *cy.Thread, reset: bool) void {
     } else {
         t.timers.deinit(t.alloc);
         t.timer_ids.deinit(t.alloc);
+        t.await_scratch.deinit(t.alloc);
     }
     var it = t.waits.valueIterator();
     while (it.next()) |entry| entry.fibers.deinit(t.alloc);

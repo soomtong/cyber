@@ -417,6 +417,64 @@ test "The deadline of a scope cancels a fiber that waits for a host future." {
     try zt.eq(-1, C.vm_next_timer(vm));
 }
 
+test "cl_vm_next_timer counts only the timers that can wake the eval." {
+    const vm = Host.init();
+    defer C.vm_deinit(vm);
+
+    var res: C.EvalResult = undefined;
+    // A plain `await` of the root context runs no fiber: the timer that the script holds wakes nothing.
+    try zt.eq(C.Await, C.vm_eval(vm,
+        \\use time
+        \\x := time.after(time.millis(0))
+        \\r := FutureResolver.new(int)
+        \\_ = r.future().await()
+    , &res));
+    try zt.eq(-1, C.vm_next_timer(vm));
+    C.vm_abandon(vm);
+
+    // A scope whose fiber waits for a future that no one completes, and a timer that only a variable holds.
+    try zt.eq(C.Await, C.vm_eval(vm,
+        \\use time
+        \\fn never(fut Future[int]) -> !void:
+        \\    _ = fut.await()
+        \\far := time.after(time.seconds(3600))
+        \\r := FutureResolver.new(int)
+        \\scope |s|:
+        \\    s.start(never, {r.future()})
+    , &res));
+    try zt.eq(-1, C.vm_next_timer(vm));
+    C.vm_abandon(vm);
+}
+
+test "A spawned thread that sleeps for the timer of a fiber leaks nothing." {
+    if (@import("util.zig").is_wasm) return;
+    // Leak-checking allocator: the wait in the spawned thread does not leave a panic message behind.
+    const vm = Host.init();
+    defer C.vm_deinit(vm);
+
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use time
+        \\use test
+        \\fn waiter(fut Future[int], out ^int) -> !void:
+        \\    out.* = fut.await()
+        \\fn producer(r ^FutureResolver[int]) -> !void:
+        \\    time.sleep(time.millis(150))
+        \\    r.complete(7)
+        \\fn produced() -> int:
+        \\    r := ^FutureResolver.new(int)
+        \\    out := ^0
+        \\    try:
+        \\        scope |s|:
+        \\            s.start(waiter, {r.future(), out})
+        \\            s.start(producer, {r})
+        \\    else:
+        \\        return -1
+        \\    return out.*
+        \\test.eq(spawn produced().await(), 7)
+    , &res));
+}
+
 test "A scope cancels the fibers that wait for host futures when another fiber fails." {
     // Leak-checking allocator: the cancelled fibers release their frames, the futures they waited for and the
     // list of a `Future.wait_any`. The host never completes anything and the eval never leaves the VM.

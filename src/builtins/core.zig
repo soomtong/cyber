@@ -2481,6 +2481,12 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
                 num_awaiting += fiberFutures(fiber).len;
             }
         } else {
+            if (t.deadline_fired) {
+                // A fiber that waits in a scope whose deadline is due goes on (`fiber_wait.deadlineDue`).
+                t.deadline_fired = false;
+                ret.* = 1;
+                return C.RetOk;
+            }
             while (opt_fiber) |fiber| : (opt_fiber = fiber.list_next) {
                 if (fiber.state != vmc.FIBER_SUSPENDED) continue;
                 for (fiberFutures(fiber)) |future| {
@@ -2511,14 +2517,14 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             continue;
         }
         if (!has_shared) {
-            const compiler = t.c.vm.compiler;
-            compiler.await_buf.clearRetainingCapacity();
+            const buf = awaitBuf(t);
+            buf.list.clearRetainingCapacity();
             opt_fiber = t.c.fibers;
             while (opt_fiber) |fiber| : (opt_fiber = fiber.list_next) {
                 if (fiber.state != vmc.FIBER_SUSPENDED) continue;
-                try compiler.await_buf.appendSlice(compiler.alloc, fiberFutures(fiber));
+                try buf.list.appendSlice(buf.alloc, fiberFutures(fiber));
             }
-            if (cy.fiber_wait.sleepsForTimers(t, compiler.await_buf.items)) {
+            if (cy.fiber_wait.sleepsForTimers(t, buf.list.items)) {
                 // Only time can wake the wait: the thread sleeps until the next timer.
                 if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
                     ret.* = -1;
@@ -2528,7 +2534,7 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
                 continue;
             }
             if (!cy.vm.canSuspendEval(t)) return C.RetInterrupt;
-            try setHostPending(t, compiler.await_buf.items);
+            try setHostPending(t, buf.list.items);
             return vmc.RET_AWAIT;
         }
         if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
@@ -2542,9 +2548,20 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
 /// The futures that the host is asked to complete when the eval is suspended (`CL_AWAIT`,
 /// `cl_vm_pending_futures`): those of `pending` that are not timers, which the thread completes itself. The host
 /// resumes the eval by the next timer at the latest (`cl_vm_next_timer`). `pending` can be `await_buf` itself.
+/// The list that a wait collects the futures of the fibers in. The main thread's is the one that the host reads
+/// (`cl_vm_pending_futures`). A spawned thread has its own: the threads wait at the same time.
+fn awaitBuf(t: *cy.Thread) struct { list: *std.ArrayListUnmanaged(*cy.heap.FutureValue), alloc: std.mem.Allocator } {
+    if (t == t.c.vm.main_thread) return .{ .list = &t.c.vm.compiler.await_buf, .alloc = t.c.vm.compiler.alloc };
+    return .{ .list = &t.await_scratch, .alloc = t.alloc };
+}
+
 fn setHostPending(t: *cy.Thread, pending: []const *cy.heap.FutureValue) !void {
     const compiler = t.c.vm.compiler;
     var n: usize = 0;
+    compiler.await_timer = false;
+    for (pending) |future| {
+        if (cy.fiber_wait.isTimer(t, future)) compiler.await_timer = true;
+    }
     if (pending.ptr == compiler.await_buf.items.ptr) {
         for (pending) |future| {
             if (cy.fiber_wait.isTimer(t, future)) continue;
@@ -2739,15 +2756,15 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
             continue;
         }
         if (!has_shared) {
-            const compiler = t.c.vm.compiler;
-            compiler.await_buf.clearRetainingCapacity();
+            const buf = awaitBuf(t);
+            buf.list.clearRetainingCapacity();
             // The same list as `Fiber.wait_ready` hands out, in the order of the thread's fibers.
             var opt_fiber = t.c.fibers;
             while (opt_fiber) |fiber| : (opt_fiber = fiber.list_next) {
                 if (!fiber.wait_registered) continue;
-                try compiler.await_buf.appendSlice(compiler.alloc, fiberFutures(fiber));
+                try buf.list.appendSlice(buf.alloc, fiberFutures(fiber));
             }
-            if (cy.fiber_wait.sleepsForTimers(t, compiler.await_buf.items)) {
+            if (cy.fiber_wait.sleepsForTimers(t, buf.list.items)) {
                 // Only time can wake the wait: the thread sleeps until the next timer.
                 if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
                     return C.RetOk;
@@ -2756,7 +2773,7 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
                 continue;
             }
             if (!cy.vm.canSuspendEval(t)) return C.RetInterrupt;
-            try setHostPending(t, compiler.await_buf.items);
+            try setHostPending(t, buf.list.items);
             return vmc.RET_AWAIT;
         }
         if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {

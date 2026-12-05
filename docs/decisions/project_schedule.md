@@ -280,3 +280,27 @@ Kotlin의 `CancellationException`을 재시도하는 흔한 실수가 구조적�
 - 이 커밋과 무관하게 panic 뒤 `cl_vm_reset` → `cl_vm_deinit`이 메시지를 두 번 해제했다. 고쳤다.
 - 남긴 것: `time.after(d).await()`를 fiber 안 호스트 콜백에서 부르면 'Cannot await across a host call.'(`time.sleep`은 그
   자리에서 스레드를 막는다). `Future.inner.completed`를 손으로 켜고 버리면 timer가 잊히지 않는다(의도적 오용).
+
+### 2층 리뷰 뒤 고침 (2026-12-06)
+
+2층 커밋(`2beeca73`)의 Fable 리뷰가 찾은 것:
+
+- 루트의 plain `await`가 timer를 발화하지 않아 만료된 timer가 힙에 남고, `cl_vm_next_timer`가 0을 계속 돌려 CLI의
+  `resumeAtTimers`(와 테스트 러너)가 CPU를 다 쓰며 돌았다. `zAwait`가 먼저 `fireTimers`를 부른다. 그리고 `cl_vm_next_timer`는
+  plain `await`에서 멈춘 eval에 -1을 준다(그 대기는 fiber를 돌리지 않아 timer가 깨울 수 없다).
+- `cl_vm_next_timer`와 `sleepsForTimers`는 깨울 수 있는 timer만 센다(`nextWakeNs`): fiber가 기다리는 future의 timer, fiber가
+  남은 scope의 시한. 변수에만 쥔 `time.after(1h)`가 아무도 완료하지 않는 future 대기를 한 시간 붙잡던 것이 없어졌다.
+- `sleepsForTimers`가 `canSuspendEval`을 불러 panic 메시지를 매번 할당했다(spawn한 스레드에서 누수, 낡은 panic 상태).
+  부작용 없는 `vm.evalCanLeave`를 쓴다.
+- `Fiber.wait_ready`로 돌리는 fiber 안의 scope 시한이 루트 루프를 깨우지 못했다(다른 timer까지 늦거나, timer가 없으면
+  '버려진 await'). `deadlineDue`가 `Thread.deadline_fired`를 켜고 루트의 `@fibers_wait`가 그것을 보면 1을 돌려준다(한 번 더
+  돌아도 해가 없는 쪽).
+- fiber가 모두 끝난 뒤 시한을 보면 `error.TimedOut`이었다. `run`은 fiber가 남았을 때만 시한을 보고, 끝에서 지난 시한을
+  소비한다. Trio `fail_after`와 같이 취소할 것이 없으면 성공이다.
+- 고치다 찾은 것: 1층부터 spawn한 스레드의 fiber도 잠드므로 여러 스레드의 `@scope_wait` · `@fibers_wait`이 함께
+  `Compiler.await_buf`(메인 스레드가 호스트에 넘기는 목록)에 썼다(경쟁, `appendSlice` assert). spawn한 스레드는
+  `Thread.await_scratch`에 모은다(`core.awaitBuf`). 루트 `Future.wait_any`의 timer는 fiber가 기다리는 것이 아니어서
+  `nextWakeNs`에 잡히지 않으므로 `setHostPending`이 `Compiler.await_timer`로 남기고, spawn한 스레드에서는
+  `sleepsForTimers`가 목록 안의 timer를 본다.
+- 남긴 것: `D` 확인은 이름(`Duration`)만 본다. `join` 뒤에도 아직 오지 않은 시한은 다음 `join`까지 남는다(문서에 적음). CLI의
+  `resumeAtTimers`는 한 번에 잔다(CLI에 SIGINT 처리가 없어 지금은 차이가 없다).

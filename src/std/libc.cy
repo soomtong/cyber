@@ -155,8 +155,16 @@ type timespec = switch meta.system():
     case .wasi => wasi_timespec
     else => void
 
-#[extern]
-global errno c_int
+--| The `errno` of the calling thread. Read it right after the call that failed.
+--| An extern global `errno` was bound once to one address, the `errno` of the thread that loaded the module, so a
+--| spawned thread read the main thread's code (a `connect` on a worker failed with `EINVAL`).
+fn errno() -> c_int:
+    #if meta.system() == .macos:
+        return macos.__error().*
+    #else meta.system() == .linux:
+        return linux.__errno_location().*
+    #else:
+        return 0
 
 -- The numbers up to 34 are the same on Linux and macOS. The others are in `libc.linux.cy` and `libc.macos.cy`.
 const EPERM  = c_int(1)

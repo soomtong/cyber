@@ -166,3 +166,7 @@ type addrinfo cstruct:
 type timeval cstruct:
     sec  i64
     usec i64
+
+-- The `errno` of the calling thread (`errno` in `<errno.h>` is `(*__errno_location())`).
+#[extern]
+fn __errno_location() -> Ptr[c.c_int]

@@ -157,3 +157,7 @@ type timeval cstruct:
     sec  i64
     usec i32
     _pad i32
+
+-- The `errno` of the calling thread (`errno` in `<errno.h>` is `(*__error())`).
+#[extern]
+fn __error() -> Ptr[c.c_int]

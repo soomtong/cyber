@@ -463,9 +463,9 @@ const AF_INET = 2
         _ = lc.fcntl(fd, lc.F_SETFL, flags || as[lc.c_int] lc.O_NONBLOCK)
         if lc.connect(fd, as *a.bytes[0], lc.socklen_t(a.bytes.len())) != 0:
             #if meta.system() == .macos:
-                in_progress := lc.errno == lc.macos.EINPROGRESS
+                in_progress := lc.errno() == lc.macos.EINPROGRESS
             #else:
-                in_progress := lc.errno == lc.linux.EINPROGRESS
+                in_progress := lc.errno() == lc.linux.EINPROGRESS
             if !in_progress:
                 err := os.last_error()
                 _ = lc.close(fd)
@@ -523,7 +523,7 @@ const AF_INET = 2
                 if time.monotonic() >= e:
                     return error.TimedOut
             continue
-        if lc.errno != lc.EINTR:
+        if lc.errno() != lc.EINTR:
             return os.last_error()
 
 -fn listen_addr(a &Addr) -> os.Error!Socket:
@@ -572,7 +572,7 @@ const AF_INET = 2
                     var on lc.c_int = 1
                     _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_NOSIGPIPE, as *on, 4)
                 return int(fd)
-            if lc.errno != lc.EINTR:
+            if lc.errno() != lc.EINTR:
                 return os.last_error()
     #else:
         return error.Unsupported
@@ -593,7 +593,7 @@ const AF_INET = 2
             c.blocking_end()
             if n >= 0:
                 return int(n)
-            if lc.errno != lc.EINTR:
+            if lc.errno() != lc.EINTR:
                 return timeout_error()
     #else:
         return error.Unsupported
@@ -618,7 +618,7 @@ const AF_INET = 2
             c.blocking_end()
             if n >= 0:
                 return int(n)
-            if lc.errno != lc.EINTR:
+            if lc.errno() != lc.EINTR:
                 return timeout_error()
     #else:
         return error.Unsupported

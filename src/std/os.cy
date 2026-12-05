@@ -862,14 +862,14 @@ fn last_error() -> Error:
     #if meta.system() == .windows:
         return windows.fromWin32Error()
     #else:
-        return from_errno(int(lc.errno))
+        return from_errno(int(lc.errno()))
 
 --| The code of the last failed OS call: `errno` (POSIX) or `GetLastError` (Windows).
 fn last_os_error() -> int:
     #if meta.system() == .windows:
         return int(kernel32.GetLastError())
     #else:
-        return int(lc.errno)
+        return int(lc.errno())
 
 --| Converts a Windows error code (`GetLastError`) to the standard error name. See `from_errno`.
 --| Off Windows it gives `error.Unknown`.

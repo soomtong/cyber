@@ -6538,7 +6538,7 @@ An attribute annotates the declaration that follows it. It is written as `#[name
 fn add(a int, b int) -> int:
     return a + b
 
-#[extern] global errno Ptr[int]
+#[extern] global environ Ptr[Ptr[byte]]
 ```
 
 | Attribute | Applies to | Purpose |
@@ -8222,6 +8222,8 @@ int count = 5;
 int bump(void) { return ++count; }
 ```
 An extern symbol name can be declared as for a function: `#[extern='lib_count'] global count i32`. An `extern` global can not be read in the initializer of another global, because it is bound after the global initializers run.
+
+An `extern` global is bound once, to one address. A thread-local C variable such as `errno` is not a fit: every thread would read the variable of the thread that bound it. Call the function that gives the variable of the calling thread instead (`lc.errno()` reads `__errno_location()` on Linux and `__error()` on macOS).
 
 ## cbindgen.cy
 [cbindgen.cy](https://github.com/fubark/cyber/blob/master/src/tools/cbindgen.cy) is a script that automatically generates bindings given a C header file. Some example bindings that were generated include: [Raylib](https://github.com/fubark/ray-cyber), [SDL3](https://github.com/fubark/cyber/blob/master/src/x/sdl), [Vulkan](https://github.com/fubark/cyber/blob/master/src/x/vk), and [LLVM](https://github.com/fubark/cyber/blob/master/src/tools/llvm.cy).

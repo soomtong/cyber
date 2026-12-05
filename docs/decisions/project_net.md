@@ -148,5 +148,7 @@ std만으로 쓸 수 있는 것이 없다.
   않던 결함이 드러났다(`error.EndOfFile` 비교가 닫힌 `os.Error`에서 오류). 끝은 `read`가 0을 돌려주는 것 하나로 했다.
 - `net.resolve('localhost')`가 `::1`을 먼저 주어 스캐너가 IPv6를 훑었다. `resolve(host, {family=.ipv4})`(Go
   `LookupIP("ip4", ...)`, Python `getaddrinfo(family=AF_INET)`). 예제는 nmap처럼 기본 IPv4, `-6`.
-- 남은 것: `connect`가 숫자 주소에도 `getaddrinfo`를 부른다. 루프백 고번호 포트에서 드물게 `InvalidArgument`(원인
-  미확인, 예제는 `failed`로 보인다). `os.parse_args`가 모르는 옵션을 `rest`에 넣는다.
+- 남은 것: `connect`가 숫자 주소에도 `getaddrinfo`를 부른다. 루프백 고번호 포트에서 드물게 나던 `InvalidArgument`는
+  원인을 찾아 고쳤다(2026-12-05, 0.5.9): `lc.errno`가 `#[extern] global`이라 모듈을 실을 때 한 번 `dlsym`한 주소, 곧 메인
+  스레드의 `errno`를 모든 스레드가 읽었다. glibc에서 작업자의 소켓 호출이 실패하면 메인 스레드의 마지막 코드(`EINVAL`)가
+  나왔다. 이제 `lc.errno()`가 부르는 스레드의 것을 읽는다(`__errno_location()` · `__error()`). `os.parse_args`가 모르는 옵션을 `rest`에 넣는다.

@@ -1989,7 +1989,7 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                     // The body is checked before the signature is made, and a lambda in it moves the stack.
                     const params = try c.alloc.dupe(sema.FuncParam, c.func_param_stack.items[start..]);
                     defer c.alloc.free(params);
-                    return semaLambdaInferRetBody(c, lambda, params);
+                    return semaLambdaInferRetBody(c, lambda, params, .plain);
                 }
                 const params = c.func_param_stack.items[start..];
 
@@ -3682,9 +3682,36 @@ pub fn semaCompare(c: *cy.Chunk, left_n: *ast.Node, left: sema.ExprResult, right
 /// An inferred lambda (`|x| expr`) whose parameter types are known and whose result type is not: the result type
 /// is the type of the body. `sema_func` types the parameters from a function type that still has an infer
 /// parameter in its return type (`f fn(T) -> %U`).
-pub fn semaLambdaInferRet(c: *cy.Chunk, node: *ast.Node, params: []const sema.FuncParam) !sema.ExprResult {
-    return semaLambdaInferRetBody(c, node.cast(.lambda_expr), params);
+pub fn semaLambdaInferRet(c: *cy.Chunk, node: *ast.Node, params: []const sema.FuncParam, form: InferRetForm) !sema.ExprResult {
+    return semaLambdaInferRetBody(c, node.cast(.lambda_expr), params, form);
 }
+
+/// The form of the result type that the function type of a parameter declares around its infer parameter
+/// (`fn(T) -> !%U`, `fn(T) -> ?%U`). A lambda whose body gives a plain `U` gets the result type `!U` or `?U`, like a
+/// lambda that declares it (`fn() -> !int => 3`).
+pub const InferRetForm = enum {
+    plain,
+    result,
+    option,
+
+    /// `error` alone becomes `!void`, like a block that only returns errors. A `!T` for `?%U` stays as it is, and the
+    /// call reports it.
+    pub fn wrap(form: InferRetForm, c: *cy.Chunk, ret_t: *cy.Type) !*cy.Type {
+        return switch (form) {
+            .plain => ret_t,
+            .result => {
+                if (ret_t.kind() == .result) return ret_t;
+                if (cy.types.isErrorValueType(ret_t)) return sema.getResultType(c, c.sema.void_t);
+                return sema.getResultType(c, ret_t);
+            },
+            .option => {
+                if (ret_t.kind() == .option or ret_t.kind() == .result or passesError(ret_t)) return ret_t;
+                if (ret_t.id() == bt.Void or ret_t.id() == bt.Never) return ret_t;
+                return sema.getOptionType(c, ret_t);
+            },
+        };
+    }
+};
 
 /// An expression lambda without a declared return type: the return type is the type of the body `U`.
 /// A `!` in the body that leaves the lambda makes it `!U` (`U` when the body is a `!T` or an `error` already), like
@@ -3695,7 +3722,7 @@ pub fn semaLambdaInferRet(c: *cy.Chunk, node: *ast.Node, params: []const sema.Fu
 /// dropped, with the lambdas inside it, and the body is checked again with the signature. The value of a `return`
 /// is not checked without a signature, so a `!` in it is noted by the second check, which is dropped the same way
 /// for a third one with `!U`. A body that does not leave the lambda early is checked once.
-fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const sema.FuncParam) !sema.ExprResult {
+fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const sema.FuncParam, form: InferRetForm) !sema.ExprResult {
     const func = try c.addUserLambda(@ptrCast(c.sym), @ptrCast(lambda));
     // After the lambda itself: it is kept for the next check, the lambdas inside it are dropped.
     const mark = sema_local.LambdaMark.take(c);
@@ -3712,7 +3739,8 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
 
         const body_t = try sema_stmt.semaReturnExprStmt(c, lambda.expr, ret_opt, lambda.expr);
         const proc = c.proc();
-        if (!proc.infer_ret_bang and !proc.infer_ret_return) {
+        const wrapped = ret_opt == null and try form.wrap(c, body_t) != body_t;
+        if (!proc.infer_ret_bang and !proc.infer_ret_return and !wrapped) {
             if (ret_opt == null) {
                 const sig = try c.sema.ensureFuncSig(@ptrCast(params), body_t);
                 try c.resolveUserLambda(func, sig);
@@ -3724,6 +3752,7 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
         if (proc.infer_ret_bang and !passesError(ret_t)) {
             ret_t = try sema.getResultType(c, ret_t);
         }
+        ret_t = try form.wrap(c, ret_t);
         try sema_local.dropLambdaProc(c, mark);
         ret_opt = ret_t;
     }
@@ -3741,7 +3770,7 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
 ///
 /// With `soft` (the argument of an overload), a body that does not fit the result type is a mismatch of the
 /// overload like in `semaLambdaMulti`: the lambda is dropped and the result is an infer error.
-pub fn semaLambdaMultiInferRet(c: *cy.Chunk, node: *ast.Node, stmts: []const *ast.Node, params: []const sema.FuncParam, soft: bool) !sema.ExprResult {
+pub fn semaLambdaMultiInferRet(c: *cy.Chunk, node: *ast.Node, stmts: []const *ast.Node, params: []const sema.FuncParam, form: InferRetForm, soft: bool) !sema.ExprResult {
     const lambda: *ast.LambdaMulti = if (node.type() == .lambda_cont) node.cast(.lambda_cont) else node.cast(.lambda_multi);
     // Before the lambda: a mismatch drops it too.
     const outer_mark = sema_local.LambdaMark.take(c);
@@ -3796,6 +3825,7 @@ pub fn semaLambdaMultiInferRet(c: *cy.Chunk, node: *ast.Node, stmts: []const *as
         if (proc.infer_ret_bang and !passesError(ret_t)) {
             ret_t = try sema.getResultType(c, ret_t);
         }
+        ret_t = try form.wrap(c, ret_t);
         try sema_local.dropLambdaProc(c, mark);
         ret_opt = ret_t;
     }

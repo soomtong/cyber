@@ -113,4 +113,26 @@ c3 := conv2(1, |x|):
     return x + 1
 t.eq(c3, 'generic')
 
+-- A parameter that declares `!%U` or `?%U` makes a lambda that returns a plain value a `!U` or a `?U`.
+fn opt_run(op &OpaqueFunc[fn() -> ?%T]) -> ?T:
+    return op()
+fn fmap(x %T, f fn(T) -> !%U) -> !U:
+    return f(x)
+t.eq(try_run(|_| 6)!, 6)
+t.eq(opt_run(|_| 5).?, 5)
+t.eq(fmap(2, |x| x * 3)!, 6)
+q := try_run(|_|):
+    return 'plain'
+t.eq(q!, 'plain')
+r := opt_run(|_|):
+    return 7
+t.eq(r.?, 7)
+-- `error` alone is `!void`, for an expression lambda like for a block.
+e1 := try_run(|_| error.Flaky)
+try:
+    e1!
+    t.fail()
+else |err|:
+    t.eq(err, error.Flaky)
+
 --cytest: pass

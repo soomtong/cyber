@@ -1,6 +1,7 @@
 # 타이머 · 시한 · 재시도 스케줄 (2026-12-05)
 
-상태: 검토. 구현 전. 사용자 제안(Effect-ts의 `Schedule`처럼 정한 간격으로 재시도하는 기능을 구조적 동시성과 함께 제공).
+상태: 3층(`schedule` 모듈) 구현(2026-12-05, 사용자 결정: 0.5.9 다음 항목, worktree에서). 1 · 2층은 구현 전.
+사용자 제안(Effect-ts의 `Schedule`처럼 정한 간격으로 재시도하는 기능을 구조적 동시성과 함께 제공).
 
 ## 지금 있는 것과 없는 것
 
@@ -13,6 +14,10 @@
   - `scope` 안의 fiber 5개가 각자 `time.sleep(100 ms)`: 520 ms. 차례로 잔다.
   - fiber 20개가 각자 `spawn nap(100).await()`: 228 ms. 동작은 하지만 타이머 하나가 워커 스레드 하나를 자는 동안 잡고,
     워커 수만큼씩 묶여 돈다. 지금 쓸 수 있는 우회지만 타이머 원천으로 삼을 수는 없다.
+- 다른 세션의 개선 뒤 다시 잼(2026-12-05, `0cea0d33`): `f8de4bbc`(대기열 spawn마다 작업자) · `987a7ca3`(기다리는 스레드는
+  CPU 몫에서 빠짐, `c.blocking_begin()` · `blocking_end()`, `time.sleep` · `net` · `http`에 표시, `MaxBlockedWorkers=256`)로
+  같은 fiber 20개 × `spawn nap(100)`이 105 ms가 됐다. 우회가 코어 수에 묶이지 않는다. 그래도 타이머 하나가 OS 스레드 하나이고
+  256개에서 막힌다. fiber 안의 `time.sleep`은 여전히 차례로 잔다(5개 535 ms). 1층의 필요는 그대로다.
 
 ## 비교
 
@@ -108,3 +113,80 @@ schedule.repeat(schedule.spaced(time.minutes(1)), || check_sites(&sites))!
 2. 1층 타이머와 fiber 인식 `time.sleep`. 측정 시나리오(fiber 5개 × 100 ms가 약 100 ms)를 테스트로.
 3. 2층 `Scope.deadline` · `time.timeout`.
 4. (별도 결정) 비동기 I/O 리액터.
+
+## 3층 구현: `schedule` 모듈 (2026-12-05)
+
+### 재시도 라이브러리 비교
+
+| | Rust `tokio-retry` · `backoff` | Go `cenkalti/backoff` | Python `tenacity` | Effect `Schedule` | Nim · Zig |
+| --- | --- | --- | --- | --- | --- |
+| 정책 모양 | `Iterator<Item=Duration>`(`ExponentialBackoff` · `FixedInterval` · `.map(jitter).take(n)`) · 설정 struct | 인터페이스 `NextBackOff() Duration`(`Stop`), 설정 struct | 데코레이터 인자(`stop=` · `wait=` · `retry=`) 조합 | 합성 대수(`union` · `intersect` · `andThen`) | 표준에 없음 |
+| 지수 | `initial 500ms` · `multiplier 1.5` · `max_interval 60s` | 같은 값 | `wait_exponential(multiplier, min, max)` | `exponential(base, factor=2)` | |
+| 지터 | `randomization_factor 0.5`(±) | 같음 | `wait_random` 더하기 · `wait_random_exponential`(전 범위) | `jittered`(0.8 ~ 1.2) | |
+| 그만둠 | `.take(n)` · `max_elapsed_time 15min` | `WithMaxRetries` · `MaxElapsedTime` | `stop_after_attempt` · `stop_after_delay` | `recurs(n)` · `upTo(d)` | |
+| 거를 오류 | `RetryIf(condition)` · `Error::Permanent` | `Permanent(err)` | `retry_if_exception_type` | `while` · `until` | |
+| 주기 | (tokio `interval`) | (`time.Ticker`) | 없음 | `repeat(spaced)` · `fixed`(밀리면 건너뜀) | |
+
+### 결정
+
+- 모듈 이름 `schedule`(Effect를 따름), 정책 타입은 `schedule.Policy`(`schedule.Schedule`의 되풀이를 피함). 합성 대수 대신 값 필드
+  struct + 체이닝 메서드: `spaced(d)` · `exponential(base[, factor])` · `fixed(d)`, `times(n)` · `up_to(d)` · `cap(d)` · `jitter(f)`.
+  `delay(n)`은 지터 없는 n번째 대기(문서 · 시험용). 사용자 정의 정책 trait은 필요가 보이면 연다.
+- 진행 상태는 `Backoff`(`policy.start()`, `next() -> ?Duration`, `retries()`, `elapsed()`). tokio-retry의 반복자와 Go의
+  `NextBackOff`를 합친 꼴. `retry` · `repeat`도 이것으로 짠다. 손으로 짜는 루프(로그, 상태 코드 보기)에 쓴다.
+- 함수는 마지막 인자: `retry(policy, op)`, `retry_if(policy, when, op)`, `repeat(policy, op)`. `|_|):` 블록 꼴로 쓰기 위해서다.
+  `retry`는 마지막 오류를 돌려준다(tenacity `reraise=True`, backoff와 같음). 오류 집합은 남지 않는다(`!T`, `%E` 없음).
+- `cap`은 지터 전(tokio-retry `max_delay` 뒤 `map(jitter)`, Effect). 그래서 지터로 상한을 `f`만큼 넘을 수 있다. 상한에서 모두
+  같은 대기로 몰리지 않게 하려는 것. 지터는 대칭 ±`f`(backoff `randomization_factor`), `f`는 0 ~ 1.
+- `up_to`는 "다음 시도가 시작할 시각"으로 잰다: 그 시각이 처음부터 `d`를 넘으면 그만둔다. 마지막 시도의 길이는 들어가지 않는다.
+- `fixed`는 시작 시각 기준, 밀린 박자는 건너뛴다(Effect `fixed`, Go `Ticker`). `repeat`의 `times(n)`은 `n + 1`번 부른다(Effect
+  `recurs`).
+- 대기는 `time.sleep`(블로킹). 1층이 들어오면 fiber 안에서 그 fiber만 멈추게 된다. 지터는 스레드 생성기(`random.seed`로 재현).
+- 자라는 대기는 float 나노초로 셈하고 약 95년(3e18 ns)에서 멈춘다. `int` 범위를 넘지 않게.
+- 라이브러리 기본 로더(임베딩)에도 싣는다(`cl_mod_bind_schedule`). tars-agent 허용 표(spec 05)에 넣을지는 그쪽 결정.
+
+### 예제가 드러낸 언어 마찰과 고침
+
+`retry(policy, |_|):` 꼴을 쓰려다 셋이 드러났다. 우회 대신 언어를 고쳤다.
+
+1. 블록 lambda의 결과 타입을 추론하지 않았다('The result type of a lambda with a block is not inferred.'). 이제 첫 검사에서
+   `return` 값의 타입을 모아 정하고(첫 값의 타입, `return error.X`나 밖으로 나가는 `!`면 `!U`, `T` 뒤 `!T`면 `!T`, 값이 없으면
+   `void`), 그 서명으로 다시 검사한다(`sema_expr.semaLambdaMultiInferRet`, `sema_stmt.noteInferRetValue`). 식 lambda의
+   두 번 검사(`semaLambdaInferRetBody`)와 같은 틀. `none` · `{...}` · `.name`뿐이면 오류. 겹쳐 싣기에서 블록 lambda도 식
+   lambda처럼 추론을 시도한다(전에는 불일치로 다음 후보로 넘어갔다, `meta/infer_param_overload_template.cy` 기대 바꿈).
+2. 오류 문구가 권하던 `%T type` 우회가 깨져 있었다. `fn run(%T type, op fn() -> T)`에 lambda를 넘기면 'Expected type
+   `dependent`, got `int`'. 함수 타입의 반환 자리가 `FoundDependentType`을 삼켜(`resolveReturnType`) 매개변수가 dependent로
+   표시되지 않았다. 매개변수 자리(`fn(T) -> T`)에서는 됐다. `resolveFuncType`이 반환 타입을 `cte.evalType`으로 읽는다.
+3. `&OpaqueFunc[...]` · `&&Func[...]` 매개변수를 `f(x)`로 부를 수 없었다('Expected callee, found borrow.'). core는 `key.*(x)`로
+   썼다. `semaCallValue`가 함수 값의 빌림을 스스로 푼다(Rust의 `&dyn Fn` 호출과 같음).
+
+Fable 리뷰(1차) 반영: 겹쳐 싣기에서 블록 lambda의 본문이 첫 값으로 정한 타입에 맞지 않으면 다음 후보로 넘어간다(첫 구현은
+컴파일 오류로 끝나 전에 고르던 `fn(T) -> ?T` · `fn(T) -> float` 후보를 놓쳤다, `soft_ret_fits`). `return panic(...)`(`never`)은
+타입을 정하지 않는다. `none`이 다른 값과 함께면 `?U`. `|_|` 매개변수 세기를 `inferLambdaSig`와 맞췄다. 예전부터 있던
+miscompile도 찾았다: `sema_lit.semaFitTarget`이 함수 포인터를 `&OpaqueFunc[F]`로 감쌀 때 서명을 보지 않아 `fn() -> int`가
+`&OpaqueFunc[fn() -> ?int]`로 넘어가 결과 태그를 잘못 읽었다. 값으로 받는 `Func[F]` 갈래처럼 `sigFits`로 거른다.
+
+`fn() -> !%T` 자리에 값만 돌려주는 lambda(`|_| 3`)가 'Expected template `Result`. Found `Int`.'(구조체면 'Expected `Token` to be an
+expanded type.')였던 것(식 lambda도 같음, 예전부터)도 고쳤다: 매개변수의 함수 타입이 반환 자리에 `!%U` · `?%U`를 적으면 lambda의
+결과를 `!U` · `?U`로 감싼다(`sema_expr.InferRetForm`, `sema_func.inferRetForm`).
+남은 것: lambda가 캡처한 지역의 `&x`는 lambda의 복사를 빌린다(`project_closure_copy_capture.md`의 결정대로). 재시도 횟수를 셀 때 `^0`이나
+lambda 앞의 `c := &count`를 써야 한다(문서에 적음). 결과 `!Conn` 지역을 `c := conn!`으로 풀면 `NoCopy` 복사 오류라 `retry(...)!:`로
+바로 푼다.
+
+### 시험
+
+`src/test/modules/schedule.cy`(대기 값, `retry` · `retry_if` · `repeat`, `times(0)`, 오류 집합 함수, `fixed` 박자와 건너뜀, `up_to`,
+`times`, 지터 범위), `modules/schedule_jitter_panic.cy`, `functions/lambda_block_infer_result.cy` ·
+`lambda_block_infer_untyped_error.cy` · `lambda_block_infer_missing_return_error.cy`, `functions/func_type_dependent_param.cy`.
+
+Fable 리뷰(2차, 모듈) 반영: `fixed`가 밀린 뒤 새 격자로 이어지던 것을 원래 박자(처음 시도부터 `d`의 배수)로 되돌린다(Go
+`Ticker`). `spaced` · `cap`의 긴 길이(95년 넘음)는 float를 거치지 않아 그대로이고, 자라는 `exponential`만 95년에서 멈춘다. 대기를
+반올림한다(`exponential(100ms, 1.7).delay(3)`이 288.999999ms였다). `factor`는 유한해야 한다. panic 문구를 std 꼴('Expected ...,
+found ...')로. `fixed(0)`은 panic. `Backoff.next`가 호출자가 그만큼 기다린다고 가정한다는 것, `spaced(0)`의 쉼 없는 재시도,
+`NoCopy` 결과를 호출에서 바로 푸는 것을 문서에 적었다. 시험: 밀린 뒤 박자, `retry`의 `up_to`, `cap` + `jitter`, `NoCopy` 결과,
+긴 길이.
+
+Fable 리뷰(3차, 감싸기) 반영: 오류 보고용 재검사 표시를 `Chunk.rematch_template`(그 템플릿만)으로 좁혀 lambda 본문 안의 다른
+호출에 새지 않게 했다. 닫힌 `E!%U`는 감싸지 않는다(열린 `!U`는 `E!U`가 아니다). `?%U` 자리의 `!T` 결과는 `?!T`로 감싸지 않는다.
+`!%U` 자리에 `error`만 돌려주는 식 lambda는 블록처럼 `!void`. 남은 것: 함수 타입 별칭(`f MapFn[T, %U]`)은 감싸지 않는다(문서에
+적음). jitter가 있으면 95년 넘는 대기가 95년에서 멈춘다.

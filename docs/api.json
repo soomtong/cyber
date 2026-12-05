@@ -2041,6 +2041,25 @@
         {"name": "seed", "recv": "&&Rng", "sig": "seed(n int)", "doc": "Seeds the generator again, like `Rng(n)`."}
       ],
       "funcs": [],
+      "aliases": {}},
+    {"module": "schedule", "name": "Policy", "syntax": "Policy", "kind": "struct", "doc": "How long to wait before each retry, and when to stop. Make one with `spaced`, `exponential` or `fixed`. Without `times` or `up_to`, it does not stop.",
+      "methods": [
+        {"name": "times", "recv": "&Policy", "sig": "times(n int) -> Policy", "doc": "At most `n` retries after the first try. `times(0)` does not retry."},
+        {"name": "up_to", "recv": "&Policy", "sig": "up_to(d time.Duration) -> Policy", "doc": "No retry that would start later than `d` after the first try."},
+        {"name": "cap", "recv": "&Policy", "sig": "cap(d time.Duration) -> Policy", "doc": "No wait longer than `d` before jitter: the wait of `exponential` grows up to `d` and stays there."},
+        {"name": "jitter", "recv": "&Policy", "sig": "jitter(f float) -> Policy", "doc": "Each wait is made shorter or longer at random by up to the fraction `f`: `jitter(0.2)` waits 80% to 120% of the wait. Clients that fail together then do not retry together. `f` is `0.0` to `1.0`. The random numbers come from the thread's generator (`random.seed`)."},
+        {"name": "delay", "recv": "&Policy", "sig": "delay(n int) -> time.Duration", "doc": "The wait before retry `n` (1 for the first retry), with `cap` and without jitter."},
+        {"name": "start", "recv": "&Policy", "sig": "start() -> Backoff", "doc": "Starts counting the retries of this policy now. `next` gives each wait."}
+      ],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "schedule", "name": "Backoff", "syntax": "Backoff", "kind": "struct", "doc": "The retries of a `Policy` that started at a time: each `next` gives the wait before the next try, or `none` when the policy gives up. `next` counts on the caller to wait that long before the next try. A loop of its own uses it like `retry` does: ```cy b := policy.start() while: res := fetch() !else |err|: wait := b.next() ?else return err print('retry %{b.retries()} in %{wait}') time.sleep(wait) continue return res ```",
+      "methods": [
+        {"name": "next", "recv": "&&Backoff", "sig": "next() -> ?time.Duration", "doc": "The wait before the next try, or `none` when the policy gives up: after `times` retries, or when the try would start later than `up_to` after `start`."},
+        {"name": "retries", "recv": "&Backoff", "sig": "retries() -> int", "doc": "The number of waits that `next` gave."},
+        {"name": "elapsed", "recv": "&Backoff", "sig": "elapsed() -> time.Duration", "doc": "The time since `start`."}
+      ],
+      "funcs": [],
       "aliases": {}}
   ],
   "funcs": [
@@ -2376,6 +2395,13 @@
     {"module": "random", "name": "seed_os", "sig": "seed_os()", "doc": "Seeds the generator of the current thread from the system again."},
     {"module": "random", "name": "secure_bytes", "sig": "secure_bytes(n int) -> []byte", "doc": "Returns `n` bytes from the secure source of the system, which does not keep a generator in the process. For keys and tokens. Panics when the system has no secure source."},
     {"module": "random", "name": "secure_int", "sig": "secure_int(r Range) -> int", "doc": "Returns an integer of the range from the secure source, every value equally likely: for a password, a code or a choice that must not be guessed. An empty range panics."},
-    {"module": "random", "name": "token_hex", "sig": "token_hex(n int) -> str"}
+    {"module": "random", "name": "token_hex", "sig": "token_hex(n int) -> str"},
+    {"module": "schedule", "name": "spaced", "sig": "spaced(d time.Duration) -> Policy", "doc": "The same wait `d` before every retry, measured from the end of the last try."},
+    {"module": "schedule", "name": "exponential", "sig": "exponential(base time.Duration) -> Policy", "doc": "The wait `base` before the first retry, and twice the last wait before each next one: 100 ms, 200 ms, 400 ms for `exponential(time.millis(100))`. Use `cap` to bound it."},
+    {"module": "schedule", "name": "exponential", "sig": "exponential(base time.Duration, factor float) -> Policy", "doc": "The wait `base` before the first retry, and `factor` times the last wait before each next one. A `factor` below `1.0` or not finite panics. A wait that grows past about 95 years stays there."},
+    {"module": "schedule", "name": "fixed", "sig": "fixed(d time.Duration) -> Policy", "doc": "Tries that start every `d`, counted from the first try: a try that takes 300 ms of a 1 s period is followed by a wait of 700 ms. A try that takes longer than `d` is followed by the next one at once, the starts that it missed are skipped, and the try after that starts on the next multiple of `d` again, like Go's `time.Ticker`. `d` of 0 panics."},
+    {"module": "schedule", "name": "retry", "sig": "retry(policy Policy, op &OpaqueFunc[fn() -> !%T]) -> !T", "doc": "Calls `op` until it succeeds and returns its value. After an error, it waits as `policy` says and tries again. When the policy gives up, it returns the last error. ```cy conn := schedule.retry(schedule.spaced(time.millis(200)).times(10), |_| net.connect(host, port))! ```"},
+    {"module": "schedule", "name": "retry_if", "sig": "retry_if(policy Policy, when &OpaqueFunc[fn(error) -> bool], op &OpaqueFunc[fn() -> !%T]) -> !T", "doc": "Like `retry`, but only an error for which `when` returns `true` is tried again. Another error is returned at once. ```cy res := schedule.retry_if(policy, |err| err == error.TimedOut, |_| http.get(url))! ```"},
+    {"module": "schedule", "name": "repeat", "sig": "repeat(policy Policy, op &OpaqueFunc[fn() -> !void]) -> !void", "doc": "Calls `op`, and again after each wait of `policy` while it succeeds. Returns the first error, or nothing when the policy stops: `times(n)` calls `op` `n + 1` times. ```cy schedule.repeat(schedule.fixed(time.minutes(5)).up_to(time.hours(1)), |_|)!: print(check(url)!) ```"}
   ]
 }

@@ -4189,7 +4189,7 @@ print(rmap(|x| x + 1, []int{1, 2}))
 ```
 A function or a lambda with declared types (`fn(x int) => x + 1`) binds `T` itself, so it can come first. Declare the function parameter after the parameters that its lambda depends on, like `map` above.
 
-An inferred lambda with a block binds the result type from its `return` values. The type of the first value is the result type, and the other values must have it. A `return none` with another value makes it `?U`, a `return error.X` or a `!` that leaves the lambda makes it `!U`, a `!T` value after a `T` value makes it `!T`, and a block without a value returns `void`. A value of the type `never` (`return panic(...)`) does not set it. Since the first value decides, `return parse(s)` that returns `ParseError!int` first keeps that error set, and a later `!` with another error set does not fit it. A block that can reach its end needs a `return` there ('Missing return statement.'):
+An inferred lambda with a block binds the result type from its `return` values. The type of the first value is the result type, and the other values must have it. A `return none` with another value makes it `?U`, a `return error.X` or a `!` that leaves the lambda makes it `!U`, a `!T` value after a `T` value makes it `!T`, and a block without a value returns `void`. A value of the type `never` (`return panic(...)`) does not set it. When the function type declares `!%U` or `?%U` inline, a plain `U` becomes `!U` or `?U`, for an expression lambda too: `try_run(|_| 6)` for `op fn() -> !%T` binds `T` to `int`, and a lambda that only returns errors is `!void`. Among [overloads](#function-overloading) it does not: there the lambda has the form of the parameter itself, or the call goes on to the next overload. Neither does a closed `E!%U` or a type alias of the function type. Since the first value decides, `return parse(s)` that returns `ParseError!int` first keeps that error set, and a later `!` with another error set does not fit it. A block that can reach its end needs a `return` there ('Missing return statement.'):
 ```cy
 names := map([]int{1, 2, 3}, |x|):
     if x == 2:
@@ -6602,6 +6602,7 @@ fn (&Box[]) dup() -> T:
   * [Math.](#math)
   * [Dates and times.](#dates-and-times)
   * [Random numbers.](#random-numbers)
+  * [Retrying and repeating.](#retrying-and-repeating)
 * [Importing.](#importing)
   * [Import file.](#import-file)
   * [Import URL.](#import-url)
@@ -7795,6 +7796,76 @@ random.token_hex(16)          -- 32 hex digits
 They panic when the system has no secure source.
 
 `math.random()` was moved: write `random.float()`.
+
+### Retrying and repeating.
+The `schedule` module calls a function again after a wait. A `schedule.Policy` says how long each wait is and when to give up. `retry` calls the function until it succeeds and returns its value, or the last error when the policy gives up:
+```cy
+use http
+use schedule
+use time
+
+policy := schedule.exponential(time.millis(100))   -- 100 ms, 200 ms, 400 ms, ...
+    .cap(time.seconds(5))                          -- no wait longer than 5 s
+    .jitter(0.2)                                   -- each wait 80% to 120% of that, at random
+    .times(5)                                      -- at most 5 retries after the first try
+
+res := schedule.retry(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
+```
+A policy is a value. These make one:
+
+| | Wait before retry `n` | Like |
+| --- | --- | --- |
+| `spaced(d)` | `d`, from the end of the last try. | Effect `Schedule.spaced` |
+| `exponential(base)` | `base`, then twice the last wait: `base * 2^(n-1)`. | Rust `backoff`, Python `tenacity` `wait_exponential` |
+| `exponential(base, factor)` | `base * factor^(n-1)`. A `factor` below `1.0` panics. | |
+| `fixed(d)` | Until the next multiple of `d` from the first try: tries start every `d`. A try that takes longer than `d` is followed by the next one at once, the starts it missed are skipped, and the try after that is on the beat again. `d` must be more than 0. | Effect `Schedule.fixed`, Go `time.Ticker` |
+
+These return a copy with a limit or a change, and can be chained in any order:
+
+* `times(n)`: at most `n` retries after the first try. `times(0)` does not retry.
+* `up_to(d)`: no retry that would start later than `d` after the first try.
+* `cap(d)`: no wait longer than `d` before jitter.
+* `jitter(f)`: each wait is made shorter or longer at random by up to the fraction `f` (`0.0` to `1.0`), so that clients that failed together do not retry together. The random numbers come from the generator of the thread (`random.seed`).
+
+Without `times` or `up_to` a policy does not give up, and `spaced(time.nanos(0))` without them tries again at once for as long as the function fails. `policy.delay(n)` returns the wait before retry `n` with `cap` and without jitter: `schedule.exponential(time.millis(100)).delay(3)` is 400 ms. A wait of `exponential` that grows past about 95 years stays there. A negative duration panics with 'Expected a wait of 0 or more, found -1s.', and so do the other limits.
+
+The function is the last argument, so a lambda with a block can be written after the call. The lambda keeps copies of the locals it uses ([closures](#closures)): share a counter with `^T`. Its result type comes from its `return` values, and `return error.X` makes it a `!T`:
+```cy
+tries := ^0
+text := schedule.retry(schedule.spaced(time.millis(200)).times(3), |_|):
+    tries.* += 1
+    res := http.get(url)!
+    if res.status >= 500:
+        return error.ServerError                   -- A status is not an error of `http.get`.
+    return res.text()!
+print('%{text!} after %{tries.*} tries')
+```
+`retry_if` tries again only after an error for which its second argument returns `true`. Another error is returned at once:
+```cy
+conn := schedule.retry_if(policy, |err| err == error.TimedOut or err == error.ConnectionRefused, |_|)!:
+    return net.connect(host, 43, {timeout=time.seconds(2)})
+```
+`repeat` calls the function, and again after each wait while it succeeds. It returns the first error, or nothing when the policy stops, so `times(n)` calls the function `n + 1` times:
+```cy
+schedule.repeat(schedule.fixed(time.minutes(1)).up_to(time.hours(1)), |_|)!:
+    for urls |url|:
+        res := http.get(url)!
+        print('%{url}: %{res.status}')
+```
+`retry` and `retry_if` return `!T`: the error set of the function is not kept. A value that can not be copied (`net.Conn`) is moved out; unwrap it at the call (`schedule.retry(...)!:`).
+
+`policy.start()` returns a `Backoff` for a loop of its own. `next()` returns the wait before the next try, or `none` when the policy gives up, `retries()` the number of waits it gave and `elapsed()` the time since `start`. `next` counts on the caller to wait that long before the try:
+```cy
+b := policy.start()
+while:
+    res := fetch() !else |err|:
+        wait := b.next() ?else return err
+        print('retry %{b.retries()} in %{wait}: %{err}')
+        time.sleep(wait)
+        continue
+    return res
+```
+The waits are `time.sleep`, so they block the thread that calls them, also inside a [fiber](#fibers). Several retries that run at the same time each need a thread: `spawn` them.
 
 ## Importing.
 The `use` statement can import modules. Builtin and std modules such as `math` can be imported without any configuration:

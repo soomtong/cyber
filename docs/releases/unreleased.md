@@ -16,7 +16,21 @@
   type `dependent`, got `int`.'로 거부됐다. 오류 문구가 권하던 우회(`%T type`)였다.
 - 더함: 빌린 함수 값을 `.*` 없이 부른다. `f &OpaqueFunc[fn(int) -> int]` · `f &&Func[...]`에 `f(x)`가 `f.*(x)`와 같다. 전에는
   'Expected callee, found borrow.'였다.
+- 고침: `fn() -> !%T` · `fn() -> ?%T` 자리에 값만 돌려주는 lambda(`|_| 6`)가 'Expected template `Result`. Found `Int`.'(구조체면
+  'Expected `Token` to be an expanded type.')로 거부됐다. 이제 `!int` · `?int`로 맞는다(식 lambda와 블록 lambda 모두). 겹쳐 싣기에서는 전처럼 꼴이 맞아야 하고, 아니면 다음
+  후보로 간다.
 - 고침(Fable 리뷰가 찾음, 예전부터 있던 것): 이름 있는 함수나 캡처 없는 lambda가 서명이 다른 `&OpaqueFunc[F]` 매개변수에
-  넘어갔다. `fn opt_run(op &OpaqueFunc[fn() -> ?%T])`에 `|_| 5`(`fn() -> int`)가 컴파일되고 결과 `?int`를 읽을 때 'Expected active
+  넘어갔다. `fn opt_run(op &OpaqueFunc[fn() -> ?%T])`에 `fn five() -> int`가 컴파일되고 결과 `?int`를 읽을 때 'Expected active
   choice tag' panic이 났다. 이제 'Expected type `&OpaqueFunc[fn() -> ?int]`. Found `fn() -> int`.' 컴파일 오류다. 오류 집합만
   작은 함수(`fn() -> E!int`를 `fn() -> !int` 자리에)는 전처럼 넘어간다.
+
+## 재시도 · 반복 정책(`schedule` 모듈)
+
+Effect-ts `Schedule`처럼 정한 간격으로 다시 부르는 표준 모듈. 결정 `docs/decisions/project_schedule.md`(3층).
+
+- 더함: 모듈 `schedule`. 정책 `schedule.Policy`를 `spaced(d)` · `exponential(base[, factor])` · `fixed(d)`로 만들고
+  `times(n)` · `up_to(d)` · `cap(d)` · `jitter(f)`로 제한한다. `retry(policy, op)`는 성공할 때까지 부르고 그만두면 마지막
+  오류를, `retry_if(policy, when, op)`는 `when`이 받은 오류만 다시, `repeat(policy, op)`는 성공하는 동안 다시 부른다.
+  `policy.start()`의 `Backoff`(`next()` · `retries()` · `elapsed()`)로 직접 루프를 짠다. 대기는 `time.sleep`이라 스레드를 막는다.
+- 임베딩: 라이브러리 기본 로더가 `schedule`을 싣는다. `cyber.h`에 `cl_mod_bind_schedule`이 늘었다. 모듈 허용 표를 쓰는
+  호스트는 `schedule`을 표에 더해야 스크립트가 쓸 수 있다.

@@ -214,6 +214,10 @@ pub const Chunk = struct {
     /// resolution tries a `[]T`, `Array[T]` or `[N]T` for a `[&]T` parameter only after the candidates that match
     /// without it. The arguments of a call nested in one of them are not in it.
     no_span_args: ?cy.sema_func.CallArgs = null,
+    /// The overload that came closest while it is matched again to report its error (`sema_func.matchFuncSym`): a
+    /// lambda for it is not given the form of the parameter (`sema_func.inferRetForm`), as for an overload. Calls
+    /// of other functions inside the lambda are not affected.
+    rematch_template: ?*cy.sym.FuncTemplate = null,
     /// The constants declared in the blocks being analyzed (`const Words = ...` in a function body), innermost last.
     /// Each is a hidden constant of the module, seen by its name only in its block (`sema_local.lookupLocalConst`).
     local_consts: std.ArrayList(cy.sema_local.LocalConst) = .empty,

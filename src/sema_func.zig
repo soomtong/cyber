@@ -988,6 +988,9 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
         // lambda, a literal that needs a target type, or an argument of an overload that infers template
         // parameters. Matching it alone reports the error, like a function without overloads does.
         var match_err: FuncMatchError = undefined;
+        const saved_rematch = c.rematch_template;
+        c.rematch_template = if (best_func.type == .generic) best_func.data.generic else null;
+        defer c.rematch_template = saved_rematch;
         if (best_func.type == .generic and (req_value or best_func.info.const_eval_only)) {
             const cstr = cte.CallCstr{ .req_value = req_value };
             _ = try matchGenericFuncCt(c, best_func.data.generic, pre_args, end_args, cstr, false, &match_err, node);
@@ -1734,6 +1737,9 @@ fn resolveInferLambdaArg(c: *cy.Chunk, arg: Argument, template: *cy.sym.FuncTemp
             return c.reportErrorFmt("Can not infer the template parameter `{}` from the lambda for `{}`. The type of the lambda parameter `{}` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%{} type` as its own parameter and pass the type in the call.", &.{v(name), v(param_name), v(lambda_param), v(name)}, arg.node);
         }
     }
+    // Among overloads, a lambda must have the form of the parameter itself, like a function: a lambda that returns
+    // `float` does not match `f fn(T) -> ?%U`, and the call goes on to the next overload.
+    const form: sema_expr.InferRetForm = if (soft or c.rematch_template == template) .plain else inferRetForm(paramTypeSpec(template, idx));
     if (block_lambda) {
         if (lambda_n.type() == .lambda_cont) {
             // The block of the statement (`retry(p, |_|):`). Its statements clear `cur_cont_expr`.
@@ -1741,11 +1747,39 @@ fn resolveInferLambdaArg(c: *cy.Chunk, arg: Argument, template: *cy.sym.FuncTemp
                 return c.reportError("Expected lambda body.", lambda_n);
             };
             defer c.cur_cont_expr = cont_expr;
-            return try sema_expr.semaLambdaMultiInferRet(c, lambda_n, cont_expr.stmts, sig.params(), soft);
+            return try sema_expr.semaLambdaMultiInferRet(c, lambda_n, cont_expr.stmts, sig.params(), form, soft);
         }
-        return try sema_expr.semaLambdaMultiInferRet(c, lambda_n, lambda_n.cast(.lambda_multi).stmts, sig.params(), soft);
+        return try sema_expr.semaLambdaMultiInferRet(c, lambda_n, lambda_n.cast(.lambda_multi).stmts, sig.params(), form, soft);
     }
-    return try sema_expr.semaLambdaInferRet(c, lambda_n, sig.params());
+    return try sema_expr.semaLambdaInferRet(c, lambda_n, sig.params(), form);
+}
+
+/// The form around the result type of the function type in a parameter type (`f fn(T) -> !%U`,
+/// `f &OpaqueFunc[fn() -> ?%T]`). A type alias (`f MapFn[T, %U]`) is not looked into.
+fn inferRetForm(spec: *ast.Node) sema_expr.InferRetForm {
+    var node = spec;
+    while (true) {
+        switch (node.type()) {
+            .borrow => node = node.cast(.borrow).child,
+            .ex_borrow => node = node.cast(.ex_borrow).child,
+            .index_expr => {
+                // `Func[fn(...)]`, `OpaqueFunc[fn(...)]`.
+                const args = node.cast(.index_expr).args.slice();
+                if (args.len != 1) return .plain;
+                node = args[0];
+            },
+            .fn_type => {
+                const ret = node.cast(.fn_type).ret orelse return .plain;
+                return switch (ret.type()) {
+                    // `!%U`, read as a unary `!`. Not `E!%U`: a lambda gets an open `!U`, which is not an `E!U`.
+                    .unary_expr => if (ret.cast(.unary_expr).op == .lnot) .result else .plain,
+                    .option_type => .option,
+                    else => .plain,
+                };
+            },
+            else => return .plain,
+        }
+    }
 }
 
 fn lambdaMultiOf(node: *ast.Node) *ast.LambdaMulti {

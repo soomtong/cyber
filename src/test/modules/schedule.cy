@@ -1,0 +1,168 @@
+use t 'test'
+use schedule
+use time
+
+type Fail error:
+    case Flaky
+    case Fatal
+
+-- The waits of a policy, before jitter.
+exp := schedule.exponential(time.millis(10)).cap(time.millis(35))
+t.eq(exp.delay(1), time.millis(10))
+t.eq(exp.delay(2), time.millis(20))
+t.eq(exp.delay(3), time.millis(35))
+t.eq(exp.delay(60), time.millis(35))
+t.eq(schedule.exponential(time.millis(10), 3.0).delay(3), time.millis(90))
+t.eq(schedule.spaced(time.millis(7)).delay(5), time.millis(7))
+t.eq(schedule.fixed(time.millis(7)).delay(5), time.millis(7))
+-- A wait that grows without a cap stays at the longest wait instead of passing the range of `int`.
+t.eq(schedule.exponential(time.seconds(1)).delay(200).secs() > 90 * 365 * 86400, true)
+t.eq(schedule.spaced(time.nanos(0)).delay(3), time.nanos(0))
+
+-- `retry` returns the first value, and the last error when the policy gives up.
+tries := ^0
+v := schedule.retry(exp.times(5), |_|):
+    tries.* += 1
+    if tries.* < 3:
+        return error.Flaky
+    return tries.* * 10
+t.eq(v!, 30)
+t.eq(tries.*, 3)
+
+tries.* = 0
+w := schedule.retry(schedule.spaced(time.millis(1)).times(2), |_|):
+    tries.* += 1
+    if tries.* > 100:
+        return 'never'
+    return error.Flaky
+t.eq(w !else 'gave up', 'gave up')
+t.eq(tries.*, 3)
+
+-- `times(0)` tries once.
+tries.* = 0
+z := schedule.retry(schedule.spaced(time.millis(1)).times(0), |_|):
+    tries.* += 1
+    if tries.* > 100:
+        return 1
+    return error.Flaky
+t.eq(z !else -1, -1)
+t.eq(tries.*, 1)
+
+-- A function that returns an error set.
+fn connect(n &int) -> Fail!str:
+    n.* += 1
+    if n.* < 2:
+        return error.Flaky
+    return 'up'
+
+-- The lambda keeps a copy of `count`. A borrow made before it shares the local.
+count := 0
+c := &count
+t.eq(schedule.retry(schedule.spaced(time.millis(1)), |_| connect(c))!, 'up')
+t.eq(count, 2)
+
+-- `retry_if` returns an error that `when` does not accept at once.
+tries.* = 0
+x := schedule.retry_if(schedule.spaced(time.millis(1)).times(5), |err| err == error.Flaky, |_|):
+    tries.* += 1
+    if tries.* == 2:
+        return error.Fatal
+    if tries.* > 100:
+        return 0
+    return error.Flaky
+try:
+    _ = x!
+    t.fail()
+else |err|:
+    t.eq(err, error.Fatal)
+t.eq(tries.*, 2)
+
+-- `repeat` calls the function once, and again after each wait: `times(3)` calls it 4 times.
+runs := ^0
+schedule.repeat(schedule.spaced(time.millis(1)).times(3), |_|)!:
+    runs.* += 1
+t.eq(runs.*, 4)
+
+-- An error stops `repeat`.
+runs.* = 0
+res := schedule.repeat(schedule.spaced(time.millis(1)), |_|):
+    runs.* += 1
+    if runs.* == 3:
+        return error.Fatal
+try:
+    res!
+    t.fail()
+else |err|:
+    t.eq(err, error.Fatal)
+t.eq(runs.*, 3)
+
+-- `fixed` counts the waits from the start of each try: the tries start every 20 ms.
+runs.* = 0
+start := time.monotonic()
+schedule.repeat(schedule.fixed(time.millis(20)).times(2), |_|)!:
+    runs.* += 1
+    time.sleep(time.millis(5))
+took := (time.monotonic() - start).millis()
+t.eq(runs.*, 3)
+t.eq(took >= 45 and took < 2000, true)
+
+-- `fixed` skips the starts that a long try missed: the next try starts at once, and the one after it is on the beat
+-- again. The first try started at 0 and took 25 ms of a 10 ms period: the next starts now, and the one after on the
+-- next multiple of 10 ms.
+b := schedule.fixed(time.millis(10)).start()
+time.sleep(time.millis(25))
+t.eq(b.next().?, time.nanos(0))
+w2 := b.next().?
+t.eq(w2 <= time.millis(10), true)
+
+-- `up_to` gives up before a try that would start later than the limit.
+b2 := schedule.spaced(time.seconds(1)).up_to(time.millis(500)).start()
+t.eq(b2.next() == none, true)
+t.eq(b2.retries(), 0)
+b5 := schedule.spaced(time.millis(10)).up_to(time.seconds(10)).start()
+t.eq(b5.next().?, time.millis(10))
+t.eq(b5.elapsed() < time.seconds(10), true)
+
+-- `times` without waiting.
+b3 := schedule.spaced(time.seconds(1)).times(2).start()
+t.eq(b3.next() != none, true)
+t.eq(b3.next() != none, true)
+t.eq(b3.next() == none, true)
+t.eq(b3.retries(), 2)
+
+-- Long waits are kept exactly. A growing wait stops at about 95 years.
+t.eq(schedule.spaced(time.days(100000)).delay(1), time.days(100000))
+t.eq(schedule.spaced(time.days(10)).cap(time.days(100000)).delay(4), time.days(10))
+t.eq(schedule.exponential(time.millis(100), 1.7).delay(3), time.millis(289))
+
+-- `up_to` ends `retry` too: the third wait would start the try after 25 ms.
+tries.* = 0
+u := schedule.retry(schedule.spaced(time.millis(10)).up_to(time.millis(25)), |_|):
+    tries.* += 1
+    if tries.* > 100:
+        return 1
+    return error.Flaky
+t.eq(u !else -1, -1)
+t.eq(tries.* >= 2 and tries.* <= 3, true)
+
+-- A `NoCopy` value goes through `retry`.
+type Token:
+    with NoCopy
+    id int
+
+tok := schedule.retry(schedule.spaced(time.millis(1)), |_|):
+    return Token{id=7}
+t.eq(tok!.id, 7)
+
+-- `jitter(f)` waits `1 - f` to `1 + f` of the wait, and `cap` is before jitter.
+b6 := schedule.exponential(time.millis(100)).cap(time.millis(100)).jitter(0.2).start()
+for 0..20:
+    d := b6.next().?
+    t.eq(d >= time.millis(80) and d <= time.millis(120), true)
+
+b4 := schedule.spaced(time.millis(100)).jitter(0.5).start()
+for 0..50:
+    d := b4.next().?
+    t.eq(d >= time.millis(50) and d <= time.millis(150), true)
+
+--cytest: pass

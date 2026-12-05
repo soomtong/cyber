@@ -788,6 +788,8 @@ fn test_modules(run: *Runner) void {
     run.case("modules/path.cy");
     run.case("modules/random.cy");
     run.case("modules/random_empty_range_panic.cy");
+    run.case("modules/schedule.cy");
+    run.case("modules/schedule_jitter_panic.cy");
     run.case("modules/io_scanner_limit.cy");
     run.case("modules/math_random_moved_error.cy");
     if (!is_wasm) {

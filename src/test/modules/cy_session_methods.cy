@@ -337,4 +337,27 @@ fn (&V) twice() -> float:
 t.eq('`float` 18.0', run(&vm, 'dbl(v) + b.show() + v.twice()'))
 t.eq('`float` 14.0', run(&vm, 'outer(v) + b.apply()'))
 
+-- A type that a `const` body of an earlier eval created takes a later method. A failed declaration is taken out
+-- of that type again: a call of it used to read the freed function.
+vm3 := cy.VM()
+t.eq('', run(&vm3, """
+use meta
+type Gen const:
+    return meta.new_struct([1]meta.StructField({name='a', type=int, offset=0, state_offset=0}), {})
+fn (&Gen) m() -> int:
+    return self.a
+g := Gen{a=5}
+"""))
+t.eq('`int` 5', run(&vm3, 'g.m()'))
+t.eq('CompileError: Field `zzz` does not exist in `Gen`.', run(&vm3, """
+fn (&Gen) bad() -> int:
+    return self.zzz
+"""))
+t.eq('CompileError: Can not find the symbol `bad` in `Gen`.', run(&vm3, 'g.bad()'))
+t.eq('', run(&vm3, """
+fn (&Gen) bad() -> int:
+    return self.a + 1
+"""))
+t.eq('`int` 6', run(&vm3, 'g.bad()'))
+
 --cytest: pass

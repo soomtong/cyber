@@ -219,6 +219,12 @@ pub fn callSym(c: *cy.Chunk, sym: *Sym, sym_node: *ast.Node, args: []*ast.Node, 
         .variant_func => {
             return c.reportErrorFmt("`{}` was declared as a template instance function. Expand the template first.", &.{v(sym.name())}, sym_node);
         },
+        .type_const => {
+            // `Al(3)` for `type Al const: return Foo` is `Foo(3)`.
+            const type_const = sym.cast(.type_const);
+            try cy.sema_type.resolve_type_const2(c, type_const, sym_node);
+            return callSym(c, @ptrCast(type_const.type.sym()), sym_node, args, req_value, node);
+        },
         .type,
         .template => {
             return callTypeInit(c, sym, sym_node, args, req_value, node);

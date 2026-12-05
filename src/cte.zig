@@ -467,12 +467,16 @@ fn fitAssignValue(c: *cy.Chunk, res: TypeValue, target_t: *cy.Type, node: *ast.N
 
 /// Checks a compile-time vector index and returns the element address.
 fn ct_vector_elem_ptr(c: *cy.Chunk, ct_var: *sema_resolve.CtParam, vector_t: *cy.types.Vector, idx_n: *ast.Node) ![*]u8 {
+    return ct_vector_elem_ptr2(c, ct_var.value.asPtr([*]u8), vector_t, idx_n);
+}
+
+fn ct_vector_elem_ptr2(c: *cy.Chunk, elems: [*]u8, vector_t: *cy.types.Vector, idx_n: *ast.Node) ![*]u8 {
     const idx_val = try evalCheck(c, idx_n, c.sema.i64_t);
     const idx = idx_val.value.asInt();
     if (idx < 0 or idx >= vector_t.n) {
         return c.reportErrorFmt("Index out of bounds. Index `{}` is not in range `0..{}`.", &.{v(idx), v(vector_t.n)}, idx_n);
     }
-    return ct_var.value.asPtr([*]u8) + @as(usize, @intCast(idx))*vector_t.elem_t.size();
+    return elems + @as(usize, @intCast(idx))*vector_t.elem_t.size();
 }
 
 fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?ast.BinaryExprOp, node: *ast.Node) !void {
@@ -1217,6 +1221,12 @@ pub fn evalFitTarget(c: *cy.Chunk, tval: TypeValue, target_t: *cy.Type, node: *a
         return try c.heap.lift(bt.Str, str);
     }
 
+    // A `str` where the evaluation takes an `EvalStr`, like an `int` for an `EvalInt`: the field name of a
+    // `meta.StructField` from `const Names = [_]str{...}`.
+    if (target_t.id() == bt.EvalStr and tval.type.id() == bt.Str) {
+        return try c.heap.init_eval_str(ctStrBytes(tval));
+    }
+
     if (target_t.id() == bt.I64) {
         if (tval.type.id() == bt.EvalInt) {
             return Value.initInt(tval.value.as_eval_int());
@@ -1517,6 +1527,18 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             const expr = try evalHint(c, as_expr.expr, target_t);
             if (target_t.id() == expr.type.id()) {
                 return Expr.initValue2(target_t, expr.value);
+            }
+            // `as[r64] idx` keeps the bits of an integer of the same width (the bounds check of a `[N]T` index).
+            if (target_t.kind() == .raw and expr.type.kind() == .int) {
+                const bits = target_t.cast(.raw).bits;
+                if (expr.type.cast(.int).bits == bits) {
+                    return Expr.initValue2(target_t, Value.initRaw(expr.value.as_raw_lit(bits)));
+                }
+            }
+            if (target_t.kind() == .int and expr.type.kind() == .raw) {
+                if (expr.type.cast(.raw).bits == 64 and target_t.cast(.int).bits == 64) {
+                    return Expr.initValue2(target_t, expr.value);
+                }
             }
 
             if (target_t.kind() == .float) {
@@ -2000,6 +2022,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                 },
                 .value => {
                     const rec = rec_expr.data.value;
+                    if (rec.type.kind() == .vector) {
+                        // A constant `[N]T` (`const Names = [_]str{...}`, `Names[i]`), like a compile-time local.
+                        const vector_t = rec.type.cast(.vector);
+                        const src = try ct_vector_elem_ptr2(c, rec.value.asPtr([*]u8), vector_t, index_expr.args.ptr[0]);
+                        const res = try c.heap.copyValue3(vector_t.elem_t, src);
+                        return Expr.initValue2(vector_t.elem_t, res);
+                    }
                     if (rec.type.kind() == .pointer) {
                         const pointer = rec.type.cast(.pointer);
 

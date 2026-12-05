@@ -1577,6 +1577,29 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
     if (sym.type == .type_alias) {
         return c.reportError("Cannot declare from type alias.", name_n);
     }
+    if (sym.type == .template and sym.cast(.template).kind == .type_const) {
+        return c.reportErrorFmt("`{}` can not be declared for `{}`: a method can not be declared for a `type {}[...] const:` template yet.", &.{
+            v(name.name), v(parent_name), v(parent_name)}, parent);
+    }
+    if (sym.type == .type_const) {
+        const type_const = sym.cast(.type_const);
+        if (late_decl_hooks.has(name.name)) {
+            // The body completes the type (`meta.new_struct`) before the declarations of its name move to it, so
+            // the type would be destroyed and copied without them.
+            return c.reportErrorFmt("`{}` can not be declared for `{}`: a type that a `const` body creates can not have `@deinit`, `@copy`, `@clone` or `@send` yet.", &.{
+                v(name.name), v(parent_name)}, parent);
+        }
+        if (type_const.resolved) {
+            // A later declaration (another eval of a session): the members were already moved.
+            if (!type_const.owns_type) {
+                const type_n = try c.sema.allocTypeName(type_const.type);
+                defer c.alloc.free(type_n);
+                return c.reportErrorFmt("`{}` can not be declared for `{}`: the `const` body returns the existing type `{}`. Declare it for `{}`.", &.{
+                    v(name.name), v(parent_name), v(type_n), v(type_n)}, parent);
+            }
+            sym = @ptrCast(type_const.type.sym());
+        }
+    }
     if (sym.getMod() == null) {
         // A function, a global or a constant. The callers take the module of the parent (F-199).
         return c.reportErrorFmt("Can not declare `{}` for `{}`: `{}` is not a type. A method `fn (&T) name()` or a member `fn T :: name()` is declared for a type of this module.", &.{v(name.name), v(parent_name), v(parent_name)}, parent);
@@ -1609,7 +1632,18 @@ fn lateDeclParent(c: *cy.Chunk, alias: *cy.sym.UseAlias, parent_name: []const u8
     if (alias.decl != null or !alias.resolved) {
         return c.reportErrorFmt(other_module, &.{v(name), v(parent_name), v(parent_name)}, parent);
     }
-    const target = alias.sym;
+    var target = alias.sym;
+    if (target.type == .type_const) {
+        // A type that an earlier eval's `const` body created takes the declaration. The compiler takes it out of
+        // that type's module when this compile fails, so the type is what is noted below.
+        const type_const = target.cast(.type_const);
+        if (type_const.resolved and type_const.owns_type) {
+            target = @ptrCast(type_const.type.sym());
+        } else {
+            // `ensureDeclNamePath` reports an existing type.
+            return target;
+        }
+    }
     if (target.type == .chunk) {
         return c.reportErrorFmt(other_module, &.{v(name), v(parent_name), v(parent_name)}, parent);
     }

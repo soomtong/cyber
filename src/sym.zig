@@ -114,6 +114,8 @@ pub const Sym = extern struct {
                 alloc.destroy(self.cast(.type_alias));
             },
             .type_const => {
+                // Methods declared with the const's name are reserved here before they move to the created type.
+                self.cast(.type_const).getMod().deinit(alloc);
                 alloc.destroy(self.cast(.type_const));
             },
             .use_alias => {
@@ -769,6 +771,9 @@ pub const TypeConst = extern struct {
     resolved: bool,
     /// The body is being evaluated: `type` is not set yet.
     resolving: bool,
+    /// The body created `type` (`meta.new_struct`) instead of returning an existing type. Only then can the
+    /// const's name declare methods (`fn (&Gen) m()`), which move to the type when the body has run.
+    owns_type: bool,
 
     pub fn getMod(self: *TypeConst) *cy.Module {
         return @ptrCast(&self.mod);
@@ -1402,6 +1407,7 @@ pub fn createTypeConst(c: *cy.Chunk, parent: *Sym, name: []const u8, private: bo
         .instance = null,
         .resolved = false,
         .resolving = false,
+        .owns_type = false,
         .mod = undefined,
     });
     sym.getMod().* = cy.Module.init();

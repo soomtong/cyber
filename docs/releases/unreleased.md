@@ -154,5 +154,35 @@ docs.md의 메타프로그래밍 예제를 그대로 실행해 보다 드러난 
 - 고침(F-271): 컴파일 타임 함수 호출이 호출마다 매개변수 표와 지역 목록을 새로 할당했다. 디버그 빌드의 할당기는 할당과 해제마다
   스택 트레이스를 기록해서 `const F = fib(25)`가 51초 걸렸다. 이제 돌아온 호출의 저장소를 다음 호출이 재사용해 2.6초.
   ReleaseSafe는 원래 호출 하나에 1µs 아래였고(`fib(30)` 약 1초) 그대로다.
+- 정책(F-272): `type X const:`의 이름은 본문이 돌려준 타입을 가리킨다(type alias와 같음). 전에는 런타임의 `Al.make()`만
+  되고 컴파일 타임의 `const C = Al.seven()`, `#if`, 컴파일 타임 함수 안의 접근은 'Can not find the symbol `seven` in `Al`'이었고
+  `meta.has_decl(Al, 'seven')`은 false였다. 이제 모두 돌려준 타입의 멤버다. `Box[Foo].seven()` 같은 템플릿 인스턴스도 같다.
+- 정책(F-272): const 이름으로 선언한 메서드(`fn (&Gen) m()`, `fn Gen :: f()`)는 전에는 오류 없이 어디서도 보이지 않는 곳에
+  들어갔다. 이제 본문이 만든 타입(`meta.new_struct`)이면 그 타입의 메서드가 된다. 기존 타입을 돌려주면 '`is_abs` can not be
+  declared for `Path`: the `const` body returns the existing type `UnixPath`. Declare it for `UnixPath`.' 오류(시스템마다 다른
+  타입이 되는 `type Path const:`에 붙이면 한쪽 시스템에서만 컴파일되기 때문). `type X[T] const:` 템플릿에 선언하면 '... a method
+  can not be declared for a `type X[...] const:` template yet.' 오류. 생성 타입에 `@deinit` · `@copy` · `@clone` · `@send`를
+  선언하면 오류(본문이 타입을 완성한 뒤에 메서드가 옮겨지므로, 전에는 조용히 무시되었다). `Al(3)`처럼 const 이름으로 `@init`을
+  부르는 것도 된다(전에는 'Unsupported call from symbol: `type_const`'). 테스트 `meta/type_const_members.cy` ·
+  `meta/type_const_member_error.cy` · `meta/type_const_template_member_error.cy`.
+- 고침: 컴파일 타임에 상수 배열을 인덱싱하면(`const Names = [_]str{...}`의 `Names[i]`) 'Unsupported auto cast.'였다. `str`
+  값을 `EvalStr` 자리(`meta.StructField`의 `name`)에 넣으면 'Expected type `EvalStr`. Found `str`.'였다. 같은 폭 정수의
+  `as[r64]`도 컴파일 타임에 된다.
 - 문서: Reflection · `#for` · Inline type creation 예제가 없어진 `fields.length`를 썼다(`fields.len()`). 파일 맨 위 `#for`의
   본문에는 실행문을 둘 수 없어서, `print`를 끼우는 `#for` 예제를 함수 안으로 옮겼다.
+
+## `^T` 순환 탐지
+
+docs.md가 약속한 순환 탐지가 없었다(F-43). 결정 `docs/decisions/project_ref_cycles.md`.
+
+- 고침: `^T` 순환이 남은 프로그램이 디버그 빌드에서는 'unreleased refcount'만 찍고, 릴리스 빌드에서는 아무 말 없이 종료 코드
+  0으로 끝났다. 순환에 낀 객체의 `@deinit`은 실행되지 않았다. 이제 main 블록의 지역과 전역을 정리한 뒤 힙에 객체가 남아 있으면
+  eval이 'panic: Reference cycle: 2 heap objects are still alive after the program ended: `Node` x2. ...'로 끝나고, CLI의
+  종료 코드는 1이다. 실행 중에는 비용이 없고, 끝에서 힙을 한 번 센다.
+- spawn 스레드는 결과를 destruct한 뒤 검사한다. 그 future의 `await`가 'Spawned thread panicked: Reference cycle: ... after the
+  thread ended: ...'로 panic한다. await하지 않은 future의 순환은 보고 없이 정리된다.
+- 검사하지 않는 경우: `persist_main`, `single_run`, 관리되는 값을 돌려주는 `fn main() -> T`, `cl_thread_retain`을 부른 호스트.
+  tars-agent 세션 VM(`persist_main`)의 동작은 바뀌지 않는다.
+- C API: `cl_thread_check_memory`가 이제 남은 객체 수를 돌려준다(전에는 늘 0). `cl_thread_count_objects`가 각 힙 페이지의
+  첫 칸을 세지 않던 것을 고쳤다.
+- 테스트 `memory/ref_cycle_panic.cy` · `concurrency/ref_cycle_spawn_panic.cy`.

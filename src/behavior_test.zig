@@ -500,6 +500,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_ex_receiver_loop_panic.cy");
     run.case("memory/alias_receiver_panic.cy");
     run.case("memory/alias_loop_ref_panic.cy");
+    run.case("memory/ref_cycle_panic.cy");
     run.case("memory/reborrow_bind_error.cy");
     run.case("memory/reborrow_ex_bind_error.cy");
     run.case("memory/reborrow_scope_result_bind_error.cy");
@@ -818,6 +819,10 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_call_depth.cy");
     run.case("meta/ct_call_depth_error.cy");
     run.case("meta/type_const_self_error.cy");
+    run.case("meta/type_const_members.cy");
+    run.case("meta/type_const_member_error.cy");
+    run.case("meta/type_const_template_member_error.cy");
+    run.case("meta/type_const_hook_error.cy");
     run.case("meta/ct_if.cy");
     run.case("meta/ct_op_assign.cy");
     run.case("meta/type_of_no_eval.cy");
@@ -902,6 +907,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_send_box_field_error.cy");
         run.case("concurrency/spawn_send_deinit_error.cy");
         run.case("concurrency/spawn_drop.cy");
+        run.case("concurrency/ref_cycle_spawn_panic.cy");
         run.case("concurrency/spawn_send_option.cy");
         run.case("types/error_set_spawn.cy");
     }

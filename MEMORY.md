@@ -36,6 +36,7 @@
 - [프로그램 끝 정리 순서](docs/decisions/project_program_deinit_order.md) — main 지역 역순 → `@program_deinit`(F-29)
 - [스택 이동 포인터 패치](docs/decisions/project_stack_ptr_patch.md) — main 프레임 · 간접 호출 지점(F-10)
 - [`main`의 오류](docs/decisions/project_main_error.md) — `fn main() -> !T`의 오류는 panic, 종료 코드 1
+- [`^T` 순환 탐지](docs/decisions/project_ref_cycles.md) — 프로그램 · spawn 스레드 끝에 남은 객체를 세어 panic, persist_main · retain 호스트 제외(F-43)
 
 ## 언어 · 컴파일러
 
@@ -51,6 +52,7 @@
 - [`-` 가시성](docs/decisions/project_symbol_visibility.md) — 접근 노드와 선언 청크 비교(F-30 · F-116)
 - [`try` 블록](docs/decisions/project_try_block.md) — 블록 · break로 낮춤, `else |err|:`(F-32)
 - [`const` 템플릿 매개변수](docs/decisions/project_template_const_params.md) — `template.is_const_param_type`(F-28)
+- [`type X const:`의 멤버](docs/decisions/project_type_const_members.md) — 조회는 alias처럼, 메서드는 생성 타입만, 템플릿은 오류(F-272)
 - [`#` · `@` 표기](docs/decisions/project_sigils.md) — `symbol.usd`, hook 13개, intrinsic은 표준 모듈 이름으로
 - [열린 범위](docs/decisions/project_open_ranges.md) — `a[..n]`, 슬라이스 인덱스 전용
 - [평가 순서](docs/decisions/project_eval_order.md) — 왼쪽에서 오른쪽(F-98), `seqFlush`

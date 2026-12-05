@@ -42,13 +42,51 @@ pub fn resolve_type_const2(c: *cy.Chunk, sym: *cy.sym.TypeConst, node: *ast.Node
     // Only a type the body created (an anonymous `meta.new_struct` result) takes the const's name.
     // An existing type is returned as it is: `type X const: return int` must not rename `int`.
     const res_sym = res_t.sym();
-    if (res_sym.instance == null and created_by(c, syms_before, @ptrCast(res_sym))) {
+    // A type const that the body resolved on the way (`return Gen` before `Gen` was resolved) already took the
+    // struct and its name: it keeps them.
+    const anonymous = std.mem.eql(u8, res_sym.head.name(), "Struct");
+    if (res_sym.instance == null and anonymous and created_by(c, syms_before, @ptrCast(res_sym))) {
         res_sym.head.parent = sym.head.parent.?;
         res_sym.head.namePtr = sym.head.namePtr;
         res_sym.head.nameLen = sym.head.nameLen;
         res_sym.instance = sym.instance;
+        sym.owns_type = true;
     }
+    try move_type_const_members(c, sym, res_t);
     sym.resolved = true;
+}
+
+/// The methods declared with the const's name (`fn (&Gen) m()`, `fn Gen :: f()`) were reserved in the const's own
+/// module before the body ran. They belong to the type that the body created. An existing type keeps its own
+/// declarations: `fn (&Al) m()` for `type Al const: return Foo` is declared on `Foo`.
+fn move_type_const_members(c: *cy.Chunk, sym: *cy.sym.TypeConst, res_t: *cy.Type) !void {
+    const src = sym.getMod();
+    if (src.symMap.count() == 0) {
+        return;
+    }
+    if (!sym.owns_type) {
+        var iter = src.symMap.valueIterator();
+        const first = iter.next().?.*;
+        const type_n = try c.sema.allocTypeName(res_t);
+        defer c.alloc.free(type_n);
+        return c.reportErrorFmt("`{}` can not be declared for `{}`: the `const` body returns the existing type `{}`. Declare it for `{}`.", &.{
+            v(first.name()), v(sym.head.name()), v(type_n), v(type_n)}, first.declNodeOrNull() orelse @ptrCast(sym.decl));
+    }
+    const dst_sym: *cy.Sym = @ptrCast(res_t.sym());
+    const dst = dst_sym.getMod().?;
+    var iter = src.symMap.iterator();
+    while (iter.next()) |e| {
+        const member = e.value_ptr.*;
+        try cy.module.addUniqueSym(c, dst, e.key_ptr.*, member, member.declNodeOrNull());
+        member.parent = dst_sym;
+    }
+    var funcs = src.overloadedFuncMap.iterator();
+    while (funcs.next()) |e| try dst.overloadedFuncMap.put(c.alloc, e.key_ptr.*, e.value_ptr.*);
+    var params = src.overloadedParamsMap.iterator();
+    while (params.next()) |e| try dst.overloadedParamsMap.put(c.alloc, e.key_ptr.*, e.value_ptr.*);
+    src.symMap.clearRetainingCapacity();
+    src.overloadedFuncMap.clearRetainingCapacity();
+    src.overloadedParamsMap.clearRetainingCapacity();
 }
 
 /// Whether `sym` was appended to the chunk's symbols at or after `start`.

@@ -844,7 +844,14 @@ pub fn getResolvedSym(c: *cy.Chunk, modSym: *cy.Sym, name: []const u8, node: *as
     return res;
 }
 
-fn getResolvedSym2(c: *cy.Chunk, modSym: *cy.Sym, name: []const u8, node: *ast.Node) anyerror!?*cy.Sym {
+fn getResolvedSym2(c: *cy.Chunk, mod_sym: *cy.Sym, name: []const u8, node: *ast.Node) anyerror!?*cy.Sym {
+    var modSym = mod_sym;
+    if (modSym.type == .type_const) {
+        // `Al.f()` for `type Al const: return Foo` is `Foo.f()`, at runtime and at compile time.
+        const type_const = modSym.cast(.type_const);
+        try sema_type.resolve_type_const2(c, type_const, node);
+        modSym = @ptrCast(type_const.type.sym());
+    }
     const mod = modSym.getMod() orelse {
         return null;
     };

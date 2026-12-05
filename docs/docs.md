@@ -3230,15 +3230,41 @@ The other rules:
 - A default method can not be a generator ('A default method of a trait can not be a generator.') and can not have a template parameter ('A default method of a trait can not have a template parameter.').
 
 ## Type evaluation.
-Types can be declared from const evaluation:
-```
-type File const:
+A `type X const:` declaration runs its body at compile time and names the type that the body returns. It picks one of several types from a compile-time value, such as the system that compiles the program:
+```cy
+use meta
+
+type UnixPath:
+    text str
+
+type WinPath:
+    text str
+
+fn UnixPath :: sep() -> str:
+    return '/'
+
+fn WinPath :: sep() -> str:
+    return '\\'
+
+fn (&UnixPath) join(name str) -> UnixPath:
+    return {text=self.text + UnixPath.sep() + name}
+
+fn (&WinPath) join(name str) -> WinPath:
+    return {text=self.text + WinPath.sep() + name}
+
+type Path const:
     if meta.system() == .windows:
-        return WinFile
-    else:
-        return PosixFile
+        return WinPath
+    return UnixPath
+
+p := Path{text='home'}.join('notes.txt')
+print(p.text)              --> home/notes.txt (on macOS and Linux)
+const Sep = Path.sep()     -- A constant: `Path` is known at compile time.
+print(type.name(Path))     --> UnixPath
 ```
-This can be used to specialize types based on compile-time values.
+Code that uses `Path` is written once for both systems. The name stands for the returned type like a [type alias](#type-aliases): a value, an initializer (`Path{...}`, `Path(...)`), a member (`Path.sep()`), a method (`p.join(...)`) and `meta.has_decl(Path, 'sep')` are those of `UnixPath`, at runtime and in a compile-time evaluation.
+
+A method can not be declared with the name of a `const` type that returns an existing type. `fn (&Path) is_abs()` would be a method of `UnixPath` on one system and of `WinPath` on the other, so the program would compile on one system and fail on the other. It is the compile error '`is_abs` can not be declared for `Path`: the `const` body returns the existing type `UnixPath`. Declare it for `UnixPath`.' Declare it for each type. A type that the body creates takes methods, see [Inline type creation](#inline-type-creation).
 
 ## Type templates.
 Type declarations can include template parameters.
@@ -5016,9 +5042,29 @@ To change the value anyway, read what the loop needs into a local first (`xs := 
 loop ends.
 
 ### Cycle detection.
-When shared references form a reference cycle, it's considered a runtime error.
-Cycle detection is dispatched at the end of a thread.
-The thread will panic if a cycle is detected which subsequently begins the runtime's [fatal deinitialization procedure](#deinitializers).
+When shared references form a reference cycle, it's considered a runtime error. The cycle is found when the program ends:
+the locals of the main block and the globals are deinitialized by then, so nothing of the program holds a heap object,
+and an object still on the heap is kept alive by another one on the heap. The eval then panics and names the types:
+```cy
+type Node:
+    next ?^Node
+
+a := ^Node{next=none}
+b := ^Node{next=a}
+a.next = b
+-- End of program: panic: Reference cycle: 2 heap objects are still alive after the program ended: `Node` x2. ...
+```
+- The objects of the cycle are freed without their `@deinit`, like the objects of any [panic](#deinitializers), and the CLI
+  exits with status 1.
+- The check counts the objects on the heap once at the end. It costs nothing while the program runs, and it does not say
+  where the cycle was made: look for a `^T` field that points back to an owner.
+- A spawned thread is checked after its result is destructed. `await` on its `Future` panics with 'Spawned thread
+  panicked: Reference cycle: ... after the thread ended: ...'. When the `Future` is dropped without `await`, the cycle is
+  freed without a report.
+- An eval is not checked when its main locals outlive it or are swept: `persist_main` and `single_run` in
+  `CLEvalConfig`. Nor when `main` returns a value that owns heap objects, which the VM keeps for the host, or once the
+  host kept a reference of its own with `cl_thread_retain`. Such a host can count what is left with
+  `cl_thread_check_memory` after it released its references.
 
 ## Manual memory.
 Memory can be managed by hand with pointers. This memory is not tracked: the compiler and the runtime do not check its lifetime or its bounds.
@@ -6245,6 +6291,34 @@ v := MyType[Foo]{myfield0=1, myfield1='x'}
 print(v.myfield1)    --> x
 ```
 A text literal is an `EvalStr` at compile-time and `str(i)` is a `str`: `+` joins the two into an `EvalStr`, which is a `str` where one is expected.
+
+A type that the body creates (`meta.new_struct`) belongs to the declaration, so methods can be declared with its name. A flag set whose fields come from a list is declared in one place, and the methods read the same list:
+```cy
+use meta
+
+const FlagNames = [_]str{'verbose', 'color', 'dry_run'}
+
+type Flags const:
+    fields := [FlagNames.len()]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    for 0..FlagNames.len() |i|:
+        fields[i] = {name=FlagNames[i], type=bool, offset=0, state_offset=0}
+    return meta.new_struct(fields, {})
+
+fn (&Flags) enabled() -> []str:
+    names := []str{}
+    #for 0..FlagNames.len() |i|:
+        if meta.access(self, #{FlagNames[i]}):
+            names.append(#{FlagNames[i]})
+    return names
+
+fn Flags :: all_off() -> Flags:
+    return {verbose=false, color=false, dry_run=false}
+
+f := Flags{verbose=true, color=false, dry_run=true}
+print(f.enabled())                     --> {'verbose', 'dry_run'}
+print(Flags.all_off().enabled().len()) --> 0
+```
+Adding `'trace'` to `FlagNames` adds the field and its place in `enabled()`. The methods move to the created type when the body has run. The body completes the type before that, so `@deinit`, `@copy`, `@clone` and `@send` can not be declared for it yet ('`@deinit` can not be declared for `Gen`: a type that a `const` body creates can not have `@deinit`, `@copy`, `@clone` or `@send` yet.'). A method can not be declared yet for a `type X[T] const:` template ('`m` can not be declared for `X`: a method can not be declared for a `type X[...] const:` template yet.').
 
 The type is what the body returns, so the body can not name the type it creates: `type.info(S)` or a field of type `?^S` inside `type S const:` is the compile error 'The type `S` can not be used before its `const` body returns it.' A struct that refers to itself is declared with `type S:`.
 

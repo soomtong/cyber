@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 126개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 127개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -149,6 +149,7 @@
 - [std_stdin](project_std_stdin.md) — 표준 입력: 줄 입력 · 파이프 · 숨김 입력
 - [std_time](project_std_time.md) — 표준 모듈 `time`
 - [std_ndarray_todo](project_std_ndarray_todo.md) [미착수] — numpy 같은 배열 모듈 (조사, 할 일)
+- [std_gap_js_numpy](project_std_gap_js_numpy.md) [검토] — JavaScript · Node/Bun · numpy 대비 빠진 API
 - [os_cmd](project_os_cmd.md) — `os.cmd`: 명령을 값으로
 - [os_error_names](project_os_error_names.md) — OS 오류의 표준 이름
 - [os_file_text_bytes](project_os_file_text_bytes.md) — `os` 파일 함수의 텍스트 · 바이트 이름

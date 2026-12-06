@@ -1,0 +1,131 @@
+# JavaScript · Node/Bun · numpy 대비 빠진 API (검토)
+
+상태: 검토. 2026-12-07 사용자: "앞으로 할 일 중 javascript 와 nodejs(bunjs) 그리고 python numpy 의 기능을 지원하기 위해 어떤
+api 가 필요할지 검토해줘." 구현 전. 각 항목은 착수할 때 새 표준 모듈 규칙대로 Rust · Zig · Nim · Python을 비교한다.
+
+## 전제
+
+- 이 fork는 JS 런타임이 아니다(`project_direction.md`: Python · Perl · Shell을 대신하는 스크립트 CLI, 바이트코드 VM 하나).
+  "JS · Node · Bun 기능 지원"은 그 언어로 짜던 스크립트를 Cyber std로 옮길 수 있는 표면으로 읽었다. npm 호환, JS 실행,
+  `Proxy` · `Symbol` · `WeakMap`처럼 GC · 동적 객체 모델에 기댄 것은 범위 밖이다.
+- 기준은 2026-12-07 master(`27a90146`)의 `src/builtins/core.cy` · `src/std/*.cy`.
+
+## 이미 있는 것 (대응표)
+
+| JS · Node · Bun | Cyber |
+| --- | --- |
+| `fs` 대부분 | `os`: `read_file` · `write_file` · `append_file` · `read_dir` · `Dir.walk` · `copy_file` · `rename` · `create_dir_all` · `remove_dir_all` · `make_temp_dir` · `file_info` · `set_file_mode` · `set_file_mtime` · `symlink` · `link_info` |
+| `path` 일부 | `path.join` · `dir` · `base` · `ext` · `stem` · `normalize` · `is_absolute`, `os.resolve_path` |
+| `process` | `os.args` · `get_env` · `set_env` · `exit` · `cwd` · `chdir` · `pid` · `is_terminal`, `meta.system()` |
+| `child_process` · `Bun.spawn` | `os.exec` · `os.cmd`(`pipe` · `stdin` · 파일 리다이렉션 · 시간 제한 · 줄 단위 스트리밍 · detach · `kill`) |
+| `readline` | `os.read_line` · `input` · `read_password` |
+| `fetch` | `http.get` · `http.request`(리다이렉트, gzip · deflate 풀기, TLS) |
+| `net` TCP | `net.connect` · `listen` · `resolve` |
+| `worker_threads` | `spawn` · `Future.await` |
+| `async` · `setTimeout` | fiber · `scope` · `time.after(d)` · `time.sleep` |
+| `JSON` | `json.parse` · `stringify` · `encode` · `decode` |
+| `RegExp` | `regex` |
+| `Date` | `time`(시간대, 서식, 파싱) |
+| `Math` | `math` |
+| `crypto.getRandomValues` | `random.secure_bytes` · `token_hex` |
+| `Map` · `Set` | `Map[K, V]` · `Set[T]` |
+| `util.parseArgs` | `os.parse_args` |
+| `node:test` · `assert` | `test` |
+| 템플릿 리터럴 | `'%{x}'` |
+
+## 빠진 것
+
+### 1. JS 언어 표준 객체에서
+
+| JS | 없는 것 | 제안 |
+| --- | --- | --- |
+| `Array.prototype.map` · `filter` · `reduce` · `find` · `findIndex` · `some` · `every` · `flatMap` | `Slice` · `Span`에 고차 함수가 없다(HANDOFF "다시 걸리면 볼 마찰: 슬라이스 `map`"). 지금은 `for` 루프 | core에 `map` · `filter` · `find` · `any` · `all` · `count(pred)` · `sum` 먼저. 게으른 꼴(Rust `Iterator`, Python `itertools`)은 `Generator` 위 어댑터로 따로 |
+| `at(-1)` · `slice` · `fill` · `Array.from({length})` | 음수 인덱스 없음(`last()`뿐) | `first()` · `get(i) -> ?T`는 후보 목록에 있음(`project_enum_from_name.md`) |
+| `Set.union` · `intersection` · `difference` (ES2025) | 없음 | `Set`에 셋 |
+| `String.normalize` · `localeCompare` | 유니코드 정규화 없음 | 뒤로(표 크기). 필요하면 NFC만 |
+| `split` 한 번 · 접두 떼기 | 없음 | `split_once` · `strip_prefix`(후보 목록) |
+| `Number.toFixed` · `toLocaleString` | 천 단위 구분 포매터 없음 | `float.fmt` 옵션에 그룹 구분자. `Intl` 전체는 범위 밖 |
+| `BigInt` | 없음 | 쓰임 드묾. 뒤로 |
+| `Promise.all` · `race` · `allSettled` · `any` · `AbortSignal.timeout` | `Future` 조합 함수 없음, 시간 제한 `await` 없음 | `Future`에 `await_timeout(d) -> ?T`, 모듈 함수 `await_all` · `await_any`. fiber와 스레드 `Future` 둘 다 |
+| `atob` · `btoa` · `Buffer.from(s, 'base64' | 'hex')` | base64 · hex 없음 | 새 모듈 `encoding`(또는 `base64` · `hex`): Zig `std.base64` 바인딩, 표준 · URL-safe · 패딩 없음 |
+| `URL` · `URLSearchParams` · `encodeURIComponent` | 공개 URL 파서 없음(`http.zig` 안에만) | 새 모듈 `url`: `parse` · 필드 · `query` 맵 · `encode_component` · `join`(상대 URL) |
+| `crypto.randomUUID` | 없음 | `random.uuid4()` 한 줄 |
+| `TextEncoder` · `TextDecoder` | UTF-8은 있음, UTF-16은 Windows 내부만 | 공개 UTF-16 변환은 뒤로 |
+
+### 2. Node · Bun 런타임에서
+
+| Node · Bun | 없는 것 | 제안 · 무게 |
+| --- | --- | --- |
+| `crypto.createHash` · `createHmac` · `Bun.hash` · `Bun.CryptoHasher` | SHA-1/256/512 · MD5 · HMAC · BLAKE3 없음(`Wyhash`뿐) | 새 모듈 `hash` 또는 `crypto`: Zig `std.crypto` 바인딩이라 작다. 조각씩 갱신(`update`) · 파일 해시. 체크섬 · 서명 검증 스크립트에 자주 필요 |
+| `Bun.password` · `scrypt` · `pbkdf2` | 없음 | `crypto`에 `pbkdf2` · `argon2`(Zig에 있음). 두 번째 단계 |
+| `zlib` · `Bun.gzipSync` | 압축 풀기가 `http` 안에만, 압축 없음 | 새 모듈 `compress`: gzip · deflate · zstd 풀기(Zig std), 압축은 Zig std 범위 확인 후. `tar` · `zip` 읽기는 그 다음 |
+| `http.createServer` · `Bun.serve` | HTTP 서버 없음 | `http.serve(addr, handler)`: 연결마다 `spawn`(이벤트 루프 없이). 요청 파서 · keep-alive · 시간 제한 · 크기 상한. 예제(site_checker 가짜 서버)가 이미 손으로 하고 있다. 무거움 |
+| `fetch` 스트리밍 · `FormData` · 쿠키 · 프록시 | 본문을 한 번에만, multipart · 쿠키 · `HTTPS_PROXY` 없음 | 큰 파일 다운로드용 `Response`를 `io.Reader`로, `body_file`. 프록시 환경 변수는 사내 스크립트에서 자주 걸린다 |
+| `dgram` · `net` Unix 소켓 · `tls.connect` | UDP, Unix domain socket, 공개 TLS 소켓 없음 | `net.udp_bind` · `send_to` · `recv_from`, `net.connect_unix`. TLS는 `http`의 것을 `net.Conn` 꼴로 |
+| `dns.resolveMx` · `resolveTxt` · `reverse` | `getaddrinfo`만 | 뒤로(직접 DNS 질의 구현 필요) |
+| `fs.watch` · `chokidar` | 없음 | `os.watch(path)` 생성기: Linux inotify · macOS kqueue/FSEvents · Windows `ReadDirectoryChangesW`. 중간 무게 |
+| `fs.glob` (Node 22) · `Bun.Glob` | 없음 | `path.glob(pattern)` · `path.match(pattern, name)`: `**` · `{a,b}` · `[...]`. `Dir.walk` 위에 |
+| `path.relative` · `resolve` · `parse` | 없음 | `path`에 `relative(from, to)` · `absolute` |
+| `process.on('SIGINT')` · `SIGTERM` | 신호 처리기 없음 | `os.on_signal(.interrupt) -> Future` 또는 `os.signals()` 생성기. 정리 후 끝내는 CLI에 필요 |
+| `os.hostname` · `homedir` · `totalmem` · `userInfo` · `process.memoryUsage` | `num_cpus`만 | `os.hostname` · `home_dir` · `user_name`. 작다 |
+| `util.styleText` · `chalk` · `process.stdout.columns` | 색 · 터미널 너비 없음 | `term` 모듈 또는 `os`에: `style(text, .red)`(`NO_COLOR` · `is_terminal` 존중), `terminal_size()` |
+| `Bun.$` 셸 템플릿 | `os.cmd`가 배열 인자 | 문자열 셸 파싱은 따옴표 함정이 많다. `os.cmd`로 충분한지 사용자 결정 |
+| `bun:sqlite` · `node:sqlite` | 없음 | SQLite amalgamation을 C로 실어 바인딩(약 1.5 MB 증가, `-Dsqlite=false`). 데이터 스크립트에서 가치 큼. 빌드 크기 결정 필요 |
+| CSV · YAML · TOML(Bun 내장 import) | CSV · YAML · TOML 없음(JSON · TOON만) | `csv`(RFC 4180, 따옴표 · 줄바꿈 칸, 헤더 → 레코드 `decode`)를 먼저. TOML은 설정 파일용으로 둘째. YAML은 크다 |
+| `Buffer.readUInt32LE` · `DataView` | 바이너리 읽고 쓰기 없음 | `bytes` 헬퍼: `read_u32_le(buf, at)` · `write_*`, Python `struct`. 파일 형식 파싱 예제에 필요 |
+| `semver` · `Bun.semver` | 없음 | 작다. 쓰임 보고 |
+| `EventEmitter` · `stream.pipeline` | 없음 | 이벤트는 함수 목록이면 되고 모듈은 안 만든다. 스트림은 `io.Reader` · `Writer`에 `io.copy(r, w)` · 줄 단위 어댑터 |
+| npm · 패키지 매니저 | URL import만 | 범위 밖인지 사용자 결정 |
+
+### 3. 언어 · 런타임 공통 기반
+
+- fiber와 소켓의 연동(이벤트 루프): 지금 `net` · `http`는 블로킹이라 fiber 안에서 스레드를 잡는다(HANDOFF 남은 한계). 동시 연결이 많은
+  서버 · 크롤러에 필요. `spawn`으로 버티다가 서버를 만들 때 판단한다.
+- 고차 함수의 람다 비용: `map(|x| x * 2)`가 루프만큼 빠른지 측정(인라인 여부).
+- 시간 제한 `await`, 취소 토큰.
+
+### 4. numpy
+
+`project_std_ndarray_todo.md`(측정 · 기반 · 빠진 언어 기능)에 이어, 필요한 API 표면:
+
+| 묶음 | numpy | 첫 범위 제안 |
+| --- | --- | --- |
+| 타입 | `ndarray`, `dtype` | `Array2[T]` 또는 `NdArray[T]`, `T`는 `float`(f64) 먼저, `int` 다음 |
+| 만들기 | `array` · `zeros` · `ones` · `full` · `arange` · `linspace` · `eye` · `random.rand` · `normal` | 모두. 난수는 `random` 모듈 생성기를 받는다 |
+| 속성 | `shape` · `ndim` · `size` · `T` | 모두 |
+| 인덱스 | `a[i, j]` · `a[1:3, :]` · `a[mask]` · `a[[0, 2]]` | 언어 변경(다중 인자 `@index` · `@slice`)이 먼저. 마스크 · fancy는 뒤로 |
+| 원소별 | `+ - * / ** %`, 스칼라 broadcast, `np.sqrt` · `exp` · `log` · `abs` · `clip` · `where` | 연산자 + 모듈 함수. 커널은 Zig(SIMD) |
+| broadcast | 일반 N차원 규칙 | 스칼라 · 행 · 열 벡터만 먼저 |
+| 비교 | `a > 0` → bool 배열 | 연산자 반환 타입을 열지 `a.gt(0)` 메서드로 둘지 결정 |
+| 축약 | `sum` · `mean` · `std` · `var` · `min` · `max` · `argmin` · `argmax` · `cumsum`, `axis=` | 모두, `{axis=0}` 옵션 |
+| 모양 | `reshape` · `transpose` · `concatenate` · `stack` · `split` · `flatten` | 모두(뷰 또는 복사, 메모리 배치 결정에 따라) |
+| 정렬 · 집합 | `sort` · `argsort` · `unique` · `searchsorted` | `sort` · `argsort` 먼저 |
+| 선형대수 | `@` · `dot` · `linalg.inv` · `solve` · `det` · `norm` | `matmul`(블록 커널) · `dot` · `solve`(LU). `@` 연산자는 토큰이 이미 다른 데 쓰여 메서드 `a.matmul(b)` 또는 `*`와 다른 연산자 결정 |
+| 분해 | `eig` · `svd` · `qr` · `cholesky` | 뒤로 |
+| 입출력 | `loadtxt` · `savetxt` · `genfromtxt` · `.npy` | CSV(위 `csv` 모듈과 공유) 먼저, `.npy`는 바이너리 헬퍼 뒤 |
+| 출력 | `repr` 열 맞춤 · 생략(`...`) | `Display` |
+| 통계 | `percentile` · `median` · `histogram` · `corrcoef` | `median` · `percentile` · `histogram`. CSV 통계 스크립트가 쓰는 쪽 |
+
+## 우선순위 제안
+
+1. 작고 자주 쓰는 것(한 모듈 또는 core 메서드, 각 하루 안팎): 슬라이스 고차 함수 · `Set` 집합 연산 · `split_once` · `strip_prefix`,
+   `encoding`(base64 · hex), `hash`(SHA-2 · HMAC · MD5), `url`, `path.relative` · `glob`, `random.uuid4`, `os.hostname` · `home_dir`,
+   터미널 색 · 너비, 숫자 그룹 포매터.
+2. 스크립트 범위를 넓히는 것: `csv`, `compress`(gzip 풀기 · 묶기), `Future` 조합 · 시간 제한 `await`, 신호 처리기, `bytes`(바이너리
+   읽기 · 쓰기), `net` UDP · Unix 소켓, HTTP 응답 스트리밍 · 프록시.
+3. 큰 것(각각 설계 문서부터): `http.serve`, `os.watch`, `sqlite`, numpy 배열 모듈(0.6 후보, 언어 변경 포함), fiber와 소켓의 이벤트 루프,
+   TOML · YAML.
+
+예제 주도 규칙대로, 각 묶음은 마찰을 드러낼 예제와 함께 간다. 후보: 파일 체크섬 검증기(`hash`), 로그 감시(`os.watch` · 신호),
+CSV 요약 통계(`csv` · 배열), 작은 정적 파일 서버(`http.serve`), 링크 단축 DB(`sqlite` · `url`).
+
+## 정할 것 (사용자)
+
+- 순서: 위 1 → 2 → 3인지, numpy를 0.6에 먼저 넣을지.
+- `sqlite`를 C amalgamation으로 실을지(바이너리 크기 · 빌드 시간, 끌 수 있게).
+- `http.serve`를 이벤트 루프 없이 스레드로 먼저 낼지, 이벤트 루프를 먼저 설계할지.
+- 모듈 이름: `encoding` 대 `base64` · `hex`, `hash` 대 `crypto`, 터미널 색을 `term` 모듈로 둘지 `os`에 둘지.
+- `Bun.$` 같은 문자열 셸 명령을 둘지(지금은 배열 인자 `os.cmd`만).
+- 패키지 매니저 · 레지스트리는 범위 밖으로 둘지.
+- numpy 쪽 질문은 `project_std_ndarray_todo.md`의 "정할 것"(용도, 차원, 외부 BLAS, 모듈 이름)에 더해: 비교 연산자가 배열을
+  돌려줄 수 있게 할지, 행렬곱 표기.

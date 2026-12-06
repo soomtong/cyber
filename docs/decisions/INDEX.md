@@ -1,0 +1,167 @@
+# 결정 문서 색인
+
+`docs/decisions/`의 결정 126개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`상태:` 줄이 구현 여부와 사용자 결정을 적는다.
+
+- 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
+- 발견 이슈 F-번호는 `docs/study/10-findings-register.md`
+- 새 결정 문서를 쓰면 맞는 절에 한 줄을 더한다. 형식은 `- [이름](파일) — 제목`
+
+## 빌드 · 릴리스 · 방향
+
+- [direction](project_direction.md) — 이 fork의 용도와 방향
+- [fork_release_ci](project_fork_release_ci.md) — fork(soomtong/cyber) 릴리스와 CI에서 정한 것
+- [zig_017_upgrade](project_zig_017_upgrade.md) — Zig 0.17 업그레이드에서 정한 것
+- [zig_cache_prune](project_zig_cache_prune.md) — `.zig-cache/o` 부분 정리는 안전하지 않다
+- [drop_wasm_freestanding](project_drop_wasm_freestanding.md) — wasm32-freestanding 빌드를 지원하지 않는다
+- [planned_features](project_planned_features.md) — 매뉴얼의 Planned 항목 정리
+- [tree_sitter](project_tree_sitter.md) — tree-sitter 문법 (`exts/tree-sitter`)
+- [test_leak_checks](project_test_leak_checks.md) — 메모리 누수는 테스트 실패다
+
+## 빌림 · 이동 · 메모리 모델
+
+- [borrow_model](project_borrow_model.md) — 빌림 모델: 지역에 저장된 빌림을 세고, 그 지역의 마지막 사용 뒤에 풀린다
+- [alias_exclusivity](project_alias_exclusivity.md) — 전역 · `^` 뒤 자리의 빌림을 실행 시간에 검사한다
+- [last_use](project_last_use.md) — 마지막 사용: 암시적 이동 · 갈래 안 이동 · 버퍼 재사용
+- [partial_move](project_partial_move.md) — 부분 이동의 상태 모델과 관리 멤버 지원
+- [ex_borrow_field_addr](project_ex_borrow_field_addr.md) — `&&T`를 거친 필드의 주소
+- [generator_borrow_params](project_generator_borrow_params.md) — 제너레이터는 빌림 매개변수를 받지 않는다, `?&T`는 빌림 컨테이너다
+- [span_literal_local](project_span_literal_local.md) — `[&]T{...}` 리터럴을 지역에 넣을 때의 IR 순서
+- [span_arg](project_span_arg.md) — 인자 자리의 `[]T` · `Array[T]` · `[N]T` → `[&]T`
+- [array_append_move](project_array_append_move.md) — `Array.append`는 값을 옮긴다, 성장은 복사 대신 이동한다
+- [array_nocopy_elem](project_array_nocopy_elem.md) — `Array`는 복사할 수 없는 원소를 담는다: 옮겨 넣고, 빌려 읽고, 빌려 순회한다
+- [slice_append_aliasing](project_slice_append_aliasing.md) — Slice.append의 버퍼 공유와 누수
+- [closure_copy_capture](project_closure_copy_capture.md) — 람다의 값 캡처
+- [ref_cycles](project_ref_cycles.md) — `^T` 순환을 프로그램 끝에서 찾아 panic한다
+- [print_view](project_print_view.md) — 출력은 빌리고, `for`의 커서는 `&&`, `?%T`는 값도 받는다
+
+## 타입 · 심볼
+
+- [branded_types](project_branded_types.md) — branded type(newtype) 지원 검토
+- [error_sets](project_error_sets.md) — error set 타입
+- [template_const_params](project_template_const_params.md) — `const` 템플릿 매개변수의 값 종류
+- [type_const_members](project_type_const_members.md) — `type X const:`의 멤버: 조회는 alias처럼, 메서드는 생성 타입만
+- [symbol_visibility](project_symbol_visibility.md) — `-` 가시성 강제
+- [overload_exact_match](project_overload_exact_match.md) — 오버로드 선택: 정확한 타입 일치 우선
+- [operator_lookup](project_operator_lookup.md) — 모듈 수준 연산자 함수: 양쪽 피연산자 조회
+- [display_trait](project_display_trait.md) — `Display` trait: 사용자 타입의 글꼴
+- [enum_traits](project_enum_traits.md) — enum · choice의 `with Trait`
+- [enum_cases](project_enum_cases.md) — `E.cases()`: enum의 모든 case
+- [enum_from_name](project_enum_from_name.md) — `E.from_name`, 키워드 case, 시간 타입의 `Display`
+- [sigils](project_sigils.md) — `#` · `@` 표기의 경계
+- [number_operands](project_number_operands.md) — 수 피연산자의 대칭 변환
+- [int_overflow](project_int_overflow.md) — 정수 넘침: 부호 있는 산술은 panic
+
+## 문법 · 제어 흐름
+
+- [chain_continuation](project_chain_continuation.md) — 다음 줄의 `.name`이 체인을 잇는다
+- [bang_else_spacing](project_bang_else_spacing.md) — `!else`는 붙여 쓴다
+- [else_capture](project_else_capture.md) — `else opt |x|:`
+- [none_default](project_none_default.md) — `x !else none`과 `if (c) x else none`의 `?T`
+- [optional_chaining](project_optional_chaining.md) — 옵셔널 체이닝 `?.`
+- [try_block](project_try_block.md) — `try` 블록
+- [multi_assign](project_multi_assign.md) — 다중 대입과 한 줄 `?else return`
+- [dot_case_call](project_dot_case_call.md) — 점 줄임 꼴 호출 `.case(payload)`
+- [const_local](project_const_local.md) — 함수 본문의 `const`
+- [const_aggregates](project_const_aggregates.md) — 문자열을 가진 const 구조체 · 고정 배열
+- [index_multi](project_index_multi.md) — 여러 인덱스 `m[r, c]`
+- [open_ranges](project_open_ranges.md) — 시작 · 끝이 없는 범위
+- [range_step](project_range_step.md) — 건너뛰는 범위 `(a..b).step_by(k)`
+- [for_fallible_iter](project_for_fallible_iter.md) — `for`: 실패할 수 있는 반복자
+- [result_if_unwrap](project_result_if_unwrap.md) [기각] — `!T`의 `if` 언랩은 넣지 않는다
+- [collection_expr](project_collection_expr.md) [기각] — 컬렉션 식(comprehension)은 넣지 않는다
+- [eval_order](project_eval_order.md) — 피연산자의 평가 순서
+- [main_error](project_main_error.md) — `main`이 돌려준 오류
+
+## 컴파일러 · 컴파일 타임
+
+- [sema_split](project_sema_split.md) — `sema.zig` 분할
+- [compiler_limits](project_compiler_limits.md) — 컴파일러 · VM의 고정 한계와 그 처리
+- [ct_eval_loop_result](project_ct_eval_loop_result.md) — 컴파일 타임 본문의 루프 · switch 결과
+- [cte_op_assign](project_cte_op_assign.md) — 컴파일 타임 평가의 복합 대입
+- [global_init_order](project_global_init_order.md) — 전역 초기화 순서와 초기화식 검사
+- [compile_error_report](project_compile_error_report.md) — 컴파일 오류 요약의 ANSI 색 · 구조화된 위치 · eval 결과 주석
+- [compile_alloc_failure](project_compile_alloc_failure.md) — 컴파일 단계의 할당 실패 처리
+
+## 런타임 · 동시성
+
+- [coroutines](project_coroutines.md) — 코루틴: 옛 fiber API의 제거 경위와 현재 상태
+- [generator_take](project_generator_take.md) — 제너레이터의 `take`
+- [spawn_nested_await](project_spawn_nested_await.md) — spawn 스레드 안의 `await`와 스레드 panic 메시지 전달
+- [spawn_result_ownership](project_spawn_result_ownership.md) — spawn 결과의 전달과 Future 소유권
+- [program_deinit_order](project_program_deinit_order.md) — 프로그램 끝의 정리 순서: main 지역 다음 전역
+- [stack_ptr_patch](project_stack_ptr_patch.md) — 스택 이동 때의 스택 포인터 패치 구멍
+- [stack_limit](project_stack_limit.md) — VM 스택 상한과 'Stack overflow.' panic
+- [memory_limit](project_memory_limit.md) — VM 메모리 한도와 `OutOfMemory` panic
+- [vm_interrupt](project_vm_interrupt.md) — VM 실행 중단: interrupt와 fuel
+
+## 임베딩 · C API · 보안
+
+- [embedding_agent_loop](project_embedding_agent_loop.md) — libcyber 임베딩 검토 (에이전트 루프용)
+- [embedding_module_allowlist](project_embedding_module_allowlist.md) — 임베딩: 스크립트가 쓸 수 있는 모듈의 허용 표
+- [tars_agent_runtime_review](project_tars_agent_runtime_review.md) — tars-linux 내장 에이전트 요구사항 초안 검토 (Cyber 런타임 관점)
+- [vm_validate](project_vm_validate.md) — `cl_vm_validate`는 세션을 리셋하지 않는다
+- [c_mem_funcs](project_c_mem_funcs.md) — C 호스트용 메모리 함수 훅 `cl_vm_init_mem`
+- [capi_alloc_failure](project_capi_alloc_failure.md) — C API의 할당 실패: VM 생성과 값 생성
+- [capi_header_sync](project_capi_header_sync.md) — C API 헤더와 export 동기화 · print 콜백의 스레드 인자
+- [deny_raw_ptrs](project_deny_raw_ptrs.md) — 신뢰하지 않는 스크립트의 raw 포인터 차단 `deny_raw_ptrs`
+- [deny_ffi](project_deny_ffi.md) — 신뢰하지 않는 스크립트의 C FFI 차단 `deny_ffi`
+- [session_methods](project_session_methods.md) — 세션의 뒤 입력이 앞 입력의 타입에 메서드를 선언한다
+
+## 성능
+
+- [startup_compile_cost](project_startup_compile_cost.md) — 시작 · 컴파일 비용 점검 (0.4.3 → 0.5.9 뒤)
+- [bc_inline](project_bc_inline.md) — 바이트코드 생성 단계의 작은 함수 인라인 (1단계: leaf 함수)
+- [bc_register_fields](project_bc_register_fields.md) — 레지스터에 있는 레코드의 필드 접근과 인라인 `&지역` 인자 묶기
+- [array_index_calls](project_array_index_calls.md) — 배열 인덱스 · 순회 · append의 내부 호출 줄이기
+- [map_str_hash](project_map_str_hash.md) — Map[str] 키 해시를 네이티브로
+- [string_index_simd](project_string_index_simd.md) — 문자열 탐색(`str.index`) SIMD 개선
+- [string_interpolation](project_string_interpolation.md) — 문자열 보간 성능
+- [merge_sort](project_merge_sort.md) — `sort` · `sort_by_key`를 안정 병합 정렬로
+
+## 컬렉션 · 문자열 · 수
+
+- [collection_append_cap](project_collection_append_cap.md) — `Array` `+=` · `Slice` `<<`, `Slice.ensure_cap`, `Span.to_slice`
+- [slice_eq](project_slice_eq.md) — 슬라이스 `==`는 원소를 비교, `max_by_key` · `min_by_key`, 제너레이터 `collect`
+- [map_place](project_map_place.md) — `m[k]`는 자리, `Map.get_or_put`
+- [heap](project_heap.md) — `Heap[T]`: 우선순위 큐
+- [sort_closures](project_sort_closures.md) [검토] — 정렬과 지역을 캡처하는 클로저: 설계 검토
+- [str_from_utf8](project_str_from_utf8.md) — `str.decode` 폐기와 `str.from_utf8`
+- [str_byte](project_str_byte.md) — `str(byte)`는 같은 값의 rune
+- [str_runes](project_str_runes.md) — `str.runes()`: 문자열을 rune 단위로 돌기
+- [rune_class](project_rune_class.md) — 룬 분류 · `str(runes)` · `split()`
+- [unicode_case](project_unicode_case.md) — `str.lower` · `str.upper`의 유니코드 대소문자 매핑
+- [int_parse_base](project_int_parse_base.md) — 정수의 진법 파싱과 음수의 진법 `fmt`
+- [float_places](project_float_places.md) — float의 소수 자릿수 `fmt`
+- [parse_fixed](project_parse_fixed.md) [기각] — 소수를 정수 단위로 읽는 표준 함수는 넣지 않는다
+- [math_abs](project_math_abs.md) — `math.abs`가 정수도 받는다
+- [math_angles](project_math_angles.md) — 각도 변환 `deg_to_rad` · `rad_to_deg`
+- [print_string](project_print_string.md) — `print` · `%{}`의 복합 값 표시
+- [duration_format](project_duration_format.md) — `Duration.format`의 단위 선택과 `Duration.round`
+
+## 표준 모듈
+
+- [std_json_toon](project_std_json_toon.md) — 표준 모듈 `json` · `toon`
+- [std_path](project_std_path.md) — 표준 모듈 `path`
+- [std_peg](project_std_peg.md) — 표준 모듈 `peg`
+- [std_random](project_std_random.md) — 표준 모듈 `random` (0.5.1)
+- [std_regex](project_std_regex.md) — 표준 모듈 `regex`
+- [std_stdin](project_std_stdin.md) — 표준 입력: 줄 입력 · 파이프 · 숨김 입력
+- [std_time](project_std_time.md) — 표준 모듈 `time`
+- [std_ndarray_todo](project_std_ndarray_todo.md) [미착수] — numpy 같은 배열 모듈 (조사, 할 일)
+- [os_cmd](project_os_cmd.md) — `os.cmd`: 명령을 값으로
+- [os_error_names](project_os_error_names.md) — OS 오류의 표준 이름
+- [os_file_text_bytes](project_os_file_text_bytes.md) — `os` 파일 함수의 텍스트 · 바이트 이름
+- [os_files](project_os_files.md) — `os`: 파일 다루기 함수 보강
+- [os_walk](project_os_walk.md) — `os.Dir.walk`: 깊이 우선 Walker
+- [net](project_net.md) — `net` · `http`: 네트워크 모듈
+- [schedule](project_schedule.md) — 타이머 · 시한 · 재시도 스케줄
+
+## 도구 · REPL
+
+- [fmt](project_fmt.md) — `cyber fmt` 포매터
+- [fmt_brace_style](project_fmt_brace_style.md) — 포매터의 중괄호 리터럴 스타일과 주변 포매터의 구성 철학
+- [cli_doc](project_cli_doc.md) — `cyber doc` 매뉴얼과 에이전트 안내
+- [repl_result](project_repl_result.md) — REPL 맨 표현식의 값 출력
+- [repl_commands](project_repl_commands.md) — REPL 조회 명령: `.doc` · `.which` · `.bc`
+- [repl_modules](project_repl_modules.md) — REPL 세션이 가져오는 모듈: CLI가 자기 VM에 준다

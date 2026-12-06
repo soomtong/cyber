@@ -1,6 +1,6 @@
 # MEMORY
 
-한 줄 요지와 자세한 문서. 여기 없는 결정은 `fd . docs/decisions`, 발견 이슈는 `docs/study/10-findings-register.md`.
+한 줄 요지와 자세한 문서. 여기 없는 결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`.
 
 ## 빌드 · 릴리스 · 방향
 

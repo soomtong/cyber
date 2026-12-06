@@ -87,3 +87,24 @@
   전에는 'Cannot copy `http.Error!Response`, type member implements `NoCopy`.'(core 안 위치)였다.
 - `Future.await()`가 `NoCopy` 결과를 꺼내 옮긴다. 같은 future를 다시 `await`하면 'The result of this future was taken by an
   earlier `await`.' panic. 복사되는 결과는 전처럼 매번 돌려준다.
+
+## IP 주소(`net.IpAddr` · `net.Prefix`), `os.cache_dir`, `switch` 식 갈래의 `=> continue`
+
+예제 `examples/ip_country.cy`(RIR 다섯 곳의 delegated 통계로 IP의 등록 국가 찾기)가 드러낸 빈 곳.
+
+- `net.parse_ip(text) -> os.Error!IpAddr`: IPv4 · IPv6(`::ffff:1.2.3.4` 포함). 앞자리 0(`01.2.3.4`) · zone(`%eth0`)은
+  `InvalidArgument`(Go `netip`과 같음). `text()`(RFC 5952 짧은 꼴), `<` · `<=` · `>` · `>=` · `==`(IPv4가 모든 IPv6보다 앞),
+  `is_ipv4()` · `family()`, `add(n) -> ?IpAddr`(Python `ip + n`, 끝을 넘으면 `none`), `prefix(bits) -> os.Error!Prefix`.
+- `net.parse_prefix('10.0.0.0/8') -> os.Error!Prefix`: 접두 뒤 비트는 지운다. `first()` · `last()` · `contains(ip)` · `bits()` ·
+  `text()`.
+- `os.cache_dir() -> ?str`: Go `os.UserCacheDir`와 같은 자리(macOS `~/Library/Caches`, Windows `LocalAppData`, 그 밖
+  `XDG_CACHE_HOME`(절대 경로만) 또는 `~/.cache`).
+- `switch` 식의 갈래가 값 대신 떠날 수 있다: `case 0 => continue`, `=> break`, `=> return x`, 또는 `return` · `break` ·
+  `continue`로 끝나는 블록. 끝에 닿는 블록 갈래는 'A case of a `switch` expression gives a value, `case {cond} => {expr}`, or
+  leaves with `return`, `break`, `continue` or a call that does not return, such as `panic`.' 오류(전의 'Assign switch statement requires a return case: ...'를 대신한다).
+  모든 갈래가 떠나면 'A `switch` expression needs a case that gives a value, `case {cond} => {expr}`.'(전의 'Expected to
+  infer target type.'). tree-sitter 문법도 받는다. 컴파일 타임 평가(`const`)에서는 아직 안 된다.
+- 고친 것: 값 갈래 안의 점프(`case 3 => get(x) ?else continue`)가 결과 타입이 `str`처럼 메모리를 가지면 앞선 반복에서 옮겨 간
+  값을 다시 해제했다(double free, 0.5.10은 segfault). `switch` 문에서 첫 갈래가 블록(`case 0:` · `case 0 => continue`)이고
+  뒤 갈래가 `=> expr`이면 컴파일러가 panic했다.
+- `IpAddr.add(n)`는 `int` 끝 가까운 `n`에서도 `none`을 준다.

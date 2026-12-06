@@ -132,11 +132,13 @@ pub fn semaSwitchStmt(c: *cy.Chunk, block: *ast.SwitchBlock) !void {
 
     info.cond_local = (try sema_local.declareHiddenLocal(c, "_cond", c.sema.bool_t, null, @ptrCast(block))).id;
 
-    if (block.cases.ptr[0].type() == .case_stmt) {
-        if (block.cases.ptr[0].cast(.case_stmt).body_kind == .expr) {
-            // Reserve local for result.
+    // A local for the values of `=> expr` cases, which the statement drops. Any case can be the first of them:
+    // `case 0 => continue` is a block.
+    for (block.cases.slice()) |case_n| {
+        if (case_n.type() == .case_stmt and case_n.cast(.case_stmt).body_kind == .expr) {
             const res_local = try sema_local.declareHiddenLocal(c, "_temp", c.sema.void_t, null, @ptrCast(block));
             info.res_local = res_local.id;
+            break;
         }
     }
 
@@ -230,7 +232,7 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
     }
 
     if (info.opts.target_t == null) {
-        return c.reportError("Expected to infer target type.", block.expr);
+        return c.reportError("A `switch` expression needs a case that gives a value, `case {cond} => {expr}`.", block.expr);
     }
 
     const res = (try sema_expr.semaLocal(c, res_local.id, info.node)).ir;
@@ -381,6 +383,8 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
     try pushCaseBlock(c, info, case);
     if (case.body_kind == .expr) {
         const body = case.body_data.expr;
+        // A jump inside the value (`x ?else continue`) leaves before the result is set.
+        const saved = hideResult(c, info);
         // `opts.soft_fits` is only set with a target type (`sema_expr.semaExprCstrSoft`).
         var expr = if (info.opts.soft_fits) |fits|
             try sema_expr.semaExprCstrSoft(c, body, info.opts.target_t.?, fits)
@@ -388,6 +392,7 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
             try c.semaExpr(body, info.opts);
         info.borrow_owner = try sema_borrow.joinCaseOwner(c, info.borrow_owner, expr, c.block().varStart, body);
         expr = try sema_move.semaOwn(c, expr, body);
+        showResult(c, info, saved);
 
         // Infer target type.
         if (info.opts.target_t == null) {
@@ -400,11 +405,7 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
             .right = expr.ir,
         });
     } else {
-        if (info.is_expr) {
-            return c.reportErrorFmt("Assign switch statement requires a return case: `else => {expr}`", &.{}, @ptrCast(case));
-        }
-
-        try sema_stmt.semaStmts(c, case.body_data.block.slice());
+        try semaExprCaseBlock(c, info, case);
     }
 
     if (info.exhaust_enum) {
@@ -496,6 +497,8 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
     if (case.body_kind == .expr) {
         const body = case.body_data.expr;
 
+        // A jump inside the value (`x ?else continue`) leaves before the result is set.
+        const saved = hideResult(c, info);
         var body_expr: sema.ExprResult = undefined;
         if (info.opts.target_t == null) {
             // Infer target type.
@@ -506,6 +509,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
         }
         info.borrow_owner = try sema_borrow.joinCaseOwner(c, info.borrow_owner, body_expr, c.block().varStart, body);
         body_expr = try sema_move.semaOwn(c, body_expr, body);
+        showResult(c, info, saved);
 
         // Assign to res.
         _ = try c.ir.pushStmt(.set_local, body, .{
@@ -515,11 +519,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
     } else if (case.body_kind == .fallthrough) {
         // nop.
     } else if (case.body_kind == .block) {
-        if (info.is_expr) {
-            return c.reportErrorFmt("Assign switch statement requires a return case: `case {cond} => {expr}`", &.{}, @ptrCast(case));
-        }
-
-        try sema_stmt.semaStmts(c, case.body_data.block.slice());
+        try semaExprCaseBlock(c, info, case);
     } else {
         @panic("unexpected");
     }
@@ -531,6 +531,34 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
         }
     }
     return popCaseBlock(c, info, case, conds, fallthrough);
+}
+
+/// While a case is analyzed, the result local is not one to destruct: a jump out of the case leaves before the
+/// case sets it, and a value that an earlier pass of a loop set has moved on.
+fn hideResult(c: *cy.Chunk, info: *SwitchInfo) sema.LocalVarType {
+    const res_var = &c.varStack.items[info.res_local];
+    const saved = res_var.type;
+    res_var.type = .dead;
+    return saved;
+}
+
+fn showResult(c: *cy.Chunk, info: *SwitchInfo, saved: sema.LocalVarType) void {
+    c.varStack.items[info.res_local].type = saved;
+}
+
+/// The block of a case. In a `switch` expression it gives no value, so it leaves: `case 0 => continue`, or a block
+/// that ends in `return`, `break` or `continue`.
+fn semaExprCaseBlock(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !void {
+    if (!info.is_expr) {
+        return sema_stmt.semaStmts(c, case.body_data.block.slice());
+    }
+    // The result is not set on this path: a jump out must not destruct it.
+    const saved = hideResult(c, info);
+    defer showResult(c, info, saved);
+    try sema_stmt.semaStmts(c, case.body_data.block.slice());
+    if (c.block().endReachable) {
+        return c.reportErrorFmt("A case of a `switch` expression gives a value, `case {cond} => {expr}`, or leaves with `return`, `break`, `continue` or a call that does not return, such as `panic`.", &.{}, @ptrCast(case));
+    }
 }
 
 fn semaChoiceCaseCond(c: *cy.Chunk, info: *SwitchInfo, right_n: *ast.Node, out_payload_t: **cy.Type) !*ir.Expr {

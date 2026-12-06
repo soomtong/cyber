@@ -185,6 +185,32 @@ res := switch tag:
         (number)))))
 
 ============================================================
+Switch case that leaves
+============================================================
+
+n := switch x:
+    case 0 => continue
+    case 1 => return none
+    else => break
+
+------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (identifier)
+    (switch_expression
+      (identifier)
+      (case_clause
+        (number)
+        (continue_statement))
+      (case_clause
+        (number)
+        (return_statement
+          (none)))
+      (switch_else_clause
+        (break_statement)))))
+
+============================================================
 Try and begin
 ============================================================
 

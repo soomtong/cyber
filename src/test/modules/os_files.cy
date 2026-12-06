@@ -280,6 +280,36 @@ if meta.system() != .windows:
 t.eq(error.InvalidArgument, os.make_temp_dir('a/b').unwrap_error())
 t.eq(error.InvalidArgument, os.make_temp_dir('a\x00b').unwrap_error())
 
+-- cache_dir() follows the platform: `XDG_CACHE_HOME` when it is absolute, then `~/.cache`; `~/Library/Caches` on
+-- macOS; `LocalAppData` on Windows. The variables are put back as they were.
+saved_home, saved_xdg := os.get_env('HOME'), os.get_env('XDG_CACHE_HOME')
+if meta.system() == .linux:
+    os.set_env('XDG_CACHE_HOME', '/x/cache/')!
+    t.eq('/x/cache', os.cache_dir().?)
+    os.set_env('XDG_CACHE_HOME', 'relative')!
+    os.set_env('HOME', '/home/ada')!
+    t.eq('/home/ada/.cache', os.cache_dir().?)
+    os.set_env('HOME', '/')!
+    t.eq('/.cache', os.cache_dir().?)
+    os.unset_env('HOME')!
+    t.eq(true, os.cache_dir() == none)
+else meta.system() == .macos:
+    os.set_env('HOME', '/Users/ada')!
+    t.eq('/Users/ada/Library/Caches', os.cache_dir().?)
+    os.set_env('HOME', '/')!
+    t.eq('/Library/Caches', os.cache_dir().?)
+else meta.system() == .windows:
+    t.eq(os.get_env('LocalAppData'), os.cache_dir())
+if meta.system() != .windows:
+    if saved_home |h|:
+        os.set_env('HOME', h)!
+    else:
+        os.unset_env('HOME')!
+    if saved_xdg |x|:
+        os.set_env('XDG_CACHE_HOME', x)!
+    else:
+        os.unset_env('XDG_CACHE_HOME')!
+
 -- set_file_mtime() sets the modification time and keeps the access time.
 f := d1 + '/f.txt'
 os.write_file(f, 'f')!

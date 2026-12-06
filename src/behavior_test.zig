@@ -809,6 +809,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/os.cy");
             run.case("modules/os_files.cy");
             run.case("modules/net.cy");
+            run.case("modules/net_ip.cy");
             run.case("modules/http.cy");
             // They wait on sockets of `net`.
             run.case("concurrency/spawn_back_to_back.cy");
@@ -1329,6 +1330,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/switch.cy");
     run.case("control_flow/switch_error.cy");
     run.case("control_flow/switch_expr_lambda.cy");
+    run.case("control_flow/switch_expr_jump.cy");
+    run.case("control_flow/switch_expr_block_error.cy");
     run.case("control_flow/switch_capture_non_choice_error.cy");
     run.case("control_flow/switch_choice_else_error.cy");
     run.case("control_flow/switch_choice_dup_case_error.cy");
@@ -1559,6 +1562,7 @@ test "Compile." {
     try compileCase("../examples/whois.cy");
     try compileCase("../examples/port_scanner.cy");
     try compileCase("../examples/site_checker.cy");
+    try compileCase("../examples/ip_country.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

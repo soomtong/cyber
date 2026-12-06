@@ -363,6 +363,30 @@ fn temp_dir() -> str:
             return '/tmp'
         return trim_seps(dir)
 
+--| Returns the directory for the user's cached data, which a program may keep between runs and the user may
+--| delete, as Go's `os.UserCacheDir`: `XDG_CACHE_HOME`, or `~/.cache` (Linux and other Unix), `~/Library/Caches`
+--| (macOS), `LocalAppData` (Windows). A program keeps its files in a directory of its own in it. `none` when the
+--| variables that name it are not set; `XDG_CACHE_HOME` and `~/.cache` are used only as absolute paths, as the XDG
+--| specification says. It does not check that the directory is there.
+fn cache_dir() -> ?str:
+    #if meta.system() == .windows:
+        dir := get_env('LocalAppData') ?else return none
+        return if (dir.len() == 0) none else trim_seps(dir)
+    #else meta.system() == .macos:
+        home := get_env('HOME') ?else return none
+        return if (home.len() == 0) none else home_join(home, 'Library/Caches')
+    #else:
+        if get_env('XDG_CACHE_HOME') |dir|:
+            if dir.starts_with('/'):
+                return trim_seps(dir)
+        home := get_env('HOME') ?else return none
+        return if (!home.starts_with('/')) none else home_join(home, '.cache')
+
+-- `home/sub` with one separator between, also when `home` is `/`.
+-fn home_join(home str, sub str) -> str:
+    base := trim_seps(home)
+    return if (base.ends_with('/')) base + sub else base + '/' + sub
+
 --| Creates a new directory in `temp_dir()` whose name starts with `prefix` and ends with random characters, and
 --| returns its path. Outside Windows only the user can read it (mode 0700, as `mkdtemp`). On Windows it has the
 --| permissions of `temp_dir()`. The caller removes it, with `remove_dir_all`. A `prefix` with a separator or a NUL

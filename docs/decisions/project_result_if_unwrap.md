@@ -18,6 +18,12 @@ Zig는 `if (res) |x| ... else |err| ...`로 이 꼴을 쓴다.
 - 넣으면 같은 일을 하는 길이 셋(`!else` 블록, `try:`, `if` 언랩)이 되고, `else |err|`를 빼면 오류가 조용히 버려지며, `!?T`에서
   캡처가 `?T`인지 `T`인지 모호해진다. 파서 · sema · tree-sitter · LSP를 모두 고쳐야 한다.
 
+## 걸린 사례
+
+- `examples/alarm.cy`(2026-11-28, 위).
+- `examples/ip_country.cy`(2026-12-07): 인자가 IP면 그대로, 아니면 이름으로 풀기. `if net.parse_ip(query) |ip|:` 대신
+  `ip := net.parse_ip(query) !else:` 블록 안에서 이름 갈래를 끝까지 처리하고 `return`했다. 읽기에 어색하지 않았다.
+
 ## 다시 볼 때
 
 예제나 std에서 두 갈래가 모두 이어지는 꼴이 두세 번 더 나오면 다시 검토한다. 그때 후보는 둘: `if res |x|: ... else |err|:`

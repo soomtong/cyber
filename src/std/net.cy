@@ -243,6 +243,278 @@ fn split_host_port(s str, default_port int) -> os.Error!HostPort:
             return false
     return true
 
+-- IP addresses.
+
+--| An IP address of version 4 or 6, made by `parse_ip`: `net.parse_ip('192.0.2.1')!`, `net.parse_ip('2001:db8::1')!`.
+--| Addresses compare by version, every IPv4 address before every IPv6 one, and then by value, so a list of them
+--| sorts in address order and a sorted list of ranges can be searched. `add(n)` steps `n` addresses on, and
+--| `prefix(bits)` gives the network of the address.
+type IpAddr:
+    with Display
+    -- The 128 bits of an IPv6 address, high half first. An IPv4 address is in the low 32 bits.
+    -hi r64
+    -lo r64
+    -v4 bool
+
+--| Reads an IPv4 address in four decimal parts (`192.0.2.1`) or an IPv6 address in groups of hex digits
+--| (`2001:db8::1`, `::ffff:192.0.2.1`). A part of an IPv4 address with a leading zero (`01`), which some programs
+--| read as octal, a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`, as in Go's `netip`.
+fn parse_ip(text str) -> os.Error!IpAddr:
+    if text.contains(':'):
+        return parse_ipv6(text)
+    return IpAddr{hi=0, lo=parse_ipv4_bits(text)!, v4=true}
+
+-fn parse_ipv4_bits(text str) -> os.Error!r64:
+    -- One pass over the bytes: this runs for each line of a large file of addresses.
+    var bits r64 = 0
+    parts, digits, part := 0, 0, 0
+    for 0..text.len() |i|:
+        b := text[i]
+        if b == '.':
+            if digits == 0 or parts == 3:
+                return error.InvalidArgument
+            bits = (bits << 8) || r64(part)
+            parts, digits, part = parts + 1, 0, 0
+            continue
+        if b < '0' or b > '9':
+            return error.InvalidArgument
+        -- A leading zero (`01`) is read as octal by some programs.
+        if digits == 1 and part == 0:
+            return error.InvalidArgument
+        part = part * 10 + int(b - '0')
+        digits += 1
+        if part > 255:
+            return error.InvalidArgument
+    if digits == 0 or parts != 3:
+        return error.InvalidArgument
+    return (bits << 8) || r64(part)
+
+-fn parse_ipv6(text str) -> os.Error!IpAddr:
+    -- The groups before `::` go to the front and those after it to the back.
+    groups := [8]int(0)
+    n := 0
+    gap := -1
+    i := 0
+    len := text.len()
+    if len >= 2 and text[0] == ':' and text[1] == ':':
+        gap = 0
+        i = 2
+    while i < len:
+        if n == 8:
+            return error.InvalidArgument
+        -- An IPv4 address in the last two groups: `::ffff:192.0.2.1`.
+        start := i
+        value, digits := 0, 0
+        while i < len and text[i] != ':':
+            b := text[i]
+            if b == '.':
+                if n > 6:
+                    return error.InvalidArgument
+                v4 := parse_ipv4_bits(text[start..])!
+                groups[n] = int(v4 >> 16)
+                groups[n + 1] = int(v4 && 0xffff)
+                n += 2
+                i = len
+                digits = -1
+                break
+            d := if (b >= '0' and b <= '9') int(b - '0')
+                else if (b >= 'a' and b <= 'f') int(b - 'a') + 10
+                else if (b >= 'A' and b <= 'F') int(b - 'A') + 10
+                else -1
+            if d < 0 or digits == 4:
+                return error.InvalidArgument
+            value = value * 16 + d
+            digits += 1
+            i += 1
+        if digits == -1:
+            break
+        if digits == 0:
+            return error.InvalidArgument
+        groups[n] = value
+        n += 1
+        if i < len:
+            -- At a colon: `::` once, or one colon before another group.
+            i += 1
+            if i < len and text[i] == ':':
+                if gap >= 0:
+                    return error.InvalidArgument
+                gap = n
+                i += 1
+            else i == len:
+                return error.InvalidArgument
+    -- `::` stands for one group of zeros or more.
+    if (gap < 0 and n != 8) or (gap >= 0 and n > 7):
+        return error.InvalidArgument
+    if gap >= 0:
+        moved := n - gap
+        for 0..moved |k|:
+            groups[7 - k] = groups[n - 1 - k]
+        for gap..8 - moved |k|:
+            groups[k] = 0
+    var hi r64 = 0
+    var lo r64 = 0
+    for 0..4 |k|:
+        hi = (hi << 16) || r64(groups[k])
+        lo = (lo << 16) || r64(groups[k + 4])
+    return IpAddr{hi=hi, lo=lo, v4=false}
+
+--| Whether this is an IPv4 address.
+fn (&IpAddr) is_ipv4() -> bool:
+    return self.v4
+
+--| The version of the address.
+fn (&IpAddr) family() -> Family:
+    return if (self.v4) .ipv4 else .ipv6
+
+--| The address as text: `192.0.2.1`, or an IPv6 address in the short form of RFC 5952, in lower case with the
+--| longest run of zero groups as `::` (`2001:db8::1`), and an IPv4-mapped one as `::ffff:192.0.2.1`.
+fn (&IpAddr) text() -> str:
+    if self.v4:
+        return ipv4_text(self.lo)
+    if self.hi == 0 and (self.lo >> 32) == 0xffff:
+        return '::ffff:' + ipv4_text(self.lo && 0xffffffff)
+    var groups []int = {}
+    for 0..4 |i|:
+        groups += int((self.hi >> r64(48 - 16 * i)) && 0xffff)
+    for 0..4 |i|:
+        groups += int((self.lo >> r64(48 - 16 * i)) && 0xffff)
+    -- The longest run of two zero groups or more, the first of equal ones.
+    best, best_len := -1, 0
+    i := 0
+    while i < 8:
+        if groups[i] != 0:
+            i += 1
+            continue
+        start := i
+        while i < 8 and groups[i] == 0:
+            i += 1
+        if i - start > best_len and i - start >= 2:
+            best, best_len = start, i - start
+    var res str = ''
+    for 0..8 |j|:
+        if best >= 0 and j >= best and j < best + best_len:
+            if j == best:
+                res += '::'
+            continue
+        if res.len() > 0 and !res.ends_with(':'):
+            res += ':'
+        res += groups[j].fmt(.hex)
+    return res
+
+-fn ipv4_text(bits r64) -> str:
+    return '%{int(bits >> 24)}.%{int((bits >> 16) && 0xff)}.%{int((bits >> 8) && 0xff)}.%{int(bits && 0xff)}'
+
+fn (&IpAddr) `<`(o IpAddr) -> bool:
+    return ip_cmp(self.*, o) < 0
+
+fn (&IpAddr) `<=`(o IpAddr) -> bool:
+    return ip_cmp(self.*, o) <= 0
+
+fn (&IpAddr) `>`(o IpAddr) -> bool:
+    return ip_cmp(self.*, o) > 0
+
+fn (&IpAddr) `>=`(o IpAddr) -> bool:
+    return ip_cmp(self.*, o) >= 0
+
+-fn ip_cmp(a IpAddr, b IpAddr) -> int:
+    if a.v4 != b.v4:
+        return if (a.v4) -1 else 1
+    if a.hi != b.hi:
+        return if (a.hi < b.hi) -1 else 1
+    if a.lo != b.lo:
+        return if (a.lo < b.lo) -1 else 1
+    return 0
+
+--| The address `n` addresses on (or back, for a negative `n`), as Python's `ip + n`, or `none` past the first or
+--| the last address of the version.
+fn (&IpAddr) add(n int) -> ?IpAddr:
+    if self.v4:
+        -- `n` first, so that the sum stays in the range of `int`.
+        if n > 0xffffffff or n < -0xffffffff:
+            return none
+        v := int(self.lo) + n
+        if v < 0 or v > 0xffffffff:
+            return none
+        return IpAddr{hi=0, lo=r64(v), v4=true}
+    if n >= 0:
+        lo := self.lo + r64(n)
+        carry := lo < self.lo
+        if carry and self.hi == ~r64(0):
+            return none
+        return IpAddr{hi=if (carry) self.hi + 1 else self.hi, lo=lo, v4=false}
+    -- The magnitude of `n`, also of the smallest `int`.
+    m := ~r64(n) + 1
+    lo := self.lo - m
+    borrow := lo > self.lo
+    if borrow and self.hi == 0:
+        return none
+    return IpAddr{hi=if (borrow) self.hi - 1 else self.hi, lo=lo, v4=false}
+
+--| The network of the address with a prefix of `bits` bits, its other bits cleared: `ip.prefix(24)` of `192.0.2.7`
+--| is `192.0.2.0/24`. `bits` from 0 to 32 for IPv4 and to 128 for IPv6, or `error.InvalidArgument`.
+fn (&IpAddr) prefix(bits int) -> os.Error!Prefix:
+    max := if (self.v4) 32 else 128
+    if bits < 0 or bits > max:
+        return error.InvalidArgument
+    if self.v4:
+        return Prefix{addr=IpAddr{hi=0, lo=self.lo && top_bits(32 + bits), v4=true}, nbits=bits}
+    hi_bits := if (bits > 64) 64 else bits
+    lo_bits := if (bits > 64) bits - 64 else 0
+    return Prefix{addr=IpAddr{hi=self.hi && top_bits(hi_bits), lo=self.lo && top_bits(lo_bits), v4=false}, nbits=bits}
+
+-- A 64-bit mask with the top `n` bits set.
+-fn top_bits(n int) -> r64:
+    if n <= 0:
+        return 0
+    if n >= 64:
+        return ~r64(0)
+    return ~(~r64(0) >> r64(n))
+
+--| A network: an address and the number of its leading bits that are the same for every address of the network,
+--| as `192.0.2.0/24` and `2001:db8::/32`. Made by `parse_prefix` or `IpAddr.prefix`.
+type Prefix:
+    with Display
+    -addr IpAddr
+    -nbits int
+
+--| Reads a network as `address/bits`: `10.0.0.0/8`, `2001:db8::/32`. The bits of the address past the prefix are
+--| cleared (`10.1.2.3/8` is `10.0.0.0/8`). A bad address or a count of bits out of range is
+--| `error.InvalidArgument`.
+fn parse_prefix(text str) -> os.Error!Prefix:
+    slash := text.index('/') ?else return error.InvalidArgument
+    digits := text[slash + 1..]
+    if digits.len() == 0 or digits.len() > 3 or (digits.len() > 1 and digits[0] == '0'):
+        return error.InvalidArgument
+    for 0..digits.len() |i|:
+        if digits[i] < '0' or digits[i] > '9':
+            return error.InvalidArgument
+    return parse_ip(text[0..slash])!.prefix(int.parse(digits) !else return error.InvalidArgument)
+
+--| The number of leading bits.
+fn (&Prefix) bits() -> int:
+    return self.nbits
+
+--| The first address of the network.
+fn (&Prefix) first() -> IpAddr:
+    return self.addr
+
+--| The last address of the network.
+fn (&Prefix) last() -> IpAddr:
+    a := self.addr
+    if a.v4:
+        return IpAddr{hi=0, lo=a.lo || (~top_bits(32 + self.nbits) && 0xffffffff), v4=true}
+    hi_bits := if (self.nbits > 64) 64 else self.nbits
+    lo_bits := if (self.nbits > 64) self.nbits - 64 else 0
+    return IpAddr{hi=a.hi || ~top_bits(hi_bits), lo=a.lo || ~top_bits(lo_bits), v4=false}
+
+--| Whether `ip` is in the network: of the same version, between `first()` and `last()`.
+fn (&Prefix) contains(ip IpAddr) -> bool:
+    return ip.v4 == self.addr.v4 and ip >= self.first() and ip <= self.last()
+
+--| `address/bits`.
+fn (&Prefix) text() -> str:
+    return '%{self.addr}/%{self.nbits}'
+
 -fn check_port(port int) -> os.Error!void:
     if port < 0 or port > 65535:
         return error.InvalidArgument

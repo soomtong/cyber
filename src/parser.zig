@@ -3205,8 +3205,8 @@ pub const Parser = struct {
             .pos = self.tokenPos(start),
         });
 
-        // Parse body.
-        if (bodyExpr) {
+        // Parse body. `=> return x`, `=> break` and `=> continue` leave without a value: a block of one statement.
+        if (bodyExpr and !isJumpKeyword(self.peek().tag())) {
             const expr = (try self.parseExpr(.{})) orelse {
                 return self.reportError("Expected expression.", &.{});
             };
@@ -3250,7 +3250,7 @@ pub const Parser = struct {
             .pos = self.tokenPos(start),
         });
         // Parse body.
-        if (bodyExpr) {
+        if (bodyExpr and !isJumpKeyword(self.peek().tag())) {
             const expr = (try self.parseExpr(.{})) orelse {
                 return self.reportError("Expected expression.", &.{});
             };

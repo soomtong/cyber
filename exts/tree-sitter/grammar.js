@@ -495,14 +495,18 @@ module.exports = grammar({
         'case',
         commaSep1(field('pattern', $._expression)),
         optional(field('capture', $.capture)),
-        choice(seq(':', field('body', $._suite)), seq('=>', field('body', $._rhs), $._newline), $._newline),
+        choice(
+          seq(':', field('body', $._suite)),
+          seq('=>', field('body', choice($._rhs, $._jump_statement)), $._newline),
+          $._newline,
+        ),
       ),
 
     switch_else_clause: ($) =>
       seq(
         optional('#'),
         'else',
-        choice(seq(':', field('body', $._suite)), seq('=>', field('body', $._rhs), $._newline)),
+        choice(seq(':', field('body', $._suite)), seq('=>', field('body', choice($._rhs, $._jump_statement)), $._newline)),
       ),
 
     try_statement: ($) =>

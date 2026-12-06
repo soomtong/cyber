@@ -3681,6 +3681,18 @@ shu := switch pepper:
     else => -1
 ```
 
+A case can leave instead of giving a value: `=> continue`, `=> break` and `=> return x`, or a block that ends in one of them or in a call that does not return (`panic`, `os.exit`). A jump can also be inside the value, as `?else continue`. A line of input that does not fit is skipped where it is sorted out:
+```cy
+for lines |line|:
+    f := line.split('|')
+    last := switch f[2]:
+        case 'ipv4' => first.add(size - 1) ?else continue
+        case 'ipv6' => (first.prefix(size) !else continue).last()
+        else => continue
+    ranges += Range{first=first, last=last}
+```
+A block case of a `switch` expression that reaches its end is the compile error 'A case of a `switch` expression gives a value, `case {cond} => {expr}`, or leaves with `return`, `break`, `continue` or a call that does not return, such as `panic`.' A `switch` expression in which every case leaves is 'A `switch` expression needs a case that gives a value, `case {cond} => {expr}`.'
+
 ## `begin` block.
 A `begin` block executes its body statements within a new scope:
 ```cy
@@ -7069,6 +7081,22 @@ os.write_file(work + '/data.csv', 'a,b\n1,2\n')!
 os.remove_dir_all(work)!
 ```
 
+`os.cache_dir()` returns the directory for data that a program keeps between runs and that can be made again, such as downloads: `~/Library/Caches` on macOS, `LocalAppData` on Windows, and `XDG_CACHE_HOME` or `~/.cache` elsewhere, as Go's `os.UserCacheDir`. It is `none` when the variables that name it are not set. A program keeps its files in a directory of its own there, and makes it with `create_dir_all`. The age of a file is the difference between now and its modification time:
+```cy
+use os
+use time
+
+dir := (os.cache_dir() ?else os.temp_dir()) + '/my-tool'
+os.create_dir_all(dir)!
+path := dir + '/data.txt'
+
+-- Whether the file is there and less than a week old.
+fn fresh(path str) -> bool:
+    info := os.file_info(path) !else return false
+    mtime := time.unix(info.mtime_sec, info.mtime_nsec) !else return false
+    return time.now() - mtime < time.hours(24 * 7)
+```
+
 `os.file_info(path)` (and `File.info()`) also tells which file a path is: `inode` and `device` together are the same for every name of one file, hard links included, and differ between two files. An `inode` alone repeats on another device, so the pair is the key:
 ```cy
 os.write_file('a.txt', 'x')!
@@ -7237,6 +7265,48 @@ fn scan_all(address str, ports []int, workers int, timeout time.Duration) -> []P
     res.sort_by_key(|p| p.port)
     return res
 ```
+
+### IP addresses.
+`net.parse_ip(text)` reads an IPv4 address (`192.0.2.1`) or an IPv6 address (`2001:db8::1`, `::ffff:192.0.2.1`) into a `net.IpAddr`, as Go's `netip.ParseAddr` and Python's `ipaddress.ip_address`. A part with a leading zero (`01.2.3.4`), a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`. `text()` and `str(ip)` write it back in the short form of RFC 5952: lower case, the longest run of zero groups as `::`. Addresses compare with `<`, `<=`, `==` and the others, every IPv4 address before every IPv6 one, so a list of them sorts in address order. `add(n)` steps `n` addresses on or back, and is `none` past the first or the last address:
+```cy
+use net
+
+a := net.parse_ip('192.0.2.255')!
+print(a.add(1).?)                              --> 192.0.3.0
+print(net.parse_ip('2001:DB8:0:0:0:0:0:1')!)   --> 2001:db8::1
+print(a < net.parse_ip('::1')!)                --> true
+print(a.is_ipv4())                             --> true
+```
+
+`net.parse_prefix('10.0.0.0/8')` reads a network into a `net.Prefix`, and `ip.prefix(bits)` gives the network of an address; the bits past the prefix are cleared. `first()` and `last()` are its ends, `contains(ip)` tells whether an address is in it, and `bits()` is the length of the prefix:
+```cy
+p := net.parse_prefix('2001:db8::/32')!
+print(p.last())                                --> 2001:db8:ffff:ffff:ffff:ffff:ffff:ffff
+print(p.contains(net.parse_ip('2001:db8:42::1')!))   --> true
+print(net.parse_ip('192.0.2.77')!.prefix(24)!) --> 192.0.2.0/24
+```
+
+A table of ranges, sorted by their first address, is searched by halves. `examples/ip_country.cy` finds the country of an address this way, in the ranges that the regional internet registries publish (`registry|cc|ipv4|start|count|...`, and for IPv6 the bits of a prefix instead of a count):
+```cy
+type Range:
+    first   net.IpAddr
+    last    net.IpAddr
+    country str
+
+-- The last range that starts at `ip` or before, if it ends at `ip` or after.
+fn find(scope ranges &[]Range, ip net.IpAddr) -> scope ?&Range:
+    lo, hi := 0, ranges.len()
+    while lo < hi:
+        mid := (lo + hi) / 2
+        if ranges[mid].first <= ip:
+            lo = mid + 1
+        else:
+            hi = mid
+    if lo == 0 or ranges[lo - 1].last < ip:
+        return none
+    return &ranges[lo - 1]
+```
+A constant table of networks is read with `.unwrap()`, as Go's `netip.MustParsePrefix`: the text is known to be right, and a mistake in it is a panic at its first use. `net.resolve(name)` gives addresses as text, which `parse_ip` reads.
 
 ### HTTP requests.
 The `http` module sends HTTP and HTTPS requests. `http.get(url)` returns an `http.Response` with the `status` code, the `reason` (`OK`), the `headers` by name in lower case, and the `body` as bytes. `text()` reads the body as UTF-8, and `header(name)` finds a header whatever its case:

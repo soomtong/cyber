@@ -171,4 +171,27 @@ std만으로 쓸 수 있는 것이 없다.
   `is_copyable`에서 "`NoCopy`를 스스로 선언하지 않음"(`type.implements(T, NoCopy)`)으로, `await`는 `NoCopy` 결과의 바이트를
   옮기고 칸을 비운다(Rust `JoinHandle::join`이 소비하는 것과 같은 뜻, 두 번째는 panic).
 - `switch` 식의 갈래가 블록을 받지 못한다(`case '/slow': sleep; break value`). 예제는 `if` 하나를 `switch` 앞에 두어 더 읽기
-  쉬워졌다. 다시 걸리면 본다.
+  쉬워졌다. 다시 걸리면 본다. (값을 내는 블록은 여전히 없다. 떠나는 갈래는 `ip_country.cy`에서 열었다, 아래.)
+
+`ip_country.cy`에서 (2026-12-07):
+- 데이터: RDAP(`rdap.org/ip/...`)은 ARIN 응답에 `country`가 없고 등록자 vCard 주소 문자열 끝 줄("United States")에만 있어
+  버렸다. 다섯 RIR의 `delegated-*-extended-latest`(합쳐 약 46 MB, 범위마다 국가 코드)를 `spawn http.get`으로 한꺼번에
+  받고, 준 범위(`allocated` · `assigned`)만 남겨 같은 나라 · 같은 RIR의 이웃을 합쳐(약 33만 → 21만) 캐시한다. 일주일 지나면
+  다시 받는다.
+- IP 주소 타입이 없었다(내부 `is_ipv4`뿐). 비교: Go `netip.Addr`(비교 가능한 값, `Next` · `Prefix(bits)` · `Compare`, zone
+  지원) · `netip.Prefix`(`Contains` · `Masked`), Python `ipaddress`(`ip + n`, `ip_network`의 `[-1]`), Rust `IpAddr`(u32 · u128
+  변환), Zig `Ip4Address.parse` · `Ip6Address.parse`, Nim `parseIpAddress`. 고른 것: Go 꼴 값 타입 `IpAddr`(`hi` · `lo r64` +
+  `v4`, 힙 없음, 부호 없는 비교) · `Prefix`, 이름은 Python · Go를 섞어 `parse_ip` · `parse_prefix` · `add(n)` · `first()` ·
+  `last()` · `contains`. zone은 거부(쓰임이 드묾, 넣으면 비교 · 문자열 규칙이 늘어난다). 앞자리 0은 Go · Python처럼 거부.
+  `resolve`는 여전히 `[]str`을 준다(바꾸면 깨지는 변경, 다시 걸리면 본다).
+- 성능: 처음 `split` · `int.parse` 판 `parse_ip`가 21만 줄 두 번에 1.2초(호출당 약 2.7 µs), 바이트를 한 번 훑는 판으로
+  3.5배 빨라져 캐시 적재 전체가 0.73초(Python `ipaddress` 0.8초). 400건 무작위 · 경계 사례를 Python과 대조해 같다.
+- `os.cache_dir()`: Go `os.UserCacheDir`, Rust `dirs::cache_dir`, Nim `getCacheDir`, Python은 표준에 없음(`platformdirs`).
+  `?str`. `FileInfo`의 `mtime_sec` · `mtime_nsec`를 `time.Time`으로 주는 메서드는 `os`가 `time`을 실어야 해서(모든 `use os`
+  시작 비용) 넣지 않았다. 예제는 `time.unix(sec, nsec)`.
+- `switch` 식 갈래의 `=> continue`(`?else continue`는 되는데 갈래는 'Expected expression.'). Rust `_ => continue`, Zig
+  `else => continue`. 파서는 `=>` 뒤 `return` · `break` · `continue`를 한 문장 블록으로, sema는 끝에 닿지 않는 블록 갈래를
+  허용하고 그동안 결과 지역을 정리 대상에서 뺀다(빼지 않으면 `continue`가 채워지지 않은 결과를 해제해 double free).
+- 남은 것: 상수 표를 `const`에서 `net.parse_prefix(...)`로 읽지 못한다. 컴파일 타임 평가기(`cte.zig`)가 식 안의
+  `?else return ...` 블록을 지원하지 않는다(식 평가가 `return`을 전파할 길이 없음). 예제는 `.unwrap()`(Go `MustParsePrefix`
+  관용구). `if net.parse_ip(q) |ip|:`도 걸렸다(`project_result_if_unwrap.md`의 두 번째 사례, `!else` 블록으로 씀).

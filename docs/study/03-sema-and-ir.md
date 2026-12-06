@@ -1,5 +1,5 @@
 ---
-aliases: [Sema와 IR, 의미 분석, 컴파일타임 평가]
+aliases: [Sema와 IR, 의미 분석, 컴파일 타임 평가, overload resolution, lazy function bodies]
 tags:
   - study
   - cyber
@@ -7,770 +7,417 @@ tags:
   - sema
   - ir
   - cte
+  - type-inference
+  - overload-resolution
 ---
 
-# Day 3. 의미 분석(sema), 컴파일타임 평가(cte), 그리고 IR
+# 03. 의미 분석(sema), 컴파일 타임 평가(cte), IR
 
-> 대상 소스: `src/sema.zig`(10,594줄), `src/sema_func.zig`(1,429줄), `src/cte.zig`(2,803줄), `src/ct_inline.zig`(380줄), `src/ir.zig`(1,140줄), `src/compiler.zig`(지휘 부분), `src/chunk.zig`(컨텍스트 필드). 줄 번호는 모두 HEAD b40531a1 기준이다.
-> 예상 학습 시간: 4시간 (개념 읽기 1시간 / 소스 탐독 2시간 / 실습 1시간)
-> 선행: [01 파이프라인과 프런트엔드](01-pipeline-front-end.md), [02 심볼과 타입](02-symbols-and-types.md)
-> 이어지는 날: [04 바이트코드 생성](04-bytecode-gen.md)
+> 기준: Cyber 0.5.10, 커밋 `c2e4dbd0`("Release 0.5.10"). 줄 번호는 모두 이 커밋 기준이다.
+> 대상 소스: `src/sema.zig`와 주제별 `src/sema_*.zig` 18개 파일(합계 25,584줄), `src/cte.zig`(3,204줄), `src/ct_inline.zig`(483줄), `src/ir.zig`(950줄), `src/compiler.zig`(지휘 부분), `src/global_init.zig`, `src/chunk.zig`(컨텍스트 필드).
+> 선행: [01 파이프라인과 프런트엔드](01-pipeline-front-end.md), [02 심볼과 타입](02-symbols-and-types.md). 후행: [04 바이트코드 생성](04-bytecode-gen.md), [06 ownership · borrow](06-memory-ownership.md).
+> 실험 환경: `c2e4dbd0`에서 ReleaseSafe로 빌드한 macOS aarch64 CLI와 Linux aarch64(musl, 정적) CLI(alpine 컨테이너). IR 로그(`-v`)는 같은 커밋의 소스를 따로 풀어 `-Dtrace=true -Doptimize=ReleaseSafe`로 빌드한 macOS CLI(이하 trace CLI)로 얻었다. 예제 파일은 저장소 밖(작업용 scratchpad의 `ex/03/`)에 두었고, 출력의 절대 경로는 파일 이름만 남겼다. 시간 측정은 Apple M1 Max, `hyperfine -N`이고 같은 기계에서 다른 작업이 돌고 있어 평균의 편차가 크다. 최솟값을 함께 적는다.
+> 표기: "실행 확인"은 두 바이너리로 돌려 본 것, "코드 판독"은 소스만 읽고 판단한 것이다.
 
-## 한줄 요약
+## 1. 한줄 요약
 
-sema 는 AST 를 한 번 훑으면서 심볼 해석, 타입 검사, 암시적 변환, 소유권 연산(복사, 이동, 소멸자 삽입)을 동시에 처리하고, 그 결과를 이미 의미가 확정된 저수준 트리형 IR 로 내놓는다. 컴파일타임 평가기(cte)는 컴파일러 안에 들어 있는 별도의 AST 인터프리터이고, 그 값은 `ct_inline` 을 거쳐 IR 상수로 바뀐다.
+sema는 AST를 한 번 앞에서 뒤로 훑으면서 이름 해석, 타입 검사, 암시적 변환, overload resolution, 템플릿 인스턴스화, 평가 순서 고정, ownership 연산(복사 · move · 소멸) 삽입, borrow checking을 한꺼번에 하고, 그 결과를 의미가 모두 결정된 트리형 IR로 내놓는다. 이 단일 전진 통과(single forward pass)는 역방향 dataflow를 포기한 대가로 단순함과 시작 속도를 얻었고, 통과 안에서 국소적으로 "해 보고 되돌리는"(speculate-and-undo) 재분석으로 overload와 lambda 추론을 푼다. 컴파일 타임 평가기 cte는 바이트코드 VM과 별개인 AST 인터프리터이고, 0.5.10부터 core와 표준 모듈의 함수 본문은 IR이 처음 가리킬 때만 검사 · 생성된다(lazy function bodies).
 
-## 오늘의 학습 목표
+## 2. 이 장이 다루는 설계 문제
 
-- [ ] `sema_program`, `performChunkSema`, `semaChunkFuncs` 가 어떤 순서로 호출되어 main 블록과 모든 함수 본문의 IR 이 만들어지는지 설명할 수 있다.
-- [ ] `semaStmt` 와 `semaExprNoCheck` 의 디스패치 구조를 알고, `ExprResult` 와 `Cstr`(기대 타입)가 어떻게 아래로 내려가고 위로 올라오는지 설명할 수 있다.
-- [ ] `if`, `for`, `switch`, `!`, `.?`, 연산자, 호출이 각각 어떤 IR 노드 조합으로 바뀌는지 `-v` 트레이스에서 직접 확인할 수 있다.
-- [ ] 오버로드 해석(`matchFuncSym`)과 템플릿 함수 확장 호출이 어떻게 동작하는지, 그리고 그 한계(첫 번째로 맞는 오버로드 선택, IR 롤백 미완)를 말할 수 있다.
-- [ ] cte 가 무엇을 실행할 수 있고(`const`, `#if`, `#for`, `type X const:`) 무엇을 못 하는지(예: `while`), 그리고 cte 의 복합 대입 버그를 재현할 수 있다.
-- [ ] `ir.zig` 의 `Stmt`/`Expr` 메모리 모양과 노드 종류를 읽을 수 있고, 소유권 연산이 이미 IR 에 박혀 있다는 설계 의도를 코드로 확인할 수 있다.
-- [ ] 컴파일 에러 메시지에서 출발해 어느 sema 함수가 보고했는지 `rg` 와 트레이스 로그로 거슬러 올라갈 수 있다.
+정적 타입 언어의 중간 단계는 다섯 가지 질문에 답해야 한다. 각 질문에 주류 언어들이 고른 메커니즘을 먼저 놓고, Cyber의 답은 3 · 4절에서 본다.
 
-## 1. 왜 이것이 필요한가?
+1. 통과 구조. 타입 검사, ownership 연산 삽입, IR 생성을 몇 번의 통과로 나누는가. Rust는 AST(macro 확장과 이름 해석) → HIR(타입 검사) → THIR → MIR(CFG)로 낮추고 borrow check를 MIR 위의 dataflow로 한다. Swift는 SIL을 만든 뒤 OSSA(ownership SSA) 위에서 ownership을 검증한다. Go는 타입 검사(`types2`) 뒤 트리형 IR 위의 middle end에서 escape analysis를 하고 그다음에 SSA로 낮춘다(`cmd/compile/README.md`). 통과를 나누면 역방향 분석(liveness)과 fixpoint 계산을 쓸 수 있다. 하나로 묶으면 그 둘을 잃는 대신 중간 표현을 하나 덜 만든다.
+2. 타입 정보의 방향. 식의 타입을 아래에서 위로만 합성하는가, 위에서 기대 타입을 내려보내는가, 제약을 모아 한꺼번에 푸는가(unification). OCaml · Haskell은 Hindley–Milner의 전역 unification, Swift는 식 단위 constraint solver, Scala · TypeScript · Kotlin · C#은 local type inference와 bidirectional checking 계열이다.
+3. overload resolution. 같은 이름의 후보 가운데 무엇을 고르는가, 둘이 맞으면 오류인가 순서인가. C++은 implicit conversion sequence의 순위표, Julia는 가장 구체적인 메서드와 ambiguity 오류, Rust는 ad-hoc overloading 자체를 두지 않고 trait로 대신한다.
+4. 컴파일 타임 평가. 컴파일러 안에서 사용자 코드를 실행할 때 런타임과 의미가 어긋나지 않게 하는 방법과, 끝나지 않는 평가를 막는 방법.
+5. 시작 비용. 표준 라이브러리를 매 실행마다 소스에서 컴파일하는 스크립트 언어에서, 쓰지 않는 코드의 컴파일 비용을 어떻게 없애는가. JS 엔진의 lazy parsing, Zig의 참조된 선언만 분석, rustc의 query system이 각기 다른 답이다.
 
-AST 는 소스의 문법 구조일 뿐이다. 예를 들어 `a + b` 라는 `binExpr` 노드만 봐서는 이것이 정수 덧셈 한 명령인지, `P` 타입의 `+` 메서드 호출인지, 문자열 이어붙이기인지 알 수 없다. `x` 라는 `ident` 가 지역 변수인지 전역인지 함수인지 타입인지도 모른다. 어디에서 문자열을 해제해야 하는지, 어느 값을 복사하고 어느 값을 옮길지는 더더욱 모른다. sema 는 이 모든 것을 확정한다.
+Cyber의 용도(스크립트 CLI, LLM 에이전트가 쓰는 실행 언어, `docs/decisions/project_direction.md` "용도")는 4와 5에 무게를 싣는다. 짧은 스크립트를 자주 돌리므로 컴파일 시간이 실행 시간과 같은 급의 지표다.
 
-Cyber 0.4 에서는 이 일이 특히 무겁다. 정적 타입, 템플릿, 소유권(own/borrow), 컴파일타임 실행이 모두 sema 안에서 만난다. 그래서 sema 는 다음 세 가지를 한꺼번에 한다.
+## 3. 이론적 배경과 계보
 
-1. 이름 해석과 타입 검사: `lookupIdent`, `semaExpr`, `matchFuncSym`
-2. 의미가 확정된 중간 표현(IR) 생성: `c.ir.newExpr(...)`, `c.ir.pushStmt(...)`
-3. 수명 연산 삽입: `semaOwn`, `sema_copy`, `semaDestructLocal`, `popLocals`
+### 3.1 통과 구조: 단일 통과 컴파일러와 IR 위의 ownership 검사
 
-`ir.zig` 상단 주석(`src/ir.zig:8-18`)이 IR 을 둔 이유를 직접 밝힌다. 번역하면 다음과 같다.
+단일 통과 컴파일은 Wirth의 Pascal · Oberon 컴파일러 전통이다. 원래 목적은 기억 장치가 작은 기계에서 소스를 한 번 읽고 바로 코드를 내는 것이었고, 선언이 사용보다 앞서야 한다는 언어 규칙(`forward` 선언)이 그 대가였다. Rust는 반대 쪽 끝에 있다. MIR(mid-level IR, Rust RFC 1211, 2015)은 타입 검사가 끝난 프로그램을 CFG 형태로 낮춘 IR이고, borrow checker와 NLL(non-lexical lifetimes, Rust RFC 2094, 2017: lifetime을 렉시컬 블록이 아니라 MIR CFG 위의 liveness로 계산하는 방식)이 그 위에서 돈다. Swift의 SIL과 OSSA도 같은 쪽이다.
 
-- IR 은 sema 의 결과를 담기에 AST 가 적합하지 않아서 필요하다.
-- IR 이 타입 검사, 수명(lifetime), ARC, 소멸자 같은 무거운 일을 대부분 맡고, 코드젠은 단순 번역만 하게 한다.
-- 정적 타입과 심볼이 있으면 일부 문장과 식은 의미가 없어진다(예: `const` 선언은 IR 이 필요 없다).
-- 파라미터 복사와 변수 캡처는 나중에 알게 되므로 되돌아가 채워 넣는(backpatching) 자리가 필요하다.
-- 관리되는 임시값을 지역 변수로 빼내기, 값 복사, retain/release, 정적 변수 초기화, 0 값 같은 IR 을 추가할 수 있다.
-- 바이트코드 백엔드와 C 백엔드를 더 단순하게 만들고, 새 백엔드를 추가하기도 쉽게 한다(C 백엔드는 2026-11-23 삭제, 지금 IR의 소비자는 `bc_gen`뿐이다).
+Cyber는 앞쪽이다. 단, Wirth식 "소스를 한 번 읽기"가 아니다. 01 · 02장이 본 대로 선언은 먼저 모두 예약 · 해석(`reserveChunkSyms`, `resolveChunkSyms`)되므로 이름의 전방 참조는 자유롭다. 단일 통과는 함수 본문 단위의 이야기다. sema가 본문을 앞에서 뒤로 한 번 읽으며 트리형 IR을 만들고, 그 IR에 copy · move · destruct가 이미 박혀 있다. IR 위에서 다시 도는 분석은 없다. 이 결정은 `docs/decisions/project_last_use.md`의 결정 A("IR 위 역방향 활성 분석: 따로 만들지 않는다")와 `docs/decisions/project_borrow_model.md` "비어휘적 수명"("빌림 검사는 IR을 만들며 함께 돌아 IR 분석의 결과를 쓸 수 없다")에 적혀 있다. 곧 Cyber의 borrow checker는 독립 pass가 아니라 sema 안의 검사이고, 그 귀결이 06장의 문장 단위 non-lexical borrow 종료다. 이름은 NLL에서 왔지만 메커니즘은 다르다: Rust의 NLL은 MIR CFG의 liveness로 region을 줄이지만, Cyber는 sema 단계에서 같은 블록의 문장 소스 텍스트에 이름이 마지막으로 나오는 문장(`sema_stmt.lastNamingStmt`, `src/sema_stmt.zig:167`)에서 borrow를 끊는다.
 
-대안과 비교하면 다음과 같다. 일반 지식으로, TypeScript 컴파일러의 binder + checker 는 AST 에 심볼과 타입을 덧붙이는 방식이라 AST 는 그대로 남고 이후 emit 단계가 AST 를 다시 읽는다. Cyber 는 sema 가 아예 새 트리(IR)를 만들어 내고 AST 는 에러 위치(각 IR 노드가 들고 있는 `node` 포인터)에만 쓴다. 장점은 코드젠이 얇아진다는 것이고, 단점은 sema 가 "검사 + 변환 + 수명 삽입"을 한 패스에서 다 하느라 `sema.zig` 가 10.6K 줄로 커졌다는 것이다. 이 단점은 7절에서 구체적인 증상으로 다시 만난다(예: 오버로드를 시도하다 실패하면 이미 만든 IR 을 되돌려야 하는데 그 일이 미완이다).
+### 3.2 타입 정보의 방향: Hindley–Milner를 하지 않는 이유와 local type inference
 
-## 2. 근본적인 동작 원리
+Hindley–Milner는 Hindley(1969, combinatory logic의 principal type-scheme)와 Milner(1978, "A Theory of Type Polymorphism in Programming", ML의 algorithm W)가 각각 보인 결과다. Milner의 논문이 이미 let-polymorphism과 algorithm W, 그 soundness를 담았고, Damas와 Milner(POPL 1982)가 W의 completeness, 곧 W가 principal type-scheme을 낸다는 것을 증명했다. 핵심 연산은 unification(Robinson 1965: 두 항을 같게 만드는 가장 일반적인 치환을 찾는 알고리즘)이고, 주석 없이 프로그램 전체의 principal type을 얻는다. 이 틀은 subtyping, ad-hoc overloading, 암시적 변환과 그대로는 섞이지 않는다. 셋 중 하나를 규칙만 보태 넣으면 principal type이 사라진다. principality를 지키며 넣은 사례는 각각 별도의 장치를 치렀다: overloading은 Haskell의 type class(Wadler & Blott, POPL 1989; 제약을 타입에 싣는 qualified type), subtyping은 MLsub의 algebraic subtyping(Dolan & Mycroft, POPL 2017)이다. 또 HM의 결정 가능성은 prenex(rank-1) polymorphism에 묶여 있다. System F 전체의 타입 추론은 결정 불가능하다(Wells 1994).
 
-### 2.1 sema 는 언제 불리는가
+Pierce와 Turner의 local type inference(POPL 1998; TOPLAS 22(1), 2000)는 그 대안이다. 대상은 subtyping과 impredicative polymorphism을 함께 가진 언어(System F<: 계열)이고, 완전한 추론을 포기한 partial type inference다. "local"은 빠진 주석을 구문 트리의 인접 노드에서 온 정보만으로 복원하고 unification 변수 같은 장거리 제약을 쓰지 않는다는 뜻이다. 방법은 둘이다: (1) local type argument synthesis: polymorphic 함수 적용 하나에서 모든 인자의 타입이 내는 subtype 제약을 모아 국소 constraint solver로 타입 인자를 정한다. (2) 기대 타입을 바깥 적용 노드에서 아래로 흘려 lambda의 매개변수 주석을 채운다. 두 번째가 bidirectional type checking이다. 판단을 synthesize(식에서 타입을 뽑음)와 check(주어진 타입에 맞는지 봄) 두 모드로 나눈다. Dunfield와 Krishnaswami의 서베이("Bidirectional Typing", ACM Computing Surveys 54(5), 2021)가 이 계보를 정리했고, 도입 형태(lambda, 빈 리터럴)의 주 판단은 check, 제거 형태(호출, 변수)의 주 판단은 synthesize로 두는 설계 지침(서베이가 Pfenning recipe라 부르는 것)과 규칙의 mode-correctness를 기준으로 세운다. Pierce–Turner의 두 방법은 한 적용에서 서로를 돕지 못한다. 타입 인자와 lambda 매개변수 주석이 함께 빠진 `map(xs, fun x -> ...)` 꼴이 그들이 남긴 어려운 경우이고, Scala의 colored local type inference(Odersky · Zenger · Zenger, POPL 2001)와 C#의 단계적 추론(lambda의 입력 타입이 고정된 뒤에 그 결과 타입에서 추론)이 이 자리를 메웠다. Scala, C#, Kotlin, TypeScript의 contextual typing이 실무 계열이다.
 
-컴파일러 지휘자 `Compiler.compileInner`(`src/compiler.zig:315-531`)에서 sema 와 직접 관련된 부분만 발췌한 흐름이다.
+Cyber는 HM을 하지 않는다. 함수 시그니처는 항상 적어야 하고(반환 타입 추론은 lambda에만 있다), 지역 변수는 초기값의 합성 타입을 그대로 받는다. 이유는 코드로 드러난다. Cyber에는 암시적 변환 표(`sema_lit.semaFitTarget`, `src/sema_lit.zig:321`), 선언 순서와 정확 일치에 기대는 overload, 정수 리터럴의 폭 추론이 있다. 이 셋은 모두 "기대 타입을 알고 나서 한 번에 결정"하는 구조를 요구하고, unification 변수를 들고 다니다 나중에 푸는 구조와 맞지 않는다. 템플릿 인자 추론도 unification이 아니라 단방향 패턴 매칭이다(4.5절).
 
-```
-compileInner
-  ... 청크 로드 + resolveChunkSyms (심볼 선언 해석. 02 챕터)
-  reserve_hidden_func("@program_init"), ("@program_deinit")        compiler.zig:425-426
-  emit_program_init_func / emit_program_deinit_func                compiler.zig:429, 431
-  program_ir = sema.sema_program(mainChunk, main_func)             compiler.zig:435
-      "Generate main first to expand any templates."  (433행 주석)
-  for chunk in newChunks(): performChunkSema(chunk)                compiler.zig:439
-      ├─ (has_static_init) emit_chunk_init_func / emit_chunk_deinit_func   :653-659
-      └─ semaChunkFuncs(c): c.funcs 를 '인덱스로' 순회                      :664-699
-            userFunc  → 메서드면 semaMethodBody, 아니면 semaFuncBody
-            건너뜀: const_eval_only 함수, 이미 emitted 인 함수(@init 등)
-  trait 구현 검사 (struct.impls 마다 모든 trait 메서드 구현이 있는지)   :453-489
-  bcgen.genAll(self)                                               :520
-```
+Cyber가 bidirectional인지는 4.3절에서 코드로 판정한다. 결론을 미리 말하면: 기대 타입을 내려보내는 통로(`sema.Cstr.target_t`)와 그것 없이는 타입이 정해지지 않는 형태(`none`, `.name`, `{...}`, 추론 lambda)가 있어 구조는 bidirectional 계열이지만, 모드가 명시적이지 않고 대부분의 형태는 "합성한 뒤 기대 타입과 비교 · 변환"하는 방식이다. 넓은 뜻의 local type inference(인접 노드의 정보만 쓰고 unification 변수를 들고 다니지 않음)에 속하고, Dunfield–Krishnaswami가 말하는 mode-correct한 규칙 체계라고 부르기는 어렵다. Pierce–Turner의 알고리즘 그대로도 아니다. 그들의 type argument synthesis는 한 적용의 모든 인자에서 제약을 모아 푸는데, Cyber는 인자를 왼쪽부터 보며 처음 만난 자리에서 묶고 다시 풀지 않는다(4.5절). 그 덕에 Pierce–Turner가 어려운 경우로 남긴 `map(xs, |x| ...)`가 되고, 그 값으로 인자 순서가 의미를 갖는다.
 
-읽을 때 알아둘 점이 세 가지 있다.
+### 3.3 overload resolution
 
-- main 을 먼저 sema 하는 이유는 코드 주석에 있다. main 이 템플릿을 확장하면서 새 함수(`print[int]` 같은 것)가 `c.funcs` 에 추가되고, 그 함수들의 본문은 뒤의 `semaChunkFuncs` 루프가 처리한다. 그래서 루프가 `for` 가 아니라 `while (i < c.funcs.items.len)` 이다(`compiler.zig:665-667`, "lambdas could be appended" 주석).
-- 도달 가능성 분석이 없다. 사용하지 않는 함수도 전부 sema 와 코드젠을 거친다. `src/dce.zig` 에 IR 을 방문하는 DCE 가 있지만 `compiler.zig:507` 의 `const enable_dce = false;` 로 꺼져 있다.
-- 에러는 "보고하고 중단"이다. `c.reportError(...)` 는 `compiler.reports` 에 리포트를 쌓고 `error.CompileError` 를 반환한다(`src/chunk.zig:637-641`). 이 에러가 Zig 의 `try` 로 호출 스택을 타고 올라가므로 첫 번째 에러에서 컴파일이 멈춘다. 에러 위치는 인자로 넘긴 AST 노드(`node`)가 정한다.
+C++의 overload resolution(ISO C++ [over.match], 순위는 [over.ics.rank])은 후보마다 인자별 implicit conversion sequence를 매기고(정확 일치 > 승격 > 변환 > 사용자 정의 변환), 모든 인자에서 다른 후보보다 나쁘지 않고 한 인자 이상에서 더 나은 후보를 고른다. 그런 후보가 없으면 ambiguity 오류다. 변환 순위가 동률이면 비템플릿 함수가 템플릿 특수화를 이기고, 템플릿끼리는 partial ordering([temp.func.order])으로 더 특수화된 쪽이 이긴다([over.match.best]). Swift는 식 전체를 하나의 constraint system으로 풀어 overload와 리터럴 타입과 클로저 타입을 동시에 정한다. 표현력은 크지만 overload가 많은 연산자 식에서 탐색이 지수로 커져, 컴파일러가 시간 안에 풀지 못했다는 진단을 내고 식을 나누라고 하는 일이 알려져 있다. Julia(Bezanson · Edelman · Karpinski · Shah, "Julia: A Fresh Approach to Numerical Computing", SIAM Review 59(1), 2017)는 런타임 multiple dispatch에서 가장 구체적인 메서드를 고르고, 가장 구체적인 것이 하나로 정해지지 않으면 호출할 때 ambiguity 오류를 낸다. Rust는 ad-hoc overloading이 없고, 메서드 호출은 receiver 타입을 autoderef하며 trait 구현을 찾는 method probing이다.
 
-main 블록은 `sema_program`(`src/sema.zig:4555`)이 만든다.
+Cyber는 C++의 순위표 대신 두 단계(정확 일치 → 선언 순서의 변환 일치)를 두고, Julia 검토(`docs/study/11-design-principles-review.md` 3.4 C)를 근거로 "둘이 맞고 어느 쪽도 더 구체적이지 않으면 컴파일 오류"를 0.4.21에 넣었다(`docs/decisions/project_overload_exact_match.md`). "더 구체적"의 정의는 `T`가 `?T` · `!T`보다 좁다는 것 하나뿐이다. 규칙이 C++보다 훨씬 작다.
 
-```
-sema_program
-  program_block = ir.newStmt(.mainBlock)          IR 스텁을 먼저 만들고 func_blocks 에 등록
-  pushProc(c, null)                               func == null 이 곧 main 이라는 표시
-  call @program_init → discard                    청크별 @init 들을 부르는 숨은 함수
-  main() 함수가 있으면: 최상위에는 선언문만 허용, main 호출 한 줄 생성
-  없으면: semaStmts(root.stmts)                   스크립트 본문 전체
-  endReachable 이면 sema_program_deinit           call @program_deinit
-  popProc → stmtBlock                             program_block.bodyHead = stmtBlock.first (스텁 채우기)
-```
+### 3.4 평가 순서
 
-`main` 이 선언되어 있으면 최상위에 선언 외 문장이 있을 때 "Body statement is not allowed when main function is declared." 에러가 난다(`sema.zig:4607`). main 블록에서는 `return` 이 금지된다(`sema.zig:754`, `:762`). 프로그램 끝(또는 `main()` 호출 직후)에는 `@program_deinit` 호출이 삽입된다(`sema.zig:872-878`).
+C와 C++은 피연산자 · 인자의 평가 순서를 정하지 않는다(unspecified). C++17(P0145R3)이 멤버 접근, subscript, shift, 대입(오른쪽 먼저), 호출에서 callee가 인자보다 먼저라는 순서를 정했지만, 함수 인자끼리의 순서와 `a + b`의 두 피연산자 순서는 지금도 unspecified다. Java, C#, JavaScript, Rust는 왼쪽에서 오른쪽을 보장한다. Cyber는 0.4.8에서 left-to-right를 보장했다(`docs/decisions/project_eval_order.md`, F-98). 트리형 IR에서 이 보장이 공짜가 아닌 이유는 4.7절에서 본다.
 
-함수 본문은 `semaFuncBody2`(`sema.zig:3065`)와 메서드용 `semaMethodBody2`(`sema.zig:3044`)가 같은 틀로 처리한다.
+### 3.5 컴파일 타임 평가
 
-```
-pushFuncProc(c, func)         funcBlock 스텁 생성 + func_blocks 등록 + Proc/Block push   sema.zig:4547
-appendFuncParamVars(...)      파라미터를 varStack 에 지역으로 등록 (declareParam)
-(generator 면) 참조 파라미터 retain, ret_gen 문장 push                                   :3069-3110
-semaStmts(본문)
-procPrologue(c)               끝에 닿을 수 있으면 암묵 return 삽입, void 가 아니면 "Missing return statement."   :9115
-popFuncBlock(c)               스텁에 bodyHead, params 를 '덮어써서' 채움 (backpatch)       :9147
-```
+partial evaluation(Futamura, "Partial Evaluation of Computation Process", 1971; Jones · Gomard · Sestoft, Partial Evaluation and Automatic Program Generation, 1993)은 프로그램의 정적 입력을 미리 넣어 특수화하는 일반 이론이고, multi-stage programming(Taha & Sheard, PEPM 1997)은 단계를 문법으로 표시한다. 실용 언어는 "일반 코드를 컴파일러 안에서 실행"하는 좁은 형태를 골랐다: C++11 `constexpr`(Dos Reis · Stroustrup · Maurer, WG21 N2235, 2007), D의 CTFE(compile-time function execution), Zig의 `comptime`.
 
-### 2.2 sema 가 들고 다니는 컨텍스트
+구현은 두 갈래다. (a) 별도 인터프리터: clang의 constant evaluator(`ExprConstant.cpp`)와 D의 CTFE 인터프리터는 AST를 직접 해석한다. (b) 같은 IR의 재사용: Zig의 Sema는 ZIR을 해석하며 comptime 값과 런타임 코드를 한 엔진에서 다루고, rustc의 const eval은 MIR을 Miri 계열 인터프리터(`rustc_const_eval`)로 실행한다. (b)는 런타임 의미와의 일치를 구조적으로 얻고, (a)는 언어를 두 번 구현하는 비용을 치른다. 두 갈래 모두 끝나지 않는 평가를 막는 예산을 둔다. Zig는 backward branch 수(기본 1000, `@setEvalBranchQuota`로 올림), clang은 평가 단계 수(`-fconstexpr-steps`, 기본 1,048,576), GCC는 루프 반복과 연산 수(`-fconstexpr-loop-limit` 기본 262,144, `-fconstexpr-ops-limit` 기본 33,554,432)를 센다. rustc는 하드 한도 대신 deny-by-default lint `long_running_const_eval`로 오래 도는 평가를 오류로 보고한다.
 
-sema 의 상태는 전역 하나가 아니라 청크(`Chunk`, 파일/모듈 단위)에 붙어 있다. 타입 레지스트리 같은 전역 모델은 `Sema` 구조체(`sema.zig:9272`)에 있고, 이는 02 챕터의 주제다. 여기서는 문장과 식을 처리할 때 쓰는 청크 필드만 본다(`src/chunk.zig:28-215`).
+Cyber의 `cte`는 (a)다(`src/cte.zig`). 4.8절이 그 대가를 F-20 · F-197 · F-267 ~ F-272로 보여 준다.
 
-| 필드 | 역할 |
-|---|---|
-| `ir: ir.Buffer` | IR 노드를 담는 arena, 문장 리스트 스택 `stmtBlockStack`, 함수/메인 블록 목록 `func_blocks` |
-| `semaProcs: ArrayList(Proc)` | 지금 sema 중인 함수/람다/main 의 중첩 스택. `c.proc()` 이 맨 위 |
-| `semaBlocks: ArrayList(Block)` | 렉시컬 블록 스택. `c.block()` 이 맨 위, `c.procBlock()` 은 현재 함수의 첫 블록 |
-| `varStack: ArrayList(Local)` | 지금 살아 있는 모든 지역 변수. 숨은 임시값(`_opt`, `_temp`)도 여기에 들어간다 |
-| `varShadowStack` | 안쪽 블록에서 같은 이름을 선언했을 때 바깥 변수를 복원하기 위한 기록 |
-| `resolve_stack: ArrayList(ResolveContext)` | "누가 무엇을 해석 중인가"와 컴파일타임 변수(`ct_params`). 템플릿 확장, cte 가 사용 |
-| `funcs` | 이 청크가 소유한 모든 `*Func`(람다 포함). `semaChunkFuncs` 가 순회 |
-| `cur_sema_proc`, `curNode` | 현재 Proc 캐시, 에러 보고용 "지금 보고 있는 AST 노드" |
-| `temp_access_path` | 구조체 필드 이동(move)의 접근 경로 추적 |
+### 3.6 게으른 분석(lazy analysis)
 
-`Proc`(`sema.zig:219`), `Block`(`:178`), `Local`(`:102`)의 핵심 필드만 추리면 다음과 같다.
+"참조된 것만 분석한다"는 여러 층에 있다. Zig는 참조되지 않은 선언을 의미 분석하지 않는다. 그래서 쓰지 않는 함수에 타입 오류가 있어도 컴파일되고, 이것은 언어 의미의 일부다. C++은 클래스 템플릿의 멤버 함수를 쓰일 때만 암시적으로 인스턴스화한다. rustc는 query system(demand-driven 계산과 메모이제이션. rust-analyzer가 쓰는 Salsa는 이 설계를 라이브러리로 일반화한 것이고 rustc 자체는 Salsa를 쓰지 않는다)으로 필요한 결과만 계산하고 캐시한다. V8은 함수 본문을 preparser로 훑기만 하고 처음 호출될 때 전부 parse · 컴파일한다(V8 blog, "Blazingly fast parsing, part 2: lazy parsing", Verwaest & Hölttä, 2019). Julia는 메서드를 처음 호출되는 구체 인자 타입으로 그때 컴파일한다(lazy specialization).
+
+Cyber 0.5.10의 lazy function bodies는 이 가운데 가장 좁다. 대상은 core와 표준 모듈(그리고 호스트가 `cl_mod_lazy_bodies`로 표시한 모듈)뿐이고, 판정은 "IR이 함수를 처음 가리켰는가" 하나다. 사용자 코드의 의미는 바뀌지 않는다(4.10절, 6.10절).
+
+### 3.7 이 장에 씌우지 말 것
+
+- "Cyber는 bidirectional type checker다": 모드 enum도 모드별 규칙도 없다(4.3절). "기대 타입 힌트를 내려보내는, 넓은 뜻의 local type inference"가 정확하다. Pierce–Turner의 constraint 기반 type argument synthesis와도 다르다(왼쪽부터 탐욕적으로 묶는다).
+- "lazy bodies는 query-based compilation이다": 질의 그래프도 메모이제이션 무효화도 없다. `FuncInfo.reached` 플래그와 worklist(`Compiler.reached_funcs`)를 고정점까지 도는 구조다.
+- "템플릿 인자는 unification으로 추론한다": 인자 타입은 언제나 ground type이라 양쪽에 변수가 있는 unification이 아니라 한쪽만 변수를 가진 matching이고, 그것도 `%T`가 선언된 자리에서 한 번 묶고 다시 묶지 않는다(4.5절).
+- "cte는 Zig comptime과 같다": Zig는 한 엔진이고 Cyber는 두 엔진이다. Zig는 평가 예산이 있고 Cyber는 없다(4.8절).
+
+## 4. Cyber의 메커니즘
+
+### 4.1 파일 구성과 진입점
+
+0.4.17에서 15,418줄짜리 `sema.zig`를 주제별 파일로 나눴다(`docs/decisions/project_sema_split.md`). 로직은 옮기기만 했고, 다른 파일의 선언은 재수출 별칭 없이 `sema_x.name`으로 부른다. 그 뒤 `sema_err.zig`(error set) · `sema_alias.zig`(`^T` 뒤 별칭의 배타성, 0.5.8)가 더해졌다. 지금 줄 수는 다음과 같다(`wc -l`, `c2e4dbd0`).
+
+| 파일 | 줄 | 내용 |
+|---|---|---|
+| `sema.zig` | 1,722 | `Local` · `Block` · `Proc` · `ExprResult` · `Cstr` · `StackMark` · `FuncSig`, `Sema` 상태, `sema_program` |
+| `sema_expr.zig` | 4,178 | `semaExpr` 계열, `semaExprNoCheck`, 이항 · 단항 · 비교, lambda와 결과 타입 추론 |
+| `sema_func.zig` | 2,821 | 호출 매칭, overload resolution, 템플릿 인자 추론 |
+| `sema_stmt.zig` | 2,716 | 문장, `return` · `break`, 비어휘적 borrow 종료, `try` · `scope` |
+| `sema_type.zig` | 1,957 | 타입 식 해석, `type X const:` |
+| `sema_resolve.zig` | 1,667 | 선언 · 템플릿 해소, `ResolveContext`, cte 호출 깊이 |
+| `sema_local.zig` | 1,600 | 지역, 블록 · proc push/pop, 함수 본문, `lookupIdent` |
+| `sema_borrow.zig` | 1,501 | borrow 계수, exclusive/shared 검사(06장) |
+| `sema_call.zig` | 1,257 | `semaCallExpr`, cancel pad, `spawn` |
+| `sema_assign.zig` | 971 | 대입, 복합 대입의 자리 고정 |
+| `sema_move.zig` | 962 | 평가 순서(`seqPush` · `seqFlush`), `semaOwn` · `semaManage` · move |
+| `sema_lit.zig` | 873 | 리터럴, `semaFitTarget`(암시적 변환) |
+| `sema_switch.zig` | 784 | `switch` |
+| `sema_init.zig` | 749 | 초기화 리터럴 |
+| `sema_access.zig` | 706 | 인덱스 · 필드 · 풀기 |
+| `sema_err.zig` | 417 | error set 합 · 전파 |
+| `sema_hint.zig` | 415 | 오류 문구의 제안(가까운 이름, 다른 언어의 이름 `startsWith` → `starts_with`, 호출 인자 힌트) |
+| `sema_alias.zig` | 288 | 호출 사이의 별칭 표시 |
+
+`sema_hint.zig`는 기대 타입(hint)을 전달하는 곳이 아니라 오류 메시지의 제안을 만드는 곳이다. 기대 타입의 통로는 `sema.Cstr`와 `sema_expr.semaExprHint` 계열이다(4.3절).
+
+컴파일 지휘는 `Compiler.compileInner`(`src/compiler.zig:902`)다. sema와 관련된 순서만 추리면 다음과 같다.
 
 ```
-Proc   { func: ?*Func (null 이면 main), numParams, captures, var_cache_entries(이름→변수),
-         block_start, block_depth, varStart, isMethodBlock, ir: *ir.Stmt (funcBlock 스텁) }
-Block  { varStart, node, endReachable, loop, pre_continue_block, loop_has_break }
-Local  { type(.local|.dead), decl_t, lifetime, active_borrows, parent_local,
-         inner.local = { id(IR 로컬 번호), isParam, hasInit, hidden, declIrStart } }
+compileInner                                                    compiler.zig:902
+  청크 로드, reserve/resolve (01 · 02장)
+  reserve_hidden_func @program_init / @program_deinit 와 emit
+  program_ir = sema.sema_program(mainChunk, main_func)           :1072  (recover 모드는 :1064)
+      "Generate main first to expand any templates."
+  for newChunks: performChunkSema(chunk)                         :1076 → :1253
+      @init / @deinit 본문, semaChunkFuncs(c)                    :1324
+         c.funcs를 인덱스로 돈다(lambda · 인스턴스가 뒤에 붙는다)
+         needsBody(func)가 거짓이면 건너뜀                         :1386  (lazy bodies)
+  reports가 있으면 CompileError                                   :1090
+  resolveImplFuncs(type) : trait 구현 확인, vtable 대상은 reached   :1097 → :2579
+  semaReachedFuncs(main, ...) : 닿은 본문을 고정점까지              :1106 → :1406
+  global_init.check(self) : 전역 초기화식의 도달 검사(F-88)         :1109
+  bcgen.genAll(self)                                             :1119
 ```
 
-여기서 `Local.type == .dead` 가 중요하다. 이동(move)되었거나 아직 초기화 전인 변수를 `.dead` 로 표시해 두면 `semaLocal`(`sema.zig:4003`)이 접근 시 "`x` is no longer alive in this scope." 에러를 낸다. 소멸자 삽입도 `.local` 인 것만 대상이 된다(`semaDestructLocal`, `:4703`). 즉 소유권 규칙의 핵심인 이동 추적이 이 표시 하나로 구현된다.
+### 4.2 단일 전진 통과: 무엇을 한 번에 하는가, 그리고 국소적 투기
 
-IR 을 쌓는 방식은 스택이다. 블록을 열면 문장 리스트 하나가 새로 시작되고, 닫으면 그 리스트의 머리를 돌려받는다.
+`sema_stmt.semaStmt`(`src/sema_stmt.zig:234`)와 `sema_expr.semaExprNoCheck`(`src/sema_expr.zig:887`)가 각각 문장 · 식의 거대한 `switch`이고, 노드 하나를 처리하는 동안 다음이 함께 일어난다.
 
-```
-pushBlock(c, node)                                  sema.zig:4862
-   ├─ c.ir.pushStmtBlock()        새 문장 리스트 {first=null,last=null} 를 stmtBlockStack 에 push
-   ├─ proc.block_depth += 1
-   └─ semaBlocks.append(Block)
-         ... semaStmts(...) : c.ir.pushStmt(.set_local, ...) 는 '맨 위 리스트의 끝'에 붙는다 ...
-popBlock2(c, destruct_locals)                       sema.zig:4810
-   ├─ (필요하면) semaDestructBlock : 이 블록의 지역을 역순으로 돌며 release/소멸자 호출 문장 push
-   ├─ varStack 을 b.varStart 로 되돌리고, 가려졌던 변수 복원
-   └─ return c.ir.popStmtBlock()  → {first,last}   호출자가 body_head = block.first 로 사용
-```
+- 이름 해석과 타입 검사, 암시적 변환 삽입(`semaFitTarget`).
+- 호출 대상 결정(overload, 템플릿 인스턴스화, `genFunc` `src/sema_func.zig:343`).
+- 평가 순서 고정(숨은 지역 `_seq`, 4.7절).
+- ownership: 복사(`sema_copy`), move 상태(`Local.type == .dead`), 소멸 문장 삽입(`popBlock`), borrow 계수와 배타성 검사.
+- IR 노드 생성(`c.ir.newExpr` · `c.ir.pushStmt`).
 
-예를 들어 `while` 은 `pushBlock` → 조건 → `pushBlock` → 본문 → `popBlock2` → `pushStmt(.if_block, body_head=block.first)` → `popBlock` → `pushStmt(.loop_block, ...)` 순서로 만든다. 즉 문장 리스트가 곧 중첩 구조이고, 각 IR 문장은 `next` 포인터로 같은 리스트의 다음 문장을 가리킨다.
+통과가 하나라는 사실에서 세 가지가 따라 나온다.
 
-한 가지 주의할 점은 로컬 번호다. IR 의 `local.id`(u8)는 "현재 함수의 `varStack` 구간 안에서의 위치"(`local_id = varStack.len - proc.varStart`, `sema.zig:3409`)이고, 블록이 끝나 `varStack` 이 줄어들면 같은 번호가 재사용된다. 이 번호는 이후 바이트코드 단계에서 레지스터로 매핑된다(04 챕터).
+첫째, 역방향 정보가 없다. 어떤 지점에서 "이 값이 뒤에서 다시 쓰이는가"를 sema는 모른다. 그래서 06장의 세 메커니즘은 모두 앞에서부터 상태를 따라가는 꼴이다. `NoCopy` 값의 암시적 move는 "move했다고 표시하고 뒤에서 쓰면 오류"로 하고(마지막 사용을 미리 알 필요가 없다), 갈래 안 move는 합류점에서 변수를 죽은 것으로 두며(런타임 drop flag 없음), borrow의 끝은 소스 텍스트 스캔(`lastNamingStmt`)이라는 "미리 보기"로 근사한다. 6.12절의 `forward_move.cy`가 그 모습이다.
 
-### 2.3 ExprResult 와 Cstr: 위로 올라오는 것과 아래로 내려가는 것
+둘째, 결정은 처음 만난 자리에서 내려야 한다. 정수 리터럴의 폭, `none`의 Option 타입, 템플릿 인자, lambda 매개변수 타입이 모두 그 시점의 기대 타입이나 앞서 확정된 인자로 정해진다. 뒤에서 알게 된 정보로 앞의 결정을 고치지 않는다. 그래서 인자는 왼쪽부터 확정되고(4.5절), API의 매개변수 순서가 이 규칙에 맞춰 설계된다(`retry.run_if(policy, op, when)`, `docs/decisions/project_error_sets.md`).
 
-sema 의 모든 식 함수는 같은 모양이다. 입력은 AST 노드와 `Cstr`(constraint, 기대 조건), 출력은 `ExprResult` 이다.
+셋째, 한 번에 결정할 수 없는 곳에서는 국소적으로 "해 보고 되돌린다". 단일 통과라는 말과 어긋나 보이는 이 장치가 Cyber sema의 실제 모양이다. 식 분석 경로에서 찾은 자리는 다섯이다.
+
+| 자리 | 하는 일 | 되돌리기 |
+|---|---|---|
+| overload 후보 시도 `tryRtOverload` (`src/sema_func.zig:1258`) | 후보마다 인자를 분석해 본다 | 지역 스택 길이, 문장 리스트 꼬리, move 표시(`undoMoves`), borrow 대출, 전역 꺼내기. 식 노드는 arena에 남는다(`:1279`의 `TODO: Also remove the statements and expressions generated.`) |
+| 모호성 검사 `checkAmbiguousCall` (`:1111`) | 런타임 후보 전부를 probe로 맞춰 본다 | 위와 같고 오류 리포트까지 지운다. 인자가 이름 · 리터럴 · 멤버 접근일 때만(`isProbeSafeArg` `:1098`) |
+| 추론 lambda (`semaLambdaInferRetBody` `src/sema_expr.zig:3725`, `semaLambdaMultiInferRet` `:3773`) | 시그니처 없이 본문을 검사해 결과 타입을 정한 뒤, 그 시그니처로 다시 검사 | `dropLambdaProc`(`src/sema_local.zig:1504`)가 첫 검사의 proc · 안쪽 lambda를 버린다 |
+| 복합 대입의 좌변 `holdOperand` (`src/sema_assign.zig:548`) | 인덱스 · 수신자를 한 번 분석해 호출이 생겼는지 본다(`ir.Buffer.call_count`) | 호출이 없으면 분석 결과를 버리고 다시 분석 |
+| 평가 순서 `seqValidate` | 버려진 후보가 만든 `_seq`를 알아내 원래 IR로 되돌림 | `project_eval_order.md` "구현" |
+
+첫 줄의 후보 시도는 안에 작은 되돌리기를 품는다: overload 인자인 식 lambda와 블록 lambda의 본문이 후보의 결과 타입에 맞지 않을 때(`src/sema_expr.zig:1961-1978`, `:3899-3922`), 템플릿 후보의 lambda 인자가 매개변수 모양에 맞지 않을 때(`matchTemplateArg`의 `lambda_mark`, `src/sema_func.zig:2107`) `dropLambdaProc`로 그 lambda만 버린다. 식 분석 밖에도 같은 꼴이 둘 있다. 세션의 앞선 컴파일이 남긴 타입 · 본문을 다시 풀어 보고 실패하면 리포트와 스택을 되돌리는 `resolveCarriedTypes`(`src/compiler.zig:2654`)와 그 뒤의 carried 본문 검사인데, 이것은 투기가 아니라 실패한 컴파일의 뒷정리다.
+
+되돌리기는 sema의 모든 부작용을 덮지 않는다. 코드 판독으로 확인한 것 하나: IR 생성자 `ir.Buffer.newExpr`(`src/ir.zig:888`)는 `.call` · `.func_ptr` 노드를 만들 때 대상 함수를 `reached`로 표시하는데(`reach`, `:846`), 위 되돌리기 어디도 이 표시를 지우지 않는다. 버려진 overload 후보나 lambda 첫 검사가 부른 함수도 "닿은" 것으로 남는다. lazy bodies 쪽에서 보면 더 많이 컴파일하는 방향이라 건전성은 해치지 않고 비용만 든다. `project_eval_order.md` "남은 것"이 적은 "버리는 시험 분석은 IR만 버리고 분석의 다른 흔적(참조 기록 등)은 남는다"와 같은 종류다.
+
+추론 lambda의 재검사는 비용 모델에 흔적을 남긴다. 결과 타입을 추론하는 블록 lambda는 본문을 두 번 검사하고, 안쪽 lambda는 바깥의 각 검사마다 다시 두 번 검사된다. 깊이 d로 중첩하면 lambda 본문 검사가 2^(d+1) − 2번이다. trace CLI로 센 값과 실행 시간이 6.6절에 있다(깊이 16에서 176 ms). 식 lambda는 본문을 떠나는 `!` · `return`이나 `!%U` · `?%U` 감싸기가 있을 때만 다시 검사하므로(`semaLambdaInferRetBody`의 루프 조건) 보통은 한 번이다. Swift의 지수 시간 사례와 원인은 다르지만(제약 탐색이 아니라 재검사의 곱), "타입 추론이 식의 모양에 대해 지수"라는 점은 같다.
+
+### 4.3 기대 타입의 통로: `Cstr`와 `ExprResult`
+
+모든 식 분석은 `(AST 노드, Cstr) → ExprResult`다. 위에서 내려가는 것이 `sema.Cstr`(`src/sema.zig:659`), 아래에서 올라오는 것이 `sema.ExprResult`(`src/sema.zig:511`)다.
+
+`Cstr`의 필드는 다음과 같다(코드 발췌, 주석은 요약).
 
 ```zig
-// src/sema.zig:3735-3755 (발췌)
+// src/sema.zig:659-697 (발췌)
 pub const Cstr = struct {
-    reqTypeCstr: bool = false,   // 타입이 안 맞으면 에러로 할 것인가
-    fit_target: bool = false,    // target_t 로 암시적 변환을 시도할 것인가
+    reqTypeCstr: bool = false,      // 맞지 않으면 오류로 보고
+    fit_target: bool = false,       // target_t로 암시적 변환을 시도. 거짓이면 target_t는 힌트일 뿐
     use_as_borrow: bool = false,
     assign_to_local: bool = false,
-    return_infer_error: bool = false,  // 오버로드 시도 중이면 에러 대신 infer_error 를 반환
+    return_infer_error: bool = false, // overload 후보 매칭 중: 리터럴 · lambda 불일치를 오류 대신 infer_error로
+    soft_fits: ?*bool = null,       // if · switch 식 갈래: 맞지 않으면 보고 대신 플래그를 내림
     allow_ct_sym: bool = false,
-    target_t: ?*cy.Type = null,  // 기대 타입(없을 수 있음)
+    join_hint: bool = false,        // else 갈래: 첫 갈래 타입과 합쳐 넓힘(error set)
+    target_t: ?*cy.Type = null,
+};
 ```
 
-`Cstr` 는 위에서 아래로 "이 자리에는 이런 타입이 오면 좋겠다"를 전달한다. 만드는 헬퍼가 네 가지 있다(`sema.zig:6271-6293`).
+`ExprResult`는 타입과 IR 노드만이 아니라 "이 식이 어디서 왔는가"를 들고 온다. `resType`이 `value_local`이면 지역 그 자체, `value_field`면 지역에서 시작한 필드 사슬이고 `parent_local`을 안다. `ct_value`는 컴파일 타임 값(IR 없음), `infer_error`는 overload 시도 중의 불일치다. `owned` · `addressable`은 ownership 판단용이다. 06장의 move · borrow 판단이 AST를 다시 읽지 않고 이 정보만으로 이뤄진다.
 
-| 헬퍼 | target_t | fit_target | reqTypeCstr | 용도 |
+헬퍼 다섯이 기대 타입의 세 강도를 만든다(`src/sema_expr.zig:745-813`).
+
+| 헬퍼 | `target_t` | `fit_target` | `reqTypeCstr` | 쓰는 곳 |
 |---|---|---|---|---|
-| `semaExprHint` | 있음 | false | false | 이항식의 왼쪽처럼 힌트만 |
-| `semaExprTarget` | 있음 | true | false | 변환은 시도하되 실패해도 에러는 아님 |
-| `semaExprCstr` | 있음 | true | true | 조건식(`bool`), 대입 오른쪽 등 반드시 맞아야 함 |
-| `semaExpr(c, node, .{})` | 없음 | false | false | 타입 추론 |
+| `semaExpr(c, n, .{})` | 없음 | | | 순수 합성. `x := e`의 초기값 |
+| `semaExprHint` | 있음 | 거짓 | 거짓 | 이항식 왼쪽, overload 1단계의 인자. 리터럴 폭만 따른다 |
+| `semaExprTarget` | 있음 | 참 | 거짓 | 변환은 하되 실패해도 그대로 반환 |
+| `semaExprCstr` / `Cstr.initRequire` | 있음 | 참 | 참 | 조건식, 대입 오른쪽, 인자, `return` 값 |
+| `semaExprCstrSoft` | 있음 | 참 | 참 + `return_infer_error` | if · switch 식 갈래, overload 2단계: 불일치를 플래그로 |
 
-`ExprResult`(`sema.zig:3587`)는 아래에서 위로 올라오는 값이다.
-
-```zig
-// src/sema.zig:3587-3600 (발췌)
-pub const ExprResult = struct {
-    resType: ExprResultType,   // value, value_local, value_field, sym, varSym, const_, func,
-                               // capturedLocal, ct_value, infer_error, pinned_borrow
-    type: *cy.Type,
-    data: ExprResultData,
-    addressable: bool = false, // 지역/필드 등 주소를 가질 수 있는가
-    owned: bool = false,       // 소유권이 있는 값인가 (임시값, 새로 만든 값)
-    ir: *cy.ir.Expr,           // 이 식이 만든 IR 노드
-```
-
-식 하나를 처리한 결과는 "타입 + IR 노드 + 부가 정보(소유 여부, 주소 가능 여부, 출처 지역)"이다. `resType` 이 `value_local` 이면 "이 식은 지역 변수 그 자체"이므로 이동(move)이나 빌림 판단에 쓰인다. `ct_value` 는 컴파일타임에 이미 값이 확정된 결과(IR 이 없음, `ir = undefined`)이며 `ct_inline.value` 를 거쳐 비로소 IR 상수가 된다. `sym` 은 아직 값이 아닌 심볼(타입, 모듈 등)이다.
-
-`semaExpr`(`sema.zig:6304`)는 얇은 래퍼다. 실제 일은 `semaExprNoCheck` 가 하고, 래퍼는 결과 타입을 기대 타입과 맞춘다.
+검사는 합성 뒤에 한 곳에서 한다.
 
 ```zig
-// src/sema.zig:6304-6331 (발췌)
-pub fn semaExpr(c: *cy.Chunk, node: *ast.Node, cstr: Cstr) !ExprResult {
-    c.curNode = node;
-    const res = try c.semaExprNoCheck(node, cstr);
+// src/sema_expr.zig:837-862
+fn checkExprCstr(c: *cy.Chunk, res: sema.ExprResult, cstr: sema.Cstr, node: *ast.Node) !sema.ExprResult {
     if (cstr.target_t) |target_t| {
         if (target_t == res.type) return res;
         if (cstr.fit_target) {
-            if (try semaFitTarget(c, res, target_t, node)) |new| return new;
+            if (try sema_lit.semaFitTarget(c, res, target_t, node)) |new| return new;
         }
         if (res.type.id() == bt.Never) return res;
-        if (cstr.reqTypeCstr) return reportExpectedType(c, target_t, res.type, node);
+        if (cstr.reqTypeCstr) return sema_lit.reportExpectedType(c, target_t, res.type, node);
     }
     return res;
 }
 ```
 
-해석하면 이렇다. 타입이 같으면 통과, 다르고 `fit_target` 이면 `semaFitTarget`(암시적 변환, 2.5절)을 시도하고, 그래도 안 되는데 `reqTypeCstr` 이면 "Expected type `X`, got `Y`." 에러(`reportExpectedType`, `sema.zig:10438`)를 낸다. `Never` 타입(`panic` 같은 반환 안 함)은 어떤 기대 타입에도 통과한다. 이 한 함수가 sema 의 "타입 검사기" 역할을 한다.
+bidirectional이라고 부를 수 있는가. 판정 근거는 세 가지다.
 
-### 2.4 문(statement) 디스패치와 대표 경로
+- check 모드에서만 타입이 정해지는 형태가 실제로 있다. `none`은 `target_t`가 없으면 'Could not determine optional type for `none`.'(`src/sema_expr.zig:911`), 결과 타입을 추론하는 lambda가 `none` · `{...}` · `.name`만 돌려주면 'Can not infer the result type of the lambda: ...'(`:3821`), 추론 lambda(`|x| ...`)는 기대 타입이 함수 타입이 아니면 매개변수 타입을 얻지 못한다(`inferLambdaSig` `:3845`, `isLambdaTarget` `:3877`). 정수 리터럴은 기대 타입의 폭으로 만들어진다(`semaInferSignedLit` `src/sema_lit.zig:723`). 이것은 bidirectional 체계에서 도입 형태를 check 모드로 다루는 것과 같은 모양이다.
+- 그러나 모드가 값으로 존재하지 않는다. `target_t == null`이 synthesize, 그 밖이 세 강도의 check인데, 대부분의 형태는 기대 타입을 무시하고 합성한 뒤 `checkExprCstr`에서 비교 · 변환한다. 이것은 bidirectional 체계의 subsumption 규칙(합성한 타입이 기대 타입의 subtype이면 통과) 하나에 거의 모든 일을 맡긴 꼴이다.
+- 기대 타입이 형태 안으로 전파되는 범위가 좁다. if · switch 식은 갈래로 내려보내고(`soft_fits`, `join_hint`), 호출은 매개변수 타입을 인자로 내려보낸다. 그러나 이항 산술은 결과의 기대 타입을 피연산자로 넘기지 않는다. `var h float = i / 2`가 정수 나눗셈 3의 `float` 변환(3.0)인 이유다(`project_number_operands.md` "따라오는 결과").
 
-`semaStmt`(`src/sema.zig:368-775`)는 `switch (node.type())` 하나다. 분기는 세 부류다.
+정리: 넓은 뜻의 local type inference(호출 지점의 국소 타입 인자 추론 + 기대 타입 힌트)에 check 모드가 필요한 몇 형태를 붙인 구조다. "bidirectional 성격의 contextual typing"이라고 쓰는 것이 정확하고, Dunfield–Krishnaswami의 의미의 bidirectional type checker(모드가 규칙 체계에 들어간 것)라고 부를 근거는 코드에 없다. `Cstr`의 플래그들(`fit_target`, `reqTypeCstr`, `return_infer_error`, `soft_fits`, `join_hint`)은 모드가 아니라 "맞지 않을 때 무엇을 할 것인가"의 정책이다. 같은 형태가 같은 규칙으로 분석되고 불일치의 처리만 달라진다. Pierce–Turner와의 차이는 둘이다. 그들의 체계는 subtyping 위에서 최소해를 고르지만 Cyber에는 subtyping이 없고 암시적 변환(coercion)이 `semaFitTarget`의 표로 있다. 그리고 타입 인자를 제약 풀이가 아니라 왼쪽부터의 matching으로 정한다(4.5절).
 
-1. 계속 sema 를 하는 문장: 표현식 문장, `var_decl`, 대입류, 제어 흐름, `return`, `yield`, `ct_stmt`.
-2. 아무것도 하지 않는 선언류(`sema.zig:438-454`): `funcDecl`, `struct_decl`, `enumDecl`, `const_decl`, `global_decl`, `use_alias`, `import_stmt`, `template` 등. 선언은 sema 이전의 심볼 해석 단계에서 이미 처리되었기 때문에 본문 순회 중에는 건너뛴다.
-3. 나머지는 `else => "Unsupported statement: {}"`(`sema.zig:767`).
+### 4.4 호출과 overload resolution
 
-Trace 빌드에서는 문장 하나가 끝날 때마다 `check_locals`(`sema.zig:777`)로 `varStack` 길이가 문장 시작 때와 같은지 검사한다(`:770-774`). 각 문장이 자기가 만든 임시 지역을 반드시 정리해야 한다는 불변식을 테스트용으로 강제하는 장치다.
-
-| AST 노드 | 처리 함수 | 만들어지는 IR |
-|---|---|---|
-| `exprStmt` | `semaExprStmt` (342) | `discard(expr)` + `pop_locals`. void/Never 가 아닌 값은 에러 |
-| `var_decl` (`:=`, `var`) | `localDecl` (3450) | `declare_local(init)` |
-| `assign_stmt`, `op_assign_stmt` | `semaAssignStmt` (1589) | `set_local`, `set_field`, `set_deref`, `set_global`, `setCaptured` |
-| `if_stmt` | `semaIfStmt` (1325) | `block { if_block ... }` |
-| `if_unwrap_stmt` | `semaIfUnwrapStmt` (1271) | `block { declare_local _opt, if_block ... }` |
-| `whileInfStmt`, `whileCondStmt`, `while_unwrap_stmt` | 인라인 (598-660) | `loop_block` |
-| `for_range_stmt` | 인라인 (557-597) | `forRangeStmt` 전용 노드 |
-| `for_iter_stmt` | 인라인 (455-556) | `block { 숨은 지역 3개, loop_block { if_block ... } }` |
-| `switch_stmt` | `semaSwitchStmt` (5240) | `switch_stmt` + `switch_case` 식들 |
-| `returnStmt`, `returnExprStmt` | `semaReturn` (880), `semaReturnExprStmt` (904) | `set_ret`, 소멸자 문장들, `ret` |
-| `breakStmt`, `continueStmt` | `semaBreak` (791), `semaContinue` (811) | 소멸자 문장들 + `break_`/`continue_` |
-| `yield_stmt` | 인라인 (709-750) | `set_ret` + `yield` (07 챕터) |
-| `ct_stmt` (`#if` 등) | `ct_inline.evalStmt` | 고른 분기만 다시 `semaStmt` |
-| `tryStmt` | `sema_try_stmt` | `block` 둘 + 본문 `!` 의 `set_local` · `break_` (2026-11-09 F-32 구현. 이전에는 항상 "Unsupported statement: tryStmt") |
-
-`await` 는 문장 노드가 아니다. core.cy 의 `@await_`(`src/builtins/core.cy:4097`)가 `host_builtin` 함수로 연결되어 있고, 그 Zig 구현 `await_`(`src/builtins/core.zig:1508`)가 sema 도중에 `.await_` IR 문장을 직접 push 한다. 같은 메커니즘으로 `gen_next`/`gen_end` IR 식도 `core.zig:1999-2026` 의 호스트 빌트인이 만든다(`sema.zig` 안에는 `newExpr(.gen_next` 가 없다). 이 "Zig 로 IR 을 직접 만드는 함수" 종류가 `host_builtin` 이다(`src/module.zig:344`, 호출 쪽은 `sema_func.zig:362-383`). 코루틴의 의미는 [07 코루틴](07-coroutines-concurrency.md)에서 다룬다.
-
-IR 스케치 표기: `이름 { ... }` 는 문장 리스트를 가진 문장 노드, `이름(a, b)` 는 식 노드와 자식이다. 아래는 코드를 읽고 5절의 `-v` 트레이스(IR 노드가 만들어지는 순서)와 맞춰 본 재구성이며, 함수와 줄 번호는 근거 위치다.
-
-#### (가) 변수 선언: `r := find(5)` — `localDecl`
+호출은 `sema_call.semaCallExpr`(`src/sema_call.zig:1103`)에서 callee 모양으로 갈리고, 함수 심볼 호출은 `sema_func.matchFuncSym2`(`src/sema_func.zig:949`) → `matchFuncSym`(`:990`)로 간다. 메서드 호출도 receiver를 첫 인자(`Argument.initReceiver`)로 넘기는 같은 경로다. 후보가 하나면 `matchFunc` 한 번이다. 둘 이상이면 다음 순서다.
 
 ```
-1. reserveLocalName        이름 중복 검사("Variable `a` is already declared in the block."), varStack 에 push
-2. declare_local 를 init=null 로 '먼저' push, 변수는 .dead 로 표시 (자기 자신을 초기화식에서 못 쓰게)
-3. semaExpr(오른쪽, target = 선언 타입 또는 없음, assign_to_local=true)
-4. semaOwn(오른쪽)         소유권 없는 값이면 sema_copy (복사 또는 retain 삽입)
-5. 타입을 추론한 경우 declare_local.decl_t 와 Local.decl_t 를 '나중에' 채움       <- backpatch
-6. 변수를 .local 로 되살림. 초기화식이 숨은 지역을 만들지 않았으면 declare_local.init = right.ir,
-   만들었으면 별도 set_local 문장을 push
-7. popLocals(var_start)    초기화식이 만든 임시 지역 정리
+matchFuncSym (sema_func.zig:990)
+  0. checkAmbiguousCall                         :1111   런타임 호출 · 후보 > 1 · 템플릿 후보 없음 · 인자가 이름/리터럴/멤버일 때
+       정확 일치 후보들, 없으면 변환 일치 후보들, 없으면 span 변환까지 probe
+       둘 이상이고 첫 후보가 나머지보다 moreSpecificSig(:1202)가 아니고
+       interchangeableSigs(:1224)도 아니면 'The call is ambiguous: ...'
+  1. 정확 일치 패스 (exact = true)              :1028-1040
+       각 후보를 tryRtOverload(exact)로. 인자는 fit_target 없이(target_t는 힌트로 유지),
+       정수 리터럴은 int · raw 매개변수에만(int_literal_fits_exact :2371).
+       const_eval_only 후보는 건너뜀. 템플릿 후보는 이 단계에서 맞지 않는다.
+  2. 변환 일치 패스, span 없이 → span 허용    :1042-1080
+       선언 순서대로 처음 맞는 후보. 컴파일 타임 호출(req_value)은 matchOverloadedFuncCt.
+  3. 실패: 인자를 가장 멀리 맞춘 후보로 보고. 그 실패가 보고되지 않은 자리(lambda 본문, 리터럴)면
+       그 후보 하나로 다시 맞춰(rematch) 원래 오류를 낸다.             :1082-1095
 ```
 
-`declare_local` 을 초기화식보다 먼저 push 하는 이유는 초기화식이 만든 숨은 임시 지역과 문장들이 선언 뒤에 와야 하기 때문으로 보인다(추정). `sema.zig:3450-3536` 에서 위 순서를 그대로 읽을 수 있다. `ir.zig:513` 의 "If null, only reserve the local." 주석이 이 패턴을 뜻한다.
+설계상 특징을 넷 꼽는다.
 
-#### (나) 대입: `semaAssignStmt` 의 왼쪽 종류별 분기
+(1) 선언 순서는 의미를 정하지 않는다는 원칙과, 그 원칙의 예외. 1단계는 순서와 무관하다(F-21, `cf4aa84a`). 2단계는 순서대로지만 모호성 검사가 "첫 후보가 더 구체적이지 않은 두 후보"를 오류로 막는다. 예외는 검사가 건너뛰는 인자다. 인자가 호출식 · lambda · 블록이면 후보마다 다시 분석해야 하고 부작용(인스턴스화, 문장 끌어올림)이 생길 수 있어 probe하지 않는다. 그런 호출에서는 2단계의 선언 순서가 그대로 의미가 된다. 결정 문서가 "남는 구멍"으로 적은 것이고, 6.2절 `overload_hole.cy` · `overload_hole2.cy`가 선언 순서만 바꿔 `option`과 `result`로 갈리는 것을 실행으로 확인한다.
 
-`semaAssignStmt`(`sema.zig:1589`)는 왼쪽 AST 의 종류로 갈린다.
+(2) "더 구체적"의 정의가 작다. `moreSpecificSig`는 매개변수마다 같거나 `T`가 `?T` · `!T`의 자식일 때만 참이다. C++의 승격 > 변환 순위, Julia의 타입 격자 위 subtype 관계가 없다. 대신 `interchangeableSigs`가 "설계상 모호하지 않은 쌍"을 화이트리스트로 뺀다: 수 타입끼리만 다른 후보(`float(x)`에 `i32`), 문자열 리터럴 자리에서 `str`과 정수만 다른 후보(`v['n']`). 0.4.21 도입 때 계측 빌드로 저장소 전체를 컴파일해 걸리는 곳을 세고(12곳 → 화이트리스트 뒤 1곳) 넣었다.
 
-| 왼쪽 | 처리 | IR |
-|---|---|---|
-| `ident` (지역) | 오른쪽을 `Cstr.initRequire(변수 타입)` 로 평가 → `semaOwn` → managed 타입이면 `_temp` 숨은 지역에 담고 기존 값에 소멸자 호출을 먼저 push | `set_local` |
-| `ident` (필드/전역/캡처) | 위와 비슷하게 평가 | `set_field`, `set_global`(`semaAssignToGlobal`, 1560), `setCaptured` |
-| `a.b` (`accessExpr`) | `semaAssignToAccessStmt` (1464). 필드가 없으면 `@set` 훅을 찾음 | `set_field` (managed 필드는 `_res`, `_temp` 로 기존 값 소멸 후 이동) |
-| `a[i]` (`index_expr`) | `semaAssignToIndexStmt` (1395). `@set_index` 가 있으면 그 호출, 없으면 `@index_addr` 로 포인터를 얻어 | 호출 또는 `set_deref` |
-| `p.*` (`deref`) | 포인터 또는 빌림의 자식 타입으로 평가 | `set_deref` |
+(3) 템플릿 후보. 런타임 템플릿 후보(`fn f(x %T)`)가 있는 함수는 모호성 검사를 하지 않는다. 템플릿을 probe하면 인스턴스가 생기기 때문이다(0.4.22의 거짓 모호 수정). 템플릿 후보는 1단계에서 맞지 않으므로 "비템플릿 정확 일치 > 비템플릿 변환 일치 또는 템플릿(선언 순서)"이 된다. C++의 "동률이면 비템플릿"보다 거칠다.
 
-참조형 파라미터에 쓰는 경우 `"TODO: Write to a reference parameter."` 에러가 난다(`sema.zig:1714`). 복합 대입 `x += e` 는 `op_assign_stmt` 노드를 그대로 `right` 로 넘기고(`430`), 오른쪽 평가 때 `semaExprOrOpAssignBinExpr`(`7623`)가 `semaBinExpr(left, op, right)` 로 바꿔 평가한다. 즉 `x += e` 는 `x = x + e` 와 같은 경로를 탄다. 인덱스 대입에서는 `binExpr` AST 노드를 합성한다(`1604`).
+(4) 후보 매칭 중의 불일치는 오류가 아니다. `Cstr.return_infer_error`와 `soft_fits` · `Proc.soft_ret_fits`가 리터럴(`none`, `.red`, `{1, 2}`), if 식 갈래, lambda 본문의 `return`이 맞지 않는 것을 `infer_error`로 바꿔 다음 후보로 넘긴다(0.4.19). 0.5.10부터는 블록 lambda도 추론 후보에 맞는다(아래 4.5). 이것이 "lambda 본문의 결과 타입까지 보고 overload를 고른다"는, 단일 통과 언어로서는 큰 표현력을 만든다. 6.2절 `overload_lambda.cy`의 `conv(1, |x| 'v%{x}')`와 `conv(1, |x| x + 1)`이 다른 후보로 가는 것이 그 예다. 비용은 후보마다 lambda 본문을 다시 분석하는 것이다.
 
-managed 타입(문자열, 슬라이스 등) 대입이 "새 값을 `_res` 에 담기 → 기존 값을 `_temp` 로 꺼내 소멸 → 이동" 순서인 점은 06 챕터의 소유권 규칙과 연결된다. 새 값을 먼저 다 계산해 두고 나서 기존 값을 해제하려는 순서로 보인다(`s = s + 'x'` 처럼 새 값이 기존 값을 읽는 경우를 위한 것이라는 점은 추정).
+인자 하나의 매칭은 `matchArg`(`:2341`) → `resolveRtArg`(`:1508`)다. receiver면 필요할 때 `&` · `&&`를 자동으로 넣고, 매개변수 타입을 기대 타입으로 인자를 분석하고, `ownOrManageArg`(`:1458`)로 ownership을 정하고, borrow 기록(`ArgBorrows`, `:715`)에 넣는다. `ArgBorrows`가 256칸 배열 8개여서 호출 매칭마다 약 20 KB를 채우던 것을 0.5.10에서 인자 수만큼으로 줄였다(`project_startup_compile_cost.md` 2번, `0a5eb985`).
 
-#### (다) 조건문과 루프
+### 4.5 템플릿 인자 추론과 lambda 결과 타입 추론
 
-`if` 는 IR 에 `else` 가 없다. 바깥 `block` 하나에 `if_block` 을 나열하고, 마지막이 아닌 본문 끝에 `break_`(바깥 블록 탈출)를 넣는다(`semaIfBlock`, `sema.zig:1022-1040`, `semaIfStmt`, `:1325-1365`). 실제 트레이스(`if x > 0: ... else x < 0: ... else: ...`)의 IR 생성 순서도 `cmp`, `const64`, `set_ret`, `ret`, `break_`, `if_block` 이 두 번 반복된 뒤 else 본문 `const64`, `set_ret`, `ret`, 마지막에 `block` 이었다.
+템플릿 함수 후보는 `matchGenericFuncRt`(`src/sema_func.zig:215`)가 인자를 왼쪽부터 `matchTemplateArg`(`:2061`)에 넘기며 `%T` 같은 infer 매개변수를 묶는다. 묶는 함수 `inferCtArgs`(`:2604`)는 매개변수 타입 식의 모양(`[]%T`, `?%T`, `Map[%K, %V]`, `fn(T) -> %U`, `E!%T`)을 인자 타입에 맞춰 내려가다 `infer_param`을 만나면 값을 넣는다. `%T`는 타입 변수의 사용이 아니라 선언이다. 한 시그니처에 한 번만 쓸 수 있고(`fn both(a %T, b %T)`는 'The template parameter `T` is already declared. Write `T` without `%` to use it.', 실행 확인), 뒤의 `T`는 이미 묶인 값을 읽는 보통의 타입 식이다. 그래서 묶는 자리는 변수마다 하나이고, 나머지 인자는 묶인 타입을 기대 타입으로 한 변환 검사를 받는다. `inferCtArgs`가 이미 묶인 이름을 만나 아무것도 하지 않는 분기(`:2608-2611`)는 타입 별칭이 펼쳐지며 같은 `%T`가 두 번 나오는 경우(`f Bin[%T]`, `type Bin[A Any] = fn(A, A) -> A`)를 위한 것이고, 여기서도 첫 출현이 이긴다. 실행으로 보면(두 플랫폼 같음) `fn pair(a %T, b T) -> T`에 `pair(1.5, 2)`는 `T = float`로 묶고 `2`를 변환해 `2.0`을 돌려주지만, `pair(2, 1.5)`는 `T = int`로 묶은 뒤 'Expected type `int`. Found `float`.'다. HM의 unification이라면 두 호출은 대칭이고, Pierce–Turner의 constraint solver라면 두 인자의 제약을 함께 본다. Cyber의 것은 인자 타입(ground type)에 대한 패턴의 단방향 matching이며, 인자 순서가 정보의 흐름이다. 모든 인자가 끝나면 `genFunc`(`:343`)이 인스턴스(`map[int, str]` 같은 `*Func`)를 얻고, 그 본문은 `semaChunkFuncs` 루프가 나중에 검사한다.
 
-```
-if c1: A                                block
-else c2: B             ====>              if_block cond=c1 { A; break_(바깥) }
-else: E                                   if_block cond=c2 { B; break_(바깥) }
-                                          E
-```
+lambda 인자는 `resolveInferLambdaArg`(`:1782`)가 따로 다룬다. 매개변수가 아직 묶지 않은 infer 매개변수를 품은 함수 타입(`f fn(T) -> %U`)이고 인자가 타입을 적지 않은 lambda면:
 
-`while` 은 `loop_block` 안의 `if_block` 이고, 본문 끝에 `continue_` 가 붙는다(`sema.zig:615-637`). 조건이 거짓이면 `if_block` 을 지나쳐 `loop_block` 끝에 닿는 것이 곧 탈출이다. `while:` (조건 없음)은 `if_block` 없이 본문 뒤에 `continue_` 만 있다. `break_`/`continue_` 는 `block_offset`(현재 함수의 첫 블록에서 목적지 블록까지의 거리, `ir.zig:78-90`)를 갖고, 나가기 전에 지나가는 블록들의 지역에 소멸자 호출을 먼저 push 한다(`semaBreak`, `sema.zig:791-801`).
+1. 함수 타입을 지금까지 묶인 매개변수로 평가한 힌트(`evalParamTypeHint`)에서 시그니처를 얻는다. lambda 매개변수 자리에 아직 묶이지 않은 infer 매개변수가 남아 있으면 'Can not infer the template parameter `T` from the lambda for `f`. ...' 오류다(`:1825-1830`). 6.3절 `lambda_order.cy`.
+2. 결과 타입의 모양을 매개변수 타입 식에서 읽는다(`inferRetForm` `:1852`): `!%U`면 `.result`, `?%U`면 `.option`, 그 밖은 `.plain`. overload 후보 사이에서는 늘 `.plain`이다(lambda가 매개변수의 모양 그대로여야 후보가 맞는다).
+3. 식 lambda는 `semaLambdaInferRet`, 블록 lambda는 `semaLambdaMultiInferRet`으로 본문을 검사해 결과 타입을 얻고, 그 함수 타입에서 `%U`를 묶는다.
 
-`for 0..n |i|` 는 전용 노드 `forRangeStmt` 다(`sema.zig:557-597`). 시작은 `semaExprTarget(start, i64)`, 끝은 시작과 같은 정수 타입으로 `semaExprCstr` 하고, 정수가 아니면 "Expected integer type." 에러를 낸다.
+블록 lambda의 결과 타입 규칙(0.5.10, `src/sema_expr.zig:3773`, 기록은 `sema_stmt.noteInferRetValue` `src/sema_stmt.zig:1673`):
 
-`for list |it|` 같은 이터레이터 루프(`sema.zig:455-556`)는 AST 안에서 풀려서 여러 문장이 된다.
+- 첫 번째 검사는 시그니처 없이 돈다(`Proc.infer_ret_block`). 각 `return` 값을 기대 타입 없이 분석해 타입을 적는다. 첫 값의 타입이 결과 타입 `U`다. 같은 자식의 `!T`가 `T` 뒤에 오면 `!T`로 올린다.
+- `return none`은 값 없이 표시만 한다(`infer_ret_none`). 다른 값이 있으면 `?U`, 없으면 오류.
+- `{...}` · `.name`은 타입이 없으므로 표시만(`infer_ret_untyped`). 다른 값이 없으면 위의 'Can not infer the result type of the lambda' 오류.
+- `return error.X`나 밖으로 나가는 `!`는 `infer_ret_bang`. `U`가 이미 `!T` · `error`가 아니면 `!U`.
+- `never` 값(`return panic(...)`)은 세지 않는다. 값 없는 `return`만 있으면 `void`.
+- 결과 타입을 정한 뒤 첫 검사의 proc과 안쪽 lambda를 버리고(`dropLambdaProc`), 그 시그니처로 본문을 다시 검사한다. 두 번째 검사에서 다른 `return` 값은 `U`에 맞아야 하고, 끝에 닿을 수 있는 블록은 'Missing return statement.'다. 두 번째 검사가 새 `!`를 만나면(`return` 값 안의 `!`) `!U`로 한 번 더 돈다.
 
-```
-block
-  declare_local _iterable = address_of(list)        참조형이 아니면 &빌림으로 보관
-  declare_local iterator  = call(iterable.iterator())
-  declare_local _counter  = const64 0
-  loop_block
-    declare_local _opt = call(next(&iterable, &iterator))     semaIfUnwrapBlock2 가 만든다
-    if_block cond = lnot(is_zero(field(local _opt, 0)))
-      declare_local it = field(local _opt, 1)                 Option 의 payload
-      block { 사용자 본문 }
-      (count 변수가 있으면 _counter += 1)
-      continue_
-```
+이것은 Rust 클로저와 C++14 `auto` 반환 추론과 같은 자리다. 차이는 "첫 `return`이 정한다"는 비대칭 규칙이다. C++14는 모든 `return`의 추론 타입이 같아야 하고(다르면 오류), Rust는 반환 표현식들을 unification으로 합친다. Cyber는 첫 값이 정하고 나머지는 변환 검사를 받는다. 매뉴얼(`docs/docs.md` "An inferred lambda with a block binds the result type from its `return` values")이 그 귀결을 적는다: `return parse(s)`가 `ParseError!int`를 먼저 돌려주면 뒤의 다른 error set의 `!`는 맞지 않는다.
 
-즉 이터레이터 프로토콜(`iterator()` 와 `next()`)은 sema 에서 일반 메서드 호출로 푼다. 5.3 에서 `for list |it|` 트레이스로 같은 모양을 확인한다. Option 의 태그가 `field idx=0`, payload 가 `field idx=1` 이라는 점(`semaIsNone`, `sema.zig:7736`)이 2.5절 `.?` 이야기와 이어진다. `while next() |v|` (`while_unwrap_stmt`)와 `if opt |v|` 도 같은 `semaIfUnwrapBlock2` 의 조각이다.
+### 4.6 연산자 lookup
 
-#### (라) switch
+이항 연산자는 `semaBinExpr`(`src/sema_expr.zig:3058`)다. 산술 · 비트 연산의 결정 순서는 이렇다.
 
-`semaSwitchStmt`(`sema.zig:5240`)는 먼저 제어식을 평가해 `&제어식` 을 `control` 숨은 지역에 담는다. choice 타입이면 태그를 `_choice_tag` 지역에 뽑는다(`:5303-5313`). 각 `case` 는 `switch_case` 식(`ir.SwitchCase`: `conds`, `body_head`, `fallthrough`)이 되고, 마지막에 `switch_stmt{cases}` 하나가 push 된다.
+1. 왼쪽이 정수 리터럴이면 오른쪽을 먼저 분석하고(힌트로) 리터럴을 그 타입으로 만든다(`:3102-3115`). 분석 순서가 소스 순서와 다른 유일한 갈래지만, 리터럴은 순서와 무관한 식이라 평가 순서(4.7)는 바뀌지 않는다. 오른쪽이 수가 아니면(`2 * v`) 오른쪽 타입 모듈의 모듈 수준 연산자 함수를 찾는다(`semaFreeOp` `:3505`).
+2. 왼쪽이 `int` · `raw`: 오른쪽을 왼쪽 타입을 목표로 분석한다. 오른쪽이 float이면 왼쪽을 float로 올린다(0.4.20의 대칭 변환, `project_number_operands.md`). 폭이 다르면 넓은 쪽으로. 결과 노드는 `add` · `imul` 등 전용 노드이고 둘 다 상수면 `fold_const_int`(`:2765`)가 접는다.
+3. 왼쪽이 `float`: 오른쪽이 다른 수 타입이면 넓히고, 수가 아니면 'Expected `float`, found `str`.'(F-196 전에는 비트를 float로 읽었다).
+4. 사용자 타입: newtype 필드 연산(`fieldOpOf`), 왼쪽 타입의 연산자 메서드(`opMethodSym` `:3389`, 메서드 이름이 연산자 문자열 그대로), 그다음 모듈 수준 연산자 함수(`freeOpSym` `:3460`). 모듈 수준 함수는 피연산자 타입을 선언한 모듈에서만 찾는다(0.4.21, `project_operator_lookup.md`). 선언 쪽 검사(`module.checkFreeOperatorFunc` `src/module.zig:569`)가 "매개변수 중 하나는 이 모듈이 선언한 타입"을 강제하는데, 결정 문서가 Rust의 orphan rule과 같은 뜻이라고 적은 규칙이다. 조회 범위를 피연산자 타입의 모듈로 좁혀 두었기 때문에 다른 곳의 정의는 애초에 불리지 않는다(coherence를 조회 범위로 얻는다).
 
-- case 조건은 컴파일 타임에 평가된다. `semaCaseCond`(`:5630`)가 `cte.evalTarget` 으로 조건을 값으로 만든 뒤 `ct_inline.value` 로 IR 상수화한다. 그래서 `case k:` 에 런타임 지역 변수 `k` 를 쓰면 "Could not find the symbol `k`." 에러가 난다(5.4 에서 재현, `cte.zig:1950`).
-- 범위 `case 3..9:` 는 `>=` 와 `<=` 비교를 `semaLogicAnd2` 로 묶은 식이 된다(`:5653-5678`).
-- choice 의 `case .line |l|:` 은 `_choice_tag == 상수` 비교(`case_cond`)와, 본문 맨 앞에서 `field(control, 1)` 로 payload 를 복사하는 `declare_local l` 이 된다(`:5507-5538`). 5절 트레이스 참고.
-- enum/choice 는 모든 case 를 다뤘는지 검사한다. 빠지면 "Unhandled cases in `switch`." (`:5417`), 그 외 타입은 `else` 가 없으면 "Expected `else` case since switch does not handle all cases." (`:5424`).
-- `switch` 안의 `#for` 는 컴파일 타임에 case 들을 펼친다(`:5322-5386`).
+비교(`< <= > >=`)는 왼쪽 타입의 메서드만 보고, `==`는 `semaEq`(`:3210`)가 단순 타입이면 `binary_op`, Option · choice · struct면 합성된 `@eq` 호출로 낮춘다. 반사 메서드(Python `__rmul__`)는 들이지 않았다. 새 개념 없이 기존 자유 함수 overload로 된다는 것이 근거다.
 
-#### (마) return, yield, try
+### 4.7 평가 순서와 트리형 IR
 
-`return expr` 는 `semaReturnExprStmt`(`sema.zig:904`)가 처리한다. 순서는 (1) 반환 타입을 기대 타입으로 식 평가 (2) `semaOwn` (3) `set_ret` push (4) 함수 최상위 블록의 모든 지역에 대한 소멸자 호출을 `semaDestructBlock2` 로 push (5) `ret` push 다(`semaReturnExpr`, `:829-869`). 소멸자가 `ret` 앞에 이미 박혀 있으므로 코드젠은 "ret 에서 정리"를 생각할 필요가 없다. `ret_expr`(소멸자가 없을 때 한 문장으로 합치는 최적화) 노드는 존재하지만 sema 가 만들지 않는다(`:857` 의 TODO).
+IR의 식은 트리이고, 식을 분석하다 필요한 문장(수신자 임시, `await`, `!`의 오류 분기, `and` · `or`의 블록)은 현재 문장 리스트에 바로 붙는다. 그 문장들은 식이 든 문장보다 먼저 실행되므로, 먼저 분석된 피연산자가 트리에 남아 있으면 나중 피연산자가 끌어올린 문장보다 늦게 실행된다(`x := say(1) + mk(2).get()`가 `mk 2, say 1, get 2`였다, F-98).
 
-fork 가 추가한 최적화가 하나 있다. 반환하는 식이 소유권 없는 managed 지역 변수 이름 하나(`return s`)면 복사 대신 이동한다(`implicitReturnMoveLocal`, `sema.zig:994-1019`, 커밋 eb060d5e). 지역을 `.dead` 로 표시한 채 소멸자를 생성하므로 그 지역은 소멸자 대상에서 빠진다.
+0.4.8의 해법은 "대기 중인 피연산자" 목록이다. 끝난 피연산자의 IR 자리(`**ir.Expr`)를 `Chunk.seq_pending`에 등록하고(`sema_move.seqPush` `src/sema_move.zig:50`), 문장이나 블록이 추가되기 직전(`ir.Buffer.pushStmt` `src/ir.zig:922`, `pushStmtBlock` `:863`)에 `seqFlush`(`src/sema_move.zig:91`)가 각 피연산자를 숨은 지역 `_seq`에 먼저 계산해 두고 자리를 그 지역 읽기로 바꾼다. 상수 · 지역 읽기 · `address_of` 같은 순서 무관 식, borrow 타입, 주소가 쓰일 수 있는 자리 식은 등록하지 않는다. 그래서 끌어올림이 없는 식의 IR은 그대로이고, 비용은 끌어올림이 생길 때만 지역 하나다. 6.5절 `eval_order.cy`가 결과다.
 
-`try ... else err:` 문은 파서가 AST 를 만들지만(`parser.zig:1862`) sema 가 거부했다(`sema.zig:673-678`). 5절에서 재현한다. 2026-11-09 F-32 로 `try: … else |err|: …` 가 구현됐다(`sema_try_stmt`, `docs/decisions/project_try_block.md`). 오류는 값이므로 런타임 catch 가 아니라 본문 안 `!` 의 오류 분기를 `else` 블록으로의 `break_` 로 바꾸는 변환이다. 그 밖의 에러 처리 경로는 변함없이 `!`/`!else`/`Result` 식이다.
+이 방식은 SSA나 A-normal form으로 모든 중간값에 이름을 붙이는 대신 필요한 만큼만 늦게 이름을 붙이는 것이다. 대가는 경계 조건이 많다는 것이다. 결정 문서의 "한계"가 열거한다: 인덱스식과 대입의 좌우 사이는 등록하지 않음, 자리 식 `x + bump(&x).get()`의 `x`는 나중에 읽힘, 람다 인자가 proc을 바꾸기 전에 방출해야 함, 오버로드 실패 뒤 `_seq` 복구(`seqValidate`).
 
-### 2.5 식(expression) 디스패치와 대표 경로
+### 4.8 컴파일 타임 평가: cte와 ct_inline
 
-`semaExprNoCheck`(`sema.zig:6334-7465`)가 식 AST 종류별로 갈리는 거대한 `switch` 이고, 입구에서 `lambda_cont_expr` 만 따로 푼다. 부류를 지도처럼 나누면 다음과 같다.
+`cte.zig`는 AST를 직접 걸으며 `TypeValue{type, value}`를 계산하는 인터프리터이고, `ct_inline.zig`는 그 값을 IR 상수로 바꾸거나(`value` `src/ct_inline.zig:18`) `#if` · `#for` 같은 컴파일 타임 문장을 sema와 엮는다(`evalStmt` `:332`, `ifStmt` `:373`). 값이 힙을 쓰면 `Compiler.heap`(VM 런타임 힙과 같은 타입의 별도 인스턴스)에 산다. 바이트코드 VM은 쓰지 않는다.
 
-| 부류 | AST 노드 | 대표 위치 |
-|---|---|---|
-| 리터럴 | `decLit`, `floatLit`, `hexLit`, `string_lit`, `noneLit`, `trueLit`, `dot_lit`, `undef_lit` | 6349-6504 |
-| 이름 | `ident` → `semaIdent` → `lookupIdent` | 6451, 4031, 5032 |
-| 조건식 | `if_expr`, `switchExpr`, `as_expr` (캐스트) | 6505, 7416, 6558 |
-| 호출 | `callExpr` → `semaCallExpr` | 6831, 7488 |
-| 접근 | `accessExpr`, `index_expr`, `unwrap_choice`(`.!tag`) | 6874, 7396, 6877 |
-| Option 과 Result | `unwrap`(`.?`), `unwrap_or`(`?else`), `unwrap_res`(`!`), `unwrap_res_or`(`!else`) | 6924, 7110, 6961, 7013 |
-| 연산 | `binExpr`, `unary_expr`, `range`, `borrow`, `ex_borrow`, `ref`, `ptr`, `deref` | 7183-7237 |
-| 구성 | `init_lit`(`{...}`), `init_expr`(`T{...}`), `stringt`(보간), `lambda_expr` | 7238, 7393, 7327, 7339 |
-| 소유권 | `move_expr` | 7422 |
-| 컴파일타임 | `expand_lit`(`#{...}`) → `cte.eval` + `ct_inline.value` | 7177 |
-
-그 밖의 노드는 "Unsupported node: {}"(`:7462`)가 된다.
-
-#### 리터럴 타입 추론
-
-정수 리터럴은 기대 타입을 보고 자기 타입을 정한다. `decLit` 는 `target_t` 가 있으면 `semaInferSignedLit`(`sema.zig:10446`)을 먼저 시도한다. 대상이 `f32`/`f64` 면 실수 상수, `i8`/`i16`/`i32`/`r8`... 이면 해당 폭의 `const8/16/32` 로 범위 검사 후 만들고, Option/Result 이면 자식 타입으로 재귀한다. 대상이 없거나 맞는 폭이 없으면 `i64` 의 `const64` 다(`sema.zig:6411-6420`). 실행해서 확인한 결과는 다음과 같다(5.7).
-
-```
-a := 5               -> ir: .const64 Int
-var b float = 5      -> ir: .const64 Float
-var c i8 = 5         -> ir: .const8 Int
-var d ?i32 = 7       -> ir: .const32 Int, .const64 Int, .init Option      (Some 태그 1 + 값)
-var d i8 = 300       -> CompileError: Parsing decimal literal overflows integer type.
-```
-
-`none` 은 기대 타입 없이는 못 쓴다("Could not determine optional type for `none`.", `:6351`). `.rectangle` 같은 `dot_lit` 도 기대 타입이 enum 이어야 케이스를 찾는다(`:6360-6374`).
-
-#### 암시적 변환: `semaFitTarget`
-
-`semaExpr` 가 타입 불일치를 만나면 부르는 `semaFitTarget`(`sema.zig:10101-10366`)이 암시적 변환 규칙의 전부다. 지원 목록을 코드에서 정리하면 다음과 같다.
-
-| 목표 타입 | 원본 | 변환 | 만드는 IR |
-|---|---|---|---|
-| `?T` (option) | `T` | Some 으로 감싸기 (`semaWrapSome`, 8976) | `init(tag=1, v)` 또는 zero_union 이면 `bitcast` |
-| `!T` (result) | `T` 또는 `error` | 성공/실패 choice 로 감싸기 | `init` + `init_case` |
-| `&T` | `^T` (ref) | 빌림으로 보기 | `bitcast` |
-| trait | 구현 타입의 ref/빌림 | trait 객체 | `trait` |
-| `Func[...]` | 같은 시그니처의 함수 포인터 | 함수 값으로 감싸기 | `func` |
-| 포인터 | 다른 포인터, `&T`, `Ptr[void]` 등 | 주소 재해석 | `bitcast` |
-| `f64` | `f32` | `f64.@init` 호출 | `call` |
-| float | int, raw | 정수를 실수로 | `i2f` |
-| int | 더 좁은 int | 부호 확장 | `sext` |
-| int/raw | 더 좁은 raw/int | 0 확장 또는 비트 재해석 | `zext`, `bitcast` |
-
-정수에서 실수로는 암시적 변환이 된다는 점(`i2f`)이 눈에 띈다. 실행으로 확인하면 `n := 5; var f float = n` 은 통과하고, `var c i8 = n` 은 "Expected type `i8`, got `int`.", `f := 1.5; var i int = f` 는 "Expected type `int`, got `float`." 에러다. 즉 반대 방향(`float` → `int`)과 넓은 정수에서 좁은 정수는 암시적이지 않아 `as[...]` 캐스트가 필요하고, 정수 폭 변환 캐스트는 `Int[].@init` 호출이라 범위를 넘으면 런타임에 패닉한다. 실제로 `n := 300` 다음 `a := as[i8] n` 은 "panic: Lossy conversion from `300` to `i8`"(`core.cy:433`)로 실행 중에 죽었다(5.7). 같은 코드에서 `as[float] n` 은 호출 없이 `i2f` 노드 하나였다.
-
-#### 이항, 단항 연산: 내장 fast path 와 연산자 메서드
-
-`semaBinExpr`(`sema.zig:8401`)는 연산자 종류로 갈린다.
-
-- `and`/`or` 는 단락 평가를 `semaLogicAnd`/`semaLogicOr`(`:1155`, `:1119`)로 푼다. `_temp` bool 지역 + 바깥 `block` + `if_block { set_local; break_ }` 로, 연산자 노드가 따로 없다.
-- `<`, `>`, `<=`, `>=`: 왼쪽이 int/raw/float 이면 오른쪽을 왼쪽 타입으로 `semaExprCstr` 한 뒤 `cmp`(`ir.Compare`, `Condition` 은 `gt/lt/ugt/...`) 노드(`sema_bin_expr3`, `:8086`). raw 는 부호 없는 조건(`ult` 등), int 는 부호 있는 조건이다. 그 밖의 타입은 타입 모듈에서 `<` 라는 이름의 메서드를 찾아 호출한다.
-- `+ - * / % && || ~ << >>`: 정수/raw/실수면 `sema_bin_expr2`(`:8179`)가 `add`, `sub`, `imul`, `idiv`, `fadd` 같은 전용 노드를 바로 만든다. 폭이 다르면 넓은 쪽으로 `semaFitTarget` 으로 확장한다(`:8452-8483`). 두 피연산자가 모두 `const64` 노드이면 `fold_const_int`(`:8145`)가 상수 하나로 접는다(fork 커밋 5171b7fa).
-- `==`, `!=`: `semaCompare`(`:8660`). 정수, bool, f64, 포인터, enum 은 `binary_op(op=equal_equal)` 노드이고, Option/choice/Result/struct 는 합성된 `@eq` 함수 호출(`getEqFunc`)이다. 실제로 `find(1) == none` 이 `call bool` 로 컴파일되는 것을 트레이스에서 봤다.
-- 그 밖(예: 사용자 struct 의 `+`)은 타입 모듈에서 이름이 연산자 문자열인 메서드(예: 바로 "+")를 찾아 일반 메서드 호출로 푼다(`:8490-8493`). core.cy 에는 ``fn (EvalStr) `+`(o Self)`` 처럼 백틱으로 연산자 이름을 쓴 메서드가 선언되어 있다(`core.cy:277`). 사용자 정의 ``fn (&P) `+`(o P) -> P`` 로 `a + b` 를 실행한 결과 IR 은 `address_of(local a)`, `local b`, `call P` 였고 `add` 노드는 없었다(5절).
-
-단항은 `semaUnExpr`(`:7951`)가 같은 방식으로 처리한다. `-x` 는 정수에 `neg`, 실수에 `fneg`, `!b` 는 bool 에 `unary_op(lnot)`, `~x` 는 정수/raw 에 `not` 이며 상수 접기 대상이다. 음수 리터럴 `-5` 는 `decLit` 를 직접 읽어 음수 상수 하나로 만든다(`:7956-8005`).
-
-#### 호출 해석: `semaCallExpr` 에서 `call` 노드까지
-
-호출은 sema 에서 가장 복잡한 경로다. `foo(123)` 한 줄이 지나는 함수들을 순서대로 적으면 다음과 같다.
-
-```
-semaExprNoCheck(.callExpr)                      sema.zig:6831
-  semaCallExpr(node, target)                    :7488   callee 모양으로 분기
-     callee 가 ident  → lookupIdent
-         .local/.capture → semaCallValue (함수 값 호출)     :7579-7587
-         .static(sym)    → callSym → semaCallFuncSym        :7588  (3792)
-     callee 가 a.b   → 수신자(a)를 sema 하고 b 를 타입 모듈에서 찾음
-         func   → semaCallFuncSymRec(func_sym, a, recv, args)      :7524, :7555
-         field  → 필드 값(함수 포인터)을 호출 semaCallValue
-  sema_func.matchFuncSym2(func_sym, pre_args, end_args, req_value)  sema_func.zig:560
-     matchFuncSym                                   :587
-        함수가 1개 → matchFunc → matchFuncRt        :407, :335
-        오버로드 N개 → 선언 순서대로 하나씩 시도    :610-666
-     matchFuncSig(sig, args)                        :504   인자마다:
-        matchArg                                    :1259
-           resolveRtArg   : semaExpr(인자, target=매개변수 타입, fit_target=true)   :835
-           ownOrManageArg : 객체형이면 호출자가 관리, 아니면 semaOwn                  :817
-           isTypeCompat   : 타입이 호환되는지
-  ir.newExpr(.call, ret_t, {func, args})        sema_func.zig:575
-```
-
-이 경로에서 눈여겨볼 설계 결정이 다섯 가지다.
-
-첫째, 메서드 호출 `x.m(a)` 는 수신자 `x` 가 첫 번째 인자(`Argument.initReceiver`)가 되는 같은 `matchFuncSym2` 이다. 수신자가 `T` 인데 메서드가 `&T` 를 받으면 `resolveRtArg` 의 `.receiver` 분기(`sema_func.zig:872-977`)가 암시적으로 `semaAddressOf` 를 넣어 준다. 위 사용자 연산자 호출에서 `address_of(local a)` 가 생긴 이유다. 반면 일반 인자(`b`)는 `P` 에서 `&P` 로 자동 변환되지 않아서, ``fn (&P) `+`(o &P)`` 로 선언하고 `a + b` 를 쓰면 "Expected argument `&P`, found `P`, when calling `fn +(&P, &P) -> P`." 에러가 났다(직접 확인).
-
-둘째, 오버로드 해석은 2026-11-08 `cf4aa84a`(F-21)부터 두 단계다. 1단계는 암시적 변환 없이(`fit_target=false`) 매개변수 타입이 그대로 맞는 후보를 선언 순서와 무관하게 고르고(정수 리터럴은 `int` · `raw` 매개변수에만 맞음, 제네릭 후보 제외), 없으면 2단계가 이전처럼 "선언 순서대로 처음 성공하는 것"이다(`matchRtOverload`, 성공하면 즉시 반환). 모두 실패하면 인자 번호가 가장 큰 곳까지 맞았던 함수 하나를 골라 불일치 에러를 낸다(`:660-668`, `reportCallFuncMismatch` `:1278`). `call_overload_incompat_arg_error.cy` 의 기대 메시지가 첫 번째 오버로드 `fn foo(int)` 를 지목하는 이유다.
-
-셋째, 시도에 실패한 오버로드가 남긴 IR 을 되돌리는 코드가 "미완" 표시와 함께 있다. 실패하면 `varStack` 을 시도 전 길이로 줄이고 현재 문장 리스트의 꼬리를 잘라내지만(`:647-658`), 바로 옆에 `TODO: Also remove the statements and expressions generated.` 가 남아 있다. 이미 만든 식 노드는 arena 에 남는다(arena 는 개별 해제가 없다). 이 불완전한 롤백이 실제 오동작을 일으키는 사례는 찾지 못했다(미확인). 다만 후보 인자 평가가 숨은 지역이나 문장을 만드는 코드를 고칠 때는 이 경로를 의심해야 한다.
-
-넷째, 인자 소유권은 타입으로 갈린다(`ownOrManageArg`, `sema_func.zig:817-833`). 객체형(`isObjectLike`: `^T` 참조, 클로저 `Func[...]` 등. `types.zig:285`)은 호출하는 쪽이 관리하고(지역이면 그대로 넘기고 아니면 `semaOwn` + `semaManage` 로 숨은 임시 지역에 담는다), 그 밖의 타입은 `semaOwn` 으로 복사본을 만들어 피호출 쪽이 관리한다. `sink` 파라미터는 지역 변수를 `.dead` 로 표시해 이동시킨다(`resolveRtArg`, `:853-860`).
-
-다섯째, 호출 노드는 종류가 여럿이다.
-
-| IR 노드 | 언제 | 만드는 곳 |
-|---|---|---|
-| `call` | 정적으로 정해진 함수/메서드 | `sema_func.zig:575`, `sema.zig:6063` (`sema_call_ir`) |
-| `call_ptr` | 함수 포인터 타입 값 | `semaCallPtr` (6085) |
-| `call_union` | 클로저/함수 값(`Func[...]`) | `semaCallUnion` (6102) |
-| `call_trait` | trait 메서드(vtable 인덱스) | `semaCallFuncSymRec` (6048) |
-
-`req_value` 이거나 `const_eval_only` 함수이면 `matchFuncCt` 로 갈라져 호출이 컴파일 타임에 평가되고 결과는 IR 이 아니라 `ct_value` 가 된다(`sema_func.zig:407-418`, 2.7절). `host_builtin` 함수는 위 흐름에서 `func.data.host_builtin.ptr` 를 호출해 Zig 가 `ExprResult` 를 직접 만든다(`sema_func.zig:362-383`).
-
-#### 템플릿 함수 호출
-
-`fn add(a %T, b T) -> T` 처럼 `%T` 로 추론하는 함수는 `matchFuncRt` 의 `.generic` 분기에서 `matchGenericFuncRt`(`sema_func.zig:192`)로 간다. 인자를 하나씩 `matchTemplateArg`(`:1086`)에 넘기면, 컴파일 타임 파라미터는 `cte.evalCheck` 로 값을 구해 `template_ctx` 에 저장하고, `%T` 같은 추론 파라미터는 인자를 타입 힌트 없이 평가해 그 타입으로 `T` 를 정한다(`inferCtArgs`). 모든 파라미터가 정해지면 `genFunc`(`:272`)가 `cy.template.expandResolvedFuncTemplate` 로 특수화된 `*Func`(`print[int]` 같은)를 얻고, 호출은 그 함수를 가리키는 평범한 `call` 이 된다. 특수화 함수의 본문은 앞서 본 `semaChunkFuncs` 루프가 나중에 sema 한다. 트레이스에서 `push func: print[int]` 가 main 이 끝난 뒤에 나타나는 것이 그 증거다.
-
-#### 필드, 인덱스, 구조체 초기화
-
-- `c.x`: `semaAccessExpr` → 왼쪽이 심볼이면 모듈/타입 멤버 조회, 값이면 `semaAccessFieldName`(`sema.zig:2018`). 타입 모듈에서 `x` 가 `.field` 심볼이면 `semaField`(`:2197`)가 `field{rec, idx}` 를 만든다. 없으면 임베딩 필드, `@get` 훅(이름을 `EvalStr` 컴파일타임 값으로 넘김), 포인터/빌림의 자식 타입 순으로 찾는다. 모두 실패하면 "Field `x` does not exist in `T`." 에러다. 결과는 `value_field` 종류의 `ExprResult` 이고 `parent_local` 을 기억한다(빌림 검사용).
-- `a[i]`: `semaIndexExpr`(`:1881`). 범위(`a[1..3]`)면 `@slice`, 포인터면 `sema_ptr_index`(주소 + 인덱스 * 원소 크기 산술을 직접 IR 로), 그 외에는 `@index_addr` 를 먼저 찾고 없으면 `@index` 를 호출한다. 즉 `list[i]` 는 문법이 아니라 타입 모듈의 메서드 규약이다.
-- `P{x=1, y=2}`: `semaInitExpr`(`:5991`) → `semaInitStruct`(`:5924`). 필드 이름을 필드 번호로 매핑한 뒤 필드 순서대로 `semaExprCstr(값, 필드 타입)` + `semaOwn` 하고, 빠진 필드는 기본값 노드(`init_n`)를 쓰거나 "Initialization requires the field `x`." 에러를 낸다. 결과는 `init{args[]}` 하나다. Option, Result, choice, Vector 도 같은 `init` 노드로 만든다(`InitBuilder`, `:9787`).
-
-#### 람다와 클로저
-
-`fn(a int) => a + 1` 은 `lambda_expr`(`sema.zig:7339`)다. `pushLambdaProc` 로 새 `Proc` 을 열어 본문을 그 자리에서 sema 하고, `popLambdaProc`(`:9053`)이 닫으면서 `lambda{func, captures[], pinned_closure}` 식을 돌려준다. 호출 쪽 기대 타입이 함수 타입이면 `inferLambdaFuncSig` 로 파라미터 타입을 거기서 가져오고(`|a| a + 1`), 없으면 선언된 타입을 쓴다. 람다의 `funcBlock` IR 은 main 블록 문장 리스트 안이 아니라 `ir.func_blocks` 에 따로 등록된다. 5절 트레이스에서 `push func: lambda`, `captured Ref`, `lambda Func`, `call_union` 순서로 확인했다.
-
-캡처는 `lookupIdent`(`:5032`)에서 일어난다. 현재 `Proc` 에 없는 이름이면 `lookupParentLocal`(`:5113`)로 바로 위 `Proc` 하나만 찾고(주석 "Only check one block above"), 찾으면 `pushCapturedVar` 로 캡처 슬롯을 만든다. 제한이 두 가지 있다. 캡처할 변수의 타입은 참조형(`^T`) 또는 빌림(`&T`)이어야 하고("Can only capture variables declared with the reference types `^T` or `&T`.", `:5066`), 정적 함수(`fn` 선언)는 지역을 캡처할 수 없다(`:5057-5061`, 람다만 가능). 그래서 `n := 1` 을 `fn() -> int:` 본문에서 읽으면 컴파일 에러이고, `n := ^1` 처럼 박싱해야 한다(5.4).
-
-#### 문자열 보간
-
-`'hi %{name} %{c.y}'` 는 `semaStringTemplate`(`sema.zig:4065`)가 푼다. 리터럴 조각들을 `[N+1]str` 벡터 지역 `_strs_vec` 로, 각 `%{expr}` 를 `to_print_string[T]` 호출 결과로 만들어 `[N]str` 벡터 지역 `_exprs_vec` 로 담고, 둘의 `[&]str` 뷰로 `str.interpolate` 를 호출한다. `str.interpolate` 는 `#[bind='str.interpolate']` 로 Zig 네이티브에 연결되어 있다(`core.cy:3312`, 근거 `docs/decisions/project_string_interpolation.md`). 보간 전용 IR 노드는 없다. 벡터 `init`, `address_of`, `call` 의 조합일 뿐이다.
-
-#### Option 과 Result: `.?`, `?else`, `if x |v|`, `!`, `!else`
-
-Option 은 `{tag, payload}` 두 칸짜리 choice 이고(`field idx=0` 이 태그, `idx=1` 이 payload), 포인터처럼 0 이 곧 none 이 될 수 있는 타입은 `zero_union` 이라 값 한 칸이다(`semaIsNone`, `sema.zig:7736-7771`). Result 도 `idx=0` 이 태그(0 이면 에러), `idx=1` 이 payload 다(`semaIsError`, `:7727`, `semaUnwrapResultNoCheck`, `:1937`).
-
-| 문법 | AST | 처리 | 만드는 IR (요지) |
-|---|---|---|---|
-| `x.?` | `unwrap` (6924) | Option 인지 `sema_expr_cstr_template` 로 검사, 주소 가능하게 만든 뒤 | zero_union: `unwrap_nz(opt)`. 그 외: `address_of` → `unwrap_addr(tag=1)` → `deref` |
-| `x ?else d` | `unwrap_or` (7110) | `semaUnwrapOrStmt` (10077) | `block { if_block(!none){ set_local _temp = payload; break_ }; set_local _temp = d }` |
-| `if x \|v\|:` | `if_unwrap_stmt` (1271) | `semaIfUnwrapBlock` (1235), `semaCaptureUnwrap` (1085) | `declare_local _opt` + `if_block(lnot(is_zero(tag)))` + `declare_local v = copy(field(_opt, 1))` |
-| `r!` | `unwrap_res` (6961) | 아래 | `if_block(is_zero(tag)){ 에러 반환 }` + `field(r,1)` + `case` |
-| `r !else d` | `unwrap_res_or` (7013) | `?else` 와 같은 모양 | `block { if_block(is_error){ set_local _temp = d; break_ }; set_local _temp = copy(payload) }` |
-| `r !else \|e\|: ...` | `unwrap_res_or_block` (7058) | 에러 블록이 끝에 도달하면 안 됨 | 위와 같되 기본값 자리에 블록, 끝에 "Expected unreachable block end." 검사 |
-
-`x.?` 의 IR 은 태그를 검사하는 노드를 따로 두지 않는다. 검사는 VM 명령 `UnwrapAddr`/`UnwrapNZ` 안에 있다(`src/vm.c:1298-1319`). 태그가 기대와 다르면 `z_panic_unexpected_choice` 로 패닉하고 메시지는 "Expected active choice tag `1`, found `0`." 이다. `?int`, `?str`, `?^Foo` 에서 `none.?` 을 직접 실행해 세 번 모두 이 패닉을 확인했다(5.7). 제너레이터에서 `g.next().?` 가 쓰레기 값을 내는 현상이 따로 보고되어 있지만, 위 실험으로 볼 때 `.?` 자체의 문제는 아니다. 제너레이터가 돌려주는 값이 이미 잘못된 것으로 추정한다(5.7, 원인은 07 챕터 담당).
-
-`r!` 는 에러 경로의 모양이 문맥으로 갈린다(`sema.zig:6975-6995`).
-
-- 감싼 함수의 반환 타입이 `error` 면 에러 값을 그대로 `semaReturnExpr` 한다.
-- 반환 타입이 `Result` 면 `init Result(tag 0, err)` 를 만들어 `semaReturnExpr` 한다. 소멸자가 함께 push 되므로 조기 반환도 정리된다.
-- 둘 다 아니면 "Expected a `!T` or `error` return type for `!`. The function `f` returns `T`, ..." 에러다(함수 이름 · 반환 타입 · 고칠 꼴을 말한다).
-- main 블록(함수 밖)이면 `panic_unwrap_error_fn` 호출로 패닉한다("Unwrapped error `error.Invalid`." 는 `try_panic.cy` 의 기대 메시지).
-
-`fn use_bang(x int) -> !int:` 안의 `v := may_fail(x)!` 를 트레이스한 실제 IR 생성 순서(숨은 지역 `_temp`, `_res_addr`)는 `local Result`, `address_of Borrow`, `field Int`, `is_zero`, `field error`, `case error`, `init Result`, `const64`, `init_case`, `set_ret`, `ret`, `if_block`, `field Int`, `case Int`, `set_local`, `pop_locals` 였다. 에러 분기 안의 `set_ret`, `ret` 를 `if_block` 이 감싸고, 정상 경로는 `field`+`case` 로 payload 를 읽는 모양이다.
-
-캐스트 `as[T] x`(`as_expr`, `sema.zig:6558-6830`)는 대부분 컴파일 타임 판정이다. 타입이 이미 호환이면 식을 그대로 돌려주고(리터럴 타입 고정 용도), 같은 기본 표현이면 `bitcast`, 포인터끼리면 `bitcast`, 정수끼리, 실수끼리, 실수에서 정수로의 변환은 대상 타입의 `@init` 호출이다(정수에서 실수는 위 암시적 변환 `i2f` 로 처리된다). 런타임 다운캐스트용 `cast{isRtCast}` 노드는 마지막 폴백에만 남아 있다(`:6825`).
-
-### 2.6 소유권 관련 sema 작업의 위치 (상세는 06 챕터)
-
-소유권은 별도 패스가 아니라 위의 모든 경로에 흩어져 있다. 어디를 보면 되는지 위치만 정리한다.
-
-| 작업 | 함수 (줄) | 하는 일 |
-|---|---|---|
-| 복사 삽입 | `sema_copy` (5750), `semaOwn` (5829) | `NoCopy` 면 에러, 복사 생성자가 없으면 그대로, ref 포인터나 클로저는 `retain`, 그 외는 `@copy` 호출 |
-| 임시값 지역화 | `semaManage` (5816), `semaEnsureAddressable` (5807) | 소유한 managed 값을 숨은 `_temp` 지역에 담아 수명을 블록에 묶음 |
-| 이동 | `move_expr` (7422), `implicitReturnMoveLocal` (994), `sink` 인자 (`sema_func.zig:853`) | 원본 지역을 `.dead` 로 표시 |
-| 지역 수명 끝 | `popBlock2` (4810), `popLocals2` (310), `semaDestructBlock2` (4794) | 블록을 나갈 때 `varStack` 을 역순으로 돌며 소멸자 문장 push |
-| 소멸자 선택 | `semaDestructLocal` (4702) | 타입 종류로 분기: `release`(ref, 클로저, zero_union Option), `@destruct` 호출(str, choice, Result, struct, vector 등) |
-| 빌림 추적 | `Local.active_borrows`, `parent_local`, `popLocals2` (322) | 빌림이 살아 있는 동안 소유자의 배타성 검사 |
-| 인자 소유 | `ownOrManageArg` (`sema_func.zig:817`) | 2.5절 호출 해석의 "넷째" |
-
-`semaDestructLocal` 은 문장을 직접 만드는 곳이므로 5.3 의 `a := ^123` 함수 트레이스에서 `declare_local`, `set_ret`, `release`, `ret` 순서와 함께 `@deinitObject[int]` 라는 타입별 소멸자 함수가 자동 생성되는 것(`semaReleaseLocal` → `getDeinitObjFunc`, `sema.zig:4690`, `:9999`)을 볼 수 있다. 여기서 정리한 소멸자가 IR 의 `release` 로 이미 박혀 있다는 것이 2.8절의 "코드젠은 번역만"이라는 주장의 근거다.
-
-### 2.7 컴파일타임 평가: cte 와 ct_inline
-
-컴파일타임 평가는 두 파일로 나뉜다.
-
-| 파일 | 역할 |
-|---|---|
-| `cte.zig` (2,803줄) | 컴파일 타임 인터프리터. AST 를 직접 걸으며 `Value` 를 계산한다. `evalExprNoCheck`(`cte.zig:1297`)가 식, `evalStmt`(`:480`)가 문장 |
-| `ct_inline.zig` (380줄) | 그 값을 IR 로 되돌리거나(`value`, `:13`) `#if`/`#for` 같은 컴파일타임 문장을 sema 와 엮는다(`evalStmt`, `ifStmt`) |
-
-핵심 사실은 "cte 는 VM 이 아니다"라는 점이다. 컴파일된 바이트코드를 돌리는 것이 아니라, AST 노드를 재귀적으로 걸으며 값을 계산하는 별도 구현이다. 결과 타입 `cte.Expr`(`:1160`)는 `ct_var`, `value`, `sym`, `func` 중 하나이고, 값은 `TypeValue{type, value}` 로 다룬다. 값이 힙을 쓰면(문자열, 타입 객체 등) `Compiler.heap`("Compile-time heap", `compiler.zig:53-54`, 생성 `:122`)에 산다. 이는 VM 런타임 힙과 같은 `cy.Heap` 타입의 별도 인스턴스다.
-
-컴파일타임 변수와 템플릿 인자는 `ResolveContext.ct_params`(`sema.zig:2564`)에 이름으로 저장된다. 컨텍스트는 `resolve_stack` 에 쌓여서 중첩 확장(템플릿 안의 템플릿)을 지원하고, 에러가 나면 `caller` 노드들이 에러 리포트의 스택 트레이스가 된다(`chunk.zig:616-635`). 5절의 `while` 에러 출력에서 호출한 줄이 함께 나온 이유다.
-
-컴파일 타임 전용 값 타입이 둘 있다. `EvalInt` 는 64비트 정수이고 `EvalStr` 는 `heap.EvalStr{ptr, header}`(`src/heap.zig:792`) 문자열이다. 이 타입은 런타임에 존재하지 않고, `ct_inline.value` 가 대상 타입에 맞는 IR 상수로 바꾼다. `EvalInt` 는 `const64`(대상이 `r8/r16/r32` 면 좁은 상수), `EvalStr` 는 문자열 상수 노드가 된다(`ct_inline.zig:51-93`).
-
-#### 진입점
+진입점은 다음과 같다.
 
 | 진입점 | 위치 | 동작 |
 |---|---|---|
-| `const X = expr` | `resolveConst` (`sema.zig:3158`) | `cte.eval` 로 값을 구하고 `ct_inline.value` 로 만든 IR 을 `sym.ir` 에 캐시. 처음 참조될 때 해석된다. `str` 타입 const 는 에러("Consider using `EvalStr`") |
-| `#{expr}` | `expand_lit` (`sema.zig:7177`) | 식 하나를 즉석 평가해 IR 상수로 끼워 넣음 |
-| `#if`, `#else`, `#for`, `#switch` | `ct_inline.ifStmt` (314), `evalStmt` (289), `cte.forRangeStmt` (321) | 조건/범위를 cte 로 평가하고, 선택된 본문만 일반 `semaStmts` 로 sema |
-| `#x := expr` | `cte.localDecl` (83) | `ct_params` 에 컴파일타임 변수로 저장 |
-| `#[consteval] fn`, 컴파일타임 전용 타입 파라미터를 가진 함수 | `sema.zig:2850`, `module.zig:460` → `cte.evalCall` (771) → `evalFunc` (23) | 호출이 컴파일 타임에 실행됨. `semaChunkFuncs` 가 이 함수의 IR 은 만들지 않음 |
-| `type X[...] const:` | `resolve_type_const` (`sema_type.zig:14`) → `cte.evalFuncBody` (53) | 본문을 실행해 `type` 값을 반환받고, 그 타입의 이름과 부모를 `X` 의 것으로 덮어씀 |
-| 타입 표현식, 템플릿 인자, switch case 조건 | `cte.eval_type2`, `evalCheck` 등 | 타입 식(`?^StrBuffer`, `[N]int`)도 전부 cte 가 평가 |
+| `const X = expr` | `sema_resolve.resolveConst` (`src/sema_resolve.zig:982`) | `cte.eval` 후 `ct_inline.value`로 IR 상수 |
+| `#{expr}` | `semaExprNoCheck`의 `expand_lit` | 식 하나를 평가해 상수로 끼움 |
+| `#if` · `#for` · `#switch` | `ct_inline.ifStmt` 등 | 조건을 cte로 평가하고 고른 갈래만 일반 sema로. 고르지 않은 갈래는 sema를 거치지 않는다 |
+| `#x := expr` | `cte.localDecl` (`src/cte.zig:90`) | 컴파일 타임 변수 |
+| 컴파일 타임 호출 | `cte.evalCall` (`:908`) → `evalFunc` (`:30`) | 매개변수를 `ct_params`에 묶고 본문 AST를 `evalStmts`로 |
+| `type X[...] const:` | `sema_type.resolve_type_const` (`src/sema_type.zig:17`) | 본문을 실행해 `type` 값을 받음 |
+| 타입 식, 템플릿 인자, `case` 조건 | `cte.eval_type2`, `evalCheck` | 타입 식도 cte가 평가 |
 
-마지막 줄은 규모가 의외다. 5.1 의 `-v` 로그 72,964줄 중 `cte:` 로 시작하는 줄이 7,271줄이고 `sema:` 줄은 6,632줄이다. core.cy 의 타입 선언을 푸는 일이 대부분 cte 호출이기 때문이다(줄 수는 실측, 이유는 로그 내용으로 본 추정).
+cte가 지원하는 문장은 `evalStmt`(`src/cte.zig:588-675`)의 `switch`가 전부다: 대입 · 복합 대입, `var` 선언, 지역 `const`, 다중 대입, `for` 범위, `switch`, `if`, `return`, 식 문장, 컴파일 타임 문장, `pass`. `while`과 이터레이터 `for`는 없다('Inline eval: Unsupported whileCondStmt.'). 식에서는 문자열 보간(`stringt`)과 lambda(`lambda_expr`)가 'Unsupported compile-time expression'이다(6.7절에서 실행 확인).
 
-`type X[const N int] const:` 의 실제 사용례가 `src/test/meta/ct_eval_loop.cy` 에 있다. `for 0..N |i|:` 로 필드 배열을 채우고 `meta.new_struct(fields, {tuple=true})` 를 반환하면 `Ints[2]` 가 필드 `p0`, `p1` 을 가진 새 struct 타입이 된다. 이 파일은 CLI 로 실행해 통과했다(출력 없음, exit 0). 이 본문은 `fn` 본문과 달리 런타임이 아니라 컴파일러 안에서 실행된다는 점이 핵심이다. `docs/decisions/project_ct_eval_loop_result.md` 는 이 본문이 0회 반복 루프일 때 결과가 초기화되지 않아 쓰레기 값이 "반환"으로 읽히던 버그의 기록이다. 수정 후 `evalStmt` 가 결과를 `.{ .ret = false, .ret_value = undefined }` 로 시작한다.
+한도는 두 가지다(`src/sema_resolve.zig:524-575`, F-268). 호출 깊이 100(`MaxInlineEvalCalls`)과, 맨 바깥 호출부터 컴파일러 자신의 스택을 4 MiB 넘게 쓰면 멈추는 스택 한도(`MaxInlineEvalStack`, `@frameAddress()` 차이로 잰다). 둘 다 'Inline eval: The calls are nested too deep. ...'이다. 0.5.9 전에는 템플릿 확장의 깊이 제한(20)을 같이 써서 `const F = fib(25)`조차 'Maximum resolve depth reached.'였고, 한도 안에서도 컴파일러가 세그폴트로 죽을 수 있었다.
 
-#### 무엇까지 실행할 수 있는가
+평가 단계 예산은 없다. 6.7절 `cte_budget.cy`는 3백만 번 도는 `for`를 `const`로 평가해 약 390 ms 걸렸다. 반복 수를 늘리면 컴파일이 그만큼 길어지고 끝나지 않는 루프는 컴파일러를 멈추지 않는다. Zig(backward branch 1000)나 clang(2^20 단계)과 다른 점이고, 에이전트가 쓴 스크립트를 임베딩 호스트가 컴파일하는 용도에서는 열린 구멍이다(8절). 반대로 `while`이 없어 무한 루프를 쓰기는 어렵다(범위 `for`의 상한은 값으로 정해진다). 재귀는 깊이 100에서 막히므로 끝나지 않는 평가는 "큰 상한의 범위 루프"와 "넓은 재귀 트리"(fib)로 좁혀진다.
 
-cte 가 지원하는 문장은 `cte.zig:480-557` 의 `switch` 에 있는 것이 전부다.
+비용 모델. 같은 `fib(25)`를 `const`로 평가하면 전체 98.4 ms, 런타임 호출은 9.4 ms(시작 비용 포함)였다(6.7절). 시작 비용 약 7 ms를 빼면 AST 해석이 바이트코드보다 대략 30배 이상 느리다. 0.5.9의 F-271(호출 저장소 재사용)이 디버그 빌드의 `fib(25)`를 51초에서 2.6초로 줄인 뒤의 값이다.
 
-```
-op_assign_stmt, assign_stmt  (대입 대상: 컴파일타임 변수, p.*, 벡터 원소)
-var_decl, for_range_stmt, switch_stmt, if_stmt, returnExprStmt, exprStmt, ct_stmt
-그 외 → "Inline eval: Unsupported {}." (cte.zig:550)
-```
+런타임과의 의미 일치는 설계가 아니라 수정의 누적이다.
 
-`while`/`for 이터레이터`/`try` 는 없다. `const s = sum_to(10)` 에서 `sum_to` 가 `while` 을 쓰면 "Inline eval: Unsupported whileCondStmt." 에러가 난다(5.6). 식은 리터럴, 이름, 이항/단항, 호출, 접근, 인덱스, `if` 식, `switch` 식, `?else`, `as`, 타입 식 정도다(`cte.zig:1297-1948`의 case 목록). 람다, 문자열 보간(`%{}`), `!` 같은 식은 목록에 없고 "Unsupported compile-time expression: `stringt`"(람다는 `lambda_expr`) 에러가 난다(`cte.zig:1945`, 5.7). core.cy 가 컴파일타임 이름을 만들 때 보간 대신 `'p' + EvalStr(i)` 를 쓰는 것(`core.cy:2012`)도 이 제약 때문으로 보인다(추정).
+| 발견 | 증상 | 수정 |
+|---|---|---|
+| F-20 | 복합 대입 `t += 5`가 컴파일 타임에 `t = 5`. 루프 누적 45가 9 | `02f39e67`, `eval_assign_right` (`src/cte.zig:437`) |
+| 0.4.20 컴파일 타임 수 연산 | float 연산이 `*`뿐, 정수 폭 넓히기 없음, 호스트 panic 넷(F-206 · F-207) | `evalFitNumbers`(`:2661`) 등. 규칙: "런타임과 같은 값, 런타임이 panic하는 자리는 같은 문구의 컴파일 오류" |
+| F-197 | `const r = 2.5 * k`가 정수 비트를 float로 읽음 | 같은 변경 |
+| 0.5.0 overflow | 부호 있는 정수 넘침이 컴파일 타임에도 'Integer overflow.' | `project_int_overflow.md` 결정 5 |
+| 루프 결과 | 0회 루프의 결과가 undefined라 쓰레기 `ret`가 반환으로 읽힘 | `project_ct_eval_loop_result.md` |
+| F-267 ~ F-272 (0.5.9) | docs.md의 메타프로그래밍 예제를 그대로 돌려 찾음: `type.info`의 미해석 타입으로 세그폴트, 깊이 제한 공유, `'field' + str(i)` · `str`의 `+` · 상수 배열 인덱싱 미지원, `type S const:` 본문의 `S`로 'incorrect alignment', 호출 저장소 재할당, `type X const:` 이름의 의미 | `docs/releases/0.5.9.md` "컴파일 타임 평가" |
 
-호출은 `evalCall`(`cte.zig:771`)이 함수 종류로 갈라 처리한다.
+결정 문서 `project_cte_op_assign.md` "남은 것"이 처방을 적었다: 회귀 테스트를 "같은 함수를 런타임과 `const`로 모두 실행해 비교"하는 모양으로 둔다(`src/test/meta/ct_op_assign.cy`). 이것은 differential testing(McKeeman 1998)을 두 엔진 사이에 쓰는 것이다. 구조적 해법(cte를 VM 위에서 돌리기)은 8절의 열린 문제다.
 
-- `host_const_eval`: Zig 로 구현된 컴파일타임 함수(`EvalStr.+` 등 `core.zig` 의 `zErrConstEvalFunc` 표).
-- `hostFunc` 이면서 `eval` 포인터가 있는 함수.
-- `userFunc`: `evalFunc`(`:23`)가 파라미터를 `ct_params` 에 묶고 함수 본문 AST 를 `evalStmts` 로 해석한다. 재귀도 된다. `docs/docs.md:3017-3024` 예제와 같은 모양의 `const fib20 = fib(20)` 이 컴파일됐고, `fib20` 과 런타임 `fib(20)` 이 모두 6765 였으며 `#{fib(10)}` 은 55 였다(5.6).
-- 그 밖에는 "Inline eval: Unsupported function".
+### 4.9 전역 초기화 순서
 
-결과 타입은 "eval 적격(eval eligible)"이어야 한다. managed 타입(힙 소유)은 `ensure_eval_eligible_type`(`sema_type.zig:1333`)이 거부하고, `const` 선언 타입은 `isConstEligible` 이어야 한다.
+전역은 프로그램 시작 때 초기화된다. 0.4.10의 F-88 전에는 초기화식이 부른 함수의 본문을 보지 않아, 아직 초기화되지 않은 전역을 읽는 프로그램이 정의되지 않은 메모리를 읽었다(정수는 쓰레기 값, 관리형은 세그폴트). 검토한 셋(정적 검사, 전역마다 런타임 플래그, 초기화식의 사용자 함수 호출 금지) 가운데 정적 검사를 골랐다(`docs/decisions/project_global_init_order.md`).
 
-`#if` 는 단순 분기가 아니라 진짜 조건부 컴파일이다. 함수 안에서 `#if false: this_function_does_not_exist()` 를 써도 에러가 나지 않았고, `#for 0..3 |i|: print(#{i * 10})` 는 `print(0)`, `print(10)`, `print(20)` 세 문장으로 펼쳐졌다(5.3, IR 로그에서 `exprStmt` 가 세 번, 각각 `const64` 와 `call`). 선택되지 않은 분기는 sema 를 아예 거치지 않는다. 함수 밖 최상위의 `#if` 본문은 "컴파일타임 문장만" 허용되는 문맥이라 `print` 같은 런타임 문장을 넣으면 "Only compile-time statements are allowed in this context." 에러가 난다(`ct_inline.zig:274`, 5.7).
+- 순서: 청크는 자기가 `use`한 청크 다음, core가 맨 앞, 청크 안은 선언 순서(`global_init.initOrder` `src/global_init.zig:84`, 깊이 우선 후위). `@program_deinit`은 역순.
+- 기록: sema가 함수마다 건드린 전역(`recordGlobal` `:53`), 이름으로 부른 함수(`recordCall` `:61`, `.call` IR을 만드는 자리), 간접 호출 여부(`recordIndirectCall` `:76`)를 적는다. 단일 통과에 얹힌 부수 수집이다.
+- 검사: 모든 본문의 sema 뒤에 `global_init.check`(`:187`)가 초기화 순서대로 각 초기화식에서 호출 그래프를 따라가, 자기보다 늦게 초기화되는 전역이나 자기 자신에 닿으면 오류. 간접 호출이 하나라도 있으면 "값으로 쓰인 적이 있는 함수 전부 + trait 구현 전부"로 번진다고 보는 보수적 근사다.
 
-#### 해석기가 컴파일러 안에 있다는 것의 의미
+이 검사는 "도달할 수 있음"을 보므로 오탐이 있고(`if false:` 안의 접근도 접근), 대처는 선언 순서다. Go가 패키지 안 변수 초기화를 의존성 순서로 재배열하는 것과 달리 Cyber는 재배열하지 않고 거부한다. 6.8절이 오류와 순서를 바꾼 통과를 보여 준다.
 
-장점은 분명하다. 별도 실행 환경 없이 템플릿 인자, 타입 생성, 시그니처 해석, 조건부 컴파일이 모두 sema 안에서 일어나고, 컴파일 도중의 임의 지점(예: 함수 시그니처 해석 중)에서도 불릴 수 있다. 값이 곧 타입 객체이기도 해서 `type X const:` 가 새 타입을 만들어 타입 레지스트리에 등록한다.
+### 4.10 lazy function bodies (0.5.10)
 
-대가는 "언어의 구현이 둘"이라는 점이다. 같은 소스가 런타임(바이트코드)과 컴파일 타임(AST 해석)에서 다르게 동작할 수 있다. 실제 사례를 7절에 적었다. 복합 대입 `t += 5` 가 컴파일 타임에서는 `t = 5` 로 평가됐다(F-20, 2026-11-08 수정). `docs/docs.md:3015` 가 "This can not emulate the entire language" 라고 한계를 밝히고 있고, 새 문법이 sema 에 추가될 때 cte 는 따로 따라가야 한다.
+측정에서 출발했다(`docs/decisions/project_startup_compile_cost.md`). 0.4.3 → 0.5.9 사이 본문 실행 시간은 같은데 `use os` + `print(1)`의 wall time이 9.2 ms에서 18.3 ms로 늘었고, 늘어난 것은 거의 컴파일이었다. 컴파일하는 함수 수가 348에서 696으로 늘었는데 호출 그래프 근사로 보면 그중 약 119개(명령 수 11%)만 도달했다. core · std가 커지는 만큼 쓰지 않는 본문의 sema · 코드 생성이 모든 프로그램의 시작 비용이 되는 구조였다.
 
-### 2.8 IR: sema 의 산출물
+메커니즘(코드 판독):
 
-#### 메모리 모양
+- 표시: `Chunk.lazy_bodies`(`src/chunk.zig:58`). core는 `src/builtins/core.zig:287`, 표준 모듈은 CLI 로더(`src/cli.zig:216`)와 라이브러리 기본 로더가 `cl_mod_lazy_bodies`(`src/lib.zig:925`)로 켠다.
+- 닿음: IR 생성자 하나가 판정한다. `ir.Buffer.newExpr`가 `.call` · `.func_ptr`를, `newStmt`가 `.release`(소멸자 객체 함수)를 만들 때 `reach`(`src/ir.zig:846-850`)가 `FuncInfo.reached`를 켜고 `Compiler.reached_funcs`에 넣는다. vtable을 거치는 trait 메서드는 IR이 이름을 대지 않으므로 `resolveImplFuncs`가 구현 메서드를 모두 reached로 켠다(`src/compiler.zig:2637`). trait 객체를 실제로 만들었는지는 보지 않는다.
+- 언제나 바로 검사(`needsBody` `src/compiler.zig:1386`): 이미 닿은 것, 오류 복구 모드, 지연 대상이 아닌 소스의 선언, 템플릿 인스턴스와 그 메서드(`ownerInstance`), 이름이 `@`로 시작하는 함수(`@init` · `@deinit` · `@copy` · `@destruct[T]` · hook. 런타임과 컴파일러가 타입이나 이름으로 찾으므로 IR에 이름이 없다).
+- 고정점: `semaReachedFuncs`(`:1406`)가 새 청크의 함수 중 `needsBody`가 된 것, `reached_funcs` worklist, 이전 컴파일이 실패해 남긴 본문(`recheck_funcs`), 새로 생긴 타입의 trait 구현을 더 이상 진전이 없을 때까지 돈다. 앞선 eval의 청크(REPL · 임베딩 세션)에 선언된 본문은 main 청크에서 검사하고 `carry_funcs`로 main과 함께 생성한다.
+- 실패한 컴파일: `unreachFailed`(`:868`)가 이번에 처음 닿은 것 중 생성되지 않은 것의 `reached`를 되돌리고, `forgetCode`로 함수 슬롯을 비운다. 처음 구현에서 Fable 리뷰가 찾은 세 결함(실패한 컴파일의 `reached`가 다음 컴파일로 새어 세션이 계속 실패, evict된 청크의 본문 생성으로 호스트 panic, 코드 생성 도중 실패 뒤 'Func already completed')을 이 처리로 닫았다고 결정 문서가 적는다.
+- 범위: 사용자 소스와 사용자 모듈은 전부 검사한다. 표준 모듈 본문 전체는 lib 테스트 "Every body of the standard modules compiles."(`src/cli.zig:736`)가 오류 복구 모드로 검사한다.
 
-`ir.zig` 상단 주석(`:20-25`)은 "트리 구조지만 모든 노드가 선형 배열에 들어가 위치(인덱스)로 가리킨다"고 설명한다. 현재 코드는 그렇지 않다. 같은 주석 안에서도 "위치로 색인"(21행)과 "AST 노드 포인터"(22행)가 섞여 있는데, 0.3 의 같은 주석은 AST `nodeId` 라고 적혀 있었다(`git show 0.3:src/ir.zig`). 현재 구현은 노드마다 arena 에서 할당한 포인터를 쓰고, 선형 배열과 인덱스 설명은 남은 흔적이다(7절). 실제 모양은 이렇다.
+건전성 논거는 구조에 있다. 함수를 가리키는 IR은 모두 `newExpr` · `newStmt`를 지나므로 "IR이 이름을 댄 함수"는 빠짐없이 표시된다. 남는 경로는 IR이 이름을 대지 않는 참조뿐이고, 코드가 그것을 셋으로 열거해 각각 처리한다: vtable(`resolveImplFuncs`), 이름으로 찾는 hook(`@` 접두어), 템플릿 인스턴스(`ownerInstance`). 컴파일 타임 호출은 본문의 AST를 해석하므로 바이트코드가 필요 없다. 이 열거가 완전한지는 코드 판독으로 닫히지 않는다(8절). 앞서 본 대로 버려진 시도도 reached를 남기므로 오차는 과대 근사 쪽이다.
+
+Zig와의 차이가 설계의 요점이다. Zig에서 게으른 분석은 언어 의미다: 참조되지 않은 함수의 타입 오류는 보고되지 않는다. Cyber는 이것을 사용자 코드에 들이지 않았다. `project_startup_compile_cost.md`가 적은 이유는 "사용자 코드는 보이게 둔다"이고, 표준 모듈은 테스트로 지킨다. 그래서 사용자에게 보이는 의미 변화는 "닿지 않는 core · 표준 모듈 함수 본문의 컴파일 오류는 보고되지 않는다"는 한 줄이다(0.5.10 "호환성"). 6.10절이 사용자 파일과 사용자 모듈의 부르지 않는 함수 오류가 그대로 보고되는 것을 확인한다.
+
+결과(릴리스 노트, M1 Max): `print(1)` 10.0 ms → 6.9 ms, `use os` + `print(1)` 17.8 ms → 9.8 ms, 컴파일하는 함수 696개 → 168개, `cyber compile examples/port_scanner.cy` 38.5 ms → 22.3 ms. 같은 기계에서 이 장의 측정은 6.9절이다.
+
+### 4.11 IR
+
+IR은 `src/ir.zig`에 있다. 노드는 모두 `extern struct`이고 첫 필드 `base`가 공통 헤더다.
 
 ```zig
-// src/ir.zig:96-109, 189-206 (발췌)
+// src/ir.zig:95-98, 192-195 (발췌)
 pub const Stmt = extern struct { code: StmtCode, node: *ast.Node, next: ?*Stmt, ... };
 pub const Expr = extern struct { code: ExprCode, node: *ast.Node, type: *cy.Type, ... };
-
-pub const IfBlock = extern struct { base: Stmt = undefined, cond_expr: *Expr, body_head: ?*Stmt };
-pub const Call    = extern struct { base: Expr = undefined, func: *cy.Func, numArgs: u8, args: [*]const *Expr };
 ```
 
-- 모든 노드는 `extern struct` 이고(`ExprImpl` 가 comptime 으로 강제, `ir.zig:796-798`) 맨 앞 필드 `base` 가 공통 헤더다. 노드를 받은 코드는 `stmt.cast(.if_block)` 처럼 `code` 로 구체 타입을 골라 `@ptrCast` 한다(`:101-108`). Trace 빌드에서는 `code` 가 일치하는지 검사한다("Expected {}, found {}.").
-- 헤더는 C 레이아웃 계산상 64비트에서 24바이트(`code` 1바이트 + 패딩, 포인터 둘)다(계산값, 실측 아님).
-- `node` 포인터는 모든 노드가 갖는다. 코드젠이 에러나 디버그 심볼 위치를 알려면 AST 가 필요하기 때문이다. IR 은 AST 를 대체하지 않고 AST 위에 얹혀 있다.
-- 문장은 `next` 로 이은 단방향 리스트이고, 중첩 구조는 `body_head`, `bodyHead` 같은 자식 리스트 머리 포인터로 표현한다. 식은 `left`/`right`/`args[]` 같은 자식 포인터를 직접 갖는 트리다. 그래서 "식 트리 + 문장 리스트의 트리"다.
-- 노드 생성은 `Buffer.newExpr`/`newStmt`/`pushStmt`(`ir.zig:860-888`)로만 한다. 각 노드를 청크의 `ArenaAllocator` 에서 하나씩 `create` 하고, `pushStmt` 는 `stmtBlockStack` 맨 위 리스트 끝에 붙인다.
+- 문장은 `next`로 이은 단방향 리스트이고, 중첩은 `bodyHead` · `body_head` 같은 자식 리스트 머리로 표현한다. 식은 자식 포인터를 직접 갖는 트리다. 노드마다 AST 노드 포인터를 들고 있어 오류 · 디버그 위치는 AST에서 온다. IR은 AST를 대체하지 않고 그 위에 얹혀 있다.
+- 노드는 청크의 `ArenaAllocator`에서 하나씩 만든다(`newExpr` `:888`, `newStmt` `:909`, `pushStmt` `:922`). 개별 해제는 없고 arena는 `Chunk.deinit`(`src/chunk.zig:545`)에서 풀린다. 버려진 overload 후보의 노드가 남아도 누수가 아니라 arena의 낭비인 이유다.
+- 문장 리스트는 스택(`stmtBlockStack`)으로 쌓는다. 블록을 열면 새 리스트, 닫으면 머리를 돌려받는다. `pushStmt`와 `pushStmtBlock`이 평가 순서의 방출 지점(4.7)이기도 하다.
+- 스텁과 backpatch: `funcBlock`은 `pushFuncProc`에서 먼저 만들고 `popFuncBlock`(`src/sema_local.zig:1557`)이 본문 머리와 매개변수를 채운다. `declare_local`은 init 없이 먼저 push하고 나중에 채운다.
+- 종류: `StmtCode` 30개, `ExprCode` 73개(`:27-74`, `:110-187`). 0.4.2 이후 `tryStmt`(F-32에서 `block` · `break_`로 낮추며 삭제), `set`, `mainEnd`가 빠지고 `suspend_`, `fiber_resume`이 들어왔다. 생성 API(`newExpr(.x` · `newStmt(.x` · `pushStmt(.x`)로 다시 세면 sema가 만들지 않는 코드가 여섯 남아 있다: `ret_expr`, `dumpBytecode`, `verbose`(주석 처리된 호출만 `src/ct_inline.zig:466-472`), `closure`, `vector`, `partial_vector`(벡터 리터럴은 `semaVector`(`src/sema_expr.zig:3618`)가 `.init`으로 만든다). bc_gen에는 `vector` · `partial_vector` 처리가 남아 있다.
+- 상단 주석(`:8-25`)은 여전히 "모든 노드가 선형 배열에 들어가 위치로 색인된다", "코드젠이 소비한 뒤 버려진다", "bytecode and C backends"라고 적고, `Buffer` 위 주석(`:810`)도 "IR ops use an explicit index"라고 적는다. 구현은 arena 포인터이고 C 백엔드는 2026-11-23에 지웠다(F-195). F-61 기록은 이 주석을 "설계 배경이라 둠"으로 남겼다.
 
-```
-funcBlock(find)
-  bodyHead ──▶ block ──next──▶ set_ret ──next──▶ ret ──next──▶ trap
-               bodyHead                          (trap 은 Trace 빌드에서만, sema.zig:9152)
-                  │
-                  ▼
-               if_block ── cond_expr ──▶ cmp(gt) ─ left ─▶ local x
-                  body_head                      └ right ▶ const64 2
-                  │
-                  ▼
-               set_ret ─next─▶ ret
-                  └ right ▶ init(Option) ── args[0] ▶ const64 1
-                                         └ args[1] ▶ imul(local x, const64 2)
-```
+소비자는 `bc_gen` 하나다(`genChunkInner` `src/bc_gen.zig:479`가 `func_blocks`를 돌고, `genStmt` `:415` · `genExpr` `:528`이 코드별 `switch`). IR 방문자 `visitStmts`와 `dce.zig`는 지워졌다. IR을 텍스트로 덤프하는 명령은 없다. `cyber compile`은 바이트코드를 덤프하고(표준 오류로 나온다), IR은 trace 빌드의 `-v` 로그로만 볼 수 있다.
 
-최상위의 `set_ret` 도 `right` 로 `init(Option, const64 0, voidv)` 를 가리킨다(`return none`). 위 그림은 그 가지를 생략했다.
+### 4.12 오류 처리: 첫 오류에서 멈춤과 복구 모드
 
-#### 노드 종류 (StmtCode 31개, ExprCode 73개)
+`c.reportError`는 리포트를 쌓고 `error.CompileError`를 돌려주며, Zig의 `try`를 타고 위로 올라간다. CLI의 기본 동작은 그래서 첫 오류에서 멈춘다(6.2절 `overload_ambiguous.cy`의 앞 줄 `print(tag(3))`도 출력되지 않는다). 0.4.2 뒤 생긴 복구 모드(`Compiler.recover`, C API `cl_vm_set_error_recovery`)는 LSP용이다. 본문 하나가 실패하면 `StackMark`(`src/sema.zig:710`)로 모든 청크의 스택을 본문 시작 전으로 되돌리고 다음 본문으로 간다(`recoverBody` `src/compiler.zig:1295`, 최대 100개). 단위가 함수 본문이므로 한 본문 안의 두 번째 오류는 보이지 않는다. 문장 단위 복구(Roslyn · rust-analyzer처럼 오류 노드를 품고 계속 검사)는 없다.
 
-`rg` 로 `newExpr(.이름,` 와 `pushStmt(.이름,` 호출처를 모두 찾아 "sema 쪽에서 만드는 곳이 없는 코드"를 가려냈다. 아래 표에서 "(미사용)"이 그것이다. 호출 코드 값을 변수로 넘기는 곳이 있으면 이 정적 검색은 놓칠 수 있다(`sema_bin_expr2` 의 `ir_code` 변수는 모든 분기가 먼저 반환해 영향 없음을 읽어서 확인했다).
+## 5. 소스 읽기 지도
 
-| 부류 | StmtCode |
-|---|---|
-| 블록 구조 | `mainBlock`, `funcBlock`, `block`, `pop_locals`, `nop_label` |
-| 지역과 수명 | `declare_local`, `discard`, `release` |
-| 제어 흐름 | `if_block`, `loop_block`, `forRangeStmt`, `switch_stmt`, `break_`, `continue_`, `trap` (`tryStmt` IR 은 2026-11-09 삭제, `try` 블록은 `block` · `break_` 로 낮춘다) |
-| 반환과 코루틴 | `ret`, `set_ret`, `ret_gen`, `yield`, `await_`, `ret_expr`(미사용) |
-| 쓰기 | `set_local`, `set_field`, `set_global`, `set_deref`, `setCaptured`, `set`(미사용) |
-| 디버그 | `breakpoint`, `dumpBytecode`(미사용), `verbose`(미사용) |
+권장 순서와 위치(모두 `c2e4dbd0`).
 
-| 부류 | ExprCode |
-|---|---|
-| 상수 | `const8`, `const16`, `const32`, `const64`, `truev`, `falsev`, `voidv`, `undef`, `string`, `init_zero` |
-| 변수와 메모리 | `local`, `global`, `captured`, `field`, `case`, `deref`, `address_of`, `lift` |
-| 정수 산술 | `add`, `sub`, `imul`, `mul`, `idiv`, `div`, `imod`, `mod`, `neg`, `not`, `and_op`, `or_op`, `xor`, `lsl`, `lsr`, `asr` |
-| 실수 산술 | `fadd`, `fsub`, `fmul`, `fdiv`, `fmod`, `fneg`, `fabs` |
-| 비교와 논리 | `cmp`, `is_zero`, `binary_op`(`==` 등), `unary_op`(`lnot`) |
-| 변환 | `bitcast`, `cast`, `i2f`, `f2i`, `zext`, `sext`, `trunc` |
-| 값 생성 | `init`(struct, Option, Result, choice, vector 공통), `init_case`, `trait`, `func`, `func_ptr`, `lambda`, `vector`(미사용), `partial_vector`(미사용), `closure`(미사용) |
-| 호출 | `call`, `call_ptr`, `call_union`, `call_trait` |
-| 수명 | `retain` |
-| Option, choice | `unwrap_addr`, `unwrap_nz`, `case_cond`, `switch_case` |
-| 코루틴 | `gen_next`, `gen_end` |
-| 기타 | `mainEnd`(미사용) |
-
-0.3 과 비교하면 노드의 성격이 바뀌었다. 0.3 의 `ExprCode` 는 49개였고 `fieldDynamic`, `coinitCall`, `coyield`, `coresume`, `list`, `map`, `stringTemplate` 같이 동적 타이핑과 컬렉션 리터럴을 직접 표현하는 이름이 있었다(`git show 0.3:src/ir.zig`). 지금은 `field`, `address_of`, `deref`, `add`, `imul` 처럼 정적 타입이 확정된 저수준 연산만 남았고, 리스트/맵/문자열 보간 같은 고수준 구성은 `init` 과 `call` 로 풀려 있다. IR 이 "타입이 이미 결정된 낮은 수준"으로 이동한 것이다.
-
-#### 수명과 소비자
-
-`ir.zig:11` 은 "IR 은 sema 중에 만들어지고 코드젠이 소비한 뒤 버려진다"고 하는데, 실제 수명은 이렇다.
-
-- IR arena 는 `Chunk.init` 에서 만들어진다(`chunk.zig:266`). 해제는 `Chunk.deinit`(`:313`)이고, 이는 `Compiler.deinit`(`compiler.zig:187`) 곧 VM 정리 때다. `bcgen.genAll` 직후에 해제하지 않는다. 즉 "버려진다"는 의미상의 서술이고 메모리는 컴파일러가 살아 있는 동안 유지된다.
-- 루트는 청크마다 `ir.func_blocks`(`mainBlock`/`funcBlock` 스텁의 목록)이고, bc_gen 이 `genChunkInner`(`bc_gen.zig:438-446`)에서 이 목록을 순회한다. main 블록은 `Compiler.program_ir` 에도 저장된다(`compiler.zig:96`, `:435`).
-- 스텁을 먼저 만들고 나중에 덮어쓰는 패턴이 곳곳에 있다. `funcBlock`(`pushFuncProc`, `sema.zig:4548`에서 `undefined` 로 생성 → `popFuncBlock`, `:9173`에서 `bodyHead`/`params` 채움), `declare_local.init`(2.4절 가), `mainBlock`. 주석의 "backpatching" 이 이것이다.
-- 소비자는 여럿이다. `bc_gen.zig`(`genStmt` `:379`, `genExpr` `:480`이 `code` 별 1:1 switch), `cgen.zig`(C 백엔드, 3,187줄), `jit/gen.zig`, 그리고 꺼져 있는 `dce.zig`. 다만 C 백엔드는 현재 쓸 수 없다. `cyber -cc x.cy` 를 실행하면 sema 단계에서 core.cy 의 `#[bind]` 함수에 본문이 없다는 이유로 "Expected function implementation." 에러가 난다(`sema.zig:2870`, 5.7). IR 이 여러 백엔드를 위한 중립 표현이라는 의도는 코드 구조(백엔드가 모두 같은 IR 을 읽는다)에서 확인되지만, 바이트코드 VM 외에는 실행해 보지 못했다. 2026-11-23 C 백엔드를 지워 지금은 `bc_gen` 하나다(`project_direction.md`).
-
-#### "코드젠은 번역만 한다"를 코드로 확인하기
-
-설계 의도는 소유권, ARC, 소멸자가 IR 에 이미 박혀 있어 bc_gen 이 단순 번역을 하는 것이다. 근거는 다음과 같다.
-
-- 소멸자 호출과 해제는 sema 가 `release`, `retain`, `call(@destruct)`, `pop_locals` 문장으로 직접 넣었다(2.6절). bc_gen 의 `gen_release`(`bc_gen.zig:581-584`)는 레지스터를 찾아 `pushRelease` 를 부르는 두 줄이다.
-- 정수 산술은 `add`/`imul` 같은 전용 노드라 bc_gen 은 타입별 연산자 해석을 하지 않는다.
-- 호출은 이미 어떤 함수인지 확정된 `*Func` 를 들고 있다.
-
-반면 bc_gen 에 남은 일도 있다. IR 지역 번호를 레지스터에 매핑하는 일(`bc_local_map`, `gen_pop_locals` `:2821`), 명령어 선택, fork 가 추가한 작은 leaf 함수 인라이닝(`gen_inline_call`, `check_inline_expr`)이다. 04 챕터가 다룬다. "번역만"은 "의미 결정을 하지 않는다"는 뜻이지 "일이 없다"는 뜻이 아니다.
-
-## 3. 핵심 개념 정리
-
-| 개념 | 한 줄 정의 | TS/Node 와의 대응 (일반 지식) |
+| 순서 | 위치 | 볼 것 |
 |---|---|---|
-| sema | AST 를 훑으며 이름 해석, 타입 검사, 소유권 연산 삽입, IR 생성을 한 번에 하는 패스 | TypeScript 의 binder + checker 에 해당. 다만 결과가 AST 주석이 아니라 새 트리 |
-| `Chunk` | 파일/모듈 단위의 컴파일 상태 묶음(IR arena, 변수 스택, 심볼 목록) | 하나의 `SourceFile` 과 그 Program 상태 |
-| `Proc` | 함수/람다/main 하나를 sema 하는 동안의 컨텍스트 | 함수 스코프(Scope) |
-| `Block` | 렉시컬 블록 하나. 지역 변수 범위, 도달 가능성(`endReachable`) | 블록 스코프 |
-| `Local` / `varStack` | 살아 있는 지역 변수 스택. `.dead` 는 이동됐거나 초기화 전 | 없음(TS 는 GC) |
-| `ExprResult` | 식 하나의 결과: 타입 + IR + 소유/주소 가능 여부 | 타입이 붙은 식 노드 |
-| `Cstr` | 식에 내려보내는 기대 타입과 정책 | contextual typing |
-| IR | sema 가 만든 저수준 트리. 소유권, 소멸자, 변환이 이미 반영됨 | 해당 없음(TS 컴파일러는 AST 를 그대로 emit) |
-| 스텁과 backpatch | IR 노드를 먼저 만들어 두고 나중에 채우는 패턴 | 해당 없음 |
-| `semaOwn` / `semaManage` | 값을 소유 값으로 만들기(복사) / 소유 값을 숨은 지역에 묶기 | 해당 없음 |
-| cte | 컴파일러에 내장된 AST 인터프리터(컴파일 타임 평가) | C++ constexpr, Zig comptime 에 대응하는 기능 |
-| `ct_value` | 컴파일 타임에 값이 확정된 `ExprResult`. IR 이 아직 없음 | 해당 없음 |
-| `ct_inline` | cte 값을 IR 상수로 바꾸고 `#if`/`#for` 를 sema 와 엮는 접착제 | 해당 없음 |
-| `host_builtin` | Zig 로 쓴 "sema 중에 IR 을 직접 만드는" 함수 | 컴파일러 intrinsic |
+| 1 | `src/compiler.zig:902-1135` | `compileInner`의 sema 구간. 4.1의 흐름과 맞춰 본다 |
+| 2 | `src/sema.zig:129-460` | `Local`, `Block`, `Proc`(lambda 추론 플래그 `infer_ret_*` 포함) |
+| 3 | `src/sema.zig:476-710` | `ExprResult`, `Cstr`, `StackMark` |
+| 4 | `src/sema.zig:817` | `sema_program`: main 블록 |
+| 5 | `src/sema_stmt.zig:24`, `:234`, `:338` | `semaStmts`, `semaStmt`, `semaStmt2` |
+| 6 | `src/sema_expr.zig:745-887` | 기대 타입 헬퍼, `checkExprCstr`, `semaExprNoCheck` 입구 |
+| 7 | `src/sema_lit.zig:321`, `:723` | `semaFitTarget`(암시적 변환 표), `semaInferSignedLit` |
+| 8 | `src/sema_call.zig:1103` | `semaCallExpr` |
+| 9 | `src/sema_func.zig:949-1305` | `matchFuncSym2`, `matchFuncSym`, 모호성 검사, `tryRtOverload` |
+| 10 | `src/sema_func.zig:215`, `:1782-1885`, `:2604` | 템플릿 매칭, lambda 인자, `inferCtArgs` |
+| 11 | `src/sema_expr.zig:3685-3948` | lambda 결과 타입 추론 셋, `inferLambdaSig`, `semaLambdaMulti` |
+| 12 | `src/sema_stmt.zig:1650-1700` | `noteInferRetExit`, `noteInferRetValue` |
+| 13 | `src/sema_expr.zig:3058-3210`, `:3389-3520` | `semaBinExpr`, 연산자 메서드 · 모듈 수준 함수 |
+| 14 | `src/sema_move.zig:50-220` | `seqPush` · `seqFlush` |
+| 15 | `src/cte.zig:30-90`, `:588-680`, `:908` | `evalFunc`, `evalStmt`, `evalCall` |
+| 16 | `src/sema_resolve.zig:510-590` | 해석 깊이 20, cte 호출 한도 |
+| 17 | `src/ct_inline.zig:18`, `:332-400` | `value`, `#if` |
+| 18 | `src/global_init.zig:36-200` | 초기화 순서와 검사 |
+| 19 | `src/compiler.zig:1324-1470`, `:2579-2650` | `semaChunkFuncs`, `needsBody`, `semaReachedFuncs`, `resolveImplFuncs` |
+| 20 | `src/ir.zig:8-210`, `:810-950` | 노드 정의와 `Buffer`(`reach` 포함) |
 
-## 4. 소스 읽기 지도
+## 6. 실험
 
-### 4.1 권장 순서 (약 2시간)
+예제 35개(`.cy`)를 macOS와 Linux 바이너리로 모두 돌렸다. 출력은 macOS 것이고, Linux 출력은 6.9절의 덤프 함수 수 하나를 빼고 바이트 단위로 같았다(경로 표기 제외). trace 로그(`-v`)와 시간 측정은 macOS만이다.
 
-1. `src/sema.zig:4555` `sema_program` → `:4638` `pushProc` → `:4862` `pushBlock` → `:4810` `popBlock2`. 컨텍스트가 어떻게 쌓이고 닫히는지 보고 2.2절 그림과 맞춰 본다.
-2. `src/sema.zig:368` `semaStmt` 를 위에서 아래로 훑는다(400줄). 모르는 분기는 건너뛴다.
-3. `src/sema.zig:3450` `localDecl` 과 `:4003` `semaLocal`. 변수 선언과 읽기.
-4. `src/sema.zig:6287-6332` `semaExprCstr`, `semaExpr`, 그다음 `:6334` `semaExprNoCheck` 의 상단 200줄(리터럴).
-5. `src/sema.zig:7488` `semaCallExpr` → `src/sema_func.zig:560-669` → `:817-983`. 호출 해석 전체.
-6. `src/sema.zig:8401` `semaBinExpr`, `:8179` `sema_bin_expr2`, `:8660` `semaCompare`.
-7. `src/sema.zig:1022-1100` if/unwrap, `:6924-7176` Option/Result 언랩.
-8. `src/sema.zig:4702` `semaDestructLocal`, `:5750-5834` `sema_copy`, `semaOwn`, `semaManage`.
-9. `src/cte.zig:480-557` `evalStmt`, `:771-824` `evalCall`, `src/ct_inline.zig:13-190` `value`.
-10. `src/ir.zig:1-26, 27-206`, 그다음 `src/bc_gen.zig:379-421` 의 `genStmt` 로 IR 소비 쪽을 본다.
+### 6.1 if + 호출 + Option 풀기가 IR이 되는 순서
 
-### 4.2 sema.zig 구간 지도 (10,594줄)
-
-| 줄 범위 | 내용 | 비고 |
-|---|---|---|
-| 1-300 | 데이터 구조: `Lifetime`, `Local`, `Block`, `Proc` | 먼저 읽기 |
-| 300-367 | `semaStmts`, `popLocals`, `semaExprStmt` | |
-| 368-776 | `semaStmt` 디스패치 (for, while, switch 진입, try, yield) | 핵심 |
-| 777-1020 | `break`/`continue`, `semaReturn*`, `implicitReturnMoveLocal` | |
-| 1021-1394 | `if`, `if` unwrap, `and`/`or` 단락 평가 | |
-| 1395-1816 | 대입: 인덱스, 필드, 전역, `semaAssignStmt` | |
-| 1817-2253 | 인덱스/슬라이스, Result/Option 언랩 헬퍼, 필드 접근 | |
-| 2254-2534 | 템플릿, `use` 별칭 선언 해석 | 02 챕터와 공유 |
-| 2535-2755 | `CtParam`, `ResolveContext` (cte 의 변수 저장소) | 2.7절 |
-| 2756-3115 | 함수 선언 해석(`ensure_resolved_func`, 호스트 바인딩), `semaMethodBody`, `semaFuncBody` | |
-| 3116-3317 | `const`/`global`/`var` 해석(`resolveConst`, `semaUserVarInit`) | |
-| 3318-3550 | 지역 선언: `declareParam`, `reserveLocalName`, `localDecl` | |
-| 3552-3770 | `ExprResult`, `Cstr` | 핵심 타입 |
-| 3771-4109 | `callSym`, `symbol`/`symbol2`, `semaLocal`, `semaIdent`, `semaStringTemplate` | |
-| 4110-4529 | 이름 해석(`getResolvedName`), 최상위 컴파일타임 문장, `resolveFuncSig`, 람다 시그니처 | 02 챕터와 공유 |
-| 4530-4667 | `Proc` push/pop, `sema_program` | 진입점 |
-| 4668-4956 | 소멸자(`semaDestructLocal`), `pushBlock`, `popBlock2`, 변수 push | 소유권 |
-| 4957-5169 | `lookupSelf`, `lookupIdent`, `lookupParentLocal` | 이름 조회, 캡처 |
-| 5170-5701 | `switch` 전체 | |
-| 5702-5923 | 주소/빌림/복사/소유/`Manage`/`Lift`, tuple/vector 초기화 | 소유권 |
-| 5924-6160 | struct 초기화, 호출 헬퍼(`semaCallFuncSymRec` 외) | |
-| 6161-6333 | `semaExprSkipSym`, `semaExpr` 계열 | 핵심 |
-| 6334-7465 | `semaExprNoCheck` 거대 switch | 핵심, 1,100줄 |
-| 7467-7626 | `semaCallExpr` | 핵심 |
-| 7627-7950 | 상수, 문자열, `none`/`is_none`, ref/borrow 식 | |
-| 7951-8513 | 단항/이항 연산 | |
-| 8514-8956 | 벡터, 초기화 리터럴 `semaInitLitTarget`, 비교, 람다, `ex_borrow`, init 시퀀스/레코드 | |
-| 8957-9047 | `nop`, `semaWrapSome`, choice/cunion 초기화 | |
-| 9048-9212 | `popLambdaProc`, `procPrologue`, `popFuncBlock` | 함수 끝처리 |
-| 9213-9678 | `FuncSig`, `Sema` 구조체(전역 모델) | 02 챕터 |
-| 9679-9825 | 문자열 이스케이프, `InitBuilder` | |
-| 9826-10013 | 타입 생성 헬퍼(`getPtrType`, `getOptionType` 등) | 02 챕터 |
-| 10014-10594 | 문자열 리터럴 코드포인트, `semaUnwrapOrStmt`, `semaFitTarget`, 리터럴 파싱 | |
-
-### 4.3 나머지 파일 지도
-
-| 파일 | 줄 | 내용 |
-|---|---|---|
-| `sema_func.zig` | 1-110 | `FuncResult`, `Argument`(standard, receiver, pre_resolved) |
-| | 114-297 | 템플릿 함수 매칭(`matchGenericFuncCt/Rt`, `genFunc`) |
-| | 335-418 | `matchFuncRt`, `matchFunc` (컴파일타임/런타임 분기) |
-| | 504-669 | `matchFuncSig`, `matchFuncSym2`, `matchFuncSym` (오버로드 루프) |
-| | 671-815 | 컴파일타임 매칭 `matchFuncCt`, 오버로드 |
-| | 817-983 | `ownOrManageArg`, `resolveRtArg` |
-| | 985-1272 | 템플릿 인자 매칭, `matchArg` |
-| | 1274-1302 | 불일치 에러 메시지 `reportCallFuncMismatch` |
-| | 1304-1429 | 템플릿 인자 추론 `inferCtArgs` |
-| `cte.zig` | 18-96 | `evalFunc`, `evalFuncBody`, `evalStmts`, `localDecl` |
-| | 98-388 | `switchStmt`, `forRangeStmt`(컴파일타임) |
-| | 389-557 | 대입(`eval_assign`), `evalStmt` |
-| | 559-630 | `eval`, `evalTarget`, `evalCheck` 진입점 |
-| | 632-880 | 호출(`evalCallExpr`, `evalCall`), `ExprCstr` |
-| | 883-1296 | 값 변환, 타입 평가, 구조체/벡터 초기화 |
-| | 1297-1947 | `evalExprNoCheck` 거대 switch |
-| | 1948-2460 | 이름, 단항, 이항 평가 |
-| | 2461-2803 | 문자열, 접근, `evalCZero`, 리터럴 |
-| `ct_inline.zig` | 13-188 | `value`(컴파일타임 값에서 IR 상수) |
-| | 190-346 | `evalTopStmts`, `evalStmts`, `evalStmt`, `ifStmt` |
-| `ir.zig` | 1-26 | 설계 주석 |
-| | 27-206 | `StmtCode`, `Stmt`, `ExprCode`, `Expr` |
-| | 208-690 | 노드 구조체들 |
-| | 693-800 | `StmtImpl`/`ExprImpl` (코드에서 구조체 매핑) |
-| | 803-911 | `Buffer` (arena, 문장 리스트 스택) |
-| | 913-1139 | 방문자 `visitStmts` (낡음, 7절) |
-
-## 5. 실습
-
-아래 출력은 모두 이 저장소 HEAD 에서 실제로 실행한 결과다. 실험 파일은 작업 폴더에 `t2.cy` 처럼 만든다. 릴리스 CLI 는 `zig-out/bin/cyber`, 트레이스 CLI 는 `-Dtrace=true`(`build.zig:50`)로 따로 빌드한 바이너리다. 트레이스 빌드는 `-v` 로 컴파일 단계 로그를 낸다.
-
-### 5.1 트레이스 로그 읽는 법
-
-`-v` 출력은 크므로 반드시 파일로 받아서 `rg` 로 본다. 단계 접두사별 분량(5.2 의 `t2.cy`, 총 72,964줄)은 다음과 같았다.
-
-```
-$ cyber -v t2.cy > t2.trace 2>&1
-$ cut -d' ' -f1 t2.trace | sort | uniq -c | sort -rn | head -5
-35358 bc_gen:
- 7271 cte:
- 6632 sema:
- 6297 chunk:
- 6271 ir:
-```
-
-sema 와 IR 로그는 두 종류다. `sema: stmt.X` / `sema: expr.X` 는 `semaStmt`/`semaExprNoCheck` 진입 시(`sema.zig:376`, `:6337`), `ir: ir expr: .code Type` / `ir: ir stmt: .code` 는 노드가 만들어지는 순간(`ir.zig:861`, `:874`)에 찍힌다. 따라서 IR 로그는 후위 순회(자식이 먼저) 순서다. 단계 경계는 `compiler: emit program.`(main sema 시작), `sema: pop main block`(main 끝), `compiler: Perform sema.`(각 함수), `compiler: sema func: 이름`, `compiler: Perform codegen.` 이다. `nop_label` 문장은 `semaTraceNopFmt` 가 Trace 빌드에서만 만드는 것이라 릴리스 IR 에는 없다.
-
-### 5.2 if + 함수 호출 + Option 언랩이 IR 이 되는 과정
-
-```
+```cy
+-- find.cy
 fn find(x int) -> ?int:
     if x > 2:
         return x * 2
@@ -781,310 +428,825 @@ if r |v|:
     print(v)
 ```
 
-main 블록(`emit program.` ~ `pop main block`)의 `sema:`/`ir:` 로그에서 `nop_label`, 식 종료 줄, 주소 접미사를 걸러낸 결과다.
+출력은 `10`(두 플랫폼 같음). trace CLI의 `-v` 로그는 32,464줄이고 접두어별로 `bc_gen:` 11,530, `cte:` 7,082, `sema:` 2,826, `ir:` 2,446줄이었다. 0.4.2 문서의 같은 측정(72,964줄, `sema:` 6,632)과 비교하면 lazy bodies가 core 본문 대부분의 sema를 없앤 것이 보이고, 타입 선언을 푸는 cte 몫은 거의 그대로다. main 블록 구간(`emit program.` ~ `Perform sema.`)에서 주소 접미사와 `nop_label`을 지운 IR 생성 순서는 다음과 같다. 로그는 노드가 만들어지는 순간 찍히므로 후위 순회(자식 먼저)다.
 
 ```
+ir: ir stmt: .mainBlock
+ir: ir expr: .call void                 <- @program_init 호출
+ir: ir stmt: .discard
 sema: stmt.var_decl: "r := find(5)"
-ir: stmt: .declare_local              <- init 은 비어 있음(스텁). 아래 call 이 나중에 init 이 된다
-ir: expr: .const64 Int                <- 인자 5 (기대 타입 int)
-ir: expr: .call Option                <- find(5)
+sema: reserve ir local: r 0
+ir: ir stmt: .declare_local             <- init 없이 먼저(스텁)
+ir: ir expr: .const64 Int               <- 5: 매개변수 타입 int가 기대 타입
+ir: ir expr: .call Option
 sema: stmt.if_unwrap_stmt: "if r |v|:
-ir: expr: .local Option               <- r
-ir: stmt: .declare_local              <- _opt (숨은 지역, 초기값 = local r)
-ir: expr: .local Option               <- semaLocal(_opt)
-ir: expr: .field Int                  <- _opt 의 태그 (idx 0)
-ir: expr: .is_zero bool               <- 태그 == 0 (none?)
-ir: expr: .unary_op bool              <- lnot
-ir: expr: .field Int                  <- _opt 의 payload (idx 1)
-ir: stmt: .declare_local              <- v = payload
-sema: stmt.exprStmt: "print(v)"
-ir: expr: .local Int
-ir: expr: .call void                  <- print[int](v)
-ir: stmt: .discard
-ir: stmt: .if_block                   <- cond = lnot(is_zero(...)), body = [declare v, discard]
-ir: stmt: .block                      <- semaIfUnwrapStmt 의 바깥 블록
-ir: expr: .call void                  <- @program_deinit 호출
-sema: pop main block
+ir: ir expr: .local Option
+sema: push declare _opt 1 ?int
+ir: ir stmt: .declare_local             <- 숨은 지역 _opt
+ir: ir expr: .local Option
+ir: ir expr: .field Int                 <- 태그(idx 0)
+ir: ir expr: .is_zero bool
+ir: ir expr: .unary_op bool             <- lnot
+ir: ir expr: .field Int                 <- payload(idx 1)
+sema: push declare v 2 int
+ir: ir stmt: .declare_local
+ir: ir expr: .local Int
+ir: ir expr: .call void                 <- print[int](v)
+ir: ir stmt: .discard
+ir: ir stmt: .if_block
+ir: ir stmt: .block
+ir: ir expr: .call void                 <- @program_deinit
+ir: ir stmt: .discard
+compiler: Perform sema.
+compiler: sema func: find
+ir: ir stmt: .funcBlock
+ir: ir expr: .local Int / .const64 Int / .cmp bool          <- x > 2
+ir: ir expr: .local Int / .const64 Int / .imul Int          <- x * 2
+ir: ir expr: .const64 Int / .init Option                    <- 태그 1 + payload
+ir: ir stmt: .set_ret / .ret / .if_block / .block
+ir: ir expr: .init Option / .const64 Int / .voidv void      <- return none
+ir: ir stmt: .set_ret / .ret / .trap                        <- trap은 trace 빌드만
 ```
 
-`find` 함수 본문(`sema func: find` 구간)은 다음과 같다.
+`find`는 사용자 소스라 `Perform sema.`의 첫 본문이고, 뒤이어 `print`, `prints`, `to_print_string`(템플릿 인스턴스)과 `@init` · `@copy` · `@deinit` 같은 `@` 함수들이 온다. 이름 없는 core 함수는 이 목록에 나오지 않는다.
 
-```
-ir: stmt: .funcBlock                  <- pushFuncProc 가 만든 스텁
-sema: stmt.if_stmt: "if x > 2:
-ir: expr: .local Int / .const64 Int / .cmp bool            <- x > 2
-sema: stmt.returnExprStmt: "return x * 2"
-ir: expr: .local Int / .const64 Int / .imul Int            <- x * 2 (정수 전용 노드)
-ir: expr: .const64 Int / .init Option                      <- Some(...): 태그 1 + payload
-ir: stmt: .set_ret / .ret                                  <- 반환 슬롯에 쓰고 반환
-ir: stmt: .if_block / .block
-sema: stmt.returnExprStmt: "return none"
-ir: expr: .init Option / .const64 Int / .voidv void        <- none: 태그 0 + 빈 payload
-ir: stmt: .set_ret / .ret / .trap                          <- trap 은 Trace 빌드만
-```
-
-로그의 생성 순서와 코드(`semaIfUnwrapStmt`, `semaReturnExprStmt`)를 맞춰 재구성한 IR 트리는 다음과 같다.
-
-```
-mainBlock
-  discard call @program_init
-  declare_local r(0) init=call(find, const64 5)
-  block
-    declare_local _opt(1) init=local r(0)
-    if_block cond=unary_op(lnot, is_zero(field(local _opt, idx0)))
-      declare_local v(2) init=field(local _opt, idx1)
-      discard call(print[int], local v)
-  discard call @program_deinit
-
-funcBlock find(x)
-  block
-    if_block cond=cmp(gt, local x, const64 2)
-      set_ret init(Option, const64 1, imul(local x, const64 2))
-      ret
-  set_ret init(Option, const64 0, voidv)
-  ret
-```
-
-`cyber compile t2.cy` 의 `find` 함수 바이트코드는 이 IR 과 구조가 거의 1:1 이다.
+`cyber compile find.cy`의 `find` 바이트코드(두 플랫폼 같음, 덤프 전체의 차이는 소스 경로 한 줄):
 
 ```
 --0 `fn find`
-0:181 .chk_stk: ret=2, frame=12
-0:184 .const_16s: %8 = 2
-0:187 .gt: %7 = %6 > %8                 <- cmp(gt)
-0:191 .jump_f: if (!%7) jmp @217        <- if_block
-0:194 .addr: %8 = &%0                   <- init(Option) 의 저장 위치 (반환 슬롯)
-0:197 .const_16s: %9 = 1
-0:200 .const_16s: %11 = 2
-0:203 .imul: %10 = %6 * %11             <- imul
-0:207 .store_64: [%8 + 0] = %9          <- 태그 1
-0:211 .store_64: [%8 + 8] = %10         <- payload
-0:215 .ret_n: ret %0..%2                <- set_ret + ret
-0:217 .addr: %7 = &%0
-0:220 .const_16s: %8 = 0
-0:223 .store_64: [%7 + 0] = %8          <- none: 태그 0
-0:227 .ret_n: ret %0..%2
+0:203 .chk_stk: ret=2, frame=11
+0:206 .const_16s: %8 = 2
+0:209 .gt: %7 = %6 > %8                 <- cmp(gt)
+0:213 .jump_f: if (!%7) jmp @235        <- if_block
+0:216 .const_16s: %8 = 1                <- Some 태그
+0:219 .const_16s: %10 = 2
+0:222 .mul_ovf: %9 = %6 * %10 i64       <- imul: 0.5.0부터 넘침 검사 명령
+0:227 .mov: %0 = %8
+0:230 .mov: %1 = %9
+0:233 .ret_n: ret %0..%2                <- set_ret + ret
+0:235 .addr: %7 = &%0
+0:238 .const_16s: %8 = 0                <- none: 태그 0
+0:241 .store_64: [%7 + 0] = %8
+0:245 .ret_n: ret %0..%2
 ```
 
-같은 덤프의 main 에는 `find` 호출 자체가 없다. fork 의 leaf 함수 인라이닝이 `find(5)` 를 펼쳤기 때문이다(`docs/decisions/project_bc_inline.md`, 04 챕터).
+IR의 `imul`이 `mul_ovf`가 된 것은 bc_gen의 선택이고(05장), `find(5)` 호출은 main에 `call`로 남아 있다(이 빌드에서 인라이닝되지 않았다. 04장).
 
-### 5.3 다른 구성이 만드는 IR 순서 (같은 방법으로 관찰)
+### 6.2 overload resolution
 
-| 소스 | 관찰한 IR 생성 순서 (요지) |
-|---|---|
-| `c := a + b` (``fn (&P) `+`(o P) -> P`` 정의) | `local P`, `address_of Borrow`, `local P`, `call P`. `add` 노드 없음 |
-| `for list \|it\|: sum += it` | `_iterable`, `iterator`, `_counter`, `_opt` 선언 4개 → `field`, `is_zero`, `unary_op`, `field` → `declare it` → `add`, `set_local`, `block`, `continue_`, `if_block`, `loop_block`, `block` |
-| `v := may_fail(x)!` | `call Result`, `_temp`, `address_of`, `_res_addr`, `field`, `is_zero`, `field error`, `case error`, `init Result`, `init_case`, `set_ret`, `ret`, `if_block`, `field Int`, `case Int`, `set_local`, `pop_locals` |
-| `switch s: case .line \|l\|:` (choice) | `address_of`, `control` 선언, `deref`, `field`(태그), `_choice_tag`, `_cond` 선언, `binary_op`, `case_cond`, `field Float`, `declare l`, 본문, `switch_case`, 다음 case, `switch_stmt`, `pop_locals` |
-| `a := ^123` 함수에서 `return a.*` | `declare_local`(`lift Ref`), `deref`, `set_ret`, `release`, `ret` |
-| `foo := fn() => a.*` | `funcBlock`(lambda), `captured Ref`, `deref`, `set_ret`, `ret`, `lambda Func`, 호출 때 `local Func`, `call_union`. 끝에 `release` 두 번 |
-| `#for 0..3 \|i\|: print(#{i * 10})` | `exprStmt` 가 세 번, 각 `const64 Int` + `call void` + `discard` |
-| `opt ?else 123` | `declare _temp`, `_opt`, `field/is_zero/unary_op/field`, `set_local`, `break_`, `if_block`, `const64`, `set_local`, `block` |
+```cy
+-- overload_exact.cy
+fn show(x float) -> str:
+    return 'float'
+fn show(x int) -> str:
+    return 'int'
 
-### 5.4 컴파일 에러에서 sema 함수까지 거슬러 올라가기
+fn only(x float) -> str:
+    return 'float only'
 
-두 가지 도구를 쓴다. (1) 메시지 문구를 `rg -n` 으로 소스에서 찾는다. (2) 트레이스 빌드의 마지막 `sema:` 로그 줄이 "에러 직전에 어느 문장/식을 처리 중이었는지"를 알려 준다.
-
-| 소스 | 출력된 메시지 | `rg -n` 로 찾은 곳 | 호출 경로 |
-|---|---|---|---|
-| `fn foo(a bool): pass` / `foo(123)` | Expected argument `bool`, found `int`, when calling `fn foo(bool) -> void`. | `sema_func.zig:1301` | `matchFuncSym2` → `matchFuncSym` → `matchFunc` → `matchFuncRt` → `matchFuncSig`(불일치) → `reportCallFuncMismatch` |
-| `x := 1` / `x + 2` | Expected assignment to a variable or placeholder for `int`. | `sema.zig:357` | `semaStmt` → `semaExprStmt` (값 있는 식을 버림) |
-| `fn bar() -> int:` 본문이 `x := 1` 뿐 | Missing return statement. | `sema.zig:9141` | `semaFuncBody2` → `procPrologue` (끝에 닿는데 void 아님) |
-| `try:` / `else err:` | Unsupported statement: tryStmt (2026-11-09 이후 `try:` / `else \|err\|:` 가 동작하고, 이 구문은 `Expected colon.`) | `sema.zig:677` | `semaStmt` 의 `.tryStmt` 분기 → 지금은 `sema_try_stmt` |
-| `n := 1` / `fn() -> int: return n` | Can only capture variables declared with the reference types `^T` or `&T`. | `sema.zig:5066` | `semaIdent` → `lookupIdent` (부모 지역을 찾았는데 값 타입) |
-| `case k:` (k 는 런타임 지역) | Could not find the symbol `k`. | `cte.zig:1950` | `semaSwitchBody` → `semaCaseCond` → `cte.evalTarget` → `eval_ident` |
-| `1!` (`try_error.cy`) | Expected type instance of `Result`, found `int`. | `sema.zig:10592` 또는 `cte.zig:585` | 트레이스 마지막 줄이 `sema: expr.unwrap_res: "1!"` 와 `expr.decLit` → `sema_expr_cstr_template` |
-
-마지막 행은 같은 문구가 두 곳에 있어서 `rg` 만으로는 단정할 수 없다. 트레이스를 보면 에러 직전 로그가 `sema: expr.unwrap_res: "1!"`, `sema: expr.decLit: end Int` 로 끝나고 `cte:` 줄이 뒤따르지 않아, `unwrap_res` 분기(`sema.zig:6963`)가 부른 `sema_expr_cstr_template`(`:10587`)로 좁혀진다. 세 번째 행의 트레이스 끝에는 `fn bar` 안의 `sema: stmt.var_decl: "x := 1"` 와 `expr.decLit` 가 있고 그 뒤에 바로 에러가 찍혔다. 함수 본문을 다 훑은 뒤 `procPrologue` 에서 나온 에러라는 뜻이다.
-
-모든 에러는 `CompileError` 하나로 위로 올라오므로 호출 스택은 에러 리포트에 남지 않는다. 대신 `resolve_stack` 의 `caller` 가 리포트 뒤에 줄을 덧붙인다(`chunk.zig:616`). `const s = sum_to(10)` 안에서 난 에러가 `sum_to` 안의 위치(`4:5`)와 호출한 위치(`9:11`) 두 줄을 함께 보여 준 것이 그 예다(5.6).
-
-### 5.5 `--cytest` 주석은 기대 결과를 어떻게 적는가
-
-테스트 `.cy` 파일은 마지막에 `--cytest: pass | error | panic` 줄을 둔다(`src/behavior_test.zig:621-629`). `error` 이면 그 아래 `--` 로 시작하는 줄들이 기대 리포트이고(주석 기호 `--` 를 지워서 비교, `:629-650`), `@MainPath()` 는 테스트 파일 경로로 치환된다(`src/test/setup.zig:477`).
-
-```
-fn foo(a bool):
-    pass
-foo(123)
-
---cytest: error
---CompileError: Expected argument `bool`, found `int`, when calling `fn foo(bool) -> void`.
---
---@MainPath():3:5:
---foo(123)
---    ^~~
+n := 1
+print(show(n))       -- 1단계: int가 정확히 맞는다
+print(show(1))       -- 정수 리터럴은 1단계에서 int · raw 매개변수에만 맞는다
+print(show(1.5))
+print(only(n))       -- 1단계 후보가 없으면 2단계: 암시적 변환 int -> float
 ```
 
-`src/test/functions/call_incompat_param_error.cy` 를 CLI 로 직접 실행하면 같은 메시지가 `줄:열`(`3:5`)과 함께 출력된다. 각 테스트는 `behavior_test.zig` 안에서 `run.case("functions/call_incompat_param_error.cy")` 로 등록되어야 `zig build test` 가 돌린다. 등록은 278줄이고 10줄은 주석 처리되어 있다. `src/test` 안의 `cytest:` 마커는 288개(`error` 116, `panic` 23, `pass` 149)다. 주석 처리된 예가 `control_flow/unreachable_error.cy` 다. 파일 첫 줄이 "Skip test. For now, statements are still allowed after unreachable for convenience." 이고 `behavior_test.zig:410` 에서 등록이 빠져 있다. `sema.zig:381-383` 에서 "Unreachable statement." 검사가 주석 처리된 것과 짝이다.
+```
+int
+int
+float
+float only
+```
 
-### 5.6 컴파일타임 평가 실험
+`float`를 먼저 선언했는데도 `show(n)` · `show(1)`이 `int`로 간다. F-21(`cf4aa84a`) 전에는 둘 다 `float`였다.
+
+```cy
+-- overload_ambiguous.cy
+fn tag(x ?str) -> str:
+    return 'str'
+fn tag(x ?int) -> str:
+    return 'option int'
+fn tag(x int) -> str:
+    return 'int'
+
+print(tag(3))            -- int는 ?int보다 구체적이다
+print(tag(?int(none)))
+print(tag(none))         -- ?str와 ?int 둘 다 맞고 어느 쪽도 더 구체적이지 않다
+```
 
 ```
-$ cyber x.cy          # fib 재귀 + const fib20 = fib(20); print(fib20); print(fib(20)); print(#{fib(10)})
+CompileError: The call is ambiguous: both `fn tag(?str) -> str` and `fn tag(?int) -> str` match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))`.
+
+overload_ambiguous.cy:10:7:
+print(tag(none))         -- ?str와 ?int 둘 다 맞고 어느 쪽도 더 구체적이지 않다
+      ^~~~~~~~~
+```
+
+모호성 검사가 건너뛰는 인자(호출식)에서는 선언 순서가 의미를 정한다. 두 파일은 선언 순서만 다르다.
+
+```cy
+-- overload_hole.cy (overload_hole2.cy는 두 h의 선언 순서만 바꿈)
+fn get() -> int:
+    return 3
+
+fn h(x ?int) -> str:
+    return 'option'
+fn h(x !int) -> str:
+    return 'result'
+
+print(h(get()))     -- 인자가 호출식이면 모호성 검사를 건너뛴다: 먼저 선언한 ?int로 간다
+```
+
+```
+overload_hole.cy  -> option
+overload_hole2.cy -> result
+```
+
+같은 두 후보에 이름 인자(`n := get(); h(n)`)를 넘기면 'The call is ambiguous: both `fn h(?int) -> str` and `fn h(!int) -> str` match, ...'로 거부된다(실행 확인). 결정 문서가 적은 "남는 구멍"의 재현이다.
+
+lambda 인자로 후보가 갈리는 경우:
+
+```cy
+-- overload_lambda.cy
+fn conv(x int, f fn(int) -> str) -> str:
+    return f(x)
+
+fn conv(x %T, f fn(T) -> %U) -> U:
+    return f(x)
+
+print(conv(1, |x| 'v%{x}'))    -- 첫 후보: 결과가 str
+print(conv(1, |x| x + 1))      -- 본문이 int라 첫 후보가 맞지 않고 템플릿 후보로
+r := conv(2, |x|):             -- 0.5.10: 블록 lambda도 템플릿 후보에 맞는다
+    if x > 1:
+        return x * 10
+    return 0
+print(r)
+```
+
+```
+v1
+2
+20
+```
+
+### 6.3 lambda 결과 타입 추론 (0.5.10)
+
+```cy
+-- lambda_infer.cy
+fn map(items []%T, f fn(T) -> %U) -> []U:
+    out := []U{}
+    for items |it|:
+        out += f(it)
+    return out
+
+-- 첫 return 값의 타입이 U
+names := map([]int{1, 2, 3}, |x|):
+    if x == 2:
+        return 'two'
+    return 'n%{x}'
+print(names)
+
+-- return none이 섞이면 ?U
+halves := map([]int{1, 2, 4}, |x|):
+    if x % 2 == 1:
+        return none
+    return x / 2
+print(halves)
+
+-- return error.X가 있으면 !U
+checked := map([]int{1, -1}, |x|):
+    if x < 0:
+        return error.Negative
+    return x
+print(checked)
+print(type.name(type.of(checked)))
+```
+
+```
+{'n1', 'two', 'n3'}
+{none, 1, 2}
+{1, error.Negative}
+[]!int
+```
+
+인자 순서가 정보의 흐름이다. lambda가 앞에 오면 매개변수 타입을 얻지 못한다.
+
+```cy
+-- lambda_order.cy
+fn rmap(f fn(%T) -> %U, items []T) -> []U:
+    out := []U{}
+    for items |it|:
+        out += f(it)
+    return out
+
+print(rmap(|x| x + 1, []int{1, 2}))
+```
+
+```
+CompileError: Can not infer the template parameter `T` from the lambda for `f`. The type of the lambda parameter `x` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
+
+lambda_order.cy:8:12:
+print(rmap(|x| x + 1, []int{1, 2}))
+           ^~~~~~~~~
+```
+
+타입 없는 값만 돌려주는 블록(`lambda_untyped.cy`, `map`은 위와 같고 본문은 `return none`뿐):
+
+```
+CompileError: Can not infer the result type of the lambda: its `return` values (`none`, `{...}`, `.name`) need a target type. Declare the types of the lambda (`fn(x T) -> U:`).
+
+lambda_untyped.cy:8:24:
+xs := map([]int{1, 2}, |x|):
+                       ^~~
+```
+
+### 6.4 연산자 lookup과 수 피연산자
+
+```cy
+-- free_op.cy
+type Vec2:
+    x float
+    y float
+
+fn (&Vec2) `*`(s float) -> Vec2:
+    return {x=self.x * s, y=self.y * s}
+
+-- 모듈 수준 연산자 함수: 오른쪽 피연산자 타입의 모듈에서도 찾는다 (0.4.21)
+fn `*`(s float, v Vec2) -> Vec2:
+    return {x=v.x * s, y=v.y * s}
+
+v := Vec2{x=1, y=2}
+a := v * 2.0
+b := 2.0 * v
+c := 3 * v        -- 왼쪽 정수 리터럴은 매개변수 타입(float)을 따른다
+print('%{a.x} %{a.y} %{b.x} %{b.y} %{c.x}')
+
+-- 수 피연산자의 대칭 변환 (0.4.20)
+i := 7
+f := 2.5
+print(i * f)
+print(f * i)
+print(i < f)
+```
+
+```
+2.0 4.0 2.0 4.0 3.0
+17.5
+17.5
+false
+```
+
+orphan 규칙에 해당하는 선언 검사:
+
+```cy
+-- free_op_orphan.cy
+fn `+`(a int, b float) -> float:
+    return 0.0
+print(1)
+```
+
+```
+CompileError: The operator function `+` must take a type declared in this module, so that `a + b` can find it from the type of `a` or `b`.
+
+free_op_orphan.cy:2:1:
+fn `+`(a int, b float) -> float:
+^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+```
+
+### 6.5 평가 순서
+
+```cy
+-- eval_order.cy
+type Box:
+    n int
+
+fn (&Box) get() -> int:
+    print('get %{self.n}')
+    return self.n
+
+fn mk(n int) -> Box:
+    print('mk %{n}')
+    return {n=n}
+
+fn say(n int) -> int:
+    print('say %{n}')
+    return n
+
+x := say(1) + mk(2).get()
+print(x)
+y := mk(1).get() + mk(2).get()
+print(y)
+```
+
+```
+say 1
+mk 2
+get 2
+3
+mk 1
+get 1
+mk 2
+get 2
+3
+```
+
+`mk(2).get()`의 수신자 임시가 문장으로 끌어올려지지만, 그 전에 `seqFlush`가 `say(1)`을 `_seq`에 먼저 계산한다. F-98 전에는 첫 줄이 `mk 2, say 1, get 2`였다.
+
+### 6.6 블록 lambda 재검사와 그 비용
+
+```cy
+-- lambda_twice.cy
+fn apply(x %T, f fn(T) -> %U) -> U:
+    return f(x)
+
+r := apply(2, |x|):
+    if x > 1:
+        return x * 10
+    return 0
+print(r)
+```
+
+출력 `20`. trace 로그의 main 구간에서 lambda 본문이 두 번 검사된다(첫 번째는 시그니처 없이, 두 번째는 `fn(int) -> int`로).
+
+```
+sema: expr.lambda_cont_expr: "apply(2, |x|):
+ir: ir stmt: .funcBlock
+sema: push func: lambda
+sema: stmt.if_stmt: "if x > 1:
+sema: stmt.returnExprStmt: "return x * 10"
+sema: stmt.returnExprStmt: "return 0"
+ir: ir stmt: .funcBlock
+sema: push func: lambda
+sema: stmt.if_stmt: "if x > 1:
+sema: stmt.returnExprStmt: "return x * 10"
+sema: stmt.returnExprStmt: "return 0"
+ir: ir expr: .lambda funcptr_t
+```
+
+같은 `apply`를 블록 lambda 안에서 d단 중첩하는 파일을 만들어(`nest4.cy`는 아래, 출력 `5`) trace 로그의 `push func: lambda`를 세고 ReleaseSafe CLI의 wall time을 쟀다.
+
+```cy
+-- nest4.cy
+fn apply(x %T, f fn(T) -> %U) -> U:
+    return f(x)
+
+r := apply(1, |x0|):
+    y1 := apply(x0 + 1, |x1|):
+        y2 := apply(x1 + 1, |x2|):
+            y3 := apply(x2 + 1, |x3|):
+                return x3 + 1
+            return y3
+        return y2
+    return y1
+print(r)
+```
+
+| 깊이 d | lambda 본문 검사 횟수 | wall time(평균 ± σ, 5회) |
+|---|---|---|
+| 2 | 6 | |
+| 3 | 14 | |
+| 4 | 30 | |
+| 6 | 126 | |
+| 8 | 510 | |
+| 10 | 2,046 | 9.4 ms ± 0.2 |
+| 12 | | 17.5 ms ± 0.4 |
+| 14 | | 48.8 ms ± 0.8 |
+| 16 | | 176.2 ms ± 2.8 |
+
+검사 횟수는 정확히 2^(d+1) − 2다. 실무에서 블록 lambda를 열 단 넘게 겹칠 일은 드물지만, 비용이 소스 크기가 아니라 중첩 깊이에 지수라는 점은 에이전트가 생성하는 코드의 최악 경우로 기억할 만하다. overload 후보마다 lambda를 다시 분석하는 비용(후보 수 k에 대해 깊이마다 곱해짐)은 재지 않았다.
+
+### 6.7 컴파일 타임 평가
+
+```cy
+-- cte_basic.cy
+fn fib(n int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+fn acc() -> int:
+    t := 10
+    t += 5               -- F-20(02f39e67) 전에는 컴파일 타임에 t = 5로 평가됐다
+    total := 0
+    for 0..10 |i|:
+        total += i
+    return t + total
+
+const F20 = fib(20)      -- 같은 함수를 컴파일 타임에 AST 인터프리터(cte)로 실행
+print(F20)
+print(fib(20))           -- 런타임: 바이트코드
+print(#{fib(10)})        -- 식 하나를 즉석 평가해 IR 상수로
+const A = acc()
+print(A)
+print(acc())
+
+fn unrolled():
+    #for 0..3 |i|:
+        print(#{i * 10})
+    #if false:
+        this_function_does_not_exist()   -- 고르지 않은 갈래는 sema를 거치지 않는다
+unrolled()
+```
+
+```
 6765
 6765
 55
+60
+60
+0
+10
+20
 ```
 
-`while` 은 컴파일타임에 못 돈다. `sum_to` 가 `while i < n:` 루프를 쓰고 `const s = sum_to(10)` 로 호출하면 다음과 같이 두 위치가 함께 나온다.
+`while`은 cte의 문장 표에 없다. 오류는 본문 위치와 호출 위치를 함께 보여 준다(`resolve_stack`의 `caller`).
+
+```cy
+-- cte_while.cy
+fn sum_to(n int) -> int:
+    i := 0
+    s := 0
+    while i < n:
+        s += i
+        i += 1
+    return s
+
+print(sum_to(10))        -- 런타임은 된다
+const S = sum_to(10)     -- cte의 문장 표에 while이 없다
+print(S)
+```
 
 ```
 CompileError: Inline eval: Unsupported whileCondStmt.
 
-x.cy:4:5:
+cte_while.cy:4:5:
     while i < n:
     ^~~~~~~~~~~~
-x.cy:9:11:
-const s = sum_to(10)
+cte_while.cy:10:11:
+const S = sum_to(10)     -- cte의 문장 표에 while이 없다
+          ^~~~~~~~~~
+```
+
+컴파일 타임에서 지원하지 않는 식(두 파일, 런타임 호출은 같은 파일에서 먼저 하지만 컴파일 오류라 실행되지 않는다):
+
+```
+-- cte_unsupported.cy: fn label(n int) -> str: return 'n=%{n}' 를 const L = label(3)으로
+CompileError: Unsupported compile-time expression: `stringt`
+
+cte_unsupported.cy:2:12:
+    return 'n=%{n}'
+           ^~~~~~~
+cte_unsupported.cy:4:11:
+const L = label(3)
+          ^~~~~~~~
+
+-- cte_lambda.cy: 본문의 f := fn(x int) => x * 2 를 const T = twice(3)으로
+CompileError: Unsupported compile-time expression: `lambda_expr`
+
+cte_lambda.cy:2:20:
+    f := fn(x int) => x * 2
+                   ^~~~~~~~
+cte_lambda.cy:5:11:
+const T = twice(3)
+          ^~~~~~~~
+```
+
+깊이 한도(F-268, 0.5.9):
+
+```cy
+-- cte_fib25.cy
+fn fib(n int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+const F = fib(25)        -- F-268 전에는 'Maximum resolve depth reached.'
+print(F)
+```
+
+```
+75025
+```
+
+```cy
+-- cte_depth.cy (실제 파일은 첫 다섯 줄에 위의 fib 정의가 있다. 오류 위치의 줄 번호는 그 기준)
+fn down(n int) -> int:
+    if n == 0:
+        return 0
+    return down(n - 1) + 1
+
+const D = down(150)      -- 호출 100단계 한도
+print(D)
+```
+
+```
+CompileError: Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.
+
+cte_depth.cy:9:12:
+    return down(n - 1) + 1
+           ^~~~~~~~~~~
+cte_depth.cy:11:11:
+const D = down(150)      -- 호출 100단계 한도
           ^~~~~~~~~
 ```
 
-`for 0..n |i|` 로 바꾸면 컴파일은 되는데 값이 틀린다. 아래는 실제로 발견한 버그의 최소 재현이다(7절).
+비용(macOS, `hyperfine -N`):
 
-```
-fn f() -> int:
-    t := 10
-    t += 5
-    return t
-
-print(f())          # 런타임: 15
-const x = f()
-print(x)            # 컴파일타임 평가: 5
-print(#{f()})       # 컴파일타임 평가: 5
-```
-
-실행 결과는 `15`, `5`, `5` 였다. 같은 파일에서 `t = t + 5` 로 쓰면 `15` 가 나왔다. `for 0..10 |i|: total += i` 를 `const` 로 평가하면 45 대신 마지막 `i` 인 9 가 나왔다.
-
-### 5.7 그 밖에 직접 확인한 항목
-
-- 리터럴 추론: `a := 5`, `var b float = 5`, `var c i8 = 5`, `var d ?i32 = 7` 은 IR 이 각각 `const64 Int`, `const64 Float`, `const8 Int`, `const32 Int` + `const64 Int` + `init Option` 이었다. `var d i8 = 300` 은 "Parsing decimal literal overflows integer type." 에러다.
-- 캐스트: `n := 300` 일 때 `a := as[i8] n` 은 `Int[].@init` 호출이 되어 실행 중 "panic: Lossy conversion from `300` to `i8`" (`core.cy:433`)로 죽는다. `f := as[float] n` 은 호출 없이 `i2f` 노드다.
-- 함수 밖 최상위에서 `#if meta.system() == .macos:` 아래에 `print('macos')` 를 두면 "Only compile-time statements are allowed in this context." 에러다(`ct_inline.zig:274`). 같은 `#if` 를 함수 안에 두면 실행된다.
-- `none.?`: `?int`, `?str`, `?^Foo` 반환값에 `.?` 를 붙여 실행하면 세 경우 모두 `panic: Expected active choice tag `1`, found `0`.` 이다. `cyber compile` 덤프에서 `?int` 는 `unwrap_addr`, `?^Foo`(zero_union)는 `unwrap_nz` 명령이 나왔다.
-- 제너레이터: `generator fn count(n int) -> int:` (`i := 0; while i < n: yield i; i += 1`)에서 `g.next().?` 를 세 번 출력하면 `0`, `-9223372036854775806`, `-9223372036854775787` 이 나왔다. `.?` 의 문제가 아니라 제너레이터가 돌려주는 값 자체가 틀린 것으로 보인다(추정, 07 챕터).
-- `cyber -cc x.cy` 와 `-tcc`: `CompileError: Expected function implementation.` (core.cy 의 첫 `#[bind]` 에서, `sema.zig:2870`).
-- 컴파일타임 평가에서 지원하지 않는 식: `const x = f(1)` 의 `f` 안에 문자열 보간(`'a%{n}'`)을 쓰면 "Unsupported compile-time expression: `stringt`", 람다(`fn(a int) => a + n`)를 쓰면 `lambda_expr` 로 같은 에러가 난다.
-- `if false: this_function_does_not_exist()` 는 `Undeclared variable` 에러. `#if false:` 는 에러가 없다. 런타임 `if` 는 죽은 분기도 sema 하지만 `#if` 는 아니다.
-- `var d i8 = 300` → `Parsing decimal literal overflows integer type.`
-- `try: ... else err: ...` → `Unsupported statement: tryStmt`. 문서(`docs/docs.md:2667-2670`)의 `catch err:` 형태는 파서에서 "Expected catch block." 로 거부된다. 2026-11-09 F-32 로 `else |err|:` 캡처 구문이 구현됐고, `else` 가 없으면 "Expected else block.", 캡처가 식별자가 아니면 "Expected error variable." 이다.
-
-### 5.8 변형 과제
-
-1. 5.2 의 `t2.cy` 에서 `if r |v|:` 를 `x := r.?` 로 바꿔 트레이스를 다시 떠 보자. `unwrap_addr`/`address_of` 가 어디에 나오는가? `r` 의 타입을 `?^Foo` 로 바꾸면 `unwrap_nz` 로 바뀌는가?
-2. `find` 에 `else x < 0:` 분기를 더하고 `block` 안의 `break_` 개수를 세어 보자. 마지막 분기에 `break_` 가 없는 이유를 `semaIfBlock` 의 `is_last` 로 설명해 보자.
-3. `fn foo(a int)` 와 `fn foo(a float)` 를 둘 다 선언하고 `foo(1)`, `foo(1.5)`, `n := 1; foo(n)` 을 호출하자. 선언 순서를 바꾸면 결과가 달라지는가? (직접 실행한 결과: `int` 를 먼저 선언하면 `int`, `float`. `float` 를 먼저 선언하면 `foo(1)` 도 `foo(n)` 도 `float` 가 나왔다. `semaFitTarget` 의 `int` → `float` 암시적 변환과 `matchFuncSym` 의 순서 규칙으로 설명해 보자.)
-4. 5.6 의 재현 코드가 틀린 원인(`cte.zig:423`)을 읽고, `eval_assign_right` 를 쓰도록 고치는 패치를 `src/` 가 아닌 별도 브랜치에서 작성해 보자. `src/test/meta/` 에 `+=` 를 쓰는 `const` 케이스를 추가하고 `behavior_test.zig` 에 등록해야 `zig build test` 가 돌린다.
-5. `#[consteval] fn` 하나를 만들어 `if`/`for`/`switch` 만으로 간단한 함수를 쓰고 `const` 에서 호출해 보자. 같은 함수에 `while` 을 넣으면 에러 위치가 어떻게 나오는가?
-6. `n := ^1` 로 박싱한 변수를 람다가 캡처하는 코드의 IR(`lambda`, `captured`, `call_union`)을 트레이스로 확인하고, 박싱하지 않은 경우의 에러를 비교해 보자.
-
-## 6. 0.3 -> 0.4 변경 관점 / 설계 철학 메모
-
-### 6.1 git 으로 확인한 변화
-
-`git show <rev>:src/<파일> | wc -l` 로 잰 줄 수다. 괄호 속 0 은 그 시점에 파일이 없다는 뜻이다.
-
-| 파일 | 0.3 (2023-12-10) | `c992b94e` (구간 A 끝, 2024-09-23) | `b751ca6c` (구간 B 본체, 2025-11-21) | HEAD |
-|---|---|---|---|---|
-| `sema.zig` | 4,383 | 7,430 | 10,082 | 10,594 |
-| `sema_func.zig` | (0) | 809 | 1,585 | 1,429 |
-| `cte.zig` | (0) | 864 | 2,465 | 2,803 |
-| `ct_inline.zig`, `sema_type.zig`, `template.zig` | (0) | (0) | 389, 1,323, 540 | 380, 1,339, 540 |
-| `ir.zig` | 672 | 1,088 | 1,137 | 1,140 |
-| 컴파일 지휘 | `vm_compiler.zig` 1,093 | `compiler.zig` 1,323 | 1,479 | 1,516 |
-| `bc_gen.zig` | 3,551 | 4,617 | 3,380 | 3,432 |
-
-- IR 은 0.4 에서 생긴 것이 아니다. `ir.zig` 는 2023-11-15 커밋 `58fcebfc`("Rewrite sema to codegen. ...")에서 처음 생겼고 0.3 태그보다 앞선다. `docs/history/embedding_cli.md:15` 가 0.3 릴리스 노트 항목으로 "Compiler rewrite" 를 적고 있다. 이 항목이 위 커밋을 가리킨다는 것은 시기와 메시지에 근거한 추정이다(릴리스 노트 원문은 저장소에서 확인하지 못했다).
-- 0.3 의 IR 은 진짜 선형 배열이었다. `c992b94e` 의 `Buffer` 도 `buf: ArrayList(u8)` 와 `func_blocks: ArrayList(Loc)`(인덱스)였다. arena 와 포인터 방식으로 바뀐 것은 `b751ca6c` 한 커밋 안이다(`b751ca6c^` 의 `func_blocks` 는 `Loc`, `b751ca6c` 에서는 `*Stmt`). 그래서 7절의 낡은 주석이 생겼다.
-- 구간 A 의 IR 관련 커밋 제목들은 IR 이 풀어 쓰는 쪽으로 정리된 흔적이다. "Block and block expr IR"(`10784c6c`), "Expr type IR"(`96f3c3bc`), "Reduce while variants to loop IR"(`b235d641`), "Flatten root IR"(`cc058615`). `cte.zig` 는 `233f7c48`("Generics for object types using cte template expansion", 2024-02-11)에서 처음 생겼고, 컴파일타임 함수 호출, 람다, `#if` 는 2024-08~09 에 들어왔다(`02fda3e7`, `f2306ae3`, `2c08d9a5`). `sema_func.zig` 는 `71cfacac`("Refactor function matching", 2024-07-10)에서 분리되었다.
-- `b751ca6c`("[all] some updates") 한 커밋이 `sema.zig` 에서만 13,318줄을 바꿨고 `sema_type.zig`, `template.zig`, `ct_inline.zig` 를 새로 만들었다. 메시지에 이유가 없다.
-
-sema 가 왜 커졌는지는 개념어 출현 횟수로 추정할 수 있다. `rg -c <패턴> src/sema.zig`(해당 줄 수)를 0.3 과 HEAD 에서 비교했다.
-
-| 패턴 | 0.3 | HEAD | 패턴 | 0.3 | HEAD |
-|---|---|---|---|---|---|
-| `borrow` | 0 | 166 | `ResolveContext` | 0 | 72 |
-| `Lifetime` | 0 | 8 | `semaDestruct` | 0 | 35 |
-| `semaOwn` | 0 | 39 | `popLocals` | 0 | 23 |
-| `semaManage` | 0 | 18 | `template`/`Template` | 6 | 192 |
-| `sema_copy` | 0 | 7 | `dyn`/`Dyn` | 103 | 2 |
-
-0.3 에 없던 소유권/빌림, 소멸자 삽입, 템플릿, 컴파일타임 컨텍스트가 sema 안으로 들어왔고, 동적 타이핑 관련 분기는 거의 사라졌다. 이것은 숫자에서 끌어낸 추정이며 커밋 메시지로 뒷받침되지는 않는다. fork 이후(0.4.1 태그의 `sema.zig` 10,487줄에서 HEAD 10,594줄)의 변화는 작다. 상수 접기(`5171b7fa`), 반환 지역 이동(`eb060d5e`), REPL 지역 이어받기(`e541090a`, `sema_program` 의 `persist_main` 블록 `sema.zig:4571-4585`), 컴파일타임 루프 결과 초기화(`87d4c3ed`)가 전부다.
-
-### 6.2 설계 철학 메모
-
-sema 의 설계를 한 문장으로 줄이면 "코드젠을 얇게 하려고 sema 에 모든 의미 결정을 모은다"이다. 그 대가로 sema 는 (1) 한 패스에서 검사와 변환과 수명 삽입을 다 하고, (2) 첫 에러에서 `CompileError` 로 중단하며(복구 없음), (3) 언어의 의미를 런타임과 컴파일타임에서 두 번 구현한다.
-
-fork 를 유지보수하는 입장에서 시사점은 다음과 같다.
-
-- 새 문법을 넣는 위치는 정해져 있다. 파서와 AST → `semaStmt`/`semaExprNoCheck` 분기 → (컴파일타임에서도 필요하면) `cte.evalStmt`/`evalExprNoCheck` 분기 → 새 IR 노드가 필요하면 `ir.zig` 정의 + `bc_gen.genStmt`/`genExpr` 분기. 테스트는 `src/test/<분류>/*.cy` 에 `--cytest:` 마커를 쓰고 `behavior_test.zig` 에 `run.case` 로 등록한다. 새 IR 노드를 추가해도 `ir.visitStmts` 는 손대지 않는 편이 낫다(7절).
-- 건드릴 때 조심할 곳은 세 군데다. 오버로드 시도의 IR 롤백(`sema_func.zig:647-658`), cte 와 런타임의 의미 불일치(7절 버그 1), 그리고 `popLocals`/`semaDestructBlock2` 의 호출 위치(소멸자 누락이나 이중 해제가 여기서 생긴다. Trace 빌드의 `check_locals` 가 일부를 잡아 준다).
-- 코딩 에이전트 루프(CodeAct)처럼 짧은 스크립트를 매우 자주 실행하는 용도에서는 이 구조의 시작 비용이 관건이다. 릴리스 CLI 로 `print(1)` 한 줄을 20번 돌린 총 시간이 0.108초(회당 약 5ms)였다. 이 안에 core.cy 전체의 컴파일이 포함된다(`cyber compile` 덤프에 함수 196개). `cache.zig` 는 URL import 와 자산 캐시용이고 컴파일 결과 캐시는 코드에서 확인하지 못했다(미확인). 에러가 첫 번째 하나만 나온다는 점은 에이전트에게 에러를 돌려줄 때 한 번에 하나씩 고치게 만든다는 뜻이다(구조에서 읽은 추정).
-
-## 7. 알려진 이슈, 문서와 코드의 차이, 미완 지점
-
-### 7.1 직접 재현한 버그와 한계
-
-1. cte 복합 대입 무시. `cte.zig:423`(컴파일타임 변수 대입)과 `:460`(벡터 원소 대입)은 `rec_op`(복합 연산자 정보)를 버리고 오른쪽 식만 평가한다. `.deref` 분기만 `eval_assign_right` 를 쓴다(`:436`). 5.6 의 `t += 5` 가 `15` 대신 `5` 가 된다. `src/test/meta` 에 `+=` 를 쓰는 케이스가 없어서 테스트에 걸리지 않는다. 영향 범위는 `const` 초기화, `#{}`, `type ... const:` 본문, `#[consteval]` 함수 안의 `+=`, `-=` 등이다. 2026-11-08 수정 `02f39e67`: `eval_assign_right(c, right, rec_op, target_t)`가 세 분기 모두에서 `left op right` 를 평가하고 목적지 타입을 검사한다. 컴파일 타임 벡터 원소 읽기와 범위 검사도 함께 넣었다(`docs/decisions/project_cte_op_assign.md`). 테스트 `meta/ct_op_assign.cy` 는 같은 함수를 런타임과 `const` 로 실행해 비교한다.
-2. 지역 변수 257개부터 컴파일러가 죽는다. IR 지역 번호가 `u8`(`LocalVarS.id`)이라 `@intCast(local_id)`(`sema.zig:3416`, 파라미터는 `:3343`)가 넘친다. 한 함수에서 지역 `a0` ~ `a255`(256개)는 통과했고 257개에서 "panic: integer does not fit in destination type" 이 났다(main 블록은 300개에서 확인). `CompileError` 가 아니라 컴파일러 프로세스 패닉이다. 숨은 임시 지역(`_opt`, `_temp` 등)도 번호를 쓰므로 실제 한계는 사용 패턴에 따라 더 낮다. 생성된 코드를 실행하는 에이전트 루프에서는 만날 수 있는 조건이다. 2026-11-08 수정 `04096230`: `reserveLocalName` · `declareParam`이 번호를 매기기 전에 `checkLocalLimit`로 256개 초과를 `CompileError`("Too many local variables. A function can have at most 256 locals, including hidden temporaries.")로 보고한다. 같은 u8 계열인 매개변수 255개 초과(`resolveFuncSig` · `pushLambdaFuncParams` · `resolveFuncType`, "Too many parameters."), 구조체 필드 255개 초과(`resolveStructFields` · `reifyStructType`, "Too many fields."), C 가변 인자 호출의 인자 255개 초과(`getVmCVariantFunc`, "Too many arguments.")도 같은 방식이다. 폭을 u16으로 넓히는 길은 IR extern 구조체 · `FuncParam.reg` · 바이트코드 레지스터 번호까지 번지므로 택하지 않았다.
-3. `try ... else err:` 는 파싱되지만 sema 가 항상 "Unsupported statement: tryStmt" 로 거부한다(`sema.zig:673-678`). 같은 구문의 IR 노드(`tryStmt`), `bc_gen.gen_try_stmt` 가 남아 있다. 2026-11-09 F-32 로 구현됐고 죽은 IR · 코드젠은 지웠다(`docs/decisions/project_try_block.md`).
-4. 오버로드 시도 롤백이 미완이다(`matchRtOverload` 의 TODO). 5.4 에서 다룬 대로 실제 오동작은 찾지 못했다(미확인). 선언 순서가 결과를 바꾸던 F-21 은 2026-11-08 `cf4aa84a` 로 고쳤다(`docs/decisions/project_overload_exact_match.md`).
-5. 클로저는 참조형(`^T`, `&T`) 지역만 캡처하고 바로 위 `Proc` 한 단계만 본다(`sema.zig:5066`, `:5115`). 값 타입 캡처는 `TODO: Capture non-reference stack variables too.`(`:5063`).
-6. `cyber -cc`/`-tcc` 는 sema 단계에서 실패한다(`sema.zig:2870`). C 백엔드(`cgen.zig`)는 이 IR 을 읽도록 작성되어 있으나 현재 core.cy 와는 맞지 않는다. 2026-11-23 백엔드를 지웠다(F-195).
-
-### 7.2 문서와 코드의 차이
-
-| 문서/주석 | 코드 |
+| 대상 | wall time |
 |---|---|
-| `ir.zig:20-25` IR 은 선형 배열이고 위치로 색인 | arena 에서 노드마다 `create` 하고 포인터로 연결(`ir.zig:860-888`) |
-| `ir.zig:802` "IR ops use an explicit index since the underlying buffer can grow." | 위와 같은 이유로 낡은 주석 |
-| `ir.zig:11` IR 은 코드젠이 소비한 뒤 버려진다 | 청크 arena 이므로 `Chunk.deinit` 때까지 유지(`chunk.zig:313`) |
-| `ir.zig:913-1139` `visitStmts`/`visitExpr` 방문자 | 존재하지 않는 코드(`.byte`, `.float`, `.int`)와 필드(`numArgs`, `src_ptr`)를 참조한다. Zig 는 쓰이지 않는 함수를 분석하지 않아 컴파일이 통과한다. 쓰는 곳은 `dce.zig` 뿐이고 `enable_dce = false` |
-| `docs/docs.md:2667-2670` `try:` / `catch err:` | 파서는 `else`(`parser.zig:1876`)를 기대하고 sema 는 어느 쪽이든 거부. 2026-11-09 F-32 로 `else |err|:` 가 동작하고 매뉴얼의 `catch err:` 문단은 삭제 |
-| `docs/docs.md:3015` 인라인 평가는 "전체 언어를 흉내 낼 수는 없다" | 맞다. 문장은 `cte.zig:480-557` 의 9종, `while` 없음 |
-| `.?` 가 none 에서 패닉하지 않고 쓰레기 값을 읽는다는 보고(제너레이터에서 관찰) | 직접 `.?` 는 `?int`, `?str`, `?^Foo` 모두 패닉(5.7). 제너레이터 값 문제는 별개로 추정 |
+| `print(1)` | 7.8 ms ± 0.3 |
+| `rt_fib25.cy`(`print(fib(25))`, 런타임) | 9.4 ms ± 0.1 |
+| `cte_fib25.cy`(`const F = fib(25)`) | 98.4 ms ± 0.5 |
+| `cte_budget.cy`(아래, 3백만 회 `for`) | 395.8 ms ± 1.4 |
 
-### 7.3 미완 지점 (코드에 TODO 나 막힌 분기로 남은 것)
+```cy
+-- cte_budget.cy
+fn spin(n int) -> int:
+    s := 0
+    for 0..n |i|:
+        s += 1
+    return s
 
-- sema 가 만들지 않는 IR 코드: `ret_expr`, `set`, `dumpBytecode`, `verbose`, `closure`, `mainEnd`, `vector`, `partial_vector`(2.8절). `ret_expr` 는 `sema.zig:857` 의 TODO 최적화, 나머지는 옛 설계의 잔재로 보인다(추정). `tryStmt` 는 2026-11-09 에 지웠다.
-- "Unreachable statement." 검사 비활성(`sema.zig:381-383`), 연결된 테스트는 주석 처리(`behavior_test.zig:410`).
-- `if opt |[a, b]|` 같은 구조 분해 캡처는 즉시 `TODO` 에러(`sema.zig:1101-1106`). `yield` 인자 없음도 `TODO`(`:748`), 타입 추론 없는 `{...}` 리터럴은 "TODO: infer tuple type"(`:7253`).
-- `docs/decisions/project_ct_eval_loop_result.md` 의 "남은 문제": `type ... const:` 본문이 기존 타입(`int` 등)을 반환하면 `resolve_type_const` 가 그 타입의 이름과 부모를 덮어써 오염시킨다(`sema_type.zig:27-30`). 현재 내장 type const 는 모두 새 타입을 만들어 반환해서 드러나지 않는다.
+const N = spin(3000000)   -- cte에는 평가 단계 예산(Zig의 eval branch quota 같은 것)이 없다
+print(N)
+```
 
-## 8. 이해도 확인 Q&A
+출력 `3000000`. 반복당 약 130 ns이고, 상한을 키우는 만큼 컴파일이 길어진다. 컴파일러가 스스로 멈추는 지점은 없다.
 
-### Q1. `semaExpr` 가 `ExprResult` 에 `owned`, `resType`(`value_local` 등), `parent_local` 까지 들고 올라오게 한 이유는 무엇인가?
+메타프로그래밍(F-267 · F-269 뒤):
 
-A: 소유권과 이동 판단에 필요한 정보가 식 하나 안에 없고 "이 식이 어디서 왔는지"에 있기 때문이다. `return s` 에서 `implicitReturnMoveLocal` 은 `resType == value_local` 이고 `owned == false` 인 managed 지역만 이동으로 바꾼다(`sema.zig:994`). `sink` 파라미터는 `value_local` 인 인자의 원본을 `.dead` 로 만든다(`sema_func.zig:853-860`). 빌림은 `parent_local` 로 소유자의 `active_borrows` 를 센다. 타입과 IR 만 올라오면 이런 판단을 할 때마다 AST 를 다시 읽어야 한다.
+```cy
+-- cte_meta.cy
+use meta
 
-### Q2. 오버로드를 "선언 순서대로 처음 성공하는 것"으로 고르면 어떤 문제가 생기는가? 이를 완화하는 장치는 무엇인가?
+type Point:
+    x int
+    y int
 
-A: 선언 순서가 의미를 바꾼다. `foo(int)` 와 `foo(float)` 를 `float` 먼저 선언하면 `foo(1)` 은 물론 `int` 변수를 넘긴 `foo(n)` 도 `float` 오버로드가 선택됐다(직접 실행, 2026-11-08 `cf4aa84a` 전). `int` → `float` 이 암시적 변환이라 먼저 선언된 후보가 성공하기 때문이다. 지금은 변환 없이 맞는 후보를 먼저 찾는 1단계가 앞에 있어 `foo(n)` · `foo(1)` 모두 `int` 로 간다. 시도에 실패한 오버로드가 만든 숨은 지역과 문장은 되돌려야 하는데 그 코드에 TODO 가 있다(`sema_func.zig:653`). 장치는 `Cstr.return_infer_error`(오버로드 중이면 리터럴 추론 실패를 에러 대신 `infer_error` 로 반환)와 `varStack`/문장 꼬리 복원이다. 그리고 모두 실패했을 때는 가장 멀리 간 후보를 에러에 쓴다.
+fn nfields() -> int:
+    #info := type.info(Point).!struct     -- 컴파일 타임 변수
+    return #{info.fields.len()}           -- 값을 IR 상수로
 
-### Q3. `#if false:` 안의 `this_function_does_not_exist()` 는 에러가 없는데 `if false:` 안에서는 에러가 난다. 왜 이렇게 설계했는가?
+-- type X const: 본문을 cte가 실행해 새 타입을 만든다
+type Ints[const N int] const:
+    fields := [N]meta.StructField({name='', type=void, offset=0, state_offset=0})
+    for 0..N |i|:
+        fields[i] = {name='p' + str(i), type=int, offset=0, state_offset=0}
+    return meta.new_struct(fields, {tuple=true})
 
-A: `#if` 는 조건을 cte 로 먼저 평가하고 선택된 분기만 `semaStmts` 에 넘긴다(`ct_inline.ifStmt`, `ct_inline.zig:314`). 선택되지 않은 분기는 sema 를 거치지 않으므로 이름 해석도 일어나지 않는다. 일반 `if` 는 조건이 상수여도 런타임 분기이므로 양쪽을 모두 sema 해서 타입을 검사한다. 이 차이가 곧 조건부 컴파일(플랫폼별 코드, 템플릿 인자별 코드)을 가능하게 한다. 일반 지식으로, C 의 `#if` 가 전처리 단계에서 선택되지 않은 분기를 버리는 것과 비슷한 효과다.
+print(nfields())
+v := Ints[3]{1, 2, 3}
+print(v.p2)
+```
 
-### Q4. `fn f()` 안의 `t += 5` 가 런타임에서는 15, `const x = f()` 에서는 5 가 된다. 이 불일치가 구조적으로 생기기 쉬운 이유와 재발 방지 방법은?
+```
+2
+3
+```
 
-A: 같은 언어를 두 곳에서 구현했기 때문이다. 바이트코드 경로는 `semaAssignStmt` 가 복합 대입을 `semaBinExpr` 로 풀지만(`sema.zig:430`, `:7623`), cte 의 `eval_assign` 은 대입 대상 종류마다 따로 오른쪽 식을 평가한다. 한 분기(`.deref`)에만 `eval_assign_right` 가 들어갔다(`cte.zig:436`, 2026-11-08 `02f39e67` 로 세 분기가 모두 쓰도록 고침). 재발을 막으려면 cte 쪽 대입 종류마다 복합 대입 케이스를 포함한 테스트(`src/test/meta/`)를 두고, 같은 함수를 런타임과 `const` 로 모두 실행해 결과를 비교하는 테스트를 만드는 것이 가장 싸다.
+`'p' + str(i)`가 컴파일 타임에 되는 것이 F-269의 수정이다(전에는 `EvalStr(i)`만 됐다).
 
-### Q5. `a + b` 에서 정수는 `add` 노드가 되고 사용자 타입은 `call` 이 되는 분기를 sema 에 두면 코드젠에는 어떤 이점이 있는가? 연산자 오버로딩의 확장 지점은 어디인가?
+간단한 차등 확인(`cte_diff2.cy`, 같은 함수를 런타임과 `const`로): `-7 / 2`, `-7 % 2`, `1 << 70`, `-8 >> 1`을 섞은 값이 두 쪽 모두 `9223372036851772204`였다. 개별 값은 `-3`, `-1`, `64`(시프트 양의 아래 6비트), `9223372036854775804`(`>>`는 논리 시프트)다(`cte_diff.cy`, 런타임).
 
-A: bc_gen 은 `add` 노드를 만나면 타입 검사 없이 정수 덧셈 명령을 고르고, `call` 노드는 함수 호출로만 번역하면 된다. 연산자 해석 규칙이 sema 한 곳에 모인다. 확장 지점은 타입 모듈의 메서드 이름 규약이다. 연산자 문자열 자체가 메서드 이름이라서(`op.name()`, `ast.zig:1742`) `fn (&P) `+`(o P) -> P` 선언만 추가하면 `a + b` 가 호출로 풀린다. 단, 두 번째 피연산자는 일반 인자라 `&P` 로 자동 변환되지 않는다(5.3, 2.5절 호출 해석 첫째).
+### 6.8 전역 초기화 순서
 
-### Q6. `ret` 직전에 `release` 같은 소멸자 문장이 이미 IR 에 있다는 점은 `return` 이 여러 곳인 함수에서 어떤 일을 막아 주는가?
+```cy
+-- global_init.cy
+global a str = foo()
+global b str = 'hello'.upper()
 
-A: 코드젠이 "함수 종료 지점에서 무엇을 해제해야 하는가"를 추적하지 않아도 된다. `semaReturnExpr` 가 `ret` 마다 `semaDestructBlock2(c, procBlock())` 로 그 시점에 살아 있는 모든 지역의 소멸자를 push 한다(`sema.zig:858-859`). `break`/`continue` 도 지나가는 블록들에 대해 같은 일을 한다(`:791-801`). 단점은 같은 소멸자 코드가 반환 지점마다 복제된다는 점이다.
+fn foo() -> str:
+    return b + '!'
 
-### Q7. `switch` 의 case 값이 컴파일 타임에 평가된다는 사실은 언어 사용성과 구현에 어떤 영향을 주는가?
+print(a)
+```
 
-A: case 값에 런타임 변수를 쓸 수 없다(`Could not find the symbol` 에러, 5.4). 대신 enum/choice 의 중복 case 검사와 모든 case 처리 여부 검사를 컴파일 타임에 할 수 있고(`enum_coverage`, `sema.zig:5596`), `3..9` 같은 범위를 `>=`, `<=` 비교로 바로 낮출 수 있다. 이유를 코드가 직접 설명하지는 않는다. 이 이점들이 이유였을 것이라는 것은 추정이다.
+```
+CompileError: The initializer of `a` can reach `foo`, which accesses the global `b`. `b` is initialized after `a`.
 
-## 9. 더 알아보기
+global_init.cy:1:16:
+global a str = foo()
+               ^~~~~
+```
 
-- 키워드: Pratt/recursive-descent 이후의 semantic analysis, lowering, backpatching, contextual typing(기대 타입 전달), overload resolution, constexpr / comptime, partial evaluation.
-- 같이 볼 문서: `docs/history/type_system.md`, `docs/history/ownership_memory.md`(06 과 연결), `docs/history/error_handling.md`(`Result`, `!`), `docs/decisions/project_bc_inline.md`, `docs/decisions/project_ct_eval_loop_result.md`, `docs/decisions/project_string_interpolation.md`.
-- 관련 챕터: [02 심볼과 타입](02-symbols-and-types.md)(`Sema` 전역 모델, 템플릿 확장), [04 바이트코드 생성](04-bytecode-gen.md)(IR 소비, 인라이닝), [06 메모리와 소유권](06-memory-ownership.md)(소멸자, ARC), [07 코루틴](07-coroutines-concurrency.md)(`yield`, `ret_gen`, `gen_next`).
-- 다음 날(Day 4): 이 IR 이 레지스터 기반 바이트코드로 번역되는 과정을 본다. 오늘 만든 `find` 의 IR 트리와 5.2 의 바이트코드 덤프를 옆에 두고 `genStmt`/`genExpr` 를 읽으면 대응이 바로 보인다.
+두 선언의 순서를 바꾼 `global_init_ok.cy`는 `HELLO!`를 찍는다. F-88 전에는 위 프로그램이 ReleaseSafe CLI에서 'integer does not fit in destination type'으로 abort했다(결정 문서 기록).
 
+### 6.9 lazy bodies의 효과
+
+`cyber compile`의 덤프에서 함수 머리(`--N \`fn ...\``)를 셌다.
+
+| 소스 | macOS | Linux | 그중 `@`로 시작하는 함수(macOS) |
+|---|---|---|---|
+| `print(1)` | 111 | 111 | 64 |
+| `use os` + `print(1)` | 168 | 169 | 82 |
+
+Linux 쪽의 하나 더는 `fn r16.@init`이다. `os`의 플랫폼별 코드(`#if meta.system()`)가 Linux에서 `r16` 변환을 부른다. 같은 프로그램의 컴파일 결과가 플랫폼에 따라 다른 것은 lazy bodies 때문이 아니라 조건부 컴파일 때문이지만, lazy bodies가 그 차이를 덤프에 드러낸다. 남은 함수의 절반 이상이 `@` 함수인 것은 `needsBody`의 보수적 규칙(이름으로 찾히는 hook은 늘 검사) 때문이고, 다음 최적화 후보다.
+
+wall time(macOS, 30회, 다른 작업과 같이 돌아 편차가 크다):
+
+| 대상 | 평균 ± σ | 최솟값 | 메모리 |
+|---|---|---|---|
+| `print(1)` | 8.3 ms ± 1.9 | 6.9 ms | 8.5 MiB |
+| `use os` + `print(1)` | 11.6 ms ± 2.9 | 9.8 ms | 11.1 MiB |
+| `cyber compile use_os.cy` | 11.1 ms ± 3.9 | 9.0 ms | 10.2 MiB |
+
+최솟값과 메모리가 릴리스 노트의 0.5.10 값(6.9 ms · 8.5 MiB, 9.8 ms · 11.1 MiB)과 같다. lazy bodies를 끈 비교는 CLI에 끄는 스위치가 없어 하지 않았고, 이전 값은 릴리스 노트의 측정(10.0 ms, 17.8 ms)을 인용한다.
+
+### 6.10 사용자 코드는 전부 검사한다
+
+```cy
+-- unused_body.cy
+fn never_called() -> int:
+    return 'not an int'
+
+print(1)
+```
+
+```
+CompileError: Expected type `int`, got `str`.
+
+unused_body.cy:3:12:
+    return 'not an int'
+           ^~~~~~~~~~~~
+```
+
+```cy
+-- mods/lib.cy
+fn unused() -> int:
+    return 'oops'
+
+fn add(a int, b int) -> int:
+    return a + b
+
+-- unused_mod.cy
+use lib './mods/lib.cy'
+print(lib.add(1, 2))
+```
+
+```
+CompileError: Expected type `int`, got `str`.
+
+mods/lib.cy:2:12:
+    return 'oops'
+           ^~~~~~
+```
+
+Zig였다면 두 프로그램 모두 컴파일된다(`never_called` · `unused`가 참조되지 않으므로). Cyber는 CLI 로더가 표준 모듈에만 `cl_mod_lazy_bodies`를 부르므로 사용자 모듈의 의미도 그대로다.
+
+### 6.11 move 상태를 앞에서부터 따라가기
+
+```cy
+-- forward_move.cy
+type Tok:
+    s str
+
+fn eat(t Tok) -> int:
+    return t.s.len()
+
+fn f(c bool) -> int:
+    t := Tok{s='abc'}
+    if c:
+        return eat(move t)
+    return t.s.len()        -- 갈래 안의 move는 그 갈래를 떠나지 않으므로 여기서 t는 살아 있다
+
+fn g(c bool) -> int:
+    t := Tok{s='abc'}
+    if c:
+        _ = eat(move t)
+    return t.s.len()        -- 한 갈래에서 move한 뒤 합류점: 오류 (런타임 drop flag 없음)
+
+print(f(true))
+print(g(false))
+```
+
+```
+CompileError: `t` was moved at 16:22. Borrow it with `&t` or clone it to use it here.
+
+forward_move.cy:17:12:
+    return t.s.len()        -- 한 갈래에서 move한 뒤 합류점: 오류 (런타임 drop flag 없음)
+           ^
+```
+
+`f`는 통과하고 `g`만 거부된다. Rust도 `g`를 거부하지만(조건부 move 뒤 사용) drop은 drop flag로 처리한다. Cyber는 합류점에서 변수를 죽은 것으로 두고, move하지 않은 갈래 끝에 소멸을 넣는다(`project_last_use.md` E). 단일 전진 통과에서 갈래의 move 상태를 합치는 방식이고 06장의 주제다.
+
+## 7. 0.4.2 → 0.5.10: 무엇이 왜 바뀌었나
+
+| 릴리스 | 변경 | 근거 |
+|---|---|---|
+| 0.4.3 ~ 0.4.5 | 지역 257개 등 u8 한계가 호스트 panic이 아니라 컴파일 오류(F-08, `04096230`). cte 복합 대입(F-20, `02f39e67`). overload 정확 일치 우선(F-21, `cf4aa84a`). `try:` / `else \|err\|:`(F-32, `e2998e91`, IR `tryStmt` 삭제) | `project_compiler_limits.md`, `project_cte_op_assign.md`, `project_overload_exact_match.md`, `project_try_block.md` |
+| 0.4.8 | 피연산자 left-to-right 평가 보장(F-98) | `project_eval_order.md` |
+| 0.4.10 | 전역 초기화 순서와 초기화식의 도달 검사(F-88) | `project_global_init_order.md` |
+| 0.4.17 | `sema.zig` 15,418줄을 주제별 13개 파일로 분할(동작 변화 없음). 암시적 move, 갈래 안 move, 버퍼 재사용 | `project_sema_split.md`, `project_last_use.md` |
+| 0.4.19 | overload에서 맞지 않는 후보(추론 lambda 본문, `none` · `.red`, 템플릿 불일치)를 건너뜀(`soft_fits`, `soft_ret_fits`) | `docs/releases/0.4.19.md` |
+| 0.4.20 | 수 피연산자의 대칭 변환, 컴파일 타임 수 연산을 런타임과 일치(F-196 · F-197 · F-201 · F-206 · F-207) | `project_number_operands.md` |
+| 0.4.21 | 모듈 수준 연산자 함수와 양쪽 조회, 모호한 overload 호출은 컴파일 오류(깨지는 변경) | `project_operator_lookup.md`, `project_overload_exact_match.md` 끝 절 |
+| 0.4.22 | 템플릿 후보가 있는 호출의 거짓 모호 오류 수정, 후보가 하나인 호출은 모호성 검사 생략 | `docs/releases/0.4.22.md` |
+| 0.5.0 | 부호 있는 정수 넘침 panic(cte도 컴파일 오류), lambda 값 복사 캡처(참조형만 캡처하던 제한과 `TODO: Capture non-reference stack variables too.` 삭제) | `project_int_overflow.md`, `project_closure_copy_capture.md` |
+| 0.5.9 | 컴파일 타임 평가 고침 F-267 ~ F-272(세그폴트 둘, 깊이 한도 분리, 저장소 재사용, `type X const:` 이름의 의미) | `docs/releases/0.5.9.md`, `project_type_const_members.md` |
+| 0.5.10 | 블록 lambda가 `return` 값으로 `U`를 정함, 블록 lambda도 추론 후보에 맞음, `%E!%T`, lazy function bodies, `ArgBorrows` 축소 | `docs/releases/0.5.10.md`, `project_startup_compile_cost.md`, `project_error_sets.md` |
+
+0.4.2 문서가 적은 발견의 지금 상태(실행 · 코드로 다시 확인):
+
+- cte 복합 대입 무시: 고침(6.7절 `acc()`가 두 쪽 모두 60).
+- 지역 257개에서 컴파일러 panic: 고침(`04096230`). IR 지역 번호는 여전히 u8(`LocalVarS.id`, `src/sema.zig:47`)이고 한계를 sema가 센다.
+- overload 선언 순서 의존: 정확 일치 · 모호성 오류로 대부분 닫힘. 호출식 인자의 순서 의존은 남음(6.2절).
+- overload 롤백 미완(`TODO: Also remove ...`): 그대로(`src/sema_func.zig:1279`). 실제 오동작 사례는 여전히 찾지 못했다.
+- `try ... else err:` 거부: 구현됨(F-32).
+- 클로저는 참조형만 캡처: 0.5.0에서 값 복사 캡처로 바뀜.
+- `cyber -cc` 실패: C 백엔드 삭제(F-195).
+- `ir.visitStmts`의 낡은 방문자, `dce.zig`: 삭제(F-61, `bc169c5b`).
+- 'Unreachable statement.' 검사 비활성: 그대로(`src/sema_stmt.zig:359`에서 주석).
+- 제너레이터 `g.next().?`의 쓰레기 값: 07장 소관.
+
+## 8. 열린 문제 · 건전성 구멍 · 미완 지점
+
+연구 과제로 적는다. 각 항목에 지금의 근거를 붙였다.
+
+1. cte를 바이트코드 VM 위에서 돌릴 수 있는가. Zig(ZIR 해석)와 rustc(MIR 인터프리터)는 한 의미 엔진으로 런타임 일치를 구조적으로 얻는다. Cyber에서 cte는 sema 도중에 불리고(템플릿 인자, 타입 식, `case` 조건), 그 시점에 해당 함수의 바이트코드는 없다. 길은 둘이다. (a) 컴파일 타임 호출 대상 함수를 먼저 sema · bc_gen해 VM으로 실행: 함수 단위의 재귀적 컴파일이 필요하고 lazy bodies의 reached 모델과 엮인다. (b) cte를 유지하되 차등 테스트를 체계화: 지금의 `ct_op_assign.cy` 방식을 문법 생성기로 넓힌다. 6.7절의 30배 속도 차는 (a)의 이득이기도 하다.
+2. 평가 예산. cte에는 단계 예산이 없다(6.7절 `cte_budget.cy`). 임베딩 호스트는 런타임에는 fuel · interrupt를 가지지만(05 · 08장) 컴파일에는 같은 장치가 있는지 이 장에서 확인하지 못했다. 큰 상한의 `for`를 `const`로 평가하는 스크립트가 호스트의 컴파일 단계를 무한정 붙잡을 수 있는지, `cl_vm_interrupt`가 컴파일 중에도 듣는지는 확인할 과제다.
+3. 단일 전진 통과의 분석 상한. IR 위 liveness가 있으면 받아들일 수 있는 프로그램: 반복문 안의 borrow가 다음 반복에서 쓰이지 않는 경우, 조건부 사용 뒤의 borrow, 텍스트 스캔이 이름 언급(주석 · 문자열 안)을 과대 계산하는 경우(`project_borrow_model.md` "비어휘적 수명"이 안전한 쪽이라고 적은 근사). 역으로 지금 구조에서 IR 분석 없이 더 밀 수 있는 한계가 어디인지(예: 블록 단위의 요약을 sema가 거꾸로 전파)도 열려 있다.
+4. 투기적 분석의 되돌리기 완전성. `tryRtOverload`가 되돌리는 것은 지역 · 문장 꼬리 · move · 대출 · 전역 꺼내기다. 되돌리지 않는 것: arena의 식 노드, `FuncInfo.reached`, 참조 기록(`record_refs`, LSP), 템플릿 인스턴스 캐시, 평가 순서 대기열의 일부(`seqValidate`가 처리). 각각이 "결과를 바꾸지 않는 부작용"이라는 주장은 코드 판독으로만 닫혀 있다. 모호성 검사의 probe도 같은 질문을 받는다.
+5. 추론 lambda의 지수 비용. 블록 lambda 재검사가 2^(d+1) − 2로 늘고(6.6절), overload 후보마다의 재분석이 곱해진다. 첫 검사의 결과 타입이 두 번째 검사로 바뀌지 않는 경우(대부분)에 첫 검사의 IR을 재사용하는 길, 또는 안쪽 lambda의 결과 타입을 메모하는 길이 있다.
+6. overload의 남은 순서 의존. 호출식 · lambda 인자에서 2단계는 선언 순서다(6.2절). 이를 닫으려면 인자를 한 번만 분석하고 그 타입으로 후보를 고르는 구조(인자 먼저, 후보 나중)가 필요하지만, 그러면 lambda와 리터럴의 기대 타입 전파(4.4의 (4))를 잃는다. C++과 Swift가 각자 다른 대가로 푼 문제다.
+7. lazy bodies의 reachability 완전성. IR이 이름을 대지 않는 참조 셋(vtable, `@` hook, 템플릿 인스턴스)을 열거로 처리한다. 새 참조 경로(예: 호스트가 이름으로 스크립트 함수를 찾는 API, 반사로 함수 값을 얻는 `meta` 기능)가 생기면 본문 없는 함수를 부를 수 있다. 결정 문서가 위험으로 꼽은 "임베딩 API의 이름 조회", "`meta`의 반사"는 이 장에서 경로를 찾지 못했고, 찾지 못했다는 것 이상을 말할 수 없다. 이 검증을 구조로 바꾸는 방법(예: bc_gen이 본문 없는 함수를 참조하면 내부 오류)이 있는지가 질문이다.
+8. left-to-right 인자 확정이 만드는 API 모양. lambda는 그 매개변수 타입을 묶는 인자 뒤에 와야 한다(6.3절). Swift처럼 식 전체를 풀거나, "lambda 인자는 마지막에 분석"하는 지연 확정(C#의 type inference가 lambda의 입력 타입이 고정될 때까지 그 인자를 미루는 것과 같은 국소 지연)을 들이면 이 제약이 풀리지만, 평가 순서 보장(4.7)과 분석 순서의 분리가 필요하다. 지금은 분석 순서와 평가 순서가 정수 리터럴 왼쪽 갈래(4.6)를 빼면 같다.
+9. 오류 복구의 단위. 복구가 함수 본문 단위라 한 본문의 두 번째 오류는 보이지 않는다(4.12). 에이전트에게 오류를 돌려줄 때 한 번에 하나씩 고치게 만든다. 문장 단위 복구는 sema 상태(move 표시, borrow 계수)를 어디까지 믿을 수 있는지의 문제와 엮인다.
+10. 남은 문서 · 코드 불일치. `ir.zig` 상단 주석(선형 배열, 버려짐, C 백엔드)과 `Buffer` 위 주석. 생성되지 않는 IR 코드 여섯(4.11). F-61 기록의 "sema가 만들지 않는 것은 `StmtCode.set` · `ExprCode.mainEnd` 둘뿐"과 지금의 수가 다르다.
+
+## 9. 이해도 확인 Q&A
+
+### Q1. Cyber의 sema를 "bidirectional type checker"라고 부르면 무엇이 틀리는가?
+
+A: 기대 타입을 내려보내는 통로(`Cstr.target_t`)와 check 모드에서만 타입이 정해지는 형태(`none`, `.name`, `{...}`, 추론 lambda, 정수 리터럴의 폭)는 있다. 그러나 모드가 값으로 존재하지 않고, 대부분의 형태는 기대 타입을 무시하고 합성한 뒤 `checkExprCstr`(`src/sema_expr.zig:837`) 한 곳에서 비교 · 변환한다. 이항 산술은 결과의 기대 타입을 피연산자로 전파하지도 않는다(`var h float = i / 2`가 3.0). 규칙 체계로서의 bidirectional typing이 아니라, 호출 지점의 국소 타입 인자 추론과 기대 타입 힌트로 이뤄진 넓은 뜻의 local type inference다. Pierce–Turner의 알고리즘과도 같지 않다: 제약을 모아 풀지 않고 왼쪽부터 묶으며, subtyping이 아니라 coercion 표를 쓴다.
+
+### Q2. 템플릿 인자 추론이 unification이 아니라는 것은 프로그램에서 어떻게 드러나는가?
+
+A: `%T`는 선언 자리 하나에서만 묶이고(두 번 쓰면 'The template parameter `T` is already declared. ...'), 뒤의 `T` 인자는 묶인 타입으로의 변환 검사를 받는다. `fn pair(a %T, b T)`에서 `pair(1.5, 2)`는 통과하고 `pair(2, 1.5)`는 'Expected type `int`. Found `float`.'다(4.5절). 별칭이 펼쳐져 같은 `%T`가 두 번 나올 때도 첫 출현이 이긴다(`inferCtArgs`의 `hasCtParam` 분기, `src/sema_func.zig:2608`). 따라서 인자 순서가 결과를 바꾸고, lambda처럼 타입을 스스로 내지 못하는 인자는 타입을 묶는 인자 뒤에 와야 한다('Can not infer the template parameter `T` from the lambda ...'). HM이라면 두 출현을 같은 변수로 놓고 모든 제약을 모은 뒤 풀어 순서와 무관했을 것이다. 대신 Cyber는 암시적 변환과 overload를 같은 틀 안에 둘 수 있다.
+
+### Q3. 단일 전진 통과인데 lambda 본문을 두 번 검사하는 이유와 그 대가는?
+
+A: 결과 타입을 추론하는 lambda는 본문을 보기 전에는 시그니처가 없고, 시그니처 없이는 `return`의 값 검사 · `!`의 전파 · 소멸 문장을 만들 수 없다. 그래서 첫 검사는 타입만 적고(`noteInferRetValue`), proc을 버린 뒤 정한 시그니처로 다시 검사한다. 대가는 중첩에 대한 지수 비용(2^(d+1) − 2, 6.6절)과 되돌리기가 덮지 않는 부작용(첫 검사가 남긴 `reached` 표시)이다. 이것은 "통과는 하나지만 국소적으로 투기한다"는 Cyber sema의 일반 패턴의 한 예이고, overload 후보 시도 · 모호성 probe · 복합 대입의 `holdOperand`가 같은 패턴이다.
+
+### Q4. 모호한 overload 호출을 오류로 만든 규칙에서, 인자가 호출식일 때 검사를 건너뛰는 이유는? 건너뛴 대가는?
+
+A: 모호성 검사는 모든 후보를 probe로 맞춰 보고 되돌린다. 호출식 · lambda · 블록 인자는 후보마다 다시 분석되고, 분석이 템플릿 인스턴스를 만들거나 문장을 끌어올리는 등 되돌리기 어려운 흔적을 남길 수 있어 probe하지 않는다(`isProbeSafeArg`). 대가는 그런 호출에서 2단계의 선언 순서가 의미를 정한다는 것이다. 6.2절의 `h(get())`이 선언 순서에 따라 `option`과 `result`로 갈린다. 결정 문서가 스스로 "남는 구멍"으로 적었다.
+
+### Q5. lazy function bodies가 사용자 코드에는 적용되지 않는 이유는? Zig와 무엇이 다른가?
+
+A: Zig는 참조되지 않은 선언을 분석하지 않고 이것이 언어 의미다. 쓰지 않는 함수의 타입 오류가 숨는다. Cyber는 사용자에게 보이는 의미를 바꾸지 않으려고 대상을 core · 표준 모듈과 호스트가 표시한 모듈로 제한하고, 그 본문 전체는 오류 복구 모드의 테스트로 따로 지킨다(`project_startup_compile_cost.md`). 시작 비용의 대부분이 표준 라이브러리에서 오므로 이득은 거의 그대로 얻는다(`use os` + `print(1)` 17.8 ms → 9.8 ms). 6.10절이 사용자 파일과 사용자 모듈의 부르지 않는 함수 오류가 보고됨을 확인한다.
+
+### Q6. lazy bodies의 "닿음" 판정을 IR 생성자(`ir.Buffer.newExpr`)에 둔 것의 장단점은?
+
+A: 장점은 완전성의 논거가 단순해진다는 것이다. 함수를 가리키는 IR은 모두 그 생성자를 지나므로, "IR이 이름을 대는 참조"는 하나도 빠지지 않는다. 남는 것은 IR 밖의 참조(vtable, 이름으로 찾는 hook, 인스턴스)뿐이고 코드가 그것을 열거해 처리한다. 단점은 투기적 분석과의 상호작용이다. 버려진 overload 후보나 lambda 첫 검사가 만든 IR도 reached를 켜서, 실제로 쓰이지 않는 본문이 컴파일된다. 건전성 쪽(과대 근사)이라 허용되는 오차다.
+
+### Q7. cte와 런타임의 의미 일치를 어떻게 보장하는가? 그 방법의 한계는?
+
+A: 보장은 구조가 아니라 규칙과 테스트다. 0.4.20의 규칙은 "런타임과 같은 값, 런타임이 panic하는 자리는 같은 문구의 컴파일 오류"이고, 회귀 테스트는 같은 함수를 런타임과 `const`로 실행해 비교한다(`meta/ct_op_assign.cy`). 한계는 언어가 두 번 구현되어 있다는 사실 그 자체다. 새 문장 · 연산이 sema에 들어올 때 cte가 따라가지 않으면 'Unsupported' 오류(덜 나쁨)나 다른 값(F-20 · F-197처럼 나쁨)이 된다. 지금도 `while`, 문자열 보간, lambda가 cte에 없다(6.7절).
+
+### Q8. 트리형 IR에서 left-to-right 평가를 보장하는 비용은 어디서 드는가?
+
+A: 식을 분석하다 문장이 끌어올려질 때만 든다. 그때 `seqFlush`가 대기 중인 앞 피연산자를 숨은 지역 `_seq`에 먼저 계산한다. 상수 · 지역 읽기 · borrow · 자리 식은 등록하지 않으므로 대부분의 식은 IR이 그대로다. 비용은 지역 하나와 레지스터 하나(04장)이고, 진짜 비용은 경계 조건(오버로드 실패 뒤 `_seq` 복구, lambda 인자 앞의 방출, 지역 예약 경로의 제외)을 sema 곳곳에서 지켜야 한다는 구현 복잡도다.
+
+### Q9. 전역 초기화 검사가 "도달 가능성"으로 판정하는 것이 왜 정적 검사로서 적절하고, 어디서 과하게 거부하는가?
+
+A: 런타임 플래그는 모든 전역 접근에 비용을 붙이고, 초기화식의 함수 호출 금지는 매뉴얼 예제를 깨뜨린다. 호출 그래프 도달은 sema가 이미 지나가며 적는 정보(`recordGlobal`, `recordCall`, `recordIndirectCall`)로 계산되어 추가 통과가 거의 필요 없다. 과하게 거부하는 곳은 (1) 실행되지 않는 갈래의 접근, (2) 간접 호출이 하나라도 있으면 값으로 쓰인 모든 함수와 모든 trait 구현으로 번지는 근사다. 대처는 선언 순서이고, 오류 문구가 두 전역과 경유 함수를 짚는다.
+
+### Q10. 단일 통과 구조를 유지하면서 non-lexical borrow 종료의 정밀도를 올리려면 무엇을 바꿔야 하는가?
+
+A: 지금은 borrow의 끝을 소스 텍스트의 마지막 이름 언급 문장으로 근사한다(`lastNamingStmt`). 정밀도를 올리는 길은 둘이다. (1) IR을 만든 뒤 그 위에서 liveness를 계산하는 두 번째 통과를 들이는 것(Rust의 길). 그러면 borrow checking이 IR 생성과 분리되어야 하고, 지금 sema가 borrow 계수를 보며 내리는 결정(예: 버퍼 재사용, 암시적 move)도 그 결과를 기다려야 한다. (2) sema 안에서 블록 단위의 "이 블록 안에서 이름이 쓰이는가" 요약을 AST에서 미리 계산하는 것. 텍스트 스캔을 AST 스캔으로 바꾸는 것만으로도 주석 · 문자열 안의 언급을 빼는 정밀도는 얻지만, 반복문의 다음 반복 같은 제어 흐름 정보는 여전히 없다.
+
+## 10. 참고
+
+논문 · 표준 · 언어 문서:
+
+- R. Hindley, "The Principal Type-Scheme of an Object in Combinatory Logic", Transactions of the AMS 146, 1969.
+- R. Milner, "A Theory of Type Polymorphism in Programming", Journal of Computer and System Sciences 17, 1978.
+- L. Damas, R. Milner, "Principal Type-Schemes for Functional Programs", POPL 1982.
+- J. A. Robinson, "A Machine-Oriented Logic Based on the Resolution Principle", Journal of the ACM 12(1), 1965.
+- B. C. Pierce, D. N. Turner, "Local Type Inference", POPL 1998; ACM TOPLAS 22(1), 2000.
+- J. Dunfield, N. Krishnaswami, "Bidirectional Typing", ACM Computing Surveys 54(5), 2021.
+- M. Odersky, C. Zenger, M. Zenger, "Colored Local Type Inference", POPL 2001.
+- P. Wadler, S. Blott, "How to Make Ad-hoc Polymorphism Less Ad Hoc", POPL 1989.
+- S. Dolan, A. Mycroft, "Polymorphism, Subtyping, and Type Inference in MLsub", POPL 2017.
+- J. B. Wells, "Typability and Type Checking in the Second-Order λ-Calculus Are Equivalent and Undecidable", LICS 1994.
+- Y. Futamura, "Partial Evaluation of Computation Process: An Approach to a Compiler-Compiler", Systems, Computers, Controls 2(5), 1971 (Higher-Order and Symbolic Computation 12(4), 1999 재수록).
+- N. D. Jones, C. K. Gomard, P. Sestoft, Partial Evaluation and Automatic Program Generation, Prentice Hall, 1993.
+- W. Taha, T. Sheard, "Multi-Stage Programming with Explicit Annotations", PEPM 1997.
+- G. Dos Reis, B. Stroustrup, J. Maurer, "Generalized Constant Expressions, Revision 5", WG21 N2235, 2007-04-17.
+- J. Bezanson, A. Edelman, S. Karpinski, V. B. Shah, "Julia: A Fresh Approach to Numerical Computing", SIAM Review 59(1), 2017.
+- W. M. McKeeman, "Differential Testing for Software", Digital Technical Journal 10(1), 1998.
+- ISO C++ 표준 [over.match], [over.match.best], [over.ics.rank], [temp.func.order]; G. Dos Reis, H. Sutter, J. Caves, "Refining Expression Evaluation Order for Idiomatic C++", WG21 P0145R3, 2016.
+- Rust RFC 1211 "MIR"; Rust RFC 2094 "Non-lexical lifetimes"; rustc-dev-guide "Queries: demand-driven compilation".
+- Zig Language Reference "comptime", `@setEvalBranchQuota`(기본 1000은 컴파일러 소스 `Sema.zig`의 `default_branch_quota`와 진단 문구로 확인).
+- Clang User's Manual `-fconstexpr-steps`(기본 1,048,576); GCC Manual "C++ Dialect Options" `-fconstexpr-loop-limit` · `-fconstexpr-ops-limit`; rustc lint `long_running_const_eval`.
+- Go `src/cmd/compile/README.md`(컴파일 단계: escape analysis는 IR 위의 middle end).
+- T. Verwaest, M. Hölttä, "Blazingly fast parsing, part 2: lazy parsing", V8 blog, 2019 (https://v8.dev/blog/preparser).
+- N. Wirth, Compiler Construction, Addison-Wesley, 1996(Oberon-0 단일 통과 컴파일러).
+
+저장소:
+
+- 결정: `docs/decisions/project_sema_split.md`, `project_overload_exact_match.md`, `project_operator_lookup.md`, `project_number_operands.md`, `project_eval_order.md`, `project_cte_op_assign.md`, `project_ct_eval_loop_result.md`, `project_type_const_members.md`, `project_global_init_order.md`, `project_startup_compile_cost.md`, `project_last_use.md`, `project_borrow_model.md`, `project_compiler_limits.md`, `project_error_sets.md`.
+- 릴리스: `docs/releases/0.4.17.md`, `0.4.19.md` ~ `0.4.22.md`, `0.5.9.md`, `0.5.10.md`.
+- 매뉴얼: `docs/docs.md` "Function overloading", "Inferred lambdas", "Compile-time execution", "Checking bodies on use.".
+- 소스: `src/sema*.zig`, `src/cte.zig`, `src/ct_inline.zig`, `src/ir.zig`, `src/compiler.zig`, `src/global_init.zig`.
+- 관련 장: [02 심볼과 타입](02-symbols-and-types.md)(템플릿 확장, `type X const:`), [04 바이트코드 생성](04-bytecode-gen.md)(IR 소비, 레지스터), [06 ownership · borrow](06-memory-ownership.md)(move · borrow · 문장 단위 borrow 종료), [07 코루틴](07-coroutines-concurrency.md)(`yield`, `suspend_`, `fiber_resume`), [11 설계 원칙 검토](11-design-principles-review.md)(Julia 검토 3.4).

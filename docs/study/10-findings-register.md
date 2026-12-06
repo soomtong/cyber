@@ -1,351 +1,1719 @@
 ---
-aliases: [발견 이슈 종합표, findings]
+aliases: [발견 이슈 종합표, findings, findings register, 결함 등록부]
 tags:
   - study
   - cyber
   - bugs
+  - soundness
+  - language-design
   - maintenance
 ---
 
-# 부록. 학습 중 발견한 이슈 종합표
+# 10. 발견 등록부: 0.4.2 → 0.5.10의 결함 248건과 그 계통, 그리고 지금 열린 23개
 
-> 이 문서는 00~08장을 쓰면서 각 챕터 작성자가 소스를 읽고 실행해서 찾아낸 버그, 한계, 문서와 코드의 차이를 한곳에 모은 목록이다.
-> 줄 번호와 동작은 HEAD b40531a1, aarch64 macOS, Zig 0.17.0 기준이다.
-> 이 fork를 인수해서 고칠 사람에게 "어디부터 손대야 하는가"를 알려 주는 것이 목적이다.
-> 2026-11-06 갱신: `b40531a1..db9f636d`(50개 커밋)에서 고쳐진 항목에 커밋 해시를 적고, 코드가 옮겨간 항목에는 현재 줄 번호를
-> "현재 …" 로 덧붙였다. 표의 원래 줄 번호는 b40531a1 기준 그대로다. 표 밖에서 고친 것은 G절에 있다.
+## 1. 한줄 요약
 
-## 읽는 법
+`F-01` ~ `F-273`(번호 248개)을 0.5.10(c2e4dbd0) 기준으로 다시 판정했다. 242건은 닫혔고(결함이 아닌 F-60 하나 별도), 5건은 열려 있다.
+닫힌 항목의 잔여 6건, 이 장이 새로 실행으로 확인한 건전성 구멍 2건, 이번 재작성에서 다른 장(01 ~ 08장)이 찾은 코드 결함 9건을 더해
+열린 항목은 O-1 ~ O-23의 23개이고, 그보다 작은 코드 결함 12건과 문서 · 잔재는 표 둘로 묶었다. 닫힌 결함의 약 4분의 1(55건)은 규칙이
+없거나 틀린 설계 결함이고, 그 가장 큰 덩어리(22건)가 "sema의 단일 전진 통과로 하는 borrow checking"에서 나왔다. 구현 결함의 큰 덩어리 둘은
+"사용자가 닿는 컴파일러 assert"(21건)와 "스택을 옮기는 VM에서 스택을 가리키는 포인터"(10건)다. 지금 열린 것 가운데 호스트의 안전에 닿는 것은 넷이다:
+deny 셋을 모두 켠 호스트에서 파일을 읽는 `meta.load`(O-14), 스크립트만으로 호스트를 abort시키는 `^T` 별칭 use-after-free(O-3), 집합 밖
+오류 이름이 검사 없이 흘러 호스트를 abort시키는 `#[bind]` 함수 값 호출(O-15), spawn 스레드와 전역(O-1 · O-2).
 
-검증 표기는 세 가지다.
+## 2. 이 장이 다루는 설계 문제
 
-- 메인 재현: 이 문서를 취합한 사람이 CLI로 직접 다시 실행해 같은 결과를 확인했다.
-- 챕터 재현: 해당 챕터 작성자가 실행으로 재현했고 챕터에 명령과 출력이 실려 있다.
-- 코드 판독: 실행하지 못했거나 하지 않았고 소스를 읽어서만 확인했다. 틀릴 수 있으므로 고치기 전에 재현부터 한다.
+형식 의미론도 기계 검증된 타입 건전성 증명도 없는 언어 구현에서, 발견 등록부는 증명의 대용품이다. 증명은 "이 규칙 집합 아래에서
+well-typed 프로그램은 정의되지 않은 상태에 들어가지 않는다"를 한 번에 보이지만, 등록부는 그 명제의 반례를 하나씩 모아 규칙 집합이
+어디서 모자랐는지를 귀납적으로 드러낸다. 그래서 등록부가 설계에 되먹임이 되려면 결함을 증상(crash, 오답)만이 아니라 "어느 규칙이
+없었는가" · "어느 표현 선택이 그 규칙을 필요하게 했는가"의 축으로도 나눠야 한다.
 
-영향 열은 "이 런타임을 코딩 에이전트 루프에 임베딩한다"는 용도 기준이다.
+계보. 컴파일러 결함의 고전적 분류는 Yang · Chen · Eide · Regehr의 Csmith 논문("Finding and Understanding Bugs in C Compilers", PLDI 2011)이
+쓴 crash와 wrong-code의 구분이다. wrong-code는 컴파일러가 진단 없이 원본과 의미가 다른 코드를 내는 경우이고 miscompilation(진단이 없다는
+점을 강조해 silent miscompilation)이라고도 부른다. accepts-invalid · rejects-valid는 컴파일러 버그 추적기에서 굳은 어휘다(LLVM 이슈 라벨의
+`rejects-valid` · `crash-on-valid` · `miscompilation`은 확인했고, 같은 이름을 쓰는 것으로 아는 GCC Bugzilla의 keyword 목록은 페이지가 자동
+접근을 막아 원문을 확인하지 못했다). 건전성(soundness) 쪽의 기준은 Milner(1978)의 "well-typed programs cannot go wrong"과 그것을 progress ·
+preservation으로 정식화한 Wright · Felleisen(1994)이다. 증명이 없는 구현에서 반례를 공개 목록으로 관리하는 관행은 Rust 저장소의 `I-unsound`
+이슈 라벨("A soundness hole (worst kind of bug)")이 선례다. 그 라벨은 safe 코드가 undefined behavior에 닿는 모든 경로를 가리켜, 타입 규칙의
+빈칸과 컴파일러 · 표준 라이브러리의 구현 버그를 가리지 않는다(codegen 쪽에는 `I-miscompile`이 따로 붙는다). 이 등록부는 그 넓은 뜻을 원인으로
+둘로 쪼갠다. 규칙이 없어서 뚫린 것만 "건전성 구멍"이라 부르고, 규칙은 있는데 구현이 어겨서 뚫린 것은 증상 이름(use-after-free, double
+free)으로 부른다(3절). Csmith의 두 범주는 "호스트 abort"와 "조용한 오답"으로 이어받되 둘 다 넓혔다. crash는 컴파일러만이 아니라 VM의 crash도
+담고, 임베딩 런타임이라는 용도 때문에 한 단계 더 무겁게 본다. 컴파일러 panic이 곧 호스트 프로세스 종료이기 때문이다. 조용한 오답은 좁은
+뜻의 wrong-code에 표준 라이브러리의 틀린 결과를 더했다.
 
-- 치명: 호스트 프로세스가 죽거나, 조용히 틀린 결과가 나온다.
-- 높음: 안전 장치가 없거나 상태가 깨진다.
-- 중간: 에러 메시지, 디버깅, 문서에 문제가 있다.
-- 낮음: 용도와 거의 무관하다.
+다른 언어와의 차이는 결함이 "어디서 잡히는가"에 있다. Rust는 borrow checking을 MIR(desugar된 제어 흐름 그래프) 위에서 하므로, 새 표면 문법이
+생겨도 MIR로 내려가는 순간 같은 규칙이 적용된다(lowering이 맞는 한). Cyber는 sema가 AST를 IR로 바꾸며 앞에서부터 한 번 지나가는 동안 borrow · move 상태를
+기록하므로, borrow를 만들어 내는 표면 문법마다 주인 전파 규칙을 따로 써야 한다. 이 차이가 7절의 첫째 계통이다.
 
-처음 작성 때는 수정을 하나도 하지 않았다(src 불변). 각 항목의 "첫 걸음"은 제안이다. 이후 고쳐진 항목은 "첫 걸음" 칸에 날짜 · 커밋 해시를 적었다.
+## 3. 읽는 법
 
-## A. 호스트를 죽이거나 상태를 깨는 것
+- 기준: 저장소 c2e4dbd0("Release 0.5.10"). 소스 위치는 그 커밋 기준이다(HEAD 4c1687af는 기록 커밋 하나뿐이고 `src/`는 같다).
+- 실행: c2e4dbd0에서 ReleaseSafe로 빌드한 두 바이너리(`--version`은 `Cyber 0.5.10-DEV build-0-local`).
+  - macOS aarch64: `bin-mac/bin/cyber`
+  - Linux aarch64(musl 정적): alpine 컨테이너에서 `docker run --rm -v <bin>:/c -v <예제>:/w -w /w alpine /c/cyber x.cy`
+  - 예제 파일은 세션 scratchpad의 `ex/10/` 아래에 있다. 다른 장이 찾은 항목(O-14 ~ O-23, O-3의 06장 예제)은 그 장의 예제를
+    `ex/10v/`로 옮겨 이 장에서 두 바이너리로 다시 돌렸다(호스트 프로그램 `ex/08/probe_fv` · `lib_meta2`는 그 자리에서). 아래 출력에서
+    macOS의 예제 경로 접두(`/private/tmp/claude-501/s/457574095766/scratchpad/ex/10/` · `…/ex/10v/`)는 `$EX/`로 줄였다. Linux 출력의
+    경로는 `/w/`다. 두 바이너리 모두 aarch64이므로, 마지막 단계에서 배포판 x86_64 glibc 바이너리(`cyber-linux-x64.tar.gz`, 0.5.10 build-286-c2e4dbd,
+    docker `--platform linux/amd64` 에뮬레이션)로 `ex/10v/` 전체를 다시 돌렸다. 시간 값과 에뮬레이터가 덧붙인 abort 줄 말고는 출력이 같았다(O-22 포함).
+- 검증 표기.
+  - 실행 확인: 두 바이너리로 돌려 출력을 실었다.
+  - 코드 판독: 실행하지 않고 c2e4dbd0의 소스를 읽어 확인했다.
+  - 기록 인용: 릴리스 노트 · 결정 문서 · 옛 등록부의 서술을 옮겼고 다시 실행하지 않았다.
+- 닫힌 항목의 커밋은 등록부 행에 적힌 수정 커밋이 있으면 그것을, 없으면 그 행을 처음 "수정"으로 적은 커밋을 썼다. 여러 행을 한 번에 적은
+  기록 커밋은 실제 수정 커밋과 다를 수 있어, 0.4.18의 기록 커밋들(`91eb1664` · `306ee60b` · `c7a0ed23`)은 제목으로 수정 커밋을 찾아 바꿨다.
+  릴리스는 `git describe --contains`로 그 커밋을 처음 포함한 태그다. 릴리스 판정은 믿어도 되지만, 커밋 해시는 같은 릴리스 범위 안의
+  이웃 커밋일 수 있다.
 
-| ID | 증상 | 위치 | 검증 | 영향 | 첫 걸음 |
-| --- | --- | --- | --- | --- | --- |
-| F-01 | 제너레이터 본문의 지역 변수가 yield를 넘어 보존되지 않는다. `i := 10; yield i; i += 1; yield i; i += 1; yield i`가 10, 11, 11을 낸다. `for 0..3 \|i\|`는 소비 측에서 다른 호출이 끼면 무한 루프 | `bc_gen.zig:2345`(ret_gen), `vm.c:1415`(RET_Y에 되돌려 저장 없음), `thread.zig:17` | 메인 재현 + [07 §2.4](07-coroutines-concurrency.md) | 치명 | 2026-11-04 수정 `a2236c78`(`ret_gen` 프레임 저장 · `RET_Y` 되저장 · 재개 시 스택 검사) · `07e66fad` · `5d78b14f`, `project_coroutines.md`의 "제너레이터 프레임 보존 수정". 재현 코드가 10, 11, 12를 낸다 |
-| F-02 | yield를 넘는 관리 타입 지역(str 등)이 있으면 segfault | F-01과 같은 원인 | 챕터 재현 [07 실습 4](07-coroutines-concurrency.md) | 치명 | 2026-11-04 수정 `a2236c78` + `3422e526`(yield · 생성기 `return` 값에 `semaOwn`). `generator.cy`와 lib 테스트가 관리 타입 지역을 덮는다 |
-| F-03 | 제너레이터 안에서 panic이 나면 언와인드가 죽고 호스트 프로세스가 abort한다. `meta.stack_trace()`도 같다 | `thread.zig:1006~1009`(gen 분기가 반환 슬롯 1개를 가정), `recordCurFrames` | 메인 재현(ReleaseSafe CLI: `integer does not fit in destination type`) + [07 §2.5](07-coroutines-concurrency.md). 트레이스 빌드에서는 메시지가 `incorrect alignment`로 다르다 | 치명 | 2026-11-04 수정 `c8d85d6f`(`FrameInfo.prev_context()` · `prev_fp_slot()`이 `Generator.prev_fp`를 따라감) · `0ea223d9`(`meta.stack_trace`). 제너레이터 안 panic이 `panic: boom`과 프레임을 찍는다 |
-| F-04 | 첫 eval이 컴파일에 실패하면 다음 eval에서 SIGSEGV(구문 오류) 또는 `@program_init has already been declared`(의미 오류). 우회: 빈 소스를 먼저 eval하거나 실패 뒤 `cl_vm_reset` | `compiler.zig:310`(`cont`는 첫 성공 뒤에만 true) 근처로 추정 | 챕터 재현 [08 §7.3](08-embedding-builtins-tests.md). 원인은 코드 판독 | 치명 | 2026-11-08 수정 `f5f2d241`. 추정이 맞았다. 실패한 첫 컴파일은 core 타입 · core 청크 · main 청크를 반쯤 만든 채 `cont=false`로 남기고, 다음 컴파일이 core를 다시 올렸다. `cont`를 중간에 true로 바꾸는 것만으로는 부족했다(core 청크의 sema · 코드 생성이 `chunk_start` 뒤 범위에만 돌아 `No such field` panic). 지금은 `Compiler.first_compile_failed`를 세우고 다음 `VM.eval`이 `resetVM()`으로 처음부터 시작한다(fuel · 스택 상한 · printer · user data는 유지). 둘째 구멍: 성공 뒤 실패한 eval의 선언(`fn broken`, 바이트코드 없음)이 `persist_main` alias로 넘어가 다음 호출에서 SIGSEGV. `last_compile_failed`면 실패한 main 청크 자신의 선언은 넘기지 않고 이전 eval에서 물려받은 alias만 넘긴다. lib-test `Evals after a failed first compile.`(구문 오류 2회 · 의미 오류 · 다른 uri · `cl_vm_validate` · `persist_main` REPL 시나리오, 누수 검사 allocator) |
-| F-05 | `cl_vm_validate`/`cl_vm_compile`이 VM을 리셋해 `persist_main` 변수를 지운다. validate가 구문 오류로 실패하면 이후 eval이 깨지고 요약 조회가 SIGBUS | `vm.zig` `VM.compile`의 resetVM 호출(validate가 거침) | 챕터 재현 [08 §7.3](08-embedding-builtins-tests.md) | 높음 | 2026-11-08 수정 `707b03e1`. `VM.validate`가 reset 없이 현재 세션 위에 cont 컴파일하고 실행하지 않는다. 검증한 소스의 선언은 `Compiler.main_discarded`로 다음 eval에 넘기지 않는다(실패한 컴파일과 같은 규칙). 코드 생성은 하고, 검증이 처음 로드한 모듈의 `@init` · extern 바인딩은 `Chunk.rt_ready` · `rt_inited`로 다음에 도는 프로그램이 대신 한다. SIGBUS 쪽은 F-04 수정이 먼저 막았다. `cl_vm_compile`은 전체 프로그램 컴파일이라 그대로 reset(헤더에 명시). lib 테스트 `cl_vm_validate checks against the session without resetting it.`, `docs/decisions/project_vm_validate.md` |
-| F-06 | 스크립트가 `use c` 없이 `p := as[Ptr[int]] 8; print(p.*)`로 임의 주소를 역참조해 프로세스를 죽인다 | `as[Ptr[T]]` 캐스트 sema | 메인 재현(`Segmentation fault at address 0x8`) + [08 §7.4](08-embedding-builtins-tests.md) | 치명 | 2026-11-08 `534a0a9d`. 컴파일 옵션 `deny_raw_ptrs`(`CLEvalConfig` · `CLCompileConfig`, 기본 false)를 켜면 표준 모듈이 아닌 청크의 식이 `Ptr[T]` · `PtrSpan[T]` · `?Ptr[T]` 타입이면 `Raw pointer type ... is not allowed.` 컴파일 오류(`sema.check_raw_ptr`). `Ptr[int](8)` · `as[Ptr[int]] &x` · `alloc(int)` · `PtrSpan[int]{length=4}`도 막힘. `docs/decisions/project_deny_raw_ptrs.md`. CLI 기본은 그대로 열림 |
-| F-07 | 비-main 스레드의 `await`가 `@panic("TODO")`로 프로세스를 죽인다. 스레드 panic의 원래 메시지는 사라지고 `Spawned thread did not finish.`만 남는다 | `vm.zig`의 zAwait | 코드 판독 + [07 §2.6](07-coroutines-concurrency.md) | 높음 | 2026-11-08 수정 `56af553f`. spawn된 스레드의 `await`도 main처럼 블록하고, 기다리는 스레드(main 포함)는 큐에 쌓인 스레드 작업을 직접 실행해 풀이 가득 차도 교착하지 않는다(`Pool.run_queued_task`). 스레드 panic 메시지는 공유 상태(`FutureSyncState`)로 전달되어 `Spawned thread panicked: boom`이 된다(중첩이면 겹침). VM 해제 때 worker 스레드를 멈추고 join한다(이전에는 해제된 풀 위에서 잠든 채 남아 다음 VM이 깨우면 세그폴트). behavior `concurrency/spawn.cy`(중첩 · 깊이 30 체인 · 팬아웃), lib `Spawned threads stop with the eval and do not abort the host.`, `docs/decisions/project_spawn_nested_await.md` |
-| F-08 | 컴파일러의 `std.debug.panic` 경로가 호스트를 abort시킨다. 알려진 사례: 한 함수에 지역 변수 257개(256개는 통과) | `sema.zig:3416`(`LocalVarS.id`가 u8, 현재 `sema.zig:50` 선언, 검사는 `checkLocalLimit` · `checkParamLimit` · `checkArgLimit` · `checkFieldLimit` 약 3395~3430) | 메인 재현(`integer does not fit in destination type`) + [03 §7](03-sema-and-ir.md) | 치명 | 2026-11-08 수정 `04096230`. u8 폭은 그대로 두고 sema가 한계를 컴파일 오류로 보고한다: 한 함수(main 포함)의 IR 지역(매개변수 · 숨은 임시 포함) 256개 초과는 `Too many local variables.`, 매개변수 255개 초과(함수 · 람다 · 함수 타입, `FuncSig.numParams` · `Proc.numParams`가 u8)는 `Too many parameters.`, 구조체 필드 255개 초과(init `nargs` · 필드 `idx`가 u8)는 `Too many fields.`, C 가변 인자 호출의 인자 255개 초과는 `Too many arguments.`. 같은 계열이던 매개변수 257개(`numParams += 1` overflow · 호출 `nargs` 캐스트)와 필드 300개 init도 같이 막았다. 테스트 `functions/too_many_locals_error.cy` · `types/struct_too_many_fields_error.cy` · lib-test `Compiler limits are compile errors, not panics.`(경계값 255 · 256은 정상 실행 확인) |
-| F-09 | 같은 계열의 다른 한계: 루프 본문 `s += 1` 9000줄 이상, if 본문 17000줄 이상, 점프 오프셋 `int16_t`(앞 점프가 32767단위를 넘으면 런타임 크래시) | `bc_gen.zig`의 점프 패치, `vm.c:867`(현재 861, 여전히 `int16_t`) | 챕터 재현 [04 §5](04-bytecode-gen.md), [05 §5 실습 6](05-vm-runtime.md) | 높음 | 2026-11-08 수정 `8560b025`. `chunk.zig` `checkJump`가 패치 때 거리를 재서 `Function body too large. A jump can span at most N bytecode slots.` 컴파일 오류(`jump` · `break` · `continue`는 32767, `jump_f` · `jump_t`는 65535). 폭은 그대로. lib-test `Jumps past the one-slot offset are compile errors` |
-| F-10 | 스택 포인터 패치 구멍. 스택이 재할당될 때 main 프레임의 `&x`, `call_ptr`/`call_union`로 부른 호출 중의 포인터는 갱신되지 않아 쓰레기를 읽는다 | `thread.zig:890`(init 프레임 미패치, 현재 902), `bc_gen.zig:3127`(ptr_table은 call/call_host만, `call_ptr` · `call_union`은 현재 2125 · 2151) | 챕터 재현 [04 §7](04-bytecode-gen.md), [05 §7](05-vm-runtime.md) | 치명 | 2026-11-08 수정 `c94f1569`. `growStackPrecise`가 main(`.init`) 프레임도 패치하고, `gen_call_ptr` · `gen_call_union` · `gen_call_trait`가 `push_site_ptr_layout`으로 `ptr_table` 항목을 남긴다. behavior 테스트 `functions/stack_grow_ptr_patch.cy`, `docs/decisions/project_stack_ptr_patch.md`. (`a2236c78`은 `gen_next` · `gen_end`만 더했었다) |
-| F-11 | `g := math.sqrt; g(16.0)`처럼 호스트 함수를 함수 값으로 쓰면 segfault. `addr \| (1<<63)`가 정의되지 않은 시프트라 컴파일러가 대입을 지운다 | `vm.c:1718`(FN_HOST, 현재 1695) | 챕터 재현 [05 §5 실습 6](05-vm-runtime.md) | 높음 | 2026-11-06 수정 `dfaab96a`(`vm.c` `FN_HOST`가 `(u64)1 << 63`, 현재 1704). `g := math.sqrt; g(16.0)`이 `4`. 테스트 `modules/math.cy` |
-| F-12 | `#[generator]` 밖에서 `yield`를 쓰면 컴파일러가 segfault | `sema.zig:711`(현재 724) | 챕터 재현 [07 §7.1](07-coroutines-concurrency.md) | 높음 | 2026-11-04 수정 `3aa5b400`(컴파일 오류, 테스트 `concurrency/yield_outside_generator_error.cy`) |
-| F-13 | 끝난 제너레이터에 `next()`를 한 번 더 부르면 릴리스 CLI가 `unexpected 4`만 찍는다. `gen_next`/`gen_end`에 debug sym이 없다(추정) | `bc_gen.zig:720, 733` | 챕터 재현 [07 §2.5](07-coroutines-concurrency.md) | 중간 | 2026-11-04 수정 `a2236c78`(`pushFCode`로, 현재 `bc_gen.zig:719` · `734`). `panic: Generator is already done.`을 찍는다 |
-| F-14 | 빌림 `&int` 매개변수를 받는 제너레이터는 힙 스냅샷에 스택 주소를 담아 use-after-return이 된다. 컴파일 에러가 없다 | sema의 `semaLift` 우회 | 챕터 재현 [07 실습 8](07-coroutines-concurrency.md) | 높음 | 2026-11-08 수정 `a7418c29`. `#[generator]` 함수의 `borrow_only` 매개변수(`&T` · `[&]T` · 빌림 필드 구조체 · `&self` 수신자)는 `A \`#[generator]\` function can not take the borrow type ... as a parameter.` 컴파일 오류. 같이 발견한 구멍으로 `?&T`가 빌림으로 취급되지 않아 lift · `scope` 없는 반환 · 제너레이터 매개변수를 모두 통과했는데, Option이 자식의 `borrow_only`를 물려받게 했다(core `Option.@init`에 `scope`). behavior `concurrency/generator_borrow_param_error.cy` · `generator_borrow_option_param_error.cy` · `memory/lift_borrow_option_error.cy`, `docs/decisions/project_generator_borrow_params.md` |
-| F-79 | 부분 이동 뒤 옮겨 나간 멤버에 재대입(`a := move p.a; p.a = Res{name='a2'}`)이 컴파일되지만 멤버 상태를 되살리지 않는다. `set_field`가 이미 `a`로 옮겨 간 옛 값을 파괴해 `Res.@deinit`이 두 번 돌고(재대입 시점 · `a`의 블록 끝), 새 값 `a2`는 상태가 죽은 채라 `@partial_destruct`가 건너뛰어 누수된다. 대입 뒤 `p.a` 읽기는 여전히 `Member is no longer alive.` | `sema.zig` `semaAssignStmt`의 `.value_field` 분기(죽은 멤버 검사 · 상태 복원 없음) | 메인 재현(`deinit a` 2회, `deinits=3`, `a2` 없음) + [06 §7.1 19번 · Q9](06-memory-ownership.md) | 치명 | 2026-11-09 수정 `96007fe5`. 되살리기 채택: `semaAssignToAccessStmt`가 우변 평가 전에 멤버 상태 칸을 읽어 죽은 칸이 있으면 옛 값 파괴 없이 저장하고 칸을 true로, 모든 칸이 살아나면 변수는 다시 온전(통째 `move` 가능). 일부만 산 중첩 멤버는 `@partial_destruct`로 산 멤버만 파괴. 선언 블록 밖에서는 `Can only assign to a moved member of a variable declared in the same block.` 테스트 `memory/partial_move_struct_fields.cy` · `partial_move_member_assign_block_error.cy`. `docs/decisions/project_partial_move.md` 결정 6 |
-| F-80 | 부분 이동된 변수에서 `@deinit` 있는 멤버의 하위 필드를 읽으면(`type Two: a Res, b Res; b := move t.b; t.a.name`) 컴파일러가 `index out of bounds: index 3, len 2` panic으로 호스트를 죽인다. 상태 칸이 더 있는 구조체에서는 형제 멤버의 칸을 읽어 거짓 `Cannot copy a partially moved value.`. `semaField`가 1칸짜리 멤버 안으로 들어가며 `state_len`을 `fieldStateLen(str) = 3`(`str`은 core.cy 구조체)으로 늘려서다. 기존 테스트는 첫 멤버를 옮기고 둘째를 읽는 순서라 드러나지 않았다 | `sema.zig` `semaField` | 메인 재현(F-79 테스트 작성 중) | 치명 | 2026-11-09 수정 `96007fe5`. `step_member_access_path`가 수신자 타입에 `@deinit`이 있으면 경로를 그대로 둔다(하위 멤버는 그 1칸을 공유). 테스트 `memory/partial_move_struct_fields.cy` 끝 절 |
-| F-81 | struct 필드 · enum case · choice case · cunion case의 이름이 한 타입 안에서 겹치면(`type Color enum: case red, case red`) 컴파일러가 `panic: Unsupported: .enum_case`(`.field` · `.choice_case` · `.union_case`)로 호스트를 죽인다(ReleaseSafe CLI 종료 코드 134). `reportDupSym`이 "First declared at" 문맥을 붙이려고 선언 노드가 없는 sym에 `declNode()`를 부른다 | `sema.zig` `reportDupSym`, `sym.zig` `declNode` | 메인 재현(F-41 할당 실패 퍼즈의 누수 지점 조사 중) | 치명 | 2026-11-10 수정 `c02451d3`. `Sym.declNodeOrNull`을 더해 선언 노드가 없는 sym이면 문맥 없이 'CompileError: `red` has already been declared as a `enum_case`.'만 보고한다(위치는 두 번째 선언). 같은 커밋이 타입 선언이 중간에 실패할 때의 누수 셋도 막는다: trait가 예약한 멤버 함수(`GenericTrait.members_cap`), enum · choice · cunion의 cases 리스트. 테스트 `types/enum_dup_case_error.cy` · `choice_dup_case_error.cy` · `struct_dup_field_error.cy` · `cunion_dup_case_error.cy`, lib-test `A type declaration that fails part way frees what it reserved.` `docs/decisions/project_compile_alloc_failure.md`의 "부수 발견" |
+### 결함 분류(jargon)
 
-## B. 조용히 틀린 결과를 내는 것
+| 분류 | 뜻 |
+| --- | --- |
+| 건전성 구멍(soundness hole) | 타입 · borrow 규칙에 빈칸이 있어, 규칙을 모두 통과한 프로그램이 raw pointer 없이 정의되지 않은 동작에 닿는다. `I-unsound`의 부분집합이다. 그 라벨은 구현 버그로 뚫린 경우도 담지만 여기서는 규칙 쪽만 가리킨다 |
+| use-after-free · dangling 등 메모리 손상 | 규칙은 맞는데 구현이 어겨서, 해제된 힙 · 옮겨진 스택을 읽거나 쓴다(temporal safety). 표에는 범위 밖 접근(spatial, F-93)과 type confusion(F-128)도 넣었다. 넓은 뜻에서는 이것도 unsoundness다 |
+| double free | 같은 값의 소멸자 · 해제가 두 번 돈다(소멸자만 두 번 도는 double drop 포함) |
+| data race | 두 스레드가 동기화 없이 같은 메모리에 접근하고 그중 하나 이상이 쓰기다. 닫힌 항목에는 없고 열린 O-2가 이것이다 |
+| 조용한 오답 | 컴파일 · 실행이 성공하고 값만 틀린다. 좁은 뜻의 wrong-code(silent miscompilation: 컴파일러 · VM이 의미와 다른 코드를 냄)에, 표준 라이브러리의 틀린 결과와 정의된 의미 자체가 함정이던 경우를 더한 범주다(9절 표 머리에 내역) |
+| 호스트 abort | 컴파일러 · VM이 panic · segfault로 호스트 프로세스를 끝낸다. Csmith의 crash를 런타임까지 넓힌 것. 메모리 손상의 결과로 abort하는 것은 원인 쪽 분류에 넣었다 |
+| 잘못된 프로그램 수용(accepts-invalid) | 오류여야 할 프로그램이 통과하지만 메모리 안전은 깨지지 않는다 |
+| 맞는 프로그램 거부(rejects-valid) | 매뉴얼상 맞는 프로그램이 컴파일 오류 |
+| 보안(권한 우회) | 호스트가 건 권한 설정(`deny_*`, 모듈 허용 표) 밖의 효과를 스크립트가 낸다. 메모리 안전과는 다른 축이다. 열린 O-14 |
+| 동시성 · 평가 순서 · 누수 · 자원 제한 · 성능 · 플랫폼 · 진단 · API · 문서 불일치 | 이름 그대로 |
 
-| ID | 증상 | 위치 | 검증 | 영향 | 첫 걸음 |
-| --- | --- | --- | --- | --- | --- |
-| F-20 | 컴파일타임 평가(cte)가 복합 대입(`+=` 등)을 버린다. 같은 함수가 런타임에서는 15, `const x = f()`에서는 5. `for 0..10 \|i\|: total += i`를 const로 평가하면 45 대신 9 | `cte.zig:423`(변수), `cte.zig:460`(벡터 원소) | 메인 재현(15와 5) + [03 §7.1](03-sema-and-ir.md) | 치명 | 2026-11-08 수정 `02f39e67`. `eval_assign_right`가 세 분기(`ct_var` · `deref` · 벡터 원소) 모두에서 `left op right`를 평가하고 목적지 타입을 검사한다. 컴파일 타임 벡터 원소 읽기(`v[i]`, 이전 `TODO ct_var`)를 추가했고 범위 밖 인덱스는 `Index out of bounds.` 컴파일 오류. cte가 지원하지 않는 연산(`float`의 `+` 등)은 조용히 버리지 않고 `Unsupported inline eval` 오류. 테스트 `meta/ct_op_assign.cy` · `meta/ct_vector_index_error.cy`, `docs/decisions/project_cte_op_assign.md` |
-| F-21 | 오버로드는 선언 순서대로 처음 성공하는 후보를 고른다. `float` 오버로드를 먼저 선언하면 `int` 인자도 `float` 쪽으로 간다. 파라미터가 같고 반환만 다른 오버로드도 에러 없이 통과 | `sema_func.zig`(롤백 TODO는 653) | 메인 재현(`show(n)`이 `float`) + [03 §7.1](03-sema-and-ir.md), [02 §5](02-symbols-and-types.md) | 높음 | 2026-11-08 수정 `cf4aa84a`. 1단계로 암시적 변환 없이 매개변수 타입이 그대로 맞는 후보(정수 리터럴은 `int` · `raw` 매개변수에만)를 선언 순서와 무관하게 고르고, 없으면 2단계로 이전 동작(선언 순서 · 암시적 변환). 매개변수가 같고 반환만 다른 오버로드는 선언 시 `X has already been declared with the same parameters.` 컴파일 오류. 테스트 `functions/call_overload_exact.cy` · `call_overload_ret_only_error.cy`, `docs/decisions/project_overload_exact_match.md`. 롤백 TODO는 그대로. 2026-11-25: 두 후보가 같이 맞고 어느 쪽도 더 구체적이지 않으면 컴파일 오류(`call_overload_ambiguous_error.cy`) |
-| F-22 | trait 구현 검사가 파라미터 타입 불일치를 무시한다(trait는 `k float`, 구현은 `k int`가 컴파일). `Dyn`으로 부르면 값이 깨진다. 파라미터가 trait보다 적으면 컴파일러가 index out of bounds로 죽는다 | `types.zig:625~640`(`get_trait_method_impl`의 안쪽 `for`의 `continue`, 현재 609 · 루프 626~630) | 메인 재현(컴파일되고 실행됨) + [02 §5](02-symbols-and-types.md) | 높음 | 2026-11-08 수정 `40bfa711`. `get_trait_method_impl`이 매개변수 개수 · 모든 매개변수 타입 · 반환 타입이 정확히 같은 메서드만 구현으로 채택한다(안쪽 `for`의 `continue`가 바깥 `while`에 걸리지 않던 것, 길이 검사 없음). 세 경우(타입 불일치 · 적은 매개변수 · 많은 매개변수) 모두 `X does not implement fn ... from Trait.` 컴파일 오류. 이 검사로 `os.File`이 `io.Writer`의 `write([&]byte)`를 구현하지 않은 것이 드러나 추가(`Dyn[io.Writer]` 회귀는 `modules/os.cy`). 테스트 `types/trait_param_type_error.cy` · `trait_param_count_error.cy` · `trait_param_extra_error.cy` |
-| F-23 | 템플릿 캐시 비교가 틀리다. 비-Type 매개변수에서 조기 return해 `Buf[1,47]`이 `Buf[1,45]`로 조용히 대체된다 | `template.zig:189~224` | 챕터 재현 [02 §5](02-symbols-and-types.md) | 높음 | 2026-11-08 수정 `1ec8d581`. `VariantKeyContext.eql`이 비-Type 매개변수(`int` · `EvalInt` · `EvalStr` · 함수 시그니처 · 함수 심볼 · enum)에서 다르면 false, 같으면 다음 매개변수로 넘어간다. 함수 템플릿 캐시도 같은 문맥이라 함께 고쳐짐. 테스트 `types/template_const_params.cy`(`Buf[1, 1..59]` 크기 · 타입 동일성) |
-| F-24 | 문자열 리터럴이 65536바이트 이상이면 길이가 잘린다(65536 → 0, 70000 → 4464). 길이가 `const_str`의 16비트에 들어간다 | `bc_gen.zig:1272`(현재 1489~1494 `pushConstString`, `len << 48`) | 메인 재현(70000 → 4464) + [04 §7](04-bytecode-gen.md) | 중간 | 2026-11-08 수정 `10f8290b`. `pushConstString`이 65535바이트 초과를 `String literal too long. A string literal can have at most 65535 bytes.` 컴파일 오류로 보고(보간 문자열의 조각도 같음). 인코딩은 그대로. lib-test `String literals past 65535 bytes are compile errors` |
-| F-25 | 빌림 검사 구멍. `Local.parent_local`이 대입되지 않아 `active_borrows` 감소가 죽은 코드라 `r := &a; a.append(4)`가 막힌다(과잉 거부). 반대로 `&&`를 먼저 쥐고 `&`를 나중에 만들면 통과하고, 블록을 벗어난 빌림 재대입도 못 막는다(과소 거부) | `sema.zig:322`, `:4926`(현재 4982, `parent_local`은 `cy.NullId`로만 초기화) | 챕터 재현 [06 §7.1](06-memory-ownership.md) | 높음 | 2026-11-08 수정 `77d3e881`. 모델을 `docs/decisions/project_borrow_model.md`에 적고 구현: 지역에 저장된 빌림만 세고(`bindBorrowLocal`, 공유 · 배타 계수 2종) 블록이 끝나면 푼다. 인자로 넘긴 빌림은 문장과 함께 끝나 `peek(&a); a.append(4)`가 통과. `&&`가 살아 있는 동안 `&` · `&self`는 `Cannot borrow \`a\`. There is an active exclusive borrow to it.`, 같은 호출의 `&&a`와 `&a[0]`는 순서 무관하게 오류, 재대입은 `\`ref\` can not outlive \`b\`.`. 수명은 어휘적이라 같은 블록의 `elem := &a[2]; a << 4`는 여전히 오류(매뉴얼을 모델대로 고침). 이 검사가 core `Wyhash.final`의 실제 use-after-scope(`input = scratch[0..16]`)를 드러내 고쳤다 |
-| F-26 | `Array.append(val T)`가 복사해서 `@deinit`이 원소마다 3번 돈다. NoCopy 원소는 append 불가. `Array.clone()`은 없는 필드 때문에 컴파일되지 않고 `ArrayStore.append(slice)`는 블록이 두 번 실행된다 | `core.cy`(현재 `Array.append` 1888, `Array.clone` 1912, `ArrayStore.append(slice)` 1712) | 챕터 재현 [06 §7.1](06-memory-ownership.md) | 높음 | 2026-11-08 수정 `3979bb13`. `append` · `insert`가 `@ptr_init(…, move val)`로 매개변수를 옮기고(`^T` · 함수 값은 호출자 관리라 retain 유지), `ensure_cap`은 `@memcpy`로 원소를 옮겨 복사 생성자 · 파괴자를 부르지 않는다. 실습 6의 `deinit` 3회가 1회(배열이 죽을 때)로. `clone`은 `header = length`, `ArrayStore.append(slice)` 중복 블록 삭제. `NoCopy` 원소는 다른 복사 메서드(`init(val T)` 채우기 등) 때문에 여전히 `Array[R]{}`부터 컴파일되지 않는다(결정 문서 "남은 것"). 2026-11-11 `e46d0e39`으로 해결(사용자 결정): 리터럴은 원소를 옮겨 받고, 복사하는 메서드는 `#[cond=type.is_copyable(T)]`로 빠지고, 읽기는 `&a[i]`, 순회는 새 `for a \|&r\|`(`next_borrow`). `x := a[0]` · `for a \|r\|`는 복사 오류 그대로. `Array[Array[int]]`도 된다. `docs/decisions/project_array_nocopy_elem.md`, 테스트 `memory/array_nocopy_elem.cy` 외 오류 테스트 6개. behavior `memory/array_append_move.cy`, `docs/decisions/project_array_append_move.md`. `90fafc1f`는 ArrayStore 순회만 더했었다 |
-| F-27 | 구조체 필드(`str` 포함)를 가진 관리 구조체의 `move f.b`(부분 이동)가 `core.cy:2849`의 컴파일타임 `if \|x\|` 미지원으로 컴파일되지 않는다. 문서의 예제가 이 형태 | `core.cy:2849`(현재 2954) | 챕터 재현 [06 §7.1](06-memory-ownership.md) | 중간 | 2026-11-08 수정 `19873949`. `ct_inline`이 `#if <opt> \|x\|:`를 지원한다. 같이 드러난 것: 템플릿의 `#partial_destruct` 오타, `?PartialStructLayout`(zero-union 옵션) 해제가 포인터를 힙 객체로 release, 멤버 읽기 검사가 `state_offset` 대신 필드 색인을 더해 중첩 멤버 이동 뒤 형제 거부, 멤버 통째 이동이 첫 상태 칸만 비활성(이중 해제), 부분 이동된 값의 통째 복사 · 빌림 · 이동 미검사. 상태 모델: `@deinit` 없는 구조체 필드만 하위 상태를 펼치고 `str` 등 `@deinit` 있는 타입은 상태 하나로 통째로만 이동(`Cannot move a member out of \`Res\`...`), 통째 사용은 `Cannot copy|borrow|move a partially moved value.`. 테스트 `memory/partial_move_struct_fields.cy` + 오류 4종, `docs/decisions/project_partial_move.md` |
-| F-28 | `type X const:`의 결과 타입 이름이 덮어써진다(`IntBox`가 `Pick[int]`로 개명). `const` 매개변수로 `bool`, `EvalStr`, enum을 쓰는 타입 템플릿은 컴파일러 패닉 | `sema_type.zig:27~30`, `template.zig` | 챕터 재현 [02 §5](02-symbols-and-types.md) | 중간 | 이름 덮어쓰기는 2026-11-04 수정 `ab8163bc`(`resolve_type_const`가 본문이 만든 타입만 개명, 테스트 `meta/type_const.cy`). `bool` · `EvalStr` · enum `const` 매개변수 패닉은 2026-11-08 수정 `bb5d1a05`(해시 · 비교에 `bool` · 모든 폭 정수, 이름 출력을 `writeTemplateParam` 하나로, `EvalStr` 인자 이중 해제 수정, 지원 밖 타입은 컴파일 오류. 테스트 `types/template_const_param_kinds.cy` · `template_const_param_type_error.cy`, `docs/decisions/project_template_const_params.md`) |
-| F-29 | 정상 종료 시 전역 `@deinit`이 main 지역보다 먼저 돈다. `single_run`/panic의 `freeHeapPages` 스윕은 `@deinit`을 한 번도 돌리지 않는다 | 종료 경로 | 챕터 재현 [06 §7.1](06-memory-ownership.md) | 중간 | 2026-11-08 순서 수정 `19873949`. `sema_program`이 main 지역을 선언 역순으로 먼저 정리한 뒤 `@program_deinit`을 부른다(`return`과 같은 순서). `single_run` · panic 스윕이 `@deinit`을 돌리지 않는 것은 계약으로 문서화(매뉴얼 Deinitializers 절, `docs/decisions/project_program_deinit_order.md`). 릴리스 CLI는 ReleaseSafe라 `single_run`이 아님. 테스트 `memory/program_deinit_order.cy` |
-| F-30 | `-` 가시성이 `fn`, 필드, 변수에서 강제되지 않는다(`use *`에서 `-type` 별칭을 거르는 것이 전부) | `module.zig` | 챕터 재현 [02 §5](02-symbols-and-types.md) | 중간 | 2026-11-09 수정 `2646638d`. 매뉴얼대로 강제한다. `fn` · 메서드 · `global` · `const` · 타입(struct · cstruct · enum · choice · trait · cunion · 템플릿 · 별칭) · 필드의 `-`가 `Sym.metadata.private`가 되고, `module.getResolvedSym`과 sema의 필드 조회 네 곳이 접근 노드의 청크(`node.src()`, `srcUri`가 같으면 같은 모듈)와 선언 청크를 비교해 'Can not access the private symbol `x` in `m`.' 컴파일 오류. struct · trait · cunion AST에 `hidden` 추가(cy.cy 미러 포함), 오버로드 가시성 불일치 오류, 폴백(core) 조회는 private을 없음으로. 테스트 `modules/visibility*.cy` · `modules/private_*_error.cy` 14종 · `functions/overload_visibility_error.cy`, lib-test persist_main. `docs/decisions/project_symbol_visibility.md` |
-| F-31 | `meta.stack_trace()`가 `pop()`을 두 번 불러 가장 바깥 프레임 두 개를 지운다. `dump_frame`은 `chk_stk`의 `stack_size`를 `+3`에서 읽는다(정답은 `+2`) | `meta.zig:194~195`, `debug.zig:59` | 챕터 재현 [04](04-bytecode-gen.md), [05](05-vm-runtime.md) | 낮음 | `stack_trace` 쪽 2026-11-04 수정 `0ea223d9`(가장 안쪽 호스트 프레임만 뺌, 현재 `meta.zig:188~198`). `dump_frame`의 `+3`은 2026-11-06 수정 `ca4ea5b8`(`debug.zig:59`가 `+2`, locals가 프레임 크기 안에서 끝남). 맨 위(main)에서 부르면 main에 `chk_stk`가 없어 `@program_deinit`의 메타데이터를 읽고 locals가 비는 한계는 남음 |
-| F-32 | `try ... else err:`는 파서를 통과하지만 sema가 항상 `Unsupported statement: tryStmt`로 거부한다. 문서의 `catch err:`는 파서 단계에서 거부된다 | `sema.zig`, `docs.md:2667` | 챕터 재현 [03 §7.2](03-sema-and-ir.md) | 중간 | 2026-11-09 구현 `e2998e91`. 매뉴얼의 Unwrap block대로 `try: … else |err|: …`. 오류는 값이라 런타임 catch가 없으므로 sema가 `block outer: block body: <본문>; break outer / err := _try_err; <else>`로 낮추고, 본문 안 `!`(`unwrap_res`)의 오류 분기가 `Proc.try_ctx`를 보면 `return` · panic 대신 숨은 지역에 오류를 넣고 body 블록으로 `break`한다. 새 IR · 바이트코드 없음, 죽은 `ir.TryStmt` · `bc_gen.gen_try_stmt` 삭제. 테스트 `control_flow/try_block*.cy`. `docs/decisions/project_try_block.md` |
-| F-33 | `cyber -cc`, `-tcc`가 sema 단계에서 `Expected function implementation.`으로 실패한다. `cyber fmt`는 `TODO: Embed src/tools/fmt.cy` panic(종료 134) | `sema.zig:2870`(현재 2849), `main.zig:121` | 챕터 재현 [03](03-sema-and-ir.md), [08](08-embedding-builtins-tests.md) | 낮음 | `cyber fmt`는 2026-11-11 구현(`src/format.zig`, `docs/decisions/project_fmt.md`). `-cc` · `-tcc`는 용도 범위 밖. 2026-11-23 C 백엔드 삭제(F-195) |
+축은 둘이다. "설계"는 규칙이 없거나 틀렸던 결함(고치려면 언어 · 표준 라이브러리의 계약을 바꿔야 함), "구현"은 규칙은 맞고 코드가 그
+규칙을 지키지 못한 결함이다. "건전성 구멍"은 정의상 모두 설계 축이다. borrow checking 구멍은 [06장](06-memory-ownership.md)과
+`docs/decisions/project_borrow_model.md`의 뿌리 R1 · R3 ~ R6(다섯 개. 결정 문서에 R2는 없다)과 대응시킨다.
 
-## C. 자원 제한이 없는 것
+## 4. 한눈에 보기
 
-| ID | 증상 | 위치 | 검증 | 영향 | 첫 걸음 |
-| --- | --- | --- | --- | --- | --- |
-| F-40 | 스택 성장에 상한이 없다. 무한 재귀 1초에 최대 RSS 4.5GB. 메모리 한도 API도 없다 | `thread.zig`의 `growStackAuto`(1.5배, 상한 없음, 현재 861~870) | 챕터 재현 [05 §5](05-vm-runtime.md) | 치명 | 2026-11-08 수정 `f03cf24c`. 스레드마다 `stack_limit`(기본 128 MiB, `thread.default_stack_limit`)을 두고 `growStackAuto`가 그 이상 키우지 않는다. 상한에 닿으면 `Stack overflow. The stack limit is N bytes.` panic(`CL_ERROR_PANIC`, VM 재사용 가능). 호스트 API `cl_vm_set_stack_limit(vm, bytes)`(0 이하 무제한, spawn 스레드에 전파). 긴 panic 트레이스는 양 끝 20프레임 + `... N frames omitted ...`. 결정 문서 `project_stack_limit.md`, lib-test `cl_vm_set_stack_limit turns runaway recursion into a panic.`. 힙까지 포함한 VM 전체 한도는 F-41(2026-11-10 수정) |
-| F-41 | `CLAllocator`가 Zig `std.mem.Allocator` 배치라 C 호스트가 `cl_vm_initx`로 할당 상한을 걸기 어렵다 | `capi.zig:32-38` | 코드 판독 + [08 §7.4](08-embedding-builtins-tests.md) | 높음 | 2026-11-10 수정 `b7fdf554`(메모리 한도) · `eee5bcdb`(C용 메모리 함수). 한도: `cl_vm_set_memory_limit(vm, bytes)` · `cl_vm_memory_used(vm)`. VM의 할당자 위에 계수 래퍼 `MemAccount`를 얹고, 스크립트가 힙이나 스택을 키우는 지점(`Heap.reserve`, `growHeapPages`, `growStackAuto`)에서만 검사해 `panic: OutOfMemory`(`CL_ERROR_PANIC`)로 끝낸다. panic은 힙 페이지와 커진 스택을 반환해 같은 한도로 VM을 다시 쓸 수 있다. `spawn` 스레드도 같은 한도. 컴파일 단계 · 호스트 함수의 할당은 세기만 한다. 훅: `cl_vm_init_mem(CLMemFuncs)`가 `ctx` + `alloc(ctx, size, align)` + `free(ctx, ptr, size, align)`로 VM을 만든다(제자리 성장 훅은 없음). 결정 문서 `project_memory_limit.md` · `project_c_mem_funcs.md`, lib-test `cl_vm_set_memory_limit …` 2개 · `cl_vm_init_mem runs a VM on the C memory functions of a host.`, `examples/libcyber/host_tool.c`. 할당 실패(호스트 `alloc`의 `NULL`)는 같은 날 `87248791`로 정의된 동작이 됐다: 컴파일 중이면 `CL_ERROR_COMPILE`(요약 `CompileError: OutOfMemory` 계열, 리포트 메모리도 없으면 빈 요약)이고 다음 eval이 VM을 reset한다(`persist_main` 세션은 앞선 지역 변수 · 선언을 잃는다), 실행 중이면 `panic: OutOfMemory`, 실행 뒤 정리 중이면 `CL_ERROR_UNKNOWN`. 요약 API는 메모리가 없으면 null `CLBytes`. 퍼즈(N번째 할당만 실패, 새 VM의 eval 10444회): 수정 전 정상 8554 · 누수 1261 · 종료 629 → 수정 뒤 누수 0 · 종료 0. lib-test `An allocation that fails during an eval is an error, and the VM can be used again.` 결정 문서 `project_compile_alloc_failure.md`. 남은 것: VM 생성(`cl_vm_init*`)과 값 생성 API(`cl_str_init*` 등)의 할당 실패는 여전히 `fatal` |
-| F-42 | fuel의 off-by-one. `--fuel < 0`이라 fuel N이면 N번 통과하고 N+1번째 체크포인트에서 멈춘다. 호스트 함수 안에서 막힌 호출은 interrupt로 끊지 못한다 | `vm.c:330-336` | 챕터 재현 [05 §2.7](05-vm-runtime.md), 결정 문서 `project_vm_interrupt.md` | 중간 | 2026-11-06 문서로 확정(코드 그대로): fuel N은 검사점 N개를 통과시키고 N+1번째에서 멈춘다. `cyber.h`의 `Limits each following eval to fuel checkpoints`와 같은 뜻이며 `project_vm_interrupt.md`에 적음. 호스트 함수 안에서 막힌 호출은 `project_tars_agent_runtime_review.md`의 알려진 한계 |
-| F-43 | 순환 참조는 수거도 탐지도 없다. `check_memory`는 껍데기이고 릴리스 CLI는 조용히 누수한다. `Weak` 참조가 없다 | `thread.zig:1018`(현재 1025) | 챕터 재현 [06 §5](06-memory-ownership.md) | 중간 | 에이전트 환경에서는 VM 폐기로 정리. 2026-12-05 정책 결정 · 수정: 프로그램 끝(main 지역 · 전역 정리 뒤)과 spawn 스레드 결과 destruct 뒤에 힙에 남은 객체를 세어 panic('Reference cycle: ...'), `persist_main` · `single_run` · retain 호스트는 제외. Weak 참조는 계속 없음. 테스트 `memory/ref_cycle_panic.cy` · `concurrency/ref_cycle_spawn_panic.cy`, `docs/decisions/project_ref_cycles.md` |
+### 4.1 판정 결과
 
-## D. 임베딩 API와 문서의 불일치
+| 상태 | 건수 | 비고 |
+| --- | --- | --- |
+| 닫힘 | 242 | 2건은 정책 · 문서로 닫음(F-42 fuel 의미 확정, F-43 순환은 끝에서 panic) |
+| 결함 아님 | 1 | F-60(`ptr_table` 용도 오해 정정) |
+| 열림(F 번호) | 5 | F-54 · F-66 · F-78 · F-225 · F-273 |
+| 닫힌 항목의 잔여 | 6 | F-21 · F-31 · F-42 · F-95 · F-96 · F-127 |
+| 새로 실행 확인(이 장) | 2 | 6절의 N-1(두 `^T` 핸들의 별칭. 06장이 따로 찾은 `17_alias_direct`와 같은 구멍이라 O-3으로 합침), N-2(spawn 스레드와 전역의 data race) |
+| 다른 장이 찾은 코드 결함 | 9 | O-14 ~ O-22. 01 · 02 · 03 · 05 · 07 · 08장. 이 장에서 다시 실행해 확인 |
+| 작은 코드 결함 | 12 | 5절 끝의 S-1 ~ S-12 표 |
 
-| ID | 증상 | 위치 | 검증 | 영향 |
+열린 항목은 5절에 O-1 ~ O-23으로 모았다(F 번호 5 + 잔여 6 + N 2 + 다른 장 9 + 문서화된 안전 쪽 오탐 O-4 하나. F-273의 확장 재현은
+O-1에 넣었다).
+
+### 4.2 닫힌 결함의 분류 · 축
+
+| 분류 | 건수 | 설계 | 구현 |
+| --- | --- | --- | --- |
+| 호스트 abort | 51 | 2 | 49 |
+| 맞는 프로그램 거부 | 38 | 5 | 33 |
+| 조용한 오답 | 37 | 7 | 30 |
+| 건전성 구멍 | 23 | 23 | 0 |
+| 진단 | 16 | 2 | 14 |
+| use-after-free · dangling 등 메모리 손상 | 12 | 0 | 12 |
+| 누수 | 12 | 2 | 10 |
+| API · 문서 불일치 | 11 | 6 | 5 |
+| double free | 9 | 2 | 7 |
+| 플랫폼 · ABI | 7 | 0 | 7 |
+| 잘못된 프로그램 수용 | 5 | 1 | 4 |
+| 자원 제한 부재 | 4 | 2 | 2 |
+| 평가 순서 | 4 | 0 | 4 |
+| 성능 | 3 | 0 | 3 |
+| 의미 정의 | 3 | 2 | 1 |
+| 동시성 | 2 | 0 | 2 |
+| 테스트 체계 · 죽은 코드 · 상태 손상 · 무한 루프 | 5 | 1 | 4 |
+| 합계 | 242 | 55 | 187 |
+
+메모리 안전에 직접 닿는 것(건전성 구멍 + 메모리 손상 + double free)은 44건, 호스트를 끝내는 것까지 더하면 95건이다. 건전성 구멍 23건이
+모두 설계 축인 것은 관찰이 아니라 3절의 정의에서 나온다(규칙이 없어서 뚫린 것만 그렇게 불렀다). 정의와 무관한 관찰은 비율과 닫는 방식이다.
+메모리 안전을 깬 44건 가운데 25건(건전성 구멍 23 + double free의 설계 2)이 규칙의 빈칸이었고, 구현을 다듬어서가 아니라 매번 거절 규칙
+하나를 더하는 결정(대개 깨지는 변경)으로 닫혔다. 나머지 19건은 규칙은 있었는데 bc_gen · VM · core.cy가 그것을 어긴 경우다.
+
+### 4.3 릴리스별로 닫힌 수
+
+| 릴리스 | 날짜 | 닫은 수 | 주된 발견 경로 |
+| --- | --- | --- | --- |
+| 0.4.3 | 11-06 | 7 | 학습 가이드(00 ~ 08장) 재현 |
+| 0.4.4 | 11-09 | 33 | 같음. 이 등록부를 로드맵으로 씀 |
+| 0.4.5 | 11-11 | 21 | 같음 + 할당 실패 퍼즈 · 탐침 |
+| 0.4.6 · 0.4.7 | 11-11 | 2 | `cyber fmt`, 내장 소스 |
+| 0.4.8 | 11-12 | 5 | `cyber fmt` 예제 · 호스트 future 작업 |
+| 0.4.9 | 11-12 | 12 | fiber · `Scope` 구현과 그 리뷰 |
+| 0.4.10 | 11-13 | 7 | 언어 서버(`cyber-lsp`) 구현 |
+| 0.4.11 | 11-14 | 22 | tars-agent M0 스파이크(모델이 쓴 스크립트) |
+| 0.4.12 | 11-16 | 15 | `json` · `toon` · `time` 모듈 구현 |
+| 0.4.13 ~ 0.4.15 | 11-16 ~ 11-18 | 6 | wasm32 · 스택 패치 리뷰 |
+| 0.4.16 | 11-21 | 8 | borrow 모델 "남은 구멍 조사"(탐침 132개) |
+| 0.4.17 | 11-22 | 0 | |
+| 0.4.18 | 11-22 | 24 | `/code-review high` 두 번(0.4.0..0.4.17) |
+| 0.4.19 · 0.4.20 | 11-24 | 15 | C 백엔드 정리, 세션 · FFI 작업 |
+| 0.4.21 ~ 0.4.23 | 11-25 ~ 11-27 | 11 | `/code-review high` 0.4.20..HEAD, stdin |
+| 0.5.0 · 0.5.1 | 11-29 | 6 | 정수 overflow 정책, `random` 모듈 |
+| 0.5.2 | 11-29 | 0 | 리뷰 결함 15건을 F 번호 없이 고침 |
+| 0.5.3 · 0.5.4 | 11-29 · 11-30 | 13 | `Array` 정렬 작업의 에이전트 보고 |
+| 0.5.5 | 12-01 | 0 | |
+| 0.5.6 ~ 0.5.8 | 12-01 ~ 12-04 | 23 | 0.5.2 리뷰의 미룬 항목, `/code-review xhigh`, Map 자리 리뷰 |
+| 0.5.9 | 12-05 | 12 | Files 예제, 매뉴얼 메타프로그래밍 예제 검증 |
+| 0.5.10 | 12-06 | 0 | 번호 없는 고침 2건(10절) |
+
+F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절에는 번호 없이 고친 결함이 더 있다(0.5.2의 15건, 0.5.10의 2건 등).
+
+## 5. 열린 항목
+
+지금(0.5.10) 재현되는 것만 적는다. 연구 과제로 나누면 다음과 같다.
+
+| ID | 출처 | 분류 | 연구 과제 | 검증 |
 | --- | --- | --- | --- | --- |
-| F-50 | print/eprint 콜백의 첫 인자가 `CLThread*`라고 선언돼 있는데 실제로는 VM 포인터 | `core.zig:1248-1262` | 챕터 재현 [08 §7.3](08-embedding-builtins-tests.md) | 중간. 2026-11-10 수정 `85a0f229`: `prints` · `eprints`와 `runtime.zig`의 VM 수준 출력이 실행 중인 스레드(VM 수준은 `main_thread`)를 넘긴다. lib 테스트 `print and eprint callbacks receive the running thread.`, `docs/decisions/project_capi_header_sync.md` |
-| F-51 | 헤더에만 있고 구현이 없는 함수 3개(`clResolveType`, `cl_array_empty_new`, `cl_map_empty_new`), 인자 수가 다른 `cl_type_from_id`, 죽은 매크로(`CL_CUSTOM_TYPE` 등) | `cyber.h` 대 `lib.zig` | 챕터 재현 [08 §7.2](08-embedding-builtins-tests.md) | 중간. 2026-11-10 수정 `85a0f229`: 헤더를 export에 맞춤(`cl_array_empty` · `cl_map_empty` 선언, `cl_type_from_id(vm, id)`, `clResolveType` 삭제, 주석의 옛 이름 정정), 죽은 매크로는 `CLBindType`을 만드는 `CL_BIND_DECL_TYPE` · `CL_BIND_CREATE_TYPE` · `CL_BIND_ALIAS_TYPE`으로, 헤더에 없던 export `clAlloc` · `clGetAllocator` 삭제. lib 테스트 `Every function declared in cyber.h is exported.`가 헤더의 모든 `cl*` 함수 선언을 링크로 검사한다 |
-| F-52 | `cyber.h:383`의 "마지막 표현식 값 반환" 주석이 틀렸다. 값은 `fn main() -> T` 반환으로만 받는다. 컴파일 에러는 첫 리포트만 문자열로 나오고 ANSI 색 코드가 무조건 섞인다 | `debug.zig:345`(ANSI는 현재 325 · 330) | 챕터 재현 [08](08-embedding-builtins-tests.md) | 중간. 일부 수정: 2026-11-04 `f81693f3` · `4e3af453` · `46faf101`로 `persist_main` eval은 마지막 맨 표현식을 `CLEvalResult`로 돌려준다(`project_repl_result.md`). 2026-11-10 수정 `ea06b925`: 요약에 이스케이프 코드가 없고 색은 `cl_vm_set_error_color`로 켠다(CLI는 stderr가 터미널일 때만, `NO_COLOR` · `CLICOLOR_FORCE`). `cl_vm_compile_error`가 종류 · 메시지 · uri · 줄 · 열 · 길이를 `CLCompileError`로 준다. `cl_vm_eval` 주석 정정. 조사 중 찾은 abort도 같이 수정: 오류 없이 부른 `cl_vm_compile_error_summary` · `cl_thread_panic_summary`가 프로세스를 끝냈고 스크립트의 `cy.VM().compile_error_summary()`로도 닿았다(이제 빈 문자열). "첫 리포트만"은 컴파일러가 첫 오류에서 멈춘다는 뜻이라 오류 복구(F-78)로 남는다. lib 테스트 3개, `docs/decisions/project_compile_error_report.md` |
-| F-53 | CLI 로더는 내장 소스를 버리고 디스크의 `src/builtins/core.cy`를 읽는다. 릴리스는 실행 파일 옆 `src/`가 필요하다. 라이브러리는 `@embedFile` | `cli.zig` | 챕터 재현 [08](08-embedding-builtins-tests.md) | 낮음. 2026-11-11 수정: CLI 로더가 내장 소스를 쓴다(`std_mods`). chunk uri는 `core` · `os` · `os.macos.cy` 같은 이름이고 번들에서 `src/`가 빠졌다 |
-| F-54 | 바이트코드 직렬화가 없다. `call_host`가 호스트 함수 주소를 u48 즉시값으로 박아 넣기 때문. 그래서 core 컴파일 비용(VM당 약 3ms)을 캐시로 줄일 수 없다 | `bc_gen.zig:3110`(현재 3556 · 2550) | 챕터 재현 [08 §5.7](08-embedding-builtins-tests.md) | 낮음 |
+| O-1 | F-273(+확장) | 건전성 구멍(스레드 힙을 넘는 use-after-free, 호스트 abort) | 전역의 스레드 ownership | 실행 확인 |
+| O-2 | 신규 N-2 | 건전성 구멍(data race) | 같음 | 실행 확인 |
+| O-3 | 신규 N-1 = [06장](06-memory-ownership.md) 6.9(문서화된 구멍) | 건전성 구멍(use-after-free, 호스트 abort) | 지역에 담은 borrow의 동적 배타성 | 실행 확인 |
+| O-4 | `project_alias_exclusivity.md` | 오탐(안전 쪽) | 같음 | 실행 확인 |
+| O-5 | F-225 | 표현력(제네릭 추론) | trait 제약 아래의 infer 매개변수 | 실행 확인(일부) |
+| O-6 | F-78 잔여 | 진단 | 오류 복구 · 위치 표현 | 실행 확인 |
+| O-7 | F-31 잔여 | 진단(디버그 도구) | 인라인 · main 프레임의 메타데이터 | 실행 확인 |
+| O-8 | F-127 잔여 | 표현력(클로저 캡처) | borrow 캡처의 암시적 도입 | 실행 확인 |
+| O-9 | F-95 잔여 | 조용한 값 변환(문서화됨) | 목표 없는 리터럴의 타입 | 실행 확인 |
+| O-10 | F-42 잔여 | 자원 제한 | 호스트 함수 안의 중단 | 코드 판독 · 기록 인용 |
+| O-11 | F-54 | 성능 | 바이트코드 직렬화 | 실행 확인(시작 시간) · 코드 판독 |
+| O-12 | F-96 잔여 | 진단 | `main` 오류의 trace 위치 | 실행 확인 |
+| O-13 | F-66 | 문서 | 역사 문서의 수치 | 코드 판독 |
+| O-14 | 신규, [08장](08-embedding-builtins-tests.md) E7 | 보안(권한 우회) | 컴파일 타임 효과의 권한 | 실행 확인 |
+| O-15 | 신규, [08장](08-embedding-builtins-tests.md) E6 | 타입 불변식 위반(닫힌 error set) → 호스트 abort | FFI 경계의 동적 검사 범위 | 실행 확인 |
+| O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수 | 실행 확인 |
+| O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인 |
+| O-18 | 신규, [01장](01-pipeline-front-end.md) 6.3 | 진단(문구가 반대) | - | 실행 확인 |
+| O-19 | 신규, [03장](03-sema-and-ir.md) 6.6 | 성능 병리(컴파일 시간이 중첩 깊이에 지수) | 추론 lambda의 재검사 | 실행 확인 |
+| O-20 | 신규, [03장](03-sema-and-ir.md) 6.7 | 자원 제한 부재(컴파일 타임) | cte의 평가 예산 | 실행 확인 |
+| O-21 | 신규, [02장](02-symbols-and-types.md) 6.11 | 미초기화 메모리 읽기(raw pointer 경유) | struct 표현의 결정성 | 실행 확인 |
+| O-22 | 신규, [05장](05-vm-runtime.md) 8절 | C undefined behavior(잠재 wrong-code) | 시프트 횟수의 의미 | 실행 확인(aarch64) · 코드 판독 |
+| O-23 | F-21 잔여, [03장](03-sema-and-ir.md) 6.2 | 조용한 오답(문서화됨) | overload 모호성 검사의 범위 | 실행 확인 |
 
-## E. 문서, 죽은 코드, 테스트 체계
+무게 순서. 호스트의 안전에 닿는 것이 먼저다: O-14(deny 셋을 모두 켠 호스트에서 파일 읽기), O-3(스크립트만으로 호스트 abort), O-15(호스트
+abort. 호스트 쪽 계약 위반이 전제), O-1 · O-2(spawn을 허용한 호스트에서 abort). 그다음이 조용히 틀리는 O-16 · O-17 · O-23, 컴파일 단계를
+붙잡는 O-19 · O-20, 표현의 구멍 O-21 · O-22다. 호스트 설정으로 닫히는 것과 아닌 것도 갈린다. `deny_spawn`은 O-1 · O-2를 닫고,
+`deny_raw_ptrs`는 O-21을 관찰하는 경로를 닫는다. O-3 · O-14 · O-19 · O-20은 deny 셋을 모두 켜도 열려 있다(O-14는 resolver에서 `meta`를
+막아야 한다).
 
-| ID | 항목 | 검증 |
+### O-1. spawn 스레드가 쓴 관리 타입 전역 (F-273)
+
+원인(코드 판독): 전역은 VM에 하나다(`src/vm.zig:75` `globals`). 힙은 스레드마다 따로다(`src/thread.zig:438` `heap: cy.Heap`). spawn
+스레드가 관리 타입 전역에 새 값을 넣으면 그 값은 spawn 스레드의 힙에 있고, 스레드가 끝나 힙이 정리되면 전역은 해제된 메모리를
+가리킨다. `spawn`은 인자 · 결과의 sendability만 본다(core `@check_sendable`). 함수 본문이 전역을 쓰는지는 보지 않는다.
+
+```cyber
+-- f273_spawn_global.cy
+global g []str = {}
+
+fn writer() -> int:
+    g = {'x', 'y'}
+    return 1
+
+f := spawn writer()
+print(f.await())
+print(g)
+```
+
+macOS · Linux 같음(경로만 다름), 종료 코드 1.
+
+```text
+panic: Spawned thread panicked: Reference cycle: 1 heap object is still alive after the thread ended: `RawBuffer` x1. A cycle of `^T` references keeps it alive, and its `@deinit` did not run. Point back to a parent with an index or a key instead of a `^T`.
+
+core:6005:5 Future.@receive:
+    @thread_result_done(self.inner.shared_state)
+    ^
+core:5990:9 Future.await:
+        self.@receive()
+        ^
+$EX/f273_spawn_global.cy:8:7 main:
+print(f.await())
+      ^
+```
+
+0.5.9의 순환 탐지(F-43, `src/vm.zig:663` `checkCycles`, spawn 쪽은 `src/worker.zig:336` `dropThreadResult`)가 우연히 사용 전에 멈춰
+주지만, 진단은 틀렸다. 순환이 아니라 스레드 힙을 벗어난 전역 값이다.
+
+확장 재현(이번에 확인): future를 await하지 않고 버리면 검사가 보고 없이 sweep하고(결정 문서의 6번 규칙), 전역이 해제된 메모리를
+가리킨 채 남는다.
+
+```cyber
+-- f273_no_await.cy
+use time
+
+global g []str = {}
+
+fn writer() -> int:
+    g = {'xxxxxxxxxxxxxxxxxxxxxxxx', 'yyyyyyyyyyyyyyyyyyyyyyyy'}
+    return 1
+
+fn start():
+    f := spawn writer()
+
+start()
+time.sleep(time.millis(200))
+print(g)
+h := []str{'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}
+print(g)
+```
+
+macOS(종료 134, SIGABRT):
+
+```text
+Segmentation fault at address 0xaaaaaaaaaaaaaaa6
+Cannot print stack trace: stack tracing is disabled
+thread 28170714 panic: integer does not fit in destination type
+Cannot print stack trace: stack tracing is disabled
+```
+
+Linux(종료 139, SIGSEGV): 같은 네 줄(스레드 번호만 `thread 1`). `writer`의 대입을 `pass`로 바꾼 대조 실행(`f273_control.cy`)은 두
+플랫폼 모두 `{}` 두 줄과 종료 0이다. 즉 스크립트만으로 호스트 프로세스를 끝낸다. 0xAAAA… 패턴은 Zig가 해제 · 미초기화 메모리에 채우는
+값이다.
+
+### O-2. spawn 스레드와 main이 같은 전역을 동시에 쓴다 (신규 N-2)
+
+O-1과 뿌리가 같다. 쓰기가 아니라 읽기만 해도, 다른 스레드가 같은 전역 컨테이너를 키우면 data race다. 등록부에 없던 꼴이다.
+
+```cyber
+-- probe_spawn_global_race.cy
+global names Array[str] = {'a', 'b'}
+
+fn reader() -> int:
+    total := 0
+    for 0..2000:
+        for names |&s|:
+            total += s.len()
+    return total
+
+f := spawn reader()
+for 0..20000 |i|:
+    names << 'item%{i}'
+print(f.await())
+```
+
+결과가 실행마다 다르다. macOS 아홉 번: `panic: Spawned thread panicked: Out of bounds index: N`(N = 0, 1, 2, 3, 4, 6, …)이 여덟 번,
+`Segmentation fault at address 0x148` 뒤 abort(종료 134)가 한 번. Linux 일곱 번: `Out of bounds index: N` 다섯 번, `Segmentation fault at
+address 0x40` 뒤 `Aborted` 한 번, 정상 종료(`39053`) 한 번. 순회 중인 버퍼가 다른 스레드의 `<<`로 재할당되기 때문이다. 같은 스레드
+안이라면 sema가 'Expected exclusive access. There is another active borrow to `a`.'로 막는 꼴(`probe_iter_append.cy`)이 스레드를
+건너면 검사 밖이다.
+
+비교. Rust의 `static`은 `Sync`여야 하고 `static mut` 접근은 `unsafe`다. Swift 6의 strict concurrency는 전역 가변 변수를 global actor에
+격리하거나 `nonisolated(unsafe)`로 표시하게 한다. Go는 허용하고 race detector로 사후에 잡는다. Cyber는 spawn의 경계에서 값의
+sendability(`@send`)는 보지만 전역이라는 공유 경로는 보지 않는다. 후보는 F-273 행이 적은 둘이다. spawn 스레드에서 도달 가능한 함수의
+관리 타입 전역 쓰기를 컴파일 오류로 하거나(호출 그래프 분석이 필요), 전역을 스레드마다 두는 것(thread-local 의미, 기존 코드의 의미가
+바뀜). 읽기 경쟁(O-2)까지 막으려면 앞의 안도 쓰기만이 아니라 "spawn 스레드가 닿는 전역은 불변이거나 동기화 타입"이어야 한다.
+
+### O-3. 두 `^T` 핸들과 지역에 담은 borrow (신규 N-1)
+
+`docs/decisions/project_alias_exclusivity.md` "남은 구멍"이 적은 것("지역에 담은 빌림과 `scope` 함수가 돌려준 빌림은 그 문장 동안만
+적힌다")을 실행으로 확인했다. 정적 borrow checking은 이름 단위라 `a`와 `b`가 같은 객체라는 것을 모르고, 실행 시간 배타성 표시
+(`src/sema_alias.zig:132` `markCallArgs`, `:253` `markLoop`)는 호출 · 반복이 진행 중인 동안만 걸린다.
+
+```cyber
+-- probe_ref_alias.cy
+a := ^Array[int]{1, 2, 3}
+b := a
+r := &a.*[0]
+for 0..100 |i|:
+    b.* << i
+print(r.*)
+```
+
+macOS · Linux 모두 종료 0이고 `1` 대신 주소처럼 보이는 값을 찍는다(실행마다 다르다. macOS `6491416665280` · `4305001487552`, Linux
+`4431954681024` · `2448338296000`). 해제된 버퍼 읽기다. 같은 일을 함수 경계로 옮기면 동적 표시가 잡는다.
+
+```cyber
+-- probe_ref_alias_fn.cy
+fn grow(b ^Array[int]):
+    for 0..100 |i|:
+        b.* << i
+
+fn peek(r &int, b ^Array[int]) -> int:
+    grow(b)
+    return r.*
+
+a := ^Array[int]{1, 2, 3}
+print(peek(&a.*[0], a))
+```
+
+```text
+panic: Cannot change `b.*` while a call or a loop up the stack borrows `a.*[0]`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+```
+
+(두 플랫폼 같음, 종료 1.)
+
+같은 구멍의 더 무거운 꼴이 [06장](06-memory-ownership.md) 6.9의 `17_alias_direct.cy`다. 원소가 관리 타입(`str`)이면 해제된 버퍼에서 읽은
+워드가 문자열 머리로 쓰여, 쓰레기 값 출력이 아니라 호스트 abort가 된다.
+
+```cyber
+-- 17_alias_direct.cy (06장)
+type H:
+    xs []str
+
+h := ^H{xs={'a'.repeat(30)}}
+h2 := h
+r := &h.xs[0]
+h2.xs = {'zz'}
+print(r.len())
+```
+
+```text
+thread 28477133 panic: integer does not fit in destination type
+Cannot print stack trace: stack tracing is disabled
+```
+
+macOS 종료 134(SIGABRT). Linux는 스레드 번호(`thread 6`)와 셸의 `Aborted` 줄만 다르고 이번 실행에서는 종료 134였다(두 플랫폼 각 다섯 번
+이상, 모두 같음). 이 panic은 Cyber의 panic이 아니라 ReleaseSafe 바이너리에 남은 Zig 안전 검사(`@intCast`)다. 해제된 메모리에서 읽은 값을
+좁히다 걸린 것으로 보이며 어느 `@intCast`인지는 확인하지 못했다. 변형 넷도 다시 돌렸다(두 플랫폼 같음).
+
+| 예제(06장) | 꼴 | 결과 |
 | --- | --- | --- |
-| F-60 | `ptr_table`/`ptr_layouts`는 패닉 정리용이 아니라 스택 재할당 때 스택 포인터를 패치하는 용도다. 이 학습 가이드의 초기 브리프도 이를 잘못 짐작했고 04, 05, 06, 07장이 각자 코드로 바로잡았다 | 챕터 재현 [06](06-memory-ownership.md), [05](05-vm-runtime.md) |
-| F-61 | 죽은 코드: `src/fiber.zig`(import 없음, `vm.h`의 `Fiber`도 잔재), `src/map.zig`(사용자 `Map`은 `core.cy`의 `HashMap`), `src/jit/`, `llvm_gen.zig`, `ByteCodeBuffer.clear()`(없는 필드 참조), `consts`/`getOrPushConst`, `labels`/`push_label`, `elseBlocks`, `ir.zig`의 `visitStmts`(913~1139)와 낡은 주석(20, 802), sema가 만들지 않는 IR 코드 9종, `compiler.zig:560-571`(없는 `cy.generics`를 참조) | 챕터 재현 [04](04-bytecode-gen.md), [03](03-sema-and-ir.md), [06](06-memory-ownership.md), [07](07-coroutines-concurrency.md). 일부 삭제: 2026-11-04 `bc169c5b`(lib-test가 모든 pub 선언을 참조, `fiber.zig` · `llvm_gen.zig` · `llvm.zig` · `dce.zig` · `ByteCodeBuffer.clear()` · `ir.visitStmts`/`visitExpr`), `a7b51ceb` · `32fab0fa`(`fifo.zig` · `stdx/heap.zig` · `web.zig` · `string.zig` 일부), 2026-11-06 `b4145397`(`src/jit/` · `labels`/`push_label` · `enter_jit` opcode, opcode 수 131; 같은 날 `132d5504`의 `and_64`로 132). 2026-11-06 `7a7ee183`로 나머지 삭제: `src/map.zig`, `vm.h` `Fiber`/`FiberObject`(`cy.Fiber` 별칭 포함), `VM.consts_ptr`/`consts_len` · `Const` typedef · `ByteCodeBuffer.consts`/`consts_boxed`/`constMap`/`getOrPushConst`(VM 구조체는 C · Zig 미러를 같이 줄임), `elseBlocks`, `compiler.zig`의 `resolveCopyCtor`/`resolveFuncTemplate`(`cy.generics` 참조). IR 코드는 `newExpr`/`pushStmt` 등 생성 API 기준으로 다시 세어 sema가 만들지 않는 것은 `StmtCode.set` · `ExprCode.mainEnd` 둘뿐이라 삭제(9종은 과대 추정). 04장이 꼽은 bc_gen의 `selectForDstInst` · `DstInst` · `NoErrInst` · `GenValue.constant`/`initConstant` · `Cstr.none`도 삭제. `ir.zig:20` 주석(C 백엔드 언급)은 설계 배경이라 둠 |
-| F-62 | `bytecode.zig`의 `write_inst` 덤프가 1바이트 명령어 시절 위치를 쓴다. 뒤로 가는 `jump`가 `jmp @65674`로 찍히고(실제 138), `is_zero`, `lnot`, `sext`, `zext`, `unwrap_nz`, `new`, `trait`, `release`, `call_trait`, `fn_union`, `gen_next`의 오른쪽 피연산자가 다음 명령어의 opcode 번호로 나온다. 덤프를 읽을 때 이 명령어들은 믿지 말 것 | 챕터 재현 [04 §7](04-bytecode-gen.md), [05](05-vm-runtime.md). 일부 수정: 뒤로 가는 `jump`는 2026-11-04 `7563e3b4`(i16), `is_zero`는 2026-11-06 `15a85a9e`(같은 커밋이 `and_` · `xor` · `lsr` · `ult` · `ugt` · `ule` · `uge`의 빈 덤프도 채움). 나머지(`lnot` · `sext` · `zext` · `fn_union` · `unwrap_nz` · `new` · `trait` · `release` · `release_opt` · `call_trait` · `gen_next`, 추가로 `memsetz`)는 2026-11-06 `ca4ea5b8`로 수정(`Inst`가 u16이라 `pc + 3`이 pc[3]이었음, `vm.c`의 레이아웃대로 `pc[k].val`로). 덤프 피연산자는 이제 믿어도 된다 |
-| F-63 | 트레이스 로그의 `main stack size: 43690`(0xAAAA)은 실제 값이 아니다. `popProc` 뒤에 읽어서 Zig 0.17 `ArrayList.pop`이 `undefined`로 덮은 슬롯을 읽는다(원인은 추정, 위치 `bc_gen.zig:630`) | 챕터 재현 [05](05-vm-runtime.md). 2026-11-04 수정 `07e66fad`(`popProc` 앞에서 읽음, 현재 `bc_gen.zig:631`). 추정한 원인이 맞았다 |
-| F-64 | behavior-test는 파일을 자동 발견하지 않고 `behavior_test.zig`의 수작업 목록(경로 284개)으로 돈다. `src/test`의 .cy 303개 중 20개가 목록 밖이다(통과하는 2개 포함). 죽은 테스트: `gc_reference_cycle_*.cy`, `default_memory.cy`, `table.cy`는 0.3 문법이라 ParseError, `scope_return_too_ephemeral_error.cy`는 미등록, "Unreachable statement." 테스트는 등록이 빠졌고 검사 자체가 `sema.zig:381`에서 주석 처리 | 챕터 재현 [08 §2.8](08-embedding-builtins-tests.md), [06](06-memory-ownership.md), [03](03-sema-and-ir.md). 2026-11-06 현황: 살아 있는 `run.case` 285개(주석 처리 ), .cy 312개. 새로 등록된 것은 `functions/inline_*.cy` · `inline_addr_param.cy`, `meta/type_const.cy`, `concurrency/yield_outside_generator_error.cy`, `core/ArrayStore.cy`, `core/strings_utf8.cy`, `types/method_mut_self_array_field.cy`(F-73). `functions/jit_func.cy`는 삭제. `scope_return_too_ephemeral_error.cy` · `control_flow/unreachable_error.cy`(`behavior_test.zig:415` 주석) · `gc_reference_cycle_*` · `default_memory.cy` · `core/table.cy`는 그대로, "Unreachable statement." 검사는 현재 `sema.zig:389`에서 여전히 주석. 2026-11-10 정리: 미등록 · 주석 처리 파일을 CLI로 하나씩 돌려 분류했다. 통과하는 `memory/scope_return_too_ephemeral_error.cy` · `syntax/adjacent_stmt_error.cy`는 등록. 0.3 문법이거나 없는 기능의 테스트 10개는 삭제(`memory/default_memory.cy` · `gc_reference_cycle_reachable.cy` · `gc_reference_cycle_unreachable.cy`, `modules/io.cy`, `meta/dump_locals.cy`, `core/table.cy` · `table_access_panic.cy` · `RawStaticMap.cy`, `functions/named_parameter_test.cy`, `functions/void_param_error.cy`(`void` 매개변수는 지금 허용된다)). 주석으로 남긴 둘에는 이유를 적었다: `control_flow/unreachable_error.cy`(검사가 의도적으로 꺼져 있음), `vars/global_init_call_error.cy`(검사가 없음, F-88. 같은 날 F-88 수정으로 새 메시지에 맞춰 다시 등록). 이제 `src/test`의 .cy 중 목록 밖은 이 둘과 테스트가 아닌 파일(`bench/*`, `modules/test_mods/*`, `main.cy`, `cli_test.cy`, 별도 러너의 `ffi/ffi.cy`)뿐이다 |
-| F-65 | 문서와 코드의 차이: `docs/build.md`의 `test-trace`는 실제로 `trace-test`. 안전/샌드박스 모드 플래그는 소스에 없다(`ct_inline.zig:146` 주석뿐). docs의 Attributes 절은 비어 있다. `Sendable` 목록과 `@send`가 받는 타입(int 계열과 str뿐)은 문서보다 훨씬 좁다. `Future.get`, `aio` 모듈은 없다. `^T -> Object` 암시적 캐스트는 문서에만 있다. 타입 임베딩은 문서에 Planned라 적혔지만 동작한다 | 챕터 재현 [07](07-coroutines-concurrency.md), [08](08-embedding-builtins-tests.md), [02](02-symbols-and-types.md) | 낮음 | 2026-11-10 정정 `5deafb4c`. `spawn`으로 보낼 수 있는 타입은 코드를 넓혔다(`core.cy` `@send`에 `.raw` · `.bool` · `.float` · `.enum` · `.error` · `symbol` 분기, 테스트 `concurrency/spawn.cy`). 그래도 `?T` · 배열 · 맵 · `@send` 없는 struct는 못 보내므로 매뉴얼의 목록을 "보낼 수 있는 타입"과 "계획"으로 나눴다. 나머지는 문서 정정: `trace-test`, 샌드박스 · safe 모드와 `aio`는 Planned 표시, `Future.get()` 예제를 `await()`로, `spawn` 반환 타입 `Future[T]`, `^T` → `Object` 행 삭제, 타입 임베딩의 Planned 표시 삭제, Attributes 절 작성 |
-| F-66 | `docs/history/embedding_cli.md`의 C API "101개"는 현재 `cyber.h` 기준 113개 선언이다. 같은 문서의 `int` 64비트 전환 순서 서술은 `94bade94`(힙 박스 `struct Int`)와 `cfe806d9`(태그 없는 BITCAST)로 나뉜다 | 챕터 재현 [08](08-embedding-builtins-tests.md), [02](02-symbols-and-types.md) |
+| `17_alias_ref_hole.cy` | `h2`를 함수에 넘겨 그 안에서 `o.xs = {...}` | 같은 abort(134) |
+| `17_alias_local_hole.cy` | 전역 `g`를 지역 `h`로 받아 borrow하고, 전역을 바꾸는 함수를 호출 | 같은 abort(134) |
+| `17_alias_call_panic.cy` | borrow를 지역에 담지 않고 호출 인자로 넘김 | 런타임 표가 잡음: 'Cannot change `h.xs` while a call or a loop up the stack borrows `h.xs[0]`, …'(종료 1) |
+| `17_alias_same_name_err.cy` | 같은 이름으로 `h.xs = {...}` | 컴파일 오류 'Expected exclusive access. There is another active borrow to `h`.' |
 
-## F. 표준 라이브러리, 리터럴, 코드젠의 동작 오류 (00, 01장에서 발견)
+즉 구멍의 조건은 정확히 "버퍼 안을 가리키는 borrow를 지역에 담는다 + 쓰기는 다른 `^T` 지역(또는 그 별칭에 닿는 호출)으로 한다"이다. 정적
+계수는 객체가 아니라 지역 단위라 `h2`의 계수가 0이고, 런타임 표는 `r`의 선언 문장이 끝나면 비어 있다. 전역(`r := &G[0]`)이면 F-261의
+컴파일 오류가 막는다. 증상은 예제에 따라 갈린다. 원소가 관리 타입이면 abort(06장 `17_alias_direct.cy`, 배포판 x86_64 바이너리 포함)이고,
+원소가 `int`인 `probe_ref_alias.cy`는 종료 0으로 쓰레기 값을 찍는다([06장](06-memory-ownership.md) 8.1). 스크립트만으로(raw pointer · spawn · FFI 없이) 호스트 프로세스를 끝내므로 임베딩에서는 O-14 다음으로 무겁다.
 
-LLM이 쓴 스크립트가 가장 먼저 닿을 만한 곳이다. 모두 문법이 정상인데 결과가 틀리거나 멈춘다.
+비교. Swift의 SE-0176은 접근(access)마다 구간을 두고, class property · 전역 · escaping closure가 잡은 변수는 그 구간을 실행 시간에
+기록한다(지역 · `inout` 매개변수 · struct property는 대개 정적으로 검사한다). Swift에서는 `inout` 접근을 지역에 담아 둘 수 없어 구간이 항상
+호출이나 식 하나로 닫히므로, 기록의 lifetime이 접근의 실제 lifetime과 같다. Cyber는 borrow를 지역에 담을 수 있고 그 lifetime은 이름의 마지막 사용까지인데,
+기록은 선언 문장에서 끝난다. 접근의 lifetime과 기록의 lifetime이 어긋나는 자리가 이 구멍이다. 결정 문서가 적은 대로 블록 끝까지 기록하면 borrow
+checker의 마지막 사용 규칙과 어긋나 오탐이 생기고, 마지막 사용에서 지우려면 sema가 아는 lifetime을 런타임 표와 이어야 한다. [06장](06-memory-ownership.md) 8.1은 둘째 길로
+정적 거절(뿌리가 `^T` 경로이고 버퍼 안을 가리키는 borrow를 지역에 담는 것을 막기, F-261이 전역에 고른 길)도 적었다.
 
-| ID | 증상 | 위치 | 검증 | 영향 | 첫 걸음 |
+### O-4. 조건식 안의 `scope` borrow 호출 (문서화된 안전 쪽 오탐)
+
+```cyber
+-- probe_alias_false_positive.cy
+type G:
+    xs Array[int]
+
+fn first(scope xs &Array[int]) -> scope &int:
+    return &xs[0]
+
+g := ^G{xs={1, 2}}
+if first(&g.xs).* == 1:
+    g.xs = {9}
+print(g.xs)
+```
+
+```text
+panic: Cannot change `g.xs` while a call or a loop up the stack borrows it: the borrow would point to freed memory. Change it after that call or loop ends.
+
+$EX/probe_alias_false_positive.cy:9:5 main:
+    g.xs = {9}
+    ^
+```
+
+(두 플랫폼 같음, 종료 1.) borrow를 돌려주는 호출의 표시가 그 문장(`if`) 끝까지 가서 본문의 대입이 막힌다. O-3과 짝이다. 하나는 너무
+짧고 하나는 너무 길다. 둘 다 "표시의 lifetime을 문장 경계로 근사한다"는 같은 선택에서 나온다.
+
+### O-5. `AsSpan[%T]` 추론 (F-225)
+
+```cyber
+-- f225_asspan.cy
+fn total(xs AsSpan[%T]) -> T:
+    var s T = 0
+    for xs.span() |x|:
+        s += x
+    return s
+
+print(total([]int{1, 2, 3}))
+```
+
+```text
+CompileError: Expected template `AsSpan`. Found `Slice`.
+
+$EX/f225_asspan.cy:7:13:
+print(total([]int{1, 2, 3}))
+            ^~~~~~~~~~~~~~
+```
+
+(두 플랫폼 같음.) infer 매개변수는 구조적 템플릿 일치(`Slice[%T]`에 `Slice[int]`)만 하고, trait 같은 "이 인터페이스를 만족하는 타입"
+으로부터 `T`를 끌어내지 않는다. Rust라면 `impl AsRef<[T]>`의 associated 위치에서, Haskell이라면 type class의 instance resolution이
+푸는 문제다.
+
+F-225의 다른 절반("infer 자리만 다른 오버로드 둘이 'already been declared with the same function signature'")은 재현하지 못했다.
+`fn f(xs &&[]%T)`와 `fn f(xs &&Array[%T])`, 같은 꼴의 `&` · 값 매개변수 · 메서드 · 다른 모듈(`f225_infer_overload.cy`,
+`f225_value.cy`, `f225_method.cy`, `f225_module.cy`) 모두 0.5.10에서 컴파일되고 맞는 오버로드를 부른다. 0.5.1(dec1be19)을 따로 빌드해
+돌려도 오버로드 선언은 통과했다. 원래 재현 소스가 남아 있지 않아 어느 꼴이었는지, 언제 닫혔는지 확정하지 못했다. `random.choice` ·
+`shuffle`은 여전히 `[]T`만 받는다(`src/std/random.cy:88` · `:94`).
+
+### O-6. 토크나이저 · 진단의 잔여 (F-78)
+
+`struct`는 이름으로 쓸 수 있는데 `scope`는 아니다. 문구도 내부 토큰 이름(`scope_k`)을 드러낸다.
+
+```text
+-- f78_struct_name.cy: struct := 1 / print(struct)
+1
+
+-- f78_scope_name.cy: scope := 1 / print(scope)
+ParseError: Unknown token: scope_k
+
+$EX/f78_scope_name.cy:1:1:
+scope := 1
+^
+```
+
+열 번호는 바이트 기준이다. `s := '한글한글' + 1`에서 `+`는 13번째 글자인데 위치가 `1:23`이고 캐럿이 그만큼 오른쪽에 찍힌다.
+
+```text
+CompileError: Can not apply `+` to `str` and `int`. To join them, write `'한글한글%{1}'`.
+
+$EX/f78_column.cy:1:23:
+s := '한글한글' + 1
+                      ^
+```
+
+CLI는 첫 오류에서 멈춘다(`x := undefined_a` · `y := undefined_b`에서 첫 줄만 보고). 언어 서버는 0.4.10부터 본문마다 첫 오류를 내는
+오류 복구를 쓰고(`cl_vm_set_error_recovery`) 위치를 UTF-16으로 준다. CLI 경로에만 남은 한계다. 세 출력 모두 두 플랫폼 같음.
+
+### O-7. `meta.dump_frame()`의 main · 인라인 프레임 (F-31 잔여)
+
+```cyber
+-- f31_dump_frame_main.cy
+use meta
+
+fn f(a int):
+    b := a + 1
+    meta.dump_frame()
+
+f(1)
+x := 42
+meta.dump_frame()
+```
+
+```text
+frame: info=12297829382473034410, ret_pc=bytecode.Inst@1, ret_fp=value.Value@2
+  locals: %4=3794881416460, %5=3794880831488, %6=3794880831504, %7=11562461410679940143,
+frame: info=12297829382473034410, ret_pc=bytecode.Inst@2a, ret_fp=value.Value@10400
+  locals: %4=3794880831488, %5=3794880831488, %6=3794880831504, %7=11562461410679940143,
+```
+
+(macOS. Linux는 locals의 주소 값만 다르다.) `info=12297829382473034410`은 0xAAAAAAAAAAAAAAAA, 즉 초기화되지 않은 프레임 정보다. `f`는
+인라인되어 main의 프레임을 찍고, main은 `chk_stk`가 없어 읽을 메타데이터가 없다. 인라인되지 않게 재귀를 넣은 `f31_dump_frame_fn.cy`
+에서는 `locals: %5=7, %6=8, …`로 매개변수와 지역이 맞게 나온다. 디버그 도구라 영향은 낮지만, 인라인(`docs/decisions/project_bc_inline.md`)
+이 디버그 정보와 어긋나는 사례다.
+
+### O-8. NoCopy 지역의 클로저 캡처 (F-127 잔여)
+
+```cyber
+-- f127_capture_local.cy
+counts := Map[str, int]{}
+counts['a'] = 3
+counts['b'] = 1
+counts['c'] = 2
+names := Array[str]{'a', 'b', 'c'}
+names.sort(|x, y| counts[x] < counts[y])
+print(names)
+```
+
+```text
+CompileError: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` can not be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.
+```
+
+(두 플랫폼 같음.) 캡처는 복사이고, borrow 캡처는 사용자가 `b := &counts`로 명시해야 한다(F-127의 "안 B"). 등록부가 "안 A"라 부른
+일반 지역 캡처(Rust 클로저처럼 사용 방식으로 캡처 모드를 추론)는 없다. 문구가 우회를 정확히 알려 주므로 진단이 아니라 표현력의 과제다.
+
+### O-9. 목표 없는 `float(0xFFFFFFFFFFFFFFFF)` (F-95 잔여)
+
+```cyber
+-- f95_float_hex.cy
+print(float(0xFFFFFFFFFFFFFFFF))
+var r r64 = 0xFFFFFFFFFFFFFFFF
+print(float(r))
+```
+
+```text
+-1.0
+18446744073709552000.0
+```
+
+(두 플랫폼 같음.) 리터럴은 목표가 없으면 `int`로 정해진 뒤 float으로 바뀐다. `r64`를 거치면 부호 없는 값(F-101)이다. 매뉴얼에 적힌
+동작이지만, 같은 64비트 패턴이 경로에 따라 다른 값이 되는 조용한 변환이다.
+
+### O-10. 호스트 함수 안에서 막힌 호출의 중단 (F-42 잔여)
+
+`cl_vm_interrupt`와 fuel은 VM의 검사점(반복 · 호출)에서만 본다. 호스트 함수 안(긴 I/O 등)에서 막히면 끊지 못하고 호스트 함수가 직접
+확인해야 한다(`docs/decisions/project_vm_interrupt.md` 81행). `os.exec` · `os.cmd`는 0.4.21(F-209 · F-210, `33842c2f`)에서 중단을 보게
+고쳤고, 0.5.10은 timer만 기다리는 eval이 VM 안에서 자며 100 ms마다 `cl_vm_interrupt`를 본다(0.5.10 노트). 일반 호스트 함수는 여전히
+협조적 중단이다. CLI에는 fuel 옵션이 없어 실행으로 재현하지 않았다.
+
+### O-11. 바이트코드 직렬화 없음 (F-54)
+
+호스트 함수 호출은 함수 주소를 명령의 48비트 즉시값으로 넣는다(`src/bc_gen.zig:4004`
+`c.buf.setOpArgU48(start + 2, @intCast(@intFromPtr(func.data.hostFunc.ptr)))`). 그래서 컴파일 결과를 파일로 캐시할 수 없고 VM마다
+core를 다시 컴파일한다. 다만 extern 함수 호출(`:1705`, `:4008`, `:4012`)은 이미 `rt_relocations`에 적어 실행 전에 채우므로, 재배치
+기반은 일부 있다(코드 판독). 0.5.10은 대신 core와 표준 모듈의 함수 본문을 쓰일
+때만 컴파일한다(`cl_mod_lazy_bodies`, 노트의 `use os` + `print(1)` 17.8 ms → 9.8 ms). 지금 바이너리로 잰 시작 시간:
+
+| 측정 | macOS(hyperfine 30회) | Linux(컨테이너, 50회 평균) |
+| --- | --- | --- |
+| `print(1)` | 7.3 ms ± 0.2 | 약 4.0 ms |
+| `use os` + `print(1)` | 9.7 ms ± 0.3 | 약 5.6 ms |
+
+Linux 값은 alpine의 `time`으로 50회 전체를 잰 것(0.20 s · 0.28 s)을 나눈 값이라 정밀도가 낮다. 직렬화를 하려면 호스트 함수
+호출도 extern처럼 재배치 목록에 적고 로드 때 채워야 한다(ELF 동적 링크의 재배치와 같은 간접화).
+
+### O-12. `main`이 돌려준 오류의 trace 위치 (F-96 잔여)
+
+```cyber
+-- f96_main_result.cy
+fn main() -> !int:
+    return error.Boom
+```
+
+```text
+panic: Unwrapped error `error.Boom`.
+
+core:412:5 panic_unwrap_error:
+    panic('Unwrapped error `%{err}`.')
+    ^
+$EX/f96_main_result.cy:1:1 main:
+fn main() -> !int:
+^
+```
+
+(두 플랫폼 같음, 종료 1.) F-96이 고친 것은 오류를 버리지 않고 panic하는 것이었다. trace는 오류를 만든 `return` 줄이 아니라 `main`의
+선언 줄을 가리킨다. `fn main() -> error`도 같다(옛 행의 "그대로"는 지금은 panic한다). 오류 값이 생성 위치를 들고 다니지 않는
+설계(Zig의 error return trace와 대비)의 결과이고, HANDOFF의 결정 대기 목록에 "`main` 오류 trace"로 올라 있다.
+
+### O-13. `docs/history/embedding_cli.md`의 C API 수 (F-66)
+
+역사 문서는 "C API 함수 수 101개"(48행)라고 적는다. 지금 `src/include/cyber.h`에서 `cl*(` 꼴로 선언된 이름은 155개다(코드 판독, 정규식
+집계). 역사 문서는 그 시점의 기록이라 고치지 않는 것이 저장소의 관행이므로, 결함이라기보다 "읽을 때 시점을 확인할 것"이다.
+
+### O-14. `meta.load`: deny 셋 밖의 컴파일 타임 파일 읽기 (신규, 08장 E7)
+
+원인(코드 판독). `meta.load(path)`는 컴파일 타임에 main 소스 uri의 디렉터리를 열고 그 기준으로 파일을 읽어 문자열 상수로 돌려준다
+(`src/builtins/meta.zig:577` `load_`). 경로를 거르지 않아 절대 경로와 `..`가 그대로 통하고(`src/builtins/meta.cy:95`의 'TODO: This should
+restrict loading files above the project root.'), 한 번에 1e9바이트까지 읽는다(`:588`). 이 호출은 `deny_raw_ptrs` · `deny_spawn` ·
+`deny_ffi` 어느 것의 대상도 아니다. 셋은 각각 raw pointer 타입, `spawn`, extern 호출이라는 구문을 막을 뿐이고 "컴파일 타임 I/O"라는 효과를
+모른다.
+
+```cyber
+-- meta_load.cy (08장)
+use meta
+const s = meta.load('/etc/hosts')
+print(s.len() > 0)
+```
+
+CLI는 두 플랫폼 모두 `true`(종료 0)다. `meta.load('../10/run.sh')`처럼 위로 올라가는 상대 경로도 두 플랫폼에서 `true`였다
+(`meta_dotdot.cy`). 요점은 라이브러리 호스트다. 08장의 `lib_meta.c`는 세 deny를 모두 켜고 같은 소스를 eval한다.
+
+```c
+cfg.deny_raw_ptrs = cfg.deny_spawn = cfg.deny_ffi = true;
+cl_vm_evalx(vm, CL_BYTES("/tmp/turn.cy"), CL_BYTES(
+    "use meta\nconst s = meta.load('/etc/hosts')\nprint(s.len() > 0)\n"
+    "print(s.starts_with('#') or s.starts_with('127'))\n"), cfg, &r);
+```
+
+```text
+  out: true
+  out: true
+Success
+```
+
+(`ex/08/lib_meta2`, macOS · Linux 같음, 다시 실행해 확인.) uri를 디렉터리 없는 `main`으로 주면 'CompileError: Cannot determine root path.'로
+실패한다(`lib_meta`, 두 플랫폼 같음). 즉 지금의 방어는 uri 모양에 기댄 우연이다. `docs/decisions/project_embedding_module_allowlist.md`의
+"어떤 꼴로도 부를 수 없었다"는 기록은 낡았다.
+
+분류. 메모리 안전은 깨지지 않으므로 건전성 구멍이 아니라 권한 모델의 구멍이다. capability(Dennis · Van Horn, 1966)의 용어로는 스크립트가
+호스트 프로세스의 ambient authority(파일 시스템 전체)를 컴파일 타임 내장 함수를 통해 쓰는 것이다. deny 목록은 위험한 구문을 하나씩 세는
+방식이라 세지 않은 효과가 통과한다. 0.4.4가 F-06을 닫은 방식(`deny_raw_ptrs`)과 같은 틀이고, 같은 틀의 다음 빈칸이다. 비교: Rust의
+`include_str!`은 경로를 제한하지 않지만 빌드가 신뢰 경계 안이라는 전제에 선다. Deno는 파일 읽기를 실행 시간 권한(`--allow-read`)으로 묶는다.
+Cyber는 컴파일이 곧 신뢰하지 않는 스크립트의 실행 일부이므로 컴파일 타임 효과도 권한의 대상이어야 한다. 당장의 방어는 호스트 resolver에서
+`meta`를 막는 것이고(`docs/docs.md` "Allowing modules."), 고치는 길은 `load`를 deny의 대상으로 넣거나 main uri의 디렉터리 밖을 거절하는
+것이다.
+
+### O-15. 함수 값으로 부른 `#[bind]` 함수의 error set 무검사 (신규, 08장 E6)
+
+원인(코드 판독). `#[bind] fn check(name str) -> Err`처럼 닫힌 error set을 돌려주는 호스트 함수는 C 쪽에서 `cl_error`로 아무 이름이나 만들어
+돌려줄 수 있다. 그래서 bc_gen은 호출 뒤에 `chk_err_set`을 붙여 집합 밖 이름을 panic으로 바꾼다(`src/bc_gen.zig:1757`
+`if (expr.func.type == .hostFunc and inst.ret.type != .discard)`). 조건이 피호출자를 정적으로 아는 직접 호출뿐이라 함수 값 · trait를 거친
+호출에는 검사가 붙지 않는다. `docs/docs.md`("`#[bind]` hooks.")는 "A call through a function value or a trait is not checked, so the host must
+give only names of the set."라고 적어 호스트의 의무로 돌렸다.
+
+```cyber
+-- 호스트 모듈 host: type Err error: case Busy / case Denied,  #[bind] fn check(name str) -> Err
+-- check('gone')은 집합 밖 이름 error.Gone을 돌려준다
+-- [1]
+use host
+f := host.check
+print(f('gone'))
+
+-- [3]
+use host
+fn d(e host.Err) -> str:
+    switch e:
+        case .Busy: return 'busy'
+        case .Denied: return 'denied'
+f := host.check
+print(d(f('gone')))
+```
+
+```text
+  out: error.Gone
+[1] Success
+rc=0
+thread 28478226 panic: integer does not fit in destination type
+Cannot print stack trace: stack tracing is disabled
+rc=134
+```
+
+(`ex/08/probe_fv 1`, `probe_fv 3`. macOS. Linux는 스레드 번호와 셸의 `Aborted` 줄만 다르고 rc는 같다. 다시 실행해 확인.) 직접 호출이면
+'Native function `host.check` returned `error.Gone`, which is not in `host.Err`.' panic이고 호스트는 산다(08장).
+
+분류. [1]에서 `host.Err` 타입의 값이 `Err`의 case가 아닌 이름을 들고 있다. 타입이 약속한 불변식(닫힌 집합)이 깨진 것이고, [3]의 `else` 없는
+`switch`는 그 불변식을 믿고 컴파일됐으므로 정의되지 않은 갈래로 떨어져 Zig 안전 검사에서 호스트가 abort한다. Rust에서 enum 자리에 유효하지
+않은 discriminant를 넣는 것이 undefined behavior인 것과 같은 종류다. 다만 불변식을 깨는 쪽이 스크립트가 아니라 호스트(신뢰 경계 안쪽)라서,
+O-3처럼 스크립트만으로 닿는 구멍은 아니다. 호스트의 실수 하나가 panic이 아니라 프로세스 종료가 된다는 방어 깊이의 문제다. 이론 쪽 이름은
+higher-order cast다. 정적 · 동적 경계를 넘는 값의 검사(gradual typing의 cast, Siek · Taha 2006)는 1차 값이면 넘는 순간 한 번 하면 되지만,
+함수는 넘는 순간에는 검사할 수 없고 부를 때마다 결과를 검사하는 wrapper로 감싸야 한다(Findler · Felleisen, "Contracts for Higher-Order
+Functions", ICFP 2002). Cyber는 직접 호출 자리에만 검사를 두어, 함수가 값이 되어 경계를 넘는 경로를 놓쳤다. 08장 Q4의 (b) 안(host 함수를
+값으로 만들 때 검사 thunk로 감싸기)이 그 wrapper다.
+
+### O-16. 원소 수가 맞지 않는 `[N]T{...}`가 조용히 `[k]T`가 된다 (신규, 07장 8절)
+
+```cyber
+-- vec_short.cy
+use meta
+
+a := [4]int{}
+print(type.name(type.of(a)))
+print(a.len())
+b := [4]int{1}
+print(type.name(type.of(b)))
+c := [2]int{1, 2, 3}
+print(type.name(type.of(c)))
+a[0] = 1
+```
+
+```text
+[0]int
+0
+[1]int
+[3]int
+panic: Out of bounds index: 0
+
+core:201:5 panic_oob:
+    panic('Out of bounds index: %{x}')
+    ^
+core:5687:9 Vector.@index_addr:
+        panic_oob(idx)
+        ^
+$EX/vec_short.cy:10:1 main:
+a[0] = 1
+^
+```
+
+(두 플랫폼 같음, 종료 1.) 원인(코드 판독, 07장은 원인을 확인하지 않았다): 목표 타입이 vector인 초기화 리터럴에서 원소 수가 `N`과 다르면
+오류를 내지 않고 타입을 원소 수에 맞춰 바꾼다(`src/sema_init.zig:354` ~ `:359`
+`if (vec_t.n != init_lit.args.len) { vec_t = getVectorType(c, vec_t.elem_t, init_lit.args.len) }`). 모자랄 때만이 아니라 넘칠 때도 같다
+(`[2]int{1, 2, 3}`이 `[3]int`).
+
+분류. 적은 타입 표기가 조용히 무시되므로 accepts-invalid이고, `a.len()`이 4가 아니라 0이라는 점에서 조용한 오답이다. 메모리 안전은 깨지지
+않는다. 인덱스 검사가 실제 길이로 돌고, 선언된 타입이 있는 자리에서는 바뀐 타입이 걸린다(`fn sum(v [4]int)`에 `[4]int{1, 2}`를 넘기면
+'Expected argument `[4]int`, found `[2]int`, when calling `fn sum([4]int) -> int`.', `vec_short2.cy`, 두 플랫폼 같음). 구멍은 `:=`처럼 타입을
+리터럴에서 받는 자리에 한정된다. 다른 언어는 둘 중 하나를 고른다. C와 Go는 모자란 원소를 0으로 채우고(C는 초과를 오류로), Rust
+(`let a: [i32; 4] = [1];`)와 Zig(`[4]i32{1}`)는 개수 불일치를 컴파일 오류로 한다. 원소 수 추론은 Cyber에 이미 `[_]T`가 따로 있으므로
+(`docs/docs.md` Vectors 절) `[N]T{...}`의 불일치는 오류가 자연스럽다.
+
+### O-17. 토큰 시작 위치 24비트의 조용한 넘침 (신규, 01장 6.10)
+
+원인(코드 판독). `Token`은 8바이트이고 머리 32비트에 토큰 종류 8비트와 시작 위치 24비트를 넣는다. `Token.init`이 `start_pos << 8`을 검사
+없이 하므로(`src/tokenizer.zig:185`) 2^24(16 MiB) 이상의 시작 위치는 2^24로 나눈 나머지가 된다. 끝 위치는 32비트라 그대로다.
+`cyber fmt`만 이 한계를 안다(`src/format.zig:56` `if (src.len >= (1 << 24))` → 'Source is too large.').
+
+재현. 80바이트 주석 줄 222,823개(약 17 MiB) 뒤에 두 줄을 붙인 파일 둘을 만들어 돌렸다(각 18 MiB라 실험 뒤 지웠다).
+
+```bash
+python3 -c "
+line='-- ' + 'x'*76 + '\n'
+n=(17*1024*1024)//len(line)+1
+open('big17.cy','w').write(line*n + 'print(1)\nx := )\n')
+open('big17_rt.cy','w').write(line*n + 'var z ?int = none\nprint(z.?)\n')"
+```
+
+`big17.cy`(끝에 구문 오류): 오류 위치가 틀린다. 실제 오류는 222,825번째 줄이다.
+
+```text
+ParseError: Expected right expression for assignment statement.
+
+$EX/big17.cy:13108:79:
+-- xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+                                                                              ^
+```
+
+`big17_rt.cy`(끝의 두 줄은 맞는 프로그램): 01장이 "실행하지 않았다"고 남긴 경로를 이번에 돌렸다. 진단 위치만 틀리는 것이 아니라 컴파일이
+실패한다. 이름의 텍스트를 "잘린 시작 ~ 온전한 끝"으로 읽어 16 MiB짜리 이름을 찾기 때문이다.
+
+```text
+CompileError: Could not find the symbol `xxxxxxxx
+-- xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+(… 주석 줄 약 21만 개 …)
+var z ?int`.
+
+$EX/big17_rt.cy:13108:72:
+```
+
+(두 플랫폼 같음, 둘 다 종료 1. 뒤 파일의 오류 메시지는 약 16 MiB다.) 분류: 16 MiB를 넘는 맞는 프로그램의 거부(rejects-valid)와 틀린 진단
+위치. 잘린 시작에서 읽은 텍스트가 16 MiB 이상이라 다른 짧은 이름과 우연히 맞을 수 없으므로 조용한 오답으로 번지는 경로는 찾지 못했다. 7절
+계통 G(고정 폭 인코딩)의 남은 한 칸이다. G의 닫힌 항목은 모두 한계를 컴파일 오류로 보고하게 고쳤고, 여기도 같은 처방(컴파일러 진입에서
+`src.len >= 1 << 24`를 거절)이 가장 싸다. 사람이 쓴 소스로는 닿지 않지만 생성된 소스 · 큰 데이터 리터럴에서는 닿는다.
+
+### O-18. 탭 · 공백 들여쓰기 오류의 문구가 반대다 (신규, 01장 6.3)
+
+```text
+-- e02b_tabs.cy: 블록은 공백 4칸으로 시작하고 셋째 줄만 탭
+ParseError: Expected tabs for indentation.
+
+$EX/e02b_tabs.cy:3:2:
+	return x
+ ^
+
+-- e02c_tabs_rev.cy: 블록은 탭으로 시작하고 셋째 줄만 공백
+ParseError: Expected spaces for indentation.
+
+$EX/e02c_tabs_rev.cy:3:5:
+    return x
+    ^
+```
+
+(두 플랫폼 같음, 종료 1.) 원인(코드 판독): `consumeNextLineIndent`가 기대값 `req_indent`가 아니라 방금 읽은 줄의 값 `res`의 탭 비트를 보고
+문구를 고른다(`src/parser.zig:302` `if (res & 0x80000000 == 0x80000000)` → 'Expected tabs for indentation.'). 같은 문구를 내는 다른 자리
+(`:527`)는 기대값 쪽(`fromIndent`)을 봐서 맞다. 진단 결함이지만, 문구가 고칠 방향을 거꾸로 말하므로 진단을 읽고 고치는 모델 사용자(설계 원칙
+6)에게는 틀린 수정을 유도한다.
+
+### O-19. 결과 타입을 추론하는 블록 lambda의 재검사가 중첩 깊이에 지수 (신규, 03장 6.6)
+
+원인(03장 4.2의 코드 판독을 인용). 결과 타입을 추론하는 블록 lambda는 본문을 한 번 검사해 타입만 얻고 버린 뒤, 정해진 시그니처로 다시
+검사한다. 안쪽 lambda는 바깥의 각 검사마다 다시 두 번 검사되므로 깊이 d에서 본문 검사가 2^(d+1) − 2번이다. 예제는
+`r := apply(1, |x0|):` 안에 `y1 := apply(x0 + 1, |x1|):`를 d단 겹친 것이다(`nest16.cy`는 03장의 것, 18 · 20 · 22는 같은 생성식으로 만들었다).
+
+| 깊이 d | macOS 전체 실행 시간 | Linux(컨테이너) |
+| --- | --- | --- |
+| 10 | 0.016 s | 0.00 s |
+| 16 | 0.19 s | 0.19 s |
+| 18 | 0.68 s | 0.73 s |
+| 20 | 2.84 s | 3.01 s |
+| 22 | 11.75 s | 재지 않음 |
+
+(`time`으로 한 번씩 잰 값. 출력은 모두 맞다: d + 1.) 두 단마다 네 배, 즉 2^d에 비례한다. 분류: 성능 병리. 소스 크기에는 선형이고 중첩 깊이에
+지수인 컴파일 시간이다. 22단 · 48줄짜리 스크립트가 컴파일러를 12초 붙잡으므로, 모델이 쓴 스크립트를 호스트가 컴파일하는 용도에서는 자원
+제한의 문제이기도 하다(`src/sema*.zig` · `src/compiler.zig` · `src/cte.zig`에 `interrupt` · `fuel`을 보는 코드가 없다. `rg`로 확인, 코드 판독).
+계보: 타입 추론이 식의 모양에 지수인 것은 낯선 일이 아니다. ML의 let-polymorphism은 최악의 경우 DEXPTIME-complete이고(Mairson, POPL 1990),
+Swift의 제약 풀이기는 지수 탐색을 예산으로 끊어 "reasonable time" 안에 검사하지 못했다는 오류를 낸다. Cyber의 원인은 탐색이 아니라 재검사의 곱이어서, 첫 검사가
+얻은 결과 타입을 안쪽 lambda마다 메모하면 선형이 된다(03장 8절 5번).
+
+### O-20. cte에 평가 예산이 없다 (신규, 03장 6.7)
+
+```cyber
+-- cte_budget.cy (03장)
+fn spin(n int) -> int:
+    s := 0
+    for 0..n |i|:
+        s += 1
+    return s
+
+const N = spin(3000000)
+print(N)
+```
+
+`3000000`을 찍고 종료 0이다. 전체 실행 시간은 macOS 0.38 s, Linux 0.32 s(한 번씩 잰 값)이고 거의 전부가 컴파일 타임 평가다. 반복 수에
+선형이고 상한이 없다. 03장 4.8의 판독대로 cte에는 `while`이 없고('Inline eval: Unsupported whileCondStmt.') 재귀는 깊이 100에서 막히므로, 끝나지 않는 평가는 "큰 상한의 범위 `for`"와
+"넓은 재귀 트리"로 좁혀지지만 그 둘은 열려 있다. 런타임에는 fuel · `cl_vm_interrupt` · 스택 · 메모리 한도가 있는데 컴파일 타임 평가는 그
+어느 것도 보지 않는다(O-19와 같은 `rg` 확인). 분류: 자원 제한 부재. 닫힌 F-40 · F-41 · F-208과 같은 범주의 컴파일 타임 판이다. 비교: Zig는
+backward branch 수를 세어 기본 1000에서 끊고 `@setEvalBranchQuota`로 올리게 하며, clang은 constexpr 평가 단계 수에 상한을 둔다
+(`-fconstexpr-steps`). 두 번째 해석기(7절 D)를 따로 두었기 때문에 VM의 자원 제한을 물려받지 못한 것이다.
+
+### O-21. struct의 좁은 필드가 든 워드의 나머지 바이트가 초기화되지 않는다 (신규, 02장 6.11)
+
+```cyber
+-- old_padding.cy (02장)
+type Mixed:
+    a byte
+    b int
+    c byte
+fn main():
+    m := Mixed{a=1, b=2, c=3}
+    p := as[Ptr[int]] &m
+    print(p[2] && 0xff)
+    print(p[2] == 3)
+```
+
+```text
+3
+false
+```
+
+(두 플랫폼 같음, 종료 0.) `c`가 든 셋째 워드의 하위 바이트는 3인데 워드 전체는 3이 아니다. 나머지 7바이트가 앞서 그 자리를 쓴 값이다.
+분류: 미초기화 메모리 읽기이지만 관찰 경로가 raw pointer뿐이라 건전성 구멍은 아니다. 02장의 판독대로 `==`와 hash는 필드 단위라 영향이
+없다. 남는 것은 struct를 바이트로 통째로 다루는 경로(메모리 비교, 직렬화, FFI로 C에 넘기기)의 비결정성과, 그 경로로 이전 값이 새는
+정보 노출 가능성이다. Rust도 padding은 초기화되지 않은 바이트이고 그것을 정수로 읽는 것이 undefined behavior다. 차이는 Rust가 그 읽기를
+`unsafe` 뒤에 두고 Cyber는 `deny_raw_ptrs`를 켜지 않은 호스트에서 보통 코드로 쓸 수 있다는 점이다. 좁은 정수의 상위 비트를 정의하지 않는
+7절 H(레지스터)와 같은 선택이 힙 · 스택의 struct 칸에도 있다는 뜻이다.
+
+### O-22. `<<` · `>>`의 시프트 횟수 64 ~ 255가 C undefined behavior다 (신규, 05장 8절)
+
+원인(코드 판독). `LSL` · `LSR`은 횟수를 `right & 0xff`로만 자르고 C의 `<<` · `>>`에 그대로 넘긴다(`src/vm.c:1741`, `:1746`). C11 6.5.7은
+횟수가 피연산자 폭 이상이면 동작을 정의하지 않는다. 그래서 64 ~ 255의 결과는 컴파일러와 대상 명령의 우연이다.
+
+```cyber
+-- shift_count.cy
+one := 1
+for {63, 64, 65, 127, 128, 255, 256, 257} |n|:
+    print('1 << %{n} = %{one << n}, -1 >> %{n} = %{-1 >> n}')
+const c64 = 1 << 64
+print(c64)
+```
+
+```text
+1 << 63 = -9223372036854775808, -1 >> 63 = 1
+1 << 64 = 1, -1 >> 64 = -1
+1 << 65 = 2, -1 >> 65 = 9223372036854775807
+1 << 127 = -9223372036854775808, -1 >> 127 = 1
+1 << 128 = 1, -1 >> 128 = -1
+1 << 255 = -9223372036854775808, -1 >> 255 = 1
+1 << 256 = 1, -1 >> 256 = -1
+1 << 257 = 2, -1 >> 257 = 9223372036854775807
+1
+```
+
+(두 플랫폼 같음, 종료 0. 둘 다 aarch64다.) 지금 보이는 것은 횟수 mod 64, 즉 aarch64의 `lsl` · `lsr` 변수 시프트 명령의 동작이다. 컴파일
+타임 평가(`1 << 64`)도 여기서는 같은 값(1)을 냈다. 배포판 x86_64 glibc 바이너리(에뮬레이션)도 표의 모든 행에서 같은 값을 냈다. x86_64의 `shl` · `shr`도 64비트 피연산자의 횟수를 6비트로
+자르기 때문이다. 분류: 지금 틀린 값이 관찰된 것은 아니므로 wrong-code가 아니라 그 잠재 원인이다. 언어가 의미를 정하지 않았고
+(mod 64인지, 0인지, panic인지) 구현이 C의 정의되지 않은 동작에 기대므로, 컴파일러가 그 가정을 이용해 핸들러를 바꾸면 조용히 달라진다. 닫힌
+F-11이 정확히 그 경로였다. 0.5.0이 나눗셈(F-220)과 float → int(F-222)에서 닫은 종류의 구멍이 시프트에 남은 것이다(7절 M). 선택지는 Java
+(`long` 시프트는 횟수의 하위 6비트만 쓴다고 명세), Go(횟수에 상한이 없고 폭 이상이면 비트가 모두 밀려난 값), Rust(debug에서 panic, `wrapping_shl`은 mask), Zig(횟수의 타입을
+`u6`으로 좁힘) 가운데 하나를 의미로 정하고 핸들러가 그것을 명시적으로 계산하는 것이다.
+
+### O-23. 인자가 호출식이면 overload가 선언 순서를 따른다 (F-21 잔여, 03장 6.2)
+
+```cyber
+-- overload_hole.cy (03장). overload_hole2.cy는 두 h의 선언 순서만 바꿨다
+fn get() -> int:
+    return 3
+
+fn h(x ?int) -> str:
+    return 'option'
+fn h(x !int) -> str:
+    return 'result'
+
+print(h(get()))
+```
+
+`overload_hole.cy`는 `option`, `overload_hole2.cy`는 `result`를 찍는다(두 플랫폼 같음, 종료 0). F-21은 정확 일치 단계를 선언 순서와
+무관하게 만들어 닫혔고(0.4.4), 0.4.21이 "둘이 맞고 어느 쪽도 더 구체적이지 않으면 컴파일 오류"를 더했다. 그 모호성 검사는 후보를 probe로
+맞춰 보는데, 인자가 호출식 · lambda · 블록이면 후보마다 다시 분석해야 하고 부작용(인스턴스화, 문장 끌어올림)이 생길 수 있어 건너뛴다
+(03장 4.4, `isProbeSafeArg`). 그런 호출에서는 변환 일치 단계의 선언 순서가 그대로 의미가 된다. `docs/decisions/project_overload_exact_match.md`
+57행이 "남는 구멍"으로 적은 것이다. 분류: 문서화된 조용한 오답. 선언 순서가 의미를 정하지 않는다는 원칙의 예외이고, 리터럴 인자라면 오류가
+될 프로그램이 인자를 함수 호출로 바꾸면 통과한다. C++는 인자 식의 타입만으로(식을 다시 분석하지 않고) 후보의 순위를 매기므로 이 구멍이
+없다. Cyber는 기대 타입이 인자 분석에 들어가는 bidirectional 검사라서 후보마다 인자를 다시 분석해야 하고, 그 재분석이 부작용을 갖는 것이
+뿌리다(7절 O).
+
+### 작은 코드 결함 (S-1 ~ S-12)
+
+다른 장이 찾은 것 가운데 위 항목보다 가벼운 코드 결함이다. "기록 인용"은 그 장의 확인을 옮긴 것이고 이 장에서 다시 돌리지 않았다.
+
+| 가칭 | 내용 | 분류 | 발견 장 | 검증 |
+| --- | --- | --- | --- | --- |
+| S-1 | `-DCGOTO=0`(switch dispatch) 경로가 컴파일되지 않는다. `NEXT()`의 `goto beginSwitch` 뒤 `;` 누락(`src/vm.c:669`)으로 `src/vm.c:690:9: error: expected ';' after goto statement`. computed goto가 없는 컴파일러로는 빌드할 수 없다 | 플랫폼(잠재) | [05장](05-vm-runtime.md) D-4 | 실행 확인(`zig cc -fsyntax-only -DCGOTO=0 -Isrc src/vm.c`) |
+| S-2 | musl처럼 FFI가 꺼진 빌드에서 `os.now()`가 panic 'Calling an extern function requires FFI, which this build disables (-Dffi=false).'(Linux에서 `clock_gettime`을 extern으로 부름, `src/std/os.cy:1052`). 배포 gnu 빌드는 무관 | 플랫폼(기능 공백) | [05장](05-vm-runtime.md) D-3 | 실행 확인(`os_now.cy`: macOS `true`, Linux musl panic · 종료 1) |
+| S-3 | 세그폴트 처리기가 'Segmentation fault at address …'를 찍은 뒤 2차 panic 'integer does not fit in destination type'으로 끝난다(종료가 SIGSEGV가 아니라 SIGABRT 134로 보이는 이유) | 진단 | [09장](09-agent-loop-and-roadmap.md) 8.7 | 실행 확인(O-1 `f273_no_await.cy`의 셋째 줄이 이것) |
+| S-4 | `Type.cast`의 kind 검사가 `cy.Trace` 빌드에만 있다(`src/types.zig:490`). ReleaseSafe에서는 타입 검사기의 논리 오류가 그대로 메모리 해석 오류가 된다(F-22 · F-196이 이 경로) | 방어 깊이 | [02장](02-symbols-and-types.md) 8절 | 코드 판독 |
+| S-5 | borrow의 마지막 사용을 소스 텍스트로 판정해, 주석 · 문자열 속 이름이 borrow를 늘린다. 문구('Expected exclusive access. There is another active borrow to `a`.')는 borrow를 살려 둔 줄을 짚지 않는다. 안전 쪽 오탐 | 맞는 프로그램 거부 · 진단 | [06장](06-memory-ownership.md) 6.2 | 실행 확인(`03_nll_comment.cy`, 두 플랫폼 같음) |
+| S-6 | deny 면제 판정이 둘이다. `deny_raw_ptrs`는 uri 이름(`is_std_module_uri`), `deny_spawn` · `deny_ffi`는 `markBuiltinModule`이 켠 `is_builtin`. `retry`는 앞에만 든다. 지금 `retry.cy`에 `spawn` · extern이 없어 드러나지 않는다 | 권한 모델(잠재) | [08장](08-embedding-builtins-tests.md) 4.5 | 기록 인용(08장의 코드 판독) |
+| S-7 | `persist_main` 세션에서 한 줄 eval마다 `cl_vm_memory_used`가 약 10.7 KiB씩 는다(1,000회에 +10,895 KiB). 메모리 한도를 턴마다 `used + N`으로 다시 걸지 않으면 긴 세션이 한도에 닿는다 | 자원(세션 누적, 7절 E) | [09장](09-agent-loop-and-roadmap.md) 5.1.3 | 기록 인용(09장의 실행 확인) |
+| S-8 | 모듈 resolver에 main의 암묵적 `core`도 `curUri = main`으로 들어온다(`src/compiler.zig:946`). 허용 표를 쓰는 호스트가 알아야 하는데 매뉴얼에 없다 | API 불일치 | [08장](08-embedding-builtins-tests.md) | 기록 인용 |
+| S-9 | 추론 lambda의 첫 검사가 남긴 `reached` 표시가 되돌려지지 않는다(과대 근사, `src/sema_func.zig:1279`의 롤백 TODO). `checkAmbiguousCall`은 후보를 8개까지만 센다 | 근사 | [03장](03-sema-and-ir.md) | 기록 인용 |
+| S-10 | 진단 묶음. 'Function body too large.' · 'String literal too long…'이 위치를 두 번 찍는다(둘째는 라벨 없는 `1:1`). resolver 거부 · 없는 모듈 오류에 위치가 없다(`src/sema_resolve.zig:258`이 `resolveModuleUriFrom`에 넘기는 `node.spec`이 `use os` 꼴에서는 null이다. 08장의 코드 판독). 지역 이름 오타에 'Did you mean'이 없다. 삼항 `?:`에 'Expected `else`.'만 나온다. 문장과 같은 깊이의 `.name` 줄에 'Can not infer symbol from `.to_upper`.'만 나오고 체인 규칙 안내가 없다. `print(type.of(x))` 오류가 `type.name`을 안내하지 않는다 | 진단 | 01 · 03 · 04 · 08 · 09장 | 기록 인용 |
+| S-11 | 바이트코드 덤프 `write_inst`(`src/bytecode.zig:235`)에 case가 없는 명령 21개(`fn_vm`, `const_32`, `imod`, `f2i` 등)의 피연산자와 `idiv`의 bits가 찍히지 않는다 | 진단(디버그 도구) | [04장](04-bytecode-gen.md) | 기록 인용 |
+| S-12 | 코드 생성의 상수 배 비효율: 인라인 뒤의 mov 사슬, 다중 대입의 임시, `x - k` 즉치 명령 없음, `@destruct[str]`의 `add_i16 +0`, print 보간의 `copy_str` 두 번 | 성능(상수 배) | [04장](04-bytecode-gen.md) | 기록 인용 |
+
+### 문서 · 잔재
+
+코드의 동작은 맞고 문서 · 주석 · 죽은 코드가 어긋난 것이다. 모두 발견한 장의 확인을 옮겼다(기록 인용).
+
+| 대상 | 어긋난 점 | 발견 장 |
+| --- | --- | --- |
+| `docs/agent-guide.md:83` | "Integer overflow wraps around." 0.5.0부터 panic이다 | 00 |
+| `docs/agent-guide.md:195` | "A closure can only capture variables of type ^T or &T." 0.5.0부터 값 복사 캡처다 | 00 |
+| `docs/docs.md:1355` | `.?`의 panic 문구를 'Option is empty.'로 적음. 실제는 'Expected active choice tag `1`, found `0`.' | 00 |
+| `docs/docs.md` "Generic types" | `Any`를 generic 함수 매개변수에 쓴다고 하나 `fn show(x Any)` 호출은 'Expected type `Any`. Found `int`.' | 02 |
+| `docs/docs.md:6357` | 컴파일 타임 정수가 "wraps at its width". 실제는 'Integer overflow.' 컴파일 오류 | 05 |
+| `docs/docs.md` 키워드 목록 | `spawn` · `as` · `begin` · `const` · `fnsym`이 없다 | 01 |
+| `docs/docs.md` Vectors 절 | `[N]T{...}`의 원소 수 불일치(O-16)를 말하지 않는다 | 07 |
+| `docs/docs.md` "Denying raw pointers." | 표준 모듈 목록에 `retry`가 빠졌다 | 08 |
+| `docs/docs.md` "Allowing modules." | main의 암묵적 `core`가 resolver에 들어온다는 것(S-8)이 없다 | 08 |
+| `docs/docs.md` `retry` 예제 | `Policy.delay(0)`이 'Expected a retry of 1 or more' panic이라는 주의가 없다 | 07 |
+| `docs/releases/0.5.7.md` "비트 연산 우선순위" | "0.5.2에서 시프트만 내리며". 실제는 0.5.3 | 11 |
+| `docs/decisions/project_planned_features.md` | optional chaining이 Planned로 남음(0.5.3 구현). "스레드 끝의 순환 탐지"를 있는 것으로 서술(0.5.9의 F-43까지 껍데기였다) | 11 |
+| `docs/decisions/project_error_sets.md` 44 · 122행 | Zig inferred error set이 재귀 · 함수 포인터에서 "anyerror로 물러난다"는 서술이 부정확하다 | 02 |
+| `docs/decisions/project_embedding_module_allowlist.md` | `meta.load`를 "부를 수 없었다"는 기록이 낡았다(O-14) | 08 |
+| `project_embedding_agent_loop.md` · `project_tars_agent_runtime_review.md` · tars-agent spec 08 | 기본 로더 모듈 14개. 0.5.10은 `retry`를 더해 15개(`src/compiler.zig:2434`) | 09 |
+| tars-agent 문서 | 메모리 한도를 턴마다 `used + N`으로 다시 걸라는 안내가 없다(S-7) | 09 |
+| `docs/history/embedding_cli.md` | C API 함수 수(O-13) | 10 |
+| 소스: NaN-boxing 잔재 | `vm.h`의 매크로, `value.zig:40` 주석, 정의되지 않은 `isFloat`를 부르는 함수들, `runtime.zig:263`의 `c.c.curFiber`, `SAVE_STATE` | 05 |
+| 소스: 죽은 코드 | parser의 deps 해시(`parser.zig:4507`), `BinaryExprOp.cast`, `BackendLLVM`의 `error.TODO`(`compiler.zig:1116`), `TokenType.mod_k`, sema가 만들지 않는 IR 코드 6개(`ret_expr` · `dumpBytecode` · `verbose` · `closure` · `vector` · `partial_vector`. F-61의 "죽은 코드 정리" 기록 뒤에 남은 것), 읽는 곳 없는 `Inst.temp_dst` 힌트 비트, 미구현 `CL_JIT` · `CL_LLVM`, 주석 처리된 `cl_run_ready_tasks`와 'Unreachable statement.' 검사(`sema_stmt.zig:359`) | 01 · 03 · 04 · 08 |
+| 소스: 낡은 주석 | `bc_gen.zig:1847` "u8 indexed" · `:1717` "u8 register window"(`Reg`는 u16), `ir.zig` 8 ~ 25 · 810행(선형 배열, C 백엔드), `examples/libcyber/bind_module.c:7`의 없는 `inject_module.c` | 03 · 04 · 08 |
+
+## 6. 새로 재현한 결함
+
+이번 재판정에서 등록부에 없던 동작을 실행으로 확인한 것이다. 앞의 셋은 이 장이, 나머지는 다른 장이 찾았고 이 장에서 두 바이너리로 다시
+돌렸다. 모두 저장소를 고치지 않았고 F 번호도 붙이지 않았다(번호는 등록부 관리자가 붙인다).
+
+| 가칭 | 내용 | 분류 | 뿌리 | macOS | Linux |
 | --- | --- | --- | --- | --- | --- |
-| F-70 | `[]T.index(needle)`이 끝나지 않는다. `xs := []int{3, 1, 2}; print(xs.index(1))`가 무한 대기. `self[..]`가 다시 Slice를 돌려줘 자기 자신을 부른다. `contains`는 정상 | `core.cy:1293-1294`(현재 1386~1387) | 메인 재현(4초 타임아웃) + [00 §7.3](00-language-tour.md) | 높음 | 2026-11-06 수정 `dfaab96a`(`contains`처럼 `self.span().index`로, 현재 1386~1387). 테스트 `core/Slice.cy` · `core/Array.cy` |
-| F-71 | `int.parse('-5')`가 `error.InvalidCharacter`. `-`를 만나 부호를 뒤집은 뒤 `else` 없이 숫자 검사로 떨어진다. `int.parse('')`은 에러 대신 `0`, `int('abc')`는 오류 없이 `0` | `core.cy:476-482`, `:417`(현재 558~575, `int(str)`은 510) | 메인 재현(`-5`와 빈 문자열) + [00 §7.3](00-language-tour.md)(`int('abc')`는 챕터 재현) | 높음 | 2026-11-06 수정 `dfaab96a`(앞에서부터 읽고 `-` · `+` 접두는 첫 글자만, 빈 문자열 · 부호만 · 숫자 아닌 글자는 `error.InvalidCharacter`, 현재 558~578). `int('abc')` · `int('')`이 `0`인 것은 `@init`의 `!else 0`이라 그대로. 테스트 `core/ints.cy` |
-| F-72 | `Map.keys()`를 부르면 컴파일 에러(`Undeclared variable @iterator`). 옛 문법 `@iterator()`/`@next(&iter)`가 남았다 | `core.cy:2362-2367`(현재 2466~2471) | 메인 재현 | 중간 | 2026-11-06 수정 `dfaab96a`(`self.iterator()` · `self.next(&iter)`, `<<`가 없어 `res = res.append(e.key)`, 현재 2466~2471). 테스트 `core/Map.cy` |
-| F-73 | `&&` 수신자 메서드에서 구조체의 `Array` 필드를 바꾸면 틀린 결과가 나온다. `fn (&&D) push(x int): self.items << x`를 세 번 부르면 3이 아니라 1. 필드 앞에 다른 필드가 있으면 segfault. 에러 없이 틀린 답이 나온다 | 원인 후보: bc_gen의 "빌림 매개변수를 거친 필드 주소 취하기"(`addr %7 = *%4`가 포인터 슬롯의 주소를 필드 시작으로 쓴다). 추정 | 메인 재현(`1`) + [00 §7.3](00-language-tour.md) | 치명 | 2026-11-06 `db9f636d`에서 재현되지 않는다(메인 재현: 3을 내고, 앞에 `n int` 필드를 두어도 3 · 7). 고친 커밋은 특정하지 못했다(후보 `d99a8aa9` 역참조 addressable, `38272a0c` 레지스터 필드 접근). 덤프에는 여전히 `addr %7 = *%4`가 보이므로 원래 진단이 틀렸을 수 있다. 회귀 테스트 `types/method_mut_self_array_field.cy`로 고정(2026-11-06). 2026-11-09 원인 확정 · 수정 `b8e9f759`: 이분 탐색으로 `38272a0c`(인라인 `&지역` 인자 묶기)가 인라인된 호출에서만 증상을 가렸음을 확인. 원래 진단이 맞았다. `bc_gen.genAddressOfField`가 `.pointer` · `.borrow`만 주소로 보고 배타 빌림 `&&T`(`ex_borrow`)를 값 레코드로 취급해 `addr`(VM에서는 레지스터의 주소)로 빌림이 든 슬롯의 주소를 필드 주소로 썼다. `fold_rec_offset`도 `&&T` 필드를 구조체 레이아웃 안으로 접었다. 둘 다 `isRefLike()`로. 인라인 한도를 넘는 본문 · `&&T` 일반 매개변수 · 구조체에 든 `&&T` 필드는 HEAD에서도 세그폴트였고 테스트를 그 네 경우로 넓혔다. `docs/decisions/project_ex_borrow_field_addr.md` |
-| F-74 | `^Dyn[Trait]` 값을 `[]T`/`Array`/`ArrayStore`에 넣으면 죽는다(`xs += d`). ReleaseSafe는 `integer overflow`, 트레이스 빌드는 `Double free` | `@copy` 경로(추정) | 챕터 재현 [00 §7.3](00-language-tour.md) | 높음 | 2026-11-06 수정 `e2a7515d`. 추정이 맞았다: `core.cy` `@copy`의 `.ref_trait` 분기가 `TraitStruct`를 `@copyStruct`로 원시 복사해 impl 객체를 retain하지 않았다(`[]T{...}` 리터럴 임시가 해제되면서 use-after-free, 끝에 이중 해제 → ReleaseSafe `integer overflow`). `@retain(as trait_s.impl)`을 더함. `&Dyn[Trait]`(borrow_trait)는 소유하지 않아 그대로. 테스트 `types/trait.cy` |
-| F-76 | 64비트를 넘는 정수 리터럴이 에러 없이 wrap된다. `9223372036854775808`이 `-9223372036854775808`, `18446744073709551615`가 `-1`로 출력된다. 모델이 큰 수(ID, 타임스탬프 나노초 등)를 쓰면 조용히 틀린 값이 된다 | 정수 리터럴 처리(현재 `sema.zig:6463` `.dec_u`가 u64로 파싱해 i64로 `@bitCast`) | 메인 재현 + [00 §7.3](00-language-tour.md) | 높음 | 2026-11-06 수정 `aeded5b1`. 평범한 10진 리터럴은 i64로 파싱해 넘으면 컴파일 오류 `Integer literal does not fit the target type.`(목표 타입이 `int`일 때도 같음, `r64` 목표는 u64 범위). 비트 패턴은 `18446744073709551615u`(`u` 접미) · 16진 · `r64` 목표로 쓴다. 2진 · 8진 · 16진 · 단항 `-`의 64비트 초과도 같은 메시지(이전에는 `Error: Overflow`). 테스트 `core/ints.cy` · `core/int_literal_overflow_error.cy` |
-| F-77 | `!else \|err\|:` 블록이 끝에서 빠져나가지 않으면 `Expected unreachable block end.`. 문서의 case fallthrough 예제(본문 없는 `case 100`)는 `Unexpected indentation.`으로 파싱 실패. `{1,2,3}`은 목표 타입이 없으면 `TODO: infer tuple type`. `int(enum)`은 컴파일 에러. 문서의 `Func(FN)`은 실제로 `Func[FN]` | `docs/docs.md` 해당 절들 | 챕터 재현 [00 §7.2](00-language-tour.md) | 중간 | 2026-11-10 정정 `fa37ffdb`. `int(enum)`은 코드를 매뉴얼에 맞췄다(`core.cy` `Int.@init`의 `.enum` 분기, 테스트 `types/enums.cy` 끝 절). 나머지는 `docs.md` 정정: `!else` 블록이 끝에 도달할 수 없다는 문장(계속하려면 `try` 블록), fallthrough 예제의 마지막 `case 1000:`(본문 없는 `case`는 원래 파싱되고 예제의 빠진 `:`가 원인), `{1, 2, 3}` → `[]int{1, 2, 3}`, `Func[FN]`과 람다 예제(최상위 `fn`은 지역 변수를 잡지 못한다). 목표 타입 없는 `{1,2,3}`의 `TODO: infer tuple type`은 그대로 |
-| F-78 | 토크나이저 쪽 작은 결함: `tokenizer.cy:408`은 `:=` 뒤 `advance`가 빠져 `=` 토큰이 중복된다(`cy.parse` 경로). `struct := 1`은 통과하는데 `scope := 1`은 거부된다(예약어 취급 불일치). 열 번호는 바이트 기준이라 한글이 앞에 있으면 캐럿이 어긋난다. 오류 복구가 없어 첫 오류만 보고한다 | `src/tokenizer.cy:408`, `src/tokenizer.zig` | 챕터 재현 [00](00-language-tour.md), [01 §7](01-pipeline-front-end.md) | 낮음 | 일부 수정 2026-11-10 `b63f36ee`: `tokenizer.cy`의 `:=` · `::` 뒤 `advance`(`::`도 같은 결함이라 `:` 토큰이 하나 더 나왔다), 샘플 끝에 `colon_equal` 뒤 `equal`이 없는지 보는 검사. 예약어 불일치 · 바이트 기준 열 · 오류 복구는 그대로 |
-| F-75 | `print(slice)`는 내용 대신 `[]int`를 찍고 `dump(x)`는 값 대신 타입 구조를 찍는다. 정수 값 실수는 소수점 없이 출력(`add[float](1, 2)`가 `3`) | `core.cy`의 print 변환 | 챕터 재현 [00 §7.2](00-language-tour.md) | 낮음 | 2026-11-04 수정 `6f46a8aa`(print · 보간) · `17d61251`(`dump` · `dump_str`) · `b106f0cd`(빌림 `Map` · `Array`), `docs/decisions/project_print_string.md`. 정수 값 실수가 소수점 없이 나오는 것은 그대로 |
-| F-82 | VM 백엔드에서 `i8` · `i16` · `i32`와 `byte` · `r16` · `r32`의 나눗셈 · 나머지 · `>>`가 조용히 틀린 값을 낸다. `i8(-8) / i8(2)`가 `124`, `i32(-8) / i32(2)`가 `0`, `i32(-7) % i32(4)`가 `-7`, `(byte(200) + byte(100)) / byte(2)`가 `0x96`, `(~r16(0)) >> r16(4)`가 `0xffff`. `udiv` · `umod`도 같다. VM 레지스터는 64비트이고 좁은 정수의 상위 비트는 정해져 있지 않은데(`gen_trunc`는 명령을 내지 않고 넘친 덧셈도 그대로 둔다) `IDIV` · `IMOD` · `DIV` · `MOD` · `LSR`이 64비트 전체를 읽는다 | `bc_gen.zig` `genBinOp2`, `vm.c` `IDIV` 등 | 메인 재현(`core.cy` 테스트 작성 중) | 치명 | 2026-11-10 수정 `7af466ad`. `bc_gen.zig` `gen_width_binop`이 다섯 연산 앞에서 두 피연산자를 자기 폭으로 확장한다(부호 있는 `/` `%`는 `sext`, 나머지는 `zext`, `genCompare`와 같은 방식). 테스트 `core/ints.cy` 끝 5개 절, `core/byte.cy` 끝 절. 같은 원인의 F-84도 2026-11-10 수정 |
-| F-83 | `Int.asr()`(부호를 유지하는 오른쪽 시프트)를 호출하면 VM 백엔드에서 `bc_gen: .asr` 뒤 `CompileError: error.TODO`로 컴파일이 실패한다. `core.cy`가 `@asr`로 넘기고 sema가 IR `.asr`을 만들지만 바이트코드 생성기에 분기가 없고 VM에 opcode도 없다 | `bc_gen.zig` `genExpr`, `core.cy` `Int.asr` | 메인 재현(`core.cy` 테스트 작성 중) | 중간 | 2026-11-10 구현 `c1485c82`. VM에 `ASR dst left right bits`(5칸)를 더했다. 명령이 `bits` 폭에서 부호 확장한 뒤 시프트하므로 좁은 정수도 자기 부호 비트에서 시프트한다. 시프트 양이 63을 넘으면 63으로 줄여 부호만 남긴다(C에서 64 이상 시프트는 undefined). 테스트 `modules/core.cy`의 `Int.asr()` 절들, 매뉴얼 `docs.md` 비트 연산 절. C 백엔드(`cgen.zig`)에는 `.asr` 분기가 없었다(F-33으로 그 백엔드 자체가 돌지 않았고 2026-11-23 삭제, F-195) |
-| F-84 | 좁은 정수를 `float`로 바꾸면 넘친 값의 상위 비트가 그대로 읽힌다. `float(i8(100) + i8(100))`이 `-56`이 아니라 `200`. `int(i8(100) + i8(100))`은 `-56`으로 맞다. F-82와 같은 원인(좁은 정수 레지스터의 상위 비트)으로 보이나 어느 경로가 확장을 빠뜨리는지는 확인하지 않았다(`Float.@init(x int)`으로 가는 암묵적 확장 또는 `@intToFloat`) | `core.cy` `Float.@init`, `sema.zig` `semaIntToFloat` 추정 | 메인 재현(F-82 조사 중, 2026-11-10 CLI) | 치명 | 2026-11-10 수정 `ea8e2044`. `Float.@init(x int)`으로 넓히는 경로가 아니라 sema `semaIntToFloat`가 좁은 정수에 바로 IR `.i2f`를 만들고 `bc_gen.zig` `gen_i2f`가 레지스터 64비트를 그대로 `I2F` · `I2F32`에 넘겼다. `gen_i2f`가 변환 앞에서 원본 폭으로 확장한다(`Int`는 `sext`, `Raw`는 `zext`). `byte` · `r16` · `r32`도 같았다(`float(byte(200) + byte(100))`이 `300`). 테스트 `core/ints.cy` · `core/byte.cy`의 F-84 절 |
-| F-85 | 좁은 정수의 거듭제곱이 컴파일되지 않는다. `i8(2) ** i8(3)`이 `core.cy:642` `return result`에서 'CompileError: Expected type `i8`, got `int`.' `Int.**` 본문의 `result := 1`이 `Self`가 아니라 `int`로 잡힌다 | `core.cy` 'Int.`**` ' | 메인 재현(F-82 조사 중, 2026-11-10 CLI) | 중간 | 2026-11-10 수정 `ea8e2044`. `result := Self(1)`. 음수 지수 분기의 `return 1` · `return -1` · `return 0`은 반환 타입으로 추론돼 그대로 된다. 테스트 `core/ints.cy`의 F-85 절(`i8` · `i16` · `i32`, 음수 지수, wrap) |
-| F-86 | 목표 타입이 정수가 아닌 자리의 `~`가 컴파일되지 않는다. `x := 5` 뒤 `float(~x)` · `var f float = ~x` · `float` 매개변수에 넘긴 `~3`이 'CompileError: Can not find the symbol `~` in `float`.', `var o ?int = ~x`는 'in `?int`'. 단항 `~`가 목표 타입을 `fit_target`으로 피연산자에 넘겨 `x`가 먼저 `float`(또는 `?int`)로 바뀐 뒤 그 타입에서 `~`를 찾는다. `-x`는 `fneg`가 있어 드러나지 않는다 | `sema.zig` 단항 `.bitwiseNot` | 메인 재현(F-84 테스트 작성 중, 2026-11-10 CLI) | 중간 | 2026-11-10 수정 `ea8e2044`. 목표가 `Int` · `Raw`일 때만 피연산자에 넘긴다. 정수 목표에서 피연산자를 먼저 넓히는 동작은 그대로다(`var z r32 = ~r16(5)`는 `0xfffffffa`, `int(~r16(5))`는 `-6`. C의 정수 승격과 같고 `n := ~r16(5); int(n)`의 `65530`과는 다르다). 관찰만: `i8(-56).fmt(.hex)`는 64비트로 넓힌 `ffffffffffffffc8`. 테스트 `core/ints.cy`의 F-86 절 |
-| F-87 | `Map`의 기본 해시가 `int` 말고는 정수 키를 받지 않는다. `Map[i8, int]{}`가 `core.cy` `AutoHash`의 `meta.error`에서 `CompileError: Unsupported: i8`. `i16` · `i32` · `byte` · `r16` · `r32` · `r64` · `bool` · `symbol` · `error` · `f32`도 같다 | `core.cy` `AutoHash` | 메인 재현(F-84 조사 중, 2026-11-10 CLI) | 중간 | 2026-11-10 수정 `b63f36ee`. `AutoHash`에 `type.info`의 `.int` · `.raw` 분기와 `bool` · `symbol` · `error` · `f32` 분기를 더했다. 모두 `int(key)`로 넓힌 뒤 `splitmix64_hash`(좁은 정수는 자기 폭에서 확장되므로 상위 비트의 영향을 받지 않는다). `AutoEq`는 원래 `==`라 그대로. 테스트 `core/Map.cy` 끝 3개 절 |
-| F-88 | 전역 초기화식이 부른 함수가 아직 초기화되지 않은 전역을 읽거나 쓰면 프로세스가 죽는다. `global a str = foo()` · `global b str = "hello".upper()` · `fn foo() -> str: return b + "!"`는 ReleaseSafe CLI에서 `panic: integer does not fit in destination type`(종료 134). `foo`가 초기화 중인 자기 전역에 대입하면(`global a []int = foo()`, 본문 `a = []int{1,2,3}`) `Segmentation fault at address 0xaaaaaaaaaaaaaaa6`. 정수 전역은 쓰레기 값(`-6148914691236517205`)을 조용히 읽는다. 초기화식 안의 직접 참조는 `Cannot reference globals in a global initializer.`로 막지만 호출한 함수의 본문은 보지 않는다. 주석 처리된 `vars/global_init_call_error.cy`(`Expected pure function.`)가 이 검사의 흔적이고 지금 소스에는 그 메시지가 없다 | `sema.zig` `semaUserVarInit`, `sema.zig` 심볼 조회의 `.userVar` 분기(`global_init`) | 메인 재현(F-64 정리 중, 2026-11-10 CLI) | 치명 | 2026-11-10 수정 `426a42a7`(사용자 결정: 정적 검사). (1) 초기화 순서: 청크는 `use`로 가져온 청크 다음에 초기화된다(core가 맨 앞, `Chunk.imports` · `global_init.initOrder`). 이전에는 청크 id 순서(main → core → 가져온 모듈)라 `global x int = lib.compute()`도 `lib`의 전역을 초기화 전에 읽었다. `@program_deinit`은 역순. (2) 검사 `global_init.check`: sema가 함수마다 건드린 전역 · 이름으로 부른 함수 · 간접 호출 여부를 적고(`Func.deps`, 초기화식은 `UserVar.init_deps`), sema 뒤에 초기화식에서 도달하는 함수가 더 늦은 전역이나 자기 자신을 건드리면 'The initializer of `a` can reach `bar`, which accesses the global `b`. `b` is initialized after `a`.' 간접 호출(함수 값 · trait · `@gen_next` · 함수 값을 받는 호스트 함수)이 닿으면 값으로 쓰인 함수 전부와 trait 구현 메서드 전부로 번진다(오탐 가능, 선언 순서로 해결). 제너레이터 함수 호출은 본문을 따라가지 않는다. 한계: 호스트가 인자로 받지 않은 콜백, `spawn`. `docs/decisions/project_global_init_order.md`. 테스트 `vars/global_init_call.cy` · `global_init_call_*_error.cy` 5종, lib `A global initializer can call a function that reads a global of an earlier eval.`. 같은 날 추가(사용자 결정): 초기화식의 직접 참조도 같은 검사로 본다. 먼저 초기화되는 전역(가져온 모듈 · 호스트 전역 포함)은 이름으로 쓸 수 있고, 통째로 막던 `Cannot reference globals in a global initializer.`는 없어졌다(`#[extern]` 전역만 남음). 테스트 `vars/global_init_ref_error.cy` · `global_init_ref_self_error.cy` |
-| F-89 | 잘못 쓴 선언 넷이 컴파일러를 끝낸다(ReleaseSafe CLI 종료 134, 임베딩이면 호스트가 죽는다). (1) 매개변수 이름 자리의 이름 아닌 식: `fn foo(&self):` · `fn foo(a int, 1):` · `f := fn(^a) => 1`이 `panic: Expected name. .borrow`(`ast.Node.as_name`, 첫 도달은 `sema.resolveFuncSig`). 파서가 함수 타입(`fn(&int) -> int`)과 같은 `parseFuncParam`을 써서 타입만 있는 매개변수를 선언에도 통과시킨다. (2) `A{1 = 2}`: `semaInitStruct`의 `pair.key.as_name()`이 같은 panic. (3) `A{x = 2, 3}` · `A{3, y = 2}`: 파서는 쌍이 하나라도 있으면 `array_like = false`로 두고 `semaInitStruct` · `cte`의 struct 초기화가 모든 항목을 `.keyValue`로 캐스트해 Bus error. (4) choice가 아닌 `switch`의 `case 1 \|a\|:`: `semaSwitchCase`의 `case_capture_type.?`가 `attempt to use null value` | `parser.zig` `parseFuncParam`, `sema.zig` `semaInitStruct` · `semaSwitchCase`, `cte.zig` struct 초기화 | 메인 재현(F-26 재현 스크립트의 오타에서, 2026-11-10 CLI) | 치명 | 2026-11-10 수정 `8da899db`. (1) 파서 `checkParamNames`: 함수 선언 · 메서드 · `fn` 람다 · `\|_\|` 람다 · 템플릿 매개변수는 이름(`nameOrNull`)이어야 하고 아니면 그 자리에 `ParseError: Expected parameter name.` 함수 타입의 매개변수는 그대로 타입만 받는다. (2) `CompileError: Expected field name.` (3) `CompileError: Expected key value pair.`(Map 초기화가 원래 쓰던 메시지). (4) `CompileError: Only a case of a choice can capture a payload.` 이름 자리에 다른 노드를 넣은 선언 60여 개(타입 · 필드 · case · 전역 · `use` · `for` · `catch` · 속성 등)를 훑어 다른 abort는 없었다. 테스트 `syntax/func_param_name_error.cy` · `func_param_name_second_error.cy` · `lambda_param_name_error.cy`, `types/struct_init_field_name_error.cy` · `struct_init_mixed_error.cy` · `struct_init_mixed_const_error.cy`, `control_flow/switch_capture_non_choice_error.cy` |
-| F-90 | `Array`에 `Slice`를 붙이면 스택이 넘친다. `a := Array[int]{}` · `s := []int{2, 3}` 뒤 `a.append(s)` · `a << s` · `a.append(s[..])`가 `panic: Stack overflow. The stack limit is 134217728 bytes.` `Array.append(arr AsSpan[T])`의 본문 `self.append(arr[..])`에서 `Slice`를 자른 값이 다시 `Slice`(`AsSpan`)라 같은 오버로드로 돌아온다. `Slice.append` · `ArrayStore.append`는 `arr.span()`이라 멀쩡했다. 기존 테스트의 `a << {4, 5, 6}`은 목표 타입 추론으로 span 오버로드에 닿아 잡지 못했다 | `core.cy` `Array.append(arr AsSpan[T])` | 메인 재현(F-26 실험 중, 2026-11-11 CLI) | 높음 | 2026-11-11 수정 `ff5832f6`. `self.append(arr.span())`. 테스트 `core/Array.cy` 끝 절 |
-| F-91 | `#[cond=…]`로 빠진 선언이 남기는 문제 셋. (1) 그 이름의 유일한 선언이 빠지면 쓰는 자리에서 컴파일러가 죽는다: `#[cond=false] fn foo()` 뒤 `foo()`, 메서드 `a.foo()`가 Segmentation fault(종료 134). `module.reserveFunc`가 조건을 보기 전에 `prepareFuncSym`으로 함수 없는 `FuncSym`을 만들었다. (2) 템플릿 타입의 메서드에서는 조건이 타입 매개변수를 못 본다('Could not find the symbol `T`.'). 조건을 인스턴스의 resolve context 없이 평가했다. (3) 템플릿 인스턴스에서 같은 이름의 첫 오버로드가 빠지면 뒤의 오버로드도 사라진다(`getResolvedSym`의 `orelse return null`). 그 아래 루프는 `with` 제약을 볼 때 각 선언이 아니라 첫 선언의 제약 수를 봤다 | `module.zig` `reserveFunc` · `getResolvedSym` | 메인 재현(F-26 실험 중, 2026-11-11 CLI) | 치명 | 2026-11-11 수정 `ff5832f6`. 조건 검사를 `prepareFuncSym` 앞으로 옮기고, 부모가 템플릿 인스턴스면 조건을 `pushSymResolveContext(parent)` 안에서 평가하고, 첫 선언이 빠져도 나머지를 등록한다. 매뉴얼 Attributes 표의 `#[cond]`를 Reserved에서 실제 동작으로 고쳤다. 테스트 `functions/cond_attr.cy` · `cond_attr_skipped_error.cy` · `cond_attr_skipped_method_error.cy`. F-26의 `NoCopy` 원소 지원에 필요한 조건부 메서드 선언 수단이 이것이다 |
-| F-92 | `for` 순회의 인덱스 캡처 자리에 이름 아닌 식을 쓰면 컴파일러가 죽는다. `for a \|&i, e\|:` · `for a \|&e, &f\|:`가 Segmentation fault(종료 134). `for_iter_stmt`의 본문 클로저가 `count.cast(.ident)`를 검사 없이 했다. F-26의 빌림 순회로 `&`가 캡처 자리에서 파싱되기 시작해 닿게 된 경로 | `sema.zig` `for_iter_stmt` | 메인 재현(F-26 주변 비정상 입력 308개, 2026-11-11 CLI) | 치명 | 2026-11-11 수정 `0242bc25`. 인덱스가 `.ident`가 아니면 `Expected a variable name for the index.` 테스트 `control_flow/for_iter_index_borrow_error.cy` |
-| F-93 | 컨테이너에 범위를 벗어난 인덱스 · 길이를 주면 호스트가 죽거나 메모리가 조용히 깨진다. (1) `Array.remove` · `Slice.remove`에 범위 검사가 없다: `i >= len`은 Segmentation fault, 음수는 버퍼 앞을 덮어쓰고 통과. (2) 슬라이스 시작의 부호 있는 비교(`start > len`): `Array` · `Slice` · span · `Buffer`의 `a[-1..]`가 길이 `len + 1`인 버퍼 밖 구간, `Span.vec(-1, n)`도 같다. (3) `size_up(-1, v)`의 `ult` 비교가 음수를 통과시켜 길이 `-1`, `[]int(-1, 0)`도 길이 `-1`, `Array[int](-1, 0)`은 호스트 `alloc`의 `@intCast`에서 abort. (4) 큰 길이: `Array[int](1 << 62, 0)` · `[]int(1 << 62, 0)` · `ensure_cap` · `size_up`이 바이트 수 곱셈 넘침으로 Segmentation fault 또는 abort, `compute_new_cap`도 넘칠 수 있다. (5) 호스트 `str.repeat`의 `u32` 변환과 `str.index_rune`의 `u21` 변환이 큰 값에서 abort. (6) `Buffer[T](n)` · `(n, v)`가 `n * size`개를 할당(과다 할당), 관리 원소의 `Buffer.size_down`은 없는 필드 `self.buf` 때문에 컴파일 불가 | `core.cy` `alloc` · `new_slice_buffer` · `compute_new_cap` · `Array` · `Slice` · `Span` · `Buffer`, `string.zig` `repeat` · `index_rune` | 메인 재현(경계 밖 정수 490개, 2026-11-11 CLI) | 치명 | 2026-11-11 수정 `0242bc25`. `remove`에 범위 검사, 슬라이스는 `ugt`, `size_up`은 부호 있는 비교, `alloc(T, n)` · `new_slice_buffer`가 음수 · 넘침에 `Invalid allocation length`, `repeat`은 결과 4 GiB 초과에 `InvalidArgument`, `index_rune`은 `none`. 490개 재실행 abort 0. 테스트 `core/*_panic.cy` 12개 · `core/Buffer.cy` · `core/Array.cy` · `core/strings.cy`. 남은 것: `a[..-1]`의 위치 없는 `CompileError: Error: Unexpected`, `float((0x7fffffffffffffff))`의 `Error: InvalidCharacter`(오류 문구만 문제) |
-| F-94 | 타입 · 함수 심볼을 잘못된 자리에 쓰면 컴파일러가 죽는다(모두 종료 134). (1) 함수 시그니처 밖의 `%x`(`type A = %x` · `Array[%x]{}` · `#if %x:`): `cte`의 `.infer_param`이 resolve context의 union을 `func`로 읽는다. (2) `type` 자리의 한 글자 문자열 `type.size('s')`: `type`이 정수 레이아웃이라 문자열 리터럴이 코드 포인트로 맞춰져 타입 포인터로 쓰인다(`incorrect alignment`). (3) 런타임 함수가 없는 함수를 값으로(`y := spawn` · `y := print` · `y := type.size`): `bc_gen.gen_funcptr2`의 `@panic("unexpected")`. (4) 함수 심볼에 `^` · `*`: IR 없는 `.func` 결과를 lift · address_of에 넘겨 Segmentation fault. (5) `fn foo[]():` · `global A[] int` · `const A[] = 1`: `declName`이 `.generic_expand`에 panic. (6) trait 선언(`.generic_trait`)과 `funcsym`의 크기를 묻는 경로: `type.size(Shape)` · `[]Shape{}` · `?Shape` · trait 타입 필드 · `Map[str, Shape]{}` · `@unsafeCast`가 `Type.size` · `alignment`의 `TODO` panic, `Map[Shape, int]{}`는 `resolveAnyParamType`의 `instance.?`. (7) `type.info(Shape)`: 없는 타입 `meta.GenTraitInfo`를 `.?`. (8) `x := gen().*`: `Generator`가 복사돼 프레임 버퍼를 두 번 해제(런타임 종료 때 panic) | `cte.zig` · `sema.zig` `sema_func_sym` · `semaRefOrType` · `semaPtrOrType` · `semaBitcast`, `sema_type.zig`, `parser.zig`, `types.zig`, `meta.zig`, `core.cy` `Generator` | 메인 재현(선언 · 식 자리 비정상 토큰 1885개 + 값 46종 × 문맥 79종 3634개, 2026-11-11 CLI) | 치명 | 2026-11-11 수정 `2e941e63`. 각 자리에서 오류 보고, `Type.has_size`, `Generator`에 `with NoCopy`. 재실행 abort는 5519개 중 1(`@unsafeCast(int, gen())`: 안전하지 않은 캐스트로 제너레이터를 흘리면 종료 때 `Unfreed raw buffers`). 테스트 오류 16개(`meta/` · `functions/` · `syntax/` · `types/` · `concurrency/`). 남은 것: `type.info(trait)`는 오류로 막기만 했다(`TypeInfo.trait` 케이스 생성 미구현) |
-| F-95 | 리터럴 · 범위식의 위치 없는 컴파일 오류 둘과 조용한 값 오류 하나. (1) 16진 · 8진 · 2진 리터럴이 `float` · `f32` 목표를 받으면 자릿수를 10진 소수로 읽는다: `var f float = 0x10`이 10, `0b101`이 101, `0o17`이 17(오류 없음). 10진 숫자가 아닌 글자가 있으면 `float((0x7fffffffffffffff))` · `var f float = 0xff`가 `CompileError: Error: InvalidCharacter`(위치 없음). (2) 끝 없는 범위 `..` · `a..`를 값으로 쓰면 `CompileError: Error: Unexpected`(위치 없음). `a[..-1]`은 `(..) - 1`로 파싱되어 같은 곳에 닿는다(`..end` 형태는 문법에 없다) | `sema.zig` `semaInferUnsignedLit`의 `F32` · `F64` 분기(`parseFloat`), `semaExprNoCheck`의 `.range` | 메인 재현(2026-11-12 CLI) | 중간 | 2026-11-12 수정. 리터럴은 `semaParseInt(u64, base)` 뒤 `@floatFromInt`, 범위는 위치 있는 `Expected range end. A range without an end is only allowed as a slice index.` 테스트 `core/floats.cy` 끝 절 · `syntax/range_no_end_error.cy`. 같은 날 사용자 결정으로 `..end` 접두 범위를 문법에 넣었다(`a[..n]`은 `a[0..n]`, 파서의 접두 `.dot2`가 끝 식을 받고 `semaSliceExpr`이 시작 0을 넣는다. 슬라이스 밖의 `..3` · `for ..3` · `case ..5`는 오류, `case 1..:`의 abort도 같이 막음. 테스트 `core/Slice.cy` · `Slice_open_start_neg_panic.cy` · `syntax/range_no_start_error.cy` · `control_flow/for_range_no_start_error.cy` · `switch_range_open_error.cy`). 남은 것: 목표 없는 `float(0xFFFFFFFFFFFFFFFF)`는 `int`를 거쳐 `-1.0`(매뉴얼에 적음) |
-| F-96 | `cyber fmt` 예제를 쓰면서 드러난 문제 중 셋(`docs/decisions/project_fmt.md`). (1) `fn main() -> !T`가 돌려준 오류가 버려진다: `os.read_file_str('nofile')!`로 끝나도 출력 없이 종료 코드 0. (2) `str.trimLeft` · `trimRight` · `trim`의 여러 구분자 판이 구분자마다 한 번씩만 훑는다(`'abc  \r'.trimRight({' ', '\r', '\t'})`가 `'abc  '`). 빈 구분자는 무한 루프(`'abc'.trim('')`). (3) `Slice.join` · `Array.join`이 `res += sep + …`라 제곱 시간(10만 개에 6초) | `sema.zig` `sema_program`(main 호출 뒤 결과를 보지 않음), `core.cy` `str.trim*` · `Slice.join` · `Array.join` | 메인 재현(2026-11-12 CLI) | 높음 | 2026-11-12 수정. (1) main의 반환 타입이 result면 부트스트랩이 오류일 때 `panic_unwrap_error`를 부른다(최상위 `expr!`와 같은 panic, 결과 타입은 `!T` 그대로). (2) 길이가 줄지 않을 때까지 반복, 빈 구분자는 그대로 반환. (3) `[]byte`에 모아 `str(out)`. 테스트 `functions/main_func_error_panic.cy` · `main_func_result.cy`, `core/strings_utf8.cy` · `Slice.cy` · `Array.cy`. (4) `cy.parse`의 구문 오류 panic도 같은 날 수정: 오류를 기록하고 `root`가 `none`(`builtins/cy.zig` `parse`, 토큰 오류는 `tokenizerReportFn`으로 기록, 테스트 `modules/cy.cy`). 남은 것: Debug `os.exit`의 누수 출력, `fn main() -> error`는 그대로 |
-| F-97 | `yield` 식의 임시 값이 해제되지 않는다. `yield Future.complete(i).await()` · `yield mk(i).get()`처럼 식 안에서 만든 managed 임시가 반복마다 하나씩 샌다(Trace CLI의 `unreleased refcount`). 지역 변수에 받아 두면 새지 않는다 | `sema.zig` `.yield_stmt`의 `popLocals2(c, var_start, false, node)`(임시를 파괴 없이 버림) | 메인 재현(2026-11-12, 단계 1 lib 테스트의 누수 검사 할당자가 잡음) | 중간 | 2026-11-12 수정. `popLocals2(..., true, ...)`: 재개 뒤 해제하고, 그 `yield`에서 멈춘 채 버려지면 정리 블록이 해제. 테스트 `concurrency/generator.cy` 끝 절, lib `An await suspends at any call depth, in a generator body and in a fiber.` |
-| F-98 | 한 식 안에서 임시 값을 수신자로 하는 메서드 호출이 둘 이상이면 평가 순서가 왼쪽에서 오른쪽이 아니다. `x := mk(1).get() + mk(2).get()`가 `mk 1` · `mk 2` · `get 1` · `get 2` 순으로 실행된다(수신자 임시를 먼저 전부 만들고 메서드를 부른다). `host.ask(2).await() + host.ask(3).await()`에서는 두 요청이 모두 나간 뒤 첫 await에 닿는다 | sema의 임시 수신자 처리(주소가 필요한 임시를 숨은 지역으로 끌어올림). 미조사 | 메인 재현(2026-11-12 CLI) | 중간 | 2026-11-12 수정(`docs/decisions/project_eval_order.md`). 원인은 더 넓었다: 식 안에서 끌어올린 문장(임시 지역, `await`, `!`의 분기)이 그 문장의 다른 피연산자보다 항상 먼저 실행됐고 `say(1) + mk(2).get()`도 `mk(2)`가 먼저였다. 끝난 피연산자를 `Chunk.seq_pending`에 등록해 두고, 문장이 더해지기 직전에 `sema.seqFlush`가 지역으로 먼저 계산한다. 적용: 이항식 · 호출 인자 · 제네릭 호출 · 배열 · 튜플 · 벡터 · 구조체 초기화 · 레코드 · 문자열 템플릿. 테스트 `functions/eval_order.cy` |
-| F-99 | wasm32에서 `CLValue`를 값으로 주고받는 C API 일곱 개의 ABI가 헤더와 다르다. `cyber.h`는 `typedef uint64_t CLValue`인데 `lib.zig`의 export는 `Value`(extern union)를 값으로 받고 돌려줬다. wasm32 C ABI에서 유니언은 포인터로 전달되므로 `cl_thread_retain(t, v)`가 값을 주소로 읽는다. 같은 컴파일 단위에서 부르면 LLVM이 `Cannot select`로 죽는다(이 호출을 쓰는 lib 테스트가 없어 드러나지 않았다) | `lib.zig` `cl_thread_retain` · `cl_thread_release` · `cl_object_string` · `cl_array_empty` · `cl_map_empty` · `cl_new_func_union` · `cl_lift` | 2026-11-12 13단계 검증의 wasm 빌드(단계 1 테스트가 `thread_retain`을 처음 불렀다) | 중간 | 2026-11-12 수정. export가 `u64`를 받고 돌려준다. 64비트 타깃은 그대로 |
-| F-100 | `fiber Job.peek(&job)`처럼 타입 경로로 댄 fiber 진입점은 빌림 매개변수 검사를 건너뛴다. `&T` 수신자 메서드가 fiber에 스택 빌림을 넘기고, resume한 쪽 프레임이 사라진 뒤에도 fiber가 그 주소를 쓴다 | `sema.semaFiberExpr`(진입점이 `.ident`일 때만 시그니처를 봤다) | 메인 재현(2026-11-12 CLI, 메서드 진입점 표기를 문서에 적다가) | 높음 | 2026-11-12 수정. 경로(`.accessExpr`) 진입점도 같은 검사를 받는다. 테스트 `concurrency/fiber_borrow_receiver_error.cy` |
-| F-101 | raw 정수와 float 사이 변환이 64비트에서 부호 있는 정수를 거친다. `var r r64 = 0xFFFFFFFFFFFFFFFF` 뒤 `float(r)`이 `-1.0`(조용한 값 오류). 반대 방향 `r64(x)`(`x`는 `float`)는 `Expected type f32, got float.` 컴파일 오류 | `bc_gen.gen_i2f`(`I2F`는 `i64`로 읽는다), `core.cy` `Raw.@init`의 `float` 분기(`@floatToInt(f32, x)` · 없는 `Self.umax`) | 메인 재현(2026-11-12 CLI) | 중간 | 2026-11-12 수정. VM 명령 `U2F` · `U2F32`, `Raw.@init`은 float 범위 검사 뒤 2^63 이상을 반으로 나눠 변환. 테스트 `core/floats.cy` 끝 두 절 · `core/raw_from_float_panic.cy` |
-| F-102 | `fn main() -> T`가 돌려준 힙 값이 해제되지 않는다. 메인 블록은 `_main_res`를 `.dead`로 두어 release를 건너뛰고, VM도 그 값을 소유하지 않아 `cl_vm_deinit` 뒤에도 메모리가 남는다. Debug · Trace CLI는 `unreleased refcount: 1`과 객체 덤프를 찍는다 | `sema.sema_program`(`Skip deinit of main result`), `VM.finishExec`(스택 포인터를 그대로 돌려줌) | 메인 재현(2026-11-12 CLI) | 중간 | 2026-11-12 수정. `finishExec`가 결과를 복사해 `Compiler.main_res`에 두고 `dropMainResult`가 해제한다. `destructValueAt`에 `.result` · `.func` · 정수 · float · 함수 포인터 분기 추가(Result를 돌려주면 `Unsupported: Result` abort였다). C API `cl_vm_release_result`. 테스트 lib `The VM owns what main returns and releases it.` |
-| F-103 | 컴파일 타임 문장의 abort 둘. (1) `type.info(T)`가 `TypeInfo`를 쓰는 다른 코드보다 먼저 평가되면 `No such field` · `Can not find case`로 죽는다(파일 최상위 `#a := type.info(int)`). F-94에서 trait만의 문제로 보고 `type.info(trait)`를 컴파일 오류로 막았는데 원인은 미해석 `TypeInfo`였다. (2) 파일 최상위 `#switch`의 case 블록 · `#for` 본문의 실행문이 `ir.appendStmt`에서 `integer overflow`(0.4.7 릴리스 빌드도 같음) | `meta.zig` `type_info2`(`findType` 뒤 해석 없이 `newChoice`), `ct_inline.zig` `switchCaseInner` · `forRangeInner`(`sema.semaStmts` 직접 호출) | 메인 재현(2026-11-12 CLI, `type.info(trait)` 구현 중) | 치명 | 2026-11-12 수정. `type_info2`가 `ensure_resolved_type(TypeInfo)`를 먼저 부르고 trait 가드를 없앴다. 두 콜백은 `evalStmts`를 거쳐 최상위에서 `Only compile-time statements are allowed in this context.` 테스트 `meta/type_info_trait.cy` · `meta/ct_switch_top_level_error.cy` |
-| F-104 | 스택이 다른 주소로 옮겨질 때(`growStackPrecise`의 이동 경로) 배타 빌림 `&&T` 지역의 포인터가 보정되지 않는다. `Array.append`가 `ensure_cap` 안에서 스택이 옮겨진 뒤 옛 스택의 `self`로 읽고 써서 Segmentation fault(주소 `0xaaaa…`). 재현: fiber 안에서 `x := fiber f()` 뒤 `arr := Array[int]{}` · `arr << 1`(두 번째 fiber의 할당이 제자리 확장을 막는다) | `bc_gen.reserve_reg`가 `Type.is_stack_ptr()`만 보고 포인터 레이아웃에 넣는다. `.ex_borrow`는 빠져 있었다 | 메인 재현(2026-11-12, `Scope`를 fiber 안에서 쓰는 테스트) | 치명 | 2026-11-12 수정. `bc_gen.mark_stack_ptr_regs`가 `.ex_borrow`와 struct · 옵션 · 벡터 안의 포인터 필드까지 표시한다. 두 번째 경우: 배열 리터럴 `[]T{a, b}`가 만드는 span의 `base`는 원소가 놓인 프레임을 가리키는데 struct 안이라 빠져 있었다(`Array.@init_sequence` 안에서 스택이 옮겨지면 해제된 옛 스택에서 원소를 읽는다. ReleaseSafe의 `concurrency/fiber_await.cy`가 `0xaaaa…`로 잡았다). 테스트 `concurrency/fiber.cy` 끝 절 · `concurrency/scope.cy`의 중첩 절 · `fiber_await.cy`의 `wait_any` 절. 남은 것: choice · result의 payload 안 포인터는 표시하지 않는다 |
-| F-105 | `Scope.start(func, {&x})`가 빌림 인자를 검사 없이 받는다. `FnTuple[Sig]`는 빌림 필드가 있어도 빌림 컨테이너로 표시되지 않아(`reifyStructType`이 `borrow_only`를 세우지 않는다) 일반 호출 규칙에 걸리지 않았다. `Scope`를 함수 밖으로 반환하면 끝난 함수의 지역을 가리키는 빌림으로 fiber가 돌고, 시작한 스택이 옮겨지면 fiber 스택 안의 빌림이 해제된 옛 스택을 가리킨다(시작 전 fiber에 `&p`를 넘기고 깊은 재귀로 스택을 옮기면 ReleaseSafe에서 값이 반영되지 않음) | `sema.semaFiberExpr`의 빌림 검사는 `fiber f(&x)` 꼴에만 있었고, `growStackPrecise`는 옮겨지는 스택 자신의 프레임만 걸었다 | 범위 안 빌림 작업 중 실행으로 확인(2026-11-12) | 높음 | 2026-11-12 수정. `sema.checkScopeStartCall`이 `scope` 블록 이름의 `s.start` 밖에서 빌림 필드가 있는 인자를 거부한다. 허용되는 쪽은 `sema.semaScopeStart`가 소유 지역이 블록보다 먼저 선언됐는지 보고 블록 끝까지 빌림을 센다. `Thread.patchFiberPtrs`가 멈춘 fiber의 프레임을 걸어 옮겨진 스택의 주소를 보정한다(함수 진입 · `suspend` 뒤 · `await`에 포인터 레이아웃 추가). 테스트 `concurrency/scope_block_borrow.cy` · `scope_start_borrow_error.cy` · `scope_block_borrow_inner_error.cy` · `scope_block_borrow_exclusive_error.cy` |
-| F-106 | 블록 끝(또는 `return` · `break`)의 소멸 순서에서 불린 `@deinit` 안에서 fiber가 멈춘 뒤 취소되면, 그 값과 그보다 먼저 해제된 지역의 `@deinit`이 한 번 더 불린다. 재현: `@deinit`이 첫 호출에서만 `suspend`하는 `NoCopy` 타입의 지역을 가진 함수를 fiber로 돌리고 한 번 resume한 뒤 버리면 `@deinit` 호출 수가 2 | 소멸자 호출 지점의 취소 패드가 "그 시점 `varStack`의 모든 지역"으로 만들어졌다. sema는 블록 끝 소멸 도중 지역을 죽은 것으로 표시하지 않는다 | 제너레이터 프레임 취소 작업 중 실행으로 확인(2026-11-12) | 높음 | 2026-11-12 수정. `sema.semaDestructBlock3`이 해제 중인 지역의 번호를 `Chunk.cancel_pad_var_end`에 두고 `semaCancelPad`가 그 아래 지역만 패드에 넣는다. 남은 것: 중간에 끊긴 `@deinit`의 값은 필드가 해제되지 않는다(사용자 `@deinit`을 부른 `@destruct` 프레임이 나머지를 실행하지 않는다). 테스트 `concurrency/fiber_cancel.cy` 끝 절 |
-| F-107 | 다른 청크의 함수가 인라인된 코드 안의 호출 지점이 취소 패드를 잃는다. `core`의 `Scope.join` · `@scope_join`이 사용자 함수에 인라인되면 그 안의 `run` 호출 지점에 패드가 없어 `Thread.unwindFiber`가 false. 재현: 자기 `scope` 블록에서 Future를 기다리는 자식을 둔 fiber + 실패하는 형제 → 형제의 오류 뒤에도 취소되지 않고 루트가 `Fiber.wait_ready`로 나간다 | `bc_gen.push_cancel_site`가 생성 중인 청크의 `Chunk.cancel_pads`만 봤다. 패드는 그 IR을 분석한 청크의 맵에 있다 | 전체 리뷰의 탐침 스크립트(2026-11-12) | 높음 | 2026-11-12 수정. `bc_gen.find_cancel_pad`가 인라인 중이면 다른 청크의 맵도 본다. 테스트 `concurrency/scope_block.cy`의 `check_group_cancel` · `check_join_cancel` |
-| F-108 | 취소되는 fiber의 패드가 `Scope`를 해제하면 `Scope.@deinit`이 자식을 합류한다. 자식이 Future를 기다리면 `Fiber.wait_ready`에서 그 fiber가 다시 멈춰 `panic: A fiber was suspended while it was cancelled.` | `Scope.@deinit`이 "조기 출구의 합류"와 "취소"를 구분하지 못했다 | F-107을 고친 뒤 같은 탐침에서 드러남(2026-11-12) | 높음 | 2026-11-12 수정. `Thread.unwindFiber`가 성공하면 `Fiber.cancelled`를 세우고 `Scope.@deinit`이 `@fiber_cancelled()`면 `abort`한다. 같은 테스트 |
-| F-109 | `Scope.run`이 끝난 fiber를 배열에 남겨 라운드마다 다시 훑는다(끝난 fiber 수 × 라운드 수). 짧은 fiber 2만 개 + 2만 번 양보하는 fiber 하나가 ReleaseFast에서 11.2초. 순회가 `for self.fibers \|&child\|`라 자식이 같은 `Scope`에 fiber를 더하면 재할당된 배열의 옛 원소를 빌린 채였다(실패는 관찰하지 못함) | 처음 구현이 `Array[Fiber]`를 합류 끝에 통째로 버렸다 | 전체 리뷰의 성능 측정(2026-11-12) | 중간 | 2026-11-12 수정. `Scope.fibers`를 `Array[Ptr[void]]`로 바꾸고 `run`이 인덱스로 읽으며 끝난 fiber를 그 자리에서 `@fiber_deinit`하고 앞으로 당긴다(순서 유지). 같은 사례 0.02초. 재진입은 `ScopeState.running`으로 막는다. 테스트 `concurrency/scope.cy` 끝 절 · `scope_reentry_panic.cy` |
-| F-110 | `scope` 블록 안의 `return` · `break` · `continue` 뒤에 fiber가 오류를 돌려주면 `Scope.@deinit`의 합류가 `panic: Unwrapped error`로 끝난다. 본문 끝에 닿는 경로만 오류를 전파했다 | 조기 출구의 합류를 소멸자에 맡겼고 소멸자는 오류를 돌려줄 수 없다 | 전체 리뷰의 탐침(2026-11-12) | 높음 | 2026-11-12 수정. `sema.semaScopeExitJoin`이 출구 문장 앞에 `s.join()!`(`semaScopeJoinCheck`)을 넣는다. 나가는 블록만(`Chunk.scope_blocks`, 루프가 블록 안이면 넣지 않음), 안쪽부터. 테스트 `concurrency/scope_block_exit.cy` |
-| F-111 | fiber 안의 `Fiber.wait_ready()`(중첩 `scope` 블록의 합류)가 "스레드의 아무 fiber나 기다리던 Future가 끝났으면" 바로 `true`를 돌려준다. 그 Future를 기다리는 fiber가 바깥 블록의 것이면 안쪽 `Scope.run`은 진행 없이 다시 `wait_ready`를 부르고, 양보하지 않으므로 바깥이 그 fiber를 돌리지 못해 끝없이 돈다(CPU 100%). 재현: 루트 블록에 {Future 둘을 기다리는 그룹, 다른 Future를 기다리는 fiber, 그 Future를 완료하는 fiber} | `fibers_wait`가 루트용 판정(끝난 Future가 있으면 반환)을 fiber 안에서도 썼다 | 호스트 흐름 lib 테스트를 쓰다가 테스트가 끝나지 않아 발견(2026-11-12) | 치명 | 2026-11-12 수정. fiber 안에서는 끝난 Future가 있어도 한 번 양보한다(`Fiber.await_yielded`). 다시 실행된 호출이 1을 돌려준다. 언제 다시 돌릴지는 resume하는 쪽의 `Fiber.waiting()`이 정한다. 테스트 `concurrency/scope_block.cy`의 `check_group_yields`, lib `A scope block at the root waits for the host futures of nested groups, and an abandon frees them.` |
-| F-112 | 컴파일 타임 호출에 문자열 인자를 주면 컴파일러가 호스트를 abort시킨다. `#print('hello')` 한 줄이 `panic: Unsupported: .eval_ref`로 `cyber`를 끝낸다(`cyber compile`도 같다). 컴파일만 하는 호스트(`cl_vm_validate` · `cl_vm_compile`, 언어 서버)도 죽는다 | `cte.evalTarget`의 `std.debug.panic("Unsupported: {}")` | 메인 재현(2026-11-12, Debug CLI). `cyber-lsp`에 이 문서를 열면 서버 프로세스가 끝난다 | 높음 | 2026-11-12 수정. 원인은 둘이었다. (1) `print` → `to_print_string`의 `type.info(T)`가 `EvalStr`(`eval_ref`)에서 `meta.zig` `type_info2`의 `std.debug.panic`에 닿았다. 이제 ``` `type.info` does not support the type `EvalStr`. ``` 컴파일 오류다. (2) 그 뒤에 숨어 있던 이중 해제: `matchGenericFuncCt`의 defer가 객체 인자를 해제하는데 피호출 쪽(`evalFunc`의 컴파일 타임 param, 블록 끝에서 해제)도 해제했다. `fn f(x %T)`를 `#a := f('abc')`로 평가하면 성공해도 `Double free`였다. 호출이 시작되면 인자는 피호출 쪽 것이다(`matchFuncCt`와 같은 규칙). lib 테스트 `A compile-time call with a string argument does not end the host.` |
-| F-113 | `use x 'https://…'`의 해석된 uri가 쓰레기다. `zResolve`가 http(s) 지정자를 `buf`에 쓰지 않고 그대로 돌려주는데 `resolver`는 길이만 넘기므로, 컴파일러는 초기화되지 않은 `buf`를 그 길이만큼 읽는다. 오류 메시지가 'Can not load `\xaa\xaa…` '(Debug) 또는 스택의 임의 바이트(Release)가 되고 모듈은 로드되지 않는다. GitHub 저장소 주소는 `buf`에 써서 정상 | `cli.zig` `zResolve` | 메인 재현(2026-11-12). 언어 서버가 이 메시지를 JSON 문자열로 내다가 발견 | 중간 | 2026-11-12 수정. 지정자를 `buf`에 복사한다(길면 `error.NameTooLong`) |
-| F-114 | 같은 VM으로 `cl_vm_compile`을 되풀이하면 호출마다 약 0.9kB씩 메모리가 는다. `cyber-lsp`(ReleaseSafe)에 문서 변경을 300번 보내면 RSS가 약 250kB 늘고, 오류가 없는 문서도 같다. 서버 쪽 문서 복사본인지 `resetVM` · `Compiler.deinit(reset)`이 놓치는 것인지는 가리지 않았다 | 미확인(`vm.zig` `resetVM`, `compiler.zig` `deinit`, 또는 `lsp/server.zig`) | 메인 측정(2026-11-12, `/proc/<pid>/status`의 VmRSS, 20 · 150 · 300번째 검사) | 낮음. 하루 종일 켜 둔 서버에서 수 MB | 2026-11-13 수정. 서버가 아니라 컴파일러였다. 컴파일 한 번이 컴파일 타임 힙(`Compiler.heap`)에 주인 없는 객체를 약 14개 남기고, reset은 그 힙의 페이지를 그대로 두므로("objects can persist") 객체가 쌓여 페이지가 두 배씩 늘었다(Debug에서 컴파일 44번 뒤 256페이지, reset 뒤에도 1.1MB). reset에서 `heap.sweep()`으로 남은 객체를 지우고 `releaseFreePages()`로 한 페이지만 남긴다(할당 실패 뒤에만 하던 것과 같은 자리). 컴파일 안에서 객체가 주인 없이 남는 것 자체는 그대로다. 같은 날 보충: 그 sweep이 타입 템플릿 인스턴스의 객체 param(`Tag['x']`의 문자열)을 지우고 심볼 해제가 한 번 더 지워 다음 컴파일에서 `Double free`였다(이 수정이 만든 회귀, 저장소 전체에 요청을 돌리다 발견). 인스턴스의 값을 sweep 전에 놓는다(`Instance.releaseValues`, `deinit_sym_ct_values`의 `.template`). lib 테스트 `Compiling again and again with one VM does not grow its memory.`에 그런 템플릿이 들어 있다 |
-| F-115 | 함수가 없는 트레이트 선언(`type NoCopy trait`)의 `ast.Node.end()`가 `funcs.ptr[funcs.len-1]`을 읽는다. safe 빌드는 `integer overflow` panic, 그 밖에는 배열 앞의 메모리를 노드로 읽는다. 이 노드의 범위를 묻는 모든 곳이 해당된다: 컴파일 오류의 캐럿 줄 · `cl_vm_compile_report`의 끝 위치 · `cl_vm_symbol_at`의 선언 범위 | `ast.zig` `end()`의 `.trait_decl` | 메인 재현(2026-11-13). `cyber-lsp`에서 `with NoCopy`의 `NoCopy`에 hover하면 서버가 죽었다. 저장소 `.cy` 전체에 hover를 돌리다 발견 | 중간 | 2026-11-13 수정. 함수가 없으면 이름의 끝을 돌려준다 |
-| F-116 | private 필드(`-secret int`)가 있는 struct 값을 `print(v)`하면 컴파일 오류다: 'Can not access the private field `secret` in `Vec2`.' 위치는 `core:272`. `to_print_string`이 모든 필드를 `meta.access(x, #{field.name})`로 읽는데, 그 접근이 `core`에서 쓴 접근으로 검사된다. `%{v}` 보간도 같은 함수를 쓴다 | `builtins/core.cy` `to_print_string`(272행 근처), `module.zig` `is_sym_visible` | 메인 재현(2026-11-13, Debug CLI). 언어 서버 테스트의 예제 소스가 컴파일되지 않아 발견 | 중간. private 필드를 쓰는 타입은 디버그 출력을 못 한다 | 2026-11-13 수정. 새 결정이 아니라 F-30 결정(`project_symbol_visibility.md`: 메타프로그래밍은 가시성을 검사하지 않는다)과 구현이 어긋난 것이었다. `meta.access`가 값의 필드를 읽을 때 검사를 건너뛴다(`sema.semaMetaAccess`). `print` · `%{}` 보간 · `==` · `@destruct`가 모두 `meta.access`를 쓴다. `v.secret`으로 직접 쓰는 접근은 그대로 오류다. 테스트 `modules/private_field_meta.cy` |
-| F-117 | 치다 만 소스가 컴파일러를 죽인다. (1) `fn f(a`: 소스 끝의 매개변수 이름 뒤 한 바이트를 읽음(`index out of bounds`). (2) `return ,`: 없는 식을 `.?`로 풂. (3) `type X = #[`: 없는 속성을 `.?`로 풂. (4) `const a`(타입 · 값 없음) · `type Foo cstruct`(필드 없음): 오류 위치를 찍으려고 `Node.end()`가 없는 타입 · 마지막 필드를 읽음. (5) `const z = h`(함수 이름): 상수 평가가 시그니처 해석 전의 `h.sig`를 읽음(`incorrect alignment`). (6) `fn() => borrow`: 반환 타입을 추론 중인 람다의 `func.sig.scope_param_idx`를 읽음 | `parser.zig` `parseFuncParam` · `parseReturnStatement` · `parseTypeDecl`, `ast.zig` `end()`, `cte.zig` `exprToValue`, `sema.zig` `semaReturnExpr` | 메인 재현(2026-11-13, Debug CLI). LSP 최종 리뷰와, 저장소 `.cy` 전체의 모든 접두사를 파서 · 컴파일러에 넣는 퍼징으로 발견 | 높음. 언어 서버는 이런 소스를 키 입력마다 받는다. CLI도 죽는다 | 2026-11-13 수정. 모두 컴파일 오류다. lib 테스트 `Source that stops in the middle is a compile error, not a crash.`, 서버 테스트 `Half-typed source never crashes the server.` 접두사 293,814개(파서) · 63,954개(컴파일)에서 0건 |
-| F-118 | 템플릿 인스턴스의 메서드는 시그니처 해석 전에 인스턴스의 모듈에 예약된다(`getResolvedSym`의 "Lazily load instance sym"). 해석이 실패하면(`fn (&W[]) bad() -> T.nope`) 예약만 남아, 다음 조회가 시그니처 없는 함수를 받아 `matchFuncSig`에서 죽는다. `persist_main` 세션에서 그 메서드를 부르는 eval을 세 번 하면 재현된다. 오류 복구를 켜면 한 컴파일 안의 다음 본문에서 재현된다 | `module.zig` `getResolvedSym2` | 최종 리뷰의 리뷰어가 실행으로 확인(2026-11-13) | 높음(세션 · 언어 서버) | 2026-11-13 수정. 실패하면 이름을 모듈에서 다시 뺀다. 다음 조회는 같은 오류를 다시 보고한다. lib 테스트 `A method of a template instance whose signature fails is not found half built later.` |
-| F-119 | `!T`의 `T`가 관리되는 타입이면 결과 값을 복사하지 못한다: `x := g()` 뒤 `y := x`, `print(g())`, `Future[!str]`의 `await`가 'Expected type instance of `Result`, found `Ptr[!str]`.'(`core:2918:49`). `!int`는 된다 | `builtins/core.cy` `@copy`의 `.result` 분기 | tars-agent M0 스파이크(2026-11-13, `docs/requests/cyber-m0-spike-findings.md` 2절) | 높음. 호스트가 문자열을 돌려주는 능력을 `Future[!str]`로 선언할 수 없었다 | 2026-11-13 수정. 오류 쪽이 `meta.access_result_error(src)`로 포인터를 넘겼다(`src.*`). behavior `core/Result.cy`, lib 테스트 `A host future of a result with a managed payload completes with a value or an error.` |
-| F-120 | 세션에서 실패한 컴파일 뒤 다음 컴파일이 죽는다. (1) 실패한 컴파일이 펼친 코어 템플릿 인스턴스(`sort[str]`, `HashMap[str, int]`의 메서드, `@copy[T]`)가 템플릿 캐시와 기존 타입의 필드에 남는데, 그 함수는 버려진 main chunk의 목록에 있어 본문 검사 · 코드 생성이 없다(`check_inline`이 `loc = undefined`를 읽음). (2) 실패한 컴파일이 처음 불러온 모듈이 코드 없이 `chunk_map`에 남아 다음 `use`가 그것을 쓴다. 다시 불러오면 extern 모듈은 bind lib에 같은 C 함수가 두 번 들어간다(`redefinition of 'CB_acos'`) | `compiler.zig` `compile`, `bc_gen.zig` `genAll`, `builtins/c.zig` | tars-agent M0 스파이크(2026-11-13, 요청서 1절: 클로저 캡처 오류 뒤 `Map[str, int]` 스크립트, 컴파일에 실패하는 호스트 모듈을 세 번째 `use`) | 높음. 에이전트에서 컴파일 실패는 정상 경로다 | 2026-11-13 수정. 실패 뒤 `Compiler.carryFailedCompile`이 살아남는 것(살아남는 chunk의 템플릿 · 타입에 속하고 인자도 살아남는 인스턴스의 함수와 타입)을 `carry_funcs` · `carry_syms`에 모으고, 다음 컴파일이 main chunk에서 다시 검사(`semaCarriedFuncs`) · 생성(`genAll`, impl · vtable 포함)한다. 실패한 컴파일이 처음 불러온 모듈은 캐시에서 빼고(`Chunk.evicted`, 그 모듈을 가리키는 persist 별칭도 뺌), bind lib은 코드가 없는 chunk를 건너뛴다. 다시 검사한 본문이 실패하면 인스턴스를 failed로 두고 같은 소스를 다시 컴파일한다(최대 8번). 2026-11-20부터는 소스를 해석하기 전에 그 본문들을 검사하고, 실패하면 `StackMark`로 되돌린 뒤 인스턴스를 버리고 남은 본문을 다시 검사한다(소스를 다시 컴파일하지 않음). 일반 본문 검사에서 실패한 인스턴스도 failed로 둔다. lib 테스트 `A compile that fails leaves no state that the next compile trips on.` · `A template instance that a failed compile left behind and that does not compile fails no later compile.` |
-| F-121 | 범위식이 포함 끝과 방향을 잃는다. `a[1..=2]`가 `{2}`(포함 끝 무시), `a[3..>1]`은 `panic: InvalidArgument`, 값으로 쓴 `0..=3`이 `Range{start=0, end=3}`, `3..>0`이 `Range{start=3, end=0}` | `sema.zig` `semaSliceExpr`, `.range` 식 분기 | Map · 범위 리터럴 검토(2026-11-13) | 중간. 조용히 틀린 결과 | 2026-11-13 수정. 슬라이스 인덱스와 범위 값의 `..=`는 끝에 1을 더하고(`semaRangeEndPlusOne`), 감소 범위는 컴파일 오류. behavior `core/Slice.cy`, `syntax/slice_decreasing_range_error.cy` · `range_decreasing_value_error.cy` |
-| F-122 | 리터럴 오류가 원인을 알려 주지 않는다. `Map[str, int]{'app': 7}`은 `Expected closing brace.`, `for ['a', 'b'] |f|:`는 'Expected `]`.', 타입 없는 `{'a', 'b'}`는 `TODO: infer tuple type`(문서의 `colors := {...}` · `map := {a=123, b=234}` 예시도 컴파일되지 않음) | `parser.zig` `parseInitEntry` · `[` 항, `sema.zig` `.init_lit` | tars-agent M0 스파이크(2026-11-13, 검토 문서 5절의 모델 오류 표) | 중간. 모델이 다음 스텝에 고치지 못한다 | 2026-11-13 수정. `key: value` · `[a, b]`에 안내 문구, 타입 없는 목록 리터럴은 첫 원소 타입의 `[]T`(`semaInferSliceLit`), 식 키 `(expr)=value` 허용. behavior `core/Map.cy` · `core/Slice.cy`, `syntax/init_*_error.cy` · `bracket_list_*_error.cy` |
-| F-123 | `not`이 뒤의 식 전체를 받는다: `not a and b`가 `not (a and b)`, `not x or true`가 `false`. 문서의 연산자 표에 `not`이 없고 Python과 반대이며 오류 없이 값이 다르다 | `parser.zig` `.not_k`가 `parseExpr` 전체를 읽음 | tars-agent M0 스파이크 02(2026-11-13, 6.2: qwen3.8-flash 과제 하나가 이것으로 실패) | 높음. 조용히 다른 값 | 2026-11-13 수정. 항 뒤에 `and`보다 센 이항 연산자만 이어 읽는다(`parseRightExpr2(.and_op, term)`). tree-sitter `PREC.not`도 `and`와 비교 사이로. behavior `core/logic_ops.cy`, 코퍼스 `Operators and precedence` |
-| F-124 | `print(f())`에서 `f`가 `!T`를 돌려주면 값이 아니라 타입 이름(`!str`, `!int`)이 찍힌다. 보간 `'%{f()}'`도 같다 | `core.cy` `to_print_string`의 `#else` | tars-agent M0 스파이크 02(2026-11-13, 7절 3) | 중간. 모델이 풀지 않은 결과를 알아채지 못한다 | 2026-11-13 수정. 스크립트 코드의 `print` · `prints` · `eprint` · `eprints` · `log` · `to_print_string` 호출(`checkPrintCall`)과 보간(`semaStringTemplate`)은 컴파일 오류. 내장 모듈과 제네릭 인스턴스 안(`inGenericCode`)은 `to_print_string`의 `.result` 분기가 값이나 오류를 찍는다. behavior `core/print_result_error.cy` · `interpolate_result_error.cy` · `core/Result.cy` |
-| F-125 | 흔한 Python 습관의 오류가 원인을 말하지 않는다: `for x in xs:`와 `for 'a', 'b' |p|:`는 `Expected :.`, `['port = 9090']`은 'Expected `Vector` element type.'(`Vector`는 문법에 없는 이름) | `parser.zig` `parseForStatement`, `[` 항 | tars-agent M0 스파이크 02(2026-11-13, 7절 4 · 5) | 낮음 | 2026-11-13 수정. `reportForHeadError`가 `in` · `,`에 안내를 붙이고, 타입 문구는 `[n]T` · `[]T` · `[&]T` · `[..n]T`로. behavior `control_flow/for_in_error.cy` · `for_comma_error.cy`, `syntax/vector_no_elem_type_error.cy` |
-| F-126 | 없는 메서드 오류('Can not find the symbol `find` in `str`.')가 무엇을 대신 쓸지 말하지 않는다. 모델이 쓴 없는 메서드는 모두 Python · JS 이름이었다 | `sema.zig` 호출의 멤버 조회 두 곳, `module.zig` `accessResolvedSymOrFail` | tars-agent M0 스파이크 02(2026-11-13, 6.3 · 7절 2: 실패 45건 중 11건) | 중간 | 2026-11-13 수정. `sema.suggestMember`: 별칭 표(`member_aliases`, 대상이 그 타입에 있을 때만), 특별 문구(`str.join`, `pop`, Map `items`), camelCase → snake_case, 편집 거리(5자 이상 2, 3자 이상 1). behavior `core/method_suggest_*_error.cy` |
-| F-127 | Map 값으로 정렬할 길이 없다. `^T` · `&T`를 캡처한 클로저(`Func` · `OpaqueFunc` 값)와 `&Func`를 `sort`의 `&OpaqueFunc`로 넘기는 변환이 없고, 일반 지역 캡처는 TODO, `str`에는 `<`가 없다 | `sema.zig` 암시 변환 `.borrow` 분기, `lookupIdent2` 캡처 제한, `core.cy` `str` | tars-agent M0 스파이크 02(2026-11-13, 6.2 · 7절 1) | 중간 | 2026-11-13 일부 수정(설계 검토의 B와 C 일부). 같은 시그니처의 `Func` · `OpaqueFunc` 값은 빌려서, `&Func`는 그대로 `&OpaqueFunc`로 비트캐스트(같은 함수 유니언). 캡처 오류에 `^T` · `b := &x` 안내. `str` 비교 연산자, `#[cond=meta.has_decl(T, '<')]`인 인자 없는 `sort()`. `sort_by_key`는 2026-11-29에 넣음(`project_sort_closures.md`). 남은 것: 일반 지역 캡처(안 A) |
-| F-128 | `^[]T` · `&[]T` 지역에 복합 대입(`out += x`)을 하면 `+`가 돌려준 `[]T`가 타입 검사 없이 `^[]T` 자리에 들어가 메모리가 깨진다(두 번이면 Segmentation fault). 에이전트 호스트가 죽었다 | `sema.zig` `semaExprOrOpAssignBinExpr` | tars-agent M0 스파이크 03(2026-11-14, 7절) | 높음 | 2026-11-14 수정. op-assign 결과를 `semaExpr`와 같은 `checkExprCstr`로 검사하고, 결과가 참조의 자식 타입이면 `out.* += ...` 안내 |
-| F-129 | 원인은 맞지만 고칠 방법을 말하지 않는 오류 문구 10개: `:=` 없는 대입, `else if`, 괄호 없는 if 식, 처리하지 않은 `!void`, `!T`의 메서드, `!`를 `str` · `?int`에, 인자 없는 `trim()`, `rfind`, 필드로 쓴 `length`, `?else`의 우선순위 | `sema.zig` `lookupIdent2` · `semaExprStmtEnd` · `suggestMember` · `sema_expr_cstr_template` · `semaAccessFieldName`, `parser.zig` else 절 · `parseIfExpr`, `core.cy` `str.trim` | tars-agent M0 스파이크 03(2026-11-14, 요청서 2절) | 중간 | 2026-11-14 수정. 각 문구에 고치는 법 한 문장, `str.trim()` 추가, `?else` 기본값이 비교식이면 우선순위 안내, 연산자 표에 `?else` · `!else` |
-| F-130 | `^int` · `&float` 참조에 산술 · 비교 연산자를 쓰면(`n += 2`) 'Cannot invoke the reserved function `int.+`.'. 또 `deny_raw_ptrs` VM에서 오버로드 인자로 타입 없는 목록 리터럴(`s.trim({'a'})`)을 넘기면 `check_raw_ptr`가 null 타입의 sym을 읽어 Debug 빌드가 panic | `sema.zig` `semaBinExpr` · `check_raw_ptr` | F-128 조사 중(2026-11-14) | 중간 | 2026-11-14 수정. `checkRefOperand`가 `.*` 역참조를 안내(`Ptr[T]` 산술 제외), `check_raw_ptr`는 null 타입을 건너뜀 |
-| F-131 | 문자열의 잘못된 이스케이프(`"a\|b"`, `'\xZZ'`)가 맨 Zig 오류(`InvalidEscapeSeq`, `InvalidCharacter`)로 컴파일러를 빠져나가 위치 없는 `Error: ...`가 되고, `Compiler.compile`이 `CompileError`가 아닌 오류를 모두 할당 실패로 보아 다음 eval이 VM을 reset한다. `persist_main` 세션의 변수 · 함수 · `use`가 사라지고 호스트는 알 수 없다 | `sema.zig` `unescapeSeq` · `semaStringAs`, `compiler.zig` `compile` | tars-agent M0 요청서(2026-11-14, 1절) | 높음 | 2026-11-14 수정. `reportEscapeError`가 위치 있는 컴파일 오류, `alloc_failed`는 `OutOfMemory` · `WriteFailed` · 할당자 거절에만, `cl_vm_reset_pending` 추가 |
-| F-132 | `'\0'`이 0x22(큰따옴표)다. 문서는 0x00 | `sema.zig` `unescapeSeq` | tars-agent M0 요청서(2026-11-14, 2절) | 중간 | 2026-11-14 수정. NUL |
-| F-133 | 호스트 함수가 `cl_thread_ret` 전에 매개변수를 읽으면 `fp_end`가 null이라 Segmentation fault. 순서가 `cyber.h`에 없다 | `vm.c` `CALL_HOST`, `thread.zig` `param` | tars-agent M0 요청서(2026-11-14, 5절) | 중간 | 2026-11-14 수정. `CALL_HOST`가 호출 전에 `fp_end`를 첫 매개변수로 둔다. `cyber.h`에 읽는 순서 |
-| F-134 | 세션에서 틀린 곳으로 이끄는 문구 넷: `persist_main` 최상위 캡처 오류의 빌림 제안, `xs.len`의 `_len` 제안, `not`을 `?T`에 쓴 오류가 `!`를 말함, `to_upper`에 제안 없음 | `sema.zig` `lookupIdent2` · `suggestField` · `suggestMember` · `semaUnExpr` | tars-agent M0 요청서(2026-11-14, 6절) | 중간 | 2026-11-14 수정. `captureHintFmt`, 같은 이름의 메서드 제안, `not` 전용 문구, `to_` 접두사와 별칭 |
-| F-135 | 타입 없는 목록 `{1, 'a'}`가 `{1, 97}`이 된다(첫 원소 타입 추론과 한 글자 문자열의 코드 포인트 변환이 겹침). `{1.5, 2}`도 `[]float` | `sema.zig` `semaInferSliceLit` | tars-agent M0 요청서(2026-11-14, 7절) | 낮음 | 2026-11-14 수정(사용자 결정: 암시적 변환 불허). 문자열 리터럴은 `str` 원소에만, 정수 리터럴은 float 원소에 못 옴. 타입을 쓴 리터럴은 그대로 |
-| F-136 | `&T`를 캡처한 클로저(pinned closure)가 스택이 옮겨진 뒤 해제된 스택을 읽는다. main에서는 쓰레기 값, `sort` 비교 함수 안에서 스택이 자라면 Segmentation fault, fiber 스택도 같다. 캡처 값은 힙 객체에 있어 프레임 포인터 레이아웃의 보정 밖이었다 | `heap.zig` `allocClosure` · `patchPinnedClosures`, `thread.zig` `growStackPrecise` | 정렬 안 A 사전 조사(2026-11-14, 사용자 지시) | 높음 | 2026-11-14 수정. heap이 살아 있는 pinned closure를 등록하고 스택 이동 때 옛 스택 범위를 가리키는 캡처 값을 옮긴다 |
-| F-137 | 호스트 함수를 값으로 부르는 경로(함수 포인터 값, `Func` union 값, `sort` 같은 표준 메서드가 부르는 함수, trait 호출)에서 매개변수를 `cl_thread_ret`보다 먼저 읽으면 오류 없이 다른 값을 읽는다(`sort`가 잘못 정렬). F-133은 직접 호출만 고쳤다 | `thread.zig` `callFunc2` · `callPtrInst` · `callUnionInst` · `callTraitSymInst` | tars-agent M0 요청서(2026-11-14 `cd7b218`, 1절) | 중간 | 2026-11-14 수정. 네 경로가 `enterHostFrame`으로 `fp_end`를 첫 매개변수에 둔다 |
-| F-138 | `#[bind]` 메서드로 trait를 구현하면 vtable을 채울 때 컴파일러가 panic(index out of bounds). 호스트 함수에 없는 바이트코드 주소를 읽었다 | `bc_gen.zig` `fillVtables` | F-137 테스트 작성 중(2026-11-14) | 중간 | 2026-11-14 수정. 호스트 함수는 함수 포인터에 상위 비트를 세운 값을 넣는다(`zCallTrait`가 그렇게 읽는다) |
-| F-139 | behavior 테스트는 `behavior_test.zig`에 `run.case`로 등록해야 도는데 `6a155275`가 더한 오류 테스트 여덟 개가 등록되지 않아 돌지 않았다(`elif_error.cy`의 기대 위치 표시 `^~~~`가 실제 `^`와 달랐다). 오류 테스트의 기대 문구에서 줄 머리뿐 아니라 모든 `--`를 지워 문구 안의 `--`를 쓸 수 없었다 | `behavior_test.zig` | tars-agent 요청서 `44aa24a` 2절 테스트 작성 중(2026-11-14) | 낮음 | 2026-11-14 수정. 여덟 개 등록, `elif_error.cy` 기대값 고침, 기대 문구는 줄 머리의 `--`만 지운다(panic 테스트와 같게) |
-| F-140 | choice의 payload 칸을 모든 경우에 대해 태그 없이 포인터로 표시해(`f8ff9eea`), 다른 경우의 `int`가 옛 스택 주소 범위에 들면 스택이 옮겨질 때 값이 바뀐다. `5e8e9312`가 32비트 대상에서 아래 절반만 비교하면서 wasm32(스택이 선형 메모리의 낮은 주소)에서 흔한 크기의 정수가 걸렸다. 재현: `case num int` · `case one &int`인 choice에 지역의 주소 값을 담고 fiber 안에서 깊은 재귀 → 값이 이동 거리만큼 바뀜 | `bc_gen.mark_stack_ptr_regs`, `thread.patch_frame_ptrs`(태그를 보지 않는 범위 비교) | 0.4.10 이후 커밋 리뷰(2026-11-14) | 높음 | 2026-11-14 수정(릴리스 전). 레이아웃 원소가 `bool`에서 `bytecode.PtrSlot`(태그 검사 둘까지: 태그 칸의 거리와 허용 태그 비트)이 되었다. result는 값 경우(1), 태그 있는 옵션은 some(1), choice는 경우 번호. 두 경우가 같은 칸을 표시하면 같은 태그 칸의 비트를 합친다. 테스트 `functions/payload_borrow_stack_grow.cy` 끝 절 |
-| F-141 | `.?` · `!`로 임시 옵션 · 결과에서 꺼낸 관리 값(`str`, `[]T`)을 `==` · `!=`의 피연산자나 `for`의 대상으로 쓰면 해제되지 않는다. 재현: `fn g() -> ?str`의 `g().? == 'x'`, `for f()! \|x\|:` → `unreleased refcount: 1`. 언랩이 값을 옮겨 오면서(`owned`) 결과를 `addressable`로 남겨 `semaBorrow` → `semaEnsureAddressable`이 임시 지역을 만들지 않았다 | `sema.zig` `.unwrap` · `.unwrap_res` | `json` · `toon` 적합성 러너 작성 중(2026-11-15) | 중간 | 2026-11-15 수정. 옮겨 온 결과는 `addressable = false`, 빌림이 임시 지역에 담아 문장 끝에 해제한다. 테스트 `core/unwrap_temp_release.cy` |
-| F-142 | `Int.parse`가 넘침을 검사하지 않는다. `int.parse('99999999999999999999')`가 오류 없이 `7766279631452241919` | `core.cy` `Int[] :: parse` | `json` 수 파싱 작성 중(2026-11-15) | 낮음 | 2026-11-15 수정. 숫자를 먼저 모두 검사하고(`error.InvalidCharacter`) 음수로 누적하며 한계를 비교해 `error.Overflow`. `json.parse_int`는 이것을 쓴다 |
-| F-143 | wasm32에서 `str.is_utf8` · `str.from_utf8` · `str(PtrSpan)`이 `panic: integer does not fit in destination type`. `PtrSpan.ptr`(u64 칸)을 `@intCast`로 `usize`로 바꾸는데 32비트 대상에서 위 절반이 쓰레기다 | `builtins/string.zig` `isUtf8` · `initPtrSpan` | `modules/json.cy` wasm 검증(2026-11-15) | 중간 | 2026-11-15 수정. `heap.zig`의 `Str`처럼 `@truncate` |
-| F-144 | `?T` · `!T`를 돌려주는 함수의 `return -x`가 'Can not find the symbol `-` in `!int`.', `?i8`의 `return -5`는 `i8`로 맞추지 못한다. 단항 `-`가 대상 타입을 옵션 · 결과 그대로 피연산자에 넘겼다 | `sema.zig` `semaUnExpr` | F-142 수정 중(2026-11-15) | 낮음 | 2026-11-15 수정. 대상이 옵션 · 결과면 자식 타입으로 피연산자를 검사하고 결과를 감싼다 |
-| F-145 | `x := f() !else ...` · `!else |e|:` 블록이 호출이 돌려준 결과에서도 페이로드를 복사해 `!Map[...]` 같은 `NoCopy` 결과에 `Cannot copy`. `x := f()!`는 옮긴다 | `sema.zig` `.unwrap_res_or` · `.unwrap_res_or_block` | `json.to` 작성 중(2026-11-15) | 중간 | 2026-11-15 수정. 소유한 결과면 컨테이너를 죽은 것으로 두고 옮긴다(`semaMoveOrCopyResultPayload`). 자리(변수)는 여전히 복사 |
-| F-146 | `meta.access(T, name)`의 `T`가 `%T type` 템플릿 인자면 `Unsupported expansion of compile-time value of type: type`. 페이로드 없는 choice case를 제네릭으로 만들 수 없었다 | `sema.zig` `semaAccessExpr3` | `json.to` 작성 중(2026-11-15) | 낮음 | 2026-11-15 수정. 왼쪽이 컴파일 타임 `type` 값인 식별자면 그 타입의 심볼에서 찾는다 |
-| F-147 | 원소가 256개 이상인 리터럴(`[]int{...}`, `[_]int{...}`, `Array[int]{...}`, `Map[str, int]{...}`)의 뒤쪽 원소가 틀린 값이다. Release 빌드에서 조용히 쓰레기 값(`a[256]`이 0), Debug · ReleaseSafe에서 `panic: integer does not fit in destination type`. IR `Init.nargs`가 `u8`이라 개수의 아래 8비트만 남았다 | `ir.zig` `Init`, `sema.zig` `sema_call_init_span` | `regex` Unicode 표 작성 중(2026-11-15) | 중간. 큰 표를 리터럴로 쓸 수 없었다 | 2026-11-15 수정. `nargs`를 `u32`로. behavior `core/literal_many_elems.cy` |
-| F-148 | `-type T enum`(private choice)을 복사 · 해제하면 'Can not access the private symbol `Tag` in `T`.'(`core` `@destruct` · `@copy`가 `T.Tag`를 읽는다). 선언한 모듈 안에서도 났다 | `sema_type.zig` `reserve_choice` · `reserve_template_instance` | `regex` 모듈 작성 중(2026-11-15) | 중간. 모듈 내부용 choice를 private으로 둘 수 없었다 | 2026-11-15 수정. `Tag`는 choice의 멤버라 private을 물려받지 않는다. behavior `modules/private_choice.cy` |
-| F-149 | 줄바꿈 없이 끝나는 파일의 마지막 줄이 `x: int = 5` · `x int = 5` · `x: int =`이면 `panic: index out of bounds`. 타입 선언 안내가 `=` 뒤 토큰을 범위 검사 없이 읽었다(토큰 목록 끝에 `.null` 토큰이 없다) | `parser.zig` `reportTypedDeclError` | 0.4.11..HEAD 코드 리뷰(2026-11-15) | 중간. ReleaseFast에서는 정의되지 않은 동작 | 2026-11-15 수정. `tokenAt`으로 범위 밖이면 `.null`. behavior_test `typed declaration error at the end of the source` |
-| F-150 | `json.encode` · `json.from`이 `int` 범위 밖 `r64`(2^63 이상)를 음수로 썼고(`r64.ones` → `-1`), `json.to(r64, ...)`는 2^63 이상을 `error.Overflow`로 거부해 왕복이 깨졌다 | `std/json.cy` `from_ref` · `to_ref` | 0.4.11..HEAD 코드 리뷰(2026-11-15) | 중간 | 2026-11-15 수정. 2^63 이상은 `number` 텍스트로 쓰고 `to_big_r64`가 읽는다. `modules/json.cy` |
-| F-151 | `exact` 파싱에서 대문자 지수 `1E-99999999999999999999`를 `json.to(int, v)`하면 `error.Type` 대신 `error.Overflow`. `fmt_number`가 `int`에 맞지 않는 지수는 원문을 그대로 돌려주는데 `to_whole`이 소문자 `e`만 찾았다 | `std/json.cy` `to_whole` | 0.4.11..HEAD 코드 리뷰(2026-11-15) | 낮음 | 2026-11-15 수정. `E`도 찾는다. `modules/json.cy` |
-| F-152 | wasm32에서 `io`의 줄 읽기(`indexOfNewLine`)가 F-143과 같은 `panic: integer does not fit in destination type`. F-143은 두 호출 지점만 고쳤다 | `std/io.zig` `indexOfNewLine` | 0.4.11..HEAD 코드 리뷰(2026-11-15) | 중간 | 2026-11-15 수정. `PtrSpan.items`를 두고(`Span.items`와 같이 `@truncate`) `string.zig` · `io.zig`가 함께 쓴다 |
-| F-153 | 컴파일 타임 인자의 타입이 맞지 않으면(`type.size('s')`) 평가한 값(`EvalStr`)을 해제하지 않고 버렸다. behavior 테스트 끝에 `error(SafeAllocator): leaked`가 1건 남았다 | `sema_func.zig` `matchArgCt` · `matchPreArgCt` | leak 보고 추적(2026-11-15) | 낮음. 컴파일 오류인 경로에서만 | 2026-11-15 수정. 불일치면 타입만 남기고 값을 해제한다. behavior `meta/type_size_str_arg_error.cy` |
-| F-154 | 괄호 묶음이 식 중간의 왼쪽 피연산자면 그 뒤의 연산자를 모두 가져갔다: `a - (b) / 2 + 1`이 `a - ((b) / 2 + 1)`, `-(2) + 5`가 `-((2) + 5)`. 타입이 맞으면 오류 없이 다른 값이 나온다 | `parser.zig` `parseTermExpr`의 `.left_paren`이 `parseExprWithLeft`를 불렀다 | `time` 모듈의 달력 변환이 이틀 어긋나서(2026-11-15) | 높음. 조용히 틀린 산술 | 2026-11-15 수정. 묶음은 term으로 돌려주고 연산자는 부른 쪽이 잇는다. behavior `core/op_precedence.cy` |
-| F-155 | `bool` · enum · `error` · raw 정수(`byte` · `r64`) 필드가 있는 구조체를 `==` · `!=`로 비교하면 'Unsupported: bool'(타입 이름) 컴파일 오류. 오류 위치가 `core:2858`이라 어느 비교인지도 알 수 없었다 | `core.cy` `@eq`의 `#switch type.info(T)`에 그 갈래가 없었다 | `time` 모듈의 `DateTime`에 시간대(bool 필드)를 넣다가(2026-11-15) | 중간. 흔한 필드 타입인데 구조체 비교가 막혔다 | 2026-11-15 수정. 네 갈래 추가. behavior `types/structs.cy` |
-| F-156 | wasm32에서 스택이 옮겨질 때 4바이트 포인터 둘이 든 칸이 깨졌다. 구조체 `{&x, f, out}`(`scope`의 `s.start` 인자)이 실행 전 fiber 스택에 있는 동안 부모 fiber의 스택이 옮겨지면 `Retaining untracked heap object: heap.HeapObject@0`(ReleaseSafe는 `0xfffffffc` 접근 trap). 오프셋 4의 포인터 필드와 `[N]&T`의 원소는 보정되지 않아 옛 스택을 읽었다 | (1) 보정(`patch_frame_ptrs`)이 칸 전체를 새 주소로 덮어 같은 칸 위 절반의 다른 필드(힙 포인터)를 지웠다. (2) `mark_stack_ptr_regs`가 "포인터 필드는 8바이트 정렬"을 가정해 오프셋 4의 포인터와 4바이트 원소 벡터를 표시하지 않았다. native는 포인터가 8바이트라 드러나지 않는다 | 0.5 작업의 스택 이동 탐침을 behavior 테스트로 넣자 13단계 검증의 wasm behavior 단계가 죽음(2026-11-16). 오늘 작업 전 커밋에서도 같다 | 높음. wasm에서 빌림을 가진 구조체 · 벡터가 있는 프레임의 스택이 옮겨지면 메모리가 깨진다 | 2026-11-16 수정. `PtrSlot.ptr_hi`(칸의 위 4바이트), 바이트 오프셋으로 표시(`mark_stack_ptr_bytes`), 보정은 해당 절반만 바꾼다. `patchPinnedClosures`도 아래 32비트로 비교한다. behavior `functions/packed_borrow_stack_grow.cy`(수정 전 wasm `Expected 78, found 120`), `concurrency/scope_block_borrow_cancel.cy` |
-| F-157 | choice의 앞 case가 첫 payload 칸을 표시하면(`case one &int`) 뒤 case의 벡터(`case many [3]&int`)는 첫 원소만 스택 이동 때 보정됐다. 둘째 원소부터 옛 스택을 읽는다(ReleaseSafe에서 `0xAAAA…`) | `mark_stack_ptr_bytes`의 벡터 루프가 "첫 원소가 표시한 칸 수가 0이면 포인터 없음"으로 멈췄다. 이미 표시된 칸과 병합될 때도 0이 나온다. 32비트에서는 이 추측을 못 써 포인터 없는 4바이트 원소 벡터를 끝까지 돌았다 | `0.4.12..HEAD` 코드 리뷰(2026-11-16). 0.4.12 전부터 있던 결함 | 높음. 해당 꼴의 choice를 든 프레임의 스택이 옮겨지면 해제된 메모리를 읽고 쓴다 | 2026-11-16 수정. 원소 타입이 포인터를 가질 수 있는지 타입으로 한 번 판정하고(`may_hold_stack_ptr`) 모든 원소를 표시한다. behavior `functions/payload_borrow_stack_grow.cy`(수정 전 ReleaseSafe `Expected 6148914691236517142, found 1210`) |
-| F-158 | 취소된(또는 버려진) fiber의 패드가 부른 `@deinit`이 fiber 스택을 옮기면, 뒤에 도는 `@deinit`이 읽는 빌림이 옛 스택을 가리켰다(ReleaseSafe에서 `0xAAAA…`, 쓰면 해제된 메모리가 깨진다). 빌림이 아래 프레임에 있을 때와, 같은 프레임의 블록 지역이고 그 칸을 뒤 지역이 다시 쓸 때 | (1) `unwindFiber`가 반환 주소를 패드 시작으로 바꾸면 그 pc는 `ptr_table`에 없어 프레임 레이아웃을 못 찾았다. (2) `gen_cancel_pads`가 `num_ptr_locals`를 0으로 두고 builder를 되살리지 않아, 패드 안 호출 지점이 몸체 끝에 남은 내용으로 기록되거나 기록되지 않았다. "패드는 해제만 하므로 포인터를 다시 읽지 않는다"는 전제가 `@deinit`이 빌림을 읽으면 깨진다 | `0.4.12..HEAD` 코드 리뷰(2026-11-16). 0.4.12 전부터 있던 결함 | 높음. 빌림 필드를 읽는 `@deinit`과 깊은 `@deinit`이 한 fiber에 있으면 취소 때 해제된 메모리를 읽고 쓴다 | 2026-11-16 수정. `CancelSite`가 지점의 레이아웃을 저장하고 패드를 그 상태에서 생성하며, 패드 시작 pc에 레이아웃을 기록한다. behavior `concurrency/fiber_cancel_stack_grow.cy`(수정 전 ReleaseSafe `Expected 6148914691236517204, found 80`) |
-| F-159 | wasm32에서 choice의 payload 칸 한 절반이 한 case의 포인터이고 다른 절반이 다른 case의 포인터이면(`case one &int`, `case mix Mix{n i32, p Ptr[int]}`), 스택 이동 때 `mix`의 `n`(`i32`)이 옛 스택 범위의 값이면 이동 거리만큼 바뀌었다 | `merge_ptr_slots`가 두 절반의 표시를 합치면서 태그 조건도 칸 단위로 합쳤다(`ptr + ptr_hi`, tags `one \| mix`). 한 case의 정수 절반이 다른 case의 조건으로 보정됐다 | `0.4.12..HEAD` 코드 리뷰(2026-11-16), wasm 탐침으로 재현(기대 0, 실제 4382720). F-156 수정(`ptr_hi`)에서 생긴 빈틈 | 중간. wasm32 전용, 정수 값이 그 스택의 주소 범위와 겹칠 때만 | 2026-11-16 수정. `PtrSlot.split`: 아래 절반은 `tags0`, 위 절반은 `tags1`의 case에서만 포인터다(둘째 조건은 생략, `back0`은 14비트). behavior `functions/packed_borrow_stack_grow.cy`(수정 전 wasm `Expected 177, found 77`) |
-| F-160 | x86_64 AVX2 빌드에서 128바이트 이상인 문자열의 한 바이트 검색(`s.index('\n')`, `s.index(byte)`, 그 위의 `split`)이 128바이트 블록의 넷째 32바이트(96~127)에 있는 첫 위치를 `블록 시작 + 128`로 돌려줬다. `split('\n')`이 줄바꿈을 건너뛰어 두 줄을 이어 붙였다 | `string.zig` `indexOfCharSimdFixed4`의 inline asm이 넷째 벡터의 적중에 셋째 벡터 마스크(0)로 `@ctz`를 계산했다(`+ 96 + 32`). 또 뒤의 asm 문들이 앞 asm 문의 `ymm1`~`ymm3`을 선언 없이 읽었다 | Latest Build의 "Check docs/api.json."(990cef57): CI의 native(AVX2) 빌드가 `sema.zig`의 `member_aliases`를 줄로 나누다 `endswith`를 빠뜨렸다. amd64 컨테이너에서 `-Dcpu=x86_64_v3`로 재현, baseline x86_64와 arm64는 맞음 | 높음. 배포된 Linux x64 바이너리 등 AVX2로 빌드된 x86_64 전부, 조용히 틀린 값 | 2026-11-17 수정. Zig `@Vector` 코드로 바꿈. 테스트 `core/str_index_char_blocks.cy`(길이 128 · 160 · 256 · 300의 모든 위치), amd64 AVX2 컨테이너에서 behavior 539개 통과 |
-| F-161 | `p.* = r`(`p`가 `Ptr[T]` · `&T`, `r`이 `[]int` 같은 관리 대상 값을 든 지역 변수)가 `r`을 복사하지 않고 넣었다. 함수가 끝나며 `r`과 대상이 같은 값을 두 번 놓아, 뒤에 대상을 읽으면 해제된 메모리였다(ReleaseSafe `-6148914691236517206`, Debug 'retain dangling ptr') | `sema.zig` `semaAssignStmt`의 `.deref` 갈래가 오른쪽 값에 `semaOwn`을 하지 않았다(`.ident` 갈래는 한다). 숨은 지역 `_res`가 빌린 값을 소유한 값처럼 대상으로 옮겼다 | `Slice`를 `&&Slice` 제자리 API로 바꾸며 `self.* = res`가 이중 해제를 냈다. 0.4.14 릴리스 바이너리에서 같은 결과 | 높음. 관리 대상 값을 포인터 · 빌림으로 대입하는 사용자 코드, 조용히 틀린 값 | 2026-11-17 수정. `semaOwn`. `&&T`도 `.deref` 대입을 받게 함. 테스트 `memory/deref_assign_local.cy` |
-| F-162 | `&T`를 캡처한 클로저(`OpaqueFunc`)를 반환 · 구조체 필드 · `^` · 전역으로 내보내면 부를 때 해제된 스택을 읽었다(쓰레기 값). 빌림 필드를 가진 구조체 리터럴 · 클로저를 바깥 블록 지역에 대입해도 같았다. 빌림 타입 전역도 선언이 통과했다 | `OpaqueFunc`에 `borrow_only` 표시가 없었다(`core.zig` `createOpaqueFuncType`). 람다 · 구조체 · 튜플 리터럴의 결과에 `parent_local`이 없어 `checkBorrowOutlives`가 볼 주인이 없었다. `resolveUserVar`가 전역 타입을 보지 않았다 | 정렬 안 A 조사(`project_sort_closures.md`)에서 반환 꼴을 탐침 | 높음. 안 B(빌림 캡처)를 쓴 코드, 조용히 틀린 값 | 2026-11-20 수정. `borrow_only`, `sema.shorterOwner`, 전역 거절. 테스트 `memory/closure_borrow_*` · `borrow_struct_lit_outlive_error.cy` · `global_borrow_error.cy` |
-| F-163 | 캡처가 둘 이상인 pinned closure가 해제되지 않고 샜다(Debug 'leaked ... allocClosure'). 하나인 것도 `Heap.pinned_closures`에 낡은 항목이 남았다 | core `@deinitObject`의 `.union` 갈래가 `meta.get_closure_data`(`.closure`만)로 갈라 pinned closure를 24바이트로 놓았다. `Func_size`도 `.closure`만 셌다 | F-162 테스트를 쓰다 누수로 드러남. 고치기 전 `9fe2d097` 빌드에서 같음 | 중간. 누수와, 스택 이동 때 해제된 객체에 쓸 수 있는 낡은 표 항목 | 2026-11-20 수정. `@freePinnedClosure`, `Func_size`. 테스트 `memory/closure_borrow_scope.cy` |
-| F-164 | 배타 빌림 지역을 거쳐 만든 빌림을 지역에 담으면 해제된 메모리를 읽었다. `r := &&f` 뒤 `s := &r.xs[0]`, `r.grow()`, `print(s.*)`가 쓰레기 값. `scope` 메서드 결과(`s := r.first()`)는 0.4.15에서도 같았다 | F-162 수정의 `otherBorrows`가 재빌림에서 그 지역 자신의 기록을 항상 뺐고, 결과가 지역에 묶일 때도 그대로였다. `&&T → &T` 수신자 변환(`resolveRtArg`)은 부모 지역을 버렸다 | `0.4.15..HEAD` 코드 리뷰(2026-11-20) | 높음. 조용히 틀린 값. 앞의 것은 미릴리스 회귀 | 2026-11-21 수정. `sema.checkBindBorrow`. 테스트 `memory/reborrow_*` |
-| F-165 | 빌림을 담은 값이 option 감싸기 · `if` 식 · 필드와 원소 대입 · 매개변수 뒤의 필드를 거쳐 빌린 지역보다 오래 살았다(`var o ?View` 뒤 안쪽 블록의 `o = View{a=&y}`, `o.v = View{a=&z}`, `self.v = View{a=&z}`) | `checkBorrowOutlives`가 지역에 바로 대입할 때만 불렸고, `semaWrapSome`과 `if` 식의 결과에 `parent_local`이 없었다 | 같은 리뷰. 0.4.15에서도 같음 | 높음. 조용히 틀린 값 | 2026-11-21 수정. `checkFieldBorrowOutlives`, 주인 전달. 테스트 `memory/borrow_*_outlive_error.cy` · `borrow_store_outlive.cy` · `closure_borrow_field_outlive_error.cy` |
-| F-166 | 다른 모듈의 템플릿 본문에서 전역 · 포인터 대상에 제자리 메서드를 부르면 컴파일러가 죽었다('index out of bounds: index 508, len 132') | `finishGlobalTake` 등이 `c.ast.nodeString`으로 부른 쪽 chunk의 소스를 다른 소스의 위치로 잘랐다 | 같은 리뷰. 0.4.15에서도 같음 | 중간. 컴파일러 crash | 2026-11-21 수정. `Chunk.nodeString`. 테스트 `modules/import_template_take.cy` |
-| F-167 | 이미 만들어진 `&&T` 값을 그대로 쓰는 자리와 옛 값을 해제하는 대입에 빌림 검사가 없어 해제된 메모리를 읽었다. `fn foo(r &&Foo): s := &r.xs[0]; r.grow(); print(s.*)`, `for self.xs \|x\|: self.grow()`, `h := Holder{r=&&f}` 뒤 `s := &h.r.xs[0]`, `h.r.grow()`, `s := &g.xs[0]` 뒤 `g.xs = {7}`. 안쪽 블록의 빌림 컨테이너를 바깥 지역이 `p = &&h`로 빌리는 것도 통과했다 | 검사가 빌림을 만드는 자리(`&x`, `&&x`, `T → &&T`)에서만 돌았고, 컨테이너를 거친 빌림의 수명은 뿌리 주인만 봤다 | F-164 수정 때 남긴 한계(2026-11-21) | 높음. 조용히 틀린 값. 0.4.15에서도 같음 | 2026-11-21 수정(깨지는 변경). `matchFuncSig`의 쓰는 자리 검사, `sema.checkWriteAccess`, `checkViaOutlives`. 결정 `project_borrow_model.md` "쓰는 자리 검사". 테스트 `memory/ex_borrow_use*.cy` · `assign_*_while_borrowed_error.cy` · `borrow_container_outlive_error.cy` |
-| F-168 | 배타 빌림을 담은 값 · 버퍼 속 빌림 · 주인이 여럿인 컨테이너가 검사를 빠져나가 해제된 메모리를 읽었다. `h := Holder{r=&&f}`, `s := &f.xs[0]`, `go(h)`(안에서 `h.r.grow()`), `b := &r` 뒤 `fn() => b.*.grow()`, `fn mk() -> []&int: x := 41; return {&x}`, `p := Pair{a=&&x, b=&&y}`의 `y`, `h.r = &&f` | 컨테이너를 주인의 공유 빌림으로 셌고, 공유 빌림 뒤의 `&&T`를 배타로 쓸 수 있었고, 버퍼에 든 빌림은 타입이 `borrow_only`가 아니었고, 지역이 주인 하나만 기록했다 | F-167 뒤 독립 탐침(2026-11-21) | 높음. 조용히 틀린 값. 0.4.15에서도 같음 | 2026-11-21 수정(깨지는 변경). `TypeInfo.ex_borrow`, `readThroughShared`, `resolveStructFields`의 거절, `Chunk.borrow_loans`. 남은 것은 `&self` 메서드의 관리형 필드 대입(언어 결정). 결정 `project_borrow_model.md` "남은 구멍 조사" |
-| F-169 | 공유 빌림 `&T`를 거쳐 관리형 값을 바꾸거나 `&&`를 만들 수 있어 해제된 메모리를 읽었다. `fn (&Foo) grow(): self.xs.append(i)`, `fn (&Foo) reset(): self.xs = {7}`, `fn set(p &[]int): p.* = {9}`에 `s := &f.xs[0]`을 둔 채 부르고 `print(s.*)` | `&T`가 쓰기 접근을 줬다(언어 규칙). 부르는 쪽은 같은 주인의 다른 공유 빌림을 든 채 넘길 수 있다 | F-168의 남은 구멍. 2026-11-21 다시 재니 저장소 179곳 이상 | 높음. 조용히 틀린 값. 0.4.15에서도 같음 | 2026-11-21 수정(깨지는 변경, 사용자 결정 "이 버전에서 잡고 넘어간다"). `sema.placeThroughShared` · `checkNoWriteThroughShared`. std의 `Diag` 출력 매개변수와 상태를 바꾸는 메서드를 `&&`로 옮김. 결정 `project_borrow_model.md` "R6 구현" |
-| F-170 | 여러 갈래 중 하나가 빌림을 주는 식이 주인을 잃어 해제된 메모리를 읽었다. `e := switch x: case 1 => &a[0] ...`, `o ?else &a[0]`, `f(&a) !else &y`, `if (c) &y else &a[0]`의 `a`, `r := f(&a)`(`-> scope !&int`) 뒤 `a << i`. `e := f(&a)!`의 블록 끝은 컴파일러 panic | `switch` 식 · `?else` · `!else`의 결과에 주인이 없었고, 빌림 지역에는 대여를 기록하지 않았고, `!T`가 `borrow_only`를 전파하지 않았다 | 0.4.17 뒤 탐침(2026-11-22) | 높음. 조용히 틀린 값. 0.4.17에서도 같음 | 2026-11-22 수정(깨지는 변경: `-> !&T`에 `scope`). `sema_borrow.joinBranchOwner`, `bindBorrowLocal`의 대여, `resolveResultType`. 결정 `project_borrow_model.md` "갈래가 주는 빌림" |
-| F-171 | struct 필드 기본값 식을 리터럴을 쓴 청크에서 해석했다. 다른 모듈의 `conf.Conf{...}`는 기본값의 `LIMIT`을 못 찾았고, 템플릿 struct의 `v T = T(3)`은 `T`를 못 찾았고, 리터럴을 쓴 함수의 같은 이름 지역이 기본값이 됐다(`K := 100` 뒤 `A{}`의 `x int = K`가 100) | `semaInitStruct` · `cte`가 기본값 노드를 지금 청크의 해석 문맥과 지역으로 검사했다 | `json.to`의 필드 기본값 작업(2026-11-22) | 중간. 지역 이름이 겹치면 조용히 틀린 값 | 2026-11-22 수정. `sema_init.semaFieldDefault`(`pushSymResolveContext`, `Chunk.hide_locals_below`). 결정 `project_std_json_toon.md` "필드 기본값" |
-| F-172 | `switch` case 캡처를 내주는 식(`case .one \|p\| => p`)이 컴파일러를 'index out of bounds'로 끝냄 | case 캡처가 주인 없이 선언돼 사라진 캡처 id가 결과의 주인으로 남음 | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 높음. 컴파일러 panic, 슬롯 재사용 시 엉뚱한 주인 | 2026-11-22 수정. 캡처를 control의 주인에 묶음, `sema_borrow.joinCaseOwner` |
-| F-173 | `scope` 함수가 `return if (k == 1) &p[0] else &y`로 지역의 빌림을 반환(갈래 순서에 따라 다름). `?&T` · `!&T` · 빌림 컨테이너 반환은 검사 없음 | `shorterOwner`가 동점이면 첫 갈래, 반환 검사가 주인 하나만 봄 | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 높음. dangling 빌림 | 2026-11-22 수정(깨지는 변경). `checkReturnOwners` |
-| F-174 | 갈래 빌림을 필드 · 원소에 넣거나 인자로 넘기면 첫 주인에만 loan(`h.r = if (k == 2) &y else &a[0]` 뒤 `a << i`) | `borrow_pending`을 지역 선언 · 다시 대입만 소비 | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 높음. 해제된 메모리 읽기 | 2026-11-22 수정. `addFieldBorrowLoan`, `matchFuncSig`의 인자별 주인 집합 |
-| F-175 | struct 필드 기본값이 global을 읽으면 복사 없이 공유(문자열 깨짐, 이중 해제) | `semaFieldDefault` 결과에 `semaOwn` 없음 | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 높음 | 2026-11-22 수정(`NoCopy` place 기본값은 오류) |
-| F-176 | 맵 리터럴 키 · `..=` 슬라이스 수신자 · 범위 시작 · 포인터 인덱스 · 함수 포인터 callee가 뒤 피연산자의 끌어올린 문장보다 늦게 계산됨 | 앞 피연산자를 `seqPushRes`하지 않음 | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 중간. 부작용 순서 | 2026-11-22 수정. 결정 `project_eval_order.md` |
-| F-177 | 세션에서 본문이 실패한 함수를 값으로 다시 쓰면 호스트 panic(`bc_gen.zig:142`) | 함수 값 경로에 `checkCallee` 없음 | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 높음. 호스트 종료 | 2026-11-22 수정 |
-| F-178 | 언어 서버: 오류가 있는 모듈을 열면 그 진단이 빈 목록으로 덮임 | `related` 지우기가 열린 문서를 건너뛰지 않음 | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 중간 | 2026-11-22 수정 |
-| F-179 | `str.index_rune`이 2 · 3바이트 rune을 못 찾고 surrogate에서 호스트 panic | 4바이트 버퍼 전체로 검색, 가드가 surrogate 통과, `fatal()` | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 높음. 호스트 종료 | 2026-11-22 수정 |
-| F-180 | toon `indent` 0은 0 나누기 panic, 음수는 데이터 손실 | 옵션 검사 없음 | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 중간 | 2026-11-22 수정(`error.Range`) |
-| F-181 | regex 캡처 그룹이 많으면 짧은 입력에 GB 단위 메모리 | 작업 버퍼가 명령 수 × 슬롯 수 | 0.4.0..0.4.17 코드 리뷰(2026-11-22) | 중간. OOM | 2026-11-22 수정(`regex.MaxSlotTable`) |
-| F-182 | 템플릿 함수 호출이 인자끼리 배타 빌림 충돌을 검사하지 않음(`f(int, &a[0], &&a)`) | `matchGenericFuncRt`에 검사 없음 | 0.4.0..0.4.17 리뷰 후보 · 수정 중 발견(2026-11-22) | 높음. 해제된 메모리 읽기 | 2026-11-22 수정. `ArgBorrows` |
-| F-183 | `[N]&T`가 빌림 컨테이너가 아니어서 블록 밖으로 빌림이 나감, 빌림 컨테이너 복사가 첫 주인만 이어받음 | 벡터가 `borrow_only`를 전파하지 않음, `bindBorrowLocal`이 loan을 복사하지 않음 | 0.4.0..0.4.17 리뷰 후보 · 수정 중 발견(2026-11-22) | 높음. 쓰레기 값 | 2026-11-22 수정. 빌림 벡터, `copyBorrowLoans`(깨지는 변경) |
-| F-184 | 복합 대입이 좌변의 수신자와 인덱스를 두 번 계산 | `x op= y`를 `x = x op y`로 다시 분석 | 0.4.0..0.4.17 리뷰 후보 · 수정 중 발견(2026-11-22) | 중간. 부작용 두 번 | 2026-11-22 수정. `stabilizeOpAssignLeft` |
-| F-185 | `str.init_rune(0x200000)`, `seek_pos(-1)`, `Raw.fmt` 큰 width가 호스트를 끝냄. `rune_str_at` 범위 밖 읽기 | 범위 검사 누락, 64바이트 고정 버퍼 | 0.4.0..0.4.17 리뷰 후보 · 수정 중 발견(2026-11-22) | 높음. 호스트 종료 | 2026-11-22 수정. 스크립트 panic |
-| F-186 | 음수 Duration × 큰 n이 범위 안인데 panic, `json.to(f32)` 범위 초과가 `inf` | 음수 Duration의 초 표현을 절댓값으로 검사, f32 변환 검사 없음 | 0.4.0..0.4.17 리뷰 후보 · 수정 중 발견(2026-11-22) | 낮음 | 2026-11-22 수정. 크기 곱, `error.Overflow` |
-| F-187 | `cyber-lsp` stdout 쓰기 실패 시 응답 이중 해제, wasm32 `cl_vm_set_stack_limit` overflow | `defer free` 뒤 큐가 남음, `@intCast` | 0.4.0..0.4.17 리뷰 후보 · 수정 중 발견(2026-11-22) | 중간 | 2026-11-22 수정. `transport.sendAll`, clamp |
-| F-188 | `spawn` 결과를 worker가 부모 힙에 잠금 없이 복사, 버린 Future에 해제 후 쓰기 | 결과 복사 위치, Future 소유권 규약 없음 | 0.4.0..0.4.17 리뷰 후보 · 수정 중 발견(2026-11-22) | 높음. 메모리 손상 | 2026-11-22 수정. `await` 쪽 복사, 상태 `cmpxchg`(깨지는 변경: 참조 있는 option · result 결과) |
-| F-189 | wasm32-freestanding 라이브러리 빌드가 Zig std 오류로 실패 | `stdx.io()`가 freestanding에서도 `std.Io.Threaded`(d64bcde5), CI가 빌드하지 않음 | 남은 것 정리(2026-11-22) | 중간. 웹 빌드 불가 | 2026-11-22 수정했다가 같은 날 freestanding 지원을 접음(`aeb58b66`, `project_drop_wasm_freestanding.md`). 웹은 wasm32-wasi |
-| F-190 | `Int[24]` 등 지원하지 않는 비트 크기, `meta.eval`, `bind_lib` 거부가 호스트를 끝냄. 4 GB 넘는 문자열의 u32 캐스트 | `std.debug.panic` · `@panic`, u32 인덱스 | 남은 것 정리(2026-11-22) | 중간. 호스트 종료 | 2026-11-22 수정. 컴파일 오류 · usize |
-| F-191 | 복합 대입 좌변의 사용자 연산자 · `@get` · `@index`가 두 번 실행 | 순수로 본 식도 호출할 수 있음 | 남은 것 정리(2026-11-22) | 낮음 | 2026-11-22 수정. `ir.Buffer.call_count` |
-| F-192 | `&T` 수신자 단항 연산자가 'Expected argument `&Ix`, found `Ix`' | `semaUnExpr`가 수신자 경로를 쓰지 않음 | 남은 것 정리(2026-11-22) | 낮음 | 2026-11-22 수정. `semaCallFuncSymRec` |
-| F-193 | spawn 인자 · 결과의 보내기 규칙 불일치, `FutureSyncState`가 VM 수명 동안 쌓임 | 규칙이 둘, 해제 시점 없음 | 남은 것 정리(2026-11-22) | 중간. 메모리 증가 | 2026-11-22 수정. `@sendable`, `releaseSharedState` |
-| F-194 | 빌림 컨테이너 구멍 일곱: 다른 컨테이너 자리의 복사, 빌림을 거친 자리, 비어휘적 수명, 언랩 캡처, `pp.* =`, 지역 자리 반환, 매개변수 사이 저장 | 자리 정보 · 대여 전파 · 검사 누락 | 남은 것 정리(2026-11-22) | 높음. 해제된 메모리 읽기 | 2026-11-22 수정. `borrow_places`, 부르는 쪽 `scope` 검사(깨지는 변경) |
-| F-195 | C 백엔드(`-tcc`, `-cc`, `CL_TCC`, `CL_CC`)가 어떤 스크립트도 컴파일하지 못하는데 `cyber help`는 'Experimental.', 매뉴얼은 네이티브 성능용으로 권함(F-33의 후속). 꺼진 백엔드의 `cb_float_fmt`는 1e21 이상에서 버퍼 밖 읽기, `cb_utf8_seq_len`은 본문 없음 | `#[bind]` 함수 63개에 `.cy` 본문 없음(`sema_resolve.zig`), `mapType`이 템플릿 별칭이 된 `int` 등을 못 찾음(`cgen.zig`), cgen 이름 표가 옛 `$name` 훅. upstream에서 물려받음, CI 미실행 | C 백엔드 조사(2026-11-23) | 중간. 문서와 동작 불일치 | 2026-11-23 고치지 않고 거절로 바꿈: 컴파일 오류 'The C backend (-tcc, -cc) does not work in this version. ...', 문서 정정. 개발자 경로 `-Dtest-backend`, `CYBER_C_BACKEND=1`. 같은 날 사용자 결정으로 백엔드를 삭제(`aot.c` · `aot.h`, `cgen.zig`의 `gen` 계열, `CL_TCC` · `CL_CC`, 개발자 경로). `cgen.zig`의 FFI 쪽은 남음. 결정 `project_direction.md` |
-| F-196 | 왼쪽이 float인 산술이 오른쪽 피연산자의 타입을 검사하지 않는다. `f + 'abc'`가 오류 없이 `2.5`, `f * true`가 비정규 수. `f32 op float`도 같은 길: `var g f32 = 1.5`, `f := 2.5`에서 `g * f`가 `0.0`, `g + f`가 `1.5`, `g += f`는 아무 일도 안 함 | `sema_expr.zig` `semaBinExpr`의 float 갈래(오른쪽을 `reqTypeCstr = false`로 분석한 뒤 타입 비교 없이 `sema_bin_expr2`) | `int op float` 대칭 작업 중 재현(2026-11-24, Debug CLI) | 높음. 조용히 틀린 값 | 2026-11-24 수정. 오른쪽이 float면 왼쪽을 넓히고 아니면 'Expected `float`, found `str`.' 컴파일 오류. `g += f`는 'Expected type `f32`, got `float`.' 테스트 `core/float_op_str_error.cy` · `float_op_bool_error.cy` · `float_op_assign_wider_error.cy` · `number_mixed_ops.cy`, `docs/decisions/project_number_operands.md` |
-| F-197 | 컴파일 타임 평가에서 왼쪽이 float 리터럴이고 오른쪽이 정수 상수면 정수의 비트를 float로 읽는다. `const k = 3`, `const r = 2.5 * k`가 비정규 수(`4e-324` 꼴). 반대 순서 `k * 2.5`는 'Expected type `int`. Found `float`.' | `cte.zig` `eval_bin_expr`의 `.floatLit` 갈래(오른쪽 타입을 힌트로만 쓰고 `eval_bin_expr2`로) | 같은 작업 중 재현, 고치기 전 빌드에서도 확인(2026-11-24) | 높음. 조용히 틀린 값 | 2026-11-24 수정. `evalFitNumbers`가 런타임과 같은 순서로 값을 변환, 변환 못 하는 쌍은 'Expected type `float`. Found `EvalStr`.' 테스트 `core/number_mixed_ops.cy`의 컴파일 타임 절 |
-| F-198 | 자식 프로세스가 `os.set_env`로 정한 변수를 받지 못한다. `os.set_env('X', '1')` 뒤 `os.exec({'sh', '-c', 'echo $X'})`가 빈 줄. `os.get_env('X')`는 `1` | `stdx.io()`의 `Threaded`가 처음 만들어질 때 읽은 환경 블록을 기억하고 환경을 물려주는 spawn이 그것을 쓴다. libc `setenv`는 `environ`을 새 배열로 옮긴다 | `os.cmd` 작업 중 재현(2026-11-24, Debug CLI) | 중간. 스크립트가 정한 환경이 조용히 빠짐 | 2026-11-24 수정. `os.exec` · `os.cmd`가 실행 시점의 환경으로 만든 map을 넘긴다(`os.zig` `currentEnvMap`). 테스트 `modules/os_cmd.cy`, `docs/decisions/project_os_cmd.md` |
-| F-199 | 세션에서 앞 입력이 선언한 타입에 뒤 입력이 메서드나 타입 함수를 선언하면 호스트 프로세스가 죽는다. REPL에 `type V:` 블록 뒤 `fn (&V) twice() -> float:` 또는 `fn V :: make() -> V:`를 넣으면 'attempt to use null value' panic. REPL은 타입과 메서드를 한 입력에 넣을 수 없어 메서드를 선언할 길이 없다 | `module.zig` `reserveFunc`의 `parent.getMod().?`(`compiler.reserveChunkSyms` → `loadChunk`에서 옴). `persist_main` 세션의 뒤 eval이 앞 eval의 타입 심볼을 부모로 삼을 때 | REPL 명령 작업 중 재현, 변경 전 빌드에서도 같음(2026-11-24, Debug CLI) | 치명. 호스트 abort | 2026-11-24 수정. 원인: 새 main 청크가 앞 eval의 타입을 선언 없는 `use` 별칭으로 보고 `ensureDeclNamePath`가 별칭을 부모로 돌려줌(별칭에는 모듈이 없음). 한 소스의 `fn foo :: bar()` · `fn (&g) bar()` · 다른 모듈 타입의 `use` 별칭도 같은 panic이었음. 별칭을 세션의 타입으로 풀고(`lateDeclParent`), 실패 · validate는 되돌림(`dropLateDecls` · `discardLateDecls`), 받지 않는 경우는 컴파일 오류. 결정 `docs/decisions/project_session_methods.md` |
-| F-200 | CLI의 REPL에서 `use os`가 'Failed to load module: os'. `os` · `cli` · `libc`와 파일 · URL import가 안 되고 `math` 같은 라이브러리의 모듈만 된다 | REPL의 VM은 `cy.VM()`의 격리된 VM이고 `UserVM_init`(`builtins/cy.zig`)이 printer만 물려준다. CLI의 resolver · loader · user data가 없다 | 같은 작업 중 재현, 변경 전 빌드에서도 같음(2026-11-24) | 중간. REPL에서 표준 모듈을 못 씀 | 2026-11-24 수정. `cy.VM()`은 격리된 채 두고 CLI가 자기 VM에 준다: `cli.new_vm()`(`cli.zig` `useCliModules` · `child_resolver`), `cy.REPL.new(vm)`. `loader`는 소스를 불러오는 VM의 allocator로 읽는다. 결정 `docs/decisions/project_repl_modules.md`. 테스트 `modules/cy.cy` · `modules/cli.cy` · `modules/cli_os.cy`, `verify.sh` 15단계 |
-| F-201 | `symbol` · `error`가 float 자리에서 수로 변환된다. `2.5 * symbol.a`가 `125.0`, `var f float = symbol.a`가 통과 | `sema_lit.semaFitTarget`의 raw → float 갈래가 distinct raw 타입도 받음 | PR #12 리뷰에서 재현(2026-11-24, Debug CLI). master에도 있음 | 중간. 이름이 조용히 수가 됨 | 2026-11-24 수정. distinct raw는 float로 변환하지 않는다. 'Expected `float`, found `symbol`.' 테스트 `core/float_op_symbol_error.cy`, `docs/decisions/project_number_operands.md` |
-| F-202 | `cl_vm_validate`와 `.which`가 eval이 받는 소스를 거절한다: 세션의 uri가 `main`(`.which`는 `which`)이 아니면 앞 eval 타입의 `-` 필드를 읽는 소스가 'Can not access the private field'. 함수 · 타입 이름은 별칭을 거쳐 통과해서 필드에서만 보였다 | `module.is_sym_visible`이 한 모듈을 "같은 `srcUri`의 청크"로 판정(F-30). `lib.zig` `cl_vm_validate`는 `main`, `refs.which`는 `which`로 컴파일 | F-199 작업 중 재현(2026-11-24): `eval`로 `type T: -a int`, `t := T{a=1}` 뒤 `vm.which('t.a')` | 중간. validate의 거짓 오류 | 2026-11-24 수정. `persist_main` 컴파일의 main 청크들은 uri와 상관없이 한 모듈(`Chunk.session_main`, `module.sameModule`). 결정 `docs/decisions/project_session_methods.md` 규칙 1 |
-| F-203 | `persist_main` 세션에서 extern 함수가 호스트를 끝낸다. (1) 앞 eval이 extern 함수를 묶은 뒤 뒤 eval이 extern 함수가 있는 모듈을 올리면(`use math` 뒤 `use os`, 또는 `#[extern]` 선언) `'thread_ret' defined twice` 뒤 'Failed to compile c source.' abort. (2) 앞 eval이 선언한 extern 함수를 뒤 eval이 부르면 세그폴트(`use libc` 뒤 다음 입력의 `libc.getenv(s)`) | (1) `@initBindLib`(`builtins/c.zig`)이 VM에 하나뿐인 TCC state에 모든 청크의 extern 함수를 다시 컴파일. (2) 호출 자리의 주소는 `@initBindLib`의 `performRtRelocations`가 채우는데, 그 컴파일에 extern 함수가 있는 청크가 없으면 불리지 않음(`compiler.emit_program_init_func`) | F-200 수정 중 재현, 변경 전 빌드의 `cy.VM()` 세션에서도 같음(2026-11-24, Debug CLI) | 치명. 호스트 abort · 세그폴트 | 2026-11-24 수정. 바인딩마다 새 TCC state(`VM.tcc_states`), 묶인 함수는 건너뜀(`isBound`), 앞 컴파일에 extern 함수가 있으면 매 eval이 relocation(`hasUnbound`). 결정 `project_repl_modules.md` "같이 드러난 결함". 테스트 `ffi/session.cy` |
-| F-204 | 가변 인자 extern 함수에 `int` 인자를 넘기면 호스트가 abort한다. `libc.printf(s, 7)`이 `'Int_0' undeclared` 뒤 'Failed to compile c source.'. `i32(7)`은 된다. 파일로 돌려도 같다 | 변형 함수(`sema_func.getVmCVariantFunc`)의 C 래퍼(`cgen.genVmToExternFunc`)가 원래 선언의 매개변수 타입만 선언하고 변형이 받은 인자 타입(`int` → `Int_0`, `float` · `f32` → `Float_0`, `r16` → `Raw_0`)은 선언하지 않음 | F-203 탐침 중 재현, 변경 전 빌드에서도 같음(2026-11-24, Debug CLI) | 치명. 호스트 abort | 2026-11-24 수정. 래퍼가 자기 매개변수 · 반환 타입을 선언한다. 테스트 `ffi/variadic.cy`, `unreleased.md` 같은 이름의 절 |
-| F-205 | 선언이 이름으로 부르는 템플릿(필드 타입 `x N[P]`)의 `type.info`가 호스트를 끝낸다. panic 'No such field `name`.'. `cyber src/builtins/cy.cy`(내장 모듈 소스를 main으로 실행)도 같은 길이었다 | `meta.zig` `type_info` 등이 `vm.findType`으로 `meta.StructField` · `EnumCase` 같은 정보 타입을 찾는데, 선언 해석 중에는 `meta` 모듈의 선언이 아직 해석되지 않아 필드가 없는 타입으로 인스턴스를 만듦 | 0.4.19 알려진 한계의 `cy.cy` panic을 좇다 재현(2026-11-24, Debug CLI). 변경 전 빌드에서도 같음 | 치명. 호스트 panic | 2026-11-24 수정. `meta.zig`의 정보 타입 조회는 모두 `Chunk.findResolvedType`(찾은 타입을 해석). `cy.cy`는 이제 'Host func `_parser_comments` failed to load.' 컴파일 오류. 테스트 `meta/type_info_in_decl.cy` |
-| F-206 | 컴파일 타임 정수 연산이 호스트를 끝낸다. `const z = k / 0`은 'division by zero', `const z = (-k - 1) / -1`(`k`가 최대 `int`)은 'integer overflow', `const z = 1 << 70`은 'integer does not fit' panic. 같은 길에서 i8 ~ i32 · raw의 산술, 정수의 `%` · `**` · `<=` · `>=` · `>>` · `&&` · `||` · `~`, float의 `*` 밖 연산이 'Unsupported inline eval'이었고 `const z = a * k`(`a i8`, `k int`)는 넓히지 않아 타입 오류 | `cte.zig` `eval_bin_expr2`가 타입마다 몇 연산만 손으로 적었고, 정수 나눗셈은 Zig `@divTrunc`, 시프트는 `@intCast`라 Zig 안전 검사가 호스트 panic이 됨 | HANDOFF 알려진 한계(컴파일 타임 float · 정수 폭)를 좇다 탐침(2026-11-24, Debug CLI) | 치명. 호스트 panic | 2026-11-24 수정. `evalNumberOp`가 내장 수 타입의 모든 산술 · 비트 · 순서 연산을 런타임 명령과 같은 값으로(정수는 폭에서 래핑, `>>`는 논리 시프트, 시프트 양은 아래 6비트). 정수의 `/` · `%` 0은 'Division by zero.' 컴파일 오류. `evalFitNumbers`가 정수 넓히기도. float `==` · `!=`. 테스트 `core/number_const_ops.cy` · `number_const_div_zero_error.cy` |
-| F-207 | `symbol` 타입 `const`를 컴파일 타임 식에서 읽으면 호스트가 끝난다. `const s = symbol.a` 뒤 `const z = s == symbol.a`가 'Unsupported: symbol .raw 15' panic | `heap_value.copyValue3`가 distinct raw 타입(`symbol` · `error`)을 다루지 않음 | F-206을 고치며 탐침(2026-11-24) | 치명. 호스트 panic | 2026-11-24 수정. `copyValue3`의 `.raw` 갈래, `cte.evalCompare`의 distinct raw 같음 비교 |
-| F-208 | 조건 없는 `while:`에 본문이 `pass`뿐이면 `cl_vm_interrupt`와 fuel이 반복을 멈추지 못한다. 에이전트가 쓴 스크립트에서 호스트가 영영 기다린다 | 빈 본문의 반복이 자기 자신으로 뛰는 `jmp`(오프셋 0)인데 `vm.c` `JUMP`는 오프셋 < 0에서만 검사점을 지남 | `os.cmd` 중단을 만들며 `os.cy`의 대기 반복에서 발견(2026-11-25) | 높음. 호스트 멈춤 | 2026-11-25 수정. 오프셋 0도 검사점. lib 테스트 `cl_vm_set_fuel stops runaway loops and recursion.` |
-| F-209 | Linux에서 `os.resolve_path`가 연 fd를 닫지 않는다. 부를 때마다 fd 하나가 샌다 | Linux 갈래가 `lc.open`의 fd를 `File`로 감싸지 않음(macOS 갈래는 감쌌다) | F-210을 고치며 코드 읽기(2026-11-25) | 중간. 자원 누수 | 2026-11-25 수정. `File{fd=fd}`로 감쌈 |
-| F-210 | panic · 중단으로 끝난 eval의 `os.File` · `os.Dir`가 핸들을 닫지 않는다. `persist_main` 세션 · 임베딩 호스트에서 eval마다 fd가 쌓인다 | panic 스윕(`freeHeapPages`)이 메모리만 놓고 `@deinit`을 부르지 않음 | `os.Process` 정리를 만들며(2026-11-25) | 중간. 자원 누수 | 2026-11-25 수정. `_fd_guard` · `cl_vm_add_cleanup`, cli 테스트 `A file that a panic sweeps is closed.` |
-| F-211 | 모듈 수준 연산자 함수에서 오른쪽 수 리터럴이 매개변수 타입을 따르지 않는다. `fn `*`(c Cents, f float)`에 `c * 2`가 오류, `2 * c`는 된다 | 메서드 없는 왼쪽 갈래가 오른쪽을 대상 타입 없이 먼저 분석해 `int`로 정함 | `/code-review high` 0.4.20..HEAD(2026-11-25) | 중간. 비대칭 | 2026-11-25 수정. `isNumberLitNode`면 `Argument.init`, 테스트 `functions/free_op.cy` |
-| F-212 | 왼쪽이 다른 모듈 타입이고 메서드가 없으면 오른쪽 타입 모듈의 연산자 함수를 찾지 않는다. 선언은 통과해 부를 수 없는 함수가 된다 | `hasFreeOp(left, null)`이 왼쪽 모듈만 봄 | `/code-review high` 0.4.20..HEAD(2026-11-25) | 중간. 결정 1과 다름 | 2026-11-25 수정. 오른쪽을 분석해 두 모듈을 봄, 테스트 `modules/free_op_import.cy` |
-| F-213 | 런타임 템플릿 오버로드가 고르는 호출을 모호하다고 거짓 컴파일 오류 | `checkAmbiguousCall`이 템플릿 후보를 빼고 맞춰 봄 | `/code-review high` 0.4.20..HEAD(2026-11-25) | 중간. 맞는 코드가 컴파일 안 됨 | 2026-11-25 수정. 템플릿 후보가 있으면 검사하지 않음, 테스트 `call_overload_literal.cy` `pick(n)` |
-| F-214 | VM 중단 요청에 멈추지 않는 스레드(drop의 `@deinit`)에서 `os.cmd`가 명령을 되풀이해 다시 실행할 수 있다 | 감시가 main 스레드 플래그를 보고 `interrupted`를 돌려주는데 `os.cy`의 반복은 호출 스레드의 검사점에 기댐 | `/code-review high` 0.4.20..HEAD(2026-11-25) | 낮음. 드문 경로 | 2026-11-25 수정. 실행 감시는 호출 스레드 플래그, 그 스레드가 멈추지 않으면 `error.Interrupted`(`cmdFailFor`). 경로를 만드는 테스트는 없음 |
-| F-215 | `os.File` · `os.Dir`의 공개 `closed`를 밖에서 `true`로 두면 정리 등록이 남아 panic · VM 끝에 다른 파일이 된 핸들 번호를 닫는다 | `close`만 `_fd_unguard`를 부름 | `/code-review high` 0.4.20..HEAD(2026-11-25) | 낮음 | 2026-11-25 수정(깨지는 변경). `closed` 비공개, `is_closed()` |
-| F-216 | 빌림 자리를 나중에 받은 컨테이너(`g := G{p=none}` 뒤 `g.p = &w` 또는 `g.set(&w)`, `k.p = &g`)가 살아 있는데 `w`의 빌림이 마지막 사용 뒤 끝나, `w.q = &a[0]` 뒤 `a << 3`이 통과하고 `g.p.?.q.*`가 놓인 버퍼를 읽는다 | `isPointedInto`가 `parent_local`이 없는 지역을 건너뛰고(그 자리 대상을 보지 않음), 필드 대입 · `scope` 인자가 남긴 대여(`borrow_loans`)를 보지 않음 | `&&h` 빌림 보수성을 줄이며 탐침(2026-11-26) | 높음. 안전한 코드에서 해제된 메모리 읽기 | 2026-11-26 수정. 두 경로를 봄, `unbindBorrowLocal`이 `borrow_places`를 끔. 테스트 `memory/borrow_last_use_place_late*_error.cy` |
-| F-217 | `os.stdin()` · `os.stdout()` · `os.stderr()`의 `File`이 쓰레기 핸들(`fd=66560` 등)이라 `read` · `write`가 `error.InvalidArgument`, 값이 사라질 때 그 번호를 닫다 panic | Zig 바인딩이 옛 꼴 `{fd, closed}`를 채움. `33842c2f`(0.4.21)에서 Cyber `File`에 `guard`가 늘었고 부르는 테스트가 없었음 | 사용자 질문(stdin 입력, 2026-11-26) | 높음. 표준 스트림을 못 씀 | 2026-11-26 수정. Cyber로 옮김(fd 0 · 1 · 2, `GetStdHandle`), `verify.sh` 16단계 |
-| F-218 | `io.Scanner.next_line()`이 입력 끝에서 끝나지 않고, 버퍼 경계에 걸친 줄을 자름 | `read_full`이 `error.EndOfFile`만 끝으로 봄(`File.read`는 0), 줄바꿈이 없으면 버퍼 조각을 줄로 줌 | 같은 조사 | 중간 | 2026-11-26 수정. `eof` 칸, `none`이면 더 읽음 |
-| F-219 | 컴파일 타임의 `-(int.min)`이 호스트 panic('integer overflow', `cte.eval_un_expr`) | Zig의 `-`를 그대로 씀 | `int` 넘침 조사(2026-11-26) | 중간. 호스트가 죽음 | 2026-11-26 수정. 'Integer overflow.' 컴파일 오류 |
-| F-220 | 런타임 `int.min / -1` · `int.min % -1`이 C의 정의되지 않은 동작(x86_64에서 SIGFPE 가능, arm64는 감긴 값) | `vm.c` `IDIV` · `IMOD`가 C의 `/` · `%`를 그대로 씀 | 같은 조사 | 높음(x86). 호스트가 죽을 수 있음 | 2026-11-26 수정. `/`는 'Integer overflow.' panic, `% -1`은 0 |
-| F-221 | span `[&]T`를 거친 관리형 원소의 대입(`xs[0] = {7}`), `&&` 메서드 호출(`xs[0].append(1)`), `&&xs[0]`이 통과해, 같은 버퍼를 빌린 다른 span이 놓인 메모리를 읽는다 | R6 검사(`placeThroughShared`)가 `Span` 지역과 `Span.@index_addr`의 raw 포인터를 공유 빌림으로 보지 않음, raw 포인터에서 `&&T`를 만드는 수신자 갈래는 검사하지 않음 | `[&]T` 원소 쓰기 확인(2026-11-27, 사용자 질문) | 높음. 안전한 코드에서 해제된 메모리 읽기 | 2026-11-27 수정. span 문구는 `&&[]T`를 안내. 테스트 `memory/span_*` |
-| F-222 | `int(x)`가 NaN이나 `int` 밖의 float(`1e30`)를 받으면 값이 플랫폼마다 다르다(arm64는 `int.max`로 포화) | VM의 `F2I` · `F32_2I`가 C `(i64)` 캐스트를 그대로 써 미정의 동작 | Mortgage Calculator 예제(2026-11-27)에서 컴파일 타임 `int(x)`를 넣다 런타임과 맞춰 봄 | 중간. 조용히 틀린 값 | 2026-11-27 수정. 'The float is NaN or out of the range of `int`.' panic, 상수는 컴파일 오류. 테스트 `core/float_to_int_range_panic.cy` |
-| F-223 | 함수가 자기 이름을 반환 타입으로 쓰면(`fn float() -> float`) 컴파일러가 'incorrect alignment' panic으로 죽는다 | `cte.deriveCtExprType2`가 시그니처를 해소하는 중인 함수의 `sig`(아직 undefined)로 함수 심볼 타입을 만듦 | `random` 모듈(2026-11-29)의 `fn float() -> float` | 중간. 컴파일러 crash | 2026-11-29 수정. builtin 타입 이름의 함수는 타입 자리에서 그 타입(`cte.builtinTypeOverFunc`), 다른 이름은 'Can not derive type from `foo`. Found `func`.' 오류. 테스트 `functions/func_named_like_type.cy` · `func_name_own_ret_type_error.cy` |
-| F-224 | infer 매개변수가 배타 빌림 안에 있으면(`fn f(xs &&[]%T)`) 함수가 제네릭으로 인식되지 않아 'Expected argument `Infer`, found `&>[]int`' 오류 | `findInferParams` · `firstInferParam` · `inferCtArgs`에 `.ex_borrow` 갈래가 없음(`&%T`는 있음) | `random.shuffle(&&xs)`(2026-11-29) | 낮음. 쓸 수 있는 꼴이 막힘 | 2026-11-29 수정. 테스트 `functions/template_functions.cy` |
-| F-225 | infer 매개변수만 다른 제네릭 함수 둘(`fn f(xs &&[]%T)`, `fn f(xs &&Array[%T])`)이 'already been declared with the same function signature' 오류이고, `AsSpan[%T]`는 추론하지 못한다 | 제네릭 시그니처 비교가 infer 자리를 같은 것으로 봄(확인 안 함) | 같은 작업 | 낮음. std가 오버로드 대신 `[]T` 하나를 받음 | 미수정. `random.choice` · `shuffle`은 `[]T`만 받는다 |
-| F-226 | 빌림이나 포인터를 거친 멤버 `move`(`fn take(f &&Foo) -> str: return move f.b`, `r := &f` 뒤 `move r.b`)에서 컴파일러가 'index out of bounds' panic으로 죽는다 | `sema_access.build_move_access_path`가 수신자가 빌림 타입인 필드 접근을 지역의 멤버로 보고, `semaMove`가 빌림 지역을 구조체로 다룸 | 결정 문서 점검(2026-11-29, `project_partial_move.md`) | 높음. 컴파일러 crash | 2026-11-29 수정. 'Cannot move a member from a borrow. Move it from the variable that owns the value.', raw 포인터는 'Cannot move a member from a pointer.' |
-| F-227 | 빌림을 payload로 가진 choice(`case a &int`)가 `scope` 없이 함수에서 반환되고 `^`로 올라가, 해제된 스택을 읽는다 | `declare_choice_cases`가 payload의 `borrow_only` · `ex_borrow`를 choice에 전파하지 않음(struct · vector · option · result는 전파) | 결정 문서 점검(2026-11-29, `project_generator_borrow_params.md`) | 높음. 메모리 안전 | 2026-11-29 수정. choice도 빌림 컨테이너 |
-| F-228 | 제너레이터의 변수를 빌린 지역이 `yield`를 건너 살면, 더 깊은 스택에서 재개했을 때 옛 주소를 읽는다(`p := &x; yield p.*; x = 100; yield p.*`가 쓰레기 값) | 프레임은 `yield`에서 저장되고 `next`를 부른 자리에 복원되는데, 프레임 안을 가리키는 빌림은 고쳐지지 않음 | 결정 문서 점검(2026-11-29, `project_generator_borrow_params.md`) | 높음. 메모리 안전 | 2026-11-29 수정. `sema_stmt.checkNoBorrowAcrossYield`가 '`x` is borrowed across a `yield`. ...' 오류. `yield` 문이 마지막으로 이름을 쓰는 빌림과 `^T` 지역의 빌림은 허용 |
-| F-229 | 모듈 수준 연산자 함수 `fn `*`(s float, v Vec2)`가 있을 때 왼쪽 음수 리터럴 `-2 * v`가 'Expected argument `float`, found `int`, when calling `fn *(float, Vec2) -> Vec2`.' 오류(`2 * v`와 오른쪽 `c * -2`는 된다) | 왼쪽 리터럴 갈래가 `decLit` · `binLit` · `octLit` · `hexLit`만 받아, `-2`는 먼저 `int`로 분석된 값으로 `semaFreeOp`에 넘어감. 오른쪽은 `isNumberLitNode`가 `-`를 받음 | 결정 문서 점검(2026-11-29, `project_operator_lookup.md`) | 낮음 | 2026-11-29 수정. `sema_expr.freeOpLeft`가 `isNumberLitNode`인 왼쪽(`-2` · `2.5` · `-2.5`)을 분석하지 않은 인자로 넘겨 매개변수 타입을 따름. `f32` 매개변수에 대한 왼쪽 float 리터럴(`2.5 * b`)도 같이 됨. 수끼리의 식은 그대로 |
-| F-230 | `m := Map[str, int]{}; m['a'] = 1; print(m)`이 `{'a': 1}` 대신 `Map[str, int]{base=HashMap[...]{meta=@0x..., _keys=@0x..., vals=@0x..., len=1, nvac=5, cap=8}}`를 찍는다(`Array`는 `{buf=@0x..., length=1, header=8}`, `'%{m}'` · `dump(m)`도 같음). `print(&bag)`(필드가 `Map` · `Array`인 struct)는 'Cannot copy `Bag`, type member implements `NoCopy`.' | core.cy `to_print_string` · `dump_str`의 `Map` · `Array` 분기가 `.borrow` 안에만 있어 값은 일반 `.struct` 분기로 갔고, 그 밖의 빌림은 `x.*`로 복사했다 | 결정 문서 점검(2026-11-29, `project_print_string.md`) | 낮음 | 2026-11-29 수정. 복사할 수 없는 값은 `#switch` 앞에서 빌려 비공개 `to_borrowed_string`으로 넘기고(`Array`는 `&x[i]`, struct · option · choice는 `&meta.access*`), `dump_str`은 `Map` · `Array`를 `T` 자체로 검사. 값 · 빌림 · 중첩 모두 `{'a': 1}` · `{1, 2}`. 원소가 `NoCopy`인 vector는 `type.is_copyable`이 true라 별개 결함(미수정) |
-| F-231 | 복사할 수 없는 원소의 `Array`에서 `a.pop()` 오류가 'Use `last()` and `remove(i)`.'를 권하지만 그 배열에는 `last`도 없다. `Map`의 `pop`에도 같은 힌트가 붙는다 | `sema_hint.suggestMember`의 `pop` 힌트가 `Array.pop`이 생기기 전(F-126)에 쓰여 "`remove`가 있으면"만 본다. 지금은 `pop`이 없는 타입(`NoCopy` 원소 `Array`, `Map`)에만 걸린다 | 결정 문서 점검(2026-11-29, `project_array_nocopy_elem.md`) | 낮음 | 2026-11-29 수정. 원소가 복사 불가인 `Array`면 이유와 `&xs[i]` · `for xs \|&e\|:` · `remove(i)`를 알려 주고, 옛 문구는 `last`와 `remove`가 모두 있는 타입에만 붙인다. behavior `memory/array_nocopy_pop_error.cy`, `core/method_suggest_pop_map_error.cy` |
-| F-232 | 복사할 수 없는 원소의 `Array`에서 `a.sort(less)` · `a.reverse()` · `a.join(sep)`이 core 안을 가리키는 'Cannot copy `R`, type implements `NoCopy`.'로 실패한다 | `Span.sort` · `Span.reverse`가 임시 값으로 원소를 복사하고 `LessFn[T]`가 원소를 값으로 받는다. `join`은 `str(x)`로 복사한다. 인자 없는 `sort()`는 `sort(less)`를 찾을 때 같이 컴파일된다 | 결정 문서 점검(2026-11-29, `project_array_nocopy_elem.md`) | 낮음 | 2026-11-29 수정. `Span.sort(less)` · `reverse`가 `#if type.is_copyable(T)`로 갈라 복사 불가면 빌려 비교하고 바이트를 맞바꾼다(안정). `LessFn[T]`는 복사 불가면 `fn(&T, &T) -> bool`. `join`과 인자 없는 `sort()`에 `type.is_copyable(T)` 조건. behavior `memory/array_nocopy_sort.cy`, `array_nocopy_join_error.cy`, `array_nocopy_sort_default_error.cy` |
-| F-233 | 복사할 수 없는 원소의 vector(`[2]R`, `[2]Array[int]`)가 `w := v` · `take(v)`에서 비트 복사되어 원소마다 `@deinit`이 여러 번 돈다(`Array` 원소면 이중 해제) | `sema_type.resolveVectorType` · `resolvePartialVectorType`가 원소의 `no_copy`를 물려주지 않음(struct · option · result는 물려줌) | `Array` 정렬 작업 중 에이전트 보고(2026-11-29), `[2]R` 재현 | 높음(건전성) | 2026-11-29 수정. vector가 원소의 `no_copy`를 물려받아 옮겨짐. 테스트 `memory/vector_nocopy_move.cy` · `vector_nocopy_copy_error.cy` |
-| F-234 | `str(Point{x=1, y=2})`가 'Unsupported conversion' 대신 'Inline eval: Unsupported passStmt.' | `core.cy` `str_through_display`의 `#else: pass`, `cte.evalStmt`가 `passStmt`를 받지 않음 | 같은 보고 | 낮음 | 2026-11-29 수정. `cte.evalStmt`가 `pass`를 받고, 문구를 'Can not convert `Point` to `str`. Interpolate it in a string ..., or declare the type `with Display` ...'로 바꿈. 테스트 `core/str_init_struct_error.cy` |
-| F-235 | `a << seed % 1000`이 `(a << seed) % 1000`으로 읽혀 'Can not find the symbol `%` for `void`.', `1 << n - 1`은 조용히 `(1 << n) - 1` | `parser.getBinOpPrecedence`에서 시프트가 이항 연산자 가운데 가장 높음(문서대로) | 같은 보고 | 중간 | 2026-11-29 사용자 결정으로 시프트를 `+` · `-` 아래로 내림(`project_operator_lookup.md` "시프트 우선순위"). `flags && 1 << bit`는 괄호가 필요해짐 |
-| F-236 | 복사할 수 없는 타입의 ``fn (&R) `<`(o &R)``에 `a < b`가 'Can not compare `R` with `R`. Convert one side so that both have the same type.', `&a < &b`는 'Can not find the symbol `<` in `&R`.' | `sema_expr.semaBinExpr`가 오른쪽을 일반 인자로 넘겨 자동 빌림이 없고, 비교는 왼쪽 타입의 sym에서만 메서드를 찾음 | 같은 보고 | 중간 | 2026-11-29 수정. `opMethodSym` · `semaOpMethod`가 오른쪽을 receiver처럼 빌리고 빌린 왼쪽에서도 찾음. 값으로 받는 비교 연산자 선언은 오류(`module.checkCompareMethod`). `NoCopy` 원소의 `sort()`가 됨. 테스트 `types/op_method_borrow.cy` · `op_method_nocopy_value_error.cy` |
-| F-237 | 다른 모듈의 tuple을 위치 인자로 만들면(`ids.Email{'x'}`, `type Email(-v str)`) private 필드인데 컴파일됨. 이름 초기화 `ids.Email{v='x'}`만 오류 | `sema_init.semaTupleInit`이 `checkSymInitField`를 거치지 않아 `check_sym_visible`이 빠짐 | branded type 질문 중 확인 | 중간 | 2026-11-30 수정. `semaTupleInit`이 필드마다 `check_sym_visible`. 테스트 `modules/private_field_tuple_init_error.cy` · `private_field_tuple_infer_error.cy`, `visibility.cy`에 생성 함수 경로 |
-| F-238 | tuple 필드의 `use` 임베딩(`type W(b use B)`, `type Name(v use str)`)에서 컴파일러가 'index out of bounds' panic | `parser.parseStructDecl`의 tuple 경로가 `newStructDecl`에 임베딩 필드 수를 0으로 넘겨 `sema_type`이 0 길이 배열에 씀 | branded type 조사 중 확인 | 중간 | 2026-11-30 수정. tuple 필드의 `embedded`를 센다. 테스트 `types/type_embedding.cy` |
-| F-239 | 람다가 빌림을 반환해도 검사하지 않음(`fn(n int) -> &int: return &n`이 람다 프레임을, `fn(s []int) -> &int: return &s[0]`이 해제된 슬라이스를 가리킴). 함수 값 호출의 빌림 결과는 인자에 묶이지 않아 원본에 `append`한 뒤에도 읽힘 | 람다 시그니처는 `scope_param_idx`가 없어 `checkReturnOwners`가 건너뛰고, `semaCallPtr` · `semaCallUnion`은 결과를 주인 없는 값으로 만든다. 함수 타입은 `scope`를 버린다 | 0.5.2 리뷰 | 높음(해제된 메모리 읽기) | 2026-12-01 수정. 람다(`module.resolveUserLambda`)와 함수 타입(`sema_type.resolveFuncType`)이 빌림 · 빌림 컨테이너를 반환하면 컴파일 오류. 테스트 `memory/lambda_return_borrow*_error.cy` · `memory/func_type_return_borrow_error.cy` |
-| F-240 | 전역 struct의 `G.inc()` · `bump(&&G)` · `bumpi(&&k)`가 'Cannot acquire exclusive borrow. Consider wrapping type in `Ex`.'(해법이 아닌 안내, 상수 오류가 권하는 `global`도 막힘) | 전역 배타 빌림은 take-and-restore(빈 값이 있는 `[]T` · `Array`)만 받았다 | 0.5.2 리뷰 | 중간 | 2026-12-01 수정. 관리 값이 없는 전역 자리는 `&&`로 빌려주고(`sema_borrow.globalPlaceRoot`), 관리 값은 이유와 복사-대입 우회법을 말하는 오류. 테스트 `memory/global_ex_borrow.cy` · `memory/global_ex_borrow_managed_error.cy` |
-| F-241 | 캡처 · 전역 `^T`의 `acc.*.add(x)` · `G.*.add()`가 'Expected parent local.', `p &&int`의 `p.*` 읽기가 'Expected reference type', 값 receiver 메서드를 빌림으로 부를 수 없음(`p.val()`, `s &&[&]int`의 `s[1..]`) | 배타 빌림이 주인 지역을 찾지 못함, `.deref` 분기가 `ex_borrow`를 빠뜨림, receiver 맞추기에 `&T` → `T` 변환이 없음 | 0.5.2 리뷰 | 중간 | 2026-12-01 수정. 참조를 숨은 지역에 쥐고 빌림(`sema_borrow.holdRefTarget`), `ex_borrow` 역참조, 복사 가능한 값 receiver는 `p.*` 복사본(`sema_func` receiver). 테스트 `memory/ref_target_ex_borrow.cy` · `memory/ex_borrow_deref.cy` · `functions/value_receiver_borrow*.cy` |
-| F-242 | `#var x i32 = 1`이 타입 표기를 무시(`#var y str = 1` 통과), `#a, b := 1, 2`가 'Unsupported compile-time statement. multi_stmt' | `cte.localDecl`이 `typeSpec`을 읽지 않음, `ct_inline.evalStmt`에 `multi_stmt` 분기가 없음 | 0.5.2 리뷰 | 중간(조용한 오답) | 2026-12-01 수정. `cte.evalCheck`로 표기 타입 적용, 다중 선언은 차례로 선언, 대입은 뜻이 통하는 오류. 테스트 `meta/ct_var_decl*.cy` · `meta/ct_var_assign_error.cy` |
-| F-243 | `Map[Object, V]`가 'Cannot cast a struct type.'(매뉴얼은 `Object`를 기본 키로 약속) | `AutoHash`의 `Object` 분기가 struct `Object` 전체를 `as`로 정수 변환 | 0.5.2 리뷰 | 낮음 | 2026-12-01 수정. `inner` 주소로 해시(`==`와 일치). 테스트 `core/map_object_key.cy` |
-| F-244 | `run(fn(): print(3), 2)`가 'Expected closing parenthesis.', 여러 줄 목록의 `f=fn(): g(), n=5,` · `o ?else: panic('x'), 2,`가 다중 대입으로 읽혀 ParseError | 호출 인자 목록이 블록 람다 뒤에서 목록을 끝냄(`endsWithBlock`), 다중 대입 판단이 그 줄만 훑어 윗줄의 여는 괄호를 못 봄 | 0.5.2 리뷰 | 중간 | 2026-12-01 수정. 파서의 `list_depth`(호출 인자 · 리터럴, 들여쓴 본문에서 0으로), 목록 안 한 줄 본문은 `,`에서 끝남. 테스트 `control_flow/one_line_body_comma*.cy` |
-| F-245 | `xs, n = xs.appended(v), n + 1`이 버퍼를 재사용하지 않아 반복문에서 O(n²)(3만 번에 340 ms 대 2 ms) | `sema_call.assignsToName`이 `multi_stmt`를 보지 않음, `semaMultiStmt`의 오른쪽 계산에 `assign_revive` 문맥이 없음 | 0.5.2 리뷰 | 중간(성능) | 2026-12-01 수정. 쌍마다 `assign_revive`, `AssignOptions.moved_by_right`. 테스트 `memory/slice_reuse_multi_assign.cy` |
-| F-246 | `time.parse_duration`의 `h` 13자리 · `m` 11자리를 넘는 소수가 끝자리 1 ns 작음(`'0.00000000000089h'`가 2 ns, 정확히는 3.204 ns) | 단위마다 정한 자릿수(`places`)까지만 읽고 버림 | 0.5.2 리뷰 | 낮음 | 2026-12-01 수정. 끝자리부터 `f = (d * nanos + f) / 10`으로 접어 정확한 바닥값. 테스트 `modules/time.cy`, 정확한 분수와 3002개 비교 0개 다름, time 차분 15000 `0 differ` |
-| F-247 | 연산자 메서드를 백틱 이름으로 부르는 ``a.`<`(b)``가 'Expected name. .raw_string_lit' panic | `ast.Node.nameOrNull`에 `raw_string_lit` 갈래가 없음(`declName`에는 있음) | 0.5.3 예제 작업(`project_slice_eq.md`) | 낮음 | 2026-12-01 수정. 테스트 `types/op_method_borrow.cy` |
-| F-248 | `type.of(if ...)`가 갈래를 실행하고 결과의 관리 값을 샘, `type.of`의 `and` · 템플릿 · 호출도 실행됨 | `type.of`가 `semaExpr`의 IR 문장(숨은 지역 · 갈래)을 현재 블록에 그대로 두고 결과를 버림 | 0.5.5 error set 작업(`project_error_sets.md`) | 중간(누수 · 부수 효과) | 2026-12-01 수정. 식을 `if false` 블록 안에서 검사하고 버림, 그 안의 `move`는 오류(`Block.type_of`). 테스트 `meta/type_of_no_eval.cy` · `meta/type_of_move_error.cy` |
-| F-249 | 지역 `^T`를 `var d ^Dyn[Trait] = r`(목록 원소도)로 넣으면 블록 끝에서 'double free' · 'retaining dangling pointer' panic | `sema_lit.semaFitTarget`의 `.ref_trait`가 `semaOwn` 없이 지역의 참조를 `trait` IR로 감쌈(참조 수가 늘지 않음) | 0.5.6 뒤 error set 변성 작업(`project_error_sets.md` "변성") | 높음(메모리 안전) | 2026-12-01 수정. 감싸기 전에 `semaOwn`. 테스트 `types/dyn_ref_local.cy` |
-| F-250 | 소유한 옵션의 `?.` 결과가 그 옵션을 빌리면(`mk()?.name_ref()`) 컴파일러가 'index out of bounds' panic | `sema_expr.semaOptChain`이 결과의 주인을 체인 블록과 함께 사라지는 숨은 지역 `_chain_opt`로 둠 | 0.5.6 뒤 리뷰 | 중간(컴파일러 panic) | 2026-12-02 수정. 체인 블록의 지역을 빌린 결과는 오류. 테스트 `memory/option_chain_borrow_temp_error.cy` · `types/option_chain.cy` |
-| F-251 | 이미 쓰인 이름의 error set 선언(`type E error:` 두 번) 뒤 정리 단계에서 segfault | `sema_type.reserve_error_set` · `sema.unionErrorSets`의 `errdefer`가 집합을 타입에 넘긴 뒤에도 해제 | 0.5.6 뒤 리뷰 | 중간(이중 해제) | 2026-12-02 수정. 타입이 소유한 뒤에는 `errdefer`를 끔. 테스트 `types/error_set_redeclare_error.cy` |
-| F-252 | ``type Less trait: fn `<`(o &Self) -> bool``가 있으면 쓰지 않아도 'Maximum resolve depth reached.'(0.5.1은 컴파일됨) | `module.checkCompareMethod`가 trait 메서드의 `&Self`를 `ensure_resolved_type`으로 풀며 trait를 다시 해석 | 0.5.6 뒤 리뷰 | 중간(회귀) | 2026-12-02 수정. trait 메서드는 건너뜀. 테스트 `types/trait_compare_op.cy` |
-| F-253 | `[]i32{1, 2} == {1, 2}` · `xs == {{x=1, y=2}}` · `Map[str, int]{...} == {b=2, a=1}`가 대상 타입 오류(0.5.1은 컴파일됨, `Map.==` 문서의 예도 실패) | `sema_expr.semaOpMethod`가 오른쪽을 빌려 받는 메서드에서 오른쪽을 대상 타입 없이 검사 | 0.5.6 뒤 리뷰 | 중간(회귀) | 2026-12-02 수정. 왼쪽 타입(빌림이면 그 대상)을 힌트로 줌. 테스트 `core/slice_eq.cy` · `core/map_eq.cy` |
-| F-254 | `type P(f !int)`가 newtype `f!int`로 읽혀 `p.f`가 'Could not find the symbol `f`.'(0.5.1은 됨) | `parser.startsErrorUnionChild`가 `!`와 뒤 타입의 붙음만 보고 앞 이름과의 공백을 보지 않음 | 0.5.6 뒤 리뷰 | 중간(회귀) | 2026-12-02 수정. 앞 이름 끝과 `!`가 붙어야 함. tree-sitter는 이미 맞게 읽음. 테스트 `syntax/tuple_field_group.cy` |
-| F-255 | newtype의 newtype에서 `b.0.0`이 'ParseError: Expected ident.' | 토크나이저가 `0.0`을 float 토큰 하나로 읽고, 접근식은 한 글자 `0` dec 토큰만 받음 | 0.5.6 뒤 리뷰 | 낮음 | 2026-12-02 수정. 접근식 자리의 `0.0` float 토큰을 `.0` 둘로 나눔. tree-sitter는 이미 맞게 읽음. 테스트 `types/newtype.cy` |
-| F-256 | `with Ops`의 연산자가 빌림을 거치면 실패(`ra < rb`, `ra + b`, `-ra`, `for xs \|&m\|: m < b`), 선언한 연산자 메서드와 `meta.has_decl`은 됨 | `sema_expr.fieldOpOf`가 `.struct_t`만 보고, 오른쪽은 newtype 값만 받음 | 0.5.6 뒤 리뷰 | 중간 | 2026-12-02 수정. 양쪽 피연산자를 빌림에서 읽음(`derefFieldOpOperand`). 테스트 `types/newtype.cy` |
-| F-257 | `r := n?.name_ref()` 뒤 `n = none`(또는 `n = Node{...}`)이 컴파일되어 `r`이 해제된 문자열을 읽음(0.5.3부터) | `sema_borrow.borrowField2`가 경로 끝의 숨은 지역 `_chain`을 소유자 자리로 보고 `borrow_inline`으로 판정, 대입 검사가 자리 빌림을 허용 | 리뷰 8번 작업 중 발견 | 높음(메모리 안전) | 2026-12-02 수정. 경로 끝 지역이 경유 지역이 아니면 자리를 모르는 빌림. 테스트 `memory/option_chain_borrow_assign_error.cy` |
-| F-258 | linux의 `lc.O_DIRECTORY`가 0x10000(x86_64 값)이라 aarch64 · arm linux에서는 `O_DIRECT`가 되고 `O_DIRECTORY`(0x4000)가 빠진다. `os.open_dir` · `Dir.walk`가 디렉터리 확인 없이 열리고, 일부 파일시스템은 `O_DIRECT`를 거절할 수 있다 | `src/std/libc.cy`의 `O_DIRECTORY`가 `meta.system()`만 보고 `meta.cpu()`를 보지 않음 | `os.Dir.walk` 구현 중 발견(2026-12-03) | 중간(tars-linux 대상) | 2026-12-04 수정. `O_DIRECTORY`를 `meta.cpu()`로 가름(arm 0x4000), `O_APPEND`도 같은 표. arm64 Linux 컨테이너(OrbStack)에서 `modules/os.cy` 통과 |
-| F-259 | `m[k].append(x)` · `m[k].inc()`(`&&` 메서드)가 컴파일 · 실행되는데 맵의 값은 그대로(0.5.7까지). `m[k].n = 5`는 'CompileError: TODO' | `Map` · `HashMap`에 `@index_addr`가 없어 `m[k]`가 늘 `@index`의 복사본이었고, 수신자 자리의 임시를 바꾼 뒤 버림 | 역색인 예제 작업 중 발견(2026-12-03) | 높음(조용한 오답) | 2026-12-03 수정. `@index_addr`로 `m[k]`를 자리로, 바꾸는 메서드는 `&&` 수신자, `get_or_put` 추가. 결정 `project_map_place.md`, 테스트 `core/map_place.cy` |
-| F-260 | 자리 수신자의 인자 · `+=`의 오른쪽이 그 맵 · 리스트에 넣으면 해제된 메모리에 씀: `m['a'] += ins(&&m)`가 1, `xs[0].append(grow(&&xs))` · 전역 `G['a'].append(grow())`가 panic · 이중 해제 | 자리(`@index_addr`의 주소)를 인자보다 먼저 계산했고, 전역 꺼내기(`takeGlobal`)도 주소를 먼저 잡음. `Array`는 전부터, `Map`은 F-259 수정으로 같은 길에 들어섬 | Map 자리 코드 리뷰(2026-12-03) | 높음(메모리 안전) | 2026-12-03 수정. 키는 먼저, 자리는 인자 뒤에 찾음. 결정 `project_map_place.md` 8번, 테스트 `core/map_place_order.cy` |
-| F-261 | `r := &G[k]` · `r := G.get_or_put(k, v)`(전역)이 쓰레기 값을 읽거나 컴파일러 panic('index out of bounds') | 지역 빌림 검사가 전역을 따라가지 않고, 꺼내기 결과를 담은 숨은 지역이 문장 끝에 사라짐 | Map 자리 코드 리뷰(2026-12-03) | 높음 | 2026-12-03 수정. 컴파일 오류. 결정 `project_map_place.md` 9번, 테스트 `core/global_place_borrow_error.cy` 외 둘 |
-| F-262 | `'A\xffΣ'.lower()`가 Zig assert로 호스트 중단 | 끝 시그마 판정(`casedBefore`)이 뒤로 모은 바이트를 첫 바이트 길이 확인 없이 `utf8Decode`에 넘김 | 코드 리뷰(2026-12-03) | 높음(호스트 중단) | 2026-12-03 수정. 올바른 UTF-8이 아니면 cased가 아님. 테스트 `core/strings_utf8.cy` |
-| F-263 | Linux에서 `os.copy_file`이 'copy_file not supported on this platform'으로 panic | macOS(`fcopyfile`) · Windows(`CopyFileW`)만 구현되고 나머지는 `panic` | karan Files 예제 초안(2026-12-04) | 높음(Linux 대상에서 std 함수가 죽음) | 2026-12-04 수정. 그 밖의 플랫폼은 64 KiB 버퍼로 읽고 쓰기. 테스트 `modules/os_files.cy` |
-| F-264 | 빈 슬라이스의 span을 네이티브 함수에 넘기면 호스트가 중단('cast causes pointer to be null'): `Wyhash.hash(0, []byte{}.span())` | `heap.Span.items` · `PtrSpan.items`가 길이 0의 포인터 0을 `@ptrFromInt`로 null이 될 수 없는 포인터에 넣음 | Files 예제(`dup_finder`) 탐침(2026-12-04) | 높음(호스트 중단) | 2026-12-04 수정. 길이 0이면 빈 조각. 테스트 `core/empty_span_end.cy` |
-| F-265 | `[N]T`의 끝 빈 조각 `v[N..N]` · `v[N..]`이 'Out of bounds index: N' panic. `Wyhash.update`가 버퍼(48바이트)를 꼭 채우는 조각에서 이 panic을 냄 | `Vector.@slice`가 시작 주소를 `*self[start]`(인덱스 검사)로 잡음 | 같은 탐침 | 중간 | 2026-12-04 수정. 주소를 포인터 산술로. 같은 테스트 |
-| F-266 | NUL 바이트가 든 바늘의 `str.index` · `contains`가 문자열 끝 너머를 맞힘: `'holiday-001.jpg'.contains('\x00')`가 true, `'abc'.index('\x00')`가 3 | `indexOfSimdRemain`이 끝 조각을 0으로 채워 읽고(`cy.simd.load`) 길이 마스크 없이 비교. 주석은 "first · last가 안 맞으니 마스크가 필요 없다"고 가정 | Files 예제(`bulk_rename`의 이름 검사) 작성 중(2026-12-04) | 높음(조용한 오답, 끝 너머 읽기) | 2026-12-04 수정. 바늘이 들어갈 시작 자리만 남기는 마스크. 테스트 `string.zig`(NUL 알파벳 무작위), `core/strings_utf8.cy` |
-| F-267 | 파일 맨 위 `#info := type.info(Point).!struct`가 컴파일러 세그폴트 | 맨 위 `#` 문은 선언 해석 중에 돌아, struct 필드가 아직 비어 있는데 `type_info2`가 `fields()`를 읽음 | 발표 예제 검증(docs.md Reflection, 2026-12-05) | 높음(컴파일러 중단) | 2026-12-05 수정. `type.info`가 대상 타입을 `ensure_resolved_type`. 테스트 `meta/type_info_struct_top_level.cy` |
-| F-268 | `const F = fib(25)`가 'Maximum resolve depth reached.'(docs.md `fib(30)` 예제) | 컴파일 타임 호출(`cte.evalFunc`)이 템플릿 확장용 깊이 제한 20을 함께 씀 | 같은 검증 | 중간(문서 예제 실패) | 2026-12-05 수정. 호출은 따로 100단계(`MaxInlineEvalCalls`), 스택 4 MiB(`MaxInlineEvalStack`, 큰 본문이 한도 안에서 세그폴트하던 것도 막음). 테스트 `meta/ct_call_depth.cy` · `_error.cy` |
-| F-269 | 컴파일 타임 `'field' + str(i)`가 컴파일 오류, `type X[T] const:`의 `X[Foo]{...}`가 'Unsupported: type_const' | `EvalStr.+`가 `EvalStr`만 받고 `str.+`는 평가기가 못 부르는 호스트 함수, `symbol2`에 `type_const` 갈래가 없음 | 같은 검증(Inline type creation 예제) | 중간 | 2026-12-05 수정. 테스트 `meta/type_const_template_init.cy` |
-| F-270 | `type S const:` 본문의 `type.info(S)` · `var x S`가 'panic: incorrect alignment' | 해석 중인 `TypeConst.type`(undefined)을 `getStaticType` · `exprToValue`가 그대로 읽음 | F-267~269 리뷰 | 중간 | 2026-12-05 수정. 쓴 자리의 컴파일 오류, 테스트 `meta/type_const_self_error.cy` |
-| F-271 | 디버그 빌드에서 `const F = fib(25)`가 51초 | 컴파일 타임 호출마다 `ct_params` · `ct_locals`를 할당, 디버그 할당기의 스택 트레이스 기록이 97% | F-268 검증 | 낮음 | 2026-12-05 수정. `Chunk.inline_eval_pool` 재사용, 2.6초 |
-| F-272 | type const를 거친 컴파일 타임 멤버 접근 실패, const 이름으로 선언한 메서드가 사라짐 | 이름 조회가 type const를 돌려준 타입으로 넘기지 않음, 메서드가 TypeConst 자신의 모듈에 들어감 | F-270 리뷰 | 중간 | 2026-12-05 정책 결정 · 수정. 조회는 alias처럼, 메서드는 생성 타입만, 테스트 `meta/type_const_members.cy` 외 2 |
-| F-273 | spawn 스레드가 관리 타입 전역에 값을 쓰면(`g = {'x', 'y'}`) 그 값이 스레드 힙에 있다. 스레드가 끝나 힙이 해제되면 전역이 해제된 메모리를 가리킨다. 2026-12-05부터는 결과 destruct 뒤 검사가 남은 객체를 세어 await가 'Spawned thread panicked: Reference cycle: ...'로 멈추지만 순환은 아니다 | 전역은 스레드 사이에 공유되고, spawn 스레드의 전역 쓰기를 sema가 막지 않음 | F-43 수정의 Fable 리뷰 | 높음 | 열림. 후보: spawn 스레드의 관리 타입 전역 쓰기를 컴파일 오류로, 또는 전역을 스레드마다 |
+| N-1(O-3) | `a := ^Array…; b := a; r := &a.*[0]` 뒤 `b.* <<` 반복, `r.*`가 해제된 버퍼를 읽음 | 건전성 구멍 · use-after-free | 런타임 exclusivity 기록이 문장 단위 | 쓰레기 값, 종료 0 | 쓰레기 값, 종료 0 |
+| 06장 `17_alias_direct`(O-3) | 같은 구멍, 원소가 `str` | 같음 → 호스트 abort | 같음 | Zig 안전 검사 panic, 134 | 같음, 134 |
+| N-2(O-2) | spawn 스레드의 전역 순회와 main의 `<<`가 경쟁 | 건전성 구멍 · data race | 전역은 VM에 하나, sema가 spawn 경로의 전역 접근을 보지 않음 | OOB panic 또는 segfault(134) | OOB panic, segfault · `Aborted`, 가끔 정상 |
+| F-273 확장(O-1) | 관리 전역에 쓴 spawn 스레드의 future를 버리면 전역이 dangling, 다음 `print(g)`가 segfault | 건전성 구멍 · use-after-free | 스레드 힙 sweep | segfault 뒤 abort(134) | segfault(139) |
+| O-14 | deny 셋을 켠 호스트에서 `meta.load('/etc/hosts')` | 보안(권한 우회) | deny가 구문 열거 | 읽힘, `Success` | 같음 |
+| O-15 | `#[bind]` 함수 값 호출의 집합 밖 오류 이름이 `else` 없는 `switch`에 닿음 | 타입 불변식 위반 → 호스트 abort | `chk_err_set`이 직접 호출에만 | Zig 안전 검사 panic, 134 | 같음, 134 |
+| O-16 | `[4]int{}`가 `[0]int`, `[2]int{1, 2, 3}`이 `[3]int` | accepts-invalid · 조용한 오답 | `sema_init.zig:354`가 타입을 원소 수로 바꿈 | 타입 이름 출력 뒤 OOB panic, 1 | 같음 |
+| O-17 | 17 MiB 소스의 오류 위치가 mod 2^24, 맞는 프로그램은 16 MiB 이름을 못 찾아 실패 | 고정 폭 넘침 | `Token.init`의 무검사 시프트 | 13108:79, 13108:72, 종료 1 | 같음 |
+| O-18 | 탭 · 공백 오류 문구가 반대 | 진단 | `parser.zig:302`가 기대값 대신 읽은 값을 봄 | 'Expected tabs …' / 'Expected spaces …' | 같음 |
+| O-19 | 블록 lambda 20단이 2.8 s, 22단이 11.8 s | 성능 병리 | 재검사의 곱 2^(d+1) − 2 | 표(O-19) | 20단 3.0 s |
+| O-20 | `const N = spin(3000000)` | 자원 제한 부재 | cte에 예산 없음 | 0.38 s, 종료 0 | 0.32 s, 종료 0 |
+| O-21 | `Mixed{byte, int, byte}`의 셋째 워드 | 미초기화 읽기 | 좁은 필드의 나머지 바이트 미초기화 | `3` / `false` | 같음 |
+| O-22 | `1 << 64`가 1 | C undefined behavior | `right & 0xff` | mod 64(aarch64) | 같음(aarch64, 배포판 x86_64도 같음) |
+| O-23 | `h(get())`이 선언 순서로 `option` / `result` | 조용한 오답 | probe를 건너뛰는 인자 | 재현 | 같음 |
 
-## 우선순위 한 장 요약
+재현되지 않은 것은 없다. 다만 셋은 범위가 원래 보고와 다르다. O-17은 01장의 "오류 위치가 틀린다"보다 넓어서 맞는 프로그램이 컴파일되지
+않는다. O-16은 07장의 "원소가 모자랄 때"보다 넓어서 넘칠 때도 타입이 바뀐다. O-3의 Linux 종료 코드는 06장 기록(139)과 달리 이번 실행에서는
+134였다(Zig panic 뒤 abort. 해제된 메모리의 내용에 따라 segfault가 먼저 나면 139가 된다).
 
-에이전트 루프 용도에서 먼저 막아야 하는 순서(제안이다. 공식 로드맵은 [09장](09-agent-loop-and-roadmap.md)).
+N-1은 결정 문서가 "남은 구멍"으로 이미 적은 것이라 엄밀히는 "알려진 구멍의 첫 실행 재현"이다. N-2는 F-273과 뿌리가 같지만 F-273은
+쓰기와 스레드 종료 뒤의 dangling을, N-2는 두 스레드가 살아 있는 동안의 경쟁을 말한다. F-273의 행이 적은 첫째 후보(spawn 스레드의
+관리 타입 전역 쓰기를 컴파일 오류로)는 N-2를 막지 못한다. 읽는 쪽이 spawn 스레드이기 때문이다.
 
-1. 호스트가 죽는 경로: 모두 수정됨(F-88 전역 초기화 순서는 2026-11-10 발견 · 수정 `426a42a7`. F-89 잘못 쓴 선언의 컴파일러 abort 넷도 같은 날 발견 · 수정 `8da899db`. F-91 `#[cond]`로 빠진 선언의 abort는 2026-11-11 발견 · 수정 `ff5832f6`. F-92 `for` 인덱스 캡처의 abort와 F-93 컨테이너 범위 검사 누락도 2026-11-11 발견 · 수정 `0242bc25`. F-94 타입 · 함수 심볼 오용의 abort 여덟 갈래도 같은 날 발견 · 수정 `2e941e63`. F-03 · F-04 · F-06 · F-08 · F-09 · F-10 · F-11 · F-12 · F-40 · F-41 · F-81. F-06은 호스트가 `deny_raw_ptrs`를, F-41은 `cl_vm_set_memory_limit`을 켜야 함)
-2. 조용한 오답: 모두 수정됨(F-01 · F-20 · F-21 · F-22 · F-23 · F-24. F-73은 2026-11-09 원인 확정 · 수정 `b8e9f759`)
-3. 상태가 깨지는 경로: 모두 수정됨(F-05 · F-07 · F-14 · F-25 · F-26, 2026-11-08. F-26의 `NoCopy` 원소 지원은 2026-11-11 `e46d0e39`). 소유권의 중간 항목 F-27(부분 이동) · F-29(종료 정리 순서)와 타입 시스템의 F-28(`const` 매개변수 패닉)도 2026-11-08 수정. F-27 문서 보강 중 발견한 F-79(옮긴 멤버 재대입의 이중 파괴 · 누수)와 그 수정 중 찾은 F-80(`@deinit` 멤버의 하위 필드 읽기 panic)은 2026-11-09 `96007fe5`로 수정
-4. 표준 라이브러리와 리터럴에서 LLM 스크립트가 바로 닿는 곳: 모두 수정됨(F-70 · F-71 · F-72 · F-74 · F-76). 문서와 코드가 다르던 F-30(`-` 가시성)은 2026-11-09 코드를 문서에 맞춰 수정. 문서에만 있던 `try` 블록(F-32)도 2026-11-09 구현
-5. 좁은 정수(`i8` · `i16` · `i32`, `byte` · `r16` · `r32`)의 VM 연산: 모두 수정됨(2026-11-10). F-82(나눗셈 · 나머지 · `>>`) `7af466ad`, F-83(`asr`) `c1485c82`, F-84(`float()` 변환의 조용한 오답) · F-85(`**` 컴파일 실패) · F-86(`float` 목표의 `~` 컴파일 실패) `ea8e2044`, F-87(`Map`의 좁은 정수 · `bool` · `symbol` · `error` · `f32` 키) `b63f36ee`
-6. 정리: F-53 · F-54, F-60~F-66, F-77, F-78 (F-50 · F-51 · F-52는 2026-11-10 수정, F-64는 일부 정리, F-61 · F-62 · F-63 · F-75는 수정됨, F-31 · F-42는 종료)
+플랫폼 차이는 동작이 아니라 관찰에만 있다. 해제 · 미초기화 메모리를 읽은 값(주소), abort의 종료 코드(segfault 처리기를 거친 경로에서
+macOS는 2차 panic 뒤 SIGABRT 134, Linux musl 정적 빌드는 139. S-3), 경쟁 결과의 분포. 기능 차이는 S-2(`os.now()`) 하나다. 또 컨테이너 안에서는 stdout이 터미널이 아니어서 블록
+버퍼링되므로, 프로그램 끝의 panic(stderr)이 앞의 `print` 출력보다 먼저 보인다(`closed_f43.cy`: macOS는 `end` 뒤 panic, Linux는 panic 뒤
+`end`).
 
-F-20(cte)은 "컴파일은 되고 실행도 되는데 답이 틀리는" 종류라서, 에이전트가 쓴 스크립트의 결과를 신뢰하는 모든 설계에 직접 위험했다. 2026-11-08에 고쳤다(`02f39e67`).
-F-01(제너레이터)은 같은 종류였고 2026-11-04에 고쳤다. F-73은 재현되지 않아 회귀 테스트로만 고정했었는데, 2026-11-09 이분 탐색으로 인라인 경로가 증상을 가렸을 뿐 인라인되지 않은 `&&self` 메서드에서는 그대로였음을 확인하고 원인(`&&T`를 거친 필드 주소)을 고쳤다(`b8e9f759`).
+## 7. 결함 계통 분석
 
-## G. 2026-11-04 ~ 06 커밋에서 고친, 표 밖의 버그
+닫힌 242건과 열린 항목을 증상이 아니라 "어느 설계 선택이 그 결함을 가능하게 했는가"로 묶는다. 한 결함이 두 계통에 걸치면 더 가까운
+쪽 하나에만 넣었다(F-11은 G가 아니라 M, F-158은 I가 아니라 B, F-166 · F-172는 A가 아니라 C). 건수는 표에 적은 닫힌 F 번호의 수이고, 열린
+항목은 따로 적었다. 묶음의 근거가 되는 코드 위치는 각 소절에 있다(c2e4dbd0 기준, 코드 판독).
 
-위 표를 쓸 때 발견하지 못했지만 `b40531a1..db9f636d` 사이에 고친 것들이다. 상세는 각 커밋 본문과 `docs/decisions`.
+| 계통 | 설계 선택 | 닫힌 항목 | 건수 | 열린 항목 |
+| --- | --- | --- | --- | --- |
+| A. 단일 전진 통과 borrow checking의 규칙 누락 | borrow · move를 sema가 AST → IR 한 번의 전진 통과로 검사, CFG 위 dataflow 없음 | F-14 · F-25 · F-100 · F-105 · F-162 · F-164 · F-165 · F-167 ~ F-170 · F-173 · F-174 · F-182 · F-183 · F-194 · F-216 · F-221 · F-227 · F-228 · F-239 · F-257(건전성 구멍 22), F-260 · F-261 | 24 | O-3 · O-4, S-5 |
+| B. 스택 이동 뒤 내부 포인터 | 스레드 스택을 연속 배열로 키우며 옮기고, `&T`는 그 안의 raw 주소 | F-01 · F-02 · F-10 · F-104 · F-136 · F-140 · F-156 ~ F-159 | 10 | 없음 |
+| C. 사용자가 닿는 컴파일러 assert | 파서가 sema보다 넓게 받고, sema · bc_gen의 불변식 위반을 `panic`으로 처리 | F-12 · F-81 · F-89 · F-91 · F-92 · F-94 · F-103 · F-115 · F-117 · F-131 · F-149 · F-166 · F-172 · F-205 · F-223 · F-226 · F-238 · F-247 · F-250 · F-267 · F-270 | 21 | S-4 |
+| D. 두 번째 해석기(cte) | 컴파일 타임 평가를 AST 해석기로 따로 구현 | F-20 · F-28 · F-112 · F-153 · F-197 · F-206 · F-207 · F-219 · F-242 · F-268 ~ F-272 | 14 | O-20 |
+| E. 실패 원자성 없는 세션 컴파일 | `persist_main` 세션이 컴파일러 상태를 이어 쓰고, 실패한 컴파일을 되감지 않음 | F-04 · F-05 · F-114 · F-118 · F-120 · F-177 · F-199 · F-202 · F-203, 0.5.10의 'Func already completed' | 9 + 1 | S-7 |
+| F. 라이브러리로 쓴 복사 · 소멸 의미 | `@copy` · `@destruct`를 core.cy 템플릿이 `type.info` 종류로 갈라 구현 | F-26 · F-74 · F-79 · F-102 · F-148 · F-155 · F-161 · F-175 · F-233 · F-249 | 10 | 없음 |
+| G. 고정 폭 인코딩 | IR · 바이트코드 · 토큰 필드를 u8 · i16 · u16 · 24비트로 압축 | F-08 · F-09 · F-24 · F-147 · F-190 | 5 | O-17 |
+| H. 좁은 값의 64비트 칸 | `i8` · `i32` · `byte` 등을 64비트 칸에 두고 나머지 비트를 정의하지 않음 | F-82 · F-84 · F-85 · F-86 · F-87 | 5 | O-21 |
+| I. fiber 취소 패드 | 취소를 호출 지점마다의 cancel pad로 unwind | F-106 · F-107 · F-108 · F-110 | 4 | 없음 |
+| J. 전역과 스레드 | 전역은 VM에 하나, 힙은 스레드마다, spawn은 인자만 검사 | F-188 · F-193 | 2 | O-1(F-273) · O-2 |
+| K. 임시 끌어올림과 평가 순서 | sema가 임시를 앞 문장으로 끌어올림 | F-98 · F-176 · F-184 · F-191 | 4 | 없음 |
+| L. 표면 문법의 우선순위 · 모호성 | Python에서 온 키워드 연산자와 C 계열 기호 연산자의 혼합, 괄호 없는 호출 · 타입 표기 | F-123 · F-154 · F-235 · F-244 · F-254 | 5 | 없음 |
+| M. C로 쓴 VM의 undefined behavior · 플랫폼 상수 | `vm.c`의 정수 연산을 C 의미에 맡김, 아키텍처별 상수 | F-11 · F-99 · F-143 · F-152 · F-160 · F-220 · F-222 · F-258 · F-263 | 9 | O-22, S-1 · S-2 |
+| N. 구문 자리에 둔 신뢰 경계 검사 | 권한은 위험한 구문의 열거(`deny_*`)로, FFI 결과 검사는 직접 호출 자리에만 | F-06 · F-130 | 2 | O-14 · O-15, S-6 |
+| O. 단일 통과 안의 투기적 재분석 | 타입을 모르는 본문 · 인자를 한 번 분석해 보고 버린 뒤 다시 분석 | F-213 | 1 | O-19 · O-23, S-9 |
 
-| 커밋 | 내용 | 결정 문서 |
+나머지(진단 문구, API · 문서 불일치, 기능 결손)는 계통이라 부를 만한 공통 원인이 없다. O-16(vector 리터럴)과 O-18(탭 문구)은 한 자리의
+실수이고 계통에 넣지 않았다.
+
+### 7.1 A. 단일 전진 통과 borrow checking
+
+메커니즘. borrow 상태는 sema가 지역마다 공유 · 배타 계수로 들고 다닌다(`src/sema_borrow.zig:513` `bindBorrowLocal`, `:603`
+`unbindBorrowLocal`). 지역에 담는 borrow는 `checkBindBorrow`(`:885`)가, 필드 · 원소에 넣는 borrow의 lifetime은 `checkFieldBorrowOutlives`(`:1135`)가,
+shared borrow(`&T`)를 거친 쓰기는 `placeThroughShared`(`:773`) · `readThroughShared`(`:746`)가 본다. lifetime의 끝은 이름의 마지막 사용이다. 결정 문서는
+"IR 위 역방향 활성 분석을 따로 만들지 않는다"고 적었다(`docs/decisions/project_last_use.md` 결정 A). sema가 앞에서부터 상태를 따라가고,
+뒤에서 다시 쓰면 오류로 잡는 방식이다.
+
+결함이 생기는 꼴. borrow를 만들어 내는 표면 구문이 늘 때마다 "이 식의 결과는 누구를 borrow하는가(주인)"를 전파하는 규칙을 그 구문에 따로
+써야 한다. 등록부의 구멍은 거의 모두 그 규칙이 빠진 구문이다: 옵션 감싸기 · `if` 식 · 필드 대입(F-165), 여러 갈래 식(F-170 · F-173 · F-174),
+`switch` 캡처(F-172), 클로저 캡처(F-162), 템플릿 함수 호출(F-182), `[N]&T`(F-183), span(F-221), choice payload(F-227), 제너레이터의 `yield`
+(F-228), 람다 반환(F-239), `?.`(F-257), 맵 자리(F-260 · F-261), 그리고 borrow를 받는 진입점이 하나 더 생긴 fiber(F-100 · F-105). 0.4.16의
+"남은 구멍 조사"는 뿌리를 R1 · R3 ~ R6의 다섯으로 정리했다(exclusive borrow(`&&T`)를 담은 컨테이너를 공유로 셈, 힙 버퍼 속 borrow, 지역당 주인 하나, 공유를
+거친 `&&`, `&T`로 쓰기). F-168이 R1 · R3 · R4 · R5를, F-169가 R6을
+닫았다. 둘 다 깨지는 변경이었다(R6은 저장소에서 179곳 이상을 고침).
+
+비교. Rust의 borrow checker는 MIR 위에서 돈다. 표면 문법은 HIR → MIR lowering에서 place · rvalue · 기본 블록 몇 종류로 줄어들고,
+NLL(RFC 2094, 2017)은 그 CFG 위의 liveness로 region을 계산한다. 새 문법이 생겨도 MIR로 내려가면 같은 검사가 적용되므로, 검사해야 할
+대상이 표면 구문의 수가 아니라 MIR 연산의 수로 묶인다(lowering이 틀리면 Rust에서도 구멍이 난다. 다만 그때 고칠 곳은 lowering 하나다).
+Cyber는 sema 단계의 이름 · 문장 텍스트로 lifetime을 끊는다. 비용은 낮다(추가 패스 없음, 컴파일 시간에 거의 영향 없음). 대신 각 구문이 검사의
+증명 의무를 하나씩 진다. 이 차이가 건전성 구멍 22건이 한 번에 닫히지 않고 구문마다 하나씩, 아홉 릴리스(0.4.4 ~ 0.5.7)에 걸쳐 나온 이유다.
+
+동적 보완. 정적 검사가 이름을 넘지 못하는 곳(전역, `^T` 별칭)은 0.5.8 ~ 0.5.9에서 실행 시간 배타성 표시로 막았다(`src/sema_alias.zig`,
+`project_alias_exclusivity.md`). Swift SE-0176의 동적 exclusivity enforcement와 같은 방향이다. 다만 기록의 lifetime을 문장 · 호출 경계로
+근사해서, 지역에 담은 borrow에는 너무 짧고(O-3, use-after-free와 호스트 abort) 조건식의 borrow에는 너무 길다(O-4, 오탐). 정적 검사가 lifetime을
+소스 텍스트로 근사하는 쪽의 오차는 안전 쪽으로만 난다(S-5, 주석 속 이름이 borrow를 늘림). 정적 lifetime과 동적 기록을 한 lifetime 모델로 잇는 것이
+남은 연구 과제다.
+
+### 7.2 B. 스택 이동 뒤 내부 포인터
+
+메커니즘. 스레드 스택은 `Value` 배열이고 넘치면 새 배열로 옮긴다(`src/thread.zig:1368` `growStackAuto`, `:1449` `growStackPrecise`).
+`&T`는 그 배열 안의 raw 주소다. 옮길 때 고칠 포인터를 찾으려고 bc_gen이 호출 지점마다 포인터 칸의 배치를 남긴다
+(`src/bc_gen.zig:4179` `push_site_ptr_layout`, `:3036` `mark_stack_ptr_regs`). 이 stack map에 빠진 칸이 하나라도 있으면 옮긴 뒤 옛 스택을
+읽는다.
+
+결함이 생기는 꼴. 포인터가 놓일 수 있는 새 표현이 생길 때마다 stack map을 넓혀야 했다: main 프레임과 간접 호출(F-10), `&&T` 지역 · struct
+안 포인터(F-104), pinned closure의 캡처(F-136), choice payload(F-140 · F-157), wasm32의 반쪽 레지스터(F-156 · F-159), 취소된 fiber의
+프레임(F-158), 제너레이터 프레임(F-01 · F-02). F-140과 F-159는 특히 교훈적이다. choice의 같은 칸이 case에 따라 포인터이기도 정수이기도
+해서, 태그를 보지 않고 고치면 정수 값을 바꿔 버린다. 그래서 칸마다 태그 조건을 함께 기록한다(0.4.11).
+
+비교. Go는 1.3에서 segmented stack을 버리고 contiguous stack으로 바꿨고, 스택을 복사할 때 컴파일러가 낸 정밀한 pointer bitmap으로 포인터를
+고친다. 같은 설계이고 같은 의무(모든 포인터 칸을 아는 것)를 진다. Go에는 태그 없는 union이 없어 F-140 꼴의 모호성이 생기지 않는다.
+대안은 고정 크기 스택 + guard page(Rust 네이티브 스레드), 프레임을 힙에 두는 stackless coroutine, borrow를 (base, offset)으로 표현하는 것이다.
+Cyber는 깊은 재귀와 많은 fiber를 같이 싸게 하려고 옮기는 스택을 골랐고, 그 대가가 이 계통이다. 0.4.13 이후 새 항목이 없으므로 지금
+표현 집합에 대해서는 수렴한 것으로 보인다.
+
+### 7.3 C. 사용자가 닿는 컴파일러 assert
+
+파서가 받은 모양을 sema가 다 다루지 않거나(F-89 · F-92: 매개변수 · 캡처 자리의 이름 아닌 식), 선언 해석 중의 반쯤 만든 상태를 읽거나(F-205 ·
+F-267 · F-270), 내부 불변식을 `std.debug.panic` · `unreachable`로 처리한(F-81 · F-94 · F-172 · F-226) 경로다. 임베딩 런타임에서는 컴파일러
+panic이 호스트 abort다. rustc는 같은 상황을 ICE(internal compiler error)로 보고하고 컴파일을 끝내지만 별도 프로세스라 호스트를 죽이지 않는다.
+Cyber는 같은 주소 공간이라 모든 AST 모양에 오류 경로가 있는 total한 sema가 필요하다. 0.4.4 ~ 0.4.5에서 이 계통을 몰아서 컴파일 오류로
+바꿨고, 언어 서버(키 입력마다 치다 만 소스를 받음, F-117)가 이 경로의 퍼저 역할을 했다.
+
+### 7.4 D. 두 번째 해석기
+
+컴파일 타임 평가(cte)는 함수 본문의 AST 문장을 직접 해석한다(`src/cte.zig:30` `evalFunc`, `:60` `evalFuncBody`). 런타임은 같은 함수를
+IR → 바이트코드 → VM으로 돈다. 두 구현이 같은 의미를 따로 구현하므로 어긋남이 조용한 오답이 된다: 복합 대입을 버림(F-20, 런타임 15, const
+5), float × 정수 상수의 비트 재해석(F-197), 0 나누기 · overflow가 Zig panic으로 호스트를 끝냄(F-206 · F-219), `#var` 타입 무시(F-242), 템플릿
+깊이 제한을 호출 깊이에 씀(F-268). 비교: Rust의 CTFE는 codegen과 같은 MIR을 Miri 계열 해석기로 돌려 의미를 공유한다. Clang의 constexpr
+평가기(`ExprConstant.cpp`)는 Cyber처럼 AST 해석기이고 런타임 의미와 따로 유지된다. Zig의 comptime은 Sema가 ZIR을 해석하며 같은 분석기가
+런타임 코드도 만든다. Cyber의 대안은 cte를 VM 위에서 바이트코드로 돌리는 것인데, 선언 해석 중(타입이 아직 다 정해지지 않은 때)에 코드
+생성을 해야 한다는 순환이 걸린다. 의미만이 아니라 자원 제한도 두 번 구현해야 한다는 것이 O-20이다. VM의 fuel · interrupt · 스택 한도는
+cte에 닿지 않는다.
+
+### 7.5 E. 실패 원자성 없는 세션 컴파일
+
+`persist_main` 세션은 앞 eval의 컴파일러 상태(심볼, 템플릿 인스턴스, 컴파일 타임 힙) 위에 다음 eval을 컴파일한다. 실패한 컴파일은 반쯤
+만든 상태를 남긴다. 고친 방식은 대부분 되감기가 아니라 "다음 컴파일이 이어서 완성" 또는 "처음부터 reset"이었다(`src/compiler.zig:206`
+`first_compile_failed`, `:219` `last_compile_failed`, F-119 · F-120의 "Complete what a failed compile left in caches"). 0.5.10의 고침(코드
+생성 도중 실패한 컴파일 뒤 'Func already completed')도 같은 계통이다. 비교: Roslyn은 불변 `Compilation` 스냅샷에서 새 컴파일을 만들고,
+rust-analyzer는 salsa의 revision 기반 질의 DB로 실패를 격리한다. `project_compile_alloc_failure.md` "남은 것"이 "컴파일을 세션의 사본 위에서
+하는 쪽"을 후보로 적었다.
+
+### 7.6 F. 라이브러리로 쓴 복사 · 소멸 의미
+
+값의 복사 · 소멸은 컴파일러가 만든 glue가 아니라 core.cy의 템플릿이 `type.info`의 종류로 갈라 구현한다. 종류 하나를 빠뜨리면 그 종류는
+비트 복사가 된다: `^Dyn` 복사가 retain을 빠뜨림(F-74), NoCopy 원소의 vector가 `no_copy`를 물려받지 않음(F-233), 지역 `^T`를 `^Dyn`으로
+감쌀 때 `semaOwn` 없음(F-249), 필드 기본값의 전역 공유(F-175), `p.* = r`(F-161). Rust의 drop glue와 `Clone` derive, C++의 special member
+function, Swift의 value witness table은 컴파일러가 모든 타입 종류에 대해 빠짐없이 만든다. 라이브러리 방식은 확장 가능하지만
+`#switch`의 완전성(exhaustiveness) 검사가 없어 빠진 갈래가 조용히 기본 동작으로 떨어진다.
+
+### 7.7 G · H. 표현 폭
+
+G는 IR · 바이트코드를 작게 하려고 고른 필드 폭(지역 id u8, 점프 i16, 문자열 길이 16비트, `Init.nargs` u8)이 넘칠 때의 무검사 캐스트다.
+닫힌 다섯은 모두 한계를 컴파일 오류로 보고하는 것으로 닫았다(`src/chunk.zig:654` `checkJump`, `src/sema_local.zig:280` 'Too many local
+variables.', `docs/decisions/project_compiler_limits.md`의 한계 표). Lua가 레지스터 · 지역 수 한계를 컴파일 오류로 내는 것과 같은 선택이다.
+같은 꼴이 토큰에 하나 남아 있다. 시작 위치 24비트(`src/tokenizer.zig:185`)는 formatter만 검사한다(O-17).
+H는 좁은 정수를 64비트 칸에 두고 상위 비트를 쓰레기로 두는 표현에서 나왔다. F-82 · F-84는 상위 비트를 보는 연산(`/` `%` `>>`, float 변환)이
+확장 없이 돈 조용한 오답이고, F-85 ~ F-87은 같은 표현에서 좁은 타입의 갈래(`**`, `~`, `Map` 키)를 아예 구현하지 않은 rejects-valid다. 고친
+방식은 "쓰는 자리에서 확장"이다(`src/bc_gen.zig:2641` `gen_width_binop`, `:1419` `gen_i2f`). LLVM의 정수 type legalization(promote)이 같은
+방식이고, RV64의 W 명령은 반대로 정의 자리에서 부호 확장해 정규형을 유지한다. 쓰는 자리 확장은 정의가 싸고 사용 자리를 모두 알아야 한다.
+같은 선택이 struct의 칸에도 있어서, 좁은 필드가 든 워드의 나머지 바이트는 초기화되지 않는다(O-21). 레지스터에서는 모든 사용 자리가
+컴파일러 안에 있지만, 메모리의 struct는 raw pointer · FFI라는 컴파일러 밖의 사용 자리를 갖는다.
+
+### 7.8 I · J · K. fiber, 스레드, 평가 순서
+
+I는 취소를 호출 지점마다의 cancel pad로 unwind하는 설계에서, 인라인이 패드를 잃거나(F-107) 패드 안의 `@deinit`이 다시 멈추는(F-106 · F-108)
+경로다. 패드 안에서 스택이 옮겨지는 F-158은 B에 넣었다. C++ 예외의 landing pad와 같은 구조이고, Kotlin coroutine처럼 취소를 예외로 표현하지
+않아 생긴 특수 경로들이다. J는 5절 O-1 · O-2다. F-188(spawn 결과를 부모 힙에 잠금 없이 복사)과 F-193(sync state 누적)은 값의 이동 경계에서
+닫았지만, 전역이라는 두 번째 공유 경로는 열려 있다. K는 sema가 임시를 앞 문장으로 끌어올리며 왼쪽 → 오른쪽 순서를 바꾼 것이다
+(`project_eval_order.md`가 왼쪽 → 오른쪽으로 정함). C는 피연산자 · 인자의 평가 순서를 정하지 않고, C++은 C++17이 일부 연산자의 순서를
+정한 뒤에도 함수 인자 사이의 순서는 정하지 않았다. Java · C#은 정했다. Cyber는 정했으므로 끌어올림이 순서를 보존해야 한다는 의무가 생겼다.
+
+### 7.9 M · N · O. 열린 항목이 드러낸 계통
+
+M은 `vm.c`가 정수 연산의 의미를 C에 맡긴 자리다. C의 undefined behavior(0으로 나누기, `INT64_MIN / -1`, 폭 이상의 시프트, 범위 밖 float →
+int)는 대상 명령의 동작이 우연히 같으면 드러나지 않다가 다른 아키텍처나 최적화에서 갈린다. 0.5.0이 나눗셈과 float 변환을 정의된 panic으로
+바꿨고(F-220 · F-222), 시프트 횟수가 남았다(O-22, `src/vm.c:1741`). Java · Go · WebAssembly처럼 언어 명세가 모든 정수 연산의 결과를 정하고
+구현이 그것을 명시적으로 계산하는 쪽이 이 계통을 닫는 길이다.
+
+N은 이번 재작성에서 이름이 붙은 계통이다. 신뢰 경계의 검사를 "경계를 넘는 모든 값"이 아니라 "경계를 넘는 것으로 알려진 구문"에 두었다.
+권한은 `deny_raw_ptrs` · `deny_spawn` · `deny_ffi`가 각각 타입 · 키워드 · extern 호출이라는 구문을 막는 열거이고(F-06을 닫은 방식), 열거에
+없는 효과인 컴파일 타임 파일 읽기는 통과한다(O-14, `src/builtins/meta.zig:577`). FFI 결과의 error set 검사는 직접 호출 자리에만 붙어, 함수가
+값이 되어 넘어가는 경로를 놓친다(O-15, `src/bc_gen.zig:1757`). 면제 판정도 uri 이름과 `is_builtin` 둘로 갈려 있다(S-6). A와 같은 병이다.
+검사의 단위가 구문이면 구문이 늘 때마다 빈칸이 생긴다. 대안의 계보는 capability다. 권한을 금지 목록이 아니라 전달되는 값으로 표현하면
+(object-capability 모델. 08장 8절 1번이 `project_error_sets.md`의 R 채널과 이은 것) 받지 않은 권한은 구문과 무관하게 쓸 수 없다.
+
+O는 03장 4.2가 "통과는 하나지만 국소적으로 투기한다"고 부른 패턴의 비용이다. 결과 타입을 추론하는 lambda는 본문을 검사해 보고 버린 뒤
+다시 검사하고, overload는 후보마다 인자를 다시 분석하며, 모호성 검사는 probe로 후보를 맞춰 본다. 재분석이 중첩되면 곱으로 늘고(O-19),
+재분석에 부작용이 있으면 건너뛰어야 해서 검사에 빈칸이 생기며(O-23, 닫힌 F-213은 반대로 템플릿 후보의 probe가 낸 거짓 모호 오류였다),
+버린 분석의 흔적이 남는다(S-9). 대안은 분석을 부작용 없는 질의로 만들어 메모하는 것(rustc의 query 시스템이 가는 방향)인데, AST → IR을
+한 통과로 만들며 문장을 끌어올리는 Cyber sema의 구조와 부딪친다.
+
+### 7.10 설계자에게 주는 패턴
+
+- 검사의 단위가 표면 문법이면 문법이 늘 때마다 구멍이 는다(A, C, L, N). 검사 단위를 작은 중간 표현이나 경계를 넘는 값 자체로 내리면
+  구멍이 문법 수에서 IR 연산 수로 줄어든다.
+- 표현을 아끼는 선택(옮기는 스택, 좁은 칸, 압축 필드, 라이브러리 복사 의미)은 모두 "모든 사용 자리를 안다"는 증명 의무를 남긴다(B, F, G,
+  H). 의무를 기계적으로 만드는 장치(stack map 생성기, 완전성 검사, 한계 검사)가 생긴 뒤에야 계통이 수렴했다.
+- 같은 의미를 두 번 구현하면 어긋난다(D). 의미만이 아니라 자원 제한도 두 번 구현해야 한다(O-20). 세션처럼 상태를 이어 쓰면 실패의
+  원자성이 따로 필요하다(E).
+- 의미를 구현 언어에 맡긴 자리는 그 언어의 undefined behavior를 물려받는다(M). 지금 값이 맞아 보여도 정의가 없으면 결함이다.
+
+## 8. 발견 경로와 방법론의 변화
+
+등록부 행의 "발견 경위" 칸을 키워드로 나눈 근사치다.
+
+| 시기 | 주된 경로 | 성격 |
 | --- | --- | --- |
-| `38272a0c` | VM `JUMP_T`가 거짓일 때 점프하도록 뒤집혀 있었다(쓰는 곳이 없어 드러나지 않음). offset도 `JUMP_F`와 같은 부호 없는 16비트로 | `project_bc_register_fields.md` |
-| `d99a8aa9` | `semaDeref`가 `addressable`을 포인터 식에서 물려받아 `*(as[Ptr[T]] p)[i]`가 원소를 임시에 복사한 뒤 해제했다(`Map[str]` 키 이중 해제) | `project_array_index_calls.md` |
-| `c67c3e65` | `sp := [&]int{1,2,3}`이 bc_gen에서 "expected mapping to IR local" panic | `project_span_literal_local.md` |
-| `7e7268b0` | REPL `persist_main`의 맨 위 빌림 타입 지역이 이월 뒤 스택 재할당으로 해제된 메모리를 읽음 → 컴파일 오류로 거부 | `project_span_literal_local.md` |
-| `5d78b14f` | `beginCall`에서 제너레이터의 `?T` 슬롯이 프레임보다 넓으면 `reg_end - ret_reg_size`가 언더플로(safe 빌드 컴파일 시 panic) | `project_coroutines.md` |
-| `eb8134b3` | `for`가 `^T` iterable을 retain하지 않아 이중 해제. 제너레이터 `for` 순회 추가 | `project_repl_result.md` |
-| `46faf101` | `destructValueAt`에 choice가 빠져 choice 결과가 샘 | `project_repl_result.md` |
-| `0ea223d9` | `meta.stack_trace()`가 프레임 이름과 포맷 문자열을 새던 것(F-31과 함께) | `project_coroutines.md` |
-| `a1b2a75f` | AVX2 ascii set 검색이 하위 니블이 같은 코드에서 틀린 결과(x86_64_v3) | `project_string_index_simd.md` |
-| `1a1bdf60` | Linux rpath의 빈 항목(cwd)에서 라이브러리가 로드될 수 있었다 | `project_fork_release_ci.md` |
-| `ab626361` | 정적 musl 빌드가 self dlopen 불가 → libc dlopen 경로 선택, FFI 기본 끔 | `project_zig_017_upgrade.md` |
-| `e4c0347c` | `str(bytes)`가 UTF-8을 검증하지 않음 → `str.from_utf8` · `str.is_utf8` 추가, 낡은 `str.decode` 선언 제거 | `project_str_from_utf8.md` |
-| `2fe9fb54` · `1d3b8e72` | `never` 식문 뒤 지역 해제 생략, 재귀 함수를 자기 본문에 인라인하지 않음 | `project_bc_inline.md` |
-| `af00c105` | REPL이 `#[` 속성 줄을 다음 선언과 묶지 않아 속성만 따로 컴파일됨 | `project_repl_result.md` |
-| `15a85a9e` | 덤프 `is_zero` 피연산자 위치, `and_` 등 빈 덤프(F-62 일부) | `project_bc_register_fields.md` |
+| 0.4.3 ~ 0.4.5 | 이 학습 가이드(00 ~ 08장)의 소스 읽기와 재현, 할당 실패 퍼즈 | 약 60건. 호스트 abort와 조용한 오답이 대부분. 0.4.4는 이 표를 직접 입력으로 썼다 |
+| 0.4.8 ~ 0.4.13 | 새 기능(fiber · `Scope`, 언어 서버, `json` · `time`) 구현 중 발견과 그 리뷰 | 구현 결함 위주 |
+| 0.4.11 | tars-agent M0 스파이크(모델이 쓴 스크립트 실패 분석) | 약 15건. 진단 문구와 Python 습관(F-123 `not`, F-126 없는 메서드) |
+| 0.4.16 | borrow 모델 "남은 구멍 조사"(탐침 132개) | 건전성 구멍. R1 · R3 ~ R6 |
+| 0.4.18, 0.4.22, 0.5.2, 0.5.6 ~ 0.5.8 | `/code-review high` · `xhigh` 리뷰 라운드 | 약 60건. 0.4.18에서만 17건 |
+| 0.5.3, 0.5.9 | 예제 작업 중의 에이전트 보고, 매뉴얼 예제 검증 | 표준 라이브러리 · 메타프로그래밍 |
+| 0.5.9 이후 | Fable 서브에이전트 리뷰(구현 하나마다) | F-273 |
+| 0.5.10(이번 재작성) | 학습 가이드 00 ~ 11장을 0.5.10 기준으로 다시 쓰며 한 소스 읽기와 재현 | O-14 ~ O-23, S-1 ~ S-12. 0.4.3 ~ 0.4.5와 같은 경로가 다시 열 건 남짓을 냈다 |
 
-`HashMap.set` 덮어쓰기 때 `len` · `nvac` 증감 버그(`project_map_str_hash.md`)는 2026-11-02 수정으로 이 범위 앞이다.
+0.4.18(`docs/releases/0.4.18.md` 5행: 두 번의 `/code-review high`), 0.5.2(같은 문서 5행: `0.4..0.5.1` 전체 리뷰에서 15건), 0.5.6(0.5.2
+리뷰에서 미룬 여덟 가지 F-239 ~ F-246), 0.5.7(149행: `/code-review xhigh`)이 보여 주듯, 0.4.18 이후에는 코드 리뷰가 발견의 주된 원천이 됐다.
+리뷰는 특정 차분(diff) 범위를 읽으므로 "직전 기능이 만든 구멍"을 찾는 데 강하고, 탐침(0.4.16)은 "규칙의 빈칸"을 찾는 데 강했다. 건전성
+구멍 23건 중 다수가 탐침과 리뷰에서 나왔고, 학습 가이드 단계의 발견은 crash와 wrong-code가 대부분이었다.
+
+## 9. 닫힌 항목
+
+분류별로 나눴다. "축"은 3절의 설계 / 구현이다. 행의 한 줄은 증상이고, 고친 방식과 테스트는 커밋과 `docs/releases/<릴리스>.md`에 있다.
+옛 판(0.4.2 기준 장문 표)의 상세 서술은 git 기록(`git show 4c1687af:docs/study/10-findings-register.md`)에 남아 있다.
+
+### 건전성 구멍 (23)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-06 | `as[Ptr[int]] 8` 역참조로 스크립트가 프로세스를 죽임(호스트 옵션 `deny_raw_ptrs`로 닫음) | 설계 | 0.4.4 · `534a0a9d` |
+| F-14 | borrow 매개변수를 받는 제너레이터의 use-after-return, `?&T`가 borrow로 취급되지 않음 | 설계 | 0.4.4 · `a7418c29` |
+| F-25 | borrow 계수가 죽은 코드(과잉 거부와 과소 거부 동시) | 설계 | 0.4.4 · `77d3e881` |
+| F-100 | 타입 경로 fiber 진입점이 borrow 매개변수 검사를 건너뜀 | 설계 | 0.4.9 · `83236a55` |
+| F-105 | `Scope.start`가 borrow 인자를 검사 없이 받음 | 설계 | 0.4.9 · `ade55268` |
+| F-162 | `&T` 캡처 클로저 · borrow 필드 struct가 블록 밖으로 탈출 | 설계 | 0.4.16 · `17bf7879` |
+| F-164 | exclusive borrow 지역을 거친 borrow의 dangling | 설계 | 0.4.16 · `d196b605` |
+| F-165 | borrow 담은 값이 option · if 식 · 필드 대입으로 lifetime 탈출 | 설계 | 0.4.16 · `d196b605` |
+| F-167 | 이미 만든 `&&T`의 사용 자리 · 대입에 borrow checking 없음 | 설계 | 0.4.16 · `5f5a130a` |
+| F-168 | exclusive borrow 담은 값 · 버퍼 속 borrow · 다주인 컨테이너(R1 · R3 · R4 · R5) | 설계 | 0.4.16 · `c864481d` |
+| F-169 | `&T`를 거친 관리형 값 변경(R6) | 설계 | 0.4.16 · `12056a81` |
+| F-170 | 여러 갈래 borrow 식이 주인을 잃음 | 설계 | 0.4.18 · `4afd6761` |
+| F-173 | `scope` 함수가 갈래로 지역 borrow 반환 | 설계 | 0.4.18 · `4da2b11b` |
+| F-174 | 갈래 borrow를 필드에 넣으면 첫 주인만 대여 | 설계 | 0.4.18 · `f4cca264` |
+| F-182 | 템플릿 함수 호출의 인자 간 배타 충돌 미검사 | 설계 | 0.4.18 · `378d9213` |
+| F-183 | `[N]&T`가 borrow 컨테이너가 아님 | 설계 | 0.4.18 · `26f2c7d8` |
+| F-194 | borrow 컨테이너 구멍 일곱 | 설계 | 0.4.18 · `5061296c` |
+| F-216 | 늦게 자리를 받은 컨테이너의 borrow가 마지막 사용 뒤 끝남 | 설계 | 0.4.23 · `394458a6` |
+| F-221 | span `[&]T`를 거친 관리형 원소 쓰기 | 설계 | 0.5.0 · `516c4091` |
+| F-227 | borrow payload choice가 `scope` 없이 반환 | 설계 | 0.5.3 · `c183d0d1` |
+| F-228 | 제너레이터 변수 borrow가 `yield`를 건넘 | 설계 | 0.5.3 · `c183d0d1` |
+| F-239 | 람다 · 함수 타입의 borrow 반환 미검사 | 설계 | 0.5.6 · `4dd9d718` |
+| F-257 | `r := n?.name_ref()` 뒤 `n = none`이 통과 | 설계 | 0.5.7 · `f96d3c2d` |
+
+### use-after-free · dangling 등 메모리 손상 (12)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-02 | `yield`를 넘는 관리 타입 지역이 segfault | 구현 | 0.4.3 · `a2236c78` |
+| F-10 | 스택 재할당 때 main 프레임 · 간접 호출 지점의 포인터 미패치 | 구현 | 0.4.4 · `c94f1569` |
+| F-74 | `^Dyn[Trait]` 복사가 impl을 retain하지 않음 | 구현 | 0.4.4 · `e2a7515d` |
+| F-93 | 컨테이너 범위 검사 누락으로 segfault · 조용한 메모리 손상(out-of-bounds, spatial) | 구현 | 0.4.5 · `0242bc25` |
+| F-104 | 스택 이동 때 `&&T` 지역 · struct 안 포인터 미패치 | 구현 | 0.4.9 · `5f050c55`, 0.4.11(payload 칸) |
+| F-128 | `^[]T` 복합 대입이 타입 검사 없이 메모리 손상(type confusion) | 구현 | 0.4.11 · `f62dbfe2` |
+| F-136 | pinned closure 캡처가 스택 이동 뒤 옛 스택을 읽음 | 구현 | 0.4.11 · `a80b07ee` |
+| F-156 | wasm32 스택 이동 때 4바이트 포인터 둘 든 칸 손상 | 구현 | 0.4.13 · `54b19355` |
+| F-157 | choice 뒤 case의 벡터 payload 첫 원소만 패치 | 구현 | 0.4.13 · `6358b87b` |
+| F-158 | 취소 패드의 `@deinit`이 스택을 옮긴 뒤 옛 스택 borrow | 구현 | 0.4.13 · `b506aa6f` |
+| F-260 | 자리 주소를 인자보다 먼저 계산(맵 재해시) | 구현 | 0.5.8 · `375de22e` |
+| F-261 | 전역 맵 borrow를 지역에 담기 | 구현 | 0.5.8 · `375de22e` |
+
+### double free (9)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-26 | `Array.append`가 복사해 `@deinit` 3회, NoCopy 원소 불가 | 구현 | 0.4.4 · `3979bb13`, 0.4.5 · `e46d0e39` |
+| F-79 | 부분 move 뒤 멤버 재대입이 이중 파괴 · 누수 | 설계 | 0.4.4 · `96007fe5` |
+| F-106 | `@deinit` 안에서 멈춘 fiber 취소가 `@deinit`을 한 번 더 부름 | 구현 | 0.4.9 · `46a0a4d1`, 0.4.11 · `a8bfc87f` |
+| F-161 | `p.* = r`이 관리 값을 복사하지 않고 넣음 | 구현 | 0.4.15 · `e323ebaf` |
+| F-175 | 필드 기본값이 global을 복사 없이 공유 | 구현 | 0.4.18 · `668ff8ea` |
+| F-187 | `cyber-lsp` 쓰기 실패 시 응답 이중 해제, wasm32 overflow | 구현 | 0.4.18 · `3825c1e1` |
+| F-233 | NoCopy 원소 vector가 비트 복사 | 설계 | 0.5.3 · `7a14a771` |
+| F-249 | 지역 `^T`를 `^Dyn`으로 넣으면 이중 해제 | 구현 | 0.5.7 · `871b82dc` |
+| F-251 | 중복 error set 선언 뒤 정리 segfault | 구현 | 0.5.7 · `62b1532a` |
+
+### 조용한 오답 (37)
+
+좁은 뜻의 wrong-code(컴파일러 · VM이 의미와 다른 코드를 냄)는 19건이다. 표준 라이브러리의 틀린 결과가 11건(F-71 · F-142 · F-150 · F-151 ·
+F-160 · F-186 · F-198 · F-215 · F-218 · F-246 · F-266)이고, 정의된 의미 자체가 함정이어서 의미를 바꿔 닫은 것이 설계 축의 7건이다. 행의
+한 줄 증상으로 나눈 것이라 경계는 근사다.
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-01 | 제너레이터 지역이 `yield`를 넘어 보존되지 않음(10, 11, 11) | 구현 | 0.4.3 · `a2236c78` |
+| F-20 | cte가 복합 대입을 버림(런타임 15, const 5) | 구현 | 0.4.4 · `02f39e67` |
+| F-21 | 오버로드가 선언 순서로 첫 후보를 고름(잔여는 O-23) | 설계 | 0.4.4 · `cf4aa84a` |
+| F-23 | 템플릿 캐시가 비-Type 인자에서 조기 return(`Buf[1,47]`이 `Buf[1,45]`) | 구현 | 0.4.4 · `1ec8d581` |
+| F-24 | 65536바이트 이상 문자열 리터럴 길이 잘림 | 구현 | 0.4.4 · `10f8290b` |
+| F-71 | `int.parse('-5')` 오류, 빈 문자열이 0 | 구현 | 0.4.4 · `dfaab96a` |
+| F-73 | `&&self` 메서드의 `Array` 필드 변경이 틀린 결과 · segfault | 구현 | 0.4.4 · `b8e9f759` |
+| F-76 | 64비트 초과 정수 리터럴이 조용히 wrap | 설계 | 0.4.4 · `aeded5b1` |
+| F-82 | 좁은 정수 `/` `%` `>>`가 상위 비트를 읽음 | 구현 | 0.4.5 · `7af466ad` |
+| F-84 | 좁은 정수 → float 변환이 넘친 상위 비트를 읽음 | 구현 | 0.4.5 · `ea8e2044` |
+| F-95 | 16진 리터럴을 float 목표가 10진으로 읽음, 위치 없는 오류(잔여는 O-9) | 구현 | 0.4.8 · `8d12090d` |
+| F-101 | r64 ↔ float 변환이 부호 있는 경로를 거침 | 구현 | 0.4.9 · `ec426a11` |
+| F-113 | URL import의 해석된 uri가 쓰레기 | 구현 | 0.4.10 · `be7f11c1` |
+| F-121 | 범위식이 포함 끝 · 방향을 잃음 | 구현 | 0.4.11 · `64ac86bc` |
+| F-123 | `not`이 뒤 식 전체를 받음(`not a and b`) | 설계 | 0.4.11 · `b6c7f713` |
+| F-132 | `'\0'`이 0x22 | 구현 | 0.4.11 · `bf5967db` |
+| F-135 | `{1, 'a'}`가 `{1, 97}` | 설계 | 0.4.11 · `5de6c83a` |
+| F-140 | choice payload 칸을 태그 없이 포인터로 패치(정수 값 변조) | 구현 | 0.4.11 · `04e9a60f` |
+| F-142 | `int.parse`가 넘침을 검사하지 않음 | 구현 | 0.4.12 · `59da874e` |
+| F-147 | 원소 256개 이상 리터럴의 뒤 원소가 틀림(u8 `nargs`) | 구현 | 0.4.12 · `7a0c9015` |
+| F-150 | `json`이 2^63 이상 `r64`를 음수로 | 구현 | 0.4.12 · `715ec6e7` |
+| F-151 | 대문자 지수 JSON 오류 종류 | 구현 | 0.4.12 · `715ec6e7` |
+| F-154 | 괄호 묶음이 뒤 연산자를 모두 가져감(`a - (b) / 2 + 1`) | 구현 | 0.4.12 · `ea14352a` |
+| F-159 | wasm32 choice 칸 반쪽 패치가 다른 case 값을 변조 | 구현 | 0.4.13 · `5f73444a` |
+| F-160 | AVX2 바이트 검색이 128바이트 블록 넷째 조각을 놓침 | 구현 | 0.4.14 · `4d47ac76` |
+| F-171 | 필드 기본값을 리터럴 청크에서 해석 | 구현 | 0.4.18 · `23df09eb` |
+| F-186 | 음수 Duration 곱 panic, `json.to(f32)` inf | 구현 | 0.4.18 · `b98cbf23` |
+| F-197 | cte float × 정수 상수가 비트 재해석 | 구현 | 0.4.20 · `07294398` |
+| F-198 | `os.set_env`가 자식 프로세스에 전달되지 않음 | 구현 | 0.4.20 · `b04c282a` |
+| F-215 | 공개 `closed` 조작으로 다른 핸들을 닫음 | 구현 | 0.4.22 · `9165b1aa` |
+| F-218 | `Scanner.next_line()`이 끝나지 않음 · 줄 자름 | 구현 | 0.4.23 · `30800fda` |
+| F-222 | `int(NaN)` · 범위 밖 float이 플랫폼마다 다름 | 설계 | 0.5.0 · `5e60661f` |
+| F-235 | 시프트 우선순위(`1 << n - 1`) | 설계 | 0.5.3 · `7a14a771` |
+| F-242 | `#var x i32` 타입 표기 무시, 다중 선언 미지원 | 구현 | 0.5.6 · `2a863006` |
+| F-246 | `parse_duration` 긴 소수 1 ns 오차 | 구현 | 0.5.6 · `20978241` |
+| F-259 | `m[k].append(x)`가 임시 복사에 적용 | 설계 | 0.5.8 · `fff4f48f` |
+| F-266 | NUL 바늘 SIMD 검색이 끝 너머를 맞힘 | 구현 | 0.5.9 · `145d5672` |
+
+### 호스트 abort (51)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-03 | 제너레이터 안 panic의 unwind가 반환 슬롯 1개를 가정해 abort | 구현 | 0.4.3 · `c8d85d6f` |
+| F-04 | 첫 eval 컴파일 실패 뒤 다음 eval이 SIGSEGV | 구현 | 0.4.4 · `f5f2d241` |
+| F-07 | spawn 스레드의 `await`가 `@panic("TODO")` | 구현 | 0.4.4 · `56af553f` |
+| F-08 | u8 폭 한계(지역 257개 등)가 컴파일러 panic | 구현 | 0.4.4 · `04096230` |
+| F-09 | i16 점프 오프셋 초과가 런타임 크래시 | 구현 | 0.4.4 · `8560b025` |
+| F-11 | 호스트 함수 값 호출의 `addr \| (1<<63)` UB로 segfault | 구현 | 0.4.4 · `dfaab96a` |
+| F-12 | 제너레이터 밖 `yield`가 컴파일러 segfault | 구현 | 0.4.3 · `3aa5b400` |
+| F-28 | `bool` · `EvalStr` · enum `const` 템플릿 매개변수 panic, 결과 타입 개명 | 구현 | 0.4.3 · `ab8163bc`, 0.4.4 · `bb5d1a05` |
+| F-80 | 부분 move된 값의 하위 필드 읽기가 index out of bounds | 구현 | 0.4.4 · `96007fe5` |
+| F-81 | 중복 case · 필드 이름이 `Unsupported` panic | 구현 | 0.4.5 · `c02451d3` |
+| F-88 | 전역 초기화식이 초기화 안 된 전역을 읽어 프로세스 종료 | 설계 | 0.4.5 · `426a42a7` |
+| F-89 | 잘못 쓴 선언 넷이 컴파일러 종료 | 구현 | 0.4.5 · `8da899db` |
+| F-90 | `Array`에 `Slice`를 붙이면 stack overflow | 구현 | 0.4.5 · `ff5832f6` |
+| F-91 | `#[cond]`로 빠진 선언이 컴파일러 종료 | 구현 | 0.4.5 · `ff5832f6` |
+| F-92 | `for` 인덱스 캡처의 이름 아닌 식이 segfault | 구현 | 0.4.5 · `0242bc25` |
+| F-94 | 타입 · 함수 심볼 오용 여덟 갈래가 컴파일러 종료 | 구현 | 0.4.5 · `2e941e63` |
+| F-103 | `type.info`가 먼저 평가되면 abort, 최상위 `#switch` | 구현 | 0.4.9 · `0afc3e31` |
+| F-108 | 취소 패드의 `Scope.@deinit` 합류가 다시 멈춰 panic | 구현 | 0.4.9 · `06b0cd7b` |
+| F-110 | `scope` 블록 조기 탈출 뒤 fiber 오류가 'Unwrapped error' panic | 구현 | 0.4.9 · `06b0cd7b` |
+| F-112 | 컴파일 타임 호출의 문자열 인자가 abort | 구현 | 0.4.10 · `414cdf74` |
+| F-115 | 함수 없는 trait의 `Node.end()`가 overflow | 구현 | 0.4.10 · `84058918` |
+| F-117 | 치다 만 소스가 컴파일러 종료(언어 서버 경로) | 구현 | 0.4.10 · `6f52fe32` |
+| F-118 | 해석 실패한 템플릿 메서드가 인스턴스에 남아 세션 abort | 구현 | 0.4.10 · `6f52fe32` |
+| F-120 | 세션의 실패한 컴파일이 남긴 캐시로 다음 컴파일 종료 | 구현 | 0.4.11 · `dcedfc48` |
+| F-131 | 잘못된 이스케이프가 맨 Zig 오류로 탈출 | 구현 | 0.4.11 · `bf5967db` |
+| F-138 | `#[bind]` 메서드 trait 구현이 vtable 채울 때 panic | 구현 | 0.4.11 · `6a155275` |
+| F-149 | 줄바꿈 없는 파일 끝 타입 선언 안내가 index out of bounds | 구현 | 0.4.12 · `715ec6e7` |
+| F-166 | 다른 모듈 템플릿 본문의 전역 제자리 메서드가 index out of bounds | 구현 | 0.4.16 · `d196b605` |
+| F-172 | `switch` case 캡처를 내주는 식이 index out of bounds | 구현 | 0.4.18 · `581cdfe8` |
+| F-177 | 세션에서 본문 실패 함수를 값으로 쓰면 panic | 구현 | 0.4.18 · `2a13b2b1` |
+| F-179 | `str.index_rune` surrogate panic, 2 · 3바이트 rune 누락 | 구현 | 0.4.18 · `3973f6ed` |
+| F-180 | toon `indent` 0 나누기 | 구현 | 0.4.18 · `cde51cef` |
+| F-185 | `str.init_rune` 등 범위 밖 입력이 호스트 종료 | 구현 | 0.4.18 · `9f876bb2` |
+| F-190 | 지원 안 하는 비트 크기 · `meta.eval` 등이 호스트 종료 | 구현 | 0.4.18 · `85588116` |
+| F-199 | 세션에서 앞 타입에 뒤 입력이 메서드 선언하면 abort | 구현 | 0.4.20 · `618e58f5` |
+| F-203 | 세션의 extern 함수가 호스트 종료 | 구현 | 0.4.20 · `01ae9f1d` |
+| F-204 | 가변 인자 extern 호출이 C glue 컴파일 실패로 abort | 구현 | 0.4.20 · `99d9849b` |
+| F-205 | 이름으로 부르는 템플릿의 `type.info` panic | 구현 | 0.4.20 · `cba72701` |
+| F-206 | cte 정수 0 나누기 · overflow가 호스트 종료 | 구현 | 0.4.20 · `fae39ecb` |
+| F-207 | `symbol` const의 cte 읽기 panic | 구현 | 0.4.20 · `fae39ecb` |
+| F-219 | cte `-(int.min)` panic | 구현 | 0.5.0 · `b38209a3` |
+| F-220 | 런타임 `int.min / -1`이 C UB(x86 SIGFPE) | 설계 | 0.5.0 · `b38209a3` |
+| F-223 | `fn float() -> float`가 incorrect alignment panic | 구현 | 0.5.1 · `4d6f26b3` |
+| F-226 | borrow를 거친 멤버 `move`가 index out of bounds | 구현 | 0.5.3 · `c183d0d1` |
+| F-238 | tuple 필드 `use` 임베딩 panic | 구현 | 0.5.4 · `34007acc` |
+| F-247 | 백틱 연산자 메서드 호출 panic | 구현 | 0.5.7 · `95bc3b0d` |
+| F-250 | `?.` 결과가 임시 옵션을 borrow하면 panic | 구현 | 0.5.7 · `62b1532a` |
+| F-262 | `'A\xffΣ'.lower()`가 Zig assert | 구현 | 0.5.8 · `375de22e` |
+| F-264 | 빈 span의 null 포인터 캐스트 | 구현 | 0.5.9 · `0d67ab54` |
+| F-267 | 맨 위 `#` 문의 `type.info` segfault | 구현 | 0.5.9 · `c277641e` |
+| F-270 | 해석 중 `TypeConst.type`(undefined) 읽기 | 구현 | 0.5.9 · `af54b747` |
+
+### 잘못된 프로그램 수용(accepts-invalid) (5)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-22 | trait 구현 검사가 매개변수 타입 · 개수를 보지 않음 | 구현 | 0.4.4 · `40bfa711` |
+| F-30 | `-` 가시성이 fn · 필드 · 변수에 강제되지 않음 | 설계 | 0.4.4 · `2646638d` |
+| F-196 | 왼쪽 float 산술이 오른쪽 타입을 검사하지 않음 | 구현 | 0.4.20 · `07294398` |
+| F-201 | `symbol` · `error`가 float 자리에서 수로 변환 | 구현 | 0.4.20 · `657d60fa` |
+| F-237 | 다른 모듈 tuple의 private 필드 위치 초기화 | 구현 | 0.5.4 · `07cb6a11` |
+
+### 맞는 프로그램 거부(rejects-valid) (38)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-27 | 관리 구조체 부분 move이 컴파일되지 않음 | 구현 | 0.4.4 · `19873949` |
+| F-72 | `Map.keys()`가 옛 문법으로 컴파일 실패 | 구현 | 0.4.4 · `dfaab96a` |
+| F-83 | `Int.asr()`가 bc_gen TODO | 구현 | 0.4.5 · `c1485c82` |
+| F-85 | 좁은 정수 `**` 컴파일 실패 | 구현 | 0.4.5 · `ea8e2044` |
+| F-86 | float 목표의 `~` 컴파일 실패 | 구현 | 0.4.5 · `ea8e2044` |
+| F-87 | `Map`이 `int` 외 정수 · bool 키를 받지 않음 | 구현 | 0.4.5 · `b63f36ee` |
+| F-116 | private 필드가 있는 값의 `print`가 컴파일 오류 | 설계 | 0.4.10 · `6bb7ff8a` |
+| F-119 | 관리 타입 `!T` 결과를 복사하지 못함 | 구현 | 0.4.11 · `dcedfc48` |
+| F-127 | 캡처 클로저를 `sort`에 넘길 수 없음(잔여는 O-8) | 설계 | 0.4.11 · `b6d7ca70` |
+| F-130 | 참조에 산술 연산자, `deny_raw_ptrs` 가드 | 구현 | 0.4.11 · `63e35e88` |
+| F-144 | `?T` · `!T` 반환의 단항 `-` | 구현 | 0.4.12 · `59da874e` |
+| F-145 | `!else` 블록의 NoCopy 결과 복사 | 구현 | 0.4.12 · `59da874e` |
+| F-146 | `meta.access`의 `%T type` 인자 | 구현 | 0.4.12 · `59da874e` |
+| F-148 | private choice 복사 · 해제 오류 | 구현 | 0.4.12 · `7a0c9015` |
+| F-155 | bool · enum 필드 구조체 `==`가 'Unsupported' | 구현 | 0.4.12 · `dce3a707` |
+| F-192 | `&T` 수신자 단항 연산자 | 구현 | 0.4.18 · `a8c26afa` |
+| F-200 | REPL에서 `use os` 실패 | 구현 | 0.4.20 · `01ae9f1d` |
+| F-202 | `cl_vm_validate`가 eval이 받는 소스를 거절 | 구현 | 0.4.20 · `618e58f5` |
+| F-211 | 모듈 수준 연산자 오른쪽 리터럴 | 구현 | 0.4.21 · `3ad0cd31` |
+| F-212 | 오른쪽 타입 모듈의 연산자 함수를 찾지 않음 | 구현 | 0.4.21 · `3ad0cd31` |
+| F-213 | 런타임 템플릿 오버로드 거짓 모호 오류 | 구현 | 0.4.22 · `9165b1aa` |
+| F-224 | `&&[]%T` infer 매개변수가 제네릭으로 인식 안 됨 | 구현 | 0.5.1 · `4d6f26b3` |
+| F-229 | 모듈 연산자의 왼쪽 음수 리터럴 | 구현 | 0.5.3 · `f3b26613` |
+| F-232 | NoCopy 원소 `sort` · `reverse` · `join` | 구현 | 0.5.3 · `73a63ef9` |
+| F-236 | NoCopy 타입 `<` 비교 | 구현 | 0.5.3 · `7a14a771` |
+| F-240 | 전역 struct exclusive borrow 거부 | 설계 | 0.5.6 · `da7c37b0` |
+| F-241 | 캡처 · 전역 `^T`의 `.*` 메서드 'Expected parent local' | 구현 | 0.5.6 · `583a19be` |
+| F-243 | `Map[Object, V]` 'Cannot cast a struct type' | 구현 | 0.5.6 · `f2b88651` |
+| F-244 | 한 줄 람다 본문이 인자 목록의 쉼표를 삼킴 | 구현 | 0.5.6 · `2db4ddcf` |
+| F-252 | `<` trait 선언만으로 resolve depth 오류(회귀) | 구현 | 0.5.7 · `7bb77fb9` |
+| F-253 | `== {..}` 리터럴 오른쪽 대상 타입(회귀) | 구현 | 0.5.7 · `651735fe` |
+| F-254 | `(f !int)`를 newtype `f!int`로 읽음(회귀) | 설계 | 0.5.7 · `2f22d21d` |
+| F-255 | `b.0.0` 파싱 | 구현 | 0.5.7 · `9d6a6049` |
+| F-256 | `with Ops` 연산자가 borrow를 못 거침 | 구현 | 0.5.7 · `cc01283b` |
+| F-265 | `[N]T` 끝 빈 조각 panic | 구현 | 0.5.9 · `0d67ab54` |
+| F-268 | cte 호출 깊이를 템플릿 깊이 20과 공유 | 구현 | 0.5.9 · `c277641e` |
+| F-269 | cte 문자열 연결 · `type_const` 초기화 | 구현 | 0.5.9 · `c277641e` |
+| F-272 | type const 이름 조회 · 메서드 | 설계 | 0.5.9 · `728eb0a0` |
+
+### 동시성 (2)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-111 | `Fiber.wait_ready`가 남의 Future 완료로 깨어남 | 구현 | 0.4.9 · `03d24f4e` |
+| F-188 | spawn 결과를 부모 힙에 잠금 없이 복사, 버린 Future에 쓰기 | 구현 | 0.4.18 · `d6a93539` |
+
+### 평가 순서 (4)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-98 | 한 식의 임시 수신자 호출이 왼쪽→오른쪽이 아님 | 구현 | 0.4.8 · `18dde37c` |
+| F-176 | 맵 키 · 범위 시작 · callee가 뒤 피연산자보다 늦게 계산 | 구현 | 0.4.18 · `621cabf3` |
+| F-184 | 복합 대입이 좌변을 두 번 계산 | 구현 | 0.4.18 · `d8d53a75` |
+| F-191 | 복합 대입 좌변의 사용자 연산자 두 번 실행 | 구현 | 0.4.18 · `06782308` |
+
+### 누수 (12)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-43 | `^T` 순환 수거 · 탐지 없음(끝에서 panic으로 정책 결정, Weak는 두지 않음) | 설계 | 0.5.9 · `0cea0d33` |
+| F-97 | `yield` 식의 임시 값 누수 | 구현 | 0.4.8 · `8de18b05` |
+| F-102 | `main() -> T`의 힙 결과가 해제되지 않음 | 구현 | 0.4.9 · `8e180b9e` |
+| F-107 | 인라인된 다른 청크 코드의 호출 지점이 취소 패드를 잃음 | 구현 | 0.4.9 · `06b0cd7b` |
+| F-114 | `cl_vm_compile` 반복마다 컴파일 타임 힙 증가 | 구현 | 0.4.10 · `6bb7ff8a` |
+| F-141 | `.?` · `!`로 꺼낸 임시 관리 값이 `==` · `for`에서 샘 | 구현 | 0.4.12 · `260f48e0` |
+| F-153 | 타입 안 맞는 컴파일 타임 인자 값 누수 | 구현 | 0.4.12 · `f0300aa8` |
+| F-163 | 캡처 둘 이상 pinned closure 누수 | 구현 | 0.4.16 · `17bf7879` |
+| F-193 | spawn 보내기 규칙 불일치, `FutureSyncState` 누적 | 설계 | 0.4.18 · `761270ae` |
+| F-209 | Linux `os.resolve_path` fd 누수 | 구현 | 0.4.21 · `33842c2f` |
+| F-210 | panic · 중단된 eval의 파일 핸들이 닫히지 않음 | 구현 | 0.4.21 · `33842c2f` |
+| F-248 | `type.of(...)`가 피연산자를 실행 | 구현 | 0.5.7 · `4a40209f` |
+
+### 자원 제한 부재 (4)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-40 | 스택 성장 상한 없음 | 설계 | 0.4.4 · `f03cf24c` |
+| F-41 | C 호스트가 할당 상한을 걸 수 없음 | 설계 | 0.4.5 · `b7fdf554`, 0.4.23 · `7e095a84` |
+| F-181 | regex 캡처 그룹 수에 비례한 GB 메모리 | 구현 | 0.4.18 · `48a12914` |
+| F-208 | 본문 `pass`뿐인 `while:`을 interrupt · fuel이 못 멈춤 | 구현 | 0.4.21 · `10f68eaa` |
+
+### 무한 루프(hang) (1)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-70 | `[]T.index`가 자기 자신을 불러 무한 루프 | 구현 | 0.4.4 · `dfaab96a` |
+
+### 성능 (3)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-109 | `Scope.run`이 끝난 fiber를 매 라운드 다시 훑음(제곱) | 구현 | 0.4.9 · `06b0cd7b` |
+| F-245 | 다중 대입의 `appended`가 버퍼 재사용 안 함(O(n²)) | 구현 | 0.5.6 · `9fb6e8b0` |
+| F-271 | 디버그 빌드 cte 호출 할당 51초 | 구현 | 0.5.9 · `af54b747` |
+
+### 플랫폼 · ABI (7)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-99 | wasm32에서 `CLValue` 값 전달 ABI가 헤더와 다름 | 구현 | 0.4.8 · `8de18b05` |
+| F-143 | wasm32 `str.is_utf8` 등 정수 캐스트 panic | 구현 | 0.4.12 · `260f48e0` |
+| F-152 | wasm32 줄 읽기 캐스트 panic | 구현 | 0.4.12 · `715ec6e7` |
+| F-189 | wasm32-freestanding 빌드 실패(지원 철회) | 구현 | 0.4.19 · `aeb58b66` |
+| F-217 | `os.stdin()` 등이 쓰레기 핸들 | 구현 | 0.4.23 · `30800fda` |
+| F-258 | aarch64 Linux `O_DIRECTORY` 값 | 구현 | 0.5.9 · `f6ee09dc` |
+| F-263 | Linux `os.copy_file` 미구현 panic | 구현 | 0.5.9 · `f6ee09dc` |
+
+### 상태 손상 (1)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-05 | `cl_vm_validate`가 VM을 reset해 세션 변수를 지움 | 설계 | 0.4.4 · `707b03e1` |
+
+### 의미 정의 (3)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-29 | 종료 시 전역 `@deinit`이 main 지역보다 먼저 | 설계 | 0.4.4 · `19873949` |
+| F-96 | `main() -> !T`의 오류가 버려짐, `trim` 다중 구분자(trace 위치는 O-12) | 설계 | 0.4.8 · `a14e33c7` |
+| F-214 | 중단 요청에 안 멈추는 스레드에서 `os.cmd` 재실행 | 구현 | 0.4.22 · `9165b1aa` |
+
+### 진단 (16)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-13 | 끝난 제너레이터 `next()`가 'unexpected 4' | 구현 | 0.4.3 · `a2236c78` |
+| F-31 | `meta.stack_trace()`가 바깥 프레임 둘을 지움(잔여는 O-7) | 구현 | 0.4.4 · `ca4ea5b8` |
+| F-52 | 요약 오류에 ANSI 코드, 맨 표현식 값 반환 주석 틀림 | 구현 | 0.4.5 · `ea06b925` |
+| F-62 | 덤프의 피연산자 위치가 1바이트 명령 시절 기준 | 구현 | 0.4.4 · `ca4ea5b8` |
+| F-63 | 트레이스의 main 스택 크기가 0xAAAA(undefined 읽기) | 구현 | 0.4.3 · `07e66fad` |
+| F-75 | `print(slice)`가 타입 이름, 정수 값 float이 소수점 없이 출력 | 설계 | 0.4.19 · `cadd32f0` |
+| F-122 | 리터럴 오류가 원인을 말하지 않음 | 구현 | 0.4.11 · `64ac86bc` |
+| F-124 | `print(f())`가 `!T` 값 대신 타입 이름 | 설계 | 0.4.11 · `b6c7f713` |
+| F-125 | Python 습관(`for x in xs`) 오류 문구 | 구현 | 0.4.11 · `78b23f89` |
+| F-126 | 없는 메서드 오류가 대안을 말하지 않음 | 구현 | 0.4.11 · `d91b0d35` |
+| F-129 | 고칠 방법을 말하지 않는 오류 문구 10개 | 구현 | 0.4.11 · `63e35e88` |
+| F-134 | 세션에서 틀린 곳으로 이끄는 문구 넷 | 구현 | 0.4.11 · `bf5967db` |
+| F-178 | 언어 서버가 오류 모듈 진단을 빈 목록으로 덮음 | 구현 | 0.4.18 · `4b8d1e1b` |
+| F-230 | `print(Map)`이 내부 구조를 찍음 | 구현 | 0.5.3 · `73a63ef9` |
+| F-231 | NoCopy `Array.pop` 힌트가 없는 메서드를 권함 | 구현 | 0.5.3 · `73a63ef9` |
+| F-234 | `str(Point)` 문구가 'Unsupported passStmt' | 구현 | 0.5.3 · `7a14a771` |
+
+### API · 문서 불일치 (11)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-32 | 문서의 `try` 블록이 sema에서 항상 거부 | 설계 | 0.4.4 · `e2998e91` |
+| F-33 | `-cc` · `-tcc` 실패, `cyber fmt` TODO panic | 설계 | 0.4.6 · `d81cd187` |
+| F-42 | fuel off-by-one(문서로 확정, 잔여는 O-10) | 설계 | 0.4.4 · 문서 |
+| F-50 | print 콜백 첫 인자가 `CLThread*`가 아니라 VM | 구현 | 0.4.5 · `85a0f229` |
+| F-51 | 헤더에만 있는 함수 · 죽은 매크로 | 구현 | 0.4.5 · `85a0f229` |
+| F-53 | CLI가 내장 소스 대신 디스크 `core.cy`를 읽음 | 구현 | 0.4.7 · `919667f7` |
+| F-65 | `Sendable` · `Future.get` · `aio` 등 문서와 코드 불일치 | 설계 | 0.4.5 · `5deafb4c` |
+| F-77 | 매뉴얼 예제 여럿이 실제 문법과 다름 | 설계 | 0.4.5 · `fa37ffdb` |
+| F-133 | `cl_thread_ret` 전 매개변수 읽기가 segfault | 구현 | 0.4.11 · `bf5967db` |
+| F-137 | 함수 값 경로의 호스트 함수 매개변수 순서 문제 | 구현 | 0.4.11 · `6a155275` |
+| F-195 | C 백엔드가 아무것도 컴파일하지 못함(삭제) | 설계 | 0.4.19 · `54ce4f2e` |
+
+### 테스트 체계 (2)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-64 | behavior 테스트 수작업 목록에서 빠진 파일 · 죽은 테스트 | 구현 | 0.4.5 · `1f99ac64` |
+| F-139 | 오류 테스트 여덟 개가 등록되지 않음 | 구현 | 0.4.11 · `b450f535` |
+
+### 죽은 코드 (1)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-61 | 죽은 코드 · 모듈(`fiber.zig`, `map.zig`, `jit/` 등) | 구현 | 0.4.4 · `7a7ee183` |
+
+### 결함 아님 (1)
+
+| 번호 | 내용 | 축 | 닫은 릴리스 · 커밋 |
+| --- | --- | --- | --- |
+| F-60 | `ptr_table`의 용도 오해(결함 아님, 문서 정정) | - | 해당 없음 |
+
+### 닫힌 항목의 표본 재실행
+
+닫힌 항목 몇 개를 0.5.10으로 다시 돌렸다(실행 확인, 두 플랫폼 같음).
+
+```cyber
+-- closed_sample.cy
+-- F-01: generator locals survive yield
+generator fn gen() -> int:
+    i := 10
+    yield i
+    i += 1
+    yield i
+    i += 1
+    yield i
+for gen() |v|:
+    print(v)
+
+-- F-20: compile-time compound assignment
+fn sum() -> int:
+    total := 0
+    for 0..10 |i|:
+        total += i
+    return total
+const k = sum()
+print(k)
+
+-- F-82: narrow int division
+print(i8(-8) / i8(2))
+print(i32(-7) % i32(4))
+
+-- F-123: not binds like a unary operator
+a := false
+b := false
+print(not a and b)
+
+-- F-154: parenthesized group in the middle
+x := 10
+y := 4
+print(x - (y) / 2 + 1)
+
+-- F-266: NUL needle
+print('abc'.index('\x00'))
+```
+
+```text
+10
+11
+12
+45
+-4
+-3
+false
+9
+none
+```
+
+F-220(`int.min / -1`)은 'panic: Integer overflow.', F-40(끝없는 재귀)은 'panic: Stack overflow. The stack limit is 134217728 bytes.',
+F-43(`^Node` 둘의 순환)은 'panic: Reference cycle: 2 heap objects are still alive after the program ended: `Node` x2. …'로 끝난다(모두
+종료 1).
+
+## 10. 번호 없이 고친 0.5.10의 결함
+
+0.5.10 노트의 "고침" 절(기록 인용). 등록부에 번호가 없다.
+
+| 내용 | 분류 | 계통 |
+| --- | --- | --- |
+| panic(또는 `cl_vm_abandon`) 뒤 `cl_vm_reset` 하고 `cl_vm_deinit`하면 panic 메시지를 두 번 해제(Debug allocator abort) | double free | E |
+| 세션에서 코드 생성 도중 실패한 컴파일 뒤 다음 eval이 템플릿 함수를 다시 생성하며 'Func already completed'로 호스트 정지 | 호스트 abort | E |
+
+## 11. 0.4.2 → 0.5.10: 이 표가 한 일
+
+- 0.4.4는 이 표를 로드맵으로 썼다. 노트 첫 문단: "학습 가이드의 발견 이슈 표(`docs/study/10-findings-register.md`)에서 호스트 프로세스가
+  죽는 경로, 컴파일은 되는데 답이 틀리는 경로, VM · 소유권 상태가 깨지는 경로를 모두 닫았고, 문서에만 있던 `-` 가시성과 `try` 블록을
+  구현했다." 0.4.4 한 릴리스가 33건을 닫았다.
+- 이후 등록부는 학습 기록에서 유지보수 기록으로 바뀌었다. F-79부터는 수정 커밋이 행을 직접 더했고, 저장소 규칙("버그 수정 · 언어 제약은
+  릴리스 노트와 매뉴얼에 남긴다")이 노트 · 매뉴얼 · 등록부를 같이 갱신하게 했다.
+- 고친 방식은 계통에 따라 갈렸다. 호스트 abort는 거의 모두 컴파일 오류나 panic으로 바꿨고(C, G), 건전성 구멍은 규칙을 더하는 깨지는
+  변경(A: F-168 · F-169 · F-194)이나 실행 시간 검사(전역 · `^T` 별칭)로, 문서와 코드의 불일치는 코드를 문서에 맞추거나(F-30 가시성,
+  F-32 `try`) 기능을 거둬들였다(F-195 C 백엔드 삭제, F-189 wasm32-freestanding 철회).
+- 1.0 전에는 깨지는 변경을 허용하고 구멍은 경고 단계 없이 오류로 만든다는 정책이 이 방식들을 가능하게 했다(예: F-43의 선택지 비교에서
+  "경고만"이 아니라 panic을 고른 근거, `docs/decisions/project_ref_cycles.md`).
+- 이 판(0.5.10)부터 옛 장문 표를 분류별 요약 표로 바꾸고, 결함을 설계 / 구현 축과 계통으로 다시 묶었다.
+
+## 12. 열린 문제 · 연구 과제
+
+1. 전역의 스레드 ownership(O-1 · O-2). spawn이 닿는 전역을 sema가 알려면 호출 그래프 위의 effect 분석이 필요하다. 전역을 thread-local로
+   바꾸는 것은 싸지만 의미를 바꾼다. Swift처럼 전역 변수를 global actor에 격리하거나 불변 · `Sendable`로 요구하는 안(SE-0412), Pony처럼
+   전역 가변 상태를 두지 않는 안도 후보다.
+2. 정적 lifetime과 동적 배타성의 통합(O-3 · O-4). 기록의 lifetime을 문장 경계가 아니라 sema가 계산한 마지막 사용 지점까지로 하면 두 방향의
+   오차가 같이 줄어든다. 기록을 지우는 명령을 마지막 사용 뒤에 넣는 비용과, 분기 · 반복에서의 정확성이 쟁점이다. 그 전에 O-3만 정적으로
+   거절하는 좁은 처방(06장 8.1의 (b))이 있다.
+3. borrow checking의 IR 이전(계통 A). 같은 검사를 IR 위 CFG dataflow로 옮기면 검사 대상이 구문 수에서 IR 연산 수로 줄어든다. 컴파일 시간과,
+   오류 위치를 표면 문법으로 되돌리는 진단 비용이 대가다. 결정 문서는 "쓸 곳이 생기면 다시 본다"로 미뤘다.
+4. cte와 VM의 의미 공유(계통 D). 차분 테스트(같은 함수를 `const`와 런타임에서 돌려 비교)는 싸게 어긋남을 찾는다. 등록부의 cte 조용한
+   오답(F-20 · F-197 · F-242)은 그 테스트로 잡히는 꼴이다. 자원 제한(O-20)은 차분 테스트로 잡히지 않고 예산을 따로 넣어야 한다.
+5. 컴파일 단계의 자원 모델(O-19 · O-20, O-14의 1e9바이트 읽기). 런타임에는 fuel · interrupt · 스택 · 메모리 한도가 있지만 컴파일에는 없다.
+   신뢰하지 않는 스크립트를 호스트가 컴파일하는 용도에서는 컴파일도 실행이다. 컴파일러 전체에 하나의 단계 예산을 두는가(sema 노드 수, cte
+   단계 수를 같이 세는), 호스트의 벽시계 interrupt를 컴파일러가 듣게 하는가가 선택지다.
+6. 권한을 열거에서 값으로(계통 N). deny flag는 구문을 세고, 세지 않은 효과는 통과한다(O-14). 파일 · 프로세스 · 컴파일 타임 I/O의 권한을
+   전달되는 값으로 표현하고 그것이 시그니처에 드러나게 하는 것은 typed error set의 다음 과제로 적힌 R 채널과 같은 문제다(08장 8절 1번).
+   FFI 경계의 검사를 호출 자리가 아니라 경계를 넘는 함수 값에 붙이는 것(O-15의 wrapper)도 같은 방향이다.
+7. 수렴의 추정. 릴리스별 닫힌 수(4.3절)는 감소 곡선이 아니라 리뷰 · 탐침 라운드에 맞춘 군집이다. 소프트웨어 신뢰도 성장 모델(SRGM, 예:
+   Goel–Okumoto의 NHPP 모델, 1979)은 시험 노력이 시간에 고르게 든다고 가정하는데, 여기서는 발견 노력이 라운드마다 크게 다르고 새 기능이
+   계속 들어오므로 그대로 맞지 않는다. 계통별로 "마지막 발견 이후의 릴리스 수"를 보는 편이 실용적이다(B는 0.4.13 이후 0, A는 0.5.8의
+   F-261과 이번 O-3까지 계속). 이번 재작성이 같은 경로(소스 읽기와 재현)로 다시 열 건 남짓을 찾았다는 것은, 닫힌 수의 감소가 결함의
+   고갈이 아니라 그 경로에 든 노력의 감소였다는 반례다.
+8. 어느 발견 경로가 가장 생산적이었나. 건수로는 리뷰와 학습 가이드가 비슷하지만, 설계 결함(규칙의 빈칸)은 탐침과 리뷰, 진단의 결함은
+   모델이 쓴 코드에서 주로 나왔다. 경로마다 잡는 계통이 다르다는 것이 이 등록부의 관찰이다. 이번에 나온 N(권한)과 O(재분석 비용)는 차분
+   리뷰가 잡기 어려운 꼴이다. 한 diff의 결함이 아니라 여러 릴리스에 걸친 구조의 성질이기 때문이다.
+
+## 13. 이해도 확인 Q&A
+
+Q1. 건전성 구멍 23건이 전부 "설계" 축인 것은 분류자의 편향 아닌가?
+A. 편향이 아니라 정의다. 이 장은 `I-unsound`의 넓은 뜻(safe 코드가 undefined behavior에 닿는 모든 경로)을 원인으로 쪼개, 규칙이 없어서
+뚫린 것만 건전성 구멍이라 불렀다. 그러니 "전부 설계"는 관찰이 아니다. 관찰은 둘이다. 메모리 안전을 깬 44건 가운데 25건이 규칙의 빈칸이었고
+19건이 구현의 위반이었다는 비율, 그리고 앞의 것은 모두 새 거절 규칙(대개 깨지는 변경)으로 닫혔다는 것. 구현 축으로 분류한 메모리 결함
+(메모리 손상 12, double free 7)은 규칙은 이미 있었고 bc_gen · core.cy가 그것을 놓친 경우다. 경계가 흐린 사례는 F-233(vector가 `no_copy`를
+물려받지 않음)과 F-261(전역 맵 borrow를 지역에 담기)이다. 앞의 것은 "vector는 원소의 복사 가능성을 따른다"는 규칙이 없었으므로 설계로 두었고,
+뒤의 것은 새 컴파일 오류로 닫혔으니 설계로 볼 수도 있다(계통은 A에 넣었다).
+
+Q2. 계통 A를 MIR 같은 IR로 옮기면 O-3도 닫히는가?
+A. 아니다. O-3은 두 `^T` 핸들이 같은 객체라는 별칭 정보가 정적으로 없다는 문제다. Rust는 `Rc<RefCell<T>>`처럼 공유 가변을 타입으로
+드러내고 동적 검사(`RefCell`의 borrow flag)를 값에 붙인다. flag는 `Ref` · `RefMut` guard가 사는 동안 서 있으므로 guard를 지역에 담아도
+기록이 따라간다. Cyber는 `^T`가 공유와 가변을 둘 다 허용하므로 동적 기록이 필요하고, O-3은 그 기록이 borrow를 담은 지역의 lifetime을 따라가지
+않는다는 문제다. IR 이전은 A의 규칙 커버리지를 해결하고, O-3은 12절 2번이 해결한다.
+
+Q3. 스택을 옮기는 대신 fiber마다 고정 크기 스택을 쓰면 계통 B가 사라지는데 왜 그렇게 하지 않았나?
+A. 고정 크기는 깊은 재귀(기본 상한 128 MiB, `src/thread.zig:387`)와 많은 fiber를 동시에 싸게 할 수 없다. 가상 메모리 예약 + guard page는
+wasm32 대상에서 쓸 수 없다. 옮기는 스택은 두 요구를 같이 만족하지만, 모든 포인터 칸을 아는 정밀 stack map이라는 의무를 진다. 그 의무를
+F-140 이후 태그 조건까지 포함해 채웠다.
+
+Q4. F-20(cte 복합 대입)과 F-197(float × 정수 상수)은 같은 계통인데 왜 한 번에 잡히지 않았나?
+A. 두 결함은 cte의 서로 다른 갈래(대입 vs 이항 연산)에 있고, 회귀 테스트는 각 증상만 고정했다. 계통 D의 근본 대책은 갈래별 수정이 아니라
+런타임과의 차분 테스트다. 12절 4번.
+
+Q5. O-1을 "spawn 스레드에서 관리 타입 전역 쓰기 금지"로 막으면 충분한가?
+A. 아니다. O-2(spawn 스레드가 읽고 main이 쓰는 경쟁)가 남는다. 금지는 "spawn이 닿는 함수의 전역 접근 전체"에 대해야 하고, 그러려면
+간접 호출(함수 값, trait)까지 따라가는 보수적 분석이 필요하다.
+
+Q6. 등록부의 커밋 열을 그대로 믿어도 되나?
+A. 릴리스는 믿어도 된다(`git describe --contains`). 커밋은 행에 적힌 수정 커밋이 있으면 그것이고, 없으면 그 행을 처음 "수정"으로 적은
+커밋이다. 여러 행을 한 번에 적은 커밋은 같은 릴리스의 다른 수정 커밋일 수 있다. 정확한 diff가 필요하면 `git log -S'<테스트 파일 이름>'`으로
+회귀 테스트를 더한 커밋을 찾는다.
+
+Q7. deny 셋을 모두 켠 호스트에서 지금 열려 있는 것은 무엇이고, 각각 왜 deny가 닿지 않는가?
+A. 넷이다. O-14(`meta.load`)는 deny가 세는 구문(raw pointer 타입, `spawn`, extern 호출)에 컴파일 타임 I/O가 없어서다. O-3(`^T` 별칭)은
+권한이 아니라 borrow 규칙의 구멍이라 deny와 무관하다. O-19 · O-20은 실행이 아니라 컴파일 단계의 비용이어서 fuel · interrupt도 닿지 않는다.
+앞의 둘은 계통 N과 A, 뒤의 둘은 O와 D다. deny는 "스크립트가 호스트 밖으로 나가는 구문"을 막는 장치이고, 넷은 모두 그 정의 밖에서
+호스트에 닿는다.
+
+Q8. O-15의 abort는 누구의 결함인가. 호스트가 계약을 어겼는데 왜 언어 쪽 항목으로 올리나?
+A. 계약을 어긴 것은 호스트다. 그러나 같은 위반이 직접 호출에서는 panic으로 격리되고 함수 값 호출에서는 프로세스 종료가 된다. 검사가 있는
+경로와 없는 경로가 갈리는 것이 언어 쪽 결함이다. higher-order contract의 관점에서는 함수가 경계를 넘을 때 검사가 함수와 함께 넘어가야
+한다(wrapper). Cyber는 검사를 호출 자리의 바이트코드로 두어 피호출자를 정적으로 아는 경우에만 붙인다. 닫힌 error set을 믿는 exhaustive
+`switch`가 방어 갈래 없이 컴파일되는 것과 합쳐져 abort가 된다.
+
+Q9. O-16 · O-17 · O-22는 메모리 안전을 깨지 않는데 왜 결함인가?
+A. 셋 다 "언어가 약속한 의미와 구현이 내는 의미가 다르거나, 약속이 없다"는 종류다. O-16은 적은 타입 `[4]int`가 무시되고, O-17은 한계를
+넘는 입력을 거절하지 않고 틀린 결과를 내며, O-22는 결과를 C의 정의되지 않은 동작에 맡긴다. 건전성 증명이 없는 구현에서 등록부가 증명의
+대용품이라면(2절), 의미가 정의되지 않은 자리는 반례를 셀 수조차 없는 자리다.
+
+## 14. 참고
+
+- Xuejun Yang, Yang Chen, Eric Eide, John Regehr, "Finding and Understanding Bugs in C Compilers", PLDI 2011(crash와 wrong-code의 구분).
+- Robin Milner, "A Theory of Type Polymorphism in Programming", JCSS 1978. Andrew K. Wright, Matthias Felleisen, "A Syntactic Approach to
+  Type Soundness", Information and Computation 1994.
+- Rust RFC 2094 "Non-lexical lifetimes"(2017). Rust 저장소의 이슈 라벨 `I-unsound`("A soundness hole (worst kind of bug)") ·
+  `I-miscompile`("Correct Rust code lowers to incorrect machine code"). LLVM 저장소의 이슈 라벨 `rejects-valid` · `crash-on-valid` ·
+  `miscompilation`.
+- Swift Evolution SE-0176 "Enforce Exclusive Access to Memory"(Swift 4), SE-0412 "Strict concurrency for global variables"(Swift 5.10).
+- Go 1.3 릴리스 노트(goroutine 스택을 segmented에서 contiguous로), Go 1.4 릴리스 노트(완전히 정밀한 GC).
+- Jack B. Dennis, Earl C. Van Horn, "Programming Semantics for Multiprogrammed Computations", CACM 1966(capability).
+- Jeremy G. Siek, Walid Taha, "Gradual Typing for Functional Languages", Scheme Workshop 2006. Robert Bruce Findler, Matthias Felleisen,
+  "Contracts for Higher-Order Functions", ICFP 2002(함수 값이 경계를 넘을 때의 wrapper).
+- Harry G. Mairson, "Deciding ML Typability is Complete for Deterministic Exponential Time", POPL 1990.
+- A. L. Goel, K. Okumoto, "Time-Dependent Error-Detection Rate Model for Software Reliability and Other Performance Measures", IEEE
+  Transactions on Reliability, 1979.
+- 저장소: `docs/releases/0.4.3.md` ~ `0.5.10.md`, `docs/history/handoff-archive-2026-11.md` · `2026-12.md`, `HANDOFF.md` "남은 작업".
+- 결정 문서: `project_borrow_model.md`("남은 구멍 조사" R1 · R3 ~ R6), `project_alias_exclusivity.md`("남은 구멍"), `project_last_use.md`,
+  `project_ref_cycles.md`, `project_compiler_limits.md`, `project_compile_alloc_failure.md`, `project_vm_interrupt.md`,
+  `project_stack_ptr_patch.md`, `project_eval_order.md`.
+- 관련 장: [01 파이프라인 앞단](01-pipeline-front-end.md)(O-17 · O-18), [02 심볼과 타입](02-symbols-and-types.md)(O-21), [03 sema와 IR](03-sema-and-ir.md)
+  (O-19 · O-20 · O-23), [05 VM 런타임](05-vm-runtime.md)(O-22), [06 메모리 · ownership](06-memory-ownership.md)(O-3), [07 코루틴 · 동시성](07-coroutines-concurrency.md)
+  (O-1 · O-2 · O-16), [08 임베딩 · 내장 · 테스트](08-embedding-builtins-tests.md)(O-14 · O-15), [11 설계 원칙 검토](11-design-principles-review.md).

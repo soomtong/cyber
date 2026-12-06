@@ -94,3 +94,4 @@
 - [배열 모듈 (할 일)](docs/decisions/project_std_ndarray_todo.md) — 0.6 후보, 시작 전에 용도 · 차원 · BLAS · 이름을 묻는다
 - [`str.lower` · `upper` 유니코드](docs/decisions/project_unicode_case.md) — Python · Rust식 전체 매핑과 Final_Sigma, UCD 18.0.0 표, Python 차분
 - [`os.Dir.walk`](docs/decisions/project_os_walk.md) — Zig식 깊이 우선 `Walker`, 정렬 없음, 링크 따라가지 않음
+- [컬렉션 식 기각](docs/decisions/project_collection_expr.md) — comprehension · `map` · `filter` 대신 `for`, 옛 study 11장 3.7에서 옮김

@@ -1,231 +1,151 @@
 ---
-aliases: [VM 런타임, vm.c, 인터프리터 루프]
+aliases: [VM 런타임, vm.c, 인터프리터 루프, dispatch, interrupt와 fuel]
 tags:
   - study
   - cyber
   - vm
   - runtime
   - interpreter
+  - dispatch
+  - integer-overflow
+  - resource-limits
 ---
 
-# Day 5. VM 런타임: 바이트코드가 실제로 실행되는 곳
+# 05. VM 런타임: 태그 없는 슬롯 위의 token-threaded 인터프리터와 그 한도
 
-> 대상 소스: src/vm.c (인터프리터 루프), src/vm.h (Zig와 공유하는 구조체와 opcode 표), src/vm.zig (VM 구조체, 진입 함수), src/thread.zig (Thread, 스택 성장, 언와인드), src/debug.zig (pc -> 소스 위치, 트레이스 출력), src/bytecode.zig (명령어 길이와 덤프), src/builtins/core.zig (호스트 함수 예), src/lib.zig (fuel/interrupt API와 테스트)
-> 줄 번호는 모두 HEAD b40531a1 기준이다. 문서(docs/decisions 등)와 코드가 다르면 코드를 따랐다.
-> 예상 학습 시간: 4~5시간 (읽기 1.5 / 소스 탐독 2 / 실습 1.5). 이 가이드에서 가장 낯선 영역이므로 다른 날보다 길게 잡았다.
-> 선행: [04-bytecode-gen.md](04-bytecode-gen.md) (IR -> 바이트코드). 이 챕터의 호출 프레임 그림(2.5절)은 04 챕터가 참조하는 기준 그림이다.
-> 실험 환경: 기본 CLI는 ReleaseSafe 빌드(zig-out/bin/cyber), 런타임 트레이스는 -Dtrace 빌드 CLI(cyber -v). 실험 파일의 절대 경로가 긴 탓에 출력에서는 앞부분을 `...`로 줄였다. 그 외에는 실제 출력 그대로다.
+> 기준: 저장소 커밋 `c2e4dbd0`(0.5.10). 소스 위치 `src/file:줄`은 모두 이 커밋 기준이다.
+> 대상 소스: `src/vm.c`(인터프리터 루프, 2051줄), `src/vm.h`(C · Zig 공유 구조체와 opcode 표), `src/vm.zig`(VM, eval 진입, C가 부르는 Zig 헬퍼), `src/thread.zig`(스레드, 스택 성장 · 상한 · 포인터 보정, panic unwind), `src/heap.zig` · `src/heap_value.zig`(sweep), `src/debug.zig`(pc → 소스 위치), `src/value.zig`, `src/runtime.zig`, `src/mem_account.zig`, `src/string.zig`(SIMD 검색), `src/lib.zig`(C API).
+> 선행: [04-bytecode-gen.md](04-bytecode-gen.md)(IR → 바이트코드, 레지스터 할당, 인라인). 힙 객체와 ownership은 [06](06-memory-ownership.md), generator · fiber 명령은 [07](07-coroutines-concurrency.md), 임베딩 API 전반은 [08](08-embedding-builtins-tests.md).
+> 실행 환경: Apple M1 Max. macOS(aarch64) 바이너리와 Linux(aarch64, musl 정적, OrbStack VM 위 Docker `alpine`) 바이너리. 둘 다 `c2e4dbd0`의 ReleaseSafe 빌드이고 `--version`은 `0.5.10-DEV build-0-local`이다. 임베딩 실험은 같은 커밋의 `zig build lib -Doptimize=ReleaseSafe`(macOS, `-Dtarget=aarch64-linux-musl`)로 만든 `libcyber.a`에 작은 C 호스트를 링크했다.
+> 표기: [실행]은 두 플랫폼에서 돌려 출력을 확인한 것, [판독]은 소스만 읽고 실행하지 않은 것, [문서]는 저장소 결정 문서 · 릴리스 노트의 서술을 옮긴 것이다. 예제 파일은 저장소 밖(스크래치 디렉터리 `ex/05/`)에 두었고 본문에 소스를 실었다.
 
-## 한줄 요약
+## 1. 한줄 요약
 
-컴파일러가 만든 u16 배열(바이트코드)을 `pc`(다음 명령어 주소)와 `stack`(현재 프레임 시작 주소) 두 개의 CPU 레지스터 변수로 훑어 가며 실행하는 C 함수 `execBytecode` 가 VM 의 전부이고, 나머지(스레드, 스택 성장, 패닉, 힙)는 Zig 가 이 함수 바깥에서 뒷받침한다.
+Cyber의 VM은 u16 단위 가변 길이 명령을 opcode 바이트로 jump table을 색인해 실행하는 레지스터 기반 token-threaded 인터프리터(`execBytecode`, `src/vm.c:472`)이고, 값은 타입 태그가 없는 8바이트 슬롯 여러 개로 펼쳐지며(정적 타입이 해석을 정한다), 부호 있는 정수 산술은 빌드 모드와 무관하게 넘치면 'Integer overflow.' panic이고, 신뢰할 수 없는 스크립트를 멈추는 네 수단(interrupt, fuel, stack limit, memory limit)은 모두 "핫 루프에서는 분기 하나, 드문 일은 `RETURN(code)`로 루프를 빠져나가 Zig가 처리"라는 한 가지 원칙으로 들어가 있다.
 
-## 오늘의 학습 목표
+## 2. 이 장이 다루는 설계 문제
 
-- [ ] 소스 파일을 실행했을 때 `main` 에서 `execBytecode` 까지 가는 호출 체인을 말할 수 있다.
-- [ ] `vm.h` 의 padding 트릭(ZThread, ZVM)이 왜 필요하고 어떻게 검증되는지 설명할 수 있다.
-- [ ] `execBytecode` 의 구조(레지스터 변수, computed goto, NEXT/CASE, RETURN)를 읽고, 새 opcode 를 추가할 때 건드려야 할 곳을 안다.
-- [ ] 함수 호출 한 번이 스택에 남기는 흔적을 CALL / CHK_STK / RET 단계별로 그릴 수 있고, 바이트코드 덤프의 `%N` 과 대응시킬 수 있다.
-- [ ] 호스트 함수(Zig 로 쓴 builtin)가 인자를 받고 값을 돌려주는 방식(HostFn ABI)을 core.zig 의 실제 코드로 설명할 수 있다.
-- [ ] 패닉이 발생해서 스택 트레이스가 출력되기까지의 경로와, interrupt/fuel 이 VM 을 멈추는 원리를 설명할 수 있다.
-- [ ] 이 코드베이스에서 죽은 코드와 실제로 살아 있는 코드를 구분하고, 이 챕터에서 발견한 버그 목록(7절)을 알고 있다.
+### 2.1 정적 타입 언어의 인터프리터는 무엇이 다른가
 
-## 1. 왜 이것이 필요한가?
+동적 언어 VM(CPython, Lua, Wren)의 값은 스스로 타입을 안다. 명령은 다형적이다: Lua의 `OP_ADD`는 두 피연산자의 태그를 보고 정수 덧셈, 부동소수 덧셈, 메타메서드 호출 가운데 하나를 고른다. 그래서 값 표현은 "태그 + payload"이고(Lua의 `TValue`, CPython의 `PyObject*`, Wren의 NaN-boxed `Value`), 명령 하나의 비용에 태그 검사가 들어간다.
 
-### 1.1 컴파일러의 산출물은 아직 "실행된 것"이 아니다
+정적 타입 언어의 인터프리터는 이 축이 반대다. 타입은 컴파일 타임에 다 정해졌으므로 값에 태그를 실을 이유가 없고, 대신 명령이 타입별로 특수화된다(`Add`, `AddOvf ... bits`, `FADD`, `F32_ADD`, `CMP_STR`). 대가는 세 가지다.
 
-01~04 챕터를 거치면 소스 코드는 `ByteCodeBuffer` 안의 `ops`(16비트 정수 배열)와 상수, 디버그 테이블이 된다. 이 배열은 TypeScript 로 치면 `tsc` 가 만든 `.js` 파일과 같다. 그 자체로는 아무 일도 하지 않는다. 누군가 첫 명령어부터 읽어 "이 번호는 덧셈이니 슬롯 5와 6을 더해 슬롯 2에 넣자" 하고 수행해야 한다. 그 누군가가 VM(Virtual Machine, 가상 머신)이다.
+1. 런타임이 "이 슬롯이 포인터인가"를 값에서 알 수 없다. 스택을 옮길 때 포인터를 고치는 일, panic 때 힙을 정리하는 일은 컴파일러가 만든 별도 표(`ptr_table` · `ptr_layouts`, 타입 ID)에 기대고, 그 표가 불완전하면 메모리가 깨진다(F-10, F-156 ~ F-159, 4.7절).
+2. 값이 슬롯 하나보다 클 수 있다(`str`은 3슬롯, `?int`는 2슬롯). 호출 규약 · 이동 명령 · 반환 명령이 크기별로 늘어난다.
+3. 좁은 정수(`i8` ~ `i32`)를 64비트 레지스터에 담을 때 위쪽 비트를 언제 정규화하는지가 규약이 된다. 이 규약을 어긴 명령은 조용히 틀린 값을 낸다(F-82, 4.6절).
 
-### 1.2 실행 방식의 선택지
+### 2.2 정수 overflow의 기본 의미
 
-실행 방식은 크게 AST 순회(트리를 재귀로 평가), 바이트코드 VM(평평한 명령어 배열을 루프로 해석), 네이티브 코드 생성(C 코드 생성 `-cc`/`-tcc`와 JIT 는 동작하지 않았고 둘 다 지웠다. `docs/decisions/project_direction.md` "백엔드")으로 나뉜다. 기본은 바이트코드 VM(`-vm`)이고 이 챕터의 주제이다. 이 fork 의 목적(스크립트 CLI + 에이전트 루프용 임베딩)에서는 맞는 선택이다. 빌드가 빠르고, 한 프로세스에서 여러 번 eval 할 수 있고, 실행 중단/스택 트레이스/메모리 정리 같은 "호스트가 VM 을 통제하는 기능"을 넣기 쉽다.
+C는 부호 있는 overflow를 UB로 두고, Rust는 debug에서 panic · release에서 wrap, Swift는 항상 trap, Zig는 safety-checked illegal behavior(Debug · ReleaseSafe에서 panic), Python은 임의 정밀도로 문제 자체를 없앤다. 인터프리터에서 이 선택의 비용 구조는 네이티브 컴파일러와 다르다. dispatch 비용이 명령마다 이미 크므로 overflow 검사의 상대 비용이 작다. Cyber 0.5.0은 이 논거 위에서 "항상 검사"를 골랐다(4.6절).
 
-### 1.3 VM 이 해결해야 하는 문제
+### 2.3 신뢰할 수 없는 스크립트를 멈추는 수단
 
-1. 빠른 디스패치(dispatch): 명령어 하나를 읽고 해당 처리 코드로 점프하는 비용이 전체 속도를 좌우한다. 그래서 `vm.c` 는 `pc` 와 `stack` 을 CPU 레지스터에 고정하고 computed goto 를 쓴다(2.4절).
-2. 함수 호출 규약: 인자를 어디에 두고 반환값을 어디로 돌려주며 호출자의 상태를 어떻게 복원하는가(2.5절).
-3. Zig 와 C 의 협업: 인터프리터 루프는 C 이고, 스레드/힙/패닉 처리는 Zig 이다. 두 언어가 같은 구조체를 같은 메모리 배치로 보게 해야 한다(2.2절).
-4. 비정상 상황: 0 나눗셈, 범위 밖 인덱스, 무한 루프, 폭주 재귀. 패닉이면 스택 트레이스를 만들고 힙을 정리해야 하고, 무한 루프는 호스트가 끊을 수 있어야 한다(2.8, 2.9절).
+Cyber의 주 용도 가운데 하나는 LLM 에이전트가 쓴 스크립트를 호스트 프로세스 안에서 돌리는 것이다(`docs/decisions/project_direction.md` "용도"). 무한 루프, 폭주 재귀, 폭주 할당, 오래 막히는 호스트 호출이 모두 호스트를 멈추거나 죽일 수 있다. 각 언어 런타임은 이 문제를 다르게 풀었다.
 
-### 1.4 TypeScript/Node 개발자를 위한 대응
-
-(일반 지식) `execBytecode` 의 디스패치 루프는 V8 의 Ignition 인터프리터(바이트코드 핸들러 테이블)에, `stack` 은 호출 스택의 프레임에 해당한다. 단 V8 은 레지스터 파일에 누산기(accumulator)를 더해 쓴다. 호스트 함수(`#[bind]`)는 N-API 네이티브 바인딩에, 패닉 + 스택 트레이스는 잡히지 않은 `throw` 와 `Error.stack` 에(단 Cyber 0.4 에는 catch 가 없다), `cl_vm_interrupt`/fuel 은 `vm.runInContext(..., { timeout })` 의 타임아웃에 비유할 수 있다.
-
-## 2. 근본적인 동작 원리
-
-### 2.1 큰 그림: 실행이 시작되어 execBytecode 에 이르기까지
-
-`cyber file.cy` 를 실행했을 때의 호출 체인이다. 모두 코드에서 확인한 것이다.
-
-```
-src/main.zig        evalPath (255)                       CLI 가 VM 을 만들고 eval 요청
-  └ c.vm_eval_path  -> src/lib.zig cl_vm_eval_path (320)  C API 경계(임베딩도 같은 길)
-      └ VM.eval (src/vm.zig:421)
-          ├ self.compiler.compile(...)                    소스 -> ByteCodeBuffer (01~04 챕터)
-          └ VM.exec_bytecode (src/vm.zig:593)
-              ├ prepEval (579)    main_thread.c.pc = &ops[main_pc]
-              │                    stackEnsureTotalCapacity(buf.mainStackSize)
-              │                    main_thread.c.fp = stack_ptr          <- fp 는 슬롯 0
-              ├ main_thread.resetStop()   (thread.zig:458)             interrupt 지우고 fuel 채움
-              └ Thread.exec_auto (src/thread.zig:469)
-                    while (true) {
-                        res = vmc.execBytecode(t)       <- src/vm.c:416, 핫 루프
-                        RES_SUCCESS        -> break
-                        RES_STACK_OVERFLOW -> growStackAuto(); continue    (스택 키우고 재진입)
-                        RES_INTERRUPT      -> handleStop(...)
-                        RES_PANIC/UNKNOWN  -> handleExecResult -> 패닉 처리, error.Panic
-                    }
-```
-
-진입 함수의 이름은 `exec_bytecode`(vm.zig:593)와 `exec_auto`(thread.zig:469)이다(`evalByteCode` 같은 이름은 없다).
-
-핵심 관찰은 `execBytecode` 가 "한 번 호출되면 프로그램이 끝나거나, Zig 가 처리해야 할 일이 생길 때까지" 도는 함수라는 점이다. 스택이 모자라면 `RES_STACK_OVERFLOW` 를 돌려주며 빠져나오고, Zig 가 스택을 키운 뒤 같은 `pc`/`fp` 로 다시 들어간다. 느리고 드문 일(스택 확장, 패닉 처리)을 핫 루프 밖으로 빼서 루프 코드를 작게 유지하는 설계이다(thread.zig:467 주석: "To reduce the amount of code inlined in the hot loop, handle StackOverflow at the top and resume execution").
-
-`execBytecode` 의 결과 코드(vm.h:875~885):
-
-| ResultCode | 의미 | 발생 위치 | exec_auto 의 반응 |
+| 런타임 | 실행 중단 수단 | 검사 위치 | 비고 |
 |---|---|---|---|
-| RES_SUCCESS (0) | `END` 명령어에 도달 | vm.c:1767 | 루프 종료 |
-| RES_AWAIT (1) | await 가 현재 스레드를 멈춰야 함 | vm.c:1494 AWAIT | error.Await 반환 |
-| RES_PANIC (2) | 패닉 발생. 메시지는 `t->c.panic_payload` | 0 나눗셈, CALL_HOST 실패 등 | 패닉 언와인드(2.8절) |
-| RES_STACK_OVERFLOW (3) | 프레임이 남은 스택보다 큼 | vm.c:923 CHK_STK | 스택 확장 후 재진입 |
-| RES_UNKNOWN (4) | Zig 헬퍼의 할당 실패 등 | zAlloc* 실패 경로 | 패닉과 같은 경로 |
-| RES_INTERRUPT (5) | interrupt 또는 fuel 소진 | CHECKPOINT | handleStop (2.9절) |
+| Lua 5.x | `lua_sethook(L, f, LUA_MASKCOUNT, n)` | n개 명령마다 hook 호출 | 호스트가 hook 안에서 `luaL_error` 등으로 끊는다 |
+| Erlang BEAM | reduction budget | 함수 호출 · BIF 등에서 차감, 바닥나면 스케줄러가 선점 | 선점용이지 종료용이 아니다 |
+| JVM(HotSpot) | safepoint | 메서드 반환과 루프 back-edge의 poll(C2는 counted loop의 poll을 생략하거나 loop strip mining으로 바깥 루프에만 둔다) | 전통적으로 전역 polling page 하나의 읽기 trap. JEP 312(Thread-Local Handshakes, JDK 10)가 poll 주소를 스레드별로 두어 스레드 하나만 세울 수 있게 했다(poll에 스레드 구조체 로드가 하나 늘어난다) |
+| Wasmtime | fuel, epoch interruption | 둘 다 컴파일된 코드에 심은 검사. fuel은 실행한 Wasm 명령 수의 결정적 계수, epoch는 호스트가 올리는 전역 카운터와 deadline의 비교 | 공식 문서: fuel은 "completely deterministic"이고 overhead가 더 크며, epoch는 "relatively low overhead"지만 wall-time 기반이라 "non-deterministic". 검사 위치(함수 진입 · 루프 머리)는 이 문서에 없고 원문으로 확인하지 못함 |
+| CPython | `PyErr_SetInterrupt`(SIGINT 도착을 흉내), eval breaker | eval loop가 함수 진입(`RESUME`)과 역방향 점프(`JUMP_BACKWARD`)에서 eval breaker를 확인(버전별 정확한 배치는 원문으로 확인하지 못함) | 멈춤은 `KeyboardInterrupt` 예외라 스크립트가 잡을 수 있다. 종료 보장 수단이 아니다 |
+| Cyber 0.5.10 | `cl_vm_interrupt`, `cl_vm_set_fuel`, `cl_vm_set_stack_limit`, `cl_vm_set_memory_limit` | 역방향 `JUMP`(오프셋 <= 0), `CALL` 계열, `FIBER_RESUME`. 스택 · 메모리는 성장 지점 | 멈춤은 panic과 같은 unwind, VM은 재사용 가능 |
 
-### 2.2 Zig 와 C 의 경계: padding 트릭
+### 2.4 같은 스크립트가 아키텍처마다 같은 값을 내는가
 
-인터프리터는 C(`vm.c`)이고 나머지 런타임은 Zig 이다. C 코드는 `t->c.pc`, `t->c.fp`, `t->c.stack_end` 같은 Thread 필드를 읽고 쓰고, `t->heap.c.ctx` 같은 Heap 필드도 만진다. 그런데 이 구조체의 실체는 Zig 의 `Thread` 이다(thread.zig:209).
+C로 쓴 인터프리터는 C의 UB를 그대로 물려받는다. `INT64_MIN / -1`은 x86_64 `idiv`에서 SIGFPE이고 arm64 `sdiv`에서는 조용히 감긴 값이며, 64 이상의 시프트, 범위 밖 float → int 변환도 C에서는 정의되지 않는다. Cyber는 0.4.2 이후 이 가운데 나눗셈(F-220)과 float → int(F-222)를 정의된 panic으로 바꿨고, x86_64 AVX2 빌드에서만 틀리던 SIMD 바이트 검색(F-160)을 고쳤다. 시프트 횟수는 아직 C의 UB 위에 있다(8절).
 
-```zig
-// src/thread.zig:209
-pub const Thread = struct {
-    alloc: std.mem.Allocator,
-    c: ThreadC,
-    heap: cy.Heap,
+## 3. 이론적 배경과 계보
 
-    unwinding: bool,
-    compact_trace: std.ArrayList(vmc.CompactFrame),
-    stack_trace: cy.StackTrace,
-    ...
+### 3.1 dispatch: threaded code에서 computed goto까지
+
+threaded code(J. R. Bell, "Threaded Code", CACM 16(6), 1973)는 원래 PDP-11에서 명령 목록을 서브루틴 주소의 배열로 두고 각 루틴이 다음 주소로 직접 뛰게 하는 구조를 가리켰다. 같은 시기 Forth 구현과 R. B. K. Dewar의 indirect threaded code(CACM 18(6), 1975)를 거치며 direct · indirect · token threading(명령 스트림에 주소 대신 표 색인을 두는 변형)이라는 분류가 굳었고, GCC의 labels-as-values 확장(`&&label`, `goto *p`, 이 장에서 computed goto라 부른다)이 C 인터프리터에서 그 구조를 쓸 수 있게 했다. M. A. Ertl과 D. Gregg("The Structure and Performance of Efficient Interpreters", Journal of Instruction-Level Parallelism 5, 2003)는 효율적인 인터프리터가 실행 명령의 3.2 ~ 13%를 간접 분기로 쓰고 모의한 여러 구성에서 그 분기가 실행 시간의 절반 이상을 먹는다는 것, 그리고 BTB 계열 예측기에서는 핸들러마다 자기 간접 분기를 갖는 threaded dispatch가 `switch` 하나로 모이는 dispatch보다 예측 적중률이 높다는 것을 시뮬레이션과 측정으로 보였다. 이 결론은 2003년의 예측기에 대한 것이다. 간접 분기를 이력으로 예측하는 최근 프로세서(ITTAGE 계열)에서는 두 dispatch의 차이가 크게 줄었다는 후속 보고가 있으므로(Rohou · Swamy · Seznec, CGO 2015. 이 장에서 원문을 다시 확인하지는 못함), computed goto의 이득을 예측 적중률만으로 설명하면 과장이다.
+
+Cyber는 그 가운데 token threading을 골랐다: 명령 스트림에는 opcode 바이트가 있고, 각 핸들러 끝의 `NEXT()`가 `goto *jumpTable[*(u8*)pc]`로 다음 핸들러를 표에서 찾는다(`src/vm.c:658`). 핸들러 주소를 명령 자체에 심는 direct threading은 아니다. 같은 자리에 있는 다른 구현을 메커니즘 수준에서 비교하면 이렇다.
+
+| 구현 | 명령 모델 | dispatch | 값 표현 |
+|---|---|---|---|
+| Cyber 0.5.10 | 레지스터(3-주소), u16 가변 길이, 144 opcode | computed goto, opcode 바이트 → `jumpTable`(token threading) | 태그 없는 8바이트 슬롯, 다중 슬롯 값 |
+| Lua 5.4 | 레지스터, 32비트 고정 폭 | `switch`, GCC 계열이면 `ljumptab.h`의 jump table(computed goto) | 태그 + 값(`TValue`) |
+| LuaJIT 2 인터프리터 | 레지스터, 32비트 고정 폭 | DynASM으로 쓴 어셈블리, 핸들러마다 다음 명령을 디코드하고 dispatch 표로 뛴다 | NaN-tagging |
+| CPython 3.x | 스택, 16비트 코드 단위 | computed goto(`USE_COMPUTED_GOTOS`), 3.14부터 빌드 옵션 `--with-tail-call-interp`(Clang 19 이상의 `musttail` · `preserve_none`)로 핸들러 간 tail call | 객체 포인터 |
+| Wren | 스택 | computed goto(`WREN_COMPUTED_GOTO`) | NaN-tagging(`WREN_NAN_TAGGING`) |
+
+CPython 3.14의 tail-calling interpreter는 What's New의 표현으로 "tail calls between small C functions that implement individual Python opcodes, rather than one large C `case` statement"이다. 핸들러가 작은 함수라 컴파일러가 거대한 함수 하나에서 레지스터 할당을 망치는 문제를 피한다. opt-in이고 Clang 19 이상 · x86-64와 AArch64에서만 동작하며, 문서가 적은 이득은 pyperformance 기하 평균 3 ~ 5%(기준은 Clang 19로 빌드한 3.14)이고 PGO와 함께 쓸 것을 권한다. Cyber의 `execBytecode`는 여전히 2000줄 가까운 함수 하나이고, `pc`와 `stack`을 지역 `register` 변수로 두어 컴파일러가 레지스터에 상주시키기를 기대한다(4.3절에서 어셈블리로 확인).
+
+### 3.2 값 표현: tagging, NaN-boxing, unboxed slot
+
+동적 타입 언어의 값 표현 기법은 D. Gudeman, "Representing Type Information in Dynamically Typed Languages"(University of Arizona TR 93-27, 1993)가 tagged word, partitioned word, object pointer, large wrapper, typed location으로 분류해 정리했다. NaN-boxing(IEEE 754 NaN의 payload에 포인터 · 태그를 싣는 표현)의 원형도 이 보고서에 있다: 2.6.1절 "Using IEEE NaN Codes"가 float가 아닌 값을 NaN 부호에 싣는 방법을 적는다. 다만 그 절이 다루는 것은 32비트 single 워드(다른 타입에 24비트가 남는다)이고, 64비트 double의 quiet NaN에 48비트 포인터를 싣는 오늘의 형태는 아니다. 그 형태를 누가 처음 구현했는지는 확인하지 못했다. 지금은 LuaJIT, JavaScriptCore, SpiderMonkey, Wren 등이 쓰고, Cyber 0.3도 썼다(`docs/history/ownership_memory.md`).
+
+unboxed value는 ML · Haskell 구현 문헌(Peyton Jones & Launchbury, "Unboxed Values as First Class Citizens in a Non-Strict Functional Language", FPCA 1991)에서 "힙 박스 없이 기계 표현 그대로 다루는 값"을 가리켰다. Cyber 0.4 이후는 언어 전체가 정적 타입이 되면서 모든 값이 이 의미의 unboxed slot이 됐고, 태그는 값이 아니라 명령과 컴파일러의 표에 있다. 0.5.10에도 NaN-boxing 매크로와 주석이 죽은 채 남아 있다(4.4절).
+
+### 3.3 정수 overflow: UB, trap, wrap, checked
+
+C의 부호 있는 overflow는 UB이고, W. Dietz, P. Li, J. Regehr, V. Adve("Understanding Integer Overflow in C/C++", ICSE 2012)는 동적 검사 도구 IOC로 실제 코드를 조사해, 의도된 wraparound가 통념보다 흔하고(SPEC CINT2000에서 200곳 이상) 우발적 overflow도 많으며, 의도와 무관하게 정의된 것과 UB인 것이 섞여 있고, UB에 기대던 프로그램이 컴파일러 최적화의 개선으로 실제로 깨졌음을 보였다(SQLite, PostgreSQL, GCC, LLVM 등에서 UB overflow를 찾아 보고). Rust RFC 560(integer overflow)은 `+ - *`에 대해 debug assertion이 켜진 빌드에서 panic, 꺼진 빌드에서 two's complement wrap(UB가 아니라 정의된 결과)을 정했고 `INT_MIN / -1` · `INT_MIN % -1`은 빌드와 무관하게 panic으로 두었으며, Swift는 기본 trap에 `&+`를, Zig는 safety-checked illegal behavior에 `+%` · `+|` · `@addWithOverflow`를 두었다. Cyber 0.5.0은 Swift · Zig 쪽의 "항상 검사"를 고르되 연산자 대신 메서드(`wrapping_add`, `checked_add`)로 탈출구를 두었고, raw 정수(`r8` ~ `r64`)는 감기게 했다(`docs/decisions/project_int_overflow.md` 결정 1 ~ 4).
+
+### 3.4 선점과 polling: safepoint, reduction, fuel
+
+M. Feeley("Polling Efficiently on Stock Hardware", FPCA 1993)는 interrupt 검사를 코드에 배치하는 방법으로 "balanced polling"을 제안했다. 검사 사이 거리의 상한을 보장하면서, 모든 프로시저 진입 · 반환에 검사를 넣는 call-return polling보다 비용이 낮다는 것이다(초록의 수치로 call-return polling의 overhead가 보통 70%, 많게는 400% 넘게 더 크다). JVM의 safepoint poll, BEAM의 reduction 차감, Wasmtime의 fuel과 epoch가 같은 문제의 다른 답이다. Cyber는 Feeley의 분류로 보면 "루프 back-edge + 호출"에 검사를 두는 단순 배치이고, 한 검사점에서 `interrupt` 플래그 읽기와 `fuel` 감소를 한 조건식으로 합쳤다(`src/vm.c:393`). 단위도 다르다. Wasmtime의 fuel은 실행한 Wasm 명령 수에 대응하지만 Cyber의 fuel은 통과한 검사점 수다. 검사점 사이의 명령이 몇 개든 1만 줄어든다. 그래서 Cyber의 fuel은 일의 양이 아니라 back-edge와 호출의 횟수를 재고, 바이트코드 생성기의 결정(인라인)에 따라 같은 소스의 소비량이 달라진다(4.9절).
+
+### 3.5 스택: segmented에서 contiguous로
+
+Go는 1.3(2014-06)에서 goroutine 스택을 segmented 모델에서 contiguous 모델(넘치면 두 배 영역으로 복사하고 스택 안 포인터를 고침)로 바꿨고, 런타임을 Go로 옮긴 1.4(2014-12)에서 초기 스택을 8192바이트에서 2048바이트로 줄였다. 복사 방식은 계산이 segment 경계를 반복해 넘나드는 "hot split" 문제를 없애는 대신, 스택 안을 가리키는 포인터를 모두 찾아 고쳐야 한다는 조건을 단다. Go는 컴파일러가 만든 stack map으로 이것을 한다. Cyber도 같은 길이다: 성장형 연속 스택을 1.5배로 키우고, 바이트코드 생성기가 호출 지점마다 남긴 포인터 레이아웃(`ptr_table`)으로 고친다. 그 표의 누락이 F-10 · F-156 ~ F-159였다(4.7절).
+
+### 3.6 panic: unwind도 abort도 아닌 sweep
+
+Rust의 panic은 기본으로 unwind해서 각 프레임의 소멸자를 돌리고, `panic=abort`는 프로세스를 끝낸다. Go의 panic은 defer를 돌리며 unwind하고 `recover`로 잡을 수 있다. Cyber의 panic은 복구 대상이 아니라 eval 단위의 중단이고(복구 가능한 실패는 `!T`), 스택 프레임의 소멸자를 돌리지 않은 채 스레드 힙을 통째로 sweep한다(4.8절). 반대로 fiber 취소(cancel)는 cancel pad를 통해 소멸자를 돈다(07장). 이 비대칭이 설계 포인트다.
+
+## 4. Cyber의 메커니즘
+
+### 4.1 eval에서 `execBytecode`까지
+
+```
+cl_vm_eval (lib.zig)            CLI도 같은 길: main.zig → cl_vm_eval_path
+  └ VM.eval (src/vm.zig:749)
+      ├ compiler.compile(...)                    01 ~ 04장. 0.5.10부터 core · std 본문은 닿을 때만 sema · 생성
+      └ VM.exec_bytecode (src/vm.zig:857)
+          ├ prepEval (src/vm.zig:842)            pc = main 시작, main 프레임 크기만큼 스택 확보
+          ├ main_thread.resetStop()              interrupt 지움, fuel = fuel_limit 또는 INT64_MAX (src/thread.zig:913)
+          └ Thread.exec_auto (src/thread.zig:924)
+                while (true) {
+                    res = execBytecode(t)                   src/vm.c:472
+                    RES_SUCCESS        → break
+                    RES_AWAIT          → error.Await        호스트 future 대기, CL_AWAIT로 eval 밖으로
+                    RES_STACK_OVERFLOW → growStackAuto(); continue    확장 요청이지 오류가 아니다
+                    RES_INTERRUPT      → handleStop           'Interrupted.' 또는 'Out of fuel.'
+                    RES_PANIC/UNKNOWN  → handleExecResult → handleInterrupt → thread.panic
+                }
+      (panic · 중단으로 끝나면 VM.eval이 main 스택을 처음 크기 511슬롯으로 줄인다: src/vm.zig:709)
 ```
 
-`Thread` 는 `extern struct` 가 아닌 평범한 Zig struct 라서 Zig 컴파일러가 필드 순서를 바꿀 수 있고, `std.mem.Allocator` 나 `std.ArrayList` 같은 C 가 이해할 수 없는 타입이 들어 있다. 그래서 C 쪽(vm.h:817)은 다음처럼 "앞쪽 크기만큼 비워 두고 공유할 부분만 선언"하는 방법을 쓴다.
+`ResultCode`(`src/vm.h:944`)는 0.4.2와 같은 여섯 개다(`RES_SUCCESS`, `RES_AWAIT`, `RES_PANIC`, `RES_STACK_OVERFLOW`, `RES_UNKNOWN`, `RES_INTERRUPT`). 달라진 것은 의미다. `RES_AWAIT`는 0.4.8부터 호스트 future를 기다리며 eval을 중단(`CL_AWAIT`)하는 실제 경로가 됐고, `RES_UNKNOWN`으로 새던 인터프리터 할당 실패는 0.4.5부터 `allocFailed`를 거쳐 'OutOfMemory' panic이 된다(`docs/decisions/project_memory_limit.md` 결정 2). [판독]
+
+핵심 구조는 0.4.2와 같다. `execBytecode`는 프로그램이 끝나거나 Zig가 처리할 일이 생길 때까지 도는 함수이고, 드문 일(스택 확장, panic, 중단, 대기)은 `RETURN(code)`로 루프를 떠나 `exec_auto`가 처리한 뒤 같은 `pc`/`fp`로 다시 들어간다. `exec_auto`의 주석이 이유를 적는다: "To reduce the amount of code inlined in the hot loop, handle StackOverflow at the top and resume execution."(`src/thread.zig:922`)
+
+### 4.2 Zig와 C의 경계: padding과 comptime 검사
+
+인터프리터 루프는 C이고 나머지 런타임은 Zig다. C가 읽는 `Thread`(pc, fp, stack_end, fuel, interrupt …)는 Zig `Thread` 구조체 안의 `c: ThreadC`(extern struct) 필드다. 바깥 Zig 구조체는 필드 순서가 자유이고 C가 모르는 타입(`std.mem.Allocator`, `std.ArrayList`)을 담으므로, C 쪽은 앞부분을 padding으로 건너뛴다.
 
 ```c
-// src/vm.h:817  (ZThread)
+// src/vm.h:918
 typedef struct ZThread {
 #if !defined(__wasm__)
-    u8 padding[16];      // Zig 쪽 앞부분(추정: Allocator 필드, 포인터 2개 = 16바이트)을 건너뜀
+    u8 padding[16];
 #endif
-    Thread c;            // C 도 보는 부분: pc, fp, stack_end, fuel, interrupt ...
+    Thread c;
     ZHeap heap;
 } ZThread;
 ```
 
-```
-Zig 쪽 cy.Thread 메모리                      C 쪽 ZThread 가 보는 같은 메모리
-+-----------------------------+              +-----------------------------+
-| alloc  (Allocator, 16B 추정)|   <------>   | padding[16]                 |
-+-----------------------------+              +-----------------------------+
-| c: ThreadC (extern struct)  |   <------>   | Thread c  (pc, fp, ...)     |
-+-----------------------------+              +-----------------------------+
-| heap: cy.Heap               |   <------>   | ZHeap { padding[96/120];    |
-|   (그 안에 c: vmc.Heap)     |              |         Heap c; }           |
-+-----------------------------+              +-----------------------------+
-| unwinding, compact_trace,   |              (C 는 이 뒷부분을 모른다)
-| stack_trace ...             |
-+-----------------------------+
-```
+`ZHeap`(`src/vm.h:849`)과 `ZVM`(`src/vm.h:928`)의 padding은 빌드 모드마다 다르다. runtime safety가 켜지면 모든 `std.ArrayList` · `std.HashMapUnmanaged`가 pointer-stability lock(`usize`)을 갖고 Zig가 필드를 재배치하기 때문이다(`ZHeap` 120/96바이트, `ZVM` 104/88바이트, wasm은 16). 오프셋은 세 곳의 `comptime` 블록이 검사하고 어긋나면 양쪽 오프셋을 찍는 컴파일 오류가 된다(`src/thread.zig:363`, `src/heap.zig:1858`, `src/vm.zig:1016`). 이 검사는 바깥 구조체 안의 `c` 위치만 본다. `ThreadC`와 C `Thread`의 필드별 오프셋은 lib 테스트 "thread internals."가 비교한다. 0.4.2 이후 `Thread`에 `stack_limit`(0.4.4), `host_alloc_failed`(0.4.23), `cur_fiber` · `fibers` · `host_depth`(0.4.7 이후, fiber)가 들어왔는데, 모두 `c` 안이라 padding은 바뀌지 않았다. [판독]
 
-`VM` 도 같은 방식이다(vm.h:827 `ZVM`: padding 432 바이트(RT_SAFETY 가 켜지면 536), 그 뒤에 `VM c`). Zig 쪽 `VM.c: VMC`(vm.zig:35)가 그 위치에 있어야 한다.
+비용 측면에서 이 경계는 어셈블리까지 이어진다. 4.9절의 `JUMP` 핸들러는 `t` 기준 오프셋 128(`fuel`)과 144(`interrupt`)를 읽는데, 이것은 16바이트 padding + `Thread` 안의 오프셋이다.
 
-이 방식의 위험은 Zig 가 필드를 재배치하거나 디버그 락 필드가 추가되어(주석: "With runtime safety on, every std.ArrayList and std.HashMapUnmanaged carries a usize pointer-stability lock") 오프셋이 바뀌는 것이다. 조용히 틀린 오프셋으로 읽으면 메모리가 깨진다. 그래서 빌드 타임에 검증한다.
-
-```zig
-// src/thread.zig:158
-comptime {
-    if (@offsetOf(Thread, "c") != @offsetOf(vmc.ZThread, "c") or @offsetOf(Thread, "heap") != @offsetOf(vmc.ZThread, "heap")) {
-        @compileError(std.fmt.comptimePrint("ZThread padding: Zig Thread.c/heap are at {}/{}, C ZThread.c/heap are at {}/{}", .{ ... }));
-    }
-}
-```
-
-같은 검사가 heap.zig:1780(ZHeap)과 vm.zig:747(ZVM)에도 있다. `comptime` 블록은 파일이 분석될 때마다 평가되므로 테스트 빌드뿐 아니라 모든 빌드 모드에서 오프셋 불일치가 컴파일 에러로 드러나고, 에러 메시지에 두 쪽 오프셋이 모두 찍힌다. 이 방식은 커밋 ce521d5d("Measure ZHeap and ZVM padding per build mode, check offsets at comptime")에서 들어왔다. 새 필드를 `Thread` 나 `VM` 앞쪽에 넣는 변경을 하면 이 컴파일 에러를 보게 되고, vm.h 의 padding 숫자를 에러 메시지 값에 맞춰 고치면 된다. 반면 `ThreadC`(thread.zig:180)와 C `Thread`(vm.h:771)는 필드 이름과 순서를 똑같이 맞춰야 하고, thread.zig:166 의 테스트가 각 필드의 `@offsetOf` 를 비교한다.
-
-> 정리: C 와 Zig 의 공유 구조체는 `extern struct`(ThreadC, VMC, Heap.c)이고, 그 구조체가 담긴 바깥 Zig 구조체는 자유 배치이므로 "바깥에서의 오프셋만 padding 으로 맞추고 컴파일 타임에 감시"한다.
-
-### 2.3 스레드와 메인 스택
-
-VM 은 시작할 때 main thread 하나를 만든다(vm.zig:184~185: `alloc.create(cy.Thread)` 후 `Thread.init(0, ...)`). 각 Thread 는 자기 스택(`Value` = 8바이트 슬롯의 배열)과 자기 힙(`t.heap`)을 가진다. 스크립트가 `spawn` 으로 만드는 스레드(core.zig:1597 `new_thread`)도 같은 구조의 Thread 이고 워커 풀이 `callFunc2` 로 실행한다(worker.zig:154). 이 챕터는 main thread 의 동작을 기준으로 한다.
-
-```zig
-// src/thread.zig:255  Thread.init 끝부분
-// 4KB default stack size.
-try self.stackEnsureTotalCapacityPrecise(511);
-self.c.fp = self.c.stack_ptr;
-```
-
-처음 스택은 511 슬롯(약 4KB)이고, eval 직전에 `prepEval`(vm.zig:579)이 `stackEnsureTotalCapacity(buf.mainStackSize)` 로 main 블록이 필요한 만큼 늘린다. 그 뒤로는 호출이 깊어질 때 CHK_STK 가 부족을 감지해 `RES_STACK_OVERFLOW` 로 빠져나오고, `growStackAuto`(thread.zig:857)가 50%(최소 16 슬롯)씩 키운다. 상한은 없다(실험은 5절 실습 5). 따라서 `RES_STACK_OVERFLOW` 는 패닉이 아니라 "스택 확장 요청"이고, 확장이 실패하면(할당 실패) `error.OutOfMemory` 가 `exec_auto` 를 빠져나가 `ErrorUnknown` 이 될 것으로 보이지만 메모리를 소진하는 실험이라 시도하지 않았다(추정).
-
-트레이스 빌드에서 `cyber -v` 로 재귀 깊이 20000 짜리 프로그램을 돌렸을 때 실제로 찍힌 로그이다(deep.cy: `sum(20000)` 재귀).
-
-```
-thread: grow stack to size=68259
-thread: grow stack to size=102388
-thread: grow stack to size=153582
-vm: main stack size: 43690
-```
-
-마지막 줄의 `main stack size: 43690` 은 `buf.mainStackSize`(vm.zig:606)인데, 이 값은 사실 쓰레기이다. 43690 은 16진수 0xAAAA 이고 Zig 가 `undefined` 메모리를 안전 검사 빌드에서 채우는 패턴이다. 근거는 다음과 같다.
-
-1. bc_gen.zig:628~630 은 `popProc(c)` 로 main 의 `Proc` 을 스택에서 꺼낸 다음에 `c.buf.mainStackSize = c.getMaxUsedRegisters()` 를 읽는다. `Reg` 는 `u16` 이다(bc_gen.zig:17).
-2. Zig 0.17 의 `ArrayList.pop` 은 꺼낸 슬롯을 `undefined` 로 덮는다(`/opt/homebrew/Cellar/zig/0.17.0/lib/zig/std/array_list.zig:577`). main 이 마지막 Proc 이면 `cur_proc` 포인터는 갱신되지 않고(bc_gen.zig:2866의 `if len > 0`) 방금 비운 슬롯을 가리킨다.
-3. 따라서 안전 검사가 켜진 빌드(Debug, ReleaseSafe, 이 트레이스 빌드)에서는 0xAAAA 가 읽힌다. 트레이스 빌드의 로그가 그 증거이고, ReleaseSafe 도 같은 코드 경로이므로 같을 것으로 추정한다. ReleaseFast 에서는 비운 슬롯의 옛 값이 그대로 남아 정상 값을 읽을 것으로 추정한다(미확인).
-
-부수 효과로 안전 검사 빌드에서는 main 스택이 항상 약 45506 슬롯(11번의 1.5배 성장으로 도달하는 첫 값: 511 -> 774 -> ... -> 45506) 이상으로 시작한다. 이 숫자는 첫 번째 성장 로그가 45506 * 1.5 = 68259 인 것과 일치한다. 이것이 의도된 설계는 아니므로 7절 이슈 목록에 올렸다.
-
-스택이 `realloc` 으로 다른 주소로 옮겨지면, 스택 안의 값 중 "스택 내부를 가리키는 포인터"(예: `&x`, 빌림 `&T`)는 새 주소로 고쳐 써야 한다. `growStackPrecise`(thread.zig:868)가 프레임을 거슬러 올라가며 `patch_frame_ptrs`(thread.zig:68)로 고치는데, 어느 레지스터가 스택 포인터인지는 바이트코드 생성기가 호출 지점마다 기록해 둔 `ptr_table`/`ptr_layouts` 로 알아낸다(bc_gen.zig:3103 `pushCall`). 이 메커니즘에는 구멍이 있었다(7절 이슈 3, 실습 6에서 재현. 2026-11-08 `c94f1569` 로 수정).
-
-### 2.4 인터프리터 루프 해부
-
-`execBytecode`(vm.c:416)의 뼈대는 다음 몇 줄이 전부이다.
+### 4.3 dispatch 루프
 
 ```c
-// src/vm.c:605
-register Inst* pc; 
-register Value* stack;
-
-pc = t->c.pc;
-stack = t->c.fp;
-#if CGOTO
-    // Goto first instruction.
-    NEXT();
-```
-
-- `pc`: 지금 실행할 명령어의 주소. `Inst` 는 `uint16_t`(vm.h:350)이다. 명령어는 u16 단위의 배열이고 첫 단위의 하위 바이트가 opcode 이다(`*(u8*)pc`).
-- `stack`: 현재 함수 프레임의 시작 주소(fp). 바이트코드의 레지스터 `%N` 은 `stack[N]` 이다.
-
-둘을 지역 변수로 두고 `register` 로 표시하는 이유는 속도이다. 이들을 `t->c.pc` 같은 메모리 필드로 두면 명령어마다 메모리를 읽고 써야 한다. 지역 변수이면 컴파일러가 CPU 레지스터에 상주시킨다. 이 판단이 맞았는지 어셈블리로 확인했다(`vm.c` 첫머리 주석이 알려주는 방법: `zig cc -S -O2 -DCGOTO=1 -DTRACE=0 ...`, aarch64 호스트). `MOV` 처리 코드는 이렇게 컴파일되었다.
-
-```
-; CASE(MOV): stack[pc[1]] = stack[pc[2]]; pc += 3; NEXT();
-ldrh  w8, [x20, #4]            ; pc[2]          (x20 = pc)
-ldr   x8, [x19, x8, lsl #3]    ; stack[pc[2]]   (x19 = stack)
-ldrh  w9, [x20, #2]            ; pc[1]
-str   x8, [x19, x9, lsl #3]    ; stack[pc[1]] = ...
-add   x21, x20, #6             ; pc += 3  (u16 3개 = 6바이트)
-mov   x20, x21
-ldrb  w8, [x21]                ; 다음 opcode
-ldr   x8, [x25, x8, lsl #3]    ; jumpTable[opcode]   (x25 = jumpTable)
-br    x8                       ; 간접 점프 = 다음 핸들러로
-```
-
-`pc` 와 `stack` 이 x20, x19 에 상주하고, 핸들러 하나가 끝나면 그 자리에서 곧바로 다음 핸들러로 `br` 한다. 이것이 computed goto(label as value) 디스패치이다. 반대편인 `switch` 방식은 모든 핸들러가 루프 맨 위의 한 지점으로 돌아가므로 분기 예측기 입장에서 "다음에 어느 핸들러로 갈지"의 예측 정보가 한 점에 뭉친다. 핸들러마다 자기 `br` 을 가지면 명령어 순서 패턴이 분기 예측에 더 잘 반영된다(일반 지식).
-
-#### NEXT, CASE, jumpTable
-
-```c
-// src/vm.c:588~594
+// src/vm.c:656
 STATIC_ASSERT(sizeof(jumpTable) == (CodeEND + 1) * sizeof(void*), JUMP_TABLE_INCOMPLETE);
 #define CASE(op) Code_##op
 #define NEXT() \
@@ -233,94 +153,48 @@ STATIC_ASSERT(sizeof(jumpTable) == (CodeEND + 1) * sizeof(void*), JUMP_TABLE_INC
         PRE_TRACE(); \
         goto *jumpTable[*(u8*)pc]; \
     } while (false)
+...
+// src/vm.c:673
+register Inst* pc;
+register Value* stack;
+pc = t->c.pc;
+stack = t->c.fp;
 ```
 
-`jumpTable`(vm.c:446)은 `&&Code_CONST_64` 같은 라벨 주소의 배열이고, `vm.h` 의 `OpCode` enum(vm.h:151~307)의 정의 순서와 같은 순서로 나열되어야 한다. 실제로 맞는지 스크립트로 확인했다: jumpTable 의 `JENTRY` 132개와 enum 의 `Code*` 132개가 같은 순서이고, `CASE(...)` 라벨 집합도 일치한다. 다만 `STATIC_ASSERT` 가 검사하는 것은 "개수"(`CodeEND + 1`)뿐이다. 두 항목의 순서가 바뀌어도 개수가 같으면 통과하므로, 순서 일치는 사람이 지켜야 한다. Zig 쪽 `OpCode`(bytecode.zig:1068)는 `const_64 = vmc.CodeCONST_64` 처럼 값을 C enum 에서 가져오므로 번호 자체가 어긋날 일은 없다. 새 opcode 를 추가할 때 손댈 곳은 다섯 군데이다: (1) vm.h 의 `OpCode` enum(`CodeEND` 앞), (2) vm.c 의 `jumpTable`(enum 과 같은 위치)과 `CASE(...)` 핸들러, (3) bytecode.zig 의 `OpCode`(1068)와 `getInstLenAt`(898, 명령어 길이), (4) bytecode.zig 의 덤프 포맷(`write_inst`, 304 이하), (5) bc_gen.zig 에서 해당 명령어를 내보내는 곳.
+- `Inst`는 `uint16_t`, `Value`는 `uint64_t`다(`src/vm.h:361`, `362`). 명령의 첫 u16 하위 바이트가 opcode이고 피연산자는 모두 u16 단위로 이어진다. 64비트 즉시값은 `READ_U64`가 4단위를 조립하고(`src/vm.c:475`), 함수 주소는 48비트(`READ_U48`)로 명령에 직접 박힌다. 사용자 공간 주소가 48비트에 든다는 가정이다.
+- opcode는 144개다(`CodeEND` 포함. 0.4.2는 132). 새로 생긴 것은 overflow 검사(`AddOvf` · `SubOvf` · `MulOvf` · `AddI16Ovf` · `NegOvf`, 0.5.0), `ASR`(0.4.5), fiber(`FIBER_RESUME` · `SUSPEND` · `FIBER_END`, 0.4.7), `CHK_ERR_SET`(0.5.7), `and_64` 등이다. `jumpTable`의 주석 처리되지 않은 `JENTRY` 144개와 enum `Code*` 144개가 같은 순서임을 스크립트로 확인했다. `STATIC_ASSERT`는 개수만 보고 순서는 보지 않는다. [판독]
+- `-DCGOTO=1`은 `build.zig:660`이 항상 넘긴다. `switch` 대체 경로는 여전히 컴파일되지 않는다: `-DCGOTO=0`으로 문법 검사하면 `src/vm.c:690: error: expected ';' after goto statement`(`NEXT()`의 `goto beginSwitch` 뒤 세미콜론 누락, `src/vm.c:669`). computed goto를 지원하지 않는 컴파일러(MSVC)로는 빌드할 수 없다는 뜻이다. [실행: `zig cc -fsyntax-only`]
 
-`switch` 대체 경로(`#else`, vm.c:595~603, 615~616, 1771~1774)는 사실상 죽은 코드이다. build.zig:642 가 항상 `-DCGOTO=1` 을 주고, `-DCGOTO=0` 으로 문법 검사를 해 보면 `NEXT()` 매크로의 `goto beginSwitch` 뒤에 세미콜론이 없어 `vm.c:622: error: expected ';' after goto statement` 로 컴파일되지 않는다(직접 확인).
+`-O2 -DCGOTO=1`로 `vm.c`를 어셈블리로 뽑아 보면(aarch64, `zig cc -S`) `execBytecode` 안의 간접 분기 `br xN`이 152개다. jump table 항목(144)과 거의 같은 수이고, 핸들러마다 자기 dispatch를 가진다는 뜻이다. x86_64(`-target x86_64-linux-gnu`)에서는 `jmpq *`이 141개로, 컴파일러가 일부 꼬리를 합쳤다. Ertl & Gregg가 말한 "핸들러별 간접 분기"가 실제로 유지되는지는 이런 식으로 빌드마다 확인해야 한다. 컴파일러가 tail merge로 dispatch를 한 점에 모으면 computed goto의 이점이 사라진다. [실행: 어셈블리 생성]
 
-#### 명령어 인코딩
+산술 핸들러는 매크로가 찍는다(`INTEGER_BINOP` `src/vm.c:420`, `UINT_BINOP` `:429`, `INT_OVF_BINOP` `:341`). 누산기(accumulator) 없는 3-주소 형태이고, 이것이 V8 Ignition(레지스터 + 누산기)과의 구조적 차이다. 문맥(`pc`, `fp`)을 Thread에 되써 주는 곳은 `RETURN(code)`(`src/vm.c:384`), `CALL_HOST`, `AWAIT`, fiber 전환(`FIBER_SWITCH_OUT`, `src/vm.c:370`)뿐이다. 나머지 명령은 상태를 메모리에 쓰지 않는다. 그래서 Zig 헬퍼(`zAllocClosure` 등) 안에서 `t->c.pc`는 낡은 값일 수 있고, trace 빌드만 `PRE_TRACE()`로 매 명령 `trace_pc`를 저장한다.
 
-모든 피연산자는 u16 단위로 연속해서 놓인다. 레지스터 번호도, 점프 오프셋도, 즉시값도 마찬가지이다. 큰 값은 여러 단위에 나눠 저장하고 `READ_U32/U48/U64` 매크로(vm.c:417~419)가 조립한다.
+### 4.4 값 표현과 NaN-boxing 잔재
 
-```c
-// src/vm.c:618  CONST_64: [op][dst][64비트 즉시값 4단위]  = 6단위
-CASE(CONST_64): {
-    u16 dst = pc[1];
-    stack[dst] = READ_U64(2);
-    pc += 6;
-    NEXT();
-}
-// src/vm.c:928  CALL: [op][base][함수 주소 u48 = 3단위]   = 5단위
-pc = (Inst*)READ_U48(2);
-```
+0.4 이후 값은 태그 없는 8바이트 슬롯이고, 큰 값은 여러 슬롯에 펼친다. `str`은 `{buf, ptr, len}` 3슬롯(`buf == NULL`이면 정적 문자열), `?int`는 `{tag, value}` 2슬롯, trait 값은 `{vtable 번호, impl 포인터}` 2슬롯이다. 이동 명령이 `MOV`, `MOV_2/3/4`, `MOV_N`으로 크기별로 있고, 반환 명령도 `RET_0`, `RET`, `RET_N`으로 나뉜다.
 
-함수 주소를 48비트로 바이트코드에 박아 넣는 이유는 CALL 이 상수 테이블이나 함수 테이블을 거치지 않고 곧바로 점프하게 하기 위해서이다(컴파일러가 마지막에 `relocations` 로 주소를 채운다. bc_gen.zig:3107~3108). 대가로 포인터가 48비트에 들어간다고 가정한다(x86-64 와 arm64 의 사용자 영역 주소). `CONST_STR` 도 같은 방식으로 문자열 포인터(48비트)와 길이(16비트)를 한 u64 에 담는다(vm.c:627~628). 문자열 리터럴 길이가 65535 바이트를 넘으면 안 된다는 뜻이다(04 §7.2 에서 실험: 넘으면 길이가 잘렸고, 2026-11-08 `10f8290b` 부터는 컴파일 오류. F-24).
+0.4.2 장이 꼽은 NaN-boxing 잔재는 0.5.10에도 그대로다. [판독]
 
-명령어 길이는 컴파일러/디버거가 알아야 하므로 `getInstLenAt`(bytecode.zig:898)에 표로 있다. 예: `ret`/`ret_0` 은 1단위, `mov` 는 3, `add` 는 4, `call`/`call_host` 는 5, `const_64` 는 6, `const_str` 은 7, `closure` 는 7 + 캡처 개수.
+- `src/vm.h:31` ~ `136`의 `SIGN_BIT`, `TAGGED_VALUE_MASK`, `BOOLEAN_MASK`, `ERROR_MASK`, `VALUE_BOX_PTR`, `VALUE_INTERRUPT`, `VALUE_IS_FLOAT`, `VALUE_IS_BOOLEAN` 등. `vm.h` 밖에서 이 이름을 쓰는 곳을 `rg`로 찾으면 0건이다. `VALUE_IS_CLOSURE`(`src/vm.h:131`)는 없는 필드 `vm->c.typesPtr`를 참조해 쓰면 컴파일되지 않는다.
+- `src/value.zig:40`의 doc comment는 아직 "NaN tagging over a f64 value."라고 `Value`를 설명한다. `Value`는 실제로 `extern union { val: u64, ptr, ... }`(`src/value.zig:45`)일 뿐이다. 같은 파일의 `bothFloats` · `getPrimitiveTypeId` · `isFloatOrPointer`는 정의되지 않은 메서드 `isFloat`를 부른다. Zig의 lazy analysis 때문에 아무도 부르지 않는 함수는 분석되지 않아 빌드가 깨지지 않는다(lib-test의 `refAllDeclsRecursive`도 메서드 본문까지는 분석하지 않는 것으로 보인다. 확인하지 못함). `src/runtime.zig:263`의 `prepThrowError`도 VM에 없는 `c.c.curFiber`를 참조한다.
 
-#### 산술 명령어의 매크로
+정적 타입이라 태그를 지운 결정 자체는 0.4 초(2024-07 `Slot` 커밋, `docs/history/ownership_memory.md`)에 끝났다. 남은 것은 청소이고, 8.1절의 발견 목록(D-2)에 올렸다.
 
-세 피연산자(dst, 왼쪽, 오른쪽) 형태의 연산은 `INTEGER_BINOP`, `UINT_BINOP`, `FLOAT_BINOP` 같은 매크로(vm.c:351~409)가 `dst = pc[1]`, `left = stack[pc[2]]`, `right = stack[pc[3]]`, `pc += 4; NEXT();` 를 찍어낸다. 그래서 `CASE(IMUL)` 은 `INTEGER_BINOP(stack[dst] = BITCAST(u64, left * right))` 한 줄이다(vm.c:1605). 3-주소 형태이고 누산기(accumulator)가 없다는 점이 V8 Ignition 과의 가장 큰 차이이다. 의미 세부는 2.6절에서 다룬다.
+### 4.5 프레임과 호출 규약
 
-#### RETURN 매크로와 문맥 저장 시점
-
-핫 루프 안에서 `pc` 와 `stack` 은 지역 변수이므로, 루프를 떠날 때만 Thread 에 되써 준다.
-
-```c
-// src/vm.c:323
-#define RETURN(code) \
-    do { \
-        t->c.pc = pc; \
-        t->c.fp = stack; \
-        return code; \
-    } while (false)
-```
-
-vm.c 안에서 문맥(pc, fp)을 Thread 에 저장하는 시점은 다음 네 곳뿐이다(Zig 쪽 `callPtrInst` 등이 호스트 함수를 부르기 직전에 `self.c.pc/fp` 를 따로 쓰는 경우는 2.7절에서 다룬다).
-
-| 시점 | 위치 | 이유 |
-|---|---|---|
-| `RETURN(code)` | vm.c:323 | 루프를 나갈 때. Zig 가 `t->c.pc/fp` 를 보고 이어받거나(스택 확장) 스택 트레이스를 만든다 |
-| `CALL_HOST` | vm.c:944~945 | `t->c.pc = NULL; t->c.fp = stack + base`. 호스트 함수가 자기 프레임(인자 위치)을 `t->c.fp` 로 찾게 하고, `pc == NULL` 은 "호스트 프레임"의 표시이다(2.7절) |
-| `AWAIT` | vm.c:1497~1498 | 재개 지점 저장 |
-| 트레이스 빌드의 `PRE_TRACE` | vm.c:429~430 | 매 명령어 직전에 `trace_pc/trace_fp` 저장. 크래시 시 "어디서 죽었나"를 알기 위한 것이고 일반 빌드에서는 없음 |
-
-그 외의 명령어는 아무것도 저장하지 않는다. 이것이 핫 패스 비용 0 의 비결이면서 함정이기도 하다. `zAllocClosure`, `zDestroyObject` 같은 Zig 헬퍼를 부르는 동안 `t->c.pc` 는 마지막으로 저장된 값(오래된 값)일 수 있다. 그 안에서 스택 트레이스를 찍어야 하는 디버깅 코드는 그래서 `trace_pc` 를 쓰는 `getTraceFiberContext`(thread.zig:383)를 사용한다.
-
-참고로 `SAVE_STATE`/`RESTORE_STATE` 매크로(vm.c:339~349)는 정의만 있고 어디에서도 쓰지 않으며, 존재하지 않는 `vm->c.curPc` 를 참조하는 옛 코드이다.
-
-### 2.5 호출 프레임: 기준 그림
-
-이 절이 04 챕터와 공유하는 기준이다. 모든 내용은 vm.c 와 실제 덤프/트레이스로 확인했다.
-
-#### 프레임 한 개의 레이아웃
-
-함수 한 개의 프레임은 다음 순서의 슬롯(각 8바이트)이다. 슬롯 번호가 바로 덤프의 `%N` 이다.
+프레임 한 개는 이 순서의 슬롯이다(슬롯 번호 = 덤프의 `%N`).
 
 ```
-          callee 함수 본문에서 본 번호
-          +---------------------------+
-   %0     | 반환 슬롯 0               |  <- ret_size 개 (0, 1, 3 ...). 타입이 str 이면 3개
-   ...    | 반환 슬롯 ret_size-1      |
-          +---------------------------+  <- 여기부터가 "base" (CALL 이 쓰는 위치)
- %ret+0   | callinfo                  |  비트 필드: 호출 명령어 길이, 프레임 종류(vm/host/gen)
- %ret+1   | 반환 주소 (호출자의 pc)   |
- %ret+2   | 이전 fp (호출자의 stack)  |
- %ret+3   | callee 슬롯               |  클로저/트레이트 객체 같은 "호출 대상 값" (CALLEE_START = 3)
-          +---------------------------+
- %ret+4   | 첫 번째 인자              |  CALL_ARG_START = 4
-   ...    | 나머지 인자               |
-          +---------------------------+
-          | 지역 변수와 임시 값       |  frame 크기(CHK_STK 의 둘째 피연산자)까지
-          +---------------------------+
+ %0 .. %(r-1)    반환 슬롯 r개(ret_size). str이면 3, void면 0
+ %r              callinfo (call_inst_off, 프레임 종류 vm/host/init/gen)
+ %r+1            반환 주소(호출자의 다음 pc)
+ %r+2            이전 fp
+ %r+3            callee 슬롯(클로저 · trait 객체 · 함수 값)      CALLEE_START 3   (src/vm.h:148)
+ %r+4 ..         인자                                           CALL_ARG_START 4 (src/vm.h:145)
+ ..  frame-1     지역 · 임시
 ```
 
-`ret` 는 반환 슬롯 개수(`CHK_STK` 의 `ret=` 값)이다. 예를 들어 `ret=1` 이면 `%0` 이 반환 슬롯, `%1` 이 callinfo, `%2` 가 반환 주소, `%3` 가 이전 fp, `%4` 가 callee 슬롯, `%5` 가 첫 인자이다. 이 숫자는 vm.h:146~149 의 상수(`CALL_ARG_START 4`, `CALLEE_START 3`)와 `bc_gen.zig:2179` 의 "Reserve return info, return address, previous frame pointer, and optional callee" (`reg_end += 4`)가 맞물려 나온다.
-
-#### 실제 덤프와 대응: 재귀 함수 sum
-
-인라인되지 않는 재귀 함수로 확인한다(sum3.cy).
+[실행] `a1_call.cy`의 덤프(macOS · Linux 같음, 주소만 다름).
 
 ```
 fn sum(n int) -> int:
@@ -332,433 +206,176 @@ print(sum(3))
 
 ```
 --0 `fn sum`
-0:114 .chk_stk: ret=1, frame=13        <- 반환 슬롯 1개, 프레임이 쓰는 슬롯은 %0~%12
-0:117 .const_16s: %7 = 0
-0:120 .cmp: %6 = (%5 == %7)            <- %5 가 인자 n
-0:124 .jump_f: if (!%6) jmp @131
-0:127 .const_16s: %0 = 0               <- 반환값을 %0 에 직접 쓴다
-0:130 .ret:
-0:131 .const_16s: %12 = 1
-0:134 .sub: %11 = %5 - %12             <- n - 1 을 %11 에 만든다
-0:138 .call: %6 = sum3.sum(%11..%12) 0 <- 호출. 결과는 %6, 인자는 %11
-0:143 .add: %0 = %5 + %6
-0:147 .ret:
+0:216 .chk_stk: ret=1, frame=15
+0:219 .const_16s: %7 = 0
+0:222 .cmp: %6 = (%5 == %7)
+0:226 .jump_f: if (!%6) jmp @233
+0:229 .const_16s: %0 = 0
+0:232 .ret:
+0:233 .const_16s: %8 = 1
+0:236 .sub_ovf: %7 = %5 - %8 i64
+0:241 .const_16s: %9 = 0
+0:244 .cmp: %8 = (%7 == %9)
+0:248 .jump_f: if (!%8) jmp @256
+0:251 .const_16s: %6 = 0
+0:254 .jump: jmp @274
+0:256 .const_16s: %14 = 1
+0:259 .sub_ovf: %13 = %7 - %14 i64
+0:264 .call: %8 = a1_call.sum(%13..%14) 0
+0:269 .add_ovf: %6 = %7 + %8 i64
+0:274 .add_ovf: %0 = %5 + %6 i64
+0:279 .ret:
 ```
 
-`call: %6 = sum(%11..%12)` 를 해석하는 법이 중요하다. bytecode.zig:403~442 의 덤프 코드가 `base` 피연산자(=7)에서 `%(base - ret_size) = ...(%(base+4) ..)` 를 계산해서 찍은 것이다. 즉 CALL 의 피연산자 `base` 는 "반환 슬롯 다음, callinfo 가 놓일 슬롯의 번호"이고, 호출 결과의 목적지는 `base - ret_size = 6`, 인자 시작은 `base + 4 = 11` 이다.
+세 가지를 읽는다. (1) 04장의 인라이너가 재귀를 한 단계 펼쳤다(`n - 1`과 `== 0` 비교가 두 번). 그래서 실제 `call`은 두 단계에 한 번이다. (2) `call: %8 = sum(%13..%14)`의 base는 9다: 결과 목적지는 `base - ret_size = 8`, 인자는 `base + 4 = 13`. 호출자가 인자를 callee가 기대하는 자리에 미리 만들어 두므로 인자 복사가 없다. (3) `-`와 `+`가 0.4.2의 `sub` · `add`가 아니라 `sub_ovf` · `add_ovf ... i64`다(4.6절).
 
-#### 단계별 스택 상태
-
-호출자 프레임의 fp 를 `F` 라 하자. 아래는 `sum` 안에서 `call: %6 = sum(%11..%12)` 를 실행하는 동안의 스택이다(인덱스는 `F` 기준 절대 슬롯).
-
-단계 1. 호출 직전 (`sub %11 = %5 - %12` 까지 끝남)
-
-```
- F+0   F+1  F+2  F+3  F+4    F+5   F+6   F+7   F+8   F+9   F+10  F+11  F+12
-+-----+----+----+----+------+-----+-----+-----+-----+-----+-----+-----+-----+
-| ret | ci |rpc |pfp |callee|  n  |  ?  |  ?  |  ?  |  ?  |  ?  | n-1 |  1  |
-+-----+----+----+----+------+-----+-----+-----+-----+-----+-----+-----+-----+
-  %0   %1   %2   %3   %4     %5    %6    %7    %8    %9    %10   %11   %12
-^ stack = F                          ^dst  ^---- 컴파일러가 callee 정보용으로 비워 둔 자리 ----^
-```
-
-호출자는 "인자를 callee 가 기대하는 위치(`base + 4`)"에 미리 만들어 둔다. `%7~%10` 은 아직 쓰레기이다.
-
-단계 2. CALL 직후 (vm.c:928~938)
+호출은 세 명령이 나눠 한다. [판독]
 
 ```c
-u16 base = pc[1];                              // 7
-uintptr_t ret_fp = (uintptr_t)stack;           // F 를 기억
-stack += base;                                 // stack = F+7
-stack[0] = VALUE_CALLINFO(false, CALL_INST_LEN, 0);   // F+7 : callinfo
-stack[1] = (uintptr_t)(pc + CALL_INST_LEN);           // F+8 : 반환 주소 = CALL 다음 명령어
-stack[2] = ret_fp;                                    // F+9 : 이전 fp
-pc = (Inst*)READ_U48(2);                              // callee 의 첫 명령어(CHK_STK)로
-```
-
-```
- F+5   F+6   F+7      F+8       F+9    F+10   F+11
-+-----+-----+--------+---------+------+------+------+
-|  n  |  ?  |callinfo| 반환pc  | F    |  ?   | n-1  |
-+-----+-----+--------+---------+------+------+------+
-                ^ stack (임시로 callinfo 를 가리킴)
-```
-
-이 순간의 `stack` 은 callee 의 fp 가 아니라 "base"이다. 반환 슬롯이 아직 계산에 들어가지 않았기 때문이다.
-
-단계 3. CHK_STK 직후 (vm.c:913~927, `ret=1, frame=13`)
-
-```c
-stack -= ret_size;                                  // stack = F+6
-if (stack + frame_size >= t->c.stack_end) {
-    RETURN(RES_STACK_OVERFLOW);
-}
-```
-
-```
- F+5   F+6   F+7      F+8      F+9   F+10    F+11
-+-----+-----+--------+--------+-----+-------+------+
-|  n  | %0  |  %1    |  %2    | %3  |  %4   |  %5  |   <- callee 에서 본 번호
-+-----+-----+--------+--------+-----+-------+------+
-        ^ stack = G = F+6 (callee fp)
-        callee 의 %0 은 호출자의 %6 과 같은 슬롯이고, callee 의 %5(인자 n)는 호출자의 %11 이다.
-```
-
-핵심은 두 프레임이 겹친다는 것이다. 호출자가 결과를 받으려고 잡아 둔 `%6` 이 callee 의 반환 슬롯 `%0` 그 자체이고, 호출자가 만들어 둔 인자 `%11` 이 callee 의 `%5` 이다. 인자도 반환값도 복사가 일어나지 않는다. 코드 주석(vm.c:919~920)은 "Don't zero the ret memory since the parameters may depend on it. e.g. a = foo(&a)" 라고 적어, 반환 영역을 초기화하지 않는 이유(호출자가 자기 변수의 주소를 인자로 넘길 수 있으므로)를 밝힌다. 스택 검사에 `frame_size` 가 쓰이므로 callee 가 쓰는 가장 높은 레지스터는 `G + 12` 이고, `G + 13 >= stack_end` 이면 `RES_STACK_OVERFLOW` 이다.
-
-CHK_STK 는 `stack -= ret_size` 를 검사보다 먼저 한다. vm.c:916 주석은 "Update fp before stack check so it can be reliably at ret" 라고만 적는다. 이렇게 하면 오버플로로 빠져나갈 때(`RETURN` 이 `t->c.fp = stack` 을 저장) `t->c.fp` 가 이미 callee 의 fp 이고, 스택 워커는 이 fp 에서 `ret_size` 를 더해 callinfo 를 찾는 규칙(`getFrame`, thread.zig:1104)을 그대로 쓸 수 있다. 반대로 확장 후 같은 CHK_STK 를 다시 실행하려면 fp 를 base 로 되돌려야 하므로 `growStackPrecise` 는 `pc` 가 `chk_stk` 인지 단언하고 `fp += ret_size` 를 한다(thread.zig:876~878, 908). 두 가지 모두 코드에서 확인한 사실이고, "왜 그렇게 설계했나"는 이 연결에서 읽어낸 해석이다.
-
-단계 4. RET 직후 (vm.c:1010)
-
-```c
-CASE(RET): {                       // ret_size == 1 전용
-    pc = (Inst*)stack[2];          // G+2 = F+8 : 반환 주소
-    stack = (Value*)stack[3];      // G+3 = F+9 : 이전 fp = F
-    NEXT();
-}
-```
-
-`RET` 는 반환값 복사도, 슬롯 정리도 하지 않는다. 반환값은 callee 가 이미 `%0` 에 써 두었고, 그 자리는 호출자의 `%6` 이므로 다음 명령어 `add %0 = %5 + %6` 은 바로 결과를 읽는다. `ret_size` 별 변형은 세 개이다: `RET_0`(vm.c:1004, 반환 슬롯 0개: `stack[1]`, `stack[2]` 를 읽음), `RET`(1개: `stack[2]`, `stack[3]`), `RET_N`(vm.c:1016, `ret_size` 를 피연산자로 받아 `stack[ret_size+1]`, `stack[ret_size+2]`). 덤프의 `RET_N` 표기 `ret %0..%3` 는 `ret_size=3` 이라는 뜻이다(`to_print_string` 이 `str` 3슬롯을 돌려준다).
-
-0.3 의 `Ret1/Ret0` 는 callinfo 의 `retFlag` 를 읽어 VM 루프를 빠져나갈지 결정했지만, 0.4 의 RET 는 그 검사를 하지 않는다. `ret_flag` 필드는 Zig 쪽 `CallInfo`(thread.zig:1155)에 남아 있고 값은 쓰지만 읽는 곳이 없다(`rg ret_flag src` 로 확인). 대신 Zig 가 VM 을 재진입시킬 때(`callFunc2`, thread.zig:356~359)는 반환 주소에 `END` 명령어 하나짜리 배열의 주소를 넣어 둔다. 그러면 최상위 함수가 `RET` 한 뒤 `END` 를 실행하고 `RETURN(RES_SUCCESS)` 로 루프가 끝난다. "반환 목적지를 바이트코드에 심어 두는" 방식이다.
-
-#### 중첩 호출과 실제 fp 값
-
-`down(2)` 의 가장 깊은 곳에서 패닉을 일으키고 트레이스 빌드의 `-v` 로 언와인드 로그를 찍으면 프레임들의 fp 가 그대로 나온다(p2.cy, 실습 3).
-
-```
-thread: unwind on frame pc=[*]bytecode.Inst@2cb1f43811a, fp=13, type=.vm
-thread: unwind on frame pc=[*]bytecode.Inst@2cb1f438132, fp=7,  type=.vm
-thread: unwind on frame pc=[*]bytecode.Inst@2cb1f438132, fp=1,  type=.vm
-thread: unwind on frame pc=[*]bytecode.Inst@2cb1f4380a4, fp=0,  type=.init
-```
-
-`down` 은 `call: %6 = down(%11..%12)` 로 자신을 부르고 (main 은 `call: %1 = down(%6..%7)`) 각 프레임의 fp 는 이전 fp 에 "호출의 목적지 번호"를 더한 값이다: main(0) -> 1 -> 7(= 1+6) -> 13(= 7+6). 이것이 위의 겹침이다.
-
-```
-abs slot    0    1    2    3    4    5    6    7    8    9    10   11   12   13   14   15   16   17   18   19
-main  fp=0  %0   %1   %2   %3   %4   %5   %6
-down#1 fp=1      %0   %1   %2   %3   %4   %5   %6   %7   %8   %9   %10  %11  %12
-down#2 fp=7                                    %0   %1   %2   %3   %4   %5   %6   %7   %8   %9   %10  %11  %12
-down#3 fp=13                                                                 %0   %1   %2   %3   %4   %5   %6
-```
-
-각 줄은 한 프레임이 자기 번호(`%N`)로 부르는 절대 슬롯이다. 세로로 읽으면 `down#1` 의 `%6`(절대 7)이 `down#2` 의 `%0` 이고, `down#2` 의 `%6`(절대 13)이 `down#3` 의 `%0` 이다. 각 프레임에서 `%0` 이 반환 슬롯, `%1~%3` 이 callinfo/반환 주소/이전 fp, `%4` 가 callee 슬롯, `%5` 가 인자 `n` 이다.
-
-main 의 fp 는 0 이다. main 은 `CHK_STK` 가 없고(`--start` 아래 덤프에 없음), `%0` 한 칸을 "BC main frame check"용으로 비워 두고(bc_gen.zig:2370) `%1` 부터 지역을 쓴다. 스택 워커가 main 을 알아보는 방법은 단순히 `fp == 0` 이다(thread.zig:1106~1109, 타입 `.init`).
-
-같은 현상을 소스 수준에서도 확인했다. 지역 변수의 주소를 정수로 뽑아 재귀마다 차이를 찍는 프로그램(addr1.cy, 실습 2)이 `-72`(바이트) 즉 9슬롯을 일관되게 찍었고, 그 함수의 덤프는 `call: %9 = depth(%14..%16)` 로 목적지 번호가 9 이다.
-
-#### 호스트 함수 호출의 프레임
-
-`CALL_HOST`(vm.c:940)는 같은 레이아웃을 쓰되 callinfo 의 프레임 종류가 host 이고, callee 로 점프하는 대신 Zig 함수를 부른다.
-
-```c
-// src/vm.c:940~961 (요약)
+// src/vm.c:996  CALL
+CHECKPOINT();
 u16 base = pc[1];
-t->c.pc = NULL;                        // "호스트 프레임" 표시
-t->c.fp = stack + base;                // 호스트 함수가 인자를 찾는 기준
-stack[base]   = VALUE_HOSTCALLINFO(false);
-stack[base+1] = (Value)pc;             // 반환 주소: CALL_HOST 자신 (CALL 과 달리 pc 가 아직 안 넘어감)
-stack[base+2] = (Value)stack;          // 이전 fp
-HostFn fn = (HostFn)READ_U48(2);
-Ret res = fn(t);
-if (res != 0) { RETURN(RES_PANIC); }
-pc += CALL_INST_LEN;                   // 호스트 함수는 RET 없이 제자리로 돌아옴
+uintptr_t ret_fp = (uintptr_t)stack;
+stack += base;
+stack[0] = VALUE_CALLINFO(false, CALL_INST_LEN, 0);
+stack[1] = (uintptr_t)(pc + CALL_INST_LEN);
+stack[2] = ret_fp;
+pc = (Inst*)READ_U48(2);
+
+// src/vm.c:981  CHK_STK (callee의 첫 명령)
+stack -= ret_size;                       // fp를 반환 슬롯 앞으로. 스택 워커가 fp + ret_size로 callinfo를 찾는다
+if (stack + frame_size >= t->c.stack_end) RETURN(RES_STACK_OVERFLOW);
+
+// src/vm.c:1074  RET (ret_size == 1)
+pc = (Inst*)stack[2];
+stack = (Value*)stack[3];
 ```
 
-차이점 둘. (1) 반환 주소에 CALL 은 `pc + 5`(다음 명령어)를 넣지만 CALL_HOST 는 `pc`(자기 자신)를 넣는다. 스택 워커가 호스트 프레임의 호출 명령어를 찾을 때 `retPcPtr - call_inst_off` 를 쓰는데(debug.zig:517), 호스트 callinfo 의 `call_inst_off` 가 0 이기 때문에 두 값을 맞추는 선택으로 보인다(추정. 주석은 없다). (2) 호스트 호출 전에는 `CHECKPOINT()` 가 없다. 호스트 함수는 자기 안에서 오래 걸려도 인터럽트에 반응하지 못한다(`docs/decisions/project_vm_interrupt.md` "미정" 절이 인정한 한계).
+호출자 프레임과 callee 프레임이 겹친다: 호출자의 `%8`이 callee의 `%0`(반환 슬롯)이고 호출자의 `%13`이 callee의 `%5`(인자)다. `RET`은 반환값을 복사하지도 슬롯을 정리하지도 않는다. `CHK_STK`가 반환 슬롯을 0으로 초기화하지 않는 이유는 주석이 적는다: "Don't zero the ret memory since the parameters may depend on it. e.g. a = foo(&a)"(`src/vm.c:986`). `CALL`이 callee의 `CHK_STK`보다 먼저 `stack[0..2]`를 쓰는 것이 안전한 이유는 그 세 슬롯이 호출자 프레임 안(호출자가 `reg_end += 4`로 잡아 둔 자리, `src/bc_gen.zig:2884`)이기 때문이다.
 
-덤프 `call_host: %13 = int_fmt(%20..%22)` 를 해석하면: 반환 슬롯은 `%13~%15`(str 3개), `base = 16`, 호스트 함수의 `t->c.fp` 는 `F+16`, 인자 2개는 `F+20`, `F+21` 이다. 다음 절의 ABI 설명에서 이 숫자가 그대로 쓰인다.
+`CALL_HOST`(`src/vm.c:1008`)는 같은 레이아웃에 host callinfo를 쓰고 Zig 함수(`HostFn = uint8_t (*)(ZThread*)`, `src/vm.h:985`)를 부른다. 인자 · 반환은 C 인자가 아니라 스택 슬롯이고, `t->c.pc = NULL`이 "호스트 프레임"의 표시다. 0.4.2 이후 이 핸들러가 커졌다: 값 생성 C API의 할당 실패(`host_alloc_failed` → `zHostCallResult`), 호스트가 eval을 멈추는 `RET_AWAIT`, fiber를 멈추는 `RET_FIBER_AWAIT`(`FIBER_SWITCH_OUT`)가 들어왔다. `CALL_HOST`에는 `CHECKPOINT()`가 없다. 호스트 함수 안에서 막힌 실행은 VM이 끊지 못하고 호스트 함수가 스스로 `cl_thread_interrupted(t)`를 봐야 한다(4.9절).
 
-callinfo 의 비트 배치는 C 매크로(vm.h:107~108)와 Zig 의 `packed struct`(thread.zig:1155)가 같은 모양이어야 한다.
+0.4.2 장의 결함 FN_HOST(F-11)는 고쳐졌다: `stack[pc[1]] = addr | ((u64)1 << 63)`(`src/vm.c:1978`, 2026-11-06 `dfaab96a`). [실행] `c3_fnhost.cy`(`use math` · `g := math.sqrt` · `print(g(16.0))`)는 두 플랫폼에서 `4.0`이다.
 
-```
-bit 0        : ret_flag      (쓰기만 하고 읽지 않음)
-bit 1~7      : call_inst_off (이 프레임을 만든 호출 명령어의 길이. 언와인드에서 호출 명령어 위치 복원)
-bit 8~15     : stack_size    (옛 설계의 흔적. CALL 은 0 을 넣고 호스트는 4)
-bit 16~17    : type          0 = vm, 1 = host, 2 = init, 3 = gen
-```
+### 4.6 정수 산술과 overflow
 
-`VALUE_CALLINFO(false, CALL_INST_LEN, 0)` 은 `5 << 1 = 10`, `VALUE_HOSTCALLINFO` 는 `(4 << 8) | (1 << 16)` 이고 제너레이터용 `buildGenCallInfo`(vm.c:319)는 `3 << 16` 을 넣는다. `init` 타입(2)은 callinfo 에 실제로 쓰이지 않고 "fp == 0 이면 main"이라는 판정 결과로만 나온다.
-
-### 2.6 명령어 클래스별 구현
-
-132개 opcode 를 다 읽을 필요는 없다. 클래스별 대표를 읽으면 나머지는 같은 모양이다. 아래 `dump` 줄은 모두 `cyber compile` 로 얻은 실제 출력이다.
-
-#### (a) 상수와 이동
-
-- `CONST_16S`(635, 부호 확장), `CONST_16`(641), `CONST_32`(647, 아래 32비트만 쓰고 위 32비트는 그대로), `CONST_64`(618, 4단위 즉시값). `CONST_STR`(624)은 3슬롯 `String{buf=NULL, ptr, len}` 을 만든다(`buf == NULL` 은 정적 문자열, 소유권 없음). `True`/`False`(653)는 1/0.
-- `MOV`, `MOV_2/3/4`, `MOV_N`(675~714)은 슬롯 1/2/3/4/n 개를 복사한다. 값 타입이 여러 슬롯(str 3개, Option 2개)이라 크기별 변형이 있다.
-
-값이 슬롯 한 개보다 클 수 있다는 점이 NaN boxing VM(0.3)과의 큰 차이이다. 0.3 은 모든 값이 8바이트 NaN-boxed `Value` 하나였고, 0.4 는 정적 타입을 알기 때문에 타입 정보를 값에 싣지 않고, `str` 은 `{buf, ptr, len}` 세 슬롯, `?int` 는 `{tag, value}` 두 슬롯처럼 펼쳐 둔다(dump 에서 `%6..%9 = 'text'` 로 보임).
-
-#### (b) 점프와 CHECKPOINT
+0.5.0(2026-11-26 `b38209a3`)부터 부호 있는 정수(`int` = `i64`, `i32`, `i16`, `i8`)의 `+ - * **`, 단항 `-`, `/`는 결과가 타입에 들어가지 않으면 'Integer overflow.' panic이다. 빌드 모드와 무관하다(VM은 한 가지다). [문서: `project_int_overflow.md`]
 
 ```c
-// src/vm.c:851  JUMP_F: 조건이 거짓이면 앞으로 점프 (부호 없는 u16 오프셋)
-if (*(bool*)&stack[pc[1]]) { pc += 3; } else { pc += pc[2]; }
-
-// src/vm.c:867  JUMP: 부호 있는 오프셋. 뒤로 가면(루프 되돌이) 체크포인트
-int16_t offset = (int16_t)pc[1];
-if (offset < 0) { CHECKPOINT(); }
-pc += offset;
+// src/vm.c:302
+static inline i64 sextBits(u64 v, u16 bits) {
+    u8 ext = 64 - bits;
+    return (i64)(v << ext) >> ext;
+}
+// src/vm.c:308
+static inline bool fitsBits(i64 v, u16 bits) {
+    if (bits >= 64) return true;
+    i64 lim = (i64)1 << (bits - 1);
+    return v >= -lim && v < lim;
+}
+// src/vm.c:341  AddOvf · SubOvf · MulOvf의 몸체
+#define INT_OVF_BINOP(builtin) \
+    u16 dst = pc[1]; \
+    u16 bits = pc[4]; \
+    i64 left = sextBits(stack[pc[2]], bits); \
+    i64 right = sextBits(stack[pc[3]], bits); \
+    i64 res; \
+    if (builtin(left, right, &res) || !fitsBits(res, bits)) { \
+        panicIntOverflow(t); \
+        RETURN(RES_PANIC); \
+    } \
+    ...
 ```
 
-`bc_gen` 이 실제로 내는 점프는 조건부 앞 점프 `jump_f`(`pushEmptyJumpNotCond`), 무조건 `jump`(앞/뒤)뿐이다. `JUMP_T`(vm.c:859)를 내는 `pushEmptyJumpCond` 는 bc_gen.zig 어디에서도 부르지 않는다(rg 로 확인). 모든 루프는 맨 끝에서 `pushJumpBackTo`(chunk.zig:454)로 뒤로 `jump` 하므로 "역방향 JUMP == 루프 한 바퀴"이고, 이것이 interrupt/fuel 검사점이 된다(2.9절). 점프 오프셋이 u16 이라는 한계가 있다(7절 이슈 4).
+설계의 요점은 bits 피연산자다. 좁은 정수의 레지스터 위쪽 비트는 정의되지 않는 것이 VM의 규약이므로(`VALUE_AS_UINTEGER`의 주석 "Padding bits returned are undefined", `src/vm.h:119`), 검사 명령은 먼저 자기 폭으로 부호 확장하고 64비트 `__builtin_*_overflow`와 폭 검사(`fitsBits`)를 둘 다 한다. 같은 규약을 어긴 0.4.x의 `IDIV` · `IMOD` · `LSR`이 F-82(`i8(-8) / i8(2)`가 `124`)였고, 0.4.5에서 `bc_gen`의 `gen_width_binop`(`src/bc_gen.zig:2641`)이 연산 앞에 `sext` · `zext`를 넣는 식으로 고쳤다. 0.5.0의 검사 명령은 확장을 명령 안으로 넣은 것이다.
 
-#### (c) 호출과 반환
+나머지 정수 명령의 의미(0.5.10). [판독, 아래 실험으로 실행 확인]
 
-앞 절에서 CALL / CHK_STK / RET / RET_0 / RET_N / CALL_HOST 를 봤다. 나머지 호출 방식은 모두 "callee 슬롯(`base+3`)에 호출 대상 값을 두는" 규약을 쓴다. 이 예제(calls.cy)의 덤프로 확인하자.
-
-```
--- 1) 함수 포인터            fp := twice ; fp(21)
-0:72  .fn_vm:                          <- 함수 포인터 값을 레지스터에 만듦 (함수의 CHK_STK 주소 자체)
-0:77  .mov: %6 = %1                    <- 호출 대상을 callee 슬롯(base+3 = %6)에 복사
-0:80  .const_16s: %7 = 21              <- 인자는 base+4 = %7
-0:83  .call_ptr: ?..%3 = %6(%7..)      <- base = %3
-
--- 2) 클로저(Func 유니언)    add_k(5)
-0:116 .closure: %3 = closure(id=0, union_t=129, ncap=1, stack=false, vals={ 2, 0 })
-0:124 .mov: %8 = %3                    <- 클로저 객체를 callee 슬롯(base+3 = %8)에
-0:127 .const_16s: %9 = 5
-0:130 .call_union: ?..%5 = call_union(%9..)    <- base = %5
- ...
---5 `fn lambda`
-0:267 .chk_stk: ret=1, frame=8
-0:270 .captured: %7 = [%4 + 0]         <- callee 슬롯 %4 에서 캡처 0번을 읽음
-
--- 3) 트레이트 객체          s.area()
-0:166 .trait: %10 = trait(type=6, vtable=0, %4)    <- 덤프 오표기. 실제 피연산자는 dst=%4, impl=%6 (7절 이슈 5)
-0:171 .mov_2: %10 = %4                             <- {vtable 번호, impl} 두 슬롯을 callee 슬롯(%10)과 첫 인자(%11)로 복사
-0:174 .call_trait: ?..%7 = %10.vtable[9](%11..)    <- 덤프의 [9] 도 오표기 (7절 이슈 5)
-```
-
-- `CALL_PTR`(vm.c:1023)와 `CALL_UNION`(vm.c:1036)은 Zig 헬퍼 `zCallPtr`/`zCallUnion`(vm.zig:1048, 1077)으로 위임한다. 이유는 대상이 여러 종류(바이트코드 함수, 호스트 함수, 클로저)라서 분기가 많고 그 코드를 핫 루프에 넣고 싶지 않기 때문일 것이다(추정). `callPtrInst`(thread.zig:684)는 callee 슬롯의 값에서 상위 비트(63번)를 보고 호스트 함수인지 바이트코드 함수인지 가른다: 호스트면 `self.c.pc/fp` 를 쓰고 직접 호출한 뒤 `pc + 2` 로 돌아오고, 바이트코드면 CALL 과 같은 callinfo/반환 주소/이전 fp 를 `base_ptr[0..2]` 에 쓰고 `(pc = 함수 주소, fp = base_ptr)` 를 돌려준다. 이 둘은 VM 루프로 돌아와 `pc = res.pc; stack = res.fp;` 로 반영된다.
-- 클로저는 힙 객체이다. `CLOSURE`(vm.c:1120)는 캡처할 레지스터 번호들을 명령어 뒤에 붙여 두고(`7 + numCaptured` 단위), `zAllocClosure -> Heap.allocClosure`(heap.zig:1332)가 `{kind=closure, pc, numCaptured, 캡처한 값들...}` 를 만든다. 캡처한 값은 `^T` 박스 포인터이고 pinned 가 아니면 retain 한다. 클로저를 호출하면 클로저 객체가 callee 슬롯에 있으므로 callee 는 `CAPTURED dst, closure_reg(%4), idx`(vm.c:1523)로 읽는다.
-- `CALL_TRAIT`(vm.c:963)는 `zCallTrait`(vm.zig:864)가 `fp[base+3]` 의 vtable 번호로 `t.c.vm.vtables[vtable][vtable_idx]` 에서 함수 주소(상위 비트가 호스트 구분)를 꺼내 호출한다. 트레이트 값은 `{vtable 번호, impl 포인터}` 두 슬롯이다(`TRAIT dst, impl, type_id, vtable`, vm.c:1281이 `stack[dst] = vtable; stack[dst+1] = impl;` 로 만든다). `gen_call_trait`(bc_gen.zig:1313)은 이 값을 callee 슬롯과 첫 인자 자리(`base+3`, `base+4`)에 걸쳐 놓으므로("Trait struct is reserved over the callee and the first argument") 구현 함수의 첫 인자 `self` 가 자연히 impl 포인터가 된다.
-- `FN_VM`(vm.c:1711)은 함수 주소를 그대로 레지스터에 넣는다. `FN_HOST`(vm.c:1716)는 호스트 함수 주소에 상위 비트 표지를 붙이는 명령어이지만 동작하지 않는다(7절 이슈 1: `1<<63`).
-- 체크포인트는 `CALL`, `CALL_TRAIT`, `CALL_PTR`, `CALL_UNION` 에 있고 `CALL_HOST` 에는 없다.
-
-#### (d) 로드, 스토어, ADDR, NEW
-
-구조체는 값으로 레지스터에 펼쳐 있다. 필드를 읽고 쓰려면 "주소 + 바이트 오프셋"으로 접근해야 하므로 두 단계이다.
-
-```
-0:6   .addr: %9 = &%5                  <- %5 슬롯의 "스택 주소"를 %9 에 (ADDR, vm.c:1291)
-0:39  .store_64: [%9 + 0] = %10        <- %9 가 가리키는 곳 + 0바이트에 8바이트 쓰기 (STORE_64)
-0:217 .load_64: %14 = [%15 + 8]        <- %15 가리키는 곳 + 8바이트에서 읽기 (LOAD_64)
-```
-
-`ADDR` 는 `(HeapObject*)(&stack[pc[2]])` 를 `stack[dst]` 에 쓴다(힙이 아니라 스택 슬롯의 주소). `LOAD_8/16/32/64`, `LOAD_2W/3W/4W`(2~4슬롯), `LOAD_N`(memcpy)와 `STORE_*` 가 같은 모양으로 폭과 슬롯 수별 변형이다. 힙 객체와 스택 위 구조체가 같은 접근 방식(포인터 + 오프셋)을 쓰므로 `ADDR` 한 번이면 둘을 구분할 필요가 없다. 대가로 "스택 안을 가리키는 포인터"가 생겨서 스택을 `realloc` 할 때 고쳐 써야 한다(2.3절).
-
-`NEW dst, type_id, size`(vm.c:1269)는 `allocObjectInit` 로 `size <= 32` 바이트면 풀 객체(`zAllocPoolObject`), 크면 큰 객체(`zAllocBigObject`)를 할당해 포인터를 `dst` 에 둔다. 힙 객체의 구조와 retain/release 는 [06-memory-ownership.md](06-memory-ownership.md)에서 다룬다.
-
-#### (e) 산술과 비교, 그리고 의미의 세부
-
-`vm.c:1559~1668` 의 정수 산술은 대부분 한 줄이다. 어떤 의미를 갖는지 실제로 돌려 확인했다(arith.cy. `fn id(x int) -> int: return x` 로 값을 통과시켜 상수 폴딩을 피했고, `max := id(9223372036854775807)`, `min := id(-9223372036854775807 - 1)` 에서 `print('max + 1   = %{max + 1}')` 형태로 한 줄씩 찍었다. 덤프에서 `imul`, `idiv`, `imod`, `lsl`, `lsr` 이 쓰였음을 확인했다. 실행 환경은 aarch64 macOS).
-
-```
-max + 1   = -9223372036854775808      <- 두 보수 wrap-around
-max * 2   = -2
-min - 1   = 9223372036854775807
--min      = -9223372036854775808
-min / -1  = -9223372036854775808      <- 이 경우 "trap" 이 아니라 wrap
-min % -1  = 0
-7 / -2    = -3                        <- C 와 같이 0 쪽으로 자름
--7 / 2    = -3
-7 % -2    = 1
--7 % 2    = -1
-1 << 63   = -9223372036854775808
-1 << 64   = 1                         <- 시프트 횟수가 64 이상이면 mod 64
-1 << 65   = 2
-1 << 256  = 1                         <- (256 & 0xff) == 0
--8 >> 1   = 9223372036854775804       <- 산술 시프트가 아니라 논리 시프트
--8 >> 70  = 288230376151711743
-1 << -1   = -9223372036854775808
-```
-
-| 연산 | 구현 | 정리 |
+| 연산 | 핸들러 | 의미 |
 |---|---|---|
-| `Add`, `Sub`, `MUL` | `UINT_BINOP`, u64 연산 | 정의된 wrap-around. 오버플로 검사 없음 |
-| `IMUL`, `Neg` | `INTEGER_BINOP`, i64 연산 | C 의 부호 있는 오버플로(엄밀히는 UB). build.zig:661 이 `sanitize_c = .off` 로 trap 을 껐고 실측은 wrap |
-| `IDIV`, `IMOD` | 0 검사 후 `/`, `%` | 0 이면 `panicDivisionByZero`("Division by zero.") + `RES_PANIC`. 0 외에는 검사 없음 |
-| `LSL`, `LSR` | `UINT_BINOP`, 횟수는 `right & 0xff` | 횟수 64 이상은 C 에서 UB 이고 실측은 CPU 의 mod 64. 부호 있는 `>>` 도 논리 시프트(산술 시프트 opcode 가 없음) |
-| `Pow` | `ipow`(vm.c:274) | 음수 지수는 `1^-1 = 1`, `(-1)^-1 = -1`, 나머지는 0 |
-| `F2I` | `(i64)val` | 실측: `1e30 -> 9223372036854775807`, `-1e30 -> 최솟값`, `NaN -> 0`. 이는 arm64 의 변환 명령이 포화(saturate)하기 때문이고 C 로는 UB 라 x86-64 에서는 다르게 나올 수 있다(일반 지식, 미확인) |
+| `int` `+ - *` | `AddOvf` · `SubOvf` · `MulOvf` `src/vm.c:1858` ~ `1866`, 상수 덧셈은 `AddI16Ovf` | 넘치면 panic |
+| 단항 `-` | `NegOvf` `src/vm.c:1880` | `-int.min`은 panic |
+| `/` | `IDIV` `src/vm.c:1795`, bits 피연산자 | 0이면 'Division by zero.', `right == -1`이면 `-left`가 폭에 드는지 검사. C의 `INT64_MIN / -1`을 피한다(F-220) |
+| `%` | `IMOD` `src/vm.c:1836` | `right == -1`이면 언제나 0(Rust는 `MIN % -1`만 panic이고 그 밖의 `x % -1`은 0, Zig `@rem`은 0) |
+| `**` | `Pow`, `ipow` `src/vm.c:274` | 곱마다 `__builtin_mul_overflow` |
+| raw `r8` ~ `r64`의 `+ - *` | `Add` · `Sub` · `MUL`(u64) | 감긴다 |
+| `<<`, `>>` | `LSL` · `LSR` `src/vm.c:1741`, `1746` | 횟수는 `right & 0xff`. `>>`는 부호 있는 정수에도 논리 시프트. 산술 시프트는 메서드 `asr`(`ASR` `src/vm.c:1751`, 0.4.5) |
+| `int(float)` | `F2I` `src/vm.c:1908` | NaN · `[-2^63, 2^63)` 밖은 'The float is NaN or out of the range of `int`.' panic(F-222) |
 
-`min / -1` 이 wrap 하고 끝나는 것은 arm64 의 `sdiv` 가 이 경우 trap 하지 않기 때문이다. x86-64 의 `idiv` 는 같은 입력에서 하드웨어 예외(SIGFPE)를 낸다(일반 지식). 이 VM 의 `IDIV` 는 0 만 검사하므로 x86-64 에서는 모델이 쓴 스크립트의 `x / -1` 한 줄이 호스트 프로세스를 죽일 수 있다(추정, 미확인). 에이전트 루프용으로 쓸 때 한 번 확인해 둘 항목이다.
+비용은 이렇다. `s += 1` 한 문장이 4단위(`add_i16`)에서 5단위(`add_i16_ovf`)가 됐다(`project_int_overflow.md` "구현"). 어셈블리로 보면 aarch64 `AddOvf` 핸들러는 피연산자 로드 뒤 `lsl` · `asr` 쌍 두 번(부호 확장), `adds` + `b.vc`(64비트 넘침), `fitsBits`의 비교 두 번이 더해진다. 0.4.2의 `Add` 핸들러가 로드 둘 · `add` · 저장 · dispatch였던 것에 비해 십여 명령이 는다. 그래도 본문 시간은 0.4.3 → 0.5.10에서 그대로다(`project_startup_compile_cost.md`의 본문 시간 표: fib 19.3 → 20.4 ms, for 27.0 → 27.8 ms, M1 Max). dispatch와 메모리 접근이 지배적인 인터프리터에서 검사 비용이 상대적으로 작다는 3.3절의 논거가 측정으로 뒷받침되는 셈이다. 다만 fib의 0.4.3 → 0.5.0 사이 +1.2 ms(약 6%)가 검사 명령 때문인지는 가르지 않았다. [문서]
 
-폭이 좁은 정수(`i8`, `i32`)는 별도 opcode 없이 64비트 연산을 하고, 필요한 곳에서 `SEXT`/`ZEXT` 로 정규화한다. 실험(narrow.cy, narrow2.cy):
+컴파일 타임 평가(`cte`)도 같은 결과를 낸다: 넘치는 상수 식은 'Integer overflow.' 컴파일 오류다(실험 E4). 그런데 매뉴얼 `docs/docs.md:6357`은 아직 "an integer wraps at its width"라고 적는다. 0.5.0 이전 서술이 남은 문서 불일치다(발견 D-1).
 
-```
-i32 max + 1 = -2147483648
-i8 127 + 1 = -128
-i8 -128 - 1 = 127
-i32 max * 2 = -2
-i8 100 * 2 = -56
-```
+### 4.7 스택: 성장, 상한, 포인터 보정
 
-덧셈 결과의 위쪽 비트는 정리되지 않은 채 남고(`add` 만 있고 `sext` 가 없음), 비교 직전에 `sext` 가 붙는다(`sext: ...; sext: ...; lt: %16 = %2 < %17`). 좁은 정수 타입의 레지스터 위 비트가 "정의되지 않은 값"이라는 규약이다(vm.h:120 `VALUE_AS_UINTEGER` 주석: "Padding bits returned are undefined"). 새 opcode 를 만들 때 이 규약을 깨면 비교 결과가 틀린다.
+스레드 스택은 `Value[]` 하나이고 511슬롯(약 4 KB, `InitStackLen`, `src/thread.zig:39`)에서 시작한다. `CHK_STK`(또는 generator 재개 `GEN_NEXT` · `GEN_END`)가 `RES_STACK_OVERFLOW`를 내면 `growStackAuto`(`src/thread.zig:1368`)가 1.5배(최소 16슬롯)로 키운다. fiber는 자기 스택을 64슬롯(512 B, `InitFiberStackLen`, `src/thread.zig:41`)에서 시작해 같은 규칙으로 키운다.
 
-비교는 `LT/GT/LE/GE`(부호 있는 i64), `ULT/UGT/ULE/UGE`(부호 없는), `FLT...`(f64), `FLT32...`(f32)로 나뉘고, 동치 검사는 `CMP`(64비트 전체), `CMP_8`(하위 8비트: bool/byte), `CMP_STR`(길이 비교 후 바이트 단위 비교 루프, vm.c:1152)이다.
-
-#### (f) Retain/Release와 소멸
-
-`Retain`, `RetainNZ`(null 이면 건너뜀), `Release`, `ReleaseOpt`, `DTOR_STR`, `COPY_STR` 는 힙 객체의 참조 카운트(rc)를 올리고 내리는 명령어이다. `Release` 는 rc 를 내리고 0 이 아니면 `pc[2]` 오프셋만큼 건너뛴다. 0 이 되면 바로 뒤에 이어진 소멸 코드(`call core.@deinitObject` 등, 앞 호출 예의 덤프 끝부분 참고)가 실행된다. 이 구조는 06 챕터의 소재이다.
-
-### 2.7 호스트 함수 ABI
-
-호스트 함수(host function)는 Zig 로 구현해 VM 에 붙인 함수이다. Cyber 쪽에서는 `#[bind]` 로 선언하고(`core.cy:165~166`: `#[bind]` + `-fn prints_(s str)`) Zig 쪽에서는 이름 표에 등록한다(core.zig:84: `.{"prints_", cFunc(prints)}`). 연결 과정(bindings, 모듈 로더)은 [08-embedding-builtins-tests.md](08-embedding-builtins-tests.md)에서 다루고, 여기서는 호출될 때 스택에서 무슨 일이 일어나는지만 본다.
-
-시그니처는 이것뿐이다.
-
-```c
-// src/vm.h:921
-typedef uint8_t (*HostFn)(ZThread* t);
-```
-
-인자도 반환값도 C 인자/반환으로 주고받지 않는다. 호출 규약은 "스택 프레임에 정해진 위치로"이다. 반환 값 `uint8_t` 는 성공 `0`(`C.RetOk`), 그 외는 패닉이다(vm.c:957 `if (res != 0) RETURN(RES_PANIC)`).
-
-인자와 반환 슬롯의 위치는 CALL_HOST 가 `t->c.fp = stack + base` 로 정해 준다(2.5절). 호스트 함수는 `Thread` 의 도우미로 이 위치를 읽는다.
-
-| 도우미 | 위치 | 하는 일 |
-|---|---|---|
-| `t.ret(T)` / `t.ret_sized(n)` | thread.zig:543, 547 | `fp_end = fp + 4` 로 "인자 시작"을 세팅하고 `fp - 반환 슬롯 수` 를 포인터로 돌려준다 (반환 슬롯은 fp 앞쪽) |
-| `t.param(T)` | thread.zig:561 | `fp_end` 에서 `T` 를 읽고 `fp_end` 를 그 슬롯 수만큼 전진 |
-| `t.getValue(i)` / `getInt(i)` ... | thread.zig:605 | `fp[CallArgStart + i]` 를 인덱스로 직접 읽음 |
-| `t.ret_panic(msg)` | thread.zig:808 | 메시지를 복사해 `panic_payload`/`panic_type` 에 기록하고 `C.RetInterrupt` 를 돌려줌 |
-
-`prints_` 와 `int_fmt` 가 실제 코드 예이다.
+상한(0.4.4, `f03cf24c`, F-40). [문서: `project_stack_limit.md`]
 
 ```zig
-// src/builtins/core.zig:1256  (print 의 실제 출력 담당)
-pub fn prints(t: *cy.Thread) callconv(.c) C.Ret {
-    _ = t.ret(void);                         // 반환 슬롯 0개, fp_end 를 인자 시작(fp+4)으로
-    const str = t.param(cy.heap.Str);        // 3슬롯(buf, ptr, len)을 읽고 fp_end += 3
-    defer t.heap.destructStr(&str);          // 인자로 받은 문자열의 소유권을 넘겨받아 해제
-    t.c.vm.print.?(@ptrCast(t.c.vm), C.to_bytes(str.slice()));
-    return C.RetOk;
-}
-
-// src/builtins/core.zig:2173
-fn int_fmt(t: *cy.Thread) anyerror!C.Ret {
-    const ret = t.ret(cy.heap.Str);          // fp - 3 슬롯에 str 를 써서 돌려줄 것
-    const val = t.param(i64);                // 인자 1: fp[4]
-    const format = std.enums.fromInt(NumberFormat, t.param(i64)) orelse return error.InvalidEnumTag;  // 인자 2: fp[5]
-    ret.* = try intFmtExt(&t.heap, val, format, .{});
-    return C.RetOk;
-}
-```
-
-앞 절의 `call_host: %13 = int_fmt(%20..%22)` (호출자 fp 를 F 라 하면 base = F+16)에 대입하면:
-
-```
-F+13  F+14  F+15 |  F+16     F+17     F+18    F+19     F+20      F+21
-[ ret.buf, ret.ptr, ret.len ] | callinfo  반환pc   이전fp   callee   [ val ]   [format]
- <- t.ret(Str) = fp-3 부터 ->   ^ t->c.fp   (host)                    t.param(i64) 두 번
-                                                                      (fp_end: F+20 -> F+21 -> F+22)
-```
-
-반환값은 호스트 함수가 호출자의 목적지 레지스터(`%13~%15`)에 직접 쓴다. `Str` 가 3슬롯이므로 반환 슬롯도 3개이다. `Value` 하나를 돌려주던 0.3 의 `Value f(VM*, Value* args, u8 nargs)` 와 비교하면(vm.c 0.3: `Value res = fn(vm, newStack + CALL_ARG_START, numArgs); newStack[0] = res;`) 반환이 멀티 슬롯으로 일반화된 것이다(0.3 의 임베딩 C API 쪽 호스트 함수 시그니처와의 비교는 08 챕터). Zig 의 `anyerror!C.Ret` 를 쓰는 함수는 `zErrFunc`/`zErrFunc2`(core.zig:387, 401)가 감싸서, 에러가 나면 `prepPanicZError`(core.zig:419)가 `@errorName(err)` 를 패닉 메시지로 바꾼다. 그래서 `int_fmt` 에 잘못된 포맷 값을 주면 패닉 메시지가 `InvalidEnumTag` 같은 Zig 에러 이름이 된다.
-
-#### fp/pc 보존과 스택 트레이스
-
-CALL_HOST 의 `t->c.pc = NULL; t->c.fp = stack + base;` 는 호스트 함수가 불린 동안 "현재 프레임은 호스트 프레임"이라는 상태를 만든다. 이것이 스택 트레이스에 미치는 영향을 실험으로 확인했다.
-
-1. 호스트 함수가 패닉을 반환하면 CALL_HOST 의 `RETURN(RES_PANIC)` 가 `t->c.pc/fp` 를 다시 VM 프레임(`CALL_HOST` 명령어와 호출자 fp)으로 덮어쓴다. 그래서 `panic('boom')` 같은 호스트 함수가 낸 패닉의 트레이스에는 호스트 프레임이 나오지 않고, 호출 지점이 `down:` 프레임의 한 줄로 찍힌다(5절 실습 3, p2.cy).
-2. 호스트 프레임이 트레이스에 나오는 경로는 둘뿐이다. 하나는 호스트 함수 안에서 현재 위치의 트레이스를 요구할 때이다. `meta.stack_trace()`(meta.zig:189)는 `recordCurFrames`(thread.zig:930)로 현재 프레임부터 걷고, 첫 프레임이 호스트 프레임(`pc == NULL`)이어서 `<host>: stack_trace` 줄이 나온다(실습 3). 다른 하나는 트레이스 빌드의 크래시/Zig 패닉 핸들러(`thread_signal_host_panic`, debug.zig:181)로, 매 명령어 직전에 저장한 `trace_pc/trace_fp` 를 쓰고 CALL_HOST 에서는 `trace_pc = NULL` 이므로(vm.c:947~948) 호스트 프레임부터 시작해 `panic at t0@host_call:` 로 출력한다.
-3. Zig 쪽에서 VM 을 재진입시키는 `callFunc2`(thread.zig:326)는 호출 전에 `pc`, `fp`, `fp_end` 를 저장했다가 성공하면 복원한다(thread.zig:331~333, 369~371). 주석(327~330)이 이유를 밝힌다: `fp_end` 는 호스트 함수가 `param()` 으로 인자를 소비할 때 움직이므로, 복원하지 않으면 재진입을 반복할 때 스택이 한없이 자란다.
-
-### 2.8 패닉과 언와인드
-
-패닉(panic)은 "복구할 수 없는 오류로 이 스레드의 실행을 끝내는 것"이다. 0.4 에는 `catch` 도 `PushTry/Throw` 도 없다(0.3 에는 있었음, 0.3 vm.c 의 `CASE(PushTry)`, `CASE(Throw)`). 에러 값은 `Result` 로 돌려주고, 못 다루는 것은 패닉이 된다. 패닉이 시작되고 출력되기까지의 전체 경로이다.
-
-```
-[발생]  VM 명령어                        호스트 함수
-        panicStaticMsg(t, "Division by zero.")   t.ret_panic("msg")
-          panic_payload = ptr | (len << 48)        dupe 한 메시지, panic_type = PANIC_MSG
-          panic_type = PANIC_STATIC_MSG            return C.RetInterrupt
-        RETURN(RES_PANIC)                        CALL_HOST: res != 0 -> RETURN(RES_PANIC)
-            │                                          │
-            └────────────────┬─────────────────────────┘
-                             ▼
-[Zig]   Thread.exec_auto (thread.zig:469)   res == RES_PANIC
-          └ handleExecResult (415) -> handleInterrupt (426)
-               ├ main thread 면 stopSpawnedThreads()   (워커가 힙을 건드리지 않게)
-               ├ self.unwinding = true  (패닉 중 패닉이면 abort)
-               └ thread.panic (thread.zig:35)
-                    ├ unwindStack (970)        프레임을 거슬러 올라가며 compact_trace 에 (pc, fpOffset) 기록
-                    ├ allocStackTrace (debug.zig:592)   pc -> 소스 위치/함수 이름
-                    └ freeHeapPages (108)      이 스레드의 힙 객체를 전부 해제
-[출력]  CLI: thread_panic_summary -> "panic: msg\n\n" + 프레임들, exit(1)   (main.zig:280, 299)
-```
-
-#### unwindStack: 스택 워크
-
-`unwindStack`(thread.zig:970)은 패닉이 난 `(pc, fp)` 에서 시작해 프레임 하나씩 거슬러 올라간다. 프레임에서 callinfo 위치를 찾는 일이 `getFrame`(thread.zig:1104)이다.
-
-```zig
-// src/thread.zig:1104 (요약)
-pub fn getFrame(t, stack, fp_off, opt_pc) FrameInfo {
-    if (opt_pc) |pc| {
-        if (fp_off == 0) return .{ .base = null };               // main 프레임 (.init)
-        const metadata = cy.debug.get_pc_func_metadata(t.c.vm, pc);   // pc 가 속한 함수의 ret_size
-        return .{ .base = stack.ptr + fp_off + metadata.ret_size };   // callinfo 위치
-    } else {
-        return .{ .base = stack.ptr + fp_off };                  // pc == null: 호스트 프레임, fp 가 곧 base
+// src/thread.zig:1368
+pub fn growStackAuto(self: *Thread, handle_panic: bool) !void {
+    @branchHint(.cold);
+    if (self.c.stack_len >= self.c.stack_limit) {
+        ... "Stack overflow. The stack limit is {} bytes." ...
+        return self.stack_panic(handle_panic, msg);
     }
-}
+    var growSize = self.c.stack_len / 2;
+    ...
+    if (newCap > self.c.stack_limit) newCap = self.c.stack_limit;
+    if (cy.MemAccount.of(self.alloc)) |acct| {
+        if (!acct.fits((newCap - self.c.stack_len) * @sizeOf(Value))) return self.stack_panic(handle_panic, "OutOfMemory");
+    }
+    ...
 ```
 
-VM 프레임의 fp 는 반환 슬롯 맨 앞이므로(2.5절) callinfo 를 찾으려면 `ret_size` 를 알아야 하고, 이것은 pc 로 "이 pc 를 포함하는 함수"를 찾아 그 함수의 첫 명령어(`chk_stk`)의 피연산자를 읽어서 얻는다(`get_pc_func_metadata`, debug.zig:46: 함수 시작 오프셋 테이블 `func_table` 을 이진 탐색한 뒤 `metadata_pc + 1` 에서 `ret_size`, `+3` 에서 `stack_size`). 프레임 종류(`FrameType`)별 처리는 이렇다.
+- 기본 상한은 16 Mi 슬롯 = 128 MiB(`default_stack_limit`, `src/thread.zig:387`), 호스트는 `cl_vm_set_stack_limit`(`src/lib.zig:499`)로 바꾼다. 상한 검사는 `growStackAuto` 한 곳이고, 그 성장 경로는 cold로 표시되어 핫 루프에는 `CHK_STK`의 비교 하나만 남는다.
+- `CHK_STK`에서 멈추면 callee 프레임에는 아직 debug sym이 있는 명령이 없다(`chk_stk`는 optional debug sym). `stack_panic`(`src/thread.zig:1402`)은 그래서 pc · fp를 호출 지점으로 옮긴 뒤 unwind한다. 트레이스 맨 위가 재귀 호출 줄인 이유다(실험 E5).
+- 수백만 프레임의 트레이스는 양 끝 `trace_edge_frames`(20) compact frame만 남기고 `... N frames omitted ...` 한 줄로 줄인다(`allocStackTraceCapped`, `src/debug.zig:662`). 실험 E5에서 양 끝이 40줄씩 찍히는 것은 인라인된 재귀 한 단계가 compact frame 하나당 두 줄(인라인 지점 + 호출자)을 만들기 때문이다.
 
-| 종류 | 판정 | 기록 | 다음 프레임 |
-|---|---|---|---|
-| `.init` (main) | `fp_off == 0` | (pc, fp) 기록 후 종료 | 없음 |
-| `.vm` | callinfo.type == 0 | (pc, fp) | `prev.pc = 반환주소 - call_inst_off`(= 호출 명령어 자신), `prev.fp = 이전 fp` |
-| `.host` | type == 1 | (null, fp) | 위와 같음 |
-| `.gen` | type == 3 | (pc, fp) | `gen.prev_fp` 로 제너레이터를 부른 쪽으로 (thread.zig:1006~1010) |
+이동 시 포인터 보정은 `growStackPrecise`(`src/thread.zig:1449`)가 한다. 제자리 `resize`가 실패해 새 블록으로 복사하면, 프레임을 거슬러 올라가며 각 프레임의 호출 지점 pc로 `ptr_table`에서 포인터 레이아웃(`PtrSlot` 비트집합)을 찾아 `patch_frame_ptrs`(`src/thread.zig:162`)로 옛 범위의 주소를 새 범위로 옮긴다. 레이아웃은 `bc_gen`의 `push_site_ptr_layout`(`src/bc_gen.zig:4179`)이 호출 지점마다 기록한다. 0.4.2 이후 이 표의 구멍이 다섯 번 드러났다. [문서: `project_stack_ptr_patch.md`, `docs/releases/0.4.13.md`]
 
-"반환 주소 - call_inst_off" 가 핵심 요령이다. CALL 은 반환 주소로 다음 명령어를 저장하지만(`pc + 5`), 소스 위치는 호출 명령어에 붙어 있으므로 callinfo 의 `call_inst_off`(CALL 이면 5, CALL_PTR 이면 2...)를 빼서 호출 명령어의 주소를 복원한다. `call_inst_off` 가 비트 필드에 있는 이유가 이것이다(thread.zig:1159~1163 주석: "the call convention prefers to advance the pc before saving it so stepping over the call will already have the correct pc").
+| 발견 | 구멍 | 수정 |
+|---|---|---|
+| F-10 | 걷기 루프가 main(`.init`) 프레임에서 패치 없이 끝났고, `call_ptr` · `call_union` · `call_trait` 지점은 레이아웃을 남기지 않았다 | 2026-11-08 `c94f1569` |
+| F-156 | wasm32: 8바이트 칸에 4바이트 포인터 둘이 들어가는데 위 절반을 놓치고, 아래 절반 보정이 칸 전체를 덮었다 | 0.4.13, `PtrSlot.ptr_hi` |
+| F-157 | choice의 앞 case가 첫 payload 칸을 표시하면 뒤 case의 벡터는 첫 원소만 보정 | 0.4.13 |
+| F-158 | 취소된 fiber의 cancel pad가 부른 `@deinit`이 스택을 옮기면 아래 프레임의 borrow가 옛 스택을 가리킴(pad 시작 pc가 `ptr_table`에 없었음) | 0.4.13, `gen_cancel_pads`가 pad 시작에 레이아웃 기록 |
+| F-159 | wasm32: 칸의 두 절반이 서로 다른 case에서 포인터일 때 조건을 칸 단위로 합침 | 0.4.13, `PtrSlot.split` |
 
-#### pc -> 소스 위치: 디버그 테이블
+fiber 스택이 들어오면서 보정 대상도 늘었다. 멈춘 fiber는 자기를 시작한 스택의 borrow를 가질 수 있으므로(`scope` 블록), 그 스택이 옮겨지면 멈춘 모든 fiber의 프레임도 걷는다(`patchFiberPtrs`, `src/thread.zig:1425`).
 
-`compactToStackFrame`(debug.zig:506)은 `getDebugSymByPc` 로 pc 에 대응하는 `DebugSym{pc, loc, frameLoc, file}` 를 찾고, `loc`(소스 오프셋)에서 줄/열을 계산한다(`computeLinePos`). 두 가지를 알아야 한다.
+이 구조의 근본 약점은 "포인터가 어디 있는지를 런타임이 모른다"는 2.1절의 대가 그대로다. Go는 같은 문제를 GC용 stack map과 공유해서 GC 테스트가 함께 지켜 주지만, Cyber의 `ptr_table`은 스택 이동 한 곳에서만 쓰이고(`get_ptr_layout`의 호출처는 `growStackPrecise`와 `patchFiberPtrs`) 이동이 제자리 확장으로 끝나면 구멍이 드러나지도 않는다. 결정 문서가 남긴 열린 위험은 C 콜백으로 VM에 다시 들어간 뒤의 이동이다(`CALL_HOST` · `callFunc2`의 pc가 `ptr_table`에 없음). [실행] 실험 E8은 함수 포인터 호출(`call_ptr`) 아래 20만 단계 재귀로 스택을 옮긴 뒤 main의 `&x`와 인자로 넘긴 `&x`가 모두 맞는 값을 읽음을 보인다.
 
-1. 탐색이 선형이다. `indexOfDebugSymFromTable`(debug.zig:110)은 "TODO: Binary search" 주석이 붙은 for 루프이고 pc 가 정확히 일치하는 항목만 찾는다. 즉 패닉이 나는 바이트코드 명령어마다 정확히 debug sym 이 있어야 한다. 이는 컴파일러가 보장한다: 실패할 수 있는 명령어는 `pushFCode`(chunk.zig:717)로 내보내 debug sym 을 붙이고, 일반 `pushCode` 는 트레이스 빌드나 `gen_all_debug_syms` 일 때만 붙인다(chunk.zig:681~685). 릴리스 빌드에서 새 "패닉할 수 있는" 명령어를 만들면서 `pushCode` 를 쓰면 트레이스가 `error.NoDebugSym` 으로 실패한다. fuel 검사점을 넣을 때 실제로 `.jump` 가 그랬다고 `project_vm_interrupt.md` 가 적는다.
-2. 인라인된 함수는 가짜 프레임을 만든다. `allocStackTrace`(debug.zig:592~611)는 인라인된 callee 의 pc 를 만나면 `getInlineSite`(debug.zig:620)로 호출자 프레임을 한 줄 더 추가한다. `src/test/functions/inline_call_panic.cy` 가 이 동작의 테스트이다. 실제 실행에서 `outer` 가 `main` 에 인라인되어도 `inner`, `outer`, `main` 세 줄이 모두 나온다(다음 실행 결과).
+### 4.8 panic, unwind, sweep
 
-패닉 직후 실제로 출력되는 모양은 이렇다(`src/test/functions/inline_call_panic.cy` 실행, 경로 줄임).
+panic은 두 곳에서 시작한다. VM 명령은 `panicStaticMsg`(`src/vm.c:314`)로 메시지 포인터와 길이를 `panic_payload` 한 칸(하위 48비트 포인터, 상위 16비트 길이)에 싣고 `RETURN(RES_PANIC)`. 호스트 함수는 `t.ret_panic(msg)`(`src/thread.zig:1306`)로 메시지를 복사하고 0이 아닌 값을 돌려준다. 그 뒤는 같다.
 
 ```
-panic: Division by zero.
-
-.../inline_call_panic.cy:2:12 inner:
-    return 10 / x
-           ^
-.../inline_call_panic.cy:5:12 outer:
-    return inner(x) + 1
-           ^
-.../inline_call_panic.cy:8:7 main:
-print(outer(0))
-      ^
+exec_auto → handleExecResult (src/thread.zig:870) → handleInterrupt (:881)
+  ├ main thread면 VM.stopSpawnedThreads()      플래그 2를 세우고 worker 풀이 빌 때까지 대기 (src/vm.zig:565)
+  ├ unwinding이면 std.debug.panic("Panic during unwinding. TODO: Abort.")
+  └ thread.panic (src/thread.zig:45)
+       ├ recordPanicTrace → allocContextTrace   unwindStack + allocStackTraceCapped. fiber면 resume 지점으로 이어 걷는다
+       ├ exitFibers                               root 스택으로 돌아간다
+       ├ freeHeapPages (src/thread.zig:309)        힙의 모든 살아 있는 객체를 destroyObject(obj, fatal=true)
+       ├ main이면 VM.runCleanups()                 cl_vm_add_cleanup으로 등록한 호스트 정리
+       └ heap.releaseFreePages()                   한도까지 자란 힙을 돌려준다
 ```
 
-각 프레임은 `{파일}:{줄}:{열} {함수이름}:` + 소스 한 줄 + `^` 이다(`writeStackFrames`, debug.zig:459). 호스트 프레임은 `<host>: {이름}` 한 줄이다(debug.zig:484~491).
+`thread.panic`의 첫 주석은 0.4.2와 같이 "TODO: Run stack error destructors."다(`src/thread.zig:50`). 정확한 규칙은 이렇다. [판독]
 
-#### freeHeapPages: 힙 정리
+1. 스택 프레임의 지역 변수에 대해서는 아무것도 돌지 않는다. `unwindStack`(`src/thread.zig:1578`)은 트레이스용 `(pc, fp)`만 모은다.
+2. `freeHeapPages`는 힙 페이지를 순서대로 훑으며 `destroyObject(obj, true)`를 부른다. `fatal = true`이면 `destroyObject`(`src/heap_value.zig:663`)는 자식 값의 소멸(`destructValueAt`)을 건너뛰고 메모리만 돌려준다. 객체 사이의 의존을 무시하고 한 번씩 해제하므로 이중 해제가 없다. 사용자 정의 `@deinit`은 바이트코드라 이 경로에서 돌지 않는다. 주석이 이 설계를 요약한다: "Sweep frees each heap object disregarding any dependencies. Triggered from fatal error."(`src/thread.zig:307`)
+3. 그래서 파일 디스크립터, 띄운 프로세스 같은 호스트 자원은 panic 뒤 새어 나간다. 0.4.21의 `cl_vm_add_cleanup`(`src/lib.zig:105`)은 "panic · 중단으로 쓸려 나간 값의 호스트 자원"을 정리하는 콜백을 VM에 걸게 하고, `thread.panic`이 sweep 뒤 `runCleanups`(`src/vm.zig:554`)로 부른다. 즉 Cyber의 panic은 Rust의 unwind(소멸자 실행)와 abort 사이에서 "스크립트 소멸자는 돌리지 않되 호스트가 명시적으로 등록한 정리만 돈다"는 중간 지점에 있다.
+4. 반대로 fiber 취소는 cancel pad를 거쳐 각 프레임의 소멸자를 돈다(07장). 정상 경로의 정리와 panic 경로의 정리가 다른 규칙이라, 소멸자의 부수 효과(로그, 원격 해제)에 기대는 코드는 panic 때 그 효과를 잃는다.
 
-언와인드는 스택 프레임을 하나하나 풀면서 지역 변수의 소멸자를 부르지 않는다. `thread.panic` 의 주석이 "TODO: Run stack error destructors."(thread.zig:40) 라고 적고, `project_vm_interrupt.md` 도 "panic 경로는 지역 소멸자를 돌리지 않는다" 고 적는다. 대신 `freeHeapPages`(thread.zig:108)가 이 스레드가 할당한 모든 힙 페이지를 훑으며 살아 있는 객체를 `destroyObject(obj, true)` 로 한꺼번에 해제하고 `freeAllBuffers` 한다. "객체 사이의 의존 관계를 무시하고 해제"하므로 사용자 정의 소멸자(예: 파일 닫기)는 실행되지 않는다. 임베딩에서 패닉이 난 뒤에도 같은 VM 을 계속 쓸 수 있는 것(`lib.zig` 의 REPL 테스트와 결정 문서가 확인)은 힙이 이렇게 비워지기 때문으로 보인다. 힙 구조와 ARC 는 06 챕터에서 다룬다.
+trace는 compact frame(`pc`, `fpOffset`)을 모았다가 `compactToStackFrame`(`src/debug.zig:565`)이 소스 위치로 바꾼다. pc → debug sym 조회는 여전히 선형 탐색이다("TODO: Binary search.", `src/debug.zig:97`). 비용은 panic 경로에만 들고, 0.4.4의 trace 상한(40)으로 출력 길이도 묶였다. 인라인된 callee의 pc는 `getInlineSite`(`src/debug.zig:725`)가 호출자 줄을 덧붙인다(실험 E6). 0.4.2 장의 두 결함은 고쳐졌다: generator 안의 panic이 unwind를 죽이던 F-03(2026-11-04 `c8d85d6f`, 실험 E9)과 `meta.stack_trace()`가 바깥 프레임 둘을 지우던 F-31(`0ea223d9`, 실험 E10).
 
-흔히 `ptr_table`/`ptr_layouts` 가 패닉 때 힙을 해제하는 데 쓰인다고 짐작하기 쉽지만, 이 둘의 소비자는 `get_ptr_layout`(thread.zig:81)이고 호출하는 곳은 스택 성장의 `growStackPrecise`(thread.zig:891) 하나뿐이다(`rg get_ptr_layout`로 확인). 패닉 경로에서는 쓰이지 않는다.
-
-### 2.9 인터럽트와 fuel
-
-에이전트 루프는 모델이 쓴 코드를 실행한다. 무한 루프가 나오면 호스트가 끊을 방법이 있어야 한다. 이 요구에 대한 설계가 `docs/decisions/project_vm_interrupt.md`(2026-11-01)이고, 구현은 코드와 일치함을 확인했다.
+### 4.9 interrupt와 fuel
 
 ```c
-// src/vm.c:332
+// src/vm.c:393
 #define CHECKPOINT() \
     do { \
         if (UNLIKELY(*(volatile u8*)t->c.interrupt || --t->c.fuel < 0)) { \
@@ -767,457 +384,538 @@ print(outer(0))
     } while (false)
 ```
 
-- `t->c.interrupt` 는 `u8*` 이고 스레드마다 갖는 것이 아니라 main thread 의 `interrupt_flag` 를 가리킨다(`Thread.init`, thread.zig:253, 그리고 spawn 스레드는 core.zig:1603 에서 main 의 포인터를 복사). 그래서 `cl_vm_interrupt`(lib.zig:296)의 `@atomicStore(u8, main.interrupt, 1, .release)` 한 번이 모든 스레드에 닿는다. `volatile` 로 읽어서 컴파일러가 루프 밖으로 끌어올리지 못하게 한다.
-- `t->c.fuel` 은 스레드별 카운터이다. `cl_vm_set_fuel(vm, n)`(lib.zig:300)은 `main_thread.c.fuel_limit` 만 쓰고, 실제 `fuel` 은 eval 시작마다 `resetStop -> resetFuel`(thread.zig:458, 463)이 `fuel_limit > 0 ? fuel_limit : maxInt(i64)` 로 채운다. 무제한은 사실상 "2^63 번 이상"이라 분기가 하나로 합쳐진다. `--fuel < 0` 이므로 `n` 번의 체크포인트는 통과하고 `n+1` 번째에서 멈춘다(문서의 "n번 지나면 멈춘다"와 한 칸 차이).
-- 체크포인트 위치는 `JUMP`(오프셋 < 0), `CALL`, `CALL_TRAIT`, `CALL_PTR`, `CALL_UNION`. `CHK_STK` 에 두지 않은 이유는 프레임 전환 도중이라는 점이다(결정 문서). `CALL` 안에서도 `stack[0..2]` 를 쓰기 전, `stack += base` 이전에 검사하므로 `RETURN` 이 저장하는 `(pc, stack)` 은 호출자 프레임의 일관된 상태이다(vm.c:929~930).
-- `CALL_HOST` 에는 체크포인트가 없다. 호스트 함수가 오래 걸리면 끊을 수 없다.
+검사점은 역방향 `JUMP`(오프셋 <= 0, `src/vm.c:935`), `CALL` · `CALL_TRAIT` · `CALL_PTR` · `CALL_UNION`, `FIBER_RESUME`(`src/vm.c:1569`)이다. `CALL` 안에서는 `stack += base` 이전에 검사하므로 `RETURN`이 저장하는 `(pc, fp)`가 호출자 프레임의 일관된 상태다. `CHK_STK`에 두지 않은 이유는 프레임 전환 도중(`stack -= ret_size`)이기 때문이다(`project_vm_interrupt.md` "구현 메모"). [판독]
 
-멈춘 뒤의 동작은 `exec_auto` 의 `RES_INTERRUPT` 분기(thread.zig:492)가 `handleStop`(thread.zig:443)으로 처리한다: `atomicLoad(interrupt) == 1` 이면 "Interrupted.", 아니면 "Out of fuel." 을 `ret_panic` 으로 패닉 메시지에 넣고, 패닉과 같은 언와인드(스택 트레이스, 힙 정리)를 한 뒤 `error.Interrupted` 를 돌려준다. 처리한 요청은 `defer` 로 0 으로 지운다(thread.zig:447). 임베더에게는 `CL_ERROR_INTERRUPT`(cyber.h:41~48)로 보이고, 같은 VM 을 다시 쓸 수 있다. 사용법은 [08-embedding-builtins-tests.md](08-embedding-builtins-tests.md)에서 다룬다.
+- `t->c.interrupt`는 `u8*`이고 모든 스레드가 main 스레드의 `interrupt_flag`를 가리킨다(`src/thread.zig:522`, spawn 스레드는 `new_thread`에서 main의 포인터를 받는다). `cl_vm_interrupt`(`src/lib.zig:457`)는 `@atomicStore(..., 1, .release)` 한 번과 `notifyProgressFromSignal()`로 잠든 대기자를 깨운다. 값 2는 "main이 panic으로 멈추는 중"이고 spawn 스레드를 세우는 데 쓴다.
+- `fuel`은 스레드별 `i64`이고 eval 시작마다 `fuel_limit > 0 ? fuel_limit : INT64_MAX`로 채운다(`src/thread.zig:918`). 무제한도 같은 감소 분기를 지나므로 분기 수가 늘지 않는다. `--fuel < 0`이므로 fuel N은 검사점 N개를 통과시키고 N+1번째에서 멈춘다(F-42, 0.4.4에서 이 의미로 문서 확정).
+- `handleStop`(`src/thread.zig:898`)은 플래그가 1이면 'Interrupted.', 아니면 'Out of fuel.'을 panic 메시지로 넣고 panic과 같은 unwind를 한 뒤 `error.Interrupted`(`CL_ERROR_INTERRUPT`)를 돌려준다.
 
-비용을 어셈블리로 확인했다. 앞서 `-S -O2` 로 만든 어셈블리에서 `JUMP` 핸들러(출력에서 `Code_JUMP` 라벨 아래)는 이렇다.
-
-```
-ldrsh x8, [x20, #2]        ; offset = (int16_t)pc[1]
-tbz   x8, #63, LBB1_23     ; 부호 비트가 0(앞쪽 점프)이면 검사점을 건너뜀
-ldr   x9, [x23, #136]      ; t->c.interrupt (포인터)
-ldrb  w9, [x9]             ; *interrupt
-cbnz  w9, LBB1_61          ; != 0 이면 RES_INTERRUPT 경로
-ldr   x9, [x23, #120]      ; t->c.fuel
-subs  x9, x9, #1           ; --fuel
-str   x9, [x23, #120]
-b.lt  LBB1_61              ; < 0 이면 RES_INTERRUPT 경로
-LBB1_23: add x21, x20, x8, lsl #1 ...   ; pc += offset 후 다음 디스패치
-```
-
-뒤로 점프할 때만 로드 3번, 감소 1번, 저장 1번, 분기 2번이 추가된다(앞쪽 `jump`, `jump_f`, 일반 명령어에는 0). 결정 문서는 ReleaseFast 에서 hyperfine 15회로 측정한 결과 fib 30.6 -> 30.9 ms(+0.9%), for 94.1 -> 96.0 ms(+2.1%)라고 적는데, 이 챕터에서 재현하지는 않았다(문서 인용). `x23 = t`, 오프셋 120/136 은 `ZThread` 의 16바이트 padding 뒤 `Thread.fuel`(104)/`interrupt`(120)에 해당한다. 같은 padding 계산이 어셈블리까지 이어진다는 점이 2.2절 설계를 확인해 준다.
-
-설계적 의미를 정리하면 이렇다. (1) 명령어 단위 카운터가 아니라 "루프 한 바퀴/호출 한 번" 단위이므로 직선 코드는 비용이 없다. 대신 검사점 없이 오래 도는 직선 코드의 길이는 바이트코드 크기가 상한이다. (2) fuel 은 시간이 아니라 사건 수라서 같은 입력이면 항상 같은 지점에서 멈추므로 에이전트 실행을 재현/테스트하기 좋다. (3) 정지는 재개가 아니라 패닉과 같은 경로의 종료이다(힙이 정리됨). "멈췄다가 이어서 실행"은 지원하지 않는다. (4) 호스트 함수 안과 `AWAIT` 의 spin 대기 같은 "VM 루프 밖"은 따로 처리해야 해서, `zAwait`(vm.zig:981)의 spin 루프가 interrupt 플래그를 직접 확인한다(vm.zig:1005).
-
-CLI 에서는 fuel 도 interrupt 도 쓸 수 없다. `rg 'fuel|interrupt' src/cli.zig src/main.zig` 결과가 비어 있다. 따라서 직접 실행 증거는 없고, 근거는 `src/lib_test/limits.zig` 의 테스트 두 개("cl_vm_set_fuel stops runaway loops and recursion.", "cl_vm_interrupt stops a running eval.")를 읽은 것이다. 첫 테스트는 `vm_set_fuel(vm, 10000)` 뒤 `while true: i += 1` 과 `fn f(n): return f(n+1)` 이 모두 `C.ErrorInterrupt` 를 돌려주고 보고서가 "panic: Out of fuel." 로 시작함을 확인한 다음, 같은 VM 에서 `0..100` 루프가 정상 완료됨을 확인한다. 직접 빌드는 하지 않았다.
-
-### 2.10 관찰 도구: 트레이스 빌드
-
-`zig build -Dtrace=true` 로 빌드한 CLI(이 실험에서는 `trace-out/bin/cyber`)는 `TRACE=1` 로 vm.c 를 컴파일하고 `cyber -v file.cy` 가 컴파일 단계 로그와 런타임 로그를 낸다. vm.c 에서 정의를 확인한 내용이다.
-
-| 매크로 | 정의 위치 | 동작 |
-|---|---|---|
-| `PRE_TRACE()` | vm.c:422 | 매 명령어 직전: opcode 별 실행 횟수 `opCounts[*pc].count++`, `totalOpCounts++`, `heap.ctx = pc`, `trace_pc/trace_fp` 저장 |
-| `DUMP_OP()` | vm.c:434 | `clVerbose` 이면 `z_dump_thread_inst` 로 그 명령어를 `t0@주소 .op: ...` 형식으로 출력 |
-| `TRACE_DUMP_OPS` | vm.c:12, 값 0 | 1 로 바꾸면 `PRE_TRACE` 가 모든 명령어를 출력(재빌드 필요, 시도하지 않음) |
-| `TRACE_DUMP_NOP` | vm.c:13, 값 0 | `NOPS` 출력 여부 |
-
-기본값(`TRACE_DUMP_OPS = 0`)에서 `DUMP_OP()` 가 들어 있는 명령어는 `CALL`, `CALL_HOST`, `CALL_TRAIT`, `CALL_PTR`, `CALL_UNION`, `RET_0`, `RET`, `RET_N`, `TRAP`, `TRAP_DEBUG` 열 개뿐이다(vm.c 에서 `DUMP_OP()` 검색). 그래서 `-v` 의 런타임 트레이스는 "호출과 반환의 흐름"이다. 앞의 sum(3) 예에서 실제로 찍힌 것은 이렇다.
+비용을 어셈블리로 보면(aarch64, `-O2 -DCGOTO=1`) `JUMP` 핸들러에 붙는 것은 이것뿐이다. [실행: 어셈블리 생성]
 
 ```
-thread: begin eval loop
-t0@3d84d038094 .call: core.@init(%5..%5) 146
-t0@3d84e100094 .ret_0:
-t0@3d84d0380a4 .call: %1 = sum3.sum(%6..%7) 0
-t0@3d84d038122 .call: %6 = sum3.sum(%11..%12) 0
-t0@3d84d038122 .call: %6 = sum3.sum(%11..%12) 0
-t0@3d84d038122 .call: %6 = sum3.sum(%11..%12) 0
-t0@3d84d038112 .ret:
-t0@3d84d038134 .ret:
-t0@3d84d038134 .ret:
-t0@3d84d038134 .ret:
-t0@3d84d0380b4 .call: core.prints(%6..%7) 4
-...
+ldrsh  x8, [x21, #2]        ; offset = (int16_t)pc[1]
+cmp    x8, #0
+b.gt   LBB1_22              ; 앞으로 뛰면 검사점을 건너뜀
+ldr    x9, [x19, #144]      ; t->c.interrupt (포인터)
+ldrb   w9, [x9]             ; *interrupt (volatile)
+cbnz   w9, LBB1_172         ; RES_INTERRUPT 경로
+ldr    x9, [x19, #128]      ; t->c.fuel
+subs   x9, x9, #1
+str    x9, [x19, #128]
+b.lt   LBB1_172
+LBB1_22: add x25, x21, x8, lsl #1 ...   ; pc += offset, 다음 dispatch
 ```
 
-주소(`t0@...`)는 pc 이고 호출 4번 후 반환 4번이 나온다. 첫 `ret` 가 `...112`(기저 사례의 `ret`, pc 오프셋 130), 나머지 세 `ret` 가 `...134`(`add` 뒤의 `ret`, 오프셋 147)라는 것까지 덤프와 맞다.
+뒤로 뛸 때만 로드 셋 · 저장 하나 · 분기 둘이 붙는다. 결정 문서의 측정은 fib +0.9%, for +2.1%(ReleaseFast, hyperfine 15회)다. [문서] HotSpot의 polling page 방식(평소에는 결과를 버리는 로드 하나, JEP 312 이후 스레드 구조체 로드가 하나 더. 분기는 없고 멈출 때만 페이지 보호로 trap)보다 명령이 많다. 그 방식은 JIT가 낸 네이티브 코드와 신호 처리기를 전제하므로 이식 가능한 C 인터프리터의 선택지가 아니고, fuel처럼 세는 일은 할 수 없다. Cyber는 그 대신 플래그 읽기와 fuel 감소를 한 조건식으로 묶어 검사점 하나가 두 한도를 함께 본다.
 
-`cyber -stats file.cy`(트레이스 빌드 전용, main.zig:77)는 실행 끝에 opcode 별 실행 횟수를 내림차순으로 출력한다(실습 1). 활용 요령은 세 가지다. (1) `-v` 출력은 7만 줄이 넘으므로 항상 파일로 받고 `rg -n 'begin eval loop' x.trace` 로 런타임 부분의 시작을 찾는다. (2) 패닉 재현에는 `thread: unwind on frame ...`, `build stackframe pc=..., fp=...` 줄이 스택 워크를 그대로 보여 준다. (3) 크래시가 나면 `trace_pc` 덕분에 어느 명령어에서 죽었는지가 `panic at t0@...` 로 나온다.
+검사점 배치의 구멍과 그 메움.
 
-## 3. 핵심 개념 정리
+1. F-208(0.4.21): 조건 없는 `while:`에 본문이 `pass`뿐이면 반복이 자기 자신으로 뛰는 `jmp`(오프셋 0)가 된다. 검사가 `offset < 0`에만 있어 interrupt도 fuel도 듣지 않았다. `offset <= 0`으로 고쳤다. 앞으로 뛰는 점프의 오프셋은 0이 될 수 없어 다른 점프의 비용은 그대로다. 이 결함은 "모든 루프는 역방향 점프를 지난다"는 불변식이 "역방향"의 정의(음수인가, 0 이하인가)에서 새었다는 점에서 교훈적이다. 검사점을 back-edge 명령의 의미 안에 넣는 대신 오프셋의 부호로 추론했기 때문이다(8절).
+2. 호스트 함수 안: `CALL_HOST`에는 검사점이 없다. 0.4.21이 `cl_thread_interrupted(t)`(`src/lib.zig:101`)를 공개해 오래 막히는 호스트 함수가 스스로 플래그를 보게 했고, `os.cmd`가 그것으로 실행 중인 프로그램을 끝내고 멈춘다(`project_os_cmd.md`). 호스트가 이것을 보지 않으면 여전히 끊을 수 없다.
+3. 대기: `zAwait`(`src/vm.zig:1290`)는 0.4.2의 spin 대신 worker 풀의 progress epoch에 잠들고, 깨어날 때마다 플래그를 본다. `time.sleep`과 timer 대기는 100 ms 단위로 잠들며 interrupt를 본다(0.5.10 릴리스 노트). 즉 이 경로의 interrupt 지연 상한은 100 ms다.
+4. fuel은 스레드마다 따로 센다. 스크립트가 스레드를 많이 만들면 총량이 늘어난다(`spawn` 자체가 호출이라 상한은 있다).
 
-| 개념 | 한 줄 설명 | 위치 |
-|---|---|---|
-| `Inst`, `Value` | 명령어 단위 u16, 데이터 슬롯 8바이트(타입 태그 없음. 정적 타입이라 필요 없음) | vm.h:350, 351 |
-| `pc` | 다음에 실행할 `Inst*`. CPU 레지스터에 상주 | vm.c:605 |
-| `stack` (fp) | 현재 프레임의 첫 슬롯 주소. `%N == stack[N]` | vm.c:606 |
-| 프레임 | `[반환 슬롯][callinfo][반환pc][이전fp][callee][인자][지역]` | 2.5절 |
-| `CHK_STK ret, frame` | 함수 첫 명령어. fp 를 반환 슬롯 앞으로 내리고 스택 여유 검사 | vm.c:913 |
-| `HostFn` | `uint8_t f(ZThread*)`. 인자와 반환은 스택 슬롯으로 | vm.h:921 |
-| padding 트릭 | C 가 Zig 구조체의 일부(`c` 필드)를 같은 오프셋에서 읽게 하는 장치. FFI 구조체 정렬 문제와 비슷 | vm.h:760~838 |
-| `CHECKPOINT` | 역방향 점프/호출에서 interrupt 플래그와 fuel 을 검사 | vm.c:332 |
-| 패닉 payload | 메시지 포인터(하위 48비트) + 길이(상위 16비트)를 u64 한 칸에 | vm.c:299 |
-| compact trace | 언와인드가 모으는 `(pc, fpOffset)` 목록. 소스 위치는 나중에 변환. `Error.stack` 의 원본 프레임 목록에 해당 | thread.zig:218, 970 |
-| 디버그 심볼 | `pc -> (소스 위치, 함수)`. 실패 가능한 명령어에만. source map 에 해당 | debug.zig:66 |
-| `ptr_table` | 호출 지점마다 "이 프레임의 어느 슬롯이 스택 포인터인가". 스택 맵과 비슷 | bc_gen.zig:3127 |
+fuel의 결정성: fuel은 시간이 아니라 검사점 수라서 같은 바이트코드면 같은 지점에서 멈춘다. 그러나 "같은 소스면 같은 바이트코드"는 성립하지 않는다. 실험 E11에서 같은 소스 줄 `print(n)`이 `f` 본문의 원래 자리에서는 `call_host int_fmt`(검사점 없음)로, `f(n + 1)`이 호출자(main과 `f` 자신)에 한 단계 인라인된 자리에서는 `call core.to_print_string`(검사점 하나)으로 내려갔다. 재귀 호출 `call f`도 인라인 때문에 두 단계에 한 번만 남는다. 인라이너의 결정, 0.5.10의 lazy function body(본문을 닿을 때만 컴파일), core의 구현 변경이 모두 fuel 소비를 바꾼다. 에이전트 재현성에 fuel을 쓰려면 "같은 Cyber 빌드 + 같은 소스"까지만 결정적이라고 봐야 한다.
 
-세 가지 사고방식만 정리한다. (1) 레지스터는 프레임 안의 번호일 뿐이며 호출할 때 호출자와 피호출자의 프레임이 겹친다(2.5절). (2) VM 루프는 상태를 `pc`, `stack` 두 값으로 압축하고, 그 외의 모든 것(스레드, 힙, 스택 크기)은 `t` 를 통해 Zig 와 공유한다. (3) 느리고 드문 일은 `RETURN(code)` 로 루프를 나가서 Zig 가 처리하게 한다.
+### 4.10 메모리 한도
 
-## 4. 소스 읽기 지도
+0.4.5(`b7fdf554`, F-41)부터 VM의 모든 할당은 계수 래퍼 `MemAccount`(`src/mem_account.zig`)를 지난다. 래퍼는 요청을 거부하지 않는다. 한도 검사는 깨끗한 panic으로 끝낼 수 있는 성장 지점에만 있다: 스레드 힙(`Heap.growHeapPages`, `allocBigObject`, `new_byte_buffer`)과 스택(`growStackAuto` · `growStackPrecise`). 한도에 걸린 성장은 'OutOfMemory' panic이고, panic 뒤 `releaseFreePages`와 `resetStack`이 메모리를 돌려주어 같은 한도로 다음 eval이 돈다. [문서: `project_memory_limit.md`]
 
-한 번에 다 읽으려 하지 말고 이 순서로 한 줄씩 따라가자. 괄호는 예상 소요 시간이다.
+설계 선택의 요점은 두 가지다. (1) "할당자가 거부하면 VM이 오류를 돌려준다"는 모델을 버렸다. 퍼즈(N번째 할당만 실패)에서 컴파일러 · 런타임의 할당 지점 수백 곳이 실패를 삼키거나 누수하거나 프로세스를 죽였기 때문이다. 대신 한도를 "스크립트가 무언가를 키우는 곳"에서만 본다. (2) 한도는 힙이 아니라 VM 전체 바이트(컴파일러 · 로드한 모듈 약 2 MiB 포함)다. 호스트가 지키려는 것은 프로세스 메모리이기 때문이다. 대가: 컴파일 단계와 호스트 함수의 할당은 세기만 하고 막지 않으며, `fits`와 실제 할당이 원자적이지 않아 spawn 스레드 여럿이 동시에 자라면 한 번의 성장 크기만큼 넘을 수 있다. 스택은 복사 중 옛 블록과 새 블록을 같이 쥐므로 여유의 약 40%까지만 자란다.
 
-1. src/vm.h:100~149, 151~307, 875~885 (15분). 상수(`CALL_ARG_START`, `CALLEE_START`), opcode 표 132개, `ResultCode`. opcode 이름을 눈에 익힌다.
-2. src/vm.c:323~337, 416~444, 589~616 (15분). `RETURN`, `CHECKPOINT`, `NEXT`/`CASE`, 시작부. 루프의 뼈대만 본다.
-3. src/vm.c:618~714 (10분). `CONST_*`, `MOV*`. 가장 단순한 핸들러의 모양.
-4. src/vm.c:913~1022 (30분). `CHK_STK`, `CALL`, `CALL_HOST`, `RET*`. 이 챕터의 중심. 2.5절 그림을 손으로 다시 그려 보자.
-5. src/thread.zig:469~505 와 src/vm.zig:579~610 (10분). `exec_auto`, `prepEval`, `exec_bytecode`.
-6. src/thread.zig:1081~1171 (15분). `FrameInfo`, `getFrame`, `FrameType`, `CallInfo`.
-7. src/thread.zig:970~1016 과 src/debug.zig:46~117, 459~613 (30분). 언와인드와 pc -> 소스 위치 변환.
-8. src/builtins/core.zig:1256~1262, 2173~2179 와 src/thread.zig:543~566 (15분). 호스트 함수의 실제 모양.
-9. src/vm.c:1559~1710 (20분). 산술/변환/비교. 의미 세부는 2.6절 표와 실습 4 로 확인한다.
-10. src/lib.zig:296~302, src/lib_test/limits.zig 의 "cl_vm_set_fuel stops runaway loops and recursion." · "cl_vm_interrupt stops a running eval." 테스트와 docs/decisions/project_vm_interrupt.md (20분). interrupt/fuel 의 API 와 테스트.
-11. src/vm.zig:864~1104 (20분). C 가 부르는 Zig 헬퍼들(`zCallTrait`, `zAwait`, `zCallPtr`, `zCallUnion`, `zAlloc*`). 에러를 `ResultCode` 로 번역하는 패턴이 반복된다.
-12. src/bytecode.zig:898~1066 (10분). 모든 명령어의 길이 표. 새 opcode 를 추가하는 사람이 반드시 고치는 곳.
+### 4.11 `cl_vm_validate`는 세션을 리셋하지 않는다
 
-읽다가 막히면 `cyber compile x.cy` 로 해당 명령어가 어떤 소스에서 나오는지 먼저 본다. 반대 방향(소스 -> 명령어)이 가장 이해가 빠르다.
+0.4.4(`707b03e1`, F-05) 전에는 `cl_vm_validate`가 `VM.compile`을 거쳐 `resetVM()`을 불렀다. REPL · 에이전트 루프처럼 `persist_main`으로 상태를 잇는 세션에서 검증만 해도 이월된 지역과 선언이 사라졌다. 지금의 `VM.validate`(`src/vm.zig:427`)는 eval과 같은 `cont` 컴파일을 현재 세션 위에 하고, 실행하지 않으며, 검증한 소스의 선언은 `main_discarded`로 다음 eval에 넘기지 않는다. 코드 생성은 건너뛰지 않는다: 검증 중 처음 로드된 모듈과 템플릿 인스턴스를 다음 eval이 그대로 부를 수 있어야 하기 때문이다. 그 모듈의 `@init`은 검증에서 돌지 않고 다음에 실제로 도는 프로그램이 `rt_ready && !rt_inited` 조건으로 대신 돌린다. [문서: `project_vm_validate.md`] VM 런타임 관점의 요점은 "컴파일 결과(청크, 바이트코드)의 수명"과 "실행 상태(전역 초기화)의 수명"을 분리해야 했다는 것이다. 청크는 VM이 끝날 때까지 남는다(eval마다 약 9.6 KB, `project_memory_limit.md` "eval마다 남는 메모리").
 
-## 5. 실습
+### 4.12 SIMD 문자열 검색과 F-160
 
-아래에서 `cyber` 는 ReleaseSafe 빌드(zig-out/bin/cyber), `cyber-trace` 는 `-Dtrace=true` 빌드 CLI 이다. 모든 출력은 실제로 실행한 결과이고 환경은 aarch64 macOS 이다. 실험 소스는 본문에 실었다. 무한 루프/폭주 재귀 가능성이 있는 실험은 `perl -e 'alarm 5; exec @ARGV' cyber x.cy` 로 5초 제한을 걸어 실행했다.
+`str.index`는 `src/string.zig`의 `indexOf`(`:310`)로 가고, 첫 바이트와 마지막 바이트를 동시에 거르는 SIMD strstr(0x80.pl 방식)을 `std.simd.suggestVectorLength(u8)` 크기(NEON 16, AVX2 32, AVX-512 64)로 돈다. 0.4.2 이후 8개 벡터씩 `@reduce(.Min)`으로 축약하는 2단계 루프를 더해 첫 바이트가 드문 입력(`index_rare`)에서 57 → 33 ms가 됐다(Apple Silicon, `project_string_index_simd.md`). [문서]
 
-### 실습 1. 재귀 함수의 call/ret 트레이스와 opcode 통계
+F-160(0.4.14, `4d47ac76`)은 이 장의 이식성 주제의 표본이다. 한 바이트 검색 `indexOfCharSimdFixed4`가 AVX2용 inline asm이었는데, 128바이트 블록의 넷째 32바이트(96 ~ 127)에서 맞으면 셋째 벡터의 마스크(0)로 `@ctz`를 계산해 `블록 시작 + 128`을 돌려줬다. 또 뒤의 asm 문이 앞 asm 문의 `ymm1` ~ `ymm3`을 선언 없이 읽었다. 배포된 Linux x64 바이너리에서 `s.split('\n')`이 두 줄을 이어 붙이는 식으로 조용히 틀렸고, arm64와 AVX2 없는 x86_64는 맞았다. CI의 문서 생성 단계가 `endswith` 하나를 빠뜨린 것에서 발견됐다. 수정은 asm을 Zig `@Vector` 코드로 바꾸는 것이었고(LLVM이 같은 `vpcmpeqb` · `vpor` · `vpmovmskb`를 낸다는 주석, `src/string.zig:138`), 테스트는 벡터 크기 16 · 32 · 64를 모두 돌려 이 기계에 없는 x86 경로의 논리도 확인한다. 이 장의 실험 기계는 aarch64뿐이라 AVX2 경로는 실행하지 못했다. 교훈은 "아키텍처별 손 최적화 경로는 그 아키텍처의 CI에서 같은 테스트가 돌 때만 안전하다"는 것이고, F-220(`IDIV`)과 같은 축이다.
 
-목표: 인라인되지 않는 재귀 함수에서 CALL/RET 쌍과 프레임 크기를 눈으로 대응시킨다. 소스는 2.5절의 `sum3.cy` 이다.
+### 4.13 성능: 시작 비용이 일급 지표다
 
-```
-cyber compile sum3.cy                       # fn sum 의 덤프 (2.5절에 실림)
-cyber-trace -v sum3.cy > sum3.trace 2>&1    # 7만 줄 이상이므로 파일로
-awk '/begin eval loop/{p=1} p' sum3.trace | head -12
-```
+0.4.3 → 0.5.9 사이에 본문 실행 시간은 그대로였는데 wall time은 모든 벤치에서 12 ~ 52% 늘었다. 늘어난 만큼이 거의 컴파일 시간이었다: core · std가 커지는 만큼 쓰지 않는 함수 본문의 sema · 코드 생성이 모든 프로그램의 시작 비용이 됐다(`use os` + `print(1)`에서 컴파일하는 함수 696개 가운데 도달하는 것은 약 119개). 0.5.10은 core · std 본문을 IR이 처음 가리킬 때(`call`, 함수 값, `release`, trait 구현 해석)만 검사 · 생성하게 바꿨고, `use os` + `print(1)`이 17.8 ms에서 9.8 ms가 됐다(M1 Max, ReleaseSafe, hyperfine). 사용자 소스는 지금도 모두 검사한다. [문서: `project_startup_compile_cost.md`]
 
-출력은 2.10절의 `t0@... .call` / `.ret` 목록이다. 관찰 포인트: (1) `sum(3)` 은 호출 4번(main -> 3 -> 2 -> 1 -> 0)과 `ret` 4번. (2) 호출 줄마다 `%6 = sum(%11..%12)` 의 `%6` 이 결과, `%11` 이 인자이다. (3) 첫 `.call: %1 = sum3.sum(%6..%7)` 의 목적지 `%1` 은 main 의 레지스터이고 다음에 `mov %6 = %1` 로 `prints` 에 넘어간다.
+이 장에서 다시 잰 값(M1 Max, ReleaseSafe, `c2e4dbd0`). wall time은 hyperfine `-N -w 3 -r 20`의 평균, 본문 시간은 스크립트가 찍는 `time:`의 15회 중앙값이다. 벤치 파일은 `src/test/bench/`의 것을 그대로 썼고, wall time용 `*_nt.cy`는 `os.now()` 줄만 뺀 것이다. [실행]
 
-opcode 통계(트레이스 빌드 전용):
+| 대상 | macOS wall | Linux(musl, OrbStack) wall | macOS 본문 |
+|---|---|---|---|
+| `print(1)` | 7.3 ms | 4.0 ms | |
+| `use os` + `print(1)` | 9.8 ms | 5.6 ms | |
+| fib(30) | 29.0 ms | 26.7 ms | 21.3 ms |
+| for(100만 append + 합) | 36.7 ms | 36.9 ms | 28.1 ms |
+| `string/index` | 75.1 ms | 84.4 ms | 55.3 ms |
+| `string/index_rare` | 51.8 ms | 64.6 ms(±14.4) | 35.0 ms |
 
-```
-$ cyber-trace -stats fib20.cy       # fn fib(n int) -> int 재귀, print(fib(20))
-6765
-main ops evaled: 169689
-	const_16s 43782
-	jump_f 21891
-	lt 21891
-	chk_stk 10949
-	call 10949
-	ret 10946
-	...
-```
+비교로 같은 기계의 fib(30) 본문 시간(15회 중앙값): Lua 5.5.1 47.8 ms, LuaJIT 인터프리터(`-joff`) 35.4 ms, LuaJIT(JIT) 5.8 ms, CPython 3.15.2 74.9 ms. Cyber의 21.3 ms는 인터프리터들보다 빠르지만 공정한 비교는 아니다. Cyber의 인라이너가 재귀를 한 단계 펼쳐 실제 `call` 수를 절반 가까이로 줄이고(4.5절의 덤프), 정적 타입이라 덧셈 명령에 태그 검사가 없다. 동적 언어 VM과의 차이는 dispatch 구조보다 이 두 요인에서 온다고 보는 것이 맞다(분리해 재지는 않았다).
 
-`fib(20)` 의 순수 재귀 호출 수는 21891 인데 `call` 은 10949 번이다(그중 3번은 `core.@init`, `prints`, `core.@deinit`). 04 챕터의 인라이너가 재귀 한 단계를 호출자 안에 전개하기 때문이다(`cyber compile` 덤프에서 `fn fib` 본문 안에 같은 비교/뺄셈 패턴이 두 번 나오는 것으로 확인). 함수 진입(`chk_stk`) 10949 회에 명령어 169689 개이므로 진입 한 번당 평균 약 15.5개를 쓴 셈이다. 이런 감을 잡는 용도로 `-stats` 가 좋다.
+플랫폼 차이 두 가지. (1) Linux 바이너리의 시작이 3 ms 남짓 빠르다. 정적 musl 빌드라 dyld가 없고, musl 타깃은 FFI가 기본으로 꺼져(`build.zig:398` `.ffi = ... !target.abi.isMusl()`) 시작 때 TinyCC로 libc 트램펄린을 컴파일하는 `initBindLib`(약 1.1 ms, 결정 문서)가 없다. (2) 같은 이유로 Linux musl 바이너리에서는 `os.now()`가 'Calling an extern function requires FFI, which this build disables (-Dffi=false).' panic이다. `os.now`가 Linux에서 `lc.clock_gettime` extern을 부르기 때문이다(`src/std/os.cy:1043`). 배포 Linux 바이너리는 `x86_64-linux-gnu`라 해당하지 않지만, musl · FFI 없는 임베딩에서 시간 측정 API가 없다는 뜻이다(발견 D-3).
 
-### 실습 2. 지역 변수의 주소로 프레임 간격 재기
+## 5. 소스 읽기 지도
 
-목표: "호출자의 목적지 레지스터 번호 = 프레임 사이 간격" 이라는 2.5절의 주장을 소스 수준에서 검증한다.
+1. `src/vm.h:145` ~ `148`, `:150` ~ `316`, `:860` ~ `950`: 프레임 상수, opcode 표, C `Thread`, `ZThread` · `ZVM`, `ResultCode`.
+2. `src/vm.c:274` ~ `400`: `ipow`, `sextBits` · `fitsBits`, `panicStaticMsg`, `INT_OVF_BINOP`, `FIBER_SWITCH_OUT`, `RETURN`, `CHECKPOINT`.
+3. `src/vm.c:472` ~ `690`: `execBytecode` 머리, `jumpTable`, `NEXT` · `CASE`, 두 레지스터 변수.
+4. `src/vm.c:935` ~ `1110`: `JUMP`, `CHK_STK`, `CALL`, `CALL_HOST`, `CALL_TRAIT`, `RET*`, `CALL_PTR`, `CALL_UNION`. 4.5절 그림을 손으로 다시 그린다.
+5. `src/vm.c:1741` ~ `1925`: 시프트, `IDIV` · `IMOD` · `Pow`, overflow 검사 명령, `F2I`.
+6. `src/thread.zig:870` ~ `960`: `handleExecResult`, `handleInterrupt`, `handleStop`, `resetStop`, `exec_auto`.
+7. `src/thread.zig:1368` ~ `1530`: `growStackAuto`, `stack_panic`, `patchFiberPtrs`, `growStackPrecise`. 그리고 `src/thread.zig:162`(`patch_frame_ptrs`), `:282`(`get_ptr_layout`).
+8. `src/thread.zig:45` ~ `110`, `:309` ~ `360`, `src/heap_value.zig:663`: `panic`, `freeHeapPages`, `destroyObject(fatal)`.
+9. `src/thread.zig:1578` 이하와 `:1750` ~ `1850`: `unwindStack`, `prev_context`, `getFrame`, `FrameType`, `CallInfo`. `src/debug.zig:46`, `:97`, `:565`, `:653` ~ `700`, `:725`.
+10. `src/lib.zig:101` ~ `110`, `:457` ~ `505`: `cl_thread_interrupted`, `cl_vm_add_cleanup`, `cl_vm_interrupt`, `cl_vm_set_fuel`, `cl_vm_set_memory_limit`, `cl_vm_set_stack_limit`. `src/mem_account.zig` 전체(119줄).
+11. `src/vm.zig:565`, `:749` ~ `880`, `:1290` ~ `1345`: `stopSpawnedThreads`, `eval`, `prepEval`, `exec_bytecode`, `zAwait`.
+12. `src/string.zig:138` ~ `176`, `:310` ~ `340`: F-160 수정 지점과 `indexOf`.
+
+읽다가 막히면 `cyber compile x.cy`로 그 명령이 어떤 소스에서 나오는지 먼저 본다. 0.4.2 장 시절과 달리 덤프의 피연산자는 이제 믿어도 된다(F-62, 2026-11-06 `ca4ea5b8`).
+
+## 6. 실험
+
+모든 `.cy` 예제는 macOS 바이너리와 Linux 바이너리로 돌렸다. stdout 뒤에 stderr를 이어 붙이고 마지막 줄에 종료 코드를 적었다. 특별히 적지 않으면 두 플랫폼의 출력이 같다(경로 접두만 지웠다).
+
+### E1. 정수 산술의 의미 (`a2_ovf.cy`)
 
 ```
-fn depth(n int, prev int) -> int:
-    local := n
-    a := @unsafeCast(int, *local)        # 지역 변수의 스택 주소를 정수로
-    if prev != 0:
-        print('depth=%{n} addr_delta_bytes=%{prev - a}')
+fn id(x int) -> int:
+    return x
+
+max := id(int.max)
+print('max.wrapping_add(1) = %{max.wrapping_add(1)}')
+print('max.checked_add(1)  = %{max.checked_add(1) ?else -1}')
+print('min % -1           = %{id(int.min) % id(-1)}')
+print('7 / -2 = %{id(7) / id(-2)}, -7 % 2 = %{id(-7) % id(2)}')
+print('-8 >> 1 = %{id(-8) >> 1}')
+print('1 << 64 = %{id(1) << 64}')
+print('r64 wrap = %{r64(id(int.max)) + r64(1)}')
+print(max + 1)
+```
+
+```
+max.wrapping_add(1) = -9223372036854775808
+max.checked_add(1)  = -1
+min % -1           = 0
+7 / -2 = -3, -7 % 2 = -1
+-8 >> 1 = 9223372036854775804
+1 << 64 = 1
+r64 wrap = 0x8000000000000000
+panic: Integer overflow.
+
+a2_ovf.cy:12:7 main:
+print(max + 1)
+      ^
+rc=1
+```
+
+`/`는 0 쪽으로 자르고, `% -1`은 0, `>>`는 논리 시프트, `1 << 64`는 `1`(횟수가 64 이상인 C 시프트의 UB를 aarch64 하드웨어가 mod 64로 처리한 결과, 8절), raw는 감기고, `int`의 `+`는 panic이다.
+
+### E2. `int.min / -1`, 단항 `-`, 좁은 정수 (`a3_divmin.cy`, `a7_neg.cy`, `a4_i8.cy`)
+
+```
+fn id(x int) -> int:
+    return x
+print(id(int.min) / id(-1))
+```
+```
+panic: Integer overflow.
+
+a3_divmin.cy:3:7 main:
+print(id(int.min) / id(-1))
+      ^
+rc=1
+```
+
+`a7_neg.cy`의 `print(-id(int.min))`도 같은 'Integer overflow.' panic(3:7)이다.
+
+```
+fn id8(x i8) -> i8:
+    return x
+a := id8(100)
+print(a.wrapping_add(100))
+print(a + a)
+```
+```
+-56
+panic: Integer overflow.
+
+a4_i8.cy:5:7 main:
+print(a + a)
+      ^
+rc=1
+```
+
+0.4.2에서 같은 `i8 100 * 2`류는 조용히 `-56`이었다. 이제 감김은 `wrapping_add`로만 얻는다.
+
+### E3. float → int (`a5_f2i.cy`)
+
+```
+fn idf(x float) -> float:
+    return x
+print(int(idf(-2.9)))
+print(int(idf(1e30)))
+```
+```
+-2
+panic: The float is NaN or out of the range of `int`.
+
+core:727:17 Int.@init:
+        i_64 := @floatToInt(float, x)
+                ^
+a5_f2i.cy:4:7 main:
+print(int(idf(1e30)))
+      ^
+rc=1
+```
+
+0.4.2 장의 관찰(`1e30 → 9223372036854775807`, arm64의 포화 변환)은 C UB의 한 표현이었고, 이제 두 아키텍처에서 같은 panic이다.
+
+### E4. 컴파일 타임 overflow (`a6_ct.cy`, `d1_ct_i8.cy`, `d2_ct_shift.cy`)
+
+```
+const k = int.max + 1
+print(k)
+```
+```
+CompileError: Integer overflow.
+
+a6_ct.cy:1:11:
+const k = int.max + 1
+          ^~~~~~~~~~~
+rc=1
+```
+
+`const a = i8(127)` · `const z = a + i8(1)`도 같은 컴파일 오류(2:11)이고, `const z = (1 << 63) >> 1`은 `4611686018427387904`(논리 시프트)다. 매뉴얼 `docs/docs.md:6357`의 "an integer wraps at its width"와 어긋난다(발견 D-1).
+
+### E5. 깊은 재귀와 폭주 재귀 (`b1_deep.cy`, `b2_runaway.cy`)
+
+```
+fn sum(n int) -> int:
     if n == 0:
         return 0
-    return depth(n - 1, a) + 1
-
-print(depth(5, 0))
+    return n + sum(n - 1)
+print(sum(1000000))
 ```
 
-```
-depth=4 addr_delta_bytes=-72
-depth=3 addr_delta_bytes=-72
-depth=2 addr_delta_bytes=-72
-depth=1 addr_delta_bytes=-72
-depth=0 addr_delta_bytes=-72
-5
-```
-
-덤프의 `depth` 는 `chk_stk: ret=1, frame=42` 이고 재귀 호출은 `call: %9 = addr1.depth(%14..%16) 0` 이다. 목적지 `%9` -> 9슬롯 -> 72바이트. 깊이가 하나 늘 때마다 같은 지역 변수의 주소가 정확히 72바이트(= 9 * 8) 높아진다. 변형: 지역 변수를 더 만들어 `%9` 가 달라지게 한 뒤 간격이 따라서 변하는지 확인해 보자(간격은 프레임 크기가 아니라 호출 지점의 목적지 번호이다. `frame=42` 와 72바이트가 다르다는 점이 증거다).
-
-### 실습 3. 일부러 패닉을 내고 트레이스 읽기
+`500000500000`, rc=0. macOS 0.06 s · 최대 RSS 94 MB(`/usr/bin/time -l`), Linux 0.07 s · 89 MB(busybox `time -v`).
 
 ```
-fn down(n int) -> int:                 # p1.cy
-    if n == 0:
-        return 10 / n
-    return down(n - 1) + 1
-print(down(3))
-```
-
-```
-panic: Division by zero.
-
-.../p1.cy:3:16 down:
-        return 10 / n
-               ^
-.../p1.cy:4:12 down:
-    return down(n - 1) + 1
-           ^
-.../p1.cy:4:12 down:
-    return down(n - 1) + 1
-           ^
-.../p1.cy:4:12 down:
-    return down(n - 1) + 1
-           ^
-.../p1.cy:6:7 main:
-print(down(3))
-      ^
-```
-
-가장 안쪽(`down(0)`)이 맨 위, main 이 맨 아래이다. 첫 줄의 `3:16` 은 나눗셈 식의 시작 열이고, 나머지 `down` 프레임은 모두 호출 지점 `4:12` 를 가리킨다(각 프레임은 "자신이 다음 함수를 호출하려던 CALL 명령어"의 위치를 보이기 때문이다. 2.8절의 `반환주소 - call_inst_off`). 프레임이 4개 + main 인 것은 `down(3), down(2), down(1), down(0)` 때문이다.
-
-호스트 함수가 낸 패닉은 호스트 프레임 없이 호출 지점에서 끝난다(p2.cy: `panic('boom at the bottom')` 를 `down(0)` 에서 호출).
-
-```
-panic: boom at the bottom
-
-.../p2.cy:3:9 down:
-        panic('boom at the bottom')
-        ^
-        (이어서 4:12 의 down 프레임 2개, 6:7 의 main. `<host>: panic` 줄은 없다)
-```
-
-호스트 프레임이 보이는 경우는 `meta.stack_trace()` 이다(st.cy: `use meta` 후 `inner(2)` 의 가장 안쪽에서 `print(meta.stack_trace())`).
-
-```
-<host>: stack_trace
-.../st.cy:5:15 inner:
-        print(meta.stack_trace())
-              ^
-.../st.cy:7:12 inner:
-    return inner(n - 1) + 1
-           ^
-```
-
-기대한 프레임은 `<host>`, `inner`(n=0), `inner`(n=1), `inner`(n=2), `main` 인데 안쪽 두 개만 남았다. `meta.zig:194~195` 가 "Remove top two frames since it contains the stackTrace call" 이라며 `compact_trace.pop()` 을 두 번 부르는데 `pop` 은 목록의 끝(가장 바깥, main 쪽)을 제거한다. 7절 이슈 7.
-
-트레이스 빌드의 `-v` 로 같은 p2.cy 를 돌리면 언와인드 로그가 프레임의 fp 를 그대로 보여 준다(2.5절에 실림: `fp=13`, `7`, `1`, `0 type=.init`).
-
-### 실습 4. 정수 오버플로, 0 나눗셈, 시프트
-
-소스와 출력은 2.6절 (e)에 있다(arith.cy, narrow.cy, narrow2.cy, f2i.cy). 0 나눗셈은 나머지 연산에서도 같은 패닉이다(`print(id(7) % id(0))` -> `panic: Division by zero.` 와 `main:` 한 프레임). 관찰 포인트: `-8 >> 1` 이 큰 양수로 나오는 것(논리 시프트), `1 << 64 == 1`(횟수 mod 64), `min / -1` 이 wrap 하는 것. (쓸 당시의 변형 제안이던 `-cc` 비교는 C 백엔드가 2026-11-23 삭제되어 할 수 없다.)
-
-### 실습 5. 스택 성장과 폭주 재귀
-
-깊이 20000 짜리 재귀를 트레이스 빌드로 돌린 로그는 2.3절에 실려 있다(`grow stack to size=68259, 102388, 153582`). 일반 빌드에서 깊이만 키워 보면(deep2.cy: `sum(1000000)`):
-
-```
-$ /usr/bin/time -l cyber deep2.cy
-500000500000
-        0.06 real         0.05 user         0.00 sys
-           133758976  maximum resident set size
-```
-
-100만 단계 재귀가 0.06초, 최대 RSS 134MB 로 끝난다(프레임 6슬롯 * 8B * 100만 = 48MB 에 성장 중 복사본). 상한이 없다는 증거로 끝없는 재귀를 1초 제한으로 실행했다.
-
-```
-fn f(n int) -> int:                 # inf.cy
+fn f(n int) -> int:
     return f(n + 1) + 1
 print(f(0))
 ```
 ```
-$ /usr/bin/time -l perl -e 'alarm 1; exec @ARGV' cyber inf.cy
-time: command terminated abnormally
-        1.06 real         0.71 user         0.26 sys
-          4560535552  maximum resident set size
+panic: Stack overflow. The stack limit is 134217728 bytes.
+
+b2_runaway.cy:2:12 f:
+    return f(n + 1) + 1
+           ^
+(같은 프레임 39개 더)
+... 2097111 frames omitted ...
+b2_runaway.cy:2:12 f:
+    return f(n + 1) + 1
+           ^
+(같은 프레임 38개 더)
+b2_runaway.cy:3:7 main:
+print(f(0))
+      ^
+rc=1
 ```
 
-1초 만에 최대 RSS 4.5GB 에 도달했다. 스택 오버플로 오류는 나오지 않는다(`RES_STACK_OVERFLOW` 는 확장 요청). 이것이 fuel 이 필요한 이유 중 하나다. fuel 은 `CALL` 마다 하나씩 소비하므로(2.9절) 이런 재귀를 `n` 단계에서 끊는다. 이 실험은 반드시 `alarm` 같은 시간 제한을 걸고 돌릴 것. 제한 없이 돌리면 16GB 컴퓨터에서 몇 초 안에 메모리를 소진한다(추정. 직접 확인하지는 않았다).
+macOS 0.23 s · 최대 RSS 371 MB(3회 같음), Linux 0.28 ~ 0.31 s · 358 MB. 0.4.2에서 같은 프로그램은 1초에 RSS 4.5 GB까지 자라다 `alarm`에 죽었다. omitted 앞뒤로 40줄씩인 것은 `trace_edge_frames` 20개의 compact frame이 인라인된 재귀 한 단계 때문에 두 줄씩 찍히기 때문이다(`cyber compile`의 `fn f`가 `call` 하나에 `add_i16_ovf` 넷, `ret` 둘).
 
-### 실습 6. 이 챕터에서 발견한 버그 재현
+### E6. trace: 인라인 프레임과 호스트 panic (`c1_trace.cy`, `c2_hostpanic.cy`)
 
-모두 현재 HEAD 에서 재현되는 것이다. 7절에 원인과 위치를 정리했다.
+```
+fn inner(x int) -> int:
+    return 10 / x
 
-(6a) `FN_HOST` 가 동작하지 않는다. 호스트 함수 값을 변수에 담아 부르면 죽는다(fnhost.cy).
+fn outer(x int) -> int:
+    return inner(x) + 1
+
+print(outer(0))
+```
+```
+panic: Division by zero.
+
+c1_trace.cy:2:12 inner:
+    return 10 / x
+           ^
+c1_trace.cy:5:12 outer:
+    return inner(x) + 1
+           ^
+c1_trace.cy:7:7 main:
+print(outer(0))
+      ^
+rc=1
+```
+
+`inner`와 `outer`가 인라인돼도 세 프레임이 다 나온다(`getInlineSite`). 호스트 함수 `panic('boom at the bottom')`을 `down(0)`에서 부르면 trace는 `c2_hostpanic.cy:3:9 down:`에서 시작하고 호스트 프레임 줄은 없다. `CALL_HOST`의 `RETURN(RES_PANIC)`이 `t->c.pc/fp`를 VM 프레임으로 덮어쓴 뒤 unwind가 시작되기 때문이다.
+
+### E7. 호스트 함수 값 (`c3_fnhost.cy`, F-11)
 
 ```
 use math
-fn twice(x float) -> float:
-    return x * 2
-
-f := twice
-print(f(4.0))
 g := math.sqrt
 print(g(16.0))
 ```
-```
-8
-Segmentation fault at address 0x4020000000000000
-Cannot print stack trace: stack tracing is disabled
-thread 55140452 panic: integer does not fit in destination type
-Cannot print stack trace: stack tracing is disabled
-```
 
-`f`(바이트코드 함수)는 되는데 `g`(호스트 함수 값)에서 죽는다. 주소 `0x4020...` 는 8.0 의 비트 패턴, 즉 직전 `f(4.0)` 의 결과가 아직 남아 있는 레지스터를 함수 포인터로 쓴 것이다. `FN_HOST` 가 목적지 레지스터에 아무것도 쓰지 않았다는 뜻이다. 이유는 어셈블리로 확인했다(`zig cc -S -O2` 로 만든 `Code_FN_HOST` 핸들러가 `add x21, x20, #10` 만 하고 `br` 한다. 즉 `pc += 5` 만 한다. 컴파일러 경고 `vm.c:1718: shift count >= width of type`).
+`4.0`, rc=0. 0.4.2에서는 'Segmentation fault at address 0x4020000000000000'이었다.
 
-(6b) 함수 포인터(`CALL_PTR`)로 부른 호출 중에 스택이 옮겨지면 스택 포인터가 갱신되지 않는다(ptrpatch.cy). 지역 변수 `x` 의 주소 `p := *x` 를 잡고 깊은 재귀를 부른 뒤 `p` 가 현재 `x` 의 주소와 같은지 비교한다.
+### E8. 간접 호출 아래 스택 이동 (`c4_ptrpatch.cy`, F-10)
 
 ```
-# 발췌: 함수 direct() 와 via_ptr() 의 본문 (deep 은 sum 과 같은 재귀 함수)
-x := 7
-p := *x                              # x 의 스택 주소
-before := @unsafeCast(int, p)
-d := deep(200000)                    # via_ptr 는 `f := deep` 후 `d := f(200000)`
-after := @unsafeCast(int, p)
-now := @unsafeCast(int, *x)          # x 의 현재 주소
-print('... stored==current? %{after == now}  (moved during call? %{before != now})')
-```
-```
-direct   : stored==current? true  (moved during call? true)  d=200000
-call_ptr : stored==current? false  (moved during call? true)  d=200000
-```
+fn rec(n int) -> int:
+    if n == 0:
+        return 0
+    return rec(n - 1) + 1
 
-(각 줄은 별도 프로세스에서 하나씩 실행한 결과이다. 한 프로세스에서 이어 부르면 첫 호출이 스택을 이미 키워서 두 번째는 이동이 일어나지 않는다.) 직접 호출은 스택이 이동했는데도 포인터가 새 주소로 고쳐졌고, `call_ptr` 은 고쳐지지 않았다. (2026-11-08 `c94f1569` 수정, F-10. `call_ptr` · `call_union` · `call_trait` 지점도 `ptr_table` 에 오르고 main 프레임도 패치된다.)
+type Fn1 = fn(int) -> int
 
-(6c) 한 번의 앞 점프가 32767 단위를 넘으면 크래시한다. else 쪽 본문이 `y += 1` 문 N 개인 if/else 를 생성했다.
+fn via_ptr(f Fn1, p &int) -> int:
+    r := f(200000)
+    return r + p.*
 
-```
-n=8000: 0:95 .jump: jmp @32097   ->  100          (정상)
-n=8200: 0:95 .jump: jmp @32897   ->  Illegal instruction ... panic: integer does not fit in destination type
-n=17000 (offset > 65535): 컴파일 단계에서 같은 패닉
+x := 42
+p := &x
+print(via_ptr(rec, &x))
+print(p.*)
 ```
 
-(2026-11-08 `8560b025` 수정, F-09. 이제 세 경우 모두 컴파일 오류 `Function body too large. A jump can span at most 32767 bytecode slots.`(`jump_f` · `jump_t` 는 65535)로 끝나고 VM 에 닿지 않는다.)
+`200042`, `42`, rc=0. `f(200000)`은 `call_ptr`이고 그 아래 재귀가 스택을 여러 번 옮긴다. 인자 `p`(via_ptr 프레임)와 main의 `p`가 모두 보정됐다. 이동이 실제로 일어났는지는 이 예제가 직접 보이지 않는다. 저장소 테스트 `src/test/functions/stack_grow_ptr_patch.cy`가 같은 구조로 2만 프레임 이동에 기대며, 수정 전에는 `-6148914691236497205`(`0xAAAA…` 계열)를 읽었다(결정 문서).
 
-(6d) 제너레이터 본문 안에서 패닉하면 언와인드가 죽는다(genpanic.cy).
+### E9. generator 안의 panic (`c5_genpanic.cy`, F-03)
 
 ```
 generator fn gen() -> int:
     yield 1
     panic('inside generator')
+
 g := gen()
 total := 0
 while g.next() |v|:
     total += v
+print(total)
 ```
 ```
-thread 55168648 panic: incorrect alignment
-Cannot print stack trace: stack tracing is disabled
+panic: inside generator
+
+c5_genpanic.cy:3:5 gen:
+    panic('inside generator')
+    ^
+core:6277:12 Generator.next:
+    return @gen_next(self.*)
+           ^
+c5_genpanic.cy:7:7 main:
+while g.next() |v|:
+      ^
+rc=1
 ```
 
-`panic('inside generator')` 의 정상 출력(스택 트레이스)이 나오지 않고 Zig 안전 검사가 호스트 프로세스를 중단시킨다. 트레이스 빌드의 `-v` 로 보면 `unwind on frame ... fp=10, type=.gen` 직후에 죽는다.
+0.4.2에서는 'incorrect alignment'로 호스트가 죽었다. gen 프레임의 callinfo 위치를 `ret_size == 1`로 가정하던 unwind가 `FrameInfo.prev_context()`로 바뀌었다. 0.4.2의 `#[generator]` 속성은 이제 'The `#[generator]` attribute was replaced by `generator fn`.' 파스 오류다.
 
-### 실습 7 (읽기 전용). fuel 이 무한 루프를 끊는 방법
+### E10. `meta.stack_trace()` (`c6_meta.cy`, F-31)
 
-CLI 로는 실행할 수 없으므로 `src/lib_test/limits.zig` 의 "cl_vm_set_fuel stops runaway loops and recursion." 테스트를 읽는다. 질문: (1) `vm_set_fuel(vm, 10000)` 후 `while true: i += 1` 은 어디서 멈추는가(`JUMP` 의 역방향 체크포인트). (2) `fn f(n): return f(n+1)` 은(`CALL`). (3) 멈춘 뒤 같은 VM 이 계속 쓰이는 근거는(같은 테스트 안에서 `0..100` 루프가 정상 완료되고, 누수 검사 allocator 로 통과했으므로 패닉 경로가 힙을 비웠다는 뜻이다).
+```
+use meta
+fn inner(n int) -> int:
+    if n == 0:
+        print(meta.stack_trace())
+        return 0
+    return inner(n - 1) + 1
+print(inner(2))
+```
+```
+c6_meta.cy:4:15 inner:
+        print(meta.stack_trace())
+              ^
+c6_meta.cy:6:12 inner:
+    return inner(n - 1) + 1
+           ^
+c6_meta.cy:6:12 inner:
+    return inner(n - 1) + 1
+           ^
+c6_meta.cy:7:7 main:
+print(inner(2))
+      ^
 
-### 변형 과제
+2
+rc=0
+```
 
-1. `sum` 을 반복문으로 바꾸고 `-stats` 로 `call`/`chk_stk` 수가 어떻게 달라지는지 비교한다. 실습 2 의 함수가 `-> str`(`ret=3`)을 돌려주게 바꿔 간격이 달라지는지도 본다.
-2. `src/test` 아래의 `*_panic.cy` 중 하나를 `-v` 로 돌려 `unwind on frame` 로그와 실제 출력 프레임을 대응시킨다.
-3. (자기 브랜치에서) `vm.c:1718` 의 `(1<<63)` 을 `((u64)1 << 63)` 으로 고치고 실습 6a 가 통과하는지 확인한다. 이 챕터는 소스를 수정하지 않았다.
-4. 실습 6c 의 스크립트 생성기(perl 한 줄)로 임계 N 을 직접 찾고 `JUMP` 의 `int16_t` 해석(vm.c:868)과 맞는지 확인한다.
+0.4.2에서는 `<host>: stack_trace` 줄이 있고 바깥 두 프레임(`inner(2)`, `main`)이 빠졌다. 이제 가장 안쪽 호스트 프레임만 빼고 나머지가 모두 나온다.
 
-## 6. 0.3 -> 0.4 변경 관점 / 설계 철학 메모
+### E11. 임베딩: fuel, interrupt, stack limit, memory limit (`host.c`)
 
-### 6.1 0.3 과 0.4 의 VM 비교
+`c2e4dbd0`의 `libcyber.a`(ReleaseSafe)에 링크한 C 호스트다. 핵심만 싣는다.
 
-0.3 의 값은 `git show 0.3:src/vm.c`, `0.3:src/vm.h` 로 확인했다.
+```c
+cl_vm_set_fuel(vm, 5);
+run(vm, "fuel=5 loop", "i := 0\nwhile true:\n    i += 1\n    print(i)\n");
+run(vm, "fuel=5 recursion", "fn f(n int) -> int:\n    print(n)\n    return f(n + 1)\nprint(f(0))\n");
+run(vm, "fuel=5 while:pass", "while:\n    pass\n");
+cl_vm_set_fuel(vm, 0);
+run(vm, "fuel=0 after", "print('same VM runs again')\n");
 
-| 항목 | 0.3 (2023-12) | 0.4 (이 fork) |
+run_interrupted(vm, "interrupt while:pass", "while:\n    pass\n");   // 300 ms 뒤 다른 스레드에서 cl_vm_interrupt
+
+cl_vm_set_stack_limit(vm, 1024 * 1024);
+run(vm, "stack 1 MiB depth 1000", ...f(1000)...);
+run(vm, "stack 1 MiB depth 200000", ...f(200000)...);
+cl_vm_set_stack_limit(vm, 0);
+
+size_t base = cl_vm_memory_used(vm);
+cl_vm_set_memory_limit(vm, base + 4 * 1024 * 1024);
+run(vm, "memory +4 MiB append", "xs := Array[int]{}\nwhile true:\n    xs.append(1)\n");
+run(vm, "memory +4 MiB small", "xs := Array[int]{}\nfor 0..1000 |i|:\n    xs.append(i)\nprint(xs.len())\n");
+```
+
+macOS와 Linux 출력이 같다.
+
+```
+1
+2
+3
+4
+5
+6
+[fuel=5 loop] CL_ERROR_INTERRUPT 'panic: Out of fuel.' (fast)
+0
+1
+2
+3
+4
+[fuel=5 recursion] CL_ERROR_INTERRUPT 'panic: Out of fuel.' (fast)
+[fuel=5 while:pass] CL_ERROR_INTERRUPT 'panic: Out of fuel.' (fast)
+same VM runs again
+[fuel=0 after] CL_SUCCESS (fast)
+[interrupt while:pass] CL_ERROR_INTERRUPT 'panic: Interrupted.' (slow)
+    elapsed about 300 ms
+1000
+[stack 1 MiB depth 1000] CL_SUCCESS (fast)
+[stack 1 MiB depth 200000] CL_ERROR_PANIC 'panic: Stack overflow. The stack limit is 1048576 bytes.' (fast)
+[memory +4 MiB append] CL_ERROR_PANIC 'panic: OutOfMemory' (fast)
+1000
+[memory +4 MiB small] CL_SUCCESS (fast)
+memory used: grew by less than 256 KiB after the panic
+rc=0
+```
+
+읽는 법. (1) 루프: `cyber compile`로 보면 `print(i)`가 main에 인라인돼 `call_host int_fmt` · `prints_`만 남는다(검사점 없음). 반복마다 검사점은 역방향 `jump` 하나이고, 5개가 통과한 뒤 여섯째에서 멈추므로 `print`가 6번 돈다. 0.4.2 장의 Q6이 실행하지 못했던 "N번 통과, N+1번째에서 멈춤"의 실행 확인이다. (2) 재귀: 인라이너가 `f`를 호출자에 한 단계 펼쳐서, main은 `f(0)`의 본문을 품고 `call f(1)`을, `fn f`는 자기 본문 뒤에 `f(n + 1)`의 본문을 품고 `call f(n + 2)`를 낸다(`cyber compile`로 확인). 인라인된 사본의 `print`는 `call core.to_print_string`(검사점), 원래 본문의 `print`는 `call_host int_fmt`(검사점 없음)다. 검사점 순서는 main의 `to_print_string`(0 출력), `call f(1)`, `f(1)` 안의 `to_print_string`(1은 host 경로로 이미 출력, 여기서 2 출력), `call f(3)`, `f(3)` 안의 `to_print_string`(3, 4 출력)까지 다섯이 통과하고 여섯째인 `call f(5)`에서 멈춘다. 실제 `call f`는 셋뿐이다. 같은 `print(n)`이 문맥에 따라 다른 fuel을 쓴다(4.9절의 결정성 논의). (3) `while: pass`는 F-208 수정으로 fuel과 interrupt 둘 다 듣는다. (4) 한도에 걸린 eval 뒤에 같은 VM이 계속 돈다. 0.4.2 장에서 `os.cmd` 중단도 넣으려 했으나 이 호스트의 기본 모듈 로더에는 `os`가 없어('Failed to load module: os') 뺐다. 그 경로는 저장소의 `src/cli.zig:637` 테스트 "cl_vm_interrupt stops a running os.cmd and its programs."가 덮는다. [판독]
+
+### E12. 성능
+
+4.13절의 표가 결과다. 측정 명령은 `hyperfine -N -w 3 -r 20 'cyber X.cy'`(Linux는 컨테이너 안에 `apk add hyperfine`)와 `med.sh 15 cyber X.cy`(`time:` 줄의 중앙값)다. Linux에서 본문 시간을 재지 못한 것은 이 측정의 부수 발견(`os.now()`가 musl · FFI 없는 빌드에서 panic, D-3) 때문이다.
+
+### E13. 해 볼 것
+
+1. E11의 루프를 `print(i)` 대신 `print('%{i}')`로 바꾸고 fuel 5에서 몇 줄이 찍히는지, `cyber compile`의 `--start`에서 `call`이 몇 개인지 대응시킨다.
+2. `cl_vm_set_memory_limit`을 `cl_vm_memory_used(vm)`보다 낮게 두고 할당 없는 스크립트가 도는지 본다(결정 문서 결정 4).
+3. `zig cc -S -O2 -DCGOTO=1 -DTRACE=0 src/vm.c`(첫머리 주석의 명령)로 `Code_MulOvf`와 `Code_MUL` 핸들러를 비교해 overflow 검사의 명령 수를 센다.
+
+## 7. 0.4.2 → 0.5.10: 무엇이 왜 바뀌었나
+
+| 릴리스 · 커밋 | 바뀐 것 | 근거 |
 |---|---|---|
-| 명령어 단위 | `typedef uint8_t Inst` (vm.h:391), 레지스터 번호 8비트 | `uint16_t`, 레지스터 번호 16비트 (한 프레임에 큰 값 타입을 펼칠 수 있음) |
-| 값 표현 | NaN boxing (`TAGGED_*` 마스크로 타입 판별) | 태그 없는 8바이트 슬롯, 정적 타입으로 해석 |
-| 프레임 상수 | `CALL_ARG_START 5`, `CALLEE_START 4` | 4, 3. 반환 슬롯이 가변이라 `CHK_STK` 가 `stack -= ret_size` |
-| 호스트 함수 | `Value fn(VM*, Value* args, u8 nargs)`, 반환은 `newStack[0] = res` 한 칸 | `uint8_t fn(ZThread*)`, 반환/인자는 스택 슬롯, 멀티 슬롯 가능 |
-| 반환 | `Ret1`/`Ret0` 가 `retFlag` 를 보고 VM 루프 종료 여부 결정 | `RET*` 는 검사 없이 복원만. 재진입은 `END` 센티널로 |
-| 예외 | `PushTry`/`Throw` opcode | 없음. 패닉(종료)과 `Result` 값 |
-| 코루틴 | stackful fiber (`Coresume`/`Coyield`) | stackless 제너레이터 (RET_GEN 등, 07 챕터) |
-| 스택 오버플로 | 호출 시 `stack + ret + numLocals >= end` 검사 후 `growStackAuto` | `CHK_STK` 가 callee 입구에서 검사, `growStackAuto`. 상한 없음은 동일 |
-| opcode | 핸들러 112개 | 132개 (`CodeEND` 까지) |
+| 2026-11-04 `a2236c78`, `c8d85d6f` | generator 프레임 보존, generator panic의 unwind(F-01 · F-03) | 07장, `docs/study/10-findings-register.md` |
+| 0.4.4 `dfaab96a` | `FN_HOST`의 `1 << 63` UB(F-11) | 4.5절 |
+| 2026-11-06 `b4145397`, `7a7ee183` | JIT 잔재 · `vm.h` `Fiber` 등 죽은 코드 삭제(F-61) | `docs/study/10-findings-register.md` |
+| 0.4.4 `f03cf24c` | 스택 상한 128 MiB와 'Stack overflow.' panic, trace 상한(F-40) | `project_stack_limit.md` |
+| 0.4.4 `c94f1569` | 스택 이동 포인터 보정: main 프레임과 간접 호출(F-10) | `project_stack_ptr_patch.md` |
+| 0.4.4 `707b03e1` | `cl_vm_validate`가 세션을 리셋하지 않음(F-05) | `project_vm_validate.md` |
+| 0.4.4 `ba0d496d` | fuel 의미 "N 통과, N+1번째 멈춤" 문서 확정(F-42) | `docs/releases/0.4.4.md` |
+| 0.4.5 `b7fdf554`, `87248791` | 메모리 한도 `MemAccount`, 할당 실패의 정의된 동작(F-41) | `project_memory_limit.md`, `project_compile_alloc_failure.md` |
+| 0.4.5 `7af466ad`, `c1485c82` | 좁은 정수의 `/` `%` `>>` 확장(F-82), `ASR` opcode | `docs/study/10-findings-register.md` |
+| 0.4.7 `f380f08e`, 0.4.8 `8de18b05` | stackful fiber(`FIBER_RESUME` · `SUSPEND`, fiber별 스택), `CL_AWAIT`로 eval 중단 · 재개 | 07장, `project_coroutines.md` |
+| 0.4.13 | wasm32 · choice · cancel pad의 포인터 보정(F-156 ~ F-159) | `docs/releases/0.4.13.md` |
+| 0.4.14 `4d47ac76` | AVX2 바이트 검색(F-160) | `docs/releases/0.4.14.md` |
+| 0.4.21 `10f68eaa` | 빈 `while:`의 오프셋 0 점프도 검사점(F-208), `cl_thread_interrupted`, `cl_vm_add_cleanup` | `docs/releases/0.4.21.md`, `project_vm_interrupt.md` |
+| 0.5.0 `b38209a3`, `5e60661f` | 부호 있는 정수 overflow panic, `wrapping_*` · `checked_*`, `min / -1` · `% -1`(F-219 · F-220), float → int 범위 panic(F-222) | `project_int_overflow.md` |
+| 0.5.7 `24dfa159` | `CHK_ERR_SET`: `#[bind]` 함수가 준 오류가 선언한 error set에 드는지 검사 | 02장 |
+| 0.5.10 `2beeca73` | 스레드별 timer, scope 시한. timer 대기는 100 ms 단위로 interrupt를 본다 | `project_schedule.md` |
+| 0.5.10 | core · std 함수 본문의 lazy 컴파일, `use os` + `print(1)` 17.8 → 9.8 ms | `project_startup_compile_cost.md` |
 
-0.3 도 스택 확장에 상한이 없었다는 점은 변하지 않은 성질이다(`git show 0.3:src/fiber.zig` 485행 `growStackAuto`: 50% 증가, 상한 검사 없음. vm.c 의 `RES_CODE_STACK_OVERFLOW` 가 호출 쪽 신호). 0.4 에서 새로 생긴 것은 interrupt/fuel(커밋 f21993e2) 정도이다.
+방향은 일관된다. 0.4.x 전반은 "호스트를 죽이는 경로"(F-03, F-11, F-40, F-41, F-220)와 "조용히 틀린 값"(F-10, F-82, F-160)을 닫았고, 0.4.x 후반 ~ 0.5.x는 그 위에 의미를 정했다(overflow, float 변환, 오류 집합 검사). VM 구조 자체(dispatch, 프레임, `RETURN(code)` 탈출)는 0.4.2와 같다.
 
-### 6.2 다른 VM 과의 비교 (일반 지식)
+## 8. 열린 문제 · 건전성 구멍 · 미완 지점
 
-이 절은 코드에서 확인한 사실이 아니라 일반 지식이다.
+1. 시프트 횟수는 아직 C의 UB 위에 있다. `LSL` · `LSR`은 `right & 0xff`로 자르고 C `<<` · `>>`를 그대로 쓴다(`src/vm.c:1741`, `1746`). 64 ~ 255는 C에서 정의되지 않고, E1의 `1 << 64 = 1`은 aarch64의 mod 64 동작이다. x86_64의 `shl`도 mod 64라 지금은 같은 값일 가능성이 높지만, 컴파일러가 이 UB를 이용해 핸들러를 바꾸면(F-11의 `FN_HOST`가 정확히 그랬다) 조용히 달라진다. 컴파일 타임 평가가 같은 값을 내는지도 확인할 일이다. 연구 질문: Zig처럼 횟수 타입을 `u6`로 제한하는가, Java처럼 `& 63`을 의미로 정하는가, Rust처럼 debug에서 panic · release에서 횟수를 폭으로 mask하는가. 지금의 "부호 있는 `>>`는 논리 시프트"(`docs/docs.md:558`이 명시)와 함께 정할 문제다.
+2. 검사점 배치의 충분조건. 현재 불변식은 "모든 루프는 오프셋 <= 0인 `JUMP`를 지나고 모든 재귀는 `CALL` 계열을 지난다"이고, F-208은 그 불변식이 명령의 의미가 아니라 오프셋의 부호에서 추론되었기 때문에 샜다. 구조적 대안은 back-edge 전용 opcode(`LOOP`)를 두어 bc_gen이 루프에만 내게 하는 것이다(CPython 3.11 이후의 `JUMP_BACKWARD`가 이 분리이고 eval breaker 확인이 그 명령에 붙어 있다. Lua 5.4는 수치 `for`에만 전용 `OP_FORLOOP`를 두고 `while`은 음수 오프셋의 `OP_JMP`라 Cyber와 같은 처지다). 또 호스트 함수가 VM을 다시 부르는 경로(`callFunc2`)의 재귀는 `CALL_HOST`에 검사점이 없어 안쪽 `CALL`에서만 잡힌다.
+3. panic의 의미. sweep은 이중 해제가 없고 빠르지만 스크립트 소멸자를 돌리지 않는다. 호스트 자원은 `cl_vm_add_cleanup`에 기대고, 스크립트가 직접 연 자원(소멸자로 닫히는 `File`류)은 panic 경로에서 닫히는지가 표준 라이브러리 구현에 달려 있다. 같은 eval에서 cancel은 소멸자를 돌고 panic은 안 도는 비대칭을 문서가 사용자에게 어떻게 약속하는지가 열려 있다. "panic 중 panic"은 여전히 `std.debug.panic("Panic during unwinding. TODO: Abort.")`으로 호스트를 끝낸다(`src/thread.zig:888`).
+4. fuel의 결정성 범위(4.9절, E11). 인라인 결정과 lazy body가 fuel 소비를 바꾼다. 에이전트 재현성을 위해 fuel을 "검사점 수"가 아니라 "소스 수준 사건 수"(반복, 사용자 함수 호출)로 정의할 수 있는가. 인라이너가 검사점을 보존(인라인된 호출 자리에 fuel 감소만 남김)하면 가능하지만 비용이 든다.
+5. `ptr_table` 의존. 스택 이동의 정확성이 컴파일러 표의 완전성에 걸려 있고, 그 표는 이동이 일어날 때만 시험된다. C 콜백 재진입 아래의 이동은 재현되지 않은 위험으로 남아 있다(`project_stack_ptr_patch.md` "남은 것"). 대안으로 결정 문서도 테스트도 다루지 않은 것은 가상 메모리 예약으로 스택을 고정 주소에 두는 방식이다(상한이 이미 있으므로 128 MiB 예약은 64비트에서 싸다). wasm32에는 쓸 수 없다.
+6. 메모리 한도의 정확도. `fits`와 할당이 원자적이지 않고, 컴파일 단계 · 호스트 함수 할당은 막지 않는다. 한도가 "넘으면 panic"이 아니라 "다음 성장에서 panic"이라는 점은 상한이 엄격하지 않다는 뜻이다(측정한 초과는 여유의 절반 이하, 결정 문서).
+7. 아키텍처별 의미 차이를 남기지 않는 방법. F-160(AVX2 asm), F-220(`idiv`), F-222(`cvttsd2si`류), 1번의 시프트는 모두 "한 아키텍처에서만 드러나는 결함"이다. 이 장의 실험은 aarch64뿐이었다. x86_64 CI에서 behavior 테스트가 도는 것이 현재의 방어선이다.
+8. 죽은 코드: `vm.h`의 NaN-boxing 매크로, `value.zig`의 없는 메서드를 부르는 함수들, `runtime.zig`의 `prepThrowError`, `SAVE_STATE` · `RESTORE_STATE`(`src/vm.c:400`, 없는 `vm->c.curPc`), 컴파일되지 않는 `switch` 경로. 모두 실행에는 영향이 없지만, Zig의 lazy analysis 덕에 "컴파일된다"가 "옳다"를 뜻하지 않는다는 점을 보여 준다.
+9. debug sym 조회는 선형이다(`src/debug.zig:97`). panic 비용이 함수 수에 비례한다. 에이전트 루프에서 panic이 잦은 스크립트라면 측정할 가치가 있다.
 
-| VM | 명령어 모델 | 디스패치 | 값 표현 |
+### 8.1 이 장에서 찾은 문서 불일치와 결함 후보
+
+| 번호 | 내용 | 근거 | 성격 |
 |---|---|---|---|
-| Cyber 0.4 | 레지스터 3-주소, 누산기 없음, u16 가변 길이 | computed goto | 8바이트 슬롯, 정적 타입 |
-| Lua 5.x | 레지스터, 32비트 고정 폭 명령어 | `switch`, 5.4 는 computed goto 옵션 | 태그 달린 값(TValue) |
-| CPython | 스택 기반, 16비트 코드 단위(3.6+) | computed goto | 객체 포인터 |
-| V8 Ignition | 레지스터 + 누산기(accumulator) | 핸들러 테이블(CodeStubAssembler 로 생성) | 태그 달린 포인터/Smi |
+| D-1 | 매뉴얼 `docs/docs.md:6357`이 컴파일 타임 평가에서 "an integer wraps at its width"라고 적는다. 0.5.0부터 부호 있는 정수의 넘침은 'Integer overflow.' 컴파일 오류다 | 실험 E4(`int`, `i8` 둘 다) | 문서 불일치 [실행] |
+| D-2 | NaN-boxing 잔재: `src/vm.h:31` ~ `136`의 매크로(밖에서 0회 사용, `VALUE_IS_CLOSURE`는 없는 필드 참조), `src/value.zig:40`의 "NaN tagging" 주석, 없는 `isFloat`를 부르는 `bothFloats` · `getPrimitiveTypeId` · `isFloatOrPointer`, `src/runtime.zig:263` `prepThrowError`의 `c.c.curFiber`, `src/vm.c:400`의 `SAVE_STATE` · `RESTORE_STATE` | `rg` 사용처 조사 | 죽은 코드 [판독] |
+| D-3 | musl 타깃은 FFI가 기본으로 꺼져 `os.now()`가 'Calling an extern function requires FFI, ...' panic이다. Linux에서 `clock_gettime`을 extern으로 부르기 때문이다. 배포 바이너리(gnu)에는 해당하지 않는다 | E12 측정 중 Linux musl 바이너리에서 재현 | 기능 공백 [실행] |
+| D-4 | `-DCGOTO=0`(switch dispatch) 경로가 여전히 컴파일되지 않는다(`src/vm.c:669` `goto beginSwitch` 뒤 세미콜론 누락) | `zig cc -fsyntax-only -DCGOTO=0` | 잠재 결함 [실행] |
+| D-5 | `LSL` · `LSR`이 64 ~ 255의 시프트 횟수를 C UB 그대로 쓴다(`right & 0xff`). 0.5.0이 나눗셈 · float 변환에서 닫은 종류의 구멍이 시프트에 남아 있다 | 8절 1번, E1 | 이식성 구멍 [판독 + aarch64 실행] |
 
-NaN boxing 이 필요 없어진 이유는 정적 타입이라서 값이 스스로를 설명할 필요가 없기 때문이다. 대신 힙 객체의 정리나 스택 포인터 갱신처럼 "이 슬롯이 포인터인가"를 알아야 하는 일에는 컴파일러가 만든 별도 표(`ptr_layouts`, 타입 ID)가 필요하고, 그 표가 불완전하면 7절의 이슈 3 같은 문제가 생긴다.
+## 9. 이해도 확인 Q&A
 
-### 6.3 죽은 코드 목록 (모두 `rg` 로 확인)
+### Q1. 정적 타입 인터프리터가 태그를 지워서 얻는 것과 잃는 것을, Cyber 코드의 구체적인 지점으로 말하라.
 
-살아 있는 것과 죽은 것을 구분하는 것이 유지보수의 첫걸음이다.
+얻는 것: 명령에 태그 검사가 없다(`Add`는 로드 둘 · 덧셈 · 저장). 큰 값을 박싱 없이 여러 슬롯에 펼친다(`str` 3슬롯, `MOV_N`). 잃는 것: 런타임이 슬롯의 의미를 모른다. 스택 이동은 `ptr_table`(`push_site_ptr_layout`)에, panic 정리는 힙 페이지 순회에 기대고, 표의 누락이 곧 메모리 오류다(F-10, F-156 ~ F-159). 좁은 정수의 위쪽 비트가 미정이라는 규약이 생기고, 그것을 어긴 명령이 조용히 틀린다(F-82). 디버깅 도구도 값을 스스로 출력할 수 없다(덤프는 타입 정보를 따로 읽어야 한다).
 
-- vm.c: `ENTER_JIT`(976)와 `i2c`(1780)와 `JitEntry`(vm.h:919): JIT 경로는 동작하지 않음(`project_direction.md`). `SAVE_STATE/RESTORE_STATE`(339~349): 정의만 있음. `switch` 대체 경로(595~603): 컴파일 불가. `JUMP_T`(859): opcode 는 있으나 bc_gen 이 내지 않음. 주석 처리된 옛 opcode `SetIndexList` ... `SliceList`(715~850, vm.h:172~183).
-- 엔진: `-Dvm=zig` 는 `exec_auto` 가 `error.Unsupported` 를 돌려준다(thread.zig:472~473). `FRAME_VM/HOST/JIT`(vm.h:100~102)는 쓰이지 않는다(실제 프레임 종류는 Zig 의 `FrameType`).
-- 옛 Fiber: `vm.h:840~873` 의 `Fiber`/`FiberObject` 는 `src/fiber.zig` 에서만 쓰이는데, 이 파일은 어디에서도 import 하지 않는다(`rg fiber.zig` 결과 없음. `docs/history/coroutines_concurrency.md:44`도 같은 사실을 적음). `cyber.zig:80` 의 `pub const Fiber = vmc.Fiber` 만 남은 연결이다(구조체와 별칭 모두 2026-11-06 삭제, F-61). `vm.zig:643` 의 `getNewFramePtrOffset` 는 존재하지 않는 `cy.fiber` 를 참조하는 죽은 함수이다.
-- Zig 쪽: `Thread.callUnion`(thread.zig:609)은 첫 줄에서 `error.TODO` 를 반환하고 호출처가 주석뿐이다. `markValue`(1213)는 자기 재귀뿐이다. 호출 규약이 바뀌기 전의 흔적들이다.
-- vm.h 의 NaN-boxing 잔재 매크로: 아래 목록은 vm.h 밖(vm.c, `src/*.zig`)에서 한 번도 쓰지 않는다. `SIGN_BIT`, `TAGGED_VALUE_MASK`, `UPPER1_BIT`, `UPPER2_BIT`, `PTR_BIT`, `BOOLEAN_MASK`, `TAG_VOID/BOOLEAN/ERROR/SYMBOL`, `ERROR_MASK`, `SYMBOL_MASK`, `BEFORE_TAG_MASK`, `NULL_U8/U16/U32`, `TYPE_BITS`, `UNUSED_TYPE_BIT(2)`, `VALUE_INTERRUPT/RAW/PTR/BOX_PTR/ERROR`, `VALUE_AS_OBJHEADER/UINTEGER/U32/BOOLEAN/FLOAT_TO_INT(64)`, `VALUE_GET_TAG`, `VALUE_CALLINFO_RETFLAG`, `VALUE_IS_*`, `OBJHEADER_TYPEID`. `VALUE_IS_CLOSURE`(vm.h:132)는 더 이상 없는 `vm->c.typesPtr` 를 참조하므로 쓰면 컴파일되지 않는다. `value.zig:16~21` 은 `TAG_MASK`, `TAGGED_*`, `MIN_*`, `PTR_PAYLOAD_MASK` 를 상수로 가져오지만 `TagMask`(value.zig:286) 말고는 사용처가 없다.
-- 살아 있는 것: `VALUE_FLOAT/F32/AS_FLOAT`(부동소수 연산), `VALUE_AS_INTEGER`, `VALUE_AS_HEAPOBJECT`(+`PTR_PAYLOAD_MASK` 48비트), `VALUE_GET_STRPTR/STRLEN`(`CMP_STR`), `OBJ_TYPEID`/`TYPE_MASK`, `VALUE_CALLINFO`/`VALUE_HOSTCALLINFO`, `GC_MARK_BIT`/`EXTERNAL_TYPE_BIT`(heap.zig:617~632), `TYPE_*` 상수, `ResultCode`, `PanicType`, `CALL_*` 상수.
+### Q2. `AddOvf`가 64비트 `__builtin_add_overflow`만으로 충분하지 않은 이유는?
 
-### 6.4 설계 철학과 이 코드를 인수하는 사람에게
+`i8` · `i16` · `i32`도 같은 64비트 레지스터와 같은 명령을 쓰기 때문이다. 64비트 연산은 `i8` 범위를 넘어도 넘치지 않으므로 `fitsBits(res, bits)`로 폭 검사를 따로 해야 한다. 또 입력의 위쪽 비트가 정의되지 않았으므로(`a + a`의 결과가 그대로 다음 연산에 들어올 수 있다) `sextBits`로 먼저 정규화해야 한다. 정규화 없이 64비트 값을 그대로 더하면 이전 연산의 쓰레기 비트가 overflow 판정을 바꾼다.
 
-이 VM 은 "작고 빠르게 만들되, 느린 일은 Zig 로 내보낸다"는 원칙이 일관되다. `pc`/`stack` 두 변수, `RETURN(code)` 로 나가는 비용 없는 탈출, 문맥 저장은 루프 이탈 시에만, 호출은 프레임을 겹쳐 복사를 없앰, 호스트 호출과 패닉은 Zig 의 일반 코드. 이 원칙을 지키면 핫 루프에 새 기능을 넣을 때 비용 계산이 쉽다(`CHECKPOINT` 가 좋은 예이다. 비용이 어셈블리 몇 줄이라는 것을 확인할 수 있다).
+### Q3. Rust는 release에서 wrap을 기본으로 둔다. Cyber가 항상 검사하는 선택을 비용 모델로 정당화하라. 반론도 하나 들라.
 
-다음에 건드릴 수 있는 곳을 우선순위 순으로 정리한다(모두 제안이다).
+네이티브 코드에서 overflow 검사는 덧셈 하나에 분기 하나를 더하고 벡터화를 막아 상대 비용이 크다. 인터프리터에서는 명령마다 dispatch(간접 분기), 피연산자 로드, 결과 저장이 이미 있어 검사가 더하는 몇 명령의 상대 비용이 작다. 측정으로 0.4.3 → 0.5.10의 fib · for 본문 시간이 1 ms 안팎에서 변하지 않았다. 반론: 인라이너와 레지스터 할당이 더 좋아져 dispatch 비용이 줄면(superinstruction, JIT) 검사의 상대 비용은 커진다. 또 `s += 1` 하나가 4단위에서 5단위가 되어 함수 본문 크기 한계(점프 오프셋 32767단위, F-09)에 더 빨리 닿는다.
 
-1. `FN_HOST` 를 `((u64)1 << 63)` 으로 고친다(이슈 1). 한 줄이며 호스트 함수를 값으로 넘기는 코드(콜백 인자, 함수 테이블)가 안전해진다. 같은 종류의 UB 가 더 없는지 `zig cc -Wall` 로 vm.c 를 검사한다(경고 목록은 이 챕터에서 `shift-count-overflow` 하나만 확인했다).
-2. 스택 상한을 둔다. `growStackAuto`(thread.zig:857)에서 `stack_len + growSize` 가 상한을 넘으면 패닉("Stack overflow.")을 돌려주고, 설정은 `cl_vm_set_*` 류 API 로 열면 된다. 에이전트 루프에서 fuel 을 주지 않은 호스트도 메모리 폭주(실습 5)로부터 보호된다.
-3. 스택 포인터 패치의 구멍을 막는다(이슈 3). `call_ptr`/`call_union`/`call_trait` 에도 `ptr_table` 항목을 내보내거나, 스택을 가상 메모리 예약으로 고정 주소에 두어 이동을 없앤다(후자는 2번의 상한과 함께 해결된다. 일반 지식 기반의 제안이며 검증하지 않음).
-4. `unwindStack` 의 제너레이터 분기를 `frame.base` 기준으로 고친다(이슈 6). 현재 에이전트 코드가 제너레이터를 쓰고 패닉이 나면 호스트가 죽는다.
-5. 점프 오프셋 범위를 검증하거나 넓힌다(이슈 4). 에이전트가 생성한 큰 스크립트에서 가장 먼저 만날 수 있는 한계이다.
-6. 산술의 이식성(이슈 9)을 명시적으로 정한다. 시프트 횟수를 `& 63` 으로 마스킹하고 `IDIV/IMOD` 에서 `right == -1` 을 따로 처리하면 x86-64 와 arm64 가 같은 결과를 낸다.
-7. 디버그 심볼 탐색을 이진 탐색으로(`debug.zig:110`의 TODO). 패닉 경로의 비용이라 급하지는 않다.
+### Q4. `cl_vm_interrupt`를 부른 뒤 VM이 멈추기까지의 최악 지연을 경로별로 나열하라.
 
-핵심 원칙은 이렇다. 새 기능이 "핫 루프에 들어가는가, 빠져나가서 Zig 가 처리하는가"를 먼저 정한다. 빠져나가는 쪽이 대부분의 경우 옳다.
+(1) 바이트코드만 도는 경우: 다음 검사점까지. 검사점 없는 직선 코드의 길이는 함수 본문 크기(점프 거리 한계)로 묶이지만 그 안의 명령 하나가 오래 걸릴 수 있다(`CMP_STR`의 긴 비교, `memcpy`류). (2) 호스트 함수 안: 호스트가 `cl_thread_interrupted`를 보는 주기. 보지 않으면 무한. (3) spawn 스레드 `await`: worker 풀의 progress 알림으로 즉시 깨어난다. (4) timer 대기 · `time.sleep`: 100 ms 단위. (5) panic unwind 중: sweep이 끝날 때까지(힙 크기에 비례).
 
-## 7. 알려진 이슈, 문서와 코드의 차이, 미완 지점
+### Q5. fuel 5에서 E11의 루프는 6줄, 재귀는 5줄을 찍었다. 각 검사점을 세어 설명하라. 같은 소스가 다른 빌드에서 다른 수를 찍을 수 있는가?
 
-각 항목은 재현 방법과 위치를 적었다. 모두 HEAD b40531a1 에서 확인했다.
+루프: `print(i)`가 인라인되어 `call_host`만 남으므로 반복당 검사점은 역방향 `jump` 하나다. 1번째 반복에서 print 후 검사점 통과(남은 fuel 4) … 5번째 통과 뒤 fuel 0, 6번째 반복의 print 후 6번째 검사점에서 `--fuel < 0`. 6줄. 재귀: `f`가 호출자에 한 단계 인라인되어 `call f`는 두 단계에 한 번이고, 인라인된 사본의 print만 `call to_print_string`(검사점)이다. main의 `to_print_string`(1번째, 0 출력), `call f(1)`(2번째), `f(1)` 안에서 1은 host 경로로 찍고 `to_print_string`(3번째, 2 출력), `call f(3)`(4번째), `f(3)` 안에서 3을 찍고 `to_print_string`(5번째, 4 출력), `call f(5)`(6번째)에서 멈춘다. 5줄. 줄 수가 5인 것은 검사점 다섯이 호출 다섯에 대응해서가 아니라 `to_print_string` 셋 + `call f` 둘이 우연히 그렇게 맞은 것이다. 다른 빌드에서는 다를 수 있다: 인라이너의 판단, core의 `print` 구현, lazy body 범위가 바이트코드를 바꾸면 검사점 수가 바뀐다.
 
-1. `FN_HOST` 가 no-op 이다. 위치 vm.c:1716~1721 의 `addr | (1<<63)`. `1` 이 `int` 라서 63칸 시프트가 정의되지 않은 동작(UB)이고, 컴파일러가 대입을 통째로 지운다(컴파일 경고 `shift count >= width of type`, 어셈블리에서 핸들러가 `pc += 5` 만 함). 재현: 실습 6a. 영향: 호스트 함수를 값으로 변수/인자에 담아 부르면 목적지 레지스터가 갱신되지 않아 쓰레기 값으로 점프한다. 호출 쪽 `callPtrInst`(thread.zig:684)는 63번 비트로 호스트 여부를 판정하므로 수정은 한 줄이면 된다.
-2. 안전 검사 빌드에서 `buf.mainStackSize` 가 쓰레기(0xAAAA)이다. 위치 bc_gen.zig:628~630 (`popProc` 뒤에 `getMaxUsedRegisters`). 재현: 트레이스 빌드 `-v` 마지막 줄 `main stack size: 43690`. 영향: main 스택이 의도와 무관하게 약 45506 슬롯으로 시작한다. ReleaseFast 의 동작은 미확인.
-3. `call_ptr`/`call_union`/`call_trait` 호출 중 스택이 옮겨지면 호출자의 스택 포인터가 갱신되지 않는다. 위치 bc_gen.zig:3103 `pushCall`(직접 호출과 `call_host` 만 `ptr_table` 에 기록)과 thread.zig:891 의 소비 코드. 재현: 실습 6b (`stored==current? false`). 영향: 빌림/주소를 들고 클로저나 함수 값을 호출하는 코드에서 해제된 메모리를 쓰게 된다. (2026-11-08 `c94f1569` 수정됨. main 프레임이 패치에서 빠지던 것도 함께. 발견 이슈 표 F-10, `docs/decisions/project_stack_ptr_patch.md`)
-4. `JUMP` 의 오프셋이 `int16_t` 라서 32767 단위(약 64KB 바이트코드)를 넘는 앞 점프가 깨진다. 위치 vm.c:868, chunk.zig:472. 재현: 실습 6c (N=8200 에서 크래시, 17000 에서 컴파일 패닉). 오프셋이 u16 범위를 넘으면 `@intCast` 가 안전 검사 빌드에서 패닉한다. ReleaseFast 에서는 조용히 잘릴 것으로 추정한다(미확인). (2026-11-08 `8560b025` 수정됨: `chunk.zig` 의 패치 함수가 거리를 재서 컴파일 오류 `Function body too large.` 를 낸다. VM 의 `int16_t` 해석은 그대로. 발견 이슈 표 F-09)
-5. `cyber compile` 덤프가 일부 명령어의 피연산자를 잘못 해석해서 출력한다. `call_trait`(bytecode.zig:466~471)는 vtable 번호를 `pc+3`(다음 명령어의 첫 단위)에서 읽는데 실제는 `pc[2]` 이다(실습 값 `[9]` 는 다음 명령어 `mov` 의 opcode 9). `trait`(604~612)는 `dst` 와 `src` 를 거꾸로(`src = pc[1]`, `dst = pc[6]`) 읽는다. `sext`/`zext`(758~769)는 `src` 를 `pc+3`(실제로는 비트 폭 `pc[3]`)에서, `bits` 를 `pc[5]`(명령어 밖)에서 읽는다(`sext(17, %32)` 에서 `%32` 가 실제로는 비트 폭). 디버깅할 때 덤프보다 vm.c 를 믿어야 한다. (2026-11-06 수정됨: 위 명령어 모두 `pc[k].val` 로 읽는다. 발견 이슈 표 F-62)
-6. 제너레이터 본문에서 패닉하면 언와인드가 죽는다. 위치 thread.zig:1006~1009 가 gen 프레임의 `callinfo`, 반환 주소, 제너레이터 포인터를 `fp+1`, `fp+2`, `fp+3` 에서 읽는데, 이것은 `ret_size == 1` 일 때만 맞다. `yield` 가 `?int`(2슬롯)이면 `gen` 함수의 `chk_stk ret=2` 라서 실제 위치는 `fp+2`, `fp+3`, `fp+4` 이고, 잘못된 위치를 포인터로 읽다가 `incorrect alignment` 로 중단된다(원인은 코드 읽기와 `ret=2` 덤프에서 추정. 수정은 `frame.base.?` 사용). 재현: 실습 6d. 제너레이터 자체의 결함은 07 챕터 참조.
-7. `meta.stack_trace()` 가 가장 바깥 프레임 두 개를 지운다. 위치 meta.zig:194~195 (`pop()` 두 번, 의도는 가장 안쪽 두 개). 재현: 실습 3.
-8. 스택에 상한이 없다. 위치 thread.zig:857 `growStackAuto`. 재현: 실습 5 (1초에 RSS 4.5GB). fuel 이 없으면 CLI 에서 폭주 재귀는 호스트 메모리를 소진한다. 할당 실패 시의 동작은 미확인. 2026-11-08 수정 `f03cf24c`: `ThreadC.stack_limit`(기본 128 MiB)을 넘는 성장 요청은 `Stack overflow. The stack limit is N bytes.` panic이다. `CHK_STK`에서 멈춘 경우 callee 프레임에 디버그 심볼이 없어 pc · fp를 호출 지점으로 옮긴 뒤 언와인드한다(`docs/decisions/project_stack_limit.md`).
-9. 정수 연산 결과가 CPU 에 따라 달라질 수 있다(추정). `IDIV/IMOD` 는 `INT64_MIN / -1` 을 막지 않고(x86-64 에서는 SIGFPE), `LSL/LSR` 은 횟수 64 이상을 C 로 정의하지 않은 채 쓰며, `F2I` 는 범위 밖 값과 NaN 을 C 캐스트 그대로 쓴다. 실측은 모두 aarch64 한 곳이다. x86-64 로는 실행하지 못했다. 또 부호 있는 `>>` 가 논리 시프트(`-8 >> 1 = 9223372036854775804`)인 것은 의도인지 미확인이다.
+### Q6. panic 뒤에 같은 VM을 다시 쓸 수 있는 근거를 세 가지 메커니즘으로 말하라.
 
-문서와 코드의 차이:
+(1) `freeHeapPages`가 스레드 힙의 모든 객체를 `fatal` 모드로 해제하고 `releaseFreePages`가 페이지를 돌려준다. 남는 힙 상태가 없다. (2) `VM.eval`이 `error.Panic` · `error.Interrupted`로 끝난 main 스레드의 스택을 `resetStack`으로 511슬롯으로 줄이고, 다음 eval의 `resetStop`이 interrupt를 지우고 fuel을 채운다. (3) panic 전에 `stopSpawnedThreads`가 worker를 멈춰 spawn 스레드가 해제된 힙에 쓰지 않게 하고, `runCleanups`가 호스트 자원을 정리한다. 남는 것은 컴파일 결과(청크, 타입, 함수)뿐이고, 그것은 다음 eval이 재사용한다. 예외는 `persist_main` 지역으로, panic과 함께 버려진다.
 
-- `docs/decisions/project_vm_interrupt.md` 와 `cyber.h` 는 "eval 마다 검사점을 n번 지나면 멈춘다"고 적지만 코드는 `--fuel < 0` 이므로 `n+1` 번째 검사점에서 멈춘다.
-- 같은 문서의 "측정"(fib +0.9%, for +2.1%)은 이 챕터에서 재현하지 못했다.
-- 짐작하기 쉽지만 코드와 다른 것: "패닉 시 `ptr_table` 로 힙을 정리"(2.8절), "`STATIC_ASSERT` 가 jumpTable 과 enum 의 순서를 검사"(2.4절), "진입 함수 `evalByteCode`"(2.1절).
-- `docs/history/cyber_0_3_to_0_4_overview.md:135` 가 "문서에 있지만 소스에 없는 기능"으로 `type Fiber` 를 꼽는다. `vm.h:840` 이하의 `Fiber` 구조체도 같은 이유로 죽은 코드이다(6.3절).
+### Q7. `STATIC_ASSERT(sizeof(jumpTable) == (CodeEND + 1) * sizeof(void*))`가 지키는 것과 지키지 못하는 것은?
 
-미완 지점: 호스트 함수 안에서는 interrupt/fuel 이 듣지 않는다(결정 문서 "미정"). OOM 경로(`RES_UNKNOWN`)의 패닉 메시지 처리는 확인하지 못했다(`allocPanicMsg`, debug.zig:430 은 `.none` 타입에서 내부 패닉을 낸다. 어떤 실패가 이 경로에 닿는지는 미확인).
+지키는 것: 표의 항목 수가 opcode 수와 같다. 지키지 못하는 것: 순서. 두 항목이 뒤바뀌어도 개수가 같으면 통과하고, 그 두 opcode는 서로의 핸들러로 dispatch된다. 지금은 사람이 순서를 맞추고 있다(144개 일치를 스크립트로 확인). X-macro 하나에서 enum과 표를 함께 생성하면 구조적으로 막을 수 있다.
 
-## 8. 이해도 확인 Q&A
+### Q8. Go의 contiguous stack과 Cyber의 성장형 스택은 포인터 보정의 정보원이 어떻게 다른가? 그 차이가 결함 발견에 미친 영향은?
 
-### Q1. CALL 은 callee 의 CHK_STK 가 스택 검사를 하기 전에 `stack[0..2]` 에 callinfo, 반환 주소, 이전 fp 를 쓴다. 스택 경계 밖에 쓸 위험은 없는가?
+Go는 GC가 쓰는 stack map(각 safepoint에서 어느 슬롯이 포인터인가)을 스택 복사에도 쓴다. GC가 늘 그 표를 시험하므로 누락이 빨리 드러난다. Cyber의 `ptr_table`은 스택 이동에서만 쓰이고, 이동은 제자리 `resize`가 실패할 때만 일어난다. 그래서 누락이 "스택이 실제로 옮겨지는 깊이 + 그 지점의 특정 호출 종류(간접 호출, cancel pad, wasm32의 4바이트 포인터)"가 겹칠 때만 드러났고, F-10 · F-156 ~ F-159가 모두 별도 탐침으로 찾아졌다.
 
-A: 없다. 그 세 슬롯은 호출자 프레임 안의 슬롯이기 때문이다. 2.5절 그림에서 `F+7~F+9` 는 호출자가 callee 정보용으로 비워 둔 임시 레지스터(`%7~%10`)이고, 호출자의 `CHK_STK frame=13` 이 이미 `F+0~F+12` 의 여유를 확인했다. callee 의 CHK_STK 는 callee 쪽 나머지(`G+0~G+12`)를 검사한다. 함수가 "자기가 호출할 callee 의 헤더 자리(`reg_end += 4`와 인자)를 호출 지점마다 자기 프레임 안에서 잡는다"는 컴파일러 규약(bc_gen.zig:2179)이 이 안전을 보장한다.
+### Q9. F-208과 F-160은 서로 다른 계층의 결함이다. 공통된 설계 교훈을 하나로 말하라.
 
-### Q2. 반환값을 callee 의 `%0` 에 쓰면 호출자의 목적지 레지스터에 곧바로 들어간다. 이 설계의 이점과 위험은?
+둘 다 "불변식을 구현 세부에서 추론했다"는 결함이다. F-208은 "모든 루프는 검사점을 지난다"를 "역방향 점프의 오프셋은 음수다"에서 추론했고 오프셋 0이 빠졌다. F-160은 "SIMD 경로는 스칼라 경로와 같은 값을 낸다"를 한 아키텍처(aarch64)의 테스트에서 추론했고 AVX2 asm이 빠졌다. 처방도 같은 꼴이다: 불변식을 의미 단위로 표현하고(back-edge 명령, 아키텍처별 벡터 크기를 모두 도는 테스트) 모든 경로가 그 단위를 지나게 한다.
 
-A: 이점은 반환값/인자 복사가 0 이라는 점이다(멀티 슬롯 값도 마찬가지). 위험은 callee 가 반환 슬롯을 인자 읽기보다 먼저 덮으면 안 된다는 것이다. `a = foo(&a)` 처럼 호출자가 자기 변수의 주소를 넘기면 반환 영역과 인자가 겹칠 수 있어서 CHK_STK 는 반환 메모리를 0 으로 초기화하지 않는다(vm.c:919 주석). 컴파일러가 반환값을 `%0` 에 쓰는 시점을 인자 사용이 끝난 뒤로 맞춰야 할 것이다(추정. 04 챕터에서 확인할 것).
+## 10. 참고
 
-### Q3. 호스트 함수가 낸 패닉의 트레이스에는 호스트 프레임이 없는데, `meta.stack_trace()` 에는 `<host>` 가 있다. 차이는 무엇인가?
+논문 · 문서
 
-A: 패닉은 `CALL_HOST` 의 `RETURN(RES_PANIC)` 가 `t->c.pc/fp` 를 VM 프레임(`CALL_HOST` 명령어)으로 되돌린 뒤에 `unwindStack` 가 시작되므로 가장 안쪽이 VM 프레임이다. `stack_trace` 는 호스트 함수가 실행 중인 시점의 `t->c`(`pc = NULL`)에서 직접 걷기 때문에 첫 프레임이 호스트 프레임이다. 크래시 핸들러(트레이스 빌드)도 `trace_pc = NULL` 을 써서 호스트 프레임부터 걷는다.
+- J. R. Bell, "Threaded Code", Communications of the ACM 16(6), 370 ~ 372, 1973.
+- R. B. K. Dewar, "Indirect Threaded Code", Communications of the ACM 18(6), 1975.
+- M. A. Ertl, D. Gregg, "The Structure and Performance of Efficient Interpreters", Journal of Instruction-Level Parallelism 5, 1 ~ 25, 2003. https://jilp.org/vol5/v5paper12.pdf
+- D. Gudeman, "Representing Type Information in Dynamically Typed Languages", TR 93-27, Department of Computer Science, University of Arizona, 1993-10. 2.6.1절 "Using IEEE NaN Codes". https://www.cs.arizona.edu/sites/default/files/TR93-27.pdf
+- S. Peyton Jones, J. Launchbury, "Unboxed Values as First Class Citizens in a Non-Strict Functional Language", FPCA 1991.
+- W. Dietz, P. Li, J. Regehr, V. Adve, "Understanding Integer Overflow in C/C++", ICSE 2012. https://users.cs.utah.edu/~regehr/papers/overflow12.pdf
+- M. Feeley, "Polling Efficiently on Stock Hardware", FPCA 1993(Copenhagen).
+- R. Ierusalimschy, L. H. de Figueiredo, W. Celes, "The Implementation of Lua 5.0", Journal of Universal Computer Science 11(7), 2005.
+- Rust RFC 560 "Integer overflow". https://rust-lang.github.io/rfcs/0560-integer-overflow.html Zig Language Reference의 "Integer Overflow". Swift 언어 문서의 overflow operators.
+- Wasmtime 문서 "Interrupting Wasm Execution". https://docs.wasmtime.dev/examples-interrupting-wasm.html
+- JEP 312 "Thread-Local Handshakes"(JDK 10). https://openjdk.org/jeps/312 (JEP 본문은 이 검증에서 열지 못했고, 구현 이슈 JDK-8189941과 A. Shipilëv, "JVM Anatomy Quark #22: Safepoint Polls"의 서술을 따랐다)
+- CPython 3.14 What's New, "A new type of interpreter"(`--with-tail-call-interp`). https://docs.python.org/3.14/whatsnew/3.14.html
+- Go 1.3 Release Notes(contiguous stacks, 2014) https://go.dev/doc/go1.3, Go 1.4 Release Notes(초기 스택 2048바이트) https://go.dev/doc/go1.4
 
-### Q4. `thread.zig:158` 의 `comptime` 검사가 통과하면 `ThreadC` 와 C 의 `Thread` 의 필드 순서가 맞다고 확신해도 되는가?
+저장소
 
-A: 아니다. 그 검사는 바깥 구조체 `Thread` 안에서 `c` 와 `heap` 의 오프셋만 비교한다. `ThreadC`(thread.zig:180)와 `Thread`(vm.h:771)의 필드별 오프셋은 `zig build test` 의 "thread internals." 테스트(thread.zig:166)가 비교하므로, `ThreadC` 에 필드를 추가하고 vm.h 를 고치지 않아도 일반 빌드는 컴파일된다. 필드를 바꿀 때는 두 곳을 같이 고치고 테스트를 돌려야 한다.
-
-### Q5. `p := *x` 로 잡은 스택 포인터가 직접 호출에서는 스택 이동 후에도 맞는데 함수 포인터 호출에서는 틀어진다. 왜 그런가, 어떻게 고치겠는가?
-
-A: 스택이 옮겨질 때 `growStackPrecise` 가 호출 지점의 pc 로 `ptr_table` 을 찾아 "어느 슬롯이 스택 포인터인가"를 알아내 새 주소로 고쳐 쓰는데, 컴파일러(`pushCall`)가 항목을 기록하는 곳이 직접 호출과 `call_host` 뿐이기 때문이다. `call_ptr`/`call_union`/`call_trait` 지점은 항목이 없어서 해당 프레임의 포인터가 옛 스택을 가리킨 채 남는다. 고치는 방법은 이 세 호출에도 `pushCall` 과 같은 기록을 추가하거나, 스택이 이동하지 않게 가상 메모리를 예약해 두는 것이다(후자는 일반 지식 기반 제안).
-
-### Q6. fuel 이 100 이고 `while true: i += 1` 을 실행하면 `i` 는 몇이 되고, 같은 fuel 로 `fn f(n): return f(n + 1)` 은 몇 번째 호출에서 멈추는가?
-
-A: 루프 한 바퀴가 역방향 `JUMP` 를 한 번 지나므로 `fuel = 100` 이면 100번의 바퀴가 통과하고 101번째 체크포인트에서 멈춘다. `i` 는 100 이 될 것이다(코드 읽기 결과이며 실행하지는 않았다). 재귀는 `CALL` 이 체크포인트이므로 호출 100번이 통과하고 101번째 `CALL` 에서 멈춘다. 이 챕터는 이를 실행으로 검증하지 못했다(CLI 에 fuel 설정이 없음).
-
-### Q7. 깊이 20000 짜리 재귀와 100만 짜리 재귀 모두 성공했는데 "스택 오버플로" 오류는 언제 나는가?
-
-A: 2026-11-08 전에는 나지 않았다. `CHK_STK` 의 `RES_STACK_OVERFLOW` 는 오류가 아니라 "스택을 키우라"는 요청이고(2.3절), `growStackAuto` 에 상한이 없어서 할당이 실패할 때까지 자랐다. 폭주 재귀는 호스트 메모리를 소진했다(실습 5: 1초에 4.5GB). 지금은 `growStackAuto` 가 `stack_limit`(기본 128 MiB, `cl_vm_set_stack_limit`) 에서 멈추고 `Stack overflow.` panic 을 낸다(`f03cf24c`). 호스트가 막으려면 fuel 로 `CALL` 횟수를 제한해야 하고, fuel 을 주지 않은 CLI 에는 방어가 없다.
-
-## 9. 더 알아보기
-
-- 키워드: computed goto (labels as values), threaded code, register VM vs stack VM, frame pointer / base pointer, calling convention, stack unwinding, source map / debug symbol table, FFI struct layout (`extern struct`, `@offsetOf`), cooperative cancellation / fuel metering.
-- 같은 저장소의 문서: `docs/decisions/project_vm_interrupt.md`(검사점 설계와 측정), `docs/decisions/project_bc_inline.md`(호출 비용이 가볍다는 전제와 인라인), `docs/history/coroutines_concurrency.md`(fiber 제거 경위), `docs/history/error_handling.md`(0.3 의 try/catch 에서 패닉/Result 로).
-- 관련 챕터: 바이트코드가 어떻게 만들어지는가 -> [04-bytecode-gen.md](04-bytecode-gen.md). 힙 객체, retain/release, 패닉 시 힙 정리 -> [06-memory-ownership.md](06-memory-ownership.md). 제너레이터 명령어(`RET_GEN`, `RET_Y`, `GEN_NEXT`)와 gen 프레임 -> [07-coroutines-concurrency.md](07-coroutines-concurrency.md). `#[bind]` 연결, 임베딩 API, `cl_vm_set_fuel` 사용법 -> [08-embedding-builtins-tests.md](08-embedding-builtins-tests.md).
-- 다음 날: [06-memory-ownership.md](06-memory-ownership.md). 오늘 본 `Retain`/`Release` 명령어와 `NEW`, `freeHeapPages` 가 가리키는 힙/ARC/소유권이 주제이다.
-
+- 결정: `docs/decisions/project_vm_interrupt.md`, `project_stack_limit.md`, `project_stack_ptr_patch.md`, `project_memory_limit.md`, `project_c_mem_funcs.md`, `project_capi_alloc_failure.md`, `project_compile_alloc_failure.md`, `project_vm_validate.md`, `project_int_overflow.md`, `project_string_index_simd.md`, `project_startup_compile_cost.md`, `project_os_cmd.md`, `project_schedule.md`, `project_direction.md`.
+- 릴리스: `docs/releases/0.4.4.md`, `0.4.5.md`, `0.4.13.md`, `0.4.14.md`, `0.4.21.md`, `0.5.0.md`, `0.5.10.md`.
+- 발견 표: [10-findings-register.md](10-findings-register.md)(F-03, F-05, F-09, F-10, F-11, F-31, F-40 ~ F-42, F-61 ~ F-63, F-82, F-156 ~ F-160, F-208, F-219, F-220, F-222).
+- 관련 장: [04-bytecode-gen.md](04-bytecode-gen.md)(레지스터 할당, 인라이너, 점프 거리), [06-memory-ownership.md](06-memory-ownership.md)(힙 객체, retain · release, `@deinit`), [07-coroutines-concurrency.md](07-coroutines-concurrency.md)(generator · fiber 명령, cancel pad), [08-embedding-builtins-tests.md](08-embedding-builtins-tests.md)(C API, `CL_AWAIT`, capability 제한).

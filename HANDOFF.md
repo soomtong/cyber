@@ -43,6 +43,7 @@ ip_country) 모두 끝.
 ## 사용자 결정 대기
 
 - [ ] Networking 다음 예제 범주(Networking 끝)
+- [ ] JS · Node/Bun · numpy 대비 빠진 API 검토(`project_std_gap_js_numpy.md`): 우선순위와 끝의 "정할 것"
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보": `!else` void 블록, `Walker.skip`, chmod · symlink · `link_info`,
   바이트 크기 포매터, `parse_args` `--`, `main` 오류 trace, `Wyhash.update` 속도, wasi의 `os`
 - [ ] `project_enum_from_name.md` 끝 std 후보: `split_once`, `first()` · `get(i)`, enum 값의 `name()`, `strip_prefix`, `count(pred)`

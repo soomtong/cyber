@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.9-dev 270-c948b10</div>
+    <div class="sub-title">v0.5.9-dev 284-a52f9d4</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1145,7 +1145,7 @@ for nouns |n|:
 <p>A statement ends with the new line character:</p>
 <pre><code class="language-cy">a := 123
 </code></pre>
-<p>Any token inside delimited parentheses, brackets, or braces, can be wrapped to the next line:</p>
+<p>Inside parentheses, brackets, or braces, a line can end after the opening one, a comma, or an operator, and go on at the next line:</p>
 <pre><code class="language-cy">sum := add(1, 2, 3, 4,
     100, 200, 300, 400)
 
@@ -1160,6 +1160,17 @@ if year > 2020 and year <= 2030 and
     month > 0 and month <= 11:
     print('Valid')
 </code></pre>
+<p>A line that is indented deeper than its statement and starts with <code>.name</code> continues the expression of the line before, so a chain of calls can put one call on each line. <code>.?</code>, <code>.*</code>, <code>.!name</code> and <code>?.name</code> continue it too. Blank lines and comment lines between are skipped:</p>
+<pre><code class="language-cy">policy := retry.exponential(time.millis(100))   -- 100 ms, 200 ms, 400 ms, ...
+    .cap(time.seconds(5))
+    .times(5)
+
+fn words(text str) -> int:
+    return text
+        .split(' ')
+        .len()
+</code></pre>
+<p>The line continues the term right before the line end, as it would on one line: <code>1 + s\n    .len()</code> is <code>1 + s.len()</code>. A line that is not deeper than the statement is not part of it: at the indentation of a block, or of the cases of a <code>switch</code>, it starts a statement or a case of its own, and at another indentation it is an error ('Unexpected indentation. A line that continues a chain with <code>.name</code> is indented deeper than the statement it continues.'). In the arguments of a call a line end also separates two arguments (<code>add(1\n    2)</code>), but not before a line that continues a chain: <code>f(.red\n    .green)</code> is <code>f(.red.green)</code>, so write a comma between two arguments when the second starts with <code>.</code>.</p>
 <a href="#syntax">^topic</a>
 <h2 id="comments">Comments. <a href="#comments">#</a></h2>
 <p>A single line comment starts with two hyphens and ends at the end of the line.</p>
@@ -4400,7 +4411,7 @@ print(filter([]float{1, 4, 5}, |x| x > 3.0))    --> {4.0, 5.0}
 var func Func[fn(int, int) -> int] = |a, b| a + b + c.*
 func(10, 20)       --> 35
 </code></pre>
-<p>A parameter of type <code>&OpaqueFunc[FN]</code> (such as the <code>less</code> function of <code>sort</code>) takes a function, a lambda, or any closure. A <code>Map</code> is <code>NoCopy</code>, so a comparator borrows it first:</p>
+<p>A parameter of type <code>&OpaqueFunc[FN]</code> (such as the <code>less</code> function of <code>sort</code>) takes a function, a lambda, or any closure. The function is called through the borrow like a function value: <code>less(a, b)</code> is <code>less.*(a, b)</code>. A <code>Map</code> is <code>NoCopy</code>, so a comparator borrows it first:</p>
 <pre><code class="language-cy">weights := []int{30, 10, 20}
 order := []int{0, 1, 2}
 order.sort(|a, b| weights[a] < weights[b])    -- {1, 2, 0}
@@ -4529,10 +4540,14 @@ print(rmap(|x| x + 1, []int{1, 2}))
 --> error: Can not infer the template parameter `T` from the lambda for `f`. The type of the lambda parameter `x` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
 </code></pre>
 <p>A function or a lambda with declared types (<code>fn(x int) => x + 1</code>) binds <code>T</code> itself, so it can come first. Declare the function parameter after the parameters that its lambda depends on, like <code>map</code> above.</p>
-<p>The result type of an inferred lambda with a block is not inferred. Where it would bind a template parameter, the call reports 'Can not infer the template parameter <code>U</code> from the lambda for <code>f</code>. The result type of a lambda with a block is not inferred. Use an expression lambda (<code>|x| expr</code>), declare the types of the lambda (<code>fn(x T) -> U:</code>), or declare <code>%U type</code> as its own parameter and pass the type in the call.':</p>
-<pre><code class="language-cy">print(map([]int{1, 2}, |x|)):
-    return x + 1
+<p>An inferred lambda with a block binds the result type from its <code>return</code> values. The type of the first value is the result type, and the other values must have it. A <code>return none</code> with another value makes it <code>?U</code>, a <code>return error.X</code> or a <code>!</code> that leaves the lambda makes it <code>!U</code>, a <code>!T</code> value after a <code>T</code> value makes it <code>!T</code>, and a block without a value returns <code>void</code>. A value of the type <code>never</code> (<code>return panic(...)</code>) does not set it. When the function type declares <code>!%U</code> or <code>?%U</code> inline, a plain <code>U</code> becomes <code>!U</code> or <code>?U</code>, for an expression lambda too: <code>try_run(|_| 6)</code> for <code>op fn() -> !%T</code> binds <code>T</code> to <code>int</code>, and a lambda that only returns errors is <code>!void</code>. Among <a href="#function-overloading" title="">overloads</a> it does not: there the lambda has the form of the parameter itself, or the call goes on to the next overload. Neither does a closed <code>E!%U</code> or a type alias of the function type. Since the first value decides, <code>return parse(s)</code> that returns <code>ParseError!int</code> first keeps that error set, and a later <code>!</code> with another error set does not fit it. A block that can reach its end needs a <code>return</code> there ('Missing return statement.'):</p>
+<pre><code class="language-cy">names := map([]int{1, 2, 3}, |x|):
+    if x == 2:
+        return 'two'
+    return 'n%{x}'
+print(names)                                        --> {'n1', 'two', 'n3'}
 </code></pre>
+<p>A value that has no type without a target (<code>{...}</code>, <code>.name</code>, <code>none</code> alone) does not bind it: when no <code>return</code> has another value, the call reports 'Can not infer the result type of the lambda: its <code>return</code> values (<code>none</code>, <code>{...}</code>, <code>.name</code>) need a target type. Declare the types of the lambda (<code>fn(x T) -> U:</code>).'</p>
 <p>When no argument binds a template parameter, the call reports 'Can not infer the template parameter <code>U</code> from the argument for <code>f</code>. Declare it as its own parameter (<code>%U type</code>) and pass the type in the call.' A parameter inside a computed size (<code>fn(T) -> [%N + 1]T</code>) is never bound by an argument and reports the same. An explicit parameter is always an alternative to inference:</p>
 <pre><code class="language-cy">fn convert(%U type, items []%T, f fn(T) -> U) -> []U:
     out := []U{}
@@ -4542,6 +4557,7 @@ print(rmap(|x| x + 1, []int{1, 2}))
 
 print(convert(str, []float{1, 2}, |x| 'v%{x}'))   --> {'v1.0', 'v2.0'}
 </code></pre>
+<p>The function type can name the explicit parameter in its result type only (<code>op fn() -> T</code>, <code>op &OpaqueFunc[fn() -> T]</code>): <code>run(int, |_| 3)</code> gives the lambda the type <code>fn() -> int</code>.</p>
 <p>A template parameter is declared once. <code>fn two(a %T, b %T) -> T</code> reports 'The template parameter <code>T</code> is already declared. Write <code>T</code> without <code>%</code> to use it.'</p>
 <p>Among <a href="#function-overloading" title="">overloads</a>, a function that infers template parameters is tried only after the overloads that match the arguments exactly. An inferred lambda (<code>|x| expr</code>, or <code>|x|</code> with a block) does not match an overload when its body does not have the result type of the function parameter, like a named function with another result type, and the call goes on to the next overload:</p>
 <pre><code class="language-cy">fn conv(x int, f fn(int) -> str) -> str:
@@ -4557,7 +4573,7 @@ print(conv(1, |x| x + 1))      --> 2
 <ul>
 <li>The type of an expression body is another type, or a literal in it can not be made for the result type (<code>{1, 2}</code> for <code>str</code>).</li>
 <li>A branch of an <code>if</code> expression that is the body has another type. The same goes for a <code>return</code> with a <code>switch</code> expression.</li>
-<li>A <code>return</code> in a block has another type, or the block needs a <code>return</code> and reaches its end without one.</li>
+<li>A <code>return</code> in a block has another type, or the block needs a <code>return</code> and reaches its end without one. For a parameter that infers the result type (<code>f fn(T) -> %U</code>), the type is the one that the first <code>return</code> value of the block gives.</li>
 <li>A <code>!</code> leaves the lambda and the result type is not a <code>!T</code> or <code>error</code>.</li>
 </ul>
 <pre><code class="language-cy">fn pick(x int, f fn(int) -> str) -> str:
@@ -4578,7 +4594,7 @@ print(r)                                   --> str big
 <ul>
 <li>An argument does not have the type of its parameter (<code>2</code> for <code>y str</code>).</li>
 <li>The type of an argument does not have the form that the parameter declares: a function or a lambda that returns <code>float</code> for <code>f fn(T) -> ?%U</code> (the same goes for <code>!%U</code>, <code>[]%U</code> and <code>Map[%K, int]</code>), or a closure for <code>f fn(T) -> %U</code>.</li>
-<li>The argument is a lambda with a block and the parameter infers its result type (<code>f fn(T) -> %U</code>), or the lambda has another number of parameters.</li>
+<li>The lambda has another number of parameters than the function type.</li>
 </ul>
 <pre><code class="language-cy">fn opt(x %T, f fn(T) -> ?%U) -> str:
     return 'option'
@@ -5471,6 +5487,17 @@ var f fn(str) -> !str = read       -- The return type is covariant.
 var g fn(str) -> FsError!str = f   -- Error: an open `!str` does not stand for `FsError!str`.
 </code></pre>
 <p>A parameter type <code>E!%T</code> (also <code>?E!%T</code> and <code>(A || B)!%T</code>) infers <code>T</code> from the payload of a result argument, which must convert to <code>E!T</code>. It is inferred inside type arguments and element types too: <code>fn un(b Box[A!%T]) -> T</code>, <code>fn first(xs []A!%T) -> T</code>. There the set of the argument must be <code>A</code> (<code>Box[B!int]</code> is a type error).</p>
+<p>A parameter type <code>%E!%T</code> infers the set too: <code>E</code> is the set of the result argument, or <code>error</code> for an open <code>!T</code>. A function that takes a function and returns what it returns keeps the set of the caller's function, so a caller with a closed set can return it with <code>!</code>, and the other parameters can use <code>E</code>:</p>
+<pre><code class="language-cy">fn attempt(f fn() -> %E!%T, on_err fn(E) -> T) -> T:
+    return f() !else |err|:
+        return on_err(err)
+
+fn read() -> FsError!str:
+    return error.NotFound
+
+text := attempt(read, |err| if (err == .NotFound) '' else 'other')
+</code></pre>
+<p><code>E</code> of <code>on_err</code> is <code>FsError</code> here, so <code>err == .Missing</code> would be a compile error. A lambda without a declared result type gives the set of its body: <code>|_| read()</code> is a <code>FsError!str</code>. A lambda that does not fail is an open <code>!T</code>, and so is a block lambda whose first <code>return</code> is <code>return error.X</code> or that fails with a <code>!</code>; a block lambda whose first <code>return</code> value is a <code>FsError!str</code> keeps that set for its other <code>return</code>s. <code>E</code> can be used only by the parameters after the one that binds it: a parameter before it is a compile error ('Could not find the symbol <code>E</code>.'). A function passed for a parameter that uses <code>E</code> takes that set exactly, like any parameter type of a function value (<a href="#variance-of-error-sets" title="">variance</a>): a <code>fn(e error) -> bool</code> does not stand for a <code>fn(FsError) -> bool</code>. <code>%E</code> is also inferred through a type alias (<code>type Op[E Any, T Any] = fn() -> E!T</code> and <code>f Op[%E, %T]</code>), and in a parameter of a function type (<code>f fn(%E!int) -> int</code>). <a href="#retrying-and-repeating" title=""><code>retry.run</code></a> is written this way.</p>
 <a href="#error-handling">^topic</a>
 <h3 id="unwrap-or-rethrow">Unwrap or rethrow. <a href="#unwrap-or-rethrow">#</a></h3>
 <p>The <code>!</code> postfix operator unwraps a result's payload or rethrows the error:</p>
@@ -5610,6 +5637,7 @@ If the main thread panics, then the program aborts without unwinding other child
 <li><a href="#fiber-blocks" title=""><code>fiber</code> blocks.</a></li>
 <li><a href="#fiber-entry-rules" title="">Fiber entry rules.</a></li>
 <li><a href="#await-in-a-fiber" title=""><code>await</code> in a fiber.</a></li>
+<li><a href="#sleeping-in-a-fiber" title="">Sleeping in a fiber.</a></li>
 <li><a href="#waiting-for-fibers" title="">Waiting for fibers.</a></li>
 <li><a href="#fiber-panics" title="">Fiber panics.</a></li>
 </ul>
@@ -5621,6 +5649,7 @@ If the main thread panics, then the program aborts without unwinding other child
 <li><a href="#scope-block" title=""><code>scope</code> block.</a></li>
 <li><a href="#scope-errors" title="">Scope errors.</a></li>
 <li><a href="#scope-borrows" title="">Scope borrows.</a></li>
+<li><a href="#scope-deadlines" title="">Scope deadlines.</a></li>
 <li><a href="#scope-type" title=""><code>Scope</code> type.</a></li>
 </ul>
 </li>
@@ -5925,6 +5954,21 @@ print(out.*)          --> 7
 </code></pre>
 <p>In the root context, outside of any fiber, <code>await</code> waits as before.</p>
 <a href="#concurrency">^topic</a>
+<h3 id="sleeping-in-a-fiber">Sleeping in a fiber. <a href="#sleeping-in-a-fiber">#</a></h3>
+<p><code>time.sleep(d)</code> inside a fiber suspends only the fiber: the other fibers of the thread run, and the fiber goes on after <code>d</code>. A fiber that is <a href="#cancellation" title="">cancelled</a> while it sleeps ends there. Outside a fiber <code>time.sleep</code> pauses the thread:</p>
+<pre><code class="language-cy">fn nap(ms int, log ^ArrayStore[str]) -> !void:
+    time.sleep(time.millis(ms))
+    log << '%{ms}'
+
+log := ^ArrayStore[str]{}
+scope |s|:
+    s.start(nap, {30, log})
+    s.start(nap, {10, log})
+    s.start(nap, {20, log})
+-- The block took about 30 ms. The log is 10, 20, 30.
+</code></pre>
+<p><code>time.after(d)</code> returns a <code>Future[void]</code> that the thread completes after <code>d</code>: <code>time.sleep</code> in a fiber is <code>time.after(d).await()</code>. A timer future works where any future does: <code>Future.wait_any</code> of timers returns the first that is due, and in the root context its <code>await</code> sleeps until then. A timer that is dropped before it is due is forgotten. When every fiber of the thread waits for a timer, the wait sleeps until the next one instead of asking the host (see <a href="#suspending-an-eval" title="">suspending an eval</a> for a wait on both). In a spawned thread the wait sleeps until the next timer also when some fibers wait for other futures: a fiber that wakes can complete them. A loop that resumes fibers itself sees the timers at <code>resume</code> and <code>waiting</code>.</p>
+<a href="#concurrency">^topic</a>
 <h3 id="waiting-for-fibers">Waiting for fibers. <a href="#waiting-for-fibers">#</a></h3>
 <p>A loop that resumes fibers calls <code>Fiber.wait_ready()</code> when every fiber waits. It blocks the root context until a future that a suspended fiber awaits is done and returns <code>true</code>. It returns <code>false</code> at once when no fiber awaits a future:</p>
 <pre><code class="language-cy">fn fetch(name str, n int, log ^ArrayStore[str]):
@@ -6021,7 +6065,7 @@ fn run() -> A!void:
     scope |s|:
         s.start(work, {})
 </code></pre>
-<p>When the body uses the name in another way than <code>s.start(...)</code> and <code>s.active()</code> (passing <code>&&s</code> to a function, calling <code>s.join()</code>), other code could start any fiber, and the error is any <code>error</code>.</p>
+<p>When the body uses the name in another way than <code>s.start(...)</code>, <code>s.active()</code>, <code>s.timeout(d)</code> and <code>s.cancel_after(d)</code> (passing <code>&&s</code> to a function, calling <code>s.join()</code>), other code could start any fiber, and the error is any <code>error</code>.</p>
 <a href="#concurrency">^topic</a>
 <h3 id="scope-borrows">Scope borrows. <a href="#scope-borrows">#</a></h3>
 <p>Because the fibers are done when the block is left, <code>start</code> on the name of the block takes borrows. A fiber can read and write a value of the function that holds the block without a <code>^T</code> reference:</p>
@@ -6044,6 +6088,40 @@ fn sum() -> !int:
 <li>Only the name of a <code>scope</code> block takes borrows. <code>start</code> on any other <code>Scope</code>, including a <code>&Scope</code> that is passed to a function, and <code>fiber f(&a)</code> are compile errors: <code>Cannot borrow a stack value across fibers.</code></li>
 </ul>
 <a href="#concurrency">^topic</a>
+<h3 id="scope-deadlines">Scope deadlines. <a href="#scope-deadlines">#</a></h3>
+<p><code>s.timeout(d)</code> gives the fibers of a scope a deadline: when they are not done after <code>d</code> (a <code>time.Duration</code>), they are <a href="#cancellation" title="">cancelled</a> where they wait, and the scope fails with <code>error.TimedOut</code>. The error is <code>TimeoutError.TimedOut</code>, and the block adds the set <code>TimeoutError</code> to its error type, so a function with a closed set needs it: <code>fn fetch_all() -> (http.Error || TimeoutError)!void</code>. A fiber that failed before the deadline keeps its own error.</p>
+<pre><code class="language-cy">use time
+
+fn fetch(name str, ms int, log ^ArrayStore[str]) -> !void:
+    time.sleep(time.millis(ms))      -- stands for a request
+    log << name
+
+log := ^ArrayStore[str]{}
+try:
+    scope |s|:
+        s.timeout(time.millis(100))
+        s.start(fetch, {'a', 20, log})
+        s.start(fetch, {'b', 5000, log})
+else |err|:
+    print(err)                       --> error.TimedOut
+print(log.len())                     --> 1
+</code></pre>
+<p><code>s.cancel_after(d)</code> cancels the same way and ends the scope without an error. It stops the fibers that do not stop by themselves, such as a <a href="#retrying-and-repeating" title=""><code>retry.repeat</code></a> loop:</p>
+<pre><code class="language-cy">use retry
+use time
+
+fn poll(log ^ArrayStore[str]) -> !void:
+    retry.repeat(retry.spaced(time.seconds(1)), |_|)!:
+        log << 'checked'
+
+log := ^ArrayStore[str]{}
+scope |s|:
+    s.cancel_after(time.seconds(10))
+    s.start(poll, {log})
+-- About ten checks, and the block goes on.
+</code></pre>
+<p>The time counts from the call, and a later <code>timeout</code> or <code>cancel_after</code> replaces the deadline. A deadline that comes when no fiber is left fails nothing, also when a fiber ran past it and returned. On a <code>Scope</code> that is used after a <code>join</code>, a deadline that is not due yet still covers the fibers of the next <code>join</code>. The deadline covers the fibers of the scope with all they wait for: their <code>await</code>, their <code>time.sleep</code>, a nested scope and its fibers. A fiber is cancelled only where it is suspended. One that computes without a <code>suspend</code> runs until it suspends or returns, and a call that blocks the thread (blocking I/O outside a fiber's <code>await</code>) ends before the cancel. A per-try limit of a request is the request's own <code>timeout</code> option. The deadline of a scope bounds the whole group, and <code>retry</code>'s <code>up_to</code> bounds the retries.</p>
+<a href="#concurrency">^topic</a>
 <h3 id="scope-type"><code>Scope</code> type. <a href="#scope-type">#</a></h3>
 <p>The block is built on the <code>Scope</code> type, which can be used directly when the group does not fit a block:</p>
 <ul>
@@ -6052,6 +6130,7 @@ fn sum() -> !int:
 <li><code>join() -> !void</code> runs the fibers until all are done. It returns the first error after cancelling the others.</li>
 <li><code>abort()</code> cancels the fibers that are not done.</li>
 <li><code>active()</code> returns how many fibers are not done.</li>
+<li><code>timeout(d)</code> and <code>cancel_after(d)</code> set a <a href="#scope-deadlines" title="">deadline</a>. After it is due the scope has none.</li>
 </ul>
 <pre><code class="language-cy">fn work(n int, log ^ArrayStore[int]) -> !void:
     suspend
@@ -6606,6 +6685,7 @@ fn (&Box[]) dup() -> T:
 <li><a href="#math" title="">Math.</a></li>
 <li><a href="#dates-and-times" title="">Dates and times.</a></li>
 <li><a href="#random-numbers" title="">Random numbers.</a></li>
+<li><a href="#retrying-and-repeating" title="">Retrying and repeating.</a></li>
 </ul>
 </li>
 <li><a href="#importing" title="">Importing.</a><ul>
@@ -7423,7 +7503,7 @@ print(time.millis(1500).format())                         --> 1.5s
 print((time.hours(1) + time.millis(2500)).format())       --> 1h2.5s
 print(time.nanos(133842125).round(time.millis(1)).format())   --> 134ms
 </code></pre>
-<p><code>time.parse_duration(s)</code> reads that text back. It takes numbers with the units <code>h</code>, <code>m</code>, <code>s</code>, <code>ms</code>, <code>us</code> (or <code>µs</code>) and <code>ns</code>, each with an optional fraction, and an optional sign in front. <code>0</code> needs no unit. It returns <code>error.Syntax</code> for another shape and <code>error.Range</code> past the range of <code>Duration</code>, and <code>time.parse_duration(s, &&diag)</code> tells where and why. <code>time.sleep(d)</code> pauses the thread for <code>d</code> by the monotonic clock, and the host can stop the VM while it sleeps:</p>
+<p><code>time.parse_duration(s)</code> reads that text back. It takes numbers with the units <code>h</code>, <code>m</code>, <code>s</code>, <code>ms</code>, <code>us</code> (or <code>µs</code>) and <code>ns</code>, each with an optional fraction, and an optional sign in front. <code>0</code> needs no unit. It returns <code>error.Syntax</code> for another shape and <code>error.Range</code> past the range of <code>Duration</code>, and <code>time.parse_duration(s, &&diag)</code> tells where and why. <code>time.sleep(d)</code> pauses for <code>d</code> by the monotonic clock, and the host can stop the VM while it sleeps. Inside a <a href="#sleeping-in-a-fiber" title="">fiber</a> only the fiber pauses:</p>
 <pre><code class="language-cy">d := time.parse_duration('1h30m')!
 print(d == time.minutes(90))                    --> true
 print(time.parse_duration('2.5s')!.millis())    --> 2500
@@ -7571,6 +7651,68 @@ random.token_hex(16)          -- 32 hex digits
 </code></pre>
 <p>They panic when the system has no secure source.</p>
 <p><code>math.random()</code> was moved: write <code>random.float()</code>.</p>
+<a href="#modules">^topic</a>
+<h3 id="retrying-and-repeating">Retrying and repeating. <a href="#retrying-and-repeating">#</a></h3>
+<p>The <code>retry</code> module calls a function again after a wait. A <code>retry.Policy</code> says how long each wait is and when to give up. <code>retry.run</code> calls the function until it succeeds and returns its value, or the last error when the policy gives up:</p>
+<pre><code class="language-cy">use http
+use retry
+use time
+
+policy := retry.exponential(time.millis(100))   -- 100 ms, 200 ms, 400 ms, ...
+    .cap(time.seconds(5))                       -- no wait longer than 5 s
+    .jitter(0.2)                                -- each wait 80% to 120% of that, at random
+    .times(5)                                   -- at most 5 retries after the first try
+
+res := retry.run(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
+</code></pre>
+<p>A policy is a value. These make one:</p>
+<table><thead><tr><th></th><th>Wait before retry <code>n</code></th><th>Like</th></tr></thead><tbody><tr><td><code>spaced(d)</code></td><td><code>d</code>, from the end of the last try.</td><td>Effect <code>Schedule.spaced</code></td></tr><tr><td><code>exponential(base)</code></td><td><code>base</code>, then twice the last wait: <code>base * 2^(n-1)</code>.</td><td>Rust <code>backoff</code>, Python <code>tenacity</code> <code>wait_exponential</code></td></tr><tr><td><code>exponential(base, factor)</code></td><td><code>base * factor^(n-1)</code>. A <code>factor</code> below <code>1.0</code> panics.</td><td></td></tr><tr><td><code>fixed(d)</code></td><td>Until the next multiple of <code>d</code> from the first try: tries start every <code>d</code>. A try that takes longer than <code>d</code> is followed by the next one at once, the starts it missed are skipped, and the try after that is on the beat again. <code>d</code> must be more than 0.</td><td>Effect <code>Schedule.fixed</code>, Go <code>time.Ticker</code></td></tr></tbody></table><p>These return a copy with a limit or a change, and can be chained in any order:</p>
+<ul>
+<li><code>times(n)</code>: at most <code>n</code> retries after the first try. <code>times(0)</code> does not retry.</li>
+<li><code>up_to(d)</code>: no retry that would start later than <code>d</code> after the first try. It does not stop a try that is running: bound each try with a timeout of its own (<code>http.get(url, {timeout=...})</code>).</li>
+<li><code>cap(d)</code>: no wait longer than <code>d</code> before jitter.</li>
+<li><code>jitter(f)</code>: each wait is made shorter or longer at random by up to the fraction <code>f</code> (<code>0.0</code> to <code>1.0</code>), so that clients that failed together do not retry together. The random numbers come from the generator of the thread (<code>random.seed</code>).</li>
+</ul>
+<p>Without <code>times</code> or <code>up_to</code> a policy does not give up, and <code>spaced(time.nanos(0))</code> without them tries again at once for as long as the function fails. <code>policy.delay(n)</code> returns the wait before retry <code>n</code> with <code>cap</code> and without jitter: <code>retry.exponential(time.millis(100)).delay(3)</code> is 400 ms. A wait of <code>exponential</code> that grows past about 95 years stays there. A negative duration panics with 'Expected a wait of 0 or more, found -1s.', and so do the other limits.</p>
+<p>The result keeps the <a href="#error-sets" title="">error set</a> of the function: <code>retry.run(policy, |_| http.get(url))</code> is an <code>http.Error!http.Response</code>, and a function with a closed set can return it with <code>!</code>. The parameter is <code>op fn() -> %E!%T</code>, and <code>E</code> is the set of the function, or <code>error</code> for an open <code>!T</code>.</p>
+<p>The function is the second argument, so a lambda with a block can be written after the call. The lambda keeps copies of the locals it uses (<a href="#closures" title="">closures</a>): share a counter with <code>^T</code>. Its result type comes from its <code>return</code> values, and a first <code>return error.X</code> or a <code>!</code> that leaves it makes it an open <code>!T</code>:</p>
+<pre><code class="language-cy">tries := ^0
+text := retry.run(retry.spaced(time.millis(200)).times(3), |_|):
+    tries.* += 1
+    res := http.get(url)!
+    if res.status >= 500:
+        return error.ServerError                -- A status is not an error of `http.get`.
+    return res.text()!
+print('%{text!} after %{tries.*} tries')
+</code></pre>
+<p><code>retry.run_if</code> tries again only after an error for which its last argument returns <code>true</code>. Another error is returned at once. The error is of the set of the function, so <code>.TimedOut</code> can be written for <code>error.TimedOut</code>, and a name that the function does not return is a compile error. A named function for <code>when</code> takes that set as its parameter (<code>fn(err os.Error) -> bool</code> here), not <code>error</code>:</p>
+<pre><code class="language-cy">conn := retry.run_if(policy, |_| net.connect(host, 43, {timeout=time.seconds(2)}), |err|)!:
+    return err == .TimedOut or err == .ConnectionRefused
+</code></pre>
+<p><code>retry.repeat</code> calls the function, and again after each wait while it succeeds. It returns the first error, or nothing when the policy stops, so <code>times(n)</code> calls the function <code>n + 1</code> times:</p>
+<pre><code class="language-cy">retry.repeat(retry.fixed(time.minutes(1)).up_to(time.hours(1)), |_|)!:
+    for urls |url|:
+        res := http.get(url)!
+        print('%{url}: %{res.status}')
+</code></pre>
+<p>A value that can not be copied (<code>net.Conn</code>) is moved out of the result; unwrap it at the call (<code>retry.run(...)!:</code>).</p>
+<p><code>policy.start()</code> returns a <code>Backoff</code> for a loop of its own. <code>next()</code> returns the wait before the next try, or <code>none</code> when the policy gives up, <code>retries()</code> the number of waits it gave and <code>elapsed()</code> the time since <code>start</code>. <code>next</code> counts on the caller to wait that long before the try:</p>
+<pre><code class="language-cy">b := policy.start()
+while:
+    res := fetch() !else |err|:
+        wait := b.next() ?else return err
+        print('retry %{b.retries()} in %{wait}: %{err}')
+        time.sleep(wait)
+        continue
+    return res
+</code></pre>
+<p>The waits are <code>time.sleep</code>. Inside a <a href="#sleeping-in-a-fiber" title="">fiber</a> they suspend only the fiber, so the retries of several fibers run at the same time on one thread, and a fiber that is cancelled while it waits ends there. Outside a fiber they block the thread.</p>
+<pre><code class="language-cy">scope |s|:
+    s.timeout(time.seconds(30))        -- all the retries of all the URLs
+    for urls |url|:
+        s.start(check, {url})          -- `check` calls `retry.run(...)`: all of them wait together.
+</code></pre>
+<p><code>up_to</code> bounds the retries of one <code>run</code>, and a <a href="#scope-deadlines" title="">scope deadline</a> bounds a group of them. A <code>repeat</code> that runs until it is stopped goes in a scope with <code>cancel_after</code>.</p>
 <a href="#modules">^topic</a>
 <h2 id="importing">Importing. <a href="#importing">#</a></h2>
 <p>The <code>use</code> statement can import modules. Builtin and std modules such as <code>math</code> can be imported without any configuration:</p>
@@ -7928,6 +8070,7 @@ int bump(void) { return ++count; }
 </ul>
 </li>
 <li><a href="#module-loader" title="">Module loader.</a><ul>
+<li><a href="#checking-bodies-on-use" title="">Checking bodies on use.</a></li>
 <li><a href="#denying-raw-pointers" title="">Denying raw pointers.</a></li>
 <li><a href="#denying-c-ffi" title="">Denying C FFI.</a></li>
 <li><a href="#allocation-failure" title="">Allocation failure.</a></li>
@@ -8153,6 +8296,9 @@ int main() {
 </code></pre>
 <p>The above example loads <code>my_mod</code> by setting the appropriate function and global bindings, and returning its source code. Other modules get delegated to the default loader <code>cl_default_loader</code> which knows how to load the builtin modules such as <code>core</code>.</p>
 <a href="#libcyber">^topic</a>
+<h3 id="checking-bodies-on-use">Checking bodies on use. <a href="#checking-bodies-on-use">#</a></h3>
+<p>The standard modules check and generate the body of a function only when the program reaches it: a call, a function value, a trait implementation or a destructor. A script that uses one function of <code>os</code> does not pay for the rest of the module, and an error in a body that the program does not reach is not reported. A loader can load its own module the same way with <code>cl_mod_lazy_bodies(mod)</code>, which suits a large library that is tested on its own. The script that the host evaluates and the modules without the call are checked whole. Error recovery (<code>cl_vm_set_error_recovery</code>) checks every body, so an editor still reports the errors of a module that is loaded this way.</p>
+<a href="#libcyber">^topic</a>
 <h3 id="allowing-modules">Allowing modules. <a href="#allowing-modules">#</a></h3>
 <p>A host that runs untrusted scripts decides which modules a script may import with a resolver, not with the loader. The loader is called once per module, when it is first loaded, and gets only the module's name: <code>core</code> has already loaded <code>meta</code> before the script runs, and a refused <code>c</code> would also break <code>math</code>, which imports <code>c</code> itself. The resolver set with <code>cl_vm_set_resolver</code> is called for every <code>use</code> and gets the importing module (<code>curUri</code>) with the specifier (<code>uri</code>), so it can check only the imports of the script and pass the imports of the standard modules on to <code>cl_default_resolver</code>:</p>
 <pre><code class="language-c">bool resolver(CLVM* vm, CLResolverParams params, size_t* res_uri_len) {
@@ -8272,6 +8418,7 @@ fn write(path str, text str) -> !void:
 <li>While an eval is suspended, <code>cl_vm_eval*</code>, <code>cl_vm_validate</code> and <code>cl_vm_compile*</code> return <code>CL_ERROR_SUSPENDED</code>. <code>cl_vm_reset</code> and <code>cl_vm_deinit</code> abandon the suspended eval first.</li>
 <li><code>cl_vm_abandon</code> drops the suspended eval with the outcome of an interrupt: the main locals are gone, the declarations stay. The panic summary names the abandoned <code>await</code>.</li>
 <li>A script can start several requests before it waits. <code>cl_vm_pending_futures</code> returns the futures the suspended eval waits for: one for <code>await</code>, the whole list for <code>Future.wait_any</code>. The host completes any of them, in any order and more than one if it likes, before the resume.</li>
+<li>Timers (<code>time.after</code>, <code>time.sleep</code> in a fiber, a <a href="#scope-deadlines" title="">scope deadline</a>) are completed by the VM, and they are not among the pending futures. An eval whose fibers wait only for timers sleeps in the VM instead of returning <code>CL_AWAIT</code>. When it waits for the host's futures and for timers, <code>cl_vm_next_timer</code> returns the nanoseconds until the next timer that can wake it, and the host resumes the eval by then at the latest, also when it completed none of its futures: <code>CL_AWAIT</code> again means it still waits. It returns -1 when no timer can: then a pending future with the tag 0 (one of the script) is never completed, and the host abandons the eval.</li>
 <li>The tag given to <code>cl_future_new</code> is the host's number for the request, read back with <code>cl_future_tag</code>. Futures that the host did not create have the tag 0. Find the request of a pending future by its tag and not by its pointer: a future that the script never awaits, or that is still pending when the eval ends, is freed like any other object, and its address can be given to the next future.</li>
 <li>The host does not have to keep future pointers. A host that completes a future the eval is not waiting for at that moment keeps its pointer and retains it with <code>cl_thread_retain</code>. It releases it after it completed the future or when the eval ends with <code>CL_SUCCESS</code>. After a panic, an interrupt or <code>cl_vm_abandon</code> the heap of the eval is already freed with the futures in it: the host forgets its pointers without releasing them.</li>
 <li>All of these functions are called from the thread that runs the evals of the VM. A future is not completed from another thread.</li>

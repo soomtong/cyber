@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.9-dev 270-c948b10",
+  "version": "v0.5.9-dev 284-a52f9d4",
   "types": [
     {"module": "core", "name": "void", "syntax": "void", "kind": "builtin",
       "methods": [],
@@ -141,6 +141,10 @@
       "funcs": [],
       "aliases": {}},
     {"module": "core", "name": "EnumValueError", "syntax": "EnumValueError", "kind": "error", "doc": "The error of `meta.enum_from_int`: no case of the enum has the integer value.\n\nNames: `error.InvalidArgument`.",
+      "methods": [],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "core", "name": "TimeoutError", "syntax": "TimeoutError", "kind": "error", "doc": "The error of a scope whose deadline is due (`Scope.timeout`).\n\nNames: `error.TimedOut`.",
       "methods": [],
       "funcs": [],
       "aliases": {}},
@@ -872,12 +876,14 @@
       "methods": [],
       "funcs": [],
       "aliases": {}},
-    {"module": "core", "name": "Scope", "syntax": "Scope", "kind": "struct", "doc": "A group of fibers that do not outlive it. `start` adds a fiber and `join` runs the fibers until all of them are done. A scope that is destructed joins its fibers first, so a fiber of a scope never runs after the block that holds the scope. The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on.",
+    {"module": "core", "name": "Scope", "syntax": "Scope", "kind": "struct", "doc": "A group of fibers that do not outlive it. `start` adds a fiber and `join` runs the fibers until all of them are done. A scope that is destructed joins its fibers first, so a fiber of a scope never runs after the block that holds the scope. The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on. `timeout` and `cancel_after` give the fibers a deadline.",
       "methods": [
         {"name": "start", "recv": "&&Scope", "sig": "start(func funcptr_t[%Sig], args FnTuple[Sig])", "doc": "Adds a fiber that calls `func(args)`. The arguments are evaluated now. The fiber starts in `join`."},
         {"name": "active", "recv": "&Scope", "sig": "active() -> int", "doc": "The number of fibers that are not done."},
         {"name": "join", "recv": "&&Scope", "sig": "join() -> !void", "doc": "Runs the fibers until all of them are done. A fiber that stops at `suspend` gives the others a turn. When every fiber waits for a future, the scope waits like `Fiber.wait_ready`. Returns the first error that a fiber returned. More fibers can be started after a `join`."},
-        {"name": "abort", "recv": "&&Scope", "sig": "abort()", "doc": "Cancels the fibers that are not done (`Fiber.cancel`) and drops an error that a fiber returned. A fiber that can not be cancelled runs to its end first."}
+        {"name": "abort", "recv": "&&Scope", "sig": "abort()", "doc": "Cancels the fibers that are not done (`Fiber.cancel`) and drops an error that a fiber returned. A fiber that can not be cancelled runs to its end first."},
+        {"name": "timeout", "recv": "&&Scope", "sig": "timeout(d %D)", "doc": "The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope fails with `error.TimedOut` (`TimeoutError`) unless a fiber failed first. The time counts from the call, and a later call of `timeout` or `cancel_after` replaces the deadline. A fiber is cancelled where it waits: at an `await`, a `time.sleep`, a `suspend` or a nested scope."},
+        {"name": "cancel_after", "recv": "&&Scope", "sig": "cancel_after(d %D)", "doc": "The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope ends without an error: the work of a fiber that repeats until it is stopped. Otherwise as `timeout`."}
       ],
       "funcs": [
         {"name": "new", "sig": "new() -> Scope", "doc": "Returns a scope without fibers."}
@@ -2041,6 +2047,25 @@
         {"name": "seed", "recv": "&&Rng", "sig": "seed(n int)", "doc": "Seeds the generator again, like `Rng(n)`."}
       ],
       "funcs": [],
+      "aliases": {}},
+    {"module": "retry", "name": "Policy", "syntax": "Policy", "kind": "struct", "doc": "How long to wait before each retry, and when to stop. Make one with `spaced`, `exponential` or `fixed`. Without `times` or `up_to`, it does not stop.",
+      "methods": [
+        {"name": "times", "recv": "&Policy", "sig": "times(n int) -> Policy", "doc": "At most `n` retries after the first try. `times(0)` does not retry."},
+        {"name": "up_to", "recv": "&Policy", "sig": "up_to(d time.Duration) -> Policy", "doc": "No retry that would start later than `d` after the first try."},
+        {"name": "cap", "recv": "&Policy", "sig": "cap(d time.Duration) -> Policy", "doc": "No wait longer than `d` before jitter: the wait of `exponential` grows up to `d` and stays there."},
+        {"name": "jitter", "recv": "&Policy", "sig": "jitter(f float) -> Policy", "doc": "Each wait is made shorter or longer at random by up to the fraction `f`: `jitter(0.2)` waits 80% to 120% of the wait. Clients that fail together then do not retry together. `f` is `0.0` to `1.0`. The random numbers come from the thread's generator (`random.seed`)."},
+        {"name": "delay", "recv": "&Policy", "sig": "delay(n int) -> time.Duration", "doc": "The wait before retry `n` (1 for the first retry), with `cap` and without jitter."},
+        {"name": "start", "recv": "&Policy", "sig": "start() -> Backoff", "doc": "Starts counting the retries of this policy now. `next` gives each wait."}
+      ],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "retry", "name": "Backoff", "syntax": "Backoff", "kind": "struct", "doc": "The retries of a `Policy` that started at a time: each `next` gives the wait before the next try, or `none` when the policy gives up. `next` counts on the caller to wait that long before the next try. A loop of its own uses it like `run` does: ```cy b := policy.start() while: res := fetch() !else |err|: wait := b.next() ?else return err print('retry %{b.retries()} in %{wait}') time.sleep(wait) continue return res ```",
+      "methods": [
+        {"name": "next", "recv": "&&Backoff", "sig": "next() -> ?time.Duration", "doc": "The wait before the next try, or `none` when the policy gives up: after `times` retries, or when the try would start later than `up_to` after `start`."},
+        {"name": "retries", "recv": "&Backoff", "sig": "retries() -> int", "doc": "The number of waits that `next` gave."},
+        {"name": "elapsed", "recv": "&Backoff", "sig": "elapsed() -> time.Duration", "doc": "The time since `start`."}
+      ],
+      "funcs": [],
       "aliases": {}}
   ],
   "funcs": [
@@ -2312,7 +2337,8 @@
     {"module": "time", "name": "days", "sig": "days(n int) -> Duration", "doc": "Returns a duration of `n` times 24 hours."},
     {"module": "time", "name": "now", "sig": "now() -> Time", "doc": "Returns the current time of the system clock. The clock can be set, so it can go back: measure elapsed time with `monotonic`."},
     {"module": "time", "name": "monotonic", "sig": "monotonic() -> Duration", "doc": "Returns the reading of a clock that never goes back. Only the difference of two readings has a meaning."},
-    {"module": "time", "name": "sleep", "sig": "sleep(d Duration)", "doc": "Pauses the current thread for `d`, measured by the monotonic clock. A negative or zero `d` returns at once. The host can stop the VM while it waits (`cl_vm_interrupt`)."},
+    {"module": "time", "name": "sleep", "sig": "sleep(d Duration)", "doc": "Pauses for `d`, measured by the monotonic clock. A negative or zero `d` returns at once. Inside a [fiber](#fibers) only the fiber pauses: it awaits `after(d)`, the other fibers of the thread run, and a fiber that is cancelled while it sleeps ends there. Elsewhere the thread pauses. The host can stop the VM while it waits (`cl_vm_interrupt`)."},
+    {"module": "time", "name": "after", "sig": "after(d Duration) -> Future[void]", "doc": "Returns a future that is completed after `d`, measured by the monotonic clock. A negative or zero `d` is due at once. Awaiting it in a fiber suspends only the fiber, and elsewhere the thread sleeps until then. The future does not need to be awaited: one that is dropped before its time is forgotten."},
     {"module": "time", "name": "unix", "sig": "unix(sec int) -> RangeError!Time", "doc": "Returns the instant `sec` seconds after 1970-01-01T00:00:00Z, or before it when `sec` is negative."},
     {"module": "time", "name": "unix", "sig": "unix(sec int, nsec int) -> RangeError!Time", "doc": "`nsec` can be any number of nanoseconds. It is added to `sec`."},
     {"module": "time", "name": "unix_millis", "sig": "unix_millis(ms int) -> RangeError!Time"},
@@ -2376,6 +2402,13 @@
     {"module": "random", "name": "seed_os", "sig": "seed_os()", "doc": "Seeds the generator of the current thread from the system again."},
     {"module": "random", "name": "secure_bytes", "sig": "secure_bytes(n int) -> []byte", "doc": "Returns `n` bytes from the secure source of the system, which does not keep a generator in the process. For keys and tokens. Panics when the system has no secure source."},
     {"module": "random", "name": "secure_int", "sig": "secure_int(r Range) -> int", "doc": "Returns an integer of the range from the secure source, every value equally likely: for a password, a code or a choice that must not be guessed. An empty range panics."},
-    {"module": "random", "name": "token_hex", "sig": "token_hex(n int) -> str"}
+    {"module": "random", "name": "token_hex", "sig": "token_hex(n int) -> str"},
+    {"module": "retry", "name": "spaced", "sig": "spaced(d time.Duration) -> Policy", "doc": "The same wait `d` before every retry, measured from the end of the last try."},
+    {"module": "retry", "name": "exponential", "sig": "exponential(base time.Duration) -> Policy", "doc": "The wait `base` before the first retry, and twice the last wait before each next one: 100 ms, 200 ms, 400 ms for `exponential(time.millis(100))`. Use `cap` to bound it."},
+    {"module": "retry", "name": "exponential", "sig": "exponential(base time.Duration, factor float) -> Policy", "doc": "The wait `base` before the first retry, and `factor` times the last wait before each next one. A `factor` below `1.0` or not finite panics. A wait that grows past about 95 years stays there."},
+    {"module": "retry", "name": "fixed", "sig": "fixed(d time.Duration) -> Policy", "doc": "Tries that start every `d`, counted from the first try: a try that takes 300 ms of a 1 s period is followed by a wait of 700 ms. A try that takes longer than `d` is followed by the next one at once, the starts that it missed are skipped, and the try after that starts on the next multiple of `d` again, like Go's `time.Ticker`. `d` of 0 panics."},
+    {"module": "retry", "name": "run", "sig": "run(policy Policy, op &OpaqueFunc[fn() -> %E!%T]) -> E!T", "doc": "Calls `op` until it succeeds and returns its value. After an error, it waits as `policy` says and tries again. When the policy gives up, it returns the last error. The result has the error set of `op`. ```cy conn := retry.run(retry.spaced(time.millis(200)).times(10), |_| net.connect(host, port))! ```"},
+    {"module": "retry", "name": "run_if", "sig": "run_if(policy Policy, op &OpaqueFunc[fn() -> %E!%T], when &OpaqueFunc[fn(E) -> bool]) -> E!T", "doc": "Like `run`, but only an error for which `when` returns `true` is tried again. Another error is returned at once. `when` takes an error of the set of `op`, so a name that `op` does not return is a compile error. ```cy res := retry.run_if(policy, |_| http.get(url), |err| err == .TimedOut)! ```"},
+    {"module": "retry", "name": "repeat", "sig": "repeat(policy Policy, op &OpaqueFunc[fn() -> %E!void]) -> E!void", "doc": "Calls `op`, and again after each wait of `policy` while it succeeds. Returns the first error, or nothing when the policy stops: `times(n)` calls `op` `n + 1` times. The result has the error set of `op`. ```cy retry.repeat(retry.fixed(time.minutes(5)).up_to(time.hours(1)), |_|)!: print(check(url)!) ```"}
   ]
 }

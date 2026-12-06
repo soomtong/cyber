@@ -8355,7 +8355,7 @@ There are two approaches to binding a C library:
 ### Runtime binding.
 An example can be found in [ffi.cy](https://github.com/fubark/cyber/blob/master/examples/ffi.cy).
 
-`#extern` bindings are resolved from a dynamic library upon program startup. A function whose parameters are integers, `bool`, pointers or `float` (at most 6, or at most 3 when one is a `float`) and that returns one of them or nothing is called through glue that is built into Cyber. Any other signature (a struct by value, `f32`, a variadic function, a function with a body that C calls) is compiled at startup with `libtcc`.
+`#extern` bindings are resolved from a dynamic library upon program startup. A function whose parameters are integers, `bool`, pointers or `float` (at most 8, or at most 3 when one is a `float`) and that returns one of them or nothing is called through glue that is built into Cyber. Any other signature (a struct by value, `f32`, a variadic function, a function with a body that C calls) is compiled at startup with `libtcc`.
 
 The extern functions of the standard modules (`os`, `math`, ...) are bound when the program first calls them, so a program does not pay for the ones it never calls. The extern functions of a script are all bound at startup, and a symbol that the library does not have fails the program before it runs.
 

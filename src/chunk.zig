@@ -351,6 +351,9 @@ pub const Chunk = struct {
     has_bind_lib: bool,
     bind_lib: ?[]const u8,
     has_extern_func: bool,
+    /// `@initBindLib` gave the extern variables of this chunk their addresses. A chunk whose extern functions are
+    /// all left for a later call (`waitsForReach` in `builtins/c.zig`) still has its variables bound.
+    extern_vars_bound: bool = false,
 
     has_static_init: bool,
 

@@ -70,4 +70,22 @@ res = vm.eval('eval', 'abs(i32(-9))', {persist_main=true})
 t.eq(cy.Success, res.code)
 t.eq('`i32` 9', vm.value_desc(res.val_t, res.value))
 
+-- A standard module binds an extern function when a call first reaches it (`Chunk.lazy_bodies`). The eval with
+-- `use math` reached `c_sqrt` only; a later eval reaches `c_pow`.
+res = vm.eval('eval', 'math.pow(2.0, 10.0)', {persist_main=true})
+t.eq(cy.Success, res.code)
+t.eq('`float` 1024.0', vm.value_desc(res.val_t, res.value))
+
+-- An eval that reaches `c_atan` and fails to compile binds nothing. It fails in the check of the global
+-- initializers, after the bodies that it reached were checked. The next eval that reaches `c_atan` binds it.
+src = ```
+global g float = h()
+fn h() -> float:
+    return math.atan(1.0) + g
+```
+t.eq(cy.ErrorCompile, vm.eval('eval', src, {persist_main=true}).code)
+res = vm.eval('eval', 'math.atan(1.0) * 4.0', {persist_main=true})
+t.eq(cy.Success, res.code)
+t.eq('`float` 3.141592653589793', vm.value_desc(res.val_t, res.value))
+
 --cytest: pass

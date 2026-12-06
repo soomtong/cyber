@@ -130,4 +130,12 @@ fn add_callback(a int, b int) -> int:
 
 t.eq(test_callback(10, 20, add_callback), 30)
 
+-- The same C function with the callback as a pointer is called through a prebuilt trampoline
+-- (`src/builtins/ffi_tramp.zig`), not TinyCC. The callback pushes its VM frame past the arguments.
+#[extern='test_callback']
+fn test_callback_ptr(a int, b int, cb Ptr[void]) -> int
+
+var cb Callback = add_callback
+t.eq(test_callback_ptr(10, 20, as[Ptr[void]] cb), 30)
+
 --cytest: pass

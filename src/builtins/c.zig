@@ -10,6 +10,7 @@ const core = @import("../builtins/core.zig");
 const os = @import("../std/os.zig");
 const bc = @import("../bc_gen.zig");
 const os_mod = @import("../std/os.zig");
+const ffi_tramp = @import("ffi_tramp.zig");
 
 const Src = @embedFile("c.cy");
 
@@ -105,8 +106,10 @@ fn hasUnbound(c: *cy.Compiler) !bool {
         if (!chunk.has_extern_func or !chunk.rt_ready) {
             continue;
         }
+        if (!chunk.extern_vars_bound) return true;
         for (chunk.funcs.items) |func| {
             if (func.type == .extern_ and func.data.extern_.vm_variadic) continue;
+            if (waitsForReach(chunk, func)) continue;
             if (!try isBound(c, func)) return true;
         }
     }
@@ -120,6 +123,16 @@ fn hasUnbound(c: *cy.Compiler) !bool {
         }
     }
     return false;
+}
+
+/// Whether an extern function of a standard module is left unbound until IR calls it or takes it as a value
+/// (`FuncInfo.reached`, `Chunk.lazy_bodies`). `use os` declares about 50 libc functions and a script calls a few;
+/// compiling the C glue of all of them was about 1 ms of every run. A later eval of a session that reaches one
+/// binds it then (`hasUnbound`). The C glue of an extern function with a body (called from C) and of a variadic
+/// one (its variants declare it) is made as before.
+fn waitsForReach(chunk: *cy.Chunk, func: *cy.Func) bool {
+    if (func.type != .extern_ or !chunk.lazy_bodies or func.info.reached) return false;
+    return !func.data.extern_.has_impl and !func.data.extern_.vm_variadic;
 }
 
 /// Whether an earlier `initBindLib` of this VM bound `func`. In a `persist_main` session a later eval can load a
@@ -264,6 +277,84 @@ fn bindExternFuncsWithoutFFI(c: *cy.Compiler) !void {
     }
 }
 
+/// The library of a chunk for this `initBindLib`, opened once (`getDynLib`).
+fn libFor(vm: *cy.VM, libs: *std.AutoHashMapUnmanaged(*cy.Chunk, *dynlib.DynLib), c: *cy.Chunk) !*dynlib.DynLib {
+    const res = try libs.getOrPut(vm.alloc, c);
+    if (!res.found_existing) {
+        res.value_ptr.* = getDynLib(vm, c) catch |err| {
+            libs.removeByPtr(res.key_ptr);
+            return err;
+        };
+    }
+    return res.value_ptr.*;
+}
+
+/// Binds the extern variables, and the extern functions whose signature has a prebuilt trampoline
+/// (`ffi_tramp.zig`). Returns whether something is left for TinyCC: a function with a body that C calls, a variant
+/// of a variadic function, a signature without a trampoline or the dispatch of an extern function pointer type.
+fn bindWithoutTcc(vm: *cy.VM, libs: *std.AutoHashMapUnmanaged(*cy.Chunk, *dynlib.DynLib)) !bool {
+    const compiler = vm.compiler;
+    var needs_tcc = false;
+    for (compiler.chunks.items) |c| {
+        // A chunk of a failed compile has no code (`Compiler.carryFailedCompile`).
+        if (!c.has_extern_func or !c.rt_ready) {
+            continue;
+        }
+        const lib = try libFor(vm, libs, c);
+
+        for (c.syms.items) |sym| {
+            if (sym.type == .extern_var) {
+                const extern_var = sym.cast(.extern_var);
+                const extern_namez = try vm.alloc.dupeSentinel(u8, extern_var.externName(), 0);
+                defer vm.alloc.free(extern_namez);
+                const ptr = lib.lookup(*anyopaque, extern_namez) orelse {
+                    std.debug.print("Missing symbol `{s}`.", .{extern_var.externName()});
+                    return error.MissingSymbol;
+                };
+
+                const rt_id = c.compiler.genSymMap.get(sym).?.varSym.id;
+                vm.globals.items[rt_id].value.ptr = @ptrCast(@alignCast(ptr));
+            }
+        }
+        c.extern_vars_bound = true;
+
+        for (c.funcs.items) |func| {
+            if (waitsForReach(c, func)) continue;
+            if (func.type == .extern_ and func.data.extern_.vm_variadic) continue;
+            if (try isBound(compiler, func)) continue;
+            if (func.type == .extern_ and !func.data.extern_.has_impl) {
+                const extern_name = func.data.extern_.externName();
+                const extern_namez = try vm.alloc.dupeSentinel(u8, extern_name, 0);
+                defer vm.alloc.free(extern_namez);
+                const ptr = lib.lookup(*anyopaque, extern_namez) orelse {
+                    std.debug.print("Missing symbol `{s}`.", .{extern_name});
+                    return error.MissingSymbol;
+                };
+                if (ffi_tramp.bind(func, ptr)) |vm_func| {
+                    // Like `bindFunc`: the C function itself, and the entry that the VM calls.
+                    const entry = try bc.ensureExternFunc(compiler, func);
+                    bc.completeFunc(compiler, entry.id, func, cy.vm.FuncSymbol.initHostFunc(@ptrCast(@alignCast(ptr))));
+                    try vm.host_funcs.put(vm.alloc, ptr, entry.id);
+                    bc.completeFunc(compiler, entry.vm_id, func, vm_func);
+                    try vm.host_funcs.put(vm.alloc, @ptrCast(@constCast(vm_func.data.host_func)), entry.vm_id);
+                    continue;
+                }
+            }
+            needs_tcc = true;
+        }
+    }
+    for (compiler.sema.types.items) |type_| {
+        if (type_.kind() == .func_ptr) {
+            const func_ptr = type_.cast(.func_ptr);
+            if (func_ptr.extern_is_called) {
+                const id = try bc.ensureExternFuncPtrDispatch(compiler, func_ptr);
+                if (vm.funcSyms.items[id].type == .null) needs_tcc = true;
+            }
+        }
+    }
+    return needs_tcc;
+}
+
 /// First compile C bindings and link with dll symbols.
 /// Second iteration, gets the generated symbols and binds them to the VM symbols.
 pub fn initBindLib(t: *cy.Thread) !C.Ret {
@@ -274,6 +365,12 @@ pub fn initBindLib(t: *cy.Thread) !C.Ret {
     }
     if (!try hasUnbound(t.c.vm.compiler)) {
         // A later eval of a session that only calls what the earlier evals bound. Its call sites get the addresses.
+        performRtRelocations(t.c.vm.compiler);
+        return C.RetOk;
+    }
+    var libs: std.AutoHashMapUnmanaged(*cy.Chunk, *dynlib.DynLib) = .empty;
+    defer libs.deinit(t.alloc);
+    if (!try bindWithoutTcc(t.c.vm, &libs)) {
         performRtRelocations(t.c.vm.compiler);
         return C.RetOk;
     }
@@ -302,6 +399,7 @@ pub fn initBindLib(t: *cy.Thread) !C.Ret {
         }
 
         for (c.funcs.items) |func| {
+            if (waitsForReach(c, func)) continue;
             if (func.type == .extern_) {
                 const extern_name = func.data.extern_.externName();
                 try compiler.createSymExact(func, extern_name, false);
@@ -337,26 +435,12 @@ pub fn initBindLib(t: *cy.Thread) !C.Ret {
             continue;
         }
 
-        const lib = try getDynLib(t.c.vm, c);
+        const lib = try libFor(t.c.vm, &libs, c);
 
         var chunk_gen = cy.cgen.Chunk.init(&compiler, c);
 
-        for (c.syms.items) |sym| {
-            if (sym.type == .extern_var) {
-                const extern_var = sym.cast(.extern_var);
-                const extern_namez = try t.alloc.dupeSentinel(u8, extern_var.externName(), 0);
-                defer t.alloc.free(extern_namez);
-                const ptr = lib.lookup(*anyopaque, extern_namez) orelse {
-                    std.debug.print("Missing symbol `{s}`.", .{extern_var.externName()});
-                    return error.MissingSymbol;
-                };
-
-                const rt_id = c.compiler.genSymMap.get(sym).?.varSym.id;
-                t.c.vm.globals.items[rt_id].value.ptr = @ptrCast(@alignCast(ptr));
-            }
-        }
-
         for (c.funcs.items) |func| {
+            if (waitsForReach(c, func)) continue;
             if (try isBound(compiler.base, func)) continue;
             try genFunc(&chunk_gen, lib, state, w, func);
         }
@@ -410,6 +494,7 @@ pub fn initBindLib(t: *cy.Thread) !C.Ret {
 
         // Bind VM function pointers.
         for (c.funcs.items) |func| {
+            if (waitsForReach(c, func)) continue;
             if (try isBound(compiler.base, func)) continue;
             try bindFunc(&compiler, state, func);
         }

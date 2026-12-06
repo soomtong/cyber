@@ -116,3 +116,32 @@ wall time은 모든 벤치에서 늘었고, 늘어난 만큼이 거의 로드(�
 
 남은 후보: 3번(`initBindLib`의 TinyCC, 약 1.1 ms. 지금은 닿지 않은 extern도 묶는다), 파싱(core · std 전체를 매번 읽는다,
 5번 캐시), `semaCancelPad` · `ct_inline.evalStmts`. 벤치의 빈 곳도 그대로다.
+
+## 3번 `initBindLib` (2026-12-06)
+
+`use os` + `print(1)`의 `initBindLib` 안(Debug 아닌 ReleaseSafe, 한 번 실행): `tcc_new` 0.4 ~ 0.9 ms, 실행 파일 `dlopen`
+약 0.15 ms, `tcc_compile_string` 약 0.4 ms. 닿지 않은 extern만 빼면(libc 약 50개 → 4개) 0.3 ms만 준다. 비용의 대부분이
+TinyCC를 띄우는 것 자체였다.
+
+- 닿음: 표준 모듈(`Chunk.lazy_bodies`)의 extern 함수는 IR이 닿을 때(`FuncInfo.reached`) 묶는다(`waitsForReach`). 본문이 있는
+  extern(C가 부른다)과 가변 인자 extern(변형이 선언을 쓴다)은 전처럼 묶는다. 세션의 뒤 eval이 닿으면 `hasUnbound`가 잡는다.
+  사용자 소스의 extern은 다 묶는다(없는 심볼이 실행 전에 보이게).
+- 트램펄린(`src/builtins/ffi_tramp.zig`): 호스트 함수는 thread만 받고 호출 자리에 주소가 박히므로 extern마다 다른 코드 주소가
+  필요하다. 프로세스 전역 슬롯 256개를 미리 만들어 두고, 슬롯에 C 함수 주소 · 인자마다의 확장(`i8` → 부호, `r8` → 0) · 모양
+  (일반 레지스터 `u64` / `f64` 순서)을 넣는다. 모양은 인자 0 ~ 8개 일반, 3개까지는 `float` 섞임, 반환 일반 / `f64`. C 접착
+  코드처럼 인자는 64비트로 넓혀 넘기고(x86-64 SysV · Win64 · AAPCS64 모두 8개까지 레지스터거나 8바이트 스택 칸. Apple
+  arm64의 좁은 스택 칸은 일반 레지스터 8개를 넘어야 쓰인다), 반환은 타입
+  크기만큼만 쓴다. 같은 함수 · 같은 서명은 같은 슬롯을 다시 쓰고, 슬롯이 차거나 모양 밖이면 TinyCC로 간다.
+- TinyCC는 남은 것(가변 인자 변형, 본문 있는 extern, 구조체 값 · `f32`, extern 함수 포인터 dispatch)이 있을 때만 띄운다.
+  표준 모듈의 서명은 모두 트램펄린이다(Windows `SetFilePointerEx`의 `LARGE_INTEGER` 값만 TinyCC. `CreateFileW` 7개,
+  `DeviceIoControl` 8개도 트램펄린).
+- extern 변수: 전에는 닿지 않은 함수 때문에 언제나 `initBindLib`이 돌아 묶였다. 함수가 모두 기다리는 lazy 청크의 변수도
+  묶이게 `Chunk.extern_vars_bound`를 둔다(Fable 리뷰).
+- 남은 표시 차이: 같은 C 심볼 · 같은 서명을 두 번 선언하면 같은 트램펄린을 받아 `host_funcs`(덤프 · 스택 트레이스의 이름)가
+  나중 선언 이름이 된다. 호출은 맞다.
+
+결과(M1 Max, ReleaseSafe, hyperfine): `use os` + `print(1)` 9.6 ms · 11.1 MiB → 8.6 ms · 9.9 MiB. `print(1)`은 그대로 6.7 ms
+(extern이 없다).
+
+시험: `ffi/ffi.cy`(테스트 라이브러리의 정수 폭 · `bool` · 포인터 · `f64` · 콜백을 `Ptr[void]`로 받는 트램펄린),
+`ffi/session.cy`(뒤 eval이 처음 닿는 `c_pow`, global 초기화 검사에서 실패한 eval 뒤의 `c_atan`).

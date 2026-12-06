@@ -39,7 +39,7 @@ api 가 필요할지 검토해줘." 구현 전. 각 항목은 착수할 때 새 
 
 | JS | 없는 것 | 제안 |
 | --- | --- | --- |
-| `Array.prototype.map` · `filter` · `reduce` · `find` · `findIndex` · `some` · `every` · `flatMap` | `Slice` · `Span`에 고차 함수가 없다(HANDOFF "다시 걸리면 볼 마찰: 슬라이스 `map`"). 지금은 `for` 루프 | core에 `map` · `filter` · `find` · `any` · `all` · `count(pred)` · `sum` 먼저. 게으른 꼴(Rust `Iterator`, Python `itertools`)은 `Generator` 위 어댑터로 따로 |
+| `Array.prototype.map` · `filter` · `reduce` · `some` · `every` · `flatMap` | 없음. 넣지 않기로 했다(`project_collection_expr.md`, 2026-11-25 사용자), `for` 루프로 쓴다 | 그대로 둔다. 아래 "map · filter" 절 |
 | `at(-1)` · `slice` · `fill` · `Array.from({length})` | 음수 인덱스 없음(`last()`뿐) | `first()` · `get(i) -> ?T`는 후보 목록에 있음(`project_enum_from_name.md`) |
 | `Set.union` · `intersection` · `difference` (ES2025) | 없음 | `Set`에 셋 |
 | `String.normalize` · `localeCompare` | 유니코드 정규화 없음 | 뒤로(표 크기). 필요하면 NFC만 |
@@ -106,9 +106,24 @@ api 가 필요할지 검토해줘." 구현 전. 각 항목은 착수할 때 새 
 | 출력 | `repr` 열 맞춤 · 생략(`...`) | `Display` |
 | 통계 | `percentile` · `median` · `histogram` · `corrcoef` | `median` · `percentile` · `histogram`. CSV 통계 스크립트가 쓰는 쪽 |
 
+## map · filter (2026-12-07 사용자: "같은 모양으로 포팅할 필요는 없어 map, filter 같은 케이스 대응이 꼭 필요해?")
+
+꼭 필요하지 않다. 처음 초안은 이것을 1순위에 넣었는데, `project_collection_expr.md`의 기각 결정을 놓친 것이었다. 예제로 다시 쟀다.
+
+- `examples/*.cy` 67개에서 `var xs []T = {}` 뒤 `for`로 모으는 곳이 77곳. 본문이 `xs += f(x)` 한 줄인 순수 map 꼴이 24곳, `if` 하나로
+  거르는 filter 꼴이 4곳, 나머지 49곳은 `!else continue` · `?else continue` · `!`로 오류 올리기 · 앞 원소 고치기(`join_neighbors`) ·
+  여러 결과 · 조기 `return`이 섞여 고차 함수로 옮기면 오히려 길어진다.
+- 람다 안의 `!` · `continue` · `return`은 바깥 함수에 닿지 않는다. 스크립트의 변환은 대개 실패할 수 있는 파싱이라, map은 쉬운 4할만
+  줄이고 나머지는 루프로 남는다. 한 일을 두 방법으로 쓰게 된다.
+- 비용 이득은 없다(루프와 같거나 람다 호출만큼 느림), 문법 · 포매터 · LSP 부담은 없지만 core 표면과 제네릭 오류 문구가 는다.
+- 남길 만한 것은 이름만 있는 작은 질의다: 이미 있는 `contains` · `index` · `min_by_key` · `max_by_key` · `sort_by_key` 옆에
+  `count(pred)`(후보 목록, `project_enum_from_name.md`) 정도. 이것도 예제에서 다시 걸릴 때 본다.
+
+JS · Python 코드를 옮길 때 `xs.map(f)`는 세 줄 루프가 된다. 그것을 마찰로 보지 않는다.
+
 ## 우선순위 제안
 
-1. 작고 자주 쓰는 것(한 모듈 또는 core 메서드, 각 하루 안팎): 슬라이스 고차 함수 · `Set` 집합 연산 · `split_once` · `strip_prefix`,
+1. 작고 자주 쓰는 것(한 모듈 또는 core 메서드, 각 하루 안팎): `Set` 집합 연산 · `split_once` · `strip_prefix`,
    `encoding`(base64 · hex), `hash`(SHA-2 · HMAC · MD5), `url`, `path.relative` · `glob`, `random.uuid4`, `os.hostname` · `home_dir`,
    터미널 색 · 너비, 숫자 그룹 포매터.
 2. 스크립트 범위를 넓히는 것: `csv`, `compress`(gzip 풀기 · 묶기), `Future` 조합 · 시간 제한 `await`, 신호 처리기, `bytes`(바이너리

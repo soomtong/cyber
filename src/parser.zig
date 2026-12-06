@@ -70,6 +70,9 @@ pub const Parser = struct {
     node_stack: std.ArrayList(*ast.Node),
     blockStack: std.ArrayList(Block),
     cur_indent: u32,
+    /// The indent of the cases of the `switch` being parsed, or 0. A chain continues only on a line deeper than
+    /// it too: a `.name` line at the indent of the cases is not part of the case before.
+    case_indent: u32 = 0,
 
     /// The number of argument lists and literals (`f(...)`, `{...}`) around the current position, since the start of
     /// the indented body the position is in. A `,` after a one-line body inside one ends the body
@@ -221,6 +224,7 @@ pub const Parser = struct {
         try self.ast.clearNodes();
         self.blockStack.clearRetainingCapacity();
         self.cur_indent = 0;
+        self.case_indent = 0;
         self.list_depth = 0;
 
         const indent = (try self.consumeFirstIndent()) orelse {
@@ -434,8 +438,16 @@ pub const Parser = struct {
     fn consumeRootEnd(self: *Parser) !void {
         try self.consumeNewLineOrEnd();
         if (try self.consumeFirstIndent()) |_| {
+            if (self.startsChainLine()) {
+                return self.reportError("Unexpected indentation. A line that continues a chain with `.name` is indented deeper than the statement it continues.", &.{});
+            }
             return self.reportError("Unexpected indentation.", &.{});
         }
+    }
+
+    /// Whether the line at the parser starts like a chain continuation: `.name`, `.?`, `.*`, `.!` or `?.`.
+    fn startsChainLine(self: *Parser) bool {
+        return self.chainTokenAt(self.next_pos);
     }
 
     /// A statement of a body at `req_indent`. With recovery a statement that fails is reported, left out
@@ -2212,6 +2224,9 @@ pub const Parser = struct {
         }
         self.advance();
         const caseIndent = try self.parseFirstChildIndent(self.cur_indent);
+        const prev_case_indent = self.case_indent;
+        self.case_indent = caseIndent;
+        defer self.case_indent = prev_case_indent;
 
         var case = (try self.parse_switch_case_stmt()) orelse {
             return self.reportError("Expected case or else block.", &.{});
@@ -4152,11 +4167,62 @@ pub const Parser = struct {
         return saved;
     }
 
+    /// The position of the `.` that continues a postfix chain on a later line, or null. The line must be indented
+    /// deeper than the statements of the block, and start with `.name`, `.?`, `.*`, `.!` or `?.`:
+    ///
+    ///     p := retry.exponential(time.millis(100))
+    ///         .cap(time.seconds(5))
+    ///
+    /// Blank and comment lines between are skipped. A line like that was an indentation error before.
+    fn chainContinuation(self: *Parser) ?u32 {
+        var i = self.next_pos;
+        var indent: ?u32 = null;
+        while (i < self.tokens.len) {
+            switch (self.tokens[i].tag()) {
+                .new_line => indent = null,
+                .indent => {
+                    // Tabs and spaces mixed in one indent are left to the statement, which reports it.
+                    if (indent != null) return null;
+                    indent = self.tokens[i].data.indent;
+                },
+                else => break,
+            }
+            i += 1;
+        }
+        if (i >= self.tokens.len) return null;
+        const res = indent orelse return null;
+        const block = @max(self.cur_indent & 0x7fffffff, self.case_indent & 0x7fffffff);
+        // A different kind of indentation is left to the statement, which reports it.
+        if (self.cur_indent != 0 and res ^ self.cur_indent >= 0x80000000) return null;
+        if (res & 0x7fffffff <= block) return null;
+        if (!self.chainTokenAt(i)) return null;
+        return i;
+    }
+
+    /// Whether the token at `i` starts a chain line: `.name` (no space), `.?`, `.*`, `.!` or `?.`.
+    fn chainTokenAt(self: *Parser, i: u32) bool {
+        if (i >= self.tokens.len) return false;
+        const tok = self.tokens[i];
+        const adjacent = i + 1 < self.tokens.len and self.tokenPos(i + 1) == tok.pos() + 1;
+        return switch (tok.tag()) {
+            .dot_question, .dot_star, .dot_bang => true,
+            .dot => adjacent and self.tokens[i + 1].tag() != .new_line,
+            .question => adjacent and self.tokens[i + 1].tag() == .dot,
+            else => false,
+        };
+    }
+
     fn parseTightTermWithLeft(self: *Parser, left_: *ast.Node, config: ParseTermConfig) !*ast.Node {
         var left = left_;
         while (true) {
             const next = self.peek();
             switch (next.tag()) {
+                .new_line => {
+                    if (config.type_spec or self.in_type_args) break;
+                    const pos = self.chainContinuation() orelse break;
+                    self.next_pos = pos;
+                    continue;
+                },
                 .dot => {
                     self.advance();
                     // Access expr. `x.0` is the field of a newtype `type Id(int)`, whose one field has no name.
@@ -4403,7 +4469,6 @@ pub const Parser = struct {
                 .stringt,
                 .stringt_multi,
                 .equal_right_angle,
-                .new_line,
                 .null => break,
                 else => break,
             }

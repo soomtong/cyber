@@ -106,6 +106,55 @@ fn receiverStart(text: []const u8, end: usize) usize {
     return i;
 }
 
+/// The end of the code on the line, without a `--` comment and the spaces before it. Quotes are followed so
+/// that `--` in a string is not taken for a comment.
+fn codeEnd(line: []const u8) usize {
+    var quote: u8 = 0;
+    var end: usize = 0;
+    var i: usize = 0;
+    while (i < line.len) : (i += 1) {
+        const ch = line[i];
+        if (quote != 0) {
+            if (ch == '\\') {
+                i += 1;
+            } else if (ch == quote) {
+                quote = 0;
+            }
+            end = @min(i + 1, line.len);
+            continue;
+        }
+        switch (ch) {
+            '\'', '"', '`' => {
+                quote = ch;
+                end = i + 1;
+            },
+            '-' => {
+                if (i + 1 < line.len and line[i + 1] == '-') break;
+                end = i + 1;
+            },
+            ' ', '\t', '\r' => {},
+            else => end = i + 1,
+        }
+    }
+    return end;
+}
+
+/// For a `.` that is the first thing on its line, a chain continued from the line before: the end of the code
+/// on the last line before it that has code. Blank lines and comment lines are skipped. Null otherwise.
+fn chainReceiverEnd(text: []const u8, dot: usize) ?usize {
+    var line_start = lineStart(text, dot);
+    for (text[line_start..dot]) |ch| {
+        if (ch != ' ' and ch != '\t') return null;
+    }
+    while (line_start > 0) {
+        const prev_start = lineStart(text, line_start - 1);
+        const end = codeEnd(text[prev_start .. line_start - 1]);
+        if (end > 0) return prev_start + end;
+        line_start = prev_start;
+    }
+    return null;
+}
+
 /// The source patched for a completion at `offset`. Null if `attempt` has nothing to try here.
 pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usize, attempt: usize) !?Patch {
     const offset = @min(offset_, text.len);
@@ -125,8 +174,9 @@ pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usiz
     switch (attempt) {
         0 => switch (kind) {
             .member => {
-                // Without the `.` and the member, the receiver is an expression of its own.
-                try out.appendSlice(alloc, text[0 .. start - 1]);
+                // Without the `.` and the member, the receiver is an expression of its own. A receiver on the line
+                // before a continued chain (`s\n    .le|n`) is joined with what follows the member.
+                try out.appendSlice(alloc, text[0 .. chainReceiverEnd(text, start - 1) orelse start - 1]);
                 pos = out.items.len;
                 try out.appendSlice(alloc, text[end..]);
             },
@@ -142,8 +192,8 @@ pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usiz
             },
         },
         1 => {
-            const line_start = lineStart(text, offset);
-            const head_end = if (kind == .member) start - 1 else start;
+            const head_end = if (kind == .member) chainReceiverEnd(text, start - 1) orelse start - 1 else start;
+            const line_start = lineStart(text, head_end);
             try out.appendSlice(alloc, text[0..head_end]);
             pos = out.items.len;
             if (kind == .scope) {
@@ -153,18 +203,19 @@ pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usiz
             try out.appendSlice(alloc, text[lineEnd(text, offset)..]);
         },
         2 => {
-            const line_start = lineStart(text, offset);
+            const rec_end = if (kind == .member) chainReceiverEnd(text, start - 1) orelse start - 1 else start;
+            const line_start = lineStart(text, rec_end);
             var indent = line_start;
             while (indent < text.len and (text[indent] == ' ' or text[indent] == '\t')) indent += 1;
             try out.appendSlice(alloc, text[0..@min(indent, start)]);
             switch (kind) {
                 .member => {
-                    const rec_start = @max(receiverStart(text, start - 1), line_start);
-                    if (rec_start >= start - 1) {
+                    const rec_start = @max(receiverStart(text, rec_end), line_start);
+                    if (rec_start >= rec_end) {
                         out.deinit(alloc);
                         return null;
                     }
-                    try out.appendSlice(alloc, text[rec_start .. start - 1]);
+                    try out.appendSlice(alloc, text[rec_start..rec_end]);
                     pos = out.items.len;
                 },
                 .scope => {

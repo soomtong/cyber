@@ -168,6 +168,9 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/type_decl_eof.cy");
     run.case("syntax/type_missing_colon_error.cy");
     run.case("syntax/visibility.cy");
+    run.case("syntax/wrap_chain.cy");
+    run.case("syntax/wrap_chain_case_error.cy");
+    run.case("syntax/wrap_chain_indent_error.cy");
     run.case("syntax/wrap_stmts.cy");
 }
 

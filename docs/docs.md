@@ -82,7 +82,7 @@ A statement ends with the new line character:
 a := 123
 ```
 
-Any token inside delimited parentheses, brackets, or braces, can be wrapped to the next line:
+Inside parentheses, brackets, or braces, a line can end after the opening one, a comma, or an operator, and go on at the next line:
 ```cy
 sum := add(1, 2, 3, 4,
     100, 200, 300, 400)
@@ -100,6 +100,19 @@ if year > 2020 and year <= 2030 and
     month > 0 and month <= 11:
     print('Valid')
 ```
+
+A line that is indented deeper than its statement and starts with `.name` continues the expression of the line before, so a chain of calls can put one call on each line. `.?`, `.*`, `.!name` and `?.name` continue it too. Blank lines and comment lines between are skipped:
+```cy
+policy := retry.exponential(time.millis(100))   -- 100 ms, 200 ms, 400 ms, ...
+    .cap(time.seconds(5))
+    .times(5)
+
+fn words(text str) -> int:
+    return text
+        .split(' ')
+        .len()
+```
+The line continues the term right before the line end, as it would on one line: `1 + s\n    .len()` is `1 + s.len()`. A line that is not deeper than the statement is not part of it: at the indentation of a block, or of the cases of a `switch`, it starts a statement or a case of its own, and at another indentation it is an error ('Unexpected indentation. A line that continues a chain with `.name` is indented deeper than the statement it continues.'). In the arguments of a call a line end also separates two arguments (`add(1\n    2)`), but not before a line that continues a chain: `f(.red\n    .green)` is `f(.red.green)`, so write a comma between two arguments when the second starts with `.`.
 
 ## Comments.
 A single line comment starts with two hyphens and ends at the end of the line.

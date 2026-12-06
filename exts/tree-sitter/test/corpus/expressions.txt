@@ -543,3 +543,42 @@ k := r! + 1
       (unwrap_expression
         (identifier))
       (number))))
+
+============================================================
+Chain continued on a deeper line
+============================================================
+
+p := a.b(1)   -- base
+    .c(2)
+
+    -- between
+    .?
+q := 1
+r := .red
+
+------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (identifier)
+    (unwrap_option
+      (call_expression
+        (member_expression
+          (call_expression
+            (member_expression
+              (identifier)
+              (identifier))
+            (arguments
+              (number)))
+          (comment)
+          (identifier))
+        (arguments
+          (number)))
+      (comment)))
+  (variable_declaration
+    (identifier)
+    (number))
+  (variable_declaration
+    (identifier)
+    (symbol_literal
+      (identifier))))

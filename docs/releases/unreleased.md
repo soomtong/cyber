@@ -86,3 +86,20 @@ Effect-ts `Schedule`처럼 정한 간격으로 다시 부르는 표준 모듈. �
 - panic(또는 `cl_vm_abandon`) 뒤 `cl_vm_reset`을 하고 `cl_vm_deinit`하면 panic 메시지를 두 번 해제했다(Debug allocator가
   abort). `Thread.free_panic`이 메시지를 해제한 뒤 panic 상태도 지운다. lib 테스트 "A reset after a panic and the deinit free
   its message once.".
+
+## 다음 줄의 `.name`으로 체인 잇기
+
+결정 `docs/decisions/project_chain_continuation.md`.
+
+- 언어: 문장보다 깊게 들여 쓴 줄이 `.name` · `.?` · `.*` · `.!name` · `?.name`으로 시작하면 앞 줄의 식을 잇는다.
+  `retry.exponential(...)` 다음 줄에 `.cap(...)` · `.times(5)`를 한 줄에 하나씩 쓸 수 있다. 사이의 빈 줄과 주석 줄은 건너뛴다.
+  전에는 'Unexpected indentation.'이었다.
+  - 덜 들여 쓴 줄의 오류 문구: 'Unexpected indentation. A line that continues a chain with `.name` is indented deeper than the statement it continues.'
+- 깨지는 변경: 호출 안에서 줄 끝으로 인자를 나누고 다음 인자가 `.`으로 시작하면, 두 인자가 하나로 이어진다.
+  - `f(.red\n    .green)`은 `f(.red.green)`으로 읽힌다.
+  - 세로로 늘어놓은 `f(\n    .red\n    .green\n)`도 같다.
+  - 두 인자 사이에 쉼표를 쓴다.
+- 문서: "괄호 안의 어떤 토큰이든 다음 줄로 넘길 수 있다"를 실제 규칙으로 고쳤다. 여는 괄호, 쉼표, 연산자 뒤에서 끊는다.
+  `docs/docs.md`의 `retry` 정책 예제는 그대로 둔다. 이제 그대로 실행된다.
+- tree-sitter 문법(`exts/tree-sitter`): 같은 줄을 이어 읽는다.
+- LSP: 이어 쓰는 줄의 `.` 뒤에서 앞 줄 receiver의 멤버를 완성한다. 사이의 빈 줄, 주석 줄, 앞 줄 끝 주석은 건너뛴다.

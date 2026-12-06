@@ -882,6 +882,14 @@ test "Completion lists members and names for source that is being typed." {
     const diags = items(out[0], &.{ "params", "diagnostics" });
     try t.expectEqual(@as(usize, 3), diags.len);
     for (diags) |diag| try t.expectEqual(@as(i64, 2), int(diag, &.{"severity"}));
+
+    // A chain continued on a deeper line: the receiver is on a line before, past a blank line, a comment line
+    // and the comment at the end of its line.
+    list = try S.complete(&s, 12, "w := v   -- the vector\n\n    -- next\n    .");
+    try t.expect(findItem(list, "scale") != null);
+    try t.expect(findItem(list, "x") != null);
+    list = try S.complete(&s, 13, "w := v\n    .scale(2.0)\n    .sc");
+    try t.expect(findItem(list, "y") != null);
 }
 
 test "Signature help shows the function that is being called." {

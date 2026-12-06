@@ -8,23 +8,26 @@
 
 - 최근 릴리스 0.5.10(2026-12-06, 태그 `c2e4dbd0`, `build-286-c2e4dbd`). 노트 `docs/releases/0.5.10.md`. `unreleased.md`는 머리말만.
 - master는 origin보다 앞서 있다: 0.5.10 뒤 성능 커밋(`98a76dea` 닿을 때만 본문 검사, `ebbcc283` extern 트램펄린 등)과
-  `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker). push는 지시 때만.
+  `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
 - 마지막 전체 verify는 `2e698da0`(0.5.9). 성능 커밋은 Mac 전체 · Linux docker · Windows 실기기에서 테스트를 돌렸고 verify 16단계는 아직.
-- 다른 저장소: cyber.nvim `07cdc30`(push됨), tars-agent `1e33321`(push 안 함). 작업 트리 깨끗.
+- 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `8302422`(push 안 함). 작업 트리 깨끗.
 
 ## 지금 하던 일: karan Networking 범주
 
-결정 `docs/decisions/project_net.md`(끝의 "예제가 드러낸 빈 곳"). whois · port_scanner · site_checker는 끝.
+결정 `docs/decisions/project_net.md`(끝의 "예제가 드러낸 빈 곳"). 계획한 넷(whois · port_scanner · site_checker ·
+ip_country) 모두 끝.
 
 - site_checker가 더한 것: `Response.url` · `redirects`(`Redirect.location`), reason 제어 문자 → `BadResponse`, `spawn`의
   overload 인자 수 선택, `Map`과 `Map` 필드 레코드 보내기(`HashMap.@send`, `@alloc_in`), `Future.await`의 `NoCopy` 이동.
   남은 것: 같은 인자 수 overload의 `spawn`은 오류, `HashMap.@send` · `Slice.@send` 중간 실패 시 dst 힙 누수 가능(미검증),
   `switch` 식 갈래에 블록 없음.
 - `core.cy`를 고치면 `python3 src/tools/remap_core_lines.py`를 한 번(두 번 돌리면 두 번 밀림).
-- [ ] IP → 국가 조회 예제
+- ip_country가 더한 것: `net.parse_ip` · `IpAddr` · `parse_prefix` · `Prefix`, `os.cache_dir`, `switch` 식 갈래의
+  `=> continue` · `break` · `return`(값 갈래 안 `?else continue`의 double free, 문 `switch`의 블록 뒤 `=> expr` panic도 고침).
+  남은 것: `const`에서 `parse_prefix`(cte가 식 안 `?else return` 미지원), `FileInfo`의 `time.Time` mtime, `resolve`가 `[]str`.
 - 예제마다: 오프라인 데모(가짜 서버 `net.listen('127.0.0.1', 0)` + `spawn`), docs.md 절, compileCase, README 줄, unreleased 절,
   Fable 리뷰. 마찰은 언어 · std에서 고친다(`docs/dev-notes.md` "예제 작업 규칙").
-- [ ] Networking이 끝나면 worktree에서 verify 16단계, 그 뒤 이 파일 갱신
+- [ ] verify 16단계(`fb252be2`, scratchpad `wt-verify` worktree에서 도는 중, 로그 `verify.log`). 끝나면 `git worktree remove`
 - `net`은 builtin 모듈이 아니라 `@` 내장을 못 부른다
 - 남은 한계(`project_net.md`): `connect`가 숫자 주소에도 `getaddrinfo`, `os.parse_args`가 모르는 옵션을 `rest`에 넣음,
   `f(?T)` · `f(T)` 겹쳐 싣기에 상수는 모호, send 도중 panic 누수, 세 레코드 넘는 상호 재귀 send, Listener RST 경쟁,
@@ -39,8 +42,7 @@
 
 ## 사용자 결정 대기
 
-- [ ] Networking 다음 예제 범주
-- [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈 위치, netpoller 시기, DB 순서
+- [ ] Networking 다음 예제 범주(Networking 끝)
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보": `!else` void 블록, `Walker.skip`, chmod · symlink · `link_info`,
   바이트 크기 포매터, `parse_args` `--`, `main` 오류 trace, `Wyhash.update` 속도, wasi의 `os`
 - [ ] `project_enum_from_name.md` 끝 std 후보: `split_once`, `first()` · `get(i)`, enum 값의 `name()`, `strip_prefix`, `count(pred)`

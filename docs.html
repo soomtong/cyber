@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.10-dev 290-1033247</div>
+    <div class="sub-title">v0.5.10-dev 293-bbe18c3</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -2266,6 +2266,11 @@ It's denoted as <code>[N]T</code> where <code>N</code> is the size of the vector
 <p>An initializer literal can infer the target vector type:</p>
 <pre><code class="language-cy">var a [3]int = {1, 2, 3}
 </code></pre>
+<p>The literal gives every element. A count that does not match the type is a compile error, also for an empty literal and for a vector inside a vector (<code>var m [2][2]int = {{1, 2}, {3}}</code>):</p>
+<pre><code class="language-cy">a := [4]int{1}
+--> error: `[4]int` takes 4 elements, found 1. Write `[N]T(v)` for `N` copies of `v`, or `[_]T{...}` to count the elements.
+</code></pre>
+<p>For a vector of zeros write <code>[4]int(0)</code>.</p>
 <p>Vectors can be indexed:</p>
 <pre><code class="language-cy">a[2] = 300
 print(a[2])    --> 300
@@ -7676,7 +7681,7 @@ res := retry.run(policy, |_| http.get(url, {timeout=time.seconds(3)}))!
 <li><code>cap(d)</code>: no wait longer than <code>d</code> before jitter.</li>
 <li><code>jitter(f)</code>: each wait is made shorter or longer at random by up to the fraction <code>f</code> (<code>0.0</code> to <code>1.0</code>), so that clients that failed together do not retry together. The random numbers come from the generator of the thread (<code>random.seed</code>).</li>
 </ul>
-<p>Without <code>times</code> or <code>up_to</code> a policy does not give up, and <code>spaced(time.nanos(0))</code> without them tries again at once for as long as the function fails. <code>policy.delay(n)</code> returns the wait before retry <code>n</code> with <code>cap</code> and without jitter: <code>retry.exponential(time.millis(100)).delay(3)</code> is 400 ms. A wait of <code>exponential</code> that grows past about 95 years stays there. A negative duration panics with 'Expected a wait of 0 or more, found -1s.', and so do the other limits.</p>
+<p>Without <code>times</code> or <code>up_to</code> a policy does not give up, and <code>spaced(time.nanos(0))</code> without them tries again at once for as long as the function fails. <code>policy.delay(n)</code> returns the wait before retry <code>n</code> with <code>cap</code> and without jitter: <code>retry.exponential(time.millis(100)).delay(3)</code> is 400 ms. Retries count from 1, so <code>delay(0)</code> panics with 'Expected a retry of 1 or more, found 0.' A wait of <code>exponential</code> that grows past about 95 years stays there. A negative duration panics with 'Expected a wait of 0 or more, found -1s.', and so do the other limits.</p>
 <p>The result keeps the <a href="#error-sets" title="">error set</a> of the function: <code>retry.run(policy, |_| http.get(url))</code> is an <code>http.Error!http.Response</code>, and a function with a closed set can return it with <code>!</code>. The parameter is <code>op fn() -> %E!%T</code>, and <code>E</code> is the set of the function, or <code>error</code> for an open <code>!T</code>.</p>
 <p>The function is the second argument, so a lambda with a block can be written after the call. The lambda keeps copies of the locals it uses (<a href="#closures" title="">closures</a>): share a counter with <code>^T</code>. Its result type comes from its <code>return</code> values, and a first <code>return error.X</code> or a <code>!</code> that leaves it makes it an open <code>!T</code>:</p>
 <pre><code class="language-cy">tries := ^0
@@ -8019,7 +8024,7 @@ Static linking is not available: the bytecode VM is the only backend.</p>
 <a href="#ffi">^topic</a>
 <h3 id="runtime-binding">Runtime binding. <a href="#runtime-binding">#</a></h3>
 <p>An example can be found in <a href="https://github.com/fubark/cyber/blob/master/examples/ffi.cy" title="">ffi.cy</a>.</p>
-<p><code>#extern</code> bindings are resolved from a dynamic library upon program startup. A function whose parameters are integers, <code>bool</code>, pointers or <code>float</code> (at most 6, or at most 3 when one is a <code>float</code>) and that returns one of them or nothing is called through glue that is built into Cyber. Any other signature (a struct by value, <code>f32</code>, a variadic function, a function with a body that C calls) is compiled at startup with <code>libtcc</code>.</p>
+<p><code>#extern</code> bindings are resolved from a dynamic library upon program startup. A function whose parameters are integers, <code>bool</code>, pointers or <code>float</code> (at most 8, or at most 3 when one is a <code>float</code>) and that returns one of them or nothing is called through glue that is built into Cyber. Any other signature (a struct by value, <code>f32</code>, a variadic function, a function with a body that C calls) is compiled at startup with <code>libtcc</code>.</p>
 <p>The extern functions of the standard modules (<code>os</code>, <code>math</code>, ...) are bound when the program first calls them, so a program does not pay for the ones it never calls. The extern functions of a script are all bound at startup, and a symbol that the library does not have fails the program before it runs.</p>
 <p><code>c.bind_lib</code> tells the compiler where to look for the dynamic library. The extern declarations in the same module are then resolved at runtime:</p>
 <pre><code class="language-cy">#c.bind_lib('./mylib.dylib')

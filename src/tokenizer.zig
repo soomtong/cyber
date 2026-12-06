@@ -694,6 +694,9 @@ pub const Tokenizer = struct {
 
     pub fn tokenize(t: *Tokenizer) !void {
         t.tokens.clearRetainingCapacity();
+        // Cyber source has at most about one token every three bytes (core.cy 3.8, os.cy 4.8). Growing from a small
+        // buffer copied and freed the token list again and again for a large module.
+        try t.tokens.ensureTotalCapacityPrecise(t.alloc, @max(511, t.src.len / 3));
         t.nextPos = 0;
 
         if (t.src.len >= 3) {

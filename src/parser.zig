@@ -173,7 +173,6 @@ pub const Parser = struct {
         tokenizer.parseComments = opts.parseComments;
         tokenizer.reportFn = self.tokenizerReportFn;
         tokenizer.ctx = self.ctx;
-        try tokenizer.tokens.ensureTotalCapacityPrecise(self.alloc, 511);
         tokenizer.tokenize() catch |err| {
             log.tracev("tokenize error: {}", .{err});
             if (dumpParseErrorStackTrace and !c.silent()) {

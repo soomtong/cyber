@@ -38,6 +38,10 @@ fn alloc(%T type, n int) -> PtrSpan[T]:
 #[bind]
 -fn alloc_(len int) -> Ptr[byte]
 
+-- As `alloc_`, in the heap of `thread`: for a `@send` that runs on another thread than the one it sends to.
+#[bind]
+fn @alloc_in(thread Thread, len int) -> Ptr[byte]
+
 fn assert(pred bool):
     if !pred:
         panic('Assertion failed.')
@@ -3675,6 +3679,24 @@ fn (&&HashMap[]) set(key K, val V):
 fn (&HashMap[]) size() -> int:
     return self.len
 
+--| Copies the map and its keys and values (`@send`) to the heap of thread `dst`, for `spawn`. Keys and values
+--| that cannot be sent are a compile error.
+fn (&HashMap[]) @send(dst Thread) -> Self:
+    @check_sendable(K)
+    @check_sendable(V)
+    if self.cap == 0:
+        return meta.init_type(Self, {meta=none, _keys=none, vals=none, len=0, nvac=0, cap=0})
+    -- The same slots, tombstones too, so that a key is found where it was.
+    meta_ := @alloc_in(dst, self.cap)
+    @memcpy(as meta_, as self.meta, self.cap)
+    keys := as[Ptr[K]] @alloc_in(dst, type.size(K) * self.cap)
+    vals := as[Ptr[V]] @alloc_in(dst, type.size(V) * self.cap)
+    for 0..self.cap |i|:
+        if self.meta[i] == 1:
+            @ptr_init(keys + i, @send(dst, self._keys + i))
+            @ptr_init(vals + i, @send(dst, self.vals + i))
+    return meta.init_type(Self, {meta=meta_, _keys=keys, vals=vals, len=self.len, nvac=self.nvac, cap=self.cap})
+
 fn (&HashMap[]) @deinit():
     if self.cap == 0:
         return
@@ -3942,11 +3964,12 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
         #else:
             return @send_bytes(T, src)
 
--- A struct of references that has no `@send` is sent field by field when it is a plain record: copyable (not
--- `NoCopy`, which owns a resource), without `@deinit`, and with fields that can all be sent.
+-- A struct of references that has no `@send` is sent field by field when it is a plain record: not declared
+-- `NoCopy` (which owns a resource), without `@deinit`, and with fields that can all be sent. A record that is
+-- `NoCopy` only through a field, such as a `Map`, is sent when that field has a `@send`.
 #[consteval]
 fn @sendable_fields(T type, a type, b type) -> bool:
-    #if !type.is_copyable(T) or meta.has_decl(T, '@deinit'):
+    #if type.implements(T, NoCopy) or meta.has_decl(T, '@deinit'):
         return false
     #switch type.info(T):
         #case .struct |struct_t|:
@@ -5984,11 +6007,21 @@ fn @timer_forget(fut &FutureValue[%T])
 type Future[T Any]:
     inner ^FutureValue[T]
 
+--| Waits for the result. A result that can not be copied (`NoCopy`, such as a `Map` or a record that holds one)
+--| moves out: a second `await` of the same future panics.
 fn (&Future[]) await() -> T:
     @await_(as[&FutureValue[T]] self.inner)
     if !self.inner.completed:
         self.@receive()
-    return meta.access_option_payload(self.inner.data)
+    #if type.is_copyable(T):
+        return meta.access_option_payload(self.inner.data)
+    #else:
+        -- The bytes move out, and the slot is left empty without destructing what moved.
+        slot := *self.inner.data
+        var res ?T = undef
+        @memcpy(as *res, as slot, type.size(?T))
+        @ptr_init(slot, as[?T] none)
+        return res ?else panic('The result of this future was taken by an earlier `await`.')
 
 -- A spawned thread is done and its result is still in its own heap. Copies it into this thread's heap:
 -- `@send` runs on this thread, so it allocates only in the heap of the thread that runs it.

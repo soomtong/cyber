@@ -66,3 +66,24 @@
   `ct_inline.zig`의 주석 처리된 블록. 낡은 주석: `bc_gen.zig`의 "u8 register window"(`Reg`는 u16), `ir.zig`의 선형 배열 · C 백엔드
   설명, `examples/libcyber/bind_module.c`의 없는 `inject_module.c`. 'Unreachable statement.' 검사는 주석 대신 "도달하지 않는 문장을
   허용한다"는 설명을 남겼다.
+
+## `http.Response`의 최종 URL과 리다이렉트, `spawn`으로 `Map` · 응답 주고받기
+
+예제 `examples/site_checker.cy`(사이트 목록을 `spawn`으로 한꺼번에 점검)가 리다이렉트가 어디로 갔는지 보여 줄 수 없었고,
+`spawn http.get(url)`이 컴파일되지 않았다.
+
+- `Response.url`: 응답을 준 URL(리다이렉트를 따라간 끝, 없으면 요청 URL). Python `requests`의 `r.url`, reqwest
+  `Response::url`, Go `resp.Request.URL`과 같다. 경로가 없으면 `/`가 붙는다(`http://h` → `http://h/`).
+- `Response.redirects []http.Redirect`: 지나온 3xx마다 응답한 `url`, `status`, 이끈 곳 `location`(Python `r.history`에
+  해당). `redirects=0`이나 본문이 있는 요청은 비어 있다.
+- 이 URL들은 `user:password@`를 빼고, `Location`에 서버가 넣은 0x80 이상 바이트를 percent-encode한다(제어 문자가 없다).
+  쿼리의 토큰 등 나머지는 그대로다.
+- 깨지는 변경: 제어 문자(탭 제외)가 든 reason은 `error.BadResponse`다(터미널 escape 주입을 막으려고).
+- `spawn`의 진입 함수가 겹쳐 실린 이름이면 인자 수로 고른다(`spawn http.get(url)`). 전에는 메시지 없는
+  'AmbiguousSymbol'이었다. 인자 수가 같은 겹쳐 싣기는 '`spawn show(..)` can not choose between the overloads of `show` that
+  take 1 argument. ...' 오류다(`fiber`도 같다).
+- `Map[K, V]`를 `spawn`으로 보낸다(`K` · `V`가 보낼 수 있을 때, 키와 값을 받는 스레드 힙에 복사). `NoCopy`라 인자는 이동한다.
+  `NoCopy`를 스스로 선언하지 않고 필드 때문에 `NoCopy`인 레코드(`Map` 필드를 가진 `http.Response` 등)도 필드별로 보낸다.
+  전에는 'Cannot copy `http.Error!Response`, type member implements `NoCopy`.'(core 안 위치)였다.
+- `Future.await()`가 `NoCopy` 결과를 꺼내 옮긴다. 같은 future를 다시 `await`하면 'The result of this future was taken by an
+  earlier `await`.' panic. 복사되는 결과는 전처럼 매번 돌려준다.

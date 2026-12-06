@@ -777,7 +777,7 @@
       "aliases": {}},
     {"module": "core", "name": "Future", "syntax": "Future[T]", "kind": "struct", "tparams": "[T Any]",
       "methods": [
-        {"name": "await", "recv": "&Future[]", "sig": "await() -> T"}
+        {"name": "await", "recv": "&Future[]", "sig": "await() -> T", "doc": "Waits for the result. A result that can not be copied (`NoCopy`, such as a `Map` or a record that holds one) moves out: a second `await` of the same future panics."}
       ],
       "funcs": [
         {"name": "wait_any", "sig": "wait_any(futures [&]Future[%T]) -> int", "doc": "Waits until one of `futures` is done and returns its index. When several are done, the first in the list. The future at that index does not wait when it is awaited. Futures of spawned threads are waited for like `await` does. When none of the futures belongs to a spawned thread, the host completes one of them (see `cl_vm_pending_futures`)."},
@@ -1772,6 +1772,10 @@
         {"name": "text", "recv": "&Response", "sig": "text() -> Utf8Error!str", "doc": "The body as text, or `error.Unicode` when it is not UTF-8."},
         {"name": "ok", "recv": "&Response", "sig": "ok() -> bool", "doc": "Whether the status is 2xx."}
       ],
+      "funcs": [],
+      "aliases": {}},
+    {"module": "http", "name": "Redirect", "syntax": "Redirect", "kind": "struct", "doc": "A redirect that a request followed: the URL that answered with a 3xx `status`, and the URL that its `Location` led to, which is the `url` of the next redirect or of the response.",
+      "methods": [],
       "funcs": [],
       "aliases": {}},
     {"module": "peg", "name": "Error", "syntax": "Error", "kind": "error", "doc": "The errors of `peg.compile`. `Syntax`: the grammar is malformed, is not valid UTF-8, calls a rule that is not defined, is left recursive or repeats something that can match nothing. `TooBig`: the grammar is over `MaxInsts`.\n\nNames: `error.Syntax`, `error.TooBig`.",

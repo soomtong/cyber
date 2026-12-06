@@ -84,6 +84,7 @@ const types = [_]struct{[]const u8, C.BindType}{
 const funcs = [_]struct{[]const u8, C.BindFunc}{
     // Utils.
     .{"alloc_",         zErrFunc(alloc)},
+    .{"@alloc_in",      zErrFunc(alloc_in)},
     .{"eprints_",       cFunc(eprints)},
     .{"free",           zErrFunc(free)},
     .{"panic",          zErrFunc(panic)},
@@ -2030,6 +2031,19 @@ pub fn alloc(t: *cy.Thread) !C.Ret {
     }
     const ptr = try t.heap.new_byte_buffer(size);
     ret.* = ptr;
+    return C.RetOk;
+}
+
+/// `@alloc_in(thread, len)`: as `alloc_`, in the heap of `thread`, which frees it (`@send`).
+pub fn alloc_in(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(?[*]align(8) u8);
+    const thread = t.param(*cy.Thread);
+    const size: usize = @intCast(t.param(i64));
+    if (size == 0) {
+        ret.* = null;
+        return C.RetOk;
+    }
+    ret.* = try thread.heap.new_byte_buffer(size);
     return C.RetOk;
 }
 

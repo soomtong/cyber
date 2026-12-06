@@ -62,6 +62,8 @@
   `verify.sh` 9 ~ 12단계가 돈다.
 - behavior 테스트는 `src/behavior_test.zig`에 `run.case`로 등록해야 돈다. 파일 끝에 `--cytest: pass` 꼬리. 새 파일을 만들기 전에
   같은 이름이 있는지 본다(덮어쓴 적 있음). 러너에 파일 필터가 없어 파일 하나는 Debug CLI로 돌린다(끝에 누수도 보고).
+- `core.cy`를 고쳐 줄이 밀리면 기대 출력의 `--core:N:` 위치가 깨진다. 커밋 전에 `python3 src/tools/remap_core_lines.py`를
+  한 번 돌린다(HEAD의 core와 diff해 옮김, 두 번 돌리면 두 번 밀린다).
 - 오류 테스트(`--cytest: error`): 기대 출력은 Debug CLI 출력에서 경로를 `@MainPath()`로 바꿔 만들고, 마지막 `--` 줄 뒤 줄바꿈
   없이 끝낸다(`perl -pi -e 'chomp if eof'`). 문구만 뽑기는 `rg -A4 "^(Compile|Parse)Error"`.
 - lib 테스트 하나: `zig build lib-test -Dtest-filter="lib_test.await"`(필터는 하나만). 로그 끝 `failed command:`는 오류 테스트

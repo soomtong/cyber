@@ -25,7 +25,7 @@ type HttpError error:
     case TooManyRedirects
     --| The TLS of an `https` URL failed: the certificate is not trusted, or the handshake broke off.
     case TlsFailed
-    --| The server answered with something that is not HTTP.
+    --| The server answered with something that is not HTTP, or with a control character in the reason.
     case BadResponse
 
 type Error = os.Error || HttpError
@@ -54,6 +54,18 @@ type Response:
     --| The headers, by name in lower case. A header that came more than once has its values joined with `, `.
     headers Map[str, str]
     body    []byte
+    --| The URL that gave this response: the URL of the request, or where its redirects led. A user and a password in
+    --| the URL are left out, and bytes that are not ASCII are percent-encoded.
+    url       str = ''
+    --| The redirects that were followed to get here, in order.
+    redirects []Redirect = {}
+
+--| A redirect that a request followed: the URL that answered with a 3xx `status`, and the URL that its
+--| `Location` led to, which is the `url` of the next redirect or of the response.
+type Redirect:
+    status   int
+    url      str
+    location str
 
 --| The value of the header `name`, whatever its case.
 fn (&Response) header(name str) -> ?str:
@@ -113,7 +125,14 @@ fn request(method str, url str, opts Options) -> Error!Response:
             headers[name] = prev + ', ' + value
         else:
             headers[name] = value
-    return Response{status=raw.status, reason=raw.reason, headers=move headers, body=raw.body.to_bytes()}
+    var redirects []Redirect = {}
+    for raw.redirects.split('\n') |line|:
+        parts := line.split('\t')
+        if parts.len() != 3:
+            continue
+        redirects += Redirect{status=int.parse(parts[0]) !else 0, url=parts[1], location=parts[2]}
+    return Response{status=raw.status, reason=raw.reason, headers=move headers, body=raw.body.to_bytes(), url=raw.url,
+        redirects=move redirects}
 
 -- Whether `s` is a header name: a token of RFC 9110.
 -fn is_token(s str) -> bool:
@@ -132,6 +151,8 @@ fn request(method str, url str, opts Options) -> Error!Response:
     reason  str
     headers str
     body    str
+    url     str
+    redirects str
     fail    int
 
 #[bind] -fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int) -> FetchRaw

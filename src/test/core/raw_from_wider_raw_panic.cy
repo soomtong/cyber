@@ -5,7 +5,7 @@ _ = byte(r)
 --panic: Lossy conversion to `byte`.
 --
 --[trace]
---core:565:25 Raw.@init:
+--core:569:25 Raw.@init:
 --                        panic('Lossy conversion to `%{type.name(Self)}`.')
 --                        ^
 --@MainPath():2:5 main:

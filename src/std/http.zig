@@ -25,6 +25,8 @@ const FetchRaw = extern struct {
     reason: C.str,
     headers: C.str,
     body: C.str,
+    url: C.str,
+    redirects: C.str,
     fail: i64,
 };
 
@@ -51,12 +53,18 @@ const Out = struct {
     reason: []u8 = &.{},
     headers: []u8 = &.{},
     body: []u8 = &.{},
+    /// The URL that gave the response, after the redirects.
+    url: []u8 = &.{},
+    /// `status\turl\tlocation` lines, one for each redirect that was followed.
+    redirects: []u8 = &.{},
     fail: Fail = .none,
 
     fn deinit(o: Out, alloc: std.mem.Allocator) void {
         alloc.free(o.reason);
         alloc.free(o.headers);
         alloc.free(o.body);
+        alloc.free(o.url);
+        alloc.free(o.redirects);
     }
 };
 
@@ -78,7 +86,15 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
     const redirects = C.thread_int(t);
 
     if (comptime is_wasm) {
-        ret.* = .{ .status = 0, .reason = C.str_init(t, ""), .headers = C.str_init(t, ""), .body = C.str_init(t, ""), .fail = @intFromEnum(Fail.unsupported) };
+        ret.* = .{
+            .status = 0,
+            .reason = C.str_init(t, ""),
+            .headers = C.str_init(t, ""),
+            .body = C.str_init(t, ""),
+            .url = C.str_init(t, ""),
+            .redirects = C.str_init(t, ""),
+            .fail = @intFromEnum(Fail.unsupported),
+        };
         return C.RetOk;
     }
 
@@ -141,6 +157,8 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
         .reason = C.str_init(t, out.reason),
         .headers = C.str_init(t, out.headers),
         .body = C.str_init(t, out.body),
+        .url = C.str_init(t, out.url),
+        .redirects = C.str_init(t, out.redirects),
         .fail = @intFromEnum(out.fail),
     };
     return C.RetOk;
@@ -248,6 +266,8 @@ fn requestInner(args: Args) !Out {
     var hops: u16 = 0;
     var sent: std.ArrayList(std.http.Header) = .empty;
     defer sent.deinit(alloc);
+    var redirects: std.ArrayList(u8) = .empty;
+    defer redirects.deinit(alloc);
 
     while (true) {
         sent.clearRetainingCapacity();
@@ -287,6 +307,11 @@ fn requestInner(args: Args) !Out {
                 }
                 @memcpy(aux[0..location.len], location);
                 const next = uri.resolveInPlace(location.len, &aux) catch return error.HttpRedirectLocationInvalid;
+                try redirects.print(alloc, "{d}\t", .{code});
+                try writeUrl(alloc, &redirects, uri);
+                try redirects.append(alloc, '\t');
+                try writeUrl(alloc, &redirects, next);
+                try redirects.append(alloc, '\n');
                 if (!std.ascii.eqlIgnoreCase(next.scheme, "http") and !std.ascii.eqlIgnoreCase(next.scheme, "https"))
                     return error.UnsupportedUriScheme;
                 // Credentials go only where the first request went: the same scheme, host and port.
@@ -303,7 +328,30 @@ fn requestInner(args: Args) !Out {
                 continue;
             }
         }
-        return readResponse(args, method, &response);
+        var out = try readResponse(args, method, &response);
+        errdefer out.deinit(alloc);
+        var url: std.ArrayList(u8) = .empty;
+        errdefer url.deinit(alloc);
+        try writeUrl(alloc, &url, uri);
+        out.redirects = try redirects.toOwnedSlice(alloc);
+        out.url = try url.toOwnedSlice(alloc);
+        return out;
+    }
+}
+
+/// Writes `uri` without the user and the password, which are not to be shown, and with the bytes from 0x80 up
+/// (which a `Location` may hold as they are) percent-encoded: the result is ASCII without control characters.
+fn writeUrl(alloc: std.mem.Allocator, list: *std.ArrayList(u8), uri: std.Uri) !void {
+    var tmp: std.Io.Writer.Allocating = .init(alloc);
+    defer tmp.deinit();
+    uri.writeToStream(&tmp.writer, .{ .scheme = true, .authority = true, .path = true, .query = true, .fragment = true }) catch
+        return error.OutOfMemory;
+    for (tmp.written()) |b| {
+        if (b >= 0x80) {
+            try list.print(alloc, "%{X:0>2}", .{b});
+        } else {
+            try list.append(alloc, b);
+        }
     }
 }
 
@@ -326,6 +374,10 @@ fn readResponse(args: Args, method: std.http.Method, response: *std.http.Client.
     var it = response.head.iterateHeaders();
     while (it.next()) |h| {
         try headers.print(alloc, "{s}: {s}\n", .{ h.name, h.value });
+    }
+    // A control character in the reason would reach a terminal that shows it.
+    for (response.head.reason) |b| {
+        if ((b < 0x20 and b != '\t') or b == 0x7f) return error.HttpReasonInvalid;
     }
     const reason = try alloc.dupe(u8, response.head.reason);
     errdefer alloc.free(reason);

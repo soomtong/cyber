@@ -80,13 +80,50 @@ _ = srv.task.await()!
 -- A redirect is followed; with `redirects=0` it is returned.
 moved := 'HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n'
 srv = start(moved + '|HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext')!
-res = http.get('http://127.0.0.1:%{srv.port}/old')!
+res = http.get('http://127.0.0.1:%{srv.port}/old?q=1')!
 t.eq('next', res.text()!)
 t.eq(true, srv.task.await()!.contains('GET /next '))
+-- `url` is where the redirects led, and `redirects` the URLs that answered with a 3xx.
+t.eq('http://127.0.0.1:%{srv.port}/next', res.url)
+t.eq(1, res.redirects.len())
+t.eq(302, res.redirects[0].status)
+t.eq('http://127.0.0.1:%{srv.port}/old?q=1', res.redirects[0].url)
+t.eq(res.url, res.redirects[0].location)
+
+-- Two redirects: each `location` is the `url` of the next. A user and a password that a `Location` gives are
+-- left out too, and bytes that are not ASCII are percent-encoded.
+chain := net.listen('127.0.0.1', 0)!
+cp := chain.port()
+chained := spawn serve(move chain, 'HTTP/1.1 301 Moved\r\nLocation: http://bob:pw@127.0.0.1:%{cp}/mid\r\nContent-Length: 0\r\n\r\n|' +
+    'HTTP/1.1 307 Again\r\nLocation: /end?\xc2\x9b31m\r\nContent-Length: 0\r\n\r\n|' +
+    'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n')
+res = http.get('http://127.0.0.1:%{cp}/start#top')!
+t.eq(2, res.redirects.len())
+t.eq(301, res.redirects[0].status)
+t.eq('http://127.0.0.1:%{cp}/start#top', res.redirects[0].url)
+t.eq('http://127.0.0.1:%{cp}/mid', res.redirects[0].location)
+t.eq(307, res.redirects[1].status)
+t.eq(res.redirects[0].location, res.redirects[1].url)
+t.eq('http://127.0.0.1:%{cp}/end?%C2%9B31m', res.redirects[1].location)
+t.eq(res.redirects[1].location, res.url)
+_ = chained.await()!
+
+-- A control character in the reason is not HTTP.
+srv = start('HTTP/1.1 500 \x1b[2KFake\r\nContent-Length: 0\r\n\r\n')!
+t.eq(error.BadResponse, http.get('http://127.0.0.1:%{srv.port}/').unwrap_error())
+_ = srv.task.await()!
 srv = start(moved)!
 res = http.get('http://127.0.0.1:%{srv.port}/old', {redirects=0})!
 t.eq(302, res.status)
 t.eq('/next', res.header('location').?)
+t.eq('http://127.0.0.1:%{srv.port}/old', res.url)
+t.eq(0, res.redirects.len())
+_ = srv.task.await()!
+
+-- The user and the password of the URL are not in `url`; a URL without a path has `/`.
+srv = start('HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n')!
+res = http.get('http://ada:secret@127.0.0.1:%{srv.port}')!
+t.eq('http://127.0.0.1:%{srv.port}/', res.url)
 _ = srv.task.await()!
 
 -- A redirect beyond `redirects`.
@@ -171,6 +208,7 @@ srv = start('HTTP/1.1 302 Found\r\nLocation: http://localhost:%{target_port}/\r\
 res = http.get('http://127.0.0.1:%{srv.port}/', {headers={'Authorization'='Bearer x', 'Cookie'='a=1', 'X-Kept'='1',
     'Host'='virtual.example'}, timeout=time.seconds(10)})!
 t.eq(200, res.status)
+t.eq('http://localhost:%{target_port}/', res.url)
 first := srv.task.await()!.lower()
 
 t.eq(true, first.contains('authorization: bearer x') and first.contains('cookie: a=1'))

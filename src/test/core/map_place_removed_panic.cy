@@ -9,10 +9,10 @@ m['a'].append(rm(&&m))
 --panic: MissingKey
 --
 --[trace]
---core:3438:9 HashMap.@index_addr:
+--core:3442:9 HashMap.@index_addr:
 --        panic('MissingKey')
 --        ^
---core:3283:12 Map.@index_addr:
+--core:3287:12 Map.@index_addr:
 --    return self.base.@index_addr(key)
 --           ^
 --@MainPath():6:1 main:

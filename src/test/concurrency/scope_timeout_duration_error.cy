@@ -4,11 +4,11 @@ scope |s|:
 --cytest: error
 --CompileError: Expected a `time.Duration`, found `int`.
 --
---core:6546:9:
+--core:6579:9:
 --        meta.error('Expected a `time.Duration`, found `' + type.name(D) + '`.')
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `Scope.set_deadline[int]` here:
---core:6537:5:
+--core:6570:5:
 --    self.set_deadline(d, 1)
 --    ^~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `Scope.timeout[int]` here:

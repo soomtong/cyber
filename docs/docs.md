@@ -5583,6 +5583,8 @@ inc := fn(n int) -> int => n + 1
 print(spawn inc(3).await())    --> 4
 ```
 
+An overloaded function is chosen by the number of arguments: with `fn get(url str)` and `fn get(url str, opts Options)`, `spawn http.get(url)` runs the first. Two overloads that take as many arguments are the compile error '`spawn show(..)` can not choose between the overloads of `show` that take 1 argument. ...': the arguments are sent after the function is chosen, so their types do not decide. Spawn a function of your own that calls it.
+
 A method is named through its type, with the receiver as the first argument: `spawn Job.run(job)`. `spawn job.run()` is a compile error, and so is an entry function that takes a borrow (`&T`): the arguments are sent to the new thread.
 
 `spawn` returns a `Future[T]` where `T` is the return type of the entry function. If the runtime could not dispatch the thread, a panic is raised.
@@ -5600,7 +5602,8 @@ The arguments of `spawn` and the return value of the entry function are sent. Th
 * `[]T` if `T` can be sent. The slice and its elements are copied; a sub-slice sends its own elements alone, and two slices that shared a buffer get a buffer each.
 * A function pointer and a `Ptr[T]`, as they are: the address goes, not the memory it points to.
 * A struct without references is sent as its bytes.
-* A struct whose fields can all be sent, when it is copyable (not `NoCopy`) and has no `@deinit`: each field is sent.
+* A struct whose fields can all be sent, when it is not declared `NoCopy` and has no `@deinit`: each field is sent. A struct that is `NoCopy` only through a field, such as one with a `Map` field, is sent this way too.
+* `Map[K, V]` if `K` and `V` can be sent. The keys and the values are copied. A `Map` is `NoCopy`, so an argument moves into the call (`spawn total(move counts)`).
 * A struct that declares a `@send` method. A `NoCopy` one is moved into the call with `move` (`spawn serve(move server)`): the thread gets what `@send` returned, and the original is destroyed when it has been sent.
 * `?T` and `!T` if `T` can be sent.
 
@@ -5696,7 +5699,19 @@ A `Future` is a reference to a shared result. A copy of it waits for the same re
 ### Future `await`.
 `Future.await()` asynchronously waits for a `Future` to complete.
 
-`await` blocks the current thread until the `Future` completes. It can be called from the main thread and from spawned threads. While a thread waits, it runs other spawned threads that are still queued, so waiting on nested `spawn` calls does not deadlock the worker pool.
+`await` blocks the current thread until the `Future` completes. It can be called from the main thread and from spawned threads. A result that can be copied comes back from each `await`. A `NoCopy` result, such as a `Map`, an `http.Response` or a record that holds one, moves out of the future: a second `await` of it panics with 'The result of this future was taken by an earlier `await`.'
+```cy
+fn count(words []str) -> Map[str, int]:
+    var res Map[str, int] = {}
+    for words |w|:
+        res[w] = (res.get(w) ?else 0) + 1
+    return res
+
+counts := spawn count({'a', 'b', 'a'}).await()
+print(counts['a'])    --> 2
+```
+
+While a thread waits, it runs other spawned threads that are still queued, so waiting on nested `spawn` calls does not deadlock the worker pool.
 
 If the spawned thread panicked, `await` panics with `Spawned thread panicked: <message>`. If the spawned thread was interrupted or ran out of fuel, the waiting thread is interrupted too.
 
@@ -7236,6 +7251,49 @@ print(res.text()!.len())
 ```
 
 A response is a `Response` whatever its status, also 404 or 500: `res.ok()` tells a 2xx. Only a request that gets no answer is an error, from `os.Error` (`HostNotFound`, `ConnectionRefused`, `TimedOut`, ...) or `http.HttpError`: `InvalidUrl`, `TooManyRedirects`, `TlsFailed` (a certificate that is not trusted) and `BadResponse` (a server that does not speak HTTP, or a body cut short). `timeout` limits the whole request, from connecting to the end of the body. Redirects to `http` and `https` URLs are followed up to `redirects` (10); with `redirects=0` the 3xx comes back as it is, and so does the redirect of a request with a body. A 303, and a 301 or 302 after a `POST`, go on with `GET`; the other methods are sent again as they are. `Authorization`, `Proxy-Authorization` and `Cookie` go only to the scheme, host and port of the URL: after a redirect elsewhere, also from `http` to `https` on the same host, they are left out. A `Host` of the caller is sent only to the server of the URL. A body in gzip, deflate or zstd is unpacked. A URL with a space or a control character is `error.InvalidUrl`; an IPv6 address in brackets (`http://[::1]/`) is not supported yet.
+
+`res.url` is the URL that gave the response, where the redirects led, and `res.redirects` the redirects on the way, each an `http.Redirect` with the `url` that answered, its `status`, and the `location` it led to (the `url` of the next redirect, or `res.url` after the last). The URL of a request without a path gets `/` (`http://github.com/`). With `redirects=0`, and for a request with a body, the list is empty:
+```cy
+res := http.get('http://github.com')!
+print('%{res.status} %{res.url}')              --> 200 https://github.com/
+for res.redirects |r|:
+    print('%{r.status} %{r.url} -> %{r.location}')
+    --> 301 http://github.com/ -> https://github.com/
+```
+These URLs leave out a user and a password (`http://ada:secret@host/`), and bytes from 0x80 up that a server put in a `Location` are percent-encoded (`%C2%9B`), so they hold no control characters. The rest of the URL, such as a query with a token, is as it was. A `reason` with a control character is `error.BadResponse`; one with bytes from 0x80 up comes as it is, and `reason.escape()` shows it safely.
+
+Requests wait on the network, so several go faster at once, one on each thread of `spawn`. `spawn http.get(url)` returns a `Future[http.Error!http.Response]`, and `await` moves the response out. `examples/site_checker.cy` checks a list of sites this way and times each request, so it spawns a function of its own that keeps what it needs in a record. A request that gets no answer becomes the record of its error:
+```cy
+type Check:
+    url    str
+    took   time.Duration
+    status int        -- 0 when there was no answer
+    reason str
+
+fn check(url str, timeout time.Duration) -> Check:
+    start := time.monotonic()
+    res := http.get(url, {timeout=timeout}) !else |err|:
+        return Check{url=url, took=time.monotonic() - start, status=0, reason=str(err)}
+    return Check{url=url, took=time.monotonic() - start, status=res.status, reason=res.reason}
+
+var tasks []Future[Check] = {}
+for urls |url|:
+    tasks += spawn check(url, time.seconds(10))
+for tasks |task|:
+    c := task.await()
+    print('%{c.status} %{c.took.millis()} ms %{c.url}')
+```
+The futures are awaited in the order of the list, so the lines come in that order whichever request ends first. `switch err:` with `case error.TimedOut => 'timed out'` turns the errors of `http.Error` into words. Without the timing, the futures can be those of `http.get` itself:
+```cy
+var tasks []Future[http.Error!http.Response] = {}
+for urls |url|:
+    tasks += spawn http.get(url)
+for tasks |task|:
+    res := task.await() !else |err|:
+        print('--- %{err}')
+        continue
+    print('%{res.status} %{res.url}')
+```
 
 `http.request(method, url, opts)` sends another method, with `headers` and a `body`:
 ```cy

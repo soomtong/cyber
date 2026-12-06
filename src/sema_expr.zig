@@ -2047,6 +2047,8 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
             return c.semaInitExpr(node.cast(.init_expr), cstr);
         },
         .index_expr => {
+            // The overload that `spawn f(..)` chose for `f` (`sema_call.pickEntryOverload`). `f[i]` is not syntax.
+            if (c.entry_pick_node == node) return sema_call.sema_func_sym(c, c.entry_pick_func.?, false, null, node);
             const index_expr = node.cast(.index_expr);
             var left = try c.semaExprSkipSym(index_expr.left, .{});
             if (left.resType == .sym) {

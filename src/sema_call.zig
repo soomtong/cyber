@@ -1001,6 +1001,8 @@ pub fn semaFiberExpr(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     }
     const call = child.cast(.callExpr);
     try checkEntryMethodCall(c, call, "fiber", "fiber", node);
+    const orig = try pickEntryOverload(c, call, "fiber");
+    defer restoreEntryCallee(c, call, orig);
 
     // Report the role and lifetime rules at the `fiber` expression instead of inside `@new_fiber`.
     // A path (`T.method`, `mod.func`) is checked too: a `&T` receiver is a borrow like any parameter.
@@ -1025,9 +1027,73 @@ pub fn semaFiberExpr(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     return semaEntryCall(c, "@new_fiber", call, node);
 }
 
+/// `spawn f(a, b)` and `fiber f(a, b)` pass `f` as a value, which names one function. When `f` is overloaded,
+/// the overload with as many parameters as there are arguments is chosen. While the call is analyzed, its callee
+/// is a node that stands for that function (`Chunk.entry_pick_node`); `restoreEntryCallee` puts `f` back, so that
+/// a body that is analyzed again (a generic function) chooses again.
+const EntryPick = struct {
+    callee: *ast.Node,
+    prev_node: ?*ast.Node,
+    prev_func: ?*cy.Func,
+};
+
+fn pickEntryOverload(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8) !?EntryPick {
+    if (call.callee.type() != .ident and call.callee.type() != .accessExpr) return null;
+    const res = try c.semaExprSkipSym(call.callee, .{});
+    if (res.resType != .sym or res.data.sym.type != .func) return null;
+    const func_sym = res.data.sym.cast(.func);
+    if (func_sym.numFuncs <= 1) return null;
+    var found: ?*cy.Func = null;
+    var count: usize = 0;
+    var next: ?*cy.Func = func_sym.first;
+    while (next) |func| {
+        next = func.next;
+        if (func.sig.numParams() == call.args.len) {
+            found = func;
+            count += 1;
+        }
+    }
+    const plural: []const u8 = if (call.args.len == 1) "" else "s";
+    const func = found orelse {
+        return c.reportErrorFmt("`{}` has no overload that takes {} argument{}.", &.{ v(func_sym.head.name()), v(call.args.len), v(plural) }, call.callee);
+    };
+    if (count > 1) {
+        // The arguments are not analyzed before the function is chosen, so their types can not tell.
+        return c.reportErrorFmt("`{} {}(..)` can not choose between the overloads of `{}` that take {} argument{}. Spawn a function that is not overloaded, which calls it.", &.{ v(keyword), v(func_sym.head.name()), v(func_sym.head.name()), v(call.args.len), v(plural) }, call.callee);
+    }
+    const tree = &c.parser.ast;
+    const zero = "0";
+    const lit = try tree.newNode(.decLit, .{
+        .src = call.callee.src(),
+        .pos = call.callee.pos(),
+        .value = .{ .ptr = zero.ptr, .len = zero.len },
+    });
+    const args = try tree.dupeNodes(&.{@ptrCast(lit)});
+    const picked = try tree.newNode(.index_expr, .{
+        .left = call.callee,
+        .args = .{ .ptr = args.ptr, .len = args.len },
+        .end = call.callee.end(),
+    });
+    // A `spawn` in the arguments picks for itself and puts this pick back.
+    const pick = EntryPick{ .callee = call.callee, .prev_node = c.entry_pick_node, .prev_func = c.entry_pick_func };
+    call.callee = @ptrCast(picked);
+    c.updateAstView(tree.view());
+    c.entry_pick_node = @ptrCast(picked);
+    c.entry_pick_func = func;
+    return pick;
+}
+
+fn restoreEntryCallee(c: *cy.Chunk, call: *ast.CallExpr, opt_pick: ?EntryPick) void {
+    if (opt_pick) |pick| {
+        call.callee = pick.callee;
+        c.entry_pick_node = pick.prev_node;
+        c.entry_pick_func = pick.prev_func;
+    }
+}
+
 /// The signature of the entry function of `fiber f(..)` or `spawn f(..)` when the callee is a name or a path.
 fn entrySig(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8) !?*cy.FuncSig {
-    if (call.callee.type() != .ident and call.callee.type() != .accessExpr) return null;
+    if (call.callee.type() != .ident and call.callee.type() != .accessExpr and call.callee != c.entry_pick_node) return null;
     const callee_res = try c.semaExpr(call.callee, .{});
     if (std.mem.eql(u8, keyword, "spawn") and callee_res.type.kind() == .func) {
         // A `Func` or an `OpaqueFunc`: a closure holds values of this thread.
@@ -1059,6 +1125,8 @@ fn checkEntryMethodCall(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8, 
 pub fn semaSpawnExpr(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     const call = node.cast(.spawn_expr).child.cast(.callExpr);
     try checkEntryMethodCall(c, call, "spawn", "thread", node);
+    const orig = try pickEntryOverload(c, call, "spawn");
+    defer restoreEntryCallee(c, call, orig);
     if (try entrySig(c, call, "spawn")) |sig| {
         for (sig.params()) |param| {
             const param_t = param.get_type();

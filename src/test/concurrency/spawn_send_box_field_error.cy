@@ -10,11 +10,11 @@ _ = spawn mk()
 --cytest: error
 --CompileError: Expected sendable: `Node`. `spawn` copies its arguments and its result to the other thread, which takes values without references, `str`, and slices, options and structs of those. A `NoCopy` struct or one with `@deinit` needs a method `@send(dst Thread) -> Self`; a box `^T` cannot be sent yet.
 --
---core:6692:9:
+--core:6725:9:
 --        meta.error('Expected sendable: `' + type.name(T) + '`. `spawn` copies its arguments and its result to the ' +
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@check_sendable[Node]` here:
---core:6669:5:
+--core:6702:5:
 --    @check_sendable(Sig.ret())
 --    ^~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `@spawn[<FuncSig>]` here:

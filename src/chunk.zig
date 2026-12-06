@@ -60,6 +60,10 @@ pub const Chunk = struct {
     /// A callee that the compiler put into this chunk's AST (`fiber f()` is a call of `@new_fiber`). It names an
     /// intrinsic that the script could not call itself.
     internal_callee: ?*ast.Node = null,
+    /// The overload that `spawn f(..)` or `fiber f(..)` chose for an overloaded `f`, and the node made to stand
+    /// for it while the call is analyzed (`sema_call.pickEntryOverload`).
+    entry_pick_node: ?*ast.Node = null,
+    entry_pick_func: ?*cy.Func = null,
 
     /// Whether `src` needs to be loaded from `srcUri`.
     pending_load_src: bool,

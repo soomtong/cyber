@@ -152,3 +152,23 @@ std만으로 쓸 수 있는 것이 없다.
   원인을 찾아 고쳤다(2026-12-05, 0.5.9): `lc.errno`가 `#[extern] global`이라 모듈을 실을 때 한 번 `dlsym`한 주소, 곧 메인
   스레드의 `errno`를 모든 스레드가 읽었다. glibc에서 작업자의 소켓 호출이 실패하면 메인 스레드의 마지막 코드(`EINVAL`)가
   나왔다. 이제 `lc.errno()`가 부르는 스레드의 것을 읽는다(`__errno_location()` · `__error()`). `os.parse_args`가 모르는 옵션을 `rest`에 넣는다.
+
+`site_checker.cy`에서 (2026-12-07):
+- `http.Response`가 최종 URL도, 지나온 리다이렉트도 주지 않아 "어디로 갔는지"를 보일 수 없었다(`redirects=0`으로 직접
+  따라가는 것은 우회). 비교: Python `requests`는 `r.url` · `r.history`(응답 목록), reqwest는 `Response::url()`만, Go는
+  `resp.Request.URL`(앞 요청은 `Request.Response` 사슬), Node `fetch`는 `res.url` · `res.redirected`, Zig std는 없음. 고른 것:
+  `Response.url str`과 `Response.redirects []Redirect`(`status` · `url`). 응답 전체를 남기는 `history`는 본문 · 헤더까지 쥐어
+  무겁고, 점검 도구가 보는 것은 상태와 URL뿐이다. 두 곳 모두 `user:password@`를 뺀다(출력 · 로그에 내는 값이라서. Python ·
+  Go는 남긴다). Fable 리뷰 반영: `Redirect.location`(다음 URL, 예제와 문서가 `i + 1` 짝짓기를 되풀이했다), `Location`의
+  0x80 이상 바이트는 percent-encode(C1 `U+009B`가 CSI로 터미널을 움직였다), reason의 제어 문자는 `BadResponse`.
+- `spawn http.get(url)`이 안 됐다. (1) 겹쳐 실린 진입 함수가 메시지 없는 'AmbiguousSymbol': `spawn`은 함수를 값으로 넘겨
+  인자를 보기 전에 하나를 골라야 한다. 인자 수로 고르고, 호출을 분석하는 동안만 callee를 고른 함수를 가리키는 합성 노드
+  (`Chunk.entry_pick_node`)로 바꿨다가 되돌린다(제네릭 본문을 다시 분석할 때 다시 고르게, 중첩 `spawn`은 앞 값을 복원).
+  `f[i]`를 사용자 문법으로 열지 않았다(선언 순서에 묶여 조용히 다른 함수를 가리키게 됨, 두 번째 Fable 리뷰). 인자 수가
+  같으면 오류(인자 타입으로 고르려면 인자를 두 번 분석해야 하고 이동 · 빌림 기록이 겹친다). (2) `Response`의 `Map`이 보낼 수 없고,
+  (3) `Future.await`가 결과를 복사해 `NoCopy` 결과를 돌려주지 못했다. `HashMap.@send`(키 · 값을 `@send`, 버퍼는 새 내장
+  `@alloc_in(thread, n)`으로 받는 스레드 힙에, 묘비도 그대로 옮겨 탐색 위치 유지), `@sendable_fields`의 조건을
+  `is_copyable`에서 "`NoCopy`를 스스로 선언하지 않음"(`type.implements(T, NoCopy)`)으로, `await`는 `NoCopy` 결과의 바이트를
+  옮기고 칸을 비운다(Rust `JoinHandle::join`이 소비하는 것과 같은 뜻, 두 번째는 panic).
+- `switch` 식의 갈래가 블록을 받지 못한다(`case '/slow': sleep; break value`). 예제는 `if` 하나를 `switch` 앞에 두어 더 읽기
+  쉬워졌다. 다시 걸리면 본다.

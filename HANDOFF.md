@@ -4,6 +4,23 @@
 끝난 항목 원문). 릴리스별 내용은 `docs/releases/<버전>.md`, 미릴리스 변경은 `docs/releases/unreleased.md`, 결정은
 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-272까지).
 
+## 성능 점검 (2026-12-06)
+
+결정 문서 `docs/decisions/project_startup_compile_cost.md`(측정 방법 · 표 · 남은 후보). 0.4.3 대비 본문 실행은 같고 시작 ·
+컴파일이 늘어 있었다(`use os` + `print(1)` 9.2 → 17.8 ms).
+
+- [x] `f5addab4` 측정 기록. `0a5eb985` `ArgBorrows`를 인자 수만큼. `c2fb6f3a` 토큰 배열 미리 잡기.
+- [x] `98a76dea` core · std 함수 본문을 닿을 때만 검사 · 생성(`Chunk.lazy_bodies`, `FuncInfo.reached`,
+  `compiler.semaReachedFuncs` · `unreachFailed` · `forgetCode`, C API `cl_mod_lazy_bodies`). `use os` + `print(1)` 9.8 ms,
+  벤치는 0.4.3과 0~8% 안. Fable 리뷰 두 번 반영(세션 실패 경로 세 건). 전체 bt · lt(Debug · ReleaseSafe) · cli · trace rc=0,
+  예제 65개 출력 같음. Linux · Windows는 아직 안 돌렸다.
+- [ ] 남은 후보: `initBindLib`의 TinyCC(실행마다 약 1.1 ms, 닿지 않은 extern도 묶음), core · std 파싱 캐시,
+  `semaCancelPad` · `ct_inline.evalStmts`. 벤치에 시작 비용 · 새 기능(`Map` · `json` · `regex` · `spawn`) 벤치 추가.
+- [ ] tars-agent `docs/TODO.md` 61행 끝에 이번 변경을 덧붙였다(커밋 안 함, 지시 대기).
+- 측정 요령: 태그 worktree를 scratchpad에 만들고 `zig build cli -Doptimize=ReleaseSafe -p <dir>`, `hyperfine -N`. 프로파일은
+  `-Dstrip=false` 빌드를 `xctrace record --template 'Time Profiler' --all-processes` 중에 500번 돌리고 time-profile 표를
+  집계한다(1 ms 샘플 = 실행당 ms).
+
 ## 지금 하던 일: karan Networking 범주 (2026-12-05)
 
 결정(사용자 2026-12-04 · 05): `net`은 libc · ws2_32 위의 Cyber로, `http` 모듈을 두고 `os.fetch_url`은 없앰, 예제 넷 =

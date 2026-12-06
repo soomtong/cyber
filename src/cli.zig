@@ -746,6 +746,9 @@ test "Every body of the standard modules compiles." {
     var src: std.ArrayList(u8) = .empty;
     defer src.deinit(zt.alloc);
     for (named_std_mods) |mod| {
+        // `libc` binds the C library of a Unix (`os` uses `kernel32` on Windows). There its types are void and
+        // the module does not load (`const DefaultDirMode mode_t`), as `behavior_test.zig` skips `modules/libc.cy`.
+        if (builtin.os.tag == .windows and std.mem.eql(u8, mod[0], "libc")) continue;
         try src.print(zt.alloc, "use {s}\n", .{mod[0]});
     }
     try src.appendSlice(zt.alloc, "_ = 1");

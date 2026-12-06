@@ -13,7 +13,15 @@
 - [x] `98a76dea` core · std 함수 본문을 닿을 때만 검사 · 생성(`Chunk.lazy_bodies`, `FuncInfo.reached`,
   `compiler.semaReachedFuncs` · `unreachFailed` · `forgetCode`, C API `cl_mod_lazy_bodies`). `use os` + `print(1)` 9.8 ms,
   벤치는 0.4.3과 0~8% 안. Fable 리뷰 두 번 반영(세션 실패 경로 세 건). 전체 bt · lt(Debug · ReleaseSafe) · cli · trace rc=0,
-  예제 65개 출력 같음. Linux · Windows는 아직 안 돌렸다.
+  예제 65개 출력 같음.
+- [x] Linux(aarch64 docker, Debug · ReleaseSafe): behavior 1248 + Zig 12, lib 202, cli 16, trace 18 모두 통과. Windows(실기기,
+  Debug · ReleaseSafe): behavior 1247 · lib 202 통과, "Stack traces."만 실패(교차 빌드라 기대 출력에 Mac 빌드 경로가 박힘,
+  출력 내용은 같다). 새 테스트 "Every body of the standard modules compiles."는 Windows에서 `libc`를 뺀다(그곳에서 로드되지
+  않는 모듈, 기존 테스트도 뺀다).
+- 교차 시험 요령: `zig build build-test -Dtarget=... -Dcpu=baseline [-Doptimize=ReleaseSafe] -p <dir>`로 테스트 바이너리
+  넷(behavior · lib · cli · trace)을 만들어 저장소 루트에서 직접 실행한다. Linux docker는 저장소를 같은 절대 경로로 마운트하고
+  (경로가 박힌 기대 출력), `zig cc -target aarch64-linux-gnu -shared`로 만든 `test_lib.so`를 `src/test/ffi/test_lib.so`
+  위에 읽기 전용으로 마운트한다(저장소의 것은 x86-64). Windows는 `git ls-files src examples README.md docs`를 tar로 보낸다.
 - [ ] 남은 후보: `initBindLib`의 TinyCC(실행마다 약 1.1 ms, 닿지 않은 extern도 묶음), core · std 파싱 캐시,
   `semaCancelPad` · `ct_inline.evalStmts`. 벤치에 시작 비용 · 새 기능(`Map` · `json` · `regex` · `spawn`) 벤치 추가.
 - [ ] tars-agent `docs/TODO.md` 61행 끝에 이번 변경을 덧붙였다(커밋 안 함, 지시 대기).

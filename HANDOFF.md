@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-06): 0.5.10 릴리스 뒤, Networking 예제 중
+# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, Networking 예제 중
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -8,15 +8,19 @@
 
 - 최근 릴리스 0.5.10(2026-12-06, 태그 `c2e4dbd0`, `build-286-c2e4dbd`). 노트 `docs/releases/0.5.10.md`. `unreleased.md`는 머리말만.
 - master는 origin보다 앞서 있다: 0.5.10 뒤 성능 커밋(`98a76dea` 닿을 때만 본문 검사, `ebbcc283` extern 트램펄린 등)과
-  `c94b6ba7`(CLAUDE.md · 결정 색인). push는 지시 때만.
+  `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker). push는 지시 때만.
 - 마지막 전체 verify는 `2e698da0`(0.5.9). 성능 커밋은 Mac 전체 · Linux docker · Windows 실기기에서 테스트를 돌렸고 verify 16단계는 아직.
-- 다른 저장소: cyber.nvim `07cdc30`, tars-agent `3adfe14`. 둘 다 push됨, 작업 트리 깨끗.
+- 다른 저장소: cyber.nvim `07cdc30`(push됨), tars-agent `1e33321`(push 안 함). 작업 트리 깨끗.
 
 ## 지금 하던 일: karan Networking 범주
 
-결정 `docs/decisions/project_net.md`(끝의 "예제가 드러낸 빈 곳"). whois · port_scanner는 끝.
+결정 `docs/decisions/project_net.md`(끝의 "예제가 드러낸 빈 곳"). whois · port_scanner · site_checker는 끝.
 
-- [ ] site checker 예제: URL 목록을 `http`로 병렬 점검(상태 · 시간 · 리다이렉트)
+- site_checker가 더한 것: `Response.url` · `redirects`(`Redirect.location`), reason 제어 문자 → `BadResponse`, `spawn`의
+  overload 인자 수 선택, `Map`과 `Map` 필드 레코드 보내기(`HashMap.@send`, `@alloc_in`), `Future.await`의 `NoCopy` 이동.
+  남은 것: 같은 인자 수 overload의 `spawn`은 오류, `HashMap.@send` · `Slice.@send` 중간 실패 시 dst 힙 누수 가능(미검증),
+  `switch` 식 갈래에 블록 없음.
+- `core.cy`를 고치면 `python3 src/tools/remap_core_lines.py`를 한 번(두 번 돌리면 두 번 밀림).
 - [ ] IP → 국가 조회 예제
 - 예제마다: 오프라인 데모(가짜 서버 `net.listen('127.0.0.1', 0)` + `spawn`), docs.md 절, compileCase, README 줄, unreleased 절,
   Fable 리뷰. 마찰은 언어 · std에서 고친다(`docs/dev-notes.md` "예제 작업 규칙").

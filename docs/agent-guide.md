@@ -333,6 +333,16 @@ fn label(l Level) -> str:
         case .high: return 'H'
 
 print(label(Level.high))
+
+-- A switch expression gives a value; a case may leave instead.
+total := 0
+for {'a', 'b', 'skip'} |s|:
+    n := switch s:
+        case 'a' => 1
+        case 'b' => 2
+        else => continue
+    total += n
+print(total)
 ~~~
 
 10. Shared reference and borrow

@@ -15,14 +15,12 @@ const ast = cy.ast;
 /// 2. Backpatching for param copies and capturing variables.
 /// 3. Additional IR can be added such as extracting managed temps into locals, perform value copying,
 ///    ARC retain/release, static variable initializers, and zero values.
-/// 4. Should make bytecode and C backends simpler. Creating additional backends should also be simpler.
+/// 4. Keeps bytecode generation (`bc_gen.zig`, the only backend) a simple translation.
 ///
-/// The IR is a tree structure but all the nodes are packed into a linear array.
-/// IR nodes are indexed by their position in the array.
-/// Stmt and expr nodes contain metadata which starts with their node type followed by a pointer to their AST node.
-/// Stmt nodes additionally have a next index that points to the next stmt node.
-/// Expr nodes additionally have a type id that also contains a throws bit.
-/// Data specific to a node's type follows the metadata.
+/// The IR is a tree of nodes allocated from the arena of `Buffer`, linked by pointers.
+/// A stmt node starts with its code and its AST node, then a pointer to the next stmt of its block (`Stmt.next`).
+/// An expr node starts with its code, its AST node and its type (`Expr.type`).
+/// Data specific to a node's code follows that header (`StmtImpl`, `ExprImpl`).
 
 pub const StmtCode = enum(u8) {
     /// Main block. Only one chunk has IR for the main block.
@@ -51,7 +49,6 @@ pub const StmtCode = enum(u8) {
     breakpoint,
     suspend_,
     ret,
-    ret_expr,
     ret_gen,
     break_,
     continue_,
@@ -69,9 +66,6 @@ pub const StmtCode = enum(u8) {
     /// Nop with a label.
     /// This can be useful for debugging without introducing any value management. e.g. In $destruct.
     nop_label,
-
-    dumpBytecode,
-    verbose,
 };
 
 pub const Continue = struct {
@@ -113,7 +107,6 @@ pub const ExprCode = enum(u8) {
     captured,
     case_cond,
     cast,
-    closure,
     const8,
     const16,
     const32,
@@ -181,8 +174,6 @@ pub const ExprCode = enum(u8) {
     deref,
     trunc,
     case,
-    vector,
-    partial_vector,
 };
 
 pub const SimpleExpr = extern struct {
@@ -253,11 +244,6 @@ pub const Yield = extern struct {
     deinit_head: ?*Stmt,
     ret_opt_t: *cy.Type,
     end: bool,
-};
-
-pub const ReturnExpr = extern struct {
-    base: Stmt = undefined,
-    expr: *Expr,
 };
 
 pub const ReturnGen = extern struct {
@@ -693,10 +679,6 @@ pub const IfBlock = extern struct {
     body_head: ?*Stmt,
 };
 
-pub const Verbose = struct {
-    verbose: bool,
-};
-
 pub fn StmtImpl(comptime code: StmtCode) type {
     return comptime switch (code) {
         .mainBlock => MainBlock,
@@ -711,7 +693,6 @@ pub fn StmtImpl(comptime code: StmtCode) type {
         .set_field => SetField,
         .set_global => SetGlobal,
         .set_deref => SetDeref,
-        .verbose => Verbose,
         .block => Block,
         .pop_locals => PopLocals,
         .loop_block => LoopBlock,
@@ -722,7 +703,6 @@ pub fn StmtImpl(comptime code: StmtCode) type {
         .await_ => Await,
         .breakpoint => SimpleStmt,
         .suspend_ => SimpleStmt,
-        .ret_expr => ReturnExpr,
         .ret_gen => ReturnGen,
         .ret => Return,
         .break_ => Break,
@@ -807,7 +787,7 @@ pub fn ExprImpl(comptime code: ExprCode) type {
     return res;
 }
 
-/// IR ops use an explicit index since the underlying buffer can grow.
+/// The IR of a chunk: the nodes live in `arena` until codegen has consumed them.
 pub const Buffer = struct {
     arena: std.heap.ArenaAllocator,
     alloc: std.mem.Allocator,

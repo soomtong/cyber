@@ -16,7 +16,7 @@
 
 | 항목 | 매뉴얼 절 | 이유 |
 | --- | --- | --- |
-| Optional chaining `a?.b?.c` | Optionals | JSON 같은 중첩 데이터를 다루는 스크립트에 필요하다. 이번 질문 목록에 넣지 않아 그대로 둔다 |
+| Optional chaining `a?.b?.c` | Optionals | JSON 같은 중첩 데이터를 다루는 스크립트에 필요하다. 이번 질문 목록에 넣지 않아 그대로 둔다. 2026-11-29 구현(0.5.3, `project_optional_chaining.md`), 매뉴얼의 Planned 표시를 지웠다 |
 | Named parameters · arguments | Functions | 인자가 많은 호출의 가독성. `docs/study/09` 로드맵 5단계 |
 | `error` set 타입 | Error handling | 0.5의 표준 오류 어휘(설계 원칙 1.7 A)와 이어진다. 2026-11-30 구현(`project_error_sets.md`), 매뉴얼의 Planned 표시를 지웠다 |
 | 더 많은 `Sendable` 타입 | Concurrency | `[]T` · `Array` · `Map`과 관리 필드를 가진 구조체 · choice를 `spawn`으로 보내는 것은 실용성이 크다. 관리 필드가 없는 구조체 · choice와 `@send`를 선언한 구조체는 이미 보낸다(`core.cy`의 `@sendable`) |
@@ -37,7 +37,7 @@
 | 타입 템플릿을 제네릭 타입으로(`fn size(c MyContainer)`) | infer 파라미터 `c MyContainer[%T]` |
 | 내장 `clone(a)`와 `@clone` 재정의 | 타입마다의 `clone` 메서드(`Array.clone`) |
 | Weak reference | 부모의 인덱스나 키를 들거나 부모를 인자로 넘긴다. 순환은 버그로 본다 |
-| `@check_cycles` 수동 호출 | 스레드 끝의 순환 탐지 |
+| `@check_cycles` 수동 호출 | 스레드 끝의 순환 탐지(이 결정 때는 매뉴얼만 약속하고 구현이 없었다. 0.5.9에서 들어감, F-43 · `project_ref_cycles.md`) |
 | 할당마다 고르는 allocator | 기본 allocator(`mimalloc`) |
 | `error` payload | 실패의 내용을 담은 struct · choice를 돌려주거나 호출자가 넘긴 `Diag`를 채운다(`json.Diag` 등) |
 | Future chain `then_spawn` | future를 await하고 이어 가는 fiber |

@@ -4,7 +4,6 @@
 
 // This example shows how to setup a module loader for custom modules.
 // Declarations from a module's source code invokes callbacks to bind with the host's functions and types.
-// To see how to inject symbols programmatically, see `inject_module.c`.
 
 // Build `libcyber.a` with Zig:
 // zig build lib

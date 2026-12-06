@@ -742,6 +742,16 @@ pub fn semaExprSkipSym(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Exp
     }
 }
 
+/// The vector type that a hint names, through an option or a result: `[3]int`, `?[3]int`, `![3]int`.
+fn hintVectorType(target_t: *cy.Type) ?*cy.types.Vector {
+    return switch (target_t.kind()) {
+        .vector => target_t.cast(.vector),
+        .option => hintVectorType(target_t.cast(.option).child_t),
+        .result => hintVectorType(target_t.cast(.result).child_t),
+        else => null,
+    };
+}
+
 pub fn semaExprHint(c: *cy.Chunk, node: *ast.Node, target_t: ?*cy.Type) !sema.ExprResult {
     return try semaExpr(c, node, .{
         .target_t = target_t,
@@ -1913,6 +1923,18 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
         .init_lit => {
             if (cstr.target_t) |target_t| {
                 const init_lit = node.cast(.init_lit);
+
+                if (!cstr.reqTypeCstr and !cstr.fit_target) {
+                    // Only a hint (the left operand of `{0} ** 3` gets `[3]int`, `?[3]int` or `![3]int`): it does not
+                    // fix the length, and the literal is a vector of its own elements. A target that the value must
+                    // fit (a declared type, an element of a vector) keeps its length and a wrong count is an error.
+                    if (hintVectorType(target_t)) |vec_t| {
+                        if (vec_t.n != init_lit.args.len) {
+                            const lit_t = try sema.getVectorType(c, vec_t.elem_t, @intCast(init_lit.args.len));
+                            return sema_init.semaInitLitTarget(c, init_lit, lit_t, cstr.return_infer_error, cstr.assign_to_local);
+                        }
+                    }
+                }
 
                 if (target_t.kind() == .option) {
                     const option = target_t.cast(.option);

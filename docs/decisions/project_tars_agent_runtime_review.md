@@ -24,7 +24,7 @@
 | Zig 0.12~0.13 세대일 것 | 0.15.2였고 fork가 2026-10-26~29에 0.17로 올렸다(`docs/specs/2026-10-25-zig-0.17-upgrade-design.md`) |
 | `$()` 보간 | `%{}` 보간 |
 | FFI · cbindgen은 샌드박스 구멍 | `-Dffi=false` 빌드 옵션이 있고 libcyber는 FFI 기본 꺼짐(`build.zig`의 `lib` 단계). FFI를 끄면 tcc가 링크되지 않는다. 컴파일 옵션 `deny_ffi`가 표준 모듈이 아닌 chunk의 `use c` · `#[extern]`을 막는다(`project_deny_ffi.md`) |
-| `use`로 임의 모듈 로딩 | 라이브러리 기본 로더는 고정 표의 표준 모듈만 안다(`src/compiler.zig`의 `mods`: `core` `meta` `math` `cy` `c` `io` `test` `time` `json` `peg` `regex` `toon` `path` `random`). `os` · `libc` · `cli`는 CLI 전용. 호스트는 `cl_vm_set_loader`로 허용 목록을 건다 |
+| `use`로 임의 모듈 로딩 | 라이브러리 기본 로더는 고정 표의 표준 모듈만 안다(`src/compiler.zig`의 `mods`: `core` `meta` `math` `cy` `c` `io` `test` `time` `json` `peg` `regex` `toon` `path` `random` `retry`, `retry`는 0.5.10부터). `os` · `libc` · `cli`는 CLI 전용. 호스트는 `cl_vm_set_loader`로 허용 목록을 건다 |
 | Cyber 0.3 사이클 검출기 | safe mode에서 스레드 종료 시 탐지 · 에러 보고. 인스턴스 폐기 시 힙을 통째로 버리는 경로(`single_run` 스윕)가 있다 |
 
 당시 남은 샌드박스 구멍으로 본 `c` 모듈은 로더에서 뺄 수 없다(`math`가 `c`를 쓴다). 대신 `deny_raw_ptrs`와 `deny_ffi`가 스크립트의

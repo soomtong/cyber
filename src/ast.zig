@@ -1850,7 +1850,6 @@ pub const BinaryExprOp = enum(u8) {
     equal_equal,
     and_op,
     or_op,
-    cast,
     range,
     reverse_range,
     dummy,

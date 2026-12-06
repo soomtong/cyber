@@ -774,7 +774,6 @@ type BinaryExprOp enum:
     case equal_equal
     case and_op
     case or_op
-    case cast
     case range
     case reverse_range
     case dummy

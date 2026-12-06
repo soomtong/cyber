@@ -260,19 +260,6 @@ pub fn getTypeName(c: Context, type_h: TypeHandle) []const u8 {
     }
 }
 
-pub fn prepThrowError(c: Context, tag: cy.bindings.Symbol) CompatError {
-    if (build_options.rt == .vm) {
-        const id: u8 = @backingInt(tag);
-        c.c.curFiber.panicPayload = cy.Value.initErrorSymbol(id).val;
-        c.c.curFiber.panicType = vmc.PANIC_NATIVE_THROW;
-        return cy.Value.Interrupt;
-    } else {
-        c.panicPayload = 0;
-        c.panicType = vmc.PANIC_NATIVE_THROW;
-        return Symbol.init(@tagName(tag));
-    }
-}
-
 pub fn getSymName(c: Context, id: u32) []const u8 {
     if (build_options.rt == .vm) {
         return c.syms.buf[id].name;

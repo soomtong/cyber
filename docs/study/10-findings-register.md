@@ -179,7 +179,7 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-13 | F-66 | 문서 | 역사 문서의 수치 | 코드 판독 |
 | O-14 | 신규, [08장](08-embedding-builtins-tests.md) E7 | 보안(권한 우회) | 컴파일 타임 효과의 권한 | 실행 확인 |
 | O-15 | 신규, [08장](08-embedding-builtins-tests.md) E6 | 타입 불변식 위반(닫힌 error set) → 호스트 abort | FFI 경계의 동적 검사 범위 | 실행 확인 |
-| O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수 | 실행 확인 |
+| O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수(0.5.10 뒤 고침) | 실행 확인 |
 | O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인 |
 | O-18 | 신규, [01장](01-pipeline-front-end.md) 6.3 | 진단(문구가 반대) | - | 실행 확인 |
 | O-19 | 신규, [03장](03-sema-and-ir.md) 6.6 | 성능 병리(컴파일 시간이 중첩 깊이에 지수) | 추론 lambda의 재검사 | 실행 확인 |
@@ -677,6 +677,8 @@ Functions", ICFP 2002). Cyber는 직접 호출 자리에만 검사를 두어, �
 
 ### O-16. 원소 수가 맞지 않는 `[N]T{...}`가 조용히 `[k]T`가 된다 (신규, 07장 8절)
 
+0.5.10 뒤 고침: 이제 '`[4]int` takes 4 elements, found 1. ...' 컴파일 오류다(`docs/releases/unreleased.md`). 아래는 0.5.10의 기록이다.
+
 ```cyber
 -- vec_short.cy
 use meta
@@ -945,20 +947,20 @@ print(h(get()))
 | `docs/docs.md` "Generic types" | (0.5.10 뒤 고침) `Any`를 generic 함수 매개변수에 쓴다고 하나 `fn show(x Any)` 호출은 'Expected type `Any`. Found `int`.' | 02 |
 | `docs/docs.md:6357` | (0.5.10 뒤 고침) 컴파일 타임 정수가 "wraps at its width". 실제는 'Integer overflow.' 컴파일 오류 | 05 |
 | `docs/docs.md` 키워드 목록 | (0.5.10 뒤 고침) `spawn` · `as` · `begin` · `const` · `fnsym`이 없다 | 01 |
-| `docs/docs.md` Vectors 절 | `[N]T{...}`의 원소 수 불일치(O-16)를 말하지 않는다 | 07 |
+| `docs/docs.md` Vectors 절 | (0.5.10 뒤 고침) `[N]T{...}`의 원소 수 불일치(O-16)를 말하지 않는다 | 07 |
 | `docs/docs.md` "Denying raw pointers." | (0.5.10 뒤 고침) 표준 모듈 목록에 `retry`가 빠졌다 | 08 |
 | `docs/docs.md` "Allowing modules." | (0.5.10 뒤 고침) main의 암묵적 `core`가 resolver에 들어온다는 것(S-8)이 없다 | 08 |
-| `docs/docs.md` `retry` 예제 | `Policy.delay(0)`이 'Expected a retry of 1 or more' panic이라는 주의가 없다 | 07 |
-| `docs/releases/0.5.7.md` "비트 연산 우선순위" | "0.5.2에서 시프트만 내리며". 실제는 0.5.3 | 11 |
-| `docs/decisions/project_planned_features.md` | optional chaining이 Planned로 남음(0.5.3 구현). "스레드 끝의 순환 탐지"를 있는 것으로 서술(0.5.9의 F-43까지 껍데기였다) | 11 |
-| `docs/decisions/project_error_sets.md` 44 · 122행 | Zig inferred error set이 재귀 · 함수 포인터에서 "anyerror로 물러난다"는 서술이 부정확하다 | 02 |
-| `docs/decisions/project_embedding_module_allowlist.md` | `meta.load`를 "부를 수 없었다"는 기록이 낡았다(O-14) | 08 |
-| `project_embedding_agent_loop.md` · `project_tars_agent_runtime_review.md` · tars-agent spec 08 | 기본 로더 모듈 14개. 0.5.10은 `retry`를 더해 15개(`src/compiler.zig:2434`) | 09 |
-| tars-agent 문서 | 메모리 한도를 턴마다 `used + N`으로 다시 걸라는 안내가 없다(S-7) | 09 |
-| `docs/history/embedding_cli.md` | C API 함수 수(O-13) | 10 |
-| 소스: NaN-boxing 잔재 | `vm.h`의 매크로, `value.zig:40` 주석, 정의되지 않은 `isFloat`를 부르는 함수들, `runtime.zig:263`의 `c.c.curFiber`, `SAVE_STATE` | 05 |
-| 소스: 죽은 코드 | parser의 deps 해시(`parser.zig:4507`), `BinaryExprOp.cast`, `BackendLLVM`의 `error.TODO`(`compiler.zig:1116`), `TokenType.mod_k`, sema가 만들지 않는 IR 코드 6개(`ret_expr` · `dumpBytecode` · `verbose` · `closure` · `vector` · `partial_vector`. F-61의 "죽은 코드 정리" 기록 뒤에 남은 것), 읽는 곳 없는 `Inst.temp_dst` 힌트 비트, 미구현 `CL_JIT` · `CL_LLVM`, 주석 처리된 `cl_run_ready_tasks`와 'Unreachable statement.' 검사(`sema_stmt.zig:359`) | 01 · 03 · 04 · 08 |
-| 소스: 낡은 주석 | `bc_gen.zig:1847` "u8 indexed" · `:1717` "u8 register window"(`Reg`는 u16), `ir.zig` 8 ~ 25 · 810행(선형 배열, C 백엔드), `examples/libcyber/bind_module.c:7`의 없는 `inject_module.c` | 03 · 04 · 08 |
+| `docs/docs.md` `retry` 예제 | (0.5.10 뒤 고침) `Policy.delay(0)`이 'Expected a retry of 1 or more' panic이라는 주의가 없다 | 07 |
+| `docs/releases/0.5.7.md` "비트 연산 우선순위" | (0.5.10 뒤 고침) "0.5.2에서 시프트만 내리며". 실제는 0.5.3 | 11 |
+| `docs/decisions/project_planned_features.md` | (0.5.10 뒤 고침) optional chaining이 Planned로 남음(0.5.3 구현). "스레드 끝의 순환 탐지"를 있는 것으로 서술(0.5.9의 F-43까지 껍데기였다) | 11 |
+| `docs/decisions/project_error_sets.md` 44 · 122행 | (0.5.10 뒤 고침) Zig inferred error set이 재귀 · 함수 포인터에서 "anyerror로 물러난다"는 서술이 부정확하다 | 02 |
+| `docs/decisions/project_embedding_module_allowlist.md` | (0.5.10 뒤 고침) `meta.load`를 "부를 수 없었다"는 기록이 낡았다(O-14) | 08 |
+| `project_embedding_agent_loop.md` · `project_tars_agent_runtime_review.md` · tars-agent spec 08 | (0.5.10 뒤 고침) 기본 로더 모듈 14개. 0.5.10은 `retry`를 더해 15개(`src/compiler.zig:2434`) | 09 |
+| tars-agent 문서 | (0.5.10 뒤 고침) 메모리 한도를 턴마다 `used + N`으로 다시 걸라는 안내가 없다(S-7) | 09 |
+| `docs/history/embedding_cli.md` | (0.5.10 뒤 고침) C API 함수 수(O-13) | 10 |
+| 소스: NaN-boxing 잔재 | (0.5.10 뒤 고침) `vm.h`의 매크로, `value.zig:40` 주석, 정의되지 않은 `isFloat`를 부르는 함수들, `runtime.zig:263`의 `c.c.curFiber`, `SAVE_STATE` | 05 |
+| 소스: 죽은 코드 | (0.5.10 뒤 고침) parser의 deps 해시(`parser.zig:4507`), `BinaryExprOp.cast`, `BackendLLVM`의 `error.TODO`(`compiler.zig:1116`), `TokenType.mod_k`, sema가 만들지 않는 IR 코드 6개(`ret_expr` · `dumpBytecode` · `verbose` · `closure` · `vector` · `partial_vector`. F-61의 "죽은 코드 정리" 기록 뒤에 남은 것), 읽는 곳 없는 `Inst.temp_dst` 힌트 비트, 미구현 `CL_JIT` · `CL_LLVM`, 주석 처리된 `cl_run_ready_tasks`와 'Unreachable statement.' 검사(`sema_stmt.zig:359`) | 01 · 03 · 04 · 08 |
+| 소스: 낡은 주석 | (0.5.10 뒤 고침) `bc_gen.zig:1847` "u8 indexed" · `:1717` "u8 register window"(`Reg`는 u16), `ir.zig` 8 ~ 25 · 810행(선형 배열, C 백엔드), `examples/libcyber/bind_module.c:7`의 없는 `inject_module.c` | 03 · 04 · 08 |
 
 ## 6. 새로 재현한 결함
 

@@ -1479,6 +1479,13 @@ An initializer literal can infer the target vector type:
 var a [3]int = {1, 2, 3}
 ```
 
+The literal gives every element. A count that does not match the type is a compile error, also for an empty literal and for a vector inside a vector (`var m [2][2]int = {{1, 2}, {3}}`):
+```cy
+a := [4]int{1}
+--> error: `[4]int` takes 4 elements, found 1. Write `[N]T(v)` for `N` copies of `v`, or `[_]T{...}` to count the elements.
+```
+For a vector of zeros write `[4]int(0)`.
+
 Vectors can be indexed:
 ```cy
 a[2] = 300
@@ -7914,7 +7921,7 @@ These return a copy with a limit or a change, and can be chained in any order:
 * `cap(d)`: no wait longer than `d` before jitter.
 * `jitter(f)`: each wait is made shorter or longer at random by up to the fraction `f` (`0.0` to `1.0`), so that clients that failed together do not retry together. The random numbers come from the generator of the thread (`random.seed`).
 
-Without `times` or `up_to` a policy does not give up, and `spaced(time.nanos(0))` without them tries again at once for as long as the function fails. `policy.delay(n)` returns the wait before retry `n` with `cap` and without jitter: `retry.exponential(time.millis(100)).delay(3)` is 400 ms. A wait of `exponential` that grows past about 95 years stays there. A negative duration panics with 'Expected a wait of 0 or more, found -1s.', and so do the other limits.
+Without `times` or `up_to` a policy does not give up, and `spaced(time.nanos(0))` without them tries again at once for as long as the function fails. `policy.delay(n)` returns the wait before retry `n` with `cap` and without jitter: `retry.exponential(time.millis(100)).delay(3)` is 400 ms. Retries count from 1, so `delay(0)` panics with 'Expected a retry of 1 or more, found 0.' A wait of `exponential` that grows past about 95 years stays there. A negative duration panics with 'Expected a wait of 0 or more, found -1s.', and so do the other limits.
 
 The result keeps the [error set](#error-sets) of the function: `retry.run(policy, |_| http.get(url))` is an `http.Error!http.Response`, and a function with a closed set can return it with `!`. The parameter is `op fn() -> %E!%T`, and `E` is the set of the function, or `error` for an open `!T`.
 

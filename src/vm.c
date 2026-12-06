@@ -397,18 +397,6 @@ Inst fiber_end_code[1] = { CodeFIBER_END };
         } \
     } while (false)
 
-#define SAVE_STATE(code) \
-    do { \
-        vm->c.curPc = pc; \
-        vm->c.curStack = stack; \
-    } while (false)
-
-#define RESTORE_STATE(code) \
-    do { \
-        pc = vm->c.curPc; \
-        stack = vm->c.curStack; \
-    } while (false)
-
 #define INTEGER_UNOP(...) \
     u16 dst = pc[1]; \
     i64 val = BITCAST(i64, stack[pc[2]]); \

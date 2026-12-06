@@ -165,18 +165,6 @@ pub const ByteCodeBuffer = struct {
         }
     }
 
-    pub fn pushOpSlice2(self: *ByteCodeBuffer, code: OpCode, tmp_dst: bool, args: []const u16) !void {
-        const start = self.ops.items.len;
-        try self.ops.resize(self.alloc, self.ops.items.len + args.len + 1);
-        self.ops.items[start] = Inst.initOpCode2(code, tmp_dst);
-        if (RecordOpcodes) {
-            try self.opcodes.append(self.alloc, code);
-        }
-        for (args, 0..) |arg, i| {
-            self.ops.items[start+i+1] = .{ .val = arg };
-        }
-    }
-
     pub fn pushOpSlice(self: *ByteCodeBuffer, code: OpCode, args: []const u16) !void {
         const start = self.ops.items.len;
         try self.ops.resize(self.alloc, self.ops.items.len + args.len + 1);
@@ -826,19 +814,9 @@ pub const Inst = packed struct {
         };
     }
 
-    pub inline fn initOpCode2(code_: OpCode, tmp_dst: bool) Inst {
-        return .{
-            .val = @backingInt(code_) | @as(u16, if (tmp_dst) 0x100 else 0),
-        };
-    }
-
     pub inline fn opcode(self: *const Inst) OpCode {
         const code: u8 = @truncate(self.val);
         return @fromBackingInt(@intCast(code));
-    }
-
-    pub inline fn temp_dst(self: *const Inst) bool {
-        return (self.val >> 8) == 1;
     }
 
     pub fn initArg(arg: u8) Inst {

@@ -274,6 +274,8 @@ extern CLGlobalLogFn cl_logger;
 // Whether library was compiled with `Trace`.
 extern bool CL_TRACE;
 
+// Only `CL_VM` is implemented. A compile with `CL_JIT` or `CL_LLVM` fails with the compile error
+// 'The JIT backend is not supported. Use the bytecode VM (default).' (or 'The LLVM backend ...').
 typedef enum {
     CL_VM = 0,
     CL_JIT,
@@ -599,9 +601,6 @@ size_t cl_vm_memory_used(CLVM* vm);
 
 // Uses a `uri` to load the source code.
 CLResultCode cl_vm_eval_path(CLVM* vm, CLBytes uri, CLEvalConfig config, CLEvalResult* res);
-
-// Consumes and evaluates all ready tasks. Returns `CL_SUCCESS` if succesfully emptied the ready queue.
-// CLResultCode cl_run_ready_tasks(CLThread* t);
 
 // Compiles the source as a whole program without running it. The VM is reset first, like `cl_vm_reset`:
 // persisted locals and declarations from earlier evals are gone. Used by `cyber compile` to dump bytecode.

@@ -117,7 +117,6 @@ pub const TokenType = enum(u8) {
     left_right_angle,
     minus,
     minus_right_angle,
-    mod_k,
     move_k,
     new_line,
     none_k,
@@ -1214,7 +1213,7 @@ test "tokenizer internals." {
     try tt.eq(@alignOf(Token), 4);
     try tt.eq(@sizeOf(TokenizeState), 5);
 
-    try tt.eq(113, std.enums.values(TokenType).len);
+    try tt.eq(112, std.enums.values(TokenType).len);
     try tt.eq(42, keywords.kvs.len);
 }
 

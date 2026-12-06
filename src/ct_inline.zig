@@ -458,26 +458,3 @@ fn popInlineCtBlock(c: *cy.Chunk, local_start: usize) !void {
     const ctx = sema_resolve.getResolveContext(c);
     ctx.popCtBlock(c, local_start);
 }
-
-    // } else if (std.mem.eql(u8, "dumpLocals", name)) {
-    //     const proc = c.proc();
-    //     try c.dumpLocals(proc);
-    // } else if (std.mem.eql(u8, "dumpBytecode", name)) {
-    //     _ = try c.ir.pushStmt(c.alloc, .dumpBytecode, @ptrCast(node), {});
-    // } else if (std.mem.eql(u8, "verbose", name)) {
-    //     C.setVerbose(true);
-    //     _ = try c.ir.pushStmt(c.alloc, .verbose, @ptrCast(node), .{ .verbose = true });
-    // } else if (std.mem.eql(u8, "verboseOff", name)) {
-    //     C.setVerbose(false);
-    //     _ = try c.ir.pushStmt(c.alloc, .verbose, @ptrCast(node), .{ .verbose = false });
-    // } else if (std.mem.eql(u8, "err", name)) {
-    //     if (call.args.len != 1) {
-    //         return c.reportErrorFmt("Expected 1 argument.", &.{}, @ptrCast(node));
-    //     }
-    //     const val = try cte.eval(c, call.args[0]);
-    //     defer c.vm.destructValue(val);
-    //     var buf: std.ArrayList(u8) = .empty;
-    //     defer buf.deinit(c.alloc);
-    //     _ = try c.vm.writeValue(buf.writer(c.alloc), val.type.id(), val.value, false);
-    //     return c.reportErrorFmt("{}", &.{v(buf.items)}, @ptrCast(node));
-    // }

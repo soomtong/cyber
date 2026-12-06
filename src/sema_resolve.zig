@@ -740,11 +740,7 @@ pub fn ensure_resolved_func(c: *cy.Chunk, func: *cy.Func, resolve_new_types: boo
 
     if (bind_attr != null) {
         const bind_func = try resolveHostBindFunc(c, func, bind_attr.?);
-        if (bind_func.kind == C.BindFuncVm) {
-            if (c.compiler.config.backend != C.BackendVM and decl.stmts.len == 0) {
-                return c.reportError("Expected function implementation.", @ptrCast(func.decl));
-            }
-        } else if (bind_func.kind == C.BindFuncBuiltin) {
+        if (bind_func.kind == C.BindFuncBuiltin) {
             const sig = try ensure_opaque_func_sig(c, decl.params.len);
             try c.resolveHostBuiltinFunc(func, sig, @ptrCast(@alignCast(bind_func.ptr)), @ptrCast(@alignCast(bind_func.ptr2)));
             return;
@@ -788,9 +784,7 @@ pub fn ensure_resolved_func(c: *cy.Chunk, func: *cy.Func, resolve_new_types: boo
             };
             try c.resolveUserFunc(func, sig);
             if (sig.params_len > 0 and sig.params_ptr[sig.params_len-1].get_type().kind() == .c_variadic) {
-                if (c.compiler.config.backend == C.BackendVM) {
-                    func.data.extern_.vm_variadic = true;
-                }
+                func.data.extern_.vm_variadic = true;
             }
             return;
         }

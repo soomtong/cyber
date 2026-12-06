@@ -354,10 +354,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
     }
     c.cur_cont_expr = null;
 
-    // NOTE: For now, we allow statements after unreachable for convenience.
-    // if (c.semaBlocks.items.len > 0 and !c.block().endReachable) {
-    //     return c.reportError("Unreachable statement.", node);
-    // }
+    // A statement after an unreachable one (after `return`, `break`, `panic`) is allowed, like in Python and JS.
 
     switch (node.type()) {
         .exprStmt => {
@@ -1147,7 +1144,6 @@ pub fn semaReturnExpr(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !voi
         .right = expr.ir,
     });
 
-    // TODO: Optimize to a single `ret_expr` if there were no destructors emitted.
     const b = c.procBlock();
     try sema_local.semaDestructBlock2(c, b);
 

@@ -34,13 +34,8 @@ const special_strings = std.StaticStringMap(cy.ast.SpecialStringKind).initCompti
     .{ "u", .unicode_cp },
 });
 
-const Block = struct {
-    vars: std.StringHashMapUnmanaged(void),
-
-    fn deinit(self: *Block, alloc: std.mem.Allocator) void {
-        self.vars.deinit(alloc);
-    }
-};
+/// A level of block nesting. Only the depth is read (`blockStack.items.len`).
+const Block = struct {};
 
 const ParseOptions = struct {
     parseComments: bool = false,
@@ -84,8 +79,6 @@ pub const Parser = struct {
     // TODO: This should be implemented by user callbacks.
     /// @name arg.
     name: []const u8,
-    /// Variable dependencies.
-    deps: std.StringHashMapUnmanaged(*ast.Node),
 
     reportFn: *const fn (*Parser, format: []const u8, args: []const cy.fmt.FmtValue, pos: u32) anyerror,
     tokenizerReportFn: *const fn (*anyopaque, format: []const u8, args: []const cy.fmt.FmtValue, pos: u32) anyerror!void,
@@ -129,7 +122,6 @@ pub const Parser = struct {
             .blockStack = .empty,
             .cur_indent = 0,
             .name = "",
-            .deps = .empty,
             .user = undefined,
             .reportFn = defaultReportFn,
             .tokenizerReportFn = cy.tokenizer.defaultReportFn,
@@ -147,11 +139,7 @@ pub const Parser = struct {
 
     pub fn deinit(self: *Parser) void {
         self.ast.deinit(self.alloc);
-        for (self.blockStack.items) |*block| {
-            block.deinit(self.alloc);
-        }
         self.blockStack.deinit(self.alloc);
-        self.deps.deinit(self.alloc);
         self.node_stack.deinit(self.alloc);
     }
 
@@ -159,7 +147,6 @@ pub const Parser = struct {
         self.ast.src = src;
         self.ast.src_id = src_id;
         self.name = "";
-        self.deps.clearRetainingCapacity();
         self.has_error = false;
         self.parse_func_types = opts.parse_func_types;
         self.in_type_args = false;
@@ -184,7 +171,6 @@ pub const Parser = struct {
                     .root = null,
                     .ast = self.ast.view(),
                     .name = self.name,
-                    .deps = &self.deps,
                 };
             } else {
                 return err;
@@ -203,7 +189,6 @@ pub const Parser = struct {
                     .root = null,
                     .ast = self.ast.view(),
                     .name = self.name,
-                    .deps = &self.deps,
                 };
             } else {
                 return err;
@@ -214,7 +199,6 @@ pub const Parser = struct {
             .root = self.ast.root,
             .ast = self.ast.view(),
             .name = self.name,
-            .deps = &self.deps,
         };
     }
 
@@ -365,15 +349,11 @@ pub const Parser = struct {
     }
 
     fn pushBlock(self: *Parser) !void {
-        try self.blockStack.append(self.alloc, .{
-            .vars = .empty,
-        });
+        try self.blockStack.append(self.alloc, .{});
     }
 
     fn popBlock(self: *Parser) Block {
-        var block = self.blockStack.pop().?;
-        block.deinit(self.alloc);
-        return block;
+        return self.blockStack.pop().?;
     }
 
     fn parseSingleOrIndentedBodyStmts(self: *Parser) ![]*ast.Node {
@@ -457,10 +437,7 @@ pub const Parser = struct {
         return self.parseStatement(config) catch |err| {
             if (!self.canRecover(err)) return err;
             // A block that the statement opened is not closed by its own code on an error.
-            while (self.blockStack.items.len > block_len) {
-                var block = self.blockStack.pop().?;
-                block.deinit(self.alloc);
-            }
+            self.blockStack.shrinkRetainingCapacity(block_len);
             self.next_pos = self.resumePos(start, req_indent);
             return null;
         };
@@ -2067,10 +2044,6 @@ pub const Parser = struct {
         const params = try self.parseFuncParams(&.{});
         try self.checkParamNames(params);
         const ret = try self.parseFuncReturn(.{});
-
-        // const nameStr = self.ast.nodeString(name);
-        // const block = &self.blockStack.items[self.blockStack.items.len-1];
-        // try block.vars.put(self.alloc, nameStr, {});
 
         var stmts: []*ast.Node = undefined;
         if (self.peek().tag() == .colon) {
@@ -4070,17 +4043,6 @@ pub const Parser = struct {
         return right_id;
     }
 
-    fn isVarDeclaredFromScope(self: *Parser, name: []const u8) bool {
-        var i = self.blockStack.items.len;
-        while (i > 0) {
-            i -= 1;
-            if (self.blockStack.items[i].vars.contains(name)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     // Assume at `if` token.
     fn parseIfExpr(self: *Parser, start: u32) !*ast.Node {
         self.advance();
@@ -4503,10 +4465,6 @@ pub const Parser = struct {
             .ident => {
                 self.advance();
                 const n = try self.newIdentNode(start);
-                const name = n.cast(.ident).name.slice();
-                if (!self.isVarDeclaredFromScope(name)) {
-                    try self.deps.put(self.alloc, name, @ptrCast(n));
-                }
                 return @ptrCast(n);
             },
             .dot => {
@@ -5774,18 +5732,6 @@ pub const Parser = struct {
                 .assign_pos = self.tokenPos(op_start),
             });
         }
-
-        // if (expr.type() == .ident) {
-        //     const name = self.ast.nodeString(expr);
-        //     const block = &self.blockStack.items[self.blockStack.items.len-1];
-        //     if (self.deps.get(name)) |node| {
-        //         if (node == expr) {
-        //             // Remove dependency now that it's recognized as assign statement.
-        //             _ = self.deps.remove(name);
-        //         }
-        //     }
-        //     try block.vars.put(self.alloc, name, {});
-        // }
     }
 
     fn tokenPos(self: *Parser, idx: u32) u32 {
@@ -5872,7 +5818,6 @@ pub const ResultView = struct {
     ast: cy.ast.AstView,
 
     name: []const u8,
-    deps: *std.StringHashMapUnmanaged(*ast.Node),
 };
 
 /// A name that can be an error set: `E`, `mod.E` or a parenthesized union `(A || B)`.
@@ -5936,8 +5881,6 @@ pub fn getBinOpPrecedence(op: cy.ast.BinaryExprOp) u8 {
 
         .bitwiseOr => return 5,
 
-        .cast => return 4,
-
         .greater, .greater_equal, .less, .less_equal, .bang_equal, .equal_equal => {
             return 3;
         },
@@ -5950,40 +5893,6 @@ pub fn getBinOpPrecedence(op: cy.ast.BinaryExprOp) u8 {
 
         else => return 0,
     }
-}
-
-test "Parse dependency variables" {
-    // var parser: Parser = undefined;
-    // try parser.init(t.alloc);
-    // defer parser.deinit();
-
-    // var res = try parser.parseNoErr(
-    //     \\foo
-    // , .{});
-    // try t.eq(res.deps.size, 1);
-    // try t.eq(res.deps.contains("foo"), true);
-
-    // // Assign statement.
-    // res = try parser.parseNoErr(
-    //     \\foo = 123
-    //     \\foo
-    // , .{});
-    // try t.eq(res.deps.size, 0);
-
-    // // Function call.
-    // res = try parser.parseNoErr(
-    //     \\foo()
-    // , .{});
-    // try t.eq(res.deps.size, 1);
-    // try t.eq(res.deps.contains("foo"), true);
-
-    // // Function call after declaration.
-    // res = try parser.parseNoErr(
-    //     \\func foo():
-    //     \\  pass
-    //     \\foo()
-    // , .{});
-    // try t.eq(res.deps.size, 0);
 }
 
 pub fn logSrcPos(src: []const u8, start: u32, len: u32) void {

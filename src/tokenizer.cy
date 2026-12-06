@@ -118,7 +118,6 @@ type TokenType enum:
     case left_right_angle
     case minus
     case minus_right_angle
-    case mod_k
     case move_k
     case new_line
     case none_k

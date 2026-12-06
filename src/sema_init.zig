@@ -352,9 +352,14 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
             return semaInitLitTarget(c, init_lit, result_t.child_t, return_infer_error, false);
         },
         .vector => {
-            var vec_t = target_t.cast(.vector);
+            const vec_t = target_t.cast(.vector);
             if (vec_t.n != init_lit.args.len) {
-                vec_t = (try sema.getVectorType(c, vec_t.elem_t, @intCast(init_lit.args.len))).cast(.vector);
+                if (return_infer_error) {
+                    return sema.ExprResult.initInferError(error.InitLit);
+                }
+                const type_name = try c.sema.allocTypeName(target_t);
+                defer c.alloc.free(type_name);
+                return c.reportErrorFmt("`{}` takes {} elements, found {}. Write `[N]T(v)` for `N` copies of `v`, or `[_]T{...}` to count the elements.", &.{ v(type_name), v(vec_t.n), v(init_lit.args.len) }, @ptrCast(init_lit));
             }
             return semaInitVector(c, vec_t, init_lit);
         },

@@ -567,9 +567,10 @@ pub const Compiler = struct {
         defer self.compiling = false;
         self.compile_seq +%= 1;
         
-        // The copy-and-patch JIT was removed. See docs/decisions/project_direction.md.
-        if (config.backend == C.BackendJIT) {
-            _ = try self.addReportFmt(.compile_err, "The JIT backend is not supported. Use the bytecode VM (default).", &.{}, null, 0);
+        // The copy-and-patch JIT and the LLVM backend were removed. See docs/decisions/project_direction.md.
+        if (config.backend != C.BackendVM) {
+            const name = if (config.backend == C.BackendJIT) "JIT" else if (config.backend == C.BackendLLVM) "LLVM" else "requested";
+            _ = try self.addReportFmt(.compile_err, "The {} backend is not supported. Use the bytecode VM (default).", &.{v(name)}, null, 0);
             return error.CompileError;
         }
 
@@ -1111,19 +1112,11 @@ pub const Compiler = struct {
         if (!config.skip_codegen) {
             log.tracev("Perform codegen.", .{});
 
-            switch (self.config.backend) {
-                C.BackendLLVM => {
-                    return error.TODO;
-                },
-                C.BackendVM => {
-                    try bcgen.genAll(self);
-                    return .{
-                        .vm = &self.main_chunk.buf,
-                    };
-                },
-                else => return error.Unsupported,
-            }
-            log.tracev("Done. Perform codegen.", .{});
+            // `compile` rejected every other backend.
+            try bcgen.genAll(self);
+            return .{
+                .vm = &self.main_chunk.buf,
+            };
         }
 
         return CompileResult{ .vm = undefined };

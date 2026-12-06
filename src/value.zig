@@ -13,11 +13,6 @@ const TaggedValueMask: u64 = 0x7ffc000000000000;
 
 const ErrorMask: u64 = TaggedValueMask | (@as(u64, TagError) << 32);
 
-const TagMask: u32 = vmc.TAG_MASK;
-const TaggedPrimitiveMask: u64 = vmc.TAGGED_PRIMITIVE_MASK;
-const TaggedUpperMask: u64 = vmc.TAGGED_UPPER_MASK;
-const MinPtrMask: u64 = vmc.MIN_PTR_MASK;
-const MinRefMask: u64 = vmc.MIN_REF_MASK;
 const PtrPayloadMask: u64 = vmc.PTR_PAYLOAD_MASK;
 
 /// The tag id is also the primitive type id.
@@ -37,11 +32,8 @@ pub const TypeValue = extern struct {
     }
 };
 
-/// NaN tagging over a f64 value.
-/// Represents a f64 value if not a quiet nan.
-/// Otherwise, the sign bit represents either a pointer value or a special value (true, false, none, etc).
-/// Pointer values can be at most 50 bits since the sign bit (1), quiet nan (12),
-/// and one more bit (so that QNANs can also be a number value) take up 13 bits.
+/// One untagged 8-byte VM stack slot. The static type says what the bits are: an integer, the bits of a float, a
+/// pointer. A value that is larger than a slot spans several slots (`str` takes three, `?int` two).
 pub const Value = extern union {
     val: u64,
     ptr: ?*anyopaque,
@@ -208,20 +200,8 @@ pub const Value = extern union {
         return self.asHeapObject().getTypeId() == bt.Str;
     }
 
-    pub inline fn bothFloats(a: Value, b: Value) bool {
-        return a.isFloat() and b.isFloat();
-    }
-
     pub inline fn bothBoxInts(a: Value, b: Value) bool {
         return a.isBoxInt() and b.isBoxInt();
-    }
-
-    pub inline fn getPrimitiveTypeId(self: *const Value) u32 {
-        if (self.isFloat()) {
-            return bt.F64;
-        } else {
-            return self.getTag();
-        }
     }
 
     pub inline fn getRefeeType(self: *const Value) cy.TypeId {
@@ -232,10 +212,6 @@ pub const Value = extern union {
         return self.asHeapObject().getTypeId() == typeId;
     }
     
-    pub inline fn isFloatOrPointer(self: *const Value) bool {
-        // This could be faster if the 3 bits past the 48 pointer bits represents a non primitive number value.
-        return self.isFloat() or self.isBoxPtr();
-    }
 
     pub inline fn isRefFloat(self: *const Value) bool {
         return self.asHeapObject().getTypeId() == bt.F64;
@@ -276,10 +252,6 @@ pub const Value = extern union {
 
     pub inline fn isRefBool(self: *const Value) bool {
         return self.asHeapObject().getTypeId() == bt.Bool;
-    }
-
-    pub inline fn getTag(self: *const Value) u4 {
-        return @intCast(@as(u32, @intCast(self.val >> 32)) & TagMask);
     }
 
     pub inline fn initFuncSig(ptr: *cy.FuncSig) Value {
@@ -411,7 +383,6 @@ test "value internals." {
     try t.eq(@sizeOf(Value), 8);
     try t.eq(@alignOf(Value), 8);
     try t.eq(Value.Interrupt.val, 0x7ffc00030000ffff);
-    try t.eq(vmc.MIN_PTR_MASK, 0xFFFC000000000000);
     try t.eq(Value.initInt(0).val, 0);
 
     // Check Zig/C struct compat.

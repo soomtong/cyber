@@ -39,3 +39,30 @@
     실패한다.
   - "Denying raw pointers"의 표준 모듈 목록에 `retry`를 더했다(`is_std_module_uri`와 같게). `deny_ffi`의 목록은 `is_builtin`
     표시를 따르므로 `retry`가 없는 것이 맞다.
+
+## `[N]T{...}`의 원소 수 검사, 남은 문서 · 죽은 코드 정리
+
+`docs/study/10-findings-register.md`의 "문서 · 잔재" 표에 남은 항목을 처리했다.
+
+- 언어(깨지는 변경): `[N]T{...}`와 `var a [N]T = {...}`의 원소 수가 `N`과 다르면 컴파일 오류다: '`[4]int` takes 4 elements, found 1.
+  Write `[N]T(v)` for `N` copies of `v`, or `[_]T{...}` to count the elements.' 전에는 타입이 조용히 원소 수로 바뀌어
+  `[4]int{}`가 `[0]int`, `[2]int{1, 2, 3}`이 `[3]int`였다(O-16). 벡터의 원소도 같다: `var m [2][2]int = {{1, 2}, {3}}`은 전에
+  컴파일되어 `m[1][1]`이 쓰레기 값을 읽었다. 타입이 힌트로만 주어진 자리(`{7} ** 3`의 `{7}`)는 원소 수로 정하고, 이제 `?`와 `!`를
+  거쳐서도 그렇다: `var x ?[3]int = {0} ** 3`(전에는 'Can not find the symbol `**` for `?[3]int`')과 `![3]int` 함수의
+  `return {5} ** 3`이 된다. 저장소 예제 · tars-agent 스크립트에는 걸리는 곳이 없었다. Fable 리뷰가 중첩 원소와 `?` · `!` 힌트를
+  찾았다. CL_JIT · CL_LLVM을 앞에서 거르면서 죽은 `backend` 분기(`sema_resolve.zig`, `vm.zig`)도 지웠다.
+- C API: `CL_LLVM` 백엔드도 `CL_JIT`처럼 'The LLVM backend is not supported. Use the bytecode VM (default).' 컴파일 오류다(전에는
+  `error.TODO`). `cyber.h`의 `CLBackend`에 `CL_VM`만 구현됐다고 적었다. 주석 처리된 `cl_run_ready_tasks` 선언을 지웠다.
+- 문서: `docs/docs.md` Vectors 절에 원소 수 규칙, `retry`의 `policy.delay(0)` panic. `docs/releases/0.5.7.md`의 "0.5.2에서
+  시프트만"을 0.5.3으로. decisions의 `project_planned_features.md`(optional chaining 구현, 순환 탐지는 0.5.9부터),
+  `project_error_sets.md`(Zig의 추론된 error set은 함수 포인터 · 재귀에서 컴파일 오류이지 `anyerror`로 물러나지 않는다),
+  `project_embedding_module_allowlist.md`(`meta.load`는 0.5.10에서 불리고 deny 셋을 우회한다, O-14), `project_embedding_agent_loop.md` ·
+  `project_tars_agent_runtime_review.md`(기본 로더 모듈에 `retry`), `docs/history/embedding_cli.md`(C API 수는 0.4.2 시점).
+  tars-agent `docs/spec/08-cyber-implementation.md`: 표준 모듈 열다섯, `persist_main` 세션에서 메모리 상한을 턴마다 다시 거는 이유(S-7).
+- 죽은 코드: `vm.h`의 NaN-boxing 매크로 전부와 쓰이지 않는 매크로, `value.zig`의 없는 `isFloat`를 부르던 함수 셋 · `getTag` ·
+  "NaN tagging" 주석, `runtime.zig`의 `prepThrowError`, `vm.c`의 `SAVE_STATE` · `RESTORE_STATE`, parser의 `deps` 표와
+  `Block.vars`, `BinaryExprOp.cast`(`cy.cy`의 같은 case도), `TokenType.mod_k`, sema가 만들지 않는 IR 코드 여섯(`ret_expr` ·
+  `dumpBytecode` · `verbose` · `closure` · `vector` · `partial_vector`)과 그 처리, 읽는 곳 없는 `Inst` 임시 목적지 힌트 비트,
+  `ct_inline.zig`의 주석 처리된 블록. 낡은 주석: `bc_gen.zig`의 "u8 register window"(`Reg`는 u16), `ir.zig`의 선형 배열 · C 백엔드
+  설명, `examples/libcyber/bind_module.c`의 없는 `inject_module.c`. 'Unreachable statement.' 검사는 주석 대신 "도달하지 않는 문장을
+  허용한다"는 설명을 남겼다.

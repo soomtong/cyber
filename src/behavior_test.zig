@@ -1092,6 +1092,10 @@ fn test_core(run: *Runner) void {
     run.case("core/strings_utf8.cy");
     run.case("core/symbols.cy");
     run.case("core/Vector.cy");
+    run.case("core/Vector_count_error.cy");
+    run.case("core/Vector_count_empty_error.cy");
+    run.case("core/Vector_count_nested_error.cy");
+    run.case("core/Vector_repeat_hint.cy");
     run.case("core/Vector_neg_oob_panic.cy");
     run.case("core/Vector_oob_panic.cy");
     run.case("core/wyhash.cy");

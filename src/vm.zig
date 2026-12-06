@@ -467,7 +467,7 @@ pub const VM = struct {
         const res = try self.compiler.compile(srcUri, src, config);
 
         // Sync debug table for debug output.
-        if (!config.skip_codegen and config.backend == C.BackendVM) {
+        if (!config.skip_codegen) {
             self.debug_tables = self.compiler.debug_tables.items;
         }
         tt.endPrintVerbose("compile");

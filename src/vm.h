@@ -27,113 +27,34 @@ typedef struct IndexSlice {
     u32 len;
 } IndexSlice;
 
-// 1000000000000000: Most significant bit.
-#define SIGN_BIT ((u64)1 << 63)
-
-// 0111111111110000 (7FF0): +INF (from math.inf, +/zero, overflow)
-// 1111111111110000 (FFF0): -INF (from math.neginf, -/zero, overflow)
-// 0111111111111000 (7FF8): QNAN (from neg op on -QNAN, math.nan, zero/zero non-intel, QNAN arithmetic)
-// 1111111111111000 (FFF8): -QNAN (from neg op on QNAN, zero/zero intel, -QNAN arithmetic, -QNAN/zero)
-// Intel uses the sign bit for an indefinite real or -QNAN.
-
-// 0111111111111100 (7FFC): QNAN and one extra bit to the right.
-#define TAGGED_VALUE_MASK ((u64)0x7ffc000000000000)
-
-// 0000000000000010
-#define UPPER1_BIT ((u64)1 << 49)
-// 0000000000000001
-#define UPPER2_BIT ((u64)1 << 48)
-
-#define PTR_BIT (SIGN_BIT)
-
-// 1111111111111111
-#define TAGGED_UPPER_MASK (TAGGED_VALUE_MASK | SIGN_BIT | UPPER1_BIT | UPPER2_BIT)
-
-// 1111111111111111 0000000000001111
-#define TAGGED_PRIMITIVE_MASK (TAGGED_UPPER_MASK | ((u64)TAG_MASK << 32))
-
-// 1111111111111110: Indicates a runtime ref type for a dyn type.
-#define MIN_REF_MASK (PTR_BIT | TAGGED_VALUE_MASK | UPPER1_BIT)
-
-// 1111111111111100: Struct pointers, must be >= to this mask.
-#define MIN_PTR_MASK (PTR_BIT | TAGGED_VALUE_MASK)
 #if IS_32BIT
     #define PTR_PAYLOAD_MASK 0xFFFFFFFF
 #else
     #define PTR_PAYLOAD_MASK 0xFFFFFFFFFFFF
 #endif
 
-// 0111111111111100 0000000000000001
-#define BOOLEAN_MASK (TAGGED_VALUE_MASK | ((u64)TAG_BOOLEAN << 32))
-
-#define TAG_MASK (((uint32_t)1 << 4) - 1)
-#define TAG_VOID ((uint8_t)1)
-#define TAG_BOOLEAN ((uint8_t)2)
-#define TAG_ERROR ((uint8_t)3)
-#define TAG_SYMBOL ((uint8_t)6)
-
-#define ERROR_MASK (TAGGED_VALUE_MASK | ((u64)TAG_ERROR << 32))
-#define SYMBOL_MASK (TAGGED_VALUE_MASK | ((u64)TAG_SYMBOL << 32))
-#define BEFORE_TAG_MASK ((u32)(0x00007fff << 3))
-#define NULL_U32 UINT32_MAX
-#define NULL_U16 UINT16_MAX
-#define NULL_U8 UINT8_MAX
-
 // 0000111111111111
 #define TYPE_MASK ((u32)0x0fffffff)
-
-// 1111000000000000
-#define TYPE_BITS ((u32)0xf0000000)
-
-// 0001000000000000:
-#define UNUSED_TYPE_BIT2 ((u32)0x10000000)
 
 // 0010000000000000: External object bit (allocated using the GPA). VM checks this bit to free host objects (allocated from libcyber).
 #define EXTERNAL_TYPE_BIT ((u32)0x20000000)
 
-// 0100000000000000: 
-#define UNUSED_TYPE_BIT ((u32)0x40000000)
-
 // 1000000000000000: Mark bit.
 #define GC_MARK_BIT ((u32)0x80000000)
-
-#define FRAME_VM 0
-#define FRAME_HOST 1
 
 // [Construct values]
 #define VALUE_FLOAT(n) ((ValueUnion){ .d = n }.u)
 #define VALUE_F32(n) ((ValueUnion){ .f = n }.u)
 #define VALUE_CALLINFO(retFlag, callInstOff, stack_size) ((Value)(retFlag | ((u32)callInstOff << 1) | ((u32)stack_size << 8)))
 #define VALUE_HOSTCALLINFO(retFlag) ((Value)(retFlag | ((u32)4 << 8) | ((u32)1 << 16)))
-#define VALUE_INTERRUPT (ERROR_MASK | 0xffff) 
-#define VALUE_RAW(u) u
-#define VALUE_PTR(ptr) ((intptr_t)ptr)
-#define VALUE_BOX_PTR(ptr) (MIN_PTR_MASK | ((size_t)ptr & PTR_PAYLOAD_MASK))
-
-#define VALUE_ERROR(symId) (ERROR_MASK | symId)
 
 // [Value ops]
-#define VALUE_AS_OBJHEADER(v) ((ObjectHeader*)((intptr_t)v - 8))
 #define VALUE_AS_HEAPOBJECT(v) ((HeapObject*)(v & PTR_PAYLOAD_MASK))
 #define VALUE_AS_INTEGER(v) BITCAST(i64, v)
-#define VALUE_AS_UINTEGER(v) BITCAST(u64, v) // Padding bits returned are undefined.
-#define VALUE_AS_U32(v) ((u32)(v & 0xffffffff))
 #define VALUE_AS_FLOAT(v) ((ValueUnion){ .u = v }.d)
-#define VALUE_AS_FLOAT_TO_INT(v) ((int32_t)VALUE_AS_FLOAT(v))
-#define VALUE_AS_FLOAT_TO_INT64(v) ((int64_t)VALUE_AS_FLOAT(v))
-#define VALUE_AS_BOOLEAN(v) (v == TRUE_MASK)
-#define VALUE_GET_TAG(v) ((BITCAST(u32, v >> 32)) & TAG_MASK)
 #define VALUE_GET_STRPTR(v) ((char*)((String*)v)->ptr)
 #define VALUE_GET_STRLEN(v) (((String*)v)->len & ~((u64)1 << 63))
-#define VALUE_CALLINFO_RETFLAG(v) (v & 0x1)
 
-#define VALUE_IS_BOOLEAN(v) ((v & TAGGED_PRIMITIVE_MASK) == BOOLEAN_MASK)
-#define VALUE_IS_CLOSURE(vm, v) ((vm->c.typesPtr[OBJ_TYPEID(VALUE_AS_HEAPOBJECT(v))]->kind == TYPE_KIND_FUNC) && (VALUE_AS_HEAPOBJECT(v)->func_union.kind == 2))
-#define VALUE_IS_FLOAT(v) ((v & TAGGED_VALUE_MASK) != TAGGED_VALUE_MASK)
-#define VALUE_IS_ERROR(v) (OBJ_TYPEID(VALUE_AS_HEAPOBJECT(v)) == TYPE_ERROR)
-
-#define VALUE_IS_ARRAY(v) ((OBJ_TYPEID(VALUE_AS_HEAPOBJECT(v)) == TYPE_ARRAY))
-#define VALUE_IS_STRING(v) ((OBJ_TYPEID(VALUE_AS_HEAPOBJECT(v)) == TYPE_STRING))
 #define OBJ_TYPEID(o) (((ObjectHeader*)(((intptr_t)o) - 8))->meta & TYPE_MASK)
 #define OBJHEADER_TYPEID(o) (o->meta & TYPE_MASK)
 

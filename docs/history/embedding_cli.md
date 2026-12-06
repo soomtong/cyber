@@ -45,7 +45,8 @@
 
 ## 0.4.2 현재 상태
 
-- C API 함수 수 101개(`cl_*(` 패턴). 문서 절: Create VM, Override `print`(`eprint` · `log` 포함), Eval script, Eval return,
+- C API 함수 수 101개(`cl_*(` 패턴. 이 절은 0.4.2 시점의 기록이다. 0.5.10의 `src/include/cyber.h`에서 같은 정규식으로 센 고유 이름은
+  150개이고 주석 속 이름도 들어가므로, 수는 셈 방법과 함께 읽는다). 문서 절: Create VM, Override `print`(`eprint` · `log` 포함), Eval script, Eval return,
   Module loader(`cl_default_loader` 위임), Function binding(`CL_BIND_FUNC`, `cl_mod_add_func`), Global binding(`CL_BIND_GLOBAL`),
   Type binding(예제 TODO).
 - 라이브러리 기본 로더의 내장 모듈: `core` · `meta` · `math` · `cy` · `c` · `io` · `test`. `os`는 CLI 전용(`src/cli.zig`).

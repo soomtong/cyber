@@ -145,3 +145,6 @@ TinyCC를 띄우는 것 자체였다.
 
 시험: `ffi/ffi.cy`(테스트 라이브러리의 정수 폭 · `bool` · 포인터 · `f64` · 콜백을 `Ptr[void]`로 받는 트램펄린),
 `ffi/session.cy`(뒤 eval이 처음 닿는 `c_pow`, global 초기화 검사에서 실패한 eval 뒤의 `c_atan`).
+Windows(실기기, x86_64-windows-gnu 교차 빌드, Debug · ReleaseSafe): behavior 1251 · lib 201 통과, "Stack traces."만 전처럼
+실패(기대 출력에 Mac 빌드 경로). kernel32 파일 함수 · `math` · 8인자(5번째부터 스택 칸) · `float` 섞인 위치 인자 DLL 함수가
+Win64 ABI로 맞다.

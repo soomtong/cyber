@@ -29,6 +29,7 @@
   넷(behavior · lib · cli · trace)을 만들어 저장소 루트에서 직접 실행한다. Linux docker는 저장소를 같은 절대 경로로 마운트하고
   (경로가 박힌 기대 출력), `zig cc -target aarch64-linux-gnu -shared`로 만든 `test_lib.so`를 `src/test/ffi/test_lib.so`
   위에 읽기 전용으로 마운트한다(저장소의 것은 x86-64). Windows는 `git ls-files src examples README.md docs`를 tar로 보낸다.
+  tar는 `COPYFILE_DISABLE=1`로 만든다. 빼면 macOS가 `._file.txt`를 끼워 넣어 `modules/os.cy`의 디렉터리 항목 수가 틀린다.
 - [x] `initBindLib`의 TinyCC: 표준 모듈 extern은 닿을 때 묶고, 흔한 서명은 Zig 트램펄린(`src/builtins/ffi_tramp.zig`)으로
   TinyCC 없이 묶는다. `use os` + `print(1)` 9.6 → 8.6 ms. 결정 문서 "3번 `initBindLib`".
 - [ ] 남은 후보: core · std 파싱 캐시, `semaCancelPad` · `ct_inline.evalStmts`. 벤치에 시작 비용 · 새 기능(`Map` · `json` · `regex` · `spawn`) 벤치 추가.

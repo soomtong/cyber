@@ -331,6 +331,16 @@ test "Fibers that await host futures run interleaved, and the host sees all of t
     try zt.eq(null, C.vm_pending_future(vm));
 }
 
+/// Sleeps until the next timer is due. A sleep can end a few ms before the time the VM's clock reads (the
+/// Windows CI runner), so one sleep for `cl_vm_next_timer` is not enough: a host resumes and gets `CL_AWAIT` again.
+fn sleepUntilTimer(vm: *C.VM) void {
+    while (true) {
+        const ns = C.vm_next_timer(vm);
+        if (ns <= 0) return;
+        std.Io.sleep(stdx.io(), .fromNanoseconds(ns + std.time.ns_per_ms), .awake) catch {};
+    }
+}
+
 test "Fibers that sleep do not ask the host, and a wait on both gives the host the next timer." {
     const vm = Host.init();
     defer C.vm_deinit(vm);
@@ -376,7 +386,7 @@ test "Fibers that sleep do not ask the host, and a wait on both gives the host t
     const next = C.vm_next_timer(vm);
     try zt.eq(true, next >= 0 and next <= 20 * std.time.ns_per_ms);
     // The host waits until the timer and resumes without completing its future: the fiber that slept goes on.
-    std.Io.sleep(stdx.io(), .fromNanoseconds(next + std.time.ns_per_ms), .awake) catch {};
+    sleepUntilTimer(vm);
     try zt.eq(C.Await, C.vm_resume(vm, &res));
     try zt.eq(-1, C.vm_next_timer(vm));
     try zt.eq(true, completeInt(vm, Host.asked[0], 7));
@@ -411,7 +421,7 @@ test "The deadline of a scope cancels a fiber that waits for a host future." {
     if (next > 5 * std.time.ns_per_ms) {
         try zt.eq(C.Await, C.vm_resume(vm, &res));
     }
-    std.Io.sleep(stdx.io(), .fromNanoseconds(C.vm_next_timer(vm) + std.time.ns_per_ms), .awake) catch {};
+    sleepUntilTimer(vm);
     // The fiber is cancelled at its `await`: the host's future is not waited for anymore.
     try zt.eq(C.Success, C.vm_resume(vm, &res));
     try zt.eq(-1, C.vm_next_timer(vm));

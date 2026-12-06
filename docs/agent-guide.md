@@ -80,9 +80,9 @@ Semantics:
 - A negative index `xs[-1]` panics. Use `xs.last()` or `xs[xs.len() - 1]` for the last element.
 - A slice can omit its start or end: `s[..3]`, `s[2..]`. `s[1..3]` excludes the end and `s[1..=3]` includes it. Negative bounds are not allowed. Python's `s[:-1]` is `s[..s.len() - 1]` (`s[..-1]` panics).
 - `xs[5]` out of range panics, and `m[k]` on a missing key panics. `m.get(k)` returns `?V`.
-- Integer overflow wraps around. Division by zero panics.
+- Signed integer overflow (`int`, `i32`, `i16`, `i8`) panics with 'Integer overflow.', and a constant that overflows is a compile error. Use `checked_add` (returns `none`) or `wrapping_add` where wrapping is the intent. Division by zero panics.
 - A number can contain the digit separator `_`: `1_000_000`, `0xff_ff`.
-- `fiber`, `suspend` and `scope` are reserved words. Do not use them as variable or function names.
+- `fiber`, `suspend`, `scope`, `spawn`, `sink`, `const`, `begin`, `as`, `enum` and `trait` are reserved words, like `if` or `for`. Do not use them as variable or function names.
 
 ## Methods that exist
 
@@ -192,7 +192,7 @@ An embedding host can refuse a module. Then `use name` fails with 'Failed to loa
 - An operator on a reference works on the value it points to only through `.*`: `n.* += 2`, `out.* += 'x'` for `out := ^[]str{}`.
 - To let a function modify an argument, declare `fn inc(p &int)` and call `inc(&a)`.
 - `Array[T]` cannot be copied. Passing or assigning a variable moves it (`total(a)`, `b := a`), and using the original after that is an error that names the move, until it is assigned again (`a = step(a)` is allowed, in a loop too). For an ordinary list use `[]T`.
-- A closure can only capture variables of type `^T` or `&T`. In simple code use a plain function or a loop instead of a closure.
+- A closure copies the locals it uses when it is created (`over := fn(x int) -> bool => x > limit`), so a later change of the local is not seen, and assigning to a captured local in the lambda is an error. To share a variable with the lambda, declare it as `^T` (`count := ^0`). A `NoCopy` value such as a `Map` can not be copied: borrow it before the lambda or declare it `^T`.
 - In the REPL and in hosts that keep top-level variables between runs, a top-level borrow (`c := &x`) cannot be kept ('Cannot persist local ... of borrow type'). Borrow inside a function, or use `^T`.
 
 ## Examples

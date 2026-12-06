@@ -380,28 +380,27 @@ A local constant hides a top-level constant of the same name in its block only. 
 ## Reserved identifiers.
 
 ### Keywords.
-There are `25` general keywords. This list categorizes them:
+There are `35` keywords. They are reserved, so none of them can be the name of a variable, a function or a type. This list categorizes them:
 
-- [Control flow](#control-flow): [`if`](#if-statement) [`else`](#if-statement) [`switch`](#switch-matching) [`case`](#switch-matching) [`while`](#conditional-while) [`for`](#for-range) [`break`](#break-statement) [`continue`](#continue-statement) `pass` [`or`](#or-expression) [`and`](#and-expression)
-- [Operators](#operators): `not`
-- [Variables](#variables): [`var`](#local-variables) [`global`](#global-variables)
+- [Control flow](#control-flow): [`if`](#if-statement) [`else`](#if-statement) [`switch`](#switch-matching) [`case`](#switch-matching) [`while`](#conditional-while) [`for`](#for-range) [`break`](#break-statement) [`continue`](#continue-statement) `pass` [`or`](#or-expression) [`and`](#and-expression) [`begin`](#begin-block)
+- [Operators](#operators): `not` [`as`](#type-casts)
+- [Variables](#variables): [`var`](#local-variables) [`global`](#global-variables) [`const`](#constants)
 - [Functions](#functions): `fn` `return`
-- [Ownership](#value-ownership): [`move`](#moving)
-- [Concurrency](#concurrency): [`yield`](#generators) [`fiber`](#fibers) [`suspend`](#suspend-and-resume). `generator` is a modifier in front of `fn` and is not reserved. [`scope`](#scope-block) starts a block of fibers (`scope |s|:`) and is a lifetime modifier in a type.
-- [Types](#custom-types): `type` `with`
+- [Ownership](#value-ownership): [`move`](#moving) [`scope`](#scope-parameter) [`sink`](#sink-parameter)
+- [Concurrency](#concurrency): [`yield`](#generators) [`fiber`](#fibers) [`suspend`](#suspend-and-resume) [`spawn`](#spawn-threads). `generator` is a modifier in front of `fn` and is not reserved. [`scope`](#scope-block) also starts a block of fibers (`scope |s|:`).
+- [Types](#custom-types): `type` `with` [`enum`](#enums) [`trait`](#traits) [`cstruct`](#c-structs) [`cunion`](#c-unions) [`fnsym`](#fnsym-type)
 - [Error handling](#error-handling): [`try`](#unwrap-block)
 - [Modules](#modules): `use`
 
 ### Contextual keywords.
-These keywords only have meaning in a certain context.
+These keywords only have meaning in a certain context. Outside it they can be names.
 - [Methods](#methods): `self` `Self`
-- [Types](#custom-types): [`struct`](#structs) [`cstruct`](#c-structs) [`enum`](#enums) [`cunion`](#c-unions) [`trait`](#traits)
-- [Ownership](#value-ownership): [`scope`](#scope-parameter) [`sink`](#sink-parameter)
+- [Types](#custom-types): [`struct`](#structs)
 - [Functions](#functions): `void`
 
 ### Literals.
 - [Boolean literal](#booleans): `true` `false`
-- [Error literal](#error-literal): `error`
+- [Error literal](#error-literal): `error` (not reserved: it can be a name)
 - None: `none`
 - Undefined: `undef`
 
@@ -1352,7 +1351,7 @@ v := opt.?
 
 opt = none
 
--- panic: Option is empty.
+-- panic: Expected active choice tag `1`, found `0`.
 v = opt.?
 ```
 
@@ -5052,7 +5051,10 @@ for h.xs |x|:
 - A call's record ends when the call returns, so `g.xs = plus(&g.xs)` works. A `return`, a `break` or an error ends it too.
 - Code that goes through locals only is not checked. A builtin method that runs no code of the program (`h.xs.len()`) is
   not recorded.
-- A borrow kept in a local (`r := &h.xs`) is recorded for its statement only. A call that returns a borrow
+- A borrow kept in a local (`r := &h.xs`, `r := &h.xs[0]`) is recorded for its statement only. After that statement nothing
+  checks it: with `h2 := h`, `h2.xs = {'zz'}` frees what `r` points to, and reading `r` then reads freed memory. That can
+  print a wrong value or abort the process. Do not keep such a borrow in a local across a change through another name.
+  A call that returns a borrow
   (a `scope` function) keeps its record until the statement ends, so `if first(&g.xs).* == 1: g.xs = {}` panics: read
   the value into a local first (`v := first(&g.xs).*`).
 
@@ -6354,7 +6356,7 @@ An expression needs to be wrapped with `#{}` to perform inline evaluation if it'
 res := #{fib(30)}
 ```
 
-Inside a compile-time body, locals (`t := 0`), compound assignment (`t += 1`), `for` ranges, `if`, `switch` and fixed-size vectors (`v := [3]int(0)`, `v[i]`, `v[i] += 1`) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: an integer wraps at its width, `/` truncates, `>>` is a logical shift, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: `const r = k * 2.5`, `const r = 2.5 * k` and `const t = k == 7.0` work for an integer constant `k`. Integer `/` or `%` by zero is a compile error instead of the runtime panic. Operations the evaluator does not support yet are reported as `Unsupported inline eval`.
+Inside a compile-time body, locals (`t := 0`), compound assignment (`t += 1`), `for` ranges, `if`, `switch` and fixed-size vectors (`v := [3]int(0)`, `v[i]`, `v[i] += 1`) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (`byte`, `r16`, ...) wraps at its width, `/` truncates, `>>` is a logical shift, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: `const r = k * 2.5`, `const r = 2.5 * k` and `const t = k == 7.0` work for an integer constant `k`. Integer `/` or `%` by zero is a compile error instead of the runtime panic. Operations the evaluator does not support yet are reported as `Unsupported inline eval`.
 
 ### Inline type creation.
 Types can be created from inline evaluation. Currently, only structs can be created with `meta.new_struct`:
@@ -6559,14 +6561,14 @@ The `#[bind]` annotation creates a compiler hook for a type or function declarat
 [`libcyber`](#libcyber) allows an embedder to register these hooks.
 Many of the builtins in Cyber core and std modules are implemented using these bind hooks.
 
-A bound function can return a closed [error set](#error-set-type) (`#[bind] fn get() -> Error!int`, or a value `-> Error`). A direct call checks the name that the host gives: a name outside the set panics at the call with 'Native function `mod.get` returned `error.Foo`, which is not in `mod.Error`.' A call through a function value or a trait is not checked, so the host must give only names of the set.
+A bound function can return a closed [error set](#error-set-type) (`#[bind] fn get() -> Error!int`, or a value `-> Error`). A direct call checks the name that the host gives: a name outside the set panics at the call with 'Native function `mod.get` returned `error.Foo`, which is not in `mod.Error`.' A call through a function value or a trait is not checked, so the host must give only names of the set. A name outside the set then flows on as a value of the set: a `switch` without `else` over it has no case to take, and the process aborts.
 
 ## Templates.
 Templates generate varying types and functions with template parameters.
 See [Custom types / Type templates](#type-templates) and [Functions / Function templates](#function-templates).
 
 ## Generic types.
-Generic types are type constraints for parametric polymorphism. They aren't concrete types themselves but rather a placeholder that constrains an input type. They are used in template parameters and generic function parameters.
+Generic types are type constraints for parametric polymorphism. They aren't concrete types themselves but rather a placeholder that constrains an input type. They constrain template parameters (`[T Any]`, `[T Shape]`), and a trait can also be the type of a function parameter.
 
 The `Any` type is a generic type that has no constraints, allowing any `type`:
 ```cy
@@ -6582,7 +6584,9 @@ type Shape trait:
 fn less(a Shape, b Shape):
     return a.area() < b.area()
 ```
-When a function parameter contains a generic type, the function becomes generic. The function is then specialized by the call site arguments.
+When a function parameter contains a trait type, the function becomes generic. The function is then specialized by the call site arguments.
+
+`Any` can not be the type of a function parameter: `fn show(x Any)` called with `show(1)` is the compile error 'Expected type `Any`. Found `int`.' Use an inferred parameter instead, `fn show(x %T)`, see [Function templates](#function-templates).
 
 A type template is not a generic type: `fn size(c MyContainer)` is a compile error. Use an inferred parameter instead, which also works when the template is composed (`?MyContainer[%T]`):
 ```cy
@@ -8342,10 +8346,11 @@ There are two approaches to binding a C library:
 2. When embedding [`libcyber`](#libcyber), compiler hooks can bind VM or C functions with the host language.
 
 ### Runtime binding.
-Cyber uses `libtcc` to JIT compile the bindings from `extern` declarations.
 An example can be found in [ffi.cy](https://github.com/fubark/cyber/blob/master/examples/ffi.cy).
 
-`#extern` bindings are resolved from a dynamic library upon program startup.
+`#extern` bindings are resolved from a dynamic library upon program startup. A function whose parameters are integers, `bool`, pointers or `float` (at most 6, or at most 3 when one is a `float`) and that returns one of them or nothing is called through glue that is built into Cyber. Any other signature (a struct by value, `f32`, a variadic function, a function with a body that C calls) is compiled at startup with `libtcc`.
+
+The extern functions of the standard modules (`os`, `math`, ...) are bound when the program first calls them, so a program does not pay for the ones it never calls. The extern functions of a script are all bound at startup, and a symbol that the library does not have fails the program before it runs.
 
 `c.bind_lib` tells the compiler where to look for the dynamic library. The extern declarations in the same module are then resolved at runtime:
 ```cy
@@ -8667,10 +8672,10 @@ bool resolver(CLVM* vm, CLResolverParams params, size_t* res_uri_len) {
     return cl_default_resolver(vm, params, res_uri_len);
 }
 ```
-Before returning false, the resolver can give its own message with `clReportApiError`. The compiler's own lookups of the builtin modules it needs (`c` for a module with `#[extern]` functions such as `math`, `meta`) do not call the resolver, so it sees only the `use` declarations of the sources. Modules to keep from an untrusted script include `c` (raw memory and foreign calls), `os` (files and processes, when the host's loader provides it), `cy` (`cy.eval`, `cy.VM()` and `cy.repl` run code in a new VM that has none of the host's settings) and `meta` (`meta.load` reads a file at compile time).
+The script's implicit import of `core` also reaches the resolver, with `curUri` `main` and `uri` `core`: an allow list must contain `core`, or every eval fails. Before returning false, the resolver can give its own message with `clReportApiError`. The compiler's own lookups of the builtin modules it needs (`c` for a module with `#[extern]` functions such as `math`, `meta`) do not call the resolver, so it sees only the `use` declarations of the sources. Modules to keep from an untrusted script include `c` (raw memory and foreign calls), `os` (files and processes, when the host's loader provides it), `cy` (`cy.eval`, `cy.VM()` and `cy.repl` run code in a new VM that has none of the host's settings) and `meta` (`meta.load` reads a file at compile time).
 
 ### Denying raw pointers.
-A host that runs untrusted scripts can set `deny_raw_ptrs` in `CLEvalConfig` or `CLCompileConfig`. Every chunk that is not a standard module (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`) then gets a compile error for any expression of a raw pointer type: `Ptr[T]`, `PtrSpan[T]` or an option of them. That covers `as[Ptr[int]] 8`, `Ptr[int](8)`, `as[Ptr[int]] &x`, `alloc(int)` and `PtrSpan[int]{length=4}`, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.
+A host that runs untrusted scripts can set `deny_raw_ptrs` in `CLEvalConfig` or `CLCompileConfig`. Every chunk that is not a standard module (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`, `retry`) then gets a compile error for any expression of a raw pointer type: `Ptr[T]`, `PtrSpan[T]` or an option of them. That covers `as[Ptr[int]] 8`, `Ptr[int](8)`, `as[Ptr[int]] &x`, `alloc(int)` and `PtrSpan[int]{length=4}`, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.
 ```c
 CLEvalConfig cfg = clDefaultEvalConfig();
 cfg.deny_raw_ptrs = true;

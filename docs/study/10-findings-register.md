@@ -935,19 +935,19 @@ print(h(get()))
 
 ### 문서 · 잔재
 
-코드의 동작은 맞고 문서 · 주석 · 죽은 코드가 어긋난 것이다. 모두 발견한 장의 확인을 옮겼다(기록 인용).
+코드의 동작은 맞고 문서 · 주석 · 죽은 코드가 어긋난 것이다. 모두 발견한 장의 확인을 옮겼다(기록 인용). "(0.5.10 뒤 고침)"으로 표시한 행은 이 판을 쓴 뒤 `docs/agent-guide.md` · `docs/docs.md`에서 고쳤다(`docs/releases/unreleased.md` "매뉴얼 · 에이전트 안내의 불일치 고침").
 
 | 대상 | 어긋난 점 | 발견 장 |
 | --- | --- | --- |
-| `docs/agent-guide.md:83` | "Integer overflow wraps around." 0.5.0부터 panic이다 | 00 |
-| `docs/agent-guide.md:195` | "A closure can only capture variables of type ^T or &T." 0.5.0부터 값 복사 캡처다 | 00 |
-| `docs/docs.md:1355` | `.?`의 panic 문구를 'Option is empty.'로 적음. 실제는 'Expected active choice tag `1`, found `0`.' | 00 |
-| `docs/docs.md` "Generic types" | `Any`를 generic 함수 매개변수에 쓴다고 하나 `fn show(x Any)` 호출은 'Expected type `Any`. Found `int`.' | 02 |
-| `docs/docs.md:6357` | 컴파일 타임 정수가 "wraps at its width". 실제는 'Integer overflow.' 컴파일 오류 | 05 |
-| `docs/docs.md` 키워드 목록 | `spawn` · `as` · `begin` · `const` · `fnsym`이 없다 | 01 |
+| `docs/agent-guide.md:83` | (0.5.10 뒤 고침) "Integer overflow wraps around." 0.5.0부터 panic이다 | 00 |
+| `docs/agent-guide.md:195` | (0.5.10 뒤 고침) "A closure can only capture variables of type ^T or &T." 0.5.0부터 값 복사 캡처다 | 00 |
+| `docs/docs.md:1355` | (0.5.10 뒤 고침) `.?`의 panic 문구를 'Option is empty.'로 적음. 실제는 'Expected active choice tag `1`, found `0`.' | 00 |
+| `docs/docs.md` "Generic types" | (0.5.10 뒤 고침) `Any`를 generic 함수 매개변수에 쓴다고 하나 `fn show(x Any)` 호출은 'Expected type `Any`. Found `int`.' | 02 |
+| `docs/docs.md:6357` | (0.5.10 뒤 고침) 컴파일 타임 정수가 "wraps at its width". 실제는 'Integer overflow.' 컴파일 오류 | 05 |
+| `docs/docs.md` 키워드 목록 | (0.5.10 뒤 고침) `spawn` · `as` · `begin` · `const` · `fnsym`이 없다 | 01 |
 | `docs/docs.md` Vectors 절 | `[N]T{...}`의 원소 수 불일치(O-16)를 말하지 않는다 | 07 |
-| `docs/docs.md` "Denying raw pointers." | 표준 모듈 목록에 `retry`가 빠졌다 | 08 |
-| `docs/docs.md` "Allowing modules." | main의 암묵적 `core`가 resolver에 들어온다는 것(S-8)이 없다 | 08 |
+| `docs/docs.md` "Denying raw pointers." | (0.5.10 뒤 고침) 표준 모듈 목록에 `retry`가 빠졌다 | 08 |
+| `docs/docs.md` "Allowing modules." | (0.5.10 뒤 고침) main의 암묵적 `core`가 resolver에 들어온다는 것(S-8)이 없다 | 08 |
 | `docs/docs.md` `retry` 예제 | `Policy.delay(0)`이 'Expected a retry of 1 or more' panic이라는 주의가 없다 | 07 |
 | `docs/releases/0.5.7.md` "비트 연산 우선순위" | "0.5.2에서 시프트만 내리며". 실제는 0.5.3 | 11 |
 | `docs/decisions/project_planned_features.md` | optional chaining이 Planned로 남음(0.5.3 구현). "스레드 끝의 순환 탐지"를 있는 것으로 서술(0.5.9의 F-43까지 껍데기였다) | 11 |

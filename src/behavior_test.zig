@@ -431,6 +431,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_branch_arg_ex_error.cy");
     run.case("memory/borrow_generic_arg.cy");
     run.case("memory/borrow_generic_arg_ex_error.cy");
+    run.case("memory/borrow_many_args_ex_error.cy");
+    run.case("memory/borrow_many_args_generic_ex_error.cy");
+    run.case("memory/borrow_many_args_scope.cy");
+    run.case("memory/borrow_many_args_scope_error.cy");
     run.case("memory/borrow_generic_arg_branch_error.cy");
     run.case("memory/borrow_generic_method_arg_error.cy");
     run.case("memory/borrow_switch_capture.cy");

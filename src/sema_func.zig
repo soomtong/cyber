@@ -234,8 +234,9 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     defer template_ctx.deinit(c);
 
     var arg_idx: u32 = 0;
-    var borrows: ArgBorrows = .{};
-    defer borrows.release(c);
+    var borrows: ArgBorrows = undefined;
+    try borrows.init(c, nargs);
+    defer borrows.deinit(c);
     const prev_call = c.call_arg_borrows_call;
     c.call_arg_borrows_call = c.call_arg_borrows.items.len;
     defer c.call_arg_borrows_call = prev_call;
@@ -600,8 +601,9 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
     const callee = c.match_callee;
     c.match_callee = null;
 
-    var borrows: ArgBorrows = .{};
-    defer borrows.release(c);
+    var borrows: ArgBorrows = undefined;
+    try borrows.init(c, nargs);
+    defer borrows.deinit(c);
     const prev_call = c.call_arg_borrows_call;
     c.call_arg_borrows_call = c.call_arg_borrows.items.len;
     defer c.call_arg_borrows_call = prev_call;
@@ -671,9 +673,19 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
     // The place of the receiver is found after the arguments (`sema_move.seqPushPlaceKeys`).
     if (place_rec) try sema_move.seqFlush(c);
     {
-        var skip: [256]bool = @splat(false);
-        for (pre_args, 0..) |a, i| skip[i] = a.type == .skip;
-        try cy.sema_alias.markCallArgs(c, callee, params, args[0..arg_idx], borrows.nodes[0..arg_idx], skip[0..arg_idx]);
+        // Only the arguments before `end_args` can be skipped. `markCallArgs` treats the ones past `skip.len` as kept.
+        var skip_buf: [8]bool = undefined;
+        var skip: []const bool = &.{};
+        if (pre_args.len <= skip_buf.len) {
+            for (pre_args, 0..) |a, i| skip_buf[i] = a.type == .skip;
+            skip = skip_buf[0..pre_args.len];
+        } else {
+            const buf = try c.alloc.alloc(bool, pre_args.len);
+            for (pre_args, 0..) |a, i| buf[i] = a.type == .skip;
+            skip = buf;
+        }
+        defer if (pre_args.len > skip_buf.len) c.alloc.free(skip);
+        try cy.sema_alias.markCallArgs(c, callee, params, args[0..arg_idx], borrows.nodes[0..arg_idx], skip);
     }
     if (pre_args.len > 0 and pre_args[0].type == .receiver and arg_idx > 1) {
         try sema_move.checkGlobalTakeResArgs(c, args[0], args[1..arg_idx], borrows.nodes[0..arg_idx]);
@@ -702,18 +714,94 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
 /// can not share its owner with another argument. `matchFuncSig` and `matchGenericFuncRt` both check it.
 const ArgBorrows = struct {
     // Owners borrowed by each argument, to reject an exclusive borrow next to another borrow of the same local.
-    owners: [256]?sema.LocalId = @splat(null),
-    ex: [256]bool = @splat(false),
+    owners: []?sema.LocalId,
+    ex: []bool,
     // The local that an exclusive borrow argument for a `&&T` parameter is read through.
-    ex_via: [256]?sema.LocalId = @splat(null),
-    ex_field: [256]u16 = undefined,
-    nodes: [256]*ast.Node = undefined,
-    results: [256]sema.ExprResult = undefined,
+    ex_via: []?sema.LocalId,
+    ex_field: []u16,
+    nodes: []*ast.Node,
+    results: []sema.ExprResult,
+    // Whether `add` recorded the argument. A skipped receiver (`Argument.skip`) has no result.
+    added: []bool,
     // The other owners that each argument notes (`if c: &y else &a[0]`) in `Chunk.borrow_pending`.
-    pending_start: [256]u32 = @splat(0),
-    pending_end: [256]u32 = @splat(0),
+    pending_start: []u32,
+    pending_end: []u32,
     /// Where the owners that the arguments hold start in `Chunk.call_arg_borrows`.
-    held_start: ?u32 = null,
+    held_start: ?u32,
+    heap: bool,
+    /// Room for the arguments of most calls. Filling 256 slots for each call that sema matched was 6% of the
+    /// time of a small program (`docs/decisions/project_startup_compile_cost.md`).
+    in: Inline,
+
+    const inline_cap = 8;
+    const Inline = struct {
+        owners: [inline_cap]?sema.LocalId,
+        ex: [inline_cap]bool,
+        ex_via: [inline_cap]?sema.LocalId,
+        ex_field: [inline_cap]u16,
+        nodes: [inline_cap]*ast.Node,
+        results: [inline_cap]sema.ExprResult,
+        added: [inline_cap]bool,
+        pending_start: [inline_cap]u32,
+        pending_end: [inline_cap]u32,
+    };
+
+    /// Sets up `nargs` slots in place: the slices can point into `self.in`, so `self` must not move afterwards.
+    fn init(self: *ArgBorrows, c: *cy.Chunk, nargs: usize) !void {
+        self.held_start = null;
+        self.heap = nargs > inline_cap;
+        if (self.heap) {
+            const alloc = c.alloc;
+            self.owners = try alloc.alloc(?sema.LocalId, nargs);
+            errdefer alloc.free(self.owners);
+            self.ex = try alloc.alloc(bool, nargs);
+            errdefer alloc.free(self.ex);
+            self.ex_via = try alloc.alloc(?sema.LocalId, nargs);
+            errdefer alloc.free(self.ex_via);
+            self.ex_field = try alloc.alloc(u16, nargs);
+            errdefer alloc.free(self.ex_field);
+            self.nodes = try alloc.alloc(*ast.Node, nargs);
+            errdefer alloc.free(self.nodes);
+            self.results = try alloc.alloc(sema.ExprResult, nargs);
+            errdefer alloc.free(self.results);
+            self.added = try alloc.alloc(bool, nargs);
+            errdefer alloc.free(self.added);
+            self.pending_start = try alloc.alloc(u32, nargs);
+            errdefer alloc.free(self.pending_start);
+            self.pending_end = try alloc.alloc(u32, nargs);
+        } else {
+            self.owners = self.in.owners[0..nargs];
+            self.ex = self.in.ex[0..nargs];
+            self.ex_via = self.in.ex_via[0..nargs];
+            self.ex_field = self.in.ex_field[0..nargs];
+            self.nodes = self.in.nodes[0..nargs];
+            self.results = self.in.results[0..nargs];
+            self.added = self.in.added[0..nargs];
+            self.pending_start = self.in.pending_start[0..nargs];
+            self.pending_end = self.in.pending_end[0..nargs];
+        }
+        @memset(self.owners, null);
+        @memset(self.ex, false);
+        @memset(self.ex_via, null);
+        @memset(self.added, false);
+        @memset(self.pending_start, 0);
+        @memset(self.pending_end, 0);
+    }
+
+    fn deinit(self: *ArgBorrows, c: *cy.Chunk) void {
+        self.release(c);
+        if (!self.heap) return;
+        const alloc = c.alloc;
+        alloc.free(self.owners);
+        alloc.free(self.ex);
+        alloc.free(self.ex_via);
+        alloc.free(self.ex_field);
+        alloc.free(self.nodes);
+        alloc.free(self.results);
+        alloc.free(self.added);
+        alloc.free(self.pending_start);
+        alloc.free(self.pending_end);
+    }
 
     /// Records argument `idx`. `param_ex` is whether its parameter is `&&T`. The argument noted its other owners in
     /// `borrow_pending` from `pending_start`.
@@ -743,6 +831,7 @@ const ArgBorrows = struct {
         }
         self.nodes[idx] = node;
         self.results[idx] = arg_res;
+        self.added[idx] = true;
         try self.hold(c, idx, receiver);
     }
 
@@ -776,7 +865,7 @@ const ArgBorrows = struct {
         const scope_arg = self.results[scope_idx];
         if (!scope_arg.type.info.borrow_only) return;
         for (0..nargs) |i| {
-            if (i == scope_idx) continue;
+            if (i == scope_idx or !self.added[i]) continue;
             const arg = self.results[i];
             switch (arg.type.kind()) {
                 .borrow, .ex_borrow => {},

@@ -966,6 +966,10 @@ const FuncInfo = packed struct {
 
     /// Scratch mark of `Compiler.discardLateDecls`: the body refers to a declaration that is taken out.
     late_taint: bool = false,
+
+    /// IR refers to the function (a call, a function value, a release). A function declared in a source with
+    /// `Chunk.lazy_bodies` gets its body checked only once this is set (`compiler.needsBody`).
+    reached: bool = false,
 };
 
 pub const FuncConfig = struct {

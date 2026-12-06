@@ -82,7 +82,8 @@ pub fn genAll(c: *cy.Compiler) !void {
     }
 
     // Register intrinsics.
-    c.sema.str_t.dtor.?.info.gen_intrinsic = @backingInt(Intrinsic.dtor_str);
+    // Made by the first body that destroys a `str`. Every compile so far has one, in core.
+    if (c.sema.str_t.dtor) |dtor| dtor.info.gen_intrinsic = @backingInt(Intrinsic.dtor_str);
     (try sema.getEqFunc(c.main_chunk, c.sema.str_t, null)).info.gen_intrinsic = @backingInt(Intrinsic.cmp_str);
     if (c.sema.str_t.copy_ctor) |copy_ctor| {
         if (!c.sema.str_t.info.copy_user) {

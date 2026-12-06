@@ -113,3 +113,15 @@ Effect-ts `Schedule`처럼 정한 간격으로 다시 부르는 표준 모듈. �
   제자리, 넘으면 할당). `port_scanner.cy` 컴파일 -7%.
 - 토큰 배열을 소스 길이로 미리 잡는다(3바이트에 하나). core.cy 같은 큰 모듈에서 배열을 자라게 하며 복사 · 해제하던 비용이
   없어졌다.
+- core와 표준 모듈의 함수 본문을 프로그램이 닿을 때만 검사 · 생성한다(호출, 함수 값, trait 구현, 소멸자). `use os` +
+  `print(1)`이 컴파일하던 함수 696개가 168개가 됐다. wall time은 17.8 → 9.8 ms(0.4.3은 9.2 ms), 메모리 15.0 → 11.1 MiB,
+  `port_scanner.cy` 컴파일 38.5 → 22.3 ms. 벤치(`fib` · `heap` · `string/index`)는 0.4.3과 0~8% 안이다.
+  - 닿지 않는 표준 모듈 본문의 오류는 보고되지 않는다. 오류 복구 모드(`cl_vm_set_error_recovery`, LSP)는 전부 검사하고,
+    테스트 "Every body of the standard modules compiles."가 모든 표준 모듈을 그렇게 검사한다.
+  - 사용자 스크립트와 사용자 모듈은 전처럼 모두 검사한다.
+  - 임베딩: `cl_mod_lazy_bodies(mod)`가 늘었다. 로더가 부르면 그 모듈도 같은 방식을 쓴다(`docs/docs.md` "Checking bodies on
+    use.").
+  - `cyber compile`의 덤프에 닿지 않는 core · 표준 함수가 나오지 않는다.
+- 고침(Fable 리뷰가 찾음, 예전부터 있던 것): 세션에서 코드 생성 도중 실패한 컴파일(뒤 모듈의 'String literal too long')이
+  앞 청크의 템플릿 인스턴스를 생성해 둔 채 끝나면, 다음 eval이 그 함수를 다시 생성하며 'Func already completed'로 호스트가
+  멈췄다. 실패한 컴파일이 생성한 슬롯을 비운다.

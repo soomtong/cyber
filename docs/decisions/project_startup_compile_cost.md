@@ -1,6 +1,6 @@
 # 시작 · 컴파일 비용 점검 (0.4.3 → 0.5.9 뒤)
 
-작성일 2026-12-06. 측정 대상 HEAD `e6ed7336`. 아직 결정 전이고, 측정 결과와 손볼 후보를 적는다.
+작성일 2026-12-06. 측정 대상 HEAD `e6ed7336`. 측정 결과, 손볼 후보, 그중 1 · 2 · 4번을 한 결과를 적는다.
 
 ## 측정 방법
 
@@ -76,3 +76,43 @@ wall time은 모든 벤치에서 늘었고, 늘어난 만큼이 거의 로드(�
 
 `src/test/bench/`는 0.4.x 때의 마이크로 벤치뿐이라 그 뒤 기능(`Map` · `Set` · `Heap`, 문자열 포맷 · 빌더, `json` · `regex` ·
 `peg`, `spawn` · 채널, 예외 경로)을 재지 않는다. 시작 비용 벤치(`print(1)`, `use os`, 큰 예제 `cyber compile`)도 없다.
+
+## 한 것 (2026-12-06)
+
+- 2번: `ArgBorrows`를 인자 수만큼(여덟까지 제자리, 넘으면 할당). `0a5eb985`.
+- 4번: 토큰 배열을 `src.len / 3`으로 미리 잡는다(`Tokenizer.tokenize`). `c2fb6f3a`.
+- 1번: 본문을 닿을 때만 검사 · 생성한다.
+  - 표시: `Chunk.lazy_bodies`(builtin은 `markBuiltinModule`, 표준 모듈은 CLI 로더와 `default_loader`가 `cl_mod_lazy_bodies`).
+  - 닿음: IR이 함수를 처음 가리킬 때(`ir.Buffer.newExpr`의 `.call` · `.func_ptr`, `newStmt`의 `.release`) `FuncInfo.reached`를
+    켜고 `Compiler.reached_funcs`에 넣는다. trait 구현 메서드는 `resolveImplFuncs`가 켠다(vtable은 IR에 없다).
+  - 언제나 바로 검사(`needsBody`): 닿은 것, 오류 복구 모드, 지연이 아닌 소스의 선언, 템플릿 인스턴스와 그 메서드
+    (`ownerInstance`, 실패한 컴파일이 함께 carry하고 함께 버린다), `@`로 시작하는 이름(런타임이 타입으로 찾는 `@destruct[T]`
+    · `@deinitObject` · hook).
+  - `semaReachedFuncs`: 청크마다 한 번 돈 뒤 고정점까지. 새 청크는 제 청크에서, 이전 eval의 청크에 선언된 본문은 main에서
+    검사하고 `carry_funcs`로 main과 함께 생성한다. 그 사이 생긴 타입은 `resolveImplFuncs`.
+  - 실패한 컴파일(`unreachFailed`): 이번에 처음 닿은 것 중 생성되지 않은 것의 `reached`를 끄고, main에서 검사한 이전 청크
+    본문은 검사 전 상태로(`emitted` · `reached` 끔, carry에서 뺌). 생성까지 갔다 실패한 것의 `funcSyms` 슬롯도 비운다
+    (`forgetCode`, carry되는 것 모두. 전에는 인스턴스에서도 다음 eval이 'Func already completed'로 멈췄다).
+  - 범위: 사용자 소스는 전부 검사한다(쓰지 않는 함수의 오류도 본다). Zig처럼 모든 소스를 지연하는 길도 있지만, 표준
+    모듈은 테스트로 지키고(`cli.zig` "Every body of the standard modules compiles.", 오류 복구로 전부 검사) 사용자 코드는
+    보이게 둔다.
+  - 처음 시도에서 Fable 리뷰가 찾은 것: 실패한 컴파일의 `reached`가 다음 컴파일로 새어 세션이 계속 실패, evict된 청크의 본문
+    생성(호스트 panic), 코드 생성 도중 실패 뒤 'Func already completed'. 모두 위 처리로 닫았다.
+
+결과(M1 Max, ReleaseSafe, hyperfine wall time):
+
+| 대상 | 0.4.3 | 손대기 전 | 지금 |
+|---|---|---|---|
+| `print(1)` | 6.7 ms · 7.5 MiB | 10.0 ms · 10.1 MiB | 6.9 ms · 8.5 MiB |
+| `use os` + `print(1)` | 9.2 ms · 9.6 MiB | 17.8 ms · 15.0 MiB | 9.8 ms · 11.1 MiB |
+| `fib` | 29.0 ms | 38.5 ms | 31.4 ms |
+| `for` | 36.8 ms | 47.9 ms | 38.8 ms |
+| `heap` | 30.4 ms | 38.6 ms | 30.5 ms |
+| `fiber` | 37.3 ms | 41.0 ms | 34.7 ms |
+| `string/index` | 75.8 ms | 84.7 ms | 76.7 ms |
+| `string/index_rare` | 53.2 ms | 63.3 ms | 54.1 ms |
+| `cyber compile port_scanner.cy` | | 38.5 ms · 25.4 MiB | 22.3 ms · 17.1 MiB |
+| `cyber compile fmt.cy` | | 35.2 ms · 23.3 MiB | 21.9 ms · 16.3 MiB |
+
+남은 후보: 3번(`initBindLib`의 TinyCC, 약 1.1 ms. 지금은 닿지 않은 extern도 묶는다), 파싱(core · std 전체를 매번 읽는다,
+5번 캐시), `semaCancelPad` · `ct_inline.evalStmts`. 벤치의 빈 곳도 그대로다.

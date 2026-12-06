@@ -213,6 +213,7 @@ pub fn loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec_: C.Bytes, res: [*c]C.LoaderResul
 
     const app: *App = @ptrCast(@alignCast(C.vm_user_data(vm)));
     if (std_mods.get(spec)) |mod| {
+        C.mod_lazy_bodies(mod_.?);
         var src = mod.src;
         if (mod.bind_fn) |bind_fn| {
             const bound_src = C.from_bytes(bind_fn(vm_, mod_));
@@ -730,6 +731,32 @@ test "cl_vm_interrupt stops a running os.cmd and its programs." {
         \\use t 'test'
         \\t.eq('ok\n', os.cmd({'echo', 'ok'}).read()!)
     , config, &res));
+}
+
+test "Every body of the standard modules compiles." {
+    // A script checks only the bodies that it reaches (`Chunk.lazy_bodies`). Error recovery checks them all, so
+    // a body that no test reaches still has to compile.
+    if (is_wasm) return;
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    try init_cli(vm, zt.alloc);
+    defer deinit_cli(vm);
+    C.vm_set_error_recovery(vm, true);
+
+    var src: std.ArrayList(u8) = .empty;
+    defer src.deinit(zt.alloc);
+    for (named_std_mods) |mod| {
+        try src.print(zt.alloc, "use {s}\n", .{mod[0]});
+    }
+    try src.appendSlice(zt.alloc, "_ = 1");
+    var res: C.EvalResult = undefined;
+    const code = C.vm_evalx(vm, "./src/test/main.cy", src.items, C.defaultEvalConfig(), &res);
+    if (code != C.Success) {
+        const summary = C.vm_compile_error_summary(vm);
+        defer C.vm_freeb(vm, summary);
+        std.debug.print("{s}\n", .{summary});
+    }
+    try zt.eq(C.Success, code);
 }
 
 test "A file that a panic sweeps is closed." {

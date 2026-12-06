@@ -8409,6 +8409,7 @@ An `extern` global is bound once, to one address. A thread-local C variable such
   * [Checking a script without running it.](#checking-a-script-without-running-it)
   * [Limiting an eval.](#limiting-an-eval)
 * [Module loader.](#module-loader)
+  * [Checking bodies on use.](#checking-bodies-on-use)
   * [Denying raw pointers.](#denying-raw-pointers)
   * [Denying C FFI.](#denying-c-ffi)
   * [Allocation failure.](#allocation-failure)
@@ -8649,6 +8650,9 @@ int main() {
 }
 ```
 The above example loads `my_mod` by setting the appropriate function and global bindings, and returning its source code. Other modules get delegated to the default loader `cl_default_loader` which knows how to load the builtin modules such as `core`.
+
+### Checking bodies on use.
+The standard modules check and generate the body of a function only when the program reaches it: a call, a function value, a trait implementation or a destructor. A script that uses one function of `os` does not pay for the rest of the module, and an error in a body that the program does not reach is not reported. A loader can load its own module the same way with `cl_mod_lazy_bodies(mod)`, which suits a large library that is tested on its own. The script that the host evaluates and the modules without the call are checked whole. Error recovery (`cl_vm_set_error_recovery`) checks every body, so an editor still reports the errors of a module that is loaded this way.
 
 ### Allowing modules.
 A host that runs untrusted scripts decides which modules a script may import with a resolver, not with the loader. The loader is called once per module, when it is first loaded, and gets only the module's name: `core` has already loaded `meta` before the script runs, and a refused `c` would also break `math`, which imports `c` itself. The resolver set with `cl_vm_set_resolver` is called for every `use` and gets the importing module (`curUri`) with the specifier (`uri`), so it can check only the imports of the script and pass the imports of the standard modules on to `cl_default_resolver`:

@@ -828,6 +828,10 @@ pub const Buffer = struct {
     /// (`sema_assign.holdOperand`).
     call_count: u32 = 0,
 
+    /// `Compiler.reached_funcs`, where a function goes when IR first refers to it (`FuncInfo.reached`).
+    reached_funcs: ?*std.ArrayListUnmanaged(*cy.Func) = null,
+    reached_alloc: std.mem.Allocator = undefined,
+
     pub fn init(self: *Buffer, alloc: std.mem.Allocator) void {
         self.* = .{
             .arena = .{ .child_allocator = alloc, .state = .{} },
@@ -837,6 +841,12 @@ pub const Buffer = struct {
             .buf = .empty,
         };
         self.alloc = self.arena.allocator();
+    }
+
+    fn reach(self: *Buffer, func: *cy.Func) !void {
+        if (func.info.reached) return;
+        func.info.reached = true;
+        if (self.reached_funcs) |list| try list.append(self.reached_alloc, func);
     }
 
     pub fn deinit(self: *Buffer, alloc: std.mem.Allocator) void {
@@ -881,6 +891,11 @@ pub const Buffer = struct {
             .call, .call_ptr, .call_union, .call_trait, .gen_next, .fiber_resume => self.call_count +%= 1,
             else => {},
         }
+        // A body that is checked only when it is reached (`Chunk.lazy_bodies`) is reached here.
+        switch (code) {
+            .call, .func_ptr => try self.reach(data.func),
+            else => {},
+        }
         const new = try self.alloc.create(ExprImpl(code));
         new.* = data;
         new.base = .{
@@ -892,6 +907,7 @@ pub const Buffer = struct {
     }
 
     pub fn newStmt(self: *Buffer, comptime code: StmtCode, node: *ast.Node, data: StmtImpl(code)) !*Stmt {
+        if (code == .release) try self.reach(data.deinit_obj);
         const new = try self.alloc.create(StmtImpl(code));
         log.tracev("ir stmt: {} {*}", .{code, new});
         new.* = data;

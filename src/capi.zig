@@ -56,6 +56,7 @@ pub const mod_bind_path = c.cl_mod_bind_path;
 pub const mod_bind_random = c.cl_mod_bind_random;
 pub const mod_bind_retry = c.cl_mod_bind_retry;
 pub const mod_set_fallback_func = c.cl_mod_set_fallback_func;
+pub const mod_lazy_bodies = c.cl_mod_lazy_bodies;
 pub fn mod_add_func(mod: *Sym, name: []const u8, binding: BindFunc) void {
     c.cl_mod_add_func(mod, to_bytes(name), binding);
 }

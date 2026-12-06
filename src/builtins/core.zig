@@ -284,6 +284,7 @@ comptime {
 pub fn markBuiltinModule(mod: *C.Sym) void {
     const sym: *cy.Sym = @ptrCast(@alignCast(mod));
     sym.cast(.chunk).chunk.is_builtin = true;
+    sym.cast(.chunk).chunk.lazy_bodies = true;
 }
 
 pub fn bind(_: *C.VM, mod: *C.Sym) callconv(.c) C.Bytes {

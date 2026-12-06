@@ -53,6 +53,10 @@ pub const Chunk = struct {
     /// Only these declare `@` functions other than the hooks and use the attributes reserved for the compiler.
     is_builtin: bool = false,
 
+    /// The bodies of the functions declared in this source are checked only once the program reaches them
+    /// (`Func.info.reached`, `compiler.semaReachedFuncs`). Set for the standard modules (`cl_mod_lazy_bodies`).
+    lazy_bodies: bool = false,
+
     /// A callee that the compiler put into this chunk's AST (`fiber f()` is a call of `@new_fiber`). It names an
     /// intrinsic that the script could not call itself.
     internal_callee: ?*ast.Node = null,
@@ -447,6 +451,8 @@ pub const Chunk = struct {
         };
         self.encoder.c = c;
         self.ir.init(c.alloc);
+        self.ir.reached_funcs = &c.reached_funcs;
+        self.ir.reached_alloc = c.alloc;
         try self.parser.init(c.alloc);
     }
 

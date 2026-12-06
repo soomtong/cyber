@@ -373,6 +373,11 @@ pub fn inGenericCode(c: *cy.Chunk) bool {
         i -= 1;
         const func = c.semaProcs.items[i].func orelse continue;
         if (func.instance != null) return true;
+        // A body of a builtin module that is checked with the main chunk (`compiler.semaReachedFuncs`).
+        if (func.decl) |decl| {
+            const src = decl.src();
+            if (src < c.compiler.chunks.items.len and c.compiler.chunks.items[src].is_builtin) return true;
+        }
         if (func.parent.getStaticType()) |parent_t| {
             if (parent_t.sym().instance != null) return true;
         }

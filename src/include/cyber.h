@@ -1077,6 +1077,10 @@ void cl_mod_add_global(CLSym* mod, CLBytes name, CLBindGlobal binding);
 void cl_mod_on_destroy(CLSym* mod, CLModuleOnDestroyFn on_destroy);
 void cl_mod_on_load(CLSym* mod, CLModuleOnLoadFn on_load);
 void cl_mod_set_fallback_func(CLSym* mod, CLBindFunc binding);
+// Checks and generates the body of a function of the module only when the program reaches it (a call, a function
+// value, a trait implementation). A large library then costs only what a script uses. An error in a body that the
+// program does not reach is not reported. The standard modules are loaded this way.
+void cl_mod_lazy_bodies(CLSym* mod);
 
 // Each module binding registers the relevant functions and returns the source that should be returned to the module loader.
 // Source returned is static memory. When returning the source to the module loader either `manage_src` should be false or it should be duplicated with `cl_vm_allocb` .

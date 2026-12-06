@@ -238,6 +238,16 @@ pub const Compiler = struct {
     /// from `recheck_next` on.
     recheck_funcs: std.ArrayListUnmanaged(*cy.Func) = .empty,
     recheck_next: u32 = 0,
+    /// The functions that this compile's IR first refers to, in order (`FuncInfo.reached`). `semaReachedFuncs`
+    /// checks the bodies that `Chunk.lazy_bodies` left. A failed compile takes the mark back from those it did
+    /// not check (`unreachFailed`), so that the next compile does not check a body that only the failed source
+    /// reached.
+    reached_funcs: std.ArrayListUnmanaged(*cy.Func) = .empty,
+    reached_next: u32 = 0,
+    /// The bodies declared in earlier chunks that this compile checked with its main chunk (`semaReachedFuncs`),
+    /// template instance methods among them. Their code is lost with a failed compile, so they are made unchecked
+    /// again (`unreachFailed`).
+    late_old_funcs: std.ArrayListUnmanaged(*cy.Func) = .empty,
     carry_syms: std.ArrayListUnmanaged(*cy.Sym) = .empty,
 
     /// The types and templates of earlier evals of the session that this compile declares a method or a member
@@ -354,6 +364,8 @@ pub const Compiler = struct {
     pub fn deinit(self: *Compiler, comptime reset: bool) void {
         // The chunks own what the lists point to.
         if (reset) {
+            self.reached_funcs.clearRetainingCapacity();
+            self.late_old_funcs.clearRetainingCapacity();
             self.carry_funcs.clearRetainingCapacity();
             self.carry_syms.clearRetainingCapacity();
             self.late_parents.clearRetainingCapacity();
@@ -361,6 +373,8 @@ pub const Compiler = struct {
             self.late_refs.clearRetainingCapacity();
             self.late_overloads = false;
         } else {
+            self.reached_funcs.deinit(self.alloc);
+            self.late_old_funcs.deinit(self.alloc);
             self.carry_funcs.deinit(self.alloc);
             self.carry_syms.deinit(self.alloc);
             self.late_parents.deinit(self.alloc);
@@ -576,6 +590,7 @@ pub const Compiler = struct {
             // A callback that could not return its error ended the compile with a bare `CompileError` or null.
             const err = self.host_error orelse err_;
             self.last_compile_failed = true;
+            self.unreachFailed();
             // Before the carry: what it collects is what survives.
             self.dropLateDecls();
             // A refused allocation can surface as any error, including a compile error reported by a comptime
@@ -595,6 +610,8 @@ pub const Compiler = struct {
                 self.carryFailedCompile() catch {
                     self.alloc_failed = true;
                 };
+                // What is carried is checked and generated again by the next compile.
+                for (self.carry_funcs.items) |func| self.forgetCode(func);
             }
             if (dumpCompileErrorStackTrace and !C.silent()) {
                 std.debug.dumpErrorReturnTrace(@errorReturnTrace().?);
@@ -833,6 +850,45 @@ pub const Compiler = struct {
         self.carry_syms.items.len = keep;
     }
 
+    /// A failed compile can have generated a body before it stopped (a later chunk failed to generate). Its code
+    /// went with the failed main chunk, and the next compile generates it again, which expects an empty slot.
+    fn forgetCode(self: *Compiler, func: *cy.Func) void {
+        const entry = self.genSymMap.get(func) orelse return;
+        const id = switch (func.type) {
+            .userFunc => entry.func.id,
+            .extern_ => if (func.data.extern_.has_impl) entry.extern_func.vm_id else return,
+            else => return,
+        };
+        self.vm.funcSyms.items[id] = cy.vm.FuncSymbol.initNull();
+    }
+
+    /// A body that only the failed compile reached is not reached for the next one (`reached_funcs`).
+    /// A body of an earlier chunk that it checked with its main chunk has no code either: it is unchecked again and
+    /// is not carried.
+    fn unreachFailed(self: *Compiler) void {
+        for (self.late_old_funcs.items) |func| {
+            func.info.emitted = false;
+            func.info.bc_inline = 0;
+            func.info.reached = false;
+            self.forgetCode(func);
+        }
+        if (self.late_old_funcs.items.len > 0) {
+            var keep: usize = 0;
+            for (self.carry_funcs.items) |func| {
+                if (std.mem.indexOfScalar(*cy.Func, self.late_old_funcs.items, func) != null) continue;
+                self.carry_funcs.items[keep] = func;
+                keep += 1;
+            }
+            self.carry_funcs.items.len = keep;
+        }
+        self.late_old_funcs.clearRetainingCapacity();
+        for (self.reached_funcs.items) |func| {
+            if (!func.info.emitted) func.info.reached = false;
+        }
+        self.reached_funcs.clearRetainingCapacity();
+        self.reached_next = 0;
+    }
+
     fn compileInner2(self: *Compiler, uri: []const u8, src_opt: ?[]const u8, config: C.CompileConfig) !CompileResult {
         const res = try self.compileInner(uri, src_opt, config);
         // A callback failed without a way to say so and the compile went on. Nothing was run yet.
@@ -848,6 +904,9 @@ pub const Compiler = struct {
         self.failed_decls.clearRetainingCapacity();
         self.recheck_funcs.clearRetainingCapacity();
         self.recheck_next = 0;
+        self.reached_funcs.clearRetainingCapacity();
+        self.reached_next = 0;
+        self.late_old_funcs.clearRetainingCapacity();
         self.pending_buffer_args.clearRetainingCapacity();
         self.pending_slice_args.clearRetainingCapacity();
 
@@ -1035,12 +1094,16 @@ pub const Compiler = struct {
         }
 
         // Pass through type syms.
+        const impl_types_end = self.sema.types.items.len;
         for (self.newTypes()) |type_| {
             try resolveImplFuncs(self, type_);
         }
         for (self.carry_syms.items) |sym| {
             try resolveImplFuncs(self, sym.cast(.type).type);
         }
+
+        // The bodies that the checked ones reached after their chunk's pass (`Chunk.lazy_bodies`).
+        try semaReachedFuncs(self, mainChunk, impl_types_end);
 
         // A global initializer must not reach a global that is not initialized yet (F-88).
         try cy.global_init.check(self);
@@ -1288,6 +1351,10 @@ fn semaChunkFuncs(c: *cy.Chunk) !void {
                 if (func.info.emitted) {
                     continue;
                 }
+                // Checked once the program reaches it (`semaReachedFuncs`).
+                if (!needsBody(self, func)) {
+                    continue;
+                }
                 log.tracev("sema func: {s}", .{func.name()});
                 // A body of a template instance that does not compile is not carried to the next compile.
                 errdefer if (ownerInstance(func) != null) {
@@ -1310,6 +1377,93 @@ fn semaChunkFuncs(c: *cy.Chunk) !void {
             },
             else => {},
         }
+    }
+}
+
+/// Whether the body of `func` is checked now. A function declared in a source with `Chunk.lazy_bodies` waits until
+/// IR refers to it (`FuncInfo.reached`). Its body is then checked by `semaReachedFuncs`. Measured with
+/// `use os` and `print(1)`: 696 bodies were checked and about 120 reached (`docs/decisions/project_startup_compile_cost.md`).
+fn needsBody(self: *Compiler, func: *cy.Func) bool {
+    if (func.info.reached or self.recover) return true;
+    const decl = func.decl orelse return true;
+    const src = decl.src();
+    if (src >= self.chunks.items.len or !self.chunks.items[src].lazy_bodies) return true;
+    // Made for a use: an instance of a function template, or a method of an instance of a type template. A failed
+    // compile carries the instance's bodies, and they are checked or dropped together (`semaCarriedFuncs`).
+    if (ownerInstance(func) != null) return true;
+    // Hooks and intrinsics (`@init`, `@deinit`, `@copy`, `@destruct`) are called by the compiler and the runtime by
+    // the type or the name, not through IR.
+    const name = func.name();
+    if (name.len > 0 and name[0] == '@') return true;
+    return false;
+}
+
+/// Checks the bodies that were reached after the pass over their chunk, and what those reach in turn, until none
+/// is left. A new chunk also gets the template instances that a body checked here expands (`@destruct[T]`, which
+/// the runtime finds by the type). A body declared in a chunk of an earlier compile of the session is checked with
+/// `main` and its code is generated with it (`carry_funcs`), like a body that a failed compile left without code.
+/// `types_start` is the first type whose trait methods are not resolved yet (`resolveImplFuncs`).
+fn semaReachedFuncs(self: *Compiler, main: *cy.Chunk, types_start: usize) !void {
+    var type_idx = types_start;
+    while (true) {
+        var progress = false;
+        for (self.newChunks()) |chunk| {
+            var i: usize = 0;
+            while (i < chunk.funcs.items.len) : (i += 1) {
+                const func = chunk.funcs.items[i];
+                if (func.type != .userFunc or func.info.const_eval_only or func.info.emitted) continue;
+                if (func.info.body_failed or !func.isResolved() or !needsBody(self, func)) continue;
+                try semaLateBody(chunk, func);
+                progress = true;
+            }
+        }
+        while (self.reached_next < self.reached_funcs.items.len) {
+            const func = self.reached_funcs.items[self.reached_next];
+            self.reached_next += 1;
+            if (func.type != .userFunc or func.info.const_eval_only or func.info.emitted) continue;
+            if (func.info.body_failed or !func.isResolved()) continue;
+            // A new chunk's functions are checked above.
+            const decl = func.decl orelse continue;
+            const src = decl.src();
+            if (src >= self.chunk_start) continue;
+            // A chunk that a failed compile loaded and that left the module cache is not reached by what survives.
+            const owner = self.chunks.items[src];
+            if (owner.evicted or !owner.rt_ready) {
+                return self.main_chunk.reportErrorFmt("Internal error: `{}` is reached in a module that is not loaded.", &.{v(func.name())}, null);
+            }
+            try self.late_old_funcs.append(self.alloc, func);
+            try semaLateBody(main, func);
+            try self.carry_funcs.append(self.alloc, func);
+            progress = true;
+        }
+        // A body that failed in an earlier compile and that a body checked here calls (`sema_call.checkCallee`).
+        while (self.recheck_next < self.recheck_funcs.items.len) {
+            const func = self.recheck_funcs.items[self.recheck_next];
+            self.recheck_next += 1;
+            if (func.info.emitted) continue;
+            try semaLateBody(main, func);
+            progress = true;
+        }
+        // The types that the bodies made implement their traits with methods that are reached through vtables.
+        if (type_idx < self.sema.types.items.len) {
+            progress = true;
+            while (type_idx < self.sema.types.items.len) : (type_idx += 1) {
+                try resolveImplFuncs(self, self.sema.types.items[type_idx]);
+            }
+        }
+        if (!progress) break;
+    }
+}
+
+fn semaLateBody(c: *cy.Chunk, func: *cy.Func) !void {
+    // A body of a template instance that does not compile is not carried to the next compile.
+    errdefer if (ownerInstance(func) != null) {
+        func.info.body_failed = true;
+    };
+    if (func.type == .userFunc and func.isMethod()) {
+        try sema_local.semaMethodBody(c, func);
+    } else {
+        try sema_local.semaFuncBody(c, func);
     }
 }
 
@@ -2289,6 +2443,7 @@ pub fn is_std_module_uri(uri: []const u8) bool {
 pub fn default_loader(vm_: ?*C.VM, mod_: ?*C.Sym, spec: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
     const name = C.from_bytes(spec);
     if (mods.get(name)) |entry| {
+        C.mod_lazy_bodies(mod_.?);
         res[0] = .{
             .src = entry.bind(vm_.?, mod_.?),
             .manage_src = false,
@@ -2478,6 +2633,8 @@ fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
                     }, implTraitNode(sym.decl.?, j));
                 }
             }
+            // Called through a vtable, which IR does not name (`Chunk.lazy_bodies`).
+            func.info.reached = true;
             funcs[i] = func;
         }
 

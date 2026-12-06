@@ -966,7 +966,8 @@ pub fn matchFuncSym2(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const 
                 try sema_hint.checkScopeStartCall(c, res.func, node);
             }
             try sema_hint.checkPrintCall(c, func_sym, res.func, node);
-            if (c.compiler.config.deny_spawn and func_sym == c.sema.spawn_sym and !c.is_builtin) {
+            // A body of a builtin module can be checked with the main chunk (`compiler.semaReachedFuncs`).
+            if (c.compiler.config.deny_spawn and func_sym == c.sema.spawn_sym and !c.is_builtin and !sema_expr.isBuiltinModuleNode(c, node)) {
                 return c.reportErrorFmt("`spawn` is not allowed. The host disabled threads for this script (`deny_spawn`). Use `fiber` or a `scope` block for concurrent work.", &.{}, node);
             }
             sema_call.recordCallRef(c, node, res.func);

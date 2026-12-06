@@ -9,7 +9,7 @@
 - 최근 릴리스 0.5.10(2026-12-06, 태그 `c2e4dbd0`, `build-286-c2e4dbd`). 노트 `docs/releases/0.5.10.md`. `unreleased.md`는 머리말만.
 - master는 origin보다 앞서 있다: 0.5.10 뒤 성능 커밋(`98a76dea` 닿을 때만 본문 검사, `ebbcc283` extern 트램펄린 등)과
   `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
-- 마지막 전체 verify는 `2e698da0`(0.5.9). 성능 커밋은 Mac 전체 · Linux docker · Windows 실기기에서 테스트를 돌렸고 verify 16단계는 아직.
+- 마지막 전체 verify는 `fb252be2`(2026-12-07, 16단계 모두 rc=0, 0.5.10 뒤 성능 커밋 · Networking 예제 포함).
 - 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `8302422`(push 안 함). 작업 트리 깨끗.
 
 ## 지금 하던 일: karan Networking 범주
@@ -27,7 +27,7 @@ ip_country) 모두 끝.
   남은 것: `const`에서 `parse_prefix`(cte가 식 안 `?else return` 미지원), `FileInfo`의 `time.Time` mtime, `resolve`가 `[]str`.
 - 예제마다: 오프라인 데모(가짜 서버 `net.listen('127.0.0.1', 0)` + `spawn`), docs.md 절, compileCase, README 줄, unreleased 절,
   Fable 리뷰. 마찰은 언어 · std에서 고친다(`docs/dev-notes.md` "예제 작업 규칙").
-- [ ] verify 16단계(`fb252be2`, scratchpad `wt-verify` worktree에서 도는 중, 로그 `verify.log`). 끝나면 `git worktree remove`
+
 - `net`은 builtin 모듈이 아니라 `@` 내장을 못 부른다
 - 남은 한계(`project_net.md`): `connect`가 숫자 주소에도 `getaddrinfo`, `os.parse_args`가 모르는 옵션을 `rest`에 넣음,
   `f(?T)` · `f(T)` 겹쳐 싣기에 상수는 모호, send 도중 panic 누수, 세 레코드 넘는 상호 재귀 send, Listener RST 경쟁,

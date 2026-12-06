@@ -4,6 +4,13 @@
 끝난 항목 원문). 릴리스별 내용은 `docs/releases/<버전>.md`, 미릴리스 변경은 `docs/releases/unreleased.md`, 결정은
 `docs/decisions/`, 발견 이슈는 `docs/study/10-findings-register.md`(F-272까지).
 
+## 0.5.10 릴리스 (2026-12-06)
+
+- [x] 태그 `0.5.10` → `c2e4dbd0`, `build-286-c2e4dbd`, 에셋 15개, 본문 업로드. 노트 `docs/releases/0.5.10.md`, 과정은
+  `docs/decisions/project_fork_release_ci.md`. `unreleased.md`는 비웠다.
+- [x] cyber.nvim `07cdc30`(문법 동기화 `e6ed7336`, checkhealth 0.5.10), tars-agent `ed12654`(TODO 61행을 0.5.10 릴리스로).
+  둘 다 커밋만 했고 push는 안 했다(tars-agent는 그 전 커밋 하나도 push 전이다).
+
 ## 성능 점검 (2026-12-06)
 
 결정 문서 `docs/decisions/project_startup_compile_cost.md`(측정 방법 · 표 · 남은 후보). 0.4.3 대비 본문 실행은 같고 시작 ·

@@ -384,5 +384,14 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
     먼저 push해 CI를 한 바퀴 돌린 뒤 릴리스 커밋을 만들면 태그를 옮기지 않아도 된다.
   - macOS x64 Debug job이 한 번 42분 넘게 멈췄다(로그는 취소로 남지 않음, 재실행은 6분 35초에 통과). `errno` 버그와 관련이 있는지는
     확인하지 못했다. 다시 나오면 시험 이름을 찾는다.
+- 0.5.10은 2026-12-06에 `c2e4dbd0`로 찍었다(`build-286-c2e4dbd`, 에셋 15개). 0.5.9의 교훈대로 verify 16단계 뒤 master를 먼저
+  push했다. 그 run에서 Windows(gnu · msvc Debug) lib 테스트의 timer 둘이 실패했다: 테스트가 `cl_vm_next_timer`만큼 한 번 자고
+  timer가 왔다고 가정했는데, Windows의 상대 타임아웃 sleep이 VM 시계(QPC)보다 3.5 ms쯤 일찍 깼다. 테스트를 timer가 될 때까지 자는
+  루프로 고치고(`e1b1db74`) 다시 돌린 master run 성공 → 릴리스 커밋 push · 그 run 성공 → annotated 태그 push → 릴리스 run
+  47623569950이 한 번에 성공(arm64 러너 미배정 없음) → `gh release edit 0.5.10 --notes-file --latest` → `install.sh 0.5.10`을 임시
+  경로에 설치해 `Cyber 0.5.10 build-286-c2e4dbd`, `cyber-lsp` `initialize` 응답, 다음 줄 `.name` 체인, fiber 안 `time.sleep`
+  (fiber 5개 100 ms가 300 ms 안), `use os` + `print(1)` 9.4 ms를 확인했다.
+  - 교차 빌드 테스트 바이너리를 Windows 실기기에서 돌렸을 때는 이 timer 실패가 나지 않았다(그 기기의 sleep은 일찍 깨지 않았다).
+    Windows 실기기 시험이 CI 러너를 대신하지 못한다.
 - Windows의 rename `AccessDenied`는 처음 본 것이다(0.5.6까지 같은 `build.zig`로 통과). 다시 나오면 재시도로 넘기고, 잦아지면 원인을
   본다.

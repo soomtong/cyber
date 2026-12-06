@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.10-dev 289-07ed79d</div>
+    <div class="sub-title">v0.5.10-dev 290-1033247</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1383,32 +1383,31 @@ print(Words)        --> error: Undeclared variable `Words`.
 <h2 id="reserved-identifiers">Reserved identifiers. <a href="#reserved-identifiers">#</a></h2>
 <a href="#syntax">^topic</a>
 <h3 id="keywords">Keywords. <a href="#keywords">#</a></h3>
-<p>There are <code>25</code> general keywords. This list categorizes them:</p>
+<p>There are <code>35</code> keywords. They are reserved, so none of them can be the name of a variable, a function or a type. This list categorizes them:</p>
 <ul>
-<li><a href="#control-flow" title="">Control flow</a>: <a href="#if-statement" title=""><code>if</code></a> <a href="#if-statement" title=""><code>else</code></a> <a href="#switch-matching" title=""><code>switch</code></a> <a href="#switch-matching" title=""><code>case</code></a> <a href="#conditional-while" title=""><code>while</code></a> <a href="#for-range" title=""><code>for</code></a> <a href="#break-statement" title=""><code>break</code></a> <a href="#continue-statement" title=""><code>continue</code></a> <code>pass</code> <a href="#or-expression" title=""><code>or</code></a> <a href="#and-expression" title=""><code>and</code></a></li>
-<li><a href="#operators" title="">Operators</a>: <code>not</code></li>
-<li><a href="#variables" title="">Variables</a>: <a href="#local-variables" title=""><code>var</code></a> <a href="#global-variables" title=""><code>global</code></a></li>
+<li><a href="#control-flow" title="">Control flow</a>: <a href="#if-statement" title=""><code>if</code></a> <a href="#if-statement" title=""><code>else</code></a> <a href="#switch-matching" title=""><code>switch</code></a> <a href="#switch-matching" title=""><code>case</code></a> <a href="#conditional-while" title=""><code>while</code></a> <a href="#for-range" title=""><code>for</code></a> <a href="#break-statement" title=""><code>break</code></a> <a href="#continue-statement" title=""><code>continue</code></a> <code>pass</code> <a href="#or-expression" title=""><code>or</code></a> <a href="#and-expression" title=""><code>and</code></a> <a href="#begin-block" title=""><code>begin</code></a></li>
+<li><a href="#operators" title="">Operators</a>: <code>not</code> <a href="#type-casts" title=""><code>as</code></a></li>
+<li><a href="#variables" title="">Variables</a>: <a href="#local-variables" title=""><code>var</code></a> <a href="#global-variables" title=""><code>global</code></a> <a href="#constants" title=""><code>const</code></a></li>
 <li><a href="#functions" title="">Functions</a>: <code>fn</code> <code>return</code></li>
-<li><a href="#value-ownership" title="">Ownership</a>: <a href="#moving" title=""><code>move</code></a></li>
-<li><a href="#concurrency" title="">Concurrency</a>: <a href="#generators" title=""><code>yield</code></a> <a href="#fibers" title=""><code>fiber</code></a> <a href="#suspend-and-resume" title=""><code>suspend</code></a>. <code>generator</code> is a modifier in front of <code>fn</code> and is not reserved. <a href="#scope-block" title=""><code>scope</code></a> starts a block of fibers (<code>scope |s|:</code>) and is a lifetime modifier in a type.</li>
-<li><a href="#custom-types" title="">Types</a>: <code>type</code> <code>with</code></li>
+<li><a href="#value-ownership" title="">Ownership</a>: <a href="#moving" title=""><code>move</code></a> <a href="#scope-parameter" title=""><code>scope</code></a> <a href="#sink-parameter" title=""><code>sink</code></a></li>
+<li><a href="#concurrency" title="">Concurrency</a>: <a href="#generators" title=""><code>yield</code></a> <a href="#fibers" title=""><code>fiber</code></a> <a href="#suspend-and-resume" title=""><code>suspend</code></a> <a href="#spawn-threads" title=""><code>spawn</code></a>. <code>generator</code> is a modifier in front of <code>fn</code> and is not reserved. <a href="#scope-block" title=""><code>scope</code></a> also starts a block of fibers (<code>scope |s|:</code>).</li>
+<li><a href="#custom-types" title="">Types</a>: <code>type</code> <code>with</code> <a href="#enums" title=""><code>enum</code></a> <a href="#traits" title=""><code>trait</code></a> <a href="#c-structs" title=""><code>cstruct</code></a> <a href="#c-unions" title=""><code>cunion</code></a> <a href="#fnsym-type" title=""><code>fnsym</code></a></li>
 <li><a href="#error-handling" title="">Error handling</a>: <a href="#unwrap-block" title=""><code>try</code></a></li>
 <li><a href="#modules" title="">Modules</a>: <code>use</code></li>
 </ul>
 <a href="#syntax">^topic</a>
 <h3 id="contextual-keywords">Contextual keywords. <a href="#contextual-keywords">#</a></h3>
-<p>These keywords only have meaning in a certain context.</p>
+<p>These keywords only have meaning in a certain context. Outside it they can be names.</p>
 <ul>
 <li><a href="#methods" title="">Methods</a>: <code>self</code> <code>Self</code></li>
-<li><a href="#custom-types" title="">Types</a>: <a href="#structs" title=""><code>struct</code></a> <a href="#c-structs" title=""><code>cstruct</code></a> <a href="#enums" title=""><code>enum</code></a> <a href="#c-unions" title=""><code>cunion</code></a> <a href="#traits" title=""><code>trait</code></a></li>
-<li><a href="#value-ownership" title="">Ownership</a>: <a href="#scope-parameter" title=""><code>scope</code></a> <a href="#sink-parameter" title=""><code>sink</code></a></li>
+<li><a href="#custom-types" title="">Types</a>: <a href="#structs" title=""><code>struct</code></a></li>
 <li><a href="#functions" title="">Functions</a>: <code>void</code></li>
 </ul>
 <a href="#syntax">^topic</a>
 <h3 id="literals">Literals. <a href="#literals">#</a></h3>
 <ul>
 <li><a href="#booleans" title="">Boolean literal</a>: <code>true</code> <code>false</code></li>
-<li><a href="#error-literal" title="">Error literal</a>: <code>error</code></li>
+<li><a href="#error-literal" title="">Error literal</a>: <code>error</code> (not reserved: it can be a name)</li>
 <li>None: <code>none</code></li>
 <li>Undefined: <code>undef</code></li>
 </ul>
@@ -2166,7 +2165,7 @@ v := opt.?
 
 opt = none
 
--- panic: Option is empty.
+-- panic: Expected active choice tag `1`, found `0`.
 v = opt.?
 </code></pre>
 <a href="#basic-types">^topic</a>
@@ -5273,7 +5272,10 @@ an exclusive one: 'Cannot borrow <code>h.xs</code> exclusively while a call or a
 <li>A call's record ends when the call returns, so <code>g.xs = plus(&g.xs)</code> works. A <code>return</code>, a <code>break</code> or an error ends it too.</li>
 <li>Code that goes through locals only is not checked. A builtin method that runs no code of the program (<code>h.xs.len()</code>) is
 not recorded.</li>
-<li>A borrow kept in a local (<code>r := &h.xs</code>) is recorded for its statement only. A call that returns a borrow
+<li>A borrow kept in a local (<code>r := &h.xs</code>, <code>r := &h.xs[0]</code>) is recorded for its statement only. After that statement nothing
+checks it: with <code>h2 := h</code>, <code>h2.xs = {'zz'}</code> frees what <code>r</code> points to, and reading <code>r</code> then reads freed memory. That can
+print a wrong value or abort the process. Do not keep such a borrow in a local across a change through another name.
+A call that returns a borrow
 (a <code>scope</code> function) keeps its record until the statement ends, so <code>if first(&g.xs).* == 1: g.xs = {}</code> panics: read
 the value into a local first (<code>v := first(&g.xs).*</code>).</li>
 </ul>
@@ -6405,7 +6407,7 @@ const fib30 = fib(30)
 <pre><code class="language-cy">-- Assign pre-computed value to a local.
 res := #{fib(30)}
 </code></pre>
-<p>Inside a compile-time body, locals (<code>t := 0</code>), compound assignment (<code>t += 1</code>), <code>for</code> ranges, <code>if</code>, <code>switch</code> and fixed-size vectors (<code>v := [3]int(0)</code>, <code>v[i]</code>, <code>v[i] += 1</code>) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: an integer wraps at its width, <code>/</code> truncates, <code>>></code> is a logical shift, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: <code>const r = k * 2.5</code>, <code>const r = 2.5 * k</code> and <code>const t = k == 7.0</code> work for an integer constant <code>k</code>. Integer <code>/</code> or <code>%</code> by zero is a compile error instead of the runtime panic. Operations the evaluator does not support yet are reported as <code>Unsupported inline eval</code>.</p>
+<p>Inside a compile-time body, locals (<code>t := 0</code>), compound assignment (<code>t += 1</code>), <code>for</code> ranges, <code>if</code>, <code>switch</code> and fixed-size vectors (<code>v := [3]int(0)</code>, <code>v[i]</code>, <code>v[i] += 1</code>) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (<code>byte</code>, <code>r16</code>, ...) wraps at its width, <code>/</code> truncates, <code>>></code> is a logical shift, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: <code>const r = k * 2.5</code>, <code>const r = 2.5 * k</code> and <code>const t = k == 7.0</code> work for an integer constant <code>k</code>. Integer <code>/</code> or <code>%</code> by zero is a compile error instead of the runtime panic. Operations the evaluator does not support yet are reported as <code>Unsupported inline eval</code>.</p>
 <a href="#metaprogramming">^topic</a>
 <h3 id="inline-type-creation">Inline type creation. <a href="#inline-type-creation">#</a></h3>
 <p>Types can be created from inline evaluation. Currently, only structs can be created with <code>meta.new_struct</code>:</p>
@@ -6585,14 +6587,14 @@ print(rt_type.name())
 <p>The <code>#[bind]</code> annotation creates a compiler hook for a type or function declaration.
 <a href="#libcyber" title=""><code>libcyber</code></a> allows an embedder to register these hooks.
 Many of the builtins in Cyber core and std modules are implemented using these bind hooks.</p>
-<p>A bound function can return a closed <a href="#error-set-type" title="">error set</a> (<code>#[bind] fn get() -> Error!int</code>, or a value <code>-> Error</code>). A direct call checks the name that the host gives: a name outside the set panics at the call with 'Native function <code>mod.get</code> returned <code>error.Foo</code>, which is not in <code>mod.Error</code>.' A call through a function value or a trait is not checked, so the host must give only names of the set.</p>
+<p>A bound function can return a closed <a href="#error-set-type" title="">error set</a> (<code>#[bind] fn get() -> Error!int</code>, or a value <code>-> Error</code>). A direct call checks the name that the host gives: a name outside the set panics at the call with 'Native function <code>mod.get</code> returned <code>error.Foo</code>, which is not in <code>mod.Error</code>.' A call through a function value or a trait is not checked, so the host must give only names of the set. A name outside the set then flows on as a value of the set: a <code>switch</code> without <code>else</code> over it has no case to take, and the process aborts.</p>
 <a href="#metaprogramming">^topic</a>
 <h2 id="templates">Templates. <a href="#templates">#</a></h2>
 <p>Templates generate varying types and functions with template parameters.
 See <a href="#type-templates" title="">Custom types / Type templates</a> and <a href="#function-templates" title="">Functions / Function templates</a>.</p>
 <a href="#metaprogramming">^topic</a>
 <h2 id="generic-types">Generic types. <a href="#generic-types">#</a></h2>
-<p>Generic types are type constraints for parametric polymorphism. They aren't concrete types themselves but rather a placeholder that constrains an input type. They are used in template parameters and generic function parameters.</p>
+<p>Generic types are type constraints for parametric polymorphism. They aren't concrete types themselves but rather a placeholder that constrains an input type. They constrain template parameters (<code>[T Any]</code>, <code>[T Shape]</code>), and a trait can also be the type of a function parameter.</p>
 <p>The <code>Any</code> type is a generic type that has no constraints, allowing any <code>type</code>:</p>
 <pre><code class="language-cy">type MyContainer[T Any]:
     inner T
@@ -6604,7 +6606,8 @@ See <a href="#type-templates" title="">Custom types / Type templates</a> and <a 
 fn less(a Shape, b Shape):
     return a.area() < b.area()
 </code></pre>
-<p>When a function parameter contains a generic type, the function becomes generic. The function is then specialized by the call site arguments.</p>
+<p>When a function parameter contains a trait type, the function becomes generic. The function is then specialized by the call site arguments.</p>
+<p><code>Any</code> can not be the type of a function parameter: <code>fn show(x Any)</code> called with <code>show(1)</code> is the compile error 'Expected type <code>Any</code>. Found <code>int</code>.' Use an inferred parameter instead, <code>fn show(x %T)</code>, see <a href="#function-templates" title="">Function templates</a>.</p>
 <p>A type template is not a generic type: <code>fn size(c MyContainer)</code> is a compile error. Use an inferred parameter instead, which also works when the template is composed (<code>?MyContainer[%T]</code>):</p>
 <pre><code class="language-cy">fn size(c MyContainer[%T]) -> int:
     return type.size(type.of(c))
@@ -8015,9 +8018,9 @@ Static linking is not available: the bytecode VM is the only backend.</p>
 </ol>
 <a href="#ffi">^topic</a>
 <h3 id="runtime-binding">Runtime binding. <a href="#runtime-binding">#</a></h3>
-<p>Cyber uses <code>libtcc</code> to JIT compile the bindings from <code>extern</code> declarations.
-An example can be found in <a href="https://github.com/fubark/cyber/blob/master/examples/ffi.cy" title="">ffi.cy</a>.</p>
-<p><code>#extern</code> bindings are resolved from a dynamic library upon program startup.</p>
+<p>An example can be found in <a href="https://github.com/fubark/cyber/blob/master/examples/ffi.cy" title="">ffi.cy</a>.</p>
+<p><code>#extern</code> bindings are resolved from a dynamic library upon program startup. A function whose parameters are integers, <code>bool</code>, pointers or <code>float</code> (at most 6, or at most 3 when one is a <code>float</code>) and that returns one of them or nothing is called through glue that is built into Cyber. Any other signature (a struct by value, <code>f32</code>, a variadic function, a function with a body that C calls) is compiled at startup with <code>libtcc</code>.</p>
+<p>The extern functions of the standard modules (<code>os</code>, <code>math</code>, ...) are bound when the program first calls them, so a program does not pay for the ones it never calls. The extern functions of a script are all bound at startup, and a symbol that the library does not have fails the program before it runs.</p>
 <p><code>c.bind_lib</code> tells the compiler where to look for the dynamic library. The extern declarations in the same module are then resolved at runtime:</p>
 <pre><code class="language-cy">#c.bind_lib('./mylib.dylib')
 </code></pre>
@@ -8311,10 +8314,10 @@ int main() {
     return cl_default_resolver(vm, params, res_uri_len);
 }
 </code></pre>
-<p>Before returning false, the resolver can give its own message with <code>clReportApiError</code>. The compiler's own lookups of the builtin modules it needs (<code>c</code> for a module with <code>#[extern]</code> functions such as <code>math</code>, <code>meta</code>) do not call the resolver, so it sees only the <code>use</code> declarations of the sources. Modules to keep from an untrusted script include <code>c</code> (raw memory and foreign calls), <code>os</code> (files and processes, when the host's loader provides it), <code>cy</code> (<code>cy.eval</code>, <code>cy.VM()</code> and <code>cy.repl</code> run code in a new VM that has none of the host's settings) and <code>meta</code> (<code>meta.load</code> reads a file at compile time).</p>
+<p>The script's implicit import of <code>core</code> also reaches the resolver, with <code>curUri</code> <code>main</code> and <code>uri</code> <code>core</code>: an allow list must contain <code>core</code>, or every eval fails. Before returning false, the resolver can give its own message with <code>clReportApiError</code>. The compiler's own lookups of the builtin modules it needs (<code>c</code> for a module with <code>#[extern]</code> functions such as <code>math</code>, <code>meta</code>) do not call the resolver, so it sees only the <code>use</code> declarations of the sources. Modules to keep from an untrusted script include <code>c</code> (raw memory and foreign calls), <code>os</code> (files and processes, when the host's loader provides it), <code>cy</code> (<code>cy.eval</code>, <code>cy.VM()</code> and <code>cy.repl</code> run code in a new VM that has none of the host's settings) and <code>meta</code> (<code>meta.load</code> reads a file at compile time).</p>
 <a href="#libcyber">^topic</a>
 <h3 id="denying-raw-pointers">Denying raw pointers. <a href="#denying-raw-pointers">#</a></h3>
-<p>A host that runs untrusted scripts can set <code>deny_raw_ptrs</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. Every chunk that is not a standard module (<code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>, <code>time</code>, <code>json</code>, <code>peg</code>, <code>regex</code>, <code>toon</code>, <code>path</code>, <code>random</code>) then gets a compile error for any expression of a raw pointer type: <code>Ptr[T]</code>, <code>PtrSpan[T]</code> or an option of them. That covers <code>as[Ptr[int]] 8</code>, <code>Ptr[int](8)</code>, <code>as[Ptr[int]] &x</code>, <code>alloc(int)</code> and <code>PtrSpan[int]{length=4}</code>, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.</p>
+<p>A host that runs untrusted scripts can set <code>deny_raw_ptrs</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. Every chunk that is not a standard module (<code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>, <code>time</code>, <code>json</code>, <code>peg</code>, <code>regex</code>, <code>toon</code>, <code>path</code>, <code>random</code>, <code>retry</code>) then gets a compile error for any expression of a raw pointer type: <code>Ptr[T]</code>, <code>PtrSpan[T]</code> or an option of them. That covers <code>as[Ptr[int]] 8</code>, <code>Ptr[int](8)</code>, <code>as[Ptr[int]] &x</code>, <code>alloc(int)</code> and <code>PtrSpan[int]{length=4}</code>, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.</p>
 <pre><code class="language-c">CLEvalConfig cfg = clDefaultEvalConfig();
 cfg.deny_raw_ptrs = true;
 cl_vm_evalx(vm, CL_BYTES("turn"), src, cfg, &res);

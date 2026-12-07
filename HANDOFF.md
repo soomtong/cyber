@@ -9,9 +9,9 @@
 - 최근 릴리스 0.5.10(2026-12-06, 태그 `c2e4dbd0`, `build-286-c2e4dbd`). 노트 `docs/releases/0.5.10.md`. `unreleased.md`는 머리말만.
 - master는 origin보다 앞서 있다: 0.5.10 뒤 성능 커밋(`98a76dea` 닿을 때만 본문 검사, `ebbcc283` extern 트램펄린 등)과
   `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
-- 마지막 전체 verify는 `fb252be2`(2026-12-07, 16단계 모두 rc=0, 0.5.10 뒤 성능 커밋 · Networking 예제 포함).
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
-  `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음). 그 뒤 verify는 아직 돌리지 않았다(`task test` · `test:lib`만 통과).
+  `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
+  깨졌었다). 마지막 전체 verify는 `d96745d6`(16단계 모두 rc=0).
 - 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `acd135e`(push 안 함). 작업 트리 깨끗.
 
 ## 방금 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위

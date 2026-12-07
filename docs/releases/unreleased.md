@@ -322,3 +322,14 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 - `Scope.timeout(20)`처럼 `Duration`이 아닌 값을 주면 오류가 부르는 줄을 가리킨다: 'Expected argument `Duration`, found
   `int`, when calling `fn timeout(&&Scope, Duration) -> void`.'(전에는 core 안을 가리키는 'Expected a `time.Duration`, found
   `int`.').
+
+## fiber 안의 소켓은 fiber만 기다린다
+
+- fiber 안에서 `net`의 `accept` · `read` · `write` · `connect` · `recv_from` · `send_to`를 부르면 그 fiber만 멈추고 같은
+  스레드의 다른 fiber가 돈다. 전에는 스레드 전체가 멈춰, 같은 스레드의 클라이언트 fiber를 기다리는 서버 fiber는 영영
+  돌아오지 않았다. 스레드는 fiber들의 소켓을 `poll`로 함께 기다린다(docs.md "Sockets in a fiber").
+- `set_timeout`의 시간 제한, scope의 취소 · 시한이 소켓을 기다리는 fiber에도 걸린다. 다른 fiber가 소켓을 닫으면 기다리던
+  호출이 오류로 돌아온다.
+- C API: `cl_vm_wait(vm, ns)`. 스스로 완료할 future가 없는 호스트가 `CL_AWAIT` 뒤 자는 대신 부르면 소켓이 준비되거나
+  spawn이 끝날 때 바로 돌아온다. 소켓을 기다리는 fiber가 있으면 `cl_vm_next_timer`는 100 ms 이하다.
+- Windows의 정적 `libcyber`가 `ws2_32`를 링크한다(`WSAPoll`).

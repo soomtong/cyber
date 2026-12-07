@@ -5740,7 +5740,7 @@ work := spawn fib(30)
 -- `work` is a `Future[int]`. The main block continues while `fib` runs.
 print(work.await())    --> 832040
 ```
-There is no asynchronous I/O module yet: the functions of `os` and `io` block the thread that calls them.
+There is no asynchronous I/O module and no `async` function: a function that waits, such as `conn.read` or `http.get`, is called the same way everywhere, and the caller chooses the concurrency with `spawn`, a [fiber](#fibers) or a future. In a fiber the sockets of `net` wait without the thread (see [sockets in a fiber](#sockets-in-a-fiber)).
 
 Futures can be created with a completed value:
 ```cy
@@ -5981,6 +5981,30 @@ scope |s|:
 -- The block took about 30 ms. The log is 10, 20, 30.
 ```
 `time.after(d)` returns a `Future[void]` that the thread completes after `d`: `time.sleep` in a fiber is `time.after(d).await()`. A timer future works where any future does: `Future.wait_any` of timers returns the first that is due, and in the root context its `await` sleeps until then. A timer that is dropped before it is due is forgotten. When every fiber of the thread waits for a timer, the wait sleeps until the next one instead of asking the host (see [suspending an eval](#suspending-an-eval) for a wait on both). In a spawned thread the wait sleeps until the next timer also when some fibers wait for other futures: a fiber that wakes can complete them. A loop that resumes fibers itself sees the timers at `resume` and `waiting`.
+
+### Sockets in a fiber.
+A fiber that waits on a socket of `net` (`accept`, `read`, `write`, `recv_from`, `connect`) suspends only itself, as `time.sleep` does. The thread polls the sockets of its fibers and resumes those whose socket is ready, so one thread serves many connections:
+```cy
+use net
+
+-- Echoes what a client sends until it closes, then takes the next client.
+fn worker(l &net.Listener) -> !void:
+    buf := [512]byte(0)
+    while:
+        conn := l.accept()!
+        while:
+            n := conn.read(buf[..])!
+            if n == 0:
+                break
+            conn.write(buf[0..n])!
+
+-- `fibers` clients at a time, on one thread.
+fn serve(l &net.Listener, fibers int) -> !void:
+    scope |s|:
+        for 0..fibers |i|:
+            s.start(worker, {l})
+```
+The time limit of `set_timeout` works in a fiber too, and a fiber that is [cancelled](#cancellation) while it waits ends there. A socket that another fiber closes ends the wait with an error. A fiber that computes without waiting does not keep the others from their sockets: the thread looks at them at least every millisecond while it has fibers to run.
 
 ### Waiting for fibers.
 A loop that resumes fibers calls `Fiber.wait_ready()` when every fiber waits. It blocks the root context until a future that a suspended fiber awaits is done and returns `true`. It returns `false` at once when no fiber awaits a future:
@@ -9287,7 +9311,7 @@ fn write(path str, text str) -> !void:
 * While an eval is suspended, `cl_vm_eval*`, `cl_vm_validate` and `cl_vm_compile*` return `CL_ERROR_SUSPENDED`. `cl_vm_reset` and `cl_vm_deinit` abandon the suspended eval first.
 * `cl_vm_abandon` drops the suspended eval with the outcome of an interrupt: the main locals are gone, the declarations stay. The panic summary names the abandoned `await`.
 * A script can start several requests before it waits. `cl_vm_pending_futures` returns the futures the suspended eval waits for: one for `await`, the whole list for `Future.wait_any`. The host completes any of them, in any order and more than one if it likes, before the resume.
-* Timers (`time.after`, `time.sleep` in a fiber, a [scope deadline](#scope-deadlines)) are completed by the VM, and they are not among the pending futures. An eval whose fibers wait only for timers sleeps in the VM instead of returning `CL_AWAIT`. When it waits for the host's futures and for timers, `cl_vm_next_timer` returns the nanoseconds until the next timer that can wake it, and the host resumes the eval by then at the latest, also when it completed none of its futures: `CL_AWAIT` again means it still waits. The host reads `cl_vm_next_timer` again after each resume, in a loop: a sleep of the host can end a few ms before the VM's clock reaches the timer (on Windows), and then the timer is not due yet. It returns -1 when no timer can: then a pending future with the tag 0 (one of the script) is never completed, and the host abandons the eval.
+* Timers (`time.after`, `time.sleep` in a fiber, a [scope deadline](#scope-deadlines)) are completed by the VM, and they are not among the pending futures. An eval whose fibers wait only for timers sleeps in the VM instead of returning `CL_AWAIT`. When it waits for the host's futures and for timers, `cl_vm_next_timer` returns the nanoseconds until the next timer that can wake it, and the host resumes the eval by then at the latest, also when it completed none of its futures: `CL_AWAIT` again means it still waits. The host reads `cl_vm_next_timer` again after each resume, in a loop: a sleep of the host can end a few ms before the VM's clock reaches the timer (on Windows), and then the timer is not due yet. It returns -1 when no timer can: then a pending future with the tag 0 (one of the script) is never completed, and the host abandons the eval. While fibers wait for sockets (`net` in a fiber) it is at most 100 ms. A host that has nothing of its own to wait for calls `cl_vm_wait(vm, ns)` instead of sleeping: it returns as soon as a socket is ready or a spawned thread is done, and the host resumes the eval then.
 * The tag given to `cl_future_new` is the host's number for the request, read back with `cl_future_tag`. Futures that the host did not create have the tag 0. Find the request of a pending future by its tag and not by its pointer: a future that the script never awaits, or that is still pending when the eval ends, is freed like any other object, and its address can be given to the next future.
 * The host does not have to keep future pointers. A host that completes a future the eval is not waiting for at that moment keeps its pointer and retains it with `cl_thread_retain`. It releases it after it completed the future or when the eval ends with `CL_SUCCESS`. After a panic, an interrupt or `cl_vm_abandon` the heap of the eval is already freed with the futures in it: the host forgets its pointers without releasing them.
 * All of these functions are called from the thread that runs the evals of the VM. A future is not completed from another thread.

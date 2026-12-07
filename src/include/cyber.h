@@ -557,6 +557,13 @@ size_t cl_vm_pending_futures(CLVM* vm, CLFuture** out, size_t cap);
 // that returned `CL_AWAIT`.
 int64_t cl_vm_next_timer(CLVM* vm);
 
+// Waits up to `ns` nanoseconds for what the VM completes itself while the eval is suspended: the sockets that its
+// fibers wait for (`net` in a fiber) and the spawned threads that they await. A host that has nothing of its own
+// to wait for calls it instead of sleeping until `cl_vm_next_timer`, then resumes the eval; returns at once when
+// such a future is completed. Without sockets it sleeps `ns`. A host with its own event loop resumes the eval by
+// `cl_vm_next_timer`, which is at most 100 ms while fibers wait for sockets.
+void cl_vm_wait(CLVM* vm, int64_t ns);
+
 // Continues the suspended eval. The result code and `res` follow the rules of `cl_vm_evalx`, including another
 // `CL_AWAIT`, which is also the result when the pending future was not completed.
 // An interrupt request that arrived while the eval was suspended is cleared, as at the start of an eval: only a

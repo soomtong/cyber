@@ -470,6 +470,14 @@ pub const Thread = struct {
     /// The live timers: the id of the entry in `timers` of each future and scope queue.
     timer_ids: std.AutoHashMapUnmanaged(*anyopaque, u64) = .empty,
     next_timer_id: u64 = 1,
+    /// The sockets that fibers wait for, by the future that is completed when one is ready (`fiber_wait.pollFds`).
+    fd_waits: std.AutoArrayHashMapUnmanaged(*cy.heap.FutureValue, cy.fiber_wait.FdWait) = .empty,
+    /// The `pollfd` list of the last poll, kept for the next.
+    fd_scratch: std.ArrayList(cy.fiber_wait.PollFd) = .empty,
+    /// The monotonic time of the last poll of `fd_waits`.
+    fd_poll_at: i64 = 0,
+    /// The pipe that ends a poll of `fd_waits` when a spawned thread makes progress (`fiber_wait.wakePipe`), POSIX.
+    wake_pipe: [2]i32 = .{ -1, -1 },
     /// The futures that a wait of a spawned thread collects from its fibers (`core.awaitBuf`).
     await_scratch: std.ArrayListUnmanaged(*cy.heap.FutureValue) = .empty,
     /// The state of the thread's generator for the functions of the `random` module, seeded on first use

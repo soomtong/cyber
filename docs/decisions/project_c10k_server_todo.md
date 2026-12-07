@@ -19,6 +19,9 @@
 2. 규칙 4: fiber 안의 막히는 호출(DNS, 파일, `os.cmd`)을 워커 풀로. (진행 중)
 3. 시험: TCP 에코 서버를 fiber로(`scope` + 연결마다 `s.start`), 동시 연결 1만 개. 메모리(연결당 바이트)와 지연을 잰다.
    poller가 fd 1만 개에서 버티는지(macOS `ulimit -n`, kqueue · epoll이면 문제없고 `poll` 배열이면 O(n)).
+   2026-12-08 규칙 3은 대기마다 `poll` 배열을 새로 만든다(O(n)). 한 스레드 fiber 에코 100개는 170 ms.
+   `listen` backlog가 128이라 한꺼번에 129번째부터 macOS가 연결을 끊는다(`ConnectionReset`). Go는 `somaxconn`을 읽는다.
+   서버라면 backlog를 키우고 accept를 따로 도는 fiber로 둔다.
 4. HTTP 서버 모듈: Go `net/http`, Rust `hyper` · `axum`, Python `http.server` · `aiohttp`, Zig `std.http.Server`, Nim
    `asynchttpserver`를 비교한 결정 문서를 먼저 쓴다. 요청 줄 · 헤더 · 본문(`Content-Length`, chunked), keep-alive, 응답
    쓰기, 크기 한도, 느린 클라이언트 시간 제한.
@@ -27,6 +30,11 @@
 6. 예제 `examples/http_server.cy`와 부하 측정(`wrk` 또는 `oha`, 동시 1만), Node와 같은 기계에서 비교.
 
 ## 정할 것
+
+- 연결마다 fiber 하나: `scope` 블록의 fiber는 본문이 끝난 뒤 돌고, 도는 scope를 fiber에 `&&s`로 넘기면 빌림 오류다
+  ('Expected exclusive access. There is another active borrow to `s`.'). 지금 되는 꼴은 같은 listener에서 `accept`하는
+  fiber N개(동시 N 연결)다(docs.md "Sockets in a fiber"). 도는 scope에 fiber를 더하는 길(`Scope`의 핸들, nursery를
+  fiber에 넘기는 Trio 꼴)을 서버 API와 함께 정한다.
 
 - 서버 API의 모양: 핸들러 함수(`fn(req) -> Response`) 하나인지, 라우터를 둘지.
 - 한 스레드 루프인지, 처음부터 스레드마다 루프인지.

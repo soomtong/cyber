@@ -88,6 +88,7 @@ pub const Pool = struct {
         if (comptime builtin.single_threaded) return;
         _ = progress.fetchAdd(1, .release);
         stdx.io().futexWake(u32, &progress.raw, std.math.maxInt(u32));
+        cy.fiber_wait.wakePollers();
     }
 
     /// `notifyProgress` for a signal handler (`cl_vm_interrupt`). It does not build the process `Io`: before it

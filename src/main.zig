@@ -318,7 +318,8 @@ fn resumeAtTimers(vm: *c.VM, first: c.ResultCode, eval_res: *c.EvalResult) c.Res
     while (res == c.Await) {
         const ns = c.vm_next_timer(vm);
         if (ns < 0) break;
-        if (ns > 0) std.Io.sleep(stdx.io(), .fromNanoseconds(ns), .awake) catch {};
+        // Fibers that wait for sockets go on when one is ready, before the time.
+        if (ns > 0) c.vm_wait(vm, ns);
         res = c.vm_resume(vm, eval_res);
     }
     return res;

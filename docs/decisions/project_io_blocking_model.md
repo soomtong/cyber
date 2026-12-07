@@ -48,7 +48,7 @@
 | --- | --- | --- | --- |
 | 메인 스레드 | 스레드가 잔다 | 스레드가 잔다(100 ms씩) | 스레드가 잔다 |
 | spawn 스레드 | 스레드가 잔다 | 스레드가 잔다(100 ms씩) | 스레드가 잔다 |
-| fiber | fiber만 | 지금은 스레드 전체(규칙 3 할 일) | 지금은 스레드 전체(규칙 4 할 일) |
+| fiber | fiber만 | fiber만(규칙 3) | 지금은 스레드 전체(규칙 4 할 일) |
 
 fiber 안의 `net`이 스레드를 막는 것이 남은 구멍이다. 같은 코드를 fiber로 옮겨도 틀리지는 않고 느릴 뿐이다(함수 색이 없어
 고칠 때 부르는 쪽이 바뀌지 않는다).
@@ -69,8 +69,33 @@ fiber 안의 `net`이 스레드를 막는 것이 남은 구멍이다. 같은 코
 
 - 2026-12-08 `os.Cmd.timeout_ms(ms)` → `timeout(d Duration)`(규칙 5, 사용자 승인).
 
+## 규칙 3 구현 (2026-12-08)
+
+- `net.cy`의 `wait_until` · `win_wait_until`이 fiber 안이면 `time._await_socket(fd, events, end)`로 간다. 이것은
+  `Future(void)`를 core `@fd_wait`로 스레드의 `fd_waits`(future → fd, events)에 걸고 `await`한다(시간 제한은
+  `await_timeout`). `net`은 builtin 모듈이 아니라 `@` 함수를 못 불러 `time`(builtin, `net`이 이미 싣는다)에 `_` 이름으로 뒀다.
+- `fiber_wait.zig`:
+  - 소켓 future는 타이머처럼 스레드가 스스로 완료한다(`isTimer`가 둘 다 센다). 호스트에 넘기지 않는다.
+  - 다음 깨움은 소켓이 있으면 100 ms 안이다.
+  - 자는 자리(`waitTimer`, 새 `waitProgress`)가 futex 대신 `poll`(Windows `WSAPoll`)을 한다.
+  - 돌 fiber가 있는 스레드는 `fireTimers`에서 1 ms마다 `poll(0)`으로 본다(바쁜 fiber가 소켓 fiber를 굶기지 않게).
+  - spawn이 끝나면 `poll`을 바로 깨운다. POSIX는 스레드마다 wake pipe를 두고 `notifyProgress`가 쓴다
+    (`wakePollers`, 등록은 poll하는 동안만). Windows는 pipe를 `WSAPoll`할 수 없어 spawn을 기다리는 동안 poll을 1 ms로
+    끊는다. `cl_vm_interrupt`는 신호 처리기에서 불릴 수 있어 pipe에 쓰지 않는다(전처럼 100 ms 안).
+  - `poll`이 실패하면 그 시간을 자고 모든 소켓 fiber를 깨워 각자의 호출이 다시 기다리거나 오류를 받게 한다.
+  - `net`이 소켓을 닫으면 같은 fd를 기다리는 fiber를 깨운다(`@fd_wake`). 번호가 새 소켓에 다시 쓰이기 전에 깨운다.
+  - fiber가 소켓을 기다리는 동안 대기 루프가 큐의 spawn 작업을 그 스레드에서 직접 돌리지 않는다. 직접 돌리면 그 작업이
+    끝날 때까지 소켓을 못 본다.
+- 호스트: CLI처럼 스스로 완료할 future가 없는 호스트는 `CL_AWAIT` 뒤 자는 대신 `cl_vm_wait(vm, ns)`를 부른다. 소켓이
+  준비되거나 spawn이 끝나면 바로 돌아온다. 제 이벤트 루프가 있는 호스트는 `cl_vm_next_timer`(소켓이 있으면 100 ms 이하)로
+  다시 부른다.
+- 한계:
+  - `poll` 배열을 대기마다 새로 만든다(O(n)). 1만 연결이면 kqueue · epoll이 필요하다(`project_c10k_server_todo.md`).
+  - 다른 스레드가 같은 fd를 닫으면 그 스레드는 이 스레드의 대기를 깨우지 못한다(다음 poll의 `POLLNVAL`로 깬다).
+  - `scope` 본문의 fiber는 본문이 끝난 뒤 돌아, 연결마다 fiber를 더하는 서버는 아직 쓸 수 없다. 같은 listener에서
+    `accept`하는 fiber N개로 쓴다.
+
 ## 할 일
 
-- 규칙 3: fiber 안의 `net` 대기를 스레드 poller(kqueue · epoll · WSAPoll)에 맡긴다. `wait_until`에서 갈라진다.
 - 규칙 4: fiber 안의 막히는 호출을 워커 풀로. `http`는 이미 `io.concurrent`로 VM 스레드가 따로 기다린다.
 - `Trap`을 `Future`로(`wait_any`에 신호를 섞기, `project_future_timeout.md`).

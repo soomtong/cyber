@@ -452,6 +452,26 @@ fn await_timeout(fut Future[%E!%T], d Duration) -> (TimeoutError || E)!T:
         if idx == 1:
             return error.TimedOut
 
+-- For `net`: whether a wait here suspends a fiber instead of the thread, as for `sleep`.
+fn _in_fiber() -> bool:
+    return in_fiber_()
+
+-- For `net` in a fiber: waits for the socket `fd` to be ready for `events` (`POLLIN`, `POLLOUT`) or to fail, up to
+-- the monotonic time `end`. Only the fiber waits: the thread polls the socket with those of its other fibers
+-- (`fiber_wait.pollFds`, `docs/decisions/project_io_blocking_model.md` 규칙 3). A fiber that is cancelled here
+-- takes the socket out of the poll when `fut` goes away.
+fn _await_socket(fd int, events int, end ?Duration) -> TimeoutError!void:
+    fut := Future(void)
+    @fd_wait(as[&FutureValue[void]] fut.inner, fd, events)
+    if end |e|:
+        return await_timeout(fut, e - monotonic())
+    fut.await()
+
+-- For `net`: the socket `fd` is closed. A fiber of this thread that waits for it goes on, and its call fails on the
+-- closed socket instead of waiting for another socket that gets the same number.
+fn _socket_closed(fd int):
+    @fd_wake(fd)
+
 -- `d` in nanoseconds, the largest `int` for a longer one.
 -fn sat_ns(d Duration) -> int:
     if d._sec() < 0:

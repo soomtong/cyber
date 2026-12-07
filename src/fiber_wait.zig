@@ -14,6 +14,11 @@
 //! monotonic clock. Each wait loop fires the timers that are due first (`fireTimers`), and a wait that has only
 //! timers left sleeps until the next one instead of handing the eval to the host (`waitTimer`)
 //! (`docs/decisions/project_schedule.md` 1층).
+//!
+//! A socket that a fiber waits for (`net`, `docs/decisions/project_io_blocking_model.md` 규칙 3) is a future of the
+//! same kind: the thread completes it when `poll` finds the socket ready. The sleep of a wait with such futures is a
+//! `poll` of their sockets (`pollFds`), and a thread that has fibers to run looks at them at most every millisecond
+//! (`fireTimers`), so that a fiber that never waits does not keep the others from their sockets.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -45,6 +50,32 @@ pub const Timer = struct {
 
 pub const TimerQueue = std.PriorityQueue(Timer, void, Timer.order);
 
+/// A socket that a fiber waits for: the future is completed when `poll` finds it ready for `events` (`POLLIN`,
+/// `POLLOUT`), or with an error or a hang-up, after which the call that waited tells what it is.
+pub const FdWait = struct {
+    fd: i64,
+    events: i16,
+};
+
+/// Whether the target has sockets to poll.
+pub const has_fd_poll = switch (builtin.os.tag) {
+    .windows, .linux, .macos, .freebsd, .netbsd, .openbsd, .dragonfly => !builtin.cpu.arch.isWasm(),
+    else => false,
+};
+
+const WinPollFd = extern struct {
+    fd: usize,
+    events: i16,
+    revents: i16,
+};
+
+extern "ws2_32" fn WSAPoll(fds: [*]WinPollFd, n: u32, timeout: i32) callconv(.winapi) i32;
+
+pub const PollFd = if (!has_fd_poll) void else if (builtin.os.tag == .windows) WinPollFd else std.posix.pollfd;
+
+/// How often a thread with fibers to run looks at the sockets that the others wait for.
+const fd_look_ns: i64 = std.time.ns_per_ms;
+
 /// The longest sleep between two looks at the interrupt request, like `time.sleep`.
 const max_timer_sleep_ns: i64 = 100 * std.time.ns_per_ms;
 
@@ -71,8 +102,10 @@ fn addTimerOf(t: *cy.Thread, target: *anyopaque, kind: Timer.Kind, ns: i64) !voi
 }
 
 /// Takes out the timer of a future or a queue that is freed before it fired. Its entry in `Thread.timers` is
-/// skipped when it comes up, and the entries are compacted when most of them are such.
+/// skipped when it comes up, and the entries are compacted when most of them are such. A future of a socket wait is
+/// taken out too (a fiber that was cancelled while it waited).
 pub fn forgetTimer(t: *cy.Thread, target: *anyopaque) void {
+    _ = t.fd_waits.swapRemove(@ptrCast(@alignCast(target)));
     if (!t.timer_ids.remove(target)) return;
     const live = t.timer_ids.count();
     if (t.timers.count() > 64 and t.timers.count() > 2 * live) {
@@ -92,8 +125,161 @@ fn liveTimer(t: *const cy.Thread, timer: Timer) bool {
     return (t.timer_ids.get(timer.target) orelse return false) == timer.id;
 }
 
+/// Whether the thread completes `future` itself: a timer or a socket wait. A wait for it is not handed to the host.
 pub fn isTimer(t: *const cy.Thread, future: *const FutureValue) bool {
-    return t.timer_ids.contains(@ptrCast(@constCast(future)));
+    return t.timer_ids.contains(@ptrCast(@constCast(future))) or t.fd_waits.contains(@constCast(future));
+}
+
+/// Completes `future` when the socket `fd` is ready for `events` (`net` in a fiber).
+pub fn addFdWait(t: *cy.Thread, future: *FutureValue, fd: i64, events: i16) !void {
+    try t.fd_waits.put(t.alloc, future, .{ .fd = fd, .events = events });
+}
+
+/// A socket wait of `fd` ends: the socket is closed (`net`), so a fiber that waits for it does not wait for
+/// another socket that gets the same number. The fiber goes on, and its call fails on the closed socket.
+pub fn wakeFd(t: *cy.Thread, fd: i64) void {
+    var i = t.fd_waits.count();
+    while (i > 0) {
+        i -= 1;
+        if (t.fd_waits.values()[i].fd != fd) continue;
+        const future = t.fd_waits.keys()[i];
+        t.fd_waits.swapRemoveAt(i);
+        completeTimer(t, future);
+    }
+}
+
+/// A pipe that a spawned thread that makes progress writes to (`wakePollers`), so that a thread that polls the
+/// sockets of its fibers sees the future of a spawned thread at once instead of at the end of the poll. Windows can
+/// not poll a pipe with `WSAPoll`: there the poll lasts at most 1 ms while a fiber awaits a spawned thread.
+const has_wake_pipe = has_fd_poll and builtin.os.tag != .windows and !builtin.single_threaded;
+
+/// The write ends of the threads in a poll that a spawned thread's progress ends. One list for the process, as
+/// the progress epoch is (`worker.zig`).
+var wake_lock: std.Io.Mutex = .init;
+var wake_fds: std.ArrayList(std.posix.fd_t) = .empty;
+var wake_count: std.atomic.Value(u32) = .init(0);
+
+/// Ends the polls of the threads that wait for a spawned thread (`worker.Pool.notifyProgress`).
+pub fn wakePollers() void {
+    if (comptime !has_wake_pipe) return;
+    if (wake_count.load(.acquire) == 0) return;
+    const io = stdx.io();
+    wake_lock.lockUncancelable(io);
+    defer wake_lock.unlock(io);
+    for (wake_fds.items) |fd| {
+        // A pipe that is full already wakes its thread.
+        _ = std.c.write(fd, "x", 1);
+    }
+}
+
+fn wakeAdd(fd: std.posix.fd_t) bool {
+    const io = stdx.io();
+    wake_lock.lockUncancelable(io);
+    defer wake_lock.unlock(io);
+    wake_fds.append(std.heap.smp_allocator, fd) catch return false;
+    _ = wake_count.fetchAdd(1, .release);
+    return true;
+}
+
+fn wakeRemove(fd: std.posix.fd_t) void {
+    const io = stdx.io();
+    wake_lock.lockUncancelable(io);
+    defer wake_lock.unlock(io);
+    for (wake_fds.items, 0..) |w, i| {
+        if (w != fd) continue;
+        _ = wake_fds.swapRemove(i);
+        _ = wake_count.fetchSub(1, .release);
+        return;
+    }
+}
+
+/// The wake pipe of the thread, made the first time that it polls while a fiber awaits a spawned thread.
+fn wakePipe(t: *cy.Thread) ?[2]std.posix.fd_t {
+    if (comptime !has_wake_pipe) return null;
+    if (t.wake_pipe[0] < 0) {
+        var fds: [2]std.posix.fd_t = undefined;
+        if (std.c.pipe(&fds) != 0) return null;
+        for (fds) |fd| {
+            const fl = std.c.fcntl(fd, std.posix.F.GETFL);
+            _ = std.c.fcntl(fd, std.posix.F.SETFL, fl | @as(c_int, @bitCast(std.posix.O{ .NONBLOCK = true })));
+            _ = std.c.fcntl(fd, std.posix.F.SETFD, @as(c_int, std.posix.FD_CLOEXEC));
+        }
+        t.wake_pipe = fds;
+    }
+    return t.wake_pipe;
+}
+
+fn drainPipe(fd: std.posix.fd_t) void {
+    var buf: [64]u8 = undefined;
+    while (std.c.read(fd, &buf, buf.len) > 0) {}
+}
+
+/// Polls the sockets of the fibers for up to `ns` nanoseconds (0 only looks), and completes the futures of those
+/// that are ready. With `epoch`, a spawned thread that makes progress after it was read ends the poll.
+fn pollFds(t: *cy.Thread, ns_: i64, epoch: ?u32) void {
+    if (comptime !has_fd_poll) return;
+    const count = t.fd_waits.count();
+    if (count == 0) return;
+    var ns = @max(ns_, 0);
+    const wake = if (epoch != null and ns > 0 and t.shared_waits.items.len > 0) wakePipe(t) else null;
+    if (epoch != null and t.shared_waits.items.len > 0 and comptime !has_wake_pipe) ns = @min(ns, std.time.ns_per_ms);
+    t.fd_scratch.resize(t.alloc, count + 1) catch {
+        failPoll(t, ns);
+        return;
+    };
+    var fds = t.fd_scratch.items[0..count];
+    for (t.fd_waits.values(), fds) |w, *p| {
+        p.* = .{ .fd = @intCast(w.fd), .events = w.events, .revents = 0 };
+    }
+    if (comptime has_wake_pipe) {
+        if (wake) |pipe| {
+            if (wakeAdd(pipe[1])) {
+                fds = t.fd_scratch.items[0 .. count + 1];
+                fds[count] = .{ .fd = pipe[0], .events = std.posix.POLL.IN, .revents = 0 };
+                // Progress made before the pipe was listed wrote to no pipe.
+                if (t.c.vm.worker_pool.progressEpoch() != epoch.?) ns = 0;
+            }
+        }
+    }
+    defer if (comptime has_wake_pipe) {
+        if (fds.len > count) {
+            wakeRemove(wake.?[1]);
+            drainPipe(wake.?[0]);
+        }
+    };
+    // Rounded up, so that the wait does not end just before the timer that ends it.
+    const ms: i32 = @intCast(@min(@divFloor(ns + std.time.ns_per_ms - 1, std.time.ns_per_ms), std.math.maxInt(i32)));
+    const n: i64 = if (comptime builtin.os.tag == .windows)
+        WSAPoll(fds.ptr, @intCast(fds.len), ms)
+    else
+        if (std.posix.poll(fds, ms)) |k| @intCast(k) else |_| -1;
+    t.fd_poll_at = nowNs();
+    if (n < 0) {
+        failPoll(t, ns);
+        return;
+    }
+    if (n == 0) return;
+    // From the end, so that `swapRemoveAt` moves an entry that was looked at already.
+    var i = count;
+    while (i > 0) {
+        i -= 1;
+        if (fds[i].revents == 0) continue;
+        const future = t.fd_waits.keys()[i];
+        t.fd_waits.swapRemoveAt(i);
+        completeTimer(t, future);
+    }
+}
+
+/// The poll failed (no memory for the list, more sockets than the process can poll). Its time passes, and each
+/// fiber goes on to its call, which waits again or tells the error, instead of the thread spinning or the fibers
+/// waiting for ever.
+fn failPoll(t: *cy.Thread, ns: i64) void {
+    if (ns > 0) std.Io.sleep(stdx.io(), .fromNanoseconds(ns), .awake) catch {};
+    while (t.fd_waits.count() > 0) {
+        const future = t.fd_waits.keys()[t.fd_waits.count() - 1];
+        t.fd_waits.swapRemoveAt(t.fd_waits.count() - 1);
+        completeTimer(t, future);
+    }
 }
 
 /// The next live timer, after dropping the entries of freed futures before it.
@@ -107,8 +293,10 @@ fn peekTimer(t: *cy.Thread) ?Timer {
 
 /// Completes the futures of the timers that are due and wakes the fibers that await them.
 pub fn fireTimers(t: *cy.Thread) void {
-    if (t.timer_ids.count() == 0) return;
+    if (t.fd_waits.count() == 0 and t.timer_ids.count() == 0) return;
     const now = nowNs();
+    if (t.fd_waits.count() > 0 and now - t.fd_poll_at >= fd_look_ns) pollFds(t, 0, null);
+    if (t.timer_ids.count() == 0) return;
     while (peekTimer(t)) |timer| {
         if (timer.at > now) return;
         _ = t.timers.pop();
@@ -164,7 +352,7 @@ pub fn setDeadline(t: *cy.Thread, q: *ScopeQueue, ns: i64, mode: u8) !void {
 /// Whether every future in `pending` that a spawned thread does not complete is a timer: only time can wake the
 /// wait, and the host is not asked.
 pub fn onlyTimers(t: *const cy.Thread, pending: []const *FutureValue) bool {
-    if (t.timer_ids.count() == 0) return false;
+    if (t.timer_ids.count() == 0 and t.fd_waits.count() == 0) return false;
     var any = false;
     for (pending) |future| {
         if (future.shared_state != null or future.completed) continue;
@@ -199,20 +387,34 @@ pub fn nextWakeNs(t: *cy.Thread) ?i64 {
         if (!wakes) continue;
         if (at == null or timer.at < at.?) at = timer.at;
     }
+    // A socket can be ready at any time: the wait looks again after the longest sleep.
+    for (t.fd_waits.keys()) |future| {
+        if (!t.waits.contains(future)) continue;
+        const look = nowNs() + max_timer_sleep_ns;
+        if (at == null or look < at.?) at = look;
+        break;
+    }
     return @max((at orelse return null) - nowNs(), 0);
 }
 
 /// Nanoseconds until the next timer, 0 when one is due, or null without timers.
+/// With sockets to wait for and no timer before, the longest sleep.
 pub fn nextTimerNs(t: *cy.Thread) ?i64 {
-    const timer = peekTimer(t) orelse return null;
-    return @max(timer.at - nowNs(), 0);
+    const fd_ns: ?i64 = if (t.fd_waits.count() > 0) max_timer_sleep_ns else null;
+    const timer = peekTimer(t) orelse return fd_ns;
+    return @min(@max(timer.at - nowNs(), 0), fd_ns orelse std.math.maxInt(i64));
 }
 
 /// Sleeps until the next timer, for at most 100 ms so that the caller looks at the interrupt request in between,
 /// and fires the timers that are due. A spawned thread that makes progress ends the sleep early.
 pub fn waitTimer(t: *cy.Thread, epoch: u32) void {
     const ns = @min(nextTimerNs(t) orelse return, max_timer_sleep_ns);
-    if (ns > 0) {
+    if (t.fd_waits.count() > 0) {
+        // The sleep is a `poll` of the sockets, which a spawned thread that makes progress ends (`wakePollers`).
+        cy.worker.enterBlocking();
+        defer cy.worker.exitBlocking();
+        pollFds(t, ns, epoch);
+    } else if (ns > 0) {
         // A spawned thread that sleeps leaves its place for the CPU to another task, like `time.sleep`.
         cy.worker.enterBlocking();
         defer cy.worker.exitBlocking();
@@ -225,10 +427,38 @@ pub fn waitTimer(t: *cy.Thread, epoch: u32) void {
     fireTimers(t);
 }
 
+/// `cl_vm_wait`: the host waits up to `ns` for the sockets and the spawned threads of a suspended eval.
+pub fn hostWait(t: *cy.Thread, ns: i64) void {
+    if (ns <= 0) return;
+    if (t.fd_waits.count() > 0) {
+        const epoch = t.c.vm.worker_pool.progressEpoch();
+        pollFds(t, ns, epoch);
+        return;
+    }
+    if (comptime builtin.single_threaded) {
+        std.Io.sleep(stdx.io(), .fromNanoseconds(ns), .awake) catch {};
+    } else {
+        t.c.vm.worker_pool.waitProgressFor(t.c.vm.worker_pool.progressEpoch(), ns);
+    }
+}
+
 /// How long a wait for spawned threads sleeps at most: until the next timer.
 pub fn progressWaitNs(t: *cy.Thread) i64 {
     const default_ns: i64 = 10 * std.time.ns_per_ms;
     return @min(nextTimerNs(t) orelse default_ns, default_ns);
+}
+
+/// A wait for spawned threads sleeps until one makes progress, for at most `progressWaitNs`. With sockets that
+/// fibers wait for, it polls them that long instead, and the progress ends the poll (`wakePollers`).
+pub fn waitProgress(t: *cy.Thread, epoch: u32) void {
+    if (t.fd_waits.count() > 0) {
+        cy.worker.enterBlocking();
+        defer cy.worker.exitBlocking();
+        pollFds(t, progressWaitNs(t), epoch);
+        fireTimers(t);
+        return;
+    }
+    t.c.vm.worker_pool.waitProgressFor(epoch, progressWaitNs(t));
 }
 
 pub const WaitEntry = struct {
@@ -506,15 +736,26 @@ pub fn freeAllQueues(t: *cy.Thread) void {
     while (t.scope_queues) |q| freeQueue(t, q);
     t.timers.clearRetainingCapacity();
     t.timer_ids.clearRetainingCapacity();
+    t.fd_waits.clearRetainingCapacity();
 }
 
 pub fn deinit(t: *cy.Thread, reset: bool) void {
     if (reset) {
         t.timers.clearRetainingCapacity();
         t.timer_ids.clearRetainingCapacity();
+        t.fd_waits.clearRetainingCapacity();
     } else {
         t.timers.deinit(t.alloc);
         t.timer_ids.deinit(t.alloc);
+        t.fd_waits.deinit(t.alloc);
+        t.fd_scratch.deinit(t.alloc);
+        if (comptime has_wake_pipe) {
+            if (t.wake_pipe[0] >= 0) {
+                _ = std.c.close(t.wake_pipe[0]);
+                _ = std.c.close(t.wake_pipe[1]);
+                t.wake_pipe = .{ -1, -1 };
+            }
+        }
         t.await_scratch.deinit(t.alloc);
     }
     var it = t.waits.valueIterator();

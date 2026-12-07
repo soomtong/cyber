@@ -454,6 +454,10 @@ export fn cl_vm_next_timer(vm: *cy.VM) i64 {
     return cy.fiber_wait.nextWakeNs(vm.main_thread) orelse -1;
 }
 
+export fn cl_vm_wait(vm: *cy.VM, ns: i64) void {
+    cy.fiber_wait.hostWait(vm.main_thread, ns);
+}
+
 export fn cl_vm_interrupt(vm: *cy.VM) void {
     @atomicStore(u8, vm.main_thread.c.interrupt, 1, .release);
     // A thread that waits for a spawned thread sleeps until something happens. Can be called from a signal handler.

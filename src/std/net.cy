@@ -1127,9 +1127,12 @@ const AF_INET = 2
             return left.millis() + 1
     return wait_part_ms
 
--- Waits until `fd` is ready for `events`, or `error.TimedOut` at the monotonic time `end`.
+-- Waits until `fd` is ready for `events`, or `error.TimedOut` at the monotonic time `end`. In a fiber only the
+-- fiber waits (`fiber_wait`).
 #[cond=meta.system() == .macos or meta.system() == .linux]
 -fn wait_until(fd lc.c_int, events i16, end ?time.Duration) -> os.Error!void:
+    if time._in_fiber():
+        return time._await_socket(int(fd), int(events), end)
     while:
         p := lc.pollfd{fd=fd, events=events, revents=0}
         c.blocking_begin()
@@ -1350,6 +1353,8 @@ const AF_INET = 2
         return -1
 
 -fn sock_close(sock Socket):
+    -- A fiber of this thread that waits for the socket goes on before its number can name another one.
+    time._socket_closed(int(sock))
     #if meta.system() == .windows:
         _ = ws.closesocket(ws.SOCKET(sock))
     #else meta.system() == .macos or meta.system() == .linux:
@@ -1386,6 +1391,8 @@ const AF_INET = 2
 -- Waits until `s` is ready for `events`, or `error.TimedOut` at the monotonic time `end`, in parts as `wait_until`.
 #[cond=meta.system() == .windows]
 -fn win_wait_until(s ws.SOCKET, events i16, end ?time.Duration) -> os.Error!void:
+    if time._in_fiber():
+        return time._await_socket(int(s), int(events), end)
     while:
         p := ws.WSAPOLLFD{fd=s, events=events, revents=0, _pad=0}
         c.blocking_begin()

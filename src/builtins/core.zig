@@ -142,6 +142,8 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@thread_result_done", zErrFunc(thread_result_done)},
     .{"@future_drop",   zErrFunc(future_drop)},
     .{"@timer_forget",  zErrFunc(timer_forget)},
+    .{"@fd_wait",       zErrFunc(fd_wait)},
+    .{"@fd_wake",       zErrFunc(fd_wake)},
     .{"@call",          zErrBuiltinFunc(call, null)},
 
     .{"EvalBuffer[].@index_addr", zErrConstEvalFunc(EvalBuffer_index_addr)},
@@ -1836,6 +1838,23 @@ pub fn future_drop(t: *cy.Thread) !C.Ret {
 }
 
 /// A future that is not completed is freed: a timer (`time.after`) that has not fired is taken out.
+/// `@fd_wake(fd)`: the socket is closed (`fiber_wait.wakeFd`).
+pub fn fd_wake(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    cy.fiber_wait.wakeFd(t, t.param(i64));
+    return C.RetOk;
+}
+
+/// `@fd_wait(fut, fd, events)`: `fut` is completed when the socket is ready (`fiber_wait.addFdWait`).
+pub fn fd_wait(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const future = t.param(*cy.heap.FutureValue);
+    const fd = t.param(i64);
+    const events = t.param(i64);
+    try cy.fiber_wait.addFdWait(t, future, fd, @truncate(events));
+    return C.RetOk;
+}
+
 pub fn timer_forget(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
     cy.fiber_wait.forgetTimer(t, t.param(*cy.heap.FutureValue));
@@ -1929,10 +1948,10 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
         for (futures) |future| {
             if (!future.completed and cy.fiber_wait.isTimer(t, future)) has_timer = true;
         }
-        if (!has_timer and pool.run_queued_task()) {
+        if (!has_timer and t.fd_waits.count() == 0 and pool.run_queued_task()) {
             continue;
         }
-        pool.waitProgressFor(epoch, cy.fiber_wait.progressWaitNs(t));
+        cy.fiber_wait.waitProgress(t, epoch);
     }
 }
 
@@ -2602,7 +2621,8 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
         }
         // The root context waits. It runs queued thread tasks itself like `await` does, which also covers a
         // pool without workers.
-        if (has_shared and pool.run_queued_task()) {
+        // Not while fibers wait for sockets: the task would hold the thread from them until it ends.
+        if (has_shared and t.fd_waits.count() == 0 and pool.run_queued_task()) {
             continue;
         }
         if (!has_shared) {
@@ -2630,7 +2650,7 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             ret.* = -1;
             return C.RetOk;
         }
-        pool.waitProgressFor(epoch, cy.fiber_wait.progressWaitNs(t));
+        cy.fiber_wait.waitProgress(t, epoch);
     }
 }
 
@@ -2847,7 +2867,8 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
             return vmc.RET_FIBER_AWAIT;
         }
         const has_shared = t.shared_waits.items.len > 0;
-        if (has_shared and pool.run_queued_task()) {
+        // Not while fibers wait for sockets: the task would hold the thread from them until it ends.
+        if (has_shared and t.fd_waits.count() == 0 and pool.run_queued_task()) {
             continue;
         }
         if (!has_shared) {
@@ -2874,7 +2895,7 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
         if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
             return C.RetOk;
         }
-        pool.waitProgressFor(epoch, cy.fiber_wait.progressWaitNs(t));
+        cy.fiber_wait.waitProgress(t, epoch);
     }
 }
 

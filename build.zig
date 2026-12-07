@@ -791,11 +791,15 @@ fn buildLib(b: *std.Build, lib_mod: *std.Build.Module, opts: Options) !*std.Buil
         lib.export_table = true;
     }
 
+    // The VM polls the sockets of fibers with `WSAPoll` (`fiber_wait.zig`), also without the CLI.
+    if (target.os.tag == .windows) {
+        lib.root_module.linkSystemLibrary("ws2_32", .{});
+    }
+
     if (opts.cli) {
         if (target.os.tag == .windows) {
             lib.root_module.linkSystemLibrary("ole32", .{});
             lib.root_module.linkSystemLibrary("crypt32", .{});
-            lib.root_module.linkSystemLibrary("ws2_32", .{});
 
             if (target.abi == .msvc) {
                 lib.root_module.linkSystemLibrary("advapi32", .{});

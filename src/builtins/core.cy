@@ -7064,3 +7064,12 @@ fn (&Duration) format() -> str:
 -- The text of `Duration.format`, in Zig (`core.zig`): a body here would be compiled for every script, as `Display`
 -- reaches `format` through a vtable.
 #[bind] -fn dur_format_(sec int, nsec int) -> str
+
+-- For `time._await_socket`: completes `fut` when the socket `fd` is ready for `events` (`POLLIN`, `POLLOUT`) or fails, so that a
+-- fiber that awaits it waits for the socket alone and the other fibers of the thread run (`fiber_wait.pollFds`).
+#[bind]
+fn @fd_wait(fut &FutureValue[void], fd int, events int)
+
+-- For `time._socket_closed`: the fibers of this thread that wait for the socket `fd` go on (`fiber_wait.wakeFd`).
+#[bind]
+fn @fd_wake(fd int)

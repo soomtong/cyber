@@ -51,6 +51,10 @@ fn initThreadedOnce() void {
         const block = processEnvironBlock();
         threaded.environ = .{ .process_environ = .{ .block = block } };
         threaded.environ_initialized = block.isEmpty();
+        // Scan the block now, while it is as long as `block` says. `Threaded` scans it lazily (on the first
+        // `processSpawn`), and an `unsetenv` before that moves the entries of `environ` up in place, so the scan
+        // would meet the null at the end of the shorter array and panic (`os.unset_env('HOME')`, then `os.cmd`).
+        _ = threaded.environString("PATH");
         threaded_state.store(threaded_ready, .release);
         return;
     }

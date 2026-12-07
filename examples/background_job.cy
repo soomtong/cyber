@@ -16,7 +16,7 @@ print('server started, pid %{pid}')
 
 -- Waits until the server answers, a tenth of a second at a time.
 -- `curl -f` fails until the server is up, and `!else` turns that error into an empty text.
-fetch := os.cmd({'curl', '-sf', 'http://127.0.0.1:%{port}/hello.txt'}).timeout_ms(1000)
+fetch := os.cmd({'curl', '-sf', 'http://127.0.0.1:%{port}/hello.txt'}).timeout(time.seconds(1))
 body := ''
 for 0..50:
     body = fetch.read() !else ''

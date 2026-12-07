@@ -315,6 +315,8 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 
 - `os.Trap.caught()`는 `try_wait()`, `Trap.wait_ms(ms)`는 `Trap.wait(timeout)`(`time.Duration`, 밀리초로 올림, 0 이하는
   기다리지 않음)이 됐다.
+- `os.Cmd.timeout_ms(ms)`는 `Cmd.timeout(d)`(`time.Duration`, 밀리초로 올림)가 됐다. 0 이하는 전처럼 실행할 때
+  `error.InvalidArgument`.
 - `Duration`이 core의 타입이 됐다. `time.Duration`은 그 별칭이라 쓰는 쪽은 그대로다. `time`을 싣지 않은 모듈도 `Duration`을
   받는다. 만드는 함수(`time.seconds` 등)와 `time.parse_duration`은 `time`에 남는다.
 - `Scope.timeout(20)`처럼 `Duration`이 아닌 값을 주면 오류가 부르는 줄을 가리킨다: 'Expected argument `Duration`, found

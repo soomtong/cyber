@@ -84,7 +84,7 @@ type ExitError error:
     case ExitStatus
 
 --| The errors of a command that does not check the exit code (`Cmd.run_status`, `Cmd.start`, `Cmd.detach` and the
---| reads of a `Process`): the OS errors, where `TimedOut` is the time limit of `Cmd.timeout_ms` and `Interrupted` a
+--| reads of a `Process`): the OS errors, where `TimedOut` is the time limit of `Cmd.timeout` and `Interrupted` a
 --| stop that the thread does not take, and `TooBig`.
 type CmdError = Error || OutputError
 
@@ -466,7 +466,7 @@ type ExecResult:
 --| branch := os.cmd({'git', 'rev-parse', '--abbrev-ref', 'HEAD'}).read()!.trim()
 --| top := os.cmd({'du', '-sk', dir}).pipe(os.cmd({'sort', '-rn'})).read()!
 --| os.cmd({'make', 'test'}).dir('build').env('CI', '1').stdout_file('build.log').run()!
---| res := os.cmd({'grep', '-c', 'TODO'}).stdin(text).timeout_ms(5000).run_status()!
+--| res := os.cmd({'grep', '-c', 'TODO'}).stdin(text).timeout(time.seconds(5)).run_status()!
 --| if res.code != 0:
 --|     eprint(res.err)
 --| ```
@@ -580,14 +580,17 @@ fn (&Cmd) stderr_to_stdout() -> Cmd:
         stages += CmdStage{args=stage.args, dir=stage.dir, env=stage.env, err_io=io, err=path}
     return self.with_stages(stages)
 
---| Returns this command with a time limit of `ms` milliseconds. When the limit passes before the command ends,
---| its stages are stopped (`SIGKILL`, `TerminateProcess`) and the method that ran it returns `error.TimedOut`.
---| The programs that a stage started itself are not stopped. A limit that is not over 0 is
---| `error.InvalidArgument` when the command runs.
-fn (&Cmd) timeout_ms(ms int) -> Cmd:
-    limit := ms
-    if ms <= 0:
-        limit = -1
+--| Returns this command with the time limit `d` (`time.seconds(5)`), rounded up to whole milliseconds. When the
+--| limit passes before the command ends, its stages are stopped (`SIGKILL`, `TerminateProcess`) and the method that
+--| ran it returns `error.TimedOut`. The programs that a stage started itself are not stopped. A limit that is not
+--| over 0 is `error.InvalidArgument` when the command runs.
+fn (&Cmd) timeout(d Duration) -> Cmd:
+    -- -1 is refused when the command runs.
+    limit := -1
+    if !d.is_negative():
+        limit = d.secs() * 1000 + (d.subsec_nanos() + 999_999) / 1_000_000
+        if limit == 0:
+            limit = -1
     return {stages=self.stages, in_io=self.in_io, in=self.in, out_io=self.out_io, out=self.out, limit_ms=limit}
 
 --| Runs the command and waits for it. Its stdout and stderr are those of this process, and so is its stdin
@@ -659,7 +662,7 @@ fn (&Cmd) run_status() -> CmdError!ExecResult:
 
 --| Starts the command and returns it while it runs, to read the stdout of its last stage a line at a time.
 --| stderr is that of this process, and the first stage reads an empty input without `stdin` or `stdin_file`.
---| The time limit of `timeout_ms` counts from here.
+--| The time limit of `timeout` counts from here.
 --| Returns the errors of a program that can not be started or a file that can not be opened, as `run` does,
 --| and `error.InvalidArgument` when `stdout_file` or `stdout_append` sent the output to a file.
 --| Sample usage:

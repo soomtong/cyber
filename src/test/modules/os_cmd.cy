@@ -1,5 +1,6 @@
 use os
 use meta
+use time
 use t 'test'
 
 -- The programs of this test are those of a POSIX system.
@@ -110,18 +111,18 @@ fn run_all() -> !void:
     -- Output that is not UTF-8 is kept as bytes.
     t.eq(2, os.cmd({'printf', '\\377\\376'}).read()!.len())
 
-    -- timeout_ms(): the stages are stopped when the limit passes.
-    t.eq(error.TimedOut, os.cmd({'sleep', '5'}).timeout_ms(100).run().unwrap_error())
-    t.eq(error.TimedOut, os.cmd({'sleep', '5'}).timeout_ms(100).read().unwrap_error())
-    t.eq(error.TimedOut, os.cmd({'sleep', '5'}).pipe(os.cmd({'cat'})).timeout_ms(100).run_status().unwrap_error())
-    t.eq(error.TimedOut, os.cmd({'cat'}).stdin('x'.repeat(1000000)).pipe(os.cmd({'sleep', '5'})).timeout_ms(100).read().unwrap_error())
+    -- timeout(): the stages are stopped when the limit passes.
+    t.eq(error.TimedOut, os.cmd({'sleep', '5'}).timeout(time.millis(100)).run().unwrap_error())
+    t.eq(error.TimedOut, os.cmd({'sleep', '5'}).timeout(time.millis(100)).read().unwrap_error())
+    t.eq(error.TimedOut, os.cmd({'sleep', '5'}).pipe(os.cmd({'cat'})).timeout(time.millis(100)).run_status().unwrap_error())
+    t.eq(error.TimedOut, os.cmd({'cat'}).stdin('x'.repeat(1000000)).pipe(os.cmd({'sleep', '5'})).timeout(time.millis(100)).read().unwrap_error())
     -- Also when a program that a stage started keeps the pipe open.
-    t.eq(error.TimedOut, os.cmd({'sh', '-c', 'sleep 3 & echo started'}).timeout_ms(200).read().unwrap_error())
+    t.eq(error.TimedOut, os.cmd({'sh', '-c', 'sleep 3 & echo started'}).timeout(time.millis(200)).read().unwrap_error())
     -- The shorter limit of a pipe.
-    t.eq(error.TimedOut, os.cmd({'sleep', '5'}).timeout_ms(60000).pipe(os.cmd({'cat'}).timeout_ms(100)).run().unwrap_error())
-    t.eq('done\n', os.cmd({'echo', 'done'}).timeout_ms(10000).read()!)
-    t.eq(error.InvalidArgument, os.cmd({'true'}).timeout_ms(0).run().unwrap_error())
-    t.eq(error.InvalidArgument, os.cmd({'true'}).timeout_ms(-5).run().unwrap_error())
+    t.eq(error.TimedOut, os.cmd({'sleep', '5'}).timeout(time.minutes(1)).pipe(os.cmd({'cat'}).timeout(time.millis(100))).run().unwrap_error())
+    t.eq('done\n', os.cmd({'echo', 'done'}).timeout(time.seconds(10)).read()!)
+    t.eq(error.InvalidArgument, os.cmd({'true'}).timeout(time.seconds(0)).run().unwrap_error())
+    t.eq(error.InvalidArgument, os.cmd({'true'}).timeout(-time.seconds(5)).run().unwrap_error())
 
     -- Files for the streams. A relative path is relative to this process, not to `dir`.
     tmp := os.cmd({'mktemp', '-d'}).read()!.trim()
@@ -188,7 +189,7 @@ fn run_all() -> !void:
     -- The output that was not read is dropped while the command is waited for: more than a pipe holds.
     t.eq(3, os.cmd({'sh', '-c', 'head -c 300000 /dev/zero; exit 3'}).start()!.wait_code()!)
     -- The time limit counts from start().
-    slow := os.cmd({'sh', '-c', 'echo first; sleep 5'}).timeout_ms(300).start()!
+    slow := os.cmd({'sh', '-c', 'echo first; sleep 5'}).timeout(time.millis(300)).start()!
     t.eq('first', slow.read_line()!.?)
     t.eq(error.TimedOut, slow.read_line().unwrap_error())
     t.eq(error.TimedOut, slow.wait().unwrap_error())
@@ -202,7 +203,7 @@ fn run_all() -> !void:
     t.eq(2, got.len())
     t.eq('y', got[1])
     var stopped ?os.CmdError = none
-    limited := os.cmd({'sh', '-c', 'echo first; sleep 5'}).timeout_ms(300).start()!
+    limited := os.cmd({'sh', '-c', 'echo first; sleep 5'}).timeout(time.millis(300)).start()!
     for limited.lines() |line|:
         got += line
     else |err|:
@@ -242,14 +243,14 @@ fn run_all() -> !void:
     flag := dir2 + '/flag.txt'
     pid := os.cmd({'sh', '-c', 'sleep 0.2; echo done > ' + flag}).detach()!
     t.eq(true, pid > 0)
-    os.cmd({'sh', '-c', 'while [ ! -s ' + flag + ' ]; do sleep 0.05; done'}).timeout_ms(10000).run()!
+    os.cmd({'sh', '-c', 'while [ ! -s ' + flag + ' ]; do sleep 0.05; done'}).timeout(time.seconds(10)).run()!
     t.eq('done\n', os.read_file(flag)!)
     -- Its input and output.
     piped_out := dir2 + '/detached.txt'
     _ = os.cmd({'tr', 'a-z', 'A-Z'}).stdin('quiet\n').stdout_file(piped_out).detach()!
-    os.cmd({'sh', '-c', 'while [ ! -s ' + piped_out + ' ]; do sleep 0.05; done'}).timeout_ms(10000).run()!
+    os.cmd({'sh', '-c', 'while [ ! -s ' + piped_out + ' ]; do sleep 0.05; done'}).timeout(time.seconds(10)).run()!
     t.eq('QUIET\n', os.read_file(piped_out)!)
-    t.eq(error.InvalidArgument, os.cmd({'true'}).timeout_ms(100).detach().unwrap_error())
+    t.eq(error.InvalidArgument, os.cmd({'true'}).timeout(time.millis(100)).detach().unwrap_error())
     t.eq(error.NotFound, os.cmd({'no-such-program-xyz'}).detach().unwrap_error())
     os.cmd({'rm', '-rf', dir2}).run()!
 

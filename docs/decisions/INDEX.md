@@ -176,3 +176,4 @@
 - [net_stop_waits](project_net_stop_waits.md) — `net`의 대기를 100 ms씩 끊어, 막힌 spawn 스레드가 프로그램 끝 · interrupt에 멈춤
 - [http_download](project_http_download.md) — `http.download`: 2xx 본문을 `.part`를 거쳐 파일로, `io.Reader` 스트리밍은 미룸
 - [io_blocking_model](project_io_blocking_model.md) — 동기 꼴 함수 하나, 동시성은 부르는 쪽이, `try_` · `Duration` 이름 규칙, `Duration`을 core로
+- [c10k_server_todo](project_c10k_server_todo.md) [미착수] — 연결 1만 개를 받는 웹 서버: fiber poller, HTTP 서버 모듈, 부하 측정

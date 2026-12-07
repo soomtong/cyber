@@ -1,6 +1,7 @@
 -- Runs other programs with `os.cmd`: no shell, so an argument reaches the program as it is.
 -- Run it in a git checkout on a POSIX system: `cyber examples/commands.cy`.
 use os
+use time
 
 -- The stdout of a program.
 branch := os.cmd({'git', 'rev-parse', '--abbrev-ref', 'HEAD'}).read() !else 'no git'
@@ -32,4 +33,4 @@ print(os.read_file(log)!)
 os.remove_file(log)!
 
 -- A time limit stops a program that runs too long.
-print(os.cmd({'sleep', '10'}).timeout_ms(200).run().unwrap_error())
+print(os.cmd({'sleep', '10'}).timeout(time.millis(200)).run().unwrap_error())

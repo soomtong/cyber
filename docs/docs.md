@@ -6974,7 +6974,7 @@ if res.code != 0:
     eprint(res.err)
 
 -- Files for the streams, and a time limit in milliseconds.
-os.cmd({'make'}).stdout_file('build.log').stderr_append('errors.log').timeout_ms(60000).run()!
+os.cmd({'make'}).stdout_file('build.log').stderr_append('errors.log').timeout(time.minutes(1)).run()!
 ```
 There is no shell. An argument reaches the program as it is, with its spaces, quotes and `$`, so a file name or other text from outside can not turn into more arguments or another command. The list of arguments is built like any list: `os.cmd([]str{'grep', '-n', pattern} + files)`.
 
@@ -6988,7 +6988,7 @@ There is no shell. An argument reaches the program as it is, with its spaces, qu
 
 A program that can not be started is an [OS error](#os-errors) from all three: `error.NotFound` for a missing program or working directory, `error.PermissionDenied`, and `error.InvalidArgument` for an empty list of arguments. Captured output is limited to 10 MiB for stdout and for stderr: more is `error.TooBig` and the programs are stopped. A pipeline has at most 16 programs.
 
-The errors are error sets of `os`. `os.CmdError` is `os.Error || os.OutputError`: the [OS errors](#os-errors) and `TooBig`. `os.RunError` is `os.CmdError || os.ExitError` and adds `ExitStatus`, for the methods that check the exit code (`run`, `read`, `Process.wait`). The other methods, `start` and `detach` among them, return `os.CmdError`. Here `TimedOut` is the time limit of `timeout_ms` and `Interrupted` a stop that the thread does not take.
+The errors are error sets of `os`. `os.CmdError` is `os.Error || os.OutputError`: the [OS errors](#os-errors) and `TooBig`. `os.RunError` is `os.CmdError || os.ExitError` and adds `ExitStatus`, for the methods that check the exit code (`run`, `read`, `Process.wait`). The other methods, `start` and `detach` among them, return `os.CmdError`. Here `TimedOut` is the time limit of `timeout` and `Interrupted` a stop that the thread does not take.
 
 `dir(path)` and `env(name, value)` apply to the programs that the command has when they are called, so `a.dir('x').pipe(b)` runs only `a` in `x`. In `a.pipe(b)` the input is that of `a`: text that `stdin` gave to `b` is not used. A program gets the environment of this process as it is when the command runs, with the variables of `env` on top. `stdin(text)` gives the first program its input. Without it, `read` and `run_status` give an empty input.
 
@@ -7001,11 +7001,11 @@ The errors are error sets of `os`. `os.CmdError` is `os.Error || os.OutputError`
 
 The files are opened when the command runs, before any program starts. A relative path is relative to the working directory of this process, not to that of `dir`. A file that can not be opened is an OS error like a program that can not be started. In `a.pipe(b)` the stdout is that of `b`. A stream that goes to a file is not in the result of `run_status`, and `read` of a command whose stdout goes to a file is `error.InvalidArgument`. Programs that send stderr to the same file write to it together.
 
-`timeout_ms(ms)` stops the programs (`SIGKILL`, `TerminateProcess`) when the command has run for `ms` milliseconds, and `run`, `read` and `run_status` return `error.TimedOut`. The programs that a program started itself are not stopped. In `a.pipe(b)` the limit is the shorter one. A limit that is not over 0 is `error.InvalidArgument`. When the host of an embedded VM asks it to stop (`cl_vm_interrupt`), a running command stops its programs too.
+`timeout(d)` stops the programs (`SIGKILL`, `TerminateProcess`) when the command has run for the `Duration` `d` (rounded up to milliseconds), and `run`, `read` and `run_status` return `error.TimedOut`. The programs that a program started itself are not stopped. In `a.pipe(b)` the limit is the shorter one. A limit that is not over 0 is `error.InvalidArgument`. When the host of an embedded VM asks it to stop (`cl_vm_interrupt`), a running command stops its programs too.
 
 `start()` starts the command and returns it while it runs, as a `Process`, to read the stdout of the last program while it is written:
 ```cy
-p := os.cmd({'tail', '-f', 'app.log'}).timeout_ms(60000).start()!
+p := os.cmd({'tail', '-f', 'app.log'}).timeout(time.minutes(1)).start()!
 while p.read_line()! |line|:
     if line.contains('ready'):
         break

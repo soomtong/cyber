@@ -1,6 +1,7 @@
 -- Reads the output of a running program a line at a time with `Cmd.start`, and stops it early.
 -- Run it on a POSIX system: `cyber examples/stream_lines.cy`.
 use os
+use time
 
 -- A program that writes a line every 0.2 seconds, ten times.
 ticker := os.cmd({'sh', '-c', 'for i in 1 2 3 4 5 6 7 8 9 10; do echo "tick $i"; sleep 0.2; done'})
@@ -17,7 +18,7 @@ print('exit code after kill: %{p.wait_code()!}')
 
 -- `for` takes the lines too. Reading can fail, so the loop needs an `else` block for the error: here the time
 -- limit passes after about two lines.
-slow := ticker.timeout_ms(500).start()!
+slow := ticker.timeout(time.millis(500)).start()!
 for slow.lines() |i, line|:
     print('got: %{line} (line %{i + 1})')
 else |err|:

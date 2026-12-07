@@ -67,9 +67,10 @@ fiber 안의 `net`이 스레드를 막는 것이 남은 구멍이다. 같은 코
   - `Scope.timeout` · `cancel_after`가 `%D`와 `type.name(D) != 'Duration'` 검사 대신 `Duration`을 받는다. 오류가 core 안
     대신 부르는 줄을 가리킨다.
 
+- 2026-12-08 `os.Cmd.timeout_ms(ms)` → `timeout(d Duration)`(규칙 5, 사용자 승인).
+
 ## 할 일
 
 - 규칙 3: fiber 안의 `net` 대기를 스레드 poller(kqueue · epoll · WSAPoll)에 맡긴다. `wait_until`에서 갈라진다.
 - 규칙 4: fiber 안의 막히는 호출을 워커 풀로. `http`는 이미 `io.concurrent`로 VM 스레드가 따로 기다린다.
-- `os.Cmd.timeout_ms(ms int)` → `timeout(d Duration)`(규칙 5). 승인 전이라 남긴다.
 - `Trap`을 `Future`로(`wait_any`에 신호를 섞기, `project_future_timeout.md`).

@@ -11,8 +11,7 @@
   `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
   `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
-  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `d96745d6`(16단계 모두 rc=0),
-  `d3a80909` verify는 돌리는 중이었다(`/private/tmp/claude-501/s/311177575853/scratchpad/verify2.log`).
+  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `d3a80909`(16단계 모두 rc=0).
 - 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `d631b46`(push 안 함). 작업 트리 깨끗.
 
 ## 지금 하던 일: API 빈틈 2순위(사용자: "2단계 진행하자")
@@ -26,7 +25,7 @@
 - 언어 고침: `isPlainPlace`의 `.deref`(`xs.* += x`가 매번 전체 복사), `!else` 지역 기본값 `semaOwn`과 숨은 결과 지역의
   `.dead`(`f() !else g()!` segfault).
 - 발견: `str.span()`이 쓰기 가능한 `[&]byte`를 줘 리터럴을 바꾼다(findings 6절 N-3). 고치지 않았다.
-- 다음: 신호 처리. CLI는 SIGPIPE만 다루고, `os.read_password`가 SIGINT를 잠깐 잡는다(`src/std/os.zig` `passwordSigint`).
+- 다음: 신호 처리(결정 `project_signal.md`, `os.trap` · `Trap.caught` · `wait`, `os.pid` · `send_signal`). CLI는 SIGPIPE만 다루고, `os.read_password`가 SIGINT를 잠깐 잡는다(`src/std/os.zig` `passwordSigint`).
   VM 인터럽트(`main_thread.c.interrupt`)와 이어 Ctrl-C에 정리 코드를 돌리는 꼴을 Python `signal` · Go `os/signal` ·
   Node `process.on` · Rust `ctrlc`와 비교해 정한다.
 

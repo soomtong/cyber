@@ -150,6 +150,7 @@
 - [std_time](project_std_time.md) — 표준 모듈 `time`
 - [std_ndarray_todo](project_std_ndarray_todo.md) [미착수] — numpy 같은 배열 모듈 (조사, 할 일)
 - [std_gap_js_numpy](project_std_gap_js_numpy.md) [검토] — JavaScript · Node/Bun · numpy 대비 빠진 API
+- [janet_api_review](project_janet_api_review.md) [검토] — Janet API에서 참고할 모듈 · 기능
 - [os_cmd](project_os_cmd.md) — `os.cmd`: 명령을 값으로
 - [os_error_names](project_os_error_names.md) — OS 오류의 표준 이름
 - [os_file_text_bytes](project_os_file_text_bytes.md) — `os` 파일 함수의 텍스트 · 바이트 이름

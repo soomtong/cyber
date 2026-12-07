@@ -199,6 +199,19 @@ fn secure_int(r Range) -> int:
         v = (v << 8) || r64(bytes[i])
     return v
 
+--| A random UUID of version 4 (RFC 9562) from the secure source, in its usual form of 36 lower-case characters:
+--| `'1b4e28ba-2fa1-41d2-883f-0016d3cca427'`. Python's `uuid.uuid4()`, JavaScript's `crypto.randomUUID()`.
+fn uuid4() -> str:
+    bytes := secure_bytes(16)
+    bytes[6] = (bytes[6] && 0x0f) || 0x40
+    bytes[8] = (bytes[8] && 0x3f) || 0x80
+    res := ''
+    for 0..16 |i|:
+        if i == 4 or i == 6 or i == 8 or i == 10:
+            res += '-'
+        res += bytes[i].fmt(.hex, {pad='0', width=2})
+    return res
+
 --| Returns `n` secure random bytes as `2 * n` lowercase hex digits: `token_hex(16)` is a 32-digit token.
 fn token_hex(n int) -> str:
     bytes := secure_bytes(n)

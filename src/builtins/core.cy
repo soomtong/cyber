@@ -3396,6 +3396,70 @@ fn (&Set[]) next(idx &int) -> ?T:
 fn (&Set[]) `==`(o &Self) -> bool:
     return self.map == o.map
 
+--| A new set with the values of both sets. Python's `|`, Rust's and JavaScript's `union`.
+fn (&Set[]) union(o &Self) -> Self:
+    var res Self = {}
+    for self |x|:
+        res.add(x)
+    for o |x|:
+        res.add(x)
+    return res
+
+--| A new set with the values that are in both sets.
+fn (&Set[]) intersection(o &Self) -> Self:
+    var res Self = {}
+    -- Through the smaller set.
+    if o.size() < self.size():
+        for o |x|:
+            if self.contains(x):
+                res.add(x)
+        return res
+    for self |x|:
+        if o.contains(x):
+            res.add(x)
+    return res
+
+--| A new set with the values of this set that are not in `o`.
+fn (&Set[]) difference(o &Self) -> Self:
+    var res Self = {}
+    for self |x|:
+        if !o.contains(x):
+            res.add(x)
+    return res
+
+--| A new set with the values that are in one of the sets but not in both.
+fn (&Set[]) symmetric_difference(o &Self) -> Self:
+    var res Self = {}
+    for self |x|:
+        if !o.contains(x):
+            res.add(x)
+    for o |x|:
+        if !self.contains(x):
+            res.add(x)
+    return res
+
+--| Whether every value of this set is in `o`. An empty set is a subset of any set.
+fn (&Set[]) is_subset(o &Self) -> bool:
+    if self.size() > o.size():
+        return false
+    for self |x|:
+        if !o.contains(x):
+            return false
+    return true
+
+--| Whether every value of `o` is in this set.
+fn (&Set[]) is_superset(o &Self) -> bool:
+    return o.is_subset(self)
+
+--| Whether no value is in both sets.
+fn (&Set[]) is_disjoint(o &Self) -> bool:
+    if o.size() < self.size():
+        return o.is_disjoint(self)
+    for self |x|:
+        if o.contains(x):
+            return false
+    return true
+
 --| Generic hash map implemented with open addressing and linear probing.
 type HashMap[K Any, V Any, const HASH HashFn[K], const EQ EqFn[K]]:
     with NoCopy
@@ -5561,6 +5625,47 @@ fn (&str) split(sep str) -> []str:
     -- What follows the last `sep`, also when it is empty (`'a,'` is `{'a', ''}`, as `regex` splits).
     res += self[i..]
     return res
+
+--| The two sides of a `str` split once at a separator, from `split_once` and `split_once_last`.
+type StrSplit:
+    --| What comes before the separator.
+    before str
+    --| What comes after the separator.
+    after  str
+
+--| Splits at the first `sep`: what comes before and after it, or `none` when `sep` is not in the `str`. Rust's
+--| `split_once`, Go's `strings.Cut`. An empty `sep` splits before the first byte:
+--| ```cy
+--| kv := 'name=ada=1'.split_once('=').?
+--| print(kv.before)     --> name
+--| print(kv.after)      --> ada=1
+--| ```
+fn (&str) split_once(sep str) -> ?StrSplit:
+    if sep.len() == 0:
+        return StrSplit{before='', after=self.*}
+    i := self.index(sep) ?else return none
+    return StrSplit{before=self[0..i], after=self[i + sep.len()..]}
+
+--| Splits at the last `sep`, as `split_once` does at the first: `'a.tar.gz'.split_once_last('.')` is `a.tar` and
+--| `gz`. Rust's `rsplit_once`. An empty `sep` splits after the last byte.
+fn (&str) split_once_last(sep str) -> ?StrSplit:
+    if sep.len() == 0:
+        return StrSplit{before=self.*, after=''}
+    i := self.last_index(sep) ?else return none
+    return StrSplit{before=self[0..i], after=self[i + sep.len()..]}
+
+--| The rest of the `str` after `prefix`, or `none` when it does not start with `prefix`. Rust's `strip_prefix`.
+--| `trim_left(prefix)` removes it as many times as it is there, and leaves a `str` without it as it is.
+fn (&str) strip_prefix(prefix str) -> ?str:
+    if !self.starts_with(prefix):
+        return none
+    return self[prefix.len()..]
+
+--| The `str` before `suffix`, or `none` when it does not end with `suffix`. Rust's `strip_suffix`.
+fn (&str) strip_suffix(suffix str) -> ?str:
+    if !self.ends_with(suffix):
+        return none
+    return self[0..self.len() - suffix.len()]
 
 --| Returns whether the `str` starts with `prefix`.
 #[bind]

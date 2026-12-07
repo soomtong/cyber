@@ -108,3 +108,83 @@
   값을 다시 해제했다(double free, 0.5.10은 segfault). `switch` 문에서 첫 갈래가 블록(`case 0:` · `case 0 => continue`)이고
   뒤 갈래가 `=> expr`이면 컴파일러가 panic했다.
 - `IpAddr.add(n)`는 `int` 끝 가까운 `n`에서도 `none`을 준다.
+
+## `split_once` · `strip_prefix`, `Set`의 집합 연산
+
+JS · Node · numpy 대비 검토(`docs/decisions/project_std_gap_js_numpy.md`)의 1순위.
+
+- `str.split_once(sep) -> ?StrSplit`(`before` · `after`, Rust `split_once`, Go `strings.Cut`), `split_once_last(sep)`(Rust
+  `rsplit_once`). 빈 `sep`은 맨 앞(`split_once_last`는 맨 뒤)에서 자른다.
+- `str.strip_prefix(p) -> ?str` · `strip_suffix(p) -> ?str`(Rust): 한 번 떼거나, 없으면 `none`.
+- `Set`: `union` · `intersection` · `difference` · `symmetric_difference`(새 집합), `is_subset` · `is_superset` · `is_disjoint`.
+  인자는 `&Set[T]`(`a.union(&b)`).
+- core에 새 타입 이름 `StrSplit`이 생겼다. 같은 이름의 사용자 타입은 그 모듈에서 core 것을 가린다.
+
+## 새 모듈 `encoding`: base64 · hex
+
+- `encoding.base64_encode(s | bytes, {url, pad})` · `base64_decode(text, {url}) -> encoding.Error![]byte`,
+  `hex_encode(s | bytes, {upper})` · `hex_decode(text) -> encoding.Error![]byte`. RFC 4648 표준 · URL-safe 알파벳.
+- 디코딩은 패딩을 있든 없든 받고 ASCII 공백(줄바꿈 포함)을 건너뛴다(PEM · MIME · `xxd -p`). 오류는 `InvalidCharacter` ·
+  `InvalidLength` · `InvalidPadding`. 마지막 글자의 남는 비트는 검사하지 않는다(Go · Python · JavaScript와 같음).
+- 커널은 Zig(`src/std/encoding.zig`), Python `base64`와 대조(무작위 300건, 리뷰의 15만 7천 건)가 같다.
+
+## 새 모듈 `hash`: SHA-2 · SHA-3 · BLAKE3 · MD5 · SHA-1, HMAC
+
+- `hash.sha256(data)` · `sha512` · `blake3` · `sha1` · `md5` · `hash.digest(alg, data)` → `hash.Digest`(`bytes`, `hex()`,
+  `print`은 hex). `hash.Algorithm`: `md5` `sha1` `sha224` `sha256` `sha384` `sha512` `sha3_256` `sha3_512` `blake3`.
+- `hash.Hasher(alg)`: `update`(str · bytes) 후 `finish`, `finish` 뒤에도 이어 갱신. `hash.file(alg, path) -> os.Error!Digest`는
+  64 KiB 블록으로 읽는다.
+- `hash.hmac(alg, key, msg)`(RFC 2104, `.blake3`는 panic), 상수 시간 비교 `digest.matches(hex)` · `hash.equal(&a, &b)`.
+- `Hasher`는 `NoCopy`(복사하면 상태를 공유하게 되므로 `=`는 이동), `h.clone()`으로 같은 지점에서 갈라진다. 바이트끼리
+  상수 시간 비교 `hash.equal(a [&]byte, b [&]byte)`(base64 서명용).
+- 커널은 Zig `std.crypto`(`src/std/hash.zig`). Python `hashlib` · `hmac`와 대조(무작위 120건, 리뷰의 8개 알고리즘 × 72개
+  크기)가 같다.
+
+## 새 모듈 `url`
+
+- `url.parse(text) -> url.Error!Url`(RFC 3986): `scheme`(소문자) · `user` · `password` · `host`(IPv6는 괄호 없이) · `port` ·
+  `path` · `query` · `fragment`. 퍼센트 인코딩은 그대로 두고, 없는 부분은 `none`이라 `text()`가 같은 글을 돌려준다. 상대
+  참조(`/a`, `../b`, `#f`)도 읽는다. 오류 `InvalidCharacter` · `InvalidScheme` · `InvalidPort` · `InvalidEscape`.
+- `u.join(ref)`: RFC 3986 5.2 해석(5.4절 예 전부 테스트), `port_or_default()`, `params() -> Query`.
+- `url.Query`(`get` · `get_all` · `has` · `add` · `set` · `remove` · `text()`, HTML 폼 인코딩), `parse_query`,
+  `encode_component` · `decode_component`.
+- 괄호 없는 host의 `:`(`h:80:90`, `::1`), `[]`, IPvFuture는 `InvalidCharacter`. host 없이 `//`로 시작하는 path는
+  `text()`가 앞에 `/.`를, 첫 segment에 `:`가 있으면 `./`를 붙인다(다시 읽어 host나 scheme이 되지 않게, WHATWG ·
+  RFC 3986 4.2). 상대 base의 `join`은 상대 경로를 준다(`a/b` + `../c` → `c`, Python `urljoin`).
+- Cyber로만 썼다(`src/std/url.cy`).
+
+## 새 모듈 `glob`, `path.relative`, `os.hostname` · `home_dir`, `random.uuid4`
+
+- `glob.glob(pattern) -> []str`: 정렬된 경로(Python `glob.glob(recursive=True)` · Node `fs.glob` · Bun `Glob`). 끝 `**`는
+  아래의 파일까지, 끝 `/`는 디렉터리만(`/`를 붙여). `**`는 숨은 디렉터리와 디렉터리 링크로 들어가지 않는다(bash · Node).
+  읽지 못한 디렉터리는 건너뛰고 오류를 내지 않는다. 깨진 링크도 이름으로 찾는다.
+- `glob.match(pattern, name)`: `*` `?` `[a-z]` `[!x]` `{a,b}` `**` `\`. 와일드카드는 이름 앞 `.`에 맞지 않는다(`ls` · bash).
+  쉼표 없는 `{a}`와 닫히지 않은 `[` · `{`는 글자 그대로. 이어진 `**`는 하나로 접고, 매칭은 메모로 다항 시간.
+  `glob.expand_braces`, `glob.match_name`(한 이름). 한 이름 매칭은 앞 `.` 규칙을 빼면 Python `fnmatch`와 무작위 3000건
+  대조가 같다.
+- `os`에 두지 않은 이유: `os`가 패턴 코드를 실으면 `use os`만 하는 스크립트의 시작이 ReleaseSafe에서 8.0 → 8.9 ms.
+- `path.relative(base, target) -> ?str`(Go `filepath.Rel`, 문자열만 읽음).
+- `os.hostname()`, `os.home_dir() -> ?str`(Go `os.UserHomeDir`).
+- `random.uuid4()`: RFC 9562 버전 4, 안전한 난수.
+
+## 새 모듈 `term`: 터미널 색 · 크기
+
+- 안쪽 조각이 끈 속성은 바깥 스타일이 다시 켠다(`blue('a ' + red('b') + ' c')`의 `c`는 파랑, chalk 방식).
+- `strip`은 CSI · OSC · DCS 문자열과 짧은 시퀀스(`ESC ( B`, `ESC 7`)를 지우고, 끊긴 CSI는 끊은 바이트를 남긴다.
+
+- `term.style(text, {fg, bg, bold, dim, italic, underline})`, `style(text, s, .stderr)`, 줄임 `red` · `green` · `yellow` ·
+  `blue` · `gray` · `bold` · `dim`. 스트림이 색을 보여 주는 터미널일 때만 escape를 쓴다: `NO_COLOR` → 끔, `FORCE_COLOR` → 켬,
+  `TERM=dumb` → 끔, 그다음 터미널인지(Windows는 콘솔 VT를 켠다). 각 속성은 따로 끈다(`39` · `22` ...).
+- `term.paint`(항상 escape), `term.strip`(CSI · OSC 제거), `term.color_enabled(stream)`.
+- `term.size() -> ?Size{columns, rows}`(`COLUMNS` · `LINES` 먼저, 그다음 ioctl · 콘솔 API), `term.width()`(없으면 80).
+
+## 고친 것: 파일의 마지막 문서 주석
+
+`cyber doc --api`와 `docs/api.json`이 파일의 마지막 `--|` 주석이 붙은 선언의 설명을 버렸다(`cy.ParseResult.stmt_docs`).
+`cli.repl_read_line`, `test.eq_near`, `random.token_hex` 등이 설명을 되찾았다.
+
+## 고친 것: `os.unset_env` 뒤의 `os.cmd`
+
+시작 때부터 있던 변수를 `os.unset_env`로 지운 뒤 처음 `os.cmd` · `os.exec`를 부르면 'attempt to use null value'로
+abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zig `Io.Threaded`가 시작 때 길이로 environ을
+늦게 훑는데, `unsetenv`가 원래 배열을 제자리에서 당긴 뒤였다. Io를 만들 때 바로 훑는다(`src/stdx/stdx.zig`).

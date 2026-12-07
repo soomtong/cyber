@@ -1099,6 +1099,11 @@ CLBytes cl_mod_bind_toon(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_path(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_random(CLVM* vm, CLSym* mod);
 CLBytes cl_mod_bind_retry(CLVM* vm, CLSym* mod);
+CLBytes cl_mod_bind_encoding(CLVM* vm, CLSym* mod);
+CLBytes cl_mod_bind_hash(CLVM* vm, CLSym* mod);
+CLBytes cl_mod_bind_url(CLVM* vm, CLSym* mod);
+CLBytes cl_mod_bind_term(CLVM* vm, CLSym* mod);
+CLBytes cl_mod_bind_glob(CLVM* vm, CLSym* mod);
 
 // -----------------------------------
 // [ Symbols ]

@@ -263,6 +263,11 @@ std_mods := []ModulePair{
     {path='../src/std/path.cy', section='path'},
     {path='../src/std/random.cy', section='random'},
     {path='../src/std/retry.cy', section='retry'},
+    {path='../src/std/encoding.cy', section='encoding'},
+    {path='../src/std/hash.cy', section='hash'},
+    {path='../src/std/url.cy', section='url'},
+    {path='../src/std/term.cy', section='term'},
+    {path='../src/std/glob.cy', section='glob'},
 }
 
 types := []TypeEntry{}

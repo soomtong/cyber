@@ -328,4 +328,16 @@ os.remove_dir_all(d1)!
 os.remove_dir_all(d2)!
 t.eq(false, os.file_exists(d1))
 
+-- hostname and home_dir.
+t.assert(os.hostname().len() > 0)
+if meta.system() != .windows:
+    saved := os.get_env('HOME')
+    os.set_env('HOME', '/home/ada/')!
+    t.eq('/home/ada', os.home_dir().?)
+    os.set_env('HOME', 'rel')!
+    t.eq(true, os.home_dir() == none)
+    if saved |h|:
+        os.set_env('HOME', h)!
+
+
 --cytest: pass

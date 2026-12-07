@@ -205,4 +205,37 @@ t.eq(' \t a b', ' \t a b\r\n'.trim_right())
 -- upper()
 t.eq('ABCXYZ', s.upper())
 
+-- split_once and split_once_last: the two sides of the first or the last separator.
+kv := 'name=ada=1'.split_once('=').?
+t.eq('name', kv.before)
+t.eq('ada=1', kv.after)
+t.eq(true, 'abc'.split_once('x') == none)
+t.eq(true, 'ab'.split_once('abc') == none)
+e := 'a=='.split_once('==').?
+t.eq('a', e.before)
+t.eq('', e.after)
+z := 'ab'.split_once('').?
+t.eq('', z.before)
+t.eq('ab', z.after)
+l := 'a.tar.gz'.split_once_last('.').?
+t.eq('a.tar', l.before)
+t.eq('gz', l.after)
+t.eq(true, 'x'.split_once_last('xyz') == none)
+t.eq(true, 'abc'.split_once_last('.') == none)
+z2 := 'ab'.split_once_last('').?
+t.eq('ab', z2.before)
+t.eq('', z2.after)
+r := 'é=ü'.split_once('=').?
+t.eq('ü', r.after)
+
+-- strip_prefix and strip_suffix: once, or `none`.
+t.eq('verbose', '--verbose'.strip_prefix('--').?)
+t.eq('-x', '---x'.strip_prefix('--').?)
+t.eq(true, 'verbose'.strip_prefix('--') == none)
+t.eq('abc', 'abc'.strip_prefix('').?)
+t.eq('', 'ab'.strip_prefix('ab').?)
+t.eq('main', 'main.cy'.strip_suffix('.cy').?)
+t.eq(true, 'main.cy'.strip_suffix('.zig') == none)
+t.eq(true, 'y'.strip_suffix('xy') == none)
+
 --cytest: pass

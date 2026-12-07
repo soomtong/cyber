@@ -35,6 +35,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"_fd_guard",      zErrFunc(fdGuard)},
     .{"_fd_unguard",    zErrFunc(fdUnguard)},
     .{"_args",          zErrFunc(_args)},
+    .{"_hostname",      zErrFunc(hostname)},
 };
 
 const types = [_]struct{[]const u8, C.BindType}{
@@ -1377,6 +1378,30 @@ pub fn stdinOp(t: *C.Thread) anyerror!C.Ret {
         .code = if (res.text != null) 1 else 0,
         .fail = @intFromEnum(res.fail),
     };
+    return C.RetOk;
+}
+
+/// `fn _hostname() -> str`: the name of this computer, `''` where the system can not tell (Windows reads
+/// `COMPUTERNAME` in `os.cy`).
+pub fn hostname(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, C.str);
+    if (comptime is_wasm or builtin.os.tag == .windows) {
+        ret.* = C.str_init(t, "");
+        return C.RetOk;
+    }
+    if (builtin.link_libc) {
+        // macOS's HOST_NAME_MAX of Zig is 72, shorter than the names that the system allows: ask libc with 256.
+        var buf: [256]u8 = undefined;
+        if (std.c.gethostname(&buf, buf.len) != 0) {
+            ret.* = C.str_init(t, "");
+            return C.RetOk;
+        }
+        ret.* = C.str_init(t, std.mem.sliceTo(&buf, 0));
+        return C.RetOk;
+    }
+    var buf: [std.posix.HOST_NAME_MAX]u8 = undefined;
+    const name = std.posix.gethostname(&buf) catch "";
+    ret.* = C.str_init(t, name);
     return C.RetOk;
 }
 

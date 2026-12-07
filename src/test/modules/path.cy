@@ -48,4 +48,17 @@ t.assert(path.is_absolute('/usr'))
 t.assert(!path.is_absolute('usr'))
 t.assert(!path.is_absolute(''))
 
+-- relative: the path from a directory to a target, by the strings only.
+t.eq('../c/d', path.relative('a/b', 'a/c/d').?)
+t.eq('.', path.relative('/a/b', '/a/b/').?)
+t.eq('b/c', path.relative('/a', '/a/b/c').?)
+t.eq('../..', path.relative('a/b/c', 'a').?)
+t.eq('../../b', path.relative('a', '../b').?)
+t.eq('x', path.relative('.', 'x').?)
+t.eq('x', path.relative('', 'x').?)
+t.eq('..', path.relative('/a', '/').?)
+t.eq(true, path.relative('/a', 'b') == none)
+t.eq(true, path.relative('a', '/b') == none)
+t.eq(true, path.relative('../x', 'y') == none)
+
 --cytest: pass

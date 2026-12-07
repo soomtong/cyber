@@ -44,7 +44,7 @@ api 가 필요할지 검토해줘." 구현 전. 각 항목은 착수할 때 새 
 | `Set.union` · `intersection` · `difference` (ES2025) | 없음 | `Set`에 셋 |
 | `String.normalize` · `localeCompare` | 유니코드 정규화 없음 | 뒤로(표 크기). 필요하면 NFC만 |
 | `split` 한 번 · 접두 떼기 | 없음 | `split_once` · `strip_prefix`(후보 목록) |
-| `Number.toFixed` · `toLocaleString` | 천 단위 구분 포매터 없음 | `float.fmt` 옵션에 그룹 구분자. `Intl` 전체는 범위 밖 |
+| `Number.toFixed` · `toLocaleString` | 이미 있다: `n.fmt(.dec, {sep=','})`, `x.fmt({places=2, sep=','})`(처음 초안이 놓침) | `Intl` 전체는 범위 밖 |
 | `BigInt` | 없음 | 쓰임 드묾. 뒤로 |
 | `Promise.all` · `race` · `allSettled` · `any` · `AbortSignal.timeout` | `Future` 조합 함수 없음, 시간 제한 `await` 없음 | `Future`에 `await_timeout(d) -> ?T`, 모듈 함수 `await_all` · `await_any`. fiber와 스레드 `Future` 둘 다 |
 | `atob` · `btoa` · `Buffer.from(s, 'base64' | 'hex')` | base64 · hex 없음 | 새 모듈 `encoding`(또는 `base64` · `hex`): Zig `std.base64` 바인딩, 표준 · URL-safe · 패딩 없음 |
@@ -64,7 +64,7 @@ api 가 필요할지 검토해줘." 구현 전. 각 항목은 착수할 때 새 
 | `dgram` · `net` Unix 소켓 · `tls.connect` | UDP, Unix domain socket, 공개 TLS 소켓 없음 | `net.udp_bind` · `send_to` · `recv_from`, `net.connect_unix`. TLS는 `http`의 것을 `net.Conn` 꼴로 |
 | `dns.resolveMx` · `resolveTxt` · `reverse` | `getaddrinfo`만 | 뒤로(직접 DNS 질의 구현 필요) |
 | `fs.watch` · `chokidar` | 없음 | `os.watch(path)` 생성기: Linux inotify · macOS kqueue/FSEvents · Windows `ReadDirectoryChangesW`. 중간 무게 |
-| `fs.glob` (Node 22) · `Bun.Glob` | 없음 | `path.glob(pattern)` · `path.match(pattern, name)`: `**` · `{a,b}` · `[...]`. `Dir.walk` 위에 |
+| `fs.glob` (Node 22) · `Bun.Glob` | 없음 | 새 모듈 `glob`: `glob.glob(pattern)` · `glob.match(pattern, name)`(2026-12-07 구현. `os`에 두면 `use os` 시작이 0.9 ms 늘어 따로 뺐다) |
 | `path.relative` · `resolve` · `parse` | 없음 | `path`에 `relative(from, to)` · `absolute` |
 | `process.on('SIGINT')` · `SIGTERM` | 신호 처리기 없음 | `os.on_signal(.interrupt) -> Future` 또는 `os.signals()` 생성기. 정리 후 끝내는 CLI에 필요 |
 | `os.hostname` · `homedir` · `totalmem` · `userInfo` · `process.memoryUsage` | `num_cpus`만 | `os.hostname` · `home_dir` · `user_name`. 작다 |
@@ -125,7 +125,7 @@ JS · Python 코드를 옮길 때 `xs.map(f)`는 세 줄 루프가 된다. 그�
 
 1. 작고 자주 쓰는 것(한 모듈 또는 core 메서드, 각 하루 안팎): `Set` 집합 연산 · `split_once` · `strip_prefix`,
    `encoding`(base64 · hex), `hash`(SHA-2 · HMAC · MD5), `url`, `path.relative` · `glob`, `random.uuid4`, `os.hostname` · `home_dir`,
-   터미널 색 · 너비, 숫자 그룹 포매터.
+   터미널 색 · 너비. 2026-12-07 모두 구현(모듈 이름은 사용자 결정: `encoding` · `hash` · `term`), 숫자 그룹 포매터는 이미 있었다.
 2. 스크립트 범위를 넓히는 것: `csv`, `compress`(gzip 풀기 · 묶기), `Future` 조합 · 시간 제한 `await`, 신호 처리기, `bytes`(바이너리
    읽기 · 쓰기), `net` UDP · Unix 소켓, HTTP 응답 스트리밍 · 프록시.
 3. 큰 것(각각 설계 문서부터): `http.serve`, `os.watch`, `sqlite`, numpy 배열 모듈(0.6 후보, 언어 변경 포함), fiber와 소켓의 이벤트 루프,

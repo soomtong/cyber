@@ -1103,6 +1103,25 @@ words := 0
 for text.lines() |line|:
     words += line.split().len()
 ```
+
+`split_once(sep)` cuts at the first `sep` only and gives a `StrSplit` with the `before` and the `after` side, or `none` when `sep` is not there, as Rust's `split_once` and Go's `strings.Cut`. `split_once_last(sep)` cuts at the last one. They read a key and a value, or a name and its extension, without a slice of pieces:
+```cy
+for {'host=example.com', 'port=8080=x', 'junk'} |line|:
+    kv := line.split_once('=') ?else continue
+    print('%{kv.before}: %{kv.after}')  --> host: example.com, then port: 8080=x
+
+ext := 'report.tar.gz'.split_once_last('.').?
+print(ext.after)                        --> gz
+```
+`strip_prefix(p)` and `strip_suffix(p)` give the string without `p` once, or `none` when it does not start or end with `p` (Rust's names). That tells both whether it was there and what is left; `trim_left(p)` instead removes `p` as often as it repeats and leaves the string as it is without it:
+```cy
+fn option_name(arg str) -> ?str:
+    return arg.strip_prefix('--')
+
+print(option_name('--verbose').?)       --> verbose
+print(option_name('file.txt') == none)  --> true
+print('main.cy'.strip_suffix('.cy').?)  --> main
+```
 A `for` over a string goes through its bytes. `str.is_ascii_digit(c)` and the other byte tests check each one:
 ```cy
 fn all_digits(s str) -> bool:
@@ -2045,6 +2064,15 @@ print(primes.contains(4))               --> false
 var sorted []int = primes.to_slice()
 sorted.sort()
 print(sorted)                           --> {2, 3, 5, 7}
+```
+
+`a.union(&b)`, `a.intersection(&b)`, `a.difference(&b)` (the values of `a` that are not in `b`) and `a.symmetric_difference(&b)` (in one but not in both) make a new set and leave both as they were, as Python's `|`, `&`, `-` and `^` and JavaScript's methods of the same names. `is_subset`, `is_superset` and `is_disjoint` compare two sets:
+```cy
+installed := Set[str]{'git', 'curl', 'jq'}
+needed := Set[str]{'git', 'jq', 'zig'}
+print(needed.difference(&installed))    --> {'zig'}
+print(needed.intersection(&installed).size())   --> 2
+print(Set[str]{'git'}.is_subset(&installed))     --> true
 ```
 
 ## Heaps.
@@ -6713,13 +6741,18 @@ fn (&Box[]) dup() -> T:
 * [Builtin modules.](#builtin-modules)
   * [Reading input.](#reading-input)
   * [Running programs.](#running-programs)
+  * [Terminal colors.](#terminal-colors)
   * [Files and directories.](#files-and-directories)
   * [TCP connections.](#tcp-connections)
   * [HTTP requests.](#http-requests)
+  * [Base64 and hex.](#base64-and-hex)
+  * [Hashes.](#hashes)
+  * [URLs.](#urls)
   * [JSON and TOON.](#json-and-toon)
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
   * [Paths.](#paths)
+  * [Globs.](#globs)
   * [Math.](#math)
   * [Dates and times.](#dates-and-times)
   * [Random numbers.](#random-numbers)
@@ -6958,6 +6991,21 @@ pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log'
 
 The older `os.exec(args)` runs one program and returns its `ExecResult`, like `os.cmd(args).run_status()`. It panics when the program can not be started.
 
+### Terminal colors.
+The `term` module styles text for a terminal: `term.red(text)`, `green`, `yellow`, `blue`, `gray`, `bold` and `dim`, and `term.style(text, {fg=.cyan, bg=.black, bold=true, dim=false, italic=false, underline=false})` for the rest. A style is written only when the output goes to a terminal that shows it, so `cyber app.cy > out.txt` and a pipe get plain text, as Node's `util.styleText` does. `NO_COLOR` (set and not empty) turns colors off and `FORCE_COLOR` (set, not empty and not `0`) turns them on (no-color.org), and `TERM=dumb` turns them off. Output to `eprint` asks about stderr:
+```cy
+use term
+
+print('%{term.green('ok')}  build')
+eprint(term.style('warning:', {fg=.yellow, bold=true}, .stderr) + ' the cache is old')
+```
+Each part of a style is turned off on its own (`\x1b[39m` ends the color, not everything), so a styled word can sit in a line of another style. `term.paint(text, style)` writes the codes always, `term.strip(text)` removes escape codes (CSI and OSC sequences) for the length of what a line shows, and `term.color_enabled(.stdout)` tells what `style` does. On Windows the console is asked to take the codes.
+
+`term.size()` is the `columns` and `rows` of the terminal (of stdout, or stderr when stdout is not one), `none` when there is none, and `term.width()` the columns or 80. `COLUMNS` and `LINES` come first, as in Python's `shutil.get_terminal_size`:
+```cy
+print('-'.repeat(term.width()))
+```
+
 ### Files and directories.
 `os.read_file(path)` returns the text of a file, and `error.Unicode` when it is not UTF-8, which tells text from a binary file. `os.write_file(path, text)` replaces a file. `os.open_dir(path)` opens a directory, and `dir.walk()` goes through it and every directory below it, depth-first: a directory comes before what is in it. Each `os.WalkEntry` has `path`, relative to the walked directory and joined with `/` (`\` on Windows), `name` and `kind`. The order inside one directory is the order of the OS, so sort the paths when the order matters:
 ```cy
@@ -7080,6 +7128,10 @@ os.write_file(work + '/data.csv', 'a,b\n1,2\n')!
 -- ... use it ...
 os.remove_dir_all(work)!
 ```
+
+To list the files whose paths fit a pattern such as `src/**/*.cy`, see [Globs](#globs).
+
+`os.hostname()` is the name of the computer, and `os.home_dir()` the home directory of the user (`HOME`, and `USERPROFILE` on Windows), `none` when it is not set, as Go's `os.UserHomeDir`.
 
 `os.cache_dir()` returns the directory for data that a program keeps between runs and that can be made again, such as downloads: `~/Library/Caches` on macOS, `LocalAppData` on Windows, and `XDG_CACHE_HOME` or `~/.cache` elsewhere, as Go's `os.UserCacheDir`. It is `none` when the variables that name it are not set. A program keeps its files in a directory of its own there, and makes it with `create_dir_all`. The age of a file is the difference between now and its modification time:
 ```cy
@@ -7373,6 +7425,92 @@ res := http.request('POST', 'https://httpbin.org/post', {
 })!
 ```
 WebAssembly has no HTTP.
+
+### Base64 and hex.
+The `encoding` module writes bytes as text and reads them back: base64 of RFC 4648 and hex, as Python's `base64` and `bytes.hex`, Go's `encoding/base64` and `encoding/hex`, and JavaScript's `Uint8Array.toBase64` and `toHex`. Encoding takes a `str` or bytes (`[]byte`, `[&]byte`) and gives a `str`; decoding gives `[]byte`, and `str.from_utf8` reads them as text:
+```cy
+use encoding
+
+print(encoding.base64_encode('user:secret'))       --> dXNlcjpzZWNyZXQ=
+bytes := encoding.base64_decode('aGVsbG8=')!
+print(str.from_utf8(bytes)!)                        --> hello
+print(encoding.hex_encode([]byte{0xca, 0xfe}))      --> cafe
+print(encoding.hex_decode('CA FE')!.len())          --> 2
+```
+`{url=true}` uses the URL-safe alphabet (`-` and `_` for `+` and `/`), and `{pad=false}` leaves off the `=` at the end, as a JWT or a token in a URL has them. Decoding takes the text with or without the padding, and skips ASCII white space, so base64 broken into lines (PEM, MIME) and hex with spaces between the bytes (`xxd -p`) decode as they are; white space is space, tab, the line breaks `\n` and `\r`, and `\v` and `\f`. `hex_encode(data, {upper=true})` writes `A` to `F`; `hex_decode` reads either case:
+```cy
+use random
+use json
+
+token := encoding.base64_encode(random.secure_bytes(16), {url=true, pad=false})   -- 22 characters
+-- The claims of a JSON web token, `header.claims.signature`, without checking its signature.
+parts := jwt.split('.')
+claims := json.parse(str.from_utf8(encoding.base64_decode(parts[1], {url=true})!)!)!
+```
+The errors of decoding are `encoding.Error`: `InvalidCharacter` (a character of neither the alphabet nor white space, such as `+` in URL-safe base64), `InvalidLength` (base64 that ends with one character of a group, or a hex digit without its pair, also before white space) and `InvalidPadding` (`=` that does not fill the last group, or that is followed by more than white space). The bits that the last character has past the last byte are not checked, as in Go, Python and JavaScript.
+
+### Hashes.
+The `hash` module computes cryptographic hashes and HMAC: SHA-2 (`.sha224`, `.sha256`, `.sha384`, `.sha512`), SHA-3 (`.sha3_256`, `.sha3_512`), BLAKE3, and MD5 and SHA-1 for the checksums that others still publish (both are broken for signatures). `hash.sha256(data)`, `sha512`, `blake3`, `sha1`, `md5` and `hash.digest(.sha384, data)` take a `str` or bytes and return a `hash.Digest`, whose `hex()` and `print` are lower-case hex, as `sha256sum` prints it, and whose `bytes` are the raw value. `hash.file(alg, path)` reads a file in blocks of 64 KiB, so a file larger than memory hashes too:
+```cy
+use hash
+
+print(hash.sha256('abc'))    --> ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+
+-- Check a download against the checksum next to it, `<hex>  <name>`.
+expected := os.read_file('app.tar.gz.sha256')!.split_once(' ').?.before
+if !hash.file(.sha256, 'app.tar.gz')!.matches(expected):
+    eprint('Checksum mismatch.')
+    os.exit(1)
+```
+A `hash.Hasher(alg)` hashes data that comes in parts: `update` with each part, then `finish` for the digest of all of them, as Python's `hashlib.sha256().update()` and Go's `hash.Hash`:
+```cy
+h := hash.Hasher(.blake3)
+for os.read_dir(dir)! |e|:
+    h.update(e.name)
+    h.update(os.read_file_bytes(dir + '/' + e.name)!)
+print(h.finish())
+```
+A `Hasher` is `NoCopy`, since a copy would share its state; `h.clone()` makes a hasher that goes on from the same point, for the digests of a common start with different ends. A `Digest` holds a slice, which can not be a `Map` key: key a map with `d.hex()`. Name a local `digest` or `sum` rather than `hash`, which hides the module.
+
+`hash.hmac(alg, key, msg)` signs a message with a key (RFC 2104), as a webhook or an API signs its requests. Check a signature that came with a request with `digest.matches(hex_text)` or `hash.equal(&a, &b)`: they compare in a time that does not depend on where the values differ, so an attacker can not find a valid signature byte by byte, which `==` would allow. `matches` takes hex of either case with white space between the bytes, and text that is not hex matches nothing. `hash.equal(a, b)` also compares two byte slices, for a signature in base64:
+```cy
+fn verified(secret str, body str, signature str) -> bool:
+    return hash.hmac(.sha256, secret, body).matches(signature.strip_prefix('sha256=') ?else '')
+```
+`hmac` with `.blake3` panics: BLAKE3 has a keyed mode of its own. The module does not hash passwords, which need a slow function such as Argon2.
+
+### URLs.
+The `url` module reads a URL of RFC 3986 into a `url.Url` and writes one back, as Python's `urllib.parse`, Go's `net/url` and JavaScript's `URL`. The parts keep the percent-encoding of the text, and a part that is not there is `none`, so `text()` (and `print`) gives the same text back:
+```cy
+use url
+
+u := url.parse('https://user@example.com:8080/docs/a%20b?q=cyber+lang#top')!
+print(u.host.?)                       --> example.com
+print(u.port.?)                       --> 8080
+print(u.path)                         --> /docs/a%20b
+print(url.decode_component(u.path)!)  --> /docs/a b
+print(u.params()!.get('q').?)         --> cyber lang
+```
+`port_or_default()` gives the port of the scheme when there is none (443 for `https`). A reference without a scheme or a host (`/a`, `../b`, `?page=2`) parses too, and `base.join(ref)` follows it from `base` as a browser follows a link, removing `.` and `..` segments (RFC 3986, section 5.2). A crawler resolves the links of a page this way:
+```cy
+page := url.parse('https://example.com/docs/guide/intro.html')!
+for {'setup.html', '../api/', '/', '//cdn.example.com/x.js', '#top'} |href|:
+    print(page.join(href)!)
+-- https://example.com/docs/guide/setup.html
+-- https://example.com/docs/api/
+-- https://example.com/
+-- https://cdn.example.com/x.js
+-- https://example.com/docs/guide/intro.html#top
+```
+A `url.Query` holds the name and value pairs of a query string in their order, as `URLSearchParams`: `get` gives the first value of a name, `get_all` all of them, and `add`, `set` and `remove` change it. `text()` encodes it as an HTML form does: a space is `+`, and a byte outside `A-Z a-z 0-9 - . _ ~` is `%XX`. A `url.Url` literal puts a URL together:
+```cy
+var q url.Query = {}
+q.add('q', 'rock & roll')
+q.add('page', '2')
+link := url.Url{scheme='https', host='example.com', path='/search', query=q.text()}
+print(link)                           --> https://example.com/search?q=rock+%26+roll&page=2
+```
+`url.encode_component(s)` encodes one part of a URL, such as a segment of a path, with `%20` for a space (JavaScript's `encodeURIComponent`), and `url.decode_component(s)` reads `%XX` back. The errors are `url.Error`: `InvalidCharacter` (a control character or a space anywhere, or a byte that a host can not have), `InvalidScheme` (`1a:b`, `:x`), `InvalidPort` and `InvalidEscape` (`%` without two hex digits, or bytes that are not UTF-8). A host with `:` needs brackets (`[::1]`), and `[]` or an IPvFuture `[v1.x]` is an `InvalidCharacter`. `text()` keeps a path from being read back as more: without a host, a path that starts with `//` gets `/.` before it, and a path whose first segment has a `:` gets `./`. A relative base keeps the result relative: `url.parse('a/b')!.join('../c')!` is `c`. `parse` does not check what a scheme needs: `https:x` has no host, and `http` checks that when it is asked to get it.
 
 ### JSON and TOON.
 The `json` module parses and writes JSON (RFC 8259). The `toon` module encodes and decodes [TOON](https://github.com/toon-format/spec) (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use `json.Value`:
@@ -7739,8 +7877,29 @@ path.is_absolute('/usr/bin')           --> true
 - `normalize` removes empty and `.` parts, removes a `..` together with the part before it and removes a trailing `/`. A `..` at the start of a relative path stays (`'../a'`), and `'/..'` is `'/'`. An empty path is `'.'`.
 - `base` and `dir` ignore a trailing `/`: `base('a/b/')` is `'b'` and `dir('a/b/')` is `'a'`. A path without `/` has the `dir` `'.'`.
 - `ext` is the end of the last part from its last `.`, with the `.`. A name that only starts with a `.` (`'.bashrc'`) has no extension. `stem` is the last part without `ext`.
+- `relative(base, target)` is the path from the directory `base` to `target`: `path.relative('a/b', 'a/c/d')` is `'../c/d'`, and the same place is `'.'`, as Go's `filepath.Rel` and Node's `path.relative`. It is `none` when one path is absolute and the other is not, or when `base` climbs out with `..` past the start of `target`. It reads `/` only, so on Windows paths on two drives (`C:/a`, `D:/b`) give a path that does not lead there.
 
 `os.baseName` and `os.dirname` were removed. Use `path.base` and `path.dir`.
+
+### Globs.
+The `glob` module finds files by a pattern of their paths, as a shell does. `glob.glob(pattern)` returns the paths of the files and directories that fit, sorted, as Python's `glob.glob(recursive=True)`, Node's `fs.glob` and Bun's `Glob.scan`; `glob.match(pattern, name)` tells whether a path fits, by the strings only:
+```cy
+use glob
+
+for glob.glob('src/**/*.{cy,zig}') |file|:
+    lines += os.read_file(file)!.lines().len()
+
+glob.match('src/**/*.{cy,zig}', 'src/std/os.zig')   --> true
+glob.match('*', '.env')                             --> false
+```
+- `*` is any run of characters but `/`, and `?` one character but `/`.
+- `[a-z]` is one of a set, and `[!a-z]` or `[^a-z]` one not in it. A `]` right after the `[` is in the set; there is no `\` inside the brackets.
+- `{cy,zig}` is one of the choices, and the choices can hold the others. Braces without a comma (`{a}`) and a `[` or `{` without its end are plain text. `glob.expand_braces(pattern)` writes the choices out.
+- `**` as a whole part is any number of directories, none included. At the end (`logs/**`) it gives everything below, files too.
+- `\` makes the next character plain: `\*` is a `*`. A pattern has `/` between its parts, on Windows too.
+- A wildcard does not match a `.` at the start of a name, so `*` leaves out hidden files as `ls` and bash do; write the `.` to match them (`.*`, `**/.env`).
+
+A relative pattern reads from the current directory and gives relative paths; a pattern that ends with `/` gives directories only, with the `/`. `**` does not go into hidden directories and does not follow links to directories, so it does not loop, as bash and Node's `fs.glob` (Python's `glob` follows them). A link that points nowhere is found by its name. A directory that can not be read is skipped, and a pattern that fits nothing gives `{}`, not an error.
 
 ### Math.
 The `math` module has the functions of C's `math.h` for `float` (`sqrt`, `sin`, `cos`, `atan2`, `exp`, `ln`, `log10`, `round`, `floor`, `ceil`, `abs`, `hypot` and more), the constants `pi`, `e`, `inf` and `nan`, and tests for the values that are not numbers:
@@ -8014,8 +8173,9 @@ The generator is not secure: its next values can be found from the values it gav
 random.secure_bytes(32)       -- []byte
 random.secure_int(0..10)      -- an integer of the range, equally likely
 random.token_hex(16)          -- 32 hex digits
+random.uuid4()                -- '1b4e28ba-2fa1-41d2-883f-0016d3cca427'
 ```
-They panic when the system has no secure source.
+They panic when the system has no secure source. `uuid4` is a UUID of version 4 (RFC 9562), as Python's `uuid.uuid4()` and JavaScript's `crypto.randomUUID()`.
 
 `math.random()` was moved: write `random.float()`.
 

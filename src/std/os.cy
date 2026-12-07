@@ -221,6 +221,7 @@ fn args() -> []str:
     return _args(type.id(RawBuffer[byte]))
 
 #[bind] fn _args(buffer_t int) -> []str
+#[bind] -fn _hostname() -> str
 
 --| Returns the path of a locally cached file of `url`.
 --| If no such file exists locally, it's fetched from `url`.
@@ -983,6 +984,24 @@ fn malloc(size int) -> Error!Ptr[void]:
         if ptr == none:
             return last_error()
         return ptr
+
+--| The name of this computer, as `hostname` prints it (`COMPUTERNAME` on Windows). Node's `os.hostname()`,
+--| Python's `socket.gethostname()`. `''` when the system does not tell.
+fn hostname() -> str:
+    #if meta.system() == .windows:
+        return get_env('COMPUTERNAME') ?else ''
+    #else:
+        return _hostname()
+
+--| The home directory of the user: `HOME`, and on Windows `USERPROFILE`. `none` when it is not set or, outside
+--| Windows, not an absolute path. Go's `os.UserHomeDir`, Node's `os.homedir()`.
+fn home_dir() -> ?str:
+    #if meta.system() == .windows:
+        dir := get_env('USERPROFILE') ?else return none
+        return if (dir.len() == 0) none else trim_seps(dir)
+    #else:
+        home := get_env('HOME') ?else return none
+        return if (!home.starts_with('/')) none else trim_seps(home)
 
 --| Returns the number of CPU cores on the current machine.
 fn num_cpus() -> int:

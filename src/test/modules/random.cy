@@ -110,4 +110,14 @@ for 0..200:
 t.eq(9, random.secure_int(9..10))
 _ = random.secure_int(int.min..int.max)
 
+-- uuid4: version 4, variant of RFC 9562, lower-case hex.
+id := random.uuid4()
+t.eq(36, id.len())
+t.eq('4', id[14..15])
+t.assert({'8', '9', 'a', 'b'}.contains(id[19..20]))
+for {8, 13, 18, 23} |i|:
+    t.eq('-', id[i..i + 1])
+t.eq(id.lower(), id)
+t.assert(random.uuid4() != id)
+
 --cytest: pass

@@ -792,6 +792,12 @@ fn test_modules(run: *Runner) void {
     run.case("modules/time_error_set_typo_error.cy");
     run.case("modules/time.cy");
     run.case("modules/toon.cy");
+    run.case("modules/encoding.cy");
+    run.case("modules/hash.cy");
+    run.case("modules/hash_blake3_hmac_panic.cy");
+    run.case("modules/hash_hasher_copy_error.cy");
+    run.case("modules/url.cy");
+    run.case("modules/glob.cy");
     run.case("modules/path.cy");
     run.case("modules/random.cy");
     run.case("modules/random_empty_range_panic.cy");
@@ -808,6 +814,9 @@ fn test_modules(run: *Runner) void {
         if (test_config.ffi and builtin.target.abi != .msvc) {
             run.case("modules/os.cy");
             run.case("modules/os_files.cy");
+            run.case("modules/hash_file.cy");
+            run.case("modules/term.cy");
+            run.case("modules/glob_files.cy");
             run.case("modules/net.cy");
             run.case("modules/net_ip.cy");
             run.case("modules/http.cy");

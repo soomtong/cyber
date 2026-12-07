@@ -149,7 +149,7 @@ When you need more than one value per item, copy the items into a list of struct
 
 ## Missing features
 
-list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` and only where the type is known), generator expressions, decorators, `with`, `try/except`, `raise`, inheritance, `*args`, `**kwargs`, `xs.map`, `xs.filter`, `abs`, `sum`, `sorted`, `enumerate`, `zip`, f-strings, the ternary `?:`, semicolons, `i++`.
+list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` and only where the type is known), generator expressions, decorators, `with`, `try/except`, `raise`, inheritance, `*args`, `**kwargs`, `xs.map`, `xs.filter` (write a `for` loop), `abs`, `sum`, `sorted`, `enumerate`, `zip`, f-strings, the ternary `?:`, semicolons, `i++`.
 
 ## Modules
 
@@ -162,7 +162,12 @@ list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` an
 - `json`, `toon`: parse and stringify, with a value tree.
 - `regex`: a regular expression engine without backtracking (linear time). `peg`: parsing expression grammars.
 - `time`: clocks, durations, dates and IANA time zones.
-- `path`: path strings with `/`: `path.join(a, b)`, `path.base(p)`, `path.dir(p)`, `path.ext(p)` (`'.txt'`), `path.stem(p)`, `path.normalize(p)`, `path.is_absolute(p)`. It does not touch the file system.
+- `encoding`: `encoding.base64_encode(x)`, `base64_decode(t)!` (bytes), `hex_encode` · `hex_decode`; `{url=true, pad=false}` for URL-safe base64.
+- `hash`: `hash.sha256(x).hex()`, `hash.file(.sha256, path)!`, `hash.Hasher(.blake3)` with `update` and `finish`, `hash.hmac(.sha256, key, msg).matches(hex)`.
+- `url`: `url.parse(text)!` gives a `url.Url` (`scheme`, `host` (`?str`), `port` (`?int`), `path`, `query` (`?str`)), `u.join(href)!`, `u.params()!.get('q')`, `url.Query` (`add`, `text()`), `url.encode_component(s)`.
+- `term`: `term.red(s)`, `green`, `yellow`, `bold`, `term.style(s, {fg=.cyan, bold=true})` (plain when the output is not a terminal, or with `NO_COLOR`), `term.width()`.
+- `path`: path strings with `/`: `path.join(a, b)`, `path.base(p)`, `path.dir(p)`, `path.ext(p)` (`'.txt'`), `path.stem(p)`, `path.normalize(p)`, `path.is_absolute(p)`, `path.relative(base, target)` (`?str`). It does not touch the file system.
+- `glob`: `glob.glob('src/**/*.{cy,zig}')` lists the files that fit, sorted; `glob.match(pattern, p)` tests a path string. `*` skips names that start with `.`.
 - `meta`, `cy` (the Cyber parser), `c` and `libc` (FFI) are for advanced use.
 
 An embedding host can refuse a module. Then `use name` fails with 'Failed to load module: name', 'Failed to resolve module `name`.' or a message from the host. Do not retry it; use what the host provides.

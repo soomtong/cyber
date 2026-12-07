@@ -105,3 +105,32 @@ fn is_absolute(p str) -> bool:
 
 fn trim_slashes(p str) -> str:
     return p.trim_right('/')
+
+--| The path that leads from the directory `base` to `target`, by reading the strings only: `relative('a/b',
+--| 'a/c/d')` is `'../c/d'`, and the same place is `'.'`. Go's `filepath.Rel`, Node's `path.relative`. `none` when
+--| one path is absolute and the other is not, or when `base` climbs out with `..` past where `target` starts, so
+--| that no path of names leads back.
+fn relative(base str, target str) -> ?str:
+    if is_absolute(base) != is_absolute(target):
+        return none
+    b := parts_of(normalize(base))
+    t := parts_of(normalize(target))
+    n := 0
+    while n < b.len() and n < t.len() and b[n] == t[n]:
+        n += 1
+    var res []str = {}
+    for b[n..] |part|:
+        if part == '..':
+            return none
+        res += '..'
+    for t[n..] |part|:
+        res += part
+    return if (res.len() == 0) '.' else res.join('/')
+
+-- The names of a normalized path, without `.` and the root.
+-fn parts_of(p str) -> []str:
+    var res []str = {}
+    for p.split('/') |part|:
+        if part.len() > 0 and part != '.':
+            res += part
+    return res

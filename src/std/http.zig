@@ -166,8 +166,11 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
         .redirects = @intCast(std.math.clamp(redirects, 0, std.math.maxInt(u16) - 1)),
         .path = if (C.str_bytes(path_s).len > 0) C.str_bytes(path_s) else null,
     };
-    const out = watched(&g.threaded, args, if (timeout_ns < 0) null else @intCast(timeout_ns), t);
+    var out = watched(&g.threaded, args, if (timeout_ns < 0) null else @intCast(timeout_ns), t);
     defer out.deinit(gpa);
+    // The VM asked to stop, but this thread does not stop at its checkpoint (a drop that runs to its end, or a host
+    // that took the request back): an error, so that `http.cy` does not send the request again.
+    if (out.fail == .interrupted and !C.thread_interrupted(t)) out.fail = .unknown;
 
     ret.* = .{
         .status = out.status,
@@ -224,73 +227,50 @@ const Args = struct {
     path: ?[]const u8 = null,
 };
 
-const Race = union(enum) {
-    done: Out,
-    /// What ended the watch: `.timed_out` or `.interrupted`.
-    watch: Fail,
-};
-
-/// Runs the request and a watch side by side: the watch ends at the time limit `ns`, or when the VM asks the
-/// thread `t` to stop. The first to end wins, and the other is canceled.
+/// Runs the request on a task of `threaded`, while this thread waits for it in parts of 100 ms and looks between
+/// them at the time limit `ns` and at whether the VM asks the thread `t` to stop. Either cancels the request. The
+/// wait is on an event that the request sets, not a second task: a canceled task can leave a signal on its worker
+/// thread that breaks a `connect` of another request there (Zig's `posixConnect` takes `EISCONN` after `EINTR`
+/// for a bug), so the requests that end by themselves cancel nothing.
 fn watched(threaded: *std.Io.Threaded, args: Args, ns: ?u64, t: *C.Thread) Out {
     const io = threaded.io();
-    var buf: [2]Race = undefined;
-    var select = std.Io.Select(Race).init(io, &buf);
-    select.concurrent(.done, request, .{args}) catch {
+    var done: std.Io.Event = .unset;
+    var future = io.concurrent(requestThenSet, .{ args, &done, io }) catch {
         // No thread to run it on: without the time limit, and the VM can not stop it.
         return request(args);
     };
-    select.concurrent(.watch, watch, .{ io, ns, t }) catch {
-        const first = select.await() catch Race{ .watch = .timed_out };
-        while (select.cancel()) |rest| freeRace(rest, args.alloc);
-        return switch (first) {
-            .done => |o| o,
-            .watch => |f| .{ .fail = f },
-        };
-    };
-    const first = select.await() catch Race{ .watch = .timed_out };
-    var late: ?Out = null;
-    while (select.cancel()) |rest| {
-        // The request can end between the time and its cancel. A `download` then renamed its file already: its
-        // result stands, rather than a time out over a file that was replaced.
-        if (first == .watch and first.watch == .timed_out and late == null and rest == .done and rest.done.fail == .none) {
-            late = rest.done;
-        } else {
-            freeRace(rest, args.alloc);
-        }
-    }
-    if (late) |o| return o;
-    return switch (first) {
-        .done => |o| o,
-        .watch => |f| .{ .fail = f },
-    };
-}
-
-fn freeRace(r: Race, alloc: std.mem.Allocator) void {
-    switch (r) {
-        .done => |o| o.deinit(alloc),
-        .watch => {},
-    }
-}
-
-/// How often the watch of a request looks at the stop request of the VM, in nanoseconds.
-const watch_part_ns: u64 = 100 * std.time.ns_per_ms;
-
-/// Sleeps until `ns` is up (`.timed_out`) or the VM asks `t` to stop (`.interrupted`), looking every 100 ms. A
-/// cancel ends the sleep; what it returns then is not read.
-fn watch(io: std.Io, ns: ?u64, t: *C.Thread) Fail {
     const end: ?std.Io.Timestamp = if (ns) |n| std.Io.Timestamp.now(io, .awake).addDuration(.fromNanoseconds(n)) else null;
     while (true) {
-        if (C.thread_interrupted(t)) return .interrupted;
+        if (C.thread_interrupted(t)) {
+            future.cancel(io).deinit(args.alloc);
+            return .{ .fail = .interrupted };
+        }
         var part: i96 = watch_part_ns;
         if (end) |e| {
             const left = std.Io.Timestamp.now(io, .awake).durationTo(e).toNanoseconds();
-            if (left <= 0) return .timed_out;
+            if (left <= 0) {
+                // The request can end between the time and its cancel. A `download` then renamed its file already:
+                // its result stands, rather than a time out over a file that was replaced.
+                const late = future.cancel(io);
+                if (late.fail == .none) return late;
+                late.deinit(args.alloc);
+                return .{ .fail = .timed_out };
+            }
             part = @min(part, left);
         }
-        io.sleep(.fromNanoseconds(part), .awake) catch return .timed_out;
+        done.waitTimeout(io, .{ .duration = .{ .raw = .fromNanoseconds(part), .clock = .awake } }) catch continue;
+        return future.await(io);
     }
 }
+
+fn requestThenSet(args: Args, done: *std.Io.Event, io: std.Io) Out {
+    const out = request(args);
+    done.set(io);
+    return out;
+}
+
+/// How often `watched` looks at the time limit and at the stop request of the VM, in nanoseconds.
+const watch_part_ns: i96 = 100 * std.time.ns_per_ms;
 
 fn request(args: Args) Out {
     return requestInner(args) catch |err| .{ .fail = failFor(err) };

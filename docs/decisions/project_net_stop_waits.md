@@ -20,19 +20,23 @@
 
 - `net`의 대기는 모두 `poll`(Windows `WSAPoll`)을 최대 100 ms씩 끊어 돈다(`wait_until` · `win_wait_until`, `wait_part_ms`). 대기
   루프의 체크포인트가 interrupt를 보고 스레드를 멈춘다. 새 API는 없다(`net`은 `@` 내장을 못 부르지만 루프 체크포인트로 충분).
-- POSIX: `recv` · `send` · `recvfrom` · `sendto`는 `MSG_DONTWAIT`로 먼저 하고 `EAGAIN`이면 기다린다(데이터가 있으면 시스템
-  호출 하나). 리스너는 non-blocking이라 `accept`가 `EAGAIN`이면 기다린다. 두 스레드가 한 리스너에서 깨어도 놓친 쪽이 다시
-  끊어 기다린다. macOS는 받은 소켓에 non-blocking이 따라와 풀어 준다.
+- 모든 소켓(연결 · 리스너 · 받은 소켓 · UDP)이 non-blocking이다(`nonblocking`). 호출은 먼저 해 보고 `EAGAIN` ·
+  `WSAEWOULDBLOCK`이면 끊어 기다린다(데이터가 있으면 시스템 호출 하나). 두 스레드가 한 리스너에서 깨어도 놓친 쪽이 다시 끊어
+  기다린다. POSIX는 `MSG_DONTWAIT`도 준다. 처음에는 POSIX 소켓을 blocking으로 두고 `MSG_DONTWAIT`에만 기댔는데, 둘째 리뷰가
+  macOS `send`는 blocking 소켓이면 그 플래그가 있어도 큰 버퍼의 자리를 기다린다는 것을 찾았다(`set_timeout`도 안 듣고 멈춤도
+  안 됨). Linux는 받은 소켓에 모드를 물려주지 않아 다시 건다.
 - 시간 제한은 `SO_RCVTIMEO`가 아니라 기한(`deadline`)으로 센다. `Conn` · `UdpSocket`이 `timeout` 필드를 가진다(`@send`가 복사).
   `setsockopt`는 더 걸지 않아(`check_timeout`은 검사만) 시간은 핸들마다다. 1000년 넘는 시간은 기한 없음(`Duration` 넘침 panic 방지).
-- Windows: `MSG_DONTWAIT`가 없어 모든 소켓(연결 · 리스너 · 받은 소켓 · UDP · `WSADuplicateSocket`의 복제)을 `FIONBIO`로 두고,
-  `WSAEWOULDBLOCK`이면 `win_wait_until`. 처음에는 `WSAPoll` 뒤 blocking 호출로 했으나, 리뷰가 큰 `write`(blocking `send`는 다 보낼
+- Windows: 복제(`WSADuplicateSocket`)도 `FIONBIO`로 다시 건다. 처음에는 `WSAPoll` 뒤 blocking 호출로 했으나, 리뷰가 큰 `write`(blocking `send`는 다 보낼
   때까지 돌아오지 않음)와 두 핸들이 같은 소켓을 읽는 경합을 짚었다. 복제는 모드를 잇지 않아 `sock_dup`이 다시 건다(빠뜨리면
   보낸 리스너의 `accept`가 막힌다, Windows 시험이 잡음).
-- `http`: 시간 제한이 없으면 요청을 VM 스레드에서 그대로 돌려 끊을 수 없었다. 시간 제한용 경주(`Io.Select`)를 늘 돌리고, 둘째
-  태스크 `watch`가 기한과 `cl_thread_interrupted`를 100 ms마다 본다. 멈춤이면 `_fetch`가 18을 돌려주고 `http.cy`의
-  `fetch_raw` 루프가 다시 부르며 체크포인트에서 멈춘다(`os.cmd`의 `CmdFail.interrupted`와 같은 꼴). 요청마다 `Threaded`
-  태스크가 하나 더 든다.
+- `http`: 시간 제한이 없으면 요청을 VM 스레드에서 그대로 돌려 끊을 수 없었다. 이제 요청은 늘 `Threaded` 태스크에서 돌고,
+  VM 스레드는 요청이 세우는 `Io.Event`를 100 ms씩 기다리며 기한과 `cl_thread_interrupted`를 본다(`watched`). 둘 중 하나면
+  요청을 cancel한다. 멈춤이면 `_fetch`가 18을 돌려주고 `http.cy`의 `fetch_raw` 루프가 다시 부르며 체크포인트에서 멈춘다
+  (`os.cmd`의 `CmdFail.interrupted`와 같은 꼴). 플래그가 그사이 지워졌으면(임베딩 호스트의 resume) 18 대신 `Unknown`이라
+  요청을 다시 보내지 않는다. 처음에는 시간 제한용 경주(`Io.Select`)에 감시 태스크를 붙였으나, 요청마다 감시 태스크를 cancel하는
+  것이 Zig std의 `connect` 버그(N-4, `EINTR` 뒤 `EISCONN`을 프로그래머 버그로 abort)를 더 자주 드러냈다. 이제 저절로 끝나는
+  요청은 아무것도 cancel하지 않는다. N-4는 감시 없는 기준선에서도 나는 기존 버그다.
 - 끊지 않는 것: `getaddrinfo`(`resolve`, `connect` · `listen` · `udp_bind` · `send_to`의 이름 찾기), Unix 소켓 `connect`(Linux 큐가
   찰 때만 기다림), 사용자 FFI. `Threaded`에 태스크를 못 띄우면 `http`도.
 - 대가: 기다리는 스레드가 100 ms마다 깬다. 멈추기까지 최대 약 100 ms.

@@ -172,7 +172,7 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
             rc := lc.connect(fd, as *addr[0], lc.socklen_t(addr.len()))
             c.blocking_end()
             if rc == 0:
-                _ = lc.fcntl(fd, lc.F_SETFL, flags)
+                nonblocking(int(fd))
                 return Conn{sock=int(fd)}
             code := lc.errno()
             if code == lc.EINTR:
@@ -204,7 +204,7 @@ fn listen_unix(path str) -> os.Error!Listener:
             code := ws.WSAGetLastError()
             _ = ws.closesocket(s)
             return os.from_win32_error(int(code))
-        listen_nonblocking(as[int] s)
+        nonblocking(as[int] s)
         return Listener{sock=as[int] s}
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(int(lc.AF_UNIX))!
@@ -217,7 +217,7 @@ fn listen_unix(path str) -> os.Error!Listener:
             _ = lc.close(fd)
             _ = os.remove_file(path)
             return err
-        listen_nonblocking(int(fd))
+        nonblocking(int(fd))
         return Listener{sock=int(fd)}
     #else:
         return error.Unsupported
@@ -306,6 +306,7 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
                 _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_SNDBUF, as *room, 4)
             #else:
                 _ = lc.setsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_BROADCAST, as *on, 4)
+            nonblocking(int(fd))
             return UdpSocket{sock=int(fd), family=a.family}
         #else:
             return error.Unsupported
@@ -1076,7 +1077,6 @@ const AF_INET = 2
             if so_err != 0:
                 _ = lc.close(fd)
                 return os.from_errno(int(so_err))
-        _ = lc.fcntl(fd, lc.F_SETFL, flags)
         return int(fd)
     #else:
         return error.Unsupported
@@ -1151,11 +1151,11 @@ const AF_INET = 2
     #else:
         return code == lc.linux.EAGAIN
 
--- A listener that does not block in `accept`: two threads that wait on one listener both wake for a client, and
--- the one that does not get it waits again where it can be stopped (`sock_accept`). On macOS a connection that it
--- accepts is made blocking again, as `recv` and `send` take `MSG_DONTWAIT`. On Windows, which has no such flag,
--- every socket is non-blocking (`win_nonblocking`).
--fn listen_nonblocking(sock Socket):
+-- Every socket of `net` is non-blocking: a call that would wait fails (`EAGAIN`, `WSAEWOULDBLOCK`), and the wait is
+-- `wait_until` or `win_wait_until`, in parts that a stopped thread leaves. A blocking socket can wait in the call
+-- itself: macOS `send` waits for room for all of a big buffer even with `MSG_DONTWAIT`, Windows has no such flag,
+-- and two threads that wake for one client on one listener would leave one of them in `accept`.
+-fn nonblocking(sock Socket):
     #if meta.system() == .windows:
         win_nonblocking(ws.SOCKET(sock))
     #else meta.system() == .macos or meta.system() == .linux:
@@ -1182,7 +1182,7 @@ const AF_INET = 2
             code := ws.WSAGetLastError()
             _ = ws.closesocket(s)
             return os.from_win32_error(int(code))
-        listen_nonblocking(as[int] s)
+        nonblocking(as[int] s)
         return as[int] s
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(a.family)!
@@ -1196,7 +1196,7 @@ const AF_INET = 2
             err := os.last_error()
             _ = lc.close(fd)
             return err
-        listen_nonblocking(int(fd))
+        nonblocking(int(fd))
         return int(fd)
     #else:
         return error.Unsupported
@@ -1218,8 +1218,10 @@ const AF_INET = 2
             fd := lc.accept(lc.c_int(sock), none, none)
             if fd != -1:
                 _ = lc.fcntl(fd, lc.F_SETFD, lc.FD_CLOEXEC)
+                -- macOS hands on the mode of the listener, Linux does not.
+                #if meta.system() == .linux:
+                    nonblocking(int(fd))
                 #if meta.system() == .macos:
-                    _ = lc.fcntl(fd, lc.F_SETFL, lc.fcntl(fd, lc.F_GETFL, lc.c_int(0)) && ~(as[lc.c_int] lc.O_NONBLOCK))
                     var on lc.c_int = 1
                     _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_NOSIGPIPE, as *on, 4)
                 return int(fd)
@@ -1285,7 +1287,8 @@ const AF_INET = 2
     #else:
         return error.Unsupported
 
--- `MSG_DONTWAIT`: a `recv` or a `send` that would wait fails with `EAGAIN`, and the wait is `wait_until`.
+-- `MSG_DONTWAIT`: a `recv` or a `send` that would wait fails with `EAGAIN`, and the wait is `wait_until`. The sockets
+-- are non-blocking too (`nonblocking`): the flag keeps a call from waiting on a socket that some other code made blocking.
 #[cond=meta.system() == .macos or meta.system() == .linux]
 -fn dontwait() -> lc.c_int:
     #if meta.system() == .macos:

@@ -300,8 +300,8 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 
 - `spawn` 스레드가 `accept` · `read` · `write` · `recv_from` · `send_to` · `connect`나 `http` 요청에서 기다리는 동안 main이
   끝나거나 panic하면 프로세스가 끝나지 않았다(panic 문구도 나오지 않음). 이제 그런 스레드는 약 100 ms 안에 멈춘다. 호스트의
-  `cl_vm_interrupt`도 같다. `net`의 대기를 100 ms씩 끊어 돌고 루프가 멈춤을 본다(POSIX는 `MSG_DONTWAIT` + `poll`, Windows는
-  모든 소켓이 non-blocking + `WSAPoll`). `http`는 시간 제한이 없어도 요청을 감시 태스크와 함께 돌린다. 이름 찾기(`resolve` 등)와
+  `cl_vm_interrupt`도 같다. `net`의 소켓은 모두 non-blocking이고 대기를 100 ms씩 끊어 돌며 루프가 멈춤을 본다(`poll` ·
+  `WSAPoll`). `http`는 시간 제한이 없어도 요청을 작업 스레드에서 돌리고 100 ms마다 멈춤을 본다. 이름 찾기(`resolve` 등)와
   사용자 FFI 호출은 끊지 않는다.
 - 깨지는 변경: `Conn` · `UdpSocket`의 `set_timeout`은 그 핸들에만 걸린다. 전에는 `spawn`으로 옮긴 연결의 한쪽에서 바꾸면
   `SO_RCVTIMEO`라 다른 쪽도 바뀌었다. 1000년 넘는 시간은 시간 제한 없음이다(전에는 `read`가 'The duration is out of range.' panic).

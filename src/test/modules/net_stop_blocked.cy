@@ -18,10 +18,12 @@ fn wait_datagram(s net.UdpSocket) -> !int:
     buf := []byte(16, 0)
     return s.recv_from(buf.span())!.size
 
--- A write that fills the buffers of a connection whose other side does not read.
+-- Writes that fill the buffers of a connection whose other side does not read. Each is bigger than the buffers, as
+-- macOS waits in a `send` for room for all of a big buffer on a blocking socket.
 fn wait_write(c net.Conn) -> !void:
-    big := []byte(64 * 1024 * 1024, 0)
-    c.write(big.span())!
+    chunk := []byte(1024 * 1024, 0)
+    while:
+        c.write(chunk.span())!
 
 -- A request to a server that takes it and does not answer.
 fn wait_http(port int) -> !int:
@@ -55,7 +57,7 @@ _ = spawn wait_datagram(udp)
 writer := net.connect('127.0.0.1', holder()!)!
 _ = spawn wait_write(writer)
 _ = spawn wait_http(holder()!)
-time.sleep(time.millis(50))
+time.sleep(time.millis(200))
 
 -- A time limit still ends the wait.
 timed := net.listen('127.0.0.1', 0)!

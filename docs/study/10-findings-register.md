@@ -975,6 +975,7 @@ print(h(get()))
 | F-273 확장(O-1) | 관리 전역에 쓴 spawn 스레드의 future를 버리면 전역이 dangling, 다음 `print(g)`가 segfault | 건전성 구멍 · use-after-free | 스레드 힙 sweep | segfault 뒤 abort(134) | segfault(139) |
 | O-14 | deny 셋을 켠 호스트에서 `meta.load('/etc/hosts')` | 보안(권한 우회) | deny가 구문 열거 | 읽힘, `Success` | 같음 |
 | N-3(2026-12-07, `binary` 리뷰) | `s := 'hello'; w(s.span())`에서 `fn w(d [&]byte): d[0] = 'J'`이 리터럴을 바꾼다(다음 `print('hello')`가 `Jello`, Map 키도 깨짐) | 건전성 구멍 · 불변 위반 | `str.span()`이 쓰기 가능한 `[&]byte`를 준다 | 실행 확인 | 미확인 |
+| N-4(2026-12-07, `net` 대기 리뷰) | spawn 스레드 셋이 로컬 서버에 `http.get` 3000회씩 하면 가끔 'programmer bug caused syscall error: ISCONN'으로 abort | 외부(Zig std) | `Io/Threaded.zig` `posixConnect`가 `EINTR` 뒤 `connect`를 다시 불러 `EISCONN`을 `errnoBug`로 본다. `EINTR`의 출처는 미확인(감시 태스크 cancel을 없앤 뒤에도 남) | 3 ~ 4번 중 1번, 134 | 미확인 |
 | O-15 | `#[bind]` 함수 값 호출의 집합 밖 오류 이름이 `else` 없는 `switch`에 닿음 | 타입 불변식 위반 → 호스트 abort | `chk_err_set`이 직접 호출에만 | Zig 안전 검사 panic, 134 | 같음, 134 |
 | O-16 | `[4]int{}`가 `[0]int`, `[2]int{1, 2, 3}`이 `[3]int` | accepts-invalid · 조용한 오답 | `sema_init.zig:354`가 타입을 원소 수로 바꿈 | 타입 이름 출력 뒤 OOB panic, 1 | 같음 |
 | O-17 | 17 MiB 소스의 오류 위치가 mod 2^24, 맞는 프로그램은 16 MiB 이름을 못 찾아 실패 | 고정 폭 넘침 | `Token.init`의 무검사 시프트 | 13108:79, 13108:72, 종료 1 | 같음 |

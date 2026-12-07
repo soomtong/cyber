@@ -34,7 +34,7 @@
   않는다. Windows PC로 `os_signal.cy` · `net_unix_udp.cy` · `await_timeout.cy`를 돌려야 한다(사용자에게 켜 달라고 요청).
 - 고침(`6bd58f77`, 결정 `project_net_stop_waits.md`, 사용자: "막히는 호출을 끊을 수 있게"): 소켓에 막힌 spawn 스레드가
   프로그램 끝 · panic을 막던 것. `net`의 대기를 100 ms씩 끊고 루프 체크포인트가 멈춘다. 리뷰 반영으로 Windows 소켓은 모두
-  non-blocking, `http`도 감시 태스크로 끊는다. macOS · Linux(docker) · Windows PC 시험. 곁에 Windows `AF_UNIX` EOF 멈춤도
+  non-blocking(macOS `send`는 blocking 소켓이면 `MSG_DONTWAIT`도 무시), `http`는 VM 스레드가 100 ms씩 보며 끊는다. macOS · Linux(docker) · Windows PC 시험. 곁에 Windows `AF_UNIX` EOF 멈춤도
   사라졌다(HEAD 11/60 → 0/60, 기제 미확인). 남은 것: 이름 찾기 · FFI는 못 끊음, 멈춘 스레드의 소켓 fd는 닫히지 않음(임베딩에서
   다시 돌리면 누수, 결정 문서 끝).
 - HTTP 끝(결정 `project_http_download.md`, `375f5ba7`): `http.download(url, path)`. 2xx 본문을 `path` 옆
@@ -44,6 +44,8 @@
   표를 2048바이트까지 엿봄). Zig `Client.fetch`도 같은 64라 같은 버그다.
 - Windows PC 검증(2026-12-07): 시험 목록 모두 통과, `net` Windows 분기 고침 넷. `AF_UNIX` 멈춤은 위 고침으로 풀림.
 - Windows의 `src/test/modules/net.cy`는 8.5초 걸린다(HEAD도 같음, 원인 미조사).
+- 기존 버그(findings 6절 N-4): 동시 `http.get` 수천 번에 가끔 'ISCONN' abort. Zig std `posixConnect`의 `EINTR` 처리. `EINTR`
+  출처 미확인(재현 `/private/tmp/claude-501/s/097402148106/scratchpad/review2/v4.cy`).
 - 다음: 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위

@@ -11,8 +11,8 @@
   `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
   `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
-  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `f3e841dd`(16단계 모두 rc=0).
-- 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `ed9ff1f`(push 안 함). 작업 트리 깨끗.
+  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `ea4387ef`(16단계 모두 rc=0).
+- 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `eaaaedd`(push 안 함). 작업 트리 깨끗.
 
 ## 방금 끝낸 일: API 빈틈 2순위(사용자: "2단계 진행하자")
 
@@ -46,6 +46,10 @@
 - Windows의 `src/test/modules/net.cy`는 8.5초 걸린다(HEAD도 같음, 원인 미조사).
 - 기존 버그(findings 6절 N-4): 동시 `http.get` 수천 번에 가끔 'ISCONN' abort. Zig std `posixConnect`의 `EINTR` 처리. `EINTR`
   출처 미확인(재현 `/private/tmp/claude-501/s/097402148106/scratchpad/review2/v4.cy`).
+- 기다리는 API 모델(결정 `project_io_blocking_model.md`, `ea4387ef`, 사용자: "api 디자인해서 잘 구분되도록"): 동기 꼴
+  함수 하나, 동시성은 부르는 쪽, `try_` · `Duration` 이름 규칙. `Trap.caught` → `try_wait`, `wait_ms` → `wait(timeout)`.
+  `Duration`을 core로(사용자 결정, `time.Duration`은 별칭). `format` 본문은 Zig(`durFormat`)라 시작 비용 +0.2 ms.
+  남은 것: fiber 안 `net`의 poller(규칙 3), 막히는 호출 오프로드(규칙 4), `Cmd.timeout_ms` → `Duration`(승인 전).
 - 다음: 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위

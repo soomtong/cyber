@@ -454,7 +454,8 @@ fn await_timeout(fut Future[%E!%T], d Duration) -> (TimeoutError || E)!T:
 
 -- For `net`: whether a wait here suspends a fiber instead of the thread, as for `sleep`.
 fn _in_fiber() -> bool:
-    return in_fiber_()
+    -- Not in a cancelled fiber, whose cleanup waits with the thread (`@in_fiber`).
+    return @in_fiber()
 
 -- For `net` in a fiber: waits for the socket `fd` to be ready for `events` (`POLLIN`, `POLLOUT`) or to fail, up to
 -- the monotonic time `end`. Only the fiber waits: the thread polls the socket with those of its other fibers

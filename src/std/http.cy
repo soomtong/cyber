@@ -184,7 +184,15 @@ fn request(method str, url str, opts Options) -> Error!Response:
 
 -- `_fetch`, again while it returns 18: the VM asked the thread to stop, and the checkpoint of the loop stops it. The
 -- result is never taken for that of the request.
+-- In a fiber only the fiber waits: the request runs on a thread of the worker pool
+-- (`docs/decisions/project_io_blocking_model.md` 규칙 4). A fiber that is cancelled meanwhile does not stop the
+-- request: it runs until it ends or its `timeout` passes.
 -fn fetch_raw(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str) -> FetchRaw:
+    if time._in_fiber():
+        return (spawn fetch_now(method, url, headers, body, has_body, timeout_ns, redirects, path)).await()
+    return fetch_now(method, url, headers, body, has_body, timeout_ns, redirects, path)
+
+-fn fetch_now(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str) -> FetchRaw:
     while:
         c.blocking_begin()
         raw := _fetch(method, url, headers, body, has_body, timeout_ns, redirects, path)

@@ -427,6 +427,13 @@ pub fn waitTimer(t: *cy.Thread, epoch: u32) void {
     fireTimers(t);
 }
 
+/// Whether fibers of the thread wait for timers or sockets: a queued task of a spawned thread that this thread ran
+/// itself would hold them up until it ends, such as a request of `http` that a fiber handed to the pool. The wait
+/// leaves the tasks to the workers then.
+pub fn needsThread(t: *const cy.Thread) bool {
+    return t.fd_waits.count() > 0 or t.timer_ids.count() > 0;
+}
+
 /// `cl_vm_wait`: the host waits up to `ns` for the sockets and the spawned threads of a suspended eval.
 pub fn hostWait(t: *cy.Thread, ns: i64) void {
     if (ns <= 0) return;

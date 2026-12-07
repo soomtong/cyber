@@ -48,6 +48,9 @@ const types = [_]struct{[]const u8, C.BindType}{
 };
 
 pub fn bind(_: ?*C.VM, mod: ?*C.Sym) callconv(.c) C.Bytes {
+    // Part of the standard library, so that it calls the fiber helpers of core (`@in_fiber`, `@await_fd`) without
+    // loading `time`.
+    C.mod_std(mod.?);
     for (funcs) |e| {
         C.mod_add_func(mod.?, e.@"0", e.@"1");
     }
@@ -187,6 +190,10 @@ const CmdFail = enum(i64) {
     /// The stages were stopped because the VM was asked to stop, but the calling thread does not stop at its
     /// checkpoint (a drop that runs to its end). An error, so that the caller does not loop.
     stopped = 12,
+    /// A read of stdin in a fiber would wait: the fiber waits for stdin and calls again (`stdin_op` in `os.cy`).
+    would_block = 13,
+    /// A read of stdin in a fiber found another thread reading it: the fiber sleeps a little and calls again.
+    stdin_busy = 14,
 };
 
 /// `.interrupted` only when the checkpoint of `t` stops it: the script loops until then (`Cmd.launch`, `proc_op`).
@@ -1215,13 +1222,18 @@ const StdinOp = enum(i64) {
     read = 3,
 };
 
-const ReadSome = enum { data, eof, interrupted };
+const ReadSome = enum { data, eof, interrupted, would_block };
 
 /// Reads what stdin has into `stdin_buf.pending`. A POSIX stdin is polled so that the host can stop the VM while the
 /// script waits (`cl_vm_interrupt`). Windows and wasm block in the read.
-fn stdinReadSome(t: *C.Thread) !ReadSome {
+fn stdinReadSome(t: *C.Thread, nowait: bool) !ReadSome {
     const file = std.Io.File.stdin();
     if (comptime !is_wasm and builtin.os.tag != .windows) {
+        if (nowait) {
+            var fds = [_]std.posix.pollfd{.{ .fd = file.handle, .events = std.posix.POLL.IN, .revents = 0 }};
+            const n = std.posix.poll(&fds, 0) catch 1;
+            if (n == 0) return .would_block;
+        }
         while (true) {
             if (C.thread_interrupted(t)) return .interrupted;
             var fds = [_]std.posix.pollfd{.{ .fd = file.handle, .events = std.posix.POLL.IN, .revents = 0 }};
@@ -1256,7 +1268,7 @@ const StdinResult = struct {
 };
 
 /// The next line without its line break (`\n` or `\r\n`). The last line can be without one.
-fn stdinLine(t: *C.Thread) StdinResult {
+fn stdinLine(t: *C.Thread, nowait: bool) StdinResult {
     const b = &stdin_buf;
     while (true) {
         if (std.mem.indexOfScalarPos(u8, b.pending.items, b.scanned, '\n')) |idx| {
@@ -1267,10 +1279,11 @@ fn stdinLine(t: *C.Thread) StdinResult {
             return .{ .text = line };
         }
         b.scanned = b.pending.items.len;
-        const got = stdinReadSome(t) catch |err| return .{ .fail = cmdFailFor(t, err) };
+        const got = stdinReadSome(t, nowait) catch |err| return .{ .fail = cmdFailFor(t, err) };
         switch (got) {
             .data => {},
             .interrupted => return .{ .fail = cmdFailFor(t, error.CmdInterrupted) },
+            .would_block => return .{ .fail = .would_block },
             .eof => {
                 if (b.pending.items.len == 0) return .{};
                 const line = stdin_alloc.dupe(u8, b.pending.items) catch return .{ .fail = .out_of_memory };
@@ -1282,13 +1295,14 @@ fn stdinLine(t: *C.Thread) StdinResult {
 }
 
 /// The rest of the input.
-fn stdinAll(t: *C.Thread) StdinResult {
+fn stdinAll(t: *C.Thread, nowait: bool) StdinResult {
     const b = &stdin_buf;
     while (true) {
-        const got = stdinReadSome(t) catch |err| return .{ .fail = cmdFailFor(t, err) };
+        const got = stdinReadSome(t, nowait) catch |err| return .{ .fail = cmdFailFor(t, err) };
         switch (got) {
             .data => {},
             .interrupted => return .{ .fail = cmdFailFor(t, error.CmdInterrupted) },
+            .would_block => return .{ .fail = .would_block },
             .eof => {
                 const text = stdin_alloc.dupe(u8, b.pending.items) catch return .{ .fail = .out_of_memory };
                 stdinDrop(b.pending.items.len);
@@ -1322,7 +1336,7 @@ const win = struct {
 fn stdinPassword(t: *C.Thread) StdinResult {
     const handle = std.Io.File.stdin().handle;
     if (comptime has_termios) {
-        const old = std.posix.tcgetattr(handle) catch return stdinLine(t);
+        const old = std.posix.tcgetattr(handle) catch return stdinLine(t, false);
         var quiet = old;
         quiet.lflag.ECHO = false;
         quiet.lflag.ECHONL = true;
@@ -1338,20 +1352,20 @@ fn stdinPassword(t: *C.Thread) StdinResult {
         var prev_int: std.posix.Sigaction = undefined;
         if (!trapped) std.posix.sigaction(.INT, &act, &prev_int);
         defer if (!trapped) std.posix.sigaction(.INT, &prev_int, null);
-        std.posix.tcsetattr(handle, .FLUSH, quiet) catch return stdinLine(t);
+        std.posix.tcsetattr(handle, .FLUSH, quiet) catch return stdinLine(t, false);
         defer std.posix.tcsetattr(handle, .FLUSH, old) catch {};
-        return stdinLine(t);
+        return stdinLine(t, false);
     } else if (comptime builtin.os.tag == .windows) {
         var mode: u32 = 0;
-        if (!win.GetConsoleMode(handle, &mode).toBool()) return stdinLine(t);
+        if (!win.GetConsoleMode(handle, &mode).toBool()) return stdinLine(t, false);
         _ = win.SetConsoleMode(handle, mode & ~win.ENABLE_ECHO_INPUT);
         defer _ = win.SetConsoleMode(handle, mode);
-        const res = stdinLine(t);
+        const res = stdinLine(t, false);
         // The console does not echo the Enter either.
         std.Io.File.stdout().writeStreamingAll(stdx.io(), "\r\n") catch {};
         return res;
     } else {
-        return stdinLine(t);
+        return stdinLine(t, false);
     }
 }
 
@@ -1359,21 +1373,32 @@ fn stdinPassword(t: *C.Thread) StdinResult {
 /// `fail` is a `CmdFail`: `interrupted` (11) when the checkpoint of `t` stops it, so the script calls again.
 pub fn stdinOp(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, CmdRaw);
-    const op_n = C.thread_int(t);
+    const op_flags = C.thread_int(t);
     const n = C.thread_int(t);
+    // 16: in a fiber, return `would_block` instead of waiting for stdin.
+    const nowait = op_flags & 16 != 0;
+    const op_n = op_flags & ~@as(i64, 16);
     if (op_n < 0 or op_n > @intFromEnum(StdinOp.read)) return C.thread_ret_panic(t, "Unknown op.");
     const op: StdinOp = @enumFromInt(op_n);
 
-    stdin_buf.mutex.lockUncancelable(stdx.io());
+    if (nowait) {
+        if (!stdin_buf.mutex.tryLock()) {
+            ret.* = .{ .out = C.str_init(t, ""), .err = C.str_init(t, ""), .code = 0, .fail = @intFromEnum(CmdFail.stdin_busy) };
+            return C.RetOk;
+        }
+    } else {
+        stdin_buf.mutex.lockUncancelable(stdx.io());
+    }
     const res: StdinResult = switch (op) {
-        .read_line => stdinLine(t),
-        .read_all => stdinAll(t),
+        .read_line => stdinLine(t, nowait),
+        .read_all => stdinAll(t, nowait),
         .read_password => stdinPassword(t),
         .read => b: {
             const b = &stdin_buf;
             if (b.pending.items.len == 0) {
-                const got = stdinReadSome(t) catch |err| break :b .{ .fail = cmdFailFor(t, err) };
+                const got = stdinReadSome(t, nowait) catch |err| break :b .{ .fail = cmdFailFor(t, err) };
                 if (got == .interrupted) break :b .{ .fail = cmdFailFor(t, error.CmdInterrupted) };
+                if (got == .would_block) break :b .{ .fail = .would_block };
             }
             const len = @min(@as(usize, @intCast(@max(n, 0))), b.pending.items.len);
             const text = stdin_alloc.dupe(u8, b.pending.items[0..len]) catch break :b .{ .fail = .out_of_memory };

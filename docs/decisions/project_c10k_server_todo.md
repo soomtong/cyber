@@ -15,8 +15,8 @@
 ## 할 일
 
 1. 규칙 3: fiber 안 `net` 대기를 스레드의 poller(kqueue · epoll · WSAPoll)에 맡긴다. 길목은 `net.cy`의 `wait_until`.
-   (진행 중, `project_io_blocking_model.md`)
-2. 규칙 4: fiber 안의 막히는 호출(DNS, 파일, `os.cmd`)을 워커 풀로. (진행 중)
+   (2026-12-08 됨, `project_io_blocking_model.md` "규칙 3 구현")
+2. 규칙 4: fiber 안의 막히는 호출(DNS, `http`, `os.cmd`)을 워커 풀로. (2026-12-08 됨, 파일은 넘기지 않음)
 3. 시험: TCP 에코 서버를 fiber로(`scope` + 연결마다 `s.start`), 동시 연결 1만 개. 메모리(연결당 바이트)와 지연을 잰다.
    poller가 fd 1만 개에서 버티는지(macOS `ulimit -n`, kqueue · epoll이면 문제없고 `poll` 배열이면 O(n)).
    2026-12-08 규칙 3은 대기마다 `poll` 배열을 새로 만든다(O(n)). 한 스레드 fiber 에코 100개는 170 ms.

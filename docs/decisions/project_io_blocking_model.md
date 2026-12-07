@@ -44,14 +44,14 @@
 
 규칙 1 · 2로 API는 섞이지 않는다. 섞이는 것은 맥락이다.
 
-| 부르는 곳 | `time.sleep` · `await` | `net` · `http` | `os.cmd` · 파일 · stdin |
-| --- | --- | --- | --- |
-| 메인 스레드 | 스레드가 잔다 | 스레드가 잔다(100 ms씩) | 스레드가 잔다 |
-| spawn 스레드 | 스레드가 잔다 | 스레드가 잔다(100 ms씩) | 스레드가 잔다 |
-| fiber | fiber만 | fiber만(규칙 3) | 지금은 스레드 전체(규칙 4 할 일) |
+| 부르는 곳 | `time.sleep` · `await` | `net` 소켓 | `http` · DNS · `os.cmd` 실행 | stdin | `Process` · 파일 · C |
+| --- | --- | --- | --- | --- | --- |
+| 메인 스레드 | 스레드가 잔다 | 스레드(100 ms씩) | 스레드 | 스레드 | 스레드 |
+| spawn 스레드 | 스레드가 잔다 | 스레드(100 ms씩) | 스레드 | 스레드 | 스레드 |
+| fiber | fiber만 | fiber만(규칙 3) | fiber만, 워커가 돈다(규칙 4) | fiber만(POSIX) | 스레드 |
 
-fiber 안의 `net`이 스레드를 막는 것이 남은 구멍이다. 같은 코드를 fiber로 옮겨도 틀리지는 않고 느릴 뿐이다(함수 색이 없어
-고칠 때 부르는 쪽이 바뀌지 않는다).
+2026-12-08 처음에는 fiber 안의 `net`이 스레드를 막았다. 남은 칸(마지막 열)은 같은 코드를 fiber로 옮겨도 틀리지 않고 느릴
+뿐이다(함수 색이 없어 고칠 때 부르는 쪽이 바뀌지 않는다).
 
 ## 이번에 고친 것
 
@@ -95,7 +95,52 @@ fiber 안의 `net`이 스레드를 막는 것이 남은 구멍이다. 같은 코
   - `scope` 본문의 fiber는 본문이 끝난 뒤 돌아, 연결마다 fiber를 더하는 서버는 아직 쓸 수 없다. 같은 listener에서
     `accept`하는 fiber N개로 쓴다.
 
+## 규칙 4 구현 (2026-12-08)
+
+- 워커로 넘김: fiber 안이면 `(spawn f(args)).await()`로 그 fiber만 기다린다. 인자와 결과가 `str` · `int` · `[]T`라
+  보낼 수 있다.
+  - `http`의 `fetch_raw`(요청 하나 통째로)
+  - `net.lookup`: 이름일 때만. 주소는 `parse_ip`로 거르고 스레드에서 바로 한다.
+  - `os.Cmd`의 `run` · `read` · `run_status`(`cmd_run`)
+- 넘긴 일은 fiber가 취소돼도 끝까지 돈다(Go · tokio `spawn_blocking`과 같다). 시간 제한(`timeout`)이 끝을 정한다.
+  프로그램이 끝나면 다른 spawn 스레드처럼 멈춘다.
+- stdin(POSIX): 넘기지 않는다. 워커가 줄을 읽고 fiber가 취소되면 그 줄을 잃기 때문이다. 대신 `_stdin_op`이 기다리지 않는
+  모드(op + 16)에서 `CmdFail.would_block`(13)을 주고, fiber는 `@await_fd(0, POLLIN)`으로 기다린 뒤 다시 부른다.
+  `read_password`는 터미널 echo를 끈 채 기다려야 해 스레드로 읽는다. Windows 콘솔은 `WSAPoll`할 수 없어 스레드로 읽는다.
+- `Trap.wait`: fiber 안이면 `try_wait`와 `@fiber_sleep(20 ms)`를 되풀이한다. 신호는 20 ms 안에 본다.
+- 넘기지 않은 것:
+  - 실행 중인 `os.Process`의 메서드: 취소된 fiber의 `Process`가 사라지는데 워커가 그 `CmdProc`을 읽으면 해제 뒤
+    사용이다. 파이프 fd를 poll하는 길이 맞고 할 일로 남긴다.
+  - 파일: 로컬 디스크 읽기는 짧아 스레드를 건너는 비용이 더 크다(Go는 넘기고 tokio는 `spawn_blocking`). 필요하면
+    스크립트가 `spawn`한다.
+  - C 함수: 무엇이 막히는지 VM이 모른다.
+- `os`는 `time`을 싣지 않아(시작 +1.6 ms) core의 `@in_fiber` · `@await_fd` · `@fiber_sleep` · `@mono_ns`를 부른다.
+  `@` 함수는 builtin 모듈만 부를 수 있어, 새 C API `cl_mod_std(mod)`로 CLI의 `os`를 표준 모듈로 표시한다.
+  `net` · `http`는 `time`을 이미 싣고 `time._in_fiber` · `_await_socket`을 쓴다.
+- `deny_spawn` 호스트: `spawn`은 컴파일 때 막히지만 `os` · `net` · `http`는 CLI의 로더만 싣는다. 임베딩 호스트에는 없다.
+- 리뷰(Fable)에서 고친 것:
+  - 취소된 fiber의 `@deinit`이 정리로 명령을 돌리면 `await`에서 끝나 정리가 잘렸다(회귀). 취소된 fiber는 기다리지 않기
+    때문이다. 이제 `@in_fiber`가 취소된 fiber에서 false를 줘 스레드로 끝까지 기다린다. `time._in_fiber`도 같다.
+  - 기다리는 스레드가 큐의 작업(넘긴 명령)을 직접 돌려, 그 작업이 끝날 때까지 다른 fiber가 멈췄다. 이제 fiber 하나만
+    기다리고 타이머 · 소켓 대기가 없을 때만 직접 돌린다.
+  - `cmd_run`이 워커를 blocking으로 표시하지 않아 동시 명령이 CPU 수 - 1개로 묶였다(fiber 60개의 `sleep 0.5`가 3.7초 →
+    0.7초).
+  - stdin의 nowait 호출이 다른 스레드가 쥔 잠금을 스레드째 기다렸다. 이제 `tryLock`하고, 실패하면 `CmdFail.stdin_busy`(14)를
+    주며 fiber가 10 ms 잔다.
+- 남긴 것:
+  - 시작 비용: 넘김 경로의 `spawn` 인스턴스는 fiber를 쓰지 않는 스크립트에도 컴파일된다. `os.cmd(...).run()`
+    10.7 → 11.3 ms, `http.get` 12.0 → 12.6 ms, `net.connect` 12.6 → 13.2 ms(ReleaseSafe, hyperfine). `use os`만은 그대로다.
+    줄이려면 워커 제출을 Zig 호스트 함수로 옮긴다.
+  - fiber 안의 `Trap.wait()`는 다른 fiber가 없어도 초당 50번 깬다. 신호 self-pipe를 `@await_fd`로 기다리면 없어진다
+    (`Trap`의 `Future`화와 함께).
+  - `os`를 표준 모듈로 표시하면 컴파일러가 `os` 호출을 "스크립트를 돌리지 않음"으로 보아 빌림 인자의 런타임 표시를 뺀다.
+    그런데 fiber를 멈추는 `os` 호출 동안 다른 fiber의 스크립트가 돈다. `time.sleep` · `Future.await`에도 있던 구조이고
+    메모리 오류는 재현되지 않았다. 멈출 수 있는 builtin 호출을 "스크립트를 돌릴 수 있음"으로 보는 것을 할 일로 둔다.
+
 ## 할 일
 
-- 규칙 4: fiber 안의 막히는 호출을 워커 풀로. `http`는 이미 `io.concurrent`로 VM 스레드가 따로 기다린다.
+- fiber 안의 `os.Process` 읽기 · 기다리기: 파이프 fd를 `@await_fd`로 기다린다(POSIX). Windows는 워커로.
 - `Trap`을 `Future`로(`wait_any`에 신호를 섞기, `project_future_timeout.md`).
+- 멈출 수 있는 builtin 호출(`time.sleep`, `Future.await`, fiber 안의 `os` · `net` 대기)을 빌림 검사에서 "스크립트를 돌릴 수
+  있음"으로 보기(`sema_move.mayRunScript`, `sema_alias.callMayRunScript`).
+- 넘김 경로의 시작 비용(+0.6 ms): 워커 제출을 Zig 호스트 함수로.

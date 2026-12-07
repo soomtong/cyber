@@ -7073,3 +7073,28 @@ fn @fd_wait(fut &FutureValue[void], fd int, events int)
 -- For `time._socket_closed`: the fibers of this thread that wait for the socket `fd` go on (`fiber_wait.wakeFd`).
 #[bind]
 fn @fd_wake(fd int)
+
+-- For the standard modules (`os`, which does not load `time`): whether a wait here suspends a fiber instead of the
+-- thread, as for `time.sleep`.
+#[bind]
+fn @in_fiber() -> bool
+
+-- Nanoseconds of the monotonic clock.
+#[bind]
+fn @mono_ns() -> int
+
+#[bind]
+fn @timer_add(fut &FutureValue[void], ns int)
+
+-- For the standard modules: a fiber waits until the file descriptor `fd` is ready for `events` (`POLLIN` is 1,
+-- `POLLOUT` 4) or fails, and the other fibers of the thread run meanwhile (`fiber_wait.pollFds`).
+fn @await_fd(fd int, events int):
+    fut := Future(void)
+    @fd_wait(as[&FutureValue[void]] fut.inner, fd, events)
+    fut.await()
+
+-- For the standard modules: a fiber sleeps `ns` nanoseconds, as `time.sleep` does in a fiber.
+fn @fiber_sleep(ns int):
+    fut := Future(void)
+    @timer_add(as[&FutureValue[void]] fut.inner, ns)
+    fut.await()

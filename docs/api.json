@@ -1681,7 +1681,7 @@
     {"module": "os", "name": "Trap", "syntax": "Trap", "kind": "struct", "doc": "Signals that are caught: what `os.trap` returns. Each `Trap` gets every signal of its own that comes after it was made, also when another `Trap` catches the same signal.",
       "methods": [
         {"name": "try_wait", "recv": "&Trap", "sig": "try_wait() -> ?Signal", "doc": "The next signal that came and was not taken yet, or `none`. Does not wait. A signal that came twice is returned twice."},
-        {"name": "wait", "recv": "&Trap", "sig": "wait() -> Signal", "doc": "Waits for the next signal. Stops for `cl_vm_interrupt`."},
+        {"name": "wait", "recv": "&Trap", "sig": "wait() -> Signal", "doc": "Waits for the next signal. Stops for `cl_vm_interrupt`. In a fiber only the fiber waits, and it looks for a signal every 20 ms."},
         {"name": "wait", "recv": "&Trap", "sig": "wait(timeout Duration) -> ?Signal", "doc": "Waits for the next signal up to `timeout`, `none` when none came. Sleeps as `time.sleep` does, but wakes for a signal. A `timeout` of 0 or less does not wait, as `try_wait`: ```cy for: check() if trap.wait(time.minutes(1)) |sig|: print('stopped by %{sig}') break ```"}
       ],
       "funcs": [],

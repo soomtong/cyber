@@ -186,9 +186,24 @@ fn (&StdinLines) next(count &int) -> Error!?str:
 
 -- `op` is a `StdinOp` of `os.zig`. Like `Cmd.launch`, it calls again when the host function returns
 -- `CmdFail.interrupted` (11), so that the checkpoint of the loop stops the VM.
+-- In a fiber on POSIX only the fiber waits for input: the host function does not wait (`op` + 16) and returns
+-- `CmdFail.would_block` (13), and the fiber waits until stdin can be read. Nothing is taken from stdin while it
+-- waits, so a fiber that is cancelled then loses no input. A password is read with the thread, as the terminal
+-- does not echo meanwhile.
 -fn stdin_op(op int, n int) -> CmdRaw:
+    flag := 0
+    #if meta.system() == .macos or meta.system() == .linux:
+        if op != 2 and @in_fiber():
+            flag = 16
     while:
-        raw := _stdin_op(op, n)
+        raw := _stdin_op(op + flag, n)
+        if raw.fail == 13:
+            @await_fd(0, 1)
+            continue
+        -- Another thread reads stdin: the fiber looks again later instead of waiting for its lock with the thread.
+        if raw.fail == 14:
+            @fiber_sleep(10_000_000)
+            continue
         if raw.fail != 11:
             return raw
 
@@ -652,11 +667,22 @@ fn (&Cmd) run_status() -> CmdError!ExecResult:
         errs += stage.err
     texts := []str{self.in, self.out}
     opts := []int{self.in_io, self.out_io, self.limit_ms}
+    -- In a fiber only the fiber waits for a command that runs to its end (`run`, `read`, `run_status`): it runs on
+    -- a thread of the worker pool (`docs/decisions/project_io_blocking_model.md` 규칙 4). A fiber that is cancelled
+    -- meanwhile does not stop it: it runs until it ends or its time limit passes.
+    if mode <= 2 and @in_fiber():
+        return (spawn cmd_run(args, counts, dirs, envs, errs, texts, opts, mode)).await()
+    return cmd_run(args, counts, dirs, envs, errs, texts, opts, mode)
+
+-fn cmd_run(args []str, counts []int, dirs []str, envs []str, errs []str, texts []str, opts []int, mode int) -> CmdRaw:
     -- When the host asks the VM to stop, the host function stops the stages and returns `CmdFail.interrupted`
     -- (11). The checkpoint of this loop then stops the VM: the result is never taken for that of the command.
+    -- A worker thread that waits for the command leaves its place for the CPU to another task.
     while:
+        c.blocking_begin()
         raw := _cmd_run(args.span(), counts.span(), dirs.span(), envs.span(), errs.span(), texts.span(), opts.span(),
             mode)
+        c.blocking_end()
         if raw.fail != 11:
             return raw
 
@@ -1038,8 +1064,14 @@ fn (&Trap) @deinit():
 fn (&Trap) try_wait() -> ?Signal:
     return self.wait_up_to(0)
 
---| Waits for the next signal. Stops for `cl_vm_interrupt`.
+--| Waits for the next signal. Stops for `cl_vm_interrupt`. In a fiber only the fiber waits, and it looks for a
+--| signal every 20 ms.
 fn (&Trap) wait() -> Signal:
+    if @in_fiber():
+        while:
+            if self.try_wait() |sig|:
+                return sig
+            @fiber_sleep(TrapLookNs)
     while:
         got := _trap_wait(self.id, -1)
         if got >= 0:
@@ -1059,8 +1091,22 @@ fn (&Trap) wait() -> Signal:
 fn (&Trap) wait(timeout Duration) -> ?Signal:
     if timeout.is_negative():
         return self.wait_up_to(0)
+    if @in_fiber():
+        -- Saturated: the end of the longest `Duration` is past the range of `int` nanoseconds.
+        secs := timeout.secs()
+        end := if (secs >= 4_000_000_000) 9_000_000_000_000_000_000 else @mono_ns() + secs * 1_000_000_000 + timeout.subsec_nanos()
+        while:
+            if self.try_wait() |sig|:
+                return sig
+            left := end - @mono_ns()
+            if left <= 0:
+                return none
+            @fiber_sleep(if (left < TrapLookNs) left else TrapLookNs)
     -- Rounded up to whole milliseconds. The longest `Duration` is about 3 * 10^14 of them, which an `int` holds.
     return self.wait_up_to(timeout.secs() * 1000 + (timeout.subsec_nanos() + 999_999) / 1_000_000)
+
+-- How often a fiber that waits for a signal looks.
+-const TrapLookNs = 20_000_000
 
 -fn (&Trap) wait_up_to(ms int) -> ?Signal:
     while:

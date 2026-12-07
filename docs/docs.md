@@ -5740,7 +5740,7 @@ work := spawn fib(30)
 -- `work` is a `Future[int]`. The main block continues while `fib` runs.
 print(work.await())    --> 832040
 ```
-There is no asynchronous I/O module and no `async` function: a function that waits, such as `conn.read` or `http.get`, is called the same way everywhere, and the caller chooses the concurrency with `spawn`, a [fiber](#fibers) or a future. In a fiber the sockets of `net` wait without the thread (see [sockets in a fiber](#sockets-in-a-fiber)).
+There is no asynchronous I/O module and no `async` function: a function that waits, such as `conn.read` or `http.get`, is called the same way everywhere, and the caller chooses the concurrency with `spawn`, a [fiber](#fibers) or a future. In a fiber such a call suspends only the fiber (see [sockets in a fiber](#sockets-in-a-fiber) and [other waits in a fiber](#other-waits-in-a-fiber)).
 
 Futures can be created with a completed value:
 ```cy
@@ -6005,6 +6005,11 @@ fn serve(l &net.Listener, fibers int) -> !void:
             s.start(worker, {l})
 ```
 The time limit of `set_timeout` works in a fiber too, and a fiber that is [cancelled](#cancellation) while it waits ends there. A socket that another fiber closes ends the wait with an error. A fiber that computes without waiting does not keep the others from their sockets: the thread looks at them at least every millisecond while it has fibers to run.
+
+### Other waits in a fiber.
+A call that can not be polled runs on a thread of the worker pool while the fiber that made it waits for it, as `(spawn f()).await()` would: the requests of `http`, the commands of `os` that run to their end (`run`, `read`, `run_status`), and the names that `net` looks up (`net.connect('example.com', 80)`). On macOS and Linux, a read of stdin (`os.read_line`, `os.input`, `os.read_stdin`, the stdin `File`) waits for input without the thread, and `Trap.wait` looks for a signal every 20 ms while the other fibers run.
+
+A fiber that is cancelled while such a call runs does not stop it: a request or a command goes on until it ends or its time limit passes, so give it one (`timeout`). In the `@deinit` of a value of a cancelled fiber the calls wait with the thread, so a cleanup that runs a command runs it to its end. The worker pool runs up to 256 of these calls at once besides the threads for the CPU. These still wait with the thread in a fiber: the methods of a running `os.Process` (`read_line`, `wait`), the files of `os` and `io`, `os.read_password`, stdin on Windows, and the functions of C. For a long one, `spawn` it and `await` the future in the fiber.
 
 ### Waiting for fibers.
 A loop that resumes fibers calls `Fiber.wait_ready()` when every fiber waits. It blocks the root context until a future that a suspended fiber awaits is done and returns `true`. It returns `false` at once when no fiber awaits a future:

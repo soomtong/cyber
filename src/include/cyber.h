@@ -1087,6 +1087,12 @@ void cl_mod_set_fallback_func(CLSym* mod, CLBindFunc binding);
 // value, a trait implementation). A large library then costs only what a script uses. An error in a body that the
 // program does not reach is not reported. The standard modules are loaded this way.
 void cl_mod_lazy_bodies(CLSym* mod);
+// Marks the module as part of the standard library, as the modules of the CLI are: its source may call the
+// internals of core (the `@` functions, such as the fiber helpers `@in_fiber` and `@await_fd`). It also checks its
+// bodies lazily (`cl_mod_lazy_bodies`). The compiler trusts such a module as it trusts core: `deny_spawn` and
+// `deny_ffi` do not check its source, and its calls are taken to run no code of the script (borrows that they
+// take are not marked at run time). Not for a script's own modules.
+void cl_mod_std(CLSym* mod);
 
 // Each module binding registers the relevant functions and returns the source that should be returned to the module loader.
 // Source returned is static memory. When returning the source to the module loader either `manage_src` should be false or it should be duplicated with `cl_vm_allocb` .

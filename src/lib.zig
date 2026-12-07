@@ -926,6 +926,10 @@ export fn cl_mod_set_fallback_func(mod: *C.Sym, binding: C.BindFunc) void {
     c.chunk.fallback_bind_func = binding;
 }
 
+export fn cl_mod_std(mod: *C.Sym) void {
+    cy.core.markBuiltinModule(mod);
+}
+
 export fn cl_mod_lazy_bodies(mod: *C.Sym) void {
     const c: *cy.sym.Chunk = @ptrCast(@alignCast(mod));
     c.chunk.lazy_bodies = true;

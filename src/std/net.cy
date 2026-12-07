@@ -968,8 +968,21 @@ const AF_INET = 2
 -fn lookup(host str, port int, passive bool) -> os.Error![]Addr:
     return lookup(host, port, passive, false)
 
--- `dgram` for a UDP socket.
+-- `dgram` for a UDP socket. In a fiber only the fiber waits for a name: `getaddrinfo` can not be polled, so it
+-- runs on a thread of the worker pool (`docs/decisions/project_io_blocking_model.md` 규칙 4). An address is looked
+-- up on the thread, as it does not wait.
 -fn lookup(host str, port int, passive bool, dgram bool) -> os.Error![]Addr:
+    if time._in_fiber() and is_name(host):
+        return (spawn look_up(host, port, passive, dgram)).await()
+    return look_up(host, port, passive, dgram)
+
+-- Whether `host` is a name and not an address.
+-fn is_name(host str) -> bool:
+    _ = parse_ip(host) !else:
+        return true
+    return false
+
+-fn look_up(host str, port int, passive bool, dgram bool) -> os.Error![]Addr:
     -- An empty name is this computer on macOS and nothing on Linux; a NUL would cut the name short.
     if host.len() == 0 or host.contains('\x00'):
         return error.InvalidArgument

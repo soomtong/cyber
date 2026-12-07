@@ -144,6 +144,9 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@timer_forget",  zErrFunc(timer_forget)},
     .{"@fd_wait",       zErrFunc(fd_wait)},
     .{"@fd_wake",       zErrFunc(fd_wake)},
+    .{"@in_fiber",      zErrFunc(in_fiber)},
+    .{"@mono_ns",       zErrFunc(mono_ns)},
+    .{"@timer_add",     zErrFunc(timer_add)},
     .{"@call",          zErrBuiltinFunc(call, null)},
 
     .{"EvalBuffer[].@index_addr", zErrConstEvalFunc(EvalBuffer_index_addr)},
@@ -1838,6 +1841,32 @@ pub fn future_drop(t: *cy.Thread) !C.Ret {
 }
 
 /// A future that is not completed is freed: a timer (`time.after`) that has not fired is taken out.
+/// `@in_fiber()`: whether a wait of a standard module here suspends a fiber. Not inside a host call that a fiber
+/// made, whose C frame can not be suspended, and not in a fiber that is cancelled: its `@deinit` that runs a command
+/// or a request to clean up would end at the `await` (a cancelled fiber does not wait), so the call waits with the
+/// thread to its end, as it did before.
+pub fn in_fiber(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(bool);
+    ret.* = if (t.c.cur_fiber) |fiber| fiber.host_depth == t.c.host_depth and !fiber.cancelled else false;
+    return C.RetOk;
+}
+
+/// `@mono_ns()`: nanoseconds of the monotonic clock.
+pub fn mono_ns(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(i64);
+    ret.* = cy.fiber_wait.nowNs();
+    return C.RetOk;
+}
+
+/// `@timer_add(fut, ns)`: completes the future after `ns` nanoseconds (`fiber_wait.addTimer`).
+pub fn timer_add(t: *cy.Thread) !C.Ret {
+    _ = t.ret(void);
+    const future = t.param(*cy.heap.FutureValue);
+    const ns = t.param(i64);
+    try cy.fiber_wait.addTimer(t, future, ns);
+    return C.RetOk;
+}
+
 /// `@fd_wake(fd)`: the socket is closed (`fiber_wait.wakeFd`).
 pub fn fd_wake(t: *cy.Thread) !C.Ret {
     _ = t.ret(void);
@@ -1948,7 +1977,7 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
         for (futures) |future| {
             if (!future.completed and cy.fiber_wait.isTimer(t, future)) has_timer = true;
         }
-        if (!has_timer and t.fd_waits.count() == 0 and pool.run_queued_task()) {
+        if (!has_timer and !cy.fiber_wait.needsThread(t) and pool.run_queued_task()) {
             continue;
         }
         cy.fiber_wait.waitProgress(t, epoch);
@@ -2621,8 +2650,9 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
         }
         // The root context waits. It runs queued thread tasks itself like `await` does, which also covers a
         // pool without workers.
-        // Not while fibers wait for sockets: the task would hold the thread from them until it ends.
-        if (has_shared and t.fd_waits.count() == 0 and pool.run_queued_task()) {
+        // Only for one fiber that waits, and not while fibers wait for timers or sockets: the task would hold the
+        // other fibers until it ends, such as a command of `os` that a fiber handed to the pool.
+        if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and pool.run_queued_task()) {
             continue;
         }
         if (!has_shared) {
@@ -2867,8 +2897,9 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
             return vmc.RET_FIBER_AWAIT;
         }
         const has_shared = t.shared_waits.items.len > 0;
-        // Not while fibers wait for sockets: the task would hold the thread from them until it ends.
-        if (has_shared and t.fd_waits.count() == 0 and pool.run_queued_task()) {
+        // Only for one fiber that waits, and not while fibers wait for timers or sockets: the task would hold the
+        // other fibers until it ends, such as a command of `os` that a fiber handed to the pool.
+        if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and pool.run_queued_task()) {
             continue;
         }
         if (!has_shared) {

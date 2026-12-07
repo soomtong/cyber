@@ -333,3 +333,16 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 - C API: `cl_vm_wait(vm, ns)`. 스스로 완료할 future가 없는 호스트가 `CL_AWAIT` 뒤 자는 대신 부르면 소켓이 준비되거나
   spawn이 끝날 때 바로 돌아온다. 소켓을 기다리는 fiber가 있으면 `cl_vm_next_timer`는 100 ms 이하다.
 - Windows의 정적 `libcyber`가 `ws2_32`를 링크한다(`WSAPoll`).
+
+## fiber 안의 다른 대기도 fiber만 기다린다
+
+- fiber 안에서 부른 `http` 요청, `os.cmd(...).run()` · `read()` · `run_status()`, `net`의 이름 찾기(`getaddrinfo`)는
+  워커 풀의 스레드에서 돌고 그 fiber만 결과를 기다린다. 다른 fiber는 그동안 돈다. fiber가 취소돼도 요청과 명령은 끝나거나
+  시간 제한이 지날 때까지 돈다. 취소된 fiber의 `@deinit` 안에서는 스레드로 끝까지 기다린다(정리가 잘리지 않는다).
+  이 경로 때문에 `os.cmd(...).run()` · `http.get` · `net.connect`를 쓰는 스크립트의 시작이 약 0.6 ms 늘었다.
+- macOS · Linux에서 fiber 안의 stdin 읽기(`os.read_line`, `os.input`, `os.read_stdin`, stdin `File`)는 입력이 올 때까지
+  fiber만 기다린다. 기다리는 동안 stdin에서 가져가는 것이 없어 취소된 fiber가 입력을 잃지 않는다.
+- fiber 안의 `Trap.wait()` · `wait(timeout)`은 20 ms마다 신호를 보며 다른 fiber를 돌린다.
+- 그대로 스레드를 막는 것: 실행 중인 `os.Process`의 메서드, 파일 읽기 · 쓰기, `os.read_password`, Windows의 stdin, C 함수.
+- C API: `cl_mod_std(mod)`. 모듈을 표준 라이브러리로 표시해 core 내부 함수(`@in_fiber`, `@await_fd`)를 부르게 한다.
+  CLI의 `os`가 쓴다.

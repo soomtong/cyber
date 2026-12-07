@@ -1854,7 +1854,13 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
             ret.* = -1;
             return C.RetOk;
         }
-        if (pool.run_queued_task()) {
+        // A queued task that this thread ran would run to its end without a look at the timers: with a timer in
+        // the list (`time.await_timeout`), the wait leaves the tasks to the workers and only waits.
+        var has_timer = false;
+        for (futures) |future| {
+            if (!future.completed and cy.fiber_wait.isTimer(t, future)) has_timer = true;
+        }
+        if (!has_timer and pool.run_queued_task()) {
             continue;
         }
         pool.waitProgressFor(epoch, cy.fiber_wait.progressWaitNs(t));

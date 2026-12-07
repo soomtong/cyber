@@ -5535,6 +5535,8 @@ fn some_nested_func():
 * [Futures.](#futures)
   * [Future `await`.](#future-await)
   * [Waiting for the first future.](#waiting-for-the-first-future)
+  * [Waiting for all futures.](#waiting-for-all-futures)
+  * [Waiting with a time limit.](#waiting-with-a-time-limit)
   * [Resolving futures.](#resolving-futures)
 * [Fibers.](#fibers)
   * [Creating fibers.](#creating-fibers)
@@ -5778,6 +5780,26 @@ print(futs[i].await())
 Futures of spawned threads are waited for inside the VM. When none of the futures belongs to a spawned thread, the program is suspended until the host completes one of them (see [Suspending an eval](#suspending-an-eval)). An empty list panics.
 
 The futures of one call have the same type `T`.
+
+### Waiting for all futures.
+`Future.await_all` waits for every future of a list and returns their results in the same order, as JavaScript's `Promise.all`. A spawned thread that panicked makes it panic, as its `await` does, and the futures after it are not waited for. The results are a slice, so a `NoCopy` result such as a `Map` is a compile error: `await` each of those futures:
+```cy
+sizes := Future.await_all([]Future[int]{spawn count('a.txt'), spawn count('b.txt')})
+```
+The threads run together from their `spawn`, so this takes as long as the slowest of them.
+
+### Waiting with a time limit.
+`time.await_timeout(fut, d)` waits for a future up to the `time.Duration` `d`. It returns the result, or `error.TimedOut` (core's `TimeoutError`) when `d` passed first, so `!` passes the error on and `!else` gives a value in its place:
+```cy
+use time
+
+sum := time.await_timeout(spawn checksum(path), time.seconds(5)) !else |err|:
+    eprint('%{path}: %{err}')
+    return
+```
+When the function of the thread returns `!T`, the result is that inside the error of the wait: the first `!` unwraps the wait and the second one the result, `time.await_timeout(spawn fetch(url), d)!!`.
+
+The time limit does not stop the work: the spawned thread goes on, and the future can be awaited again. A thread that still runs when the program ends is stopped, as any spawned thread. In a fiber only the fiber waits. For a group of fibers, a [scope deadline](#scope-deadlines) cancels the fibers themselves. While an `os.trap` catches signals, the wait does not wake for one: wait in shorter steps and look at `trap.caught()` between them.
 
 ### Resolving futures.
 A `FutureResolver` produces a `Future` and completes it later. `FutureResolver.new` takes the type of the value, `future` returns the `Future`, and `complete` sets the value:

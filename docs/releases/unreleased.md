@@ -242,3 +242,11 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
   `Trap`이 여럿이면 저마다 받는다. Go `signal.Notify`, 셸 `trap`.
 - `os.Signal`: `interrupt` · `terminate` · `hangup` · `quit` · `user1` · `user2` · `window_change`.
 - `os.pid()`, `os.send_signal(pid, signal)`(`error.NotFound` · `PermissionDenied`, Windows는 `terminate`만).
+
+## `time.await_timeout`, `Future.await_all`
+
+- `time.await_timeout(fut, d) -> TimeoutError!T`: `d` 안에 끝나면 결과, 아니면 `error.TimedOut`(core의 `TimeoutError`,
+  tokio `timeout`, Python `asyncio.wait_for`). spawn 스레드는 시간이 지나도 돌고(프로그램이 끝나면 멈춤) Future는 다시
+  `await`할 수 있다. fiber 안에서는 fiber만 기다린다. `!T` 함수의 Future면 `!!`로 둘을 푼다.
+- `Future.await_all(futs) -> []T`: 목록 순서의 결과(JS `Promise.all`). `NoCopy` 결과는 컴파일 오류.
+- 고침: 타이머가 든 `Future.wait_any`(`time.after`)가 큐에 남은 spawn 태스크를 직접 돌려 시간이 지나도 깨지 않던 것.

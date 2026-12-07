@@ -578,6 +578,25 @@ fn after(d Duration) -> Future[void]:
     timer_add_(as[&FutureValue[void]] fut.inner, sat_ns(d))
     return fut
 
+--| Waits for `fut` up to `d`: its result, or `error.TimedOut` when `d` passed first. Rust's `tokio::time::timeout`,
+--| Python's `asyncio.wait_for`. The time does not stop the work: a spawned thread goes on, `fut` can be awaited
+--| again, and the thread is stopped when the program ends. In a fiber only the fiber waits. The error is core's
+--| `TimeoutError`, as for `Scope.timeout`.
+--| ```cy
+--| page := time.await_timeout(spawn fetch(url), time.seconds(5)) !else |err|:
+--|     return err
+--| ```
+fn await_timeout(fut Future[%T], d Duration) -> TimeoutError!T:
+    timer := after(d)
+    var list [2]Ptr[void] = {as[Ptr[void]] fut.inner, as[Ptr[void]] timer.inner}
+    while:
+        -- -1 when the wait was interrupted: the loop's checkpoint stops the eval.
+        idx := @await_any(as[Ptr[void]] &list, 2)
+        if idx == 0:
+            return fut.await()
+        if idx == 1:
+            return error.TimedOut
+
 -- `d` in nanoseconds, the largest `int` for a longer one.
 -fn sat_ns(d Duration) -> int:
     if d.sec < 0:

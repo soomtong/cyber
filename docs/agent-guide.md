@@ -173,6 +173,7 @@ list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` an
 - `path`: path strings with `/`: `path.join(a, b)`, `path.base(p)`, `path.dir(p)`, `path.ext(p)` (`'.txt'`), `path.stem(p)`, `path.normalize(p)`, `path.is_absolute(p)`, `path.relative(base, target)` (`?str`). It does not touch the file system.
 - `glob`: `glob.glob('src/**/*.{cy,zig}')` lists the files that fit, sorted; `glob.match(pattern, p)` tests a path string. `*` skips names that start with `.`.
 - Signals: `trap := os.trap({.interrupt, .terminate})`, then `if trap.caught() |sig|: break` in a loop, or `trap.wait_ms(1000)` as a sleep that wakes for a signal. Without a `Trap`, Ctrl-C ends the script at once (there is no `defer`). `os.pid()`, `os.send_signal(pid, .terminate)`.
+- Futures: `time.await_timeout(spawn f(), time.seconds(5)) !else |err| ...` waits with a limit (`error.TimedOut`; the thread runs on until the program ends; for an `f` that returns `!T`, unwrap twice with `!!`); `Future.await_all(futs)` returns the results in order; `Future.wait_any(futs)` returns the index of the first that is done.
 - `meta`, `cy` (the Cyber parser), `c` and `libc` (FFI) are for advanced use.
 
 An embedding host can refuse a module. Then `use name` fails with 'Failed to load module: name', 'Failed to resolve module `name`.' or a message from the host. Do not retry it; use what the host provides.

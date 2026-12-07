@@ -939,6 +939,7 @@ fn test_concurrency(run: *Runner) void {
     if (!is_wasm) {
         run.case("concurrency/spawn.cy");
         run.case("concurrency/fiber_sleep_spawn.cy");
+        run.case("concurrency/await_timeout.cy");
         run.case("concurrency/scope_ready_spawn.cy");
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");

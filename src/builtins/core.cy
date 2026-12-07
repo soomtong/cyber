@@ -6198,6 +6198,14 @@ fn Future :: wait_any(futures [&]Future[%T]) -> int:
         if idx >= 0:
             return idx
 
+--| Waits for every future and returns their results in the order of the list. JavaScript's `Promise.all`. A
+--| spawned thread that panicked makes this panic as its `await` does, and the futures after it are not waited for.
+fn Future :: await_all(futures [&]Future[%T]) -> []T:
+    var res []T = {}
+    for 0..futures.len() |i|:
+        res.append(futures[i].await())
+    return res
+
 --| Returns a `Future[T]` that has a completed value.
 fn Future :: complete(val %T) -> Future[T]:
     return {

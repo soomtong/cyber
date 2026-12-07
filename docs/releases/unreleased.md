@@ -258,3 +258,13 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 - `net.udp_bind(host, port) -> UdpSocket`: `send_to(data, host, port)`, `recv_from(buf) -> Datagram`(`size` · `host` ·
   `port`), `set_timeout`, `port`, `close`. `buf`보다 긴 데이터그램은 잘린다.
 - Unix 소켓 리스너의 `port()`는 0(전에는 없던 경우).
+
+## `http.download`
+
+- `http.download(url, path[, opts]) -> Error!Response`: 2xx 본문을 메모리에 담지 않고 파일로 쓴다(`res.size`). 다른
+  상태와 204는 파일을 건드리지 않고, 본문은 `res.body`에 담는다. `path` 옆의 고유 이름 `.cyber-*.part`에 쓰고 끝나면
+  이름을 바꿔, 실패하면 `path`가 그대로이고 같은 `path`로 동시에 받아도 섞이지 않는다. `path`가 디렉터리면
+  `error.IsADirectory`, 장치 · 파이프 · symlink면 `error.InvalidArgument`(요청 전에). 200 MB 다운로드의 최대 RSS는
+  14 MB(ReleaseSafe), `get`은 본문 크기만큼.
+- `Response.size` 필드가 늘었다. `request`에서는 `body`의 바이트 수다.
+- 시간 제한과 응답 완료가 겹칠 때, 이미 끝난 응답을 버리고 `error.TimedOut`을 돌려주던 것을 끝난 응답을 돌려주게 고쳤다.

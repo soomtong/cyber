@@ -27,6 +27,8 @@ const FetchRaw = extern struct {
     body: C.str,
     url: C.str,
     redirects: C.str,
+    /// The bytes of the body that were written to the file of `download`.
+    size: i64,
     fail: i64,
 };
 
@@ -45,6 +47,12 @@ const Fail = enum(i64) {
     out_of_memory = 10,
     unknown = 11,
     unsupported = 12,
+    // The file of `download`.
+    not_found = 13,
+    permission_denied = 14,
+    no_space = 15,
+    is_a_directory = 16,
+    invalid_path = 17,
 };
 
 /// The response, in the allocator of the VM thread.
@@ -57,6 +65,7 @@ const Out = struct {
     url: []u8 = &.{},
     /// `status\turl\tlocation` lines, one for each redirect that was followed.
     redirects: []u8 = &.{},
+    size: i64 = 0,
     fail: Fail = .none,
 
     fn deinit(o: Out, alloc: std.mem.Allocator) void {
@@ -68,7 +77,8 @@ const Out = struct {
     }
 };
 
-/// `fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int) -> FetchRaw`.
+/// `fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str)
+/// -> FetchRaw`. With a `path`, the body of a 2xx response goes to that file (`download`).
 /// `headers` holds `name: value` lines, and so does the `headers` of the result. A `timeout_ns` below 0 waits as
 /// long as it takes. The request runs on a task of `Io` that is canceled when the time is up.
 fn fetch(t: *C.Thread) anyerror!C.Ret {
@@ -84,6 +94,8 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
     const has_body = C.thread_int(t) != 0;
     const timeout_ns = C.thread_int(t);
     const redirects = C.thread_int(t);
+    var path_s = C.thread_param(t, C.str);
+    defer C.str_deinit(t, &path_s);
 
     if (comptime is_wasm) {
         ret.* = .{
@@ -93,6 +105,7 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
             .body = C.str_init(t, ""),
             .url = C.str_init(t, ""),
             .redirects = C.str_init(t, ""),
+            .size = 0,
             .fail = @intFromEnum(Fail.unsupported),
         };
         return C.RetOk;
@@ -148,6 +161,7 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
         .std_headers = std_headers,
         .body = if (has_body) C.str_bytes(body_s) else null,
         .redirects = @intCast(std.math.clamp(redirects, 0, std.math.maxInt(u16) - 1)),
+        .path = if (C.str_bytes(path_s).len > 0) C.str_bytes(path_s) else null,
     };
     const out = if (timeout_ns < 0) request(args) else withTimeout(&g.threaded, args, @intCast(timeout_ns));
     defer out.deinit(gpa);
@@ -159,6 +173,7 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
         .body = C.str_init(t, out.body),
         .url = C.str_init(t, out.url),
         .redirects = C.str_init(t, out.redirects),
+        .size = out.size,
         .fail = @intFromEnum(out.fail),
     };
     return C.RetOk;
@@ -202,6 +217,8 @@ const Args = struct {
     std_headers: std.http.Client.Request.Headers,
     body: ?[]const u8,
     redirects: u16,
+    /// The file of `download`.
+    path: ?[]const u8 = null,
 };
 
 const Race = union(enum) {
@@ -227,7 +244,17 @@ fn withTimeout(threaded: *std.Io.Threaded, args: Args, ns: u64) Out {
         };
     };
     const first = select.await() catch Race{ .time_up = {} };
-    while (select.cancel()) |rest| freeRace(rest, args.alloc);
+    var late: ?Out = null;
+    while (select.cancel()) |rest| {
+        // The request can end between the time and its cancel. A `download` then renamed its file already: its
+        // result stands, rather than a time out over a file that was replaced.
+        if (first == .time_up and late == null and rest == .done and rest.done.fail == .none) {
+            late = rest.done;
+        } else {
+            freeRace(rest, args.alloc);
+        }
+    }
+    if (late) |o| return o;
     return switch (first) {
         .done => |o| o,
         .time_up => .{ .fail = .timed_out },
@@ -251,6 +278,7 @@ fn request(args: Args) Out {
 
 fn requestInner(args: Args) !Out {
     const alloc = args.alloc;
+    if (args.path) |path| try checkPath(path);
     var uri = std.Uri.parse(args.url) catch return .{ .fail = .invalid_url };
     if (uri.host == null) return .{ .fail = .invalid_url };
     const first_uri = uri;
@@ -403,14 +431,19 @@ fn readResponse(args: Args, method: std.http.Method, response: *std.http.Client.
     var transfer_buffer: [64]u8 = undefined;
     var decompress: std.http.Decompress = undefined;
     const reader = response.readerDecompressing(&transfer_buffer, &decompress, decompress_buffer);
-    _ = reader.streamRemaining(&body.writer) catch |err| switch (err) {
-        // The reader keeps the error of the connection, or of the unpacking.
-        error.ReadFailed => return response.bodyErr() orelse error.HttpBodyUnreadable,
-        else => |e| return e,
-    };
-
-    if (expect_len) |n| {
-        if (body.written().len != n) return error.HttpBodyTruncated;
+    var size: i64 = 0;
+    if (args.path != null and status >= 200 and status < 300 and !no_body) {
+        size = try streamToFile(args.client.io, args.path.?, reader, response, expect_len);
+    } else {
+        _ = reader.streamRemaining(&body.writer) catch |err| switch (err) {
+            // The reader keeps the error of the connection, or of the unpacking.
+            error.ReadFailed => return response.bodyErr() orelse error.HttpBodyUnreadable,
+            else => |e| return e,
+        };
+        if (expect_len) |n| {
+            if (body.written().len != n) return error.HttpBodyTruncated;
+        }
+        size = @intCast(body.written().len);
     }
     const headers_out = try headers.toOwnedSlice(alloc);
     errdefer alloc.free(headers_out);
@@ -419,13 +452,89 @@ fn readResponse(args: Args, method: std.http.Method, response: *std.http.Client.
         .reason = reason,
         .headers = headers_out,
         .body = try body.toOwnedSlice(),
+        .size = size,
     };
+}
+
+/// The errors of the file of `download`, apart from those of the network (`failFor`).
+const FileError = error{ DlNotFound, DlPermissionDenied, DlNoSpace, DlIsADirectory, DlInvalidPath, DlFileFailed };
+
+fn fileError(err: anyerror) FileError {
+    return switch (err) {
+        error.FileNotFound, error.NotDir => error.DlNotFound,
+        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => error.DlPermissionDenied,
+        error.NoSpaceLeft, error.DiskQuota, error.FileTooBig => error.DlNoSpace,
+        error.IsDir => error.DlIsADirectory,
+        error.NameTooLong, error.BadPathName, error.SymLinkLoop => error.DlInvalidPath,
+        else => error.DlFileFailed,
+    };
+}
+
+/// Fails before the request when `path` can not take the download: a directory, or something that is not a regular
+/// file (a device such as `/dev/null`, a pipe, a symbolic link), which the rename at the end would replace.
+fn checkPath(path: []const u8) FileError!void {
+    const io = stdx.io();
+    const st = std.Io.Dir.cwd().statFile(io, path, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return fileError(err),
+    };
+    switch (st.kind) {
+        .file => {},
+        .directory => return error.DlIsADirectory,
+        else => return error.DlInvalidPath,
+    }
+}
+
+/// Writes the body to a new file of a name of its own beside `path`, and renames it to `path` once it is whole. A
+/// failure removes it. The file calls use the blocking `Io` of the VM; a time limit cancels the request at its next
+/// network read, and the removal is protected from that cancel.
+fn streamToFile(task_io: std.Io, path: []const u8, reader: *std.Io.Reader, response: *std.http.Client.Response, expect_len: ?u64) !i64 {
+    const io = stdx.io();
+    // `.cyber-<16 hex>.part`: made with `exclusive`, so it is never one that another download or a link holds.
+    var rnd: [8]u8 = undefined;
+    io.random(&rnd);
+    const dir_name = std.fs.path.dirname(path) orelse ".";
+    const part = try std.fmt.allocPrint(gpa, "{s}{c}.cyber-{x}.part", .{ dir_name, std.fs.path.sep, rnd });
+    defer gpa.free(part);
+    const dir = std.Io.Dir.cwd();
+    const file = dir.createFile(io, part, .{ .exclusive = true }) catch |err| return fileError(err);
+    var done = false;
+    defer if (!done) {
+        const prev = task_io.swapCancelProtection(.blocked);
+        defer _ = task_io.swapCancelProtection(prev);
+        dir.deleteFile(io, part) catch {};
+    };
+    {
+        defer file.close(io);
+        // On the heap: a request with a time limit runs on a task of `Io.Threaded`.
+        const buf = try gpa.alloc(u8, 64 * 1024);
+        defer gpa.free(buf);
+        var w = file.writer(io, buf);
+        const n = reader.streamRemaining(&w.interface) catch |err| switch (err) {
+            error.ReadFailed => return response.bodyErr() orelse error.HttpBodyUnreadable,
+            error.WriteFailed => return fileError(w.err orelse error.WriteFailed),
+        };
+        w.interface.flush() catch return fileError(w.err orelse error.WriteFailed);
+        if (expect_len) |len| {
+            if (n != len) return error.HttpBodyTruncated;
+        }
+        dir.rename(part, dir, path, io) catch |err| return fileError(err);
+        done = true;
+        return @intCast(n);
+    }
 }
 
 fn failFor(err: anyerror) Fail {
     const name = @errorName(err);
     const eq = std.mem.eql;
     if (eq(u8, name, "OutOfMemory")) return .out_of_memory;
+    // The file of `download` (`fileError`).
+    if (eq(u8, name, "DlNotFound")) return .not_found;
+    if (eq(u8, name, "DlPermissionDenied")) return .permission_denied;
+    if (eq(u8, name, "DlNoSpace")) return .no_space;
+    if (eq(u8, name, "DlIsADirectory")) return .is_a_directory;
+    if (eq(u8, name, "DlInvalidPath")) return .invalid_path;
+    if (eq(u8, name, "DlFileFailed")) return .unknown;
     if (eq(u8, name, "Canceled") or eq(u8, name, "Timeout") or eq(u8, name, "ConnectionTimedOut")) return .timed_out;
     if (eq(u8, name, "ConnectionRefused")) return .refused;
     if (eq(u8, name, "ConnectionResetByPeer") or eq(u8, name, "ConnectionAborted") or eq(u8, name, "BrokenPipe")) return .reset;

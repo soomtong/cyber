@@ -59,6 +59,8 @@ type Response:
     url       str = ''
     --| The redirects that were followed to get here, in order.
     redirects []Redirect = {}
+    --| The bytes of the body: those in `body`, or for a 2xx `download` those written to the file.
+    size      int = 0
 
 --| A redirect that a request followed: the URL that answered with a 3xx `status`, and the URL that its
 --| `Location` led to, which is the `url` of the next redirect or of the response.
@@ -86,9 +88,35 @@ fn get(url str) -> Error!Response:
 fn get(url str, opts Options) -> Error!Response:
     return request('GET', url, opts)
 
+--| Gets `url` into the file at `path` without holding the body in memory, for a large download. Only the body of a
+--| 2xx response goes to the file, and `Response.size` tells its bytes. Another status (404, 500), and a 2xx without
+--| a body (204), leave the file alone; the body of a 404 is in `Response.body` as `get` gives it, so check `ok()`.
+--| The body is written to a new file beside `path`, which replaces `path` once it is whole: a download that fails or
+--| runs out of time leaves `path` as it was. `path` must be a regular file or not there yet: a directory is
+--| `error.IsADirectory`, and a device, a pipe or a symbolic link is `error.InvalidArgument`. Python's
+--| `urlretrieve`, `curl -o`.
+--| ```cy
+--| fn fetch_data() -> !int:
+--|     res := http.download('https://example.com/data.zip', 'data.zip', {timeout=time.minutes(10)})!
+--|     if !res.ok():
+--|         return error.Failed
+--|     return res.size
+--| ```
+fn download(url str, path str) -> Error!Response:
+    return download(url, path, {})
+
+fn download(url str, path str, opts Options) -> Error!Response:
+    if path.len() == 0 or path.contains('\x00'):
+        return error.InvalidArgument
+    return send('GET', url, opts, path)
+
 --| Sends a request with `method` (`'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'HEAD'`, `'PATCH'`, `'OPTIONS'`) to
 --| `url`.
 fn request(method str, url str, opts Options) -> Error!Response:
+    return send(method, url, opts, '')
+
+-- `path` is the file of `download`, or `''`.
+-fn send(method str, url str, opts Options, path str) -> Error!Response:
     if !{'GET', 'POST', 'PUT', 'DELETE', 'HEAD', 'PATCH', 'OPTIONS'}.contains(method):
         return error.InvalidArgument
     -- A space or a control character would end the request line early and start a header of its own.
@@ -112,7 +140,7 @@ fn request(method str, url str, opts Options) -> Error!Response:
         timeout_ns = if (t.secs() > 1000000000) 1000000000 * 1000000000 else t.secs() * 1000000000 + t.subsec_nanos()
     c.blocking_begin()
     raw := _fetch(method, url, lines.join('\n'), opts.body ?else '', if (opts.body == none) 0 else 1, timeout_ns,
-        if (opts.redirects < 0) 0 else opts.redirects)
+        if (opts.redirects < 0) 0 else opts.redirects, path)
     c.blocking_end()
     if raw.fail != 0:
         return fetch_error(raw.fail)
@@ -132,7 +160,7 @@ fn request(method str, url str, opts Options) -> Error!Response:
             continue
         redirects += Redirect{status=int.parse(parts[0]) !else 0, url=parts[1], location=parts[2]}
     return Response{status=raw.status, reason=raw.reason, headers=move headers, body=raw.body.to_bytes(), url=raw.url,
-        redirects=move redirects}
+        redirects=move redirects, size=raw.size}
 
 -- Whether `s` is a header name: a token of RFC 9110.
 -fn is_token(s str) -> bool:
@@ -153,9 +181,10 @@ fn request(method str, url str, opts Options) -> Error!Response:
     body    str
     url     str
     redirects str
+    size    int
     fail    int
 
-#[bind] -fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int) -> FetchRaw
+#[bind] -fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str) -> FetchRaw
 
 -- `fail` is the `Fail` of `http.zig`.
 -fn fetch_error(fail int) -> Error:
@@ -171,4 +200,9 @@ fn request(method str, url str, opts Options) -> Error!Response:
         case 9 => error.BadResponse
         case 10 => error.OutOfMemory
         case 12 => error.Unsupported
+        case 13 => error.NotFound
+        case 14 => error.PermissionDenied
+        case 15 => error.NoSpace
+        case 16 => error.IsADirectory
+        case 17 => error.InvalidArgument
         else => error.Unknown

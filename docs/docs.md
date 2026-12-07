@@ -7503,6 +7503,20 @@ res := http.request('POST', 'https://httpbin.org/post', {
     body = '{"name": "cyber"}',
 })!
 ```
+
+`http.download(url, path, opts)` gets a large file without holding it in memory: the body goes to the file as it arrives, and `res.size` tells its bytes. Only the body of a 2xx response is written. Another status leaves the file alone and returns its body in `res.body`, as `get` does, so check `res.ok()`:
+```cy
+fn fetch_data() -> !int:
+    res := http.download('https://example.com/data.zip', 'data.zip', {timeout=time.minutes(10)})!
+    if !res.ok():
+        eprint('%{res.status}: %{res.text()!}')
+        return error.Failed
+    return res.size
+```
+The body is written to a new file of a name of its own beside `data.zip`, which replaces `data.zip` once it is whole: a download that breaks off or runs out of time leaves `data.zip` as it was, and two downloads to one path do not mix their bytes. A process that is killed midway can leave a `.cyber-*.part` file behind. A body in `gzip` is unpacked as it is written, and a 204 writes no file.
+
+`path` must be a regular file or not there yet: a directory is `error.IsADirectory`, and a device (`/dev/null`), a pipe or a symbolic link is `error.InvalidArgument`, before the request is sent. A file that can not be made is `error.NotFound` (no such directory), `error.PermissionDenied` or `error.NoSpace`.
+
 WebAssembly has no HTTP.
 
 ### Base64 and hex.

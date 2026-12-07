@@ -2,6 +2,9 @@ use t 'test'
 use http
 use net
 use time
+use os
+use path
+use meta
 
 -- A server on a thread that answers each of its connections with the next of `replies` (split by `|`), and
 -- returns the requests it got, joined by `|`.
@@ -218,5 +221,51 @@ t.eq(true, second.contains('x-kept: 1'))
 -- A `Host` of the caller names the first server alone.
 t.eq(true, first.contains('host: virtual.example'))
 t.eq(false, second.contains('virtual.example'))
+
+
+-- download: a 2xx body goes to the file, through `.part`; another status leaves the file alone.
+dir := os.temp_dir()
+file := path.join(dir, 'cy-dl-%{os.pid()}.txt')
+srv = start('HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello')!
+res = http.download('http://127.0.0.1:%{srv.port}/', file)!
+t.eq(200, res.status)
+t.eq(5, res.size)
+t.eq(0, res.body.len())
+t.eq('hello', os.read_file(file)!)
+_ = srv.task.await()!
+srv = start('HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\ngone')!
+os.remove_file(file)!
+res = http.download('http://127.0.0.1:%{srv.port}/', file)!
+t.eq(404, res.status)
+t.eq('gone', res.text()!)
+t.eq(error.NotFound, os.file_info(file).unwrap_error())
+_ = srv.task.await()!
+
+-- A body cut short leaves no file and no part.
+l2 := net.listen('127.0.0.1', 0)!
+port2 := l2.port()
+cut := spawn trickle(move l2)
+t.eq(error.TimedOut, http.download('http://127.0.0.1:%{port2}/', file, {timeout=time.millis(300)}).unwrap_error())
+t.eq(error.NotFound, os.file_info(file).unwrap_error())
+t.eq(error.NotFound, os.file_info(file + '.part').unwrap_error())
+cut.await()!
+
+-- 204 has no body and leaves the file alone.
+srv = start('HTTP/1.1 204 No Content\r\n\r\n')!
+res = http.download('http://127.0.0.1:%{srv.port}/', file)!
+t.eq(204, res.status)
+t.eq(error.NotFound, os.file_info(file).unwrap_error())
+_ = srv.task.await()!
+
+-- A path that is not a regular file is not replaced, and fails before the request.
+if meta.system() != .windows:
+    t.eq(error.InvalidArgument, http.download('http://127.0.0.1:1/', '/dev/null').unwrap_error())
+t.eq(error.IsADirectory, http.download('http://127.0.0.1:1/', dir).unwrap_error())
+
+-- A directory that is not there.
+t.eq(error.InvalidArgument, http.download('http://127.0.0.1:1/', '').unwrap_error())
+srv = start('HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx')!
+t.eq(error.NotFound, http.download('http://127.0.0.1:%{srv.port}/', path.join(path.join(dir, 'no-such-dir-%{os.pid()}'), 'x')).unwrap_error())
+_ = srv.task.await()!
 
 --cytest: pass

@@ -156,6 +156,7 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
                     if info_err == error.NotFound:
                         err = error.NotFound
             return err
+        win_nonblocking(s)
         return Conn{sock=as[int] s}
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(int(lc.AF_UNIX))!
@@ -279,6 +280,7 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
                 continue
             var on i32 = 1
             _ = ws.setsockopt(s, ws.SOL_SOCKET, ws.SO_BROADCAST, as *on, 4)
+            win_nonblocking(s)
             return UdpSocket{sock=as[int] s, family=a.family}
         #else meta.system() == .macos or meta.system() == .linux:
             fd := new_socket(a.family, lc.SOCK_DGRAM) !else |err|:
@@ -336,17 +338,19 @@ fn (&UdpSocket) send_to(data [&]byte, host str, port int) -> os.Error!void:
         return error.HostNotFound
     dst := &addrs[at]
     #if meta.system() == .windows:
-        win_wait(ws.SOCKET(self.sock), ws.POLLWRNORM, self.timeout)!
         len := if (data.length > 0x7fffffff) 0x7fffffff else data.length
-        c.blocking_begin()
-        n := ws.sendto(ws.SOCKET(self.sock), as data.base, i32(len), 0, as *dst.bytes[0], i32(dst.bytes.len()))
-        c.blocking_end()
-        if n == ws.SOCKET_ERROR:
+        end := deadline(self.timeout)
+        while:
+            n := ws.sendto(ws.SOCKET(self.sock), as data.base, i32(len), 0, as *dst.bytes[0], i32(dst.bytes.len()))
+            if n != ws.SOCKET_ERROR:
+                return
             code := int(ws.WSAGetLastError())
             -- WSAEMSGSIZE: longer than a datagram can be.
             if code == 10040:
                 return error.InvalidArgument
-            return os.from_win32_error(code)
+            if DWORD(code) != win32.WSAEWOULDBLOCK:
+                return os.from_win32_error(code)
+            win_wait_until(ws.SOCKET(self.sock), ws.POLLWRNORM, end)!
     #else meta.system() == .macos or meta.system() == .linux:
         end := deadline(self.timeout)
         while:
@@ -378,16 +382,16 @@ fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
         len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
         end := deadline(self.timeout)
         while:
-            win_wait_until(ws.SOCKET(self.sock), ws.POLLRDNORM, end)!
             var from_len i32 = 128
-            c.blocking_begin()
             n := ws.recvfrom(ws.SOCKET(self.sock), as buf.base, i32(len), 0, as *from[0], &from_len)
-            c.blocking_end()
             var got int = int(n)
             if n == ws.SOCKET_ERROR:
                 code := int(ws.WSAGetLastError())
                 -- WSAECONNRESET: an earlier `send_to` reached a closed port. Not an error of this datagram.
                 if code == 10054:
+                    continue
+                if DWORD(code) == win32.WSAEWOULDBLOCK:
+                    win_wait_until(ws.SOCKET(self.sock), ws.POLLRDNORM, end)!
                     continue
                 -- WSAEMSGSIZE: the datagram was longer than `buf`, which holds its start.
                 if code != 10040:
@@ -431,7 +435,7 @@ fn (&UdpSocket) port() -> int:
 fn (&UdpSocket) set_timeout(timeout ?time.Duration) -> os.Error!void:
     if self.sock == -1:
         return error.InvalidArgument
-    set_sock_timeout(self.sock, timeout)!
+    check_timeout(timeout)!
     self.timeout = timeout
 
 --| Closes the socket. Closing it again does nothing.
@@ -884,10 +888,11 @@ fn (&Conn) write(buf [&]byte) -> os.Error!void:
         i += sock_send(self.sock, buf[i..], self.timeout)!
 
 --| The longest time that a `read` or a `write` waits (each `send` of a big `write` anew), or `none` (the start) to wait as long as it takes.
+--| It belongs to this handle: a connection that `spawn` moved keeps the time it had.
 fn (&Conn) set_timeout(timeout ?time.Duration) -> os.Error!void:
     if self.sock == -1:
         return error.InvalidArgument
-    set_sock_timeout(self.sock, timeout)!
+    check_timeout(timeout)!
     self.timeout = timeout
 
 --| Closes the connection. Closing it again does nothing.
@@ -937,11 +942,7 @@ fn (&Listener) @deinit():
 
 --| A listener is sent to another thread (`spawn`) as a new handle to the same socket, as a `Conn` is.
 fn (&Listener) @send(dst Thread) -> Listener:
-    sock := sock_dup(self.sock)
-    -- A socket that `WSADuplicateSocket` made on Windows does not keep the mode of the original.
-    if sock != -1:
-        listen_nonblocking(sock)
-    return Listener{sock=sock, timeout=self.timeout}
+    return Listener{sock=sock_dup(self.sock), timeout=self.timeout}
 
 -- An address from `getaddrinfo`, copied out of its list.
 -type Addr:
@@ -1049,8 +1050,6 @@ const AF_INET = 2
             if so_err != 0:
                 _ = ws.closesocket(s)
                 return os.from_win32_error(int(so_err))
-        on = 0
-        _ = ws.ioctlsocket(s, ws.FIONBIO, &on)
         return as[int] s
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(a.family)!
@@ -1106,6 +1105,9 @@ const AF_INET = 2
 -- The monotonic time at which `timeout` is up.
 -fn deadline(timeout ?time.Duration) -> ?time.Duration:
     if timeout |t|:
+        -- A time this long does not end, and the sum could leave the range of `Duration`.
+        if t >= time.days(365 * 1000):
+            return none
         return time.monotonic() + t
     return none
 
@@ -1150,15 +1152,26 @@ const AF_INET = 2
         return code == lc.linux.EAGAIN
 
 -- A listener that does not block in `accept`: two threads that wait on one listener both wake for a client, and
--- the one that does not get it waits again where it can be stopped (`sock_accept`). A connection that it accepts
--- is made blocking again (macOS and Windows hand the flag on).
+-- the one that does not get it waits again where it can be stopped (`sock_accept`). On macOS a connection that it
+-- accepts is made blocking again, as `recv` and `send` take `MSG_DONTWAIT`. On Windows, which has no such flag,
+-- every socket is non-blocking (`win_nonblocking`).
 -fn listen_nonblocking(sock Socket):
     #if meta.system() == .windows:
-        var on r32 = 1
-        _ = ws.ioctlsocket(ws.SOCKET(sock), ws.FIONBIO, &on)
+        win_nonblocking(ws.SOCKET(sock))
     #else meta.system() == .macos or meta.system() == .linux:
         fd := lc.c_int(sock)
         _ = lc.fcntl(fd, lc.F_SETFL, lc.fcntl(fd, lc.F_GETFL, lc.c_int(0)) || as[lc.c_int] lc.O_NONBLOCK)
+
+-- A Windows socket whose calls fail with `WSAEWOULDBLOCK` in place of a wait, which `win_wait_until` does in parts.
+#[cond=meta.system() == .windows]
+-fn win_nonblocking(s ws.SOCKET):
+    var on r32 = 1
+    _ = ws.ioctlsocket(s, ws.FIONBIO, &on)
+
+-- Whether the last Windows socket call failed because it would wait.
+#[cond=meta.system() == .windows]
+-fn win_would_block() -> bool:
+    return DWORD(ws.WSAGetLastError()) == win32.WSAEWOULDBLOCK
 
 -fn listen_addr(a &Addr) -> os.Error!Socket:
     #if meta.system() == .windows:
@@ -1194,13 +1207,11 @@ const AF_INET = 2
         while:
             s := ws.accept(ws.SOCKET(sock), none, none)
             if s != ws.INVALID_SOCKET:
-                var off r32 = 0
-                _ = ws.ioctlsocket(s, ws.FIONBIO, &off)
+                -- It takes the non-blocking mode of the listener.
                 _ = kernel32.SetHandleInformation(as s, kernel32.HANDLE_FLAG_INHERIT, 0)
                 return as[int] s
-            code := ws.WSAGetLastError()
-            if DWORD(code) != win32.WSAEWOULDBLOCK:
-                return os.from_win32_error(int(code))
+            if !win_would_block():
+                return os.from_win32_error(int(ws.WSAGetLastError()))
             win_wait_until(ws.SOCKET(sock), ws.POLLRDNORM, end)!
     #else meta.system() == .macos or meta.system() == .linux:
         while:
@@ -1222,14 +1233,15 @@ const AF_INET = 2
 
 -fn sock_recv(sock Socket, buf [&]byte, timeout ?time.Duration) -> os.Error!int:
     #if meta.system() == .windows:
-        win_wait(ws.SOCKET(sock), ws.POLLRDNORM, timeout)!
         len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
-        c.blocking_begin()
-        n := ws.recv(ws.SOCKET(sock), as buf.base, i32(len), 0)
-        c.blocking_end()
-        if n == ws.SOCKET_ERROR:
-            return os.from_win32_error(int(ws.WSAGetLastError()))
-        return int(n)
+        end := deadline(timeout)
+        while:
+            n := ws.recv(ws.SOCKET(sock), as buf.base, i32(len), 0)
+            if n != ws.SOCKET_ERROR:
+                return int(n)
+            if !win_would_block():
+                return os.from_win32_error(int(ws.WSAGetLastError()))
+            win_wait_until(ws.SOCKET(sock), ws.POLLRDNORM, end)!
     #else meta.system() == .macos or meta.system() == .linux:
         end := deadline(timeout)
         while:
@@ -1246,14 +1258,15 @@ const AF_INET = 2
 
 -fn sock_send(sock Socket, buf [&]byte, timeout ?time.Duration) -> os.Error!int:
     #if meta.system() == .windows:
-        win_wait(ws.SOCKET(sock), ws.POLLWRNORM, timeout)!
         len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
-        c.blocking_begin()
-        n := ws.send(ws.SOCKET(sock), as buf.base, i32(len), 0)
-        c.blocking_end()
-        if n == ws.SOCKET_ERROR:
-            return os.from_win32_error(int(ws.WSAGetLastError()))
-        return int(n)
+        end := deadline(timeout)
+        while:
+            n := ws.send(ws.SOCKET(sock), as buf.base, i32(len), 0)
+            if n != ws.SOCKET_ERROR:
+                return int(n)
+            if !win_would_block():
+                return os.from_win32_error(int(ws.WSAGetLastError()))
+            win_wait_until(ws.SOCKET(sock), ws.POLLWRNORM, end)!
     #else meta.system() == .macos or meta.system() == .linux:
         #if meta.system() == .linux:
             flags := lc.linux.MSG_NOSIGNAL || dontwait()
@@ -1280,39 +1293,12 @@ const AF_INET = 2
     #else:
         return lc.linux.MSG_DONTWAIT
 
--fn set_sock_timeout(sock Socket, timeout ?time.Duration) -> os.Error!void:
-    #if meta.system() == .windows:
-        -- Milliseconds as a `DWORD`, where 0 waits as long as it takes.
-        var ms DWORD = 0
-        if timeout |t|:
-            if t.is_negative() or t.to_float() == 0:
-                return error.InvalidArgument
-            whole := t.millis() + (if (t.subsec_nanos() % 1000000 != 0) 1 else 0)
-            ms = DWORD(int(if (whole > 0xffffffff) 0xffffffff else whole))
-        if ws.setsockopt(ws.SOCKET(sock), ws.SOL_SOCKET, ws.SO_RCVTIMEO, as *ms, 4) != 0 or
-            ws.setsockopt(ws.SOCKET(sock), ws.SOL_SOCKET, ws.SO_SNDTIMEO, as *ms, 4) != 0:
-            return os.from_win32_error(int(ws.WSAGetLastError()))
-    #else meta.system() == .macos or meta.system() == .linux:
-        -- A time of 0 waits as long as it takes, so a positive time is at least 1 microsecond.
-        var tv lc.timeval = {}
-        if timeout |t|:
-            if t.is_negative() or t.to_float() == 0:
-                return error.InvalidArgument
-            tv.sec = t.secs()
-            tv.usec = as (t.subsec_nanos() + 999) / 1000
-            if tv.usec == 1000000:
-                tv.sec += 1
-                tv.usec = 0
-        #if meta.system() == .macos:
-            level, rcv, snd := lc.macos.SOL_SOCKET, lc.macos.SO_RCVTIMEO, lc.macos.SO_SNDTIMEO
-        #else:
-            level, rcv, snd := lc.linux.SOL_SOCKET, lc.linux.SO_RCVTIMEO, lc.linux.SO_SNDTIMEO
-        size := lc.socklen_t(type.size(lc.timeval))
-        if lc.setsockopt(lc.c_int(sock), level, rcv, as *tv, size) != 0 or
-            lc.setsockopt(lc.c_int(sock), level, snd, as *tv, size) != 0:
-            return os.last_error()
-    #else:
-        return error.Unsupported
+-- The time of `set_timeout` of a `Conn` or a `UdpSocket`: positive or `none`. The waits count it themselves
+-- (`deadline`), so each handle of a socket that `spawn` moved has its own.
+-fn check_timeout(timeout ?time.Duration) -> os.Error!void:
+    if timeout |t|:
+        if t.is_negative() or t.to_float() == 0:
+            return error.InvalidArgument
 
 -fn sock_port(sock Socket) -> int:
     if sock == -1:
@@ -1348,6 +1334,8 @@ const AF_INET = 2
             ws.WSA_FLAG_OVERLAPPED || ws.WSA_FLAG_NO_HANDLE_INHERIT)
         if s == ws.INVALID_SOCKET:
             return -1
+        -- The new socket does not keep the mode of the original.
+        win_nonblocking(s)
         return as[int] s
     #else meta.system() == .macos or meta.system() == .linux:
         #if meta.system() == .macos:

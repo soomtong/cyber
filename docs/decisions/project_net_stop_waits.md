@@ -24,12 +24,21 @@
   호출 하나). 리스너는 non-blocking이라 `accept`가 `EAGAIN`이면 기다린다. 두 스레드가 한 리스너에서 깨어도 놓친 쪽이 다시
   끊어 기다린다. macOS는 받은 소켓에 non-blocking이 따라와 풀어 준다.
 - 시간 제한은 `SO_RCVTIMEO`가 아니라 기한(`deadline`)으로 센다. `Conn` · `UdpSocket`이 `timeout` 필드를 가진다(`@send`가 복사).
-  `setsockopt`도 전처럼 걸어 둔다(Windows의 `send`).
-- Windows: `recv` · `send` · `recvfrom` · `sendto` 앞에 `WSAPoll`로 끊어 기다리고, 호출 자체는 blocking이다. 리스너는
-  `FIONBIO`, 받은 소켓은 다시 blocking. `WSADuplicateSocket`으로 만든 소켓(`Listener.@send`)은 모드를 잇지 않아 다시 건다(빠뜨리면
+  `setsockopt`는 더 걸지 않아(`check_timeout`은 검사만) 시간은 핸들마다다. 1000년 넘는 시간은 기한 없음(`Duration` 넘침 panic 방지).
+- Windows: `MSG_DONTWAIT`가 없어 모든 소켓(연결 · 리스너 · 받은 소켓 · UDP · `WSADuplicateSocket`의 복제)을 `FIONBIO`로 두고,
+  `WSAEWOULDBLOCK`이면 `win_wait_until`. 처음에는 `WSAPoll` 뒤 blocking 호출로 했으나, 리뷰가 큰 `write`(blocking `send`는 다 보낼
+  때까지 돌아오지 않음)와 두 핸들이 같은 소켓을 읽는 경합을 짚었다. 복제는 모드를 잇지 않아 `sock_dup`이 다시 건다(빠뜨리면
   보낸 리스너의 `accept`가 막힌다, Windows 시험이 잡음).
-- 끊지 않는 것: `getaddrinfo`(`resolve`, `connect`의 이름 찾기), Unix 소켓 `connect`(Linux 큐가 찰 때만 기다림), 사용자 FFI.
+- `http`: 시간 제한이 없으면 요청을 VM 스레드에서 그대로 돌려 끊을 수 없었다. 시간 제한용 경주(`Io.Select`)를 늘 돌리고, 둘째
+  태스크 `watch`가 기한과 `cl_thread_interrupted`를 100 ms마다 본다. 멈춤이면 `_fetch`가 18을 돌려주고 `http.cy`의
+  `fetch_raw` 루프가 다시 부르며 체크포인트에서 멈춘다(`os.cmd`의 `CmdFail.interrupted`와 같은 꼴). 요청마다 `Threaded`
+  태스크가 하나 더 든다.
+- 끊지 않는 것: `getaddrinfo`(`resolve`, `connect` · `listen` · `udp_bind` · `send_to`의 이름 찾기), Unix 소켓 `connect`(Linux 큐가
+  찰 때만 기다림), 사용자 FFI. `Threaded`에 태스크를 못 띄우면 `http`도.
 - 대가: 기다리는 스레드가 100 ms마다 깬다. 멈추기까지 최대 약 100 ms.
+- 남은 것: 멈춘 스레드는 `@deinit` 없이 힙을 버려 소켓을 닫지 않는다(CLI는 프로세스 끝이 닫음). 임베딩 호스트가
+  `cl_vm_interrupt` 뒤 같은 VM으로 다시 돌리면 fd가 새고 리스너 포트가 묶여 `AddressInUse`가 날 수 있다. `os`의 파일처럼
+  cleanup을 등록하면 풀린다.
 
 ## 곁에 풀린 것
 
@@ -40,5 +49,6 @@
 
 ## 시험
 
-`src/test/modules/net_stop_blocked.cy`(accept · read · recv_from에 막힌 스레드를 두고 main이 끝남, 옛 코드는 멈춤). macOS,
+`src/test/modules/net_stop_blocked.cy`(accept · read · recv_from · 큰 write · `http.get`에 막힌 스레드를 두고 main이 끝남. 옛 `net`도
+옛 `http`도 멈춤). macOS,
 Linux(docker aarch64), Windows PC에서 `net` · `net_unix_udp` · `net_stop_blocked` · `http` 통과.

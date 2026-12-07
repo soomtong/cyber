@@ -1,5 +1,6 @@
 use t 'test'
 use net
+use http
 use time
 
 -- Threads that wait on a socket when the program ends are stopped: the waits are cut into parts, and the loop
@@ -17,6 +18,29 @@ fn wait_datagram(s net.UdpSocket) -> !int:
     buf := []byte(16, 0)
     return s.recv_from(buf.span())!.size
 
+-- A write that fills the buffers of a connection whose other side does not read.
+fn wait_write(c net.Conn) -> !void:
+    big := []byte(64 * 1024 * 1024, 0)
+    c.write(big.span())!
+
+-- A request to a server that takes it and does not answer.
+fn wait_http(port int) -> !int:
+    return http.get('http://127.0.0.1:%{port}/')!.status
+
+-- A server that takes a client and keeps its connection open without reading it, while it waits for another. A
+-- stopped thread does not close its sockets, so the client stays connected after the end of the program too.
+fn hold(l net.Listener) -> !void:
+    conn := l.accept()!
+    _ = l.accept()!
+    conn.close()
+
+-- A server thread that holds the next client.
+fn holder() -> !int:
+    l := net.listen('127.0.0.1', 0)!
+    port := l.port()
+    _ = spawn hold(move l)
+    return port
+
 l := net.listen('127.0.0.1', 0)!
 port := l.port()
 accepting := spawn wait_accept(l)
@@ -28,6 +52,9 @@ _ = spawn wait_accept(idle)
 _ = spawn wait_read(client)
 udp := net.udp_bind('127.0.0.1', 0)!
 _ = spawn wait_datagram(udp)
+writer := net.connect('127.0.0.1', holder()!)!
+_ = spawn wait_write(writer)
+_ = spawn wait_http(holder()!)
 time.sleep(time.millis(50))
 
 -- A time limit still ends the wait.

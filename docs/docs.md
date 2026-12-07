@@ -7356,7 +7356,9 @@ done.await()!
 ```
 Tasks that `spawn` starts one after another each get a worker thread while the pool has one free (one fewer than the CPUs, and at least 2), so two servers can wait on two threads while the program talks to them. A thread that waits in a socket leaves its place to another ([Worker threads](#worker-threads)), so there can be more threads that wait on the network than CPUs.
 
-A thread that still waits in `accept`, `read`, `write`, `connect`, `recv_from` or `send_to` when the program ends, or when a host stops the eval (`cl_vm_interrupt`), is stopped within about 100 ms: a wait is cut into parts of at most 100 ms, and the loop around them stops the thread. So a server thread that waits for a client does not keep the program from ending, also after a `panic`. A wait for a name (`net.resolve`, and the lookup of `connect`) and a C function that a script calls are not cut: a thread in one of them stops when the call returns.
+A thread that still waits in `accept`, `read`, `write`, `connect`, `recv_from`, `send_to` or an `http` request when the program ends, or when a host stops the eval (`cl_vm_interrupt`), is stopped within about 100 ms: a wait is cut into parts of at most 100 ms, and the loop around them stops the thread. So a server thread that waits for a client does not keep the program from ending, also after a `panic`. A stopped thread does not close its sockets; the end of the process does. Not cut are a wait for a name (`net.resolve`, and the lookup in `connect`, `listen`, `udp_bind` and `send_to`), `connect_unix` while the server's queue is full, and a C function that a script calls: a thread in one of them stops when the call returns.
+
+The time of `set_timeout` belongs to the handle: a connection that `spawn` moved keeps the time it had, and a `set_timeout` on one side does not change the other.
 
 A `Conn` is an `io.Reader`, so `io.Scanner(&conn).next_line()` reads a line at a time. `next_line(limit)` cuts a line at `limit` bytes, as Python's `readline(limit)` does, so that a server that sends without a line break cannot fill the memory. WebAssembly has no sockets.
 

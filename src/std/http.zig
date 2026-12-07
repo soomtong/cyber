@@ -53,6 +53,9 @@ const Fail = enum(i64) {
     no_space = 15,
     is_a_directory = 16,
     invalid_path = 17,
+    // The VM asked the thread to stop (the end of the program, `cl_vm_interrupt`): `http.cy` calls again, and the
+    // checkpoint of its loop stops the thread.
+    interrupted = 18,
 };
 
 /// The response, in the allocator of the VM thread.
@@ -163,7 +166,7 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
         .redirects = @intCast(std.math.clamp(redirects, 0, std.math.maxInt(u16) - 1)),
         .path = if (C.str_bytes(path_s).len > 0) C.str_bytes(path_s) else null,
     };
-    const out = if (timeout_ns < 0) request(args) else withTimeout(&g.threaded, args, @intCast(timeout_ns));
+    const out = watched(&g.threaded, args, if (timeout_ns < 0) null else @intCast(timeout_ns), t);
     defer out.deinit(gpa);
 
     ret.* = .{
@@ -223,32 +226,34 @@ const Args = struct {
 
 const Race = union(enum) {
     done: Out,
-    time_up: void,
+    /// What ended the watch: `.timed_out` or `.interrupted`.
+    watch: Fail,
 };
 
-/// Runs the request and a sleep of `ns` side by side. The first to end wins, and the other is canceled.
-fn withTimeout(threaded: *std.Io.Threaded, args: Args, ns: u64) Out {
+/// Runs the request and a watch side by side: the watch ends at the time limit `ns`, or when the VM asks the
+/// thread `t` to stop. The first to end wins, and the other is canceled.
+fn watched(threaded: *std.Io.Threaded, args: Args, ns: ?u64, t: *C.Thread) Out {
     const io = threaded.io();
     var buf: [2]Race = undefined;
     var select = std.Io.Select(Race).init(io, &buf);
     select.concurrent(.done, request, .{args}) catch {
-        // No thread to run it on: without the time limit.
+        // No thread to run it on: without the time limit, and the VM can not stop it.
         return request(args);
     };
-    select.concurrent(.time_up, sleep, .{ io, ns }) catch {
-        const first = select.await() catch Race{ .time_up = {} };
+    select.concurrent(.watch, watch, .{ io, ns, t }) catch {
+        const first = select.await() catch Race{ .watch = .timed_out };
         while (select.cancel()) |rest| freeRace(rest, args.alloc);
         return switch (first) {
             .done => |o| o,
-            .time_up => .{ .fail = .timed_out },
+            .watch => |f| .{ .fail = f },
         };
     };
-    const first = select.await() catch Race{ .time_up = {} };
+    const first = select.await() catch Race{ .watch = .timed_out };
     var late: ?Out = null;
     while (select.cancel()) |rest| {
         // The request can end between the time and its cancel. A `download` then renamed its file already: its
         // result stands, rather than a time out over a file that was replaced.
-        if (first == .time_up and late == null and rest == .done and rest.done.fail == .none) {
+        if (first == .watch and first.watch == .timed_out and late == null and rest == .done and rest.done.fail == .none) {
             late = rest.done;
         } else {
             freeRace(rest, args.alloc);
@@ -257,19 +262,34 @@ fn withTimeout(threaded: *std.Io.Threaded, args: Args, ns: u64) Out {
     if (late) |o| return o;
     return switch (first) {
         .done => |o| o,
-        .time_up => .{ .fail = .timed_out },
+        .watch => |f| .{ .fail = f },
     };
 }
 
 fn freeRace(r: Race, alloc: std.mem.Allocator) void {
     switch (r) {
         .done => |o| o.deinit(alloc),
-        .time_up => {},
+        .watch => {},
     }
 }
 
-fn sleep(io: std.Io, ns: u64) void {
-    io.sleep(.fromNanoseconds(@intCast(ns)), .awake) catch {};
+/// How often the watch of a request looks at the stop request of the VM, in nanoseconds.
+const watch_part_ns: u64 = 100 * std.time.ns_per_ms;
+
+/// Sleeps until `ns` is up (`.timed_out`) or the VM asks `t` to stop (`.interrupted`), looking every 100 ms. A
+/// cancel ends the sleep; what it returns then is not read.
+fn watch(io: std.Io, ns: ?u64, t: *C.Thread) Fail {
+    const end: ?std.Io.Timestamp = if (ns) |n| std.Io.Timestamp.now(io, .awake).addDuration(.fromNanoseconds(n)) else null;
+    while (true) {
+        if (C.thread_interrupted(t)) return .interrupted;
+        var part: i96 = watch_part_ns;
+        if (end) |e| {
+            const left = std.Io.Timestamp.now(io, .awake).durationTo(e).toNanoseconds();
+            if (left <= 0) return .timed_out;
+            part = @min(part, left);
+        }
+        io.sleep(.fromNanoseconds(part), .awake) catch return .timed_out;
+    }
 }
 
 fn request(args: Args) Out {

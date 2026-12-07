@@ -138,10 +138,8 @@ fn request(method str, url str, opts Options) -> Error!Response:
         if t.is_negative():
             return error.TimedOut
         timeout_ns = if (t.secs() > 1000000000) 1000000000 * 1000000000 else t.secs() * 1000000000 + t.subsec_nanos()
-    c.blocking_begin()
-    raw := _fetch(method, url, lines.join('\n'), opts.body ?else '', if (opts.body == none) 0 else 1, timeout_ns,
+    raw := fetch_raw(method, url, lines.join('\n'), opts.body ?else '', if (opts.body == none) 0 else 1, timeout_ns,
         if (opts.redirects < 0) 0 else opts.redirects, path)
-    c.blocking_end()
     if raw.fail != 0:
         return fetch_error(raw.fail)
     headers := Map[str, str]{}
@@ -183,6 +181,16 @@ fn request(method str, url str, opts Options) -> Error!Response:
     redirects str
     size    int
     fail    int
+
+-- `_fetch`, again while it returns 18: the VM asked the thread to stop, and the checkpoint of the loop stops it. The
+-- result is never taken for that of the request.
+-fn fetch_raw(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str) -> FetchRaw:
+    while:
+        c.blocking_begin()
+        raw := _fetch(method, url, headers, body, has_body, timeout_ns, redirects, path)
+        c.blocking_end()
+        if raw.fail != 18:
+            return raw
 
 #[bind] -fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str) -> FetchRaw
 

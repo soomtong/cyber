@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, API 빈틈 2순위 끝, zstd 본문 고침
+# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, API 빈틈 2순위 끝, zstd 본문 · net 대기 고침
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -12,7 +12,7 @@
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
   `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
   깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `d3a80909`(16단계 모두 rc=0).
-- 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `d631b46`(push 안 함). 작업 트리 깨끗.
+- 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `ed9ff1f`(push 안 함). 작업 트리 깨끗.
 
 ## 방금 끝낸 일: API 빈틈 2순위(사용자: "2단계 진행하자")
 
@@ -32,18 +32,19 @@
 - `net` Unix 소켓 · UDP 끝(결정 `project_net_unix_udp.md`): `connect_unix` · `listen_unix`(파일은 남김), `udp_bind` ·
   `send_to` · `recv_from`. macOS · Linux(docker) 시험. Windows 미검증: Cyber 분기는 실행 때 컴파일되어 교차 빌드로 잡히지
   않는다. Windows PC로 `os_signal.cy` · `net_unix_udp.cy` · `await_timeout.cy`를 돌려야 한다(사용자에게 켜 달라고 요청).
-- 미해결(설계 결정 대기): 시스템 호출(`accept` · `recv_from` 등)에 막힌 spawn 스레드가 있으면 main이 끝나도 panic해도
-  프로세스가 멈춘다(panic 문구도 안 나옴). `await_timeout`과 무관하다: `spawn twait(l)`(안에서 `l.accept()`) 뒤
-  `print('end')`만으로 재현. `VM.stopSpawnedThreads`가 interrupt 플래그를 세우고 `wait_idle`하는데, 플래그는 명령 사이에서만
-  보인다. docs.md 5648행 "Threads that are still running ... when the program ends are stopped."와 어긋난다.
+- 고침(`6bd58f77`, 결정 `project_net_stop_waits.md`, 사용자: "막히는 호출을 끊을 수 있게"): 소켓에 막힌 spawn 스레드가
+  프로그램 끝 · panic을 막던 것. `net`의 대기를 100 ms씩 끊고 루프 체크포인트가 멈춘다. 리뷰 반영으로 Windows 소켓은 모두
+  non-blocking, `http`도 감시 태스크로 끊는다. macOS · Linux(docker) · Windows PC 시험. 곁에 Windows `AF_UNIX` EOF 멈춤도
+  사라졌다(HEAD 11/60 → 0/60, 기제 미확인). 남은 것: 이름 찾기 · FFI는 못 끊음, 멈춘 스레드의 소켓 fd는 닫히지 않음(임베딩에서
+  다시 돌리면 누수, 결정 문서 끝).
 - HTTP 끝(결정 `project_http_download.md`, `375f5ba7`): `http.download(url, path)`. 2xx 본문을 `path` 옆
   `.cyber-<난수>.part`에 흘려 쓰고 rename, 일반 파일이 아닌 `path`는 거절. `io.Reader`로 조각 읽기는 미룸(연결을 여러 호출에
   걸쳐 살리는 설계 필요). 곁고침: `withTimeout`이 시간과 겹쳐 끝난 응답을 버리던 것.
 - 고침(`9a95f61d` · `0d6c302f`): FSE 표가 든 zstd 본문이 `error.BadResponse`이던 것. 본문 reader의 버퍼 64 → 2048(zstd가
   표를 2048바이트까지 엿봄). Zig `Client.fetch`도 같은 64라 같은 버그다.
-- Windows PC 검증(2026-12-07): 시험 목록 모두 통과, `net` Windows 분기 고침 넷. 미해결: Windows `AF_UNIX`에서 스레드로
-  넘긴 리스너가 받은 연결을 `@deinit`으로 닫으면 상대가 EOF를 못 받고 멈출 때가 있다(`project_net_unix_udp.md` 끝).
-- 다음: 위 Windows `AF_UNIX` 멈춤, 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.
+- Windows PC 검증(2026-12-07): 시험 목록 모두 통과, `net` Windows 분기 고침 넷. `AF_UNIX` 멈춤은 위 고침으로 풀림.
+- Windows의 `src/test/modules/net.cy`는 8.5초 걸린다(HEAD도 같음, 원인 미조사).
+- 다음: 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

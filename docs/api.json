@@ -1758,7 +1758,7 @@
         {"name": "read_all", "recv": "&Conn", "sig": "read_all() -> os.Error![]byte", "doc": "Reads until the other side closes the connection."},
         {"name": "write", "recv": "&Conn", "sig": "write(data str) -> os.Error!void", "doc": "Writes all of `data`."},
         {"name": "write", "recv": "&Conn", "sig": "write(buf [&]byte) -> os.Error!void"},
-        {"name": "set_timeout", "recv": "&Conn", "sig": "set_timeout(timeout ?time.Duration) -> os.Error!void", "doc": "The longest time that a `read` or a `write` waits (each `send` of a big `write` anew), or `none` (the start) to wait as long as it takes."},
+        {"name": "set_timeout", "recv": "&Conn", "sig": "set_timeout(timeout ?time.Duration) -> os.Error!void", "doc": "The longest time that a `read` or a `write` waits (each `send` of a big `write` anew), or `none` (the start) to wait as long as it takes. It belongs to this handle: a connection that `spawn` moved keeps the time it had."},
         {"name": "close", "recv": "&Conn", "sig": "close()", "doc": "Closes the connection. Closing it again does nothing."}
       ],
       "funcs": [],

@@ -173,4 +173,5 @@
 - [signal](project_signal.md) — `os.trap`: 신호를 적어 두고 `caught` · `wait`로 받는다, `os.pid` · `send_signal`
 - [future_timeout](project_future_timeout.md) — `time.await_timeout`(시간 제한 `await`, `error.TimedOut`)와 `Future.await_all`
 - [net_unix_udp](project_net_unix_udp.md) — `net.connect_unix` · `listen_unix`(파일은 남김), `net.udp_bind` · `send_to` · `recv_from`
+- [net_stop_waits](project_net_stop_waits.md) — `net`의 대기를 100 ms씩 끊어, 막힌 spawn 스레드가 프로그램 끝 · interrupt에 멈춤
 - [http_download](project_http_download.md) — `http.download`: 2xx 본문을 `.part`를 거쳐 파일로, `io.Reader` 스트리밍은 미룸

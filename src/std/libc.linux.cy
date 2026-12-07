@@ -153,6 +153,8 @@ const SO_RCVTIMEO = c_int(20)
 const SO_SNDTIMEO = c_int(21)
 -- A flag of `send`: a write to a closed connection fails with `EPIPE` in place of the signal.
 const MSG_NOSIGNAL = c_int(0x4000)
+-- A flag of `recv` and `send`: `EAGAIN` in place of a wait.
+const MSG_DONTWAIT = c_int(0x40)
 const F_DUPFD_CLOEXEC = c_int(1030)
 -- glibc's codes (`<netdb.h>`), negative.
 const EAI_AGAIN = c_int(-3)

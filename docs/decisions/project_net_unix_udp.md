@@ -42,3 +42,4 @@ statsd · 장치 탐색 같은 한 번 보내고 받는 일에 쓴다.
   TCP는 같은 꼴로 0/40. 서버가 `conn.close()`를 명시하거나, 닫기 전에 잠깐 쉬거나, 리스너를 서버 스레드 안에서 만들면
   0/40. `shutdown(SD_SEND)`를 더하거나 `@send`의 `WSADuplicateSocket`을 핸들 넘기기로 바꿔도 남았다. 재현
   `/private/tmp/claude-501/s/311177575853/scratchpad/w2.cy`(`net_unix_udp.cy`의 앞 24줄).
+- 풀림(2026-12-07): `net`의 대기를 `WSAPoll`로 끊은 뒤 같은 재현이 0/60(HEAD 11/60). `project_net_stop_waits.md`.

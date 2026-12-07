@@ -295,3 +295,12 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 `http.get` · `request` · `download`가 `error.BadResponse`였다(547바이트 텍스트를 `zstd`로 압축한 223바이트 본문도). zstd는
 입력 버퍼에서 표를 2048바이트까지 한 번에 엿보는데, 본문 reader의 버퍼가 Zig `std.http`의 `fetch`처럼 64바이트였다.
 2048바이트로 늘렸다(`src/std/http.zig`). raw · RLE 블록과 기본 표를 쓰는 짧은 본문은 전에도 풀렸다.
+
+## 고친 것: 소켓을 기다리는 스레드가 프로그램 끝을 막던 것
+
+- `spawn` 스레드가 `accept` · `read` · `write` · `recv_from` · `send_to` · `connect`에서 기다리는 동안 main이 끝나거나 panic하면
+  프로세스가 끝나지 않았다(panic 문구도 나오지 않음). 이제 그런 스레드는 약 100 ms 안에 멈춘다. 호스트의 `cl_vm_interrupt`도
+  같다. `net`의 대기를 100 ms씩 끊어 돌고 루프가 멈춤을 본다(POSIX는 `MSG_DONTWAIT` + `poll`, non-blocking 리스너).
+  이름 찾기(`resolve`)와 사용자 FFI 호출은 끊지 않는다.
+- Windows `AF_UNIX`에서 `spawn`으로 넘긴 리스너가 받은 연결을 닫을 때 상대가 EOF를 못 받고 멈추던 것(60번 중 11번)도 사라졌다.
+- 결정 `docs/decisions/project_net_stop_waits.md`.

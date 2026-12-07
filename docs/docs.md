@@ -7356,6 +7356,8 @@ done.await()!
 ```
 Tasks that `spawn` starts one after another each get a worker thread while the pool has one free (one fewer than the CPUs, and at least 2), so two servers can wait on two threads while the program talks to them. A thread that waits in a socket leaves its place to another ([Worker threads](#worker-threads)), so there can be more threads that wait on the network than CPUs.
 
+A thread that still waits in `accept`, `read`, `write`, `connect`, `recv_from` or `send_to` when the program ends, or when a host stops the eval (`cl_vm_interrupt`), is stopped within about 100 ms: a wait is cut into parts of at most 100 ms, and the loop around them stops the thread. So a server thread that waits for a client does not keep the program from ending, also after a `panic`. A wait for a name (`net.resolve`, and the lookup of `connect`) and a C function that a script calls are not cut: a thread in one of them stops when the call returns.
+
 A `Conn` is an `io.Reader`, so `io.Scanner(&conn).next_line()` reads a line at a time. `next_line(limit)` cuts a line at `limit` bytes, as Python's `readline(limit)` does, so that a server that sends without a line break cannot fill the memory. WebAssembly has no sockets.
 
 An address in text, as a server names another one, is split with `net.split_host_port`: `'whois.arin.net:4321'` and `'[::1]:8080'` give a `net.HostPort` (`host`, `port`), and a missing port, a port out of 0 to 65535 or a bare IPv6 address is `error.InvalidArgument`, as in Go. With a default port the port may be left out: `net.split_host_port('2001:db8::1', 43)` is the address on port 43. `net.join_host_port(host, port)` and `str(hp)` write it back, with an IPv6 address in brackets.

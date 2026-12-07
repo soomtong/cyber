@@ -28,10 +28,11 @@
 - `os.trap(signals) -> Trap`. `Trap`이 살아 있는 동안 그 신호들은 프로세스를 끝내지 않고 적힌다. `Trap`은 `NoCopy`이고,
   버려지면(`@deinit`, panic · 인터럽트의 sweep도) 앞의 동작으로 되돌린다. 셸 `trap`과 이름이 같다.
 - 받기:
-  - `trap.caught() -> ?Signal`: 기다리지 않고 묻는다. 작업 루프의 한 바퀴마다 부른다.
+  - `trap.try_wait() -> ?Signal`: 기다리지 않고 묻는다. 작업 루프의 한 바퀴마다 부른다. 처음 이름은 `caught()`였다.
   - `trap.wait() -> Signal`: 올 때까지 기다린다(`cl_vm_interrupt`에 멈춘다).
-  - `trap.wait_ms(ms) -> ?Signal`: 그 시간까지. "N초마다 일하고 신호면 멈춘다"는 `time.sleep` 대신 이것으로 잔다.
-    `Duration`을 받지 않는 것은 `os`가 `time`을 싣지 않기 때문이다(`Cmd.timeout_ms`와 같다).
+  - `trap.wait(timeout Duration) -> ?Signal`: 그 시간까지. "N초마다 일하고 신호면 멈춘다"는 `time.sleep` 대신 이것으로
+    잔다. 처음에는 `os`가 `time`을 싣지 않으려고 `wait_ms(ms)`였고, `Duration`을 core로 옮긴 뒤 바꿨다
+    (`project_io_blocking_model.md`의 이름 규칙).
   - 여러 신호가 와 있으면 case 순서(`interrupt` 먼저)로 준다. 도착 순서는 원자 카운터로 알 수 없다.
 - 신호마다 받은 횟수를 원자 카운터로 센다(처리기는 더하기만 한다). `Trap`은 본 횟수를 기억해 같은 신호를 건 `Trap`이
   여럿이어도 저마다 받는다(Go의 채널 여럿처럼). 처리기는 신호마다 첫 `Trap`이 걸고 마지막이 풀며 앞의 sigaction으로 되돌린다.
@@ -51,7 +52,7 @@
 ## 한계
 
 - `Trap`을 건 동안의 `time.sleep` · `net` 받기 · stdin 읽기 · `os.cmd` 기다림은 신호에 깨지 않는다(`SA_RESTART`). 신호를
-  기다리며 자려면 `wait_ms`. `interrupt`를 건 채 `os.read_password`를 부르면 Ctrl-C가 끝내지 않고, echo는 줄을 다 읽은 뒤
+  기다리며 자려면 `wait(timeout)`. `interrupt`를 건 채 `os.read_password`를 부르면 Ctrl-C가 끝내지 않고, echo는 줄을 다 읽은 뒤
   돌아온다(전에는 비밀번호 읽기의 처리기가 Trap을 넘어 프로세스를 끝냈다).
 - 시작 때 무시되던 신호(`nohup`의 SIGHUP)도 Trap이 받는다. Go와 같고 셸과 다르다.
 - spawn 스레드에서 panic한 Trap의 처리기는 VM이 끝날 때까지 남는다(VM cleanup은 main sweep과 VM 끝에만 돈다. `Process`와

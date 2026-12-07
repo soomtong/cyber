@@ -25,7 +25,7 @@
 - 언어 고침: `isPlainPlace`의 `.deref`(`xs.* += x`가 매번 전체 복사), `!else` 지역 기본값 `semaOwn`과 숨은 결과 지역의
   `.dead`(`f() !else g()!` segfault).
 - 발견: `str.span()`이 쓰기 가능한 `[&]byte`를 줘 리터럴을 바꾼다(findings 6절 N-3). 고치지 않았다.
-- 신호 처리 끝(결정 `project_signal.md`): `os.trap` · `Trap.caught` · `wait` · `wait_ms`, `os.pid` · `send_signal`. 리뷰 반영.
+- 신호 처리 끝(결정 `project_signal.md`): `os.trap` · `Trap.try_wait` · `wait` · `wait(timeout)`(처음 이름 `caught` · `wait_ms`), `os.pid` · `send_signal`. 리뷰 반영.
   Windows는 교차 컴파일만 했다(Windows PC에서 Ctrl-C와 콘솔 `read_line` EOF 여부 확인 필요).
 - Future 끝(결정 `project_future_timeout.md`, `97e7ec4a`): `time.await_timeout`, `Future.await_all`. `wait_any`는 이미 있었다.
   리뷰가 찾은 것: 타이머가 든 `wait_any`가 큐의 태스크를 직접 돌려 시간 제한이 무시됨(고침).

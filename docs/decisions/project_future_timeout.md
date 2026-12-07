@@ -17,8 +17,8 @@ spawn 스레드의 Future, fiber의 Future, `time.after`의 타이머를 한 번
 ## 결정
 
 - `time.await_timeout(fut, d) -> TimeoutError!T`: `d` 안에 끝나면 결과, 아니면 `error.TimedOut`. tokio `timeout`처럼 오류로
-  돌려 `!`로 넘기거나 `!else`로 기본값을 준다(옵션 `?T`는 `T`가 옵션일 때 헷갈린다). `time`에 두는 것은 `Duration`이
-  `time`의 타입이기 때문이다(`os.Trap.wait_ms`와 같은 이유로 core는 `time`을 모른다).
+  돌려 `!`로 넘기거나 `!else`로 기본값을 준다(옵션 `?T`는 `T`가 옵션일 때 헷갈린다). `time`에 두는 것은 타이머(`time.after`)가
+  `time`에 있기 때문이다. `Duration` 타입은 2026-12-07에 core로 옮겼다(`project_io_blocking_model.md`).
   - 구현은 `wait_any`의 `@await_any`에 `fut`과 `time.after(d)`의 타이머를 함께 넘긴다. 둘의 타입이 달라도 커널은 `FutureValue`
     포인터만 본다. fiber 안에서는 fiber만 멈춘다.
   - 시간이 지나도 일은 멈추지 않는다: spawn 스레드는 돌고(프로그램이 끝나면 다른 spawn 스레드처럼 멈춘다) 같은 Future를
@@ -31,4 +31,4 @@ spawn 스레드의 Future, fiber의 Future, `time.after`의 타이머를 한 번
 - `Future.await_all(futs) -> []T`: 순서대로의 결과. JS `Promise.all`, Kotlin `awaitAll`. spawn 스레드는 이미 함께 돌므로
   차례로 `await`해도 같은 시간이 걸리지만, 흔한 꼴이라 한 줄로 둔다. 하나가 panic하면 그 `await`처럼 panic한다.
 - `allSettled`(성공 · 실패 모음)는 Cyber의 결과가 `!T` 값이라 `await_all`로 된다. `race`는 `wait_any`.
-- `Trap`과 엮기(`wait_any`에 신호)는 미룬다. Trap은 Future가 아니고, 기다리는 쪽이 `wait_ms`로 돈다.
+- `Trap`과 엮기(`wait_any`에 신호)는 미룬다. Trap은 Future가 아니고, 기다리는 쪽이 `wait(timeout)`으로 돈다.

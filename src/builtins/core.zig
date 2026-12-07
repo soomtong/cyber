@@ -92,6 +92,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"prints_",        cFunc(prints)}, 
     .{"log_",           cFunc(log)},
     .{"memory",         zErrFunc(memory)},
+    .{"dur_format_",    zErrFunc(durFormat)},
 
     .{"@bitTrunc",      zErrBuiltinFunc(bitTrunc, bitTrunc_eval)},
     .{"@sext",          zErrBuiltinFunc(sext, null)},
@@ -1300,6 +1301,74 @@ pub fn abort(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
     const msg = t.param(cy.heap.Str).slice();
     @panic(msg);
+}
+
+/// `fn dur_format_(sec int, nsec int) -> str`: the text of `Duration.format`, for the duration of `sec` seconds
+/// (rounded down) and `nsec` nanoseconds (0 to 999999999). Below a second it is in the largest of `ms`, `µs` and `ns`
+/// that is at most the duration, from a second in hours, minutes and seconds; no digit is rounded off. Read back by
+/// `time.parse_duration`.
+fn durFormat(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(cy.heap.Str);
+    var sec = t.param(i64);
+    var nsec = t.param(i64);
+    var buf: [64]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    if (sec < 0) {
+        try w.writeByte('-');
+        // The size: a negative duration keeps `nsec` above `sec`.
+        if (nsec == 0) {
+            sec = -sec;
+        } else {
+            sec = -sec - 1;
+            nsec = 1_000_000_000 - nsec;
+        }
+    }
+    if (sec == 0 and nsec > 0) {
+        if (nsec < 1000) {
+            try w.print("{d}ns", .{nsec});
+        } else if (nsec < 1_000_000) {
+            try w.print("{d}", .{@divTrunc(nsec, 1000)});
+            try durFrac(&w, @mod(nsec, 1000) * 1_000_000);
+            try w.writeAll("\u{b5}s");
+        } else {
+            try w.print("{d}", .{@divTrunc(nsec, 1_000_000)});
+            try durFrac(&w, @mod(nsec, 1_000_000) * 1000);
+            try w.writeAll("ms");
+        }
+    } else {
+        const h = @divTrunc(sec, 3600);
+        const m = @divTrunc(@mod(sec, 3600), 60);
+        const s = @mod(sec, 60);
+        if (h > 0) try w.print("{d}h", .{h});
+        if (m > 0) try w.print("{d}m", .{m});
+        if (s > 0 or nsec > 0 or (h == 0 and m == 0)) {
+            try w.print("{d}", .{s});
+            try durFrac(&w, nsec);
+            try w.writeByte('s');
+        }
+    }
+    ret.* = try t.heap.init_str(w.buffered());
+    return C.RetOk;
+}
+
+/// `.` and the digits of `nsec` (0 to 999999999) without trailing zeros, or nothing for 0.
+fn durFrac(w: *std.Io.Writer, nsec: i64) !void {
+    if (nsec == 0) return;
+    var rest = nsec;
+    var digits: usize = 9;
+    while (@mod(rest, 10) == 0) {
+        rest = @divTrunc(rest, 10);
+        digits -= 1;
+    }
+    var tmp: [9]u8 = undefined;
+    var i = digits;
+    while (i > 0) {
+        i -= 1;
+        tmp[i] = @intCast('0' + @mod(rest, 10));
+        rest = @divTrunc(rest, 10);
+    }
+    try w.writeByte('.');
+    try w.writeAll(tmp[0..digits]);
 }
 
 pub fn str_initRune(t: *cy.Thread) anyerror!C.Ret {

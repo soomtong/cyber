@@ -5823,7 +5823,7 @@ page := time.await_timeout(spawn fetch(url), time.seconds(5)) !else |err|:
     return
 ```
 
-The time limit does not stop the work: the spawned thread goes on, and the future can be awaited again. A thread that still runs when the program ends is stopped, as any spawned thread. In a fiber only the fiber waits. For a group of fibers, a [scope deadline](#scope-deadlines) cancels the fibers themselves. While an `os.trap` catches signals, the wait does not wake for one: wait in shorter steps and look at `trap.caught()` between them.
+The time limit does not stop the work: the spawned thread goes on, and the future can be awaited again. A thread that still runs when the program ends is stopped, as any spawned thread. In a fiber only the fiber waits. For a group of fibers, a [scope deadline](#scope-deadlines) cancels the fibers themselves. While an `os.trap` catches signals, the wait does not wake for one: wait in shorter steps and look at `trap.try_wait()` between them.
 
 ### Resolving futures.
 A `FutureResolver` produces a `Future` and completes it later. `FutureResolver.new` takes the type of the value, `future` returns the `Future`, and `complete` sets the value:
@@ -7060,28 +7060,28 @@ print('-'.repeat(term.width()))
 ```
 
 ### Signals.
-A Ctrl-C (SIGINT) or a `kill` (SIGTERM) ends a script at once. To finish the work first, as to save state or remove a temporary file, catch them with `os.trap`. While the `Trap` lives, its signals do not end the process: `trap.caught()` returns the next one that came, or `none`, without waiting, and `trap.wait()` waits for one. When the `Trap` goes away, the signals act as before it.
+A Ctrl-C (SIGINT) or a `kill` (SIGTERM) ends a script at once. To finish the work first, as to save state or remove a temporary file, catch them with `os.trap`. While the `Trap` lives, its signals do not end the process: `trap.try_wait()` returns the next one that came, or `none`, without waiting, and `trap.wait()` waits for one. When the `Trap` goes away, the signals act as before it.
 ```cy
 use os
 
 trap := os.trap({.interrupt, .terminate})
 for paths |path|:
-    if trap.caught() |sig|:
+    if trap.try_wait() |sig|:
         save_progress()
         eprint('stopped by %{sig}')
         os.exit(130)    -- as a shell reports a Ctrl-C: 128 + 2
     convert(path)
 ```
-`trap.wait_ms(ms)` sleeps up to `ms` milliseconds but wakes for a signal, so a loop that works now and then stops at once:
+`trap.wait(timeout)` sleeps up to `timeout` (a `Duration`, made with `use time`) but wakes for a signal, so a loop that works now and then stops at once:
 ```cy
 for:
     check_site()
-    if trap.wait_ms(60_000) != none:
+    if trap.wait(time.minutes(1)) != none:
         break
 ```
 - A signal that came twice is returned twice. When several came, they are returned in the order of the cases of `os.Signal`: `interrupt`, `terminate`, `hangup`, `quit`, `user1`, `user2`, `window_change`.
 - Each `Trap` gets every signal of its own that came after it was made, also when another `Trap` catches the same signal.
-- While a `Trap` lives, `time.sleep`, the reads of `net` and stdin (`os.read_line`, `os.input`, `os.read_password`) and the waits of `os.cmd` do not wake for a signal: wait with `wait_ms`. A Ctrl-C at a prompt is seen after the next Enter, so leave `interrupt` out of a `Trap` around a prompt.
+- While a `Trap` lives, `time.sleep`, the reads of `net` and stdin (`os.read_line`, `os.input`, `os.read_password`) and the waits of `os.cmd` do not wake for a signal: wait with `wait(timeout)`. A Ctrl-C at a prompt is seen after the next Enter, so leave `interrupt` out of a `Trap` around a prompt.
 - The Ctrl-C of a terminal also reaches the programs that `os.cmd(...).run()` runs. They end, and `run` returns `error.ExitStatus`.
 - `os.pid()` is the id of this process, and `os.send_signal(pid, .terminate)` sends a signal to a process (a `pid` of 0 or less is `error.InvalidArgument`: it would reach a group of processes). On Windows only `interrupt` comes (Ctrl-C and Ctrl-Break), and only `terminate` can be sent, which ends the process at once.
 
@@ -8164,7 +8164,7 @@ start := time.monotonic()
 work()
 print((time.monotonic() - start).format())   --> 1.204375s
 ```
-A `Duration` is made with `time.nanos(n)`, `micros`, `millis`, `seconds`, `minutes`, `hours` and `days` (24 hours). It adds, subtracts, negates, multiplies by an `int` and compares. A result out of the range of `Duration`, about 10000 years either way, panics with 'The duration is out of range.'. `d.secs()` and `d.millis()` return it as a whole number rounded toward zero, `d.to_float()` in seconds, and `d.format()` as text. Below a second `format` takes the largest of `ms`, `µs` and `ns` that is at most the duration, and from a second it writes hours, minutes and seconds. It keeps every digit, so `d.round(m)`, the nearest multiple of `m` (halfway away from zero), shortens it for display:
+A `Duration` is made with `time.nanos(n)`, `micros`, `millis`, `seconds`, `minutes`, `hours` and `days` (24 hours). The type itself is core's, so a module that does not load `time`, such as `os`, takes one; `time.Duration` names it. It adds, subtracts, negates, multiplies by an `int` and compares. A result out of the range of `Duration`, about 10000 years either way, panics with 'The duration is out of range.'. `d.secs()` and `d.millis()` return it as a whole number rounded toward zero, `d.to_float()` in seconds, and `d.format()` as text. Below a second `format` takes the largest of `ms`, `µs` and `ns` that is at most the duration, and from a second it writes hours, minutes and seconds. It keeps every digit, so `d.round(m)`, the nearest multiple of `m` (halfway away from zero), shortens it for display:
 ```cy
 print(time.nanos(7292).format())                          --> 7.292µs
 print(time.nanos(271490000).format())                     --> 271.49ms

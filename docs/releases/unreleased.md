@@ -237,8 +237,8 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 
 ## 신호 처리: `os.trap`
 
-- `os.trap({.interrupt, .terminate}) -> Trap`: 살아 있는 동안 그 신호가 프로세스를 끝내지 않고 적힌다. `trap.caught()`
-  (기다리지 않음) · `wait()` · `wait_ms(ms)`(신호에 깨는 잠)로 받는다. `Trap`이 사라지면 앞의 동작으로 돌아간다.
+- `os.trap({.interrupt, .terminate}) -> Trap`: 살아 있는 동안 그 신호가 프로세스를 끝내지 않고 적힌다. `trap.try_wait()`
+  (기다리지 않음) · `wait()` · `wait(timeout)`(신호에 깨는 잠)으로 받는다. `Trap`이 사라지면 앞의 동작으로 돌아간다.
   `Trap`이 여럿이면 저마다 받는다. Go `signal.Notify`, 셸 `trap`.
 - `os.Signal`: `interrupt` · `terminate` · `hangup` · `quit` · `user1` · `user2` · `window_change`.
 - `os.pid()`, `os.send_signal(pid, signal)`(`error.NotFound` · `PermissionDenied`, Windows는 `terminate`만).
@@ -307,3 +307,16 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
   `SO_RCVTIMEO`라 다른 쪽도 바뀌었다. 1000년 넘는 시간은 시간 제한 없음이다(전에는 `read`가 'The duration is out of range.' panic).
 - Windows `AF_UNIX`에서 `spawn`으로 넘긴 리스너가 받은 연결을 닫을 때 상대가 EOF를 못 받고 멈추던 것(60번 중 11번)도 사라졌다.
 - 결정 `docs/decisions/project_net_stop_waits.md`.
+
+## 기다리는 API의 이름과 `Duration`의 자리
+
+동기 꼴 함수 하나에 동시성은 부르는 쪽이 고른다는 규칙을 적었다(`docs/decisions/project_io_blocking_model.md`). 이름은
+기다리는 것이 맨 동사, 기다리지 않는 것이 `try_`, 시간 제한은 `Duration`이다. 깨지는 변경:
+
+- `os.Trap.caught()`는 `try_wait()`, `Trap.wait_ms(ms)`는 `Trap.wait(timeout)`(`time.Duration`, 밀리초로 올림, 0 이하는
+  기다리지 않음)이 됐다.
+- `Duration`이 core의 타입이 됐다. `time.Duration`은 그 별칭이라 쓰는 쪽은 그대로다. `time`을 싣지 않은 모듈도 `Duration`을
+  받는다. 만드는 함수(`time.seconds` 등)와 `time.parse_duration`은 `time`에 남는다.
+- `Scope.timeout(20)`처럼 `Duration`이 아닌 값을 주면 오류가 부르는 줄을 가리킨다: 'Expected argument `Duration`, found
+  `int`, when calling `fn timeout(&&Scope, Duration) -> void`.'(전에는 core 안을 가리키는 'Expected a `time.Duration`, found
+  `int`.').

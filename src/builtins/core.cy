@@ -6679,17 +6679,15 @@ fn (&&Scope) abort():
 --| `error.TimedOut` (`TimeoutError`) unless a fiber failed first. The time counts from the call, and a later call of
 --| `timeout` or `cancel_after` replaces the deadline. A fiber is cancelled where it waits: at an `await`, a
 --| `time.sleep`, a `suspend` or a nested scope.
-fn (&&Scope) timeout(d %D):
+fn (&&Scope) timeout(d Duration):
     self.set_deadline(d, 1)
 
 --| The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope ends without an error:
 --| the work of a fiber that repeats until it is stopped. Otherwise as `timeout`.
-fn (&&Scope) cancel_after(d %D):
+fn (&&Scope) cancel_after(d Duration):
     self.set_deadline(d, 2)
 
--fn (&&Scope) set_deadline(d %D, mode int):
-    #if type.name(D) != 'Duration':
-        meta.error('Expected a `time.Duration`, found `' + type.name(D) + '`.')
+-fn (&&Scope) set_deadline(d Duration, mode int):
     secs := d.secs()
     -- Saturated: past 292 years the deadline is never due.
     ns := if (secs < 0) 0 else if (secs >= 9_000_000_000) 9_000_000_000_000_000_000 else secs * 1_000_000_000 + d.subsec_nanos()
@@ -6896,3 +6894,173 @@ fn (&BorrowMark_) @deinit():
 
 -fn @borrow_mark(addr int, size int, ex bool, what str) -> BorrowMark_:
     return {id=@borrow_push(addr, size, ex, what)}
+
+-- Duration. The type of `time`, kept here so that a module that does not load `time` can take one, as
+-- `os.Trap.wait` does: `time` adds 1.6 ms to the start of a script that uses `os`. The functions that make a
+-- duration (`time.seconds` and the others) and `time.parse_duration` stay in `time`.
+
+--| A length of time with nanosecond resolution, negative or positive. A day is 86400 seconds. `time.Duration` is
+--| this type, and `time.seconds(n)`, `time.millis(n)` and the other functions of `time` make one.
+type Duration:
+    with Display
+    -sec  int
+    -nsec int
+
+-const DurNsPerSec = 1000000000
+-- 0001-01-01 to 9999-12-31 in seconds: the range is the same on both sides, so that `-d` is always in it.
+-const DurMaxSec = 315537897600
+
+-- For `time`: the duration of `sec` seconds and `nsec` nanoseconds, `sec` rounded down and `nsec` 0 to 999999999.
+fn _duration(sec int, nsec int) -> Duration:
+    return dur_new(sec, nsec)
+
+-- For `time`: the seconds of the duration rounded down, and the nanoseconds above them (0 to 999999999).
+fn (&Duration) _sec() -> int:
+    return self.sec
+
+fn (&Duration) _nsec() -> int:
+    return self.nsec
+
+-fn dur_new(sec int, nsec int) -> Duration:
+    if nsec < 0 or nsec >= DurNsPerSec:
+        panic('The nanoseconds of a duration are 0 to 999999999, not %{nsec}.')
+    if sec < -DurMaxSec or sec > DurMaxSec or (sec == DurMaxSec and nsec > 0):
+        panic('The duration is out of range.')
+    return {sec=sec, nsec=nsec}
+
+-fn dur_abs_int(a int) -> int:
+    if a < 0:
+        return -a
+    return a
+
+--| Returns the whole seconds, rounded toward zero.
+fn (&Duration) secs() -> int:
+    if self.sec < 0 and self.nsec > 0:
+        return self.sec + 1
+    return self.sec
+
+--| Returns the part below one second in nanoseconds. It has the sign of the duration.
+fn (&Duration) subsec_nanos() -> int:
+    if self.sec < 0 and self.nsec > 0:
+        return self.nsec - DurNsPerSec
+    return self.nsec
+
+--| Returns the whole milliseconds, rounded toward zero.
+fn (&Duration) millis() -> int:
+    return self.secs() * 1000 + self.subsec_nanos() / 1000000
+
+--| Returns the duration in seconds.
+fn (&Duration) to_float() -> float:
+    return float(self.sec) + float(self.nsec) / 1000000000.0
+
+fn (&Duration) is_negative() -> bool:
+    return self.sec < 0
+
+fn (&Duration) abs() -> Duration:
+    if self.sec < 0:
+        return -self.*
+    return self.*
+
+fn (Duration) `-`() -> Duration:
+    if self.nsec == 0:
+        return dur_new(-self.sec, 0)
+    return dur_new(-self.sec - 1, DurNsPerSec - self.nsec)
+
+fn (&Duration) `+`(o Duration) -> Duration:
+    sec := self.sec + o.sec
+    nsec := self.nsec + o.nsec
+    if nsec >= DurNsPerSec:
+        sec += 1
+        nsec -= DurNsPerSec
+    return dur_new(sec, nsec)
+
+fn (&Duration) `-`(o Duration) -> Duration:
+    sec := self.sec - o.sec
+    nsec := self.nsec - o.nsec
+    if nsec < 0:
+        sec -= 1
+        nsec += DurNsPerSec
+    return dur_new(sec, nsec)
+
+fn (&Duration) `*`(n int) -> Duration:
+    if n == 0:
+        return {sec=0, nsec=0}
+    -- `-n` of the least `int` is not an `int`. Half of it is, and doubling the half is exact.
+    if n == -9223372036854775807 - 1:
+        return (self.* * (n / 2)) * 2
+    -- Multiply the sizes and set the sign at the end. A negative duration keeps `nsec` above `sec`, so its size
+    -- is not `-sec`, and the range is the same on both sides, so the size is in range when the product is.
+    a := self.abs()
+    m := dur_abs_int(n)
+    if a.sec > 0 and m > DurMaxSec / a.sec:
+        panic('The duration is out of range.')
+    -- `nsec * m` can pass the range of `int`: multiply the billions of `m` apart. The sum stays below `m` when
+    -- `a.sec` is 0, and below `DurMaxSec + m` with `m <= DurMaxSec` otherwise.
+    q := m / DurNsPerSec
+    low := a.nsec * (m % DurNsPerSec)
+    res := dur_new(a.sec * m + a.nsec * q + low / DurNsPerSec, low % DurNsPerSec)
+    if (self.sec < 0) != (n < 0):
+        return -res
+    return res
+
+fn (&Duration) `<`(o Duration) -> bool:
+    return self.sec < o.sec or (self.sec == o.sec and self.nsec < o.nsec)
+
+fn (&Duration) `<=`(o Duration) -> bool:
+    return self.sec < o.sec or (self.sec == o.sec and self.nsec <= o.nsec)
+
+fn (&Duration) `>`(o Duration) -> bool:
+    return self.sec > o.sec or (self.sec == o.sec and self.nsec > o.nsec)
+
+fn (&Duration) `>=`(o Duration) -> bool:
+    return self.sec > o.sec or (self.sec == o.sec and self.nsec >= o.nsec)
+
+--| Returns the duration rounded to the nearest multiple of `m`, halfway away from zero:
+--| `time.nanos(133842125).round(time.millis(1))` is `134ms`. A zero or negative `m` returns the duration unchanged,
+--| and a result past the range of `Duration` is the longest duration of that sign.
+fn (&Duration) round(m Duration) -> Duration:
+    if m.sec < 0 or (m.sec == 0 and m.nsec == 0):
+        return self.*
+    a := self.abs()
+    r := dur_mod_(a, m)
+    res := a - r
+    if r >= m - r:
+        longest := Duration{sec=DurMaxSec, nsec=0}
+        if res > longest - m:
+            res = longest
+        else:
+            res = res + m
+    if self.sec < 0:
+        return -res
+    return res
+
+-- `a` modulo `m`, both zero or positive and `m` not zero. A count of nanoseconds can pass the range of `int`, so
+-- `m` is doubled up to `a` and taken off on the way back down.
+-fn dur_mod_(a Duration, m Duration) -> Duration:
+    t := m
+    k := 0
+    while t <= a - t:
+        t = t + t
+        k += 1
+    r := a
+    while:
+        if r >= t:
+            r = r - t
+        if k == 0:
+            return r
+        t = Duration{sec=t.sec / 2, nsec=t.sec % 2 * 500000000 + t.nsec / 2}
+        k -= 1
+
+--| Returns the duration as text that `time.parse_duration` reads back. Below a second it is in the largest unit of
+--| `ms`, `µs` and `ns` that is at most the duration, such as `271.49ms`, `7.292µs` or `15ns`. From a second it is
+--| in hours, minutes and seconds, such as `1.5s`, `1h2m3.5s` or `-1h30m`. Zero is `0s`. No digit is rounded off.
+--| The text of `format()`: `print(x)` and `'%{x}'` show it.
+fn (&Duration) text() -> str:
+    return self.format()
+
+fn (&Duration) format() -> str:
+    return dur_format_(self.sec, self.nsec)
+
+-- The text of `Duration.format`, in Zig (`core.zig`): a body here would be compiled for every script, as `Display`
+-- reaches `format` through a vtable.
+#[bind] -fn dur_format_(sec int, nsec int) -> str

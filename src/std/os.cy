@@ -1007,11 +1007,11 @@ type Signal enum:
     case window_change
 
 --| Catches `signals` while the `Trap` lives: they no longer end the process, and the script asks for them with
---| `caught` or waits with `wait`. When the `Trap` goes away, they act as before it. A shell's `trap`, Go's
+--| `try_wait` or waits with `wait`. When the `Trap` goes away, they act as before it. A shell's `trap`, Go's
 --| `signal.Notify`, Node's `process.on('SIGINT')`:
 --| ```cy
 --| trap := os.trap({.interrupt, .terminate})
---| while trap.caught() == none:
+--| while trap.try_wait() == none:
 --|     work()
 --| save_state()
 --| ```
@@ -1032,8 +1032,8 @@ fn (&Trap) @deinit():
 
 --| The next signal that came and was not taken yet, or `none`. Does not wait. A signal that came twice is
 --| returned twice.
-fn (&Trap) caught() -> ?Signal:
-    return self.wait_ms(0)
+fn (&Trap) try_wait() -> ?Signal:
+    return self.wait_up_to(0)
 
 --| Waits for the next signal. Stops for `cl_vm_interrupt`.
 fn (&Trap) wait() -> Signal:
@@ -1044,18 +1044,22 @@ fn (&Trap) wait() -> Signal:
         if got == -3:
             panic('The `Trap` is gone.')
 
---| Waits for the next signal up to `ms` milliseconds, `none` when none came. Sleeps as `time.sleep` does, but wakes
---| for a signal:
+--| Waits for the next signal up to `timeout`, `none` when none came. Sleeps as `time.sleep` does, but wakes for a
+--| signal. A `timeout` of 0 or less does not wait, as `try_wait`:
 --| ```cy
 --| for:
 --|     check()
---|     if trap.wait_ms(60_000) |sig|:
+--|     if trap.wait(time.minutes(1)) |sig|:
 --|         print('stopped by %{sig}')
 --|         break
 --| ```
-fn (&Trap) wait_ms(ms int) -> ?Signal:
-    if ms < 0:
-        panic('The time of `Trap.wait_ms` is 0 or more milliseconds, not %{ms}.')
+fn (&Trap) wait(timeout Duration) -> ?Signal:
+    if timeout.is_negative():
+        return self.wait_up_to(0)
+    -- Rounded up to whole milliseconds. The longest `Duration` is about 3 * 10^14 of them, which an `int` holds.
+    return self.wait_up_to(timeout.secs() * 1000 + (timeout.subsec_nanos() + 999_999) / 1_000_000)
+
+-fn (&Trap) wait_up_to(ms int) -> ?Signal:
     while:
         got := _trap_wait(self.id, ms)
         if got >= 0:

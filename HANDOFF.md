@@ -39,7 +39,9 @@
   걸쳐 살리는 설계 필요). 곁고침: `withTimeout`이 시간과 겹쳐 끝난 응답을 버리던 것.
 - 리뷰가 찾은 기존 버그(미해결): 실제 압축 블록이 든 zstd 본문은 `http.get`도 `error.BadResponse`(547바이트 텍스트를
   `zstd`로 압축해 `Content-Encoding: zstd`로). 기존 테스트는 raw 블록만 본다.
-- 다음: Windows PC 검증, 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.
+- Windows PC 검증(2026-12-07): 시험 목록 모두 통과, `net` Windows 분기 고침 넷. 미해결: Windows `AF_UNIX`에서 스레드로
+  넘긴 리스너가 받은 연결을 `@deinit`으로 닫으면 상대가 EOF를 못 받고 멈출 때가 있다(`project_net_unix_udp.md` 끝).
+- 다음: 위 Windows `AF_UNIX` 멈춤, 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

@@ -279,3 +279,12 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 - 깨지는 변경: 템플릿 오버로드 여럿이 인자에 맞으면 선언 순서가 아니라 더 좁은 꼴이 이긴다(`?%T`가 `%T`보다,
   `Future[%E!%T]`가 `Future[%T]`보다, `fn(T) -> ?%U`가 `fn(T) -> %U`보다). 컴파일 타임 호출도 같다. 전에는 먼저 선언된
   쪽이 골라졌다. 좁은 꼴은 infer 매개변수를 다시 infer하는 꼴로 쓴 것만이다(`float`이나 `?T`는 아님).
+
+## Windows에서 고친 `net`
+
+- Windows 시험 PC에서 처음 돌려 찾은 것: `net`의 Windows 이름 찾기 분기가 컴파일되지 않았다(`rc =` 선언 누락, 교차
+  빌드로는 잡히지 않음). 그래서 Windows에서 `net` · `http`가 전부 쓸 수 없었다.
+- `connect_unix`: Windows는 없는 경로도 `ConnectionRefused`로 돌려줘, 파일이 없으면 `error.NotFound`로 맞췄다.
+- `UdpSocket.send_to`: 너무 큰 데이터그램이 Windows에서 `error.Unknown`이던 것을 `error.InvalidArgument`로.
+- `udp_bind('::', ...)`: Windows는 IPv6 소켓이 기본으로 IPv6 전용이라 IPv4 주소로 보내지 못했다(`Unreachable`).
+  모든 플랫폼에서 `IPV6_V6ONLY`를 꺼 `'::'` 소켓이 IPv4도 주고받는다(Linux `bindv6only` 설정과 상관없이).

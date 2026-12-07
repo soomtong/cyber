@@ -146,7 +146,15 @@ fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
         if ws.connect(s, as *addr[0], i32(addr.len())) != 0:
             code := ws.WSAGetLastError()
             _ = ws.closesocket(s)
-            return os.from_win32_error(int(code))
+            var err os.Error = os.from_win32_error(int(code))
+            -- Windows refuses a path that is not there too: it is `NotFound`, as on macOS and Linux.
+            if err == error.ConnectionRefused:
+                try:
+                    _ = os.file_info(path)!
+                else |info_err|:
+                    if info_err == error.NotFound:
+                        err = error.NotFound
+            return err
         return Conn{sock=as[int] s}
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(int(lc.AF_UNIX))!
@@ -257,6 +265,10 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             s := win_socket(a.family, ws.SOCK_DGRAM, ws.IPPROTO_UDP) !else |err|:
                 last = err
                 continue
+            -- An IPv6 socket takes IPv4 too (`::ffff:a.b.c.d`): Windows makes it IPv6 only by default.
+            var off i32 = 0
+            if a.family == int(ws.AF_INET6):
+                _ = ws.setsockopt(s, ws.IPPROTO_IPV6, ws.IPV6_V6ONLY, as *off, 4)
             if ws.bind(s, as *a.bytes[0], i32(a.bytes.len())) != 0:
                 last = os.from_win32_error(int(ws.WSAGetLastError()))
                 _ = ws.closesocket(s)
@@ -268,6 +280,14 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
             fd := new_socket(a.family, lc.SOCK_DGRAM) !else |err|:
                 last = err
                 continue
+            -- An IPv6 socket takes IPv4 too, whatever the system default (Linux `bindv6only`).
+            var off lc.c_int = 0
+            #if meta.system() == .macos:
+                if a.family == int(lc.macos.AF_INET6):
+                    _ = lc.setsockopt(fd, lc.macos.IPPROTO_IPV6, lc.macos.IPV6_V6ONLY, as *off, 4)
+            #else:
+                if a.family == int(lc.linux.AF_INET6):
+                    _ = lc.setsockopt(fd, lc.linux.IPPROTO_IPV6, lc.linux.IPV6_V6ONLY, as *off, 4)
             if lc.bind(fd, as *a.bytes[0], lc.socklen_t(a.bytes.len())) != 0:
                 last = os.last_error()
                 _ = lc.close(fd)
@@ -287,7 +307,7 @@ fn udp_bind(host str, port int) -> os.Error!UdpSocket:
 
 --| Sends `data` as one datagram to `port` of `host`. A name is looked up each time; its first address of the
 --| version of the socket (IPv4 or IPv6) is used. An IPv6 socket sends to an IPv4 address as `::ffff:a.b.c.d`, which a
---| socket bound to `'::'` reaches on Linux and macOS; an IPv4 socket has no way to an IPv6 address
+--| socket bound to `'::'` reaches; an IPv4 socket has no way to an IPv6 address
 --| (`error.HostNotFound`). A datagram over 65507 bytes (over IPv4) is `error.InvalidArgument`.
 fn (&UdpSocket) send_to(data str, host str, port int) -> os.Error!void:
     self.send_to(data.span(), host, port)!
@@ -317,7 +337,11 @@ fn (&UdpSocket) send_to(data [&]byte, host str, port int) -> os.Error!void:
         n := ws.sendto(ws.SOCKET(self.sock), as data.base, i32(len), 0, as *dst.bytes[0], i32(dst.bytes.len()))
         c.blocking_end()
         if n == ws.SOCKET_ERROR:
-            return os.from_win32_error(int(ws.WSAGetLastError()))
+            code := int(ws.WSAGetLastError())
+            -- WSAEMSGSIZE: longer than a datagram can be.
+            if code == 10040:
+                return error.InvalidArgument
+            return os.from_win32_error(code)
     #else meta.system() == .macos or meta.system() == .linux:
         while:
             c.blocking_begin()
@@ -944,7 +968,7 @@ const AF_INET = 2
             protocol=0, addrlen=0, canonname=none, addr=none, next=none}
         var list Ptr[ws.ADDRINFOA] = none
         c.blocking_begin()
-        rc = ws.getaddrinfo(chost.ptr, cport.ptr, &hints, &list)
+        rc := ws.getaddrinfo(chost.ptr, cport.ptr, &hints, &list)
         c.blocking_end()
         if rc != 0:
             return os.from_win32_error(int(rc))

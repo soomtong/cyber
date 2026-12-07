@@ -28,6 +28,8 @@ const AI_PASSIVE = i32(1)
 const SOL_SOCKET = i32(0xffff)
 const SO_ERROR = i32(0x1007)
 const SO_BROADCAST = i32(0x20)
+const IPPROTO_IPV6 = i32(41)
+const IPV6_V6ONLY = i32(27)
 const SO_RCVTIMEO = i32(0x1006)
 const SO_SNDTIMEO = i32(0x1005)
 -- `_IOW('f', 126, u_long)`, a negative `long`.

@@ -32,3 +32,13 @@ statsd · 장치 탐색 같은 한 번 보내고 받는 일에 쓴다.
     65535바이트면 어떤 UDP도 담긴다.
   - `set_timeout`, `port()`, `close`, `@send`는 `Conn`과 같다.
   - `connect`한 UDP(`send` · `recv`)와 브로드캐스트 · 멀티캐스트 옵션은 미룬다.
+
+## Windows 시험 (2026-12-07)
+
+- 사용자 PC(Windows 10.0.26200)에서 `net_unix_udp.cy` · `net.cy` · `http.cy` · `os_signal.cy` · `await_timeout.cy` 통과.
+  고친 것은 `unreleased.md`의 "Windows에서 고친 `net`".
+- 미해결: Windows `AF_UNIX`에서 main이 만든 리스너를 `spawn`으로 넘기고, 서버 스레드가 받은 연결을 함수 끝의
+  `@deinit`으로 닫으면, 클라이언트의 `read_all`이 EOF를 못 받고 멈출 때가 있다(40번 중 4~16번). 서버 스레드는 끝나 있다.
+  TCP는 같은 꼴로 0/40. 서버가 `conn.close()`를 명시하거나, 닫기 전에 잠깐 쉬거나, 리스너를 서버 스레드 안에서 만들면
+  0/40. `shutdown(SD_SEND)`를 더하거나 `@send`의 `WSADuplicateSocket`을 핸들 넘기기로 바꿔도 남았다. 재현
+  `/private/tmp/claude-501/s/311177575853/scratchpad/w2.cy`(`net_unix_udp.cy`의 앞 24줄).

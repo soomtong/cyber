@@ -268,3 +268,14 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
   14 MB(ReleaseSafe), `get`은 본문 크기만큼.
 - `Response.size` 필드가 늘었다. `request`에서는 `body`의 바이트 수다.
 - 시간 제한과 응답 완료가 겹칠 때, 이미 끝난 응답을 버리고 `error.TimedOut`을 돌려주던 것을 끝난 응답을 돌려주게 고쳤다.
+
+## 결과를 돌려주는 future의 시간 제한을 한 겹으로
+
+- 깨지는 변경: `time.await_timeout(fut Future[%E!%T], d) -> (TimeoutError || E)!T`. 결과를 돌려주는 함수의 future는
+  시간 초과와 그 오류가 한 결과로 나와 `!` 하나로 푼다. 전에는 `TimeoutError!(E!T)`라 `!!`였고, 이제 `!!`는 컴파일
+  오류다. 열린 `!T`면 `!T`.
+- 템플릿 매개변수가 `error`로 묶인 합집합(`TimeoutError || E`, `E = error`)은 `error`다. 직접 쓴 `E || error`는 그대로
+  컴파일 오류.
+- 깨지는 변경: 템플릿 오버로드 여럿이 인자에 맞으면 선언 순서가 아니라 더 좁은 꼴이 이긴다(`?%T`가 `%T`보다,
+  `Future[%E!%T]`가 `Future[%T]`보다, `fn(T) -> ?%U`가 `fn(T) -> %U`보다). 컴파일 타임 호출도 같다. 전에는 먼저 선언된
+  쪽이 골라졌다. 좁은 꼴은 infer 매개변수를 다시 infer하는 꼴로 쓴 것만이다(`float`이나 `?T`는 아님).

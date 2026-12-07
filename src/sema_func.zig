@@ -1044,6 +1044,13 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
                 next = func.next;
                 continue;
             }
+            // A template overload whose parameters are a narrower form of this one's (`Future[%E!%T]` of
+            // `Future[%T]`, `?%T` of `%T`) is tried first: the declaration order does not decide.
+            if (declInfers(c, func)) {
+                if (try tryNarrower(c, func_sym, func, pre_args, end_args, loc, req_value, node, 0)) |res| {
+                    return res;
+                }
+            }
             var match_err: FuncMatchError = undefined;
 
             const ct_call = req_value or func.info.const_eval_only;
@@ -1092,6 +1099,130 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
         }
     }
     return reportCallFuncMismatch2(c, pre_args, end_args, best_func, best_match_err, node);
+}
+
+/// Matches the template overloads that are a narrower form of `func`, the narrowest first: the first that the
+/// arguments fit, or null. A call at compile time (`req_value`) matches them the same way.
+fn tryNarrower(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, func: *cy.Func, pre_args: []const Argument,
+    end_args: []const *ast.Node, loc: []*ir.Expr, req_value: bool, node: *ast.Node, depth: u32) !?FuncSymResult {
+    // The forms are a strict order, so the recursion ends; the depth only bounds it.
+    if (depth > 8) return null;
+    var next: ?*cy.Func = func_sym.first;
+    while (next) |other| : (next = other.next) {
+        if (other == func or !declInfers(c, other)) continue;
+        const ct_call = req_value or other.info.const_eval_only;
+        if (ct_call != (req_value or func.info.const_eval_only)) continue;
+        if (!isNarrowerTemplate(c, other, func)) continue;
+        if (try tryNarrower(c, func_sym, other, pre_args, end_args, loc, req_value, node, depth + 1)) |res| return res;
+        var match_err: FuncMatchError = undefined;
+        if (ct_call) {
+            if (try matchOverloadedFuncCt(c, other, pre_args, end_args, req_value, &match_err, node)) |res| {
+                return .{ .func = other, .kind = res.kind, .data = res.data };
+            }
+        } else if (try matchRtOverload(c, other, pre_args, end_args, loc, false, &match_err, node)) |res| {
+            return res;
+        }
+    }
+    return null;
+}
+
+/// Whether `func` infers template parameters (`%T`) in a parameter type. It is read from the declaration, since an
+/// overload of a call at compile time can be matched before it is resolved.
+fn declInfers(c: *cy.Chunk, func: *cy.Func) bool {
+    if (func.type != .generic and func.type != .unresolved) return false;
+    const decl = func.decl orelse return false;
+    if (decl.type() != .funcDecl) return false;
+    for (decl.cast(.funcDecl).params.slice()) |param| {
+        const type_n = param.type orelse continue;
+        if (std.mem.indexOfScalar(u8, c.nodeString(type_n), '%') != null) return true;
+    }
+    return false;
+}
+
+/// Whether the parameters of the template overload `a` are a narrower form of those of `b`: each type of `a` is that of
+/// `b` with an infer parameter of `b` written as a form that infers (`?%T` for `%T`). `fn f(x Future[%E!%T])` is narrower than
+/// `fn f(x Future[%T])`, and `fn f(x ?%T)` than `fn f(x %T)`, but not the other way.
+fn isNarrowerTemplate(c: *cy.Chunk, a: *cy.Func, b: *cy.Func) bool {
+    const a_decl = (a.decl orelse return false);
+    const b_decl = (b.decl orelse return false);
+    if (a_decl.type() != .funcDecl or b_decl.type() != .funcDecl) return false;
+    const a_params = a_decl.cast(.funcDecl).params.slice();
+    const b_params = b_decl.cast(.funcDecl).params.slice();
+    if (a_params.len != b_params.len) return false;
+    var strict = false;
+    for (a_params, b_params) |ap, bp| {
+        const at = ap.type orelse return false;
+        const bt_ = bp.type orelse return false;
+        if (!typeFormFits(c, at, bt_)) return false;
+        if (!typeFormFits(c, bt_, at)) strict = true;
+    }
+    return strict;
+}
+
+/// Whether the type `node` has the form `pattern`, where an infer parameter (`%T`) of `pattern` stands for a type that
+/// infers a parameter of its own.
+fn typeFormFits(c: *cy.Chunk, node_: *ast.Node, pattern_: *ast.Node) bool {
+    var node = node_;
+    var pattern = pattern_;
+    while (node.type() == .group) node = node.cast(.group).child;
+    while (pattern.type() == .group) pattern = pattern.cast(.group).child;
+    // An infer parameter stands for a form that infers too (`?%T`, `[]%T`, `%E!%T`). A particular type in its place
+    // (`float`, `?T`) can take an argument through a conversion that the wider form takes as it is, so the
+    // declaration order decides between those, as for the other overloads.
+    if (pattern.type() == .infer_param) return std.mem.indexOfScalar(u8, c.nodeString(node), '%') != null;
+    if (node.type() != pattern.type()) return false;
+    return switch (node.type()) {
+        .option_type => typeFormFits(c, node.cast(.option_type).child, pattern.cast(.option_type).child),
+        .slice_type => typeFormFits(c, node.cast(.slice_type).child, pattern.cast(.slice_type).child),
+        .span_type => typeFormFits(c, node.cast(.span_type).child, pattern.cast(.span_type).child),
+        .borrow => typeFormFits(c, node.cast(.borrow).child, pattern.cast(.borrow).child),
+        .ex_borrow => typeFormFits(c, node.cast(.ex_borrow).child, pattern.cast(.ex_borrow).child),
+        .ref => typeFormFits(c, node.cast(.ref).child, pattern.cast(.ref).child),
+        .ptr => typeFormFits(c, node.cast(.ptr).child, pattern.cast(.ptr).child),
+        .error_union => typeFormFits(c, node.cast(.error_union).err, pattern.cast(.error_union).err) and
+            typeFormFits(c, node.cast(.error_union).child, pattern.cast(.error_union).child),
+        .fn_type, .fnsym_type => blk: {
+            const n: *ast.FuncType = @ptrCast(@alignCast(node));
+            const p: *ast.FuncType = @ptrCast(@alignCast(pattern));
+            if (n.params.len != p.params.len) break :blk false;
+            for (n.params.slice(), p.params.slice()) |np, pp| {
+                // `fn(T)` declares the type alone, in `name_type`.
+                const nt = np.type orelse np.name_type;
+                const pt = pp.type orelse pp.name_type;
+                if (!typeFormFits(c, nt, pt)) break :blk false;
+            }
+            const nr = n.ret orelse break :blk p.ret == null;
+            const pr = p.ret orelse break :blk false;
+            break :blk typeFormFits(c, nr, pr);
+        },
+        .unary_expr => node.cast(.unary_expr).op == pattern.cast(.unary_expr).op and
+            typeFormFits(c, node.cast(.unary_expr).child, pattern.cast(.unary_expr).child),
+        .index_expr => blk: {
+            const n = node.cast(.index_expr);
+            const p = pattern.cast(.index_expr);
+            if (n.args.len != p.args.len) break :blk false;
+            if (!typeFormFits(c, n.left, p.left)) break :blk false;
+            for (n.args.slice(), p.args.slice()) |na, pa| {
+                if (!typeFormFits(c, na, pa)) break :blk false;
+            }
+            break :blk true;
+        },
+        else => eqlNoSpace(c.nodeString(node), c.nodeString(pattern)),
+    };
+}
+
+/// `a == b` apart from spaces: the source of two types written the same way.
+fn eqlNoSpace(a: []const u8, b: []const u8) bool {
+    var i: usize = 0;
+    var j: usize = 0;
+    while (true) {
+        while (i < a.len and std.ascii.isWhitespace(a[i])) i += 1;
+        while (j < b.len and std.ascii.isWhitespace(b[j])) j += 1;
+        if (i == a.len or j == b.len) return i == a.len and j == b.len;
+        if (a[i] != b[j]) return false;
+        i += 1;
+        j += 1;
+    }
 }
 
 /// An argument whose analysis has no effect beyond the call: it can be matched against every overload and undone.

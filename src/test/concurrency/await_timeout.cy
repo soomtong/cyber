@@ -45,4 +45,31 @@ t.eq('timed out', log[1])
 t.eq([]int{30, 10, 5}, Future.await_all([]Future[int]{spawn slow(30), spawn slow(10), Future.complete(5)}))
 t.eq(0, Future.await_all([]Future[int]{}).len())
 
+
+-- A future of a result: the time out and its error in one result, unwrapped with one `!`.
+type FetchError error:
+    case Missing
+
+fn closed(n int) -> FetchError!int:
+    if n < 0:
+        return error.Missing
+    return n
+
+fn open(n int) -> !int:
+    if n < 0:
+        return error.Bad
+    return n
+
+fn closed_caller(n int) -> (TimeoutError || FetchError)!int:
+    return time.await_timeout(spawn closed(n), time.seconds(5))!
+
+t.eq(3, closed_caller(3)!)
+name := switch closed_caller(-1).unwrap_error():
+    case .TimedOut => 'timed out'
+    case .Missing => 'missing'
+t.eq('missing', name)
+var open_res !int = time.await_timeout(spawn open(2), time.seconds(5))
+t.eq(2, open_res!)
+t.eq(error.Bad, time.await_timeout(spawn open(-1), time.seconds(5)).unwrap_error())
+
 --cytest: pass

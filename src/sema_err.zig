@@ -304,18 +304,22 @@ pub fn toOpenError(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.E
     return bitcast(c, expr, c.sema.error_t, node);
 }
 
-/// `a || b` in a type: the union of two error sets.
+/// `a || b` in a type: the union of two error sets. A union with a template parameter bound to `error`, the open set
+/// of every name, is `error`: `(TimeoutError || E)!T` is an open `!T` when `E` is `error`.
 pub fn unionTypes(c: *cy.Chunk, a: *cy.Type, a_n: *ast.Node, b: *cy.Type, b_n: *ast.Node) !*cy.Type {
     inline for (.{ .{ a, a_n }, .{ b, b_n } }) |operand| {
-        if (errSetOf(operand[0]) == null) {
+        // `error` written in the union is a mistake: the union would be `error`, not a closed set. Through a
+        // template parameter (`TimeoutError || E` with `E` bound to `error`) it is the open result of the template.
+        if (operand[0].id() == bt.Error and std.mem.eql(u8, c.nodeString(operand[1]), "error")) {
+            return c.reportErrorFmt("`||` combines error sets, and `error` is the open set of every name. Use `!T` for a result with any error.", &.{}, operand[1]);
+        }
+        if (errSetOf(operand[0]) == null and operand[0].id() != bt.Error) {
             const name = try c.sema.allocTypeName(operand[0]);
             defer c.alloc.free(name);
-            if (operand[0].id() == bt.Error) {
-                return c.reportErrorFmt("`||` combines error sets, and `error` is the open set of every name. Use `!T` for a result with any error.", &.{}, operand[1]);
-            }
             return c.reportErrorFmt("`||` of types combines error sets, and `{}` is not an error set. Declare one with `type E error:`.", &.{v(name)}, operand[1]);
         }
     }
+    if (a.id() == bt.Error or b.id() == bt.Error) return c.sema.error_t;
     return sema.unionErrorSets(c, a, b, b_n);
 }
 

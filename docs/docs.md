@@ -4329,6 +4329,17 @@ When no overload takes the arguments, the call reports the error of the overload
 
 Two overloads that infer template parameters can differ only in the form of a parameter type: `fn f(x ?%T)`, `fn f(x []%T)` and `fn f(x %T)` are three overloads, and so are `f fn(T) -> ?%U` and `f fn(T) -> []%U`. Overloads whose parameter types are written the same way, apart from the names of the infer parameters (`fn f(x []%T)` and `fn f(y []%U)`), report '`f` has already been declared with the same function signature.' A type argument (`make(int, 1)`) goes on to an overload that takes a `%T type`, and a compile-time call (`const a = f(3)`) goes on to the next overload the same way as a runtime call.
 
+When the arguments fit more than one of them, the overload whose parameters are the narrower form wins, whatever the declaration order, also for a call at compile time: `?%T` over `%T`, `?[]%T` over both, `Future[%E!%T]` over `Future[%T]`, and `f fn(T) -> ?%U` over `f fn(T) -> %U`. A form is narrower when it is the other with an infer parameter written as a form that infers too (`?%T` for `%T`). A particular type in its place (`fn(T) -> float` beside `fn(T) -> %U`, or `?T`) is not narrower: it can take an argument through an implicit conversion that the wider form takes as it is, and the declaration order decides between them as for other overloads. Two forms of which neither is narrower (`(x ?%T, y %U)` and `(x %T, y ?%U)` with two options) are tried in the declaration order:
+```cy
+fn show(x %T) -> str:
+    return 'any'
+fn show(x ?%T) -> str:
+    return 'option'
+
+print(show(?int(1)))   --> option
+print(show(1))         --> any
+```
+
 An infer parameter is declared in a parameter type only. `fn f(x int) -> %U` reports '`%U` can not be declared in a return type. Declare it in a parameter (`%U type`) instead.', and `%T` in a function body or outside of a function reports '`%T` can only be declared in the signature of a function.'
 
 # Memory.
@@ -5219,7 +5230,7 @@ type ParseError error:
 
 type LoadError = FsError || ParseError
 ```
-Both operands of `||` must be error sets: `FsError || int` and `FsError || error` are compile errors. A union prints as the first alias that names it (`LoadError`), and as its sets when no alias does (`FsError || ParseError`). A set of another module prints with the module (`json.Error`).
+Both operands of `||` must be error sets or `error`: `FsError || int` is a compile error. `error` is the open set of every name, so a union with it is `error`: `(TimeoutError || E)!T` of a generic function is an open `!T` when `E` is `error`. A union prints as the first alias that names it (`LoadError`), and as its sets when no alias does (`FsError || ParseError`). A set of another module prints with the module (`json.Error`).
 
 A value converts implicitly to a set that has all of its names, to `error`, and to an option of those (`?error`):
 ```cy
@@ -5797,7 +5808,20 @@ sum := time.await_timeout(spawn checksum(path), time.seconds(5)) !else |err|:
     eprint('%{path}: %{err}')
     return
 ```
-When the function of the thread returns `!T`, the result is that inside the error of the wait: the first `!` unwraps the wait and the second one the result, `time.await_timeout(spawn fetch(url), d)!!`.
+When the function of the thread returns a result, its error and the time out come in one result, and a single `!` unwraps both: for a `Future[E!T]` the result is `(TimeoutError || E)!T`, and for an open `!T` it is `!T`. A `switch` on the error of a closed set handles both. When the set of the function has `TimedOut` itself, or the function returns an open `!T`, `error.TimedOut` does not tell the time limit from the function's own. When the difference matters, map the function's own `TimedOut` to another name in the thread with `!else`.
+```cy
+type FetchError error:
+    case Missing
+
+fn fetch(url str) -> FetchError!str:
+    ...
+
+page := time.await_timeout(spawn fetch(url), time.seconds(5)) !else |err|:
+    switch err:
+        case .TimedOut => print('slow')
+        case .Missing  => print('gone')
+    return
+```
 
 The time limit does not stop the work: the spawned thread goes on, and the future can be awaited again. A thread that still runs when the program ends is stopped, as any spawned thread. In a fiber only the fiber waits. For a group of fibers, a [scope deadline](#scope-deadlines) cancels the fibers themselves. While an `os.trap` catches signals, the wait does not wake for one: wait in shorter steps and look at `trap.caught()` between them.
 

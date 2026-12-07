@@ -6769,6 +6769,7 @@ fn (&Box[]) dup() -> T:
   * [Signals.](#signals)
   * [Files and directories.](#files-and-directories)
   * [TCP connections.](#tcp-connections)
+  * [Unix sockets and UDP.](#unix-sockets-and-udp)
   * [HTTP requests.](#http-requests)
   * [Base64 and hex.](#base64-and-hex)
   * [Hashes.](#hashes)
@@ -7371,6 +7372,30 @@ fn scan_all(address str, ports []int, workers int, timeout time.Duration) -> []P
     res.sort_by_key(|p| p.port)
     return res
 ```
+
+### Unix sockets and UDP.
+`net.connect_unix(path)` connects to a Unix domain socket, as a local service such as Docker offers it, and `net.listen_unix(path)` listens on one. They give the same `Conn` and `Listener` as TCP, so `read`, `write`, `set_timeout`, `accept` and `spawn` work as above:
+```cy
+use net
+
+conn := net.connect_unix('/var/run/docker.sock')!
+conn.write('GET /version HTTP/1.0\r\nHost: docker\r\n\r\n')!
+print(str(conn.read_all()!))
+```
+- `listen_unix` makes the file of the socket, and fails with `error.AddressInUse` when the file is already there, also one that a server before left. Closing the listener leaves the file: remove it with `os.remove_file(path)` when the server is done.
+- A path is at most 103 bytes on macOS and 107 on Linux and Windows, or `error.NameTooLong`. A file that is not a socket is `error.ConnectionRefused`.
+- `net.connect_unix(path, {timeout=d})` limits the wait for a server whose queue of connections is full: Linux waits for a place, macOS refuses at once.
+
+`net.udp_bind(host, port)` returns a `net.UdpSocket` for UDP. `send_to(data, host, port)` sends one datagram, and `recv_from(buf)` waits for one and returns a `net.Datagram`: its `size` in `buf` and the `host` and `port` that sent it. A socket that only sends and reads the answers binds port 0 of every address:
+```cy
+sock := net.udp_bind('0.0.0.0', 0)!
+sock.set_timeout(time.seconds(2))!
+sock.send_to(query, '192.168.1.1', 53)!
+buf := []byte(65535, 0)
+d := sock.recv_from(buf.span())!
+print('%{d.size} bytes from %{d.host}:%{d.port}')
+```
+A datagram longer than `buf` is cut to it, and 65535 bytes hold any; one over 65507 bytes can not be sent (`error.InvalidArgument`). `send_to` uses the first address of a name that has the version of the socket (IPv4 or IPv6). An IPv6 socket sends to an IPv4 address as `::ffff:a.b.c.d`, and an IPv4 socket has no way to an IPv6 address (`error.HostNotFound`). A name in `udp_bind` binds its first address only: `'localhost'` is often `::1`, which a datagram to `127.0.0.1` does not reach, so bind `'127.0.0.1'`. Broadcast to `255.255.255.255` is allowed.
 
 ### IP addresses.
 `net.parse_ip(text)` reads an IPv4 address (`192.0.2.1`) or an IPv6 address (`2001:db8::1`, `::ffff:192.0.2.1`) into a `net.IpAddr`, as Go's `netip.ParseAddr` and Python's `ipaddress.ip_address`. A part with a leading zero (`01.2.3.4`), a zone (`fe80::1%eth0`) and anything else are `error.InvalidArgument`. `text()` and `str(ip)` write it back in the short form of RFC 5952: lower case, the longest run of zero groups as `::`. Addresses compare with `<`, `<=`, `==` and the others, every IPv4 address before every IPv6 one, so a list of them sorts in address order. `add(n)` steps `n` addresses on or back, and is `none` past the first or the last address:

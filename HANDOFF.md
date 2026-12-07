@@ -29,7 +29,12 @@
   Windows는 교차 컴파일만 했다(Windows PC에서 Ctrl-C와 콘솔 `read_line` EOF 여부 확인 필요).
 - Future 끝(결정 `project_future_timeout.md`, `97e7ec4a`): `time.await_timeout`, `Future.await_all`. `wait_any`는 이미 있었다.
   리뷰가 찾은 것: 타이머가 든 `wait_any`가 큐의 태스크를 직접 돌려 시간 제한이 무시됨(고침).
-- 다음: `net` Unix 소켓(필요) · UDP(보통), 그 뒤 HTTP 응답 스트리밍.
+- `net` Unix 소켓 · UDP 끝(결정 `project_net_unix_udp.md`): `connect_unix` · `listen_unix`(파일은 남김), `udp_bind` ·
+  `send_to` · `recv_from`. macOS · Linux(docker) 시험. Windows 미검증: Cyber 분기는 실행 때 컴파일되어 교차 빌드로 잡히지
+  않는다. Windows PC로 `os_signal.cy` · `net_unix_udp.cy` · `await_timeout.cy`를 돌려야 한다(사용자에게 켜 달라고 요청).
+- 리뷰 곁가지(미해결): `time.await_timeout`이 `TimedOut`을 준 뒤 main이 panic하면, 소켓 호출에 막힌 spawn 스레드가 있을 때
+  panic 메시지 없이 멈춘다(TCP `accept`도 같다. 재현 `/private/tmp/claude-501/s/311177575853/scratchpad/rv10/thr2.cy`).
+- 다음: HTTP 응답 스트리밍(큰 다운로드를 `io.Reader`로, `body_file`).
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

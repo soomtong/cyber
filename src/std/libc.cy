@@ -205,8 +205,10 @@ const UTIME_OMIT = switch meta.system():
 -- Sockets: the numbers that Linux and macOS share. The others are in `libc.linux.cy` and `libc.macos.cy`.
 type socklen_t = r32
 const AF_UNSPEC = c_int(0)
+const AF_UNIX = c_int(1)
 const AF_INET = c_int(2)
 const SOCK_STREAM = c_int(1)
+const SOCK_DGRAM = c_int(2)
 const AI_PASSIVE = c_int(1)
 const F_GETFL = c_int(3)
 const F_SETFL = c_int(4)
@@ -255,6 +257,12 @@ fn send(fd c_int, buf Ptr[void], len size_t, flags c_int) -> ssize_t
 
 #[extern]
 fn recv(fd c_int, buf Ptr[void], len size_t, flags c_int) -> ssize_t
+
+#[extern]
+fn sendto(fd c_int, buf Ptr[void], len size_t, flags c_int, addr Ptr[void], addrlen socklen_t) -> ssize_t
+
+#[extern]
+fn recvfrom(fd c_int, buf Ptr[void], len size_t, flags c_int, addr Ptr[void], addrlen Ptr[socklen_t]) -> ssize_t
 
 #[extern]
 fn setsockopt(fd c_int, level c_int, name c_int, val Ptr[void], len socklen_t) -> c_int

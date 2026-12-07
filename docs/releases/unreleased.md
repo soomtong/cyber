@@ -250,3 +250,11 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
   `await`할 수 있다. fiber 안에서는 fiber만 기다린다. `!T` 함수의 Future면 `!!`로 둘을 푼다.
 - `Future.await_all(futs) -> []T`: 목록 순서의 결과(JS `Promise.all`). `NoCopy` 결과는 컴파일 오류.
 - 고침: 타이머가 든 `Future.wait_any`(`time.after`)가 큐에 남은 spawn 태스크를 직접 돌려 시간이 지나도 깨지 않던 것.
+
+## `net`: Unix 도메인 소켓과 UDP
+
+- `net.connect_unix(path) -> Conn`, `net.listen_unix(path) -> Listener`(TCP와 같은 타입). 경로가 있으면
+  `error.AddressInUse`, 닫아도 파일은 남는다(`os.remove_file`). 경로가 길면 `error.NameTooLong`.
+- `net.udp_bind(host, port) -> UdpSocket`: `send_to(data, host, port)`, `recv_from(buf) -> Datagram`(`size` · `host` ·
+  `port`), `set_timeout`, `port`, `close`. `buf`보다 긴 데이터그램은 잘린다.
+- Unix 소켓 리스너의 `port()`는 0(전에는 없던 경우).

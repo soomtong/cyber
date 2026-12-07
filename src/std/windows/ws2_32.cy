@@ -16,14 +16,18 @@ type SOCKET = r64
 const INVALID_SOCKET = SOCKET(0xffffffffffffffff)
 const SOCKET_ERROR = i32(-1)
 
+const AF_UNIX = i32(1)
 const AF_INET = i32(2)
 const AF_INET6 = i32(23)
 const AF_UNSPEC = i32(0)
 const SOCK_STREAM = i32(1)
+const SOCK_DGRAM = i32(2)
 const IPPROTO_TCP = i32(6)
+const IPPROTO_UDP = i32(17)
 const AI_PASSIVE = i32(1)
 const SOL_SOCKET = i32(0xffff)
 const SO_ERROR = i32(0x1007)
+const SO_BROADCAST = i32(0x20)
 const SO_RCVTIMEO = i32(0x1006)
 const SO_SNDTIMEO = i32(0x1005)
 -- `_IOW('f', 126, u_long)`, a negative `long`.
@@ -87,6 +91,12 @@ fn send(s SOCKET, buf Ptr[void], len i32, flags i32) -> i32
 
 #[extern]
 fn recv(s SOCKET, buf Ptr[void], len i32, flags i32) -> i32
+
+#[extern]
+fn sendto(s SOCKET, buf Ptr[void], len i32, flags i32, addr Ptr[void], addrlen i32) -> i32
+
+#[extern]
+fn recvfrom(s SOCKET, buf Ptr[void], len i32, flags i32, addr Ptr[void], addrlen Ptr[i32]) -> i32
 
 #[extern]
 fn closesocket(s SOCKET) -> i32

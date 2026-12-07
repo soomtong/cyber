@@ -16,7 +16,8 @@ use kernel32 'windows/kernel32.cy'
 #[cond=meta.system() == .windows]
 use win32 'windows/windows.cy'
 
---| TCP connections: `connect` to a server, `listen` for clients, and `resolve` a host name.
+--| TCP connections: `connect` to a server, `listen` for clients, and `resolve` a host name. Unix domain sockets
+--| (`connect_unix`, `listen_unix`) and UDP (`udp_bind`) too.
 --|
 --| ```cy
 --| use net
@@ -124,6 +125,292 @@ fn listen(host str, port int) -> os.Error!Listener:
             continue
         return Listener{sock=sock}
     return last
+
+--| Connects to the Unix domain socket at `path`, such as `/var/run/docker.sock`. The connection is a `Conn` as a TCP
+--| one is. `error.NotFound` when there is no such file, `error.ConnectionRefused` when nothing listens on it, and
+--| `error.NameTooLong` for a path over the limit of the system (103 bytes on macOS, 107 on Linux and Windows).
+fn connect_unix(path str) -> os.Error!Conn:
+    return connect_unix(path, {})
+
+--| `opts.timeout` limits the wait when the server has too many connections waiting for `accept`: Linux waits for a
+--| place as long as it takes, macOS refuses at once.
+fn connect_unix(path str, opts ConnectOptions) -> os.Error!Conn:
+    addr := unix_addr(path)!
+    var deadline ?time.Duration = none
+    if opts.timeout |t|:
+        if t.is_negative():
+            return error.InvalidArgument
+        deadline = time.monotonic() + t
+    #if meta.system() == .windows:
+        s := win_socket(int(ws.AF_UNIX), ws.SOCK_STREAM, 0)!
+        if ws.connect(s, as *addr[0], i32(addr.len())) != 0:
+            code := ws.WSAGetLastError()
+            _ = ws.closesocket(s)
+            return os.from_win32_error(int(code))
+        return Conn{sock=as[int] s}
+    #else meta.system() == .macos or meta.system() == .linux:
+        fd := new_socket(int(lc.AF_UNIX))!
+        flags := lc.fcntl(fd, lc.F_GETFL, lc.c_int(0))
+        if deadline != none:
+            _ = lc.fcntl(fd, lc.F_SETFL, flags || as[lc.c_int] lc.O_NONBLOCK)
+        #if meta.system() == .macos:
+            not_sock, again, in_progress := lc.macos.ENOTSOCK, lc.macos.EAGAIN, lc.macos.EINPROGRESS
+        #else:
+            not_sock, again, in_progress := lc.linux.ENOTSOCK, lc.linux.EAGAIN, lc.linux.EINPROGRESS
+        while:
+            c.blocking_begin()
+            rc := lc.connect(fd, as *addr[0], lc.socklen_t(addr.len()))
+            c.blocking_end()
+            if rc == 0:
+                _ = lc.fcntl(fd, lc.F_SETFL, flags)
+                return Conn{sock=int(fd)}
+            code := lc.errno()
+            if code == lc.EINTR:
+                continue
+            if deadline |d|:
+                -- Linux: no place in the queue of the server. Tries again until the time is up.
+                if code == again or code == in_progress:
+                    left := d - time.monotonic()
+                    if left.is_negative():
+                        _ = lc.close(fd)
+                        return error.TimedOut
+                    time.sleep(if (left < time.millis(10)) left else time.millis(10))
+                    continue
+            -- A file that is not a socket: nothing listens there (Linux says so itself).
+            var err os.Error = if (code == not_sock) error.ConnectionRefused else os.last_error()
+            _ = lc.close(fd)
+            return err
+    #else:
+        return error.Unsupported
+
+--| Listens for connections on a new Unix domain socket at `path`. `error.AddressInUse` when the file is there, also
+--| one that an earlier server left: remove it first when that is safe. Closing the listener leaves the file, as in
+--| Python and Rust: remove it with `os.remove_file` when the server is done.
+fn listen_unix(path str) -> os.Error!Listener:
+    addr := unix_addr(path)!
+    #if meta.system() == .windows:
+        s := win_socket(int(ws.AF_UNIX), ws.SOCK_STREAM, 0)!
+        if ws.bind(s, as *addr[0], i32(addr.len())) != 0 or ws.listen(s, 128) != 0:
+            code := ws.WSAGetLastError()
+            _ = ws.closesocket(s)
+            return os.from_win32_error(int(code))
+        return Listener{sock=as[int] s}
+    #else meta.system() == .macos or meta.system() == .linux:
+        fd := new_socket(int(lc.AF_UNIX))!
+        if lc.bind(fd, as *addr[0], lc.socklen_t(addr.len())) != 0:
+            err := os.last_error()
+            _ = lc.close(fd)
+            return err
+        if lc.listen(fd, 128) != 0:
+            err := os.last_error()
+            _ = lc.close(fd)
+            _ = os.remove_file(path)
+            return err
+        return Listener{sock=int(fd)}
+    #else:
+        return error.Unsupported
+
+-- A `sockaddr_un` for `path`.
+-fn unix_addr(path str) -> os.Error![]byte:
+    if path.len() == 0 or path.contains('\x00'):
+        return error.InvalidArgument
+    #if meta.system() == .macos:
+        -- `sun_len`, `sun_family` and 104 bytes of path with its NUL.
+        if path.len() > 103:
+            return error.NameTooLong
+        var addr []byte = []byte(2 + path.len() + 1, 0)
+        addr[0] = byte(addr.len())
+        addr[1] = byte(1)
+    #else:
+        -- A 2-byte `sun_family` and 108 bytes of path with its NUL.
+        if path.len() > 107:
+            return error.NameTooLong
+        var addr []byte = []byte(2 + path.len() + 1, 0)
+        addr[0] = byte(1)
+    for 0..path.len() |i|:
+        addr[2 + i] = path[i]
+    return addr
+
+--| A UDP socket: `send_to` sends one datagram to an address, and `recv_from` receives one with the address that
+--| sent it. It is closed by `close` or when it goes out of scope.
+type UdpSocket:
+    with NoCopy
+    -sock   Socket
+    -family int
+
+--| A datagram that `recv_from` received: its `size` in the buffer and the address that sent it.
+type Datagram:
+    size int
+    host str
+    port int
+
+--| A UDP socket bound to `port` of `host`: `'127.0.0.1'` for this computer alone, `'0.0.0.0'` or `'::'` for every
+--| network. Port 0 picks a free port, which `port()` tells: a socket that only sends and reads the answers is
+--| `udp_bind('0.0.0.0', 0)`. Rust's `UdpSocket::bind`, Go's `net.ListenPacket`. A name binds its first address only:
+--| `udp_bind('localhost', 0)` is often `::1`, which a datagram to `127.0.0.1` does not reach. Broadcast is allowed.
+fn udp_bind(host str, port int) -> os.Error!UdpSocket:
+    check_port(port)!
+    addrs := lookup(host, port, true, true)!
+    var last os.Error = error.HostNotFound
+    for addrs |&a|:
+        #if meta.system() == .windows:
+            s := win_socket(a.family, ws.SOCK_DGRAM, ws.IPPROTO_UDP) !else |err|:
+                last = err
+                continue
+            if ws.bind(s, as *a.bytes[0], i32(a.bytes.len())) != 0:
+                last = os.from_win32_error(int(ws.WSAGetLastError()))
+                _ = ws.closesocket(s)
+                continue
+            var on i32 = 1
+            _ = ws.setsockopt(s, ws.SOL_SOCKET, ws.SO_BROADCAST, as *on, 4)
+            return UdpSocket{sock=as[int] s, family=a.family}
+        #else meta.system() == .macos or meta.system() == .linux:
+            fd := new_socket(a.family, lc.SOCK_DGRAM) !else |err|:
+                last = err
+                continue
+            if lc.bind(fd, as *a.bytes[0], lc.socklen_t(a.bytes.len())) != 0:
+                last = os.last_error()
+                _ = lc.close(fd)
+                continue
+            -- Broadcast allowed, as Go does; and room for the largest datagram, which macOS limits to 9216 bytes.
+            var on lc.c_int = 1
+            var room lc.c_int = 65535
+            #if meta.system() == .macos:
+                _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_BROADCAST, as *on, 4)
+                _ = lc.setsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_SNDBUF, as *room, 4)
+            #else:
+                _ = lc.setsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_BROADCAST, as *on, 4)
+            return UdpSocket{sock=int(fd), family=a.family}
+        #else:
+            return error.Unsupported
+    return last
+
+--| Sends `data` as one datagram to `port` of `host`. A name is looked up each time; its first address of the
+--| version of the socket (IPv4 or IPv6) is used. An IPv6 socket sends to an IPv4 address as `::ffff:a.b.c.d`, which a
+--| socket bound to `'::'` reaches on Linux and macOS; an IPv4 socket has no way to an IPv6 address
+--| (`error.HostNotFound`). A datagram over 65507 bytes (over IPv4) is `error.InvalidArgument`.
+fn (&UdpSocket) send_to(data str, host str, port int) -> os.Error!void:
+    self.send_to(data.span(), host, port)!
+
+--| `data` as bytes.
+fn (&UdpSocket) send_to(data [&]byte, host str, port int) -> os.Error!void:
+    if self.sock == -1 or port == 0:
+        return error.InvalidArgument
+    check_port(port)!
+    var addrs []Addr = lookup(host, port, false, true)!
+    var at int = -1
+    for 0..addrs.len() |i|:
+        if addrs[i].family == self.family:
+            at = i
+            break
+    if at < 0 and self.family != int(AF_INET):
+        -- An IPv4 address as IPv6, `::ffff:a.b.c.d`.
+        addrs = lookup('::ffff:' + addrs[0].text(), port, false, true)!
+        if addrs[0].family == self.family:
+            at = 0
+    if at < 0:
+        return error.HostNotFound
+    dst := &addrs[at]
+    #if meta.system() == .windows:
+        len := if (data.length > 0x7fffffff) 0x7fffffff else data.length
+        c.blocking_begin()
+        n := ws.sendto(ws.SOCKET(self.sock), as data.base, i32(len), 0, as *dst.bytes[0], i32(dst.bytes.len()))
+        c.blocking_end()
+        if n == ws.SOCKET_ERROR:
+            return os.from_win32_error(int(ws.WSAGetLastError()))
+    #else meta.system() == .macos or meta.system() == .linux:
+        while:
+            c.blocking_begin()
+            n := lc.sendto(lc.c_int(self.sock), as data.base, lc.size_t(data.length), 0, as *dst.bytes[0],
+                lc.socklen_t(dst.bytes.len()))
+            c.blocking_end()
+            if n >= 0:
+                return
+            code := lc.errno()
+            #if meta.system() == .macos:
+                too_big := code == lc.macos.EMSGSIZE
+            #else:
+                too_big := code == lc.linux.EMSGSIZE
+            if too_big:
+                return error.InvalidArgument
+            if code != lc.EINTR:
+                return timeout_error()
+    #else:
+        return error.Unsupported
+
+--| Waits for one datagram, puts it into `buf` and returns its length and the address that sent it. A datagram
+--| longer than `buf` is cut to it: 65535 bytes hold any. `error.TimedOut` after `set_timeout`.
+fn (&UdpSocket) recv_from(buf [&]byte) -> os.Error!Datagram:
+    if self.sock == -1:
+        return error.InvalidArgument
+    from := [128]byte(0)
+    #if meta.system() == .windows:
+        len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
+        while:
+            var from_len i32 = 128
+            c.blocking_begin()
+            n := ws.recvfrom(ws.SOCKET(self.sock), as buf.base, i32(len), 0, as *from[0], &from_len)
+            c.blocking_end()
+            var got int = int(n)
+            if n == ws.SOCKET_ERROR:
+                code := int(ws.WSAGetLastError())
+                -- WSAECONNRESET: an earlier `send_to` reached a closed port. Not an error of this datagram.
+                if code == 10054:
+                    continue
+                -- WSAEMSGSIZE: the datagram was longer than `buf`, which holds its start.
+                if code != 10040:
+                    return os.from_win32_error(code)
+                got = len
+            return datagram(got, from, int(from_len))
+    #else meta.system() == .macos or meta.system() == .linux:
+        while:
+            var from_len lc.socklen_t = 128
+            c.blocking_begin()
+            n := lc.recvfrom(lc.c_int(self.sock), as buf.base, lc.size_t(buf.length), 0, as *from[0], &from_len)
+            c.blocking_end()
+            if n >= 0:
+                return datagram(int(n), from, int(from_len))
+            if lc.errno() != lc.EINTR:
+                return timeout_error()
+    #else:
+        return error.Unsupported
+
+-- The `Datagram` of `n` bytes from the `sockaddr` in `from`.
+-fn datagram(n int, from [128]byte, from_len int) -> Datagram:
+    if from_len < 16:
+        return {size=n, host='', port=0}
+    #if meta.system() == .macos:
+        family := int(from[1])
+    #else:
+        family := int(from[0]) || (int(from[1]) << 8)
+    var bytes []byte = []byte(from_len, 0)
+    for 0..from_len |i|:
+        bytes[i] = from[i]
+    a := Addr{family=family, bytes=bytes}
+    return {size=n, host=a.text(), port=(int(from[2]) << 8) || int(from[3])}
+
+--| The port that the socket is bound to, also when `udp_bind` was given 0.
+fn (&UdpSocket) port() -> int:
+    return sock_port(self.sock)
+
+--| The longest time that a `recv_from` or a `send_to` waits, or `none` (the start) to wait as long as it takes.
+fn (&UdpSocket) set_timeout(timeout ?time.Duration) -> os.Error!void:
+    if self.sock == -1:
+        return error.InvalidArgument
+    set_sock_timeout(self.sock, timeout)!
+
+--| Closes the socket. Closing it again does nothing.
+fn (&UdpSocket) close():
+    if self.sock != -1:
+        sock_close(self.sock)
+        self.sock = -1
+
+fn (&UdpSocket) @deinit():
+    self.close()
+
+--| A socket is sent to another thread (`spawn`) as a new handle to the same socket, as a `Conn` is.
+fn (&UdpSocket) @send(dst Thread) -> UdpSocket:
+    return UdpSocket{sock=sock_dup(self.sock), family=self.family}
 
 --| A host and a port: `example.com:43`, `[::1]:8080`.
 type HostPort:
@@ -583,7 +870,7 @@ fn (&Conn) @send(dst Thread) -> Conn:
 
 -- Listener.
 
---| The port that the listener listens on, also when `listen` was given 0.
+--| The port that the listener listens on, also when `listen` was given 0. 0 for a Unix socket.
 fn (&Listener) port() -> int:
     return sock_port(self.sock)
 
@@ -607,7 +894,8 @@ fn (&Listener) set_timeout(timeout ?time.Duration) -> os.Error!void:
             return error.InvalidArgument
     self.timeout = timeout
 
---| Closes the listener. Closing it again does nothing.
+--| Closes the listener. Closing it again does nothing. The file of `listen_unix` stays: remove it with
+--| `os.remove_file`.
 fn (&Listener) close():
     if self.sock != -1:
         sock_close(self.sock)
@@ -641,18 +929,18 @@ const AF_INET = 2
 
 -- The addresses of `host` for a stream socket on `port`. `passive` for `bind`.
 -fn lookup(host str, port int, passive bool) -> os.Error![]Addr:
+    return lookup(host, port, passive, false)
+
+-- `dgram` for a UDP socket.
+-fn lookup(host str, port int, passive bool, dgram bool) -> os.Error![]Addr:
     -- An empty name is this computer on macOS and nothing on Linux; a NUL would cut the name short.
     if host.len() == 0 or host.contains('\x00'):
         return error.InvalidArgument
     #if meta.system() == .windows:
-        -- Winsock counts its users: each start adds one, and no `WSACleanup` takes it away while the program runs.
-        data := [ws.WSADATA_SIZE]byte(0)
-        rc := ws.WSAStartup(0x0202, as *data[0])
-        if rc != 0:
-            return os.from_win32_error(int(rc))
+        win_startup()!
         chost := str.initz(host)
         cport := str.initz(str(port))
-        hints := ws.ADDRINFOA{flags=if (passive) ws.AI_PASSIVE else 0, family=ws.AF_UNSPEC, socktype=ws.SOCK_STREAM,
+        hints := ws.ADDRINFOA{flags=if (passive) ws.AI_PASSIVE else 0, family=ws.AF_UNSPEC, socktype=if (dgram) ws.SOCK_DGRAM else ws.SOCK_STREAM,
             protocol=0, addrlen=0, canonname=none, addr=none, next=none}
         var list Ptr[ws.ADDRINFOA] = none
         c.blocking_begin()
@@ -674,7 +962,7 @@ const AF_INET = 2
     #else meta.system() == .macos or meta.system() == .linux:
         chost := str.initz(host)
         cport := str.initz(str(port))
-        hints := lc.addrinfo{flags=if (passive) lc.AI_PASSIVE else 0, family=lc.AF_UNSPEC, socktype=lc.SOCK_STREAM,
+        hints := lc.addrinfo{flags=if (passive) lc.AI_PASSIVE else 0, family=lc.AF_UNSPEC, socktype=if (dgram) lc.SOCK_DGRAM else lc.SOCK_STREAM,
             protocol=0, addrlen=0, canonname=none, addr=none, next=none}
         var list Ptr[lc.addrinfo] = none
         c.blocking_begin()
@@ -762,7 +1050,11 @@ const AF_INET = 2
 -- A stream socket that a program it starts does not inherit, and that does not raise `SIGPIPE`.
 #[cond=meta.system() == .macos or meta.system() == .linux]
 -fn new_socket(family int) -> os.Error!lc.c_int:
-    fd := lc.socket(lc.c_int(family), lc.SOCK_STREAM, 0)
+    return new_socket(family, lc.SOCK_STREAM)
+
+#[cond=meta.system() == .macos or meta.system() == .linux]
+-fn new_socket(family int, kind lc.c_int) -> os.Error!lc.c_int:
+    fd := lc.socket(lc.c_int(family), kind, 0)
     if fd == -1:
         return os.last_error()
     _ = lc.fcntl(fd, lc.F_SETFD, lc.FD_CLOEXEC)
@@ -947,6 +1239,13 @@ const AF_INET = 2
         var len lc.socklen_t = 128
         if lc.getsockname(lc.c_int(sock), as *buf[0], &len) != 0:
             return 0
+    -- A Unix socket has no port.
+    #if meta.system() == .macos:
+        family := int(buf[1])
+    #else:
+        family := int(buf[0]) || (int(buf[1]) << 8)
+    if family == 1:
+        return 0
     -- The port is at 2, big-endian, in a `sockaddr_in` and a `sockaddr_in6` on every platform.
     return (int(buf[2]) << 8) || int(buf[3])
 
@@ -981,11 +1280,25 @@ const AF_INET = 2
 -- A stream socket that a program it starts does not inherit.
 #[cond=meta.system() == .windows]
 -fn win_socket(family int) -> os.Error!ws.SOCKET:
-    s := ws.WSASocketW(i32(family), ws.SOCK_STREAM, ws.IPPROTO_TCP, none, 0,
+    return win_socket(family, ws.SOCK_STREAM, ws.IPPROTO_TCP)
+
+#[cond=meta.system() == .windows]
+-fn win_socket(family int, kind i32, proto i32) -> os.Error!ws.SOCKET:
+    win_startup()!
+    s := ws.WSASocketW(i32(family), kind, proto, none, 0,
         ws.WSA_FLAG_OVERLAPPED || ws.WSA_FLAG_NO_HANDLE_INHERIT)
     if s == ws.INVALID_SOCKET:
         return os.from_win32_error(int(ws.WSAGetLastError()))
     return s
+
+-- Starts Winsock before the first socket. It counts its users: each start adds one, and no `WSACleanup` takes it away
+-- while the program runs.
+#[cond=meta.system() == .windows]
+-fn win_startup() -> os.Error!void:
+    data := [ws.WSADATA_SIZE]byte(0)
+    rc := ws.WSAStartup(0x0202, as *data[0])
+    if rc != 0:
+        return os.from_win32_error(int(rc))
 
 -- Waits until `s` is ready for `events`, or `error.TimedOut`.
 #[cond=meta.system() == .windows]

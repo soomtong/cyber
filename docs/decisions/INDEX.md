@@ -172,3 +172,4 @@
 - [compress](project_compress.md) — `compress` 모듈: gzip · zlib · deflate 양방향, zstd · xz 풀기, 매직 바이트로 찾기
 - [signal](project_signal.md) — `os.trap`: 신호를 적어 두고 `caught` · `wait`로 받는다, `os.pid` · `send_signal`
 - [future_timeout](project_future_timeout.md) — `time.await_timeout`(시간 제한 `await`, `error.TimedOut`)와 `Future.await_all`
+- [net_unix_udp](project_net_unix_udp.md) — `net.connect_unix` · `listen_unix`(파일은 남김), `net.udp_bind` · `send_to` · `recv_from`

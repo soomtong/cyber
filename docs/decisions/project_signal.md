@@ -1,8 +1,9 @@
 # 신호 처리: `os.trap`
 
 2026-12-07. API 빈틈 검토 2순위의 신호 처리기. 지금 CLI는 SIGPIPE만 무시하고, Ctrl-C(SIGINT) · SIGTERM은 기본 동작으로
-프로세스를 바로 끝낸다. Cyber에는 `defer` · `try`가 없어 스크립트가 끝나기 전에 임시 파일을 지우거나 상태를 저장할 길이
-없다. 서버 루프를 깔끔히 멈추는 것도 같다.
+프로세스를 바로 끝낸다. 그러면 `@deinit`도 돌지 않아 스크립트가 끝나기 전에 임시 파일을 지우거나 상태를 저장할 길이
+없다. 서버 루프를 깔끔히 멈추는 것도 같다. (정리는 `@deinit`이 맡는다: 정상 반환과 `!`로 나가는 길에서 돈다. panic에서는
+돌지 않고, 타입에 묶이지 않은 `defer` 문은 없다.)
 
 ## 비교
 
@@ -41,8 +42,9 @@
   자기에게 신호를 보내고, 스크립트가 자식에게 SIGTERM을 보낸다.
 - Windows: `interrupt`는 Ctrl-C와 Ctrl-Break(`SetConsoleCtrlHandler`). 나머지 신호는 걸어도 오지 않는다(Go처럼 오류 아님).
   `send_signal`은 `terminate`만 `TerminateProcess`로, 나머지는 `error.Unsupported`. wasm은 신호가 없어 오지 않는다.
-- 기본 동작은 그대로다: `Trap`이 없으면 Ctrl-C가 바로 끝낸다. Python식으로 Ctrl-C를 VM 인터럽트로 바꾸는 것은 정리 코드를
-  돌릴 `defer`가 없어 얻는 것이 적다.
+- 기본 동작은 그대로다: `Trap`이 없으면 Ctrl-C가 바로 끝낸다. Python식으로 Ctrl-C를 VM 인터럽트로 바꾸는 것은 얻는 것이
+  적다: 인터럽트는 panic처럼 스택을 끊고, 그 길에서는 `@deinit`이 돌지 않으며 `finally` · `defer`도 없다. `Trap`을 보고
+  루프를 정상으로 빠져나가면 `@deinit`이 모두 돈다.
 - 처리기는 `SA_RESTART`로 건다: 신호가 와도 읽기 · 기다림이 `EINTR`로 실패하지 않는다. panic · 인터럽트가 `@deinit` 없이
   `Trap`을 치우면 VM cleanup이 처리기를 푼다.
 

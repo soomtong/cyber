@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, Networking 예제 중
+# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, API 빈틈 1순위 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -10,7 +10,23 @@
 - master는 origin보다 앞서 있다: 0.5.10 뒤 성능 커밋(`98a76dea` 닿을 때만 본문 검사, `ebbcc283` extern 트램펄린 등)과
   `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
 - 마지막 전체 verify는 `fb252be2`(2026-12-07, 16단계 모두 rc=0, 0.5.10 뒤 성능 커밋 · Networking 예제 포함).
-- 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `8302422`(push 안 함). 작업 트리 깨끗.
+- 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
+  `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음). 그 뒤 verify는 아직 돌리지 않았다(`task test` · `test:lib`만 통과).
+- 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `acd135e`(push 안 함). 작업 트리 깨끗.
+
+## 방금 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
+
+결정 `docs/decisions/project_std_gap_js_numpy.md`. map · filter는 넣지 않는다(사용자 결정, `for`). 1순위 모두 구현.
+
+- core: `split_once` · `split_once_last`(`?StrSplit`) · `strip_prefix` · `strip_suffix`, `Set` 집합 연산 7개(`a.union(&b)`).
+- 새 모듈(이름은 사용자 결정): `encoding`(base64 · hex), `hash`(SHA-2 · SHA-3 · BLAKE3 · MD5 · SHA-1, `Hasher`는 `NoCopy` +
+  `clone()`, HMAC, 상수 시간 `equal`, `file`), `url`(RFC 3986, 순수 Cyber), `term`(색 · 크기), `glob`(`glob` · `match`).
+- `glob`은 처음 `os.glob`이었으나 `os`가 패턴 코드를 실으면 `use os` 시작이 8.0 → 8.9 ms라 따로 뺐다(사용자 결정).
+- `path.relative`, `os.hostname` · `home_dir`, `random.uuid4`. 천 단위 구분은 이미 있었다(`fmt(.dec, {sep=','})`).
+- Fable 리뷰 두 번을 반영. 남긴 것: Windows `path.relative`의 다른 드라이브(문서에만), `encoding`의 `Buffer[byte]` 오버로드,
+  `hash`의 스트리밍 HMAC · BLAKE3 keyed mode, `NO_COLOR`가 `FORCE_COLOR`보다 앞섬(Node는 반대), `url.params()`가 escape 하나에
+  전체 실패(Go와 같음), 모듈 이름 `hash`를 가린 변수의 오류 문구가 원인을 말하지 않음.
+- environ 고침은 프로세스에서 Io가 처음 만들어질 때만 드러나 behavior 테스트로 재현을 보장하지 못했다(수동 재현으로 확인).
 
 ## 지금 하던 일: karan Networking 범주
 
@@ -43,10 +59,10 @@ ip_country) 모두 끝.
 ## 사용자 결정 대기
 
 - [ ] Networking 다음 예제 범주(Networking 끝)
-- [ ] JS · Node/Bun · numpy 대비 빠진 API 검토(`project_std_gap_js_numpy.md`): 우선순위와 끝의 "정할 것"
+- [ ] API 빈틈 2순위 이후(`project_std_gap_js_numpy.md`): 진행할지와 끝의 "정할 것"
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보": `!else` void 블록, `Walker.skip`, chmod · symlink · `link_info`,
   바이트 크기 포매터, `parse_args` `--`, `main` 오류 trace, `Wyhash.update` 속도, wasi의 `os`
-- [ ] `project_enum_from_name.md` 끝 std 후보: `split_once`, `first()` · `get(i)`, enum 값의 `name()`, `strip_prefix`, `count(pred)`
+- [ ] `project_enum_from_name.md` 끝 std 후보: `first()` · `get(i)`, enum 값의 `name()`, `count(pred)`(`split_once` · `strip_prefix`는 끝)
 - [ ] numpy 같은 배열 모듈(0.6 후보): `project_std_ndarray_todo.md`의 "정할 것"을 먼저 묻는다. `random`의 가중치 선택 · 비복원 추출도 그때
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지(그쪽 `docs/TODO.md` 60행)
 - [ ] effect 시스템 R 채널: 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context 파라미터(B안)는 설계 문서 없음

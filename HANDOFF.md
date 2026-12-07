@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, API 빈틈 2순위 끝, zstd 본문 · net 대기 고침
+# HANDOFF (2026-12-08): 0.5.10 릴리스 뒤, 기다리는 API 모델 규칙 3 · 4 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -11,8 +11,8 @@
   `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
   `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
-  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `ea4387ef`(16단계 모두 rc=0).
-- 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `eaaaedd`(push 안 함). 작업 트리 깨끗.
+  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `6e03de10`(16단계 모두 rc=0).
+- 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `cd9ac6e`(push 안 함). 작업 트리 깨끗.
 
 ## 방금 끝낸 일: API 빈틈 2순위(사용자: "2단계 진행하자")
 
@@ -49,7 +49,16 @@
 - 기다리는 API 모델(결정 `project_io_blocking_model.md`, `ea4387ef`, 사용자: "api 디자인해서 잘 구분되도록"): 동기 꼴
   함수 하나, 동시성은 부르는 쪽, `try_` · `Duration` 이름 규칙. `Trap.caught` → `try_wait`, `wait_ms` → `wait(timeout)`.
   `Duration`을 core로(사용자 결정, `time.Duration`은 별칭). `format` 본문은 Zig(`durFormat`)라 시작 비용 +0.2 ms.
-  남은 것: fiber 안 `net`의 poller(규칙 3), 막히는 호출 오프로드(규칙 4), `Cmd.timeout_ms` → `Duration`(승인 전).
+  2026-12-08 이어서(사용자: "규칙3, 규칙4 진행, cmd.timeout_ms duration 으로 변경 승인"):
+  - `e95b2eb4` `Cmd.timeout(d Duration)`. C10K 웹 서버는 할 일 문서만(`project_c10k_server_todo.md`, 사용자: 추후 검토).
+  - `2481042c` 규칙 3: fiber 안 `net` 소켓 대기는 fiber만 멈춘다(`fiber_wait.pollFds`, 스레드별 `fd_waits`, POSIX wake
+    pipe, `cl_vm_wait` C API). 리뷰 반영(호스트 경로 100 ms, 인라인 작업, poll 실패, close 깨움, ws2_32 링크).
+  - `6e03de10` 규칙 4: fiber 안 `http` 요청 · `Cmd.run/read/run_status` · DNS는 `spawn`으로 워커에, stdin(POSIX)은 fd poll,
+    `Trap.wait`는 20 ms 확인. `cl_mod_std`로 `os`를 표준 모듈로 표시해 core `@in_fiber` · `@await_fd` 등을 부른다.
+    리뷰 반영(취소된 fiber의 `@deinit` 정리, 인라인 작업이 다른 fiber를 막음, `cmd_run` blocking 표시, stdin tryLock).
+  - 남긴 것은 결정 문서 "할 일": `Process` 메서드 · 파일은 스레드를 막음, 넘김 경로 시작 +0.6 ms, `Trap.wait` 50 Hz,
+    멈출 수 있는 builtin 호출의 빌림 검사, 연결마다 fiber를 더하는 scope.
+  - Windows PC 시험 못 함(꺼짐, `No route to host`): `net_fiber.cy` · `fiber_offload.cy`(신호 · `sh` 사례는 POSIX만).
 - 다음: 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위

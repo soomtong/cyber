@@ -1456,8 +1456,8 @@ const TrapState = struct {
     cleanup_id: u64,
 };
 
-var trap_table: std.AutoHashMapUnmanaged(u64, *TrapState) = .empty;
-var trap_next_id: u64 = 1;
+var trap_table: std.AutoHashMapUnmanaged(usize, *TrapState) = .empty;
+var trap_next_id: usize = 1;
 
 fn trapSignalHandler(sig: std.posix.SIG) callconv(.c) void {
     if (comptime trap_signals.len == 0) return;
@@ -1534,11 +1534,11 @@ pub fn trapNew(t: *C.Thread) anyerror!C.Ret {
     trapRetain(mask, true);
     state.vm = C.thread_vm(t);
     state.cleanup_id = C.vm_add_cleanup(state.vm.?, trapCleanup, @ptrFromInt(id));
-    ret.* = @bitCast(id);
+    ret.* = @intCast(id);
     return C.RetOk;
 }
 
-fn trapTake(id: u64) ?*TrapState {
+fn trapTake(id: usize) ?*TrapState {
     const io = stdx.io();
     trap_lock.lockUncancelable(io);
     defer trap_lock.unlock(io);
@@ -1556,7 +1556,7 @@ fn trapCleanup(ctx: ?*anyopaque) callconv(.c) void {
 /// `fn _trap_free(id int)`: the `@deinit` of a `Trap`. The signals act as before it.
 pub fn trapFree(t: *C.Thread) anyerror!C.Ret {
     _ = C.thread_ret(t, void);
-    const id: u64 = @bitCast(C.thread_int(t));
+    const id = std.math.cast(usize, C.thread_int(t)) orelse return C.RetOk;
     const state = trapTake(id) orelse return C.RetOk;
     if (state.vm) |vm| C.vm_remove_cleanup(vm, state.cleanup_id);
     std.heap.c_allocator.destroy(state);
@@ -1582,7 +1582,7 @@ fn trapPoll(state: *TrapState) i64 {
 /// and its checkpoint stops it), -3 when the `Trap` is gone. `ms` 0 only looks.
 pub fn trapWait(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
-    const id: u64 = @bitCast(C.thread_int(t));
+    const id = std.math.cast(usize, C.thread_int(t)) orelse 0;
     const ms = C.thread_int(t);
     const state = b: {
         const io = stdx.io();

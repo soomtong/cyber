@@ -288,3 +288,10 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 - `UdpSocket.send_to`: 너무 큰 데이터그램이 Windows에서 `error.Unknown`이던 것을 `error.InvalidArgument`로.
 - `udp_bind('::', ...)`: Windows는 IPv6 소켓이 기본으로 IPv6 전용이라 IPv4 주소로 보내지 못했다(`Unreachable`).
   모든 플랫폼에서 `IPV6_V6ONLY`를 꺼 `'::'` 소켓이 IPv4도 주고받는다(Linux `bindv6only` 설정과 상관없이).
+
+## 고친 것: 압축 블록이 든 zstd 응답 본문
+
+`Content-Encoding: zstd` 응답의 본문이 실제로 압축된 블록(FSE 표)을 담으면 `http.get` · `request` · `download`가
+`error.BadResponse`였다(547바이트 텍스트를 `zstd`로 압축한 223바이트 본문). zstd는 입력 버퍼에서 표를 2048바이트까지 한 번에
+엿보는데, 본문 reader의 버퍼가 Zig `std.http`의 `fetch`처럼 64바이트였다. 2048바이트로 늘렸다(`src/std/http.zig`). 압축하지
+않은 raw 블록만 든 본문은 전에도 풀렸다.

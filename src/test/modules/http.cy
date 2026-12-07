@@ -5,6 +5,7 @@ use time
 use os
 use path
 use meta
+use encoding
 
 -- A server on a thread that answers each of its connections with the next of `replies` (split by `|`), and
 -- returns the requests it got, joined by `|`.
@@ -50,6 +51,14 @@ fn trickle(l net.Listener) -> !void:
     _ = read_request(&conn)!
     conn.write('HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npart')!
     time.sleep(time.seconds(2))
+
+-- A server that answers one request with a head and then `body`, which may hold any byte.
+fn serve_bytes(l net.Listener, head str, body []byte) -> !void:
+    conn := l.accept()!
+    conn.set_timeout(time.seconds(5))!
+    _ = read_request(&conn)!
+    conn.write(head)!
+    conn.write(str(body))!
 
 type Server:
     port int
@@ -187,6 +196,18 @@ slow.await()!
 srv = start('HTTP/1.1 200 OK\r\nContent-Encoding: zstd\r\nContent-Length: 18\r\n\r\n\x28\xb5\x2f\xfd\x04\x58\x29\x00\x00\x68\x65\x6c\x6c\x6f\xa3\x6d\x9f\x88')!
 t.eq('hello', http.get('http://127.0.0.1:%{srv.port}/')!.text()!)
 t.eq(true, srv.task.await()!.lower().contains('accept-encoding: zstd'))
+
+-- zstd with compressed blocks reads its tables from a buffer of 2048 bytes, not from the 64 of `std.http`.
+zst := encoding.base64_decode('KLUv/WAjAa0GAHIGFhhwbw4gdUOGo3iPJjXi//+LQerSX+mvLyPaGtAU0cPo5ajFuZm+SnzlAF9jqaABli3Uxtk2s1egfOI6BT63' +
+    'HWe/5PLm6vWjJdv9STA48aOkzwiinEeueAY/qPHShVrZZzMgRGCYg3xBCBiKEVntBgme5ZxWEj7xOWy1yA0g8MM4NGSnIV3K634z' +
+    'irqRlEajYlFyElnHl3OkhfYyDeIontM+d4kxYgNZbh8UMN52idAqS0AR1dUI4LI7rZjjGVsenyLQhfBHInfxTmOam+J0uzq4ag==')!
+l3 := net.listen('127.0.0.1', 0)!
+port3 := l3.port()
+zsrv := spawn serve_bytes(move l3, 'HTTP/1.1 200 OK\r\nContent-Encoding: zstd\r\nContent-Length: %{zst.len()}\r\n\r\n', zst)
+text := http.get('http://127.0.0.1:%{port3}/')!.text()!
+t.eq(547, text.len())
+t.eq(true, text.ends_with(' 11\n'))
+zsrv.await()!
 
 -- A `Location` with a line break would start a header of its own in the next request.
 srv = start('HTTP/1.1 302 Found\r\nLocation: /x HTTP/1.1\nX-Inj: 1\r\nContent-Length: 0\r\n\r\n')!

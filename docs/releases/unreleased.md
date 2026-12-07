@@ -234,3 +234,11 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 
 `x := f() !else data`처럼 기본값이 관리 값(`[]T` · `str` 등)을 담은 지역이면 복사하지 않아 끝에 'Double free.'로
 멈췄다. `?else`처럼 복사한다(`src/sema_expr.zig`의 `unwrap_res_or`).
+
+## 신호 처리: `os.trap`
+
+- `os.trap({.interrupt, .terminate}) -> Trap`: 살아 있는 동안 그 신호가 프로세스를 끝내지 않고 적힌다. `trap.caught()`
+  (기다리지 않음) · `wait()` · `wait_ms(ms)`(신호에 깨는 잠)로 받는다. `Trap`이 사라지면 앞의 동작으로 돌아간다.
+  `Trap`이 여럿이면 저마다 받는다. Go `signal.Notify`, 셸 `trap`.
+- `os.Signal`: `interrupt` · `terminate` · `hangup` · `quit` · `user1` · `user2` · `window_change`.
+- `os.pid()`, `os.send_signal(pid, signal)`(`error.NotFound` · `PermissionDenied`, Windows는 `terminate`만).

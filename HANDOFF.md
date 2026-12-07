@@ -25,9 +25,10 @@
 - 언어 고침: `isPlainPlace`의 `.deref`(`xs.* += x`가 매번 전체 복사), `!else` 지역 기본값 `semaOwn`과 숨은 결과 지역의
   `.dead`(`f() !else g()!` segfault).
 - 발견: `str.span()`이 쓰기 가능한 `[&]byte`를 줘 리터럴을 바꾼다(findings 6절 N-3). 고치지 않았다.
-- 다음: 신호 처리(결정 `project_signal.md`, `os.trap` · `Trap.caught` · `wait`, `os.pid` · `send_signal`). CLI는 SIGPIPE만 다루고, `os.read_password`가 SIGINT를 잠깐 잡는다(`src/std/os.zig` `passwordSigint`).
-  VM 인터럽트(`main_thread.c.interrupt`)와 이어 Ctrl-C에 정리 코드를 돌리는 꼴을 Python `signal` · Go `os/signal` ·
-  Node `process.on` · Rust `ctrlc`와 비교해 정한다.
+- 신호 처리 끝(결정 `project_signal.md`): `os.trap` · `Trap.caught` · `wait` · `wait_ms`, `os.pid` · `send_signal`. 리뷰 반영.
+  Windows는 교차 컴파일만 했다(Windows PC에서 Ctrl-C와 콘솔 `read_line` EOF 여부 확인 필요).
+- 다음: `Future`의 `await_all` · `await_any` · 타임아웃. `time.after`가 fiber 타이머 Future를 이미 만든다(`src/std/time.zig`
+  `timerAdd`). Trap을 Future로 엮는 것(`await_any(work, trap)`)도 그때 본다.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

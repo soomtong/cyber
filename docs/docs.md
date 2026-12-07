@@ -6744,6 +6744,7 @@ fn (&Box[]) dup() -> T:
   * [Reading input.](#reading-input)
   * [Running programs.](#running-programs)
   * [Terminal colors.](#terminal-colors)
+  * [Signals.](#signals)
   * [Files and directories.](#files-and-directories)
   * [TCP connections.](#tcp-connections)
   * [HTTP requests.](#http-requests)
@@ -7010,6 +7011,32 @@ Each part of a style is turned off on its own (`\x1b[39m` ends the color, not ev
 ```cy
 print('-'.repeat(term.width()))
 ```
+
+### Signals.
+A Ctrl-C (SIGINT) or a `kill` (SIGTERM) ends a script at once. To finish the work first, as to save state or remove a temporary file, catch them with `os.trap`. While the `Trap` lives, its signals do not end the process: `trap.caught()` returns the next one that came, or `none`, without waiting, and `trap.wait()` waits for one. When the `Trap` goes away, the signals act as before it.
+```cy
+use os
+
+trap := os.trap({.interrupt, .terminate})
+for paths |path|:
+    if trap.caught() |sig|:
+        save_progress()
+        eprint('stopped by %{sig}')
+        os.exit(130)    -- as a shell reports a Ctrl-C: 128 + 2
+    convert(path)
+```
+`trap.wait_ms(ms)` sleeps up to `ms` milliseconds but wakes for a signal, so a loop that works now and then stops at once:
+```cy
+for:
+    check_site()
+    if trap.wait_ms(60_000) != none:
+        break
+```
+- A signal that came twice is returned twice. When several came, they are returned in the order of the cases of `os.Signal`: `interrupt`, `terminate`, `hangup`, `quit`, `user1`, `user2`, `window_change`.
+- Each `Trap` gets every signal of its own that came after it was made, also when another `Trap` catches the same signal.
+- While a `Trap` lives, `time.sleep`, the reads of `net` and stdin (`os.read_line`, `os.input`, `os.read_password`) and the waits of `os.cmd` do not wake for a signal: wait with `wait_ms`. A Ctrl-C at a prompt is seen after the next Enter, so leave `interrupt` out of a `Trap` around a prompt.
+- The Ctrl-C of a terminal also reaches the programs that `os.cmd(...).run()` runs. They end, and `run` returns `error.ExitStatus`.
+- `os.pid()` is the id of this process, and `os.send_signal(pid, .terminate)` sends a signal to a process (a `pid` of 0 or less is `error.InvalidArgument`: it would reach a group of processes). On Windows only `interrupt` comes (Ctrl-C and Ctrl-Break), and only `terminate` can be sent, which ends the process at once.
 
 ### Files and directories.
 `os.read_file(path)` returns the text of a file, and `error.Unicode` when it is not UTF-8, which tells text from a binary file. `os.write_file(path, text)` replaces a file. `os.open_dir(path)` opens a directory, and `dir.walk()` goes through it and every directory below it, depth-first: a directory comes before what is in it. Each `os.WalkEntry` has `path`, relative to the walked directory and joined with `/` (`\` on Windows), `name` and `kind`. The order inside one directory is the order of the OS, so sort the paths when the order matters:

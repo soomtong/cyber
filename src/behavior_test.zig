@@ -822,6 +822,7 @@ fn test_modules(run: *Runner) void {
         if (test_config.ffi and builtin.target.abi != .msvc) {
             run.case("modules/os.cy");
             run.case("modules/os_files.cy");
+            run.case("modules/os_signal.cy");
             run.case("modules/hash_file.cy");
             run.case("modules/term.cy");
             run.case("modules/glob_files.cy");

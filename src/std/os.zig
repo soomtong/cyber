@@ -36,6 +36,11 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"_fd_unguard",    zErrFunc(fdUnguard)},
     .{"_args",          zErrFunc(_args)},
     .{"_hostname",      zErrFunc(hostname)},
+    .{"_trap_new",      zErrFunc(trapNew)},
+    .{"_trap_free",     zErrFunc(trapFree)},
+    .{"_trap_wait",     zErrFunc(trapWait)},
+    .{"_pid",           zErrFunc(pid)},
+    .{"_send_signal",   zErrFunc(sendSignal)},
 };
 
 const types = [_]struct{[]const u8, C.BindType}{
@@ -1322,10 +1327,17 @@ fn stdinPassword(t: *C.Thread) StdinResult {
         quiet.lflag.ECHO = false;
         quiet.lflag.ECHONL = true;
         password_saved = old;
+        // With a `Trap` of `interrupt`, a Ctrl-C does not end the process: the echo comes back after the line.
+        const trapped = b: {
+            const io = stdx.io();
+            trap_lock.lockUncancelable(io);
+            defer trap_lock.unlock(io);
+            break :b trap_refs[0] > 0;
+        };
         var act: std.posix.Sigaction = .{ .handler = .{ .handler = passwordSigint }, .mask = std.posix.sigemptyset(), .flags = 0 };
         var prev_int: std.posix.Sigaction = undefined;
-        std.posix.sigaction(.INT, &act, &prev_int);
-        defer std.posix.sigaction(.INT, &prev_int, null);
+        if (!trapped) std.posix.sigaction(.INT, &act, &prev_int);
+        defer if (!trapped) std.posix.sigaction(.INT, &prev_int, null);
         std.posix.tcsetattr(handle, .FLUSH, quiet) catch return stdinLine(t);
         defer std.posix.tcsetattr(handle, .FLUSH, old) catch {};
         return stdinLine(t);
@@ -1415,5 +1427,246 @@ pub fn isTerminal(t: *C.Thread) anyerror!C.Ret {
     }
     const file: std.Io.File = .{ .handle = if (builtin.os.tag == .windows) @ptrFromInt(@as(usize, @bitCast(handle))) else @intCast(handle), .flags = .{ .nonblocking = false } };
     ret.* = file.isTty(stdx.io()) catch false;
+    return C.RetOk;
+}
+
+// ---- Signals (`os.trap`) ----
+
+/// The signals that a `Trap` can catch, in the order of `Signal` in `os.cy`.
+const trap_signals = if (is_wasm or builtin.os.tag == .windows) [_]u8{} else [_]std.posix.SIG{
+    .INT, .TERM, .HUP, .QUIT, .USR1, .USR2, .WINCH,
+};
+const trap_signal_count = 7;
+comptime {
+    if (trap_signals.len != 0 and trap_signals.len != trap_signal_count) @compileError("trap_signals");
+}
+
+/// How many times each signal came since the process started. The handler only adds to it.
+var trap_counts: [trap_signal_count]std.atomic.Value(u32) = @splat(.init(0));
+/// How many `Trap`s catch each signal, and the action that was there before the first. Guarded by `trap_lock`.
+var trap_refs: [trap_signal_count]u32 = @splat(0);
+var trap_prev: if (trap_signals.len > 0) [trap_signal_count]std.posix.Sigaction else void = undefined;
+var trap_lock: std.Io.Mutex = .init;
+
+const TrapState = struct {
+    mask: u32,
+    /// The count of each signal that this `Trap` has seen.
+    seen: [trap_signal_count]u32,
+    vm: ?*C.VM,
+    cleanup_id: u64,
+};
+
+var trap_table: std.AutoHashMapUnmanaged(u64, *TrapState) = .empty;
+var trap_next_id: u64 = 1;
+
+fn trapSignalHandler(sig: std.posix.SIG) callconv(.c) void {
+    if (comptime trap_signals.len == 0) return;
+    for (trap_signals, 0..) |s, i| {
+        if (s == sig) {
+            _ = trap_counts[i].fetchAdd(1, .monotonic);
+            return;
+        }
+    }
+}
+
+/// Windows: Ctrl-C and Ctrl-Break are `Signal.interrupt`.
+fn trapConsoleHandler(kind: u32) callconv(.winapi) std.os.windows.BOOL {
+    if (kind == 0 or kind == 1) {
+        _ = trap_counts[0].fetchAdd(1, .monotonic);
+        return .TRUE;
+    }
+    return .FALSE;
+}
+
+const win_signal = struct {
+    extern "kernel32" fn SetConsoleCtrlHandler(handler: ?*const fn (u32) callconv(.winapi) std.os.windows.BOOL, add: std.os.windows.BOOL) callconv(.winapi) std.os.windows.BOOL;
+    extern "kernel32" fn OpenProcess(access: u32, inherit: std.os.windows.BOOL, pid: u32) callconv(.winapi) ?std.os.windows.HANDLE;
+    extern "kernel32" fn TerminateProcess(h: std.os.windows.HANDLE, code: u32) callconv(.winapi) std.os.windows.BOOL;
+    extern "kernel32" fn CloseHandle(h: std.os.windows.HANDLE) callconv(.winapi) std.os.windows.BOOL;
+    extern "kernel32" fn GetLastError() callconv(.winapi) u32;
+};
+
+/// Called with `trap_lock` held: catches the signals of `mask` once more, or once less with `add` false.
+fn trapRetain(mask: u32, add: bool) void {
+    for (0..trap_signal_count) |i| {
+        if (mask & (@as(u32, 1) << @intCast(i)) == 0) continue;
+        if (add) {
+            trap_refs[i] += 1;
+            if (trap_refs[i] != 1) continue;
+        } else {
+            trap_refs[i] -= 1;
+            if (trap_refs[i] != 0) continue;
+        }
+        if (comptime builtin.os.tag == .windows) {
+            if (i == 0) _ = win_signal.SetConsoleCtrlHandler(trapConsoleHandler, if (add) .TRUE else .FALSE);
+        } else if (comptime trap_signals.len > 0) {
+            if (add) {
+                // `RESTART`: a read or a wait of the script goes on after the signal instead of failing.
+                var act: std.posix.Sigaction = .{
+                    .handler = .{ .handler = trapSignalHandler },
+                    .mask = std.posix.sigemptyset(),
+                    .flags = std.posix.SA.RESTART,
+                };
+                std.posix.sigaction(trap_signals[i], &act, &trap_prev[i]);
+            } else {
+                std.posix.sigaction(trap_signals[i], &trap_prev[i], null);
+            }
+        }
+    }
+}
+
+/// `fn _trap_new(mask int) -> int`: catches the signals of `mask` (bit `i` for case `i` of `Signal`) and returns the
+/// id of the `Trap`. A signal that came before is not caught.
+pub fn trapNew(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, i64);
+    const mask: u32 = @truncate(@as(u64, @bitCast(C.thread_int(t))));
+    const state = try std.heap.c_allocator.create(TrapState);
+    errdefer std.heap.c_allocator.destroy(state);
+    state.* = .{ .mask = mask, .seen = undefined, .vm = null, .cleanup_id = 0 };
+    const io = stdx.io();
+    trap_lock.lockUncancelable(io);
+    defer trap_lock.unlock(io);
+    const id = trap_next_id;
+    try trap_table.put(std.heap.c_allocator, id, state);
+    trap_next_id += 1;
+    // Before the handler: a signal between the two is caught, not lost.
+    for (&state.seen, &trap_counts) |*s, *n| s.* = n.load(.monotonic);
+    trapRetain(mask, true);
+    state.vm = C.thread_vm(t);
+    state.cleanup_id = C.vm_add_cleanup(state.vm.?, trapCleanup, @ptrFromInt(id));
+    ret.* = @bitCast(id);
+    return C.RetOk;
+}
+
+fn trapTake(id: u64) ?*TrapState {
+    const io = stdx.io();
+    trap_lock.lockUncancelable(io);
+    defer trap_lock.unlock(io);
+    const entry = trap_table.fetchRemove(id) orelse return null;
+    trapRetain(entry.value.mask, false);
+    return entry.value;
+}
+
+/// The cleanup of a `Trap` that went away without its `@deinit` (a panic, an interrupt, the end of the VM).
+fn trapCleanup(ctx: ?*anyopaque) callconv(.c) void {
+    const state = trapTake(@intFromPtr(ctx)) orelse return;
+    std.heap.c_allocator.destroy(state);
+}
+
+/// `fn _trap_free(id int)`: the `@deinit` of a `Trap`. The signals act as before it.
+pub fn trapFree(t: *C.Thread) anyerror!C.Ret {
+    _ = C.thread_ret(t, void);
+    const id: u64 = @bitCast(C.thread_int(t));
+    const state = trapTake(id) orelse return C.RetOk;
+    if (state.vm) |vm| C.vm_remove_cleanup(vm, state.cleanup_id);
+    std.heap.c_allocator.destroy(state);
+    return C.RetOk;
+}
+
+/// The case of the first signal of `state` that came since it last looked, or -1.
+fn trapPoll(state: *TrapState) i64 {
+    for (0..trap_signal_count) |i| {
+        if (state.mask & (@as(u32, 1) << @intCast(i)) == 0) continue;
+        const n = trap_counts[i].load(.monotonic);
+        if (n != state.seen[i]) {
+            // One at a time: a signal that came twice is caught twice.
+            state.seen[i] +%= 1;
+            return @intCast(i);
+        }
+    }
+    return -1;
+}
+
+/// `fn _trap_wait(id int, ms int) -> int`: waits up to `ms` milliseconds (forever when negative) for a signal of the
+/// `Trap`. Returns its case, -1 when the time passed, -2 when the host asked the VM to stop (the script calls again
+/// and its checkpoint stops it), -3 when the `Trap` is gone. `ms` 0 only looks.
+pub fn trapWait(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, i64);
+    const id: u64 = @bitCast(C.thread_int(t));
+    const ms = C.thread_int(t);
+    const state = b: {
+        const io = stdx.io();
+        trap_lock.lockUncancelable(io);
+        defer trap_lock.unlock(io);
+        break :b trap_table.get(id) orelse {
+            ret.* = -3;
+            return C.RetOk;
+        };
+    };
+    // The `Trap` is `NoCopy` and borrowed by the call, so its state stays while this waits.
+    const io = stdx.io();
+    const deadline: ?std.Io.Timestamp = if (ms >= 0)
+        std.Io.Timestamp.now(io, .awake).addDuration(.fromMilliseconds(ms))
+    else
+        null;
+    while (true) {
+        const got = trapPoll(state);
+        if (got >= 0) {
+            ret.* = got;
+            return C.RetOk;
+        }
+        if (C.thread_interrupted(t)) {
+            ret.* = -2;
+            return C.RetOk;
+        }
+        var step: i64 = 20;
+        if (deadline) |d| {
+            const left = std.Io.Timestamp.now(io, .awake).durationTo(d).toMilliseconds();
+            if (left <= 0) {
+                ret.* = -1;
+                return C.RetOk;
+            }
+            step = @min(step, left);
+        }
+        std.Io.sleep(io, .fromMilliseconds(step), .awake) catch {};
+    }
+}
+
+/// `fn _pid() -> int`: the id of this process, 0 where there is none (wasm).
+pub fn pid(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, i64);
+    if (comptime is_wasm) {
+        ret.* = 0;
+    } else if (comptime builtin.os.tag == .windows) {
+        ret.* = std.os.windows.GetCurrentProcessId();
+    } else if (comptime builtin.link_libc) {
+        ret.* = std.c.getpid();
+    } else {
+        ret.* = std.os.linux.getpid();
+    }
+    return C.RetOk;
+}
+
+/// `fn _send_signal(pid int, sig int) -> int`: sends case `sig` of `Signal` to the process `pid` (1 to 2^31 - 1, which
+/// `os.cy` checks). Returns 0, the `errno` or Windows error, -1 for a signal that the system can not send (Windows
+/// sends only `terminate`), -2 for no such process on Windows.
+pub fn sendSignal(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, i64);
+    const target = C.thread_int(t);
+    const sig: usize = @intCast(C.thread_int(t));
+    if (comptime is_wasm) {
+        ret.* = -1;
+    } else if (comptime builtin.os.tag == .windows) {
+        if (sig != 1) {
+            ret.* = -1;
+            return C.RetOk;
+        }
+        const PROCESS_TERMINATE = 0x0001;
+        const h = win_signal.OpenProcess(PROCESS_TERMINATE, .FALSE, @intCast(target)) orelse {
+            const code = win_signal.GetLastError();
+            // ERROR_INVALID_PARAMETER is what a process id that names no process gets.
+            ret.* = if (code == 87) -2 else code;
+            return C.RetOk;
+        };
+        defer _ = win_signal.CloseHandle(h);
+        // The exit code of a process ended by SIGTERM in a shell.
+        ret.* = if (win_signal.TerminateProcess(h, 143).toBool()) 0 else win_signal.GetLastError();
+    } else {
+        const rc = std.posix.system.kill(@intCast(target), trap_signals[sig]);
+        ret.* = switch (std.posix.errno(rc)) {
+            .SUCCESS => 0,
+            else => |e| @intFromEnum(e),
+        };
+    }
     return C.RetOk;
 }

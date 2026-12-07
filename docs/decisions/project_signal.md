@@ -29,7 +29,9 @@
 - 받기:
   - `trap.caught() -> ?Signal`: 기다리지 않고 묻는다. 작업 루프의 한 바퀴마다 부른다.
   - `trap.wait() -> Signal`: 올 때까지 기다린다(`cl_vm_interrupt`에 멈춘다).
-  - `trap.wait(timeout Duration) -> ?Signal`: 그 시간까지. "N초마다 일하고 신호면 멈춘다"는 `time.sleep` 대신 이것으로 잔다.
+  - `trap.wait_ms(ms) -> ?Signal`: 그 시간까지. "N초마다 일하고 신호면 멈춘다"는 `time.sleep` 대신 이것으로 잔다.
+    `Duration`을 받지 않는 것은 `os`가 `time`을 싣지 않기 때문이다(`Cmd.timeout_ms`와 같다).
+  - 여러 신호가 와 있으면 case 순서(`interrupt` 먼저)로 준다. 도착 순서는 원자 카운터로 알 수 없다.
 - 신호마다 받은 횟수를 원자 카운터로 센다(처리기는 더하기만 한다). `Trap`은 본 횟수를 기억해 같은 신호를 건 `Trap`이
   여럿이어도 저마다 받는다(Go의 채널 여럿처럼). 처리기는 신호마다 첫 `Trap`이 걸고 마지막이 풀며 앞의 sigaction으로 되돌린다.
 - `Signal` enum: `interrupt`(SIGINT), `terminate`(SIGTERM), `hangup`(SIGHUP), `quit`(SIGQUIT), `user1` · `user2`(SIGUSR1 · 2),
@@ -41,9 +43,18 @@
   `send_signal`은 `terminate`만 `TerminateProcess`로, 나머지는 `error.Unsupported`. wasm은 신호가 없어 오지 않는다.
 - 기본 동작은 그대로다: `Trap`이 없으면 Ctrl-C가 바로 끝낸다. Python식으로 Ctrl-C를 VM 인터럽트로 바꾸는 것은 정리 코드를
   돌릴 `defer`가 없어 얻는 것이 적다.
+- 처리기는 `SA_RESTART`로 건다: 신호가 와도 읽기 · 기다림이 `EINTR`로 실패하지 않는다. panic · 인터럽트가 `@deinit` 없이
+  `Trap`을 치우면 VM cleanup이 처리기를 푼다.
 
 ## 한계
 
-- `Trap`을 건 동안의 `time.sleep` · `net` 받기 · `os.cmd` 기다림은 신호에 깨지 않는다. 신호를 기다리며 자려면 `wait(timeout)`.
+- `Trap`을 건 동안의 `time.sleep` · `net` 받기 · stdin 읽기 · `os.cmd` 기다림은 신호에 깨지 않는다(`SA_RESTART`). 신호를
+  기다리며 자려면 `wait_ms`. `interrupt`를 건 채 `os.read_password`를 부르면 Ctrl-C가 끝내지 않고, echo는 줄을 다 읽은 뒤
+  돌아온다(전에는 비밀번호 읽기의 처리기가 Trap을 넘어 프로세스를 끝냈다).
+- 시작 때 무시되던 신호(`nohup`의 SIGHUP)도 Trap이 받는다. Go와 같고 셸과 다르다.
+- spawn 스레드에서 panic한 Trap의 처리기는 VM이 끝날 때까지 남는다(VM cleanup은 main sweep과 VM 끝에만 돈다. `Process`와
+  같은 구조).
+- `send_signal`은 `pid`가 1 ~ 2^31 - 1만 받는다. POSIX `kill`의 0 · 음수(프로세스 그룹)는 열지 않는다.
+- `Trap.wait()`가 `cl_vm_interrupt`에 멈추는 것은 코드로만 확인했다. lib 테스트의 기본 로더에는 `os`가 없다.
 - 터미널의 Ctrl-C는 같은 프로세스 그룹의 자식(`os.cmd(...).run()`)에도 간다. 자식은 끝나고 `run`은 `error.ExitStatus`다.
 - `Future`와 엮기(`await_any(work, trap)`)는 `Future` 조합기 작업에서 본다.

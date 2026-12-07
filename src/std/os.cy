@@ -993,6 +993,109 @@ fn hostname() -> str:
     #else:
         return _hostname()
 
+--| A signal that a `Trap` catches and `send_signal` sends. The names say what the POSIX signal is for:
+--| `interrupt` is SIGINT (Ctrl-C), `terminate` SIGTERM (what `kill` and a service manager send), `hangup` SIGHUP,
+--| `quit` SIGQUIT (Ctrl-\\), `user1` and `user2` SIGUSR1 and SIGUSR2, `window_change` SIGWINCH (the terminal changed
+--| size). On Windows only `interrupt` comes, from Ctrl-C and Ctrl-Break.
+type Signal enum:
+    case interrupt
+    case terminate
+    case hangup
+    case quit
+    case user1
+    case user2
+    case window_change
+
+--| Catches `signals` while the `Trap` lives: they no longer end the process, and the script asks for them with
+--| `caught` or waits with `wait`. When the `Trap` goes away, they act as before it. A shell's `trap`, Go's
+--| `signal.Notify`, Node's `process.on('SIGINT')`:
+--| ```cy
+--| trap := os.trap({.interrupt, .terminate})
+--| while trap.caught() == none:
+--|     work()
+--| save_state()
+--| ```
+fn trap(signals [&]Signal) -> Trap:
+    var mask int = 0
+    for signals |sig|:
+        mask = mask || (1 << int(sig))
+    return {id=_trap_new(mask)}
+
+--| Signals that are caught: what `os.trap` returns. Each `Trap` gets every signal of its own that comes after it
+--| was made, also when another `Trap` catches the same signal.
+type Trap:
+    with NoCopy
+    -id int
+
+fn (&Trap) @deinit():
+    _trap_free(self.id)
+
+--| The next signal that came and was not taken yet, or `none`. Does not wait. A signal that came twice is
+--| returned twice.
+fn (&Trap) caught() -> ?Signal:
+    return self.wait_ms(0)
+
+--| Waits for the next signal. Stops for `cl_vm_interrupt`.
+fn (&Trap) wait() -> Signal:
+    while:
+        got := _trap_wait(self.id, -1)
+        if got >= 0:
+            return Signal.cases()[got]
+        if got == -3:
+            panic('The `Trap` is gone.')
+
+--| Waits for the next signal up to `ms` milliseconds, `none` when none came. Sleeps as `time.sleep` does, but wakes
+--| for a signal:
+--| ```cy
+--| for:
+--|     check()
+--|     if trap.wait_ms(60_000) |sig|:
+--|         print('stopped by %{sig}')
+--|         break
+--| ```
+fn (&Trap) wait_ms(ms int) -> ?Signal:
+    if ms < 0:
+        panic('The time of `Trap.wait_ms` is 0 or more milliseconds, not %{ms}.')
+    while:
+        got := _trap_wait(self.id, ms)
+        if got >= 0:
+            return Signal.cases()[got]
+        if got == -1:
+            return none
+        if got == -3:
+            panic('The `Trap` is gone.')
+
+--| The id of this process. Python's `os.getpid()`, Node's `process.pid`.
+fn pid() -> int:
+    return _pid()
+
+--| Sends `signal` to the process `pid`: `error.NotFound` when there is none, `error.PermissionDenied` when it
+--| belongs to another user, `error.InvalidArgument` for a `pid` that is 0 or less (POSIX `kill` would send to a
+--| group of processes) or over 2^31 - 1. On Windows only `terminate` can be sent, and it ends the process at once (exit code
+--| 143); the others are `error.Unsupported`. Python's `os.kill`, Go's `Process.Signal`.
+fn send_signal(pid int, signal Signal) -> Error!void:
+    if pid <= 0 or pid > 0x7fffffff:
+        return error.InvalidArgument
+    code := _send_signal(pid, int(signal))
+    if code == 0:
+        return
+    if code == -1:
+        return error.Unsupported
+    if code == -2:
+        return error.NotFound
+    #if meta.system() == .windows:
+        return from_win32_error(code)
+    #else:
+        if code == 3:
+            return error.NotFound
+        return from_errno(code)
+
+#[bind] -fn _trap_new(mask int) -> int
+#[bind] -fn _trap_free(id int)
+#[bind] -fn _trap_wait(id int, ms int) -> int
+#[bind] -fn _pid() -> int
+#[bind] -fn _send_signal(pid int, sig int) -> int
+
 --| The home directory of the user: `HOME`, and on Windows `USERPROFILE`. `none` when it is not set or, outside
 --| Windows, not an absolute path. Go's `os.UserHomeDir`, Node's `os.homedir()`.
 fn home_dir() -> ?str:

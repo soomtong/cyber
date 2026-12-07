@@ -127,7 +127,8 @@ JS · Python 코드를 옮길 때 `xs.map(f)`는 세 줄 루프가 된다. 그�
    `encoding`(base64 · hex), `hash`(SHA-2 · HMAC · MD5), `url`, `path.relative` · `glob`, `random.uuid4`, `os.hostname` · `home_dir`,
    터미널 색 · 너비. 2026-12-07 모두 구현(모듈 이름은 사용자 결정: `encoding` · `hash` · `term`), 숫자 그룹 포매터는 이미 있었다.
 2. 스크립트 범위를 넓히는 것: `csv`, `compress`(gzip 풀기 · 묶기), `Future` 조합 · 시간 제한 `await`, 신호 처리기, `bytes`(바이너리
-   읽기 · 쓰기), `net` UDP · Unix 소켓, HTTP 응답 스트리밍 · 프록시.
+   읽기 · 쓰기), `net` UDP · Unix 소켓, HTTP 응답 스트리밍 · 프록시. 2026-12-07 프록시를 빼고 모두 구현(`binary`, 신호는
+   `os.trap`, 스트리밍은 `http.download`로, 결정 `project_http_download.md`). 프록시는 3순위로.
 3. 큰 것(각각 설계 문서부터): `http.serve`, `os.watch`, `sqlite`, numpy 배열 모듈(0.6 후보, 언어 변경 포함), fiber와 소켓의 이벤트 루프,
    TOML · YAML.
 

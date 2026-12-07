@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, API 빈틈 2순위 진행 중
+# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, API 빈틈 2순위 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -14,7 +14,7 @@
   깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `d3a80909`(16단계 모두 rc=0).
 - 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `d631b46`(push 안 함). 작업 트리 깨끗.
 
-## 지금 하던 일: API 빈틈 2순위(사용자: "2단계 진행하자")
+## 방금 끝낸 일: API 빈틈 2순위(사용자: "2단계 진행하자")
 
 순서: `csv` → `binary` → `compress`(끝, `d3a80909`) → 신호 처리 → `Future` `await_all` · `await_any` · 타임아웃 →
 `net` Unix 소켓(필요) · UDP → HTTP 응답 스트리밍. HTTP 프록시는 3순위로 미룸.
@@ -34,7 +34,12 @@
   않는다. Windows PC로 `os_signal.cy` · `net_unix_udp.cy` · `await_timeout.cy`를 돌려야 한다(사용자에게 켜 달라고 요청).
 - 리뷰 곁가지(미해결): `time.await_timeout`이 `TimedOut`을 준 뒤 main이 panic하면, 소켓 호출에 막힌 spawn 스레드가 있을 때
   panic 메시지 없이 멈춘다(TCP `accept`도 같다. 재현 `/private/tmp/claude-501/s/311177575853/scratchpad/rv10/thr2.cy`).
-- 다음: HTTP 응답 스트리밍(큰 다운로드를 `io.Reader`로, `body_file`).
+- HTTP 끝(결정 `project_http_download.md`, `375f5ba7`): `http.download(url, path)`. 2xx 본문을 `path` 옆
+  `.cyber-<난수>.part`에 흘려 쓰고 rename, 일반 파일이 아닌 `path`는 거절. `io.Reader`로 조각 읽기는 미룸(연결을 여러 호출에
+  걸쳐 살리는 설계 필요). 곁고침: `withTimeout`이 시간과 겹쳐 끝난 응답을 버리던 것.
+- 리뷰가 찾은 기존 버그(미해결): 실제 압축 블록이 든 zstd 본문은 `http.get`도 `error.BadResponse`(547바이트 텍스트를
+  `zstd`로 압축해 `Content-Encoding: zstd`로). 기존 테스트는 raw 블록만 본다.
+- 다음: Windows PC 검증, 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

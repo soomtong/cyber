@@ -60,6 +60,9 @@ pub const mod_bind_hash = c.cl_mod_bind_hash;
 pub const mod_bind_url = c.cl_mod_bind_url;
 pub const mod_bind_term = c.cl_mod_bind_term;
 pub const mod_bind_glob = c.cl_mod_bind_glob;
+pub const mod_bind_csv = c.cl_mod_bind_csv;
+pub const mod_bind_binary = c.cl_mod_bind_binary;
+pub const mod_bind_compress = c.cl_mod_bind_compress;
 pub const mod_set_fallback_func = c.cl_mod_set_fallback_func;
 pub const mod_lazy_bodies = c.cl_mod_lazy_bodies;
 pub fn mod_add_func(mod: *Sym, name: []const u8, binding: BindFunc) void {

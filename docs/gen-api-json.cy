@@ -268,6 +268,9 @@ std_mods := []ModulePair{
     {path='../src/std/url.cy', section='url'},
     {path='../src/std/term.cy', section='term'},
     {path='../src/std/glob.cy', section='glob'},
+    {path='../src/std/csv.cy', section='csv'},
+    {path='../src/std/binary.cy', section='binary'},
+    {path='../src/std/compress.cy', section='compress'},
 }
 
 types := []TypeEntry{}

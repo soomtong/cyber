@@ -1596,6 +1596,8 @@ var merged []int = {1, 2}
 merged += []int{5, 6, 7}[1..]
 print(merged)                   --> {1, 2, 6, 7}
 ```
+`+=` appends in place on a slice that a function borrows too, `rows.* += row` for a `rows &&[][]str` parameter, as `rows.append(row)` does. A `str` has no room to grow, so `s += t` makes a new string each time: a text built from many pieces collects them in a `[]str` and joins them once, `parts.join('')`.
+
 A vector `[N]T` has the methods that read or reorder a slice in place: `contains`, `index`, `join`, `last`, `max`, `min`, `max_by_key`, `min_by_key`, `sort`, `sort_by_key`, `reverse` and `to_slice`. The others, such as `starts_with`, go through `[..]`, which gives a span of it:
 ```cy
 const Functions = [_]str{'sin', 'cos', 'ln'}
@@ -6749,6 +6751,9 @@ fn (&Box[]) dup() -> T:
   * [Hashes.](#hashes)
   * [URLs.](#urls)
   * [JSON and TOON.](#json-and-toon)
+  * [CSV.](#csv)
+  * [Binary data.](#binary-data)
+  * [Compression.](#compression)
   * [Regular expressions.](#regular-expressions)
   * [Parsing expression grammars.](#parsing-expression-grammars)
   * [Paths.](#paths)
@@ -7602,6 +7607,79 @@ print(check('[1,'))         --> not JSON
 `toon.encode(v)` follows the spec's forms: `key: value`, nested objects by indentation, inline primitive arrays (`tags[2]: a,b`), a table for an array of uniform objects (`users[2]{id,name}:`), a keyed table for an object whose values are uniform objects (`env[2:]{region}:`), and `- ` items otherwise. `toon.EncodeOptions` sets `indent` (2) and `delim` (`.comma`, `.tab` or `.pipe`). It returns `toon.EncodeError`: `error.Unicode` for a string that is not UTF-8 and `error.Range` for an `indent` below 1.
 
 `toon.decode(src)` checks declared lengths, table widths, indentation and duplicate keys. `toon.DecodeOptions{strict=false}` applies the spec's non-strict recoveries. It returns `toon.Error`: `error.Syntax` with a `json.Diag` (line and column), `error.Unicode` for text that is not UTF-8, and `error.Range` when `indent` in `toon.DecodeOptions` is below 1. `toon.from_json` and `toon.to_json` return `toon.Error` too, so the names match those of `json.parse`. An unquoted token that matches the JSON number grammar is a number, others are strings (`05` stays `"05"`); numbers decode as `json.parse` reads them, and `toon.DecodeOptions{exact=true}` keeps them as text like `json.ParseOptions`. A `number` encodes in the canonical form of `json.fmt_number`. `toon.from_json(src)` and `toon.to_json(src)` convert text directly. The implementation passes the spec's 564 conformance fixtures (`src/test/assets/toon-spec`).
+
+### CSV.
+The `csv` module reads and writes CSV (RFC 4180), as Python's `csv`, Go's `encoding/csv` and Rust's `csv` crate. `csv.parse(text)` gives the rows as `[][]str` and `csv.format(rows)` writes them back; a field in `"` can hold the separator, a line break and `""` for a `"`:
+```cy
+use csv
+
+rows := csv.parse('name,note\nAda,"likes ""tea"", math"\n')!
+print(rows[1][1])                  --> likes "tea", math
+print(csv.format_row({'a', 'b,c'}))  --> a,"b,c"
+```
+`csv.decode(T, text)` reads the rows into records of a struct by the names of the header row, and `csv.encode(records)` writes them with the header, as `json.decode` and `json.from` do for JSON. A field reads `str`, `bool` (`true`, `false`, `1`, `0`), an integer, a float, an enum (its case name) or an optional of those; an empty cell is `none` for an optional and the default value for a field with one. A column that no field names is skipped:
+```cy
+type City:
+    name       str
+    population int
+    area       ?float
+
+cities := csv.decode(City, 'name,population,area\nSeoul,9411000,605.2\nBusan,3329000,\n')!
+print(cities[1].area)              --> none
+print(csv.encode(cities))
+--> name,population,area
+--> Seoul,9411000,605.2
+--> Busan,3329000,
+```
+- Lines end with `\n`, `\r\n` or `\r`. A blank line is skipped, a UTF-8 byte order mark at the start is dropped, and a `"` inside a field that does not start with one is plain text. The rows of `parse` can have different numbers of fields.
+- `csv.Options` changes the format: `sep` (`';'`, `'\t'` for TSV), `quote`, `comment` (a line that starts with it is skipped), `trim` (spaces around a field are dropped when reading, and quoted when writing) and `crlf` (lines end with `\r\n` when writing; the default is `\n`).
+- `csv.format_row(fields)` writes one line without its line break, for a file written row by row. The separator, quote and comment are ASCII bytes that differ and are not line breaks; other `Options` panic.
+- The errors are `csv.Error`: `Syntax` (a quoted field that does not end, or text after its closing `"`), and for `decode` `FieldCount` (a row with another number of fields than the header), `MissingField` (no column for a field without a default value or an optional type) and `Type` (a cell that does not convert). A `csv.Diag` tells the line, the column and why: `csv.parse(text, &&diag)`.
+
+### Binary data.
+The `binary` module reads and writes numbers in bytes, as file formats and network protocols store them (Go's `encoding/binary`, Python's `struct`, Node's `Buffer.readUInt32LE`). `binary.read(T, data, at, endian)` takes a number of type `T` out of `data` from the index `at`, `binary.write(data, at, value, endian)` puts one in, and `binary.append(&&buf, value, endian)` adds one at the end. The types are `byte`, `r16`, `r32` and `r64` (unsigned), `i8`, `i16`, `i32` and `int` (signed), and `f32` and `float`; the `Endian` is `.little` or `.big`, and a one-byte type needs none. A read or write past the end panics. An unsigned value prints as a character (`byte`, `r32`) or in hex (`r16`, `r64`), so `int(x)` gives the number to compute and print with:
+```cy
+use binary
+
+var out []byte = {}
+binary.append(&&out, r32(0x89504e47), .big)
+binary.append(&&out, i16(-2), .little)
+print(out.len())                           --> 6
+print(binary.read(i16, out, 4, .little))   --> -2
+```
+The type of the value sets how many bytes it takes: `binary.append(&&buf, 5, .little)` writes an `int` of eight bytes, and `r16(5)` writes two.
+
+A `binary.Reader` reads one value after another from the start of some data, as for the header of a file: `read(T, endian)`, `take(n)` (the next `n` bytes), `take_until(b)` (the bytes up to a delimiter, such as the NUL of a C string), `skip(n)`, `rest()`, `pos` and `remaining()`. When the data ends first, a read is `error.EndOfData` and moves nothing. The Reader and the slices of `take` share the bytes of the data, and a copy of a Reader (`saved := r`) reads on from the same place, to look ahead:
+```cy
+use binary
+use os
+
+fn png_header(path str) -> !str:
+    r := binary.Reader(os.read_file_bytes(path)!)
+    if r.take(8)! != []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}:
+        return error.NotPng
+    length := int(r.read(r32, .big)!)   -- 13
+    kind := str(r.take(4)!)             -- IHDR
+    return '%{kind} %{length}'
+```
+
+### Compression.
+The `compress` module packs and unpacks data in memory: gzip, zlib and raw deflate both ways, and zstd and xz unpacking (Python's `gzip` and `zlib`, Node's `zlib.gzipSync`, Bun's `Bun.gzipSync`). `compress.gzip(data)` and `compress.gunzip(data)` are the common pair, `compress.pack(format, data, level)` writes a `compress.Format` at a level from 1 (fastest) to 9 (smallest), and `compress.unpack(format, data)` reads one. `compress.unpack(data)` finds the format from the first bytes (`compress.detect`), so a script reads `.gz`, `.zst` and `.xz` files alike:
+```cy
+use compress
+use os
+
+packed := compress.gzip('hello hello hello')
+print(str(compress.gunzip(packed)!))                 --> hello hello hello
+
+for os.read_dir('logs')! |e|:
+    data := os.read_file_bytes('logs/' + e.name)!
+    text := str(compress.unpack(data) !else data)    -- a plain file as it is
+```
+- gzip members joined one after another (`cat a.gz b.gz`) unpack to their contents joined, as `gunzip` does.
+- Unpacking stops at 1 GiB (`compress.DefaultLimit`) with `error.TooBig`, so a small file that unpacks to far more can not take all memory; `compress.unpack(format, data, limit)` sets another limit, 0 or more. Data that is not in the format, cut short or damaged is `error.Corrupt`: the checksums of gzip and zlib are checked. Those of zstd and xz are not checked yet.
+- Zstd and xz can not be written: `compress.pack(.zstd, ...)` panics. Old `.lzma` files and xz with a BCJ filter (`xz --x86`) are `error.Corrupt`.
+- `compress.detect` is a guess from the first bytes. A zlib header is only two bytes, and some text starts with the same two (`x^2`), so read the result of `unpack` rather than trust `detect` alone.
 
 ### Regular expressions.
 The `regex` module searches text with regular expressions. Matching never backtracks: a search takes time linear in the length of the input, whatever the pattern. The syntax is a subset of the Rust `regex` crate's, which is the default syntax of [ripgrep](https://github.com/BurntSushi/ripgrep). A pattern that compiles here matches what it matches there:

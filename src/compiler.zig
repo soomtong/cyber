@@ -33,6 +33,9 @@ const hash_mod = @import("std/hash.zig");
 const url_mod = @import("std/url.zig");
 const term_mod = @import("std/term.zig");
 const glob_mod = @import("std/glob.zig");
+const csv_mod = @import("std/csv.zig");
+const binary_mod = @import("std/binary.zig");
+const compress_mod = @import("std/compress.zig");
 const path_mod = @import("std/path.zig");
 const random_mod = @import("std/random.zig");
 const retry_mod = @import("std/retry.zig");
@@ -2435,6 +2438,9 @@ const mods = std.StaticStringMap(ModuleEntry).initComptime(.{
     .{"url", ModuleEntry{.bind = &url_mod.bind}},
     .{"term", ModuleEntry{.bind = &term_mod.bind}},
     .{"glob", ModuleEntry{.bind = &glob_mod.bind}},
+    .{"csv", ModuleEntry{.bind = &csv_mod.bind}},
+    .{"binary", ModuleEntry{.bind = &binary_mod.bind}},
+    .{"compress", ModuleEntry{.bind = &compress_mod.bind}},
 });
 
 /// Whether `uri` names a standard module (`core`, `meta`, ...). `deny_raw_ptrs` exempts these chunks: the core

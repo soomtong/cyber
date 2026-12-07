@@ -75,6 +75,7 @@ Semantics:
 - A list literal without a type takes the type of its first element, and the other elements must have that type: `{1, 'a'}` and `{1.5, 2}` are errors. Write the type: `[]float{1.5, 2}`.
 - A one-character string `'s'` becomes a code point (115) where an integer is expected, without an error: `[]int{1, 'a'}` is `{1, 97}`. If you doubt a variable's type, check it with `var n int = ...`.
 - String indexing and `len()` count bytes. Use `s.count()` for the number of characters.
+- `s += t` on a `str` copies the whole string each time, which is slow in a loop over many lines. Collect the pieces in a `[]str` and write `parts.join('')` once.
 - A backslash in a string must be one of `\n`, `\t`, `\r`, `\0`, `\\`, `\'`, `\"` or `\xHH`. Any other (`\|`, `\d`, `\.` in a grep or regex pattern) is a compile error. Write the backslash twice: `'a\\|b'`.
 - Map iteration follows hash order, not insertion order. If you need an order, copy the keys or entries into a list and sort it.
 - A negative index `xs[-1]` panics. Use `xs.last()` or `xs[xs.len() - 1]` for the last element.
@@ -160,6 +161,9 @@ list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` an
   Text files: `os.read_file(p)!` returns `str`, `os.write_file(p, s)!`. Bytes: `os.read_file_bytes`, `os.write_file_bytes`.
   Programs: `os.cmd({'git', 'status'}).read()!` returns the stdout as `str`, `.run()!` lets the output through, and `.run_status()!` returns `out`, `err` and `code` without an error for a failed exit. Chain `.pipe(os.cmd({...}))`, `.dir(path)`, `.env(name, value)`, `.stdin(text)`, `.stdin_file(path)`, `.stdout_file(path)`, `.stderr_file(path)` and `.timeout_ms(ms)` before it. A command that runs past its limit is stopped with `error.TimedOut`. To read the output while a program runs, `p := cmd.start()!` then `for p.lines() |line|: ... else |err|: ...` (the `else` block is required for an iterator that can fail), and `p.wait()!` or `p.kill()` at the end. There is no shell: pass every argument as its own string, and use `pipe` instead of `|`. A failed exit is `error.ExitStatus`, a missing program `error.NotFound`.
 - `json`, `toon`: parse and stringify, with a value tree.
+- `csv`: `csv.parse(text)! -> [][]str`, `csv.format(rows)`, `csv.decode(Row, text)! -> []Row` by the header, `csv.encode(rows)`. Options `{sep=';', comment='#', trim=true, crlf=true}`.
+- `binary`: `binary.read(r32, data, at, .big)`, `binary.write(data[..], at, value, .little)`, `binary.append(&&buf, i16(x), .little)`, cursor `r := binary.Reader(data)` with `r.read(r16, .big)!`, `r.take(n)!`, `r.skip(n)!`. Wrap an unsigned result in `int(...)` before printing or math.
+- `compress`: `compress.gzip(data) -> []byte`, `compress.gunzip(bytes)!`, `compress.unpack(bytes)!` (gzip, zlib, zstd or xz by the first bytes), `compress.pack(.zlib, bytes, 9)`. Text of the result: `str(bytes)`.
 - `regex`: a regular expression engine without backtracking (linear time). `peg`: parsing expression grammars.
 - `time`: clocks, durations, dates and IANA time zones.
 - `encoding`: `encoding.base64_encode(x)`, `base64_decode(t)!` (bytes), `hex_encode` · `hex_decode`; `{url=true, pad=false}` for URL-safe base64.

@@ -1,0 +1,444 @@
+use meta
+
+--| CSV (RFC 4180): rows of fields split by `,`, a field in `"` when it holds a `,`, a `"` (written `""`) or a line
+--| break. `parse` reads a text into rows of strings and `format` writes them; `decode` reads the rows into records
+--| of a struct by the names of the header row, and `encode` writes records with their header.
+--| ```cy
+--| use csv
+--|
+--| rows := csv.parse('name,note\nAda,"likes ""tea"", math"\n')!
+--| print(rows[1][1])                  --> likes "tea", math
+--| print(csv.format(rows))            -- the same text back
+--|
+--| type City:
+--|     name       str
+--|     population int
+--|     area       ?float
+--|
+--| cities := csv.decode(City, 'name,population,area\nSeoul,9411000,605.2\nBusan,3329000,\n')!
+--| print(cities[1].area)              --> none
+--| ```
+--| Python's `csv`, Go's `encoding/csv`, Rust's `csv` crate.
+
+--| The errors of `parse` and `decode`. `Diag` tells where and why.
+type Error error:
+    --| A quoted field that does not end, or text after the `"` that ends a field.
+    case Syntax
+    --| `decode`: a row with another number of fields than the header.
+    case FieldCount
+    --| `decode`: the header has no column for a field without a default value or an optional type.
+    case MissingField
+    --| `decode`: a field that does not convert to the type of its struct field.
+    case Type
+
+--| Where and why `parse` or `decode` failed.
+type Diag:
+    msg    str = ''
+    --| The line, from 1, where the error is.
+    line   int = 0
+    --| The name of the column, for `decode`.
+    column str = ''
+
+--| How a CSV text is read and written.
+type Options:
+    --| The byte between fields: `';'` for many European spreadsheets, `'\t'` for TSV.
+    sep     byte = ','
+    --| The byte around a field that holds the separator, a quote or a line break.
+    quote   byte = '"'
+    --| A line that starts with this byte is skipped, as Go's `Comment`.
+    comment ?byte = none
+    --| Spaces and tabs around a field that is not quoted are dropped when reading. Writing quotes a field that
+    --| starts or ends with one, so that it reads back whole.
+    trim    bool = false
+    --| Lines end with `\r\n` when writing, as RFC 4180 and Python's `csv` do, instead of `\n`.
+    crlf    bool = false
+
+--| The rows of `text`. Lines end with `\n`, `\r\n` or `\r`, a blank line is skipped, a `"` inside a field that does
+--| not start with one is plain text, and a UTF-8 byte order mark at the start is dropped. The rows can have
+--| different numbers of fields.
+fn parse(text str) -> Error![][]str:
+    var diag Diag = {}
+    return parse(text, {}, &&diag)
+
+--| The rows of `text`; on failure, `diag` tells where and why.
+fn parse(text str, diag &&Diag) -> Error![][]str:
+    return parse(text, {}, diag)
+
+--| The rows of `text`, read with `opts`.
+fn parse(text str, opts Options) -> Error![][]str:
+    var diag Diag = {}
+    return parse(text, opts, &&diag)
+
+--| The rows of `text`, read with `opts`; on failure, `diag` tells where and why.
+fn parse(text str, opts Options, diag &&Diag) -> Error![][]str:
+    var lines []int = {}
+    return read_rows(text, &opts, diag, &&lines)
+
+-- Also puts the line where each row starts into `lines`.
+-fn read_rows(text str, opts &Options, diag &&Diag, lines &&[]int) -> Error![][]str:
+    check_options(opts)
+    diag.* = {}
+    var rows [][]str = {}
+    sep, quote := opts.sep, opts.quote
+    var stops [3]byte = {sep, '\n', '\r'}
+    n := text.len()
+    i := if (text.starts_with('\xef\xbb\xbf')) 3 else 0
+    line := 1
+    while i < n:
+        b := text[i]
+        if b == '\n' or b == '\r':
+            i = line_end(text, i)
+            line += 1
+            continue
+        if opts.comment |c|:
+            if b == c:
+                nl := text[i..].index_newline() ?else n - i
+                i = line_end(text, i + nl)
+                line += 1
+                continue
+        var row []str = {}
+        lines.* += line
+        while:
+            if opts.trim:
+                while i < n and is_space(text[i]) and text[i] != sep:
+                    i += 1
+            if i < n and text[i] == quote:
+                -- A quoted field, which can hold line breaks; `""` is one `"`.
+                start_line := line
+                i += 1
+                -- The parts between the `""`, joined once.
+                var parts []str = {}
+                seg := i
+                while:
+                    if i >= n:
+                        diag.line = start_line
+                        diag.msg = 'The quoted field that starts on line %{start_line} does not end.'
+                        return error.Syntax
+                    c := text[i]
+                    if c == quote:
+                        if i + 1 < n and text[i + 1] == quote:
+                            parts += text[seg..i + 1]
+                            i += 2
+                            seg = i
+                            continue
+                        parts += text[seg..i]
+                        i += 1
+                        break
+                    if c == '\n' or (c == '\r' and (i + 1 >= n or text[i + 1] != '\n')):
+                        line += 1
+                    i += 1
+                if opts.trim:
+                    while i < n and is_space(text[i]) and text[i] != sep:
+                        i += 1
+                if i < n and text[i] != sep and text[i] != '\n' and text[i] != '\r':
+                    diag.line = line
+                    diag.msg = 'Expected `%{sep}` or the end of the line after a quoted field.'
+                    return error.Syntax
+                row += if (parts.len() == 1) parts[0] else parts.join('')
+            else:
+                start := i
+                i += text[i..].index_any(stops[..]) ?else n - i
+                field := text[start..i]
+                row += if (opts.trim) field.trim({' ', '\t'}) else field
+            if i < n and text[i] == sep:
+                i += 1
+                continue
+            if i < n:
+                i = line_end(text, i)
+                line += 1
+            break
+        rows += row
+    return rows
+
+-- The index after the line break at `i`: `\r\n` is one.
+-fn line_end(text str, i int) -> int:
+    if i >= text.len():
+        return i
+    if text[i] == '\r' and i + 1 < text.len() and text[i + 1] == '\n':
+        return i + 2
+    return i + 1
+
+--| The text of `rows`, each line ending with `\n`. A field is quoted when it holds a `,`, a `"` or a line break,
+--| and a row of one empty field is `""`, so that it is not a blank line.
+fn format(rows [&][]str) -> str:
+    return format(rows, {})
+
+--| The text of `rows`, written with `opts`.
+fn format(rows [&][]str, opts Options) -> str:
+    end := if (opts.crlf) '\r\n' else '\n'
+    var lines []str = {}
+    for rows |row|:
+        lines += format_row(row, opts)
+        lines += end
+    return lines.join('')
+
+--| One line of CSV without its line break: for writing rows one by one, as to a file that is too big to build in
+--| memory.
+fn format_row(fields [&]str) -> str:
+    return format_row(fields, {})
+
+--| One line of CSV without its line break, written with `opts`.
+fn format_row(fields [&]str, opts Options) -> str:
+    check_options(&opts)
+    if fields.len() == 1 and fields[0].len() == 0:
+        q := str(opts.quote)
+        return q + q
+    var parts []str = {}
+    for 0..fields.len() |i|:
+        parts += quote_field(fields[i], &opts, i == 0)
+    return parts.join(str(opts.sep))
+
+-fn quote_field(f str, opts &Options, first bool) -> str:
+    needs := false
+    for 0..f.len() |i|:
+        b := f[i]
+        if b == opts.sep or b == opts.quote or b == '\n' or b == '\r':
+            needs = true
+            break
+    if !needs and f.len() > 0:
+        if opts.trim:
+            needs = is_space(f[0]) or is_space(f[f.len() - 1])
+        if first:
+            if opts.comment |c|:
+                needs = needs or f[0] == c
+    if !needs:
+        return f
+    q := str(opts.quote)
+    return q + f.replace(q, q + q) + q
+
+-fn is_space(b byte) -> bool:
+    return b == ' ' or b == '\t'
+
+-- The separator, quote and comment are ASCII, other than a line break, and differ from each other.
+-fn check_options(opts &Options):
+    sep, quote := opts.sep, opts.quote
+    if sep >= 0x80 or quote >= 0x80 or sep == '\n' or sep == '\r' or quote == '\n' or quote == '\r' or sep == quote:
+        panic('`csv.Options` needs an ASCII `sep` and `quote` that differ and are not line breaks.')
+    if opts.comment |c|:
+        if c >= 0x80 or c == '\n' or c == '\r' or c == sep or c == quote:
+            panic('`csv.Options` needs an ASCII `comment` that is not a line break, `sep` or `quote`.')
+
+--| The records of `text` as `T`, a struct: the first row is the header, and each field of `T` reads the column of
+--| its name, the first one when two have it. A column that no field names is skipped. A field reads `str`, `bool`
+--| (`true`, `false`, `1`, `0`, in any case), an integer, a float, an enum (the name of a case) or an optional of
+--| those. An empty cell is `none` for an optional, and the default value for a field that has one (`count int = 0`).
+--| A field without a column is an `error.MissingField` unless it has a default value or is an optional, a row with
+--| another number of fields than the header an `error.FieldCount`, and a cell that does not convert an `error.Type`.
+fn decode(%T type, text str) -> Error![]T:
+    var diag Diag = {}
+    return decode(T, text, {}, &&diag)
+
+--| The records of `text` as `T`; on failure, `diag` tells where and why.
+fn decode(%T type, text str, diag &&Diag) -> Error![]T:
+    return decode(T, text, {}, diag)
+
+--| The records of `text` as `T`, read with `opts`.
+fn decode(%T type, text str, opts Options) -> Error![]T:
+    var diag Diag = {}
+    return decode(T, text, opts, &&diag)
+
+--| The records of `text` as `T`, read with `opts`; on failure, `diag` tells where and why.
+fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
+    #switch type.info(T):
+        #case .struct:
+            pass
+        #else:
+            meta.error('`csv.decode` reads records of a struct, not `' + type.name(T) + '`.')
+    #info := type.info(T).!struct
+    var lines []int = {}
+    rows := read_rows(text, &opts, diag, &&lines)!
+    var res []T = {}
+    if rows.len() == 0:
+        return res
+    header := rows[0]
+    -- The column of each field, -1 for none.
+    var cols []int = {}
+    #for 0..info.fields.len() |i|:
+        begin:
+            #field := info.fields[i]
+            col := header.index(#{field.name}) ?else -1
+            if col < 0:
+                #if !meta.has_field_default(T, field.name):
+                    #switch type.info(field.type):
+                        #case .option:
+                            pass
+                        #else:
+                            diag.line = lines[0]
+                            diag.column = #{field.name}
+                            diag.msg = 'The header has no column `%{#{field.name}}`.'
+                            return error.MissingField
+            cols += col
+    for 1..rows.len() |r|:
+        row := rows[r]
+        if row.len() != header.len():
+            diag.line = lines[r]
+            diag.msg = 'The row has %{row.len()} fields, and the header %{header.len()}.'
+            return error.FieldCount
+        res += record(T, &row, cols, lines[r], diag)!
+    return res
+
+-fn record(%T type, row &[]str, cols [&]int, line int, diag &&Diag) -> Error!T:
+    #info := type.info(T).!struct
+    -- Fields are initialized one by one. When one fails, it and the rest get zero values so that `res` is whole
+    -- and is destructed as usual.
+    var res T = undef
+    #for 0..info.fields.len() |i|:
+        begin:
+            #field := info.fields[i]
+            #has_default := meta.has_field_default(T, field.name)
+            col := cols[#{i}]
+            if col < 0 or (#{has_default} and row[col].len() == 0):
+                #if has_default:
+                    @ptr_init(*meta.access(res, field.name), meta.field_default(T, field.name))
+                #else:
+                    @ptr_init(*meta.access(res, field.name), zero(field.type))
+            else:
+                elem := cell(field.type, row[col], diag) !else |err|:
+                    #for i..info.fields.len() |j|:
+                        #rest := info.fields[j]
+                        @ptr_init(*meta.access(res, rest.name), zero(rest.type))
+                    diag.line = line
+                    diag.column = #{field.name}
+                    return err
+                @ptr_init(*meta.access(res, field.name), elem)
+    return res
+
+-fn cell(%T type, s str, diag &&Diag) -> Error!T:
+    #if T == str:
+        return s
+    #else T == bool:
+        switch s.trim({' ', '\t'}).lower():
+            case 'true', '1':
+                return true
+            case 'false', '0':
+                return false
+            else:
+                return mismatch(diag, s, #{type.name(T)})
+    #else T == float:
+        x := float.parse(s.trim({' ', '\t'})) !else return mismatch(diag, s, 'float')
+        return x
+    #else T == f32:
+        x := float.parse(s.trim({' ', '\t'})) !else return mismatch(diag, s, 'f32')
+        return f32(x)
+    #else:
+        #switch type.info(T):
+            #case .int |info|:
+                x := int.parse(s.trim({' ', '\t'})) !else return mismatch(diag, s, #{type.name(T)})
+                #if info.bits < 64:
+                    if x < -(1 << (info.bits - 1)) or x >= (1 << (info.bits - 1)):
+                        return mismatch(diag, s, #{type.name(T)})
+                return T(x)
+            #case .raw |info|:
+                x := parse_unsigned(s.trim({' ', '\t'})) ?else return mismatch(diag, s, #{type.name(T)})
+                #if info.bits < 64:
+                    if x >= (r64(1) << r64(info.bits)):
+                        return mismatch(diag, s, #{type.name(T)})
+                    return @bitTrunc(T, x)
+                #else:
+                    return x
+            #case .option |info|:
+                if s.len() == 0:
+                    return none
+                payload := cell(info.child, s, diag)!
+                return payload
+            #case .enum:
+                name := s.trim({' ', '\t'})
+                #for 0..meta.enum_values(T).len() |i|:
+                    begin:
+                        #Case := meta.enum_values(T)[i]
+                        if name == #{meta.enum_case(Case).name}:
+                            return Case
+                return mismatch(diag, s, #{type.name(T)})
+            #else:
+                meta.error('`csv.decode` does not support a field of `' + type.name(T) + '`.')
+
+-- Decimal digits as an `r64`, up to 2^64 - 1.
+-fn parse_unsigned(s str) -> ?r64:
+    if s.len() == 0:
+        return none
+    v := r64(0)
+    for 0..s.len() |i|:
+        b := s[i]
+        if b < '0' or b > '9':
+            return none
+        d := r64(b - '0')
+        -- v * 10 + d must stay below 2^64.
+        if v > (r64(0xffffffffffffffff) - d) / 10:
+            return none
+        v = v * 10 + d
+    return v
+
+-fn mismatch(diag &&Diag, s str, type_name str) -> Error:
+    diag.msg = '`%{s}` is not a `%{type_name}`.'
+    return error.Type
+
+-fn zero(%T type) -> T:
+    #if T == str:
+        return ''
+    #else T == bool:
+        return false
+    #else T == float:
+        return 0.0
+    #else T == f32:
+        return f32(0.0)
+    #else:
+        #switch type.info(T):
+            #case .int:
+                return T(0)
+            #case .raw:
+                return T(0)
+            #case .option:
+                return none
+            #case .enum:
+                return #{meta.enum_values(T)[0]}
+            #else:
+                meta.error('`csv.decode` does not support a field of `' + type.name(T) + '`.')
+
+--| The text of `records`, structs whose field names make the header row: the reverse of `decode`. `none` is an
+--| empty field, an enum its case name.
+fn encode(records [&]%T) -> str:
+    return encode(records, {})
+
+--| The text of `records`, written with `opts`.
+fn encode(records [&]%T, opts Options) -> str:
+    #switch type.info(T):
+        #case .struct:
+            pass
+        #else:
+            meta.error('`csv.encode` writes records of a struct, not `' + type.name(T) + '`.')
+    #info := type.info(T).!struct
+    end := if (opts.crlf) '\r\n' else '\n'
+    var header []str = {}
+    #for 0..info.fields.len() |i|:
+        header += #{info.fields[i].name}
+    var lines []str = {format_row(header, opts), end}
+    for 0..records.len() |r|:
+        var fields []str = {}
+        #for 0..info.fields.len() |i|:
+            begin:
+                #field := info.fields[i]
+                fields += cell_text(&meta.access(records[r], field.name))
+        lines += format_row(fields, opts)
+        lines += end
+    return lines.join('')
+
+-fn cell_text(x &%T) -> str:
+    #if T == str:
+        return x.*
+    #else T == bool or T == float or T == f32:
+        return str(x.*)
+    #else:
+        #switch type.info(T):
+            #case .int:
+                return str(x.*)
+            #case .raw:
+                return x.fmt(.dec)
+            #case .option:
+                if meta.is_none(x):
+                    return ''
+                payload := meta.access_option_payload(x.*)
+                return cell_text(&payload)
+            #case .enum:
+                return meta.enum_name(x.*)
+            #else:
+                meta.error('`csv.encode` does not support a field of `' + type.name(T) + '`.')

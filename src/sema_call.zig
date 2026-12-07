@@ -137,6 +137,8 @@ fn isPlainPlace(node: *ast.Node) bool {
     return switch (node.type()) {
         .ident => true,
         .accessExpr => isPlainPlace(node.cast(.accessExpr).left),
+        // `xs.*` of a borrow `&&[]T` parameter: without the method, `xs.* += x` would copy the whole slice.
+        .deref => isPlainPlace(node.cast(.deref).left),
         else => false,
     };
 }

@@ -750,6 +750,9 @@ fn gen_api_docs(version str) -> !void:
         {path='../src/std/url.cy', section='url'},
         {path='../src/std/term.cy', section='term'},
         {path='../src/std/glob.cy', section='glob'},
+        {path='../src/std/csv.cy', section='csv'},
+        {path='../src/std/binary.cy', section='binary'},
+        {path='../src/std/compress.cy', section='compress'},
     }
 
     cur_dir := path.dir(meta.mod_uri())

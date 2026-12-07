@@ -188,3 +188,49 @@ JS · Node · numpy 대비 검토(`docs/decisions/project_std_gap_js_numpy.md`)�
 시작 때부터 있던 변수를 `os.unset_env`로 지운 뒤 처음 `os.cmd` · `os.exec`를 부르면 'attempt to use null value'로
 abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zig `Io.Threaded`가 시작 때 길이로 environ을
 늦게 훑는데, `unsetenv`가 원래 배열을 제자리에서 당긴 뒤였다. Io를 만들 때 바로 훑는다(`src/stdx/stdx.zig`).
+
+## 새 모듈 `csv`
+
+- `csv.parse(text) -> csv.Error![][]str`(RFC 4180, 따옴표 칸의 `,` · 줄바꿈 · `""`, `\n` · `\r\n` · `\r`, 빈 줄 건너뜀, BOM
+  제거, 따옴표로 시작하지 않은 칸의 `"`는 글자), `csv.format(rows)`, 한 줄 `csv.format_row(fields)`.
+- `csv.decode(T, text) -> []T`: 헤더 이름으로 구조체 필드를 채운다(`str` · `bool` · 정수 · 실수 · enum · 그 옵션). 빈 칸은
+  옵션이면 `none`, 기본값이 있으면 기본값. `csv.encode(records)`는 헤더와 함께 쓴다(`json.decode` · `json.from`과 같은 모양).
+- `csv.Options`: `sep` · `quote` · `comment` · `trim` · `crlf`. 오류 `Syntax` · `FieldCount` · `MissingField` · `Type`,
+  `csv.Diag`(줄 · 열 이름 · 이유).
+- Cyber로만 썼다(`src/std/csv.cy`). Python `csv`와 무작위 3000건 대조(읽기, 왕복, 쓴 글자까지)가 같다. 9 MB · 20만 줄에서
+  ReleaseSafe `parse` 0.27초, `decode` 0.8초, `encode` 0.8초(Python `csv.reader` 0.12초).
+- `trim`은 구분자인 탭 · 공백을 먹지 않는다. `r64`는 2^64 - 1까지 읽는다. `sep` · `quote` · `comment`가 ASCII가 아니거나
+  같거나 줄바꿈이면 panic. 같은 이름의 헤더가 둘이면 앞 열.
+
+## 고친 것: 빌림을 거친 `xs.* += x`
+
+`&&[]T` 매개변수의 `xs.* += x`가 append가 아니라 `xs.* = xs.* + x`로 슬라이스 전체를 복사했다(10만 번에 2.5초, 이제
+`append`와 같은 26 ms). `op=` 메서드를 찾는 자리에 `.*`를 더했다(`src/sema_call.zig`). `str`의 `s += t`는 여전히 새 문자열을
+만든다: 많은 조각은 `[]str`에 모아 `join('')` 한다(docs.md 슬라이스 절).
+
+## 새 모듈 `binary`
+
+- `binary.read(T, data, at, endian)`, `binary.write(data, at, value, endian)`, `binary.append(&&buf, value, endian)`: `byte` ·
+  `r16` · `r32` · `r64` · `i8` · `i16` · `i32` · `int` · `f32` · `float`, `.little` · `.big`(한 바이트 타입은 생략, 여러 바이트
+  타입에 빠지면 컴파일 오류). 범위 밖은 panic('4 bytes at 1 do not fit in 3 bytes.').
+- `binary.Reader(data)`: `read(T, endian)` · `take(n)` · `skip(n)` · `pos` · `remaining()`, 끝나면 `error.EndOfData`(움직이지 않음).
+- 이름은 사용자 결정(`bytes`는 지역 변수 이름과 자주 겹친다). Go `encoding/binary`, Python `struct`, Node `Buffer`, Zig
+  `std.mem.readInt`. Cyber로만 썼다(`src/std/binary.cy`).
+- `Reader.take_until(b)`(NUL 종료 문자열, 줄) · `rest()`. `pos`가 데이터 밖이면 모든 읽기가 `EndOfData`. Reader와 `take`의
+  결과는 데이터의 바이트를 공유한다. `symbol`은 컴파일 오류.
+
+## 새 모듈 `compress`
+
+- `compress.gzip(data)` · `gunzip(data)`, `compress.pack(format, data[, level])`(gzip · zlib · deflate, 레벨 1 ~ 9),
+  `compress.unpack(format, data[, limit])`(그 셋과 zstd · xz), 첫 바이트로 형식을 찾는 `compress.unpack(data)` · `detect`.
+- 이어 붙인 gzip 멤버는 이어서 푼다(`gunzip`처럼). 풀기는 1 GiB(`DefaultLimit`)에서 `error.TooBig`(압축 폭탄),
+  형식이 아니거나 잘리거나 깨지면 `error.Corrupt`. zstd · xz 쓰기는 panic.
+- 커널은 Zig `std.compress`(`src/std/compress.zig`). 출력은 시스템 `gunzip`으로 풀리고, 압축률은 zlib과 비슷하다.
+- gzip CRC32 · zlib Adler32를 검사하고(Zig std는 비교하지 않음), xz는 한도 안의 메모리로 풀며 잘린 스트림을
+  `Corrupt`로 본다. 이어 붙인 xz 스트림, 8 MiB를 넘는 zstd 창(128 MiB까지), gzip 뒤 0 패딩을 읽는다.
+- zstd · xz의 내용 체크섬은 아직 검사하지 않는다. `.lzma`와 BCJ 필터는 `Corrupt`. 음수 한도는 panic.
+
+## 고친 것: `f() !else local`의 double free
+
+`x := f() !else data`처럼 기본값이 관리 값(`[]T` · `str` 등)을 담은 지역이면 복사하지 않아 끝에 'Double free.'로
+멈췄다. `?else`처럼 복사한다(`src/sema_expr.zig`의 `unwrap_res_or`).

@@ -225,6 +225,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/free_op_compare_error.cy");
     run.case("functions/free_op_not_owned_error.cy");
     run.case("functions/free_op_params_error.cy");
+    run.case("types/result_else_local_copy.cy");
     run.case("types/op_method_borrow.cy");
     run.case("types/op_method_nocopy_value_error.cy");
     run.case("functions/call_recursive.cy");
@@ -798,6 +799,13 @@ fn test_modules(run: *Runner) void {
     run.case("modules/hash_hasher_copy_error.cy");
     run.case("modules/url.cy");
     run.case("modules/glob.cy");
+    run.case("modules/csv.cy");
+    run.case("modules/csv_options_panic.cy");
+    run.case("modules/binary.cy");
+    run.case("modules/binary_range_panic.cy");
+    run.case("modules/binary_endian_error.cy");
+    run.case("modules/compress.cy");
+    run.case("modules/compress_pack_zstd_panic.cy");
     run.case("modules/path.cy");
     run.case("modules/random.cy");
     run.case("modules/random_empty_range_panic.cy");
@@ -1183,6 +1191,7 @@ fn test_vars(run: *Runner) void {
     run.case("vars/local_shadow.cy");
     run.case("vars/local_no_shadow_for_capture.cy");
     run.case("vars/op_assign.cy");
+    run.case("vars/op_assign_deref.cy");
     run.case("vars/op_assign_ref_error.cy");
     run.case("vars/ref_slice_append_error.cy");
     run.case("vars/ref_slice_insert_error.cy");

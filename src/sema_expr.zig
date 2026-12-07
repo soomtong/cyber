@@ -1719,6 +1719,8 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
             // `x !else none` gives `?T`: the payload is wrapped.
             const opt_t = try noneDefaultOption(c, payload_t, unwrap.default);
             const dst_local = try sema_local.declareHiddenLocal(c, "_temp", opt_t orelse payload_t, null, node);
+            // Not set until a branch sets it: a default that returns (`f() !else g()!`) must not release it.
+            c.varStack.items[dst_local.id].type = .dead;
             const cond = try c.semaIsError(res, node);
 
             const outer = try sema_local.pushBlock(c, node);
@@ -1727,8 +1729,10 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 _ = try sema_local.pushBlock(c, node);
                 {
                     try checkElseDefaultPrec(c, "!else", unwrap.default, payload_t);
-                    const else_body = try c.semaExprCstr(unwrap.default, opt_t orelse payload_t);
+                    var else_body = try c.semaExprCstr(unwrap.default, opt_t orelse payload_t);
                     owner = try sema_borrow.joinBranchOwner(c, owner, else_body);
+                    // A local default (`f() !else data`) is copied, as for `?else`, or both own it.
+                    else_body = try sema_move.semaOwn(c, else_body, unwrap.default);
                     _ = try c.ir.pushStmt(.set_local, unwrap.default, .{
                         .id = @intCast(dst_local.ir_id),
                         .right = else_body.ir,
@@ -1754,6 +1758,7 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 .bodyHead = stmts.first,
             });
 
+            c.varStack.items[dst_local.id].type = .local;
             const ret = (try semaLocal(c, dst_local.id, node)).ir;
             c.varStack.items[dst_local.id].type = .dead;
             var unwrap_ret = sema.ExprResult.initOwned(ret);

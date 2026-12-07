@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, API 빈틈 2순위 끝
+# HANDOFF (2026-12-07): 0.5.10 릴리스 뒤, API 빈틈 2순위 끝, zstd 본문 고침
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -32,13 +32,15 @@
 - `net` Unix 소켓 · UDP 끝(결정 `project_net_unix_udp.md`): `connect_unix` · `listen_unix`(파일은 남김), `udp_bind` ·
   `send_to` · `recv_from`. macOS · Linux(docker) 시험. Windows 미검증: Cyber 분기는 실행 때 컴파일되어 교차 빌드로 잡히지
   않는다. Windows PC로 `os_signal.cy` · `net_unix_udp.cy` · `await_timeout.cy`를 돌려야 한다(사용자에게 켜 달라고 요청).
-- 리뷰 곁가지(미해결): `time.await_timeout`이 `TimedOut`을 준 뒤 main이 panic하면, 소켓 호출에 막힌 spawn 스레드가 있을 때
-  panic 메시지 없이 멈춘다(TCP `accept`도 같다. 재현 `/private/tmp/claude-501/s/311177575853/scratchpad/rv10/thr2.cy`).
+- 미해결(설계 결정 대기): 시스템 호출(`accept` · `recv_from` 등)에 막힌 spawn 스레드가 있으면 main이 끝나도 panic해도
+  프로세스가 멈춘다(panic 문구도 안 나옴). `await_timeout`과 무관하다: `spawn twait(l)`(안에서 `l.accept()`) 뒤
+  `print('end')`만으로 재현. `VM.stopSpawnedThreads`가 interrupt 플래그를 세우고 `wait_idle`하는데, 플래그는 명령 사이에서만
+  보인다. docs.md 5648행 "Threads that are still running ... when the program ends are stopped."와 어긋난다.
 - HTTP 끝(결정 `project_http_download.md`, `375f5ba7`): `http.download(url, path)`. 2xx 본문을 `path` 옆
   `.cyber-<난수>.part`에 흘려 쓰고 rename, 일반 파일이 아닌 `path`는 거절. `io.Reader`로 조각 읽기는 미룸(연결을 여러 호출에
   걸쳐 살리는 설계 필요). 곁고침: `withTimeout`이 시간과 겹쳐 끝난 응답을 버리던 것.
-- 리뷰가 찾은 기존 버그(미해결): 실제 압축 블록이 든 zstd 본문은 `http.get`도 `error.BadResponse`(547바이트 텍스트를
-  `zstd`로 압축해 `Content-Encoding: zstd`로). 기존 테스트는 raw 블록만 본다.
+- 고침(`9a95f61d` · `0d6c302f`): FSE 표가 든 zstd 본문이 `error.BadResponse`이던 것. 본문 reader의 버퍼 64 → 2048(zstd가
+  표를 2048바이트까지 엿봄). Zig `Client.fetch`도 같은 64라 같은 버그다.
 - Windows PC 검증(2026-12-07): 시험 목록 모두 통과, `net` Windows 분기 고침 넷. 미해결: Windows `AF_UNIX`에서 스레드로
   넘긴 리스너가 받은 연결을 `@deinit`으로 닫으면 상대가 EOF를 못 받고 멈출 때가 있다(`project_net_unix_udp.md` 끝).
 - 다음: 위 Windows `AF_UNIX` 멈춤, 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.

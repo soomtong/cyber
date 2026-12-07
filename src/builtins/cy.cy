@@ -1171,11 +1171,10 @@ fn (&ParseResult) stmt_docs(stmt ^Node) -> ?str:
         else:
             return .eq
 
-    if comment_idx == self.comments.len():
+    -- The last comment before the statement, also when it is the last of the file.
+    if comment_idx == 0:
         return none
-
-    if comment_idx > 0:
-        comment_idx -= 1
+    comment_idx -= 1
 
     comment := self.comments[comment_idx]
     comment_text := self.src[comment.pos..comment.end]

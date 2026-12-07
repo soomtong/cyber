@@ -291,7 +291,7 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 
 ## 고친 것: 압축 블록이 든 zstd 응답 본문
 
-`Content-Encoding: zstd` 응답의 본문이 실제로 압축된 블록(FSE 표)을 담으면 `http.get` · `request` · `download`가
-`error.BadResponse`였다(547바이트 텍스트를 `zstd`로 압축한 223바이트 본문). zstd는 입력 버퍼에서 표를 2048바이트까지 한 번에
-엿보는데, 본문 reader의 버퍼가 Zig `std.http`의 `fetch`처럼 64바이트였다. 2048바이트로 늘렸다(`src/std/http.zig`). 압축하지
-않은 raw 블록만 든 본문은 전에도 풀렸다.
+`Content-Length`나 chunked로 온 `Content-Encoding: zstd` 응답에서 FSE 표를 실은 압축 블록이 64바이트보다 길면
+`http.get` · `request` · `download`가 `error.BadResponse`였다(547바이트 텍스트를 `zstd`로 압축한 223바이트 본문도). zstd는
+입력 버퍼에서 표를 2048바이트까지 한 번에 엿보는데, 본문 reader의 버퍼가 Zig `std.http`의 `fetch`처럼 64바이트였다.
+2048바이트로 늘렸다(`src/std/http.zig`). raw · RLE 블록과 기본 표를 쓰는 짧은 본문은 전에도 풀렸다.

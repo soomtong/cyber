@@ -6,6 +6,7 @@ use os
 use path
 use meta
 use encoding
+use hash
 
 -- A server on a thread that answers each of its connections with the next of `replies` (split by `|`), and
 -- returns the requests it got, joined by `|`.
@@ -206,7 +207,7 @@ port3 := l3.port()
 zsrv := spawn serve_bytes(move l3, 'HTTP/1.1 200 OK\r\nContent-Encoding: zstd\r\nContent-Length: %{zst.len()}\r\n\r\n', zst)
 text := http.get('http://127.0.0.1:%{port3}/')!.text()!
 t.eq(547, text.len())
-t.eq(true, text.ends_with(' 11\n'))
+t.eq('bc2a7bc859f52990601111614733493f8b9f2d0d0c510afeb3cfe7e6914111ee', hash.sha256(text).hex())
 zsrv.await()!
 
 -- A `Location` with a line break would start a header of its own in the next request.

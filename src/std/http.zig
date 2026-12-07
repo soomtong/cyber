@@ -429,7 +429,8 @@ fn readResponse(args: Args, method: std.http.Method, response: *std.http.Client.
     var body: std.Io.Writer.Allocating = .init(alloc);
     errdefer body.deinit();
     // zstd peeks an FSE table of up to 2048 bytes of its input at once, and fails with `InputBufferUndersize` when
-    // the buffer under it is smaller: a body with compressed blocks needs this much, one in raw blocks does not.
+    // this buffer is smaller than the rest of the block. A body without `Content-Length` and chunks reads from the
+    // connection's buffer and does not use this one.
     var transfer_buffer: [2048]u8 = undefined;
     var decompress: std.http.Decompress = undefined;
     const reader = response.readerDecompressing(&transfer_buffer, &decompress, decompress_buffer);

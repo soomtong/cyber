@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.10-dev 296-e7b3694</div>
+    <div class="sub-title">v0.5.10-dev 348-b444659</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1967,6 +1967,22 @@ words := 0
 for text.lines() |line|:
     words += line.split().len()
 </code></pre>
+<p><code>split_once(sep)</code> cuts at the first <code>sep</code> only and gives a <code>StrSplit</code> with the <code>before</code> and the <code>after</code> side, or <code>none</code> when <code>sep</code> is not there, as Rust's <code>split_once</code> and Go's <code>strings.Cut</code>. <code>split_once_last(sep)</code> cuts at the last one. They read a key and a value, or a name and its extension, without a slice of pieces:</p>
+<pre><code class="language-cy">for {'host=example.com', 'port=8080=x', 'junk'} |line|:
+    kv := line.split_once('=') ?else continue
+    print('%{kv.before}: %{kv.after}')  --> host: example.com, then port: 8080=x
+
+ext := 'report.tar.gz'.split_once_last('.').?
+print(ext.after)                        --> gz
+</code></pre>
+<p><code>strip_prefix(p)</code> and <code>strip_suffix(p)</code> give the string without <code>p</code> once, or <code>none</code> when it does not start or end with <code>p</code> (Rust's names). That tells both whether it was there and what is left; <code>trim_left(p)</code> instead removes <code>p</code> as often as it repeats and leaves the string as it is without it:</p>
+<pre><code class="language-cy">fn option_name(arg str) -> ?str:
+    return arg.strip_prefix('--')
+
+print(option_name('--verbose').?)       --> verbose
+print(option_name('file.txt') == none)  --> true
+print('main.cy'.strip_suffix('.cy').?)  --> main
+</code></pre>
 <p>A <code>for</code> over a string goes through its bytes. <code>str.is_ascii_digit(c)</code> and the other byte tests check each one:</p>
 <pre><code class="language-cy">fn all_digits(s str) -> bool:
     for s |c|:
@@ -2343,6 +2359,7 @@ var merged []int = {1, 2}
 merged += []int{5, 6, 7}[1..]
 print(merged)                   --> {1, 2, 6, 7}
 </code></pre>
+<p><code>+=</code> appends in place on a slice that a function borrows too, <code>rows.* += row</code> for a <code>rows &&[][]str</code> parameter, as <code>rows.append(row)</code> does. A <code>str</code> has no room to grow, so <code>s += t</code> makes a new string each time: a text built from many pieces collects them in a <code>[]str</code> and joins them once, <code>parts.join('')</code>.</p>
 <p>A vector <code>[N]T</code> has the methods that read or reorder a slice in place: <code>contains</code>, <code>index</code>, <code>join</code>, <code>last</code>, <code>max</code>, <code>min</code>, <code>max_by_key</code>, <code>min_by_key</code>, <code>sort</code>, <code>sort_by_key</code>, <code>reverse</code> and <code>to_slice</code>. The others, such as <code>starts_with</code>, go through <code>[..]</code>, which gives a span of it:</p>
 <pre><code class="language-cy">const Functions = [_]str{'sin', 'cos', 'ln'}
 print(Functions.contains('cos'))   --> true
@@ -2742,6 +2759,13 @@ print(primes.contains(4))               --> false
 var sorted []int = primes.to_slice()
 sorted.sort()
 print(sorted)                           --> {2, 3, 5, 7}
+</code></pre>
+<p><code>a.union(&b)</code>, <code>a.intersection(&b)</code>, <code>a.difference(&b)</code> (the values of <code>a</code> that are not in <code>b</code>) and <code>a.symmetric_difference(&b)</code> (in one but not in both) make a new set and leave both as they were, as Python's <code>|</code>, <code>&</code>, <code>-</code> and <code>^</code> and JavaScript's methods of the same names. <code>is_subset</code>, <code>is_superset</code> and <code>is_disjoint</code> compare two sets:</p>
+<pre><code class="language-cy">installed := Set[str]{'git', 'curl', 'jq'}
+needed := Set[str]{'git', 'jq', 'zig'}
+print(needed.difference(&installed))    --> {'zig'}
+print(needed.intersection(&installed).size())   --> 2
+print(Set[str]{'git'}.is_subset(&installed))     --> true
 </code></pre>
 <a href="#basic-types">^topic</a>
 <h2 id="heaps">Heaps. <a href="#heaps">#</a></h2>
@@ -4097,6 +4121,16 @@ switch val:
     case 'serrano'  => 10000
     else => -1
 </code></pre>
+<p>A case can leave instead of giving a value: <code>=> continue</code>, <code>=> break</code> and <code>=> return x</code>, or a block that ends in one of them or in a call that does not return (<code>panic</code>, <code>os.exit</code>). A jump can also be inside the value, as <code>?else continue</code>. A line of input that does not fit is skipped where it is sorted out:</p>
+<pre><code class="language-cy">for lines |line|:
+    f := line.split('|')
+    last := switch f[2]:
+        case 'ipv4' => first.add(size - 1) ?else continue
+        case 'ipv6' => (first.prefix(size) !else continue).last()
+        else => continue
+    ranges += Range{first=first, last=last}
+</code></pre>
+<p>A block case of a <code>switch</code> expression that reaches its end is the compile error 'A case of a <code>switch</code> expression gives a value, <code>case {cond} => {expr}</code>, or leaves with <code>return</code>, <code>break</code>, <code>continue</code> or a call that does not return, such as <code>panic</code>.' A <code>switch</code> expression in which every case leaves is 'A <code>switch</code> expression needs a case that gives a value, <code>case {cond} => {expr}</code>.'</p>
 <a href="#control-flow">^topic</a>
 <h2 id="begin-block"><code>begin</code> block. <a href="#begin-block">#</a></h2>
 <p>A <code>begin</code> block executes its body statements within a new scope:</p>
@@ -4614,6 +4648,15 @@ print(opt(1, |x| x / 2))      --> float
 </code></pre>
 <p>When no overload takes the arguments, the call reports the error of the overload that came closest, as if it were the only one: 'Expected type <code>str</code>, got <code>int</code>.' at the branch or <code>return</code> of a lambda, 'Expected template <code>Option</code>. Found <code>Float</code>.' for <code>opt(1, |x| 1.5)</code> without the second overload, or 'Expected type <code>str</code>. Found <code>bool</code>.' Any other error in an argument, like an undeclared name in the body of a lambda, is reported right away.</p>
 <p>Two overloads that infer template parameters can differ only in the form of a parameter type: <code>fn f(x ?%T)</code>, <code>fn f(x []%T)</code> and <code>fn f(x %T)</code> are three overloads, and so are <code>f fn(T) -> ?%U</code> and <code>f fn(T) -> []%U</code>. Overloads whose parameter types are written the same way, apart from the names of the infer parameters (<code>fn f(x []%T)</code> and <code>fn f(y []%U)</code>), report '<code>f</code> has already been declared with the same function signature.' A type argument (<code>make(int, 1)</code>) goes on to an overload that takes a <code>%T type</code>, and a compile-time call (<code>const a = f(3)</code>) goes on to the next overload the same way as a runtime call.</p>
+<p>When the arguments fit more than one of them, the overload whose parameters are the narrower form wins, whatever the declaration order, also for a call at compile time: <code>?%T</code> over <code>%T</code>, <code>?[]%T</code> over both, <code>Future[%E!%T]</code> over <code>Future[%T]</code>, and <code>f fn(T) -> ?%U</code> over <code>f fn(T) -> %U</code>. A form is narrower when it is the other with an infer parameter written as a form that infers too (<code>?%T</code> for <code>%T</code>). A particular type in its place (<code>fn(T) -> float</code> beside <code>fn(T) -> %U</code>, or <code>?T</code>) is not narrower: it can take an argument through an implicit conversion that the wider form takes as it is, and the declaration order decides between them as for other overloads. Two forms of which neither is narrower (<code>(x ?%T, y %U)</code> and <code>(x %T, y ?%U)</code> with two options) are tried in the declaration order:</p>
+<pre><code class="language-cy">fn show(x %T) -> str:
+    return 'any'
+fn show(x ?%T) -> str:
+    return 'option'
+
+print(show(?int(1)))   --> option
+print(show(1))         --> any
+</code></pre>
 <p>An infer parameter is declared in a parameter type only. <code>fn f(x int) -> %U</code> reports '<code>%U</code> can not be declared in a return type. Declare it in a parameter (<code>%U type</code>) instead.', and <code>%T</code> in a function body or outside of a function reports '<code>%T</code> can only be declared in the signature of a function.'</p>
 <a href="#functions">^topic</a>
 <h1 id="memory">Memory. <a href="#memory">#</a></h1>
@@ -5276,7 +5319,11 @@ an exclusive one: 'Cannot borrow <code>h.xs</code> exclusively while a call or a
 <li>The unit is memory, not the object: another field of the same object can change (<code>p.b = v</code> in a loop over <code>p.a</code>).</li>
 <li>A call's record ends when the call returns, so <code>g.xs = plus(&g.xs)</code> works. A <code>return</code>, a <code>break</code> or an error ends it too.</li>
 <li>Code that goes through locals only is not checked. A builtin method that runs no code of the program (<code>h.xs.len()</code>) is
-not recorded.</li>
+not recorded. A builtin call that suspends a <a href="#fibers" title="">fiber</a> or resumes one is recorded: while it waits, the other
+fibers of the thread run. <code>G[0].await()</code> borrows <code>G[0]</code> until the future is done, so another fiber that does
+<code>G = {}</code> meanwhile panics; copy the future out first (<code>fut := G[0]</code>) when the list can change. <code>time.sleep</code>,
+<code>Future.await</code>, <code>Scope.join</code>, <code>Fiber.resume</code>, <code>Fiber.cancel</code> and the waits of <code>os</code> (a command, stdin, <code>Trap.wait</code>)
+are such calls.</li>
 <li>A borrow kept in a local (<code>r := &h.xs</code>, <code>r := &h.xs[0]</code>) is recorded for its statement only. After that statement nothing
 checks it: with <code>h2 := h</code>, <code>h2.xs = {'zz'}</code> frees what <code>r</code> points to, and reading <code>r</code> then reads freed memory. That can
 print a wrong value or abort the process. Do not keep such a borrow in a local across a change through another name.
@@ -5391,7 +5438,7 @@ print(err == error.NotFound)    --> true
 
 type LoadError = FsError || ParseError
 </code></pre>
-<p>Both operands of <code>||</code> must be error sets: <code>FsError || int</code> and <code>FsError || error</code> are compile errors. A union prints as the first alias that names it (<code>LoadError</code>), and as its sets when no alias does (<code>FsError || ParseError</code>). A set of another module prints with the module (<code>json.Error</code>).</p>
+<p>Both operands of <code>||</code> must be error sets or <code>error</code>: <code>FsError || int</code> is a compile error. <code>error</code> is the open set of every name, so a union with it is <code>error</code>: <code>(TimeoutError || E)!T</code> of a generic function is an open <code>!T</code> when <code>E</code> is <code>error</code>. A union prints as the first alias that names it (<code>LoadError</code>), and as its sets when no alias does (<code>FsError || ParseError</code>). A set of another module prints with the module (<code>json.Error</code>).</p>
 <p>A value converts implicitly to a set that has all of its names, to <code>error</code>, and to an option of those (<code>?error</code>):</p>
 <pre><code class="language-cy">var wide LoadError = FsError.NotFound
 var any error = wide
@@ -5634,6 +5681,8 @@ If the main thread panics, then the program aborts without unwinding other child
 <li><a href="#futures" title="">Futures.</a><ul>
 <li><a href="#future-await" title="">Future <code>await</code>.</a></li>
 <li><a href="#waiting-for-the-first-future" title="">Waiting for the first future.</a></li>
+<li><a href="#waiting-for-all-futures" title="">Waiting for all futures.</a></li>
+<li><a href="#waiting-with-a-time-limit" title="">Waiting with a time limit.</a></li>
 <li><a href="#resolving-futures" title="">Resolving futures.</a></li>
 </ul>
 </li>
@@ -5719,6 +5768,7 @@ fn fib(n int) -> int:
 <pre><code class="language-cy">inc := fn(n int) -> int => n + 1
 print(spawn inc(3).await())    --> 4
 </code></pre>
+<p>An overloaded function is chosen by the number of arguments: with <code>fn get(url str)</code> and <code>fn get(url str, opts Options)</code>, <code>spawn http.get(url)</code> runs the first. Two overloads that take as many arguments are the compile error '<code>spawn show(..)</code> can not choose between the overloads of <code>show</code> that take 1 argument. ...': the arguments are sent after the function is chosen, so their types do not decide. Spawn a function of your own that calls it.</p>
 <p>A method is named through its type, with the receiver as the first argument: <code>spawn Job.run(job)</code>. <code>spawn job.run()</code> is a compile error, and so is an entry function that takes a borrow (<code>&T</code>): the arguments are sent to the new thread.</p>
 <p><code>spawn</code> returns a <code>Future[T]</code> where <code>T</code> is the return type of the entry function. If the runtime could not dispatch the thread, a panic is raised.
 The <code>Future</code> contains the asynchronous result of the new thread.
@@ -5735,7 +5785,8 @@ The result stays in the heap of the spawned thread until <code>await</code> copi
 <li><code>[]T</code> if <code>T</code> can be sent. The slice and its elements are copied; a sub-slice sends its own elements alone, and two slices that shared a buffer get a buffer each.</li>
 <li>A function pointer and a <code>Ptr[T]</code>, as they are: the address goes, not the memory it points to.</li>
 <li>A struct without references is sent as its bytes.</li>
-<li>A struct whose fields can all be sent, when it is copyable (not <code>NoCopy</code>) and has no <code>@deinit</code>: each field is sent.</li>
+<li>A struct whose fields can all be sent, when it is not declared <code>NoCopy</code> and has no <code>@deinit</code>: each field is sent. A struct that is <code>NoCopy</code> only through a field, such as one with a <code>Map</code> field, is sent this way too.</li>
+<li><code>Map[K, V]</code> if <code>K</code> and <code>V</code> can be sent. The keys and the values are copied. A <code>Map</code> is <code>NoCopy</code>, so an argument moves into the call (<code>spawn total(move counts)</code>).</li>
 <li>A struct that declares a <code>@send</code> method. A <code>NoCopy</code> one is moved into the call with <code>move</code> (<code>spawn serve(move server)</code>): the thread gets what <code>@send</code> returned, and the original is destroyed when it has been sent.</li>
 <li><code>?T</code> and <code>!T</code> if <code>T</code> can be sent.</li>
 </ul>
@@ -5806,7 +5857,7 @@ I/O bound work can be delegated to the operating system and CPU bound work can b
 -- `work` is a `Future[int]`. The main block continues while `fib` runs.
 print(work.await())    --> 832040
 </code></pre>
-<p>There is no asynchronous I/O module yet: the functions of <code>os</code> and <code>io</code> block the thread that calls them.</p>
+<p>There is no asynchronous I/O module and no <code>async</code> function: a function that waits, such as <code>conn.read</code> or <code>http.get</code>, is called the same way everywhere, and the caller chooses the concurrency with <code>spawn</code>, a <a href="#fibers" title="">fiber</a> or a future. In a fiber such a call suspends only the fiber (see <a href="#sockets-in-a-fiber" title="">sockets in a fiber</a> and <a href="#other-waits-in-a-fiber" title="">other waits in a fiber</a>).</p>
 <p>Futures can be created with a completed value:</p>
 <pre><code class="language-cy">work := Future.complete(100)
 print(work.await())
@@ -5816,7 +5867,17 @@ print(work.await())
 <a href="#concurrency">^topic</a>
 <h3 id="future-await">Future <code>await</code>. <a href="#future-await">#</a></h3>
 <p><code>Future.await()</code> asynchronously waits for a <code>Future</code> to complete.</p>
-<p><code>await</code> blocks the current thread until the <code>Future</code> completes. It can be called from the main thread and from spawned threads. While a thread waits, it runs other spawned threads that are still queued, so waiting on nested <code>spawn</code> calls does not deadlock the worker pool.</p>
+<p><code>await</code> blocks the current thread until the <code>Future</code> completes. It can be called from the main thread and from spawned threads. A result that can be copied comes back from each <code>await</code>. A <code>NoCopy</code> result, such as a <code>Map</code>, an <code>http.Response</code> or a record that holds one, moves out of the future: a second <code>await</code> of it panics with 'The result of this future was taken by an earlier <code>await</code>.'</p>
+<pre><code class="language-cy">fn count(words []str) -> Map[str, int]:
+    var res Map[str, int] = {}
+    for words |w|:
+        res[w] = (res.get(w) ?else 0) + 1
+    return res
+
+counts := spawn count({'a', 'b', 'a'}).await()
+print(counts['a'])    --> 2
+</code></pre>
+<p>While a thread waits, it runs other spawned threads that are still queued, so waiting on nested <code>spawn</code> calls does not deadlock the worker pool.</p>
 <p>If the spawned thread panicked, <code>await</code> panics with <code>Spawned thread panicked: <message></code>. If the spawned thread was interrupted or ran out of fuel, the waiting thread is interrupted too.</p>
 <p>A future that no spawned thread completes (one from a host function, or from <code>FutureResolver</code> before <code>complete</code>) can only be completed from outside the running program. Awaiting it on the main thread suspends the whole program and returns to the host, which completes the future and resumes the program at the <code>await</code> (see <a href="#suspending-an-eval" title="">Suspending an eval</a>). This works at any call depth and in a generator body. Inside a fiber the <code>await</code> suspends the fiber instead (see <a href="#fibers" title="">Fibers</a>). The <code>cyber</code> command completes no futures, so there the program ends with <code>panic: Abandoned while awaiting a future.</code> A spawned thread can not wait for such a future, and neither can a function that a host function called: both panic.</p>
 <p>When <code>await</code> returns, the expression evaluates to the completed value of the <code>Future</code>:</p>
@@ -5834,6 +5895,35 @@ print(futs[i].await())
 </code></pre>
 <p>Futures of spawned threads are waited for inside the VM. When none of the futures belongs to a spawned thread, the program is suspended until the host completes one of them (see <a href="#suspending-an-eval" title="">Suspending an eval</a>). An empty list panics.</p>
 <p>The futures of one call have the same type <code>T</code>.</p>
+<a href="#concurrency">^topic</a>
+<h3 id="waiting-for-all-futures">Waiting for all futures. <a href="#waiting-for-all-futures">#</a></h3>
+<p><code>Future.await_all</code> waits for every future of a list and returns their results in the same order, as JavaScript's <code>Promise.all</code>. A spawned thread that panicked makes it panic, as its <code>await</code> does, and the futures after it are not waited for. The results are a slice, so a <code>NoCopy</code> result such as a <code>Map</code> is a compile error: <code>await</code> each of those futures:</p>
+<pre><code class="language-cy">sizes := Future.await_all([]Future[int]{spawn count('a.txt'), spawn count('b.txt')})
+</code></pre>
+<p>The threads run together from their <code>spawn</code>, so this takes as long as the slowest of them.</p>
+<a href="#concurrency">^topic</a>
+<h3 id="waiting-with-a-time-limit">Waiting with a time limit. <a href="#waiting-with-a-time-limit">#</a></h3>
+<p><code>time.await_timeout(fut, d)</code> waits for a future up to the <code>time.Duration</code> <code>d</code>. It returns the result, or <code>error.TimedOut</code> (core's <code>TimeoutError</code>) when <code>d</code> passed first, so <code>!</code> passes the error on and <code>!else</code> gives a value in its place:</p>
+<pre><code class="language-cy">use time
+
+sum := time.await_timeout(spawn checksum(path), time.seconds(5)) !else |err|:
+    eprint('%{path}: %{err}')
+    return
+</code></pre>
+<p>When the function of the thread returns a result, its error and the time out come in one result, and a single <code>!</code> unwraps both: for a <code>Future[E!T]</code> the result is <code>(TimeoutError || E)!T</code>, and for an open <code>!T</code> it is <code>!T</code>. A <code>switch</code> on the error of a closed set handles both. When the set of the function has <code>TimedOut</code> itself, or the function returns an open <code>!T</code>, <code>error.TimedOut</code> does not tell the time limit from the function's own. When the difference matters, map the function's own <code>TimedOut</code> to another name in the thread with <code>!else</code>.</p>
+<pre><code class="language-cy">type FetchError error:
+    case Missing
+
+fn fetch(url str) -> FetchError!str:
+    ...
+
+page := time.await_timeout(spawn fetch(url), time.seconds(5)) !else |err|:
+    switch err:
+        case .TimedOut => print('slow')
+        case .Missing  => print('gone')
+    return
+</code></pre>
+<p>The time limit does not stop the work: the spawned thread goes on, and the future can be awaited again. A thread that still runs when the program ends is stopped, as any spawned thread. In a fiber only the fiber waits. For a group of fibers, a <a href="#scope-deadlines" title="">scope deadline</a> cancels the fibers themselves. While an <code>os.trap</code> catches signals, the wait does not wake for one: wait in shorter steps and look at <code>trap.try_wait()</code> between them.</p>
 <a href="#concurrency">^topic</a>
 <h3 id="resolving-futures">Resolving futures. <a href="#resolving-futures">#</a></h3>
 <p>A <code>FutureResolver</code> produces a <code>Future</code> and completes it later. <code>FutureResolver.new</code> takes the type of the value, <code>future</code> returns the <code>Future</code>, and <code>complete</code> sets the value:</p>
@@ -5976,6 +6066,33 @@ scope |s|:
 </code></pre>
 <p><code>time.after(d)</code> returns a <code>Future[void]</code> that the thread completes after <code>d</code>: <code>time.sleep</code> in a fiber is <code>time.after(d).await()</code>. A timer future works where any future does: <code>Future.wait_any</code> of timers returns the first that is due, and in the root context its <code>await</code> sleeps until then. A timer that is dropped before it is due is forgotten. When every fiber of the thread waits for a timer, the wait sleeps until the next one instead of asking the host (see <a href="#suspending-an-eval" title="">suspending an eval</a> for a wait on both). In a spawned thread the wait sleeps until the next timer also when some fibers wait for other futures: a fiber that wakes can complete them. A loop that resumes fibers itself sees the timers at <code>resume</code> and <code>waiting</code>.</p>
 <a href="#concurrency">^topic</a>
+<h3 id="sockets-in-a-fiber">Sockets in a fiber. <a href="#sockets-in-a-fiber">#</a></h3>
+<p>A fiber that waits on a socket of <code>net</code> (<code>accept</code>, <code>read</code>, <code>write</code>, <code>recv_from</code>, <code>connect</code>) suspends only itself, as <code>time.sleep</code> does. The thread polls the sockets of its fibers and resumes those whose socket is ready, so one thread serves many connections:</p>
+<pre><code class="language-cy">use net
+
+-- Echoes what a client sends until it closes, then takes the next client.
+fn worker(l &net.Listener) -> !void:
+    buf := [512]byte(0)
+    while:
+        conn := l.accept()!
+        while:
+            n := conn.read(buf[..])!
+            if n == 0:
+                break
+            conn.write(buf[0..n])!
+
+-- `fibers` clients at a time, on one thread.
+fn serve(l &net.Listener, fibers int) -> !void:
+    scope |s|:
+        for 0..fibers |i|:
+            s.start(worker, {l})
+</code></pre>
+<p>The time limit of <code>set_timeout</code> works in a fiber too, and a fiber that is <a href="#cancellation" title="">cancelled</a> while it waits ends there. A socket that another fiber closes ends the wait with an error. A fiber that computes without waiting does not keep the others from their sockets: the thread looks at them at least every millisecond while it has fibers to run.</p>
+<a href="#concurrency">^topic</a>
+<h3 id="other-waits-in-a-fiber">Other waits in a fiber. <a href="#other-waits-in-a-fiber">#</a></h3>
+<p>A call that can not be polled runs on a thread of the worker pool while the fiber that made it waits for it, as <code>(spawn f()).await()</code> would: the requests of <code>http</code>, the commands of <code>os</code> that run to their end (<code>run</code>, <code>read</code>, <code>run_status</code>), and the names that <code>net</code> looks up (<code>net.connect('example.com', 80)</code>). On macOS and Linux, a read of stdin (<code>os.read_line</code>, <code>os.input</code>, <code>os.read_stdin</code>, the stdin <code>File</code>) waits for input without the thread, and <code>Trap.wait</code> looks for a signal every 20 ms while the other fibers run.</p>
+<p>A fiber that is cancelled while such a call runs does not stop it: a request or a command goes on until it ends or its time limit passes, so give it one (<code>timeout</code>). In the <code>@deinit</code> of a value of a cancelled fiber the calls wait with the thread, so a cleanup that runs a command runs it to its end. The worker pool runs up to 256 of these calls at once besides the threads for the CPU. These still wait with the thread in a fiber: the methods of a running <code>os.Process</code> (<code>read_line</code>, <code>wait</code>), the files of <code>os</code> and <code>io</code>, <code>os.read_password</code>, stdin on Windows, and the functions of C. For a long one, <code>spawn</code> it and <code>await</code> the future in the fiber.</p>
+<a href="#concurrency">^topic</a>
 <h3 id="waiting-for-fibers">Waiting for fibers. <a href="#waiting-for-fibers">#</a></h3>
 <p>A loop that resumes fibers calls <code>Fiber.wait_ready()</code> when every fiber waits. It blocks the root context until a future that a suspended fiber awaits is done and returns <code>true</code>. It returns <code>false</code> at once when no fiber awaits a future:</p>
 <pre><code class="language-cy">fn fetch(name str, n int, log ^ArrayStore[str]):
@@ -6072,7 +6189,7 @@ fn run() -> A!void:
     scope |s|:
         s.start(work, {})
 </code></pre>
-<p>When the body uses the name in another way than <code>s.start(...)</code>, <code>s.active()</code>, <code>s.timeout(d)</code> and <code>s.cancel_after(d)</code> (passing <code>&&s</code> to a function, calling <code>s.join()</code>), other code could start any fiber, and the error is any <code>error</code>.</p>
+<p>When the body uses the name in another way than <code>s.start(...)</code>, <code>s.active()</code>, <code>s.timeout(d)</code> and <code>s.cancel_after(d)</code> (passing <code>&s</code> or <code>&&s</code> to a function, calling <code>s.join()</code>), other code could start any fiber, and the error is any <code>error</code>.</p>
 <a href="#concurrency">^topic</a>
 <h3 id="scope-borrows">Scope borrows. <a href="#scope-borrows">#</a></h3>
 <p>Because the fibers are done when the block is left, <code>start</code> on the name of the block takes borrows. A fiber can read and write a value of the function that holds the block without a <code>^T</code> reference:</p>
@@ -6683,13 +6800,23 @@ fn (&Box[]) dup() -> T:
 <li><a href="#builtin-modules" title="">Builtin modules.</a><ul>
 <li><a href="#reading-input" title="">Reading input.</a></li>
 <li><a href="#running-programs" title="">Running programs.</a></li>
+<li><a href="#terminal-colors" title="">Terminal colors.</a></li>
+<li><a href="#signals" title="">Signals.</a></li>
 <li><a href="#files-and-directories" title="">Files and directories.</a></li>
 <li><a href="#tcp-connections" title="">TCP connections.</a></li>
+<li><a href="#unix-sockets-and-udp" title="">Unix sockets and UDP.</a></li>
 <li><a href="#http-requests" title="">HTTP requests.</a></li>
+<li><a href="#base64-and-hex" title="">Base64 and hex.</a></li>
+<li><a href="#hashes" title="">Hashes.</a></li>
+<li><a href="#urls" title="">URLs.</a></li>
 <li><a href="#json-and-toon" title="">JSON and TOON.</a></li>
+<li><a href="#csv" title="">CSV.</a></li>
+<li><a href="#binary-data" title="">Binary data.</a></li>
+<li><a href="#compression" title="">Compression.</a></li>
 <li><a href="#regular-expressions" title="">Regular expressions.</a></li>
 <li><a href="#parsing-expression-grammars" title="">Parsing expression grammars.</a></li>
 <li><a href="#paths" title="">Paths.</a></li>
+<li><a href="#globs" title="">Globs.</a></li>
 <li><a href="#math" title="">Math.</a></li>
 <li><a href="#dates-and-times" title="">Dates and times.</a></li>
 <li><a href="#random-numbers" title="">Random numbers.</a></li>
@@ -6842,17 +6969,17 @@ if res.code != 0:
     eprint(res.err)
 
 -- Files for the streams, and a time limit in milliseconds.
-os.cmd({'make'}).stdout_file('build.log').stderr_append('errors.log').timeout_ms(60000).run()!
+os.cmd({'make'}).stdout_file('build.log').stderr_append('errors.log').timeout(time.minutes(1)).run()!
 </code></pre>
 <p>There is no shell. An argument reaches the program as it is, with its spaces, quotes and <code>$</code>, so a file name or other text from outside can not turn into more arguments or another command. The list of arguments is built like any list: <code>os.cmd([]str{'grep', '-n', pattern} + files)</code>.</p>
 <table><thead><tr><th>Method</th><th>Starts the command and</th></tr></thead><tbody><tr><td><code>run() -> RunError!void</code></td><td>waits for it. stdin, stdout and stderr are those of this process.</td></tr><tr><td><code>read() -> RunError!str</code></td><td>returns the stdout of the last program. stderr is that of this process.</td></tr><tr><td><code>run_status() -> CmdError!ExecResult</code></td><td>returns the stdout of the last program, the stderr of all programs and the exit code (<code>out</code>, <code>err</code>, <code>code</code>).</td></tr></tbody></table><p><code>run</code> and <code>read</code> return <code>error.ExitStatus</code> when a program ends with an exit code other than 0 or is stopped by a signal. With <code>run_status</code> that is not an error: <code>code</code> is 0 when every program succeeded, otherwise the code of the last program that failed (128 plus the signal number for a signal). A pipeline fails when any of its programs fails. A program that is stopped because the next one closed its input, like <code>yes</code> in front of <code>head -1</code>, succeeded.</p>
 <p>A program that can not be started is an <a href="#os-errors" title="">OS error</a> from all three: <code>error.NotFound</code> for a missing program or working directory, <code>error.PermissionDenied</code>, and <code>error.InvalidArgument</code> for an empty list of arguments. Captured output is limited to 10 MiB for stdout and for stderr: more is <code>error.TooBig</code> and the programs are stopped. A pipeline has at most 16 programs.</p>
-<p>The errors are error sets of <code>os</code>. <code>os.CmdError</code> is <code>os.Error || os.OutputError</code>: the <a href="#os-errors" title="">OS errors</a> and <code>TooBig</code>. <code>os.RunError</code> is <code>os.CmdError || os.ExitError</code> and adds <code>ExitStatus</code>, for the methods that check the exit code (<code>run</code>, <code>read</code>, <code>Process.wait</code>). The other methods, <code>start</code> and <code>detach</code> among them, return <code>os.CmdError</code>. Here <code>TimedOut</code> is the time limit of <code>timeout_ms</code> and <code>Interrupted</code> a stop that the thread does not take.</p>
+<p>The errors are error sets of <code>os</code>. <code>os.CmdError</code> is <code>os.Error || os.OutputError</code>: the <a href="#os-errors" title="">OS errors</a> and <code>TooBig</code>. <code>os.RunError</code> is <code>os.CmdError || os.ExitError</code> and adds <code>ExitStatus</code>, for the methods that check the exit code (<code>run</code>, <code>read</code>, <code>Process.wait</code>). The other methods, <code>start</code> and <code>detach</code> among them, return <code>os.CmdError</code>. Here <code>TimedOut</code> is the time limit of <code>timeout</code> and <code>Interrupted</code> a stop that the thread does not take.</p>
 <p><code>dir(path)</code> and <code>env(name, value)</code> apply to the programs that the command has when they are called, so <code>a.dir('x').pipe(b)</code> runs only <code>a</code> in <code>x</code>. In <code>a.pipe(b)</code> the input is that of <code>a</code>: text that <code>stdin</code> gave to <code>b</code> is not used. A program gets the environment of this process as it is when the command runs, with the variables of <code>env</code> on top. <code>stdin(text)</code> gives the first program its input. Without it, <code>read</code> and <code>run_status</code> give an empty input.</p>
 <table><thead><tr><th>Method</th><th>Sends</th></tr></thead><tbody><tr><td><code>stdin_file(path)</code></td><td>the file to the stdin of the first program, in place of the text of <code>stdin</code>.</td></tr><tr><td><code>stdout_file(path)</code>, <code>stdout_append(path)</code></td><td>the stdout of the last program to the file, which is emptied or added to.</td></tr><tr><td><code>stderr_file(path)</code>, <code>stderr_append(path)</code></td><td>the stderr of the programs that the command has so far to the file.</td></tr><tr><td><code>stderr_to_stdout()</code></td><td>the stderr of the programs that the command has so far where their stdout goes, like <code>2>&1</code>: into the pipe to the next program, into what <code>read</code> or <code>start</code> reads, into the file of <code>stdout_file</code>, or to the stdout of this process.</td></tr></tbody></table><p>The files are opened when the command runs, before any program starts. A relative path is relative to the working directory of this process, not to that of <code>dir</code>. A file that can not be opened is an OS error like a program that can not be started. In <code>a.pipe(b)</code> the stdout is that of <code>b</code>. A stream that goes to a file is not in the result of <code>run_status</code>, and <code>read</code> of a command whose stdout goes to a file is <code>error.InvalidArgument</code>. Programs that send stderr to the same file write to it together.</p>
-<p><code>timeout_ms(ms)</code> stops the programs (<code>SIGKILL</code>, <code>TerminateProcess</code>) when the command has run for <code>ms</code> milliseconds, and <code>run</code>, <code>read</code> and <code>run_status</code> return <code>error.TimedOut</code>. The programs that a program started itself are not stopped. In <code>a.pipe(b)</code> the limit is the shorter one. A limit that is not over 0 is <code>error.InvalidArgument</code>. When the host of an embedded VM asks it to stop (<code>cl_vm_interrupt</code>), a running command stops its programs too.</p>
+<p><code>timeout(d)</code> stops the programs (<code>SIGKILL</code>, <code>TerminateProcess</code>) when the command has run for the <code>Duration</code> <code>d</code> (rounded up to milliseconds), and <code>run</code>, <code>read</code> and <code>run_status</code> return <code>error.TimedOut</code>. The programs that a program started itself are not stopped. In <code>a.pipe(b)</code> the limit is the shorter one. A limit that is not over 0 is <code>error.InvalidArgument</code>. When the host of an embedded VM asks it to stop (<code>cl_vm_interrupt</code>), a running command stops its programs too.</p>
 <p><code>start()</code> starts the command and returns it while it runs, as a <code>Process</code>, to read the stdout of the last program while it is written:</p>
-<pre><code class="language-cy">p := os.cmd({'tail', '-f', 'app.log'}).timeout_ms(60000).start()!
+<pre><code class="language-cy">p := os.cmd({'tail', '-f', 'app.log'}).timeout(time.minutes(1)).start()!
 while p.read_line()! |line|:
     if line.contains('ready'):
         break
@@ -6874,6 +7001,44 @@ print('%{failed} of %{procs.len()} failed')
 <pre><code class="language-cy">pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log').stderr_to_stdout().detach()!
 </code></pre>
 <p>The older <code>os.exec(args)</code> runs one program and returns its <code>ExecResult</code>, like <code>os.cmd(args).run_status()</code>. It panics when the program can not be started.</p>
+<a href="#modules">^topic</a>
+<h3 id="terminal-colors">Terminal colors. <a href="#terminal-colors">#</a></h3>
+<p>The <code>term</code> module styles text for a terminal: <code>term.red(text)</code>, <code>green</code>, <code>yellow</code>, <code>blue</code>, <code>gray</code>, <code>bold</code> and <code>dim</code>, and <code>term.style(text, {fg=.cyan, bg=.black, bold=true, dim=false, italic=false, underline=false})</code> for the rest. A style is written only when the output goes to a terminal that shows it, so <code>cyber app.cy > out.txt</code> and a pipe get plain text, as Node's <code>util.styleText</code> does. <code>NO_COLOR</code> (set and not empty) turns colors off and <code>FORCE_COLOR</code> (set, not empty and not <code>0</code>) turns them on (no-color.org), and <code>TERM=dumb</code> turns them off. Output to <code>eprint</code> asks about stderr:</p>
+<pre><code class="language-cy">use term
+
+print('%{term.green('ok')}  build')
+eprint(term.style('warning:', {fg=.yellow, bold=true}, .stderr) + ' the cache is old')
+</code></pre>
+<p>Each part of a style is turned off on its own (<code>\x1b[39m</code> ends the color, not everything), so a styled word can sit in a line of another style. <code>term.paint(text, style)</code> writes the codes always, <code>term.strip(text)</code> removes escape codes (CSI and OSC sequences) for the length of what a line shows, and <code>term.color_enabled(.stdout)</code> tells what <code>style</code> does. On Windows the console is asked to take the codes.</p>
+<p><code>term.size()</code> is the <code>columns</code> and <code>rows</code> of the terminal (of stdout, or stderr when stdout is not one), <code>none</code> when there is none, and <code>term.width()</code> the columns or 80. <code>COLUMNS</code> and <code>LINES</code> come first, as in Python's <code>shutil.get_terminal_size</code>:</p>
+<pre><code class="language-cy">print('-'.repeat(term.width()))
+</code></pre>
+<a href="#modules">^topic</a>
+<h3 id="signals">Signals. <a href="#signals">#</a></h3>
+<p>A Ctrl-C (SIGINT) or a <code>kill</code> (SIGTERM) ends a script at once. To finish the work first, as to save state or remove a temporary file, catch them with <code>os.trap</code>. While the <code>Trap</code> lives, its signals do not end the process: <code>trap.try_wait()</code> returns the next one that came, or <code>none</code>, without waiting, and <code>trap.wait()</code> waits for one. When the <code>Trap</code> goes away, the signals act as before it.</p>
+<pre><code class="language-cy">use os
+
+trap := os.trap({.interrupt, .terminate})
+for paths |path|:
+    if trap.try_wait() |sig|:
+        save_progress()
+        eprint('stopped by %{sig}')
+        os.exit(130)    -- as a shell reports a Ctrl-C: 128 + 2
+    convert(path)
+</code></pre>
+<p><code>trap.wait(timeout)</code> sleeps up to <code>timeout</code> (a <code>Duration</code>, made with <code>use time</code>) but wakes for a signal, so a loop that works now and then stops at once:</p>
+<pre><code class="language-cy">for:
+    check_site()
+    if trap.wait(time.minutes(1)) != none:
+        break
+</code></pre>
+<ul>
+<li>A signal that came twice is returned twice. When several came, they are returned in the order of the cases of <code>os.Signal</code>: <code>interrupt</code>, <code>terminate</code>, <code>hangup</code>, <code>quit</code>, <code>user1</code>, <code>user2</code>, <code>window_change</code>.</li>
+<li>Each <code>Trap</code> gets every signal of its own that came after it was made, also when another <code>Trap</code> catches the same signal.</li>
+<li>While a <code>Trap</code> lives, <code>time.sleep</code>, the reads of <code>net</code> and stdin (<code>os.read_line</code>, <code>os.input</code>, <code>os.read_password</code>) and the waits of <code>os.cmd</code> do not wake for a signal: wait with <code>wait(timeout)</code>. A Ctrl-C at a prompt is seen after the next Enter, so leave <code>interrupt</code> out of a <code>Trap</code> around a prompt.</li>
+<li>The Ctrl-C of a terminal also reaches the programs that <code>os.cmd(...).run()</code> runs. They end, and <code>run</code> returns <code>error.ExitStatus</code>.</li>
+<li><code>os.pid()</code> is the id of this process, and <code>os.send_signal(pid, .terminate)</code> sends a signal to a process (a <code>pid</code> of 0 or less is <code>error.InvalidArgument</code>: it would reach a group of processes). On Windows only <code>interrupt</code> comes (Ctrl-C and Ctrl-Break), and only <code>terminate</code> can be sent, which ends the process at once.</li>
+</ul>
 <a href="#modules">^topic</a>
 <h3 id="files-and-directories">Files and directories. <a href="#files-and-directories">#</a></h3>
 <p><code>os.read_file(path)</code> returns the text of a file, and <code>error.Unicode</code> when it is not UTF-8, which tells text from a binary file. <code>os.write_file(path, text)</code> replaces a file. <code>os.open_dir(path)</code> opens a directory, and <code>dir.walk()</code> goes through it and every directory below it, depth-first: a directory comes before what is in it. Each <code>os.WalkEntry</code> has <code>path</code>, relative to the walked directory and joined with <code>/</code> (<code>\</code> on Windows), <code>name</code> and <code>kind</code>. The order inside one directory is the order of the OS, so sort the paths when the order matters:</p>
@@ -6984,6 +7149,22 @@ os.write_file(work + '/data.csv', 'a,b\n1,2\n')!
 -- ... use it ...
 os.remove_dir_all(work)!
 </code></pre>
+<p>To list the files whose paths fit a pattern such as <code>src/**/*.cy</code>, see <a href="#globs" title="">Globs</a>.</p>
+<p><code>os.hostname()</code> is the name of the computer, and <code>os.home_dir()</code> the home directory of the user (<code>HOME</code>, and <code>USERPROFILE</code> on Windows), <code>none</code> when it is not set, as Go's <code>os.UserHomeDir</code>.</p>
+<p><code>os.cache_dir()</code> returns the directory for data that a program keeps between runs and that can be made again, such as downloads: <code>~/Library/Caches</code> on macOS, <code>LocalAppData</code> on Windows, and <code>XDG_CACHE_HOME</code> or <code>~/.cache</code> elsewhere, as Go's <code>os.UserCacheDir</code>. It is <code>none</code> when the variables that name it are not set. A program keeps its files in a directory of its own there, and makes it with <code>create_dir_all</code>. The age of a file is the difference between now and its modification time:</p>
+<pre><code class="language-cy">use os
+use time
+
+dir := (os.cache_dir() ?else os.temp_dir()) + '/my-tool'
+os.create_dir_all(dir)!
+path := dir + '/data.txt'
+
+-- Whether the file is there and less than a week old.
+fn fresh(path str) -> bool:
+    info := os.file_info(path) !else return false
+    mtime := time.unix(info.mtime_sec, info.mtime_nsec) !else return false
+    return time.now() - mtime < time.hours(24 * 7)
+</code></pre>
 <p><code>os.file_info(path)</code> (and <code>File.info()</code>) also tells which file a path is: <code>inode</code> and <code>device</code> together are the same for every name of one file, hard links included, and differ between two files. An <code>inode</code> alone repeats on another device, so the pair is the key:</p>
 <pre><code class="language-cy">os.write_file('a.txt', 'x')!
 os.write_file('b.txt', 'x')!
@@ -7068,6 +7249,30 @@ h.update('c'.span())
 print(h.final() == Wyhash.hash(0, 'abc'.span()))   --> true
 </code></pre>
 <a href="#modules">^topic</a>
+<h3 id="watching-files">Watching files. <a href="#watching-files">#</a></h3>
+<p><code>os.watch(path)</code> watches a directory, and every directory under it, for changes. <code>w.wait()</code> waits until something changes and returns the changes as a batch, a <code>[]os.Change</code> with the <code>kind</code> (<code>created</code>, <code>modified</code>, <code>removed</code>) and the <code>path</code>. A program that builds again when a source changes:</p>
+<pre><code class="language-cy">use os
+
+w := os.watch('src')!
+for:
+    for w.wait()! |c|:
+        print('%{c.kind} %{c.path}')
+    os.cmd({'make'}).run() !else |err|:
+        eprint('build failed: %{err}')
+</code></pre>
+<ul>
+<li>A batch ends when no change came for 50 ms (<code>{debounce=time.millis(200)}</code> changes it), or a second after its first change when they go on: an editor that saves a file, or a build that writes many, gives one batch, not one wait for each write.</li>
+<li>In a batch a path comes once, with what happened to it in the end. A file that was made and written is <code>created</code>. One that was removed and made again is <code>modified</code>. One that was made and removed is left out on Linux and Windows; on macOS it may come as <code>removed</code>.</li>
+<li>A rename is <code>removed</code> for the old path and <code>created</code> for the new one. So an editor that saves by writing a new file and renaming it over the old one gives <code>created</code> for the file (and maybe <code>removed</code> for its temporary file): to act on a save, take <code>created</code> and <code>modified</code> alike.</li>
+<li><code>path</code> is the watched path joined with the name under it (<code>src/lib/a.cy</code>), so it is relative when the watched path is. When the watched directory itself is removed, its own path comes as <code>removed</code>.</li>
+<li><code>rescan</code> means the system lost changes, because too many came at once: look at the watched path again.</li>
+<li><code>w.wait(timeout)</code> returns <code>none</code> when nothing changed for <code>timeout</code>, and <code>w.try_wait()</code> returns what came without waiting. In a fiber only the fiber waits.</li>
+<li><code>{recursive=false}</code> watches the directory without those under it. A path that is a file watches that file only, and its changes carry the path as it was given.</li>
+<li>A watch stops when its <code>Watcher</code> goes away. Changes that came before <code>os.watch</code> are not reported. After the watched directory is removed or moved away, <code>wait()</code> waits on without end: use <code>wait(timeout)</code> where that can happen.</li>
+<li>The systems differ in the details. When a directory is removed or moved, macOS and Windows may tell only of the directory, not of each path under it; when a directory is moved in, Linux tells of each path in it and macOS of the directory. A watch of a file on macOS watches its whole directory tree with FSEvents, so watch a file in a small directory rather than one in the home directory. Windows does not tell of a change to the attributes of a directory itself.</li>
+<li>Linux uses inotify, macOS FSEvents and Windows <code>ReadDirectoryChangesW</code>. Linux limits the directories that a user watches (<code>/proc/sys/fs/inotify/max_user_watches</code>); a tree beyond it is <code>error.NoSpace</code>. Changes on a network file system or through some container volumes may not come at all. WebAssembly is <code>error.Unsupported</code>.</li>
+</ul>
+<a href="#modules">^topic</a>
 <h3 id="tcp-connections">TCP connections. <a href="#tcp-connections">#</a></h3>
 <p>The <code>net</code> module connects to servers and listens for clients over TCP. <code>net.connect(host, port)</code> takes a name or an address, tries the addresses of a name one by one, and returns a <code>net.Conn</code>. <code>write</code> sends all of a <code>str</code> or bytes, <code>read(buf)</code> returns the number of bytes that arrived (0 once the other side has closed the connection), and <code>read_all()</code> reads until then. A whois server answers a line with text and closes:</p>
 <pre><code class="language-cy">use net
@@ -7091,6 +7296,8 @@ print(str(conn.read_all()!))     --> hello
 done.await()!
 </code></pre>
 <p>Tasks that <code>spawn</code> starts one after another each get a worker thread while the pool has one free (one fewer than the CPUs, and at least 2), so two servers can wait on two threads while the program talks to them. A thread that waits in a socket leaves its place to another (<a href="#worker-threads" title="">Worker threads</a>), so there can be more threads that wait on the network than CPUs.</p>
+<p>A thread that still waits in <code>accept</code>, <code>read</code>, <code>write</code>, <code>connect</code>, <code>recv_from</code>, <code>send_to</code> or an <code>http</code> request when the program ends, or when a host stops the eval (<code>cl_vm_interrupt</code>), is stopped within about 100 ms: a wait is cut into parts of at most 100 ms, and the loop around them stops the thread. So a server thread that waits for a client does not keep the program from ending, also after a <code>panic</code>. A stopped thread does not close its sockets; the end of the process does. Not cut are a wait for a name (<code>net.resolve</code>, and the lookup in <code>connect</code>, <code>listen</code>, <code>udp_bind</code> and <code>send_to</code>), <code>connect_unix</code> while the server's queue is full, and a C function that a script calls: a thread in one of them stops when the call returns.</p>
+<p>The time of <code>set_timeout</code> belongs to the handle: a connection that <code>spawn</code> moved keeps the time it had, and a <code>set_timeout</code> on one side does not change the other.</p>
 <p>A <code>Conn</code> is an <code>io.Reader</code>, so <code>io.Scanner(&conn).next_line()</code> reads a line at a time. <code>next_line(limit)</code> cuts a line at <code>limit</code> bytes, as Python's <code>readline(limit)</code> does, so that a server that sends without a line break cannot fill the memory. WebAssembly has no sockets.</p>
 <p>An address in text, as a server names another one, is split with <code>net.split_host_port</code>: <code>'whois.arin.net:4321'</code> and <code>'[::1]:8080'</code> give a <code>net.HostPort</code> (<code>host</code>, <code>port</code>), and a missing port, a port out of 0 to 65535 or a bare IPv6 address is <code>error.InvalidArgument</code>, as in Go. With a default port the port may be left out: <code>net.split_host_port('2001:db8::1', 43)</code> is the address on port 43. <code>net.join_host_port(host, port)</code> and <code>str(hp)</code> write it back, with an IPv6 address in brackets.</p>
 <p>A chain of servers, each of which may send the question on to the next, is a loop over an option: <code>while next |server|:</code> runs as long as the last answer named another server, and a <code>Set</code> of the servers already asked stops a loop of referrals. <code>examples/whois.cy</code> follows the <code>refer:</code> of IANA to a registry and on to a registrar this way, and shows each answer as it comes, so a referral that fails keeps what came before:</p>
@@ -7127,6 +7334,66 @@ done.await()!
     return res
 </code></pre>
 <a href="#modules">^topic</a>
+<h3 id="unix-sockets-and-udp">Unix sockets and UDP. <a href="#unix-sockets-and-udp">#</a></h3>
+<p><code>net.connect_unix(path)</code> connects to a Unix domain socket, as a local service such as Docker offers it, and <code>net.listen_unix(path)</code> listens on one. They give the same <code>Conn</code> and <code>Listener</code> as TCP, so <code>read</code>, <code>write</code>, <code>set_timeout</code>, <code>accept</code> and <code>spawn</code> work as above:</p>
+<pre><code class="language-cy">use net
+
+conn := net.connect_unix('/var/run/docker.sock')!
+conn.write('GET /version HTTP/1.0\r\nHost: docker\r\n\r\n')!
+print(str(conn.read_all()!))
+</code></pre>
+<ul>
+<li><code>listen_unix</code> makes the file of the socket, and fails with <code>error.AddressInUse</code> when the file is already there, also one that a server before left. Closing the listener leaves the file: remove it with <code>os.remove_file(path)</code> when the server is done.</li>
+<li>A path is at most 103 bytes on macOS and 107 on Linux and Windows, or <code>error.NameTooLong</code>. A file that is not a socket is <code>error.ConnectionRefused</code>.</li>
+<li><code>net.connect_unix(path, {timeout=d})</code> limits the wait for a server whose queue of connections is full: Linux waits for a place, macOS refuses at once.</li>
+</ul>
+<p><code>net.udp_bind(host, port)</code> returns a <code>net.UdpSocket</code> for UDP. <code>send_to(data, host, port)</code> sends one datagram, and <code>recv_from(buf)</code> waits for one and returns a <code>net.Datagram</code>: its <code>size</code> in <code>buf</code> and the <code>host</code> and <code>port</code> that sent it. A socket that only sends and reads the answers binds port 0 of every address:</p>
+<pre><code class="language-cy">sock := net.udp_bind('0.0.0.0', 0)!
+sock.set_timeout(time.seconds(2))!
+sock.send_to(query, '192.168.1.1', 53)!
+buf := []byte(65535, 0)
+d := sock.recv_from(buf.span())!
+print('%{d.size} bytes from %{d.host}:%{d.port}')
+</code></pre>
+<p>A datagram longer than <code>buf</code> is cut to it, and 65535 bytes hold any; one over 65507 bytes can not be sent (<code>error.InvalidArgument</code>). <code>send_to</code> uses the first address of a name that has the version of the socket (IPv4 or IPv6). An IPv6 socket sends to an IPv4 address as <code>::ffff:a.b.c.d</code>, and an IPv4 socket has no way to an IPv6 address (<code>error.HostNotFound</code>). A name in <code>udp_bind</code> binds its first address only: <code>'localhost'</code> is often <code>::1</code>, which a datagram to <code>127.0.0.1</code> does not reach, so bind <code>'127.0.0.1'</code>. Broadcast to <code>255.255.255.255</code> is allowed.</p>
+<a href="#modules">^topic</a>
+<h3 id="ip-addresses">IP addresses. <a href="#ip-addresses">#</a></h3>
+<p><code>net.parse_ip(text)</code> reads an IPv4 address (<code>192.0.2.1</code>) or an IPv6 address (<code>2001:db8::1</code>, <code>::ffff:192.0.2.1</code>) into a <code>net.IpAddr</code>, as Go's <code>netip.ParseAddr</code> and Python's <code>ipaddress.ip_address</code>. A part with a leading zero (<code>01.2.3.4</code>), a zone (<code>fe80::1%eth0</code>) and anything else are <code>error.InvalidArgument</code>. <code>text()</code> and <code>str(ip)</code> write it back in the short form of RFC 5952: lower case, the longest run of zero groups as <code>::</code>. Addresses compare with <code><</code>, <code><=</code>, <code>==</code> and the others, every IPv4 address before every IPv6 one, so a list of them sorts in address order. <code>add(n)</code> steps <code>n</code> addresses on or back, and is <code>none</code> past the first or the last address:</p>
+<pre><code class="language-cy">use net
+
+a := net.parse_ip('192.0.2.255')!
+print(a.add(1).?)                              --> 192.0.3.0
+print(net.parse_ip('2001:DB8:0:0:0:0:0:1')!)   --> 2001:db8::1
+print(a < net.parse_ip('::1')!)                --> true
+print(a.is_ipv4())                             --> true
+</code></pre>
+<p><code>net.parse_prefix('10.0.0.0/8')</code> reads a network into a <code>net.Prefix</code>, and <code>ip.prefix(bits)</code> gives the network of an address; the bits past the prefix are cleared. <code>first()</code> and <code>last()</code> are its ends, <code>contains(ip)</code> tells whether an address is in it, and <code>bits()</code> is the length of the prefix:</p>
+<pre><code class="language-cy">p := net.parse_prefix('2001:db8::/32')!
+print(p.last())                                --> 2001:db8:ffff:ffff:ffff:ffff:ffff:ffff
+print(p.contains(net.parse_ip('2001:db8:42::1')!))   --> true
+print(net.parse_ip('192.0.2.77')!.prefix(24)!) --> 192.0.2.0/24
+</code></pre>
+<p>A table of ranges, sorted by their first address, is searched by halves. <code>examples/ip_country.cy</code> finds the country of an address this way, in the ranges that the regional internet registries publish (<code>registry|cc|ipv4|start|count|...</code>, and for IPv6 the bits of a prefix instead of a count):</p>
+<pre><code class="language-cy">type Range:
+    first   net.IpAddr
+    last    net.IpAddr
+    country str
+
+-- The last range that starts at `ip` or before, if it ends at `ip` or after.
+fn find(scope ranges &[]Range, ip net.IpAddr) -> scope ?&Range:
+    lo, hi := 0, ranges.len()
+    while lo < hi:
+        mid := (lo + hi) / 2
+        if ranges[mid].first <= ip:
+            lo = mid + 1
+        else:
+            hi = mid
+    if lo == 0 or ranges[lo - 1].last < ip:
+        return none
+    return &ranges[lo - 1]
+</code></pre>
+<p>A constant table of networks is read with <code>.unwrap()</code>, as Go's <code>netip.MustParsePrefix</code>: the text is known to be right, and a mistake in it is a panic at its first use. <code>net.resolve(name)</code> gives addresses as text, which <code>parse_ip</code> reads.</p>
+<a href="#modules">^topic</a>
 <h3 id="http-requests">HTTP requests. <a href="#http-requests">#</a></h3>
 <p>The <code>http</code> module sends HTTP and HTTPS requests. <code>http.get(url)</code> returns an <code>http.Response</code> with the <code>status</code> code, the <code>reason</code> (<code>OK</code>), the <code>headers</code> by name in lower case, and the <code>body</code> as bytes. <code>text()</code> reads the body as UTF-8, and <code>header(name)</code> finds a header whatever its case:</p>
 <pre><code class="language-cy">use http
@@ -7137,14 +7404,146 @@ print('%{res.status} %{res.reason}')               --> 200 OK
 print(res.header('Content-Type') ?else '?')        --> text/html; charset=utf-8
 print(res.text()!.len())
 </code></pre>
-<p>A response is a <code>Response</code> whatever its status, also 404 or 500: <code>res.ok()</code> tells a 2xx. Only a request that gets no answer is an error, from <code>os.Error</code> (<code>HostNotFound</code>, <code>ConnectionRefused</code>, <code>TimedOut</code>, ...) or <code>http.HttpError</code>: <code>InvalidUrl</code>, <code>TooManyRedirects</code>, <code>TlsFailed</code> (a certificate that is not trusted) and <code>BadResponse</code> (a server that does not speak HTTP, or a body cut short). <code>timeout</code> limits the whole request, from connecting to the end of the body. Redirects to <code>http</code> and <code>https</code> URLs are followed up to <code>redirects</code> (10); with <code>redirects=0</code> the 3xx comes back as it is, and so does the redirect of a request with a body. A 303, and a 301 or 302 after a <code>POST</code>, go on with <code>GET</code>; the other methods are sent again as they are. <code>Authorization</code>, <code>Proxy-Authorization</code> and <code>Cookie</code> go only to the scheme, host and port of the URL: after a redirect elsewhere, also from <code>http</code> to <code>https</code> on the same host, they are left out. A <code>Host</code> of the caller is sent only to the server of the URL. A body in gzip, deflate or zstd is unpacked. A URL with a space or a control character is <code>error.InvalidUrl</code>; an IPv6 address in brackets (<code>http://[::1]/</code>) is not supported yet.</p>
+<p>A response is a <code>Response</code> whatever its status, also 404 or 500: <code>res.ok()</code> tells a 2xx. Only a request that gets no answer is an error, from <code>os.Error</code> (<code>HostNotFound</code>, <code>ConnectionRefused</code>, <code>TimedOut</code>, ...) or <code>http.HttpError</code>: <code>InvalidUrl</code>, <code>TooManyRedirects</code>, <code>TlsFailed</code> (a certificate that is not trusted), <code>BadResponse</code> (a server that does not speak HTTP, or a body cut short) and <code>ProxyFailed</code> (a proxy that refused the tunnel of an <code>https</code> request). <code>timeout</code> limits the whole request, from connecting to the end of the body. Redirects to <code>http</code> and <code>https</code> URLs are followed up to <code>redirects</code> (10); with <code>redirects=0</code> the 3xx comes back as it is, and so does the redirect of a request with a body. A 303, and a 301 or 302 after a <code>POST</code>, go on with <code>GET</code>; the other methods are sent again as they are. <code>Authorization</code>, <code>Proxy-Authorization</code> and <code>Cookie</code> go only to the scheme, host and port of the URL: after a redirect elsewhere, also from <code>http</code> to <code>https</code> on the same host, they are left out. A <code>Host</code> of the caller is sent only to the server of the URL. A body in gzip, deflate or zstd is unpacked. A URL with a space or a control character is <code>error.InvalidUrl</code>; an IPv6 address in brackets (<code>http://[::1]/</code>) is not supported yet.</p>
+<p><code>res.url</code> is the URL that gave the response, where the redirects led, and <code>res.redirects</code> the redirects on the way, each an <code>http.Redirect</code> with the <code>url</code> that answered, its <code>status</code>, and the <code>location</code> it led to (the <code>url</code> of the next redirect, or <code>res.url</code> after the last). The URL of a request without a path gets <code>/</code> (<code>http://github.com/</code>). With <code>redirects=0</code>, and for a request with a body, the list is empty:</p>
+<pre><code class="language-cy">res := http.get('http://github.com')!
+print('%{res.status} %{res.url}')              --> 200 https://github.com/
+for res.redirects |r|:
+    print('%{r.status} %{r.url} -> %{r.location}')
+    --> 301 http://github.com/ -> https://github.com/
+</code></pre>
+<p>These URLs leave out a user and a password (<code>http://ada:secret@host/</code>), and bytes from 0x80 up that a server put in a <code>Location</code> are percent-encoded (<code>%C2%9B</code>), so they hold no control characters. The rest of the URL, such as a query with a token, is as it was. A <code>reason</code> with a control character is <code>error.BadResponse</code>; one with bytes from 0x80 up comes as it is, and <code>reason.escape()</code> shows it safely.</p>
+<p>Requests wait on the network, so several go faster at once, one on each thread of <code>spawn</code>. <code>spawn http.get(url)</code> returns a <code>Future[http.Error!http.Response]</code>, and <code>await</code> moves the response out. <code>examples/site_checker.cy</code> checks a list of sites this way and times each request, so it spawns a function of its own that keeps what it needs in a record. A request that gets no answer becomes the record of its error:</p>
+<pre><code class="language-cy">type Check:
+    url    str
+    took   time.Duration
+    status int        -- 0 when there was no answer
+    reason str
+
+fn check(url str, timeout time.Duration) -> Check:
+    start := time.monotonic()
+    res := http.get(url, {timeout=timeout}) !else |err|:
+        return Check{url=url, took=time.monotonic() - start, status=0, reason=str(err)}
+    return Check{url=url, took=time.monotonic() - start, status=res.status, reason=res.reason}
+
+var tasks []Future[Check] = {}
+for urls |url|:
+    tasks += spawn check(url, time.seconds(10))
+for tasks |task|:
+    c := task.await()
+    print('%{c.status} %{c.took.millis()} ms %{c.url}')
+</code></pre>
+<p>The futures are awaited in the order of the list, so the lines come in that order whichever request ends first. <code>switch err:</code> with <code>case error.TimedOut => 'timed out'</code> turns the errors of <code>http.Error</code> into words. Without the timing, the futures can be those of <code>http.get</code> itself:</p>
+<pre><code class="language-cy">var tasks []Future[http.Error!http.Response] = {}
+for urls |url|:
+    tasks += spawn http.get(url)
+for tasks |task|:
+    res := task.await() !else |err|:
+        print('--- %{err}')
+        continue
+    print('%{res.status} %{res.url}')
+</code></pre>
 <p><code>http.request(method, url, opts)</code> sends another method, with <code>headers</code> and a <code>body</code>:</p>
 <pre><code class="language-cy">res := http.request('POST', 'https://httpbin.org/post', {
     headers = {'Content-Type'='application/json'},
     body = '{"name": "cyber"}',
 })!
 </code></pre>
+<p><code>http.download(url, path, opts)</code> gets a large file without holding it in memory: the body goes to the file as it arrives, and <code>res.size</code> tells its bytes. Only the body of a 2xx response is written. Another status leaves the file alone and returns its body in <code>res.body</code>, as <code>get</code> does, so check <code>res.ok()</code>:</p>
+<pre><code class="language-cy">fn fetch_data() -> !int:
+    res := http.download('https://example.com/data.zip', 'data.zip', {timeout=time.minutes(10)})!
+    if !res.ok():
+        eprint('%{res.status}: %{res.text()!}')
+        return error.Failed
+    return res.size
+</code></pre>
+<p>The body is written to a new file of a name of its own beside <code>data.zip</code>, which replaces <code>data.zip</code> once it is whole: a download that breaks off or runs out of time leaves <code>data.zip</code> as it was, and two downloads to one path do not mix their bytes. A process that is killed midway can leave a <code>.cyber-*.part</code> file behind. A body in <code>gzip</code> is unpacked as it is written, and a 204 writes no file.</p>
+<p><code>path</code> must be a regular file or not there yet: a directory is <code>error.IsADirectory</code>, and a device (<code>/dev/null</code>), a pipe or a symbolic link is <code>error.InvalidArgument</code>, before the request is sent. A file that can not be made is <code>error.NotFound</code> (no such directory), <code>error.PermissionDenied</code> or <code>error.NoSpace</code>.</p>
+<p>A request goes through the HTTP proxy of the environment, as curl, Python's <code>requests</code> and Go do: <code>https_proxy</code> (or <code>HTTPS_PROXY</code>) for <code>https</code> URLs, <code>http_proxy</code> for <code>http</code> URLs, and <code>all_proxy</code> (or <code>ALL_PROXY</code>) for both. <code>HTTP_PROXY</code> in capitals is not read, as curl does not: a CGI program finds the <code>Proxy</code> header of its request there. (On Windows the names of the environment have no case, so <code>HTTP_PROXY</code> is <code>http_proxy</code>.) <code>no_proxy</code> (or <code>NO_PROXY</code>) lists the hosts to reach directly, split by commas: <code>*</code> for all, a domain for itself and the names under it (<code>corp.example</code> and <code>.corp.example</code> both take <code>git.corp.example</code>), an IPv4 address or block (<code>10.0.0.0/8</code>), and any of these with <code>:port</code>. <code>localhost</code> and the loopback addresses never go to the proxy of the environment, so a test server on <code>127.0.0.1</code> is reached as it is. <code>proxy</code> in the options names a proxy for the request instead, which takes every host, <code>localhost</code> too, and <code>proxy=''</code> sends it without one:</p>
+<pre><code class="language-cy">-- The proxy of the office, with a user: `@` and `:` in them are percent-encoded.
+res := http.get('https://example.com', {proxy='http://me%40corp:pa%3Ass@proxy.corp:3128'})!
+-- Without the proxy of the environment.
+res2 := http.get('http://intranet.corp/', {proxy=''})!
+</code></pre>
+<p>A proxy is <code>http://host:port</code>, or <code>host:port</code> for short, and its user and password go in <code>Proxy-Authorization</code> without their percent-encoding. An <code>http</code> request goes to the proxy as it is, and its answer is the <code>Response</code>, also a 407 or a 502 of the proxy. An <code>https</code> request asks the proxy for a <code>CONNECT</code> tunnel and makes its TLS with the server of the URL through it; a proxy that refuses the tunnel is <code>error.ProxyFailed</code> (407 when it wants a user, 403, 502). Each hop of a redirect picks its proxy again. A proxy with TLS (<code>https://</code>) or SOCKS (<code>socks5://</code>) is <code>error.Unsupported</code>, and one that does not parse is <code>error.InvalidArgument</code>. A proxy that is not there gives the errors of a server that is not there (<code>ConnectionRefused</code>, <code>HostNotFound</code>, <code>TimedOut</code>): they do not tell the proxy from the server. In <code>no_proxy</code> an address matches only an address or a block, not as the end of a name, and a dot at the end of a name (<code>example.com.</code>) is left out.</p>
 <p>WebAssembly has no HTTP.</p>
+<a href="#modules">^topic</a>
+<h3 id="base64-and-hex">Base64 and hex. <a href="#base64-and-hex">#</a></h3>
+<p>The <code>encoding</code> module writes bytes as text and reads them back: base64 of RFC 4648 and hex, as Python's <code>base64</code> and <code>bytes.hex</code>, Go's <code>encoding/base64</code> and <code>encoding/hex</code>, and JavaScript's <code>Uint8Array.toBase64</code> and <code>toHex</code>. Encoding takes a <code>str</code> or bytes (<code>[]byte</code>, <code>[&]byte</code>) and gives a <code>str</code>; decoding gives <code>[]byte</code>, and <code>str.from_utf8</code> reads them as text:</p>
+<pre><code class="language-cy">use encoding
+
+print(encoding.base64_encode('user:secret'))       --> dXNlcjpzZWNyZXQ=
+bytes := encoding.base64_decode('aGVsbG8=')!
+print(str.from_utf8(bytes)!)                        --> hello
+print(encoding.hex_encode([]byte{0xca, 0xfe}))      --> cafe
+print(encoding.hex_decode('CA FE')!.len())          --> 2
+</code></pre>
+<p><code>{url=true}</code> uses the URL-safe alphabet (<code>-</code> and <code>_</code> for <code>+</code> and <code>/</code>), and <code>{pad=false}</code> leaves off the <code>=</code> at the end, as a JWT or a token in a URL has them. Decoding takes the text with or without the padding, and skips ASCII white space, so base64 broken into lines (PEM, MIME) and hex with spaces between the bytes (<code>xxd -p</code>) decode as they are; white space is space, tab, the line breaks <code>\n</code> and <code>\r</code>, and <code>\v</code> and <code>\f</code>. <code>hex_encode(data, {upper=true})</code> writes <code>A</code> to <code>F</code>; <code>hex_decode</code> reads either case:</p>
+<pre><code class="language-cy">use random
+use json
+
+token := encoding.base64_encode(random.secure_bytes(16), {url=true, pad=false})   -- 22 characters
+-- The claims of a JSON web token, `header.claims.signature`, without checking its signature.
+parts := jwt.split('.')
+claims := json.parse(str.from_utf8(encoding.base64_decode(parts[1], {url=true})!)!)!
+</code></pre>
+<p>The errors of decoding are <code>encoding.Error</code>: <code>InvalidCharacter</code> (a character of neither the alphabet nor white space, such as <code>+</code> in URL-safe base64), <code>InvalidLength</code> (base64 that ends with one character of a group, or a hex digit without its pair, also before white space) and <code>InvalidPadding</code> (<code>=</code> that does not fill the last group, or that is followed by more than white space). The bits that the last character has past the last byte are not checked, as in Go, Python and JavaScript.</p>
+<a href="#modules">^topic</a>
+<h3 id="hashes">Hashes. <a href="#hashes">#</a></h3>
+<p>The <code>hash</code> module computes cryptographic hashes and HMAC: SHA-2 (<code>.sha224</code>, <code>.sha256</code>, <code>.sha384</code>, <code>.sha512</code>), SHA-3 (<code>.sha3_256</code>, <code>.sha3_512</code>), BLAKE3, and MD5 and SHA-1 for the checksums that others still publish (both are broken for signatures). <code>hash.sha256(data)</code>, <code>sha512</code>, <code>blake3</code>, <code>sha1</code>, <code>md5</code> and <code>hash.digest(.sha384, data)</code> take a <code>str</code> or bytes and return a <code>hash.Digest</code>, whose <code>hex()</code> and <code>print</code> are lower-case hex, as <code>sha256sum</code> prints it, and whose <code>bytes</code> are the raw value. <code>hash.file(alg, path)</code> reads a file in blocks of 64 KiB, so a file larger than memory hashes too:</p>
+<pre><code class="language-cy">use hash
+
+print(hash.sha256('abc'))    --> ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+
+-- Check a download against the checksum next to it, `<hex>  <name>`.
+expected := os.read_file('app.tar.gz.sha256')!.split_once(' ').?.before
+if !hash.file(.sha256, 'app.tar.gz')!.matches(expected):
+    eprint('Checksum mismatch.')
+    os.exit(1)
+</code></pre>
+<p>A <code>hash.Hasher(alg)</code> hashes data that comes in parts: <code>update</code> with each part, then <code>finish</code> for the digest of all of them, as Python's <code>hashlib.sha256().update()</code> and Go's <code>hash.Hash</code>:</p>
+<pre><code class="language-cy">h := hash.Hasher(.blake3)
+for os.read_dir(dir)! |e|:
+    h.update(e.name)
+    h.update(os.read_file_bytes(dir + '/' + e.name)!)
+print(h.finish())
+</code></pre>
+<p>A <code>Hasher</code> is <code>NoCopy</code>, since a copy would share its state; <code>h.clone()</code> makes a hasher that goes on from the same point, for the digests of a common start with different ends. A <code>Digest</code> holds a slice, which can not be a <code>Map</code> key: key a map with <code>d.hex()</code>. Name a local <code>digest</code> or <code>sum</code> rather than <code>hash</code>, which hides the module.</p>
+<p><code>hash.hmac(alg, key, msg)</code> signs a message with a key (RFC 2104), as a webhook or an API signs its requests. Check a signature that came with a request with <code>digest.matches(hex_text)</code> or <code>hash.equal(&a, &b)</code>: they compare in a time that does not depend on where the values differ, so an attacker can not find a valid signature byte by byte, which <code>==</code> would allow. <code>matches</code> takes hex of either case with white space between the bytes, and text that is not hex matches nothing. <code>hash.equal(a, b)</code> also compares two byte slices, for a signature in base64:</p>
+<pre><code class="language-cy">fn verified(secret str, body str, signature str) -> bool:
+    return hash.hmac(.sha256, secret, body).matches(signature.strip_prefix('sha256=') ?else '')
+</code></pre>
+<p><code>hmac</code> with <code>.blake3</code> panics: BLAKE3 has a keyed mode of its own. The module does not hash passwords, which need a slow function such as Argon2.</p>
+<a href="#modules">^topic</a>
+<h3 id="urls">URLs. <a href="#urls">#</a></h3>
+<p>The <code>url</code> module reads a URL of RFC 3986 into a <code>url.Url</code> and writes one back, as Python's <code>urllib.parse</code>, Go's <code>net/url</code> and JavaScript's <code>URL</code>. The parts keep the percent-encoding of the text, and a part that is not there is <code>none</code>, so <code>text()</code> (and <code>print</code>) gives the same text back:</p>
+<pre><code class="language-cy">use url
+
+u := url.parse('https://user@example.com:8080/docs/a%20b?q=cyber+lang#top')!
+print(u.host.?)                       --> example.com
+print(u.port.?)                       --> 8080
+print(u.path)                         --> /docs/a%20b
+print(url.decode_component(u.path)!)  --> /docs/a b
+print(u.params()!.get('q').?)         --> cyber lang
+</code></pre>
+<p><code>port_or_default()</code> gives the port of the scheme when there is none (443 for <code>https</code>). A reference without a scheme or a host (<code>/a</code>, <code>../b</code>, <code>?page=2</code>) parses too, and <code>base.join(ref)</code> follows it from <code>base</code> as a browser follows a link, removing <code>.</code> and <code>..</code> segments (RFC 3986, section 5.2). A crawler resolves the links of a page this way:</p>
+<pre><code class="language-cy">page := url.parse('https://example.com/docs/guide/intro.html')!
+for {'setup.html', '../api/', '/', '//cdn.example.com/x.js', '#top'} |href|:
+    print(page.join(href)!)
+-- https://example.com/docs/guide/setup.html
+-- https://example.com/docs/api/
+-- https://example.com/
+-- https://cdn.example.com/x.js
+-- https://example.com/docs/guide/intro.html#top
+</code></pre>
+<p>A <code>url.Query</code> holds the name and value pairs of a query string in their order, as <code>URLSearchParams</code>: <code>get</code> gives the first value of a name, <code>get_all</code> all of them, and <code>add</code>, <code>set</code> and <code>remove</code> change it. <code>text()</code> encodes it as an HTML form does: a space is <code>+</code>, and a byte outside <code>A-Z a-z 0-9 - . _ ~</code> is <code>%XX</code>. A <code>url.Url</code> literal puts a URL together:</p>
+<pre><code class="language-cy">var q url.Query = {}
+q.add('q', 'rock & roll')
+q.add('page', '2')
+link := url.Url{scheme='https', host='example.com', path='/search', query=q.text()}
+print(link)                           --> https://example.com/search?q=rock+%26+roll&page=2
+</code></pre>
+<p><code>url.encode_component(s)</code> encodes one part of a URL, such as a segment of a path, with <code>%20</code> for a space (JavaScript's <code>encodeURIComponent</code>), and <code>url.decode_component(s)</code> reads <code>%XX</code> back. The errors are <code>url.Error</code>: <code>InvalidCharacter</code> (a control character or a space anywhere, or a byte that a host can not have), <code>InvalidScheme</code> (<code>1a:b</code>, <code>:x</code>), <code>InvalidPort</code> and <code>InvalidEscape</code> (<code>%</code> without two hex digits, or bytes that are not UTF-8). A host with <code>:</code> needs brackets (<code>[::1]</code>), and <code>[]</code> or an IPvFuture <code>[v1.x]</code> is an <code>InvalidCharacter</code>. <code>text()</code> keeps a path from being read back as more: without a host, a path that starts with <code>//</code> gets <code>/.</code> before it, and a path whose first segment has a <code>:</code> gets <code>./</code>. A relative base keeps the result relative: <code>url.parse('a/b')!.join('../c')!</code> is <code>c</code>. <code>parse</code> does not check what a scheme needs: <code>https:x</code> has no host, and <code>http</code> checks that when it is asked to get it.</p>
 <a href="#modules">^topic</a>
 <h3 id="json-and-toon">JSON and TOON. <a href="#json-and-toon">#</a></h3>
 <p>The <code>json</code> module parses and writes JSON (RFC 8259). The <code>toon</code> module encodes and decodes <a href="https://github.com/toon-format/spec" title="">TOON</a> (spec v4.4), a line-based form of the same data that takes fewer tokens in an LLM prompt. Both use <code>json.Value</code>:</p>
@@ -7226,6 +7625,128 @@ print(check('[1,'))         --> not JSON
 </code></pre>
 <p><code>toon.encode(v)</code> follows the spec's forms: <code>key: value</code>, nested objects by indentation, inline primitive arrays (<code>tags[2]: a,b</code>), a table for an array of uniform objects (<code>users[2]{id,name}:</code>), a keyed table for an object whose values are uniform objects (<code>env[2:]{region}:</code>), and <code>- </code> items otherwise. <code>toon.EncodeOptions</code> sets <code>indent</code> (2) and <code>delim</code> (<code>.comma</code>, <code>.tab</code> or <code>.pipe</code>). It returns <code>toon.EncodeError</code>: <code>error.Unicode</code> for a string that is not UTF-8 and <code>error.Range</code> for an <code>indent</code> below 1.</p>
 <p><code>toon.decode(src)</code> checks declared lengths, table widths, indentation and duplicate keys. <code>toon.DecodeOptions{strict=false}</code> applies the spec's non-strict recoveries. It returns <code>toon.Error</code>: <code>error.Syntax</code> with a <code>json.Diag</code> (line and column), <code>error.Unicode</code> for text that is not UTF-8, and <code>error.Range</code> when <code>indent</code> in <code>toon.DecodeOptions</code> is below 1. <code>toon.from_json</code> and <code>toon.to_json</code> return <code>toon.Error</code> too, so the names match those of <code>json.parse</code>. An unquoted token that matches the JSON number grammar is a number, others are strings (<code>05</code> stays <code>"05"</code>); numbers decode as <code>json.parse</code> reads them, and <code>toon.DecodeOptions{exact=true}</code> keeps them as text like <code>json.ParseOptions</code>. A <code>number</code> encodes in the canonical form of <code>json.fmt_number</code>. <code>toon.from_json(src)</code> and <code>toon.to_json(src)</code> convert text directly. The implementation passes the spec's 564 conformance fixtures (<code>src/test/assets/toon-spec</code>).</p>
+<a href="#modules">^topic</a>
+<h3 id="csv">CSV. <a href="#csv">#</a></h3>
+<p>The <code>csv</code> module reads and writes CSV (RFC 4180), as Python's <code>csv</code>, Go's <code>encoding/csv</code> and Rust's <code>csv</code> crate. <code>csv.parse(text)</code> gives the rows as <code>[][]str</code> and <code>csv.format(rows)</code> writes them back; a field in <code>"</code> can hold the separator, a line break and <code>""</code> for a <code>"</code>:</p>
+<pre><code class="language-cy">use csv
+
+rows := csv.parse('name,note\nAda,"likes ""tea"", math"\n')!
+print(rows[1][1])                  --> likes "tea", math
+print(csv.format_row({'a', 'b,c'}))  --> a,"b,c"
+</code></pre>
+<p><code>csv.decode(T, text)</code> reads the rows into records of a struct by the names of the header row, and <code>csv.encode(records)</code> writes them with the header, as <code>json.decode</code> and <code>json.from</code> do for JSON. A field reads <code>str</code>, <code>bool</code> (<code>true</code>, <code>false</code>, <code>1</code>, <code>0</code>), an integer, a float, an enum (its case name) or an optional of those; an empty cell is <code>none</code> for an optional and the default value for a field with one. A column that no field names is skipped:</p>
+<pre><code class="language-cy">type City:
+    name       str
+    population int
+    area       ?float
+
+cities := csv.decode(City, 'name,population,area\nSeoul,9411000,605.2\nBusan,3329000,\n')!
+print(cities[1].area)              --> none
+print(csv.encode(cities))
+--> name,population,area
+--> Seoul,9411000,605.2
+--> Busan,3329000,
+</code></pre>
+<ul>
+<li>Lines end with <code>\n</code>, <code>\r\n</code> or <code>\r</code>. A blank line is skipped, a UTF-8 byte order mark at the start is dropped, and a <code>"</code> inside a field that does not start with one is plain text. The rows of <code>parse</code> can have different numbers of fields.</li>
+<li><code>csv.Options</code> changes the format: <code>sep</code> (<code>';'</code>, <code>'\t'</code> for TSV), <code>quote</code>, <code>comment</code> (a line that starts with it is skipped), <code>trim</code> (spaces around a field are dropped when reading, and quoted when writing) and <code>crlf</code> (lines end with <code>\r\n</code> when writing; the default is <code>\n</code>).</li>
+<li><code>csv.format_row(fields)</code> writes one line without its line break, for a file written row by row. The separator, quote and comment are ASCII bytes that differ and are not line breaks; other <code>Options</code> panic.</li>
+<li>The errors are <code>csv.Error</code>: <code>Syntax</code> (a quoted field that does not end, or text after its closing <code>"</code>), and for <code>decode</code> <code>FieldCount</code> (a row with another number of fields than the header), <code>MissingField</code> (no column for a field without a default value or an optional type) and <code>Type</code> (a cell that does not convert). A <code>csv.Diag</code> tells the line, the column and why: <code>csv.parse(text, &&diag)</code>.</li>
+</ul>
+<a href="#modules">^topic</a>
+<h3 id="toml">TOML. <a href="#toml">#</a></h3>
+<p>The <code>toml</code> module reads and writes TOML 1.1 documents, the format of configuration files such as <code>Cargo.toml</code> and <code>pyproject.toml</code> (Python's <code>tomllib</code>, Rust's <code>toml</code> crate, Go's <code>BurntSushi/toml</code>). It has the shape of <code>json</code>: <code>toml.decode(T, text)</code> reads a document into a struct, <code>toml.parse(text)</code> gives a <code>toml.Table</code> to look into, and <code>toml.encode(x)</code> writes a struct, a <code>Map</code> or a <code>Table</code> as a document:</p>
+<pre><code class="language-cy">use os
+use toml
+
+type Server:
+    host str
+    port int = 8080
+    tls  ?bool
+
+type Config:
+    title   str
+    servers []Server
+
+text := '''
+title = "demo"
+
+[[servers]]
+host = "a.example"
+tls = true
+
+[[servers]]
+host = "b.example"
+prot = 22
+'''
+var diag toml.Diag = {}
+cfg := toml.decode(Config, text, &&diag)!
+print(cfg.servers[1].port)         --> 8080
+print(diag.unknown)                --> {'$.servers[1].prot'}
+print(toml.encode(&cfg)!)
+--> title = "demo"
+-->
+--> [[servers]]
+--> host = "a.example"
+--> port = 8080
+--> tls = true
+-->
+--> [[servers]]
+--> host = "b.example"
+--> port = 8080
+</code></pre>
+<ul>
+<li>A field reads what <code>json.decode</code> reads, and a key that is missing takes the field's default value, or <code>none</code> for an optional. A key that no field takes is left out and listed in <code>diag.unknown</code>, so that a script can refuse a misspelled setting: <code>if diag.unknown.len() > 0</code>.</li>
+<li>Dates and times: an offset date and time (<code>2026-12-08T09:30:00+09:00</code>) reads into a <code>time.DateTime</code> or a <code>toml.OffsetDateTime</code>, a local date (<code>2026-12-08</code>) into a <code>time.Date</code>, and a local date and time and a time of day into a <code>toml.LocalDateTime</code> and a <code>toml.LocalTime</code>, which <code>time</code> does not have. <code>time.DateTime</code> leaves out the first and the last day of TOML's range (<code>0001-01-01T00:00:00Z</code>): such a value is <code>error.Overflow</code> there, and <code>toml.OffsetDateTime</code> holds it.</li>
+<li><code>toml.Value</code> has a case for each TOML type (<code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>datetime</code>, <code>local_datetime</code>, <code>local_date</code>, <code>local_time</code>, <code>array</code>, <code>table</code>). <code>v['key']</code> and <code>v[0]</code> panic when there is no such key or element; <code>v.get('key')</code> and <code>v.at(0)</code> give <code>none</code>. TOML has no null: an integer beyond <code>int</code> is a syntax error, and <code>encode</code> refuses <code>none</code> in an array with <code>error.Type</code>.</li>
+<li><code>encode</code> writes the plain keys of a table first, then its tables as <code>[a.b]</code> sections and its arrays of tables as <code>[[a.c]]</code> sections. Comments and the layout of a document that was read are not kept: a script that changes a file and writes it back drops its comments. <code>toml.stringify(table)</code> writes a <code>Table</code> and is <code>error.Type</code> for what a document can not hold, such as a key twice in a table made by hand.</li>
+<li>A byte order mark at the start of a document is left out. The year 0000 and a leap second (<code>23:59:60</code>) are syntax errors: <code>time</code> does not hold them.</li>
+<li>The errors are <code>toml.ParseError</code> (<code>Syntax</code>, <code>Unicode</code>), <code>toml.ConvertError</code> (<code>Type</code>, <code>MissingField</code>, <code>Overflow</code>), <code>toml.Error</code> (both, of <code>decode</code>) and <code>toml.EncodeError</code> (<code>Type</code>). A key or a table defined twice tells where it was defined first, such as '<code>server</code> is already a table defined at line 3.', in <code>diag.msg</code> with <code>diag.line</code> and <code>diag.col</code>. Each call clears the <code>Diag</code> it is given.</li>
+<li><code>use toml</code> loads <code>time</code> too: it adds about 3 ms to the start of a script.</li>
+</ul>
+<a href="#modules">^topic</a>
+<h3 id="binary-data">Binary data. <a href="#binary-data">#</a></h3>
+<p>The <code>binary</code> module reads and writes numbers in bytes, as file formats and network protocols store them (Go's <code>encoding/binary</code>, Python's <code>struct</code>, Node's <code>Buffer.readUInt32LE</code>). <code>binary.read(T, data, at, endian)</code> takes a number of type <code>T</code> out of <code>data</code> from the index <code>at</code>, <code>binary.write(data, at, value, endian)</code> puts one in, and <code>binary.append(&&buf, value, endian)</code> adds one at the end. The types are <code>byte</code>, <code>r16</code>, <code>r32</code> and <code>r64</code> (unsigned), <code>i8</code>, <code>i16</code>, <code>i32</code> and <code>int</code> (signed), and <code>f32</code> and <code>float</code>; the <code>Endian</code> is <code>.little</code> or <code>.big</code>, and a one-byte type needs none. A read or write past the end panics. An unsigned value prints as a character (<code>byte</code>, <code>r32</code>) or in hex (<code>r16</code>, <code>r64</code>), so <code>int(x)</code> gives the number to compute and print with:</p>
+<pre><code class="language-cy">use binary
+
+var out []byte = {}
+binary.append(&&out, r32(0x89504e47), .big)
+binary.append(&&out, i16(-2), .little)
+print(out.len())                           --> 6
+print(binary.read(i16, out, 4, .little))   --> -2
+</code></pre>
+<p>The type of the value sets how many bytes it takes: <code>binary.append(&&buf, 5, .little)</code> writes an <code>int</code> of eight bytes, and <code>r16(5)</code> writes two.</p>
+<p>A <code>binary.Reader</code> reads one value after another from the start of some data, as for the header of a file: <code>read(T, endian)</code>, <code>take(n)</code> (the next <code>n</code> bytes), <code>take_until(b)</code> (the bytes up to a delimiter, such as the NUL of a C string), <code>skip(n)</code>, <code>rest()</code>, <code>pos</code> and <code>remaining()</code>. When the data ends first, a read is <code>error.EndOfData</code> and moves nothing. The Reader and the slices of <code>take</code> share the bytes of the data, and a copy of a Reader (<code>saved := r</code>) reads on from the same place, to look ahead:</p>
+<pre><code class="language-cy">use binary
+use os
+
+fn png_header(path str) -> !str:
+    r := binary.Reader(os.read_file_bytes(path)!)
+    if r.take(8)! != []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}:
+        return error.NotPng
+    length := int(r.read(r32, .big)!)   -- 13
+    kind := str(r.take(4)!)             -- IHDR
+    return '%{kind} %{length}'
+</code></pre>
+<a href="#modules">^topic</a>
+<h3 id="compression">Compression. <a href="#compression">#</a></h3>
+<p>The <code>compress</code> module packs and unpacks data in memory: gzip, zlib and raw deflate both ways, and zstd and xz unpacking (Python's <code>gzip</code> and <code>zlib</code>, Node's <code>zlib.gzipSync</code>, Bun's <code>Bun.gzipSync</code>). <code>compress.gzip(data)</code> and <code>compress.gunzip(data)</code> are the common pair, <code>compress.pack(format, data, level)</code> writes a <code>compress.Format</code> at a level from 1 (fastest) to 9 (smallest), and <code>compress.unpack(format, data)</code> reads one. <code>compress.unpack(data)</code> finds the format from the first bytes (<code>compress.detect</code>), so a script reads <code>.gz</code>, <code>.zst</code> and <code>.xz</code> files alike:</p>
+<pre><code class="language-cy">use compress
+use os
+
+packed := compress.gzip('hello hello hello')
+print(str(compress.gunzip(packed)!))                 --> hello hello hello
+
+for os.read_dir('logs')! |e|:
+    data := os.read_file_bytes('logs/' + e.name)!
+    text := str(compress.unpack(data) !else data)    -- a plain file as it is
+</code></pre>
+<ul>
+<li>gzip members joined one after another (<code>cat a.gz b.gz</code>) unpack to their contents joined, as <code>gunzip</code> does.</li>
+<li>Unpacking stops at 1 GiB (<code>compress.DefaultLimit</code>) with <code>error.TooBig</code>, so a small file that unpacks to far more can not take all memory; <code>compress.unpack(format, data, limit)</code> sets another limit, 0 or more. Data that is not in the format, cut short or damaged is <code>error.Corrupt</code>: the checksums of gzip and zlib are checked. Those of zstd and xz are not checked yet.</li>
+<li>Zstd and xz can not be written: <code>compress.pack(.zstd, ...)</code> panics. Old <code>.lzma</code> files and xz with a BCJ filter (<code>xz --x86</code>) are <code>error.Corrupt</code>.</li>
+<li><code>compress.detect</code> is a guess from the first bytes. A zlib header is only two bytes, and some text starts with the same two (<code>x^2</code>), so read the result of <code>unpack</code> rather than trust <code>detect</code> alone.</li>
+</ul>
 <a href="#modules">^topic</a>
 <h3 id="regular-expressions">Regular expressions. <a href="#regular-expressions">#</a></h3>
 <p>The <code>regex</code> module searches text with regular expressions. Matching never backtracks: a search takes time linear in the length of the input, whatever the pattern. The syntax is a subset of the Rust <code>regex</code> crate's, which is the default syntax of <a href="https://github.com/BurntSushi/ripgrep" title="">ripgrep</a>. A pattern that compiles here matches what it matches there:</p>
@@ -7440,8 +7961,29 @@ path.is_absolute('/usr/bin')           --> true
 <li><code>normalize</code> removes empty and <code>.</code> parts, removes a <code>..</code> together with the part before it and removes a trailing <code>/</code>. A <code>..</code> at the start of a relative path stays (<code>'../a'</code>), and <code>'/..'</code> is <code>'/'</code>. An empty path is <code>'.'</code>.</li>
 <li><code>base</code> and <code>dir</code> ignore a trailing <code>/</code>: <code>base('a/b/')</code> is <code>'b'</code> and <code>dir('a/b/')</code> is <code>'a'</code>. A path without <code>/</code> has the <code>dir</code> <code>'.'</code>.</li>
 <li><code>ext</code> is the end of the last part from its last <code>.</code>, with the <code>.</code>. A name that only starts with a <code>.</code> (<code>'.bashrc'</code>) has no extension. <code>stem</code> is the last part without <code>ext</code>.</li>
+<li><code>relative(base, target)</code> is the path from the directory <code>base</code> to <code>target</code>: <code>path.relative('a/b', 'a/c/d')</code> is <code>'../c/d'</code>, and the same place is <code>'.'</code>, as Go's <code>filepath.Rel</code> and Node's <code>path.relative</code>. It is <code>none</code> when one path is absolute and the other is not, or when <code>base</code> climbs out with <code>..</code> past the start of <code>target</code>. It reads <code>/</code> only, so on Windows paths on two drives (<code>C:/a</code>, <code>D:/b</code>) give a path that does not lead there.</li>
 </ul>
 <p><code>os.baseName</code> and <code>os.dirname</code> were removed. Use <code>path.base</code> and <code>path.dir</code>.</p>
+<a href="#modules">^topic</a>
+<h3 id="globs">Globs. <a href="#globs">#</a></h3>
+<p>The <code>glob</code> module finds files by a pattern of their paths, as a shell does. <code>glob.glob(pattern)</code> returns the paths of the files and directories that fit, sorted, as Python's <code>glob.glob(recursive=True)</code>, Node's <code>fs.glob</code> and Bun's <code>Glob.scan</code>; <code>glob.match(pattern, name)</code> tells whether a path fits, by the strings only:</p>
+<pre><code class="language-cy">use glob
+
+for glob.glob('src/**/*.{cy,zig}') |file|:
+    lines += os.read_file(file)!.lines().len()
+
+glob.match('src/**/*.{cy,zig}', 'src/std/os.zig')   --> true
+glob.match('*', '.env')                             --> false
+</code></pre>
+<ul>
+<li><code>*</code> is any run of characters but <code>/</code>, and <code>?</code> one character but <code>/</code>.</li>
+<li><code>[a-z]</code> is one of a set, and <code>[!a-z]</code> or <code>[^a-z]</code> one not in it. A <code>]</code> right after the <code>[</code> is in the set; there is no <code>\</code> inside the brackets.</li>
+<li><code>{cy,zig}</code> is one of the choices, and the choices can hold the others. Braces without a comma (<code>{a}</code>) and a <code>[</code> or <code>{</code> without its end are plain text. <code>glob.expand_braces(pattern)</code> writes the choices out.</li>
+<li><code>**</code> as a whole part is any number of directories, none included. At the end (<code>logs/**</code>) it gives everything below, files too.</li>
+<li><code>\</code> makes the next character plain: <code>\*</code> is a <code>*</code>. A pattern has <code>/</code> between its parts, on Windows too.</li>
+<li>A wildcard does not match a <code>.</code> at the start of a name, so <code>*</code> leaves out hidden files as <code>ls</code> and bash do; write the <code>.</code> to match them (<code>.*</code>, <code>**/.env</code>).</li>
+</ul>
+<p>A relative pattern reads from the current directory and gives relative paths; a pattern that ends with <code>/</code> gives directories only, with the <code>/</code>. <code>**</code> does not go into hidden directories and does not follow links to directories, so it does not loop, as bash and Node's <code>fs.glob</code> (Python's <code>glob</code> follows them). A link that points nowhere is found by its name. A directory that can not be read is skipped, and a pattern that fits nothing gives <code>{}</code>, not an error.</p>
 <a href="#modules">^topic</a>
 <h3 id="math">Math. <a href="#math">#</a></h3>
 <p>The <code>math</code> module has the functions of C's <code>math.h</code> for <code>float</code> (<code>sqrt</code>, <code>sin</code>, <code>cos</code>, <code>atan2</code>, <code>exp</code>, <code>ln</code>, <code>log10</code>, <code>round</code>, <code>floor</code>, <code>ceil</code>, <code>abs</code>, <code>hypot</code> and more), the constants <code>pi</code>, <code>e</code>, <code>inf</code> and <code>nan</code>, and tests for the values that are not numbers:</p>
@@ -7504,7 +8046,7 @@ if time.now() - b > time.hours(24):
 work()
 print((time.monotonic() - start).format())   --> 1.204375s
 </code></pre>
-<p>A <code>Duration</code> is made with <code>time.nanos(n)</code>, <code>micros</code>, <code>millis</code>, <code>seconds</code>, <code>minutes</code>, <code>hours</code> and <code>days</code> (24 hours). It adds, subtracts, negates, multiplies by an <code>int</code> and compares. A result out of the range of <code>Duration</code>, about 10000 years either way, panics with 'The duration is out of range.'. <code>d.secs()</code> and <code>d.millis()</code> return it as a whole number rounded toward zero, <code>d.to_float()</code> in seconds, and <code>d.format()</code> as text. Below a second <code>format</code> takes the largest of <code>ms</code>, <code>µs</code> and <code>ns</code> that is at most the duration, and from a second it writes hours, minutes and seconds. It keeps every digit, so <code>d.round(m)</code>, the nearest multiple of <code>m</code> (halfway away from zero), shortens it for display:</p>
+<p>A <code>Duration</code> is made with <code>time.nanos(n)</code>, <code>micros</code>, <code>millis</code>, <code>seconds</code>, <code>minutes</code>, <code>hours</code> and <code>days</code> (24 hours). The type itself is core's, so a module that does not load <code>time</code>, such as <code>os</code>, takes one; <code>time.Duration</code> names it. It adds, subtracts, negates, multiplies by an <code>int</code> and compares. A result out of the range of <code>Duration</code>, about 10000 years either way, panics with 'The duration is out of range.'. <code>d.secs()</code> and <code>d.millis()</code> return it as a whole number rounded toward zero, <code>d.to_float()</code> in seconds, and <code>d.format()</code> as text. Below a second <code>format</code> takes the largest of <code>ms</code>, <code>µs</code> and <code>ns</code> that is at most the duration, and from a second it writes hours, minutes and seconds. It keeps every digit, so <code>d.round(m)</code>, the nearest multiple of <code>m</code> (halfway away from zero), shortens it for display:</p>
 <pre><code class="language-cy">print(time.nanos(7292).format())                          --> 7.292µs
 print(time.nanos(271490000).format())                     --> 271.49ms
 print(time.millis(1500).format())                         --> 1.5s
@@ -7656,8 +8198,9 @@ rng.seed(42)                  -- starts over
 <pre><code class="language-cy">random.secure_bytes(32)       -- []byte
 random.secure_int(0..10)      -- an integer of the range, equally likely
 random.token_hex(16)          -- 32 hex digits
+random.uuid4()                -- '1b4e28ba-2fa1-41d2-883f-0016d3cca427'
 </code></pre>
-<p>They panic when the system has no secure source.</p>
+<p>They panic when the system has no secure source. <code>uuid4</code> is a UUID of version 4 (RFC 9562), as Python's <code>uuid.uuid4()</code> and JavaScript's <code>crypto.randomUUID()</code>.</p>
 <p><code>math.random()</code> was moved: write <code>random.float()</code>.</p>
 <a href="#modules">^topic</a>
 <h3 id="retrying-and-repeating">Retrying and repeating. <a href="#retrying-and-repeating">#</a></h3>
@@ -8426,7 +8969,7 @@ fn write(path str, text str) -> !void:
 <li>While an eval is suspended, <code>cl_vm_eval*</code>, <code>cl_vm_validate</code> and <code>cl_vm_compile*</code> return <code>CL_ERROR_SUSPENDED</code>. <code>cl_vm_reset</code> and <code>cl_vm_deinit</code> abandon the suspended eval first.</li>
 <li><code>cl_vm_abandon</code> drops the suspended eval with the outcome of an interrupt: the main locals are gone, the declarations stay. The panic summary names the abandoned <code>await</code>.</li>
 <li>A script can start several requests before it waits. <code>cl_vm_pending_futures</code> returns the futures the suspended eval waits for: one for <code>await</code>, the whole list for <code>Future.wait_any</code>. The host completes any of them, in any order and more than one if it likes, before the resume.</li>
-<li>Timers (<code>time.after</code>, <code>time.sleep</code> in a fiber, a <a href="#scope-deadlines" title="">scope deadline</a>) are completed by the VM, and they are not among the pending futures. An eval whose fibers wait only for timers sleeps in the VM instead of returning <code>CL_AWAIT</code>. When it waits for the host's futures and for timers, <code>cl_vm_next_timer</code> returns the nanoseconds until the next timer that can wake it, and the host resumes the eval by then at the latest, also when it completed none of its futures: <code>CL_AWAIT</code> again means it still waits. The host reads <code>cl_vm_next_timer</code> again after each resume, in a loop: a sleep of the host can end a few ms before the VM's clock reaches the timer (on Windows), and then the timer is not due yet. It returns -1 when no timer can: then a pending future with the tag 0 (one of the script) is never completed, and the host abandons the eval.</li>
+<li>Timers (<code>time.after</code>, <code>time.sleep</code> in a fiber, a <a href="#scope-deadlines" title="">scope deadline</a>) are completed by the VM, and they are not among the pending futures. An eval whose fibers wait only for timers sleeps in the VM instead of returning <code>CL_AWAIT</code>. When it waits for the host's futures and for timers, <code>cl_vm_next_timer</code> returns the nanoseconds until the next timer that can wake it, and the host resumes the eval by then at the latest, also when it completed none of its futures: <code>CL_AWAIT</code> again means it still waits. The host reads <code>cl_vm_next_timer</code> again after each resume, in a loop: a sleep of the host can end a few ms before the VM's clock reaches the timer (on Windows), and then the timer is not due yet. It returns -1 when no timer can: then a pending future with the tag 0 (one of the script) is never completed, and the host abandons the eval. While fibers wait for sockets (<code>net</code> in a fiber) it is at most 100 ms. A host that has nothing of its own to wait for calls <code>cl_vm_wait(vm, ns)</code> instead of sleeping: it returns as soon as a socket is ready or a spawned thread is done, and the host resumes the eval then.</li>
 <li>The tag given to <code>cl_future_new</code> is the host's number for the request, read back with <code>cl_future_tag</code>. Futures that the host did not create have the tag 0. Find the request of a pending future by its tag and not by its pointer: a future that the script never awaits, or that is still pending when the eval ends, is freed like any other object, and its address can be given to the next future.</li>
 <li>The host does not have to keep future pointers. A host that completes a future the eval is not waiting for at that moment keeps its pointer and retains it with <code>cl_thread_retain</code>. It releases it after it completed the future or when the eval ends with <code>CL_SUCCESS</code>. After a panic, an interrupt or <code>cl_vm_abandon</code> the heap of the eval is already freed with the futures in it: the host forgets its pointers without releasing them.</li>
 <li>All of these functions are called from the thread that runs the evals of the VM. A future is not completed from another thread.</li>

@@ -1158,6 +1158,220 @@ fn send_signal(pid int, signal Signal) -> Error!void:
             return error.NotFound
         return from_errno(code)
 
+--| Watches the files at `path` for changes: a directory and, unless `{recursive=false}`, everything under it, or a
+--| single file. `wait` returns the changes that came since, in a batch: Python's `watchfiles`, chokidar, Go's
+--| `fsnotify`. A program that runs again when a file changes:
+--| ```cy
+--| w := os.watch('src')!
+--| for:
+--|     changes := w.wait()!
+--|     for changes |c|:
+--|         print('%{c.kind} %{c.path}')
+--|     rebuild()
+--| ```
+--| `path` that is not there is `error.NotFound`. Linux has a limit of watched directories for a user
+--| (`/proc/sys/fs/inotify/max_user_watches`), past which a large tree is `error.NoSpace`. WebAssembly is
+--| `error.Unsupported`.
+fn watch(path str) -> Error!Watcher:
+    return watch(path, {})
+
+fn watch(path str, opts WatchOptions) -> Error!Watcher:
+    id := _watch_new(path, if (opts.recursive) 1 else 0)
+    if id < 0:
+        return watch_error(-id)
+    var debounce int = 0
+    if !opts.debounce.is_negative():
+        debounce = if (opts.debounce.secs() >= 1) 1_000_000_000 else opts.debounce.subsec_nanos()
+    return {id=id, root=path, is_file=_watch_is_file(id) == 1, fd=_watch_fd(id), debounce=debounce}
+
+--| How `os.watch` watches.
+type WatchOptions:
+    --| Whether the directories under a directory are watched too. A watch of a file sees that file only.
+    recursive bool = true
+    --| How long `wait` waits after a change for more of them, which come in the same batch: an editor that saves a
+    --| file writes and renames it, a build writes many files. The batch comes when no change came for this long, or
+    --| a second after its first change when they go on. Up to a second; 0 returns the changes that came at once.
+    debounce Duration = _duration(0, 50_000_000)
+
+--| What happened to a path.
+type ChangeKind enum:
+    --| It was made, or moved here.
+    case created
+    --| Its content or its attributes changed. A file that was removed and made again in one batch is `modified`. An
+    --| editor that saves by renaming a new file over the old one gives `created`: take both for a save.
+    case modified
+    --| It was removed, or moved away. A path that was made and removed in one batch is left out.
+    case removed
+    --| The system lost changes (too many of them at once): look at `path` again. It is the watched path.
+    case rescan
+
+--| A change that `Watcher.wait` returns.
+type Change:
+    kind ChangeKind
+    --| The path that changed: the watched path joined with the name under it, so relative when that was relative.
+    --| The watched path itself when it was removed.
+    path str
+
+--| The watch of `os.watch`. It stops when the `Watcher` goes away.
+type Watcher:
+    with NoCopy
+    -id int
+    -root str
+    -is_file bool
+    -- A file descriptor that is readable when changes came, -1 on Windows.
+    -fd int
+    -- `WatchOptions.debounce` in nanoseconds.
+    -debounce int
+
+fn (&Watcher) @deinit():
+    _watch_free(self.id)
+
+--| Waits for changes and returns them, at least one, in the order they first came. A path comes once, with what
+--| happened to it in the end. Stops for `cl_vm_interrupt`. In a fiber only the fiber waits.
+#[runs_script]
+fn (&Watcher) wait() -> Error![]Change:
+    return self.collect(-1)!.?
+
+--| Waits for changes up to `timeout`, `none` when none came. A batch that started within `timeout` is waited for
+--| to its end.
+#[runs_script]
+fn (&Watcher) wait(timeout Duration) -> Error!?[]Change:
+    if timeout.is_negative():
+        return self.collect(0)
+    secs := timeout.secs()
+    return self.collect(if (secs >= 4_000_000_000) 4_000_000_000_000_000_000 else secs * 1_000_000_000 + timeout.subsec_nanos())
+
+--| The changes that came, or `none`. Does not wait, also not for the rest of a batch.
+#[runs_script]
+fn (&Watcher) try_wait() -> Error!?[]Change:
+    return self.collect(0)
+
+-- The longest wait in one call of `_watch_read`, and between two looks of a fiber on Windows.
+-const WatchSliceNs = 100_000_000
+-const WatchFiberLookNs = 20_000_000
+-- The longest batch.
+-const WatchBatchNs = 1_000_000_000
+
+-- Waits up to `ns` (forever when negative) for a change, and then for the end of the batch.
+#[runs_script]
+-fn (&Watcher) collect(ns int) -> Error!?[]Change:
+    var kinds Map[str, ChangeKind] = {}
+    var order []str = {}
+    start := @mono_ns()
+    var first int = -1
+    var last int = 0
+    while:
+        now := @mono_ns()
+        var wait_ns int = 0
+        if first < 0:
+            if ns >= 0 and now - start >= ns:
+                return none
+            wait_ns = if (ns < 0 or ns - (now - start) > WatchSliceNs) WatchSliceNs else ns - (now - start)
+        else:
+            quiet := last + self.debounce
+            cap := first + WatchBatchNs
+            stop := if (quiet < cap) quiet else cap
+            if ns == 0 or now >= stop:
+                if kinds.size() > 0:
+                    var res []Change = {}
+                    for order |p|:
+                        if kinds.get(p) |k|:
+                            res += Change{kind=k, path=p}
+                            kinds.remove(p)
+                    return res
+                -- What came cancelled itself (made and removed): wait on.
+                first = -1
+                order = {}
+                if ns >= 0 and now - start >= ns:
+                    return none
+                continue
+            wait_ns = stop - now
+        raw := self.read(wait_ns)!
+        if raw.len() == 0:
+            if ns == 0 and first < 0:
+                return none
+            continue
+        got := @mono_ns()
+        if first < 0:
+            first = got
+        last = got
+        for raw.split('\x00') |line|:
+            if line.len() == 0:
+                continue
+            p := self.change_path(line[1..])
+            kind := switch line[0]:
+                case 'c' => ChangeKind.created
+                case 'm' => ChangeKind.modified
+                case 'r' => ChangeKind.removed
+                else => ChangeKind.rescan
+            if kinds.get(p) |prev|:
+                if prev == .created and kind == .removed:
+                    kinds.remove(p)
+                else prev == .created and kind == .modified:
+                    pass
+                else prev == .removed and kind == .created:
+                    kinds[p] = .modified
+                else prev == .rescan:
+                    pass
+                else:
+                    kinds[p] = kind
+            else:
+                kinds[p] = kind
+                order += p
+
+-fn (&Watcher) change_path(rel str) -> str:
+    if self.is_file or rel.len() == 0:
+        return self.root
+    if self.root.ends_with(path_sep) or self.root.ends_with('/'):
+        return self.root + rel
+    return self.root + path_sep + rel
+
+-- The raw changes that came, waiting up to `ns` when none did.
+#[runs_script]
+-fn (&Watcher) read(ns int) -> Error!str:
+    var got str = _watch_read(self.id, 0)
+    if got.len() == 0 and ns > 0:
+        if @in_fiber():
+            if self.fd >= 0:
+                await_fd_up_to(self.fd, ns)
+            else:
+                @fiber_sleep(if (ns < WatchFiberLookNs) ns else WatchFiberLookNs)
+            got = _watch_read(self.id, 0)
+        else:
+            got = _watch_read(self.id, (ns + 999_999) / 1_000_000)
+    if got.len() > 0 and got[0] == '!':
+        return watch_error(int.parse(got[1..]) !else 14)
+    return got
+
+-- In a fiber: waits until `fd` is readable or `ns` passed.
+#[runs_script]
+-fn await_fd_up_to(fd int, ns int):
+    ready := Future(void)
+    @fd_wait(as[&FutureValue[void]] ready.inner, fd, 1)
+    timer := Future(void)
+    @timer_add(as[&FutureValue[void]] timer.inner, ns)
+    var list [2]Ptr[void] = {as[Ptr[void]] ready.inner, as[Ptr[void]] timer.inner}
+    _ = @await_any(as[Ptr[void]] &list, 2)
+
+-- The `Fail` of `os_watch.zig`.
+-fn watch_error(fail int) -> Error:
+    return switch fail:
+        case 1 => error.NotFound
+        case 2 => error.PermissionDenied
+        case 3 => error.InvalidArgument
+        case 5 => error.NotADirectory
+        case 7 => error.TooManyOpenFiles
+        case 8 => error.OutOfMemory
+        case 9 => error.NoSpace
+        case 13 => error.Unsupported
+        else => error.Unknown
+
+#[bind] -fn _watch_new(path str, recursive int) -> int
+#[bind] -fn _watch_free(id int)
+#[bind] -fn _watch_fd(id int) -> int
+#[bind] -fn _watch_is_file(id int) -> int
+#[bind] -fn _watch_read(id int, ms int) -> str
+
 #[bind] -fn _trap_new(mask int) -> int
 #[bind] -fn _trap_free(id int)
 #[bind] -fn _trap_wait(id int, ms int) -> int

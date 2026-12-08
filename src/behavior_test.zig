@@ -827,6 +827,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/os.cy");
             run.case("modules/os_files.cy");
             run.case("modules/os_signal.cy");
+            run.case("modules/os_watch.cy");
             run.case("modules/hash_file.cy");
             run.case("modules/term.cy");
             run.case("modules/glob_files.cy");

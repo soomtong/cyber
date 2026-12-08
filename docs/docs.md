@@ -7361,6 +7361,29 @@ h.update('c'.span())
 print(h.final() == Wyhash.hash(0, 'abc'.span()))   --> true
 ```
 
+### Watching files.
+`os.watch(path)` watches a directory, and every directory under it, for changes. `w.wait()` waits until something changes and returns the changes as a batch, a `[]os.Change` with the `kind` (`created`, `modified`, `removed`) and the `path`. A program that builds again when a source changes:
+```cy
+use os
+
+w := os.watch('src')!
+for:
+    for w.wait()! |c|:
+        print('%{c.kind} %{c.path}')
+    os.cmd({'make'}).run() !else |err|:
+        eprint('build failed: %{err}')
+```
+- A batch ends when no change came for 50 ms (`{debounce=time.millis(200)}` changes it), or a second after its first change when they go on: an editor that saves a file, or a build that writes many, gives one batch, not one wait for each write.
+- In a batch a path comes once, with what happened to it in the end. A file that was made and written is `created`. One that was removed and made again is `modified`. One that was made and removed is left out on Linux and Windows; on macOS it may come as `removed`.
+- A rename is `removed` for the old path and `created` for the new one. So an editor that saves by writing a new file and renaming it over the old one gives `created` for the file (and maybe `removed` for its temporary file): to act on a save, take `created` and `modified` alike.
+- `path` is the watched path joined with the name under it (`src/lib/a.cy`), so it is relative when the watched path is. When the watched directory itself is removed, its own path comes as `removed`.
+- `rescan` means the system lost changes, because too many came at once: look at the watched path again.
+- `w.wait(timeout)` returns `none` when nothing changed for `timeout`, and `w.try_wait()` returns what came without waiting. In a fiber only the fiber waits.
+- `{recursive=false}` watches the directory without those under it. A path that is a file watches that file only, and its changes carry the path as it was given.
+- A watch stops when its `Watcher` goes away. Changes that came before `os.watch` are not reported. After the watched directory is removed or moved away, `wait()` waits on without end: use `wait(timeout)` where that can happen.
+- The systems differ in the details. When a directory is removed or moved, macOS and Windows may tell only of the directory, not of each path under it; when a directory is moved in, Linux tells of each path in it and macOS of the directory. A watch of a file on macOS watches its whole directory tree with FSEvents, so watch a file in a small directory rather than one in the home directory.
+- Linux uses inotify, macOS FSEvents and Windows `ReadDirectoryChangesW`. Linux limits the directories that a user watches (`/proc/sys/fs/inotify/max_user_watches`); a tree beyond it is `error.NoSpace`. Changes on a network file system or through some container volumes may not come at all. WebAssembly is `error.Unsupported`.
+
 ### TCP connections.
 The `net` module connects to servers and listens for clients over TCP. `net.connect(host, port)` takes a name or an address, tries the addresses of a name one by one, and returns a `net.Conn`. `write` sends all of a `str` or bytes, `read(buf)` returns the number of bytes that arrived (0 once the other side has closed the connection), and `read_all()` reads until then. A whois server answers a line with text and closes:
 ```cy

@@ -68,7 +68,10 @@
     `Options.proxy`(`''`면 없이), `CONNECT` 터널, `HttpError.ProxyFailed`. Zig `Client.zig`를 `src/std/http_client.zig`로
     복사해 고침(`Cyber:` 주석, Zig 올릴 때 다시 맞춤). 리뷰 반영: 끊긴 요청의 연결이 풀로 돌아가 다음 요청이 그 위에 쓰이던
     기존 버그(이제 요청마다 닫음), 본문 있는 407, `no_proxy` 끝점 · IP 접미사. Windows 미시험.
-  - 다음: `os.watch`(설계 문서부터: inotify · kqueue · `ReadDirectoryChangesW`, 생성기 꼴, fiber와의 관계).
+  - `os.watch` 끝(결정 `project_os_watch.md`): `Watcher.wait() -> []Change`(묶음, 50 ms debounce, 재귀 기본), Linux
+    inotify · macOS FSEvents(dlopen) · Windows `ReadDirectoryChangesW`(교차 컴파일만). `use os` +0.2 ms. 리뷰 반영.
+    Windows PC 시험 필요: `modules/os_watch.cy`, `modules/http_proxy.cy`.
+  - 다음: TOML(설계 문서부터). 그 뒤 sqlite · http.serve · numpy는 사용자에게 묻는다.
 - 남은 결정 대기: findings N-5(템플릿 인스턴스 메서드) · N-3 · N-4.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위

@@ -384,3 +384,14 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
   이제 `http`의 연결은 요청마다 닫는다.
 - Zig 0.17.1의 `std.http.Client`는 터널 안에서 TLS를 서버가 아니라 프록시와 맺고, `CONNECT`에 인증을 보내지 않으며, 프록시가
   클라이언트 전체에 하나다. 그래서 `src/std/http_client.zig`로 복사해 고쳤다(바뀐 곳은 `Cyber:` 주석).
+
+## 파일 바뀜 감시: `os.watch`
+
+`os.watch(path[, {recursive, debounce}]) -> Watcher`(API 빈틈 3순위의 둘째, 결정 `docs/decisions/project_os_watch.md`).
+
+- `w.wait() -> []os.Change`(하나 이상 올 때까지), `w.wait(timeout) -> ?[]Change`, `w.try_wait()`. `Change`는 `kind`
+  (`created` · `modified` · `removed` · `rescan`)와 `path`(감시한 경로에 이은 꼴). Python `watchfiles`처럼 50 ms 조용하면(최대
+  1초) 한 묶음으로 내놓고 같은 경로를 합친다(만들고 쓴 파일은 `created`, 지우고 다시 만든 파일은 `modified`).
+- 기본은 재귀. 파일 하나도 감시한다. fiber 안에서는 그 fiber만 기다린다(Windows는 20 ms마다 본다).
+- Linux inotify(새 디렉터리는 watch를 더하고 그 안을 `created`로), macOS FSEvents(dlopen, 감시 전 바뀜과 남은 `ItemCreated`
+  플래그를 ctime · birthtime으로 거른다), Windows `ReadDirectoryChangesW`. wasm은 `error.Unsupported`.

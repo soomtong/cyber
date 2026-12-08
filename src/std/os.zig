@@ -11,6 +11,7 @@ const Symbol = bindings.Symbol;
 // const ffi = @import("os_ffi.zig");
 const http = @import("../http.zig");
 const cache = @import("../cache.zig");
+const os_watch = @import("os_watch.zig");
 const is_wasm = builtin.target.cpu.arch.isWasm();
 
 const log = std.log.scoped(.os);
@@ -41,6 +42,11 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"_trap_wait",     zErrFunc(trapWait)},
     .{"_pid",           zErrFunc(pid)},
     .{"_send_signal",   zErrFunc(sendSignal)},
+    .{"_watch_new",     zErrFunc(os_watch.watchNew)},
+    .{"_watch_free",    zErrFunc(os_watch.watchFree)},
+    .{"_watch_fd",      zErrFunc(os_watch.watchFd)},
+    .{"_watch_is_file", zErrFunc(os_watch.watchIsFile)},
+    .{"_watch_read",    zErrFunc(os_watch.watchRead)},
 };
 
 const types = [_]struct{[]const u8, C.BindType}{

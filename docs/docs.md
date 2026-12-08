@@ -619,6 +619,7 @@ See [Custom types -> Operator methods](#operator-methods).
 * [Slices.](#slices)
   * [Sub-slices.](#sub-slices)
   * [Slice operations.](#slice-operations)
+  * [Spans.](#spans)
   * [Passing a slice to a function.](#passing-a-slice-to-a-function)
 * [Maps.](#maps)
   * [Map operations.](#map-operations)
@@ -1858,6 +1859,43 @@ xs := []int{1, 2}
 print(xs.pop().?)      --> 2
 print(xs.len())        --> 1
 ```
+
+### Spans.
+A span `[&]T` is a view of a run of elements that lie next to each other in memory: where the run starts and how many elements it has. It does not own the elements. They belong to a slice, an `Array`, a vector `[N]T` or a part of one of them, and the span borrows them:
+```cy
+nums := []int{1, 2, 3, 4}
+s := nums.span()
+print(s.len())              --> 4
+s[0] = 100
+print(nums)                 --> {100, 2, 3, 4}
+```
+
+A span lets one function take elements from any of these without copying them. Only the start and the length are passed:
+```cy
+fn total(xs [&]int) -> int:
+    sum := 0
+    for xs |x|:
+        sum += x
+    return sum
+
+print(total(nums))          --> 109
+print(total(nums[1..3]))    --> 5
+print(total(Array[int]{10, 20}))    --> 30
+print(total([3]int{5, 5, 5}))       --> 15
+```
+
+What a span can do follows from it being a view:
+- It reads its elements, and writes those that are not managed (`int`, `float`, `byte`, a struct of them) in place. The owner sees the change.
+- It can not grow or shrink. A span has no `append`: 'Can not find the symbol `append` in `[&]int`.' A function that resizes takes the slice itself as `&&[]T`.
+- It is a borrow. It can not outlive its owner, and the owner can not be resized while the span is alive, since that would move the elements the span points to: 'Expected exclusive access. There is another active borrow to `nums`.' A function that returns a span marks it `scope` (see [Scope borrows](#scope-borrows)).
+- `s[i..j]` is a span of a part of it, and `to_slice()` copies the elements into a new slice that the program owns and can grow.
+
+| | `[]T` slice | `[&]T` span |
+| --- | --- | --- |
+| Elements | owns them | points to those of another value |
+| Resize | `append`, `remove` | no |
+| Keep | in a field, a global, a return value | only while its owner lives |
+| Use for | storing data | lending elements to a function |
 
 ### Passing a slice to a function.
 A function takes a slice in one of four forms. Pick the one that says what the function does with it:

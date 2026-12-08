@@ -685,3 +685,37 @@ test "Every function declared in cyber.h is exported." {
 test "All declarations compile." {
     refAllDeclsRecursive(cy);
 }
+
+test "A standard module function that suspends a fiber needs #[runs_script]." {
+    // Its callers take a call of a builtin function for one that runs no code of the program and do not record the
+    // places they lend it. A wait lets the other fibers run, so the function has to say it (`sema_call.checkScriptSite`).
+    const S = struct {
+        var src: [*:0]const u8 = "";
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "stdmod")) {
+                C.mod_std(mod);
+                res[0].src = C.to_bytes(std.mem.span(src));
+                return true;
+            }
+            return C.default_loader(vm_, mod, uri, res);
+        }
+    };
+    C.setSilent(true);
+    defer C.setSilent(false);
+    for ([_][*:0]const u8{ "fn nap():\n    @fiber_sleep(1)", "#[runs_script]\nfn nap():\n    @fiber_sleep(1)" }, 0..) |src, i| {
+        const vm = C.vm_initx(zt.alloc);
+        defer C.vm_deinit(vm);
+        S.src = src;
+        C.vm_set_loader(vm, @ptrCast(&S.loader));
+        var res: C.EvalResult = undefined;
+        const code = C.vm_eval(vm, "use stdmod\nstdmod.nap()", &res);
+        if (i == 0) {
+            try zt.eq(C.ErrorCompile, code);
+            const summary = C.vm_compile_error_summary(vm);
+            defer C.vm_freeb(vm, summary);
+            try zt.expect(std.mem.indexOf(u8, summary, "`nap` can run code of the program here: it suspends a fiber or resumes one. Declare it with `#[runs_script]`.") != null);
+        } else {
+            try zt.eq(C.Success, code);
+        }
+    }
+}

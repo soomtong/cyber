@@ -396,6 +396,7 @@ fn monotonic() -> Duration:
 --| Inside a [fiber](#fibers) only the fiber pauses: it awaits `after(d)`, the other fibers of the thread run, and a
 --| fiber that is cancelled while it sleeps ends there. Elsewhere the thread pauses.
 --| The host can stop the VM while it waits (`cl_vm_interrupt`).
+#[runs_script]
 fn sleep(d Duration):
     if d._sec() < 0 or (d._sec() == 0 and d._nsec() == 0):
         return
@@ -429,6 +430,7 @@ fn after(d Duration) -> Future[void]:
 --| page := time.await_timeout(spawn fetch(url), time.seconds(5)) !else |err|:
 --|     return err
 --| ```
+#[runs_script]
 fn await_timeout(fut Future[%T], d Duration) -> TimeoutError!T:
     timer := after(d)
     var list [2]Ptr[void] = {as[Ptr[void]] fut.inner, as[Ptr[void]] timer.inner}
@@ -442,6 +444,7 @@ fn await_timeout(fut Future[%T], d Duration) -> TimeoutError!T:
 
 --| A future of a result: its error and the time out in one result, so a single `!` unwraps both. The errors are
 --| `TimeoutError || E`, or any `error` for an open `!T`.
+#[runs_script]
 fn await_timeout(fut Future[%E!%T], d Duration) -> (TimeoutError || E)!T:
     timer := after(d)
     var list [2]Ptr[void] = {as[Ptr[void]] fut.inner, as[Ptr[void]] timer.inner}
@@ -461,6 +464,7 @@ fn _in_fiber() -> bool:
 -- the monotonic time `end`. Only the fiber waits: the thread polls the socket with those of its other fibers
 -- (`fiber_wait.pollFds`, `docs/decisions/project_io_blocking_model.md` 규칙 3). A fiber that is cancelled here
 -- takes the socket out of the poll when `fut` goes away.
+#[runs_script]
 fn _await_socket(fd int, events int, end ?Duration) -> TimeoutError!void:
     fut := Future(void)
     @fd_wait(as[&FutureValue[void]] fut.inner, fd, events)

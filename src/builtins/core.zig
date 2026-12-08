@@ -1892,6 +1892,7 @@ pub fn timer_forget(t: *cy.Thread) !C.Ret {
 
 pub fn await_(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void {
     const fut = try c.semaExpr(ctx.args[0], .{});
+    try sema_call.checkScriptSite(c, null, ctx.node);
     const stmt = try c.ir.pushStmt(.await_, ctx.node, .{ .expr = fut.ir });
     try sema_call.semaCancelPad(c, @intFromPtr(stmt), ctx.node);
     out.* = try c.semaVoid(ctx.node);

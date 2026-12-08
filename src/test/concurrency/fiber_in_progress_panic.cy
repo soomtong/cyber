@@ -1,4 +1,5 @@
--- A fiber that is running can not be cancelled. Dropping the last reference to it inside its own function panics.
+-- A fiber that is running can not be dropped. Dropping the last reference to it inside its own function panics:
+-- `resume` borrows the fiber while its function runs.
 type Box:
     f ?Fiber
 
@@ -10,10 +11,18 @@ b.f = fiber entry(b)
 _ = b.f.?.resume()
 
 --cytest: panic
---panic: Fiber is still in progress.
+--panic: Cannot change `b.f` while a call or a loop up the stack borrows `b.f.?`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
---@MainPath():10:5 main:
+--@MainPath():7:5 entry:
+--    b.f = none
+--    ^
+--core:6595:5 @fiber_entry[<FuncSig>]:
+--    @call(func, &args)
+--    ^
+--core:6535:34 Fiber.resume:
+--    return @bitCast(FiberStatus, @fiber_resume(self.state))
+--                                 ^
+--@MainPath():11:5 main:
 --_ = b.f.?.resume()
 --    ^
---

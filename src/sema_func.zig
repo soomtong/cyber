@@ -972,6 +972,7 @@ pub fn matchFuncSym2(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const 
             }
             sema_call.recordCallRef(c, node, res.func);
             sema_call.markHotCall(c, res.func);
+            try sema_call.checkScriptSite(c, res.func, node);
             try cy.global_init.recordCall(c, res.func);
             try sema_call.semaCancelHoist(c);
             const expr = try c.ir.newExpr(.call, res.func.sig.ret, node, .{ 

@@ -346,3 +346,23 @@ abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zi
 - 그대로 스레드를 막는 것: 실행 중인 `os.Process`의 메서드, 파일 읽기 · 쓰기, `os.read_password`, Windows의 stdin, C 함수.
 - C API: `cl_mod_std(mod)`. 모듈을 표준 라이브러리로 표시해 core 내부 함수(`@in_fiber`, `@await_fd`)를 부르게 한다.
   CLI의 `os`가 쓴다.
+
+## fiber를 멈추는 내장 호출의 빌림 기록
+
+내장 함수 호출은 프로그램 코드를 돌리지 않는다고 보아 빌림 인자를 기록하지 않았다. 그런데 fiber를 멈추는 호출
+(`Future.await`, `time.sleep`, `Scope.join`, fiber 안의 `os` 명령 · stdin · `Trap.wait`) 동안에는 같은 스레드의 다른 fiber가
+돈다. 그 fiber가 빌린 자리를 바꾸면 깨어난 호출이 해제된 메모리를 읽었다(전역 리스트의 `G[0].await()` 도중 `G = {}`에서
+segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았다(fiber 본문이 바꾼 전역을 빌린 채 이어 씀).
+
+- 그런 호출은 이제 빌림 인자를 기록한다. 위 경우는 'Cannot change `G` while a call or a loop up the stack borrows `G[0]`,
+  which shares its memory: ...' panic이 된다.
+- `Scope`의 메서드(`start` · `join` · `abort` · `timeout` · `cancel_after`)는 `&&Scope` 대신 `&Scope`를 받는다. 상태는
+  힙에 있어 공유 빌림으로 충분하다. 그래서 `join`이 도는 동안 fiber가 같은 `^Scope`에 `start`할 수 있고, 그 scope를
+  `s.* = Scope.new()`로 바꾸면 panic이다(전에는 해제된 메모리를 읽었다). `^Scope`에서 `.*` 없이 `sc.start(...)`도 된다.
+- `join` 안의 fiber가 취소되면 scope가 'The scope is already running its fibers.'로 남던 것을 고쳤다. 다음 `join`이 남은
+  fiber를 돌린다.
+- 표준 모듈의 함수는 `#[runs_script]`로 표시한다. 표시 없이 fiber를 멈추거나 이어 돌리는 본문은 컴파일 오류다. 스크립트에는
+  쓸 수 없다('`#[runs_script]` is only for the functions of the standard modules.').
+- 남은 구멍(findings): 템플릿 타입 인스턴스의 메서드(`List[T].sort`가 부르는 사용자 `<`)는 여전히 스크립트를 돌리지 않는
+  호출로 본다. `.span()` 결과의 빌림은 기록되지 않는다.
+

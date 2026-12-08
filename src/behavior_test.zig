@@ -175,6 +175,7 @@ fn test_syntax(run: *Runner) void {
 }
 
 fn test_functions(run: *Runner) void {
+    run.case("functions/runs_script_attr_error.cy");
     run.case("functions/assign_capture_local_error.cy");
     run.case("functions/assign_error.cy");
     run.case("functions/call_at_ct.cy");
@@ -506,6 +507,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_borrow_ends.cy");
     run.case("memory/alias_loop_write_panic.cy");
     run.case("memory/alias_call_global_write_panic.cy");
+    run.case("memory/alias_fiber_await_global_panic.cy");
+    run.case("memory/alias_fiber_scope_replace_panic.cy");
+    run.case("memory/alias_fiber_resume_global_error.cy");
     run.case("memory/alias_call_map_insert_panic.cy");
     run.case("memory/alias_print_view_panic.cy");
     run.case("memory/alias_ex_borrow_panic.cy");
@@ -912,6 +916,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_cancel_deinit_suspend.cy");
     run.case("concurrency/fiber_cancel_stack_grow.cy");
     run.case("concurrency/scope.cy");
+    run.case("concurrency/scope_join_cancelled.cy");
     run.case("concurrency/scope_block.cy");
     run.case("concurrency/scope_block_no_result_error.cy");
     run.case("concurrency/scope_block_borrow.cy");

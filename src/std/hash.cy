@@ -162,6 +162,7 @@ fn blake3(data [&]byte) -> Digest:
     return digest(.blake3, data)
 
 --| The digest of the file at `path`, read in blocks, so a file larger than memory hashes too.
+#[runs_script]
 fn file(alg Algorithm, path str) -> os.Error!Digest:
     f := os.open_file(path)!
     h := Hasher(alg)

@@ -1247,12 +1247,14 @@ fn destroy_parser(parser Ptr[void]):
 --| The callback `read_line(prefix string) string` is responsible for obtaining the input.
 --| The session runs in a new `VM()`: it imports the modules of the library and nothing that the host added.
 --| A host that wants its own modules in the session makes the VM itself and uses `REPL.new(vm)`.
+#[runs_script]
 fn repl(read_line ReadLineFn) -> void:
     ctx := REPL.new()
     ctx.run(read_line)
 
 --| Starts an isolated REPL session like `repl(read_line)`, with `doc` behind the command `.doc`.
 --| `doc(query)` gets the text after `.doc` and prints what the host has to say about it.
+#[runs_script]
 fn repl(read_line ReadLineFn, doc DocFn) -> void:
     ctx := REPL.new()
     ctx.doc_fn = doc
@@ -1400,6 +1402,7 @@ fn REPL :: new(vm VM) -> REPL:
     return ctx
 
 --| Prints the intro, then reads and evaluates inputs until `.exit`.
+#[runs_script]
 fn (&&REPL) run(read_line ReadLineFn):
     self.print_intro()
     while self.read(read_line) |code|:
@@ -1454,6 +1457,7 @@ fn (&REPL) command(line str) -> bool:
 --| Reads lines until a complete input is ready.
 --| A line ending with `:` opens a block; an empty line closes one.
 --| An attribute line (`#[...]`) is held until the declaration it annotates is complete.
+#[runs_script]
 fn (&&REPL) read(read_line ReadLineFn) -> ?str:
     while:
         prefix := self.prefix()

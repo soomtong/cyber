@@ -36,6 +36,7 @@ fn Scanner :: @init(scope reader &%T, buf_size int) -> scope Scanner[T]:
     }
 
 -- Reads into the free part of the buffer once. A reader returns 0 at the end of its input.
+#[runs_script]
 -fn (&Scanner[]) read_more() -> !void:
     n := self.reader.read(self.buf.span()[self.end..self.buf.len() - 1])!
     if n == 0:
@@ -52,6 +53,7 @@ type NextRange:
 --| Returns the next piece that `next_fn` finds in the buffered input, reading more while it finds none. `next_fn`
 --| returns `none` to ask for more. At the end of the input, the rest is the last piece, and `none` follows.
 --| The errors are those of `next_fn` and of the reader, so the result is an open `!T`.
+#[runs_script]
 fn (&Scanner[]) next(next_fn ScannerNextFn) -> !?[]byte:
     return self.next(next_fn, -1)
 
@@ -59,6 +61,7 @@ fn (&Scanner[]) next(next_fn ScannerNextFn) -> !?[]byte:
 --| of the next piece. Input from outside the program can be one piece without end; this bounds the memory.
 --| A negative `limit` is none, and 0 panics. When the reader fails after part of a piece, as a connection whose
 --| time is up, that part is returned and the error comes from the next call.
+#[runs_script]
 fn (&Scanner[]) next(next_fn ScannerNextFn, limit int) -> !?[]byte:
     if limit == 0:
         -- Each piece would be empty, and the input would not move on.
@@ -119,11 +122,13 @@ fn (&Scanner[]) next(next_fn ScannerNextFn, limit int) -> !?[]byte:
 
 --| Returns the next line without its line break (`\n`, `\r\n` or `\r`). The last line can be without one.
 --| Returns `none` at the end of the input. The errors are those of the reader.
+#[runs_script]
 fn (&Scanner[]) next_line() -> !?[]byte:
     return self.next_line(-1)
 
 --| As `next_line()`, but a line longer than `limit` bytes is cut there, and the rest of it comes as the next line,
 --| as Python's `readline(limit)` does. For lines from a server or a file that can be without end.
+#[runs_script]
 fn (&Scanner[]) next_line(limit int) -> !?[]byte:
     next := fn(span [&]byte) -> !?NextRange:
         idx := index_newline(span) ?else:

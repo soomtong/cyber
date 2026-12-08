@@ -6114,6 +6114,7 @@ type Future[T Any]:
 
 --| Waits for the result. A result that can not be copied (`NoCopy`, such as a `Map` or a record that holds one)
 --| moves out: a second `await` of the same future panics.
+#[runs_script]
 fn (&Future[]) await() -> T:
     @await_(as[&FutureValue[T]] self.inner)
     if !self.inner.completed:
@@ -6185,13 +6186,14 @@ fn (&FutureValue[]) @deinit():
 
 const NullId = (1 << 32) - 1
 
-#[bind]
+#[bind, runs_script]
 fn @await_any(futures Ptr[void], len int) -> int
 
 --| Waits until one of `futures` is done and returns its index. When several are done, the first in the list.
 --| The future at that index does not wait when it is awaited.
 --| Futures of spawned threads are waited for like `await` does. When none of the futures belongs to a spawned
 --| thread, the host completes one of them (see `cl_vm_pending_futures`).
+#[runs_script]
 fn Future :: wait_any(futures [&]Future[%T]) -> int:
     while:
         idx := @await_any(as[Ptr[void]] futures.base, futures.length)
@@ -6200,6 +6202,7 @@ fn Future :: wait_any(futures [&]Future[%T]) -> int:
 
 --| Waits for every future and returns their results in the order of the list. JavaScript's `Promise.all`. A
 --| spawned thread that panicked makes this panic as its `await` does, and the futures after it are not waited for.
+#[runs_script]
 fn Future :: await_all(futures [&]Future[%T]) -> []T:
     var res []T = {}
     for 0..futures.len() |i|:
@@ -6493,6 +6496,7 @@ type Fiber:
     with NoCopy
     state Ptr[void]
 
+#[runs_script]
 fn (&Fiber) @deinit():
     -- A fiber that is in progress is cancelled. One that can not be cancelled panics below.
     _ = self.cancel()
@@ -6503,9 +6507,11 @@ fn (&Fiber) @deinit():
 --| `return`. A fiber that was never resumed is ended without the call and its arguments are released.
 --| A `@deinit` that the unwinding calls runs, and when it stops at a `suspend` or an `await` it ends there
 --| the same way. Returns whether the fiber is done afterwards. A fiber that is running is not cancelled.
+#[runs_script]
 fn (&Fiber) cancel() -> bool:
     return fiber_cancel(self.state)
 
+#[runs_script]
 -fn fiber_cancel(state Ptr[void]) -> bool:
     if @fiber_cancel(state):
         -- Never resumed. The entry frame owns the arguments: it runs once to release them, without the call.
@@ -6524,6 +6530,7 @@ fn (&Fiber) cancel() -> bool:
 
 --| Runs the fiber until it suspends or its function returns.
 --| Returns `.suspended` or `.done`. Resuming a fiber that is done returns `.done`.
+#[runs_script]
 fn (&Fiber) resume() -> FiberStatus:
     return @bitCast(FiberStatus, @fiber_resume(self.state))
 
@@ -6553,6 +6560,7 @@ fn (&Fiber) waiting() -> bool:
 --| Inside a fiber, that fiber is suspended until a future is done that one of its own fibers awaits: a fiber that
 --| it resumed last or asked `waiting()` about last, or a fiber of one of those. It returns `false` at once when
 --| none of them awaits a future.
+#[runs_script]
 fn Fiber :: wait_ready() -> bool:
     while:
         res := @fibers_wait()
@@ -6563,13 +6571,13 @@ fn Fiber :: wait_ready() -> bool:
 
 #[bind] fn @fiber_unwind(state Ptr[void]) -> bool
 
-#[bind] fn @fibers_wait() -> int
+#[bind, runs_script] fn @fibers_wait() -> int
 
 #[bind] fn @fiber_cancel(state Ptr[void]) -> bool
 
 #[bind] fn @fiber_cancelled() -> bool
 
-#[bind] fn @fiber_resume(state Ptr[void]) -> int
+#[bind, runs_script] fn @fiber_resume(state Ptr[void]) -> int
 
 --| `fiber func(args)` is this call. The arguments are evaluated now, the call happens at the first `resume`.
 fn @new_fiber(func funcptr_t[%Sig], args FnTuple[Sig]) -> Fiber:
@@ -6622,6 +6630,7 @@ type ScopeState:
 fn Scope :: new() -> Scope:
     return {queue = @scope_queue_new(), state = ^ScopeState{err = none, taken = false, running = false, deadline = false}}
 
+#[runs_script]
 fn (&&Scope) @deinit():
     if @fiber_cancelled():
         -- The fiber that holds the scope is cancelled, maybe inside `run`. Its fibers end with it and their
@@ -6639,7 +6648,7 @@ fn (&&Scope) @deinit():
             panic_unwrap_error(err)
 
 --| Adds a fiber that calls `func(args)`. The arguments are evaluated now. The fiber starts in `join`.
-fn (&&Scope) start(func funcptr_t[%Sig], args FnTuple[Sig]):
+fn (&Scope) start(func funcptr_t[%Sig], args FnTuple[Sig]):
     #if !@scope_fiber_ret(Sig.ret()):
         meta.error('A fiber of a scope must return `void`, `!void` or `E!void`.')
     -- The state takes one value slot, which is 8 bytes on every target. A reference is not.
@@ -6661,7 +6670,8 @@ fn (&Scope) active() -> int:
 --| Runs the fibers until all of them are done. A fiber that stops at `suspend` gives the others a turn.
 --| When every fiber waits for a future, the scope waits like `Fiber.wait_ready`.
 --| Returns the first error that a fiber returned. More fibers can be started after a `join`.
-fn (&&Scope) join() -> !void:
+#[runs_script]
+fn (&Scope) join() -> !void:
     self.run()
     if !self.state.taken:
         if self.state.err |err|:
@@ -6670,7 +6680,8 @@ fn (&&Scope) join() -> !void:
 
 --| Cancels the fibers that are not done (`Fiber.cancel`) and drops an error that a fiber returned.
 --| A fiber that can not be cancelled runs to its end first.
-fn (&&Scope) abort():
+#[runs_script]
+fn (&Scope) abort():
     self.cancel_all()
     self.run()
     self.state.taken = true
@@ -6679,15 +6690,15 @@ fn (&&Scope) abort():
 --| `error.TimedOut` (`TimeoutError`) unless a fiber failed first. The time counts from the call, and a later call of
 --| `timeout` or `cancel_after` replaces the deadline. A fiber is cancelled where it waits: at an `await`, a
 --| `time.sleep`, a `suspend` or a nested scope.
-fn (&&Scope) timeout(d Duration):
+fn (&Scope) timeout(d Duration):
     self.set_deadline(d, 1)
 
 --| The fibers that are not done after `d` (a `time.Duration`) are cancelled, and the scope ends without an error:
 --| the work of a fiber that repeats until it is stopped. Otherwise as `timeout`.
-fn (&&Scope) cancel_after(d Duration):
+fn (&Scope) cancel_after(d Duration):
     self.set_deadline(d, 2)
 
--fn (&&Scope) set_deadline(d Duration, mode int):
+-fn (&Scope) set_deadline(d Duration, mode int):
     secs := d.secs()
     -- Saturated: past 292 years the deadline is never due.
     ns := if (secs < 0) 0 else if (secs >= 9_000_000_000) 9_000_000_000_000_000_000 else secs * 1_000_000_000 + d.subsec_nanos()
@@ -6695,7 +6706,8 @@ fn (&&Scope) cancel_after(d Duration):
     self.state.deadline = true
 
 -- Cancels every fiber that is not done, in the order they were started, and frees the ones that are done then.
--fn (&&Scope) cancel_all():
+#[runs_script]
+-fn (&Scope) cancel_all():
     child := @scope_first(self.queue)
     while child != none:
         next := @scope_next(child)
@@ -6707,16 +6719,22 @@ fn (&&Scope) cancel_after(d Duration):
 fn @scope_new() -> Scope:
     return Scope.new()
 
+#[runs_script]
 fn @scope_abort(s &&Scope):
     s.abort()
 
+#[runs_script]
 fn @scope_join(s &&Scope) -> !void:
     return s.join()
 
--fn (&&Scope) run():
+#[runs_script]
+-fn (&Scope) run():
     if self.state.running:
         panic('The scope is already running its fibers.')
     self.state.running = true
+    -- Sets `running` back when `run` ends, also when the fiber that runs it is cancelled meanwhile: its locals are
+    -- destructed then, and a later `join` runs the fibers that are left.
+    _running := ScopeRunning{state = self.state}
     -- Whether the fibers were cancelled after an error.
     cancelled := false
     while:
@@ -6755,6 +6773,11 @@ fn @scope_join(s &&Scope) -> !void:
     if self.state.deadline and @scope_deadline_due(self.queue) != 0:
         -- It was due when no fibers were left: it is over, and the fibers of a later `start` do not see it.
         self.state.deadline = false
+
+-type ScopeRunning:
+    state ^ScopeState
+
+fn (&ScopeRunning) @deinit():
     self.state.running = false
 
 #[bind] fn @scope_queue_new() -> Ptr[void]
@@ -6762,7 +6785,7 @@ fn @scope_join(s &&Scope) -> !void:
 #[bind] fn @scope_add(queue Ptr[void], f Ptr[void])
 #[bind] fn @scope_pop(queue Ptr[void]) -> Ptr[void]
 #[bind] fn @scope_park(queue Ptr[void], f Ptr[void])
-#[bind] fn @scope_wait(queue Ptr[void]) -> bool
+#[bind, runs_script] fn @scope_wait(queue Ptr[void]) -> bool
 #[bind] fn @scope_wake_all(queue Ptr[void])
 #[bind] fn @scope_set_deadline(queue Ptr[void], ns int, mode int)
 #[bind] fn @scope_deadline_due(queue Ptr[void]) -> int
@@ -7088,12 +7111,14 @@ fn @timer_add(fut &FutureValue[void], ns int)
 
 -- For the standard modules: a fiber waits until the file descriptor `fd` is ready for `events` (`POLLIN` is 1,
 -- `POLLOUT` 4) or fails, and the other fibers of the thread run meanwhile (`fiber_wait.pollFds`).
+#[runs_script]
 fn @await_fd(fd int, events int):
     fut := Future(void)
     @fd_wait(as[&FutureValue[void]] fut.inner, fd, events)
     fut.await()
 
 -- For the standard modules: a fiber sleeps `ns` nanoseconds, as `time.sleep` does in a fiber.
+#[runs_script]
 fn @fiber_sleep(ns int):
     fut := Future(void)
     @timer_add(as[&FutureValue[void]] fut.inner, ns)

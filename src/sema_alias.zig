@@ -232,12 +232,14 @@ pub fn endCallMarks(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.E
 }
 
 /// Whether a call of `callee` can run code of the program. Like `sema_move.mayRunScript`, and a function value or a
-/// trait object argument can be called back.
+/// trait object argument can be called back. A call that suspends a fiber or resumes one runs code of the program
+/// (`#[runs_script]`).
 fn callMayRunScript(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, skip: []const bool) bool {
     const func = callee orelse return true;
     if (func.type == .userLambda or func.instance != null) return true;
     const decl = func.decl orelse return true;
     if (!c.compiler.chunks.items[decl.src()].is_builtin) return true;
+    if (cy.sema_call.funcRunsScript(func)) return true;
     for (args, 0..) |arg, i| {
         if (i < skip.len and skip[i]) continue;
         const t = arg.type.getRefLikeChild() orelse arg.type;

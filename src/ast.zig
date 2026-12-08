@@ -174,6 +174,9 @@ pub const AttributeType = enum(u8) {
     inline_,
     /// A value that can not be copied is borrowed for an inferred parameter (`#[view] fn print(x %T)`), not moved.
     view,
+    /// A function of a builtin module whose call can run code of the program: it suspends the fiber that calls it, so
+    /// that the other fibers run, or it resumes a fiber (`sema_call.funcRunsScript`).
+    runs_script,
 };
 
 const OptionType = extern struct {

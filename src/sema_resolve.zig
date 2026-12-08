@@ -1432,6 +1432,10 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
         try c.func_param_stack.append(c.alloc, sema.FuncParam.init2(type_, param.sink_param));
     }
 
+    if (ast.findAttr(func_n.attrs.slice(), .runs_script) != null and !c.compiler.chunks.items[@as(*ast.Node, @ptrCast(func_n)).src()].is_builtin) {
+        return c.reportError("`#[runs_script]` is only for the functions of the standard modules.", @ptrCast(func_n));
+    }
+
     // Get return type.
     const ret_t = try sema_type.resolve_return_type_spec(c, func_n.ret, resolve_new_types);
     if (func.type != .trait and ret_t.info.borrow_only) {

@@ -806,6 +806,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
         .suspend_stmt => {
             // Gives control back to the `resume` call of the running fiber. The frames stay on the fiber's
             // stack, so nothing is copied or destructed here.
+            try sema_call.checkScriptSite(c, null, node);
             const stmt = try c.ir.pushStmt(.suspend_, node, .{});
             try sema_call.semaCancelPad(c, @intFromPtr(stmt), node);
         },

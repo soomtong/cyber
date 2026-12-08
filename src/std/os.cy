@@ -122,6 +122,7 @@ fn stdout() -> File:
 --| Reads the next line of stdin and returns it without its line break (`\n` or `\r\n`). The last line can be
 --| without one. Returns `none` at the end of the input: when a pipe or a file runs out, or after Ctrl-D (Ctrl-Z
 --| and Enter on Windows) at a terminal. The host can stop the VM while it waits (`cl_vm_interrupt`).
+#[runs_script]
 fn read_line() -> Error!?str:
     raw := stdin_op(0, 0)
     if raw.fail != 0:
@@ -136,6 +137,7 @@ fn read_line() -> Error!?str:
 --| ```cy
 --| name := os.input('Name: ')! ?else 'stranger'
 --| ```
+#[runs_script]
 fn input(prompt str) -> Error!?str:
     if stdin().is_terminal():
         prints(prompt)
@@ -143,6 +145,7 @@ fn input(prompt str) -> Error!?str:
 
 --| Prints `prompt` and reads a line of stdin without showing what is typed, for a password. When stdin is not a
 --| terminal (a pipe), the line is read as `input` reads it, without the prompt.
+#[runs_script]
 fn read_password(prompt str) -> Error!?str:
     if stdin().is_terminal():
         prints(prompt)
@@ -154,6 +157,7 @@ fn read_password(prompt str) -> Error!?str:
     return raw.out
 
 --| Returns the rest of stdin, until its end.
+#[runs_script]
 fn read_stdin() -> Error!str:
     raw := stdin_op(1, 0)
     if raw.fail != 0:
@@ -177,6 +181,7 @@ type StdinLines:
 fn (&StdinLines) iterator() -> int:
     return 0
 
+#[runs_script]
 fn (&StdinLines) next(count &int) -> Error!?str:
     line := read_line()!
     if line == none:
@@ -190,6 +195,7 @@ fn (&StdinLines) next(count &int) -> Error!?str:
 -- `CmdFail.would_block` (13), and the fiber waits until stdin can be read. Nothing is taken from stdin while it
 -- waits, so a fiber that is cancelled then loses no input. A password is read with the thread, as the terminal
 -- does not echo meanwhile.
+#[runs_script]
 -fn stdin_op(op int, n int) -> CmdRaw:
     flag := 0
     #if meta.system() == .macos or meta.system() == .linux:
@@ -278,7 +284,7 @@ fn copy_file(src_path str, dst_path str) -> Error!void:
         #else:
             buf := []byte(64 * 1024, 0)
             while:
-                n := src.read(buf.span()) !else |err|:
+                n := src.read_plain(buf.span()) !else |err|:
                     if err == error.Interrupted:
                         continue
                     return err
@@ -456,6 +462,7 @@ fn chdir(path str) -> Error!void:
 --| a program that a signal stopped. A program that can not be started is a panic (`error.NotFound` and the like).
 --| It is `os.cmd(args).run_status()` with a panic for an error. `cmd` gives the errors as values, and pipes, a
 --| working directory, environment variables, input and a time limit.
+#[runs_script]
 fn exec(args AsSpan[str]) -> ExecResult:
     raw := cmd(args).launch(2)
     if raw.fail != 0:
@@ -614,6 +621,7 @@ fn (&Cmd) timeout(d Duration) -> Cmd:
 --| `error.TimedOut` when the time limit passed, and `error.NotFound`, `error.PermissionDenied` and the like when a
 --| program can not be started or a file can not be opened.
 --| When the host asks the VM to stop (`cl_vm_interrupt`), the stages are stopped and so is the VM.
+#[runs_script]
 fn (&Cmd) run() -> RunError!void:
     raw := self.launch(0)
     if raw.fail != 0:
@@ -625,6 +633,7 @@ fn (&Cmd) run() -> RunError!void:
 --| Without `stdin` or `stdin_file`, the first stage reads an empty input.
 --| Returns the errors of `run`, `error.TooBig` when the output is over 10 MiB, and `error.InvalidArgument` when
 --| `stdout_file` or `stdout_append` sent the output to a file.
+#[runs_script]
 fn (&Cmd) read() -> RunError!str:
     if self.out_io != 0:
         return error.InvalidArgument
@@ -643,6 +652,7 @@ fn (&Cmd) read() -> RunError!str:
 --| Returns an error only when a program can not be started or a file can not be opened (`error.NotFound` and
 --| the like), when the time limit passed (`error.TimedOut`), or when stdout or stderr is over 10 MiB
 --| (`error.TooBig`).
+#[runs_script]
 fn (&Cmd) run_status() -> CmdError!ExecResult:
     raw := self.launch(2)
     if raw.fail != 0:
@@ -651,6 +661,7 @@ fn (&Cmd) run_status() -> CmdError!ExecResult:
 
 -- Hands the stages to the host as flat spans. `counts` has three numbers per stage: arguments, environment pairs
 -- and the `CmdIo` of stderr.
+#[runs_script]
 -fn (&Cmd) launch(mode int) -> CmdRaw:
     var args []str = {}
     var counts []int = {}
@@ -698,6 +709,7 @@ fn (&Cmd) run_status() -> CmdError!ExecResult:
 --|     print('> ' + line)
 --| p.wait()!
 --| ```
+#[runs_script]
 fn (&Cmd) start() -> CmdError!Process:
     if self.out_io != 0:
         return error.InvalidArgument
@@ -718,6 +730,7 @@ fn (&Cmd) start() -> CmdError!Process:
 --| ```cy
 --| pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log').stderr_to_stdout().detach()!
 --| ```
+#[runs_script]
 fn (&Cmd) detach() -> CmdError!int:
     if self.limit_ms != 0:
         return error.InvalidArgument
@@ -1066,6 +1079,7 @@ fn (&Trap) try_wait() -> ?Signal:
 
 --| Waits for the next signal. Stops for `cl_vm_interrupt`. In a fiber only the fiber waits, and it looks for a
 --| signal every 20 ms.
+#[runs_script]
 fn (&Trap) wait() -> Signal:
     if @in_fiber():
         while:
@@ -1088,6 +1102,7 @@ fn (&Trap) wait() -> Signal:
 --|         print('stopped by %{sig}')
 --|         break
 --| ```
+#[runs_script]
 fn (&Trap) wait(timeout Duration) -> ?Signal:
     if timeout.is_negative():
         return self.wait_up_to(0)
@@ -1343,7 +1358,14 @@ fn read_file(path str) -> (Error || Utf8Error)!str:
 --| Reads the file contents from `path` as bytes.
 fn read_file_bytes(path str) -> Error![]byte:
     file := open_file(path)!
-    return file.read_all()
+    -- An opened file is never stdin: its reads do not suspend a fiber (`#[runs_script]` of `File.read_all`).
+    res := []byte{}
+    buf := [4096]byte(0)
+    while:
+        read := file.read_plain(buf[..])!
+        if read == 0:
+            return res
+        res += buf[0..read]
 
 --| Removes an empty directory at `path`.
 fn remove_dir(path str) -> Error!void:
@@ -1827,9 +1849,11 @@ fn (&File) info() -> Error!FileInfo:
 
 --| Returns number of bytes read. If 0 is returned, then the file has reached the end. Implements `io.Reader`
 --| (`io.Reader.read` returns an open `!int`, and `os.Error!int` stands for it).
+#[runs_script]
 fn (&File) read(buf [&]byte) -> Error!int:
     return self.read_span(buf)
 
+#[runs_script]
 -fn (&File) read_span(buf [&]byte) -> Error!int:
     if self.std == 1:
         -- Through the buffer of `read_line`, which has what it read past its line.
@@ -1841,6 +1865,10 @@ fn (&File) read(buf [&]byte) -> Error!int:
         for 0..raw.out.len() |i|:
             buf[i] = raw.out[i]
         return raw.out.len()
+    return self.read_plain(buf)
+
+-- A read of a file that is not stdin, which does not suspend a fiber.
+-fn (&File) read_plain(buf [&]byte) -> Error!int:
     #if meta.system() == .windows:
         var bytes_read windows.DWORD = 0
         result := kernel32.ReadFile(self.fd, as buf.base, windows.DWORD(buf.length), &bytes_read, none)
@@ -1853,6 +1881,7 @@ fn (&File) read(buf [&]byte) -> Error!int:
             return last_error()
         return read
 
+#[runs_script]
 fn (&File) read(bytes int) -> Error![]byte:
     buf := []byte(bytes, 0)
     read := self.read_span(buf.span())!
@@ -1860,6 +1889,7 @@ fn (&File) read(bytes int) -> Error![]byte:
     return buf
 
 --| Reads to the end of the file.
+#[runs_script]
 fn (&File) read_all() -> Error![]byte:
     res := []byte{}
     buf := [4096]byte(0)
@@ -1872,6 +1902,7 @@ fn (&File) read_all() -> Error![]byte:
 
 --| Returns number of bytes read to the buffer `to`.
 --| If read bytes is less than `to.len()`, the end of file was reached.
+#[runs_script]
 fn (&File) read_fill(as_buf AsSpan[byte]) -> Error!int:
     buf := as_buf.span()
     i := 0
@@ -1885,6 +1916,7 @@ fn (&File) read_fill(as_buf AsSpan[byte]) -> Error!int:
 --| Reads the next line and returns it without its line break (`\n` or `\r\n`), or `none` at the end of the file.
 --| A file other than stdin is read one byte at a time, so that nothing past the line is consumed: use
 --| `io.Scanner` to read many lines.
+#[runs_script]
 fn (&File) read_line() -> Error!?str:
     if self.std == 1:
         return read_line()

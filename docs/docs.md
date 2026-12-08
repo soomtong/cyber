@@ -5110,7 +5110,11 @@ for h.xs |x|:
 - The unit is memory, not the object: another field of the same object can change (`p.b = v` in a loop over `p.a`).
 - A call's record ends when the call returns, so `g.xs = plus(&g.xs)` works. A `return`, a `break` or an error ends it too.
 - Code that goes through locals only is not checked. A builtin method that runs no code of the program (`h.xs.len()`) is
-  not recorded.
+  not recorded. A builtin call that suspends a [fiber](#fibers) or resumes one is recorded: while it waits, the other
+  fibers of the thread run. `G[0].await()` borrows `G[0]` until the future is done, so another fiber that does
+  `G = {}` meanwhile panics; copy the future out first (`fut := G[0]`) when the list can change. `time.sleep`,
+  `Future.await`, `Scope.join`, `Fiber.resume`, `Fiber.cancel` and the waits of `os` (a command, stdin, `Trap.wait`)
+  are such calls.
 - A borrow kept in a local (`r := &h.xs`, `r := &h.xs[0]`) is recorded for its statement only. After that statement nothing
   checks it: with `h2 := h`, `h2.xs = {'zz'}` frees what `r` points to, and reading `r` then reads freed memory. That can
   print a wrong value or abort the process. Do not keep such a borrow in a local across a change through another name.
@@ -6117,7 +6121,7 @@ fn run() -> A!void:
     scope |s|:
         s.start(work, {})
 ```
-When the body uses the name in another way than `s.start(...)`, `s.active()`, `s.timeout(d)` and `s.cancel_after(d)` (passing `&&s` to a function, calling `s.join()`), other code could start any fiber, and the error is any `error`.
+When the body uses the name in another way than `s.start(...)`, `s.active()`, `s.timeout(d)` and `s.cancel_after(d)` (passing `&s` or `&&s` to a function, calling `s.join()`), other code could start any fiber, and the error is any `error`.
 
 ### Scope borrows.
 Because the fibers are done when the block is left, `start` on the name of the block takes borrows. A fiber can read and write a value of the function that holds the block without a `^T` reference:

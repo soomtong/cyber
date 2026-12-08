@@ -586,8 +586,37 @@ pub fn checkCallee(c: *cy.Chunk, func: *cy.Func, node: *ast.Node) !void {
     if (inst.failed) return cy.template.failedInstance(c, node);
 }
 
+/// Whether a call of `func`, a function of a builtin module, can run code of the program: declared with
+/// `#[runs_script]`. Such a call suspends the fiber that makes it, and the other fibers of the thread run meanwhile, or
+/// it resumes a fiber (`Fiber.resume`, `Fiber.cancel`). It can not be taken as one that runs none
+/// (`sema_alias.callMayRunScript`, `sema_move.mayRunScript`).
+pub fn funcRunsScript(func: *cy.Func) bool {
+    const decl = func.decl orelse return false;
+    if (decl.type() != .funcDecl) return false;
+    return ast.findAttr(decl.cast(.funcDecl).attrs.slice(), .runs_script) != null;
+}
+
+/// In the body of a function of a builtin module: a site that can run code of the program (an `await`, a `suspend`, or
+/// a call of a function with `#[runs_script]`, `callee`) needs the function to be declared with `#[runs_script]` too, so
+/// that its callers see it. A lambda is a function value, which callers already take as code of the program.
+pub fn checkScriptSite(c: *cy.Chunk, callee: ?*cy.Func, node: *ast.Node) !void {
+    if (callee) |func| {
+        if (!funcRunsScript(func)) return;
+    }
+    const proc_func = c.proc().func orelse return;
+    if (proc_func.type == .userLambda) return;
+    // A destruction routine (`@destruct[Scope]`) is called by the compiler, not with borrows that a caller marks.
+    if (proc_func.instance != null and isCancelKeepFunc(c.compiler, proc_func)) return;
+    // The source of the declaration: an instance (`Future[T].await`) is checked with the chunk that made it.
+    const decl = proc_func.decl orelse return;
+    if (!c.compiler.chunks.items[decl.src()].is_builtin) return;
+    if (funcRunsScript(proc_func)) return;
+    return c.reportErrorFmt("`{}` can run code of the program here: it suspends a fiber or resumes one. Declare it with `#[runs_script]`.", &.{v(proc_func.name())}, node);
+}
+
 pub fn sema_call_ir(c: *cy.Chunk, func: *cy.Func, args: []const *ir.Expr, node: *ast.Node) !sema.ExprResult {
     try checkCallee(c, func, node);
+    try checkScriptSite(c, func, node);
     recordCallRef(c, node, func);
     markHotCall(c, func);
     try cy.global_init.recordCall(c, func);

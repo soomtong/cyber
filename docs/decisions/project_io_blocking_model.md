@@ -136,11 +136,30 @@
   - `os`를 표준 모듈로 표시하면 컴파일러가 `os` 호출을 "스크립트를 돌리지 않음"으로 보아 빌림 인자의 런타임 표시를 뺀다.
     그런데 fiber를 멈추는 `os` 호출 동안 다른 fiber의 스크립트가 돈다. `time.sleep` · `Future.await`에도 있던 구조이고
     메모리 오류는 재현되지 않았다. 멈출 수 있는 builtin 호출을 "스크립트를 돌릴 수 있음"으로 보는 것을 할 일로 둔다.
+    → 2026-12-08 고침(아래 "빌림 기록").
+
+## 빌림 기록: `#[runs_script]` (2026-12-08, 사용자: "빌림 검사 빈틈부터 진행합시다")
+
+- 재현: 전역 `[]Future[int]`의 `G[0].await()` 도중 다른 fiber가 `G = {}` → segfault. 이제 'Cannot change `G` while a call or a
+  loop up the stack borrows `G[0]`, ...' panic.
+- 표준 모듈 함수에 `#[runs_script]`를 붙이면 호출부가 그 호출을 스크립트를 돌리는 호출로 보아 빌림 인자를 기록한다
+  (`sema_call.funcRunsScript`). fiber를 멈추는 호출과 fiber를 이어 돌리는 호출(`Fiber.resume` · `cancel`) 둘 다다.
+- 표시는 손으로 하되 컴파일러가 맞춘다(`sema_call.checkScriptSite`): 표준 모듈 본문에서 `await` · `suspend` · 표시된 함수 호출이
+  있으면 둘러싼 함수도 표시해야 한다. 뿌리는 `@await_`(IR `await_`), `suspend`, 호스트 함수 `@await_any` · `@fibers_wait` ·
+  `@scope_wait` · `@fiber_resume`. 람다와 `@destruct` 인스턴스는 면제. 인스턴스화되지 않는 템플릿 본문은 검사되지 않아 이름으로
+  훑었다(리뷰가 다시 훑음). 스크립트에는 쓸 수 없다.
+- 효과 분석(호출 그래프 위 전파)을 택하지 않은 이유: 표준 모듈 본문은 닿을 때 검사해(`lazy_bodies`) 호출부를 검사할 때 callee
+  본문이 아직 없다. 선언에 적으면 순서와 무관하다.
+- `Scope` 메서드는 `&&Scope` → `&Scope`. `join`이 배타 기록을 남기면 fiber가 같은 `^Scope`에 `start`하는 패턴
+  (`concurrency/scope.cy`)이 막힌다. 상태는 `Ptr` · `^ScopeState`에 있어 공유 빌림으로 충분하고, scope 교체는 panic이 된다.
+  `@scope_join(s &&Scope)`는 `&&`로 둬 `scope |s|` 본문의 `&s` 넘기기를 막는다.
+- 곁고침: `join` 안 fiber가 취소되면 `running`이 남던 것(HEAD에도 있음). `ScopeRunning`의 `@deinit`이 되돌린다.
+- 비용: `File.read`를 `^H` 필드로 300만 번 부르면 +8.7%(호출당 약 35 ns), 지역 변수면 +1.8%(ReleaseSafe, 리뷰 측정).
+  `read_file_bytes` · `copy_file`은 stdin이 아니라 `File.read_plain`을 써 표시가 퍼지지 않게 했다.
+- 남은 구멍(findings N-5 · N-6): 템플릿 타입 인스턴스 메서드가 타입 인자의 메서드를 부르는 경우, `.span()` 결과의 빌림.
 
 ## 할 일
 
 - fiber 안의 `os.Process` 읽기 · 기다리기: 파이프 fd를 `@await_fd`로 기다린다(POSIX). Windows는 워커로.
 - `Trap`을 `Future`로(`wait_any`에 신호를 섞기, `project_future_timeout.md`).
-- 멈출 수 있는 builtin 호출(`time.sleep`, `Future.await`, fiber 안의 `os` · `net` 대기)을 빌림 검사에서 "스크립트를 돌릴 수
-  있음"으로 보기(`sema_move.mayRunScript`, `sema_alias.callMayRunScript`).
 - 넘김 경로의 시작 비용(+0.6 ms): 워커 제출을 Zig 호스트 함수로.

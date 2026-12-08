@@ -871,7 +871,8 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
 
 /// Whether `expr` may run code of the program, which could change a global. A call of a builtin function that is not
 /// an instance of a template (`k.concat('!')`, `xs.len()`) runs no code of the program: a template instance can call
-/// a method of its type argument (`<`, `==`, a hash).
+/// a method of its type argument (`<`, `==`, a hash). A call that suspends a fiber or resumes one runs code of the
+/// program (`#[runs_script]`).
 fn mayRunScript(c: *cy.Chunk, expr: *ir.Expr) bool {
     return switch (expr.code) {
         .local, .captured, .global, .const8, .const16, .const32, .const64, .truev, .falsev, .voidv, .undef,
@@ -893,6 +894,7 @@ fn mayRunScript(c: *cy.Chunk, expr: *ir.Expr) bool {
             if (func.type == .userLambda or func.instance != null) return true;
             const decl = func.decl orelse return true;
             if (!c.compiler.chunks.items[decl.src()].is_builtin) return true;
+            if (cy.sema_call.funcRunsScript(func)) return true;
             for (call.args[0..call.numArgs]) |arg| {
                 if (mayRunScript(c, arg)) return true;
             }

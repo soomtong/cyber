@@ -2,21 +2,17 @@ use time
 
 -- `await` suspends the fiber while it borrows `G[0]`: another fiber that changes `G` meanwhile would free what the
 -- call reads when it resumes.
-global G []Future[int] = {}
-
-fn slow() -> int:
-    time.sleep(time.millis(100))
-    return 7
+global G []Future[void] = {}
 
 fn waiter() -> !void:
-    v := G[0].await()
-    print(v)
+    G[0].await()
+    print('done')
 
 fn clearer() -> !void:
     time.sleep(time.millis(20))
     G = {}
 
-G << spawn slow()
+G << time.after(time.millis(100))
 scope |s|:
     s.start(waiter, {})
     s.start(clearer, {})
@@ -25,7 +21,7 @@ scope |s|:
 --panic: Cannot change `G` while a call or a loop up the stack borrows `G[0]`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
 --
 --[trace]
---@MainPath():17:5 clearer:
+--@MainPath():13:5 clearer:
 --    G = {}
 --    ^
 --core:6807:13 @scope_entry[<FuncSig>]:
@@ -40,6 +36,6 @@ scope |s|:
 --core:6728:12 @scope_join:
 --    return s.join()
 --           ^
---@MainPath():20:1 main:
+--@MainPath():16:1 main:
 --scope |s|:
 --^

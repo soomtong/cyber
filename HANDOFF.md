@@ -59,7 +59,10 @@
   - 남긴 것은 결정 문서 "할 일": `Process` 메서드 · 파일은 스레드를 막음, 넘김 경로 시작 +0.6 ms, `Trap.wait` 50 Hz,
     멈출 수 있는 builtin 호출의 빌림 검사, 연결마다 fiber를 더하는 scope.
   - Windows PC 시험 못 함(꺼짐, `No route to host`): `net_fiber.cy` · `fiber_offload.cy`(신호 · `sh` 사례는 POSIX만).
-- 다음: 3순위를 할지 사용자 결정. HTTP 프록시는 3순위.
+  - 빌림 기록 빈틈(사용자: "빌림 검사 빈틈부터 진행합시다"): fiber를 멈추거나 이어 돌리는 내장 호출이 빌림 인자를 기록하지
+    않아 다른 fiber가 바꾼 전역을 읽던 use-after-free. `#[runs_script]` 속성과 컴파일러 일치 검사, `Scope` 메서드 `&Scope`화,
+    `join` 취소 뒤 `running` 고침. 결정 문서 "빌림 기록" 절. 리뷰 반영(`Fiber.resume` · `cancel`). 남은 것 findings N-5 · N-6.
+- 다음: findings N-5(템플릿 인스턴스 메서드) · N-3 · N-4, 아니면 3순위(사용자 결정). HTTP 프록시는 3순위.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

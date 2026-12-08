@@ -21,7 +21,7 @@
 ## 빌림 · 이동 · 메모리 모델
 
 - [borrow_model](project_borrow_model.md) — 빌림 모델: 지역에 저장된 빌림을 세고, 그 지역의 마지막 사용 뒤에 풀린다
-- [borrow_mutability](project_borrow_mutability.md) — `&T`는 읽기 전용이 아니다: `&`/`&&`는 무효화로 갈린다, `&const T`는 미룸
+- [borrow_mutability](project_borrow_mutability.md) — `&T`는 읽기 전용이 아니다: `&`/`&&`는 무효화로 갈린다, 불변 주인(`str`)의 span은 `[&const]T`, `&const T`는 미룸
 - [alias_exclusivity](project_alias_exclusivity.md) — 전역 · `^` 뒤 자리의 빌림을 실행 시간에 검사한다
 - [last_use](project_last_use.md) — 마지막 사용: 암시적 이동 · 갈래 안 이동 · 버퍼 재사용
 - [partial_move](project_partial_move.md) — 부분 이동의 상태 모델과 관리 멤버 지원

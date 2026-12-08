@@ -42,7 +42,7 @@
 ## 언어 · 컴파일러
 
 - [빌림 모델](docs/decisions/project_borrow_model.md) — 비어휘적 수명, 쓰는 자리 검사, R6, 갈래가 주는 빌림, 남은 구멍
-- [빌림의 쓰기 권한](docs/decisions/project_borrow_mutability.md) — `&T`도 관리되지 않는 값은 쓴다, 읽기 전용 빌림 · `&const T`는 두지 않음
+- [빌림의 쓰기 권한](docs/decisions/project_borrow_mutability.md) — `&T`도 관리되지 않는 값은 쓴다, 불변 주인의 span만 `[&const]T`(N-3), `&const T`는 미룸
 - [제너레이터 빌림 매개변수](docs/decisions/project_generator_borrow_params.md) — 빌림 매개변수는 오류, `?T`가 `borrow_only` 상속
 - [부분 이동](docs/decisions/project_partial_move.md) — 필드 상태, 옮긴 멤버에 대입하면 되살림(F-27 · F-79)
 - [`&&T`를 거친 필드 주소](docs/decisions/project_ex_borrow_field_addr.md) — F-73, `isRefLike()`

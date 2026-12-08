@@ -1847,7 +1847,7 @@
       ],
       "funcs": [],
       "aliases": {"includes": "contains", "has": "contains"}},
-    {"module": "http", "name": "HttpError", "syntax": "HttpError", "kind": "error", "doc": "The errors of a request: those of `os.Error` (`HostNotFound`, `ConnectionRefused`, `TimedOut`, ...), and these.\n\nNames: `error.InvalidUrl`, `error.TooManyRedirects`, `error.TlsFailed`, `error.BadResponse`.",
+    {"module": "http", "name": "HttpError", "syntax": "HttpError", "kind": "error", "doc": "The errors of a request: those of `os.Error` (`HostNotFound`, `ConnectionRefused`, `TimedOut`, ...), and these.\n\nNames: `error.InvalidUrl`, `error.TooManyRedirects`, `error.TlsFailed`, `error.BadResponse`, `error.ProxyFailed`.",
       "methods": [],
       "funcs": [],
       "aliases": {}},

@@ -837,6 +837,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_fiber.cy");
             run.case("modules/fiber_offload.cy");
             run.case("modules/http.cy");
+            run.case("modules/http_proxy.cy");
             // They wait on sockets of `net`.
             run.case("concurrency/spawn_back_to_back.cy");
             run.case("concurrency/spawn_blocking_pool.cy");

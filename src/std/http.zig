@@ -5,6 +5,8 @@ const C = @import("../capi.zig");
 const cli = @import("../cli.zig");
 const zErrFunc = cli.zErrFunc;
 const is_wasm = builtin.target.cpu.arch.isWasm();
+/// Zig's client with the proxy of a request (`http_client.zig`).
+const Client = @import("http_client.zig");
 
 pub const Src = @embedFile("http.cy");
 
@@ -56,6 +58,10 @@ const Fail = enum(i64) {
     // The VM asked the thread to stop (the end of the program, `cl_vm_interrupt`): `http.cy` calls again, and the
     // checkpoint of its loop stops the thread.
     interrupted = 18,
+    // `CONNECT` through the proxy did not get a 2xx.
+    proxy = 19,
+    // The proxy is not a URL of `http://host:port`.
+    invalid_proxy = 20,
 };
 
 /// The response, in the allocator of the VM thread.
@@ -80,8 +86,9 @@ const Out = struct {
     }
 };
 
-/// `fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str)
-/// -> FetchRaw`. With a `path`, the body of a 2xx response goes to that file (`download`).
+/// `fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str,
+/// proxy_http str, proxy_https str, no_proxy str, proxy_local int) -> FetchRaw`. With a `path`, the body of a 2xx
+/// response goes to that file (`download`). The proxies are those of `Proxies`.
 /// `headers` holds `name: value` lines, and so does the `headers` of the result. A `timeout_ns` below 0 waits as
 /// long as it takes. The request runs on a task of `Io` that is canceled when the time is up.
 fn fetch(t: *C.Thread) anyerror!C.Ret {
@@ -99,6 +106,13 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
     const redirects = C.thread_int(t);
     var path_s = C.thread_param(t, C.str);
     defer C.str_deinit(t, &path_s);
+    var proxy_http_s = C.thread_param(t, C.str);
+    defer C.str_deinit(t, &proxy_http_s);
+    var proxy_https_s = C.thread_param(t, C.str);
+    defer C.str_deinit(t, &proxy_https_s);
+    var no_proxy_s = C.thread_param(t, C.str);
+    defer C.str_deinit(t, &no_proxy_s);
+    const proxy_local = C.thread_int(t) != 0;
 
     if (comptime is_wasm) {
         ret.* = .{
@@ -127,7 +141,7 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
     defer extra.deinit(alloc);
     var privileged: std.ArrayList(std.http.Header) = .empty;
     defer privileged.deinit(alloc);
-    var std_headers: std.http.Client.Request.Headers = .{};
+    var std_headers: Client.Request.Headers = .{};
     var lines = std.mem.splitScalar(u8, C.str_bytes(headers_s), '\n');
     while (lines.next()) |line| {
         if (line.len == 0) continue;
@@ -165,6 +179,12 @@ fn fetch(t: *C.Thread) anyerror!C.Ret {
         .body = if (has_body) C.str_bytes(body_s) else null,
         .redirects = @intCast(std.math.clamp(redirects, 0, std.math.maxInt(u16) - 1)),
         .path = if (C.str_bytes(path_s).len > 0) C.str_bytes(path_s) else null,
+        .proxies = .{
+            .http = C.str_bytes(proxy_http_s),
+            .https = C.str_bytes(proxy_https_s),
+            .no_proxy = C.str_bytes(no_proxy_s),
+            .local = proxy_local,
+        },
     };
     var out = watched(&g.threaded, args, if (timeout_ns < 0) null else @intCast(timeout_ns), t);
     defer out.deinit(gpa);
@@ -193,7 +213,7 @@ const gpa = std.heap.smp_allocator;
 /// when it is canceled. Made on first use and kept until the process ends.
 const Global = struct {
     threaded: std.Io.Threaded,
-    client: std.http.Client,
+    client: Client,
 };
 
 var global_state: Global = undefined;
@@ -214,18 +234,128 @@ fn global() *Global {
 }
 
 const Args = struct {
-    client: *std.http.Client,
+    client: *Client,
     alloc: std.mem.Allocator,
     method: std.http.Method,
     url: []const u8,
     headers: []const std.http.Header,
     privileged: []const std.http.Header,
-    std_headers: std.http.Client.Request.Headers,
+    std_headers: Client.Request.Headers,
     body: ?[]const u8,
     redirects: u16,
     /// The file of `download`.
     path: ?[]const u8 = null,
+    proxies: Proxies = .{},
 };
+
+/// The proxies of a request, which `http.cy` takes from `Options.proxy` or from the environment.
+const Proxies = struct {
+    /// The proxy of `http` URLs and that of `https` URLs, `''` for none.
+    http: []const u8 = "",
+    https: []const u8 = "",
+    /// The hosts to reach without a proxy, as `NO_PROXY` has them.
+    no_proxy: []const u8 = "",
+    /// Whether `localhost` and the loopback addresses go to the proxy too. The proxies of the environment leave them
+    /// out, as Go does: a test server on `127.0.0.1` is not reached through the proxy of the machine.
+    local: bool = false,
+};
+
+/// Where `proxyFor` keeps the host name and the `Proxy-Authorization` of the proxy.
+const ProxyBuf = struct {
+    host: [std.Io.net.HostName.max_len]u8 = undefined,
+    /// The proxy with `http://` before it.
+    url: [2048]u8 = undefined,
+    /// `Basic ` and the base64 of 255 bytes of user, `:`, and 255 bytes of password.
+    auth: [6 + std.base64.standard.Encoder.calcSize(511)]u8 = undefined,
+};
+
+/// The proxy for a request to `uri`, or null to connect to its server.
+fn proxyFor(proxies: Proxies, uri: std.Uri, buf: *ProxyBuf) !?Client.RequestProxy {
+    const text = if (std.ascii.eqlIgnoreCase(uri.scheme, "https")) proxies.https else proxies.http;
+    if (text.len == 0) return null;
+    var host_buf: [std.Io.net.HostName.max_len]u8 = undefined;
+    // `example.com.` is `example.com`.
+    const host = std.mem.trimEnd(u8, (std.Io.net.HostName.fromUri(uri, &host_buf) catch return null).bytes, ".");
+    if (!proxies.local and isLocal(host)) return null;
+    if (noProxy(proxies.no_proxy, host, uri.port orelse (if (std.ascii.eqlIgnoreCase(uri.scheme, "https")) @as(u16, 443) else 80)))
+        return null;
+
+    // `host:port` is `http://host:port`, as curl and Python take it.
+    const full = if (std.mem.find(u8, text, "://") != null) text else blk: {
+        if (text.len > buf.url.len - 7) return error.ProxyInvalid;
+        @memcpy(buf.url[0..7], "http://");
+        @memcpy(buf.url[7..][0..text.len], text);
+        break :blk buf.url[0 .. 7 + text.len];
+    };
+    const proxy_uri = std.Uri.parse(full) catch return error.ProxyInvalid;
+    // A proxy with TLS (`https://`) and SOCKS are not supported yet.
+    if (!std.ascii.eqlIgnoreCase(proxy_uri.scheme, "http")) return error.ProxyUnsupported;
+    const proxy_host = std.Io.net.HostName.fromUri(proxy_uri, &buf.host) catch return error.ProxyInvalid;
+    var auth: ?[]const u8 = null;
+    if (proxy_uri.user != null or proxy_uri.password != null) {
+        // The user and the password as they are, without their percent-encoding.
+        var raw: [511]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&raw);
+        const user: std.Uri.Component = proxy_uri.user orelse .empty;
+        const password: std.Uri.Component = proxy_uri.password orelse .empty;
+        user.formatRaw(&w) catch return error.ProxyInvalid;
+        w.writeByte(':') catch return error.ProxyInvalid;
+        password.formatRaw(&w) catch return error.ProxyInvalid;
+        const enc = std.base64.standard.Encoder;
+        @memcpy(buf.auth[0..6], "Basic ");
+        auth = buf.auth[0 .. 6 + enc.encode(buf.auth[6..], w.buffered()).len];
+    }
+    return .{ .host = proxy_host, .port = proxy_uri.port orelse 80, .authorization = auth };
+}
+
+/// Whether `host` is `localhost`, a name under it, or a loopback address.
+fn isLocal(host: []const u8) bool {
+    if (std.ascii.eqlIgnoreCase(host, "localhost") or std.ascii.endsWithIgnoreCase(host, ".localhost")) return true;
+    if (std.mem.eql(u8, host, "::1") or std.mem.eql(u8, host, "[::1]")) return true;
+    const ip = std.Io.net.Ip4Address.parse(host, 0) catch return false;
+    return ip.bytes[0] == 127;
+}
+
+/// Whether `NO_PROXY` (`list`) leaves out `host:port`. Its entries are split by commas: `*` for all hosts, a domain
+/// for itself and the names under it (`example.com` and `.example.com` both take `www.example.com`), and an IPv4
+/// address or block (`10.0.0.0/8`). An entry with `:port` takes only that port. Names are compared without case,
+/// and an address only with an address or a block.
+fn noProxy(list: []const u8, host: []const u8, port: u16) bool {
+    const host_ip: ?std.Io.net.Ip4Address = std.Io.net.Ip4Address.parse(host, 0) catch null;
+    var it = std.mem.splitScalar(u8, list, ',');
+    while (it.next()) |raw| {
+        var entry = std.mem.trim(u8, raw, " \t");
+        if (entry.len == 0) continue;
+        if (std.mem.eql(u8, entry, "*")) return true;
+        // `host:port`: an IPv6 entry has more than one colon and no port.
+        if (std.mem.findScalarLast(u8, entry, ':')) |colon| {
+            if (std.mem.countScalar(u8, entry, ':') == 1) {
+                const p = std.fmt.parseInt(u16, entry[colon + 1 ..], 10) catch continue;
+                if (p != port) continue;
+                entry = entry[0..colon];
+            }
+        }
+        if (std.mem.findScalar(u8, entry, '/')) |slash| {
+            const net = std.Io.net.Ip4Address.parse(entry[0..slash], 0) catch continue;
+            const bits = std.fmt.parseInt(u6, entry[slash + 1 ..], 10) catch continue;
+            if (bits > 32) continue;
+            const ip = host_ip orelse continue;
+            const mask: u32 = if (bits == 0) 0 else ~@as(u32, 0) << @intCast(32 - @as(u32, bits));
+            if (std.mem.readInt(u32, &ip.bytes, .big) & mask == std.mem.readInt(u32, &net.bytes, .big) & mask) return true;
+            continue;
+        }
+        if (entry[0] == '*' and entry.len > 1 and entry[1] == '.') entry = entry[1..];
+        if (entry[0] == '.') entry = entry[1..];
+        entry = std.mem.trimEnd(u8, entry, ".");
+        if (entry.len == 0) continue;
+        if (std.ascii.eqlIgnoreCase(host, entry)) return true;
+        // `0.0.1` is not a domain of `10.0.0.1`.
+        if (host_ip != null) continue;
+        if (host.len > entry.len and host[host.len - entry.len - 1] == '.' and
+            std.ascii.endsWithIgnoreCase(host, entry)) return true;
+    }
+    return false;
+}
 
 /// Runs the request on a task of `threaded`, while this thread waits for it in parts of 100 ms and looks between
 /// them at the time limit `ns` and at whether the VM asks the thread `t` to stop. Either cancels the request. The
@@ -301,13 +431,20 @@ fn requestInner(args: Args) !Out {
         sent.clearRetainingCapacity();
         try sent.appendSlice(alloc, args.headers);
         if (with_credentials) try sent.appendSlice(alloc, args.privileged);
+        var proxy_buf: ProxyBuf = .{};
+        const proxy = try proxyFor(args.proxies, uri, &proxy_buf);
         var req = try args.client.request(method, uri, .{
+            .proxy = proxy,
             .redirect_behavior = .unhandled,
             .headers = std_headers,
             .extra_headers = sent.items,
             .keep_alive = false,
         });
         defer req.deinit();
+        // Never back to the pool: `keep_alive = false` closes the connection only after its head arrived, so one
+        // whose request broke off (a time limit midway through a body) would take the next request to that host,
+        // or to the same proxy for another host, after the bytes of the first.
+        req.connection.?.closing = true;
         req.accept_encoding[@intFromEnum(std.http.ContentEncoding.zstd)] = true;
 
         if (args.body) |body| {
@@ -394,7 +531,7 @@ fn sameOrigin(a: std.Uri, b: std.Uri) bool {
     return (a.port orelse default_port) == (b.port orelse default_port);
 }
 
-fn readResponse(args: Args, method: std.http.Method, response: *std.http.Client.Response) !Out {
+fn readResponse(args: Args, method: std.http.Method, response: *Client.Response) !Out {
     const alloc = args.alloc;
     // The head is gone once the body is read.
     var headers: std.ArrayList(u8) = .empty;
@@ -491,7 +628,7 @@ fn checkPath(path: []const u8) FileError!void {
 /// Writes the body to a new file of a name of its own beside `path`, and renames it to `path` once it is whole. A
 /// failure removes it. The file calls use the blocking `Io` of the VM; a time limit cancels the request at its next
 /// network read, and the removal is protected from that cancel.
-fn streamToFile(task_io: std.Io, path: []const u8, reader: *std.Io.Reader, response: *std.http.Client.Response, expect_len: ?u64) !i64 {
+fn streamToFile(task_io: std.Io, path: []const u8, reader: *std.Io.Reader, response: *Client.Response, expect_len: ?u64) !i64 {
     const io = stdx.io();
     // `.cyber-<16 hex>.part`: made with `exclusive`, so it is never one that another download or a link holds.
     var rnd: [8]u8 = undefined;
@@ -547,6 +684,9 @@ fn failFor(err: anyerror) Fail {
     if (eq(u8, name, "InvalidHostName") or eq(u8, name, "NameTooLong")) return .invalid_url;
     if (std.mem.startsWith(u8, name, "Tls") or std.mem.startsWith(u8, name, "Certificate")) return .tls;
     if (eq(u8, name, "TooManyHttpRedirects")) return .redirects;
+    if (eq(u8, name, "ProxyTunnelRefused")) return .proxy;
+    if (eq(u8, name, "ProxyInvalid")) return .invalid_proxy;
+    if (eq(u8, name, "ProxyUnsupported")) return .unsupported;
     if (eq(u8, name, "UnsupportedUriScheme") or eq(u8, name, "UriMissingHost") or eq(u8, name, "InvalidFormat") or
         eq(u8, name, "InvalidPort") or eq(u8, name, "UnexpectedCharacter") or eq(u8, name, "UriHostTooLong")) return .invalid_url;
     if (std.mem.startsWith(u8, name, "Http") or eq(u8, name, "UnsupportedCompressionMethod") or eq(u8, name, "EndOfStream") or

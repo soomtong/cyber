@@ -62,7 +62,14 @@
   - 빌림 기록 빈틈(사용자: "빌림 검사 빈틈부터 진행합시다"): fiber를 멈추거나 이어 돌리는 내장 호출이 빌림 인자를 기록하지
     않아 다른 fiber가 바꾼 전역을 읽던 use-after-free. `#[runs_script]` 속성과 컴파일러 일치 검사, `Scope` 메서드 `&Scope`화,
     `join` 취소 뒤 `running` 고침. 결정 문서 "빌림 기록" 절. 리뷰 반영(`Fiber.resume` · `cancel`). 남은 것 findings N-5 · N-6.
-- 다음: findings N-5(템플릿 인스턴스 메서드) · N-3 · N-4, 아니면 3순위(사용자 결정). HTTP 프록시는 3순위.
+- 3순위 진행(사용자: "API 빈틈 3순위 진행해", 순서 "작은 것부터": 프록시 → `os.watch` → TOML, 그 뒤 sqlite · http.serve ·
+  numpy는 따로 묻는다).
+  - HTTP 프록시 끝(결정 `project_http_proxy.md`): 환경 변수(대문자 `HTTP_PROXY` 제외) · `no_proxy` · loopback 제외,
+    `Options.proxy`(`''`면 없이), `CONNECT` 터널, `HttpError.ProxyFailed`. Zig `Client.zig`를 `src/std/http_client.zig`로
+    복사해 고침(`Cyber:` 주석, Zig 올릴 때 다시 맞춤). 리뷰 반영: 끊긴 요청의 연결이 풀로 돌아가 다음 요청이 그 위에 쓰이던
+    기존 버그(이제 요청마다 닫음), 본문 있는 407, `no_proxy` 끝점 · IP 접미사. Windows 미시험.
+  - 다음: `os.watch`(설계 문서부터: inotify · kqueue · `ReadDirectoryChangesW`, 생성기 꼴, fiber와의 관계).
+- 남은 결정 대기: findings N-5(템플릿 인스턴스 메서드) · N-3 · N-4.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 
@@ -109,7 +116,6 @@ ip_country) 모두 끝.
 ## 사용자 결정 대기
 
 - [ ] Networking 다음 예제 범주(Networking 끝)
-- [ ] API 빈틈 3순위(`project_std_gap_js_numpy.md`): 2순위 뒤 진행할지
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보": `!else` void 블록, `Walker.skip`, chmod · symlink · `link_info`,
   바이트 크기 포매터, `parse_args` `--`, `main` 오류 trace, `Wyhash.update` 속도, wasi의 `os`
 - [ ] `project_enum_from_name.md` 끝 std 후보: `first()` · `get(i)`, enum 값의 `name()`, `count(pred)`(`split_once` · `strip_prefix`는 끝)

@@ -27,6 +27,9 @@ type HttpError error:
     case TlsFailed
     --| The server answered with something that is not HTTP, or with a control character in the reason.
     case BadResponse
+    --| The proxy did not open a tunnel for an `https` URL: its answer to `CONNECT` was not 2xx (407 when it wants a
+    --| user and a password, 403, 502, ...). An `http` request through a proxy gets its answer as a `Response`.
+    case ProxyFailed
 
 type Error = os.Error || HttpError
 
@@ -44,6 +47,21 @@ type Options:
     body ?str = none
     --| The most redirects to follow. With 0 a redirect is returned as it is (status 301, 302, ...).
     redirects int = 10
+    --| The HTTP proxy to send the request through, `http://host:port` or `host:port`, with
+    --| `http://user:password@host:port` for one that wants a user. `none` takes the proxy of the environment, and
+    --| `''` sends the request without a proxy. A URL of another scheme (`https://`, `socks5://`) is
+    --| `error.Unsupported`, and one that does not parse is `error.InvalidArgument`.
+    --|
+    --| The environment has `https_proxy` (or `HTTPS_PROXY`) for `https` URLs, `http_proxy` for `http` URLs, and
+    --| `all_proxy` (or `ALL_PROXY`) for both, as curl reads them. `HTTP_PROXY` in capitals is not read: a CGI program
+    --| has the `Proxy` header of its request there. `no_proxy` (or `NO_PROXY`) lists the hosts to reach without it,
+    --| split by commas: `*` for all, a domain for itself and the names under it (`example.com` or `.example.com`),
+    --| an IPv4 address or block (`10.0.0.0/8`), and any of these with `:port`. `localhost` and the loopback addresses
+    --| are never sent to the proxy of the environment. A proxy given here takes every request, `localhost` too.
+    --|
+    --| An `http` request goes to the proxy as it is, and an `https` request through a `CONNECT` tunnel, with its TLS
+    --| to the server of the URL. Each hop of a redirect picks its proxy again.
+    proxy ?str = none
 
 --| A response of the server.
 type Response:
@@ -138,8 +156,16 @@ fn request(method str, url str, opts Options) -> Error!Response:
         if t.is_negative():
             return error.TimedOut
         timeout_ns = if (t.secs() > 1000000000) 1000000000 * 1000000000 else t.secs() * 1000000000 + t.subsec_nanos()
+    var proxies Proxies = {}
+    if opts.proxy |p|:
+        proxies = {http=p, https=p, local=1}
+    else:
+        proxies = env_proxies()
+    for {proxies.http, proxies.https, proxies.no_proxy} |text|:
+        if text.contains('\x00'):
+            return error.InvalidArgument
     raw := fetch_raw(method, url, lines.join('\n'), opts.body ?else '', if (opts.body == none) 0 else 1, timeout_ns,
-        if (opts.redirects < 0) 0 else opts.redirects, path)
+        if (opts.redirects < 0) 0 else opts.redirects, path, proxies)
     if raw.fail != 0:
         return fetch_error(raw.fail)
     headers := Map[str, str]{}
@@ -159,6 +185,29 @@ fn request(method str, url str, opts Options) -> Error!Response:
         redirects += Redirect{status=int.parse(parts[0]) !else 0, url=parts[1], location=parts[2]}
     return Response{status=raw.status, reason=raw.reason, headers=move headers, body=raw.body.to_bytes(), url=raw.url,
         redirects=move redirects, size=raw.size}
+
+-- The proxies of a request: that of `http` URLs and that of `https` URLs (`''` for none), the hosts without a proxy,
+-- and 1 when `localhost` goes to the proxy too.
+-type Proxies:
+    http     str = ''
+    https    str = ''
+    no_proxy str = ''
+    local    int = 0
+
+-- The proxies of the environment, as `Options.proxy` tells.
+-fn env_proxies() -> Proxies:
+    all := env_first('all_proxy', 'ALL_PROXY')
+    https := env_first('https_proxy', 'HTTPS_PROXY')
+    http := os.get_env('http_proxy') ?else ''
+    return {http=if (http.len() > 0) http else all, https=if (https.len() > 0) https else all,
+        no_proxy=env_first('no_proxy', 'NO_PROXY'), local=0}
+
+-- The value of `a`, or else of `b`, that is not empty, or `''`.
+-fn env_first(a str, b str) -> str:
+    if os.get_env(a) |v|:
+        if v.len() > 0:
+            return v
+    return os.get_env(b) ?else ''
 
 -- Whether `s` is a header name: a token of RFC 9110.
 -fn is_token(s str) -> bool:
@@ -187,20 +236,24 @@ fn request(method str, url str, opts Options) -> Error!Response:
 -- In a fiber only the fiber waits: the request runs on a thread of the worker pool
 -- (`docs/decisions/project_io_blocking_model.md` 규칙 4). A fiber that is cancelled meanwhile does not stop the
 -- request: it runs until it ends or its `timeout` passes.
--fn fetch_raw(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str) -> FetchRaw:
+-fn fetch_raw(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str,
+        proxies Proxies) -> FetchRaw:
     if time._in_fiber():
-        return (spawn fetch_now(method, url, headers, body, has_body, timeout_ns, redirects, path)).await()
-    return fetch_now(method, url, headers, body, has_body, timeout_ns, redirects, path)
+        return (spawn fetch_now(method, url, headers, body, has_body, timeout_ns, redirects, path, proxies)).await()
+    return fetch_now(method, url, headers, body, has_body, timeout_ns, redirects, path, proxies)
 
--fn fetch_now(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str) -> FetchRaw:
+-fn fetch_now(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str,
+        proxies Proxies) -> FetchRaw:
     while:
         c.blocking_begin()
-        raw := _fetch(method, url, headers, body, has_body, timeout_ns, redirects, path)
+        raw := _fetch(method, url, headers, body, has_body, timeout_ns, redirects, path, proxies.http, proxies.https,
+            proxies.no_proxy, proxies.local)
         c.blocking_end()
         if raw.fail != 18:
             return raw
 
-#[bind] -fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str) -> FetchRaw
+#[bind] -fn _fetch(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str,
+    proxy_http str, proxy_https str, no_proxy str, proxy_local int) -> FetchRaw
 
 -- `fail` is the `Fail` of `http.zig`.
 -fn fetch_error(fail int) -> Error:
@@ -221,4 +274,6 @@ fn request(method str, url str, opts Options) -> Error!Response:
         case 15 => error.NoSpace
         case 16 => error.IsADirectory
         case 17 => error.InvalidArgument
+        case 19 => error.ProxyFailed
+        case 20 => error.InvalidArgument
         else => error.Unknown

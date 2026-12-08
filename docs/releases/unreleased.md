@@ -366,3 +366,21 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
 - 남은 구멍(findings): 템플릿 타입 인스턴스의 메서드(`List[T].sort`가 부르는 사용자 `<`)는 여전히 스크립트를 돌리지 않는
   호출로 본다. `.span()` 결과의 빌림은 기록되지 않는다.
 
+## `http`의 프록시
+
+`http`가 HTTP 프록시를 거친다(API 빈틈 3순위의 첫째, 결정 `docs/decisions/project_http_proxy.md`).
+
+- 기본은 환경 변수다: `https` URL은 `https_proxy`(또는 `HTTPS_PROXY`), `http` URL은 `http_proxy`, 둘 다 없으면
+  `all_proxy`(또는 `ALL_PROXY`). curl처럼 대문자 `HTTP_PROXY`는 읽지 않는다(CGI가 요청의 `Proxy` 헤더를 거기에 둔다).
+  `no_proxy`(또는 `NO_PROXY`)는 쉼표로 나눈 `*` · 도메인(그 아래 이름 포함) · IPv4 주소와 블록(`10.0.0.0/8`) · `:port`.
+  `localhost`와 loopback 주소는 환경의 프록시로 가지 않는다(Go와 같음).
+- `http.Options.proxy`: `'http://user:pw@host:port'` 또는 `'host:port'`로 그 요청의 프록시를 정한다(`localhost`도 거침).
+  `''`는 프록시 없이. `https://` · `socks5://` 프록시는 `error.Unsupported`, 읽을 수 없는 값은 `error.InvalidArgument`.
+- `http` 요청은 프록시에 그대로, `https` 요청은 `CONNECT` 터널 안에서 서버와 TLS를 맺는다. 터널을 거절하면 새 오류
+  `http.HttpError.ProxyFailed`. 리다이렉트는 hop마다 프록시를 다시 고른다. 프록시의 사용자 · 암호는 percent-encoding을 푼
+  값으로 `Proxy-Authorization: Basic`에 넣는다.
+- 고친 것(프록시 없이도): 시간 제한으로 본문을 보내다 끊긴 요청의 연결이 풀로 돌아가, 같은 호스트로 가는 다음 요청이 그
+  연결에 앞 요청의 바이트 뒤로 쓰였다(`BadResponse` 또는 `TimedOut`). 프록시를 거치면 다른 호스트로 가는 요청까지 그랬다.
+  이제 `http`의 연결은 요청마다 닫는다.
+- Zig 0.17.1의 `std.http.Client`는 터널 안에서 TLS를 서버가 아니라 프록시와 맺고, `CONNECT`에 인증을 보내지 않으며, 프록시가
+  클라이언트 전체에 하나다. 그래서 `src/std/http_client.zig`로 복사해 고쳤다(바뀐 곳은 `Cyber:` 주석).

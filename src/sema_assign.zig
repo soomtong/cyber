@@ -772,6 +772,12 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     defer c.assign_revive = saved_revive;
                     right_res = try semaAssignRight(c, left_n, right, right_cstr, opts.rhsOpAssignBinExpr);
                     if (right_res.resType == .value and right_res.data.value.has_aux_local) {
+                        // The vector of the literal ends with this block.
+                        const lifetime = c.varStack.items[id].lifetime;
+                        if (lifetime.kind == .block and lifetime.block_depth < c.proc().block_depth) {
+                            const name = c.varStack.items[id].name();
+                            return c.reportErrorFmt("Cannot assign a `[&]T` literal to `{}` in an inner block: its elements end with the block, and `{}` outlives it. Assign it in the block of `{}`, or use a slice.", &.{v(name), v(name), v(name)}, right);
+                        }
                         var_start += 1;
                     }
                     try sema_borrow.checkBorrowOutlives(c, id, right_res, right);

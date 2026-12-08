@@ -275,18 +275,49 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
 
                 const vec_t = try sema.getVectorType(c, elem_t, @intCast(init_lit.args.len));
                 const vec_var = try sema_local.reserveLocalName(c, "_vec", vec_t, true, true, node);
+                // `_vec` is declared now and set below: an element can declare hidden locals (the temporary of
+                // `'a' + str(1)`), and the IR locals have to be declared in the order they were reserved. It stays
+                // dead until it is set.
+                const vec_id = c.varStack.items[vec_var].inner.local.id;
+                const vec_decl = try c.ir.pushStmt(.declare_local, node, .{
+                    .name_ptr = c.varStack.items[vec_var].namePtr,
+                    .name_len = @as(u16, @intCast(c.varStack.items[vec_var].nameLen)),
+                    .decl_t = vec_t,
+                    .id = vec_id,
+                    .init = null,
+                });
+                c.varStack.items[vec_var].inner.local.declIrStart = vec_decl;
                 c.varStack.items[vec_var].type = .dead;
 
                 const args = try c.ir.allocArray(*ir.Expr, init_lit.args.len);
-                // The elements are not registered as pending operands (`seqFlush`): `_vec` is reserved above and
-                // declared below, and a local that is declared in between would break the order of the IR locals.
-                for (init_lit.args.slice(), 0..) |arg, i| {
-                    const res = try c.semaExprTarget(arg, elem_t);
-                    args[i] = res.ir;
+                {
+                    // An element is evaluated before a statement that a later element adds (`seqFlush`).
+                    const seq_start = c.seq_pending.items.len;
+                    defer sema_move.seqPop(c, seq_start);
+                    for (init_lit.args.slice(), 0..) |arg, i| {
+                        var res = try c.semaExprTarget(arg, elem_t);
+                        if (res.type.info.borrow_only) {
+                            // The vector outlives the statement, a temporary does not (`[&][&]int{{1, 2}}`).
+                            if (sema_borrow.borrowOwner(c, res)) |owner| {
+                                if (c.varStack.items[owner].lifetime.kind == .temp) {
+                                    return c.reportError("An element of a `[&]T` literal kept in a local can not borrow from a temporary value. Keep the value in a local first.", arg);
+                                }
+                            }
+                        }
+                        res = try sema_move.semaOwn(c, res, arg);
+                        args[i] = res.ir;
+                        try sema_move.seqPush(c, &args[i], true, arg);
+                    }
                 }
 
                 const vec_init = try sema_expr.semaVector(c, vec_t, args, node);
-                try sema_expr.semaInitLocal(c, vec_var, vec_init, node);
+                _ = try c.ir.pushStmt(.set_local, node, .{
+                    .id = vec_id,
+                    .right = vec_init.ir,
+                });
+                c.varStack.items[vec_var].decl_t = vec_t;
+                c.varStack.items[vec_var].type = .local;
+                if (c.compiler.record_refs) cy.refs.recordLocalType(c, &c.varStack.items[vec_var]);
 
                 const vec = try sema_expr.semaLocal(c, vec_var, node);
                 const borrow_t = try sema.getBorrowType(c, elem_t);
@@ -535,7 +566,13 @@ fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, bo
     });
     const borrow = sema.ExprResult.init2(addr_of);
     const init_span = try sema_span(c, span_t, borrow, @intCast(args.len), node);
-    const res = try c.semaCallFuncSym1(init, node, init_span, node);
+    var res = try c.semaCallFuncSym1(init, node, init_span, node);
+    if (res.resType == .value and res.type.info.borrow_only and res.data.value.parent_local == null) {
+        // A `[&]T` from `Span[T].init_sequence` borrows the temporary vector, which dies with the statement:
+        // `H{c={1, 2}}` and `id({1, 2})` can not be kept in a local.
+        c.varStack.items[array_var.id].lifetime = .initTemp();
+        res.data.value.parent_local = array_var.id;
+    }
     if (!elem_t.is_copyable()) {
         // Elements that can not be copied are moved. The initializer takes the bytes of the elements
         // (`@memcpy`), so the temporary vector is dead after the call and its elements are not destructed.

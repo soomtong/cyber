@@ -325,6 +325,20 @@ pub fn joinBranchOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResult) !
     return shorterOwner(c, cur, owner);
 }
 
+/// `joinBranchOwner` for the value of a branch whose locals start at `branch_var_start` and end with the branch (the
+/// two sides of an `if` expression, the default of `?else` and `!else`). A borrow of one of them, such as the vector of a
+/// literal (`if (c) {1, 2} else {3}` for `[&]int`) or a temporary (`if (c) [2]int{1, 2}[..] else ...`), would dangle.
+pub fn joinBranchBodyOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResult, branch_var_start: usize, node: *ast.Node) !?sema.LocalId {
+    if (res.type.info.borrow_only) {
+        if (borrowOwner(c, res)) |owner| {
+            if (owner >= branch_var_start) {
+                return c.reportError("The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local before the expression.", node);
+            }
+        }
+    }
+    return joinBranchOwner(c, cur, res);
+}
+
 /// `joinBranchOwner` for the body of a `switch` case. A borrow of a local of the case (`case .one |v| => &v`) ends
 /// with the case, so the result can not hold it.
 pub fn joinCaseOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResult, case_var_start: usize, node: *ast.Node) !?sema.LocalId {

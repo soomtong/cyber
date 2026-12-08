@@ -1204,7 +1204,7 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                         c.varStack.items[res_local.id].inner.local.declIrStart.cast(.declare_local).decl_t = target_t;
                         c.varStack.items[res_local.id].decl_t = target_t;
                     }
-                    if_owner = try sema_borrow.joinBranchOwner(c, if_owner, body);
+                    if_owner = try sema_borrow.joinBranchBodyOwner(c, if_owner, body, c.block().varStart, if_expr.body);
                     body = try sema_move.semaOwn(c, body, if_expr.body);
                     _ = try c.ir.pushStmt(.set_local, if_expr.body, .{
                         .id = @intCast(res_local.ir_id),
@@ -1231,7 +1231,7 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                     try semaElseJoin(c, if_expr.else_expr, &target_t, res_local.id)
                 else
                     try semaExprCstrOptSoft(c, if_expr.else_expr, target_t, else_fits);
-                if_owner = try sema_borrow.joinBranchOwner(c, if_owner, else_body);
+                if_owner = try sema_borrow.joinBranchBodyOwner(c, if_owner, else_body, outer_start, if_expr.else_expr);
                 else_body = try sema_move.semaOwn(c, else_body, if_expr.else_expr);
                 _ = try c.ir.pushStmt(.set_local, if_expr.else_expr, .{
                     .id = @intCast(res_local.ir_id),
@@ -1731,7 +1731,7 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 {
                     try checkElseDefaultPrec(c, "!else", unwrap.default, payload_t);
                     var else_body = try c.semaExprCstr(unwrap.default, opt_t orelse payload_t);
-                    owner = try sema_borrow.joinBranchOwner(c, owner, else_body);
+                    owner = try sema_borrow.joinBranchBodyOwner(c, owner, else_body, c.block().varStart, unwrap.default);
                     // A local default (`f() !else data`) is copied, as for `?else`, or both own it.
                     else_body = try sema_move.semaOwn(c, else_body, unwrap.default);
                     _ = try c.ir.pushStmt(.set_local, unwrap.default, .{
@@ -1792,7 +1792,7 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                 // Else.
                 try checkElseDefaultPrec(c, "?else", unwrap.default, payload_t);
                 var else_body = try c.semaExprCstr(unwrap.default, payload_t);
-                owner = try sema_borrow.joinBranchOwner(c, owner, else_body);
+                owner = try sema_borrow.joinBranchBodyOwner(c, owner, else_body, c.semaBlocks.items[outer].varStart, unwrap.default);
                 else_body = try sema_move.semaOwn(c, else_body, unwrap.default);
                 _ = try c.ir.pushStmt(.set_local, unwrap.default, .{
                     .id = @intCast(res_local.ir_id),
@@ -1950,7 +1950,12 @@ pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!
                         return payload;
                     }
                     const tag = try c.semaConst(1, c.sema.i64_t, node);
-                    return sema_init.semaInit2(c, target_t, tag, payload, node);
+                    var wrapped = try sema_init.semaInit2(c, target_t, tag, payload, node);
+                    if (payload.resType == .value and payload.data.value.has_aux_local and wrapped.resType == .value) {
+                        // `var o ?[&]int = {1, 2}` keeps the vector of the literal like `[&]int` does.
+                        wrapped.data.value.has_aux_local = true;
+                    }
+                    return wrapped;
                 } else {
                     return sema_init.semaInitLitTarget(c, init_lit, target_t, cstr.return_infer_error, cstr.assign_to_local);
                 }

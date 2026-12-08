@@ -448,3 +448,23 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
   `append` · `appended`, `Wyhash`, `io.Writer.write` · `File.write`, `net` `send_to` · `Conn.write`, `encoding` ·
   `hash` · `compress` · `binary.read`, `test.eq_span`. 사용자 `io.Writer` 구현은 `write(bytes [&const]byte)`로 바꾼다.
 
+## span 리터럴의 두 결함 (findings N-7 · N-8)
+
+`[&const]T` 리뷰가 찾은 기존 결함.
+
+- 지역에 담은 span 리터럴의 원소에 숨은 임시가 있으면(`y := [&]str{'a' + str(1)}`) 'Expected next IR local to be 1, got 2.'
+  컴파일 오류였다. 이제 된다(N-7).
+- 필드의 span 리터럴(`H{c={11, 22, 33}}`, `c [&]int`)과 `scope` span을 돌려주는 함수에 넘긴 리터럴(`id({1, 2})`)은 문장이
+  끝나면 원소가 사라지는데 지역에 담을 수 있어, 그 지역이 해제된 메모리를 읽었다. 이제 'Cannot assign to local `h` with a value
+  that has a shorter lifetime.' 컴파일 오류다(N-8, 깨지는 변경). 리터럴을 먼저 지역(`c := [&]int{...}`)에 담거나 슬라이스를 쓴다.
+  필드 읽기(`h := H{c={11, 22}}.c`)도 같다. `_ = H{c={1, 2}}`는 된다.
+- Fable 리뷰가 찾은 같은 갈래의 구멍(깨지는 변경):
+  - `if` 식의 갈래와 `?else` · `!else` 기본값이 그 갈래의 임시를 빌리면(`total(if (c) {1, 2} else {3})`,
+    `if (c) [2]int{1, 2}[..] else ...`) 'The value of a branch can not borrow from a temporary value of the branch. Keep the
+    value in a local before the expression.' 전에는 해제된 원소를 읽거나 지역에 담을 때 컴파일러가 panic했다.
+  - 지역에 담는 span 리터럴의 원소가 임시를 빌리면(`[&][&]int{{11, 22}}`) 'An element of a `[&]T` literal kept in a local can
+    not borrow from a temporary value. Keep the value in a local first.'
+  - 안쪽 블록에서 바깥 지역에 span 리터럴을 대입하면(루프 안 `h = {11, 22}`) 'Cannot assign a `[&]T` literal to `h` in an
+    inner block: ...'. 원소가 블록과 함께 끝나기 때문이다.
+  - `var o ?[&]int = {11, 22}`는 이제 `[&]int`처럼 벡터를 블록 끝까지 살린다(전에는 문장 끝에 해제).
+  - 지역에 담는 span 리터럴의 원소는 이제 순서대로 평가된다(문장을 더하는 원소 `mk(i)!`가 앞 원소보다 먼저 돌던 것).

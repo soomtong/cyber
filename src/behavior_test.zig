@@ -541,6 +541,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/span_assign_managed_error.cy");
     run.case("memory/const_span.cy");
     run.case("memory/const_span_write_error.cy");
+    run.case("memory/span_lit_elem_temp.cy");
+    run.case("memory/span_lit_field_temp_error.cy");
+    run.case("memory/span_lit_scope_ret_temp_error.cy");
+    run.case("memory/span_lit_branch_temp_error.cy");
+    run.case("memory/span_lit_elem_borrow_temp_error.cy");
+    run.case("memory/span_lit_inner_block_assign_error.cy");
+    run.case("memory/span_lit_field_read_temp_error.cy");
     run.case("memory/str_span_write_error.cy");
     run.case("memory/span_ex_receiver_error.cy");
     run.case("memory/span_ex_borrow_elem_error.cy");

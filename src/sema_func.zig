@@ -1175,7 +1175,8 @@ fn typeFormFits(c: *cy.Chunk, node_: *ast.Node, pattern_: *ast.Node) bool {
     return switch (node.type()) {
         .option_type => typeFormFits(c, node.cast(.option_type).child, pattern.cast(.option_type).child),
         .slice_type => typeFormFits(c, node.cast(.slice_type).child, pattern.cast(.slice_type).child),
-        .span_type => typeFormFits(c, node.cast(.span_type).child, pattern.cast(.span_type).child),
+        .span_type => node.cast(.span_type).is_const == pattern.cast(.span_type).is_const and
+            typeFormFits(c, node.cast(.span_type).child, pattern.cast(.span_type).child),
         .borrow => typeFormFits(c, node.cast(.borrow).child, pattern.cast(.borrow).child),
         .ex_borrow => typeFormFits(c, node.cast(.ex_borrow).child, pattern.cast(.ex_borrow).child),
         .ref => typeFormFits(c, node.cast(.ref).child, pattern.cast(.ref).child),
@@ -1621,12 +1622,23 @@ pub const CallArgs = struct {
 };
 
 fn spanArg(c: *cy.Chunk, res: sema.ExprResult, target_t: *cy.Type, node: *ast.Node) !?sema.ExprResult {
-    if (!target_t.isInstanceOf(c.sema.span_tmpl)) return null;
+    const is_const = target_t.isInstanceOf(c.sema.const_span_tmpl);
+    if (!is_const and !target_t.isInstanceOf(c.sema.span_tmpl)) return null;
     if (c.no_span_args) |args| {
         if (args.has(node)) return null;
     }
     const elem_t = target_t.sym().instance.?.params[0].asPtr(*cy.Type);
     const arg_t = res.type;
+    if (is_const) {
+        // A `[&]T` is lent read only, as `xs.const_span()`. A slice, an array and a vector as a span of it first.
+        if (arg_t.isInstanceOf(c.sema.span_tmpl)) {
+            if (arg_t.sym().instance.?.params[0].asPtr(*cy.Type) != elem_t) return null;
+            return try callMethod0(c, res, "const_span", node);
+        }
+        const span_t = try sema.get_span_type(c, elem_t);
+        const span = (try spanArg(c, res, span_t, node)) orelse return null;
+        return try callMethod0(c, span, "const_span", node);
+    }
     const same_elem = if (arg_t.isInstanceOf(c.sema.slice_tmpl) or arg_t.isInstanceOf(c.sema.array_tmpl))
         arg_t.sym().instance.?.params[0].asPtr(*cy.Type) == elem_t
     else
@@ -1635,6 +1647,12 @@ fn spanArg(c: *cy.Chunk, res: sema.ExprResult, target_t: *cy.Type, node: *ast.No
     const sym = try c.accessResolvedSymOrFail(arg_t, "span", node);
     const func_sym = try cy.sema_call.requireFuncSym(c, sym, node);
     return try c.semaCallFuncSymRec(func_sym, node, res, &.{}, false, node);
+}
+
+fn callMethod0(c: *cy.Chunk, rec: sema.ExprResult, name: []const u8, node: *ast.Node) !sema.ExprResult {
+    const sym = try c.accessResolvedSymOrFail(rec.type, name, node);
+    const func_sym = try cy.sema_call.requireFuncSym(c, sym, node);
+    return try c.semaCallFuncSymRec(func_sym, node, rec, &.{}, false, node);
 }
 
 fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.FuncParam, overloaded: bool, fit_target: bool) !sema.ExprResult {
@@ -2756,7 +2774,7 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
             const span_type = template_n.cast(.span_type);
             const arg_t = try expectTypeArg(c, arg, soft, node);
             // A slice, an array and a vector are passed as a span of their elements: `[&]%T` binds `T`
-            // from `[]int`, `Array[int]` and `[3]int`.
+            // from `[]int`, `Array[int]` and `[3]int`. `[&const]%T` also binds it from a `[&]T`.
             if (arg_t.isInstanceOf(c.sema.slice_tmpl) or arg_t.isInstanceOf(c.sema.array_tmpl)) {
                 const elem = arg_t.sym().instance.?.getParamAt(0);
                 return inferCtArgs(c, elem, template, template_ctx, span_type.child, alias, soft, node);
@@ -2765,7 +2783,11 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
                 const elem_t = arg_t.cast(.vector).elem_t;
                 return inferCtArgs(c, cy.TypeValue.init(c.sema.type_t, cy.Value.initPtr(elem_t)), template, template_ctx, span_type.child, alias, soft, node);
             }
-            const variant = try expectTypeFromTemplate(c, arg_t, c.sema.span_tmpl, soft, node);
+            if (span_type.is_const and arg_t.isInstanceOf(c.sema.span_tmpl)) {
+                return inferCtArgs(c, arg_t.sym().instance.?.getParamAt(0), template, template_ctx, span_type.child, alias, soft, node);
+            }
+            const span_tmpl = if (span_type.is_const) c.sema.const_span_tmpl else c.sema.span_tmpl;
+            const variant = try expectTypeFromTemplate(c, arg_t, span_tmpl, soft, node);
             try inferCtArgs(c, variant.getParamAt(0), template, template_ctx, span_type.child, alias, soft, node);
         },
         .slice_type => {

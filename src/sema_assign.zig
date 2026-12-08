@@ -78,6 +78,9 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     } else {
         const name = try c.sema.allocTypeName(rec.type);
         defer c.alloc.free(name);
+        if (rec.type.isInstanceOf(c.sema.const_span_tmpl)) {
+            return c.reportErrorFmt("Can not write an element of `{}`, a read only span. Take `[&]T` to write the elements.", &.{v(name)}, @ptrCast(left));
+        }
         return c.reportErrorFmt("Unsupported type `{}` for index assignment.", &.{v(name)}, @ptrCast(left));
     }
 

@@ -60,17 +60,17 @@ fn equal(a &Digest, b &Digest) -> bool:
 
 --| Whether the bytes of `a` and `b` are the same, compared in a time that depends on their length only: for a
 --| signature in base64 (`encoding.base64_decode(sig)!`). Python's `hmac.compare_digest`, Go's `hmac.Equal`.
-fn equal(a [&]byte, b [&]byte) -> bool:
+fn equal(a [&const]byte, b [&const]byte) -> bool:
     return equal_(a, b)
 
 #[bind] -fn state_words_(alg int) -> int
 #[bind] -fn digest_len_(alg int) -> int
 #[bind] -fn init_(alg int, state [&]int)
 #[bind] -fn update_str_(alg int, state [&]int, data str)
-#[bind] -fn update_bytes_(alg int, state [&]int, data [&]byte)
+#[bind] -fn update_bytes_(alg int, state [&]int, data [&const]byte)
 #[bind] -fn final_(alg int, state [&]int, out [&]byte)
-#[bind] -fn hmac_(alg int, key [&]byte, msg [&]byte, out [&]byte)
-#[bind] -fn equal_(a [&]byte, b [&]byte) -> bool
+#[bind] -fn hmac_(alg int, key [&const]byte, msg [&const]byte, out [&]byte)
+#[bind] -fn equal_(a [&const]byte, b [&const]byte) -> bool
 
 --| A hash of data that comes in parts, such as a file read in blocks or a stream: `update` with each part, then
 --| `finish`. The digest is the same as of all the parts joined. A hasher is not copied by `=`, which would share
@@ -100,7 +100,7 @@ fn (&&Hasher) update(data str):
     update_str_(int(self.alg), self.state, data)
 
 --| Adds `data`.
-fn (&&Hasher) update(data [&]byte):
+fn (&&Hasher) update(data [&const]byte):
     update_bytes_(int(self.alg), self.state, data)
 
 --| The digest of what was added so far. More can be added after it, for the digest of all of it.
@@ -116,7 +116,7 @@ fn digest(alg Algorithm, data str) -> Digest:
     return h.finish()
 
 --| The digest of `data`.
-fn digest(alg Algorithm, data [&]byte) -> Digest:
+fn digest(alg Algorithm, data [&const]byte) -> Digest:
     h := Hasher(alg)
     h.update(data)
     return h.finish()
@@ -126,7 +126,7 @@ fn sha256(data str) -> Digest:
     return digest(.sha256, data)
 
 --| The SHA-256 digest of the bytes `data`.
-fn sha256(data [&]byte) -> Digest:
+fn sha256(data [&const]byte) -> Digest:
     return digest(.sha256, data)
 
 --| The SHA-512 digest of `data`.
@@ -134,7 +134,7 @@ fn sha512(data str) -> Digest:
     return digest(.sha512, data)
 
 --| The SHA-512 digest of the bytes `data`.
-fn sha512(data [&]byte) -> Digest:
+fn sha512(data [&const]byte) -> Digest:
     return digest(.sha512, data)
 
 --| The SHA-1 digest of `data`. Broken for signatures: for checksums of old releases and git object names.
@@ -142,7 +142,7 @@ fn sha1(data str) -> Digest:
     return digest(.sha1, data)
 
 --| The SHA-1 digest of the bytes `data`.
-fn sha1(data [&]byte) -> Digest:
+fn sha1(data [&const]byte) -> Digest:
     return digest(.sha1, data)
 
 --| The MD5 digest of `data`. Broken for signatures: for checksums that others publish only.
@@ -150,7 +150,7 @@ fn md5(data str) -> Digest:
     return digest(.md5, data)
 
 --| The MD5 digest of the bytes `data`.
-fn md5(data [&]byte) -> Digest:
+fn md5(data [&const]byte) -> Digest:
     return digest(.md5, data)
 
 --| The BLAKE3 digest of `data`, 32 bytes.
@@ -158,7 +158,7 @@ fn blake3(data str) -> Digest:
     return digest(.blake3, data)
 
 --| The BLAKE3 digest of the bytes `data`.
-fn blake3(data [&]byte) -> Digest:
+fn blake3(data [&const]byte) -> Digest:
     return digest(.blake3, data)
 
 --| The digest of the file at `path`, read in blocks, so a file larger than memory hashes too.
@@ -180,15 +180,15 @@ fn hmac(alg Algorithm, key str, msg str) -> Digest:
     return hmac(alg, key.to_bytes(), msg.to_bytes())
 
 --| HMAC of the bytes `msg` with `key`.
-fn hmac(alg Algorithm, key str, msg [&]byte) -> Digest:
+fn hmac(alg Algorithm, key str, msg [&const]byte) -> Digest:
     return hmac(alg, key.to_bytes(), msg)
 
 --| HMAC of `msg` with the bytes `key`, such as a key from `encoding.hex_decode`.
-fn hmac(alg Algorithm, key [&]byte, msg str) -> Digest:
+fn hmac(alg Algorithm, key [&const]byte, msg str) -> Digest:
     return hmac(alg, key, msg.to_bytes())
 
 --| HMAC of the bytes `msg` with the bytes `key`. The message is hashed in one piece.
-fn hmac(alg Algorithm, key [&]byte, msg [&]byte) -> Digest:
+fn hmac(alg Algorithm, key [&const]byte, msg [&const]byte) -> Digest:
     if alg == .blake3:
         panic('HMAC is not defined for BLAKE3, which has a keyed mode of its own.')
     out := []byte(digest_len_(int(alg)), 0)

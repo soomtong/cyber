@@ -178,6 +178,8 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-12 | F-96 잔여 | 진단 | `main` 오류의 trace 위치 | 실행 확인 |
 | O-13 | F-66 | 문서 | 역사 문서의 수치 | 코드 판독 |
 | O-14 | 신규, [08장](08-embedding-builtins-tests.md) E7 | 보안(권한 우회) | 컴파일 타임 효과의 권한 | 실행 확인 |
+| N-7(2026-12-08, `[&const]T` 리뷰) | span 리터럴을 지역에 담을 때 원소에 임시가 있으면(`y := [&]str{'a' + str(1)}`) 'Expected next IR local to be 1, got 2.' 컴파일 오류 | 컴파일러 결함(거절) | `semaInitLitTarget`이 `_vec`을 예약한 뒤 원소의 숨은 지역이 끼어듦 | 실행 확인 | 미확인 |
+| N-8(같은 리뷰) | `H{c={11, 22, 33}}`(`c [&]int` 필드)의 리터럴 벡터가 문장 끝에 죽어 `h.c[0]`이 다른 값 | 건전성 구멍 · 댕글링 | 필드 초기화의 span 리터럴은 수명 연장이 없음 | 실행 확인 | 미확인 |
 | O-15 | 신규, [08장](08-embedding-builtins-tests.md) E6 | 타입 불변식 위반(닫힌 error set) → 호스트 abort | FFI 경계의 동적 검사 범위 | 실행 확인 |
 | O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수(0.5.10 뒤 고침) | 실행 확인 |
 | O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인 |
@@ -974,7 +976,7 @@ print(h(get()))
 | N-2(O-2) | spawn 스레드의 전역 순회와 main의 `<<`가 경쟁 | 건전성 구멍 · data race | 전역은 VM에 하나, sema가 spawn 경로의 전역 접근을 보지 않음 | OOB panic 또는 segfault(134) | OOB panic, segfault · `Aborted`, 가끔 정상 |
 | F-273 확장(O-1) | 관리 전역에 쓴 spawn 스레드의 future를 버리면 전역이 dangling, 다음 `print(g)`가 segfault | 건전성 구멍 · use-after-free | 스레드 힙 sweep | segfault 뒤 abort(134) | segfault(139) |
 | O-14 | deny 셋을 켠 호스트에서 `meta.load('/etc/hosts')` | 보안(권한 우회) | deny가 구문 열거 | 읽힘, `Success` | 같음 |
-| N-3(2026-12-07, `binary` 리뷰) | `s := 'hello'; w(s.span())`에서 `fn w(d [&]byte): d[0] = 'J'`이 리터럴을 바꾼다(다음 `print('hello')`가 `Jello`, Map 키도 깨짐) | 건전성 구멍 · 불변 위반 | `str.span()`이 쓰기 가능한 `[&]byte`를 준다 | 실행 확인 | 미확인 |
+| N-3(2026-12-07, `binary` 리뷰) | (2026-12-08 고침: `[&const]T`, `project_const_span.md`) `s := 'hello'; w(s.span())`에서 `fn w(d [&]byte): d[0] = 'J'`이 리터럴을 바꾼다(다음 `print('hello')`가 `Jello`, Map 키도 깨짐) | 건전성 구멍 · 불변 위반 | `str.span()`이 쓰기 가능한 `[&]byte`를 준다 | 실행 확인 | 미확인 |
 | N-4(2026-12-07, `net` 대기 리뷰) | (2026-12-08 고침: `http_client.zig` `connectHost`) spawn 스레드 셋이 로컬 서버에 `http.get` 3000회씩 하면 가끔 'programmer bug caused syscall error: ISCONN'으로 abort | 외부(Zig std) | `Io/Threaded.zig` `posixConnect`가 `EINTR` 뒤 `connect`를 다시 불러 `EISCONN`을 `errnoBug`로 본다. `EINTR`의 출처는 미확인(감시 태스크 cancel을 없앤 뒤에도 남) | 3 ~ 4번 중 1번, 134 | 미확인 |
 | N-5(2026-12-08, `#[runs_script]` 리뷰) | (2026-12-08 고침: `sema_call.instanceRunsScript`) 전역 `G []K`의 `G[0].sort()`에서 `K`의 `<`가 `G = {}`를 하면 segfault(Debug는 'Retaining untracked heap object'). `G[0].contains(...)`는 오답 | 건전성 구멍 · use-after-free | 템플릿 타입 인스턴스의 메서드(`List[T]` · `io.Scanner[T]`)를 스크립트를 돌리지 않는 호출로 본다(`sema_alias.callMayRunScript`). 타입 인자의 메서드를 부를 수 있다. 막으면 모든 `List[T]` 메서드에 기록이 붙는다 | 실행 확인 | 미확인 |
 | N-6(2026-12-08, 같은 리뷰) | (2026-12-08 고침: `sema_alias.scopeReceiver`) `take(G.span())`에서 callee가 `G = {}`를 하면 use-after-free | 건전성 구멍 | `.span()` 결과의 빌림이 기록되지 않는다 | 실행 확인 | 미확인 |

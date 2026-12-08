@@ -182,3 +182,4 @@
 - [c10k_server_todo](project_c10k_server_todo.md) [미착수] — 연결 1만 개를 받는 웹 서버: fiber poller, HTTP 서버 모듈, 부하 측정
 - [http_proxy](project_http_proxy.md) — `http`의 프록시: 환경 변수(대문자 `HTTP_PROXY` 제외) · `no_proxy` · loopback 제외, `Options.proxy`, `CONNECT` 터널, Zig 클라이언트 복사
 - [os_watch](project_os_watch.md) — `os.watch`: 바뀜을 묶음(`[]Change`)으로 `wait`, 50 ms debounce, 재귀 기본, inotify · FSEvents(dlopen) · `ReadDirectoryChangesW`
+- [const_span](project_const_span.md) — 읽기 전용 span `[&const]T`(`ConstSpan[T]`), `str.span()`이 돌려줌, `[&]T` · 슬라이스에서 암묵 변환, findings N-3

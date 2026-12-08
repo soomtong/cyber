@@ -851,7 +851,7 @@ fn receiverType(expr: *ir.Expr) *cy.Type {
 }
 
 fn isSpanType(c: *cy.Chunk, type_: *cy.Type) bool {
-    return type_.isInstanceOf(c.sema.span_tmpl);
+    return cy.sema.isSpanLike(c, type_);
 }
 
 fn isBorrowType(type_: *cy.Type) bool {
@@ -1089,7 +1089,7 @@ fn copyOutStart(c: *cy.Chunk, from: sema.LocalId, spans: bool) ?sema.LocalId {
     var depth: usize = 0;
     while (depth < 16) : (depth += 1) {
         const l = c.varStack.items[cur];
-        const pointer = isBorrowLocal(c, cur) or (spans and l.decl_t.isInstanceOf(c.sema.span_tmpl));
+        const pointer = isBorrowLocal(c, cur) or (spans and cy.sema.isSpanLike(c, l.decl_t));
         if (!pointer) break;
         // The local points into its owner or into memory behind a parameter, which hold no places.
         if (l.borrow_via == cy.NullId or l.borrow_via >= c.varStack.items.len) return null;

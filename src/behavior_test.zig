@@ -539,6 +539,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/ex_borrow_option_error.cy");
     run.case("memory/ex_borrow_through_shared_error.cy");
     run.case("memory/span_assign_managed_error.cy");
+    run.case("memory/const_span.cy");
+    run.case("memory/const_span_write_error.cy");
+    run.case("memory/str_span_write_error.cy");
     run.case("memory/span_ex_receiver_error.cy");
     run.case("memory/span_ex_borrow_elem_error.cy");
     run.case("memory/span_ex_borrow_whole.cy");

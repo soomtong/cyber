@@ -717,7 +717,8 @@ pub fn semaExprSkipSym(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Exp
         },
         .span_type => {
             const span_type = node.cast(.span_type);
-            const sym = try cy.template.expand_template_ast(c, c.sema.span_tmpl, &.{ span_type.child }, node);
+            const span_tmpl = if (span_type.is_const) c.sema.const_span_tmpl else c.sema.span_tmpl;
+            const sym = try cy.template.expand_template_ast(c, span_tmpl, &.{ span_type.child }, node);
             return sema.ExprResult.initCustom(undefined, .sym, sym.getStaticType().?, .{ .sym = sym });
         },
         .slice_type => {

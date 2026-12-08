@@ -1,5 +1,5 @@
 --| SIMD accelerated.
-#[bind] fn index_newline(buf [&]byte) -> ?int
+#[bind] fn index_newline(buf [&const]byte) -> ?int
 
 --| A source of bytes. `read` returns an open `!int`: each implementation has its own errors (`os.File`, `StrReader`),
 --| and an implementation must declare the same return type.
@@ -150,7 +150,7 @@ fn (&Scanner[]) next_line(limit int) -> !?[]byte:
 
 --| A sink of bytes. `write` returns an open `!int` for the same reason as `Reader.read`.
 type Writer trait:
-    fn write(bytes [&]byte) -> !int
+    fn write(bytes [&const]byte) -> !int
 
 -- TODO: Wrapper for AsSpan types.
 type SpanReader
@@ -168,10 +168,10 @@ fn (&StrReader) read(buf [&]byte) -> !int:
 
     local := self.val
     rest := local.span()[self.idx..]
-    if rest.length < buf.length:
-        buf[0..rest.length].set(rest)
+    if rest.len() < buf.len():
+        buf[0..rest.len()].set(rest)
         self.idx = vlen
-        return rest.length
+        return rest.len()
     else:
         buf.set(rest[0..buf.len()])
         self.idx += buf.len()

@@ -608,6 +608,8 @@ pub const VectorType = extern struct {
 pub const SpanType = extern struct {
     child: *Node,
     pos: u32,
+    /// `[&const]T`: a `ConstSpan[T]`.
+    is_const: bool = false,
 };
 
 pub const SliceType = extern struct {

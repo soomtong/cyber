@@ -432,3 +432,19 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
   주소를 차례로 non-blocking으로 연결하고, 끊기거나 진행 중이면 쓰기 가능을 기다려 `SO_ERROR`를 읽는다(`src/std/http_client.zig`
   `connectHost`, 프록시 `CONNECT` 터널도). 주소를 다 찾은 뒤 차례로 시도하고, 마지막이 아닌 주소는 2초 안에 연결되지 않으면
   다음으로 넘어간다(답 없는 IPv6가 IPv4를 막지 않게). 요청의 timeout은 100 ms 안에 연결 대기를 끊는다. Windows는 전과 같다.
+
+## 읽기 전용 span `[&const]T` (findings N-3)
+
+`str.span()`이 쓰기 가능한 `[&]byte`를 돌려줘 `fn w(d [&]byte): d[0] = 'J'`가 문자열 리터럴을 바꿨다(다음 `print('hello')`가
+`Jello`). 결정 `docs/decisions/project_const_span.md`.
+
+- 새 타입 `[&const]T`(`ConstSpan[T]`): 읽기만 하는 span. 인덱싱(원소 복사) · 슬라이스 · `for` · `len` · `==` · `contains` ·
+  `index` · `join` · `max` · `min` · `starts_with` · `ends_with` · `to_slice`. 원소 쓰기는 'Can not write an element of
+  `[&const]int`, a read only span. Take `[&]T` to write the elements.'
+- `[&const]T` 매개변수는 `[]T` · `Array[T]` · `[N]T` · `[&]T` · 리터럴을 받는다. 반대(`[&const]T`를 `[&]T`에)는 컴파일 오류.
+- `str.span()`은 `[&const]byte`를 돌려준다. 깨지는 변경: 이것을 `[&]byte` 매개변수에 넘기던 코드는 'Expected argument
+  `[&]byte`, found `[&const]byte`, ...'.
+- 바이트를 읽기만 하는 표준 함수는 `[&const]byte`를 받는다: `str(bytes)` · `str.from_utf8` · `str.is_utf8`, `xs += ys` ·
+  `append` · `appended`, `Wyhash`, `io.Writer.write` · `File.write`, `net` `send_to` · `Conn.write`, `encoding` ·
+  `hash` · `compress` · `binary.read`, `test.eq_span`. 사용자 `io.Writer` 구현은 `write(bytes [&const]byte)`로 바꾼다.
+

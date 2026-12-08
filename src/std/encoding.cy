@@ -37,10 +37,10 @@ type HexOptions:
     upper bool = false
 
 #[bind] -fn b64_encode_str_(src str, url bool, pad bool) -> str
-#[bind] -fn b64_encode_bytes_(src [&]byte, url bool, pad bool) -> str
+#[bind] -fn b64_encode_bytes_(src [&const]byte, url bool, pad bool) -> str
 #[bind] -fn b64_decode_(src str, dst [&]byte, url bool) -> int
 #[bind] -fn hex_encode_str_(src str, upper bool) -> str
-#[bind] -fn hex_encode_bytes_(src [&]byte, upper bool) -> str
+#[bind] -fn hex_encode_bytes_(src [&const]byte, upper bool) -> str
 #[bind] -fn hex_decode_(src str, dst [&]byte) -> int
 
 --| The base64 text of the bytes of `s`: `base64_encode('hello')` is `aGVsbG8=`.
@@ -51,10 +51,10 @@ fn base64_encode(s str, opts Base64Options) -> str:
     return b64_encode_str_(s, opts.url, opts.pad)
 
 --| The base64 text of `data`.
-fn base64_encode(data [&]byte) -> str:
+fn base64_encode(data [&const]byte) -> str:
     return b64_encode_bytes_(data, false, true)
 
-fn base64_encode(data [&]byte, opts Base64Options) -> str:
+fn base64_encode(data [&const]byte, opts Base64Options) -> str:
     return b64_encode_bytes_(data, opts.url, opts.pad)
 
 --| The bytes of base64 `text`, with or without its `=` padding. `{url=true}` reads the URL-safe alphabet.
@@ -77,10 +77,10 @@ fn hex_encode(s str, opts HexOptions) -> str:
     return hex_encode_str_(s, opts.upper)
 
 --| Two hex digits for each byte of `data`.
-fn hex_encode(data [&]byte) -> str:
+fn hex_encode(data [&const]byte) -> str:
     return hex_encode_bytes_(data, false)
 
-fn hex_encode(data [&]byte, opts HexOptions) -> str:
+fn hex_encode(data [&const]byte, opts HexOptions) -> str:
     return hex_encode_bytes_(data, opts.upper)
 
 --| The bytes of hex `text`, digits of either case. White space may stand between two bytes (`de ad be ef`).

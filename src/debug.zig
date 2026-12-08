@@ -1059,8 +1059,8 @@ fn write_value(vm: *cy.VM, w: *std.Io.Writer, type_: *cy.Type, ptr: [*]const u8,
                 try write_nested(vm, w, type_.getRefLikeChild().?, @ptrFromInt(addr), depth);
             },
             .struct_t => {
-                if (type_.instanceOf(vm.sema.span_tmpl)) |instance| {
-                    // `[&]T`: `base` is a borrow of the first element.
+                if (type_.instanceOf(vm.sema.span_tmpl) orelse type_.instanceOf(vm.sema.const_span_tmpl)) |instance| {
+                    // `[&]T` and `[&const]T`: `base` is a borrow of the first element.
                     const elem_t = instance.params[0].asPtr(*cy.Type);
                     const elems = read_struct_field(type_, ptr, "base", [*]const u8);
                     const len = read_struct_field(type_, ptr, "length", i64);

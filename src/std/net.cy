@@ -320,7 +320,7 @@ fn (&UdpSocket) send_to(data str, host str, port int) -> os.Error!void:
     self.send_to(data.span(), host, port)!
 
 --| `data` as bytes.
-fn (&UdpSocket) send_to(data [&]byte, host str, port int) -> os.Error!void:
+fn (&UdpSocket) send_to(data [&const]byte, host str, port int) -> os.Error!void:
     if self.sock == -1 or port == 0:
         return error.InvalidArgument
     check_port(port)!
@@ -339,10 +339,10 @@ fn (&UdpSocket) send_to(data [&]byte, host str, port int) -> os.Error!void:
         return error.HostNotFound
     dst := &addrs[at]
     #if meta.system() == .windows:
-        len := if (data.length > 0x7fffffff) 0x7fffffff else data.length
+        len := if (data.len() > 0x7fffffff) 0x7fffffff else data.len()
         end := deadline(self.timeout)
         while:
-            n := ws.sendto(ws.SOCKET(self.sock), as data.base, i32(len), 0, as *dst.bytes[0], i32(dst.bytes.len()))
+            n := ws.sendto(ws.SOCKET(self.sock), as data.ptr(), i32(len), 0, as *dst.bytes[0], i32(dst.bytes.len()))
             if n != ws.SOCKET_ERROR:
                 return
             code := int(ws.WSAGetLastError())
@@ -355,7 +355,7 @@ fn (&UdpSocket) send_to(data [&]byte, host str, port int) -> os.Error!void:
     #else meta.system() == .macos or meta.system() == .linux:
         end := deadline(self.timeout)
         while:
-            n := lc.sendto(lc.c_int(self.sock), as data.base, lc.size_t(data.length), dontwait(), as *dst.bytes[0],
+            n := lc.sendto(lc.c_int(self.sock), as data.ptr(), lc.size_t(data.len()), dontwait(), as *dst.bytes[0],
                 lc.socklen_t(dst.bytes.len()))
             if n >= 0:
                 return
@@ -881,11 +881,11 @@ fn (&Conn) read_all() -> os.Error![]byte:
 fn (&Conn) write(data str) -> os.Error!void:
     self.write(data.span())!
 
-fn (&Conn) write(buf [&]byte) -> os.Error!void:
+fn (&Conn) write(buf [&const]byte) -> os.Error!void:
     if self.sock == -1:
         return error.InvalidArgument
     i := 0
-    while i < buf.length:
+    while i < buf.len():
         i += sock_send(self.sock, buf[i..], self.timeout)!
 
 --| The longest time that a `read` or a `write` waits (each `send` of a big `write` anew), or `none` (the start) to wait as long as it takes.
@@ -1274,12 +1274,12 @@ const AF_INET = 2
     #else:
         return error.Unsupported
 
--fn sock_send(sock Socket, buf [&]byte, timeout ?time.Duration) -> os.Error!int:
+-fn sock_send(sock Socket, buf [&const]byte, timeout ?time.Duration) -> os.Error!int:
     #if meta.system() == .windows:
-        len := if (buf.length > 0x7fffffff) 0x7fffffff else buf.length
+        len := if (buf.len() > 0x7fffffff) 0x7fffffff else buf.len()
         end := deadline(timeout)
         while:
-            n := ws.send(ws.SOCKET(sock), as buf.base, i32(len), 0)
+            n := ws.send(ws.SOCKET(sock), as buf.ptr(), i32(len), 0)
             if n != ws.SOCKET_ERROR:
                 return int(n)
             if !win_would_block():
@@ -1292,7 +1292,7 @@ const AF_INET = 2
             flags := dontwait()
         end := deadline(timeout)
         while:
-            n := lc.send(lc.c_int(sock), as buf.base, lc.size_t(buf.length), flags)
+            n := lc.send(lc.c_int(sock), as buf.ptr(), lc.size_t(buf.len()), flags)
             if n >= 0:
                 return int(n)
             code := lc.errno()

@@ -137,6 +137,7 @@ b := Map[str, int]{}
 c := as[i32] n
 p := ?*Node
 v := [&]byte
+w := [&const]byte
 f := fn(int, str) -> bool
 
 ------------------------------------------------------------
@@ -169,6 +170,10 @@ f := fn(int, str) -> bool
     (option_type
       (pointer_type
         (identifier))))
+  (variable_declaration
+    (identifier)
+    (span_type
+      (identifier)))
   (variable_declaration
     (identifier)
     (span_type

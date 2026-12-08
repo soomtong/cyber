@@ -268,8 +268,9 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
     const node: *ast.Node = @ptrCast(init_lit);
     if (target_t.sym().instance) |instance| {
         if (assign_to_local) {
-            if (instance.getSymTemplate() == c.sema.span_tmpl) {
-                // Overrides `Span[T].init_sequence` and extends the lifetime of the vector.
+            if (sema.isSpanLike(c, target_t)) {
+                // Overrides `Span[T].init_sequence` (and that of `ConstSpan[T]`) and extends the lifetime of the
+                // vector.
                 const elem_t = instance.params[0].asPtr(*cy.Type);
 
                 const vec_t = try sema.getVectorType(c, elem_t, @intCast(init_lit.args.len));

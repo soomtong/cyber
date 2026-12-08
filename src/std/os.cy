@@ -2200,19 +2200,19 @@ fn (&File) write(val str) -> Error!int:
 
 --| Writes the span `buf` to the file and returns the number of bytes written. Implements `io.Writer`
 --| (`io.Writer.write` returns an open `!int`, and `os.Error!int` stands for it).
-fn (&File) write(buf [&]byte) -> Error!int:
+fn (&File) write(buf [&const]byte) -> Error!int:
     return self.write_span(buf)
 
--fn (&File) write_span(buf [&]byte) -> Error!int:
+-fn (&File) write_span(buf [&const]byte) -> Error!int:
     #if meta.system() == .windows:
         var bytes_written windows.DWORD = 0
-        result := kernel32.WriteFile(self.fd, as buf.base, windows.DWORD(buf.length), &bytes_written, none)
+        result := kernel32.WriteFile(self.fd, as buf.ptr(), windows.DWORD(buf.len()), &bytes_written, none)
         if result == windows.FALSE:
             return windows.fromWin32Error()
         return as[int] bytes_written
 
     #else:
-        written := lc.write(self.fd, as buf.base, buf.length)
+        written := lc.write(self.fd, as buf.ptr(), buf.len())
         if written == -1:
             return last_error()
         return written
@@ -2233,13 +2233,17 @@ fn (&File) write(buf []byte) -> Error!int:
         return written
 
 fn (&File) write_all(val str) -> Error!void:
-    slice := val.ptr[0..val.len()]
-    self.write_all(val.span())!
+    self.write_all_span(val.span())!
+
+fn (&File) write_all(val [&const]byte) -> Error!void:
+    self.write_all_span(val)!
 
 fn (&File) write_all(as_val AsSpan[byte]) -> Error!void:
-    val := as_val.span()
+    self.write_all_span(as_val.span().const_span())!
+
+-fn (&File) write_all_span(val [&const]byte) -> Error!void:
     i := 0
-    while i < val.length:
+    while i < val.len():
         n := self.write_span(val[i..]) !else |err|:
             -- Nothing was written.
             if err == error.Interrupted:

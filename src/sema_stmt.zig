@@ -646,7 +646,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     };
                     // `next` of a vector or a span copies an element: the capture points where the element points.
                     const copies = std.mem.eql(u8, next_name, "next") and
-                        (iterable_init.type.isInstanceOf(c.sema.vector_tmpl) or iterable_init.type.isInstanceOf(c.sema.span_tmpl));
+                        (iterable_init.type.isInstanceOf(c.sema.vector_tmpl) or sema.isSpanLike(c, iterable_init.type));
                     const elem_of: ?sema.LocalId = if (copies) iterable_v.id else null;
                     _ = try semaIfUnwrapBlock2(c, next, node, each_n, elem_of, S.body, &closure_data, outer, true, @ptrCast(stmt));
                 }

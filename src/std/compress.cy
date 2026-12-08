@@ -40,20 +40,20 @@ fn gzip(data str) -> []byte:
     return pack(.gzip, data.to_bytes(), 6)
 
 --| The bytes of `data` packed as gzip at level 6.
-fn gzip(data [&]byte) -> []byte:
+fn gzip(data [&const]byte) -> []byte:
     return pack(.gzip, data, 6)
 
 --| The bytes of gzip `data` unpacked. Members joined one after another, as `cat a.gz b.gz` makes, unpack to
 --| their contents joined.
-fn gunzip(data [&]byte) -> Error![]byte:
+fn gunzip(data [&const]byte) -> Error![]byte:
     return unpack(.gzip, data, DefaultLimit)
 
 --| `data` packed in `format` at level 6.
-fn pack(format Format, data [&]byte) -> []byte:
+fn pack(format Format, data [&const]byte) -> []byte:
     return pack(format, data, 6)
 
 --| `data` packed in `format` at `level`, from 1 (fastest) to 9 (smallest). Zstd and xz panic: they are read only.
-fn pack(format Format, data [&]byte, level int) -> []byte:
+fn pack(format Format, data [&const]byte, level int) -> []byte:
     if format == .zstd or format == .xz:
         name := if (format == .zstd) 'zstd' else 'xz'
         panic('`compress.pack` writes gzip, zlib and deflate, not %{name}.')
@@ -62,11 +62,11 @@ fn pack(format Format, data [&]byte, level int) -> []byte:
     return pack_(data, int(format), level)
 
 --| `data` unpacked from `format`, up to `DefaultLimit` bytes.
-fn unpack(format Format, data [&]byte) -> Error![]byte:
+fn unpack(format Format, data [&const]byte) -> Error![]byte:
     return unpack(format, data, DefaultLimit)
 
 --| `data` unpacked from `format`, failing with `error.TooBig` past `limit` bytes.
-fn unpack(format Format, data [&]byte, limit int) -> Error![]byte:
+fn unpack(format Format, data [&const]byte, limit int) -> Error![]byte:
     if limit < 0:
         panic('The limit of `compress.unpack` is 0 or more, not %{limit}.')
     raw := unpack_(data, int(format), limit)
@@ -81,13 +81,13 @@ fn unpack(format Format, data [&]byte, limit int) -> Error![]byte:
             return error.Corrupt
 
 --| `data` unpacked from the format that its first bytes name (`detect`), or `error.Corrupt` when they name none.
-fn unpack(data [&]byte) -> Error![]byte:
+fn unpack(data [&const]byte) -> Error![]byte:
     format := detect(data) ?else return error.Corrupt
     return unpack(format, data, DefaultLimit)
 
 --| The format that the first bytes of `data` name: gzip, zstd and xz have magic bytes, and zlib a header with a
 --| checksum. Raw deflate has none, so it is never found.
-fn detect(data [&]byte) -> ?Format:
+fn detect(data [&const]byte) -> ?Format:
     if data.len() >= 2 and data[0] == 0x1f and data[1] == 0x8b:
         return .gzip
     if data.len() >= 4 and data[0] == 0x28 and data[1] == 0xb5 and data[2] == 0x2f and data[3] == 0xfd:
@@ -106,5 +106,5 @@ fn detect(data [&]byte) -> ?Format:
     out  []byte
     fail int
 
-#[bind] -fn pack_(data [&]byte, format int, level int) -> []byte
-#[bind] -fn unpack_(data [&]byte, format int, limit int) -> RawResult
+#[bind] -fn pack_(data [&const]byte, format int, level int) -> []byte
+#[bind] -fn unpack_(data [&const]byte, format int, limit int) -> RawResult

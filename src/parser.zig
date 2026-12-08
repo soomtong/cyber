@@ -4702,18 +4702,25 @@ pub const Parser = struct {
                         .pos = self.tokenPos(start),
                     });
                 } else if (self.peek().tag() == .ampersand) {
-                    // span
+                    // span, or a read only span `[&const]T`
                     self.advance();
+                    var is_const = false;
+                    if (self.peek().tag() == .const_k) {
+                        self.advance();
+                        is_const = true;
+                    }
                     if (self.peek().tag() != .right_bracket) {
                         return self.reportError("Expected `]`.", &.{});
                     }
                     self.advance();
                     const elem_t = (try self.parseTightTermOpt(.{ .parse_record_expr = false, .parse_call_expr = false })) orelse {
+                        if (is_const) return self.reportError("Expected the element type of `[&const]T`.", &.{});
                         return self.reportError("Expected the element type of `[&]T`.", &.{});
                     };
                     return self.ast.newNodeErase(.span_type, .{
                         .child = elem_t,
                         .pos = self.tokenPos(start),
+                        .is_const = is_const,
                     });
                 } else if (self.peek().tag() == .right_bracket) {
                     // slice 

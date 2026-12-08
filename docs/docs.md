@@ -1903,7 +1903,8 @@ A function takes a slice in one of four forms. Pick the one that says what the f
 | Parameter | Call | The function can |
 | --- | --- | --- |
 | `xs [&]T` | `f(nums)` | read the elements, and write those that are not managed (`int`, `float`, a struct of them). Any run of elements is taken: a slice, a part of one (`nums[1..]`), an `Array`, a `[N]T`, a literal `[&]int{1, 2}`. |
-| `xs &[]T` | `f(&nums)` | the same, and use what the slice itself has, such as `len()` and its `&` methods. |
+| `xs [&const]T` | `f(nums)` | read the elements only. It takes all that `[&]T` takes, a `[&]T` itself, and the bytes of a string (`s.span()`). |
+| `xs &[]T` | `f(&nums)` | the same as `[&]T`, and use what the slice itself has, such as `len()` and its `&` methods. |
 | `xs &&[]T` | `f(&&nums)` | change the slice: grow or shrink it (`append`, `remove`), replace managed elements (`str`, `[]T`, a struct with one), call its `&&` methods. |
 | `xs []T` | `f(nums)` | keep it: store it or return it. |
 
@@ -1935,6 +1936,23 @@ print(names)                   --> {'ANN', 'bob', 'guest'}
 ```
 
 A `[]T`, an `Array[T]` or a `[N]T` passed to a `[&]T` parameter is lent as a span of its elements, as if by `nums.span()`: the elements are not copied, and the caller keeps the value. A generic `[&]%T` binds `T` from the element type (`first(nums)` with `fn first(xs [&]%T) -> T`). A temporary (`f(load())`) lives until the call returns, so a span of it can not be kept after the statement. The span is a borrow, so passing `&&nums` in the same call is a compile error, and a parameter that takes the value (`sink`) gets no span. Among overloads, one that the argument matches without a span is picked first: `xs += xs` copies the elements of `xs` (the `AsSpan[T]` overload) rather than lending a span of `xs` beside `&&xs`.
+
+A `[&const]T` (`ConstSpan[T]`) is a span that can only be read, as Zig's `[]const T` and Rust's `&[T]`. A `[]T`, an
+`Array[T]`, a `[N]T`, a `[&]T` and a literal are lent as one where one is expected, so a function that only reads takes
+`[&const]T` and gets any of them, and the standard functions that read bytes do (`str.is_utf8`, `hash.sha256`,
+`File.write`, `xs += ys`). It reads like a `[&]T`: indexing gives a copy of the element, and it has `len`, slicing,
+`for`, `==`, `contains`, `index`, `join`, `max`, `min`, `starts_with`, `ends_with` and `to_slice`. Writing an element
+is a compile error, and so is lending it where a `[&]T` is expected:
+```cy
+fn w(d [&const]int):
+    d[0] = 9   --> CompileError: Can not write an element of `[&const]int`, a read only span. Take `[&]T` to write the elements.
+```
+`s.span()` of a string gives a `[&const]byte` of its bytes: a string is immutable, and other strings can share the
+bytes (a literal, a key of a map). `xs.const_span()` lends a `[&]T` as a `[&const]T` explicitly. `ptr()` gives a raw
+pointer for a C function that reads the bytes; writing through it is undefined behavior. Indexing gives a copy, so an
+element that can not be copied (`[&const]Array[int]`) can not be read by index yet, and a `&` method called on an
+element (`c[0].bump()`) changes the copy. The conversion happens for arguments only: write `xs.const_span()` for a local,
+a field or a return value.
 
 `[&]T` and `&[]T` are shared borrows. A managed element can not be replaced through them, and a `&&` method can not be called on one: either would free or move what another borrow can point into. The error names the form to use:
 ```cy
@@ -5352,7 +5370,7 @@ Since the set is closed, a comparison with a name that `os` does not return (`er
 
 `os.last_os_error()` gives the code of the last failed OS call (`errno`, or `GetLastError` on Windows). `os.from_errno(code)` and `os.from_win32_error(code)` convert a code to its name, for example after a call through the C FFI. A code without a name, or one outside the range of the C type (`int`, `DWORD`), is `error.Unknown`. They return an `os.Error` value, as `os.last_error()` does, so a function that returns `os.Error!T` can return it as it is.
 
-`File.read(buf [&]byte)` and `File.write(buf [&]byte)` implement `io.Reader` and `io.Writer`, whose results are the open `!int`. They return `os.Error!int` like the other `File` methods, which stands for `!int` ([variance](#variance-of-error-sets)).
+`File.read(buf [&]byte)` and `File.write(buf [&const]byte)` implement `io.Reader` and `io.Writer`, whose results are the open `!int`. They return `os.Error!int` like the other `File` methods, which stands for `!int` ([variance](#variance-of-error-sets)).
 
 ## Results.
 A result value forces the call site to unwrap it in order to use the payload.
@@ -5753,7 +5771,7 @@ These types are not `Sendable` yet: *Planned Feature*
 * `^T` if `T` is `Sendable`.
 
 Types that don't implement `Sendable` include:
-* Reference types: `^T`, `&T`, `&&T`, `[&]T`.
+* Reference types: `^T`, `&T`, `&&T`, `[&]T`, `[&const]T`.
 * Function unions. (Closures are not `Sendable`)
 
 ### Worker threads.
@@ -7660,7 +7678,7 @@ A proxy is `http://host:port`, or `host:port` for short, and its user and passwo
 WebAssembly has no HTTP.
 
 ### Base64 and hex.
-The `encoding` module writes bytes as text and reads them back: base64 of RFC 4648 and hex, as Python's `base64` and `bytes.hex`, Go's `encoding/base64` and `encoding/hex`, and JavaScript's `Uint8Array.toBase64` and `toHex`. Encoding takes a `str` or bytes (`[]byte`, `[&]byte`) and gives a `str`; decoding gives `[]byte`, and `str.from_utf8` reads them as text:
+The `encoding` module writes bytes as text and reads them back: base64 of RFC 4648 and hex, as Python's `base64` and `bytes.hex`, Go's `encoding/base64` and `encoding/hex`, and JavaScript's `Uint8Array.toBase64` and `toHex`. Encoding takes a `str` or bytes (`[]byte`, `[&]byte`, `[&const]byte`) and gives a `str`; decoding gives `[]byte`, and `str.from_utf8` reads them as text:
 ```cy
 use encoding
 

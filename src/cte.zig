@@ -1674,7 +1674,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                             });
                             return Expr.initValue2(target_t, new);
                         }
-                        if (target_t.isInstanceOf(c.sema.span_tmpl)) {
+                        if (cy.sema.isSpanLike(c, target_t)) {
                             const new = try c.heap.newInstance(target_t, &.{
                                 C.toFieldInit("base", Value.initPtr(null).val),
                                 C.toFieldInit("length", Value.initInt(0).val),
@@ -2151,7 +2151,8 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         .span_type => {
             const span_type = node.cast(.span_type);
-            const sym = try cy.template.expand_template_ast2(c, c.sema.span_tmpl, &.{span_type.child}, cstr.resolve_new_type, node);
+            const span_tmpl = if (span_type.is_const) c.sema.const_span_tmpl else c.sema.span_tmpl;
+            const sym = try cy.template.expand_template_ast2(c, span_tmpl, &.{span_type.child}, cstr.resolve_new_type, node);
             return Expr.initSym(sym);
         },
         .slice_type => {

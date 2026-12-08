@@ -39,13 +39,13 @@ fn vigenere(text str, key str, dir int) -> str:
     return str(out)
 
 -- The bytes XOR the key, byte by byte. The key must be as long as the text and used once.
-fn vernam(data [&]byte, key [&]byte) -> []byte:
+fn vernam(data [&const]byte, key [&const]byte) -> []byte:
     out := []byte{}
     for 0..data.len() |i|:
         out += data[i] ~ key[i]
     return out
 
-fn hex(bytes [&]byte) -> str:
+fn hex(bytes [&const]byte) -> str:
     out := ''
     for bytes |b|:
         out += b.fmt(.hex, {pad='0', width=2})

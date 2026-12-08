@@ -1090,6 +1090,8 @@ pub const Sema = struct {
     future_tmpl: *cy.sym.Template,
     slice_tmpl: *cy.sym.Template,
     span_tmpl: *cy.sym.Template,
+    /// `[&const]T`.
+    const_span_tmpl: *cy.sym.Template,
     as_span_tmpl: *cy.sym.Template,
     array_tmpl: *cy.sym.Template,
     map_tmpl: *cy.sym.Template,
@@ -1174,6 +1176,7 @@ pub const Sema = struct {
             .ex_borrow_tmpl = undefined,
             .slice_tmpl = undefined,
             .span_tmpl = undefined,
+            .const_span_tmpl = undefined,
             .as_span_tmpl = undefined,
             .array_tmpl = undefined,
             .map_tmpl = undefined,
@@ -1649,6 +1652,12 @@ pub fn get_span_type(c: *cy.Chunk, elem_t: *cy.Type) !*cy.Type {
     return sym.getStaticType().?;
 }
 
+pub fn get_const_span_type(c: *cy.Chunk, elem_t: *cy.Type) !*cy.Type {
+    const elem = cy.Value.initType(elem_t);
+    const sym = try cy.template.expand_template(c, c.sema.const_span_tmpl, &.{c.sema.type_t}, &.{ elem });
+    return sym.getStaticType().?;
+}
+
 pub fn get_slice_type(c: *cy.Chunk, elem_t: *cy.Type) !*cy.Type {
     const elem = cy.Value.initType(elem_t);
     const sym = try cy.template.expand_template(c, c.sema.slice_tmpl, &.{c.sema.type_t}, &.{ elem });
@@ -1719,4 +1728,9 @@ pub fn getToPrintStringFunc(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !*cy
     const param = cy.Value.initType(type_);
     const func = try cy.template.expandFuncTemplate(c, c.sema.to_print_string_fn.data.generic, &.{c.sema.type_t}, &.{param}, node);
     return func;
+}
+
+/// A `[&]T` or a `[&const]T`.
+pub fn isSpanLike(c: *cy.Chunk, type_: *cy.Type) bool {
+    return type_.isInstanceOf(c.sema.span_tmpl) or type_.isInstanceOf(c.sema.const_span_tmpl);
 }

@@ -978,6 +978,8 @@ type ErrorUnion:
 type SpanType:
     child ^Node
     pos i32
+    --| `[&const]T`.
+    is_const bool
 
 type SliceType:
     child ^Node

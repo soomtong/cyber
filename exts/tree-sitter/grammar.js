@@ -748,7 +748,7 @@ module.exports = grammar({
     slice_type: ($) => prec(PREC.type_prefix, seq('[', ']', field('element', $._term))),
 
     // `[&]T`
-    span_type: ($) => prec(PREC.type_prefix, seq('[', '&', ']', field('element', $._term))),
+    span_type: ($) => prec(PREC.type_prefix, seq('[', '&', optional('const'), ']', field('element', $._term))),
 
     // `[N]T`, `[_]T`, `[..N]T`
     vector_type: ($) =>

@@ -174,11 +174,11 @@ fn format(rows [&][]str, opts Options) -> str:
 
 --| One line of CSV without its line break: for writing rows one by one, as to a file that is too big to build in
 --| memory.
-fn format_row(fields [&]str) -> str:
+fn format_row(fields [&const]str) -> str:
     return format_row(fields, {})
 
 --| One line of CSV without its line break, written with `opts`.
-fn format_row(fields [&]str, opts Options) -> str:
+fn format_row(fields [&const]str, opts Options) -> str:
     check_options(&opts)
     if fields.len() == 1 and fields[0].len() == 0:
         q := str(opts.quote)
@@ -396,11 +396,11 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
 
 --| The text of `records`, structs whose field names make the header row: the reverse of `decode`. `none` is an
 --| empty field, an enum its case name.
-fn encode(records [&]%T) -> str:
+fn encode(records [&const]%T) -> str:
     return encode(records, {})
 
 --| The text of `records`, written with `opts`.
-fn encode(records [&]%T, opts Options) -> str:
+fn encode(records [&const]%T, opts Options) -> str:
     #switch type.info(T):
         #case .struct:
             pass

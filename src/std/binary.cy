@@ -27,7 +27,7 @@ type Error error:
     case EndOfData
 
 --| The number of type `T` in the bytes of `data` from `at`. It panics when they go past the end.
-fn read(%T type, data [&]byte, at int, endian Endian) -> T:
+fn read(%T type, data [&const]byte, at int, endian Endian) -> T:
     #n := size_of(T)
     check_range(at, #{n}, data.len())
     v := r64(0)
@@ -41,7 +41,7 @@ fn read(%T type, data [&]byte, at int, endian Endian) -> T:
     return from_bits(T, v)
 
 --| The `byte` or `i8` at `at` of `data`.
-fn read(%T type, data [&]byte, at int) -> T:
+fn read(%T type, data [&const]byte, at int) -> T:
     #if size_of(T) != 1:
         meta.error('`binary.read` of `' + type.name(T) + '` needs an `Endian`: `.little` or `.big`.')
     return read(T, data, at, .little)

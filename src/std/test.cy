@@ -30,7 +30,7 @@ fn eq_slice(exp []%T, act []T):
 
 --| Returns `true` if two spans have the same size and the elements are equal
 --| as if `eq` was called on those corresponding elements.
-fn eq_span(exp [&]%T, act [&]T):
+fn eq_span(exp [&const]%T, act [&const]T):
     if exp.len() != act.len():
         fail('Length mismatch: %{exp.len()} != %{act.len()}')
     for exp |i, elem|:

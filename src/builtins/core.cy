@@ -1712,7 +1712,7 @@ fn (&Slice[]) `+`(val T) -> Self:
     return Self.appended[0](self, val)
 
 --| Alias for `appended`: a new `Slice`, the receiver is unchanged.
-fn (&Slice[]) `+`(slice [&]T) -> Self:
+fn (&Slice[]) `+`(slice [&const]T) -> Self:
     return Self.appended[1](self, slice)
 
 --| Alias for `appended`: a new `Slice`, the receiver is unchanged.
@@ -1724,7 +1724,7 @@ fn (&&Slice[]) `+=`(val T):
     Self.append[0](self, val)
 
 --| Alias for `append`: `xs += v` appends in place.
-fn (&&Slice[]) `+=`(slice [&]T):
+fn (&&Slice[]) `+=`(slice [&const]T):
     Self.append[1](self, slice)
 
 --| Alias for `append`: `xs += v` appends in place.
@@ -1736,7 +1736,7 @@ fn (&&Slice[]) `<<`(val T):
     Self.append[0](self, val)
 
 --| Alias for `append`, as for `Array`: `xs << v` appends in place.
-fn (&&Slice[]) `<<`(slice [&]T):
+fn (&&Slice[]) `<<`(slice [&const]T):
     Self.append[1](self, slice)
 
 --| Alias for `append`, as for `Array`: `xs << v` appends in place.
@@ -1752,7 +1752,8 @@ fn (&&Slice[]) append(val T):
         (as[Ptr[int]] self.ptr)[-1] = self._len
 
 --| Appends the elements of a `Span` to the end of this `Slice` in place.
-fn (&&Slice[]) append(span [&]T):
+fn (&&Slice[]) append(span_ [&const]T):
+    span := span_.view()
     if span.len() == 0:
         return
     n := self._len + span.length
@@ -1773,7 +1774,7 @@ fn (&&Slice[]) append(span [&]T):
 
 --| Appends the elements of a `AsSpan` to the end of this `Slice` in place.
 fn (&&Slice[]) append(arr AsSpan[T]):
-    self.append(arr.span())
+    self.append(arr.span().const_span())
 
 --| A new `Slice` with `val` at the end. The receiver is unchanged.
 fn (&Slice[]) appended(val T) -> Self:
@@ -1782,14 +1783,14 @@ fn (&Slice[]) appended(val T) -> Self:
     return res
 
 --| A new `Slice` with the elements of `span` at the end. The receiver is unchanged.
-fn (&Slice[]) appended(span [&]T) -> Self:
+fn (&Slice[]) appended(span [&const]T) -> Self:
     res := self.clone_copy(self._len + span.length)
     res.append(span)
     return res
 
 --| A new `Slice` with the elements of `arr` at the end. The receiver is unchanged.
 fn (&Slice[]) appended(arr AsSpan[T]) -> Self:
-    return self.appended(arr.span())
+    return self.appended(arr.span().const_span())
 
 -- fn (&Slice[]) cap() -> int:
 --     return self.cap
@@ -2081,9 +2082,105 @@ type Const trait
 fn Const :: @predicate(T type) -> bool:
     return type.is_const(T)
 
---| TODO: A `ConstSpan` behaves like a `Span` except it can only perform read operations.
---| The element type `T` is restricted to be a const eligible type.
-type ConstSpan[T Const]
+--| A read only borrowed view over a sequence of elements, written `[&const]T`. It reads like a `[&]T`, but its
+--| elements can not be written through it. `str.span()` gives a `[&const]byte`: a string is immutable. A `[&]T`, a
+--| `[]T`, an `Array[T]` and a `[N]T` are lent as a `[&const]T` where one is expected, so a function that only reads
+--| the elements takes `[&const]T` and gets any of them.
+type ConstSpan[T Any]:
+    -base   &T
+    -length int
+
+fn ConstSpan[] :: @init_sequence(scope span [&]T) -> scope [&const]T:
+    return span.const_span()
+
+-- The elements as a `[&]T`, for the read only methods below.
+-fn (scope ConstSpan[]) view() -> scope [&]T:
+    return {base=self.base, length=self.length}
+
+--| The element at `idx`, a copy. A `[&const]T` has no `@index_addr`: an element can not be written through it.
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) @index(idx int) -> T:
+    if (as[r64] idx) >= (as[r64] self.length):
+        panic_oob(idx)
+    return (as[Ptr[T]] self.base)[idx]
+
+fn (scope ConstSpan[]) @slice() -> scope [&const]T:
+    return self
+
+fn (scope ConstSpan[]) @slice(start int) -> scope [&const]T:
+    return self.view()[start..self.length].const_span()
+
+fn (scope ConstSpan[]) @slice(start int, end int) -> scope [&const]T:
+    return self.view()[start..end].const_span()
+
+fn (scope ConstSpan[]) const_span() -> scope [&const]T:
+    return self
+
+--| The bytes of the elements.
+fn (scope ConstSpan[]) as_bytes() -> scope [&const]byte:
+    return self.view().as_bytes().const_span()
+
+fn (&ConstSpan[]) len() -> int:
+    return self.length
+
+--| A raw pointer to the first element, for a C function that reads the bytes. Writing through it is undefined
+--| behavior: the elements can be those of a string.
+fn (&ConstSpan[]) ptr() -> Ptr[T]:
+    return as[Ptr[T]] self.base
+
+fn (&ConstSpan[]) iterator() -> int:
+    return 0
+
+-- `scope` so a span of borrows (`[&const]&int`) can be iterated: an element borrows what the span borrows.
+fn (scope &ConstSpan[]) next(idx &int) -> scope ?T:
+    if idx.* == self.length:
+        return none
+    val := @scope_ptr_to_borrow('self', *(as[Ptr[T]] self.base)[idx.*]).*
+    idx.* += 1
+    return val
+
+--| Whether both spans have the same length and equal elements in the same order, each pair compared with `==`.
+fn (&ConstSpan[]) `==`(o &Self) -> bool:
+    return self.view() == o.view()
+
+fn (&ConstSpan[]) `==`(o [&]T) -> bool:
+    return self.view() == o
+
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) to_slice() -> []T:
+    return self.view().to_slice()
+
+fn (&ConstSpan[]) contains(needle T) -> bool:
+    return self.view().contains(needle)
+
+fn (&ConstSpan[]) index(needle T) -> ?int:
+    return self.view().index(needle)
+
+--| Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`.
+fn (&ConstSpan[]) join(sep str) -> str:
+    return self.view().join(sep)
+
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) max() -> ?T:
+    return self.view().max()
+
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) min() -> ?T:
+    return self.view().min()
+
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) max_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    return self.view().max_by_key(key)
+
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) min_by_key(key &OpaqueFunc[fn(T) -> %K]) -> ?T:
+    return self.view().min_by_key(key)
+
+fn (&ConstSpan[]) starts_with(target [&const]T) -> bool:
+    return self.view().starts_with(target.view())
+
+fn (&ConstSpan[]) ends_with(target [&const]T) -> bool:
+    return self.view().ends_with(target.view())
 
 --| A `Span` is a borrowed view over a sequence of elements.
 --| It can also be denoted as `[&]T` where `T` is the element type.
@@ -2124,6 +2221,10 @@ fn (scope Span[]) as_bytes() -> scope [&]byte:
 fn (scope Span[]) span() -> scope [&]T:
     return self
 
+--| The elements as a read only `[&const]T`. A `[&]T` argument for a `[&const]T` parameter is lent this way.
+fn (scope Span[]) const_span() -> scope [&const]T:
+    return {base=self.base, length=self.length}
+
 fn (scope Span[]) vec(idx int, %size int) -> scope &[size]T:
     if idx.ugt(self.length) or size > self.length - idx:
         panic('OutOfBounds')
@@ -2141,6 +2242,9 @@ fn (&Span[]) `==`(o &Self) -> bool:
         if a[i] != b[i]:
             return false
     return true
+
+fn (&Span[]) `==`(o [&const]T) -> bool:
+    return self.*.const_span() == o
 
 --| A new `Slice` with a copy of the elements, as Rust's `to_vec`. `Words.to_slice()` turns a fixed size
 --| array into a `Slice` that can grow.
@@ -2185,13 +2289,15 @@ fn (scope &Span[]) next(idx &int) -> scope ?T:
     idx.* += 1
     return val
 
-fn (&Span[]) init(o Self):
+fn (&Span[]) init(o_ [&const]T):
+    o := o_.view()
     @unsafeCast(&PtrSpan[T], self).init(as[PtrSpan[T]] o)
 
 fn (&Span[]) init(val T):
     @unsafeCast(&PtrSpan[T], self).init(val)
 
-fn (&Span[]) set(o Self):
+fn (&Span[]) set(o_ [&const]T):
+    o := o_.view()
     @unsafeCast(&PtrSpan[T], self).set(as[PtrSpan[T]] o)
 
 fn (&Span[]) set(val T):
@@ -2402,7 +2508,7 @@ fn (&Span[]) reverse():
         b[k] = tmp
 
 --| Returns whether the `Span` ends with `target`.
-fn (&Span[]) ends_with(target Self) -> bool:
+fn (&Span[]) ends_with(target [&const]T) -> bool:
     if self.len() < target.len():
         return false
     for self[self.len()-target.len()..] |i, elem|:
@@ -2411,7 +2517,7 @@ fn (&Span[]) ends_with(target Self) -> bool:
     return true
 
 --| Returns whether the `Span` starts with `target`.
-fn (&Span[]) starts_with(target Self) -> bool:
+fn (&Span[]) starts_with(target [&const]T) -> bool:
     if self.len() < target.len():
         return false
     for self[0..target.len()] |i, elem|:
@@ -2482,7 +2588,8 @@ fn (&ArrayStore[]) append(val T):
     self.length += 1
 
 --| Appends the elements of a `Span` to the end of this `ArrayStore`.
-fn (&ArrayStore[]) append(slice [&]T):
+fn (&ArrayStore[]) append(slice_ [&const]T):
+    slice := slice_.view()
     if slice.len() == 0:
         return
     self.ensure_cap(self.length + slice.length)
@@ -2491,7 +2598,7 @@ fn (&ArrayStore[]) append(slice [&]T):
 
 --| Appends the elements of a `AsSpan` to the end of this `ArrayStore`.
 fn (&ArrayStore[]) append(arr AsSpan[T]):
-    self.append(arr.span())
+    self.append(arr.span().const_span())
 
 fn (&ArrayStore[]) ensure_cap(new_cap int):
     if self.cap >= new_cap:
@@ -2658,7 +2765,7 @@ fn (&&Array[]) `<<`(val T):
 
 --| Alias for `append`.
 #[cond=type.is_copyable(T)]
-fn (&&Array[]) `<<`(span [&]T):
+fn (&&Array[]) `<<`(span [&const]T):
     Self.append[1](self, span)
 
 --| Alias for `append`.
@@ -2675,7 +2782,7 @@ fn (&&Array[]) `+=`(val T):
 
 --| Alias for `append`, as for `Slice`: `xs += v` appends in place.
 #[cond=type.is_copyable(T)]
-fn (&&Array[]) `+=`(span [&]T):
+fn (&&Array[]) `+=`(span [&const]T):
     Self.append[1](self, span)
 
 --| Alias for `append`, as for `Slice`: `xs += v` appends in place.
@@ -2700,7 +2807,8 @@ fn (&&Array[]) append(val T):
 
 --| Appends the elements of a span to the end of this array.
 #[cond=type.is_copyable(T)]
-fn (&&Array[]) append(span [&]T):
+fn (&&Array[]) append(span_ [&const]T):
+    span := span_.view()
     if span.len() == 0:
         return
     self.ensure_cap(self.length + span.length)
@@ -2710,7 +2818,7 @@ fn (&&Array[]) append(span [&]T):
 --| Appends the elements of a `AsSpan` to the end of this array.
 #[cond=type.is_copyable(T)]
 fn (&&Array[]) append(arr AsSpan[T]):
-    self.append(arr.span())
+    self.append(arr.span().const_span())
 
 fn (&Array[]) cap() -> int:
     return self.header && ~(3 << 62)
@@ -4527,7 +4635,8 @@ fn Wyhash :: @init(seed int) -> Wyhash:
     return move new
 
 #[bind='Wyhash.hash']
-fn Wyhash :: hash(seed int, input Span[byte]) -> int:
+fn Wyhash :: hash(seed int, input_ [&const]byte) -> int:
+    input := input_.view()
     input_span := input.span()
     new := Wyhash(seed)
 
@@ -4547,7 +4656,8 @@ fn Wyhash :: hash(seed int, input Span[byte]) -> int:
 
 --| This is subtly different from other hash function update calls. Wyhash requires the last
 --| full 48-byte block to be run through final1 if is exactly aligned to 48-bytes.
-fn (&Wyhash) update(input [&]byte):
+fn (&Wyhash) update(input_ [&const]byte):
+    input := input_.view()
     self.cur_len += input.length
 
     if input.length <= 48 - self.buf_len:
@@ -4608,7 +4718,8 @@ fn (&Wyhash) shallow_copy() -> Self:
     }
 
 --@inline
-fn (&Wyhash) small_key(input [&]byte):
+fn (&Wyhash) small_key(input_ [&const]byte):
+    input := input_.view()
     assert(input.length <= 16)
 
     if input.length >= 4:
@@ -4669,7 +4780,8 @@ fn (&Wyhash) final0():
 --| input_lb must be at least 16-bytes long (in shorter key cases the small_key function will be
 --| used instead). We use an index into a slice to for comptime processing as opposed to if we
 --| used pointers.
-fn (&Wyhash) final1(input_lb [&]byte, start_pos int):
+fn (&Wyhash) final1(input_lb_ [&const]byte, start_pos int):
+    input_lb := input_lb_.view()
     assert(input_lb.length >= 16)
     assert(input_lb.length - start_pos <= 48)
     input := input_lb[start_pos..]
@@ -4718,6 +4830,10 @@ fn str :: @init(slice []byte) -> str:
     return str(slice.span())
 
 fn str :: @init(span [&]byte) -> str:
+    return str(span.const_span())
+
+fn str :: @init(span_ [&const]byte) -> str:
+    span := span_.view()
     return str(as[PtrSpan[byte]] span)
 
 --| Returns a `str` copied from the byte slice. The bytes are not validated, see `str.from_utf8`.
@@ -4731,6 +4847,10 @@ fn str :: @init(runes []r32) -> str:
     return str(runes.span())
 
 fn str :: @init(runes [&]r32) -> str:
+    return str(runes.const_span())
+
+fn str :: @init(runes_ [&const]r32) -> str:
+    runes := runes_.view()
     return str.init_runes(as[PtrSpan[r32]] runes)
 
 #[bind='str.initRunes']
@@ -4743,7 +4863,8 @@ fn str :: from_utf8(span PtrSpan[byte]) -> Utf8Error!str:
         return error.Unicode
     return str(span)
 
-fn str :: from_utf8(span [&]byte) -> Utf8Error!str:
+fn str :: from_utf8(span_ [&const]byte) -> Utf8Error!str:
+    span := span_.view()
     return str.from_utf8(as[PtrSpan[byte]] span)
 
 fn str :: from_utf8(slice []byte) -> Utf8Error!str:
@@ -4752,7 +4873,8 @@ fn str :: from_utf8(slice []byte) -> Utf8Error!str:
 --| Returns a `str` of the bytes with U+FFFD (`\u{fffd}`) in place of each byte that is not part of valid UTF-8, as
 --| `runes` reads them. For text from outside the program that is shown whatever it holds; `from_utf8` tells the
 --| error instead.
-fn str :: from_utf8_lossy(span [&]byte) -> str:
+fn str :: from_utf8_lossy(span_ [&const]byte) -> str:
+    span := span_.view()
     if str.is_utf8(span):
         return str(span)
     raw := str(span)
@@ -4768,7 +4890,8 @@ fn str :: from_utf8_lossy(slice []byte) -> str:
 #[bind='str.isUtf8']
 fn str :: is_utf8(span PtrSpan[byte]) -> bool
 
-fn str :: is_utf8(span [&]byte) -> bool:
+fn str :: is_utf8(span_ [&const]byte) -> bool:
+    span := span_.view()
     return str.is_utf8(as[PtrSpan[byte]] span)
 
 #[view]
@@ -5009,10 +5132,8 @@ fn (&str) to_bytes() -> []byte:
     @memcpy(new.ptr, self.ptr, len)
     return new
 
---| Unsafe. `str` is an immutable type which is incompatible with `Span[byte]`. 
---| TODO: This should return a readonly Span instead.
-#[unsafe]
-fn (scope &str) span() -> scope Span[byte]:
+--| The bytes of the string as a read only span. A string is immutable, so its bytes can not be written through it.
+fn (scope &str) span() -> scope [&const]byte:
     return {
         base   = @scope_ptr_to_borrow('self', self.ptr),
         length = self.len(),
@@ -5238,18 +5359,20 @@ fn (&str) index_newline() -> ?int
 
 --| Returns the first index of any byte in `set` or `none` if not found.
 #[bind='str.index_any_byte']
-fn (&str) index_any(set [&]byte) -> ?int:
+fn (&str) index_any(set_ [&const]byte) -> ?int:
+    set := set_.view()
     for 0..self.len() |i|:
         if set.index(self.ptr[i]) != none:
             return i
     return none
 
 fn (&str) index_any(set AsSpan[byte]) -> ?int:
-    return self.index_any(set.span())
+    return self.index_any(set.span().const_span())
 
 --| Returns the first byte index of any rune in `runes` or `none` if not found. SIMD accelerated.
 #[bind='str.index_any_rune']
-fn (&str) index_any_rune(runes [&]int) -> ?int:
+fn (&str) index_any_rune(runes_ [&const]int) -> ?int:
+    runes := runes_.view()
     len := self.len()
     i := 0
     while i < len:
@@ -5261,7 +5384,7 @@ fn (&str) index_any_rune(runes [&]int) -> ?int:
     return none
 
 fn (&str) index_any_rune(runes AsSpan[int]) -> ?int:
-    return self.index_any_rune(runes.span())
+    return self.index_any_rune(runes.span().const_span())
 
 fn (&str) iterator() -> int:
     return 0

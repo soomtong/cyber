@@ -1,8 +1,8 @@
-# HANDOFF (2026-12-08): 0.5.10 릴리스 뒤, 기다리는 API 모델 규칙 3 · 4 끝
+# HANDOFF (2026-12-08): 0.5.10 릴리스 뒤, findings N-3 ~ N-6 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
-`docs/study/10-findings-register.md`(F-272까지).
+`docs/study/10-findings-register.md`(F-272, 6절 N-8까지).
 
 ## 현재 상태
 
@@ -79,7 +79,10 @@
   - N-6: 인자가 `scope` 반환 호출(`G.span()`)이면 receiver 자리를 호출 동안 빌린 것으로 기록.
   - N-5: 템플릿 타입 인스턴스 메서드는 타입 인자에 사용자 타입이 있을 때만 스크립트 호출로 본다.
   - N-4: connect 경로 로컬 패치(`EINTR` 뒤 재호출 대신 poll + `SO_ERROR`, `EISCONN`은 성공).
-  - N-3: 읽기 전용 span 타입을 새로 두고 `str.span()`이 그것을 돌려준다.
+  - N-3 끝: 읽기 전용 span `[&const]T`(사용자 결정, Zig `[]const T` 식, 내부 `ConstSpan[T]`), `str.span()`이 돌려줌.
+    결정 `project_const_span.md`(남은 한계: 복사 불가 원소 인덱싱, 인자 자리만 암묵 변환, `AsSpan` 미구현). Fable 리뷰 반영.
+    새 기존 결함 findings N-7 · N-8(span 리터럴의 임시 원소, 필드 span 리터럴 댕글링).
+  - N-4 · N-5 · N-6 끝(`07072bb7`, verify 16단계 통과, Fable 리뷰 반영). 남은 꼴은 `project_io_blocking_model.md` 빌림 기록 절.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

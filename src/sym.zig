@@ -1655,8 +1655,8 @@ pub fn writeSymName(s: *cy.Sema, w: *std.Io.Writer, sym: *cy.Sym, config: SymFor
             const child_t = variant.params[0].asPtr(*cy.Type);
             try writeSymName(s, w, &child_t.sym().head, config);
             return;
-        } else if (template == s.span_tmpl) {
-            try w.writeAll("[&]");
+        } else if (template == s.span_tmpl or template == s.const_span_tmpl) {
+            try w.writeAll(if (template == s.span_tmpl) "[&]" else "[&const]");
             const child_t = variant.params[0].asPtr(*cy.Type);
             try writeSymName(s, w, &child_t.sym().head, config);
             return;

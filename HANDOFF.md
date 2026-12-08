@@ -11,7 +11,7 @@
   `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
   `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
-  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `6e03de10`(16단계 모두 rc=0).
+  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `e1d3da6d`(16단계 모두 rc=0).
 - 다른 저장소: cyber.nvim `c677c7a`(문법 동기화, push 안 함), tars-agent `cd9ac6e`(push 안 함). 작업 트리 깨끗.
 
 ## 방금 끝낸 일: API 빈틈 2순위(사용자: "2단계 진행하자")

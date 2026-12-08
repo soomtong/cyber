@@ -169,6 +169,7 @@
 - [repl_commands](project_repl_commands.md) — REPL 조회 명령: `.doc` · `.which` · `.bc`
 - [repl_modules](project_repl_modules.md) — REPL 세션이 가져오는 모듈: CLI가 자기 VM에 준다
 - [csv](project_csv.md) — `csv` 모듈: parse · format · decode · encode, 관대한 읽기와 엄격한 따옴표
+- [std_toml](project_std_toml.md) — `toml` 모듈: TOML 1.1, `json`과 같은 꼴, 지역 날짜시각 타입, 모르는 키 목록
 - [binary](project_binary.md) — `binary` 모듈: 바이트 속 정수 · 실수 읽기 · 쓰기와 `Reader`
 - [compress](project_compress.md) — `compress` 모듈: gzip · zlib · deflate 양방향, zstd · xz 풀기, 매직 바이트로 찾기
 - [signal](project_signal.md) — `os.trap`: 신호를 적어 두고 `try_wait` · `wait`로 받는다, `os.pid` · `send_signal`

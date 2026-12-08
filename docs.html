@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.10-dev 348-b444659</div>
+    <div class="sub-title">v0.5.10-dev 356-c4450c0</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1585,6 +1585,7 @@ print(len)                     --> 6
 <li><a href="#slices" title="">Slices.</a><ul>
 <li><a href="#sub-slices" title="">Sub-slices.</a></li>
 <li><a href="#slice-operations" title="">Slice operations.</a></li>
+<li><a href="#spans" title="">Spans.</a></li>
 <li><a href="#passing-a-slice-to-a-function" title="">Passing a slice to a function.</a></li>
 </ul>
 </li>
@@ -2590,9 +2591,38 @@ print(xs.pop().?)      --> 2
 print(xs.len())        --> 1
 </code></pre>
 <a href="#basic-types">^topic</a>
+<h3 id="spans">Spans. <a href="#spans">#</a></h3>
+<p>A span <code>[&]T</code> is a view of a run of elements that lie next to each other in memory: where the run starts and how many elements it has. It does not own the elements. They belong to a slice, an <code>Array</code>, a vector <code>[N]T</code> or a part of one of them, and the span borrows them:</p>
+<pre><code class="language-cy">nums := []int{1, 2, 3, 4}
+s := nums.span()
+print(s.len())              --> 4
+s[0] = 100
+print(nums)                 --> {100, 2, 3, 4}
+</code></pre>
+<p>A span lets one function take elements from any of these without copying them. Only the start and the length are passed:</p>
+<pre><code class="language-cy">fn total(xs [&]int) -> int:
+    sum := 0
+    for xs |x|:
+        sum += x
+    return sum
+
+print(total(nums))          --> 109
+print(total(nums[1..3]))    --> 5
+print(total(Array[int]{10, 20}))    --> 30
+print(total([3]int{5, 5, 5}))       --> 15
+</code></pre>
+<p>What a span can do follows from it being a view:</p>
+<ul>
+<li>It reads its elements, and writes those that are not managed (<code>int</code>, <code>float</code>, <code>byte</code>, a struct of them) in place. The owner sees the change.</li>
+<li>It can not grow or shrink. A span has no <code>append</code>: 'Can not find the symbol <code>append</code> in <code>[&]int</code>.' A function that resizes takes the slice itself as <code>&&[]T</code>.</li>
+<li>It is a borrow. It can not outlive its owner, and the owner can not be resized while the span is alive, since that would move the elements the span points to: 'Expected exclusive access. There is another active borrow to <code>nums</code>.' A function that returns a span marks it <code>scope</code> (see <a href="#scope-borrows" title="">Scope borrows</a>).</li>
+<li>A literal <code>[&]int{1, 2}</code> declared as a local (<code>s := [&]int{1, 2}</code>) keeps its elements for the rest of the block. Anywhere else the elements live until the end of the statement: a literal in a field (<code>H{c={1, 2}}</code> for <code>c [&]int</code>) or passed to a function that returns a <code>scope</code> span can not be kept in a local: 'Cannot assign to local <code>h</code> with a value that has a shorter lifetime.' Declare the literal as a local first, or use a slice. The same holds for a literal in a branch of an <code>if</code> expression or in the default of <code>?else</code> and <code>!else</code>, whose elements end with the branch: <code>total(if (c) {1, 2} else {3})</code> is 'The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local before the expression.' A literal kept in a local can not be assigned to a variable of an outer block from an inner one (<code>h = {1, 2}</code> in a loop), and its elements can not borrow a temporary (<code>[&][&]int{{1, 2}}</code>).</li>
+<li><code>s[i..j]</code> is a span of a part of it, and <code>to_slice()</code> copies the elements into a new slice that the program owns and can grow.</li>
+</ul>
+<table><thead><tr><th></th><th><code>[]T</code> slice</th><th><code>[&]T</code> span</th></tr></thead><tbody><tr><td>Elements</td><td>owns them</td><td>points to those of another value</td></tr><tr><td>Resize</td><td><code>append</code>, <code>remove</code></td><td>no</td></tr><tr><td>Keep</td><td>in a field, a global, a return value</td><td>only while its owner lives</td></tr><tr><td>Use for</td><td>storing data</td><td>lending elements to a function</td></tr></tbody></table><a href="#basic-types">^topic</a>
 <h3 id="passing-a-slice-to-a-function">Passing a slice to a function. <a href="#passing-a-slice-to-a-function">#</a></h3>
 <p>A function takes a slice in one of four forms. Pick the one that says what the function does with it:</p>
-<table><thead><tr><th>Parameter</th><th>Call</th><th>The function can</th></tr></thead><tbody><tr><td><code>xs [&]T</code></td><td><code>f(nums)</code></td><td>read the elements, and write those that are not managed (<code>int</code>, <code>float</code>, a struct of them). Any run of elements is taken: a slice, a part of one (<code>nums[1..]</code>), an <code>Array</code>, a <code>[N]T</code>, a literal <code>[&]int{1, 2}</code>.</td></tr><tr><td><code>xs &[]T</code></td><td><code>f(&nums)</code></td><td>the same, and use what the slice itself has, such as <code>len()</code> and its <code>&</code> methods.</td></tr><tr><td><code>xs &&[]T</code></td><td><code>f(&&nums)</code></td><td>change the slice: grow or shrink it (<code>append</code>, <code>remove</code>), replace managed elements (<code>str</code>, <code>[]T</code>, a struct with one), call its <code>&&</code> methods.</td></tr><tr><td><code>xs []T</code></td><td><code>f(nums)</code></td><td>keep it: store it or return it.</td></tr></tbody></table><pre><code class="language-cy">-- Reads the elements, and writes them in place (`int` is not managed).
+<table><thead><tr><th>Parameter</th><th>Call</th><th>The function can</th></tr></thead><tbody><tr><td><code>xs [&]T</code></td><td><code>f(nums)</code></td><td>read the elements, and write those that are not managed (<code>int</code>, <code>float</code>, a struct of them). Any run of elements is taken: a slice, a part of one (<code>nums[1..]</code>), an <code>Array</code>, a <code>[N]T</code>, a literal <code>[&]int{1, 2}</code>.</td></tr><tr><td><code>xs [&const]T</code></td><td><code>f(nums)</code></td><td>read the elements only. It takes all that <code>[&]T</code> takes, a <code>[&]T</code> itself, and the bytes of a string (<code>s.span()</code>).</td></tr><tr><td><code>xs &[]T</code></td><td><code>f(&nums)</code></td><td>the same as <code>[&]T</code>, and use what the slice itself has, such as <code>len()</code> and its <code>&</code> methods.</td></tr><tr><td><code>xs &&[]T</code></td><td><code>f(&&nums)</code></td><td>change the slice: grow or shrink it (<code>append</code>, <code>remove</code>), replace managed elements (<code>str</code>, <code>[]T</code>, a struct with one), call its <code>&&</code> methods.</td></tr><tr><td><code>xs []T</code></td><td><code>f(nums)</code></td><td>keep it: store it or return it.</td></tr></tbody></table><pre><code class="language-cy">-- Reads the elements, and writes them in place (`int` is not managed).
 fn scale(xs [&]int, k int):
     for 0..xs.len() |i|:
         xs[i] *= k
@@ -2618,11 +2648,26 @@ add_guest(&&names)
 print(names)                   --> {'ANN', 'bob', 'guest'}
 </code></pre>
 <p>A <code>[]T</code>, an <code>Array[T]</code> or a <code>[N]T</code> passed to a <code>[&]T</code> parameter is lent as a span of its elements, as if by <code>nums.span()</code>: the elements are not copied, and the caller keeps the value. A generic <code>[&]%T</code> binds <code>T</code> from the element type (<code>first(nums)</code> with <code>fn first(xs [&]%T) -> T</code>). A temporary (<code>f(load())</code>) lives until the call returns, so a span of it can not be kept after the statement. The span is a borrow, so passing <code>&&nums</code> in the same call is a compile error, and a parameter that takes the value (<code>sink</code>) gets no span. Among overloads, one that the argument matches without a span is picked first: <code>xs += xs</code> copies the elements of <code>xs</code> (the <code>AsSpan[T]</code> overload) rather than lending a span of <code>xs</code> beside <code>&&xs</code>.</p>
+<p>A <code>[&const]T</code> (<code>ConstSpan[T]</code>) is a span that can only be read, as Zig's <code>[]const T</code> and Rust's <code>&[T]</code>. A <code>[]T</code>, an
+<code>Array[T]</code>, a <code>[N]T</code>, a <code>[&]T</code> and a literal are lent as one where one is expected, so a function that only reads takes
+<code>[&const]T</code> and gets any of them, and the standard functions that read bytes do (<code>str.is_utf8</code>, <code>hash.sha256</code>,
+<code>File.write</code>, <code>xs += ys</code>). It reads like a <code>[&]T</code>: indexing gives a copy of the element, and it has <code>len</code>, slicing,
+<code>for</code>, <code>==</code>, <code>contains</code>, <code>index</code>, <code>join</code>, <code>max</code>, <code>min</code>, <code>starts_with</code>, <code>ends_with</code> and <code>to_slice</code>. Writing an element
+is a compile error, and so is lending it where a <code>[&]T</code> is expected:</p>
+<pre><code class="language-cy">fn w(d [&const]int):
+    d[0] = 9   --> CompileError: Can not write an element of `[&const]int`, a read only span. Take `[&]T` to write the elements.
+</code></pre>
+<p><code>s.span()</code> of a string gives a <code>[&const]byte</code> of its bytes: a string is immutable, and other strings can share the
+bytes (a literal, a key of a map). <code>xs.const_span()</code> lends a <code>[&]T</code> as a <code>[&const]T</code> explicitly. <code>ptr()</code> gives a raw
+pointer for a C function that reads the bytes; writing through it is undefined behavior. Indexing gives a copy, so an
+element that can not be copied (<code>[&const]Array[int]</code>) can not be read by index yet, and a <code>&</code> method called on an
+element (<code>c[0].bump()</code>) changes the copy. The conversion happens for arguments only: write <code>xs.const_span()</code> for a local,
+a field or a return value.</p>
 <p><code>[&]T</code> and <code>&[]T</code> are shared borrows. A managed element can not be replaced through them, and a <code>&&</code> method can not be called on one: either would free or move what another borrow can point into. The error names the form to use:</p>
 <pre><code class="language-cy">fn rename(names [&]str):
     names[0] = 'z'    --> CompileError: Cannot replace a managed value through a span `[&]T`, which is a shared borrow of its elements. Take the slice as `&&[]T`.
 </code></pre>
-<p>A <code>[]T</code> parameter is a copy, and a copy of a slice shares the elements until one of them is resized (see <a href="#sub-slices" title="">Sub-slices</a>). Writing an element of the parameter in place (<code>xs[0] = 9</code>, <code>xs.sort(...)</code>) is seen by the caller. Growing it (<code>append</code>) gives the parameter its own elements first. A function that only reads takes <code>[&]T</code>, and one that writes in place says so with <code>&&[]T</code>.</p>
+<p>A <code>[]T</code> parameter is a copy, and a copy of a slice shares the elements until one of them is resized (see <a href="#sub-slices" title="">Sub-slices</a>). Writing an element of the parameter in place (<code>xs[0] = 9</code>, <code>xs.sort(...)</code>) is seen by the caller. Growing it (<code>append</code>) gives the parameter its own elements first. A function that does not resize the slice or replace a managed element takes <code>[&]T</code>, and one that does says so with <code>&&[]T</code>. <code>[&]T</code> is not read-only: it writes the elements that are not managed in place.</p>
 <a href="#basic-types">^topic</a>
 <h2 id="maps">Maps. <a href="#maps">#</a></h2>
 <p>A <code>Map</code> type is a dynamic data structure that stores key value pairs in a lookup table governed by hashing functions (key hash and equality functions).
@@ -3074,6 +3119,7 @@ fn (Ptr[Node]) inc(n int)
 <a href="#custom-types">^topic</a>
 <h3 id="choosing-a-receiver">Choosing a receiver. <a href="#choosing-a-receiver">#</a></h3>
 <p>Start with a shared borrow <code>&T</code>. Change the receiver to an exclusive borrow <code>&&T</code> when the method does something that can invalidate another borrow of the value. The rules behind this are in <a href="#exclusive-borrows" title="">Exclusive borrows</a>.</p>
+<p>The two borrows differ in what they can invalidate, not in whether they write. There is no read-only borrow: a write that frees nothing, such as <code>self.n += 1</code>, is safe while other borrows of the value are alive, so <code>&T</code> allows it.</p>
 <p>A <code>&T</code> receiver can:</p>
 <ul>
 <li>Read every field.</li>
@@ -5310,7 +5356,9 @@ for h.xs |x|:
 <li>A borrow argument (<code>&</code>, <code>&&</code>, a method receiver, the view that <code>print</code> takes) of such a place is recorded while the call
 runs, and the place of a <code>for</code> loop until the loop ends. A reference lent as a borrow records its whole target: <code>h.walk()</code>
 with a <code>&H</code> receiver, <code>for l |x|</code> over <code>l ^[]str</code>. A borrow of a list or map element records the list or the map
-(<code>h.m</code> for <code>h.m[k]</code>): it moves its elements when it grows.</li>
+(<code>h.m</code> for <code>h.m[k]</code>): it moves its elements when it grows. A span that a <code>scope</code> method returns records its receiver:
+<code>take(g.xs.span())</code>, and <code>take(g.xs)</code> that lends the list to a <code>[&]T</code> parameter, record <code>g.xs</code> while <code>take</code> runs. A span wrapped in a struct, an option or an <code>if</code> expression is not recorded, nor
+<code>&g.xs.span()[0]</code>.</li>
 <li>Assigning a value that owns memory to an overlapping place panics: <code>g = v</code>, <code>h.xs = v</code>, <code>h.m[k] = v</code>, <code>g.append(v)</code>.
 The message is 'Cannot change <code>g.xs</code> while a call or a loop up the stack borrows <code>h.xs</code>, which shares its memory: the
 borrow would point to freed memory. Change it after that call or loop ends.'</li>
@@ -5319,7 +5367,12 @@ an exclusive one: 'Cannot borrow <code>h.xs</code> exclusively while a call or a
 <li>The unit is memory, not the object: another field of the same object can change (<code>p.b = v</code> in a loop over <code>p.a</code>).</li>
 <li>A call's record ends when the call returns, so <code>g.xs = plus(&g.xs)</code> works. A <code>return</code>, a <code>break</code> or an error ends it too.</li>
 <li>Code that goes through locals only is not checked. A builtin method that runs no code of the program (<code>h.xs.len()</code>) is
-not recorded. A builtin call that suspends a <a href="#fibers" title="">fiber</a> or resumes one is recorded: while it waits, the other
+not recorded. A method of a builtin generic type whose type argument is a type of the program with a hook that the
+method can call (an operator such as <code><</code> or <code>==</code>, an <code>@</code> function such as <code>@deinit</code>, <code>text</code>, <code>hash</code>, also through its
+fields) is recorded: <code>G[0].sort()</code> on a <code>[][]K</code> calls the <code><</code> of <code>K</code>, which could change <code>G</code>. With builtin type
+arguments (<code>[]int</code>, <code>Map[str, int]</code>) or a type without such hooks it is not. A method that returns a borrow of its
+receiver (<code>G[0]</code>, <code>M[k]</code>, <code>.span()</code>) is an access and is not recorded: the <code>hash</code> or <code>==</code> that <code>M[k]</code> calls must not
+change <code>M</code>. A builtin call that suspends a <a href="#fibers" title="">fiber</a> or resumes one is recorded: while it waits, the other
 fibers of the thread run. <code>G[0].await()</code> borrows <code>G[0]</code> until the future is done, so another fiber that does
 <code>G = {}</code> meanwhile panics; copy the future out first (<code>fut := G[0]</code>) when the list can change. <code>time.sleep</code>,
 <code>Future.await</code>, <code>Scope.join</code>, <code>Fiber.resume</code>, <code>Fiber.cancel</code> and the waits of <code>os</code> (a command, stdin, <code>Trap.wait</code>)
@@ -5483,7 +5536,7 @@ fn load_config() -> os.Error!str:
 </code></pre>
 <p>Since the set is closed, a comparison with a name that <code>os</code> does not return (<code>err == error.FileNotFound</code>) is a compile error, and a <code>switch</code> over the names of <code>os.Error</code> needs no <code>else</code>. A function that returns <code>os.Error!T</code> passes on the errors of the calls with <code>!</code>. <code>os.read_file</code> returns <code>(Utf8Error || os.Error)!str</code>: the contents that are not valid UTF-8 are <code>error.Unicode</code>.</p>
 <p><code>os.last_os_error()</code> gives the code of the last failed OS call (<code>errno</code>, or <code>GetLastError</code> on Windows). <code>os.from_errno(code)</code> and <code>os.from_win32_error(code)</code> convert a code to its name, for example after a call through the C FFI. A code without a name, or one outside the range of the C type (<code>int</code>, <code>DWORD</code>), is <code>error.Unknown</code>. They return an <code>os.Error</code> value, as <code>os.last_error()</code> does, so a function that returns <code>os.Error!T</code> can return it as it is.</p>
-<p><code>File.read(buf [&]byte)</code> and <code>File.write(buf [&]byte)</code> implement <code>io.Reader</code> and <code>io.Writer</code>, whose results are the open <code>!int</code>. They return <code>os.Error!int</code> like the other <code>File</code> methods, which stands for <code>!int</code> (<a href="#variance-of-error-sets" title="">variance</a>).</p>
+<p><code>File.read(buf [&]byte)</code> and <code>File.write(buf [&const]byte)</code> implement <code>io.Reader</code> and <code>io.Writer</code>, whose results are the open <code>!int</code>. They return <code>os.Error!int</code> like the other <code>File</code> methods, which stands for <code>!int</code> (<a href="#variance-of-error-sets" title="">variance</a>).</p>
 <a href="#error-handling">^topic</a>
 <h2 id="results">Results. <a href="#results">#</a></h2>
 <p>A result value forces the call site to unwrap it in order to use the payload.</p>
@@ -5827,7 +5880,7 @@ print(spawn sum(Point{x = 1, y = 2}).await())    --> 3
 </ul>
 <p>Types that don't implement <code>Sendable</code> include:</p>
 <ul>
-<li>Reference types: <code>^T</code>, <code>&T</code>, <code>&&T</code>, <code>[&]T</code>.</li>
+<li>Reference types: <code>^T</code>, <code>&T</code>, <code>&&T</code>, <code>[&]T</code>, <code>[&const]T</code>.</li>
 <li>Function unions. (Closures are not <code>Sendable</code>)</li>
 </ul>
 <a href="#concurrency">^topic</a>
@@ -7469,7 +7522,7 @@ res2 := http.get('http://intranet.corp/', {proxy=''})!
 <p>WebAssembly has no HTTP.</p>
 <a href="#modules">^topic</a>
 <h3 id="base64-and-hex">Base64 and hex. <a href="#base64-and-hex">#</a></h3>
-<p>The <code>encoding</code> module writes bytes as text and reads them back: base64 of RFC 4648 and hex, as Python's <code>base64</code> and <code>bytes.hex</code>, Go's <code>encoding/base64</code> and <code>encoding/hex</code>, and JavaScript's <code>Uint8Array.toBase64</code> and <code>toHex</code>. Encoding takes a <code>str</code> or bytes (<code>[]byte</code>, <code>[&]byte</code>) and gives a <code>str</code>; decoding gives <code>[]byte</code>, and <code>str.from_utf8</code> reads them as text:</p>
+<p>The <code>encoding</code> module writes bytes as text and reads them back: base64 of RFC 4648 and hex, as Python's <code>base64</code> and <code>bytes.hex</code>, Go's <code>encoding/base64</code> and <code>encoding/hex</code>, and JavaScript's <code>Uint8Array.toBase64</code> and <code>toHex</code>. Encoding takes a <code>str</code> or bytes (<code>[]byte</code>, <code>[&]byte</code>, <code>[&const]byte</code>) and gives a <code>str</code>; decoding gives <code>[]byte</code>, and <code>str.from_utf8</code> reads them as text:</p>
 <pre><code class="language-cy">use encoding
 
 print(encoding.base64_encode('user:secret'))       --> dXNlcjpzZWNyZXQ=

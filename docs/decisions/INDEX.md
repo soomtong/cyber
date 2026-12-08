@@ -155,6 +155,7 @@
 - [os_files](project_os_files.md) — `os`: 파일 다루기 함수 보강
 - [os_walk](project_os_walk.md) — `os.Dir.walk`: 깊이 우선 Walker
 - [net](project_net.md) — `net` · `http`: 네트워크 모듈
+- [backend_server](project_backend_server.md) — 세 번째 용도: Node.js · Bun 대신 쓰는 백엔드 서버
 - [schedule](project_schedule.md) — 타이머 · 시한 · 재시도 스케줄
 
 ## 도구 · REPL

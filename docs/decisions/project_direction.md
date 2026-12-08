@@ -12,6 +12,9 @@
   CodeAct 방식이고, Zig 호스트가 `libcyber`를 정적 링크해 모델이 쓴 스크립트를 VM에서 돌린다. 그래서 작은 런타임 ·
   빠른 시작 · 임베딩 API가 중요하다. 런타임에 대한 tars-agent 쪽 사실 정리는 그 저장소의
   `docs/spec/08-cyber-implementation.md`다.
+- 세 번째 용도(2026-12-08 추가, 사용자의 개인 목표)는 Node.js · Bun 대신 쓰는 백엔드 서버다. 앞의 두 용도와 부딪히면
+  앞의 둘이 먼저이고, 서버 기능은 `std` 모듈로 넣어 core · VM에 비용을 얹지 않는다. 현재 상태 · 빈 곳 · 진행 방식은
+  `project_backend_server.md`.
 
 ## 백엔드
 

@@ -189,6 +189,23 @@ JS · Node · numpy 대비 검토(`docs/decisions/project_std_gap_js_numpy.md`)�
 abort했다(`os.unset_env('HOME')!` 다음 `os.cmd({'echo', 'hi'}).read()!`). Zig `Io.Threaded`가 시작 때 길이로 environ을
 늦게 훑는데, `unsetenv`가 원래 배열을 제자리에서 당긴 뒤였다. Io를 만들 때 바로 훑는다(`src/stdx/stdx.zig`).
 
+## 새 모듈 `toml`
+
+API 빈틈 3순위의 셋째(결정 `docs/decisions/project_std_toml.md`). TOML 1.1.0(인라인 테이블 여러 줄 · 끝 쉼표, `\x` ·
+`\e`, 초 생략)을 읽고 쓴다.
+
+- `json`과 같은 꼴: `toml.parse(text) -> Table`, `toml.decode(T, text)`, `toml.to(T, v)`, `toml.from(x)`, `toml.encode(x)`,
+  `toml.stringify(t)`. `toml.Value`는 TOML 타입마다 case가 있다(날짜시각 넷 포함).
+- 날짜시각: 오프셋 있는 값은 `time.DateTime`(또는 `toml.OffsetDateTime`), 지역 날짜는 `time.Date`, 지역 날짜시각과 시각은
+  `toml.LocalDateTime` · `toml.LocalTime`(`time`에 없다).
+- `decode`는 struct 필드가 받지 않은 키를 `diag.unknown`(`$.servers[1].prot`)에 모은다(Go `Undecoded`).
+- 쓰기는 값만 쓴다. 읽은 문서의 주석 · 서식은 남지 않는다. `stringify`는 손으로 만든 문서에 같은 키가 둘이거나
+  시각 · 오프셋이 범위 밖이면 `error.Type`.
+- 맨 앞 BOM은 건너뛴다. 연도 0000과 윤초 `:60`은 `time`이 담지 못해 `Syntax`.
+- 순수 Cyber(`src/std/toml.cy`). `toml-test`의 1.1 사례 720개(valid 218 · invalid 502)를 모두 통과한다
+  (`src/test/assets/toml-test`, `modules/toml_suite.cy`). `use toml`은 `time`까지 실어 시작에 약 3 ms가 더 든다.
+  225 KB 문서를 ReleaseSafe로 95 ms에 읽는다.
+
 ## 새 모듈 `csv`
 
 - `csv.parse(text) -> csv.Error![][]str`(RFC 4180, 따옴표 칸의 `,` · 줄바꿈 · `""`, `\n` · `\r\n` · `\r`, 빈 줄 건너뜀, BOM

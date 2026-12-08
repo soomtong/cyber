@@ -7817,6 +7817,56 @@ print(csv.encode(cities))
 - `csv.format_row(fields)` writes one line without its line break, for a file written row by row. The separator, quote and comment are ASCII bytes that differ and are not line breaks; other `Options` panic.
 - The errors are `csv.Error`: `Syntax` (a quoted field that does not end, or text after its closing `"`), and for `decode` `FieldCount` (a row with another number of fields than the header), `MissingField` (no column for a field without a default value or an optional type) and `Type` (a cell that does not convert). A `csv.Diag` tells the line, the column and why: `csv.parse(text, &&diag)`.
 
+### TOML.
+The `toml` module reads and writes TOML 1.1 documents, the format of configuration files such as `Cargo.toml` and `pyproject.toml` (Python's `tomllib`, Rust's `toml` crate, Go's `BurntSushi/toml`). It has the shape of `json`: `toml.decode(T, text)` reads a document into a struct, `toml.parse(text)` gives a `toml.Table` to look into, and `toml.encode(x)` writes a struct, a `Map` or a `Table` as a document:
+```cy
+use os
+use toml
+
+type Server:
+    host str
+    port int = 8080
+    tls  ?bool
+
+type Config:
+    title   str
+    servers []Server
+
+text := '''
+title = "demo"
+
+[[servers]]
+host = "a.example"
+tls = true
+
+[[servers]]
+host = "b.example"
+prot = 22
+'''
+var diag toml.Diag = {}
+cfg := toml.decode(Config, text, &&diag)!
+print(cfg.servers[1].port)         --> 8080
+print(diag.unknown)                --> {'$.servers[1].prot'}
+print(toml.encode(&cfg)!)
+--> title = "demo"
+-->
+--> [[servers]]
+--> host = "a.example"
+--> port = 8080
+--> tls = true
+-->
+--> [[servers]]
+--> host = "b.example"
+--> port = 8080
+```
+- A field reads what `json.decode` reads, and a key that is missing takes the field's default value, or `none` for an optional. A key that no field takes is left out and listed in `diag.unknown`, so that a script can refuse a misspelled setting: `if diag.unknown.len() > 0`.
+- Dates and times: an offset date and time (`2026-12-08T09:30:00+09:00`) reads into a `time.DateTime` or a `toml.OffsetDateTime`, a local date (`2026-12-08`) into a `time.Date`, and a local date and time and a time of day into a `toml.LocalDateTime` and a `toml.LocalTime`, which `time` does not have. `time.DateTime` leaves out the first and the last day of TOML's range (`0001-01-01T00:00:00Z`): such a value is `error.Overflow` there, and `toml.OffsetDateTime` holds it.
+- `toml.Value` has a case for each TOML type (`str`, `int`, `float`, `bool`, `datetime`, `local_datetime`, `local_date`, `local_time`, `array`, `table`). `v['key']` and `v[0]` panic when there is no such key or element; `v.get('key')` and `v.at(0)` give `none`. TOML has no null: an integer beyond `int` is a syntax error, and `encode` refuses `none` in an array with `error.Type`.
+- `encode` writes the plain keys of a table first, then its tables as `[a.b]` sections and its arrays of tables as `[[a.c]]` sections. Comments and the layout of a document that was read are not kept: a script that changes a file and writes it back drops its comments. `toml.stringify(table)` writes a `Table` and is `error.Type` for what a document can not hold, such as a key twice in a table made by hand.
+- A byte order mark at the start of a document is left out. The year 0000 and a leap second (`23:59:60`) are syntax errors: `time` does not hold them.
+- The errors are `toml.ParseError` (`Syntax`, `Unicode`), `toml.ConvertError` (`Type`, `MissingField`, `Overflow`), `toml.Error` (both, of `decode`) and `toml.EncodeError` (`Type`). A key or a table defined twice tells where it was defined first, such as '`server` is already a table defined at line 3.', in `diag.msg` with `diag.line` and `diag.col`. Each call clears the `Diag` it is given.
+- `use toml` loads `time` too: it adds about 3 ms to the start of a script.
+
 ### Binary data.
 The `binary` module reads and writes numbers in bytes, as file formats and network protocols store them (Go's `encoding/binary`, Python's `struct`, Node's `Buffer.readUInt32LE`). `binary.read(T, data, at, endian)` takes a number of type `T` out of `data` from the index `at`, `binary.write(data, at, value, endian)` puts one in, and `binary.append(&&buf, value, endian)` adds one at the end. The types are `byte`, `r16`, `r32` and `r64` (unsigned), `i8`, `i16`, `i32` and `int` (signed), and `f32` and `float`; the `Endian` is `.little` or `.big`, and a one-byte type needs none. A read or write past the end panics. An unsigned value prints as a character (`byte`, `r32`) or in hex (`r16`, `r64`), so `int(x)` gives the number to compute and print with:
 ```cy

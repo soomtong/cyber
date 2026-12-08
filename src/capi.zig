@@ -63,6 +63,7 @@ pub const mod_bind_glob = c.cl_mod_bind_glob;
 pub const mod_bind_csv = c.cl_mod_bind_csv;
 pub const mod_bind_binary = c.cl_mod_bind_binary;
 pub const mod_bind_compress = c.cl_mod_bind_compress;
+pub const mod_bind_toml = c.cl_mod_bind_toml;
 pub const mod_set_fallback_func = c.cl_mod_set_fallback_func;
 pub const mod_lazy_bodies = c.cl_mod_lazy_bodies;
 pub const mod_std = c.cl_mod_std;

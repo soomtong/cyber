@@ -8,3 +8,6 @@
 *.cy linguist-language=Text
 **.cy linguist-language=Text
 *.tzif binary
+
+# toml-test cases are bytes: CRLF and control characters are what they test.
+src/test/assets/toml-test/** -text

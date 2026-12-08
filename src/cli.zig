@@ -71,6 +71,7 @@ const named_std_mods = [_]StdEntry{
     .{ "csv", .{ .bind_fn = C.mod_bind_csv } },
     .{ "binary", .{ .bind_fn = C.mod_bind_binary } },
     .{ "compress", .{ .bind_fn = C.mod_bind_compress } },
+    .{ "toml", .{ .bind_fn = C.mod_bind_toml } },
     .{ "libc", .{ .src = @embedFile("std/libc.cy") } },
     .{ "os", .{ .src = os_mod.Src, .bind_fn = &os_mod.bind } },
     .{ "net", .{ .src = @embedFile("std/net.cy") } },

@@ -71,7 +71,10 @@
   - `os.watch` 끝(결정 `project_os_watch.md`): `Watcher.wait() -> []Change`(묶음, 50 ms debounce, 재귀 기본), Linux
     inotify · macOS FSEvents(dlopen) · Windows `ReadDirectoryChangesW`. `use os` +0.2 ms. 리뷰 반영. Windows PC 통과
     (디렉터리의 `modified`를 버리도록 고침).
-  - 다음: TOML(설계 문서부터). 그 뒤 sqlite · http.serve · numpy는 사용자에게 묻는다.
+  - `toml` 끝(결정 `project_std_toml.md`): TOML 1.1, `json`과 같은 꼴(`parse` · `decode` · `to` · `from` · `encode` ·
+    `stringify`), 지역 날짜시각 타입, `diag.unknown`. `toml-test` 1.1 사례 720개 통과(`src/test/assets/toml-test`).
+    `use toml` +3 ms(`time` 포함). 리뷰 반영. macOS · Windows PC 시험.
+  - 3순위의 작은 셋(프록시 · `os.watch` · TOML) 끝. 다음 sqlite · http.serve · numpy는 사용자에게 묻는다.
 - 남은 결정 대기: findings N-5(템플릿 인스턴스 메서드) · N-3 · N-4.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위

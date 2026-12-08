@@ -36,6 +36,7 @@ const glob_mod = @import("std/glob.zig");
 const csv_mod = @import("std/csv.zig");
 const binary_mod = @import("std/binary.zig");
 const compress_mod = @import("std/compress.zig");
+const toml_mod = @import("std/toml.zig");
 const path_mod = @import("std/path.zig");
 const random_mod = @import("std/random.zig");
 const retry_mod = @import("std/retry.zig");
@@ -2441,6 +2442,7 @@ const mods = std.StaticStringMap(ModuleEntry).initComptime(.{
     .{"csv", ModuleEntry{.bind = &csv_mod.bind}},
     .{"binary", ModuleEntry{.bind = &binary_mod.bind}},
     .{"compress", ModuleEntry{.bind = &compress_mod.bind}},
+    .{"toml", ModuleEntry{.bind = &toml_mod.bind}},
 });
 
 /// Whether `uri` names a standard module (`core`, `meta`, ...). `deny_raw_ptrs` exempts these chunks: the core

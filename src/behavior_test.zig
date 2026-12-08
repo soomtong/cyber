@@ -805,6 +805,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/glob.cy");
     run.case("modules/csv.cy");
     run.case("modules/csv_options_panic.cy");
+    run.case("modules/toml.cy");
     run.case("modules/binary.cy");
     run.case("modules/binary_range_panic.cy");
     run.case("modules/binary_endian_error.cy");
@@ -855,6 +856,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/regex_spec.cy");
             run.case("modules/time_zone.cy");
             run.case("modules/toon_spec.cy");
+            run.case("modules/toml_suite.cy");
         }
     }
 }

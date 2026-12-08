@@ -7026,11 +7026,11 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 
 -- The runtime exclusivity check of places reached through a global or a reference (`docs/decisions/
 -- project_alias_exclusivity.md`). The compiler adds the calls.
-#[bind] fn @borrow_push(addr int, size int, ex bool, what str) -> int
+#[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str) -> int
 #[bind] fn @borrow_pop(id int)
 #[bind] fn @borrow_check(addr int, size int, what str)
 
--- A place borrowed by a call or a loop, held by a hidden local until it ends.
+-- A place borrowed by a call, a loop or a local, held by a hidden local until it ends.
 -type BorrowMark_:
     with NoCopy
     id int
@@ -7038,8 +7038,8 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 fn (&BorrowMark_) @deinit():
     @borrow_pop(self.id)
 
--fn @borrow_mark(addr int, size int, ex bool, what str) -> BorrowMark_:
-    return {id=@borrow_push(addr, size, ex, what)}
+-fn @borrow_mark(addr int, size int, ex bool, local bool, what str) -> BorrowMark_:
+    return {id=@borrow_push(addr, size, ex, local, what)}
 
 -- Duration. The type of `time`, kept here so that a module that does not load `time` can take one, as
 -- `os.Trap.wait` does: `time` adds 1.6 ms to the start of a script that uses `os`. The functions that make a

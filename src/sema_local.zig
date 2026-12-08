@@ -63,6 +63,7 @@ pub fn popLocals2(c: *cy.Chunk, var_start: usize, destruct: bool, node: *ast.Nod
 
     _ = try c.ir.pushStmt(.pop_locals, node, .{ .local_end = var_start - c.cur_sema_proc.varStart });
     c.varStack.items.len = var_start;
+    cy.sema_alias.dropHolds(c, var_start);
 }
 
 pub fn semaMethodBody(c: *cy.Chunk, func: *cy.Func) !void {
@@ -424,6 +425,9 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     if (node.name.type() != .void_lit or !sema_borrow.isBorrowLocal(c, @intCast(var_idx))) {
         try sema_borrow.checkBindBorrow(c, @intCast(var_idx), right, node.right);
         try sema_borrow.bindBorrowLocal(c, @intCast(var_idx), right);
+        if (right.type.info.borrow_only) {
+            try cy.sema_alias.keepLocalBorrow(c, @intCast(var_idx), c.varStack.items[var_idx].parent_local, right.ir);
+        }
     }
     if (var_start == c.varStack.items.len and !init_after_aux) {
         declare.cast(.declare_local).init = right.ir;
@@ -573,6 +577,7 @@ pub fn popProc2(self: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
         self.cur_sema_proc = &self.semaProcs.items[self.semaProcs.items.len-1];
     }
     self.varStack.items.len = var_start;
+    cy.sema_alias.dropHolds(self, var_start);
     self.active_field_stack.items.len = proc.active_field_start;
     return stmtBlock;
 }
@@ -850,6 +855,7 @@ pub fn popBlock2(c: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
             _ = proc.var_cache_entries.remove(name);
         }
         c.varStack.items.len = b.varStart;
+        cy.sema_alias.dropHolds(c, b.varStart);
 
         // Restore shadowed vars.
         const varShadows = c.varShadowStack.items[b.varShadowStart..];

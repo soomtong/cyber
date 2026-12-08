@@ -2281,6 +2281,9 @@ fn semaUnwrapOption(c: *cy.Chunk, opt_: sema.ExprResult, opt_n: *ast.Node, node:
         });
         var res = sema.ExprResult.init2(expr);
         res.addressable = opt.addressable;
+        // A borrow of a place behind the payload (`&h.next.?.xs[0]`) borrows the option's owner, like the other
+        // branch.
+        res.data.value.parent_local = opt.recParentLocal();
         return res;
     } else {
         const opt_ptr_t = try sema.getPtrType(c, opt.type);
@@ -2444,7 +2447,9 @@ pub fn sema_ex_borrow_or_type(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !s
         // return res;
         return c.reportError("Cannot exclusively borrow a temporary value.", borrow.child);
     } else {
-        return sema_borrow.sema_ex_borrow(c, child, node);
+        const res = try sema_borrow.sema_ex_borrow(c, child, node);
+        try cy.sema_alias.noteBorrowExpr(c, res);
+        return res;
     }
 }
 
@@ -2490,7 +2495,9 @@ pub fn semaBorrowOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Ex
         // return res;
         return c.reportError("Cannot borrow a temporary value.", borrow.child);
     } else {
-        return sema_borrow.semaBorrow(c, child, node);
+        const res = try sema_borrow.semaBorrow(c, child, node);
+        try cy.sema_alias.noteBorrowExpr(c, res);
+        return res;
     }
 }
 

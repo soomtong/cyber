@@ -468,3 +468,33 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
     inner block: ...'. 원소가 블록과 함께 끝나기 때문이다.
   - `var o ?[&]int = {11, 22}`는 이제 `[&]int`처럼 벡터를 블록 끝까지 살린다(전에는 문장 끝에 해제).
   - 지역에 담는 span 리터럴의 원소는 이제 순서대로 평가된다(문장을 더하는 원소 `mk(i)!`가 앞 원소보다 먼저 돌던 것).
+
+## 지역에 담은 빌림의 실행 시간 검사 (findings N-1)
+
+`^T` 뒤 자리의 빌림을 지역에 담으면(`r := &a.*[0]`) 실행 시간 검사가 그 문장 동안만 걸려, 같은 객체를 가리키는 다른
+참조로 바꾸면(`b := a` 뒤 `b.* << i`) `r`이 해제된 메모리를 읽었다.
+
+- 이제 지역에 담은 빌림(선언, 지역 · 필드 대입, 구조체 리터럴, `scope` 함수가 돌려준 빌림, `r, k := ...`)은 그 자리를 빌린
+  모든 지역의 마지막 사용까지(빌림 검사와 같은 끝) 또는 블록 끝까지 표시된다. 그동안 다른 이름으로 바꾸면 'Cannot change
+  `b.*` while a local borrows `a.*[0]`, which shares its memory: the borrow would point to freed memory. Change it after
+  the last use of that local.'로 panic한다. 배타 빌림이 겹칠 때의 문구도 'while a local borrows ...'다.
+- 깨지는 변경(컴파일 오류):
+  - 바깥 블록의 지역이 안쪽 블록에서 그런 빌림을 받으면(`if c: r = &a.*[1]`) '`r` would keep a borrow of a place behind a
+    reference past this block, which checks the place only while the block runs. Declare a new local in this block for
+    the borrow, or keep a reference (`^T`) instead of a borrow.' `^Node` 목록을 걷는 커서는 `var cur ^Node = n`,
+    `cur = cur.next.?`로 쓴다(`cur = &cur.next.?.*`는 이 오류).
+  - 경로의 마지막 참조 앞에 인덱스나 호출이 있으면(`r := &hs[0].xs[0]`, `hs []^H`) '`hs[0].xs[0]` borrows a place behind a
+    reference that is read with a call or an index, and a local keeps the borrow. Keep the reference in a local first
+    (`n := ...`), then borrow through it.'
+  - 같은 문장의 뒤쪽 호출 · 대입이 그 자리를 바꿀 수 있으면(`r, k := &h.xs[0], grow(h2)`, `r, h2.xs = &h.xs[0], {}`,
+    `W{p=&h.xs[0], k=grow(h2)}`)
+    '`h.xs[0]` borrows a place behind a reference, and a later call or change of this statement could change the place
+    before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.' 표시는 문장 뒤에 시작한다.
+    빌림을 인자로 받는 호출(`first(&h.xs)`)은 그동안 표시하므로 된다.
+  - `if` · `while` 머리가 그런 빌림을 지역에 담으면(`if set(&&w, &a.*[0]):`) '`a.*[0]` borrows a place behind a
+    reference, and the head of this statement keeps the borrow in a local. Take the borrow in a statement before it.'
+- 고친 정적 구멍: 바깥 블록의 빌림 지역을 안쪽 블록에서 다시 대입하면(`if c: r = &x`) 옛 주인의 빌림이 풀려, 블록을
+  건너뛴 경우의 `r`이 가리키는 `xs`를 `xs << 3`으로 옮길 수 있었다. 이제 옛 주인을 지역이 끝날 때까지 센다('Expected
+  exclusive access. There is another active borrow to `xs`.', 깨지는 변경).
+- 고친 정적 구멍: 옵션 `?^T` 필드의 언랩을 거친 빌림(`g := &h.next.?.xs[0]`)이 주인 `h`를 잃어 `h.next = none` 뒤 `g.*`가
+  해제된 메모리를 읽었다. 이제 'Expected exclusive access. There is another active borrow to `h`.'

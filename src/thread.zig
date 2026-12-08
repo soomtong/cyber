@@ -422,12 +422,14 @@ pub const ThreadC = extern struct {
     }
 };
 
-/// A place that a call or a loop borrows (`Thread.borrow_marks`).
+/// A place that a call, a loop or a local borrows (`Thread.borrow_marks`).
 pub const BorrowMark = struct {
     id: i64,
     addr: usize,
     size: usize,
     ex: bool,
+    /// Whether a local keeps the borrow (`r := &a.*[0]`), not a call or a loop.
+    local: bool,
     /// The source text of the place, a string literal of the program.
     what: []const u8,
 };

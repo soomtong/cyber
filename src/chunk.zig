@@ -203,6 +203,17 @@ pub const Chunk = struct {
     match_callee: ?*cy.Func = null,
     /// The hidden locals of the marks of the call that is being analyzed (`sema_alias.endCallMarks`).
     call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
+    /// The marks of places behind a reference that a local keeps a borrow of (`r := &a.*[0]`), until no local
+    /// borrows their owner (`sema_alias.holdLocalBorrow`).
+    alias_holds: std.ArrayList(cy.sema_alias.AliasHold) = .empty,
+    /// The borrows that the statement being analyzed keeps in a local, marked when it ends (`sema_alias.endStmtHolds`).
+    alias_pending: std.ArrayList(cy.sema_alias.AliasPending) = .empty,
+    /// The locals that hold the borrows that `alias_holds` mark.
+    alias_holders: std.ArrayList(cy.sema_alias.AliasHolder) = .empty,
+    /// The borrows of places behind a reference that the statement being analyzed wrote (`&p`).
+    alias_created: std.ArrayList(cy.sema_alias.CreatedBorrow) = .empty,
+    /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
+    alias_ptr_subst: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
     /// The declarations of the hidden locals that hold a borrow that a call on a taken global returns
     /// (`G.get_or_put(k, v)`, `sema_move.restoreGlobal`). Such a borrow points into the memory of the global.
     global_take_res: std.ArrayList(*cy.ir.Stmt) = .empty,
@@ -529,6 +540,11 @@ pub const Chunk = struct {
         self.call_arg_borrows.deinit(self.alloc);
         self.slot_undo.deinit(self.alloc);
         self.call_marks.deinit(self.alloc);
+        self.alias_holds.deinit(self.alloc);
+        self.alias_pending.deinit(self.alloc);
+        self.alias_holders.deinit(self.alloc);
+        self.alias_created.deinit(self.alloc);
+        self.alias_ptr_subst.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.move_undo_branch_moves.deinit(self.alloc);
         self.scope_start_borrows.deinit(self.alloc);

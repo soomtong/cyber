@@ -161,6 +161,8 @@ fn endBorrowsAfter(c: *cy.Chunk, ends: *BorrowEnds, stmts: []const *ast.Node, i:
             _ = ends.swapRemove(j);
         }
     }
+    // The runtime marks of the places behind a reference whose owner no local borrows now.
+    try cy.sema_alias.endFreeHolds(c, stmts[i]);
 }
 
 /// The index of the last statement from `i` on whose source text names `name`, or null when it can not be told.
@@ -232,6 +234,15 @@ fn declaresLocal(stmt: *ast.Node) bool {
 /// without one.
 /// When the statement fails, the innermost statement of the body that failed is recorded for the next pass.
 pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
+    const mark = cy.sema_alias.stmtMark(c);
+    errdefer cy.sema_alias.resetStmt(c, mark);
+    try cy.sema_alias.checkHeadHolds(c, mark);
+    try semaStmt1(c, node);
+    // The borrows of places behind a reference that the statement kept in locals.
+    try cy.sema_alias.endStmtHolds(c, mark);
+}
+
+fn semaStmt1(c: *cy.Chunk, node: *ast.Node) !void {
     const comp = c.compiler;
     if (!comp.recover or comp.recover_chunk == null) return semaStmt2(c, node);
     if (comp.recover_skip.contains(node)) {

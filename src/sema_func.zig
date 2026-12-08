@@ -1395,16 +1395,20 @@ fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_a
     const start_stmt = c.ir.curBlock().last;
     const var_start = c.varStack.items.len;
     const saved_take = c.global_take;
+    const alias_mark = cy.sema_alias.stmtMark(c);
     const undo_mark = try sema_move.beginUndo(c);
     defer sema_move.endUndo(c, undo_mark);
     const Undo = struct {
-        fn run(c_: *cy.Chunk, mark: anytype, var_start_: usize, saved_take_: anytype, start_stmt_: anytype) void {
+        fn run(c_: *cy.Chunk, mark: anytype, var_start_: usize, saved_take_: anytype, start_stmt_: anytype, alias_mark_: cy.sema_alias.StmtMark) void {
+            // What the candidate recorded for the runtime exclusivity check.
+            cy.sema_alias.resetStmt(c_, alias_mark_);
             // A local that an argument moved is alive again for the next candidate.
             sema_move.undoMoves(c_, mark, var_start_);
             // Discard any locals created during matching.
             if (var_start_ < c_.varStack.items.len) {
                 sema_borrow.truncateBorrowLoans(c_, var_start_);
                 c_.varStack.items.len = var_start_;
+                cy.sema_alias.dropHolds(c_, var_start_);
             }
             // The hidden locals of a take (`sema_move.takeGlobal`) went with them. The next candidate takes again.
             c_.global_take = saved_take_;
@@ -1417,10 +1421,10 @@ fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_a
             }
         }
     };
-    errdefer if (probe) Undo.run(c, undo_mark, var_start, saved_take, start_stmt);
+    errdefer if (probe) Undo.run(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
 
     if (try matchOverloadedFunc(c, func, pre_args, end_args, loc, exact, match_err, node)) |res| {
-        if (probe) Undo.run(c, undo_mark, var_start, saved_take, start_stmt);
+        if (probe) Undo.run(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
         return .{
             .func = res.func,
             .kind = .rt,
@@ -1432,7 +1436,7 @@ fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_a
         };
     }
 
-    Undo.run(c, undo_mark, var_start, saved_take, start_stmt);
+    Undo.run(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
     return null;
 }
 

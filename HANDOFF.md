@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-08): 0.5.10 릴리스 뒤, findings N-3 ~ N-8 끝
+# HANDOFF (2026-12-09): 0.5.10 릴리스 뒤, findings N-1 끝(지역에 담은 빌림의 실행 시간 표시)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -89,6 +89,15 @@
     `joinBranchBodyOwner`, 원소의 임시 빌림, 안쪽 블록 대입, `?[&]T` 대상, 원소 평가 순서)도 고침. 깨지는 변경은 unreleased 절.
     남김: REPL 마지막 식 `id({1, 2})`는 거부(문장 뒤 값을 보여 주는 구조).
 
+## 방금 끝낸 일: findings N-1(사용자: "열린 구멍 · 빌림 빈틈", "1안으로 진행해")
+
+결정 `project_alias_exclusivity.md` "지역에 담은 빌림". `^T` 뒤 자리의 빌림을 지역에 담으면(`r := &a.*[0]`, 컨테이너 ·
+필드 · `scope` 결과 · 다중 대입) 숨은 `_mark`를 문장 뒤에 두고, 정적 주인을 빌린 지역이 없어지면(비어휘적 수명) 끈다.
+Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안쪽에서 받음, 경로에 인덱스 · 호출, 같은 문장의 뒤쪽 호출 · 대입,
+`if` · `while` 머리. 함께 고친 정적 구멍 둘(`?^T` `.?`의 주인, 안쪽 블록 재대입이 옛 주인을 풂). 남김: findings N-10
+(`hr := &h; r := &hr.xs[0]` 컴파일러 panic, 기존), 표시는 문장 단위.
+다음 열린 구멍 후보(사용자에게 물음): `Span` 빌림 순회 `for v[..] |&e|`, 제네릭 함수의 빌림, N-10.
+
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 
 결정 `docs/decisions/project_std_gap_js_numpy.md`. map · filter는 넣지 않는다(사용자 결정, `for`). 1순위 모두 구현.
@@ -144,8 +153,7 @@ ip_country) 모두 끝.
 
 ## 열린 구멍 · 작은 할 일
 
-- 빌림: 지역에 담은 빌림(`r := &h.xs`)과 `scope` 반환 빌림은 그 문장 동안만 적힌다(`project_borrow_model.md` 끝 절,
-  `project_print_view.md`). 제네릭 함수 · 지역에 담은 `&&h`도.
+- 빌림: 제네릭 함수의 빌림(`project_borrow_model.md`). 지역에 담은 빌림의 실행 시간 표시는 N-1로 끝.
 - `Span`의 빌림 순회(`for v[..] |&e|`)가 없다. 지금은 `&v[i]`.
 - F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
   `Array` · `[N]T` 판.

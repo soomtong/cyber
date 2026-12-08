@@ -482,6 +482,7 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
         // A borrow (`r, q = &x, 1`) keeps its owner borrowed while it waits in the hidden local, and the place that
         // takes it is bound to that owner, not to the hidden local.
         try sema_borrow.bindBorrowLocal(c, temp.id, owned);
+        try cy.sema_alias.keepLocalBorrow(c, temp.id, c.varStack.items[temp.id].parent_local, owned.ir);
         try c.place_subst.append(c.alloc, .{ .node = right, .id = temp.id, .take = true });
     }
     for (multi.stmts, 0..) |stmt, pair_idx| {
@@ -820,10 +821,18 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     local.has_inactive_struct_fields = false;
                 }
 
-                // The local now holds a different borrow.
+                // The local now holds a different borrow. In a block inside the one that declared it, the old borrow
+                // is still held where the blocks join when this one does not run (`if c: r = &x`): its owners stay
+                // as loans until the local ends.
+                const local_id = leftRes.data.value_local;
+                var kept = try sema_borrow.heldOwners(c, local_id);
+                defer kept.deinit(c.alloc);
+                if (local_id >= c.block().varStart) kept.clearRetainingCapacity();
                 sema_borrow.unbindBorrowLocal(c, local);
-                try sema_borrow.checkBindBorrow(c, leftRes.data.value_local, borrow_init, right);
-                try sema_borrow.bindBorrowLocal(c, leftRes.data.value_local, borrow_init);
+                try sema_borrow.checkBindBorrow(c, local_id, borrow_init, right);
+                try sema_borrow.bindBorrowLocal(c, local_id, borrow_init);
+                try sema_borrow.addLoans(c, local_id, kept.items);
+                try cy.sema_alias.keepLocalBorrow(c, local_id, c.varStack.items[local_id].parent_local, borrow_init.ir);
 
                 _ = try c.ir.pushStmt(.set_local, node, .{
                     .id = local.inner.local.id,

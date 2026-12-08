@@ -82,8 +82,65 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 
 - 빌림을 돌려주는 호출의 표시는 문장 끝까지 간다. `if first(&g.xs).* == 1: g.xs = {}`처럼 조건식에 있으면 본문의
   대입이 panic한다(안전한 쪽의 오탐, Fable 리뷰 2026-12-04). 값을 지역에 먼저 읽으면 된다.
-- 지역에 담은 빌림(`r := &h.xs`)과 `scope` 함수가 돌려준 빌림은 그 문장 동안만 적힌다. 빌림 검사기는 마지막 사용까지
-  살리므로 블록 끝까지 적으면 오탐이 생긴다. 필요하면 지역의 마지막 사용에서 지우는 방법을 따로 정한다.
+- (2026-12-09 아래 "지역에 담은 빌림"에서 고침) 지역에 담은 빌림(`r := &h.xs`)과 `scope` 함수가 돌려준 빌림은 그 문장
+  동안만 적혔다(findings N-1).
 - 스크립트 코드를 부르지 않는다고 본 builtin 메서드도 원소 타입의 `@deinit`이나 사용자 `hash` · `==`를 부를 수 있다
   (`sema_move.mayRunScript`와 같은 가정).
 - 멈춘 generator · fiber가 가진 표시도 문구는 "a call or a loop up the stack"이다. 판정은 맞다.
+
+## 지역에 담은 빌림 (2026-12-09, findings N-1)
+
+사용자 결정(2026-12-09, "1안으로 진행해"): 지역에 담은 빌림의 표시를 마지막 사용까지 둔다. 정적 거절(`^` 뒤 자리의
+빌림을 지역에 담지 못하게)은 버렸다. 너무 많은 코드를 막는다.
+
+구멍: `a := ^Array[int]{...}; b := a; r := &a.*[0]` 뒤 `b.* << i`를 되풀이하면 `r.*`가 해제된 버퍼를 읽었다(종료 0,
+쓰레기 값). 원소가 `str`이면 호스트 abort(06장 `17_alias_direct.cy`). 전역 자리의 빌림을 지역에 담는 것은 이미 정적
+오류였다('`&G[0]` borrows into a list or a map that a global holds, ...').
+
+- 기록: 문장이 빌림을 지역에 담으면(선언, 지역 대입, 필드 대입 `addFieldBorrowLoan`, 다중 대입의 `_multi`, `scope` 인자를
+  `&&` 매개변수에 넣는 호출) `Chunk.alias_pending`에 대상 지역 · 정적 주인 · init IR을 적는다. `semaStmt`가 끝날 때
+  (`sema_alias.endStmtHolds`) init IR에서 빌린 자리를 모은다: `&p`, `scope` 호출의 수신자, 구조체 리터럴 · `init_case` ·
+  `lift`의 안. 자리의 anchor(`anchorOf`와 같은 규칙)를 찾아 경로를 복제하고, 문장 뒤 같은 블록에 숨은 `_ref` · `_mark`
+  지역을 선언한다(`BorrowMark_`, `@borrow_push`의 `local=true`). 경로는 필드 · `.*` · `.?`(`unwrap_nz`) · 살아 있는 지역만
+  가질 수 있어 다시 읽어도 같은 자리다. 마지막 참조를 `_ref`로 복사해 붙잡는 것은 호출 표시와 같다.
+- 끝: 정적 검사가 그 빌림을 세는 주인 지역(`parent_local`)을 열쇠로 한다(`AliasHold`). 문장마다 비어휘적 수명 처리
+  (`sema_stmt.endBorrowsAfter`) 뒤에 `endFreeHolds`가, 현재 블록의 표시 가운데 주인을 빌린 지역(`active_borrows` ·
+  `active_ex_borrows` · `borrow_loans`)이 없어진 것을 소멸시킨다. 그래서 복사(`r2 := r`) · 컨테이너(`W{p=r}`) · 대여도
+  정적 계수가 덮는다. 아니면 블록 끝의 지역 정리가 지운다.
+- 바깥 블록의 지역이 안쪽 블록에서 그런 빌림을 받으면(`if c: r = &a.*[1]`, `out = r`, `w.p = &a.*[0]`) 표시가 먼저 끝나므로
+  컴파일 오류(`checkHoldOutlives`). 경로를 다시 읽을 수 없으면(`&hs[0].xs[0]`) 컴파일 오류.
+- 문구: 'Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memory: the borrow would point to freed
+  memory. Change it after the last use of that local.' 배타 빌림 겹침은 'Cannot borrow `x` exclusively while a local
+  borrows ...'.
+- 함께 고친 정적 구멍: zero union 옵션(`?^H`)의 `.?`(`semaUnwrapOption`)이 결과에 주인을 적지 않아 `g := &h.next.?.xs[0]`
+  뒤 `h.next = none`이 통과했다. 다른 갈래처럼 `parent_local`을 잇는다.
+- 비용: 표시는 anchor가 포인터를 지날 때만 생긴다. 지역만 거치는 코드는 그대로다.
+- 확인: 저장소의 `.cy` 1463개를 변경 전 · 후 CLI로 컴파일해 첫 오류 줄을 비교했다(달라진 것은 새 오류 테스트 셋).
+  테스트 `memory/alias_local_borrow.cy`(되는 꼴), `alias_local_borrow_panic` · `alias_local_container_panic` ·
+  `alias_local_scope_panic` · `alias_local_multi_panic` · `alias_local_outer_error` · `alias_local_index_error` ·
+  `borrow_unwrap_ref_error`.
+- Fable 리뷰(2026-12-09) 반영:
+  - 호출 인자가 `holdPointer`로 숨은 `_ref`에 옮긴 포인터(`first(&self.h.xs)`)를 문장 뒤에 읽던 오탐: 옮긴 자리를
+    `Chunk.alias_ptr_subst`에 적고, 경로를 다시 읽을 때 원래 식을 읽는다. 포인터가 아닌 옵션의 언랩(`unwrap_addr`)도 복제한다.
+  - 바깥 블록 검사가 주인만 비교해 바깥 블록의 표시에서 온 빌림(`r = w.p`)도 거절하던 오탐: 표시마다 그것을 가진 지역
+    (`Chunk.alias_holders`, 복사한 지역은 원본의 표시를 이어받음)을 적고, 이 문장이 만든 표시와 출처 지역의 표시만 본다.
+  - `if` 식 · `switch` 식 · `?else`가 주는 빌림: 값이 숨은 지역에서 읽혀 자리가 보이지 않으면, 그 문장이 쓴 포인터 뒤
+    자리의 빌림(`&p`, `Chunk.alias_created`)을 모두 표시한다.
+  - 람다가 캡처한 `^T`를 거친 빌림은 정적 주인이 없다: 그 빌림을 가진 지역(holder)의 비어휘적 끝(`borrow_ended`)까지
+    표시한다(holder가 없으면 블록 끝).
+  - 같은 문장의 뒤쪽 호출 · 대입이 표시 전에 자리를 바꾸는 꼴(`r, k := &h.xs[0], grow(h2)`, `r, h2.xs = &h.xs[0], {}`):
+    빌림(`CreatedBorrow`)을 만든 뒤 같은 함수에서 스크립트를 부를 수 있는 호출이나 `checkWrite`(builtin `&&` 호출 ·
+    대입)가 오면 `later`를 켜고, 지역에 담기면 컴파일 오류. 그 빌림을 인자로 받는 호출은 그동안 표시하므로 끈다. 호출
+    인자의 자리는 원래 다른 인자 뒤에 계산한다(F-260). `scope`가 아닌 매개변수에 넘긴 빌림(`arg_only`)은 `if` 식의
+    대체 표시에서 뺀다. 람다 본문의 빌림은 함수 깊이(`proc`)로 거른다.
+  - 2차 Fable 리뷰(같은 날)가 찾은 것: 다중 대입의 다른 쌍의 대입, 문장 안 람다 본문의 빌림을 바깥 문장이 집어 VM
+    크래시, 넘기기만 한 인자 빌림의 표시, 캡처 빌림이 블록 끝까지 가던 오탐. 모두 위 규칙으로 고쳤다. `^Node` 커서
+    루프(`cur = &cur.next.?.*`)는 바깥 블록 규칙에 걸린다: `var cur ^Node`로 쓴다(문구에 안내).
+  - `if` · `while` 머리의 호출이 빌림을 지역에 넣는 꼴(`if set(&&w, &a.*[0]):`)은 표시가 본문 뒤에 생겨 컴파일 오류.
+  - 다중 대입의 `_multi`를 거친 빌림은 받는 지역이 `_multi`가 받은 식에서 자리와 출처를 찾는다. 한 문장의 같은 빌림은 한
+    번만 표시한다(`&&`이면 스스로와 겹친다).
+  - 실패한 오버로드 후보가 남긴 기록은 후보를 버릴 때 지운다.
+  - 정적 구멍(기존): 안쪽 블록에서 바깥 빌림 지역을 다시 대입하면(`if c: r = &x`) 옛 주인의 계수가 풀렸다. 옛 주인을
+    대여로 남긴다(`sema_borrow.heldOwners` · `addLoans`).
+- 남은 것: 표시는 문장 단위로 끝난다(비어휘적 수명과 같은 단위). `hr := &h; r := &hr.xs[0]`은 기존 컴파일러 panic
+  (findings N-10).

@@ -969,7 +969,7 @@ print(h(get()))
 
 | 가칭 | 내용 | 분류 | 뿌리 | macOS | Linux |
 | --- | --- | --- | --- | --- | --- |
-| N-1(O-3) | `a := ^Array…; b := a; r := &a.*[0]` 뒤 `b.* <<` 반복, `r.*`가 해제된 버퍼를 읽음 | 건전성 구멍 · use-after-free | 런타임 exclusivity 기록이 문장 단위 | 쓰레기 값, 종료 0 | 쓰레기 값, 종료 0 |
+| N-1(O-3) | (2026-12-09 고침: 지역에 담은 빌림의 표시, `project_alias_exclusivity.md` "지역에 담은 빌림") `a := ^Array…; b := a; r := &a.*[0]` 뒤 `b.* <<` 반복, `r.*`가 해제된 버퍼를 읽음 | 건전성 구멍 · use-after-free | 런타임 exclusivity 기록이 문장 단위 | 쓰레기 값, 종료 0 | 쓰레기 값, 종료 0 |
 | 06장 `17_alias_direct`(O-3) | 같은 구멍, 원소가 `str` | 같음 → 호스트 abort | 같음 | Zig 안전 검사 panic, 134 | 같음, 134 |
 | N-2(O-2) | spawn 스레드의 전역 순회와 main의 `<<`가 경쟁 | 건전성 구멍 · data race | 전역은 VM에 하나, sema가 spawn 경로의 전역 접근을 보지 않음 | OOB panic 또는 segfault(134) | OOB panic, segfault · `Aborted`, 가끔 정상 |
 | F-273 확장(O-1) | 관리 전역에 쓴 spawn 스레드의 future를 버리면 전역이 dangling, 다음 `print(g)`가 segfault | 건전성 구멍 · use-after-free | 스레드 힙 sweep | segfault 뒤 abort(134) | segfault(139) |
@@ -981,6 +981,7 @@ print(h(get()))
 | N-7(2026-12-08, `[&const]T` 리뷰) | (2026-12-08 고침: `_vec`을 먼저 선언하고 나중에 값을 넣음) span 리터럴을 지역에 담을 때 원소에 임시가 있으면(`y := [&]str{'a' + str(1)}`) 'Expected next IR local to be 1, got 2.' 컴파일 오류 | 컴파일러 결함(거절) | `semaInitLitTarget`이 `_vec`을 예약한 뒤 원소의 숨은 지역이 끼어듦 | 실행 확인 | 미확인 |
 | N-8(같은 리뷰) | (2026-12-08 고침: 리터럴의 `_vec`을 임시 부모로 기록해 지역에 담으면 컴파일 오류) `H{c={11, 22, 33}}`(`c [&]int` 필드)의 리터럴 벡터가 문장 끝에 죽어 `h.c[0]`이 다른 값 | 건전성 구멍 · 댕글링 | 필드 초기화의 span 리터럴은 수명 연장이 없음 | 실행 확인 | 미확인 |
 | N-9(2026-12-08, 매뉴얼 Spans 절 작성) | `print(nums.span())` · `print(s[1..])`가 원소(`{1, 2, 3}`)가 아니라 내부 필드 `[&]int{base=1, length=3}`를 찍는다. `base`는 첫 원소 값이라 주소처럼도 보이지 않는다. `[&const]T`도 같다(`print('ab'.span())`가 `[&const]byte{base=a, length=2}`). 보간 `'%{s}'`도 같고, `str(s)`는 'Can not convert `[&]int` to `str`.' 컴파일 오류 | 사용성 · 출력 불일치 | `Span` · `ConstSpan`에 `[]T` · `Array`처럼 원소를 찍는 `text`가 없어 기본 구조체 출력으로 떨어진다. 고칠 때 `str(s)`도 함께 본다 | 실행 확인 | 미확인 |
+| N-10(2026-12-09, N-1 리뷰) | `hr := &h`(`h ^H`) 뒤 `r := &hr.xs[0]`이 컴파일러 panic 'attempt to use null value'(`bc_gen.zig` `genAddressOfField`) | 컴파일러 결함 | 빌림 지역을 거친 `^T` 필드 자리의 address_of 생성 | 실행 확인(N-1 전 CLI도 같음) | 미확인 |
 | O-15 | `#[bind]` 함수 값 호출의 집합 밖 오류 이름이 `else` 없는 `switch`에 닿음 | 타입 불변식 위반 → 호스트 abort | `chk_err_set`이 직접 호출에만 | Zig 안전 검사 panic, 134 | 같음, 134 |
 | O-16 | `[4]int{}`가 `[0]int`, `[2]int{1, 2, 3}`이 `[3]int` | accepts-invalid · 조용한 오답 | `sema_init.zig:354`가 타입을 원소 수로 바꿈 | 타입 이름 출력 뒤 OOB panic, 1 | 같음 |
 | O-17 | 17 MiB 소스의 오류 위치가 mod 2^24, 맞는 프로그램은 16 MiB 이름을 못 찾아 실패 | 고정 폭 넘침 | `Token.init`의 무검사 시프트 | 13108:79, 13108:72, 종료 1 | 같음 |

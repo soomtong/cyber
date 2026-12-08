@@ -1090,7 +1090,7 @@ Linux에서는 `end of main`이 panic 문구 뒤에 나온다. stdout만 따로 
 
 ### 8.1 남아 있는 건전성 구멍
 
-1. 지역에 담은 `^T` 뒤 버퍼 borrow + 다른 별칭의 교체(6.9 `17_alias_direct.cy`, 실행 확인). 해제된 메모리를 읽는 use-after-free이고, 증상은
+1. (2026-12-09 고침: (a)안, `project_alias_exclusivity.md` "지역에 담은 빌림". 이제 'Cannot change `h2.xs` while a local borrows `h.xs[0]`, ...' panic) 지역에 담은 `^T` 뒤 버퍼 borrow + 다른 별칭의 교체(6.9 `17_alias_direct.cy`, 실행 확인). 해제된 메모리를 읽는 use-after-free이고, 증상은
    예제에 따라 다르다. `17_alias_direct`처럼 해제된 문자열 머리를 읽으면 ReleaseSafe에 남은 Zig 안전 검사가 호스트를 abort시키고(종료 134 · 139),
    [10장 O-3](10-findings-register.md)의 `probe_ref_alias.cy`처럼 해제된 `int` 버퍼를 읽으면 종료 0으로 쓰레기 값을 낸다(조용한 오답). 배포판
    x86_64 glibc 바이너리에서도 abort로 재현된다.

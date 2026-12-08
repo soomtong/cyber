@@ -362,6 +362,31 @@ pub fn bindCaptureLocal(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResu
     try bindBorrowLocal(c, var_idx, init);
 }
 
+pub const HeldOwner = struct {
+    owner: sema.LocalId,
+    ex: bool,
+};
+
+/// The owners that the borrows of `local` are counted on: its `parent_local` and its loans.
+pub fn heldOwners(c: *cy.Chunk, local: sema.LocalId) !std.ArrayListUnmanaged(HeldOwner) {
+    var out: std.ArrayListUnmanaged(HeldOwner) = .empty;
+    errdefer out.deinit(c.alloc);
+    const l = c.varStack.items[local];
+    if (l.parent_local != cy.NullId) try out.append(c.alloc, .{ .owner = l.parent_local, .ex = l.ex_borrow });
+    for (c.borrow_loans.items) |loan| {
+        if (loan.local == local) try out.append(c.alloc, .{ .owner = loan.owner, .ex = loan.ex });
+    }
+    return out;
+}
+
+/// Counts the borrows of `local` on `owners` as loans (`heldOwners`).
+pub fn addLoans(c: *cy.Chunk, local: sema.LocalId, owners: []const HeldOwner) !void {
+    for (owners) |o| {
+        if (o.owner >= c.varStack.items.len) continue;
+        try addBorrowLoan(c, local, o.owner, o.ex);
+    }
+}
+
 fn addBorrowLoan(c: *cy.Chunk, local: sema.LocalId, owner: sema.LocalId, ex: bool) !void {
     if (owner == local or c.varStack.items[local].parent_local == owner) return;
     for (c.borrow_loans.items) |loan| {
@@ -425,6 +450,7 @@ pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprR
         target = if (root.borrow_via != cy.NullId) root.borrow_via else root.parent_local;
     }
     try addBorrowLoan(c, target, owner, right.type.info.ex_borrow);
+    try cy.sema_alias.keepLocalBorrow(c, target, owner, right.ir);
     // The other owners of a borrow that one of several branches gives (`h.r = if c: &y else &a[0]`), or of a borrow
     // container.
     for (c.borrow_pending.items[c.borrow_pending_start..]) |p| {

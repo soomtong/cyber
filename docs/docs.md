@@ -5141,8 +5141,8 @@ There is no weak reference type, and none is planned: a reference cycle is a bug
 
 ### Changing a borrowed place through another name.
 The borrow checker counts locals. A place in a global or behind a `^T` has other names too: the global itself, or another
-reference to the same object. While a call or a `for` loop borrows such a place, changing it through another name would
-free what the borrow points to, so the runtime checks it and panics, like Swift's exclusivity enforcement:
+reference to the same object. While a call, a `for` loop or a local borrows such a place, changing it through another
+name would free what the borrow points to, so the runtime checks it and panics, like Swift's exclusivity enforcement:
 ```cy
 type H:
     xs []str
@@ -5181,10 +5181,37 @@ for h.xs |x|:
   `G = {}` meanwhile panics; copy the future out first (`fut := G[0]`) when the list can change. `time.sleep`,
   `Future.await`, `Scope.join`, `Fiber.resume`, `Fiber.cancel` and the waits of `os` (a command, stdin, `Trap.wait`)
   are such calls.
-- A borrow kept in a local (`r := &h.xs`, `r := &h.xs[0]`) is recorded for its statement only. After that statement nothing
-  checks it: with `h2 := h`, `h2.xs = {'zz'}` frees what `r` points to, and reading `r` then reads freed memory. That can
-  print a wrong value or abort the process. Do not keep such a borrow in a local across a change through another name.
-  A call that returns a borrow
+- A borrow kept in a local (`r := &h.xs[0]`, `w := W{p=&h.xs[0]}`, `f := first(&h.xs)`, `w.p = &h.xs[0]`) is recorded
+  until the last use of every local that borrows `h`, the same end that the borrow checker gives it, or until the block
+  ends:
+  ```cy
+  h2 := h
+  r := &h.xs[0]
+  h2.xs = {'zz'}  -- panic: Cannot change `h2.xs` while a local borrows `h.xs[0]`, ...
+  print(r.len())
+  ```
+  The message is 'Cannot change `h2.xs` while a local borrows `h.xs[0]`, which shares its memory: the borrow would point
+  to freed memory. Change it after the last use of that local.' After `print(r.len())`, `h2.xs = {'zz'}` works.
+  - The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
+    `if c: r = &h.xs[1]` with `r` declared before the `if` is the compile error '`r` would keep a borrow of a place behind
+    a reference past this block, which checks the place only while the block runs. Declare a new local in this block
+    for the borrow, or keep a reference (`^T`) instead of a borrow.' A loop that walks a list of `^Node` keeps the
+    cursor as a reference: `var cur ^Node = n`, then `cur = cur.next.?`, not `cur = &cur.next.?.*`.
+  - The path to the place is read again after the statement, so it can have fields, `.*` and `.?` but not an index or a
+    call before the last reference: `r := &hs[0].xs[0]` is the compile error '`hs[0].xs[0]` borrows a place behind a
+    reference that is read with a call or an index, and a local keeps the borrow. Keep the reference in a local first
+    (`n := ...`), then borrow through it.' With `n := hs[0]`, `r := &n.xs[0]` works.
+  - A reference that the path reads from a field (`&h.next.?.xs[0]`) is copied while the borrow is alive, so changing
+    the field (`h2.next = none`) does not free what the borrow points to.
+  - The record starts after the statement. A later call or assignment of the same statement could change the place
+    first, so `r, k := &h.xs[0], grow(h2)`, `r, h2.xs = &h.xs[0], {}` and `W{p=&h.xs[0], k=grow(h2)}` are the compile error '`h.xs[0]` borrows a place
+    behind a reference, and a later call or change of this statement could change the place before the local that
+    keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.' A call that takes the borrow as an argument
+    (`first(&h.xs)`) records it while it runs, so that is fine.
+  - The head of an `if` or a `while` can not keep such a borrow in a local (`if set(&&w, &h.xs[0]):`): the record would
+    start after the body. Take the borrow in a statement before it.
+  - A borrow through a reference that a lambda captured is recorded until the last use of the locals that hold it.
+- A call that returns a borrow
   (a `scope` function) keeps its record until the statement ends, so `if first(&g.xs).* == 1: g.xs = {}` panics: read
   the value into a local first (`v := first(&g.xs).*`).
 

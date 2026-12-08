@@ -1425,13 +1425,14 @@ fn borrowOverlap(m: cy.thread.BorrowMark, addr: usize, size: usize) bool {
     return addr < m.addr + m.size and m.addr < addr + size;
 }
 
-/// Records that a call or a loop borrows the place at `addr`, reached through a global or a reference. An exclusive
-/// borrow can not overlap another borrow, and a shared one can not overlap an exclusive one.
+/// Records that a call, a loop or a local borrows the place at `addr`, reached through a global or a reference. An
+/// exclusive borrow can not overlap another borrow, and a shared one can not overlap an exclusive one.
 pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const addr: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
     const size: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
     const ex = t.param(bool);
+    const local = t.param(bool);
     const str = t.param(cy.heap.Str);
     const what = borrowWhat(t, &str);
     for (t.borrow_marks.items) |m| {
@@ -1439,15 +1440,23 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
         if (!ex and !m.ex) continue;
         const same = std.mem.eql(u8, what, m.what);
         if (ex) {
+            if (m.local) {
+                if (same) return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a local borrows it. Borrow it after the last use of that local.", &.{v(what)});
+                return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a local borrows `{}`, which shares its memory. Borrow it after the last use of that local.", &.{v(what), v(m.what)});
+            }
             if (same) return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows it. Read what that one needs into a local first.", &.{v(what)});
             return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows `{}`, which shares its memory. Read what that one needs into a local first.", &.{v(what), v(m.what)});
+        }
+        if (m.local) {
+            if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows it exclusively.", &.{v(what)});
+            return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
         }
         if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a call up the stack borrows it exclusively.", &.{v(what)});
         return t.ret_panic_fmt("Cannot borrow `{}` while a call up the stack borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
     }
     const id = t.next_borrow_mark;
     t.next_borrow_mark += 1;
-    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .what = what });
+    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .local = local, .what = what });
     ret.* = id;
     return C.RetOk;
 }
@@ -1476,6 +1485,12 @@ pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
     const what = borrowWhat(t, &str);
     for (t.borrow_marks.items) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
+        if (m.local) {
+            if (std.mem.eql(u8, what, m.what)) {
+                return t.ret_panic_fmt("Cannot change `{}` while a local borrows it: the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what)});
+            }
+            return t.ret_panic_fmt("Cannot change `{}` while a local borrows `{}`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what), v(m.what)});
+        }
         if (std.mem.eql(u8, what, m.what)) {
             return t.ret_panic_fmt("Cannot change `{}` while a call or a loop up the stack borrows it: the borrow would point to freed memory. Change it after that call or loop ends.", &.{v(what)});
         }

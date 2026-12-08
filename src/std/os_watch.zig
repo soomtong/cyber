@@ -802,6 +802,7 @@ const WinDir = struct {
         extern "kernel32" fn CloseHandle(h: HANDLE) callconv(.winapi) BOOL;
         extern "kernel32" fn GetLastError() callconv(.winapi) DWORD;
         extern "kernel32" fn Sleep(ms: DWORD) callconv(.winapi) void;
+        extern "kernel32" fn GetFileAttributesW(name: [*:0]const u16) callconv(.winapi) DWORD;
     };
     const FILE_LIST_DIRECTORY: DWORD = 0x1;
     const SHARE_ALL: DWORD = 0x1 | 0x2 | 0x4;
@@ -816,6 +817,8 @@ const WinDir = struct {
     event: HANDLE,
     ov: Overlapped,
     buf: []align(4) u8,
+    /// The directory in UTF-16, to look at what a change names.
+    root16: []u16,
     recursive: bool,
     /// A read is in flight.
     armed: bool,
@@ -854,7 +857,14 @@ const WinDir = struct {
             fail.* = .out_of_memory;
             return error.Fail;
         };
-        self.* = .{ .dir = h, .event = ev, .ov = .{ .event = ev }, .buf = buf, .recursive = recursive, .armed = false, .gone = false };
+        const root16 = gpa.dupe(u16, wbuf[0..n]) catch {
+            gpa.free(buf);
+            _ = k32.CloseHandle(ev);
+            _ = k32.CloseHandle(h);
+            fail.* = .out_of_memory;
+            return error.Fail;
+        };
+        self.* = .{ .dir = h, .event = ev, .ov = .{ .event = ev }, .buf = buf, .root16 = root16, .recursive = recursive, .armed = false, .gone = false };
         if (!self.arm()) {
             self.deinit();
             fail.* = .unknown;
@@ -878,6 +888,7 @@ const WinDir = struct {
         _ = k32.CloseHandle(self.event);
         _ = k32.CloseHandle(self.dir);
         gpa.free(self.buf);
+        gpa.free(self.root16);
     }
 
     fn fd(_: *WinDir) i64 {
@@ -919,6 +930,16 @@ const WinDir = struct {
         }
     }
 
+    fn isDir(self: *WinDir, name16: []const u16) error{OutOfMemory}!bool {
+        const full = try gpa.allocSentinel(u16, self.root16.len + 1 + name16.len, 0);
+        defer gpa.free(full);
+        @memcpy(full[0..self.root16.len], self.root16);
+        full[self.root16.len] = '\\';
+        @memcpy(full[self.root16.len + 1 ..], name16);
+        const attrs = k32.GetFileAttributesW(full.ptr);
+        return attrs != 0xFFFFFFFF and attrs & 0x10 != 0;
+    }
+
     fn parse(self: *WinDir, out: *Raw, n: DWORD) error{OutOfMemory}!void {
         var off: usize = 0;
         while (off + 12 <= n) {
@@ -933,7 +954,10 @@ const WinDir = struct {
                 3 => 'm',
                 else => 0,
             };
-            if (kind != 0) {
+            if (kind == 'm' and try self.isDir(name16)) {
+                // A directory is `modified` when a path in it comes or goes, which is told of that path: Linux and
+                // macOS do not tell of the directory either.
+            } else if (kind != 0) {
                 // Straight into `out`: a WTF-8 byte sequence is at most 3 bytes for each UTF-16 unit.
                 try out.ensureUnusedCapacity(gpa, name16.len * 3 + 2);
                 out.appendAssumeCapacity(kind);

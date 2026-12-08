@@ -81,6 +81,9 @@ Zig를 올릴 때 이 파일을 새 `Client.zig`에 다시 맞춘다. `Cyber:` �
   `ConnectionRefused`로 구분).
 - 손 시험(2026-12-08, macOS): Python으로 만든 인증 프록시를 거쳐 `https://example.com`(터널 + TLS), `http://example.com`,
   `http` → `https` 리다이렉트, `HTTPS_PROXY` 환경, fiber 안 요청, 답하지 않는 프록시의 `timeout`(300 ms에 `TimedOut`).
+- Windows PC(2026-12-08): `http_proxy.cy` 통과. Windows 환경 변수는 이름의 대소문자를 가리지 않아 `https_proxy`와
+  `HTTPS_PROXY`가 한 변수다(대문자 `HTTP_PROXY`도 `http_proxy`로 읽힌다, Go도 같다): 그 두 사례는 Windows에서 건너뛴다.
+  Windows는 닫힌 `127.0.0.1` 포트를 약 2초 뒤에 거부해 그 사례의 제한을 5초로 늘렸다.
 
 ## 남은 것
 

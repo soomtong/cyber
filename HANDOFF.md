@@ -58,7 +58,7 @@
     리뷰 반영(취소된 fiber의 `@deinit` 정리, 인라인 작업이 다른 fiber를 막음, `cmd_run` blocking 표시, stdin tryLock).
   - 남긴 것은 결정 문서 "할 일": `Process` 메서드 · 파일은 스레드를 막음, 넘김 경로 시작 +0.6 ms, `Trap.wait` 50 Hz,
     멈출 수 있는 builtin 호출의 빌림 검사, 연결마다 fiber를 더하는 scope.
-  - Windows PC 시험 못 함(꺼짐, `No route to host`): `net_fiber.cy` · `fiber_offload.cy`(신호 · `sh` 사례는 POSIX만).
+  - Windows PC 통과(2026-12-08): `net_fiber.cy` · `fiber_offload.cy`(신호 · `sh` 사례는 POSIX만).
   - 빌림 기록 빈틈(사용자: "빌림 검사 빈틈부터 진행합시다"): fiber를 멈추거나 이어 돌리는 내장 호출이 빌림 인자를 기록하지
     않아 다른 fiber가 바꾼 전역을 읽던 use-after-free. `#[runs_script]` 속성과 컴파일러 일치 검사, `Scope` 메서드 `&Scope`화,
     `join` 취소 뒤 `running` 고침. 결정 문서 "빌림 기록" 절. 리뷰 반영(`Fiber.resume` · `cancel`). 남은 것 findings N-5 · N-6.
@@ -67,10 +67,10 @@
   - HTTP 프록시 끝(결정 `project_http_proxy.md`): 환경 변수(대문자 `HTTP_PROXY` 제외) · `no_proxy` · loopback 제외,
     `Options.proxy`(`''`면 없이), `CONNECT` 터널, `HttpError.ProxyFailed`. Zig `Client.zig`를 `src/std/http_client.zig`로
     복사해 고침(`Cyber:` 주석, Zig 올릴 때 다시 맞춤). 리뷰 반영: 끊긴 요청의 연결이 풀로 돌아가 다음 요청이 그 위에 쓰이던
-    기존 버그(이제 요청마다 닫음), 본문 있는 407, `no_proxy` 끝점 · IP 접미사. Windows 미시험.
+    기존 버그(이제 요청마다 닫음), 본문 있는 407, `no_proxy` 끝점 · IP 접미사. Windows PC 통과.
   - `os.watch` 끝(결정 `project_os_watch.md`): `Watcher.wait() -> []Change`(묶음, 50 ms debounce, 재귀 기본), Linux
-    inotify · macOS FSEvents(dlopen) · Windows `ReadDirectoryChangesW`(교차 컴파일만). `use os` +0.2 ms. 리뷰 반영.
-    Windows PC 시험 필요: `modules/os_watch.cy`, `modules/http_proxy.cy`.
+    inotify · macOS FSEvents(dlopen) · Windows `ReadDirectoryChangesW`. `use os` +0.2 ms. 리뷰 반영. Windows PC 통과
+    (디렉터리의 `modified`를 버리도록 고침).
   - 다음: TOML(설계 문서부터). 그 뒤 sqlite · http.serve · numpy는 사용자에게 묻는다.
 - 남은 결정 대기: findings N-5(템플릿 인스턴스 메서드) · N-3 · N-4.
 

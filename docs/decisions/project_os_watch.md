@@ -77,4 +77,6 @@
   정하지 않는다: 이 감시가 본 경로는 `modified`, 처음 보는 경로는 `ItemCreated`이고 birthtime이 감시 시작 뒤일 때만
   `created`. 사라진 경로는 언제나 `removed`라, 만들고 곧 지운 파일이 `removed`로 올 수 있다(Linux · Windows는 묶음에서
   사라짐). FSEvents는 스트림을 만들기 직전의 바뀜도 보내, ctime이 감시 시작보다 앞선 경로는 건너뛴다.
-- Windows는 교차 컴파일만 했다(PC 시험 필요).
+- Windows PC(2026-12-08): `os_watch.cy` 세 번 통과. 처음엔 재귀 없는 감시에서 `sub/deep.txt`를 쓰면 `modified sub`가
+  왔다(`LAST_WRITE`는 안의 경로가 생기고 없어지는 디렉터리도 알린다). Linux · macOS처럼 디렉터리의 `modified`는 버린다
+  (`GetFileAttributesW`로 디렉터리인지 본다). 대가로 Windows는 디렉터리 자체의 속성 바뀜을 알리지 않는다.

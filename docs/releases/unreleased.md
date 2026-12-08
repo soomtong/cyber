@@ -371,7 +371,8 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
 `http`가 HTTP 프록시를 거친다(API 빈틈 3순위의 첫째, 결정 `docs/decisions/project_http_proxy.md`).
 
 - 기본은 환경 변수다: `https` URL은 `https_proxy`(또는 `HTTPS_PROXY`), `http` URL은 `http_proxy`, 둘 다 없으면
-  `all_proxy`(또는 `ALL_PROXY`). curl처럼 대문자 `HTTP_PROXY`는 읽지 않는다(CGI가 요청의 `Proxy` 헤더를 거기에 둔다).
+  `all_proxy`(또는 `ALL_PROXY`). curl처럼 대문자 `HTTP_PROXY`는 읽지 않는다(CGI가 요청의 `Proxy` 헤더를 거기에 둔다). Windows는
+  환경 변수 이름에 대소문자가 없어 `HTTP_PROXY`가 곧 `http_proxy`다.
   `no_proxy`(또는 `NO_PROXY`)는 쉼표로 나눈 `*` · 도메인(그 아래 이름 포함) · IPv4 주소와 블록(`10.0.0.0/8`) · `:port`.
   `localhost`와 loopback 주소는 환경의 프록시로 가지 않는다(Go와 같음).
 - `http.Options.proxy`: `'http://user:pw@host:port'` 또는 `'host:port'`로 그 요청의 프록시를 정한다(`localhost`도 거침).
@@ -394,4 +395,5 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
   1초) 한 묶음으로 내놓고 같은 경로를 합친다(만들고 쓴 파일은 `created`, 지우고 다시 만든 파일은 `modified`).
 - 기본은 재귀. 파일 하나도 감시한다. fiber 안에서는 그 fiber만 기다린다(Windows는 20 ms마다 본다).
 - Linux inotify(새 디렉터리는 watch를 더하고 그 안을 `created`로), macOS FSEvents(dlopen, 감시 전 바뀜과 남은 `ItemCreated`
-  플래그를 ctime · birthtime으로 거른다), Windows `ReadDirectoryChangesW`. wasm은 `error.Unsupported`.
+  플래그를 ctime · birthtime으로 거른다), Windows `ReadDirectoryChangesW`(안의 경로 때문에 오는 디렉터리의 `modified`는
+  버린다). wasm은 `error.Unsupported`. 세 운영체제 모두 시험했다.

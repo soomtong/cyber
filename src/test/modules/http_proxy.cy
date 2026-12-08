@@ -4,6 +4,7 @@ use net
 use time
 use os
 use encoding
+use meta
 
 -- A proxy on a thread that answers each of its connections with the next of `replies` (split by `|`), and returns
 -- the heads of the requests it got, joined by `|`.
@@ -155,31 +156,34 @@ t.eq(200, res.status)
 t.eq('GET http://b.invalid/second HTTP/1.1', stall.await()!.split('\r\n')[0])
 
 -- `https_proxy` before `HTTPS_PROXY`, and `all_proxy` when there is no proxy of the scheme. `HTTP_PROXY` in capitals
--- is not read.
-srv = start('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n')!
-os.set_env('https_proxy', '127.0.0.1:%{srv.port}')!
-os.set_env('HTTPS_PROXY', '127.0.0.1:9')!
-t.eq(error.ProxyFailed, http.get('https://example.invalid/').unwrap_error())
-t.eq('CONNECT example.invalid:443 HTTP/1.1', srv.task.await()!.split('\r\n')[0])
-os.unset_env('https_proxy')!
-os.unset_env('HTTPS_PROXY')!
+-- is not read. Windows has one variable for both cases of a name.
+if meta.system() != .windows:
+    srv = start('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n')!
+    os.set_env('https_proxy', '127.0.0.1:%{srv.port}')!
+    os.set_env('HTTPS_PROXY', '127.0.0.1:9')!
+    t.eq(error.ProxyFailed, http.get('https://example.invalid/').unwrap_error())
+    t.eq('CONNECT example.invalid:443 HTTP/1.1', srv.task.await()!.split('\r\n')[0])
+    os.unset_env('https_proxy')!
+    os.unset_env('HTTPS_PROXY')!
 srv = start(ok)!
 os.set_env('all_proxy', '127.0.0.1:%{srv.port}')!
 _ = http.get('http://example.invalid/all')!
 t.eq('GET http://example.invalid/all HTTP/1.1', srv.task.await()!.split('\r\n')[0])
 os.unset_env('all_proxy')!
-os.set_env('HTTP_PROXY', '127.0.0.1:9')!
-t.eq(error.HostNotFound, http.get('http://www.example.invalid/').unwrap_error())
-os.unset_env('HTTP_PROXY')!
+if meta.system() != .windows:
+    os.set_env('HTTP_PROXY', '127.0.0.1:9')!
+    t.eq(error.HostNotFound, http.get('http://www.example.invalid/').unwrap_error())
+    os.unset_env('HTTP_PROXY')!
 
 -- A name with a dot at its end is the same name. An address matches only an address or a block: `0.0.1` is not a
 -- domain of `10.0.0.1`. An address in a block of `no_proxy` is reached directly: 192.0.2.1 (TEST-NET-1) does not
--- answer, which is not the refusal of the proxy that is not there.
+-- answer, which is not the refusal of the proxy that is not there. Windows refuses a closed port of 127.0.0.1 after
+-- about 2 s.
 os.set_env('http_proxy', '127.0.0.1:9')!
 os.set_env('no_proxy', 'EXAMPLE.invalid.')!
 t.eq(error.HostNotFound, http.get('http://www.example.invalid./').unwrap_error())
 os.set_env('no_proxy', '0.0.1')!
-t.eq(error.ConnectionRefused, http.get('http://10.0.0.1/', {timeout=time.millis(500)}).unwrap_error())
+t.eq(error.ConnectionRefused, http.get('http://10.0.0.1/', {timeout=time.seconds(5)}).unwrap_error())
 os.set_env('no_proxy', 'localhost, 192.0.2.0/24')!
 t.eq(true, http.get('http://192.0.2.1/', {timeout=time.millis(200)}).unwrap_error() != error.ConnectionRefused)
 os.unset_env('no_proxy')!

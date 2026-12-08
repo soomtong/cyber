@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-08): 0.5.10 릴리스 뒤, findings N-3 ~ N-6 끝
+# HANDOFF (2026-12-08): 0.5.10 릴리스 뒤, findings N-3 ~ N-8 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -84,6 +84,10 @@
     결정 `project_const_span.md`(남은 한계: 복사 불가 원소 인덱싱, 인자 자리만 암묵 변환, `AsSpan` 미구현). Fable 리뷰 반영.
     새 기존 결함 findings N-7 · N-8(span 리터럴의 임시 원소, 필드 span 리터럴 댕글링).
   - N-4 · N-5 · N-6 끝(`07072bb7`, verify 16단계 통과, Fable 리뷰 반영). 남은 꼴은 `project_io_blocking_model.md` 빌림 기록 절.
+  - N-7 · N-8 끝(span 리터럴의 임시 원소 · 댕글링, verify 16단계 통과, Fable 리뷰 반영). `_vec`을 먼저 선언하고 `set_local`,
+    `Span.init_sequence` 결과의 부모를 임시 `_vec`으로 기록. 리뷰가 찾은 같은 갈래(분기 갈래 값의 임시 빌림 → 새
+    `joinBranchBodyOwner`, 원소의 임시 빌림, 안쪽 블록 대입, `?[&]T` 대상, 원소 평가 순서)도 고침. 깨지는 변경은 unreleased 절.
+    남김: REPL 마지막 식 `id({1, 2})`는 거부(문장 뒤 값을 보여 주는 구조).
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

@@ -380,8 +380,7 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
   fiber를 돌린다.
 - 표준 모듈의 함수는 `#[runs_script]`로 표시한다. 표시 없이 fiber를 멈추거나 이어 돌리는 본문은 컴파일 오류다. 스크립트에는
   쓸 수 없다('`#[runs_script]` is only for the functions of the standard modules.').
-- 남은 구멍(findings): 템플릿 타입 인스턴스의 메서드(`List[T].sort`가 부르는 사용자 `<`)는 여전히 스크립트를 돌리지 않는
-  호출로 본다. `.span()` 결과의 빌림은 기록되지 않는다.
+- 남은 구멍이던 템플릿 타입 인스턴스의 메서드와 `.span()` 결과의 빌림은 아래 "빌림 기록의 두 빈틈"에서 막았다.
 
 ## `http`의 프록시
 
@@ -414,3 +413,22 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
 - Linux inotify(새 디렉터리는 watch를 더하고 그 안을 `created`로), macOS FSEvents(dlopen, 감시 전 바뀜과 남은 `ItemCreated`
   플래그를 ctime · birthtime으로 거른다), Windows `ReadDirectoryChangesW`(안의 경로 때문에 오는 디렉터리의 `modified`는
   버린다). wasm은 `error.Unsupported`. 세 운영체제 모두 시험했다.
+
+## 빌림 기록의 두 빈틈과 `http` 연결 abort (findings N-4 · N-5 · N-6)
+
+- `take(G.span())`, 그리고 리스트를 `[&]T` 매개변수에 빌려주는 `take(G)`에서 `take`가 `G = {}`를 하면 span이 해제된
+  메모리를 읽었다. 이제 `scope` 메서드가 돌려준 값을 인자로 넘기면 그 receiver(`G`)를 호출 동안 기록해 'Cannot change `G`
+  while a call or a loop up the stack borrows `G.span()`, ...' panic이 된다.
+- 내장 제네릭 타입의 메서드는 프로그램 코드를 돌리지 않는 호출로 보았다. 그런데 `[][]K`의 `G[0].sort()`는 사용자 타입
+  `K`의 `<`를 부르고, 그 `<`가 `G = {}`를 하면 정렬 중인 리스트가 해제됐다(segfault). 이제 타입 인자에 내장 템플릿이 부를 수 있는
+  훅(연산자, `@deinit` 같은 `@` 함수, `text`, `hash`, 필드 안까지)을 가진 프로그램의 타입이나 함수 값 · trait가 있으면 그 메서드
+  호출도 기록한다. `[]int` · `Map[str, int]`처럼 내장 타입뿐이거나 훅 없는 타입이면 전처럼 기록하지 않는다. receiver의 빌림을 돌려주는 메서드
+  (`G[0]`의 `@index_addr`, `M[k]`, `.span()`)는 접근이라 기록하지 않는다(기록하면 `G[0].name = v`가 자기 기록에 막힌다).
+- 남은 것: `M[k]`가 부르는 키의 `hash` · `==`가 `M`을 바꾸는 경우, 구조체 · option · `if` 식에 감싼 span, `&G.span()[0]`,
+  `for G.span() |x|`.
+- 여러 스레드가 `http` 요청을 수천 번 하면 가끔 'programmer bug caused syscall error: ISCONN'으로 프로세스가 abort했다(Debug
+  빌드. ReleaseSafe는 `error.Unexpected`). Zig `HostName.connect`가 주소마다 태스크를 띄우고 끝나면 취소하는데, 늦게 닿은
+  취소 신호가 같은 스레드의 다음 `connect`를 `EINTR`로 끊고 Zig가 `connect`를 다시 불러 `EISCONN`이 됐다. POSIX에서는 이제
+  주소를 차례로 non-blocking으로 연결하고, 끊기거나 진행 중이면 쓰기 가능을 기다려 `SO_ERROR`를 읽는다(`src/std/http_client.zig`
+  `connectHost`, 프록시 `CONNECT` 터널도). 주소를 다 찾은 뒤 차례로 시도하고, 마지막이 아닌 주소는 2초 안에 연결되지 않으면
+  다음으로 넘어간다(답 없는 IPv6가 IPv4를 막지 않게). 요청의 timeout은 100 ms 안에 연결 대기를 끊는다. Windows는 전과 같다.

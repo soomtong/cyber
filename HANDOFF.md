@@ -75,7 +75,11 @@
     `stringify`), 지역 날짜시각 타입, `diag.unknown`. `toml-test` 1.1 사례 720개 통과(`src/test/assets/toml-test`).
     `use toml` +3 ms(`time` 포함). 리뷰 반영. macOS · Windows PC 시험.
   - 3순위의 작은 셋(프록시 · `os.watch` · TOML) 끝. 다음 sqlite · http.serve · numpy는 사용자에게 묻는다.
-- 남은 결정 대기: findings N-5(템플릿 인스턴스 메서드) · N-3 · N-4.
+- findings 결정(2026-12-08, 사용자: "열린 findings 결정", 모두 권장안). 순서 N-6 → N-5 → N-4 → N-3:
+  - N-6: 인자가 `scope` 반환 호출(`G.span()`)이면 receiver 자리를 호출 동안 빌린 것으로 기록.
+  - N-5: 템플릿 타입 인스턴스 메서드는 타입 인자에 사용자 타입이 있을 때만 스크립트 호출로 본다.
+  - N-4: connect 경로 로컬 패치(`EINTR` 뒤 재호출 대신 poll + `SO_ERROR`, `EISCONN`은 성공).
+  - N-3: 읽기 전용 span 타입을 새로 두고 `str.span()`이 그것을 돌려준다.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

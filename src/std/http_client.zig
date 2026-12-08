@@ -1477,7 +1477,8 @@ pub fn connectTcpOptions(client: *Client, options: ConnectTcpOptions) ConnectTcp
         .protocol = protocol,
     })) |conn| return conn;
 
-    var stream = try host.connect(io, port, .{ .mode = .stream });
+    // Cyber: `connectHost` instead of `host.connect` (findings N-4).
+    var stream = try connectHost(io, host, port);
     errdefer stream.close(io);
 
     switch (protocol) {
@@ -1500,6 +1501,169 @@ pub fn connectTcpOptions(client: *Client, options: ConnectTcpOptions) ConnectTcp
             return &pc.connection;
         },
     }
+}
+
+/// Cyber: `HostName.connect` tries the addresses in tasks and cancels them once one connects. A cancel signal that
+/// reaches a thread after its task ended can interrupt the `connect` of the next task there. Zig's `posixConnect`
+/// then calls `connect` again, which fails with `EISCONN` and aborts a Debug build ('programmer bug caused syscall
+/// error: ISCONN', findings N-4). On POSIX the addresses are tried in turn here, and a connect that is interrupted or
+/// in progress is finished by waiting for the socket to be writable and reading `SO_ERROR`.
+fn connectHost(io: Io, host: HostName, port: u16) HostName.ConnectError!Io.net.Stream {
+    if (builtin.os.tag == .windows or builtin.os.tag == .wasi) return host.connect(io, port, .{ .mode = .stream });
+    if (Io.net.IpAddress.parse(host.bytes, port)) |addr| {
+        return connectIp(io, addr, null);
+    } else |_| {}
+
+    // All the addresses first: an attempt that is not the last one gives up after `attempt_ms`, so that an address
+    // that does not answer (an IPv6 route that drops packets) does not hold back the next one.
+    var canonical_name_buffer: [HostName.max_len]u8 = undefined;
+    var lookup_buffer: [32]HostName.LookupResult = undefined;
+    var lookup_queue: Io.Queue(HostName.LookupResult) = .init(&lookup_buffer);
+    var lookup_future = io.async(HostName.lookup, .{ host, io, &lookup_queue, HostName.LookupOptions{
+        .port = port,
+        .canonical_name_buffer = &canonical_name_buffer,
+    } });
+    defer lookup_future.cancel(io) catch {};
+
+    var addrs: [32]Io.net.IpAddress = undefined;
+    var n: usize = 0;
+    while (lookup_queue.getOne(io)) |result| switch (result) {
+        .address => |addr| {
+            if (n < addrs.len) {
+                addrs[n] = addr;
+                n += 1;
+            }
+        },
+        .canonical_name => continue,
+    } else |err| switch (err) {
+        error.Canceled => |e| return e,
+        error.Closed => try lookup_future.await(io),
+    }
+
+    const attempt_ms = 2000;
+    var last_err: ?Io.net.IpAddress.ConnectError = null;
+    for (addrs[0..n], 0..) |addr, i| {
+        const limit: ?u32 = if (i + 1 < n) attempt_ms else null;
+        if (connectIp(io, addr, limit)) |stream| {
+            return stream;
+        } else |err| switch (err) {
+            error.Canceled,
+            error.ProcessFdQuotaExceeded,
+            error.SystemFdQuotaExceeded,
+            => |e| return e,
+            else => |e| last_err = e,
+        }
+    }
+    return last_err orelse error.UnknownHostName;
+}
+
+fn connectIp(io: Io, addr: Io.net.IpAddress, limit_ms: ?u32) Io.net.IpAddress.ConnectError!Io.net.Stream {
+    const posix = std.posix;
+    const sys = posix.system;
+    var storage: extern union {
+        any: posix.sockaddr,
+        in: posix.sockaddr.in,
+        in6: posix.sockaddr.in6,
+    } = undefined;
+    var family: u32 = undefined;
+    var len: posix.socklen_t = undefined;
+    switch (addr) {
+        .ip4 => |a| {
+            const raw: *align(1) const u32 = @ptrCast(&a.bytes);
+            storage = .{ .in = .{ .port = mem.nativeToBig(u16, a.port), .addr = raw.* } };
+            family = posix.AF.INET;
+            len = @sizeOf(posix.sockaddr.in);
+        },
+        .ip6 => |a| {
+            storage = .{ .in6 = .{
+                .port = mem.nativeToBig(u16, a.port),
+                .flowinfo = a.flow,
+                .addr = a.bytes,
+                .scope_id = a.interface.index,
+            } };
+            family = posix.AF.INET6;
+            len = @sizeOf(posix.sockaddr.in6);
+        },
+    }
+
+    try io.checkCancel();
+    const fd: posix.fd_t = while (true) {
+        const rc = sys.socket(family, posix.SOCK.STREAM, posix.IPPROTO.TCP);
+        switch (posix.errno(rc)) {
+            .SUCCESS => break @intCast(rc),
+            .INTR => continue,
+            .AFNOSUPPORT => return error.AddressFamilyUnsupported,
+            .MFILE => return error.ProcessFdQuotaExceeded,
+            .NFILE => return error.SystemFdQuotaExceeded,
+            .NOBUFS, .NOMEM => return error.SystemResources,
+            else => return error.Unexpected,
+        }
+    };
+    errdefer _ = sys.close(fd);
+    if (posix.errno(sys.fcntl(fd, posix.F.SETFD, @as(usize, posix.FD_CLOEXEC))) != .SUCCESS) return error.Unexpected;
+
+    // Non-blocking while it connects, so that a cancel (a timeout of the request) is seen within 100 ms.
+    const fl_rc = sys.fcntl(fd, posix.F.GETFL, @as(usize, 0));
+    if (posix.errno(fl_rc) != .SUCCESS) return error.Unexpected;
+    const fl: usize = @intCast(fl_rc);
+    const nonblock: usize = @as(u32, @bitCast(posix.O{ .NONBLOCK = true }));
+    if (posix.errno(sys.fcntl(fd, posix.F.SETFL, fl | nonblock)) != .SUCCESS) return error.Unexpected;
+
+    const connect_err: posix.E = posix.errno(sys.connect(fd, &storage.any, len));
+    switch (connect_err) {
+        .SUCCESS => {},
+        // An interrupted connect goes on in the background, like one in progress: calling `connect` again would
+        // report `EALREADY` or `EISCONN`.
+        .INPROGRESS, .INTR => try waitConnected(io, fd, limit_ms),
+        // Linux: no local port is left. The connect is not in progress.
+        .AGAIN => return error.SystemResources,
+        else => |e| return connectErrno(e),
+    }
+
+    if (posix.errno(sys.fcntl(fd, posix.F.SETFL, fl)) != .SUCCESS) return error.Unexpected;
+    return .{ .socket = .{ .handle = fd, .address = addr } };
+}
+
+fn waitConnected(io: Io, fd: std.posix.fd_t, limit_ms: ?u32) Io.net.IpAddress.ConnectError!void {
+    const posix = std.posix;
+    const sys = posix.system;
+    var waited: u32 = 0;
+    while (true) {
+        try io.checkCancel();
+        if (limit_ms) |limit| {
+            if (waited >= limit) return error.Timeout;
+            waited += 100;
+        }
+        var pfd = [1]posix.pollfd{.{ .fd = fd, .events = posix.POLL.OUT, .revents = 0 }};
+        const rc = sys.poll(&pfd, 1, 100);
+        switch (posix.errno(rc)) {
+            .SUCCESS => if (rc == 0) continue,
+            .INTR => continue,
+            .NOMEM => return error.SystemResources,
+            else => return error.Unexpected,
+        }
+        var so_err: i32 = 0;
+        var so_len: posix.socklen_t = @sizeOf(i32);
+        if (posix.errno(sys.getsockopt(fd, posix.SOL.SOCKET, posix.SO.ERROR, @ptrCast(&so_err), &so_len)) != .SUCCESS)
+            return error.Unexpected;
+        if (so_err == 0) return;
+        return connectErrno(@enumFromInt(so_err));
+    }
+}
+
+fn connectErrno(err: std.posix.E) Io.net.IpAddress.ConnectError {
+    return switch (err) {
+        .ADDRNOTAVAIL => error.AddressUnavailable,
+        .AFNOSUPPORT => error.AddressFamilyUnsupported,
+        .CONNREFUSED => error.ConnectionRefused,
+        .CONNRESET => error.ConnectionResetByPeer,
+        .HOSTUNREACH => error.HostUnreachable,
+        .NETUNREACH => error.NetworkUnreachable,
+        .TIMEDOUT => error.Timeout,
+        .ACCES, .PERM => error.AccessDenied,
+        .NETDOWN => error.NetworkDown,
+        else => error.Unexpected,
+    };
 }
 
 pub const ConnectUnixError = Allocator.Error || std.posix.SocketError || error{NameTooLong} || std.posix.ConnectError || Io.Cancelable;
@@ -1814,7 +1978,8 @@ pub const ConnectTunnelError = ConnectTcpError || Io.net.Stream.Writer.Error || 
 /// kept for another request: the tunnel holds the connection of the proxy to that host alone.
 pub fn connectTunnel(client: *Client, proxy: RequestProxy, host: HostName, port: u16) ConnectTunnelError!*Connection {
     const io = client.io;
-    var stream = try proxy.host.connect(io, proxy.port, .{ .mode = .stream });
+    // Cyber: `connectHost` instead of `host.connect` (findings N-4).
+    var stream = try connectHost(io, proxy.host, proxy.port);
     errdefer stream.close(io);
     {
         var buf: [512]u8 = undefined;

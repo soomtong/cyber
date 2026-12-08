@@ -596,6 +596,91 @@ pub fn funcRunsScript(func: *cy.Func) bool {
     return ast.findAttr(decl.cast(.funcDecl).attrs.slice(), .runs_script) != null;
 }
 
+/// Whether `func` is a method of an instance of a builtin type template whose type arguments can carry code of the
+/// program (`List[K].sort` calls the `<` of a user type `K`). `List[int]` and `Map[str, int]` carry none: their
+/// methods stay calls that run no code of the program.
+pub fn instanceRunsScript(func: *cy.Func) bool {
+    // A method that returns a borrow of its receiver (`@index_addr`, `span`) is an access: recording it would last to
+    // the end of the statement and stop `G[0].name = v` that it is part of. Such a method of a map hashes the key
+    // (`M[k]` of a key type with `hash`), which stays unrecorded (`docs/decisions/project_io_blocking_model.md`).
+    if (func.sig.scope_param_idx != cy.NullU8) return false;
+    // The parent of a method is its overload group, under the type.
+    var cur: ?*cy.Sym = func.parent;
+    while (cur) |sym| : (cur = sym.parent) {
+        if (sym.type == .chunk) return false;
+        if (sym.instance()) |inst| {
+            var path: TypePath = .{};
+            return instanceArgsRunScript(inst, &path);
+        }
+    }
+    return false;
+}
+
+/// The types being looked at, to stop at a type that contains itself (`Node` with a `?^Node` field).
+const TypePath = struct {
+    buf: [32]*cy.Type = undefined,
+    len: usize = 0,
+};
+
+fn instanceArgsRunScript(inst: *cy.Instance, path: *TypePath) bool {
+    for (inst.param_types, inst.params) |param_t, param| {
+        if (param_t.id() != bt.Type) continue;
+        if (typeRunsScript(param.asPtr(*cy.Type), path)) return true;
+    }
+    return false;
+}
+
+/// Whether a method that a builtin template calls on a value of `t` can be code of the program.
+fn typeRunsScript(t: *cy.Type, path: *TypePath) bool {
+    for (path.buf[0..path.len]) |seen| {
+        if (seen == t) return false;
+    }
+    // A deep nesting of types is taken as one that can.
+    if (path.len == path.buf.len) return true;
+    path.buf[path.len] = t;
+    path.len += 1;
+    defer path.len -= 1;
+
+    switch (t.kind()) {
+        .func_ptr, .func, .func_sym, .ref_trait, .borrow_trait, .dyn_trait, .generic_trait, .generic => return true,
+        .pointer => return typeRunsScript(t.cast(.pointer).child_t, path),
+        .borrow => return typeRunsScript(t.cast(.borrow).child_t, path),
+        .ex_borrow => return typeRunsScript(t.cast(.ex_borrow).child_t, path),
+        else => {},
+    }
+    const sym = t.sym();
+    const builtin = sym.head.getRootChunk().is_builtin;
+    if (sym.instance) |inst| {
+        if (instanceArgsRunScript(inst, path)) return true;
+        // An instance of a template of the program (`Box[str]`) has hooks of its own.
+        if (builtin) return false;
+    } else if (builtin) return false;
+    // A type of the program: a builtin template calls only its hooks (an operator, an `@` function such as `@deinit`
+    // or `@copy`, `text` of `Display`, `hash`), and those of its fields (the `==` of a struct compares the fields).
+    var it = sym.getMod().symMap.iterator();
+    while (it.next()) |entry| {
+        if (entry.value_ptr.*.type == .func and isHookName(entry.key_ptr.*)) return true;
+    }
+    if (t.fields()) |fields| {
+        for (fields) |field| {
+            if (typeRunsScript(field.type, path)) return true;
+        }
+    }
+    if (t.cases()) |cases| {
+        for (cases) |case| {
+            if (typeRunsScript(case.payload_t, path)) return true;
+        }
+    }
+    return false;
+}
+
+fn isHookName(name: []const u8) bool {
+    if (name.len == 0) return false;
+    if (name[0] == '@') return true;
+    if (std.mem.eql(u8, name, "text") or std.mem.eql(u8, name, "hash")) return true;
+    return !(std.ascii.isAlphanumeric(name[0]) or name[0] == '_');
+}
+
 /// In the body of a function of a builtin module: a site that can run code of the program (an `await`, a `suspend`, or
 /// a call of a function with `#[runs_script]`, `callee`) needs the function to be declared with `#[runs_script]` too, so
 /// that its callers see it. A lambda is a function value, which callers already take as code of the program.

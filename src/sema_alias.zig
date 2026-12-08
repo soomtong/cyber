@@ -139,7 +139,18 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         const ex = switch (params[i].get_type().kind()) {
             .borrow => false,
             .ex_borrow => true,
-            else => continue,
+            else => {
+                // A value that a `scope` call returned (`G.span()`, a span that `f(G)` lends) borrows the
+                // receiver of that call: that call ended, but this one holds the borrow.
+                if (scopeReceiver(arg)) |rec| {
+                    if (script == null) script = callMayRunScript(c, callee, args, skip);
+                    if (!script.?) continue;
+                    const anchor = (try anchorOf(c, rec.place, .initTemp(), node)) orelse continue;
+                    const id = try mark(c, anchor, rec.ex, node, .initTemp());
+                    try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
+                }
+                continue;
+            },
         };
         // The place: `h.xs` of `&h.xs`, or the target of a pointer that is lent as a borrow (`h.m()` of `h ^H`).
         const from_ptr = arg.type.kind() == .pointer;
@@ -161,6 +172,31 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             try checkWrite(c, place, node);
         }
     }
+}
+
+const ScopeReceiver = struct {
+    place: *ir.Expr,
+    ex: bool,
+};
+
+/// The place that a value returned by a `scope` call borrows: `G` of `G.span()` or of `G.span()[1..]`. Null when
+/// `expr` is not such a call or the borrowed argument is not the address of a place.
+fn scopeReceiver(expr: *ir.Expr) ?ScopeReceiver {
+    var cur = expr;
+    while (cur.code == .call) {
+        const call = cur.cast(.call);
+        const idx = call.func.sig.scope_param_idx;
+        if (idx == cy.NullU8 or idx >= call.numArgs) return null;
+        const arg = call.args[idx];
+        if (arg.code == .address_of) {
+            const params = call.func.sig.params();
+            const ex = idx < params.len and params[idx].get_type().kind() == .ex_borrow;
+            return .{ .place = arg.cast(.address_of).expr, .ex = ex };
+        }
+        // A `scope` argument passed by value (`self[a..b]` of `scope Span`) points where its borrows point.
+        cur = arg;
+    }
+    return null;
 }
 
 /// The argument array of a call, the key of its marks.
@@ -208,6 +244,9 @@ pub fn endCallMarks(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.E
     if (res.type.id() == bt.Void) {
         _ = try c.ir.pushStmt(.discard, node, .{ .expr = res.ir });
         out = sema.ExprResult.initVoid(c.sema.void_t);
+        // The call, already emitted, for a caller that looks at what was called (`@set_index` of
+        // `sema_assign.semaAssignToIndexStmt`). It must not be emitted again.
+        out.ir = res.ir;
     } else {
         // The value moves out of the hidden local, which then has nothing to destruct.
         const tmp = try sema_local.declareHiddenLocal(c, "_res", res.type, res, node);
@@ -239,7 +278,7 @@ fn callMayRunScript(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, ski
     if (func.type == .userLambda or func.instance != null) return true;
     const decl = func.decl orelse return true;
     if (!c.compiler.chunks.items[decl.src()].is_builtin) return true;
-    if (cy.sema_call.funcRunsScript(func)) return true;
+    if (cy.sema_call.funcRunsScript(func) or cy.sema_call.instanceRunsScript(func)) return true;
     for (args, 0..) |arg, i| {
         if (i < skip.len and skip[i]) continue;
         const t = arg.type.getRefLikeChild() orelse arg.type;

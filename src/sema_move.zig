@@ -894,7 +894,7 @@ fn mayRunScript(c: *cy.Chunk, expr: *ir.Expr) bool {
             if (func.type == .userLambda or func.instance != null) return true;
             const decl = func.decl orelse return true;
             if (!c.compiler.chunks.items[decl.src()].is_builtin) return true;
-            if (cy.sema_call.funcRunsScript(func)) return true;
+            if (cy.sema_call.funcRunsScript(func) or cy.sema_call.instanceRunsScript(func)) return true;
             for (call.args[0..call.numArgs]) |arg| {
                 if (mayRunScript(c, arg)) return true;
             }

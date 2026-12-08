@@ -156,7 +156,17 @@
 - 곁고침: `join` 안 fiber가 취소되면 `running`이 남던 것(HEAD에도 있음). `ScopeRunning`의 `@deinit`이 되돌린다.
 - 비용: `File.read`를 `^H` 필드로 300만 번 부르면 +8.7%(호출당 약 35 ns), 지역 변수면 +1.8%(ReleaseSafe, 리뷰 측정).
   `read_file_bytes` · `copy_file`은 stdin이 아니라 `File.read_plain`을 써 표시가 퍼지지 않게 했다.
-- 남은 구멍(findings N-5 · N-6): 템플릿 타입 인스턴스 메서드가 타입 인자의 메서드를 부르는 경우, `.span()` 결과의 빌림.
+- 남은 구멍이던 findings N-5 · N-6은 2026-12-08에 막았다(사용자 결정, 권장안). N-5: 내장 템플릿 타입 인스턴스의 메서드는
+  타입 인자에 함수 값 · trait, 또는 훅(연산자 · `@` 함수 · `text` · `hash`)을 가진 프로그램의 타입(필드 · choice payload ·
+  중첩 인스턴스 안까지, 순환 타입은 경로로 끊음)이 있을 때만 스크립트 호출로 본다(`sema_call.instanceRunsScript`).
+  처음에는 프로그램의 타입이면 모두로 했다가 `[2]C`의 `H.arr[1].inc()`(`@index_addr`)가 거짓 panic이라 좁혔다. 리뷰가
+  찾은 것: 훅 있는 타입의 `G[0].name = 'z'`도 panic(빌림을 돌려주는 호출의 기록이 문장 끝까지 남아 같은 문장의 대입과
+  충돌). 그래서 `scope` 반환 메서드는 기록하지 않는다. 필드 이름 `text` · `hash`를 훅으로 보던 것(함수 sym만), 사용자 템플릿
+  인스턴스(`Box[str]`)의 자기 훅을 놓치던 것도 고쳤다. 비용: 훅 있는 `[]K`의 `G[i].n` 읽기는 기록이 붙지 않는다.
+  남은 구멍: `M[k]`가 부르는 키의 `hash` · `==`가 `M`을 바꾸는 경우. N-6의 남은 꼴: 구조체 · option · `if` 식에 감싼 span,
+  `&G.span()[0]`(`anchorOf`가 호출을 따라가지 않음), `for G.span() |x|`(`markLoop`). `List[int]` 같은 흔한 호출은 비용이 없다. N-6: `scope` 호출이 돌려준 값을 인자로 넘기면
+  그 receiver 자리를 바깥 호출 동안 기록한다(`sema_alias.scopeReceiver`). 곁고침: `endCallMarks`가 void 결과에 `ir`를
+  비워 두어, 기록이 붙은 `@set_index`에서 `semaAssignToIndexStmt`가 segfault.
 
 ## 할 일
 

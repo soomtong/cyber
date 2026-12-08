@@ -507,6 +507,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_borrow_ends.cy");
     run.case("memory/alias_loop_write_panic.cy");
     run.case("memory/alias_call_global_write_panic.cy");
+    run.case("memory/alias_call_span_global_panic.cy");
+    run.case("memory/alias_call_span_implicit_panic.cy");
+    run.case("memory/alias_template_method_global_panic.cy");
+    run.case("memory/alias_template_set_index.cy");
     run.case("memory/alias_fiber_await_global_panic.cy");
     run.case("memory/alias_fiber_scope_replace_panic.cy");
     run.case("memory/alias_fiber_resume_global_error.cy");

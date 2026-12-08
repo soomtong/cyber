@@ -59,6 +59,9 @@ Zig 0.17.1 `std.http.Client`의 프록시는 쓸 수 없다.
 - `http.BodyWriter.client_request`는 `std`의 `Request` 타입만 받아 `null`로 둔다. 그 때문에 본문을 보낸 연결은 풀에 돌아가지
   않는데, `http.zig`는 언제나 `keep_alive = false`라 영향이 없다.
 - 파일 끝의 `test` 블록은 지웠다(behavior 테스트 빌드에 끼었다).
+- `connectTcpOptions`의 `host.connect` → `connectHost`(2026-12-08, findings N-4): POSIX에서 주소를 차례로 non-blocking
+  연결하고 `EINTR` · 진행 중이면 poll + `SO_ERROR`. Zig의 태스크 경주 · 취소가 남긴 신호가 `connect` 재호출을 `EISCONN` abort로
+  만들던 것. 연결 대기는 100 ms마다 취소를 본다.
 
 Zig를 올릴 때 이 파일을 새 `Client.zig`에 다시 맞춘다. `Cyber:` 주석이 다시 넣을 곳이다. Zig가 프록시를 고치면 복사를 없앤다.
 

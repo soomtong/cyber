@@ -5103,7 +5103,9 @@ for h.xs |x|:
 - A borrow argument (`&`, `&&`, a method receiver, the view that `print` takes) of such a place is recorded while the call
   runs, and the place of a `for` loop until the loop ends. A reference lent as a borrow records its whole target: `h.walk()`
   with a `&H` receiver, `for l |x|` over `l ^[]str`. A borrow of a list or map element records the list or the map
-  (`h.m` for `h.m[k]`): it moves its elements when it grows.
+  (`h.m` for `h.m[k]`): it moves its elements when it grows. A span that a `scope` method returns records its receiver:
+  `take(g.xs.span())`, and `take(g.xs)` that lends the list to a `[&]T` parameter, record `g.xs` while `take` runs. A span wrapped in a struct, an option or an `if` expression is not recorded, nor
+  `&g.xs.span()[0]`.
 - Assigning a value that owns memory to an overlapping place panics: `g = v`, `h.xs = v`, `h.m[k] = v`, `g.append(v)`.
   The message is 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the
   borrow would point to freed memory. Change it after that call or loop ends.'
@@ -5112,7 +5114,12 @@ for h.xs |x|:
 - The unit is memory, not the object: another field of the same object can change (`p.b = v` in a loop over `p.a`).
 - A call's record ends when the call returns, so `g.xs = plus(&g.xs)` works. A `return`, a `break` or an error ends it too.
 - Code that goes through locals only is not checked. A builtin method that runs no code of the program (`h.xs.len()`) is
-  not recorded. A builtin call that suspends a [fiber](#fibers) or resumes one is recorded: while it waits, the other
+  not recorded. A method of a builtin generic type whose type argument is a type of the program with a hook that the
+  method can call (an operator such as `<` or `==`, an `@` function such as `@deinit`, `text`, `hash`, also through its
+  fields) is recorded: `G[0].sort()` on a `[][]K` calls the `<` of `K`, which could change `G`. With builtin type
+  arguments (`[]int`, `Map[str, int]`) or a type without such hooks it is not. A method that returns a borrow of its
+  receiver (`G[0]`, `M[k]`, `.span()`) is an access and is not recorded: the `hash` or `==` that `M[k]` calls must not
+  change `M`. A builtin call that suspends a [fiber](#fibers) or resumes one is recorded: while it waits, the other
   fibers of the thread run. `G[0].await()` borrows `G[0]` until the future is done, so another fiber that does
   `G = {}` meanwhile panics; copy the future out first (`fut := G[0]`) when the list can change. `time.sleep`,
   `Future.await`, `Scope.join`, `Fiber.resume`, `Fiber.cancel` and the waits of `os` (a command, stdin, `Trap.wait`)

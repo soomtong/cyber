@@ -1904,7 +1904,7 @@ fn rename(names [&]str):
     names[0] = 'z'    --> CompileError: Cannot replace a managed value through a span `[&]T`, which is a shared borrow of its elements. Take the slice as `&&[]T`.
 ```
 
-A `[]T` parameter is a copy, and a copy of a slice shares the elements until one of them is resized (see [Sub-slices](#sub-slices)). Writing an element of the parameter in place (`xs[0] = 9`, `xs.sort(...)`) is seen by the caller. Growing it (`append`) gives the parameter its own elements first. A function that only reads takes `[&]T`, and one that writes in place says so with `&&[]T`.
+A `[]T` parameter is a copy, and a copy of a slice shares the elements until one of them is resized (see [Sub-slices](#sub-slices)). Writing an element of the parameter in place (`xs[0] = 9`, `xs.sort(...)`) is seen by the caller. Growing it (`append`) gives the parameter its own elements first. A function that does not resize the slice or replace a managed element takes `[&]T`, and one that does says so with `&&[]T`. `[&]T` is not read-only: it writes the elements that are not managed in place.
 
 ## Maps.
 A `Map` type is a dynamic data structure that stores key value pairs in a lookup table governed by hashing functions (key hash and equality functions).
@@ -2473,6 +2473,8 @@ A method that takes the receiver by value can be called through a borrow: `p.val
 
 ### Choosing a receiver.
 Start with a shared borrow `&T`. Change the receiver to an exclusive borrow `&&T` when the method does something that can invalidate another borrow of the value. The rules behind this are in [Exclusive borrows](#exclusive-borrows).
+
+The two borrows differ in what they can invalidate, not in whether they write. There is no read-only borrow: a write that frees nothing, such as `self.n += 1`, is safe while other borrows of the value are alive, so `&T` allows it.
 
 A `&T` receiver can:
 - Read every field.

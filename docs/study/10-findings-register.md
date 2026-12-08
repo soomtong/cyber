@@ -178,8 +178,6 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-12 | F-96 잔여 | 진단 | `main` 오류의 trace 위치 | 실행 확인 |
 | O-13 | F-66 | 문서 | 역사 문서의 수치 | 코드 판독 |
 | O-14 | 신규, [08장](08-embedding-builtins-tests.md) E7 | 보안(권한 우회) | 컴파일 타임 효과의 권한 | 실행 확인 |
-| N-7(2026-12-08, `[&const]T` 리뷰) | span 리터럴을 지역에 담을 때 원소에 임시가 있으면(`y := [&]str{'a' + str(1)}`) 'Expected next IR local to be 1, got 2.' 컴파일 오류 | 컴파일러 결함(거절) | `semaInitLitTarget`이 `_vec`을 예약한 뒤 원소의 숨은 지역이 끼어듦 | 실행 확인 | 고침(2026-12-08, `_vec`을 먼저 선언하고 나중에 값을 넣음) |
-| N-8(같은 리뷰) | `H{c={11, 22, 33}}`(`c [&]int` 필드)의 리터럴 벡터가 문장 끝에 죽어 `h.c[0]`이 다른 값 | 건전성 구멍 · 댕글링 | 필드 초기화의 span 리터럴은 수명 연장이 없음 | 실행 확인 | 고침(2026-12-08, 리터럴의 `_vec`을 임시 부모로 기록해 지역에 담으면 컴파일 오류) |
 | O-15 | 신규, [08장](08-embedding-builtins-tests.md) E6 | 타입 불변식 위반(닫힌 error set) → 호스트 abort | FFI 경계의 동적 검사 범위 | 실행 확인 |
 | O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수(0.5.10 뒤 고침) | 실행 확인 |
 | O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인 |
@@ -980,6 +978,8 @@ print(h(get()))
 | N-4(2026-12-07, `net` 대기 리뷰) | (2026-12-08 고침: `http_client.zig` `connectHost`) spawn 스레드 셋이 로컬 서버에 `http.get` 3000회씩 하면 가끔 'programmer bug caused syscall error: ISCONN'으로 abort | 외부(Zig std) | `Io/Threaded.zig` `posixConnect`가 `EINTR` 뒤 `connect`를 다시 불러 `EISCONN`을 `errnoBug`로 본다. `EINTR`의 출처는 미확인(감시 태스크 cancel을 없앤 뒤에도 남) | 3 ~ 4번 중 1번, 134 | 미확인 |
 | N-5(2026-12-08, `#[runs_script]` 리뷰) | (2026-12-08 고침: `sema_call.instanceRunsScript`) 전역 `G []K`의 `G[0].sort()`에서 `K`의 `<`가 `G = {}`를 하면 segfault(Debug는 'Retaining untracked heap object'). `G[0].contains(...)`는 오답 | 건전성 구멍 · use-after-free | 템플릿 타입 인스턴스의 메서드(`List[T]` · `io.Scanner[T]`)를 스크립트를 돌리지 않는 호출로 본다(`sema_alias.callMayRunScript`). 타입 인자의 메서드를 부를 수 있다. 막으면 모든 `List[T]` 메서드에 기록이 붙는다 | 실행 확인 | 미확인 |
 | N-6(2026-12-08, 같은 리뷰) | (2026-12-08 고침: `sema_alias.scopeReceiver`) `take(G.span())`에서 callee가 `G = {}`를 하면 use-after-free | 건전성 구멍 | `.span()` 결과의 빌림이 기록되지 않는다 | 실행 확인 | 미확인 |
+| N-7(2026-12-08, `[&const]T` 리뷰) | (2026-12-08 고침: `_vec`을 먼저 선언하고 나중에 값을 넣음) span 리터럴을 지역에 담을 때 원소에 임시가 있으면(`y := [&]str{'a' + str(1)}`) 'Expected next IR local to be 1, got 2.' 컴파일 오류 | 컴파일러 결함(거절) | `semaInitLitTarget`이 `_vec`을 예약한 뒤 원소의 숨은 지역이 끼어듦 | 실행 확인 | 미확인 |
+| N-8(같은 리뷰) | (2026-12-08 고침: 리터럴의 `_vec`을 임시 부모로 기록해 지역에 담으면 컴파일 오류) `H{c={11, 22, 33}}`(`c [&]int` 필드)의 리터럴 벡터가 문장 끝에 죽어 `h.c[0]`이 다른 값 | 건전성 구멍 · 댕글링 | 필드 초기화의 span 리터럴은 수명 연장이 없음 | 실행 확인 | 미확인 |
 | N-9(2026-12-08, 매뉴얼 Spans 절 작성) | `print(nums.span())` · `print(s[1..])`가 원소(`{1, 2, 3}`)가 아니라 내부 필드 `[&]int{base=1, length=3}`를 찍는다. `base`는 첫 원소 값이라 주소처럼도 보이지 않는다. `[&const]T`도 같다(`print('ab'.span())`가 `[&const]byte{base=a, length=2}`). 보간 `'%{s}'`도 같고, `str(s)`는 'Can not convert `[&]int` to `str`.' 컴파일 오류 | 사용성 · 출력 불일치 | `Span` · `ConstSpan`에 `[]T` · `Array`처럼 원소를 찍는 `text`가 없어 기본 구조체 출력으로 떨어진다. 고칠 때 `str(s)`도 함께 본다 | 실행 확인 | 미확인 |
 | O-15 | `#[bind]` 함수 값 호출의 집합 밖 오류 이름이 `else` 없는 `switch`에 닿음 | 타입 불변식 위반 → 호스트 abort | `chk_err_set`이 직접 호출에만 | Zig 안전 검사 panic, 134 | 같음, 134 |
 | O-16 | `[4]int{}`가 `[0]int`, `[2]int{1, 2, 3}`이 `[3]int` | accepts-invalid · 조용한 오답 | `sema_init.zig:354`가 타입을 원소 수로 바꿈 | 타입 이름 출력 뒤 OOB panic, 1 | 같음 |

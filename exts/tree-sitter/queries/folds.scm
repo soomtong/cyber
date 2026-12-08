@@ -1,0 +1,28 @@
+; Fold ranges for editors that read folds.scm (Helix, mitos).
+
+[
+  (function_definition)
+  (type_declaration)
+  (lambda)
+  (if_statement)
+  (else_if_clause)
+  (else_clause)
+  (while_statement)
+  (for_statement)
+  (switch_statement)
+  (switch_expression)
+  (case_clause)
+  (switch_else_clause)
+  (try_statement)
+  (catch_clause)
+  (begin_statement)
+  (scope_statement)
+  (fiber_expression)
+  (unwrap_or_block)
+  (initializer)
+  (arguments)
+  (parameters)
+  (string)
+  (raw_string)
+  (special_string)
+] @fold

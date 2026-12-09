@@ -8,7 +8,7 @@
 - [`.zig-cache/o` 부분 정리 금지](docs/decisions/project_zig_cache_prune.md) — 산출물만 지우면 FileNotFound, `task clean`으로만
 - [fork 릴리스와 CI](docs/decisions/project_fork_release_ci.md) — 태그 push 릴리스, 빌드 번호, 재태깅, 릴리스마다 기록
 - [fork의 방향](docs/decisions/project_direction.md) — 스크립트 CLI · tars-agent 임베딩 · 백엔드 서버(개인 목표), 바이트코드 VM이 유일한 백엔드(C · LLVM · JIT 없음)
-- [백엔드 서버](docs/decisions/project_backend_server.md) — Node.js · Bun 대체가 목표, std로 넣고 스레드 모델 → netpoller 순서, HTTP 서버부터
+- [백엔드 서버](docs/decisions/project_backend_server.md) — Node.js · Bun 대체가 목표, nginx · Redis · 프로세스 다중화 뒤의 API 백엔드로 한정(2026-12-09), HTTP 서버 모듈부터
 - [0.3 → 0.4 재설계 역사](docs/history/cyber_0_3_to_0_4_overview.md) — 세 구간과 기준 커밋, 주제 문서는 `docs/history/`
 - [tree-sitter와 cyber.nvim](docs/decisions/project_tree_sitter.md) — 문법은 `exts/tree-sitter`, 고치면 커밋 뒤 nvim 쪽 `task sync`
 - [Planned 항목 정리](docs/decisions/project_planned_features.md) — 2026-11-24 사용자 결정, 남긴 계획 다섯

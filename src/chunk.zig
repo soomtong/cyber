@@ -215,6 +215,11 @@ pub const Chunk = struct {
     /// Where the entries of `alias_created` of the innermost statement being analyzed start: those before it belong
     /// to the statements around it (the head of an `if` whose body is being analyzed).
     alias_stmt_created: usize = 0,
+    /// The locals that the branches of the `if` and `switch` expressions and `?else` · `!else` of the statement being
+    /// analyzed give their value from (`out = if (c) r else r`): the value is read out of a hidden local.
+    alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,
+    /// Where the entries of `alias_branch_srcs` of the innermost statement being analyzed start.
+    alias_stmt_branch_srcs: usize = 0,
     /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
     alias_ptr_subst: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
     /// The declarations of the hidden locals that hold a borrow that a call on a taken global returns
@@ -548,6 +553,7 @@ pub const Chunk = struct {
         self.alias_holders.deinit(self.alloc);
         self.alias_created.deinit(self.alloc);
         self.alias_ptr_subst.deinit(self.alloc);
+        self.alias_branch_srcs.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.move_undo_branch_moves.deinit(self.alloc);
         self.scope_start_borrows.deinit(self.alloc);

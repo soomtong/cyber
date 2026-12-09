@@ -240,6 +240,9 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_created = c.alias_stmt_created;
     c.alias_stmt_created = mark.created;
     defer c.alias_stmt_created = saved_created;
+    const saved_srcs = c.alias_stmt_branch_srcs;
+    c.alias_stmt_branch_srcs = mark.branch_srcs;
+    defer c.alias_stmt_branch_srcs = saved_srcs;
     try semaStmt1(c, node);
     // The borrows of places behind a reference that the statement kept in locals.
     try cy.sema_alias.endStmtHolds(c, mark);

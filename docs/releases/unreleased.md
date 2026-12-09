@@ -529,7 +529,22 @@ N-11 · N-12 뒤에도 다음 꼴은 표시가 빠져 해제된 메모리를 읽
   hr.next.?.opt() ?else &hr.xs[0]`) N-12의 'Can not return a borrow of a place behind `hr.next.?`. ...'.
 - 원소의 인덱스는 지역이나 상수만: `take(first(&hs[i + 1]), h2)`도 위 오류다. `n := hs[i + 1]`로 먼저 담는다.
 - 남은 꼴: trait 객체 수신자(`d.fst()`, `d ^Dyn[Fst]`), callee 쪽 지역 구조체 필드 · 옵션 지역 · `for` 바인딩을 거친 반환
-  (findings N-16). 같은 문장 뒤쪽 호출(`r, k := first(&h), grow(h2)`), 바깥 `?&T` 지역에 담은 빌림도 아직 구멍이다.
+  (findings N-16).
+- 깨지는 변경(컴파일 오류): 같은 문장의 뒤쪽 호출 · 대입이 `scope` 호출이 빌린 자리를 바꿀 수 있으면(`r, k := first(&h),
+  grow(h2)`) `&h.xs[0]`과 같은 '`h` borrows a place behind a reference, and a later call or change of this statement
+  could change the place ...'.
+- 깨지는 변경(컴파일 오류): `scope` 호출 결과를 인자로 받는 호출의 뒤쪽 인자가 그 자리를 바꿀 수 있으면
+  (`take(first(&h), grow(h2))`) 'An argument borrows `h` behind a reference, and a later argument of this call could change the place
+  before this call gets the borrow. Compute that argument in a statement before this one.'. `if` · `switch` 식 · `?else`
+  값, 구조체 인자 안의 빌림도 같다(`take(if (c) &h.xs[0] else first(&h), grow(h2))`, `takep(P{p=&h.xs[0], k=1},
+  grow(h2))`). 뒤쪽 인자가 실행 코드를 부를 수 있는 호출이면 자리를 바꾸지 않아도 오류다(`cmp(first(&h),
+  first(&h2))`): 앞 결과를 지역에 먼저 담는다.
+- 깨지는 변경(컴파일 오류): 안쪽 블록의 빌림을 바깥 블록의 `?&T` 지역이나 구조체 지역에 담으면(`out = r`, `w = W{p=r}`,
+  `out = if (c) r else r`)
+  `&T` 지역처럼 '`out` would keep a borrow of a place behind a reference past this block, ...'. 전에는 표시가 블록과 함께
+  끝나 해제된 메모리를 읽었다.
+- 고침: `if` · `switch` 식 · `?else` · `!else`의 한 갈래 호출이 다른 갈래의 빌림을 "뒤쪽 호출"로 세어 `r := if (c)
+  &h.xs[0] else first(&h)`가 컴파일 오류이던 것. 갈래는 하나만 돈다.
 
 ## `scope` 함수가 돌려준 빌림의 검사 (findings N-11 · N-12)
 

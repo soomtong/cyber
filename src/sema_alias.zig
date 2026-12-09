@@ -155,7 +155,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     const script_: bool = callMayRunScript(c, callee, args, skip);
     // The destructors of the temporaries (`@destruct`) run when the statement ends.
     const hook = if (callee) |f| std.mem.startsWith(u8, f.name(), "@") else false;
-    if (!hook and c.alias_created.items.len > 0) noteCallOfCreated(c, callee, args, skip, script_);
+    if (!hook and c.alias_created.items.len > 0) try noteCallOfCreated(c, callee, args, skip, script_);
     var script: ?bool = script_;
     for (args, nodes, 0..) |*slot, node, i| {
         if (i < skip.len and skip[i]) continue;
@@ -336,6 +336,7 @@ fn callKey(expr: *ir.Expr) ?usize {
 /// The marks of a call are found by its argument array: analyzing the call can analyze other calls in between (the
 /// destructors of a cancel pad), and a call that was matched but not made leaves its marks to the statement.
 pub fn endCallMarks(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+    try noteScopeCall(c, res);
     if (c.call_marks.items.len == 0) return res;
     const key = callKey(res.ir) orelse return res;
     var first: ?usize = null;
@@ -483,15 +484,37 @@ pub const CreatedBorrow = struct {
     later: bool = false,
     /// A call took it as an argument that its result does not borrow from (not `scope`): the borrow ends there.
     arg_only: bool = false,
+    /// The node of the places that `collectPlaces` finds in it: the borrow argument of a `scope` call
+    /// (`ScopeReceiver.node`), else the node of `expr`.
+    place_node: ?*ast.Node = null,
+    /// A `scope` call (`first_of(&h)`), recorded only for `later` (`noteScopeCall`). A value that is read out of a
+    /// hidden local does not come from it (`keptPlaces`, `deepCreated`): `noteBranchValue` records those.
+    call_only: bool = false,
+    /// The value of a branch expression (`noteBranchResult`), only for a later argument. A local that keeps it is
+    /// checked through the borrows of its branches (`checkNoLaterCall`).
+    branch_result: bool = false,
+
+    fn placeNode(self: CreatedBorrow) *ast.Node {
+        return self.place_node orelse self.expr.node;
+    }
 };
 
 /// Updates the borrows that the statement wrote (`CreatedBorrow`) for a call of `callee` with `args`.
-fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, skip: []const bool, script: bool) void {
+fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, skip: []const bool, script: bool) !void {
     const depth = c.semaProcs.items.len;
+    // A borrow that a `scope` call returned is made when that call runs, before the arguments after it
+    // (`take(first_of(&h), grow(h2))`): a call or a change among them could free the place. A borrow `&p` is taken
+    // after the other arguments (F-260).
+    for (args, 0..) |arg, i| {
+        if (i < skip.len and skip[i]) continue;
+        if (laterIn(c, arg, true, false)) |node| {
+            return c.reportErrorFmt("An argument borrows `{}` behind a reference, and a later argument of this call could change the place before this call gets the borrow. Compute that argument in a statement before this one.", &.{v(placeText(c, node))}, node);
+        }
+    }
     if (script) markCreatedLater(c);
     for (args, 0..) |arg, i| {
         if (i < skip.len and skip[i]) continue;
-        if (arg.code != .address_of and arg.code != .call) continue;
+        if (arg.code != .address_of and arg.code != .call and arg.code != .local) continue;
         // The same borrow can be analyzed more than once (an overload probe): it is found by its node.
         for (c.alias_created.items) |*e| {
             if (e.proc != depth or e.expr.node != arg.node) continue;
@@ -501,6 +524,128 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, sk
             }
         }
     }
+}
+
+/// The `later` flags of the borrows that the branches before this one of an `if` or `switch` expression or of
+/// `?else` · `!else` wrote (`Chunk.alias_created` from `start` on). Only one branch runs: a call of this branch does not
+/// come after their borrows, which `restoreSiblingLater` puts back.
+pub const SiblingLater = struct {
+    start: usize,
+    flags: std.ArrayListUnmanaged(bool) = .empty,
+};
+
+/// Where the borrows that the default of `?else` or `!else` does not come after start: those of the option or the
+/// result (`created`), which it gives instead. When that expression kept a borrow in a local (`set(&&b, &h.xs[0])
+/// ?else grow(h2)`), the default runs after it: from the end of the expression.
+pub fn siblingStart(c: *cy.Chunk, created: usize, pending: usize) usize {
+    if (c.alias_pending.items.len > pending) return c.alias_created.items.len;
+    return created;
+}
+
+pub fn saveSiblingLater(c: *cy.Chunk, start: usize) !SiblingLater {
+    var s: SiblingLater = .{ .start = start };
+    const items = c.alias_created.items;
+    if (start < items.len) {
+        try s.flags.ensureTotalCapacity(c.alloc, items.len - start);
+        for (items[start..]) |e| s.flags.appendAssumeCapacity(e.later);
+    }
+    return s;
+}
+
+pub fn restoreSiblingLater(c: *cy.Chunk, s: *SiblingLater) void {
+    defer s.flags.deinit(c.alloc);
+    const items = c.alias_created.items;
+    for (s.flags.items, 0..) |later, i| {
+        // A discarded overload candidate can drop what it recorded (`resetStmt`), but not what came before it.
+        if (s.start + i >= items.len) break;
+        items[s.start + i].later = later;
+    }
+}
+
+/// The value `res` of an `if` or `switch` expression or of `?else` · `!else`, read out of a hidden local, borrows what
+/// its branches borrowed (`Chunk.alias_created` from `start` on). They were made in order, before the arguments after
+/// it: it is recorded like a `scope` call (`call_only`), so that a later argument of a call that takes it is found
+/// (`noteCallOfCreated`, `take(if (c) first_of(&h) else ..., grow(h2))`).
+pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
+    if (!res.type.info.borrow_only) return;
+    const depth = c.semaProcs.items.len;
+    const items = c.alias_created.items;
+    for (items[@min(start, items.len)..]) |e| {
+        if (e.proc != depth or e.arg_only or e.call_only) continue;
+        try c.alias_created.append(c.alloc, .{
+            .expr = res, .proc = depth, .place_node = e.placeNode(), .call_only = true, .branch_result = true,
+        });
+        return;
+    }
+}
+
+/// The place node of a borrow that the argument `expr` holds and that something after it changed (`later`): a `scope`
+/// call (`first_of(&h)`), a branch value, or `&p` inside a value that the argument builds (`P{p=&h.xs[0]}`). `&p` as
+/// the argument itself (`top`) is taken after the other arguments (F-260). The args of another call are that call's.
+fn laterIn(c: *cy.Chunk, expr: *ir.Expr, top: bool, place: bool) ?*ast.Node {
+    return laterIn2(c, expr, top, place, top and expr.code == .address_of);
+}
+
+/// `late`: the argument is `&p`, whose path is read after the other arguments, except for the calls in it.
+fn laterIn2(c: *cy.Chunk, expr: *ir.Expr, top: bool, place: bool, late: bool) ?*ast.Node {
+    const depth = c.semaProcs.items.len;
+    // A value that holds no borrow was read before the later argument (`xs.insert(xs[0], bump())`). The path of a
+    // borrow `&p` (`place`) is followed to the calls that it reads (`&first_of(&h).*`).
+    if (!place and !expr.type.info.borrow_only) return null;
+    // In the path of a `&p` argument, only a call of the program runs before the other arguments. The index of a
+    // builtin type is read with the path, after them (`G['a'].append(grow())`, F-260), and a hidden local there
+    // holds the pointer that the path reads.
+    // A branch value (`&(if (c) first_of(&h) else ...).*`) was made when its expression ran.
+    const index = expr.code == .call and builtinIndex(c, expr.cast(.call).func);
+    const only_branch = late and (expr.code != .call or index);
+    if (!(top and expr.code == .address_of) and !(late and index)) {
+        var later = false;
+        var node: ?*ast.Node = null;
+        for (c.alias_created.items) |e| {
+            if (e.proc != depth or e.expr.node != expr.node or e.arg_only) continue;
+            if (!e.call_only and (late or e.expr.code != .address_of)) continue;
+            if (only_branch and !e.branch_result) continue;
+            // A copy that an overload probe analyzed does not count against the one that was kept.
+            if (node == null) later = true;
+            later = later and e.later;
+            node = e.placeNode();
+        }
+        if (later) return node;
+    }
+    return switch (expr.code) {
+        .init => blk: {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |arg| {
+                if (laterIn2(c, arg, false, false, late)) |n| break :blk n;
+            }
+            break :blk null;
+        },
+        .init_case => laterIn2(c, expr.cast(.init_case).child, false, false, late),
+        .lift => laterIn2(c, expr.cast(.lift).child, false, false, late),
+        .field => laterIn2(c, expr.cast(.field).rec, false, place, late),
+        // The pointer that a borrow is read through (`opt_of(&h).?` reads the payload through `unwrap_addr`).
+        .deref => laterIn2(c, expr.cast(.deref).expr, false, place or expr.type.info.borrow_only, late),
+        .unwrap_nz => laterIn2(c, expr.cast(.unwrap_nz).option, false, place, late),
+        .unwrap_addr => laterIn2(c, expr.cast(.unwrap_addr).choice, false, place, late),
+        .address_of => laterIn2(c, expr.cast(.address_of).expr, false, true, late),
+        .local => blk: {
+            // A hidden local that a value was moved into to be addressed (`(if (c) opt_of(&h) else none).?`). It can
+            // be dead already (moved into the call): the last one of the function with the id.
+            const ir_id = expr.cast(.local).id;
+            var k = c.varStack.items.len;
+            const local = while (k > c.proc().varStart) {
+                k -= 1;
+                const l = c.varStack.items[k];
+                if ((l.type == .local or l.type == .dead) and l.inner.local.id == ir_id) break l.inner.local;
+            } else break :blk null;
+            // A `&p` argument of a hidden local (a global that the call took, `xs.insert(xs[0], bump())`) holds
+            // the value itself.
+            if (!local.hidden or late) break :blk null;
+            const init = local.declIrStart.cast(.declare_local).init orelse break :blk null;
+            break :blk laterIn2(c, init, false, false, late);
+        },
+        else => null,
+    };
 }
 
 /// Records that something that can change a place behind a reference came after the borrows that the statement wrote.
@@ -523,6 +668,7 @@ pub const StmtMark = struct {
     pending: usize,
     created: usize,
     subst: usize,
+    branch_srcs: usize,
 };
 
 pub fn stmtMark(c: *cy.Chunk) StmtMark {
@@ -530,6 +676,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .pending = c.alias_pending.items.len,
         .created = c.alias_created.items.len,
         .subst = c.alias_ptr_subst.items.len,
+        .branch_srcs = c.alias_branch_srcs.items.len,
     };
 }
 
@@ -538,6 +685,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_pending.items.len = @min(c.alias_pending.items.len, m.pending);
     c.alias_created.items.len = @min(c.alias_created.items.len, m.created);
     c.alias_ptr_subst.items.len = @min(c.alias_ptr_subst.items.len, m.subst);
+    c.alias_branch_srcs.items.len = @min(c.alias_branch_srcs.items.len, m.branch_srcs);
 }
 
 /// Records that the statement keeps the borrow `init` of `owner` in the local `target`.
@@ -560,6 +708,20 @@ pub fn noteBorrowExpr(c: *cy.Chunk, res: sema.ExprResult) !void {
 /// expression or of `?else` (`sema_borrow.joinBranchOwner`), like `noteBorrowExpr`: the value is read out of a
 /// hidden local, and `keptPlaces` finds the places from here.
 pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
+    try sourceLocals2(c, res.ir, &c.alias_branch_srcs, false);
+    return noteScopeValue(c, res, false);
+}
+
+/// Records a `scope` call (`first_of(&h)`) whose result borrows a place behind a reference, so that a later call or
+/// change of the statement is found (`CreatedBorrow.later`): before a local that keeps the result is marked
+/// (`checkNoLaterCall`), or before a call that takes it as an argument runs (`noteCallOfCreated`).
+fn noteScopeCall(c: *cy.Chunk, res: sema.ExprResult) !void {
+    if (res.ir.code != .call) return;
+    if (res.ir.cast(.call).func.sig.scope_param_idx == cy.NullU8) return;
+    return noteScopeValue(c, res, true);
+}
+
+fn noteScopeValue(c: *cy.Chunk, res: sema.ExprResult, call_only: bool) !void {
     var cur = res.ir;
     while (true) {
         switch (cur.code) {
@@ -574,7 +736,9 @@ pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
     // place of a local, which the borrow checker counts.
     const behind_ref = rec.unheld or rec.target != null or (rec.place != null and refAnchored(rec.place.?));
     if (!behind_ref) return;
-    try c.alias_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
+    try c.alias_created.append(c.alloc, .{
+        .expr = res.ir, .proc = c.semaProcs.items.len, .place_node = rec.node, .call_only = call_only,
+    });
 }
 
 /// Whether `place` is in a global or behind a reference (`^T`), like `findAnchor` without a raw pointer.
@@ -692,7 +856,7 @@ fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize) !std.ArrayListUnman
     try collectPlaces(c, p.init, &places);
     if (places.items.len == 0 and sourceLocal(c, p.init) == null) {
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
-            if (e.proc != p.proc or e.arg_only) continue;
+            if (e.proc != p.proc or e.arg_only or e.call_only) continue;
             try collectPlaces(c, e.expr, &places);
         }
     }
@@ -730,7 +894,7 @@ fn checkNoLaterCall(c: *cy.Chunk, place: BorrowedPlace, proc: usize) !void {
     var found = false;
     var later = true;
     for (c.alias_created.items) |e| {
-        if (e.proc != proc or e.expr.node != place.node) continue;
+        if (e.proc != proc or e.branch_result or e.placeNode() != place.node) continue;
         found = true;
         // A copy that an overload probe analyzed does not count against the one that was kept.
         later = later and e.later;
@@ -795,6 +959,34 @@ fn sourceLocal(c: *cy.Chunk, expr: *ir.Expr) ?sema.LocalId {
             },
             else => return null,
         }
+    }
+}
+
+/// The live locals that the value `expr` copies borrows from: `sourceLocal`, and those of the values that a struct
+/// literal or an option (`?&T` is built with `.init`) holds (`out = r` of `out ?&T`, `w = W{p=r}`).
+fn sourceLocals(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema.LocalId)) !void {
+    return sourceLocals2(c, expr, out, true);
+}
+
+/// `branches`: a value read out of a hidden local takes the sources of the statement's branches. Not when they are
+/// being recorded (`noteBranchValue`): those of an inner branch expression are there already.
+fn sourceLocals2(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema.LocalId), branches: bool) !void {
+    if (sourceLocal(c, expr)) |src| return out.append(c.alloc, src);
+    switch (expr.code) {
+        // A value read out of a hidden local of the statement (`out = if (c) r else r`): the locals that the branches
+        // of the statement gave.
+        .local => {
+            if (!branches) return;
+            const items = c.alias_branch_srcs.items;
+            try out.appendSlice(c.alloc, items[@min(c.alias_stmt_branch_srcs, items.len)..]);
+        },
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |arg| try sourceLocals2(c, arg, out, branches);
+        },
+        .init_case => try sourceLocals2(c, expr.cast(.init_case).child, out, branches),
+        .lift => try sourceLocals2(c, expr.cast(.lift).child, out, branches),
+        else => {},
     }
 }
 
@@ -959,11 +1151,13 @@ fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) 
     var firsts: std.ArrayListUnmanaged(sema.LocalId) = .empty;
     defer firsts.deinit(c.alloc);
     try firsts.appendSlice(c.alloc, made);
-    if (sourceLocal(c, p.init)) |src| {
-        if (src != p.target) {
-            for (c.alias_holders.items) |h| {
-                if (h.holder == src) try firsts.append(c.alloc, h.first);
-            }
+    var srcs: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer srcs.deinit(c.alloc);
+    try sourceLocals(c, p.init, &srcs);
+    for (srcs.items) |src| {
+        if (src == p.target) continue;
+        for (c.alias_holders.items) |h| {
+            if (h.holder == src) try firsts.append(c.alloc, h.first);
         }
     }
     for (firsts.items) |first| {
@@ -1024,7 +1218,7 @@ fn deepCreated(c: *cy.Chunk, expr: *ir.Expr, param: sema.LocalId) ?*ir.Expr {
     const proc = c.semaProcs.items.len;
     // The borrows of this statement: those of the statements around it (the head of an `if`) are not returned here.
     for (c.alias_created.items[@min(c.alias_stmt_created, c.alias_created.items.len)..]) |e| {
-        if (e.proc != proc or e.arg_only) continue;
+        if (e.proc != proc or e.arg_only or e.call_only) continue;
         if (deepRef(c, e.expr, param, true, 0)) |ref| return ref;
     }
     return null;

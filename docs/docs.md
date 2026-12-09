@@ -5230,7 +5230,8 @@ for h.xs |x|:
   - The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
     `if c: r = &h.xs[1]` with `r` declared before the `if` is the compile error '`r` would keep a borrow of a place behind
     a reference past this block, which checks the place only while the block runs. Declare a new local in this block
-    for the borrow, or keep a reference (`^T`) instead of a borrow.' A loop that walks a list of `^Node` keeps the
+    for the borrow, or keep a reference (`^T`) instead of a borrow.' The same goes for an option or a struct of the outer
+    block that takes it (`out = r` of `var out ?&str`, `w = W{p=r}`, `out = if (c) r else r`). A loop that walks a list of `^Node` keeps the
     cursor as a reference: `var cur ^Node = n`, then `cur = cur.next.?`, not `cur = &cur.next.?.*`.
   - The path to the place is read again after the statement, so it can have fields, `.*` and `.?` but not an index or a
     call before the last reference: `r := &hs[0].xs[0]` is the compile error '`hs[0].xs[0]` borrows a place behind a
@@ -5241,8 +5242,19 @@ for h.xs |x|:
   - The record starts after the statement. A later call or assignment of the same statement could change the place
     first, so `r, k := &h.xs[0], grow(h2)`, `r, h2.xs = &h.xs[0], {}` and `W{p=&h.xs[0], k=grow(h2)}` are the compile error '`h.xs[0]` borrows a place
     behind a reference, and a later call or change of this statement could change the place before the local that
-    keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.' A call that takes the borrow as an argument
-    (`first(&h.xs)`) records it while it runs, so that is fine.
+    keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.' A `scope` call that
+    borrows such a place counts like the borrow: `r, k := first(&h), grow(h2)` is the same error. A call that takes the
+    borrow as an argument (`first(&h.xs)`) records it while it runs, so that is fine. Only one branch of an `if` or
+    `switch` expression or of `?else` runs, so a call in one branch does not come after a borrow of another
+    (`r := if (c) &h.xs[0] else first(&h)` works).
+  - A `scope` call runs before the arguments after it, so one of them could free the place before the call that takes
+    the result gets it: `take(first(&h), grow(h2))` is the compile error 'An argument borrows `h` behind a reference, and
+    a later argument of this call could change the place before this call gets the borrow. Compute that argument in a
+    statement before this one.' The value of an `if` or `switch` expression or of `?else` is the same
+    (`take(if (c) &h.xs[0] else first(&h), grow(h2))`), and so is a borrow inside a struct argument
+    (`takep(P{p=&h.xs[0], k=1}, grow(h2))`). A borrow `&h.xs[0]` as an argument by itself is taken after the other
+    arguments, so it does not have this problem. Any later call that can run code of the program counts, even one that
+    does not change the place (`cmp(first(&h), first(&h2))`): keep the first result in a local first.
   - The head of an `if` or a `while` can not keep such a borrow in a local (`if set(&&w, &h.xs[0]):`): the record would
     start after the body. Take the borrow in a statement before it.
   - The capture of `if (e) |r|:` or `while (e) |r|:` that borrows such a place (`if (?&str(&h.xs[0])) |r|:`,

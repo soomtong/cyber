@@ -61,4 +61,40 @@ fn pick(scope hr &^H, other ^H) -> scope &str:
     return kept
 print(pick(&h, h2).len())
 
+-- A call before the `scope` call in the statement, or one that the result is read in first.
+fn grow(n ^H) -> int:
+    n.xs = {'abc'}
+    return 0
+
+fn take(s &str, k int) -> int:
+    return s.len() + k
+
+fn add2(a int, b int) -> int:
+    return a + b
+
+g, f := grow(h2), first_of(&h)
+print(f.len() + g)
+print(add2(first_of(&h).len(), grow(h2)))
+print(take(first_of(&h), 1))
+m, n2 := first_of(&h), 3
+print(m.len() + n2)
+
+-- An option of a borrow in the block of the mark.
+var out ?&str = none
+out = first_of(&h)
+print(out.?.len())
+if true:
+    var o2 ?&str = none
+    o2 = first_of(&h)
+    print(o2.?.len())
+
+-- A call of one branch does not come after the borrow of another branch.
+b1 := if (true) &h.xs[0] else first_of(&h)
+b2 := if (false) first_of(&h) else h.*.first()
+b3 := opt_of(&h) ?else first_of(&h)
+b4 := switch 1:
+    case 0 => first_of(&h)
+    else => h.*.first()
+print(b1.len() + b2.len() + b3.len() + b4.len())
+
 --cytest: pass

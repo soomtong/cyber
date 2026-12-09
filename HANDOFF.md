@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-09): 0.5.10 릴리스 뒤, findings N-16 호출자 쪽 끝(`scope` 반환 빌림 검사)
+# HANDOFF (2026-12-09): 0.5.10 릴리스 뒤, findings N-16 뒤쪽 호출 · 바깥 `?&T` 지역 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,17 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-16 호출자 쪽(사용자: "N-16 호출자 쪽")
+## 방금 끝낸 일: findings N-16 뒤쪽 호출 · 바깥 `?&T` 지역(사용자: HANDOFF "continue")
+
+결정 `project_alias_exclusivity.md` 끝 절 "같은 문장 뒤쪽 호출 · 바깥 `?&T` 지역". `scope` 호출을 `CreatedBorrow{call_only}`로
+적어 `r, k := first_of(&h), grow(h2)`를 거절, 호출 인자 안의 빌림(`scope` 호출 · 갈래 값 · 구조체 안 `&p`)을 뒤 인자가
+바꿀 수 있으면 오류(`laterIn`), `?&T` · 구조체 · 갈래 값으로 바깥 지역에 담기면 오류(`sourceLocals`, `alias_branch_srcs`).
+곁에 갈래 사이 `later` 오탐(기존) 고침(`saveSiblingLater`). Fable 리뷰 두 번 반영(회귀 둘: `branch_result` AND,
+`?else` 옵션 식이 지역에 담은 빌림). 깨지는 변경: 뒤 인자가 스크립트 호출이면 자리를 안 바꿔도 오류(`cmp(first(&h),
+first(&h2))`, 사용자에게 알림). 저장소 `.cy` 1491개 컴파일 결과 바뀜은 새 테스트뿐. 남은 것: `!else |e|:` 블록 결과 인자,
+`ident(if ...)` 오탐(기존), 조건 안 갈래 값 과포함 오탐. 다음 제안: N-13 ~ N-15(사용자에게 물음).
+
+## 앞서 끝낸 일: findings N-16 호출자 쪽(사용자: "N-16 호출자 쪽")
 
 `^` 빌림 인자(`first(p)`, `hr &^H`) · builtin 원소(`&hs[0]`, 지역 · 상수 인덱스) · `if` 식 · `?else` 갈래의 `scope` 호출
 (`noteBranchValue`) · `if`/`while` 캡처(`holdCapture`, 본문 끝까지)를 표시. 호출이 돌려준 `^`(`first(href(&w))`)는 컴파일
@@ -120,7 +130,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 남은 것(findings N-16 행): trait 객체 수신자, callee 지역 필드 · 옵션 · `for` 바인딩(i2 · i15 · i11 · i17), 같은 문장 뒤쪽
 호출(`r, k := first(&h), grow(h2)`, 기존), 바깥 `?&T` 지역에 담음(`out = r`, 기존), 상수 아닌 인덱스는 오류.
 재현은 scratchpad `review2/` · `review3/`(세션 끝나면 사라짐).
-다음 제안(사용자에게 물음): N-16 남은 꼴(뒤쪽 호출 · `?&T` 지역이 건전성 구멍) → N-13 ~ N-15.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

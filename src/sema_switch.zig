@@ -221,6 +221,7 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
     var case_moves = CaseMoves{};
     defer case_moves.deinit(c.alloc);
     info.moves = &case_moves;
+    const created_start = c.alias_created.items.len;
     try semaSwitchBody(c, &info, block, control);
     if (case_moves.kept.items.len > 0) {
         try sema_stmt.joinBranchMoves(c, @ptrCast(block), 0, case_moves.branches.items, case_moves.kept.items, true);
@@ -237,6 +238,7 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
 
     const res = (try sema_expr.semaLocal(c, res_local.id, info.node)).ir;
     c.varStack.items[res_local.id].type = .dead;
+    try cy.sema_alias.noteBranchResult(c, created_start, res);
     var switch_res = sema.ExprResult.initOwned(res);
     switch_res.data.value.parent_local = info.borrow_owner;
     return switch_res;
@@ -263,7 +265,11 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
 
     // TODO: Check for exhaustive by looking at all case conds.
     var has_else = false;
+    // Only one case runs: a call of a case does not come after the borrows of the cases before it.
+    const created_start = c.alias_created.items.len;
     for (block.cases.slice()) |case_n| {
+        var sibling = try cy.sema_alias.saveSiblingLater(c, created_start);
+        defer cy.sema_alias.restoreSiblingLater(c, &sibling);
         if (case_n.type() == .ct_stmt) {
             const child = case_n.cast(.ct_stmt).child;
             if (child.type() == .for_iter_stmt) {

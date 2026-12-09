@@ -209,3 +209,46 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   샌다(기존, `&T` 지역은 오류). 상수 아닌 인덱스 식(`first_of(&hs[i+1])`)은 호출 인자여도 오류인데 `hs[i+1].first()`는
   통과한다(인자 `&p`를 숨은 지역에 한 번 담으면 풀린다).
 
+
+### 같은 문장 뒤쪽 호출 · 바깥 `?&T` 지역 (2026-12-09, findings N-16 이어서)
+
+사용자: HANDOFF "다음 제안" 이어서. 위 절이 남긴 두 건전성 구멍과 리뷰가 찾은 같은 갈래를 막았다.
+
+- 뒤쪽 호출: `checkNoLaterCall`은 `alias_created`의 `&p`만 알아 `r, k := first_of(&h), grow(h2)`를 놓쳤다. `endCallMarks`가
+  `^` 뒤 자리를 빌리는 `scope` 호출을 `CreatedBorrow{call_only}`로 적는다(`noteScopeCall`, 조건은 `noteBranchValue`와 같다).
+  자리 노드는 `ScopeReceiver.node`(`place_node`)라 `collectPlaces`가 낸 자리와 맞는다. `call_only`는 `later`에만 쓰고
+  대체 경로(`keptPlaces`, `deepCreated`)는 보지 않는다(처음 시도의 `sum += log.*[i]` 오탐을 피함).
+- 인자 순서: `scope` 호출 결과는 그 호출 때 만들어지고 뒤 인자가 그 뒤에 돈다(`&p` 인자 자체는 F-260대로 다른 인자 뒤에
+  계산). `noteCallOfCreated`가 인자마다 `laterIn`으로 그 안의 빌림 기록을 찾아 `later`면 컴파일 오류: `scope` 호출,
+  갈래 값(`noteBranchResult`), 인자가 만드는 값 안의 `&p`(`P{p=&h.xs[0]}`). 구조체 리터럴 · 옵션 · 필드 · `.*` · `.?`,
+  주소를 얻으려 옮긴 숨은 지역(`(if (c) opt_of(&h) else none).?`)의 초기값까지 따라간다. 빌림을 담지 않는 값
+  (`xs.insert(xs[0], bump())`의 `xs[0]`)은 이미 읽었으니 보지 않고, `&p` 인자의 경로는 그 안의 호출만 본다(전역을 take한
+  숨은 지역은 값 자체). callee가 builtin이어도 받은 빌림을 읽으므로 같다.
+- 바깥 `?&T` 지역: `checkHoldOutlives`가 출처 지역을 `sourceLocal` 하나로 찾아 `?&T`의 `.init`(옵션 생성) · 구조체
+  리터럴에 든 지역을 못 봤다. `sourceLocals`가 `.init` 인자까지 내려간다. 캡처를 담는 `w = W{p=r}`도 같다. 갈래 값
+  (`out = if (c) r else r`)은 숨은 지역에서 읽혀, 문장의 갈래가 준 출처 지역(`Chunk.alias_branch_srcs`, `joinBranchOwner`가
+  적음)을 모두 본다.
+- 갈래 격리(기존 오탐): 한 갈래의 스크립트 호출이 다른 갈래의 빌림에 `later`를 켜 `r := if (c) &h.xs[0] else
+  first_of(&h)`가 오류였다(HEAD에서도). `if` 식 else, `?else` · `!else` 기본값, `switch` case마다 앞 갈래들의 `later`를
+  저장했다 되돌린다(`saveSiblingLater` · `restoreSiblingLater`). `if`는 조건 뒤부터 센다. `?else` · `!else`는 옵션 식
+  시작부터 세되, 옵션 식이 빌림을 지역에 담았으면(`set(&&b, &h.xs[0]) ?else grow(h2)`) 기본값이 그 뒤에 돌므로 옵션 식
+  끝부터 센다(`siblingStart`, 리뷰가 찾은 회귀). 끝나지 않는 else 블록(`?else:`, `!else |e|:`)은 문장을 떠나므로 문장
+  시작(`alias_stmt_created`)부터 되돌린다.
+- 갈래 값 인자: `take(if (c) first_of(&h) else ..., grow(h2))`는 인자가 숨은 `_temp` 지역이고, 갈래 안 `&p`는 F-260의
+  늦은 계산을 받지 못해 같은 구멍이었다. 분기 식이 끝날 때 결과 읽기를 `call_only` · `branch_result`로 적는다
+  (`noteBranchResult`). `branch_result`는 `checkNoLaterCall`의 AND에서 뺀다: 갈래 안에서 켜진 `later`를 늦게 만든
+  기록이 지우던 회귀(`w := if (c) P{p=&h.xs[0], k=grow(h2)} else ...`). `!else |e|:` 블록(`semaUnwrapResElse`)은 결과 식
+  시작을 몰라 빠졌다(남은 꼴).
+- 보수적인 것(기존 `&p` 규칙과 같음): 뒤쪽 인자 · 같은 문장 뒤쪽 호출이 스크립트 함수면 빌린 자리를 바꾸지 않아도
+  오류다. `cmp(first_of(&h), first_of(&h2))`, `take(first_of(&h), pure(1))`도 거절된다(HEAD에서는 통과, 깨지는 변경).
+  자리를 바꾸는지는 정적으로 알 수 없다(전역 · `^`를 통해 바꿀 수 있다). 지역에 먼저 담는다.
+- 남은 꼴: `r := ident(if (c) &h.xs[0] else first_of(&h))`는 `ident`가 갈래 안 기록에 `later`를 켜 오탐(기존).
+  `alias_branch_srcs`는 문장 단위라 조건 안 갈래 값도 출처로 잡는다: `out = if (take(if (c) r else r, 1) > 0) &x else
+  &x`(안쪽 블록 `r`)는 오탐 오류(HEAD는 통과). 갈래 식마다 구간을 잡으면 정밀해진다.
+- 2차 Fable 리뷰 반영: `&p` 인자 경로 안 갈래 값(`&(if (c) first_of(&h) else ...).*`)은 `branch_result`만 노드로 대조,
+  `noteBranchValue`가 `alias_branch_srcs`에 자기 항목을 `appendSlice`하던 것(재할당 시 해제된 버퍼 읽기, 중첩마다 두 배)은
+  출처를 적을 때 숨은 지역 대체를 타지 않게(`sourceLocals2`의 `branches`).
+- 테스트: `alias_scope_later_call_error` · `alias_scope_later_arg_error` · `alias_branch_later_arg_error` ·
+  `alias_struct_later_arg_error` · `alias_local_outer_option_error` · `alias_local_outer_capture_error` ·
+  `alias_local_outer_branch_error` · `alias_else_kept_later_error`, `alias_scope_ref_ok`에 되는 꼴(앞선 호출, 값 읽은 뒤
+  호출, 같은 블록 `?&T`, 갈래 격리). Fable 리뷰 재현 70개(`scratchpad/review/`)는 panic 없음.

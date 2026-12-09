@@ -159,6 +159,7 @@
 - [os_walk](project_os_walk.md) — `os.Dir.walk`: 깊이 우선 Walker
 - [net](project_net.md) — `net` · `http`: 네트워크 모듈
 - [backend_server](project_backend_server.md) — 세 번째 용도: Node.js · Bun 대신 쓰는 백엔드. 리버스 프록시 · Redis 뒤의 API 백엔드로 한정
+- [http_server_compare](project_http_server_compare.md) [비교 · 미결정] — HTTP 서버 모듈: Go · Rust · Node · Bun · Python · Nim · Zig 비교와 Cyber 설계 제안
 - [schedule](project_schedule.md) — 타이머 · 시한 · 재시도 스케줄
 
 ## 도구 · REPL

@@ -498,3 +498,15 @@ segfault). fiber를 이어 돌리는 `Fiber.resume` · `Fiber.cancel`도 같았�
   exclusive access. There is another active borrow to `xs`.', 깨지는 변경).
 - 고친 정적 구멍: 옵션 `?^T` 필드의 언랩을 거친 빌림(`g := &h.next.?.xs[0]`)이 주인 `h`를 잃어 `h.next = none` 뒤 `g.*`가
   해제된 메모리를 읽었다. 이제 'Expected exclusive access. There is another active borrow to `h`.'
+
+## 참조의 참조를 거친 멤버 접근 (findings N-10)
+
+`&^H`(`^H`의 빌림)나 빌림의 빌림처럼 참조가 두 겹 이상인 값의 필드 접근은 컴파일러 panic 'attempt to use null value'였다
+(`hr := &h; print(hr.n)`, `hr.n = 1`, `r := &hr.xs[0]`, `fn f(hr &^H)`의 `hr.n`). 메서드 호출 `hr.get()`은 'Can not find the
+symbol `get` in `&^H`.' 컴파일 오류였다.
+
+- 이제 멤버 접근 · 필드 대입 · 메서드 호출은 참조가 한 겹 남을 때까지 `.*`를 스스로 넣는다. `hr.n`은 `hr.*.n`과 같다.
+  빌림 검사 · 지역에 담은 빌림의 실행 시간 검사도 `hr.*.n`과 같다.
+- 인덱스(`xs[0]`) · `.?` · `.!`는 전처럼 한 겹만 푼다(`lr &^[]int`이면 `lr.*[0]`). 두 겹이면 컴파일 오류다.
+- 함수 값 필드 호출이 수신자를 두 번 평가하던 것(`mk().*.f(1)`에서 `mk()`가 두 번 불림)을 고쳤다.
+- `&&` 메서드를 `^T`로 부를 때의 안내가 스스로 푼 `.*`도 센다(`c &&^H`의 `c.set(3)`이면 'write `c.*.*.set(...)`.').

@@ -1340,6 +1340,14 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
         } else {
             // Look for sym under left type's module.
             const rightSym = (try c.accessResolvedSym(leftRes.type, right_name, callee.right)) orelse b: {
+                // `hr.get()` of `hr &^H` calls the method of `H` like `hr.*.get()` (N-10).
+                const one_ref = try sema_expr.derefToOneRef(c, leftRes, callee.left);
+                if (one_ref.type != leftRes.type) {
+                    if (try c.accessResolvedSym(one_ref.type, right_name, callee.right)) |sym| {
+                        leftRes = one_ref;
+                        break :b sym;
+                    }
+                }
                 if (leftRes.type.has_embeddings()) {
                     if (try get_embedded_sym(c, leftRes.type.cast(.struct_t), right_name, callee.right)) |embedded_res| {
                         leftRes = try sema_access.semaField(c, leftRes, callee.right, embedded_res.field_idx, embedded_res.embedded_t, callee.right);
@@ -1369,6 +1377,13 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                 // } else {
                     return c.reportErrorFmt("Function template must be expanded first.", &.{v(right_name)}, callee.left);
                 // }
+            } else if (rightSym.type == .field) {
+                // Call field value. The receiver is already evaluated: analyzing `call.callee` again would run
+                // `mk().f(1)`'s `mk()` twice.
+                try cy.module.check_sym_visible(c, rightSym, callee.right);
+                const field = rightSym.cast(.field);
+                const callee_v = try sema_access.semaField(c, leftRes, callee.left, field.idx, field.type, callee.right);
+                return c.semaCallValue(callee_v, call.callee, call.args.slice(), callee.right);
             } else {
                 const callee_v = try c.semaExpr(call.callee, .{});
                 return c.semaCallValue(callee_v, call.callee, call.args.slice(), callee.right);

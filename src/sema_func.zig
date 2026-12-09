@@ -2335,7 +2335,7 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
             }
             if (arg.type == .receiver) {
                 var hint_buf: [256]u8 = undefined;
-                const hint = refReceiverHint(c, target.?.get_type(), res.type, arg.node, template.head.name(), &hint_buf);
+                const hint = refReceiverHint(c, target.?.get_type(), res.type, arg.node, if (res.resType == .value or res.resType == .value_field) res.ir else null, template.head.name(), &hint_buf);
                 if (hint.len > 0) {
                     const exp_name = try c.sema.allocTypeName(target.?.get_type());
                     defer c.alloc.free(exp_name);
@@ -2544,13 +2544,25 @@ pub fn reportCallFuncMismatch2(c: *cy.Chunk, pre_args: []const Argument, end_arg
 
 /// A method that changes its receiver in place (`&&T`) called on a `^T`: name the `.*` form.
 /// `^T` does not turn into `&&T` on its own, since other references may share the value.
-fn refReceiverHint(c: *cy.Chunk, param_t: *cy.Type, arg_t: *cy.Type, rec_n: *ast.Node, func_name: []const u8, buf: []u8) []const u8 {
+/// `rec_ir` counts the `.*` that the call already took on its own (`c.set(3)` of `c &&^H`, `sema_expr.derefToOneRef`).
+fn refReceiverHint(c: *cy.Chunk, param_t: *cy.Type, arg_t: *cy.Type, rec_n: *ast.Node, rec_ir: ?*cy.ir.Expr, func_name: []const u8, buf: []u8) []const u8 {
     if (param_t.kind() != .ex_borrow or arg_t.kind() != .pointer) return "";
     const pointer = arg_t.cast(.pointer);
     if (!pointer.ref or pointer.child_t != param_t.cast(.ex_borrow).child_t) return "";
     const rec_src = c.nodeString(rec_n);
     if (!isShortSrc(rec_src)) return "";
-    return std.fmt.bufPrint(buf, " To change the value that `{s}` points to, write `{s}.*.{s}(...)`.", .{rec_src, rec_src, func_name}) catch "";
+    var derefs: usize = 1;
+    var cur = rec_ir;
+    while (cur) |e| {
+        if (e.code != .deref or e.node != rec_n) break;
+        derefs += 1;
+        cur = e.cast(.deref).expr;
+    }
+    // A written `c.*` is in the source already and has the same node.
+    if (rec_n.type() == .deref and derefs > 1) derefs -= 1;
+    const stars = ".*.*.*.*.*.*.*.*";
+    if (derefs * 2 > stars.len) return "";
+    return std.fmt.bufPrint(buf, " To change the value that `{s}` points to, write `{s}{s}.{s}(...)`.", .{rec_src, rec_src, stars[0 .. derefs * 2], func_name}) catch "";
 }
 
 pub fn reportCallFuncMismatch(c: *cy.Chunk, pre_args: []const Argument, end_args: []const *ast.Node, func_name: []const u8, sig: *cy.FuncSig, match_err: FuncMatchError, node: *ast.Node) anyerror {
@@ -2653,7 +2665,9 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
     var hint = try sema_hint.resultTypeHint(c, match_err.param.get_type(), match_err.arg_t, err_node);
     var rec_hint_buf: [256]u8 = undefined;
     if (hint.len == 0 and arg_idx == 0 and pre_args.len > 0 and pre_args[0].type == .receiver) {
-        hint = refReceiverHint(c, match_err.param.get_type(), match_err.arg_t, err_node, func_name, &rec_hint_buf);
+        const rec_res = pre_args[0].data.receiver;
+        const rec_ir: ?*cy.ir.Expr = if (rec_res.resType == .value or rec_res.resType == .value_field) rec_res.ir else null;
+        hint = refReceiverHint(c, match_err.param.get_type(), match_err.arg_t, err_node, rec_ir, func_name, &rec_hint_buf);
     }
     if (hint.len == 0) {
         if (func) |f| hint = try sema_hint.callArgHint(c, f, match_err.arg_t);

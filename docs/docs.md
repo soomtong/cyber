@@ -4852,6 +4852,22 @@ s := &r.xs[0]
 --> error: Cannot borrow `f`. There is an active exclusive borrow to it.
 ```
 
+A member access, a field assignment and a method call dereference as many times as they need. When `hr` is a borrow of a reference (`&^H`) or a borrow of a borrow, `hr.n`, `hr.n = 1` and `hr.get()` are `hr.*.n`, `hr.*.n = 1` and `hr.*.get()`:
+```cy
+type H:
+    n int
+
+fn (&H) get() -> int:
+    return self.n
+
+fn read(b &^H) -> int:
+    return b.n + b.get()
+
+h := ^H{n=5}
+print(read(&h))   --> 10
+```
+An index (`xs[0]`), `.?` and `.!` take only one `.*` on their own: write `lr.*[0]` for a `lr &^[]int`.
+
 Some dynamic data structure types allow borrowing a reference to an inner element:
 ```cy
 a := Array[int]{1, 2, 3}

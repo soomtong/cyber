@@ -545,6 +545,18 @@ pub fn semaBitcast(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, node
     return sema_bitcast_nocheck(c, expr, target_t, node);
 }
 
+/// A member access on a reference to a reference (`hr.n` of `hr &^H`) dereferences until one reference is left,
+/// like `hr.*.n` (N-10). The access takes the last one itself.
+pub fn derefToOneRef(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+    var cur = res;
+    while (cur.type.getRefLikeChild()) |child_t| {
+        if (!child_t.isRefLike()) break;
+        cur = try sema_move.semaManage(c, cur, node);
+        cur = try semaDeref(c, cur, node);
+    }
+    return cur;
+}
+
 pub fn semaDeref(c: *cy.Chunk, ptr: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     const child_t = ptr.type.getRefLikeChild().?;
     const deref = try c.ir.newExpr(.deref, child_t, node, .{

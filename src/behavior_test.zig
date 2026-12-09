@@ -534,6 +534,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_local_later_call_error.cy");
     run.case("memory/alias_local_later_change_error.cy");
     run.case("memory/borrow_branch_reassign_error.cy");
+    run.case("memory/borrow_of_ref_member.cy");
+    run.case("memory/borrow_of_ref_member_panic.cy");
+    run.case("memory/borrow_of_ref_method_hint_error.cy");
     run.case("memory/ref_cycle_panic.cy");
     run.case("memory/reborrow_bind_error.cy");
     run.case("memory/reborrow_ex_bind_error.cy");

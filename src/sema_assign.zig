@@ -127,9 +127,9 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     }
 }
 
-fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec: sema.ExprResult, access_right_n: *ast.Node, access_right_name: []const u8, right: *ast.Node, opts: AssignOptions, node: *ast.Node) !void {
-    if (rec.resType == .sym) {
-        const right_sym = try c.getResolvedSymOrFail(rec.data.sym, access_right_name, right);
+fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_: sema.ExprResult, access_right_n: *ast.Node, access_right_name: []const u8, right: *ast.Node, opts: AssignOptions, node: *ast.Node) !void {
+    if (rec_.resType == .sym) {
+        const right_sym = try c.getResolvedSymOrFail(rec_.data.sym, access_right_name, right);
         try c.checkResolvedSymIsDistinct(right_sym, right);
         try sema_local.referenceSym(c, right_sym, right);
 
@@ -146,6 +146,8 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec:
         }
     }
 
+    // `hr.n = 1` of `hr &&^H` assigns through every reference like `hr.*.n = 1` (N-10).
+    const rec = try sema_expr.derefToOneRef(c, rec_, rec_n);
     const type_sym = rec.type.sym();
     var type_ = rec.type.getBaseType();
     const mod = type_.sym().getMod();

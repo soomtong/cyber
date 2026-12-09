@@ -341,7 +341,9 @@ fn semaAccessChoicePayload(c: *cy.Chunk, rec: sema.ExprResult, name: []const u8,
 
 /// `check_visible` is false for `meta.access`: metaprogramming reads the fields that `type.info` lists,
 /// private ones included (docs/decisions/project_symbol_visibility.md).
-fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec: sema.ExprResult, name: []const u8, field: *ast.Node, check_visible: bool) !sema.ExprResult {
+fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, name: []const u8, field: *ast.Node, check_visible: bool) !sema.ExprResult {
+    // The member is looked up in the base type through every reference, and the code generator takes one.
+    const rec = try sema_expr.derefToOneRef(c, rec_, rec_n);
     var type_ = rec.type;
 
     if (type_.kind() == .c_union) {

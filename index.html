@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.10-dev 358-80799ce</div>
+    <div class="sub-title">v0.5.10-dev 365-33f2188</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -5091,6 +5091,20 @@ print(r.xs.len())   --> 4
 s := &r.xs[0]
 --> error: Cannot borrow `f`. There is an active exclusive borrow to it.
 </code></pre>
+<p>A member access, a field assignment and a method call dereference as many times as they need. When <code>hr</code> is a borrow of a reference (<code>&^H</code>) or a borrow of a borrow, <code>hr.n</code>, <code>hr.n = 1</code> and <code>hr.get()</code> are <code>hr.*.n</code>, <code>hr.*.n = 1</code> and <code>hr.*.get()</code>:</p>
+<pre><code class="language-cy">type H:
+    n int
+
+fn (&H) get() -> int:
+    return self.n
+
+fn read(b &^H) -> int:
+    return b.n + b.get()
+
+h := ^H{n=5}
+print(read(&h))   --> 10
+</code></pre>
+<p>An index (<code>xs[0]</code>), <code>.?</code> and <code>.!</code> take only one <code>.*</code> on their own: write <code>lr.*[0]</code> for a <code>lr &^[]int</code>.</p>
 <p>Some dynamic data structure types allow borrowing a reference to an inner element:</p>
 <pre><code class="language-cy">a := Array[int]{1, 2, 3}
 elem := &a[2]
@@ -5242,6 +5256,22 @@ f.mutate()
     return &self.inner[idx]
 </code></pre>
 <p>The <code>scope</code> binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a <code>scope</code> parameter that is passed by value (<code>return &w.x</code>). Every branch of the returned value (<code>if</code>, <code>switch</code>, <code>?else</code>, <code>!else</code>) must borrow from a <code>scope</code> parameter, whatever their order, and the same check applies to <code>?&T</code>, <code>!&T</code> and borrow containers: <code>return if (k == 1) &p[0] else &y</code> is the compile error 'Expected to return a borrow from the same scope as <code>p</code>.'</p>
+<p>A returned borrow can point behind one reference only: the one that the <code>scope</code> parameter is (<code>scope h ^H</code>) or points to (<code>scope hr &^H</code>), or a reference that the method gets as its receiver (<code>h.first()</code> of <code>h ^H</code>). While a local of the caller keeps the result, the caller checks the target of that reference like any <a href="#changing-a-borrowed-place-through-another-name" title="">borrowed place behind a reference</a>. A place behind another reference is not checked, so returning it is a compile error:</p>
+<pre><code class="language-cy">type H:
+    xs []int
+
+type W:
+    h ^H
+
+fn first(scope hr &^H) -> scope &int:
+    return &hr.xs[0]      -- Behind the target of `hr`.
+
+fn first_of(scope w &W) -> scope &int:
+    return &w.h.xs[0]
+    --> error: Can not return a borrow of a place behind `w.h`. ...
+</code></pre>
+<p>Return the reference (<code>^H</code>) instead, and borrow from it at the caller.</p>
+<p>The caller checks that target also when the reference is lent through a borrow (<code>p := &h</code>, then <code>first(p)</code>, or a parameter <code>hr &^H</code>) or is an element (<code>first(&hs[0])</code>, <code>first(&m['a'])</code>), and when the call is a branch of an <code>if</code> expression or of <code>?else</code>. An element follows the rule for <a href="#changing-a-borrowed-place-through-another-name" title="">kept paths</a>: <code>take(first(&hs[0]), h2)</code> is checked while <code>take</code> runs, and <code>r := first(&hs[0])</code> is a compile error. A reference that a call returns (<code>first(href(&w))</code>) can not be read again to check its target, so neither a local nor a call that can change the target can keep the result: 'A <code>scope</code> call borrows the target of the reference <code>href(&w)</code>, which is read with a call, and the borrow it returns is kept past the call. Keep the reference in a local first (<code>n := ...</code>), then pass it.'</p>
 <p>Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (<code>&T</code>, <code>?&T</code>, <code>!&T</code>, a struct with a borrow member): a lambda has no <code>scope</code> parameter, and a call of a function value does not tie its result to an argument. <code>fn(n int) -> &int: return &n</code> is the compile error 'A lambda can not return a borrow (<code>&int</code>). Declare a named function with a <code>scope</code> parameter and a <code>scope</code> return type.', and so is a lambda whose inferred return type is a borrow (<code>fn(n int) => &n</code>). A function type <code>fn(&int) -> &int</code> is 'A function type can not return a borrow. Only a named function with a <code>scope</code> parameter and a <code>scope</code> return type can.'</p>
 <p>Any type that contains a borrow member becomes a borrow container and requires the <code>scope</code> binding:</p>
 <pre><code class="language-cy">type FooIterator:
@@ -5337,8 +5367,8 @@ For example, passing a reference to a function call doesn't need a retain since 
 <a href="#memory">^topic</a>
 <h3 id="changing-a-borrowed-place-through-another-name">Changing a borrowed place through another name. <a href="#changing-a-borrowed-place-through-another-name">#</a></h3>
 <p>The borrow checker counts locals. A place in a global or behind a <code>^T</code> has other names too: the global itself, or another
-reference to the same object. While a call or a <code>for</code> loop borrows such a place, changing it through another name would
-free what the borrow points to, so the runtime checks it and panics, like Swift's exclusivity enforcement:</p>
+reference to the same object. While a call, a <code>for</code> loop or a local borrows such a place, changing it through another
+name would free what the borrow points to, so the runtime checks it and panics, like Swift's exclusivity enforcement:</p>
 <pre><code class="language-cy">type H:
     xs []str
 
@@ -5377,10 +5407,40 @@ fibers of the thread run. <code>G[0].await()</code> borrows <code>G[0]</code> un
 <code>G = {}</code> meanwhile panics; copy the future out first (<code>fut := G[0]</code>) when the list can change. <code>time.sleep</code>,
 <code>Future.await</code>, <code>Scope.join</code>, <code>Fiber.resume</code>, <code>Fiber.cancel</code> and the waits of <code>os</code> (a command, stdin, <code>Trap.wait</code>)
 are such calls.</li>
-<li>A borrow kept in a local (<code>r := &h.xs</code>, <code>r := &h.xs[0]</code>) is recorded for its statement only. After that statement nothing
-checks it: with <code>h2 := h</code>, <code>h2.xs = {'zz'}</code> frees what <code>r</code> points to, and reading <code>r</code> then reads freed memory. That can
-print a wrong value or abort the process. Do not keep such a borrow in a local across a change through another name.
-A call that returns a borrow
+<li>A borrow kept in a local (<code>r := &h.xs[0]</code>, <code>w := W{p=&h.xs[0]}</code>, <code>f := first(&h.xs)</code>, <code>w.p = &h.xs[0]</code>) is recorded
+until the last use of every local that borrows <code>h</code>, the same end that the borrow checker gives it, or until the block
+ends:<pre><code class="language-cy">h2 := h
+r := &h.xs[0]
+h2.xs = {'zz'}  -- panic: Cannot change `h2.xs` while a local borrows `h.xs[0]`, ...
+print(r.len())
+</code></pre>
+The message is 'Cannot change <code>h2.xs</code> while a local borrows <code>h.xs[0]</code>, which shares its memory: the borrow would point
+to freed memory. Change it after the last use of that local.' After <code>print(r.len())</code>, <code>h2.xs = {'zz'}</code> works.<ul>
+<li>The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
+<code>if c: r = &h.xs[1]</code> with <code>r</code> declared before the <code>if</code> is the compile error '<code>r</code> would keep a borrow of a place behind
+a reference past this block, which checks the place only while the block runs. Declare a new local in this block
+for the borrow, or keep a reference (<code>^T</code>) instead of a borrow.' A loop that walks a list of <code>^Node</code> keeps the
+cursor as a reference: <code>var cur ^Node = n</code>, then <code>cur = cur.next.?</code>, not <code>cur = &cur.next.?.*</code>.</li>
+<li>The path to the place is read again after the statement, so it can have fields, <code>.*</code> and <code>.?</code> but not an index or a
+call before the last reference: <code>r := &hs[0].xs[0]</code> is the compile error '<code>hs[0].xs[0]</code> borrows a place behind a
+reference that is read with a call or an index, and a local keeps the borrow. Keep the reference in a local first
+(<code>n := ...</code>), then borrow through it.' With <code>n := hs[0]</code>, <code>r := &n.xs[0]</code> works.</li>
+<li>A reference that the path reads from a field (<code>&h.next.?.xs[0]</code>) is copied while the borrow is alive, so changing
+the field (<code>h2.next = none</code>) does not free what the borrow points to.</li>
+<li>The record starts after the statement. A later call or assignment of the same statement could change the place
+first, so <code>r, k := &h.xs[0], grow(h2)</code>, <code>r, h2.xs = &h.xs[0], {}</code> and <code>W{p=&h.xs[0], k=grow(h2)}</code> are the compile error '<code>h.xs[0]</code> borrows a place
+behind a reference, and a later call or change of this statement could change the place before the local that
+keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.' A call that takes the borrow as an argument
+(<code>first(&h.xs)</code>) records it while it runs, so that is fine.</li>
+<li>The head of an <code>if</code> or a <code>while</code> can not keep such a borrow in a local (<code>if set(&&w, &h.xs[0]):</code>): the record would
+start after the body. Take the borrow in a statement before it.</li>
+<li>The capture of <code>if (e) |r|:</code> or <code>while (e) |r|:</code> that borrows such a place (<code>if (?&str(&h.xs[0])) |r|:</code>,
+<code>if (opt_of(&h)) |r|:</code>) is recorded from the start of the body until the body ends, like the borrow checker counts
+the capture.</li>
+<li>A borrow through a reference that a lambda captured is recorded until the last use of the locals that hold it.</li>
+</ul>
+</li>
+<li>A call that returns a borrow
 (a <code>scope</code> function) keeps its record until the statement ends, so <code>if first(&g.xs).* == 1: g.xs = {}</code> panics: read
 the value into a local first (<code>v := first(&g.xs).*</code>).</li>
 </ul>

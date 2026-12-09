@@ -106,6 +106,7 @@ pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usi
         if (p.owner >= c.varStack.items.len) continue;
         if (p.place or borrowOwnerOf(c, p.owner) != param) return reportReturnOwner(c, param, node);
     }
+    try cy.sema_alias.checkReturnHops(c, expr.ir, param, node);
 }
 
 /// `placeStart` for a returned value that is no borrow of a place in a local (`pointsIntoFrame`). A value that a

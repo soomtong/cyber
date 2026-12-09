@@ -510,3 +510,21 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 인덱스(`xs[0]`) · `.?` · `.!`는 전처럼 한 겹만 푼다(`lr &^[]int`이면 `lr.*[0]`). 두 겹이면 컴파일 오류다.
 - 함수 값 필드 호출이 수신자를 두 번 평가하던 것(`mk().*.f(1)`에서 `mk()`가 두 번 불림)을 고쳤다.
 - `&&` 메서드를 `^T`로 부를 때의 안내가 스스로 푼 `.*`도 센다(`c &&^H`의 `c.set(3)`이면 'write `c.*.*.set(...)`.').
+
+## `scope` 함수가 돌려준 빌림의 검사 (findings N-11 · N-12)
+
+`scope` 함수 · 메서드가 돌려준 빌림을 지역에 담은 채 다른 `^` 이름으로 값을 바꾸면, 오류 없이 해제된 메모리를 읽었다(종료 0,
+쓰레기 값).
+
+- `r := h.first()`(`h ^H`, `fn (scope &H) first() -> scope &int`): 수신자로 빌려준 `h.*`를 이제 `h.*.first()`처럼 표시한다.
+  `h2.xs = {9}`는 panic 'Cannot change `h2.xs` while a local borrows `h`, ...'.
+- `r := first(&h)`(`fn first(scope hr &^H) -> scope &int: return &hr.xs[0]`): 호출자가 `h`와 함께 그 대상 `h.*`도 표시한다.
+- 깨지는 변경(컴파일 오류): `scope` 함수가 돌려주는 빌림은 `^` 하나만 지날 수 있다. `scope` 매개변수 자체(`scope h ^H`)나
+  그것이 가리키는 `^`(`scope hr &^H`의 `hr.*`)다. 그 밖의 `^` 너머 자리(`scope w &W`의 `&w.h.xs[0]`, `&hr.next.?.xs[0]`,
+  `self.h`를 거친 메서드 결과, 그런 빌림을 담은 지역)는 'Can not return a borrow of a place behind `w.h`. A `scope` function
+  returns borrows of places in `w` or behind the reference that `w` is or points to: the caller checks only those. Return
+  the reference (`^T`) instead.'. 호출자가 그 자리를 알 수 없어 검사할 수 없다. `^H`를 돌려주고 호출자에서 빌린다.
+- 그런 빌림을 담은 지역은 다시 대입해도 돌려줄 수 없다(`r := &hr.next.?.xs[0]` 뒤 `r = &hr.xs[0]; return r`도 오류).
+- `scope` 호출이 돌려준 빌림을 다른 호출의 빌림 인자로 넘기면(`take(first(&h), h)`) 그 호출 동안 `h.*`도 검사한다.
+- 깨지는 변경(panic): `Future.wait_any(box.span())`(`box ^[]Future[int]`)으로 fiber가 멈춘 사이 `box.* = ...`는 이제 panic
+  'Cannot change `box.*` while a call or a loop up the stack borrows `box.span()`, ...'. 명시 `box.*.span()`은 전부터 같았다.

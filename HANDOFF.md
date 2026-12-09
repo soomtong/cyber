@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-09): 0.5.10 릴리스 뒤, findings N-10 끝(참조의 참조를 거친 멤버 접근)
+# HANDOFF (2026-12-09): 0.5.10 릴리스 뒤, findings N-11 · N-12 끝(`scope` 반환 빌림 검사)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -15,7 +15,7 @@
 - 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `743f28b`(TODO에 N-3 ~ N-6 반영 항목,
   push 안 함). 작업 트리 깨끗.
 
-## 방금 끝낸 일: API 빈틈 2순위(사용자: "2단계 진행하자")
+## 앞서 끝낸 일: API 빈틈 2순위(사용자: "2단계 진행하자")
 
 순서: `csv` → `binary` → `compress`(끝, `d3a80909`) → 신호 처리 → `Future` `await_all` · `await_any` · 타임아웃 →
 `net` Unix 소켓(필요) · UDP → HTTP 응답 스트리밍. HTTP 프록시는 3순위로 미룸.
@@ -97,12 +97,20 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 `if` · `while` 머리. 함께 고친 정적 구멍 둘(`?^T` `.?`의 주인, 안쪽 블록 재대입이 옛 주인을 풂). 남김: 표시는 문장 단위.
 그 밖의 열린 구멍 후보: `Span` 빌림 순회 `for v[..] |&e|`, 제네릭 함수의 빌림.
 
-## 방금 끝낸 일: findings N-10(사용자: "N-10", "여러 겹 자동 풀기")
+## 앞서 끝낸 일: findings N-10(사용자: "N-10", "여러 겹 자동 풀기")
 
 `&^H` · 빌림의 빌림에서 멤버 접근 · 필드 대입 · 메서드 호출이 한 겹 남을 때까지 `.*`를 넣는다(`sema_expr.derefToOneRef`,
 전에는 bc_gen null panic). 명시 `hr.*.n`과 같은 IR. 인덱스 · `.?` · `.!`는 한 겹만. Fable 리뷰 반영: 함수 값 필드 호출의
 수신자 두 번 평가(기존), `&&` 메서드 힌트의 `.*` 수. verify 16단계 통과. 리뷰가 찾은 기존 결함은 findings N-11 ~ N-15.
-다음 제안(사용자에게 물음): N-11 · N-12(`scope` 반환 빌림의 N-1 표시 빠짐, 쓰레기 값을 읽는 건전성 구멍) → N-13 ~ N-15.
+
+## 방금 끝낸 일: findings N-11 · N-12(사용자: "N-11 · N-12 진행해", "혼합: 호출자 표시 + callee 오류")
+
+호출자: `scope` 호출의 receiver가 `^T`(값 인자 또는 `&p`)면 그 뒤 자리(`p.*`)도 N-1로 표시(`scopeReceiver.target`), 빌림
+인자로 넘긴 `scope` 호출 결과(`take(first(&h), h)`)도 표시. callee: `scope` 함수가 매개변수 너머 `^T` 뒤 자리의 빌림을
+돌려주면 컴파일 오류(`sema_alias.checkReturnHops` · `deepRef`). 결정 `project_alias_exclusivity.md` "`scope` 함수가 돌려준
+빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
+남은 구멍은 findings N-16(호출자 쪽: `&^H` 값 인자, 중첩 호출, 원소. 재현 scratchpad review2).
+다음 제안(사용자에게 물음): N-16 호출자 쪽 → N-13 ~ N-15.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

@@ -5046,6 +5046,23 @@ fn (scope &FooArray) @index_addr(idx int) -> scope &Foo:
 ```
 The `scope` binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a `scope` parameter that is passed by value (`return &w.x`). Every branch of the returned value (`if`, `switch`, `?else`, `!else`) must borrow from a `scope` parameter, whatever their order, and the same check applies to `?&T`, `!&T` and borrow containers: `return if (k == 1) &p[0] else &y` is the compile error 'Expected to return a borrow from the same scope as `p`.'
 
+A returned borrow can point behind one reference only: the one that the `scope` parameter is (`scope h ^H`) or points to (`scope hr &^H`), or a reference that the method gets as its receiver (`h.first()` of `h ^H`). While a local of the caller keeps the result, the caller checks the target of that reference like any [borrowed place behind a reference](#changing-a-borrowed-place-through-another-name). A place behind another reference is not checked, so returning it is a compile error:
+```cy
+type H:
+    xs []int
+
+type W:
+    h ^H
+
+fn first(scope hr &^H) -> scope &int:
+    return &hr.xs[0]      -- Behind the target of `hr`.
+
+fn first_of(scope w &W) -> scope &int:
+    return &w.h.xs[0]
+    --> error: Can not return a borrow of a place behind `w.h`. ...
+```
+Return the reference (`^H`) instead, and borrow from it at the caller.
+
 Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (`&T`, `?&T`, `!&T`, a struct with a borrow member): a lambda has no `scope` parameter, and a call of a function value does not tie its result to an argument. `fn(n int) -> &int: return &n` is the compile error 'A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.', and so is a lambda whose inferred return type is a borrow (`fn(n int) => &n`). A function type `fn(&int) -> &int` is 'A function type can not return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.'
 
 Any type that contains a borrow member becomes a borrow container and requires the `scope` binding:

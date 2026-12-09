@@ -537,6 +537,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_of_ref_member.cy");
     run.case("memory/borrow_of_ref_member_panic.cy");
     run.case("memory/borrow_of_ref_method_hint_error.cy");
+    run.case("memory/alias_scope_ref_panic.cy");
+    run.case("memory/alias_scope_ref_target_panic.cy");
+    run.case("memory/scope_return_deep_ref_error.cy");
+    run.case("memory/scope_return_deep_local_error.cy");
+    run.case("memory/scope_return_deep_if_error.cy");
+    run.case("memory/scope_return_ref.cy");
+    run.case("memory/alias_scope_ref_arg_panic.cy");
     run.case("memory/ref_cycle_panic.cy");
     run.case("memory/reborrow_bind_error.cy");
     run.case("memory/reborrow_ex_bind_error.cy");
@@ -941,6 +948,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_borrow_param_error.cy");
     run.case("concurrency/suspend_value_error.cy");
     run.case("concurrency/fiber_await.cy");
+    run.case("concurrency/fiber_await_list_change_panic.cy");
     run.case("concurrency/fiber_sleep.cy");
     run.case("concurrency/scope_timeout.cy");
     run.case("concurrency/scope_timeout_set_error.cy");

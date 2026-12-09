@@ -147,3 +147,31 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   필드 대입 · 메서드 호출은 한 겹 남을 때까지 `.*`를 넣는다(`sema_expr.derefToOneRef`, 사용자 결정: 컴파일 오류 대신
   Rust식 자동 풀기). 명시적 `hr.*.xs[0]`과 같은 IR이라 빌림 검사 · 실행 시간 표시도 같다. 메서드는 원래 타입에서 먼저
   찾고 없을 때만 푼다.
+
+## `scope` 함수가 돌려준 빌림 (2026-12-09, findings N-11 · N-12)
+
+사용자 결정(2026-12-09, "혼합: 호출자 표시 + callee 오류"): 호출자는 `scope` 인자가 가리키는 `^` 하나까지 표시하고,
+`scope` 함수는 그보다 깊은 `^` 너머 자리를 돌려주지 못한다. 대안이던 "callee 오류만"(`&^T` 매개변수도 막음)과
+"호출자 표시만"(구조체 필드의 `^`, 두 번째 `^`가 구멍으로 남음)은 버렸다.
+
+- 구멍: 호출자는 `scope` 호출이 빌린 자리를 `&p`의 `p`로만 알았다(`scopeReceiver`). `h.first()`(`h ^H`)는 인자가 포인터
+  값이라 자리를 놓쳤고(N-11), `first(&h)`(`scope hr &^H`)는 자리 `h`가 지역이라 표시가 없는데 callee가 `hr.*` 너머를
+  돌려줬다(N-12).
+- 호출자: `scopeReceiver`가 `^T` 값 인자는 `h.*`를, `&p`의 `p`가 `^T`이면 `p`와 함께 `p.*`(`target`)를 준다. 지역에 담은
+  빌림(`collectPlaces`)과 호출 인자로 넘긴 `scope` 결과(`markCallArgs`) 모두. 다시 읽을 수 있는 경로(`plainPath`)만.
+- callee: `checkReturnOwners` 끝의 `checkReturnHops`가 돌려주는 값의 자리 경로에서 `^`를 지나는 곳을 찾는다
+  (`deepRef` · `deepPlace`). `scope` 매개변수 자체 또는 그 대상(`hr.*`)이 아니면 컴파일 오류. 안쪽 `scope` 호출은 그 인자
+  자리와, 매개변수가 `&^T`이면 그 `^`까지 본다. 지역은 N-1 표시를 만들 때 같은 검사로 `AliasHold.deep`을 적고, 돌려주는
+  지역(복사 포함, `alias_holders`)의 표시를 본다. 호출 표시가 숨은 `_ref`로 옮긴 포인터는 `alias_ptr_subst`로 원래 식을 본다.
+- 막히는 꼴: 연결 구조를 따라간 빌림 반환(`&self.head.?.next.?.val`), `^` 필드를 거친 메서드 결과(`w.h.first()`). `^Node`를
+  돌려주고 호출자에서 빌린다.
+- `if` · `switch` 식 · `?else`가 문장의 지역(`_temp`)에서 주는 빌림은 그 문장이 쓴 `^` 뒤 자리의 빌림(`alias_created`,
+  `deepCreated`)을 모두 본다. 갈래 안의 `scope` 호출 결과(`if c: hr.next.?.first() else ...`)는 보지 못한다(남은 구멍).
+- 기존 동작: `return hr.*`(`-> scope &H`)는 'Expected parent lifetime local.' 오류.
+- Fable 리뷰(2026-12-09) 반영: 구조체에 담은 `^T` 복사(`It{w=self, cur=self.h}`)는 빌림이 아니다(`deepRef`의 `lent`).
+  `scope` 매개변수를 복사한 빌림 지역(`hr2 := hr`, 표시 없음)은 매개변수처럼 본다. 따라갈 깊이(16)를 넘으면 오류.
+  빌림 매개변수에 넘긴 `scope` 호출 결과(`take(first(&h), h)`)도 그 호출의 자리와 target을 표시한다. 남은 꼴은 findings
+  N-16(callee 쪽 지역 필드 · 옵션 · 바인딩, 호출자 쪽 `&^H` 값 인자 · 중첩 호출 · 원소 · trait · `if` 식). 흐름을 보지 않아
+  `r := &hr.next.?.xs[0]` 뒤 `r = &hr.xs[0]; return r`도 거절된다.
+- `concurrency/fiber_await.cy`의 "wait_any 목록이 fiber가 멈춘 사이 사라져도 됨" 사례는 `box.span()`의 수신자가 이제
+  표시되어 panic한다(명시 `box.*.span()`은 전부터 panic). `fiber_await_list_change_panic.cy`로 옮겼다.

@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-09): 0.5.10 릴리스 뒤, findings N-11 · N-12 끝(`scope` 반환 빌림 검사)
+# HANDOFF (2026-12-09): 0.5.10 릴리스 뒤, findings N-16 호출자 쪽 끝(`scope` 반환 빌림 검사)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -103,14 +103,24 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 전에는 bc_gen null panic). 명시 `hr.*.n`과 같은 IR. 인덱스 · `.?` · `.!`는 한 겹만. Fable 리뷰 반영: 함수 값 필드 호출의
 수신자 두 번 평가(기존), `&&` 메서드 힌트의 `.*` 수. verify 16단계 통과. 리뷰가 찾은 기존 결함은 findings N-11 ~ N-15.
 
-## 방금 끝낸 일: findings N-11 · N-12(사용자: "N-11 · N-12 진행해", "혼합: 호출자 표시 + callee 오류")
+## 앞서 끝낸 일: findings N-11 · N-12(사용자: "N-11 · N-12 진행해", "혼합: 호출자 표시 + callee 오류")
 
 호출자: `scope` 호출의 receiver가 `^T`(값 인자 또는 `&p`)면 그 뒤 자리(`p.*`)도 N-1로 표시(`scopeReceiver.target`), 빌림
 인자로 넘긴 `scope` 호출 결과(`take(first(&h), h)`)도 표시. callee: `scope` 함수가 매개변수 너머 `^T` 뒤 자리의 빌림을
 돌려주면 컴파일 오류(`sema_alias.checkReturnHops` · `deepRef`). 결정 `project_alias_exclusivity.md` "`scope` 함수가 돌려준
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
-남은 구멍은 findings N-16(호출자 쪽: `&^H` 값 인자, 중첩 호출, 원소. 재현 scratchpad review2).
-다음 제안(사용자에게 물음): N-16 호출자 쪽 → N-13 ~ N-15.
+남은 구멍은 findings N-16.
+
+## 방금 끝낸 일: findings N-16 호출자 쪽(사용자: "N-16 호출자 쪽")
+
+`^` 빌림 인자(`first(p)`, `hr &^H`) · builtin 원소(`&hs[0]`, 지역 · 상수 인덱스) · `if` 식 · `?else` 갈래의 `scope` 호출
+(`noteBranchValue`) · `if`/`while` 캡처(`holdCapture`, 본문 끝까지)를 표시. 호출이 돌려준 `^`(`first(href(&w))`)는 컴파일
+오류. 결정 `project_alias_exclusivity.md` 끝 절, unreleased 절. Fable 리뷰 반영(바깥 문장 머리의 `alias_created`를 보던 것 →
+`Chunk.alias_stmt_created`, 사용자 함수 두 번 평가 → `builtinIndex`). 저장소 `.cy` 컴파일 결과 바뀜 0, verify 16단계 통과.
+남은 것(findings N-16 행): trait 객체 수신자, callee 지역 필드 · 옵션 · `for` 바인딩(i2 · i15 · i11 · i17), 같은 문장 뒤쪽
+호출(`r, k := first(&h), grow(h2)`, 기존), 바깥 `?&T` 지역에 담음(`out = r`, 기존), 상수 아닌 인덱스는 오류.
+재현은 scratchpad `review2/` · `review3/`(세션 끝나면 사라짐).
+다음 제안(사용자에게 물음): N-16 남은 꼴(뒤쪽 호출 · `?&T` 지역이 건전성 구멍) → N-13 ~ N-15.
 
 ## 앞서 끝낸 일: JS · Node · numpy 대비 API 빈틈 1순위
 

@@ -323,6 +323,7 @@ pub fn joinBranchOwner(c: *cy.Chunk, cur: ?sema.LocalId, res: sema.ExprResult) !
     if (!res.type.info.borrow_only) return cur;
     const owner = borrowOwner(c, res);
     try noteBorrowValue(c, res);
+    try cy.sema_alias.noteBranchValue(c, res);
     return shorterOwner(c, cur, owner);
 }
 

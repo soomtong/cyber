@@ -212,6 +212,9 @@ pub const Chunk = struct {
     alias_holders: std.ArrayList(cy.sema_alias.AliasHolder) = .empty,
     /// The borrows of places behind a reference that the statement being analyzed wrote (`&p`).
     alias_created: std.ArrayList(cy.sema_alias.CreatedBorrow) = .empty,
+    /// Where the entries of `alias_created` of the innermost statement being analyzed start: those before it belong
+    /// to the statements around it (the head of an `if` whose body is being analyzed).
+    alias_stmt_created: usize = 0,
     /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
     alias_ptr_subst: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
     /// The declarations of the hidden locals that hold a borrow that a call on a taken global returns

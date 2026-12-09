@@ -511,6 +511,26 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 함수 값 필드 호출이 수신자를 두 번 평가하던 것(`mk().*.f(1)`에서 `mk()`가 두 번 불림)을 고쳤다.
 - `&&` 메서드를 `^T`로 부를 때의 안내가 스스로 푼 `.*`도 센다(`c &&^H`의 `c.set(3)`이면 'write `c.*.*.set(...)`.').
 
+## `scope` 호출이 돌려준 빌림의 남은 꼴 (findings N-16, 호출자 쪽)
+
+N-11 · N-12 뒤에도 다음 꼴은 표시가 빠져 해제된 메모리를 읽었다(Debug 'integer does not fit', Release 쓰레기 값).
+
+- `^` 빌림을 빌림으로 넘김: `p := &h; r := first(p)`, 매개변수 `hr &^H`로 `first(hr)`. 이제 `h.*`를 표시한다.
+- 원소인 `^`: `take(first(&hs[0]), h2)`, `&m['a']`. 호출 동안 그 대상을 표시한다(인덱스는 지역이나 상수).
+- `if` 식 · `?else` 갈래의 `scope` 호출: `r := if (c) first(&h) else h.*.first()`.
+- `if (e) |r|:` · `while (e) |r|:` 캡처: `if (opt_of(&h)) |r|:`, `if (?&str(&h.xs[0])) |r|:`. 본문 시작부터 끝까지 표시한다
+  (빌림 검사가 캡처를 세는 범위와 같다).
+- 깨지는 변경(컴파일 오류): 지역이 원소 `^`를 거친 `scope` 결과를 담으면 `r := first(&hs[0])`는 '`hs[0]` borrows a place
+  behind a reference that is read with a call or an index, and a local keeps the borrow. ...'. `n := hs[0]` 뒤 `first(&n)`.
+- 깨지는 변경(컴파일 오류): 호출이 돌려준 `^`를 거친 `scope` 결과를 지역에 담거나 실행 코드를 부를 수 있는 호출에 넘기면
+  `first(href(&w))`는 'A `scope` call borrows the target of the reference `href(&w)`, which is read with a call, and the
+  borrow it returns is kept past the call. Keep the reference in a local first (`n := ...`), then pass it.'.
+- 깨지는 변경(컴파일 오류): `scope` 함수가 갈래 안 `scope` 호출로 다른 `^` 너머 자리를 돌려주면(`return
+  hr.next.?.opt() ?else &hr.xs[0]`) N-12의 'Can not return a borrow of a place behind `hr.next.?`. ...'.
+- 원소의 인덱스는 지역이나 상수만: `take(first(&hs[i + 1]), h2)`도 위 오류다. `n := hs[i + 1]`로 먼저 담는다.
+- 남은 꼴: trait 객체 수신자(`d.fst()`, `d ^Dyn[Fst]`), callee 쪽 지역 구조체 필드 · 옵션 지역 · `for` 바인딩을 거친 반환
+  (findings N-16). 같은 문장 뒤쪽 호출(`r, k := first(&h), grow(h2)`), 바깥 `?&T` 지역에 담은 빌림도 아직 구멍이다.
+
 ## `scope` 함수가 돌려준 빌림의 검사 (findings N-11 · N-12)
 
 `scope` 함수 · 메서드가 돌려준 빌림을 지역에 담은 채 다른 `^` 이름으로 값을 바꾸면, 오류 없이 해제된 메모리를 읽었다(종료 0,

@@ -237,6 +237,9 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const mark = cy.sema_alias.stmtMark(c);
     errdefer cy.sema_alias.resetStmt(c, mark);
     try cy.sema_alias.checkHeadHolds(c, mark);
+    const saved_created = c.alias_stmt_created;
+    c.alias_stmt_created = mark.created;
+    defer c.alias_stmt_created = saved_created;
     try semaStmt1(c, node);
     // The borrows of places behind a reference that the statement kept in locals.
     try cy.sema_alias.endStmtHolds(c, mark);
@@ -1513,6 +1516,9 @@ fn semaCaptureUnwrap(c: *cy.Chunk, opt: sema.ExprResult, opt_id: sema.LocalId, o
     const unwrap_v = try sema_local.declareLocalInit(c, unwrap_name, unwrap_t, unwrap_init, capture);
     try sema_borrow.bindCaptureLocal(c, unwrap_v.id, unwrap_init);
     try sema_borrow.bindCaptureCopy(c, unwrap_v.id, opt, elem_of);
+    if (elem_of == null and unwrap_t.info.borrow_only) {
+        try cy.sema_alias.holdCapture(c, unwrap_v.id, opt.ir);
+    }
     const unwrap_local = try sema_expr.semaLocal(c, unwrap_v.id, capture);
 
     if (capture.type() == .seqDestructure) {

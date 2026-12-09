@@ -175,3 +175,37 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   `r := &hr.next.?.xs[0]` 뒤 `r = &hr.xs[0]; return r`도 거절된다.
 - `concurrency/fiber_await.cy`의 "wait_any 목록이 fiber가 멈춘 사이 사라져도 됨" 사례는 `box.span()`의 수신자가 이제
   표시되어 panic한다(명시 `box.*.span()`은 전부터 panic). `fiber_await_list_change_panic.cy`로 옮겼다.
+
+## `scope` 호출이 돌려준 빌림의 남은 꼴 (2026-12-09, findings N-16 호출자 쪽)
+
+사용자: "N-16 호출자 쪽". N-11 · N-12 리뷰가 남긴 호출자 쪽 구멍을 같은 방식(자리를 다시 읽을 수 있으면 표시, 못 읽으면
+컴파일 오류)으로 막았다.
+
+- `scopeReceiver`: 빌림 인자의 자식이 `^T`이면(`first(p)`, `p := &h` 또는 매개변수 `hr &^H`) `place`는 없고(빌려준 쪽이
+  표시) `target`이 `arg.*.*`다. `plainPath`는 지역 · 상수 인덱스의 원소(`@index_addr(&hs, 0).*`)도 받는다. 표시할 때
+  `holdPointer`가 `^`를 숨은 `_ref`에 한 번 읽어 담으므로 인덱스는 한 번 더 평가된다(지역 · 상수라 부작용 없음). 지역이
+  담으면 `holdPlace`가 경로를 문장 뒤에 다시 읽어야 해서 원소는 기존 규칙대로 오류.
+- `^`가 호출 결과면(`first(href(&w))`) `unheld`. 표시가 필요한 곳(지역이 담음, 실행 코드를 부를 수 있는 호출의 인자)만
+  `reportUnheldRef` 오류. `print(first(href(&w)).*)`처럼 표시가 필요 없으면 통과.
+- `if` · `switch` 식 · `?else` 갈래 값인 `scope` 호출은 `sema_borrow.joinBranchOwner`에서 `noteBranchValue`가
+  `alias_created`에 적는다. `keptPlaces`의 대체 경로와 callee의 `deepCreated`가 본다. 처음엔 모든 `scope` 호출을
+  `endCallMarks`에서 적었으나, 지역 대입이 빌림이 아닌 값에도 `keepLocalBorrow`를 불러(`sum += log.*[i]`) 원소 읽기의
+  호출을 대체 경로가 집어 거짓 오류가 났다. 컴파일러가 만든 raw 포인터를 거친 자리(`n?.name_ref()`의 `_chain`)는
+  지역 자리라 적지 않는다(`refAnchored`).
+- 캡처: `semaCaptureUnwrap`이 빌림 캡처에 `holdCapture`를 불러 본문 앞에서 바로 표시한다(`holdPending`, 머리의
+  `alias_created`는 처음부터 본다). 주인 없는 hold라 캡처가 사는 동안, 즉 본문 끝까지 간다. 비어휘적 수명은 문장이 선언한
+  지역만 끝내고 캡처는 끝내지 않는다. 정적 검사도 같다(`if (?&str(&xs[0])) |r|: print(r); xs = {}`는 컴파일 오류).
+  `for`의 원소 캡처(`elem_of`)는 루프 표시가 맡아 제외.
+- 곁에 막힌 callee 쪽: 갈래 안 `scope` 호출(i19 · a4), `if o |v|` 바인딩(i12).
+- 남은 꼴(findings N-16): trait 객체 수신자(`d.fst()`, `call_trait`는 `scope` 정보가 없고 대상 크기를 정적으로 모름),
+  callee 쪽 지역 구조체 필드 `b.p`(i2 · i15), 옵션 지역 `o.?`(i11), `for ... |&x|` 바인딩(i17).
+- 저장소 `.cy` 1472개 컴파일 결과 바뀜 0.
+- Fable 리뷰(2026-12-09) 반영: 캡처 hold와 `deepCreated`가 둘러싼 문장 머리의 `alias_created`까지 보아 유효한 코드를
+  거부하던 것(안쪽 `if (...) |q|`의 대체 경로, `if` 본문의 `return r`). `semaStmt`가 가장 안쪽 문장의 시작점을
+  `Chunk.alias_stmt_created`에 두고 둘 다 거기서부터 본다. `plainPath`가 모든 `deref(call)`을 인덱스로 보아 사용자 함수
+  (`&href(&w).*`)를 두 번 평가하던 것: builtin 타입의 `@index_addr`만 받는다(`builtinIndex`), 그 밖은 `unheld`.
+- 리뷰가 찾은 남은 꼴(findings N-16): 같은 문장 뒤쪽 호출(`r, k := first_of(&h), grow(h2)`, 갈래 값도)은
+  `checkNoLaterCall`이 `scope` 호출을 모른다(기존). 캡처나 지역 빌림을 바깥 `?&T` 지역에 담으면(`out = r`) hold 밖으로
+  샌다(기존, `&T` 지역은 오류). 상수 아닌 인덱스 식(`first_of(&hs[i+1])`)은 호출 인자여도 오류인데 `hs[i+1].first()`는
+  통과한다(인자 `&p`를 숨은 지역에 한 번 담으면 풀린다).
+

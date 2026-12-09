@@ -5063,6 +5063,8 @@ fn first_of(scope w &W) -> scope &int:
 ```
 Return the reference (`^H`) instead, and borrow from it at the caller.
 
+The caller checks that target also when the reference is lent through a borrow (`p := &h`, then `first(p)`, or a parameter `hr &^H`) or is an element (`first(&hs[0])`, `first(&m['a'])`), and when the call is a branch of an `if` expression or of `?else`. An element follows the rule for [kept paths](#changing-a-borrowed-place-through-another-name): `take(first(&hs[0]), h2)` is checked while `take` runs, and `r := first(&hs[0])` is a compile error. A reference that a call returns (`first(href(&w))`) can not be read again to check its target, so neither a local nor a call that can change the target can keep the result: 'A `scope` call borrows the target of the reference `href(&w)`, which is read with a call, and the borrow it returns is kept past the call. Keep the reference in a local first (`n := ...`), then pass it.'
+
 Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (`&T`, `?&T`, `!&T`, a struct with a borrow member): a lambda has no `scope` parameter, and a call of a function value does not tie its result to an argument. `fn(n int) -> &int: return &n` is the compile error 'A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.', and so is a lambda whose inferred return type is a borrow (`fn(n int) => &n`). A function type `fn(&int) -> &int` is 'A function type can not return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.'
 
 Any type that contains a borrow member becomes a borrow container and requires the `scope` binding:
@@ -5243,6 +5245,9 @@ for h.xs |x|:
     (`first(&h.xs)`) records it while it runs, so that is fine.
   - The head of an `if` or a `while` can not keep such a borrow in a local (`if set(&&w, &h.xs[0]):`): the record would
     start after the body. Take the borrow in a statement before it.
+  - The capture of `if (e) |r|:` or `while (e) |r|:` that borrows such a place (`if (?&str(&h.xs[0])) |r|:`,
+    `if (opt_of(&h)) |r|:`) is recorded from the start of the body until the body ends, like the borrow checker counts
+    the capture.
   - A borrow through a reference that a lambda captured is recorded until the last use of the locals that hold it.
 - A call that returns a borrow
   (a `scope` function) keeps its record until the statement ends, so `if first(&g.xs).* == 1: g.xs = {}` panics: read

@@ -287,11 +287,23 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
         });
         c.varStack.items[res.id].type = .dead;
     } else {
+        const right_ir = try checkUnmanagedWrite(c, loc, field_s.type, right_res, right, node);
         _ = try c.ir.pushStmt(.set_field, node, .{
             .field = loc,
-            .right = right_res.ir,
+            .right = right_ir,
         });
     }
+}
+
+/// Before a write of a value that owns no memory to `place`: a zero union option (`?fn() -> int`) can be borrowed past
+/// its unwrap (`&m.cb.?`), and the runtime exclusivity check sees the write. The right side is held in a hidden local
+/// first, like a managed value. Gives what to write.
+fn checkUnmanagedWrite(c: *cy.Chunk, place: *ir.Expr, t: *cy.Type, right: sema.ExprResult, right_n: *ast.Node, node: *ast.Node) !*ir.Expr {
+    if (t.kind() != .option or !t.cast(.option).zero_union) return right.ir;
+    const res = try sema_local.declareHiddenLocal(c, "_res", t, right, right_n);
+    const read = try sema_expr.semaLocal(c, res.id, right_n);
+    try cy.sema_alias.checkWrite(c, place, node);
+    return read.ir;
 }
 
 /// A member that is assigned to while some of its partial-move states are dead.
@@ -334,9 +346,10 @@ fn semaAssignToGlobal(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, ri
         });
         c.varStack.items[res.id].type = .dead;
     } else {
+        const right_ir = try checkUnmanagedWrite(c, left.ir, var_t, right, right_n, node);
         _ = try c.ir.pushStmt(.set_global, node, .{
             .sym = left.data.varSym,
-            .expr = right.ir,
+            .expr = right_ir,
         });
     }
 }
@@ -725,9 +738,11 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 });
                 c.varStack.items[res.id].type = .dead;
             } else {
+                const place = try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir });
+                const right_ir = try checkUnmanagedWrite(c, place, child_t, right_res, right, left_n);
                 _ = try c.ir.pushStmt(.set_deref, left_n, .{
                     .ptr = ptr.ir,
-                    .right = right_res.ir,
+                    .right = right_ir,
                 });
             }
             try sema_local.popLocals(c, var_start, node);

@@ -511,6 +511,16 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 함수 값 필드 호출이 수신자를 두 번 평가하던 것(`mk().*.f(1)`에서 `mk()`가 두 번 불림)을 고쳤다.
 - `&&` 메서드를 `^T`로 부를 때의 안내가 스스로 푼 `.*`도 센다(`c &&^H`의 `c.set(3)`이면 'write `c.*.*.set(...)`.').
 
+## 참조 옵션의 payload 빌림 (findings N-13 · N-17)
+
+- `nx := &n.next.?`(`next ?^N`)가 'TODO: unwrap_nz' 컴파일 오류이던 것을 고쳤다. 옵션 필드 자리를 가리키고, `none`이면
+  `n.next.?`처럼 'Expected active choice tag `1`, found `0`.' panic. 다른 이름으로 그 필드를 바꾸면(`h2.next = none`)
+  `nx`가 살아 있는 동안 panic한다. 전역 옵션(`r := &G.?` 뒤 `G = none`)과 함수 옵션(`&m.cb.?`)도 같다.
+- 고침(건전성): `^M` 값을 `&M` 매개변수에 넘긴 호출(`usem(m)`), 그 `scope` 결과(`r := first(m)`), `&M` 지역 · 필드에
+  담은 변환(`var r &M = m`)이 표시되지 않아
+  해제된 메모리를 읽던 것. 이제 명시 `usem(&m.*)`처럼 'Cannot change ... while a call or a loop up the stack borrows
+  `m`, ...' panic.
+
 ## `scope` 호출이 돌려준 빌림의 남은 꼴 (findings N-16, 호출자 쪽)
 
 N-11 · N-12 뒤에도 다음 꼴은 표시가 빠져 해제된 메모리를 읽었다(Debug 'integer does not fit', Release 쓰레기 값).

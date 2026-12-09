@@ -241,7 +241,8 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   시작을 몰라 빠졌다(남은 꼴).
 - 보수적인 것(기존 `&p` 규칙과 같음): 뒤쪽 인자 · 같은 문장 뒤쪽 호출이 스크립트 함수면 빌린 자리를 바꾸지 않아도
   오류다. `cmp(first_of(&h), first_of(&h2))`, `take(first_of(&h), pure(1))`도 거절된다(HEAD에서는 통과, 깨지는 변경).
-  자리를 바꾸는지는 정적으로 알 수 없다(전역 · `^`를 통해 바꿀 수 있다). 지역에 먼저 담는다.
+  자리를 바꾸는지는 정적으로 알 수 없다(전역 · `^`를 통해 바꿀 수 있다). 지역에 먼저 담는다. 사용자 승인(2026-12-09,
+  "추천대로 승인").
 - 남은 꼴: `r := ident(if (c) &h.xs[0] else first_of(&h))`는 `ident`가 갈래 안 기록에 `later`를 켜 오탐(기존).
   `alias_branch_srcs`는 문장 단위라 조건 안 갈래 값도 출처로 잡는다: `out = if (take(if (c) r else r, 1) > 0) &x else
   &x`(안쪽 블록 `r`)는 오탐 오류(HEAD는 통과). 갈래 식마다 구간을 잡으면 정밀해진다.
@@ -252,3 +253,29 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   `alias_struct_later_arg_error` · `alias_local_outer_option_error` · `alias_local_outer_capture_error` ·
   `alias_local_outer_branch_error` · `alias_else_kept_later_error`, `alias_scope_ref_ok`에 되는 꼴(앞선 호출, 값 읽은 뒤
   호출, 같은 블록 `?&T`, 갈래 격리). Fable 리뷰 재현 70개(`scratchpad/review/`)는 panic 없음.
+
+## 참조 옵션의 payload 빌림 (2026-12-09, findings N-13 · N-17)
+
+사용자: "N-13 진행해". `nx := &n.next.?`(`next ?^N`, zero union 옵션)가 'TODO: unwrap_nz'이던 것.
+
+- 코드 생성: `bc_gen.genAddressOf2`의 `unwrap_nz` 갈래가 옵션 자리의 주소를 구하고, 그 값을 읽어 `unwrap_nz`로 none을
+  검사한 뒤 주소를 준다(zero union은 payload가 옵션 자신). 문구는 `n.next.?`와 같다.
+- 실행 시간 표시: `anchorOf` · `findAnchor`가 `unwrap_nz`에서 멈춰 `&n.next.?`에 표시가 없었다. 그러면 `h2.next = none`
+  뒤 `nx.v`가 null을 읽어 segfault. `.?`를 지나 옵션 자리(`n.next`)를 anchor로 삼는다. `&n.next.?.xs[0]`처럼 `.?` 너머
+  `^`를 지나는 경로는 전처럼 그 `^`를 복사해 붙잡는다.
+- 곁에 찾은 구멍(findings N-17, 기존): `^M` 값을 `&M` 매개변수로 넘기면 sema가 `bitcast`로 바꿔, `markCallArgs`(호출
+  동안)와 `scopeReceiver`(결과를 지역이 담은 동안)가 포인터 인자로 보지 못했다. 둘 다 `bitcast` 안의 `^`를 본다.
+- Fable 리뷰 반영:
+  - 전역 옵션의 payload(`r := &G.?`, `&GW.o.?`)는 `findAnchor`가 전역에서 null이라 표시가 없어 `G = none` 뒤 segfault.
+    전역 자리 빌림은 자리가 남아 안전하지만 `.?`를 지난 빌림은 아니다: `.?`를 지나 전역에 닿으면 anchor를 준다.
+  - 소유하지 않는 값의 옵션(`?fn() -> int`)은 대입이 `checkWrite`를 부르지 않아 `&m.cb.?` 뒤 `h2.cb = none`이 VM null
+    크래시. zero union 옵션은 managed가 아니어도 필드 · 전역 · `p.* =` 대입에서 검사한다(`sema_assign.checkUnmanagedWrite`,
+    오른쪽을 숨은 지역에 먼저 담음).
+  - N-17의 남은 꼴: 변환을 지역 · 필드에 담으면(`var r &M = m`, `W{p=m}`) `collectPlaces`가 `bitcast`를 몰랐다. 안의 `^`
+    대상을 자리로 준다.
+  - `refAnchored`에 `unwrap_nz` 갈래(일관성).
+  - 남긴 기존 구멍(findings N-18): 빌림을 감싼 값을 값 매개변수로 넘기면(`usew(W{p=&m.*})`, `usem(&m.*)` for `n ?&M`)
+    호출 동안 표시가 없다(`markCallArgs`의 값 매개변수 갈래는 `scopeReceiver`만 본다).
+- 테스트: `borrow_unwrap_ref_addr`, `borrow_unwrap_ref_addr_none_panic`, `alias_unwrap_ref_addr_panic`,
+  `alias_unwrap_global_panic`, `alias_unwrap_fn_option_panic`, `alias_ref_conv_arg_panic`, `alias_ref_conv_local_panic`,
+  `alias_scope_ref_conv_panic`. 저장소 `.cy` 컴파일 결과 바뀜은 새 테스트뿐.

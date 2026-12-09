@@ -561,6 +561,14 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_struct_later_arg_error.cy");
     run.case("memory/alias_local_outer_branch_error.cy");
     run.case("memory/alias_else_kept_later_error.cy");
+    run.case("memory/borrow_unwrap_ref_addr.cy");
+    run.case("memory/borrow_unwrap_ref_addr_none_panic.cy");
+    run.case("memory/alias_unwrap_ref_addr_panic.cy");
+    run.case("memory/alias_ref_conv_arg_panic.cy");
+    run.case("memory/alias_scope_ref_conv_panic.cy");
+    run.case("memory/alias_unwrap_global_panic.cy");
+    run.case("memory/alias_unwrap_fn_option_panic.cy");
+    run.case("memory/alias_ref_conv_local_panic.cy");
     run.case("memory/ref_cycle_panic.cy");
     run.case("memory/reborrow_bind_error.cy");
     run.case("memory/reborrow_ex_bind_error.cy");

@@ -64,6 +64,12 @@ fn anchorOf(c: *cy.Chunk, place: *ir.Expr, lifetime: ?sema.Lifetime, node: *ast.
                     else => return null,
                 }
             },
+            .unwrap_nz => {
+                // The payload of a zero union option (`&n.next.?` of `next ?^N`) is the option's memory (N-13).
+                const option = cur.cast(.unwrap_nz).option;
+                if (anchor == cur) anchor = option;
+                cur = option;
+            },
             else => return null,
         }
     }
@@ -181,8 +187,11 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                 continue;
             },
         };
-        // The place: `h.xs` of `&h.xs`, or the target of a pointer that is lent as a borrow (`h.m()` of `h ^H`).
-        const from_ptr = arg.type.kind() == .pointer;
+        // The place: `h.xs` of `&h.xs`, or the target of a pointer that is lent as a borrow (`h.m()` of `h ^H`,
+        // `f(h)` for `n &H`, which converts it).
+        var ptr_slot: **ir.Expr = slot;
+        if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) ptr_slot = &arg.cast(.bitcast).expr;
+        const from_ptr = ptr_slot.*.type.kind() == .pointer;
         if (!from_ptr and arg.code != .address_of) {
             // A borrow that a `scope` call returned (`use(first(&h), h)`): the places that call borrows.
             if (try scopeReceiver(c, arg)) |rec| {
@@ -202,8 +211,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         if (!script.? and !ex) continue;
         var place: *ir.Expr = undefined;
         if (from_ptr) {
-            try holdPointer(c, slot, .initTemp(), node);
-            place = try c.ir.newExpr(.deref, arg.type.cast(.pointer).child_t, node, .{ .expr = slot.* });
+            try holdPointer(c, ptr_slot, .initTemp(), node);
+            place = try c.ir.newExpr(.deref, ptr_slot.*.type.cast(.pointer).child_t, node, .{ .expr = ptr_slot.* });
         } else {
             place = arg.cast(.address_of).expr;
         }
@@ -240,7 +249,9 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
         const call = cur.cast(.call);
         const idx = call.func.sig.scope_param_idx;
         if (idx == cy.NullU8 or idx >= call.numArgs) return null;
-        const arg = call.args[idx];
+        var arg = call.args[idx];
+        // A reference lent as a borrow of its target by a conversion (`first(m)` of `m ^M` for `scope n &M`).
+        if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) arg = arg.cast(.bitcast).expr;
         const params = call.func.sig.params();
         const ex = idx < params.len and params[idx].get_type().kind() == .ex_borrow;
         if (arg.code == .address_of) {
@@ -765,6 +776,7 @@ fn refAnchored(place: *ir.Expr) bool {
                 }
                 return inner.type.isRefPointer();
             },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
             else => return false,
         }
     }
@@ -1017,6 +1029,14 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
         },
         .init_case => try collectPlaces(c, expr.cast(.init_case).child, out),
         .lift => try collectPlaces(c, expr.cast(.lift).child, out),
+        .bitcast => {
+            // A reference converted to a borrow of its target (`var r &M = m`, `W{p=m}` for `p &M`, N-17).
+            const inner = expr.cast(.bitcast).expr;
+            if (inner.type.isRefPointer() and plainPath(c, inner)) {
+                const place = try c.ir.newExpr(.deref, inner.type.cast(.pointer).child_t, expr.node, .{ .expr = inner });
+                try out.append(c.alloc, .{ .place = place, .ex = false, .node = expr.node });
+            }
+        },
         else => {},
     }
 }
@@ -1025,9 +1045,13 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
 fn findAnchor(place: *ir.Expr) ?*ir.Expr {
     var cur = place;
     var anchor = place;
+    // A borrow of a global stays valid when the global changes, but not one of the payload of a global option
+    // (`r := &G.?`): `G = none` leaves it pointing at `none`.
+    var through_nz = false;
     while (true) {
         switch (cur.code) {
-            .global, .captured, .local => return null,
+            .global, .captured => return if (through_nz) anchor else null,
+            .local => return null,
             .field => {
                 const field = cur.cast(.field);
                 switch (field.rec.type.kind()) {
@@ -1049,6 +1073,12 @@ fn findAnchor(place: *ir.Expr) ?*ir.Expr {
                 }
                 if (inner.type.kind() == .pointer) return anchor;
                 return null;
+            },
+            .unwrap_nz => {
+                const option = cur.cast(.unwrap_nz).option;
+                if (anchor == cur) anchor = option;
+                cur = option;
+                through_nz = true;
             },
             else => return null,
         }
@@ -1172,7 +1202,10 @@ fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) 
 /// Checks before an assignment to `place` that no call or loop up the stack borrows it. Only a value that owns
 /// memory: the assignment frees what it held.
 pub fn checkWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
-    if (!place.type.isManaged()) return;
+    // A zero union option (`?fn() -> int`) can be borrowed past its unwrap (`&m.cb.?`): `none` would leave the
+    // borrow pointing at nothing.
+    const nz_option = place.type.kind() == .option and place.type.cast(.option).zero_union;
+    if (!place.type.isManaged() and !nz_option) return;
     const anchor = (try anchorOf(c, place, .initTemp(), node)) orelse return;
     markCreatedLater(c);
     if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);

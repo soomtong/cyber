@@ -881,6 +881,20 @@ fn genAddressOf2(c: *Chunk, expr: *ir.Expr, cstr: Cstr, node: *ast.Node) !GenVal
         .bitcast => {
             return genAddressOf2(c, expr.cast(.bitcast).expr, cstr, node);
         },
+        .unwrap_nz => {
+            // `&n.next.?` of a zero union option (`?^N`): the payload is the option itself, after the check that it
+            // is not `none` (N-13).
+            const option = expr.cast(.unwrap_nz).option;
+            const dst = try selectReg(c, c.sema.ptr_void_t, cstr, node);
+            const addr = try genAddressOf2(c, option, Cstr.localOrTemp(), node);
+            const val = try selectReg(c, option.type, Cstr.localOrTemp(), node);
+            try push_load(c, val.reg, addr.reg, 0, option.type, node);
+            try c.pushFCode(.unwrap_nz, &.{ val.reg, val.reg }, node);
+            try pop_temp_value(c, val, node);
+            if (dst.type != .discard) try push_mov(c, dst.reg, addr.reg, 1, node);
+            try pop_temp_value(c, addr, node);
+            return dst;
+        },
         else => {
             return c.reportErrorFmt("TODO: {}", &.{v(expr.code)}, node);
         },

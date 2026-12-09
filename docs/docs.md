@@ -5238,7 +5238,10 @@ for h.xs |x|:
     reference that is read with a call or an index, and a local keeps the borrow. Keep the reference in a local first
     (`n := ...`), then borrow through it.' With `n := hs[0]`, `r := &n.xs[0]` works.
   - A reference that the path reads from a field (`&h.next.?.xs[0]`) is copied while the borrow is alive, so changing
-    the field (`h2.next = none`) does not free what the borrow points to.
+    the field (`h2.next = none`) does not free what the borrow points to. A borrow of the option's payload itself
+    (`nx := &n.next.?` of `next ?^N`) points at the field, so `h2.next = none` panics while `nx` is alive. `&n.next.?`
+    checks the option like `n.next.?`: 'Expected active choice tag `1`, found `0`.' when it is `none`. The same goes
+    for a global option (`r := &G.?`, then `G = none`) and an option of a function (`&m.cb.?`).
   - The record starts after the statement. A later call or assignment of the same statement could change the place
     first, so `r, k := &h.xs[0], grow(h2)`, `r, h2.xs = &h.xs[0], {}` and `W{p=&h.xs[0], k=grow(h2)}` are the compile error '`h.xs[0]` borrows a place
     behind a reference, and a later call or change of this statement could change the place before the local that

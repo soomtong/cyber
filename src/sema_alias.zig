@@ -183,6 +183,17 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                         const id = try mark(c, anchor, rec.ex, node, .initTemp());
                         try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
                     }
+                    continue;
+                }
+                // Borrows that a struct literal or an option holds (`usew(W{p=&m.*})`, `&m.*` for `n ?&M`, N-18).
+                if (arg.code == .call or !script_) continue;
+                var w: Wrapped = .{};
+                defer w.places.deinit(c.alloc);
+                try wrappedPlaces(c, slot, &w);
+                for (w.places.items) |p| {
+                    const anchor = (try anchorOf(c, p.place, .initTemp(), node)) orelse continue;
+                    const id = try mark(c, anchor, p.ex, p.node, .initTemp());
+                    try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
                 }
                 continue;
             },
@@ -193,6 +204,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) ptr_slot = &arg.cast(.bitcast).expr;
         const from_ptr = ptr_slot.*.type.kind() == .pointer;
         if (!from_ptr and arg.code != .address_of) {
+            if (script_) try checkBranchArg(c, arg);
             // A borrow that a `scope` call returned (`use(first(&h), h)`): the places that call borrows.
             if (try scopeReceiver(c, arg)) |rec| {
                 if (script == null) script = callMayRunScript(c, callee, args, skip);
@@ -223,6 +235,129 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         } else {
             try checkWrite(c, place, node);
         }
+    }
+}
+
+/// The borrows of places behind a reference that a value argument holds (`wrappedPlaces`).
+const Wrapped = struct {
+    places: std.ArrayListUnmanaged(BorrowedPlace) = .empty,
+    /// A part of the value before this one can run code of the program.
+    after_call: bool = false,
+};
+
+/// The places that the value argument at `slot` borrows: `&p`, a reference converted to a borrow (`W{p=m}`) and the
+/// receiver of a `scope` call, in a struct literal or an option that holds them. The pointer of the last hop is read
+/// into a hidden local before the call (`holdPointer`), which reads it before the parts of the value that come first:
+/// a call among those could change it, so that is rejected.
+fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
+    const expr = slot.*;
+    switch (expr.code) {
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |*arg| try wrappedPlaces(c, arg, w);
+        },
+        .init_case => try wrappedPlaces(c, &expr.cast(.init_case).child, w),
+        .lift => try wrappedPlaces(c, &expr.cast(.lift).child, w),
+        .address_of => {
+            const place = expr.cast(.address_of).expr;
+            if (w.after_call and pathHolds(place)) return reportWrappedAfterCall(c, expr.node);
+            if (!plainPath(c, place)) w.after_call = true;
+            const ex = expr.type.kind() == .ex_borrow;
+            try w.places.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node });
+        },
+        .bitcast => {
+            // A reference converted to a borrow of its target (`W{p=m}` for `p &M`). A reference that a call returns
+            // (`W{p=getg()}`) is kept in a hidden local, which the argument then reads.
+            const ptr_slot = &expr.cast(.bitcast).expr;
+            if (!ptr_slot.*.type.isRefPointer() or !isBorrowType(expr.type)) {
+                if (!plainPath(c, expr)) w.after_call = true;
+                return;
+            }
+            if (ptr_slot.*.code != .local) {
+                if (w.after_call) return reportWrappedAfterCall(c, expr.node);
+                try holdPointer(c, ptr_slot, .initTemp(), expr.node);
+            }
+            const place = try c.ir.newExpr(.deref, ptr_slot.*.type.cast(.pointer).child_t, expr.node, .{ .expr = ptr_slot.* });
+            try w.places.append(c.alloc, .{ .place = place, .ex = expr.type.kind() == .ex_borrow, .node = expr.node });
+        },
+        .call => {
+            if (try scopeReceiver(c, expr)) |rec| {
+                if (rec.unheld) return reportUnheldRef(c, rec.node);
+                if (w.after_call and ((rec.place != null and pathHolds(rec.place.?)) or rec.target != null)) {
+                    return reportWrappedAfterCall(c, rec.node);
+                }
+                if (rec.place) |place| try w.places.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
+                if (rec.target) |target| try w.places.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
+            }
+            w.after_call = true;
+        },
+        .local => {
+            try checkBranchArg(c, expr);
+        },
+        else => {
+            if (!plainPath(c, expr) and !isConst(expr)) w.after_call = true;
+        },
+    }
+}
+
+fn isBorrowType(t: *cy.Type) bool {
+    return switch (t.kind()) {
+        .borrow, .ex_borrow => true,
+        else => false,
+    };
+}
+
+fn isConst(expr: *ir.Expr) bool {
+    return switch (expr.code) {
+        .const8, .const16, .const32, .const64, .string => true,
+        else => false,
+    };
+}
+
+/// Whether marking `place` reads the pointer of its last hop into a hidden local (`anchorOf`, `holdPointer`).
+fn pathHolds(place: *ir.Expr) bool {
+    var cur = place;
+    while (true) {
+        switch (cur.code) {
+            .field => {
+                const rec = cur.cast(.field).rec;
+                switch (rec.type.kind()) {
+                    .pointer => return rec.code != .local,
+                    .borrow, .ex_borrow, .borrow_trait => return false,
+                    else => cur = rec,
+                }
+            },
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code == .call) {
+                    const call = inner.cast(.call);
+                    if (call.numArgs == 0 or call.args[0].code != .address_of) return false;
+                    cur = call.args[0].cast(.address_of).expr;
+                    continue;
+                }
+                return inner.type.kind() == .pointer and inner.code != .local;
+            },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            else => return false,
+        }
+    }
+}
+
+fn reportWrappedAfterCall(c: *cy.Chunk, node: *ast.Node) anyerror {
+    return c.reportErrorFmt("`{}` borrows a place behind a reference inside a value argument, after a call in that value that could change the reference. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
+}
+
+/// Rejects an argument that is the value of an `if` or `switch` expression or of `?else` whose branches borrow places
+/// behind a reference (`usew(if (c) W{p=&m.*} else ...)`): the branch that ran is not known, so the call can not mark
+/// them. A local that keeps the value marks them (`keptPlaces`).
+fn checkBranchArg(c: *cy.Chunk, arg: *ir.Expr) !void {
+    if (arg.code != .local) return;
+    const id = arg.cast(.local).id;
+    const depth = c.semaProcs.items.len;
+    for (c.alias_created.items) |e| {
+        if (e.proc != depth or !e.branch_result or e.expr.code != .local) continue;
+        if (e.expr.cast(.local).id != id) continue;
+        return c.reportErrorFmt("An argument borrows `{}` behind a reference through the value of an `if` or `switch` expression or `?else`, which this call can not check while it runs. Keep the value in a local first (`w := ...`), then pass it.", &.{v(placeText(c, e.placeNode()))}, arg.node);
     }
 }
 
@@ -1032,7 +1167,7 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
         .bitcast => {
             // A reference converted to a borrow of its target (`var r &M = m`, `W{p=m}` for `p &M`, N-17).
             const inner = expr.cast(.bitcast).expr;
-            if (inner.type.isRefPointer() and plainPath(c, inner)) {
+            if (inner.type.isRefPointer() and isBorrowType(expr.type) and plainPath(c, inner)) {
                 const place = try c.ir.newExpr(.deref, inner.type.cast(.pointer).child_t, expr.node, .{ .expr = inner });
                 try out.append(c.alloc, .{ .place = place, .ex = false, .node = expr.node });
             }

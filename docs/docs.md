@@ -5196,8 +5196,17 @@ for h.xs |x|:
   runs, and the place of a `for` loop until the loop ends. A reference lent as a borrow records its whole target: `h.walk()`
   with a `&H` receiver, `for l |x|` over `l ^[]str`. A borrow of a list or map element records the list or the map
   (`h.m` for `h.m[k]`): it moves its elements when it grows. A span that a `scope` method returns records its receiver:
-  `take(g.xs.span())`, and `take(g.xs)` that lends the list to a `[&]T` parameter, record `g.xs` while `take` runs. A span wrapped in a struct, an option or an `if` expression is not recorded, nor
-  `&g.xs.span()[0]`.
+  `take(g.xs.span())`, and `take(g.xs)` that lends the list to a `[&]T` parameter, record `g.xs` while `take` runs. A borrow
+  that a struct literal or an option argument holds is recorded too: `usew(W{p=&h.*})` for `type W: p &H`, `usew(W{p=h})`,
+  and `useo(&h.*)` for `n ?&H`. `&g.xs.span()[0]` is not recorded.
+  - Recording such a borrow reads the reference before the call, so a call that comes before it in the same value
+    (`two(W2{k=swap(), p=&h.m.*})`) is the compile error '`h.m.*` borrows a place behind a reference inside a value
+    argument, after a call in that value that could change the reference. Keep the reference in a local first
+    (`n := ...`), then borrow through it.'
+  - The value of an `if` or `switch` expression or of `?else` whose branches borrow such places can not be recorded:
+    `usew(if (c) W{p=&h.*} else W{p=h})` is the compile error 'An argument borrows `h.*` behind a reference through the
+    value of an `if` or `switch` expression or `?else`, which this call can not check while it runs. Keep the value in a
+    local first (`w := ...`), then pass it.' A local records it (see below).
 - Assigning a value that owns memory to an overlapping place panics: `g = v`, `h.xs = v`, `h.m[k] = v`, `g.append(v)`.
   The message is 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the
   borrow would point to freed memory. Change it after that call or loop ends.'

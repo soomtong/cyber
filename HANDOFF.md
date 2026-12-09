@@ -111,12 +111,18 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-13 · N-17(사용자: "N-13 진행해", 뒤 인자 엄격함 "추천대로 승인")
+## 방금 끝낸 일: findings N-18(사용자: "건전성 구멍 N-18")
+
+결정 `project_alias_exclusivity.md` 끝 절 "값 인자에 감싼 빌림". `sema_alias.wrappedPlaces`가 값 인자 안 `&p` · `^` 변환 ·
+`scope` 호출 자리를 호출 동안 표시. 값 안 앞선 호출 뒤 `^` 읽기 · 갈래 식 값 인자는 컴파일 오류. Fable 리뷰 반영. 남은
+것 findings N-19(임시 값 필드 인자 구멍, 호출 결과 `^` 변환 누수, 오탐 둘). 다음 제안: N-19 → N-14 · N-15(사용자에게 물음).
+
+## 앞서 끝낸 일: findings N-13 · N-17(사용자: "N-13 진행해", 뒤 인자 엄격함 "추천대로 승인")
 
 결정 `project_alias_exclusivity.md` 끝 절. `&n.next.?`(`?^N`)를 코드 생성하고(`genAddressOf2` `unwrap_nz`), 실행 시간
 표시가 `.?`를 지나 옵션 자리 · 전역까지 보게, `?fn` 같은 소유 안 하는 zero union 옵션 대입도 검사. 곁에 기존 구멍
 N-17(`^M`→`&M` 암묵 변환 `bitcast`를 표시가 몰랐음) 고침. Fable 리뷰 반영. 남은 기존 구멍 findings N-18(빌림을 감싼 값
-인자의 호출 동안 표시). 다음 제안: N-18 → N-14 · N-15(사용자에게 물음).
+인자의 호출 동안 표시).
 
 ## 앞서 끝낸 일: findings N-16 뒤쪽 호출 · 바깥 `?&T` 지역(사용자: HANDOFF "continue")
 

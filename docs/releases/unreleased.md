@@ -511,6 +511,20 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 함수 값 필드 호출이 수신자를 두 번 평가하던 것(`mk().*.f(1)`에서 `mk()`가 두 번 불림)을 고쳤다.
 - `&&` 메서드를 `^T`로 부를 때의 안내가 스스로 푼 `.*`도 센다(`c &&^H`의 `c.set(3)`이면 'write `c.*.*.set(...)`.').
 
+## 값 인자에 감싼 빌림의 호출 동안 검사 (findings N-18)
+
+- 고침(건전성): 빌림을 감싼 값을 값 매개변수로 넘긴 호출이 표시되지 않아, 호출 안에서 다른 이름(전역)으로 그 자리를
+  바꾸면 해제된 메모리를 읽던 것. 구조체 리터럴(`usew(W{p=&m.*})`, `p &M`), 그 안의 `^` 변환(`usew(W{p=m})`), 옵션
+  매개변수(`n ?&M`에 `usem(&m.*)`). 이제 `usem(&m.*)` for `n &M`처럼 'Cannot change `G.xs` while a call or a loop up the
+  stack borrows `m.*`, ...' panic. 호출이 돌려준 `^`의 변환(`W{p=getg()}`)도 같다.
+- 깨지는 변경(컴파일 오류): 값 안에서 앞선 호출 뒤에 `^` 너머 자리를 빌리면(`two(W2{k=swap(), p=&h.m.*})`) '`h.m.*`
+  borrows a place behind a reference inside a value argument, after a call in that value that could change the
+  reference. Keep the reference in a local first (`n := ...`), then borrow through it.'.
+- 깨지는 변경(컴파일 오류): 갈래가 `^` 너머 자리를 빌린 `if` · `switch` 식 · `?else` 값을 실행 코드를 부를 수 있는
+  호출에 바로 넘기면(`usew(if (c) W{p=&m.*} else W{p=m})`, `usem(if (c) &m.* else &m.*)`) 'An argument borrows `m.*`
+  behind a reference through the value of an `if` or `switch` expression or `?else`, which this call can not check while
+  it runs. Keep the value in a local first (`w := ...`), then pass it.'.
+
 ## 참조 옵션의 payload 빌림 (findings N-13 · N-17)
 
 - `nx := &n.next.?`(`next ?^N`)가 'TODO: unwrap_nz' 컴파일 오류이던 것을 고쳤다. 옵션 필드 자리를 가리키고, `none`이면

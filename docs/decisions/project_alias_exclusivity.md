@@ -279,3 +279,27 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 - 테스트: `borrow_unwrap_ref_addr`, `borrow_unwrap_ref_addr_none_panic`, `alias_unwrap_ref_addr_panic`,
   `alias_unwrap_global_panic`, `alias_unwrap_fn_option_panic`, `alias_ref_conv_arg_panic`, `alias_ref_conv_local_panic`,
   `alias_scope_ref_conv_panic`. 저장소 `.cy` 컴파일 결과 바뀜은 새 테스트뿐.
+
+## 값 인자에 감싼 빌림 (2026-12-10, findings N-18)
+
+- 문제: `markCallArgs`의 값 매개변수 갈래가 `scope` 호출 결과만 표시해, 구조체 리터럴(`usew(W{p=&m.*})`), 그 안의 `^`
+  변환(`W{p=m}`), 옵션 매개변수(`n ?&M`에 `&m.*`)로 넘긴 빌림은 호출 동안 표시가 없었다. 호출 안에서 전역으로 그 자리를
+  바꾸면 해제된 `str`을 읽었다.
+- 결정: `sema_alias.wrappedPlaces`가 값 인자의 `.init` · `init_case` · `lift`를 평가 순서대로 걸어 `&p`, 빌림으로의 `^`
+  변환, `scope` 호출의 자리를 모으고, 호출 동안 표시한다(`call_marks`). 실행 코드를 부를 수 없는 호출이면 건너뛴다.
+- 표시는 마지막 `^`를 숨은 지역에 먼저 읽는다(`holdPointer`). 값 안에서 그보다 앞선 부분이 호출이면(`W2{k=swap(),
+  p=&h.m.*}`) 읽는 순서가 바뀐다: 결과가 달라지거나(`&p`) 표시와 인자가 다른 객체를 본다(변환). 이 꼴은 컴파일 오류
+  '`h.m.*` borrows a place behind a reference inside a value argument, after a call in that value that could change the
+  reference. ...'. 지역 `^`(`&m.*`)는 숨은 지역이 필요 없어 괜찮다.
+- 변환의 `^`가 호출 결과면(`W{p=getg()}`) 그 `^`를 숨은 지역에 담고 인자가 그것을 읽는다(전에는 `plainPath`가 아니면
+  조용히 버림).
+- 갈래 식 값을 인자로 넘기면(`usew(if (c) W{p=&m.*} else ...)`, `usem(if (c) &m.* else &m.*)`) 어느 갈래가 돌았는지 몰라
+  표시할 수 없다. 갈래가 `^` 너머 자리를 빌렸으면 컴파일 오류 'An argument borrows `m.*` behind a reference through the
+  value of an `if` or `switch` expression or `?else`, ...'. 지역에 먼저 담으면 지역 표시(`keptPlaces`)가 맡는다.
+  버린 안: 모든 갈래의 자리를 호출 전에 다시 읽어 표시. 돌지 않은 갈래의 `.?` · 인덱스가 panic할 수 있다.
+- `collectPlaces`의 `bitcast`는 빌림 타입으로의 변환만 본다: `as[Ptr[M]] m`은 raw 포인터라 검사하지 않는다(리뷰 3).
+- Fable 리뷰 반영: 위 앞선 호출 · 호출 결과 변환 · 갈래 식 · raw 포인터, `script` 확인을 자리 모으기 앞으로. 남긴 것은
+  findings N-19(임시 값 필드 인자, 호출 결과 `^` 변환 누수, `pick(W{...})` · 구조체 뒤 인자 오탐).
+- 테스트: `alias_wrapped_arg_panic`, `alias_wrapped_conv_arg_panic`, `alias_option_arg_panic`, `alias_wrapped_arg_ok`,
+  `alias_wrapped_after_call_error`, `alias_branch_arg_error`, `alias_wrapped_conv_call_panic`. 저장소 `.cy` 컴파일
+  결과 바뀜은 새 테스트뿐.

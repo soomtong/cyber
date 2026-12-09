@@ -569,6 +569,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_unwrap_global_panic.cy");
     run.case("memory/alias_unwrap_fn_option_panic.cy");
     run.case("memory/alias_ref_conv_local_panic.cy");
+    run.case("memory/alias_wrapped_arg_panic.cy");
+    run.case("memory/alias_wrapped_conv_arg_panic.cy");
+    run.case("memory/alias_option_arg_panic.cy");
+    run.case("memory/alias_wrapped_arg_ok.cy");
+    run.case("memory/alias_wrapped_after_call_error.cy");
+    run.case("memory/alias_branch_arg_error.cy");
+    run.case("memory/alias_wrapped_conv_call_panic.cy");
     run.case("memory/ref_cycle_panic.cy");
     run.case("memory/reborrow_bind_error.cy");
     run.case("memory/reborrow_ex_bind_error.cy");

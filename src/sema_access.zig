@@ -399,7 +399,7 @@ fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, na
             if (try sema_call.get_embedded_sym(c, type_.cast(.struct_t), name, @ptrCast(field))) |embedded_res| {
                 if (embedded_res.sym.type == .field) {
                     const embedded_field = embedded_res.sym.cast(.field);
-                    const final_rec = try semaField(c, rec, @ptrCast(field), embedded_res.field_idx, embedded_res.embedded_t, @ptrCast(field));
+                    const final_rec = try sema_call.semaEmbeddedRec(c, rec, embedded_res, name, @ptrCast(field));
                     return semaField(c, final_rec, @ptrCast(field), embedded_field.idx, embedded_field.type, @ptrCast(field));
                 }
             }

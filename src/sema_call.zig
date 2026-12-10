@@ -1071,24 +1071,58 @@ pub fn recordCallRef(c: *cy.Chunk, node: *ast.Node, func: *cy.Func) void {
 }
 
 const EmbeddedResult = struct {
+    /// The embedded field of the receiver type that leads to `sym`.
     field_idx: usize,
     embedded_t: *cy.Type,
     sym: *cy.Sym,
+    /// `sym` is a member of `embedded_t` itself, not of a type that it embeds in turn.
+    direct: bool,
+    /// How many embedded fields lead to `sym`, 1 when `direct`.
+    depth: u32,
 };
 
-pub fn get_embedded_sym(c: *cy.Chunk, rec_t: *cy.types.Struct, name: []const u8, node: *ast.Node) !?EmbeddedResult {
-    const fields = rec_t.getEmbeddedFields();
-    for (fields) |field| {
+/// The member `name` of a type that `rec_t` embeds, also of a type that an embedded type embeds in turn (`h.a` of
+/// `H` with `m use Mid` and `Mid` with `b use Base`). The member that the fewest embedded fields lead to is found, and
+/// two of them at that depth are an error, like in Go: the order of the fields does not choose.
+pub fn get_embedded_sym(c: *cy.Chunk, rec_t: *cy.types.Struct, name: []const u8, node: *ast.Node) anyerror!?EmbeddedResult {
+    var best: ?EmbeddedResult = null;
+    var tie: ?EmbeddedResult = null;
+    for (rec_t.getEmbeddedFields()) |field| {
+        var found: ?EmbeddedResult = null;
         if (try c.getResolvedSym(&field.embedded_type.sym().head, name, node)) |embedded_sym| {
-            // TODO: Cache result into the receiver type's module as a `EmbeddedField`.
-            return .{
-                .field_idx = field.field_idx,
-                .embedded_t = field.embedded_type,
-                .sym = embedded_sym,
-            };
+            found = .{ .field_idx = field.field_idx, .embedded_t = field.embedded_type, .sym = embedded_sym, .direct = true, .depth = 1 };
+        } else if (field.embedded_type.has_embeddings()) {
+            if (try get_embedded_sym(c, field.embedded_type.cast(.struct_t), name, node)) |inner| {
+                found = .{ .field_idx = field.field_idx, .embedded_t = field.embedded_type, .sym = inner.sym, .direct = false, .depth = inner.depth + 1 };
+            }
+        }
+        const res = found orelse continue;
+        if (best == null or res.depth < best.?.depth) {
+            best = res;
+            tie = null;
+        } else if (res.depth == best.?.depth) {
+            tie = res;
         }
     }
-    return null;
+    if (tie) |other| {
+        const fields = rec_t.fields();
+        const a = fields[best.?.field_idx].sym.head.name();
+        const b = fields[other.field_idx].sym.head.name();
+        return c.reportErrorFmt("`{}` is ambiguous: the embedded fields `{}` and `{}` both have it. Access it through one of them.", &.{v(name), v(a), v(b)}, node);
+    }
+    return best;
+}
+
+/// The receiver `rec` through the embedded fields down to the type that declares `name`, which
+/// `get_embedded_sym` found as `res`.
+pub fn semaEmbeddedRec(c: *cy.Chunk, rec: sema.ExprResult, res: EmbeddedResult, name: []const u8, node: *ast.Node) !sema.ExprResult {
+    var cur = try sema_access.semaField(c, rec, node, res.field_idx, res.embedded_t, node);
+    var step = res;
+    while (!step.direct) {
+        step = (try get_embedded_sym(c, step.embedded_t.cast(.struct_t), name, node)).?;
+        cur = try sema_access.semaField(c, cur, node, step.field_idx, step.embedded_t, node);
+    }
+    return cur;
 }
 
 /// `fiber f(a, b)` is the call `@new_fiber(f, {a, b})` of the core module: the arguments are evaluated now
@@ -1307,7 +1341,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                 const rightSym = (try c.accessResolvedSym(leftRes.type, right_name, callee.right)) orelse b: {
                     if (leftRes.type.has_embeddings()) {
                         if (try get_embedded_sym(c, leftRes.type.cast(.struct_t), right_name, callee.right)) |embedded_res| {
-                            leftRes = try sema_access.semaField(c, leftRes, callee.right, embedded_res.field_idx, embedded_res.embedded_t, callee.right);
+                            leftRes = try semaEmbeddedRec(c, leftRes, embedded_res, right_name, callee.right);
                             break :b embedded_res.sym;
                         }
                     }
@@ -1351,7 +1385,7 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                 // A method of an embedded member is found through every reference too (`h.ea()` of `h ^H`, N-15).
                 if (one_ref.type.getBaseType().has_embeddings()) {
                     if (try get_embedded_sym(c, one_ref.type.getBaseType().cast(.struct_t), right_name, callee.right)) |embedded_res| {
-                        leftRes = try sema_access.semaField(c, one_ref, callee.right, embedded_res.field_idx, embedded_res.embedded_t, callee.right);
+                        leftRes = try semaEmbeddedRec(c, one_ref, embedded_res, right_name, callee.right);
                         break :b embedded_res.sym;
                     }
                 }

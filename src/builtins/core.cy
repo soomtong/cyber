@@ -90,13 +90,13 @@ fn dump_str(val %T) -> str:
 fn dump_str(val &%T, indent int) -> str:
     #if T == str:
         return "'" + val.* + "'"
-    #else type.is_instance_of(T, Slice):
+    #else type.is_instance_of(T, Slice) or type.is_instance_of(T, Span) or type.is_instance_of(T, ConstSpan):
         if val.len() == 0:
             return type.name(T) + '{}'
         out := type.name(T) + '{\n'
         for 0..val.len() |i|:
             out += '  '.repeat(indent+1)
-            out += dump_str(&val[i], indent+1) + '\n'
+            out += dump_elem_str(val, i, indent+1) + '\n'
         out += '  '.repeat(indent)
         out += '}'
         return out
@@ -7261,3 +7261,12 @@ fn @fiber_sleep(ns int):
         for x |elem|:
             parts += to_elem_string(elem)
     return '{' + parts.join(', ') + '}'
+
+-- `dump_str` of the element `i` of a slice or a span, read through a borrow. A `[&const]T` has no `@index_addr`, so
+-- its element is borrowed from its view.
+-fn dump_elem_str(val &%T, i int, indent int) -> str:
+    #if type.is_instance_of(T, ConstSpan):
+        view := val.view()
+        return dump_str(&view[i], indent)
+    #else:
+        return dump_str(&val[i], indent)

@@ -190,6 +190,15 @@ t.eq(dump_str([3]int{1, 2, 3}), '[3]int{\n  1\n  2\n  3\n}')
 t.eq(dump_str([0]int{}), '[0]int{}')
 t.eq(dump_str([]Point{Point{x=1, y=2}}), '[]Point{\n  Point{\n    x: 1\n    y: 2\n  }\n}')
 
+-- dump_str(), a span dumps the elements that it views.
+dnums := []int{1, 2}
+t.eq(dump_str(dnums.span()), '[&]int{\n  1\n  2\n}')
+t.eq(dump_str(dnums.span().const_span()), '[&const]int{\n  1\n  2\n}')
+t.eq(dump_str(dnums.span()[2..]), '[&]int{}')
+darrs := Array[Array[int]]{{1}}
+t.eq(dump_str(darrs.span()), '[&]Array[int]{\n  Array[int]{\n    1\n  }\n}')
+t.eq(dump_str(darrs.span().const_span()), '[&const]Array[int]{\n  Array[int]{\n    1\n  }\n}')
+
 -- dump_str(), references render as their type name.
 t.eq(dump_str(^Point{x=1, y=2}), '^Point')
 

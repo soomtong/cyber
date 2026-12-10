@@ -576,7 +576,7 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 
 - 고침: `print(nums.span())` · `print(s[1..])` · `'%{s}'`가 원소가 아니라 내부 필드(`[&]int{base=1, length=3}`)를 찍던 것.
   이제 `[]T`처럼 `{1, 2, 3}`이다. `[&const]T`도 같고(`'ab'.span()`은 `{a, b}`), 복사할 수 없는 원소(`[&]Array[int]`)는
-  빌려 읽는다. `str(s)`는 `str(nums)`처럼 전과 같이
+  빌려 읽는다. `dump` · `dump_str`도 span을 `[&]int{` 아래 한 줄에 원소 하나씩 찍는다. `str(s)`는 `str(nums)`처럼 전과 같이
   컴파일 오류다.
 
 ## 참조 너머의 `cunion` case와 임베딩 멤버 (findings N-14 · N-15)
@@ -593,7 +593,11 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   borrow type `&int`. Use `Ptr[T]`.'. case 생성자 · 대입이 빌림을 검사하지 않아 빌림이 가리키는 지역보다 오래 살 수 있었다.
 - 고침: 구조체가 아닌 타입을 임베딩하면(`b use U`) 'Error: FormatError'이던 문구를 'Embedded field must be a struct type,
   got c_union'으로.
-- 남긴 것: 두 겹 임베딩(`Mid`가 `use Base`이고 `H`가 `use Mid`)의 안쪽 멤버는 전처럼 `h.a`로 찾지 못한다.
+- 고침: 두 겹 임베딩(`Mid`가 `b use Base`이고 `H`가 `m use Mid`)의 안쪽 멤버를 `h.a` · `h.twice()`로 찾지 못하던 것
+  ('Field `a` does not exist in `H`.'). 읽기 · 대입 · 메서드 호출 모두 되고, 가까운 임베딩 멤버가 먼저다.
+- 깨지는 변경(컴파일 오류): 같은 깊이의 두 임베딩 필드가 같은 이름을 가지면(`a use A`와 `b use B`에 모두 `x`) 전에는 먼저
+  선언된 필드가 골라졌다. 이제 Go처럼 '`x` is ambiguous: the embedded fields `a` and `b` both have it. Access it through
+  one of them.'이다. 깊이가 다르면 얕은 쪽이 필드 순서와 상관없이 골라진다.
 
 ## 참조 옵션의 payload 빌림 (findings N-13 · N-17)
 

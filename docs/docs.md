@@ -1229,7 +1229,7 @@ print('%{&Point{x=1, y=2}}')        --> Point{x=1, y=2}
 print(a)                            --> {1, 2}, and `a` is moved
 ```
 
-`dump` and `dump_str` render the same values over several lines for inspection. Each struct field or sequence element takes its own line, slices and vectors carry their type name, and scalars render like `print`:
+`dump` and `dump_str` render the same values over several lines for inspection. Each struct field or sequence element takes its own line, slices, spans and vectors carry their type name, and scalars render like `print`:
 ```cy
 dump([]Point{Point{x=1, y=2}})
 --> []Point{
@@ -2442,7 +2442,7 @@ fn bump(x &Box):
     x.set(x.a * 2)  -- `x.b.set(...)`
 ```
 
-Only the embedded type's own members are found: a member of a type that `Base` embeds in turn is reached through the field: `x.b.v`, not `x.v`.
+A member of a type that `Base` embeds in turn is found too (`x.v` for `x.b.inner.v`). The member that the fewest embedded fields lead to is found, whatever the order of the fields. Two at that depth are an error: '`v` is ambiguous: the embedded fields `b` and `c` both have it. Access it through one of them.' Only named members are found this way: a nearer method hides a deeper field of the same name, and an `@get` of an embedded type is not used for the containing type. A public member is found through a private embedding field, like in Go.
 
 Since the embedding field is named, it can be used just like any other field:
 ```cy

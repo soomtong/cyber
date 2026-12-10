@@ -795,6 +795,8 @@ fn test_types(run: *Runner) void {
     run.case("types/type_alias.cy");
     run.case("types/type_alias_path_decl_error.cy");
     run.case("types/type_embedding.cy");
+    run.case("types/type_embedding_ambiguous_error.cy");
+    run.case("types/type_embedding_nested.cy");
     run.case("types/type_embedding_ref.cy");
     run.case("types/newtype.cy");
     run.case("types/newtype_ops_declared_error.cy");

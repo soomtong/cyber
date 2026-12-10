@@ -2428,6 +2428,21 @@ print(c.double())
 --> 246
 ```
 
+The members of an embedded type are found through a reference too, and an embedded field is assigned like a field of the containing type:
+```cy
+fn (&Base) set(n int):
+    self.a = n
+
+type Box:
+    b use Base
+
+fn bump(x &Box):
+    x.a += 1        -- `x.b.a += 1`
+    x.set(x.a * 2)  -- `x.b.set(...)`
+```
+
+Only the embedded type's own members are found: a member of a type that `Base` embeds in turn is reached through the field: `x.b.v`, not `x.v`.
+
 Since the embedding field is named, it can be used just like any other field:
 ```cy
 print(c.b.a)
@@ -9080,12 +9095,23 @@ A `cunion` may contain:
 * Primitive types.
 * `enum` types.
 
+A borrow type (`&T`) is not a case payload: a union does not track what its case borrows. Use `Ptr[T]`.
+
 A `cunion` type is constructed with a case wrapping its payload:
 ```cy
 cdata := Data.i(123)
 
 print(cdata.i)
 --> 123
+```
+
+Assigning a case stores its payload at the start of the union, like C, and leaves the rest of the bytes as they were. A case is read and assigned through a reference too:
+```cy
+cdata.i = 7
+dr := &cdata
+dr.f = 2.5
+print(cdata.f)
+--> 2.5
 ```
 
 ## Zero values.

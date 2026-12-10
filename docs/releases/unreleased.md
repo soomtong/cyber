@@ -572,6 +572,22 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 고침(오탐): 리터럴의 일부를 넘긴 호출을 복합 대입에 쓰면(`t += rdm(W3{p=&m.*, q=&m.*}.p)`, `t += rdm([2]W{..}[k].p)`)
   '... a later call or change of this statement ...' 컴파일 오류이던 것.
 
+## 참조 너머의 `cunion` case와 임베딩 멤버 (findings N-14 · N-15)
+
+- 고침: `cunion` case를 참조 너머에서 읽으면(`ur := &u; ur.a`, `u ^U`의 `u.a`) 'Type `U` does not have a field named
+  `a`.' 컴파일 오류이던 것. case 대입(`u.a = 9`, `ur.a += 1`, 전역 `G.a = 1`)은 값에서도 같은 오류였다. 이제 대입은 C처럼
+  payload를 union의 앞자리에 쓴다(다른 case의 남은 바이트는 그대로).
+- 고침: 임베딩 멤버(`b use Base`)의 메서드를 참조 너머에서 부르면(`h ^H`의 `h.ea()`) 'Can not find the symbol `ea` in
+  `^H`.'이던 것, 임베딩 멤버의 필드에 대입하면(`h.a = 8`) 값에서도 'Field `a` does not exist in `H`.'이던 것. 대입은
+  `h.b.a = 8`과 같은 규칙을 따른다(메모리를 가진 필드를 `&H` 너머에서 바꾸면 'Cannot replace a managed value through a
+  shared borrow. ...').
+- 고침: 구조체 case 안의 필드 대입(`u.p.y = 9`)이 컴파일러 panic('Expected .field, found .case.')이던 것.
+- 깨지는 변경(컴파일 오류): `cunion` case의 payload가 빌림 타입이면(`case r &int`) 'A `cunion` type cannot contain the
+  borrow type `&int`. Use `Ptr[T]`.'. case 생성자 · 대입이 빌림을 검사하지 않아 빌림이 가리키는 지역보다 오래 살 수 있었다.
+- 고침: 구조체가 아닌 타입을 임베딩하면(`b use U`) 'Error: FormatError'이던 문구를 'Embedded field must be a struct type,
+  got c_union'으로.
+- 남긴 것: 두 겹 임베딩(`Mid`가 `use Base`이고 `H`가 `use Mid`)의 안쪽 멤버는 전처럼 `h.a`로 찾지 못한다.
+
 ## 참조 옵션의 payload 빌림 (findings N-13 · N-17)
 
 - `nx := &n.next.?`(`next ?^N`)가 'TODO: unwrap_nz' 컴파일 오류이던 것을 고쳤다. 옵션 필드 자리를 가리키고, `none`이면

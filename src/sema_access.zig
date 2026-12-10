@@ -343,8 +343,17 @@ fn semaAccessChoicePayload(c: *cy.Chunk, rec: sema.ExprResult, name: []const u8,
 /// private ones included (docs/decisions/project_symbol_visibility.md).
 fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, name: []const u8, field: *ast.Node, check_visible: bool) !sema.ExprResult {
     // The member is looked up in the base type through every reference, and the code generator takes one.
-    const rec = try sema_expr.derefToOneRef(c, rec_, rec_n);
+    var rec = try sema_expr.derefToOneRef(c, rec_, rec_n);
     var type_ = rec.type;
+
+    // A case of a `cunion` behind a reference (`ur.a` of `ur &U`) is read from the union it points to (N-14).
+    if (type_.getRefLikeChild()) |child_t| {
+        if (child_t.kind() == .c_union) {
+            rec = try sema_move.semaManage(c, rec, rec_n);
+            rec = try sema_expr.semaDeref(c, rec, rec_n);
+            type_ = rec.type;
+        }
+    }
 
     if (type_.kind() == .c_union) {
         const mod = type_.sym().getMod();

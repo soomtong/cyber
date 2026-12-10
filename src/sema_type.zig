@@ -517,6 +517,13 @@ pub fn resolve_cunion_type(c: *cy.Chunk, c_union: *cy.types.CUnion, node: *ast.N
         if (payload_t.has_copy_ctor()) {
             return c.reportError("A `cunion` type cannot contain a managed type.", case.payload_t);
         }
+        if (payload_t.info.borrow_only) {
+            // A union case is not checked as a borrow: its constructor and its assignment would let a borrow outlive
+            // what it points to.
+            const type_name = try c.sema.allocTypeName(payload_t);
+            defer c.alloc.free(type_name);
+            return c.reportErrorFmt("A `cunion` type cannot contain the borrow type `{}`. Use `Ptr[T]`.", &.{v(type_name)}, case.payload_t);
+        }
 
         const payload_size = payload_t.size();
         if (payload_size > max_payload_size) {
@@ -1099,7 +1106,7 @@ pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.
         if (field.embedded) {
             if (field_t.kind() != .struct_t) {
                 return c.reportErrorFmt(
-                    "Embedded field must be a struct type, got {s}",
+                    "Embedded field must be a struct type, got {}",
                     &.{v(@tagName(field_t.kind()))},
                     @ptrCast(field)
                 );

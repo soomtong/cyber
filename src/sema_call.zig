@@ -1348,9 +1348,10 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
                         break :b sym;
                     }
                 }
-                if (leftRes.type.has_embeddings()) {
-                    if (try get_embedded_sym(c, leftRes.type.cast(.struct_t), right_name, callee.right)) |embedded_res| {
-                        leftRes = try sema_access.semaField(c, leftRes, callee.right, embedded_res.field_idx, embedded_res.embedded_t, callee.right);
+                // A method of an embedded member is found through every reference too (`h.ea()` of `h ^H`, N-15).
+                if (one_ref.type.getBaseType().has_embeddings()) {
+                    if (try get_embedded_sym(c, one_ref.type.getBaseType().cast(.struct_t), right_name, callee.right)) |embedded_res| {
+                        leftRes = try sema_access.semaField(c, one_ref, callee.right, embedded_res.field_idx, embedded_res.embedded_t, callee.right);
                         break :b embedded_res.sym;
                     }
                 }

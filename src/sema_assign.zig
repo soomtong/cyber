@@ -127,7 +127,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     }
 }
 
-fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_: sema.ExprResult, access_right_n: *ast.Node, access_right_name: []const u8, right: *ast.Node, opts: AssignOptions, node: *ast.Node) !void {
+fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_: sema.ExprResult, access_right_n: *ast.Node, access_right_name: []const u8, right: *ast.Node, opts: AssignOptions, node: *ast.Node) anyerror!void {
     if (rec_.resType == .sym) {
         const right_sym = try c.getResolvedSymOrFail(rec_.data.sym, access_right_name, right);
         try c.checkResolvedSymIsDistinct(right_sym, right);
@@ -153,6 +153,16 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
     const mod = type_.sym().getMod();
 
     const sym = mod.getSym(access_right_name) orelse {
+        // A field of an embedded member (`h.a = 8` of `b use Base`) is assigned in the member, also through a
+        // reference (N-15).
+        if (type_.has_embeddings()) {
+            if (try sema_call.get_embedded_sym(c, type_.cast(.struct_t), access_right_name, access_right_n)) |embedded_res| {
+                if (embedded_res.sym.type == .field) {
+                    const member = try sema_access.semaField(c, rec, rec_n, embedded_res.field_idx, embedded_res.embedded_t, access_right_n);
+                    return semaAssignToAccessStmt(c, var_start, rec_n, member, access_right_n, access_right_name, right, opts, node);
+                }
+            }
+        }
         if (try c.getResolvedSym(&type_.sym().head, "@set", access_right_n)) |sym| {
             const func_sym = try sema_call.requireFuncSym(c, sym, node);
 
@@ -179,6 +189,21 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
     };
 
     try cy.module.check_sym_visible(c, sym, access_right_n);
+    if (sym.type == .union_case and type_.kind() == .c_union) {
+        // `u.a = 9` of a `cunion` stores the payload at the start of the union, like C (N-14).
+        const case = sym.cast(.union_case);
+        const loc = try c.ir.newExpr(.field, case.payload_t, access_right_n, .{
+            .idx = 0,
+            .rec = rec.ir,
+        });
+        const right_res = try c.semaExprOrOpAssignBinExpr(right, sema.Cstr.initRequire(case.payload_t), opts.rhsOpAssignBinExpr);
+        const right_ir = try checkUnmanagedWrite(c, loc, case.payload_t, right_res, right, node);
+        _ = try c.ir.pushStmt(.set_field, node, .{
+            .field = loc,
+            .right = right_ir,
+        });
+        return;
+    }
     if (sym.type != .field) {
         return sema_access.reportNotField(c, type_sym.type.name(), access_right_name, sym, access_right_n);
     }
@@ -211,7 +236,8 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
     }
 
     if (rec.type.kind() == .struct_t) {
-        if (rec.resType == .value_field) {
+        // A struct case of a `cunion` (`u.p.y = 9`) is a `.case` expression.
+        if (rec.resType == .value_field and rec.ir.code == .field) {
             rec.ir.cast(.field).member_cont = true;
         }
     }

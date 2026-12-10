@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-10): 0.5.10 릴리스 뒤, findings N-20 끝
+# HANDOFF (2026-12-10): 0.5.10 릴리스 뒤, findings N-14 · N-15 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,13 +111,21 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-20(사용자: "continue from you suggestion")
+## 방금 끝낸 일: findings N-14 · N-15(사용자: "continue")
+
+`cunion` case를 참조 너머에서 읽고(`semaAccessFieldName`이 참조를 한 번 풂), case 대입은 값 · 참조 모두 offset 0
+`set_field`(C처럼 앞자리만 씀). 임베딩 멤버의 메서드는 참조 너머에서도 찾고(`semaCallExpr`), 임베딩 필드 대입은 멤버로
+`semaField` 후 `semaAssignToAccessStmt`를 되풀이. 남긴 것: 두 겹 임베딩의 안쪽 멤버(`h.a`, 전부터 읽기도 안 됨).
+Fable 리뷰 반영: 빌림 payload case는 선언 오류(깨지는 변경), 구조체 case 필드 대입 panic 고침, 임베딩 오류 문구 고침.
+테스트 `types/cunion_ref` · `cunion_case_assign_type_error` · `cunion_borrow_case_error` · `type_embedding_ref`.
+
+## 앞서 끝낸 일: findings N-20(사용자: "continue from you suggestion")
 
 결정 `project_alias_exclusivity.md` 끝 절 "리터럴 너머 빌림의 남은 꼴과 `scope` 호출 중 참조 교체". `tempSlot` ·
 `lentTempSlot` · `tempRoot`가 리터럴의 인덱스(상수가 아니면 전체) · 옵션 풀기(변환 포함) · 수신자 · 빌림 필드 너머 `&p` ·
 `scope` 값 사슬을 따라 표시, 갈래 값 필드 · 수신자는 컴파일 오류. `scope` 매개변수 인자는 가는 길의 참조를 모두 호출 동안
 표시(`markArg`, 함수 값 호출 포함). 보수적: 결과를 담지 않아도, 참조를 든 객체의 배타 빌림도 panic(문서화). Fable 리뷰
-반영. 다음 제안: N-14 · N-15(사용자에게 물음).
+반영.
 
 ## 앞서 끝낸 일: findings N-19(사용자: HANDOFF "continue")
 

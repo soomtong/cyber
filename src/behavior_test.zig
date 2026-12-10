@@ -702,7 +702,10 @@ fn test_types(run: *Runner) void {
     run.case("types/choice_type.cy");
     run.case("types/choice_unwrap_panic.cy");
     run.case("types/cstructs.cy");
+    run.case("types/cunion_borrow_case_error.cy");
+    run.case("types/cunion_case_assign_type_error.cy");
     run.case("types/cunion_dup_case_error.cy");
+    run.case("types/cunion_ref.cy");
     run.case("types/enum_dup_case_error.cy");
     run.case("types/enums.cy");
     run.case("types/enum_cases.cy");
@@ -792,6 +795,7 @@ fn test_types(run: *Runner) void {
     run.case("types/type_alias.cy");
     run.case("types/type_alias_path_decl_error.cy");
     run.case("types/type_embedding.cy");
+    run.case("types/type_embedding_ref.cy");
     run.case("types/newtype.cy");
     run.case("types/newtype_ops_declared_error.cy");
     run.case("types/newtype_ops_eq_error.cy");

@@ -126,6 +126,27 @@ pub const Type = extern struct {
         return self.kind() == .struct_t and self.cast(.struct_t).hasEmbeddings();
     }
 
+    /// The types that `self` embeds, also those that they embed in turn, nearer ones first. At most `buf.len`.
+    pub fn embeddedTypes(self: *Type, buf: []*Type) []*Type {
+        var n: usize = 0;
+        var next: usize = 0;
+        var cur: *Type = self;
+        while (true) {
+            if (cur.has_embeddings()) {
+                for (cur.cast(.struct_t).getEmbeddedFields()) |field| {
+                    // A type that two embeddings lead to is listed once.
+                    if (std.mem.findScalar(*Type, buf[0..n], field.embedded_type) != null) continue;
+                    if (n == buf.len) return buf[0..n];
+                    buf[n] = field.embedded_type;
+                    n += 1;
+                }
+            }
+            if (next == n) return buf[0..n];
+            cur = buf[next];
+            next += 1;
+        }
+    }
+
     pub fn isCZeroEligible(self: *Type) bool {
         switch (self.id()) {
             else => {

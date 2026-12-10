@@ -598,6 +598,10 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 깨지는 변경(컴파일 오류): 같은 깊이의 두 임베딩 필드가 같은 이름을 가지면(`a use A`와 `b use B`에 모두 `x`) 전에는 먼저
   선언된 필드가 골라졌다. 이제 Go처럼 '`x` is ambiguous: the embedded fields `a` and `b` both have it. Access it through
   one of them.'이다. 깊이가 다르면 얕은 쪽이 필드 순서와 상관없이 골라진다.
+- 고침: 임베딩 멤버의 이름 힌트와 LSP 완성. `h.twise()`는 이제 'Did you mean `twice`?', `h.twice`는 'Did you mean the
+  method `twice()`?'이고, `h.` 완성 목록에 임베딩된 타입(두 겹 포함)의 멤버가 나온다. 정의로 이동도 임베딩 필드를 가리킨다.
+- 고침: 이름 힌트가 다른 모듈의 private 멤버를 제안하던 것(`h.helpr()`에 'Did you mean `helper`?'). 자기 타입에서는
+  오타 자리에 'Can not access the private field `secret` in `Base`.'가 나기도 했다. 이제 보이는 이름만 제안한다.
 
 ## 참조 옵션의 payload 빌림 (findings N-13 · N-17)
 

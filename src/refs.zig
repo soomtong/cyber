@@ -657,6 +657,11 @@ pub fn members(compiler: *cy.Compiler, pos: u32) ![]const Item {
     const value_t = type_ orelse return items.finish();
     const base_t = value_t.getBaseType();
     if (base_t.sym().head.getMod()) |mod| try items.addModule(mod);
+    // The members of embedded types, nearer ones first. A name that is already listed hides a deeper one.
+    var types_buf: [32]*cy.Type = undefined;
+    for (base_t.embeddedTypes(&types_buf)) |embedded_t| {
+        if (embedded_t.sym().head.getMod()) |mod| try items.addModule(mod);
+    }
     return items.finish();
 }
 

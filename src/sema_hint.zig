@@ -121,12 +121,14 @@ pub fn suggestMember(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast
         }
     }
 
-    // A member whose name is close. Short names only match one edit away.
-    const mods = [_]?*cy.Module{
-        base_t.sym().getMod(),
-        if (base_t.sym().instance) |inst| (if (inst.type == .sym) inst.getSymTemplate().getMod() else null) else null,
-    };
-    if (closestSym(&mods, name)) |cand| {
+    // A member whose name is close, also one of an embedded type (`h.twise()` for `twice` of `b use Base`). Short
+    // names only match one edit away.
+    var mods_buf: [66]?*cy.Module = undefined;
+    typeMods(base_t, mods_buf[0..2]);
+    var types_buf: [32]*cy.Type = undefined;
+    const embedded = base_t.embeddedTypes(&types_buf);
+    for (embedded, 0..) |t, i| typeMods(t, mods_buf[2 + 2 * i ..][0..2]);
+    if (closestSym(c, mods_buf[0 .. 2 + 2 * embedded.len], name, node)) |cand| {
         setSuggestNew("{s}", .{cand});
         return std.fmt.bufPrint(&suggest_buf, " Did you mean `{s}`?", .{cand}) catch "";
     }
@@ -275,7 +277,7 @@ pub fn suggestModuleSym(c: *cy.Chunk, mod_sym: *cy.Sym, name: []const u8, node: 
     }
     // A symbol whose name is close, like `suggestMember`.
     const mod = mod_sym.getMod() orelse return "";
-    if (closestSym(&.{mod}, name)) |cand| {
+    if (closestSym(c, &.{mod}, name, node)) |cand| {
         setSuggestNew("{s}", .{cand});
         return std.fmt.bufPrint(&suggest_buf, " Did you mean `{s}`?", .{cand}) catch "";
     }
@@ -283,7 +285,15 @@ pub fn suggestModuleSym(c: *cy.Chunk, mod_sym: *cy.Sym, name: []const u8, node: 
 }
 
 /// The symbol of `mods` whose name is closest to `name`, within two edits (one for a short name).
-fn closestSym(mods: []const ?*cy.Module, name: []const u8) ?[]const u8 {
+/// The modules that declare the members of `t`: its own and, for a template instance (`Box[int]`), the template's,
+/// which holds the methods.
+fn typeMods(t: *cy.Type, out: *[2]?*cy.Module) void {
+    out[0] = t.sym().getMod();
+    out[1] = if (t.sym().instance) |inst| (if (inst.type == .sym) inst.getSymTemplate().getMod() else null) else null;
+}
+
+/// A private symbol of another module is not suggested: using it is an error too.
+fn closestSym(c: *cy.Chunk, mods: []const ?*cy.Module, name: []const u8, node: *ast.Node) ?[]const u8 {
     const max_dist: usize = if (name.len >= 5) 2 else if (name.len >= 3) 1 else 0;
     if (max_dist == 0) return null;
     var best: ?[]const u8 = null;
@@ -295,6 +305,7 @@ fn closestSym(mods: []const ?*cy.Module, name: []const u8) ?[]const u8 {
             const cand = entry.key_ptr.*;
             if (cand.len == 0 or !(std.ascii.isAlphabetic(cand[0]) or cand[0] == '_')) continue;
             if (std.mem.eql(u8, cand, name)) continue;
+            if (!cy.module.is_sym_visible(c, entry.value_ptr.*, node)) continue;
             // An internal member (`_len`) is only suggested for a name that is written like one.
             if (cand[0] == '_' and name[0] != '_') continue;
             const d = editDistance(name, cand, best_dist) orelse continue;
@@ -312,7 +323,7 @@ pub fn suggestField(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast.
     suggest_new = "";
     if (name.len <= 64) {
         const own_t = rec_t.getRefLikeChild() orelse rec_t;
-        if (try c.accessResolvedSym(own_t, name, node)) |sym| {
+        if ((try c.accessResolvedSym(own_t, name, node)) orelse embeddedSym(own_t, name)) |sym| {
             if (sym.type == .func) {
                 setSuggestNew("{s}()", .{name});
                 return std.fmt.bufPrint(&suggest_buf, " Did you mean the method `{s}()`?", .{name}) catch "";
@@ -330,7 +341,7 @@ pub fn suggestField(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast.
     @memcpy(target_buf[0..target_src.len], target_src);
     const target = target_buf[0..target_src.len];
     const base_t = rec_t.getRefLikeChild() orelse rec_t;
-    const sym = (try c.accessResolvedSym(base_t, target, node)) orelse return hint;
+    const sym = (try c.accessResolvedSym(base_t, target, node)) orelse embeddedSym(base_t, target) orelse return hint;
     if (sym.type != .func) {
         return hint;
     }
@@ -338,8 +349,23 @@ pub fn suggestField(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast.
     return std.fmt.bufPrint(&suggest_buf, " Did you mean the method `{s}()`?", .{target}) catch "";
 }
 
+/// The member `name` of the nearest type that `t` embeds, without the ambiguity error of a lookup.
+fn embeddedSym(t: *cy.Type, name: []const u8) ?*cy.Sym {
+    var types_buf: [32]*cy.Type = undefined;
+    for (t.embeddedTypes(&types_buf)) |embedded_t| {
+        var mods: [2]?*cy.Module = undefined;
+        typeMods(embedded_t, &mods);
+        for (mods) |opt_mod| {
+            const mod = opt_mod orelse continue;
+            if (mod.getSym(name)) |sym| return sym;
+        }
+    }
+    return null;
+}
+
+/// Whether `type_` or a type that it embeds has the member `name`.
 fn hasMember(c: *cy.Chunk, type_: *cy.Type, name: []const u8, node: *ast.Node) !bool {
-    return (try c.accessResolvedSym(type_, name, node)) != null;
+    return (try c.accessResolvedSym(type_, name, node)) != null or embeddedSym(type_, name) != null;
 }
 
 /// Levenshtein distance, or null when it is more than `limit`.

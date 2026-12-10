@@ -892,6 +892,41 @@ test "Completion lists members and names for source that is being typed." {
     try t.expect(findItem(list, "y") != null);
 }
 
+test "Completion lists the members of embedded types." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+
+    const src =
+        \\type Base:
+        \\    a int
+        \\
+        \\fn (&Base) twice() -> int:
+        \\    return self.a * 2
+        \\
+        \\type Mid:
+        \\    k int
+        \\    b use Base
+        \\
+        \\type H:
+        \\    m use Mid
+        \\
+        \\h := H{m=Mid{k=1, b=Base{a=2}}}
+        \\w := h.
+    ;
+    try s.open(main_uri, 1, src);
+    const line: u32 = @intCast(std.mem.count(u8, src, "\n"));
+    const reply = try s.requestAt("textDocument/completion", main_uri, line, 7);
+    const list = items(reply, &.{ "result", "items" });
+    // Its own member, then those of `Mid` and of `Base` that `Mid` embeds.
+    try t.expect(findItem(list, "m") != null);
+    try t.expect(findItem(list, "k") != null);
+    try t.expect(findItem(list, "b") != null);
+    try t.expect(findItem(list, "a") != null);
+    try t.expectEqualStrings("fn (&Base) twice() -> int", str(findItem(list, "twice").?, &.{"detail"}));
+}
+
 test "Signature help shows the function that is being called." {
     var s: Session = undefined;
     try s.init();

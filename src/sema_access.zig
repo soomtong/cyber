@@ -586,6 +586,11 @@ pub fn semaField(c: *cy.Chunk, rec: sema.ExprResult, rec_n: *ast.Node, idx: usiz
     var final_rec = rec;
     if (!rec.addressable) {
         final_rec = try sema_move.semaManage(c, rec, rec_n);
+        // A borrow field of a struct literal (`W{p=&m.*}.p`): the literal is kept for the statement, so that a local
+        // can not keep what is read through the borrow (N-19).
+        if (field_t.isRefLike() and final_rec.ir.code == .init) {
+            final_rec = try sema_move.semaEnsureAddressable(c, final_rec, rec_n);
+        }
     }
     const expr = try c.ir.newExpr(.field, field_t, node, .{
         .idx = @intCast(idx),
@@ -596,8 +601,10 @@ pub fn semaField(c: *cy.Chunk, rec: sema.ExprResult, rec_n: *ast.Node, idx: usiz
     const parent_local = final_rec.recParentLocal();
     var res = sema.ExprResult.initField(expr, parent_local);
 
-    // final_rec is ensured to be addressable.
-    res.addressable = final_rec.addressable;
+    // final_rec is ensured to be addressable. A field behind a reference or a borrow lives where it points, even when
+    // the borrow itself is a temporary value (`W{p=&m.*}.p.xs`, N-19): copying it into a hidden local would release
+    // it.
+    res.addressable = final_rec.addressable or rec.type.isRefLike();
     if (rec.check_struct_field_access and rec.type.kind() == .struct_t) {
         step_member_access_path(c, rec.type, idx, field_t);
         try check_struct_access_path(c, node);

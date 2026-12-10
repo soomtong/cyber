@@ -303,3 +303,31 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 - 테스트: `alias_wrapped_arg_panic`, `alias_wrapped_conv_arg_panic`, `alias_option_arg_panic`, `alias_wrapped_arg_ok`,
   `alias_wrapped_after_call_error`, `alias_branch_arg_error`, `alias_wrapped_conv_call_panic`. 저장소 `.cy` 컴파일
   결과 바뀜은 새 테스트뿐.
+
+## 임시 값 필드 인자와 호출 결과 `^` 변환 (2026-12-10, findings N-19)
+
+- 임시 값 필드: `usem(W{p=&m.*}.p)`처럼 구조체 리터럴에서 읽은 필드를 넘기면 빌림 갈래(`address_of` · 포인터 · `scope`
+  호출)에 걸리지 않아 표시가 없었다. `sema_alias.tempFieldSlot`이 필드 읽기를 따라 리터럴의 그 필드 값 자리로 가고,
+  `wrappedPlaces`가 그 값만 걷는다(다른 필드의 빌림은 표시하지 않는다). 앞 필드가 실행 코드를 부를 수 있으면
+  `after_call`(N-18의 규칙).
+- 메모리를 가진 리터럴은 `semaManage`가 숨은 `_temp` 지역에 먼저 담는다. 필드는 그 지역의 초기값(`declare_local.init`)을
+  따라간다(`hiddenLocalDecl`). 거기서 `holdPointer`가 필요한 자리(`&h.m.*`, `W{p=h.m}`)는 컴파일 오류: 숨은 지역은
+  표시보다 먼저 선언되어 그 초기값이 뒤에 선언되는 `_ref`를 읽을 수 없고, 표시가 경로를 다시 읽으면 사이의 문장이
+  참조를 바꿀 수 있다. 지역 `^`(`&m.*`)는 괜찮다.
+- 호출 결과 `^` 변환: `sema_lit`의 `^T` → `&T` 암묵 변환이 소유한 값(호출 결과)을 `bitcast`로 덮어 놓지 않았다(누수).
+  이제 `semaManage`로 문장 동안 숨은 지역에 담고 빌림의 부모를 그 지역으로 한다. `&getg().*`와 같은 꼴이라, 지역에 담으면
+  'Cannot assign to local ... shorter lifetime.'이다. 인자 자리는 그대로 된다.
+- 오탐: `noteCallOfCreated`가 인자 자체가 `&p` · 호출 · 지역일 때만 `later`를 지워, 구조체 리터럴 · 옵션 · 임시 값 필드
+  안의 빌림은 그 호출이 표시하는데도 `later`로 남았다(`r := pick(W{p=&m.*})`). `clearWrapped`가 `wrappedPlaces`가 걷는
+  부분을 같이 지운다.
+- 오탐이 아니라고 본 것: `usex(X{p=&&m.*}, rd(W{p=&m.*}))`의 뒤 인자 오류. 리터럴 안 빌림은 리터럴을 만들 때 잡히고 그
+  뒤에 `rd`가 돈다(N-16 규칙). 최상위 `exm(&&m.*, rd(...))`가 되는 것은 `&p`를 다른 인자 뒤에 잡기 때문(F-260).
+- 빌림 필드 너머 읽기: `semaField`가 수신자가 빌림 · 포인터면 결과를 주소 있는 자리로 본다. 전에는 임시 수신자
+  (`W{p=&m.*}.p`) 너머 `.xs`가 주소 없는 값이 되어 `semaEnsureAddressable`이 retain 없이 숨은 지역에 복사하고 문장 끝에
+  놓았다(원본 해제). 리터럴의 빌림 필드를 읽으면 리터럴을 문장 동안의 숨은 지역에 담아, 그 너머를 지역에 담으면
+  'shorter lifetime' 오류다(`r := &W{p=&m.*}.p.xs[0]`, N-1 표시가 리터럴 안을 따라가지 못한다). 그래서 `rdm(W{p=&G.*}.p)`
+  같은 비지역 `^` 경로는 위 `reportWrappedInLocal` 오류가 된다.
+- Fable 리뷰 반영: 숨은 지역 안 builtin `scope` 호출(`VS{sp=h.m.xs.span(), ...}.sp`)이 `holdPointer`로 선언 전 지역을
+  읽던 컴파일러 panic, 숨은 매개변수(`$self`)의 선언 없음, 위 빌림 필드 너머 읽기. 남긴 기존 구멍은 findings N-20.
+- 테스트: `alias_wrapped_field_arg_panic`, `alias_wrapped_field_local_panic`, `alias_wrapped_field_error`,
+  `alias_wrapped_field_after_call_error`, `alias_ref_conv_call_ok`, `alias_ref_conv_call_local_error`.

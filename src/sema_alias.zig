@@ -13,6 +13,7 @@ const sema_expr = cy.sema_expr;
 const sema_lit = cy.sema_lit;
 const sema_local = cy.sema_local;
 const sema_call = cy.sema_call;
+const sema_move = cy.sema_move;
 const bt = cy.types.BuiltinTypes;
 const v = cy.fmt.v;
 
@@ -205,6 +206,20 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         const from_ptr = ptr_slot.*.type.kind() == .pointer;
         if (!from_ptr and arg.code != .address_of) {
             if (script_) try checkBranchArg(c, arg);
+            // A borrow field read out of a struct literal (`usem(W{p=&m.*}.p)`, N-19).
+            if (script_ and arg.code == .field) {
+                var w: Wrapped = .{};
+                defer w.places.deinit(c.alloc);
+                if (tempFieldSlot(c, arg, &w)) |field_slot| {
+                    try wrappedPlaces(c, field_slot, &w);
+                    for (w.places.items) |p| {
+                        const anchor = (try anchorOf(c, p.place, .initTemp(), node)) orelse continue;
+                        const id = try mark(c, anchor, p.ex, p.node, .initTemp());
+                        try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
+                    }
+                    continue;
+                }
+            }
             // A borrow that a `scope` call returned (`use(first(&h), h)`): the places that call borrows.
             if (try scopeReceiver(c, arg)) |rec| {
                 if (script == null) script = callMayRunScript(c, callee, args, skip);
@@ -243,6 +258,9 @@ const Wrapped = struct {
     places: std.ArrayListUnmanaged(BorrowedPlace) = .empty,
     /// A part of the value before this one can run code of the program.
     after_call: bool = false,
+    /// The value is the initializer of a hidden local that the statement declared before the marks (`tempFieldSlot`):
+    /// a pointer can not be read into another hidden local before it.
+    in_local: bool = false,
 };
 
 /// The places that the value argument at `slot` borrows: `&p`, a reference converted to a borrow (`W{p=m}`) and the
@@ -257,10 +275,16 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
             for (init.args[0..init.nargs]) |*arg| try wrappedPlaces(c, arg, w);
         },
         .init_case => try wrappedPlaces(c, &expr.cast(.init_case).child, w),
+        .field => {
+            // A field of a struct literal (`usem(W{p=&m.*}.p)`): the borrows of that field's value (N-19).
+            if (tempFieldSlot(c, expr, w)) |field_slot| return wrappedPlaces(c, field_slot, w);
+            if (!plainPath(c, expr)) w.after_call = true;
+        },
         .lift => try wrappedPlaces(c, &expr.cast(.lift).child, w),
         .address_of => {
             const place = expr.cast(.address_of).expr;
             if (w.after_call and pathHolds(place)) return reportWrappedAfterCall(c, expr.node);
+            if (w.in_local and pathHolds(place)) return reportWrappedInLocal(c, expr.node);
             if (!plainPath(c, place)) w.after_call = true;
             const ex = expr.type.kind() == .ex_borrow;
             try w.places.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node });
@@ -275,6 +299,7 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
             }
             if (ptr_slot.*.code != .local) {
                 if (w.after_call) return reportWrappedAfterCall(c, expr.node);
+                if (w.in_local) return reportWrappedInLocal(c, expr.node);
                 try holdPointer(c, ptr_slot, .initTemp(), expr.node);
             }
             const place = try c.ir.newExpr(.deref, ptr_slot.*.type.cast(.pointer).child_t, expr.node, .{ .expr = ptr_slot.* });
@@ -283,9 +308,9 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
         .call => {
             if (try scopeReceiver(c, expr)) |rec| {
                 if (rec.unheld) return reportUnheldRef(c, rec.node);
-                if (w.after_call and ((rec.place != null and pathHolds(rec.place.?)) or rec.target != null)) {
-                    return reportWrappedAfterCall(c, rec.node);
-                }
+                const holds = (rec.place != null and pathHolds(rec.place.?)) or rec.target != null;
+                if (w.after_call and holds) return reportWrappedAfterCall(c, rec.node);
+                if (w.in_local and holds) return reportWrappedInLocal(c, rec.node);
                 if (rec.place) |place| try w.places.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
                 if (rec.target) |target| try w.places.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
             }
@@ -298,6 +323,47 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
             if (!plainPath(c, expr) and !isConst(expr)) w.after_call = true;
         },
     }
+}
+
+/// The slot of the value of a field read out of a struct literal (`&m.*` of `W{p=&m.*}.p`, through more fields
+/// of nested literals). Null when the fields do not lead to a literal. A literal that owns memory is first kept in
+/// a hidden local (`semaManage`), which `w.in_local` notes. `w.after_call` is set when a field that the literal
+/// evaluates before that one can run code of the program (`W2{k=swap(), p=&h.m.*}.p`).
+fn tempFieldSlot(c: *cy.Chunk, expr: *ir.Expr, w: *Wrapped) ?**ir.Expr {
+    if (expr.code != .field) return null;
+    const field = expr.cast(.field);
+    var rec_slot: **ir.Expr = if (field.rec.code == .field) tempFieldSlot(c, field.rec, w) orelse return null else &expr.cast(.field).rec;
+    if (rec_slot.*.code == .local) {
+        const decl = (hiddenLocalDecl(c, rec_slot.*) orelse return null).cast(.declare_local);
+        if (decl.init == null) return null;
+        // `?*Expr` that is not null has the layout of `*Expr`.
+        rec_slot = @ptrCast(&decl.init);
+        w.in_local = true;
+    }
+    const rec = rec_slot.*;
+    if (rec.code != .init or rec.type.kind() != .struct_t) return null;
+    const init = rec.cast(.init);
+    if (field.idx >= init.nargs) return null;
+    for (init.args[0..field.idx]) |arg| {
+        if (sema_move.mayRunScript(c, arg)) w.after_call = true;
+    }
+    return &init.args[field.idx];
+}
+
+/// The declaration of the hidden local of the function that `expr` reads, the last one with its id.
+fn hiddenLocalDecl(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Stmt {
+    const ir_id = expr.cast(.local).id;
+    var k = c.varStack.items.len;
+    while (k > c.proc().varStart) {
+        k -= 1;
+        const l = &c.varStack.items[k];
+        if ((l.type == .local or l.type == .dead) and l.inner.local.id == ir_id) {
+            // A hidden parameter (`$self` of a trait thunk) has no declaration.
+            if (!l.inner.local.hidden or l.inner.local.isParam) return null;
+            return l.inner.local.declIrStart;
+        }
+    }
+    return null;
 }
 
 fn isBorrowType(t: *cy.Type) bool {
@@ -345,6 +411,12 @@ fn pathHolds(place: *ir.Expr) bool {
 
 fn reportWrappedAfterCall(c: *cy.Chunk, node: *ast.Node) anyerror {
     return c.reportErrorFmt("`{}` borrows a place behind a reference inside a value argument, after a call in that value that could change the reference. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
+}
+
+/// A field of a value that is kept in a hidden local (`usew(V{w=W{p=&h.m.*}, s='x'}.w)`) borrows a place whose last
+/// reference the marks would read again after the statements that come before the call (N-19).
+fn reportWrappedInLocal(c: *cy.Chunk, node: *ast.Node) anyerror {
+    return c.reportErrorFmt("`{}` borrows a place behind a reference inside a value whose field is passed, and the call can not check it while it runs. Keep the reference in a local first (`n := ...`), then borrow through it.", &.{v(placeText(c, node))}, node);
 }
 
 /// Rejects an argument that is the value of an `if` or `switch` expression or of `?else` whose branches borrow places
@@ -660,15 +732,46 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, sk
     if (script) markCreatedLater(c);
     for (args, 0..) |arg, i| {
         if (i < skip.len and skip[i]) continue;
-        if (arg.code != .address_of and arg.code != .call and arg.code != .local) continue;
-        // The same borrow can be analyzed more than once (an overload probe): it is found by its node.
-        for (c.alias_created.items) |*e| {
-            if (e.proc != depth or e.expr.node != arg.node) continue;
-            if (script) e.later = false;
-            if (callee) |f| {
-                if (f.sig.scope_param_idx != i) e.arg_only = true;
-            }
+        const arg_only = if (callee) |f| f.sig.scope_param_idx != i else false;
+        switch (arg.code) {
+            .address_of, .call, .local => clearCreated(c, arg.node, depth, script, arg_only),
+            // The borrows that a value argument holds (`pick(W{p=&m.*})`, `usem(W{p=&m.*}.p)`): the call marks them
+            // while it runs too (`wrappedPlaces`, N-19).
+            .init, .init_case, .lift, .field => clearWrapped(c, arg, depth, script, arg_only),
+            else => {},
         }
+    }
+}
+
+/// `noteCallOfCreated` for the borrow written at `node`. The same borrow can be analyzed more than once (an overload
+/// probe): it is found by its node.
+fn clearCreated(c: *cy.Chunk, node: *ast.Node, depth: usize, script: bool, arg_only: bool) void {
+    for (c.alias_created.items) |*e| {
+        if (e.proc != depth or e.expr.node != node) continue;
+        if (script) e.later = false;
+        if (arg_only) e.arg_only = true;
+    }
+}
+
+/// `clearCreated` for the borrows in a value argument, the parts that `wrappedPlaces` walks.
+fn clearWrapped(c: *cy.Chunk, expr: *ir.Expr, depth: usize, script: bool, arg_only: bool) void {
+    switch (expr.code) {
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |arg| clearWrapped(c, arg, depth, script, arg_only);
+        },
+        .init_case => clearWrapped(c, expr.cast(.init_case).child, depth, script, arg_only),
+        .lift => clearWrapped(c, expr.cast(.lift).child, depth, script, arg_only),
+        .field => {
+            var w: Wrapped = .{};
+            if (tempFieldSlot(c, expr, &w)) |slot| clearWrapped(c, slot.*, depth, script, arg_only);
+        },
+        .bitcast => {
+            clearCreated(c, expr.node, depth, script, arg_only);
+            clearWrapped(c, expr.cast(.bitcast).expr, depth, script, arg_only);
+        },
+        .address_of, .call, .local => clearCreated(c, expr.node, depth, script, arg_only),
+        else => {},
     }
 }
 
@@ -786,7 +889,7 @@ fn laterIn2(c: *cy.Chunk, expr: *ir.Expr, top: bool, place: bool, late: bool) ?*
             } else break :blk null;
             // A `&p` argument of a hidden local (a global that the call took, `xs.insert(xs[0], bump())`) holds
             // the value itself.
-            if (!local.hidden or late) break :blk null;
+            if (!local.hidden or local.isParam or late) break :blk null;
             const init = local.declIrStart.cast(.declare_local).init orelse break :blk null;
             break :blk laterIn2(c, init, false, false, late);
         },

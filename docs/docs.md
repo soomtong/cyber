@@ -2207,6 +2207,12 @@ The following implicit casts are supported:
 | `&Int[W]` | `Ptr[Raw[W]]` | reinterpret |
 | `&Raw[W]` | `Ptr[Int[W]]` | reinterpret |
 
+A `^T` that a call returns, cast to `&T` (`read(make())` for `n &T`), is released when the statement ends, like
+`&make().*`. A local can not keep that borrow: `var r &T = make()` is 'Cannot assign to local `r` with a value that has a
+shorter lifetime.' Keep the reference in a local first (`m := make()`). In a branch (`read(if (c) m else make())`) it ends
+with the branch: 'The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local
+before the expression.'
+
 ## Type casts.
 The `as` operator casts a value to a supported target type:
 ```cy
@@ -5198,7 +5204,13 @@ for h.xs |x|:
   (`h.m` for `h.m[k]`): it moves its elements when it grows. A span that a `scope` method returns records its receiver:
   `take(g.xs.span())`, and `take(g.xs)` that lends the list to a `[&]T` parameter, record `g.xs` while `take` runs. A borrow
   that a struct literal or an option argument holds is recorded too: `usew(W{p=&h.*})` for `type W: p &H`, `usew(W{p=h})`,
-  and `useo(&h.*)` for `n ?&H`. `&g.xs.span()[0]` is not recorded.
+  and `useo(&h.*)` for `n ?&H`. A borrow field read out of a struct literal is recorded the same way:
+  `useh(W{p=&h.*}.p)` for `n &H`. `&g.xs.span()[0]` is not recorded.
+  - A struct literal whose borrow field is read (`W{p=&h.m.*}.p`), or that owns memory (`V{w=W{p=&h.m.*}, s='x'}.w`),
+    is kept for the statement before its field is read, and a borrow in it through a reference that is not a local
+    (`&h.m.*`, `&G.*`) is the compile error '`h.m.*` borrows a place behind a
+    reference inside a value whose field is passed, and the call can not check it while it runs. Keep the reference in a
+    local first (`n := ...`), then borrow through it.'
   - Recording such a borrow reads the reference before the call, so a call that comes before it in the same value
     (`two(W2{k=swap(), p=&h.m.*})`) is the compile error '`h.m.*` borrows a place behind a reference inside a value
     argument, after a call in that value that could change the reference. Keep the reference in a local first

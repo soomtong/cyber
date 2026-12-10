@@ -397,7 +397,12 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
             const borrow = target_t.cast(.borrow);
             if (expr.type.isRefPointer()) {
                 if (borrow.child_t.id() == expr.type.cast(.pointer).child_t.id()) {
-                    return try sema_expr.semaBitcast(c, expr, target_t, node);
+                    // A reference that a call returns (`rdm(getg())`) is held by a temporary until the statement ends,
+                    // like `&getg().*`. A local can not keep the borrow then (N-19).
+                    const held = try sema_move.semaManage(c, expr, node);
+                    var res = try sema_expr.semaBitcast(c, held, target_t, node);
+                    if (held.ir != expr.ir) res.data.value.parent_local = held.recParentLocal();
+                    return res;
                 }
             }
             if (borrow.child_t.kind() == .func) {

@@ -525,6 +525,27 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   behind a reference through the value of an `if` or `switch` expression or `?else`, which this call can not check while
   it runs. Keep the value in a local first (`w := ...`), then pass it.'.
 
+## 임시 값 필드 인자와 호출 결과 `^` 변환 (findings N-19)
+
+- 고침(건전성): 구조체 리터럴에서 읽은 빌림 필드를 인자로 넘긴 호출(`usem(W{p=&m.*}.p)`, `n &M`)이 표시되지 않아, 호출
+  안에서 전역으로 그 자리를 바꾸면 해제된 `str`을 읽던 것. 메모리를 가진 리터럴(`V{w=W{p=&m.*}, s='x'}.w`)도 같다. 이제
+  'Cannot change `G.xs` while a call or a loop up the stack borrows `m.*`, ...' panic.
+- 고침(누수): 호출이 돌려준 `^M`을 `&M`으로 넘기면(`rdm(getg())`, `rd(W{p=getg()})`) 그 `^`를 놓아 프로그램 끝에
+  'Reference cycle: 3 heap objects are still alive ...' panic이던 것. 이제 문장이 끝날 때 놓는다(`&getg().*`와 같다).
+- 깨지는 변경(컴파일 오류): 그 변환을 지역에 담으면(`var r &M = mk()`, `w := W{p=mk()}`, `scope` 함수 `id(mk())`) 'Cannot
+  assign to local `r` with a value that has a shorter lifetime.'. 갈래 값이면(`rdm(if (c) m else getg())`) 'The value of a
+  branch can not borrow from a temporary value of the branch. Keep the value in a local before the expression.'. 전에는
+  누수였다.
+- 고침: 구조체 리터럴의 빌림 필드를 지나 읽은 값(`W{p=&m.*}.p.xs.len()`, `xs := W{p=&m.*}.p.xs`)을 숨은 지역에 retain 없이
+  복사해 문장 끝에 놓아, 원본이 해제되던 것('Retaining untracked heap object' abort, 호출 결과 변환이면 'Double free.')과
+  'Unexpected value with managed type is not addressable.' 컴파일 오류. 빌림 너머 필드는 주소가 있는 자리로 본다.
+- 깨지는 변경(컴파일 오류): 필드를 읽는 리터럴 안에서 지역이 아닌 `^` 너머 자리를 빌린 필드를 넘기면
+  (`rdm(W{p=&h.m.*}.p)`, `readw(V{w=W{p=&h.m.*}, s='x'}.w)`, `rdm(W{p=&G.*}.p)`) '`h.m.*` borrows a place behind a reference inside a value whose field is passed,
+  and the call can not check it while it runs. Keep the reference in a local first (`n := ...`), then borrow through
+  it.'.
+- 고침(오탐): `scope` 함수에 빌림을 든 구조체 리터럴을 넘긴 결과를 지역에 담으면(`r := pick(W{p=&m.*})`) '... a later
+  call or change of this statement ...' 컴파일 오류이던 것.
+
 ## 참조 옵션의 payload 빌림 (findings N-13 · N-17)
 
 - `nx := &n.next.?`(`next ?^N`)가 'TODO: unwrap_nz' 컴파일 오류이던 것을 고쳤다. 옵션 필드 자리를 가리키고, `none`이면

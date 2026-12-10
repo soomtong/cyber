@@ -873,7 +873,7 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
 /// an instance of a template (`k.concat('!')`, `xs.len()`) runs no code of the program: a template instance can call
 /// a method of its type argument (`<`, `==`, a hash). A call that suspends a fiber or resumes one runs code of the
 /// program (`#[runs_script]`).
-fn mayRunScript(c: *cy.Chunk, expr: *ir.Expr) bool {
+pub fn mayRunScript(c: *cy.Chunk, expr: *ir.Expr) bool {
     return switch (expr.code) {
         .local, .captured, .global, .const8, .const16, .const32, .const64, .truev, .falsev, .voidv, .undef,
         .func, .func_ptr, .string, .init_zero => false,

@@ -602,6 +602,14 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   method `twice()`?'이고, `h.` 완성 목록에 임베딩된 타입(두 겹 포함)의 멤버가 나온다. 정의로 이동도 임베딩 필드를 가리킨다.
 - 고침: 이름 힌트가 다른 모듈의 private 멤버를 제안하던 것(`h.helpr()`에 'Did you mean `helper`?'). 자기 타입에서는
   오타 자리에 'Can not access the private field `secret` in `Base`.'가 나기도 했다. 이제 보이는 이름만 제안한다.
+- 고침: 필드 대입의 오타(`p.gama = 3`)에 힌트가 없던 것. 이제 읽기처럼 'Did you mean `gamma`?'를 붙이고 LSP 빠른 수정도 준다.
+  메서드에 대입하면(`p.total = 3`) 'Type `P` does not have a field named `total`. `total` is a method.'이고, 전처럼
+  `p.total() = 3`으로 바꾸는 빠른 수정은 주지 않는다. 참조 너머 대입의 오류는 `&P`가 아니라 `P`를 적고, `math.pii = 3`의
+  오류는 `3`이 아니라 `pii`를 가리킨다.
+- 고침: 템플릿 인스턴스(`[]int`, `Box[int]`)의 LSP 완성에 메서드가 빠지고 필드만 나오던 것. 메서드는 템플릿의 모듈에서
+  가져오고(임베딩된 인스턴스도) 시그니처(`fn (&&Slice[]) append(val T) (+2 overloads)`)를 보인다. 남은 한계: 이 인스턴스에서
+  `#[cond]`가 거짓인 메서드(복사할 수 없는 원소의 `pop`)도 나오고, 값 뒤에 타입 함수(`fn T :: make`)도 나오며,
+  `Box[int].` 뒤는 비어 있다.
 
 ## 참조 옵션의 payload 빌림 (findings N-13 · N-17)
 

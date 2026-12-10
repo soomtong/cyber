@@ -324,7 +324,7 @@ pub fn suggestField(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast.
     if (name.len <= 64) {
         const own_t = rec_t.getRefLikeChild() orelse rec_t;
         if ((try c.accessResolvedSym(own_t, name, node)) orelse embeddedSym(own_t, name)) |sym| {
-            if (sym.type == .func) {
+            if (sym.type == .func or sym.type == .variant_func) {
                 setSuggestNew("{s}()", .{name});
                 return std.fmt.bufPrint(&suggest_buf, " Did you mean the method `{s}()`?", .{name}) catch "";
             }
@@ -342,7 +342,8 @@ pub fn suggestField(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast.
     const target = target_buf[0..target_src.len];
     const base_t = rec_t.getRefLikeChild() orelse rec_t;
     const sym = (try c.accessResolvedSym(base_t, target, node)) orelse embeddedSym(base_t, target) orelse return hint;
-    if (sym.type != .func) {
+    // `.variant_func`: a method of a template (`twice` of `b use Base[int]`) that the instance has not expanded.
+    if (sym.type != .func and sym.type != .variant_func) {
         return hint;
     }
     setSuggestNew("{s}()", .{target});

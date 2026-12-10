@@ -794,6 +794,8 @@ fn test_types(run: *Runner) void {
     run.case("types/tuple.cy");
     run.case("types/type_alias.cy");
     run.case("types/type_alias_path_decl_error.cy");
+    run.case("types/field_assign_hint_error.cy");
+    run.case("types/field_assign_method_error.cy");
     run.case("types/type_embedding.cy");
     run.case("types/type_embedding_ambiguous_error.cy");
     run.case("types/type_embedding_generic_hint_error.cy");

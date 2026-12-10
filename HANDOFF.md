@@ -118,7 +118,8 @@ span 출력: `to_print_string`의 Slice 갈래가 `Span` · `ConstSpan`도 받�
 테스트가 31개라 core 앞부분의 줄 수를 바꾸지 않았다. 뒤이어 두 겹 임베딩(`get_embedded_sym`이 깊이 찾고 `semaEmbeddedRec`가
 수신자를 내려감, Go처럼 가장 얕은 깊이를 고르고 같은 깊이 둘은 모호성 오류)과 `dump_str`의 span(`dump_elem_str`)도
 고쳤다(`8957b61d`). 이어서 임베딩 멤버의 힌트 · LSP 완성(`Type.embeddedTypes`를 `suggestMember` · `suggestField` ·
-`refs.members`가 씀). 남은 findings: N-2(spawn 스레드의 전역 data race, 설계 필요).
+`refs.members`가 씀, `482e1a4d`). 이어서 템플릿 인스턴스의 완성 메서드(`Items.addTypeMembers`, `variant_func`의 detail · kind)와 필드 대입 오타 힌트.
+남은 LSP 한계: `#[cond]` 거짓 메서드 · 값 뒤 타입 함수가 목록에 나옴, `Box[int].`은 빈 목록(식이 refs에 없음). 남은 findings: N-2(spawn 스레드의 전역 data race, 설계 필요).
 
 ## 앞서 끝낸 일: findings N-14 · N-15(사용자: "continue")
 

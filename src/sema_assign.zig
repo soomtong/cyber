@@ -129,7 +129,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
 
 fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_: sema.ExprResult, access_right_n: *ast.Node, access_right_name: []const u8, right: *ast.Node, opts: AssignOptions, node: *ast.Node) anyerror!void {
     if (rec_.resType == .sym) {
-        const right_sym = try c.getResolvedSymOrFail(rec_.data.sym, access_right_name, right);
+        const right_sym = try c.getResolvedSymOrFail(rec_.data.sym, access_right_name, access_right_n);
         try c.checkResolvedSymIsDistinct(right_sym, right);
         try sema_local.referenceSym(c, right_sym, right);
 
@@ -148,7 +148,6 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
 
     // `hr.n = 1` of `hr &&^H` assigns through every reference like `hr.*.n = 1` (N-10).
     const rec = try sema_expr.derefToOneRef(c, rec_, rec_n);
-    const type_sym = rec.type.sym();
     var type_ = rec.type.getBaseType();
     const mod = type_.sym().getMod();
 
@@ -183,9 +182,11 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
             return;
         }
 
-        const type_name = try c.sema.allocTypeName(type_sym.type);
+        const type_name = try c.sema.allocTypeName(type_);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("Field `{}` does not exist in `{}`.", &.{v(access_right_name), v(type_name)}, access_right_n);
+        // A close name, like a field that is read (`h.gama = 3` for `gamma`).
+        const hint = try cy.sema_hint.suggestField(c, rec.type, access_right_name, access_right_n);
+        return c.reportErrorFix("Field `{}` does not exist in `{}`.{}", &.{v(access_right_name), v(type_name), v(hint)}, access_right_n, assignFix(c, access_right_name, access_right_n));
     };
 
     try cy.module.check_sym_visible(c, sym, access_right_n);
@@ -205,7 +206,11 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
         return;
     }
     if (sym.type != .field) {
-        return sema_access.reportNotField(c, type_sym.type.name(), access_right_name, sym, access_right_n);
+        if (sym.type == .func) {
+            // A method can not be assigned: the hint of a read (`total()`) has no fix here.
+            return c.reportErrorFmt("Type `{}` does not have a field named `{}`. `{}` is a method.", &.{v(type_.name()), v(access_right_name), v(access_right_name)}, access_right_n);
+        }
+        return sema_access.reportNotField(c, type_.name(), access_right_name, sym, access_right_n);
     }
     const field_s = sym.cast(.field);
 
@@ -319,6 +324,13 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
             .right = right_ir,
         });
     }
+}
+
+/// The quick fix of a name hint on an assignment. A method (`p.total() = 3`) can not be assigned: none.
+fn assignFix(c: *cy.Chunk, name: []const u8, node: *ast.Node) cy.compiler.ReportFix {
+    const fix = cy.sema_hint.suggestedFix(c, name, node);
+    if (std.mem.endsWith(u8, fix.text, ")")) return .{ .pos = cy.NullId, .end_pos = 0, .text = "" };
+    return fix;
 }
 
 /// Before a write of a value that owns no memory to `place`: a zero union option (`?fn() -> int`) can be borrowed past

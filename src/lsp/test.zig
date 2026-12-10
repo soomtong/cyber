@@ -927,6 +927,42 @@ test "Completion lists the members of embedded types." {
     try t.expectEqualStrings("fn (&Base) twice() -> int", str(findItem(list, "twice").?, &.{"detail"}));
 }
 
+test "Completion lists the methods of a template instance." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+
+    const src =
+        \\type Box[T Any]:
+        \\    val T
+        \\
+        \\fn (&Box[]) fetch() -> T:
+        \\    return self.val
+        \\
+        \\type H:
+        \\    b use Box[int]
+        \\
+        \\h := H{b=Box[int]{val=1}}
+        \\xs := []int{1}
+        \\w := xs.
+    ;
+    try s.open(main_uri, 1, src);
+    const line: u32 = @intCast(std.mem.count(u8, src, "\n"));
+    // The methods are declared in the template's module, `Slice` for `[]int`.
+    var list = items(try s.requestAt("textDocument/completion", main_uri, line, 8), &.{ "result", "items" });
+    try t.expect(findItem(list, "append") != null);
+    try t.expect(findItem(list, "len") != null);
+    try t.expect(findItem(list, "T") == null);
+
+    // Through an embedded instance.
+    try s.change(main_uri, 2, src[0 .. src.len - "xs.".len] ++ "h.");
+    list = items(try s.requestAt("textDocument/completion", main_uri, line, 7), &.{ "result", "items" });
+    try t.expectEqualStrings("fn (&Box[]) fetch() -> T", str(findItem(list, "fetch").?, &.{"detail"}));
+    try t.expectEqual(@as(i64, 2), int(findItem(list, "fetch").?, &.{"kind"}));
+    try t.expect(findItem(list, "val") != null);
+}
+
 test "Signature help shows the function that is being called." {
     var s: Session = undefined;
     try s.init();

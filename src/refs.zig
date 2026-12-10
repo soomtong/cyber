@@ -505,6 +505,8 @@ fn writeSymDetail(compiler: *cy.Compiler, w: *std.Io.Writer, sym: *cy.Sym, expr_
             try w.writeAll(headerLine(chunk.src, decl));
             if (sym.type == .func and sym.cast(.func).numFuncs > 1) {
                 try w.print(" (+{} overloads)", .{sym.cast(.func).numFuncs - 1});
+            } else if (sym.type == .variant_func and sym.cast(.variant_func).rest().items.len > 0) {
+                try w.print(" (+{} overloads)", .{sym.cast(.variant_func).rest().items.len});
             }
         }
     } else if (sym.type == .enum_case or sym.type == .choice_case or sym.type == .union_case) {
@@ -547,7 +549,9 @@ pub const Item = struct {
 fn itemKind(sym: *cy.Sym) ItemKind {
     return switch (sym.type) {
         .func => if (sym.cast(.func).numFuncs > 0 and sym.cast(.func).first.isMethod()) .method else .function,
-        .func_template, .variant_func => .function,
+        .func_template => .function,
+        // A function of a template (`fn (&Box[]) fetch()`) that the instance has not expanded yet.
+        .variant_func => if (sym.cast(.variant_func).decl.decl.sig_t == .method) .method else .function,
         .type, .type_alias, .type_const, .template => .type,
         .field => .field,
         .enum_case, .choice_case, .union_case => .case,
@@ -600,6 +604,14 @@ const Items = struct {
             var buf = std.Io.Writer.Allocating.init(self.arena);
             try writeSymDetail(self.compiler, &buf.writer, sym, null);
             try self.add(try self.arena.dupe(u8, name), buf.written(), itemKind(sym));
+        }
+    }
+
+    /// The members of `t`. A template instance (`Box[int]`, `[]int`) takes its methods from the template's module.
+    fn addTypeMembers(self: *Items, t: *cy.Type) !void {
+        if (t.sym().head.getMod()) |mod| try self.addModule(mod);
+        if (t.sym().instance) |inst| {
+            if (inst.type == .sym) try self.addModule(inst.getSymTemplate().getMod());
         }
     }
 
@@ -656,11 +668,11 @@ pub fn members(compiler: *cy.Compiler, pos: u32) ![]const Item {
     }
     const value_t = type_ orelse return items.finish();
     const base_t = value_t.getBaseType();
-    if (base_t.sym().head.getMod()) |mod| try items.addModule(mod);
+    try items.addTypeMembers(base_t);
     // The members of embedded types, nearer ones first. A name that is already listed hides a deeper one.
     var types_buf: [32]*cy.Type = undefined;
     for (base_t.embeddedTypes(&types_buf)) |embedded_t| {
-        if (embedded_t.sym().head.getMod()) |mod| try items.addModule(mod);
+        try items.addTypeMembers(embedded_t);
     }
     return items.finish();
 }
@@ -740,7 +752,7 @@ fn writeTypeName(compiler: *cy.Compiler, w: *std.Io.Writer, type_: *cy.Type) !vo
 fn declOf(sym: *cy.Sym) ?*ast.Node {
     // A function symbol is reserved before its first function. After a compile that failed in between it has none.
     if (sym.type == .func and sym.cast(.func).numFuncs == 0) return null;
-    const decl = sym.declNodeOrNull() orelse return null;
+    const decl = if (sym.type == .variant_func) @as(*ast.Node, @ptrCast(sym.cast(.variant_func).decl.decl)) else sym.declNodeOrNull() orelse return null;
     if (decl.type() == .null or decl.pos() == cy.NullId) return null;
     return decl;
 }

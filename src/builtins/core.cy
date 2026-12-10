@@ -255,11 +255,11 @@ fn to_print_string(x %T) -> str:
         return x
     #else type.implements(T, Display):
         return x.text()
-    #else type.is_instance_of(T, Slice):
-        parts := []str{}
-        for x |elem|:
-            parts += to_elem_string(elem)
-        return '{' + parts.join(', ') + '}'
+    #else type.is_instance_of(T, Slice) or type.is_instance_of(T, Span) or type.is_instance_of(T, ConstSpan):
+        -- A slice and a span print their elements, `{1, 2, 3}`. A span prints those of the value that it views,
+        -- not its start and length, and an element that can not be copied (`[&]Array[int]`) is read through a
+        -- borrow.
+        return to_seq_string(x)
     #else !type.is_copyable(T):
         -- A `Map`, an `Array` or a value holding one is read through a borrow so nothing is copied.
         return to_borrowed_string(&x)
@@ -7246,3 +7246,18 @@ fn @fiber_sleep(ns int):
     fut := Future(void)
     @timer_add(as[&FutureValue[void]] fut.inner, ns)
     fut.await()
+
+-- `to_print_string` of a slice or a span.
+-fn to_seq_string(x %T) -> str:
+    parts := []str{}
+    #if type.is_instance_of(T, ConstSpan):
+        view := x.view()
+        for 0..view.len() |i|:
+            parts += to_borrowed_elem_string(&view[i])
+    #else type.is_instance_of(T, Span):
+        for 0..x.len() |i|:
+            parts += to_borrowed_elem_string(&x[i])
+    #else:
+        for x |elem|:
+            parts += to_elem_string(elem)
+    return '{' + parts.join(', ') + '}'

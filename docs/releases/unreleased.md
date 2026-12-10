@@ -572,6 +572,13 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 고침(오탐): 리터럴의 일부를 넘긴 호출을 복합 대입에 쓰면(`t += rdm(W3{p=&m.*, q=&m.*}.p)`, `t += rdm([2]W{..}[k].p)`)
   '... a later call or change of this statement ...' 컴파일 오류이던 것.
 
+## span 출력 (findings N-9)
+
+- 고침: `print(nums.span())` · `print(s[1..])` · `'%{s}'`가 원소가 아니라 내부 필드(`[&]int{base=1, length=3}`)를 찍던 것.
+  이제 `[]T`처럼 `{1, 2, 3}`이다. `[&const]T`도 같고(`'ab'.span()`은 `{a, b}`), 복사할 수 없는 원소(`[&]Array[int]`)는
+  빌려 읽는다. `str(s)`는 `str(nums)`처럼 전과 같이
+  컴파일 오류다.
+
 ## 참조 너머의 `cunion` case와 임베딩 멤버 (findings N-14 · N-15)
 
 - 고침: `cunion` case를 참조 너머에서 읽으면(`ur := &u; ur.a`, `u ^U`의 `u.a`) 'Type `U` does not have a field named

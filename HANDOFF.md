@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-10): 0.5.10 릴리스 뒤, findings N-14 · N-15 끝
+# HANDOFF (2026-12-10): 0.5.10 릴리스 뒤, findings N-9 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,14 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-14 · N-15(사용자: "continue")
+## 방금 끝낸 일: findings N-9(사용자: "continue")
+
+span 출력: `to_print_string`의 Slice 갈래가 `Span` · `ConstSpan`도 받아 core 끝의 `to_seq_string`으로 원소를 찍는다(복사할
+수 없는 원소는 빌려 읽음). `str(s)`는 `str([]T)`처럼 오류로 둠. Fable 리뷰 반영(NoCopy 원소 회귀). core 줄 번호를 기대하는
+테스트가 31개라 core 앞부분의 줄 수를 바꾸지 않았다. 남은 findings: N-2(spawn 스레드의 전역 data race, 설계 필요),
+두 겹 임베딩, `dump_str`의 span.
+
+## 앞서 끝낸 일: findings N-14 · N-15(사용자: "continue")
 
 `cunion` case를 참조 너머에서 읽고(`semaAccessFieldName`이 참조를 한 번 풂), case 대입은 값 · 참조 모두 offset 0
 `set_field`(C처럼 앞자리만 씀). 임베딩 멤버의 메서드는 참조 너머에서도 찾고(`semaCallExpr`), 임베딩 필드 대입은 멤버로

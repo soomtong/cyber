@@ -546,6 +546,32 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 고침(오탐): `scope` 함수에 빌림을 든 구조체 리터럴을 넘긴 결과를 지역에 담으면(`r := pick(W{p=&m.*})`) '... a later
   call or change of this statement ...' 컴파일 오류이던 것.
 
+## 리터럴 너머 빌림의 남은 꼴과 `scope` 호출 중 참조 교체 (findings N-20)
+
+- 고침(건전성): 구조체 · 배열 리터럴 안의 빌림을 다른 길로 넘긴 호출이 표시되지 않아, 호출 안에서 전역으로 그 자리를
+  바꾸면 해제된 `str`을 읽던 것('integer does not fit' abort). 옵션 필드의 `.?`(`usem(O{o=&m.*}.o.?)`), 리터럴이
+  `&W` 수신자(`W{p=&m.*}.wfirst()`), 리터럴의 빌림 필드를 지나는 `&p`(`uses(&W{p=&m.*}.p.xs)`, `&W{..}.p.xs[0]`), 배열
+  리터럴 인덱스(`usem([1]W{W{p=&m.*}}[0].p)`, 상수가 아닌 인덱스면 모든 원소를 표시), `scope` 메서드가 리터럴 필드에서
+  돌려준 span(`uss(VS0{sp=m.xs.span()}.sp[..])`), 변환으로 만든 옵션 풀기(`usem((?&M(&m.*)).?)`). 이제 'Cannot change `G.xs` while a call or a loop up the stack borrows
+  `m.*`, ...' panic.
+- 고침(건전성): `scope` 함수가 돌려줄 빌림의 참조를 호출 안에서 바꾸면(`r := idswap(&h.m.*)`에서 callee가 `GH.m = ...`,
+  `r := pickswap(W{p=&h.m.*})`, `r := idb(&G.*)`에서 `G = ...`) 돌려준 빌림이 문장 끝에 해제된 옛 대상을 가리키던 것.
+  이제 `scope` 매개변수의 인자는 호출 동안 가는 길의 참조(`h.m`, `G`, `&GH.m.*`이면 `GH`와 `GH.m`)도 표시해 'Cannot
+  change `GH.m` while a call or a loop up the stack borrows `h.m`, ...' panic. 함수 값으로 불러도(`f := idswap`) 같다.
+- 깨지는 변경(panic): 위 표시는 결과를 지역에 담지 않아도(`idswap(&h.m.*).xs.len()`) panic이고, 그 참조를 든 객체를
+  callee가 배타로 빌려도(`&&C` 수신자 `GC.*.touch()`) 'Cannot borrow `GC.*` exclusively while a call or a loop up the
+  stack borrows `c.m`, ...' panic이다(전에는 통과).
+- 깨지는 변경(컴파일 오류): 갈래 값의 필드를 넘기면(`usem((if (c) W{p=&m.*} else W{p=&m.*}).p)`,
+  `uses(&(if (c) W{..} else W{..}).p.xs)`) 갈래 값을 바로 넘길 때처럼 'An argument borrows `m.*` behind a reference
+  through the value of an `if` or `switch` expression or `?else`, ...'. 지역이 아닌 `^` 너머 자리를 빌린 옵션 필드를
+  풀어 넘기거나(`usem(O{o=&h.m.*}.o.?)`) 메모리를 가진 리터럴의 span 필드를 잘라 넘기면(`uss(VS{sp=h.m.xs.span(),
+  s='x'}.sp[..])`), 지역이 아닌 `^` 너머 자리를 빌린 리터럴을 수신자로 쓰거나 그 안으로 `&`를 잡으면
+  (`W{p=&h.m.*}.first()`, `rds(&W{p=&G.*}.p.xs)`, 캡처한 참조 `W{p=&m.*}`도) '... inside a value whose field is passed,
+  and the call can not check it while it runs. ...'. 갈래 값을 수신자로 쓰면(`(if (c) W{..} else W{..}).first()`)
+  위 갈래 오류다.
+- 고침(오탐): 리터럴의 일부를 넘긴 호출을 복합 대입에 쓰면(`t += rdm(W3{p=&m.*, q=&m.*}.p)`, `t += rdm([2]W{..}[k].p)`)
+  '... a later call or change of this statement ...' 컴파일 오류이던 것.
+
 ## 참조 옵션의 payload 빌림 (findings N-13 · N-17)
 
 - `nx := &n.next.?`(`next ?^N`)가 'TODO: unwrap_nz' 컴파일 오류이던 것을 고쳤다. 옵션 필드 자리를 가리키고, `none`이면

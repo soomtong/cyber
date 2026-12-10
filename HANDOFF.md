@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-10): 0.5.10 릴리스 뒤, findings N-19 끝
+# HANDOFF (2026-12-10): 0.5.10 릴리스 뒤, findings N-20 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,14 +111,21 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-19(사용자: HANDOFF "continue")
+## 방금 끝낸 일: findings N-20(사용자: "continue from you suggestion")
+
+결정 `project_alias_exclusivity.md` 끝 절 "리터럴 너머 빌림의 남은 꼴과 `scope` 호출 중 참조 교체". `tempSlot` ·
+`lentTempSlot` · `tempRoot`가 리터럴의 인덱스(상수가 아니면 전체) · 옵션 풀기(변환 포함) · 수신자 · 빌림 필드 너머 `&p` ·
+`scope` 값 사슬을 따라 표시, 갈래 값 필드 · 수신자는 컴파일 오류. `scope` 매개변수 인자는 가는 길의 참조를 모두 호출 동안
+표시(`markArg`, 함수 값 호출 포함). 보수적: 결과를 담지 않아도, 참조를 든 객체의 배타 빌림도 panic(문서화). Fable 리뷰
+반영. 다음 제안: N-14 · N-15(사용자에게 물음).
+
+## 앞서 끝낸 일: findings N-19(사용자: HANDOFF "continue")
 
 결정 `project_alias_exclusivity.md` 끝 절 "임시 값 필드 인자와 호출 결과 `^` 변환". 리터럴 필드 인자(`usem(W{p=&m.*}.p)`)를
 `tempFieldSlot`으로 표시, `^`→`&` 변환의 호출 결과를 문장 동안 숨은 지역에 담아 누수 고침(지역에 담으면 'shorter
 lifetime' 오류), `clearWrapped`로 `pick(W{...})` 오탐 고침. `seq3`은 N-16 규칙대로라 오탐 아님. Fable 리뷰 반영(숨은 지역 안
 builtin `scope` 호출 컴파일러 panic, 빌림 필드 너머 읽기 `W{p=&m.*}.p.xs`가 원본을 놓던 기존 버그). 남은 기존 구멍은 findings
-N-20(리터럴 너머 `.?` · 수신자 · `&p` · 갈래 값 필드, `scope` 호출 중 참조 교체). 재현은 scratchpad `review/`(세션 끝나면
-사라짐). 다음 제안: N-20 → N-14 · N-15(사용자에게 물음).
+N-20(끝).
 
 ## 앞서 끝낸 일: findings N-18(사용자: "건전성 구멍 N-18")
 

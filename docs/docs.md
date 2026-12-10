@@ -5205,8 +5205,19 @@ for h.xs |x|:
   `take(g.xs.span())`, and `take(g.xs)` that lends the list to a `[&]T` parameter, record `g.xs` while `take` runs. A borrow
   that a struct literal or an option argument holds is recorded too: `usew(W{p=&h.*})` for `type W: p &H`, `usew(W{p=h})`,
   and `useo(&h.*)` for `n ?&H`. A borrow field read out of a struct literal is recorded the same way:
-  `useh(W{p=&h.*}.p)` for `n &H`. `&g.xs.span()[0]` is not recorded.
-  - A struct literal whose borrow field is read (`W{p=&h.m.*}.p`), or that owns memory (`V{w=W{p=&h.m.*}, s='x'}.w`),
+  `useh(W{p=&h.*}.p)` for `n &H`. So are the borrows of a literal that an argument reaches through an element, an option
+  payload, a method receiver or a borrow that the literal holds: `useh([1]W{W{p=&h.*}}[0].p)` (an index that is not a
+  constant records every element), `useh(O{o=&h.*}.o.?)`, `useh((?&H(&h.*)).?)`, `W{p=&h.*}.walk()`,
+  `take(&W{p=&h.*}.p.xs)` and `take(VS{sp=h.xs.span()}.sp[..])`. `&g.xs.span()[0]` is not recorded.
+  - The argument of the `scope` parameter also records the references whose target it borrows: `r := first(&h.m.*)`
+    records `h.m` while `first` runs, so a `first` that assigns `G.m` (the same field) panics: the borrow it returns
+    would point into the old target, which the statement frees. Every reference on the way is recorded (`G` and
+    `G.m` of `first(&G.m.*)`), also through a function value (`f := first`). The same holds when the result is not
+    kept (`first(&h.m.*).len()`), and for `G` of `first(&G.*)` and `h.m` of `first(h.m)`. An exclusive borrow of the
+    object that holds the reference panics too: a `first` that calls `G.*.touch()` with a `&&H` receiver is 'Cannot
+    borrow `G.*` exclusively while a call or a loop up the stack borrows `h.m`, ...'.
+  - A struct literal whose borrow field is read (`W{p=&h.m.*}.p`, `O{o=&h.m.*}.o.?`), that is a borrow receiver
+    (`W{p=&h.m.*}.walk()`), that a `&` reaches into (`&W{p=&G.*}.p.xs`), or that owns memory (`V{w=W{p=&h.m.*}, s='x'}.w`),
     is kept for the statement before its field is read, and a borrow in it through a reference that is not a local
     (`&h.m.*`, `&G.*`) is the compile error '`h.m.*` borrows a place behind a
     reference inside a value whose field is passed, and the call can not check it while it runs. Keep the reference in a
@@ -5216,7 +5227,8 @@ for h.xs |x|:
     argument, after a call in that value that could change the reference. Keep the reference in a local first
     (`n := ...`), then borrow through it.'
   - The value of an `if` or `switch` expression or of `?else` whose branches borrow such places can not be recorded:
-    `usew(if (c) W{p=&h.*} else W{p=h})` is the compile error 'An argument borrows `h.*` behind a reference through the
+    `usew(if (c) W{p=&h.*} else W{p=h})`, a field of one (`useh((if (c) W{p=&h.*} else W{p=h}).p)`) and one as a
+    borrow receiver (`(if (c) W{p=&h.*} else W{p=h}).walk()`) are the compile error 'An argument borrows `h.*` behind a reference through the
     value of an `if` or `switch` expression or `?else`, which this call can not check while it runs. Keep the value in a
     local first (`w := ...`), then pass it.' A local records it (see below).
 - Assigning a value that owns memory to an overlapping place panics: `g = v`, `h.xs = v`, `h.m[k] = v`, `g.append(v)`.

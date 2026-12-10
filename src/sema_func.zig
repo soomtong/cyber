@@ -296,7 +296,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     }
 
     const func_instance = try genFunc(c, template, &template_ctx, node);
-    try cy.sema_alias.markCallArgs(c, func_instance, func_instance.sig.params(), args[0..arg_idx], borrows.nodes[0..arg_idx], &.{});
+    try cy.sema_alias.markCallArgs(c, func_instance, func_instance.sig.params(), func_instance.sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], &.{});
     const scope_idx = func_instance.sig.scope_param_idx;
     // The result of a `scope` return lives as long as the argument of the `scope` parameter, like that of a
     // function that is not generic (`keep(mk())` with `fn keep(scope xs [&]%T) -> scope [&]T`).
@@ -685,7 +685,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
             skip = buf;
         }
         defer if (pre_args.len > skip_buf.len) c.alloc.free(skip);
-        try cy.sema_alias.markCallArgs(c, callee, params, args[0..arg_idx], borrows.nodes[0..arg_idx], skip);
+        try cy.sema_alias.markCallArgs(c, callee, params, sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], skip);
     }
     if (pre_args.len > 0 and pre_args[0].type == .receiver and arg_idx > 1) {
         try sema_move.checkGlobalTakeResArgs(c, args[0], args[1..arg_idx], borrows.nodes[0..arg_idx]);

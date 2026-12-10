@@ -331,3 +331,31 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   읽던 컴파일러 panic, 숨은 매개변수(`$self`)의 선언 없음, 위 빌림 필드 너머 읽기. 남긴 기존 구멍은 findings N-20.
 - 테스트: `alias_wrapped_field_arg_panic`, `alias_wrapped_field_local_panic`, `alias_wrapped_field_error`,
   `alias_wrapped_field_after_call_error`, `alias_ref_conv_call_ok`, `alias_ref_conv_call_local_error`.
+
+## 리터럴 너머 빌림의 남은 꼴과 `scope` 호출 중 참조 교체 (2026-12-10, findings N-20)
+
+- 리터럴 너머: N-19의 `tempFieldSlot`(필드 읽기만)을 `tempSlot`으로 넓혔다. 값 자리에서 필드 · 상수 인덱스(`[1]W{..}[0]`,
+  `@index_addr`) · 옵션 풀기(`deref(unwrap_addr)`, `unwrap_nz`) · 숨은 지역 초기값을 따라 리터럴의 그 부분으로 간다.
+  `lentTempSlot`은 `&p` 자리와 빌림 매개변수 값에서 리터럴 안의 자리(`&W{..}` 수신자는 리터럴 전체)나 리터럴이 든 빌림을
+  지나는 자리(`&W{p=&m.*}.p.xs`는 `&m.*`)를 찾는다. 상수가 아닌 인덱스는 인덱스 부분에서 멈추고 컨테이너(리터럴 전체)로
+  올라가 모든 원소를 표시한다(덜 정밀하지만 안전).
+- `scope` 메서드를 값으로 거친 꼴(`VS{..}.sp[..]`)은 `scopeValueBase`로 끝 인자를 찾아 `wrappedPlaces`에 넘긴다.
+- 갈래 값의 필드(`(if (c) W{..} else W{..}).p`)는 경로의 뿌리 지역(`rootLocal`)에 `checkBranchArg`를 건다.
+- `scope` 호출 중 참조 교체: 호출 동안 `_ref`가 옛 대상을 잡아 호출 안에서는 안전하지만, 문장 끝에 `_ref`를 놓으면
+  돌려준 빌림이 해제된 옛 대상을 가리키고, `keptPlaces`는 경로를 다시 읽어 새 대상을 표시했다. 고른 안: `scope`
+  매개변수의 인자는 마지막 홉의 참조 자체(`h.m`, `G`, `lastHopRef`)도 호출 동안 표시한다(`markArg`). callee가 그 참조를
+  바꾸면 panic. 결과를 지역에 담지 않는 꼴(`idswap(&h.m.*).xs.len()`)도 panic이라 보수적이다. 대안(돌려준 빌림이 사는
+  동안 `_ref`를 늘림)은 숨은 지역 수명을 문장 뒤로 옮기는 일이라 미뤘다.
+- Fable 리뷰 반영: 바깥 참조 교체(`&h2.h.m.*`에서 `GH2.h = ...`, `&GH.m.*`에서 `GH = ...`)는 가는 길의 참조를 모두
+  표시(`markArg`가 `lastHopRef`를 되풀이). 함수 값 호출은 callee가 없어 `scope` 인자를 몰랐다: `markCallArgs`가
+  시그니처의 `scope_param_idx`를 받는다. 상수가 아닌 인덱스의 값 매개변수 · `&p` 꼴(`usew([2]W{..}[k])`,
+  `uses(&[2]W{..}[k].p.xs)`)은 `wrappedPlaces` · `lentTempSlot`이 `tempSlot` 실패 때 리터럴 전체로 올라간다. 변환한
+  옵션(`?&M(&m.*)`)은 builtin `@init` 호출과 옵션 리터럴 `{tag, payload}`를 따라간다. 갈래 값 수신자는 숨은 지역이 갈래
+  결과 지역을 복사해 `rootLocal`이 그 복사를 따라간다. `clearWrapped`는 고른 부분이 아니라 리터럴 전체(`tempRoot`)의
+  `later`를 지운다(`t += rdm(W3{p=&m.*, q=&m.*}.p)` 오탐). 참조 표시 문구는 참조 이름(`h.m`)을 쓴다.
+- 남긴 것: 참조 표시는 공유 표시라, 그 참조를 든 객체를 callee가 배타로 빌리면(`GC.*.touch()`) panic한다(기존 배타 규칙과
+  같은 꼴, 문서화). 없애려면 위 대안(`_ref` 수명 연장)이 필요하다.
+- 테스트: `alias_lit_unwrap_panic`, `alias_lit_receiver_panic`, `alias_lit_lent_place_panic`, `alias_lit_index_panic`,
+  `alias_lit_scope_span_panic`, `alias_lit_branch_field_error`, `alias_scope_ref_swap_panic`,
+  `alias_scope_ref_swap_wrapped_panic`, `alias_lit_conv_option_panic`, `alias_lit_index_value_panic`,
+  `alias_lit_branch_receiver_error`, `alias_scope_ref_outer_panic`, `alias_scope_ref_func_value_panic`, `alias_lit_ok`.

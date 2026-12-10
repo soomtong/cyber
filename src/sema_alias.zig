@@ -157,13 +157,16 @@ pub const CallMark = struct {
 /// while the call runs. `callee` is null for a call of a function value. A call of a builtin function that runs no code
 /// of the program can not change the place by another name: an exclusive borrow there is the change itself, which is
 /// checked like an assignment.
-pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncParam, args: []*ir.Expr,
+pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncParam, scope_param: u8, args: []*ir.Expr,
     nodes: []const *ast.Node, skip: []const bool) !void {
     const script_: bool = callMayRunScript(c, callee, args, skip);
     // The destructors of the temporaries (`@destruct`) run when the statement ends.
     const hook = if (callee) |f| std.mem.startsWith(u8, f.name(), "@") else false;
-    if (!hook and c.alias_created.items.len > 0) try noteCallOfCreated(c, callee, args, skip, script_);
+    if (!hook and c.alias_created.items.len > 0) try noteCallOfCreated(c, callee, scope_param, args, skip, script_);
     var script: ?bool = script_;
+    const key = @intFromPtr(args.ptr);
+    // From the signature: a call of a function value (`f := id`, `f(&h.m.*)`) has no callee.
+    const scope_idx: usize = scope_param;
     for (args, nodes, 0..) |*slot, node, i| {
         if (i < skip.len and skip[i]) continue;
         if (i >= params.len) break;
@@ -180,22 +183,20 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                     if (rec.unheld) return reportUnheldRef(c, rec.node);
                     for ([2]?*ir.Expr{ rec.place, rec.target }) |opt_place| {
                         const place = opt_place orelse continue;
-                        const anchor = (try anchorOf(c, place, .initTemp(), node)) orelse continue;
-                        const id = try mark(c, anchor, rec.ex, node, .initTemp());
-                        try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
+                        try markArg(c, place, rec.ex, node, node, key, i == scope_idx);
                     }
                     continue;
                 }
                 // Borrows that a struct literal or an option holds (`usew(W{p=&m.*})`, `&m.*` for `n ?&M`, N-18).
-                if (arg.code == .call or !script_) continue;
+                if (!script_) continue;
                 var w: Wrapped = .{};
                 defer w.places.deinit(c.alloc);
-                try wrappedPlaces(c, slot, &w);
-                for (w.places.items) |p| {
-                    const anchor = (try anchorOf(c, p.place, .initTemp(), node)) orelse continue;
-                    const id = try mark(c, anchor, p.ex, p.node, .initTemp());
-                    try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
-                }
+                if (arg.code == .call) {
+                    // A value that `scope` calls by value point into (`VS{..}.sp[..]`, N-20).
+                    const base = scopeValueBase(slot) orelse continue;
+                    try wrappedPlaces(c, base, &w);
+                } else try wrappedPlaces(c, slot, &w);
+                for (w.places.items) |p| try markArg(c, p.place, p.ex, node, p.node, key, i == scope_idx);
                 continue;
             },
         };
@@ -204,22 +205,22 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         var ptr_slot: **ir.Expr = slot;
         if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) ptr_slot = &arg.cast(.bitcast).expr;
         const from_ptr = ptr_slot.*.type.kind() == .pointer;
+        // A borrow read out of a literal (`usem(W{p=&m.*}.p)`, N-19), or of a place that a literal holds or reaches
+        // through a borrow it holds (`W{p=&m.*}.wfirst()`, `uses(&W{p=&m.*}.p.xs)`, N-20): the borrows of the literal
+        // that it lends.
+        if (script_ and !from_ptr and arg.code != .local) {
+            if (rootLocal(c, arg)) |root| try checkBranchArg(c, root);
+            var w: Wrapped = .{};
+            defer w.places.deinit(c.alloc);
+            const lent_slot = if (arg.code == .address_of) lentTempSlot(c, &arg.cast(.address_of).expr, &w) else lentTempSlot(c, slot, &w);
+            if (lent_slot) |lent| {
+                try wrappedPlaces(c, lent, &w);
+                for (w.places.items) |p| try markArg(c, p.place, p.ex, node, p.node, key, i == scope_idx);
+                continue;
+            }
+        }
         if (!from_ptr and arg.code != .address_of) {
             if (script_) try checkBranchArg(c, arg);
-            // A borrow field read out of a struct literal (`usem(W{p=&m.*}.p)`, N-19).
-            if (script_ and arg.code == .field) {
-                var w: Wrapped = .{};
-                defer w.places.deinit(c.alloc);
-                if (tempFieldSlot(c, arg, &w)) |field_slot| {
-                    try wrappedPlaces(c, field_slot, &w);
-                    for (w.places.items) |p| {
-                        const anchor = (try anchorOf(c, p.place, .initTemp(), node)) orelse continue;
-                        const id = try mark(c, anchor, p.ex, p.node, .initTemp());
-                        try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
-                    }
-                    continue;
-                }
-            }
             // A borrow that a `scope` call returned (`use(first(&h), h)`): the places that call borrows.
             if (try scopeReceiver(c, arg)) |rec| {
                 if (script == null) script = callMayRunScript(c, callee, args, skip);
@@ -227,9 +228,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                 if (rec.unheld) return reportUnheldRef(c, rec.node);
                 for ([2]?*ir.Expr{ rec.place, rec.target }) |opt_place| {
                     const place = opt_place orelse continue;
-                    const anchor = (try anchorOf(c, place, .initTemp(), node)) orelse continue;
-                    const id = try mark(c, anchor, rec.ex, node, .initTemp());
-                    try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
+                    try markArg(c, place, rec.ex, node, node, key, i == scope_idx);
                 }
             }
             continue;
@@ -244,13 +243,91 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             place = arg.cast(.address_of).expr;
         }
         if (script.?) {
-            const anchor = (try anchorOf(c, place, .initTemp(), node)) orelse continue;
-            const id = try mark(c, anchor, ex, node, .initTemp());
-            try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
+            try markArg(c, place, ex, node, node, key, i == scope_idx);
         } else {
             try checkWrite(c, place, node);
         }
     }
+}
+
+/// Marks `place`, which the argument at `node` borrows while the call with the argument array `key` runs. The
+/// argument of the `scope` parameter (`scope_arg`) also marks the reference whose target holds `place` (`h.m` of
+/// `&h.m.*`): the callee could replace it (`GH.m = ...`), and the borrow it returns would then point into the old target,
+/// which the statement frees when it ends (N-20).
+fn markArg(c: *cy.Chunk, place: *ir.Expr, ex: bool, node: *ast.Node, place_node: *ast.Node, key: usize, scope_arg: bool) !void {
+    if (scope_arg) {
+        // Every reference on the way: replacing an outer one (`GH2.h` of `&h2.h.m.*`, `GH` of `&GH.m.*`) frees the
+        // inner one with its target.
+        var opt_ref = try lastHopRef(c, place);
+        while (opt_ref) |ref| {
+            // `anchorOf` can move a pointer of `ref` into a hidden local: the next reference is found first.
+            opt_ref = try lastHopRef(c, ref);
+            if (try anchorOf(c, ref, .initTemp(), node)) |anchor| {
+                // Named by the reference (`h.m`), which is what the mark checks.
+                var buf: std.Io.Writer.Allocating = .init(c.alloc);
+                defer buf.deinit();
+                try refText(c, &buf.writer, ref);
+                // The string literal of the message points into it (`ast.strs` is freed with the source).
+                const text = try c.alloc.dupe(u8, buf.written());
+                c.parser.ast.strs.append(c.alloc, text) catch |err| {
+                    c.alloc.free(text);
+                    return err;
+                };
+                const id = try mark3(c, anchor, false, false, place_node, .initTemp(), text);
+                try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+            }
+        }
+    }
+    const anchor = (try anchorOf(c, place, .initTemp(), node)) orelse return;
+    const id = try mark(c, anchor, ex, place_node, .initTemp());
+    try c.call_marks.append(c.alloc, .{ .key = key, .id = id });
+}
+
+/// A copy of the reference (`^T`) of the last hop to `place` (`h.m` of `h.m.xs[0]`, `G` of `G.*`), read from where
+/// the program read it when `holdPointer` moved it into a hidden local. Null when that is a local, which the callee can
+/// not replace, or is not a path that can be read again.
+fn lastHopRef(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
+    var cur = place;
+    while (true) {
+        switch (cur.code) {
+            .field => {
+                const rec = cur.cast(.field).rec;
+                switch (rec.type.kind()) {
+                    .pointer => return refPath(c, rec),
+                    .borrow, .ex_borrow, .borrow_trait => return null,
+                    else => cur = rec,
+                }
+            },
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code == .call) {
+                    const call = inner.cast(.call);
+                    if (call.numArgs == 0 or call.args[0].code != .address_of) return null;
+                    cur = call.args[0].cast(.address_of).expr;
+                    continue;
+                }
+                if (inner.type.kind() == .pointer) return refPath(c, inner);
+                return null;
+            },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            else => return null,
+        }
+    }
+}
+
+fn refPath(c: *cy.Chunk, ptr_: *ir.Expr) !?*ir.Expr {
+    var ptr = ptr_;
+    if (ptr.code == .local) {
+        ptr = for (c.alias_ptr_subst.items) |sub| {
+            if (sub.local == ptr) break sub.orig;
+        } else return null;
+        if (ptr.code == .local) return null;
+    }
+    if (!ptr.type.isRefPointer() or !plainPath(c, ptr)) return null;
+    return clonePlace2(c, ptr, true) catch |err| {
+        if (err == error.Unexpected) return null;
+        return err;
+    };
 }
 
 /// The borrows of places behind a reference that a value argument holds (`wrappedPlaces`).
@@ -258,7 +335,7 @@ const Wrapped = struct {
     places: std.ArrayListUnmanaged(BorrowedPlace) = .empty,
     /// A part of the value before this one can run code of the program.
     after_call: bool = false,
-    /// The value is the initializer of a hidden local that the statement declared before the marks (`tempFieldSlot`):
+    /// The value is the initializer of a hidden local that the statement declared before the marks (`tempSlot`):
     /// a pointer can not be read into another hidden local before it.
     in_local: bool = false,
 };
@@ -277,7 +354,15 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
         .init_case => try wrappedPlaces(c, &expr.cast(.init_case).child, w),
         .field => {
             // A field of a struct literal (`usem(W{p=&m.*}.p)`): the borrows of that field's value (N-19).
-            if (tempFieldSlot(c, expr, w)) |field_slot| return wrappedPlaces(c, field_slot, w);
+            if (tempSlot(c, slot, w) orelse lentTempSlot(c, slot, w)) |part| return wrappedPlaces(c, part, w);
+            if (rootLocal(c, expr)) |root| try checkBranchArg(c, root);
+            if (!plainPath(c, expr)) w.after_call = true;
+        },
+        .deref, .unwrap_nz => {
+            // An element or a payload of a literal (`[1]W{..}[0]`, `O{o=W{..}}.o.?`, N-20). At an index that is not
+            // a constant, the whole literal (`lentTempSlot`).
+            if (tempSlot(c, slot, w) orelse lentTempSlot(c, slot, w)) |part| return wrappedPlaces(c, part, w);
+            if (rootLocal(c, expr)) |root| try checkBranchArg(c, root);
             if (!plainPath(c, expr)) w.after_call = true;
         },
         .lift => try wrappedPlaces(c, &expr.cast(.lift).child, w),
@@ -313,6 +398,9 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
                 if (w.in_local and holds) return reportWrappedInLocal(c, rec.node);
                 if (rec.place) |place| try w.places.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
                 if (rec.target) |target| try w.places.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
+            } else if (scopeValueBase(slot)) |base| {
+                // A value that `scope` calls by value point into (`VS{..}.sp[..]`, N-20).
+                try wrappedPlaces(c, base, w);
             }
             w.after_call = true;
         },
@@ -325,29 +413,233 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
     }
 }
 
-/// The slot of the value of a field read out of a struct literal (`&m.*` of `W{p=&m.*}.p`, through more fields
-/// of nested literals). Null when the fields do not lead to a literal. A literal that owns memory is first kept in
-/// a hidden local (`semaManage`), which `w.in_local` notes. `w.after_call` is set when a field that the literal
-/// evaluates before that one can run code of the program (`W2{k=swap(), p=&h.m.*}.p`).
-fn tempFieldSlot(c: *cy.Chunk, expr: *ir.Expr, w: *Wrapped) ?**ir.Expr {
-    if (expr.code != .field) return null;
-    const field = expr.cast(.field);
-    var rec_slot: **ir.Expr = if (field.rec.code == .field) tempFieldSlot(c, field.rec, w) orelse return null else &expr.cast(.field).rec;
-    if (rec_slot.*.code == .local) {
-        const decl = (hiddenLocalDecl(c, rec_slot.*) orelse return null).cast(.declare_local);
-        if (decl.init == null) return null;
-        // `?*Expr` that is not null has the layout of `*Expr`.
-        rec_slot = @ptrCast(&decl.init);
-        w.in_local = true;
+/// The slot of the part of a struct, array or option literal that the value at `slot` reads: `&m.*` of `W{p=&m.*}.p`,
+/// through more fields, constant indexes (`[1]W{W{p=&m.*}}[0].p`) and unwraps (`O{o=&m.*}.o.?`), and the literal
+/// itself. Null when the value does not lead to a literal. A literal that owns memory, or one that is indexed or
+/// borrowed, is first kept in a hidden local (`semaManage`, `semaEnsureAddressable`), which `w.in_local` notes.
+/// `w.after_call` is set when a part that the literal evaluates before that one can run code of the program
+/// (`W2{k=swap(), p=&h.m.*}.p`).
+fn tempSlot(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) ?**ir.Expr {
+    const expr = slot.*;
+    switch (expr.code) {
+        // A struct or an array literal, or an option made from a value (`?W(W{..})`).
+        .init, .lift, .init_case => return slot,
+        .local => {
+            const decl = (hiddenLocalDecl(c, expr) orelse return null).cast(.declare_local);
+            if (decl.init == null) return null;
+            // `?*Expr` that is not null has the layout of `*Expr`.
+            const init_slot: **ir.Expr = @ptrCast(&decl.init);
+            const res = tempSlot(c, init_slot, w) orelse return null;
+            w.in_local = true;
+            return res;
+        },
+        .field => {
+            const field = expr.cast(.field);
+            const rec_slot = tempSlot(c, &field.rec, w) orelse return null;
+            return partSlot(c, rec_slot.*, .struct_t, field.idx, w);
+        },
+        .deref => {
+            const inner = expr.cast(.deref).expr;
+            switch (inner.code) {
+                // An element at a constant index (`[1]W{...}[0]`).
+                .call => {
+                    const call = inner.cast(.call);
+                    if (!builtinIndex(c, call.func) or call.numArgs != 2) return null;
+                    if (call.args[0].code != .address_of) return null;
+                    const idx = constIndex(call.args[1]) orelse return null;
+                    const vec_slot = tempSlot(c, &call.args[0].cast(.address_of).expr, w) orelse return null;
+                    return partSlot(c, vec_slot.*, null, idx, w);
+                },
+                // The payload of an option (`O{o=&m.*}.o.?`).
+                .unwrap_addr => {
+                    const choice = inner.cast(.unwrap_addr).choice;
+                    if (choice.code != .address_of) return null;
+                    const opt_slot = tempSlot(c, &choice.cast(.address_of).expr, w) orelse return null;
+                    return payloadSlot(opt_slot);
+                },
+                else => return null,
+            }
+        },
+        .unwrap_nz => {
+            const opt_slot = tempSlot(c, &expr.cast(.unwrap_nz).option, w) orelse return null;
+            return payloadSlot(opt_slot);
+        },
+        .call => {
+            // An option made by a conversion (`?&M(&m.*)`): the builtin `@init` of the option's literal.
+            const call = expr.cast(.call);
+            if (call.numArgs != 1 or !builtinFunc(c, call.func, "@init")) return null;
+            if (call.args[0].code != .init) return null;
+            return @constCast(&call.args[0]);
+        },
+        else => return null,
     }
-    const rec = rec_slot.*;
-    if (rec.code != .init or rec.type.kind() != .struct_t) return null;
-    const init = rec.cast(.init);
-    if (field.idx >= init.nargs) return null;
-    for (init.args[0..field.idx]) |arg| {
+}
+
+/// Whether `func` is the builtin function `name`.
+fn builtinFunc(c: *cy.Chunk, func: *cy.Func, name: []const u8) bool {
+    if (!std.mem.eql(u8, func.name(), name)) return false;
+    const decl = func.decl orelse return false;
+    return c.compiler.chunks.items[decl.src()].is_builtin;
+}
+
+/// The slot of the part `idx` of the literal `lit`: a field of a struct (`kind`), else an element of an array.
+fn partSlot(c: *cy.Chunk, lit: *ir.Expr, kind: ?cy.types.TypeKind, idx: usize, w: *Wrapped) ?**ir.Expr {
+    if (lit.code != .init) return null;
+    if (kind) |k| {
+        if (lit.type.kind() != k) return null;
+    } else switch (lit.type.kind()) {
+        .struct_t => return null,
+        else => {},
+    }
+    const init = lit.cast(.init);
+    if (idx >= init.nargs) return null;
+    for (init.args[0..idx]) |arg| {
         if (sema_move.mayRunScript(c, arg)) w.after_call = true;
     }
-    return &init.args[field.idx];
+    return &init.args[idx];
+}
+
+/// The slot of the payload of the option value at `slot` (`.init_case`, `.lift`, the literal of an option `{tag,
+/// payload}`), or the slot itself.
+fn payloadSlot(slot: **ir.Expr) **ir.Expr {
+    var cur = slot;
+    while (true) {
+        switch (cur.*.code) {
+            .lift => cur = &cur.*.cast(.lift).child,
+            .init_case => cur = &cur.*.cast(.init_case).child,
+            .init => {
+                const init = cur.*.cast(.init);
+                if (cur.*.type.kind() != .option or init.nargs != 2) return cur;
+                cur = &init.args[1];
+            },
+            else => return cur,
+        }
+    }
+}
+
+fn constIndex(expr: *ir.Expr) ?usize {
+    return switch (expr.code) {
+        .const8 => expr.cast(.const8).val,
+        .const16 => expr.cast(.const16).val,
+        .const32 => expr.cast(.const32).val,
+        .const64 => std.math.cast(usize, expr.cast(.const64).val),
+        else => null,
+    };
+}
+
+/// The slot of the borrow behind which `place` is reached, when that borrow is a part of a literal (`&m.*` of
+/// `&W{p=&m.*}.p.xs`), or the literal that holds `place` (`W{p=&m.*}` of the receiver of `W{p=&m.*}.wfirst()`).
+fn lentTempSlot(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) ?**ir.Expr {
+    var cur = slot;
+    while (true) {
+        if (tempSlot(c, cur, w)) |res| return res;
+        const expr = cur.*;
+        switch (expr.code) {
+            .field => {
+                const rec = &expr.cast(.field).rec;
+                if (isBorrowType(rec.*.type)) return tempSlot(c, rec, w) orelse lentTempSlot(c, rec, w);
+                if (rec.*.type.kind() == .pointer) return null;
+                cur = rec;
+            },
+            .deref => {
+                const inner = &expr.cast(.deref).expr;
+                if (inner.*.code == .call) {
+                    const call = inner.*.cast(.call);
+                    if (!builtinIndex(c, call.func) or call.numArgs == 0) return null;
+                    if (call.args[0].code != .address_of) return null;
+                    cur = &call.args[0].cast(.address_of).expr;
+                    continue;
+                }
+                if (isBorrowType(inner.*.type)) return tempSlot(c, inner, w) orelse lentTempSlot(c, inner, w);
+                return null;
+            },
+            .unwrap_nz => cur = &expr.cast(.unwrap_nz).option,
+            else => return null,
+        }
+    }
+}
+
+/// The literal at the root of the path `expr` (`W3{..}` of `W3{..}.p.xs`), through fields, borrows, elements, unwraps
+/// and hidden locals. Null when the path does not start at a literal.
+fn tempRoot(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .init, .lift, .init_case => return cur,
+            .local => {
+                const decl = (hiddenLocalDecl(c, cur) orelse return null).cast(.declare_local);
+                cur = decl.init orelse return null;
+            },
+            .field => cur = cur.cast(.field).rec,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code == .call) {
+                    const call = inner.cast(.call);
+                    if (!builtinIndex(c, call.func) or call.numArgs == 0) return null;
+                    if (call.args[0].code != .address_of) return null;
+                    cur = call.args[0].cast(.address_of).expr;
+                } else cur = inner;
+            },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs != 1 or !builtinFunc(c, call.func, "@init")) return null;
+                cur = call.args[0];
+            },
+            else => return null,
+        }
+    }
+}
+
+/// The local at the root of the path `expr` (`w` of `w.p.xs`), through hidden locals that copy another local (the
+/// receiver `(if (c) W{..} else W{..}).wfirst()` copies the value of the branches).
+fn rootLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .local => {
+                const decl = (hiddenLocalDecl(c, cur) orelse return cur).cast(.declare_local);
+                const init = decl.init orelse return cur;
+                if (init.code != .local) return cur;
+                cur = init;
+            },
+            .field => cur = cur.cast(.field).rec,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code == .call) {
+                    const call = inner.cast(.call);
+                    if (call.numArgs == 0 or call.args[0].code != .address_of) return null;
+                    cur = call.args[0].cast(.address_of).expr;
+                } else cur = inner;
+            },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            else => return null,
+        }
+    }
+}
+
+/// The argument that the value of a chain of `scope` calls given by value points into (`VS{..}.sp` of
+/// `VS{..}.sp[..]`): its borrows are those of the value. Null when `slot` is not such a call.
+fn scopeValueBase(slot: **ir.Expr) ?**ir.Expr {
+    var cur = slot;
+    while (cur.*.code == .call) {
+        const call = cur.*.cast(.call);
+        const idx = call.func.sig.scope_param_idx;
+        if (idx == cy.NullU8 or idx >= call.numArgs) return null;
+        const params = call.func.sig.params();
+        if (idx < params.len) {
+            switch (params[idx].get_type().kind()) {
+                .borrow, .ex_borrow => return null,
+                else => {},
+            }
+        }
+        cur = @constCast(&call.args[idx]);
+    }
+    return if (cur == slot) null else cur;
 }
 
 /// The declaration of the hidden local of the function that `expr` reads, the last one with its id.
@@ -527,9 +819,7 @@ fn plainPath(c: *cy.Chunk, expr: *ir.Expr) bool {
 
 /// Whether `func` is the `@index_addr` of a builtin type (`List`, `Map`), which runs no code of the program.
 fn builtinIndex(c: *cy.Chunk, func: *cy.Func) bool {
-    if (!std.mem.eql(u8, func.name(), "@index_addr")) return false;
-    const decl = func.decl orelse return false;
-    return c.compiler.chunks.items[decl.src()].is_builtin;
+    return builtinFunc(c, func, "@index_addr");
 }
 
 /// Rejects a borrow that a `scope` call returned through the target of a reference that is read with a call, when
@@ -641,10 +931,16 @@ fn mark(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, node: *ast.Node, lifetime: ?se
 }
 
 fn mark2(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, by_local: bool, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {
+    return mark3(c, anchor, ex, by_local, node, lifetime, placeText(c, node));
+}
+
+/// `mark2` with the text of the place for the message.
+fn mark3(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, by_local: bool, node: *ast.Node, lifetime: ?sema.Lifetime,
+    text: []const u8) !sema.LocalId {
     const range = try rangeArgs(c, anchor, node);
     const ex_res = if (ex) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
     const local_res = if (by_local) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
-    const what = try sema_lit.semaString(c, placeText(c, node), node);
+    const what = try sema_lit.semaString(c, text, node);
     const args = try c.ir.allocArray(*ir.Expr, 5);
     args[0] = range[0];
     args[1] = range[1];
@@ -718,7 +1014,7 @@ pub const CreatedBorrow = struct {
 };
 
 /// Updates the borrows that the statement wrote (`CreatedBorrow`) for a call of `callee` with `args`.
-fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, skip: []const bool, script: bool) !void {
+fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []const *ir.Expr, skip: []const bool, script: bool) !void {
     const depth = c.semaProcs.items.len;
     // A borrow that a `scope` call returned is made when that call runs, before the arguments after it
     // (`take(first_of(&h), grow(h2))`): a call or a change among them could free the place. A borrow `&p` is taken
@@ -732,12 +1028,12 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, sk
     if (script) markCreatedLater(c);
     for (args, 0..) |arg, i| {
         if (i < skip.len and skip[i]) continue;
-        const arg_only = if (callee) |f| f.sig.scope_param_idx != i else false;
+        const arg_only = if (callee != null or scope_param != cy.NullU8) scope_param != i else false;
         switch (arg.code) {
-            .address_of, .call, .local => clearCreated(c, arg.node, depth, script, arg_only),
+            .call, .local => clearCreated(c, arg.node, depth, script, arg_only),
             // The borrows that a value argument holds (`pick(W{p=&m.*})`, `usem(W{p=&m.*}.p)`): the call marks them
-            // while it runs too (`wrappedPlaces`, N-19).
-            .init, .init_case, .lift, .field => clearWrapped(c, arg, depth, script, arg_only),
+            // while it runs too (`wrappedPlaces`, N-19, N-20).
+            .init, .init_case, .lift, .field, .deref, .unwrap_nz, .address_of => clearWrapped(c, arg, depth, script, arg_only),
             else => {},
         }
     }
@@ -762,15 +1058,19 @@ fn clearWrapped(c: *cy.Chunk, expr: *ir.Expr, depth: usize, script: bool, arg_on
         },
         .init_case => clearWrapped(c, expr.cast(.init_case).child, depth, script, arg_only),
         .lift => clearWrapped(c, expr.cast(.lift).child, depth, script, arg_only),
-        .field => {
-            var w: Wrapped = .{};
-            if (tempFieldSlot(c, expr, &w)) |slot| clearWrapped(c, slot.*, depth, script, arg_only);
-        },
+        // A part of a literal, or a place reached through a borrow it holds (`W3{p=&m.*, q=&m.*}.p`, `[2]W{..}[k].p`,
+        // `&W{p=&m.*}.p.xs`): the borrows of the whole literal, which ends with the statement (N-20).
+        .field, .deref, .unwrap_nz => if (tempRoot(c, expr)) |root| clearWrapped(c, root, depth, script, arg_only),
         .bitcast => {
             clearCreated(c, expr.node, depth, script, arg_only);
             clearWrapped(c, expr.cast(.bitcast).expr, depth, script, arg_only);
         },
-        .address_of, .call, .local => clearCreated(c, expr.node, depth, script, arg_only),
+        .address_of => {
+            clearCreated(c, expr.node, depth, script, arg_only);
+            // A place that a literal holds or reaches through a borrow it holds (`&W{p=&m.*}.p.xs`, N-20).
+            if (tempRoot(c, expr.cast(.address_of).expr)) |root| clearWrapped(c, root, depth, script, arg_only);
+        },
+        .call, .local => clearCreated(c, expr.node, depth, script, arg_only),
         else => {},
     }
 }

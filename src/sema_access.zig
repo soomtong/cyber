@@ -700,7 +700,7 @@ fn semaAccessExpr3(c: *cy.Chunk, left_n: *ast.Node, right_name: []const u8, righ
             if (ct_value.type.id() == bt.Type) {
                 const sym: *Sym = @ptrCast(ct_value.value.asPtr(*cy.Type).sym());
                 const rightSym = try c.getResolvedSymOrFail(sym, right_name, right_n);
-                return sema_expr.symbol2(c, rightSym, prefer_ct_sym, target_t, right_n);
+                return sema_expr.symbolOfAccess(c, rightSym, prefer_ct_sym, target_t, left_n, right_n);
             }
         }
     }
@@ -718,7 +718,7 @@ fn semaAccessExpr3(c: *cy.Chunk, left_n: *ast.Node, right_name: []const u8, righ
             }
         }
         const rightSym = try c.getResolvedSymOrFail(sym, right_name, right_n);
-        return sema_expr.symbol2(c, rightSym, prefer_ct_sym, target_t, right_n);
+        return sema_expr.symbolOfAccess(c, rightSym, prefer_ct_sym, target_t, left_n, right_n);
     } else {
         return semaAccessFieldName(c, left_n, rec, right_name, right_n, check_visible);
     }

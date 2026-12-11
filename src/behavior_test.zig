@@ -308,6 +308,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/func_as_const_param_type_error.cy");
     run.case("functions/funcsym_param_error.cy");
     run.case("functions/funcsym_lambda_param_error.cy");
+    run.case("functions/overload_func_value.cy");
+    run.case("functions/overload_func_value_error.cy");
     run.case("functions/template_method_error.cy");
 }
 

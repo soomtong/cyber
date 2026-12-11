@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-27 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-26 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,12 +111,20 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-27(사용자: "nice go next n 27")
+## 방금 끝낸 일: findings N-26(사용자: "go on")
+
+오버로드된 함수 이름 값이 문구 없는 'AmbiguousSymbol'(`sema_expr.symbol2`가 문구 자리에 이름을 넣음)이던 것. 대상이 함수 타입
+(`fn` · `Func` · `&OpaqueFunc`와 옵션)이면 서명이 맞는 오버로드 하나를 고르고(`overloadForTarget`, `xs.sort(less)`), 아니면 쓴 경로
+(`S.m`, `sema_expr.symbolOfAccess`)와 대안을 적은 오류. behavior `functions/overload_func_value` · `_error`, docs.md 오버로딩 절. Fable
+리뷰 반영. 기존으로 남김: `Foo[foo]`(const `fnsym`에 오버로드 이름)는 'Unsupported conversion to compile-time value: func', `&twice`.
+캐시 정리로 `.zig-cache`를 통째로 지웠다(83G). 다음 후보: O-23, O-19 · O-20, O-18.
+
+## 앞서 끝낸 일: findings N-27(사용자: "nice go next n 27")
 
 `fnsym(...)`이 별칭 밖에서 파스 오류이던 것. 파서가 타입 자리 · 식 어디서나 `parseFuncSymType`. 곁에 매개변수 · 반환 · 람다의
 `fnsym`(별칭 포함, 0.5.10부터) 'TODO: .func_sym size' panic을 `sema_type.checkSigType` 오류로, 벡터 원소 · 결과 · case payload의
 크기 없는 타입을 `requireSize`로. docs.md `fnsym` 예를 돌아가게 고침. behavior 셋 추가, 전체 1412 통과. Fable 리뷰 반영. 남김(findings
-N-27 줄): `fn(Fn1) -> int` 통과, `!Fn1` 오류 위치 core, 함수 템플릿의 `fnsym(T)`. 다음 후보: O-23, O-19 · O-20, O-18, N-26.
+N-27 줄): `fn(Fn1) -> int` 통과, `!Fn1` 오류 위치 core, 함수 템플릿의 `fnsym(T)`. 
 
 ## 앞서 끝낸 일: findings N-25(사용자: "continue")
 

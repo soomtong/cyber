@@ -176,6 +176,58 @@ pub fn symbol(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, node: *ast.Node) !se
     return symbol2(c, sym, prefer_ct_sym, null, node);
 }
 
+/// The function signature of a value target: `fn(T) -> U`, `Func[...]`, `&OpaqueFunc[...]`, or one of them in an
+/// option (`?fn(T) -> U`).
+fn targetFuncSig(opt_target: ?*cy.Type) ?*cy.FuncSig {
+    var target_t = opt_target orelse return null;
+    if (target_t.kind() == .option) target_t = target_t.cast(.option).child_t;
+    return sema_func.funcSigOfType(target_t);
+}
+
+/// The overload of `func_sym` whose signature fits a function type target, `var f fn(int) -> int = foo`. Null without
+/// such a target or when not exactly one fits (N-26).
+fn overloadForTarget(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, opt_target: ?*cy.Type, node: *ast.Node) !?*cy.Func {
+    const target_sig = targetFuncSig(opt_target) orelse return null;
+    var found: ?*cy.Func = null;
+    var next: ?*cy.Func = func_sym.first;
+    while (next) |func| : (next = func.next) {
+        try sema_resolve.ensure_resolved_func(c, func, true, node);
+        if (func.type == .generic or func.info.const_eval_only) continue;
+        if (!cy.sema_err.sigFits(func.sig, target_sig)) continue;
+        if (found != null) return null;
+        found = func;
+    }
+    return found;
+}
+
+/// An overloaded function name as a value: the overload that the function type target picks, or an error. `path` is
+/// the name as written (`S.m`, `m.foo`) for the hint.
+fn overloadedFuncValue(c: *cy.Chunk, func: *cy.sym.FuncSym, opt_target: ?*cy.Type, path: []const u8, node: *ast.Node) !sema.ExprResult {
+    if (try overloadForTarget(c, func, opt_target, node)) |picked| {
+        return sema_call.sema_func_sym(c, picked, false, opt_target, node);
+    }
+    if (targetFuncSig(opt_target)) |target_sig| {
+        const sig_str = try c.sema.allocFuncSigStr(target_sig, true, c);
+        defer c.alloc.free(sig_str);
+        return c.reportErrorFmt("`{}` names {} overloaded functions, and not exactly one of them has the signature `fn{}`.", &.{
+            v(path), v(func.numFuncs), v(sig_str)}, node);
+    }
+    return c.reportErrorFmt("`{}` names {} overloaded functions and can not be used as a value without a function type. Write the type to pick one: `var f fn(int) -> int = {}`.", &.{
+        v(path), v(func.numFuncs), v(path)}, node);
+}
+
+/// `symbol2` for the right side of `left.name`.
+pub fn symbolOfAccess(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Type, left_n: *ast.Node, right_n: *ast.Node) !sema.ExprResult {
+    if (sym.type == .func and !prefer_ct_sym) {
+        const func = sym.cast(.func);
+        if (func.numFuncs != 1) {
+            const path = c.ast.src[left_n.pos()..right_n.end()];
+            return overloadedFuncValue(c, func, opt_target, path, right_n);
+        }
+    }
+    return symbol2(c, sym, prefer_ct_sym, opt_target, right_n);
+}
+
 pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Type, node: *ast.Node) !sema.ExprResult {
     try sema_local.referenceSym(c, sym, node);
     switch (sym.type) {
@@ -241,7 +293,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
                 if (prefer_ct_sym) {
                     return sema.ExprResult.initCustom(undefined, .sym, c.sema.void_t, .{ .sym = sym });
                 }
-                return c.reportError("AmbiguousSymbol", node);
+                return overloadedFuncValue(c, func, opt_target, c.ast.nodeString(node), node);
             }
             return sema_call.sema_func_sym(c, func.first, prefer_ct_sym, opt_target, node);
         },

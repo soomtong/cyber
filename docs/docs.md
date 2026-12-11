@@ -3933,6 +3933,17 @@ print(show(n))       --> int
 print(show(2.5))     --> float
 print(show(4))       --> int
 ```
+An overloaded name used as a value needs a function type to pick one overload: the declared type of a variable, a parameter, a field or a return, as `fn(...)`, `Func[...]`, `&OpaqueFunc[...]` or an option of one. The overload whose signature fits the type is used. Without one, or when not exactly one fits, it is a compile error:
+```cy
+fn twice(n int) -> int:
+    return n * 2
+fn twice(s str) -> str:
+    return s + s
+
+var f fn(int) -> int = twice
+print(f(4))          --> 8
+```
+`g := twice` reports '`twice` names 2 overloaded functions and can not be used as a value without a function type. ...'.
 An argument that takes its type from the parameter does not match an overload whose parameter it can not be made for: `none` for a parameter that is not a `?T`, an enum literal like `.red` for a type without that member, an initializer literal like `{1, 2}` for `int`, or an [inferred lambda](#inferred-lambdas) for a parameter that is not a function type or that has another number of parameters. The call goes on to the next overload. When more than one overload can take the argument, the call is a compile error unless one of them is more specific (`T` is more specific than `?T` and `!T`):
 ```cy
 type Color enum:

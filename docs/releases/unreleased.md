@@ -591,6 +591,17 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   85 KiB라 256단을 담으려면 필요하다. ReleaseSafe는 256단이 약 6.4 MiB다. C API로 임베딩하면 컴파일하는 스레드에 그만큼의 스택이
   있어야 한다(macOS 보조 스레드의 기본 512 KiB로는 모자랄 수 있다).
 
+## 오버로드된 함수를 값으로 쓰기 (findings N-26)
+
+오버로드가 여럿인 함수 이름을 값으로 쓰면(`g := twice`, `apply(twice, 'ab')`) 위치 설명 없이 'CompileError: AmbiguousSymbol'만
+나왔고, 함수 타입을 적어도(`var f fn(int) -> int = twice`) 같은 오류였다.
+
+- 이제 대상이 함수 타입(변수 · 매개변수 · 필드 · 반환의 선언 타입, `fn(...)` · `Func[...]` · `&OpaqueFunc[...]`와 그 옵션)이면
+  서명이 맞는 오버로드 하나를 고른다. `xs.sort(less)`도 된다.
+- 대상이 없으면 '`twice` names 2 overloaded functions and can not be used as a value without a function type. ...', 맞는 것이
+  하나가 아니면 '... and not exactly one of them has the signature `fn(str) -> int`.' 컴파일 오류다. 문구는
+  쓴 경로(`S.m`, `m.foo`)를 그대로 보인다.
+
 ## `fnsym` 타입을 그 자리에 적기 (findings N-27)
 
 `fnsym(K) -> int`는 `type Fn1 = fnsym(...)` 별칭 안에서만 파싱되어, 매뉴얼의 예 `type IntMap[K Any, const HASH fnsym(K)->int]`가

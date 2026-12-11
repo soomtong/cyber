@@ -112,7 +112,7 @@ API(모듈 함수 = 암묵 생성기, 같은 이름의 `Rng` 메서드):
 - 모듈 안에서 `int` · `float`는 이 모듈의 함수다. 처음에 `fn float() -> float`가 컴파일러를 죽였다(F-223). 타입을 `core.int` ·
   `core.float`로 적어 피했더니 그 이름이 `docs/api.json` · `cyber doc` · hover의 시그니처에 드러나, 우회 대신 언어 규칙을 더했다:
   builtin 타입 이름을 가진 함수는 타입 자리에서 그 builtin 타입을 가리킨다(`cte.builtinTypeOverFunc`, 타입을 기대하는 `evalExpr`과
-  `deriveCtExprType`). 다른 이름(`fn foo() -> foo`)은 오류. 같은 모듈의 `int.max` 같은 식은 여전히 함수를 가리킨다.
+  `deriveCtExprType`, 값도 받는 연산자 `^T` · `!T` · `E!T`의 피연산자는 `evalTypeOperand`, N-23). 다른 이름(`fn foo() -> foo`)은 오류. 같은 모듈의 `int.max` 같은 식은 여전히 함수를 가리킨다.
 - `shuffle(xs &&[]%T)`의 추론이 안 됐다(F-224, `.ex_borrow` 갈래 추가로 수정). `Array` 오버로드는 같은 시그니처 오류, `AsSpan[%T]`는
   추론되지 않아(F-225) `choice` · `shuffle`은 `[]T`만 받는다.
 - 기준값: 시드 0 · 42 · -1의 `next`와 시드 42의 float은 참조 C 코드(scratchpad에서 `cc`로 빌드), 시드 7의 `int` · `uniform` ·

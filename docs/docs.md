@@ -3898,6 +3898,9 @@ A function can be named like a builtin type, as `random.int` and `random.float` 
 fn float() -> float:      -- returns the builtin `float`
     return 1.5
 
+fn half(a ^float) -> !float:  -- `^float` and `!float` also name the builtin `float`
+    return a.* / 2
+
 xs := [2]float{float(), 2.0}
 ```
 A function that names itself in a type position and is not named like a builtin type is a compile error: `fn foo() -> foo` reports 'Can not derive type from `foo`. Found `func`.'.

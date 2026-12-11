@@ -591,6 +591,12 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   85 KiB라 256단을 담으려면 필요하다. ReleaseSafe는 256단이 약 6.4 MiB다. C API로 임베딩하면 컴파일하는 스레드에 그만큼의 스택이
   있어야 한다(macOS 보조 스레드의 기본 512 KiB로는 모자랄 수 있다).
 
+## 내장 타입 이름의 함수와 `^T` · `!T` (findings N-23)
+
+`fn float()`처럼 내장 타입 이름의 함수가 있는 모듈에서도 타입 자리의 `float`은 내장 타입이다(`?float` · `[]float` · `&float`).
+그런데 `^float` · `!float` · `error!float`만 함수를 집어 'Expected child type. Cannot lift values during const evaluation.' ·
+'Can not find the symbol `!` in ...' 컴파일 오류였다. 이제 셋도 내장 타입을 가리킨다.
+
 ## 큰 값 타입과 함수 프레임 (findings N-24)
 
 바이트코드는 레지스터 번호와 값의 바이트 크기 · 필드 오프셋을 16비트로 담는다. 그런데 검사가 없어서 64 KiB를 넘는 값 타입(`[9000]int`,

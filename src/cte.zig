@@ -684,6 +684,16 @@ pub fn eval(c: *cy.Chunk, node: *ast.Node) anyerror!TypeValue {
     return exprToValue(c, res, node);
 }
 
+/// The operand of a type operator that also takes values (`^T`, `!T`, `E!T`): evaluated like `eval`, but a
+/// function named like a builtin type names the type, as in other type positions (N-23).
+fn evalTypeOperand(c: *cy.Chunk, node: *ast.Node) anyerror!TypeValue {
+    var res = try evalExpr(c, node, ExprCstr.initInfer());
+    if (try builtinTypeOverFunc(c, res, node)) |type_| {
+        res = Expr.initSym(&type_.sym().head);
+    }
+    return exprToValue(c, res, node);
+}
+
 pub fn evalTarget(c: *cy.Chunk, node: *ast.Node, target_t: ?*cy.Type) anyerror!TypeValue {
     const res = try evalExpr(c, node, ExprCstr.initTarget(target_t));
     return exprToValue(c, res, node);
@@ -2105,7 +2115,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         .ref => {
             const ref = node.cast(.ref);
-            const child = try eval(c, ref.child);
+            const child = try evalTypeOperand(c, ref.child);
             defer c.heap.destructValue(child);
 
             if (child.type.id() != bt.Type) {
@@ -2127,7 +2137,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         .error_union => {
             const eu = node.cast(.error_union);
             const err_t = try evalType(c, eu.err);
-            const child = try eval(c, eu.child);
+            const child = try evalTypeOperand(c, eu.child);
             defer c.heap.destructValue(child);
             if (child.type.id() != bt.Type) {
                 return c.reportErrorFmt("Expected a payload type after `!`.", &.{}, eu.child);
@@ -2365,7 +2375,7 @@ fn eval_un_expr(c: *cy.Chunk, opt_target: ?*cy.Type, unary: *ast.Unary) !Expr {
             return Expr.initValue(res);
         },
         .lnot => {
-            const child = try eval(c, unary.child);
+            const child = try evalTypeOperand(c, unary.child);
             defer c.heap.destructValue(child);
 
             switch (child.type.id()) {

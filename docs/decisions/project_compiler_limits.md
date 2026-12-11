@@ -54,6 +54,9 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
   파일의 메인 스택을 64 MiB로 둔다(`build.zig` `setMainStack`, wasm 제외. Zig 기본은 16 MiB이고 Linux에서는 시작 코드가
   rlimit을 그만큼 올린다). worker 스레드는 16 MiB라 Debug 빌드에서 `cy.eval`로 한계 가까이 중첩한 소스를 컴파일하면 아직 넘칠
   수 있다(ReleaseSafe는 약 6.4 MiB). C API 호스트는 컴파일하는 스레드의 스택을 그만큼 준비해야 한다.
+- 타입 중첩의 시간(N-22): 파서 한계 아래의 타입 중첩은 겹 수에 선형이어야 한다. cte가 `^T`의 자식을 두 번 평가해 `^` 30겹이
+  끝나지 않던 것을 고쳤다. lib-test `Nested pointer types compile in linear time.`: 매개변수 · 별칭의 `^` 60겹과 `^^%T` 추론. `[]T`는
+  겹마다 `Slice` 인스턴스 하나(Debug 약 35 ms)라 990겹이 Debug 약 35초다. 병리가 아니라 인스턴스 비용으로 둔다.
 
 ## 기록 규칙
 

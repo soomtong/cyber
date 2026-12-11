@@ -2111,7 +2111,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             if (child.type.id() != bt.Type) {
                 return c.reportErrorFmt("Expected child type. Cannot lift values during const evaluation.", &.{}, node);
             }
-            const sym = try cy.template.expand_template_ast(c, c.sema.ref_tmpl, &.{ ref.child }, node);
+            // Expanded with the evaluated child. Expanding from `ref.child` would evaluate it again, and every
+            // level of `^^^T` would double the work (N-22).
+            if (cy.template.isInferPlaceholder(child)) {
+                // `Ref` has a layout and is not expanded with the placeholder, as in `resolveTemplateArgs`.
+                return Expr.initSym(@ptrCast(c.sema.infer_t.sym()));
+            }
+            const sym = try cy.template.expand_template2(c, c.sema.ref_tmpl, &.{c.sema.type_t}, &.{child.value}, true, node);
             return Expr.initSym(sym);
         },
         .unwrap_res => {

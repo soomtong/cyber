@@ -199,6 +199,24 @@ test "Deep nesting is a compile error, not a stack overflow." {
     try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
 }
 
+test "Nested pointer types compile in linear time." {
+    // N-22. The compile-time evaluator evaluated the child of `^T` twice, so 30 levels of `^` took 2^30 steps.
+    // At 60 levels the old code would not finish.
+    var lw = std.Io.Writer.Allocating.init(zt.alloc);
+    defer lw.deinit();
+    const w = &lw.writer;
+
+    try repeat_src(w, "use test\nfn f(a ", "^", "", 60, "int) -> int:\n    return 1\n");
+    try repeat_src(w, "type P = ", "^", "", 60, "int\n");
+    try w.writeAll("fn g(a ^^%T) -> T:\n    return a.*.*\n");
+    try w.writeAll("test.eq(5, g(^^5))\n");
+
+    const vm = C.vm_init();
+    defer C.vm_deinit(vm);
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
+}
+
 test "Jumps past the one-slot offset are compile errors, not panics or runtime crashes." {
     // F-09. `jump` · `release` offsets are i16, `jump_f` · `jump_t` offsets u16. A long body used to trip `@intCast` in
     // bc_gen (host abort), and a forward `jump` of 32768..65535 slots was read back as negative by the VM (SIGSEGV).

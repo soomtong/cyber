@@ -9151,7 +9151,7 @@ A `cunion` may contain:
 
 A borrow type (`&T`) is not a case payload: a union does not track what its case borrows. Use `Ptr[T]`.
 
-A `cunion` type is constructed with a case wrapping its payload:
+A `cunion` type is constructed with a case wrapping its payload. The bytes past a smaller case are zeroed:
 ```cy
 cdata := Data.i(123)
 
@@ -9713,6 +9713,8 @@ typedef struct MyNode {
     double data;
 } MyNode;
 ```
+
+A value made in Cyber has its padding zeroed: the bytes that no field covers (after a narrow field such as `byte`, the rest of an option payload, the rest of a `choice` after a smaller case) are `0`. Reading the value word by word through a raw pointer or passing it to C sees the same bytes every time, not what was in the memory before.
 
 # CLI.
 

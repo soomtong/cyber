@@ -184,7 +184,7 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-18 | 신규, [01장](01-pipeline-front-end.md) 6.3 | 진단(문구가 반대) | - | 실행 확인. 2026-12-11 고침(기대값 `req_indent`를 봄) |
 | O-19 | 신규, [03장](03-sema-and-ir.md) 6.6 | 성능 병리(컴파일 시간이 중첩 깊이에 지수) | 추론 lambda의 재검사 | 실행 확인. 2026-12-11 고침(`project_compiler_limits.md`) |
 | O-20 | 신규, [03장](03-sema-and-ir.md) 6.7 | 자원 제한 부재(컴파일 타임) | cte의 평가 예산 | 실행 확인. 2026-12-11 고침(`project_compiler_limits.md`) |
-| O-21 | 신규, [02장](02-symbols-and-types.md) 6.11 | 미초기화 메모리 읽기(raw pointer 경유) | struct 표현의 결정성 | 실행 확인 |
+| O-21 | 신규, [02장](02-symbols-and-types.md) 6.11. 2026-12-12 고침 | 미초기화 메모리 읽기(raw pointer 경유) | struct 표현의 결정성 | 실행 확인 |
 | O-22 | 신규, [05장](05-vm-runtime.md) 8절. 2026-12-11 고침 | C undefined behavior(잠재 wrong-code) | 시프트 횟수의 의미 | 실행 확인(aarch64) · 코드 판독 |
 | O-23 | F-21 잔여, [03장](03-sema-and-ir.md) 6.2 | 조용한 오답(문서화됨) | overload 모호성 검사의 범위 | 실행 확인. 2026-12-11 고침(`project_overload_exact_match.md`) |
 
@@ -867,6 +867,10 @@ instances. ...', 테스트 · 예제의 최대는 2298개, 위 예 30겹은 Debu
 
 ### O-21. struct의 좁은 필드가 든 워드의 나머지 바이트가 초기화되지 않는다 (신규, 02장 6.11)
 
+고침(2026-12-12): 값을 만들 때(`gen_init_to`) 필드가 덮지 않는 바이트를 첫 빈칸부터 마지막 빈칸까지 `memsetz` 한 번으로 0으로 채운다
+(`src/bc_gen.zig` `push_zero_gaps`). struct · 옵션 · choice · result · `cunion` · 배열이 같다. 아래 재현은 이제 `3` / `true`. behavior
+`types/struct_padding_zeroed`.
+
 ```cyber
 -- old_padding.cy (02장)
 type Mixed:
@@ -1046,6 +1050,7 @@ print(h(get()))
 | N-31(2026-12-11, O-20 보안 리뷰 · Fable 리뷰) | (2026-12-11 고침: 안쪽 호출이 고른 오버로드를 가장 바깥 매칭 동안 `Chunk.overload_picked`에 기억하고 그 하나만 다시 맞춘다. 14겹 12초 → 0.6초. 결정 `project_overload_exact_match.md`. 남김: 템플릿 후보가 섞인 집합(14겹 8초), 오버로드 호출의 lambda 인자 안 중첩(6겹 15.7초)) 겹친 오버로드 호출의 분석이 깊이에 지수다: 후보 셋인 `foo`의 `print(foo(foo(...foo(1)...)))`가 Debug에서 10겹 1.6초, 13겹 5초, 14겹 12초(겹마다 약 2.4배). ct 평가가 없어도 그렇다 | 자원 제한 부재 · 컴파일러 정지(DoS) | 모호성 프로브(`checkAmbiguousCallArgs`)가 인자를 미리 분석하고, 본 매칭(`tryRtOverload`)이 후보마다 인자를 다시 분석한다. 안쪽 호출도 같은 일을 하므로 겹마다 곱해진다. ct 단계는 `ct_eval_work`(4000000)가 묶지만 분석 횟수는 묶이지 않는다 | Debug 실행 확인 | 미확인 |
 | N-32(2026-12-11, N-31 작업) | (2026-12-11 고침: 정확 단계에서 문자열 리터럴은 정수 · raw 매개변수에 정확 일치가 아니고(`literal_fits_exact`, 정수 리터럴의 거울), 변환 단계 · 모호성 프로브에서 리터럴을 rune으로 받을 후보(`?T` · `!T` 안 포함, `takesRuneLiteral`)를 뒤로 미룬다. `interchangeableSigs`가 `int` 대 `?str`도 면제. 곁에 `regex.Captures['y']` panic 고침. 남김: 괄호 리터럴, 컴파일 타임 호출, 템플릿 후보가 섞인 집합) 한 글자 문자열 리터럴 인자에서 `int` · `str` 오버로드가 선언 순서로 갈린다: `fn foo(a int)`를 먼저 선언하면 `foo('a')`가 `int` 판(rune 97), `str`을 먼저 선언하면 `str` 판. 매뉴얼("Function overloading")은 '한 글자 리터럴은 먼저 문자열'이라 `v['n']`이 `str` 키를 고른다고 적었다 | 매뉴얼 불일치 · 선언 순서 의존 | 정확 단계가 리터럴을 rune으로도 정확히 맞는다고 보는 듯하다. 모호성 검사는 이 쌍을 `interchangeableSigs`로 면제하므로 오류도 없다 | Debug 실행 확인(변경 전 바이너리도 같음) | 미확인 |
 | N-33(2026-12-12, N-30 작업) | 컴파일 타임 함수의 지역 `str`에 메서드를 부르면 'Unsupported ct_var': `t := ''`, `t = s + s` 뒤 `return t.len()`이 `const N = churn(3)`에서 컴파일 오류. 변경 전 바이너리도 같다 | 기능 결손(거절) | cte의 메서드 호출 경로가 지역 변수(`ct_var`) 수신자를 다루지 않는 듯하다. 미분석 | 실행 확인(재현 `scratchpad/n30/d1.cy`) | 미확인 |
+| N-34(2026-12-12, O-21 리뷰) | choice 값의 `const`가 컴파일러 panic: `const CM = Shape.mid(7)`은 'access of union field 'ct_value' while field 'value' is active'(`src/cte.zig:802`), choice 필드를 가진 struct `const CO = Outer{tag=1, s=Shape.none}`은 'Unsupported: Shape .choice'. 변경 전 바이너리도 같다 | 컴파일러 결함(panic · 거절) | cte의 choice 값 표현이 struct · option 경로를 따르지 않는 듯하다. 미분석 | 실행 확인(재현 `scratchpad/o21/n34.cy`) | 미확인 |
 | N-14(같은 리뷰) | (2026-12-10 고침: `semaAccessFieldName`이 `cunion`을 가리키는 참조를 한 번 풀고, `semaAssignToAccessStmt`가 case 대입을 offset 0 `set_field`로) `ur := &u; ur.a`(`u` cunion)가 'Type `U` does not have a field named `a`.' | 컴파일러 결함(거절) | `semaAccessFieldName`의 `c_union` 갈래가 값 타입일 때만 탄다 | 실행 확인 | 미확인 |
 | N-15(같은 리뷰) | (2026-12-10 고침: 메서드 찾기는 `derefToOneRef`의 바탕 타입을 보고, 대입은 임베딩 멤버로 `semaField` 후 되풀이. 두 겹 임베딩은 남김) 임베딩 멤버가 `^H` · `&H` 너머에서 읽기만 된다. `h.ea()`는 'Can not find the symbol `ea` in `^H`.', `h.a = 8`은 'Field `a` does not exist in `^H`.' | 컴파일러 결함(거절) | 메서드 · 대입 경로의 `has_embeddings`가 참조 타입을 보지 않는다 | 실행 확인 | 미확인 |
 | N-16(2026-12-09, N-11 · N-12 리뷰) | `scope` 함수가 돌려준 빌림의 남은 꼴(재현 `/private/tmp/claude-501/s/789359087698/scratchpad/review2/`). callee 검사 우회: 지역 구조체 필드 `b := B{p=&hr.next.?.xs[0]}; return b.p`(i2 · i15), 옵션 지역 `o := hr.next.?.opt(); return o.?`(i11), `if o \|v\|` · `for ... \|&x\|` 바인딩(i12 · i17), `?else` · `if` 식 안의 `scope` 호출(i19 · a4). 호출자 표시 누락: `&^H` 값 인자 `p := &h; first_of(p)` · 매개변수 `hr`(b1 · c2), 중첩 `first_of(href(&w))`(c9), 원소 `first_of(&hs[0])` · `&m['a']`(c4 · c5, 조용히 target을 버림), trait 객체 `d.fst()`(g4), `if` 식 갈래(c12 · d3), `if (opt_of(&h)) \|r\|`(c14). 일부 고침(2026-12-09, 호출자 쪽): `&^H` 값 인자 · 원소 · `if` 식 · 캡처는 표시, 중첩 호출은 컴파일 오류, 곁에 callee i19 · a4 · i12. 남음: trait g4, callee i2 · i15 · i11 · i17, 상수 아닌 인덱스 `first_of(&hs[i+1])`는 오류(재현 `scratchpad/review3/`). 또 고침(2026-12-09): 같은 문장 뒤쪽 호출 `r, k := first_of(&h), grow(h2)`, 뒤쪽 인자 `take(first_of(&h), grow(h2))` · 갈래 값 · 구조체 인자, 바깥 `?&T` · 구조체 지역 `out = r` · 갈래 값 `out = if (c) r else r`, 곁에 갈래 사이 `later` 오탐. 남음: `!else \|e\|:` 블록 결과 인자, `ident(if (c) &h.xs[0] else first_of(&h))` 오탐(기존) | 건전성 구멍 · use-after-free | callee `deepRef`가 지역은 `AliasHold.deep`만 보고 필드 · unwrap · 바인딩을 따라가지 않는다. 호출자 `scopeReceiver`는 `&p`와 `^T` 값만 안다 | 해제된 `str` 읽기, Debug는 'integer does not fit' 134 | 같음(기존) |
@@ -1055,7 +1060,7 @@ print(h(get()))
 | O-18 | 탭 · 공백 오류 문구가 반대 | 진단 | `parser.zig:302`가 기대값 대신 읽은 값을 봄 | 'Expected tabs …' / 'Expected spaces …' | 같음 |
 | O-19 | 블록 lambda 20단이 2.8 s, 22단이 11.8 s | 성능 병리 | 재검사의 곱 2^(d+1) − 2 | 표(O-19) | 20단 3.0 s |
 | O-20 | `const N = spin(3000000)` | 자원 제한 부재 | cte에 예산 없음 | 0.38 s, 종료 0 | 0.32 s, 종료 0 |
-| O-21 | `Mixed{byte, int, byte}`의 셋째 워드 | 미초기화 읽기 | 좁은 필드의 나머지 바이트 미초기화 | `3` / `false` | 같음 |
+| O-21 | `Mixed{byte, int, byte}`의 셋째 워드 | 미초기화 읽기 | 좁은 필드의 나머지 바이트 미초기화 | `3` / `false` | 같음(2026-12-12 고침) |
 | O-22 | `1 << 64`가 1 | C undefined behavior | `right & 0xff` | mod 64(aarch64) | 같음(aarch64, 배포판 x86_64도 같음) |
 | O-23 | `h(get())`이 선언 순서로 `option` / `result` | 조용한 오답 | probe를 건너뛰는 인자 | 재현 | 같음 |
 
@@ -1191,7 +1196,7 @@ H는 좁은 정수를 64비트 칸에 두고 상위 비트를 쓰레기로 두�
 확장 없이 돈 조용한 오답이고, F-85 ~ F-87은 같은 표현에서 좁은 타입의 갈래(`**`, `~`, `Map` 키)를 아예 구현하지 않은 rejects-valid다. 고친
 방식은 "쓰는 자리에서 확장"이다(`src/bc_gen.zig:2641` `gen_width_binop`, `:1419` `gen_i2f`). LLVM의 정수 type legalization(promote)이 같은
 방식이고, RV64의 W 명령은 반대로 정의 자리에서 부호 확장해 정규형을 유지한다. 쓰는 자리 확장은 정의가 싸고 사용 자리를 모두 알아야 한다.
-같은 선택이 struct의 칸에도 있어서, 좁은 필드가 든 워드의 나머지 바이트는 초기화되지 않는다(O-21). 레지스터에서는 모든 사용 자리가
+같은 선택이 struct의 칸에도 있어서, 좁은 필드가 든 워드의 나머지 바이트는 초기화되지 않았다(O-21, 2026-12-12 고침: 값을 만들 때 빈칸을 0으로). 레지스터에서는 모든 사용 자리가
 컴파일러 안에 있지만, 메모리의 struct는 raw pointer · FFI라는 컴파일러 밖의 사용 자리를 갖는다.
 
 ### 7.8 I · J · K. fiber, 스레드, 평가 순서

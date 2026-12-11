@@ -761,6 +761,7 @@ fn test_types(run: *Runner) void {
     run.case("types/value_size_limit.cy");
     run.case("types/struct_require_field_error.cy");
     run.case("types/struct_nested.cy");
+    run.case("types/struct_padding_zeroed.cy");
     run.case("types/template_choices.cy");
     run.case("types/template_dep_param_type.cy");
     run.case("types/template_dep_param_type_error.cy");

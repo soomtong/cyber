@@ -1109,7 +1109,7 @@ fn gen_init_to(c: *Chunk, dst_ptr: Reg, expr: *ir.Init, avoid_start: u16, avoid_
                 option_t.fields()[0],
                 .{ .sym = undefined, .type = args[1].type, .offset = 8 },
             };
-            try push_struct_init_to(c, dst_ptr, fields, regs, node);
+            try push_struct_init_to(c, dst_ptr, expr.base.type.size(), fields, regs, node);
         },
         .choice => {
             const choice_t = expr.base.type.cast(.choice);
@@ -1118,14 +1118,14 @@ fn gen_init_to(c: *Chunk, dst_ptr: Reg, expr: *ir.Init, avoid_start: u16, avoid_
                 choice_t.fields()[0],
                 .{ .sym = undefined, .type = args[1].cast(.init_case).child.type, .offset = 8 },
             };
-            try push_struct_init_to(c, dst_ptr, fields, regs, node);
+            try push_struct_init_to(c, dst_ptr, expr.base.type.size(), fields, regs, node);
         },
         .c_union => {
             std.debug.assert(args[0].code == .init_case);
             const fields = &[_]cy.types.Field{
                 .{ .sym = undefined, .type = args[0].cast(.init_case).child.type, .offset = 0 },
             };
-            try push_struct_init_to(c, dst_ptr, fields, regs, node);
+            try push_struct_init_to(c, dst_ptr, expr.base.type.size(), fields, regs, node);
         },
         .result => {
             const res_t = expr.base.type.cast(.result);
@@ -1134,14 +1134,15 @@ fn gen_init_to(c: *Chunk, dst_ptr: Reg, expr: *ir.Init, avoid_start: u16, avoid_
                 res_t.fields()[0],
                 .{ .sym = undefined, .type = args[1].cast(.init_case).child.type, .offset = 8 },
             };
-            try push_struct_init_to(c, dst_ptr, fields, regs, node);
+            try push_struct_init_to(c, dst_ptr, expr.base.type.size(), fields, regs, node);
         },
         .struct_t => {
             const struct_t = expr.base.type.cast(.struct_t);
-            try push_struct_init_to(c, dst_ptr, struct_t.fields(), regs, node);
+            try push_struct_init_to(c, dst_ptr, expr.base.type.size(), struct_t.fields(), regs, node);
         },
         .partial_vector => {
             const vector_t = expr.base.type.cast(.partial_vector);
+            try push_zero_range(c, dst_ptr, 8 + vector_t.elem_t.size() * (args.len-1), expr.base.type.size(), node);
             try push_store(c, dst_ptr, 0, regs[0], c.sema.i64_t, node);
             for (0..args.len-1) |i| {
                 const offset = 8 + vector_t.elem_t.size() * i;
@@ -1150,6 +1151,7 @@ fn gen_init_to(c: *Chunk, dst_ptr: Reg, expr: *ir.Init, avoid_start: u16, avoid_
         },
         .vector => {
             const vector_t = expr.base.type.cast(.vector);
+            try push_zero_range(c, dst_ptr, vector_t.elem_t.size() * args.len, expr.base.type.size(), node);
             for (0..args.len) |i| {
                 const offset = vector_t.elem_t.size() * i;
                 try push_store(c, dst_ptr, @intCast(offset), regs[i], vector_t.elem_t, node);
@@ -1190,10 +1192,15 @@ fn gen_init_regs(c: *Chunk, dst: GenValue, fresh: bool, expr: *ir.Init, node: *a
     const fields = init_fields(expr, &field_buf) orelse return false;
     const args = expr.args[0..expr.nargs];
     if (fields.len != args.len) return false;
+    var covered: usize = 0;
     for (fields) |field| {
         const size = field.type.size();
         if (size == 0 or size % 8 != 0 or field.offset % 8 != 0) return false;
+        covered += size;
     }
+    // A choice · result · `cunion` whose case is smaller than the type leaves bytes the case does not
+    // cover; those are zeroed through the address (`push_zero_gaps`).
+    if (covered != expr.base.type.size()) return false;
 
     // A temp or a local being declared can not be named by the field expressions. Another local can
     // (`p = {x=p.y, y=p.x}`), so its fields are evaluated first unless every one is a constant or a
@@ -4283,16 +4290,47 @@ fn push_new(c: *cy.Chunk, dst: Reg, type_: *cy.Type, val_size: u16, node: *ast.N
     try c.pushFCode(.new, &.{ dst, @intCast(type_.id()), val_size }, node);
 }
 
-fn push_struct_init_to(c: *cy.Chunk, dst_ptr: Reg, fields: []const cy.types.Field, args: []const Reg, node: *ast.Node) !void {
-    for (fields, 0..) |field, i| {
-        try push_store(c, dst_ptr, @intCast(field.offset), args[i], field.type, node);
+/// Zeroes the bytes of a `size`-byte value that no field covers (padding, the rest of a word after a
+/// narrow field, the rest of a union after a smaller case) so the whole value has a defined content
+/// when it is read through a raw pointer or handed to C. One `memsetz` spans the first to the last gap.
+fn push_zero_gaps(c: *cy.Chunk, dst_ptr: Reg, size: usize, fields: []const cy.types.Field, node: *ast.Node) !void {
+    var lo: usize = size;
+    var hi: usize = 0;
+    var end: usize = 0;
+    for (fields) |field| {
+        if (field.offset < end) {
+            // Not in ascending order: zero everything.
+            lo = 0;
+            hi = size;
+            break;
+        }
+        if (field.offset > end) {
+            lo = @min(lo, end);
+            hi = field.offset;
+        }
+        end = field.offset + field.type.size();
+    }
+    if (end < size) {
+        lo = @min(lo, end);
+        hi = size;
+    }
+    try push_zero_range(c, dst_ptr, lo, hi, node);
+}
+
+fn push_zero_range(c: *cy.Chunk, dst_ptr: Reg, lo: usize, hi: usize, node: *ast.Node) !void {
+    var off = lo;
+    while (off < hi) {
+        std.debug.assert(off <= std.math.maxInt(u16));
+        const n = @min(hi - off, std.math.maxInt(u16));
+        try c.pushCode(.memsetz, &.{ dst_ptr, @intCast(off), @intCast(n) }, node);
+        off += n;
     }
 }
 
-fn push_new_init(c: *cy.Chunk, dst: Reg, type_: *cy.Type, val_size: u16, fields: []const cy.types.Field, args: []const Reg, node: *ast.Node) !void {
-    try c.pushFCode(.new, &.{ dst, @intCast(type_.id()), val_size }, node);
+fn push_struct_init_to(c: *cy.Chunk, dst_ptr: Reg, size: usize, fields: []const cy.types.Field, args: []const Reg, node: *ast.Node) !void {
+    try push_zero_gaps(c, dst_ptr, size, fields, node);
     for (fields, 0..) |field, i| {
-        try push_store(c, dst, @intCast(field.offset), args[i], field.type, node);
+        try push_store(c, dst_ptr, @intCast(field.offset), args[i], field.type, node);
     }
 }
 

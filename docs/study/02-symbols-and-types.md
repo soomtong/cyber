@@ -864,7 +864,7 @@ trace는 메서드가 아니라 타입 인스턴스를 처음 요구한 자리(`
 | 제약 위반 문구 'Expected type `Showable`. Found `type`.' | '`Blob` does not implement `Shape`, which the parameter requires.' | 개선됨. 커밋 미확인 |
 | `?int + 1`의 문구에 힌트 없음 | '... Unwrap it with `.?` first, or give a default with `?else`.' | 개선됨 |
 | docs.md 표의 `^T -> Object`, Type embedding "Planned" | 표에서 `Object` 행이 빠졌고 embedding 절에 Planned 표시가 없음. `var o Object = ^5`는 여전히 'Expected type `Object`, got `^int`.' | 문서가 코드에 맞춰짐 |
-| struct 패딩 미초기화 | `Mixed{a=1, b=2, c=3}`의 셋째 워드: 하위 바이트(`&& 0xff`)는 3, 워드 전체 `== 3`은 `false` | 남음(두 플랫폼 같음) |
+| struct 패딩 미초기화 | `Mixed{a=1, b=2, c=3}`의 셋째 워드: 하위 바이트(`&& 0xff`)는 3, 워드 전체 `== 3`은 `false` | 2026-12-12 고침(빈칸을 0으로, O-21) |
 | `.?` 실패 문구 | 'Expected active choice tag `1`, found `0`.' | 그대로 |
 
 ### 6.12 함수 타입

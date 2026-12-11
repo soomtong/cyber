@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-26 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-23 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,13 +111,21 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-26(사용자: "go on")
+## 방금 끝낸 일: findings O-23(사용자: "continue from the handoff")
+
+호출식 인자(`h(get())`)의 오버로드 모호성 검사가 건너뛰어져 선언 순서가 결과를 정하던 것. 호출식 인자를 대상 없이 한 번 분석해
+`Argument.probe_resolved`로 후보마다 변환만 맞춰 본다(`sema_func.checkAmbiguousCallArgs`). 중첩 호출의 지수 증가를 막는 메모
+`Chunk.ambiguity_checked`(노드 · 함수 · ct 블록 세대, 바깥 매칭이 끝나면 비움). 힌트의 결과 타입은 `as[!int] x`. Fable 리뷰가 찾은
+`#for` 메모 회귀와 `borrow_pending` 거짓 빌림 오류를 고침. 결정 `project_overload_exact_match.md` 끝 절, behavior 셋, 전체 1417 통과.
+남김: 람다 · 블록 · 그 밖의 식(`a + b`) 인자는 여전히 미검사. 다음 후보: O-19 · O-20, O-18, 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-26(사용자: "go on")
 
 오버로드된 함수 이름 값이 문구 없는 'AmbiguousSymbol'(`sema_expr.symbol2`가 문구 자리에 이름을 넣음)이던 것. 대상이 함수 타입
 (`fn` · `Func` · `&OpaqueFunc`와 옵션)이면 서명이 맞는 오버로드 하나를 고르고(`overloadForTarget`, `xs.sort(less)`), 아니면 쓴 경로
 (`S.m`, `sema_expr.symbolOfAccess`)와 대안을 적은 오류. behavior `functions/overload_func_value` · `_error`, docs.md 오버로딩 절. Fable
 리뷰 반영. 기존으로 남김(사용자: 등록만 하고 나중에 점검): findings N-28(`Foo[twice]` 템플릿 인자의 오버로드), N-29(`&twice` · `&one` 문구).
-캐시 정리로 `.zig-cache`를 통째로 지웠다(83G). 다음 후보: O-23, O-19 · O-20, O-18, 나중에 N-28 · N-29.
+캐시 정리로 `.zig-cache`를 통째로 지웠다(83G).
 
 ## 앞서 끝낸 일: findings N-27(사용자: "nice go next n 27")
 

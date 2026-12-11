@@ -450,6 +450,8 @@ fn elseBlocks(c: *cy.Chunk, else_blocks: []*ast.Node) !void {
 
 fn pushCtBlock(c: *cy.Chunk, node: *ast.Node) !usize {
     _ = node;
+    // Each `#for` iteration and `#if` block analyzes its nodes anew, with other compile-time values.
+    c.ct_block_gen +%= 1;
     const ctx = sema_resolve.getResolveContext(c);
     return ctx.pushCtBlock();
 }

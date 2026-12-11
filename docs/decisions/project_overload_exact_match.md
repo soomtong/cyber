@@ -54,7 +54,8 @@ match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))
   같다), 문자열 리터럴 인자 자리에서 `str`과 정수만 다른 것(`?T` 안도 같다). 한 글자 리터럴은 문자열이 먼저이고 rune은 문자열이
   맞지 않을 때다(`s.index('\n')`의 `byte`, json `v['n']`의 `int` 인덱스).
 - 인자가 이름 · 리터럴 · 멤버 접근일 때만 본다. 타입이 매개변수에 따라 달라지는 인자가 이들이다. 람다 · 블록 · 호출은 후보마다
-  다시 분석되므로 건너뛴다. 남는 구멍: 호출 결과 `T`를 `?T` · `!T` 두 오버로드에 넘기는 것처럼 타입이 정해진 식의 변환 모호성.
+  다시 분석되므로 건너뛴다. 남는 구멍: 호출 결과 `T`를 `?T` · `!T` 두 오버로드에 넘기는 것처럼 타입이 정해진 식의 변환 모호성
+  (아래 "호출식 인자"에서 닫음).
 
 센 결과(2026-11-25, 계측 빌드로 `src/test` · `examples` · `src/tools`의 모든 `.cy`를 컴파일, core · std는 그 과정에서 함께
 컴파일됨): 1곳, `functions/call_overload_literal.cy`의 `first(none)`(의도된 테스트). 수 타입 · `str`/`byte` 쌍을 빼기 전에는
@@ -68,3 +69,23 @@ match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))
   빼고 맞춰 봐서, 템플릿이 정확히 맞는 `f(n)`을 `?int` · `!int` 두 후보 사이의 모호함으로 잘못 보고했다. 템플릿을 맞춰 보면
   인스턴스가 생기니 검사 쪽에서 빠진다. 테스트 `call_overload_literal.cy`의 `pick(n)`.
 - 제안 문구를 전역 버퍼가 아니라 `c.alloc`에 만든다(여러 VM이 동시에 컴파일하면 섞일 수 있었다).
+
+## 호출식 인자 (2026-12-11, findings O-23)
+
+`h(get())`처럼 인자가 호출식이면 검사를 건너뛰어 `?int` · `!int` 두 오버로드 가운데 먼저 선언한 쪽이 골라졌다.
+
+- 호출식 인자는 대상 타입 없이 한 번 `semaExpr`로 분석하고(`checkAmbiguousCallArgs`), 후보마다 그 결과를 `Argument.probe_resolved`로
+  넘긴다. `resolveRtArg`는 정확 단계에서 그대로, 변환 단계에서 `semaFitTarget` · `spanArg`만 적용한다. 분석이 만든 문장 · 지역은 검사
+  뒤 `undoProbe`로 되돌린다(후보 시도의 되돌리기와 같은 함수). 실제 매칭은 전처럼 후보마다 인자를 다시 분석한다.
+- 호출식은 `.dot` · `.dot_lit` 호출(`.circle(2.0)`)만 대상 타입을 쓴다. 이들은 대상 없이 분석하면 오류이므로, 오류가 나면 리포트를
+  되돌리고 검사를 건너뛴다. 람다 · 블록과 그 밖의 식(`a + b`, `x!`)은 전처럼 건너뛴다. 리터럴이 섞인 식은 대상에 따라 타입이 달라질
+  수 있어서다.
+- 비용: 부모 호출은 후보마다 인자를 다시 분석하고, 그때마다 안쪽 호출의 검사가 다시 돌면 깊이 d에서 2^d가 된다(Debug, `s(...)` 16겹
+  1.1초 → 20초). 검사를 통과한 호출은 `(호출 노드, 본문 함수, ct 블록 세대)`로 `Chunk.ambiguity_checked`에 적고 다시 검사하지
+  않는다. 가장 바깥 오버로드 매칭이 끝나면(`overload_match_depth` 0) 비운다. 같은 노드가 다른 타입으로 분석되는 곳을 피하려는
+  것이다: 템플릿 인스턴스와 람다는 함수가 다르고, `#for` 반복과 `#if` 블록은 세대(`ct_inline.pushCtBlock`)가 다르며, 템플릿 타입의
+  필드 기본값은 같은 함수 안에서도 인스턴스마다 다르다(매칭 밖이면 메모가 비어 있음). 리터럴 인자만의 호출에도 같이 적용된다.
+- 사전 분석이 `Chunk.borrow_pending`에 남긴 owner(`if c: &z else &y`를 돌려준 빌림)는 검사 뒤 자른다. 남기면 문장 끝까지 살아
+  'w can not outlive z' 같은 거짓 빌림 오류가 났다(리뷰에서 찾음).
+- 제안 문구: 결과 타입은 `!int(x)`가 `not int(x)`로 파싱되므로 `as[!int] x`로 적는다(`convertedArg`).
+- 테스트: `functions/call_overload_call_arg.cy` · `_error.cy` · `_ct_error.cy`(`#for`의 필드마다 다시 검사).

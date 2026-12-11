@@ -241,6 +241,15 @@ pub const Chunk = struct {
     /// resolution tries a `[]T`, `Array[T]` or `[N]T` for a `[&]T` parameter only after the candidates that match
     /// without it. The arguments of a call nested in one of them are not in it.
     no_span_args: ?cy.sema_func.CallArgs = null,
+    /// Overloaded calls that `sema_func.checkAmbiguousCall` found unambiguous, by the call, the function whose
+    /// body has it and `ct_block_gen`. A parent call analyzes its arguments again for each candidate, and checking
+    /// the nested calls again each time would grow with the power of the nesting depth. Only kept while an
+    /// overloaded call is matched (`overload_match_depth`): elsewhere the same node can be analyzed with other types
+    /// (a field default of a template type).
+    ambiguity_checked: std.AutoHashMapUnmanaged(cy.sema_func.AmbiguityKey, void) = .empty,
+    overload_match_depth: u32 = 0,
+    /// Counts the compile-time blocks that were expanded (`ct_inline.pushCtBlock`).
+    ct_block_gen: u32 = 0,
     /// The overload that came closest while it is matched again to report its error (`sema_func.matchFuncSym`): a
     /// lambda for it is not given the form of the parameter (`sema_func.inferRetForm`), as for an overload. Calls
     /// of other functions inside the lambda are not affected.
@@ -545,6 +554,7 @@ pub const Chunk = struct {
         self.else_stmt_results.deinit(self.alloc);
         self.try_moves.deinit(self.alloc);
         self.move_undo.deinit(self.alloc);
+        self.ambiguity_checked.deinit(self.alloc);
         self.call_arg_borrows.deinit(self.alloc);
         self.slot_undo.deinit(self.alloc);
         self.call_marks.deinit(self.alloc);

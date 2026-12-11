@@ -60,6 +60,9 @@ const ArgType = enum {
     standard,
     receiver,
     pre_resolved,
+    /// An argument analyzed once without a target (`checkAmbiguousCall`): each candidate only fits the result to its
+    /// parameter.
+    probe_resolved,
     skip,
 };
 
@@ -1006,6 +1009,12 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
         loc = try c.ir.allocArray(*ir.Expr, nargs);
     }
 
+    c.overload_match_depth += 1;
+    defer {
+        c.overload_match_depth -= 1;
+        if (c.overload_match_depth == 0) c.ambiguity_checked.clearRetainingCapacity();
+    }
+
     var best_func = func_sym.first;
     // `node` if 0 otherwise (best_err_arg-1) indexes into `pre_args` and `end_args`.
     // if == nargs, there is not enough arguments.
@@ -1239,15 +1248,22 @@ fn isProbeSafeArg(node: *ast.Node) bool {
 
 /// A call that two runtime overloads match is a compile error unless the one that the call would pick (the first
 /// declared) is more specific than the other: the declaration order must not decide what a call means. Every
-/// candidate is matched and undone here. Only calls whose arguments are names and literals are checked: their
-/// type can depend on the parameter (`none`, `'a'`, `1`), and they can be analyzed once per candidate.
+/// candidate is matched and undone here. Names and literals are matched as they are: their type can depend on the
+/// parameter (`none`, `'a'`, `1`), and they can be analyzed once per candidate. A call argument (`h(get())`) has a
+/// type of its own: it is analyzed once without a target, and each candidate only fits that result (O-23). A
+/// lambda or a block argument is analyzed again for each candidate, so a call with one is not checked.
 fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Argument, end_args: []const *ast.Node,
     nargs: usize, node: *ast.Node) !void {
+    var num_calls: usize = 0;
     for (pre_args) |arg| {
-        if (arg.type == .standard and !isProbeSafeArg(arg.node)) return;
+        if (arg.type != .standard or isProbeSafeArg(arg.node)) continue;
+        if (arg.node.type() != .callExpr) return;
+        num_calls += 1;
     }
     for (end_args) |arg| {
-        if (!isProbeSafeArg(arg)) return;
+        if (isProbeSafeArg(arg)) continue;
+        if (arg.type() != .callExpr) return;
+        num_calls += 1;
     }
     // A template overload can be the one that the call picks, in declaration order like the others. Matching it
     // would make an instance, so a call with one is not checked: the probe could not tell what the call picks.
@@ -1255,6 +1271,62 @@ fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const
     while (next_generic) |func| : (next_generic = func.next) {
         if (!func.info.const_eval_only and func.type == .generic) return;
     }
+    const key = AmbiguityKey{ .node = node, .func = c.proc().func, .ct_block_gen = c.ct_block_gen };
+    if (c.ambiguity_checked.contains(key)) return;
+    if (num_calls == 0) {
+        try checkAmbiguousArgs(c, func_sym, pre_args, end_args, pre_args, end_args, nargs, node);
+    } else {
+        try checkAmbiguousCallArgs(c, func_sym, pre_args, end_args, nargs, node);
+    }
+    try c.ambiguity_checked.put(c.alloc, key, {});
+}
+
+pub const AmbiguityKey = struct {
+    node: *ast.Node,
+    func: ?*cy.Func,
+    ct_block_gen: u32,
+};
+
+/// `checkAmbiguousCall` with call arguments, which are analyzed once.
+fn checkAmbiguousCallArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Argument, end_args: []const *ast.Node,
+    nargs: usize, node: *ast.Node) !void {
+
+    // The call arguments are analyzed once, and what that generated is undone after the candidates were matched.
+    const start_stmt = c.ir.curBlock().last;
+    const var_start = c.varStack.items.len;
+    const saved_take = c.global_take;
+    const alias_mark = cy.sema_alias.stmtMark(c);
+    const report_start = c.compiler.reports.items.len;
+    // The owners that the arguments note for a borrow they return (`if x: &a else &b`): no call takes them here.
+    const pending_start = c.borrow_pending.items.len;
+    const undo_mark = try sema_move.beginUndo(c);
+    defer sema_move.endUndo(c, undo_mark);
+    defer undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
+    defer c.borrow_pending.items.len = @min(c.borrow_pending.items.len, pending_start);
+
+    const args = try c.alloc.alloc(Argument, nargs);
+    defer c.alloc.free(args);
+    for (0..nargs) |i| {
+        const arg = if (i < pre_args.len) pre_args[i] else Argument.init(end_args[i - pre_args.len]);
+        args[i] = arg;
+        if (arg.type != .standard or isProbeSafeArg(arg.node)) continue;
+        const res = c.semaExpr(arg.node, .{}) catch |err| {
+            if (err != error.CompileError) return err;
+            // Its type depends on the parameter after all (a template that infers from the target). Not checked.
+            for (c.compiler.reports.items[report_start..]) |*report| {
+                report.deinit(c.alloc);
+            }
+            c.compiler.reports.items.len = report_start;
+            return;
+        };
+        args[i] = .{ .type = .probe_resolved, .data = .{ .pre_resolved = res }, .resolve_t = .null, .res = undefined, .node = arg.node };
+    }
+    return checkAmbiguousArgs(c, func_sym, args, &.{}, pre_args, end_args, nargs, node);
+}
+
+/// `checkAmbiguousCall` with the arguments to match (`probe_pre`, `probe_end`) and the ones that the call wrote.
+fn checkAmbiguousArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, probe_pre: []const Argument, probe_end: []const *ast.Node,
+    pre_args: []const Argument, end_args: []const *ast.Node, nargs: usize, node: *ast.Node) !void {
     const loc = try c.ir.allocArray(*ir.Expr, nargs);
     var matched: [8]*cy.Func = undefined;
     var num_matched: usize = 0;
@@ -1264,14 +1336,14 @@ fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const
     const saved_span_args = c.no_span_args;
     defer c.no_span_args = saved_span_args;
     for ([_]bool{ true, false, false }, [_]bool{ false, false, true }) |exact, span| {
-        c.no_span_args = if (span) null else CallArgs{ .pre = pre_args, .end = end_args };
+        c.no_span_args = if (span) null else CallArgs{ .pre = probe_pre, .end = probe_end };
         var next: ?*cy.Func = func_sym.first;
         while (next) |func| : (next = func.next) {
             if (func.info.const_eval_only) continue;
             if (num_matched == matched.len) break;
             const report_start = c.compiler.reports.items.len;
             var match_err: FuncMatchError = undefined;
-            const res = tryRtOverload(c, func, pre_args, end_args, loc, exact, true, &match_err, node) catch |err| {
+            const res = tryRtOverload(c, func, probe_pre, probe_end, loc, exact, true, &match_err, node) catch |err| {
                 if (err != error.CompileError) return err;
                 for (c.compiler.reports.items[report_start..]) |*report| {
                     report.deinit(c.alloc);
@@ -1319,16 +1391,26 @@ fn reportAmbiguousCall(c: *cy.Chunk, picked: *cy.Func, other: *cy.Func, pre_args
         const before = call_src[0 .. arg_n.pos() - node.pos()];
         const arg_src = c.nodeString(arg_n);
         const after = call_src[arg_n.end() - node.pos() ..];
-        const t1 = try c.sema.allocTypeName(pp.get_type());
-        defer c.alloc.free(t1);
-        const t2 = try c.sema.allocTypeName(op.get_type());
-        defer c.alloc.free(t2);
-        hint = try std.fmt.allocPrint(c.alloc, " Write `{s}{s}({s}){s}` or `{s}{s}({s}){s}`.", .{
-            before, t1, arg_src, after, before, t2, arg_src, after,
+        const conv1 = try convertedArg(c, pp.get_type(), arg_src);
+        defer c.alloc.free(conv1);
+        const conv2 = try convertedArg(c, op.get_type(), arg_src);
+        defer c.alloc.free(conv2);
+        hint = try std.fmt.allocPrint(c.alloc, " Write `{s}{s}{s}` or `{s}{s}{s}`.", .{
+            before, conv1, after, before, conv2, after,
         });
         break;
     }
     return c.reportErrorFmt("The call is ambiguous: both `{}` and `{}` match, and neither is more specific.{}", &.{ v(names[0]), v(names[1]), v(hint) }, node);
+}
+
+/// `arg_src` converted to `type_`: `?int(x)`, and `as[!int] x` for a result type, since `!int(x)` is `not int(x)`.
+fn convertedArg(c: *cy.Chunk, type_: *cy.Type, arg_src: []const u8) ![]const u8 {
+    const name = try c.sema.allocTypeName(type_);
+    defer c.alloc.free(name);
+    if (type_.kind() == .result) {
+        return std.fmt.allocPrint(c.alloc, "as[{s}] {s}", .{ name, arg_src });
+    }
+    return std.fmt.allocPrint(c.alloc, "{s}({s})", .{ name, arg_src });
 }
 
 /// Whether each parameter of `a` is the same as that of `b` or narrower: `T` is narrower than `?T` and `!T`.
@@ -1386,6 +1468,30 @@ fn matchRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end
     return tryRtOverload(c, func, pre_args, end_args, loc, exact, false, match_err, node);
 }
 
+/// Takes back what matching a candidate (or analyzing an argument for `checkAmbiguousCall`) generated since the marks.
+fn undoProbe(c: *cy.Chunk, mark: sema_move.UndoMark, var_start: usize, saved_take: ?sema_move.GlobalTake,
+    start_stmt: ?*ir.Stmt, alias_mark: cy.sema_alias.StmtMark) void {
+    // What the candidate recorded for the runtime exclusivity check.
+    cy.sema_alias.resetStmt(c, alias_mark);
+    // A local that an argument moved is alive again for the next candidate.
+    sema_move.undoMoves(c, mark, var_start);
+    // Discard any locals created during matching.
+    if (var_start < c.varStack.items.len) {
+        sema_borrow.truncateBorrowLoans(c, var_start);
+        c.varStack.items.len = var_start;
+        cy.sema_alias.dropHolds(c, var_start);
+    }
+    // The hidden locals of a take (`sema_move.takeGlobal`) went with them. The next candidate takes again.
+    c.global_take = saved_take;
+    if (start_stmt != null) {
+        // TODO: Also remove the statements and expressions generated.
+        start_stmt.?.next = null;
+        c.ir.curBlock().last = start_stmt.?;
+    } else {
+        c.ir.curBlock().last = null;
+    }
+}
+
 /// With `probe`, what the candidate generated is discarded whether it matches or not, and also on an error. The
 /// result then only tells whether it matched.
 fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node,
@@ -1398,33 +1504,10 @@ fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_a
     const alias_mark = cy.sema_alias.stmtMark(c);
     const undo_mark = try sema_move.beginUndo(c);
     defer sema_move.endUndo(c, undo_mark);
-    const Undo = struct {
-        fn run(c_: *cy.Chunk, mark: anytype, var_start_: usize, saved_take_: anytype, start_stmt_: anytype, alias_mark_: cy.sema_alias.StmtMark) void {
-            // What the candidate recorded for the runtime exclusivity check.
-            cy.sema_alias.resetStmt(c_, alias_mark_);
-            // A local that an argument moved is alive again for the next candidate.
-            sema_move.undoMoves(c_, mark, var_start_);
-            // Discard any locals created during matching.
-            if (var_start_ < c_.varStack.items.len) {
-                sema_borrow.truncateBorrowLoans(c_, var_start_);
-                c_.varStack.items.len = var_start_;
-                cy.sema_alias.dropHolds(c_, var_start_);
-            }
-            // The hidden locals of a take (`sema_move.takeGlobal`) went with them. The next candidate takes again.
-            c_.global_take = saved_take_;
-            if (start_stmt_ != null) {
-                // TODO: Also remove the statements and expressions generated.
-                start_stmt_.?.next = null;
-                c_.ir.curBlock().last = start_stmt_.?;
-            } else {
-                c_.ir.curBlock().last = null;
-            }
-        }
-    };
-    errdefer if (probe) Undo.run(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
+    errdefer if (probe) undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
 
     if (try matchOverloadedFunc(c, func, pre_args, end_args, loc, exact, match_err, node)) |res| {
-        if (probe) Undo.run(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
+        if (probe) undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
         return .{
             .func = res.func,
             .kind = .rt,
@@ -1436,7 +1519,7 @@ fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_a
         };
     }
 
-    Undo.run(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
+    undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
     return null;
 }
 
@@ -1699,6 +1782,17 @@ fn resolveRtArg(c: *cy.Chunk, arg: Argument, node: *ast.Node, opt_target: ?sema.
         },
         .pre_resolved => {
             return arg.data.pre_resolved;
+        },
+        .probe_resolved => {
+            var res = arg.data.pre_resolved;
+            const target = opt_target orelse return res;
+            const target_t = target.get_type();
+            if (!fit_target or res.type.id() == target_t.id()) return res;
+            if (try sema_lit.semaFitTarget(c, res, target_t, node)) |fit| res = fit;
+            if (!target.sink) {
+                if (try spanArg(c, res, target_t, node)) |span| res = span;
+            }
+            return res;
         },
         .receiver => {
             if (opt_target) |target| {

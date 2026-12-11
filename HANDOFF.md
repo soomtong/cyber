@@ -114,7 +114,8 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 ## 방금 끝낸 일: findings O-17(사용자: "continue")
 
 16777215바이트를 넘는 소스는 `Tokenizer.tokenize` 시작에서 오류(`MaxSrcLen`, 토큰 시작 위치 24비트). 한계 표
-`project_compiler_limits.md`에 줄을 더했다. 다음 후보: O-23(호출식 인자의 overload 순서), O-19 · O-20, O-18.
+`project_compiler_limits.md`에 줄을 더했다. 뒤이어 240바이트를 넘는 소스 줄은 오류 표시에서 잘라 보인다(`debug.shownLine`). 리뷰 중 새 발견 N-21: `+` 300개 한 줄이
+출력 없이 segfault(기존, 컴파일러 재귀 추정). 다음 후보: N-21, O-23(호출식 인자의 overload 순서), O-19 · O-20, O-18.
 
 ## 앞서 끝낸 일: findings O-15(사용자: "continue")
 

@@ -362,6 +362,55 @@ fn writeCompileErrorSummary(c: *const cy.Compiler, w: *std.Io.Writer, report: cy
     }
 }
 
+/// The longest source line that an error shows whole. A longer one (generated code, a large data literal) shows
+/// about this many bytes around the column, with `...` where it was cut.
+pub const MaxShownLine: usize = 240;
+
+pub const ShownLine = struct {
+    text: []const u8,
+    /// Whether the line was cut before or after `text`.
+    pre: bool,
+    post: bool,
+    /// The column in the shown line, `...` included.
+    col: u32,
+};
+
+/// The part of the source line `line` that an error shows around the byte column `col`. Cuts at UTF-8 boundaries.
+pub fn shownLine(line: []const u8, col: u32) ShownLine {
+    // A line that `...` would not make shorter is shown whole.
+    if (line.len <= MaxShownLine + 6) return .{ .text = line, .pre = false, .post = false, .col = caretCol(line, col) };
+    const c: usize = @min(col, line.len);
+    var start: usize = c -| MaxShownLine / 2;
+    var end: usize = @min(line.len, start + MaxShownLine);
+    if (end - start < MaxShownLine) start = end -| MaxShownLine;
+    // A UTF-8 sequence is at most 4 bytes. Invalid UTF-8 (a run of continuation bytes) is cut anyway.
+    var n: u8 = 0;
+    while (n < 3 and start > 0 and start < line.len and (line[start] & 0xC0) == 0x80) : (n += 1) start -= 1;
+    n = 0;
+    while (n < 3 and end < line.len and (line[end] & 0xC0) == 0x80) : (n += 1) end += 1;
+    const pre = start > 0;
+    return .{
+        .text = line[start..end],
+        .pre = pre,
+        .post = end < line.len,
+        .col = caretCol(line[start..], c - start) + (if (pre) @as(u32, 3) else 0),
+    };
+}
+
+/// The screen column of the byte column `col` of `text`: one per code point, as the line is printed.
+fn caretCol(text: []const u8, col: usize) u32 {
+    const c = @min(col, text.len);
+    const cps = std.unicode.utf8CountCodepoints(text[0..c]) catch c;
+    return @intCast(cps);
+}
+
+fn writeShownLine(w: *std.Io.Writer, shown: ShownLine) !void {
+    if (shown.pre) try w.writeAll("...");
+    try w.writeAll(shown.text);
+    if (shown.post) try w.writeAll("...");
+    try w.writeAll("\n");
+}
+
 /// Reduced to using writer so printed errors can be tested.
 pub fn write_user_error(c: *const cy.Compiler, w: *std.Io.Writer, title: []const u8, msg: []const u8, chunk_id: u32, pos: u32) !void {
     try w.print("{s}: {s}\n\n", .{title, msg});
@@ -388,20 +437,23 @@ pub fn writeUserErrorTrace2(c: *const cy.Compiler, w: *std.Io.Writer, chunk_id: 
 
             try fmt.format(w,
                 \\{}:{}:{}:
-                \\{}
                 \\
             , &.{
                 v(chunk.srcUri),
                 v(line+1), v(col+1),
-                v(chunk.src[line_pos..line_end]),
             });
-            try w.splatByteAll(' ', col);
+            const shown = shownLine(chunk.src[line_pos..line_end], col);
+            try writeShownLine(w, shown);
+            // The underline ends with the shown text.
+            const shown_end: u32 = @intCast(@intFromPtr(shown.text.ptr) - @intFromPtr(chunk.src.ptr) + shown.text.len);
+            if (end_pos > shown_end) end_pos = shown_end;
+            try w.splatByteAll(' ', shown.col);
             // Escape codes only when the host asked for them (`Compiler.report_color`). The location is also
             // available as data: `reportLoc`.
             if (c.report_color) try w.writeAll("\x1b[31m");
             try w.writeAll("^");
             // NOTE: This does not consider grapheme clusters.
-            const cp_len = std.unicode.utf8CountCodepoints(chunk.src[start_pos..end_pos]) catch end_pos - start_pos;
+            const cp_len = if (end_pos <= start_pos) 0 else std.unicode.utf8CountCodepoints(chunk.src[start_pos..end_pos]) catch end_pos - start_pos;
             // A node that reports an empty range still gets its caret.
             try w.splatByteAll('~', cp_len -| 1);
             if (c.report_color) try w.writeAll("\x1b[0m");
@@ -428,14 +480,14 @@ pub fn write_user_error_trace2(w: *std.Io.Writer, ast_view: ast.AstView, src_uri
 
         try fmt.format(w,
             \\{}:{}:{}:
-            \\{}
             \\
         , &.{
             v(src_uri),
             v(line+1), v(col+1),
-            v(ast_view.src[line_pos..line_end]),
         });
-        try w.splatByteAll(' ', col);
+        const shown = shownLine(ast_view.src[line_pos..line_end], col);
+        try writeShownLine(w, shown);
+        try w.splatByteAll(' ', shown.col);
         try w.writeAll("^\n");
     } else {
         try fmt.format(w,
@@ -523,13 +575,13 @@ pub fn writeStackFrames(vm: *const cy.VM, w: *std.Io.Writer, frames: []const C.S
                 const lineEnd = std.mem.findScalarPos(u8, chunk.src, frame.line_pos, '\n') orelse chunk.src.len;
                 try fmt.format(w,
                     \\{}:{}:{} {}:
-                    \\{}
                     \\
                 , &.{
                     v(chunk.srcUri), v(frame.line+1), v(frame.col+1), v(C.from_bytes(frame.name)),
-                    v(chunk.src[frame.line_pos..lineEnd]),
                 });
-                try w.splatByteAll(' ', frame.col);
+                const shown = shownLine(chunk.src[frame.line_pos..lineEnd], frame.col);
+                try writeShownLine(w, shown);
+                try w.splatByteAll(' ', shown.col);
                 try w.writeAll("^\n");
             } else {
                 // No source code attribution.
@@ -1249,3 +1301,54 @@ pub fn log(comptime format: []const u8, args: anytype) void {
 //     w.writeAll(str) catch @panic("error");
 //     w.writeByte('\n') catch @panic("error");
 // }
+
+test "A long source line is shown around the column." {
+    const t = std.testing;
+    const short = shownLine("a := 1", 5);
+    try t.expectEqualStrings("a := 1", short.text);
+    try t.expect(!short.pre and !short.post);
+    try t.expectEqual(@as(u32, 5), short.col);
+
+    var buf: [1000]u8 = undefined;
+    @memset(&buf, 'x');
+    buf[600] = '^';
+    const mid = shownLine(&buf, 600);
+    try t.expect(mid.pre and mid.post);
+    try t.expectEqual(MaxShownLine, mid.text.len);
+    try t.expectEqual(@as(u8, '^'), mid.text[mid.col - 3]);
+
+    const head = shownLine(&buf, 2);
+    try t.expect(!head.pre and head.post);
+    try t.expectEqual(@as(u32, 2), head.col);
+
+    const tail = shownLine(&buf, 999);
+    try t.expect(tail.pre and !tail.post);
+    try t.expectEqual(@as(u8, 'x'), tail.text[tail.col - 3]);
+    try t.expectEqual(@as(usize, MaxShownLine), tail.text.len);
+
+    // A cut does not split a UTF-8 sequence.
+    var ubuf: [1000]u8 = undefined;
+    var i: usize = 0;
+    while (i + 2 < ubuf.len) : (i += 2) {
+        ubuf[i] = 0xC3;
+        ubuf[i + 1] = 0xA9;
+    }
+    ubuf[i] = 'x';
+    ubuf[i + 1] = 'x';
+    const u = shownLine(&ubuf, 500);
+    try t.expect(std.unicode.utf8ValidateSlice(u.text));
+    // The caret counts code points: 2-byte characters are one column each.
+    const u_start = @intFromPtr(u.text.ptr) - @intFromPtr(&ubuf);
+    try t.expectEqual(@as(u32, @intCast((500 - u_start) / 2 + 3)), u.col);
+
+    // Continuation bytes alone (invalid UTF-8) still cut near the limit.
+    var bad: [5000]u8 = undefined;
+    @memset(&bad, 0x80);
+    const b = shownLine(&bad, 2500);
+    try t.expect(b.pre and b.post);
+    try t.expect(b.text.len <= MaxShownLine + 6);
+
+    // A line just over the limit is shown whole.
+    const near = shownLine(buf[0..MaxShownLine + 3], 5);
+    try t.expect(!near.pre and !near.post);
+}

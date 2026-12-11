@@ -2900,7 +2900,7 @@ pub fn sema_bin_expr3(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, ri
 
 /// Folds a 64-bit integer op whose operands are all `const64` into one `const64`.
 /// Matches the VM: `r64` add/sub/mul wrap, an `int` result that does not fit is left for the instruction to panic,
-/// shift amount masked by 0xff (>= 64 is not folded).
+/// a shift amount of 64 or more gives 0.
 fn fold_const_int(c: *cy.Chunk, res: sema.ExprResult) !sema.ExprResult {
     const expr = res.ir;
     switch (expr.type.id()) {
@@ -2939,8 +2939,8 @@ fn fold_const_int(c: *cy.Chunk, res: sema.ExprResult) !sema.ExprResult {
                 .and_op => l & r,
                 .or_op => l | r,
                 .xor => l ^ r,
-                .lsl => if (r < 64) l << @intCast(r) else return res,
-                .lsr => if (r < 64) l >> @intCast(r) else return res,
+                .lsl => if (r < 64) l << @intCast(r) else 0,
+                .lsr => if (r < 64) l >> @intCast(r) else 0,
                 else => unreachable,
             };
         },

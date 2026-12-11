@@ -1727,14 +1727,16 @@ beginSwitch:
     CASE(NOT): {
         INTEGER_UNOP(stack[dst] = BITCAST(u64, ~val))
     }
+    // A shift amount of the width or more shifts out every bit (findings O-22): C leaves a shift of 64 or more
+    // undefined. The code generator zero extends a narrow amount, so a negative amount is a large one.
     CASE(LSL): {
         UINT_BINOP(
-            stack[dst] = left << (right & 0xff);
+            stack[dst] = right > 63 ? 0 : left << right;
         )
     }
     CASE(LSR): {
         UINT_BINOP(
-            stack[dst] = left >> (right & 0xff);
+            stack[dst] = right > 63 ? 0 : left >> right;
         )
     }
     CASE(ASR): {

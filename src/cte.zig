@@ -2456,7 +2456,7 @@ fn eval_bin_expr2(c: *cy.Chunk, left: cy.TypeValue, left_n: *ast.Node, right: cy
 
 /// The compile-time form of the operators of the built-in number types. Both operands have the same type. The value
 /// is the one the instructions give at runtime: a `Raw` integer wraps at its width, `/` truncates, `>>` is a logical
-/// shift, a shift uses the low 6 bits of its amount, and `**` of integers is `Int.**`. Where the runtime panics,
+/// shift, a shift of 64 or more gives 0, and `**` of integers is `Int.**`. Where the runtime panics,
 /// on `/` and `%` of integers by zero and on a signed result that does not fit ('Integer overflow.'), this is a
 /// compile error. Returns null for any other type or operator.
 fn evalNumberOp(c: *cy.Chunk, left: TypeValue, right: TypeValue, op: cy.BinaryExprOp, node: *ast.Node) !?TypeValue {
@@ -2516,9 +2516,12 @@ fn evalIntOp(comptime T: type, c: *cy.Chunk, type_: *cy.Type, l: T, r: T, op: cy
         .bitwiseOr => l | r,
         .bitwiseXor => l ^ r,
         .bitwiseLeftShift, .bitwiseRightShift => b: {
-            // The instructions shift the 64-bit register that holds the zero extended value.
+            // The instructions shift the 64-bit register that holds the zero extended value. An amount of 64 or
+            // more (a negative one is zero extended too) shifts out every bit.
             const wide: u64 = @as(U, @bitCast(l));
-            const amt: u6 = @truncate(@as(U, @bitCast(r)));
+            const amt_wide: u64 = @as(U, @bitCast(r));
+            if (amt_wide > 63) break :b 0;
+            const amt: u6 = @intCast(amt_wide);
             const shifted = if (op == .bitwiseLeftShift) wide << amt else wide >> amt;
             break :b @bitCast(@as(U, @truncate(shifted)));
         },

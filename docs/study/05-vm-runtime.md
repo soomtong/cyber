@@ -54,7 +54,7 @@ Cyber의 주 용도 가운데 하나는 LLM 에이전트가 쓴 스크립트를 
 
 ### 2.4 같은 스크립트가 아키텍처마다 같은 값을 내는가
 
-C로 쓴 인터프리터는 C의 UB를 그대로 물려받는다. `INT64_MIN / -1`은 x86_64 `idiv`에서 SIGFPE이고 arm64 `sdiv`에서는 조용히 감긴 값이며, 64 이상의 시프트, 범위 밖 float → int 변환도 C에서는 정의되지 않는다. Cyber는 0.4.2 이후 이 가운데 나눗셈(F-220)과 float → int(F-222)를 정의된 panic으로 바꿨고, x86_64 AVX2 빌드에서만 틀리던 SIMD 바이트 검색(F-160)을 고쳤다. 시프트 횟수는 아직 C의 UB 위에 있다(8절).
+C로 쓴 인터프리터는 C의 UB를 그대로 물려받는다. `INT64_MIN / -1`은 x86_64 `idiv`에서 SIGFPE이고 arm64 `sdiv`에서는 조용히 감긴 값이며, 64 이상의 시프트, 범위 밖 float → int 변환도 C에서는 정의되지 않는다. Cyber는 0.4.2 이후 이 가운데 나눗셈(F-220)과 float → int(F-222)를 정의된 panic으로 바꿨고, x86_64 AVX2 빌드에서만 틀리던 SIMD 바이트 검색(F-160)을 고쳤다. 시프트 횟수는 아직 C의 UB 위에 있다(8절). (2026-12-11 고침: 폭 이상이면 `<<` · `>>`는 0, O-22)
 
 ## 3. 이론적 배경과 계보
 
@@ -506,7 +506,7 @@ print(max + 1)
 rc=1
 ```
 
-`/`는 0 쪽으로 자르고, `% -1`은 0, `>>`는 논리 시프트, `1 << 64`는 `1`(횟수가 64 이상인 C 시프트의 UB를 aarch64 하드웨어가 mod 64로 처리한 결과, 8절), raw는 감기고, `int`의 `+`는 panic이다.
+`/`는 0 쪽으로 자르고, `% -1`은 0, `>>`는 논리 시프트, `1 << 64`는 `1`(횟수가 64 이상인 C 시프트의 UB를 aarch64 하드웨어가 mod 64로 처리한 결과, 8절. 2026-12-11부터 `0`), raw는 감기고, `int`의 `+`는 panic이다.
 
 ### E2. `int.min / -1`, 단항 `-`, 좁은 정수 (`a3_divmin.cy`, `a7_neg.cy`, `a4_i8.cy`)
 
@@ -837,7 +837,7 @@ rc=0
 
 ## 8. 열린 문제 · 건전성 구멍 · 미완 지점
 
-1. 시프트 횟수는 아직 C의 UB 위에 있다. `LSL` · `LSR`은 `right & 0xff`로 자르고 C `<<` · `>>`를 그대로 쓴다(`src/vm.c:1741`, `1746`). 64 ~ 255는 C에서 정의되지 않고, E1의 `1 << 64 = 1`은 aarch64의 mod 64 동작이다. x86_64의 `shl`도 mod 64라 지금은 같은 값일 가능성이 높지만, 컴파일러가 이 UB를 이용해 핸들러를 바꾸면(F-11의 `FN_HOST`가 정확히 그랬다) 조용히 달라진다. 컴파일 타임 평가가 같은 값을 내는지도 확인할 일이다. 연구 질문: Zig처럼 횟수 타입을 `u6`로 제한하는가, Java처럼 `& 63`을 의미로 정하는가, Rust처럼 debug에서 panic · release에서 횟수를 폭으로 mask하는가. 지금의 "부호 있는 `>>`는 논리 시프트"(`docs/docs.md:558`이 명시)와 함께 정할 문제다.
+1. 시프트 횟수는 아직 C의 UB 위에 있다. `LSL` · `LSR`은 `right & 0xff`로 자르고 C `<<` · `>>`를 그대로 쓴다(`src/vm.c:1741`, `1746`). 64 ~ 255는 C에서 정의되지 않고, E1의 `1 << 64 = 1`은 aarch64의 mod 64 동작이다. x86_64의 `shl`도 mod 64라 지금은 같은 값일 가능성이 높지만, 컴파일러가 이 UB를 이용해 핸들러를 바꾸면(F-11의 `FN_HOST`가 정확히 그랬다) 조용히 달라진다. 컴파일 타임 평가가 같은 값을 내는지도 확인할 일이다. 연구 질문: Zig처럼 횟수 타입을 `u6`로 제한하는가, Java처럼 `& 63`을 의미로 정하는가, Rust처럼 debug에서 panic · release에서 횟수를 폭으로 mask하는가. 지금의 "부호 있는 `>>`는 논리 시프트"(`docs/docs.md:558`이 명시)와 함께 정할 문제다. (2026-12-11 고침: Go처럼 폭 이상이면 `<<` · `>>`는 0, `asr`은 부호. 음수 횟수는 큰 횟수. cte도 같다. O-22)
 2. 검사점 배치의 충분조건. 현재 불변식은 "모든 루프는 오프셋 <= 0인 `JUMP`를 지나고 모든 재귀는 `CALL` 계열을 지난다"이고, F-208은 그 불변식이 명령의 의미가 아니라 오프셋의 부호에서 추론되었기 때문에 샜다. 구조적 대안은 back-edge 전용 opcode(`LOOP`)를 두어 bc_gen이 루프에만 내게 하는 것이다(CPython 3.11 이후의 `JUMP_BACKWARD`가 이 분리이고 eval breaker 확인이 그 명령에 붙어 있다. Lua 5.4는 수치 `for`에만 전용 `OP_FORLOOP`를 두고 `while`은 음수 오프셋의 `OP_JMP`라 Cyber와 같은 처지다). 또 호스트 함수가 VM을 다시 부르는 경로(`callFunc2`)의 재귀는 `CALL_HOST`에 검사점이 없어 안쪽 `CALL`에서만 잡힌다.
 3. panic의 의미. sweep은 이중 해제가 없고 빠르지만 스크립트 소멸자를 돌리지 않는다. 호스트 자원은 `cl_vm_add_cleanup`에 기대고, 스크립트가 직접 연 자원(소멸자로 닫히는 `File`류)은 panic 경로에서 닫히는지가 표준 라이브러리 구현에 달려 있다. 같은 eval에서 cancel은 소멸자를 돌고 panic은 안 도는 비대칭을 문서가 사용자에게 어떻게 약속하는지가 열려 있다. "panic 중 panic"은 여전히 `std.debug.panic("Panic during unwinding. TODO: Abort.")`으로 호스트를 끝낸다(`src/thread.zig:888`).
 4. fuel의 결정성 범위(4.9절, E11). 인라인 결정과 lazy body가 fuel 소비를 바꾼다. 에이전트 재현성을 위해 fuel을 "검사점 수"가 아니라 "소스 수준 사건 수"(반복, 사용자 함수 호출)로 정의할 수 있는가. 인라이너가 검사점을 보존(인라인된 호출 자리에 fuel 감소만 남김)하면 가능하지만 비용이 든다.
@@ -855,7 +855,7 @@ rc=0
 | D-2 | NaN-boxing 잔재: `src/vm.h:31` ~ `136`의 매크로(밖에서 0회 사용, `VALUE_IS_CLOSURE`는 없는 필드 참조), `src/value.zig:40`의 "NaN tagging" 주석, 없는 `isFloat`를 부르는 `bothFloats` · `getPrimitiveTypeId` · `isFloatOrPointer`, `src/runtime.zig:263` `prepThrowError`의 `c.c.curFiber`, `src/vm.c:400`의 `SAVE_STATE` · `RESTORE_STATE` | `rg` 사용처 조사 | 죽은 코드 [판독] |
 | D-3 | musl 타깃은 FFI가 기본으로 꺼져 `os.now()`가 'Calling an extern function requires FFI, ...' panic이다. Linux에서 `clock_gettime`을 extern으로 부르기 때문이다. 배포 바이너리(gnu)에는 해당하지 않는다 | E12 측정 중 Linux musl 바이너리에서 재현 | 기능 공백 [실행] |
 | D-4 | `-DCGOTO=0`(switch dispatch) 경로가 여전히 컴파일되지 않는다(`src/vm.c:669` `goto beginSwitch` 뒤 세미콜론 누락) | `zig cc -fsyntax-only -DCGOTO=0` | 잠재 결함 [실행] |
-| D-5 | `LSL` · `LSR`이 64 ~ 255의 시프트 횟수를 C UB 그대로 쓴다(`right & 0xff`). 0.5.0이 나눗셈 · float 변환에서 닫은 종류의 구멍이 시프트에 남아 있다 | 8절 1번, E1 | 이식성 구멍 [판독 + aarch64 실행] |
+| D-5 | `LSL` · `LSR`이 64 ~ 255의 시프트 횟수를 C UB 그대로 쓴다(`right & 0xff`). 0.5.0이 나눗셈 · float 변환에서 닫은 종류의 구멍이 시프트에 남아 있다 | 8절 1번, E1 | 이식성 구멍 [판독 + aarch64 실행] (2026-12-11 고침: 폭 이상이면 `<<` · `>>`는 0, O-22) |
 
 ## 9. 이해도 확인 Q&A
 

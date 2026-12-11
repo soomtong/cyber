@@ -560,12 +560,14 @@ a >> b
 -- A shift amount past the sign bit leaves only the sign: `-1` for a negative integer, otherwise `0`.
 a.asr(b)
 
--- logical left shift: a's bits are shifted b bits to the most significant end. This does not perform sign-extension on the 32-bit integer.
+-- logical left shift: a's bits are shifted b bits to the most significant end.
 a << b
 
 -- not: a's integer bits are flipped.
 ~a
 ```
+
+A shift amount of the width of the type or more shifts out every bit: `1 << 64` and `-1 >> 64` are `0`, `r16(1) << 16` is `0`, and `(-1).asr(64)` is `-1`. A negative amount counts as a large one, so `1 << -1` is also `0`. A narrow amount is read in its own width: for `r16` values, `x << n` looks at the 16 bits of `n`. A `<<` or `>>` evaluated at compile time gives the same value.
 
 When the place of a `~` expression expects a wider integer type, the operand is converted to that type before its bits are flipped: `var z r32 = ~r16(5)` is `0xfffffffa`. Assign the result to a variable first to flip the bits in the width of the operand: `n := ~r16(5)` is `0xfffa`. A `float` target converts the result: `float(~5)` is `-6.0`.
 
@@ -6735,7 +6737,7 @@ An expression needs to be wrapped with `#{}` to perform inline evaluation if it'
 res := #{fib(25)}
 ```
 
-Inside a compile-time body, locals (`t := 0`), compound assignment (`t += 1`), `for` ranges, `if`, `switch` and fixed-size vectors (`v := [3]int(0)`, `v[i]`, `v[i] += 1`) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (`byte`, `r16`, ...) wraps at its width, `/` truncates, `>>` is a logical shift, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: `const r = k * 2.5`, `const r = 2.5 * k` and `const t = k == 7.0` work for an integer constant `k`. Integer `/` or `%` by zero is a compile error instead of the runtime panic. Operations the evaluator does not support yet are reported as `Unsupported inline eval`.
+Inside a compile-time body, locals (`t := 0`), compound assignment (`t += 1`), `for` ranges, `if`, `switch` and fixed-size vectors (`v := [3]int(0)`, `v[i]`, `v[i] += 1`) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (`byte`, `r16`, ...) wraps at its width, `/` truncates, `>>` is a logical shift, a shift of the width or more gives `0`, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: `const r = k * 2.5`, `const r = 2.5 * k` and `const t = k == 7.0` work for an integer constant `k`. Integer `/` or `%` by zero is a compile error instead of the runtime panic. Operations the evaluator does not support yet are reported as `Unsupported inline eval`.
 
 ### Inline type creation.
 Types can be created from inline evaluation. Currently, only structs can be created with `meta.new_struct`:

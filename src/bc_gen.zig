@@ -578,7 +578,7 @@ fn genExpr(c: *Chunk, expr: *ir.Expr, cstr: Cstr) anyerror!GenValue {
         .lambda             => gen_lambda(c, expr.cast(.lambda), cstr, node),
         .lift               => gen_lift(c, expr.cast(.lift), cstr, node),
         .local              => gen_local(c, expr.cast(.local), cstr, node),
-        .lsl                => genBinOp2(c, expr.cast(.lsl), .lsl, cstr, node),
+        .lsl                => gen_width_binop(c, expr.cast(.lsl), .lsl, false, cstr, node),
         .lsr                => gen_width_binop(c, expr.cast(.lsr), .lsr, false, cstr, node),
         .mod                => gen_width_binop(c, expr.cast(.mod), .mod, false, cstr, node),
         .mul                => genBinOp2(c, expr.cast(.mul), .mul, cstr, node),
@@ -2673,8 +2673,8 @@ fn genBinOp2(c: *Chunk, expr: *ir.BinOp2, op: cy.OpCode, cstr: Cstr, node: *ast.
     return dst;
 }
 
-/// A binary op whose result depends on the bits above the operand's width: division, remainder and
-/// logical shift right. The upper bits of a narrow int register are undefined (`trunc` and a wrapped
+/// A binary op whose result depends on the bits above the operand's width: division, remainder, logical shift right,
+/// and the amount of a shift left. The upper bits of a narrow int register are undefined (`trunc` and a wrapped
 /// `add` leave them as is), so both operands are extended in place first, like `genCompare`.
 fn gen_width_binop(c: *Chunk, expr: *ir.BinOp2, op: cy.OpCode, signed: bool, cstr: Cstr, node: *ast.Node) !GenValue {
     const bits: u32 = switch (expr.left.type.kind()) {

@@ -1,8 +1,8 @@
 use test
 
 -- A `const` evaluates its operators at compile time. Each value is the one the same operator gives at runtime:
--- a `Raw` integer wraps at its width, `/` truncates, `>>` is a logical shift, and a shift uses the low 6 bits of its
--- amount. A signed result that does not fit is 'Integer overflow.' at both times (`int_overflow_const_error.cy`).
+-- a `Raw` integer wraps at its width, `/` truncates, `>>` is a logical shift, and a shift of 64 or more gives 0.
+-- A signed result that does not fit is 'Integer overflow.' at both times (`int_overflow_const_error.cy`).
 
 -- Runtime operands.
 i := 7
@@ -66,7 +66,7 @@ test.eq(i && 3, i_and)
 test.eq(i || 8, i_or)
 test.eq(i ~ 2, i_xor)
 test.eq(n >> 60, i_shr)
-test.eq(64, i_shl)
+test.eq(0, i_shl)
 
 -- Narrow integers. A `Raw` one wraps at its width.
 const s8_add = cs8 + ct8

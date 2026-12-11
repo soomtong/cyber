@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.10-dev 365-33f2188</div>
+    <div class="sub-title">v0.5.10-dev 392-2aa23e9</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1234,7 +1234,7 @@ xs[0], xs[1] = xs[1], xs[0]
 </code></pre>
 <p>Each side has the same number of items: '2 places take 2 values, found 3.' The places of <code>=</code> are variables, fields and elements, the names of <code>:=</code> are new variables. A value that can not be copied (<code>NoCopy</code>, such as <code>Array</code>) moves, as in a single assignment. A literal takes the type of its place (<code>i, j = 0, 1</code> for <code>i32</code> variables). Compound assignments (<code>+=</code>) take one variable. A function returns one value, so <code>q, r := divmod(7, 2)</code> is an error: the right side has one value.</p>
 <p>A one-line body (<code>if c: a, b = b, a</code>) holds a multiple assignment. Inside an argument list or a literal, a <code>,</code> ends a one-line body instead and starts the next item, also when the list goes over lines: <code>run(fn(): note('a'), 2)</code>, <code>H{f=fn(): note('h'), n=1}</code>, <code>add(o ?else: panic('none'), 2)</code>. A lambda there that assigns more than one value is written with an indented body; <code>run(fn(): a, b = b, a)</code> is the parse error 'A <code>,</code> in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'</p>
-<p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function.</p>
+<p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function. A source, each module and each string given to <code>cy.eval</code> on its own, can be at most 16 MiB (16777215 bytes); a longer one is the error 'The source is N bytes. A source can be at most 16 MiB ...'. Expressions and statements can nest at most 256 levels: each operand, argument, parenthesis and block is a level, and so is each operator of a chain such as <code>a + b + c</code> or link of <code>s.trim().lower()</code>. Deeper code is the error 'The code nests too deeply. ...'. Hold inner parts in local variables or move them into functions. A value type (a struct, a vector <code>[N]T</code>, an option, a result or a choice) can be at most 65535 bytes: <code>[8191]int</code> and <code>[65535]byte</code> are the largest vectors. A larger type is the error 'The type <code>X</code> is too large: N bytes. ...'. The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB; more is the error 'The function's locals and temporaries are too large. ...'. Keep large data in a slice (<code>[]T</code>), which lives on the heap.</p>
 <a href="#syntax">^topic</a>
 <h3 id="var-declaration"><code>var</code> declaration. <a href="#var-declaration">#</a></h3>
 <p>When a local variable is declared with <code>var</code>, a type specifier is required. <code>var a = 123</code> is an error that points to <code>a := 123</code>: 'Expected variable type. Write <code>a := 123</code> to infer the type, or <code>var a T = 123</code>.'
@@ -1277,6 +1277,7 @@ var b float = 'hello'
 fn foo():
     print(a)    --> 123
 </code></pre>
+<p>A global whose type holds heap values belongs to the main thread: a spawned thread that uses it panics (see <a href="#globals-and-threads" title="">Globals and threads</a>).</p>
 <p>A global can not have a borrow type (<code>&T</code>, <code>?&T</code>, a borrow container such as <code>OpaqueFunc[F]</code>), since it would outlive the local it borrows. Use an owned type such as <code>^T</code>.</p>
 <p>The initializer of a global variable can use the global variables that are initialized before it:</p>
 <pre><code class="language-cy">global a int = 123
@@ -2074,7 +2075,7 @@ print(&a)                           --> {1, 2}
 print('%{&Point{x=1, y=2}}')        --> Point{x=1, y=2}
 print(a)                            --> {1, 2}, and `a` is moved
 </code></pre>
-<p><code>dump</code> and <code>dump_str</code> render the same values over several lines for inspection. Each struct field or sequence element takes its own line, slices and vectors carry their type name, and scalars render like <code>print</code>:</p>
+<p><code>dump</code> and <code>dump_str</code> render the same values over several lines for inspection. Each struct field or sequence element takes its own line, slices, spans and vectors carry their type name, and scalars render like <code>print</code>:</p>
 <pre><code class="language-cy">dump([]Point{Point{x=1, y=2}})
 --> []Point{
 -->   Point{
@@ -2618,6 +2619,7 @@ print(total([3]int{5, 5, 5}))       --> 15
 <li>It is a borrow. It can not outlive its owner, and the owner can not be resized while the span is alive, since that would move the elements the span points to: 'Expected exclusive access. There is another active borrow to <code>nums</code>.' A function that returns a span marks it <code>scope</code> (see <a href="#scope-borrows" title="">Scope borrows</a>).</li>
 <li>A literal <code>[&]int{1, 2}</code> declared as a local (<code>s := [&]int{1, 2}</code>) keeps its elements for the rest of the block. Anywhere else the elements live until the end of the statement: a literal in a field (<code>H{c={1, 2}}</code> for <code>c [&]int</code>) or passed to a function that returns a <code>scope</code> span can not be kept in a local: 'Cannot assign to local <code>h</code> with a value that has a shorter lifetime.' Declare the literal as a local first, or use a slice. The same holds for a literal in a branch of an <code>if</code> expression or in the default of <code>?else</code> and <code>!else</code>, whose elements end with the branch: <code>total(if (c) {1, 2} else {3})</code> is 'The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local before the expression.' A literal kept in a local can not be assigned to a variable of an outer block from an inner one (<code>h = {1, 2}</code> in a loop), and its elements can not borrow a temporary (<code>[&][&]int{{1, 2}}</code>).</li>
 <li><code>s[i..j]</code> is a span of a part of it, and <code>to_slice()</code> copies the elements into a new slice that the program owns and can grow.</li>
+<li><code>print(s)</code> and <code>'%{s}'</code> show its elements like a slice, <code>{100, 2, 3, 4}</code>. <code>str(s)</code> is a compile error like <code>str(nums)</code>; interpolate it.</li>
 </ul>
 <table><thead><tr><th></th><th><code>[]T</code> slice</th><th><code>[&]T</code> span</th></tr></thead><tbody><tr><td>Elements</td><td>owns them</td><td>points to those of another value</td></tr><tr><td>Resize</td><td><code>append</code>, <code>remove</code></td><td>no</td></tr><tr><td>Keep</td><td>in a field, a global, a return value</td><td>only while its owner lives</td></tr><tr><td>Use for</td><td>storing data</td><td>lending elements to a function</td></tr></tbody></table><a href="#basic-types">^topic</a>
 <h3 id="passing-a-slice-to-a-function">Passing a slice to a function. <a href="#passing-a-slice-to-a-function">#</a></h3>
@@ -2849,7 +2851,12 @@ f = i
 and they never produce runtime errors.
 The two operands of an <a href="#arithmetic-operators" title="">arithmetic operator</a> or a comparison use the casts between the number types in either direction: the right operand converts to the type of the left one, and when it can not, the left one converts to the type of the right one.
 The following implicit casts are supported:</p>
-<table><thead><tr><th>Source</th><th>Target</th><th>Behavior</th></tr></thead><tbody><tr><td><code>Int[W]</code></td><td><code>Raw[W]</code></td><td>reinterpret</td></tr><tr><td><code>Int[X]</code></td><td><code>Raw[W] where X < W</code></td><td>zero extension</td></tr><tr><td><code>Raw[X]</code></td><td><code>Raw[W] where X < W</code></td><td>zero extension</td></tr><tr><td><code>Raw[W]</code></td><td><code>Int[W]</code></td><td>reinterpret</td></tr><tr><td><code>Raw[X]</code></td><td><code>Int[W] where X < W</code></td><td>zero extension</td></tr><tr><td><code>Int[X]</code></td><td><code>Int[W] where X < W</code></td><td>sign extension</td></tr><tr><td><code>Int[X]</code></td><td><code>Float[W]</code></td><td>conversion</td></tr><tr><td><code>Raw[X]</code></td><td><code>Float[W]</code></td><td>conversion</td></tr><tr><td><code>f32</code></td><td><code>f64</code></td><td>conversion</td></tr><tr><td><code>T</code></td><td><code>?T</code></td><td>wrap</td></tr><tr><td><code>T</code></td><td><code>!T</code></td><td>wrap</td></tr><tr><td><code>error</code></td><td><code>!T</code></td><td>wrap</td></tr><tr><td><code>T</code></td><td><code>!?T</code></td><td>wrap</td></tr><tr><td><code>^T</code></td><td><code>&T</code></td><td>reinterpret</td></tr><tr><td><code>FuncPtr[Sig]</code></td><td><code>Func[Sig]</code></td><td>wrap</td></tr><tr><td><code>&S</code></td><td><code>&Dyn[T] where S implements T</code></td><td>wrap</td></tr><tr><td><code>^S</code></td><td><code>^Dyn[T] where S implements T</code></td><td>wrap</td></tr><tr><td><code>Ptr[T]</code></td><td><code>Ptr[void]</code></td><td>reinterpret</td></tr><tr><td><code>&T</code></td><td><code>Ptr[void]</code></td><td>reinterpret</td></tr><tr><td><code>Ptr[void]</code></td><td><code>Ptr[T]</code></td><td>reinterpret</td></tr><tr><td><code>&[N]T</code></td><td><code>Ptr[T]</code></td><td>reinterpret</td></tr><tr><td><code>&[..N]T</code></td><td><code>Ptr[T]</code></td><td>reinterpret</td></tr><tr><td><code>Ptr[Int[W]]</code></td><td><code>Ptr[Raw[W]]</code></td><td>reinterpret</td></tr><tr><td><code>Ptr[Raw[W]]</code></td><td><code>Ptr[Int[W]]</code></td><td>reinterpret</td></tr><tr><td><code>&T</code></td><td><code>Ptr[T]</code></td><td>reinterpret</td></tr><tr><td><code>&Int[W]</code></td><td><code>Ptr[Raw[W]]</code></td><td>reinterpret</td></tr><tr><td><code>&Raw[W]</code></td><td><code>Ptr[Int[W]]</code></td><td>reinterpret</td></tr></tbody></table><a href="#basic-types">^topic</a>
+<table><thead><tr><th>Source</th><th>Target</th><th>Behavior</th></tr></thead><tbody><tr><td><code>Int[W]</code></td><td><code>Raw[W]</code></td><td>reinterpret</td></tr><tr><td><code>Int[X]</code></td><td><code>Raw[W] where X < W</code></td><td>zero extension</td></tr><tr><td><code>Raw[X]</code></td><td><code>Raw[W] where X < W</code></td><td>zero extension</td></tr><tr><td><code>Raw[W]</code></td><td><code>Int[W]</code></td><td>reinterpret</td></tr><tr><td><code>Raw[X]</code></td><td><code>Int[W] where X < W</code></td><td>zero extension</td></tr><tr><td><code>Int[X]</code></td><td><code>Int[W] where X < W</code></td><td>sign extension</td></tr><tr><td><code>Int[X]</code></td><td><code>Float[W]</code></td><td>conversion</td></tr><tr><td><code>Raw[X]</code></td><td><code>Float[W]</code></td><td>conversion</td></tr><tr><td><code>f32</code></td><td><code>f64</code></td><td>conversion</td></tr><tr><td><code>T</code></td><td><code>?T</code></td><td>wrap</td></tr><tr><td><code>T</code></td><td><code>!T</code></td><td>wrap</td></tr><tr><td><code>error</code></td><td><code>!T</code></td><td>wrap</td></tr><tr><td><code>T</code></td><td><code>!?T</code></td><td>wrap</td></tr><tr><td><code>^T</code></td><td><code>&T</code></td><td>reinterpret</td></tr><tr><td><code>FuncPtr[Sig]</code></td><td><code>Func[Sig]</code></td><td>wrap</td></tr><tr><td><code>&S</code></td><td><code>&Dyn[T] where S implements T</code></td><td>wrap</td></tr><tr><td><code>^S</code></td><td><code>^Dyn[T] where S implements T</code></td><td>wrap</td></tr><tr><td><code>Ptr[T]</code></td><td><code>Ptr[void]</code></td><td>reinterpret</td></tr><tr><td><code>&T</code></td><td><code>Ptr[void]</code></td><td>reinterpret</td></tr><tr><td><code>Ptr[void]</code></td><td><code>Ptr[T]</code></td><td>reinterpret</td></tr><tr><td><code>&[N]T</code></td><td><code>Ptr[T]</code></td><td>reinterpret</td></tr><tr><td><code>&[..N]T</code></td><td><code>Ptr[T]</code></td><td>reinterpret</td></tr><tr><td><code>Ptr[Int[W]]</code></td><td><code>Ptr[Raw[W]]</code></td><td>reinterpret</td></tr><tr><td><code>Ptr[Raw[W]]</code></td><td><code>Ptr[Int[W]]</code></td><td>reinterpret</td></tr><tr><td><code>&T</code></td><td><code>Ptr[T]</code></td><td>reinterpret</td></tr><tr><td><code>&Int[W]</code></td><td><code>Ptr[Raw[W]]</code></td><td>reinterpret</td></tr><tr><td><code>&Raw[W]</code></td><td><code>Ptr[Int[W]]</code></td><td>reinterpret</td></tr></tbody></table><p>A <code>^T</code> that a call returns, cast to <code>&T</code> (<code>read(make())</code> for <code>n &T</code>), is released when the statement ends, like
+<code>&make().*</code>. A local can not keep that borrow: <code>var r &T = make()</code> is 'Cannot assign to local <code>r</code> with a value that has a
+shorter lifetime.' Keep the reference in a local first (<code>m := make()</code>). In a branch (<code>read(if (c) m else make())</code>) it ends
+with the branch: 'The value of a branch can not borrow from a temporary value of the branch. Keep the value in a local
+before the expression.'</p>
+<a href="#basic-types">^topic</a>
 <h2 id="type-casts">Type casts. <a href="#type-casts">#</a></h2>
 <p>The <code>as</code> operator casts a value to a supported target type:</p>
 <pre><code class="language-cy">var i int = 127
@@ -3024,6 +3031,18 @@ print(c.a)
 print(c.double())
 --> 246
 </code></pre>
+<p>The members of an embedded type are found through a reference too, and an embedded field is assigned like a field of the containing type:</p>
+<pre><code class="language-cy">fn (&Base) set(n int):
+    self.a = n
+
+type Box:
+    b use Base
+
+fn bump(x &Box):
+    x.a += 1        -- `x.b.a += 1`
+    x.set(x.a * 2)  -- `x.b.set(...)`
+</code></pre>
+<p>A member of a type that <code>Base</code> embeds in turn is found too (<code>x.v</code> for <code>x.b.inner.v</code>). The member that the fewest embedded fields lead to is found, whatever the order of the fields. Two at that depth are an error: '<code>v</code> is ambiguous: the embedded fields <code>b</code> and <code>c</code> both have it. Access it through one of them.' Only named members are found this way: a nearer method hides a deeper field of the same name, and an <code>@get</code> of an embedded type is not used for the containing type. A public member is found through a private embedding field, like in Go.</p>
 <p>Since the embedding field is named, it can be used just like any other field:</p>
 <pre><code class="language-cy">print(c.b.a)
 --> 123
@@ -4265,9 +4284,12 @@ print(p.a + p.b)    --> 3
 <pre><code class="language-cy">fn float() -> float:      -- returns the builtin `float`
     return 1.5
 
+fn half(a ^float) -> !float:  -- `^float` and `!float` also name the builtin `float`
+    return a.* / 2
+
 xs := [2]float{float(), 2.0}
 </code></pre>
-<p>A function that names itself in a type position and is not named like a builtin type is a compile error: <code>fn foo() -> foo</code> reports 'Can not derive type from <code>foo</code>. Found <code>func</code>.'.</p>
+<p>A function is not a type. Any other function name in a type position is a compile error: <code>fn foo() -> foo</code> and <code>fn g(x foo)</code> report 'Can not derive type from <code>foo</code>. Found <code>func</code>.'. To take a function as a template argument, name its signature with <code>fnsym</code>: <code>type Fn1 = fnsym(int) -> int</code>, then <code>type W[const F Fn1]</code>.</p>
 <a href="#functions">^topic</a>
 <h3 id="function-overloading">Function overloading. <a href="#function-overloading">#</a></h3>
 <p>Functions can be overloaded by their type signature:</p>
@@ -4295,7 +4317,17 @@ print(show(n))       --> int
 print(show(2.5))     --> float
 print(show(4))       --> int
 </code></pre>
-<p>An argument that takes its type from the parameter does not match an overload whose parameter it can not be made for: <code>none</code> for a parameter that is not a <code>?T</code>, an enum literal like <code>.red</code> for a type without that member, an initializer literal like <code>{1, 2}</code> for <code>int</code>, or an <a href="#inferred-lambdas" title="">inferred lambda</a> for a parameter that is not a function type or that has another number of parameters. The call goes on to the next overload. When more than one overload can take the argument, the call is a compile error unless one of them is more specific (<code>T</code> is more specific than <code>?T</code> and <code>!T</code>):</p>
+<p>An overloaded name used as a value needs a function type to pick one overload: the declared type of a variable, a parameter, a field or a return, as <code>fn(...)</code>, <code>Func[...]</code>, <code>&OpaqueFunc[...]</code> or an option of one. The overload whose signature fits the type is used. Without one, or when not exactly one fits, it is a compile error:</p>
+<pre><code class="language-cy">fn twice(n int) -> int:
+    return n * 2
+fn twice(s str) -> str:
+    return s + s
+
+var f fn(int) -> int = twice
+print(f(4))          --> 8
+</code></pre>
+<p><code>g := twice</code> reports '<code>twice</code> names 2 overloaded functions and can not be used as a value without a function type. ...'.
+An argument that takes its type from the parameter does not match an overload whose parameter it can not be made for: <code>none</code> for a parameter that is not a <code>?T</code>, an enum literal like <code>.red</code> for a type without that member, an initializer literal like <code>{1, 2}</code> for <code>int</code>, or an <a href="#inferred-lambdas" title="">inferred lambda</a> for a parameter that is not a function type or that has another number of parameters. The call goes on to the next overload. When more than one overload can take the argument, the call is a compile error unless one of them is more specific (<code>T</code> is more specific than <code>?T</code> and <code>!T</code>):</p>
 <pre><code class="language-cy">type Color enum:
     case red
     case blue
@@ -4314,7 +4346,7 @@ print(tag(?int(none)))   --> option int
 print(tag(none))
 --> error: The call is ambiguous: both `fn tag(?str) -> str` and `fn tag(?int) -> str` match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))`.
 </code></pre>
-<p>The declaration order does not decide what a call means. Two cases are not ambiguous: overloads that only differ in number types (<code>float(x)</code> with an <code>i32</code> takes <code>float</code>, and the value is the same as through <code>int</code>), and <code>str</code> against an integer at a string literal argument (a one-character literal is a string first, so <code>v['n']</code> takes the <code>str</code> key over the <code>int</code> index). Only arguments that are names, literals and member accesses are checked, since their type can depend on the parameter.
+<p>The declaration order does not decide what a call means. Two cases are not ambiguous: overloads that only differ in number types (<code>float(x)</code> with an <code>i32</code> takes <code>float</code>, and the value is the same as through <code>int</code>), and <code>str</code> against an integer at a string literal argument (a one-character literal is a string first, so <code>v['n']</code> takes the <code>str</code> key over the <code>int</code> index). An argument that is a call has a type of its own, and is checked by that type: with <code>fn get() -> int</code>, <code>tag2(get())</code> to <code>fn tag2(x ?int)</code> and <code>fn tag2(x !int)</code> is ambiguous in either declaration order ('... Write <code>tag2(?int(get()))</code> or <code>tag2(as[!int] get())</code>.'), while <code>fn tag2(x int)</code> beside <code>?int</code> takes it exactly. A call whose type comes from the parameter (<code>.circle(2.0)</code>) and an argument that is a lambda, a block or another expression are not checked, and the first overload in the declaration order that takes them is used.
 When no overload takes the arguments, the call reports the error of the overload that got the furthest through the arguments, and of the first declared one among those. For a literal that is the error of that overload alone, such as 'Expected <code>?T</code> to infer <code>none</code> value, found <code>Int</code>.' A closure that is passed to overloads that only take a function pointer reports 'Expected argument <code>fn(int) -> int</code>, found <code>Func[fn(int) -> int]</code>, when calling <code>fn m(int, fn(int) -> int) -> int</code>. A closure is passed to a <code>Func[fn(...)]</code> or a <code>&OpaqueFunc[fn(...)]</code> parameter.'</p>
 <p>Overloads must differ in their parameter types. Declaring two functions with the same parameters and only a different return type is a compile error.</p>
 <a href="#functions">^topic</a>
@@ -5387,8 +5419,37 @@ for h.xs |x|:
 runs, and the place of a <code>for</code> loop until the loop ends. A reference lent as a borrow records its whole target: <code>h.walk()</code>
 with a <code>&H</code> receiver, <code>for l |x|</code> over <code>l ^[]str</code>. A borrow of a list or map element records the list or the map
 (<code>h.m</code> for <code>h.m[k]</code>): it moves its elements when it grows. A span that a <code>scope</code> method returns records its receiver:
-<code>take(g.xs.span())</code>, and <code>take(g.xs)</code> that lends the list to a <code>[&]T</code> parameter, record <code>g.xs</code> while <code>take</code> runs. A span wrapped in a struct, an option or an <code>if</code> expression is not recorded, nor
-<code>&g.xs.span()[0]</code>.</li>
+<code>take(g.xs.span())</code>, and <code>take(g.xs)</code> that lends the list to a <code>[&]T</code> parameter, record <code>g.xs</code> while <code>take</code> runs. A borrow
+that a struct literal or an option argument holds is recorded too: <code>usew(W{p=&h.*})</code> for <code>type W: p &H</code>, <code>usew(W{p=h})</code>,
+and <code>useo(&h.*)</code> for <code>n ?&H</code>. A borrow field read out of a struct literal is recorded the same way:
+<code>useh(W{p=&h.*}.p)</code> for <code>n &H</code>. So are the borrows of a literal that an argument reaches through an element, an option
+payload, a method receiver or a borrow that the literal holds: <code>useh([1]W{W{p=&h.*}}[0].p)</code> (an index that is not a
+constant records every element), <code>useh(O{o=&h.*}.o.?)</code>, <code>useh((?&H(&h.*)).?)</code>, <code>W{p=&h.*}.walk()</code>,
+<code>take(&W{p=&h.*}.p.xs)</code> and <code>take(VS{sp=h.xs.span()}.sp[..])</code>. <code>&g.xs.span()[0]</code> is not recorded.<ul>
+<li>The argument of the <code>scope</code> parameter also records the references whose target it borrows: <code>r := first(&h.m.*)</code>
+records <code>h.m</code> while <code>first</code> runs, so a <code>first</code> that assigns <code>G.m</code> (the same field) panics: the borrow it returns
+would point into the old target, which the statement frees. Every reference on the way is recorded (<code>G</code> and
+<code>G.m</code> of <code>first(&G.m.*)</code>), also through a function value (<code>f := first</code>). The same holds when the result is not
+kept (<code>first(&h.m.*).len()</code>), and for <code>G</code> of <code>first(&G.*)</code> and <code>h.m</code> of <code>first(h.m)</code>. An exclusive borrow of the
+object that holds the reference panics too: a <code>first</code> that calls <code>G.*.touch()</code> with a <code>&&H</code> receiver is 'Cannot
+borrow <code>G.*</code> exclusively while a call or a loop up the stack borrows <code>h.m</code>, ...'.</li>
+<li>A struct literal whose borrow field is read (<code>W{p=&h.m.*}.p</code>, <code>O{o=&h.m.*}.o.?</code>), that is a borrow receiver
+(<code>W{p=&h.m.*}.walk()</code>), that a <code>&</code> reaches into (<code>&W{p=&G.*}.p.xs</code>), or that owns memory (<code>V{w=W{p=&h.m.*}, s='x'}.w</code>),
+is kept for the statement before its field is read, and a borrow in it through a reference that is not a local
+(<code>&h.m.*</code>, <code>&G.*</code>) is the compile error '<code>h.m.*</code> borrows a place behind a
+reference inside a value whose field is passed, and the call can not check it while it runs. Keep the reference in a
+local first (<code>n := ...</code>), then borrow through it.'</li>
+<li>Recording such a borrow reads the reference before the call, so a call that comes before it in the same value
+(<code>two(W2{k=swap(), p=&h.m.*})</code>) is the compile error '<code>h.m.*</code> borrows a place behind a reference inside a value
+argument, after a call in that value that could change the reference. Keep the reference in a local first
+(<code>n := ...</code>), then borrow through it.'</li>
+<li>The value of an <code>if</code> or <code>switch</code> expression or of <code>?else</code> whose branches borrow such places can not be recorded:
+<code>usew(if (c) W{p=&h.*} else W{p=h})</code>, a field of one (<code>useh((if (c) W{p=&h.*} else W{p=h}).p)</code>) and one as a
+borrow receiver (<code>(if (c) W{p=&h.*} else W{p=h}).walk()</code>) are the compile error 'An argument borrows <code>h.*</code> behind a reference through the
+value of an <code>if</code> or <code>switch</code> expression or <code>?else</code>, which this call can not check while it runs. Keep the value in a
+local first (<code>w := ...</code>), then pass it.' A local records it (see below).</li>
+</ul>
+</li>
 <li>Assigning a value that owns memory to an overlapping place panics: <code>g = v</code>, <code>h.xs = v</code>, <code>h.m[k] = v</code>, <code>g.append(v)</code>.
 The message is 'Cannot change <code>g.xs</code> while a call or a loop up the stack borrows <code>h.xs</code>, which shares its memory: the
 borrow would point to freed memory. Change it after that call or loop ends.'</li>
@@ -5419,19 +5480,34 @@ to freed memory. Change it after the last use of that local.' After <code>print(
 <li>The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
 <code>if c: r = &h.xs[1]</code> with <code>r</code> declared before the <code>if</code> is the compile error '<code>r</code> would keep a borrow of a place behind
 a reference past this block, which checks the place only while the block runs. Declare a new local in this block
-for the borrow, or keep a reference (<code>^T</code>) instead of a borrow.' A loop that walks a list of <code>^Node</code> keeps the
+for the borrow, or keep a reference (<code>^T</code>) instead of a borrow.' The same goes for an option or a struct of the outer
+block that takes it (<code>out = r</code> of <code>var out ?&str</code>, <code>w = W{p=r}</code>, <code>out = if (c) r else r</code>). A loop that walks a list of <code>^Node</code> keeps the
 cursor as a reference: <code>var cur ^Node = n</code>, then <code>cur = cur.next.?</code>, not <code>cur = &cur.next.?.*</code>.</li>
 <li>The path to the place is read again after the statement, so it can have fields, <code>.*</code> and <code>.?</code> but not an index or a
 call before the last reference: <code>r := &hs[0].xs[0]</code> is the compile error '<code>hs[0].xs[0]</code> borrows a place behind a
 reference that is read with a call or an index, and a local keeps the borrow. Keep the reference in a local first
 (<code>n := ...</code>), then borrow through it.' With <code>n := hs[0]</code>, <code>r := &n.xs[0]</code> works.</li>
 <li>A reference that the path reads from a field (<code>&h.next.?.xs[0]</code>) is copied while the borrow is alive, so changing
-the field (<code>h2.next = none</code>) does not free what the borrow points to.</li>
+the field (<code>h2.next = none</code>) does not free what the borrow points to. A borrow of the option's payload itself
+(<code>nx := &n.next.?</code> of <code>next ?^N</code>) points at the field, so <code>h2.next = none</code> panics while <code>nx</code> is alive. <code>&n.next.?</code>
+checks the option like <code>n.next.?</code>: 'Expected active choice tag <code>1</code>, found <code>0</code>.' when it is <code>none</code>. The same goes
+for a global option (<code>r := &G.?</code>, then <code>G = none</code>) and an option of a function (<code>&m.cb.?</code>).</li>
 <li>The record starts after the statement. A later call or assignment of the same statement could change the place
 first, so <code>r, k := &h.xs[0], grow(h2)</code>, <code>r, h2.xs = &h.xs[0], {}</code> and <code>W{p=&h.xs[0], k=grow(h2)}</code> are the compile error '<code>h.xs[0]</code> borrows a place
 behind a reference, and a later call or change of this statement could change the place before the local that
-keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.' A call that takes the borrow as an argument
-(<code>first(&h.xs)</code>) records it while it runs, so that is fine.</li>
+keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.' A <code>scope</code> call that
+borrows such a place counts like the borrow: <code>r, k := first(&h), grow(h2)</code> is the same error. A call that takes the
+borrow as an argument (<code>first(&h.xs)</code>) records it while it runs, so that is fine. Only one branch of an <code>if</code> or
+<code>switch</code> expression or of <code>?else</code> runs, so a call in one branch does not come after a borrow of another
+(<code>r := if (c) &h.xs[0] else first(&h)</code> works).</li>
+<li>A <code>scope</code> call runs before the arguments after it, so one of them could free the place before the call that takes
+the result gets it: <code>take(first(&h), grow(h2))</code> is the compile error 'An argument borrows <code>h</code> behind a reference, and
+a later argument of this call could change the place before this call gets the borrow. Compute that argument in a
+statement before this one.' The value of an <code>if</code> or <code>switch</code> expression or of <code>?else</code> is the same
+(<code>take(if (c) &h.xs[0] else first(&h), grow(h2))</code>), and so is a borrow inside a struct argument
+(<code>takep(P{p=&h.xs[0], k=1}, grow(h2))</code>). A borrow <code>&h.xs[0]</code> as an argument by itself is taken after the other
+arguments, so it does not have this problem. Any later call that can run code of the program counts, even one that
+does not change the place (<code>cmp(first(&h), first(&h2))</code>): keep the first result in a local first.</li>
 <li>The head of an <code>if</code> or a <code>while</code> can not keep such a borrow in a local (<code>if set(&&w, &h.xs[0]):</code>): the record would
 start after the body. Take the borrow in a statement before it.</li>
 <li>The capture of <code>if (e) |r|:</code> or <code>while (e) |r|:</code> that borrows such a place (<code>if (?&str(&h.xs[0])) |r|:</code>,
@@ -5785,6 +5861,7 @@ If the main thread panics, then the program aborts without unwinding other child
 <li><a href="#overview" title="">Overview.</a></li>
 <li><a href="#threads" title="">Threads.</a><ul>
 <li><a href="#spawn-threads" title="">Spawn threads.</a></li>
+<li><a href="#globals-and-threads" title="">Globals and threads.</a></li>
 <li><a href="#sendable-values" title=""><code>Sendable</code> values.</a></li>
 <li><a href="#worker-threads" title="">Worker threads.</a></li>
 <li><a href="#growable-stacks" title="">Growable stacks.</a></li>
@@ -5887,6 +5964,23 @@ print(spawn inc(3).await())    --> 4
 The <code>Future</code> contains the asynchronous result of the new thread.
 A thread can not be stopped from the script and its status can not be queried. The <code>Future</code> is the only handle to it.
 The result stays in the heap of the spawned thread until <code>await</code> copies it to the awaiting thread. A <code>Future</code> that is dropped without <code>await</code> frees the spawned thread and its result when the thread ends. The thread still runs to its end, also when it had not started yet: <code>_ = spawn log(msg)</code> runs <code>log</code>. Threads that are still running or queued when the program ends are stopped.</p>
+<a href="#concurrency">^topic</a>
+<h3 id="globals-and-threads">Globals and threads. <a href="#globals-and-threads">#</a></h3>
+<p>A global whose type holds heap values (<code>str</code>, <code>[]T</code>, <code>Array[T]</code>, <code>Map[K, V]</code>, <code>^T</code>, a struct with such a field) belongs to the main thread. A spawned thread that reads or writes it panics with 'A spawned thread cannot use the global <code>names</code>: a global that holds heap values belongs to the main thread. Pass the value as an argument of <code>spawn</code>, and send the result back through the future.' The check is at run time, so it also covers a function that the thread reaches through other calls. Without it, the thread would race the main thread on the global's buffer and reference counts, and a value it stored would live in the thread's heap, which is freed when the thread ends.</p>
+<p>A global without heap values (<code>int</code>, <code>float</code>, <code>bool</code>, a struct of numbers) is shared: both threads read and write the same memory, with no lock. Values that should not be lost go back through the <code>Future</code>. A <code>Ptr[T]</code> is not checked: a raw pointer to a global that a thread receives as an argument, or a <code>Ptr[T]</code> global, reaches the main thread's memory without the check.</p>
+<p>The destructor of a thread's result runs on that thread too. A <code>@deinit</code> that uses such a global panics there, and <code>await</code> panics with 'Spawned thread panicked: The result's destructor panicked: A spawned thread cannot use the global <code>log</code>: ...'. A future that is dropped without <code>await</code> drops the result without a message.</p>
+<pre><code class="language-cy">global names []str = {'a', 'bc'}
+global calls int = 0
+
+fn total(list []str) -> int:
+    calls += 1
+    sum := 0
+    for list |&s|:
+        sum += s.len()
+    return sum
+
+print(spawn total(names).await())    --> 3
+</code></pre>
 <a href="#concurrency">^topic</a>
 <h3 id="sendable-values"><code>Sendable</code> values. <a href="#sendable-values">#</a></h3>
 <p>Values that can be transferred from one thread to another must be types that implement <code>Sendable</code>.</p>
@@ -6789,6 +6883,12 @@ print(vm.value_desc(res.val_t, res.value))
 <a href="#metaprogramming">^topic</a>
 <h2 id="meta-module"><code>meta</code> module. <a href="#meta-module">#</a></h2>
 <p>The <code>meta</code> module contains metaprogramming utilities. See the <a href="api.html#meta" title=""><code>meta</code> docs</a>.</p>
+<p><code>meta.load(path)</code> reads a file at compile time and gives its contents as a string constant. The path is relative to the directory of the main source, also in an imported module, and the file must be under it: an absolute path, a <code>..</code> that climbs out of it or a symbolic link that points out of it is the compile error '<code>meta.load</code> reads files under the directory of the main source. <code>/etc/hosts</code> leaves it. Copy the file next to the script, or pass its contents to the script.' A file that can not be read is the compile error '<code>meta.load</code> can not read <code>x.txt</code>: FileNotFound.' (a directory: '... <code>sub</code>: IsDir.'). A source that has no directory (an eval with the uri <code>main</code>, stdin) can not load files. A host that sets <code>deny_ffi</code> keeps a script from it (see <a href="#denying-c-ffi" title="">Denying C FFI</a>).</p>
+<pre><code class="language-cy">use meta
+
+const banner = meta.load('banner.txt')
+print(banner)
+</code></pre>
 <a href="#metaprogramming">^topic</a>
 <h2 id="reflection">Reflection. <a href="#reflection">#</a></h2>
 <p><code>type.info</code> returns compile-time type info. See <a href="api.html#meta" title=""><code>TypeInfo</code> docs</a>:</p>
@@ -6822,7 +6922,7 @@ print(rt_type.name())
 <p>The <code>#[bind]</code> annotation creates a compiler hook for a type or function declaration.
 <a href="#libcyber" title=""><code>libcyber</code></a> allows an embedder to register these hooks.
 Many of the builtins in Cyber core and std modules are implemented using these bind hooks.</p>
-<p>A bound function can return a closed <a href="#error-set-type" title="">error set</a> (<code>#[bind] fn get() -> Error!int</code>, or a value <code>-> Error</code>). A direct call checks the name that the host gives: a name outside the set panics at the call with 'Native function <code>mod.get</code> returned <code>error.Foo</code>, which is not in <code>mod.Error</code>.' A call through a function value or a trait is not checked, so the host must give only names of the set. A name outside the set then flows on as a value of the set: a <code>switch</code> without <code>else</code> over it has no case to take, and the process aborts.</p>
+<p>A bound function can return a closed <a href="#error-set-type" title="">error set</a> (<code>#[bind] fn get() -> Error!int</code>, or a value <code>-> Error</code>). A direct call checks the name that the host gives: a name outside the set panics at the call with 'Native function <code>mod.get</code> returned <code>error.Foo</code>, which is not in <code>mod.Error</code>.' A call through a function value, a function union or a trait does not know its callee, so it checks by the return type of its signature: 'A native function called through a function value or a trait returned <code>error.Foo</code>, which is not in <code>mod.Error</code>.' A script function always keeps to its set, so for one the check never fails. Only a return type that is the set itself or a result with it (<code>E</code>, <code>E!T</code>) is checked; a set inside another type (<code>?E</code>, a field, <code>[]E</code>), a call whose result is discarded and a compile-time call are not: the host still gives only names of the set.</p>
 <a href="#metaprogramming">^topic</a>
 <h2 id="templates">Templates. <a href="#templates">#</a></h2>
 <p>Templates generate varying types and functions with template parameters.
@@ -6856,19 +6956,19 @@ fn less(a Shape, b Shape):
 <a href="#metaprogramming">^topic</a>
 <h3 id="fnsym-type"><code>fnsym</code> type. <a href="#fnsym-type">#</a></h3>
 <p>An <code>fnsym</code> represents a compiler function symbol that can be expanded to a runtime function pointer or a function call. They can be used as parameterized values:</p>
-<pre><code class="language-cy">type IntMap[K Any, const HASH fnsym(K)->int]
-    ptr [*]int
-    len int
+<pre><code class="language-cy">type IntMap[K Any, const HASH fnsym(K) -> int] struct:
+    slots []int
 
 fn (&IntMap[]) get(key K) -> int:
-    slot := HASH(key) % self.len
-    return self.ptr[slot]
+    return self.slots[HASH(key) % self.slots.len()]
 
 fn my_hash(s str) -> int:
     return s.len()
 
-m := IntMap[str, my_hash]{}
+m := IntMap[str, my_hash]{slots={10, 20, 30}}
+print(m.get('ab'))    --> 30
 </code></pre>
+<p>An <code>fnsym</code> is not a run-time value. A function parameter or return type of <code>fnsym</code> is a compile error that suggests a <code>const</code> template parameter or a function type <code>fn(K) -> int</code>.</p>
 <a href="#metaprogramming">^topic</a>
 <h3 id="evalstr-type"><code>EvalStr</code> type. <a href="#evalstr-type">#</a></h3>
 <p><code>EvalStr</code> can be expanded to a <code>str</code>, <code>[]byte</code>, zero terminated <code>Ptr[byte]</code>, <code>int</code>, or <code>byte</code>.</p>
@@ -8649,11 +8749,19 @@ c_str := c.to_strz(s)
 <li>Primitive types.</li>
 <li><code>enum</code> types.</li>
 </ul>
+<p>A borrow type (<code>&T</code>) is not a case payload: a union does not track what its case borrows. Use <code>Ptr[T]</code>.</p>
 <p>A <code>cunion</code> type is constructed with a case wrapping its payload:</p>
 <pre><code class="language-cy">cdata := Data.i(123)
 
 print(cdata.i)
 --> 123
+</code></pre>
+<p>Assigning a case stores its payload at the start of the union, like C, and leaves the rest of the bytes as they were. A case is read and assigned through a reference too:</p>
+<pre><code class="language-cy">cdata.i = 7
+dr := &cdata
+dr.f = 2.5
+print(cdata.f)
+--> 2.5
 </code></pre>
 <a href="#ffi">^topic</a>
 <h2 id="zero-values">Zero values. <a href="#zero-values">#</a></h2>
@@ -8975,7 +9083,7 @@ int main() {
     return cl_default_resolver(vm, params, res_uri_len);
 }
 </code></pre>
-<p>The script's implicit import of <code>core</code> also reaches the resolver, with <code>curUri</code> <code>main</code> and <code>uri</code> <code>core</code>: an allow list must contain <code>core</code>, or every eval fails. Before returning false, the resolver can give its own message with <code>clReportApiError</code>. The compiler's own lookups of the builtin modules it needs (<code>c</code> for a module with <code>#[extern]</code> functions such as <code>math</code>, <code>meta</code>) do not call the resolver, so it sees only the <code>use</code> declarations of the sources. Modules to keep from an untrusted script include <code>c</code> (raw memory and foreign calls), <code>os</code> (files and processes, when the host's loader provides it), <code>cy</code> (<code>cy.eval</code>, <code>cy.VM()</code> and <code>cy.repl</code> run code in a new VM that has none of the host's settings) and <code>meta</code> (<code>meta.load</code> reads a file at compile time).</p>
+<p>The script's implicit import of <code>core</code> also reaches the resolver, with <code>curUri</code> <code>main</code> and <code>uri</code> <code>core</code>: an allow list must contain <code>core</code>, or every eval fails. Before returning false, the resolver can give its own message with <code>clReportApiError</code>. The compiler's own lookups of the builtin modules it needs (<code>c</code> for a module with <code>#[extern]</code> functions such as <code>math</code>, <code>meta</code>) do not call the resolver, so it sees only the <code>use</code> declarations of the sources. Modules to keep from an untrusted script include <code>c</code> (raw memory and foreign calls), <code>os</code> (files and processes, when the host's loader provides it), <code>cy</code> (<code>cy.eval</code>, <code>cy.VM()</code> and <code>cy.repl</code> run code in a new VM that has none of the host's settings) and <code>meta</code> (<code>meta.load</code> reads a file at compile time under the directory of the main source; <code>deny_ffi</code> rejects it).</p>
 <a href="#libcyber">^topic</a>
 <h3 id="denying-raw-pointers">Denying raw pointers. <a href="#denying-raw-pointers">#</a></h3>
 <p>A host that runs untrusted scripts can set <code>deny_raw_ptrs</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. Every chunk that is not a standard module (<code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>, <code>time</code>, <code>json</code>, <code>peg</code>, <code>regex</code>, <code>toon</code>, <code>path</code>, <code>random</code>, <code>retry</code>) then gets a compile error for any expression of a raw pointer type: <code>Ptr[T]</code>, <code>PtrSpan[T]</code> or an option of them. That covers <code>as[Ptr[int]] 8</code>, <code>Ptr[int](8)</code>, <code>as[Ptr[int]] &x</code>, <code>alloc(int)</code> and <code>PtrSpan[int]{length=4}</code>, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.</p>
@@ -8995,6 +9103,7 @@ cfg.deny_spawn = true;
 <ul>
 <li><code>#[extern]</code> on a function, a global or a function type (<code>#[extern] fn() -> i32</code>): '<code>#[extern]</code> is not allowed. The host disabled C FFI for this script (<code>deny_ffi</code>).' A <code>none</code> of an extern function type is a call to the null address.</li>
 <li><code>use c</code>, under any alias: 'The module <code>c</code> is not allowed. The host disabled C FFI for this script (<code>deny_ffi</code>).' Its <code>#c.bind_lib</code> loads a library, and <code>#c.include</code> and <code>#c.flag</code> add to the C compile of every extern function, those of <code>math</code> too.</li>
+<li><code>meta.load</code>, which reads a file with the host's authority at compile time: '<code>meta.load</code> is not allowed. The host disabled C FFI for this script (<code>deny_ffi</code>), which also keeps it from reading files at compile time. Pass the file's contents to the script instead.'</li>
 </ul>
 <p>Creating a <code>cy.VM</code> (<code>cy.eval</code>, <code>cy.VM()</code>) panics with '<code>cy.VM</code> is not allowed. The host disabled C FFI for this script (<code>deny_ffi</code>).': the new VM has the default loader and none of the host's options. The builtin modules keep their own extern functions, so <code>math.acos</code> still works. A module that the host's loader provides as Cyber source is not a builtin module and can not declare extern functions either. The default is false. The CLI does not set it. A host that runs untrusted scripts sets all three options with its resolver:</p>
 <pre><code class="language-c">CLEvalConfig cfg = clDefaultEvalConfig();

@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-32 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-30 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,19 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-32(사용자: "continue")
+## 방금 끝낸 일: findings N-30(사용자: "continue from the handoff")
+
+- 컴파일 타임 평가의 메모리 상한. 컴파일러 힙의 allocator를 `Compiler.eval_account`(`MemAccount`)로 감싸 `Heap.reserve`의
+  `reserveEval`이 컴파일 하나에 늘어난 살아 있는 바이트 256 MiB · 할당 누계 4 GiB에서 거절, `cte.evalExpr`(가장 안쪽 식)이나
+  `zErrConstEvalFunc2`가 'Compile-time evaluation uses too much memory. ...' · '... allocates too much memory. ...' 컴파일 오류로
+  바꾼다(`reportEvalMemory`). 남은 거절은 `Compiler.compile` catch가 보고. 커밋 `4e0058bb`, 전체 verify 16단계 rc=0.
+- Fable 리뷰 반영: 힙이 풀기만 하는 것(템플릿 인스턴스 · `ct_params`)은 `Heap.table_alloc`, `reserveEval`은 부호 있는 차이,
+  끊긴 평가는 `eval_abandoned`로 sweep, 문구 둘로 나눔. verify가 찾은 wasm32: 64비트 atomic 없음 · 포화 덧셈은 `u64` 비교로.
+- 결정 `project_compiler_limits.md`, behavior `meta/ct_eval_{memory,alloc,memory_convert}_error`, lib-test 리셋 뒤 한도.
+- 새 finding N-33: cte 지역 `str`의 메서드 호출(`t.len()`)이 'Unsupported ct_var'(기존 결함).
+- 다음 후보: O-21(struct 패딩 초기화), N-33, N-31 남은 지수(템플릿 섞인 집합, lambda 인자 안), 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-32(사용자: "continue")
 
 - 한 글자 리터럴에서 `int` · `str` 오버로드가 선언 순서로 갈리던 것. 정확 단계에서 문자열 리터럴(여러 줄 포함)은 정수 · raw
   매개변수에 정확 일치가 아니고(`literal_fits_exact`), 변환 단계에서 리터럴을 rune으로 받을 후보(`?T` · `!T` 안 포함,
@@ -120,7 +132,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 - 바뀐 값: `bool('1')`이 `false`, `regex.Captures['y']` panic 고침. `?str` · `!str` 둘 다면 모호성 오류. tars-agent `prompt/cyber-subset.en.md`
   · agent-guide에 한 줄(tars-agent 커밋, push 안 함).
 - 남김: 괄호 리터럴, 컴파일 타임 호출, 템플릿 · ct 전용 후보가 섞인 집합.
-- 다음 후보: N-30(cte 값 크기 상한), O-21(struct 패딩 초기화), N-31 남은 지수(템플릿 섞인 집합, lambda 인자 안), 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings N-31(사용자: "continue")
 

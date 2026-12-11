@@ -65,7 +65,7 @@ const LocalVarS = struct {
     init_node: ?*ast.Node = null,
 };
 
-const LifetimeKind = enum {
+const LifetimeKind = enum(u2) {
     block,
 
     /// Temporary, usually an rvalue that.
@@ -75,11 +75,29 @@ const LifetimeKind = enum {
     inout,
 };
 
-pub const Lifetime = struct {
+/// The deepest sema's recursion over expressions and statements may go (findings N-21). Sema recurses into
+/// every operand, argument and body, and a level of a call in a Debug build takes about 85 KiB of native stack, a
+/// ReleaseSafe build about 25 KiB. Past the limit a deeply nested or long chained expression would overflow the
+/// stack and crash the host with no output. The count is the same in every build mode, so a script that compiles
+/// in one mode compiles in another. `build.zig` gives the executables a 64 MiB main stack to fit it in Debug.
+pub const max_nest = 256;
+
+/// Counts one level of sema's recursion (`Compiler.sema_nest`): the caller undoes it with
+/// `defer c.compiler.sema_nest -= 1` once this succeeds.
+pub fn enterNest(c: *cy.Chunk, node: *ast.Node) !void {
+    if (c.compiler.sema_nest >= max_nest) {
+        return c.reportErrorFmt("The code nests too deeply. Expressions and statements can nest at most {} levels. Move inner parts into local variables or functions.", &.{v(@as(u32, max_nest))}, node);
+    }
+    c.compiler.sema_nest += 1;
+}
+
+/// Packed into two bytes to keep `Local` small (`sema internals.` test). The nesting limit (`max_nest`) bounds the
+/// block depth: an `if` expression opens two blocks a level, so it stays under about 512.
+pub const Lifetime = packed struct(u16) {
     kind: LifetimeKind,
 
     /// Relevant when `kind == .block`.
-    block_depth: u8 = undefined,
+    block_depth: u14 = 0,
 
     pub fn initTemp() Lifetime {
         return .{
@@ -87,7 +105,7 @@ pub const Lifetime = struct {
         };
     }
 
-    pub fn initBlock(depth: u8) Lifetime {
+    pub fn initBlock(depth: u14) Lifetime {
         return .{
             .kind = .block,
             .block_depth = depth,

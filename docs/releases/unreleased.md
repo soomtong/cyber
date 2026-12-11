@@ -572,6 +572,25 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 고침(오탐): 리터럴의 일부를 넘긴 호출을 복합 대입에 쓰면(`t += rdm(W3{p=&m.*, q=&m.*}.p)`, `t += rdm([2]W{..}[k].p)`)
   '... a later call or change of this statement ...' 컴파일 오류이던 것.
 
+## 깊이 중첩된 식 · 문장 (findings N-21)
+
+컴파일러는 식의 피연산자 · 인자 · 본문마다 재귀로 내려가서, 깊이 중첩되거나 길게 이어진 식이 네이티브 스택을 넘겨 호스트
+프로세스가 출력 없이 segfault(종료 139)했다. `+` 300개를 한 줄에 이은 식, 괄호 400겹, 호출 200겹이 닿았다(Debug 기준, ReleaseSafe는
+그 약 세 배). `if` 문을 130겹 넘게 겹치면 블록 깊이 `u8`의 `@intCast` panic으로 abort했다.
+
+- 깨지는 변경(오류): sema가 식과 문장의 중첩을 세어 256단을 넘으면 'The code nests too deeply. Expressions and statements can
+  nest at most 256 levels. Move inner parts into local variables or functions.' 컴파일 오류다. 왼쪽으로 이어진 체인(`a + b + c`,
+  `s.trim().lower()`)은 연산자 · 고리마다 한 단이다. 빌드 모드와 상관없이 같은 수다.
+- 파서는 따로 1000단에서 멈춘다('The code nests too deeply. The parser can nest at most 1000 levels of terms and statements. ...',
+  ParseError). sema를 거치지 않는 `cyber fmt` · `cy.parse`와 AST를 재귀로 걷는 `Node.pos` 같은 곳을 지킨다. 파서의 단은 문법
+  규칙 단위라 사람이 세는 겹과 다르다: 괄호는 한 겹에 2단, 호출 `f(...)`은 3단, 구조체 리터럴은 약 4단이다. 그래서 호출 334겹,
+  구조체 리터럴 250겹 근처부터는 sema 문구 대신 파서 문구가 나온다. 함수 타입 반환(`fn() -> fn() -> ...`) · `use a.b.c` 경로도 센다.
+- 컴파일 타임 평가(`const X = ...`)와 타입 자리의 식은 sema의 256단을 거치지 않고 파서 한계만 받는다.
+- sema의 블록 깊이를 8비트에서 14비트로 넓혔다(`if` 문 130겹 abort 고침).
+- CLI · `cyber-lsp` · 테스트 실행 파일의 메인 스레드 스택을 16 MiB에서 64 MiB로 늘렸다(wasm 제외). Debug 빌드에서 호출 한 단이 약
+  85 KiB라 256단을 담으려면 필요하다. ReleaseSafe는 256단이 약 6.4 MiB다. C API로 임베딩하면 컴파일하는 스레드에 그만큼의 스택이
+  있어야 한다(macOS 보조 스레드의 기본 512 KiB로는 모자랄 수 있다).
+
 ## 긴 소스 줄의 오류 표시
 
 오류 · panic trace는 소스 줄을 통째로 찍어서, 생성된 코드나 큰 데이터 리터럴 한 줄이면 메시지가 그 줄 길이만큼(최대 16 MiB)

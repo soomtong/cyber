@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-17 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-21 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,11 +111,19 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings O-17(사용자: "continue")
+## 방금 끝낸 일: findings N-21(사용자: "continue from the handoff")
+
+깊은 중첩 · 긴 체인이 컴파일러 네이티브 스택을 넘겨 segfault하던 것. sema 중첩 256단(`sema.enterNest`, `Compiler.sema_nest`) · 파서
+1000단(`Parser.enterNest`, 왼쪽 체인 · 함수 타입 반환 · `use` 경로 포함) 컴파일 오류, `Lifetime`을 `packed struct(u16)`(블록 깊이
+u14, `if` 문 130겹 abort 고침), CLI · LSP · 테스트 실행 파일 메인 스택 64 MiB(`build.zig` `setMainStack`, wasm 제외).
+`project_compiler_limits.md` 표 · 검증, unreleased 절. Fable 리뷰 반영. 남김: cte · 타입 자리는 파서 한계만, wasm 스택에서 256단
+미검증, worker(16 MiB) Debug의 `cy.eval`. 리뷰가 찾은 새 결함 N-22(포인터 타입 중첩 컴파일 시간 지수). tars-agent TODO에 임베딩
+스택 요구를 적음(커밋, push 안 함). 다음 후보: N-22, O-23, O-19 · O-20, O-18.
+
+## 앞서 끝낸 일: findings O-17(사용자: "continue")
 
 16777215바이트를 넘는 소스는 `Tokenizer.tokenize` 시작에서 오류(`MaxSrcLen`, 토큰 시작 위치 24비트). 한계 표
-`project_compiler_limits.md`에 줄을 더했다. 뒤이어 240바이트를 넘는 소스 줄은 오류 표시에서 잘라 보인다(`debug.shownLine`). 리뷰 중 새 발견 N-21: `+` 300개 한 줄이
-출력 없이 segfault(기존, 컴파일러 재귀 추정). 다음 후보: N-21, O-23(호출식 인자의 overload 순서), O-19 · O-20, O-18.
+`project_compiler_limits.md`에 줄을 더했다. 뒤이어 240바이트를 넘는 소스 줄은 오류 표시에서 잘라 보인다(`debug.shownLine`). 리뷰 중 새 발견 N-21(위에서 끝냄).
 
 ## 앞서 끝낸 일: findings O-15(사용자: "continue")
 

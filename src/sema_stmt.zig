@@ -234,6 +234,8 @@ fn declaresLocal(stmt: *ast.Node) bool {
 /// without one.
 /// When the statement fails, the innermost statement of the body that failed is recorded for the next pass.
 pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
+    try sema.enterNest(c, node);
+    defer c.compiler.sema_nest -= 1;
     const mark = cy.sema_alias.stmtMark(c);
     errdefer cy.sema_alias.resetStmt(c, mark);
     try cy.sema_alias.checkHeadHolds(c, mark);

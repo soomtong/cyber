@@ -908,6 +908,12 @@ fn check_raw_ptr(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !void {
 }
 
 pub fn semaExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sema.ExprResult {
+    try sema.enterNest(c, node);
+    defer c.compiler.sema_nest -= 1;
+    return semaExprNoCheck2(c, node, cstr);
+}
+
+fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sema.ExprResult {
     if (cy.Trace) {
         const nodeStr = c.encoder.formatTrunc(node);
         log.tracev("expr.{s}: \"{s}\"", .{@tagName(node.type()), nodeStr});

@@ -30,6 +30,9 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 | 조건 점프 거리. `jump_f` · `jump_t`(앞으로만) | 65535 명령 슬롯 | `vm.c` `JUMP_F` · `JUMP_T`의 `pc += pc[2]`(부호 없음) | 같은 메시지, 65535 | `8560b025`. `patchJumpCondToCurPc` · `patchJumpNotCondToCurPc`. 수정 전: 32768~65535 슬롯의 앞 `jump`는 VM이 음수로 읽어 세그폴트, 그 이상은 `@intCast` panic |
 | 한 청크의 함수 수 · 심볼 수 | u32 | `FuncSig.id` 등 | 실질적으로 닿지 않음 | 한계 아님 |
 | 소스 파일 크기 | 16777215바이트(16 MiB - 1) | `tokenizer.Token.head`의 시작 위치 24비트 | `The source is N bytes. A source can be at most 16 MiB (16777215 bytes). Split it into modules, or read large data at run time.`(TokenError, 위치 1:1) | 2026-12-11 오류, findings O-17. `Tokenizer.tokenize` 시작에서 `MaxSrcLen`. 수정 전에는 시작 위치가 감겨 오류 위치가 틀리고 이름을 잘린 텍스트로 읽어 맞는 프로그램을 거부했다. `cyber fmt`는 파일을 `1 << 24`바이트까지만 읽어(`format_cli.zig`) 'StreamTooLong'이고, stdin이나 `format()`은 'Source is too large.' |
+| 식 · 문장의 중첩(sema) | 256단 | 네이티브 스택. Debug에서 호출 한 단 약 85 KiB, `+` 한 단 약 59 KiB, ReleaseSafe는 약 25 KiB | `The code nests too deeply. Expressions and statements can nest at most 256 levels. Move inner parts into local variables or functions.` | 2026-12-11 오류, findings N-21. `sema.enterNest`가 `semaExprNoCheck` · `semaStmt`에서 `Compiler.sema_nest`를 센다(청크를 건너 센다: 식 가운데서 검사하는 템플릿 본문도 같은 스택 위). 수정 전에는 `+` 300개 한 줄, 괄호 400겹, 호출 200겹(Debug)이 출력 없이 segfault 139 |
+| 항 · 문장의 중첩(parser) | 1000단 | 네이티브 스택. 파서와 AST를 재귀로 걷는 `Node.pos` · `src` · `end`, `cyber fmt` | `The code nests too deeply. The parser can nest at most 1000 levels of terms and statements. ...`(ParseError) | 2026-12-11, N-21. `Parser.enterNest`가 `parseStatement` · `parseTermExpr` · `parseTightTermOpt` · `parseOptTypeSpecWith`와 왼쪽 체인(`parseExprWithLeft` · `parseTightTermWithLeft` · `parseOptNamePath`)의 연산자 · 고리마다 센다. 괄호 한 겹 2단, 호출 3단, 구조체 리터럴 약 4단. cte(`const` 초기값) · 타입 자리는 이 한계만 받는다(Debug 64 MiB에서 900단 통과 확인). 수정 전에는 `+` 2000개가 `Node.pos` 재귀로, 괄호 3000겹이 파서에서 넘쳤다 |
+| sema 블록 깊이 | 16383(u14) | `Lifetime.block_depth`(`Local` 크기를 지키려고 `packed struct(u16)`) | 위의 중첩 한계가 먼저 걸린다(`if` 식이 한 단에 블록 둘이라 최대 약 512) | 2026-12-11 u8에서 넓힘. 수정 전 `if` 문 130겹(문장 한 단에 블록 둘)이 `@intCast` panic abort |
 | VM 스택 크기 | 스레드마다 기본 128 MiB(`thread.default_stack_limit`), 호스트가 `cl_vm_set_stack_limit`로 바꾼다 | `thread.zig` `growStackAuto`(1.5배, `stack_limit`에서 멈춤) | 'Stack overflow. The stack limit is N bytes.' panic, VM은 계속 쓸 수 있다 | `f03cf24c`(0.4.4), F-40. `project_stack_limit.md` |
 
 ## 검증
@@ -45,6 +48,12 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
   가진 문(루프 · `if` · `switch` · `case`)이고, `break` · `continue`의 위치는 `BlockJump`에 없어 둘러싼 루프 문으로 보고한다.
 - 문자열 리터럴(F-24): lib-test `String literals past 65535 bytes are compile errors, not truncated.`: 65536바이트 리터럴 · 70000바이트
   조각이 든 보간 문자열이 오류, 65535바이트는 `len()` 65535로 정상. C 문자열 포인터 리터럴(`pushConstStrZPtr`, `const_64`)에는 길이 한계가 없다.
+
+- 중첩(N-21): lib-test `Deep nesting is a compile error, not a stack overflow.`: `+` 257개 · `if` 문 300겹 · 호출 300겹은 sema 오류,
+  괄호 2000겹 · `+` 100000개 · `fn() -> ` 20000개 · `use a.b...` 100000개는 파서 오류, `+` 200개와 `if` 문 200겹은 정상 실행. 스택이 모자라지 않게 CLI · LSP · 테스트 실행
+  파일의 메인 스택을 64 MiB로 둔다(`build.zig` `setMainStack`, wasm 제외. Zig 기본은 16 MiB이고 Linux에서는 시작 코드가
+  rlimit을 그만큼 올린다). worker 스레드는 16 MiB라 Debug 빌드에서 `cy.eval`로 한계 가까이 중첩한 소스를 컴파일하면 아직 넘칠
+  수 있다(ReleaseSafe는 약 6.4 MiB). C API 호스트는 컴파일하는 스레드의 스택을 그만큼 준비해야 한다.
 
 ## 기록 규칙
 

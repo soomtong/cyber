@@ -107,6 +107,7 @@ pub fn build(b: *std.Build) !void {
             .name = "cyber",
             .root_module = cli_mod,
         });
+        setMainStack(exe);
         exe.root_module.strip = strip;
         exe.root_module.addIncludePath(b.path("src"));
 
@@ -139,6 +140,7 @@ pub fn build(b: *std.Build) !void {
             .name = "cyber-lsp",
             .root_module = lsp_mod,
         });
+        setMainStack(exe);
         exe.root_module.strip = strip;
         // A document can use a module that binds a dynamic library, like a script run by the CLI.
         if (target.os.tag == .linux) {
@@ -157,6 +159,7 @@ pub fn build(b: *std.Build) !void {
             .root_module = try create_lsp_module(b, vmc, lib, cli_test_config),
             .filters = testFilters(b),
         });
+        setMainStack(lsp_test);
         var run = b.addRunArtifact(lsp_test);
         run.has_side_effects = no_cache;
         lsp_test_cmd.dependOn(&run.step);
@@ -270,6 +273,17 @@ pub fn build(b: *std.Build) !void {
 /// A run step that inherits stdio takes a global lock, so that no other step runs or compiles in the meantime.
 /// With a check its output is collected and shown when it fails, and the test executables run at the same time.
 /// The scripts that a test reads are not inputs of the step, so it always runs.
+/// The main thread's stack of the executables that compile scripts. Sema recurses into nested expressions and
+/// statements down to `sema.max_nest` levels, and in a Debug build a level of a call takes about 85 KiB (findings
+/// N-21). On Linux the start code raises the stack rlimit to this size. A wasm stack is in linear memory and keeps
+/// the default.
+const main_stack_size = 64 * 1024 * 1024;
+
+fn setMainStack(step: *std.Build.Step.Compile) void {
+    if (step.rootModuleTarget().cpu.arch.isWasm()) return;
+    step.stack_size = main_stack_size;
+}
+
 fn runTestInParallel(run: *std.Build.Step.Run) void {
     run.expectExitCode(0);
     run.has_side_effects = true;
@@ -288,6 +302,7 @@ fn run_lib_standalone_test(b: *std.Build, path: []const u8, lib_bin: std.Build.L
         .name = "lib_standalone_test",
         .root_module = main_mod,
     });
+    setMainStack(main);
     main.root_module.addObjectFile(lib_bin);
     main.root_module.link_libc = true;
 
@@ -521,6 +536,7 @@ fn add_cli_test(b: *std.Build, cli: *std.Build.Module) !*std.Build.Step.Compile 
         .root_module = cli,
         .filters = testFilters(b),
     });
+    setMainStack(step);
     return step;
 }
 
@@ -530,6 +546,7 @@ fn add_lib_test(b: *std.Build, lib: *std.Build.Module) !*std.Build.Step.Compile 
         .root_module = lib,
         .filters = testFilters(b),
     });
+    setMainStack(step);
     return step;
 }
 
@@ -548,6 +565,7 @@ fn addBehaviorTest(b: *std.Build, lib: *std.Build.Step.Compile, vmc: *std.Build.
             .mode = .simple,
         },
     });
+    setMainStack(step);
 
     // For linux FFI test.
     step.rdynamic = true;
@@ -592,6 +610,7 @@ fn addTraceTest(b: *std.Build, lib_config_: Options, cli_config_: CliConfig) !*s
             .mode = .simple,
         },
     });
+    setMainStack(step);
     step.root_module.addIncludePath(b.path("src"));
 
     const test_config = try create_test_config(b, .{

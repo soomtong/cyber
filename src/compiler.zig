@@ -126,6 +126,10 @@ pub const Compiler = struct {
     /// Record what the names of the main source refer to (`cl_vm_set_symbol_info`, `refs.zig`).
     /// Kept across `cl_vm_reset` like `report_color`. The references are those of the last compile.
     record_refs: bool = false,
+
+    /// How deeply sema's recursion over expressions and statements is nested now, across chunks: a body that is
+    /// checked in the middle of an expression (a template instance) adds to the native stack it sits on.
+    sema_nest: u32 = 0,
     refs: std.ArrayList(cy.refs.Ref) = .empty,
     /// The text that the last `refs.find` returned.
     ref_detail: []const u8 = "",

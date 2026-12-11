@@ -129,6 +129,76 @@ test "Compiler limits are compile errors, not panics." {
     }
 }
 
+test "Deep nesting is a compile error, not a stack overflow." {
+    // N-21. Sema and the parser recurse into every operand, argument and body. A long chain or deep nesting used
+    // to overflow the native stack: SIGSEGV with no output.
+    if (is_wasm) return;
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    var lw = std.Io.Writer.Allocating.init(zt.alloc);
+    defer lw.deinit();
+    const w = &lw.writer;
+
+    const sema_msg = "The code nests too deeply. Expressions and statements can nest at most 256 levels.";
+    const parse_msg = "The code nests too deeply. The parser can nest at most 1000 levels of terms and statements.";
+
+    const vm = C.vm_init();
+    defer C.vm_deinit(vm);
+
+    // 257 operands of `+`, 300 nested calls, 300 nested `if` statements.
+    lw.clearRetainingCapacity();
+    try repeat_src(w, "x := ", "1", " + ", 257, "\nprint(x)\n");
+    try expect_limit_error(vm, lw.written(), sema_msg);
+
+    lw.clearRetainingCapacity();
+    try repeat_src(w, "fn f(a int) -> int:\n    return a\nx := ", "f(", "", 300, "1");
+    try repeat_src(w, "", ")", "", 300, "\nprint(x)\n");
+    try expect_limit_error(vm, lw.written(), sema_msg);
+
+    lw.clearRetainingCapacity();
+    for (0..300) |i| {
+        try w.splatByteAll(' ', i * 2);
+        try w.writeAll("if true:\n");
+    }
+    try w.splatByteAll(' ', 600);
+    try w.writeAll("print(1)\n");
+    try expect_limit_error(vm, lw.written(), sema_msg);
+
+    // 2000 parentheses and 100000 operands stop in the parser.
+    lw.clearRetainingCapacity();
+    try repeat_src(w, "x := ", "(", "", 2000, "1");
+    try repeat_src(w, "", ")", "", 2000, "\nprint(x)\n");
+    try expect_limit_error(vm, lw.written(), parse_msg);
+
+    lw.clearRetainingCapacity();
+    try repeat_src(w, "x := ", "1", " + ", 100000, "\nprint(x)\n");
+    try expect_limit_error(vm, lw.written(), parse_msg);
+
+    // A chain of function return types and a `use` path recurse outside terms.
+    lw.clearRetainingCapacity();
+    try repeat_src(w, "type F = ", "fn() -> ", "", 20000, "int\n");
+    try expect_limit_error(vm, lw.written(), parse_msg);
+
+    lw.clearRetainingCapacity();
+    try repeat_src(w, "use a", ".b", "", 100000, "\n");
+    try expect_limit_error(vm, lw.written(), parse_msg);
+
+    // Below the limit: 200 operands, 100 nested calls and 200 nested `if` statements compile and run.
+    lw.clearRetainingCapacity();
+    try repeat_src(w, "use test\nfn f(a int) -> int:\n    return a\ntest.eq(200, ", "1", " + ", 200, ")\n");
+    try repeat_src(w, "test.eq(1, ", "f(", "", 100, "1");
+    try repeat_src(w, "", ")", "", 100, ")\n");
+    for (0..200) |i| {
+        try w.splatByteAll(' ', i * 2);
+        try w.writeAll("if true:\n");
+    }
+    try w.splatByteAll(' ', 400);
+    try w.writeAll("test.eq(1, 1)\n");
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
+}
+
 test "Jumps past the one-slot offset are compile errors, not panics or runtime crashes." {
     // F-09. `jump` · `release` offsets are i16, `jump_f` · `jump_t` offsets u16. A long body used to trip `@intCast` in
     // bc_gen (host abort), and a forward `jump` of 32768..65535 slots was read back as negative by the VM (SIGSEGV).

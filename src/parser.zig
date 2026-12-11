@@ -75,6 +75,9 @@ pub const Parser = struct {
     /// (`run(fn(): f(), 2)`); outside, it can continue a multiple assignment (`if c: a, b = b, a`).
     list_depth: u32 = 0,
 
+    /// How deeply the parser's recursion over terms and statements is nested now (`enterNest`).
+    nest: u32 = 0,
+
     has_top_ct_stmt: bool,
 
     // TODO: This should be implemented by user callbacks.
@@ -210,6 +213,7 @@ pub const Parser = struct {
         self.cur_indent = 0;
         self.case_indent = 0;
         self.list_depth = 0;
+        self.nest = 0;
 
         const indent = (try self.consumeFirstIndent()) orelse {
             return self.ast.newNode(.root, .{
@@ -1018,7 +1022,11 @@ pub const Parser = struct {
             return name;
         }
 
+        // `a.b.c` nests to the left like a postfix chain.
+        const saved_nest = self.nest;
+        defer self.nest = saved_nest;
         while (self.peek().tag() == .dot) {
+            try self.enterNest();
             self.advance();
             const right = (try self.parseOptName()) orelse {
                 return self.reportError("Expected name.", &.{});
@@ -1333,6 +1341,9 @@ pub const Parser = struct {
     }
 
     fn parseOptTypeSpecWith(self: *Parser, config_: ParseTermConfig) anyerror!?*ast.Node {
+        // `fn() -> fn() -> ...` recurses here through `parseFuncType` without a term.
+        try self.enterNest();
+        defer self.nest -= 1;
         var config = config_;
         config.type_spec = true;
         const token = self.peek();
@@ -3312,6 +3323,25 @@ pub const Parser = struct {
     }
 
     fn parseStatement(self: *Parser, config: ParseStmtConfig) anyerror!*ast.Node {
+        try self.enterNest();
+        defer self.nest -= 1;
+        return self.parseStatement2(config);
+    }
+
+    /// The deepest the parser's recursion may go (findings N-21). A term nested in parentheses, brackets, calls or
+    /// prefix operators takes one or two levels, a statement in a block one. Sema has its own, smaller limit
+    /// (`sema.max_nest`): this one keeps the parser and the formatter, which do not run sema, off the end of the
+    /// native stack.
+    pub const max_nest = 1000;
+
+    fn enterNest(self: *Parser) !void {
+        if (self.nest >= max_nest) {
+            return self.reportError("The code nests too deeply. The parser can nest at most {} levels of terms and statements. Move inner parts into local variables or functions.", &.{v(@as(u32, max_nest))});
+        }
+        self.nest += 1;
+    }
+
+    fn parseStatement2(self: *Parser, config: ParseStmtConfig) anyerror!*ast.Node {
         const start = self.next_pos;
         switch (self.peek().tag()) {
             .ident => {
@@ -4176,7 +4206,12 @@ pub const Parser = struct {
 
     fn parseTightTermWithLeft(self: *Parser, left_: *ast.Node, config: ParseTermConfig) !*ast.Node {
         var left = left_;
+        // Each link of the chain (`a.b().c[0]`) nests the term one level deeper on the left, and the walks over
+        // the tree that follow (`Node.pos`, sema) recurse into it.
+        const saved_nest = self.nest;
+        defer self.nest = saved_nest;
         while (true) {
+            try self.enterNest();
             const next = self.peek();
             switch (next.tag()) {
                 .new_line => {
@@ -4455,6 +4490,12 @@ pub const Parser = struct {
     }
 
     fn parseTightTermOpt(self: *Parser, config: ParseTermConfig) anyerror!?*ast.Node {
+        try self.enterNest();
+        defer self.nest -= 1;
+        return self.parseTightTermOpt2(config);
+    }
+
+    fn parseTightTermOpt2(self: *Parser, config: ParseTermConfig) anyerror!?*ast.Node {
         const left = (try self.parseTightTermLeft(config)) orelse return null;
         return try self.parseTightTermWithLeft(left, config);
     }
@@ -4951,7 +4992,13 @@ pub const Parser = struct {
     /// 1. Postfix operators.
     /// 2. Tight prefix operators.
     /// 3. Spaced prefix operators.
-    fn parseTermExpr(self: *Parser, config: ParseTermConfig) !?*ast.Node {
+    fn parseTermExpr(self: *Parser, config: ParseTermConfig) anyerror!?*ast.Node {
+        try self.enterNest();
+        defer self.nest -= 1;
+        return self.parseTermExpr2(config);
+    }
+
+    fn parseTermExpr2(self: *Parser, config: ParseTermConfig) anyerror!?*ast.Node {
         const start = self.next_pos;
         switch (self.peek().tag()) {
             .null => return null,
@@ -5077,7 +5124,11 @@ pub const Parser = struct {
     fn parseExprWithLeft(self: *Parser, start: u32, left_: *ast.Node, config: ParseExprConfig) !*ast.Node {
         _ = config;
         var left = left_;
+        // Like a postfix chain, `1 + 2 + 3` nests to the left one level for each operator.
+        const saved_nest = self.nest;
+        defer self.nest = saved_nest;
         while (true) {
+            try self.enterNest();
             const next = self.peek();
             switch (next.tag()) {
                 .colon_equal,

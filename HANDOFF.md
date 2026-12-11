@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-23 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-19 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,13 +111,24 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings O-23(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings O-18 · O-19(사용자: "continue from the handoff")
+
+- O-18(`ac761782`): 블록 둘째 줄부터 탭 · 공백이 바뀌면 문구가 반대이던 것. `consumeNextLineIndent`가 `req_indent`를 본다. 리뷰 반영:
+  최상위 탭 줄은 'Unexpected indentation.'. behavior `syntax/next_line_*_error` · `root_tab_indent_error`.
+- O-19(`f78d0834`): 결과 타입 추론 lambda 중첩이 깊이에 지수(ReleaseSafe 20겹 3초 → 0.01초, 40겹 0.01초). `Proc.lambda_ctx`(부모
+  문맥 · 노드 · 서명 · form intern, `sema_local.setLambdaCtx`)로 `Chunk.infer_ret_memo`. 문맥 공유 조건 `LambdaAt`(resolve 스택 길이 ·
+  ct 지역 수가 부모 lambda 때와 같음). Fable 리뷰 두 번 반영(템플릿 필드 기본값, `#if` 뒤 lambda, `#for` 캡처 안 lambda). 곁에 `#for`
+  반복마다 `ct_block_gen`을 올림(O-23 메모가 반복을 구별 못 하던 기존 결함). 결정 `project_compiler_limits.md`, lib-test, behavior
+  `functions/lambda_infer_nested`. 남김: `#for` 안에 겹겹이 든 추론 lambda는 여전히 반복마다 새 문맥(정확하지만 메모 없음).
+- 다음 후보: O-20(cte 평가 예산, Zig `@setEvalBranchQuota` 식), 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings O-23(사용자: "continue from the handoff")
 
 호출식 인자(`h(get())`)의 오버로드 모호성 검사가 건너뛰어져 선언 순서가 결과를 정하던 것. 호출식 인자를 대상 없이 한 번 분석해
 `Argument.probe_resolved`로 후보마다 변환만 맞춰 본다(`sema_func.checkAmbiguousCallArgs`). 중첩 호출의 지수 증가를 막는 메모
 `Chunk.ambiguity_checked`(노드 · 함수 · ct 블록 세대, 바깥 매칭이 끝나면 비움). 힌트의 결과 타입은 `as[!int] x`. Fable 리뷰가 찾은
 `#for` 메모 회귀와 `borrow_pending` 거짓 빌림 오류를 고침. 결정 `project_overload_exact_match.md` 끝 절, behavior 셋, 전체 1417 통과.
-남김: 람다 · 블록 · 그 밖의 식(`a + b`) 인자는 여전히 미검사. 다음 후보: O-19 · O-20, O-18, 나중에 N-28 · N-29.
+남김: 람다 · 블록 · 그 밖의 식(`a + b`) 인자는 여전히 미검사.
 
 ## 앞서 끝낸 일: findings N-26(사용자: "go on")
 

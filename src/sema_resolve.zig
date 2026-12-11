@@ -536,13 +536,24 @@ pub const MaxInlineEvalStack: usize = 4 * 1024 * 1024;
 /// second and a release build several million.
 pub const MaxInlineEvalSteps: u32 = 1_000_000;
 
+/// The most steps of compile-time evaluation that one compile may take, counting also those of an analysis that
+/// overload matching discards (`Compiler.ct_eval_work`). `ct_eval_steps` gives those back, so a call nested in
+/// overloaded calls analyzed its arguments once for each candidate of each level and took the candidates to the
+/// power of the depth times `MaxInlineEvalSteps` (findings O-20, security review).
+pub const MaxInlineEvalWork: u32 = 4 * MaxInlineEvalSteps;
+
 /// Counts one loop iteration or call of compile-time evaluation at `node`.
 pub fn countInlineEvalStep(c: *cy.Chunk, node: ?*ast.Node) !void {
     if (c.compiler.ct_eval_steps >= MaxInlineEvalSteps) {
         c.compiler.ct_limit_reached = true;
         return c.reportErrorFmt("Compile-time evaluation takes too many steps. A compile can take at most {} loop iterations and calls at compile time. Move the work to run time.", &.{v(MaxInlineEvalSteps)}, node);
     }
+    if (c.compiler.ct_eval_work >= MaxInlineEvalWork) {
+        c.compiler.ct_limit_reached = true;
+        return c.reportErrorFmt("Compile-time evaluation takes too many steps. Matching overloaded calls analyzes their arguments again for each candidate, and a compile can take at most {} steps counting those. Move the work to run time, or call it outside the overloaded calls.", &.{v(MaxInlineEvalWork)}, node);
+    }
     c.compiler.ct_eval_steps += 1;
+    c.compiler.ct_eval_work += 1;
 }
 
 /// The most template instances (of types and functions) that one compile may create. An instance costs far more

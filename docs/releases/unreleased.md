@@ -851,6 +851,14 @@ N-11 · N-12 뒤에도 다음 꼴은 표시가 빠져 해제된 메모리를 읽
 - 깨지는 변경(컴파일 오류): 컴파일 하나가 컴파일 타임에 반복 · 호출을 합쳐 1000000단계까지 쓸 수 있다. 넘으면 'Compile-time
   evaluation takes too many steps. A compile can take at most 1000000 loop iterations and calls at compile time. Move the
   work to run time.'. 테스트 · 예제는 컴파일 하나에 많아야 2200단계를 쓴다. `const F = fib(30)`(호출 269만 번)도 이제 오류다. 오버로드 후보를 맞춰 보느라 버린 분석의 단계는 세지 않는다.
+- 깨지는 변경(컴파일 오류): 버린 분석까지 합친 작업량은 컴파일 하나에 4000000단계까지. 넘으면 'Compile-time evaluation
+  takes too many steps. Matching overloaded calls analyzes their arguments again for each candidate, and a compile can take
+  at most 4000000 steps counting those. Move the work to run time, or call it outside the overloaded calls.'. 버린 단계를
+  돌려주기만 하면, 오버로드 호출 안에 겹겹이 든 인자는 겹마다 후보 수만큼 다시 분석되어 (후보 수)^(깊이) × 1000000단계를
+  쓸 수 있었다(후보 셋 다섯 겹이면 끝나지 않음). 모호성 검사 프로브도 한도 오류를 후보 불일치로 삼키지 않는다. 오버로드
+  인자 안에서는 겹마다 인자를 (시도한 후보 수 + 1)번쯤 분석하므로 그만큼 적은 단계에서 오류다(후보 넷 · 정확히 맞는 후보
+  없음이면 한 겹 `foo(spin(500000))`). 무거운 계산은 `const`에 먼저 담는다. 겹친 오버로드 호출의 분석 자체(ct 평가 없이)가
+  겹 수에 지수인 것은 남았다(findings N-31).
 - 깨지는 변경(컴파일 오류): 템플릿 인스턴스(타입 · 함수)는 컴파일 하나에 50000개까지. 넘으면 'Too many template instances.
   A compile can create at most 50000 instances of templates. Expand fewer distinct arguments, or move the work to run
   time.'. 겹마다 인자 둘로 자신을 펼치는 템플릿이 겹 수에 지수 시간이었다. 테스트 · 예제의 최대는 2298개.

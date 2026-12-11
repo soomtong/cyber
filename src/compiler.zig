@@ -132,6 +132,9 @@ pub const Compiler = struct {
     sema_nest: u32 = 0,
     /// The loop iterations and calls that compile-time evaluation took in this compile (`sema_resolve.countInlineEvalStep`).
     ct_eval_steps: u32 = 0,
+    /// Every step of compile-time evaluation taken in this compile, also those of an analysis that overload matching
+    /// discards (`ct_eval_steps` gives them back). It never goes down, so repeated probes stay bounded.
+    ct_eval_work: u32 = 0,
     /// The template instances (types and functions) that this compile created (`sema_resolve.countTemplateInstance`).
     template_instances: u32 = 0,
     /// A compile-time limit was reported in this compile: the recovery stops (`canGoOn`), since every later
@@ -585,6 +588,7 @@ pub const Compiler = struct {
     /// The limits of compile-time work count from here (`sema_resolve.countInlineEvalStep`).
     pub fn resetCtLimits(self: *Compiler) void {
         self.ct_eval_steps = 0;
+        self.ct_eval_work = 0;
         self.template_instances = 0;
         self.ct_limit_reached = false;
     }

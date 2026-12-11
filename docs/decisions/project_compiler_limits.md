@@ -83,7 +83,15 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
   세지 않는다. 곁에 cte `for` 안의 `return`이 남은 반복을 건너뛰기만 하던 것을 루프를 끝내게 고쳤다(그대로 두면 일찍 돌려준
   큰 범위도 한도에 걸린다). behavior `meta/ct_eval_steps_error` · `meta/ct_eval_loop`.
   - 오버로드 후보 매칭(`tryRtOverload`)과 모호성 프로브(`checkAmbiguousCallArgs`)가 버린 분석의 단계는 되돌린다. 남긴 후보의
-    분석만 센다. 버린 분석의 비용은 후보 수에 묶인다.
+    분석만 센다. 버린 분석의 비용은 한 겹에서는 후보 수에 묶이지만, 오버로드 호출이 겹치면 겹마다 곱해져 (후보 수)^(깊이)
+    × 한도가 된다(보안 리뷰가 찾음: 후보 셋 · 넷 겹 · 90만 단계에 Debug 25초, 한 겹마다 세 배). 그래서 되돌리지 않는 작업량
+    `Compiler.ct_eval_work`를 따로 세고 4000000에서 끊는다. 한도 1000000의 시간 묶음이 상수배로 유지된다. 두 셈을 두는 것은
+    오버로드 밖의 호출이 1000000을 온전히 쓰게 하려는 것이다. 오버로드 인자 안에서는 한 겹마다 인자를 (시도한 후보 수 + 1)번쯤
+    분석하므로 실효 예산이 4000000 ÷ 그 곱으로 준다(Fable 리뷰: 후보 넷 · exact 없음이면 한 겹에서 `spin(500000)`이 오류,
+    후보 셋 두 겹이면 `spin(300000)`이 오류). 무거운 계산은 `const`에 먼저 담는다.
+  - 남은 것(N-31): ct 평가가 없어도 겹친 오버로드 호출의 sema 자체가 겹마다 약 2.4배다. 작업량 셈은 ct 단계만 묶는다.
+  - 모호성 프로브와 인자 미리 분석(`checkAmbiguousCallArgs`)은 `CompileError`를 후보 불일치로 삼키는데, 한도 오류
+    (`ct_limit_reached`)는 삼키지 않고 올린다. 삼키면 다음 후보가 같은 한도에 다시 닿는다. behavior `meta/ct_eval_work_error`.
   - 한도에 닿으면 `Compiler.ct_limit_reached`로 오류 복구를 멈춘다(`canGoOn`). 카운터가 한도에 머물러 뒤의 모든 평가가 같은
     오류를 내기 때문이다.
   - 셈은 `Compiler.compile`과, 컴파일 밖에서 부르는 `cl_find_type` · `cl_expand_type_template`(`VM.findType` ·

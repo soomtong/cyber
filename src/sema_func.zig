@@ -1314,7 +1314,7 @@ fn checkAmbiguousCallArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []c
         args[i] = arg;
         if (arg.type != .standard or isProbeSafeArg(arg.node)) continue;
         const res = c.semaExpr(arg.node, .{}) catch |err| {
-            if (err != error.CompileError) return err;
+            if (err != error.CompileError or c.compiler.ct_limit_reached) return err;
             // Its type depends on the parameter after all (a template that infers from the target). Not checked.
             for (c.compiler.reports.items[report_start..]) |*report| {
                 report.deinit(c.alloc);
@@ -1347,7 +1347,8 @@ fn checkAmbiguousArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, probe_pre: []cons
             const report_start = c.compiler.reports.items.len;
             var match_err: FuncMatchError = undefined;
             const res = tryRtOverload(c, func, probe_pre, probe_end, loc, exact, true, &match_err, node) catch |err| {
-                if (err != error.CompileError) return err;
+                // A compile-time limit is not a mismatch of the candidate: the next one would only run into it again.
+                if (err != error.CompileError or c.compiler.ct_limit_reached) return err;
                 for (c.compiler.reports.items[report_start..]) |*report| {
                     report.deinit(c.alloc);
                 }

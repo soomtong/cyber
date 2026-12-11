@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-30 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings O-21 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,16 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-30(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings O-21(사용자: "continue from the handoff")
+
+- 값의 패딩 바이트를 0으로. `gen_init_to`가 필드가 덮지 않는 바이트를 첫 빈칸부터 마지막 빈칸까지 `memsetz` 한 번으로 채운다
+  (`push_zero_gaps`), 배열은 원소 뒤 꼬리. `gen_init_regs` 빠른 경로는 필드가 타입을 꽉 채울 때만(리뷰가 찾은 구멍:
+  `Shape.mid(7)` · `U.i(7)` · `!T` error 쪽). `cunion` case 대입은 전처럼 나머지를 둔다. Debug 좁은 struct 루프 약 4% 느림.
+- behavior `types/struct_padding_zeroed`, unreleased 절, docs.md 메모리 배치 · `cunion` 절.
+- 새 finding N-34: choice 값의 `const`가 컴파일러 panic(`cte.zig:802`, 기존 결함).
+- 다음 후보: N-33, N-34, N-31 남은 지수(템플릿 섞인 집합, lambda 인자 안), 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-30(사용자: "continue from the handoff")
 
 - 컴파일 타임 평가의 메모리 상한. 컴파일러 힙의 allocator를 `Compiler.eval_account`(`MemAccount`)로 감싸 `Heap.reserve`의
   `reserveEval`이 컴파일 하나에 늘어난 살아 있는 바이트 256 MiB · 할당 누계 4 GiB에서 거절, `cte.evalExpr`(가장 안쪽 식)이나
@@ -121,7 +130,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
   끊긴 평가는 `eval_abandoned`로 sweep, 문구 둘로 나눔. verify가 찾은 wasm32: 64비트 atomic 없음 · 포화 덧셈은 `u64` 비교로.
 - 결정 `project_compiler_limits.md`, behavior `meta/ct_eval_{memory,alloc,memory_convert}_error`, lib-test 리셋 뒤 한도.
 - 새 finding N-33: cte 지역 `str`의 메서드 호출(`t.len()`)이 'Unsupported ct_var'(기존 결함).
-- 다음 후보: O-21(struct 패딩 초기화), N-33, N-31 남은 지수(템플릿 섞인 집합, lambda 인자 안), 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings N-32(사용자: "continue")
 

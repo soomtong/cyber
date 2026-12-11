@@ -591,6 +591,16 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   85 KiB라 256단을 담으려면 필요하다. ReleaseSafe는 256단이 약 6.4 MiB다. C API로 임베딩하면 컴파일하는 스레드에 그만큼의 스택이
   있어야 한다(macOS 보조 스레드의 기본 512 KiB로는 모자랄 수 있다).
 
+## 타입 자리의 함수 이름 (findings N-25)
+
+타입 자리에 함수 이름을 쓰면(`fn g(x foo)`, `var y foo = ...`) 함수 서명이 이미 해석됐을 때 그 함수 심볼의 타입이 되어, 매개변수 ·
+지역의 크기를 정하는 코드 생성에서 컴파일러가 'TODO: .func_sym size' panic으로 호스트를 abort했다. 이제 언제나 'Can not derive
+type from `foo`. Found `func`.' 컴파일 오류다(전에는 함수가 아직 해석 중일 때만 이 오류였다).
+
+- 깨지는 변경: 템플릿의 `const` 매개변수 타입에 함수 이름을 쓰던 꼴(`type W[const F foo]`, 문서에 없던 용법)도 오류다. 서명을
+  `type Fn1 = fnsym(int) -> int`처럼 별칭으로 적고 `type W[const F Fn1]`로 쓴다.
+- 괄호로 감싼 타입(`(float)`, `^(float)`)도 괄호 없는 꼴과 같다. `fn float()`가 있는 모듈에서 `(float)`이 함수를 집던 것을 고쳤다.
+
 ## 내장 타입 이름의 함수와 `^T` · `!T` (findings N-23)
 
 `fn float()`처럼 내장 타입 이름의 함수가 있는 모듈에서도 타입 자리의 `float`은 내장 타입이다(`?float` · `[]float` · `&float`).

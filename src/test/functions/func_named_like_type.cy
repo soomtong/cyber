@@ -28,6 +28,9 @@ fn res() -> !float:
 fn res2() -> error!float:
     return 5.5
 
+fn grouped(a (float), b ^(float)) -> (float):
+    return a + b.*
+
 t.eq(1.5, float())
 t.eq(2, int(1.0))
 t.eq(3, pair()[1])
@@ -38,5 +41,6 @@ t.eq(2, as[int] 2.0.abs() + 0)
 t.eq(2.5, deref(^2.5))
 t.eq(4.5, res()!)
 t.eq(5.5, res2()!)
+t.eq(3.5, grouped(1.0, ^2.5))
 
 --cytest: pass

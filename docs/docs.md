@@ -3903,7 +3903,7 @@ fn half(a ^float) -> !float:  -- `^float` and `!float` also name the builtin `fl
 
 xs := [2]float{float(), 2.0}
 ```
-A function that names itself in a type position and is not named like a builtin type is a compile error: `fn foo() -> foo` reports 'Can not derive type from `foo`. Found `func`.'.
+A function is not a type. Any other function name in a type position is a compile error: `fn foo() -> foo` and `fn g(x foo)` report 'Can not derive type from `foo`. Found `func`.'. To take a function as a template argument, name its signature with `fnsym`: `type Fn1 = fnsym(int) -> int`, then `type W[const F Fn1]`.
 
 ### Function overloading.
 Functions can be overloaded by their type signature:

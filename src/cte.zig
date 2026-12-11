@@ -1143,14 +1143,8 @@ pub fn deriveCtExprType2(c: *cy.Chunk, expr: Expr) !*cy.Type {
             if (sym.getStaticType()) |type_| {
                 return type_;
             }
-            if (sym.type == .func) {
-                const func_sym = sym.cast(.func);
-                // A function whose signature is still resolving has no `sig` yet: `fn float() -> float` names
-                // itself in its return type.
-                if (func_sym.numFuncs == 1 and func_sym.first.isResolved()) {
-                    return sema.getFuncSymType(c, func_sym.first.sig);
-                }
-            }
+            // A function is not a type: its `funcsym` type has no runtime layout, so a parameter or local of that type
+            // panicked in code generation (N-25).
 
             if (sym.type == .template) {
                 return error.TemplateSym;
@@ -1255,7 +1249,10 @@ pub fn evalFitTarget(c: *cy.Chunk, tval: TypeValue, target_t: *cy.Type, node: *a
 /// A function named like a builtin type, such as `fn float()` of the `random` module, in a type position: the
 /// position names the builtin type (`fn float() -> float`, `[4]int`), since a function is never the type that a
 /// declaration means there.
-fn builtinTypeOverFunc(c: *cy.Chunk, expr: Expr, node: *ast.Node) !?*cy.Type {
+fn builtinTypeOverFunc(c: *cy.Chunk, expr: Expr, node_: *ast.Node) !?*cy.Type {
+    var node = node_;
+    // `(float)`: a group evaluates its child (N-25).
+    while (node.type() == .group) node = node.cast(.group).child;
     if (expr.kind != .sym or expr.data.sym.type != .func or node.type() != .ident) return null;
     const core_sym = try c.getResolvedSym(c.compiler.builtins_chunk.sym.sym(), expr.data.sym.name(), node) orelse return null;
     return core_sym.getStaticType();

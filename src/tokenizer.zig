@@ -693,6 +693,12 @@ pub const Tokenizer = struct {
 
     pub fn tokenize(t: *Tokenizer) !void {
         t.tokens.clearRetainingCapacity();
+        if (t.src.len > MaxSrcLen) {
+            // A token keeps its start in 24 bits (`Token.init`). A longer source wrapped the starts around: wrong
+            // error positions and names read from the wrong text (findings O-17).
+            try t.reportErrorAt("The source is {} bytes. A source can be at most 16 MiB ({} bytes). Split it into modules, or read large data at run time.", &.{v(t.src.len), v(MaxSrcLen)}, 0);
+            return error.TokenError;
+        }
         // Cyber source has at most about one token every three bytes (core.cy 3.8, os.cy 4.8). Growing from a small
         // buffer copied and freed the token list again and again for a large module.
         try t.tokens.ensureTotalCapacityPrecise(t.alloc, @max(511, t.src.len / 3));
@@ -1200,6 +1206,9 @@ pub const Tokenizer = struct {
     }
 };
 
+/// The longest source: a token keeps its start position in 24 bits.
+pub const MaxSrcLen: usize = (1 << 24) - 1;
+
 pub fn defaultReportFn(ctx: *anyopaque, format: []const u8, args: []const cy.fmt.FmtValue, pos: u32) anyerror!void {
     _ = ctx;
     _ = format;
@@ -1266,3 +1275,29 @@ test "Unterminated strings with ignoreErrors end in one error token." {
         try tt.eq(case[2], err_end);
     }
 }
+
+test "A source longer than 16 MiB is an error." {
+    const S = struct {
+        var msg: [256]u8 = undefined;
+        var msg_len: usize = 0;
+        fn report(ctx: *anyopaque, format: []const u8, args: []const cy.fmt.FmtValue, pos: u32) anyerror!void {
+            _ = ctx;
+            var w = std.Io.Writer.fixed(&msg);
+            try cy.fmt.format(&w, format, args);
+            msg_len = w.end;
+            try tt.eq(0, pos);
+        }
+    };
+    const src = try tt.alloc.alloc(u8, MaxSrcLen + 1);
+    defer tt.alloc.free(src);
+    @memset(src, ' ');
+    var tokenizer = Tokenizer.init(tt.alloc, src);
+    defer tokenizer.deinit();
+    tokenizer.reportFn = S.report;
+    var ctx: u8 = 0;
+    tokenizer.ctx = &ctx;
+    try tt.expect_error(error.TokenError, tokenizer.tokenize());
+    try tt.eqStr("The source is 16777216 bytes. A source can be at most 16 MiB (16777215 bytes). Split it into modules, or read large data at run time.", S.msg[0..S.msg_len]);
+    try tt.eq(true, tokenizer.has_error);
+}
+

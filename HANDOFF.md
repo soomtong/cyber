@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-15 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-17 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,10 +111,15 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings O-15(사용자: "continue")
+## 방금 끝낸 일: findings O-17(사용자: "continue")
+
+16777215바이트를 넘는 소스는 `Tokenizer.tokenize` 시작에서 오류(`MaxSrcLen`, 토큰 시작 위치 24비트). 한계 표
+`project_compiler_limits.md`에 줄을 더했다. 다음 후보: O-23(호출식 인자의 overload 순서), O-19 · O-20, O-18.
+
+## 앞서 끝낸 일: findings O-15(사용자: "continue")
 
 함수 값 · 함수 union · trait 호출 뒤에도 반환이 닫힌 error set이면 `chk_err_set`(mode 비트 2, 피연산자는 반환 타입)을 붙인다
-(`bc_gen.push_chk_err_set_dyn`, `project_error_sets.md` 끝 절). 다음 후보: O-17 · O-23(조용한 오답), O-19 · O-20.
+(`bc_gen.push_chk_err_set_dyn`, `project_error_sets.md` 끝 절).
 
 ## 앞서 끝낸 일: findings O-14(사용자: "continue")
 

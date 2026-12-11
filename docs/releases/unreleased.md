@@ -572,6 +572,14 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 고침(오탐): 리터럴의 일부를 넘긴 호출을 복합 대입에 쓰면(`t += rdm(W3{p=&m.*, q=&m.*}.p)`, `t += rdm([2]W{..}[k].p)`)
   '... a later call or change of this statement ...' 컴파일 오류이던 것.
 
+## 16 MiB를 넘는 소스 (findings O-17)
+
+토큰의 시작 위치는 24비트라, 16 MiB를 넘는 소스는 시작 위치가 감겼다. 오류 위치가 엉뚱한 줄을 가리켰고, 맞는 프로그램도 이름을
+잘린 텍스트로 읽어 'Could not find the symbol ...'(16 MiB짜리 이름)로 거부됐다.
+
+- 깨지는 변경(오류): 16777215바이트를 넘는 소스는 'The source is N bytes. A source can be at most 16 MiB (16777215 bytes). Split it
+  into modules, or read large data at run time.'다. 생성된 소스 · 큰 데이터 리터럴이 닿는다. 모듈로 나누거나 실행 중에 읽는다.
+
 ## 함수 값으로 부른 `#[bind]`의 error set 검사 (findings O-15)
 
 닫힌 error set을 돌려주는 `#[bind]` 함수를 함수 값으로 부르면(`f := host.check; f('gone')`) 호스트가 준 집합 밖 이름을 검사하지

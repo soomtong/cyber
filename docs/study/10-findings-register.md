@@ -180,7 +180,7 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-14 | 신규, [08장](08-embedding-builtins-tests.md) E7 | 보안(권한 우회) | 컴파일 타임 효과의 권한 | 실행 확인. 2026-12-11 고침(`project_meta_load_root.md`) |
 | O-15 | 신규, [08장](08-embedding-builtins-tests.md) E6 | 타입 불변식 위반(닫힌 error set) → 호스트 abort | FFI 경계의 동적 검사 범위 | 실행 확인. 2026-12-11 고침(`project_error_sets.md`) |
 | O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수(0.5.10 뒤 고침) | 실행 확인 |
-| O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인 |
+| O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인. 2026-12-11 고침(`project_compiler_limits.md`) |
 | O-18 | 신규, [01장](01-pipeline-front-end.md) 6.3 | 진단(문구가 반대) | - | 실행 확인 |
 | O-19 | 신규, [03장](03-sema-and-ir.md) 6.6 | 성능 병리(컴파일 시간이 중첩 깊이에 지수) | 추론 lambda의 재검사 | 실행 확인 |
 | O-20 | 신규, [03장](03-sema-and-ir.md) 6.7 | 자원 제한 부재(컴파일 타임) | cte의 평가 예산 | 실행 확인 |
@@ -735,6 +735,9 @@ a[0] = 1
 (`docs/docs.md` Vectors 절) `[N]T{...}`의 불일치는 오류가 자연스럽다.
 
 ### O-17. 토큰 시작 위치 24비트의 조용한 넘침 (신규, 01장 6.10)
+
+2026-12-11 고침: 16777215바이트를 넘는 소스는 tokenizer가 바로 오류로 보고한다(`docs/decisions/project_compiler_limits.md` 한계 표).
+아래는 고치기 전의 기록이다.
 
 원인(코드 판독). `Token`은 8바이트이고 머리 32비트에 토큰 종류 8비트와 시작 위치 24비트를 넣는다. `Token.init`이 `start_pos << 8`을 검사
 없이 하므로(`src/tokenizer.zig:185`) 2^24(16 MiB) 이상의 시작 위치는 2^24로 나눈 나머지가 된다. 끝 위치는 32비트라 그대로다.

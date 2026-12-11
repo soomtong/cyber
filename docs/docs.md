@@ -242,6 +242,8 @@ fn foo():
     print(a)    --> 123
 ```
 
+A global whose type holds heap values belongs to the main thread: a spawned thread that uses it panics (see [Globals and threads](#globals-and-threads)).
+
 A global can not have a borrow type (`&T`, `?&T`, a borrow container such as `OpaqueFunc[F]`), since it would outlive the local it borrows. Use an owned type such as `^T`.
 
 The initializer of a global variable can use the global variables that are initialized before it:
@@ -5738,6 +5740,7 @@ fn some_nested_func():
 * [Overview.](#overview)
 * [Threads.](#threads)
   * [Spawn threads.](#spawn-threads)
+  * [Globals and threads.](#globals-and-threads)
   * [`Sendable` values.](#sendable-values)
   * [Worker threads.](#worker-threads)
   * [Growable stacks.](#growable-stacks)
@@ -5845,6 +5848,26 @@ A method is named through its type, with the receiver as the first argument: `sp
 The `Future` contains the asynchronous result of the new thread.
 A thread can not be stopped from the script and its status can not be queried. The `Future` is the only handle to it.
 The result stays in the heap of the spawned thread until `await` copies it to the awaiting thread. A `Future` that is dropped without `await` frees the spawned thread and its result when the thread ends. The thread still runs to its end, also when it had not started yet: `_ = spawn log(msg)` runs `log`. Threads that are still running or queued when the program ends are stopped.
+
+### Globals and threads.
+A global whose type holds heap values (`str`, `[]T`, `Array[T]`, `Map[K, V]`, `^T`, a struct with such a field) belongs to the main thread. A spawned thread that reads or writes it panics with 'A spawned thread cannot use the global `names`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.' The check is at run time, so it also covers a function that the thread reaches through other calls. Without it, the thread would race the main thread on the global's buffer and reference counts, and a value it stored would live in the thread's heap, which is freed when the thread ends.
+
+A global without heap values (`int`, `float`, `bool`, a struct of numbers) is shared: both threads read and write the same memory, with no lock. Values that should not be lost go back through the `Future`. A `Ptr[T]` is not checked: a raw pointer to a global that a thread receives as an argument, or a `Ptr[T]` global, reaches the main thread's memory without the check.
+
+The destructor of a thread's result runs on that thread too. A `@deinit` that uses such a global panics there, and `await` panics with 'Spawned thread panicked: The result's destructor panicked: A spawned thread cannot use the global `log`: ...'. A future that is dropped without `await` drops the result without a message.
+```cy
+global names []str = {'a', 'bc'}
+global calls int = 0
+
+fn total(list []str) -> int:
+    calls += 1
+    sum := 0
+    for list |&s|:
+        sum += s.len()
+    return sum
+
+print(spawn total(names).await())    --> 3
+```
 
 ### `Sendable` values.
 Values that can be transferred from one thread to another must be types that implement `Sendable`.

@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-10): 0.5.10 릴리스 뒤, findings N-9 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-2 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,13 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-9(사용자: "continue")
+## 방금 끝낸 일: findings N-2 · F-273(사용자: "continue")
+
+힙 값을 담은 전역(`isManaged`)은 main 스레드의 것: 주소를 `global_addr` opcode로 얻고, 스레드 id가 0이 아니면 panic 'A
+spawned thread cannot use the global ...'(`project_spawn_globals.md`). 실행 시간 검사라 호출 그래프 분석이 없다. 숫자 전역은
+전처럼 공유. 버린 안: 컴파일 오류(함수 값 너머를 모름), thread-local, 잠금. 남은 것: 동기화 타입(Mutex 등) 없음.
+
+## 앞서 끝낸 일: findings N-9(사용자: "continue")
 
 span 출력: `to_print_string`의 Slice 갈래가 `Span` · `ConstSpan`도 받아 core 끝의 `to_seq_string`으로 원소를 찍는다(복사할
 수 없는 원소는 빌려 읽음). `str(s)`는 `str([]T)`처럼 오류로 둠. Fable 리뷰 반영(NoCopy 원소 회귀). core 줄 번호를 기대하는
@@ -119,7 +125,7 @@ span 출력: `to_print_string`의 Slice 갈래가 `Span` · `ConstSpan`도 받�
 수신자를 내려감, Go처럼 가장 얕은 깊이를 고르고 같은 깊이 둘은 모호성 오류)과 `dump_str`의 span(`dump_elem_str`)도
 고쳤다(`8957b61d`). 이어서 임베딩 멤버의 힌트 · LSP 완성(`Type.embeddedTypes`를 `suggestMember` · `suggestField` ·
 `refs.members`가 씀, `482e1a4d`). 이어서 템플릿 인스턴스의 완성 메서드(`Items.addTypeMembers`, `variant_func`의 detail · kind)와 필드 대입 오타 힌트.
-남은 LSP 한계: `#[cond]` 거짓 메서드 · 값 뒤 타입 함수가 목록에 나옴, `Box[int].`은 빈 목록(식이 refs에 없음). 남은 findings: N-2(spawn 스레드의 전역 data race, 설계 필요).
+남은 LSP 한계: `#[cond]` 거짓 메서드 · 값 뒤 타입 함수가 목록에 나옴, `Box[int].`은 빈 목록(식이 refs에 없음).
 
 ## 앞서 끝낸 일: findings N-14 · N-15(사용자: "continue")
 

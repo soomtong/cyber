@@ -833,7 +833,14 @@ fn gen_addr_global(c: *Chunk, global: *cy.Sym, cstr: Cstr, node: *ast.Node) !Gen
         try genNopLabel2(c, label, node);
     }
     const pc = c.buf.len();
-    try c.pushCode(.const_64, &.{dst.reg, 0, 0, 0, 0}, node);
+    if (global.type != .extern_var and global.getValueType().?.isManaged()) {
+        // A global that holds heap values belongs to the main thread: `global_addr` panics in a spawned thread.
+        // See `docs/decisions/project_spawn_globals.md`.
+        try c.pushFCode(.global_addr, &.{dst.reg, 0, 0, 0, 0, 0, 0, 0}, node);
+        c.buf.setOpArgU48(pc + 6, @intCast(@intFromPtr(global)));
+    } else {
+        try c.pushCode(.const_64, &.{dst.reg, 0, 0, 0, 0}, node);
+    }
     if (global.type == .extern_var) {
         try c.rt_relocations.append(c.alloc, .{ .kind = .global, .pc = pc + 2, .data = .{ .global = global_id } });
     } else {

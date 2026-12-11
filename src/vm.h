@@ -230,6 +230,7 @@ typedef enum {
     CodeFN_UNION,
     CodeExternFunc,
     CodeCHK_ERR_SET,
+    CodeGLOBAL_ADDR,
     CodeNOP32,
     CodeNOPS,
     CodeTRAP,
@@ -942,6 +943,7 @@ bool zCheckDoubleFree(ZThread* t, HeapObject* obj);
 bool zCheckRetainDanglingPointer(ZThread* t, HeapObject* obj);
 void z_panic_unexpected_choice(ZThread* t, int64_t exp, int64_t act);
 bool zCheckErrSet(ZThread* t, u64 func, u64 err);
+void zPanicGlobalOffMain(ZThread* t, u64 sym);
 void zFree(ZThread* t, Bytes bytes);
 Bytes zGetTypeName(ZVM* vm, TypeId id);
 ResultCode zEnsureListCap(ZVM* vm, ZList* list, size_t cap);

@@ -34,6 +34,7 @@
 - [코루틴](docs/decisions/project_coroutines.md) — 제너레이터, fiber, `CL_AWAIT`, 취소 · `scope`, `Future.wait_any`, Scope 준비 큐
 - [spawn 스레드의 await](docs/decisions/project_spawn_nested_await.md) — 기다리는 스레드가 큐 작업을 직접 돌림(F-07)
 - [spawn 결과 소유권](docs/decisions/project_spawn_result_ownership.md) — `@sendable` 규칙, 버린 future는 끝까지 돈다
+- [spawn과 전역](docs/decisions/project_spawn_globals.md) — 힙 값을 담은 전역은 main 것, spawn 스레드가 쓰면 panic(`global_addr`)
 - [프로그램 끝 정리 순서](docs/decisions/project_program_deinit_order.md) — main 지역 역순 → `@program_deinit`(F-29)
 - [스택 이동 포인터 패치](docs/decisions/project_stack_ptr_patch.md) — main 프레임 · 간접 호출 지점(F-10)
 - [`main`의 오류](docs/decisions/project_main_error.md) — `fn main() -> !T`의 오류는 panic, 종료 코드 1

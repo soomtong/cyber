@@ -635,6 +635,7 @@ ResultCode execBytecode(ZThread* t) {
         JENTRY(FN_UNION),
         JENTRY(ExternFunc),
         JENTRY(CHK_ERR_SET),
+        JENTRY(GLOBAL_ADDR),
         JENTRY(NOP32),
         JENTRY(NOPS),
         JENTRY(TRAP),
@@ -2001,6 +2002,17 @@ beginSwitch:
             }
         }
         pc += 6;
+        NEXT();
+    }
+    CASE(GLOBAL_ADDR): {
+        // The address of a global that holds heap values. The global belongs to the main thread (id 0): a spawned
+        // thread that used it would race the main thread's refcounts and could leave a value of its own heap in it.
+        if (t->c.id != 0) {
+            zPanicGlobalOffMain(t, READ_U48(6));
+            RETURN(RES_PANIC);
+        }
+        stack[pc[1]] = READ_U64(2);
+        pc += 9;
         NEXT();
     }
     CASE(NOP32): {

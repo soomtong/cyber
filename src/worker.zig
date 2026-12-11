@@ -334,6 +334,7 @@ pub const Pool = struct {
     /// Runs the thread's drop function on the calling OS thread, like `run_queued_task` runs a task there.
     /// Then nothing of the thread holds a heap object, so what is left is a `^T` cycle (`Thread.check_memory`):
     /// returns its panic message, allocated with `pool.alloc`, and the heap is swept without `@deinit`.
+    /// A destructor that panicked returns its message the same way.
     pub fn dropThreadResult(pool: *Pool, sync_state: *cy.sync.FutureSyncState) ?[]const u8 {
         const thread: *cy.Thread = @ptrCast(@alignCast(sync_state.thread orelse return null));
         const result = sync_state.result;
@@ -374,8 +375,11 @@ pub const Pool = struct {
                 }
             }
         } else |err| {
-            // A destructor panicked. The thread already unwound and freed its heap.
+            // A destructor panicked. The thread already unwound and freed its heap. The awaiting thread panics
+            // with the message, such as a `@deinit` that used a global of the main thread (`global_addr`).
             log.tracev("thread result drop failed: {}", .{err});
+            const msg = thread.panic_msg() orelse "Unknown panic.";
+            cycle_msg = std.fmt.allocPrint(pool.alloc, "The result's destructor panicked: {s}", .{msg}) catch null;
         }
         if (result) |ptr| {
             pool.alloc.free(ptr[0..result_len]);

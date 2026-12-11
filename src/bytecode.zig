@@ -758,6 +758,12 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
             const src = pc[2].val;
             try w.print("%{} = %{}.?", .{dst, src});
         },
+        .global_addr => {
+            const dst = pc[1].val;
+            const ptr_int = std.mem.readInt(u48, @ptrCast(pc + 6), .little);
+            const sym: *cy.Sym = @ptrFromInt(@as(usize, @intCast(ptr_int)));
+            try w.print("%{} = &global {s}", .{dst, sym.name()});
+        },
         .chk_err_set => {
             const ptr_int = std.mem.readInt(u48, @ptrCast(pc + 3), .little);
             const func: *cy.Func = @ptrFromInt(@as(usize, @intCast(ptr_int)));
@@ -1057,6 +1063,9 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .const_str => {
             return 7;
         },
+        .global_addr => {
+            return 9;
+        },
         .closure => {
             const numCaptured = pc[6].val & 0x7fff;
             return 7 + @as(u8, @intCast(numCaptured));
@@ -1234,6 +1243,9 @@ pub const OpCode = enum(u8) {
     /// After a call of a `#[bind]` function that returns an error set: panics when the error is not in the set.
     /// [ret reg] [0: `E`, 1: `E!T`] [*cy.Func u48]
     chk_err_set = vmc.CodeCHK_ERR_SET,
+    /// `const_64` for the address of a global that holds heap values: panics in a spawned thread.
+    /// [dst] [address u64] [*cy.Sym u48]
+    global_addr = vmc.CodeGLOBAL_ADDR,
 
     cast = vmc.CodeCast,
     castAbstract = vmc.CodeCastAbstract,
@@ -1250,7 +1262,7 @@ pub const OpCode = enum(u8) {
 };
 
 test "bytecode internals." {
-    try t.eq(144, std.enums.values(OpCode).len);
+    try t.eq(145, std.enums.values(OpCode).len);
     try t.eq(@sizeOf(Inst), 2);
     try t.eq(@sizeOf(DebugSym), 16);
 }

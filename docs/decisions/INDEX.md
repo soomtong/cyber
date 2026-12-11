@@ -90,6 +90,7 @@
 - [generator_take](project_generator_take.md) — 제너레이터의 `take`
 - [spawn_nested_await](project_spawn_nested_await.md) — spawn 스레드 안의 `await`와 스레드 panic 메시지 전달
 - [spawn_result_ownership](project_spawn_result_ownership.md) — spawn 결과의 전달과 Future 소유권
+- [spawn_globals](project_spawn_globals.md) — 힙 값을 담은 전역은 main 스레드의 것, spawn 스레드가 쓰면 panic(`global_addr`)
 - [program_deinit_order](project_program_deinit_order.md) — 프로그램 끝의 정리 순서: main 지역 다음 전역
 - [stack_ptr_patch](project_stack_ptr_patch.md) — 스택 이동 때의 스택 포인터 패치 구멍
 - [stack_limit](project_stack_limit.md) — VM 스택 상한과 'Stack overflow.' panic

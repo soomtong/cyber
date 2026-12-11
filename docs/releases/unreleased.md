@@ -572,6 +572,22 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 고침(오탐): 리터럴의 일부를 넘긴 호출을 복합 대입에 쓰면(`t += rdm(W3{p=&m.*, q=&m.*}.p)`, `t += rdm([2]W{..}[k].p)`)
   '... a later call or change of this statement ...' 컴파일 오류이던 것.
 
+## spawn 스레드와 관리 타입 전역 (findings N-2 · F-273)
+
+spawn 스레드가 힙 값을 담은 전역을 쓰면 프로세스가 죽었다. main과 같은 전역 `Array`를 동시에 쓰면 'Out of bounds index' panic이나
+segfault(종료 134)가 났고, 스레드가 전역에 넣은 값은 스레드 힙과 함께 해제돼 엉뚱한 'Reference cycle' panic이나 abort가 났다.
+
+- 깨지는 변경(panic): spawn 스레드가 힙 값을 담은 전역(`str`, `[]T`, `Array[T]`, `Map[K, V]`, `^T`, 그런 필드가 있는 구조체)을
+  읽거나 쓰면 'A spawned thread cannot use the global `names`: a global that holds heap values belongs to the main thread. Pass
+  the value as an argument of `spawn`, and send the result back through the future.'. 실행 시간 검사라 스레드가 다른 호출을
+  거쳐 닿는 함수도 같다. 값은 `spawn`의 인자로 보내고 결과는 `Future`로 돌려받는다.
+- 힙 값이 없는 전역(`int` · `float` · `bool`, 숫자 구조체)은 전처럼 함께 쓴다. 잠금은 없다.
+- 결과의 소멸자도 spawn 스레드에서 돈다. `@deinit`가 그런 전역을 쓰면 `await`가 'Spawned thread panicked: The result's destructor
+  panicked: ...'로 panic한다. 전에는 소멸자 panic을 조용히 버렸다. await 없이 버린 future는 전처럼 메시지 없이 버린다.
+- `Ptr[T]`는 검사 밖이다. 전역의 raw 포인터를 인자로 넘기거나 `Ptr[T]` 전역을 쓰면 main의 메모리에 그대로 닿는다.
+- main 스레드의 전역 접근은 바뀌지 않는다. 관리 타입 전역의 주소를 얻는 명령만 `const_64`에서 `global_addr`로 바뀌었다(스레드
+  id 비교 하나).
+
 ## span 출력 (findings N-9)
 
 - 고침: `print(nums.span())` · `print(s[1..])` · `'%{s}'`가 원소가 아니라 내부 필드(`[&]int{base=1, length=3}`)를 찍던 것.

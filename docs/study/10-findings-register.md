@@ -164,8 +164,8 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 
 | ID | 출처 | 분류 | 연구 과제 | 검증 |
 | --- | --- | --- | --- | --- |
-| O-1 | F-273(+확장) | 건전성 구멍(스레드 힙을 넘는 use-after-free, 호스트 abort) | 전역의 스레드 ownership | 실행 확인 |
-| O-2 | 신규 N-2 | 건전성 구멍(data race) | 같음 | 실행 확인 |
+| O-1 | F-273(+확장) | 건전성 구멍(스레드 힙을 넘는 use-after-free, 호스트 abort) | 전역의 스레드 ownership | 실행 확인. 2026-12-11 고침(`project_spawn_globals.md`) |
+| O-2 | 신규 N-2 | 건전성 구멍(data race) | 같음 | 실행 확인. 2026-12-11 고침(같음) |
 | O-3 | 신규 N-1 = [06장](06-memory-ownership.md) 6.9(문서화된 구멍) | 건전성 구멍(use-after-free, 호스트 abort) | 지역에 담은 borrow의 동적 배타성 | 실행 확인 |
 | O-4 | `project_alias_exclusivity.md` | 오탐(안전 쪽) | 같음 | 실행 확인 |
 | O-5 | F-225 | 표현력(제네릭 추론) | trait 제약 아래의 infer 매개변수 | 실행 확인(일부) |
@@ -195,6 +195,9 @@ abort. 호스트 쪽 계약 위반이 전제), O-1 · O-2(spawn을 허용한 호
 막아야 한다).
 
 ### O-1. spawn 스레드가 쓴 관리 타입 전역 (F-273)
+
+2026-12-11 고침: 힙 값을 담은 전역은 main 스레드의 것이다. spawn 스레드가 쓰면 panic 'A spawned thread cannot use the global
+`g`: ...'(`docs/decisions/project_spawn_globals.md`). 아래는 고치기 전의 기록이다.
 
 원인(코드 판독): 전역은 VM에 하나다(`src/vm.zig:75` `globals`). 힙은 스레드마다 따로다(`src/thread.zig:438` `heap: cy.Heap`). spawn
 스레드가 관리 타입 전역에 새 값을 넣으면 그 값은 spawn 스레드의 힙에 있고, 스레드가 끝나 힙이 정리되면 전역은 해제된 메모리를
@@ -269,6 +272,8 @@ Linux(종료 139, SIGSEGV): 같은 네 줄(스레드 번호만 `thread 1`). `wri
 값이다.
 
 ### O-2. spawn 스레드와 main이 같은 전역을 동시에 쓴다 (신규 N-2)
+
+2026-12-11 고침: O-1과 같은 검사가 읽기도 막는다. 아래는 고치기 전의 기록이다.
 
 O-1과 뿌리가 같다. 쓰기가 아니라 읽기만 해도, 다른 스레드가 같은 전역 컨테이너를 키우면 data race다. 등록부에 없던 꼴이다.
 
@@ -971,8 +976,8 @@ print(h(get()))
 | --- | --- | --- | --- | --- | --- |
 | N-1(O-3) | (2026-12-09 고침: 지역에 담은 빌림의 표시, `project_alias_exclusivity.md` "지역에 담은 빌림") `a := ^Array…; b := a; r := &a.*[0]` 뒤 `b.* <<` 반복, `r.*`가 해제된 버퍼를 읽음 | 건전성 구멍 · use-after-free | 런타임 exclusivity 기록이 문장 단위 | 쓰레기 값, 종료 0 | 쓰레기 값, 종료 0 |
 | 06장 `17_alias_direct`(O-3) | 같은 구멍, 원소가 `str` | 같음 → 호스트 abort | 같음 | Zig 안전 검사 panic, 134 | 같음, 134 |
-| N-2(O-2) | spawn 스레드의 전역 순회와 main의 `<<`가 경쟁 | 건전성 구멍 · data race | 전역은 VM에 하나, sema가 spawn 경로의 전역 접근을 보지 않음 | OOB panic 또는 segfault(134) | OOB panic, segfault · `Aborted`, 가끔 정상 |
-| F-273 확장(O-1) | 관리 전역에 쓴 spawn 스레드의 future를 버리면 전역이 dangling, 다음 `print(g)`가 segfault | 건전성 구멍 · use-after-free | 스레드 힙 sweep | segfault 뒤 abort(134) | segfault(139) |
+| N-2(O-2) | (2026-12-11 고침: `global_addr`, `project_spawn_globals.md`) spawn 스레드의 전역 순회와 main의 `<<`가 경쟁 | 건전성 구멍 · data race | 전역은 VM에 하나, sema가 spawn 경로의 전역 접근을 보지 않음 | OOB panic 또는 segfault(134) | OOB panic, segfault · `Aborted`, 가끔 정상 |
+| F-273 확장(O-1) | (2026-12-11 고침: 같음) 관리 전역에 쓴 spawn 스레드의 future를 버리면 전역이 dangling, 다음 `print(g)`가 segfault | 건전성 구멍 · use-after-free | 스레드 힙 sweep | segfault 뒤 abort(134) | segfault(139) |
 | O-14 | deny 셋을 켠 호스트에서 `meta.load('/etc/hosts')` | 보안(권한 우회) | deny가 구문 열거 | 읽힘, `Success` | 같음 |
 | N-3(2026-12-07, `binary` 리뷰) | (2026-12-08 고침: `[&const]T`, `project_const_span.md`) `s := 'hello'; w(s.span())`에서 `fn w(d [&]byte): d[0] = 'J'`이 리터럴을 바꾼다(다음 `print('hello')`가 `Jello`, Map 키도 깨짐) | 건전성 구멍 · 불변 위반 | `str.span()`이 쓰기 가능한 `[&]byte`를 준다 | 실행 확인 | 미확인 |
 | N-4(2026-12-07, `net` 대기 리뷰) | (2026-12-08 고침: `http_client.zig` `connectHost`) spawn 스레드 셋이 로컬 서버에 `http.get` 3000회씩 하면 가끔 'programmer bug caused syscall error: ISCONN'으로 abort | 외부(Zig std) | `Io/Threaded.zig` `posixConnect`가 `EINTR` 뒤 `connect`를 다시 불러 `EISCONN`을 `errnoBug`로 본다. `EINTR`의 출처는 미확인(감시 태스크 cancel을 없앤 뒤에도 남) | 3 ~ 4번 중 1번, 134 | 미확인 |

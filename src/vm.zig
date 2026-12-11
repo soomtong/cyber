@@ -1511,6 +1511,13 @@ fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) voi
     t.log_tracev("{s}", .{msg});
 }
 
+/// `global_addr` in a spawned thread. See `docs/decisions/project_spawn_globals.md`.
+fn zPanicGlobalOffMain(t: *cy.Thread, sym_bits: u64) callconv(.c) void {
+    @branchHint(.cold);
+    const sym: *cy.Sym = @ptrFromInt(@as(usize, @intCast(sym_bits)));
+    _ = t.ret_panic_fmt("A spawned thread cannot use the global `{}`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.", &.{cy.fmt.v(sym.name())});
+}
+
 /// `chk_err_set`: whether the error `err` that the `#[bind]` function `func_bits` (a `*cy.Func`) gave is a name of
 /// the error set of its return type. Not, and the call panics: the compiler trusts the declaration (`switch`
 /// without `else`), so a name from outside the set would match no case.
@@ -1560,6 +1567,7 @@ fn writeNativeErrSetPanic(s: *cy.Sema, w: *std.Io.Writer, func: *cy.Func, err: u
 
 comptime {
     @export(&zCheckErrSet, .{ .name = "zCheckErrSet", .linkage = .strong });
+    @export(&zPanicGlobalOffMain, .{ .name = "zPanicGlobalOffMain", .linkage = .strong });
     @export(&zAwait, .{ .name = "zAwait", .linkage = .strong });
     @export(&zFiberAwaitReady, .{ .name = "zFiberAwaitReady", .linkage = .strong });
     @export(&zFiberSetOwner, .{ .name = "zFiberSetOwner", .linkage = .strong });

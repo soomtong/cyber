@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-22 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-31 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,19 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: O-20 보안 리뷰 반영 · findings O-22(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings N-31(사용자: "continue")
+
+- 겹친 오버로드 호출의 분석이 깊이에 지수(후보 셋 14겹 Debug 12초)이던 것. 안쪽 호출이 고른 오버로드를 가장 바깥 매칭 동안
+  `Chunk.overload_picked`에 적고(키: 노드 · FuncSym · 본문 함수 · ct 세대 · resolve 문맥 `resolveCtxId`), 다시 분석할 때 그 하나만
+  같은 단계로 맞춘다(`matchPickedOverload`, 실패하면 전체). 대상은 `plainRtOverloads`(템플릿 · ct 전용 없음)와 `!req_value`.
+  14겹 0.6초. 결정 `project_overload_exact_match.md` 끝 절.
+- 시험에서 찾은 함정: 템플릿 타입 필드 기본값은 인스턴스마다 같은 노드라, resolve 문맥 없이 기억하면 `Box[int]`가 `foo(float)`을
+  변환으로 골랐다. `ambiguity_checked` 키에도 문맥을 더해, 한 호출의 인자로 쓴 다른 인스턴스의 기본값도 모호성 검사된다(깨지는 변경).
+- 남김: 템플릿 후보가 섞인 집합(14겹 8초), 오버로드 호출의 lambda 인자 안 중첩(6겹 15.7초).
+- 새 finding N-32: 한 글자 리터럴에서 `int` · `str` 오버로드가 선언 순서로 갈림(매뉴얼은 '먼저 문자열').
+- 다음 후보: N-32, N-30(cte 값 크기 상한), O-21(struct 패딩 초기화), 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: O-20 보안 리뷰 반영 · findings O-22(사용자: "continue from the handoff")
 
 - `77cf64e0`(O-20 후속, 자동 보안 리뷰): 오버로드 프로브가 버린 ct 단계를 되돌리기만 해서 겹친 오버로드 인자가
   (후보 수)^(깊이) × 1000000단계를 쓰던 것. 되돌리지 않는 `Compiler.ct_eval_work`를 4000000에서 끊고(`MaxInlineEvalWork`),
@@ -120,8 +132,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 - `360a947d`(O-22): 시프트 횟수가 폭 이상이면 `<<` · `>>`는 0(Go와 같음, `asr`은 이미 부호), 음수 횟수는 큰 횟수. `LSL` · `LSR`
   핸들러가 `right > 63`, `.lsl`도 `gen_width_binop`(좁은 횟수 zero-extend), cte · `fold_const_int`도 같다. 깨지는 변경
   (`1 << 64`가 1 → 0). behavior `core/int_shift_count`, `number_const_ops` 기대값 변경. study 05장 · README 메모 갱신.
-- 다음 후보: N-31(겹친 오버로드 분석의 지수: 인자 분석 재사용 또는 분석 횟수 한도), N-30(cte 값 크기 상한), O-21(struct 패딩
-  초기화), 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings O-20(사용자: "continue from the handoff")
 

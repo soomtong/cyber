@@ -50,7 +50,7 @@ VM 하나다(C · LLVM · JIT 없음, `docs/decisions/project_direction.md`). Zi
 - `docs.md`: 언어 매뉴얼(9천 줄 이상). `rg -n '^#' docs/docs.md`로 절을 찾는다
 - `dev-notes.md`: 작업 방식 · 릴리스 절차 · 테스트 요령 · 구현 함정. 해당 작업 전에 그 절을 읽는다
 - `agent-guide.md`: 코딩 에이전트용 Cyber 작성 안내(`cyber doc`에 내장)
-- `decisions/`: 설계 결정 126개. 색인은 `decisions/INDEX.md`
+- `decisions/`: 설계 결정 128개. 색인은 `decisions/INDEX.md`
 - `study/`: 내부 구조 학습 가이드. 발견 이슈 F-번호는 `study/10-findings-register.md`
 - `specs/`: 큰 설계(Zig 0.17, 제너레이터 · fiber, LSP)
 - `releases/`: 버전별 노트, 미릴리스 변경은 `releases/unreleased.md`

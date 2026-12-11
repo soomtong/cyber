@@ -136,6 +136,9 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/block_no_child_error.cy");
     run.case("syntax/change_to_spaces_error.cy");
     run.case("syntax/change_to_tabs_error.cy");
+    run.case("syntax/next_line_spaces_error.cy");
+    run.case("syntax/next_line_tabs_error.cy");
+    run.case("syntax/root_tab_indent_error.cy");
     run.case("syntax/comment_first_line.cy");
     run.case("syntax/comment_last_line.cy");
     run.case("syntax/comment_multiple.cy");

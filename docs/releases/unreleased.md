@@ -591,6 +591,13 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   85 KiB라 256단을 담으려면 필요하다. ReleaseSafe는 256단이 약 6.4 MiB다. C API로 임베딩하면 컴파일하는 스레드에 그만큼의 스택이
   있어야 한다(macOS 보조 스레드의 기본 512 KiB로는 모자랄 수 있다).
 
+## 탭 · 공백 섞인 들여쓰기의 오류 문구 (findings O-18)
+
+블록 둘째 줄부터 들여쓰기 방식이 바뀌면 오류 문구가 반대 방향을 말했다. 공백으로 시작한 블록에 탭 줄이 오면 'Expected tabs for
+indentation.'이었다. 이제 블록이 쓰는 방식을 말한다: 공백 블록이면 'Expected spaces for indentation.', 탭 블록이면 'Expected tabs for
+indentation.'. 첫 자식 줄의 문구는 전부터 맞았다. 최상위 줄 앞의 탭은 'Expected spaces for indentation.' 대신 공백처럼
+'Unexpected indentation.'이다.
+
 ## 호출식 인자의 오버로드 모호성 (findings O-23)
 
 두 오버로드가 모두 받는 호출이 오류인지 보는 검사(0.4.21)는 인자가 이름 · 리터럴 · 멤버 접근일 때만 돌았다. 인자가 호출식이면

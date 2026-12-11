@@ -284,11 +284,12 @@ pub const Parser = struct {
                             if (res == req_indent) {
                                 return true;
                             } else {
-                                if (res ^ req_indent < 0x80000000) {
-                                    // Same type but different indent.
+                                if (req_indent == 0 or res ^ req_indent < 0x80000000) {
+                                    // Same type but different indent, or any indent at the root.
                                     return false;
                                 } else {
-                                    if (res & 0x80000000 == 0x80000000) {
+                                    // Name the style the block expects, not the one just read.
+                                    if (req_indent & 0x80000000 == 0x80000000) {
                                         return self.reportError("Expected tabs for indentation.", &.{});
                                     } else {
                                         return self.reportError("Expected spaces for indentation.", &.{});

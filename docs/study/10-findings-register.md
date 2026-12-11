@@ -181,7 +181,7 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-15 | 신규, [08장](08-embedding-builtins-tests.md) E6 | 타입 불변식 위반(닫힌 error set) → 호스트 abort | FFI 경계의 동적 검사 범위 | 실행 확인. 2026-12-11 고침(`project_error_sets.md`) |
 | O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수(0.5.10 뒤 고침) | 실행 확인 |
 | O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인. 2026-12-11 고침(`project_compiler_limits.md`) |
-| O-18 | 신규, [01장](01-pipeline-front-end.md) 6.3 | 진단(문구가 반대) | - | 실행 확인 |
+| O-18 | 신규, [01장](01-pipeline-front-end.md) 6.3 | 진단(문구가 반대) | - | 실행 확인. 2026-12-11 고침(기대값 `req_indent`를 봄) |
 | O-19 | 신규, [03장](03-sema-and-ir.md) 6.6 | 성능 병리(컴파일 시간이 중첩 깊이에 지수) | 추론 lambda의 재검사 | 실행 확인 |
 | O-20 | 신규, [03장](03-sema-and-ir.md) 6.7 | 자원 제한 부재(컴파일 타임) | cte의 평가 예산 | 실행 확인 |
 | O-21 | 신규, [02장](02-symbols-and-types.md) 6.11 | 미초기화 메모리 읽기(raw pointer 경유) | struct 표현의 결정성 | 실행 확인 |
@@ -802,6 +802,9 @@ $EX/e02c_tabs_rev.cy:3:5:
 문구를 고른다(`src/parser.zig:302` `if (res & 0x80000000 == 0x80000000)` → 'Expected tabs for indentation.'). 같은 문구를 내는 다른 자리
 (`:527`)는 기대값 쪽(`fromIndent`)을 봐서 맞다. 진단 결함이지만, 문구가 고칠 방향을 거꾸로 말하므로 진단을 읽고 고치는 모델 사용자(설계 원칙
 6)에게는 틀린 수정을 유도한다.
+
+(2026-12-11 고침: `consumeNextLineIndent`가 `req_indent`의 탭 비트로 문구를 고른다. behavior `syntax/next_line_spaces_error` ·
+`next_line_tabs_error` · `root_tab_indent_error`. Fable 리뷰가 찾은 최상위 탭 줄의 'Expected spaces'도 'Unexpected indentation.'으로.)
 
 ### O-19. 결과 타입을 추론하는 블록 lambda의 재검사가 중첩 깊이에 지수 (신규, 03장 6.6)
 

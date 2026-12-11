@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-20 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-22 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,19 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings O-20(사용자: "continue from the handoff")
+## 방금 끝낸 일: O-20 보안 리뷰 반영 · findings O-22(사용자: "continue from the handoff")
+
+- `77cf64e0`(O-20 후속, 자동 보안 리뷰): 오버로드 프로브가 버린 ct 단계를 되돌리기만 해서 겹친 오버로드 인자가
+  (후보 수)^(깊이) × 1000000단계를 쓰던 것. 되돌리지 않는 `Compiler.ct_eval_work`를 4000000에서 끊고(`MaxInlineEvalWork`),
+  `checkAmbiguousCallArgs`의 두 catch가 `ct_limit_reached`면 오류를 삼키지 않는다. behavior `meta/ct_eval_work_error`(Debug 약 8초).
+  Fable 리뷰가 찾은 새 finding N-31: ct 평가 없이도 겹친 오버로드 호출의 sema가 깊이에 지수(후보 셋 14겹 Debug 12초).
+- `360a947d`(O-22): 시프트 횟수가 폭 이상이면 `<<` · `>>`는 0(Go와 같음, `asr`은 이미 부호), 음수 횟수는 큰 횟수. `LSL` · `LSR`
+  핸들러가 `right > 63`, `.lsl`도 `gen_width_binop`(좁은 횟수 zero-extend), cte · `fold_const_int`도 같다. 깨지는 변경
+  (`1 << 64`가 1 → 0). behavior `core/int_shift_count`, `number_const_ops` 기대값 변경. study 05장 · README 메모 갱신.
+- 다음 후보: N-31(겹친 오버로드 분석의 지수: 인자 분석 재사용 또는 분석 횟수 한도), N-30(cte 값 크기 상한), O-21(struct 패딩
+  초기화), 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings O-20(사용자: "continue from the handoff")
 
 cte에 평가 예산이 없어 큰 범위 `for` · 넓은 재귀가 컴파일러를 끝없이 붙잡던 것. 컴파일 하나에 반복 · 호출 1000000단계
 (`sema_resolve.countInlineEvalStep`, `Compiler.ct_eval_steps`), 템플릿 인스턴스 50000개(`countTemplateInstance`, Fable 리뷰가 찾은
@@ -120,7 +132,6 @@ cte에 평가 예산이 없어 큰 범위 `for` · 넓은 재귀가 컴파일러
 셈 초기화. docs.md 예 `fib(30)` → `fib(25)`(깨지는 변경). behavior `meta/ct_eval_steps_error` · `ct_eval_steps_overload` ·
 `ct_eval_loop`. 결정 `project_compiler_limits.md`. 리뷰가 찾은 새 finding N-30(cte 값 크기 무제한 → 7 GB 뒤 `@intCast` abort).
 남김: 호스트 interrupt를 컴파일 중에 보지 않음, 올리는 수단(`@setEvalBranchQuota` 식) 없음.
-- 다음 후보: N-30(cte 값 크기 상한), O-21(struct 패딩 초기화), O-22(시프트 횟수 UB), 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings O-18 · O-19(사용자: "continue from the handoff")
 

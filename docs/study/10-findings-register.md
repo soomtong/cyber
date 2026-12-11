@@ -177,7 +177,7 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-11 | F-54 | 성능 | 바이트코드 직렬화 | 실행 확인(시작 시간) · 코드 판독 |
 | O-12 | F-96 잔여 | 진단 | `main` 오류의 trace 위치 | 실행 확인 |
 | O-13 | F-66 | 문서 | 역사 문서의 수치 | 코드 판독 |
-| O-14 | 신규, [08장](08-embedding-builtins-tests.md) E7 | 보안(권한 우회) | 컴파일 타임 효과의 권한 | 실행 확인 |
+| O-14 | 신규, [08장](08-embedding-builtins-tests.md) E7 | 보안(권한 우회) | 컴파일 타임 효과의 권한 | 실행 확인. 2026-12-11 고침(`project_meta_load_root.md`) |
 | O-15 | 신규, [08장](08-embedding-builtins-tests.md) E6 | 타입 불변식 위반(닫힌 error set) → 호스트 abort | FFI 경계의 동적 검사 범위 | 실행 확인 |
 | O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수(0.5.10 뒤 고침) | 실행 확인 |
 | O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인 |
@@ -591,6 +591,9 @@ fn main() -> !int:
 집계). 역사 문서는 그 시점의 기록이라 고치지 않는 것이 저장소의 관행이므로, 결함이라기보다 "읽을 때 시점을 확인할 것"이다.
 
 ### O-14. `meta.load`: deny 셋 밖의 컴파일 타임 파일 읽기 (신규, 08장 E7)
+
+2026-12-11 고침: 메인 소스 폴더 밖은 컴파일 오류, `deny_ffi`가 호출을 막는다(`docs/decisions/project_meta_load_root.md`).
+아래는 고치기 전의 기록이다.
 
 원인(코드 판독). `meta.load(path)`는 컴파일 타임에 main 소스 uri의 디렉터리를 열고 그 기준으로 파일을 읽어 문자열 상수로 돌려준다
 (`src/builtins/meta.zig:577` `load_`). 경로를 거르지 않아 절대 경로와 `..`가 그대로 통하고(`src/builtins/meta.cy:95`의 'TODO: This should

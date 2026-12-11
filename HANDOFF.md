@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-2 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-14 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,13 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-2 · F-273(사용자: "continue")
+## 방금 끝낸 일: findings O-14(사용자: "continue")
+
+`meta.load`는 메인 소스 폴더 아래만 읽는다(절대 경로 · 위로 나가는 `..` · 밖을 가리키는 링크는 컴파일 오류), `deny_ffi`가 호출을
+막는다(`project_meta_load_root.md`). findings 무게 순서의 다음은 O-15(함수 값으로 부른 `#[bind]`의 error set 무검사), O-17 ·
+O-23(조용한 오답), O-19 · O-20(컴파일 단계 붙잡기).
+
+## 앞서 끝낸 일: findings N-2 · F-273(사용자: "continue")
 
 힙 값을 담은 전역(`isManaged`)은 main 스레드의 것: 주소를 `global_addr` opcode로 얻고, 스레드 id가 0이 아니면 panic 'A
 spawned thread cannot use the global ...'(`project_spawn_globals.md`). 실행 시간 검사라 호출 그래프 분석이 없다. 숫자 전역은

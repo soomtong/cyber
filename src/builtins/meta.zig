@@ -578,18 +578,72 @@ pub fn load_(c: *cy.Chunk, cx: *cy.ConstEvalContext) !cy.TypeValue {
     const path = cx.args[0].asString();
     defer c.heap.release(cx.args[0]);
 
+    // The script reads at compile time with the host's authority. A host that keeps a script from C keeps it
+    // from the file system this way too. See `docs/decisions/project_meta_load_root.md`.
+    if (c.compiler.config.deny_ffi and !sema_expr.isBuiltinModuleNode(c, cx.node)) {
+        return c.reportError("`meta.load` is not allowed. The host disabled C FFI for this script (`deny_ffi`), which also keeps it from reading files at compile time. Pass the file's contents to the script instead.", cx.node);
+    }
     const root_path = std.Io.Dir.path.dirname(c.compiler.main_chunk.srcUri) orelse {
         return c.reportError("Cannot determine root path.", cx.node);
     };
+    if (std.Io.Dir.path.isAbsolute(path) or !pathStaysInside(path)) {
+        return c.reportErrorFmt("`meta.load` reads files under the directory of the main source. `{}` leaves it. Copy the file next to the script, or pass its contents to the script.", &.{v(path)}, cx.node);
+    }
+    // A host can give a uri that is not a path (`scripts/turn.cy`, a URL). It has no directory to read from.
+    if (!std.Io.Dir.path.isAbsolute(root_path)) {
+        return c.reportError("Cannot determine root path.", cx.node);
+    }
     const io = stdx.io();
-    var dir = try std.Io.Dir.openDirAbsolute(io, root_path, .{});
+    var dir = std.Io.Dir.openDirAbsolute(io, root_path, .{}) catch |err| {
+        return c.reportErrorFmt("`meta.load` can not open the directory of the main source: {}.", &.{v(@errorName(err))}, cx.node);
+    };
     defer dir.close(io);
 
-    const data = try dir.readFileAlloc(io, path, c.alloc, .limited(1e9));
+    // A symbolic link under the directory can still point out of it.
+    if (dir.realPathFileAlloc(io, ".", c.alloc)) |root_real| {
+        defer c.alloc.free(root_real);
+        const file_real = dir.realPathFileAlloc(io, path, c.alloc) catch |err| {
+            return c.reportErrorFmt("`meta.load` can not read `{}`: {}.", &.{v(path), v(@errorName(err))}, cx.node);
+        };
+        defer c.alloc.free(file_real);
+        // `/proj2/x` is not under `/proj`. A root that ends with a separator (`/`, `C:\\`) has it already.
+        const root_sep = root_real.len > 0 and std.Io.Dir.path.isSep(root_real[root_real.len - 1]);
+        const inside = file_real.len > root_real.len and std.mem.startsWith(u8, file_real, root_real) and
+            (root_sep or std.Io.Dir.path.isSep(file_real[root_real.len]));
+        if (!inside) {
+            return c.reportErrorFmt("`meta.load` reads files under the directory of the main source. `{}` leaves it. Copy the file next to the script, or pass its contents to the script.", &.{v(path)}, cx.node);
+        }
+    } else |err| {
+        // No real path on this platform (wasi): the path check above stands. Another failure would turn the check
+        // of symbolic links off, so it is an error.
+        if (err != error.OperationUnsupported) {
+            return c.reportErrorFmt("`meta.load` can not open the directory of the main source: {}.", &.{v(@errorName(err))}, cx.node);
+        }
+    }
+
+    const data = dir.readFileAlloc(io, path, c.alloc, .limited(1e9)) catch |err| {
+        return c.reportErrorFmt("`meta.load` can not read `{}`: {}.", &.{v(path), v(@errorName(err))}, cx.node);
+    };
     defer c.alloc.free(data);
 
     const str = try c.heap.init_eval_str(data);
     return cy.TypeValue.init(c.sema.eval_str_t, str);
+}
+
+/// Whether the relative `path` stays inside its directory: a `..` never climbs above the start.
+fn pathStaysInside(path: []const u8) bool {
+    var depth: usize = 0;
+    var it = std.mem.tokenizeAny(u8, path, "/\\");
+    while (it.next()) |part| {
+        if (std.mem.eql(u8, part, ".")) continue;
+        if (std.mem.eql(u8, part, "..")) {
+            if (depth == 0) return false;
+            depth -= 1;
+        } else {
+            depth += 1;
+        }
+    }
+    return true;
 }
 
 pub fn mod_uri(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {

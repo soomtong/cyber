@@ -2455,7 +2455,7 @@
     {"module": "meta", "name": "is_none", "sig": "is_none(option Code) -> bool", "doc": "Returns whether an option or a reference to an option is `none`."},
     {"module": "meta", "name": "is_result_error", "sig": "is_result_error(result Code) -> bool"},
     {"module": "meta", "name": "is_vm_target", "sig": "is_vm_target() -> bool", "doc": "Whether source is being compiled for the VM."},
-    {"module": "meta", "name": "load", "sig": "load(path str) -> EvalStr", "doc": "Load a file relative to the project root (main source file). TODO: This should restrict loading files above the project root."},
+    {"module": "meta", "name": "load", "sig": "load(path str) -> EvalStr", "doc": "Load a file relative to the directory of the main source file. The file must be under that directory. The host's `deny_ffi` rejects the call."},
     {"module": "meta", "name": "log", "sig": "log(x %T)", "doc": "Log to stderr at compile-time."},
     {"module": "meta", "name": "mod_uri", "sig": "mod_uri() -> EvalStr"},
     {"module": "meta", "name": "new_struct", "sig": "new_struct(init [%N]StructField, config StructConfig) -> type", "doc": "Creates a new `struct` type. `StructField.offset` is ignored when computing field offsets."},

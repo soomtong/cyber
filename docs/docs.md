@@ -6883,6 +6883,14 @@ A host that embeds the library gives its own modules to a session the same way: 
 ## `meta` module.
 The `meta` module contains metaprogramming utilities. See the [`meta` docs](api.html#meta).
 
+`meta.load(path)` reads a file at compile time and gives its contents as a string constant. The path is relative to the directory of the main source, also in an imported module, and the file must be under it: an absolute path, a `..` that climbs out of it or a symbolic link that points out of it is the compile error '`meta.load` reads files under the directory of the main source. `/etc/hosts` leaves it. Copy the file next to the script, or pass its contents to the script.' A file that can not be read is the compile error '`meta.load` can not read `x.txt`: FileNotFound.' (a directory: '... `sub`: IsDir.'). A source that has no directory (an eval with the uri `main`, stdin) can not load files. A host that sets `deny_ffi` keeps a script from it (see [Denying C FFI](#denying-c-ffi)).
+```cy
+use meta
+
+const banner = meta.load('banner.txt')
+print(banner)
+```
+
 ## Reflection.
 `type.info` returns compile-time type info. See [`TypeInfo` docs](api.html#meta):
 ```cy
@@ -9505,7 +9513,7 @@ bool resolver(CLVM* vm, CLResolverParams params, size_t* res_uri_len) {
     return cl_default_resolver(vm, params, res_uri_len);
 }
 ```
-The script's implicit import of `core` also reaches the resolver, with `curUri` `main` and `uri` `core`: an allow list must contain `core`, or every eval fails. Before returning false, the resolver can give its own message with `clReportApiError`. The compiler's own lookups of the builtin modules it needs (`c` for a module with `#[extern]` functions such as `math`, `meta`) do not call the resolver, so it sees only the `use` declarations of the sources. Modules to keep from an untrusted script include `c` (raw memory and foreign calls), `os` (files and processes, when the host's loader provides it), `cy` (`cy.eval`, `cy.VM()` and `cy.repl` run code in a new VM that has none of the host's settings) and `meta` (`meta.load` reads a file at compile time).
+The script's implicit import of `core` also reaches the resolver, with `curUri` `main` and `uri` `core`: an allow list must contain `core`, or every eval fails. Before returning false, the resolver can give its own message with `clReportApiError`. The compiler's own lookups of the builtin modules it needs (`c` for a module with `#[extern]` functions such as `math`, `meta`) do not call the resolver, so it sees only the `use` declarations of the sources. Modules to keep from an untrusted script include `c` (raw memory and foreign calls), `os` (files and processes, when the host's loader provides it), `cy` (`cy.eval`, `cy.VM()` and `cy.repl` run code in a new VM that has none of the host's settings) and `meta` (`meta.load` reads a file at compile time under the directory of the main source; `deny_ffi` rejects it).
 
 ### Denying raw pointers.
 A host that runs untrusted scripts can set `deny_raw_ptrs` in `CLEvalConfig` or `CLCompileConfig`. Every chunk that is not a standard module (`core`, `meta`, `math`, `cy`, `c`, `io`, `test`, `time`, `json`, `peg`, `regex`, `toon`, `path`, `random`, `retry`) then gets a compile error for any expression of a raw pointer type: `Ptr[T]`, `PtrSpan[T]` or an option of them. That covers `as[Ptr[int]] 8`, `Ptr[int](8)`, `as[Ptr[int]] &x`, `alloc(int)` and `PtrSpan[int]{length=4}`, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.
@@ -9527,6 +9535,7 @@ A module allowlist does not keep a script from C: `math` imports `c`, so a scrip
 
 * `#[extern]` on a function, a global or a function type (`#[extern] fn() -> i32`): '`#[extern]` is not allowed. The host disabled C FFI for this script (`deny_ffi`).' A `none` of an extern function type is a call to the null address.
 * `use c`, under any alias: 'The module `c` is not allowed. The host disabled C FFI for this script (`deny_ffi`).' Its `#c.bind_lib` loads a library, and `#c.include` and `#c.flag` add to the C compile of every extern function, those of `math` too.
+* `meta.load`, which reads a file with the host's authority at compile time: '`meta.load` is not allowed. The host disabled C FFI for this script (`deny_ffi`), which also keeps it from reading files at compile time. Pass the file's contents to the script instead.'
 
 Creating a `cy.VM` (`cy.eval`, `cy.VM()`) panics with '`cy.VM` is not allowed. The host disabled C FFI for this script (`deny_ffi`).': the new VM has the default loader and none of the host's options. The builtin modules keep their own extern functions, so `math.acos` still works. A module that the host's loader provides as Cyber source is not a builtin module and can not declare extern functions either. The default is false. The CLI does not set it. A host that runs untrusted scripts sets all three options with its resolver:
 ```c

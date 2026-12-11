@@ -91,8 +91,8 @@ fn get_closure_data(func Ptr[void]) -> ?Ptr[ClosureData]:
 --| Whether source is being compiled for the VM.
 #[bind] fn is_vm_target() -> bool
 
---| Load a file relative to the project root (main source file).
---| TODO: This should restrict loading files above the project root.
+--| Load a file relative to the directory of the main source file. The file must be under that directory.
+--| The host's `deny_ffi` rejects the call.
 #[bind] fn load(path str) -> EvalStr
 
 --| Log to stderr at compile-time.

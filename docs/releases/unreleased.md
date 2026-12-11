@@ -572,6 +572,21 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 고침(오탐): 리터럴의 일부를 넘긴 호출을 복합 대입에 쓰면(`t += rdm(W3{p=&m.*, q=&m.*}.p)`, `t += rdm([2]W{..}[k].p)`)
   '... a later call or change of this statement ...' 컴파일 오류이던 것.
 
+## `meta.load`의 읽기 범위 (findings O-14)
+
+`meta.load('/etc/hosts')`처럼 컴파일 타임에 아무 파일이나 읽었고, `deny_raw_ptrs` · `deny_spawn` · `deny_ffi`를 모두 켠 호스트에서도
+통했다.
+
+- 깨지는 변경(컴파일 오류): 경로는 메인 소스 폴더 아래여야 한다. 절대 경로, 위로 나가는 `..`, 밖을 가리키는 심볼릭 링크는
+  '`meta.load` reads files under the directory of the main source. `/etc/hosts` leaves it. Copy the file next to the script, or
+  pass its contents to the script.'.
+- 깨지는 변경(컴파일 오류): `deny_ffi`를 켠 호스트에서 '`meta.load` is not allowed. The host disabled C FFI for this script
+  (`deny_ffi`), ...'.
+- 고침: 읽을 수 없는 파일은 Zig 오류 trace 대신 컴파일 오류다('`meta.load` can not read `x`: FileNotFound.', 디렉터리는 '...
+  `sub`: IsDir.'). 절대 경로가 아닌 uri(라이브러리 호스트의 `scripts/turn.cy`)는 Debug · ReleaseSafe에서 호스트를 멈추던
+  단언 대신 'Cannot determine root path.'다.
+- 경로의 기준은 가져온 모듈 안에서도 메인 소스 폴더다.
+
 ## spawn 스레드와 관리 타입 전역 (findings N-2 · F-273)
 
 spawn 스레드가 힙 값을 담은 전역을 쓰면 프로세스가 죽었다. main과 같은 전역 `Array`를 동시에 쓰면 'Out of bounds index' panic이나

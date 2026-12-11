@@ -976,6 +976,9 @@ fn test_meta(run: *Runner) void {
     run.case("meta/type_const_template_member_error.cy");
     run.case("meta/type_const_hook_error.cy");
     run.case("meta/ct_if.cy");
+    run.case("meta/load.cy");
+    run.case("meta/load_outside_error.cy");
+    run.case("meta/load_missing_error.cy");
     run.case("meta/ct_op_assign.cy");
     run.case("meta/type_of_no_eval.cy");
     run.case("meta/type_of_move_error.cy");

@@ -2271,6 +2271,11 @@ test "deny_ffi rejects C FFI in script chunks." {
         const use_c_msg = "The module `c` is not allowed. The host disabled C FFI for this script (`deny_ffi`).";
         try expect_deny_ffi_error(vm, config, "use c\n#c.bind_lib('libfoo.so')\n", use_c_msg);
         try expect_deny_ffi_error(vm, config, "use cc 'c'\n", use_c_msg);
+        // `meta.load` reads a file with the host's authority at compile time.
+        try expect_deny_ffi_error(vm, config, "use meta\nconst s = meta.load('/etc/hosts')\nprint(s.len())\n",
+            "`meta.load` is not allowed. The host disabled C FFI for this script (`deny_ffi`)");
+        try expect_deny_ffi_error(vm, config, "use meta\nconst s = meta.load('x.txt')\n",
+            "`meta.load` is not allowed. The host disabled C FFI for this script (`deny_ffi`)");
         try zt.eq(C.ErrorCompile, C.vm_validate(vm, extern_src));
         // The extern functions of the standard modules stay: `math.acos` calls the C `acos`. A rejected eval does
         // not break the session.

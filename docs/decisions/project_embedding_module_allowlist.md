@@ -44,5 +44,5 @@ resolver 방식을 spec 05가 따로 적어 두었고, 쓸지는 본체 단계�
 - `meta.load(path)`: 메인 스크립트 폴더 기준으로 컴파일 시점에 파일을 읽는다(`src/builtins/meta.zig` `load_`). 0.4.13에서는 인자
   `str`이 컴파일 시점 값이 될 수 없어 어떤 꼴로도 부를 수 없었다. 0.5.10에서는 `const s = meta.load('/etc/hosts')`가 컴파일되고
   읽는다: 경로를 거르지 않아 절대 경로와 `..`가 통하고, `deny_raw_ptrs` · `deny_spawn` · `deny_ffi`를 모두 켜도 막히지 않는다
-  (`docs/study/10-findings-register.md` O-14, 열림). 능력을 거치지 않는 읽기이므로 docs.md는 `meta`를 스크립트에서 막을 모듈로
-  적는다. 허용 표에서 `meta`를 빼는 것이 지금 유일한 방어다.
+  (`docs/study/10-findings-register.md` O-14). 2026-12-11부터 메인 소스 폴더 밖은 컴파일 오류이고 `deny_ffi`가 호출을 막는다
+  (`project_meta_load_root.md`).

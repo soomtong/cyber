@@ -89,3 +89,23 @@ match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))
   'w can not outlive z' 같은 거짓 빌림 오류가 났다(리뷰에서 찾음).
 - 제안 문구: 결과 타입은 `!int(x)`가 `not int(x)`로 파싱되므로 `as[!int] x`로 적는다(`convertedArg`).
 - 테스트: `functions/call_overload_call_arg.cy` · `_error.cy` · `_ct_error.cy`(`#for`의 필드마다 다시 검사).
+
+## 겹친 호출의 선택 기억 (2026-12-11, findings N-31)
+
+검사를 기억해도 실제 매칭은 겹마다 곱해졌다. 부모는 인자를 모호성 사전 분석에서 한 번, 후보마다(정확 단계, 변환 단계) 또
+분석하고, 그때마다 안쪽 호출이 자기 후보를 처음부터 다 맞춰 본다. 후보 셋 `foo`의 14겹이 Debug 12초(겹마다 약 2.4배).
+
+- 안쪽 호출이 고른 오버로드를 `Chunk.overload_picked`에 적는다. 키는 `(호출 노드, FuncSym, 본문 함수, ct 블록 세대, resolve 문맥)`,
+  수명은 `ambiguity_checked`와 같다(가장 바깥 매칭이 끝나면 비움). 같은 매칭 안에서 다시 분석할 때는 그 하나만 같은 단계 순서
+  (정확, 변환, span)로 맞춘다(`matchPickedOverload`). 앞 후보들은 같은 단계에서 이미 실패했으므로 결과가 같다. 그래도 실패하면
+  모든 후보로 돌아간다.
+- 대상: 모든 오버로드가 템플릿이 아니고 컴파일 타임 전용이 아닌 런타임 함수이고 `req_value`가 아닐 때(`plainRtOverloads`).
+  템플릿 후보는 좁은 꼴 우선(`tryNarrower`)이 있어 단계가 다르다.
+- 키의 `FuncSym`: `.{...}` 호출은 대상 타입에 따라 다른 `@init`을 부른다. resolve 문맥(`resolveCtxId`, 맨 위 문맥의 심볼 · 함수):
+  템플릿 타입 필드의 기본값은 인스턴스마다 같은 노드를 다른 타입으로 분석한다. 이것이 빠지면 `Box[float]{}` · `Box[int]{}`를
+  한 호출의 인자로 쓸 때 `Box[int]`의 기본값이 `foo(float)`을 암묵 변환으로 골랐다(시험에서 찾음). `ambiguity_checked`의 키에도
+  같은 문맥을 더했다(앞 절의 "매칭 밖이면 메모가 비어 있음"은 틀렸다).
+- 결과: 14겹 12초 → 0.6초, 40겹도 같은 수준(시작 비용 빼고). ct 단계는 `ct_eval_work`가 따로 묶는다
+  (`project_compiler_limits.md`). 테스트 `functions/call_overload_nested_deep.cy`, `call_overload_field_default_ambiguous_error.cy`.
+- 남은 지수(Fable 리뷰): 오버로드 집합에 템플릿 후보가 하나라도 있으면 기억하지 않는다(14겹 8초). 오버로드 호출의 lambda 인자
+  안에 든 오버로드 호출은 후보마다 lambda `Func`가 새로 생겨 키가 맞지 않는다(6겹 15.7초). 둘 다 전과 같은 시간이다.

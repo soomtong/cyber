@@ -1004,15 +1004,73 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
     }
 
     const nargs = pre_args.len + end_args.len;
-    var loc: []*ir.Expr = undefined;
-    if (!req_value) {
-        loc = try c.ir.allocArray(*ir.Expr, nargs);
-    }
 
     c.overload_match_depth += 1;
     defer {
         c.overload_match_depth -= 1;
-        if (c.overload_match_depth == 0) c.ambiguity_checked.clearRetainingCapacity();
+        if (c.overload_match_depth == 0) {
+            c.ambiguity_checked.clearRetainingCapacity();
+            c.overload_picked.clearRetainingCapacity();
+        }
+    }
+
+    // A call nested in the arguments of another overloaded call is analyzed again for each candidate of the parent,
+    // with the same locals and arguments: what it picked before it picks again. The candidates before that one
+    // failed (in the same passes), so it alone is tried. Should it fail all the same, every candidate is tried.
+    if (req_value or c.semaProcs.items.len == 0 or !plainRtOverloads(func_sym)) {
+        return matchFuncSymAll(c, func_sym, pre_args, end_args, req_value, nargs, node);
+    }
+    const pick_key = OverloadPickKey{ .node = node, .func_sym = func_sym, .func = c.proc().func,
+        .ct_block_gen = c.ct_block_gen, .resolve_ctx = resolveCtxId(c) };
+    if (c.overload_picked.get(pick_key)) |picked| {
+        if (try matchPickedOverload(c, picked, pre_args, end_args, nargs, node)) |res| return res;
+    }
+    const res = try matchFuncSymAll(c, func_sym, pre_args, end_args, req_value, nargs, node);
+    try c.overload_picked.put(c.alloc, pick_key, res.func);
+    return res;
+}
+
+pub const OverloadPickKey = struct {
+    node: *ast.Node,
+    func_sym: *cy.sym.FuncSym,
+    func: ?*cy.Func,
+    ct_block_gen: u32,
+    resolve_ctx: usize,
+};
+
+/// Whether every overload is a runtime function without template parameters: `matchFuncSymAll` then tries each in
+/// its exact pass and then its passes with conversions, and nothing else.
+fn plainRtOverloads(func_sym: *cy.sym.FuncSym) bool {
+    var next: ?*cy.Func = func_sym.first;
+    while (next) |func| : (next = func.next) {
+        if (func.info.const_eval_only) return false;
+        if (func.type == .generic or func.type == .unresolved) return false;
+    }
+    return true;
+}
+
+/// `matchFuncSymAll` with only `func` as the candidate, in the same passes. Null when it does not match.
+fn matchPickedOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node,
+    nargs: usize, node: *ast.Node) !?FuncSymResult {
+    const loc = try c.ir.allocArray(*ir.Expr, nargs);
+    const saved_span_args = c.no_span_args;
+    defer c.no_span_args = saved_span_args;
+    c.no_span_args = CallArgs{ .pre = pre_args, .end = end_args };
+    var match_err: FuncMatchError = undefined;
+    if (try matchRtOverload(c, func, pre_args, end_args, loc, true, &match_err, node)) |res| return res;
+    for ([_]bool{ false, true }) |span| {
+        c.no_span_args = if (span) null else CallArgs{ .pre = pre_args, .end = end_args };
+        if (try matchRtOverload(c, func, pre_args, end_args, loc, false, &match_err, node)) |res| return res;
+    }
+    return null;
+}
+
+/// `matchFuncSym` that tries every overload.
+fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Argument, end_args: []const *ast.Node,
+    req_value: bool, nargs: usize, node: *ast.Node) anyerror!FuncSymResult {
+    var loc: []*ir.Expr = undefined;
+    if (!req_value) {
+        loc = try c.ir.allocArray(*ir.Expr, nargs);
     }
 
     var best_func = func_sym.first;
@@ -1271,7 +1329,7 @@ fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const
     while (next_generic) |func| : (next_generic = func.next) {
         if (!func.info.const_eval_only and func.type == .generic) return;
     }
-    const key = AmbiguityKey{ .node = node, .func = c.proc().func, .ct_block_gen = c.ct_block_gen };
+    const key = AmbiguityKey{ .node = node, .func = c.proc().func, .ct_block_gen = c.ct_block_gen, .resolve_ctx = resolveCtxId(c) };
     if (c.ambiguity_checked.contains(key)) return;
     if (num_calls == 0) {
         try checkAmbiguousArgs(c, func_sym, pre_args, end_args, pre_args, end_args, nargs, node);
@@ -1285,7 +1343,22 @@ pub const AmbiguityKey = struct {
     node: *ast.Node,
     func: ?*cy.Func,
     ct_block_gen: u32,
+    resolve_ctx: usize,
 };
+
+/// The symbol or function of the innermost resolve context. The same node is analyzed with other types under
+/// another one while an overloaded call is matched: the default of a field of a template type, for each instance
+/// (`Box[float]{}` and `Box[int]{}` as arguments of one call).
+fn resolveCtxId(c: *cy.Chunk) usize {
+    const items = c.resolve_stack.items;
+    if (items.len == 0) return 0;
+    const top = items[items.len - 1];
+    return switch (top.type) {
+        .chunk => @intFromPtr(top.chunk),
+        .func => @intFromPtr(top.data.func),
+        .sym => @intFromPtr(top.data.sym),
+    };
+}
 
 /// `checkAmbiguousCall` with call arguments, which are analyzed once.
 fn checkAmbiguousCallArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Argument, end_args: []const *ast.Node,

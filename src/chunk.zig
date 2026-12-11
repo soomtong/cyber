@@ -247,6 +247,10 @@ pub const Chunk = struct {
     /// overloaded call is matched (`overload_match_depth`): elsewhere the same node can be analyzed with other types
     /// (a field default of a template type).
     ambiguity_checked: std.AutoHashMapUnmanaged(cy.sema_func.AmbiguityKey, void) = .empty,
+    /// The overload that a nested overloaded call picked (`sema_func.matchFuncSym`), kept like `ambiguity_checked`.
+    /// The parent analyzes its arguments again for each candidate; the nested call then tries only the overload it
+    /// picked before, instead of every candidate again, which grew with the power of the nesting depth (findings N-31).
+    overload_picked: std.AutoHashMapUnmanaged(cy.sema_func.OverloadPickKey, *cy.Func) = .empty,
     overload_match_depth: u32 = 0,
     /// Counts the compile-time blocks that were expanded (`ct_inline.pushCtBlock`).
     ct_block_gen: u32 = 0,
@@ -562,6 +566,7 @@ pub const Chunk = struct {
         self.try_moves.deinit(self.alloc);
         self.move_undo.deinit(self.alloc);
         self.ambiguity_checked.deinit(self.alloc);
+        self.overload_picked.deinit(self.alloc);
         self.lambda_ctxs.deinit(self.alloc);
         self.infer_ret_memo.deinit(self.alloc);
         self.call_arg_borrows.deinit(self.alloc);

@@ -24,7 +24,8 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 | 함수 · 메서드 · 람다 · 함수 타입의 매개변수 | 255 | `FuncSig.numParams() u8` · `Proc.numParams u8` · `ir.Call.numArgs u8` | `Too many parameters. A function can have at most 255 parameters.` | `04096230`. `checkParamLimit`(`resolveFuncSig` · `pushLambdaFuncParams` · `sema_type.resolveFuncType`) |
 | C 가변 인자 함수 호출의 인자(고정 매개변수 포함) | 255 | `ir.Call.numArgs u8` | `Too many arguments. A call can have at most 255 arguments.` | `04096230`. `checkArgLimit`(`sema_func.getVmCVariantFunc`). 일반 호출은 매개변수 한계가 먼저 막는다 |
 | 구조체 · cstruct 필드 | 255 | init IR `nargs u8` · `ir.Field.idx u8` | `Too many fields. A struct can have at most 255 fields.` | `04096230`. `checkFieldLimit`(`resolveStructFields`는 256번째 필드 위치에, `reifyStructType`은 타입 노드에) |
-| 바이트코드 레지스터 번호 | 65535 | `Inst.val u16`(피연산자 슬롯) | 지역 한계가 먼저 걸려 닿지 않음 | 한계 아님 |
+| 값 타입의 크기(구조체 · 벡터 `[N]T` · 옵션 · 결과 · choice · cunion) | 65535바이트 | `new`의 크기, `load_n` · `store_n`의 크기, 필드 오프셋(`Inst.val u16`, 바이트 단위) | `The type `X` is too large: N bytes. A value can be at most 65535 bytes. Keep large data in a slice (`[]T`).`(크기 곱이 usize를 넘으면 바이트 수 없이) | 2026-12-11 오류, findings N-24. `sema_type.checkValueSize`(레이아웃을 정하는 여덟 곳). `[N]T`의 `elem_size * n`은 넘침을 검사한다. 수정 전: `[9000]int`의 `^` 승격이 `gen_lift`, `[70000]int` 지역이 `reserve_reg`에서 `@intCast` panic |
+| 함수 프레임의 레지스터 슬롯(반환 · 호출 정보 · 매개변수 · 지역 · 임시) | 65535슬롯(8바이트, 약 512 KiB) | `Reg = u16`(피연산자 슬롯) | `The function's locals and temporaries are too large. A function frame can hold at most 65535 slots of 8 bytes. Keep large data in a slice (`[]T`).` | 2026-12-11 오류, N-24. `bc_gen.reserve_reg_at`. 지역은 선언 위치, 임시는 함수 위치에 보고한다. 값 한계만으로는 막히지 않는다(`[8191]int` 지역 여덟 개). 수정 전 'integer overflow' panic |
 | 문자열 리터럴 길이(보간 문자열의 조각 포함) | 65535바이트 | `pushConstString`의 `len << 48`(16비트), `vm.c` `CONST_STR` | `String literal too long. A string literal can have at most 65535 bytes. Split it and join the parts at runtime.` | `10f8290b` 컴파일 오류. `bc_gen.max_str_literal_len`, F-24. 수정 전에는 길이가 잘렸다(65536 → 0, 70000 → 4464) |
 | 점프 거리. `jump`(`break` · `continue` · 루프 끝 · if 갈래 끝) · `release` · `release_opt` | 32767 명령 슬롯 | `vm.c` `JUMP`의 `int16_t`, `Inst.val u16` | `Function body too large. A jump can span at most 32767 bytecode slots. Move part of the body into another function.` | `8560b025` 컴파일 오류. `chunk.zig` `checkJump` · `backJump`(`patchJumpToCurPc` · `patchBreaks` · `patchForBlockJumps` · `pushJumpBackTo`), F-09 |
 | 조건 점프 거리. `jump_f` · `jump_t`(앞으로만) | 65535 명령 슬롯 | `vm.c` `JUMP_F` · `JUMP_T`의 `pc += pc[2]`(부호 없음) | 같은 메시지, 65535 | `8560b025`. `patchJumpCondToCurPc` · `patchJumpNotCondToCurPc`. 수정 전: 32768~65535 슬롯의 앞 `jump`는 VM이 음수로 읽어 세그폴트, 그 이상은 `@intCast` panic |
@@ -54,6 +55,14 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
   파일의 메인 스택을 64 MiB로 둔다(`build.zig` `setMainStack`, wasm 제외. Zig 기본은 16 MiB이고 Linux에서는 시작 코드가
   rlimit을 그만큼 올린다). worker 스레드는 16 MiB라 Debug 빌드에서 `cy.eval`로 한계 가까이 중첩한 소스를 컴파일하면 아직 넘칠
   수 있다(ReleaseSafe는 약 6.4 MiB). C API 호스트는 컴파일하는 스레드의 스택을 그만큼 준비해야 한다.
+- 값 크기 · 프레임(N-24): behavior 테스트 `types/struct_too_large_error.cy`(65536바이트 구조체) · `types/vector_too_large_error.cy` ·
+  `functions/frame_too_large_error.cy`(`[8191]int` 지역 일곱 개와 반환 임시), 경계 `types/value_size_limit.cy`(65528바이트 구조체의
+  끝 필드를 값 · `^S`로 읽고 쓰기, `[65535]byte`, `[8191]int` 반환과 승격, `?[8190]int`, 32767바이트 너머 필드의 주소 `&p.c` ·
+  `&r.b[i]` · 정렬 안 된 `&u.c`). 리뷰가 찾은 같은 계통의 조용한 오답: `genAddressOfField`의 `add_i16`은 즉치를 부호 확장해
+  32768 이상 오프셋이 음수가 됐다. 그 오프셋은 `const_64` + `add`로 낸다. `load_*` · `store_*` · `load_n` · `store_n`의 오프셋은
+  부호 없는 u16이라 맞았다.
+- 감싸는 타입은 머리를 더한다: `?T` · `FutureValue[T]` 등은 `T`보다 8바이트 이상 커서 한계 가까운 `T`에서 먼저 걸린다. 그때 위치가
+  core 안(`next` 등)으로 찍힐 수 있다.
 - 타입 중첩의 시간(N-22): 파서 한계 아래의 타입 중첩은 겹 수에 선형이어야 한다. cte가 `^T`의 자식을 두 번 평가해 `^` 30겹이
   끝나지 않던 것을 고쳤다. lib-test `Nested pointer types compile in linear time.`: 매개변수 · 별칭의 `^` 60겹과 `^^%T` 추론. `[]T`는
   겹마다 `Slice` 인스턴스 하나(Debug 약 35 ms)라 990겹이 Debug 약 35초다. 병리가 아니라 인스턴스 비용으로 둔다.

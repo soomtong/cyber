@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-22 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-24 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,13 +111,23 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-22(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings N-24(사용자: "N-24 진행해")
+
+64 KiB 넘는 값 타입 · 512 KiB 넘는 프레임이 bc_gen의 u16 캐스트에서 호스트 panic하던 것. 값 타입 65535바이트
+(`sema_type.checkValueSize`, 레이아웃 여덟 곳, `[N]T` 곱 넘침 검사), 프레임 65535슬롯(`bc_gen.reserve_reg_at`, 임시는 `c.curNode`,
+인라인 중이면 함수 위치) 컴파일 오류. Fable 리뷰가 찾은 조용한 오답도 고침: `genAddressOfField`의 `add_i16`이 32768 이상 오프셋을
+부호 확장(`&p.c`가 엉뚱한 주소) → `const_64` + `add`. `resolveStructFields` 실패 시 `resolving_struct` errdefer, bc_gen의
+`pushChunkResolveContext` caller를 null로(오류마다 붙던 파일 첫 줄 trace 제거). behavior 4개(`types/struct_too_large_error` ·
+`vector_too_large_error` · `value_size_limit`, `functions/frame_too_large_error`), docs.md 한계 절, agent-guide 한 줄, unreleased 절,
+결정 표 두 줄. 남김: 감싸는 타입(`?T`, `FutureValue[T]`)이 한계 가까운 `T`에서 core 안 위치로 오류(문서에만 적음).
+다음 후보: N-23, O-23, O-19 · O-20, O-18.
+
+## 앞서 끝낸 일: findings N-22(사용자: "continue from the handoff")
 
 `^^^...T` 컴파일 시간이 겹마다 두 배이던 것. cte `.ref`가 자식을 `eval`한 뒤 `expand_template_ast`로 다시 평가했다. 평가한 값으로
 `expand_template2`(placeholder면 `infer_t`). lib-test `Nested pointer types compile in linear time.`, unreleased 절,
 `project_compiler_limits.md` 검증 줄. `[]`는 겹마다 Slice 인스턴스 약 35 ms(Debug)로 선형이라 둠. Fable 리뷰: 동등, 결함 없음.
 리뷰가 찾은 새 항목 N-23(`^float`만 `builtinTypeOverFunc` 보정 없음), N-24(`[2]` 16겹 값이 `reserve_reg` panic, 값 크기 한계 없음).
-다음 후보: N-24, N-23, O-23, O-19 · O-20, O-18.
 
 ## 앞서 끝낸 일: findings N-21(사용자: "continue from the handoff")
 

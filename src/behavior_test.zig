@@ -271,6 +271,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/payload_borrow_stack_grow.cy");
     run.case("functions/packed_borrow_stack_grow.cy");
     run.case("functions/too_many_locals_error.cy");
+    run.case("functions/frame_too_large_error.cy");
     run.case("functions/lambda.cy");
     run.case("functions/lambda_incompat_arg_error.cy");
     run.case("functions/main_func_overload_error.cy");
@@ -739,6 +740,9 @@ fn test_types(run: *Runner) void {
     run.case("types/struct_init_undeclared_field_error.cy");
     run.case("types/struct_set_undeclared_field_error.cy");
     run.case("types/struct_too_many_fields_error.cy");
+    run.case("types/struct_too_large_error.cy");
+    run.case("types/vector_too_large_error.cy");
+    run.case("types/value_size_limit.cy");
     run.case("types/struct_require_field_error.cy");
     run.case("types/struct_nested.cy");
     run.case("types/template_choices.cy");

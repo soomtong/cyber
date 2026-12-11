@@ -554,6 +554,7 @@ pub fn resolve_cunion_type(c: *cy.Chunk, c_union: *cy.types.CUnion, node: *ast.N
         size += alignment - rem;
     }
 
+    try checkValueSize(c, @ptrCast(c_union), size, node);
     c_union.size = @intCast(size);
     c_union.alignment = alignment;
     c_union.fields_arr[0] = .{ .sym = undefined, .type = c.sema.void_t, .offset = 0 };
@@ -664,6 +665,7 @@ pub fn declare_choice_cases(c: *cy.Chunk, choice_t: *cy.types.Choice, decl: *ast
     }
 
     const sym = choice_t.base.sym();
+    try checkValueSize(c, @ptrCast(choice_t), size, @ptrCast(decl));
     choice_t.size = @intCast(size);
     choice_t.alignment = alignment;
     choice_t.fields_arr[0] = .{ .sym = undefined, .type = c.sema.i64_t, .offset = 0 };
@@ -941,6 +943,7 @@ pub fn reifyStructType(c: *cy.Chunk, struct_t: *cy.types.Struct, user_fields: []
         offset += alignment - rem;
     }
 
+    try checkValueSize(c, @ptrCast(struct_t), offset, node);
     struct_t.alignment = alignment;
     struct_t.size = @intCast(offset);
     struct_t.fields_ptr = fields.ptr;
@@ -1027,6 +1030,8 @@ fn reportNoCopyInSlice(c: *cy.Chunk, inst_t: *cy.Type, arg_t: *cy.Type, fallback
 
 pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.StructDecl) !void {
     struct_t.resolving_struct = true;
+    // A failed resolve does not leave the struct marked, or a later resolve would report a circular dependency.
+    errdefer struct_t.resolving_struct = false;
     std.debug.assert(!struct_t.base.isResolved());
 
     // Load fields.
@@ -1149,6 +1154,7 @@ pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.
         offset += alignment - rem;
     }
 
+    try checkValueSize(c, @ptrCast(struct_t), offset, @ptrCast(decl));
     struct_t.alignment = alignment;
     struct_t.size = @intCast(offset);
     struct_t.fields_ptr = fields.ptr;
@@ -1515,6 +1521,22 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
     return c.sema.ensureFuncSig2(@ptrCast(c.func_param_stack.items[start..]), ret_t, func_type.extern_ != null, null);
 }
 
+/// The largest value type in bytes. Bytecode operands that hold the size of a value or a byte offset into it
+/// (`new`, `load_n`, `store_n`, field offsets) are 16 bits wide (N-24).
+pub const max_value_size: usize = std.math.maxInt(u16);
+
+fn checkValueSize(c: *cy.Chunk, type_: *cy.Type, size: usize, node: *ast.Node) !void {
+    if (size <= max_value_size) {
+        return;
+    }
+    const name = try c.sema.allocTypeName(type_);
+    defer c.alloc.free(name);
+    if (size == std.math.maxInt(usize)) {
+        return c.reportErrorFmt("The type `{}` is too large. A value can be at most 65535 bytes. Keep large data in a slice (`[]T`).", &.{v(name)}, node);
+    }
+    return c.reportErrorFmt("The type `{}` is too large: {} bytes. A value can be at most 65535 bytes. Keep large data in a slice (`[]T`).", &.{v(name), v(size)}, node);
+}
+
 pub fn resolvePartialVectorType(c: *cy.Chunk, array_t: *cy.types.PartialVector, decl: *ast.Node) !void {
     if (array_t.base.isResolved()) {
         return;
@@ -1524,7 +1546,9 @@ pub fn resolvePartialVectorType(c: *cy.Chunk, array_t: *cy.types.PartialVector, 
     const has_managed_child = array_t.elem_t.isManaged();
     const has_copy_child = array_t.elem_t.has_copy_ctor();
     const elem_size = array_t.elem_t.size();
-    array_t.size = 8 + elem_size * array_t.n;
+    const size = std.math.add(usize, 8, std.math.mul(usize, elem_size, array_t.n) catch std.math.maxInt(usize)) catch std.math.maxInt(usize);
+    try checkValueSize(c, @ptrCast(array_t), size, decl);
+    array_t.size = size;
 
     array_t.base.info.managed = has_managed_child;
     array_t.base.info.copy_base = has_copy_child;
@@ -1546,7 +1570,9 @@ pub fn resolveVectorType(c: *cy.Chunk, array_t: *cy.types.Vector, decl: *ast.Nod
     const has_managed_child = array_t.elem_t.isManaged();
     const has_copy_child = array_t.elem_t.has_copy_ctor();
     const elem_size = array_t.elem_t.size();
-    array_t.size = elem_size * array_t.n;
+    const size = std.math.mul(usize, elem_size, array_t.n) catch std.math.maxInt(usize);
+    try checkValueSize(c, @ptrCast(array_t), size, decl);
+    array_t.size = size;
 
     array_t.base.info.managed = has_managed_child;
     array_t.base.info.copy_base = has_copy_child;
@@ -1599,6 +1625,7 @@ pub fn resolveResultType(c: *cy.Chunk, res_t: *cy.types.Result, decl: *ast.Node)
     // _ = try c.declareChoiceCase(@ptrCast(sym), "none", @ptrCast(res_t), 0, c.sema.void_t, decl);
     // _ = try c.declareChoiceCase(@ptrCast(sym), "some", @ptrCast(res_t), 1, res_t.child_t, decl);
 
+    try checkValueSize(c, @ptrCast(res_t), size, decl);
     res_t.size = @intCast(size);
     res_t.alignment = alignment;
     res_t.fields_arr[0] = .{ .sym = undefined, .type = c.sema.i64_t, .offset = 0 };
@@ -1650,6 +1677,7 @@ pub fn resolveOptionType(c: *cy.Chunk, option_t: *cy.types.Option, decl: *ast.No
         if (rem > 0) {
             size += alignment - rem;
         }
+        try checkValueSize(c, @ptrCast(option_t), size, decl);
         option_t.size = @intCast(size);
         option_t.alignment = alignment;
         option_t.fields_arr[0] = .{ .sym = undefined, .type = c.sema.i64_t, .offset = 0 };

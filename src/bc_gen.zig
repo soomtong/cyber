@@ -124,7 +124,7 @@ pub fn genAll(c: *cy.Compiler) !void {
     for (c.newChunks()) |chunk| {
         log.tracev("Perform codegen for chunk{}: {s}", .{chunk.id, chunk.srcUri});
 
-        try sema_resolve.pushChunkResolveContext(chunk, @ptrCast(chunk.ast.root));
+        try sema_resolve.pushChunkResolveContext(chunk, null);
         defer sema_resolve.popResolveContext(chunk);
 
         try genChunk(chunk);
@@ -930,7 +930,16 @@ fn genAddressOfField(c: *cy.Chunk, data: *ir.Field, cstr: Cstr, node: *ast.Node)
         recv = try genAddressOf2(c, rec.rec, Cstr.localOrTemp(), node);
     }
 
-    try c.pushCode(.add_i16, &.{ dst.reg, recv.reg, @intCast(rec.off + offset)}, node);
+    const field_off = rec.off + offset;
+    if (field_off <= std.math.maxInt(i16)) {
+        try c.pushCode(.add_i16, &.{ dst.reg, recv.reg, @intCast(field_off)}, node);
+    } else {
+        // `add_i16` sign-extends its immediate: an offset from 32768 up would point before the record (N-24).
+        const offv = GenValue.initTemp(try reserve_reg_at(c, c.sema.i64_t, node));
+        try genConst64_(c, field_off, offv.reg, node);
+        try pushInlineBinExpr(c, .add, dst, recv.reg, offv.reg, node);
+        try pop_temp_value(c, offv, node);
+    }
 
     try pop_temp_value(c, recv, node);
     return dst;
@@ -2940,15 +2949,29 @@ fn reserve_local(c: *Chunk, local_id_: usize, local_t: *cy.Type, node: *ast.Node
     }
     std.debug.assert(local_id == c.bc_local_map.items.len);
 
-    const reg = try reserve_reg(c, local_t);
+    const reg = try reserve_reg_at(c, local_t, node);
     try c.bc_local_map.append(c.alloc, .{ .reg = reg, .kind = .reg });
     return reg;
 }
 
+/// The register slots of a function frame: returns, call info, parameters, locals and temporaries. A register is a
+/// 16-bit operand (N-24).
+const max_frame_regs: usize = std.math.maxInt(Reg);
+
 fn reserve_reg(c: *Chunk, local_t: *cy.Type) !Reg {
+    // A temporary is reported at the statement being generated. The statement of an inlined callee belongs to the
+    // callee's source, so it is reported at the function instead.
+    const node = if (c.inline_ctx == null) c.curNode orelse c.cur_proc.debugNode else c.cur_proc.debugNode;
+    return reserve_reg_at(c, local_t, node);
+}
+
+fn reserve_reg_at(c: *Chunk, local_t: *cy.Type, node: *ast.Node) !Reg {
     const reg = c.cur_proc.reg_end;
     log.tracev("reserve reg: {} {s}", .{reg, local_t.name()});
     const reg_size = type_reg_size(local_t);
+    if (@as(usize, reg) + reg_size > max_frame_regs) {
+        return c.reportErrorFmt("The function's locals and temporaries are too large. A function frame can hold at most 65535 slots of 8 bytes. Keep large data in a slice (`[]T`).", &.{}, node);
+    }
     try c.buf.ptr_layout_builder.resize(c.alloc, reg + reg_size);
 
     c.cur_proc.reg_end += @intCast(reg_size);

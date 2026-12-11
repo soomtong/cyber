@@ -1651,6 +1651,7 @@ fn gen_call_trait(c: *Chunk, expr: *ir.CallTrait, cstr: Cstr, node: *ast.Node) !
     try c.pushFCode(.call_trait, &.{inst.base, @intCast(expr.vtable_idx) }, node);
     try push_site_ptr_layout(c, pc);
     try push_cancel_site(c, @intFromPtr(expr), pc);
+    try push_chk_err_set_dyn(c, inst, ret_t, node);
 
     return endCall(c, inst, ret_t, node);
 }
@@ -1784,6 +1785,20 @@ fn push_chk_err_set(c: *Chunk, ret: Reg, func: *cy.Func, node: *ast.Node) !void 
     const start = c.buf.ops.items.len;
     try c.pushFCode(.chk_err_set, &.{ ret, @intFromBool(is_result), 0, 0, 0 }, node);
     c.buf.setOpArgU48(start + 3, @intCast(@intFromPtr(func)));
+}
+
+/// `push_chk_err_set` after a call through a function value, a function union or a trait (`f('x')` with
+/// `f := host.check`): the callee is not known here, and it can be a `#[bind]` function. A script function keeps
+/// to its set, so the check never fails. The operand is the return type (mode bit 2).
+/// See `docs/decisions/project_error_sets.md` "함수 값으로 부른 `#[bind]`".
+fn push_chk_err_set_dyn(c: *Chunk, inst: CallInst, ret_t: *cy.Type, node: *ast.Node) !void {
+    if (inst.ret.type == .discard) return;
+    const is_result = ret_t.kind() == .result;
+    const err_t = if (is_result) ret_t.cast(.result).err_t else ret_t;
+    if (cy.types.errSetOf(err_t) == null) return;
+    const start = c.buf.ops.items.len;
+    try c.pushFCode(.chk_err_set, &.{ inst.ret.reg, @as(u16, @intFromBool(is_result)) | 2, 0, 0, 0 }, node);
+    c.buf.setOpArgU48(start + 3, @intCast(@intFromPtr(ret_t)));
 }
 
 /// State while generating an inlined callee body. See `docs/decisions/project_bc_inline.md`.
@@ -2311,6 +2326,7 @@ fn gen_call_union(c: *Chunk, expr: *ir.CallUnion, cstr: Cstr, node: *ast.Node) !
     try c.pushFCode(.call_union, &.{inst.base}, node);
     try push_site_ptr_layout(c, pc);
     try push_cancel_site(c, @intFromPtr(expr), pc);
+    try push_chk_err_set_dyn(c, inst, ret_t, node);
 
     try pop_regs(c, arg_start, node);
     return endCall(c, inst, ret_t, node);
@@ -2340,6 +2356,7 @@ fn gen_call_ptr(c: *Chunk, expr: *ir.CallPtr, cstr: Cstr, node: *ast.Node) !GenV
     try c.pushFCode(.call_ptr, &.{inst.base}, node);
     try push_site_ptr_layout(c, pc);
     try push_cancel_site(c, @intFromPtr(expr), pc);
+    try push_chk_err_set_dyn(c, inst, ret_t, node);
 
     return endCall(c, inst, ret_t, node);
 }

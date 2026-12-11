@@ -349,8 +349,8 @@ n := int.parse(s) !else |err|:
   `bc_gen.push_chk_err_set`이 `call_host` 뒤에 opcode `chk_err_set`을 넣고, 결과는 오류 case(tag 0)일 때만 `vm.zCheckErrSet`이
   `ErrorSet.has`로 찾아 집합 밖이면 panic('Native function `os.f` returned `error.Foo`, which is not in `os.Error`.')한다. 성공
   경로에는 opcode dispatch와 tag 비교 한 번이 남는다(host 호출 명령에는 fn 포인터뿐이라 모든 host 호출에서 메타데이터를 찾는 안을
-  피함). 함수 값(`call_ptr`) · trait vtable · 결과를 버리는 호출 · `-> ?E` · 컴파일 타임 평가는 검사하지 않으므로, 네이티브가 낼
-  수 있는 이름은 여전히 모두 집합에 넣는다. `cl_future_complete_error`는 `Future[E!U]`에 집합 밖 이름이면 `false`다. 2026-12-01
+  피함). 결과를 버리는 호출 · `-> ?E` · 컴파일 타임 평가는 검사하지 않으므로, 네이티브가 낼 수 있는 이름은 여전히 모두 집합에
+  넣는다. 함수 값 · trait는 아래 "함수 값으로 부른 `#[bind]`". `cl_future_complete_error`는 `Future[E!U]`에 집합 밖 이름이면 `false`다. 2026-12-01
   점검: std · core에 닫힌 집합을 돌려주는 `#[bind]`는 없다(닫힌 집합 함수는 모두 `.cy` 구현).
 - trait 메서드와 함수 타입의 반환 집합은 공변이다("변성 (2026-12-01)"). `io.Reader.read`는 열린 `!int`이고, 그것을 구현하는
   `os.File.read(buf [&]byte)` · `write`는 `os.Error!int`다(전에는 사양 12 때문에 `!int`로 남았다).
@@ -495,3 +495,21 @@ n := int.parse(s) !else |err|:
 - `when`처럼 `E`를 쓰는 매개변수에 이름 있는 함수를 넘기면 그 집합이 정확히 맞아야 한다(매개변수 불공변, 사양 12의 개정).
   `fn(e error) -> bool`은 `fn(Fail) -> bool` 자리에 맞지 않는다. 문서에 적었다.
 - 시험: `types/error_set_infer_param.cy`, `types/error_set_infer_placeholder_error.cy`, `modules/retry_error_set_error.cy`.
+
+## 함수 값으로 부른 `#[bind]` (2026-12-11, findings O-15)
+
+`f := host.check; f('gone')`은 검사 없이 집합 밖 이름을 `host.Err` 값으로 흘렸고, `else` 없는 `switch`가 호스트를 abort시켰다.
+호출 자리가 피호출자를 모르기 때문이다(higher-order cast, Findler · Felleisen 2002).
+
+- `call_ptr` · `call_union` · `call_trait` 뒤에, 시그니처의 반환이 닫힌 집합(`E`, `E!T`)이면 `chk_err_set`을 붙인다
+  (`bc_gen.push_chk_err_set_dyn`). mode 비트 2가 서면 피연산자는 `*cy.Func`가 아니라 반환 타입이다. 결과를 버리는 호출은 뺀다.
+- panic 'A native function called through a function value or a trait returned `error.Foo`, which is not in `mod.Error`.'.
+  피호출자 이름은 모른다.
+- 스크립트 함수는 컴파일러가 집합을 지키게 하므로 검사는 늘 통과한다. 비용은 `E!T`의 성공 경로면 dispatch와 tag 비교 하나,
+  `-> E`와 오류 case면 `zCheckErrSet`의 집합 찾기까지다. std · core에서 붙는 곳은 `retry`의 콜백 호출뿐이다. 공변
+  (`fn() -> Sub`를 `fn() -> Wide`로 받음)이면 넓은 집합으로 검사하는데, `switch`도 그 정적 타입으로 하므로 충분하다.
+- 검사하는 반환은 집합 자체나 그것의 result(`E`, `E!T`)뿐이다. 다른 타입 안의 집합(`?E`, 필드, `[]E`, `P!E`의 payload)은 직접
+  호출과 같이 검사하지 않는다.
+- 버린 안: 함수 값을 만들 때 검사 thunk로 감싸기(08장 Q4 (b)). VM 함수를 합성해야 하고 값의 동일성(`==`)이 바뀐다. host 호출마다
+  fn 포인터로 메타데이터를 찾는 안은 모든 host 호출에 비용이 든다.
+

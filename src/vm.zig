@@ -1518,12 +1518,13 @@ fn zPanicGlobalOffMain(t: *cy.Thread, sym_bits: u64) callconv(.c) void {
     _ = t.ret_panic_fmt("A spawned thread cannot use the global `{}`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.", &.{cy.fmt.v(sym.name())});
 }
 
-/// `chk_err_set`: whether the error `err` that the `#[bind]` function `func_bits` (a `*cy.Func`) gave is a name of
-/// the error set of its return type. Not, and the call panics: the compiler trusts the declaration (`switch`
+/// `chk_err_set`: whether the error `err` that the `#[bind]` function `func_bits` (a `*cy.Func`, or with `mode` bit 2
+/// the return `*cy.Type` of a call through a value) gave is a name of the error set of its return type. Not, and the call panics: the compiler trusts the declaration (`switch`
 /// without `else`), so a name from outside the set would match no case.
-fn zCheckErrSet(t: *cy.Thread, func_bits: u64, err: u64) callconv(.c) bool {
-    const func: *cy.Func = @ptrFromInt(@as(usize, @intCast(func_bits)));
-    const ret_t = func.sig.ret;
+fn zCheckErrSet(t: *cy.Thread, func_bits: u64, err: u64, mode: u16) callconv(.c) bool {
+    const dyn = (mode & 2) != 0;
+    const func: ?*cy.Func = if (dyn) null else @ptrFromInt(@as(usize, @intCast(func_bits)));
+    const ret_t = if (func) |f| f.sig.ret else @as(*cy.Type, @ptrFromInt(@as(usize, @intCast(func_bits))));
     const err_t = if (ret_t.kind() == .result) ret_t.cast(.result).err_t else ret_t;
     const set = cy.types.errSetOf(err_t).?;
     if (err <= std.math.maxInt(u32) and set.has(@intCast(err))) return true;
@@ -1531,7 +1532,7 @@ fn zCheckErrSet(t: *cy.Thread, func_bits: u64, err: u64) callconv(.c) bool {
     return false;
 }
 
-fn panicNativeErrSet(t: *cy.Thread, func: *cy.Func, err: u64, err_t: *cy.Type) void {
+fn panicNativeErrSet(t: *cy.Thread, func: ?*cy.Func, err: u64, err_t: *cy.Type) void {
     @branchHint(.cold);
     const s = t.c.vm.sema;
     var buf = std.Io.Writer.Allocating.init(t.alloc);
@@ -1544,7 +1545,19 @@ fn panicNativeErrSet(t: *cy.Thread, func: *cy.Func, err: u64, err_t: *cy.Type) v
     _ = t.ret_panic(buf.written());
 }
 
-fn writeNativeErrSetPanic(s: *cy.Sema, w: *std.Io.Writer, func: *cy.Func, err: u64, err_t: *cy.Type) !void {
+fn writeNativeErrSetPanic(s: *cy.Sema, w: *std.Io.Writer, func_opt: ?*cy.Func, err: u64, err_t: *cy.Type) !void {
+    const func = func_opt orelse {
+        // A call through a function value or a trait: only a `#[bind]` function can break the set.
+        try w.writeAll("A native function called through a function value or a trait");
+        if (err < s.symbols.items.len) {
+            try w.print(" returned `error.{s}`, which is not in `", .{s.symbols.items[@intCast(err)]});
+        } else {
+            try w.print(" returned the unknown symbol {}, which is not in `", .{err});
+        }
+        try cy.types.writeTypeName(s, w, err_t, null);
+        try w.writeAll("`.");
+        return;
+    };
     try w.writeAll("Native function `");
     // A function of another module is written with its module name (`os.read_file`), as an error set is
     // (`sym.errSetModuleName`). A core function is global.

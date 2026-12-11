@@ -942,7 +942,7 @@ void z_log(ZThread* t, const char* msg, size_t len);
 bool zCheckDoubleFree(ZThread* t, HeapObject* obj);
 bool zCheckRetainDanglingPointer(ZThread* t, HeapObject* obj);
 void z_panic_unexpected_choice(ZThread* t, int64_t exp, int64_t act);
-bool zCheckErrSet(ZThread* t, u64 func, u64 err);
+bool zCheckErrSet(ZThread* t, u64 func_or_ret_type, u64 err, u16 mode);
 void zPanicGlobalOffMain(ZThread* t, u64 sym);
 void zFree(ZThread* t, Bytes bytes);
 Bytes zGetTypeName(ZVM* vm, TypeId id);

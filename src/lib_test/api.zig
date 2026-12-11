@@ -258,16 +258,31 @@ test "A bind function that returns an error set panics for an error outside the 
             ret.* = @intCast(C.symbol(C.thread_vm(t_), if (n == 0) "B" else "Foo"));
             return C.RetOk;
         }
+        /// `name` as a method of `N` for a trait: the receiver comes first.
+        fn nameOf(t_: *C.Thread) callconv(.c) C.Ret {
+            const ret = C.thread_ret(t_, u64);
+            _ = C.thread_param(t_, *const i64);
+            const n = C.thread_int(t_);
+            ret.* = @intCast(C.symbol(C.thread_vm(t_), if (n == 0) "B" else "Foo"));
+            return C.RetOk;
+        }
         fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
             if (std.mem.eql(u8, C.from_bytes(uri), "mod")) {
                 C.mod_add_func(mod, "get", C.BIND_FUNC(&get));
                 C.mod_add_func(mod, "name", C.BIND_FUNC(&name));
+                C.mod_add_func(mod, "N.name_of", C.BIND_FUNC(&nameOf));
                 res[0].src = C.to_bytes(
                     \\type Error error:
                     \\    case A
                     \\    case B
                     \\#[bind] fn get(n int) -> Error!int
                     \\#[bind] fn name(n int) -> Error
+                    \\type Namer trait:
+                    \\    fn name_of(n int) -> Error
+                    \\type N:
+                    \\    with Namer
+                    \\    k int
+                    \\#[bind] fn (&N) name_of(n int) -> Error
                 );
                 return true;
             } else {
@@ -312,6 +327,72 @@ test "A bind function that returns an error set panics for an error outside the 
         const report = C.vm_error_summary(vm);
         defer C.vm_freeb(vm, report);
         try zt.expect(std.mem.find(u8, report, "panic: Native function `mod.name` returned `error.Foo`, which is not in `mod.Error`.") != null);
+    }
+
+    // Through a function value the callee is not known at the call, so the check goes by the return type. A
+    // `switch` without `else` on the result used to abort the host (findings O-15).
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use mod
+        \\use test
+        \\f := mod.name
+        \\test.eq(f(0), error.B)
+        \\g := mod.get
+        \\test.eq(g(4)!, 8)
+    , &res));
+    const dyn_msg = "panic: A native function called through a function value or a trait returned `error.Foo`, which is not in `mod.Error`.";
+    try zt.eq(C.ErrorPanic, C.vm_eval(vm,
+        \\use mod
+        \\fn d(e mod.Error) -> str:
+        \\    switch e:
+        \\        case .A: return 'a'
+        \\        case .B: return 'b'
+        \\f := mod.name
+        \\print(d(f(1)))
+    , &res));
+    {
+        const report = C.vm_error_summary(vm);
+        defer C.vm_freeb(vm, report);
+        try zt.expect(std.mem.find(u8, report, dyn_msg) != null);
+    }
+    try zt.eq(C.ErrorPanic, C.vm_eval(vm,
+        \\use mod
+        \\fn call(h fn(int) -> mod.Error!int) -> int:
+        \\    return h(1) !else 0
+        \\print(call(mod.get))
+    , &res));
+    {
+        const report = C.vm_error_summary(vm);
+        defer C.vm_freeb(vm, report);
+        try zt.expect(std.mem.find(u8, report, dyn_msg) != null);
+    }
+    // A function union and a trait.
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use mod
+        \\use test
+        \\var g Func[fn(int) -> mod.Error] = mod.name
+        \\test.eq(g(0), error.B)
+        \\var m ^Dyn[mod.Namer] = ^mod.N{k=1}
+        \\test.eq(m.name_of(0), error.B)
+    , &res));
+    try zt.eq(C.ErrorPanic, C.vm_eval(vm,
+        \\use mod
+        \\var g Func[fn(int) -> mod.Error] = mod.name
+        \\print(g(1))
+    , &res));
+    {
+        const report = C.vm_error_summary(vm);
+        defer C.vm_freeb(vm, report);
+        try zt.expect(std.mem.find(u8, report, dyn_msg) != null);
+    }
+    try zt.eq(C.ErrorPanic, C.vm_eval(vm,
+        \\use mod
+        \\var m ^Dyn[mod.Namer] = ^mod.N{k=1}
+        \\print(m.name_of(1))
+    , &res));
+    {
+        const report = C.vm_error_summary(vm);
+        defer C.vm_freeb(vm, report);
+        try zt.expect(std.mem.find(u8, report, dyn_msg) != null);
     }
 }
 

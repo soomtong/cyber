@@ -766,8 +766,15 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
         },
         .chk_err_set => {
             const ptr_int = std.mem.readInt(u48, @ptrCast(pc + 3), .little);
-            const func: *cy.Func = @ptrFromInt(@as(usize, @intCast(ptr_int)));
-            try w.print("%{} in {s}{s}", .{pc[1].val, func.name(), if (pc[2].val == 1) " result" else ""});
+            const result = if ((pc[2].val & 1) != 0) " result" else "";
+            if ((pc[2].val & 2) != 0) {
+                const ret_t: *cy.Type = @ptrFromInt(@as(usize, @intCast(ptr_int)));
+                const err_t = if (ret_t.kind() == .result) ret_t.cast(.result).err_t else ret_t;
+                try w.print("%{} in {s}{s} (call through a value)", .{pc[1].val, err_t.name(), result});
+            } else {
+                const func: *cy.Func = @ptrFromInt(@as(usize, @intCast(ptr_int)));
+                try w.print("%{} in {s}{s}", .{pc[1].val, func.name(), result});
+            }
         },
         .unwrap_addr => {
             const dst = pc[1].val;
@@ -1241,7 +1248,7 @@ pub const OpCode = enum(u8) {
     fn_union = vmc.CodeFN_UNION,
     extern_func = vmc.CodeExternFunc,
     /// After a call of a `#[bind]` function that returns an error set: panics when the error is not in the set.
-    /// [ret reg] [0: `E`, 1: `E!T`] [*cy.Func u48]
+    /// [ret reg] [0: `E`, 1: `E!T`, | 2: through a value, the operand is the return type] [*cy.Func or *cy.Type u48]
     chk_err_set = vmc.CodeCHK_ERR_SET,
     /// `const_64` for the address of a global that holds heap values: panics in a spawned thread.
     /// [dst] [address u64] [*cy.Sym u48]

@@ -572,6 +572,16 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
 - 고침(오탐): 리터럴의 일부를 넘긴 호출을 복합 대입에 쓰면(`t += rdm(W3{p=&m.*, q=&m.*}.p)`, `t += rdm([2]W{..}[k].p)`)
   '... a later call or change of this statement ...' 컴파일 오류이던 것.
 
+## 함수 값으로 부른 `#[bind]`의 error set 검사 (findings O-15)
+
+닫힌 error set을 돌려주는 `#[bind]` 함수를 함수 값으로 부르면(`f := host.check; f('gone')`) 호스트가 준 집합 밖 이름을 검사하지
+않았다. 그 값을 `else` 없는 `switch`에 넣으면 호스트 프로세스가 abort했다.
+
+- 고침(panic): 함수 값 · 함수 union · trait를 거친 호출도 시그니처의 반환 집합으로 검사한다. 집합 밖 이름은 'A native function
+  called through a function value or a trait returned `error.Foo`, which is not in `mod.Error`.' panic이다.
+- 반환이 닫힌 집합인 함수 값 호출에 검사 명령 하나가 더해진다(`E!T`의 성공은 tag 비교, `-> E`는 집합 찾기). 다른 타입 안의 집합
+  (`?E`, 필드) · 결과를 버리는 호출 · 컴파일 타임 호출은 전처럼 검사하지 않는다.
+
 ## `meta.load`의 읽기 범위 (findings O-14)
 
 `meta.load('/etc/hosts')`처럼 컴파일 타임에 아무 파일이나 읽었고, `deny_raw_ptrs` · `deny_spawn` · `deny_ffi`를 모두 켠 호스트에서도

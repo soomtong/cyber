@@ -1992,12 +1992,14 @@ beginSwitch:
         NEXT();
     }
     CASE(CHK_ERR_SET): {
-        // After a call of a `#[bind]` function that returns an error set (`E`, pc[2] == 0) or a result with one
-        // (`E!T`, pc[2] == 1): the error that the host gave must be a name of the set. The error case of a result
-        // has tag 0, so a success costs one compare.
+        // After a call of a `#[bind]` function that returns an error set (`E`, pc[2] bit 1 clear) or a result with
+        // one (`E!T`, bit 1 set): the error that the host gave must be a name of the set. The error case of a result
+        // has tag 0, so a success costs one compare. Mode bit 2: a call through a function value, a function union
+        // or a trait, and the operand is the return type instead of the `*cy.Func`.
         Value* val = stack + pc[1];
-        if (pc[2] == 0 || val[0] == 0) {
-            if (!zCheckErrSet(t, READ_U48(3), pc[2] == 0 ? val[0] : val[1])) {
+        bool is_result = (pc[2] & 1) != 0;
+        if (!is_result || val[0] == 0) {
+            if (!zCheckErrSet(t, READ_U48(3), is_result ? val[1] : val[0], pc[2])) {
                 RETURN(RES_PANIC);
             }
         }

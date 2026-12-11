@@ -6930,7 +6930,7 @@ The `#[bind]` annotation creates a compiler hook for a type or function declarat
 [`libcyber`](#libcyber) allows an embedder to register these hooks.
 Many of the builtins in Cyber core and std modules are implemented using these bind hooks.
 
-A bound function can return a closed [error set](#error-set-type) (`#[bind] fn get() -> Error!int`, or a value `-> Error`). A direct call checks the name that the host gives: a name outside the set panics at the call with 'Native function `mod.get` returned `error.Foo`, which is not in `mod.Error`.' A call through a function value or a trait is not checked, so the host must give only names of the set. A name outside the set then flows on as a value of the set: a `switch` without `else` over it has no case to take, and the process aborts.
+A bound function can return a closed [error set](#error-set-type) (`#[bind] fn get() -> Error!int`, or a value `-> Error`). A direct call checks the name that the host gives: a name outside the set panics at the call with 'Native function `mod.get` returned `error.Foo`, which is not in `mod.Error`.' A call through a function value, a function union or a trait does not know its callee, so it checks by the return type of its signature: 'A native function called through a function value or a trait returned `error.Foo`, which is not in `mod.Error`.' A script function always keeps to its set, so for one the check never fails. Only a return type that is the set itself or a result with it (`E`, `E!T`) is checked; a set inside another type (`?E`, a field, `[]E`), a call whose result is discarded and a compile-time call are not: the host still gives only names of the set.
 
 ## Templates.
 Templates generate varying types and functions with template parameters.

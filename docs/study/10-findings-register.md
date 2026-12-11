@@ -178,7 +178,7 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-12 | F-96 잔여 | 진단 | `main` 오류의 trace 위치 | 실행 확인 |
 | O-13 | F-66 | 문서 | 역사 문서의 수치 | 코드 판독 |
 | O-14 | 신규, [08장](08-embedding-builtins-tests.md) E7 | 보안(권한 우회) | 컴파일 타임 효과의 권한 | 실행 확인. 2026-12-11 고침(`project_meta_load_root.md`) |
-| O-15 | 신규, [08장](08-embedding-builtins-tests.md) E6 | 타입 불변식 위반(닫힌 error set) → 호스트 abort | FFI 경계의 동적 검사 범위 | 실행 확인 |
+| O-15 | 신규, [08장](08-embedding-builtins-tests.md) E6 | 타입 불변식 위반(닫힌 error set) → 호스트 abort | FFI 경계의 동적 검사 범위 | 실행 확인. 2026-12-11 고침(`project_error_sets.md`) |
 | O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수(0.5.10 뒤 고침) | 실행 확인 |
 | O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인 |
 | O-18 | 신규, [01장](01-pipeline-front-end.md) 6.3 | 진단(문구가 반대) | - | 실행 확인 |
@@ -637,6 +637,9 @@ Cyber는 컴파일이 곧 신뢰하지 않는 스크립트의 실행 일부이�
 것이다.
 
 ### O-15. 함수 값으로 부른 `#[bind]` 함수의 error set 무검사 (신규, 08장 E6)
+
+2026-12-11 고침: 함수 값 · trait 호출도 반환 타입의 집합으로 검사한다(`docs/decisions/project_error_sets.md` "함수 값으로 부른
+`#[bind]`"). 아래는 고치기 전의 기록이다.
 
 원인(코드 판독). `#[bind] fn check(name str) -> Err`처럼 닫힌 error set을 돌려주는 호스트 함수는 C 쪽에서 `cl_error`로 아무 이름이나 만들어
 돌려줄 수 있다. 그래서 bc_gen은 호출 뒤에 `chk_err_set`을 붙여 집합 밖 이름을 panic으로 바꾼다(`src/bc_gen.zig:1757`

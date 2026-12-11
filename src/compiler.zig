@@ -71,6 +71,9 @@ pub const Compiler = struct {
 
     // Compile-time heap.
     heap: cy.Heap,
+    /// Counts what `heap` holds and has allocated, for the limits of compile-time evaluation (`Heap.reserve`).
+    /// Wraps the VM's allocator, so the VM's memory account still sees it all.
+    eval_account: cy.MemAccount,
 
     /// The value of a REPL eval's last top level expression (`sema_local.semaMainResultStmt`), copied after the run.
     /// Kept here rather than in `VM`, whose field layout `vm.h` mirrors with measured padding.
@@ -302,14 +305,13 @@ pub const Compiler = struct {
 
     /// Leaves nothing allocated when it fails.
     pub fn init(self: *Compiler, vm: *cy.VM) !void {
-        var heap = try cy.Heap.init(vm, null, vm.alloc, undefined);
-        errdefer heap.deinit(false);
         var sema_ = try sema.Sema.init(vm.alloc, self);
         errdefer sema_.deinit(vm.alloc, false);
         self.* = .{
             .alloc = vm.alloc,
             .vm = vm,
-            .heap = heap,
+            .heap = undefined,
+            .eval_account = .{ .child = vm.alloc },
             .reports = .empty,
             .sema = sema_,
             .loader = default_loader,
@@ -341,7 +343,9 @@ pub const Compiler = struct {
             .build_flags = .empty,
             .build_options = .empty,
         };
-        self.heap.sema = &self.sema;
+        self.heap = try cy.Heap.init(vm, null, self.eval_account.allocator(), &self.sema);
+        self.heap.table_alloc = vm.alloc;
+        errdefer self.heap.deinit(false);
 
         self.api_chunk = try createModuleUnmanaged(self, "api", "");
         self.api_chunk.resolve_name_fn = sema_resolve.apiResolveName;
@@ -437,8 +441,9 @@ pub const Compiler = struct {
         for (self.chunks.items) |chunk| {
             chunk.deinitCtValues();
         }
-        if (self.alloc_failed or reset) {
-            // A compile that ran out of memory can abandon a compile-time value half built: a string or a
+        if (self.alloc_failed or reset or self.heap.eval_abandoned) {
+            self.heap.eval_abandoned = false;
+            // A compile that ran out of memory (or out of the memory of compile-time evaluation) can abandon a compile-time value half built: a string or a
             // buffer whose owner was never created. Every value that a sym owns is released by now, and the
             // types that give each object's size are still alive.
             // A reset sweeps as well. A compile leaves a few compile-time objects that nothing owns, and the
@@ -591,6 +596,9 @@ pub const Compiler = struct {
         self.ct_eval_work = 0;
         self.template_instances = 0;
         self.ct_limit_reached = false;
+        self.heap.eval_used_start = self.eval_account.used.load(.monotonic);
+        self.heap.eval_allocated_start = self.eval_account.allocated.load(.monotonic);
+        self.heap.eval_limit_hit = .none;
     }
 
     pub fn compile(self: *Compiler, uri: []const u8, src: ?[]const u8, config: C.CompileConfig) !CompileResult {
@@ -621,7 +629,15 @@ pub const Compiler = struct {
         self.resetCtLimits();
         const res = self.compileInner2(uri, src, config) catch |err_| {
             // A callback that could not return its error ended the compile with a bare `CompileError` or null.
-            const err = self.host_error orelse err_;
+            var err = self.host_error orelse err_;
+            // The memory limit of compile-time evaluation refused an allocation that no evaluated expression
+            // reported (`cte.reportEvalMemory`). The allocator refused nothing, so the compile ends in a compile
+            // error and the VM is not reset.
+            if (err == error.OutOfMemory and self.heap.eval_limit_hit != .none and self.chunks.items.len > 0 and
+                (acct == null or acct.?.failed.load(.monotonic) == failed_allocs))
+            {
+                err = cy.cte.reportEvalMemory(self.main_chunk, err, null);
+            }
             self.last_compile_failed = true;
             self.unreachFailed();
             // Before the carry: what it collects is what survives.

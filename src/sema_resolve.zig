@@ -421,7 +421,7 @@ pub const ResolveContext = struct {
     }
 
     pub fn setCtParam(self: *ResolveContext, heap: *cy.Heap, name: []const u8, val_t: *cy.Type, val: cy.Value) !void {
-        const res = try self.ct_params.getOrPut(heap.alloc, name);
+        const res = try self.ct_params.getOrPut(heap.table_alloc, name);
         if (res.found_existing) {
             const param = res.value_ptr.*;
             heap.destructValue2(param.getType(), param.value);
@@ -430,7 +430,7 @@ pub const ResolveContext = struct {
     }
 
     pub fn setCtVar(self: *ResolveContext, heap: *cy.Heap, name: []const u8, val_t: *cy.Type, val: cy.Value) !void {
-        const res = try self.ct_params.getOrPut(heap.alloc, name);
+        const res = try self.ct_params.getOrPut(heap.table_alloc, name);
         if (res.found_existing) {
             const param = res.value_ptr.*;
             heap.destructValue2(param.getType(), param.value);

@@ -35,6 +35,7 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 | 항 · 문장의 중첩(parser) | 1000단 | 네이티브 스택. 파서와 AST를 재귀로 걷는 `Node.pos` · `src` · `end`, `cyber fmt` | `The code nests too deeply. The parser can nest at most 1000 levels of terms and statements. ...`(ParseError) | 2026-12-11, N-21. `Parser.enterNest`가 `parseStatement` · `parseTermExpr` · `parseTightTermOpt` · `parseOptTypeSpecWith`와 왼쪽 체인(`parseExprWithLeft` · `parseTightTermWithLeft` · `parseOptNamePath`)의 연산자 · 고리마다 센다. 괄호 한 겹 2단, 호출 3단, 구조체 리터럴 약 4단. cte(`const` 초기값) · 타입 자리는 이 한계만 받는다(Debug 64 MiB에서 900단 통과 확인). 수정 전에는 `+` 2000개가 `Node.pos` 재귀로, 괄호 3000겹이 파서에서 넘쳤다 |
 | sema 블록 깊이 | 16383(u14) | `Lifetime.block_depth`(`Local` 크기를 지키려고 `packed struct(u16)`) | 위의 중첩 한계가 먼저 걸린다(`if` 식이 한 단에 블록 둘이라 최대 약 512) | 2026-12-11 u8에서 넓힘. 수정 전 `if` 문 130겹(문장 한 단에 블록 둘)이 `@intCast` panic abort |
 | 컴파일 타임 평가의 단계(cte 범위 `for` · `#for` 반복과 컴파일 타임 함수 호출) | 컴파일 하나에 1000000 | 없음. 컴파일러 시간 | 'Compile-time evaluation takes too many steps. A compile can take at most 1000000 loop iterations and calls at compile time. Move the work to run time.' | 2026-12-11 오류, findings O-20. `sema_resolve.countInlineEvalStep`(`MaxInlineEvalSteps`, `Compiler.ct_eval_steps`를 컴파일마다 0으로). 수정 전 `for 0..3000000`이 ReleaseSafe 0.38초, 끝값에 상한이 없었다 |
+| 컴파일 타임 평가의 메모리(컴파일러 힙) | 컴파일 하나에 늘어난 살아 있는 바이트 256 MiB, 할당 누계 4 GiB | 없음. 컴파일러 메모리 · 시간 | 'Compile-time evaluation uses too much memory. A compile can hold at most 256 MiB of compile-time values at once. Move the work to run time.', 'Compile-time evaluation allocates too much memory. A compile can allocate at most 4096 MiB at compile time, counting the values freed again. Move the work to run time.'(가장 안쪽 식 위치) | 2026-12-11 오류, findings N-30. `Heap.reserve`의 `reserveEval`(`MaxEvalLiveBytes` · `MaxEvalAllocBytes`), 컴파일러 힙의 allocator를 감싼 `Compiler.eval_account`. 수정 전 `s = s + s` 31번이 RSS 7.4 GB 뒤 `@intCast` panic abort |
 | 템플릿 인스턴스(타입 · 함수) | 컴파일 하나에 50000 | 없음. 컴파일러 시간(인스턴스 하나 Debug 약 1.6 ms) | 'Too many template instances. A compile can create at most 50000 instances of templates. Expand fewer distinct arguments, or move the work to run time.' | 2026-12-11 오류, O-20 리뷰. `sema_resolve.countTemplateInstance`(`template.expand_template2` · `expandResolvedFuncTemplate`의 새 인스턴스). 테스트 · 예제 최대 2298. 수정 전 `f[N - 1, P * 2]() + f[N - 1, P * 2 + 1]()`가 겹마다 두 배 |
 | VM 스택 크기 | 스레드마다 기본 128 MiB(`thread.default_stack_limit`), 호스트가 `cl_vm_set_stack_limit`로 바꾼다 | `thread.zig` `growStackAuto`(1.5배, `stack_limit`에서 멈춤) | 'Stack overflow. The stack limit is N bytes.' panic, VM은 계속 쓸 수 있다 | `f03cf24c`(0.4.4), F-40. `project_stack_limit.md` |
 
@@ -97,7 +98,25 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
   - 셈은 `Compiler.compile`과, 컴파일 밖에서 부르는 `cl_find_type` · `cl_expand_type_template`(`VM.findType` ·
     `expandTypeTemplate`)에서 새로 시작한다(`resetCtLimits`).
   - 템플릿 인스턴스는 단계를 쓰지 않고(재귀 템플릿은 `evalFunc`도 `for`도 지나지 않는다) 하나가 반복 한 단계보다 수천 배
-    비싸서 따로 센다. 한도 50000에서 Debug 약 54초, 테스트 최대의 약 20배. 메모리(cte 값의 크기)는 아직 묶지 않았다(N-30).
+    비싸서 따로 센다. 한도 50000에서 Debug 약 54초, 테스트 최대의 약 20배.
+  - 메모리(findings N-30): 단계 한도는 값의 크기를 보지 않아 `s = s + s`를 되풀이하는 `const S = dbl(31)`이 RSS 7.4 GB를 쓰고
+    `Str.len`의 `@intCast` panic으로 호스트를 abort했다. 컴파일러 힙(스레드 없는 `Heap`)의 allocator를 `MemAccount`로 감싸
+    (`Compiler.eval_account`, 안쪽은 VM의 allocator라 VM 계정도 그대로 센다) 컴파일 시작의 값(`resetCtLimits`)에서 늘어난
+    살아 있는 바이트를 256 MiB, 할당 누계(`MemAccount.allocated`)를 4 GiB에서 끊는다. 검사는 `Heap.reserve`(큰 객체 ·
+    바이트 버퍼 · `EvalStr` · `newArray`), 풀 페이지는 세지 않는다. 컴파일러는 아무 할당에서나 멈출 준비가 안 되어 있으므로
+    `reserve`가 `eval_limit_hit`을 세우고 `error.OutOfMemory`를 돌려주면, 그 오류가 처음 지나는 식(`cte.evalExpr`)이나 내장
+    컴파일 타임 함수의 감싸개(`zErrConstEvalFunc2`)가 컴파일 오류로 바꾼다(`cte.reportEvalMemory`). 그래서 위치는 가장 안쪽 식이고,
+    `alloc_failed`(다음 eval의 VM 리셋)로 가지 않는다. 누계가 따로 있는 것은 한 단계가 살아 있는 한도만큼 복사할 수 있어 단계
+    한도만으로는 시간이 묶이지 않아서다. 한 글자씩 붙여 가장 긴 문자열 리터럴(64 KiB)을 만드는 것이 약 2 GiB를 할당하므로 4 GiB.
+    `[N]T` 값은 이미 64 KiB 값 크기 한도에 먼저 걸린다. behavior `meta/ct_eval_memory_error` · `meta/ct_eval_alloc_error` ·
+    `meta/ct_eval_memory_convert_error`, lib-test `The memory limit of compile-time evaluation holds after a reset.`.
+  - Fable 리뷰 반영: (1) 템플릿 인스턴스 · `ct_params`는 컴파일러 allocator로 할당하고 `heap.alloc`으로 풀어, 감싼 계정의
+    `used`가 0 밑으로 감겼다. VM 리셋 뒤 감긴 값이 시작값이 되어 살아 있는 한도가 꺼졌다. 힙이 풀기만 하는 것은
+    `Heap.table_alloc`(컴파일러 힙에서는 VM의 allocator)으로 풀고, `reserveEval`은 차이를 부호 있는 값으로 읽는다. (2) 식의 평가
+    뒤 변환(`evalFitTarget`의 `EvalStr` → `str`)에서 난 거절이 'Error: OutOfMemory'와 VM 리셋으로 갔다. `evalExpr` 전체를 감싸고,
+    어떤 식도 보고하지 않은 거절은 `Compiler.compile`의 catch가 위치 없이 보고한다(allocator가 거절한 것이 없을 때만). (3) 아무
+    할당에서나 끊긴 평가는 값을 반쯤 만든 채 버릴 수 있어(64 MiB 누수), `Heap.eval_abandoned`이면 내리거나 리셋할 때
+    `heap.sweep()`. (4) 4 GiB 상수가 wasm32의 `usize`에 들지 않아 빌드가 깨졌다. wasm32에는 64비트 atomic도 없어 누계는 `usize`로 두고 차이를 `-%`로 읽으며, 한도 비교는 `u64`로 한다(32비트에서 포화 덧셈은 한도에서 멈춰 넘지 않았다, verify의 wasm behavior가 찾음). (5) 문구를 두 한도로 나눴다.
 
 ## 기록 규칙
 

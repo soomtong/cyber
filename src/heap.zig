@@ -68,9 +68,26 @@ pub const Heap = struct {
     /// After `c`, which C reads at a fixed offset.
     pinned_closures: std.AutoHashMapUnmanaged(*HeapObject, void),
 
+    /// The allocator of what the owner of the heap allocates and the heap only frees: template instances and the
+    /// compile-time parameters of a resolve context. On the compiler's heap `alloc` counts the values of
+    /// compile-time evaluation (`Compiler.eval_account`), and this is the compiler's allocator.
+    table_alloc: std.mem.Allocator,
+
+    /// The compiler's heap: what its account (`Compiler.eval_account`) held and had allocated when the compile
+    /// began (`Compiler.resetCtLimits`). `reserve` measures the growth of compile-time evaluation from them.
+    eval_used_start: usize = 0,
+    eval_allocated_start: usize = 0,
+    /// The limit with which `reserve` refused a growth of compile-time evaluation. The `error.OutOfMemory` it
+    /// returned is reported as a compile error where the evaluation of an expression ends (`cte.reportEvalMemory`).
+    eval_limit_hit: EvalLimit = .none,
+    /// A refusal of `reserve` ended an evaluation at an arbitrary allocation, which can abandon a value half built.
+    /// The compiler sweeps the heap when it is torn down or reset (`Compiler.deinit`).
+    eval_abandoned: bool = false,
+
     pub fn init(vm: *cy.VM, thread: ?*cy.Thread, alloc: std.mem.Allocator, sema: *cy.Sema) !Heap {
         var new = Heap{
             .alloc = alloc,
+            .table_alloc = alloc,
             .sema = sema,
             .heapPages = .empty,
             .buffers = .empty,
@@ -457,10 +474,30 @@ pub const Heap = struct {
     }
 
     /// Fails a growth of `size` bytes that would take the VM over its memory limit (`cl_vm_set_memory_limit`).
-    /// Callers turn the error into `panic: OutOfMemory`.
-    pub fn reserve(self: *const Heap, size: usize) error{OutOfMemory}!void {
+    /// Callers turn the error into `panic: OutOfMemory`. On the compiler's heap it fails a growth that would take
+    /// compile-time evaluation over `MaxEvalLiveBytes` or `MaxEvalAllocBytes`, and the compiler reports it.
+    pub fn reserve(self: *Heap, size: usize) error{OutOfMemory}!void {
+        if (self.c.thread == null) return self.reserveEval(size);
         const acct = self.limitAccount() orelse return;
         if (!acct.fits(size)) return error.OutOfMemory;
+    }
+
+    fn reserveEval(self: *Heap, size: usize) error{OutOfMemory}!void {
+        const acct = cy.MemAccount.of(self.alloc) orelse return;
+        // What the compile freed of what earlier compiles left is not a growth. A count that went below the start
+        // (memory freed through this account that another allocated) is no growth either.
+        const diff: isize = @bitCast(acct.used.load(.monotonic) -% self.eval_used_start);
+        const live: usize = if (diff > 0) @intCast(diff) else 0;
+        if (live +| size > MaxEvalLiveBytes) {
+            self.eval_limit_hit = .live;
+            return error.OutOfMemory;
+        }
+        // In 64 bits: on a 32-bit target a saturating sum stops at the limit and is never over it.
+        const allocated: u64 = acct.allocated.load(.monotonic) -% self.eval_allocated_start;
+        if (allocated + size > MaxEvalAllocBytes) {
+            self.eval_limit_hit = .allocated;
+            return error.OutOfMemory;
+        }
     }
 
     /// Adds up to `numPages` pages and returns their free slots as one list. Fewer pages are added when the
@@ -1084,6 +1121,20 @@ fn initHeapPage(page: *HeapPage) HeapObjectList {
     };
 }
 
+/// The most that the compiler's heap may grow in one compile: values of compile-time evaluation that are alive
+/// at once. Without it `s = s + s` in a compile-time loop took the compiler to 7 GB and a panic (findings N-30). A
+/// string literal has at most 64 KiB (`bc_gen.max_str_literal_len`).
+pub const MaxEvalLiveBytes: usize = 256 * 1024 * 1024;
+
+/// The most bytes that the compiler's heap may allocate in one compile, also those freed again. Each step of
+/// evaluation (`sema_resolve.MaxInlineEvalSteps`) can copy a value up to `MaxEvalLiveBytes`, so the steps alone do
+/// not bound the time. Building the longest string literal one byte at a time allocates about 2 GiB.
+/// A `u64`, which a 32-bit target's `usize` cannot hold. Its counter wraps at 4 GiB, so the difference of two counts
+/// stays below the limit.
+pub const MaxEvalAllocBytes: u64 = 4 * 1024 * 1024 * 1024;
+
+pub const EvalLimit = enum { none, live, allocated };
+
 const HeapObjectList = struct {
     head: *HeapObject,
     tail: *HeapObject,
@@ -1319,6 +1370,7 @@ pub fn new_slice(self: *Heap, slice_t: *cy.Type, args: []Value) !Value {
 
 pub fn newArray(self: *Heap, arr_t: *cy.Type, args: []Value) !Value {
     const elem_t = arr_t.sym().instance.?.params[0].asPtr(*cy.Type);
+    try self.reserve(elem_t.size() * args.len);
     const buf = try self.alloc.alloc(u8, elem_t.size() * args.len);
     for (args, 0..) |arg, i| {
         const dst: [*]u8 = @ptrCast(buf.ptr + i * elem_t.size());
@@ -1466,6 +1518,7 @@ pub fn init_empty_str(self: *Heap) !Str {
 } 
 
 pub fn init_eval_str_undef(self: *Heap, len: usize, ascii: bool) !*EvalStr {
+    try self.reserve(len);
     const buf = try self.alloc.alloc(u8, len);
     errdefer self.alloc.free(buf);
     const obj = try allocPoolObject(self, bt.EvalStr);

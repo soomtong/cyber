@@ -146,10 +146,10 @@ pub const Instance = struct {
     pub fn deinitValues(heap: *cy.Heap, variant: *Instance) void {
         releaseValues(heap, variant);
         if (variant.params.len > 2) {
-            variant.map.map.deinit(heap.alloc);
+            variant.map.map.deinit(heap.table_alloc);
         }
-        heap.alloc.free(variant.param_types);
-        heap.alloc.free(variant.params);
+        heap.table_alloc.free(variant.param_types);
+        heap.table_alloc.free(variant.params);
         variant.params = &.{};
     }
 };

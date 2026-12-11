@@ -16,6 +16,10 @@ pub const MemAccount = struct {
     /// Zero means no limit.
     limit: std.atomic.Value(usize) = .init(0),
 
+    /// Bytes ever allocated, growths of a `resize` or `remap` included. It never goes down, but wraps on a 32-bit
+    /// target (no 64-bit atomics on wasm32): read a difference of two counts with `-%`.
+    allocated: std.atomic.Value(usize) = .init(0),
+
     /// Allocations the host's allocator refused. A compile that fails while this moves leaves compiler state
     /// that is not trusted again (`Compiler.alloc_failed`). A refused `resize` or `remap` is not counted, the
     /// caller falls back to `alloc`.
@@ -46,6 +50,7 @@ pub const MemAccount = struct {
     fn resized(self: *MemAccount, old_len: usize, new_len: usize) void {
         if (new_len >= old_len) {
             _ = self.used.fetchAdd(new_len - old_len, .monotonic);
+            _ = self.allocated.fetchAdd(new_len - old_len, .monotonic);
         } else {
             _ = self.used.fetchSub(old_len - new_len, .monotonic);
         }
@@ -58,6 +63,7 @@ pub const MemAccount = struct {
             return null;
         };
         _ = self.used.fetchAdd(len, .monotonic);
+        _ = self.allocated.fetchAdd(len, .monotonic);
         return ptr;
     }
 
@@ -116,4 +122,6 @@ test "MemAccount counts what its allocator holds." {
 
     a.free(buf);
     try zt.expectEqual(@as(usize, 0), acct.used.load(.monotonic));
+    // What was ever allocated stays counted. A shrink is not counted, a growth is, whether it moved or not.
+    try zt.expect(acct.allocated.load(.monotonic) >= 4000);
 }

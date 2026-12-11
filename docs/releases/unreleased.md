@@ -886,6 +886,16 @@ N-11 · N-12 뒤에도 다음 꼴은 표시가 빠져 해제된 메모리를 읽
 - 곁에 고침: 템플릿 타입 필드의 기본값 안 오버로드 호출의 모호성 검사가, 같은 호출의 인자로 쓴 다른 인스턴스에서 건너뛰어질 수
   있었다. 이제 `sum(Box[?int]{}.v, Box[int]{}.v)`도 `Box[int]`의 모호한 기본값 `h(T(3))`을 'The call is ambiguous: ...'로 알린다(깨지는 변경).
 
+## 컴파일 타임 평가의 메모리 한도 (findings N-30)
+
+단계 한도(O-20)는 값의 크기를 보지 않아, `s = s + s`를 31번 되풀이하는 `const S = dbl(31)`이 메모리 7.4 GB를 쓰고 컴파일러
+panic으로 프로세스를 abort했다.
+
+- 깨지는 변경(컴파일 오류): 컴파일 하나의 컴파일 타임 평가는 동시에 256 MiB까지 쥐고, 다시 푼 것을 합쳐 4 GiB까지 할당할 수
+  있다. 넘으면 그 할당을 한 가장 안쪽 식에서 'Compile-time evaluation uses too much memory. A compile can hold at most 256 MiB of compile-time values at once. Move the work to run time.' 또는 'Compile-time evaluation allocates too much memory. A compile can allocate at most 4096 MiB at compile time, counting the values freed again. Move the work to run time.'. 문자열 리터럴은 어차피 64 KiB까지라, 정상
+  프로그램은 닿지 않는다(한 글자씩 붙여 64 KiB를 만들어도 약 2 GiB).
+- 한도 오류로 끝난 평가가 남긴 값은 VM을 내리거나 리셋할 때 쓸어 낸다(누수 없음). 한도 오류는 다음 eval의 VM 리셋을 부르지 않는다.
+
 ## 한 글자 리터럴과 `int` · `str` 오버로드 (findings N-32)
 
 `fn f(a int)`를 `fn f(a str)`보다 먼저 선언하면 `f('a')`가 rune(97)으로 `int` 판을 불렀다. 매뉴얼은 '한 글자 리터럴은 먼저

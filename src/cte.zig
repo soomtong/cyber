@@ -1262,6 +1262,10 @@ fn builtinTypeOverFunc(c: *cy.Chunk, expr: Expr, node_: *ast.Node) !?*cy.Type {
 }
 
 pub fn evalExpr(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
+    return evalExpr2(c, node, cstr) catch |err| return reportEvalMemory(c, err, node);
+}
+
+fn evalExpr2(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
     if (cy.Trace) {
         const node_str = c.encoder.formatTrunc(node);
         log.tracev("evalExpr {}: {s} \"{s}\"", .{c.trace_eval_expr_depth, @tagName(node.type()), node_str});
@@ -1341,6 +1345,27 @@ pub fn evalExpr(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
         return c.reportErrorFmt("Expected type `{}`. Found `{}`.", &.{v(exp_name), v(act_name)}, node);
     }
     return res;
+}
+
+/// Reports at `node` the limit of compile-time memory (`Heap.reserve`) that ended an evaluation with `err`, the
+/// first time the error passes an expression: the innermost expression that was evaluated. Returns `err` for
+/// any other error.
+pub fn reportEvalMemory(c: *cy.Chunk, err: anyerror, node: ?*ast.Node) anyerror {
+    if (err != error.OutOfMemory) return err;
+    const limit = c.heap.eval_limit_hit;
+    if (limit == .none) return err;
+    c.heap.eval_limit_hit = .none;
+    c.heap.eval_abandoned = true;
+    c.compiler.ct_limit_reached = true;
+    switch (limit) {
+        .live => return c.reportErrorFmt("Compile-time evaluation uses too much memory. A compile can hold at most {} MiB of compile-time values at once. Move the work to run time.", &.{
+            v(cy.heap.MaxEvalLiveBytes / (1024 * 1024)),
+        }, node),
+        .allocated => return c.reportErrorFmt("Compile-time evaluation allocates too much memory. A compile can allocate at most {} MiB at compile time, counting the values freed again. Move the work to run time.", &.{
+            v(cy.heap.MaxEvalAllocBytes / (1024 * 1024)),
+        }, node),
+        .none => unreachable,
+    }
 }
 
 pub fn evalExprInfer(c: *cy.Chunk, node: *ast.Node) !Expr {

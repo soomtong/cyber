@@ -728,16 +728,16 @@ pub fn deinitConstValue(heap: *cy.Heap, const_: *Const) void {
 }
 
 fn deinitTemplate(heap: *cy.Heap, template: *Template) void {
-    template.getMod().deinit(heap.alloc);
+    template.getMod().deinit(heap.table_alloc);
 
     // The values of the instances were released by `deinit_sym_ct_values` if it ran. What is left is the storage.
     for (template.instances.items) |variant| {
         cy.Instance.deinitValues(heap, variant);
-        heap.alloc.destroy(variant);
+        heap.table_alloc.destroy(variant);
     }
-    template.instances.deinit(heap.alloc);
-    template.instance_cache.deinit(heap.alloc);
-    heap.alloc.free(template.params);
+    template.instances.deinit(heap.table_alloc);
+    template.instance_cache.deinit(heap.table_alloc);
+    heap.table_alloc.free(template.params);
 }
 
 pub const TemplateParam = struct {

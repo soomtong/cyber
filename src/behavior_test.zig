@@ -993,6 +993,9 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_eval_steps_error.cy");
     run.case("meta/ct_eval_steps_overload.cy");
     run.case("meta/ct_eval_work_error.cy");
+    run.case("meta/ct_eval_memory_error.cy");
+    run.case("meta/ct_eval_alloc_error.cy");
+    run.case("meta/ct_eval_memory_convert_error.cy");
     run.case("meta/type_const_self_error.cy");
     run.case("meta/type_const_members.cy");
     run.case("meta/type_const_member_error.cy");

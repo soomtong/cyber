@@ -366,7 +366,10 @@ pub fn zErrConstEvalFunc2(comptime f: fn(*cy.Chunk, *cy.ConstEvalContext) anyerr
                 if (cy.compiler.dumpCompileErrorStackTrace and !C.silent()) {
                     std.debug.dumpErrorReturnTrace(@errorReturnTrace().?);
                 }
-                if (err != error.CompileError) {
+                if (err == error.OutOfMemory and c.heap.eval_limit_hit != .none) {
+                    const e = cte.reportEvalMemory(c, err, ctx.node);
+                    if (e != error.CompileError) c.compiler.host_error = e;
+                } else if (err != error.CompileError) {
                     _ = c.addReportFmt("error.{}", &.{v(err)}, ctx.node) catch |e| {
                         c.compiler.host_error = e;
                     };

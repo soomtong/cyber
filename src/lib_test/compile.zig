@@ -48,6 +48,36 @@ fn expect_limit_error(vm: *C.VM, src: []const u8, msg: []const u8) !void {
     }
 }
 
+test "The memory limit of compile-time evaluation holds after a reset." {
+    // N-30 review. The compiler's heap counts its growth from what its account held when the compile began. Memory
+    // that other allocators freed through the account (template instances, `ct_params`) took the count below
+    // zero, the wrapped start of the next compile made every growth look like none, and the limit was gone.
+    if (is_wasm) return;
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const vm = C.vm_init();
+    defer C.vm_deinit(vm);
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_eval(vm, "xs := []int{1, 2}\nprint(xs.len())\n", &res));
+    C.vm_reset(vm);
+    try zt.eq(C.ErrorCompile, C.vm_eval(vm, "fn f(\n", &res));
+    C.vm_reset(vm);
+    const src =
+        \\fn dbl(n int) -> str:
+        \\    s := 'ab'
+        \\    for 0..n |i|:
+        \\        s = s + s
+        \\    return s
+        \\const E = dbl(25)
+        \\const F = dbl(25)
+        \\const G = dbl(25)
+        \\const H = dbl(25)
+        \\
+    ;
+    try expect_limit_error(vm, src, "Compile-time evaluation uses too much memory. A compile can hold at most 256 MiB");
+}
+
 test "Compiler limits are compile errors, not panics." {
     // F-08. IR local ids, `FuncSig.numParams`, call `nargs` and field `idx` are `u8`. Exceeding them used to
     // trip an `@intCast` or `+=` panic in sema and abort the host.

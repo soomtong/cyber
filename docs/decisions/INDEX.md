@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 127개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 128개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -121,6 +121,7 @@
 - [string_index_simd](project_string_index_simd.md) — 문자열 탐색(`str.index`) SIMD 개선
 - [string_interpolation](project_string_interpolation.md) — 문자열 보간 성능
 - [merge_sort](project_merge_sort.md) — `sort` · `sort_by_key`를 안정 병합 정렬로
+- [precompiled_bytecode](project_precompiled_bytecode.md) — [검토] 미리 컴파일한 바이트코드 · 단일 실행 파일, 나중에 다시 논의
 
 ## 컬렉션 · 문자열 · 수
 

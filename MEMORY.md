@@ -72,6 +72,7 @@
 - [문자열 보간](docs/decisions/project_string_interpolation.md) — 네이티브 `str.interpolate`
 - [바이트코드 인라인](docs/decisions/project_bc_inline.md) — 1 ~ 5단계, `inline_sites` 트레이스, `bc_hot`
 - [레지스터 레코드 필드](docs/decisions/project_bc_register_fields.md) — 필드를 레지스터로, `and_64` opcode
+- [미리 컴파일한 바이트코드](docs/decisions/project_precompiled_bytecode.md) — [검토] 시작 시간만 이득, 1순위는 core · std 스냅숏
 
 ## 컬렉션 · 문자열 · 출력 · REPL
 

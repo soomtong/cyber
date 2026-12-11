@@ -116,8 +116,8 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 오버로드된 함수 이름 값이 문구 없는 'AmbiguousSymbol'(`sema_expr.symbol2`가 문구 자리에 이름을 넣음)이던 것. 대상이 함수 타입
 (`fn` · `Func` · `&OpaqueFunc`와 옵션)이면 서명이 맞는 오버로드 하나를 고르고(`overloadForTarget`, `xs.sort(less)`), 아니면 쓴 경로
 (`S.m`, `sema_expr.symbolOfAccess`)와 대안을 적은 오류. behavior `functions/overload_func_value` · `_error`, docs.md 오버로딩 절. Fable
-리뷰 반영. 기존으로 남김: `Foo[foo]`(const `fnsym`에 오버로드 이름)는 'Unsupported conversion to compile-time value: func', `&twice`.
-캐시 정리로 `.zig-cache`를 통째로 지웠다(83G). 다음 후보: O-23, O-19 · O-20, O-18.
+리뷰 반영. 기존으로 남김(사용자: 등록만 하고 나중에 점검): findings N-28(`Foo[twice]` 템플릿 인자의 오버로드), N-29(`&twice` · `&one` 문구).
+캐시 정리로 `.zig-cache`를 통째로 지웠다(83G). 다음 후보: O-23, O-19 · O-20, O-18, 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings N-27(사용자: "nice go next n 27")
 

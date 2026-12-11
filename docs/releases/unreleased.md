@@ -842,3 +842,18 @@ N-11 · N-12 뒤에도 다음 꼴은 표시가 빠져 해제된 메모리를 읽
 - `scope` 호출이 돌려준 빌림을 다른 호출의 빌림 인자로 넘기면(`take(first(&h), h)`) 그 호출 동안 `h.*`도 검사한다.
 - 깨지는 변경(panic): `Future.wait_any(box.span())`(`box ^[]Future[int]`)으로 fiber가 멈춘 사이 `box.* = ...`는 이제 panic
   'Cannot change `box.*` while a call or a loop up the stack borrows `box.span()`, ...'. 명시 `box.*.span()`은 전부터 같았다.
+
+## 컴파일 타임 평가의 단계 한도 (findings O-20)
+
+컴파일 타임 평가(`const` 초기값, `#{...}`, `#for`, 컴파일 타임 함수 호출)에 상한이 없어, 큰 끝값의 `for`나 넓은 재귀
+(`const N = spin(3000000)`, `fib(40)`)가 컴파일러를 끝없이 붙잡았다. VM의 fuel · interrupt를 보지 않는 따로 된 해석기라서다.
+
+- 깨지는 변경(컴파일 오류): 컴파일 하나가 컴파일 타임에 반복 · 호출을 합쳐 1000000단계까지 쓸 수 있다. 넘으면 'Compile-time
+  evaluation takes too many steps. A compile can take at most 1000000 loop iterations and calls at compile time. Move the
+  work to run time.'. 테스트 · 예제는 컴파일 하나에 많아야 2200단계를 쓴다. `const F = fib(30)`(호출 269만 번)도 이제 오류다. 오버로드 후보를 맞춰 보느라 버린 분석의 단계는 세지 않는다.
+- 깨지는 변경(컴파일 오류): 템플릿 인스턴스(타입 · 함수)는 컴파일 하나에 50000개까지. 넘으면 'Too many template instances.
+  A compile can create at most 50000 instances of templates. Expand fewer distinct arguments, or move the work to run
+  time.'. 겹마다 인자 둘로 자신을 펼치는 템플릿이 겹 수에 지수 시간이었다. 테스트 · 예제의 최대는 2298개.
+- 한도에 닿으면 오류 복구(LSP)가 멈춘다. 뒤 선언마다 같은 오류가 이어지지 않는다.
+- 고침: 컴파일 타임 `for` 안의 `return`이 남은 반복을 건너뛰기만 하고 끝까지 돌았다(`for 0..1000000000000`에서 첫 반복에
+  돌려줘도 끝나지 않음). 이제 루프를 끝낸다.

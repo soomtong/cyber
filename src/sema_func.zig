@@ -1302,6 +1302,9 @@ fn checkAmbiguousCallArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []c
     const undo_mark = try sema_move.beginUndo(c);
     defer sema_move.endUndo(c, undo_mark);
     defer undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
+    // The matching analyzes the arguments again: their compile-time steps count once.
+    const saved_steps = c.compiler.ct_eval_steps;
+    defer c.compiler.ct_eval_steps = saved_steps;
     defer c.borrow_pending.items.len = @min(c.borrow_pending.items.len, pending_start);
 
     const args = try c.alloc.alloc(Argument, nargs);
@@ -1505,9 +1508,15 @@ fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_a
     const undo_mark = try sema_move.beginUndo(c);
     defer sema_move.endUndo(c, undo_mark);
     errdefer if (probe) undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
+    // A candidate whose analysis is discarded did not take the compile-time steps of its arguments: the candidate
+    // that is kept analyzes them again.
+    const saved_steps = c.compiler.ct_eval_steps;
 
     if (try matchOverloadedFunc(c, func, pre_args, end_args, loc, exact, match_err, node)) |res| {
-        if (probe) undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
+        if (probe) {
+            undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
+            c.compiler.ct_eval_steps = saved_steps;
+        }
         return .{
             .func = res.func,
             .kind = .rt,
@@ -1520,6 +1529,7 @@ fn tryRtOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_a
     }
 
     undoProbe(c, undo_mark, var_start, saved_take, start_stmt, alias_mark);
+    c.compiler.ct_eval_steps = saved_steps;
     return null;
 }
 

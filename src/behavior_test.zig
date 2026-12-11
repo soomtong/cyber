@@ -987,6 +987,8 @@ fn test_meta(run: *Runner) void {
     run.case("meta/type_info_struct_top_level.cy");
     run.case("meta/ct_call_depth.cy");
     run.case("meta/ct_call_depth_error.cy");
+    run.case("meta/ct_eval_steps_error.cy");
+    run.case("meta/ct_eval_steps_overload.cy");
     run.case("meta/type_const_self_error.cy");
     run.case("meta/type_const_members.cy");
     run.case("meta/type_const_member_error.cy");

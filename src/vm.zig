@@ -902,6 +902,8 @@ pub const VM = struct {
     }
 
     pub fn expandTypeTemplate(vm: *cy.VM, template: *cy.sym.Template, arg_types: []const *cy.Type, args: []const cy.Value) !*cy.Type {
+        // A host's call between compiles counts on its own, not on what the last compile left.
+        if (!vm.compiler.compiling) vm.compiler.resetCtLimits();
         const chunk = vm.compiler.chunks.items[template.head.declNode().src()];
         const sym = try cy.template.expand_template(chunk, template, arg_types, args);
         return sym.getStaticType().?;
@@ -911,6 +913,8 @@ pub const VM = struct {
         if (vm.compiler.chunks.items.len == 0) {
             return null;
         }
+        // A host's call between compiles counts on its own, not on what the last compile left.
+        if (!vm.compiler.compiling) vm.compiler.resetCtLimits();
 
         // First check the cache.
         if (vm.compiler.find_type_cache.get(spec)) |type_| {

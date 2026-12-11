@@ -329,7 +329,8 @@ fn getCaseStmt(c: *cy.Chunk, stmt: *ast.Node, req_ct_case: bool) !*ast.CaseStmt 
     }
 }
 
-pub fn forRangeStmt(c: *cy.Chunk, node: *ast.ForRangeStmt, cb: *const fn(*cy.Chunk, *ast.ForRangeStmt, ?*anyopaque) anyerror!void, data: ?*anyopaque) !void {
+/// `cb` evaluates the body of one iteration and returns whether the loop goes on.
+pub fn forRangeStmt(c: *cy.Chunk, node: *ast.ForRangeStmt, cb: *const fn(*cy.Chunk, *ast.ForRangeStmt, ?*anyopaque) anyerror!bool, data: ?*anyopaque) !void {
     const start = try cte.evalTarget(c, node.start, c.sema.i64_t);
     if (start.type.kind() != .int) {
         return c.reportErrorFmt("Expected integer.", &.{}, node.start);
@@ -351,6 +352,7 @@ pub fn forRangeStmt(c: *cy.Chunk, node: *ast.ForRangeStmt, cb: *const fn(*cy.Chu
     else
         (if (node.end_inclusive) i >= end_i else i > end_i)) {
         // Each iteration analyzes its nodes anew, like `ct_inline.pushCtBlock`.
+        try sema_resolve.countInlineEvalStep(c, @ptrCast(node));
         c.ct_block_gen +%= 1;
         const local_start = push_ct_block(c);
 
@@ -359,9 +361,10 @@ pub fn forRangeStmt(c: *cy.Chunk, node: *ast.ForRangeStmt, cb: *const fn(*cy.Chu
             try localDecl2(c, each_name, start.type, Value.initInt(i), each);
         }
 
-        try cb(c, node, data);
+        const more = try cb(c, node, data);
 
         pop_ct_block(c, local_start);
+        if (!more) break;
 
         // Stops before the counter would pass the end, so it never overflows.
         const rest: u64 = if (node.increment) @bitCast(end_i -% i) else @bitCast(i -% end_i);
@@ -381,13 +384,11 @@ pub fn pop_ct_block(c: *cy.Chunk, local_start: usize) void {
     cx.popCtBlock(c, local_start);
 }
 
-fn forRangeInner(c: *cy.Chunk, for_range: *ast.ForRangeStmt, data: ?*anyopaque) anyerror!void {
+fn forRangeInner(c: *cy.Chunk, for_range: *ast.ForRangeStmt, data: ?*anyopaque) anyerror!bool {
     const ctx: *EvalContextAndResult = @ptrCast(@alignCast(data));
-    if (ctx.res.ret) {
-        // An earlier iteration returned. Later iterations must not replace its value.
-        return;
-    }
     ctx.res = try evalStmts(c, ctx.ctx, for_range.stmts);
+    // A `return` ends the loop: later iterations would replace its value.
+    return !ctx.res.ret;
 }
 
 fn switchCaseInner(c: *cy.Chunk, case_stmt: *ast.CaseStmt, data: ?*anyopaque, opt_target: ?*cy.Type) anyerror!void {

@@ -320,13 +320,14 @@ pub fn switchCaseInner(c: *cy.Chunk, case_stmt: *ast.CaseStmt, _: ?*anyopaque, _
     try evalStmts(c, case_stmt.body_data.block.slice());
 }
 
-fn forRangeInner(c: *cy.Chunk, for_range: *ast.ForRangeStmt, _: ?*anyopaque) anyerror!void {
+fn forRangeInner(c: *cy.Chunk, for_range: *ast.ForRangeStmt, _: ?*anyopaque) anyerror!bool {
     // The body is checked once for each iteration in the same block, so no statement of it is the last use of a
     // local of the block (`sema_call.reuseSliceBuffer`).
     const saved_ctx = c.stmt_ctx;
     c.stmt_ctx = .{};
     defer c.stmt_ctx = saved_ctx;
     try evalStmts(c, for_range.stmts);
+    return true;
 }
 
 pub fn evalStmt(c: *cy.Chunk, ct_stmt: *ast.ComptimeStmt) !void {

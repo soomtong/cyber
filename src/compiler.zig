@@ -130,6 +130,13 @@ pub const Compiler = struct {
     /// How deeply sema's recursion over expressions and statements is nested now, across chunks: a body that is
     /// checked in the middle of an expression (a template instance) adds to the native stack it sits on.
     sema_nest: u32 = 0,
+    /// The loop iterations and calls that compile-time evaluation took in this compile (`sema_resolve.countInlineEvalStep`).
+    ct_eval_steps: u32 = 0,
+    /// The template instances (types and functions) that this compile created (`sema_resolve.countTemplateInstance`).
+    template_instances: u32 = 0,
+    /// A compile-time limit was reported in this compile: the recovery stops (`canGoOn`), since every later
+    /// evaluation would report it again.
+    ct_limit_reached: bool = false,
     refs: std.ArrayList(cy.refs.Ref) = .empty,
     /// The text that the last `refs.find` returned.
     ref_detail: []const u8 = "",
@@ -575,6 +582,13 @@ pub const Compiler = struct {
         return self.chunks.items[self.chunk_start..];
     }
 
+    /// The limits of compile-time work count from here (`sema_resolve.countInlineEvalStep`).
+    pub fn resetCtLimits(self: *Compiler) void {
+        self.ct_eval_steps = 0;
+        self.template_instances = 0;
+        self.ct_limit_reached = false;
+    }
+
     pub fn compile(self: *Compiler, uri: []const u8, src: ?[]const u8, config: C.CompileConfig) !CompileResult {
         self.compiling = true;
         defer self.compiling = false;
@@ -600,6 +614,7 @@ pub const Compiler = struct {
         self.late_parents.clearRetainingCapacity();
         self.late_variants.clearRetainingCapacity();
         self.late_refs.clearRetainingCapacity();
+        self.resetCtLimits();
         const res = self.compileInner2(uri, src, config) catch |err_| {
             // A callback that could not return its error ended the compile with a bare `CompileError` or null.
             const err = self.host_error orelse err_;
@@ -1320,7 +1335,7 @@ fn recoverBody(self: *Compiler, c: *cy.Chunk, marks: *const RecoverMarks, err: a
 /// Whether nothing that a failed body abandoned half built stands in the way of checking the next one: no refused
 /// allocation, which can arrive as any error (a compile error included), and no failed host callback.
 fn canGoOn(self: *Compiler) bool {
-    if (self.alloc_failed or self.host_error != null) return false;
+    if (self.alloc_failed or self.host_error != null or self.ct_limit_reached) return false;
     if (cy.MemAccount.of(self.alloc)) |acct| {
         if (acct.failed.load(.monotonic) != self.failed_allocs_at_start) return false;
     }

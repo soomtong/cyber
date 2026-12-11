@@ -6720,15 +6720,19 @@ fn fib(n int) -> int:
         return n
     return fib(n - 1) + fib(n - 2)
 
-const fib30 = fib(30)
+const fib25 = fib(25)
 ```
 
-A call that a compile-time evaluation makes runs on the compiler's own stack, so the calls can be nested at most 100 deep, and fewer when their bodies are large expressions: `fib(30)` recurses 30 calls deep and is fine, and a recursion that goes past the limit is the compile error 'Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.' Write a deep recursion as a loop. The limit of template expansions does not count these calls.
+A call that a compile-time evaluation makes runs on the compiler's own stack, so the calls can be nested at most 100 deep, and fewer when their bodies are large expressions: `fib(25)` recurses 25 calls deep and is fine, and a recursion that goes past the limit is the compile error 'Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.' Write a deep recursion as a loop. The limit of template expansions does not count these calls.
+
+Compile-time evaluation also has a step limit, as the VM has fuel: one compile can take at most 1000000 loop iterations and calls at compile time, counted across its modules (`#for` iterations included). `fib(25)` makes about 240000 calls and is fine; `fib(30)` makes 2.7 million and is the compile error 'Compile-time evaluation takes too many steps. A compile can take at most 1000000 loop iterations and calls at compile time. Move the work to run time.' Without the limit a `for` with a large end held the compiler without end. A `return` inside a `for` ends the loop, so the iterations after it are not counted.
+
+Template instances have their own limit: one compile can create at most 50000 instances of type and function templates. A template that expands itself with two new arguments each level (`f[N - 1, P * 2]() + f[N - 1, P * 2 + 1]()`) doubles its instances with each level and reaches the limit at about 15 levels: 'Too many template instances. A compile can create at most 50000 instances of templates. Expand fewer distinct arguments, or move the work to run time.'
 
 An expression needs to be wrapped with `#{}` to perform inline evaluation if it's not already in a compile-time context:
 ```cy
 -- Assign pre-computed value to a local.
-res := #{fib(30)}
+res := #{fib(25)}
 ```
 
 Inside a compile-time body, locals (`t := 0`), compound assignment (`t += 1`), `for` ranges, `if`, `switch` and fixed-size vectors (`v := [3]int(0)`, `v[i]`, `v[i] += 1`) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (`byte`, `r16`, ...) wraps at its width, `/` truncates, `>>` is a logical shift, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: `const r = k * 2.5`, `const r = 2.5 * k` and `const t = k == 7.0` work for an integer constant `k`. Integer `/` or `%` by zero is a compile error instead of the runtime panic. Operations the evaluator does not support yet are reported as `Unsupported inline eval`.

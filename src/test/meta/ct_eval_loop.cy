@@ -27,4 +27,15 @@ test.eq(10, b.p0)
 var c One[0] = {'abc'}
 test.eq('abc', c.p0)
 
+-- The `return` also stops the loop: the iterations after it are not run, so they do not count toward the step
+-- limit of compile-time evaluation.
+fn first_over(n int, end int) -> int:
+    for 0..end |i|:
+        if i * i > n:
+            return i
+    return -1
+
+const R = first_over(50, 1000000000000)
+test.eq(8, R)
+
 --cytest: pass

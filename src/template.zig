@@ -394,6 +394,7 @@ pub fn expand_template2(c: *cy.Chunk, template: *cy.sym.Template, arg_types: []c
         const instance = blk: {
             // The new slot's key still points at the caller's arguments. It leaves the cache unless an instance fills it.
             errdefer template.instance_cache.removeByPtr(res.key_ptr);
+            try sema_resolve.countTemplateInstance(c, node orelse template.decl.child_decl);
             try template.instances.ensureUnusedCapacity(c.alloc, 1);
             const instance = try createInstance(c, arg_types, args, node);
             errdefer destroyInstance(c, instance);
@@ -748,6 +749,7 @@ pub fn expandResolvedFuncTemplate(
         const variant = blk: {
             // The new slot's key still points at the caller's arguments. It leaves the cache unless a variant fills it.
             errdefer template.instance_cache.removeByPtr(res.key_ptr);
+            try sema_resolve.countTemplateInstance(c, node orelse @ptrCast(template.decl));
             try template.instances.ensureUnusedCapacity(c.alloc, 1);
 
             // Generate variant type.

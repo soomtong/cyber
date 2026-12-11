@@ -529,9 +529,41 @@ pub const MaxInlineEvalCalls: u32 = 100;
 /// parentheses. The main thread has 8 MiB and a worker 16 MiB.
 pub const MaxInlineEvalStack: usize = 4 * 1024 * 1024;
 
+/// The most loop iterations and calls that compile-time evaluation may take in one compile, counted across the
+/// chunks of the compile (`Compiler.ct_eval_steps`). Without it a range `for` with a large end or a wide recursion
+/// held the compiler without end: unlike the VM, the evaluator sees no fuel, interrupt or memory limit (findings
+/// O-20). The test suite and the examples take at most a few thousand; a debug build runs about half a million a
+/// second and a release build several million.
+pub const MaxInlineEvalSteps: u32 = 1_000_000;
+
+/// Counts one loop iteration or call of compile-time evaluation at `node`.
+pub fn countInlineEvalStep(c: *cy.Chunk, node: ?*ast.Node) !void {
+    if (c.compiler.ct_eval_steps >= MaxInlineEvalSteps) {
+        c.compiler.ct_limit_reached = true;
+        return c.reportErrorFmt("Compile-time evaluation takes too many steps. A compile can take at most {} loop iterations and calls at compile time. Move the work to run time.", &.{v(MaxInlineEvalSteps)}, node);
+    }
+    c.compiler.ct_eval_steps += 1;
+}
+
+/// The most template instances (of types and functions) that one compile may create. An instance costs far more
+/// than a step of evaluation (about 1.6 ms in a debug build), so it has its own limit: a template that expands
+/// itself with two new arguments (`f[N - 1, P * 2]() + f[N - 1, P * 2 + 1]()`) doubled the instances with each level
+/// and took no evaluation steps (findings O-20). The test suite and the examples create at most about 2300 in a compile (core included).
+pub const MaxTemplateInstances: u32 = 50_000;
+
+/// Counts one new template instance at `node`.
+pub fn countTemplateInstance(c: *cy.Chunk, node: ?*ast.Node) !void {
+    if (c.compiler.template_instances >= MaxTemplateInstances) {
+        c.compiler.ct_limit_reached = true;
+        return c.reportErrorFmt("Too many template instances. A compile can create at most {} instances of templates. Expand fewer distinct arguments, or move the work to run time.", &.{v(MaxTemplateInstances)}, node);
+    }
+    c.compiler.template_instances += 1;
+}
+
 /// Pushes the context of a call that a compile-time evaluation makes. It is limited by the depth of the calls and by
 /// the stack they use, not by the depth limit of template expansions, so `const x = fib(25)` recurses 25 calls deep.
 pub fn pushInlineEvalFuncContext(c: *cy.Chunk, func: *cy.Func, caller: ?*ast.Node) !void {
+    try countInlineEvalStep(c, caller);
     if (c.inline_eval_calls >= MaxInlineEvalCalls) {
         return reportInlineEvalTooDeep(c, caller);
     }

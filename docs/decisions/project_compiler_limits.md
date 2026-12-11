@@ -34,6 +34,8 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 | 식 · 문장의 중첩(sema) | 256단 | 네이티브 스택. Debug에서 호출 한 단 약 85 KiB, `+` 한 단 약 59 KiB, ReleaseSafe는 약 25 KiB | `The code nests too deeply. Expressions and statements can nest at most 256 levels. Move inner parts into local variables or functions.` | 2026-12-11 오류, findings N-21. `sema.enterNest`가 `semaExprNoCheck` · `semaStmt`에서 `Compiler.sema_nest`를 센다(청크를 건너 센다: 식 가운데서 검사하는 템플릿 본문도 같은 스택 위). 수정 전에는 `+` 300개 한 줄, 괄호 400겹, 호출 200겹(Debug)이 출력 없이 segfault 139 |
 | 항 · 문장의 중첩(parser) | 1000단 | 네이티브 스택. 파서와 AST를 재귀로 걷는 `Node.pos` · `src` · `end`, `cyber fmt` | `The code nests too deeply. The parser can nest at most 1000 levels of terms and statements. ...`(ParseError) | 2026-12-11, N-21. `Parser.enterNest`가 `parseStatement` · `parseTermExpr` · `parseTightTermOpt` · `parseOptTypeSpecWith`와 왼쪽 체인(`parseExprWithLeft` · `parseTightTermWithLeft` · `parseOptNamePath`)의 연산자 · 고리마다 센다. 괄호 한 겹 2단, 호출 3단, 구조체 리터럴 약 4단. cte(`const` 초기값) · 타입 자리는 이 한계만 받는다(Debug 64 MiB에서 900단 통과 확인). 수정 전에는 `+` 2000개가 `Node.pos` 재귀로, 괄호 3000겹이 파서에서 넘쳤다 |
 | sema 블록 깊이 | 16383(u14) | `Lifetime.block_depth`(`Local` 크기를 지키려고 `packed struct(u16)`) | 위의 중첩 한계가 먼저 걸린다(`if` 식이 한 단에 블록 둘이라 최대 약 512) | 2026-12-11 u8에서 넓힘. 수정 전 `if` 문 130겹(문장 한 단에 블록 둘)이 `@intCast` panic abort |
+| 컴파일 타임 평가의 단계(cte 범위 `for` · `#for` 반복과 컴파일 타임 함수 호출) | 컴파일 하나에 1000000 | 없음. 컴파일러 시간 | 'Compile-time evaluation takes too many steps. A compile can take at most 1000000 loop iterations and calls at compile time. Move the work to run time.' | 2026-12-11 오류, findings O-20. `sema_resolve.countInlineEvalStep`(`MaxInlineEvalSteps`, `Compiler.ct_eval_steps`를 컴파일마다 0으로). 수정 전 `for 0..3000000`이 ReleaseSafe 0.38초, 끝값에 상한이 없었다 |
+| 템플릿 인스턴스(타입 · 함수) | 컴파일 하나에 50000 | 없음. 컴파일러 시간(인스턴스 하나 Debug 약 1.6 ms) | 'Too many template instances. A compile can create at most 50000 instances of templates. Expand fewer distinct arguments, or move the work to run time.' | 2026-12-11 오류, O-20 리뷰. `sema_resolve.countTemplateInstance`(`template.expand_template2` · `expandResolvedFuncTemplate`의 새 인스턴스). 테스트 · 예제 최대 2298. 수정 전 `f[N - 1, P * 2]() + f[N - 1, P * 2 + 1]()`가 겹마다 두 배 |
 | VM 스택 크기 | 스레드마다 기본 128 MiB(`thread.default_stack_limit`), 호스트가 `cl_vm_set_stack_limit`로 바꾼다 | `thread.zig` `growStackAuto`(1.5배, `stack_limit`에서 멈춤) | 'Stack overflow. The stack limit is N bytes.' panic, VM은 계속 쓸 수 있다 | `f03cf24c`(0.4.4), F-40. `project_stack_limit.md` |
 
 ## 검증
@@ -72,6 +74,22 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
   같다는 것이다(`LambdaAt`). lambda 밖(함수 본문 · 템플릿 인스턴스)에서 시작한 lambda, lambda 안에서 초기화한 템플릿 타입의 필드
   기본값 속 lambda, `#for` · ct `switch` 캡처 안의 lambda는 새 문맥이다. lib-test `Nested lambdas that
   infer their result type compile in polynomial time.`(블록 lambda 40겹과 각 겹의 `#if`, `!`가 든 식 lambda 40겹).
+- 컴파일 타임 평가의 단계(O-20): 컴파일 하나의 단위로 센다. 평가 뿌리(`const` 초기값 하나)마다 세면 뿌리 안에서 다른 뿌리
+  (템플릿 인스턴스의 ct 인자)를 열 때 세던 값을 저장 · 복원해야 하고, 전체 시간은 결국 뿌리 수에 비례한다. 컴파일 하나로 세면
+  전체가 한 수로 묶인다. 셈은 반복과 호출만 한다(Zig의 backward branch와 같은 생각): 한 반복 · 호출의 본문은 소스 크기에
+  묶이므로 시간은 한도 × 소스 크기로 묶인다. 한도 1000000은 clang `-fconstexpr-steps` 기본(2^20)과 같은 규모이고, 테스트 전체
+  · 예제의 최대(2181단계, 계측)보다 수백 배 크다. Debug 빌드는 약 2초, ReleaseSafe는 약 0.15초에 끊긴다. Zig의
+  `@setEvalBranchQuota` 같은 올리는 수단은 두지 않았다(필요한 예가 나오면). 내장 함수 하나가 오래 걸리는 것(큰 `repeat`)은
+  세지 않는다. 곁에 cte `for` 안의 `return`이 남은 반복을 건너뛰기만 하던 것을 루프를 끝내게 고쳤다(그대로 두면 일찍 돌려준
+  큰 범위도 한도에 걸린다). behavior `meta/ct_eval_steps_error` · `meta/ct_eval_loop`.
+  - 오버로드 후보 매칭(`tryRtOverload`)과 모호성 프로브(`checkAmbiguousCallArgs`)가 버린 분석의 단계는 되돌린다. 남긴 후보의
+    분석만 센다. 버린 분석의 비용은 후보 수에 묶인다.
+  - 한도에 닿으면 `Compiler.ct_limit_reached`로 오류 복구를 멈춘다(`canGoOn`). 카운터가 한도에 머물러 뒤의 모든 평가가 같은
+    오류를 내기 때문이다.
+  - 셈은 `Compiler.compile`과, 컴파일 밖에서 부르는 `cl_find_type` · `cl_expand_type_template`(`VM.findType` ·
+    `expandTypeTemplate`)에서 새로 시작한다(`resetCtLimits`).
+  - 템플릿 인스턴스는 단계를 쓰지 않고(재귀 템플릿은 `evalFunc`도 `for`도 지나지 않는다) 하나가 반복 한 단계보다 수천 배
+    비싸서 따로 센다. 한도 50000에서 Debug 약 54초, 테스트 최대의 약 20배. 메모리(cte 값의 크기)는 아직 묶지 않았다(N-30).
 
 ## 기록 규칙
 

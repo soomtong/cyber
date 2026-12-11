@@ -183,7 +183,7 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인. 2026-12-11 고침(`project_compiler_limits.md`) |
 | O-18 | 신규, [01장](01-pipeline-front-end.md) 6.3 | 진단(문구가 반대) | - | 실행 확인. 2026-12-11 고침(기대값 `req_indent`를 봄) |
 | O-19 | 신규, [03장](03-sema-and-ir.md) 6.6 | 성능 병리(컴파일 시간이 중첩 깊이에 지수) | 추론 lambda의 재검사 | 실행 확인. 2026-12-11 고침(`project_compiler_limits.md`) |
-| O-20 | 신규, [03장](03-sema-and-ir.md) 6.7 | 자원 제한 부재(컴파일 타임) | cte의 평가 예산 | 실행 확인 |
+| O-20 | 신규, [03장](03-sema-and-ir.md) 6.7 | 자원 제한 부재(컴파일 타임) | cte의 평가 예산 | 실행 확인. 2026-12-11 고침(`project_compiler_limits.md`) |
 | O-21 | 신규, [02장](02-symbols-and-types.md) 6.11 | 미초기화 메모리 읽기(raw pointer 경유) | struct 표현의 결정성 | 실행 확인 |
 | O-22 | 신규, [05장](05-vm-runtime.md) 8절 | C undefined behavior(잠재 wrong-code) | 시프트 횟수의 의미 | 실행 확인(aarch64) · 코드 판독 |
 | O-23 | F-21 잔여, [03장](03-sema-and-ir.md) 6.2 | 조용한 오답(문서화됨) | overload 모호성 검사의 범위 | 실행 확인. 2026-12-11 고침(`project_overload_exact_match.md`) |
@@ -855,6 +855,16 @@ print(N)
 backward branch 수를 세어 기본 1000에서 끊고 `@setEvalBranchQuota`로 올리게 하며, clang은 constexpr 평가 단계 수에 상한을 둔다
 (`-fconstexpr-steps`). 두 번째 해석기(7절 D)를 따로 두었기 때문에 VM의 자원 제한을 물려받지 못한 것이다.
 
+(2026-12-11 고침: 컴파일 하나가 컴파일 타임에 쓰는 반복 · 호출을 `Compiler.ct_eval_steps`로 세고 1000000에서
+'Compile-time evaluation takes too many steps. ...' 컴파일 오류(`sema_resolve.countInlineEvalStep`). 위 예는 `for` 머리를
+가리킨다. 테스트 · 예제의 최대는 2181단계. 곁에 cte `for` 안의 `return`이 남은 반복을 끝까지 돌던 것을 고쳤다. 남김: 내장 함수
+하나의 비용(큰 `repeat`)과 값의 크기(N-30)는 세지 않고, 호스트의 `cl_vm_interrupt`는 컴파일 중에 보지 않는다. behavior `meta/ct_eval_steps_error`.
+Fable 리뷰 반영: 오버로드 후보 매칭 · 모호성 프로브가 버린 분석의 단계는 되돌린다(`foo(spin(int, 600000))`이 두 번 세어 오류였다).
+한도에 닿으면 오류 복구를 멈춘다(`Compiler.ct_limit_reached`, 뒤 선언마다 같은 오류가 이어지던 것). 컴파일 밖 진입점
+`cl_find_type` · `cl_expand_type_template`도 셈을 새로 시작한다. 템플릿 인스턴스는 단계를 쓰지 않고 겹마다 두 배가 되므로
+(`f[N - 1, P * 2]() + f[N - 1, P * 2 + 1]()`, Debug 13겹 27초) 컴파일 하나에 50000개로 따로 묶는다('Too many template
+instances. ...', 테스트 · 예제의 최대는 2298개, 위 예 30겹은 Debug 54초에 끊김).)
+
 ### O-21. struct의 좁은 필드가 든 워드의 나머지 바이트가 초기화되지 않는다 (신규, 02장 6.11)
 
 ```cyber
@@ -1027,6 +1037,7 @@ print(h(get()))
 | N-27(2026-12-11, N-25 리뷰) | (2026-12-11 고침: `fnsym`은 타입 자리 · 식 어디서나 `parseFuncSymType`. 곁에 함수 매개변수 · 반환 타입의 `fnsym`(별칭 포함)이 'TODO: .func_sym size' panic이던 것을 `sema_type.evalTypeInferMode`의 오류로, 문서 예제의 빠진 `struct:` · 널 포인터도 고침. Fable 리뷰 반영: 람다 매개변수 · 반환, 벡터 원소 · 결과 · case payload의 크기 없는 타입 `sema_type.requireSize`. 남김: 함수 타입 안 `fn(Fn1) -> int`은 통과, `!Fn1` 오류 위치가 core 안, 함수 템플릿 `fn k[T Any, const F fnsym(T) -> T]`의 앞선 매개변수를 못 찾음) `docs/docs.md`의 예 `type IntMap[K Any, const HASH fnsym(K)->int]`가 'ParseError: Expected type specifier.'(0.5.10도 같음). 별칭 `type Fn1 = fnsym(int) -> int`를 거치면 동작 | 파서 결함 · 문서 불일치 | const 템플릿 매개변수 타입 자리에서 인라인 `fnsym(...)`을 파싱하지 않음 | 실행 확인(재현 `scratchpad/n25/review/c1.cy`) | 같음 |
 | N-28(2026-12-11, N-26 리뷰) | `const FN fnsym(int) -> int` 템플릿 매개변수에 오버로드된 이름을 주면(`Foo[twice]`) 'Unsupported conversion to compile-time value: func'. 단일 함수 `Foo[one]`은 동작 | 진단 · 기능 결손 | 템플릿 인자는 `prefer_ct_sym` 경로라 오버로드 묶음을 그대로 cte에 넘긴다. 매개변수 서명으로 고르는 `overloadForTarget` 규칙이 없다 | 실행 확인(재현 `scratchpad/n23/x1.cy`) | 같음 |
 | N-29(같은 리뷰) | 함수 이름을 빌리면 오버로드 여부에 따라 문구가 다르고 안내가 없다: `&twice`(오버로드)는 'Expected value expression. Found a compile-time symbol.', `&one`은 'Cannot borrow a temporary value.'. `f := one`으로 쓰라는 안내가 기대 | 진단 | `&`의 피연산자 경로가 함수 심볼을 따로 다루지 않는다 | 실행 확인(재현 `scratchpad/n23/x2.cy` · `x3.cy`) | 같음 |
+| N-30(2026-12-11, O-20 리뷰) | 컴파일 타임 평가의 메모리에 상한이 없다: `s = s + s`를 31번 되풀이하는 `const S = dbl(31)`이 RSS 7.4 GB를 쓰고 `heap.zig:916`의 `@intCast` panic 'integer does not fit in destination type'로 호스트 abort(`cte.zig` `init_astr` 경유). `dbl(34)`는 36초 | 자원 제한 부재 · 호스트 crash(컴파일러) | O-20의 단계 한도는 반복 · 호출 수만 세고 값의 크기는 보지 않는다. VM은 메모리 한도가 있지만 cte 값은 그 밖이다 | Debug 실행 확인(재현 `scratchpad/review/a2.cy`) | 미확인 |
 | N-14(같은 리뷰) | (2026-12-10 고침: `semaAccessFieldName`이 `cunion`을 가리키는 참조를 한 번 풀고, `semaAssignToAccessStmt`가 case 대입을 offset 0 `set_field`로) `ur := &u; ur.a`(`u` cunion)가 'Type `U` does not have a field named `a`.' | 컴파일러 결함(거절) | `semaAccessFieldName`의 `c_union` 갈래가 값 타입일 때만 탄다 | 실행 확인 | 미확인 |
 | N-15(같은 리뷰) | (2026-12-10 고침: 메서드 찾기는 `derefToOneRef`의 바탕 타입을 보고, 대입은 임베딩 멤버로 `semaField` 후 되풀이. 두 겹 임베딩은 남김) 임베딩 멤버가 `^H` · `&H` 너머에서 읽기만 된다. `h.ea()`는 'Can not find the symbol `ea` in `^H`.', `h.a = 8`은 'Field `a` does not exist in `^H`.' | 컴파일러 결함(거절) | 메서드 · 대입 경로의 `has_embeddings`가 참조 타입을 보지 않는다 | 실행 확인 | 미확인 |
 | N-16(2026-12-09, N-11 · N-12 리뷰) | `scope` 함수가 돌려준 빌림의 남은 꼴(재현 `/private/tmp/claude-501/s/789359087698/scratchpad/review2/`). callee 검사 우회: 지역 구조체 필드 `b := B{p=&hr.next.?.xs[0]}; return b.p`(i2 · i15), 옵션 지역 `o := hr.next.?.opt(); return o.?`(i11), `if o \|v\|` · `for ... \|&x\|` 바인딩(i12 · i17), `?else` · `if` 식 안의 `scope` 호출(i19 · a4). 호출자 표시 누락: `&^H` 값 인자 `p := &h; first_of(p)` · 매개변수 `hr`(b1 · c2), 중첩 `first_of(href(&w))`(c9), 원소 `first_of(&hs[0])` · `&m['a']`(c4 · c5, 조용히 target을 버림), trait 객체 `d.fst()`(g4), `if` 식 갈래(c12 · d3), `if (opt_of(&h)) \|r\|`(c14). 일부 고침(2026-12-09, 호출자 쪽): `&^H` 값 인자 · 원소 · `if` 식 · 캡처는 표시, 중첩 호출은 컴파일 오류, 곁에 callee i19 · a4 · i12. 남음: trait g4, callee i2 · i15 · i11 · i17, 상수 아닌 인덱스 `first_of(&hs[i+1])`는 오류(재현 `scratchpad/review3/`). 또 고침(2026-12-09): 같은 문장 뒤쪽 호출 `r, k := first_of(&h), grow(h2)`, 뒤쪽 인자 `take(first_of(&h), grow(h2))` · 갈래 값 · 구조체 인자, 바깥 `?&T` · 구조체 지역 `out = r` · 갈래 값 `out = if (c) r else r`, 곁에 갈래 사이 `later` 오탐. 남음: `!else \|e\|:` 블록 결과 인자, `ident(if (c) &h.xs[0] else first_of(&h))` 오탐(기존) | 건전성 구멍 · use-after-free | callee `deepRef`가 지역은 `AliasHold.deep`만 보고 필드 · unwrap · 바인딩을 따라가지 않는다. 호출자 `scopeReceiver`는 `&p`와 `^T` 값만 안다 | 해제된 `str` 읽기, Debug는 'integer does not fit' 134 | 같음(기존) |

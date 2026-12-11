@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-19 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings O-20 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,18 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings O-18 · O-19(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings O-20(사용자: "continue from the handoff")
+
+cte에 평가 예산이 없어 큰 범위 `for` · 넓은 재귀가 컴파일러를 끝없이 붙잡던 것. 컴파일 하나에 반복 · 호출 1000000단계
+(`sema_resolve.countInlineEvalStep`, `Compiler.ct_eval_steps`), 템플릿 인스턴스 50000개(`countTemplateInstance`, Fable 리뷰가 찾은
+재귀 템플릿 지수 우회). 계측한 정상 최대는 2181단계 · 2298개. 곁에: cte `for` 안 `return`이 루프를 끝냄, 오버로드 매칭 · 모호성
+프로브가 버린 분석의 단계 복원, 한도에 닿으면 오류 복구 멈춤(`ct_limit_reached`), `cl_find_type` · `cl_expand_type_template`에서
+셈 초기화. docs.md 예 `fib(30)` → `fib(25)`(깨지는 변경). behavior `meta/ct_eval_steps_error` · `ct_eval_steps_overload` ·
+`ct_eval_loop`. 결정 `project_compiler_limits.md`. 리뷰가 찾은 새 finding N-30(cte 값 크기 무제한 → 7 GB 뒤 `@intCast` abort).
+남김: 호스트 interrupt를 컴파일 중에 보지 않음, 올리는 수단(`@setEvalBranchQuota` 식) 없음.
+- 다음 후보: N-30(cte 값 크기 상한), O-21(struct 패딩 초기화), O-22(시프트 횟수 UB), 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings O-18 · O-19(사용자: "continue from the handoff")
 
 - O-18(`ac761782`): 블록 둘째 줄부터 탭 · 공백이 바뀌면 문구가 반대이던 것. `consumeNextLineIndent`가 `req_indent`를 본다. 리뷰 반영:
   최상위 탭 줄은 'Unexpected indentation.'. behavior `syntax/next_line_*_error` · `root_tab_indent_error`.
@@ -120,7 +131,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
   ct 지역 수가 부모 lambda 때와 같음). Fable 리뷰 두 번 반영(템플릿 필드 기본값, `#if` 뒤 lambda, `#for` 캡처 안 lambda). 곁에 `#for`
   반복마다 `ct_block_gen`을 올림(O-23 메모가 반복을 구별 못 하던 기존 결함). 결정 `project_compiler_limits.md`, lib-test, behavior
   `functions/lambda_infer_nested`. 남김: `#for` 안에 겹겹이 든 추론 lambda는 여전히 반복마다 새 문맥(정확하지만 메모 없음).
-- 다음 후보: O-20(cte 평가 예산, Zig `@setEvalBranchQuota` 식), 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings O-23(사용자: "continue from the handoff")
 

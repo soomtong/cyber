@@ -2089,6 +2089,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 const mark = sema_local.LambdaMark.take(c);
                 const func = try c.addUserLambda(@ptrCast(c.sym), @ptrCast(lambda));
                 _ = try sema_local.pushLambdaProc(c, func);
+                try sema_local.setLambdaCtx(c, node, sig, sema_local.declared_form);
 
                 // Generate function body.
                 try c.resolveUserLambda(func, sig);
@@ -2129,6 +2130,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 try sema_local.appendFuncParamVars(c, lambda.params, params);
                 const func_ret_t = try sema_type.resolveReturnType(c, lambda.ret);
                 const sig = try c.sema.ensureFuncSig(@ptrCast(params), func_ret_t);
+                try sema_local.setLambdaCtx(c, node, sig, sema_local.declared_form);
                 try c.resolveUserLambda(func, sig);
                 _ = try sema_stmt.semaReturnExprStmt(c, lambda.expr, func_ret_t, lambda.expr);
 
@@ -3863,10 +3865,20 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
     const func = try c.addUserLambda(@ptrCast(c.sym), @ptrCast(lambda));
     // After the lambda itself: it is kept for the next check, the lambdas inside it are dropped.
     const mark = sema_local.LambdaMark.take(c);
+    const params_sig = try c.sema.ensureFuncSig(@ptrCast(params), c.sema.void_t);
 
+    var ctx: u32 = 0;
     var ret_opt: ?*cy.Type = null;
     while (true) {
         _ = try sema_local.pushLambdaProc(c, func);
+        if (ctx == 0) {
+            try sema_local.setLambdaCtx(c, @ptrCast(lambda), params_sig, @intFromEnum(form));
+            ctx = c.proc().lambda_ctx;
+            // Checked in the same context before: the body has the same type.
+            ret_opt = c.infer_ret_memo.get(ctx);
+        } else {
+            sema_local.restoreLambdaCtx(c, ctx);
+        }
         if (ret_opt) |ret_t| {
             const sig = try c.sema.ensureFuncSig(@ptrCast(params), ret_t);
             try c.resolveUserLambda(func, sig);
@@ -3882,6 +3894,7 @@ fn semaLambdaInferRetBody(c: *cy.Chunk, lambda: *ast.LambdaExpr, params: []const
                 const sig = try c.sema.ensureFuncSig(@ptrCast(params), body_t);
                 try c.resolveUserLambda(func, sig);
             }
+            try c.infer_ret_memo.put(c.alloc, ctx, ret_opt orelse body_t);
             return sema_local.popLambdaProc(c);
         }
 
@@ -3914,11 +3927,21 @@ pub fn semaLambdaMultiInferRet(c: *cy.Chunk, node: *ast.Node, stmts: []const *as
     const func = try c.addUserLambda(@ptrCast(c.sym), @ptrCast(lambda));
     // After the lambda itself: it is kept for the next check, the lambdas inside it are dropped.
     const mark = sema_local.LambdaMark.take(c);
+    const params_sig = try c.sema.ensureFuncSig(@ptrCast(params), c.sema.void_t);
 
+    var ctx: u32 = 0;
     var ret_opt: ?*cy.Type = null;
     var fits = true;
     while (true) {
         _ = try sema_local.pushLambdaProc(c, func);
+        if (ctx == 0) {
+            try sema_local.setLambdaCtx(c, node, params_sig, @intFromEnum(form));
+            ctx = c.proc().lambda_ctx;
+            // Checked in the same context before: the body has the same result type.
+            ret_opt = c.infer_ret_memo.get(ctx);
+        } else {
+            sema_local.restoreLambdaCtx(c, ctx);
+        }
         if (ret_opt) |ret_t| {
             const sig = try c.sema.ensureFuncSig(@ptrCast(params), ret_t);
             try c.resolveUserLambda(func, sig);
@@ -3940,6 +3963,7 @@ pub fn semaLambdaMultiInferRet(c: *cy.Chunk, node: *ast.Node, stmts: []const *as
                 return sema.ExprResult.initInferError(error.LambdaResult);
             }
             if (!proc.infer_ret_bang) {
+                try c.infer_ret_memo.put(c.alloc, ctx, ret_opt.?);
                 return sema_local.popLambdaProc(c);
             }
         }
@@ -4036,6 +4060,7 @@ fn semaLambdaMulti(c: *cy.Chunk, lambda: *ast.LambdaMulti, stmts: []const *ast.N
         const mark = sema_local.LambdaMark.take(c);
         const func = try c.addUserLambda(@ptrCast(c.sym), @ptrCast(lambda));
         _ = try sema_local.pushLambdaProc(c, func);
+        try sema_local.setLambdaCtx(c, node, sig, sema_local.declared_form);
 
         try c.resolveUserLambda(func, sig);
         try sema_local.appendFuncParamVars(c, lambda.params, @ptrCast(sig.params()));
@@ -4073,6 +4098,7 @@ fn semaLambdaMulti(c: *cy.Chunk, lambda: *ast.LambdaMulti, stmts: []const *ast.N
         const func_ret_t = try sema_type.resolveReturnType(c, lambda.ret);
         const params = c.func_param_stack.items[start..];
         const sig = try c.sema.ensureFuncSig(@ptrCast(params), func_ret_t);
+        try sema_local.setLambdaCtx(c, node, sig, sema_local.declared_form);
         try c.resolveUserLambda(func, sig);
 
         try sema_local.appendFuncParamVars(c, lambda.params, params);

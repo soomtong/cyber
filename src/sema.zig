@@ -433,6 +433,11 @@ pub const Proc = struct {
     /// and so does a `!` that the return type can not pass on (`sema_stmt.semaPropagateError`).
     soft_ret_fits: ?*bool = null,
 
+    /// The context that a lambda is checked in (`sema_local.setLambdaCtx`), 0 for a proc that is not a lambda.
+    /// `lambda_at`: where in the resolve contexts the lambda was pushed.
+    lambda_ctx: u32 = 0,
+    lambda_at: cy.sema_local.LambdaAt = .{},
+
     ir: *ir.Stmt,
 
     node: *ast.Node,

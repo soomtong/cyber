@@ -350,6 +350,8 @@ pub fn forRangeStmt(c: *cy.Chunk, node: *ast.ForRangeStmt, cb: *const fn(*cy.Chu
         (if (node.end_inclusive) i <= end_i else i < end_i)
     else
         (if (node.end_inclusive) i >= end_i else i > end_i)) {
+        // Each iteration analyzes its nodes anew, like `ct_inline.pushCtBlock`.
+        c.ct_block_gen +%= 1;
         const local_start = push_ct_block(c);
 
         if (node.each) |each| {

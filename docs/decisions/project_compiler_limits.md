@@ -66,6 +66,12 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 - 타입 중첩의 시간(N-22): 파서 한계 아래의 타입 중첩은 겹 수에 선형이어야 한다. cte가 `^T`의 자식을 두 번 평가해 `^` 30겹이
   끝나지 않던 것을 고쳤다. lib-test `Nested pointer types compile in linear time.`: 매개변수 · 별칭의 `^` 60겹과 `^^%T` 추론. `[]T`는
   겹마다 `Slice` 인스턴스 하나(Debug 약 35 ms)라 990겹이 Debug 약 35초다. 병리가 아니라 인스턴스 비용으로 둔다.
+- 추론 lambda 중첩의 시간(O-19): 결과 타입을 추론하는 lambda는 본문을 두 번(`!`가 있으면 세 번) 검사하므로, 안쪽 lambda가 바깥의
+  검사마다 다시 추론하면 중첩 깊이에 지수다. 안쪽 lambda의 결과 타입은 문맥 id(`sema_local.setLambdaCtx`)로 메모해 바깥의 다음
+  검사에서 다시 쓴다. 문맥이 같다는 것은 부모 문맥 · 노드 · 서명 · form이 같고, resolve 문맥과 그 ct 지역 수가 부모 lambda 때와
+  같다는 것이다(`LambdaAt`). lambda 밖(함수 본문 · 템플릿 인스턴스)에서 시작한 lambda, lambda 안에서 초기화한 템플릿 타입의 필드
+  기본값 속 lambda, `#for` · ct `switch` 캡처 안의 lambda는 새 문맥이다. lib-test `Nested lambdas that
+  infer their result type compile in polynomial time.`(블록 lambda 40겹과 각 겹의 `#if`, `!`가 든 식 lambda 40겹).
 
 ## 기록 규칙
 

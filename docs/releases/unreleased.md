@@ -591,7 +591,14 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   85 KiB라 256단을 담으려면 필요하다. ReleaseSafe는 256단이 약 6.4 MiB다. C API로 임베딩하면 컴파일하는 스레드에 그만큼의 스택이
   있어야 한다(macOS 보조 스레드의 기본 512 KiB로는 모자랄 수 있다).
 
-## 탭 · 공백 섞인 들여쓰기의 오류 문구 (findings O-18)
+## 겹친 추론 lambda의 컴파일 시간 (findings O-19)
+
+결과 타입을 추론하는 lambda(`apply(x, |a|): ...`, `|a| expr`)를 d겹 중첩하면 컴파일 시간이 2^d에 비례했다(20겹 약 3초, 22겹 약
+12초). 그런 lambda는 본문을 타입 없이 한 번 검사하고 정한 서명으로 다시 검사하는데, 안쪽 lambda는 바깥의 검사마다 또 두 번
+검사됐다. 이제 안쪽 lambda가 추론한 결과 타입을 바깥의 다음 검사에서 다시 쓴다: 각 lambda 본문은 깊이만큼만 다시 검사된다.
+ReleaseSafe에서 20겹 · 40겹 모두 0.01초다. 동작 · 결과 타입은 같다.
+
+
 
 블록 둘째 줄부터 들여쓰기 방식이 바뀌면 오류 문구가 반대 방향을 말했다. 공백으로 시작한 블록에 탭 줄이 오면 'Expected tabs for
 indentation.'이었다. 이제 블록이 쓰는 방식을 말한다: 공백 블록이면 'Expected spaces for indentation.', 탭 블록이면 'Expected tabs for

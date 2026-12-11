@@ -601,6 +601,76 @@ pub fn pushLambdaProc(c: *cy.Chunk, func: *cy.Func) !sema.ProcId {
     return pushFuncProc(c, func);
 }
 
+/// Sets the context of the lambda whose proc was just pushed (`Proc.lambda_ctx`). Inside a lambda it is the same for
+/// each check of the lambda around it: the parent context, the lambda, its signature (for a lambda that infers its
+/// result type, the parameters with `void`) and the form of the result type. The types in the lambda follow from
+/// these, so a result type that was inferred in the context is the result type in the next check too
+/// (`Chunk.infer_ret_memo`).
+/// A lambda that is not inside a lambda gets a new context each time: the same node can be checked with other
+/// types (a template instance, the field default of a template type). So does a lambda that is checked where the
+/// lambda around it was not (`LambdaAt`): in the field default of a template type that is initialized in the lambda
+/// (another resolve context), or in a `#for` or a compile-time `switch` case, whose captures have other values each
+/// time. A `#if` adds no compile-time locals, and which block it takes follows from the context.
+/// `form` is `declared_form` for a lambda that declares its result type or takes it from the target type.
+pub fn setLambdaCtx(c: *cy.Chunk, node: *ast.Node, sig: *sema.FuncSig, form: u8) !void {
+    const at = LambdaAt.take(c);
+    const procs = c.semaProcs.items;
+    var parent: u32 = 0;
+    if (procs.len > 1 and std.meta.eql(procs[procs.len - 2].lambda_at, at)) {
+        parent = procs[procs.len - 2].lambda_ctx;
+    }
+    c.proc().lambda_ctx = try lambdaCtx(c, parent, node, sig, form);
+    c.proc().lambda_at = at;
+}
+
+/// For the next check of a lambda whose result type is inferred, which keeps its context.
+pub fn restoreLambdaCtx(c: *cy.Chunk, ctx: u32) void {
+    c.proc().lambda_ctx = ctx;
+    c.proc().lambda_at = LambdaAt.take(c);
+}
+
+fn lambdaCtx(c: *cy.Chunk, parent: u32, node: *ast.Node, sig: *sema.FuncSig, form: u8) !u32 {
+    if (parent == 0) {
+        c.lambda_ctx_next += 1;
+        return c.lambda_ctx_next;
+    }
+    const res = try c.lambda_ctxs.getOrPut(c.alloc, .{
+        .parent = parent,
+        .node = node,
+        .sig = sig,
+        .form = form,
+    });
+    if (!res.found_existing) {
+        c.lambda_ctx_next += 1;
+        res.value_ptr.* = c.lambda_ctx_next;
+    }
+    return res.value_ptr.*;
+}
+
+pub const declared_form: u8 = 0xff;
+
+pub const LambdaCtxKey = struct {
+    parent: u32,
+    node: *ast.Node,
+    sig: *sema.FuncSig,
+    form: u8,
+};
+
+/// The resolve context that a lambda is checked in and the number of compile-time locals in it.
+pub const LambdaAt = struct {
+    resolve_len: u32 = 0,
+    ct_locals: u32 = 0,
+
+    fn take(c: *cy.Chunk) LambdaAt {
+        const len = c.resolve_stack.items.len;
+        if (len == 0) return .{};
+        return .{
+            .resolve_len = @intCast(len),
+            .ct_locals = @intCast(c.resolve_stack.items[len - 1].ct_locals.items.len),
+        };
+    }
+};
+
 pub fn pushFuncProc(c: *cy.Chunk, func: *cy.Func) !sema.ProcId {
     const stmt = try c.ir.newStmt(.funcBlock, @ptrCast(func.decl), undefined);
     try c.ir.func_blocks.append(c.alloc, stmt);

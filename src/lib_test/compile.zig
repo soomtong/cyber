@@ -217,6 +217,51 @@ test "Nested pointer types compile in linear time." {
     try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
 }
 
+test "Nested lambdas that infer their result type compile in polynomial time." {
+    // O-19. A lambda whose result type is inferred is checked twice, and the lambdas inside it were checked again in
+    // each check: 2^(d+1) - 2 checks at depth d. 20 levels took 3 s (ReleaseSafe), so 40 levels would not finish.
+    var lw = std.Io.Writer.Allocating.init(zt.alloc);
+    defer lw.deinit();
+    const w = &lw.writer;
+    const depth = 40;
+
+    try w.writeAll("use test\nfn apply(x %T, f fn(T) -> %U) -> U:\n    return f(x)\n");
+    // Block lambdas.
+    try w.writeAll("r := apply(0, |x0|):\n");
+    for (1..depth) |i| {
+        // A compile-time block in each lambda: its generation is the same in each check.
+        try w.splatByteAll(' ', 4 * i);
+        try w.writeAll("#if true:\n");
+        try w.splatByteAll(' ', 4 * i + 4);
+        try w.writeAll("z := 1\n");
+        try w.splatByteAll(' ', 4 * i);
+        try w.print("y{} := apply(x{} + 1, |x{}|):\n", .{ i, i - 1, i });
+    }
+    try w.splatByteAll(' ', 4 * depth);
+    try w.print("return x{} + 1\n", .{depth - 1});
+    for (1..depth) |j| {
+        const i = depth - j;
+        try w.splatByteAll(' ', 4 * i);
+        try w.print("return y{}\n", .{i});
+    }
+    try w.print("test.eq({}, r)\n", .{depth});
+    // Expression lambdas with a `!` that makes each result type a `!T`, checked three times each.
+    try w.writeAll("fn ok(x int) -> !int:\n    return x\n");
+    try w.writeAll("s := apply(0, |x0| ");
+    for (1..depth) |i| {
+        try w.print("apply(ok(x{})! + 1, |x{}| ", .{ i - 1, i });
+    }
+    try w.print("ok(x{})! + 1", .{depth - 1});
+    for (1..depth) |_| try w.writeAll(")!");
+    try w.writeAll(")\n");
+    try w.print("test.eq({}, s!)\n", .{depth});
+
+    const vm = C.vm_init();
+    defer C.vm_deinit(vm);
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
+}
+
 test "Jumps past the one-slot offset are compile errors, not panics or runtime crashes." {
     // F-09. `jump` · `release` offsets are i16, `jump_f` · `jump_t` offsets u16. A long body used to trip `@intCast` in
     // bc_gen (host abort), and a forward `jump` of 32768..65535 slots was read back as negative by the VM (SIGSEGV).

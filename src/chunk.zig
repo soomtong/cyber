@@ -254,6 +254,13 @@ pub const Chunk = struct {
     /// lambda for it is not given the form of the parameter (`sema_func.inferRetForm`), as for an overload. Calls
     /// of other functions inside the lambda are not affected.
     rematch_template: ?*cy.sym.FuncTemplate = null,
+    /// The contexts of the lambdas inside a lambda (`sema_local.lambdaCtx`), and the result types that
+    /// `sema_expr.semaLambdaMultiInferRet` and `semaLambdaInferRetBody` inferred in them. A lambda whose result type
+    /// is inferred is checked twice, and the lambdas inside it are checked again in each check: without the memo the
+    /// checks would grow with the power of the nesting depth (findings O-19).
+    lambda_ctxs: std.AutoHashMapUnmanaged(cy.sema_local.LambdaCtxKey, u32) = .empty,
+    lambda_ctx_next: u32 = 0,
+    infer_ret_memo: std.AutoHashMapUnmanaged(u32, *cy.Type) = .empty,
     /// A parameter type is evaluated with `Infer` for its infer parameters that are not bound yet
     /// (`sema_func.evalParamTypeHint`). Only then is `Infer` taken as the error type of a result: `%E!%T`.
     infer_hint: bool = false,
@@ -555,6 +562,8 @@ pub const Chunk = struct {
         self.try_moves.deinit(self.alloc);
         self.move_undo.deinit(self.alloc);
         self.ambiguity_checked.deinit(self.alloc);
+        self.lambda_ctxs.deinit(self.alloc);
+        self.infer_ret_memo.deinit(self.alloc);
         self.call_arg_borrows.deinit(self.alloc);
         self.slot_undo.deinit(self.alloc);
         self.call_marks.deinit(self.alloc);

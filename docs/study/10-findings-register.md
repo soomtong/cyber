@@ -182,7 +182,7 @@ F 번호는 등록부에 오른 것만 센다. 릴리스 노트의 "고침" 절�
 | O-16 | 신규, [07장](07-coroutines-concurrency.md) 8절 | 잘못된 프로그램 수용 · 조용한 오답 | 타입 표기와 리터럴 원소 수(0.5.10 뒤 고침) | 실행 확인 |
 | O-17 | 신규, [01장](01-pipeline-front-end.md) 6.10 | 고정 폭 넘침(틀린 진단 위치 · 맞는 프로그램 거부) | 위치 표현 | 실행 확인. 2026-12-11 고침(`project_compiler_limits.md`) |
 | O-18 | 신규, [01장](01-pipeline-front-end.md) 6.3 | 진단(문구가 반대) | - | 실행 확인. 2026-12-11 고침(기대값 `req_indent`를 봄) |
-| O-19 | 신규, [03장](03-sema-and-ir.md) 6.6 | 성능 병리(컴파일 시간이 중첩 깊이에 지수) | 추론 lambda의 재검사 | 실행 확인 |
+| O-19 | 신규, [03장](03-sema-and-ir.md) 6.6 | 성능 병리(컴파일 시간이 중첩 깊이에 지수) | 추론 lambda의 재검사 | 실행 확인. 2026-12-11 고침(`project_compiler_limits.md`) |
 | O-20 | 신규, [03장](03-sema-and-ir.md) 6.7 | 자원 제한 부재(컴파일 타임) | cte의 평가 예산 | 실행 확인 |
 | O-21 | 신규, [02장](02-symbols-and-types.md) 6.11 | 미초기화 메모리 읽기(raw pointer 경유) | struct 표현의 결정성 | 실행 확인 |
 | O-22 | 신규, [05장](05-vm-runtime.md) 8절 | C undefined behavior(잠재 wrong-code) | 시프트 횟수의 의미 | 실행 확인(aarch64) · 코드 판독 |
@@ -826,6 +826,13 @@ $EX/e02c_tabs_rev.cy:3:5:
 계보: 타입 추론이 식의 모양에 지수인 것은 낯선 일이 아니다. ML의 let-polymorphism은 최악의 경우 DEXPTIME-complete이고(Mairson, POPL 1990),
 Swift의 제약 풀이기는 지수 탐색을 예산으로 끊어 "reasonable time" 안에 검사하지 못했다는 오류를 낸다. Cyber의 원인은 탐색이 아니라 재검사의 곱이어서, 첫 검사가
 얻은 결과 타입을 안쪽 lambda마다 메모하면 선형이 된다(03장 8절 5번).
+
+(2026-12-11 고침: lambda마다 문맥 id `Proc.lambda_ctx`를 둔다. lambda 안의 lambda는 부모 문맥 · 노드 · 서명 · form을
+intern한 id라 바깥의 검사마다 같고, 결과 타입 추론 lambda는 그 id로 결과 타입을 메모한다(`Chunk.infer_ret_memo`). 메모가 있으면 추론
+검사 없이 서명 검사 한 번. 깊이 k의 본문 검사가 k + 1번이 되어 전체는 d²에 비례한다. 바깥 lambda가 검사마다 안쪽 `Func`를 새로 만들어
+func 포인터로 키를 잡으면 피보나치로만 준다. Fable 리뷰 반영: 람다 안에서 초기화한 템플릿 타입 필드 기본값(다른 resolve 문맥은 새 문맥),
+`#for` 안의 lambda(resolve 문맥의 ct 지역 수가 부모 lambda 때와 다르면 새 문맥, 그래서 키에 ct 세대가 필요 없고 `#if` 뒤 lambda도 맞음). 곁에 `#for` 반복마다 `ct_block_gen`을 올린다(O-23 메모가 반복을 구별). lib-test `Nested lambdas that infer their result type compile in
+polynomial time.`(블록 · 식 lambda 40겹), behavior `functions/lambda_infer_nested`.)
 
 ### O-20. cte에 평가 예산이 없다 (신규, 03장 6.7)
 

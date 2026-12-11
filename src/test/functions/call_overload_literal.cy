@@ -96,4 +96,51 @@ fn pick(x !int) -> str:
 n := 5
 test.eq('template', pick(n))
 
+-- A one-character literal is a string first, in either declaration order: it takes an integer parameter as a
+-- rune only where no overload takes a string (findings N-32).
+fn rf(a int) -> str:
+    return 'rune'
+fn rf(a str) -> str:
+    return 'str'
+fn sf(a str) -> str:
+    return 'str'
+fn sf(a int) -> str:
+    return 'rune'
+fn bf(a byte) -> str:
+    return 'rune'
+fn bf(a str) -> str:
+    return 'str'
+fn only_rune(a int) -> int:
+    return a
+test.eq('str', rf('a'))
+test.eq('str', sf('a'))
+test.eq('str', bf('\n'))
+test.eq('str', rf("a"))
+test.eq('rune', rf(97))
+test.eq(97, only_rune('a'))
+
+-- Also inside `?T` and `!T`, and against a string parameter that converts.
+fn of(a int) -> str:
+    return 'rune'
+fn of(a ?str) -> str:
+    return 'str'
+fn oo(a ?int) -> str:
+    return 'rune'
+fn oo(a ?str) -> str:
+    return 'str'
+fn rs(a int) -> str:
+    return 'rune'
+fn rs(a !str) -> str:
+    return 'str'
+fn sn(a int, b int) -> str:
+    return 'rune'
+fn sn(a str, b float) -> str:
+    return 'str'
+test.eq('str', of('a'))
+test.eq('str', oo('a'))
+test.eq('str', rs('a'))
+test.eq('str', sn('a', 1))
+test.eq('str', rf('''a'''))
+test.eq(false, bool('1'))
+
 --cytest: pass

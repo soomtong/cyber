@@ -1077,6 +1077,7 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
     // `node` if 0 otherwise (best_err_arg-1) indexes into `pre_args` and `end_args`.
     // if == nargs, there is not enough arguments.
     var best_match_err = FuncMatchError.init(undefined, 0, undefined);
+    var best_span = false;
 
     if (!req_value and func_sym.numFuncs > 1) {
         try checkAmbiguousCall(c, func_sym, pre_args, end_args, nargs, node);
@@ -1103,11 +1104,20 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
         }
     }
 
-    for ([_]bool{ false, true }) |span| {
+    // A candidate that would take a string literal as a rune comes after the others in each pass (findings N-32).
+    // Not with a template overload: it would take the literal as `str` before a concrete one (`byte('/')` and
+    // `Raw[] :: @init(x %T)`), which declares the order that it means.
+    const rune_rounds: []const bool = if (!req_value and hasRuneableArg(pre_args, end_args) and plainRtOverloads(func_sym))
+        &.{ false, true } else &.{false};
+    for ([_]bool{ false, true }) |span| for (rune_rounds) |rune_round| {
         if (span and req_value) break;
         c.no_span_args = if (span) null else CallArgs{ .pre = pre_args, .end = end_args };
         var next: ?*cy.Func = func_sym.first;
         while (next) |func| {
+            if (rune_rounds.len > 1 and takesRuneLiteral(func, pre_args, end_args) != rune_round) {
+                next = func.next;
+                continue;
+            }
             if (span and func.info.const_eval_only) {
                 next = func.next;
                 continue;
@@ -1130,23 +1140,25 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
                         .data = res.data,
                     };
                 }
-                if (match_err.arg > best_match_err.arg) {
+                if (betterMismatch(func_sym, func, match_err, span, best_func, best_match_err, best_span)) {
                     best_func = func;
                     best_match_err = match_err;
+                    best_span = span;
                 }
                 next = func.next;
             } else {
                 if (try matchRtOverload(c, func, pre_args, end_args, loc, false, &match_err, node)) |res| {
                     return res;
                 }
-                if (match_err.arg > best_match_err.arg) {
+                if (betterMismatch(func_sym, func, match_err, span, best_func, best_match_err, best_span)) {
                     best_func = func;
                     best_match_err = match_err;
+                    best_span = span;
                 }
                 next = func.next;
             }
         }
-    }
+    };
 
     if (best_match_err.rematch) {
         // The overload that came closest fails at an argument that was not reported: the body of an inferred
@@ -1436,6 +1448,15 @@ fn checkAmbiguousArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, probe_pre: []cons
         if (num_matched > 0) break;
     }
     if (num_matched < 2) return;
+    // The call picks the first that would not take a string literal as a rune (`matchFuncSymAll`).
+    if (hasRuneableArg(probe_pre, probe_end) and plainRtOverloads(func_sym)) {
+        for (matched[0..num_matched], 0..) |func, i| {
+            if (takesRuneLiteral(func, probe_pre, probe_end)) continue;
+            std.mem.copyBackwards(*cy.Func, matched[1 .. i + 1], matched[0..i]);
+            matched[0] = func;
+            break;
+        }
+    }
     for (matched[1..num_matched]) |other| {
         if (!moreSpecificSig(matched[0].sig, other.sig) and !interchangeableSigs(matched[0].sig, other.sig, pre_args, end_args)) {
             return reportAmbiguousCall(c, matched[0], other, pre_args, end_args, node);
@@ -1528,11 +1549,11 @@ fn interchangeableSigs(a: *cy.FuncSig, b: *cy.FuncSig, pre_args: []const Argumen
             bt_ = bt_.cast(.option).child_t;
         }
         if (isNumberOrRaw(at) and isNumberOrRaw(bt_)) continue;
-        if ((at.id() == bt.Str and isNumberOrRaw(bt_)) or (isNumberOrRaw(at) and bt_.id() == bt.Str)) {
-            switch (arg_n.type()) {
-                .string_lit, .sq_string_lit, .raw_string_lit => continue,
-                else => {},
-            }
+        // A string literal: `str` against an integer, each also inside `?T` or `!T` (`f(a int)` and `f(a ?str)`).
+        if (isRuneableLit(arg_n)) {
+            const au = unwrapOptResult(ap.get_type());
+            const bu = unwrapOptResult(bp.get_type());
+            if ((au.id() == bt.Str and isRuneInt(bu)) or (isRuneInt(au) and bu.id() == bt.Str)) continue;
         }
         return false;
     }
@@ -2671,8 +2692,10 @@ fn matchArgCt(c: *cy.Chunk, arg: *ast.Node, param: sema.FuncParam, req_value: bo
 }
 
 fn matchArg(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, overloaded: bool, exact: bool, out_match: *bool) !sema.ExprResult {
-    if (exact and arg.type == .standard and !int_literal_fits_exact(arg.node, param.get_type())) {
+    if (exact and arg.type == .standard and !literal_fits_exact(arg.node, param.get_type())) {
         // An integer literal is an exact match only for integer parameters. It still fits `float` in the second pass.
+        // A string literal is not one for an integer parameter: it is a string first, and a rune only where no
+        // string fits (findings N-32).
         out_match.* = false;
         return sema.ExprResult.initVoid(c.sema.i64_t);
     }
@@ -2700,13 +2723,81 @@ fn matchArg(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, overloaded: bool
     return res;
 }
 
-fn int_literal_fits_exact(node: *ast.Node, param_t: *cy.Type) bool {
+fn literal_fits_exact(node: *ast.Node, param_t: *cy.Type) bool {
     switch (node.type()) {
         .decLit, .binLit, .octLit, .hexLit => {
             return param_t.kind() == .int or param_t.kind() == .raw;
         },
+        .string_lit, .sq_string_lit, .string_multi_lit, .sq_string_multi_lit => {
+            return param_t.kind() != .int and param_t.kind() != .raw;
+        },
         else => return true,
     }
+}
+
+/// Whether the mismatch of `func` is reported over that of `best`: it got further through the arguments, or as far
+/// and is declared before it. The candidates are not tried in the declaration order where a literal is a string
+/// first (`rune_rounds`), and the error names the first declared among those that got the furthest.
+fn betterMismatch(func_sym: *cy.sym.FuncSym, func: *cy.Func, err: FuncMatchError, span: bool, best: *cy.Func,
+    best_err: FuncMatchError, best_span: bool) bool {
+    if (err.arg != best_err.arg) return err.arg > best_err.arg;
+    // An earlier pass was tried first, as is the same candidate.
+    if (span != best_span or func == best) return false;
+    var next: ?*cy.Func = func_sym.first;
+    while (next) |f| : (next = f.next) {
+        if (f == func) return true;
+        if (f == best) return false;
+    }
+    return false;
+}
+
+fn isRuneInt(t: *cy.Type) bool {
+    return t.kind() == .int or t.kind() == .raw;
+}
+
+/// A string literal that can be a rune where an integer is expected (`sema_lit.semaStringTarget`).
+fn isRuneableLit(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .string_lit, .sq_string_lit, .string_multi_lit, .sq_string_multi_lit => true,
+        else => false,
+    };
+}
+
+/// `T` of `?T` and `!T`, or `t`.
+fn unwrapOptResult(t: *cy.Type) *cy.Type {
+    return switch (t.kind()) {
+        .option => t.cast(.option).child_t,
+        .result => t.cast(.result).child_t,
+        else => t,
+    };
+}
+
+/// Whether `func` would take a string literal argument as a rune: its parameter is an integer, also inside `?T` or
+/// `!T`. Such a candidate is tried after the others in a pass, since a literal is a string first (findings N-32).
+fn takesRuneLiteral(func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node) bool {
+    if (func.type == .generic or func.type == .unresolved) return false;
+    const params = func.sig.params();
+    for (params, 0..) |param, i| {
+        const arg_n = if (i < pre_args.len) b: {
+            if (pre_args[i].type != .standard) continue;
+            break :b pre_args[i].node;
+        } else if (i - pre_args.len < end_args.len) end_args[i - pre_args.len] else break;
+        if (!isRuneableLit(arg_n)) continue;
+        const t = unwrapOptResult(param.get_type());
+        if (t.kind() == .int or t.kind() == .raw) return true;
+    }
+    return false;
+}
+
+/// Whether an argument is a string literal that an integer parameter could take as a rune.
+fn hasRuneableArg(pre_args: []const Argument, end_args: []const *ast.Node) bool {
+    for (pre_args) |arg| {
+        if (arg.type == .standard and isRuneableLit(arg.node)) return true;
+    }
+    for (end_args) |arg| {
+        if (isRuneableLit(arg)) return true;
+    }
+    return false;
 }
 
 pub fn reportCallFuncMismatch2(c: *cy.Chunk, pre_args: []const Argument, end_args: []const *ast.Node, func_: *cy.Func, match_err: FuncMatchError, node: *ast.Node) anyerror {

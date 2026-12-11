@@ -210,6 +210,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_overload_ambiguous_error.cy");
     run.case("functions/call_overload_call_arg.cy");
     run.case("functions/call_overload_nested_deep.cy");
+    run.case("functions/call_overload_literal_mismatch_error.cy");
     run.case("functions/call_overload_field_default_ambiguous_error.cy");
     run.case("functions/call_overload_call_arg_error.cy");
     run.case("functions/call_overload_call_arg_ct_error.cy");

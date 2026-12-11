@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-31 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-32 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,18 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-31(사용자: "continue")
+## 방금 끝낸 일: findings N-32(사용자: "continue")
+
+- 한 글자 리터럴에서 `int` · `str` 오버로드가 선언 순서로 갈리던 것. 정확 단계에서 문자열 리터럴(여러 줄 포함)은 정수 · raw
+  매개변수에 정확 일치가 아니고(`literal_fits_exact`), 변환 단계에서 리터럴을 rune으로 받을 후보(`?T` · `!T` 안 포함,
+  `takesRuneLiteral`)를 뒤로 미룬다(`rune_rounds`, `plainRtOverloads` 집합만: 템플릿이 있으면 `byte('/')`가 `@init(x %T)`로 갔다).
+  모호성 프로브도 같은 순서 · `interchangeableSigs`가 `int` 대 `?str` 면제. 실패 보고 후보는 `betterMismatch`로 전과 같게.
+- 바뀐 값: `bool('1')`이 `false`, `regex.Captures['y']` panic 고침. `?str` · `!str` 둘 다면 모호성 오류. tars-agent `prompt/cyber-subset.en.md`
+  · agent-guide에 한 줄(tars-agent 커밋, push 안 함).
+- 남김: 괄호 리터럴, 컴파일 타임 호출, 템플릿 · ct 전용 후보가 섞인 집합.
+- 다음 후보: N-30(cte 값 크기 상한), O-21(struct 패딩 초기화), N-31 남은 지수(템플릿 섞인 집합, lambda 인자 안), 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-31(사용자: "continue")
 
 - 겹친 오버로드 호출의 분석이 깊이에 지수(후보 셋 14겹 Debug 12초)이던 것. 안쪽 호출이 고른 오버로드를 가장 바깥 매칭 동안
   `Chunk.overload_picked`에 적고(키: 노드 · FuncSym · 본문 함수 · ct 세대 · resolve 문맥 `resolveCtxId`), 다시 분석할 때 그 하나만
@@ -121,7 +132,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
   변환으로 골랐다. `ambiguity_checked` 키에도 문맥을 더해, 한 호출의 인자로 쓴 다른 인스턴스의 기본값도 모호성 검사된다(깨지는 변경).
 - 남김: 템플릿 후보가 섞인 집합(14겹 8초), 오버로드 호출의 lambda 인자 안 중첩(6겹 15.7초).
 - 새 finding N-32: 한 글자 리터럴에서 `int` · `str` 오버로드가 선언 순서로 갈림(매뉴얼은 '먼저 문자열').
-- 다음 후보: N-32, N-30(cte 값 크기 상한), O-21(struct 패딩 초기화), 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: O-20 보안 리뷰 반영 · findings O-22(사용자: "continue from the handoff")
 

@@ -1377,6 +1377,9 @@ pub const Parser = struct {
             .fn_k => {
                 return try self.parseFuncType(null, config);
             },
+            .fnsym_k => {
+                return try self.parseFuncSymType();
+            },
             else => {
                 return null;
             },
@@ -1403,6 +1406,7 @@ pub const Parser = struct {
             .error_k,
             .percent,
             .switch_k,
+            .fnsym_k,
             .ident => {
                 return try self.parseTermExpr(.{ .first_expr = true });
             },
@@ -5078,9 +5082,9 @@ pub const Parser = struct {
                 }
             },
             .fnsym_k => {
-                if (self.parse_func_types) {
-                    return self.parseFuncSymType();
-                }
+                // `fnsym` only starts a type, also outside type declarations: a `const` template parameter
+                // `const HASH fnsym(K) -> int` (N-27).
+                return self.parseFuncSymType();
             },
             .left_paren => {
                 self.advance();

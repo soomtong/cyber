@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-25 끝
+# HANDOFF (2026-12-11): 0.5.10 릴리스 뒤, findings N-27 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,13 +111,20 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-25(사용자: "continue")
+## 방금 끝낸 일: findings N-27(사용자: "nice go next n 27")
+
+`fnsym(...)`이 별칭 밖에서 파스 오류이던 것. 파서가 타입 자리 · 식 어디서나 `parseFuncSymType`. 곁에 매개변수 · 반환 · 람다의
+`fnsym`(별칭 포함, 0.5.10부터) 'TODO: .func_sym size' panic을 `sema_type.checkSigType` 오류로, 벡터 원소 · 결과 · case payload의
+크기 없는 타입을 `requireSize`로. docs.md `fnsym` 예를 돌아가게 고침. behavior 셋 추가, 전체 1412 통과. Fable 리뷰 반영. 남김(findings
+N-27 줄): `fn(Fn1) -> int` 통과, `!Fn1` 오류 위치 core, 함수 템플릿의 `fnsym(T)`. 다음 후보: O-23, O-19 · O-20, O-18, N-26.
+
+## 앞서 끝낸 일: findings N-25(사용자: "continue")
 
 `fn g(x foo)`(해석된 함수 이름을 타입 자리에)가 'TODO: .func_sym size' panic이던 것. 괄호와 무관했다. `cte.deriveCtExprType2`가 함수
 심볼을 크기 없는 `funcsym` 타입으로 바꾸던 갈래를 지워 언제나 'Can not derive type from `foo`. Found `func`.', `builtinTypeOverFunc`는
 괄호를 지난다. 깨지는 변경: `type W[const F foo]`(문서에 없던 용법)도 오류, 대안 `fnsym` 별칭(docs.md · unreleased). behavior
 `functions/func_as_param_type_error` · `func_as_const_param_type_error`. Fable 리뷰 반영(api.json 차이 없음). 새 항목 N-27(docs.md
-`const HASH fnsym(K)->int` 예가 파스 오류). 다음 후보: N-27, O-23, O-19 · O-20, O-18, N-26.
+`const HASH fnsym(K)->int` 예가 파스 오류).
 
 ## 앞서 끝낸 일: findings N-23(사용자: "continue from the handoff")
 

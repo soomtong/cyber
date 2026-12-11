@@ -510,6 +510,7 @@ pub fn resolve_cunion_type(c: *cy.Chunk, c_union: *cy.types.CUnion, node: *ast.N
         const case_name = case.name.as_name();
         const payload_t = try cte.eval_type2(c, true, case.payload_t);
         try ensure_resolved_type(c, payload_t, @ptrCast(case.payload_t));
+        try requireSize(c, payload_t, "the payload of a case", @ptrCast(case.payload_t));
 
         if (payload_t.isManaged()) {
             return c.reportError("A `cunion` type cannot contain a managed type.", case.payload_t);
@@ -612,6 +613,7 @@ pub fn declare_choice_cases(c: *cy.Chunk, choice_t: *cy.types.Choice, decl: *ast
         if (member.typeSpec != null) {
             payload_t = try cte.eval_type2(c, true, member.typeSpec.?);
             try ensure_resolved_type(c, payload_t, @ptrCast(member.typeSpec));
+            try requireSize(c, payload_t, "the payload of a case", @ptrCast(member.typeSpec));
         } else {
             payload_t = c.sema.void_t;
             try ensure_resolved_type(c, payload_t, member.name);
@@ -1525,6 +1527,14 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
 /// (`new`, `load_n`, `store_n`, field offsets) are 16 bits wide (N-24).
 pub const max_value_size: usize = std.math.maxInt(u16);
 
+/// A trait or a function symbol (`fnsym`) is not a value: a layout that holds one would panic in `Type.size`.
+pub fn requireSize(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *ast.Node) !void {
+    if (type_.has_size()) return;
+    const name = try c.sema.allocTypeName(type_);
+    defer c.alloc.free(name);
+    return c.reportErrorFmt("The type `{}` has no size. It can not be {}.", &.{v(name), v(what)}, node);
+}
+
 fn checkValueSize(c: *cy.Chunk, type_: *cy.Type, size: usize, node: *ast.Node) !void {
     if (size <= max_value_size) {
         return;
@@ -1543,6 +1553,7 @@ pub fn resolvePartialVectorType(c: *cy.Chunk, array_t: *cy.types.PartialVector, 
     }
 
     try ensure_resolved_type(c, array_t.elem_t, decl);
+    try requireSize(c, array_t.elem_t, "the element of a vector", decl);
     const has_managed_child = array_t.elem_t.isManaged();
     const has_copy_child = array_t.elem_t.has_copy_ctor();
     const elem_size = array_t.elem_t.size();
@@ -1567,6 +1578,7 @@ pub fn resolveVectorType(c: *cy.Chunk, array_t: *cy.types.Vector, decl: *ast.Nod
     }
 
     try ensure_resolved_type(c, array_t.elem_t, decl);
+    try requireSize(c, array_t.elem_t, "the element of a vector", decl);
     const has_managed_child = array_t.elem_t.isManaged();
     const has_copy_child = array_t.elem_t.has_copy_ctor();
     const elem_size = array_t.elem_t.size();
@@ -1602,6 +1614,7 @@ pub fn resolveResultType(c: *cy.Chunk, res_t: *cy.types.Result, decl: *ast.Node)
 
     // Payload field.
     try ensure_resolved_type(c, res_t.child_t, decl);
+    try requireSize(c, res_t.child_t, "the payload of a result", decl);
     const has_managed_payload = res_t.child_t.isManaged();
     const has_copy_payload = res_t.child_t.has_copy_ctor();
     const has_no_copy_payload = res_t.child_t.info.no_copy;
@@ -1854,13 +1867,15 @@ pub fn resolveReturnType(c: *cy.Chunk, node: ?*ast.Node) anyerror!*cy.Type {
     const n = node orelse {
         return c.sema.void_t;
     };
-    return cte.evalType(c, n) catch |err| {
+    const type_ = cte.evalType(c, n) catch |err| {
         if (err == error.FoundDependentType) {
             return c.sema.dependent_t;
         } else {
             return err;
         }
     };
+    try checkSigType(c, type_, true, n);
+    return type_;
 }
 
 /// Handles generic and dependent types.
@@ -1883,7 +1898,18 @@ fn evalTypeInferMode(c: *cy.Chunk, mode: sema_resolve.InferParamMode, resolve_ne
     sema_resolve.getResolveContext(c).infer_param = mode;
     // The resolve stack can grow during the eval. Get the context again.
     defer sema_resolve.getResolveContext(c).infer_param = prev;
-    return cte.eval_type2(c, resolve_new_type, node);
+    const type_ = try cte.eval_type2(c, resolve_new_type, node);
+    try checkSigType(c, type_, mode == .ret, node);
+    return type_;
+}
+
+/// A function symbol only exists at compile time: a parameter or return slot of it has no layout (N-27).
+pub fn checkSigType(c: *cy.Chunk, type_: *cy.Type, ret: bool, node: *ast.Node) !void {
+    if (type_.kind() != .func_sym) return;
+    const name = try c.sema.allocTypeName(type_);
+    defer c.alloc.free(name);
+    const what = if (ret) "returned" else "passed";
+    return c.reportErrorFmt("The type `{}` is a compile-time function symbol and can not be {} at run time. Take it as a `const` template parameter, `type W[const F fnsym(int) -> int]`, or use a function type `fn(int) -> int`.", &.{cy.fmt.v(name), cy.fmt.v(what)}, node);
 }
 
 fn resolveCopiedType(c: *cy.Chunk, sym: *cy.sym.TypeSym, src_t: *cy.Type, node: *ast.Node) !void {

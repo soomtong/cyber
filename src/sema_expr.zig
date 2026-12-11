@@ -1612,6 +1612,10 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             _ = type_;
             return c.reportError("Compile-time type cannot be used here. Consider using the `MetaType` initializer.", node);
         },
+        .fnsym_type => {
+            // Parsed anywhere since N-27; a value position names a compile-time type.
+            return c.reportError("Compile-time type cannot be used here. Consider using the `MetaType` initializer.", node);
+        },
         .accessExpr => {
             return sema_access.semaAccessExpr(c, node.cast(.accessExpr), false, cstr.target_t);
         },

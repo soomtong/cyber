@@ -591,6 +591,19 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   85 KiB라 256단을 담으려면 필요하다. ReleaseSafe는 256단이 약 6.4 MiB다. C API로 임베딩하면 컴파일하는 스레드에 그만큼의 스택이
   있어야 한다(macOS 보조 스레드의 기본 512 KiB로는 모자랄 수 있다).
 
+## `fnsym` 타입을 그 자리에 적기 (findings N-27)
+
+`fnsym(K) -> int`는 `type Fn1 = fnsym(...)` 별칭 안에서만 파싱되어, 매뉴얼의 예 `type IntMap[K Any, const HASH fnsym(K)->int]`가
+'ParseError: Expected type specifier.'였다. 이제 타입이 오는 어느 자리에나 적는다. 매뉴얼의 예도 돌아가게 고쳤다.
+
+- 깨지는 변경(오류): 함수 매개변수 · 반환 타입이 `fnsym`이면(별칭 `fn g(f Fn1)` 포함) 컴파일러가 'TODO: .func_sym size' panic으로
+  호스트를 abort했다. 이제 'The type `funcsym(int) -> int` is a compile-time function symbol and can not be passed at run time. ...'
+  컴파일 오류다. `const` 템플릿 매개변수나 함수 타입 `fn(int) -> int`를 쓴다.
+  람다의 매개변수 · 반환 타입도 같다.
+- 같은 panic이던 벡터 원소(`[3]Fn1`) · 결과 payload(`!Fn1`) · enum · cunion case payload도 'The type `X` has no size. It can not
+  be the element of a vector.' 꼴의 컴파일 오류다. trait 타입도 같은 검사를 받는다.
+- 식 자리의 `fnsym(...)`은 다른 타입 식처럼 'Compile-time type cannot be used here. ...'다.
+
 ## 타입 자리의 함수 이름 (findings N-25)
 
 타입 자리에 함수 이름을 쓰면(`fn g(x foo)`, `var y foo = ...`) 함수 서명이 이미 해석됐을 때 그 함수 심볼의 타입이 되어, 매개변수 ·

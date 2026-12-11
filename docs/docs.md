@@ -6975,19 +6975,19 @@ A `type` represents a compiler type symbol and only exists at compile-time.
 ### `fnsym` type.
 An `fnsym` represents a compiler function symbol that can be expanded to a runtime function pointer or a function call. They can be used as parameterized values:
 ```cy
-type IntMap[K Any, const HASH fnsym(K)->int]
-    ptr [*]int
-    len int
+type IntMap[K Any, const HASH fnsym(K) -> int] struct:
+    slots []int
 
 fn (&IntMap[]) get(key K) -> int:
-    slot := HASH(key) % self.len
-    return self.ptr[slot]
+    return self.slots[HASH(key) % self.slots.len()]
 
 fn my_hash(s str) -> int:
     return s.len()
 
-m := IntMap[str, my_hash]{}
+m := IntMap[str, my_hash]{slots={10, 20, 30}}
+print(m.get('ab'))    --> 30
 ```
+An `fnsym` is not a run-time value. A function parameter or return type of `fnsym` is a compile error that suggests a `const` template parameter or a function type `fn(K) -> int`.
 
 ### `EvalStr` type.
 `EvalStr` can be expanded to a `str`, `[]byte`, zero terminated `Ptr[byte]`, `int`, or `byte`.

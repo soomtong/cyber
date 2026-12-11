@@ -306,6 +306,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/func_named_like_type.cy");
     run.case("functions/func_as_param_type_error.cy");
     run.case("functions/func_as_const_param_type_error.cy");
+    run.case("functions/funcsym_param_error.cy");
+    run.case("functions/funcsym_lambda_param_error.cy");
     run.case("functions/template_method_error.cy");
 }
 
@@ -1453,6 +1455,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("syntax/global_parent_no_name_error.cy");
     run.case("syntax/if_expr_no_paren_error.cy");
     run.case("types/trait_option_child_error.cy");
+    run.case("types/funcsym_vector_elem_error.cy");
     run.case("types/trait_field_error.cy");
     run.case("concurrency/generator_copy_error.cy");
     run.case("types/trait_func_type_arg_error.cy");

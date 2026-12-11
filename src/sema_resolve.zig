@@ -1501,6 +1501,7 @@ pub fn pushLambdaFuncParams(c: *cy.Chunk, params: []const *ast.FuncParam) !void 
         } else {
             type_ = try cte.eval_type2(c, false, param.type.?);
         }
+        try sema_type.checkSigType(c, type_, false, param.type orelse params[param_group_end].type.?);
         try c.func_param_stack.append(c.alloc, .init(type_));
     }
     if (params.len > sema_local.max_func_params) {

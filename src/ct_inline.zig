@@ -172,6 +172,20 @@ pub fn value(c: *cy.Chunk, val_: cy.TypeValue, target_opt: ?*cy.Type, node: *ast
                     const inner = try value(c, cy.TypeValue.init(payload_t, copy), null, node);
                     return sema_init.semaWrapSome(c, option, inner, node);
                 },
+                .choice => {
+                    // A tag of 8 bytes, then the payload of the case: `const CM = Shape.mid(7)`.
+                    const choice_t = val.type.cast(.choice);
+                    const src = val.value.asPtr([*]const u8);
+                    const tag: u32 = @intCast(@as(*const i64, @ptrCast(@alignCast(src))).*);
+                    const case = choice_t.getCaseByTag(tag);
+                    if (case.payload_t.id() == bt.Void) {
+                        return sema_init.semaInitChoiceNoPayload(c, case, node);
+                    }
+                    const copy = try c.heap.copyValue3(case.payload_t, src + choice_t.fields_arr[1].offset);
+                    defer c.heap.destructValue2(case.payload_t, copy);
+                    const payload = try value(c, cy.TypeValue.init(case.payload_t, copy), case.payload_t, node);
+                    return sema_init.semaInitChoice(c, val.type, case.idx, case.val, payload, node);
+                },
                 .borrow => {
                     // Only emit if address is 0.
                     if (val.value.val == 0) {

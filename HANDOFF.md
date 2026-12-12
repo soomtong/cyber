@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings O-21 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-34 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,14 +111,24 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings O-21(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings N-34(사용자: "continue from the handoff")
+
+- choice 값의 `const`가 컴파일러 panic이던 것. cte가 choice case 호출을 직접 만든다(`cte.callSymCt` → `heap.newChoice`, 전에는
+  `callSym`이 런타임 IR을 돌려줌), `heap_value.copyValueTo` · `ct_inline.value`에 choice 갈래, `isConstExpandable` · `isConstEligible`이
+  choice · option을 받는다(`const N ?int = 3`도 이제 된다). `cunion` 상수는 'A `cunion` value can not be made at compile time.',
+  변수 너머 호출(`const X = gf(1)`)은 panic 대신 'Expected compile-time value.'.
+- behavior `types/choice_const` · `cunion_const_error`, `meta/ct_call_global_func_error`, docs.md Constants 절, unreleased 절. Fable 리뷰 반영.
+- 남김(findings N-34 줄): ct 비교 `A == Shape.mid(7)`, 점 추론 `.mid(8)`, 타입보다 앞선 상수의 선언 순서. 새 finding N-35(ct에서
+  `EvalStr` → `?str` 변환 없음 · 오류 경로 1바이트 누수).
+- 다음 후보: N-33, N-35, N-31 남은 지수(템플릿 섞인 집합, lambda 인자 안), 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings O-21(사용자: "continue from the handoff")
 
 - 값의 패딩 바이트를 0으로. `gen_init_to`가 필드가 덮지 않는 바이트를 첫 빈칸부터 마지막 빈칸까지 `memsetz` 한 번으로 채운다
   (`push_zero_gaps`), 배열은 원소 뒤 꼬리. `gen_init_regs` 빠른 경로는 필드가 타입을 꽉 채울 때만(리뷰가 찾은 구멍:
   `Shape.mid(7)` · `U.i(7)` · `!T` error 쪽). `cunion` case 대입은 전처럼 나머지를 둔다. Debug 좁은 struct 루프 약 4% 느림.
 - behavior `types/struct_padding_zeroed`, unreleased 절, docs.md 메모리 배치 · `cunion` 절.
-- 새 finding N-34: choice 값의 `const`가 컴파일러 panic(`cte.zig:802`, 기존 결함).
-- 다음 후보: N-33, N-34, N-31 남은 지수(템플릿 섞인 집합, lambda 인자 안), 나중에 N-28 · N-29.
+- 새 finding N-34: choice 값의 `const`가 컴파일러 panic(위에서 끝냄).
 
 ## 앞서 끝낸 일: findings N-30(사용자: "continue from the handoff")
 

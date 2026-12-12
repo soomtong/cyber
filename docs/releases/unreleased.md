@@ -922,3 +922,15 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 이제 struct · 옵션 · choice · result · `cunion` · 배열 값을 만들 때 필드가 덮지 않는 바이트를 0으로 채운다(첫 빈칸부터
   마지막 빈칸까지 한 번). 스택 · 힙(`^T{...}`) · 상수 모두 같다. 필드만 읽는 코드의 동작은 바뀌지 않는다.
 - `cunion` case 대입(`u.i = 7`)은 전처럼 나머지 바이트를 그대로 둔다(C와 같음). 0으로 채우는 것은 값을 만들 때다.
+
+## choice 값의 상수 (findings N-34)
+
+`const A = Shape.mid(7)`처럼 payload가 있는 choice case를 상수로 두면 컴파일러가 panic했다('access of union field ...'). choice를
+필드로 가진 struct 상수(`const O = Outer{s=Shape.none}`)도 'Unsupported: Shape .choice' panic이었다.
+
+- 이제 choice 값은 상수가 된다: payload가 있는 case, struct 필드 · 배열 원소 · 다른 choice의 payload로 든 choice, choice를
+  돌려주는 컴파일 타임 함수 호출(`const J = mk(5)`). 상수처럼 쓰일 때마다 새 값이다.
+- 타입을 적은 상수도 힙 값이 없는 choice · 옵션을 받는다: 전에는 `const S Small = Small.mid(1)` · `const N ?int = 3`이
+  'Expected const eligible type, found ...' 오류였다.
+- `cunion` 값의 상수(`const U = Un.i(7)`)는 같은 panic 대신 'A `cunion` value can not be made at compile time.' 컴파일 오류다.
+- 컴파일 타임 호출의 결과가 컴파일 타임 값이 아니면 panic 대신 'Expected compile-time value.' 컴파일 오류다.

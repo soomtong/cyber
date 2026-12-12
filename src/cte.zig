@@ -776,6 +776,36 @@ pub fn evalCompare(c: *cy.Chunk, type_: *cy.Type, a: Value, b: Value, node: *ast
     }
 }
 
+/// A call of a symbol at compile time. A choice case, `Shape.mid(7)`, is made here: `callSym` builds its
+/// runtime initializer.
+fn callSymCt(c: *cy.Chunk, sym: *cy.Sym, sym_node: *ast.Node, args: []*ast.Node, node: *ast.Node) !Expr {
+    if (sym.type == .choice_case) {
+        const case = sym.cast(.choice_case);
+        if (case.payload_t == c.sema.void_t) {
+            return c.reportErrorFmt("Can not initialize choice member without a payload type.", &.{}, sym_node);
+        }
+        if (args.len != 1) {
+            return c.reportErrorFmt("Expected only one payload argument for choice initializer. Found `{}`.", &.{v(args.len)}, sym_node);
+        }
+        try sema_local.referenceSym(c, sym, sym_node);
+        const payload = try evalCheck(c, args[0], case.payload_t);
+        const value = try c.heap.newChoice(case.type, case.head.name(), payload.value);
+        return Expr.initValue(TypeValue.init(case.type, value));
+    }
+    if (sym.type == .union_case) {
+        return c.reportErrorFmt("A `cunion` value can not be made at compile time.", &.{}, node);
+    }
+    if (sym.type == .userVar or sym.type == .hostVar) {
+        // A call through a variable runs at run time: `const X = gf(1)` for `global gf fn(int) -> int`.
+        return c.reportErrorFmt("Expected compile-time value.", &.{}, node);
+    }
+    const res = try sema_call.callSym(c, sym, sym_node, args, true, node);
+    if (res.resType != .ct_value) {
+        return c.reportErrorFmt("Expected compile-time value.", &.{}, node);
+    }
+    return Expr.initValue(res.data.ct_value);
+}
+
 fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
     const node: *ast.Node = @ptrCast(call);
     if (call.callee.type() == .accessExpr) {
@@ -798,8 +828,7 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
                 const right_name = callee.right.as_name();
                 const right_sym = try c.getResolvedSymOrFail(sym, right_name, callee.right);
 
-                const res = try sema_call.callSym(c, right_sym, callee.right, call.args.slice(), true, node);
-                return Expr.initValue(res.data.ct_value);
+                return callSymCt(c, right_sym, callee.right, call.args.slice(), node);
             },
             .value => {
                 const left_value = left.data.value;
@@ -844,8 +873,7 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
                 @panic("Unexpected.");
             },
             .static => |sym| {
-                const res = try sema_call.callSym(c, sym, call.callee, call.args.slice(), true, node);
-                return Expr.initValue(res.data.ct_value);
+                return callSymCt(c, sym, call.callee, call.args.slice(), node);
             },
             // .ct_value => |ct_value| {
             //     defer c.heap.release(ct_value.value);
@@ -892,8 +920,7 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
                 if (sym.isValue()) {
                     return c.reportErrorFmt("Unsupported.", &.{}, call.callee);
                 }
-                const res = try sema_call.callSym(c, sym, call.callee, call.args.slice(), true, node);
-                return Expr.initValue(res.data.ct_value);
+                return callSymCt(c, sym, call.callee, call.args.slice(), node);
             },
             .func => {
                 // return c.semaCallFunc(calleeRes.data.func, call.args, @ptrCast(node));

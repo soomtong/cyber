@@ -762,6 +762,8 @@ fn test_types(run: *Runner) void {
     run.case("types/struct_require_field_error.cy");
     run.case("types/struct_nested.cy");
     run.case("types/struct_padding_zeroed.cy");
+    run.case("types/choice_const.cy");
+    run.case("types/cunion_const_error.cy");
     run.case("types/template_choices.cy");
     run.case("types/template_dep_param_type.cy");
     run.case("types/template_dep_param_type_error.cy");
@@ -991,6 +993,7 @@ fn test_meta(run: *Runner) void {
     run.case("meta/type_info_struct_top_level.cy");
     run.case("meta/ct_call_depth.cy");
     run.case("meta/ct_call_depth_error.cy");
+    run.case("meta/ct_call_global_func_error.cy");
     run.case("meta/ct_eval_steps_error.cy");
     run.case("meta/ct_eval_steps_overload.cy");
     run.case("meta/ct_eval_work_error.cy");

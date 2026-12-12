@@ -210,6 +210,18 @@ pub const Type = extern struct {
                 }
                 return true;
             },
+            .option => {
+                return self.cast(.option).child_t.isConstEligible();
+            },
+            .choice => {
+                std.debug.assert(self.isResolved());
+                for (self.cast(.choice).cases()) |case| {
+                    if (case.payload_t.id() != bt.Void and !case.payload_t.isConstEligible()) {
+                        return false;
+                    }
+                }
+                return true;
+            },
             else => {
                 return false;
             },
@@ -231,6 +243,14 @@ pub const Type = extern struct {
                 return true;
             },
             .vector => return self.cast(.vector).elem_t.isConstExpandable(),
+            .option => return self.cast(.option).child_t.isConstExpandable(),
+            .choice => {
+                if (self.info.copy_user or self.info.no_copy) return false;
+                for (self.cast(.choice).cases()) |case| {
+                    if (!case.payload_t.isConstExpandable()) return false;
+                }
+                return true;
+            },
             else => return false,
         }
     }

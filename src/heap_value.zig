@@ -64,6 +64,9 @@ pub fn copyValueTo(self: *cy.Heap, val_t: *cy.Type, dst: [*]u8, src: [*]const u8
                     const struct_t = val_t.cast(.struct_t);
                     try copyStructTo(self, struct_t, dst, src);
                 },
+                .choice => {
+                    try copyChoiceTo(self, val_t.cast(.choice), dst, src);
+                },
                 .func_ptr => {
                     valueCast(dst)[0] = valueConstCast(src)[0];
                 },
@@ -251,7 +254,7 @@ pub fn copyChoice(self: *cy.Heap, choice_t: *cy.types.Choice, src: [*]const u8) 
     return Value.initPtr(new);
 }
 
-fn copyChoiceTo(self: *cy.Heap, choice_t: *cy.types.Choice, dst: [*]u8, src: [*]const u8) !void {
+fn copyChoiceTo(self: *cy.Heap, choice_t: *cy.types.Choice, dst: [*]u8, src: [*]const u8) anyerror!void {
     const tag = valueConstCast(src)[0];
     valueCast(dst)[0] = tag;
     for (choice_t.cases()) |case| {

@@ -330,6 +330,17 @@ for Fields |f|:
 Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields`. ...
 ```
 
+A choice value can be a constant too, alone or as a field or an element. A `cunion` value can not: 'A `cunion` value can not be made at compile time.'
+```cy
+type Shape enum:
+    case none
+    case circle float
+    case label str
+
+const Unit = Shape.circle(1.0)
+const Marks = [2]Shape{Shape.label('a'), Shape.none}
+```
+
 A constant also goes where an option of its type is expected, such as a `?time.Duration` field of options:
 ```cy
 const Timeout = time.seconds(10)

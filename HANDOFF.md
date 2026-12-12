@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-34 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-33 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,21 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-34(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings N-33(사용자: "continue from the handoff")
+
+- 컴파일 타임 지역 · 매개변수의 메서드 호출('Unsupported ct_var'). `cte.evalCallExpr`가 `.ct_var` 수신자를 빌려 넘긴다(인자는 callee로
+  복사, `&self`는 지역을 바꾼다). 매개변수는 `setCtParam` 그대로 두고 `funcParamSlot`으로 대입 때 변수로 올리고 수신자일 때 슬롯을
+  빌린다(모두 변수로 바꾸면 `type` · `fnsym` 매개변수가 'TODO ct_var' 경로 여럿에 걸려 `meta.has_decl(T, ...)`가 깨졌다).
+- `strRecvForCt`: `str` · `&str` 수신자는 `EvalStr`의 `len` · `@index`로(`s.len()`, `s[1]`, `'abc'.last()`), 컴파일 타임 본문 없는
+  함수는 'Inline eval: `str.upper` can not run at compile time.'.
+- Fable 리뷰 두 번 반영: 대입 우변이 캡처를 선언해 `ct_params`가 재해시되면 쓰던 슬롯이 해제되던 것(지역에도 있던 결함)도 고침.
+- behavior `meta/ct_local_method` · `ct_str_method_error`, docs.md Inline evaluation 절, unreleased 절.
+- 새 finding N-36(임시 수신자 메서드가 돌려준 빌림이 해제된 값, ct 0 · 런타임 5), N-37(`&&self` 컴파일 타임 panic).
+  남김(N-33 줄): 대입 타입 오류의 우변 누수(N-35 경로), `str` 매개변수 `==`, 필드 대입 'Unsupported accessExpr.'.
+- 다음 후보: N-35(원인 파악됨: `evalFitTarget`의 옵션 갈래가 자식 타입 정확 일치만 감싼다 → 자식으로 재귀 fit, `evalExpr2` check 오류
+  경로가 `res_val`을 해제 안 함), N-37, N-36, N-31 남은 지수.
+
+## 앞서 끝낸 일: findings N-34(사용자: "continue from the handoff")
 
 - choice 값의 `const`가 컴파일러 panic이던 것. cte가 choice case 호출을 직접 만든다(`cte.callSymCt` → `heap.newChoice`, 전에는
   `callSym`이 런타임 IR을 돌려줌), `heap_value.copyValueTo` · `ct_inline.value`에 choice 갈래, `isConstExpandable` · `isConstEligible`이
@@ -120,7 +134,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 - behavior `types/choice_const` · `cunion_const_error`, `meta/ct_call_global_func_error`, docs.md Constants 절, unreleased 절. Fable 리뷰 반영.
 - 남김(findings N-34 줄): ct 비교 `A == Shape.mid(7)`, 점 추론 `.mid(8)`, 타입보다 앞선 상수의 선언 순서. 새 finding N-35(ct에서
   `EvalStr` → `?str` 변환 없음 · 오류 경로 1바이트 누수).
-- 다음 후보: N-33, N-35, N-31 남은 지수(템플릿 섞인 집합, lambda 인자 안), 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings O-21(사용자: "continue from the handoff")
 

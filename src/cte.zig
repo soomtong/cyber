@@ -489,6 +489,11 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
         .node => {},
         .value => |pre| c.heap.destructValue(pre.tval),
     };
+    // A parameter is a variable as at run time: `x = x + 1`, `v[i] = 0`.
+    const root_n = if (left_n.type() == .index_expr) left_n.cast(.index_expr).left else left_n;
+    if (funcParamSlot(c, root_n)) |param| {
+        param.* = sema_resolve.CtParam.initVar(.init(param.getType(), param.value));
+    }
     switch (left_n.type()) {
         .ident => {
             const name = left_n.as_name();
@@ -503,8 +508,11 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
                 .ct_var => |ct_var| {
                     const var_t = ct_var.getType();
                     const right = try eval_assign_right(c, &rhs, rec_op, var_t);
-                    c.heap.destructValue2(var_t, ct_var.value);
-                    ct_var.* = sema_resolve.CtParam.initVar(right);
+                    // The right side can declare compile-time names (`x = switch c: case .a |v| => v`), which can
+                    // move the slots: look up the variable again.
+                    const slot = sema_resolve.getResolveContext(c).ct_params.getPtr(name).?;
+                    c.heap.destructValue2(var_t, slot.value);
+                    slot.* = sema_resolve.CtParam.initVar(right);
                 },
                 else => {
                     return c.reportErrorFmt("Unsupported {}", &.{v(@tagName(left))}, left_n);
@@ -806,12 +814,31 @@ fn callSymCt(c: *cy.Chunk, sym: *cy.Sym, sym_node: *ast.Node, args: []*ast.Node,
     return Expr.initValue(res.data.ct_value);
 }
 
+/// The slot of a parameter of the function that is evaluated at compile time, when `node` names one that holds a
+/// value (not a type or a function symbol). Template and `#for` parameters are not given.
+fn funcParamSlot(c: *cy.Chunk, node: *ast.Node) ?*sema_resolve.CtParam {
+    if (node.type() != .ident) return null;
+    const ctx = sema_resolve.getResolveContext(c);
+    if (!ctx.is_inline_eval or ctx.type != .func) return null;
+    const name = node.as_name();
+    const param = ctx.ct_params.getPtr(name) orelse return null;
+    const param_t = param.getType();
+    if (param_t.id() == bt.Type or param_t.kind() == .func_sym) return null;
+    const decl = ctx.data.func.decl orelse return null;
+    for (decl.cast(.funcDecl).params.slice()) |param_n| {
+        if (param_n.template_param) continue;
+        if (std.mem.eql(u8, param_n.name_type.as_name(), name)) return param;
+    }
+    return null;
+}
+
 fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
     const node: *ast.Node = @ptrCast(call);
     if (call.callee.type() == .accessExpr) {
         const callee = call.callee.cast(.accessExpr);
 
-        const left = try evalExprInfer(c, callee.left);
+        // A parameter receiver is borrowed as a local is, so a `&self` method changes it: `p.bump()`.
+        const left = if (funcParamSlot(c, callee.left)) |param| Expr.initCtVar(param) else try evalExprInfer(c, callee.left);
         defer deinitExpr(c, left);
 
         switch (left.kind) {
@@ -830,10 +857,15 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
 
                 return callSymCt(c, right_sym, callee.right, call.args.slice(), node);
             },
-            .value => {
-                const left_value = left.data.value;
-                // Look for sym under left type's module.
+            .value, .ct_var => {
+                // A compile-time local receiver is borrowed: the call copies its arguments to the callee.
+                var left_value = if (left.kind == .value) left.data.value
+                    else cy.TypeValue.init(left.data.ct_var.getType(), left.data.ct_var.value);
                 const right_name = callee.right.as_name();
+                const conv = try strRecvForCt(c, left_value, right_name, callee.right);
+                defer if (conv) |tv| c.heap.destructValue(tv);
+                if (conv) |tv| left_value = tv;
+                // Look for sym under left type's module.
                 const right_sym = try c.accessResolvedSymOrFail(left_value.type, right_name, callee.right);
 
                 if (right_sym.type == .func) {
@@ -997,7 +1029,10 @@ pub fn evalCall(c: *cy.Chunk, func: *cy.Func, args: []const Value, node: *ast.No
         },
         else => {},
     }
-    return c.reportErrorFmt("Inline eval: Unsupported function: `{}`", &.{v(func.type)}, node);
+    // A host function without a compile-time body: `str.upper` runs only at run time.
+    const name = try cy.sym.newFuncName(c.sema, c.alloc, func, .{ .from = c });
+    defer c.alloc.free(name);
+    return c.reportErrorFmt("Inline eval: `{}` can not run at compile time.", &.{v(name)}, node);
 }
 
 pub const ExprCstr = struct {
@@ -2072,18 +2107,12 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             defer deinitExpr(c, rec_expr);
 
             switch (rec_expr.kind) {
-                .ct_var => {
-                    const rec_t = rec_expr.data.ct_var.getType();
-                    if (rec_t.kind() == .vector) {
-                        const vector_t = rec_t.cast(.vector);
-                        const src = try ct_vector_elem_ptr(c, rec_expr.data.ct_var, vector_t, index_expr.args.ptr[0]);
-                        const res = try c.heap.copyValue3(vector_t.elem_t, src);
-                        return Expr.initValue2(vector_t.elem_t, res);
-                    }
-                    return c.reportErrorFmt("Unsupported {}", &.{v(rec_t.name())}, index_expr.left);
-                },
-                .value => {
-                    const rec = rec_expr.data.value;
+                .value, .ct_var => {
+                    var rec = if (rec_expr.kind == .value) rec_expr.data.value
+                        else cy.TypeValue.init(rec_expr.data.ct_var.getType(), rec_expr.data.ct_var.value);
+                    const conv = try strRecvForCt(c, rec, "@index", index_expr.left);
+                    defer if (conv) |tv| c.heap.destructValue(tv);
+                    if (conv) |tv| rec = tv;
                     if (rec.type.kind() == .vector) {
                         // A constant `[N]T` (`const Names = [_]str{...}`, `Names[i]`), like a compile-time local.
                         const vector_t = rec.type.cast(.vector);
@@ -2482,6 +2511,25 @@ fn eval_un_expr(c: *cy.Chunk, opt_target: ?*cy.Type, unary: *ast.Unary) !Expr {
 }
 
 /// The bytes of a compile-time `EvalStr` or `str`.
+/// A `str` at compile time has the methods of a string literal (`EvalStr`): `s.len()` and `s[i]` for a `str` parameter
+/// or a `&str` receiver, where `str.len` runs only at run time. A literal names a `str` method that it lacks as itself:
+/// `'ab'.upper()` goes on to `str.upper`, which reports that it can not run at compile time. Returns a new value that
+/// the caller destroys, or null to call on `recv` as it is.
+fn strRecvForCt(c: *cy.Chunk, recv: TypeValue, name: []const u8, node: *ast.Node) !?TypeValue {
+    const is_str = recv.type.id() == bt.Str or
+        (recv.type.kind() == .borrow and recv.type.getRefLikeChild().?.id() == bt.Str);
+    if (!is_str and recv.type.id() != bt.EvalStr) return null;
+    const eval_has = try c.getResolvedSym(@ptrCast(c.sema.eval_str_t.sym()), name, node) != null;
+    if (is_str and eval_has) {
+        return TypeValue.init(c.sema.eval_str_t, try c.heap.init_eval_str(recv.value.asPtr(*cy.heap.Str).slice()));
+    }
+    if (recv.type.id() == bt.EvalStr and !eval_has) {
+        const str = try c.heap.init_str(recv.value.as_eval_str());
+        return TypeValue.init(c.sema.str_t, try c.heap.lift(bt.Str, str));
+    }
+    return null;
+}
+
 fn ctStrBytes(val: TypeValue) []const u8 {
     if (val.type.id() == bt.EvalStr) return val.value.as_eval_str();
     return val.value.asPtr(*cy.heap.Str).slice();

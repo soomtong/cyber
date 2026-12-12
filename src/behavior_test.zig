@@ -994,6 +994,8 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_call_depth.cy");
     run.case("meta/ct_call_depth_error.cy");
     run.case("meta/ct_call_global_func_error.cy");
+    run.case("meta/ct_local_method.cy");
+    run.case("meta/ct_str_method_error.cy");
     run.case("meta/ct_eval_steps_error.cy");
     run.case("meta/ct_eval_steps_overload.cy");
     run.case("meta/ct_eval_work_error.cy");

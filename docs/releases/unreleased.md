@@ -934,3 +934,17 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   'Expected const eligible type, found ...' 오류였다.
 - `cunion` 값의 상수(`const U = Un.i(7)`)는 같은 panic 대신 'A `cunion` value can not be made at compile time.' 컴파일 오류다.
 - 컴파일 타임 호출의 결과가 컴파일 타임 값이 아니면 panic 대신 'Expected compile-time value.' 컴파일 오류다.
+
+## 컴파일 타임 지역의 메서드 호출
+
+- 컴파일 타임 함수의 지역 · 매개변수에 메서드를 부르면 'Unsupported ct_var' 컴파일 오류였다: `t := ''`, `t = s + s` 뒤
+  `return t.len()`을 `const N = churn(3)`이 부르면 실패했다(N-33). 이제 다른 값처럼 부른다. `&self` 메서드(`p.reset()`)는 지역을
+  바꾼다.
+- 컴파일 타임 함수의 매개변수도 런타임처럼 변수다: `x = x + 3`, `a[1] = n`이 된다(전에는 'Unsupported ct_value'). 매개변수에
+  부른 `&self` 메서드는 매개변수를 바꾼다(전에는 복사본을 바꿔 `const`와 런타임 결과가 달랐다).
+- 컴파일 타임 대입의 우변이 캡처를 선언하면(`x = switch c: case .a |v| => v + x`) 지역이 여럿일 때 대입이 사라지고 해제된 메모리에
+  썼다('panic: write after free', ReleaseSafe에서는 틀린 상수). 우변을 먼저 평가한 뒤 변수를 다시 찾는다.
+- `str` 매개변수에도 문자열 리터럴의 메서드(`len()`, 인덱스)가 있다: `fn plen(s str) -> int: return s.len()`을 `const B = plen('hello')`가
+  부를 수 있다. 전에는 'Inline eval: Unsupported function: `hostFunc`'. 그래서 Cyber로 쓴 `str` 메서드(`'abc'.last()`)도 된다.
+- 컴파일 타임 본문이 없는 함수의 오류가 그 이름을 댄다: `s.upper()`와 `'ab'.upper()`는 'Inline eval: `str.upper` can not run at
+  compile time.'(전에는 'Unsupported function: `hostFunc`'와 'Can not find the symbol `upper` for `EvalStr`.').

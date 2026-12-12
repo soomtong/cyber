@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-13): findings N-16 남은 꼴 끝, 다음은 N-42 재설계 여부 결정
+# HANDOFF (2026-12-13): N-44 고침, N-43 일부 고침, 다음은 N-45(빌림 검사기 구멍) 또는 N-42 재설계
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-13에 옮긴
 0.5.10 뒤 API 빈틈 ~ N-16). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은
@@ -11,7 +11,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 커밋 `b9fcd0c2`(N-16), 작업 트리 깨끗.
+`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 커밋 `72eb2a9a`(N-43 일부), 그 앞 `bd2a26eb`(N-44). 작업 트리 깨끗.
 
 ## 현재 상태
 
@@ -24,16 +24,15 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `7d84d87`(TODO에 cyber 변경 반영 항목들,
   push 안 함). 작업 트리 깨끗.
 
-## 완료된 작업 (이번 세션, 사용자: "continue from the handoff" → "N-16 잔여")
+## 완료된 작업 (이번 세션, 사용자: "continue from the handoff" → 순서 N-44 → N-43 → N-42)
 
-- [x] callee 쪽: `scope` 함수가 다른 `^` 너머 빌림을 구조체 지역 필드(`return b.p`) · 옵션 지역(`return o.?`) · `for` 캡처와 그
-  복사로 돌려주면 'Can not return a borrow of a place behind `b`. ...' 컴파일 오류
-- [x] trait 객체: 빌림을 돌려주는 `call_trait`(`r := d.fst()`, `&d.fst().*`)를 지역 · 실행 코드 호출 인자가 담으면 trait 문구
-  컴파일 오류. 같은 식 안의 값 읽기는 됨. 수신자 아닌 `scope` 인자(`d.sel(&s)`)는 그 인자를 표시(`CallTrait.scope_idx`)
-- [x] 한 줄 `!else |e|:` 블록 값 인자의 뒤쪽 인자 변경을 거절(`noteBranchResult`). 갈래 값 인자 문구에 `!else`
-- [x] Fable 리뷰 반영, 새 시험 5개 + `scope_return_ref.cy` 확장, `task test` 1466/1466, 저장소 `.cy` 1615개 비교(바뀜은 새 시험뿐)
-- [x] 문서: docs.md `scope` parameter 절, unreleased "`scope` 빌림의 마지막 꼴", 결정 `project_alias_exclusivity.md` 끝 절,
-  findings N-16 행 · 새 N-42 ~ N-44 행. tars-agent `7d84d87`(TODO)
+- [x] N-44 `bd2a26eb`: `lastNamingStmt`가 최상위 함수 · 타입 · `const` · `global` · `use` 선언 문장을 건너뜀. 시험
+  `alias_local_later_decl.cy`. 리뷰: 건전성 구멍 없음, 남은 오탐은 문장 뒤 주석 · 문자열의 같은 이름(안전 쪽)
+- [x] N-43 일부 `72eb2a9a`: `&hh.items()[0]`(숨은 `_temp`를 `Chunk.alias_temp_src`로 되짚음), `?&str(hh.fst())` ·
+  `?&str(&hh.items()[0])` · `?W(W{p=hh.fst()})`(`Option.@init` 인자). trait 꼴은 기존 trait 컴파일 오류. 시험 7개.
+  `task test` 1474/1474, 저장소 `.cy` 1621개 비교(바뀜은 새 시험뿐). tars-agent `1c4963b`(TODO)
+- 리뷰 재현(세션 끝나면 사라질 수 있음): `/private/tmp/claude-501/s/968447720325/scratchpad/review43/`(N-43 남은 꼴 ·
+  N-45), `review42/`(N-42 옛 재현 복사본)
 
 ## 시도했으나 실패한 / 피할 접근
 
@@ -50,8 +49,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] 사용자 결정: N-42를 재설계로 닫을지. 제안: 빌림 검사기의 loan · owner 전파(`borrow_loans` · `borrow_pending` ·
   `Local.borrow_via`, `sema_borrow.zig`)에 "`scope` 매개변수가 아닌 `^`를 지남" 비트를 얹고 `checkReturnOwners`가 본다.
   빌림 검사기가 이미 모든 흐름을 따르므로 꼴별 대조(`deepRef`)를 대체할 수 있다
-- [ ] N-43: 호출 결과 span 원소 빌림을 지역에 담음(`r := &hh.items()[0]`, 구체 타입도 구멍), trait span `for`, `?&str(d.fst())`
-- [ ] N-44: 뒤에 선언한 최상위 함수의 같은 이름 지역이 main 지역 빌림 표시를 늘림(실행 시간 오탐, HEAD에서도 재현)
+- [ ] N-45(가장 넓음): 호출 결과 span 원소 빌림이 컴파일 타임 빌림 검사도 지남(`^T` 없이 `r := &xs.span()[0]; xs = {...}`).
+  `semaEnsureAddressable`의 `_temp`에 원소 빌림이 걸리고 `_temp`가 곧 사라짐. `_temp`에 `bindBorrowLocal`만으로는 안 닫힘
+  (시도). 원소 빌림의 주인을 정하는 `sema_borrow`의 `borrowOwner` 경로를 Explore로 먼저 본다
+- [ ] N-43 남은 꼴: trait span `for`(런타임에 `heap.Trait.impl`의 객체 주소와 헤더 type id의 크기로 표시하는 안), 갈래 값 안
+  `&hh.items()[0]`(갈래 문장 끝 `resetStmt`가 `alias_temp_src`를 비우는 것으로 추정), `&hh.fst().*`(구체 `.call`),
+  `hh.elems()[0].tags.span()`(`scopeReceiver`가 `_temp`를 안 봄), 값 타입 전역 `&G.items()[0]`
+- [ ] 기존 오탐: `while hh.items().len() < 4: h2.xs = ...`(조건 `scope` 호출 표시가 본문 동안 남음)
 - [ ] 오탐(안전 쪽): `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값 과포함, 재대입한 깊은 지역
 - [ ] 마지막 전체 `task verify`는 `e1d3da6d`. 릴리스 전에 다시 돌린다
 
@@ -68,7 +72,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 다음 에이전트에게
 
-사용자에게 N-42 재설계(위 제안)와 N-43 · N-44 작은 고침 중 무엇부터 할지 묻는다. 재설계를 하면 먼저
+N-43 리뷰가 꼴별 고침의 한계를 다시 보여 줬다. 사용자에게 N-45(정적 구멍) · N-43 남은 꼴 · N-42 재설계 중 무엇을 할지
+묻는다(제안: N-45 먼저). 재설계를 하면 먼저
 `sema_borrow.zig`의 `noteBorrowOwner` · `borrow_loans`가 어디서 만들어지는지 Explore로 찾고, 빌림 생성 시점(`&place`)에
 `deepPlace(place, scopeParam) != null`을 비트로 실어 전파한다. N-42 행의 꼴을 모두 시험으로 만든 뒤 `deepRef`의 꼴별 갈래를
 걷어낼 수 있는지 본다. 구현마다 Fable 리뷰, 저장소 `.cy` 전수 비교(변경 전후 바이너리로 `cyber compile`), 문서 반영, 커밋.

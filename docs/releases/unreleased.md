@@ -1015,5 +1015,6 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   같다: 지역 · 매개변수(`read(&n)`, `bump(&&p)`)와 그 필드 · 원소(`bump(&&o.p)`)를 빌리고, 임시 값과 span 리터럴의 원소는 그 문장
   끝까지 산다. 지역에 담은 span 리터럴(`var xs [&]int = {1, 2}`)은 블록 끝까지 산다. 지역의 빌림(`r := &p`)은 뒤에 `p`에 대입한
   값을 본다. 글자 리터럴을 담은 지역(`s := 'abc'`)은 빌리면 `str`이 된다. `[&]T` · `[&const]T`의 인덱싱도 되고, 범위 밖 인덱스는
-  컴파일 오류다. span 원소 대입은 아직 안 된다.
+  컴파일 오류다. 필드로 만든 span(`{base=&n, length=100}`)의 인덱싱은 컴파일러 메모리를 넘어 읽을 수 있어 컴파일 오류다('A span
+  can be indexed at compile time only when it views the elements of a span literal.'). span 원소 대입은 아직 안 된다.
 - 상수의 `&&K`는 런타임처럼 'Cannot exclusively borrow the constant `K`. ...' 컴파일 오류다.

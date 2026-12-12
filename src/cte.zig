@@ -509,7 +509,26 @@ fn ctSpanElemPtr(c: *cy.Chunk, span: TypeValue, idx_n: *ast.Node) ![*]u8 {
     if (idx < 0 or idx >= len) {
         return c.reportErrorFmt("Index out of bounds. Index `{}` is not in range `0..{}`.", &.{v(idx), v(len)}, idx_n);
     }
-    return base + @as(usize, @intCast(idx)) * elem_t.size();
+    // The fields of a span can be written (`{base=&n, length=100}`), so the elements are read only from a vector
+    // that the evaluation holds: the elements of a span literal (`initSpanLit`) or another temporary vector.
+    const elem_size = elem_t.size();
+    const byte_len = std.math.mul(usize, @as(usize, @intCast(len)), elem_size) catch std.math.maxInt(usize);
+    if (!ctTempHolds(c, base, byte_len)) {
+        return c.reportErrorFmt("A span can be indexed at compile time only when it views the elements of a span literal.", &.{}, idx_n);
+    }
+    return base + @as(usize, @intCast(idx)) * elem_size;
+}
+
+/// Whether `len` bytes from `ptr` lie in a temporary vector of `Compiler.ct_temps`.
+fn ctTempHolds(c: *cy.Chunk, ptr: [*]u8, len: usize) bool {
+    const start = @intFromPtr(ptr);
+    for (c.compiler.ct_temps.items) |tv| {
+        if (tv.type.kind() != .vector) continue;
+        const vec_start = @intFromPtr(tv.value.asPtr([*]u8));
+        const vec_end = vec_start + tv.type.size();
+        if (start >= vec_start and start <= vec_end and len <= vec_end - start) return true;
+    }
+    return false;
 }
 
 fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?ast.BinaryExprOp, node: *ast.Node) !void {

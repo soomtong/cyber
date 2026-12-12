@@ -9,4 +9,7 @@ const A = at({1, 2}, 2)
 --@MainPath():2:15:
 --    return xs[i]
 --              ^
+--@MainPath():4:11:
+--const A = at({1, 2}, 2)
+--          ^~~~~~~~~~~~~
 --

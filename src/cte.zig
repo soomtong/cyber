@@ -498,6 +498,21 @@ fn ct_vector_elem_ptr2(c: *cy.Chunk, elems: [*]u8, vector_t: *cy.types.Vector, i
     return elems + @as(usize, @intCast(idx))*vector_t.elem_t.size();
 }
 
+/// The bytes a reference value points to. The memory a compile-time `Ptr[T]` names is the compiler's, the host's
+/// memory, and a script makes one from an integer (`as[Ptr[T]] 4096`) or with pointer arithmetic, so it is read or
+/// written only when `trusted`: a compile-time host function made it (`EvalBuffer.@index_addr`, bounds checked) (N-41).
+fn ctRefBytes(c: *cy.Chunk, ref: TypeValue, trusted: bool, node: *ast.Node) ![*]u8 {
+    if (ref.type.isPointer() and !trusted) {
+        const name = try c.sema.allocTypeName(ref.type);
+        defer c.alloc.free(name);
+        return c.reportErrorFmt("Cannot dereference `{}` at compile time.", &.{v(name)}, node);
+    }
+    if (ref.value.ptr == null) {
+        return c.reportErrorFmt("Cannot dereference a null reference at compile time.", &.{}, node);
+    }
+    return ref.value.asBytes();
+}
+
 /// The element of a span at the index `idx_n`, as `Span.@index_addr` panics: 'Out of bounds.' at compile time.
 fn ctSpanElemPtr(c: *cy.Chunk, span: TypeValue, idx_n: *ast.Node) ![*]u8 {
     const struct_t = span.type.cast(.struct_t);
@@ -587,9 +602,9 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
             const child_t = rec.type.getRefLikeChild() orelse {
                 return c.reportError("Expected reference type.", left_n);
             };
+            const dst = try ctRefBytes(c, rec, false, left_n);
             const right = try eval_assign_right(c, &rhs, rec_op, child_t);
 
-            const dst = rec.value.asBytes();
             c.heap.destructValueAt(child_t, dst);
             c.heap.moveValueTo(child_t, dst, right.value);
         },
@@ -1459,7 +1474,10 @@ pub fn exprToValue(c: *cy.Chunk, expr: Expr, node: *ast.Node) !TypeValue {
                 },
                 .func => {
                     const func_sym = sym.cast(.func);
-                    if (func_sym.numFuncs == 1) {
+                    if (func_sym.numFuncs != 1) {
+                        return sema_expr.reportOverloadedFuncValue(c, func_sym, null, c.nodeString(node), node);
+                    }
+                    {
                         // A constant is evaluated when the declarations are resolved, which can be before the
                         // function that it names: `const z = h` read the signature of `h` before it had one.
                         try sema_resolve.ensure_resolved_func(c, func_sym.first, true, node);
@@ -1683,10 +1701,26 @@ fn evalExpr2(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
     }
 
     var res = try evalExprNoCheck(c, node, cstr);
+    if (c.compiler.config.deny_raw_ptrs and res.kind == .value) {
+        // A compile-time body is evaluated without `semaExpr`, which checks this (N-41).
+        try sema_expr.check_raw_ptr(c, res.data.value.type, node);
+    }
     if (cstr.type) |target_t| {
         if (cstr.match_generic_type or target_t.id() == bt.Type) {
             if (try builtinTypeOverFunc(c, res, node)) |type_| {
                 res = Expr.initSym(&type_.sym().head);
+            }
+        }
+        // An overloaded name for a function type (`Foo[twice]` with `const FN fnsym(int) -> int`): the overload
+        // whose signature fits, as for a runtime function value (N-28).
+        if (res.kind == .sym and res.data.sym.type == .func) {
+            const func_sym = res.data.sym.cast(.func);
+            if (func_sym.numFuncs != 1) {
+                if (try sema_expr.overloadForTarget(c, func_sym, target_t, node)) |picked| {
+                    res = Expr.initFunc(picked);
+                } else if (sema_expr.targetFuncSig(target_t) != null) {
+                    return sema_expr.reportOverloadedFuncValue(c, func_sym, target_t, c.nodeString(node), node);
+                }
             }
         }
     }
@@ -2492,7 +2526,7 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             const child_t = rec.type.getRefLikeChild() orelse {
                 return c.reportError("Expected reference type.", node);
             };
-            const res = try c.heap.copyValue3(child_t, rec.value.asBytes());
+            const res = try c.heap.copyValue3(child_t, try ctRefBytes(c, rec, false, node));
             return Expr.initValue2(child_t, res);
         },
         .index_expr => {
@@ -2538,12 +2572,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                                     if (idxv.type.kind() != .int) {
                                         return c.reportError("Expected integer.", index_expr.args.ptr[0]);
                                     }
-                                    const idx: usize = @intCast(idxv.value.asInt());
-                                    const buf = rec.value.asPtr(*cy.heap.RawBuffer);
-                                    const src = buf.getElemPtr(idx, elem_t.size());
-
-                                    const str: *cy.heap.Str = @ptrCast(@alignCast(src));
-                                    _ = str;
+                                    // Only a `^RawBuffer` that the evaluation made, not a `Ptr` (N-41).
+                                    const buf: *cy.heap.RawBuffer = @ptrCast(@alignCast(try ctRefBytes(c, rec, false, index_expr.left)));
+                                    const idx_i = idxv.value.asInt();
+                                    if (idx_i < 0 or idx_i >= buf.len) {
+                                        return c.reportErrorFmt("Index out of bounds. Index `{}` is not in range `0..{}`.", &.{v(idx_i), v(buf.len)}, index_expr.args.ptr[0]);
+                                    }
+                                    const src = buf.getElemPtr(@intCast(idx_i), elem_t.size());
 
                                     const res = try c.heap.copyValue3(elem_t, @ptrCast(@alignCast(src)));
                                     return Expr.initValue2(elem_t, res);
@@ -2568,7 +2603,8 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
 
                         if (addr.type.isPointer() or addr.type.kind() == .borrow) {
                             const child_t = addr.type.getRefLikeChild().?;
-                            const res = try c.heap.copyValue3(child_t, addr.value.asBytes());
+                            const trusted = func_sym.numFuncs == 1 and func_sym.first.type == .host_const_eval;
+                            const res = try c.heap.copyValue3(child_t, try ctRefBytes(c, addr, trusted, node));
                             return Expr.initValue2(child_t, res);
                         } else {
                             return c.reportErrorFmt("Expected `Ptr`, `Borrow` return type for `@index_addr`.", &.{}, node);

@@ -421,6 +421,8 @@ test "deny_raw_ptrs rejects raw pointers in script chunks." {
         try expect_deny_raw_ptr_error(vm, "fn f(p Ptr[int]) -> int:\n    return p.*\nprint(f(as[Ptr[int]] 8))\n", "Ptr[int]");
         // `?Ptr[T]` (what `StaticMap.get` returns) is checked through the option.
         try expect_deny_raw_ptr_error(vm, "fn g() -> ?Ptr[int]:\n    return none\nprint(g())\n", "Ptr[int]");
+        // A compile-time call evaluates the body in the compiler, the host's memory (N-41).
+        try expect_deny_raw_ptr_error(vm, "fn peek() -> int:\n    p := as[Ptr[int]] 4096\n    return p.*\nconst A = peek()\nprint(A)\n", "Ptr[int]");
     }
     // Safe code still runs: spans, slices, maps, strings and borrows are implemented with raw pointers inside core.
     {

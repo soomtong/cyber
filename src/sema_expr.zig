@@ -176,17 +176,18 @@ pub fn symbol(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, node: *ast.Node) !se
     return symbol2(c, sym, prefer_ct_sym, null, node);
 }
 
-/// The function signature of a value target: `fn(T) -> U`, `Func[...]`, `&OpaqueFunc[...]`, or one of them in an
-/// option (`?fn(T) -> U`).
-fn targetFuncSig(opt_target: ?*cy.Type) ?*cy.FuncSig {
+/// The function signature of a value target: `fn(T) -> U`, `Func[...]`, `&OpaqueFunc[...]`, `fnsym(T) -> U` (a
+/// `const` template parameter, N-28), or one of them in an option (`?fn(T) -> U`).
+pub fn targetFuncSig(opt_target: ?*cy.Type) ?*cy.FuncSig {
     var target_t = opt_target orelse return null;
     if (target_t.kind() == .option) target_t = target_t.cast(.option).child_t;
+    if (target_t.kind() == .func_sym) return target_t.cast(.func_sym).sig;
     return sema_func.funcSigOfType(target_t);
 }
 
 /// The overload of `func_sym` whose signature fits a function type target, `var f fn(int) -> int = foo`. Null without
 /// such a target or when not exactly one fits (N-26).
-fn overloadForTarget(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, opt_target: ?*cy.Type, node: *ast.Node) !?*cy.Func {
+pub fn overloadForTarget(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, opt_target: ?*cy.Type, node: *ast.Node) !?*cy.Func {
     const target_sig = targetFuncSig(opt_target) orelse return null;
     var found: ?*cy.Func = null;
     var next: ?*cy.Func = func_sym.first;
@@ -206,8 +207,13 @@ fn overloadedFuncValue(c: *cy.Chunk, func: *cy.sym.FuncSym, opt_target: ?*cy.Typ
     if (try overloadForTarget(c, func, opt_target, node)) |picked| {
         return sema_call.sema_func_sym(c, picked, false, opt_target, node);
     }
+    return reportOverloadedFuncValue(c, func, opt_target, path, node);
+}
+
+/// The error for an overloaded function name where one function is expected and `opt_target` does not pick one.
+pub fn reportOverloadedFuncValue(c: *cy.Chunk, func: *cy.sym.FuncSym, opt_target: ?*cy.Type, path: []const u8, node: *ast.Node) anyerror {
     if (targetFuncSig(opt_target)) |target_sig| {
-        const sig_str = try c.sema.allocFuncSigStr(target_sig, true, c);
+        const sig_str = c.sema.allocFuncSigStr(target_sig, true, c) catch |err| return err;
         defer c.alloc.free(sig_str);
         return c.reportErrorFmt("`{}` names {} overloaded functions, and not exactly one of them has the signature `fn{}`.", &.{
             v(path), v(func.numFuncs), v(sig_str)}, node);
@@ -221,7 +227,7 @@ pub fn symbolOfAccess(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: 
     if (sym.type == .func and !prefer_ct_sym) {
         const func = sym.cast(.func);
         if (func.numFuncs != 1) {
-            const path = c.ast.src[left_n.pos()..right_n.end()];
+            const path = c.compiler.chunks.items[left_n.src()].ast.src[left_n.pos()..right_n.end()];
             return overloadedFuncValue(c, func, opt_target, path, right_n);
         }
     }
@@ -293,7 +299,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
                 if (prefer_ct_sym) {
                     return sema.ExprResult.initCustom(undefined, .sym, c.sema.void_t, .{ .sym = sym });
                 }
-                return overloadedFuncValue(c, func, opt_target, c.ast.nodeString(node), node);
+                return overloadedFuncValue(c, func, opt_target, c.nodeString(node), node);
             }
             return sema_call.sema_func_sym(c, func.first, prefer_ct_sym, opt_target, node);
         },
@@ -936,7 +942,7 @@ fn checkExprCstr(c: *cy.Chunk, res: sema.ExprResult, cstr: sema.Cstr, node: *ast
 /// `PtrSpan[T]` values there is nothing to dereference at an arbitrary address (`as[Ptr[int]] 8`, `Ptr[int](8)`,
 /// `as[Ptr[int]] &x` + `p[100000]`, `alloc(int)`, `PtrSpan[int]{length=4}`). Standard module chunks are exempt
 /// because the core library is built on raw pointers. `^T` and `&T` can not be cast from an integer and stay allowed.
-fn check_raw_ptr(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !void {
+pub fn check_raw_ptr(c: *cy.Chunk, type_: *cy.Type, node: *ast.Node) !void {
     var ptr_t = type_;
     if (ptr_t.kind() == .null) {
         // An argument probed against overloads (`s.trim({' ', '\t'})`) has no type yet.
@@ -2528,6 +2534,11 @@ pub fn sema_ex_borrow_or_type(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !s
     child_cstr.use_as_borrow = true;
     child_cstr.fit_target = true;
     var child = try c.semaExprSkipSym(borrow.child, child_cstr);
+    if ((child.resType == .sym and child.data.sym.type == .func) or child.resType == .func) {
+        // A function name is already a value (N-29).
+        const name = c.nodeString(borrow.child);
+        return c.reportErrorFmt("Cannot exclusively borrow the function `{}`. A function is already a value: `f := {}`.", &.{v(name), v(name)}, borrow.child);
+    }
     if (child.resType == .sym) {
         if (!cstr.allow_ct_sym) {
             return c.reportError("Expected value expression. Found a compile-time symbol.", borrow.child);
@@ -2569,15 +2580,13 @@ pub fn semaBorrowOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Ex
 
     child_cstr.use_as_borrow = true;
     child_cstr.fit_target = true;
-    var child = try c.semaExprSkipSym(borrow.child, child_cstr);
-    if (child.resType == .sym) b: {
-        if (child.data.sym.type == .func) {
-            if (child.data.sym.cast(.func).numFuncs == 1) {
-                // Borrow static function.
-                child = try symbol2(c, child.data.sym, false, child_cstr.target_t, borrow.child);
-                break :b;
-            }
-        }
+    const child = try c.semaExprSkipSym(borrow.child, child_cstr);
+    if ((child.resType == .sym and child.data.sym.type == .func) or child.resType == .func) {
+        // A function name is already a value; a borrow of one has no place to point to (N-29).
+        const name = c.nodeString(borrow.child);
+        return c.reportErrorFmt("Cannot borrow the function `{}`. A function is already a value: `f := {}`.", &.{v(name), v(name)}, borrow.child);
+    }
+    if (child.resType == .sym) {
         if (!cstr.allow_ct_sym) {
             return c.reportError("Expected value expression. Found a compile-time symbol.", borrow.child);
         } 

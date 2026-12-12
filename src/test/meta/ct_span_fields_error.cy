@@ -12,5 +12,8 @@ const A = peek()
 --
 --@MainPath():6:15:
 --    return xs[99999]
---              ^
+--              ^~~~~
+--@MainPath():8:11:
+--const A = peek()
+--          ^~~~~~
 --

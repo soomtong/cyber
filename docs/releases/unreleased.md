@@ -1025,3 +1025,22 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   컴파일 시간이 깊이에 지수였다(Debug 14겹 11초, lambda 6겹 10초). 이제 30겹도 1초 남짓이다. 고르는 오버로드는 그대로다.
 - 오버로드 호출의 lambda 인자 안 `switch`에서 `#for`로 전개한 case의 오버로드 호출이 첫 case가 고른 오버로드를 다른 case에서도
   썼다(capture가 `?int`인 case와 `int`인 case가 모두 `pk(?int)`). 이제 case마다 고른다.
+
+## 컴파일 타임 `Ptr` 역참조 (findings N-41)
+
+- 컴파일 타임 평가가 정수로 만든 `Ptr[T]`를 역참조하면(`p := as[Ptr[int]] 4096` 뒤 `p.*`, `(p + 1).*`, `p.* = 3`, `none`인 `Ptr`)
+  컴파일러가 segfault했다. 컴파일 타임 메모리는 컴파일러(임베딩 호스트)의 것이라 `deny_raw_ptrs`가 아니어도 막는다. 이제 컴파일
+  오류다: 'Cannot dereference `Ptr[int]` at compile time.' 컴파일 타임 builtin이 돌려준 `Ptr`(`type.info`의 필드 목록 등
+  `EvalBuffer` 원소)은 전처럼 읽는다. `&T` · `&&T` 메서드의 수신자로 준 `Ptr[S]`(`p.set()`)와 `Ptr[RawBuffer[T]]`의 인덱싱도 같은
+  오류다. 호스트가 `deny_raw_ptrs`를 켜도 컴파일 타임 함수 본문은 그 검사를 건너뛰었다(위 segfault가 그 호스트에서도 났다). 이제
+  컴파일 타임 평가도 'Raw pointer type `Ptr[int]` is not allowed. ...'로 거른다. 컴파일 타임 `p + n`의 음수 `n`은 컴파일러 panic 대신 런타임처럼 주소를 뺀다. 런타임 `Ptr`은 그대로다.
+
+## 오버로드된 함수 이름의 템플릿 인자와 빌림 (findings N-28 · N-29)
+
+- `fnsym` `const` 템플릿 매개변수에 오버로드된 이름을 주면(`Foo[twice]`) 'Unsupported conversion to compile-time value: func'였다.
+  이제 함수 값처럼 서명이 맞는 오버로드 하나를 고른다. 맞는 것이 하나가 아니면 '`twice` names 2 overloaded functions, and not
+  exactly one of them has the signature `fn(float) -> float`.'
+- 함수 이름을 빌리면 오버로드 여부에 따라 'Expected value expression. Found a compile-time symbol.'(`&twice`)이나 'Cannot borrow
+  a temporary value.'(`a := &one`)였고, 인자로 넘긴 `&one`은 컴파일러가 panic했다. 이제 모두 컴파일 오류다(깨지는 변경): 'Cannot
+  borrow the function `one`. A function is already a value: `f := one`.' `&&one`도 같은 꼴이다. 함수 타입 매개변수에는 이름을
+  그대로 준다.

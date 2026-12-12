@@ -2718,6 +2718,12 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
             if (rec.type.kind() == .pointer) {
                 const ptr_t = rec.type.cast(.pointer);
                 if (param_child_t.id() == ptr_t.child_t.id()) {
+                    if (!ptr_t.ref) {
+                        // A `Ptr` receiver would be read through as a borrow: the compiler's memory (N-41).
+                        const type_name = try c.sema.allocTypeName(rec.type);
+                        defer c.alloc.free(type_name);
+                        return c.reportErrorFmt("Cannot dereference `{}` at compile time.", &.{v(type_name)}, arg.node);
+                    }
                     out_match.* = true;
                     return cy.TypeValue.init(param_t, rec.value);
                 }

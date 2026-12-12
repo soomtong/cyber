@@ -3038,8 +3038,9 @@ pub fn Ptr_add_eval(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     _ = c;
     const child_t = ctx.func.sig.params_ptr[0].get_type().cast(.pointer).child_t;
     const addr: usize = @intFromPtr(ctx.args[0].asPtr(?*anyopaque));
-    const right = @as(usize, @intCast(ctx.args[1].asInt())) * child_t.size();
-    return cy.TypeValue.init(ctx.func.sig.ret, Value.initPtr(@ptrFromInt(addr + right)));
+    // Wraps as at runtime: a compile-time `Ptr` is not dereferenced (N-41), so a negative offset is only an address.
+    const right: usize = @truncate(@as(u64, @bitCast(ctx.args[1].asInt() *% @as(i64, @intCast(child_t.size())))));
+    return cy.TypeValue.init(ctx.func.sig.ret, Value.initPtr(@ptrFromInt(addr +% right)));
 }
 
 fn Func_size(t: *cy.Thread) callconv(.c) C.Ret {

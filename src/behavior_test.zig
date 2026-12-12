@@ -222,6 +222,12 @@ fn test_functions(run: *Runner) void {
     run.case("functions/cond_attr_skipped_error.cy");
     run.case("functions/cond_attr_skipped_method_error.cy");
     run.case("functions/call_overload_ret_only_error.cy");
+    run.case("functions/call_overload_lambda_ambiguous_error.cy");
+    run.case("functions/overload_template_arg.cy");
+    run.case("functions/overload_template_arg_error.cy");
+    run.case("functions/borrow_func_error.cy");
+    run.case("functions/borrow_overload_func_error.cy");
+    run.case("functions/ex_borrow_func_error.cy");
     run.case("functions/overload_visibility_error.cy");
     run.case("functions/call_float_param_error.cy");
     run.case("functions/call_method_missing_error.cy");
@@ -1029,6 +1035,13 @@ fn test_meta(run: *Runner) void {
     run.case("meta/ct_var_decl_type_error.cy");
     run.case("meta/ct_var_assign_error.cy");
     run.case("meta/ct_vector_index_error.cy");
+    run.case("meta/ct_borrow_arg.cy");
+    run.case("meta/ct_ex_borrow_const_arg_error.cy");
+    run.case("meta/ct_span_fields_error.cy");
+    run.case("meta/ct_span_index_error.cy");
+    run.case("meta/ct_ptr_deref_error.cy");
+    run.case("meta/ct_ptr_assign_error.cy");
+    run.case("meta/ct_ptr_recv_error.cy");
     run.case("meta/meta_eval_error.cy");
     run.case("meta/get_panic.cy"); 
     run.case("meta/get_set.cy"); 

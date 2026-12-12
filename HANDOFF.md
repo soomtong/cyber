@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-40 · N-31 남은 지수 끝
+# HANDOFF (2026-12-13): 0.5.10 릴리스 뒤, findings N-41 · N-28 · N-29 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,22 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-31 남은 지수(사용자: "continue")
+## 방금 끝낸 일: findings N-41 · N-28 · N-29(사용자: "continue N-41 and N-28, N-29")
+
+- N-41: 컴파일 타임 `Ptr` 역참조(`.deref` 읽기 · 대입, `@index_addr` 결과, `Ptr[RawBuffer]` 인덱스, `&T` · `&&T` 메서드의 `Ptr`
+  수신자)를 'Cannot dereference `Ptr[int]` at compile time.'로. `EvalBuffer.@index_addr`(host_const_eval) 결과만 믿는다
+  (`cte.ctRefBytes`). 컴파일 타임 본문이 `deny_raw_ptrs`를 건너뛰던 것도 `cte.evalExpr2`가 검사(lib 시험으로 확인한 실제 구멍).
+  곁에 `Ptr + 음수` panic.
+- N-28: `fnsym` 템플릿 인자의 오버로드 이름을 서명으로 고른다(`cte.evalExpr2` → `sema_expr.overloadForTarget`).
+- N-29: 함수 이름의 `&` · `&&`는 'Cannot borrow the function `one`. A function is already a value: `f := one`.'(인자로 넘긴
+  `&one`의 `sema_alias.tempSlot` panic도 사라짐, master도 panic이었다).
+- 곁에: N-40 · N-31 때 만든 behavior 시험 다섯이 `behavior_test.zig`에 등록되지 않았었다(기대값도 어긋나 있어 고침). 새 시험을
+  만들면 등록 여부를 꼭 확인한다(`fd -e cy . src/test`와 `run.case` 대조).
+- `c.ast.nodeString` → `c.nodeString`(다른 모듈 노드 panic, Fable 리뷰). Fable 리뷰 반영. tars-agent `52d0abd`(TODO · 오류 표).
+- 남김(Low): 템플릿 인자 자리의 N-26 문구 힌트가 `var f fn(int) -> int = twice`꼴(문맥과 조금 다름).
+- 다음 후보: 사용자에게 묻는다(findings 6절의 열린 항목).
+
+## 앞서 끝낸 일: findings N-31 남은 지수(사용자: "continue")
 
 - 템플릿 후보가 섞인 오버로드 집합도 고른 것을 기억(`rtOverloads`), 키의 함수 자리를 본문 식별자 `bodyId`로(lambda는
   (노드, `Proc.lambda_sig`, form) 사슬, 결과 추론 lambda도 `setLambdaCtx`가 받은 서명), 맞은 단계 `PickPass`도 기억.
@@ -120,7 +135,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
   `ct_block_gen`을 올리지 않던 기존 결함.
 - 남김: 부모 후보마다 다른 매개변수 타입을 받는 추론 lambda 사슬(7겹 8.6초). 값싼 인자를 lambda보다 먼저 맞추면 줄 수 있다.
 - 곁에 N-40 보안 리뷰: 필드로 만든 span 인덱싱 거부(`64094a73`), 새 finding N-41(ct에서 정수 `Ptr` 역참조 segfault, 기존).
-- 다음 후보: N-41, 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings N-40(사용자: "continue from the handoff")
 

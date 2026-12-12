@@ -412,6 +412,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_outlive_error.cy");
     run.case("memory/borrow_while_exclusive_error.cy");
     run.case("memory/exclusive_borrow_arg_conflict_error.cy");
+    run.case("memory/nested_ex_borrow_receiver_error.cy");
+    run.case("memory/nested_ex_borrow_arg_error.cy");
+    run.case("memory/nested_ex_borrow_self_error.cy");
+    run.case("memory/nested_ex_borrow_ok.cy");
     run.case("memory/exclusive_borrow_twice_error.cy");
     run.case("memory/receiver_borrow_while_exclusive_error.cy");
     run.case("memory/lift_moves_rvalue.cy");

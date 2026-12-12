@@ -232,6 +232,9 @@ pub const Chunk = struct {
     /// Where the borrows of the call whose arguments are matched start in `call_arg_borrows`. Those before it are
     /// held by outer calls.
     call_arg_borrows_call: usize = 0,
+    /// The receiver node of the index assignment being matched (`xs` of `xs[0] = v`): it is looked up after the right
+    /// side, so a later argument may change it (`sema_borrow.checkOuterHeld`).
+    set_index_rec: ?*ast.Node = null,
     /// The copies of `branch_moves` from when the candidates that are being matched began (`sema_move.beginUndo`).
     move_undo_branch_moves: std.ArrayList(u32) = .empty,
     /// The call that `sema_call.reuseSliceBuffer` turned into an in-place method, for the error of a mismatch

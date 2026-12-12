@@ -90,6 +90,21 @@ bc_gen은 지역 · 지역의 필드 · 빌림 뒤의 자리(`p.*`, `&self` 안�
 - managed 값은 얕은 사본이면 뒤 호출이 바꾼 뒤 해제된 값을 가리키므로 `sema_copy`로 복사하고(`copied`), 그 `_seq`는 블록 끝에
   파괴한다. 뒤 호출 안에서 fiber가 취소되면 그 복사본의 cancel pad가 없어 샌다(pad는 호출 IR을 만들 때 정해진다).
 - 다른 별칭(`fn f(a &K, b &K)`의 `a.x + inc(&b.x)`, 전역 · `^T`로 닿는 같은 메모리)은 판정하지 않는다.
-- 메서드 수신자는 빌림이라 이 규칙 밖이다(findings N-39): `v.add(mutv(&v))`, `str`의 `+`(`&self` 연산자 메서드).
+- 메서드 수신자는 빌림이라 이 규칙 밖이다(findings N-39): `v.add(mutv(&&v))`, `str`의 `+`(`&self` 연산자 메서드). 미리 읽지
+  않고 배타성 오류로 막았다(2026-12-12, 사용자 결정 "배타성 오류"). 아래 절.
+
+## 바깥 호출이 빌린 자리의 안쪽 `&&` 빌림 (2026-12-12, findings N-39)
+
+- 결정: 바깥 호출의 수신자 · 앞 인자가 쥔 빌림(`Chunk.call_arg_borrows`, 바깥 호출 몫 `[0..call_arg_borrows_call]`)과 같은
+  지역 · 겹치는 필드를 뒤 인자 안에서 `&&`로 빌리면 컴파일 오류(`sema_borrow.checkOuterHeld`). 새 빌림(`&&v`, `&&self` 자동
+  빌림)은 `sema_ex_borrow2`에서, 넘겨받은 빌림(`self.zap()`, `r.bump()`)은 `sema_func.ArgBorrows.add`에서 부른다.
+- 버린 안: 수신자를 값 피연산자처럼 먼저 복사(N-38 `_seq`). `&self`가 복사로 바뀌어 큰 값은 비용이 들고 `NoCopy`는 못 한다.
+  연산자 메서드만 미리 읽는 안도 일반 메서드와 규칙이 갈려 버렸다.
+- 허용(`HeldBorrow.sees_change` · `into`): 안쪽이 공유 빌림으로 읽기만 하는 것, 다른 필드, `&&self` 수신자(옛 값을 읽지 않고
+  바꾸기만 한다: `xs.append(xs.pop().?)`, `xs += xs.pop().?`. Rust는 막지만 스크립트에서 흔하다, Fable 리뷰), 인덱스 대입의 수신자
+  (`Chunk.set_index_rec`, `xs[0] = grow(&&xs)`), 원소 수신자(자리를 인자 뒤에 찾는다는 기존 규칙, `core/map_place_order.cy`).
+- 남김: 필드는 첫 단계만 가른다(`q.p.a.add(q.p.b.bump(0))`는 오탐), 인자로 넘긴 클로저 본문의 호출도 잡는다(보수적), 고정
+  배열 원소 수신자(`vs[0].add(reset(&&vs[0]))`)는 원소 수신자 규칙으로 바뀐 값을 본다, 전역 · `^T`로 닿는 같은 메모리.
+- 테스트 `memory/nested_ex_borrow_receiver_error` · `nested_ex_borrow_arg_error` · `nested_ex_borrow_self_error` · `nested_ex_borrow_ok`.
 
 테스트 `functions/eval_order_place.cy`.

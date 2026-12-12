@@ -993,3 +993,17 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   빌림이 이미 해제된 값을 가리켜 0 같은 틀린 값이 나왔다(런타임은 5). 이제 런타임처럼 임시 값이 그 문장 끝까지 살아 있다.
   필드 읽기, 다른 메서드 호출, 인자로 넘기기, `.*` 복사, 반복문 안에서 모두 런타임과 같다. `scope` 연산자 메서드의 왼쪽
   피연산자(`(mk(5) + 1).x`)와 `scope` `@index`의 수신자(`W{p=mk(5)}[0].x`)도 같다.
+
+## 바깥 호출이 빌린 자리를 안쪽 호출이 바꾸기 (findings N-39)
+
+- 깨지는 변경: 바깥 호출의 수신자나 앞 인자가 빌린 자리를 뒤 인자 안의 호출이 `&&`로 빌리면(`&&self` 메서드 포함) 컴파일 오류다:
+  'Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression: it would see the change. Assign the
+  inner call to a local first.' 전에는 바깥 호출이 바뀐 값을 읽었다: `v.add(reset(&&v))`가 8, `st + put(&&st)`가 `'zzb'`.
+  `sum(&v, v.bump())`, 메서드 안의 `self.v.add(self.zap())`, `==`의 왼쪽, 리터럴의 빌림 필드도 같다.
+- 안쪽 호출이 읽기만 하면(`v.add(read(&v))`) 그대로 되고, 다른 필드(`plus(&v.n, set(&&v.m))`)도 된다. 필드는 첫 단계만 가른다
+  (`q.p.a`와 `q.p.b`는 같은 자리로 본다).
+- 값을 바꾸는 수신자(`&&self`: `xs.append(xs.pop().?)`, `xs += xs.pop().?`), 인덱스 대입의 수신자(`xs[0] = grow(&&xs)`), 리스트 ·
+  맵 원소인 수신자(`m['a'].append(rm(&&m))`)는 인자 뒤에 자리를 쓰거나 찾으므로 전처럼 바뀐 것을 본다.
+- 인자로 넘긴 클로저 안의 호출도 안쪽 호출로 본다(`v.later(fn() -> int => v.bump(0))`는 오류).
+- 저장소 · tars-agent · cyber.nvim의 `.cy` 1594개 중 새로 걸린 곳은 없었다.
+

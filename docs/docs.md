@@ -4990,6 +4990,27 @@ fn append_to(elem &int, arr &&Array[int]):
 ```
 The same holds for a template function and a generic method (`fn f(%T type, r &T, b &&Array[T])`).
 
+The receiver and the arguments of an outer call are still borrowed while a later argument runs, so a call inside it can not exclusively borrow the same place, and neither can a `&&self` method called on it. The outer call would read the place after it changed:
+```cy
+type V:
+    n int
+
+fn (&V) add(k int) -> int:
+    return self.n + k
+
+fn reset(v &&V) -> int:
+    v.n = 5
+    return 3
+
+v := V{n=1}
+v.add(reset(&&v))
+--> error: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression: it would see the change. Assign the inner call to a local first.
+
+k := reset(&&v)
+v.add(k)          -- 8
+```
+The same goes for an explicit argument (`sum(&v, v.bump())`), an operator method (`s + put(&&s)` with a `str` local), the left side of `==`, a borrow field of a literal, and `self` inside a method (`self.v.add(self.zap())`). Reading the place in the inner call is fine (`v.add(read(&v))`), as is another field (`plus(&v.n, set(&&v.m))`); fields are told apart at the first level only. A call that changes its receiver sees the change instead, since it does not read the old value: `xs.append(xs.pop().?)` and `xs += xs.pop().?`. So does the receiver of an index assignment (`xs[0] = grow(&&xs)`) and a receiver that is an element of a list or a map (`m['a'].append(rm(&&m))`), whose place is found after the arguments. A closure passed as an argument counts as a call inside it.
+
 While an exclusive borrow is stored in a local, no other borrow of the owner can be made, including the implicit `&self` borrow of a method call:
 ```cy
 a := Array[int]{1, 2, 3}

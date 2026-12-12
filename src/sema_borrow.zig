@@ -677,6 +677,9 @@ pub const HeldBorrow = struct {
     into: bool,
     /// The receiver of a method call, whose place is found after the arguments (`sema_move.seqPushPlaceKeys`).
     receiver: bool,
+    /// A receiver that sees a change by a later argument by design (`checkOuterHeld`): an exclusive one only changes
+    /// the place (`xs.append(xs.pop().?)`), and that of an index assignment writes after the right side (`xs[0] = g(&&xs)`).
+    sees_change: bool = false,
     node: *ast.Node,
 };
 
@@ -687,6 +690,7 @@ pub fn holdBorrow(c: *cy.Chunk, res: sema.ExprResult, owner_: ?sema.LocalId, rec
     const field = borrowField2(c, res, &inline_);
     try c.call_arg_borrows.append(c.alloc, .{
         .local = owner, .field = field, .into = !inline_, .receiver = receiver, .node = node,
+        .sees_change = receiver and (res.type.kind() == .ex_borrow or c.set_index_rec == node),
     });
 }
 
@@ -713,6 +717,22 @@ pub fn heldBorrowOf(c: *cy.Chunk, local: sema.LocalId, field: u16) ?HeldBorrow {
 }
 
 /// A text of a borrow node without its `&` or `&&`.
+/// An exclusive borrow of `owner` (its field `field`) can not be made while the receiver or an earlier argument of an
+/// outer call, the left side of `==` or a field of a literal still borrows the same place (`v.add(reset(&&v))`,
+/// `r2(&v, v.bump())`, `self.v.add(self.zap())`): that borrower would read the place after the change (findings N-39).
+/// An exclusive receiver (`xs.append(xs.pop().?)`) only changes the place, the receiver of an index assignment
+/// (`xs[0] = g(&&xs)`) and one inside a container (`m['a'].append(rm(&&m))`) are looked up after the arguments: they
+/// see the change by design.
+pub fn checkOuterHeld(c: *cy.Chunk, owner: sema.LocalId, field: u16, node: *ast.Node) !void {
+    for (c.call_arg_borrows.items[0..@min(c.call_arg_borrows_call, c.call_arg_borrows.items.len)]) |h| {
+        if (h.local != owner) continue;
+        if (h.receiver and (h.into or h.sees_change)) continue;
+        if (h.field < sema.borrow_field_whole and field < sema.borrow_field_whole and h.field != field) continue;
+        const what: []const u8 = if (h.receiver) "the receiver " else "";
+        return c.reportErrorFmt("Cannot borrow `{}` exclusively while {}`{}` is still borrowed in this expression: it would see the change. Assign the inner call to a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(what), v(heldBorrowName(c, h))}, node);
+    }
+}
+
 pub fn heldBorrowName(c: *cy.Chunk, h: HeldBorrow) []const u8 {
     return trimBorrowText(c.nodeString(h.node));
 }
@@ -1367,6 +1387,7 @@ pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Ty
             if (h.field < sema.borrow_field_whole and field < sema.borrow_field_whole and h.field != field) continue;
             return c.reportErrorFmt("Cannot borrow `{}` exclusively in a call that also borrows `{}`: the call can grow or clear it and move what the borrow points to. Read `{}` into a local first.", &.{v(trimBorrowText(c.nodeString(node))), v(heldBorrowName(c, h)), v(heldBorrowName(c, h))}, node);
         }
+        try checkOuterHeld(c, owner, field, node);
     }
     // A function that gets the exclusive borrow can store in the container a borrow of a place in another container.
     // Not in a value that holds no borrows, and not when the borrow goes straight to a `&&T` parameter of a call: the

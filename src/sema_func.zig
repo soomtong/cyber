@@ -822,6 +822,13 @@ const ArgBorrows = struct {
             self.owners[idx] = null;
         }
         self.ex[idx] = arg_res.type.kind() == .ex_borrow;
+        if (self.ex[idx] and param_ex) {
+            // An exclusive borrow that is passed on (`self.zap()` in a `&&self` method, `r.bump()` of `r := &&v`)
+            // does not pass `sema_ex_borrow2` (findings N-39).
+            if (self.owners[idx]) |owner| {
+                try sema_borrow.checkOuterHeld(c, sema_borrow.borrowOwnerOf(c, owner), sema_borrow.borrowField(c, arg_res), node);
+            }
+        }
         if (self.ex[idx] and param_ex and sema_borrow.readThroughShared(arg_res.ir)) {
             return c.reportError("Cannot use an exclusive borrow that is read through a shared borrow.", node);
         }

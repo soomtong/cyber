@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-38 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-39 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,24 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-38(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings N-39(사용자: "배타성 오류")
+
+- 바깥 호출의 수신자 · 앞 인자 · `==` 왼쪽 · 리터럴 빌림 필드가 쥔 자리를 뒤 인자 안에서 `&&`로 빌리면 컴파일 오류
+  (`sema_borrow.checkOuterHeld`, `sema_ex_borrow2`와 `ArgBorrows.add`에서). `v.add(reset(&&v))`, `self.v.add(self.zap())`.
+- 허용: 읽기만 하는 안쪽 호출, 다른 필드, `&&self` 수신자(`xs.append(xs.pop().?)`), 인덱스 대입 수신자(`Chunk.set_index_rec`),
+  원소 수신자. Fable 리뷰 반영(처음 판은 `self`를 못 잡고 스택 관용구 · 인덱스 대입을 거부했다).
+- 저장소 · tars-agent · cyber.nvim `.cy` 1594개 새 오류 0(스윕 스크립트 `scratchpad/n39/sweep.sh`, 세션 임시).
+- 남김(`project_eval_order.md` 끝 절): 필드는 첫 단계만, 클로저 인자 본문도 잡음, 고정 배열 원소 수신자, 전역 · `^T` 별칭.
+- tars-agent `prompt/cyber-subset.en.md`에 오류 안내 한 줄.
+
+## 앞서 끝낸 일: findings N-36(사용자: "continue from the handoff")
+
+- 컴파일 타임 임시 수신자의 `scope` 메서드가 돌려준 빌림이 해제된 값을 가리키던 것. `Compiler.ct_temps`에 두고 문장 끝
+  (`cte.evalStmts`) · 컴파일 끝에 해제. 메서드 호출 · `scope` 연산자 메서드 · `scope` `@index`. behavior `meta/ct_scope_temp_recv`.
+- 새 finding N-40: ct에서 `id(&P{...})`가 'Expected type `Any`', `first({4, 5})`가 'Unsupported compile-time expression: `init_lit`'.
+- 다음 후보: N-40, N-31 남은 지수, 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-38(사용자: "continue from the handoff")
 
 - 왼쪽 피연산자의 자리 읽기(지역 · 필드 · `p.*` · `self.x`)가 오른쪽 호출 뒤에 읽히던 것(`n + inc(&n)` 8, `k.x + k.bump()` 8,
   `[]int{n, inc(&n)}` `{8, 0}`). 뒤 피연산자에 그 자리를 바꿀 수 있는 호출이 있을 때만 `_seq`로 먼저 읽는다(`sema_move.seqSettle` ·
@@ -119,8 +136,7 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 - Fable 리뷰 반영: 파괴 IR의 주소는 기록하지 않음(`semaDestructLocal`), settle이 앞 항목도 함께 담음, `NoCopy`는 담지 않음.
 - behavior `functions/eval_order_place`, docs.md Operators 절, `project_eval_order.md` "자리 읽기", unreleased 절.
 - 남김: 복합 대입 좌변 지역 키(`xs[i] += inc(&i)`), 다른 별칭(`a.x + inc(&b.x)`로 같은 메모리), 복사본의 fiber 취소 누수.
-  새 finding N-39(메서드 수신자는 인자가 바꾼 값을 봄: `v.add(mutv(&v))`, `st + put(&&st)`. 배타성 오류로 막을지 결정 필요).
-- 다음 후보: N-39, N-36(임시 수신자 빌림 반환), N-31 남은 지수, 나중에 N-28 · N-29.
+  새 finding N-39(끝).
 
 ## 앞서 끝낸 일: findings N-37(사용자: "continue")
 

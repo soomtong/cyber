@@ -38,11 +38,14 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
             // back after it, as a method call does (`sema_call.semaCallFuncSymRec`).
             const saved_rec = c.global_take_rec;
             const saved_take = c.global_take;
+            const saved_set = c.set_index_rec;
             c.global_take_rec = left.left;
             c.global_take = null;
+            c.set_index_rec = left.left;
             defer {
                 c.global_take_rec = saved_rec;
                 c.global_take = saved_take;
+                c.set_index_rec = saved_set;
             }
             var res = try c.semaCallFuncSymRec2(func_sym, args, node);
             if (c.global_take) |take| {

@@ -164,6 +164,39 @@ fn traitCallUnder(c: *cy.Chunk, place: *ir.Expr) !?ScopeReceiver {
     return null;
 }
 
+/// The `scope` call whose result a hidden local of the statement holds and that the place is read through
+/// (`&hh.items()[0]` reads `@index_addr(&_temp, 0).*`, `Chunk.alias_temp_src`).
+fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
+    var cur = place;
+    var depth: usize = 0;
+    while (depth < 32) : (depth += 1) {
+        cur = substOrig(c, cur);
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code == .call and inner.cast(.call).numArgs > 0) {
+                    cur = inner.cast(.call).args[0];
+                } else cur = inner;
+            },
+            .local => return tempSrc(c, cur),
+            else => return null,
+        }
+    }
+    return null;
+}
+
+/// The call that the hidden local `local` holds the result of (`Chunk.alias_temp_src`).
+fn tempSrc(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
+    for (c.alias_temp_src.items) |sub| {
+        if (sub.local == local) return sub.orig;
+    }
+    return null;
+}
+
 /// The text of a place for a message: the source without a `&` or `&&`.
 fn placeText(c: *cy.Chunk, node_: *ast.Node) []const u8 {
     const node = switch (node_.type()) {
@@ -777,6 +810,17 @@ const ScopeReceiver = struct {
 fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
     var cur = expr;
     while (true) {
+        // A borrow given as an option (`?&str(d.fst())` passes `d.fst()` lifted to `?&str`, N-43).
+        while (cur.code == .lift or cur.code == .init_case) {
+            cur = if (cur.code == .lift) cur.cast(.lift).child else cur.cast(.init_case).child;
+        }
+        if (cur.code == .init and cur.type.kind() == .option) {
+            const init = cur.cast(.init);
+            for (init.args[0..init.nargs]) |arg| {
+                if (try scopeReceiver(c, arg)) |rec| return rec;
+            }
+            return null;
+        }
         if (cur.code == .call_trait) {
             if (!cur.type.info.borrow_only) return null;
             const call = cur.cast(.call_trait);
@@ -1267,6 +1311,7 @@ pub const StmtMark = struct {
     pending: usize,
     created: usize,
     subst: usize,
+    temp_src: usize,
     branch_srcs: usize,
 };
 
@@ -1275,6 +1320,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .pending = c.alias_pending.items.len,
         .created = c.alias_created.items.len,
         .subst = c.alias_ptr_subst.items.len,
+        .temp_src = c.alias_temp_src.items.len,
         .branch_srcs = c.alias_branch_srcs.items.len,
     };
 }
@@ -1284,6 +1330,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_pending.items.len = @min(c.alias_pending.items.len, m.pending);
     c.alias_created.items.len = @min(c.alias_created.items.len, m.created);
     c.alias_ptr_subst.items.len = @min(c.alias_ptr_subst.items.len, m.subst);
+    c.alias_temp_src.items.len = @min(c.alias_temp_src.items.len, m.temp_src);
     c.alias_branch_srcs.items.len = @min(c.alias_branch_srcs.items.len, m.branch_srcs);
 }
 
@@ -1602,10 +1649,21 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
     switch (expr.code) {
         .address_of => {
             if (try traitCallUnder(c, expr.cast(.address_of).expr)) |rec| return reportUnheldRef(c, rec);
+            // An element of the span that a `scope` call returned (`&hh.items()[0]`): what the call borrows.
+            if (tempCallUnder(c, expr.cast(.address_of).expr)) |call| try collectPlaces(c, call, out);
             const ex = expr.type.kind() == .ex_borrow;
             try out.append(c.alloc, .{ .place = expr.cast(.address_of).expr, .ex = ex, .node = expr.node });
         },
         .call, .call_trait => {
+            if (expr.code == .call) {
+                // A conversion to an option (`?&str(&hh.items()[0])`, `?W(W{p=hh.fst()})`): what the value borrows.
+                const call = expr.cast(.call);
+                if (call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option and
+                    builtinFunc(c, call.func, "@init"))
+                {
+                    return collectPlaces(c, call.args[0], out);
+                }
+            }
             if (try scopeReceiver(c, expr)) |rec| {
                 if (rec.unheld) return reportUnheldRef(c, rec);
                 if (rec.place) |place| try out.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
@@ -2038,4 +2096,5 @@ fn deepPlace(c: *cy.Chunk, place: *ir.Expr, param: sema.LocalId, depth: usize) ?
         }
     }
 }
+
 

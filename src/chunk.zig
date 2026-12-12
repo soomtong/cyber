@@ -225,6 +225,9 @@ pub const Chunk = struct {
     alias_stmt_branch_srcs: usize = 0,
     /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
     alias_ptr_subst: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
+    /// The hidden locals of the statement being analyzed that hold the result of a `scope` call to give it as a
+    /// receiver (`d.items()` of `&d.items()[0]`, `sema_move.semaManage`): `local` reads the call `orig` (N-43).
+    alias_temp_src: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
     /// The declarations of the hidden locals that hold a borrow that a call on a taken global returns
     /// (`G.get_or_put(k, v)`, `sema_move.restoreGlobal`). Such a borrow points into the memory of the global.
     global_take_res: std.ArrayList(*cy.ir.Stmt) = .empty,
@@ -589,6 +592,7 @@ pub const Chunk = struct {
         self.alias_deep_locals.deinit(self.alloc);
         self.alias_created.deinit(self.alloc);
         self.alias_ptr_subst.deinit(self.alloc);
+        self.alias_temp_src.deinit(self.alloc);
         self.alias_branch_srcs.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.move_undo_branch_moves.deinit(self.alloc);

@@ -1071,3 +1071,17 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   블록 끝까지 이어져, 마지막 사용 뒤 `h2.xs = {'b'}`가 'Cannot change `h2.xs` while a local borrows `h.xs[0]`, ...'
   panic을 냈다. 최상위의 함수 · 타입 · trait · 템플릿 · `const` · `global` · `use` 선언은 main 블록의 지역을 읽지 못하므로
   마지막 사용을 찾을 때 건너뛴다. 문장 뒤 주석이나 문자열에 같은 이름이 있으면 여전히 사용으로 센다(안전 쪽).
+
+## 호출 결과 span의 원소와 옵션 변환 (findings N-43 일부)
+
+- 고침: `scope` 호출이 돌려준 span의 원소 빌림을 지역에 담는 꼴(`r := &hh.items()[0]`, `hh ^H`)과 `scope` 호출 결과를
+  옵션으로 바꿔 담는 꼴(`o := ?&str(hh.fst())`, `?&str(&hh.items()[0])`, `?W(W{p=hh.fst()})`)이 아무것도 표시하지 않아,
+  다른 이름으로 바꾸면 해제된 메모리를 읽었다. 이제 호출이 빌린 `hh`를 표시해 'Cannot change `h2.xs` while a local
+  borrows `hh`, ...' panic이 난다.
+- 깨지는 변경(컴파일 오류): trait 객체 메서드가 준 span의 원소(`r := &d.items()[0]`)와 옵션 변환(`o := ?&str(d.fst())`)을
+  지역에 담으면 다른 trait 결과처럼 'A method of the trait object `d` returns a borrow, ...'. 같은 식 안에서 읽는 것은 된다.
+- 깨지는 변경(컴파일 오류): 원소 인덱스나 같은 문장의 다른 식에 호출이 있으면(`r := &hh.items()[hh.items().len() - 1]`,
+  `a, b := &hh.items()[0], &hh.items()[1]`) 다른 `scope` 결과처럼 '... a later call or change of this statement could
+  change the place ...'. 인덱스를 앞 문장에서 구한다.
+- 남은 구멍(findings N-43 · N-45): trait span의 `for`, 갈래 값 안의 원소 빌림(`if (c) &hh.items()[0] else ...`),
+  `&hh.fst().*`, 값 지역 · 값 전역의 `&xs.span()[0]`은 여전히 해제된 메모리를 읽는다(이번 변경 전부터).

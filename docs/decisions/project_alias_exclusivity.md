@@ -388,3 +388,24 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   깊은 지역(`y = &hr.xs[0]; return y`).
 - 테스트: `scope_return_deep_field_error`, `scope_return_deep_option_error`, `scope_return_deep_for_error`,
   `alias_trait_scope_error`, `alias_res_else_later_arg_error`, `scope_return_ref`에 되는 꼴.
+
+## 호출 결과 span의 원소와 옵션 변환 (2026-12-13, findings N-43 일부)
+
+- 원인: `&hh.items()[0]`는 `@index_addr(&_temp, 0).*`가 된다. span을 주소로 넘기려 `sema_move.semaEnsureAddressable`
+  (관리 값이면 `semaManage`)가 호출 결과를 식 수명의 `_temp`에 담고, 문장 끝 `collectPlaces` 때는 그 지역이 이미 스택에
+  없어 원래 호출을 볼 수 없었다.
+- 고침: 두 함수가 `scope` 호출(`borrow_only` 결과의 `.call` · `.call_trait`)을 담을 때 (`_temp`를 읽는 IR 식, 호출)을
+  `Chunk.alias_temp_src`에 적는다. 문장 단위로 `StmtMark` · `resetStmt`가 비운다(겹쳐 싣기 후보를 버릴 때도). IR 식은
+  포인터 동일성으로 찾는다. `collectPlaces`의 `.address_of`가 자리를 따라 내려가 그런 지역을 만나면(`tempCallUnder`) 그
+  호출의 자리를 모은다. 구체 타입은 수신자 `hh`를, trait 객체는 기존 trait 컴파일 오류를 낸다.
+- `?&str(x)`는 `Option.@init(scope x Self)` 호출이고 인자는 옵션 `.init` 리터럴이다. `collectPlaces`는 builtin `@init`의
+  옵션 리터럴 인자를 통째로 보고(`&span[i]`, 구조체 리터럴 안의 빌림도), `scopeReceiver`는 `.lift` · `.init_case`를 벗기고
+  옵션 `.init`의 인자를 본다(호출 인자 · `sourceLocal` 경로).
+- 리뷰(Fable)가 찾은 남은 꼴(이번 변경 전부터): trait span `for`, 갈래 값 안의 `&hh.items()[0]`(갈래 문장이 끝나며
+  `alias_temp_src`가 비워지는 것으로 추정), `scope &T` 결과의 자리(`&hh.fst().*`, 구체 타입), span 원소에서 다시 부른
+  `scope` 호출(`hh.elems()[0].tags.span()`, `scopeReceiver`가 `_temp`를 보지 않음), 값 타입 전역(`&G.items()[0]`). 같은
+  `_temp`가 컴파일 타임 빌림 검사도 지나간다(findings N-45, `^T` 없이 `r := &xs.span()[0]; xs = {...}`).
+- 새로 거절: 인덱스에 호출이 있는 원소 빌림(`&hh.items()[hh.items().len() - 1]`)과 다중 선언은 기존 "later call" 규칙.
+- 기존 오탐(이번과 무관): `while hh.items().len() < 4: h2.xs = ...`는 조건의 `scope` 호출 표시가 본문 동안 남아 panic.
+- 테스트: `alias_scope_span_elem(_panic)`, `alias_scope_option_conv_panic`, `alias_scope_option_elem_panic`,
+  `alias_scope_option_struct_panic`, `alias_trait_span_elem_error`, `alias_trait_option_conv_error`.

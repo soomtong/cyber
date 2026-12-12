@@ -594,6 +594,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_local_outer_branch_error.cy");
     run.case("memory/alias_else_kept_later_error.cy");
     run.case("memory/alias_trait_scope_error.cy");
+    run.case("memory/alias_trait_span_elem_error.cy");
+    run.case("memory/alias_trait_option_conv_error.cy");
+    run.case("memory/alias_scope_span_elem_panic.cy");
+    run.case("memory/alias_scope_option_conv_panic.cy");
+    run.case("memory/alias_scope_span_elem.cy");
+    run.case("memory/alias_scope_option_elem_panic.cy");
+    run.case("memory/alias_scope_option_struct_panic.cy");
     run.case("memory/alias_res_else_later_arg_error.cy");
     run.case("memory/borrow_unwrap_ref_addr.cy");
     run.case("memory/borrow_unwrap_ref_addr_none_panic.cy");

@@ -366,7 +366,9 @@ pub fn semaEnsureAddressable(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Nod
     if (!expr.addressable) {
         const tempv = try sema_local.declareHiddenLocal(c, "_temp", expr.type, expr, node);
         c.varStack.items[tempv.id].lifetime = sema.Lifetime.initTemp();
-        return sema_expr.semaLocal(c, tempv.id, node);
+        const res = try sema_expr.semaLocal(c, tempv.id, node);
+        try noteTempSrc(c, expr, res);
+        return res;
     }
     return expr;
 }
@@ -381,7 +383,16 @@ pub fn semaManage(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.Ex
 
     const tempv = try sema_local.declareHiddenLocal(c, "_temp", expr.type, expr, node);
     c.varStack.items[tempv.id].lifetime = .initTemp();
-    return sema_expr.semaLocal(c, tempv.id, node);
+    const res = try sema_expr.semaLocal(c, tempv.id, node);
+    try noteTempSrc(c, expr, res);
+    return res;
+}
+
+/// Records the hidden local `res` that holds the result of a `scope` call `expr` (`Chunk.alias_temp_src`).
+fn noteTempSrc(c: *cy.Chunk, expr: sema.ExprResult, res: sema.ExprResult) !void {
+    if (expr.type.info.borrow_only and (expr.ir.code == .call or expr.ir.code == .call_trait)) {
+        try c.alias_temp_src.append(c.alloc, .{ .local = res.ir, .orig = expr.ir });
+    }
 }
 
 /// Whether `semaOwn` would copy a `NoCopy` value, which is an error. An overload that would take the value

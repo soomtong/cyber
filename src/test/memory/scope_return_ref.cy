@@ -64,4 +64,64 @@ test.eq(10, h.xs[0])
 h2.xs = {7}
 test.eq({7}, h.xs)
 
+-- A borrow of the target kept in a struct local, an optional local or a loop capture can be returned (N-16).
+type B:
+    p &int
+
+fn (scope &H) opt() -> scope ?&int:
+    return &self.xs[0]
+
+fn first_field(scope hr &^H) -> scope &int:
+    b := B{p=&hr.n}
+    b.p = &hr.xs[0]
+    return b.p
+
+fn first_opt(scope hr &^H) -> scope &int:
+    o := hr.opt()
+    return o.?
+
+fn first_loop(scope hr &^H) -> scope &int:
+    for hr.xs |&x|:
+        y := x
+        return y
+    return &hr.n
+
+fn (scope &H) first_loop2() -> scope &int:
+    for self.xs |&x|:
+        return x
+    return &self.n
+
+test.eq(7, first_field(&h).*)
+test.eq(7, first_opt(&h).*)
+test.eq(7, first_loop(&h).*)
+test.eq(7, h.first_loop2().*)
+
+-- A borrow that a method of a trait object returns can be used in the same expression.
+type Fst trait:
+    fn fst() -> scope &int
+    fn sel(scope x &int) -> scope &int
+
+type H3:
+    with Fst
+    xs []int
+
+fn (scope &H3) fst() -> scope &int:
+    return &self.xs[0]
+
+fn (&H3) sel(scope x &int) -> scope &int:
+    return x
+
+fn viadyn(d ^Dyn[Fst]) -> int:
+    return d.fst().* + d.fst().*
+
+test.eq(8, viadyn(^H3{xs={4}}))
+
+-- A method whose result borrows another argument keeps only that argument.
+fn viasel(d ^Dyn[Fst]) -> int:
+    k := 5
+    q := d.sel(&k)
+    return q.*
+
+test.eq(5, viasel(^H3{xs={4}}))
+
 --cytest: pass

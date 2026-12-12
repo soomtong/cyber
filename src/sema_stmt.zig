@@ -493,6 +493,10 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 if (iterable_expr.ir.code == .address_of) {
                     try cy.sema_alias.markLoop(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
                 }
+                const deep_iter = if (iterable_init.type.isRefPointer())
+                    cy.sema_alias.deepIterable(c, iterable_init.ir)
+                else
+                    iterable_expr.ir.code == .address_of and cy.sema_alias.deepIterable(c, iterable_expr.ir);
                 const iterable_v = try sema_local.declareHiddenLocal(c, "_iterable", iterable_expr.type, iterable_expr, iterable_n);
                 if (iterable_init.type.isRefPointer()) {
                     // The target of a reference (`for l |x|` of `l ^[]str`) can be changed by another name in the loop.
@@ -525,6 +529,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     stmt: *ast.ForIterStmt,
                     counterv: sema_local.LocalResult,
                     outer: usize,
+                    /// The name of the capture when the loop of a `scope` function iterates a place behind a
+                    /// reference that the caller does not check (`sema_alias.deepIterable`).
+                    deep_capture: ?[]const u8 = null,
                 };
 
                 // Loop block.
@@ -538,6 +545,16 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                             _ = opt_local;
                             c_.block().move_branch = .plain;
                             const data: *ClosureData = @ptrCast(@alignCast(data_));
+                            if (data.deep_capture) |name| {
+                                var id = c_.varStack.items.len;
+                                while (id > c_.block().varStart) {
+                                    id -= 1;
+                                    if (std.mem.eql(u8, c_.varStack.items[id].name(), name)) {
+                                        try cy.sema_alias.noteDeepCapture(c_, @intCast(id));
+                                        break;
+                                    }
+                                }
+                            }
                             var counter_: sema.ExprResult = undefined;
                             if (data.stmt.count) |count| {
                                 counter_ = try sema_expr.semaLocal(c_, data.counterv.id, @ptrCast(data.stmt));
@@ -662,6 +679,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         .stmt = stmt,
                         .counterv = counterv,
                         .outer = outer,
+                        .deep_capture = if (each_n != null and each_n.?.type() == .ident and deep_iter) c.nodeString(each_n.?) else null,
                     };
                     // `next` of a vector or a span copies an element: the capture points where the element points.
                     const copies = std.mem.eql(u8, next_name, "next") and

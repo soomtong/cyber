@@ -210,6 +210,9 @@ pub const Chunk = struct {
     alias_pending: std.ArrayList(cy.sema_alias.AliasPending) = .empty,
     /// The locals that hold the borrows that `alias_holds` mark.
     alias_holders: std.ArrayList(cy.sema_alias.AliasHolder) = .empty,
+    /// The locals of a `scope` function that borrow a place behind a reference that the caller does not check, other
+    /// than the holders of `alias_holds` (the capture of `for hr.next.?.xs |&x|`, `sema_alias.noteDeepCapture`).
+    alias_deep_locals: std.ArrayList(cy.sema.LocalId) = .empty,
     /// The borrows of places behind a reference that the statement being analyzed wrote (`&p`).
     alias_created: std.ArrayList(cy.sema_alias.CreatedBorrow) = .empty,
     /// Where the entries of `alias_created` of the innermost statement being analyzed start: those before it belong
@@ -583,6 +586,7 @@ pub const Chunk = struct {
         self.alias_holds.deinit(self.alloc);
         self.alias_pending.deinit(self.alloc);
         self.alias_holders.deinit(self.alloc);
+        self.alias_deep_locals.deinit(self.alloc);
         self.alias_created.deinit(self.alloc);
         self.alias_ptr_subst.deinit(self.alloc);
         self.alias_branch_srcs.deinit(self.alloc);

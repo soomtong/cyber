@@ -522,7 +522,7 @@ symbol `get` in `&^H`.' 컴파일 오류였다.
   reference. Keep the reference in a local first (`n := ...`), then borrow through it.'.
 - 깨지는 변경(컴파일 오류): 갈래가 `^` 너머 자리를 빌린 `if` · `switch` 식 · `?else` 값을 실행 코드를 부를 수 있는
   호출에 바로 넘기면(`usew(if (c) W{p=&m.*} else W{p=m})`, `usem(if (c) &m.* else &m.*)`) 'An argument borrows `m.*`
-  behind a reference through the value of an `if` or `switch` expression or `?else`, which this call can not check while
+  behind a reference through the value of an `if` or `switch` expression, `?else` or `!else`, which this call can not check while
   it runs. Keep the value in a local first (`w := ...`), then pass it.'.
 
 ## 임시 값 필드 인자와 호출 결과 `^` 변환 (findings N-19)
@@ -808,7 +808,7 @@ N-11 · N-12 뒤에도 다음 꼴은 표시가 빠져 해제된 메모리를 읽
   hr.next.?.opt() ?else &hr.xs[0]`) N-12의 'Can not return a borrow of a place behind `hr.next.?`. ...'.
 - 원소의 인덱스는 지역이나 상수만: `take(first(&hs[i + 1]), h2)`도 위 오류다. `n := hs[i + 1]`로 먼저 담는다.
 - 남은 꼴: trait 객체 수신자(`d.fst()`, `d ^Dyn[Fst]`), callee 쪽 지역 구조체 필드 · 옵션 지역 · `for` 바인딩을 거친 반환
-  (findings N-16).
+  (findings N-16). 아래 "`scope` 빌림의 마지막 꼴"에서 막았다.
 - 깨지는 변경(컴파일 오류): 같은 문장의 뒤쪽 호출 · 대입이 `scope` 호출이 빌린 자리를 바꿀 수 있으면(`r, k := first(&h),
   grow(h2)`) `&h.xs[0]`과 같은 '`h` borrows a place behind a reference, and a later call or change of this statement
   could change the place ...'.
@@ -1044,3 +1044,23 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   a temporary value.'(`a := &one`)였고, 인자로 넘긴 `&one`은 컴파일러가 panic했다. 이제 모두 컴파일 오류다(깨지는 변경): 'Cannot
   borrow the function `one`. A function is already a value: `f := one`.' `&&one`도 같은 꼴이다. 함수 타입 매개변수에는 이름을
   그대로 준다.
+
+## `scope` 빌림의 마지막 꼴 (findings N-16)
+
+다음 꼴은 검사가 빠져 다른 `^` 이름으로 바꾼 뒤 해제된 메모리를 읽었다(Debug 'integer does not fit', 134).
+
+- 깨지는 변경(컴파일 오류): `scope` 함수가 다른 `^` 너머 빌림을 지역을 거쳐 돌려주는 꼴. 구조체 지역의 필드(`b :=
+  B{p=&hr.next.?.xs[0]}` 뒤 `return b.p`), 옵션 지역(`o := hr.next.?.opt()` 뒤 `return o.?`), 그런 자리를 도는 `for`의
+  캡처와 그 복사(`for hr.next.?.xs |&x|: return x`)는 'Can not return a borrow of a place behind `b`. ...'.
+- 깨지는 변경(컴파일 오류): trait 객체 메서드가 돌려준 빌림(`r := d.fst()`, `d ^Dyn[Fst]`)을 지역에 담거나 대상을 바꿀 수
+  있는 호출에 넘기면 'A method of the trait object `d` returns a borrow, which a local or a call that can change the
+  object can not keep: the object behind the reference can not be checked while the borrow lives. Read the value in the
+  same expression (`print(d.fst().*)`), or call the method on the concrete type.'. `&d.fst().*`를 담는 것도 같다. 대상의
+  타입 · 크기를 정적으로 몰라 표시할 수 없다. 같은 식 안에서 값을 읽는 것(`print(d.fst().*)`)은 되고, 결과가 수신자가 아닌
+  `scope` 인자를 빌리는 메서드(`d.sel(&s)`)는 그 인자를 표시한다.
+- 고침: 한 줄 `!else |e|:` 블록 값을 받는 호출의 뒤쪽 인자(`take(first_res(&h) !else |e|: return, grow(h2))`)가 빌린 자리를
+  바꾸던 것. `?else:` 블록처럼 '... a later argument of this call could change the place ...' 컴파일 오류다. 갈래 값 인자
+  문구에 `!else`를 더했다('... through the value of an `if` or `switch` expression, `?else` or `!else`, ...').
+- 남은 구멍(findings N-42 · N-43): 아래 꼴은 여전히 해제된 메모리를 읽는다(이번 변경 전부터).
+  `scope` 함수가 지역 흐름(갈래 값, `?else` · `!else` 기본값, 빌림의 빌림, `?&T(x)` 변환, 다중 대입, 벡터 원소)을 거쳐 다른
+  `^` 너머 빌림을 돌려주는 꼴, 호출 결과 span의 원소 빌림을 담는 꼴(`r := &h.items()[0]`), trait 메서드가 준 span의 `for`.

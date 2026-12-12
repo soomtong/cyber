@@ -570,6 +570,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/scope_return_deep_ref_error.cy");
     run.case("memory/scope_return_deep_local_error.cy");
     run.case("memory/scope_return_deep_if_error.cy");
+    run.case("memory/scope_return_deep_field_error.cy");
+    run.case("memory/scope_return_deep_option_error.cy");
+    run.case("memory/scope_return_deep_for_error.cy");
     run.case("memory/scope_return_ref.cy");
     run.case("memory/alias_scope_ref_arg_panic.cy");
     run.case("memory/alias_scope_ref_borrow_arg_panic.cy");
@@ -589,6 +592,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_struct_later_arg_error.cy");
     run.case("memory/alias_local_outer_branch_error.cy");
     run.case("memory/alias_else_kept_later_error.cy");
+    run.case("memory/alias_trait_scope_error.cy");
+    run.case("memory/alias_res_else_later_arg_error.cy");
     run.case("memory/borrow_unwrap_ref_addr.cy");
     run.case("memory/borrow_unwrap_ref_addr_none_panic.cy");
     run.case("memory/alias_unwrap_ref_addr_panic.cy");

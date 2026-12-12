@@ -1859,8 +1859,11 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         },
         .unwrap_res_or_block => {
             const unwrap = node.cast(.unwrap_res_or_block);
+            const created_start = c.alias_created.items.len;
             const res = try c.sema_expr_cstr_template(unwrap.res, c.sema.result_tmpl);
-            return semaUnwrapResElse(c, res, unwrap.res, unwrap.capture, unwrap.else_stmts, .must_not_end, node);
+            const ret = try semaUnwrapResElse(c, res, unwrap.res, unwrap.capture, unwrap.else_stmts, .must_not_end, node);
+            try cy.sema_alias.noteBranchResult(c, created_start, ret.ir);
+            return ret;
         },
         .unwrap_or => {
             const unwrap = node.cast(.unwrap_or);

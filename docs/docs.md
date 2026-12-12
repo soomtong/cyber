@@ -5153,7 +5153,11 @@ fn first_of(scope w &W) -> scope &int:
 ```
 Return the reference (`^H`) instead, and borrow from it at the caller.
 
+The rule follows the borrow through the locals of the function: a struct local that holds it (`b := B{p=&hr.next.?.xs[0]}`, then `return b.p`), an optional local (`o := hr.next.?.opt()`, then `return o.?`), the capture of a loop over such a place (`for hr.next.?.xs |&x|: return x`) and copies of those locals are the same compile error.
+
 The caller checks that target also when the reference is lent through a borrow (`p := &h`, then `first(p)`, or a parameter `hr &^H`) or is an element (`first(&hs[0])`, `first(&m['a'])`), and when the call is a branch of an `if` expression or of `?else`. An element follows the rule for [kept paths](#changing-a-borrowed-place-through-another-name): `take(first(&hs[0]), h2)` is checked while `take` runs, and `r := first(&hs[0])` is a compile error. A reference that a call returns (`first(href(&w))`) can not be read again to check its target, so neither a local nor a call that can change the target can keep the result: 'A `scope` call borrows the target of the reference `href(&w)`, which is read with a call, and the borrow it returns is kept past the call. Keep the reference in a local first (`n := ...`), then pass it.'
+
+A method of a trait object (`d.fst()` of `d ^Dyn[Fst]`) that returns a borrow borrows the object behind the reference, whose type and size are not known to check it. Its result can be used in the same expression (`print(d.fst().*)`), but a local or a call that can change the object can not keep it: 'A method of the trait object `d` returns a borrow, which a local or a call that can change the object can not keep: the object behind the reference can not be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.'
 
 Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (`&T`, `?&T`, `!&T`, a struct with a borrow member): a lambda has no `scope` parameter, and a call of a function value does not tie its result to an argument. `fn(n int) -> &int: return &n` is the compile error 'A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.', and so is a lambda whose inferred return type is a borrow (`fn(n int) => &n`). A function type `fn(&int) -> &int` is 'A function type can not return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.'
 
@@ -5313,7 +5317,7 @@ for h.xs |x|:
   - The value of an `if` or `switch` expression or of `?else` whose branches borrow such places can not be recorded:
     `usew(if (c) W{p=&h.*} else W{p=h})`, a field of one (`useh((if (c) W{p=&h.*} else W{p=h}).p)`) and one as a
     borrow receiver (`(if (c) W{p=&h.*} else W{p=h}).walk()`) are the compile error 'An argument borrows `h.*` behind a reference through the
-    value of an `if` or `switch` expression or `?else`, which this call can not check while it runs. Keep the value in a
+    value of an `if` or `switch` expression, `?else` or `!else`, which this call can not check while it runs. Keep the value in a
     local first (`w := ...`), then pass it.' A local records it (see below).
 - Assigning a value that owns memory to an overlapping place panics: `g = v`, `h.xs = v`, `h.m[k] = v`, `g.append(v)`.
   The message is 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the

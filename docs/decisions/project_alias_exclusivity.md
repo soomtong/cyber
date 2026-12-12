@@ -359,3 +359,32 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   `alias_lit_scope_span_panic`, `alias_lit_branch_field_error`, `alias_scope_ref_swap_panic`,
   `alias_scope_ref_swap_wrapped_panic`, `alias_lit_conv_option_panic`, `alias_lit_index_value_panic`,
   `alias_lit_branch_receiver_error`, `alias_scope_ref_outer_panic`, `alias_scope_ref_func_value_panic`, `alias_lit_ok`.
+
+## `scope` 빌림의 마지막 꼴 (2026-12-13, findings N-16 남은 것)
+
+사용자: "N-16 잔여". 앞 절들이 남긴 callee 쪽 세 꼴, trait 객체 수신자, `!else |e|:` 블록 결과 인자를 막았다.
+
+- callee 지역: `deepRef`가 지역 값 경로를 따라간다. `.field`(수신자가 포인터 · 빌림이 아닌 값), `.unwrap_nz`,
+  `.deref(.unwrap_addr(.address_of(x)))`(`o.?`)에서 바탕 지역까지 내려가 그 지역이 `AliasHold.deep` 표시의 holder인지 본다
+  (`isDeepLocal`). `b := B{p=&hr.next.?.xs[0]}; return b.p`, `b.p = ...` 대입, `o := hr.next.?.opt(); return o.?`.
+- `for` 캡처: 빌림 순회의 캡처는 hold를 만들지 않아(루프 표시가 맡음) holder가 아니다. `for` 문이 반복 대상이
+  `deepIterable`(`scope` 매개변수 너머가 아닌 `^` 뒤 자리)이면 캡처를 `Chunk.alias_deep_locals`에 적는다(`noteDeepCapture`,
+  본문 클로저가 이름으로 찾음). 그 지역의 복사(`y := x`)는 `checkHoldOutlives`가 이어 적는다. 블록이 끝나면 `dropHolds`가 뺀다.
+- trait 객체: `call_trait`는 `scope` 정보도 대상 타입도 없어 표시할 수 없다. 빌림(`borrow_only`)을 돌려주는 `call_trait`를
+  `scopeReceiver`가 `unheld`(`trait`)로 내, 표시가 필요한 곳(지역이 담음, 실행 코드를 부를 수 있는 호출의 인자)에서
+  `reportUnheldRef`가 trait 문구로 오류. 같은 식 안의 사용(`print(d.fst().*)`)은 그대로. 대안(실행 시간에 객체 크기를 읽어
+  표시)은 VM 쪽 크기 조회가 필요해 미뤘다.
+- `!else |e|:` 블록: `.unwrap_res_or_block`이 결과 식 앞의 `alias_created` 길이를 잡고 `semaUnwrapResElse` 뒤
+  `noteBranchResult`를 부른다(`?else:` 블록과 같음). `for`의 `else |err|:`는 인자 자리가 아니라 빼었다.
+- Fable 리뷰(2026-12-13) 반영: trait 메서드의 `scope`가 수신자가 아닌 인자면(`d.sel(&s)`) 그 인자를 표시한다
+  (`CallTrait.scope_idx`, trait 선언의 암묵 수신자는 `cy.NullU8`). `&d.fst().*`를 담는 것도 trait 오류(`traitCallUnder`).
+  문구를 "지역이나 대상을 바꿀 수 있는 호출이 담을 수 없다"로(`print(d.fst())`처럼 인자로 넘긴 경우도 맞게), 갈래 값 인자
+  문구에 `!else`.
+- 리뷰가 찾은 남은 구멍은 모두 이 변경 전부터다(findings N-42 · N-43). callee 쪽은 `deepRef`가 꼴별 대조라 지역 흐름(갈래 값,
+  `?else` 기본값, 빌림의 빌림, `?&T(x)` 변환, 다중 대입, 벡터 원소)을 다 따라가지 못한다. 근본 해법 후보는 빌림 검사기의
+  loan · owner 전파(`borrow_loans`, `borrow_pending`, `borrow_via`)에 "다른 `^`를 지남" 비트를 얹어 `checkReturnOwners`가 보는
+  것. 빌림 검사기가 이미 모든 흐름을 따라가므로 꼴을 하나씩 더할 필요가 없다. 사용자 결정 대기.
+- 남은 꼴(오탐, 안전 쪽): `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값의 `alias_branch_srcs` 과포함, 재대입한
+  깊은 지역(`y = &hr.xs[0]; return y`).
+- 테스트: `scope_return_deep_field_error`, `scope_return_deep_option_error`, `scope_return_deep_for_error`,
+  `alias_trait_scope_error`, `alias_res_else_later_arg_error`, `scope_return_ref`에 되는 꼴.

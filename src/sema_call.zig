@@ -308,6 +308,7 @@ pub fn semaCallFuncSymRec2(c: *cy.Chunk, sym: *cy.sym.FuncSym, args: []const Arg
         const loc = try c.ir.newExpr(.call_trait, res.func.sig.ret, node, .{
             .trait = res.data.rt.args[0], // The receiver after `matchFuncSym`: a temporary is released.
             .vtable_idx = @intCast(res.func.data.trait.vtable_idx),
+            .scope_idx = res.func.sig.scope_param_idx,
             .nargs = @intCast(res.data.rt.nargs),
             .args = res.data.rt.args,
         });
@@ -543,6 +544,7 @@ fn semaCallFuncSymRecInner(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, r
         const loc = try c.ir.newExpr(.call_trait, res.func.sig.ret, node, .{
             .trait = res.data.rt.args[0], // The receiver after `matchFuncSym`: a temporary is released.
             .vtable_idx = @intCast(res.func.data.trait.vtable_idx),
+            .scope_idx = res.func.sig.scope_param_idx,
             .nargs = @intCast(res.data.rt.nargs),
             .args = res.data.rt.args,
         });

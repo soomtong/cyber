@@ -614,6 +614,9 @@ pub const CallTrait = extern struct {
     args: [*]*Expr,
     nargs: u8,
     vtable_idx: u8,
+    /// The index in `args` of the `scope` parameter of the method, or `cy.NullU8` for the receiver, which a trait
+    /// declaration does not name.
+    scope_idx: u8 = 255,
 };
 
 pub const CallPtr = extern struct {

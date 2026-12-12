@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-13): 0.5.10 릴리스 뒤, findings N-41 · N-28 · N-29 끝
+# HANDOFF (2026-12-13): 0.5.10 릴리스 뒤, findings N-16 남은 꼴 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -12,7 +12,7 @@
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
   `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
   깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `e1d3da6d`(16단계 모두 rc=0).
-- 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `743f28b`(TODO에 N-3 ~ N-6 반영 항목,
+- 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `7d84d87`(TODO에 cyber 변경 반영 항목들,
   push 안 함). 작업 트리 깨끗.
 
 ## 앞서 끝낸 일: API 빈틈 2순위(사용자: "2단계 진행하자")
@@ -111,7 +111,23 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-41 · N-28 · N-29(사용자: "continue N-41 and N-28, N-29")
+## 방금 끝낸 일: findings N-16 남은 꼴(사용자: "N-16 잔여")
+
+결정 `project_alias_exclusivity.md` 끝 절 "`scope` 빌림의 마지막 꼴", unreleased 같은 절, docs.md `scope` parameter 절.
+
+- callee: `deepRef`가 지역 값 경로(`.field` · `.unwrap_nz` · `o.?`)를 따라가 깊은 holder를 본다(`isDeepLocal`). 깊은 자리를
+  도는 `for` 캡처는 `Chunk.alias_deep_locals`(`noteDeepCapture`, 복사는 `checkHoldOutlives`가 이음).
+- trait 객체: 빌림을 돌려주는 `call_trait`는 `scopeReceiver`가 `unheld` · `trait`로 낸다. 지역 보관 · 실행 코드 호출 인자는
+  컴파일 오류, 같은 식 안의 값 읽기는 됨. 수신자가 아닌 `scope` 인자는 `CallTrait.scope_idx`로 그 인자를 표시.
+- `!else |e|:` 한 줄 블록 값 인자도 `noteBranchResult`. 갈래 값 인자 문구에 `!else`(기존 시험 셋 문구 갱신).
+- Fable 리뷰: 남은 구멍은 모두 이 변경 전부터다. findings N-42(callee 지역 흐름: 갈래 값 · `?else` 기본값 · 빌림의 빌림 ·
+  `?&T(x)` 변환 · 다중 대입 · 벡터 원소), N-43(호출 결과 span 원소 `&h.items()[0]`, trait span `for`), N-44(뒤에 선언한 함수의
+  같은 이름 지역이 main 지역의 빌림 표시를 늘림, 실행 시간 오탐). 재현은 scratchpad `review/`(세션 끝나면 사라짐).
+- 저장소 `.cy` 1615개 컴파일 결과 바뀜은 새 시험뿐. tars-agent `7d84d87`(TODO).
+- 다음 후보(사용자 결정): N-42는 꼴을 더하는 대신 빌림 검사기의 loan · owner 전파에 "다른 `^`를 지남" 비트를 얹는 재설계가
+  맞아 보인다(결정 문서 끝 절). N-43 · N-44는 따로 작다.
+
+## 앞서 끝낸 일: findings N-41 · N-28 · N-29(사용자: "continue N-41 and N-28, N-29")
 
 - N-41: 컴파일 타임 `Ptr` 역참조(`.deref` 읽기 · 대입, `@index_addr` 결과, `Ptr[RawBuffer]` 인덱스, `&T` · `&&T` 메서드의 `Ptr`
   수신자)를 'Cannot dereference `Ptr[int]` at compile time.'로. `EvalBuffer.@index_addr`(host_const_eval) 결과만 믿는다
@@ -124,7 +140,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
   만들면 등록 여부를 꼭 확인한다(`fd -e cy . src/test`와 `run.case` 대조).
 - `c.ast.nodeString` → `c.nodeString`(다른 모듈 노드 panic, Fable 리뷰). Fable 리뷰 반영. tars-agent `52d0abd`(TODO · 오류 표).
 - 남김(Low): 템플릿 인자 자리의 N-26 문구 힌트가 `var f fn(int) -> int = twice`꼴(문맥과 조금 다름).
-- 다음 후보: 사용자에게 묻는다(findings 6절의 열린 항목).
 
 ## 앞서 끝낸 일: findings N-31 남은 지수(사용자: "continue")
 

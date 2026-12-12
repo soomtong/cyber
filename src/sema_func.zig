@@ -356,7 +356,7 @@ fn genFunc(c: *cy.Chunk, template: *cy.sym.FuncTemplate, template_ctx: *sema_res
         c.typeStack.items.len = argt_start;
     }
     for (template.params) |tparam| {
-        const param = template_ctx.ct_params.get(tparam.name).?;
+        const param = template_ctx.ct_params.get(tparam.name).?.*;
         const param_t = param.getType();
         try c.typeStack.append(c.alloc, param_t);
         try c.valueStack.append(c.alloc, param.value);

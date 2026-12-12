@@ -1007,3 +1007,13 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 인자로 넘긴 클로저 안의 호출도 안쪽 호출로 본다(`v.later(fn() -> int => v.bump(0))`는 오류).
 - 저장소 · tars-agent · cyber.nvim의 `.cy` 1594개 중 새로 걸린 곳은 없었다.
 
+
+## 컴파일 타임 빌림 인자와 span 리터럴 (findings N-40)
+
+- 컴파일 타임 평가에서 `&` · `&&` 인자가 타입 식으로만 읽혀 `id(&P{x=3, s='abc'}).x`가 'Expected type `Any`. Found `P`.'였고,
+  `[&]int` 매개변수에 span 리터럴(`first({4, 5})`)을 주면 'Unsupported compile-time expression: `init_lit`'였다. 이제 런타임과
+  같다: 지역 · 매개변수(`read(&n)`, `bump(&&p)`)와 그 필드 · 원소(`bump(&&o.p)`)를 빌리고, 임시 값과 span 리터럴의 원소는 그 문장
+  끝까지 산다. 지역에 담은 span 리터럴(`var xs [&]int = {1, 2}`)은 블록 끝까지 산다. 지역의 빌림(`r := &p`)은 뒤에 `p`에 대입한
+  값을 본다. 글자 리터럴을 담은 지역(`s := 'abc'`)은 빌리면 `str`이 된다. `[&]T` · `[&const]T`의 인덱싱도 되고, 범위 밖 인덱스는
+  컴파일 오류다. span 원소 대입은 아직 안 된다.
+- 상수의 `&&K`는 런타임처럼 'Cannot exclusively borrow the constant `K`. ...' 컴파일 오류다.

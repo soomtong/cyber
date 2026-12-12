@@ -346,9 +346,10 @@ pub const ResolveContext = struct {
 
     allow_rt_stmts: bool = true,
 
-    /// Compile-time params in this context.
+    /// Compile-time params in this context. Each slot is allocated on its own (`Heap.alloc`), so a compile-time
+    /// borrow of a local (`r := &n`) points to a slot that does not move when the map grows (N-40).
     /// TODO: Avoid hash map if 2 or fewer ct params.
-    ct_params: std.StringHashMapUnmanaged(CtParam),
+    ct_params: std.StringHashMapUnmanaged(*CtParam),
 
     ct_locals: std.ArrayList([]const u8),
 
@@ -376,7 +377,17 @@ pub const ResolveContext = struct {
         while (iter.next()) |e| {
             const param = e.value_ptr.*;
             c.heap.destructValue2(param.getType(), param.value);
+            c.heap.alloc.destroy(param);
         }
+    }
+
+    /// The slot of a new entry. On failure the entry is removed again.
+    fn newSlot(self: *ResolveContext, res: *std.StringHashMapUnmanaged(*CtParam).GetOrPutResult, name: []const u8) !void {
+        const slot = self.chunk.heap.alloc.create(CtParam) catch |err| {
+            _ = self.ct_params.remove(name);
+            return err;
+        };
+        res.value_ptr.* = slot;
     }
 
     pub fn pushCtBlock(self: *ResolveContext) usize {
@@ -397,11 +408,12 @@ pub const ResolveContext = struct {
     }
 
     pub fn initCtParam(self: *ResolveContext, alloc: std.mem.Allocator, name: []const u8, val: cy.TypeValue) !void {
-        const res = try self.ct_params.getOrPut(alloc, name);
+        var res = try self.ct_params.getOrPut(alloc, name);
         if (res.found_existing) {
             return error.DuplicateParam;
         }
-        res.value_ptr.* = CtParam.initParam(val);
+        try self.newSlot(&res, name);
+        res.value_ptr.*.* = CtParam.initParam(val);
     }
 
     pub fn initCtParam2(self: *ResolveContext, alloc: std.mem.Allocator, name: []const u8, val_t: *cy.Type, val: cy.Value) !void {
@@ -409,11 +421,12 @@ pub const ResolveContext = struct {
     }
 
     pub fn initCtVar(self: *ResolveContext, alloc: std.mem.Allocator, name: []const u8, val: cy.TypeValue) !void {
-        const res = try self.ct_params.getOrPut(alloc, name);
+        var res = try self.ct_params.getOrPut(alloc, name);
         if (res.found_existing) {
             return error.DuplicateParam;
         }
-        res.value_ptr.* = CtParam.initVar(val);
+        try self.newSlot(&res, name);
+        res.value_ptr.*.* = CtParam.initVar(val);
     }
 
     pub fn initCtVar2(self: *ResolveContext, alloc: std.mem.Allocator, name: []const u8, val_t: *cy.Type, val: cy.Value) !void {
@@ -421,26 +434,31 @@ pub const ResolveContext = struct {
     }
 
     pub fn setCtParam(self: *ResolveContext, heap: *cy.Heap, name: []const u8, val_t: *cy.Type, val: cy.Value) !void {
-        const res = try self.ct_params.getOrPut(heap.table_alloc, name);
+        var res = try self.ct_params.getOrPut(heap.table_alloc, name);
         if (res.found_existing) {
             const param = res.value_ptr.*;
             heap.destructValue2(param.getType(), param.value);
+        } else {
+            try self.newSlot(&res, name);
         }
-        res.value_ptr.* = CtParam.initParam(cy.TypeValue.init(val_t, val));
+        res.value_ptr.*.* = CtParam.initParam(cy.TypeValue.init(val_t, val));
     }
 
     pub fn setCtVar(self: *ResolveContext, heap: *cy.Heap, name: []const u8, val_t: *cy.Type, val: cy.Value) !void {
-        const res = try self.ct_params.getOrPut(heap.table_alloc, name);
+        var res = try self.ct_params.getOrPut(heap.table_alloc, name);
         if (res.found_existing) {
             const param = res.value_ptr.*;
             heap.destructValue2(param.getType(), param.value);
+        } else {
+            try self.newSlot(&res, name);
         }
-        res.value_ptr.* = CtParam.initVar(cy.TypeValue.init(val_t, val));
+        res.value_ptr.*.* = CtParam.initVar(cy.TypeValue.init(val_t, val));
     }
 
     pub fn unsetCtParam(self: *ResolveContext, heap: *cy.Heap, name: []const u8) void {
         const pair = self.ct_params.fetchRemove(name).?;
         heap.destructValue2(pair.value.getType(), pair.value.value);
+        heap.alloc.destroy(pair.value);
     }
 
     pub fn getSelfSym(self: *const ResolveContext) ?*cy.Sym {
@@ -604,7 +622,7 @@ pub fn pushInlineEvalFuncContext(c: *cy.Chunk, func: *cy.Func, caller: ?*ast.Nod
 
 /// The storage of a compile-time call's parameters and locals, kept in `Chunk.inline_eval_pool` between calls.
 pub const CtStorage = struct {
-    ct_params: std.StringHashMapUnmanaged(CtParam) = .empty,
+    ct_params: std.StringHashMapUnmanaged(*CtParam) = .empty,
     ct_locals: std.ArrayList([]const u8) = .empty,
 
     pub fn deinit(self: *CtStorage, alloc: std.mem.Allocator) void {
@@ -1230,7 +1248,7 @@ pub fn getResolvedName(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?NameRe
 
     // Look in ct context.
     if (ctx.ct_params.size > 0) {
-        if (ctx.ct_params.getPtr(name)) |param| {
+        if (ctx.ct_params.get(name)) |param| {
             const param_t = param.getType();
             if (param_t.id() == bt.Type and param.value.asPtr(*cy.Type).id() == bt.Any) {
                 return error.FoundDependentType;

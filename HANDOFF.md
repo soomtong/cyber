@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-39 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-40 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,22 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-39(사용자: "배타성 오류")
+## 방금 끝낸 일: findings N-40(사용자: "continue from the handoff")
+
+- 컴파일 타임의 `&` · `&&` 값과 span 리터럴. `cte.evalBorrowValue`: 대상이 빌림 타입이거나 피연산자가 지역 · 매개변수 · 리터럴 ·
+  자리면 빌림 값, 아니면 전처럼 타입 식(`&T`). 임시 값은 `Compiler.ct_temps`(이제 따로 할당한 `*TypeValue`)에 문장 끝까지,
+  `var_decl`의 임시 값은 블록 끝까지(`evalStmts`). `initSpanLit`(임시 벡터를 빌림), span 인덱싱은 `ctSpanElemPtr`.
+- `ResolveContext.ct_params`가 `*CtParam`을 담는다(슬롯은 `Heap.alloc`으로 따로 할당). 빌림이 가리키는 칸이 map이 자랄 때
+  움직이지 않게. boxed 지역 재대입은 박스 제자리(`eval_assign`). 비-boxed 필드 · 원소는 `borrowPlaceType` · `evalBorrowPlace`.
+  `EvalStr` 지역은 빌리면 `str`로 바뀐다. 상수 `&&K`는 `checkExBorrowConst`.
+- Fable 리뷰 두 번 반영(해시맵 칸 dangling, 비-boxed 필드 `&&`가 복사본을 고침, span 지역이 문장 끝에 해제, 재대입 뒤 해제된
+  박스, `&n`의 재빌림 오해석, `EvalStr` 타입 교체).
+- behavior `meta/ct_borrow_arg` · `ct_ex_borrow_const_arg_error` · `ct_span_index_error`, docs.md Inline evaluation, unreleased 절.
+- 남김: span 원소 대입('Unsupported Span'), ct `for xs |x|`('Unsupported for_iter_stmt.'), 필드 대입('Unsupported accessExpr.'),
+  ct `a[..]` 범위('Unsupported compile-time expression: `range`').
+- 다음 후보: N-31 남은 지수, 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-39(사용자: "배타성 오류")
 
 - 바깥 호출의 수신자 · 앞 인자 · `==` 왼쪽 · 리터럴 빌림 필드가 쥔 자리를 뒤 인자 안에서 `&&`로 빌리면 컴파일 오류
   (`sema_borrow.checkOuterHeld`, `sema_ex_borrow2`와 `ArgBorrows.add`에서). `v.add(reset(&&v))`, `self.v.add(self.zap())`.
@@ -126,7 +141,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 - 컴파일 타임 임시 수신자의 `scope` 메서드가 돌려준 빌림이 해제된 값을 가리키던 것. `Compiler.ct_temps`에 두고 문장 끝
   (`cte.evalStmts`) · 컴파일 끝에 해제. 메서드 호출 · `scope` 연산자 메서드 · `scope` `@index`. behavior `meta/ct_scope_temp_recv`.
 - 새 finding N-40: ct에서 `id(&P{...})`가 'Expected type `Any`', `first({4, 5})`가 'Unsupported compile-time expression: `init_lit`'.
-- 다음 후보: N-40, N-31 남은 지수, 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings N-38(사용자: "continue from the handoff")
 

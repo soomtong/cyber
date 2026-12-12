@@ -91,8 +91,9 @@ pub const Compiler = struct {
     /// Storage of `await_any` when the list is collected from the fibers (`Fiber.wait_ready`).
     await_buf: std.ArrayListUnmanaged(*cy.heap.FutureValue) = .empty,
     /// Temporary receivers of compile-time `scope` method calls (`P{x=5}.me().x`): the result borrows them, so they
-    /// live to the end of the statement that is evaluated (`cte.evalStmts`) or of the compile (N-36).
-    ct_temps: std.ArrayListUnmanaged(cy.TypeValue) = .empty,
+    /// live to the end of the statement that is evaluated (`cte.evalStmts`) or of the compile (N-36). Each is allocated
+    /// on its own, so a borrow of a value that is not boxed (`&3`) points into a slot that does not move (N-40).
+    ct_temps: std.ArrayListUnmanaged(*cy.TypeValue) = .empty,
 
     reports: std.ArrayList(Report),
 
@@ -599,7 +600,8 @@ pub const Compiler = struct {
     pub fn dropCtTemps(self: *Compiler, mark: usize) void {
         while (self.ct_temps.items.len > mark) {
             const tv = self.ct_temps.pop().?;
-            self.heap.destructValue(tv);
+            self.heap.destructValue(tv.*);
+            self.alloc.destroy(tv);
         }
     }
 

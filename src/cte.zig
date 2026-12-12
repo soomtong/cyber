@@ -71,10 +71,14 @@ pub fn evalFuncBody(c: *cy.Chunk, stmts: []const *ast.Node, ret: *cy.Type, node:
 }
 
 fn evalStmts(c: *cy.Chunk, ctx: EvalContext, stmts: []const *ast.Node) !EvalStmtResult {
+    // The temporaries of a local's initializer live as long as the block, as at run time: `var xs [&]int = {1, 2}`
+    // keeps the vector that `xs` borrows (N-40).
+    const block_temps = c.compiler.ct_temps.items.len;
+    defer c.compiler.dropCtTemps(block_temps);
     for (stmts) |stmt| {
         // The temporaries that a statement keeps for the borrows into them end with it (N-36).
         const temps = c.compiler.ct_temps.items.len;
-        defer c.compiler.dropCtTemps(temps);
+        defer if (stmt.type() != .var_decl) c.compiler.dropCtTemps(temps);
         const res = try evalStmt(c, ctx, stmt);
         if (res.ret) {
             return res;
@@ -491,6 +495,23 @@ fn ct_vector_elem_ptr2(c: *cy.Chunk, elems: [*]u8, vector_t: *cy.types.Vector, i
     return elems + @as(usize, @intCast(idx))*vector_t.elem_t.size();
 }
 
+/// The element of a span at the index `idx_n`, as `Span.@index_addr` panics: 'Out of bounds.' at compile time.
+fn ctSpanElemPtr(c: *cy.Chunk, span: TypeValue, idx_n: *ast.Node) ![*]u8 {
+    const struct_t = span.type.cast(.struct_t);
+    const elem_t = struct_t.fields()[0].type.getRefLikeChild().?;
+    const bytes = span.value.asPtr([*]u8);
+    const base_f = try getStructField(c, struct_t, "base", idx_n);
+    const len_f = try getStructField(c, struct_t, "length", idx_n);
+    const base: [*]u8 = @as(*const [*]u8, @ptrCast(@alignCast(bytes + base_f.offset))).*;
+    const len = @as(*const i64, @ptrCast(@alignCast(bytes + len_f.offset))).*;
+    const idx_val = try evalCheck(c, idx_n, c.sema.i64_t);
+    const idx = idx_val.value.asInt();
+    if (idx < 0 or idx >= len) {
+        return c.reportErrorFmt("Index out of bounds. Index `{}` is not in range `0..{}`.", &.{v(idx), v(len)}, idx_n);
+    }
+    return base + @as(usize, @intCast(idx)) * elem_t.size();
+}
+
 fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?ast.BinaryExprOp, node: *ast.Node) !void {
     const rec_op: ?RecOp = if (op_opt) |op| .{ .left = left_n, .op = op, .node = node } else null;
     var rhs = right_in;
@@ -519,9 +540,17 @@ fn eval_assign(c: *cy.Chunk, left_n: *ast.Node, right_in: AssignRight, op_opt: ?
                     const right = try eval_assign_right(c, &rhs, rec_op, var_t);
                     // The right side can declare compile-time names (`x = switch c: case .a |v| => v`), which can
                     // move the slots: look up the variable again.
-                    const slot = sema_resolve.getResolveContext(c).ct_params.getPtr(name).?;
-                    c.heap.destructValue2(var_t, slot.value);
-                    slot.* = sema_resolve.CtParam.initVar(right);
+                    const slot = sema_resolve.getResolveContext(c).ct_params.get(name).?;
+                    if (var_t.is_cte_boxed() and slot.isVar()) {
+                        // The new value takes the place of the old one, so a borrow of the local (`r := &p`) sees
+                        // it, as at run time (N-40).
+                        const dst = slot.value.asPtr([*]u8);
+                        c.heap.destructValueAt(var_t, dst);
+                        c.heap.moveValueTo(var_t, dst, right.value);
+                    } else {
+                        c.heap.destructValue2(var_t, slot.value);
+                        slot.* = sema_resolve.CtParam.initVar(right);
+                    }
                 },
                 else => {
                     return c.reportErrorFmt("Unsupported {}", &.{v(@tagName(left))}, left_n);
@@ -830,7 +859,7 @@ fn funcParamSlot(c: *cy.Chunk, node: *ast.Node) ?*sema_resolve.CtParam {
     const ctx = sema_resolve.getResolveContext(c);
     if (!ctx.is_inline_eval or ctx.type != .func) return null;
     const name = node.as_name();
-    const param = ctx.ct_params.getPtr(name) orelse return null;
+    const param = ctx.ct_params.get(name) orelse return null;
     const param_t = param.getType();
     if (param_t.id() == bt.Type or param_t.kind() == .func_sym) return null;
     const decl = ctx.data.func.decl orelse return null;
@@ -859,7 +888,7 @@ fn placeType(c: *cy.Chunk, node: *ast.Node) !?*cy.Type {
         .ident => {
             const ctx = sema_resolve.getResolveContext(c);
             if (!ctx.is_inline_eval) return null;
-            const slot = ctx.ct_params.getPtr(node.as_name()) orelse return null;
+            const slot = ctx.ct_params.get(node.as_name()) orelse return null;
             if (!slot.isVar() and funcParamSlot(c, node) == null) return null;
             var val_t = slot.getType();
             if (val_t.kind() == .borrow or val_t.kind() == .ex_borrow) val_t = val_t.getRefLikeChild().?;
@@ -889,7 +918,7 @@ fn evalPlace(c: *cy.Chunk, node: *ast.Node) !?TypeValue {
         .ident => {
             const ctx = sema_resolve.getResolveContext(c);
             if (!ctx.is_inline_eval) return null;
-            const slot = ctx.ct_params.getPtr(node.as_name()) orelse return null;
+            const slot = ctx.ct_params.get(node.as_name()) orelse return null;
             if (!slot.isVar() and funcParamSlot(c, node) == null) return null;
             const val_t = slot.getType();
             if (val_t.kind() == .borrow or val_t.kind() == .ex_borrow) {
@@ -937,6 +966,12 @@ fn checkExBorrowConstRecv(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, rec_n: *ast.N
         if (params.len > 0 and params[0].get_type().kind() == .ex_borrow) ex = true;
     }
     if (!ex) return;
+    return checkExBorrowConst(c, rec_n);
+}
+
+/// An exclusive borrow of a constant or a part of one (`&&K`, `&&K.p`, or the receiver of a `&&self` method) would
+/// change a copy: 'Cannot exclusively borrow the constant `K`. ...'.
+fn checkExBorrowConst(c: *cy.Chunk, rec_n: *ast.Node) !void {
     // The names from the receiver down to its root, as `sema_borrow.checkExBorrowConst`: `m.K.p` of a module `m` is
     // `p`, `K`, `m`. A constant is not found behind an index.
     const rec = ungroupNode(rec_n);
@@ -987,6 +1022,107 @@ fn checkExBorrowConstRecv(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, rec_n: *ast.N
     }
     const part = if (whole) "" else "a part of ";
     return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`. It is copied at each use; declare it with `global` to change it.", &.{v(part), v(name)}, rec_n);
+}
+
+/// `&x` or `&&x` as a value: a borrow of a compile-time local or parameter, of a field or an element of one, or of a
+/// temporary that lives to the end of the statement (`id(&P{x=3})`). Null when the operand is a type: `&T` expands
+/// `Borrow[T]`. It is a value when the target is a borrow type, or when the operand is a local, a parameter, or a
+/// literal (N-40).
+fn evalBorrowValue(c: *cy.Chunk, child_n: *ast.Node, ex: bool, opt_target: ?*cy.Type) !?Expr {
+    const child = ungroupNode(child_n);
+    var child_t: ?*cy.Type = null;
+    if (opt_target) |target_t| {
+        const kind = target_t.kind();
+        if (kind == .borrow or kind == .ex_borrow) {
+            child_t = target_t.getRefLikeChild().?;
+        } else if (target_t.id() == bt.Type or target_t.kind() == .generic or target_t.kind() == .generic_trait) {
+            return null;
+        }
+    }
+    const ctx = sema_resolve.getResolveContext(c);
+    const local_slot: ?*sema_resolve.CtParam = if (child.type() == .ident and ctx.is_inline_eval) blk: {
+        const slot = ctx.ct_params.get(child.as_name()) orelse break :blk null;
+        if (!slot.isVar() and funcParamSlot(c, child) == null) break :blk null;
+        break :blk slot;
+    } else null;
+    const is_place = try borrowPlaceType(c, child) != null;
+    const is_value = child_t != null or local_slot != null or child.type() == .init_lit or is_place;
+    if (!is_value) return null;
+
+    if (local_slot) |slot| {
+        // A parameter is a variable once it is borrowed, as when it is assigned.
+        if (!slot.isVar()) slot.* = sema_resolve.CtParam.initVar(.init(slot.getType(), slot.value));
+        // A text literal is an `EvalStr` in a compile-time local, and a `str` at run time: a borrow of the local
+        // makes it a `str` (`rds(&s)` or `r := &s` for `s := 'abc'`), so every borrow of it has one type.
+        if (slot.getType().id() == bt.EvalStr) {
+            const str_t = c.sema.str_t;
+            if (try evalFitTarget(c, .init(slot.getType(), slot.value), str_t, child)) |new| {
+                c.heap.destructValue2(slot.getType(), slot.value);
+                slot.* = sema_resolve.CtParam.initVar(.init(str_t, new));
+            }
+        }
+        // The slot does not move (`ResolveContext.ct_params`), and an assignment keeps a boxed value in place.
+        const val_t = slot.getType();
+        const val = if (val_t.is_cte_boxed()) slot.value else Value.initPtr(&slot.value);
+        return try borrowExpr(c, val_t, val, ex);
+    }
+    if (is_place) {
+        const place = try evalBorrowPlace(c, child);
+        return try borrowExpr(c, place.type, place.value, ex);
+    }
+    if (ex) try checkExBorrowConst(c, child);
+
+    // A temporary: it lives to the end of the statement, as at run time.
+    const tv = if (child_t) |t| try evalTarget(c, child, t) else try exprToValue(c, try evalExprInfer(c, child), child);
+    const slot = try keepCtTempSlot(c, tv);
+    const val = if (slot.type.is_cte_boxed()) slot.value else Value.initPtr(&slot.value);
+    return try borrowExpr(c, slot.type, val, ex);
+}
+
+/// The type of a field or an element of a compile-time local or parameter (`o.n`, `a[1]`, `o.p.x`), boxed or not,
+/// or null when `node` is not one. Evaluates nothing.
+fn borrowPlaceType(c: *cy.Chunk, node: *ast.Node) !?*cy.Type {
+    switch (node.type()) {
+        .accessExpr => {
+            const access = node.cast(.accessExpr);
+            const parent_t = (try placeType(c, access.left)) orelse return null;
+            if (parent_t.kind() != .struct_t or access.right.type() != .ident) return null;
+            const field = try getStructField(c, parent_t.cast(.struct_t), access.right.as_name(), access.right);
+            return field.type;
+        },
+        .index_expr => {
+            const index_expr = node.cast(.index_expr);
+            const parent_t = (try placeType(c, index_expr.left)) orelse return null;
+            if (parent_t.kind() != .vector or index_expr.args.len != 1) return null;
+            return parent_t.cast(.vector).elem_t;
+        },
+        else => return null,
+    }
+}
+
+/// The address of the place that `borrowPlaceType` found, as the value of a borrow of it.
+fn evalBorrowPlace(c: *cy.Chunk, node: *ast.Node) !TypeValue {
+    switch (node.type()) {
+        .accessExpr => {
+            const access = node.cast(.accessExpr);
+            const parent = (try evalPlace(c, access.left)).?;
+            const field = try getStructField(c, parent.type.cast(.struct_t), access.right.as_name(), access.right);
+            return TypeValue.init(field.type, Value.initPtr(parent.value.asPtr([*]u8) + field.offset));
+        },
+        .index_expr => {
+            const index_expr = node.cast(.index_expr);
+            const parent = (try evalPlace(c, index_expr.left)).?;
+            const vector_t = parent.type.cast(.vector);
+            const elem = try ct_vector_elem_ptr2(c, parent.value.asPtr([*]u8), vector_t, index_expr.args.ptr[0]);
+            return TypeValue.init(vector_t.elem_t, Value.initPtr(elem));
+        },
+        else => unreachable,
+    }
+}
+
+fn borrowExpr(c: *cy.Chunk, child_t: *cy.Type, val: Value, ex: bool) !Expr {
+    const borrow_t = if (ex) try sema.get_ex_borrow_type(c, child_t) else try sema.getBorrowType(c, child_t);
+    return Expr.initValue2(borrow_t, val);
 }
 
 fn ungroupNode(node: *ast.Node) *ast.Node {
@@ -1639,9 +1775,23 @@ fn scopeRecvOverload(fsym: *cy.sym.FuncSym) bool {
 
 /// Keeps a temporary value until the end of the statement (`Compiler.ct_temps`), or frees it now if it can not be kept.
 fn keepCtTemp(c: *cy.Chunk, tv: TypeValue) void {
-    c.compiler.ct_temps.append(c.alloc, tv) catch {
+    _ = keepCtTempSlot(c, tv) catch {};
+}
+
+/// Keeps a temporary value as `keepCtTemp` and returns its slot, which does not move until the value is freed.
+/// On failure the value is freed.
+fn keepCtTempSlot(c: *cy.Chunk, tv: TypeValue) !*TypeValue {
+    const slot = c.alloc.create(TypeValue) catch |err| {
         c.heap.destructValue(tv);
+        return err;
     };
+    slot.* = tv;
+    c.compiler.ct_temps.append(c.alloc, slot) catch |err| {
+        c.heap.destructValue(tv);
+        c.alloc.destroy(slot);
+        return err;
+    };
+    return slot;
 }
 
 pub fn deinitExpr(c: *cy.Chunk, expr: Expr) void {
@@ -1788,6 +1938,20 @@ pub fn initPartialVector(c: *cy.Chunk, vector_t: *cy.types.PartialVector, init_n
     }
 
     return Expr.initValue2(&vector_t.base, Value.initPtr(arr));
+}
+
+/// A span literal (`first({4, 5})`) borrows a temporary vector of its elements that lives to the end of the
+/// statement, as at run time (N-40).
+fn initSpanLit(c: *cy.Chunk, span_t: *cy.Type, init_n: *ast.InitLit) !Expr {
+    const elem_t = span_t.cast(.struct_t).fields()[0].type.getRefLikeChild().?;
+    const vec_t = try sema.getVectorType(c, elem_t, @intCast(init_n.args.len));
+    const vec = try initVector(c, vec_t.cast(.vector), init_n);
+    const slot = try keepCtTempSlot(c, vec.data.value);
+    const new = try c.heap.newInstance(span_t, &.{
+        C.toFieldInit("base", slot.value.val),
+        C.toFieldInit("length", Value.initInt(@intCast(init_n.args.len)).val),
+    });
+    return Expr.initValue2(span_t, new);
 }
 
 pub fn initVector(c: *cy.Chunk, vector_t: *cy.types.Vector, init_n: *ast.InitLit) !Expr {
@@ -2021,6 +2185,9 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                     }
                     if (!init_lit.array_like or init_lit.args.len == 0) {
                         return evalInitStruct(c, target_t.cast(.struct_t), init_lit);
+                    }
+                    if (cy.sema.isSpanLike(c, target_t)) {
+                        return initSpanLit(c, target_t, init_lit);
                     }
                 } else if (target_t.kind() == .partial_vector) {
                     return initPartialVector(c, target_t.cast(.partial_vector), init_lit);
@@ -2331,6 +2498,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                         const res = try c.heap.copyValue3(vector_t.elem_t, src);
                         return Expr.initValue2(vector_t.elem_t, res);
                     }
+                    if (sema.isSpanLike(c, rec.type)) {
+                        // `[&]T` and `[&const]T`: `@index_addr` is pointer arithmetic, which is not evaluated (N-40).
+                        const src = try ctSpanElemPtr(c, rec, index_expr.args.ptr[0]);
+                        const elem_t = rec.type.cast(.struct_t).fields()[0].type.getRefLikeChild().?;
+                        const res = try c.heap.copyValue3(elem_t, src);
+                        return Expr.initValue2(elem_t, res);
+                    }
                     if (rec.type.kind() == .pointer) {
                         const pointer = rec.type.cast(.pointer);
 
@@ -2401,11 +2575,13 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
         },
         .borrow => {
             const borrow = node.cast(.borrow);
+            if (try evalBorrowValue(c, borrow.child, false, opt_target)) |res| return res;
             const sym = try cy.template.expand_template_ast(c, c.sema.borrow_tmpl, &.{ borrow.child }, node);
             return Expr.initSym(sym);
         },
         .ex_borrow => {
             const borrow = node.cast(.ex_borrow);
+            if (try evalBorrowValue(c, borrow.child, true, opt_target)) |res| return res;
             const sym = try cy.template.expand_template_ast(c, c.sema.ex_borrow_tmpl, &.{ borrow.child }, node);
             return Expr.initSym(sym);
         },

@@ -1969,12 +1969,13 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             var start_res = try c.semaExprCstr(start, c.sema.i64_t);
             const seq_start = c.seq_pending.items.len;
             errdefer sema_move.seqPop(c, seq_start);
-            try sema_move.seqPushRes(c, &start_res, start);
+            try sema_move.seqPushValue(c, &start_res, start);
             // `Range` is `[start, end)`, so `a..=b` holds `b + 1`.
             const end_res = if (range.end_inclusive)
                 try sema_access.semaRangeEndPlusOne(c, end)
             else
                 try c.semaExprCstr(end, c.sema.i64_t);
+            try sema_move.seqSettle(c, seq_start);
             sema_move.seqPop(c, seq_start);
             try b.pushArg(start_res, start);
             try b.pushArg(end_res, end);
@@ -3485,7 +3486,11 @@ fn semaFieldOp(c: *cy.Chunk, struct_t: *cy.types.Struct, left_n: *ast.Node, left
     right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
     const field_t = struct_t.fields()[0].type;
     const left = (try derefFieldOpOperand(c, left_, struct_t, left_n)).?;
-    const left_f = try sema_access.semaField(c, left, left_n, 0, field_t, node);
+    var left_f = try sema_access.semaField(c, left, left_n, 0, field_t, node);
+    // The left operand is evaluated before the right one (`semaRightOperand`).
+    const seq_start = c.seq_pending.items.len;
+    defer sema_move.seqPop(c, seq_start);
+    try sema_move.seqPushValue(c, &left_f, left_n);
     const right_f = switch (op) {
         .bitwiseLeftShift, .bitwiseRightShift => try c.semaExprCstr(right_n, field_t),
         else => b: {
@@ -3503,6 +3508,7 @@ fn semaFieldOp(c: *cy.Chunk, struct_t: *cy.types.Struct, left_n: *ast.Node, left
             break :b try sema_access.semaField(c, right, right_n, 0, field_t, node);
         },
     };
+    try sema_move.seqSettle(c, seq_start);
     switch (op) {
         .less, .less_equal, .greater, .greater_equal => {
             return sema_bin_expr3(c, left_f, left_n, right_f, right_n, op, node);
@@ -3739,8 +3745,10 @@ fn semaComparedOperand(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, 
 fn semaRightOperand(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, right_n: *ast.Node, cstr: sema.Cstr) !sema.ExprResult {
     const seq_start = c.seq_pending.items.len;
     defer sema_move.seqPop(c, seq_start);
-    try sema_move.seqPushRes(c, left, left_n);
-    return c.semaExpr(right_n, cstr);
+    try sema_move.seqPushValue(c, left, left_n);
+    const right = try c.semaExpr(right_n, cstr);
+    try sema_move.seqSettle(c, seq_start);
+    return right;
 }
 
 /// Assumes first arg contains the the args count.

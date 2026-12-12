@@ -756,6 +756,10 @@ pub fn semaDestructLocal(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !voi
         return;
     }
     const proc = c.proc();
+    // The address that the destructor takes is no borrow that an operand makes (`sema_move.seqMayChange`): a cancel
+    // pad or the early return of a later operand destructs the locals.
+    const borrow_roots_len = c.ir.borrow_roots.items.len;
+    defer c.ir.borrow_roots.items.len = borrow_roots_len;
     // A fiber cancelled inside this destructor must not destruct the local again.
     const saved_skip = c.cancel_pad_skip;
     const saved_skip_proc = c.cancel_pad_skip_proc;

@@ -451,6 +451,21 @@ All infix operators have left-to-right associativity and all prefix operators ha
 
 The bitwise operators are in the order of Python and Rust. The shift operators are below the arithmetic operators: `1 << n - 1` is `1 << (n - 1)`, and `xs << x + 1` appends `x + 1` to an array. `&&`, `~` and `||` are below the shifts and above the comparisons, in that order: `flags && 1 << bit` is `flags && (1 << bit)`, `a || b && mask` is `a || (b && mask)`, and `x && 0xff == 0` is `(x && 0xff) == 0`.
 
+Operands are evaluated from left to right, and so are the elements of a literal and the arguments of a call. A variable, a field or a place behind a borrow is read where it is in that order, so a later operand that changes it through a borrow does not change the value on the left:
+
+```cy
+fn inc(p &int) -> int:
+    p.* += 1
+    return 0
+
+n := 7
+print(n + inc(&n))      --> 7
+print(n)                --> 8
+ys := []int{n, inc(&n)} -- {8, 0}
+```
+
+A method takes its receiver by borrow, so the receiver is read when the method runs: `s.concat(put(&&s))` and an operator method on the left (`a + f(&a)` for a type with `` fn (&A) `+` ``) see what the argument changed.
+
 ### Arithmetic operators.
 The following arithmetic operators are supported for [numeric data types](#numbers).
 Some types such as `math.Vec` and `math.Mat` also overload these operators.

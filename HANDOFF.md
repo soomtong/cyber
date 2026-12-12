@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-37 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-38 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,18 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-37(사용자: "continue")
+## 방금 끝낸 일: findings N-38(사용자: "continue from the handoff")
+
+- 왼쪽 피연산자의 자리 읽기(지역 · 필드 · `p.*` · `self.x`)가 오른쪽 호출 뒤에 읽히던 것(`n + inc(&n)` 8, `k.x + k.bump()` 8,
+  `[]int{n, inc(&n)}` `{8, 0}`). 뒤 피연산자에 그 자리를 바꿀 수 있는 호출이 있을 때만 `_seq`로 먼저 읽는다(`sema_move.seqSettle` ·
+  `seqMayChange`, `ir.Buffer.borrow_roots`). 이항식 왼쪽, 리터럴 원소, 범위 · `for` 범위 시작, `with Ops` newtype.
+- Fable 리뷰 반영: 파괴 IR의 주소는 기록하지 않음(`semaDestructLocal`), settle이 앞 항목도 함께 담음, `NoCopy`는 담지 않음.
+- behavior `functions/eval_order_place`, docs.md Operators 절, `project_eval_order.md` "자리 읽기", unreleased 절.
+- 남김: 복합 대입 좌변 지역 키(`xs[i] += inc(&i)`), 다른 별칭(`a.x + inc(&b.x)`로 같은 메모리), 복사본의 fiber 취소 누수.
+  새 finding N-39(메서드 수신자는 인자가 바꾼 값을 봄: `v.add(mutv(&v))`, `st + put(&&st)`. 배타성 오류로 막을지 결정 필요).
+- 다음 후보: N-39, N-36(임시 수신자 빌림 반환), N-31 남은 지수, 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-37(사용자: "continue")
 
 - `&&self` 메서드의 컴파일 타임 panic. 원인은 `sema_func.matchPreArgCt` 수신자 갈래가 불일치 뒤 함수 끝으로 흘러 `true`와 정의되지
   않은 값을 돌려준 것. 바로 돌아가게 하고 `&&T` 매개변수는 box 포인터, `&&T → &T` · `&T → T` 강등을 더했다. `heap_value`의
@@ -121,7 +132,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 - behavior `meta/ct_ex_borrow_method` · `ct_ex_borrow_const_error`, docs.md Inline evaluation, unreleased 절.
 - 새 finding N-38(런타임 `k.x + k.bump()`가 왼쪽 필드를 호출 뒤에 읽음, 런타임 8 · ct 7). 남김(N-37 줄): 필드 대입, enum `&` 수신자,
   최상위 `const` ct 오버로드의 모호성 검사 없음.
-- 다음 후보: N-38, N-36(임시 수신자 빌림 반환), N-31 남은 지수, 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings N-35(사용자: "continue")
 

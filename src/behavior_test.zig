@@ -286,6 +286,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/lambda_incompat_arg_error.cy");
     run.case("functions/main_func_overload_error.cy");
     run.case("functions/eval_order.cy");
+    run.case("functions/eval_order_place.cy");
     run.case("functions/main_func_panic.cy");
     run.case("functions/main_func_error_panic.cy");
     run.case("functions/main_func_error_ret_panic.cy");

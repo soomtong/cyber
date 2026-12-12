@@ -426,6 +426,27 @@ pub const ForRangeStmt = extern struct {
     bodyHead: ?*Stmt,
 };
 
+/// Whether a local of the type reaches its value through a borrow or a pointer.
+pub fn isIndirectType(type_: *cy.Type) bool {
+    return switch (type_.kind()) {
+        .borrow, .ex_borrow, .pointer, .borrow_trait, .ref_trait, .dyn_trait => true,
+        else => false,
+    };
+}
+
+/// The IR id of the local at the root of a place: `x`, `x.a.b`, `p.*`, `p.a` of a borrow `p`.
+pub fn rootLocal(expr: *Expr) ?u8 {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .local => return cur.cast(.local).id,
+            else => return null,
+        }
+    }
+}
+
 pub const Local = extern struct {
     base: Expr = undefined,
     id: u8,
@@ -808,6 +829,11 @@ pub const Buffer = struct {
     /// (`sema_assign.holdOperand`).
     call_count: u32 = 0,
 
+    /// The IR ids of the locals that an expression can change a place through, in order: the local at the root of
+    /// a place whose address was taken (`&x`, `&x.a`, `&p.*`, a `&self` receiver) and a local that holds a borrow or a
+    /// pointer, where it is read. Tells whether a later operand can change a place (`sema_move.seqMayChange`).
+    borrow_roots: std.ArrayListUnmanaged(u8) = .empty,
+
     /// `Compiler.reached_funcs`, where a function goes when IR first refers to it (`FuncInfo.reached`).
     reached_funcs: ?*std.ArrayListUnmanaged(*cy.Func) = null,
     reached_alloc: std.mem.Allocator = undefined,
@@ -874,6 +900,8 @@ pub const Buffer = struct {
         // A body that is checked only when it is reached (`Chunk.lazy_bodies`) is reached here.
         switch (code) {
             .call, .func_ptr => try self.reach(data.func),
+            .address_of => if (rootLocal(data.expr)) |id| try self.borrow_roots.append(self.alloc, id),
+            .local => if (isIndirectType(type_)) try self.borrow_roots.append(self.alloc, data.id),
             else => {},
         }
         const new = try self.alloc.create(ExprImpl(code));

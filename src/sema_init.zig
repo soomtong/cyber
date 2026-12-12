@@ -50,6 +50,7 @@ pub fn semaTupleInit(c: *cy.Chunk, type_: *cy.Type, fields: []const cy.types.Fie
             args[i] = arg.ir;
             try sema_move.seqPush(c, &args[i], true, lit.args.ptr[i]);
         }
+        try sema_move.seqSettle(c, seq_start);
     }
 
     const init = try c.ir.newExpr(.init, type_, @ptrCast(lit), .{
@@ -78,6 +79,7 @@ pub fn semaInitPartialVector(c: *cy.Chunk, vector_t: *cy.types.PartialVector, in
             args[i+1] = arg.ir;
             try sema_move.seqPush(c, &args[i+1], true, arg_n);
         }
+        try sema_move.seqSettle(c, seq_start);
     }
     var res = try sema_expr.semaPartialVector(c, &vector_t.base, args, @ptrCast(init_n));
     if (res.resType == .value) res.data.value.parent_local = owner;
@@ -107,6 +109,7 @@ pub fn semaInitVector(c: *cy.Chunk, vector_t: *cy.types.Vector, init_n: *ast.Ini
             args[i] = arg.ir;
             try sema_move.seqPush(c, &args[i], true, arg_n);
         }
+        try sema_move.seqSettle(c, seq_start);
     }
 
     const loc = try c.ir.newExpr(.init, @ptrCast(vector_t), @ptrCast(init_n), .{
@@ -192,6 +195,7 @@ pub fn semaInitStruct(c: *cy.Chunk, struct_t: *cy.types.Struct, initializer: *as
             try sema_move.seqPush(c, &ir_args[i], true, item.node.?);
         }
     }
+    try sema_move.seqSettle(c, seq_start);
     sema_move.seqPop(c, seq_start);
 
     const loc = try c.ir.newExpr(.init, @ptrCast(struct_t), node, .{
@@ -308,6 +312,7 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
                         args[i] = res.ir;
                         try sema_move.seqPush(c, &args[i], true, arg);
                     }
+                    try sema_move.seqSettle(c, seq_start);
                 }
 
                 const vec_init = try sema_expr.semaVector(c, vec_t, args, node);
@@ -504,6 +509,7 @@ pub fn semaInferSliceLit(c: *cy.Chunk, lit: *ast.InitLit) !sema.ExprResult {
         args[i] = res.ir;
         try sema_move.seqPush(c, &args[i], true, arg);
     }
+    try sema_move.seqSettle(c, seq_start);
     sema_move.seqPop(c, seq_start);
 
     const slice_t = try sema.get_slice_type(c, elem_t);
@@ -548,6 +554,7 @@ fn semaInitSequence(c: *cy.Chunk, init_seq: *cy.Sym, lit: *ast.InitLit) !sema.Ex
                 args[i] = res.ir;
                 try sema_move.seqPush(c, &args[i], true, arg);
             }
+            try sema_move.seqSettle(c, seq_start);
         }
         return sema_call_init_span(c, func_sym, span_t, borrow_t, elem_t, args, node);
     }
@@ -644,14 +651,16 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
             }
             // The key is evaluated before a statement that the value adds (`seqFlush`).
             const key_start = c.seq_pending.items.len;
-            try sema_move.seqPushRes(c, &key, kv.key);
+            try sema_move.seqPushValue(c, &key, kv.key);
             var val = try c.semaExprCstr(kv.value, val_t);
             val = try sema_move.semaOwn(c, val, kv.value);
+            try sema_move.seqSettle(c, key_start);
             sema_move.seqPop(c, key_start);
             const pair = try semaInitPair(c, pair_t, key, val, arg);
             pairs[i] = pair.ir;
             try sema_move.seqPush(c, &pairs[i], true, arg);
         }
+        try sema_move.seqSettle(c, seq_start);
         sema_move.seqPop(c, seq_start);
         return sema_call_init_span(c, func_sym, span_t, borrow_t, pair_t, pairs, node);
     }

@@ -686,12 +686,19 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             const wrap = try pushLoopWrap(c, node);
             const var_start = c.varStack.items.len;
 
-            const range_start = try c.semaExprTarget(stmt.start, c.sema.i64_t);
+            var range_start = try c.semaExprTarget(stmt.start, c.sema.i64_t);
             if (range_start.type.kind() != .int) {
                 return c.reportError("Expected integer type.", stmt.start);
             }
-            const range_end = try c.semaExprCstr(stmt.end, range_start.type);
+            // The start is evaluated before the end and the step (`sema_move.seqSettle`).
+            const seq_start = c.seq_pending.items.len;
+            errdefer sema_move.seqPop(c, seq_start);
+            try sema_move.seqPushValue(c, &range_start, stmt.start);
+            var range_end = try c.semaExprCstr(stmt.end, range_start.type);
+            try sema_move.seqPushValue(c, &range_end, stmt.end);
             const range_step = if (stmt.step) |step| try semaRangeStep(c, step, range_start.type) else null;
+            try sema_move.seqSettle(c, seq_start);
+            sema_move.seqPop(c, seq_start);
 
             const loop_idx = try sema_local.pushBlock(c, node);
             beginLoopBlock(c, wrap);

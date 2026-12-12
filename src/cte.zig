@@ -88,6 +88,12 @@ const EvalContext = struct {
 };
 
 pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
+    if (node.name.type() == .void_lit) {
+        // `_ = f()` evaluates the value and drops it.
+        const val = try cte.eval(c, node.right);
+        c.heap.destructValue(val);
+        return;
+    }
     const name = node.name.cast(.ident).name.slice();
     // `#var x i32 = 1` takes the declared type, like `var x i32 = 1`.
     const init = if (node.typeSpec) |type_spec|
@@ -832,14 +838,172 @@ fn funcParamSlot(c: *cy.Chunk, node: *ast.Node) ?*sema_resolve.CtParam {
     return null;
 }
 
+/// The receiver of a method call when it is a field or an element of a compile-time local or parameter, directly or
+/// through a borrow (`self.p` in a `&&self` method): the value in place, borrowed. Only a boxed value (a struct, a
+/// vector, a choice) is a pointer to its bytes; null for any other receiver, which is evaluated as usual.
+fn evalRecvPlace(c: *cy.Chunk, node: *ast.Node) !?TypeValue {
+    if (node.type() != .accessExpr and node.type() != .index_expr) return null;
+    // The shape is checked first, without evaluating an index: a receiver that is not a place is evaluated once, as
+    // usual (`a[c.inc()].x.fmt()` calls `inc` once).
+    if (try placeType(c, node) == null) return null;
+    return evalPlace(c, node);
+}
+
+/// The type of the value that `evalPlace` borrows at `node`, or null when it is not a place. Evaluates nothing.
+fn placeType(c: *cy.Chunk, node: *ast.Node) !?*cy.Type {
+    switch (node.type()) {
+        .group => return placeType(c, node.cast(.group).child),
+        .ident => {
+            const ctx = sema_resolve.getResolveContext(c);
+            if (!ctx.is_inline_eval) return null;
+            const slot = ctx.ct_params.getPtr(node.as_name()) orelse return null;
+            if (!slot.isVar() and funcParamSlot(c, node) == null) return null;
+            var val_t = slot.getType();
+            if (val_t.kind() == .borrow or val_t.kind() == .ex_borrow) val_t = val_t.getRefLikeChild().?;
+            return if (val_t.is_cte_boxed()) val_t else null;
+        },
+        .accessExpr => {
+            const access = node.cast(.accessExpr);
+            const parent_t = (try placeType(c, access.left)) orelse return null;
+            if (parent_t.kind() != .struct_t or access.right.type() != .ident) return null;
+            const field = try getStructField(c, parent_t.cast(.struct_t), access.right.as_name(), access.right);
+            return if (field.type.is_cte_boxed()) field.type else null;
+        },
+        .index_expr => {
+            const index_expr = node.cast(.index_expr);
+            const parent_t = (try placeType(c, index_expr.left)) orelse return null;
+            if (parent_t.kind() != .vector or index_expr.args.len != 1) return null;
+            const elem_t = parent_t.cast(.vector).elem_t;
+            return if (elem_t.is_cte_boxed()) elem_t else null;
+        },
+        else => return null,
+    }
+}
+
+fn evalPlace(c: *cy.Chunk, node: *ast.Node) !?TypeValue {
+    switch (node.type()) {
+        .group => return evalPlace(c, node.cast(.group).child),
+        .ident => {
+            const ctx = sema_resolve.getResolveContext(c);
+            if (!ctx.is_inline_eval) return null;
+            const slot = ctx.ct_params.getPtr(node.as_name()) orelse return null;
+            if (!slot.isVar() and funcParamSlot(c, node) == null) return null;
+            const val_t = slot.getType();
+            if (val_t.kind() == .borrow or val_t.kind() == .ex_borrow) {
+                // `self` of a `&self` or `&&self` method: the value it points to.
+                const child_t = val_t.getRefLikeChild().?;
+                if (!child_t.is_cte_boxed()) return null;
+                return TypeValue.init(child_t, slot.value);
+            }
+            if (!val_t.is_cte_boxed()) return null;
+            return TypeValue.init(val_t, slot.value);
+        },
+        .accessExpr => {
+            const access = node.cast(.accessExpr);
+            const parent = (try evalPlace(c, access.left)) orelse return null;
+            if (parent.type.kind() != .struct_t) return null;
+            if (access.right.type() != .ident) return null;
+            const struct_t = parent.type.cast(.struct_t);
+            const field = try getStructField(c, struct_t, access.right.as_name(), access.right);
+            if (!field.type.is_cte_boxed()) return null;
+            return TypeValue.init(field.type, Value.initPtr(parent.value.asPtr([*]u8) + field.offset));
+        },
+        .index_expr => {
+            const index_expr = node.cast(.index_expr);
+            const parent = (try evalPlace(c, index_expr.left)) orelse return null;
+            if (parent.type.kind() != .vector or index_expr.args.len != 1) return null;
+            const vector_t = parent.type.cast(.vector);
+            if (!vector_t.elem_t.is_cte_boxed()) return null;
+            const elem = try ct_vector_elem_ptr2(c, parent.value.asPtr([*]u8), vector_t, index_expr.args.ptr[0]);
+            return TypeValue.init(vector_t.elem_t, Value.initPtr(elem));
+        },
+        else => return null,
+    }
+}
+
+/// A method that changes its receiver (`fn (&&T)`) on a constant or a part of one would change a copy, as at run
+/// time: 'Cannot exclusively borrow the constant `K`. ...'. A constant in a `const` initializer is not checked by the
+/// runtime analysis, so the evaluation checks it.
+fn checkExBorrowConstRecv(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, rec_n: *ast.Node, node: *ast.Node) !void {
+    var next: ?*cy.Func = func_sym.first;
+    var ex = false;
+    while (next) |func| : (next = func.next) {
+        try sema_resolve.ensure_resolved_func(c, func, true, node);
+        if (func.type == .generic) continue;
+        const params = func.sig.params();
+        if (params.len > 0 and params[0].get_type().kind() == .ex_borrow) ex = true;
+    }
+    if (!ex) return;
+    // The names from the receiver down to its root, as `sema_borrow.checkExBorrowConst`: `m.K.p` of a module `m` is
+    // `p`, `K`, `m`. A constant is not found behind an index.
+    const rec = ungroupNode(rec_n);
+    var path: [16]*ast.Node = undefined;
+    var len: usize = 0;
+    var root = rec;
+    while (true) {
+        switch (root.type()) {
+            .group => root = root.cast(.group).child,
+            .index_expr => {
+                root = root.cast(.index_expr).left;
+                len = 0;
+            },
+            .accessExpr => {
+                const access = root.cast(.accessExpr);
+                if (access.right.type() != .ident or len == path.len) {
+                    len = 0;
+                } else {
+                    path[len] = access.right;
+                    len += 1;
+                }
+                root = access.left;
+            },
+            else => break,
+        }
+    }
+    if (root.type() != .ident) return;
+    var name = root.as_name();
+    const ctx = sema_resolve.getResolveContext(c);
+    if (ctx.ct_params.contains(name)) return;
+    const res = (try sema_local.lookupStaticIdent(c, name, root)) orelse return;
+    var sym = switch (res) {
+        .static => |sym| sym,
+        .ct_value => |ct_value| {
+            c.heap.destructValue(ct_value);
+            return;
+        },
+        else => return,
+    };
+    var whole = rec == root;
+    while (sym.type != .const_) {
+        if (len == 0) return;
+        len -= 1;
+        const next_n = path[len];
+        name = next_n.as_name();
+        sym = (try c.getResolvedSym(sym, name, next_n)) orelse return;
+        whole = len == 0 and rec.type() == .accessExpr and rec.cast(.accessExpr).right == next_n;
+    }
+    const part = if (whole) "" else "a part of ";
+    return c.reportErrorFmt("Cannot exclusively borrow {}the constant `{}`. It is copied at each use; declare it with `global` to change it.", &.{v(part), v(name)}, rec_n);
+}
+
+fn ungroupNode(node: *ast.Node) *ast.Node {
+    var cur = node;
+    while (cur.type() == .group) cur = cur.cast(.group).child;
+    return cur;
+}
+
 fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
     const node: *ast.Node = @ptrCast(call);
     if (call.callee.type() == .accessExpr) {
         const callee = call.callee.cast(.accessExpr);
 
-        // A parameter receiver is borrowed as a local is, so a `&self` method changes it: `p.bump()`.
-        const left = if (funcParamSlot(c, callee.left)) |param| Expr.initCtVar(param) else try evalExprInfer(c, callee.left);
-        defer deinitExpr(c, left);
+        // A parameter receiver is borrowed as a local is, so a `&self` method changes it: `p.bump()`. A field or an
+        // element of one is borrowed in place (`o.p.set(9)`, `a[0].set(9)`), not copied.
+        const place = try evalRecvPlace(c, callee.left);
+        const left = if (place) |tv| Expr.initValue(tv)
+            else if (funcParamSlot(c, callee.left)) |param| Expr.initCtVar(param)
+            else try evalExprInfer(c, callee.left);
+        defer if (place == null) deinitExpr(c, left);
 
         switch (left.kind) {
             .sym => {
@@ -869,6 +1033,7 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
                 const right_sym = try c.accessResolvedSymOrFail(left_value.type, right_name, callee.right);
 
                 if (right_sym.type == .func) {
+                    try checkExBorrowConstRecv(c, right_sym.cast(.func), callee.left, node);
                     const res = try c.semaCallFuncSymRec(right_sym.cast(.func), callee.left, sema.ExprResult.initCtValue(left_value), call.args.slice(), true, node);
                     return Expr.initValue(res.data.ct_value);
                 // } else if (rightSym.type == .func_template) {
@@ -3058,10 +3223,10 @@ fn accessValue(c: *cy.Chunk, recv: cy.TypeValue, name: []const u8, name_n: *ast.
                 }
             }
         },
-        .borrow => {
-            const borrow = recv.type.cast(.borrow);
-            if (borrow.child_t.kind() == .struct_t) {
-                const struct_t = borrow.child_t.cast(.struct_t);
+        .borrow, .ex_borrow => {
+            const child_t = recv.type.getRefLikeChild().?;
+            if (child_t.kind() == .struct_t) {
+                const struct_t = child_t.cast(.struct_t);
                 const field = try getStructField(c, struct_t, name, name_n);
                 const res = try c.heap.copyValue3(field.type, recv.value.asPtr([*]const u8) + field.offset);
                 return Expr.initValue2(field.type, res);

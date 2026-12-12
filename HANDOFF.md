@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-35 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-37 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,19 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-35(사용자: "continue")
+## 방금 끝낸 일: findings N-37(사용자: "continue")
+
+- `&&self` 메서드의 컴파일 타임 panic. 원인은 `sema_func.matchPreArgCt` 수신자 갈래가 불일치 뒤 함수 끝으로 흘러 `true`와 정의되지
+  않은 값을 돌려준 것. 바로 돌아가게 하고 `&&T` 매개변수는 box 포인터, `&&T → &T` · `&T → T` 강등을 더했다. `heap_value`의
+  복사 · 해제 · `copyValueTo`가 borrow를 비소유 포인터로 다룬다.
+- Fable 리뷰 두 번 반영: 필드 · 원소 수신자는 그 자리를 빌린다(`cte.evalRecvPlace`, `placeType`로 인덱스 평가 없이 먼저 판정),
+  `const` 초기식에서 상수(모듈 한정 포함)에 `&&` 메서드는 런타임 문구로 오류(`checkExBorrowConstRecv`).
+- behavior `meta/ct_ex_borrow_method` · `ct_ex_borrow_const_error`, docs.md Inline evaluation, unreleased 절.
+- 새 finding N-38(런타임 `k.x + k.bump()`가 왼쪽 필드를 호출 뒤에 읽음, 런타임 8 · ct 7). 남김(N-37 줄): 필드 대입, enum `&` 수신자,
+  최상위 `const` ct 오버로드의 모호성 검사 없음.
+- 다음 후보: N-38, N-36(임시 수신자 빌림 반환), N-31 남은 지수, 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-35(사용자: "continue")
 
 - 컴파일 타임 값의 `?str`(`const Z ?str = 'z'`, `?str` 필드 · choice payload · ct 함수 반환): `cte.evalFitTarget`의 옵션 갈래가 자식으로
   재귀 fit. `evalExpr2` 타입 오류 경로의 `res_val` 누수, `.ct_var` 결과 복사본 누수도 고침.
@@ -123,7 +135,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 - 남김: `??str` · `?str` 둘 다 감쌀 때 선언 순서, `const A ?float = 3`, ct의 `if a |s|`('Unsupported if_unwrap_stmt.').
 - verify 04(notrace)에서 `modules/retry.cy`의 fiber 순서 검사(`a0 b0 b1 b2 a1 a2`, 30 ms · 10 ms 간격)가 부하로 한 번 실패했다.
   단독 세 번은 통과. 간격을 넓히거나 순서 대신 집합을 검사할지 볼 만하다.
-- 다음 후보: N-37(`&&self` ct panic), N-36(임시 수신자 빌림 반환), N-31 남은 지수, 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings N-33(사용자: "continue from the handoff")
 

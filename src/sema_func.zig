@@ -2634,17 +2634,19 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
             return c.heap.copy_value(rec);
         }
 
-        if (param_t.kind() == .borrow) {
-            const param_borrow_t = param_t.cast(.borrow);
+        if (param_t.kind() == .borrow or param_t.kind() == .ex_borrow) {
+            const param_child_t = param_t.getRefLikeChild().?;
 
-            if (param_borrow_t.child_t.id() == rec.type.id()) {
-                // T -> &T
+            if (param_child_t.id() == rec.type.id()) {
+                // T -> &T, T -> &&T: the method changes the value in its box (a compile-time local).
                 out_match.* = true;
-                if (param_borrow_t.child_t.is_cte_boxed()) {
+                if (param_child_t.is_cte_boxed()) {
                     return cy.TypeValue.init(param_t, rec.value);
                 } else {
                     // Find some way to have a stable primitive argument.
-                    return c.reportError("TODO", arg.node);
+                    const type_name = try c.sema.allocTypeName(param_t);
+                    defer c.alloc.free(type_name);
+                    return c.reportErrorFmt("Inline eval: A `{}` receiver is not supported at compile time. A struct, a vector or a choice can be borrowed.", &.{v(type_name)}, arg.node);
                 }
             }
 
@@ -2652,13 +2654,29 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
             // *T -> &T
             if (rec.type.kind() == .pointer) {
                 const ptr_t = rec.type.cast(.pointer);
-                if (param_borrow_t.child_t.id() == ptr_t.child_t.id()) {
+                if (param_child_t.id() == ptr_t.child_t.id()) {
                     out_match.* = true;
                     return cy.TypeValue.init(param_t, rec.value);
                 }
             }
         }
+        // A borrow passes on as a borrow of the same value (`&&T -> &T`), or as a copy of the value (`&T -> T`):
+        // `self.getx()` and `self.own()` in a `&&self` method.
+        if (rec.type.kind() == .borrow or rec.type.kind() == .ex_borrow) {
+            const rec_child_t = rec.type.getRefLikeChild().?;
+            if (param_t.kind() == .borrow and param_t.getRefLikeChild().?.id() == rec_child_t.id()) {
+                out_match.* = true;
+                return cy.TypeValue.init(param_t, rec.value);
+            }
+            if (param_t.id() == rec_child_t.id() and rec_child_t.is_cte_boxed()) {
+                out_match.* = true;
+                return cy.TypeValue.init(param_t, try c.heap.copyValue3(param_t, rec.value.asBytes()));
+            }
+        }
+        // Not a match: no value is passed on. (It fell through to the end and passed an undefined value as a match:
+        // a `&&T` receiver panicked, findings N-37.)
         out_match.* = false;
+        return cy.TypeValue.init(rec.type, undefined);
     } else if (arg.type == .pre_resolved) {
         if (arg.data.pre_resolved.resType != .ct_value) {
             return c.reportErrorFmt("Expected eval value.", &.{}, arg.node);

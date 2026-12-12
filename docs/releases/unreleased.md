@@ -962,3 +962,15 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   이제 `str` 판이다. 둘 다 옵션인 `fn f(a ??str)` · `fn f(a ?str)`의 `const`는 아직 선언 순서가 정한다.
 - 컴파일 타임 호출도 런타임처럼 정확 일치 후보를 먼저 찾는다. 그래서 템플릿 후보가 먼저 선언된 `fn f(a %T)` · `fn f(a int)`의
   `const A = f(3)`이 `%T` 판에서 런타임과 같은 `int` 판으로 바뀌었다. 정확 단계에서 맞지 않은 후보의 분석은 step 한도에 세지 않는다.
+
+## 컴파일 타임의 `&&self` 메서드
+
+- `&&self` 메서드(`fn (&&P) set(n int): self.* = P{...}`)를 컴파일 타임에 부르면 컴파일러 panic이었다('Unsupported: ExBorrow
+  .ex_borrow' 또는 'incorrect alignment', N-37). 이제 지역 · 매개변수 · 임시 값을 런타임처럼 바꾼다. 컴파일 타임 호출의 수신자가
+  맞지 않을 때 정의되지 않은 값을 맞은 것으로 넘기던 결함이 원인이었다.
+- 컴파일 타임 메서드 호출의 수신자가 지역 · 매개변수의 필드나 원소면(`o.p.set(9)`, `a[0].set(9)`, `&&self` 안의 `self.p.set(n)`)
+  그 자리를 빌린다. 전에는 복사본을 바꿔 `const`가 런타임과 다른 값이 될 수 있었다.
+- `&&self` 안에서 `&self` 메서드나 값 수신자 메서드를 부를 수 있다(`self.getx()`, `self.own()`).
+- `const` 초기식에서 상수(또는 그 일부)에 `&&self` 메서드를 부르면 런타임처럼 'Cannot exclusively borrow the constant `K`. ...'
+  오류다. 전에는 복사본이 바뀐 값이 조용히 나왔다.
+- 컴파일 타임 함수 본문의 `_ = f()`(값 버리기)가 컴파일러 panic('Expected .ident, found .void_lit.')이었다. 이제 평가하고 버린다.

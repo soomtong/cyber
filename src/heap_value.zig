@@ -67,7 +67,7 @@ pub fn copyValueTo(self: *cy.Heap, val_t: *cy.Type, dst: [*]u8, src: [*]const u8
                 .choice => {
                     try copyChoiceTo(self, val_t.cast(.choice), dst, src);
                 },
-                .func_ptr => {
+                .func_ptr, .borrow, .ex_borrow => {
                     valueCast(dst)[0] = valueConstCast(src)[0];
                 },
                 .enum_t => {
@@ -202,6 +202,7 @@ pub fn copyValue3(self: *cy.Heap, val_t: *cy.Type, src: [*]const u8) !Value {
                     return valueConstCast(src)[0];
                 },
                 .borrow,
+                .ex_borrow,
                 .func_ptr,
                 .enum_t => {
                     return valueConstCast(src)[0];
@@ -394,6 +395,7 @@ pub fn destructValue2(self: *cy.Heap, val_t: *cy.Type, val: Value) void {
                     self.release(val);
                 },
                 .borrow,
+                .ex_borrow,
                 .func_sym,
                 .int,
                 .raw,
@@ -504,6 +506,7 @@ pub fn destructValueAt(self: *cy.Heap, val_t: *cy.Type, ptr: [*]u8) void {
                 .float,
                 .func_ptr,
                 .borrow,
+                .ex_borrow,
                 .enum_t => {
                     // Nop.
                 },

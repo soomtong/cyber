@@ -1275,12 +1275,16 @@ pub fn eval_type2(c: *cy.Chunk, resolve_new_type: bool, node: *ast.Node) !*cy.Ty
 
 // Borrows `tval`.
 pub fn evalFitTarget(c: *cy.Chunk, tval: TypeValue, target_t: *cy.Type, node: *ast.Node) !?Value {
-    _ = node;
     if (target_t.kind() == .option) {
+        if (c.ct_exact_arg == node) return null;
         const option = target_t.cast(.option);
         if (option.child_t.id() == tval.type.id()) {
             const copy = try c.heap.copy_value(tval);
             return try c.heap.newSome(option, copy.value);
+        }
+        // A value that fits the child fits the option: a string literal (`EvalStr`) for a `?str` field.
+        if (try evalFitTarget(c, tval, option.child_t, node)) |child| {
+            return try c.heap.newSome(option, child);
         }
     }
 
@@ -1376,6 +1380,7 @@ fn evalExpr2(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
                         return Expr.initValue(res_val);
                     }
                     if (cstr.check) {
+                        c.heap.destructValue(res_val);
                         const type_name = try c.sema.allocTypeName(_type);
                         defer c.alloc.free(type_name);
                         const trait_name = try c.sema.allocTypeName(target_t);
@@ -1400,12 +1405,16 @@ fn evalExpr2(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
     }
 
     if (cstr.check) {
+        // The value is not returned: a `.value` result is owned here, and a `.ct_var` one is a copy.
+        defer c.heap.destructValue(res_val);
         const exp_name = try c.sema.allocTypeName(target_t);
         defer c.alloc.free(exp_name);
         const act_name = try c.sema.allocTypeName(res_val.type);
         defer c.alloc.free(act_name);
         return c.reportErrorFmt("Expected type `{}`. Found `{}`.", &.{v(exp_name), v(act_name)}, node);
     }
+    // The copy of a compile-time variable is not returned.
+    if (res.kind == .ct_var) c.heap.destructValue(res_val);
     return res;
 }
 

@@ -1104,10 +1104,33 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
         }
     }
 
+    // A compile-time call has the exact pass too, for an argument that would be wrapped in an option: `f('x')` takes
+    // `fn f(a str)` over `fn f(a ?str)`, and `k(3)` `fn k(a int)` over `fn k(a ?int)`, as at run time.
+    // The candidates are resolved in order: one that matches leaves the signatures after it unresolved, which can
+    // name the constant being evaluated (`const N = f('x')` with `fn f(a ?[N]int)` after `fn f(a str)`). The analysis
+    // of a candidate that does not match is not counted toward the step limit.
+    if (req_value and func_sym.numFuncs > 1) {
+        var next_exact: ?*cy.Func = func_sym.first;
+        while (next_exact) |func| : (next_exact = func.next) {
+            try sema_resolve.ensure_resolved_func(c, func, true, node);
+            if (func.type == .generic) continue;
+            const saved_exact = c.ct_exact_pass;
+            const saved_steps = c.compiler.ct_eval_steps;
+            c.ct_exact_pass = true;
+            defer c.ct_exact_pass = saved_exact;
+            var match_err: FuncMatchError = undefined;
+            if (try matchOverloadedFuncCt(c, func, pre_args, end_args, req_value, &match_err, node)) |res| {
+                return .{ .func = func, .kind = res.kind, .data = res.data };
+            }
+            c.compiler.ct_eval_steps = saved_steps;
+        }
+    }
+
     // A candidate that would take a string literal as a rune comes after the others in each pass (findings N-32).
     // Not with a template overload: it would take the literal as `str` before a concrete one (`byte('/')` and
     // `Raw[] :: @init(x %T)`), which declares the order that it means.
-    const rune_rounds: []const bool = if (!req_value and hasRuneableArg(pre_args, end_args) and plainRtOverloads(func_sym))
+    // A compile-time call has them too after its exact pass, which resolved the candidates.
+    const rune_rounds: []const bool = if (hasRuneableArg(pre_args, end_args) and plainRtOverloads(func_sym))
         &.{ false, true } else &.{false};
     for ([_]bool{ false, true }) |span| for (rune_rounds) |rune_round| {
         if (span and req_value) break;
@@ -1732,6 +1755,10 @@ fn matchOverloadedFuncCt(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argumen
             c.typeStack.items.len = res.argt_start;
         }
 
+        // The exact pass is over: the body matches its calls as usual.
+        const saved_exact = c.ct_exact_pass;
+        c.ct_exact_pass = false;
+        defer c.ct_exact_pass = saved_exact;
         const ct_res = try cte.evalCall(c, func, c.valueStack.items[res.arg_start..], node);
         if (req_value and ct_res.resType != .ct_value) {
             return c.reportErrorFmt("Expected compile-time value.", &.{}, node);
@@ -2643,7 +2670,10 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
         ct_value = try c.heap.copy_value(arg.data.pre_resolved.data.ct_value);
     } else if (arg.type == .standard) {
         if (req_value) {
-            const res = try cte.evalTarget(c, arg.node, param_t);
+            const res = (try evalCtCallArg(c, arg.node, param_t)) orelse {
+                out_match.* = false;
+                return cy.TypeValue.init(param_t, undefined);
+            };
             if (param_t.id() != res.type.id()) {
                 // The value is not passed on, so it is released here.
                 c.heap.destructValue(res);
@@ -2670,6 +2700,25 @@ fn matchPreArgCt(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, req_value: 
     return ct_value;
 }
 
+/// Evaluates the argument of a compile-time call for `param_t`. In the exact pass of an overloaded call
+/// (`Chunk.ct_exact_pass`), the argument itself is not wrapped in an option, and a string literal is not a rune for an
+/// integer parameter: null then. The calls inside the argument match as usual.
+fn evalCtCallArg(c: *cy.Chunk, arg: *ast.Node, param_t: *cy.Type) !?cy.TypeValue {
+    const saved_exact = c.ct_exact_pass;
+    const saved_arg = c.ct_exact_arg;
+    if (saved_exact and !literal_fits_exact(arg, param_t)) {
+        // A string literal is a string first, also at compile time (findings N-32).
+        return null;
+    }
+    c.ct_exact_arg = if (saved_exact) arg else null;
+    c.ct_exact_pass = false;
+    defer {
+        c.ct_exact_pass = saved_exact;
+        c.ct_exact_arg = saved_arg;
+    }
+    return try cte.evalTarget(c, arg, param_t);
+}
+
 fn matchArgCt(c: *cy.Chunk, arg: *ast.Node, param: sema.FuncParam, req_value: bool, out_match: *bool) !cy.TypeValue {
     const param_t = param.get_type();
     _ = req_value;
@@ -2678,7 +2727,10 @@ fn matchArgCt(c: *cy.Chunk, arg: *ast.Node, param: sema.FuncParam, req_value: bo
         const val = cy.Value.initPtr(arg);
         ct_value = cy.TypeValue.init(c.sema.code_t, val);
     } else {
-        ct_value = try cte.evalTarget(c, arg, param_t);
+        ct_value = (try evalCtCallArg(c, arg, param_t)) orelse {
+            out_match.* = false;
+            return cy.TypeValue.init(param_t, undefined);
+        };
         if (ct_value.type != param_t) {
             // Only the type is kept for the error message. The value is released here.
             const arg_t = ct_value.type;
@@ -2702,6 +2754,13 @@ fn matchArg(c: *cy.Chunk, arg: Argument, param: sema.FuncParam, overloaded: bool
     var res = try resolveRtArg(c, arg, arg.node, param, overloaded, !exact);
     if (res.resType == .infer_error) {
         // Only set for an overload: the argument can not take the type of the parameter.
+        out_match.* = false;
+        return res;
+    }
+    if (exact and res.resType == .const_ and param.get_type().kind() == .option and
+        res.data.const_.cast(.const_).type.kind() != .option) {
+        // A constant that is wrapped in an option is not an exact match, as its literal is not: `f(S)` for
+        // `const S = 'abc'` takes `fn f(a str)` over `fn f(a ?str)`.
         out_match.* = false;
         return res;
     }

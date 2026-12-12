@@ -252,6 +252,11 @@ pub const Chunk = struct {
     /// picked before, instead of every candidate again, which grew with the power of the nesting depth (findings N-31).
     overload_picked: std.AutoHashMapUnmanaged(cy.sema_func.OverloadPickKey, *cy.Func) = .empty,
     overload_match_depth: u32 = 0,
+    /// Set while the exact pass of an overloaded compile-time call is matched (`sema_func.matchFuncSymAll`).
+    ct_exact_pass: bool = false,
+    /// The argument whose value is not wrapped in an option to fit its parameter (`cte.evalFitTarget`): the exact
+    /// pass takes `f('x')` to `fn f(a str)` over `fn f(a ?str)` in either declaration order, as at run time.
+    ct_exact_arg: ?*ast.Node = null,
     /// Counts the compile-time blocks that were expanded (`ct_inline.pushCtBlock`).
     ct_block_gen: u32 = 0,
     /// The overload that came closest while it is matched again to report its error (`sema_func.matchFuncSym`): a

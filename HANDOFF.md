@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-33 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-35 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,21 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-33(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings N-35(사용자: "continue")
+
+- 컴파일 타임 값의 `?str`(`const Z ?str = 'z'`, `?str` 필드 · choice payload · ct 함수 반환): `cte.evalFitTarget`의 옵션 갈래가 자식으로
+  재귀 fit. `evalExpr2` 타입 오류 경로의 `res_val` 누수, `.ct_var` 결과 복사본 누수도 고침.
+- Fable 리뷰가 찾은 오버로드 회귀를 막느라 컴파일 타임 호출에 정확 단계를 넣었다(`matchFuncSymAll`, `Chunk.ct_exact_pass` ·
+  `ct_exact_arg`, `evalCtCallArg`): 인자 자신을 옵션으로 감싸지 않고 문자열 리터럴은 rune이 아니다. 후보는 순서대로 resolve,
+  맞지 않은 후보의 step은 되돌림, 고른 후보의 본문 평가 전에 표시를 끈다. 일반 단계에도 rune 라운드. 런타임 정확 단계는 옵션 아닌
+  `const`를 `?T`에 정확 일치로 치지 않는다(`const T str`의 `f(T)` 모호 오류도 풀림). 템플릿이 먼저인 `const A = f(3)`이 `int` 판으로.
+- behavior `types/const_option_str`, `meta/ct_assign_type_error` · `ct_overload_option`, docs.md Constants · 오버로드 절, unreleased 절.
+- 남김: `??str` · `?str` 둘 다 감쌀 때 선언 순서, `const A ?float = 3`, ct의 `if a |s|`('Unsupported if_unwrap_stmt.').
+- verify 04(notrace)에서 `modules/retry.cy`의 fiber 순서 검사(`a0 b0 b1 b2 a1 a2`, 30 ms · 10 ms 간격)가 부하로 한 번 실패했다.
+  단독 세 번은 통과. 간격을 넓히거나 순서 대신 집합을 검사할지 볼 만하다.
+- 다음 후보: N-37(`&&self` ct panic), N-36(임시 수신자 빌림 반환), N-31 남은 지수, 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-33(사용자: "continue from the handoff")
 
 - 컴파일 타임 지역 · 매개변수의 메서드 호출('Unsupported ct_var'). `cte.evalCallExpr`가 `.ct_var` 수신자를 빌려 넘긴다(인자는 callee로
   복사, `&self`는 지역을 바꾼다). 매개변수는 `setCtParam` 그대로 두고 `funcParamSlot`으로 대입 때 변수로 올리고 수신자일 때 슬롯을
@@ -122,8 +136,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 - behavior `meta/ct_local_method` · `ct_str_method_error`, docs.md Inline evaluation 절, unreleased 절.
 - 새 finding N-36(임시 수신자 메서드가 돌려준 빌림이 해제된 값, ct 0 · 런타임 5), N-37(`&&self` 컴파일 타임 panic).
   남김(N-33 줄): 대입 타입 오류의 우변 누수(N-35 경로), `str` 매개변수 `==`, 필드 대입 'Unsupported accessExpr.'.
-- 다음 후보: N-35(원인 파악됨: `evalFitTarget`의 옵션 갈래가 자식 타입 정확 일치만 감싼다 → 자식으로 재귀 fit, `evalExpr2` check 오류
-  경로가 `res_val`을 해제 안 함), N-37, N-36, N-31 남은 지수.
 
 ## 앞서 끝낸 일: findings N-34(사용자: "continue from the handoff")
 

@@ -948,3 +948,17 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   부를 수 있다. 전에는 'Inline eval: Unsupported function: `hostFunc`'. 그래서 Cyber로 쓴 `str` 메서드(`'abc'.last()`)도 된다.
 - 컴파일 타임 본문이 없는 함수의 오류가 그 이름을 댄다: `s.upper()`와 `'ab'.upper()`는 'Inline eval: `str.upper` can not run at
   compile time.'(전에는 'Unsupported function: `hostFunc`'와 'Can not find the symbol `upper` for `EvalStr`.').
+
+## 컴파일 타임 값의 `?str`
+
+- 문자열 리터럴이 컴파일 타임 값의 `?str` 자리에 맞지 않았다: `const Z ?str = 'z'`, `?str` 필드(`P{s='a'}`), choice case의
+  `?str`(`Shape.opt('o')`), `?str`을 돌려주는 컴파일 타임 함수가 'Expected type `?str`. Found `EvalStr`.'였다(N-35). 옵션은 자식
+  타입에 맞는 값을 받는다.
+- 컴파일 타임 평가의 타입 오류('Expected type ...')가 그 값을 해제하지 않아 누수가 났다(`x = 'abc'`의 `int` 지역 등).
+- 컴파일 타임 호출의 오버로드 선택이 런타임과 같다. 옵션으로 감싸야 하는 인자는 정확 일치가 아니다: `fn k(a ?int)`를 먼저
+  선언하면 `const B = k(3)`이 `?int` 판(런타임은 `int` 판)이었고, 이번 고침 그대로라면 `f('x')`도 `?str` 판으로 갔을 것이다. 문자열
+  리터럴은 컴파일 타임에도 rune보다 문자열이 먼저다(`fn m(a ?str)` · `fn m(a int)`의 `const C = m('x')`가 `int` 판이었다).
+- 상수는 그 리터럴이 가는 오버로드로 간다: `const T str = 'x'`의 `f(T)`가 `fn f(a ?str)` · `fn f(a str)` 사이에서 모호 오류였는데
+  이제 `str` 판이다. 둘 다 옵션인 `fn f(a ??str)` · `fn f(a ?str)`의 `const`는 아직 선언 순서가 정한다.
+- 컴파일 타임 호출도 런타임처럼 정확 일치 후보를 먼저 찾는다. 그래서 템플릿 후보가 먼저 선언된 `fn f(a %T)` · `fn f(a int)`의
+  `const A = f(3)`이 `%T` 판에서 런타임과 같은 `int` 판으로 바뀌었다. 정확 단계에서 맞지 않은 후보의 분석은 step 한도에 세지 않는다.

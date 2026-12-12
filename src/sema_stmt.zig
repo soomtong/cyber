@@ -172,10 +172,22 @@ pub fn lastNamingStmt(c: *cy.Chunk, stmts: []const *ast.Node, i: usize, name: []
     var k = i + 1;
     while (k < stmts.len) : (k += 1) {
         if (stmts[k].src() != src_id) return null;
+        if (isStaticDecl(stmts[k])) continue;
         const text = stmtText(c, stmts, k) orelse return null;
         if (namesWord(text, name)) last = k;
     }
     return last;
+}
+
+/// Whether a statement is a declaration of the top level that can not read the locals of the main block: a function
+/// does not capture them, and a type, a `const`, a `global` or an import is evaluated apart from them (N-44:
+/// `fn later(): r := 5` after `r := &h.xs[0]` kept the borrow of `r` to the end).
+fn isStaticDecl(stmt: *ast.Node) bool {
+    return switch (stmt.type()) {
+        .funcDecl, .template, .struct_decl, .cstruct_decl, .cunion_decl, .custom_type_decl, .enumDecl, .impl_decl,
+        .trait_decl, .type_alias_decl, .type_const_decl, .const_decl, .global_decl, .use_alias, .import_stmt => true,
+        else => false,
+    };
 }
 
 /// Whether `text` has `name` as a word. A word after one `.` is a member (`h.r`), not a local. One after `..` is.

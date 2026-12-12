@@ -552,6 +552,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_local_borrow_panic.cy");
     run.case("memory/alias_local_container_panic.cy");
     run.case("memory/alias_local_scope_panic.cy");
+    run.case("memory/alias_local_later_decl.cy");
     run.case("memory/alias_local_multi_panic.cy");
     run.case("memory/alias_local_outer_error.cy");
     run.case("memory/alias_local_index_error.cy");

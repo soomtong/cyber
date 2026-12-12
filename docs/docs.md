@@ -4970,7 +4970,7 @@ fn invalidate(arr &&Array[int]):
 Note that invoking the append `<<` and `clear` methods automatically obtain an exclusive borrow for `self` without an explicit `&&` operator.
 
 Resize operations such as `<<` and `clear` require an exclusive borrow because they can potentially reallocate a dynamic buffer, thereby invalidating other borrows.
-If another borrow is alive when an exclusive borrow is obtained, it is a compile error. A borrow stored in a local ends after the last statement that names it, so the owner can be resized after that:
+If another borrow is alive when an exclusive borrow is obtained, it is a compile error. A borrow stored in a local ends after the last statement that names it (a function, type, `const` or `global` declared later in the block does not count, even when its body names a local of the same name: it can not read the block's locals), so the owner can be resized after that:
 ```cy
 a := Array[int]{1, 2, 3}
 elem := &a[2]

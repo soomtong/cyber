@@ -1018,3 +1018,10 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   컴파일 오류다. 필드로 만든 span(`{base=&n, length=100}`)의 인덱싱은 컴파일러 메모리를 넘어 읽을 수 있어 컴파일 오류다('A span
   can be indexed at compile time only when it views the elements of a span literal.'). span 원소 대입은 아직 안 된다.
 - 상수의 `&&K`는 런타임처럼 'Cannot exclusively borrow the constant `K`. ...' 컴파일 오류다.
+
+## 겹친 오버로드 호출의 남은 지수 (findings N-31)
+
+- 템플릿 후보(`fn foo(a []%T)`)가 섞인 오버로드를 겹쳐 부르거나, 오버로드 호출의 lambda 인자 안에서 오버로드 호출을 겹치면
+  컴파일 시간이 깊이에 지수였다(Debug 14겹 11초, lambda 6겹 10초). 이제 30겹도 1초 남짓이다. 고르는 오버로드는 그대로다.
+- 오버로드 호출의 lambda 인자 안 `switch`에서 `#for`로 전개한 case의 오버로드 호출이 첫 case가 고른 오버로드를 다른 case에서도
+  썼다(capture가 `?int`인 case와 `int`인 case가 모두 `pk(?int)`). 이제 case마다 고른다.

@@ -233,6 +233,9 @@ pub fn switchStmt(c: *cy.Chunk, switch_stmt: *ast.SwitchBlock, req_ct_case: bool
                         const value_t = next.type.cast(.option).child_t;
 
                         // NOTE: Only one variable before case block so avoid pushing another ct block.
+                        // The case is analyzed again with another value, as in a new ct block: what an overloaded call picked in
+                        // the last one is not kept (`sema_func.OverloadPickKey`).
+                        c.ct_block_gen +%= 1;
                         if (for_stmt.each) |each| {
                             const cx = sema_resolve.getResolveContext(c);
                             try cx.initCtVar2(c.alloc, each.as_name(), value_t, value);

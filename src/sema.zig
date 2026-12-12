@@ -437,6 +437,10 @@ pub const Proc = struct {
     /// `lambda_at`: where in the resolve contexts the lambda was pushed.
     lambda_ctx: u32 = 0,
     lambda_at: cy.sema_local.LambdaAt = .{},
+    /// The signature and the form that `setLambdaCtx` was given: what the body of a lambda is checked with, also before
+    /// the signature of a lambda that infers its result type is set (`sema_func.bodyId`).
+    lambda_sig: ?*FuncSig = null,
+    lambda_form: u8 = 0,
 
     ir: *ir.Stmt,
 

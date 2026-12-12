@@ -621,6 +621,8 @@ pub fn setLambdaCtx(c: *cy.Chunk, node: *ast.Node, sig: *sema.FuncSig, form: u8)
     }
     c.proc().lambda_ctx = try lambdaCtx(c, parent, node, sig, form);
     c.proc().lambda_at = at;
+    c.proc().lambda_sig = sig;
+    c.proc().lambda_form = form;
 }
 
 /// For the next check of a lambda whose result type is inferred, which keeps its context.

@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-40 끝
+# HANDOFF (2026-12-12): 0.5.10 릴리스 뒤, findings N-40 · N-31 남은 지수 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목은 `docs/history/handoff-archive-2026-12.md`로 옮긴다(2026-12-06까지의 원문도
 거기). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견 이슈는
@@ -111,7 +111,18 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 빌림", unreleased 절. Fable 리뷰 반영(`^H` 복사를 든 struct · `hr2 := hr` 오탐), 저장소 `.cy` 1472개 새 오류 0, verify 16단계 통과.
 남은 구멍은 findings N-16.
 
-## 방금 끝낸 일: findings N-40(사용자: "continue from the handoff")
+## 방금 끝낸 일: findings N-31 남은 지수(사용자: "continue")
+
+- 템플릿 후보가 섞인 오버로드 집합도 고른 것을 기억(`rtOverloads`), 키의 함수 자리를 본문 식별자 `bodyId`로(lambda는
+  (노드, `Proc.lambda_sig`, form) 사슬, 결과 추론 lambda도 `setLambdaCtx`가 받은 서명), 맞은 단계 `PickPass`도 기억.
+  템플릿 꼴 14겹 11.4 → 1.4초(30겹), typed lambda 6겹 9.7 → 1.5초. 결정 `project_overload_exact_match.md` 끝 절.
+- Fable 리뷰 두 번 반영: 결과 추론 lambda의 `func.sig` undefined(잘못된 선택 · 모호성 누락), `switch` 안 `#for` case 전개가
+  `ct_block_gen`을 올리지 않던 기존 결함.
+- 남김: 부모 후보마다 다른 매개변수 타입을 받는 추론 lambda 사슬(7겹 8.6초). 값싼 인자를 lambda보다 먼저 맞추면 줄 수 있다.
+- 곁에 N-40 보안 리뷰: 필드로 만든 span 인덱싱 거부(`64094a73`), 새 finding N-41(ct에서 정수 `Ptr` 역참조 segfault, 기존).
+- 다음 후보: N-41, 나중에 N-28 · N-29.
+
+## 앞서 끝낸 일: findings N-40(사용자: "continue from the handoff")
 
 - 컴파일 타임의 `&` · `&&` 값과 span 리터럴. `cte.evalBorrowValue`: 대상이 빌림 타입이거나 피연산자가 지역 · 매개변수 · 리터럴 ·
   자리면 빌림 값, 아니면 전처럼 타입 식(`&T`). 임시 값은 `Compiler.ct_temps`(이제 따로 할당한 `*TypeValue`)에 문장 끝까지,
@@ -124,7 +135,6 @@ Fable 리뷰 두 번 반영. 새 컴파일 오류: 바깥 블록 지역이 안�
 - behavior `meta/ct_borrow_arg` · `ct_ex_borrow_const_arg_error` · `ct_span_index_error`, docs.md Inline evaluation, unreleased 절.
 - 남김: span 원소 대입('Unsupported Span'), ct `for xs |x|`('Unsupported for_iter_stmt.'), 필드 대입('Unsupported accessExpr.'),
   ct `a[..]` 범위('Unsupported compile-time expression: `range`').
-- 다음 후보: N-31 남은 지수, 나중에 N-28 · N-29.
 
 ## 앞서 끝낸 일: findings N-39(사용자: "배타성 오류")
 

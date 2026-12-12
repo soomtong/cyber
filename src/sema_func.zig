@@ -1024,26 +1024,77 @@ pub fn matchFuncSym(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const A
     // A call nested in the arguments of another overloaded call is analyzed again for each candidate of the parent,
     // with the same locals and arguments: what it picked before it picks again. The candidates before that one
     // failed (in the same passes), so it alone is tried. Should it fail all the same, every candidate is tried.
-    if (req_value or c.semaProcs.items.len == 0 or !plainRtOverloads(func_sym)) {
+    if (req_value or c.semaProcs.items.len == 0 or !rtOverloads(func_sym)) {
         return matchFuncSymAll(c, func_sym, pre_args, end_args, req_value, nargs, node);
     }
-    const pick_key = OverloadPickKey{ .node = node, .func_sym = func_sym, .func = c.proc().func,
+    const pick_key = OverloadPickKey{ .node = node, .func_sym = func_sym, .body = bodyId(c),
         .ct_block_gen = c.ct_block_gen, .resolve_ctx = resolveCtxId(c) };
     if (c.overload_picked.get(pick_key)) |picked| {
-        if (try matchPickedOverload(c, picked, pre_args, end_args, nargs, node)) |res| return res;
+        var pass = picked.pass;
+        if (try matchPickedOverload(c, picked.func, &pass, pre_args, end_args, nargs, node)) |res| {
+            // The nested calls in the arguments can grow the map: it is looked up again.
+            if (c.overload_picked.getPtr(pick_key)) |entry| entry.pass = pass;
+            return res;
+        }
     }
     const res = try matchFuncSymAll(c, func_sym, pre_args, end_args, req_value, nargs, node);
-    try c.overload_picked.put(c.alloc, pick_key, res.func);
+    try c.overload_picked.put(c.alloc, pick_key, .{ .func = res.func, .pass = .unknown });
     return res;
 }
+
+pub const OverloadPick = struct {
+    func: *cy.Func,
+    /// The pass of `matchPickedOverload` that matched it, once it is known. Trying the passes before it again would
+    /// analyze the arguments again at each level of the nesting.
+    pass: PickPass,
+};
+
+pub const PickPass = enum(u8) { unknown, exact, convert, span };
 
 pub const OverloadPickKey = struct {
     node: *ast.Node,
     func_sym: *cy.sym.FuncSym,
-    func: ?*cy.Func,
+    body: u64,
     ct_block_gen: u32,
     resolve_ctx: usize,
 };
+
+/// Whether every overload is a runtime function: a call nested in the arguments of another overloaded call then
+/// keeps its pick. A template overload is picked as its instance, which `matchPickedOverload` matches as a plain
+/// function: the narrower template (`tryNarrower`) and the passes that came before it failed the first time too.
+fn rtOverloads(func_sym: *cy.sym.FuncSym) bool {
+    var next: ?*cy.Func = func_sym.first;
+    while (next) |func| : (next = func.next) {
+        if (func.info.const_eval_only) return false;
+    }
+    return true;
+}
+
+/// The body being analyzed, for the keys of `Chunk.overload_picked` and `Chunk.ambiguity_checked`. A lambda is
+/// created again each time the argument that holds it is analyzed for a candidate of the parent call, so it is
+/// named by its node and the signature and form that it is checked with (`Proc.lambda_sig`, set before the signature
+/// of a lambda that infers its result type), and those of the lambdas around it, down to the function that holds
+/// them. The same lambda with other parameter types (an inferred lambda for another candidate) is another body.
+fn bodyId(c: *cy.Chunk) u64 {
+    var hasher = std.hash.Wyhash.init(0);
+    var i = c.semaProcs.items.len;
+    while (i > 0) {
+        i -= 1;
+        const proc = &c.semaProcs.items[i];
+        const func = proc.func orelse {
+            std.hash.autoHash(&hasher, @as(usize, 0));
+            break;
+        };
+        const sig = proc.lambda_sig orelse {
+            std.hash.autoHash(&hasher, @intFromPtr(func));
+            break;
+        };
+        std.hash.autoHash(&hasher, @intFromPtr(func.decl));
+        std.hash.autoHash(&hasher, @intFromPtr(sig));
+        std.hash.autoHash(&hasher, proc.lambda_form);
+    }
+    return hasher.final();
+}
 
 /// Whether every overload is a runtime function without template parameters: `matchFuncSymAll` then tries each in
 /// its exact pass and then its passes with conversions, and nothing else.
@@ -1056,18 +1107,23 @@ fn plainRtOverloads(func_sym: *cy.sym.FuncSym) bool {
     return true;
 }
 
-/// `matchFuncSymAll` with only `func` as the candidate, in the same passes. Null when it does not match.
-fn matchPickedOverload(c: *cy.Chunk, func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node,
+/// `matchFuncSymAll` with only `func` as the candidate, in the same passes. Null when it does not match. With a known
+/// `pass`, only that pass is tried: the ones before it failed the last time with the same arguments. `pass` is set
+/// to the one that matched.
+fn matchPickedOverload(c: *cy.Chunk, func: *cy.Func, pass: *PickPass, pre_args: []const Argument, end_args: []const *ast.Node,
     nargs: usize, node: *ast.Node) !?FuncSymResult {
     const loc = try c.ir.allocArray(*ir.Expr, nargs);
     const saved_span_args = c.no_span_args;
     defer c.no_span_args = saved_span_args;
-    c.no_span_args = CallArgs{ .pre = pre_args, .end = end_args };
     var match_err: FuncMatchError = undefined;
-    if (try matchRtOverload(c, func, pre_args, end_args, loc, true, &match_err, node)) |res| return res;
-    for ([_]bool{ false, true }) |span| {
-        c.no_span_args = if (span) null else CallArgs{ .pre = pre_args, .end = end_args };
-        if (try matchRtOverload(c, func, pre_args, end_args, loc, false, &match_err, node)) |res| return res;
+    const all = [_]PickPass{ .exact, .convert, .span };
+    const passes: []const PickPass = if (pass.* == .unknown) &all else &.{pass.*};
+    for (passes) |p| {
+        c.no_span_args = if (p == .span) null else CallArgs{ .pre = pre_args, .end = end_args };
+        if (try matchRtOverload(c, func, pre_args, end_args, loc, p == .exact, &match_err, node)) |res| {
+            pass.* = p;
+            return res;
+        }
     }
     return null;
 }
@@ -1371,7 +1427,7 @@ fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const
     while (next_generic) |func| : (next_generic = func.next) {
         if (!func.info.const_eval_only and func.type == .generic) return;
     }
-    const key = AmbiguityKey{ .node = node, .func = c.proc().func, .ct_block_gen = c.ct_block_gen, .resolve_ctx = resolveCtxId(c) };
+    const key = AmbiguityKey{ .node = node, .body = bodyId(c), .ct_block_gen = c.ct_block_gen, .resolve_ctx = resolveCtxId(c) };
     if (c.ambiguity_checked.contains(key)) return;
     if (num_calls == 0) {
         try checkAmbiguousArgs(c, func_sym, pre_args, end_args, pre_args, end_args, nargs, node);
@@ -1383,7 +1439,7 @@ fn checkAmbiguousCall(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const
 
 pub const AmbiguityKey = struct {
     node: *ast.Node,
-    func: ?*cy.Func,
+    body: u64,
     ct_block_gen: u32,
     resolve_ctx: usize,
 };

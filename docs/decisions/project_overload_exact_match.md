@@ -109,3 +109,29 @@ match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))
   (`project_compiler_limits.md`). 테스트 `functions/call_overload_nested_deep.cy`, `call_overload_field_default_ambiguous_error.cy`.
 - 남은 지수(Fable 리뷰): 오버로드 집합에 템플릿 후보가 하나라도 있으면 기억하지 않는다(14겹 8초). 오버로드 호출의 lambda 인자
   안에 든 오버로드 호출은 후보마다 lambda `Func`가 새로 생겨 키가 맞지 않는다(6겹 15.7초). 둘 다 전과 같은 시간이다.
+
+## 템플릿 후보와 lambda 안의 겹친 호출 (2026-12-12, findings N-31 남은 지수)
+
+앞 절이 남긴 두 꼴. Debug에서 `?int` · `?float` · `[]%T` 후보 셋의 `foo(...)` 14겹이 11.4초, 후보 셋 `app`의 typed lambda
+인자 안 `foo` 6겹(`app(fn(x int) -> int => foo(...))`)이 9.7초였다.
+
+- 템플릿 후보가 섞인 집합도 기억한다(`rtOverloads`, 컴파일 타임 전용만 뺀다). 고른 것은 인스턴스라 다시 맞출 때는 보통 함수로
+  맞춘다. 좁은 템플릿 우선(`tryNarrower`)과 그 앞 후보 · 단계는 처음에 이미 그 결과를 냈으므로 같은 인자로는 같다.
+- 키의 함수 자리를 본문 식별자(`bodyId`)로 바꿨다: 안쪽부터 lambda마다 (lambda 노드, interned 서명)을, lambda가 아닌 첫 함수에서
+  그 포인터를 해시한다. lambda는 부모 후보마다 새 `Func`가 생기지만 노드와 서명은 같다. 추론 lambda가 후보마다 다른 매개변수
+  타입을 받으면 서명이 달라 다른 본문이고, 바깥 lambda의 서명도 사슬에 들어가 캡처한 변수의 타입 차이도 가른다.
+  `ambiguity_checked`의 키도 같다.
+- 맞은 단계(`PickPass`: 정확 · 변환 · span)도 기억한다. 변환이 필요한 선택은 다시 맞출 때 정확 단계에서 인자를 한 번 분석하고
+  실패한 뒤 변환 단계에서 또 분석해 여전히 겹마다 두 배였다(16겹 2.0초, 20겹 8.6초). 처음 다시 맞출 때 맞은 단계를 적고 그 뒤로는
+  그 단계만 맞춘다. 실패하면 전처럼 모든 후보로 돌아간다.
+- Fable 리뷰 반영: 결과 타입을 추론하는 lambda는 첫 검사 동안 `func.sig`가 아직 없어(`undefined`), 후보마다 매개변수 타입이
+  다른 `|a| pk(a)`가 같은 본문으로 보여 `m(|a| pk(a), 1)`이 `pk(?int)`를 고르고 모호성 검사도 건너뛰었다. 서명은
+  `setLambdaCtx`가 받은 것(`Proc.lambda_sig`, 추론이면 매개변수와 `void`)과 form으로 해시한다.
+- 두 번째 리뷰가 찾은 기존 결함: `switch` 안의 `#for ... case` 전개(`sema_switch`, `cte`)는 ct 블록을 push하지 않아 반복마다
+  `ct_block_gen`이 그대로였다. 같은 case 노드가 다른 capture 타입으로 분석되는데 첫 반복의 선택이 변환으로 다시 맞춰져
+  `pk(meta.access_choice_case(v, Tag))`가 `?int` · `int` 두 case 모두 `pk(?int)`였다(11, 기대 12). 반복마다 세대를 올린다.
+- 결과: 템플릿 꼴 30겹 1.4초, lambda 꼴 12겹 1.9초 · 24겹 3.4초(시작 비용 약 1.3초 포함). 테스트
+  `functions/call_overload_nested_deep.cy`에 두 꼴.
+- 남김: 부모 후보마다 다른 매개변수 타입을 받는 추론 lambda가 겹치면(`m(|a| pk(m(|a| ..., 1)), 1)`, `m`이 `fn(str) -> %U` ·
+  `fn(int) -> %U` · `fn(float) -> %U`) 본문이 정말로 후보마다 달라 기억이 맞지 않는다(7겹 8.6초, 9겹 65초). 앞 판도 lambda를
+  기억하지 않았으므로 회귀는 아니다. 값싼 인자(`x str`에 `1`)를 lambda보다 먼저 맞춰 후보를 거르면 줄일 수 있다.

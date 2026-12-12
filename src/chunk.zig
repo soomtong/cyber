@@ -253,7 +253,7 @@ pub const Chunk = struct {
     /// The overload that a nested overloaded call picked (`sema_func.matchFuncSym`), kept like `ambiguity_checked`.
     /// The parent analyzes its arguments again for each candidate; the nested call then tries only the overload it
     /// picked before, instead of every candidate again, which grew with the power of the nesting depth (findings N-31).
-    overload_picked: std.AutoHashMapUnmanaged(cy.sema_func.OverloadPickKey, *cy.Func) = .empty,
+    overload_picked: std.AutoHashMapUnmanaged(cy.sema_func.OverloadPickKey, cy.sema_func.OverloadPick) = .empty,
     overload_match_depth: u32 = 0,
     /// Set while the exact pass of an overloaded compile-time call is matched (`sema_func.matchFuncSymAll`).
     ct_exact_pass: bool = false,

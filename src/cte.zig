@@ -72,6 +72,9 @@ pub fn evalFuncBody(c: *cy.Chunk, stmts: []const *ast.Node, ret: *cy.Type, node:
 
 fn evalStmts(c: *cy.Chunk, ctx: EvalContext, stmts: []const *ast.Node) !EvalStmtResult {
     for (stmts) |stmt| {
+        // The temporaries that a statement keeps for the borrows into them end with it (N-36).
+        const temps = c.compiler.ct_temps.items.len;
+        defer c.compiler.dropCtTemps(temps);
         const res = try evalStmt(c, ctx, stmt);
         if (res.ret) {
             return res;
@@ -1003,7 +1006,12 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
         const left = if (place) |tv| Expr.initValue(tv)
             else if (funcParamSlot(c, callee.left)) |param| Expr.initCtVar(param)
             else try evalExprInfer(c, callee.left);
-        defer if (place == null) deinitExpr(c, left);
+        // A temporary receiver that a `scope` method borrows lives to the end of the statement, as at run time:
+        // `P{x=5}.me().x` reads the field after the call (N-36).
+        var keep_left = false;
+        defer if (place == null) {
+            if (keep_left) keepCtTemp(c, left.data.value) else deinitExpr(c, left);
+        };
 
         switch (left.kind) {
             .sym => {
@@ -1027,7 +1035,10 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
                     else cy.TypeValue.init(left.data.ct_var.getType(), left.data.ct_var.value);
                 const right_name = callee.right.as_name();
                 const conv = try strRecvForCt(c, left_value, right_name, callee.right);
-                defer if (conv) |tv| c.heap.destructValue(tv);
+                var keep_conv = false;
+                defer if (conv) |tv| {
+                    if (keep_conv) keepCtTemp(c, tv) else c.heap.destructValue(tv);
+                };
                 if (conv) |tv| left_value = tv;
                 // Look for sym under left type's module.
                 const right_sym = try c.accessResolvedSymOrFail(left_value.type, right_name, callee.right);
@@ -1035,6 +1046,10 @@ fn evalCallExpr(c: *cy.Chunk, call: *ast.CallExpr) !Expr {
                 if (right_sym.type == .func) {
                     try checkExBorrowConstRecv(c, right_sym.cast(.func), callee.left, node);
                     const res = try c.semaCallFuncSymRec(right_sym.cast(.func), callee.left, sema.ExprResult.initCtValue(left_value), call.args.slice(), true, node);
+                    if (scopeRecvOverload(right_sym.cast(.func))) {
+                        keep_left = left.kind == .value;
+                        keep_conv = true;
+                    }
                     return Expr.initValue(res.data.ct_value);
                 // } else if (rightSym.type == .func_template) {
                 //     const template = rightSym.cast(.func_template);
@@ -1610,6 +1625,23 @@ pub fn evalExprInfer(c: *cy.Chunk, node: *ast.Node) !Expr {
 
 pub fn evalExprCheck(c: *cy.Chunk, node: *ast.Node, type_: *cy.Type) !Expr {
     return evalExpr(c, node, ExprCstr.init_check(type_));
+}
+
+/// Whether an overload of the method borrows its receiver for the result (`fn (scope &P) me() -> scope &P`).
+fn scopeRecvOverload(fsym: *cy.sym.FuncSym) bool {
+    var cur: ?*cy.Func = if (fsym.numFuncs > 0) fsym.first else null;
+    while (cur) |func| : (cur = func.next) {
+        // The call resolved the overload that it took.
+        if (func.isResolved() and func.sig.scope_param_idx == 0) return true;
+    }
+    return false;
+}
+
+/// Keeps a temporary value until the end of the statement (`Compiler.ct_temps`), or frees it now if it can not be kept.
+fn keepCtTemp(c: *cy.Chunk, tv: TypeValue) void {
+    c.compiler.ct_temps.append(c.alloc, tv) catch {
+        c.heap.destructValue(tv);
+    };
 }
 
 pub fn deinitExpr(c: *cy.Chunk, expr: Expr) void {
@@ -2278,14 +2310,19 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
             const index_expr = node.cast(.index_expr);
 
             const rec_expr = try evalExprInfer(c, index_expr.left);
-            defer deinitExpr(c, rec_expr);
+            // An `@index` that borrows its receiver for the result keeps a temporary one (N-36).
+            var keep_rec = false;
+            defer if (keep_rec) keepCtTemp(c, rec_expr.data.value) else deinitExpr(c, rec_expr);
 
             switch (rec_expr.kind) {
                 .value, .ct_var => {
                     var rec = if (rec_expr.kind == .value) rec_expr.data.value
                         else cy.TypeValue.init(rec_expr.data.ct_var.getType(), rec_expr.data.ct_var.value);
                     const conv = try strRecvForCt(c, rec, "@index", index_expr.left);
-                    defer if (conv) |tv| c.heap.destructValue(tv);
+                    var keep_conv = false;
+                    defer if (conv) |tv| {
+                        if (keep_conv) keepCtTemp(c, tv) else c.heap.destructValue(tv);
+                    };
                     if (conv) |tv| rec = tv;
                     if (rec.type.kind() == .vector) {
                         // A constant `[N]T` (`const Names = [_]str{...}`, `Names[i]`), like a compile-time local.
@@ -2322,6 +2359,10 @@ pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!E
                     if (try c.accessResolvedSym(rec.type, "@index", node)) |sym| {
                         const func_sym = try sema_call.requireFuncSym(c, sym, node);
                         const res = try callFuncSymRec(c, func_sym, index_expr.left, sema.ExprResult.initCtValue(rec), index_expr.args.slice(), node);
+                        if (scopeRecvOverload(func_sym)) {
+                            keep_rec = rec_expr.kind == .value;
+                            keep_conv = true;
+                        }
                         return Expr.initValue(res);
                     }
 
@@ -3042,7 +3083,9 @@ fn eval_bin_expr(c: *cy.Chunk, left_n: *ast.Node, op: ast.BinaryExprOp, right_n:
                 else => {},
             }
             var left = try eval(c, left_n);
-            defer c.heap.destructValue(left);
+            // An operator method that borrows its receiver for the result keeps the operand (N-36).
+            var keep_left = false;
+            defer if (keep_left) keepCtTemp(c, left) else c.heap.destructValue(left);
             if (op == .bitwiseOr and left.type.id() == bt.Type) {
                 // `A || B` of error sets.
                 const right_t = try evalType(c, right_n);
@@ -3094,7 +3137,9 @@ fn eval_bin_expr(c: *cy.Chunk, left_n: *ast.Node, op: ast.BinaryExprOp, right_n:
             const leftTypeSym = left.type.sym();
             const sym = try c.getResolvedSymOrFail(@ptrCast(leftTypeSym), op.name(), node);
             const func_sym = try sema_call.requireFuncSym(c, sym, node);
-            return callFuncSymRec(c, func_sym, left_n, sema.ExprResult.initCtValue(left), &.{ right_n }, node);
+            const res = try callFuncSymRec(c, func_sym, left_n, sema.ExprResult.initCtValue(left), &.{ right_n }, node);
+            keep_left = scopeRecvOverload(func_sym);
+            return res;
         },
         .or_op => {
             const left = try evalCheck(c, left_n, c.sema.bool_t);

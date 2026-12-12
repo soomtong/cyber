@@ -90,6 +90,9 @@ pub const Compiler = struct {
     await_timer: bool = false,
     /// Storage of `await_any` when the list is collected from the fibers (`Fiber.wait_ready`).
     await_buf: std.ArrayListUnmanaged(*cy.heap.FutureValue) = .empty,
+    /// Temporary receivers of compile-time `scope` method calls (`P{x=5}.me().x`): the result borrows them, so they
+    /// live to the end of the statement that is evaluated (`cte.evalStmts`) or of the compile (N-36).
+    ct_temps: std.ArrayListUnmanaged(cy.TypeValue) = .empty,
 
     reports: std.ArrayList(Report),
 
@@ -409,6 +412,8 @@ pub const Compiler = struct {
             self.late_refs.deinit(self.alloc);
         }
         self.await_buf.clearAndFree(self.alloc);
+        self.dropCtTemps(0);
+        self.ct_temps.clearAndFree(self.alloc);
         self.await_any = &.{};
         self.await_timer = false;
         self.vm.log_tracev("Deinit compiler reset={}", .{reset});
@@ -588,6 +593,14 @@ pub const Compiler = struct {
 
     pub fn newChunks(self: *Compiler) []*cy.Chunk {
         return self.chunks.items[self.chunk_start..];
+    }
+
+    /// Frees the compile-time temporaries above `mark`, the latest first.
+    pub fn dropCtTemps(self: *Compiler, mark: usize) void {
+        while (self.ct_temps.items.len > mark) {
+            const tv = self.ct_temps.pop().?;
+            self.heap.destructValue(tv);
+        }
     }
 
     /// The limits of compile-time work count from here (`sema_resolve.countInlineEvalStep`).
@@ -949,6 +962,7 @@ pub const Compiler = struct {
 
     /// Wrap compile so all errors can be handled in one place.
     fn compileInner(self: *Compiler, uri: []const u8, src_opt: ?[]const u8, config: C.CompileConfig) !CompileResult {
+        defer self.dropCtTemps(0);
         self.config = config;
         self.failed_decls.clearRetainingCapacity();
         self.recheck_funcs.clearRetainingCapacity();

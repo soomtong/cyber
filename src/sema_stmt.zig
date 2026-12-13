@@ -480,7 +480,19 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 const iterable_n: *ast.Node = @ptrCast(stmt.iterable);
                 const created = c.alias_created.items.len;
                 var iterable_init = try c.semaExpr(stmt.iterable, .{});
-                try cy.sema_alias.markLoopBranches(c, iterable_init.ir, created);
+                const branch_iter = try cy.sema_alias.markLoopBranches(c, iterable_init.ir, created);
+                mark_global: {
+                    // A loop over what a global list or map holds (`for M['a'].span() |x|:`, N-49): the body can
+                    // change the global by its name, so the global is marked while the loop runs. Through a hidden
+                    // local (`M.get_or_put(k, v)`) there is no place to mark. A branch value marked what its branches
+                    // borrowed (`markLoopBranches`).
+                    var root: ?*ir.Expr = null;
+                    if (sema_borrow.globalBufferRoot(c, iterable_init.ir, &root)) {
+                        const g = root orelse if (branch_iter) break :mark_global else return sema_borrow.reportGlobalBufferBorrow(c, iterable_n);
+                        const copy = try c.ir.newExpr(.global, g.type, iterable_n, .{ .sym = g.cast(.global).sym });
+                        try cy.sema_alias.markLoop(c, copy, iterable_n);
+                    }
+                }
                 if (iterable_init.type.kind() == .borrow or iterable_init.type.kind() == .ex_borrow) {
                     // A borrowed iterable (`a &[]int`) is iterated in place, like `for a.* |x|:`. Borrowing the
                     // borrow asked for `iterator(&&[]int)`.

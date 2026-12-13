@@ -191,14 +191,23 @@ fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
                 if (idx != cy.NullU8 and idx < call.numArgs and cur.type.info.borrow_only) return cur;
                 cur = call.args[0];
             },
-            .local => return tempSrc(c, cur),
+            .local => {
+                const src = tempSrc(c, cur) orelse return null;
+                // A copy of another hidden local (`Chunk.alias_temp_src`).
+                if (src.code == .local) {
+                    cur = src;
+                    continue;
+                }
+                return src;
+            },
             else => return null,
         }
     }
     return null;
 }
 
-/// The `scope` call whose result the hidden local `local` of the statement holds (`Chunk.alias_temp_src`).
+/// The `scope` call whose result the hidden local `local` of the statement holds, or the hidden local that it copies
+/// (`Chunk.alias_temp_src`).
 pub fn tempCallOf(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
     return tempSrc(c, local);
 }
@@ -1056,24 +1065,84 @@ pub fn markLoop(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     _ = try mark(c, anchor, false, node, null);
 }
 
-/// `place` when it is a global or a path of fields in one.
-fn fieldsOfGlobal(place: *ir.Expr) ?*ir.Expr {
-    var cur = place;
-    while (cur.code == .field) {
-        const rec = cur.cast(.field).rec;
-        switch (rec.type.kind()) {
-            .pointer, .borrow, .ex_borrow, .borrow_trait => return null,
-            else => cur = rec,
+/// Whether `expr` is read out of the hidden local of a branch expression of the statement (`created` on), through
+/// fields, unwraps, elements and the receiver of a call (`(if (c) hh.items() else ...)[0..]`).
+fn readsBranchResult(c: *cy.Chunk, expr: *ir.Expr, created: usize, depth: usize) bool {
+    var cur = expr;
+    var steps: usize = 0;
+    while (steps < 64 and depth < 8) : (steps += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .init => {
+                const init = cur.cast(.init);
+                for (init.args[0..init.nargs]) |arg| {
+                    if (readsBranchResult(c, arg, created, depth + 1)) return true;
+                }
+                return false;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) return false;
+                cur = call.args[0];
+            },
+            .local => {
+                if (tempSrc(c, cur)) |src| {
+                    cur = src;
+                    continue;
+                }
+                const id = cur.cast(.local).id;
+                const proc = c.semaProcs.items.len;
+                for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
+                    if (e.proc == proc and e.branch_result and e.expr.code == .local and e.expr.cast(.local).id == id) return true;
+                }
+                return false;
+            },
+            else => return false,
         }
     }
-    return if (cur.code == .global) place else null;
+    return false;
+}
+
+/// The global that `place` is in, through fields, unwraps and the elements of the lists and maps it holds. Null for a
+/// place behind a pointer or a borrow.
+fn globalOfPlace(place: *ir.Expr) ?*ir.Expr {
+    var cur = place;
+    while (true) {
+        switch (cur.code) {
+            .global => return cur,
+            .field => {
+                const rec = cur.cast(.field).rec;
+                switch (rec.type.kind()) {
+                    .pointer, .borrow, .ex_borrow, .borrow_trait => return null,
+                    else => cur = rec,
+                }
+            },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) return null;
+                const call = inner.cast(.call);
+                if (call.numArgs == 0 or call.args[0].code != .address_of) return null;
+                cur = call.args[0].cast(.address_of).expr;
+            },
+            else => return null,
+        }
+    }
 }
 
 /// Marks for a loop the places that the branches of the iterable's `if` or `switch` expression borrowed
 /// (`for (if (c) hh.items() else ...) |x|:`, N-48): the iterable is read out of a hidden local. `created` is the length
 /// of `Chunk.alias_created` before the iterable.
-pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !void {
-    if (iterable.code != .local or !iterable.type.info.borrow_only) return;
+/// Returns whether the iterable is such a value.
+pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !bool {
+    // Also a value read through it (`(if ...)[0..]`, `(if ...).span()`, `(if ...)[0].tags`, N-49).
+    if (!readsBranchResult(c, iterable, created, 0)) return false;
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
     const proc = c.semaProcs.items.len;
@@ -1082,8 +1151,9 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !void 
         try collectPlaces(c, e.expr, &places);
     }
     for (places.items) |p| {
-        // A global that a `scope` call borrows (`G.items()`) is marked like the iterable `G.items()` (`markLoop`).
-        const anchor = findAnchor(p.place) orelse (fieldsOfGlobal(p.place) orelse continue);
+        // A place in a global (`G.xs` of `G.items()`, `G.es[0].tags`): the whole global is marked, like the iterable
+        // `G.items()` (`markLoop`) marks it.
+        const anchor = findAnchor(p.place) orelse (globalOfPlace(p.place) orelse continue);
         const copy = clonePlace2(c, anchor, true) catch |err| {
             if (err != error.Unexpected) return err;
             return reportUnheldPlace(c, p.node);
@@ -1092,6 +1162,7 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !void 
         const held = (try anchorOf(c, copy, null, p.node)) orelse continue;
         _ = try mark(c, held, p.ex, p.node, null);
     }
+    return true;
 }
 
 fn mark(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {
@@ -1285,11 +1356,18 @@ pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
     // A branch that borrows into a list or a map that a global holds (`if (c) &G.xs[0] else ...`): the hidden local
     // that the value is read out of borrows there too. The branches of an inner expression were taken by it.
     var g = c.alias_global_branch.items.len;
-    while (g > 0 and c.alias_global_branch.items[g - 1].created >= start) g -= 1;
+    var buffer = false;
+    while (g > 0 and c.alias_global_branch.items[g - 1].created >= start) {
+        g -= 1;
+        if (!c.alias_global_branch.items[g].place) buffer = true;
+    }
     if (g < c.alias_global_branch.items.len) {
         c.alias_global_branch.items.len = g;
         if (res.code == .local) {
-            if (declOfIrLocal(c, res)) |decl| try c.global_take_res.append(c.alloc, decl);
+            if (declOfIrLocal(c, res)) |decl| {
+                // Or a place of the global itself (`if (c) &G.xs else &G.ys`, N-50).
+                try (if (buffer) &c.global_take_res else &c.global_place_res).append(c.alloc, decl);
+            }
         }
     }
     const depth = c.semaProcs.items.len;
@@ -1307,6 +1385,8 @@ pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
 pub const GlobalBranch = struct {
     node: *ast.Node,
     created: usize,
+    /// The value borrows a place of the global itself (`&G.xs`), not one in the memory that it manages.
+    place: bool = false,
 };
 
 /// The declaration of the newest local of the function whose IR id `expr` (`.local`) reads, live or dead.
@@ -1471,6 +1551,8 @@ fn callBehindRef(c: *cy.Chunk, place: *ir.Expr, depth: usize) !bool {
 pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
     if (cy.sema_borrow.borrowsIntoGlobalBuffer(c, res.ir)) {
         try c.alias_global_branch.append(c.alloc, .{ .node = res.ir.node, .created = c.alias_created.items.len });
+    } else if (cy.sema_borrow.borrowsGlobalPlace(c, res.ir)) {
+        try c.alias_global_branch.append(c.alloc, .{ .node = res.ir.node, .created = c.alias_created.items.len, .place = true });
     }
     try sourceLocals2(c, res.ir, &c.alias_branch_srcs, false);
     return noteScopeValue(c, res, false);
@@ -1632,10 +1714,27 @@ fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize) !std.ArrayListUnman
     return places;
 }
 
+/// The anchor of a place that a local keeps a borrow of: `findAnchor`, or a place of a global itself that manages
+/// memory (`gg := &G`, `xs := &G.xs`, N-51). A borrow taken through the local (`&gg.xs[0]`) points into that
+/// memory, which an assignment to the global by its name would free, so the place is marked while the local lives.
+fn keptAnchor(place: *ir.Expr) ?*ir.Expr {
+    if (findAnchor(place)) |anchor| return anchor;
+    if (!place.type.isManaged()) return null;
+    var cur = place;
+    while (cur.code == .field) {
+        const rec = cur.cast(.field).rec;
+        switch (rec.type.kind()) {
+            .pointer, .borrow, .ex_borrow, .borrow_trait => return null,
+            else => cur = rec,
+        }
+    }
+    return if (cur.code == .global) place else null;
+}
+
 fn dropUnanchored(places: *std.ArrayListUnmanaged(BorrowedPlace)) void {
     var i: usize = 0;
     while (i < places.items.len) {
-        if (findAnchor(places.items[i].place) == null) {
+        if (keptAnchor(places.items[i].place) == null) {
             _ = places.swapRemove(i);
         } else i += 1;
     }
@@ -1645,7 +1744,7 @@ fn dropUnanchored(places: *std.ArrayListUnmanaged(BorrowedPlace)) void {
 /// fields, dereferences, unwraps and live locals, so it reaches the same place. A pointer that a call of the statement
 /// held in a hidden local (`first(&self.h.xs)`) is read again from where the call read it.
 fn holdPlace(c: *cy.Chunk, owner: sema.LocalId, p: BorrowedPlace) !?sema.LocalId {
-    const anchor = findAnchor(p.place) orelse return null;
+    const anchor = keptAnchor(p.place) orelse return null;
     const copy = clonePlace2(c, anchor, true) catch |err| {
         if (err != error.Unexpected) return err;
         return reportUnheldPlace(c, p.node);

@@ -1156,3 +1156,14 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 고침: 갈래 값이 준 `scope` 호출 span의 원소를 지역에 담거나(`r := &(if (c) hh.items() else hh.items())[0]`) 그 span을
   순회하면(`for (if (c) hh.items() else ...) |it|:`, `?else`, 전역 `G.items()`도) 아무것도 표시하지 않았다. 이제 갈래가 빌린
   `hh` · `G`를 표시해 'Cannot change `h2.xs` while a call or a loop up the stack borrows `hh`, ...' panic이 난다.
+- 고침(세션 2 리뷰, findings N-49): 갈래 값을 거친 iterable(`for (if (c) hh.items() else ...)[0..] |it|:`, `.span()`, `.?`,
+  `(if ...)[0].tags`)과 전역 리스트 · 맵 원소의 span(`for M['a'].span() |it|: M = {}`, `for L[0].tags.span()`)을 순회하면
+  아무것도 표시하지 않았다. 이제 갈래가 빌린 자리나 뿌리 전역을 루프 동안 표시해 'Cannot change `M` while a call or a loop up
+  the stack borrows ...' panic이 난다. 전역을 잡은 호출 결과의 순회(`for M.get_or_put(k, {}) |it|:`)와 전역 원소 자리를 빌린
+  갈래 iterable(`for (if (c) &M['a'] else ...) |it|:`)은 컴파일 오류.
+- 깨지는 변경(컴파일 오류, findings N-50): 갈래 값이 전역 자리 자체(`&G.xs`)나 전역 `scope` 호출의 span일 때 그 원소를
+  지역에 담거나(`r := &(if (c) G.items() else G.items())[0]`) 프로그램 함수에 넘기면(`take(&(if (c) &G.xs else &G.ys)[0])`)
+  해제된 메모리를 읽었다. 이제 전역 버퍼 규칙에 걸린다.
+- 고침(findings N-51): 전역을 빌린 지역을 거친 빌림(`gg := &G; take(&gg.xs[0])`에서 callee가 `G.xs = {}`, `r := &gg.xs[0]`
+  뒤 `G.xs = {}`)이 해제된 메모리를 읽었다. 이제 메모리를 관리하는 전역 자리를 빌린 지역(`gg := &G`, `xs := &G.xs`)은 살아
+  있는 동안 그 자리를 표시해 'Cannot change `G.xs` while a local borrows `G`, ...' panic이 난다. 마지막 사용 뒤의 대입은 된다.

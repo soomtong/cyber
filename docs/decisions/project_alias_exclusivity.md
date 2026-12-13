@@ -452,6 +452,23 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   `for G.items()`(`markLoop`)와 같은 panic을 낸다.
 - 테스트: `global_capture_buffer_error`, `global_capture_branch_buffer_error`, `global_branch_arg_buffer_error`,
   `global_take_res_arg_error`, `alias_branch_span_elem_panic`, `alias_branch_span_loop_panic`, `alias_global_branch_loop_panic`.
+- 리뷰(Fable)가 찾은 같은 계열의 남은 꼴과 고침:
+  - N-49 루프: `markLoopBranches`가 iterable이 갈래 결과 지역 자체일 때만 봤다. `readsBranchResult`가 필드 · deref · unwrap ·
+    리터럴 · 호출 수신자(`[0..]`, `.span()`, `.?`, `[0].tags`)와 `_temp` 사본을 따라 갈래 결과 지역을 찾는다. 전역 자리는
+    필드 경로만 보던 것을 원소까지(`globalOfPlace`) 넓혀 뿌리 전역 전체를 표시한다. `for` 머리의 전역 버퍼 규칙
+    (`sema_borrow.globalBufferRoot`): 경로가 전역에서 출발하면(`for M['a'].span()`) 뿌리 전역을 표시하고, 숨은 지역을 거치면
+    (`for M.get_or_put(k, {})`) 갈래 iterable이 아닌 한 컴파일 오류.
+  - N-50: 갈래 결과를 다시 담은 `_temp`를 `noteTempSrc`가 기록하고(`alias_temp_src`의 `orig`가 `.local`) `tempCallUnder` ·
+    `borrowsIntoGlobalBuffer`가 따라간다. 전역 자리 자체를 빌린 갈래 결과(`if (c) &G.xs else ...`)는 `GlobalBranch.place`로
+    적어 `Chunk.global_place_res`에 올리고, 그 너머로 호출(원소 · `span`)을 거치면 전역 버퍼 빌림으로 본다.
+  - N-51: `keptPlaces` · `holdPlace`의 앵커를 `keptAnchor`로. 메모리를 관리하는 전역 자리 자체(`gg := &G`, `xs := &G.xs`)도
+    지역이 사는 동안 표시한다. 전역 자리의 빌림은 그 자체로는 매달리지 않지만 지역을 거친 원소 빌림이 버퍼를 가리킨다.
+    전역을 대입하는 것만이 아니라 같은 전역의 필드를 대입해도 지역이 살아 있으면 panic(안전 쪽, 마지막 사용 뒤에는 된다).
+  - 남은 꼴: `take(&(if (c) ?[&]str(G.xs.span()) else none).?[0])`(옵션 갈래의 `.?`, 재현 `review_s2/k09`), 구조체 리터럴
+    갈래의 필드 iterable `for (if (c) Wp{s=hh.items()} else ...).s`(`f15`). 오탐(안전 쪽): 갈래 안에서 길이만 읽은 안쪽 갈래도
+    표시(`m05` · `m06`), `w := W{p=&loc[(if ...).len()]}`(`h14`), `get_or_put` 결과에 프로그램 메서드 호출(`d04`).
+- 테스트(리뷰 반영): `global_branch_span_elem_error`, `global_branch_place_arg_error`, `global_take_res_loop_error`,
+  `alias_branch_span_path_loop_panic`, `alias_global_map_span_loop_panic`, `alias_global_local_borrow_panic`.
 
 ## span 원소 빌림의 주인 (2026-12-13, findings N-45)
 

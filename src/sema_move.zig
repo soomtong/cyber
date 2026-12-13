@@ -388,9 +388,10 @@ pub fn semaManage(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.Ex
     return res;
 }
 
-/// Records the hidden local `res` that holds the result of a `scope` call `expr` (`Chunk.alias_temp_src`).
+/// Records the hidden local `res` that holds the result of a `scope` call `expr` (`Chunk.alias_temp_src`), or a copy
+/// of another hidden local (the value of a branch expression, `&(if (c) G.items() else ...)[0]`, N-50).
 fn noteTempSrc(c: *cy.Chunk, expr: sema.ExprResult, res: sema.ExprResult) !void {
-    if (expr.type.info.borrow_only and (expr.ir.code == .call or expr.ir.code == .call_trait)) {
+    if (expr.type.info.borrow_only and (expr.ir.code == .call or expr.ir.code == .call_trait or expr.ir.code == .local)) {
         try c.alias_temp_src.append(c.alloc, .{ .local = res.ir, .orig = expr.ir });
     }
 }

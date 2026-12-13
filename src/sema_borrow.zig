@@ -1692,7 +1692,7 @@ fn holdRefTarget(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !?sema.LocalId {
 /// `sema_move.restoreGlobal`). Any call can change the global and move that memory, so such a borrow is used in the
 /// statement that takes it.
 pub fn borrowsIntoGlobalBuffer(c: *cy.Chunk, expr: *ir.Expr) bool {
-    return borrowsIntoGlobalBuffer2(c, expr, false, 0, false);
+    return borrowsIntoGlobalBuffer2(c, expr, false, 0, false, null);
 }
 
 /// Whether `expr` borrows into a list or a map that a global holds through a hidden local that the runtime check can
@@ -1700,10 +1700,16 @@ pub fn borrowsIntoGlobalBuffer(c: *cy.Chunk, expr: *ir.Expr) bool {
 /// (`G.get_or_put(k, v)`). A path from the global itself (`&G.xs[0]`) is marked while a call holds it
 /// (`sema_alias.markCallArgs`).
 pub fn borrowsIntoGlobalBufferByLocal(c: *cy.Chunk, expr: *ir.Expr) bool {
-    return borrowsIntoGlobalBuffer2(c, expr, false, 0, true);
+    return borrowsIntoGlobalBuffer2(c, expr, false, 0, true, null);
 }
 
-fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, depth: usize, by_local: bool) bool {
+/// `borrowsIntoGlobalBuffer`, and the global (`.global`) that the borrow is in when the path starts at it. Null there
+/// for a path through a hidden local (`sema_alias.markLoopBranches` · `borrowsIntoGlobalBufferByLocal`).
+pub fn globalBufferRoot(c: *cy.Chunk, expr: *ir.Expr, root: *?*ir.Expr) bool {
+    return borrowsIntoGlobalBuffer2(c, expr, false, 0, false, root);
+}
+
+fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, depth: usize, by_local: bool, root: ?*?*ir.Expr) bool {
     var cur = expr;
     var through_call = through_call_;
     var steps: usize = 0;
@@ -1720,7 +1726,7 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
             .init => {
                 const init = cur.cast(.init);
                 for (init.args[0..init.nargs]) |arg| {
-                    if (borrowsIntoGlobalBuffer2(c, arg, through_call, depth + 1, by_local)) return true;
+                    if (borrowsIntoGlobalBuffer2(c, arg, through_call, depth + 1, by_local, root)) return true;
                 }
                 return false;
             },
@@ -1742,7 +1748,10 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
                 };
                 if (!in_place) through_call = true;
             },
-            .global => return through_call and !by_local,
+            .global => {
+                if (root) |r| r.* = cur;
+                return through_call and !by_local;
+            },
             .local => {
                 // A hidden local of the statement that holds the result of a `scope` call (`&G.items()[0]`).
                 if (cy.sema_alias.tempCallOf(c, cur)) |src| {
@@ -1751,13 +1760,40 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
                 }
                 // The newest local with the IR id: the hidden local of a branch expression is dead once read.
                 const decl = cy.sema_alias.declOfIrLocal(c, cur) orelse return false;
-                return std.mem.indexOfScalar(*ir.Stmt, c.global_take_res.items, decl) != null;
+                if (std.mem.indexOfScalar(*ir.Stmt, c.global_take_res.items, decl) != null) return true;
+                // A branch value that borrows a place of the global itself: what is read through it (N-50).
+                return through_call and std.mem.indexOfScalar(*ir.Stmt, c.global_place_res.items, decl) != null;
             },
             else => return false,
         }
     }
     // A path too long to follow is taken as one that borrows there.
     return true;
+}
+
+/// Whether the value `expr` borrows a place of a global itself (`&G.xs`, `?&[]str(&G.xs)`), whose own memory stays,
+/// though what the place manages can move.
+pub fn borrowsGlobalPlace(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .init => {
+                const init = cur.cast(.init);
+                for (init.args[0..init.nargs]) |arg| {
+                    if (borrowsGlobalPlace(c, arg)) return true;
+                }
+                return false;
+            },
+            .call => {
+                if (!cy.sema_alias.isOptionInit(c, cur)) return false;
+                cur = cur.cast(.call).args[0];
+            },
+            .address_of => return globalPlaceRoot(cur.cast(.address_of).expr) != null,
+            else => return false,
+        }
+    }
 }
 
 pub fn reportGlobalBufferBorrow(c: *cy.Chunk, node: *ast.Node) anyerror {

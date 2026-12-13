@@ -481,6 +481,9 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   - `keptAnchor`가 `[N]T` 전역의 원소(`gg := &GV[0]`)도 받고 벡터를 앵커로 한다.
   - 남은 것: N-52(리스트 원소 통째 대입의 쓰기 검사), N-53(전역 자리 빌림의 갈래 · 다중 선언 · 클로저 · out 매개변수 흐름).
     오탐(안전 쪽): 읽기만 하는 `cfg := &Config`가 살아 있는 동안 `Config`의 필드를 바꾸면 panic.
+- 세션 3(N-52): 리스트 원소 통째 대입은 `@set_index` 호출로 낮춰져 쓰기 검사(`checkWrite`)를 거치지 않았다. 옛 원소가 메모리를
+  관리하면 수신자 자리(`G.es`)로 `checkWrite`를 부른다. `@index_addr` 원소 자리(`G.es[0].tags = {}`)의 앵커도 컨테이너라 표시가
+  같다. 시험 `alias_global_elem_set_panic`, `alias_global_elem_set_loop_panic`.
 
 ## span 원소 빌림의 주인 (2026-12-13, findings N-45)
 

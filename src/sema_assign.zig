@@ -57,6 +57,9 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
                 const params = res.ir.cast(.call).func.sig.params();
                 if (params.len == args.len and params[params.len - 1].get_type().isManaged()) {
                     try sema_borrow.checkWriteAccess(c, rec, node);
+                    // A call or a loop up the stack that borrows inside the old element (`&G.es[0].tags[0]`) marks
+                    // the container, as the element place of `@index_addr` does (N-52).
+                    try cy.sema_alias.checkWrite(c, rec.ir, node);
                 }
             }
             _ = try sema_local.declareHiddenLocal(c, "_res", res.type, res, node);

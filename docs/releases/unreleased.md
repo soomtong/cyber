@@ -1169,3 +1169,6 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   있는 동안 그 자리를 표시해 'Cannot change `G.xs` while a local borrows `G`, ...' panic이 난다. 마지막 사용 뒤의 대입은 된다.
 - 고침: 마지막 사용 판정이 주석과 문자열 글자 속 이름(`-- g is done`, `'g'`)을 사용으로 세지 않는다. 전에는 그런 줄까지 지역의
   빌림이 이어져 맞는 코드가 'Cannot change ... while a local borrows ...' 오류나 panic을 냈다.
+- 고침(findings N-52): 전역 리스트 원소를 통째로 대입(`G.es[0] = E{...}`)할 때 그 원소 안을 빌린 호출 · 루프 · 지역
+  (`tk(&G.es[0].tags[0])`, `for G.es[0].tags |&t|`)을 보지 않아 해제된 메모리를 읽었다. 이제 원소 필드 대입처럼
+  'Cannot change `G.es[0]` while a call or a loop up the stack borrows ...' panic이 난다.

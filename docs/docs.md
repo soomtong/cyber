@@ -5344,7 +5344,8 @@ for h.xs |x|:
     borrow receiver (`(if (c) W{p=&h.*} else W{p=h}).walk()`) are the compile error 'An argument borrows `h.*` behind a reference through the
     value of an `if` or `switch` expression, `?else` or `!else`, which this call can not check while it runs. Keep the value in a
     local first (`w := ...`), then pass it.' A local records it (see below).
-- Assigning a value that owns memory to an overlapping place panics: `g = v`, `h.xs = v`, `h.m[k] = v`, `g.append(v)`.
+- Assigning a value that owns memory to an overlapping place panics: `g = v`, `h.xs = v`, `h.m[k] = v`, `g.append(v)`,
+  and a whole element of a list whose fields are borrowed (`G.es[0] = E{...}` while a call borrows `G.es[0].tags[0]`).
   The message is 'Cannot change `g.xs` while a call or a loop up the stack borrows `h.xs`, which shares its memory: the
   borrow would point to freed memory. Change it after that call or loop ends.'
 - An exclusive borrow (`grow(&&h.xs)`, `h.*.clear()`) can not overlap a recorded borrow, and a shared borrow can not overlap

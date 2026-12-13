@@ -651,6 +651,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/ex_borrow_container_owner_use_error.cy");
     run.case("memory/assign_field_while_borrowed_error.cy");
     run.case("memory/assign_local_while_borrowed_error.cy");
+    run.case("memory/borrow_span_elem_error.cy");
+    run.case("memory/borrow_span_call_elem_error.cy");
+    run.case("memory/borrow_span_elem.cy");
     run.case("memory/assign_index_while_borrowed_error.cy");
     run.case("memory/borrow_container_outlive_error.cy");
     run.case("memory/move_while_borrowed_error.cy");

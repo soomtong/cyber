@@ -4991,6 +4991,16 @@ fn append_to(elem &int, arr &&Array[int]):
 ```
 The same holds for a template function and a generic method (`fn f(%T type, r &T, b &&Array[T])`).
 
+An element of a span borrows what the span borrows, so it keeps the owner borrowed after the span's last use too:
+```cy
+xs := {'a', 'b'}
+sp := xs.span()
+r := &sp[0]           -- also `r := &xs.span()[0]`
+xs = {'zz'}
+--> error: Expected exclusive access. There is another active borrow to `xs`.
+print(r.*)
+```
+
 The receiver and the arguments of an outer call are still borrowed while a later argument runs, so a call inside it can not exclusively borrow the same place, and neither can a `&&self` method called on it. The outer call would read the place after it changed:
 ```cy
 type V:

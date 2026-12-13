@@ -229,6 +229,21 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
         res.addressable = true;
 
         if (res.type.isPointer() or res.type.kind() == .borrow) {
+            if (res.type.isPointer() and res.resType == .value and res.data.value.parent_local == null and
+                sema.isSpanLike(c, leftT))
+            {
+                // `Span.@index_addr` returns a raw pointer into what the span borrows: a borrow of the element
+                // borrows from the span's owner (N-45, `r := &sp[0]` of `sp := xs.span()`). A span local that
+                // borrows is skipped: the element is not in it, and a borrow of it can outlive it (`best = &row[j]`
+                // of `row := rows[i].span()` in a loop).
+                var parent = left_res.recParentLocal();
+                while (parent) |id| {
+                    const local = c.varStack.items[id];
+                    if (local.parent_local == cy.NullId or !sema.isSpanLike(c, local.decl_t)) break;
+                    parent = local.parent_local;
+                }
+                res.data.value.parent_local = parent;
+            }
             return sema_expr.semaDeref(c, res, node);
         } else if (res.type.isInstanceOf(c.sema.ref_child_tmpl)) {
             const ptr_t = res.type.cast(.struct_t).fields_ptr[1].type;

@@ -1085,3 +1085,10 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   change the place ...'. 인덱스를 앞 문장에서 구한다.
 - 남은 구멍(findings N-43 · N-45): trait span의 `for`, 갈래 값 안의 원소 빌림(`if (c) &hh.items()[0] else ...`),
   `&hh.fst().*`, 값 지역 · 값 전역의 `&xs.span()[0]`은 여전히 해제된 메모리를 읽는다(이번 변경 전부터).
+
+## span 원소 빌림의 주인 (findings N-45)
+
+- 깨지는 변경(컴파일 오류): span의 원소 빌림(`r := &sp[0]`, `sp := xs.span()`)이 span이 빌린 주인을 빌린다. 전에는 주인이
+  없어 `r := &xs.span()[0]` · `r := &h.items()[0]`(`items() -> scope [&]str`) 뒤 `xs = {'zz'}`가 통과하고 `r.*`가 해제된
+  메모리를 읽었다. 이제 'Expected exclusive access. There is another active borrow to `xs`.'. span 지역의 마지막 사용 뒤에도
+  원소 빌림이 살아 있으면 주인을 바꿀 수 없다. 원소 빌림의 마지막 사용 뒤에는 바꿀 수 있다.

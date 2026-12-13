@@ -409,3 +409,19 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 - 기존 오탐(이번과 무관): `while hh.items().len() < 4: h2.xs = ...`는 조건의 `scope` 호출 표시가 본문 동안 남아 panic.
 - 테스트: `alias_scope_span_elem(_panic)`, `alias_scope_option_conv_panic`, `alias_scope_option_elem_panic`,
   `alias_scope_option_struct_panic`, `alias_trait_span_elem_error`, `alias_trait_option_conv_error`.
+
+## span 원소 빌림의 주인 (2026-12-13, findings N-45)
+
+- 빌림 검사기는 주인을 `ExprResult.parent_local`로 잇는다. `Span.@index_addr`(`ConstSpan`도)는 raw `Ptr[T]`를 돌려줘 주인이
+  없었고, `&sp[0]`은 주인 없는 `&T`가 되어 `bindBorrowLocal`이 아무것도 세지 않았다. `^T`와 무관하게 값 지역만으로 뚫렸다
+  (`sp := xs.span(); r := &sp[0]; xs = {...}`, `&xs.span()[0]`, `&h.items()[0]`).
+- 고침: `sema_access.semaIndexExpr`가 span 수신자의 `@index_addr` 포인터 결과에 수신자의 `parent_local`을 단다. `r`의 주인은
+  `borrowOwnerOf(sp)` = `xs`가 되고, `sp`의 빌림이 끝나도 `r`의 빌림이 `xs`에 남는다. N-43 리뷰가 처음 본 `_temp` 가설
+  (`semaEnsureAddressable`의 숨은 지역에 `bindBorrowLocal`)은 틀렸다.
+- 빌림을 가진 span 지역은 건너뛰고 그 `parent_local`로 올라간다(span 매개변수처럼 주인이 없으면 그 지역). 원소는 span
+  지역이 아니라 span이 빌린 메모리에 있다. 첫 판은 span 지역을 주인으로 두어 안쪽 블록의 `row := rows[i].span()`에서
+  `best = &row[j]`가 '`best` can not outlive `row`.'로 거절됐다(Fable 리뷰).
+- 리뷰: 남은 구멍 · crash · 누수 없음. 함께 닫힌 꼴: `&sp[1..][0]`, `B{r=&sp[0]}`, `if` 식 갈래, `for vv |s|: keep = &s[0]`,
+  `if o |s|:` 캡처. 그대로인 거절: `fn fill(out &&B, scope s [&]str): out.r = &s[0]`('The value behind `out` can not
+  outlive `s`.', `out.sp = s`와 같은 기존 규칙). `[&const]T`는 `@index_addr`가 없어 `&cs[0]`부터 거절된다.
+- 테스트: `borrow_span_elem_error`, `borrow_span_call_elem_error`, `borrow_span_elem`.

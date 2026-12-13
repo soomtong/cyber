@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 148개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 149개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -159,6 +159,7 @@
 - [os_error_names](project_os_error_names.md) — OS 오류의 표준 이름
 - [os_file_text_bytes](project_os_file_text_bytes.md) — `os` 파일 함수의 텍스트 · 바이트 이름
 - [os_files](project_os_files.md) — `os`: 파일 다루기 함수 보강
+- [seq_access_args](project_seq_access_args.md) — `first` · `get(i)` · `count(pred)`, enum 값의 `name()`, `parse_args`의 `--`와 모르는 옵션(종료 코드 2)
 - [os_walk](project_os_walk.md) — `os.Dir.walk`: 깊이 우선 Walker
 - [net](project_net.md) — `net` · `http`: 네트워크 모듈
 - [backend_server](project_backend_server.md) — 세 번째 용도: Node.js · Bun 대신 쓰는 백엔드. 리버스 프록시 · Redis 뒤의 API 백엔드로 한정

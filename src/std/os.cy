@@ -1520,37 +1520,63 @@ fn open_file(path str, mode OpenMode) -> Error!File:
             return last_error()
         return {fd=fd, guard=_fd_guard(as[int] fd)}
 
---| Returns a result that can be used to query args. 
---| `opts`: The name of options to match excluding the hyphen prefix. eg. `-path`
+--| Parses the command line arguments (`args()`). `opts` are the names of the options without the hyphen: `-path` and
+--| `-path=a.txt` are the option `path`. Every other argument goes to `rest` in order, the script path first.
+--| `--` ends the options: the arguments after it go to `rest` as they are. `-` alone and a negative number (`-5`) are
+--| arguments, unless `opts` names them. Any other argument that starts with `-` and is not in `opts` prints
+--| 'Unknown option `-x`.' with the options to stderr and exits with status 2, like Python `argparse` and Go `flag`.
 fn parse_args(opts []str) -> ArgsResult:
-    cmd_args := args()
+    return parse_args(opts, args())
 
+--| `parse_args` of the arguments `cmd_args` instead of those of the program (Python `parse_args(args)`, Go
+--| `FlagSet.Parse`). `rest` gets the arguments that are not options, from the first one.
+fn parse_args(opts []str, cmd_args []str) -> ArgsResult:
     arg_opts := []ArgOption{}
     rest := []str{}
 
-    for 0..cmd_args.len() |i|:
-        arg := cmd_args[i]
-        -- An empty argument (`''`) is not an option.
-        if arg.len() > 0 and arg[0] == '-':
-            name_pair := arg[1..]
-            val := ''
-            name_end := name_pair.len()
-            if name_pair.index('=') |ii|:
-                name_end = ii
-                val = name_pair[ii+1..]
-            name := name_pair[0..name_end]
-            if !opts.contains(name):
-                rest += arg
-                continue
-
-            arg_opts += {name=name, value=val}
-        else:
+    only_rest := false
+    for cmd_args |arg|:
+        if only_rest:
             rest += arg
+            continue
+        if arg == '--':
+            only_rest = true
+            continue
+        -- An empty argument (`''`) and `-` (often stdin) are not options.
+        if arg.len() < 2 or arg[0] != '-':
+            rest += arg
+            continue
+        name_pair := arg[1..]
+        val := ''
+        name_end := name_pair.len()
+        if name_pair.index('=') |ii|:
+            name_end = ii
+            val = name_pair[ii+1..]
+        name := name_pair[0..name_end]
+        if opts.contains(name):
+            arg_opts += {name=name, value=val}
+            continue
+        -- A negative number is an argument: `-5`, `-.5`.
+        c0 := name_pair[0]
+        if (c0 >= '0' and c0 <= '9') or c0 == '.':
+            rest += arg
+            continue
+        unknown_option(arg, opts)
 
     return ArgsResult{
         opts = arg_opts,
         rest = rest,
     }
+
+-fn unknown_option(arg str, opts []str) -> never:
+    if opts.len() == 0:
+        eprint('Unknown option `%{arg}`. The script takes no options. Put `--` before arguments that start with `-`.')
+    else:
+        names := []str{}
+        for opts |o|:
+            names += '-' + o
+        eprint('Unknown option `%{arg}`. Options: %{names.join(', ')}. Put `--` before arguments that start with `-`.')
+    exit(2)
 
 --| Returns the entries of the directory at `path`, sorted by name (byte order), without `.` and `..`. It lists one
 --| directory: `Dir.walk` goes below it. For a large directory read one entry at a time with `Dir.iterator`.

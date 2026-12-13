@@ -102,7 +102,8 @@ str (strings do not change; every method returns a new value):
 
 []T:
 
-- `xs.len()`, `xs.contains(x)`, `xs.index(x)` gives `?int`, `xs.last()`
+- `xs.len()`, `xs.contains(x)`, `xs.index(x)` gives `?int`, `xs.first()` and `xs.last()` (panic when empty)
+- `xs.get(i)` gives `?T`, `none` when `i` is out of range: `args.get(1) ?else 'default'`. `xs.count(|x| x > 2)` counts the elements that match
 - `xs.join(sep)` for `[]str`, gives `str`
 - `xs.append(x)`, `xs.insert(i, x)`, `xs.remove(i)`, `xs.clear()`, `xs.pop()` gives `?T`: each changes `xs` in place. `xs = xs.remove(0)` is a compile error
 - `xs.appended(x)`, `xs.inserted(i, x)`, `xs.removed(i)`, `xs + x`: each gives a new list and leaves `xs` as it was
@@ -157,7 +158,7 @@ list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` an
 `core` is always loaded. Import the others with `use name`:
 
 - `math`, `test`, `io`
-- `os`: files, directories, environment, processes, `os.args()`. `cli` reads lines and runs the REPL.
+- `os`: files, directories, environment, processes, `os.args()`. `os.parse_args({'min', 'dry'})` reads `-min=3` and `-dry` (`get`, `contains`, `rest` with the script path first) and exits with status 2 on an unknown option; `--` ends the options. `cli` reads lines and runs the REPL.
   Text files: `os.read_file(p)!` returns `str`, `os.write_file(p, s)!`. Bytes: `os.read_file_bytes`, `os.write_file_bytes`.
   Programs: `os.cmd({'git', 'status'}).read()!` returns the stdout as `str`, `.run()!` lets the output through, and `.run_status()!` returns `out`, `err` and `code` without an error for a failed exit. Chain `.pipe(os.cmd({...}))`, `.dir(path)`, `.env(name, value)`, `.stdin(text)`, `.stdin_file(path)`, `.stdout_file(path)`, `.stderr_file(path)` and `.timeout(time.seconds(5))` before it. A command that runs past its limit is stopped with `error.TimedOut`. To read the output while a program runs, `p := cmd.start()!` then `for p.lines() |line|: ... else |err|: ...` (the `else` block is required for an iterator that can fail), and `p.wait()!` or `p.kill()` at the end. There is no shell: pass every argument as its own string, and use `pipe` instead of `|`. A failed exit is `error.ExitStatus`, a missing program `error.NotFound`.
 - `json`, `toon`: parse and stringify, with a value tree.
@@ -350,6 +351,8 @@ fn label(l Level) -> str:
         case .high: return 'H'
 
 print(label(Level.high))
+print(Level.high.name())             -- high (the case name)
+print(Level.from_name('low') ?else Level.high)
 
 -- A switch expression gives a value; a case may leave instead.
 total := 0

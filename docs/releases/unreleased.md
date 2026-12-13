@@ -1209,3 +1209,15 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   읽었다. 이제 `r := &G.xs[0]`과 같은 컴파일 오류다. `out.p, n = &G, 1`(빌림 매개변수 `out`)도 `out.p = &G`와 같은 오류다.
 - 고침: 필드에 전역 리스트 안의 빌림을 대입하면(`w.p = &G.xs[0]`) 통과해 `G.xs = {}` 뒤 해제된 메모리를 읽었다. 이제 리터럴
   `W{p=&G.xs[0]}`과 같은 컴파일 오류다.
+
+## 원소 읽기 `first` · `get` · `count`, enum 값의 `name()`, `parse_args`의 `--`
+
+- 새로 생김: `xs.first()`(빈 목록이면 `last()`처럼 panic), `xs.get(i) -> ?T`(범위 밖이면 `none`), `xs.count(pred)`(조건이
+  참인 원소 수). `Slice` · `Array` · `[&]T` · `[&const]T`에 있고, span 둘에는 `last()`도 생겼다.
+- 새로 생김: 모든 enum 값의 `e.name()`이 선언한 case 이름을 준다(`Fruit.kiwi.name()`은 `'kiwi'`, `str(e)`는 그대로
+  `'Fruit.kiwi'`). enum이 직접 선언한 `name`이 먼저다.
+- 깨지는 변경: `os.parse_args`가 `opts`에 없는 `-x`를 만나면 'Unknown option `-x`. Options: ...'를 stderr에 찍고 종료 코드 2로
+  끝난다. 전에는 조용히 `rest`에 넣었다. `--` 뒤의 인자는 옵션으로 읽지 않고 모두 `rest`로 간다. `-` 하나와 음수(`-5`)는
+  인자다. 모르는 옵션을 넘겨받던 스크립트는 `opts`에 이름을 더하거나 `--` 뒤에 둔다.
+- 새로 생김: `os.parse_args(opts, cmd_args)`가 주어진 인자 목록을 읽는다(시험 · 하위 명령).
+- `src/tools/cbindgen.cy`: clang 인자는 `-clang=-I...`로 준다(전에는 `-clang -I...`).

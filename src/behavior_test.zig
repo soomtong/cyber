@@ -808,6 +808,7 @@ fn test_types(run: *Runner) void {
     run.case("types/enum_dup_case_error.cy");
     run.case("types/enums.cy");
     run.case("types/enum_cases.cy");
+    run.case("types/enum_value_name.cy");
     run.case("types/enum_keyword_case.cy");
     run.case("types/func_return_type_error.cy");
     run.case("types/func_param_type_undeclared_error.cy");
@@ -1057,6 +1058,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).
             run.case("modules/os_error_set.cy");
+    run.case("modules/os_parse_args.cy");
             run.case("modules/os_error_compare_old_name_error.cy");
             run.case("modules/os_error_propagate_utf8_error.cy");
             run.case("modules/os_error_propagate_exit_error.cy");
@@ -1310,6 +1312,7 @@ fn test_core(run: *Runner) void {
     run.case("core/slice_eq.cy");
     run.case("core/slice_eq_no_eq_error.cy");
     run.case("core/slice_max_min.cy");
+    run.case("core/slice_first_get_count.cy");
     run.case("core/slice_max_no_less_error.cy");
     run.case("core/slice_max_no_copy_error.cy");
     run.case("core/append_aliases.cy");

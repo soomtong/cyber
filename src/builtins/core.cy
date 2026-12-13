@@ -1890,6 +1890,19 @@ fn (&&Slice[]) ensure_cap(new_cap int):
 fn (&Slice[]) index(needle T) -> ?int:
     return self.span().index(needle)
 
+--| The first element. Panics when the slice is empty, like `xs[0]`: `xs.get(0)` gives `none` instead.
+fn (&Slice[]) first() -> T:
+    return self[0]
+
+--| The element at `idx`, or `none` when `idx` is out of range (negative or not less than `len()`). `xs[idx]` panics
+--| there instead: `args.get(1) ?else 'default'`.
+fn (&Slice[]) get(idx int) -> ?T:
+    return self.span().get(idx)
+
+--| The number of elements for which `pred` is true: `xs.count(|x| x > 2)`. `pred` is called once for each element.
+fn (&Slice[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
+    return self.span().count(pred)
+
 --| Inserts a value at index `idx` in place.
 fn (&&Slice[]) insert(idx int, val T):
     if idx.ugt(self._len):
@@ -2156,6 +2169,26 @@ fn (&ConstSpan[]) contains(needle T) -> bool:
 fn (&ConstSpan[]) index(needle T) -> ?int:
     return self.view().index(needle)
 
+--| The first element. Panics when the span is empty: `xs.get(0)` gives `none` instead.
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) first() -> T:
+    return self.view().first()
+
+--| The last element. Panics when the span is empty.
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) last() -> T:
+    return self.view().last()
+
+--| The element at `idx`, or `none` when `idx` is out of range.
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) get(idx int) -> ?T:
+    return self.view().get(idx)
+
+--| The number of elements for which `pred` is true: `xs.count(|x| x > 2)`.
+#[cond=type.is_copyable(T)]
+fn (&ConstSpan[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
+    return self.view().count(pred)
+
 --| Returns a new string that joins the elements, each as `str(x)` gives it, with `separator`.
 fn (&ConstSpan[]) join(sep str) -> str:
     return self.view().join(sep)
@@ -2273,6 +2306,44 @@ fn (&Span[]) join(sep str) -> str:
 
 fn (&Span[]) index(needle T) -> ?int:
     return (as[Ptr[T]] self.base)[0..self.length].index(needle)
+
+--| The first element. Panics when the span is empty, like `xs[0]`: `xs.get(0)` gives `none` instead.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) first() -> T:
+    return self[0]
+
+--| The last element. Panics when the span is empty: `xs.get(xs.len() - 1)` gives `none` instead.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) last() -> T:
+    return self[self.length - 1]
+
+--| The element at `idx`, or `none` when `idx` is out of range (negative or not less than `len()`). `xs[idx]` panics
+--| there instead.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) get(idx int) -> ?T:
+    if idx < 0 or idx >= self.length:
+        return none
+    return (as[Ptr[T]] self.base)[idx]
+
+--| The number of elements for which `pred` is true: `xs.count(|x| x > 2)`. `pred` is called once for each element.
+#[cond=type.is_copyable(T)]
+fn (&Span[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
+    buf := as[Ptr[T]] self.base
+    n := 0
+    for 0..self.length |i|:
+        if pred.*(buf[i]):
+            n += 1
+    return n
+
+--| The number of elements for which `pred` is true. An element that can not be copied is passed by borrow.
+#[cond=!type.is_copyable(T)]
+fn (&Span[]) count(pred &OpaqueFunc[fn(&T) -> bool]) -> int:
+    buf := as[Ptr[T]] self.base
+    n := 0
+    for 0..self.length |i|:
+        if pred.*(&buf[i]):
+            n += 1
+    return n
 
 fn (&Span[]) iterator() -> int:
     return 0
@@ -2898,6 +2969,26 @@ fn (&&Array[]) ensure_unused_cap(unused int):
 #[cond=type.is_copyable(T)]
 fn (&Array[]) index(needle T) -> ?int:
     return self[..].index(needle)
+
+--| The first element. Panics when the array is empty: `xs.get(0)` gives `none` instead.
+#[cond=type.is_copyable(T)]
+fn (&Array[]) first() -> T:
+    return self[0]
+
+--| The element at `idx`, or `none` when `idx` is out of range (negative or not less than `len()`).
+#[cond=type.is_copyable(T)]
+fn (&Array[]) get(idx int) -> ?T:
+    return self[..].get(idx)
+
+--| The number of elements for which `pred` is true: `xs.count(|x| x > 2)`.
+#[cond=type.is_copyable(T)]
+fn (&Array[]) count(pred &OpaqueFunc[fn(T) -> bool]) -> int:
+    return self[..].count(pred)
+
+--| The number of elements for which `pred` is true. An element that can not be copied is passed by borrow.
+#[cond=!type.is_copyable(T)]
+fn (&Array[]) count(pred &OpaqueFunc[fn(&T) -> bool]) -> int:
+    return self[..].count(pred)
 
 --| Inserts a value at index `idx`.
 fn (&&Array[]) insert(idx int, val T):
@@ -5878,6 +5969,10 @@ fn EnumFns[] :: cases() -> [meta.enum_values(E).len()]E:
     #for 0..meta.enum_values(E).len() |i|:
         res[#{i}] = #{meta.enum_values(E)[i]}
     return res
+
+--| The name of the case as declared, without the type: `Fruit.kiwi.name()` is `'kiwi'`. `str(e)` is `'Fruit.kiwi'`.
+fn EnumFns[] :: name(e E) -> str:
+    return meta.enum_name(e)
 
 --| The case named `name`, or `none`: `Fruit.from_name('kiwi')` is `.kiwi`. The name is the case as declared.
 fn EnumFns[] :: from_name(name str) -> ?E:

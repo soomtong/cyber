@@ -6,7 +6,7 @@ use cy
 use c
 
 -- usage: ./cbindgen.cy -o=llvm.cy /path/to/LLVM.h -lib-path='libLLVM.dylib' -strip-prefix=LLVM
--- `-clang -I/opt/homebrew/Cellar/llvm/20.1.7/lib/clang/20/include` if missing libc headers.
+-- `-clang=-I/opt/homebrew/Cellar/llvm/20.1.7/lib/clang/20/include` if missing libc headers (repeat `-clang=` for more).
 
 use clang 'clang_bs.cy'
 
@@ -17,7 +17,7 @@ global args os.ArgsResult = { opts={}, rest={} }
 global prefix str = ''
 global reserved_keywords Map[str, bool] = {}
 
-args = os.parse_args({'o', 'lib-path', 'strip-prefix'})
+args = os.parse_args({'o', 'lib-path', 'strip-prefix', 'clang'})
 prefix = args.get('strip-prefix') ?else 'DONT_MATCH'
 reserved_keywords = {
     type = true,
@@ -157,14 +157,7 @@ global structs []str = {}
 global funcs []Function = {}
 
 fn getClangArgs() -> []str:
-    clang_args := []str{}
-    i := 0
-    while i < args.rest.len():
-        if args.rest[i] == '-clang':
-            i += 1
-            clang_args += args.rest[i]
-        i += 1
-    return clang_args
+    return args.get_all('clang')
 
 fn getTranslationUnit(headerPath str) -> !Ptr[void]:
     clang_args := getClangArgs()

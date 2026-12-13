@@ -1768,6 +1768,17 @@ type, the `_by_key` forms on the key type: 'The key type `P` of `max_by_key` has
 each element. They return a copy of the element, so they are not available for elements that can not be copied ('`max_by_key`
 returns a copy of an element, and the element type `Array[int]` can not be copied.').
 
+`first()` and `last()` read the ends and panic on an empty slice, like `xs[0]`. `get(i)` reads an element or gives `none`
+when `i` is out of range (negative or not less than `len()`), so an optional argument or the first element of a list that can be
+empty reads without a length check. `count(pred)` counts the elements for which `pred` is true (Rust `filter().count()`,
+Nim `countIt`). They are also on `Array`, `[&]T` and `[&const]T`:
+```cy
+xs := []int{3, 1, 4, 1, 5}
+print(xs.first())                --> 3
+print(xs.get(9) ?else -1)        --> -1
+print(xs.count(|x| x > 2))       --> 3
+```
+
 `append`, `insert`, `remove`, `clear`, `size_down`, `size_up` and `+=` change the slice in place and return nothing.
 `appended`, `inserted`, `removed` and `+` return a new slice and leave the receiver as it was:
 ```cy
@@ -3086,7 +3097,7 @@ switch act:
     case .`return`: take_back()
 ```
 
-`str(e)` gives the same text as interpolation, so `Base.cases().join(', ')` is `Base.bin, Base.dec, Base.hex`. An enum that declares its own `fn E :: cases()` gets that one. The same goes for `fn E :: from_name(...)`. A list of some of the cases names the type on the first one only:
+Every enum value has `e.name()`, the case as declared without the type: `Base.hex.name()` is `'hex'` when `Base` does not declare its own `name` as above. `str(e)` gives the same text as interpolation, so `Base.cases().join(', ')` is `Base.bin, Base.dec, Base.hex`. An enum that declares its own `fn E :: cases()` gets that one. The same goes for `fn E :: from_name(...)`. A list of some of the cases names the type on the first one only:
 ```cy
 for {Base.bin, .hex} |b|:
     print(b.name())
@@ -7267,6 +7278,20 @@ fn ask_count() -> !?int:
 
 fn main() -> !void:
     n := ask_count()! ?else os.exit(1)
+```
+
+`os.parse_args(opts)` reads options in the form `-name` and `-name=value`, where `opts` are the names without the hyphen. The
+other arguments go to `rest` in order, the script path first. `--` ends the options, and `-` alone and a negative number
+(`-5`) are arguments. An argument that starts with `-` and is not in `opts` prints 'Unknown option `-x`. Options: -min, -dry.
+...' to stderr and ends the program with status 2, like Python `argparse` and Go `flag`:
+```cy
+use os
+
+args := os.parse_args({'min', 'dry'})
+min := int.parse(args.get('min') ?else '1') !else os.exit(1)
+dry := args.contains('dry')
+for args.rest[1..] |path|:
+    print(path)
 ```
 
 ## Builtin modules.

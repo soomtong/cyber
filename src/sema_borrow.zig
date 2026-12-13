@@ -608,17 +608,26 @@ pub fn codeText(text: []u8) void {
                     break;
                 }
                 if (text[i] == '%' and i + 1 < text.len and text[i + 1] == '{') {
-                    // Keep the interpolated expression up to its closing brace.
+                    // Keep the interpolated expression up to its closing brace. A string in it is blanked like
+                    // one outside (`'%{f('}')}'`), so that its braces do not end the expression.
+                    i += 1;
                     var depth: usize = 0;
-                    while (i < text.len) : (i += 1) {
-                        if (text[i] == '{') depth += 1;
-                        if (text[i] == '}') {
+                    while (i < text.len) {
+                        const ich = text[i];
+                        if (ich == '\'' or ich == '"' or ich == '`') {
+                            i = blankString(text, i);
+                            continue;
+                        }
+                        if (ich == '{') depth += 1;
+                        if (ich == '}') {
                             depth -= 1;
                             if (depth == 0) {
                                 i += 1;
                                 break;
                             }
                         }
+                        if (ich == '\n') break;
+                        i += 1;
                     }
                     continue;
                 }
@@ -630,6 +639,41 @@ pub fn codeText(text: []u8) void {
         }
         i += 1;
     }
+}
+
+/// Blanks the single-line string that starts at `start` (a quote) inside an interpolation, its own interpolations
+/// kept, and returns the index after it.
+fn blankString(text: []u8, start: usize) usize {
+    const q = text[start];
+    var i = start + 1;
+    while (i < text.len and text[i] != '\n') {
+        if (text[i] == '\\' and q != '`') {
+            text[i] = ' ';
+            if (i + 1 < text.len and text[i + 1] != '\n') text[i + 1] = ' ';
+            i += 2;
+            continue;
+        }
+        if (text[i] == q) return i + 1;
+        if (q != '`' and text[i] == '%' and i + 1 < text.len and text[i + 1] == '{') {
+            // Nested interpolations keep their code, up to the matching brace.
+            var depth: usize = 0;
+            i += 1;
+            while (i < text.len and text[i] != '\n') : (i += 1) {
+                if (text[i] == '{') depth += 1;
+                if (text[i] == '}') {
+                    depth -= 1;
+                    if (depth == 0) {
+                        i += 1;
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        text[i] = ' ';
+        i += 1;
+    }
+    return i;
 }
 
 /// How many times the code `text` (`codeText`) names the local `name`. A field name of a literal (`P{hit=1}`) is no

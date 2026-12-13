@@ -1215,12 +1215,12 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global
             continue;
         }
         const anchor = findAnchor(p.place).?;
-        const copy = clonePlace2(c, anchor, true) catch |err| {
+        const copy = cloneAnchor(c, anchor) catch |err| {
             if (err != error.Unexpected) return err;
             return reportUnheldPlace(c, p.node);
         };
         if (!livePlace(c, copy)) return reportUnheldPlace(c, p.node);
-        const held = (try anchorOf(c, try refTarget(c, copy), null, p.node)) orelse continue;
+        const held = (try anchorOf(c, copy, null, p.node)) orelse continue;
         _ = try mark(c, held, p.ex, p.node, null);
     }
     return true;
@@ -1885,13 +1885,13 @@ fn dropUnanchored(places: *std.ArrayListUnmanaged(BorrowedPlace)) void {
 /// held in a hidden local (`first(&self.h.xs)`) is read again from where the call read it.
 fn holdPlace(c: *cy.Chunk, owner: sema.LocalId, p: BorrowedPlace) !?sema.LocalId {
     const anchor = keptAnchor(p.place) orelse return null;
-    const copy = clonePlace2(c, anchor, true) catch |err| {
+    const copy = cloneAnchor(c, anchor) catch |err| {
         if (err != error.Unexpected) return err;
         return reportUnheldPlace(c, p.node);
     };
     if (!livePlace(c, copy)) return reportUnheldPlace(c, p.node);
     const first: sema.LocalId = @intCast(c.varStack.items.len);
-    const held = (try anchorOf(c, try refTarget(c, copy), null, p.node)) orelse return null;
+    const held = (try anchorOf(c, copy, null, p.node)) orelse return null;
     _ = try mark2(c, held, p.ex, true, p.node, null);
     try c.alias_holds.append(c.alloc, .{ .owner = owner, .first = first, .end = @intCast(c.varStack.items.len) });
     return first;
@@ -2055,10 +2055,12 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
     }
 }
 
-/// The target of a reference that `findAnchor` gave for a list behind it (`p` of `p[0]`), else `anchor`.
-fn refTarget(c: *cy.Chunk, anchor: *ir.Expr) !*ir.Expr {
-    if (!anchor.type.isRefPointer()) return anchor;
-    return c.ir.newExpr(.deref, anchor.type.cast(.pointer).child_t, anchor.node, .{ .expr = anchor });
+/// A copy of the anchor that `findAnchor` gave (`clonePlace2`). For a list behind a reference it gave the index call
+/// (`@index_addr(p, 0)` of `p[0]`, `p ^[]E`): the target of the reference (`p.*`).
+fn cloneAnchor(c: *cy.Chunk, anchor: *ir.Expr) !*ir.Expr {
+    if (anchor.code != .call) return clonePlace2(c, anchor, true);
+    const ptr = try clonePlace2(c, anchor.cast(.call).args[0], true);
+    return c.ir.newExpr(.deref, ptr.type.cast(.pointer).child_t, ptr.node, .{ .expr = ptr });
 }
 
 /// `anchorOf` without holding the pointer: the anchor of `place`, or null.
@@ -2086,9 +2088,9 @@ fn findAnchor(place: *ir.Expr) ?*ir.Expr {
                     const call = inner.cast(.call);
                     if (call.numArgs == 0) return null;
                     const rec = call.args[0];
-                    // A list behind a reference (`p[0]` of `p ^[]E`, `anchorOf`): the reference, whose target a mark
-                    // reads (`refTarget`).
-                    if (rec.code != .address_of) return if (rec.type.isRefPointer()) rec else null;
+                    // A list behind a reference (`p[0]` of `p ^[]E`, `anchorOf`): the index call, whose reference's
+                    // target a mark reads (`cloneAnchor`).
+                    if (rec.code != .address_of) return if (rec.type.isRefPointer()) inner else null;
                     cur = rec.cast(.address_of).expr;
                     anchor = cur;
                     continue;

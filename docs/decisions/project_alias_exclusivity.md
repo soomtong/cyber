@@ -521,6 +521,17 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
     `global_place_res`를 봄). 본문의 변경은 panic으로 잡혀 건전하다.
   - 남은 오탐: 다시 묶어 표시가 끝난 지역(`var gg &H = &G; ...; gg = &d`)도 lambda 캡처가 거부된다(`holdsMark`가 항목만 봄).
   - 시험 `alias_global_cond_borrow`, `alias_global_literal_branch_panic`, `global_out_param_store_error`.
+- 세션 3 리뷰(Fable, N-54 · N-55 · `prev`) 반영:
+  - 회귀: `findAnchor`가 참조 수신자에 참조 자체를 돌려주고 표시 쪽이 `^T` 타입이면 무조건 `deref`로 감싸, 원래 앵커였던
+    `^T` 필드 슬롯(`r := &a.n.r`)의 표시가 대상 리스트로 옮겨 갔다(슬롯을 든 객체가 해제돼 use-after-free). 이제 `findAnchor`는
+    인덱스 호출(`@index_addr(p, 0)`)을 돌려주고 `cloneAnchor`가 그 경우에만 `p.*`를 만든다(`alias_ref_field_slot_borrow`).
+  - 구멍: 한 대입이 주인 둘을 주면(`prev = if (c) x else &d[0]`) 첫 주인만 봐 완화가 둘째를 가렸다. 이제 얻은 주인마다
+    검사한다(`checkLoopOwner`, `borrow_loop_prev_two_owners_error`). 주인이 참조 · 포인터면 완화하지 않는다(`for p.* |&x|`,
+    루프 표시가 끝난 뒤 다른 참조로 바뀔 수 있다. 같은 뿌리의 기존 구멍은 N-57).
+  - 구멍: callee가 매개변수 대상의 지역 재빌림으로 `&G`를 쓰면(`o := &&out.*; o.p = &G`) 통과했다. 빌림 지역을 따라 올라가
+    출처가 함수 밖이거나 매개변수면 같은 컴파일 오류(`global_out_param_reborrow_error`).
+  - 남은 것: `getRef()[0] = E{...}`(N-54 행), N-57, N-58(다중 대입 재묶음의 컴파일러 panic), 조건 인자 안쪽 갈래의 오탐
+    (`cnt(if (c) &G else &K)`), 블록 안 `o := &&w; o.p = &G` 오류 문구가 '... past this block'으로 나옴.
 - N-56(`[]T` 사본의 버퍼 공유)은 고치지 않았다. 사본이 버퍼를 나누는 것은 결정(`project_slice_append_aliasing.md` 결정 4)이고,
   이름 단위 검사로는 닿지 않는다. 고친다면 원소 쓰기 때 사본(쓰기 시 복사)이나 버퍼 단위 표시가 필요해 1.0 전 설계 항목으로 둔다.
 

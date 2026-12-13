@@ -940,3 +940,60 @@ first(&h2))`, 사용자에게 알림). 저장소 `.cy` 1491개 컴파일 결과 
 - 리뷰 재현(세션 끝나면 사라질 수 있음): `/private/tmp/claude-501/s/968447720325/scratchpad/review43/`(N-43 남은 꼴 ·
   N-45), `review42/`(N-42 옛 재현 복사본)
 
+
+## 2026-12-13 HANDOFF에서 옮김: 빌림 마감 계획 세션 2와 계획 원문
+
+## 완료된 작업 (2026-12-13 다섯 번째 세션 = 마감 계획 세션 2)
+
+- [x] N-47 · N-48 `03d891f1`: unwrap 캡처(`semaCaptureUnwrap`)와 호출 인자(`markCallArgs`의 `borrowsIntoGlobalBufferByLocal`)의
+  전역 버퍼 빌림은 컴파일 오류, 갈래 값 span의 원소(`keptPlaces`가 앵커 없는 자리를 먼저 버림) · 순회(`markLoopBranches`)는 표시.
+  덤으로 `take(G.get_or_put(k, v))`. 세션 1이 받아들인 `show(if (c) &G.items()[0] else ...)`는 같은 구멍이라 이제 오류
+- [x] Fable 리뷰 → N-49 · N-50 · N-51 `0a8f10ee`: 감싼 갈래 iterable(`readsBranchResult`), 전역 원소 span 순회와 `for` 머리의
+  전역 버퍼 규칙(`globalBufferRoot`), 갈래 결과 `_temp` 사본 되짚기(`noteTempSrc`) · 전역 자리 갈래(`global_place_res`),
+  `gg := &G`를 지역이 사는 동안 표시(`keptAnchor`)
+- [x] 재리뷰 + 자동 보안 리뷰 → `332715c5`: `root` 버그, 표시할 수 없는 갈래 iterable(`global_unmarked_res`), 루프가 전역 전체를
+  표시하던 오탐(`markLoopGlobalCall`), 마지막 사용 판정이 주석 · 문자열 속 이름을 세던 것(`lastNamingStmt` + `codeText`),
+  `[N]T` 전역 원소. 시험 18개, `task test` 1526/1526. 저장소 `.cy` 1674개 전후 비교(재리뷰, `0a8f10ee` 기준)에서 바뀐 것은 새 시험뿐.
+  tars-agent `a741aa9`. 결정 `project_alias_exclusivity.md` "전역 리스트를 빌린 캡처 · 인자와 갈래 값 span"
+- 리뷰 재현: `/private/tmp/claude-501/s/633146590851/scratchpad/review_s2/`, `review_s3/`(`pre.cy` + `<이름>.body`), 세션 끝나면
+  사라질 수 있음. 꼴은 등록부 N-49 ~ N-53 행에 적었다
+- 하지 못한 세션 2 항목: `prev` 꼴 오탐, 대입 뒤 `break`, 안전 쪽 오탐 판정, `deepRef` 갈래 결정(아래 세션 3에 옮김)
+
+
+
+## 마감 계획 (세 세션, 사용자 결정 2026-12-13)
+
+목표는 지금 열린 빌림 목록을 닫고 규칙을 문서(`docs.md` · 결정 문서)로 확정하는 것이다. 리뷰가 새 구멍을 찾으면(지금까지
+리뷰마다 한두 개) 등록부에 N-번호로 올리고, 같은 세션에 닫을 수 있으면 닫고 아니면 다음 세션 목록 앞에 넣는다. 세션마다 끝에
+HANDOFF를 갱신하고 계획 대비 진행을 적는다.
+
+### 세션 1 · 2: 끝 (위 "완료된 작업", 앞 세션은 `docs/history/handoff-archive-2026-12.md` 끝 절)
+
+계획 대비: 세션 2는 N-47 · N-48을 닫았지만 리뷰 두 번이 같은 계열(전역 · 갈래 값을 거친 빌림)에서 N-49 ~ N-53을 더 찾았다.
+셋은 닫았고 둘(N-52 · N-53)이 남았다. 오탐 정리 항목은 손대지 못했다. 이 계열은 꼴 대조라 리뷰마다 새 꼴이 나온다
+(N-42 때와 같은 양상). 세션 3에서 N-52 · N-53을 닫은 뒤에도 리뷰가 또 찾으면, 남은 꼴을 등록부 · 문서에 한계로 확정하고
+스펙 확정으로 넘어가는 편이 계획 안에 끝내는 길이다.
+
+### 세션 3: N-52 · N-53 + 남은 세션 2 항목 + trait span `for` + 스펙 확정 + verify
+
+- [ ] N-52: 표시된 전역 리스트 원소의 통째 대입(`G.es[0] = E{...}`)에 쓰기 표시 검사(`checkWrite`가 원소 자리를 보게).
+  재현 `review_s3/k01` · `k03` · `j15`
+- [ ] N-53: 전역 자리 빌림의 남은 흐름. 갈래 값 지역 바인딩(`gg := if (c) &G else &G`: `noteBorrowExpr`가 `keptAnchor`로
+  기록하면 `keptPlaces` 되돌아가기가 줍는다, 단 `checkBranchArg` 오탐 주의), 다중 선언 `_multi`, 호출 없는 갈래 경로의 빌림 순회,
+  중첩 갈래(`borrowsGlobalPlace`가 `.local`을 따라가게), 옵션 갈래 `.?`(N-50 `k09`), 클로저 캡처 · out 매개변수(한계로 남길 후보)
+- [ ] `var prev ?&str = none; for xs |&x|: ...prev...; prev = x` 받아들이기. 안: 얻은 주인을 바깥 문장의 숨은 지역(`_iterable`)이
+  루프 내내 빌리고(`heldByHidden`), 그 루프 안에서 다른 루프 앞 지역에 빌림을 담는 대입이 없고(앞뒤 모두), `scope` 함수면 주인이
+  `scope` 매개변수일 때만 허용. 위험: 루프 첫 패스에서 `prev`는 빌림이 없는 것으로 보여 그 사본(`keep = prev`)이 숨는다. 대입마다
+  루프 앞 지역에 빌림 타입을 쓰는 기록이 필요(`checkLoopOwners`는 얻은 주인이 있을 때만 불림). `&&` 인자로 빌림을 담는 호출도 막아야 함
+- [ ] 대입 뒤 바로 `break`하는 꼴(`found = y; ...; break`) 완화 여부
+- [ ] 오탐(안전 쪽) 정리할지 판정: `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값 과포함, 재대입한 깊은 지역,
+  읽기만 하는 `cfg := &Config` 동안의 `Config` 변경 panic(N-51), 갈래 안 길이만 읽은 안쪽 갈래 표시(`review_s2/m05`),
+  `get_or_put` 결과의 프로그램 메서드 호출 오류(`review_s2/d04`)
+- [ ] `deepRef`의 꼴별 갈래(식 자체 경로용)를 남길지 걷어낼지 결정
+- [ ] N-43 trait span `for`(`for d.items() |x|`): 런타임에 `heap.Trait.impl`의 객체 주소와 헤더 type id의 크기로 표시하는 안.
+  안 되면 지금처럼 남기고 등록부 · 문서에 한계로 확정
+- [ ] 스펙 확정: `docs.md` 빌림 절(Borrows · Changing a borrowed place through another name · Scope borrows, 전역 맵 절의
+  전역 버퍼 문단)을 한 번 읽고 규칙이 빠짐없이 · 모순 없이 적혔는지 정리. `project_borrow_model.md` · `project_alias_exclusivity.md`
+  남은 구멍 절 갱신, 등록부 N-행 상태 정리, `agent-guide.md` 영향 확인
+- [ ] 전체 `task verify`(마지막은 `e1d3da6d`), tars-agent TODO, cyber.nvim 영향(문법 변경 없으면 없음)
+

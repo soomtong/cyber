@@ -432,9 +432,15 @@ pub fn checkLoopOwners(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, be
     if (id >= c.semaBlocks.items[loop].varStart) return;
     var held = try heldOwners(c, id);
     defer held.deinit(c.alloc);
-    const gained = for (held.items) |o| {
-        if (!heldBefore(before, o)) break o.owner;
-    } else return;
+    // Every owner that the statement gave (`prev = if (c) x else &d[0]`): one that the loop may carry does not hide
+    // another.
+    for (held.items) |o| {
+        if (heldBefore(before, o)) continue;
+        try checkLoopOwner(c, id, written, o.owner, start, loop, node);
+    }
+}
+
+fn checkLoopOwner(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, gained: sema.LocalId, start: usize, loop: usize, node: *ast.Node) !void {
     var i = c.semaBlocks.items.len;
     while (i > start) {
         i -= 1;
@@ -494,6 +500,10 @@ fn followedByBreak(c: *cy.Chunk, node: *ast.Node) bool {
 /// - in a `scope` function, `gained` is the `scope` parameter, the only owner that a returned borrow can have.
 fn loopKeepsHeldBorrow(c: *cy.Chunk, b: sema.Block, id: sema.LocalId, written: sema.LocalId, gained: sema.LocalId) !bool {
     if (written != id) return false;
+    // The target of a reference (`for p.* |&x|`) can be changed through another reference after the loop, which no
+    // mark covers once the loop ends.
+    const owner_t = c.varStack.items[gained].decl_t;
+    if (owner_t.isPointer() or owner_t.isRefPointer()) return false;
     if (!heldByHidden(c, gained, b.varStart)) return false;
     if (isPointedInto(c, id)) return false;
     const proc = c.proc();
@@ -743,14 +753,20 @@ pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprR
         // A borrow of a global has no owner to count, but the place is marked while the local keeps it
         // (`setp(&&w, &G)` writes `&G` into `w.p`, N-53).
         var target = left.recParentLocal() orelse return;
-        if (isBorrowLocal(c, target)) {
+        // Through a local borrow (`o := &&w; o.p = &G`, also `o := &&out.*`): the value that it points into keeps it.
+        var hops: usize = 0;
+        var unknown = false;
+        while (isBorrowLocal(c, target) and !c.varStack.items[target].inner.local.isParam) : (hops += 1) {
             const l = c.varStack.items[target];
-            if (!l.inner.local.isParam) {
-                // Through a local borrow (`o := &&w; o.p = &G`): the value that it points into keeps it.
-                target = if (l.borrow_via != cy.NullId) l.borrow_via else l.parent_local;
-                if (target == cy.NullId or isBorrowLocal(c, target)) return;
-                return cy.sema_alias.keepLocalBorrow(c, target, cy.NullId, right.ir);
+            const next = if (l.borrow_via != cy.NullId) l.borrow_via else l.parent_local;
+            // A borrow whose source is not a local of the function (a parameter's target, `o := &&out.*`).
+            if (next == cy.NullId or hops >= 16) {
+                unknown = true;
+                break;
             }
+            target = next;
+        }
+        if (unknown or isBorrowLocal(c, target)) {
             // Through a borrow parameter (`out.p = &G` of `out &&WH`) the caller keeps it, but sees no `&G` to mark,
             // as for `return &G` (N-53).
             if (borrowsGlobalPlace(c, right.ir) and storesManagedGlobal(right.ir)) {

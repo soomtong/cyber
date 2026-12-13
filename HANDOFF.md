@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-13): 빌림 건전성 마감 계획, 세션 2 끝(N-47 ~ N-51), 다음은 세션 3(N-52 · N-53 + 남은 세션 2 항목 + 스펙 확정)
+# HANDOFF (2026-12-13): 빌림 마감 계획 끝(세션 3, N-52 ~ N-55 · `prev` · `break` 완화 · 스펙 확정), 다음은 사용자 결정 대기 목록
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-13에 옮긴
 0.5.10 뒤 API 빈틈 ~ N-16). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은
@@ -7,12 +7,12 @@
 ## 목표
 
 Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 지금 흐름은 findings 등록부의 열린 결함(주로 빌림 ·
-배타성 건전성 구멍)을 하나씩 닫는 것. 사용자 결정(2026-12-13): 아래 "마감 계획"대로 세 세션 안에 빌림 버그 수정과 스펙
-확정을 끝낸다. 묻지 않고 계획 순서대로 진행한다.
+배타성 건전성 구멍)을 하나씩 닫는 것. 사용자 결정(2026-12-13)의 빌림 마감 계획(세 세션)은 세션 3으로 끝났다. 남은 빌림
+구멍은 등록부와 `docs.md`에 한계로 확정했다. 다음 흐름은 "사용자 결정 대기"에서 고른다.
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋 `332715c5`(세션 2). 작업 트리 깨끗.
+`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋은 세션 3 리뷰 반영(아래 `git log`). 작업 트리 깨끗.
 
 ## 현재 상태
 
@@ -22,25 +22,28 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
   `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
   깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `e1d3da6d`(16단계 모두 rc=0).
-- 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `7d84d87`(TODO에 cyber 변경 반영 항목들,
+- 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `5dd118d`(TODO에 cyber 변경 반영 항목들,
   push 안 함). 작업 트리 깨끗.
 
-## 완료된 작업 (2026-12-13 다섯 번째 세션 = 마감 계획 세션 2)
+## 완료된 작업 (2026-12-13 여섯 번째 세션 = 마감 계획 세션 3, 빌림 마감 끝)
 
-- [x] N-47 · N-48 `03d891f1`: unwrap 캡처(`semaCaptureUnwrap`)와 호출 인자(`markCallArgs`의 `borrowsIntoGlobalBufferByLocal`)의
-  전역 버퍼 빌림은 컴파일 오류, 갈래 값 span의 원소(`keptPlaces`가 앵커 없는 자리를 먼저 버림) · 순회(`markLoopBranches`)는 표시.
-  덤으로 `take(G.get_or_put(k, v))`. 세션 1이 받아들인 `show(if (c) &G.items()[0] else ...)`는 같은 구멍이라 이제 오류
-- [x] Fable 리뷰 → N-49 · N-50 · N-51 `0a8f10ee`: 감싼 갈래 iterable(`readsBranchResult`), 전역 원소 span 순회와 `for` 머리의
-  전역 버퍼 규칙(`globalBufferRoot`), 갈래 결과 `_temp` 사본 되짚기(`noteTempSrc`) · 전역 자리 갈래(`global_place_res`),
-  `gg := &G`를 지역이 사는 동안 표시(`keptAnchor`)
-- [x] 재리뷰 + 자동 보안 리뷰 → `332715c5`: `root` 버그, 표시할 수 없는 갈래 iterable(`global_unmarked_res`), 루프가 전역 전체를
-  표시하던 오탐(`markLoopGlobalCall`), 마지막 사용 판정이 주석 · 문자열 속 이름을 세던 것(`lastNamingStmt` + `codeText`),
-  `[N]T` 전역 원소. 시험 18개, `task test` 1526/1526. 저장소 `.cy` 1674개 전후 비교(재리뷰, `0a8f10ee` 기준)에서 바뀐 것은 새 시험뿐.
-  tars-agent `a741aa9`. 결정 `project_alias_exclusivity.md` "전역 리스트를 빌린 캡처 · 인자와 갈래 값 span"
-- 리뷰 재현: `/private/tmp/claude-501/s/633146590851/scratchpad/review_s2/`, `review_s3/`(`pre.cy` + `<이름>.body`), 세션 끝나면
-  사라질 수 있음. 꼴은 등록부 N-49 ~ N-53 행에 적었다
-- 하지 못한 세션 2 항목: `prev` 꼴 오탐, 대입 뒤 `break`, 안전 쪽 오탐 판정, `deepRef` 갈래 결정(아래 세션 3에 옮김)
+세션 2 원문과 계획 원문은 `docs/history/handoff-archive-2026-12.md` 끝 절.
 
+- [x] N-52 `dd188507`: 리스트 원소 통째 대입(`@set_index` 경로)에 `checkWrite`
+- [x] N-53 `abb9f924` + 리뷰 반영 `fae3fff6`: 전역 자리를 빌린 갈래 값 · 다중 선언 · `&&` 매개변수 쓰기 · 갈래 값 순회를 표시
+  (`Chunk.alias_global_created`는 갈래 값만), 안쪽 · 옵션 갈래 인자는 컴파일 오류, 표시를 가진 지역의 lambda 캡처는 컴파일 오류,
+  callee의 `out.p = &G`는 컴파일 오류
+- [x] N-54 · N-55 `a17fdde6`: 참조 수신자 리스트 원소(`p[0]` of `p ^[]E`)의 앵커, 호출 결과 span 원소 통째 대입은 컴파일 오류
+- [x] 완화: 앞 원소 기억(`prev`, `loopKeepsHeldBorrow`) `fae3fff6`, 대입 바로 뒤 `break`(`followedByBreak`) `f80ab62c`
+- [x] 판정 · 스펙 확정 `f80ab62c`: 안전 쪽 오탐 · `deepRef` · N-43 trait span 순회는 한계로(`project_alias_exclusivity.md`
+  "마감 판정"), `docs.md` 빌림 절 점검(낡은 문장 · 빠진 규칙 · 한계 목록 · 인용 형식) 반영
+- [x] 세션 3 리뷰 반영(이번 마지막 커밋): `refTarget` 회귀(`^T` 필드 슬롯 표시) → `cloneAnchor`, 한 대입의 주인 둘, 참조 목록
+  순회의 완화 제외, `o := &&out.*; o.p = &G`
+- Fable 리뷰 넷(N-52, N-53, N-54 · N-55 · `prev`) + 스펙 점검 + 자동 보안 리뷰(2번 `scope` 호출 갈래는 해당 없음 확인, 1번
+  텍스트 판정은 리뷰가 깨지 못함). 재현: `/private/tmp/claude-501/review_s4/`, `review_s5/r/`, `review_s6/r/`
+- tars-agent `cf3befc` · `5dd118d`(TODO), cyber.nvim 영향 없음(문법 변경 없음)
+- 열린 채 남긴 것(등록부): N-56(`[]T` 사본 버퍼 공유, 1.0 전 설계 항목), N-57(참조 목록 빌림 순회 뒤 다른 참조로 변경),
+  N-58(다중 대입 재묶음 컴파일러 panic), N-54의 `getRef()[0] = v`, 조건 인자 안쪽 갈래 오탐
 
 ## 시도했으나 실패한 / 피할 접근
 
@@ -52,60 +55,29 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - 시험 함수 안 지역 이름을 main 지역과 같게(`r`) 쓰면 N-44 오탐이 main 시험을 깨뜨린다. 새 시험에서는 이름을 달리 쓴다.
 - `use`는 예약어다(시험 함수 이름으로 못 씀).
 
-## 마감 계획 (세 세션, 사용자 결정 2026-12-13)
+## 빌림 다음 할 일
 
-목표는 지금 열린 빌림 목록을 닫고 규칙을 문서(`docs.md` · 결정 문서)로 확정하는 것이다. 리뷰가 새 구멍을 찾으면(지금까지
-리뷰마다 한두 개) 등록부에 N-번호로 올리고, 같은 세션에 닫을 수 있으면 닫고 아니면 다음 세션 목록 앞에 넣는다. 세션마다 끝에
-HANDOFF를 갱신하고 계획 대비 진행을 적는다.
+마감 계획(세 세션)은 끝났다. 남은 빌림 항목은 등록부 N-56 ~ N-58과 위 "열린 채 남긴 것". 사용자 결정 없이 고를 만한 것은
+N-58(컴파일러 panic, 다중 대입의 `parent_local` 정리)이다.
 
-### 세션 1 · 2: 끝 (위 "완료된 작업", 앞 세션은 `docs/history/handoff-archive-2026-12.md` 끝 절)
-
-계획 대비: 세션 2는 N-47 · N-48을 닫았지만 리뷰 두 번이 같은 계열(전역 · 갈래 값을 거친 빌림)에서 N-49 ~ N-53을 더 찾았다.
-셋은 닫았고 둘(N-52 · N-53)이 남았다. 오탐 정리 항목은 손대지 못했다. 이 계열은 꼴 대조라 리뷰마다 새 꼴이 나온다
-(N-42 때와 같은 양상). 세션 3에서 N-52 · N-53을 닫은 뒤에도 리뷰가 또 찾으면, 남은 꼴을 등록부 · 문서에 한계로 확정하고
-스펙 확정으로 넘어가는 편이 계획 안에 끝내는 길이다.
-
-### 세션 3: N-52 · N-53 + 남은 세션 2 항목 + trait span `for` + 스펙 확정 + verify
-
-- [ ] N-52: 표시된 전역 리스트 원소의 통째 대입(`G.es[0] = E{...}`)에 쓰기 표시 검사(`checkWrite`가 원소 자리를 보게).
-  재현 `review_s3/k01` · `k03` · `j15`
-- [ ] N-53: 전역 자리 빌림의 남은 흐름. 갈래 값 지역 바인딩(`gg := if (c) &G else &G`: `noteBorrowExpr`가 `keptAnchor`로
-  기록하면 `keptPlaces` 되돌아가기가 줍는다, 단 `checkBranchArg` 오탐 주의), 다중 선언 `_multi`, 호출 없는 갈래 경로의 빌림 순회,
-  중첩 갈래(`borrowsGlobalPlace`가 `.local`을 따라가게), 옵션 갈래 `.?`(N-50 `k09`), 클로저 캡처 · out 매개변수(한계로 남길 후보)
-- [ ] `var prev ?&str = none; for xs |&x|: ...prev...; prev = x` 받아들이기. 안: 얻은 주인을 바깥 문장의 숨은 지역(`_iterable`)이
-  루프 내내 빌리고(`heldByHidden`), 그 루프 안에서 다른 루프 앞 지역에 빌림을 담는 대입이 없고(앞뒤 모두), `scope` 함수면 주인이
-  `scope` 매개변수일 때만 허용. 위험: 루프 첫 패스에서 `prev`는 빌림이 없는 것으로 보여 그 사본(`keep = prev`)이 숨는다. 대입마다
-  루프 앞 지역에 빌림 타입을 쓰는 기록이 필요(`checkLoopOwners`는 얻은 주인이 있을 때만 불림). `&&` 인자로 빌림을 담는 호출도 막아야 함
-- [ ] 대입 뒤 바로 `break`하는 꼴(`found = y; ...; break`) 완화 여부
-- [ ] 오탐(안전 쪽) 정리할지 판정: `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값 과포함, 재대입한 깊은 지역,
-  읽기만 하는 `cfg := &Config` 동안의 `Config` 변경 panic(N-51), 갈래 안 길이만 읽은 안쪽 갈래 표시(`review_s2/m05`),
-  `get_or_put` 결과의 프로그램 메서드 호출 오류(`review_s2/d04`)
-- [ ] `deepRef`의 꼴별 갈래(식 자체 경로용)를 남길지 걷어낼지 결정
-- [ ] N-43 trait span `for`(`for d.items() |x|`): 런타임에 `heap.Trait.impl`의 객체 주소와 헤더 type id의 크기로 표시하는 안.
-  안 되면 지금처럼 남기고 등록부 · 문서에 한계로 확정
-- [ ] 스펙 확정: `docs.md` 빌림 절(Borrows · Changing a borrowed place through another name · Scope borrows, 전역 맵 절의
-  전역 버퍼 문단)을 한 번 읽고 규칙이 빠짐없이 · 모순 없이 적혔는지 정리. `project_borrow_model.md` · `project_alias_exclusivity.md`
-  남은 구멍 절 갱신, 등록부 N-행 상태 정리, `agent-guide.md` 영향 확인
-- [ ] 전체 `task verify`(마지막은 `e1d3da6d`), tars-agent TODO, cyber.nvim 영향(문법 변경 없으면 없음)
+- [ ] 전체 `task verify`(마지막은 `e1d3da6d`). 이번 세션 끝에 돌림, 결과는 아래 "현재 상태"
 
 ## 핵심 파일
 
-- `src/sema_alias.zig:1860` `checkReturnHops`, `:1930` `deepRef`, `:1999` `deepPlace`, `:1774` `isDeepLocal`: callee 쪽 검사
-- `src/sema_alias.zig:777` `scopeReceiver`(`call_trait` 갈래), `:140` `traitCallUnder`, `:873` `reportUnheldRef`, `:1601`
-  `collectPlaces`, `:1740` `dropHolds`(`alias_deep_locals` 정리)
-- `src/sema_borrow.zig:74` `checkReturnOwners`: 재설계 때 깊은 비트를 볼 자리(끝에서 `checkReturnHops` 호출)
-- `src/sema_stmt.zig:496` `deep_iter`, `:548` 캡처를 `noteDeepCapture`로 적는 곳
-- `src/chunk.zig` `alias_deep_locals`, `src/ir.zig` `CallTrait.scope_idx`
-- `docs/decisions/project_alias_exclusivity.md` 끝 절, `docs/study/10-findings-register.md` 6절 N-42 ~ N-44 행
-- 세션 2에서 더한 것: `sema_borrow.zig` `borrowsIntoGlobalBufferByLocal` · `globalBufferRoot` · `borrowsGlobalPlace` ·
-  `borrowsIntoUnmarkedBranch`, `sema_alias.zig` `markLoopBranches` · `readsBranchResult` · `markLoopGlobalCall` · `keptAnchor` ·
-  `unmarkedGlobalBranch`, `chunk.zig` `global_place_res` · `global_unmarked_res`, `sema_stmt.zig` `for` 머리(`mark_global`)
-- 리뷰 재현: 위 "완료된 작업"의 `review_s2/` · `review_s3/`
+- 실행 시간 표시: `src/sema_alias.zig` `anchorOf` · `findAnchor` · `cloneAnchor`(참조 수신자 원소), `keptPlaces`(갈래 값 되돌아가기,
+  `readsGoneLocal`), `holdPending`(`_multi` 되짚기), `markLoopBranches`, `noteBranchValue`(`alias_global_created`), `holdsMark`
+- 빌림 검사기: `src/sema_borrow.zig` `checkLoopOwners` · `checkLoopOwner` · `loopKeepsHeldBorrow` · `followedByBreak`,
+  `addFieldBorrowLoan`(주인 없는 빌림, `out.p = &G` 오류), `placeThroughShared`(호출 결과 span)
+- 쓰기 검사: `src/sema_assign.zig` `semaAssignToIndexStmt`의 `@set_index` 갈래, lambda 캡처: `src/sema_local.zig` `captureParentLocal`
+- 문서: `docs/decisions/project_alias_exclusivity.md` "마감 판정" 절과 세션 3 항목, `project_borrow_model.md` N-46 절,
+  `docs/study/10-findings-register.md` 6절 N-52 ~ N-58
 
 ## 다음 에이전트에게
 
-세션 2는 끝났다. "마감 계획"의 세션 3 항목을 위에서부터 묻지 않고 진행한다. 전수 비교는 `git worktree add`로 HEAD를 따로 빌드하고 `xargs -P 6`으로 `cyber compile`을 돌린다(쌍마다 약
-10분). 구현마다 Fable 리뷰, 문서 반영, 커밋.
+빌림 마감은 끝났다. 시험 케이스 기대값은 `/private/tmp/claude-501/n53/gen.py <case>...`로 만들었다(없으면 `cyber`의 stderr를
+`--cytest: panic|error` 꼴로 옮긴다). 전수 비교는 `git worktree add`로 기준 커밋을 따로 빌드하고 `xargs -P 6`으로
+`cyber compile`을 돌린다. 구현마다 Fable 리뷰, 문서 반영, 커밋. Fable 리뷰는 `git archive <커밋>`으로 따로 빌드하게 해야
+작업 트리 수정과 섞이지 않는다.
 
 ## 지금 하던 일: karan Networking 범주
 

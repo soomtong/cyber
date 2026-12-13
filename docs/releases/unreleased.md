@@ -1235,3 +1235,5 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 고침: `no_proxy`에 호스트 없는 `:port` 항목(`no_proxy=':80'`)이 있고 포트가 요청과 같으면 'index out of bounds' panic으로
   프로세스가 끝났다. 이제 그 항목은 건너뛴다(curl과 같음).
 - 고침: `compress.unpack(.zstd, []byte{})`가 빈 결과로 성공했다. 이제 다른 형식처럼 `error.Corrupt`다(`zstd -d`와 같음).
+- 고침: fiber 안의 `net.connect`가 연결을 기다리는 사이 취소되면(`Scope.timeout` · `cancel_after`) 그 소켓이 닫히지 않고
+  남았다. 이제 기다리는 동안 소켓을 소멸자가 닫는 값에 담는다. 연결 뒤 `getsockopt`가 실패하면 성공으로 치던 것도 오류로 돌려준다.

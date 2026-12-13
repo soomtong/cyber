@@ -1048,25 +1048,27 @@ const AF_INET = 2
 -fn connect_addr(a &Addr, timeout ?time.Duration) -> os.Error!Socket:
     #if meta.system() == .windows:
         s := win_socket(a.family)!
+        -- Held by a `Conn` while the fiber waits: a canceled fiber runs only destructors, which close it.
+        held := Conn{sock=as[int] s}
         var on r32 = 1
         _ = ws.ioctlsocket(s, ws.FIONBIO, &on)
         if ws.connect(s, as *a.bytes[0], i32(a.bytes.len())) != 0:
             code := ws.WSAGetLastError()
             if DWORD(code) != win32.WSAEWOULDBLOCK:
-                _ = ws.closesocket(s)
                 return os.from_win32_error(int(code))
-            win_wait(s, ws.POLLWRNORM, timeout) !else |err|:
-                _ = ws.closesocket(s)
-                return err
+            win_wait(s, ws.POLLWRNORM, timeout)!
             var so_err i32 = 0
             var len i32 = 4
-            _ = ws.getsockopt(s, ws.SOL_SOCKET, ws.SO_ERROR, as *so_err, &len)
+            if ws.getsockopt(s, ws.SOL_SOCKET, ws.SO_ERROR, as *so_err, &len) != 0:
+                return os.from_win32_error(int(ws.WSAGetLastError()))
             if so_err != 0:
-                _ = ws.closesocket(s)
                 return os.from_win32_error(int(so_err))
+        held.sock = -1
         return as[int] s
     #else meta.system() == .macos or meta.system() == .linux:
         fd := new_socket(a.family)!
+        -- Held by a `Conn` while the fiber waits: a canceled fiber runs only destructors, which close it.
+        held := Conn{sock=int(fd)}
         flags := lc.fcntl(fd, lc.F_GETFL, lc.c_int(0))
         _ = lc.fcntl(fd, lc.F_SETFL, flags || as[lc.c_int] lc.O_NONBLOCK)
         if lc.connect(fd, as *a.bytes[0], lc.socklen_t(a.bytes.len())) != 0:
@@ -1075,21 +1077,19 @@ const AF_INET = 2
             #else:
                 in_progress := lc.errno() == lc.linux.EINPROGRESS
             if !in_progress:
-                err := os.last_error()
-                _ = lc.close(fd)
-                return err
-            wait_ready(fd, lc.POLLOUT, timeout) !else |err|:
-                _ = lc.close(fd)
-                return err
+                return os.last_error()
+            wait_ready(fd, lc.POLLOUT, timeout)!
             var so_err lc.c_int = 0
             var len lc.socklen_t = 4
             #if meta.system() == .macos:
-                _ = lc.getsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_ERROR, as *so_err, &len)
+                rc := lc.getsockopt(fd, lc.macos.SOL_SOCKET, lc.macos.SO_ERROR, as *so_err, &len)
             #else:
-                _ = lc.getsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_ERROR, as *so_err, &len)
+                rc := lc.getsockopt(fd, lc.linux.SOL_SOCKET, lc.linux.SO_ERROR, as *so_err, &len)
+            if rc != 0:
+                return os.last_error()
             if so_err != 0:
-                _ = lc.close(fd)
                 return os.from_errno(int(so_err))
+        held.sock = -1
         return int(fd)
     #else:
         return error.Unsupported

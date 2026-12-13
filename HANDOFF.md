@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-13): N-44 고침, N-43 일부 고침, 다음은 N-45(빌림 검사기 구멍) 또는 N-42 재설계
+# HANDOFF (2026-12-13): N-44 · N-45 고침, N-43 일부 고침, 다음은 N-43 남은 꼴 또는 N-42 재설계
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-13에 옮긴
 0.5.10 뒤 API 빈틈 ~ N-16). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은
@@ -11,7 +11,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 커밋 `72eb2a9a`(N-43 일부), 그 앞 `bd2a26eb`(N-44). 작업 트리 깨끗.
+`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 커밋 `fa8633db`(N-45), 그 앞 `72eb2a9a`(N-43 일부) · `bd2a26eb`(N-44). 작업 트리 깨끗.
 
 ## 현재 상태
 
@@ -31,6 +31,11 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [x] N-43 일부 `72eb2a9a`: `&hh.items()[0]`(숨은 `_temp`를 `Chunk.alias_temp_src`로 되짚음), `?&str(hh.fst())` ·
   `?&str(&hh.items()[0])` · `?W(W{p=hh.fst()})`(`Option.@init` 인자). trait 꼴은 기존 trait 컴파일 오류. 시험 7개.
   `task test` 1474/1474, 저장소 `.cy` 1621개 비교(바뀜은 새 시험뿐). tars-agent `1c4963b`(TODO)
+- [x] N-45 `fa8633db`: `Span.@index_addr`의 `Ptr[T]` 결과에 span이 빌린 주인을 잇는다(`sema_access.semaIndexExpr`, 빌림을
+  가진 span 지역은 건너뜀). 원인은 `_temp`가 아니었다(`sp := xs.span(); r := &sp[0]`도 뚫림). 시험 3개, `task test`
+  1477/1477, `.cy` 비교(바뀜은 새 시험뿐), Fable 리뷰의 오탐(안쪽 블록 span 지역) 반영. tars-agent `1cad6cf`
+- 주의: 대기 루프에 `pgrep -f "zig build test"`를 쓰면 루프 자신의 명령줄과 일치해 끝나지 않는다. 다른 세션이 같은
+  머신에서 테스트를 돌리면 `task test`가 10분을 넘는다
 - 리뷰 재현(세션 끝나면 사라질 수 있음): `/private/tmp/claude-501/s/968447720325/scratchpad/review43/`(N-43 남은 꼴 ·
   N-45), `review42/`(N-42 옛 재현 복사본)
 
@@ -49,9 +54,6 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] 사용자 결정: N-42를 재설계로 닫을지. 제안: 빌림 검사기의 loan · owner 전파(`borrow_loans` · `borrow_pending` ·
   `Local.borrow_via`, `sema_borrow.zig`)에 "`scope` 매개변수가 아닌 `^`를 지남" 비트를 얹고 `checkReturnOwners`가 본다.
   빌림 검사기가 이미 모든 흐름을 따르므로 꼴별 대조(`deepRef`)를 대체할 수 있다
-- [ ] N-45(가장 넓음): 호출 결과 span 원소 빌림이 컴파일 타임 빌림 검사도 지남(`^T` 없이 `r := &xs.span()[0]; xs = {...}`).
-  `semaEnsureAddressable`의 `_temp`에 원소 빌림이 걸리고 `_temp`가 곧 사라짐. `_temp`에 `bindBorrowLocal`만으로는 안 닫힘
-  (시도). 원소 빌림의 주인을 정하는 `sema_borrow`의 `borrowOwner` 경로를 Explore로 먼저 본다
 - [ ] N-43 남은 꼴: trait span `for`(런타임에 `heap.Trait.impl`의 객체 주소와 헤더 type id의 크기로 표시하는 안), 갈래 값 안
   `&hh.items()[0]`(갈래 문장 끝 `resetStmt`가 `alias_temp_src`를 비우는 것으로 추정), `&hh.fst().*`(구체 `.call`),
   `hh.elems()[0].tags.span()`(`scopeReceiver`가 `_temp`를 안 봄), 값 타입 전역 `&G.items()[0]`
@@ -72,8 +74,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 다음 에이전트에게
 
-N-43 리뷰가 꼴별 고침의 한계를 다시 보여 줬다. 사용자에게 N-45(정적 구멍) · N-43 남은 꼴 · N-42 재설계 중 무엇을 할지
-묻는다(제안: N-45 먼저). 재설계를 하면 먼저
+N-43 리뷰가 꼴별 고침의 한계를 다시 보여 줬다. 사용자에게 N-43 남은 꼴 · N-42 재설계 중 무엇을 할지
+묻는다. N-45는 끝났다. 남은 런타임 꼴은 N-42 재설계(loan · owner 전파에 깊은 비트)로 함께 볼 만하다. 재설계를 하면 먼저
 `sema_borrow.zig`의 `noteBorrowOwner` · `borrow_loans`가 어디서 만들어지는지 Explore로 찾고, 빌림 생성 시점(`&place`)에
 `deepPlace(place, scopeParam) != null`을 비트로 실어 전파한다. N-42 행의 꼴을 모두 시험으로 만든 뒤 `deepRef`의 꼴별 갈래를
 걷어낼 수 있는지 본다. 구현마다 Fable 리뷰, 저장소 `.cy` 전수 비교(변경 전후 바이너리로 `cyber compile`), 문서 반영, 커밋.

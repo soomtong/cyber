@@ -597,6 +597,15 @@ fn test_memory(run: *Runner) void {
     run.case("memory/scope_return_deep_switch_capture_error.cy");
     run.case("memory/scope_return_deep_vector_error.cy");
     run.case("memory/scope_return_deep_while_capture_error.cy");
+    run.case("memory/borrow_loop_gain.cy");
+    run.case("memory/borrow_loop_gain_copy_error.cy");
+    run.case("memory/borrow_loop_gain_field_error.cy");
+    run.case("memory/borrow_loop_gain_field_of_owner_error.cy");
+    run.case("memory/borrow_loop_gain_owner_error.cy");
+    run.case("memory/borrow_loop_gain_nested_error.cy");
+    run.case("memory/borrow_loop_gain_none_error.cy");
+    run.case("memory/borrow_loop_gain_scope_error.cy");
+    run.case("memory/borrow_loop_gain_while_error.cy");
     run.case("memory/alias_scope_ref_ok.cy");
     run.case("memory/alias_scope_later_call_error.cy");
     run.case("memory/alias_scope_later_arg_error.cy");

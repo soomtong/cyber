@@ -4908,6 +4908,21 @@ A borrow stored in a local variable is alive until the last statement of its blo
 
 A local that another live local points into keeps its borrows while that local lives, also after its own last statement: a borrow of it (`hr := &h`), or a value that holds a borrow of a place in it (`g := H{b=&w.x}` keeps `w`). Other locals of the block still end after their last statement. After `&&h` is passed to a function, `h` can hold a borrow of a place in any local, and every local of the block stays while `h` lives.
 
+The borrow checker goes through a loop body once, with the borrows that the locals hold when the loop begins. So a local declared before a loop can get a borrow of another owner in the loop only when the loop names it nowhere else: the next iteration would begin with the new borrow, and a statement before the assignment could copy it (`q = t`) or read it after the owner changed:
+```cy
+s1 := []str{'a'}
+s2 := []str{'b'}
+var t &str = &s1[0]
+var q &str = &s1[0]
+for 0..2 |i|:
+    q = t
+    t = &s2[0]
+    --> error: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, ...
+```
+The whole message is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again: the next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.' For the same reason the loop can not name the new owner outside the assignment, unless the loop itself borrows it (the list of `for ys |&y|:`): an earlier statement of the next iteration could change it while the local borrows it (`if i == 1: s2 = {...}`, then `if i == 0: t = &s2[0]`). That is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop names `s2` elsewhere: the next iteration could change `s2` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.' A name in a comment, in the literal part of a string or as a field of a literal (`P{hit=1}`) does not count.
+
+A borrow stored in a field (`h.b = &s2[0]`) counts for the local that has the field, a borrow of another field of the owner (`&p.b[0]` after `&p.a[0]`) is a new borrow, and a local that held no borrow when the loop began (`var prev ?&str = none`) gets a new one too. A borrow of an owner the local already held is no new borrow (`for xs |&x|: if x.len() > best.len(): best = x`), and a local that the loop assigns but names nowhere else is read after the loop with both borrows (`for ys |&y|: if y.len() > 1: found = y`). To compare an element with the one before it, loop over the indexes (`for 1..xs.len() |i|:`, then `xs[i-1]` and `xs[i]`).
+
 A local that holds a borrow can be borrowed again for one statement. The new borrow can not be kept in another local when it conflicts with the one the first local holds:
 ```cy
 type Foo:

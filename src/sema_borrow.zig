@@ -388,6 +388,8 @@ pub fn bindCaptureLocal(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResu
 pub const HeldOwner = struct {
     owner: sema.LocalId,
     ex: bool,
+    /// The field of the owner that the borrow points into (`Local.borrow_field`). A loan counts for the whole owner.
+    field: u16 = sema.borrow_field_whole,
 };
 
 /// The owners that the borrows of `local` are counted on: its `parent_local` and its loans.
@@ -395,11 +397,218 @@ pub fn heldOwners(c: *cy.Chunk, local: sema.LocalId) !std.ArrayListUnmanaged(Hel
     var out: std.ArrayListUnmanaged(HeldOwner) = .empty;
     errdefer out.deinit(c.alloc);
     const l = c.varStack.items[local];
-    if (l.parent_local != cy.NullId) try out.append(c.alloc, .{ .owner = l.parent_local, .ex = l.ex_borrow });
+    if (l.parent_local != cy.NullId) {
+        try out.append(c.alloc, .{ .owner = l.parent_local, .ex = l.ex_borrow, .field = l.borrow_field });
+    }
     for (c.borrow_loans.items) |loan| {
         if (loan.local == local) try out.append(c.alloc, .{ .owner = loan.owner, .ex = loan.ex });
     }
     return out;
+}
+
+/// Whether the borrow `o` is one of `before`: of the same owner, field and access.
+fn heldBefore(before: []const HeldOwner, o: HeldOwner) bool {
+    for (before) |b| {
+        if (b.owner != o.owner or (o.ex and !b.ex)) continue;
+        if (b.field >= sema.borrow_field_whole or b.field == o.field) return true;
+    }
+    return false;
+}
+
+/// The checker goes through a loop body once, with the borrows that the locals hold when the loop begins. A local
+/// declared before the loop that gets a borrow of another owner (or another field of one) in the body
+/// (`t = &s2[0]`) holds it when the next iteration begins, which the pass does not see (N-46). So when the local gains
+/// a borrow that it did not hold before (`before`, `heldOwners`), it is an error in two cases:
+/// - a loop around it names the local again (`loopNamesAgain`): a statement before the assignment could copy the
+///   borrow to a local that the checker thinks borrows the old owner (`q = t`), or read it.
+/// - the loop names the new owner outside the assignment (`loopNamesOwner`): a statement before the assignment could
+///   change the owner while the local borrows it (`if i == 1: s2 = {...}`). An owner that a hidden local of the loop
+///   statement or of one around it borrows (`_iterable` of `for ys |&y|`) can not change in the loop.
+/// `written` is the local that the statement names when it differs from `id` (`hr.b = &s` stores into the container
+/// that `hr` points into).
+pub fn checkLoopOwners(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, before: []const HeldOwner, node: *ast.Node) !void {
+    const start = c.proc().block_start;
+    const loop = c.loopBlock(start) orelse return;
+    if (id >= c.semaBlocks.items[loop].varStart) return;
+    var held = try heldOwners(c, id);
+    defer held.deinit(c.alloc);
+    const gained = for (held.items) |o| {
+        if (!heldBefore(before, o)) break o.owner;
+    } else return;
+    var i = c.semaBlocks.items.len;
+    while (i > start) {
+        i -= 1;
+        const b = c.semaBlocks.items[i];
+        if (!b.loop or id >= b.varStart) continue;
+        const name = c.varStack.items[id].name();
+        const owner_name = c.varStack.items[gained].name();
+        if (try loopNamesAgain(c, b.node, id, written)) {
+            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop uses `{}` again: the next iteration would use that borrow before the checker sees it. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(name), v(name)}, node);
+        }
+        if (!heldByHidden(c, gained, b.varStart) and try loopNamesOwner(c, b.node, gained, node)) {
+            return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop names `{}` elsewhere: the next iteration could change `{}` before the checker sees the borrow. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(owner_name), v(owner_name), v(name)}, node);
+        }
+    }
+}
+
+/// Whether a hidden local declared before `var_start` borrows `owner` (the iterable of a `for` loop around it).
+fn heldByHidden(c: *cy.Chunk, owner: sema.LocalId, var_start: usize) bool {
+    var k: usize = c.proc().varStart;
+    while (k < var_start and k < c.varStack.items.len) : (k += 1) {
+        const l = c.varStack.items[k];
+        if (l.type != .local or !l.inner.local.hidden) continue;
+        if (l.parent_local == owner) return true;
+    }
+    return false;
+}
+
+/// The source text of the loop statement `loop` with its comments and the literal parts of its strings blanked
+/// (`codeText`), or null when it can not be told.
+fn loopText(c: *cy.Chunk, loop: *ast.Node) !?[]u8 {
+    const src = c.compiler.chunks.items[loop.src()].src;
+    const start = loop.pos();
+    var end = loop.end();
+    if (start == cy.NullId or end == cy.NullId or start > end or end > src.len) return null;
+    while (end < src.len and src[end] != '\n') end += 1;
+    const text = try c.alloc.dupe(u8, src[start..end]);
+    codeText(text);
+    return text;
+}
+
+/// Blanks the comments (`-- ...`) and the literal parts of the strings of `text` in place, so that a name in them does
+/// not count. An interpolation (`%{x}`) stays.
+fn codeText(text: []u8) void {
+    var i: usize = 0;
+    while (i < text.len) {
+        const ch = text[i];
+        if (ch == '-' and i + 1 < text.len and text[i + 1] == '-') {
+            while (i < text.len and text[i] != '\n') : (i += 1) text[i] = ' ';
+            continue;
+        }
+        if (ch == '`') {
+            const triple = i + 2 < text.len and text[i + 1] == '`' and text[i + 2] == '`';
+            const n: usize = if (triple) 3 else 1;
+            i += n;
+            while (i < text.len) {
+                if (text[i] == '`' and (!triple or (i + 2 < text.len and text[i + 1] == '`' and text[i + 2] == '`'))) {
+                    i += n;
+                    break;
+                }
+                text[i] = ' ';
+                i += 1;
+            }
+            continue;
+        }
+        if (ch == '\'' or ch == '"') {
+            const triple = i + 2 < text.len and text[i + 1] == ch and text[i + 2] == ch;
+            const n: usize = if (triple) 3 else 1;
+            i += n;
+            while (i < text.len) {
+                if (text[i] == '\\') {
+                    text[i] = ' ';
+                    if (i + 1 < text.len) text[i + 1] = ' ';
+                    i += 2;
+                    continue;
+                }
+                if (text[i] == ch and (!triple or (i + 2 < text.len and text[i + 1] == ch and text[i + 2] == ch))) {
+                    i += n;
+                    break;
+                }
+                if (text[i] == '%' and i + 1 < text.len and text[i + 1] == '{') {
+                    // Keep the interpolated expression up to its closing brace.
+                    var depth: usize = 0;
+                    while (i < text.len) : (i += 1) {
+                        if (text[i] == '{') depth += 1;
+                        if (text[i] == '}') {
+                            depth -= 1;
+                            if (depth == 0) {
+                                i += 1;
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (!triple and text[i] == '\n') break;
+                text[i] = ' ';
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+    }
+}
+
+/// How many times the code `text` (`codeText`) names the local `name`. A field name of a literal (`P{hit=1}`) is no
+/// name of a local.
+fn countCodeNames(text: []const u8, name: []const u8) usize {
+    var n: usize = 0;
+    var pos: usize = 0;
+    while (std.mem.indexOfPos(u8, text, pos, name)) |idx| {
+        pos = idx + 1;
+        const after = idx + name.len;
+        if (after < text.len and sema_move.isIdentChar(text[after])) continue;
+        if (idx > 0) {
+            const prev = text[idx - 1];
+            if (sema_move.isIdentChar(prev)) continue;
+            if (prev == '.' and !(idx > 1 and text[idx - 2] == '.')) continue;
+        }
+        if (isLiteralFieldName(text, idx, after)) continue;
+        n += 1;
+    }
+    return n;
+}
+
+/// Whether the word at `start..end` of `text` is followed by `=` (not `==`) inside a `{...}` literal.
+fn isLiteralFieldName(text: []const u8, start: usize, end: usize) bool {
+    var j = end;
+    while (j < text.len and text[j] == ' ') j += 1;
+    if (j >= text.len or text[j] != '=' or (j + 1 < text.len and text[j + 1] == '=')) return false;
+    var depth: usize = 0;
+    var k = start;
+    while (k > 0) {
+        k -= 1;
+        switch (text[k]) {
+            ')', ']', '}' => depth += 1,
+            '(', '[' => {
+                if (depth == 0) return false;
+                depth -= 1;
+            },
+            '{' => {
+                if (depth == 0) return true;
+                depth -= 1;
+            },
+            else => {},
+        }
+    }
+    return false;
+}
+
+/// Whether the loop statement `loop` names the local `id` (or `written`) more than once, or another local points into
+/// it (`isPointedInto`), or this can not be told.
+fn loopNamesAgain(c: *cy.Chunk, loop: *ast.Node, id: sema.LocalId, written: sema.LocalId) !bool {
+    if (isPointedInto(c, id)) return true;
+    const text = (try loopText(c, loop)) orelse return true;
+    defer c.alloc.free(text);
+    var n = countCodeNames(text, c.varStack.items[id].name());
+    if (written != id and written < c.varStack.items.len) {
+        n += countCodeNames(text, c.varStack.items[written].name());
+    }
+    return n > 1;
+}
+
+/// Whether the loop statement `loop` names the local `owner` outside the expression `node` that gave the borrow, or
+/// this can not be told.
+fn loopNamesOwner(c: *cy.Chunk, loop: *ast.Node, owner: sema.LocalId, node: *ast.Node) !bool {
+    const text = (try loopText(c, loop)) orelse return true;
+    defer c.alloc.free(text);
+    const base = loop.pos();
+    const ns = node.pos();
+    const ne = node.end();
+    if (node.src() == loop.src() and ns != cy.NullId and ne != cy.NullId and ns >= base and ne >= ns and ne - base <= text.len) {
+        @memset(text[ns - base .. ne - base], ' ');
+    }
+    return countCodeNames(text, c.varStack.items[owner].name()) > 0;
 }
 
 /// Counts the borrows of `local` on `owners` as loans (`heldOwners`).
@@ -467,11 +676,19 @@ pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprR
     if (!right.type.info.borrow_only) return;
     const owner = borrowOwner(c, right) orelse return;
     var target = left.recParentLocal() orelse return;
+    const written = target;
     const root = c.varStack.items[target];
     if (root.parent_local != cy.NullId and isBorrowLocal(c, target)) {
         // Through a local that is a borrow, the value is in the container it was read through or in the owner.
         target = if (root.borrow_via != cy.NullId) root.borrow_via else root.parent_local;
     }
+    var before = try heldOwners(c, target);
+    defer before.deinit(c.alloc);
+    try addFieldLoans(c, target, owner, right);
+    try checkLoopOwners(c, target, written, before.items, right.ir.node);
+}
+
+fn addFieldLoans(c: *cy.Chunk, target: sema.LocalId, owner: sema.LocalId, right: sema.ExprResult) !void {
     try addBorrowLoan(c, target, owner, right.type.info.ex_borrow);
     try cy.sema_alias.keepLocalBorrow(c, target, owner, right.ir);
     if (cy.sema_alias.valueDeep(c, right) != null or pendingDeep(c, c.borrow_pending_start) != null) {

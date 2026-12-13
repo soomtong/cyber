@@ -1108,6 +1108,23 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   것으로 본다.
 - 고침(오탐): 그런 빌림을 담았던 지역에 `scope` 매개변수 너머 빌림을 다시 대입하면(`q = &hr.xs[0]; return q`, 루프 캡처의
   복사 `y := x; y = &hr.xs[0]`) 돌려줄 수 있다. 전에는 같은 컴파일 오류였다. 같은 블록의 재대입만 해당한다.
-- 남은 구멍(findings N-46): 루프 back-edge로 함수 지역의 빌림을 돌려주는 꼴(`for 0..2 |i|: q = t; t = &s` 뒤 `return
-  q`)은 여전히 해제된 메모리를 읽는다(이번 변경 전부터).
+- 루프 back-edge로 함수 지역의 빌림을 돌려주는 꼴(`for 0..2 |i|: q = t; t = &s` 뒤 `return q`)은 아래 N-46 절에서
+  닫았다.
 
+## 루프 back-edge로 넘어가는 다른 주인의 빌림 (findings N-46)
+
+- 깨지는 변경(컴파일 오류): 루프 앞에 선언한 지역이 루프 안에서 다른 주인의 빌림을 받고(`t = &s2[0]`, 필드 `h.b = &s2[0]`)
+  루프가 그 지역을 또 부르면 '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop
+  uses `t` again: the next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an
+  index or a reference (`^T`) instead.'이다. 검사기는 루프 본문을 루프 시작 때의 빌림으로 한 번만 지나서, 다음 반복의 앞
+  문장(`q = t`)이 새 빌림을 옮기는 것을 보지 못했다. 전에는 루프 뒤 `s2 = {...}`가 통과해 `q`가 해제된 메모리를 읽었고,
+  `scope` 함수는 루프를 거쳐 함수 지역의 빌림을 돌려줬다('Retaining untracked heap object', 134).
+- 깨지는 변경(컴파일 오류): 루프가 새 주인을 대입 밖에서 부르면(`if i == 1: s2 = {...}` 뒤 `if i == 0: t = &s2[0]`)
+  '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop names `s2` elsewhere: the
+  next iteration could change `s2` before the checker sees the borrow. ...'이다. 다음 반복의 앞 문장이 주인을 바꿀 수 있다.
+  루프가 빌린 목록(`for ys |&y|`)은 바뀔 수 없어 예외다. 같은 주인의 다른 필드(`&p.a[0]` 뒤 `&p.b[0]`)도 새 빌림이다.
+  주석 · 문자열의 글자 부분 · 리터럴 필드 이름(`P{hit=1}`)의 이름은 세지 않는다.
+- 같은 주인의 빌림(`for xs |&x|: if ...: best = x`), 루프 안에서 그 지역을 한 번만 부르는 대입(루프 뒤에서 읽기)은 그대로다.
+  대입 뒤 바로 `break`하는 꼴(`found = y; print(found.?.*); break`)도 아직 거부된다.
+  처음에 빌림이 없던 지역(`var prev ?&str = none`)도 새 주인을 받는 것으로 본다: `for xs |&x|: ...prev...; prev = x`는
+  거부된다. 앞 원소는 인덱스로 읽는다(`for 1..xs.len() |i|`).

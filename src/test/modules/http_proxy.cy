@@ -133,7 +133,8 @@ os.set_env('http_proxy', '127.0.0.1:9')!
 for {'example.invalid', '.example.invalid', '*.example.invalid', 'other.test, example.invalid:80', '*'} |np|:
     os.set_env('no_proxy', np)!
     t.eq(error.HostNotFound, http.get('http://www.example.invalid/').unwrap_error())
-for {'example.test', 'example.invalid:8080', 'ample.invalid'} |np|:
+-- `:80` names no host and is skipped.
+for {'example.test', 'example.invalid:8080', 'ample.invalid', ':80'} |np|:
     os.set_env('no_proxy', np)!
     t.eq(error.ConnectionRefused, http.get('http://www.example.invalid/').unwrap_error())
 os.unset_env('no_proxy')!

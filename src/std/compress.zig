@@ -143,6 +143,8 @@ fn unpackInto(out: *std.Io.Writer.Allocating, data: []const u8, format: Format, 
     switch (format) {
         .gzip, .zlib, .deflate => try unpackFlate(out, &in, format, limit),
         .zstd => {
+            // A zstd stream holds at least one frame; `zstd -d` rejects an empty input.
+            if (data.len == 0) return error.Corrupt;
             unpackZstd(out, &in, limit, zstd.default_window_len) catch |err| switch (err) {
                 // A frame that asks for a larger window, as `zstd --long` and `--ultra` write: again with the
                 // largest window that is read.

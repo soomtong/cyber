@@ -1229,3 +1229,9 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - `parse_args`의 수 판정은 `float.parse`로(`-1e3`은 인자, `-9z`는 모르는 옵션), 문구의 인자는 `escape()`로 찍는다.
   `--min=3`처럼 GNU 꼴로 쓴 아는 옵션에는 'Write `-min` with one hyphen.'을 준다.
 - 고침: 백틱 case에 바로 메서드를 부르면(``E.`return`.name()``) 위치 없는 'Error: Unexpected'였다.
+
+## 0.5.11 전 리뷰가 찾은 것
+
+- 고침: `no_proxy`에 호스트 없는 `:port` 항목(`no_proxy=':80'`)이 있고 포트가 요청과 같으면 'index out of bounds' panic으로
+  프로세스가 끝났다. 이제 그 항목은 건너뛴다(curl과 같음).
+- 고침: `compress.unpack(.zstd, []byte{})`가 빈 결과로 성공했다. 이제 다른 형식처럼 `error.Corrupt`다(`zstd -d`와 같음).

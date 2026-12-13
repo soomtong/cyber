@@ -333,6 +333,8 @@ fn noProxy(list: []const u8, host: []const u8, port: u16) bool {
                 const p = std.fmt.parseInt(u16, entry[colon + 1 ..], 10) catch continue;
                 if (p != port) continue;
                 entry = entry[0..colon];
+                // `:80` names no host: skipped, as curl does.
+                if (entry.len == 0) continue;
             }
         }
         if (std.mem.findScalar(u8, entry, '/')) |slash| {

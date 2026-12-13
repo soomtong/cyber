@@ -484,6 +484,23 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 - 세션 3(N-52): 리스트 원소 통째 대입은 `@set_index` 호출로 낮춰져 쓰기 검사(`checkWrite`)를 거치지 않았다. 옛 원소가 메모리를
   관리하면 수신자 자리(`G.es`)로 `checkWrite`를 부른다. `@index_addr` 원소 자리(`G.es[0].tags = {}`)의 앵커도 컨테이너라 표시가
   같다. 시험 `alias_global_elem_set_panic`, `alias_global_elem_set_loop_panic`.
+- 세션 3(N-53): 전역 자리 자체의 빌림(`&G`, `&G.xs`)은 참조 뒤 자리가 아니라 `alias_created`에 오르지 않는다(오르면
+  `checkBranchArg` · `checkNoLaterCall` 등이 함께 반응한다). 따로 `Chunk.alias_global_created`에 적고 두 곳만 읽는다.
+  `keptPlaces`의 되돌아가기(지역 바인딩의 갈래 값 · `?else` · `_multi`)와 `markLoopBranches`(갈래 값 순회). 갈래 순회를 알아보는
+  `readsBranchResult`는 `global_place_res`의 숨은 지역도 본다.
+  - 인자 쪽: `borrowsGlobalPlace`가 안쪽 갈래의 숨은 지역을 따라가고(중첩 갈래), `borrowsIntoGlobalBuffer2`가 옵션 갈래의
+    `.?`(`.unwrap_addr`)를 지난다. 둘 다 N-50과 같은 컴파일 오류가 된다.
+  - out 매개변수: `addFieldBorrowLoan`이 주인 없는 빌림(`&G`)이면 일찍 돌아가 표시가 없었다. 이제 받는 지역에
+    `keepLocalBorrow`(주인 `NullId`, 지역이 살아 있는 동안).
+  - 클로저: 표시는 지역의 마지막 사용(`lastNamingStmt`)에서 끝나는데 lambda는 그 뒤에 돌 수 있다. 표시를 가진 지역
+    (`holdsMark`)의 캡처는 컴파일 오류. 참조 뒤 자리를 빌린 지역(`xs := &h.xs`)도 같다. 표시를 lambda의 수명까지 늘리는 안은
+    lambda 값이 복사 · 이동되는 흐름을 따라야 해서 하지 않았다.
+  - 시험 `alias_global_branch_local_panic`, `alias_global_place_branch_loop_panic`, `alias_global_multi_decl_panic`,
+    `alias_global_out_param_panic`, `global_branch_option_arg_error`, `lambda_capture_global_borrow_error`.
+- N-52 리뷰(Fable): 참조 수신자(`p[0] = v`, `p ^[]E`)는 컨테이너 자리가 아니고, 캡처된 수신자는 주소가 없어 'TODO: captured'
+  컴파일 오류가 났다(회귀). 둘은 `checkWrite`를 건너뛴다(`alias_ref_list_elem_set`). 같은 리뷰가 찾은 N-54(참조 리스트의 원소
+  앵커), N-55(span 원소 통째 대입), N-56(버퍼를 나눠 가진 `[]T` 사본)은 등록부에 남겼다. 오탐: 전역 리스트 값 순회 중 원소
+  교체가 panic(지역은 전부터 컴파일 오류라 규칙을 맞춘 것으로 보고 문서화).
 
 ## span 원소 빌림의 주인 (2026-12-13, findings N-45)
 

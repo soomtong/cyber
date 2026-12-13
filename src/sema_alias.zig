@@ -1140,6 +1140,10 @@ fn readsBranchResult(c: *cy.Chunk, expr: *ir.Expr, created: usize, depth: usize)
                 for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
                     if (e.proc == proc and e.branch_result and e.expr.code == .local and e.expr.cast(.local).id == id) return true;
                 }
+                // A branch value that borrows a place of a global itself (`if (c) &G.xs else &G.xs`, N-53).
+                if (declOfIrLocal(c, cur)) |decl| {
+                    if (std.mem.indexOfScalar(*ir.Stmt, c.global_place_res.items, decl) != null) return true;
+                }
                 return false;
             },
             else => return false,
@@ -1187,6 +1191,11 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !bool 
     const proc = c.semaProcs.items.len;
     for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
         if (e.proc != proc or e.arg_only or e.call_only) continue;
+        try collectPlaces(c, e.expr, &places);
+    }
+    // A branch that borrows a place of a global itself (`for (if (c) &G.xs else &G.xs) |&x|`, N-53).
+    for (c.alias_global_created.items) |e| {
+        if (e.proc != proc or e.created < created) continue;
         try collectPlaces(c, e.expr, &places);
     }
     for (places.items) |p| {
@@ -1553,6 +1562,14 @@ pub const StmtMark = struct {
     temp_src: usize,
     branch_srcs: usize,
     global_branch: usize,
+    global_created: usize,
+};
+
+/// A borrow of a place of a global itself (`Chunk.alias_global_created`).
+pub const GlobalCreated = struct {
+    expr: *ir.Expr,
+    proc: usize,
+    created: usize,
 };
 
 pub fn stmtMark(c: *cy.Chunk) StmtMark {
@@ -1563,6 +1580,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .temp_src = c.alias_temp_src.items.len,
         .branch_srcs = c.alias_branch_srcs.items.len,
         .global_branch = c.alias_global_branch.items.len,
+        .global_created = c.alias_global_created.items.len,
     };
 }
 
@@ -1574,6 +1592,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_temp_src.items.len = @min(c.alias_temp_src.items.len, m.temp_src);
     c.alias_branch_srcs.items.len = @min(c.alias_branch_srcs.items.len, m.branch_srcs);
     c.alias_global_branch.items.len = @min(c.alias_global_branch.items.len, m.global_branch);
+    c.alias_global_created.items.len = @min(c.alias_global_created.items.len, m.global_created);
 }
 
 /// Records that the statement keeps the borrow `init` of `owner` in the local `target`.
@@ -1589,7 +1608,14 @@ pub fn keepLocalBorrow(c: *cy.Chunk, target: sema.LocalId, owner: sema.LocalId, 
 pub fn noteBorrowExpr(c: *cy.Chunk, res: sema.ExprResult) !void {
     if (res.ir.code != .address_of) return;
     const place = res.ir.cast(.address_of).expr;
-    if (findAnchor(place) == null and !try callBehindRef(c, place, 0)) return;
+    if (findAnchor(place) == null and !try callBehindRef(c, place, 0)) {
+        if (keptAnchor(place) != null) {
+            try c.alias_global_created.append(c.alloc, .{
+                .expr = res.ir, .proc = c.semaProcs.items.len, .created = c.alias_created.items.len,
+            });
+        }
+        return;
+    }
     try c.alias_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
 }
 
@@ -1768,6 +1794,11 @@ fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize) !std.ArrayListUnman
     if (places.items.len == 0 and sourceLocal(c, p.init) == null) {
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
             if (e.proc != p.proc or e.arg_only or e.call_only) continue;
+            try collectPlaces(c, e.expr, &places);
+        }
+        // Or of a place of a global itself (`gg := if (c) &G else &G`, `o ?else &G`, N-53).
+        for (c.alias_global_created.items) |e| {
+            if (e.proc != p.proc or e.created < created) continue;
             try collectPlaces(c, e.expr, &places);
         }
         dropUnanchored(&places);
@@ -2088,6 +2119,14 @@ fn holdersLive(c: *cy.Chunk, first: sema.LocalId) bool {
         if (local.type == .local and !local.borrow_ended) return true;
     }
     return !any;
+}
+
+/// Whether the local `id` keeps a borrow that a runtime mark checks while the local lives (`Chunk.alias_holders`).
+pub fn holdsMark(c: *cy.Chunk, id: sema.LocalId) bool {
+    for (c.alias_holders.items) |h| {
+        if (h.holder == id) return true;
+    }
+    return false;
 }
 
 /// Whether a local still borrows `owner`, as the borrow checker counts it.

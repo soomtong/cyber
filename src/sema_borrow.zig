@@ -674,7 +674,13 @@ fn dropBorrowLoans(c: *cy.Chunk, local: sema.LocalId) void {
 /// field, until that value goes out of scope.
 pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprResult) !void {
     if (!right.type.info.borrow_only) return;
-    const owner = borrowOwner(c, right) orelse return;
+    const owner = borrowOwner(c, right) orelse {
+        // A borrow of a global has no owner to count, but the place is marked while the local keeps it
+        // (`setp(&&w, &G)` writes `&G` into `w.p`, N-53).
+        const target = left.recParentLocal() orelse return;
+        if (isBorrowLocal(c, target)) return;
+        return cy.sema_alias.keepLocalBorrow(c, target, cy.NullId, right.ir);
+    };
     var target = left.recParentLocal() orelse return;
     const written = target;
     const root = c.varStack.items[target];
@@ -1719,6 +1725,8 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
             .deref => cur = cur.cast(.deref).expr,
             .field => cur = cur.cast(.field).rec,
             .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            // The payload of an option (`(if (c) ?&H(&G) else none).?`, N-53).
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
             // A borrow given as an option (`?&str(G.fst())`) or as a struct literal (`W{p=G.fst()}`).
             .lift => cur = cur.cast(.lift).child,
             .init_case => cur = cur.cast(.init_case).child,
@@ -1836,6 +1844,11 @@ pub fn borrowsGlobalPlace(c: *cy.Chunk, expr: *ir.Expr) bool {
                 cur = cur.cast(.call).args[0];
             },
             .address_of => return globalPlaceRoot(cur.cast(.address_of).expr) != null,
+            // An inner branch value that does (`if (c) (if (d) &G else &G) else &loc`, N-53).
+            .local => {
+                const decl = cy.sema_alias.declOfIrLocal(c, cur) orelse return false;
+                return std.mem.indexOfScalar(*ir.Stmt, c.global_place_res.items, decl) != null;
+            },
             else => return false,
         }
     }

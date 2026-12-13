@@ -1093,6 +1093,11 @@ fn getVarPtr(self: *cy.Chunk, name: []const u8) ?*sema.Local {
 fn captureParentLocal(c: *cy.Chunk, name: []const u8, parentVarId: sema.LocalId, node: *ast.Node) !u32 {
     const decl_t = c.varStack.items[parentVarId].decl_t;
     if (decl_t.isObjectLike() or decl_t.kind() == .borrow) {
+        // The mark of a borrow of a global or of a place behind a reference ends with the last use of the local, but
+        // the lambda can run after it (`gg := &G`, then `fn(): take(&gg.xs[0])`, N-53).
+        if (decl_t.kind() == .borrow and cy.sema_alias.holdsMark(c, parentVarId)) {
+            return c.reportErrorFmt("A lambda can not capture `{}`, which borrows a place that a global or a reference holds: the place is checked only until the last use of `{}`, and the lambda can run after it. Borrow the place inside the lambda.", &.{v(name), v(name)}, node);
+        }
         return pushCapturedVar(c, name, parentVarId, decl_t, false);
     }
     if (decl_t.info.borrow_only or decl_t.info.no_copy) {

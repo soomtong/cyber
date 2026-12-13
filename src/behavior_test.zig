@@ -634,6 +634,11 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_global_loop_place.cy");
     run.case("memory/alias_global_elem_set_panic.cy");
     run.case("memory/alias_global_elem_set_loop_panic.cy");
+    run.case("memory/alias_global_branch_local_panic.cy");
+    run.case("memory/alias_global_place_branch_loop_panic.cy");
+    run.case("memory/alias_global_multi_decl_panic.cy");
+    run.case("memory/alias_global_out_param_panic.cy");
+    run.case("memory/alias_ref_list_elem_set.cy");
     run.case("memory/alias_scope_else_elem_panic.cy");
     run.case("memory/alias_scope_switch_elem_panic.cy");
     run.case("memory/alias_scope_call_deref_panic.cy");
@@ -1257,6 +1262,8 @@ fn test_core(run: *Runner) void {
     run.case("core/global_take_res_arg_error.cy");
     run.case("core/global_branch_span_elem_error.cy");
     run.case("core/global_branch_place_arg_error.cy");
+    run.case("core/global_branch_option_arg_error.cy");
+    run.case("core/lambda_capture_global_borrow_error.cy");
     run.case("core/global_take_res_loop_error.cy");
     run.case("core/global_else_buffer_error.cy");
     run.case("core/global_struct_lit_buffer_error.cy");

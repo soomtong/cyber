@@ -1172,3 +1172,12 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 고침(findings N-52): 전역 리스트 원소를 통째로 대입(`G.es[0] = E{...}`)할 때 그 원소 안을 빌린 호출 · 루프 · 지역
   (`tk(&G.es[0].tags[0])`, `for G.es[0].tags |&t|`)을 보지 않아 해제된 메모리를 읽었다. 이제 원소 필드 대입처럼
   'Cannot change `G.es[0]` while a call or a loop up the stack borrows ...' panic이 난다.
+- 고침(findings N-53): 전역 자리를 빌린 값이 지역 · 루프로 흐르는 남은 길이 해제된 메모리를 읽었다. 갈래 값을 지역에 묶음
+  (`gg := if (c) &G else &G`, `o ?else &G`), 다중 선언(`gg, n := &G, 1`), `&&` 매개변수로 쓰기(`setp(&&w, &G)`)는 이제 지역이
+  살아 있는 동안 전역을 표시하고, 갈래 값의 순회(`for (if (c) &G.xs else &G.xs) |&x|`)는 루프 동안 표시한다. 안쪽 갈래와 옵션
+  갈래의 `.?`를 거친 인자(`take(&(if (c) ?&H(&G) else none).?.xs[0])`)는 컴파일 오류다.
+- 깨지는 변경: 전역이나 참조 뒤 자리를 빌린 지역(`gg := &G`, `xs := &h.xs`)을 lambda가 캡처하면 컴파일 오류 'A lambda can not
+  capture `gg`, which borrows a place that a global or a reference holds: ...'. 표시가 지역의 마지막 사용에서 끝나 lambda가
+  그 뒤에 돌면 해제된 메모리를 읽었다. lambda 안에서 빌린다.
+- 깨지는 변경(N-52의 결과): 전역 리스트를 순회하는 동안 그 원소를 통째로 바꾸면(`for G.xs |i, x|: G.xs[i] = x + '!'`) panic이다.
+  리스트 안의 표시는 리스트 전체를 덮는다. 지역 리스트의 같은 꼴은 전부터 컴파일 오류였다. 새 값을 모아 루프 뒤에 대입한다.

@@ -564,6 +564,15 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
         if (res.type.kind() == .void or res.type.kind() == .never) {
             return c.reportError("Expected a value.", right);
         }
+        // A declaration keeps the value past the statement, so it can not borrow a temporary, like `r := &mk().x`.
+        if (multi.decl and res.type.info.borrow_only and (res.resType == .value or res.resType == .value_field)) {
+            if (res.recParentLocal()) |parent_local| {
+                if (c.varStack.items[parent_local].lifetime.kind == .temp) {
+                    const name = c.nodeString(stmt.cast(.var_decl).name);
+                    return c.reportErrorFmt("Cannot assign to local `{}` with a value that has a shorter lifetime.", &.{v(name)}, right);
+                }
+            }
+        }
         const owned = try sema_move.semaOwn(c, res, right);
         const temp = try sema_local.declareHiddenLocal(c, "_multi", owned.type, owned, right);
         // A borrow (`r, q = &x, 1`) keeps its owner borrowed while it waits in the hidden local, and the place that

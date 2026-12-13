@@ -1209,6 +1209,11 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   읽었다. 이제 `r := &G.xs[0]`과 같은 컴파일 오류다. `out.p, n = &G, 1`(빌림 매개변수 `out`)도 `out.p = &G`와 같은 오류다.
 - 고침: 필드에 전역 리스트 안의 빌림을 대입하면(`w.p = &G.xs[0]`) 통과해 `G.xs = {}` 뒤 해제된 메모리를 읽었다. 이제 리터럴
   `W{p=&G.xs[0]}`과 같은 컴파일 오류다.
+- 고침: `scope` 매개변수가 첫 번째가 아닌 함수(`fn pick2(n int, scope a &str) -> scope &str`)의 결과가 전역 리스트 안을
+  빌리면 검사 없이 통과했다. 이제 `r := pick2(1, &G.xs[0])`도 첫 번째 꼴과 같은 컴파일 오류다. `&W` 메서드에 전역 리스트 안의
+  빌림을 `scope` 인자로 넘기는 것(`w.set(&G.xs[0])`)도 그 메서드가 필드에 담을 수 있어 컴파일 오류다.
+- 고침: 다중 선언이 임시값의 빌림을 받던 것(`r, n := &mk().xs[0], 1`)을 `r := &mk().xs[0]`처럼 'Cannot assign to local `r`
+  with a value that has a shorter lifetime.'으로 막는다.
 
 ## 원소 읽기 `first` · `get` · `count`, enum 값의 `name()`, `parse_args`의 `--`
 

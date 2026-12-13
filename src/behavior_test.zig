@@ -650,6 +650,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_loop_gain_break_outer_error.cy");
     run.case("memory/alias_ref_field_slot_borrow.cy");
     run.case("memory/borrow_loop_prev_two_owners_error.cy");
+    run.case("memory/multi_decl_temp_borrow_error.cy");
     run.case("memory/alias_scope_else_elem_panic.cy");
     run.case("memory/alias_scope_switch_elem_panic.cy");
     run.case("memory/alias_scope_call_deref_panic.cy");
@@ -1058,7 +1059,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).
             run.case("modules/os_error_set.cy");
-    run.case("modules/os_parse_args.cy");
+            run.case("modules/os_parse_args.cy");
             run.case("modules/os_error_compare_old_name_error.cy");
             run.case("modules/os_error_propagate_utf8_error.cy");
             run.case("modules/os_error_propagate_exit_error.cy");
@@ -1284,6 +1285,8 @@ fn test_core(run: *Runner) void {
     run.case("core/global_multi_assign_buffer_error.cy");
     run.case("core/global_out_param_multi_error.cy");
     run.case("core/global_field_buffer_borrow_error.cy");
+    run.case("core/global_scope_later_param_error.cy");
+    run.case("core/global_scope_shared_recv_error.cy");
     run.case("core/global_take_res_loop_error.cy");
     run.case("core/global_else_buffer_error.cy");
     run.case("core/global_struct_lit_buffer_error.cy");

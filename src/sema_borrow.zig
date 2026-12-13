@@ -1848,14 +1848,17 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
             .call => {
                 const call = cur.cast(.call);
                 if (call.numArgs == 0) return false;
-                if (call.func.sig.scope_param_idx != 0) {
+                const scope_idx = call.func.sig.scope_param_idx;
+                if (scope_idx == cy.NullU8 or scope_idx >= call.numArgs) {
                     // A conversion to an option (`?&str(&G.items()[0])`) and the element of a span
                     // (`&G.items()[0]` reads `@index_addr(&_temp, 0).*`, N-45) point where their argument points.
                     if (!cy.sema_alias.isOptionInit(c, cur) and !cy.sema_alias.isSpanIndex(c, cur)) return false;
                     cur = call.args[0];
                     continue;
                 }
-                cur = call.args[0];
+                // The result borrows what the `scope` argument borrows, also when it is not the first one
+                // (`pick2(1, &G.xs[0])`).
+                cur = call.args[scope_idx];
                 // The elements of a `[N]T` are in the place itself (`globalPlaceRoot`).
                 const in_place = cur.code == .address_of and switch (cur.cast(.address_of).expr.type.kind()) {
                     .vector, .partial_vector => true,

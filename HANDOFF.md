@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-13): N-46(루프 back-edge 빌림) 고침, 다음은 N-43 남은 꼴 또는 대기 항목
+# HANDOFF (2026-12-13): 빌림 건전성 마감 계획(세 세션), 다음은 세션 1(N-43 작은 꼴 넷 + `while` 오탐)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-13에 옮긴
 0.5.10 뒤 API 빈틈 ~ N-16). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은
@@ -7,7 +7,8 @@
 ## 목표
 
 Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 지금 흐름은 findings 등록부의 열린 결함(주로 빌림 ·
-배타성 건전성 구멍)을 하나씩 닫는 것. 사용자가 다음 항목을 고르면 진행한다.
+배타성 건전성 구멍)을 하나씩 닫는 것. 사용자 결정(2026-12-13): 아래 "마감 계획"대로 세 세션 안에 빌림 버그 수정과 스펙
+확정을 끝낸다. 묻지 않고 계획 순서대로 진행한다.
 
 ## 현재 브랜치
 
@@ -70,14 +71,38 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - 시험 함수 안 지역 이름을 main 지역과 같게(`r`) 쓰면 N-44 오탐이 main 시험을 깨뜨린다. 새 시험에서는 이름을 달리 쓴다.
 - `use`는 예약어다(시험 함수 이름으로 못 씀).
 
-## 남은 작업
+## 마감 계획 (세 세션, 사용자 결정 2026-12-13)
 
-- [ ] N-43 남은 꼴: trait span `for`(런타임에 `heap.Trait.impl`의 객체 주소와 헤더 type id의 크기로 표시하는 안), 갈래 값 안
-  `&hh.items()[0]`(갈래 문장 끝 `resetStmt`가 `alias_temp_src`를 비우는 것으로 추정), `&hh.fst().*`(구체 `.call`),
-  `hh.elems()[0].tags.span()`(`scopeReceiver`가 `_temp`를 안 봄), 값 타입 전역 `&G.items()[0]`
+목표는 지금 열린 빌림 목록을 닫고 규칙을 문서(`docs.md` · 결정 문서)로 확정하는 것이다. 리뷰가 새 구멍을 찾으면(지금까지
+리뷰마다 한두 개) 등록부에 N-번호로 올리고, 같은 세션에 닫을 수 있으면 닫고 아니면 다음 세션 목록 앞에 넣는다. 세션마다 끝에
+HANDOFF를 갱신하고 계획 대비 진행을 적는다.
+
+### 세션 1: N-43 작은 꼴 넷 + `while` 조건 오탐 (원인이 가까워 한 번에 묶어 리뷰)
+
+- [ ] 갈래 값 안 `&hh.items()[0]`(`if` · `?else` · `switch` 식): 갈래 문장 끝 `resetStmt`가 `Chunk.alias_temp_src`를 비우는 것으로 추정
+- [ ] `&hh.fst().*` · `&hh.efst().name`(구체 `.call`의 `scope &T` 결과 자리): `sema_alias.collectPlaces`
+- [ ] `hh.elems()[0].tags.span()`(span 원소에서 다시 `scope` 호출): `scopeReceiver`가 `_temp`를 안 봄
+- [ ] 값 타입 전역 `&G.items()[0]` · `?&str(G.fst())`
 - [ ] 기존 오탐: `while hh.items().len() < 4: h2.xs = ...`(조건 `scope` 호출 표시가 본문 동안 남음)
-- [ ] 오탐(안전 쪽): `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값 과포함, 재대입한 깊은 지역
-- [ ] 마지막 전체 `task verify`는 `e1d3da6d`. 릴리스 전에 다시 돌린다
+- 절차: 꼴마다 재현(HEAD는 'Retaining untracked heap object' 134) → 고침 → 시험 → 묶어서 Fable 리뷰 → `.cy` 전후 비교 → 문서 → 커밋
+
+### 세션 2: N-46 prev 꼴 오탐 완화 + 남은 안전 쪽 오탐 정리
+
+- [ ] `var prev ?&str = none; for xs |&x|: ...prev...; prev = x` 받아들이기. 안: 얻은 주인을 바깥 문장의 숨은 지역(`_iterable`)이
+  루프 내내 빌리고(`heldByHidden`), 그 루프 안에서 다른 루프 앞 지역에 빌림을 담는 대입이 없고(앞뒤 모두), `scope` 함수면 주인이
+  `scope` 매개변수일 때만 허용. 반례 후보는 `project_borrow_model.md` 끝 절 · 이 세션 리뷰 재현(`review46/`)
+- [ ] 대입 뒤 바로 `break`하는 꼴(`found = y; ...; break`) 완화 여부
+- [ ] 오탐(안전 쪽) 정리할지 판정: `ident(if (c) &h.xs[0] else first_of(&h))`, 조건 안 갈래 값 과포함, 재대입한 깊은 지역
+- [ ] `deepRef`의 꼴별 갈래(식 자체 경로용)를 남길지 걷어낼지 결정
+
+### 세션 3: trait span `for` + 스펙 확정 + verify
+
+- [ ] N-43 trait span `for`(`for d.items() |x|`): 런타임에 `heap.Trait.impl`의 객체 주소와 헤더 type id의 크기로 표시하는 안.
+  안 되면 지금처럼 남기고 등록부 · 문서에 한계로 확정
+- [ ] 스펙 확정: `docs.md` 빌림 절(Borrows · Changing a borrowed place through another name · Scope borrows)을 한 번 읽고
+  세 세션의 규칙이 빠짐없이 · 모순 없이 적혔는지 정리. `project_borrow_model.md` · `project_alias_exclusivity.md` 남은 구멍 절 갱신,
+  등록부 N-행 상태 정리, `agent-guide.md` 영향 확인
+- [ ] 전체 `task verify`(마지막은 `e1d3da6d`), tars-agent TODO, cyber.nvim 영향(문법 변경 없으면 없음)
 
 ## 핵심 파일
 
@@ -92,8 +117,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 다음 에이전트에게
 
-N-46은 거부 규칙으로 닫혔다(`project_borrow_model.md` 끝 절). 사용자에게 다음 항목(N-43 남은 꼴, prev 꼴 오탐 완화, 그 밖의
-대기 항목)을 묻는다. 전수 비교는 `git worktree add`로 HEAD를 따로 빌드하고 `xargs -P 6`으로 `cyber compile`을 돌린다(쌍마다 약
+N-46은 거부 규칙으로 닫혔다(`project_borrow_model.md` 끝 절). "마감 계획"의 다음 세션 항목부터 묻지 않고 진행한다. 전수 비교는 `git worktree add`로 HEAD를 따로 빌드하고 `xargs -P 6`으로 `cyber compile`을 돌린다(쌍마다 약
 10분). 구현마다 Fable 리뷰, 문서 반영, 커밋.
 
 ## 지금 하던 일: karan Networking 범주

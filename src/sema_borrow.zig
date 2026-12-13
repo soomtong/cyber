@@ -15,7 +15,10 @@ const sema_expr = cy.sema_expr;
 /// so `r := &a; x := r` and `&r.field` all resolve to `a`.
 pub fn borrowOwner(c: *cy.Chunk, expr: sema.ExprResult) ?sema.LocalId {
     const parent = expr.recParentLocal() orelse return null;
-    return borrowOwnerOf(c, parent);
+    const owner = borrowOwnerOf(c, parent);
+    // The hidden local of `g, n = &G, 1` ends with the statement: `g` has no owner, like `g = &G` (N-58).
+    if (cy.sema_assign.isOwnerlessMultiTemp(c, owner)) return null;
+    return owner;
 }
 
 pub fn borrowOwnerOf(c: *cy.Chunk, local: sema.LocalId) sema.LocalId {

@@ -421,6 +421,16 @@ fn isPlaceSubst(c: *cy.Chunk, node: *ast.Node) bool {
     return false;
 }
 
+/// Whether `id` is a hidden local of `semaMultiStmt` that took a borrow without an owner local (`g, n = &G, 1`). It ends
+/// with the statement, so the place that takes the borrow is bound to no owner, like `g = &G` (N-58).
+pub fn isOwnerlessMultiTemp(c: *cy.Chunk, id: sema.LocalId) bool {
+    if (c.varStack.items[id].parent_local != cy.NullId) return false;
+    for (c.place_subst.items) |e| {
+        if (e.take and e.id == id) return true;
+    }
+    return false;
+}
+
 /// Sema of a node that `stabilizeOpAssignLeft` or `semaMultiStmt` evaluated reads its local.
 pub fn semaPlaceSubst(c: *cy.Chunk, node: *ast.Node) !?sema.ExprResult {
     var i = c.place_subst.items.len;

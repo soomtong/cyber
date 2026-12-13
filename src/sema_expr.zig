@@ -761,8 +761,8 @@ pub fn semaExprSkipSym(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Exp
         },
         .accessExpr => {
             const access = node.cast(.accessExpr);
-            if (access.left.type() == .ident or access.left.type() == .accessExpr) {
-                if (access.right.type() != .ident) return error.Unexpected;
+            // A backtick name (`` E.`return` ``) is read as a value.
+            if ((access.left.type() == .ident or access.left.type() == .accessExpr) and access.right.type() == .ident) {
 
                 // TODO: Check if ident is sym to reduce work.
                 return sema_access.semaAccessExpr(c, access, true, cstr.target_t);

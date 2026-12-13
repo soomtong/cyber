@@ -26,15 +26,22 @@
    그쪽이 먼저고(매뉴얼의 `Base.name()` 예), `name`이라는 case가 있으면 case가 먼저다. `str(e)`는 그대로 `Fruit.kiwi`.
 5. `os.parse_args`:
    - `--` 뒤는 모두 `rest`로(그 뒤의 `--`도 그대로). `--` 자체는 빠진다.
-   - `-` 하나, 빈 인자, 숫자나 `.`으로 시작하는 `-5` · `-.5`는 인자다. `opts`가 그 이름(`'6'`)을 가지면 옵션이다.
+   - `-` 하나, 빈 인자, `float.parse`가 읽는 수(`-5` · `-.5` · `-1e3`)는 인자다. `opts`가 그 이름(`'6'`)을 가지면 옵션이다.
    - 그 밖의 모르는 `-x`는 stderr에 'Unknown option `-x`. Options: -min, -dry. Put `--` before arguments that start with
      `-`.'를 찍고 종료 코드 2. 깨지는 변경이다. 전에는 조용히 `rest`로 갔다. 반환형을 `!ArgsResult`로 바꾸는 안은 모든
-     호출이 `!`을 붙여야 하고 오류 이름만으로는 어떤 옵션인지 말하지 못해 버렸다.
+     호출이 `!`을 붙여야 하고 오류 이름만으로는 어떤 옵션인지 말하지 못해 버렸다. 문구의 인자는 `escape()`로 찍고,
+     `--min=3`처럼 GNU 꼴로 쓴 아는 옵션에는 'Write `-min` with one hyphen.'을 준다.
    - `parse_args(opts, cmd_args)` overload: 프로그램 인자 대신 주어진 목록을 읽는다(Python `parse_args(args)`, Go
      `FlagSet.Parse`). 시험과 하위 명령에 쓴다.
    - `src/tools/cbindgen.cy`의 `-clang <arg>` 넘기기는 `-clang=<arg>`(되풀이 가능, `get_all`)로 바꿨다.
 
 ## 남은 것
+
+- (리뷰) 내장 `name()`은 trait 요구(`fn name() -> str`)를 채우지 못하고, payload 있는 enum(choice)에는 없다. 제너릭의
+  `T.name(e)`는 `T.from_name(s)`처럼 'Unsupported expansion of compile-time value of type: `type`.'(기존 `EnumFns` 조회 한계,
+  `e.name()`은 된다). enum이 선언한 `name`은 시그니처와 상관없이 내장 것을 가린다.
+- (리뷰) 모르는 옵션에서 스크립트가 자기 Usage를 찍을 기회가 없다. 종료 코드 2 경로는 behavior 시험으로 보지 못한다
+  (프로세스를 끝낸다).
 
 - `parse_args`의 `--name`(GNU 꼴 긴 옵션)은 이름이 `-name`이 되어 모르는 옵션이다. 지금 규칙은 한 개 하이픈뿐이다.
 - 사용법(usage) 문구 생성 · 옵션 설명 · 타입 변환(`-min=3`을 `int`로)은 없다. 필요해지면 `args` 모듈 후보.

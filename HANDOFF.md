@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-13): 빌림 마감 계획 끝(세션 3, N-52 ~ N-55 · `prev` · `break` 완화 · 스펙 확정), 다음은 사용자 결정 대기 목록
+# HANDOFF (2026-12-13): N-58 · 전수 비교 · std 묶음(`first` · `get` · `count` · `name()` · `parse_args`) 끝, 다음은 새 예제 범주(사용자 결정)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-13에 옮긴
 0.5.10 뒤 API 빈틈 ~ N-16). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은
@@ -8,11 +8,12 @@
 
 Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 지금 흐름은 findings 등록부의 열린 결함(주로 빌림 ·
 배타성 건전성 구멍)을 하나씩 닫는 것. 사용자 결정(2026-12-13)의 빌림 마감 계획(세 세션)은 세션 3으로 끝났다. 남은 빌림
-구멍은 등록부와 `docs.md`에 한계로 확정했다. 다음 흐름은 "사용자 결정 대기"에서 고른다.
+구멍은 등록부와 `docs.md`에 한계로 확정했다. 일곱 번째 세션에서 사용자가 고른 순서(2026-12-13): N-58과 전수 비교 →
+`first` · `get` · `name()` · `count`와 `parse_args` 묶음 → 새 예제 범주. 앞의 둘은 끝났다.
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋 `202b4af2`(세션 3 리뷰 반영). 작업 트리 깨끗.
+`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋은 std 리뷰 반영. 작업 트리 깨끗.
 
 ## 현재 상태
 
@@ -22,28 +23,27 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
   `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
   깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `202b4af2`(2026-12-13 세션 3 끝, 16단계 모두 rc=0).
-- 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `5dd118d`(TODO에 cyber 변경 반영 항목들,
-  push 안 함). 작업 트리 깨끗.
+- 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `c459ada`(TODO에 cyber 변경 반영 항목들,
+  push 안 함).
 
-## 완료된 작업 (2026-12-13 여섯 번째 세션 = 마감 계획 세션 3, 빌림 마감 끝)
+## 완료된 작업 (2026-12-13 일곱 번째 세션: N-58 · 전수 비교 · std 묶음)
 
-세션 2 원문과 계획 원문은 `docs/history/handoff-archive-2026-12.md` 끝 절.
+세션 3(빌림 마감) 완료 절은 `docs/history/handoff-archive-2026-12.md` 끝 절로 옮겼다.
 
-- [x] N-52 `dd188507`: 리스트 원소 통째 대입(`@set_index` 경로)에 `checkWrite`
-- [x] N-53 `abb9f924` + 리뷰 반영 `fae3fff6`: 전역 자리를 빌린 갈래 값 · 다중 선언 · `&&` 매개변수 쓰기 · 갈래 값 순회를 표시
-  (`Chunk.alias_global_created`는 갈래 값만), 안쪽 · 옵션 갈래 인자는 컴파일 오류, 표시를 가진 지역의 lambda 캡처는 컴파일 오류,
-  callee의 `out.p = &G`는 컴파일 오류
-- [x] N-54 · N-55 `a17fdde6`: 참조 수신자 리스트 원소(`p[0]` of `p ^[]E`)의 앵커, 호출 결과 span 원소 통째 대입은 컴파일 오류
-- [x] 완화: 앞 원소 기억(`prev`, `loopKeepsHeldBorrow`) `fae3fff6`, 대입 바로 뒤 `break`(`followedByBreak`) `f80ab62c`
-- [x] 판정 · 스펙 확정 `f80ab62c`: 안전 쪽 오탐 · `deepRef` · N-43 trait span 순회는 한계로(`project_alias_exclusivity.md`
-  "마감 판정"), `docs.md` 빌림 절 점검(낡은 문장 · 빠진 규칙 · 한계 목록 · 인용 형식) 반영
-- [x] 세션 3 리뷰 반영 `202b4af2`(`task test` 1548/1548, `task verify` 16단계 rc=0): `refTarget` 회귀(`^T` 필드 슬롯 표시) → `cloneAnchor`, 한 대입의 주인 둘, 참조 목록
-  순회의 완화 제외, `o := &&out.*; o.p = &G`
-- Fable 리뷰 넷(N-52, N-53, N-54 · N-55 · `prev`) + 스펙 점검 + 자동 보안 리뷰(2번 `scope` 호출 갈래는 해당 없음 확인, 1번
-  텍스트 판정은 리뷰가 깨지 못함). 재현: `/private/tmp/claude-501/review_s4/`, `review_s5/r/`, `review_s6/r/`
-- tars-agent `cf3befc` · `5dd118d`(TODO), cyber.nvim 영향 없음(문법 변경 없음)
-- 열린 채 남긴 것(등록부): N-56(`[]T` 사본 버퍼 공유, 1.0 전 설계 항목), N-57(참조 목록 빌림 순회 뒤 다른 참조로 변경),
-  N-58(다중 대입 재묶음 컴파일러 panic), N-54의 `getRef()[0] = v`, 조건 인자 안쪽 갈래 오탐
+- [x] N-58 `ed282b79`: 다중 대입의 숨은 지역 `_multi`가 주인 없이 전역 빌림을 받으면 `borrowOwner`가 주인으로 치지 않는다
+  (`sema_assign.isOwnerlessMultiTemp`). 리뷰 반영 `b6bd8785`: `_multi`를 선언처럼 `checkBindBorrow`, `PlaceSubst.orig`로
+  `out.p, n = &G, 1` 검사, 필드 대입 `w.p = &G.xs[0]`(기존 UAF) 컴파일 오류. 2차 `3e24f513`: 두 번째 이후 `scope` 인자를
+  따라감(`pick2(1, &G.xs[0])`, 기존 UAF), 다중 선언의 임시값 빌림 거부. `&W` 수신자 `w.set(&G.xs[0])` 거부는 유지(`&W`
+  메서드도 빌림 필드를 쓴다). 리뷰 재현 `/private/tmp/claude-501/review_n58/r/`, `review_n58b/r/`
+- [x] 전수 비교(`332715c5` 대 `ed282b79`, 이어 `b6bd8785`): 저장소 `.cy` 1702개를 `cyber compile`. 차이는 세션 1 ~ 3과 N-58의
+  의도한 시험 11개뿐. 회귀 없음. `meta/type.cy`의 compile 덤프 panic은 기준에서도 같다(아래 작은 할 일)
+- [x] std 묶음 `6d5218e2`(결정 `project_seq_access_args.md`): `first()`(빈 목록 panic) · `get(i) -> ?T` · `count(pred)`를
+  `Slice` · `Array` · `[&]T` · `[&const]T`에, 모든 enum 값의 `e.name()`(`EnumFns :: name(e E)`), `os.parse_args`의 `--` ·
+  모르는 옵션 종료 코드 2(깨지는 변경) · `parse_args(opts, cmd_args)`. `cbindgen.cy`는 `-clang=<arg>`
+- [x] std 리뷰 반영: 백틱 case의 ``E.`return`.name()`` 'Error: Unexpected'(`sema_expr.zig` accessExpr), `parse_args` 수
+  판정을 `float.parse`로 · 문구 `escape()` · `--min=3` 힌트, `ip_country.cy`의 낡은 검사 삭제, 문서. 리뷰 재현
+  `/private/tmp/claude-501/review_std/r/`
+- tars-agent `c459ada`(TODO 두 항목), cyber.nvim 영향 없음
 
 ## 시도했으나 실패한 / 피할 접근
 
@@ -57,10 +57,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 빌림 다음 할 일
 
-마감 계획(세 세션)은 끝났다. 남은 빌림 항목은 등록부 N-56 ~ N-58과 위 "열린 채 남긴 것". 사용자 결정 없이 고를 만한 것은
-N-58(컴파일러 panic, 다중 대입의 `parent_local` 정리)이다.
-
-- [ ] 저장소 `.cy` 전수 비교(세션 시작 `332715c5` 대 HEAD)는 이번 세션에 돌리지 못했다. 다음에 한 번 돌린다
+마감 계획은 끝났고 N-58도 닫았다. 남은 빌림 항목은 등록부 N-56(`[]T` 사본 버퍼 공유, 1.0 전 설계) · N-57(참조 목록 빌림 순회 뒤
+다른 참조로 변경), N-54의 `getRef()[0] = v`, 조건 인자 안쪽 갈래 오탐.
 
 ## 핵심 파일
 
@@ -96,7 +94,7 @@ ip_country) 모두 끝.
   Fable 리뷰. 마찰은 언어 · std에서 고친다(`docs/dev-notes.md` "예제 작업 규칙").
 
 - `net`은 builtin 모듈이 아니라 `@` 내장을 못 부른다
-- 남은 한계(`project_net.md`): `connect`가 숫자 주소에도 `getaddrinfo`, `os.parse_args`가 모르는 옵션을 `rest`에 넣음,
+- 남은 한계(`project_net.md`): `connect`가 숫자 주소에도 `getaddrinfo`, 
   `f(?T)` · `f(T)` 겹쳐 싣기에 상수는 모호, send 도중 panic 누수, 세 레코드 넘는 상호 재귀 send, Listener RST 경쟁,
   fiber와 소켓 연동(이벤트 루프) 없음, `if` 식의 옵션 캡처 없음
 
@@ -109,11 +107,10 @@ ip_country) 모두 끝.
 
 ## 사용자 결정 대기
 
-- [ ] Networking 다음 예제 범주(Networking 끝)
+- [ ] Networking 다음 예제 범주(Networking 끝). 다음 할 일. 제안은 Text 또는 Data(CSV · JSON 변환, 로그 집계)
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈 위치, netpoller 시기, DB 순서
-- [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보": `!else` void 블록, `Walker.skip`, chmod · symlink · `link_info`,
-  바이트 크기 포매터, `parse_args` `--`, `main` 오류 trace, `Wyhash.update` 속도, wasi의 `os`
-- [ ] `project_enum_from_name.md` 끝 std 후보: `first()` · `get(i)`, enum 값의 `name()`, `count(pred)`(`split_once` · `strip_prefix`는 끝)
+- [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류 trace 위치, wasi의 `os`
+  (지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
 - [ ] numpy 같은 배열 모듈(0.6 후보): `project_std_ndarray_todo.md`의 "정할 것"을 먼저 묻는다. `random`의 가중치 선택 · 비복원 추출도 그때
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지(그쪽 `docs/TODO.md` 60행)
 - [ ] effect 시스템 R 채널: 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context 파라미터(B안)는 설계 문서 없음
@@ -129,6 +126,9 @@ ip_country) 모두 끝.
 - `Dir.walk`: F-258(aarch64 linux `O_DIRECTORY`), 정렬 · 깊이 제한 · `skip_dir` 없음, Windows 미실행.
 - 매뉴얼 목차(`docs/docs.md` 앞 표)에 빠진 절이 스물 남짓(동작 영향 없음).
 - agent-guide.md의 정렬 예(최상위 `c := &counts`)는 세션에서 거부된다. 세션 겸용으로 바꿀지 볼 만하다.
+- `cyber compile src/test/meta/type.cy`가 바이트코드 덤프에서 'integer overflow'(`bytecode.zig` `write_inst`의 `base - ret_size`).
+  실행은 된다. 덤프만의 결함.
+- `parse_args`: `-min 3`(띄어 쓴 값)은 `min`이 빈 값, 사용법(usage) 생성 없음, 종료 코드 2 경로는 behavior 시험 밖.
 - 작은 것: `xs == {}` 오류 문구, `Slice == Span` 섞기 불가, 내려가는 범위의 `step_by`는 `for` 머리에서만, `?.` 뒤 LSP 완성
   미확인, `Duration.truncate` 없음.
 - 그 밖에: `deny_ffi`의 호스트 계약(`project_deny_ffi.md`), 키 단위 raw 입력(`project_std_stdin.md` 결정 11), wasm의

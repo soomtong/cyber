@@ -997,3 +997,24 @@ HANDOFF를 갱신하고 계획 대비 진행을 적는다.
   남은 구멍 절 갱신, 등록부 N-행 상태 정리, `agent-guide.md` 영향 확인
 - [ ] 전체 `task verify`(마지막은 `e1d3da6d`), tars-agent TODO, cyber.nvim 영향(문법 변경 없으면 없음)
 
+## 2026-12-13 일곱 번째 세션에 옮긴 것: 세션 3(빌림 마감) 완료 절
+
+### 완료된 작업 (2026-12-13 여섯 번째 세션 = 마감 계획 세션 3, 빌림 마감 끝)
+
+세션 2 원문과 계획 원문은 `docs/history/handoff-archive-2026-12.md` 끝 절.
+
+- [x] N-52 `dd188507`: 리스트 원소 통째 대입(`@set_index` 경로)에 `checkWrite`
+- [x] N-53 `abb9f924` + 리뷰 반영 `fae3fff6`: 전역 자리를 빌린 갈래 값 · 다중 선언 · `&&` 매개변수 쓰기 · 갈래 값 순회를 표시
+  (`Chunk.alias_global_created`는 갈래 값만), 안쪽 · 옵션 갈래 인자는 컴파일 오류, 표시를 가진 지역의 lambda 캡처는 컴파일 오류,
+  callee의 `out.p = &G`는 컴파일 오류
+- [x] N-54 · N-55 `a17fdde6`: 참조 수신자 리스트 원소(`p[0]` of `p ^[]E`)의 앵커, 호출 결과 span 원소 통째 대입은 컴파일 오류
+- [x] 완화: 앞 원소 기억(`prev`, `loopKeepsHeldBorrow`) `fae3fff6`, 대입 바로 뒤 `break`(`followedByBreak`) `f80ab62c`
+- [x] 판정 · 스펙 확정 `f80ab62c`: 안전 쪽 오탐 · `deepRef` · N-43 trait span 순회는 한계로(`project_alias_exclusivity.md`
+  "마감 판정"), `docs.md` 빌림 절 점검(낡은 문장 · 빠진 규칙 · 한계 목록 · 인용 형식) 반영
+- [x] 세션 3 리뷰 반영 `202b4af2`(`task test` 1548/1548, `task verify` 16단계 rc=0): `refTarget` 회귀(`^T` 필드 슬롯 표시) → `cloneAnchor`, 한 대입의 주인 둘, 참조 목록
+  순회의 완화 제외, `o := &&out.*; o.p = &G`
+- Fable 리뷰 넷(N-52, N-53, N-54 · N-55 · `prev`) + 스펙 점검 + 자동 보안 리뷰(2번 `scope` 호출 갈래는 해당 없음 확인, 1번
+  텍스트 판정은 리뷰가 깨지 못함). 재현: `/private/tmp/claude-501/review_s4/`, `review_s5/r/`, `review_s6/r/`
+- tars-agent `cf3befc` · `5dd118d`(TODO), cyber.nvim 영향 없음(문법 변경 없음)
+- 열린 채 남긴 것(등록부): N-56(`[]T` 사본 버퍼 공유, 1.0 전 설계 항목), N-57(참조 목록 빌림 순회 뒤 다른 참조로 변경),
+  N-58(다중 대입 재묶음 컴파일러 panic), N-54의 `getRef()[0] = v`, 조건 인자 안쪽 갈래 오탐

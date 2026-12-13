@@ -33,4 +33,11 @@ type K enum:
 
 test.eq(false, K.a == K.name)
 
+-- A keyword case, called on directly.
+type Act enum:
+    case go
+    case `return`
+
+test.eq('return', Act.`return`.name())
+
 --cytest: pass

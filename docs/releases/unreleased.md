@@ -1226,3 +1226,6 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   인자다. 모르는 옵션을 넘겨받던 스크립트는 `opts`에 이름을 더하거나 `--` 뒤에 둔다.
 - 새로 생김: `os.parse_args(opts, cmd_args)`가 주어진 인자 목록을 읽는다(시험 · 하위 명령).
 - `src/tools/cbindgen.cy`: clang 인자는 `-clang=-I...`로 준다(전에는 `-clang -I...`).
+- `parse_args`의 수 판정은 `float.parse`로(`-1e3`은 인자, `-9z`는 모르는 옵션), 문구의 인자는 `escape()`로 찍는다.
+  `--min=3`처럼 GNU 꼴로 쓴 아는 옵션에는 'Write `-min` with one hyphen.'을 준다.
+- 고침: 백틱 case에 바로 메서드를 부르면(``E.`return`.name()``) 위치 없는 'Error: Unexpected'였다.

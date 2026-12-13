@@ -1522,9 +1522,10 @@ fn open_file(path str, mode OpenMode) -> Error!File:
 
 --| Parses the command line arguments (`args()`). `opts` are the names of the options without the hyphen: `-path` and
 --| `-path=a.txt` are the option `path`. Every other argument goes to `rest` in order, the script path first.
---| `--` ends the options: the arguments after it go to `rest` as they are. `-` alone and a negative number (`-5`) are
---| arguments, unless `opts` names them. Any other argument that starts with `-` and is not in `opts` prints
---| 'Unknown option `-x`.' with the options to stderr and exits with status 2, like Python `argparse` and Go `flag`.
+--| `--` ends the options: the arguments after it go to `rest` as they are. `-` alone and a number (`-5`, `-1e3`) are
+--| arguments, unless `opts` names them. A value is joined with `=` (`-min=3`): `-min 3` gives `min` the value `''`.
+--| Any other argument that starts with `-` and is not in `opts` prints 'Unknown option `-x`.' with the options to
+--| stderr and exits with status 2, like Python `argparse` and Go `flag`.
 fn parse_args(opts []str) -> ArgsResult:
     return parse_args(opts, args())
 
@@ -1556,9 +1557,8 @@ fn parse_args(opts []str, cmd_args []str) -> ArgsResult:
         if opts.contains(name):
             arg_opts += {name=name, value=val}
             continue
-        -- A negative number is an argument: `-5`, `-.5`.
-        c0 := name_pair[0]
-        if (c0 >= '0' and c0 <= '9') or c0 == '.':
+        -- A negative number is an argument: `-5`, `-.5`, `-1e3`.
+        if is_number_arg(arg):
             rest += arg
             continue
         unknown_option(arg, opts)
@@ -1568,14 +1568,27 @@ fn parse_args(opts []str, cmd_args []str) -> ArgsResult:
         rest = rest,
     }
 
+-fn is_number_arg(s str) -> bool:
+    _ = float.parse(s) !else return false
+    return true
+
 -fn unknown_option(arg str, opts []str) -> never:
+    shown := arg.escape()
+    -- `--min=3` for `-min=3` (GNU style).
+    if arg.starts_with('--'):
+        name := arg[2..]
+        if name.index('=') |i|:
+            name = name[..i]
+        if opts.contains(name):
+            eprint('Unknown option `%{shown}`. Write `-%{name}` with one hyphen.')
+            exit(2)
     if opts.len() == 0:
-        eprint('Unknown option `%{arg}`. The script takes no options. Put `--` before arguments that start with `-`.')
+        eprint('Unknown option `%{shown}`. The script takes no options. Put `--` before arguments that start with `-`.')
     else:
         names := []str{}
         for opts |o|:
             names += '-' + o
-        eprint('Unknown option `%{arg}`. Options: %{names.join(', ')}. Put `--` before arguments that start with `-`.')
+        eprint('Unknown option `%{shown}`. Options: %{names.join(', ')}. Put `--` before arguments that start with `-`.')
     exit(2)
 
 --| Returns the entries of the directory at `path`, sorted by name (byte order), without `.` and `..`. It lists one

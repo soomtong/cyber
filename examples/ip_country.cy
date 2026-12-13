@@ -260,11 +260,6 @@ fn main() -> !void:
     if queries.len() == 0 and args.get('update') == none:
         demo()!
         return
-    -- `parse_args` leaves an option it does not know among the arguments.
-    for queries |q|:
-        if q.starts_with('-'):
-            eprint('Unknown option `%{q.escape()}`; the only one is `-update`.')
-            os.exit(2)
     -- Without a cache directory, a directory of this user in the one for temporary files.
     base := os.cache_dir() ?else (os.temp_dir() + '/cache-' + (os.get_env('USER') ?else 'user'))
     found := ranges(base + '/cyber-ip-country', Registries[..], args.get('update') != none) !else |err|:

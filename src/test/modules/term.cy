@@ -7,6 +7,8 @@ t.eq('\x1b[31mx\x1b[39m', term.paint('x', {fg=.red}))
 t.eq('\x1b[1;32mx\x1b[39;22m', term.paint('x', {fg=.green, bold=true}))
 t.eq('\x1b[2;3;4;90;44mx\x1b[49;39;24;23;22m', term.paint('x', {fg=.gray, bg=.blue, dim=true, italic=true, underline=true}))
 t.eq('\x1b[100mx\x1b[49m', term.paint('x', {bg=.gray}))
+-- A code inside that turns off something else (`2` of dim is not `22`) does not turn bold on again.
+t.eq('\x1b[1ma\x1b[2mb\x1b[22m', term.paint('a\x1b[2mb', {bold=true}))
 t.eq('x', term.paint('x', {}))
 
 -- strip removes CSI and OSC sequences.

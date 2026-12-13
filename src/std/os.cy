@@ -396,7 +396,7 @@ fn cache_dir() -> ?str:
         return if (dir.len() == 0) none else trim_seps(dir)
     #else meta.system() == .macos:
         home := get_env('HOME') ?else return none
-        return if (home.len() == 0) none else home_join(home, 'Library/Caches')
+        return if (!home.starts_with('/')) none else home_join(home, 'Library/Caches')
     #else:
         if get_env('XDG_CACHE_HOME') |dir|:
             if dir.starts_with('/'):
@@ -1569,6 +1569,11 @@ fn parse_args(opts []str, cmd_args []str) -> ArgsResult:
     }
 
 -fn is_number_arg(s str) -> bool:
+    -- `-inf`, `-nan` and `-0x1p3` parse as floats but read as mistyped options.
+    if s.len() < 2 or !((s[1] >= '0' and s[1] <= '9') or s[1] == '.'):
+        return false
+    if s.contains('x') or s.contains('X') or s.contains('_'):
+        return false
     _ = float.parse(s) !else return false
     return true
 

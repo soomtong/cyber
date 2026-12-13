@@ -298,6 +298,9 @@ else meta.system() == .macos:
     t.eq('/Users/ada/Library/Caches', os.cache_dir().?)
     os.set_env('HOME', '/')!
     t.eq('/Library/Caches', os.cache_dir().?)
+    -- A relative `HOME` is none, as `home_dir()` says.
+    os.set_env('HOME', 'rel')!
+    t.eq(true, os.cache_dir() == none)
 else meta.system() == .windows:
     t.eq(os.get_env('LocalAppData'), os.cache_dir())
 if meta.system() != .windows:

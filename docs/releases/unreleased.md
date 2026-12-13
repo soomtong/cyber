@@ -1251,3 +1251,12 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 고침: 갈래가 256개 이상인 `switch`, 조건이 256개 이상인 `case`, case가 256개 이상인 enum(`print(e)`만으로도)이
   'integer does not fit in destination type'으로 컴파일러를 죽였다(0.5.10부터). 이제 동작한다. choice는 case 256개까지이고
   넘으면 컴파일 오류다.
+- 고침(std 리뷰 minor):
+  - `url.parse('http://[zz]/')`이 성공했다. 이제 대괄호 안이 IPv6 주소(`:`이 든)가 아니면 `error.InvalidCharacter`다.
+  - `glob.expand_braces('{{a,b}')`가 그대로였다. 닫히지 않은 `{`는 글자로 두고, 그 뒤의 묶음은 전개한다(bash와 같음).
+  - `csv.decode`가 `float` · `f32` 열의 너무 큰 유한 수(`1e999`, `f32`의 `1e39`)를 `inf`로 읽었다. 이제 `error.Type`이다.
+    `inf`라고 쓴 값은 그대로다. `csv.format`은 BOM으로 시작하는 첫 필드를 인용해 다시 읽어도 BOM이 남는다.
+  - macOS의 `os.cache_dir()`가 상대 경로 `HOME`을 받았다. 이제 `home_dir()`처럼 `none`이다.
+  - `os.parse_args`가 `-inf` · `-nan` · `-0x1p3` · `-1_0`을 수로 보고 `rest`에 넣었다. 이제 `-` 뒤가 숫자나 `.`인 십진
+    수만 인자이고, 나머지는 모르는 옵션(종료 코드 2)이다.
+  - `term.paint`가 안의 `\e[2m`을 `22`(굵게 끄기)로 잘못 보고 굵게를 다시 켰다.

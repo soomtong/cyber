@@ -196,6 +196,9 @@ fn format_row(fields [&const]str, opts Options) -> str:
             needs = true
             break
     if !needs and f.len() > 0:
+        -- A BOM at the start of the text is read as one and dropped.
+        if first and f.starts_with('\xef\xbb\xbf'):
+            needs = true
         if opts.trim:
             needs = is_space(f[0]) or is_space(f[f.len() - 1])
         if first:
@@ -316,9 +319,14 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
                 return mismatch(diag, s, #{type.name(T)})
     #else T == float:
         x := float.parse(s.trim({' ', '\t'})) !else return mismatch(diag, s, 'float')
+        -- A finite number too large for the type is not read as `inf`, as `toml` and `json` do not.
+        if (x > float_max or x < -float_max) and !s.lower().contains('inf'):
+            return mismatch(diag, s, 'float')
         return x
     #else T == f32:
         x := float.parse(s.trim({' ', '\t'})) !else return mismatch(diag, s, 'f32')
+        if (x > f32_max or x < -f32_max) and !s.lower().contains('inf'):
+            return mismatch(diag, s, 'f32')
         return f32(x)
     #else:
         #switch type.info(T):
@@ -367,6 +375,9 @@ fn decode(%T type, text str, opts Options, diag &&Diag) -> Error![]T:
             return none
         v = v * 10 + d
     return v
+
+-const float_max = 1.7976931348623157e308
+-const f32_max = 3.4028234663852886e38
 
 -fn mismatch(diag &&Diag, s str, type_name str) -> Error:
     diag.msg = '`%{s}` is not a `%{type_name}`.'

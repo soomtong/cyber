@@ -7282,7 +7282,7 @@ fn main() -> !void:
 
 `os.parse_args(opts)` reads options in the form `-name` and `-name=value`, where `opts` are the names without the hyphen. The
 value is joined with `=`: `-min 3` gives `min` the value `''` and puts `3` in `rest`. The other arguments go to `rest` in
-order, the script path first. `--` ends the options, and `-` alone and a number (`-5`, `-1e3`) are arguments. An argument
+order, the script path first. `--` ends the options, and `-` alone and a number (`-5`, `-.5`, `-1e3`, a digit or `.` after the `-`) are arguments; `-inf` and `-nan` are options. An argument
 that starts with `-` and is not in `opts` prints 'Unknown option `-x`. Options: -min, -dry. ...' to stderr and ends the
 program with status 2, like Python `argparse` and Go `flag`, before the script can print its own usage. `--min=3` gets the
 hint 'Write `-min` with one hyphen.' `os.parse_args(opts, list)` reads a given list instead of `os.args()`:

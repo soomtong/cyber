@@ -75,7 +75,8 @@ fn expand_braces(pattern str) -> []str:
             commas += i
         i += 1
     if close < 0:
-        return {pattern}
+        -- `{` without its `}` is plain; a group after it still counts (`{{a,b}` gives `{a` and `{b`).
+        return expand_from(pattern, open + 1)
     if commas.len() == 0:
         -- `{a}` is plain text; the braces after it still count.
         return expand_from(pattern, open + 1)

@@ -68,6 +68,16 @@ t.eq(error.Type, csv.decode(Item, 'name,ok,level,small\npen,1,low,300\n', &&diag
 t.eq('small', diag.column)
 t.eq(error.Type, csv.decode(Item, 'name,ok,level\npen,1,mid\n', &&diag).unwrap_error())
 t.eq(0, csv.decode(Item, '')!.len())
+-- A finite number too large for the float type is an error, not `inf`.
+type Fl:
+    x float
+    y f32
+t.eq(error.Type, csv.decode(Fl, 'x,y\n1e999,1\n').unwrap_error())
+t.eq(error.Type, csv.decode(Fl, 'x,y\n1,1e39\n').unwrap_error())
+t.eq(1, csv.decode(Fl, 'x,y\ninf,-inf\n')!.len())
+-- A first field that starts with a BOM is quoted, so that reading it back keeps the BOM.
+bom := [][]str{{'\xef\xbb\xbfa', 'b'}}
+t.eq(bom[0][0], csv.parse(csv.format(bom))![0][0])
 
 -- encode writes the header from the field names; decode reads it back.
 type City:

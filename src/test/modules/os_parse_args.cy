@@ -16,6 +16,9 @@ t.eq_slice([]str{'s.cy', '-dry', '-x', '--'}, b.rest)
 -- `-` alone, a negative number and an empty argument are arguments.
 c := os.parse_args({}, {'s.cy', '-', '-5', '-.5', '-1e3', ''})
 t.eq_slice([]str{'s.cy', '-', '-5', '-.5', '-1e3', ''}, c.rest)
+-- `-inf`, `-nan` and `-0x1p3` parse as floats but are no numbers of a command line: after `--` they are arguments.
+c2 := os.parse_args({}, {'--', '-inf'})
+t.eq_slice([]str{'-inf'}, c2.rest)
 
 -- A declared option that looks like a number is an option (`-6` for IPv6).
 d := os.parse_args({'6'}, {'s.cy', '-6', '-4'})

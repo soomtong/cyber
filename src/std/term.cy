@@ -114,7 +114,7 @@ fn paint(text str, s Style) -> str:
         params := text[i + 2..j]
         turns_off := params.len() == 0
         for params.split(';') |p|:
-            if p == '0' or (p.len() > 0 and offs.contains(p + ';')):
+            if p == '0' or (p.len() > 0 and offs.split(';').contains(p)):
                 turns_off = true
         if turns_off:
             res += text[start..j + 1] + on_seq

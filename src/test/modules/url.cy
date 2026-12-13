@@ -30,6 +30,8 @@ t.eq(error.InvalidCharacter, url.parse('http://h/\n').unwrap_error())
 t.eq(error.InvalidCharacter, url.parse('http://a<b/').unwrap_error())
 t.eq(error.InvalidCharacter, url.parse('http://[::1/').unwrap_error())
 t.eq(error.InvalidCharacter, url.parse('http://[::1]x/').unwrap_error())
+-- Brackets hold an IPv6 address only.
+t.eq(error.InvalidCharacter, url.parse('http://[zz]/').unwrap_error())
 t.eq(error.InvalidScheme, url.parse(':x').unwrap_error())
 t.eq(error.InvalidScheme, url.parse('1a:b').unwrap_error())
 t.eq(error.InvalidPort, url.parse('http://h:x/').unwrap_error())

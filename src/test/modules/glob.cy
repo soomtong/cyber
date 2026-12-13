@@ -15,6 +15,8 @@ t.eq(false, glob.match('*.{cy,zig}', 'os.c'))
 t.eq(true, glob.match('{a,b{c,d}}', 'bd'))
 t.eq({'x.a.1', 'x.a.2', 'x.b.1', 'x.b.2'}, glob.expand_braces('x.{a,b}.{1,2}'))
 t.eq({'a{b'}, glob.expand_braces('a{b'))
+-- A `{` without its `}` is plain, and a group after it still counts.
+t.eq({'{a', '{b'}, glob.expand_braces('{{a,b}'))
 t.eq({'a\\{b,c}'}, glob.expand_braces('a\\{b,c}'))
 t.eq(false, glob.match('*', '.env'))
 t.eq(false, glob.match('?env', '.env'))

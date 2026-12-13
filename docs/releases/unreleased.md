@@ -1237,3 +1237,8 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 고침: `compress.unpack(.zstd, []byte{})`가 빈 결과로 성공했다. 이제 다른 형식처럼 `error.Corrupt`다(`zstd -d`와 같음).
 - 고침: fiber 안의 `net.connect`가 연결을 기다리는 사이 취소되면(`Scope.timeout` · `cancel_after`) 그 소켓이 닫히지 않고
   남았다. 이제 기다리는 동안 소켓을 소멸자가 닫는 값에 담는다. 연결 뒤 `getsockopt`가 실패하면 성공으로 치던 것도 오류로 돌려준다.
+- 고침(N-46 오탐): 루프 앞 지역이 루프 안에서 새 빌림을 받을 때, 0.5.10이 받던 세 꼴을 거부했다. `&self` · `scope`
+  매개변수가 주인인 prev · best 루프(`for self.items |&it|: ...; last = it`), 바깥 `for`의 캡처를 쓰는 중첩 루프
+  (`for p.items |&it|: for it.tags |&t|: best = t`), 주인을 읽기만 하는 인덱스 루프(`for 0..xs.len() |i|: if
+  xs[i].len() > 3: best = &xs[i]`). 이제 루프가 빌린 주인 자신과 그 루프 안 지역은 세지 않고, 끝이 `.len()`까지인 원소 ·
+  필드 읽기는 주인을 이름한 것으로 치지 않는다. 쓰기(`xs[0] += '!'`) · 메서드 호출 · 이동은 전처럼 오류다.

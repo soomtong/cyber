@@ -518,15 +518,30 @@ fn loopKeepsHeldBorrow(c: *cy.Chunk, b: sema.Block, id: sema.LocalId, written: s
     }
     const text = (try loopText(c, b.node)) orelse return false;
     defer c.alloc.free(text);
+    // The locals declared after the iterable that borrows `gained` (the captures of the loop around, `for it.tags`
+    // in `for p.items |&it|`) end with that loop, during which `gained` can not change: a copy of the borrow into
+    // them does not outlive it. `gained` itself (`self` of `for self.items |&it|`) is borrowed by the loop and can
+    // not take a borrow either.
+    const inner_start = firstHiddenHolder(c, gained, b.varStart);
     var k: usize = proc.varStart;
     while (k < b.varStart and k < c.varStack.items.len) : (k += 1) {
-        if (k == id) continue;
+        if (k == id or k == gained or k > inner_start) continue;
         const l = c.varStack.items[k];
         if (l.type != .local or l.inner.local.hidden) continue;
         if (!l.decl_t.info.borrow_only) continue;
         if (countCodeNames(text, l.name()) > 0) return false;
     }
     return true;
+}
+
+/// The first hidden local declared before `var_start` that borrows `owner` (`heldByHidden`), or the end of the stack.
+fn firstHiddenHolder(c: *cy.Chunk, owner: sema.LocalId, var_start: usize) usize {
+    var k: usize = c.proc().varStart;
+    while (k < var_start and k < c.varStack.items.len) : (k += 1) {
+        const l = c.varStack.items[k];
+        if (l.type == .local and l.inner.local.hidden and l.parent_local == owner) return k;
+    }
+    return c.varStack.items.len;
 }
 
 /// Whether a hidden local declared before `var_start` borrows `owner` (the iterable of a `for` loop around it).
@@ -686,7 +701,85 @@ fn loopNamesOwner(c: *cy.Chunk, loop: *ast.Node, owner: sema.LocalId, node: *ast
     if (node.src() == loop.src() and ns != cy.NullId and ne != cy.NullId and ns >= base and ne >= ns and ne - base <= text.len) {
         @memset(text[ns - base .. ne - base], ' ');
     }
-    return countCodeNames(text, c.varStack.items[owner].name()) > 0;
+    return countChangingNames(text, c.varStack.items[owner].name()) > 0;
+}
+
+/// Like `countCodeNames`, without the names that only read the local: an element or a field read, ending at most
+/// in `.len()` (`xs[i].len() > 3`, `0..xs.len()`), that no `&` borrows and no assignment writes. A bare name (a move,
+/// a copy into another local), a method call or an argument by itself still counts.
+fn countChangingNames(text: []const u8, name: []const u8) usize {
+    var n: usize = 0;
+    var pos: usize = 0;
+    while (std.mem.indexOfPos(u8, text, pos, name)) |idx| {
+        pos = idx + 1;
+        const after = idx + name.len;
+        if (after < text.len and sema_move.isIdentChar(text[after])) continue;
+        if (idx > 0) {
+            const prev = text[idx - 1];
+            if (sema_move.isIdentChar(prev)) continue;
+            if (prev == '.' and !(idx > 1 and text[idx - 2] == '.')) continue;
+        }
+        if (isLiteralFieldName(text, idx, after)) continue;
+        if (!isReadOnlyUse(text, idx, after)) n += 1;
+    }
+    return n;
+}
+
+/// Whether the name at `start..end` of `text` is only read: one or more `[...]` and `.field` after it, ending at most
+/// in `.len()`, not borrowed (`&`) and not assigned (`=`, `+=`, ...).
+fn isReadOnlyUse(text: []const u8, start: usize, end: usize) bool {
+    var b = start;
+    while (b > 0 and text[b - 1] == ' ') b -= 1;
+    if (b > 0 and text[b - 1] == '&') return false;
+    var i = end;
+    var parts: usize = 0;
+    while (i < text.len) {
+        if (text[i] == '[') {
+            var depth: usize = 0;
+            while (i < text.len) : (i += 1) {
+                if (text[i] == '[') depth += 1;
+                if (text[i] == ']') {
+                    depth -= 1;
+                    if (depth == 0) break;
+                }
+                if (text[i] == '\n') return false;
+            }
+            if (i >= text.len) return false;
+            i += 1;
+            parts += 1;
+            continue;
+        }
+        if (text[i] == '.' and i + 1 < text.len and text[i + 1] != '.') {
+            var j = i + 1;
+            while (j < text.len and sema_move.isIdentChar(text[j])) j += 1;
+            if (j == i + 1) return false;
+            if (j < text.len and text[j] == '(') {
+                // Only `len()`, which ends the chain.
+                if (!std.mem.eql(u8, text[i + 1 .. j], "len") or j + 1 >= text.len or text[j + 1] != ')') return false;
+                i = j + 2;
+                parts += 1;
+                break;
+            }
+            i = j;
+            parts += 1;
+            continue;
+        }
+        break;
+    }
+    if (parts == 0) return false;
+    while (i < text.len and text[i] == ' ') i += 1;
+    if (i >= text.len) return true;
+    // An assignment: `=` but not `==`, or an operator before `=` (`+=`, `<<=`); `<=` · `>=` · `!=` compare.
+    var j = i;
+    while (j < text.len and std.mem.indexOfScalar(u8, "+-*/%&|^<>~", text[j]) != null) j += 1;
+    if (j < text.len and text[j] == '=' and !(j + 1 < text.len and text[j + 1] == '=')) {
+        const ops = text[i..j];
+        if (ops.len == 0) return false;
+        if (std.mem.eql(u8, ops, "<") or std.mem.eql(u8, ops, ">")) return true;
+        return false;
+    }
+    if (j < text.len and text[j] == '!' and j + 1 < text.len and text[j + 1] == '=') return true;
+    return true;
 }
 
 /// Counts the borrows of `local` on `owners` as loans (`heldOwners`).

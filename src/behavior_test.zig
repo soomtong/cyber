@@ -602,6 +602,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_loop_gain_field_error.cy");
     run.case("memory/borrow_loop_gain_field_of_owner_error.cy");
     run.case("memory/borrow_loop_gain_owner_error.cy");
+    run.case("memory/borrow_loop_gain_owner_write_error.cy");
+    run.case("memory/borrow_loop_owner_reads.cy");
     run.case("memory/borrow_loop_gain_nested_error.cy");
     run.case("memory/borrow_loop_gain_none_error.cy");
     run.case("memory/borrow_loop_gain_scope_error.cy");

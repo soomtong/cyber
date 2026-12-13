@@ -1148,7 +1148,9 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 
 - 깨지는 변경(컴파일 오류): 전역 리스트 · 맵 안을 빌린 옵션의 unwrap 캡처(`if ?&str(&G.xs[0]) |v|:`, 갈래 값으로 감싼 꼴도)는
   블록 내내 빌림이 살아 본문이 전역을 바꾸면 해제된 메모리를 읽었다. 이제 '`?&str(&G.xs[0])` borrows into a list or a map
-  that a global holds, ...'. 사본을 주는 `if G.m.get(k) |v|:`는 그대로 된다.
+  that a global holds, ...'. 전역 값의 `scope` 메서드가 준 빌림의 캡처(`if S.find(k) |it|:`, `fn (scope &St) find(n str) ->
+  scope ?&It`)도 같다. 사본을 주는 `if G.m.get(k) |v|:`는 그대로 되고, 캡처 대신 문장 안에서 쓰면(`show(S.find(k).?)`) 실행
+  시간 표시로 검사한다.
 - 깨지는 변경(컴파일 오류): 전역 리스트 · 맵 안을 갈래 값이나 전역을 잡은 호출 결과로 빌려 프로그램 함수에 넘기는 인자
   (`take(if (c) &G.xs[0] else &G.xs[1])`, `take(G.get_or_put(k, v))`)는 callee가 전역을 바꾸면 해제된 메모리를 읽었다. 이제
   '... borrows into a list or a map that a global holds through the value of an `if` or `switch` expression, `?else` or a

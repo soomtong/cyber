@@ -886,3 +886,57 @@ first(&h2))`, 사용자에게 알림). 저장소 `.cy` 1491개 컴파일 결과 
   `hash`의 스트리밍 HMAC · BLAKE3 keyed mode, `NO_COLOR`가 `FORCE_COLOR`보다 앞섬(Node는 반대), `url.params()`가 escape 하나에
   전체 실패(Go와 같음), 모듈 이름 `hash`를 가린 변수의 오류 문구가 원인을 말하지 않음.
 - environ 고침은 프로세스에서 Io가 처음 만들어질 때만 드러나 behavior 테스트로 재현을 보장하지 못했다(수동 재현으로 확인).
+
+
+## 2026-12-13 HANDOFF에서 옮김: 빌림 마감 계획 전 세션들과 세션 1
+
+### 완료된 작업 (2026-12-13 네 번째 세션 = 마감 계획 세션 1)
+
+- [x] N-43 남은 꼴 넷 + 조건 오탐 `176ca913`: 갈래 값 안 `&hh.items()[0]`
+  (`noteBorrowExpr`의 `callBehindRef`), `&hh.fst().*` · `&hh.efst().name`(`tempCallUnder`가 경로의 `scope` 호출도 봄),
+  `hh.elems()[0].tags.span()`(`collectPlaces`가 수신자 아래 호출을 되짚음), 값 전역 `&G.items()[0]` · `?&str(G.fst())`
+  (`borrowsIntoGlobalBuffer`가 `_temp` · Span `@index_addr` · 옵션 · 구조체 리터럴을 따라감). 덤으로 전역 리스트를 빌린 갈래 값
+  (`Chunk.alias_global_branch` → `noteBranchResult`가 결과 숨은 지역을 `global_take_res`에)과 구조체 리터럴. 조건 오탐은
+  `sema_stmt.semaCondExpr`(조건 임시 지역을 조건 끝에 소멸). 시험 12개, `task test` 전체 통과, `.cy` 전후 비교, Fable 리뷰(오탐 둘 ·
+  코드 위험 셋) 반영. 결정 `project_alias_exclusivity.md` "`scope` 호출을 거친 빌림의 남은 꼴과 조건 오탐". tars-agent `e7fcced`
+- 리뷰 재현: `/private/tmp/claude-501/s/812485939337/scratchpad/review_s1/`(`run.sh`가 HEAD · NEW를 나란히), HEAD 빌드
+  `.../scratchpad/head_bin/bin/cyber`(세션 끝나면 사라질 수 있음)
+- 그대로 둔 오탐(HEAD와 같음): `show(if (true) G.fst() else G.fst())`('... behind a reference ...', `noteScopeValue`의
+  `refAnchored`가 전역을 셈), 마지막 사용 판정이 문자열 글자 안 이름을 셈(N-44 남은 꼴)
+
+### 완료된 작업 (2026-12-13 세 번째 세션, 사용자: N-46 선택)
+
+- [x] N-46 `de7a3a91`: `sema_borrow.checkLoopOwners`. 루프 앞 지역이 루프 안에서 전에 없던 빌림(뿌리 주인 · 필드 · 배타,
+  `HeldOwner.field`)을 받고, 루프가 그 지역을 또 부르거나 새 주인을 대입 식 밖에서 부르면 컴파일 오류(루프가 빌린 iterable,
+  즉 숨은 지역이 빌린 주인은 예외). 이름 세기는 텍스트(주석 · 문자열 글자 · 리터럴 필드 이름 제외, `codeText`). `scope`
+  함수만이 아니라 일반 함수의 use-after-free(`q = t; t = &s2[0]` 뒤 `s2 = {...}`)도 같은 구멍이었다. 시험 9개, `task test`
+  1499/1499, `.cy` 1639개 비교(바뀜은 새 시험뿐), Fable 리뷰(구멍 둘 · 오탐 둘) 반영. tars-agent `1987b83`
+- 남은 오탐(안전 쪽): `var prev ?&str = none; for xs |&x|: ...prev...; prev = x`, 대입 뒤 바로 `break`, `for 0..ys.len() |i|:
+  ... hit = &ys[i]`. 정밀하게 하려면 루프 본문 고정점 검사가 필요(sema가 IR을 내서 지금은 불가). `project_borrow_model.md` 끝 절
+- 리뷰 재현: `/private/tmp/claude-501/s/692960997356/scratchpad/review46/`
+
+### 완료된 작업 (2026-12-13 두 번째 세션, 사용자: N-42 재설계 선택)
+
+- [x] N-42 `f850b7de`: 빌림 검사기 전파에 깊은 비트(`Local.borrow_deep`, `BorrowOwner.deep`, `sema_alias.valueDeep`).
+  `bindBorrowLocal` · `addFieldBorrowLoan` · `noteBorrowValue` · `noteBorrowLocal` · `declareHiddenLocal`이 싣고
+  `checkReturnHops`가 본다. 합류(바깥 지역 재대입은 비트 유지), 루프(`checkLoopDeep`: 루프 앞 지역이 루프 안에서 처음
+  깊어지면 오류). `alias_deep_locals` · `AliasHold.deep` 걷어냄. 옛 재현 18개 모두 컴파일 오류, 재대입 오탐 닫힘. 시험 13개,
+  `task test` 1490/1490, `.cy` 1637개 전후 비교(바뀜은 새 시험뿐), Fable 리뷰(갈래 재대입 5꼴 · 루프 2꼴) 반영.
+  `Local` 크기 64비트 88, 32비트 64(runtime safety). tars-agent `e49406c`
+- `deepRef`의 꼴별 갈래는 아직 남아 있다(식 자체의 경로용). `.local` 갈래만 비트를 본다. 걷어낼지는 미정
+
+### 완료된 작업 (이전 세션, 사용자: "continue from the handoff" → 순서 N-44 → N-43 → N-42)
+
+- [x] N-44 `bd2a26eb`: `lastNamingStmt`가 최상위 함수 · 타입 · `const` · `global` · `use` 선언 문장을 건너뜀. 시험
+  `alias_local_later_decl.cy`. 리뷰: 건전성 구멍 없음, 남은 오탐은 문장 뒤 주석 · 문자열의 같은 이름(안전 쪽)
+- [x] N-43 일부 `72eb2a9a`: `&hh.items()[0]`(숨은 `_temp`를 `Chunk.alias_temp_src`로 되짚음), `?&str(hh.fst())` ·
+  `?&str(&hh.items()[0])` · `?W(W{p=hh.fst()})`(`Option.@init` 인자). trait 꼴은 기존 trait 컴파일 오류. 시험 7개.
+  `task test` 1474/1474, 저장소 `.cy` 1621개 비교(바뀜은 새 시험뿐). tars-agent `1c4963b`(TODO)
+- [x] N-45 `fa8633db`: `Span.@index_addr`의 `Ptr[T]` 결과에 span이 빌린 주인을 잇는다(`sema_access.semaIndexExpr`, 빌림을
+  가진 span 지역은 건너뜀). 원인은 `_temp`가 아니었다(`sp := xs.span(); r := &sp[0]`도 뚫림). 시험 3개, `task test`
+  1477/1477, `.cy` 비교(바뀜은 새 시험뿐), Fable 리뷰의 오탐(안쪽 블록 span 지역) 반영. tars-agent `1cad6cf`
+- 주의: 대기 루프에 `pgrep -f "zig build test"`를 쓰면 루프 자신의 명령줄과 일치해 끝나지 않는다. 다른 세션이 같은
+  머신에서 테스트를 돌리면 `task test`가 10분을 넘는다
+- 리뷰 재현(세션 끝나면 사라질 수 있음): `/private/tmp/claude-501/s/968447720325/scratchpad/review43/`(N-43 남은 꼴 ·
+  N-45), `review42/`(N-42 옛 재현 복사본)
+

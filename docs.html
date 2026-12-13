@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.10-dev 392-2aa23e9</div>
+    <div class="sub-title">v0.5.10-dev 425-5f34dba</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1344,11 +1344,21 @@ for Fields |f|:
     print(f.name)
 Fields[0].name = 'x'  --> error: Cannot assign to a part of the constant `Fields`. ...
 </code></pre>
+<p>A choice value can be a constant too, alone or as a field or an element. A <code>cunion</code> value can not: 'A <code>cunion</code> value can not be made at compile time.'</p>
+<pre><code class="language-cy">type Shape enum:
+    case none
+    case circle float
+    case label str
+
+const Unit = Shape.circle(1.0)
+const Marks = [2]Shape{Shape.label('a'), Shape.none}
+</code></pre>
 <p>A constant also goes where an option of its type is expected, such as a <code>?time.Duration</code> field of options:</p>
 <pre><code class="language-cy">const Timeout = time.seconds(10)
 
 conn := net.connect(host, 43, {timeout=Timeout})!
 </code></pre>
+<p>An option in a constant takes a value of its child type as at runtime, a string literal included: <code>const Z ?str = 'z'</code>, a <code>?str</code> field (<code>P{s='a'}</code>), a choice case of <code>?str</code> (<code>Shape.opt('o')</code>) and a compile-time function that returns <code>?str</code>.</p>
 <p>A method that changes its receiver (<code>fn (&&T)</code>) and an exclusive borrow <code>&&C</code> would change a copy too, so they are compile errors on a constant or a part of it. Copy the constant to a local (<code>f := Fields[0]</code>) to change the copy:</p>
 <pre><code class="language-cy">Fields[0].rename('x')  --> error: Cannot exclusively borrow a part of the constant `Fields`. It is copied at each use; declare it with `global` to change it.
 </code></pre>
@@ -1418,6 +1428,17 @@ print(Words)        --> error: Undeclared variable `Words`.
 They are ordered from highest to lowest precedence.
 All infix operators have left-to-right associativity and all prefix operators have the same precedence and right-to-left associativity, except <code>not</code>, which has its own row.</p>
 <table><thead><tr><th>Operator</th><th>Kind</th><th>Description</th></tr></thead><tbody><tr><td><code>()</code></td><td>special</td><td>Grouping.</td></tr><tr><td><code>.</code> <code>?.</code></td><td>infix</td><td>Accessor. <code>?.</code> is <code>none</code> for a <code>none</code> option, see <a href="#optional-chaining" title="">Optional chaining</a>.</td></tr><tr><td><code>[]</code></td><td>special</td><td>Indexing.</td></tr><tr><td><code>as</code></td><td>prefix</td><td>Type casting.</td></tr><tr><td><code>!</code></td><td>prefix</td><td>Logic not.</td></tr><tr><td><code>~</code></td><td>prefix</td><td>Bitwise not.</td></tr><tr><td><code>^</code></td><td>prefix</td><td>Lift.</td></tr><tr><td><code>&</code></td><td>prefix</td><td>Borrow.</td></tr><tr><td><code>*</code></td><td>prefix</td><td>Address of.</td></tr><tr><td><code>**</code></td><td>infix</td><td>Power or repeat.</td></tr><tr><td><code>/</code> <code>%</code> <code>*</code></td><td>infix</td><td>Division, modulus, multiplication.</td></tr><tr><td><code>+</code> <code>-</code></td><td>infix</td><td>Addition, subtraction.</td></tr><tr><td><code><<</code> <code>>></code></td><td>infix</td><td>Bitwise left shift, right shift. Append.</td></tr><tr><td><code>&&</code></td><td>infix</td><td>Bitwise and.</td></tr><tr><td><code>~</code></td><td>infix</td><td>Bitwise exclusive or.</td></tr><tr><td><code>||</code></td><td>infix</td><td>Bitwise or. Union of error sets.</td></tr><tr><td><code>></code> <code>>=</code><br/><code><</code> <code><=</code></br><code>!=</code> <code>==</code></td><td>infix</td><td>Greater, greater or equal, less, less or equal, not equals, equals.</td></tr><tr><td><code>not</code></td><td>prefix</td><td>Logical not.</td></tr><tr><td><code>and</code></td><td>infix</td><td>Logical and.</td></tr><tr><td><code>or</code></td><td>infix</td><td>Logical or.</td></tr><tr><td><code>..</code></td><td>infix</td><td>Range.</td></tr><tr><td><code>?else</code> <code>!else</code></td><td>infix</td><td>Default value for an optional or a result. The right side takes the rest of the expression, so <code>opt ?else '' == 'x'</code> compares the default. Write <code>(opt ?else '') == 'x'</code>. <code>!else</code> is written without a space: <code>f()! else</code> unwraps with <code>!</code>, and the <code>else</code> belongs to an <code>if</code> expression (<code>if (c) f()! else 0</code>).</td></tr></tbody></table><p>The bitwise operators are in the order of Python and Rust. The shift operators are below the arithmetic operators: <code>1 << n - 1</code> is <code>1 << (n - 1)</code>, and <code>xs << x + 1</code> appends <code>x + 1</code> to an array. <code>&&</code>, <code>~</code> and <code>||</code> are below the shifts and above the comparisons, in that order: <code>flags && 1 << bit</code> is <code>flags && (1 << bit)</code>, <code>a || b && mask</code> is <code>a || (b && mask)</code>, and <code>x && 0xff == 0</code> is <code>(x && 0xff) == 0</code>.</p>
+<p>Operands are evaluated from left to right, and so are the elements of a literal and the arguments of a call. A variable, a field or a place behind a borrow is read where it is in that order, so a later operand that changes it through a borrow does not change the value on the left:</p>
+<pre><code class="language-cy">fn inc(p &int) -> int:
+    p.* += 1
+    return 0
+
+n := 7
+print(n + inc(&n))      --> 7
+print(n)                --> 8
+ys := []int{n, inc(&n)} -- {8, 0}
+</code></pre>
+<p>A method takes its receiver by borrow, so the receiver is read when the method runs: <code>s.concat(put(&&s))</code> and an operator method on the left (<code>a + f(&a)</code> for a type with <code>fn (&A) `+`</code>) see what the argument changed.</p>
 <a href="#syntax">^topic</a>
 <h3 id="arithmetic-operators">Arithmetic operators. <a href="#arithmetic-operators">#</a></h3>
 <p>The following arithmetic operators are supported for <a href="#numbers" title="">numeric data types</a>.
@@ -1521,12 +1542,13 @@ a >> b
 -- A shift amount past the sign bit leaves only the sign: `-1` for a negative integer, otherwise `0`.
 a.asr(b)
 
--- logical left shift: a's bits are shifted b bits to the most significant end. This does not perform sign-extension on the 32-bit integer.
+-- logical left shift: a's bits are shifted b bits to the most significant end.
 a << b
 
 -- not: a's integer bits are flipped.
 ~a
 </code></pre>
+<p>A shift amount of the width of the type or more shifts out every bit: <code>1 << 64</code> and <code>-1 >> 64</code> are <code>0</code>, <code>r16(1) << 16</code> is <code>0</code>, and <code>(-1).asr(64)</code> is <code>-1</code>. A negative amount counts as a large one, so <code>1 << -1</code> is also <code>0</code>. A narrow amount is read in its own width: for <code>r16</code> values, <code>x << n</code> looks at the 16 bits of <code>n</code>. A <code><<</code> or <code>>></code> evaluated at compile time gives the same value.</p>
 <p>When the place of a <code>~</code> expression expects a wider integer type, the operand is converted to that type before its bits are flipped: <code>var z r32 = ~r16(5)</code> is <code>0xfffffffa</code>. Assign the result to a variable first to flip the bits in the width of the operand: <code>n := ~r16(5)</code> is <code>0xfffa</code>. A <code>float</code> target converts the result: <code>float(~5)</code> is <code>-6.0</code>.</p>
 <p>A shift and <code>&& 1</code> read one bit, and shifting until nothing is left counts the bits a number needs:</p>
 <pre><code class="language-cy">n := 37                        -- 0b100101
@@ -4327,6 +4349,7 @@ var f fn(int) -> int = twice
 print(f(4))          --> 8
 </code></pre>
 <p><code>g := twice</code> reports '<code>twice</code> names 2 overloaded functions and can not be used as a value without a function type. ...'.
+An <code>fnsym</code> template argument picks the same way: with <code>type W[const F fnsym(int) -> int]</code>, <code>W[twice]</code> takes <code>fn twice(n int) -> int</code>. A function name is already a value, so <code>&twice</code> and <code>&one</code> are the compile error 'Cannot borrow the function <code>one</code>. A function is already a value: <code>f := one</code>.', and <code>&&one</code> is 'Cannot exclusively borrow the function <code>one</code>. ...'; pass the name itself to a function type parameter.
 An argument that takes its type from the parameter does not match an overload whose parameter it can not be made for: <code>none</code> for a parameter that is not a <code>?T</code>, an enum literal like <code>.red</code> for a type without that member, an initializer literal like <code>{1, 2}</code> for <code>int</code>, or an <a href="#inferred-lambdas" title="">inferred lambda</a> for a parameter that is not a function type or that has another number of parameters. The call goes on to the next overload. When more than one overload can take the argument, the call is a compile error unless one of them is more specific (<code>T</code> is more specific than <code>?T</code> and <code>!T</code>):</p>
 <pre><code class="language-cy">type Color enum:
     case red
@@ -4346,7 +4369,7 @@ print(tag(?int(none)))   --> option int
 print(tag(none))
 --> error: The call is ambiguous: both `fn tag(?str) -> str` and `fn tag(?int) -> str` match, and neither is more specific. Write `tag(?str(none))` or `tag(?int(none))`.
 </code></pre>
-<p>The declaration order does not decide what a call means. Two cases are not ambiguous: overloads that only differ in number types (<code>float(x)</code> with an <code>i32</code> takes <code>float</code>, and the value is the same as through <code>int</code>), and <code>str</code> against an integer at a string literal argument (a one-character literal is a string first, so <code>v['n']</code> takes the <code>str</code> key over the <code>int</code> index). An argument that is a call has a type of its own, and is checked by that type: with <code>fn get() -> int</code>, <code>tag2(get())</code> to <code>fn tag2(x ?int)</code> and <code>fn tag2(x !int)</code> is ambiguous in either declaration order ('... Write <code>tag2(?int(get()))</code> or <code>tag2(as[!int] get())</code>.'), while <code>fn tag2(x int)</code> beside <code>?int</code> takes it exactly. A call whose type comes from the parameter (<code>.circle(2.0)</code>) and an argument that is a lambda, a block or another expression are not checked, and the first overload in the declaration order that takes them is used.
+<p>The declaration order does not decide what a call means. Two cases are not ambiguous: overloads that only differ in number types (<code>float(x)</code> with an <code>i32</code> takes <code>float</code>, and the value is the same as through <code>int</code>), and <code>str</code> against an integer at a string literal argument (a one-character literal is a string first, so <code>v['n']</code> takes the <code>str</code> key over the <code>int</code> index, and <code>f('a')</code> takes <code>fn f(a str)</code> over <code>fn f(a int)</code> in either declaration order). An overload that would take the literal as a rune is tried after the others, also inside <code>?T</code> and <code>!T</code>: <code>f('a')</code> takes <code>fn f(a ?str)</code> over <code>fn f(a int)</code> or <code>fn f(a ?int)</code>, and <code>bool('1')</code> is <code>bool(str)</code>, which is <code>false</code>. The literal is passed as a rune only where no string overload takes it. A compile-time call (<code>const x = f('a')</code>) picks the same way among overloads with concrete parameters, and an argument that must be wrapped in an option is not an exact match at compile time either: <code>f('x')</code> and <code>k(3)</code> take <code>fn f(a str)</code> and <code>fn k(a int)</code> over <code>fn f(a ?str)</code> and <code>fn k(a ?int)</code> in a <code>const</code>, as at runtime. A constant (<code>const S = 'abc'</code>, <code>const T str = 'x'</code>) goes to the overload that its literal goes to. In parentheses (<code>f(('a'))</code>), among overloads with a template one (<code>fn f(a %T)</code>) or a compile-time one (<code>fn f(a type)</code>), and between two options (<code>fn f(a ??str)</code> and <code>fn f(a ?str)</code> in a <code>const</code>), the first declared overload still decides. With both <code>fn f(a ?str)</code> and <code>fn f(a !str)</code>, <code>f('a')</code> is ambiguous. An argument that is a call has a type of its own, and is checked by that type: with <code>fn get() -> int</code>, <code>tag2(get())</code> to <code>fn tag2(x ?int)</code> and <code>fn tag2(x !int)</code> is ambiguous in either declaration order ('... Write <code>tag2(?int(get()))</code> or <code>tag2(as[!int] get())</code>.'), while <code>fn tag2(x int)</code> beside <code>?int</code> takes it exactly. A call whose type comes from the parameter (<code>.circle(2.0)</code>) and an argument that is a lambda, a block or another expression are not checked, and the first overload in the declaration order that takes them is used.
 When no overload takes the arguments, the call reports the error of the overload that got the furthest through the arguments, and of the first declared one among those. For a literal that is the error of that overload alone, such as 'Expected <code>?T</code> to infer <code>none</code> value, found <code>Int</code>.' A closure that is passed to overloads that only take a function pointer reports 'Expected argument <code>fn(int) -> int</code>, found <code>Func[fn(int) -> int]</code>, when calling <code>fn m(int, fn(int) -> int) -> int</code>. A closure is passed to a <code>Func[fn(...)]</code> or a <code>&OpaqueFunc[fn(...)]</code> parameter.'</p>
 <p>Overloads must differ in their parameter types. Declaring two functions with the same parameters and only a different return type is a compile error.</p>
 <a href="#functions">^topic</a>
@@ -5165,7 +5188,7 @@ fn invalidate(arr &&Array[int]):
 </code></pre>
 <p>Note that invoking the append <code><<</code> and <code>clear</code> methods automatically obtain an exclusive borrow for <code>self</code> without an explicit <code>&&</code> operator.</p>
 <p>Resize operations such as <code><<</code> and <code>clear</code> require an exclusive borrow because they can potentially reallocate a dynamic buffer, thereby invalidating other borrows.
-If another borrow is alive when an exclusive borrow is obtained, it is a compile error. A borrow stored in a local ends after the last statement that names it, so the owner can be resized after that:</p>
+If another borrow is alive when an exclusive borrow is obtained, it is a compile error. A borrow stored in a local ends after the last statement that names it (a function, type, <code>const</code> or <code>global</code> declared later in the block does not count, even when its body names a local of the same name: it can not read the block's locals), so the owner can be resized after that:</p>
 <pre><code class="language-cy">a := Array[int]{1, 2, 3}
 elem := &a[2]
 elem.* = 300
@@ -5184,6 +5207,33 @@ fn append_to(elem &int, arr &&Array[int]):
     arr << elem.*
 </code></pre>
 <p>The same holds for a template function and a generic method (<code>fn f(%T type, r &T, b &&Array[T])</code>).</p>
+<p>An element of a span borrows what the span borrows, so it keeps the owner borrowed after the span's last use too:</p>
+<pre><code class="language-cy">xs := {'a', 'b'}
+sp := xs.span()
+r := &sp[0]           -- also `r := &xs.span()[0]`
+xs = {'zz'}
+--> error: Expected exclusive access. There is another active borrow to `xs`.
+print(r.*)
+</code></pre>
+<p>The receiver and the arguments of an outer call are still borrowed while a later argument runs, so a call inside it can not exclusively borrow the same place, and neither can a <code>&&self</code> method called on it. The outer call would read the place after it changed:</p>
+<pre><code class="language-cy">type V:
+    n int
+
+fn (&V) add(k int) -> int:
+    return self.n + k
+
+fn reset(v &&V) -> int:
+    v.n = 5
+    return 3
+
+v := V{n=1}
+v.add(reset(&&v))
+--> error: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression: it would see the change. Assign the inner call to a local first.
+
+k := reset(&&v)
+v.add(k)          -- 8
+</code></pre>
+<p>The same goes for an explicit argument (<code>sum(&v, v.bump())</code>), an operator method (<code>s + put(&&s)</code> with a <code>str</code> local), the left side of <code>==</code>, a borrow field of a literal, and <code>self</code> inside a method (<code>self.v.add(self.zap())</code>). Reading the place in the inner call is fine (<code>v.add(read(&v))</code>), as is another field (<code>plus(&v.n, set(&&v.m))</code>); fields are told apart at the first level only. A call that changes its receiver sees the change instead, since it does not read the old value: <code>xs.append(xs.pop().?)</code> and <code>xs += xs.pop().?</code>. So does the receiver of an index assignment (<code>xs[0] = grow(&&xs)</code>) and a receiver that is an element of a list or a map (<code>m['a'].append(rm(&&m))</code>), whose place is found after the arguments. A closure passed as an argument counts as a call inside it.</p>
 <p>While an exclusive borrow is stored in a local, no other borrow of the owner can be made, including the implicit <code>&self</code> borrow of a method call:</p>
 <pre><code class="language-cy">a := Array[int]{1, 2, 3}
 ex := &&a
@@ -5303,7 +5353,9 @@ fn first_of(scope w &W) -> scope &int:
     --> error: Can not return a borrow of a place behind `w.h`. ...
 </code></pre>
 <p>Return the reference (<code>^H</code>) instead, and borrow from it at the caller.</p>
+<p>The rule follows the borrow through the locals of the function: a struct local that holds it (<code>b := B{p=&hr.next.?.xs[0]}</code>, then <code>return b.p</code>), an optional local (<code>o := hr.next.?.opt()</code>, then <code>return o.?</code>), the capture of a loop over such a place (<code>for hr.next.?.xs |&x|: return x</code>) and copies of those locals are the same compile error.</p>
 <p>The caller checks that target also when the reference is lent through a borrow (<code>p := &h</code>, then <code>first(p)</code>, or a parameter <code>hr &^H</code>) or is an element (<code>first(&hs[0])</code>, <code>first(&m['a'])</code>), and when the call is a branch of an <code>if</code> expression or of <code>?else</code>. An element follows the rule for <a href="#changing-a-borrowed-place-through-another-name" title="">kept paths</a>: <code>take(first(&hs[0]), h2)</code> is checked while <code>take</code> runs, and <code>r := first(&hs[0])</code> is a compile error. A reference that a call returns (<code>first(href(&w))</code>) can not be read again to check its target, so neither a local nor a call that can change the target can keep the result: 'A <code>scope</code> call borrows the target of the reference <code>href(&w)</code>, which is read with a call, and the borrow it returns is kept past the call. Keep the reference in a local first (<code>n := ...</code>), then pass it.'</p>
+<p>A method of a trait object (<code>d.fst()</code> of <code>d ^Dyn[Fst]</code>) that returns a borrow borrows the object behind the reference, whose type and size are not known to check it. Its result can be used in the same expression (<code>print(d.fst().*)</code>), but a local or a call that can change the object can not keep it: 'A method of the trait object <code>d</code> returns a borrow, which a local or a call that can change the object can not keep: the object behind the reference can not be checked while the borrow lives. Read the value in the same expression (<code>print(d.fst().*)</code>), or call the method on the concrete type.' The same holds for an element of a span that such a method returns (<code>r := &d.items()[0]</code>) and for the result converted to an option (<code>?&str(d.fst())</code>). On a concrete type, the element (<code>r := &h.items()[0]</code>) or the option keeps <code>h</code> borrowed like the result itself.</p>
 <p>Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (<code>&T</code>, <code>?&T</code>, <code>!&T</code>, a struct with a borrow member): a lambda has no <code>scope</code> parameter, and a call of a function value does not tie its result to an argument. <code>fn(n int) -> &int: return &n</code> is the compile error 'A lambda can not return a borrow (<code>&int</code>). Declare a named function with a <code>scope</code> parameter and a <code>scope</code> return type.', and so is a lambda whose inferred return type is a borrow (<code>fn(n int) => &n</code>). A function type <code>fn(&int) -> &int</code> is 'A function type can not return a borrow. Only a named function with a <code>scope</code> parameter and a <code>scope</code> return type can.'</p>
 <p>Any type that contains a borrow member becomes a borrow container and requires the <code>scope</code> binding:</p>
 <pre><code class="language-cy">type FooIterator:
@@ -5446,7 +5498,7 @@ argument, after a call in that value that could change the reference. Keep the r
 <li>The value of an <code>if</code> or <code>switch</code> expression or of <code>?else</code> whose branches borrow such places can not be recorded:
 <code>usew(if (c) W{p=&h.*} else W{p=h})</code>, a field of one (<code>useh((if (c) W{p=&h.*} else W{p=h}).p)</code>) and one as a
 borrow receiver (<code>(if (c) W{p=&h.*} else W{p=h}).walk()</code>) are the compile error 'An argument borrows <code>h.*</code> behind a reference through the
-value of an <code>if</code> or <code>switch</code> expression or <code>?else</code>, which this call can not check while it runs. Keep the value in a
+value of an <code>if</code> or <code>switch</code> expression, <code>?else</code> or <code>!else</code>, which this call can not check while it runs. Keep the value in a
 local first (<code>w := ...</code>), then pass it.' A local records it (see below).</li>
 </ul>
 </li>
@@ -6729,14 +6781,17 @@ print(gen.status())    --> GeneratorStatus.done
         return n
     return fib(n - 1) + fib(n - 2)
 
-const fib30 = fib(30)
+const fib25 = fib(25)
 </code></pre>
-<p>A call that a compile-time evaluation makes runs on the compiler's own stack, so the calls can be nested at most 100 deep, and fewer when their bodies are large expressions: <code>fib(30)</code> recurses 30 calls deep and is fine, and a recursion that goes past the limit is the compile error 'Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.' Write a deep recursion as a loop. The limit of template expansions does not count these calls.</p>
+<p>A call that a compile-time evaluation makes runs on the compiler's own stack, so the calls can be nested at most 100 deep, and fewer when their bodies are large expressions: <code>fib(25)</code> recurses 25 calls deep and is fine, and a recursion that goes past the limit is the compile error 'Inline eval: The calls are nested too deep. The limit is 100 calls, and fewer when the bodies are large.' Write a deep recursion as a loop. The limit of template expansions does not count these calls.</p>
+<p>Compile-time evaluation also has a step limit, as the VM has fuel: one compile can take at most 1000000 loop iterations and calls at compile time, counted across its modules (<code>#for</code> iterations included). <code>fib(25)</code> makes about 240000 calls and is fine; <code>fib(30)</code> makes 2.7 million and is the compile error 'Compile-time evaluation takes too many steps. A compile can take at most 1000000 loop iterations and calls at compile time. Move the work to run time.' Without the limit a <code>for</code> with a large end held the compiler without end. A <code>return</code> inside a <code>for</code> ends the loop, so the iterations after it are not counted. Matching an overloaded call analyzes its arguments for each candidate, and only the analysis that is kept counts toward the limit. All the analyses, those discarded included, may take at most 4000000 steps. An argument is analyzed about once more than the candidates that are tried, at each level of overloaded calls, so the steps a compile-time call can take in such an argument are fewer: <code>foo(spin(500000))</code> with four candidates of <code>foo</code> and none that matches exactly, or <code>foo(foo(spin(300000)))</code> with three, is the compile error 'Compile-time evaluation takes too many steps. Matching overloaded calls analyzes their arguments again for each candidate, and a compile can take at most 4000000 steps counting those. Move the work to run time, or call it outside the overloaded calls.' Assign its result to a <code>const</code> first.</p>
+<p>Compile-time values have a memory limit, as the VM has one: the values that compile-time evaluation holds at once can take at most 256 MiB in one compile, and all that it allocates, values freed again included, at most 4 GiB. Doubling a string at compile time 31 times (<code>s = s + s</code>) is the compile error 'Compile-time evaluation uses too much memory. A compile can hold at most 256 MiB of compile-time values at once. Move the work to run time.' at the expression that went over, and building a 64 MiB string a hundred times is 'Compile-time evaluation allocates too much memory. A compile can allocate at most 4096 MiB at compile time, counting the values freed again. Move the work to run time.' A string literal can have at most 64 KiB anyway, and building one a byte at a time stays under the limits.</p>
+<p>Template instances have their own limit: one compile can create at most 50000 instances of type and function templates. A template that expands itself with two new arguments each level (<code>f[N - 1, P * 2]() + f[N - 1, P * 2 + 1]()</code>) doubles its instances with each level and reaches the limit at about 15 levels: 'Too many template instances. A compile can create at most 50000 instances of templates. Expand fewer distinct arguments, or move the work to run time.'</p>
 <p>An expression needs to be wrapped with <code>#{}</code> to perform inline evaluation if it's not already in a compile-time context:</p>
 <pre><code class="language-cy">-- Assign pre-computed value to a local.
-res := #{fib(30)}
+res := #{fib(25)}
 </code></pre>
-<p>Inside a compile-time body, locals (<code>t := 0</code>), compound assignment (<code>t += 1</code>), <code>for</code> ranges, <code>if</code>, <code>switch</code> and fixed-size vectors (<code>v := [3]int(0)</code>, <code>v[i]</code>, <code>v[i] += 1</code>) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (<code>byte</code>, <code>r16</code>, ...) wraps at its width, <code>/</code> truncates, <code>>></code> is a logical shift, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: <code>const r = k * 2.5</code>, <code>const r = 2.5 * k</code> and <code>const t = k == 7.0</code> work for an integer constant <code>k</code>. Integer <code>/</code> or <code>%</code> by zero is a compile error instead of the runtime panic. Operations the evaluator does not support yet are reported as <code>Unsupported inline eval</code>.</p>
+<p>Inside a compile-time body, locals (<code>t := 0</code>), compound assignment (<code>t += 1</code>), <code>for</code> ranges, <code>if</code>, <code>switch</code> and fixed-size vectors (<code>v := [3]int(0)</code>, <code>v[i]</code>, <code>v[i] += 1</code>) evaluate the same as at runtime. A vector index out of range is a compile error. The operators of the built-in number types give the same value as at runtime: a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (<code>byte</code>, <code>r16</code>, ...) wraps at its width, <code>/</code> truncates, <code>>></code> is a logical shift, a shift of the width or more gives <code>0</code>, and a narrower integer widens to the type of the other operand. An integer and a float mix as they do at runtime: <code>const r = k * 2.5</code>, <code>const r = 2.5 * k</code> and <code>const t = k == 7.0</code> work for an integer constant <code>k</code>. Integer <code>/</code> or <code>%</code> by zero is a compile error instead of the runtime panic. Locals and parameters are variables as at runtime: a parameter can be assigned (<code>x = x + 3</code>, <code>a[1] = n</code>), a method call works on either (<code>t.len()</code> for <code>t := s + s</code>), and a <code>&self</code> or <code>&&self</code> method (<code>p.reset()</code>, <code>o.p.set(9)</code>, <code>a[0].set(9)</code>) changes the local or the parameter, also a field or an element of it. A string at compile time has the methods of a string literal, <code>len()</code> and indexing, also as a <code>str</code> parameter (<code>s.len()</code>, <code>s[1]</code>), so <code>str</code> methods written in Cyber such as <code>'abc'.last()</code> work. A method that has no compile-time body, such as <code>s.upper()</code>, is the compile error 'Inline eval: <code>str.upper</code> can not run at compile time.' A borrow works as at runtime: <code>read(&n)</code> and <code>bump(&&p)</code> borrow the local, <code>incr(&&o.n)</code> and <code>incr(&&a[1])</code> a field or an element of it, and <code>r := &p</code> sees a value assigned to <code>p</code> later. <code>id(&P{x=3}).x</code> borrows a temporary that lives to the end of the statement. A span literal for a <code>[&]T</code> or <code>[&const]T</code> parameter (<code>sum({1, 2, 3})</code>) borrows a temporary vector of its elements, and one in a local (<code>var xs [&]int = {1, 2}</code>) lives as long as the block. Indexing a span out of range is a compile error, and so is indexing a span built from its fields (<code>{base=&n, length=100}</code>), which could read past <code>n</code>; assigning to a span element is not supported yet. A <code>Ptr[T]</code> is not dereferenced at compile time (<code>p.*</code>, <code>p.* = v</code>): its memory is the compiler's, and one made from an integer (<code>as[Ptr[int]] 4096</code>) or with pointer arithmetic would read or write anywhere in it, so it is the compile error 'Cannot dereference <code>Ptr[int]</code> at compile time.', also as the receiver of a <code>&self</code> or <code>&&self</code> method The <code>Ptr</code> that a compile-time builtin returns for an element, as <code>type.info(S)</code> does for the fields of <code>S</code>, is read. A local that holds a text literal (<code>s := 'abc'</code>) is a <code>str</code> once it is borrowed. <code>&&K</code> of a constant <code>K</code> is the compile error 'Cannot exclusively borrow the constant <code>K</code>. ...', as at runtime. Operations the evaluator does not support yet are reported as <code>Unsupported inline eval</code>.</p>
 <a href="#metaprogramming">^topic</a>
 <h3 id="inline-type-creation">Inline type creation. <a href="#inline-type-creation">#</a></h3>
 <p>Types can be created from inline evaluation. Currently, only structs can be created with <code>meta.new_struct</code>:</p>
@@ -8750,7 +8805,7 @@ c_str := c.to_strz(s)
 <li><code>enum</code> types.</li>
 </ul>
 <p>A borrow type (<code>&T</code>) is not a case payload: a union does not track what its case borrows. Use <code>Ptr[T]</code>.</p>
-<p>A <code>cunion</code> type is constructed with a case wrapping its payload:</p>
+<p>A <code>cunion</code> type is constructed with a case wrapping its payload. The bytes past a smaller case are zeroed:</p>
 <pre><code class="language-cy">cdata := Data.i(123)
 
 print(cdata.i)
@@ -9086,7 +9141,7 @@ int main() {
 <p>The script's implicit import of <code>core</code> also reaches the resolver, with <code>curUri</code> <code>main</code> and <code>uri</code> <code>core</code>: an allow list must contain <code>core</code>, or every eval fails. Before returning false, the resolver can give its own message with <code>clReportApiError</code>. The compiler's own lookups of the builtin modules it needs (<code>c</code> for a module with <code>#[extern]</code> functions such as <code>math</code>, <code>meta</code>) do not call the resolver, so it sees only the <code>use</code> declarations of the sources. Modules to keep from an untrusted script include <code>c</code> (raw memory and foreign calls), <code>os</code> (files and processes, when the host's loader provides it), <code>cy</code> (<code>cy.eval</code>, <code>cy.VM()</code> and <code>cy.repl</code> run code in a new VM that has none of the host's settings) and <code>meta</code> (<code>meta.load</code> reads a file at compile time under the directory of the main source; <code>deny_ffi</code> rejects it).</p>
 <a href="#libcyber">^topic</a>
 <h3 id="denying-raw-pointers">Denying raw pointers. <a href="#denying-raw-pointers">#</a></h3>
-<p>A host that runs untrusted scripts can set <code>deny_raw_ptrs</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. Every chunk that is not a standard module (<code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>, <code>time</code>, <code>json</code>, <code>peg</code>, <code>regex</code>, <code>toon</code>, <code>path</code>, <code>random</code>, <code>retry</code>) then gets a compile error for any expression of a raw pointer type: <code>Ptr[T]</code>, <code>PtrSpan[T]</code> or an option of them. That covers <code>as[Ptr[int]] 8</code>, <code>Ptr[int](8)</code>, <code>as[Ptr[int]] &x</code>, <code>alloc(int)</code> and <code>PtrSpan[int]{length=4}</code>, so a script can not read or write an arbitrary address. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.</p>
+<p>A host that runs untrusted scripts can set <code>deny_raw_ptrs</code> in <code>CLEvalConfig</code> or <code>CLCompileConfig</code>. Every chunk that is not a standard module (<code>core</code>, <code>meta</code>, <code>math</code>, <code>cy</code>, <code>c</code>, <code>io</code>, <code>test</code>, <code>time</code>, <code>json</code>, <code>peg</code>, <code>regex</code>, <code>toon</code>, <code>path</code>, <code>random</code>, <code>retry</code>) then gets a compile error for any expression of a raw pointer type: <code>Ptr[T]</code>, <code>PtrSpan[T]</code> or an option of them. That covers <code>as[Ptr[int]] 8</code>, <code>Ptr[int](8)</code>, <code>as[Ptr[int]] &x</code>, <code>alloc(int)</code> and <code>PtrSpan[int]{length=4}</code>, so a script can not read or write an arbitrary address. The same check applies to the bodies that a <code>const</code> or <code>#{}</code> evaluates at compile time. Slices, spans, maps, strings and borrows keep working; the core library uses raw pointers for them internally. The default is false. The CLI does not set it.</p>
 <pre><code class="language-c">CLEvalConfig cfg = clDefaultEvalConfig();
 cfg.deny_raw_ptrs = true;
 cl_vm_evalx(vm, CL_BYTES("turn"), src, cfg, &res);
@@ -9234,6 +9289,7 @@ typedef struct MyNode {
     double data;
 } MyNode;
 </code></pre>
+<p>A value made in Cyber has its padding zeroed: the bytes that no field covers (after a narrow field such as <code>byte</code>, the rest of an option payload, the rest of a <code>choice</code> after a smaller case) are <code>0</code>. Reading the value word by word through a raw pointer or passing it to C sees the same bytes every time, not what was in the memory before.</p>
 <a href="#libcyber">^topic</a>
 <h1 id="cli">CLI. <a href="#cli">#</a></h1>
 <ul>

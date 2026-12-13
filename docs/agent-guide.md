@@ -209,7 +209,7 @@ An embedding host can refuse a module. Then `use name` fails with 'Failed to loa
 - To let a function modify an argument, declare `fn inc(p &int)` and call `inc(&a)`.
 - A struct or fixed-size vector `[N]T` is at most 65535 bytes (`[8191]int`, `[65535]byte`). For a large buffer use a slice: `buf := []byte(1 << 20, 0)`.
 - `Array[T]` cannot be copied. Passing or assigning a variable moves it (`total(a)`, `b := a`), and using the original after that is an error that names the move, until it is assigned again (`a = step(a)` is allowed, in a loop too). For an ordinary list use `[]T`.
-- A closure copies the locals it uses when it is created (`over := fn(x int) -> bool => x > limit`), so a later change of the local is not seen, and assigning to a captured local in the lambda is an error. To share a variable with the lambda, declare it as `^T` (`count := ^0`). A `NoCopy` value such as a `Map` can not be copied: borrow it before the lambda or declare it `^T`.
+- A closure copies the locals it uses when it is created (`over := fn(x int) -> bool => x > limit`), so a later change of the local is not seen, and assigning to a captured local in the lambda is an error. To share a variable with the lambda, declare it as `^T` (`count := ^0`). A `NoCopy` value such as a `Map` can not be copied: borrow it before the lambda or declare it `^T`. A borrow of a global or of a place behind a `^T` (`g := &G`) can not be captured: borrow inside the lambda.
 - In the REPL and in hosts that keep top-level variables between runs, a top-level borrow (`c := &x`) cannot be kept ('Cannot persist local ... of borrow type'). Borrow inside a function, or use `^T`.
 
 ## Examples

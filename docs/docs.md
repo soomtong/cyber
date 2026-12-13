@@ -1795,7 +1795,10 @@ this way does not copy it for each element. A multiple assignment does the same 
 
 Copies of a slice share its buffer until one of them resizes: an in-place resize of a slice whose buffer another value
 also holds (`ys := xs`, a sub-slice) first copies the buffer, so the other value keeps its elements and its length. Writing
-an element (`xs[0] = v`, `sort`, `reverse`) does not copy: every value that shares the buffer sees it.
+an element (`xs[0] = v`, `sort`, `reverse`) does not copy: every value that shares the buffer sees it. A borrow into an element
+is checked through the name it was taken with only: replacing the element through another copy (`ys := xs`,
+`r := &xs[0].tags[0]`, then `ys[0] = E{...}`) frees what the borrow points to, and neither the compiler nor the runtime check
+sees it. Do not replace an element of a shared buffer while a borrow into it lives.
 ```cy
 xs := []int{1, 2}
 ys := xs
@@ -1993,6 +1996,7 @@ a field or a return value.
 fn rename(names [&]str):
     names[0] = 'z'    --> CompileError: Cannot replace a managed value through a span `[&]T`, which is a shared borrow of its elements. Take the slice as `&&[]T`.
 ```
+The same holds for a span that a call returns (`G.es.span()[0] = e`, `h.elems()[0] = e`).
 
 A `[]T` parameter is a copy, and a copy of a slice shares the elements until one of them is resized (see [Sub-slices](#sub-slices)). Writing an element of the parameter in place (`xs[0] = 9`, `xs.sort(...)`) is seen by the caller. Growing it (`append`) gives the parameter its own elements first. A function that does not resize the slice or replace a managed element takes `[&]T`, and one that does says so with `&&[]T`. `[&]T` is not read-only: it writes the elements that are not managed in place.
 
@@ -2115,7 +2119,7 @@ m['a'] += add_more(&&m)
 print(m['a'])             --> 2
 ```
 
-A global map or list changes in place in the same ways (`G[k] += 1`, `G[k].append(v)`, `G.get_or_put(k, {}).append(v)`). A borrow of a value inside it can not be kept in a local, though: any function can change the global by its name and move the value, so the borrow is used in the statement that takes it. This holds for a borrow that a `scope` method of a global struct returns, an element of a span it returns, or such a borrow converted to an option (`r := G.fst()`, `r := &G.items()[0]`, `o := ?&str(G.fst())`), and for a branch value of an `if` or `switch` expression or of `?else` or a struct literal that a local keeps (`r := if (c) &G.xs[0] else &d`, `w := W{p=G.fst()}`), and for the capture of an `if` or `while` unwrap whose payload is such a borrow (`if ?&str(&G.xs[0]) |v|:`; a copy such as `if G.m.get(k) |v|:` is fine). A function of the program gets such a borrow only as the place itself, `take(&G.xs[0])`, which is checked while the call runs; a branch value or the result of a call on the global is a compile error there (`take(if (c) &G.xs[0] else &G.xs[1])`, `take(G.get_or_put(k, v))`). A loop over such a borrow (`for M['a'].span() |x|:`) marks the global while it runs, so a change of it in the body panics; a loop over the result of `G.get_or_put(k, v)` is a compile error. A local that borrows a global that manages memory (`g := &G`, `xs := &G.xs`) marks it the same way until its last use: a change of `G` before then is the panic 'Cannot change `G.xs` while a local borrows `G`, ...', also when the borrow comes through a branch value (`g := if (c) &G else &G`, `o ?else &G`), a multiple declaration (`g, n := &G, 1`) or a call that writes it through a `&&` parameter (`setp(&&w, &G)`). A function can not write such a borrow into a borrow parameter itself (`out.p = &G` of `out &&W`), as it can not return one: '`out` would keep a borrow of a global that manages memory for the caller, which can not check it. Take the borrow as an argument (`set(&&w, &G)`) instead.' A loop over a branch value that borrows such a place (`for (if (c) &G.xs else &G.xs) |&x|:`) marks it while it runs. A lambda can not capture such a local: the mark ends with the last use of the local, and the lambda can run after it. An argument of a call on `G.get_or_put(...)` that runs a function of the program (not a builtin method such as `k.concat('!')` or `G.size()`) is read into a local first:
+A global map or list changes in place in the same ways (`G[k] += 1`, `G[k].append(v)`, `G.get_or_put(k, {}).append(v)`). A borrow of a value inside it can not be kept in a local, though: any function can change the global by its name and move the value, so the borrow is used in the statement that takes it. This holds for a borrow that a `scope` method of a global struct returns, an element of a span it returns, or such a borrow converted to an option (`r := G.fst()`, `r := &G.items()[0]`, `o := ?&str(G.fst())`), and for a branch value of an `if` or `switch` expression or of `?else` or a struct literal that a local keeps (`r := if (c) &G.xs[0] else &d`, `w := W{p=G.fst()}`), and for the capture of an `if` or `while` unwrap whose payload is such a borrow (`if ?&str(&G.xs[0]) |v|:`; a copy such as `if G.m.get(k) |v|:` is fine). A function of the program gets such a borrow only as the place itself, `take(&G.xs[0])`, which is checked while the call runs; a branch value or the result of a call on the global is a compile error there (`take(if (c) &G.xs[0] else &G.xs[1])`, `take(G.get_or_put(k, v))`). A loop over such a borrow (`for M['a'].span() |x|:`) marks the global while it runs, so a change of it in the body panics; a loop over the result of `G.get_or_put(k, v)` is a compile error. A local that borrows a global that manages memory (`g := &G`, `xs := &G.xs`) marks it the same way until its last use: a change of `G` before then is the panic 'Cannot change `G.xs` while a local borrows `G`, ...', also when the local only reads (`cfg := &Config`, then `Config.name = v`), also when the borrow comes through a branch value (`g := if (c) &G else &G`, `o ?else &G`), a multiple declaration (`g, n := &G, 1`) or a call that writes it through a `&&` parameter (`setp(&&w, &G)`). A function can not write such a borrow into a borrow parameter itself (`out.p = &G` of `out &&W`), as it can not return one: '`out` would keep a borrow of a global that manages memory for the caller, which can not check it. Take the borrow as an argument (`set(&&w, &G)`) instead.' A loop over a branch value that borrows such a place (`for (if (c) &G.xs else &G.xs) |&x|:`) marks it while it runs. A lambda can not capture such a local: the mark ends with the last use of the local, and the lambda can run after it. An argument of a call on `G.get_or_put(...)` that runs a function of the program (not a builtin method such as `k.concat('!')` or `G.size()`) is read into a local first:
 ```cy
 global G Map[str, []int] = {}
 
@@ -4126,7 +4130,7 @@ f := fn() -> int:
 print(f())     --> 3
 ```
 
-A borrow of a global that manages memory or of a place behind a reference (`g := &G`, `xs := &h.xs` of `h ^H`) is checked while the program runs only until the last use of the local, so a lambda can not capture it: 'A lambda can not capture `g`, which borrows a place that a global or a reference holds: the place is checked only until the last use of `g`, and the lambda can run after it. Borrow the place inside the lambda.'
+A borrow of a global that manages memory or of a place behind a reference (`g := &G`, `xs := &h.xs` of `h ^H`) is checked while the program runs only until the last use of the local, so a lambda can not capture it, even after the local was given another borrow (`gg = &d`): 'A lambda can not capture `g`, which borrows a place that a global or a reference holds: the place is checked only until the last use of `g`, and the lambda can run after it. Borrow the place inside the lambda.'
 
 Only the locals of the function right above the lambda are captured, and a function that is declared with `fn name()` captures nothing. A closure that captures copies or references `^T` has the type `Func[F]`; the [function union types](#function-union-types) take it.
 
@@ -4906,7 +4910,7 @@ if true:
     --> error: `ref` can not outlive `b`.
 ```
 
-A borrow stored in a local variable is alive until the last statement of its block that names the variable. When that statement is a loop or an `if`, the borrow lives through all of it. A borrow that is only passed as an argument or used inside an expression ends with its statement. A local whose type has a destructor (a struct that holds a borrow and a managed field, a lambda that captures a borrow) keeps its borrow until the end of the block, where the destructor runs. A statement names the variable when the name is in its text, also in a nested block, a lambda, a string or a comment, but not after a `.` (`h.r` is a member).
+A borrow stored in a local variable is alive until the last statement of its block that names the variable. When that statement is a loop or an `if`, the borrow lives through all of it. A borrow that is only passed as an argument or used inside an expression ends with its statement. A local whose type has a destructor (a struct that holds a borrow and a managed field, a lambda that captures a borrow) keeps its borrow until the end of the block, where the destructor runs. A statement names the variable when the name is in its code, also in a nested block, a lambda or an interpolation (`'%{r}'`), but not in a comment, in the literal part of a string or after a `.` (`h.r` is a member). The declarations of the top level (functions, types, `const`, `global`, `use`) are not statements of the block for this.
 
 A local that another live local points into keeps its borrows while that local lives, also after its own last statement: a borrow of it (`hr := &h`), or a value that holds a borrow of a place in it (`g := H{b=&w.x}` keeps `w`). Other locals of the block still end after their last statement. After `&&h` is passed to a function, `h` can hold a borrow of a place in any local, and every local of the block stays while `h` lives.
 
@@ -4923,7 +4927,7 @@ for 0..2 |i|:
 ```
 The whole message is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again: the next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.' For the same reason the loop can not name the new owner outside the assignment, unless the loop itself borrows it (the list of `for ys |&y|:`): an earlier statement of the next iteration could change it while the local borrows it (`if i == 1: s2 = {...}`, then `if i == 0: t = &s2[0]`). That is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop names `s2` elsewhere: the next iteration could change `s2` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.' A name in a comment, in the literal part of a string or as a field of a literal (`P{hit=1}`) does not count.
 
-A borrow stored in a field (`h.b = &s2[0]`) counts for the local that has the field, a borrow of another field of the owner (`&p.b[0]` after `&p.a[0]`) is a new borrow, and a local that held no borrow when the loop began (`var prev ?&str = none`) gets a new one too. A borrow of an owner the local already held is no new borrow (`for xs |&x|: if x.len() > best.len(): best = x`), and a local that the loop assigns but names nowhere else is read after the loop with both borrows (`for ys |&y|: if y.len() > 1: found = y`).
+A borrow stored in a field (`h.b = &s2[0]`) counts for the local that has the field, a borrow of another field of the owner (`&p.b[0]` after `&p.a[0]`) is a new borrow, and a local that held no borrow when the loop began (`var prev ?&str = none`) gets a new one too (a `for` loop can still carry it, see below). A borrow of an owner the local already held is no new borrow (`for xs |&x|: if x.len() > best.len(): best = x`), and a local that the loop assigns but names nowhere else is read after the loop with both borrows (`for ys |&y|: if y.len() > 1: found = y`).
 
 A `for` loop whose list the new owner is can carry the borrow to the next iteration: the loop borrows the list until it ends, so nothing in the loop changes it. This works when the loop names no other local declared before it that can hold a borrow (one that a statement before the assignment could copy the borrow to), nothing points into the local, and, in a function with a `scope` parameter, the list is that parameter:
 ```cy
@@ -4934,7 +4938,7 @@ fn pairs(xs []str):
             print('%{p.*} -> %{x.*}')
         prev = x
 ```
-With another such local in the loop (`keep = prev`) it is the error above. A `while` loop over the indexes does not borrow the list; there, compare `xs[i-1]` and `xs[i]`.
+With another such local or parameter in the loop (`keep = prev`, `set(&&w, prev)`) it is the error above, and so is a borrow stored in a field (`h.r = x`) or one that an outer loop carries (the list of an inner loop is borrowed only while the inner loop runs). A `while` loop over the indexes does not borrow the list; there, compare `xs[i-1]` and `xs[i]`. A `break` right after the assignment, on the next line of code in the same block, leaves the loop before its next iteration, so that loop does not count (`hit = &xs[i]`, then `break`); a loop around it still does. A loop over the indexes whose head names the list (`for 0..ys.len() |i|: ... hit = &ys[i]`) does not borrow the list and names the owner outside the assignment: it is the second error above unless a `break` follows the assignment.
 
 A local that holds a borrow can be borrowed again for one statement. The new borrow can not be kept in another local when it conflicts with the one the first local holds:
 ```cy
@@ -5195,7 +5199,7 @@ The rule follows the borrow through the locals of the function, the way the borr
 
 The caller checks that target also when the reference is lent through a borrow (`p := &h`, then `first(p)`, or a parameter `hr &^H`) or is an element (`first(&hs[0])`, `first(&m['a'])`), and when the call is a branch of an `if` expression or of `?else`. An element follows the rule for [kept paths](#changing-a-borrowed-place-through-another-name): `take(first(&hs[0]), h2)` is checked while `take` runs, and `r := first(&hs[0])` is a compile error. A reference that a call returns (`first(href(&w))`) can not be read again to check its target, so neither a local nor a call that can change the target can keep the result: 'A `scope` call borrows the target of the reference `href(&w)`, which is read with a call, and the borrow it returns is kept past the call. Keep the reference in a local first (`n := ...`), then pass it.'
 
-A method of a trait object (`d.fst()` of `d ^Dyn[Fst]`) that returns a borrow borrows the object behind the reference, whose type and size are not known to check it. Its result can be used in the same expression (`print(d.fst().*)`), but a local or a call that can change the object can not keep it: 'A method of the trait object `d` returns a borrow, which a local or a call that can change the object can not keep: the object behind the reference can not be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.' The same holds for an element of a span that such a method returns (`r := &d.items()[0]`) and for the result converted to an option (`?&str(d.fst())`). On a concrete type, the element (`r := &h.items()[0]`) or the option keeps `h` borrowed like the result itself. So do a place read through the result (`r := &h.fst().*`, `r := &h.efst().name`), a `scope` call on an element of the span (`s := h.elems()[0].tags.span()`), and these borrows given by a branch of an `if` or `switch` expression or of `?else` (`r := if (c) &h.items()[0] else &h.items()[1]`).
+A method of a trait object (`d.fst()` of `d ^Dyn[Fst]`) that returns a borrow borrows the object behind the reference, whose type and size are not known to check it. Its result can be used in the same expression (`print(d.fst().*)`), but a local or a call that can change the object can not keep it: 'A method of the trait object `d` returns a borrow, which a local or a call that can change the object can not keep: the object behind the reference can not be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.' The same holds for an element of a span that such a method returns (`r := &d.items()[0]`) and for the result converted to an option (`?&str(d.fst())`). A loop over such a span (`for d.items() |x|:`) is not checked either: a change of the object in the body is not caught, so do not change it there. On a concrete type, the element (`r := &h.items()[0]`) or the option keeps `h` borrowed like the result itself. So do a place read through the result (`r := &h.fst().*`, `r := &h.efst().name`), a `scope` call on an element of the span (`s := h.elems()[0].tags.span()`), and these borrows given by a branch of an `if` or `switch` expression or of `?else` (`r := if (c) &h.items()[0] else &h.items()[1]`).
 
 Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (`&T`, `?&T`, `!&T`, a struct with a borrow member): a lambda has no `scope` parameter, and a call of a function value does not tie its result to an argument. `fn(n int) -> &int: return &n` is the compile error 'A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.', and so is a lambda whose inferred return type is a borrow (`fn(n int) => &n`). A function type `fn(&int) -> &int` is 'A function type can not return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.'
 
@@ -5357,8 +5361,12 @@ for h.xs |x|:
     borrow receiver (`(if (c) W{p=&h.*} else W{p=h}).walk()`) are the compile error 'An argument borrows `h.*` behind a reference through the
     value of an `if` or `switch` expression, `?else` or `!else`, which this call can not check while it runs. Keep the value in a
     local first (`w := ...`), then pass it.' A local records it (see below).
+  - A loop over such a value (`for (if (c) hh.items() else hh2.items()) |it|:`, also through `[0..]`, `.span()`, `.?`
+    or `[0].tags`) records what its branches borrow while it runs. A field of a struct literal branch
+    (`for (if (c) Wp{s=hh.items()} else ...).s |x|:`) is not recorded, a known limit.
 - Assigning a value that owns memory to an overlapping place panics: `g = v`, `h.xs = v`, `h.m[k] = v`, `g.append(v)`,
-  and a whole element of a list whose fields are borrowed (`G.es[0] = E{...}` while a call borrows `G.es[0].tags[0]`).
+  and a whole element of a list whose fields are borrowed (`G.es[0] = E{...}` while a call borrows `G.es[0].tags[0]`), also
+  of a list behind a reference (`p[0] = E{...}` of `p ^[]E` is checked like `p.*[0]`).
   A mark inside a list covers the whole list, so a loop over a global list can not set its elements either
   (`for G.xs |i, x|: G.xs[i] = x + '!'` panics). Collect the new values and assign the list after the loop, as the
   borrow checker asks of a local list.
@@ -5370,7 +5378,7 @@ for h.xs |x|:
 - A call's record ends when the call returns, so `g.xs = plus(&g.xs)` works. A `return`, a `break` or an error ends it too.
   A call that returns a borrow (`hh.items()`) keeps its record until the statement ends. The condition of an `if` or
   `while` statement ends before the body, so `while hh.items().len() < 4: h2.xs = h2.xs + {'w'}` works.
-- Code that goes through locals only is not checked. A builtin method that runs no code of the program (`h.xs.len()`) is
+- Code that goes through locals only is not checked, nor a copy of a list that shares its buffer (see Slice). A builtin method that runs no code of the program (`h.xs.len()`) is
   not recorded. A method of a builtin generic type whose type argument is a type of the program with a hook that the
   method can call (an operator such as `<` or `==`, an `@` function such as `@deinit`, `text`, `hash`, also through its
   fields) is recorded: `G[0].sort()` on a `[][]K` calls the `<` of `K`, which could change `G`. With builtin type
@@ -5428,7 +5436,8 @@ for h.xs |x|:
   - The capture of `if (e) |r|:` or `while (e) |r|:` that borrows such a place (`if (?&str(&h.xs[0])) |r|:`,
     `if (opt_of(&h)) |r|:`) is recorded from the start of the body until the body ends, like the borrow checker counts
     the capture.
-  - A borrow through a reference that a lambda captured is recorded until the last use of the locals that hold it.
+  - Inside a lambda, a borrow through a reference that it captured (`r := &acc.xs[0]` of a captured `acc ^H`) is recorded
+    until the last use of the locals that hold it. A lambda can not capture a local that holds such a borrow.
 - A call that returns a borrow
   (a `scope` function) keeps its record until the statement ends, so `if first(&g.xs).* == 1: g.xs = {}` panics: read
   the value into a local first (`v := first(&g.xs).*`).
@@ -6474,7 +6483,7 @@ The rules follow from the lifetime of the fibers:
 * The borrowed value is declared before the block. A value that is declared in the body is gone before the fibers are done: 'A fiber of the `scope` block can not borrow `inner`: it is declared inside the block and is gone before the fibers are done. Declare it before the block.'
 * The borrow lasts until the end of the block, like a borrow that a local of the block holds. While a fiber holds `&a`, the body can not resize `a`, and an exclusive borrow `&&a` is given to one fiber only.
 * The arguments are written as a literal at the call: `s.start(func, {&a, 1})`.
-* Only the name of a `scope` block takes borrows. `start` on any other `Scope`, including a `&Scope` that is passed to a function, and `fiber f(&a)` are compile errors: `Cannot borrow a stack value across fibers.`
+* Only the name of a `scope` block takes borrows. `start` on any other `Scope`, including a `&Scope` that is passed to a function, and `fiber f(&a)` are compile errors: 'Cannot borrow a stack value across fibers. ...'
 
 ### Scope deadlines.
 `s.timeout(d)` gives the fibers of a scope a deadline: when they are not done after `d` (a `time.Duration`), they are [cancelled](#cancellation) where they wait, and the scope fails with `error.TimedOut`. The error is `TimeoutError.TimedOut`, and the block adds the set `TimeoutError` to its error type, so a function with a closed set needs it: `fn fetch_all() -> (http.Error || TimeoutError)!void`. A fiber that failed before the deadline keeps its own error.

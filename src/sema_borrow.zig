@@ -440,6 +440,9 @@ pub fn checkLoopOwners(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, be
         i -= 1;
         const b = c.semaBlocks.items[i];
         if (!b.loop or id >= b.varStart) continue;
+        // A `break` right after the assignment leaves the innermost loop before its next iteration
+        // (`hit = &xs[i]` then `break`). A loop around it still goes on.
+        if (i == loop and followedByBreak(c, node)) continue;
         const name = c.varStack.items[id].name();
         const owner_name = c.varStack.items[gained].name();
         if (try loopNamesAgain(c, b.node, id, written) and !try loopKeepsHeldBorrow(c, b, id, written, gained)) {
@@ -449,6 +452,35 @@ pub fn checkLoopOwners(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, be
             return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop names `{}` elsewhere: the next iteration could change `{}` before the checker sees the borrow. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(owner_name), v(owner_name), v(name)}, node);
         }
     }
+}
+
+/// Whether the statement at `node` is followed, in the same block, by a plain `break` statement: the next line of code
+/// has the indentation of the statement's line and is `break`.
+fn followedByBreak(c: *cy.Chunk, node: *ast.Node) bool {
+    const src = c.compiler.chunks.items[node.src()].src;
+    const start = node.pos();
+    const end = node.end();
+    if (start == cy.NullId or end == cy.NullId or start > end or end > src.len) return false;
+    var line_start = start;
+    while (line_start > 0 and src[line_start - 1] != '\n') line_start -= 1;
+    var indent: usize = 0;
+    while (line_start + indent < src.len and (src[line_start + indent] == ' ' or src[line_start + indent] == '\t')) indent += 1;
+    var pos = end;
+    while (pos < src.len and src[pos] != '\n') pos += 1;
+    while (pos < src.len) {
+        pos += 1;
+        const ls = pos;
+        while (pos < src.len and src[pos] != '\n') pos += 1;
+        const line = std.mem.trimEnd(u8, src[ls..pos], " \t\r");
+        const code = std.mem.trimStart(u8, line, " \t");
+        // Blank lines and comments.
+        if (code.len == 0 or std.mem.startsWith(u8, code, "--")) continue;
+        if (line.len - code.len != indent) return false;
+        if (!std.mem.startsWith(u8, code, "break")) return false;
+        const rest = std.mem.trimStart(u8, code["break".len..], " \t");
+        return rest.len == 0 or std.mem.startsWith(u8, rest, "--");
+    }
+    return false;
 }
 
 /// Whether the borrow of `gained` that `id` gets in the loop `b` can be carried to the next iteration

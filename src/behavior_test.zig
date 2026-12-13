@@ -646,6 +646,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_global_literal_branch_panic.cy");
     run.case("memory/borrow_loop_prev_held.cy");
     run.case("memory/borrow_loop_prev_other_local_error.cy");
+    run.case("memory/borrow_loop_gain_break.cy");
+    run.case("memory/borrow_loop_gain_break_outer_error.cy");
     run.case("memory/alias_scope_else_elem_panic.cy");
     run.case("memory/alias_scope_switch_elem_panic.cy");
     run.case("memory/alias_scope_call_deref_panic.cy");

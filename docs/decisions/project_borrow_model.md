@@ -488,7 +488,10 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
   (`keep = prev`, `set(&&w, prev)`처럼 첫 패스가 못 본 빌림을 넘기는 곳이 없음). `scope` 함수에서는 주인이 `scope` 매개변수다.
   대입 대상이 필드(`written != id`)면 완화하지 않는다. 바깥 루프에는 안쪽 루프의 `_iterable`이 해당하지 않아 오류가 남는다.
   시험 `borrow_loop_prev_held`, `borrow_loop_prev_other_local_error`.
-- 남은 오탐(안전 쪽): 대입 뒤 바로 `break`,
+- 2026-12-13 세션 3 완화(`followedByBreak`): 대입 문장의 다음 코드 줄이 같은 들여쓰기의 `break`면 가장 안쪽 루프는 다음 반복이
+  없어 보지 않는다. 바깥 루프는 그대로 본다. `break`는 `switch` 안에서도 루프를 끝낸다. 텍스트 판정이라 한 줄에 쓴 꼴(`if c:
+  t = x; break`)은 받지 않는다(안전 쪽). 시험 `borrow_loop_gain_break`, `borrow_loop_gain_break_outer_error`.
+- 남은 오탐(안전 쪽):
   `for 0..ys.len() |i|: ... hit = &ys[i]`(헤더가 `ys`를 부름), 갈래 하나만 다음 반복으로 가는 경우.
 - 확인: 저장소 `.cy` 1639개를 HEAD와 비교해 바뀐 것은 새 시험뿐. 시험 `memory/borrow_loop_gain*.cy` 9개. Fable 리뷰가 찾은
   두 구멍(앞 문장의 주인 쓰기, 같은 주인의 다른 필드)과 오탐 둘(주석 · 문자열, 필드 이름)을 반영했다.

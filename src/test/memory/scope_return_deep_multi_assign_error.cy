@@ -1,0 +1,21 @@
+-- A `scope` function can not return a copy of a borrow behind another reference that a multiple assignment
+-- made (N-42).
+type H:
+    xs []str
+    next ?^H
+
+fn pick(scope hr &^H) -> scope &str:
+    q := &hr.next.?.xs[0]
+    y, k := q, 1
+    return y
+
+h := ^H{xs={'b'}, next=^H{xs={'a'}, next=none}}
+print(pick(&h).*)
+
+--cytest: error
+--CompileError: Can not return a borrow of a place behind `y`. A `scope` function returns borrows of places in `hr` or behind the reference that `hr` is or points to: the caller checks only those. Return the reference (`^T`) instead.
+--
+--@MainPath():10:5:
+--    return y
+--    ^~~~~~~~
+--

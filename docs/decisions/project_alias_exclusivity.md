@@ -425,3 +425,29 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   `if o |s|:` 캡처. 그대로인 거절: `fn fill(out &&B, scope s [&]str): out.r = &s[0]`('The value behind `out` can not
   outlive `s`.', `out.sp = s`와 같은 기존 규칙). `[&const]T`는 `@index_addr`가 없어 `&cs[0]`부터 거절된다.
 - 테스트: `borrow_span_elem_error`, `borrow_span_call_elem_error`, `borrow_span_elem`.
+
+## 깊은 빌림을 빌림 검사기가 전파 (2026-12-13, findings N-42)
+
+- 사용자 결정: 꼴별 대조(`deepRef`에 IR 꼴을 하나씩 더함)를 멈추고 빌림 검사기의 전파에 비트를 얹는다.
+- 비트: `Local.borrow_deep`(지역의 빌림이 `scope` 매개변수가 아닌 `^`를 지남)과 `BorrowOwner.deep`(문장이 짓는 값의 부분이
+  그런 빌림, 메시지용 IR 식). 판정은 `sema_alias.valueDeep`: `deepRef`(식 자체의 경로) 또는 값을 읽어 온 지역
+  (`recParentLocal`)의 비트. `deepRef`의 `.local` 갈래도 비트를 본다.
+- 전파: `bindBorrowLocal`(값 · 문장의 갈래 부분으로 다시 계산, 재대입이면 새 값으로), `addFieldBorrowLoan`(필드 대입은
+  더하기만), `noteBorrowValue` · `noteBorrowLocal`(갈래 · 리터럴 · 클로저 부분에 `deep` 항목), `declareHiddenLocal`(`_opt`
+  같은 숨은 지역이 초기값의 비트를 받음, `if` · `while` 캡처는 그 지역에서 읽음), `unbindBorrowLocal`이 지움. 루프 캡처는
+  `noteDeepCapture`가 비트를 켠다.
+- 합류: `sema_assign`의 지역 재대입은 지역이 현재 블록 밖에서 선언됐으면 전의 비트를 유지한다(owner의 `kept` 규칙과 같음,
+  `if c: y = p`).
+- 루프: 단일 패스라 back-edge(`q = p; p = x`가 다음 반복에 `q`로 옮김)를 못 본다. 루프 안에서 바깥 지역의 비트는 늘기만
+  하므로(합류 규칙), 루프 앞 지역이 루프 안에서 처음 깊어지면 오류로 한다(`checkLoopDeep`, 재대입 · 필드 대입). 루프 안
+  지역은 반복마다 새로 선언돼 해당 없다. 같은 back-edge 구멍이 owner 검사에도 있다(findings N-46, 이번 변경 전부터).
+- 검사: `checkReturnOwners` 끝의 `checkReturnHops`가 `valueDeep(expr)`, 문장의 `pendingDeep`, `deepCreated` 순으로 본다.
+- 걷어낸 것: `Chunk.alias_deep_locals`(루프 캡처 목록과 `checkHoldOutlives`의 복사 이어 적기), `AliasHold.deep`(hold로 깊은
+  지역을 찾던 것). 둘 다 재대입해도 남아 오탐을 냈다.
+- 비용: `Local`이 한 워드 늘었다(64비트 80 → 88, 32비트 60 → 64, runtime safety 기준). `valueDeep`은 `scope` 함수의
+  `borrow_only` 값에서만 일한다.
+- 테스트: `scope_return_deep_{borrow_of_borrow,struct_borrow,if_value,else_local,result_else,option_conv,vector,
+  multi_assign,switch_capture,while_capture,branch_join,loop}_error`, `scope_return_deep_reassign`.
+- Fable 리뷰(2026-12-13): 갈래 안 재대입이 비트를 지움(5꼴), 루프 back-edge(2꼴)를 찾아 위 두 규칙으로 막았다. 프레임
+  지역의 같은 back-edge는 N-46. `borrow_pending`의 `owner = NullId` 항목은 모든 독자가 건너뜀을 확인, 오탐 못 찾음.
+

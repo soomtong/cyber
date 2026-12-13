@@ -106,7 +106,7 @@ pub fn checkReturnOwners(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usi
         if (p.owner >= c.varStack.items.len) continue;
         if (p.place or borrowOwnerOf(c, p.owner) != param) return reportReturnOwner(c, param, node);
     }
-    try cy.sema_alias.checkReturnHops(c, expr.ir, param, node);
+    try cy.sema_alias.checkReturnHops(c, expr, pending_start, param, node);
 }
 
 /// `placeStart` for a returned value that is no borrow of a place in a local (`pointsIntoFrame`). A value that a
@@ -182,11 +182,28 @@ pub fn noteBorrowOwner(c: *cy.Chunk, owner: ?sema.LocalId, ex: bool) !void {
     try c.borrow_pending.append(c.alloc, .{ .owner = o, .ex = ex });
 }
 
+/// Notes that a part of the value borrows through the reference `ref` other than the `scope` parameter
+/// (`sema_alias.valueDeep`).
+fn noteDeep(c: *cy.Chunk, ref: ?*ir.Expr) !void {
+    const r = ref orelse return;
+    try c.borrow_pending.append(c.alloc, .{ .owner = cy.NullId, .ex = false, .deep = r });
+}
+
+/// The first part of the value that the statement builds from `start` on that borrows through a reference other
+/// than the `scope` parameter (`noteDeep`).
+pub fn pendingDeep(c: *cy.Chunk, start: usize) ?*ir.Expr {
+    for (c.borrow_pending.items[@min(start, c.borrow_pending.items.len)..]) |p| {
+        if (p.deep) |ref| return ref;
+    }
+    return null;
+}
+
 /// `noteBorrowOwner` for the part `arg` of a value. A copy of a value that holds borrows (`h`, `h.b`) also notes the
 /// other owners that it lends from, and a part that can point into a local that holds borrows itself notes that local
 /// as a place (`BorrowOwner.place`).
 pub fn noteBorrowValue(c: *cy.Chunk, arg: sema.ExprResult) !void {
     try noteBorrowOwner(c, borrowOwner(c, arg), arg.type.info.ex_borrow);
+    try noteDeep(c, cy.sema_alias.valueDeep(c, arg));
     if (!valuePlaceFree(c, arg)) {
         const copy = arg.resType == .value_local or copyOutOf(c, arg) != null;
         try c.borrow_pending.append(c.alloc, .{
@@ -200,10 +217,14 @@ pub fn noteBorrowValue(c: *cy.Chunk, arg: sema.ExprResult) !void {
 }
 
 /// `noteBorrowValue` for a copy of the local `local` (a capture of a pinned closure).
-pub fn noteBorrowLocal(c: *cy.Chunk, local: sema.LocalId) !void {
+pub fn noteBorrowLocal(c: *cy.Chunk, local: sema.LocalId, node: *ast.Node) !void {
     const l = c.varStack.items[local];
     if (l.parent_local == cy.NullId) return;
     try noteBorrowOwner(c, borrowOwnerOf(c, local), l.decl_t.info.ex_borrow);
+    if (l.borrow_deep) {
+        // For a message, a read of the local.
+        try noteDeep(c, try c.ir.newExpr(.local, l.decl_t, node, .{ .id = l.inner.local.id }));
+    }
     if (!localPlaceFree(c, local)) {
         try c.borrow_pending.append(c.alloc, .{ .owner = local, .ex = false, .place = true, .place_copy = true });
     }
@@ -453,6 +474,11 @@ pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprR
     }
     try addBorrowLoan(c, target, owner, right.type.info.ex_borrow);
     try cy.sema_alias.keepLocalBorrow(c, target, owner, right.ir);
+    if (cy.sema_alias.valueDeep(c, right) != null or pendingDeep(c, c.borrow_pending_start) != null) {
+        const was_deep = c.varStack.items[target].borrow_deep;
+        c.varStack.items[target].borrow_deep = true;
+        try cy.sema_alias.checkLoopDeep(c, target, was_deep, right.ir.node);
+    }
     // The other owners of a borrow that one of several branches gives (`h.r = if c: &y else &a[0]`), or of a borrow
     // container.
     for (c.borrow_pending.items[c.borrow_pending_start..]) |p| {
@@ -561,6 +587,7 @@ pub fn bindBorrowLocal(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResul
     const places = value_places or pendingHasPlace(c);
     const copy_out = copyOutOfContainer(c, init);
     const copy_through = copyThroughBorrow(c, init);
+    const deep = cy.sema_alias.valueDeep(c, init) != null or pendingDeep(c, c.borrow_pending_start) != null;
     dropPlaceTargets(c, var_idx);
     if (value_places) try addValuePlaceTargets(c, var_idx, init);
     try addPendingPlaceTargets(c, var_idx);
@@ -586,6 +613,7 @@ pub fn bindBorrowLocal(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResul
     local.borrow_field = borrowField2(c, init, &inline_);
     local.borrow_inline = inline_;
     local.borrow_places = places;
+    local.borrow_deep = deep;
     if (init.resType == .value_local) {
         // A copy points to the same value as the local it copies.
         local.borrow_alias = borrowAlias(c, via);
@@ -647,6 +675,7 @@ pub fn unbindBorrowLocal(c: *cy.Chunk, local: *sema.Local) void {
     if (c.borrow_loans.items.len > 0) dropBorrowLoans(c, id);
     if (c.borrow_place_targets.items.len > 0) dropPlaceTargets(c, id);
     local.borrow_places = false;
+    local.borrow_deep = false;
     if (local.parent_local == cy.NullId) return;
     const owner = &c.varStack.items[local.parent_local];
     if (local.ex_borrow) {

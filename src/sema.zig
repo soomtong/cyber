@@ -122,6 +122,9 @@ pub const BorrowOwner = struct {
     /// With `place`, the part is a copy of a value read from or through `owner` (`h`, `h.b`). It points where the
     /// borrows of `owner` point, not into `owner`.
     place_copy: bool = false,
+    /// In a `scope` function, the reference other than the `scope` parameter that the part borrows through
+    /// (`sema_alias.valueDeep`), which the function can not return a borrow behind.
+    deep: ?*ir.Expr = null,
 };
 
 /// A local that the borrows of places held by `local` can point into (`Local.borrow_places`), or with `target`
@@ -190,6 +193,9 @@ pub const Local = struct {
     /// The borrow of this local ended after the last statement of its block that names it (`endBorrowsAfter`).
     /// The local is not used again.
     borrow_ended: bool = false,
+    /// In a `scope` function, the borrow of this local goes through a reference other than the `scope` parameter
+    /// (`sema_alias.valueDeep`): the function can not return it, or a value read from or through it.
+    borrow_deep: bool = false,
 
     stack_idx: u32,
 
@@ -1469,11 +1475,12 @@ test "sema internals." {
     // `LocalVarS.init_node` (where a value came from, for error hints) added a pointer in 2026-11.
     // `borrow_via`, `borrow_alias`, `borrow_field` and `borrow_inline` (the use of an exclusive borrow, F-167) added
     // two `LocalId`, a `u16` and a `bool` in 2026-11.
+    // `borrow_deep` (a borrow of a `scope` function behind another reference, N-42) added a word in 2026-12.
     if (cy.is32Bit) {
-        try t.eq(if (std.debug.runtime_safety) 60 else 56, @sizeOf(Local));
+        try t.eq(if (std.debug.runtime_safety) 64 else 60, @sizeOf(Local));
         try t.eq(16, @sizeOf(FuncSig));
     } else {
-        try t.eq(if (std.debug.runtime_safety) 80 else 72, @sizeOf(Local));
+        try t.eq(if (std.debug.runtime_safety) 88 else 80, @sizeOf(Local));
         try t.eq(24, @sizeOf(FuncSig));
     }
 }

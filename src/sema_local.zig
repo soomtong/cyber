@@ -213,6 +213,8 @@ pub fn declareHiddenLocal(c: *cy.Chunk, name: []const u8, decl_t: *cy.Type, init
     const info = c.varStack.items[var_id].inner.local;
     if (init_opt) |init| {
         info.declIrStart.cast(.declare_local).init = init.ir;
+        // A capture or a read of the hidden local (`_opt` of `if hr.next.?.opt() |x|`) borrows what its value does.
+        if (cy.sema_alias.valueDeep(c, init) != null) c.varStack.items[var_id].borrow_deep = true;
     }
     return .{ .id = var_id, .ir_id = info.id };
 }
@@ -1519,7 +1521,7 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
             if (!info.val_t.isRefPointer()) {
                 captures_scope_locals = true;
             }
-            try sema_borrow.noteBorrowLocal(c, pId);
+            try sema_borrow.noteBorrowLocal(c, pId, proc.node);
             owner = sema_borrow.shorterOwner(c, owner, sema_borrow.borrowOwnerOf(c, pId));
         }
         if (captures_scope_locals and captures.len > cy.heap.max_pinned_owned) {

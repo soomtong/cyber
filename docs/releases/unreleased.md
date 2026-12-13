@@ -1092,3 +1092,22 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   없어 `r := &xs.span()[0]` · `r := &h.items()[0]`(`items() -> scope [&]str`) 뒤 `xs = {'zz'}`가 통과하고 `r.*`가 해제된
   메모리를 읽었다. 이제 'Expected exclusive access. There is another active borrow to `xs`.'. span 지역의 마지막 사용 뒤에도
   원소 빌림이 살아 있으면 주인을 바꿀 수 없다. 원소 빌림의 마지막 사용 뒤에는 바꿀 수 있다.
+
+## `scope` 함수가 지역 흐름으로 돌려주는 다른 `^` 너머 빌림 (findings N-42)
+
+- 깨지는 변경(컴파일 오류): `scope` 함수가 다른 `^` 너머 빌림(`&hr.next.?.xs[0]`)을 지역 흐름을 거쳐 돌려주면 이제 'Can not
+  return a borrow of a place behind `y`. ...'이다. 전에는 통과하고 호출자가 다른 이름으로 바꾼 뒤 해제된 메모리를 읽었다
+  ('Retaining untracked heap object', 134). 닫힌 꼴: 갈래 값(`y := if (c) q else &hr.xs[0]`, `return if (c) q else ...`,
+  `switch` 식의 캡처), `?else` · `!else`의 왼쪽(`o ?else &hr.xs[0]`, `o !else |e|: panic(...)`), 빌림의 빌림(`pp := &q;
+  return pp.*`, `bb := &b; return bb.p`), 옵션 변환(`o := ?&str(q); return o.?`), 다중 대입(`y, k := q, 1`), 벡터 원소
+  (`[2]&str{&hr.next.?.xs[0], ...}[0]`), `while o |y|`의 캡처.
+- 깨지는 변경(컴파일 오류): 루프 앞에 선언한 지역이 루프 안에서 처음 그런 빌림을 받으면(`for hr.next.?.xs |&x|: q = p; p =
+  x`) '`p` would keep a borrow of a place behind a reference other than the `scope` parameter into the next iteration of
+  this loop, which a `scope` function can not follow. Declare `p` in the loop, or keep a reference (`^T`) instead.'. 다음
+  반복의 앞 문장(`q = p`)이 그 빌림을 옮겨 돌려줄 수 있었다. 갈래 안의 재대입(`if c: y = p`)은 합류 뒤에도 그 빌림을 담은
+  것으로 본다.
+- 고침(오탐): 그런 빌림을 담았던 지역에 `scope` 매개변수 너머 빌림을 다시 대입하면(`q = &hr.xs[0]; return q`, 루프 캡처의
+  복사 `y := x; y = &hr.xs[0]`) 돌려줄 수 있다. 전에는 같은 컴파일 오류였다. 같은 블록의 재대입만 해당한다.
+- 남은 구멍(findings N-46): 루프 back-edge로 함수 지역의 빌림을 돌려주는 꼴(`for 0..2 |i|: q = t; t = &s` 뒤 `return
+  q`)은 여전히 해제된 메모리를 읽는다(이번 변경 전부터).
+

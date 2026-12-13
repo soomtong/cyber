@@ -562,7 +562,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                                 while (id > c_.block().varStart) {
                                     id -= 1;
                                     if (std.mem.eql(u8, c_.varStack.items[id].name(), name)) {
-                                        try cy.sema_alias.noteDeepCapture(c_, @intCast(id));
+                                        cy.sema_alias.noteDeepCapture(c_, @intCast(id));
                                         break;
                                     }
                                 }

@@ -9,6 +9,7 @@ const cy = @import("cyber.zig");
 const ast = cy.ast;
 const ir = cy.ir;
 const sema = cy.sema;
+const sema_borrow = cy.sema_borrow;
 const sema_expr = cy.sema_expr;
 const sema_lit = cy.sema_lit;
 const sema_local = cy.sema_local;
@@ -1057,9 +1058,6 @@ pub const AliasHold = struct {
     owner: sema.LocalId,
     first: sema.LocalId,
     end: sema.LocalId,
-    /// In a `scope` function, the place is behind a reference that the caller does not check (`deepPlace`): a local
-    /// that holds the borrow can not be returned.
-    deep: bool = false,
 };
 
 /// A local that holds a borrow that the hold starting at `first` marks: the local that took it, and the locals that
@@ -1529,8 +1527,7 @@ fn holdPlace(c: *cy.Chunk, owner: sema.LocalId, p: BorrowedPlace) !?sema.LocalId
     const first: sema.LocalId = @intCast(c.varStack.items.len);
     const held = (try anchorOf(c, copy, null, p.node)) orelse return null;
     _ = try mark2(c, held, p.ex, true, p.node, null);
-    const deep = if (scopeParam(c)) |param| deepPlace(c, p.place, param, 0) != null else false;
-    try c.alias_holds.append(c.alloc, .{ .owner = owner, .first = first, .end = @intCast(c.varStack.items.len), .deep = deep });
+    try c.alias_holds.append(c.alloc, .{ .owner = owner, .first = first, .end = @intCast(c.varStack.items.len) });
     return first;
 }
 
@@ -1808,12 +1805,6 @@ pub fn dropHolds(c: *cy.Chunk, var_start: usize) void {
             _ = c.alias_holders.swapRemove(i);
         } else i += 1;
     }
-    i = 0;
-    while (i < c.alias_deep_locals.items.len) {
-        if (c.alias_deep_locals.items[i] >= var_start) {
-            _ = c.alias_deep_locals.swapRemove(i);
-        } else i += 1;
-    }
 }
 
 /// Whether the iterable of a `for` loop of a `scope` function (`&hr.next.?.xs`, or a reference `l ^[]str`) is a place
@@ -1823,20 +1814,15 @@ pub fn deepIterable(c: *cy.Chunk, iterable: *ir.Expr) bool {
     return deepRef(c, iterable, param, true, 0) != null;
 }
 
-/// Records the capture `id` of a loop over a `deepIterable` as a local that `deepRef` does not let a `scope` function
-/// return.
-pub fn noteDeepCapture(c: *cy.Chunk, id: sema.LocalId) !void {
-    try c.alias_deep_locals.append(c.alloc, id);
+/// Marks the capture `id` of a loop over a `deepIterable` as a local that a `scope` function can not return
+/// (`Local.borrow_deep`).
+pub fn noteDeepCapture(c: *cy.Chunk, id: sema.LocalId) void {
+    c.varStack.items[id].borrow_deep = true;
 }
 
+/// Whether the local `id` holds a borrow through a reference other than the `scope` parameter (`Local.borrow_deep`).
 fn isDeepLocal(c: *cy.Chunk, id: sema.LocalId) bool {
-    for (c.alias_holders.items) |h| {
-        if (h.holder != id) continue;
-        for (c.alias_holds.items) |hold| {
-            if (hold.first == h.first and hold.deep) return true;
-        }
-    }
-    return std.mem.indexOfScalar(sema.LocalId, c.alias_deep_locals.items, id) != null;
+    return c.varStack.items[id].borrow_deep;
 }
 
 /// The index of the block that declared the local `id`.
@@ -1864,12 +1850,6 @@ fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) 
         if (src == p.target) continue;
         for (c.alias_holders.items) |h| {
             if (h.holder == src) try firsts.append(c.alloc, h.first);
-        }
-        // A copy of a loop capture that a `scope` function can not return (`y := x`).
-        if (std.mem.indexOfScalar(sema.LocalId, c.alias_deep_locals.items, src) != null and
-            std.mem.indexOfScalar(sema.LocalId, c.alias_deep_locals.items, p.target) == null)
-        {
-            try c.alias_deep_locals.append(c.alloc, p.target);
         }
     }
     for (firsts.items) |first| {
@@ -1915,13 +1895,71 @@ fn scopeParam(c: *cy.Chunk) ?sema.LocalId {
 /// A `scope` function returns a borrow of a place behind a reference only through the reference that its `scope`
 /// parameter is or points to (`&hr.xs[0]` of `scope hr &^H`, `&self.xs[0]` of `h.first()` for `h ^H`). The caller
 /// marks that target (`ScopeReceiver.target`) while it keeps the borrow, and nothing behind it (N-12).
-pub fn checkReturnHops(c: *cy.Chunk, expr: *ir.Expr, param: sema.LocalId, node: *ast.Node) !void {
-    const ref = deepRef(c, expr, param, true, 0) orelse deepCreated(c, expr, param) orelse return;
+pub fn checkReturnHops(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usize, param: sema.LocalId, node: *ast.Node) !void {
+    const ref = valueDeep(c, expr) orelse sema_borrow.pendingDeep(c, pending_start) orelse
+        deepCreated(c, expr.ir, param) orelse return;
     const param_name = c.varStack.items[param].name();
     var buf: [256]u8 = undefined;
     var w = std.Io.Writer.fixed(&buf);
     refText(c, &w, ref) catch {};
     return c.reportErrorFmt("Can not return a borrow of a place behind `{}`. A `scope` function returns borrows of places in `{}` or behind the reference that `{}` is or points to: the caller checks only those. Return the reference (`^T`) instead.", &.{v(w.buffered()), v(param_name), v(param_name)}, node);
+}
+
+/// In a `scope` function, the first reference other than the `scope` parameter that the borrows of the value `expr`
+/// go through (`deepRef`), or the local that it is read from or through when that local holds such a borrow
+/// (`Local.borrow_deep`: `pp.*` of `pp := &r`, `a[0]` of `a := [2]&str{&hr.next.?.xs[0], ...}`). The borrow checker
+/// carries the result to the locals that keep the value (`sema_borrow.bindBorrowLocal`) and to the parts of a value
+/// that a statement builds (`BorrowOwner.deep`), so that `checkReturnHops` sees it whichever way the value flows.
+pub fn valueDeep(c: *cy.Chunk, expr: sema.ExprResult) ?*ir.Expr {
+    if (!expr.type.info.borrow_only) return null;
+    const param = scopeParam(c) orelse return null;
+    if (deepRef(c, expr.ir, param, true, 0)) |ref| return ref;
+    const root = expr.recParentLocal() orelse return null;
+    if (root >= c.varStack.items.len or !isDeepLocal(c, root)) return null;
+    return localIr(c, expr.ir, root) orelse expr.ir;
+}
+
+/// A local of a `scope` function that is declared before a loop and first gets a borrow behind another reference
+/// (`Local.borrow_deep`) in the loop could pass it to a copy that an earlier statement of the loop makes in the next
+/// iteration (`q = t; t = x`), which the single pass of the checker does not see. In the loop, the bit of such a local
+/// only grows (`sema_assign` keeps it where blocks join), so the first change is rejected.
+pub fn checkLoopDeep(c: *cy.Chunk, id: sema.LocalId, was_deep: bool, node: *ast.Node) !void {
+    if (was_deep or !c.varStack.items[id].borrow_deep) return;
+    if (scopeParam(c) == null) return;
+    const loop = c.loopBlock(c.proc().block_start) orelse return;
+    if (id >= c.semaBlocks.items[loop].varStart) return;
+    const name = c.varStack.items[id].name();
+    return c.reportErrorFmt("`{}` would keep a borrow of a place behind a reference other than the `scope` parameter into the next iteration of this loop, which a `scope` function can not follow. Declare `{}` in the loop, or keep a reference (`^T`) instead.", &.{v(name), v(name)}, node);
+}
+
+/// The read of the local `id` inside the path `expr` (`pp` of `pp.*`).
+fn localIr(c: *cy.Chunk, expr: *ir.Expr, id: sema.LocalId) ?*ir.Expr {
+    var cur = expr;
+    var depth: usize = 0;
+    while (depth < 32) : (depth += 1) {
+        cur = substOrig(c, cur);
+        switch (cur.code) {
+            .local => {
+                const l = c.varStack.items[id];
+                return if (l.type == .local and l.inner.local.id == cur.cast(.local).id) cur else null;
+            },
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .bitcast => cur = cur.cast(.bitcast).expr,
+            .lift => cur = cur.cast(.lift).child,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) return null;
+                const idx = call.func.sig.scope_param_idx;
+                cur = call.args[if (idx == cy.NullU8 or idx >= call.numArgs) 0 else idx];
+            },
+            else => return null,
+        }
+    }
+    return null;
 }
 
 /// A value that an `if` or `switch` expression or a `?else` default gives is read out of a local of the statement

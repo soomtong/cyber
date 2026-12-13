@@ -886,10 +886,15 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 var kept = try sema_borrow.heldOwners(c, local_id);
                 defer kept.deinit(c.alloc);
                 if (local_id >= c.block().varStart) kept.clearRetainingCapacity();
+                const was_deep = local.borrow_deep;
                 sema_borrow.unbindBorrowLocal(c, local);
                 try sema_borrow.checkBindBorrow(c, local_id, borrow_init, right);
                 try sema_borrow.bindBorrowLocal(c, local_id, borrow_init);
                 try sema_borrow.addLoans(c, local_id, kept.items);
+                // Like the owners, a borrow behind another reference (`Local.borrow_deep`) is still held where the
+                // blocks join (`if c: y = p`).
+                if (was_deep and local_id < c.block().varStart) c.varStack.items[local_id].borrow_deep = true;
+                try cy.sema_alias.checkLoopDeep(c, local_id, was_deep, right);
                 try cy.sema_alias.keepLocalBorrow(c, local_id, c.varStack.items[local_id].parent_local, borrow_init.ir);
 
                 _ = try c.ir.pushStmt(.set_local, node, .{

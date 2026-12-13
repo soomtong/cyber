@@ -12,7 +12,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋은 세션 3 리뷰 반영(아래 `git log`). 작업 트리 깨끗.
+`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋 `202b4af2`(세션 3 리뷰 반영). 작업 트리 깨끗.
 
 ## 현재 상태
 
@@ -21,7 +21,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
 - 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
   `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
-  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `e1d3da6d`(16단계 모두 rc=0).
+  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `202b4af2`(2026-12-13 세션 3 끝, 16단계 모두 rc=0).
 - 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `5dd118d`(TODO에 cyber 변경 반영 항목들,
   push 안 함). 작업 트리 깨끗.
 
@@ -37,7 +37,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [x] 완화: 앞 원소 기억(`prev`, `loopKeepsHeldBorrow`) `fae3fff6`, 대입 바로 뒤 `break`(`followedByBreak`) `f80ab62c`
 - [x] 판정 · 스펙 확정 `f80ab62c`: 안전 쪽 오탐 · `deepRef` · N-43 trait span 순회는 한계로(`project_alias_exclusivity.md`
   "마감 판정"), `docs.md` 빌림 절 점검(낡은 문장 · 빠진 규칙 · 한계 목록 · 인용 형식) 반영
-- [x] 세션 3 리뷰 반영(이번 마지막 커밋): `refTarget` 회귀(`^T` 필드 슬롯 표시) → `cloneAnchor`, 한 대입의 주인 둘, 참조 목록
+- [x] 세션 3 리뷰 반영 `202b4af2`(`task test` 1548/1548, `task verify` 16단계 rc=0): `refTarget` 회귀(`^T` 필드 슬롯 표시) → `cloneAnchor`, 한 대입의 주인 둘, 참조 목록
   순회의 완화 제외, `o := &&out.*; o.p = &G`
 - Fable 리뷰 넷(N-52, N-53, N-54 · N-55 · `prev`) + 스펙 점검 + 자동 보안 리뷰(2번 `scope` 호출 갈래는 해당 없음 확인, 1번
   텍스트 판정은 리뷰가 깨지 못함). 재현: `/private/tmp/claude-501/review_s4/`, `review_s5/r/`, `review_s6/r/`
@@ -60,7 +60,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 마감 계획(세 세션)은 끝났다. 남은 빌림 항목은 등록부 N-56 ~ N-58과 위 "열린 채 남긴 것". 사용자 결정 없이 고를 만한 것은
 N-58(컴파일러 panic, 다중 대입의 `parent_local` 정리)이다.
 
-- [ ] 전체 `task verify`(마지막은 `e1d3da6d`). 이번 세션 끝에 돌림, 결과는 아래 "현재 상태"
+- [ ] 저장소 `.cy` 전수 비교(세션 시작 `332715c5` 대 HEAD)는 이번 세션에 돌리지 못했다. 다음에 한 번 돌린다
 
 ## 핵심 파일
 

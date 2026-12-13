@@ -1279,6 +1279,9 @@ fn test_core(run: *Runner) void {
     run.case("core/global_out_param_reborrow_error.cy");
     run.case("core/global_multi_assign_rebind.cy");
     run.case("core/global_multi_assign_rebind_panic.cy");
+    run.case("core/global_multi_assign_buffer_error.cy");
+    run.case("core/global_out_param_multi_error.cy");
+    run.case("core/global_field_buffer_borrow_error.cy");
     run.case("core/global_take_res_loop_error.cy");
     run.case("core/global_else_buffer_error.cy");
     run.case("core/global_struct_lit_buffer_error.cy");

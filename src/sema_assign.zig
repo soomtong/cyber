@@ -411,6 +411,9 @@ pub const PlaceSubst = struct {
     /// The node is read once and takes the value out of the local (`semaMultiStmt`), which then has nothing to
     /// destruct. Without it the node reads the local each time (`stabilizeOpAssignLeft`).
     take: bool = false,
+    /// The value that `semaMultiStmt` evaluated into the local, for the checks that look at how a borrow was made
+    /// (`out.p, n = &G, 1`).
+    orig: ?*ir.Expr = null,
 };
 
 /// Whether `node` was evaluated into a hidden local. Its node is then not the source of its value.
@@ -423,6 +426,15 @@ fn isPlaceSubst(c: *cy.Chunk, node: *ast.Node) bool {
 
 /// Whether `id` is a hidden local of `semaMultiStmt` that took a borrow without an owner local (`g, n = &G, 1`). It ends
 /// with the statement, so the place that takes the borrow is bound to no owner, like `g = &G` (N-58).
+/// The value that a hidden local of `semaMultiStmt` was given, when `res` reads one, else `res.ir`.
+pub fn multiOrigIr(c: *cy.Chunk, res: sema.ExprResult) *ir.Expr {
+    const id = res.recParentLocal() orelse return res.ir;
+    for (c.place_subst.items) |e| {
+        if (e.take and e.id == id) return e.orig orelse res.ir;
+    }
+    return res.ir;
+}
+
 pub fn isOwnerlessMultiTemp(c: *cy.Chunk, id: sema.LocalId) bool {
     if (c.varStack.items[id].parent_local != cy.NullId) return false;
     for (c.place_subst.items) |e| {
@@ -556,9 +568,11 @@ pub fn semaMultiStmt(c: *cy.Chunk, node: *ast.Node) !void {
         const temp = try sema_local.declareHiddenLocal(c, "_multi", owned.type, owned, right);
         // A borrow (`r, q = &x, 1`) keeps its owner borrowed while it waits in the hidden local, and the place that
         // takes it is bound to that owner, not to the hidden local.
+        // The hidden local is a declaration (`_multi := &G.xs[0]`), checked like one.
+        try sema_borrow.checkBindBorrow(c, temp.id, owned, right);
         try sema_borrow.bindBorrowLocal(c, temp.id, owned);
         try cy.sema_alias.keepLocalBorrow(c, temp.id, c.varStack.items[temp.id].parent_local, owned.ir);
-        try c.place_subst.append(c.alloc, .{ .node = right, .id = temp.id, .take = true });
+        try c.place_subst.append(c.alloc, .{ .node = right, .id = temp.id, .take = true, .orig = owned.ir });
     }
     for (multi.stmts, 0..) |stmt, pair_idx| {
         if (multi.decl) {

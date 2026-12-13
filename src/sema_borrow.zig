@@ -752,6 +752,9 @@ fn dropBorrowLoans(c: *cy.Chunk, local: sema.LocalId) void {
 /// field, until that value goes out of scope.
 pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprResult) !void {
     if (!right.type.info.borrow_only) return;
+    // Like a local (`checkBindBorrow`) and a literal (`W{p=&G.xs[0]}`), a field keeps no borrow into a list that a
+    // global holds: `w.p = &G.xs[0]`.
+    if (borrowsIntoGlobalBuffer(c, right.ir)) return reportGlobalBufferBorrow(c, right.ir.node);
     const owner = borrowOwner(c, right) orelse {
         // A borrow of a global has no owner to count, but the place is marked while the local keeps it
         // (`setp(&&w, &G)` writes `&G` into `w.p`, N-53).
@@ -772,9 +775,10 @@ pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprR
         if (unknown or isBorrowLocal(c, target)) {
             // Through a borrow parameter (`out.p = &G` of `out &&WH`) the caller keeps it, but sees no `&G` to mark,
             // as for `return &G` (N-53).
-            if (borrowsGlobalPlace(c, right.ir) and storesManagedGlobal(right.ir)) {
+            const right_ir = cy.sema_assign.multiOrigIr(c, right);
+            if (borrowsGlobalPlace(c, right_ir) and storesManagedGlobal(right_ir)) {
                 const name = c.varStack.items[target].name();
-                return c.reportErrorFmt("`{}` would keep a borrow of a global that manages memory for the caller, which can not check it. Take the borrow as an argument (`set(&&w, &G)`) instead.", &.{v(name)}, right.ir.node);
+                return c.reportErrorFmt("`{}` would keep a borrow of a global that manages memory for the caller, which can not check it. Take the borrow as an argument (`set(&&w, &G)`) instead.", &.{v(name)}, right_ir.node);
             }
             return;
         }

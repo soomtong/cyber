@@ -501,6 +501,15 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   컴파일 오류가 났다(회귀). 둘은 `checkWrite`를 건너뛴다(`alias_ref_list_elem_set`). 같은 리뷰가 찾은 N-54(참조 리스트의 원소
   앵커), N-55(span 원소 통째 대입), N-56(버퍼를 나눠 가진 `[]T` 사본)은 등록부에 남겼다. 오탐: 전역 리스트 값 순회 중 원소
   교체가 panic(지역은 전부터 컴파일 오류라 규칙을 맞춘 것으로 보고 문서화).
+- 세션 3(N-54): 자동 역참조한 참조 수신자(`p[0]` of `p ^[]E`)의 `@index_addr` 첫 인자는 `address_of`가 아니라 참조 그 자체라
+  앵커가 없었다. `anchorOf`는 참조를 `holdPointer`로 잡고 그 대상 `deref`를 새로 만들어 앵커로 한다(`p.*[0]`과 같은 범위).
+  순수 함수인 `findAnchor`는 IR을 만들 수 없어 참조 자체를 돌려주고, 표시하는 두 곳(`holdPlace`, `markLoopBranches`)이 사본을
+  `refTarget`으로 감싼다. 시험 `alias_ref_list_elem_panic`, `alias_ref_list_local_panic`.
+- 세션 3(N-55): span 매개변수의 원소 통째 대입은 이미 컴파일 오류였다(`span_assign_managed_error`). 호출이 돌려준 span
+  (`G.es.span()[0]`, `scope` 메서드의 `[&]E`)은 `placeThroughShared`의 호출 갈래가 `@index_addr`만 봐서 빠졌다. 이제 바깥쪽
+  (`inside`)에서 만난 span 타입 호출 결과를 `.span`으로 본다. 시험 `span_call_assign_managed_error`.
+- N-56(`[]T` 사본의 버퍼 공유)은 고치지 않았다. 사본이 버퍼를 나누는 것은 결정(`project_slice_append_aliasing.md` 결정 4)이고,
+  이름 단위 검사로는 닿지 않는다. 고친다면 원소 쓰기 때 사본(쓰기 시 복사)이나 버퍼 단위 표시가 필요해 1.0 전 설계 항목으로 둔다.
 
 ## span 원소 빌림의 주인 (2026-12-13, findings N-45)
 

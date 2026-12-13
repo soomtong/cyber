@@ -1097,6 +1097,8 @@ fn placeThroughShared(c: *cy.Chunk, expr: *ir.Expr, role: PlaceRole) SharedPlace
             .call => {
                 // A borrow that a function returns points into what its first argument borrows.
                 const call = cur.cast(.call);
+                // The elements of a span that a call returns (`G.es.span()[0] = v`, `h.elems()[0] = v`, N-55).
+                if (inside and isSpanType(c, cur.type)) return .span;
                 if (call.numArgs == 0) return .none;
                 if (!isBorrowType(cur.type)) {
                     // `Span.@index_addr` returns a raw pointer into what the span borrows.

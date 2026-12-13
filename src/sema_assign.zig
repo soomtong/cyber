@@ -59,8 +59,11 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
                     try sema_borrow.checkWriteAccess(c, rec, node);
                     // A call or a loop up the stack that borrows inside the old element (`&G.es[0].tags[0]`) marks
                     // the container, as the element place of `@index_addr` does (N-52). A reference receiver (`p[0]` of
-                    // `p ^[]E`) is not the container (N-54), and a captured one has no address to mark.
-                    if (rec.type.kind() != .pointer and rec.ir.code != .captured) {
+                    // `p ^[]E`) checks its target (N-54). A captured value has no address to mark.
+                    if (rec.type.isRefPointer()) {
+                        const target_t = rec.type.cast(.pointer).child_t;
+                        try cy.sema_alias.checkWrite(c, try c.ir.newExpr(.deref, target_t, node, .{ .expr = rec.ir }), node);
+                    } else if (rec.type.kind() != .pointer and rec.ir.code != .captured) {
                         try cy.sema_alias.checkWrite(c, rec.ir, node);
                     }
                 }

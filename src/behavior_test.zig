@@ -639,6 +639,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_global_multi_decl_panic.cy");
     run.case("memory/alias_global_out_param_panic.cy");
     run.case("memory/alias_ref_list_elem_set.cy");
+    run.case("memory/alias_ref_list_elem_panic.cy");
+    run.case("memory/alias_ref_list_local_panic.cy");
+    run.case("memory/span_call_assign_managed_error.cy");
     run.case("memory/alias_scope_else_elem_panic.cy");
     run.case("memory/alias_scope_switch_elem_panic.cy");
     run.case("memory/alias_scope_call_deref_panic.cy");

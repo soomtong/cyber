@@ -53,7 +53,14 @@ fn anchorOf(c: *cy.Chunk, place: *ir.Expr, lifetime: ?sema.Lifetime, node: *ast.
                     const call = inner.cast(.call);
                     if (call.numArgs == 0) return null;
                     const rec = call.args[0];
-                    if (rec.code != .address_of) return null;
+                    if (rec.code != .address_of) {
+                        // A list behind a reference that the index reads through (`p[0]` of `p ^[]E`) is the target
+                        // of the reference, as for `p.*[0]` (N-54).
+                        if (!rec.type.isRefPointer()) return null;
+                        try holdPointer(c, @constCast(&call.args[0]), lifetime, node);
+                        const ptr = call.args[0];
+                        return try c.ir.newExpr(.deref, ptr.type.cast(.pointer).child_t, ptr.node, .{ .expr = ptr });
+                    }
                     cur = rec.cast(.address_of).expr;
                     anchor = cur;
                     continue;
@@ -1213,7 +1220,7 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !bool 
             return reportUnheldPlace(c, p.node);
         };
         if (!livePlace(c, copy)) return reportUnheldPlace(c, p.node);
-        const held = (try anchorOf(c, copy, null, p.node)) orelse continue;
+        const held = (try anchorOf(c, try refTarget(c, copy), null, p.node)) orelse continue;
         _ = try mark(c, held, p.ex, p.node, null);
     }
     return true;
@@ -1862,7 +1869,7 @@ fn holdPlace(c: *cy.Chunk, owner: sema.LocalId, p: BorrowedPlace) !?sema.LocalId
     };
     if (!livePlace(c, copy)) return reportUnheldPlace(c, p.node);
     const first: sema.LocalId = @intCast(c.varStack.items.len);
-    const held = (try anchorOf(c, copy, null, p.node)) orelse return null;
+    const held = (try anchorOf(c, try refTarget(c, copy), null, p.node)) orelse return null;
     _ = try mark2(c, held, p.ex, true, p.node, null);
     try c.alias_holds.append(c.alloc, .{ .owner = owner, .first = first, .end = @intCast(c.varStack.items.len) });
     return first;
@@ -2026,6 +2033,12 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
     }
 }
 
+/// The target of a reference that `findAnchor` gave for a list behind it (`p` of `p[0]`), else `anchor`.
+fn refTarget(c: *cy.Chunk, anchor: *ir.Expr) !*ir.Expr {
+    if (!anchor.type.isRefPointer()) return anchor;
+    return c.ir.newExpr(.deref, anchor.type.cast(.pointer).child_t, anchor.node, .{ .expr = anchor });
+}
+
 /// `anchorOf` without holding the pointer: the anchor of `place`, or null.
 fn findAnchor(place: *ir.Expr) ?*ir.Expr {
     var cur = place;
@@ -2051,7 +2064,9 @@ fn findAnchor(place: *ir.Expr) ?*ir.Expr {
                     const call = inner.cast(.call);
                     if (call.numArgs == 0) return null;
                     const rec = call.args[0];
-                    if (rec.code != .address_of) return null;
+                    // A list behind a reference (`p[0]` of `p ^[]E`, `anchorOf`): the reference, whose target a mark
+                    // reads (`refTarget`).
+                    if (rec.code != .address_of) return if (rec.type.isRefPointer()) rec else null;
                     cur = rec.cast(.address_of).expr;
                     anchor = cur;
                     continue;

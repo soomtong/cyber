@@ -701,13 +701,18 @@ fn loopNamesOwner(c: *cy.Chunk, loop: *ast.Node, owner: sema.LocalId, node: *ast
     if (node.src() == loop.src() and ns != cy.NullId and ne != cy.NullId and ns >= base and ne >= ns and ne - base <= text.len) {
         @memset(text[ns - base .. ne - base], ' ');
     }
-    return countChangingNames(text, c.varStack.items[owner].name()) > 0;
+    const o = c.varStack.items[owner];
+    const type_name = try cy.types.allocTypeName(c.sema, o.decl_t);
+    defer c.sema.alloc.free(type_name);
+    return countChangingNames(text, o.name(), type_name) > 0;
 }
 
 /// Like `countCodeNames`, without the names that only read the local: an element or a field read, ending at most
 /// in `.len()` (`xs[i].len() > 3`, `0..xs.len()`), that no `&` borrows and no assignment writes. A bare name (a move,
-/// a copy into another local), a method call or an argument by itself still counts.
-fn countChangingNames(text: []const u8, name: []const u8) usize {
+/// a copy into another local), a method call or an argument by itself still counts. An element or a field can only be
+/// copied out (a field or an element is never moved), so a read does not change the owner. `type_name` is the name of
+/// the owner's type (`[]str`), which tells whether a `.len()` is the builtin one.
+fn countChangingNames(text: []const u8, name: []const u8, type_name: []const u8) usize {
     var n: usize = 0;
     var pos: usize = 0;
     while (std.mem.indexOfPos(u8, text, pos, name)) |idx| {
@@ -720,14 +725,17 @@ fn countChangingNames(text: []const u8, name: []const u8) usize {
             if (prev == '.' and !(idx > 1 and text[idx - 2] == '.')) continue;
         }
         if (isLiteralFieldName(text, idx, after)) continue;
-        if (!isReadOnlyUse(text, idx, after)) n += 1;
+        if (!isReadOnlyUse(text, idx, after, type_name)) n += 1;
     }
     return n;
 }
 
 /// Whether the name at `start..end` of `text` is only read: one or more `[...]` and `.field` after it, ending at most
 /// in `.len()`, not borrowed (`&`) and not assigned (`=`, `+=`, ...).
-fn isReadOnlyUse(text: []const u8, start: usize, end: usize) bool {
+fn isReadOnlyUse(text: []const u8, start: usize, end: usize, type_name: []const u8) bool {
+    // The type of the chain so far while it is only `[...]` of slices, or null: a `.len()` of a type of the
+    // program could be a `&&self` method that changes the element.
+    var chain_t: ?[]const u8 = type_name;
     var b = start;
     while (b > 0 and text[b - 1] == ' ') b -= 1;
     if (b > 0 and text[b - 1] == '&') return false;
@@ -747,6 +755,7 @@ fn isReadOnlyUse(text: []const u8, start: usize, end: usize) bool {
             if (i >= text.len) return false;
             i += 1;
             parts += 1;
+            if (chain_t) |t| chain_t = if (std.mem.startsWith(u8, t, "[]")) t[2..] else null;
             continue;
         }
         if (text[i] == '.' and i + 1 < text.len and text[i + 1] != '.') {
@@ -756,12 +765,15 @@ fn isReadOnlyUse(text: []const u8, start: usize, end: usize) bool {
             if (j < text.len and text[j] == '(') {
                 // Only `len()`, which ends the chain.
                 if (!std.mem.eql(u8, text[i + 1 .. j], "len") or j + 1 >= text.len or text[j + 1] != ')') return false;
+                const t = chain_t orelse return false;
+                if (!std.mem.eql(u8, t, "str") and !std.mem.startsWith(u8, t, "[]")) return false;
                 i = j + 2;
                 parts += 1;
                 break;
             }
             i = j;
             parts += 1;
+            chain_t = null;
             continue;
         }
         break;

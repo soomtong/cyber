@@ -469,6 +469,18 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
     표시(`m05` · `m06`), `w := W{p=&loc[(if ...).len()]}`(`h14`), `get_or_put` 결과에 프로그램 메서드 호출(`d04`).
 - 테스트(리뷰 반영): `global_branch_span_elem_error`, `global_branch_place_arg_error`, `global_take_res_loop_error`,
   `alias_branch_span_path_loop_panic`, `alias_global_map_span_loop_panic`, `alias_global_local_borrow_panic`.
+- 재리뷰(Fable)와 자동 보안 리뷰 반영:
+  - `globalBufferRoot`의 `root`는 참을 돌려주는 경로에서만 적는다(`.init`의 앞 인자가 거짓이어도 `G`를 남겨 `M`을 표시하지 않던
+    `W2{a=&G.xs, s=M.get_or_put(...).span()}.s`).
+  - 갈래 iterable의 한 갈래가 숨은 지역(`get_or_put` 결과, 그런 안쪽 갈래)으로 전역 버퍼를 빌리면 표시할 수 없어 오류
+    (`GlobalBranch.unmarked` → `Chunk.global_unmarked_res`, `borrowsIntoUnmarkedBranch`). 이름으로 빌린 안쪽 갈래는 표시를 물려받는다.
+  - 오탐: `for` 머리가 뿌리 전역 전체를 표시해 `for S.rows[i] |x|: S.seen.append(x)`가 panic. 이제 `scope` 호출의 수신자
+    자리(`markLoopGlobalCall`, `M['a']` · `S.rows[0]`)를 표시하고, 호출 없는 경로는 `markLoop`에 맡긴다.
+  - 오탐: N-51로 마지막 사용 판정(`lastNamingStmt`)의 텍스트 일치가 실행 시간 panic을 좌우하게 됐다. 주석과 문자열의 글자 부분을
+    빼고 센다(`codeText`).
+  - `keptAnchor`가 `[N]T` 전역의 원소(`gg := &GV[0]`)도 받고 벡터를 앵커로 한다.
+  - 남은 것: N-52(리스트 원소 통째 대입의 쓰기 검사), N-53(전역 자리 빌림의 갈래 · 다중 선언 · 클로저 · out 매개변수 흐름).
+    오탐(안전 쪽): 읽기만 하는 `cfg := &Config`가 살아 있는 동안 `Config`의 필드를 바꾸면 panic.
 
 ## span 원소 빌림의 주인 (2026-12-13, findings N-45)
 

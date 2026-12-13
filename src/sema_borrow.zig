@@ -477,7 +477,7 @@ fn loopText(c: *cy.Chunk, loop: *ast.Node) !?[]u8 {
 
 /// Blanks the comments (`-- ...`) and the literal parts of the strings of `text` in place, so that a name in them does
 /// not count. An interpolation (`%{x}`) stays.
-fn codeText(text: []u8) void {
+pub fn codeText(text: []u8) void {
     var i: usize = 0;
     while (i < text.len) {
         const ch = text[i];
@@ -1727,6 +1727,8 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
                 const init = cur.cast(.init);
                 for (init.args[0..init.nargs]) |arg| {
                     if (borrowsIntoGlobalBuffer2(c, arg, through_call, depth + 1, by_local, root)) return true;
+                    // Only the path that borrows names the global.
+                    if (root) |r| r.* = null;
                 }
                 return false;
             },
@@ -1749,8 +1751,9 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
                 if (!in_place) through_call = true;
             },
             .global => {
-                if (root) |r| r.* = cur;
-                return through_call and !by_local;
+                const res = through_call and !by_local;
+                if (root) |r| r.* = if (res) cur else null;
+                return res;
             },
             .local => {
                 // A hidden local of the statement that holds the result of a `scope` call (`&G.items()[0]`).
@@ -1760,6 +1763,7 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
                 }
                 // The newest local with the IR id: the hidden local of a branch expression is dead once read.
                 const decl = cy.sema_alias.declOfIrLocal(c, cur) orelse return false;
+                if (root) |r| r.* = null;
                 if (std.mem.indexOfScalar(*ir.Stmt, c.global_take_res.items, decl) != null) return true;
                 // A branch value that borrows a place of the global itself: what is read through it (N-50).
                 return through_call and std.mem.indexOfScalar(*ir.Stmt, c.global_place_res.items, decl) != null;
@@ -1767,7 +1771,48 @@ fn borrowsIntoGlobalBuffer2(c: *cy.Chunk, expr: *ir.Expr, through_call_: bool, d
             else => return false,
         }
     }
-    // A path too long to follow is taken as one that borrows there.
+    // A path too long to follow is taken as one that borrows there, with no global to mark.
+    if (root) |r| r.* = null;
+    return true;
+}
+
+/// Whether `expr` is read out of the hidden local of a branch expression with a branch that borrows into a global list
+/// or map through a hidden local of its own (`Chunk.global_unmarked_res`).
+pub fn borrowsIntoUnmarkedBranch(c: *cy.Chunk, expr: *ir.Expr) bool {
+    var cur = expr;
+    var steps: usize = 0;
+    while (steps < 64) : (steps += 1) {
+        switch (cur.code) {
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => cur = cur.cast(.deref).expr,
+            .field => cur = cur.cast(.field).rec,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .init => {
+                const init = cur.cast(.init);
+                for (init.args[0..init.nargs]) |arg| {
+                    if (borrowsIntoUnmarkedBranch(c, arg)) return true;
+                }
+                return false;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) return false;
+                cur = call.args[0];
+            },
+            .local => {
+                if (cy.sema_alias.tempCallOf(c, cur)) |src| {
+                    cur = src;
+                    continue;
+                }
+                const decl = cy.sema_alias.declOfIrLocal(c, cur) orelse return false;
+                return std.mem.indexOfScalar(*ir.Stmt, c.global_unmarked_res.items, decl) != null;
+            },
+            else => return false,
+        }
+    }
     return true;
 }
 
@@ -1803,7 +1848,7 @@ pub fn reportGlobalBufferBorrow(c: *cy.Chunk, node: *ast.Node) anyerror {
 /// The global that `expr` is a place in, through the fields and the `[N]T` elements stored in the global itself.
 /// Null for a place behind a pointer, a borrow, a reference or the buffer of a list (`G.xs[0]`): an assignment to
 /// the global can free that memory.
-fn globalPlaceRoot(expr: *ir.Expr) ?*ir.Expr {
+pub fn globalPlaceRoot(expr: *ir.Expr) ?*ir.Expr {
     var cur = expr;
     while (true) {
         switch (cur.code) {

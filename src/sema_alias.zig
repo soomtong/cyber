@@ -1065,6 +1065,45 @@ pub fn markLoop(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     _ = try mark(c, anchor, false, node, null);
 }
 
+/// Marks for a loop the place in a global whose `scope` call the iterable reads (`S.rows[i]` of `S.rows[i].span()`,
+/// `M['a']` of `M['a'].span()`, N-49): the body can change the global by its name. Returns whether it marked one, or
+/// null for a path of places from the global with no such call (`S.rows[i]`), which `markLoop` marks.
+pub fn markLoopGlobalCall(c: *cy.Chunk, iterable: *ir.Expr, node: *ast.Node) !?bool {
+    var cur = iterable;
+    var steps: usize = 0;
+    while (steps < 64) : (steps += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) return false;
+                const arg = call.args[0];
+                if (builtinIndex(c, call.func) or arg.code != .address_of) {
+                    cur = arg;
+                    continue;
+                }
+                const place = arg.cast(.address_of).expr;
+                if (globalOfPlace(place) == null) {
+                    cur = place;
+                    continue;
+                }
+                const held = (try anchorOf(c, place, null, node)) orelse return false;
+                _ = try mark(c, held, false, node, null);
+                return true;
+            },
+            .local => cur = tempSrc(c, cur) orelse return false,
+            .global => return null,
+            else => return false,
+        }
+    }
+    return false;
+}
+
 /// Whether `expr` is read out of the hidden local of a branch expression of the statement (`created` on), through
 /// fields, unwraps, elements and the receiver of a call (`(if (c) hh.items() else ...)[0..]`).
 fn readsBranchResult(c: *cy.Chunk, expr: *ir.Expr, created: usize, depth: usize) bool {
@@ -1151,9 +1190,15 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !bool 
         try collectPlaces(c, e.expr, &places);
     }
     for (places.items) |p| {
-        // A place in a global (`G.xs` of `G.items()`, `G.es[0].tags`): the whole global is marked, like the iterable
-        // `G.items()` (`markLoop`) marks it.
-        const anchor = findAnchor(p.place) orelse (globalOfPlace(p.place) orelse continue);
+        // A place in a global (`G` of `G.items()`, `G.es[0].tags`): what holds it in the global, which has no pointer on
+        // the way to read into a hidden local.
+        if (findAnchor(p.place) == null) {
+            if (globalOfPlace(p.place) == null) continue;
+            const held = (try anchorOf(c, p.place, null, p.node)) orelse continue;
+            _ = try mark(c, held, p.ex, p.node, null);
+            continue;
+        }
+        const anchor = findAnchor(p.place).?;
         const copy = clonePlace2(c, anchor, true) catch |err| {
             if (err != error.Unexpected) return err;
             return reportUnheldPlace(c, p.node);
@@ -1357,9 +1402,11 @@ pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
     // that the value is read out of borrows there too. The branches of an inner expression were taken by it.
     var g = c.alias_global_branch.items.len;
     var buffer = false;
+    var unmarked = false;
     while (g > 0 and c.alias_global_branch.items[g - 1].created >= start) {
         g -= 1;
         if (!c.alias_global_branch.items[g].place) buffer = true;
+        if (c.alias_global_branch.items[g].unmarked) unmarked = true;
     }
     if (g < c.alias_global_branch.items.len) {
         c.alias_global_branch.items.len = g;
@@ -1367,6 +1414,7 @@ pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
             if (declOfIrLocal(c, res)) |decl| {
                 // Or a place of the global itself (`if (c) &G.xs else &G.ys`, N-50).
                 try (if (buffer) &c.global_take_res else &c.global_place_res).append(c.alloc, decl);
+                if (unmarked) try c.global_unmarked_res.append(c.alloc, decl);
             }
         }
     }
@@ -1381,12 +1429,24 @@ pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
     }
 }
 
+/// Whether the branch value `expr` borrows into a global list or map through a hidden local that no mark can name: the
+/// result of a call that took the global, or an inner branch value with such a branch. An inner branch value whose
+/// branches borrow from the global by its name is marked like them (`markLoopBranches`).
+fn unmarkedGlobalBranch(c: *cy.Chunk, expr: *ir.Expr) bool {
+    if (!cy.sema_borrow.borrowsIntoGlobalBufferByLocal(c, expr)) return false;
+    if (readsBranchResult(c, expr, 0, 0)) return cy.sema_borrow.borrowsIntoUnmarkedBranch(c, expr);
+    return true;
+}
+
 /// A branch value that borrows into a list or a map that a global holds (`Chunk.alias_global_branch`).
 pub const GlobalBranch = struct {
     node: *ast.Node,
     created: usize,
     /// The value borrows a place of the global itself (`&G.xs`), not one in the memory that it manages.
     place: bool = false,
+    /// The value borrows into the global through a hidden local (`M.get_or_put(k, v)`, an inner branch value), so a
+    /// loop over the branch value can not mark the global (`markLoopBranches`).
+    unmarked: bool = false,
 };
 
 /// The declaration of the newest local of the function whose IR id `expr` (`.local`) reads, live or dead.
@@ -1550,7 +1610,8 @@ fn callBehindRef(c: *cy.Chunk, place: *ir.Expr, depth: usize) !bool {
 /// hidden local, and `keptPlaces` finds the places from here.
 pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
     if (cy.sema_borrow.borrowsIntoGlobalBuffer(c, res.ir)) {
-        try c.alias_global_branch.append(c.alloc, .{ .node = res.ir.node, .created = c.alias_created.items.len });
+        try c.alias_global_branch.append(c.alloc, .{ .node = res.ir.node, .created = c.alias_created.items.len,
+            .unmarked = unmarkedGlobalBranch(c, res.ir) });
     } else if (cy.sema_borrow.borrowsGlobalPlace(c, res.ir)) {
         try c.alias_global_branch.append(c.alloc, .{ .node = res.ir.node, .created = c.alias_created.items.len, .place = true });
     }
@@ -1720,15 +1781,34 @@ fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize) !std.ArrayListUnman
 fn keptAnchor(place: *ir.Expr) ?*ir.Expr {
     if (findAnchor(place)) |anchor| return anchor;
     if (!place.type.isManaged()) return null;
+    // Through fields and the elements of a `[N]T` (`&GV[0].xs`), whose anchor is the vector, a path that can be read
+    // again (`clonePlace`).
     var cur = place;
-    while (cur.code == .field) {
-        const rec = cur.cast(.field).rec;
-        switch (rec.type.kind()) {
-            .pointer, .borrow, .ex_borrow, .borrow_trait => return null,
-            else => cur = rec,
+    var anchor = place;
+    while (true) {
+        switch (cur.code) {
+            .global => return anchor,
+            .field => {
+                const rec = cur.cast(.field).rec;
+                switch (rec.type.kind()) {
+                    .pointer, .borrow, .ex_borrow, .borrow_trait => return null,
+                    else => if (rec.type.isRefPointer()) return null,
+                }
+                cur = rec;
+            },
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code != .call) return null;
+                const call = inner.cast(.call);
+                if (call.numArgs == 0 or call.args[0].code != .address_of) return null;
+                const vec = call.args[0].cast(.address_of).expr;
+                if (vec.type.kind() != .vector and vec.type.kind() != .partial_vector) return null;
+                cur = vec;
+                anchor = vec;
+            },
+            else => return null,
         }
     }
-    return if (cur.code == .global) place else null;
 }
 
 fn dropUnanchored(places: *std.ArrayListUnmanaged(BorrowedPlace)) void {

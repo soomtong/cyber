@@ -237,6 +237,9 @@ pub const Chunk = struct {
     /// (`if (c) &G.xs else &G.ys`, `sema_alias.noteBranchResult`): an element read through it (`[0]`) is in the
     /// memory that the global manages (N-50).
     global_place_res: std.ArrayList(*cy.ir.Stmt) = .empty,
+    /// The declarations of the hidden locals of branch expressions with a branch that borrows into a global list or
+    /// map through a hidden local of its own (`M.get_or_put(k, v)`): no mark can name the global (N-49).
+    global_unmarked_res: std.ArrayList(*cy.ir.Stmt) = .empty,
     move_undo_depth: u32 = 0,
     /// The locals that the borrow arguments of the calls being matched borrow (`sema_func.ArgBorrows.hold`). A
     /// later argument of the same call can not move them (`two(&m, move m)`): the borrow is alive in the call.
@@ -602,6 +605,7 @@ pub const Chunk = struct {
         self.alias_global_branch.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.global_place_res.deinit(self.alloc);
+        self.global_unmarked_res.deinit(self.alloc);
         self.move_undo_branch_moves.deinit(self.alloc);
         self.scope_start_borrows.deinit(self.alloc);
         self.scope_borrows.deinit(self.alloc);

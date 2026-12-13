@@ -174,7 +174,12 @@ pub fn lastNamingStmt(c: *cy.Chunk, stmts: []const *ast.Node, i: usize, name: []
         if (stmts[k].src() != src_id) return null;
         if (isStaticDecl(stmts[k])) continue;
         const text = stmtText(c, stmts, k) orelse return null;
-        if (namesWord(text, name)) last = k;
+        if (!namesWord(text, name)) continue;
+        // Not a name in a comment or in the literal part of a string (`-- r is done`, `'r'`).
+        const code = c.alloc.dupe(u8, text) catch return null;
+        defer c.alloc.free(code);
+        sema_borrow.codeText(code);
+        if (namesWord(code, name)) last = k;
     }
     return last;
 }
@@ -488,9 +493,15 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     // borrowed (`markLoopBranches`).
                     var root: ?*ir.Expr = null;
                     if (sema_borrow.globalBufferRoot(c, iterable_init.ir, &root)) {
-                        const g = root orelse if (branch_iter) break :mark_global else return sema_borrow.reportGlobalBufferBorrow(c, iterable_n);
-                        const copy = try c.ir.newExpr(.global, g.type, iterable_n, .{ .sym = g.cast(.global).sym });
-                        try cy.sema_alias.markLoop(c, copy, iterable_n);
+                        const g = root orelse if (branch_iter and !sema_borrow.borrowsIntoUnmarkedBranch(c, iterable_init.ir))
+                            break :mark_global
+                        else
+                            return sema_borrow.reportGlobalBufferBorrow(c, iterable_n);
+                        const marked = (try cy.sema_alias.markLoopGlobalCall(c, iterable_init.ir, iterable_n)) orelse break :mark_global;
+                        if (!marked) {
+                            const copy = try c.ir.newExpr(.global, g.type, iterable_n, .{ .sym = g.cast(.global).sym });
+                            try cy.sema_alias.markLoop(c, copy, iterable_n);
+                        }
                     }
                 }
                 if (iterable_init.type.kind() == .borrow or iterable_init.type.kind() == .ex_borrow) {

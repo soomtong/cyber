@@ -264,6 +264,11 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
         if (i < skip.len and skip[i]) continue;
         if (i >= params.len) break;
         const arg = slot.*;
+        // A borrow into a list or a map that a global holds, read out of a hidden local (`take(if (c) &G.xs[0] else
+        // ...)`, `take(G.get_or_put(k, v))`): no mark names the global, and the callee could change it (N-47).
+        if (script_ and arg.type.info.borrow_only and cy.sema_borrow.borrowsIntoGlobalBufferByLocal(c, arg)) {
+            return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds through the value of an `if` or `switch` expression, `?else` or a call such as `G.get_or_put(k, v)`, and this call can change the global and move what the borrow points to. Pass the place itself (`&G.xs[0]`, `&G[k]`), or copy the value.", &.{v(c.nodeString(node))}, node);
+        }
         const ex = switch (params[i].get_type().kind()) {
             .borrow => false,
             .ex_borrow => true,
@@ -1051,6 +1056,44 @@ pub fn markLoop(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     _ = try mark(c, anchor, false, node, null);
 }
 
+/// `place` when it is a global or a path of fields in one.
+fn fieldsOfGlobal(place: *ir.Expr) ?*ir.Expr {
+    var cur = place;
+    while (cur.code == .field) {
+        const rec = cur.cast(.field).rec;
+        switch (rec.type.kind()) {
+            .pointer, .borrow, .ex_borrow, .borrow_trait => return null,
+            else => cur = rec,
+        }
+    }
+    return if (cur.code == .global) place else null;
+}
+
+/// Marks for a loop the places that the branches of the iterable's `if` or `switch` expression borrowed
+/// (`for (if (c) hh.items() else ...) |x|:`, N-48): the iterable is read out of a hidden local. `created` is the length
+/// of `Chunk.alias_created` before the iterable.
+pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !void {
+    if (iterable.code != .local or !iterable.type.info.borrow_only) return;
+    var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer places.deinit(c.alloc);
+    const proc = c.semaProcs.items.len;
+    for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
+        if (e.proc != proc or e.arg_only or e.call_only) continue;
+        try collectPlaces(c, e.expr, &places);
+    }
+    for (places.items) |p| {
+        // A global that a `scope` call borrows (`G.items()`) is marked like the iterable `G.items()` (`markLoop`).
+        const anchor = findAnchor(p.place) orelse (fieldsOfGlobal(p.place) orelse continue);
+        const copy = clonePlace2(c, anchor, true) catch |err| {
+            if (err != error.Unexpected) return err;
+            return reportUnheldPlace(c, p.node);
+        };
+        if (!livePlace(c, copy)) return reportUnheldPlace(c, p.node);
+        const held = (try anchorOf(c, copy, null, p.node)) orelse continue;
+        _ = try mark(c, held, p.ex, p.node, null);
+    }
+}
+
 fn mark(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {
     return mark2(c, anchor, ex, false, node, lifetime);
 }
@@ -1576,19 +1619,26 @@ fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize) !std.ArrayListUnman
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     errdefer places.deinit(c.alloc);
     try collectPlaces(c, p.init, &places);
+    dropUnanchored(&places);
+    // A value read out of a hidden local of the statement (`if (c) hh.fst() else ...`, an element of a span that a
+    // branch gave `&(if (c) hh.items() else ...)[0]`, N-48): what the branches borrowed.
     if (places.items.len == 0 and sourceLocal(c, p.init) == null) {
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
             if (e.proc != p.proc or e.arg_only or e.call_only) continue;
             try collectPlaces(c, e.expr, &places);
         }
+        dropUnanchored(&places);
     }
+    return places;
+}
+
+fn dropUnanchored(places: *std.ArrayListUnmanaged(BorrowedPlace)) void {
     var i: usize = 0;
     while (i < places.items.len) {
         if (findAnchor(places.items[i].place) == null) {
             _ = places.swapRemove(i);
         } else i += 1;
     }
-    return places;
 }
 
 /// Marks the place `p`, which is behind a reference. The path to it is read again after the statement: it is only

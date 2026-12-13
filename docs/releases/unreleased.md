@@ -1142,3 +1142,17 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 오탐 고침: `if` · `while` 조건의 `scope` 호출(`while hh.items().len() < 4: h2.xs = ...`)이 문장 끝, 즉 본문 끝까지 표시를
   남겨 본문의 변경이 'Cannot change `h2.xs` while a call or a loop up the stack borrows `hh`, ...' panic을 냈다. 조건의
   임시 값은 이제 조건이 끝날 때 정리된다(그 소멸자도 본문 전에 돈다).
+
+## 전역 리스트를 빌린 캡처 · 인자와 갈래 값 span (findings N-47 · N-48)
+
+- 깨지는 변경(컴파일 오류): 전역 리스트 · 맵 안을 빌린 옵션의 unwrap 캡처(`if ?&str(&G.xs[0]) |v|:`, 갈래 값으로 감싼 꼴도)는
+  블록 내내 빌림이 살아 본문이 전역을 바꾸면 해제된 메모리를 읽었다. 이제 '`?&str(&G.xs[0])` borrows into a list or a map
+  that a global holds, ...'. 사본을 주는 `if G.m.get(k) |v|:`는 그대로 된다.
+- 깨지는 변경(컴파일 오류): 전역 리스트 · 맵 안을 갈래 값이나 전역을 잡은 호출 결과로 빌려 프로그램 함수에 넘기는 인자
+  (`take(if (c) &G.xs[0] else &G.xs[1])`, `take(G.get_or_put(k, v))`)는 callee가 전역을 바꾸면 해제된 메모리를 읽었다. 이제
+  '... borrows into a list or a map that a global holds through the value of an `if` or `switch` expression, `?else` or a
+  call such as `G.get_or_put(k, v)`, ...'. 자리를 바로 넘기면(`take(&G.xs[0])`) 전처럼 실행 시간 표시로 검사한다.
+  `show(if (c) &G.items()[0] else ...)`도 이 규칙에 걸린다.
+- 고침: 갈래 값이 준 `scope` 호출 span의 원소를 지역에 담거나(`r := &(if (c) hh.items() else hh.items())[0]`) 그 span을
+  순회하면(`for (if (c) hh.items() else ...) |it|:`, `?else`, 전역 `G.items()`도) 아무것도 표시하지 않았다. 이제 갈래가 빌린
+  `hh` · `G`를 표시해 'Cannot change `h2.xs` while a call or a loop up the stack borrows `hh`, ...' panic이 난다.

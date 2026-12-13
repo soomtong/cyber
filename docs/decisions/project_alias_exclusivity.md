@@ -436,6 +436,23 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 - 테스트: `alias_scope_{branch_elem,else_elem,switch_elem,call_deref,call_field,elem_span}_panic`, `alias_scope_branch_cond`,
   `global_{scope_span_elem,scope_option_conv,branch_buffer,else_buffer,struct_lit_buffer}_error`.
 
+## 전역 리스트를 빌린 캡처 · 인자와 갈래 값 span (2026-12-13, findings N-47 · N-48, 마감 계획 세션 2)
+
+- unwrap 캡처: `sema_stmt.semaCaptureUnwrap`이 `borrow_only` 페이로드의 옵션을 `borrowsIntoGlobalBuffer`로 보고 지역 바인딩과
+  같은 오류를 낸다. 사본 페이로드(`if G.m.get(k) |v|`)와 `for`의 원소 캡처(`elem_of`)는 보지 않는다.
+- 호출 인자: 비갈래 `take(&G.xs[0])`은 `markCallArgs`가 `G.xs`를 표시하지만, 숨은 지역에서 읽는 값(갈래 결과, 전역을 잡은 호출의
+  `_res`)은 표시할 자리가 없다. `sema_borrow.borrowsIntoGlobalBufferByLocal`(전역 자체에서 출발한 경로는 빼고 `global_take_res`
+  지역으로 끝나는 경로만)이 참이면 스크립트를 돌리는 호출의 인자는 컴파일 오류. 세션 1이 받아들였던
+  `show(if (c) &G.items()[0] else ...)`도 같은 구멍이라 거절한다(`show`가 `G.xs = {}`를 하면 해제된 메모리). 리뷰 중 드러난
+  `take(G.get_or_put(k, v))`(callee가 `M = {}`)도 같은 규칙으로 닫았다.
+- 갈래 값 span의 원소: `keptPlaces`가 앵커 없는 자리(갈래 결과 숨은 지역의 `[0]`)를 먼저 버리고, 남은 것이 없으면 문장의 갈래
+  항목(`alias_created`)으로 되돌아간다. 전에는 버리기 전에 판정해 되돌아가지 않았다.
+- 갈래 값 span의 순회: `sema_alias.markLoopBranches`가 `for` 머리에서 iterable 앞의 `alias_created` 항목(갈래가 빌린 자리)을
+  모아 루프 동안 표시한다. 전역은 앵커가 아니므로(`findAnchor`) 필드 경로의 전역(`fieldsOfGlobal`)을 표시해 비갈래
+  `for G.items()`(`markLoop`)와 같은 panic을 낸다.
+- 테스트: `global_capture_buffer_error`, `global_capture_branch_buffer_error`, `global_branch_arg_buffer_error`,
+  `global_take_res_arg_error`, `alias_branch_span_elem_panic`, `alias_branch_span_loop_panic`, `alias_global_branch_loop_panic`.
+
 ## span 원소 빌림의 주인 (2026-12-13, findings N-45)
 
 - 빌림 검사기는 주인을 `ExprResult.parent_local`로 잇는다. `Span.@index_addr`(`ConstSpan`도)는 raw `Ptr[T]`를 돌려줘 주인이

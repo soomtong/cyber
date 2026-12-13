@@ -56,7 +56,7 @@ fn reads(hh ^H, c bool, n int):
     b2 := 'b2'
     k := if ((if (c) &G.xs[0] else &G.es[0].name).len() > 3) &a2 else &b2
     test.eq('b2', k.*)
-    test.eq('g', show(if (c) &G.items()[0] else &G.fst().*))
+    test.eq('g', show(&G.items()[0]))
 
 fn conds(hh ^H, h2 ^H):
     while hh.items().len() < 4:

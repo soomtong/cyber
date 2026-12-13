@@ -478,7 +478,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             c.block().move_branch = .plain;
             {
                 const iterable_n: *ast.Node = @ptrCast(stmt.iterable);
+                const created = c.alias_created.items.len;
                 var iterable_init = try c.semaExpr(stmt.iterable, .{});
+                try cy.sema_alias.markLoopBranches(c, iterable_init.ir, created);
                 if (iterable_init.type.kind() == .borrow or iterable_init.type.kind() == .ex_borrow) {
                     // A borrowed iterable (`a &[]int`) is iterated in place, like `for a.* |x|:`. Borrowing the
                     // borrow asked for `iterator(&&[]int)`.
@@ -1560,6 +1562,12 @@ fn semaCaptureUnwrap(c: *cy.Chunk, opt: sema.ExprResult, opt_id: sema.LocalId, o
     const opt_t = opt.type;
     // _unwrap = _opt.?
     const unwrap_t = opt_t.cast(.option).child_t;
+    // A borrow payload into a list or a map that a global holds (`if ?&str(&G.xs[0]) |v|:`) would live through the
+    // block, where a call or an assignment can change the global and move what it points to (N-47). A payload that
+    // is a copy (`if G.m.get(k) |v|:`) holds no borrow.
+    if (elem_of == null and unwrap_t.info.borrow_only and sema_borrow.borrowsIntoGlobalBuffer(c, opt.ir)) {
+        return sema_borrow.reportGlobalBufferBorrow(c, opt.ir.node);
+    }
     var unwrap_name: []const u8 = undefined;
     if (capture.type() == .ident) {
         unwrap_name = capture.cast(.ident).name.slice();

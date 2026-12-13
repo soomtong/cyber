@@ -604,6 +604,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_loop_gain_owner_error.cy");
     run.case("memory/borrow_loop_gain_owner_write_error.cy");
     run.case("memory/borrow_loop_gain_user_len_error.cy");
+    run.case("memory/borrow_loop_gain_owner_op_error.cy");
+    run.case("memory/borrow_loop_gain_owner_slice_error.cy");
     run.case("memory/borrow_loop_interp_string_error.cy");
     run.case("memory/borrow_last_use_interp_string_error.cy");
     run.case("memory/borrow_loop_owner_reads.cy");

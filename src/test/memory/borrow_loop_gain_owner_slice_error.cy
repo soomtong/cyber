@@ -1,0 +1,27 @@
+-- An element sliced with a range (`xs[0..1]`) shares the buffer of the owner: it names it (0.5.11 review).
+
+type P:
+    items []str
+fn main():
+    xs := [][]str{{'a'.repeat(30)}, {'b'.repeat(30)}}
+    p := P{items={'p'.repeat(30)}}
+    ys := []str{'y'.repeat(30)}
+    var t &str = &ys[0]
+    var u &str = &ys[0]
+    for 0..2 |i|:
+        if i == 1:
+            v := xs[0..1]
+            v[0] = {'n'.repeat(31)}
+        if i == 0:
+            t = &xs[0][0]
+            u = &p.items[0]
+    print(t.*)
+    print(u.*)
+
+--cytest: error
+--CompileError: `t` gets a borrow of `xs` in this loop that it did not hold when the loop began, and the loop names `xs` elsewhere: the next iteration could change `xs` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.
+--
+--@MainPath():16:17:
+--            t = &xs[0][0]
+--                ^~~~~~~~~
+--

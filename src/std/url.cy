@@ -123,7 +123,7 @@ fn parse(text str) -> Error!Url:
         if close == 0 or v6[0] == 'v' or v6[0] == 'V':
             return error.InvalidCharacter
         -- An IPv6 address: hex digits, `:`, the `.` of an embedded IPv4 address and a zone (`%25eth0`).
-        if !v6[0..close].contains(':'):
+        if v6[0..close].count(':') < 2:
             return error.InvalidCharacter
         u.host = v6[0..close]
         after := v6[close + 1..]

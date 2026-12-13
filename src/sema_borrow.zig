@@ -774,19 +774,31 @@ fn countChangingNames(text: []const u8, name: []const u8, type_name: []const u8)
     return n;
 }
 
-/// Whether the name at `start..end` of `text` is only read: one or more `[...]` and `.field` after it, ending at most
-/// in `.len()`, not borrowed (`&`) and not assigned (`=`, `+=`, ...).
+/// Whether the name at `start..end` of `text` is only read. An allow list, as the text can not tell a change
+/// (`xs[0] << v` of a `&&self` operator, `xs[0]\t= v`, `&&(xs[0])`, `xs[0] .clear()`) from a read: the chain
+/// is `[...]` of slices or of a `str`, `.field` and at most a final `.len()`, with no space in it, no `&` before it
+/// (past `(`), and the next token after it is one that only reads a value of the chain's type:
+/// - a closing `)`, `]` or `}`, a `,`, a `:` or the end of the line (not followed by a line that starts with `.`);
+/// - for an `int`, `float` or `byte` (`.len()`), any operator but an assignment;
+/// - for a `str` or `bool`, a comparison, `+` of a `str`, `and` and `or` of a `bool`.
+/// `type_name` is the type of the owner (`[]str`).
 fn isReadOnlyUse(text: []const u8, start: usize, end: usize, type_name: []const u8) bool {
-    // The type of the chain so far while it is only `[...]` of slices, or null: a `.len()` of a type of the
-    // program could be a `&&self` method that changes the element.
     var chain_t: ?[]const u8 = type_name;
     var b = start;
-    while (b > 0 and text[b - 1] == ' ') b -= 1;
-    if (b > 0 and text[b - 1] == '&') return false;
+    while (b > 0 and (text[b - 1] == ' ' or text[b - 1] == '\t' or text[b - 1] == '(')) b -= 1;
+    // `*xs[0]` is a raw pointer into the owner, which no borrow covers.
+    if (b > 0 and (text[b - 1] == '&' or text[b - 1] == '*')) return false;
     var i = end;
     var parts: usize = 0;
     while (i < text.len) {
         if (text[i] == '[') {
+            const t = chain_t orelse return false;
+            // Only the builtin index of a slice or a `str`: a type of the program can have a `&&self` `@index`.
+            if (std.mem.startsWith(u8, t, "[]")) {
+                chain_t = t[2..];
+            } else if (std.mem.eql(u8, t, "str")) {
+                chain_t = "byte";
+            } else return false;
             var depth: usize = 0;
             while (i < text.len) : (i += 1) {
                 if (text[i] == '[') depth += 1;
@@ -795,11 +807,12 @@ fn isReadOnlyUse(text: []const u8, start: usize, end: usize, type_name: []const 
                     if (depth == 0) break;
                 }
                 if (text[i] == '\n') return false;
+                // A range (`xs[0..1]`) is a slice that shares the buffer (N-56).
+                if (text[i] == '.' and i + 1 < text.len and text[i + 1] == '.') return false;
             }
             if (i >= text.len) return false;
             i += 1;
             parts += 1;
-            if (chain_t) |t| chain_t = if (std.mem.startsWith(u8, t, "[]")) t[2..] else null;
             continue;
         }
         if (text[i] == '.' and i + 1 < text.len and text[i + 1] != '.') {
@@ -807,10 +820,11 @@ fn isReadOnlyUse(text: []const u8, start: usize, end: usize, type_name: []const 
             while (j < text.len and sema_move.isIdentChar(text[j])) j += 1;
             if (j == i + 1) return false;
             if (j < text.len and text[j] == '(') {
-                // Only `len()`, which ends the chain.
+                // Only the builtin `len()` of a `str` or a slice, which ends the chain.
                 if (!std.mem.eql(u8, text[i + 1 .. j], "len") or j + 1 >= text.len or text[j + 1] != ')') return false;
                 const t = chain_t orelse return false;
                 if (!std.mem.eql(u8, t, "str") and !std.mem.startsWith(u8, t, "[]")) return false;
+                chain_t = "int";
                 i = j + 2;
                 parts += 1;
                 break;
@@ -823,19 +837,35 @@ fn isReadOnlyUse(text: []const u8, start: usize, end: usize, type_name: []const 
         break;
     }
     if (parts == 0) return false;
-    while (i < text.len and text[i] == ' ') i += 1;
+    while (i < text.len and (text[i] == ' ' or text[i] == '\t')) i += 1;
     if (i >= text.len) return true;
-    // An assignment: `=` but not `==`, or an operator before `=` (`+=`, `<<=`); `<=` · `>=` · `!=` compare.
+    const ch = text[i];
+    if (ch == ')' or ch == ']' or ch == '}' or ch == ',') return true;
+    if (ch == ':' and !(i + 1 < text.len and text[i + 1] == '=')) return true;
+    if (ch == '\n' or ch == '\r') {
+        // A chain can go on at the next line (`.clear()`).
+        var k = i;
+        while (k < text.len and (text[k] == '\n' or text[k] == '\r' or text[k] == ' ' or text[k] == '\t')) k += 1;
+        return k >= text.len or text[k] != '.';
+    }
+    const t = chain_t orelse return false;
+    // The operator: its characters, then whether `=` follows (an assignment) unless it is a comparison.
     var j = i;
-    while (j < text.len and std.mem.indexOfScalar(u8, "+-*/%&|^<>~", text[j]) != null) j += 1;
-    if (j < text.len and text[j] == '=' and !(j + 1 < text.len and text[j + 1] == '=')) {
-        const ops = text[i..j];
-        if (ops.len == 0) return false;
-        if (std.mem.eql(u8, ops, "<") or std.mem.eql(u8, ops, ">")) return true;
+    while (j < text.len and std.mem.indexOfScalar(u8, "+-*/%&|^<>~!=", text[j]) != null) j += 1;
+    const op = text[i..j];
+    const is_cmp = std.mem.eql(u8, op, "==") or std.mem.eql(u8, op, "!=") or std.mem.eql(u8, op, "<") or
+        std.mem.eql(u8, op, ">") or std.mem.eql(u8, op, "<=") or std.mem.eql(u8, op, ">=");
+    const is_num = std.mem.eql(u8, t, "int") or std.mem.eql(u8, t, "float") or std.mem.eql(u8, t, "byte");
+    if (op.len == 0) {
+        // `and`, `or` and `|i|` of a `for` header.
+        if (std.mem.startsWith(u8, text[i..], "and ") or std.mem.startsWith(u8, text[i..], "or ")) return std.mem.eql(u8, t, "bool") or is_num;
         return false;
     }
-    if (j < text.len and text[j] == '!' and j + 1 < text.len and text[j + 1] == '=') return true;
-    return true;
+    if (op[op.len - 1] == '=' and !is_cmp) return false;
+    if (is_num) return true;
+    if (is_cmp) return std.mem.eql(u8, t, "str") or std.mem.eql(u8, t, "bool");
+    if (std.mem.eql(u8, op, "+")) return std.mem.eql(u8, t, "str");
+    return false;
 }
 
 /// Counts the borrows of `local` on `owners` as loans (`heldOwners`).

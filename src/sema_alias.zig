@@ -483,8 +483,12 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
         .address_of => {
             // A raw pointer (`*x`, `Ptr[T]`) is not checked by the borrow rules: marking it would put
             // `@borrow_push` into every core template that passes one (`@destruct`, `HashMap`).
-            if (!isBorrowType(expr.type)) return;
             const place = expr.cast(.address_of).expr;
+            if (!isBorrowType(expr.type)) {
+                // A call in it still runs before the borrows after it (`W2{k=*swap().v, p=&h.m.*}`).
+                if (!plainPath(c, place)) w.after_call = true;
+                return;
+            }
             if (w.after_call and pathHolds(place)) return reportWrappedAfterCall(c, expr.node);
             if (w.in_local and pathHolds(place)) return reportWrappedInLocal(c, expr.node);
             if (!plainPath(c, place)) w.after_call = true;

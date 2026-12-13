@@ -200,7 +200,7 @@ fn format_row(fields [&const]str, opts Options) -> str:
         if first and f.starts_with('\xef\xbb\xbf'):
             needs = true
         if opts.trim:
-            needs = is_space(f[0]) or is_space(f[f.len() - 1])
+            needs = needs or is_space(f[0]) or is_space(f[f.len() - 1])
         if first:
             if opts.comment |c|:
                 needs = needs or f[0] == c

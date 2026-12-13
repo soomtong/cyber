@@ -1018,3 +1018,22 @@ HANDOFF를 갱신하고 계획 대비 진행을 적는다.
 - tars-agent `cf3befc` · `5dd118d`(TODO), cyber.nvim 영향 없음(문법 변경 없음)
 - 열린 채 남긴 것(등록부): N-56(`[]T` 사본 버퍼 공유, 1.0 전 설계 항목), N-57(참조 목록 빌림 순회 뒤 다른 참조로 변경),
   N-58(다중 대입 재묶음 컴파일러 panic), N-54의 `getRef()[0] = v`, 조건 인자 안쪽 갈래 오탐
+
+## 완료된 작업 (2026-12-13 일곱 번째 세션: N-58 · 전수 비교 · std 묶음)
+
+세션 3(빌림 마감) 완료 절은 `docs/history/handoff-archive-2026-12.md` 끝 절로 옮겼다.
+
+- [x] N-58 `ed282b79`: 다중 대입의 숨은 지역 `_multi`가 주인 없이 전역 빌림을 받으면 `borrowOwner`가 주인으로 치지 않는다
+  (`sema_assign.isOwnerlessMultiTemp`). 리뷰 반영 `b6bd8785`: `_multi`를 선언처럼 `checkBindBorrow`, `PlaceSubst.orig`로
+  `out.p, n = &G, 1` 검사, 필드 대입 `w.p = &G.xs[0]`(기존 UAF) 컴파일 오류. 2차 `3e24f513`: 두 번째 이후 `scope` 인자를
+  따라감(`pick2(1, &G.xs[0])`, 기존 UAF), 다중 선언의 임시값 빌림 거부. `&W` 수신자 `w.set(&G.xs[0])` 거부는 유지(`&W`
+  메서드도 빌림 필드를 쓴다). 리뷰 재현 `/private/tmp/claude-501/review_n58/r/`, `review_n58b/r/`
+- [x] 전수 비교(`332715c5` 대 `ed282b79`, 이어 `b6bd8785`): 저장소 `.cy` 1702개를 `cyber compile`. 차이는 세션 1 ~ 3과 N-58의
+  의도한 시험 11개뿐. 회귀 없음. `meta/type.cy`의 compile 덤프 panic은 기준에서도 같다(아래 작은 할 일)
+- [x] std 묶음 `6d5218e2`(결정 `project_seq_access_args.md`): `first()`(빈 목록 panic) · `get(i) -> ?T` · `count(pred)`를
+  `Slice` · `Array` · `[&]T` · `[&const]T`에, 모든 enum 값의 `e.name()`(`EnumFns :: name(e E)`), `os.parse_args`의 `--` ·
+  모르는 옵션 종료 코드 2(깨지는 변경) · `parse_args(opts, cmd_args)`. `cbindgen.cy`는 `-clang=<arg>`
+- [x] std 리뷰 반영: 백틱 case의 ``E.`return`.name()`` 'Error: Unexpected'(`sema_expr.zig` accessExpr), `parse_args` 수
+  판정을 `float.parse`로 · 문구 `escape()` · `--min=3` 힌트, `ip_country.cy`의 낡은 검사 삭제, 문서. 리뷰 재현
+  `/private/tmp/claude-501/review_std/r/`
+- tars-agent `c459ada`(TODO 두 항목), cyber.nvim 영향 없음

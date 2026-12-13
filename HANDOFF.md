@@ -1,49 +1,60 @@
-# HANDOFF (2026-12-13): N-58 · 전수 비교 · std 묶음(`first` · `get` · `count` · `name()` · `parse_args`) 끝, 다음은 새 예제 범주(사용자 결정)
+# HANDOFF (2026-12-14): 0.5.11 릴리스 준비 끝(로컬 커밋), push · 태그는 사용자 지시 대기
 
-진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-13에 옮긴
-0.5.10 뒤 API 빈틈 ~ N-16). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은
-`docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-44).
+진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
+일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-61).
 
 ## 목표
 
-Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 지금 흐름은 findings 등록부의 열린 결함(주로 빌림 ·
-배타성 건전성 구멍)을 하나씩 닫는 것. 사용자 결정(2026-12-13)의 빌림 마감 계획(세 세션)은 세션 3으로 끝났다. 남은 빌림
-구멍은 등록부와 `docs.md`에 한계로 확정했다. 일곱 번째 세션에서 사용자가 고른 순서(2026-12-13): N-58과 전수 비교 →
-`first` · `get` · `name()` · `count`와 `parse_args` 묶음 → 새 예제 범주. 앞의 둘은 끝났다.
+Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 지금은 0.5.10 뒤 변경을 0.5.11 패치로 내는 중이다(사용자 지시
+2026-12-14). 그 뒤 순서는 사용자 결정(2026-12-13): 새 예제 범주.
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋은 std 리뷰 반영. 작업 트리 깨끗.
+`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋과 릴리스 커밋). push는 지시 때만.
 
 ## 현재 상태
 
-- 최근 릴리스 0.5.10(2026-12-06, 태그 `c2e4dbd0`, `build-286-c2e4dbd`). 노트 `docs/releases/0.5.10.md`. 그 뒤 변경은 `docs/releases/unreleased.md`에 커밋 순으로 쌓인다.
-- master는 origin보다 앞서 있다: 0.5.10 뒤 성능 커밋(`98a76dea` 닿을 때만 본문 검사, `ebbcc283` extern 트램펄린 등)과
-  `c94b6ba7`(CLAUDE.md · 결정 색인), `23dd6bb9`(site checker), `dcfac3b4`(ip country), `fb252be2`. push는 지시 때만.
-- 0.5.10 뒤 std 묶음: `559570a3`(Io를 만들 때 environ을 훑음: `unset_env` 뒤 `os.cmd` abort 고침),
-  `4a6f737a`(파일 마지막 doc 주석), `365b504a`(1순위 묶음), `d96745d6`(environ 고침을 libc · 비-wasi로 한정: wasm 빌드가
-  깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `a4bcf299`(2026-12-13 일곱 번째 세션 끝, 16단계 모두 rc=0).
-- 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `c459ada`(TODO에 cyber 변경 반영 항목들,
-  push 안 함).
+- 최근 릴리스 0.5.10(2026-12-06, 태그 `c2e4dbd0`, `build-286-c2e4dbd`). 0.5.11은 로컬 릴리스 커밋까지(버전 세 곳, 노트
+  `docs/releases/0.5.11.md`, `unreleased.md`는 머리말만). 릴리스 커밋 직전 verify 16단계 모두 rc=0(2026-12-14). 태그 · CI · GitHub 릴리스는 아직.
+- 다른 저장소(push 안 함): cyber.nvim `a55834d`(`min_lsp_version` 0.5.11. `task test`의 health 검사 하나가 이 변경 전에도
+  실패함, 원인 미조사), tars-agent `c3d5228`(TODO에 0.5.11 항목).
 
-## 완료된 작업 (2026-12-13 일곱 번째 세션: N-58 · 전수 비교 · std 묶음)
+## 0.5.11 남은 단계 (`docs/dev-notes.md` "릴리스" 3 ~ 6)
 
-세션 3(빌림 마감) 완료 절은 `docs/history/handoff-archive-2026-12.md` 끝 절로 옮겼다.
+1. 사용자 지시로 master push → Latest Build CI 통과 확인(wasm3 · wasi · msvc · Linux 스레드는 로컬 verify 밖)
+2. annotated 태그 `0.5.11` push → 릴리스 run 확인 → `gh release edit 0.5.11 --notes-file docs/releases/0.5.11.md --latest`
+3. `install.sh 0.5.11`을 scratchpad에 설치해 버전 · `cyber-lsp initialize` · 예제 확인
+4. 노트 머리의 태그 커밋 · 빌드 번호와 "검증" 절을 채워 커밋, `project_fork_release_ci.md`에 기록
+5. cyber.nvim · tars-agent push(지시 때)
 
-- [x] N-58 `ed282b79`: 다중 대입의 숨은 지역 `_multi`가 주인 없이 전역 빌림을 받으면 `borrowOwner`가 주인으로 치지 않는다
-  (`sema_assign.isOwnerlessMultiTemp`). 리뷰 반영 `b6bd8785`: `_multi`를 선언처럼 `checkBindBorrow`, `PlaceSubst.orig`로
-  `out.p, n = &G, 1` 검사, 필드 대입 `w.p = &G.xs[0]`(기존 UAF) 컴파일 오류. 2차 `3e24f513`: 두 번째 이후 `scope` 인자를
-  따라감(`pick2(1, &G.xs[0])`, 기존 UAF), 다중 선언의 임시값 빌림 거부. `&W` 수신자 `w.set(&G.xs[0])` 거부는 유지(`&W`
-  메서드도 빌림 필드를 쓴다). 리뷰 재현 `/private/tmp/claude-501/review_n58/r/`, `review_n58b/r/`
-- [x] 전수 비교(`332715c5` 대 `ed282b79`, 이어 `b6bd8785`): 저장소 `.cy` 1702개를 `cyber compile`. 차이는 세션 1 ~ 3과 N-58의
-  의도한 시험 11개뿐. 회귀 없음. `meta/type.cy`의 compile 덤프 panic은 기준에서도 같다(아래 작은 할 일)
-- [x] std 묶음 `6d5218e2`(결정 `project_seq_access_args.md`): `first()`(빈 목록 panic) · `get(i) -> ?T` · `count(pred)`를
-  `Slice` · `Array` · `[&]T` · `[&const]T`에, 모든 enum 값의 `e.name()`(`EnumFns :: name(e E)`), `os.parse_args`의 `--` ·
-  모르는 옵션 종료 코드 2(깨지는 변경) · `parse_args(opts, cmd_args)`. `cbindgen.cy`는 `-clang=<arg>`
-- [x] std 리뷰 반영: 백틱 case의 ``E.`return`.name()`` 'Error: Unexpected'(`sema_expr.zig` accessExpr), `parse_args` 수
-  판정을 `float.parse`로 · 문구 `escape()` · `--min=3` 힌트, `ip_country.cy`의 낡은 검사 삭제, 문서. 리뷰 재현
-  `/private/tmp/claude-501/review_std/r/`
-- tars-agent `c459ada`(TODO 두 항목), cyber.nvim 영향 없음
+## 완료된 작업 (2026-12-14: 0.5.10 뒤 코드 리뷰와 0.5.11 준비)
+
+카테고리별 Fable 리뷰 다섯(빌림 · 네이티브 std · `.cy` std · 컴파일러/VM · 동시성)과 고침 리뷰 둘. 재현 파일은
+`/private/tmp/claude-501/s/189295535154/scratchpad/review_*`, `fixrev_cases`, `fixrev2_cases`.
+
+- [x] `700fd018` `no_proxy=':80'` panic, 빈 zstd 입력 성공 → `Corrupt`
+- [x] `15baec79` fiber 안 `net.connect`가 취소되면 fd 누수(라운드마다 ~100개). `Conn`에 담아 소멸자가 닫음
+- [x] `eb0ab3ec` · `a3751ce6` · `3f1375ab` N-46 오탐: `&self` · `scope` 주인의 prev · best 루프, 중첩 `for`는 다시 받음
+  (`loopKeepsHeldBorrow`가 `gained`와 `firstHiddenHolder` 뒤 지역을 건너뜀). 주인을 읽기만 하는 인덱스 루프를 받는 텍스트
+  판정(`isReadOnlyUse`)은 리뷰 두 번이 우회(`xs[0] << v`, 탭 대입, `&&(xs[0])`, 구조 분해 대입, 괄호 수신자, `type str` 가림)를
+  재현해 되돌렸다. 인덱스 루프는 깨지는 변경으로 노트에 적음
+- [x] `4c83fce0` 성능 blocker: N-18 뒤 raw 포인터 인자에도 `@borrow_push`가 붙어 core 템플릿이 최대 3.7배 느렸다. 0.5.10 수준 회복
+- [x] `53497ee7` 큰 리터럴 오류를 리터럴 위치에서, 갈래 256개 이상 `switch` · `case` · enum panic 고침(IR 필드 u32), choice는 256개까지
+- [x] `1e4b4e61` · `7aaa37bf` std minor: url `[zz]` · `[:]`, glob 닫히지 않은 `{`, csv float 넘침 · BOM, macOS `cache_dir` 상대 HOME,
+  `parse_args`의 `-inf`, `term.paint` 재개
+- [x] `a5a79cef` 이름 세기가 보간 안 문자열 `'%{f('}')}'`의 `}`에서 끝나 N-46 우회 · 'Internal error'(0.5.10부터)
+- [x] 릴리스 노트 `docs/releases/0.5.11.md`(요약 · 호환성 새로 씀, 본문은 unreleased 절), 버전 세 곳
+
+## 0.5.11 리뷰가 남긴 것 (다음 패치 후보)
+
+- 큰 리스트 · 맵 리터럴을 조각 벡터로 나눠 낮추기(지금은 65535바이트 한도 오류)
+- N-59 panic한 spawn 스레드의 `os.Trap`이 남음, N-60 종료 시 `trapWait`의 해제된 state 읽기, N-61 범위 슬라이스 버퍼 공유 UAF
+- 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)
+- Linux `connectIp`의 `SOCK_CLOEXEC` 원자성, 사용자 `@send` 도중 panic 시 스레드 객체 누수
+- O-21 `memsetz`가 작은 구조체 생성을 ~40% 느리게(빈칸만 지우기), cte의 `=> return`이 'Unsupported'
+- 왼쪽 결합 체인(`+` 257항 등)이 중첩 한도 256에 걸림: 반복으로 풀기
+- 인덱스 루프 N-46 오탐을 sema 기록(주인에 대한 `&&` · 대입 · 이동)으로 판정하는 방식
 
 ## 시도했으나 실패한 / 피할 접근
 

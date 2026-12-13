@@ -1,4 +1,4 @@
--- A `&&self` operator on an element (`xs[0] << v`) changes the owner: it names it (0.5.11 review).
+-- A `&&self` operator on an element (`xs[0] << v`) changes the owner: it names it (N-46; a text check that took reads apart from changes missed these in the 0.5.11 review).
 
 type P:
     items []str

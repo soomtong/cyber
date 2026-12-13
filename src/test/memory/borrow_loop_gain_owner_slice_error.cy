@@ -1,4 +1,4 @@
--- An element sliced with a range (`xs[0..1]`) shares the buffer of the owner: it names it (0.5.11 review).
+-- An element sliced with a range (`xs[0..1]`) shares the buffer of the owner: it names it (N-46; a text check that took reads apart from changes missed these in the 0.5.11 review).
 
 type P:
     items []str

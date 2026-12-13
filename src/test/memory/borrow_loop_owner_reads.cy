@@ -1,8 +1,7 @@
 use t 'test'
 
--- A loop that only reads the new owner (`xs[i].len()`, `0..xs.len()`), names the borrowed `scope` or `&self`
--- owner itself, or the capture of a loop around it, can still give a local declared before it a borrow (0.5.11
--- review).
+-- A loop that names the `scope` or `&self` owner that its list borrows, or the capture of a loop around it, can
+-- still give a local declared before it a borrow (0.5.11 review).
 type It:
     name str
     tags []str
@@ -50,12 +49,5 @@ for p.items |&it|:
         if tag.len() > best.len():
             best = tag
 t.eq(best.*, 'z'.repeat(20))
-
-xs := []str{'a'.repeat(30), 'bb', 'c'.repeat(40)}
-var hit ?&str = none
-for 0..xs.len() |i|:
-    if xs[i].len() > 3 and xs[i] != 'bb':
-        hit = &xs[i]
-t.eq(hit.?.len(), 40)
 
 --cytest: pass

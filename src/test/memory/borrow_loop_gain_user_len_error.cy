@@ -1,4 +1,4 @@
--- `.len()` of an element of a program type may be a `&&self` method that changes it: it names the owner (0.5.11 review).
+-- `.len()` of an element of a program type may be a `&&self` method that changes it: it names the owner (N-46; a text check that took reads apart from changes missed these in the 0.5.11 review).
 type S:
     name str
 fn (&&S) len() -> int:

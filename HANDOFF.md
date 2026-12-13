@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-13): N-42 재설계로 고침, 다음은 N-46(owner 루프 back-edge) 또는 N-43 남은 꼴
+# HANDOFF (2026-12-13): N-46(루프 back-edge 빌림) 고침, 다음은 N-43 남은 꼴 또는 대기 항목
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-13에 옮긴
 0.5.10 뒤 API 빈틈 ~ N-16). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은
@@ -11,7 +11,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋 `f850b7de`(N-42), 그 앞 `fa8633db`(N-45). 작업 트리 깨끗.
+`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋 `de7a3a91`(N-46), 그 앞 `f850b7de`(N-42). 작업 트리 깨끗.
 
 ## 현재 상태
 
@@ -23,6 +23,17 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `e1d3da6d`(16단계 모두 rc=0).
 - 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `7d84d87`(TODO에 cyber 변경 반영 항목들,
   push 안 함). 작업 트리 깨끗.
+
+## 완료된 작업 (2026-12-13 세 번째 세션, 사용자: N-46 선택)
+
+- [x] N-46 `de7a3a91`: `sema_borrow.checkLoopOwners`. 루프 앞 지역이 루프 안에서 전에 없던 빌림(뿌리 주인 · 필드 · 배타,
+  `HeldOwner.field`)을 받고, 루프가 그 지역을 또 부르거나 새 주인을 대입 식 밖에서 부르면 컴파일 오류(루프가 빌린 iterable,
+  즉 숨은 지역이 빌린 주인은 예외). 이름 세기는 텍스트(주석 · 문자열 글자 · 리터럴 필드 이름 제외, `codeText`). `scope`
+  함수만이 아니라 일반 함수의 use-after-free(`q = t; t = &s2[0]` 뒤 `s2 = {...}`)도 같은 구멍이었다. 시험 9개, `task test`
+  1499/1499, `.cy` 1639개 비교(바뀜은 새 시험뿐), Fable 리뷰(구멍 둘 · 오탐 둘) 반영. tars-agent `1987b83`
+- 남은 오탐(안전 쪽): `var prev ?&str = none; for xs |&x|: ...prev...; prev = x`, 대입 뒤 바로 `break`, `for 0..ys.len() |i|:
+  ... hit = &ys[i]`. 정밀하게 하려면 루프 본문 고정점 검사가 필요(sema가 IR을 내서 지금은 불가). `project_borrow_model.md` 끝 절
+- 리뷰 재현: `/private/tmp/claude-501/s/692960997356/scratchpad/review46/`
 
 ## 완료된 작업 (2026-12-13 두 번째 세션, 사용자: N-42 재설계 선택)
 
@@ -61,9 +72,6 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 남은 작업
 
-- [ ] N-46(새로 등록): owner 검사의 루프 back-edge. `for 0..2 |i|: q = t; t = &s` 뒤 `return q`가 프레임 지역 빌림을
-  돌려준다(재현 `/private/tmp/claude-501/s/533043246839/scratchpad/review_n42/y_frame_loop.cy`). 후보: N-42의
-  `checkLoopDeep`처럼 루프 앞 지역이 루프 안에서 더 짧은 owner를 받으면 오류
 - [ ] N-43 남은 꼴: trait span `for`(런타임에 `heap.Trait.impl`의 객체 주소와 헤더 type id의 크기로 표시하는 안), 갈래 값 안
   `&hh.items()[0]`(갈래 문장 끝 `resetStmt`가 `alias_temp_src`를 비우는 것으로 추정), `&hh.fst().*`(구체 `.call`),
   `hh.elems()[0].tags.span()`(`scopeReceiver`가 `_temp`를 안 봄), 값 타입 전역 `&G.items()[0]`
@@ -84,8 +92,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 다음 에이전트에게
 
-N-42는 재설계로 닫혔다(`project_alias_exclusivity.md` 끝 절). 사용자에게 다음 항목(N-46, N-43 남은 꼴, 그 밖의 대기
-항목)을 묻는다. 전수 비교는 `git worktree add`로 HEAD를 따로 빌드하고 `xargs -P 6`으로 `cyber compile`을 돌린다(쌍마다 약
+N-46은 거부 규칙으로 닫혔다(`project_borrow_model.md` 끝 절). 사용자에게 다음 항목(N-43 남은 꼴, prev 꼴 오탐 완화, 그 밖의
+대기 항목)을 묻는다. 전수 비교는 `git worktree add`로 HEAD를 따로 빌드하고 `xargs -P 6`으로 `cyber compile`을 돌린다(쌍마다 약
 10분). 구현마다 Fable 리뷰, 문서 반영, 커밋.
 
 ## 지금 하던 일: karan Networking 범주

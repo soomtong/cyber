@@ -1639,6 +1639,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/switch_choice_else_error.cy");
     run.case("control_flow/switch_choice_dup_case_error.cy");
     run.case("control_flow/switch_choice_unhandled_error.cy");
+    run.case("control_flow/switch_many_cases.cy");
     run.case("control_flow/try_error.cy");
     run.case("control_flow/try.cy");
     run.case("control_flow/try_block.cy");
@@ -1728,6 +1729,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_dot_lit_open_error.cy");
     run.case("types/error_set_dot_lit_ambiguous_error.cy");
     run.case("types/error_set_dot_lit_result_error.cy");
+    run.case("types/list_literal_too_large_error.cy");
+    run.case("types/choice_too_many_cases_error.cy");
 }
 
 // TODO: This could be split into compiler only tests and backend tests.

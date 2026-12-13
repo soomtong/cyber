@@ -603,6 +603,10 @@ pub fn declare_choice_cases(c: *cy.Chunk, choice_t: *cy.types.Choice, decl: *ast
     // A borrow in a payload makes the choice a borrow, like a field does for a struct.
     var has_borrow_payload = false;
     var has_ex_borrow_payload = false;
+    // The bytecode names a case in one byte (`unwrap_addr`).
+    if (decl.members.len > 256) {
+        return c.reportErrorFmt("The choice has {} cases. A choice can have at most 256 cases. Group them in nested choices, or use an enum with a struct.", &.{v(decl.members.len)}, @ptrCast(decl.members.ptr[256]));
+    }
     const cases = try c.alloc.alloc(cy.types.Case, decl.members.len);
     // Until the type takes the list. `resolve_type_info` can still fail after that.
     var cases_owned = false;

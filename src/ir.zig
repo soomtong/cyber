@@ -329,7 +329,7 @@ pub const Block = extern struct {
 pub const SwitchStmt = extern struct {
     base: Stmt = undefined,
     cases: [*]*Expr,
-    numCases: u8,
+    numCases: u32,
 };
 
 const Loc = u32;
@@ -341,7 +341,7 @@ const Reg = packed struct {
 pub const SwitchCase = extern struct {
     base: Expr = undefined,
     // else case if `numConds` == 0.
-    numConds: u8,
+    numConds: u32,
     body_head: ?*Stmt,
     conds: [*]*Expr,
     fallthrough: bool,

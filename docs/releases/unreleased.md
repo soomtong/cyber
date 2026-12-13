@@ -1245,3 +1245,9 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 고침(성능): N-18 고침 뒤로 raw 포인터(`*x`, `Ptr[T]`) 인자에도 실행 시간 빌림 표시(`@borrow_push`)가 붙어, 그것을 넘기는
   core 템플릿(`@destruct`, `@copy`, `HashMap`, 정렬)이 모두 느려졌다(레코드를 만들고 집계 · 정렬하는 벤치가 0.5.10의 약
   3.7배). raw 포인터는 빌림 규칙 밖이라 이제 표시하지 않는다.
+- 고침: 원소 합이 65535바이트를 넘는 리스트 · 맵 리터럴이 core의 `#[bind]` 위치로 'The type `[3000]str` is too large'를
+  알렸다. 이제 리터럴 위치에서 'The literal has N elements. A literal can hold at most M elements of `T` ...'로 알린다.
+  정확히 65536바이트(`int` 8192개)는 0.5.10에서 됐지만 이제 오류다(깨지는 변경). 조각으로 나눠 낮추는 것은 다음 할 일.
+- 고침: 갈래가 256개 이상인 `switch`, 조건이 256개 이상인 `case`, case가 256개 이상인 enum(`print(e)`만으로도)이
+  'integer does not fit in destination type'으로 컴파일러를 죽였다(0.5.10부터). 이제 동작한다. choice는 case 256개까지이고
+  넘으면 컴파일 오류다.

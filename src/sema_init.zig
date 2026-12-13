@@ -562,6 +562,13 @@ fn semaInitSequence(c: *cy.Chunk, init_seq: *cy.Sym, lit: *ast.InitLit) !sema.Ex
 
 /// init_record or init_sequence.
 fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, borrow_t: *cy.Type, elem_t: *cy.Type, args: []*ir.Expr, node: *ast.Node) !sema.ExprResult {
+    // The elements are first a temporary vector `[N]T` in the frame, which holds at most 65535 bytes.
+    const elem_size = elem_t.size();
+    if (elem_size > 0 and args.len > cy.sema_type.max_value_size / elem_size) {
+        const elem_name = try c.sema.allocTypeName(elem_t);
+        defer c.alloc.free(elem_name);
+        return c.reportErrorFmt("The literal has {} elements. A literal can hold at most {} elements of `{}` ({} bytes each, 65535 bytes in all). Split it into smaller literals and add them together (`xs += {...}`, `m[k] = v`), or read the data from a file.", &.{v(args.len), v(cy.sema_type.max_value_size / elem_size), v(elem_name), v(elem_size)}, node);
+    }
     const vec_t = try sema.getVectorType(c, elem_t, @intCast(args.len));
     const loc = try c.ir.newExpr(.init, vec_t, node, .{
         .nargs = @intCast(args.len), .args = args.ptr,

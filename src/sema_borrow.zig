@@ -442,13 +442,46 @@ pub fn checkLoopOwners(c: *cy.Chunk, id: sema.LocalId, written: sema.LocalId, be
         if (!b.loop or id >= b.varStart) continue;
         const name = c.varStack.items[id].name();
         const owner_name = c.varStack.items[gained].name();
-        if (try loopNamesAgain(c, b.node, id, written)) {
+        if (try loopNamesAgain(c, b.node, id, written) and !try loopKeepsHeldBorrow(c, b, id, written, gained)) {
             return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop uses `{}` again: the next iteration would use that borrow before the checker sees it. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(name), v(name)}, node);
         }
         if (!heldByHidden(c, gained, b.varStart) and try loopNamesOwner(c, b.node, gained, node)) {
             return c.reportErrorFmt("`{}` gets a borrow of `{}` in this loop that it did not hold when the loop began, and the loop names `{}` elsewhere: the next iteration could change `{}` before the checker sees the borrow. Declare `{}` in the loop, or keep an index or a reference (`^T`) instead.", &.{v(name), v(owner_name), v(owner_name), v(owner_name), v(name)}, node);
         }
     }
+}
+
+/// Whether the borrow of `gained` that `id` gets in the loop `b` can be carried to the next iteration
+/// (`var prev ?&str = none; for xs |&x|: ...prev...; prev = x`). The single pass sees `id` without the borrow before
+/// the assignment, which is safe when:
+/// - the iterable of a loop around the assignment (`_iterable`, `heldByHidden`) borrows `gained` for the whole loop, so
+///   nothing in the loop changes or moves it;
+/// - the loop names no other local declared before it that can hold a borrow, so no statement before the assignment
+///   passes the unseen borrow to a local that outlives the iteration (`keep = prev`, `set(&&w, prev)`), and nothing
+///   points into `id` (`isPointedInto`);
+/// - in a `scope` function, `gained` is the `scope` parameter, the only owner that a returned borrow can have.
+fn loopKeepsHeldBorrow(c: *cy.Chunk, b: sema.Block, id: sema.LocalId, written: sema.LocalId, gained: sema.LocalId) !bool {
+    if (written != id) return false;
+    if (!heldByHidden(c, gained, b.varStart)) return false;
+    if (isPointedInto(c, id)) return false;
+    const proc = c.proc();
+    if (proc.func) |func| {
+        if (func.isResolved()) {
+            const idx = func.sig.scope_param_idx;
+            if (idx != cy.NullU8 and gained != proc.varStart + idx) return false;
+        }
+    }
+    const text = (try loopText(c, b.node)) orelse return false;
+    defer c.alloc.free(text);
+    var k: usize = proc.varStart;
+    while (k < b.varStart and k < c.varStack.items.len) : (k += 1) {
+        if (k == id) continue;
+        const l = c.varStack.items[k];
+        if (l.type != .local or l.inner.local.hidden) continue;
+        if (!l.decl_t.info.borrow_only) continue;
+        if (countCodeNames(text, l.name()) > 0) return false;
+    }
+    return true;
 }
 
 /// Whether a hidden local declared before `var_start` borrows `owner` (the iterable of a `for` loop around it).
@@ -677,8 +710,23 @@ pub fn addFieldBorrowLoan(c: *cy.Chunk, left: sema.ExprResult, right: sema.ExprR
     const owner = borrowOwner(c, right) orelse {
         // A borrow of a global has no owner to count, but the place is marked while the local keeps it
         // (`setp(&&w, &G)` writes `&G` into `w.p`, N-53).
-        const target = left.recParentLocal() orelse return;
-        if (isBorrowLocal(c, target)) return;
+        var target = left.recParentLocal() orelse return;
+        if (isBorrowLocal(c, target)) {
+            const l = c.varStack.items[target];
+            if (!l.inner.local.isParam) {
+                // Through a local borrow (`o := &&w; o.p = &G`): the value that it points into keeps it.
+                target = if (l.borrow_via != cy.NullId) l.borrow_via else l.parent_local;
+                if (target == cy.NullId or isBorrowLocal(c, target)) return;
+                return cy.sema_alias.keepLocalBorrow(c, target, cy.NullId, right.ir);
+            }
+            // Through a borrow parameter (`out.p = &G` of `out &&WH`) the caller keeps it, but sees no `&G` to mark,
+            // as for `return &G` (N-53).
+            if (borrowsGlobalPlace(c, right.ir) and storesManagedGlobal(right.ir)) {
+                const name = c.varStack.items[target].name();
+                return c.reportErrorFmt("`{}` would keep a borrow of a global that manages memory for the caller, which can not check it. Take the borrow as an argument (`set(&&w, &G)`) instead.", &.{v(name)}, right.ir.node);
+            }
+            return;
+        }
         return cy.sema_alias.keepLocalBorrow(c, target, cy.NullId, right.ir);
     };
     var target = left.recParentLocal() orelse return;
@@ -1821,6 +1869,34 @@ pub fn borrowsIntoUnmarkedBranch(c: *cy.Chunk, expr: *ir.Expr) bool {
                 return std.mem.indexOfScalar(*ir.Stmt, c.global_unmarked_res.items, decl) != null;
             },
             else => return false,
+        }
+    }
+    return true;
+}
+
+/// Whether a place of a global that `expr` borrows (`borrowsGlobalPlace`) manages memory (`&G`, `&G.xs`, not `&G.n`).
+fn storesManagedGlobal(expr: *ir.Expr) bool {
+    var cur = expr;
+    var steps: usize = 0;
+    while (steps < 16) : (steps += 1) {
+        switch (cur.code) {
+            .address_of => return cur.cast(.address_of).expr.type.isManaged(),
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .init => {
+                const init = cur.cast(.init);
+                for (init.args[0..init.nargs]) |arg| {
+                    if (storesManagedGlobal(arg)) return true;
+                }
+                return false;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) return true;
+                cur = call.args[0];
+            },
+            // An inner branch value: taken as managed.
+            else => return true,
         }
     }
     return true;

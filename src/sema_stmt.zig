@@ -259,6 +259,9 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_created = c.alias_stmt_created;
     c.alias_stmt_created = mark.created;
     defer c.alias_stmt_created = saved_created;
+    const saved_global_created = c.alias_stmt_global_created;
+    c.alias_stmt_global_created = mark.global_created;
+    defer c.alias_stmt_global_created = saved_global_created;
     const saved_srcs = c.alias_stmt_branch_srcs;
     c.alias_stmt_branch_srcs = mark.branch_srcs;
     defer c.alias_stmt_branch_srcs = saved_srcs;
@@ -484,8 +487,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             {
                 const iterable_n: *ast.Node = @ptrCast(stmt.iterable);
                 const created = c.alias_created.items.len;
+                const global_created = c.alias_global_created.items.len;
                 var iterable_init = try c.semaExpr(stmt.iterable, .{});
-                const branch_iter = try cy.sema_alias.markLoopBranches(c, iterable_init.ir, created);
+                const branch_iter = try cy.sema_alias.markLoopBranches(c, iterable_init.ir, created, global_created);
                 mark_global: {
                     // A loop over what a global list or map holds (`for M['a'].span() |x|:`, N-49): the body can
                     // change the global by its name, so the global is marked while the loop runs. Through a hidden

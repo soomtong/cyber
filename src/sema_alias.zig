@@ -1190,7 +1190,7 @@ fn globalOfPlace(place: *ir.Expr) ?*ir.Expr {
 /// (`for (if (c) hh.items() else ...) |x|:`, N-48): the iterable is read out of a hidden local. `created` is the length
 /// of `Chunk.alias_created` before the iterable.
 /// Returns whether the iterable is such a value.
-pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !bool {
+pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global_created: usize) !bool {
     // Also a value read through it (`(if ...)[0..]`, `(if ...).span()`, `(if ...)[0].tags`, N-49).
     if (!readsBranchResult(c, iterable, created, 0)) return false;
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
@@ -1201,8 +1201,8 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize) !bool 
         try collectPlaces(c, e.expr, &places);
     }
     // A branch that borrows a place of a global itself (`for (if (c) &G.xs else &G.xs) |&x|`, N-53).
-    for (c.alias_global_created.items) |e| {
-        if (e.proc != proc or e.created < created) continue;
+    for (c.alias_global_created.items[@min(global_created, c.alias_global_created.items.len)..]) |e| {
+        if (e.proc != proc) continue;
         try collectPlaces(c, e.expr, &places);
     }
     for (places.items) |p| {
@@ -1572,11 +1572,10 @@ pub const StmtMark = struct {
     global_created: usize,
 };
 
-/// A borrow of a place of a global itself (`Chunk.alias_global_created`).
+/// A branch value that borrows a place of a global itself (`Chunk.alias_global_created`).
 pub const GlobalCreated = struct {
     expr: *ir.Expr,
     proc: usize,
-    created: usize,
 };
 
 pub fn stmtMark(c: *cy.Chunk) StmtMark {
@@ -1615,14 +1614,7 @@ pub fn keepLocalBorrow(c: *cy.Chunk, target: sema.LocalId, owner: sema.LocalId, 
 pub fn noteBorrowExpr(c: *cy.Chunk, res: sema.ExprResult) !void {
     if (res.ir.code != .address_of) return;
     const place = res.ir.cast(.address_of).expr;
-    if (findAnchor(place) == null and !try callBehindRef(c, place, 0)) {
-        if (keptAnchor(place) != null) {
-            try c.alias_global_created.append(c.alloc, .{
-                .expr = res.ir, .proc = c.semaProcs.items.len, .created = c.alias_created.items.len,
-            });
-        }
-        return;
-    }
+    if (findAnchor(place) == null and !try callBehindRef(c, place, 0)) return;
     try c.alias_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
 }
 
@@ -1647,6 +1639,9 @@ pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
             .unmarked = unmarkedGlobalBranch(c, res.ir) });
     } else if (cy.sema_borrow.borrowsGlobalPlace(c, res.ir)) {
         try c.alias_global_branch.append(c.alloc, .{ .node = res.ir.node, .created = c.alias_created.items.len, .place = true });
+        // A local or a loop that keeps the value marks the place (`gg := if (c) &G else &G`, N-53). Only the branch
+        // values: a borrow of the global that a condition or an argument takes (`if (cnt(&G) > 0) ...`) is not kept.
+        try c.alias_global_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
     }
     try sourceLocals2(c, res.ir, &c.alias_branch_srcs, false);
     return noteScopeValue(c, res, false);
@@ -1715,7 +1710,7 @@ fn refAnchored(place: *ir.Expr) bool {
 /// change through another name (`b := a`, then `b.* << 1`) panics while the borrow is alive (`AliasHold`).
 pub fn endStmtHolds(c: *cy.Chunk, m: StmtMark) !void {
     defer resetStmt(c, m);
-    try holdPending(c, m.pending, m.created);
+    try holdPending(c, m.pending, m.created, m.global_created);
 }
 
 /// Marks the places behind a reference that the capture `target` of `if (e) |r|:` or `while (e) |r|:` borrows
@@ -1726,12 +1721,12 @@ pub fn holdCapture(c: *cy.Chunk, target: sema.LocalId, init: *ir.Expr) !void {
     defer c.alias_pending.items.len = start;
     try keepLocalBorrow(c, target, cy.NullId, init);
     // The borrows that the head wrote, not those of the statements around it.
-    try holdPending(c, start, c.alias_stmt_created);
+    try holdPending(c, start, c.alias_stmt_created, c.alias_stmt_global_created);
 }
 
 /// `endStmtHolds` for the borrows kept from `pending` on. `created` is where the borrows that the statement wrote
 /// start (`keptPlaces`).
-fn holdPending(c: *cy.Chunk, pending: usize, created: usize) !void {
+fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usize) !void {
     // The marks that this statement made, by the borrow that they mark. Another local that keeps the same borrow
     // (`r, k := &&a.*[0], 1` keeps it in `_multi` and in `r`) shares the mark.
     var made: std.ArrayListUnmanaged(struct { node: *ast.Node, first: sema.LocalId }) = .empty;
@@ -1746,7 +1741,9 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize) !void {
             while (k > pending) {
                 k -= 1;
                 const t = c.alias_pending.items[k];
-                if (t.target < c.varStack.items.len or t.target_ir != p.init.cast(.local).id) continue;
+                if (t.target_ir != p.init.cast(.local).id) continue;
+                // Or one that stays to the end of the block but gave its value away (`_multi` of `gg, n := &G, 1`).
+                if (t.target < c.varStack.items.len and !c.varStack.items[t.target].inner.local.hidden) continue;
                 p.init = t.init;
                 break;
             }
@@ -1756,7 +1753,7 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize) !void {
         if (p.target >= c.varStack.items.len) continue;
         var firsts: std.ArrayListUnmanaged(sema.LocalId) = .empty;
         defer firsts.deinit(c.alloc);
-        var places = try keptPlaces(c, p, created);
+        var places = try keptPlaces(c, p, created, global_created);
         defer places.deinit(c.alloc);
         places: for (places.items) |place| {
             for (made.items) |e| {
@@ -1782,7 +1779,7 @@ pub fn checkHeadHolds(c: *cy.Chunk, m: StmtMark) !void {
     if (c.alias_pending.items.len == 0) return;
     for (c.alias_pending.items) |p| {
         if (p.proc != c.semaProcs.items.len) continue;
-        var places = try keptPlaces(c, p, 0);
+        var places = try keptPlaces(c, p, 0, 0);
         defer places.deinit(c.alloc);
         if (places.items.len == 0) continue;
         return c.reportErrorFmt("`{}` borrows a place behind a reference, and the head of this statement keeps the borrow in a local. Take the borrow in a statement before it.", &.{v(placeText(c, places.items[0].node))}, places.items[0].node);
@@ -1791,26 +1788,51 @@ pub fn checkHeadHolds(c: *cy.Chunk, m: StmtMark) !void {
 
 /// The places behind a reference that the kept borrow `p` points into. When its value does not show them (it is read
 /// out of a hidden local), the borrows of such places that the statement wrote from `created` on.
-fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize) !std.ArrayListUnmanaged(BorrowedPlace) {
+fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize, global_created: usize) !std.ArrayListUnmanaged(BorrowedPlace) {
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     errdefer places.deinit(c.alloc);
     try collectPlaces(c, p.init, &places);
     dropUnanchored(&places);
     // A value read out of a hidden local of the statement (`if (c) hh.fst() else ...`, an element of a span that a
     // branch gave `&(if (c) hh.items() else ...)[0]`, N-48): what the branches borrowed.
-    if (places.items.len == 0 and sourceLocal(c, p.init) == null) {
+    // Also a value that shows other places beside such a read (`W2{a=&K, b=if (c) &G else &G}`, N-53).
+    if ((places.items.len == 0 and sourceLocal(c, p.init) == null) or readsGoneLocal(c, p.init, 0)) {
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
             if (e.proc != p.proc or e.arg_only or e.call_only) continue;
             try collectPlaces(c, e.expr, &places);
         }
         // Or of a place of a global itself (`gg := if (c) &G else &G`, `o ?else &G`, N-53).
-        for (c.alias_global_created.items) |e| {
-            if (e.proc != p.proc or e.created < created) continue;
+        for (c.alias_global_created.items[@min(global_created, c.alias_global_created.items.len)..]) |e| {
+            if (e.proc != p.proc) continue;
             try collectPlaces(c, e.expr, &places);
         }
         dropUnanchored(&places);
     }
     return places;
+}
+
+/// Whether the value `expr` reads a local that ended with the statement (the hidden local of a branch expression in
+/// `W2{a=&K, b=if (c) &G else &G}`).
+fn readsGoneLocal(c: *cy.Chunk, expr: *ir.Expr, depth: usize) bool {
+    if (depth > 16) return false;
+    return switch (expr.code) {
+        .local => liveLocalOfIr(c, expr.cast(.local).id) == null,
+        .init => {
+            const init = expr.cast(.init);
+            for (init.args[0..init.nargs]) |arg| {
+                if (readsGoneLocal(c, arg, depth + 1)) return true;
+            }
+            return false;
+        },
+        .init_case => readsGoneLocal(c, expr.cast(.init_case).child, depth + 1),
+        .lift => readsGoneLocal(c, expr.cast(.lift).child, depth + 1),
+        .field => readsGoneLocal(c, expr.cast(.field).rec, depth + 1),
+        .deref => readsGoneLocal(c, expr.cast(.deref).expr, depth + 1),
+        .address_of => readsGoneLocal(c, expr.cast(.address_of).expr, depth + 1),
+        .unwrap_nz => readsGoneLocal(c, expr.cast(.unwrap_nz).option, depth + 1),
+        .unwrap_addr => readsGoneLocal(c, expr.cast(.unwrap_addr).choice, depth + 1),
+        else => false,
+    };
 }
 
 /// The anchor of a place that a local keeps a borrow of: `findAnchor`, or a place of a global itself that manages

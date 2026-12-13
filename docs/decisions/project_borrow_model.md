@@ -482,7 +482,13 @@ sema의 빌림 검사는 세 조각이 서로 맞물리지 않았다.
     지역(`for ys |&y|`의 `_iterable`)이 빌린 주인은 루프 안에서 바뀔 수 없어 예외.
   - 이름 세기는 텍스트다. 주석, 문자열의 글자 부분(보간 `%{}`은 셈), 리터럴 필드 이름(`P{hit=1}`)은 빼고 센다(`codeText`,
     `isLiteralFieldName`).
-- 남은 오탐(안전 쪽): `var prev ?&str = none; for xs |&x|: ...prev...; prev = x`(인덱스 루프로 쓴다), 대입 뒤 바로 `break`,
+- 2026-12-13 세션 3 완화(`loopKeepsHeldBorrow`): `var prev ?&str = none; for xs |&x|: ...prev...; prev = x`를 받는다. 조건은
+  셋. 얻은 주인을 그 루프 밖 숨은 지역(`_iterable`, `heldByHidden`)이 루프 내내 빌린다(주인이 루프 안에서 바뀌지 않음).
+  루프가 빌림을 담을 수 있는(`borrow_only`) 다른 루프 앞 지역 · 매개변수를 부르지 않고 무엇도 그 지역 안을 가리키지 않는다
+  (`keep = prev`, `set(&&w, prev)`처럼 첫 패스가 못 본 빌림을 넘기는 곳이 없음). `scope` 함수에서는 주인이 `scope` 매개변수다.
+  대입 대상이 필드(`written != id`)면 완화하지 않는다. 바깥 루프에는 안쪽 루프의 `_iterable`이 해당하지 않아 오류가 남는다.
+  시험 `borrow_loop_prev_held`, `borrow_loop_prev_other_local_error`.
+- 남은 오탐(안전 쪽): 대입 뒤 바로 `break`,
   `for 0..ys.len() |i|: ... hit = &ys[i]`(헤더가 `ys`를 부름), 갈래 하나만 다음 반복으로 가는 경우.
 - 확인: 저장소 `.cy` 1639개를 HEAD와 비교해 바뀐 것은 새 시험뿐. 시험 `memory/borrow_loop_gain*.cy` 9개. Fable 리뷰가 찾은
   두 구멍(앞 문장의 주인 쓰기, 같은 주인의 다른 필드)과 오탐 둘(주석 · 문자열, 필드 이름)을 반영했다.

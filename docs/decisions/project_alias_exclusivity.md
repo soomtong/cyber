@@ -508,6 +508,19 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 - 세션 3(N-55): span 매개변수의 원소 통째 대입은 이미 컴파일 오류였다(`span_assign_managed_error`). 호출이 돌려준 span
   (`G.es.span()[0]`, `scope` 메서드의 `[&]E`)은 `placeThroughShared`의 호출 갈래가 `@index_addr`만 봐서 빠졌다. 이제 바깥쪽
   (`inside`)에서 만난 span 타입 호출 결과를 `.span`으로 본다. 시험 `span_call_assign_managed_error`.
+- N-53 리뷰(Fable) 반영:
+  - 오탐(회귀): 문장의 모든 `&G`를 줍던 탓에 조건 · 인자로만 쓴 `&G`(`if (cnt(&G) > 0) &d else &d2`)가 지역을 전역 표시로
+    묶었다. 머리의 `&G`가 본문 문장으로 새기도 했다(`created` 비교가 `alias_created` 길이라). 이제 `noteBranchValue`가 전역
+    자리를 빌린 갈래 값만 적고, 시작점은 `alias_global_created` 자신의 길이(`StmtMark.global_created`,
+    `Chunk.alias_stmt_global_created`)로 거른다. 다중 선언은 `holdPending`이 살아 있는 숨은 지역(`_multi`)의 값도 되짚어 닫는다.
+  - 구멍: 값에 다른 자리가 보이면(`W2{a=&K, b=if ...}`) 되돌아가기를 건너뛰었다. 값이 문장과 함께 끝난 지역을 읽으면
+    (`readsGoneLocal`) 되돌아간다. 참조 쪽(`W2{a=&h.*, b=if (c) &k.* else &k.*}`)도 같이 닫힌다.
+  - 구멍: callee가 `&&` 매개변수에 `&G`를 쓰면(`out.p = &G`) 호출자가 표시할 근거가 없다. `return &G`처럼 callee 쪽 컴파일
+    오류. 지역 빌림(`o := &&w; o.p = &G`)은 그 빌림이 가리키는 지역(`borrow_via` · `parent_local`)이 표시를 든다.
+  - 동작 변화: `for (if (c) &G else &G).items() |x|`가 컴파일 오류에서 실행 시간 표시로 바뀌었다(`readsBranchResult`가
+    `global_place_res`를 봄). 본문의 변경은 panic으로 잡혀 건전하다.
+  - 남은 오탐: 다시 묶어 표시가 끝난 지역(`var gg &H = &G; ...; gg = &d`)도 lambda 캡처가 거부된다(`holdsMark`가 항목만 봄).
+  - 시험 `alias_global_cond_borrow`, `alias_global_literal_branch_panic`, `global_out_param_store_error`.
 - N-56(`[]T` 사본의 버퍼 공유)은 고치지 않았다. 사본이 버퍼를 나누는 것은 결정(`project_slice_append_aliasing.md` 결정 4)이고,
   이름 단위 검사로는 닿지 않는다. 고친다면 원소 쓰기 때 사본(쓰기 시 복사)이나 버퍼 단위 표시가 필요해 1.0 전 설계 항목으로 둔다.
 

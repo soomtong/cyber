@@ -215,6 +215,8 @@ pub const Chunk = struct {
     /// Where the entries of `alias_created` of the innermost statement being analyzed start: those before it belong
     /// to the statements around it (the head of an `if` whose body is being analyzed).
     alias_stmt_created: usize = 0,
+    /// Where the entries of `alias_global_created` of the innermost statement being analyzed start.
+    alias_stmt_global_created: usize = 0,
     /// The locals that the branches of the `if` and `switch` expressions and `?else` · `!else` of the statement being
     /// analyzed give their value from (`out = if (c) r else r`): the value is read out of a hidden local.
     alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,
@@ -225,10 +227,10 @@ pub const Chunk = struct {
     /// The expression that reads them out of its hidden local takes them (`sema_alias.noteBranchResult`) and adds that
     /// local to `global_take_res`. `created` is the length of `alias_created` when the value was noted.
     alias_global_branch: std.ArrayList(cy.sema_alias.GlobalBranch) = .empty,
-    /// The borrows of a place of a global itself that manages memory that the statement being analyzed wrote (`&G`,
-    /// `&G.xs`, `sema_alias.noteBorrowExpr`). They are no borrow behind a reference (`alias_created`), but a local that
-    /// keeps one through a hidden local of the statement (`gg := if (c) &G else &G`) marks them (`sema_alias.keptPlaces`,
-    /// N-53). `created` is the length of `alias_created` when the borrow was noted.
+    /// The branch values of the statement being analyzed that borrow a place of a global itself (`if (c) &G else &G`,
+    /// `sema_alias.noteBranchValue`). They are no borrow behind a reference (`alias_created`), but a local or a loop that
+    /// keeps the value through the hidden local of the branch expression marks them (`sema_alias.keptPlaces`,
+    /// `markLoopBranches`, N-53).
     alias_global_created: std.ArrayList(cy.sema_alias.GlobalCreated) = .empty,
     /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
     alias_ptr_subst: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,

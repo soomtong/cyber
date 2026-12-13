@@ -1187,3 +1187,12 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
 - 고침(findings N-55): 호출이 돌려준 span의 원소를 통째로 바꾸기(`G.es.span()[0] = E{...}`, `h.elems()[0] = v`)가 span
   매개변수처럼 컴파일 오류 'Cannot replace a managed value through a span `[&]T`, ...'다. 전에는 그 원소 안을 빌린 쪽이 해제된
   메모리를 읽었다.
+- 완화: 앞 원소 기억(`var prev ?&str = none; for xs |&x|: ...prev...; prev = x`)이 이제 컴파일된다. `for` 루프가 목록을 끝까지
+  빌리므로 다음 반복으로 넘어가는 빌림이 안전하다. 루프가 빌림을 담을 수 있는 다른 루프 앞 지역을 부르면(`keep = prev`) 전처럼
+  '`keep` gets a borrow of `prev` in this loop ...' 오류다.
+- 고침(N-53 리뷰): 조건이나 인자로만 쓴 전역 빌림(`x := if (cnt(&G) > 0) &d else &d2`, `x, m := &d, (&G).xs.len()`)이 지역을
+  전역 표시로 묶어 뒤의 `G.xs = ...`가 panic하던 오탐을 고쳤다. 다른 자리와 함께 갈래 값을 담은 리터럴(`W2{a=&K, b=if (c) &G
+  else &G}`)은 이제 갈래가 빌린 자리도 표시한다.
+- 깨지는 변경: 함수가 빌림 매개변수를 거쳐 전역 빌림을 호출자에게 남기면(`out.p = &G` of `out &&WH`) 컴파일 오류 '`out` would
+  keep a borrow of a global that manages memory for the caller, which can not check it. ...'. 호출자가 표시할 `&G`가 없어 해제된
+  메모리를 읽었다. 빌림을 인자로 받는다(`set(&&w, &G)`).

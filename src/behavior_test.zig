@@ -623,6 +623,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_scope_span_elem.cy");
     run.case("memory/alias_scope_option_elem_panic.cy");
     run.case("memory/alias_scope_option_struct_panic.cy");
+    run.case("memory/alias_scope_branch_elem_panic.cy");
+    run.case("memory/alias_scope_else_elem_panic.cy");
+    run.case("memory/alias_scope_switch_elem_panic.cy");
+    run.case("memory/alias_scope_call_deref_panic.cy");
+    run.case("memory/alias_scope_call_field_panic.cy");
+    run.case("memory/alias_scope_elem_span_panic.cy");
+    run.case("memory/alias_scope_branch_cond.cy");
     run.case("memory/alias_res_else_later_arg_error.cy");
     run.case("memory/borrow_unwrap_ref_addr.cy");
     run.case("memory/borrow_unwrap_ref_addr_none_panic.cy");
@@ -1231,6 +1238,11 @@ fn test_core(run: *Runner) void {
     run.case("core/map_place_order.cy");
     run.case("core/map_place_removed_panic.cy");
     run.case("core/global_place_borrow_error.cy");
+    run.case("core/global_scope_span_elem_error.cy");
+    run.case("core/global_scope_option_conv_error.cy");
+    run.case("core/global_branch_buffer_error.cy");
+    run.case("core/global_else_buffer_error.cy");
+    run.case("core/global_struct_lit_buffer_error.cy");
     run.case("core/global_get_or_put_borrow_error.cy");
     run.case("core/global_get_or_put_arg_error.cy");
     run.case("core/global_element_ex_borrow_error.cy");

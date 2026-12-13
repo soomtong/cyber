@@ -791,7 +791,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             _ = try sema_local.pushBlock(c, node);
             beginLoopBlock(c, wrap);
             {
-                const cond = try c.semaExprCstr(stmt.cond, c.sema.bool_t);
+                const cond = try semaCondExpr(c, stmt.cond);
                 try checkLoopCondMoves(c, c.semaBlocks.items.len - 1, stmt.cond);
                 _ = try sema_local.pushBlock(c, node);
                 c.block().move_branch = .plain;
@@ -1444,10 +1444,35 @@ fn semaIfBlock(c: *cy.Chunk, cond_n: *ast.Node, stmts: []const *ast.Node, outer:
 }
 
 /// `cond_moves_end` receives the length of `Chunk.branch_moves` after the condition.
+/// The condition of an `if` or `while` statement. The hidden locals that it declares (`_temp` of `hh.items()`, the
+/// `_mark` of a `scope` call that returns a borrow) end with it, like those of a statement: the value is kept in a
+/// hidden local, and the body can change what they borrowed (`while hh.items().len() < 4: h2.xs = ...`).
+fn semaCondExpr(c: *cy.Chunk, cond_n: *ast.Node) !sema.ExprResult {
+    const var_start = c.varStack.items.len;
+    const cond = try c.semaExprCstr(cond_n, c.sema.bool_t);
+    if (c.varStack.items.len == var_start or cond.resType == .ct_value) return cond;
+    var any = false;
+    for (c.varStack.items[var_start..]) |local| {
+        if (local.type == .local) any = true;
+    }
+    if (!any) return cond;
+    const res = try sema_local.declareHiddenLocal(c, "_cond", c.sema.bool_t, cond, cond_n);
+    var i = c.varStack.items.len - 1;
+    while (i > var_start) {
+        i -= 1;
+        sema_borrow.unbindBorrowLocal(c, &c.varStack.items[i]);
+        if (c.varStack.items[i].type != .local) continue;
+        // The destructor can grow `varStack`: the local is read again by its index.
+        try sema_local.semaDestructLocal(c, &c.varStack.items[i], cond_n);
+        c.varStack.items[i].type = .dead;
+    }
+    return sema_expr.semaLocal(c, res.id, cond_n);
+}
+
 fn semaIfBlock2(c: *cy.Chunk, cond_n: *ast.Node, stmts: []const *ast.Node, outer: usize,
     is_last: bool, end_reachable: *bool, if_stmt: ?**ir.Stmt, cond_moves_end: ?*usize, node: *ast.Node) !void {
 
-    const cond = try c.semaExprCstr(cond_n, c.sema.bool_t);
+    const cond = try semaCondExpr(c, cond_n);
     if (c.semaBlocks.items[outer].move_branch == .if_cond or c.semaBlocks.items[outer].move_branch == .else_cond) {
         c.semaBlocks.items[outer].move_branch = .if_outer;
     }

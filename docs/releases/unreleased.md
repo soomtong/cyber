@@ -1128,3 +1128,17 @@ struct의 필드가 덮지 않는 바이트(좁은 필드 뒤의 패딩, `?byte`
   대입 뒤 바로 `break`하는 꼴(`found = y; print(found.?.*); break`)도 아직 거부된다.
   처음에 빌림이 없던 지역(`var prev ?&str = none`)도 새 주인을 받는 것으로 본다: `for xs |&x|: ...prev...; prev = x`는
   거부된다. 앞 원소는 인덱스로 읽는다(`for 1..xs.len() |i|`).
+
+## `scope` 호출을 거친 빌림의 남은 꼴과 조건 오탐 (findings N-43)
+
+- 고침: 갈래 값 안의 `scope` 호출 span 원소(`r := if (c) &hh.items()[0] else ...`, `x ?else &hh.items()[0]`, `switch` 식
+  갈래), `scope` 호출 결과를 거친 자리(`r := &hh.fst().*`, `r := &hh.efst().name`), span 원소에서 다시 부른 `scope`
+  호출(`s := hh.elems()[0].tags.span()`)을 지역에 담으면 아무것도 표시하지 않아, 다른 이름으로 바꾸면 해제된 메모리를
+  읽었다. 이제 호출이 빌린 `hh`를 표시해 'Cannot change `h2.xs` while a local borrows `hh`, ...' panic이 난다.
+- 깨지는 변경(컴파일 오류): 값 타입 전역의 `scope` 메서드 결과를 거친 빌림(`r := &G.items()[0]`, `o := ?&str(G.fst())`)과
+  전역 리스트 · 맵 안을 빌린 갈래 값(`r := if (c) &G.xs[0] else &d`, `r := o ?else &G.xs[0]`, 감싼 `?&str(if ...)`)과
+  그런 빌림을 담은 구조체 리터럴(`w := W{p=G.fst()}`)을 지역에 담으면
+  '`&G.xs[0]` borrows into a list or a map that a global holds, ...'. 같은 문장 안에서 쓰는 것은 된다.
+- 오탐 고침: `if` · `while` 조건의 `scope` 호출(`while hh.items().len() < 4: h2.xs = ...`)이 문장 끝, 즉 본문 끝까지 표시를
+  남겨 본문의 변경이 'Cannot change `h2.xs` while a call or a loop up the stack borrows `hh`, ...' panic을 냈다. 조건의
+  임시 값은 이제 조건이 끝날 때 정리된다(그 소멸자도 본문 전에 돈다).

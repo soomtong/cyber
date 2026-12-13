@@ -220,6 +220,11 @@ pub const Chunk = struct {
     alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,
     /// Where the entries of `alias_branch_srcs` of the innermost statement being analyzed start.
     alias_stmt_branch_srcs: usize = 0,
+    /// The branch values of the `if` and `switch` expressions and `?else` · `!else` of the statement being analyzed that
+    /// borrow into a list or a map that a global holds (`if (c) &G.xs[0] else ...`, `sema_borrow.borrowsIntoGlobalBuffer`).
+    /// The expression that reads them out of its hidden local takes them (`sema_alias.noteBranchResult`) and adds that
+    /// local to `global_take_res`. `created` is the length of `alias_created` when the value was noted.
+    alias_global_branch: std.ArrayList(cy.sema_alias.GlobalBranch) = .empty,
     /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
     alias_ptr_subst: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
     /// The hidden locals of the statement being analyzed that hold the result of a `scope` call to give it as a
@@ -590,6 +595,7 @@ pub const Chunk = struct {
         self.alias_ptr_subst.deinit(self.alloc);
         self.alias_temp_src.deinit(self.alloc);
         self.alias_branch_srcs.deinit(self.alloc);
+        self.alias_global_branch.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.move_undo_branch_moves.deinit(self.alloc);
         self.scope_start_borrows.deinit(self.alloc);

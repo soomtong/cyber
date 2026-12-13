@@ -410,6 +410,32 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 - 테스트: `alias_scope_span_elem(_panic)`, `alias_scope_option_conv_panic`, `alias_scope_option_elem_panic`,
   `alias_scope_option_struct_panic`, `alias_trait_span_elem_error`, `alias_trait_option_conv_error`.
 
+## `scope` 호출을 거친 빌림의 남은 꼴과 조건 오탐 (2026-12-13, findings N-43 세션 1)
+
+- 갈래 값: `if (c) &hh.items()[0] else ...`의 `&_temp[0]`은 `findAnchor`가 `_temp` 지역에서 멈춰 `noteBorrowExpr`가
+  기록하지 않았고, 갈래 결과 숨은 지역을 담는 지역은 `keptPlaces`가 `alias_created`에서만 자리를 찾는다. 고침:
+  `callBehindRef`(자리가 참조 뒤를 빌리는 `scope` 호출을 지나면 기록). 전역 `G`는 앵커가 아니므로(`findAnchor`) 세지 않는다.
+  처음 판은 `refAnchored`로 전역도 세어 `show(if (c) &G.items()[0] else ...)`를 거절했다(Fable 리뷰).
+- 경로 안의 구체 `scope` 호출(`&hh.fst().*`, `&hh.efst().name`): `tempCallUnder`가 `alias_temp_src`의 `_temp`뿐 아니라
+  경로의 `.call`도 본다. builtin `@index_addr`는 컨테이너로 내려가고, `scope` 매개변수가 있는 `borrow_only` 결과의 호출이면
+  그 호출을 돌려준다. `collectPlaces`는 `scope` 호출 수신자 자리 아래의 호출도 되짚는다(`hh.elems()[0].tags.span()`).
+- 값 타입 전역: `borrowsIntoGlobalBuffer`가 `_temp`(`sema_alias.tempCallOf`), `Span.@index_addr`(`isSpanIndex`), 옵션 변환
+  (`isOptionInit`), `.lift` · `.init_case` · 옵션 · 구조체 리터럴을 따라간다. 한계(64걸음 · 깊이 8)를 넘으면 빌린 것으로 본다.
+- 전역 리스트를 빌린 갈래 값(`r := if (c) &G.xs[0] else &d`, `o ?else &G.xs[0]`, 이번 변경 전부터의 구멍):
+  `noteBranchValue`가 `Chunk.alias_global_branch`에 (노드, `alias_created` 길이)를 적고, 그 갈래 식의 `noteBranchResult`가
+  자기 갈래의 항목을 거둬 결과 숨은 지역의 선언을 `global_take_res`에 올린다. 그래서 감싼 꼴(`?&str(if ...)`, `&(if ...).*`,
+  `W{p=if ...}`)도 같은 규칙에 걸리고, 조건 안에서만 쓰인 안쪽 `if`는 바깥 결과로 새지 않는다. 첫 판은 문장 단위 플래그라
+  `r := if ((if (c) &G.xs[1] else &G.xs[0]).len() > 3) &a else &b`를 거절했다(Fable 리뷰). `borrowsIntoGlobalBuffer`의
+  `.local` 갈래는 죽은 지역도 IR id로 찾는다(`declOfIrLocal`, 읽힌 갈래 결과 지역은 `.dead`).
+- 조건 오탐: 빌림을 돌려주는 호출의 표시는 문장 끝까지 남는데(`endCallMarks`), `if` · `while`(`else if` 포함)의 문장 끝은
+  본문 뒤다. 고침: `sema_stmt.semaCondExpr`가 조건 값을 숨은 `_cond` 지역에 담고 조건이 만든 숨은 지역을 바로 소멸 · 빌림
+  해제한다. 부수 효과: 조건 임시 값의 `@deinit`이 본문 전에 돈다. unwrap 캡처 조건(`if e |v|`)은 그대로.
+- 리뷰가 찾은 이번 변경 전부터의 구멍: N-47(unwrap 캡처 · 호출 인자 갈래 값의 전역 빌림), N-48(갈래 값 span의 원소 · `for`).
+  그대로 둔 오탐: `show(if (true) G.fst() else G.fst())`('An argument borrows `G` behind a reference ...', `noteScopeValue`의
+  `refAnchored`), 마지막 사용 판정이 문자열 글자 안 이름을 세는 것(N-44의 남은 꼴, `&hh.fst().*`도 이제 표시되어 드러남).
+- 테스트: `alias_scope_{branch_elem,else_elem,switch_elem,call_deref,call_field,elem_span}_panic`, `alias_scope_branch_cond`,
+  `global_{scope_span_elem,scope_option_conv,branch_buffer,else_buffer,struct_lit_buffer}_error`.
+
 ## span 원소 빌림의 주인 (2026-12-13, findings N-45)
 
 - 빌림 검사기는 주인을 `ExprResult.parent_local`로 잇는다. `Span.@index_addr`(`ConstSpan`도)는 raw `Ptr[T]`를 돌려줘 주인이

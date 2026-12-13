@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-13): 빌림 건전성 마감 계획(세 세션), 다음은 세션 1(N-43 작은 꼴 넷 + `while` 오탐)
+# HANDOFF (2026-12-13): 빌림 건전성 마감 계획(세 세션), 세션 1 끝, 다음은 세션 2(N-47 · N-48 + N-46 prev 꼴 오탐)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-13에 옮긴
 0.5.10 뒤 API 빈틈 ~ N-16). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은
@@ -12,7 +12,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋 `de7a3a91`(N-46), 그 앞 `f850b7de`(N-42). 작업 트리 깨끗.
+`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋은 세션 1(N-43 남은 꼴), 그 앞 `de7a3a91`(N-46). 작업 트리 깨끗.
 
 ## 현재 상태
 
@@ -24,6 +24,20 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   깨졌었다), `d3a80909`(2순위의 csv · binary · compress와 두 고침). 마지막 전체 verify는 `e1d3da6d`(16단계 모두 rc=0).
 - 다른 저장소: cyber.nvim `08d3721`(`[&const]T` 문법 동기화, push 안 함), tars-agent `7d84d87`(TODO에 cyber 변경 반영 항목들,
   push 안 함). 작업 트리 깨끗.
+
+## 완료된 작업 (2026-12-13 네 번째 세션 = 마감 계획 세션 1)
+
+- [x] N-43 남은 꼴 넷 + 조건 오탐(커밋 메시지 "Close the remaining N-43 scope borrow forms ..."): 갈래 값 안 `&hh.items()[0]`
+  (`noteBorrowExpr`의 `callBehindRef`), `&hh.fst().*` · `&hh.efst().name`(`tempCallUnder`가 경로의 `scope` 호출도 봄),
+  `hh.elems()[0].tags.span()`(`collectPlaces`가 수신자 아래 호출을 되짚음), 값 전역 `&G.items()[0]` · `?&str(G.fst())`
+  (`borrowsIntoGlobalBuffer`가 `_temp` · Span `@index_addr` · 옵션 · 구조체 리터럴을 따라감). 덤으로 전역 리스트를 빌린 갈래 값
+  (`Chunk.alias_global_branch` → `noteBranchResult`가 결과 숨은 지역을 `global_take_res`에)과 구조체 리터럴. 조건 오탐은
+  `sema_stmt.semaCondExpr`(조건 임시 지역을 조건 끝에 소멸). 시험 12개, `task test` 전체 통과, `.cy` 전후 비교, Fable 리뷰(오탐 둘 ·
+  코드 위험 셋) 반영. 결정 `project_alias_exclusivity.md` "`scope` 호출을 거친 빌림의 남은 꼴과 조건 오탐". tars-agent `e7fcced`
+- 리뷰 재현: `/private/tmp/claude-501/s/812485939337/scratchpad/review_s1/`(`run.sh`가 HEAD · NEW를 나란히), HEAD 빌드
+  `.../scratchpad/head_bin/bin/cyber`(세션 끝나면 사라질 수 있음)
+- 그대로 둔 오탐(HEAD와 같음): `show(if (true) G.fst() else G.fst())`('... behind a reference ...', `noteScopeValue`의
+  `refAnchored`가 전역을 셈), 마지막 사용 판정이 문자열 글자 안 이름을 셈(N-44 남은 꼴)
 
 ## 완료된 작업 (2026-12-13 세 번째 세션, 사용자: N-46 선택)
 
@@ -77,16 +91,16 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 리뷰마다 한두 개) 등록부에 N-번호로 올리고, 같은 세션에 닫을 수 있으면 닫고 아니면 다음 세션 목록 앞에 넣는다. 세션마다 끝에
 HANDOFF를 갱신하고 계획 대비 진행을 적는다.
 
-### 세션 1: N-43 작은 꼴 넷 + `while` 조건 오탐 (원인이 가까워 한 번에 묶어 리뷰)
+### 세션 1: 끝 (위 "완료된 작업" 참고). 리뷰가 새로 찾은 N-47 · N-48은 세션 2 앞으로
 
-- [ ] 갈래 값 안 `&hh.items()[0]`(`if` · `?else` · `switch` 식): 갈래 문장 끝 `resetStmt`가 `Chunk.alias_temp_src`를 비우는 것으로 추정
-- [ ] `&hh.fst().*` · `&hh.efst().name`(구체 `.call`의 `scope &T` 결과 자리): `sema_alias.collectPlaces`
-- [ ] `hh.elems()[0].tags.span()`(span 원소에서 다시 `scope` 호출): `scopeReceiver`가 `_temp`를 안 봄
-- [ ] 값 타입 전역 `&G.items()[0]` · `?&str(G.fst())`
-- [ ] 기존 오탐: `while hh.items().len() < 4: h2.xs = ...`(조건 `scope` 호출 표시가 본문 동안 남음)
-- 절차: 꼴마다 재현(HEAD는 'Retaining untracked heap object' 134) → 고침 → 시험 → 묶어서 Fable 리뷰 → `.cy` 전후 비교 → 문서 → 커밋
+### 세션 2: N-47 · N-48 + N-46 prev 꼴 오탐 완화 + 남은 안전 쪽 오탐 정리
 
-### 세션 2: N-46 prev 꼴 오탐 완화 + 남은 안전 쪽 오탐 정리
+- [ ] N-47: 전역 리스트를 빌린 값이 `checkBindBorrow`를 안 거치는 자리. `if ?&str(&G.xs[0]) |v|: G.xs = {}`(unwrap 캡처,
+  재현 `review_s1/g18.cy` · `g19.cy`), `take(if (c) &G.xs[0] else ...)`의 callee가 `G.xs = {}`(`x23.cy`, 갈래 아닌
+  `take(&G.xs[0])`은 실행 시간 panic). 캡처는 `if G.m.get(k) |v|` 관용구를 깨지 않게 `borrow_only` 페이로드만 볼 것
+- [ ] N-48: 갈래 값 span의 원소 · 순회. `&(if (c) hh.items() else hh.items())[0]`(`s12.cy`), `for (if ...) |it|`(`h05.cy` ·
+  `g29.cy`). 갈래 결과 숨은 지역 너머의 `scope` 호출을 `tempCallUnder` · 루프 표시가 보게(`alias_branch_srcs`나
+  `alias_global_branch` 같은 기록)
 
 - [ ] `var prev ?&str = none; for xs |&x|: ...prev...; prev = x` 받아들이기. 안: 얻은 주인을 바깥 문장의 숨은 지역(`_iterable`)이
   루프 내내 빌리고(`heldByHidden`), 그 루프 안에서 다른 루프 앞 지역에 빌림을 담는 대입이 없고(앞뒤 모두), `scope` 함수면 주인이
@@ -117,7 +131,7 @@ HANDOFF를 갱신하고 계획 대비 진행을 적는다.
 
 ## 다음 에이전트에게
 
-N-46은 거부 규칙으로 닫혔다(`project_borrow_model.md` 끝 절). "마감 계획"의 다음 세션 항목부터 묻지 않고 진행한다. 전수 비교는 `git worktree add`로 HEAD를 따로 빌드하고 `xargs -P 6`으로 `cyber compile`을 돌린다(쌍마다 약
+세션 1은 끝났다. "마감 계획"의 세션 2 항목부터 묻지 않고 진행한다. 전수 비교는 `git worktree add`로 HEAD를 따로 빌드하고 `xargs -P 6`으로 `cyber compile`을 돌린다(쌍마다 약
 10분). 구현마다 Fable 리뷰, 문서 반영, 커밋.
 
 ## 지금 하던 일: karan Networking 범주

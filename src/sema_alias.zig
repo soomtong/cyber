@@ -165,8 +165,9 @@ fn traitCallUnder(c: *cy.Chunk, place: *ir.Expr) !?ScopeReceiver {
     return null;
 }
 
-/// The `scope` call whose result a hidden local of the statement holds and that the place is read through
-/// (`&hh.items()[0]` reads `@index_addr(&_temp, 0).*`, `Chunk.alias_temp_src`).
+/// The `scope` call that the place is read through: one whose result a hidden local of the statement holds
+/// (`&hh.items()[0]` reads `@index_addr(&_temp, 0).*`, `Chunk.alias_temp_src`), or one in the path itself
+/// (`&hh.fst().*`, `&hh.efst().name`). The place borrows what the call borrows.
 fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
     var cur = place;
     var depth: usize = 0;
@@ -177,17 +178,46 @@ fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
             .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
             .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
             .address_of => cur = cur.cast(.address_of).expr,
-            .deref => {
-                const inner = cur.cast(.deref).expr;
-                if (inner.code == .call and inner.cast(.call).numArgs > 0) {
-                    cur = inner.cast(.call).args[0];
-                } else cur = inner;
+            .deref => cur = cur.cast(.deref).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) return null;
+                // An element of a builtin container (`xs[0]`, `sp[0]`): the container.
+                if (builtinIndex(c, call.func)) {
+                    cur = call.args[0];
+                    continue;
+                }
+                const idx = call.func.sig.scope_param_idx;
+                if (idx != cy.NullU8 and idx < call.numArgs and cur.type.info.borrow_only) return cur;
+                cur = call.args[0];
             },
             .local => return tempSrc(c, cur),
             else => return null,
         }
     }
     return null;
+}
+
+/// The `scope` call whose result the hidden local `local` of the statement holds (`Chunk.alias_temp_src`).
+pub fn tempCallOf(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
+    return tempSrc(c, local);
+}
+
+/// Whether `call` converts its argument to an option (`?&str(x)`).
+pub fn isOptionInit(c: *cy.Chunk, expr: *ir.Expr) bool {
+    if (expr.code != .call) return false;
+    const call = expr.cast(.call);
+    return call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option and
+        builtinFunc(c, call.func, "@init");
+}
+
+/// Whether `call` is the `@index_addr` of `Span`, whose `Ptr[T]` points where the span points.
+pub fn isSpanIndex(c: *cy.Chunk, expr: *ir.Expr) bool {
+    if (expr.code != .call or !expr.type.isPointer()) return false;
+    const call = expr.cast(.call);
+    if (!builtinIndex(c, call.func) or call.numArgs == 0) return false;
+    const rec_t = call.args[0].type.getRefLikeChild() orelse call.args[0].type;
+    return sema.isSpanLike(c, rec_t);
 }
 
 /// The call that the hidden local `local` holds the result of (`Chunk.alias_temp_src`).
@@ -1209,6 +1239,16 @@ pub fn restoreSiblingLater(c: *cy.Chunk, s: *SiblingLater) void {
 /// (`noteCallOfCreated`, `take(if (c) first_of(&h) else ..., grow(h2))`).
 pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
     if (!res.type.info.borrow_only) return;
+    // A branch that borrows into a list or a map that a global holds (`if (c) &G.xs[0] else ...`): the hidden local
+    // that the value is read out of borrows there too. The branches of an inner expression were taken by it.
+    var g = c.alias_global_branch.items.len;
+    while (g > 0 and c.alias_global_branch.items[g - 1].created >= start) g -= 1;
+    if (g < c.alias_global_branch.items.len) {
+        c.alias_global_branch.items.len = g;
+        if (res.code == .local) {
+            if (declOfIrLocal(c, res)) |decl| try c.global_take_res.append(c.alloc, decl);
+        }
+    }
     const depth = c.semaProcs.items.len;
     const items = c.alias_created.items;
     for (items[@min(start, items.len)..]) |e| {
@@ -1218,6 +1258,24 @@ pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
         });
         return;
     }
+}
+
+/// A branch value that borrows into a list or a map that a global holds (`Chunk.alias_global_branch`).
+pub const GlobalBranch = struct {
+    node: *ast.Node,
+    created: usize,
+};
+
+/// The declaration of the newest local of the function whose IR id `expr` (`.local`) reads, live or dead.
+pub fn declOfIrLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Stmt {
+    const ir_id = expr.cast(.local).id;
+    var i = c.varStack.items.len;
+    while (i > c.proc().varStart) {
+        i -= 1;
+        const local = &c.varStack.items[i];
+        if (local.inner.local.id == ir_id) return @ptrCast(local.inner.local.declIrStart);
+    }
+    return null;
 }
 
 /// The place node of a borrow that the argument `expr` holds and that something after it changed (`later`): a `scope`
@@ -1311,6 +1369,7 @@ pub const StmtMark = struct {
     subst: usize,
     temp_src: usize,
     branch_srcs: usize,
+    global_branch: usize,
 };
 
 pub fn stmtMark(c: *cy.Chunk) StmtMark {
@@ -1320,6 +1379,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .subst = c.alias_ptr_subst.items.len,
         .temp_src = c.alias_temp_src.items.len,
         .branch_srcs = c.alias_branch_srcs.items.len,
+        .global_branch = c.alias_global_branch.items.len,
     };
 }
 
@@ -1330,6 +1390,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_ptr_subst.items.len = @min(c.alias_ptr_subst.items.len, m.subst);
     c.alias_temp_src.items.len = @min(c.alias_temp_src.items.len, m.temp_src);
     c.alias_branch_srcs.items.len = @min(c.alias_branch_srcs.items.len, m.branch_srcs);
+    c.alias_global_branch.items.len = @min(c.alias_global_branch.items.len, m.global_branch);
 }
 
 /// Records that the statement keeps the borrow `init` of `owner` in the local `target`.
@@ -1344,14 +1405,30 @@ pub fn keepLocalBorrow(c: *cy.Chunk, target: sema.LocalId, owner: sema.LocalId, 
 /// out of a hidden local, so the places that a kept borrow can point to are those that its statement borrowed.
 pub fn noteBorrowExpr(c: *cy.Chunk, res: sema.ExprResult) !void {
     if (res.ir.code != .address_of) return;
-    if (findAnchor(res.ir.cast(.address_of).expr) == null) return;
+    const place = res.ir.cast(.address_of).expr;
+    if (findAnchor(place) == null and !try callBehindRef(c, place, 0)) return;
     try c.alias_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
+}
+
+/// Whether the place is read through a `scope` call that borrows a place behind a reference (`&hh.items()[0]` and
+/// `&hh.fst().*` of `hh ^H`, `tempCallUnder`).
+fn callBehindRef(c: *cy.Chunk, place: *ir.Expr, depth: usize) !bool {
+    if (depth > 8) return false;
+    const call = tempCallUnder(c, place) orelse return false;
+    const rec = (try scopeReceiver(c, call)) orelse return false;
+    if (rec.unheld or rec.target != null) return true;
+    const p = rec.place orelse return false;
+    // A global itself is no anchor (`findAnchor`): a borrow into what it holds is `sema_borrow.borrowsIntoGlobalBuffer`.
+    return findAnchor(p) != null or try callBehindRef(c, p, depth + 1);
 }
 
 /// Records a borrow that a `scope` call returned (`first_of(&h)`) as the value of a branch of an `if` or `switch`
 /// expression or of `?else` (`sema_borrow.joinBranchOwner`), like `noteBorrowExpr`: the value is read out of a
 /// hidden local, and `keptPlaces` finds the places from here.
 pub fn noteBranchValue(c: *cy.Chunk, res: sema.ExprResult) !void {
+    if (cy.sema_borrow.borrowsIntoGlobalBuffer(c, res.ir)) {
+        try c.alias_global_branch.append(c.alloc, .{ .node = res.ir.node, .created = c.alias_created.items.len });
+    }
     try sourceLocals2(c, res.ir, &c.alias_branch_srcs, false);
     return noteScopeValue(c, res, false);
 }
@@ -1663,7 +1740,11 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
             }
             if (try scopeReceiver(c, expr)) |rec| {
                 if (rec.unheld) return reportUnheldRef(c, rec);
-                if (rec.place) |place| try out.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
+                if (rec.place) |place| {
+                    // A receiver read out of another `scope` call (`hh.elems()[0].tags.span()`): what that call borrows.
+                    if (tempCallUnder(c, place)) |call| try collectPlaces(c, call, out);
+                    try out.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
+                }
                 if (rec.target) |target| try out.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
             }
         },

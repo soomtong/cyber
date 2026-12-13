@@ -481,6 +481,9 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
         },
         .lift => try wrappedPlaces(c, &expr.cast(.lift).child, w),
         .address_of => {
+            // A raw pointer (`*x`, `Ptr[T]`) is not checked by the borrow rules: marking it would put
+            // `@borrow_push` into every core template that passes one (`@destruct`, `HashMap`).
+            if (!isBorrowType(expr.type)) return;
             const place = expr.cast(.address_of).expr;
             if (w.after_call and pathHolds(place)) return reportWrappedAfterCall(c, expr.node);
             if (w.in_local and pathHolds(place)) return reportWrappedInLocal(c, expr.node);

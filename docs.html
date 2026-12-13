@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.11-dev 461-8accb6c</div>
+    <div class="sub-title">v0.5.11-dev 462-68cfab2</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -8308,7 +8308,7 @@ glob.match('*', '.env')                             --> false
 <li><code>[a-z]</code> is one of a set, and <code>[!a-z]</code> or <code>[^a-z]</code> one not in it. A <code>]</code> right after the <code>[</code> is in the set; there is no <code>\</code> inside the brackets.</li>
 <li><code>{cy,zig}</code> is one of the choices, and the choices can hold the others. Braces without a comma (<code>{a}</code>) and a <code>[</code> or <code>{</code> without its end are plain text. <code>glob.expand_braces(pattern)</code> writes the choices out.</li>
 <li><code>**</code> as a whole part is any number of directories, none included. At the end (<code>logs/**</code>) it gives everything below, files too.</li>
-<li><code>\</code> makes the next character plain: <code>\*</code> is a <code>*</code>. A pattern has <code>/</code> between its parts, on Windows too.</li>
+<li><code>\</code> makes the next character plain: <code>\*</code> is a <code>*</code>. A pattern has <code>/</code> between its parts, on Windows too; there <code>\</code> is also a <code>/</code> (as in Python), <code>C:/</code> is a root, and the paths that <code>glob.glob</code> gives have <code>/</code>. <code>[*]</code> is a plain <code>*</code> on every system.</li>
 <li>A wildcard does not match a <code>.</code> at the start of a name, so <code>*</code> leaves out hidden files as <code>ls</code> and bash do; write the <code>.</code> to match them (<code>.*</code>, <code>**/.env</code>).</li>
 </ul>
 <p>A relative pattern reads from the current directory and gives relative paths; a pattern that ends with <code>/</code> gives directories only, with the <code>/</code>. <code>**</code> does not go into hidden directories and does not follow links to directories, so it does not loop, as bash and Node's <code>fs.glob</code> (Python's <code>glob</code> follows them). A link that points nowhere is found by its name. A directory that can not be read is skipped, and a pattern that fits nothing gives <code>{}</code>, not an error.</p>

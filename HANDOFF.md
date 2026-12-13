@@ -12,7 +12,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋은 세션 1(N-43 남은 꼴), 그 앞 `de7a3a91`(N-46). 작업 트리 깨끗.
+`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋). push는 지시 때만. 마지막 코드 커밋 `176ca913`(세션 1, N-43 남은 꼴), 그 앞 `de7a3a91`(N-46). 작업 트리 깨끗.
 
 ## 현재 상태
 
@@ -27,7 +27,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 완료된 작업 (2026-12-13 네 번째 세션 = 마감 계획 세션 1)
 
-- [x] N-43 남은 꼴 넷 + 조건 오탐(커밋 메시지 "Close the remaining N-43 scope borrow forms ..."): 갈래 값 안 `&hh.items()[0]`
+- [x] N-43 남은 꼴 넷 + 조건 오탐 `176ca913`: 갈래 값 안 `&hh.items()[0]`
   (`noteBorrowExpr`의 `callBehindRef`), `&hh.fst().*` · `&hh.efst().name`(`tempCallUnder`가 경로의 `scope` 호출도 봄),
   `hh.elems()[0].tags.span()`(`collectPlaces`가 수신자 아래 호출을 되짚음), 값 전역 `&G.items()[0]` · `?&str(G.fst())`
   (`borrowsIntoGlobalBuffer`가 `_temp` · Span `@index_addr` · 옵션 · 구조체 리터럴을 따라감). 덤으로 전역 리스트를 빌린 갈래 값

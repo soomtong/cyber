@@ -1,3 +1,4 @@
+use meta
 use os
 
 --| Globs: patterns of file paths, as a shell reads them. `glob.glob` finds the files that fit one, and
@@ -17,7 +18,8 @@ use os
 --|   after the `[` (or `[!`) is one of the characters; there is no `\` inside the brackets.
 --| - `{cy,zig}` is one of the comma-separated choices, which can hold the others: `*.{cy,zig}`. Braces without a
 --|   comma (`{a}`), and a `[` or `{` without its end, are plain text.
---| - `\` makes the next character plain: `\*` is a `*`.
+--| - `\` makes the next character plain: `\*` is a `*`. On Windows `\` is a `/` instead, as Python reads it there, and
+--|   the paths that `glob` gives have `/`; write `[*]` for a plain `*`.
 --| A wildcard does not match a `.` at the start of a name, so `*` leaves out hidden files, as `ls` and bash do;
 --| write the `.` to match them (`.*`, `**/.env`). Python's `glob` and `fnmatch`, Node's `fs.glob` and
 --| `path.matchesGlob`, Bun's `Glob`.
@@ -29,10 +31,13 @@ use os
 --| directory that can not be read is skipped, and a pattern that fits nothing gives `{}`, not an error.
 fn glob(pattern str) -> []str:
     var found Set[str] = {}
-    for expand_braces(pattern) |p|:
+    for expand_braces(native(pattern)) |p|:
         parts := collapse(p.split('/'))
         if p.starts_with('/'):
             step('/', parts[1..], &&found)
+        else drive_len(p) > 0:
+            -- `C:/` is a root, as `/` is.
+            step(p[0..3], parts[1..], &&found)
         else:
             step('', parts, &&found)
     var res []str = found.to_slice()
@@ -41,8 +46,8 @@ fn glob(pattern str) -> []str:
 
 --| Whether the path `name` fits `pattern`, by the strings only.
 fn match(pattern str, name str) -> bool:
-    names := name.split('/')
-    for expand_braces(pattern) |p|:
+    names := native(name).split('/')
+    for expand_braces(native(pattern)) |p|:
         if match_parts(collapse(p.split('/')), names):
             return true
     return false
@@ -50,6 +55,22 @@ fn match(pattern str, name str) -> bool:
 --| The patterns of `pattern` with its `{a,b}` choices written out, in order: `x.{a,b}` gives `x.a` and `x.b`.
 fn expand_braces(pattern str) -> []str:
     return expand_from(pattern, 0)
+
+-- On Windows `\` is a separator, not an escape: `C:\a\*.cy` is `C:/a/*.cy`.
+-fn native(pattern str) -> str:
+    #if meta.system() == .windows:
+        return pattern.replace('\\', '/')
+    #else:
+        return pattern
+
+-- The length of the drive of a Windows path (`C:/`), or 0.
+-fn drive_len(p str) -> int:
+    #if meta.system() == .windows:
+        if p.len() >= 3 and p[1] == ':' and p[2] == '/':
+            b := p[0]
+            if (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z'):
+                return 3
+    return 0
 
 -- The patterns of `pattern` with the braces at `from` or after written out.
 -fn expand_from(pattern str, from int) -> []str:

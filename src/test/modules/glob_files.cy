@@ -5,11 +5,16 @@ use os
 use path
 
 -- glob: sorted paths that fit, relative to the current directory or absolute.
-groot := os.make_temp_dir('cy-glob-')!
+-- The paths that `glob` gives have `/`, on Windows too.
+groot := os.make_temp_dir('cy-glob-')!.replace('\\', '/')
 for {'a.cy', 'b.zig', 'c.txt', '.hidden.cy', 'sub/d.cy', 'sub/deep/e.cy', '.git/f.cy', 'sub/.cache/g.cy'} |name|:
     os.create_dir_all(path.dir(groot + '/' + name))!
     os.write_file(groot + '/' + name, '')!
 t.eq({groot + '/a.cy'}, glob.glob(groot + '/*.cy'))
+if meta.system() == .windows:
+    -- `\` is a separator there, and `C:/` a root.
+    t.eq({groot + '/a.cy'}, glob.glob(groot.replace('/', '\\') + '\\*.cy'))
+    t.eq(true, glob.match('C:\\a\\*.cy', 'C:/a/b.cy'))
 t.eq({groot + '/a.cy', groot + '/b.zig'}, glob.glob(groot + '/*.{cy,zig}'))
 t.eq({groot + '/a.cy', groot + '/sub/d.cy', groot + '/sub/deep/e.cy'}, glob.glob(groot + '/**/*.cy'))
 t.eq({groot + '/.hidden.cy'}, glob.glob(groot + '/.*.cy'))
@@ -27,7 +32,7 @@ os.chdir(here)!
 os.remove_dir_all(groot)!
 
 -- `**` at the end gives the files too; a link that points nowhere is found by its name.
-g2 := os.make_temp_dir('cy-glob2-')!
+g2 := os.make_temp_dir('cy-glob2-')!.replace('\\', '/')
 os.create_dir_all(g2 + '/a/b')!
 os.write_file(g2 + '/a/x.cy', '')!
 os.write_file(g2 + '/a/b/y.cy', '')!

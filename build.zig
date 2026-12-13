@@ -305,6 +305,10 @@ fn run_lib_standalone_test(b: *std.Build, path: []const u8, lib_bin: std.Build.L
     setMainStack(main);
     main.root_module.addObjectFile(lib_bin);
     main.root_module.link_libc = true;
+    // The static lib does not carry its system libraries: `fiber_wait.zig` calls `WSAPoll`.
+    if (rtarget.result.os.tag == .windows) {
+        main.root_module.linkSystemLibrary("ws2_32", .{});
+    }
 
     var run = b.addRunArtifact(main);
     run.has_side_effects = no_cache;

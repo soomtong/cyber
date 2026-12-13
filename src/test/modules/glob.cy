@@ -1,3 +1,4 @@
+use meta
 use t 'test'
 use glob
 
@@ -29,8 +30,14 @@ t.eq(true, glob.match('[^a-c]*', 'dog'))
 t.eq(false, glob.match('[!a-c]*', 'cat'))
 t.eq(true, glob.match('[]]', ']'))
 t.eq(true, glob.match('[', '['))
-t.eq(true, glob.match('a\\*b', 'a*b'))
-t.eq(false, glob.match('a\\*b', 'axb'))
+-- `\` escapes, but on Windows it is a `/`; `[*]` is a plain `*` on every system.
+if meta.system() != .windows:
+    t.eq(true, glob.match('a\\*b', 'a*b'))
+    t.eq(false, glob.match('a\\*b', 'axb'))
+else:
+    t.eq(true, glob.match('a\\*b', 'a/xb'))
+t.eq(true, glob.match('a[*]b', 'a*b'))
+t.eq(false, glob.match('a[*]b', 'axb'))
 t.eq(true, glob.match('*a*b*c', 'xxaxxbxxc'))
 t.eq(false, glob.match('*a*b*c', 'xxaxxbxx'))
 t.eq(true, glob.match('', ''))

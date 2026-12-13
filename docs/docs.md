@@ -8587,7 +8587,7 @@ glob.match('*', '.env')                             --> false
 - `[a-z]` is one of a set, and `[!a-z]` or `[^a-z]` one not in it. A `]` right after the `[` is in the set; there is no `\` inside the brackets.
 - `{cy,zig}` is one of the choices, and the choices can hold the others. Braces without a comma (`{a}`) and a `[` or `{` without its end are plain text. `glob.expand_braces(pattern)` writes the choices out.
 - `**` as a whole part is any number of directories, none included. At the end (`logs/**`) it gives everything below, files too.
-- `\` makes the next character plain: `\*` is a `*`. A pattern has `/` between its parts, on Windows too.
+- `\` makes the next character plain: `\*` is a `*`. A pattern has `/` between its parts, on Windows too; there `\` is also a `/` (as in Python), `C:/` is a root, and the paths that `glob.glob` gives have `/`. `[*]` is a plain `*` on every system.
 - A wildcard does not match a `.` at the start of a name, so `*` leaves out hidden files as `ls` and bash do; write the `.` to match them (`.*`, `**/.env`).
 
 A relative pattern reads from the current directory and gives relative paths; a pattern that ends with `/` gives directories only, with the `/`. `**` does not go into hidden directories and does not follow links to directories, so it does not loop, as bash and Node's `fs.glob` (Python's `glob` follows them). A link that points nowhere is found by its name. A directory that can not be read is skipped, and a pattern that fits nothing gives `{}`, not an error.

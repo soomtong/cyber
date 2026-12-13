@@ -368,7 +368,13 @@ fn open_file(path str, mode os.OpenMode) -> os.Error!os.File:
     handle := kernel32.CreateFileW(path16.ptr, access, share, none, disposition, core.FILE_ATTRIBUTE_NORMAL, none)
     -- INVALID_HANDLE_VALUE is (HANDLE)-1, check by casting to int
     if as[int] handle == -1:
-        return fromWin32Error()
+        code := kernel32.GetLastError()
+        -- `CreateFileW` of a directory fails with `ERROR_ACCESS_DENIED`; POSIX gives `EISDIR`.
+        if code == core.ERROR_ACCESS_DENIED:
+            attrs := kernel32.GetFileAttributesW(path16.ptr)
+            if attrs != DWORD(4294967295) and (attrs && core.FILE_ATTRIBUTE_DIRECTORY) != 0:
+                return error.IsADirectory
+        return from_win32_error(int(code))
     return {fd=handle}
 
 -- Get current directory.

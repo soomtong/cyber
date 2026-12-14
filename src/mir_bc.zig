@@ -68,8 +68,10 @@ const Gen = struct {
     regs: []Reg = &.{},
     /// The first register above the locals.
     top: Reg = 0,
-    /// The next free scratch register of the instruction being generated.
+    /// The next free scratch register of the instruction being generated. Set when the first one is taken
+    /// (`scratch_set`): the scratch registers start at `liveTop`.
     scratch: Reg = 0,
+    scratch_set: bool = false,
     block_pc: []u32 = &.{},
     fixups: std.ArrayList(Fixup) = .empty,
     /// The calls with an entry in `cancel_table`, in the order of their pcs.
@@ -128,7 +130,7 @@ const Gen = struct {
             while (si < stmts.len) : (si += 1) {
                 const stmt = stmts[si];
                 c.curNode = stmt.node;
-                self.scratch = self.liveTop();
+                self.scratch_set = false;
                 const n = self.forwardLen(stmts, si);
                 if (n > 0) {
                     // The assignments that pass the value on have no storage markers to apply.
@@ -142,7 +144,7 @@ const Gen = struct {
             }
             const term = block.term.?;
             c.curNode = term.node;
-            self.scratch = self.liveTop();
+            self.scratch_set = false;
             try self.genTerm(term, next);
         }
 
@@ -266,7 +268,7 @@ const Gen = struct {
                 const ysize = emit.type_reg_size(body.locals.items[y].type);
                 try taken.append(alloc, .{ .start = self.regs[y], .end = self.regs[y] + ysize });
             }
-            std.mem.sort(Range, taken.items, {}, struct {
+            std.mem.sortUnstable(Range, taken.items, {}, struct {
                 fn lessThan(_: void, a: Range, b: Range) bool {
                     return a.start < b.start;
                 }
@@ -308,6 +310,10 @@ const Gen = struct {
     }
 
     fn takeScratch(self: *Gen, size: usize) !Reg {
+        if (!self.scratch_set) {
+            self.scratch = self.liveTop();
+            self.scratch_set = true;
+        }
         const reg = self.scratch;
         if (@as(usize, reg) + size > emit.max_frame_regs) return self.frameTooLarge(self.c.curNode);
         self.scratch += @intCast(size);
@@ -1011,7 +1017,8 @@ const Gen = struct {
         const c = self.c;
         const builder = &c.buf.ptr_layout_builder;
         const base = c.cur_proc.reg_end;
-        try builder.resize(c.alloc, @max(@max(self.top, base), self.scratch));
+        const scratch_end = if (self.scratch_set) self.scratch else 0;
+        try builder.resize(c.alloc, @max(@max(self.top, base), scratch_end));
         @memset(builder.items[base..], .{});
         var n = self.param_ptrs;
         var it = self.live.iterator(.{});
@@ -1025,6 +1032,10 @@ const Gen = struct {
             reg += emit.type_reg_size(t);
         }
         c.cur_proc.num_ptr_locals = n;
+        // The layout ends at its last pointer (`thread.patch_frame_ptrs` walks it): a shorter key to hash and share.
+        var end = builder.items.len;
+        while (end > base and !builder.items[end - 1].any()) end -= 1;
+        builder.items.len = end;
     }
 
     fn isPad(self: *Gen, b: BlockId) bool {

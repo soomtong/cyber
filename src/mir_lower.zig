@@ -54,7 +54,11 @@ pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock) std.mem.Allocator.Error!?m
     l.lowerFunc(stmt) catch |err| switch (err) {
         error.MirUnsupported => {
             if (cy.Trace and cc.verbose()) {
-                std.debug.print("mir: `{s}` stays on the tree IR: {s}\n", .{ func.name(), l.fail orelse "?" });
+                if (l.fail_type) |t| {
+                    std.debug.print("mir: `{s}` stays on the tree IR: {s} {s}\n", .{ func.name(), l.fail orelse "?", t.name() });
+                } else {
+                    std.debug.print("mir: `{s}` stays on the tree IR: {s}\n", .{ func.name(), l.fail orelse "?" });
+                }
             }
             body.deinit();
             return null;
@@ -98,6 +102,8 @@ const Lowerer = struct {
     in_pad: bool = false,
     /// The innermost tree IR node that the lowering did not cover (`-v` in a trace build).
     fail: ?[]const u8 = null,
+    /// The type that made the lowering fail, when a type did.
+    fail_type: ?*cy.Type = null,
 
     fn alloc(self: *Lowerer) std.mem.Allocator {
         return self.body.allocator();
@@ -109,6 +115,7 @@ const Lowerer = struct {
         const ret_t = func.sig.ret;
         if (ret_t.kind() != .void and !isValue(ret_t)) {
             self.fail = "return type";
+            self.fail_type = ret_t;
             return error.MirUnsupported;
         }
         _ = try body.addLocal(.{ .type = ret_t, .kind = .ret, .node = stmt.base.node });
@@ -117,6 +124,7 @@ const Lowerer = struct {
         for (params) |param| {
             if (!isValue(param.declType)) {
                 self.fail = "parameter type";
+                self.fail_type = param.declType;
                 return error.MirUnsupported;
             }
             const id = try body.addLocal(.{ .type = param.declType, .kind = .param, .name = param.name() });
@@ -153,7 +161,10 @@ const Lowerer = struct {
         switch (stmt.code) {
             .declare_local => {
                 const data = stmt.cast(.declare_local);
-                if (!isValue(data.decl_t)) return error.MirUnsupported;
+                if (!isValue(data.decl_t)) {
+                    self.fail_type = data.decl_t;
+                    return error.MirUnsupported;
+                }
                 if (data.id != self.ir_locals.items.len) return error.MirUnsupported;
                 const id = try self.body.addLocal(.{
                     .type = data.decl_t,
@@ -232,6 +243,23 @@ const Lowerer = struct {
             },
             .trap => {
                 self.terminate(.unreachable_, node);
+            },
+            .release => {
+                // `bc_gen.gen_release`: the last release runs the destructor in this frame.
+                const data = stmt.cast(.release);
+                if (data.reg >= self.ir_locals.items.len) return error.MirUnsupported;
+                const local = self.ir_locals.items[data.reg];
+                const t = self.body.locals.items[local].type;
+                if (data.optional or !t.isRefPointer()) return error.MirUnsupported;
+                const cancel = try self.lowerCancel(@intFromPtr(stmt));
+                const next = try self.body.addBlock();
+                self.terminate(.{ .drop = .{
+                    .place = Place.of(local),
+                    .deinit = data.deinit_obj,
+                    .next = next,
+                    .cancel = cancel,
+                } }, node);
+                self.cur = next;
             },
             .nop_label => {
                 // The label of a pad belongs to the chunk that analyzed it (`bc_gen.gen_nop_label`).
@@ -458,6 +486,13 @@ const Lowerer = struct {
 
     /// Evaluates `expr` into `place`.
     fn lowerInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
+        if (expr.code == .retain) {
+            // The value, then +1 on its count (`bc_gen.gen_retain`).
+            const child = expr.cast(.retain).expr;
+            if (!child.type.isRefPointer()) return error.MirUnsupported;
+            try self.lowerInto(place, child);
+            return self.push(.{ .retain = place }, expr.node);
+        }
         if (expr.code == .call) {
             // A call writes its result to a local: `p.* = f()` goes through a temporary.
             if (place.proj.len == 0) return self.lowerCall(expr.cast(.call), place);
@@ -549,6 +584,29 @@ const Lowerer = struct {
             .init_zero => {
                 if (expr.cast(.init_zero).size != expr.type.size()) return error.MirUnsupported;
                 return .{ .aggregate = .{ .kind = .init_zero, .type = expr.type } };
+            },
+            .string => {
+                // A `str` literal, or the address of a zero-terminated one (`bc_gen.gen_string`).
+                if (expr.type.id() != bt.Str and !expr.type.isPointer()) return error.MirUnsupported;
+                return .{ .string = .{ .str = expr.cast(.string).raw(), .type = expr.type } };
+            },
+            // A value with no content: no code (`bc_gen.gen_undef`).
+            .undef => return .{ .undef = expr.type },
+            .bitcast => {
+                // The same bits as another type (`bc_gen.gen_bitcast`).
+                const child = expr.cast(.bitcast).expr;
+                if (!isValue(child.type)) return error.MirUnsupported;
+                // Scalars are in one register each. A struct is moved by its registers.
+                const scalars = isScalar(child.type) and isScalar(expr.type);
+                if (!scalars and child.type.size() != expr.type.size()) return error.MirUnsupported;
+                if (child.type == expr.type) return .{ .use = try self.lowerOperand(child) };
+                return .{ .cast = .{ .op = .bitcast, .operand = try self.lowerOperand(child), .to = expr.type } };
+            },
+            .lift => {
+                // A new heap box with the value moved in (`bc_gen.gen_lift`).
+                const child = expr.cast(.lift).child;
+                if (!isValue(child.type) or expr.type.getRefLikeChild() != child.type) return error.MirUnsupported;
+                return .{ .lift = .{ .operand = try self.lowerOperand(child), .type = expr.type } };
             },
             else => {},
         }
@@ -667,7 +725,16 @@ const Lowerer = struct {
                         if (ptr.type == expr.type) return .{ .use = op };
                         return .{ .cast = .{ .op = .bitcast, .operand = op, .to = expr.type } };
                     },
-                    else => return error.MirUnsupported,
+                    // `&x.f`, `&p.f`: the address of a field (`bc_gen.genAddressOfField`).
+                    .field => {
+                        const place = try self.lowerPlace(inner);
+                        if (place.proj.len == 0) return error.MirUnsupported;
+                        return .{ .borrow = .{ .kind = borrowKind(expr.type), .place = place, .type = expr.type } };
+                    },
+                    else => {
+                        self.fail = @tagName(inner.code);
+                        return error.MirUnsupported;
+                    },
                 }
             },
             .f2i => return self.cast(.f2i, expr.cast(.f2i).expr, expr.type),
@@ -678,7 +745,6 @@ const Lowerer = struct {
                 return self.cast(if (expr.code == .sext) .sext else .zext, data.expr, expr.type);
             },
             .trunc => return self.cast(.trunc, expr.cast(.trunc).expr, expr.type),
-            .bitcast => return self.cast(.bitcast, expr.cast(.bitcast).expr, expr.type),
             .cast => {
                 const data = expr.cast(.cast);
                 if (data.isRtCast) return error.MirUnsupported;
@@ -717,10 +783,17 @@ const Lowerer = struct {
             self.fail = "call";
         };
         const func = call.func;
-        if (func.info.gen_intrinsic > 0 or func.info.generator) return error.MirUnsupported;
+        if (func.info.gen_intrinsic > 0) return self.lowerIntrinsic(call, dest);
+        if (func.info.generator) {
+            self.fail = "call of a generator";
+            return error.MirUnsupported;
+        }
         switch (func.type) {
             .userFunc, .hostFunc => {},
-            else => return error.MirUnsupported,
+            else => {
+                self.fail = "call of an extern function";
+                return error.MirUnsupported;
+            },
         }
         // The tree generator inlines such a call (`bc_gen.gen_inline_call`). The MIR has no inlining yet (step 2
         // of the plan), so the caller stays on the tree IR rather than lose it.
@@ -730,11 +803,16 @@ const Lowerer = struct {
         }
 
         const ret_t = func.sig.ret;
-        if (dest != null) {
-            if (!isValue(ret_t) or call.base.type != ret_t) return error.MirUnsupported;
-        } else switch (ret_t.kind()) {
-            .void, .never => {},
-            else => if (!isValue(ret_t)) return error.MirUnsupported,
+        const ret_ok = if (dest != null)
+            isValue(ret_t) and call.base.type == ret_t
+        else switch (ret_t.kind()) {
+            .void, .never => true,
+            else => isValue(ret_t),
+        };
+        if (!ret_ok) {
+            self.fail = "call result";
+            self.fail_type = ret_t;
+            return error.MirUnsupported;
         }
 
         const ops = try self.lowerArgs(call.args[0..call.numArgs]);
@@ -748,6 +826,30 @@ const Lowerer = struct {
             .cancel = cancel,
         } }, call.base.node);
         self.cur = next;
+    }
+
+    /// A call of a `str` function that is one instruction (`bc_gen.genCallIntrinsic`). It runs no script code: a
+    /// statement, not a terminator.
+    fn lowerIntrinsic(self: *Lowerer, call: *ir.Call, dest: ?Place) Error!void {
+        const kind: mir.Intrinsic = switch (@as(bc_emit.Intrinsic, @fromBackingInt(@intCast(call.func.info.gen_intrinsic)))) {
+            .null => return error.MirUnsupported,
+            .dtor_str => .dtor_str,
+            .cmp_str => .cmp_str,
+            .copy_str => .copy_str,
+        };
+        const ret_t = call.func.sig.ret;
+        if (dest != null and (!isValue(ret_t) or call.base.type != ret_t)) return error.MirUnsupported;
+        const args = call.args[0..call.numArgs];
+        for (args) |arg| {
+            if (!isScalar(arg.type)) return error.MirUnsupported;
+        }
+        // `copy_str` for its effects only is nothing (the tree generator skips it).
+        if (dest == null and kind == .copy_str) {
+            for (args) |arg| try self.lowerDiscard(arg);
+            return;
+        }
+        const ops = try self.lowerArgs(args);
+        try self.push(.{ .intrinsic = .{ .dest = dest, .kind = kind, .args = ops } }, call.base.node);
     }
 
     /// Where a frame goes when its fiber is cancelled at the site whose tree IR node is at `key`
@@ -1031,16 +1133,16 @@ fn readsPlace(body: *const mir.Body, op: Operand) bool {
     };
 }
 
-/// A value the lowering covers: a scalar, or a struct that needs no cleanup and no copy constructor and whose
-/// fields are such values.
+/// A value the lowering covers: a scalar, a counted pointer (`^T`), or a struct. The tree IR makes ownership
+/// explicit (`release`, `retain`, calls of destructors and copy constructors), so a value is moved and copied as its
+/// bits. The type of a field matters only where the field is read: `lowerOperand` checks it there.
 fn isValue(t: *cy.Type) bool {
     if (isScalar(t)) return true;
-    if (t.kind() != .struct_t) return false;
-    if (t.isManaged() or t.has_copy_ctor() or t.size() == 0) return false;
-    for (t.cast(.struct_t).fields()) |field| {
-        if (!isValue(field.type)) return false;
-    }
-    return true;
+    return switch (t.kind()) {
+        .pointer => t.cast(.pointer).ref,
+        .struct_t => t.size() > 0,
+        else => false,
+    };
 }
 
 fn borrowKind(t: *cy.Type) mir.BorrowKind {

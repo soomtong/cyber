@@ -356,6 +356,47 @@ const Gen = struct {
         return .{ .mem = .{ .ptr = ptr, .off = @intCast(off) } };
     }
 
+    /// The address of a place (`bc_gen.genAddressOf2`, `genAddressOfField`): a local's registers, a register-aligned
+    /// field of a local, or a pointer plus the field's offset.
+    fn genAddressOf(self: *Gen, dst: Reg, p: mir.Place, node: *ast.Node) !void {
+        const c = self.c;
+        var last_deref: ?usize = null;
+        for (p.proj, 0..) |proj, i| {
+            if (proj == .deref) last_deref = i;
+        }
+        // The fields after the last pointer.
+        var off: usize = 0;
+        const fields_start = if (last_deref) |i| i + 1 else 0;
+        for (p.proj[fields_start..]) |proj| switch (proj) {
+            .field => |f| off += f.offset,
+            else => return error.Unexpected,
+        };
+        var base: Reg = undefined;
+        if (last_deref) |i| {
+            // The pointer, as a place of its own.
+            const ptr_place = mir.Place{ .local = p.local, .proj = p.proj[0..i] };
+            base = try self.operandReg(.{ .copy = ptr_place }, node);
+        } else {
+            const reg = self.regs[p.local];
+            if (off % 8 == 0) {
+                try emit.push_addr(c, dst, reg + @as(Reg, @intCast(off / 8)), node);
+                return;
+            }
+            base = try self.takeScratch(1);
+            try emit.push_addr(c, base, reg, node);
+        }
+        if (off == 0) {
+            try emit.push_mov(c, dst, base, 1, node);
+        } else if (off <= std.math.maxInt(i16)) {
+            try c.pushCode(.add_i16, &.{ dst, base, @intCast(off) }, node);
+        } else {
+            // `add_i16` sign-extends its immediate (N-24).
+            const k = try self.takeScratch(1);
+            try emit.genConst64_(c, off, k, node);
+            try c.pushFCode(.add, &.{ dst, base, k }, node);
+        }
+    }
+
     /// The register that holds the operand's value. A constant, or a value in memory, is loaded into a scratch
     /// register.
     fn operandReg(self: *Gen, op: mir.Operand, node: *ast.Node) !Reg {
@@ -418,12 +459,17 @@ const Gen = struct {
             .storage_live, .storage_dead => {},
             .nop => |label| try self.genNop(label, stmt.node),
             .breakpoint => try self.c.pushFCode(.trap_debug, &.{}, stmt.node),
-            .retain, .drop => return error.Unexpected,
+            .retain => |p| {
+                const reg = try self.operandReg(.{ .copy = p }, stmt.node);
+                try self.c.pushCode(.retain, &.{reg}, stmt.node);
+            },
+            .intrinsic => |x| try self.genIntrinsic(x.dest, x.kind, x.args, stmt.node),
         }
     }
 
     /// `place = rv`, where `rv` makes a value of type `t` (of the size of the place's type).
     fn genAssignStmt(self: *Gen, t: *cy.Type, place: mir.Place, rv: mir.Rvalue, node: *ast.Node) !void {
+        if (rv == .undef) return;
         switch (try self.locate(place, node)) {
             .reg => |r| try self.genAssign(t, r, rv, node),
             .mem => |m| {
@@ -438,6 +484,32 @@ const Gen = struct {
                     },
                 };
                 try emit.push_store(self.c, m.ptr, m.off, src, t, node);
+            },
+        }
+    }
+
+    /// `bc_gen.genCallIntrinsic`. The operands are pointers in registers. A result for a place in memory is made in
+    /// scratch registers and stored.
+    fn genIntrinsic(self: *Gen, dest: ?mir.Place, kind: mir.Intrinsic, args: []const mir.Operand, node: *ast.Node) !void {
+        const c = self.c;
+        var regs: [2]Reg = undefined;
+        for (args, 0..) |arg, i| regs[i] = try self.operandReg(arg, node);
+        switch (kind) {
+            .dtor_str => try c.pushCode(.dtor_str, &.{regs[0]}, node),
+            .cmp_str, .copy_str => {
+                const d = dest orelse return error.Unexpected;
+                const t = self.body.placeType(d).?;
+                const loc = try self.locate(d, node);
+                const dst = switch (loc) {
+                    .reg => |r| r,
+                    .mem => try self.takeScratch(emit.type_reg_size(t)),
+                };
+                if (kind == .cmp_str) {
+                    try c.pushCode(.cmp_str, &.{ dst, regs[0], regs[1] }, node);
+                } else {
+                    try c.pushCode(.copy_str, &.{ dst, regs[0] }, node);
+                }
+                if (loc == .mem) try emit.push_store(c, loc.mem.ptr, loc.mem.off, dst, t, node);
             },
         }
     }
@@ -521,8 +593,23 @@ const Gen = struct {
                 },
                 .init_case => return error.Unexpected,
             },
-            // The address of a local's registers (`bc_gen.genAddressOf2`).
-            .borrow => |b| try emit.push_addr(c, dst, self.placeReg(b.place), node),
+            .borrow => |b| try self.genAddressOf(dst, b.place, node),
+            .string => |str| {
+                if (str.type.id() == bt.Str) {
+                    try emit.pushConstString(c, str.str, dst, node);
+                } else {
+                    try emit.pushConstStrZPtr(c, str.str, dst, node);
+                }
+            },
+            .lift => |l| {
+                // `bc_gen.gen_lift`: the value is read before the box is made, `dst` can hold an operand.
+                const child_t = body.operandType(l.operand).?;
+                const src = try self.operandReg(l.operand, node);
+                const box = try self.takeScratch(1);
+                try emit.push_new(c, box, child_t, @intCast(child_t.size()), node);
+                try emit.push_store(c, box, 0, src, child_t, node);
+                try emit.push_mov(c, dst, box, 1, node);
+            },
             .cast => |x| {
                 const from_t = body.operandType(x.operand).?;
                 switch (x.op) {
@@ -562,6 +649,7 @@ const Gen = struct {
                     .cast => return error.Unexpected,
                 }
             },
+            .undef => {},
             else => return error.Unexpected,
         }
     }
@@ -803,6 +891,13 @@ const Gen = struct {
                 }
                 try self.jumpTo(call.next, next, node);
             },
+            .drop => |d| {
+                const pc = try self.genDrop(d.place, d.optional, d.deinit, node);
+                if (d.cancel != .none) {
+                    try self.cancel_sites.append(c.alloc, .{ .pc = pc, .cancel = d.cancel });
+                }
+                try self.jumpTo(d.next, next, node);
+            },
             else => return error.Unexpected,
         }
     }
@@ -834,6 +929,26 @@ const Gen = struct {
             try emit.push_mov(c, self.placeReg(d), ret, @intCast(ret_size), node);
         }
         return pc;
+    }
+
+    /// `release` of the counted pointer at `place`, and on the last one a call of `deinit` with the object
+    /// (`bc_gen.pushRelease`). Returns the pc of the call: the destructor runs under this frame.
+    fn genDrop(self: *Gen, place: mir.Place, optional: bool, deinit_fn: *cy.Func, node: *ast.Node) !u32 {
+        const c = self.c;
+        const reg = try self.operandReg(.{ .copy = place }, node);
+        const pc = c.buf.ops.items.len;
+        try c.pushCode(if (optional) .release_opt else .release, &.{ reg, 0 }, node);
+        const ret_size = emit.type_reg_size(deinit_fn.sig.ret);
+        _ = try self.takeScratch(ret_size);
+        const base = try self.takeScratch(4);
+        const arg = try self.takeScratch(1);
+        try emit.push_mov(c, arg, reg, 1, node);
+        // The object is the destructor's: the argument slot is not a pointer of this frame.
+        try self.setSiteLayout(&.{}, 0);
+        const call_pc: u32 = @intCast(c.buf.ops.items.len);
+        try emit.pushCall(c, base, deinit_fn, node);
+        c.buf.ops.items[pc + 2].val = @intCast(c.buf.ops.items.len - pc);
+        return call_pc;
     }
 
     /// Makes the frame's pointer layout (`ptr_layout_builder`) the one of the site being generated: the

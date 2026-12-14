@@ -56,11 +56,12 @@ Operand   = copy Place | move Place | const(type, bits)
 Rvalue    = use Operand | binop · unop(타입별: add · fadd · is_zero …) | compare(cond) | cast 계열(trunc · zext · sext · f2i · i2f · bitcast · cast)
           | borrow(kind: & · && · raw, Place) | aggregate(init · init_case · init_zero) | closure(func, captures)
           | string | func_ptr | func_union | global_addr | lift | trait_obj | undef
-Stmt      = assign(Place, Rvalue) | retain(Place) | drop(Place, deinit) | storage_live(Local) | storage_dead(Local)
+Stmt      = assign(Place, Rvalue) | retain(Place) | storage_live(Local) | storage_dead(Local)
           | nop(label) | breakpoint
 Cancel    = none | keep | pad(B)     // sema_call.CancelPad: 없음, 프레임이 끝까지 돎, 정리 블록
 Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return_gen(gen_t, next_t, deinit ?B) | cancel_return
           | call(dest ?Place, callee, [Operand], next B, cancel Cancel)       // dest는 next 간선에서만 쓰인다
+          | drop(Place, deinit, next B, cancel Cancel)                        // 소멸자가 이 프레임 아래에서 돈다
           | suspend(kind: yield · await · suspend, value ?Operand, resume B, cancel Cancel, end, ret_opt_t, deinit ?B)
           | unreachable(trap) | panic(msg)
 모든 Stmt · Terminator는 소스 노드(*ast.Node)와 인라인 site 번호(없으면 no_inline)를 가진다 → 진단 위치 · 디버그 심볼 · inline_sites.
@@ -396,10 +397,34 @@ Fable 리뷰(2026-12-14)를 반영한 것
   호출 지점이다. 인자를 임시에 계산한 뒤 인자 칸으로 `mov`하고(트리 경로는 칸에 바로 계산), 호출 결과를 임시로 옮긴 뒤 쓴다
   (`Frac.+`, `IpAddr.<`, `@destruct[^Dyn[T]]`). 아래 3.
 
+네 번째 조각(2026-12-14): 관리되는 값
+
+- 덮는 타입(`mir_lower.isValue`): 스칼라, `^T`, 구조체 전부(정리가 필요하거나 복사 생성자가 있어도). 트리 IR이 소유권을 이미 드러내
+  두었다(`release` 문, `retain` 식, 소멸자 · 복사 생성자 호출). 그래서 MIR의 복사 · 이동은 비트 복사이고, 필드 타입은 그 필드를 읽는
+  자리(`lowerOperand`)에서만 본다. 옵션 · choice · `Result` · 벡터 · 함수 값은 아직 트리 경로.
+- `drop`을 문장에서 terminator로 옮겼다(Rust MIR의 `Drop`처럼). 마지막 `release`는 소멸자를 이 프레임 아래에서 부르는 호출이고,
+  스크립트 코드인 소멸자(`sema_call.destructMayRunScript`)는 fiber를 멈출 수 있어 cancel pad 간선이 필요하다. 바이트코드는
+  `bc_gen.pushRelease`와 같다(`release` · 인자 `mov` · `call`, 호출 지점의 포인터 배치). pad 안의 `drop`은 `.keep`.
+- `retain`(식) → 값을 place에 만든 뒤 `retain` 문. `string`(`str` 리터럴, 0 끝 포인터), `lift`(`new` + `store`), `undef`(코드 없음),
+  같은 크기 값의 `bitcast`, `&x.f`(투영 있는 place의 `borrow`, `mir_bc.genAddressOf`: 레지스터 정렬이면 `addr` 하나, 아니면
+  `add_i16`).
+- `str` 내장 함수(`dtor_str` · `cmp_str` · `copy_str`, `bc_gen.genCallIntrinsic`)는 프레임도 스크립트 코드도 없어 terminator가 아닌
+  문장 `intrinsic`이다. 버리는 `copy_str`은 내리지 않는다(트리 경로와 같음).
+- `-v` 진단에 타입 이름을 붙였다(`return type str`, `call result Option[int]`).
+- 시험 `functions/call_managed_values.cy`.
+
+확인(Debug, `-Dmir` 인라인 켬)
+
+- 예제 셋 `fmt` · `port_scanner` · `collatz`에서 트리 경로에 남는 까닭: 반환 타입 `^T` 147 · `str` 119 · `Slice` 102, 매개변수 `str`
+  45, `str` 내장 97이 0이 됐다. 남은 것은 인라인할 호출 707, 반환 타입 `Result` 94 · 옵션 43 · 벡터 34, `init` 77(옵션 · choice),
+  `lift` 70, 옵션 지역 51, `bitcast` 27.
+- 예제의 정규화 바이트코드(트리 경로 대비): `fmt` 28,295 → 28,126, `collatz` 8,044 → 7,943, `word_count` 11,718 → 11,595. 늘어난
+  함수는 호출 인자 · 결과의 `mov`(아래 3). 문자열 인자는 `mov_3`이 되어 함수마다 +1 ~ +2.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 비스칼라 지역의 나머지: 옵션 · choice · 문자열 · `^T`. `variant` 투영, `retain` · `drop`. 포인터 배치는
-   `setSiteLayout`이 지역 타입으로 표시하므로(`mark_stack_ptr_regs`) 포인터를 품은 구조체도 같은 방식으로 된다.
+1. 옵션 · choice · `Result`: 태그 · 페이로드 필드, `init`의 `init_case`, `case`, `unwrap_nz` · `unwrap_addr`(검사하는 rvalue),
+   `release_opt`. 벡터(`index` 투영), 함수 값.
 2. main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의

@@ -215,14 +215,24 @@ pub const Stmt = struct {
         assign: struct { place: Place, rvalue: Rvalue },
         /// +1 on the reference count of the value at the place.
         retain: Place,
-        /// Ends the value at the place: its destructor runs, or its reference count goes down by 1.
-        drop: struct { place: Place, optional: bool = false, deinit: ?*cy.Func = null },
+        /// A function that the VM runs as one instruction (`bc_emit.Intrinsic`): no frame, no script code.
+        intrinsic: struct { dest: ?Place, kind: Intrinsic, args: []const Operand },
         storage_live: LocalId,
         storage_dead: LocalId,
         nop: []const u8,
         /// `breakpoint`: stops in a debugger.
         breakpoint,
     };
+};
+
+/// The `str` functions that are one instruction each (`bc_gen.genCallIntrinsic`).
+pub const Intrinsic = enum(u8) {
+    /// `@destruct[str](&s)`: releases the buffer of the string behind the pointer.
+    dtor_str,
+    /// `==` of the strings behind two pointers: a `bool`.
+    cmp_str,
+    /// `@copy[str](&s)`: the string behind the pointer, with its buffer retained.
+    copy_str,
 };
 
 pub const SwitchCase = struct {
@@ -278,6 +288,11 @@ pub const Terminator = struct {
         cancel_return,
         /// `dest` is written on the edge to `next` only.
         call: struct { dest: ?Place, callee: Callee, args: []const Operand, next: BlockId, cancel: Cancel = .none },
+        /// Ends the counted pointer (`^T`, a function value) at the place: its reference count goes down by 1, and
+        /// the last one runs `deinit` on the object under this frame (`release` of the tree IR). A terminator like
+        /// a call: a destructor that runs script code can suspend the fiber, so the site can have a cancel pad.
+        /// `optional`: a `?^T` whose none is skipped.
+        drop: struct { place: Place, optional: bool = false, deinit: *cy.Func, next: BlockId, cancel: Cancel = .none },
         /// `yield` · `await` · `suspend`. For a `yield`, `end` marks the last one, `ret_opt_t` is the `?T` the
         /// caller resumes with and `deinit` is the code that runs when the generator is destroyed while suspended
         /// here.
@@ -306,7 +321,7 @@ pub const Terminator = struct {
         return switch (self.kind) {
             .goto => 1,
             .switch_ => |s| s.cases.len + 1,
-            .call => 1,
+            .call, .drop => 1,
             .suspend_ => 1,
             .return_, .return_gen, .cancel_return, .unreachable_, .panic => 0,
         };
@@ -327,6 +342,11 @@ pub const SuccIter = struct {
                 .call => |c| switch (i) {
                     0 => c.next,
                     1 => if (c.cancel == .pad) c.cancel.pad else null,
+                    else => return null,
+                },
+                .drop => |d| switch (i) {
+                    0 => d.next,
+                    1 => if (d.cancel == .pad) d.cancel.pad else null,
                     else => return null,
                 },
                 .suspend_ => |s| switch (i) {
@@ -700,10 +720,14 @@ pub fn writeStmt(w: *std.Io.Writer, stmt: Stmt) !void {
             try w.writeAll("retain ");
             try writePlace(w, p);
         },
-        .drop => |d| {
-            try w.writeAll(if (d.optional) "drop? " else "drop ");
-            try writePlace(w, d.place);
-            if (d.deinit) |f| try w.print(" with {s}", .{f.name()});
+        .intrinsic => |x| {
+            if (x.dest) |dest| {
+                try writePlace(w, dest);
+                try w.writeAll(" = ");
+            }
+            try w.print("{s}(", .{@tagName(x.kind)});
+            try writeOperands(w, x.args);
+            try w.writeAll(")");
         },
         .storage_live => |l| try w.print("storage_live _{}", .{l}),
         .storage_dead => |l| try w.print("storage_dead _{}", .{l}),
@@ -787,6 +811,12 @@ pub fn writeTerm(w: *std.Io.Writer, term: Terminator) !void {
             try w.print(" -> bb{}", .{s.resume_});
             try writeCancel(w, s.cancel);
             if (s.deinit) |b| try w.print(" deinit bb{}", .{b});
+        },
+        .drop => |d| {
+            try w.writeAll(if (d.optional) "drop? " else "drop ");
+            try writePlace(w, d.place);
+            try w.print(" with {s} -> bb{}", .{ d.deinit.name(), d.next });
+            try writeCancel(w, d.cancel);
         },
         .unreachable_ => try w.writeAll("unreachable"),
         .panic => |msg| try w.print("panic {f}", .{std.zig.fmtString(msg)}),
@@ -951,7 +981,11 @@ const Verifier = struct {
                 return null;
             },
             .retain => |p| return self.checkPlace(p),
-            .drop => |d| return self.checkPlace(d.place),
+            .intrinsic => |x| {
+                if (self.checkOperands(x.args)) |iss| return iss;
+                if (x.dest) |dest| return self.checkPlace(dest);
+                return null;
+            },
             .storage_live, .storage_dead => |l| {
                 if (l >= body.locals.items.len) return self.issue(.bad_local, l);
                 return null;
@@ -969,6 +1003,7 @@ const Verifier = struct {
         switch (term.kind) {
             .goto, .return_, .return_gen, .cancel_return, .unreachable_, .panic => return null,
             .switch_ => |s| return self.checkOperand(s.discr),
+            .drop => |d| return self.checkPlace(d.place),
             .call => |c| {
                 switch (c.callee) {
                     .func => {},
@@ -1136,7 +1171,11 @@ const Verifier = struct {
                 };
             },
             .retain => |p| return self.placeUses(p, cur),
-            .drop => |d| return self.placeUses(d.place, cur),
+            .intrinsic => |x| {
+                if (self.operandsUse(x.args, cur)) |iss| return iss;
+                if (x.dest) |dest| return self.placeUses(dest, cur);
+                return null;
+            },
             .storage_live, .storage_dead, .nop, .breakpoint => return null,
         }
     }
@@ -1145,6 +1184,7 @@ const Verifier = struct {
         switch (term.kind) {
             .goto, .return_, .return_gen, .cancel_return, .unreachable_, .panic => return null,
             .switch_ => |s| return self.operandUses(s.discr, cur),
+            .drop => |d| return self.placeUses(d.place, cur),
             .call => |c| {
                 switch (c.callee) {
                     .func => {},

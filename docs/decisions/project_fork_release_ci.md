@@ -395,3 +395,11 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
     Windows 실기기 시험이 CI 러너를 대신하지 못한다.
 - Windows의 rename `AccessDenied`는 처음 본 것이다(0.5.6까지 같은 `build.zig`로 통과). 다시 나오면 재시도로 넘기고, 잦아지면 원인을
   본다.
+- 0.5.11은 2026-12-14에 `2d209286`로 찍었다(`build-463-2d20928`, 에셋 15개). verify 16단계 뒤 릴리스 커밋 `8accb6c3`를 push했고,
+  그 master run에서 Windows gnu · msvc가 실패했다. 12-11(O-23) run부터 이어진 실패를 릴리스 전에 보지 못한 것이다. 원인은 셋.
+  libcyber C 예제(`lib_standalone_test`)가 `WSAPoll`을 링크하지 못함(정적 lib는 `ws2_32`를 싣지 않는다), Windows 임시 경로의 `\`를
+  이스케이프로 읽은 `glob`, 디렉터리를 `CreateFileW`로 열면 `PermissionDenied`인 `hash.file`. 고친 커밋(`68cfab2e`, 리뷰 반영
+  `2d209286`)의 master run 성공 → annotated 태그 → 릴리스 run 49186154358 한 번에 성공 → `gh release edit --latest` →
+  `install.sh 0.5.11` 설치로 버전 · LSP `initialize` · 예제 확인.
+  - 교훈: 릴리스 준비 전에 `gh run list --workflow 'Latest Build'`로 master가 녹색인지 먼저 본다. 로컬 verify는 Windows를 덮지
+    않는다.

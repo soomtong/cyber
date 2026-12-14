@@ -181,6 +181,9 @@ pub const AggregateKind = enum(u8) {
 pub const Rvalue = union(enum) {
     use: Operand,
     binop: struct { op: BinOp, left: Operand, right: Operand },
+    /// `base + index * scale`, wrapping, with no overflow check: the address of an element (`bc_gen.gen_add`'s
+    /// `add_mul_i16`). The result has the type of `base`.
+    offset: struct { base: Operand, index: Operand, scale: u16 },
     unop: struct { op: UnOp, operand: Operand },
     compare: struct { cond: ir.Condition, left: Operand, right: Operand },
     cast: struct { op: CastOp, operand: Operand, to: *cy.Type },
@@ -434,6 +437,7 @@ pub const Body = struct {
         return switch (rv) {
             .use => |op| self.operandType(op),
             .binop => |b| self.operandType(b.left),
+            .offset => |o| self.operandType(o.base),
             .unop => |u| if (u.op == .is_zero) null else self.operandType(u.operand),
             .compare => null,
             .cast => |c| c.to,
@@ -623,6 +627,13 @@ pub fn writeRvalue(w: *std.Io.Writer, rv: Rvalue) !void {
             try writeOperand(w, b.left);
             try w.writeAll(", ");
             try writeOperand(w, b.right);
+        },
+        .offset => |o| {
+            try w.writeAll("offset ");
+            try writeOperand(w, o.base);
+            try w.writeAll(", ");
+            try writeOperand(w, o.index);
+            try w.print(" * {}", .{o.scale});
         },
         .unop => |u| {
             try w.print("{s} ", .{@tagName(u.op)});
@@ -902,6 +913,10 @@ const Verifier = struct {
                 }
                 return null;
             },
+            .offset => |o| {
+                if (self.checkOperand(o.base)) |iss| return iss;
+                return self.checkOperand(o.index);
+            },
             .unop => |u| return self.checkOperand(u.operand),
             .compare => |c| {
                 if (self.checkOperand(c.left)) |iss| return iss;
@@ -1107,6 +1122,7 @@ const Verifier = struct {
                 return switch (a.rvalue) {
                     .use => |op| self.operandUses(op, cur),
                     .binop => |x| self.operandUses(x.left, cur) orelse self.operandUses(x.right, cur),
+                    .offset => |x| self.operandUses(x.base, cur) orelse self.operandUses(x.index, cur),
                     .compare => |x| self.operandUses(x.left, cur) orelse self.operandUses(x.right, cur),
                     .unop => |x| self.operandUses(x.operand, cur),
                     .cast => |x| self.operandUses(x.operand, cur),

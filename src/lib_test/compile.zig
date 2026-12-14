@@ -481,6 +481,7 @@ fn count_debug_frames(vm: ?*C.VM, name: []const u8) u32 {
 }
 
 test "Bytecode inlining of functions with loops." {
+    if (cy.NoInline) return error.SkipZigTest;
     const vm = C.vm_init();
     defer C.vm_deinit(vm);
 
@@ -525,6 +526,7 @@ test "Bytecode inlining of functions with loops." {
 }
 
 test "Inline site rules." {
+    if (cy.NoInline) return error.SkipZigTest;
     const vm = C.vm_init();
     defer C.vm_deinit(vm);
 
@@ -565,6 +567,7 @@ test "Inline site rules." {
 }
 
 test "Hot callee sites." {
+    if (cy.NoInline) return error.SkipZigTest;
     const vm = C.vm_init();
     defer C.vm_deinit(vm);
 

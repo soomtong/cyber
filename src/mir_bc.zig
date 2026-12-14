@@ -45,9 +45,11 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
 
     const func = stmt.func;
     const start = try emit.beginFunc(c, func, stmt.params[0..func.sig.params_len], node);
-    var gen = Gen{ .c = c, .body = &body };
+    var gen = Gen{ .c = c, .body = &body, .param_ptrs = c.cur_proc.num_ptr_locals };
     defer gen.deinit();
     try gen.genBody();
+    // The layout of the parameters, as `beginFunc` left it.
+    c.cur_proc.num_ptr_locals = gen.param_ptrs;
     try emit.endFunc(c, func, start);
     return true;
 }
@@ -72,6 +74,14 @@ const Gen = struct {
     fixups: std.ArrayList(Fixup) = .empty,
     /// The calls with an entry in `cancel_table`, in the order of their pcs.
     cancel_sites: std.ArrayList(CancelSite) = .empty,
+    /// The locals whose storage may be live at the start of each block (`assignRegs`).
+    ins: []std.DynamicBitSetUnmanaged = &.{},
+    /// The locals whose storage may be live at the statement being generated.
+    live: std.DynamicBitSetUnmanaged = .{},
+    /// Whether a local other than a parameter can hold a pointer into the stack (`emit.may_hold_stack_ptr`).
+    has_ptr_locals: bool = false,
+    /// The parameter registers that `beginFunc` marked in the frame's pointer layout.
+    param_ptrs: usize,
 
     const CancelSite = struct {
         pc: u32,
@@ -82,6 +92,9 @@ const Gen = struct {
         const alloc = self.c.alloc;
         alloc.free(self.regs);
         alloc.free(self.block_pc);
+        for (self.ins) |*set| set.deinit(alloc);
+        alloc.free(self.ins);
+        self.live.deinit(alloc);
         self.fixups.deinit(alloc);
         self.cancel_sites.deinit(alloc);
     }
@@ -102,10 +115,13 @@ const Gen = struct {
             self.block_pc[b] = @intCast(c.buf.ops.items.len);
             const next: ?BlockId = if (i + 1 < order.len) order[i + 1] else null;
             const block = &body.blocks.items[b];
+            self.live.unsetAll();
+            self.live.setUnion(self.ins[b]);
             for (block.stmts.items) |stmt| {
                 c.curNode = stmt.node;
                 self.scratch = self.top;
                 try self.genStmt(stmt);
+                applyStorage(stmt, &self.live);
             }
             const term = block.term.?;
             c.curNode = term.node;
@@ -154,16 +170,19 @@ const Gen = struct {
         // May-live sets at the start of each block: a forward union to a fixed point.
         const order = try mir.reversePostorder(body, alloc);
         defer alloc.free(order);
-        const ins = try alloc.alloc(std.DynamicBitSetUnmanaged, nb);
+        self.ins = try alloc.alloc(std.DynamicBitSetUnmanaged, nb);
+        const ins = self.ins;
         var num_init: usize = 0;
-        defer {
+        errdefer {
             for (ins[0..num_init]) |*s| s.deinit(alloc);
             alloc.free(ins);
+            self.ins = &.{};
         }
         for (ins) |*s| {
             s.* = try .initEmpty(alloc, nl);
             num_init += 1;
         }
+        self.live = try .initEmpty(alloc, nl);
         var cur = try std.DynamicBitSetUnmanaged.initEmpty(alloc, nl);
         defer cur.deinit(alloc);
         var changed = true;
@@ -223,6 +242,7 @@ const Gen = struct {
         const first = 1 + body.num_params;
         for (first..nl) |x| {
             const size = emit.type_reg_size(body.locals.items[x].type);
+            if (emit.may_hold_stack_ptr(body.locals.items[x].type)) self.has_ptr_locals = true;
             taken.clearRetainingCapacity();
             var it = interf[x].iterator(.{});
             while (it.next()) |y| {
@@ -266,15 +286,30 @@ const Gen = struct {
         return reg;
     }
 
+    /// The register of a local's place. `p.*` is not in a register: see `isDeref`.
     fn placeReg(self: *Gen, p: mir.Place) Reg {
         std.debug.assert(p.proj.len == 0);
         return self.regs[p.local];
     }
 
-    /// The register that holds the operand's value. A constant is loaded into a scratch register.
+    /// `p.*`: the value that the pointer in local `p` points at.
+    fn isDeref(p: mir.Place) bool {
+        return p.proj.len == 1 and p.proj[0] == .deref;
+    }
+
+    /// The register that holds the operand's value. A constant, or a value behind a pointer, is loaded into a
+    /// scratch register.
     fn operandReg(self: *Gen, op: mir.Operand, node: *ast.Node) !Reg {
         switch (op) {
-            .copy, .move => |p| return self.placeReg(p),
+            .copy, .move => |p| {
+                if (isDeref(p)) {
+                    const t = self.body.placeType(p).?;
+                    const reg = try self.takeScratch(emit.type_reg_size(t));
+                    try emit.push_load(self.c, reg, self.regs[p.local], 0, t, node);
+                    return reg;
+                }
+                return self.placeReg(p);
+            },
             .constant => |k| {
                 const reg = try self.takeScratch(1);
                 try self.loadConst(reg, k, node);
@@ -307,7 +342,11 @@ const Gen = struct {
         switch (op) {
             .copy, .move => |p| {
                 const t = self.body.placeType(p).?;
-                try emit.push_mov(self.c, dst, self.placeReg(p), @intCast(emit.type_reg_size(t)), node);
+                if (isDeref(p)) {
+                    try emit.push_load(self.c, dst, self.regs[p.local], 0, t, node);
+                } else {
+                    try emit.push_mov(self.c, dst, self.placeReg(p), @intCast(emit.type_reg_size(t)), node);
+                }
             },
             .constant => |k| try self.loadConst(dst, k, node),
         }
@@ -317,7 +356,24 @@ const Gen = struct {
 
     fn genStmt(self: *Gen, stmt: mir.Stmt) !void {
         switch (stmt.kind) {
-            .assign => |a| try self.genAssign(self.body.placeType(a.place).?, self.placeReg(a.place), a.rvalue, stmt.node),
+            .assign => |a| {
+                const t = self.body.placeType(a.place).?;
+                if (isDeref(a.place)) {
+                    // `p.* = v`: the value is made in a scratch register and stored (`bc_gen.gen_set_deref`). A
+                    // local's value is stored from its register.
+                    const src = switch (a.rvalue) {
+                        .use => |op| try self.operandReg(op, stmt.node),
+                        else => b: {
+                            const reg = try self.takeScratch(emit.type_reg_size(t));
+                            try self.genAssign(t, reg, a.rvalue, stmt.node);
+                            break :b reg;
+                        },
+                    };
+                    try emit.push_store(self.c, self.regs[a.place.local], 0, src, t, stmt.node);
+                } else {
+                    try self.genAssign(t, self.placeReg(a.place), a.rvalue, stmt.node);
+                }
+            },
             .storage_live, .storage_dead => {},
             .nop => |label| try self.genNop(label, stmt.node),
             .breakpoint => try self.c.pushFCode(.trap_debug, &.{}, stmt.node),
@@ -340,6 +396,11 @@ const Gen = struct {
         switch (rv) {
             .use => |op| try self.moveTo(dst, op, node),
             .binop => |b| try self.genBinop(dst, b.op, b.left, b.right, body.operandType(b.left).?, dst_t, node),
+            .offset => |o| {
+                const base = try self.operandReg(o.base, node);
+                const index = try self.operandReg(o.index, node);
+                try c.pushCode(.add_mul_i16, &.{ dst, base, index, o.scale }, node);
+            },
             .unop => |u| {
                 const t = body.operandType(u.operand).?;
                 const src = try self.operandReg(u.operand, node);
@@ -359,6 +420,8 @@ const Gen = struct {
                 }
             },
             .compare => |cmp| try self.genCompare(dst, cmp.cond, cmp.left, cmp.right, node),
+            // The address of a local's registers (`bc_gen.genAddressOf2`).
+            .borrow => |b| try emit.push_addr(c, dst, self.placeReg(b.place), node),
             .cast => |x| {
                 const from_t = body.operandType(x.operand).?;
                 switch (x.op) {
@@ -608,6 +671,7 @@ const Gen = struct {
             try self.moveTo(@intCast(arg_reg), arg, node);
             arg_reg += size;
         }
+        try self.setSiteLayout();
         const pc: u32 = @intCast(c.buf.ops.items.len);
         try emit.pushCall(c, base, func, node);
         if (dest) |d| {
@@ -615,6 +679,25 @@ const Gen = struct {
             try emit.push_mov(c, self.placeReg(d), ret, @intCast(ret_size), node);
         }
         return pc;
+    }
+
+    /// Makes the frame's pointer layout (`ptr_layout_builder`) the one of the site being generated: the
+    /// parameters, and the locals whose storage may be live here (`bc_emit.push_site_ptr_layout`). A local that
+    /// shares its registers with another is live only where that one is not. The call frame above the locals is
+    /// the callee's.
+    fn setSiteLayout(self: *Gen) !void {
+        if (!self.has_ptr_locals) return;
+        const c = self.c;
+        const builder = &c.buf.ptr_layout_builder;
+        const base = c.cur_proc.reg_end;
+        try builder.resize(c.alloc, @max(self.top, base));
+        @memset(builder.items[base..], .{});
+        var n = self.param_ptrs;
+        var it = self.live.iterator(.{});
+        while (it.next()) |x| {
+            n += emit.mark_stack_ptr_regs(c, self.body.locals.items[x].type, self.regs[x], .{});
+        }
+        c.cur_proc.num_ptr_locals = n;
     }
 
     fn jumpTo(self: *Gen, target: BlockId, next: ?BlockId, node: *ast.Node) !void {

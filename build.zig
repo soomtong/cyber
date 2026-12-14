@@ -15,6 +15,7 @@ var vmEngine: config_.Engine = undefined;
 var testFilter: ?[]const u8 = undefined;
 var trace: bool = undefined;
 var mir: bool = undefined;
+var no_inline: bool = undefined;
 var log_mem: bool = undefined;
 var no_cache: bool = undefined;
 var test_shards: u32 = undefined;
@@ -50,6 +51,7 @@ pub fn build(b: *std.Build) !void {
     optStatic = b.option(bool, "static", "Override default lib build type: true=static, false=dynamic");
     trace = b.option(bool, "trace", "Enable tracing features.") orelse (optimize == .debug);
     mir = b.option(bool, "mir", "Generate bytecode through the mid-level IR (`src/mir_lower.zig`, `src/mir_bc.zig`).") orelse false;
+    no_inline = b.option(bool, "no-inline", "Do not inline calls in the bytecode, so that `-Dmir` tests run the MIR code of small functions.") orelse false;
     log_mem = b.option(bool, "log-mem", "Log memory traces.") orelse false;
     no_cache = b.option(bool, "no-cache", "Disable caching when running tests.") orelse false;
     test_shards = b.option(u32, "test-shards", "Processes that share the behavior tests and run at once. Default 4.") orelse 4;
@@ -509,6 +511,7 @@ fn create_lib_config(b: *std.Build, opts: Options) !*std.Build.Module {
     options.addOption(bool, "trace", opts.trace);
     options.addOption(bool, "log_mem", opts.log_mem);
     options.addOption(bool, "mir", mir);
+    options.addOption(bool, "no_inline", no_inline);
     options.addOption(bool, "is32Bit", is32Bit(opts.target));
     options.addOption(bool, "cyc", opts.cyc);
     options.addOption(bool, "ffi", opts.ffi);

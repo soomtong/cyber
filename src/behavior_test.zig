@@ -283,6 +283,9 @@ fn test_functions(run: *Runner) void {
     run.case("functions/func_union_type.cy");
     run.case("functions/func_union_type_error.cy");
     run.case("functions/stack_grow_ptr_patch.cy");
+    run.case("functions/stack_grow_local_borrow.cy");
+    run.case("functions/call_no_inline_scalar.cy");
+    run.case("functions/call_switch_scalar.cy");
     run.case("functions/closure_borrow_stack_grow.cy");
     run.case("functions/payload_borrow_stack_grow.cy");
     run.case("functions/packed_borrow_stack_grow.cy");

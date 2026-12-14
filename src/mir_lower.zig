@@ -27,6 +27,7 @@ const bt = cy.types.BuiltinTypes;
 const log = cy.log.scoped(.mir_lower);
 const cc = @import("capi.zig");
 const bc_gen = @import("bc_gen.zig");
+const bc_emit = @import("bc_emit.zig");
 
 const Chunk = cy.chunk.Chunk;
 const LocalId = mir.LocalId;
@@ -169,6 +170,14 @@ const Lowerer = struct {
                 const data = stmt.cast(.set_local);
                 try self.lowerInto(Place.of(try self.irLocal(data.id)), data.right);
             },
+            .set_deref => {
+                const data = stmt.cast(.set_deref);
+                if (!isScalar(data.right.type)) return error.MirUnsupported;
+                // The pointer first, then the value (`bc_gen.gen_set_deref`).
+                if (data.ptr.type.getRefLikeChild() != data.right.type) return error.MirUnsupported;
+                const ptr = try self.lowerPtrLocal(data.ptr);
+                try self.lowerInto(try self.derefPlace(ptr), data.right);
+            },
             .set_ret => {
                 const data = stmt.cast(.set_ret);
                 try self.lowerInto(Place.of(0), data.right);
@@ -181,6 +190,7 @@ const Lowerer = struct {
             },
             .if_block => try self.lowerIf(stmt.cast(.if_block), temps_start, node),
             .loop_block => try self.lowerLoop(stmt.cast(.loop_block), node),
+            .switch_stmt => try self.lowerSwitch(stmt.cast(.switch_stmt), node),
             .forRangeStmt => try self.lowerForRange(stmt.cast(.forRangeStmt), node),
             .block => {
                 const data = stmt.cast(.block);
@@ -255,6 +265,76 @@ const Lowerer = struct {
         const scope = self.popScope();
         // A `break` names a loop or a `block`, never the body of an `if`: its target would have no terminator.
         if (scope.brk != null) return error.MirUnsupported;
+        self.cur = after;
+    }
+
+    /// `switch` (`bc_gen.gen_switch_stmt`): the conditions of the cases are tested in order. A condition runs its
+    /// statements, then tests its value: a match goes to the case's body, a miss to the next condition. The
+    /// matches of a case with `fallthrough` go to the body of the next case. A body ends at the block after the
+    /// `switch`.
+    ///
+    ///   cond:   stmts; t = <expr>; switch t [1 => match] else next_cond
+    ///   match:  (end of t) goto body
+    ///   body:   ...; goto after
+    fn lowerSwitch(self: *Lowerer, stmt: *ir.SwitchStmt, node: *ast.Node) Error!void {
+        const cases = stmt.cases[0..stmt.numCases];
+        // Made when a body or a miss reaches the end, like the exit of a loop.
+        var after: ?BlockId = null;
+        // The match blocks of the cases since the last body: a `fallthrough` case sends them to the next body.
+        var matches: std.ArrayList(BlockId) = .empty;
+        for (cases) |case_e| {
+            // The cases after an `else` can not run (the tree generator still generates them).
+            if (self.cur == null) break;
+            const case_n = case_e.node;
+            const case = case_e.cast(.switch_case);
+            const is_else = case.numConds == 0;
+            if (!is_else) {
+                for (case.conds[0..case.numConds]) |cond_e| {
+                    const cond = cond_e.cast(.case_cond);
+                    const temps_start = self.temps.items.len;
+                    try self.lowerStmts(cond.body_head);
+                    if (self.cur == null) return error.MirUnsupported;
+                    const discr = try self.lowerOperand(cond.expr);
+                    const match = try self.body.addBlock();
+                    const miss = try self.body.addBlock();
+                    try self.switchBool(discr, match, miss, cond_e.node);
+                    self.cur = match;
+                    try self.killTemps(temps_start, cond_e.node);
+                    try matches.append(self.alloc(), match);
+                    self.cur = miss;
+                    try self.endTemps(temps_start, cond_e.node);
+                }
+                if (case.fallthrough) continue;
+            }
+            const body_b = try self.body.addBlock();
+            if (is_else) {
+                if (matches.items.len > 0) return error.MirUnsupported;
+                self.terminate(.{ .goto = body_b }, case_n);
+            }
+            for (matches.items) |m| {
+                self.body.terminate(m, .{ .goto = body_b }, case_n);
+            }
+            matches.clearRetainingCapacity();
+            const miss_cur = if (is_else) null else self.cur;
+
+            self.cur = body_b;
+            try self.pushScope(.{ .local_start = self.ir_locals.items.len });
+            try self.lowerStmts(case.body_head);
+            if (self.cur != null) {
+                try self.killLocalsFrom(self.topScope().local_start, node);
+                if (after == null) after = try self.body.addBlock();
+                self.terminate(.{ .goto = after.? }, node);
+            }
+            const scope = self.popScope();
+            if (scope.brk != null) return error.MirUnsupported;
+            self.cur = miss_cur;
+        }
+        // A `fallthrough` from the last case has no body to go to.
+        if (matches.items.len > 0) return error.MirUnsupported;
+        if (self.cur != null) {
+            if (after == null) after = try self.body.addBlock();
+            self.terminate(.{ .goto = after.? }, node);
+        }
         self.cur = after;
     }
 
@@ -427,7 +507,24 @@ const Lowerer = struct {
             .local, .const8, .const16, .const32, .const64, .truev, .falsev => {
                 return .{ .use = try self.lowerOperand(expr) };
             },
-            .add => return self.binop(.add, expr),
+            .add => {
+                // `a + i * k` with a small constant `k` is the address of an element: no overflow check on the
+                // `+` (`bc_gen.gen_add`).
+                const data: *ir.BinOp2 = @ptrCast(@alignCast(expr));
+                const r = data.right;
+                if (r.code == .mul or (r.code == .imul and bc_emit.ovfBits(expr.type) == null)) {
+                    const mul: *ir.BinOp2 = @ptrCast(@alignCast(r));
+                    if (mul.right.code == .const64) {
+                        const k = mul.right.cast(.const64).val;
+                        if (k > 0 and k <= std.math.maxInt(u16) and !data.left.type.isRefLike() and !mul.left.type.isRefLike()) {
+                            const base = try self.lowerOperand(data.left);
+                            const index = try self.lowerOperand(mul.left);
+                            return .{ .offset = .{ .base = base, .index = index, .scale = @intCast(k) } };
+                        }
+                    }
+                }
+                return self.binop(.add, expr);
+            },
             .sub => return self.binop(.sub, expr),
             .mul => return self.binop(.mul, expr),
             .imul => return self.binop(.imul, expr),
@@ -471,6 +568,7 @@ const Lowerer = struct {
             },
             .cmp => {
                 const data = expr.cast(.cmp);
+                if (data.left.type.isRefLike()) return error.MirUnsupported;
                 switch (data.cond) {
                     .eq, .ne => return error.MirUnsupported,
                     else => {},
@@ -501,6 +599,33 @@ const Lowerer = struct {
                     else => return error.MirUnsupported,
                 }
             },
+            .address_of => {
+                const inner = expr.cast(.address_of).expr;
+                switch (inner.code) {
+                    // `&x` of a local: its registers (`bc_gen.genAddressOf2`).
+                    .local => {
+                        const local = try self.irLocal(inner.cast(.local).id);
+                        if (self.body.locals.items[local].type != inner.type) return error.MirUnsupported;
+                        return .{ .borrow = .{ .kind = borrowKind(expr.type), .place = Place.of(local), .type = expr.type } };
+                    },
+                    // `&p.*` is `p`.
+                    .deref => return .{ .use = try self.lowerOperand(inner.cast(.deref).expr) },
+                    else => return error.MirUnsupported,
+                }
+            },
+            .deref => {
+                const inner = expr.cast(.deref).expr;
+                // `(&x).*` of a value local is `x` (`bc_gen.gen_deref`).
+                if (inner.code == .address_of) {
+                    const x = inner.cast(.address_of).expr;
+                    if (x.code == .local and !x.type.isRefLike() and x.type == expr.type) {
+                        return .{ .use = try self.lowerOperand(x) };
+                    }
+                }
+                if (inner.type.getRefLikeChild() != expr.type) return error.MirUnsupported;
+                const ptr = try self.lowerPtrLocal(inner);
+                return .{ .use = .{ .copy = try self.derefPlace(ptr) } };
+            },
             .f2i => return self.cast(.f2i, expr.cast(.f2i).expr, expr.type),
             .i2f => return self.cast(.i2f, expr.cast(.i2f).expr, expr.type),
             .sext, .zext => {
@@ -525,16 +650,20 @@ const Lowerer = struct {
     }
 
     fn binop2(self: *Lowerer, op: mir.BinOp, left_e: *ir.Expr, right_e: *ir.Expr) Error!Rvalue {
+        // Pointer arithmetic has a result type unlike its operands (`bc_gen.gen_add`, `add_mul_i16`).
+        if (left_e.type.isRefLike() or right_e.type.isRefLike()) return error.MirUnsupported;
         const left = try self.lowerOperand(left_e);
         const right = try self.lowerOperand(right_e);
         return .{ .binop = .{ .op = op, .left = left, .right = right } };
     }
 
     fn unop(self: *Lowerer, op: mir.UnOp, child: *ir.Expr) Error!Rvalue {
+        if (child.type.isRefLike()) return error.MirUnsupported;
         return .{ .unop = .{ .op = op, .operand = try self.lowerOperand(child) } };
     }
 
     fn cast(self: *Lowerer, op: mir.CastOp, child: *ir.Expr, to: *cy.Type) Error!Rvalue {
+        if (op != .bitcast and (child.type.isRefLike() or to.isRefLike())) return error.MirUnsupported;
         return .{ .cast = .{ .op = op, .operand = try self.lowerOperand(child), .to = to } };
     }
 
@@ -622,6 +751,20 @@ const Lowerer = struct {
     }
 
     // ---------------------------------------------------------------------------------------------- helpers
+
+    /// The local that holds the pointer `expr`: the local itself, or a temporary that the pointer is computed into.
+    fn lowerPtrLocal(self: *Lowerer, expr: *ir.Expr) Error!LocalId {
+        if (!expr.type.isRefLike()) return error.MirUnsupported;
+        if (expr.code == .local) return self.irLocal(expr.cast(.local).id);
+        const temp = try self.newTemp(expr.type, expr.node);
+        try self.lowerInto(Place.of(temp), expr);
+        return temp;
+    }
+
+    /// `ptr.*`
+    fn derefPlace(self: *Lowerer, ptr: LocalId) Error!Place {
+        return .{ .local = ptr, .proj = try self.body.dupe(mir.Proj, &.{.deref}) };
+    }
 
     fn irLocal(self: *Lowerer, id: u8) Error!LocalId {
         if (id >= self.ir_locals.items.len) return error.MirUnsupported;
@@ -713,11 +856,21 @@ fn copyOf(local: LocalId) Operand {
     return .{ .copy = Place.of(local) };
 }
 
-/// A value in one register that holds no pointer and needs no cleanup.
+/// A value in one register that needs no cleanup: a `bool`, an integer, a float, or a pointer or a borrow
+/// (`Ptr[T]`, `&T`, `&&T`).
 fn isScalar(t: *cy.Type) bool {
     return switch (t.kind()) {
         .bool, .int, .raw, .float => true,
+        .borrow, .ex_borrow, .pointer => t.size() == 8,
         else => false,
+    };
+}
+
+fn borrowKind(t: *cy.Type) mir.BorrowKind {
+    return switch (t.kind()) {
+        .borrow => .shared,
+        .ex_borrow => .exclusive,
+        else => .raw,
     };
 }
 

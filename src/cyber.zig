@@ -126,6 +126,9 @@ pub var event_id: u64 = 1;
 pub const Trace = build_config.trace;
 /// `-Dmir`: functions that the MIR lowering covers are generated through it (`bc_gen.genChunkInner`).
 pub const UseMir = build_config.mir;
+/// `-Dno-inline`: no call is inlined in the bytecode (`bc_gen.can_inline`). With `-Dmir` the tests then run the MIR
+/// code of the small functions that would be inlined.
+pub const NoInline = build_config.no_inline;
 pub const TraceRC = Trace and true;
 pub var tempBuf: [1000]u8 align(4) = undefined;
 

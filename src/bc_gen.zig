@@ -1488,6 +1488,7 @@ fn has_inline_attr(func: *cy.Func) bool {
 /// Whether `func` is a small function whose IR body only uses allowed statements and expressions.
 /// Calls inside the body are generated as calls or nested inlines. Inline sites are expanded in stack traces.
 pub fn can_inline(func: *cy.Func) bool {
+    if (cy.NoInline) return false;
     switch (func.info.bc_inline) {
         1 => return true,
         2 => return false,

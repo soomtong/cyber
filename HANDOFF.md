@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-14): 0.5.11 릴리스 준비 끝(로컬 커밋), push · 태그는 사용자 지시 대기
+# HANDOFF (2026-12-14): 0.5.11 릴리스 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -6,27 +6,21 @@
 
 ## 목표
 
-Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 지금은 0.5.10 뒤 변경을 0.5.11 패치로 내는 중이다(사용자 지시
-2026-12-14). 그 뒤 순서는 사용자 결정(2026-12-13): 새 예제 범주.
+Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0.5.11을 냈다(2026-12-14). 다음 순서는 사용자
+결정(2026-12-13): 새 예제 범주.
 
 ## 현재 브랜치
 
-`master`. origin보다 많이 앞서 있다(0.5.10 뒤 모든 커밋과 릴리스 커밋). push는 지시 때만.
+`master`, origin과 같다. push는 지시 때만.
 
 ## 현재 상태
 
-- 최근 릴리스 0.5.10(2026-12-06, 태그 `c2e4dbd0`, `build-286-c2e4dbd`). 0.5.11은 로컬 릴리스 커밋까지(버전 세 곳, 노트
-  `docs/releases/0.5.11.md`, `unreleased.md`는 머리말만). 릴리스 커밋 직전 verify 16단계 모두 rc=0(2026-12-14). 태그 · CI · GitHub 릴리스는 아직.
-- 다른 저장소(push 안 함): cyber.nvim `a55834d`(`min_lsp_version` 0.5.11. `task test`의 health 검사 하나가 이 변경 전에도
-  실패함, 원인 미조사), tars-agent `c3d5228`(TODO에 0.5.11 항목).
-
-## 0.5.11 남은 단계 (`docs/dev-notes.md` "릴리스" 3 ~ 6)
-
-1. 사용자 지시로 master push → Latest Build CI 통과 확인(wasm3 · wasi · msvc · Linux 스레드는 로컬 verify 밖)
-2. annotated 태그 `0.5.11` push → 릴리스 run 확인 → `gh release edit 0.5.11 --notes-file docs/releases/0.5.11.md --latest`
-3. `install.sh 0.5.11`을 scratchpad에 설치해 버전 · `cyber-lsp initialize` · 예제 확인
-4. 노트 머리의 태그 커밋 · 빌드 번호와 "검증" 절을 채워 커밋, `project_fork_release_ci.md`에 기록
-5. cyber.nvim · tars-agent push(지시 때)
+- 최근 릴리스 0.5.11(2026-12-14, 태그 `2d209286`, `build-463-2d20928`, Latest). 기록은 노트 "검증" 절과
+  `project_fork_release_ci.md` 끝.
+- 릴리스 커밋의 CI에서 12-11부터 이어진 Windows 실패(libcyber 예제 `ws2_32` 링크, `glob`의 Windows 경로, 디렉터리를 연
+  `hash.file`)를 태그 전에 고쳤다(`68cfab2e` · `2d209286`). 다음 릴리스 전에는 master CI가 녹색인지 먼저 본다.
+- cyber.nvim `a55834d` · tars-agent `c3d5228` push함. cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
+  하나가 이 변경 전에도 실패함(원인 미조사).
 
 ## 완료된 작업 (2026-12-14: 0.5.10 뒤 코드 리뷰와 0.5.11 준비)
 

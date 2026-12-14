@@ -118,6 +118,8 @@ ip_country) 모두 끝.
   (지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
 - [ ] numpy 같은 배열 모듈(0.6 후보): `project_std_ndarray_todo.md`의 "정할 것"을 먼저 묻는다. `random`의 가중치 선택 · 비복원 추출도 그때
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지(그쪽 `docs/TODO.md` 60행)
+- [ ] 중간 IR(MIR) 도입 시작 시점(2026-12-14 방향 결정, 미착수): `project_mid_ir.md`, 계획 `docs/specs/2026-12-14-mid-ir-plan.md`.
+  같은 날 검토만 한 것: `project_jit_gate.md`(JIT는 관문만), `project_general_purpose.md`(범용화 우선순위)
 - [ ] effect 시스템 R 채널: 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context 파라미터(B안)는 설계 문서 없음
 
 ## 열린 구멍 · 작은 할 일

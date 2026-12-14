@@ -89,6 +89,9 @@
   `cy.hasJIT`, `TestBackend.jit`, lib-test `All declarations compile.`의 `jitgen` 예외. 남긴 것: `CL_JIT` enum 값과
   `cy.Backend.jit`(ABI), CLI `-jit`과 `Compiler.compile()`의 거절 오류, 그 lib 테스트. `docs/docs.md` JIT 절은
   코드가 제거됐다고 한 문장 고쳤다.
+- 2026-12-14 검토(사용자): JIT는 구현 항목으로 넣지 않고 다시 볼 관문과 설계 제약만 둔다(`project_jit_gate.md`). 컴파일러의
+  장기 방향은 MLIR이 아니라 트리 IR과 바이트코드 사이의 중간 IR 한 층이다(`project_mid_ir.md`, 계획
+  `docs/specs/2026-12-14-mid-ir-plan.md`). 범용화에 필요한 것은 `project_general_purpose.md`.
 
 ## 따라오는 우선순위
 

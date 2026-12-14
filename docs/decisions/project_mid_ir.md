@@ -1,0 +1,73 @@
+# 중간 IR(MIR) 한 층: MLIR이 아니라 소유권을 아는 CFG IR
+
+작성일 2026-12-14. 상태: [검토] 방향 결정, 미착수. 사용자(2026-12-14): "Mojo처럼 MLIR로"가 아니라 "Swift · Rust처럼 소유권을
+아는 중간 IR 한 층"이 장기 방향이다. 작업 계획은 `docs/specs/2026-12-14-mid-ir-plan.md`. 시작 시점은 사용자가 정한다
+(`HANDOFF.md` "사용자 결정 대기").
+
+## 질문
+
+Mojo처럼 멀티레벨 IR(MLIR)을 두는 것이 장기적으로 맞는 방향인가.
+
+## 결론
+
+- MLIR 프레임워크는 쓰지 않는다. MLIR의 동기는 서로 다른 하드웨어(CPU · GPU · 가속기)와 추상 수준이 다른 연산(텐서, 루프,
+  벡터)을 한 IR에 섞어 조금씩 내리는 것이다. Cyber에는 그 동기가 없다. C++ · LLVM 의존은 작은 런타임 · 빠른 시작
+  (`project_direction.md`)과 정면으로 부딪히고, LLVM 백엔드는 이미 닫았다.
+- 대신 지금의 트리 IR과 바이트코드 사이에 중간 IR 한 층을 둔다. 기본 블록과 분기로 된 CFG, 중첩 식이 없는 3-주소 꼴,
+  place(지역 + 필드 · 원소 · deref 경로) 단위의 move · copy · borrow, 명시적 retain · release · drop을 가진다. 선례는 Rust MIR
+  (2016, NLL 2018)과 Swift SIL의 ownership SSA(OSSA)다. 둘 다 소유권 · ARC를 IR 패스로 다룬다.
+- 작업 이름은 MIR이다. Rust MIR, V. Makarov의 MIR 프로젝트와 이름이 겹치므로 코드 이름은 계획 문서의 열린 질문으로 둔다.
+
+## 근거: 한 층이 없어서 생긴 증상
+
+`src/ir.zig` 머리 주석은 "IR이 타입 검사 · 수명 · ARC · 소멸자를 맡고 코드 생성은 단순 번역"을 목표로 적는다. 실제로는 IR이
+sema 안에서 한 번에 만들어지는 트리라, 흐름에 민감한 분석과 최적화가 그 앞뒤로 흩어졌다.
+
+1. 흐름 분석을 sema의 전진 패스 한 번 안에서 손으로 한다.
+   - 갈래 안 이동(`project_last_use.md` E): `Chunk.branch_moves`에 쌓고, 갈래가 끝나면 되돌리고, `joinBranchMoves`로 합친 뒤,
+     `spliceBranchEnd`로 갈래 끝에 소멸을 잇는다. 리뷰에서 cancel pad의 지역 상태가 어긋난 panic이 나왔다.
+   - 루프 back-edge의 빌림(`project_borrow_model.md` N-46): 고정점까지 다시 검사하는 안을 "sema가 IR을 내므로 되풀이할 수
+     없다"는 이유로 버리고 거부 규칙을 택했다. 그 규칙은 소스 텍스트의 이름 세기(`countNames`는 `src/sema_stmt.zig`,
+     `codeText`는 `src/sema_borrow.zig`), 다음 줄이 `break`인지 보는 텍스트 판정(`followedByBreak`)에 기댄다. 2026-12-14에는 루프 주인 읽기의
+     텍스트 검사를 리뷰가 우회해 되돌렸다(`3f1375ab`).
+   - `deepRef`에 IR 꼴을 하나씩 더하는 방식은 리뷰가 같은 계통 구멍 13개를 더 찾았다(N-42). `HANDOFF.md` "피할 접근"이
+     "지역 흐름이 너무 많아 꼴 대조로는 닫히지 않는다"고 적는다.
+   - IR 위 역방향 활성 분석은 기각됐다(`project_last_use.md` A). 그 분석을 돌릴 CFG가 없다.
+   - 등록부 `docs/study/10-findings-register.md` 6절 N-1 ~ N-61 가운데 30건이 분류 칸에 건전성 구멍 · use-after-free로 적혀 있다
+     (2026-12-14에 센 값). 대부분 빌림 · 별칭 검사의 흐름 구멍이다.
+2. 최적화를 코드 생성기가 한다. `bc_gen`(4,507줄)이 인라인(`can_inline`, `inline_cost_fits`, `project_bc_inline.md`),
+   레코드 오프셋 접기(`fold_rec_offset`), 레지스터 필드(`project_bc_register_fields.md`)를 맡는다. 다른 소비자(미리 컴파일한
+   바이트코드의 빌드 때 최적화 `project_precompiled_bytecode.md`, JIT `project_jit_gate.md`)가 생기면 다시 구현해야 한다.
+3. sema의 빌림 · 별칭 코드가 빠르게 커진다. 2026-12-09 → 12-14 사이 `sema_alias.zig` 1,179 → 2,533줄, `sema_borrow.zig`
+   1,543 → 2,130줄.
+
+## 선택지
+
+| 안 | 장점 | 단점 | 판단 |
+| --- | --- | --- | --- |
+| A. 현상 유지 | 단계가 적어 시작이 빠르다 | 흐름 분석마다 sema에 임시 장치와 텍스트 판정이 는다. 최적화가 bc_gen에 묶인다 | 기각 |
+| B. 중간 IR 한 층(MIR · SIL 꼴) | 이동 · 초기화 · 빌림 · drop을 CFG 위 데이터 흐름(루프 고정점 포함)으로. 최적화를 백엔드와 분리 | 함수마다 lowering 비용. sema의 이동 · 빌림 로직을 옮기는 큰 작업 | 채택 |
+| C. MLIR 채택 | dialect · 패스 관리 · 검증기 · LLVM 경로 | C++ · LLVM 의존, 시작 시간, 없는 동기 | 기각 |
+| D. MLIR 개념을 Zig로(확장 가능한 dialect식 IR) | 도메인 dialect 여지 | 쓸 곳 없는 일반성. 원칙 4(작게 시작) 위반 | 기각 |
+
+## 결정 항목
+
+1. 트리 IR은 남긴다. sema가 타입 · 심볼 · 진단과 함께 만드는 지금의 IR(Rust의 THIR 자리)이고, MIR은 그 다음 단계로 내린다.
+   AST에서 MIR로 바로 가지 않는다.
+2. MIR은 SSA가 아니라 place 기반이다. 빌림 검사가 place 단위이고, 바이트코드가 레지스터 슬롯 기반이라 거의 1:1로 내려간다.
+3. 의미를 바꾸지 않는 이주부터 한다. 1 · 2단계(MIR 경유 코드 생성, 최적화 이전)는 언어 의미 · 진단을 바꾸지 않는다. 이동 ·
+   빌림 검사의 이전(3 · 4단계)은 기존 검사와 나란히 돌려(shadow) 진단 차이를 본 뒤 바꾼다.
+4. 시작 비용은 일급 지표다. 단계마다 `use os` + `print(1)`과 `cyber compile` 큰 예제의 컴파일 시간을 재고, 예산을 넘으면
+   그 단계를 기본으로 켜지 않는다(예산은 계획 문서).
+5. 바이트코드 · VM 불변식은 그대로다. 역방향 `JUMP`와 `CALL`의 검사점(interrupt · fuel), 정수 overflow panic, 스택 트레이스 ·
+   `inline_sites`, cancel pad, 평가 순서(`project_eval_order.md`), 컴파일러 한계(`project_compiler_limits.md`).
+6. 컴파일 타임 실행(`cte.zig`)은 AST를 직접 평가하므로 범위 밖이다. LSP는 `skip_codegen`으로 sema만 돌리므로, 검사가 MIR로
+   옮겨 가는 3 · 4단계에서는 `skip_codegen`도 MIR lowering과 검사를 돌려야 한다.
+
+## 관련
+
+- 작업 계획: `docs/specs/2026-12-14-mid-ir-plan.md`
+- 같은 날의 검토: `project_jit_gate.md`(JIT는 관문 항목), `project_general_purpose.md`(범용화에 필요한 것)
+- 빌림 · 이동: `project_borrow_model.md`, `project_last_use.md`, `project_alias_exclusivity.md`, `project_partial_move.md`
+- 코드 생성 최적화: `project_bc_inline.md`, `project_bc_register_fields.md`
+- 소비자 후보: `project_precompiled_bytecode.md`, `project_jit_gate.md`

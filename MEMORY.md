@@ -8,6 +8,8 @@
 - [`.zig-cache/o` 부분 정리 금지](docs/decisions/project_zig_cache_prune.md) — 산출물만 지우면 FileNotFound, `task clean`으로만
 - [fork 릴리스와 CI](docs/decisions/project_fork_release_ci.md) — 태그 push 릴리스, 빌드 번호, 재태깅, 릴리스마다 기록
 - [fork의 방향](docs/decisions/project_direction.md) — 스크립트 CLI · tars-agent 임베딩 · 백엔드 서버(개인 목표), 바이트코드 VM이 유일한 백엔드(C · LLVM · JIT 없음)
+- [범용화 검토](docs/decisions/project_general_purpose.md) — 의존성 관리 · `cyber test` 등 툴체인 · 컴파일 캐시 · 1.0 약속이 먼저(검토만)
+- [JIT 관문](docs/decisions/project_jit_gate.md) — 지금은 넣지 않음, 서버 측정에서 바이트코드 실행이 CPU 절반 이상일 때 다시, 손으로 맞추는 두 번째 구현 금지
 - [백엔드 서버](docs/decisions/project_backend_server.md) — Node.js · Bun 대체가 목표, nginx · Redis · 프로세스 다중화 뒤의 API 백엔드로 한정(2026-12-09), HTTP 서버 모듈부터
 - [0.3 → 0.4 재설계 역사](docs/history/cyber_0_3_to_0_4_overview.md) — 세 구간과 기준 커밋, 주제 문서는 `docs/history/`
 - [tree-sitter와 cyber.nvim](docs/decisions/project_tree_sitter.md) — 문법은 `exts/tree-sitter`, 고치면 커밋 뒤 nvim 쪽 `task sync`
@@ -61,6 +63,7 @@
 - [열린 범위](docs/decisions/project_open_ranges.md) — `a[..n]`, 슬라이스 인덱스 전용
 - [평가 순서](docs/decisions/project_eval_order.md) — 왼쪽에서 오른쪽(F-98), `seqFlush`
 - [수 피연산자 대칭 변환](docs/decisions/project_number_operands.md) — `i * f` = `f * i`, 컴파일 타임 수 연산(F-206 · F-207)
+- [중간 IR(MIR)](docs/decisions/project_mid_ir.md) — MLIR 아님, 소유권을 아는 place 기반 CFG IR 한 층. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`(0 ~ 5단계, 미착수)
 - [`sema.zig` 분할](docs/decisions/project_sema_split.md) — 13개 파일, 옛 이름은 `rg -n "fn name" src`
 - [세션의 뒤늦은 메서드](docs/decisions/project_session_methods.md) — F-199 · F-202, 규칙 3 · 5는 사용자 확인 전
 

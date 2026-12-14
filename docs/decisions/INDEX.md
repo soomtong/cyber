@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 149개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 152개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -17,6 +17,7 @@
 - [planned_features](project_planned_features.md) — 매뉴얼의 Planned 항목 정리
 - [tree_sitter](project_tree_sitter.md) — tree-sitter 문법 (`exts/tree-sitter`)
 - [test_leak_checks](project_test_leak_checks.md) — 메모리 누수는 테스트 실패다
+- [general_purpose](project_general_purpose.md) [검토] — 정적 타입 스크립트에서 범용 언어로: 의존성 관리 · 툴체인 명령 · 컴파일 캐시 · 1.0 약속
 
 ## 빌림 · 이동 · 메모리 모델
 
@@ -83,6 +84,7 @@
 - [global_init_order](project_global_init_order.md) — 전역 초기화 순서와 초기화식 검사
 - [compile_error_report](project_compile_error_report.md) — 컴파일 오류 요약의 ANSI 색 · 구조화된 위치 · eval 결과 주석
 - [compile_alloc_failure](project_compile_alloc_failure.md) — 컴파일 단계의 할당 실패 처리
+- [mid_ir](project_mid_ir.md) [검토] — 중간 IR(MIR) 한 층: MLIR이 아니라 소유권을 아는 CFG IR. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`
 
 ## 런타임 · 동시성
 
@@ -122,6 +124,7 @@
 - [string_interpolation](project_string_interpolation.md) — 문자열 보간 성능
 - [merge_sort](project_merge_sort.md) — `sort` · `sort_by_key`를 안정 병합 정렬로
 - [precompiled_bytecode](project_precompiled_bytecode.md) — [검토] 미리 컴파일한 바이트코드 · 단일 실행 파일, 나중에 다시 논의
+- [jit_gate](project_jit_gate.md) [검토] — JIT 컴파일러: 지금은 넣지 않고 관문(측정 조건)과 설계 제약만 둔다
 
 ## 컬렉션 · 문자열 · 수
 

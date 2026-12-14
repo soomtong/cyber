@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-63).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-64).
 
 ## 목표
 
@@ -100,7 +100,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   배치(`mir_bc.setSiteLayout`), `offset` rvalue(`add_mul_i16`), `-Dno-inline` 빌드 옵션. 기록은 계획 8절 "두 번째 조각".
 - 2026-12-14 세 번째 조각: 정리가 필요 없는 구조체(`mir_lower.isValue`), place의 `field` · `p.*` 투영(`lowerPlace`,
   `mir_bc.locate`), `init` · `init_zero`, `set_field`, 호출 · `init` 피연산자의 평가 순서(`lowerArgs`), 값 넘기기 대입 접기
-  (`mir_bc.forwardLen`), `offset`의 재해석 벗기기. 기록은 계획 8절 "세 번째 조각".
+  (`mir_bc.forwardLen`), `offset`의 재해석 벗기기(`8ee8cba9`). Fable 리뷰 반영: 받는 쪽 포인터가 place면 저장할 때 읽음
+  (`lowerDerefOf`, `deref`가 투영 어디에나), 트리 경로 인라인 몸체의 다른 시점은 등록부 N-64. 기록은 계획 8절 "세 번째 조각".
 - 덮는 범위 넓히기(계획 8절 "남은 것" 순서): 옵션 · choice · 문자열 · `^T`(`variant` 투영, `retain` · `drop`), main 블록,
   람다 · 제너레이터. 예제 셋에서 트리 경로에 남는 까닭은 반환 타입 676, 인라인할 호출 447, 매개변수 타입 84, `call` 73.
 - 호출 인자 · 결과가 임시를 거치는 `mov`(함수 17개가 +1 ~ +3)는 2단계 레지스터 합치기 항목(계획 8절 "남은 것" 3).

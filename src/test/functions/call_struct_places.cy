@@ -109,4 +109,42 @@ r := Pair{a=1, b=2, c=3}
 store(&&r, {a=4, b=5, c=6})
 test.eq(load(&r).b, 5)
 
+-- A pointer in a field of the destination is read when the value is stored, after the value: the call changes it.
+type Cell:
+    n int
+
+type Holder:
+    p Ptr[Cell]
+
+fn seth(h &&Holder, q Ptr[Cell]) -> int:
+    h.p = q
+    return 9
+
+fn set_field(a Ptr[Cell], b Ptr[Cell]):
+    h := Holder{p=a}
+    h.p.n = seth(&&h, b)
+
+fn set_deref(a Ptr[Cell], b Ptr[Cell]):
+    h := Holder{p=a}
+    h.p.* = Cell{n=seth(&&h, b)}
+
+fn add_field(a Ptr[Cell], b Ptr[Cell]):
+    h := Holder{p=a}
+    h.p.n += seth(&&h, b)
+
+c1 := Cell{n=1}
+c2 := Cell{n=2}
+set_field(*c1, *c2)
+test.eq(c1.n, 1)
+test.eq(c2.n, 9)
+c2.n = 2
+set_deref(*c1, *c2)
+test.eq(c1.n, 1)
+test.eq(c2.n, 9)
+c2.n = 2
+-- The old pointer is read for the `+`, the new one is written.
+add_field(*c1, *c2)
+test.eq(c1.n, 1)
+test.eq(c2.n, 10)
+
 --cytest: pass

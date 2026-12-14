@@ -315,29 +315,44 @@ const Gen = struct {
 
     /// Where the value of a place is. A local keeps a struct in its registers with the struct's memory layout, so a
     /// field that covers whole registers is in registers (`bc_gen.local_field_reg`). Another field of a local is
-    /// reached through the local's address, which goes to a scratch register. `p.*` and its fields are behind the
-    /// pointer in `p`.
+    /// reached through the local's address, which goes to a scratch register. After a `deref` the place is behind the
+    /// pointer: a pointer in registers is used where it is, one in memory is loaded into a scratch register.
     fn locate(self: *Gen, p: mir.Place, node: *ast.Node) !Loc {
+        const c = self.c;
+        // In registers from `base` at byte `off`, or in memory at `ptr + off`.
+        var in_mem = false;
+        var base: Reg = self.regs[p.local];
         var off: usize = 0;
-        var deref = false;
-        for (p.proj, 0..) |proj, i| {
+        var t = self.body.locals.items[p.local].type;
+        for (p.proj) |proj| {
             switch (proj) {
-                .deref => {
-                    if (i != 0) return error.Unexpected;
-                    deref = true;
+                .field => |f| {
+                    off += f.offset;
+                    t = f.type;
                 },
-                .field => |f| off += f.offset,
+                .deref => {
+                    // A pointer is 8 bytes, so in registers a pointer field covers a whole register.
+                    if (in_mem) {
+                        const ptr = try self.takeScratch(1);
+                        try emit.push_load(c, ptr, base, @intCast(off), t, node);
+                        base = ptr;
+                    } else {
+                        if (off % 8 != 0) return error.Unexpected;
+                        base += @intCast(off / 8);
+                    }
+                    in_mem = true;
+                    off = 0;
+                    t = t.getRefLikeChild() orelse return error.Unexpected;
+                },
                 else => return error.Unexpected,
             }
         }
-        const base = self.regs[p.local];
-        if (deref) return .{ .mem = .{ .ptr = base, .off = @intCast(off) } };
-        const t = self.body.placeType(p).?;
+        if (in_mem) return .{ .mem = .{ .ptr = base, .off = @intCast(off) } };
         if (off % 8 == 0 and (p.proj.len == 0 or t.size() % 8 == 0)) {
             return .{ .reg = base + @as(Reg, @intCast(off / 8)) };
         }
         const ptr = try self.takeScratch(1);
-        try emit.push_addr(self.c, ptr, base, node);
+        try emit.push_addr(c, ptr, base, node);
         return .{ .mem = .{ .ptr = ptr, .off = @intCast(off) } };
     }
 

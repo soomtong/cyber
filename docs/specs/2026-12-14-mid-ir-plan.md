@@ -360,8 +360,8 @@ Fable 리뷰(2026-12-14)를 반영한 것
 
 - 값 타입(`mir_lower.isValue`): 스칼라, 또는 관리되지 않고(`isManaged` 아님, `drop`이 없음) 복사 생성자가 없으며 필드가 모두 값
   타입인 구조체. 반환값 · 매개변수 · 지역 · 임시 · 호출 인자와 결과에 쓴다. 옵션 · choice · 문자열 · `^T`는 아직 트리 경로.
-- place(`lowerPlace`): 지역, place의 `field`, `p.*`(포인터 지역 또는 포인터를 담은 임시), `(&x).*`는 `x`. 포인터 뒤의 필드는
-  `p.*.f`(`bc_gen.fold_rec_offset`과 같음), `deref`는 투영의 맨 앞에만 온다. 필드 오프셋 합이 65535를 넘으면 트리 경로.
+- place(`lowerPlace`): 지역, place의 `field`, `p.*`(포인터 place 또는 포인터를 담은 임시), `(&x).*`는 `x`. 포인터 뒤의 필드는
+  `p.*.f`(`bc_gen.fold_rec_offset`과 같음). 마지막 `deref` 뒤 필드 오프셋 합이 65535를 넘으면 트리 경로.
   다른 식은 임시에 계산해 그 임시가 place다. `set_field`는 받는 쪽 place를 먼저 만들고 값을 계산한다(`gen_set_field`).
 - `init`(구조체만)은 `aggregate.init`, `init_zero`는 `aggregate.init_zero`(주소로 `memsetz`).
 - 바이트코드(`mir_bc.locate`): 지역은 구조체를 메모리 배치 그대로 레지스터에 두므로, 레지스터 경계에 놓이고 크기가 8의 배수인
@@ -378,6 +378,15 @@ Fable 리뷰(2026-12-14)를 반영한 것
 - `offset` rvalue에 결과 타입을 두고, 밑과 인덱스의 8바이트 재해석(`as[int] self.ptr`)은 벗겨 낸다(`stripBitcast`). 둘이 없으면
   `[]T.@index_addr`가 명령 3개 늘었다.
 - 시험 `functions/call_struct_places.cy`.
+
+Fable 리뷰(2026-12-14)를 반영한 것
+
+- 받는 쪽 포인터를 읽는 시점: `h.p.n = seth(&&h, b)`(`seth`가 `h.p`를 바꿈)에서 MIR은 `h.p`를 오른쪽 값보다 먼저 임시에 읽었고,
+  트리 경로는 저장할 때 레지스터에서 읽는다(`gen_set_field`, `gen_set_deref`). 포인터가 place(지역, 필드, `p.*`)이면 임시를 만들지
+  않고 place 안에 `deref`를 둔다(`lowerDerefOf`). 그래서 `deref`는 투영의 어디에나 올 수 있고, `mir_bc.locate`가 레지스터에 있는
+  포인터는 그 자리를, 메모리에 있는 포인터는 임시 레지스터에 읽어 쓴다. `h.p.n += x`는 옛 포인터에서 읽고 새 포인터에 쓴다
+  (트리 경로와 같음). 트리 경로의 인라인 몸체는 또 다르게 읽는다(등록부 N-64).
+- 리뷰의 나머지 시험(무작위 구조체 프로그램 300개, 패킹 필드, 포인터 뒤 필드, init 겹침, 평가 순서, 스택 이동)은 일치했다.
 
 확인(Debug, `-Dmir` 인라인 켬)
 

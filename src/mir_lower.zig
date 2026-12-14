@@ -176,8 +176,7 @@ const Lowerer = struct {
                 if (!isValue(data.right.type)) return error.MirUnsupported;
                 // The pointer first, then the value (`bc_gen.gen_set_deref`).
                 if (data.ptr.type.getRefLikeChild() != data.right.type) return error.MirUnsupported;
-                const ptr = try self.lowerPtrLocal(data.ptr);
-                try self.lowerInto(try self.derefPlace(ptr), data.right);
+                try self.lowerInto(try self.lowerDerefOf(data.ptr), data.right);
             },
             .set_field => {
                 // The receiver first, then the value (`bc_gen.gen_set_field`).
@@ -827,14 +826,17 @@ const Lowerer = struct {
                 const field = fields[data.idx];
                 if (field.type != expr.type) return error.MirUnsupported;
                 const base = if (rec_t.isRefLike())
-                    try self.derefPlace(try self.lowerPtrLocal(data.rec))
+                    try self.lowerDerefOf(data.rec)
                 else
                     try self.lowerPlace(data.rec);
-                // A field's offset is a 16-bit operand of `load` and `store`.
-                var off: usize = field.offset;
-                for (base.proj) |pr| {
-                    if (pr == .field) off += pr.field.offset;
-                }
+                // A field's offset from the last pointer is a 16-bit operand of `load` and `store`.
+                var off: usize = 0;
+                for (base.proj) |pr| switch (pr) {
+                    .field => |f| off += f.offset,
+                    .deref => off = 0,
+                    else => {},
+                };
+                off += field.offset;
                 if (off > std.math.maxInt(u16)) return error.MirUnsupported;
                 const proj = try self.alloc().alloc(mir.Proj, base.proj.len + 1);
                 @memcpy(proj[0..base.proj.len], base.proj);
@@ -850,7 +852,7 @@ const Lowerer = struct {
                     }
                 }
                 if (inner.type.getRefLikeChild() != expr.type) return error.MirUnsupported;
-                return self.derefPlace(try self.lowerPtrLocal(inner));
+                return self.lowerDerefOf(inner);
             },
             else => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
@@ -869,6 +871,23 @@ const Lowerer = struct {
         const temp = try self.newTemp(expr.type, expr.node);
         try self.lowerInto(Place.of(temp), expr);
         return temp;
+    }
+
+    /// `ptr.*` of a pointer expression. A pointer in a place (a local or a field) is read where the place is used,
+    /// like the tree generator reads it when it stores (`bc_gen.gen_set_field`, `gen_set_deref`): in `h.p.n = f(&&h)`
+    /// the call can change `h.p`. Another pointer is computed into a temporary first.
+    fn lowerDerefOf(self: *Lowerer, ptr: *ir.Expr) Error!Place {
+        if (!ptr.type.isRefLike()) return error.MirUnsupported;
+        switch (ptr.code) {
+            .local, .field, .deref => {
+                const base = try self.lowerPlace(ptr);
+                const proj = try self.alloc().alloc(mir.Proj, base.proj.len + 1);
+                @memcpy(proj[0..base.proj.len], base.proj);
+                proj[base.proj.len] = .deref;
+                return .{ .local = base.local, .proj = proj };
+            },
+            else => return self.derefPlace(try self.lowerPtrLocal(ptr)),
+        }
     }
 
     /// `ptr.*`

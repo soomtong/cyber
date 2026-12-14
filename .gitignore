@@ -1,6 +1,7 @@
 /.zig-cache/
 /zig-out/
 /zig-out-mir/
+/zig-out-mir-ni/
 /zig-pkg/
 /graveyard/
 /notes.md

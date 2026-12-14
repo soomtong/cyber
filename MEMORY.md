@@ -63,7 +63,7 @@
 - [열린 범위](docs/decisions/project_open_ranges.md) — `a[..n]`, 슬라이스 인덱스 전용
 - [평가 순서](docs/decisions/project_eval_order.md) — 왼쪽에서 오른쪽(F-98), `seqFlush`
 - [수 피연산자 대칭 변환](docs/decisions/project_number_operands.md) — `i * f` = `f * i`, 컴파일 타임 수 연산(F-206 · F-207)
-- [중간 IR(MIR)](docs/decisions/project_mid_ir.md) — MLIR 아님, 소유권을 아는 place 기반 CFG IR 한 층. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`(0 ~ 5단계, 미착수)
+- [중간 IR(MIR)](docs/decisions/project_mid_ir.md) — MLIR 아님, 소유권을 아는 place 기반 CFG IR 한 층. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`(0단계 끝, 1단계 `-Dmir` 진행 중)
 - [`sema.zig` 분할](docs/decisions/project_sema_split.md) — 13개 파일, 옛 이름은 `rg -n "fn name" src`
 - [세션의 뒤늦은 메서드](docs/decisions/project_session_methods.md) — F-199 · F-202, 규칙 3 · 5는 사용자 확인 전
 

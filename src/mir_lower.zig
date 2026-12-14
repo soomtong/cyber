@@ -1,0 +1,738 @@
+//! Tree IR → MIR (`mir.zig`): lowers one function block of the tree IR into a body of basic blocks. Step 1 of
+//! `docs/specs/2026-12-14-mid-ir-plan.md`.
+//!
+//! The lowering covers a subset of the tree IR. A function that uses anything else is left to the tree generator
+//! (`bc_gen.genFuncBlock`): `lowerFuncBlock` returns `null` for it. The subset grows until the fallback is gone.
+//!
+//! Covered now: functions (not lambdas, generators or the main block) whose locals, parameters, temporaries and
+//! return value are scalars (`bool`, integers, floats), with locals, `if`, `loop`, range `for`, `block`, `break`,
+//! `continue`, direct calls of user and host functions, and the scalar operators. A function with a call that
+//! the tree generator would inline stays on the tree IR until the MIR has its own inlining (step 2).
+//!
+//! How the tree IR maps:
+//! - A tree IR local id is a slot that `pop_locals` and the end of a block give back, so the ids are mapped to
+//!   MIR locals through a stack (`ir_locals`). Each `declare_local` makes a new MIR local.
+//! - The end of a scope, `pop_locals`, `break` and `continue` end the storage of the locals they leave
+//!   (`storage_dead`). A temporary lives until the end of its statement.
+//! - `break` and `continue` name a block by its depth from the function's block (`ir.Break.block_offset`), as the
+//!   tree generator counts `pushBlock`: the function, `if` and `switch` bodies, loops and `block`.
+//! - Statements after a `return`, `break`, `continue` or `trap` in the same list can not run and are not lowered.
+
+const std = @import("std");
+const cy = @import("cyber.zig");
+const ir = cy.ir;
+const ast = cy.ast;
+const mir = cy.mir;
+const bt = cy.types.BuiltinTypes;
+const log = cy.log.scoped(.mir_lower);
+const cc = @import("capi.zig");
+const bc_gen = @import("bc_gen.zig");
+
+const Chunk = cy.chunk.Chunk;
+const LocalId = mir.LocalId;
+const BlockId = mir.BlockId;
+const Operand = mir.Operand;
+const Place = mir.Place;
+const Rvalue = mir.Rvalue;
+
+pub const Error = error{
+    /// The function uses something the lowering does not cover yet.
+    MirUnsupported,
+} || std.mem.Allocator.Error;
+
+/// Lowers a function block. Returns `null` when the function uses something the lowering does not cover.
+pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock) std.mem.Allocator.Error!?mir.Body {
+    const func = stmt.func;
+    if (func.type != .userFunc or func.info.generator) return null;
+
+    var body = mir.Body.init(c.alloc, .func, func, stmt.base.node);
+    errdefer body.deinit();
+
+    var l = Lowerer{ .c = c, .body = &body };
+    l.lowerFunc(stmt) catch |err| switch (err) {
+        error.MirUnsupported => {
+            if (cy.Trace and cc.verbose()) {
+                std.debug.print("mir: `{s}` stays on the tree IR: {s}\n", .{ func.name(), l.fail orelse "?" });
+            }
+            body.deinit();
+            return null;
+        },
+        else => |e| return e,
+    };
+    return body;
+}
+
+const Scope = struct {
+    /// The length of `ir_locals` when the scope started: the locals it declares come after.
+    local_start: usize,
+    /// Where a `break` to the scope goes. Made at the first `break` (or the end of a body that falls through), so
+    /// a loop that no `break` leaves has no exit block.
+    brk: ?BlockId = null,
+    /// Where a `continue` to the scope goes. `null` for a scope that is not a loop.
+    cont: ?BlockId = null,
+    /// A range `for`: its continue block is made at the first use.
+    lazy_cont: bool = false,
+};
+
+const Pad = struct {
+    head: *ir.Stmt,
+    locals: []const LocalId,
+    block: BlockId,
+};
+
+const Lowerer = struct {
+    c: *Chunk,
+    body: *mir.Body,
+    /// The block that statements go to, or `null` after a terminator: the statements that follow can not run.
+    cur: ?BlockId = null,
+    /// Tree IR local id → MIR local.
+    ir_locals: std.ArrayList(LocalId) = .empty,
+    scopes: std.ArrayList(Scope) = .empty,
+    /// The temporaries of the statements being lowered. Their storage ends with the statement.
+    temps: std.ArrayList(LocalId) = .empty,
+    /// The cancel pads lowered so far: a pad's statements and the locals of its sites.
+    pads: std.ArrayList(Pad) = .empty,
+    /// Lowering the statements of a cancel pad: `ret` ends the frame of a cancelled fiber.
+    in_pad: bool = false,
+    /// The innermost tree IR node that the lowering did not cover (`-v` in a trace build).
+    fail: ?[]const u8 = null,
+
+    fn alloc(self: *Lowerer) std.mem.Allocator {
+        return self.body.allocator();
+    }
+
+    fn lowerFunc(self: *Lowerer, stmt: *ir.FuncBlock) Error!void {
+        const func = stmt.func;
+        const body = self.body;
+        const ret_t = func.sig.ret;
+        if (ret_t.kind() != .void and !isScalar(ret_t)) {
+            self.fail = "return type";
+            return error.MirUnsupported;
+        }
+        _ = try body.addLocal(.{ .type = ret_t, .kind = .ret, .node = stmt.base.node });
+
+        const params = stmt.params[0..func.sig.params_len];
+        for (params) |param| {
+            if (!isScalar(param.declType)) {
+                self.fail = "parameter type";
+                return error.MirUnsupported;
+            }
+            const id = try body.addLocal(.{ .type = param.declType, .kind = .param, .name = param.name() });
+            try self.ir_locals.append(self.alloc(), id);
+        }
+
+        self.cur = try body.addBlock();
+        try self.scopes.append(self.alloc(), .{ .local_start = self.ir_locals.items.len });
+        try self.lowerStmts(stmt.bodyHead);
+        // The tree IR ends every function with a `ret` (or a `trap`). A body that falls off its end would run into
+        // the next function's code.
+        if (self.cur != null) {
+            self.fail = "end of body";
+            return error.MirUnsupported;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------- statements
+
+    fn lowerStmts(self: *Lowerer, head: ?*ir.Stmt) Error!void {
+        var opt = head;
+        while (opt) |stmt| : (opt = stmt.next) {
+            if (self.cur == null) return;
+            try self.lowerStmt(stmt);
+        }
+    }
+
+    fn lowerStmt(self: *Lowerer, stmt: *ir.Stmt) Error!void {
+        errdefer if (self.fail == null) {
+            self.fail = @tagName(stmt.code);
+        };
+        const node = stmt.node;
+        const temps_start = self.temps.items.len;
+        switch (stmt.code) {
+            .declare_local => {
+                const data = stmt.cast(.declare_local);
+                if (!isScalar(data.decl_t)) return error.MirUnsupported;
+                if (data.id != self.ir_locals.items.len) return error.MirUnsupported;
+                const id = try self.body.addLocal(.{
+                    .type = data.decl_t,
+                    .kind = .user,
+                    .name = data.name(),
+                    .node = node,
+                });
+                try self.ir_locals.append(self.alloc(), id);
+                try self.push(.{ .storage_live = id }, node);
+                if (data.init) |init| {
+                    try self.lowerInto(Place.of(id), init);
+                }
+            },
+            .set_local => {
+                const data = stmt.cast(.set_local);
+                try self.lowerInto(Place.of(try self.irLocal(data.id)), data.right);
+            },
+            .set_ret => {
+                const data = stmt.cast(.set_ret);
+                try self.lowerInto(Place.of(0), data.right);
+            },
+            .ret => {
+                self.terminate(if (self.in_pad) .cancel_return else .return_, node);
+            },
+            .discard => {
+                try self.lowerDiscard(stmt.cast(.discard).expr);
+            },
+            .if_block => try self.lowerIf(stmt.cast(.if_block), temps_start, node),
+            .loop_block => try self.lowerLoop(stmt.cast(.loop_block), node),
+            .forRangeStmt => try self.lowerForRange(stmt.cast(.forRangeStmt), node),
+            .block => {
+                const data = stmt.cast(.block);
+                try self.pushScope(.{ .local_start = self.ir_locals.items.len });
+                try self.lowerStmts(data.bodyHead);
+                if (self.cur != null) {
+                    try self.killLocalsFrom(self.topScope().local_start, node);
+                    const after = try self.breakTarget(self.scopes.items.len - 1);
+                    self.terminate(.{ .goto = after }, node);
+                }
+                const scope = self.popScope();
+                self.cur = scope.brk;
+            },
+            .break_ => {
+                const offset = stmt.cast(.break_).block_offset;
+                if (offset >= self.scopes.items.len) return error.MirUnsupported;
+                try self.killLocalsFrom(self.scopes.items[offset].local_start, node);
+                const target = try self.breakTarget(offset);
+                self.terminate(.{ .goto = target }, node);
+            },
+            .continue_ => {
+                const offset = stmt.cast(.continue_).block_offset;
+                if (offset >= self.scopes.items.len) return error.MirUnsupported;
+                try self.killLocalsFrom(self.scopes.items[offset].local_start, node);
+                const target = try self.contTarget(offset);
+                self.terminate(.{ .goto = target }, node);
+            },
+            .pop_locals => {
+                const end = stmt.cast(.pop_locals).local_end;
+                if (end > self.ir_locals.items.len) return error.MirUnsupported;
+                try self.killLocalsFrom(end, node);
+                self.ir_locals.items.len = end;
+            },
+            .trap => {
+                self.terminate(.unreachable_, node);
+            },
+            .nop_label => {
+                // The label of a pad belongs to the chunk that analyzed it (`bc_gen.gen_nop_label`).
+                if (self.in_pad) return;
+                const data = stmt.cast(.nop_label);
+                const label = self.c.ir.buf.items[data.label_idx..data.label_idx + data.label_len];
+                try self.push(.{ .nop = label }, node);
+            },
+            else => return error.MirUnsupported,
+        }
+        try self.endTemps(temps_start, node);
+    }
+
+    fn lowerIf(self: *Lowerer, stmt: *ir.IfBlock, temps_start: usize, node: *ast.Node) Error!void {
+        // `if !x` tests `x` for false, like the tree generator's `jump_t` (`push_cond_miss_jump`).
+        var cond = stmt.cond_expr;
+        var then_value: u64 = 1;
+        if (cond.code == .unary_op and cond.cast(.unary_op).op == .lnot) {
+            cond = cond.cast(.unary_op).expr;
+            then_value = 0;
+        }
+        const discr = try self.lowerOperand(cond);
+        const then_b = try self.body.addBlock();
+        const after = try self.body.addBlock();
+        const cases = try self.body.dupe(mir.SwitchCase, &.{.{ .value = then_value, .target = then_b }});
+        self.terminate(.{ .switch_ = .{ .discr = discr, .cases = cases, .otherwise = after } }, node);
+
+        // The condition is read: its temporaries end in both successors.
+        self.cur = then_b;
+        try self.killTemps(temps_start, node);
+        try self.pushScope(.{ .local_start = self.ir_locals.items.len });
+        try self.lowerStmts(stmt.body_head);
+        if (self.cur != null) {
+            try self.killLocalsFrom(self.topScope().local_start, node);
+            self.terminate(.{ .goto = after }, node);
+        }
+        const scope = self.popScope();
+        // A `break` names a loop or a `block`, never the body of an `if`: its target would have no terminator.
+        if (scope.brk != null) return error.MirUnsupported;
+        self.cur = after;
+    }
+
+    fn lowerLoop(self: *Lowerer, stmt: *ir.LoopBlock, node: *ast.Node) Error!void {
+        const head = try self.body.addBlock();
+        self.terminate(.{ .goto = head }, node);
+        self.cur = head;
+        try self.pushScope(.{ .local_start = self.ir_locals.items.len, .cont = head });
+        try self.lowerStmts(stmt.body_head);
+        if (self.cur != null) {
+            // The tree generator has no jump back at the end of a loop body: the body ends with a `continue`.
+            // One that does not falls out of the loop.
+            try self.killLocalsFrom(self.topScope().local_start, node);
+            const exit = try self.breakTarget(self.scopes.items.len - 1);
+            self.terminate(.{ .goto = exit }, node);
+        }
+        const scope = self.popScope();
+        self.cur = scope.brk;
+    }
+
+    /// `for a..b |i|`, `for (a..b).step_by(k) |i|` (`bc_gen.gen_for_range_stmt`):
+    ///
+    ///     counter = a; end = b; step = k
+    ///   head:
+    ///     cond = counter < end           (<=, >, >= by the direction and the end)
+    ///     switch cond [1 => body] else exit
+    ///   body:
+    ///     i = counter; ...; goto cont
+    ///   cont:
+    ///     counter = wadd counter, 1; goto head
+    ///   cont (with a step: the counter stays in the range, so the loop goes back past the comparison):
+    ///     rest = wsub end, counter; fits = step ult rest (ule for an inclusive end)
+    ///     switch fits [1 => bump] else exit
+    ///   bump:
+    ///     counter = wadd counter, step; goto body
+    fn lowerForRange(self: *Lowerer, stmt: *ir.ForRangeStmt, node: *ast.Node) Error!void {
+        const i64_t = self.c.sema.i64_t;
+        if (stmt.start.type != i64_t or stmt.end.type != i64_t) return error.MirUnsupported;
+        if (stmt.step) |step| if (step.type != i64_t) return error.MirUnsupported;
+
+        const counter = try self.newTemp(i64_t, node);
+        const end = try self.newTemp(i64_t, node);
+        try self.lowerInto(Place.of(counter), stmt.start);
+        try self.lowerInto(Place.of(end), stmt.end);
+        var step: LocalId = undefined;
+        if (stmt.step) |step_expr| {
+            step = try self.newTemp(i64_t, node);
+            try self.lowerInto(Place.of(step), step_expr);
+        }
+        const cond = try self.newTemp(self.c.sema.bool_t, node);
+
+        const head = try self.body.addBlock();
+        const body_b = try self.body.addBlock();
+        const exit = try self.body.addBlock();
+        self.terminate(.{ .goto = head }, node);
+
+        self.cur = head;
+        const cmp: ir.Condition = if (stmt.increment)
+            (if (stmt.end_inclusive) .le else .lt)
+        else
+            (if (stmt.end_inclusive) .ge else .gt);
+        try self.assign(Place.of(cond), .{ .compare = .{ .cond = cmp, .left = copyOf(counter), .right = copyOf(end) } }, node);
+        try self.switchBool(copyOf(cond), body_b, exit, node);
+
+        self.cur = body_b;
+        try self.pushScope(.{ .local_start = self.ir_locals.items.len, .brk = exit, .lazy_cont = true });
+        try self.lowerStmts(stmt.declHead);
+        if (stmt.has_each_local) {
+            const each = try self.irLocal(stmt.eachLocal);
+            try self.assign(Place.of(each), .{ .use = copyOf(counter) }, node);
+        }
+        try self.lowerStmts(stmt.bodyHead);
+        if (self.cur != null) {
+            try self.killLocalsFrom(self.topScope().local_start, node);
+            const cont = try self.contTarget(self.scopes.items.len - 1);
+            self.terminate(.{ .goto = cont }, node);
+        }
+        const scope = self.popScope();
+
+        if (scope.cont) |cont| {
+            self.cur = cont;
+            if (stmt.step != null) {
+                const rest = try self.newTemp(i64_t, node);
+                const left, const right = if (stmt.increment) .{ end, counter } else .{ counter, end };
+                try self.assign(Place.of(rest), .{ .binop = .{ .op = .wsub, .left = copyOf(left), .right = copyOf(right) } }, node);
+                const fits: ir.Condition = if (stmt.end_inclusive) .ule else .ult;
+                try self.assign(Place.of(cond), .{ .compare = .{ .cond = fits, .left = copyOf(step), .right = copyOf(rest) } }, node);
+                const bump = try self.body.addBlock();
+                try self.switchBool(copyOf(cond), bump, exit, node);
+                self.cur = bump;
+                const op: mir.BinOp = if (stmt.increment) .wadd else .wsub;
+                try self.assign(Place.of(counter), .{ .binop = .{ .op = op, .left = copyOf(counter), .right = copyOf(step) } }, node);
+                self.terminate(.{ .goto = body_b }, node);
+            } else {
+                const one: u64 = if (stmt.increment) 1 else @bitCast(@as(i64, -1));
+                try self.assign(Place.of(counter), .{ .binop = .{
+                    .op = .wadd,
+                    .left = copyOf(counter),
+                    .right = .{ .constant = .{ .type = i64_t, .bits = one } },
+                } }, node);
+                self.terminate(.{ .goto = head }, node);
+            }
+        }
+        // The temporaries of the loop end with the statement (`lowerStmt`).
+        self.cur = exit;
+    }
+
+    /// `switch discr [1 => then] else otherwise`: `then` is the first successor, laid out right after.
+    fn switchBool(self: *Lowerer, discr: Operand, then: BlockId, otherwise: BlockId, node: *ast.Node) Error!void {
+        const cases = try self.body.dupe(mir.SwitchCase, &.{.{ .value = 1, .target = then }});
+        self.terminate(.{ .switch_ = .{ .discr = discr, .cases = cases, .otherwise = otherwise } }, node);
+    }
+
+    // ---------------------------------------------------------------------------------------------- expressions
+
+    /// Evaluates `expr` into `place`.
+    fn lowerInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
+        if (expr.code == .call) {
+            return self.lowerCall(expr.cast(.call), place);
+        }
+        const rv = try self.lowerRvalue(expr);
+        try self.assign(place, rv, expr.node);
+    }
+
+    /// Evaluates `expr` for its effects.
+    fn lowerDiscard(self: *Lowerer, expr: *ir.Expr) Error!void {
+        switch (expr.code) {
+            .call => return self.lowerCall(expr.cast(.call), null),
+            .voidv => return,
+            else => _ = try self.lowerOperand(expr),
+        }
+    }
+
+    /// An operand that reads the value of `expr`. A value that is not a local or a constant is computed into a
+    /// temporary first.
+    fn lowerOperand(self: *Lowerer, expr: *ir.Expr) Error!Operand {
+        switch (expr.code) {
+            .local => {
+                const data = expr.cast(.local);
+                const place = Place.of(try self.irLocal(data.id));
+                return if (data.moved) .{ .move = place } else .{ .copy = place };
+            },
+            .const8 => return self.constant(expr.type, expr.cast(.const8).val),
+            .const16 => return self.constant(expr.type, expr.cast(.const16).val),
+            .const32 => return self.constant(expr.type, expr.cast(.const32).val),
+            .const64 => return self.constant(expr.type, expr.cast(.const64).val),
+            .truev => return self.constant(expr.type, 1),
+            .falsev => return self.constant(expr.type, 0),
+            else => {
+                if (!isScalar(expr.type)) return error.MirUnsupported;
+                const temp = try self.newTemp(expr.type, expr.node);
+                try self.lowerInto(Place.of(temp), expr);
+                return .{ .move = Place.of(temp) };
+            },
+        }
+    }
+
+    fn constant(self: *Lowerer, t: *cy.Type, bits: u64) Error!Operand {
+        _ = self;
+        if (!isScalar(t)) return error.MirUnsupported;
+        return .{ .constant = .{ .type = t, .bits = bits } };
+    }
+
+    fn lowerRvalue(self: *Lowerer, expr: *ir.Expr) Error!Rvalue {
+        errdefer if (self.fail == null) {
+            self.fail = if (isScalar(expr.type)) @tagName(expr.code) else expr.type.name();
+        };
+        if (!isScalar(expr.type)) return error.MirUnsupported;
+        switch (expr.code) {
+            .local, .const8, .const16, .const32, .const64, .truev, .falsev => {
+                return .{ .use = try self.lowerOperand(expr) };
+            },
+            .add => return self.binop(.add, expr),
+            .sub => return self.binop(.sub, expr),
+            .mul => return self.binop(.mul, expr),
+            .imul => return self.binop(.imul, expr),
+            .div => return self.binop(.div, expr),
+            .idiv => return self.binop(.idiv, expr),
+            .mod => return self.binop(.mod, expr),
+            .imod => return self.binop(.imod, expr),
+            .and_op => return self.binop(.and_, expr),
+            .or_op => return self.binop(.or_, expr),
+            .xor => return self.binop(.xor, expr),
+            .lsl => return self.binop(.lsl, expr),
+            .lsr => return self.binop(.lsr, expr),
+            .asr => return self.binop(.asr, expr),
+            .fadd => return self.binop(.fadd, expr),
+            .fsub => return self.binop(.fsub, expr),
+            .fmul => return self.binop(.fmul, expr),
+            .fdiv => return self.binop(.fdiv, expr),
+            .fmod => return self.binop(.fmod, expr),
+            .binary_op => {
+                const data = expr.cast(.binary_op);
+                if (data.left.type != data.leftT or data.right.type != data.rightT) return error.MirUnsupported;
+                switch (data.op) {
+                    .pow => {
+                        // `bc_gen.genBinOp` has no float `**` opcode (`getFloatOpCode`).
+                        if (data.leftT != self.c.sema.i64_t) return error.MirUnsupported;
+                        return self.binop2(.pow, data.left, data.right);
+                    },
+                    .bitwiseXor => {
+                        if (data.leftT != self.c.sema.i64_t) return error.MirUnsupported;
+                        return self.binop2(.xor, data.left, data.right);
+                    },
+                    .equal_equal, .bang_equal => {
+                        if (!isEqComparable(data.leftT)) return error.MirUnsupported;
+                        const cond: ir.Condition = if (data.op == .equal_equal) .eq else .ne;
+                        const left = try self.lowerOperand(data.left);
+                        const right = try self.lowerOperand(data.right);
+                        return .{ .compare = .{ .cond = cond, .left = left, .right = right } };
+                    },
+                    else => return error.MirUnsupported,
+                }
+            },
+            .cmp => {
+                const data = expr.cast(.cmp);
+                switch (data.cond) {
+                    .eq, .ne => return error.MirUnsupported,
+                    else => {},
+                }
+                const left = try self.lowerOperand(data.left);
+                const right = try self.lowerOperand(data.right);
+                return .{ .compare = .{ .cond = data.cond, .left = left, .right = right } };
+            },
+            .neg => return self.unop(.neg, expr.cast(.neg).expr),
+            .not => return self.unop(.not, expr.cast(.not).expr),
+            .fneg => return self.unop(.fneg, expr.cast(.fneg).expr),
+            .fabs => return self.unop(.fabs, expr.cast(.fabs).expr),
+            .is_zero => return self.unop(.is_zero, expr.cast(.is_zero).child),
+            .unary_op => {
+                const data = expr.cast(.unary_op);
+                if (data.expr.type != data.childT) return error.MirUnsupported;
+                switch (data.op) {
+                    .lnot => return self.unop(.lnot, data.expr),
+                    .minus => {
+                        if (data.childT == self.c.sema.i64_t) return self.unop(.neg, data.expr);
+                        if (data.childT == self.c.sema.f64_t) return self.unop(.fneg, data.expr);
+                        return error.MirUnsupported;
+                    },
+                    .bitwiseNot => {
+                        if (data.childT == self.c.sema.i64_t) return self.unop(.not, data.expr);
+                        return error.MirUnsupported;
+                    },
+                    else => return error.MirUnsupported,
+                }
+            },
+            .f2i => return self.cast(.f2i, expr.cast(.f2i).expr, expr.type),
+            .i2f => return self.cast(.i2f, expr.cast(.i2f).expr, expr.type),
+            .sext, .zext => {
+                const data: *ir.Widen = if (expr.code == .sext) expr.cast(.sext) else expr.cast(.zext);
+                if (intBits(data.expr.type) != data.src_bits) return error.MirUnsupported;
+                return self.cast(if (expr.code == .sext) .sext else .zext, data.expr, expr.type);
+            },
+            .trunc => return self.cast(.trunc, expr.cast(.trunc).expr, expr.type),
+            .bitcast => return self.cast(.bitcast, expr.cast(.bitcast).expr, expr.type),
+            .cast => {
+                const data = expr.cast(.cast);
+                if (data.isRtCast) return error.MirUnsupported;
+                return self.cast(.bitcast, data.expr, expr.type);
+            },
+            else => return error.MirUnsupported,
+        }
+    }
+
+    fn binop(self: *Lowerer, op: mir.BinOp, expr: *ir.Expr) Error!Rvalue {
+        const data: *ir.BinOp2 = @ptrCast(@alignCast(expr));
+        return self.binop2(op, data.left, data.right);
+    }
+
+    fn binop2(self: *Lowerer, op: mir.BinOp, left_e: *ir.Expr, right_e: *ir.Expr) Error!Rvalue {
+        const left = try self.lowerOperand(left_e);
+        const right = try self.lowerOperand(right_e);
+        return .{ .binop = .{ .op = op, .left = left, .right = right } };
+    }
+
+    fn unop(self: *Lowerer, op: mir.UnOp, child: *ir.Expr) Error!Rvalue {
+        return .{ .unop = .{ .op = op, .operand = try self.lowerOperand(child) } };
+    }
+
+    fn cast(self: *Lowerer, op: mir.CastOp, child: *ir.Expr, to: *cy.Type) Error!Rvalue {
+        return .{ .cast = .{ .op = op, .operand = try self.lowerOperand(child), .to = to } };
+    }
+
+    /// A direct call. The statements that follow go to the block after it.
+    fn lowerCall(self: *Lowerer, call: *ir.Call, dest: ?Place) Error!void {
+        errdefer if (self.fail == null) {
+            self.fail = "call";
+        };
+        const func = call.func;
+        if (func.info.gen_intrinsic > 0 or func.info.generator) return error.MirUnsupported;
+        switch (func.type) {
+            .userFunc, .hostFunc => {},
+            else => return error.MirUnsupported,
+        }
+        // The tree generator inlines such a call (`bc_gen.gen_inline_call`). The MIR has no inlining yet (step 2
+        // of the plan), so the caller stays on the tree IR rather than lose it.
+        if (func.type == .userFunc and bc_gen.can_inline(func)) {
+            self.fail = "inline call";
+            return error.MirUnsupported;
+        }
+
+        const ret_t = func.sig.ret;
+        if (dest != null) {
+            if (!isScalar(ret_t) or call.base.type != ret_t) return error.MirUnsupported;
+        } else switch (ret_t.kind()) {
+            .void, .never => {},
+            else => if (!isScalar(ret_t)) return error.MirUnsupported,
+        }
+
+        const args = call.args[0..call.numArgs];
+        const ops = try self.alloc().alloc(Operand, args.len);
+        for (args, 0..) |arg, i| {
+            if (!isScalar(arg.type)) return error.MirUnsupported;
+            ops[i] = try self.lowerOperand(arg);
+        }
+        const cancel = try self.lowerCancel(@intFromPtr(call));
+        const next = try self.body.addBlock();
+        self.terminate(.{ .call = .{
+            .dest = dest,
+            .callee = .{ .func = func },
+            .args = ops,
+            .next = next,
+            .cancel = cancel,
+        } }, call.base.node);
+        self.cur = next;
+    }
+
+    /// Where a frame goes when its fiber is cancelled at the site whose tree IR node is at `key`
+    /// (`sema_call.semaCancelPad`). A pad is lowered once for each set of locals that are alive at its sites, like
+    /// `bc_gen.gen_cancel_pads` shares one between sites.
+    fn lowerCancel(self: *Lowerer, key: usize) Error!mir.Cancel {
+        // A call inside a pad lets the frame finish its cleanup (`bc_gen.push_cancel_site` in `cancel_replay`).
+        if (self.in_pad) return .keep;
+        const pad = self.c.cancel_pads.get(key) orelse return .none;
+        const head = switch (pad) {
+            .keep => return .keep,
+            .pad => |head| head,
+        };
+        for (self.pads.items) |p| {
+            if (p.head == head and std.mem.eql(LocalId, p.locals, self.ir_locals.items)) return .{ .pad = p.block };
+        }
+        const block = try self.body.addBlock();
+        try self.pads.append(self.alloc(), .{
+            .head = head,
+            .locals = try self.body.dupe(LocalId, self.ir_locals.items),
+            .block = block,
+        });
+
+        // The pad's statements run with the locals of the site, and its `ret` ends the frame (`cancel_return`).
+        const saved_cur = self.cur;
+        // The pad can declare locals over the site's slots: the mapping is restored, not only its length.
+        const saved_locals = try self.body.dupe(LocalId, self.ir_locals.items);
+        const saved_scopes = self.scopes.items.len;
+        const saved_in_pad = self.in_pad;
+        self.cur = block;
+        self.in_pad = true;
+        try self.lowerStmts(head);
+        if (self.cur != null) return error.MirUnsupported;
+        self.cur = saved_cur;
+        self.ir_locals.clearRetainingCapacity();
+        try self.ir_locals.appendSlice(self.alloc(), saved_locals);
+        self.scopes.items.len = saved_scopes;
+        self.in_pad = saved_in_pad;
+        return .{ .pad = block };
+    }
+
+    // ---------------------------------------------------------------------------------------------- helpers
+
+    fn irLocal(self: *Lowerer, id: u8) Error!LocalId {
+        if (id >= self.ir_locals.items.len) return error.MirUnsupported;
+        return self.ir_locals.items[id];
+    }
+
+    fn newTemp(self: *Lowerer, t: *cy.Type, node: *ast.Node) Error!LocalId {
+        const id = try self.body.addLocal(.{ .type = t, .kind = .temp, .node = node });
+        try self.temps.append(self.alloc(), id);
+        try self.push(.{ .storage_live = id }, node);
+        return id;
+    }
+
+    /// Ends the temporaries from `start` in the current block (when there is one) and forgets them.
+    fn endTemps(self: *Lowerer, start: usize, node: *ast.Node) Error!void {
+        try self.killTemps(start, node);
+        self.temps.items.len = start;
+    }
+
+    fn killTemps(self: *Lowerer, start: usize, node: *ast.Node) Error!void {
+        if (self.cur == null) return;
+        var i = self.temps.items.len;
+        while (i > start) {
+            i -= 1;
+            try self.push(.{ .storage_dead = self.temps.items[i] }, node);
+        }
+    }
+
+    /// Ends the storage of the tree IR locals from `start` in the current block. The mapping is kept: the scope
+    /// that declared them forgets them when it ends.
+    fn killLocalsFrom(self: *Lowerer, start: usize, node: *ast.Node) Error!void {
+        if (self.cur == null) return;
+        var i = self.ir_locals.items.len;
+        while (i > start) {
+            i -= 1;
+            const id = self.ir_locals.items[i];
+            if (self.body.locals.items[id].kind == .param) continue;
+            try self.push(.{ .storage_dead = id }, node);
+        }
+    }
+
+    fn pushScope(self: *Lowerer, scope: Scope) Error!void {
+        try self.scopes.append(self.alloc(), scope);
+    }
+
+    fn topScope(self: *Lowerer) *Scope {
+        return &self.scopes.items[self.scopes.items.len - 1];
+    }
+
+    /// Ends the innermost scope and forgets its locals. Their storage ended on every edge that left it.
+    fn popScope(self: *Lowerer) Scope {
+        const scope = self.scopes.pop().?;
+        self.ir_locals.items.len = scope.local_start;
+        return scope;
+    }
+
+    fn breakTarget(self: *Lowerer, idx: usize) Error!BlockId {
+        const scope = &self.scopes.items[idx];
+        if (scope.brk == null) scope.brk = try self.body.addBlock();
+        return scope.brk.?;
+    }
+
+    fn contTarget(self: *Lowerer, idx: usize) Error!BlockId {
+        const scope = &self.scopes.items[idx];
+        if (scope.cont == null) {
+            if (!scope.lazy_cont) return error.MirUnsupported;
+            scope.cont = try self.body.addBlock();
+        }
+        return scope.cont.?;
+    }
+
+    fn push(self: *Lowerer, kind: mir.Stmt.Kind, node: *ast.Node) Error!void {
+        const b = self.cur orelse return;
+        try self.body.push(b, kind, node);
+    }
+
+    fn assign(self: *Lowerer, place: Place, rv: Rvalue, node: *ast.Node) Error!void {
+        try self.push(.{ .assign = .{ .place = place, .rvalue = rv } }, node);
+    }
+
+    fn terminate(self: *Lowerer, kind: mir.Terminator.Kind, node: *ast.Node) void {
+        const b = self.cur orelse return;
+        self.body.terminate(b, kind, node);
+        self.cur = null;
+    }
+};
+
+fn copyOf(local: LocalId) Operand {
+    return .{ .copy = Place.of(local) };
+}
+
+/// A value in one register that holds no pointer and needs no cleanup.
+fn isScalar(t: *cy.Type) bool {
+    return switch (t.kind()) {
+        .bool, .int, .raw, .float => true,
+        else => false,
+    };
+}
+
+/// A scalar type that `bc_emit.pushCmp` compares.
+fn isEqComparable(t: *cy.Type) bool {
+    return switch (t.id()) {
+        bt.Bool, bt.R8, bt.I8, bt.F32, bt.F64, bt.R16, bt.I16, bt.R32, bt.I32, bt.R64, bt.I64 => true,
+        else => false,
+    };
+}
+
+fn intBits(t: *cy.Type) u32 {
+    return switch (t.kind()) {
+        .int => t.cast(.int).bits,
+        .raw => t.cast(.raw).bits,
+        else => 0,
+    };
+}

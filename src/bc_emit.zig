@@ -1094,6 +1094,70 @@ pub fn pushFuncBlockCommon(c: *Chunk, params: []align(1) const ir.FuncParam, fun
     try reserveFuncSlots(c, params, ret_t);
 }
 
+/// What `beginFunc` leaves for `endFunc`.
+pub const FuncStart = struct {
+    id: u32,
+    chk_stk_pc: usize,
+};
+
+/// Starts the code of a function: the header that holds its id, its frame with the parameters, and the stack
+/// check at its entry. The body follows, then `endFunc`.
+pub fn beginFunc(c: *Chunk, func: *cy.Func, params: []align(1) const ir.FuncParam, node: *ast.Node) !FuncStart {
+    // Reserve a nop32 inst to hold a function id to access debug info.
+    const header_pc = c.buf.ops.items.len;
+    try c.buf.pushOpSlice(.nop32, &.{0, 0});
+
+    const pc = c.buf.ops.items.len;
+    try c.buf.markers.put(c.alloc, @intCast(pc), func);
+
+    var id: u32 = undefined;
+    if (func.type == .extern_) {
+        std.debug.assert(func.data.extern_.has_impl);
+        const entry = try ensureExternFunc(c.compiler, func);
+        id = entry.vm_id;
+        c.compiler.genSymMap.getPtr(func).?.extern_func.vm_pc = @intCast(pc);
+    } else {
+        id = try ensureFunc(c.compiler, func);
+        c.compiler.genSymMap.getPtr(func).?.func.pc = @intCast(pc);
+    }
+    c.buf.setOpArgU32(header_pc + 1, id);
+    c.vm.log_tracev("gen {s} {}", .{func.name(), id});
+
+    std.debug.assert(c.vm.funcSyms.items[id].type == .null);
+
+    log.tracev("push func block: params={}, method={}, {}", .{func.sig.params_len, func.isMethod(), node});
+    try pushFuncBlockCommon(c, params, func, node);
+
+    const chk_stk_pc = c.buf.ops.items.len;
+    try c.buf.func_table.append(c.alloc, chk_stk_pc);
+    try c.pushFCode(.chk_stk, &.{ 0, 0 }, node);
+    // The parameters. A fiber that did not start yet is found at its entry (`Thread.patchFiberPtrs`).
+    try push_site_ptr_layout(c, chk_stk_pc);
+    return .{ .id = id, .chk_stk_pc = chk_stk_pc };
+}
+
+/// Ends the code of a function that `beginFunc` started: the frame size is final now.
+pub fn endFunc(c: *Chunk, func: *cy.Func, start: FuncStart) !void {
+    c.buf.ops.items[start.chk_stk_pc + 1].val = c.cur_proc.ret_size;
+
+    const stack_size = c.getMaxUsedRegisters();
+    c.buf.ops.items[start.chk_stk_pc + 2].val = stack_size;
+
+    // The generator's heap frame must cover every register the body uses, not just the params that were
+    // reserved when `ret_gen` was emitted. Locals, loop state and temps live across `yield`.
+    if (c.cur_proc.ret_gen_pc) |ret_gen_pc| {
+        c.buf.ops.items[ret_gen_pc + 3].val = stack_size;
+    }
+
+    if (func.type != .extern_) {
+        c.compiler.genSymMap.getPtr(func).?.func.end_pc = @intCast(c.buf.ops.items.len);
+    }
+
+    const rt_func = cy.vm.FuncSymbol.initFunc(undefined);
+    completeFunc(c.compiler, start.id, func, rt_func);
+    try popFuncBlockCommon(c, func);
+}
+
 pub fn popFuncBlockCommon(c: *Chunk, func: *cy.Func) !void {
     _ = func;
 

@@ -124,6 +124,8 @@ pub const hasCLI = build_config.cli;
 const build_config = @import("build_config");
 pub var event_id: u64 = 1;
 pub const Trace = build_config.trace;
+/// `-Dmir`: functions that the MIR lowering covers are generated through it (`bc_gen.genChunkInner`).
+pub const UseMir = build_config.mir;
 pub const TraceRC = Trace and true;
 pub var tempBuf: [1000]u8 align(4) = undefined;
 

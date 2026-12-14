@@ -104,9 +104,13 @@ pub const Operand = union(enum) {
     constant: Const,
 };
 
+/// `add`, `sub`, `imul` and `neg` panic on overflow for a signed integer type (`bc_emit.ovfBits`) and wrap for the
+/// other types, like the tree IR. `wadd` and `wsub` always wrap (the counter of a range `for`).
 pub const BinOp = enum(u8) {
     add,
     sub,
+    wadd,
+    wsub,
     mul,
     imul,
     div,
@@ -141,6 +145,8 @@ pub const UnOp = enum(u8) {
     fabs,
     /// Makes a `bool`.
     is_zero,
+    /// `!` of a `bool`.
+    lnot,
 };
 
 pub const CastOp = enum(u8) {

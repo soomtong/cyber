@@ -1,6 +1,6 @@
 # 중간 IR(MIR) 도입 작업 계획
 
-2026-12-14 작성. 상태: 0단계 진행 중(2026-12-14 시작, 사용자 지시). 결정과 근거는 `docs/decisions/project_mid_ir.md`.
+2026-12-14 작성. 상태: 0단계 끝, 1단계 진행 중(`-Dmir`, 2026-12-14 시작, 사용자 지시). 결정과 근거는 `docs/decisions/project_mid_ir.md`.
 코드 이름은 `mir`로 정했다(7절 1). MIR 꼴은 `src/mir.zig`가 기준이고 3절은 그 요약이다.
 
 ## 1. 목표와 비목표
@@ -249,3 +249,82 @@ Fable 리뷰(2026-12-14)를 반영한 것: 블록 배치 `mir.layout`(첫 후속
   검사가 포인터 동일성이라 트리 IR이 타입이 다른 대입을 내는 곳이 있으면 lowering 초기에 드러난다.
 - `index` 투영은 지역만 받는다. 상수 인덱스는 임시가 필요하다. vector 밖의 인덱싱은 지금처럼 호출로 남는다.
 - 덤프가 피연산자를 찍지 않는 op(`mov_n` · `const_32` · `fn_vm` · `imod` · `i2f`)는 정규화 비교로 보이지 않는다.
+
+### 1단계 (2026-12-14 시작, 진행 중)
+
+첫 조각: `-Dmir` 빌드 옵션(`cy.UseMir`), `src/mir_lower.zig`(트리 IR → MIR), `src/mir_bc.zig`(MIR → 바이트코드).
+`bc_gen.genFuncBlock`이 함수마다 MIR을 먼저 시도하고, lowering이 덮지 못하면 그 함수만 트리 경로로 생성한다. 함수의
+머리 · 꼬리(id 헤더, 매개변수, `chk_stk`, 프레임 크기 패치)는 `emit.beginFunc` · `emit.endFunc`로 옮겨 두 경로가 함께 쓴다.
+
+덮는 범위
+
+- 함수 본문만(main 블록 · 람다 · 제너레이터 제외). 반환값 · 매개변수 · 지역 · 임시가 모두 스칼라(`bool`, 정수, 실수)인 것.
+- 문장: `declare_local` · `set_local` · `set_ret` · `ret` · `discard` · `if_block` · `loop_block` · `forRangeStmt`(`step_by` 포함) ·
+  `block` · `break_` · `continue_` · `pop_locals` · `trap` · `nop_label`.
+- 식: 지역, 상수, 스칼라 산술 · 비트 · 비교(`cmp`, `binary_op`의 `==` · `!=` · `**` · `^`), 단항, 캐스트(`trunc` · `zext` ·
+  `sext` · `f2i` · `i2f` · `bitcast`, 실행 시간 검사 없는 `cast`), 사용자 · 호스트 함수의 직접 호출.
+- cancel pad: 호출의 `cancel` 간선. pad 문장을 그 지점의 지역 대응으로 한 번 내리고(머리 · 지역 대응이 같으면 공유), pad의
+  `ret`은 `cancel_return`. `bc_gen.gen_cancel_pads`처럼 본문 뒤에 놓고 `cancel_table`에 pc 순으로 넣는다. `.keep`도 같다.
+- 트리 경로가 인라인할 호출(`bc_gen.can_inline`)이 있는 함수는 트리 경로에 남긴다. MIR에 인라인이 생기는 2단계까지 성능을
+  잃지 않으려는 것이다.
+
+lowering의 규칙
+
+- 트리 IR 지역 id는 `pop_locals` · 블록 끝에서 돌려받는 슬롯이라, 스택(`ir_locals`)으로 MIR 지역에 대응한다.
+  `declare_local`마다 새 MIR 지역이다.
+- 블록 끝, `pop_locals`, `break` · `continue`가 떠나는 지역에 `storage_dead`를 둔다. 임시는 그 문장 끝까지 산다(`if` 조건의
+  임시는 두 후속 블록 머리에서 끝난다).
+- `break` · `continue`의 `block_offset`은 트리 생성기의 `pushBlock` 깊이(함수, `if` · `switch` 갈래, 루프, `block`)와 같은
+  scope 스택의 위치다. 루프 출구는 첫 `break`에서 만든다(`break` 없는 루프 뒤는 도달하지 않는다).
+- `ret` · `break` · `continue` · `trap` 뒤의 같은 목록 문장은 내리지 않는다(트리 경로는 죽은 코드로 생성했다).
+- `if !x`는 `x`를 거짓으로 시험한다(`switch x [0 => then]`, 바이트코드는 `jump_t`). `if`의 본문이 첫 후속이라 `mir.layout`이
+  바로 뒤에 놓는다.
+- 범위 `for`의 카운터 증가는 넘침 없는 `wadd`(트리 경로의 `add_i16`), `step_by`는 `wsub` · `ult`로 남은 거리를 잰다.
+
+바이트코드 생성(`mir_bc`)
+
+- 레지스터: 반환값 0, 매개변수는 호출 규약 자리. 다른 지역은 매개변수 뒤에서 저장소 수명의 간섭으로 배정한다. 블록 머리의
+  may-live 집합(전진 합집합, 고정점)에서 같은 지점에 함께 살 수 있는 쌍을 간섭으로 두고, 지역 순서대로 이웃이 쓰지 않는 가장
+  낮은 레지스터를 고른다.
+- 지역 위: 명령에 필요한 상수의 임시 레지스터, 호출 프레임(반환값, 호출 정보 4칸, 인자). 호스트 함수 호출의 오류 집합
+  검사(`push_chk_err_set`)도 같다. 버리는 호출도 반환 칸을 잡는다(피호출자가 `base` 아래에 쓴다).
+- 블록 배치는 `mir.layout`. 다음 블록으로 가는 `goto`는 점프가 없다. 앞으로 가는 점프는 대상이 놓일 때 고치고, 뒤로 가는
+  것은 역방향 `jump`(검사점). `jump_t` · `jump_f`는 앞으로만 가므로 뒤쪽 대상은 반대 시험으로 역방향 `jump`를 건너뛴다.
+- 상수 오른쪽 피연산자의 `add` · `wadd`는 `add_i16`(`_ovf`), `and_`는 `and_64`. 비교 · 나눗셈의 폭 확장은 트리 경로처럼
+  피연산자 레지스터에서 제자리로.
+- trace 빌드는 내린 몸체마다 `mir.verify`를 돌려 문제가 있으면 MIR 덤프와 함께 panic한다. `-v`로 실행하면 트리 경로에 남은
+  함수와 그 까닭(덮지 못한 첫 트리 IR 노드)을 찍는다.
+
+확인(2026-12-14, Debug)
+
+- `zig build test -Dmir`: behavior 1,570개 · trace · lsp · cli 시험 통과. lib 시험 하나("Bytecode inlining of functions with
+  loops.")가 실패해서 인라인할 호출이 있는 함수를 트리 경로에 남기게 했다.
+- 67개 예제의 정규화 바이트코드: 코드가 달라진 함수는 예제마다 10 ~ 54개이고, 명령 수는 모든 예제에서 줄었다(죽은 `ret` · `trap`,
+  범위 `for`의 카운터 복사가 빠짐).
+
+Fable 리뷰(2026-12-14)를 반영한 것
+
+- 상수 적재: `const_16` · `const_32`는 아래 16 · 32비트만 쓴다. 64비트 타입(`r64` 등)의 65536 이상은 `const_64`로(값이 아니라
+  타입 크기로 고른다). 고치기 전에는 `r64` 덧셈이 위 32비트에 쓰레기를 남겼다.
+- 상수 오른쪽 `add`의 `add_i16`: 트리 경로처럼 64비트 상수만. `i8`의 -1(`const8` 255)이 즉시값 +255가 되어 거짓
+  'Integer overflow.'가 났다.
+- 넘침 검사 · 실수 폭 · `asr` 폭은 결과 타입으로, 확장 폭은 피연산자 타입으로(트리 경로와 같은 기준).
+- `f64` `**`는 받지 않는다(트리 경로에도 opcode가 없다). `if` 본문을 가리키는 `break`는 받지 않는다(종결자 없는 블록이 됨).
+- cancel pad: pad 안의 호출은 `.keep`(트리 경로의 `cancel_replay_keeps`), pad 안의 `nop_label`은 건너뜀, pad가 지역을 덮어써도
+  지역 대응을 내용째 되돌린다.
+- 시험: 인라인되는 작은 함수는 호출 지점에서 트리 IR로 펼쳐지므로 MIR 코드가 실행되지 않는다. 매개변수를 9개로 두어 인라인을
+  막은 `src/test/functions/call_no_inline_scalar.cy`를 더했다. MIR 코드를 넓게 실행하려면 인라인을 끄는 시험 옵션이 필요하다.
+- 남긴 우려: 블록 배치가 달라 아주 큰 함수에서 'Function body too large'가 한쪽에서만 날 수 있다. 포인터 지역을 덮을 때
+  `add_mul_i16`(넘침 검사 없음)과 결과 타입이 다른 `add`를 다시 본다.
+
+남은 것(덮는 범위를 넓힐 순서)
+
+1. 비스칼라 지역: 구조체 · 옵션 · 문자열 · 포인터. 예제 셋(`fmt` · `port_scanner` · `collatz`)에서 트리 경로에 남은 함수의
+   까닭은 반환 타입 1,021 · 매개변수 타입 727, 나머지(지역 선언 20, 인라인할 호출 12 등)는 수십 건이다. place의 `field` · `deref` 투영, `retain` · `drop`, 호출 지점별 포인터
+   배치(`push_site_ptr_layout`, 지금은 스칼라뿐이라 없음)를 그 지점의 may-live 지역으로 만든다.
+2. `switch_stmt` · `case_cond`, `and` · `or` 단락 평가, main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` ·
+   `await`.
+3. 캐스트 임시의 `mov`: `as[Raw] x` 같은 재해석이 임시와 `mov`를 남긴다(`int.umul`이 명령 2개 늘어남). 2단계 복사 전파나
+   레지스터 합치기(coalescing)로 없앤다.
+4. 인라인을 끄는 시험 옵션(예: 환경 변수)으로 `-Dmir` 시험이 MIR 코드를 실제로 실행하게 한다.
+5. 덮는 범위가 넓어지면 벤치(`bench_baseline.sh`)와 컴파일 시간을 잰다.

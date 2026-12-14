@@ -1,0 +1,664 @@
+//! MIR → bytecode. Step 1 of `docs/specs/2026-12-14-mid-ir-plan.md`: with `-Dmir` a function that the lowering
+//! covers (`mir_lower.zig`) is generated from its MIR body, and the rest stays with the tree generator
+//! (`bc_gen.zig`). Both write through the emitter (`bc_emit.zig`).
+//!
+//! - Registers. The return value and the parameters are where the call convention puts them (`emit.beginFunc`).
+//!   Every other local gets registers after the parameters. Two locals share registers when their storage is
+//!   never live at the same point: the may-live sets of a forward data flow over `storage_live` and
+//!   `storage_dead` give the interference, and a greedy pass picks the lowest registers that are free.
+//! - Above the locals: constants that an instruction needs in a register, and the frame of a call (its return
+//!   value, call info and arguments, `emit.beginCall`).
+//! - Blocks are laid out by `mir.layout`. A `goto` to the next block is no jump. A jump forward is patched when its
+//!   target is placed, a jump back is a backward `jump` (a checkpoint, `Chunk.pushJumpBackTo`).
+
+const std = @import("std");
+const cy = @import("cyber.zig");
+const ir = cy.ir;
+const ast = cy.ast;
+const mir = cy.mir;
+const bt = cy.types.BuiltinTypes;
+const emit = @import("bc_emit.zig");
+const mir_lower = @import("mir_lower.zig");
+const log = cy.log.scoped(.mir_bc);
+
+const Chunk = cy.chunk.Chunk;
+const Reg = emit.Reg;
+const LocalId = mir.LocalId;
+const BlockId = mir.BlockId;
+
+/// Generates a function block through the MIR. Returns false when the lowering does not cover the function: the
+/// tree generator generates it then.
+pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
+    var body = (try mir_lower.lowerFuncBlock(c, stmt)) orelse return false;
+    defer body.deinit();
+
+    if (cy.Trace) {
+        if (try mir.verify(&body, c.alloc)) |issue| {
+            var buf: std.Io.Writer.Allocating = .init(c.alloc);
+            defer buf.deinit();
+            mir.write(&body, &buf.writer) catch {};
+            std.debug.panic("MIR of `{s}`: {s} (bb{} stmt {?} local {?})\n{s}", .{
+                stmt.func.name(), issue.kind.message(), issue.block, issue.stmt, issue.local, buf.written(),
+            });
+        }
+    }
+
+    const func = stmt.func;
+    const start = try emit.beginFunc(c, func, stmt.params[0..func.sig.params_len], node);
+    var gen = Gen{ .c = c, .body = &body };
+    defer gen.deinit();
+    try gen.genBody();
+    try emit.endFunc(c, func, start);
+    return true;
+}
+
+const Fixup = struct {
+    pc: u32,
+    kind: enum { jump, cond },
+    target: BlockId,
+    node: *ast.Node,
+};
+
+const Gen = struct {
+    c: *Chunk,
+    body: *const mir.Body,
+    /// The first register of each local.
+    regs: []Reg = &.{},
+    /// The first register above the locals.
+    top: Reg = 0,
+    /// The next free scratch register of the instruction being generated.
+    scratch: Reg = 0,
+    block_pc: []u32 = &.{},
+    fixups: std.ArrayList(Fixup) = .empty,
+    /// The calls with an entry in `cancel_table`, in the order of their pcs.
+    cancel_sites: std.ArrayList(CancelSite) = .empty,
+
+    const CancelSite = struct {
+        pc: u32,
+        cancel: mir.Cancel,
+    };
+
+    fn deinit(self: *Gen) void {
+        const alloc = self.c.alloc;
+        alloc.free(self.regs);
+        alloc.free(self.block_pc);
+        self.fixups.deinit(alloc);
+        self.cancel_sites.deinit(alloc);
+    }
+
+    fn genBody(self: *Gen) !void {
+        const c = self.c;
+        const body = self.body;
+        try self.assignRegs();
+
+        const order = try mir.layout(body, c.alloc);
+        defer c.alloc.free(order);
+
+        const unset = std.math.maxInt(u32);
+        self.block_pc = try c.alloc.alloc(u32, body.blocks.items.len);
+        @memset(self.block_pc, unset);
+
+        for (order, 0..) |b, i| {
+            self.block_pc[b] = @intCast(c.buf.ops.items.len);
+            const next: ?BlockId = if (i + 1 < order.len) order[i + 1] else null;
+            const block = &body.blocks.items[b];
+            for (block.stmts.items) |stmt| {
+                c.curNode = stmt.node;
+                self.scratch = self.top;
+                try self.genStmt(stmt);
+            }
+            const term = block.term.?;
+            c.curNode = term.node;
+            self.scratch = self.top;
+            try self.genTerm(term, next);
+        }
+
+        for (self.fixups.items) |f| {
+            const target = self.block_pc[f.target];
+            std.debug.assert(target != unset and target > f.pc);
+            switch (f.kind) {
+                .jump => c.buf.ops.items[f.pc + 1].val = try c.checkJump(target - f.pc, Chunk.max_jump, f.node),
+                .cond => c.buf.ops.items[f.pc + 2].val = try c.checkJump(target - f.pc, Chunk.max_cond_jump, f.node),
+            }
+        }
+
+        // The pads are laid out after the body (`mir.layout`), so the table stays sorted by pc.
+        for (self.cancel_sites.items) |site| {
+            const pad: u32 = switch (site.cancel) {
+                .none => continue,
+                .keep => cy.bytecode.PcCancelPad.keep,
+                .pad => |b| self.block_pc[b],
+            };
+            try c.buf.cancel_table.append(c.alloc, .{ .pc = site.pc, .pad = pad });
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- registers
+
+    /// Gives each local its registers (see the file comment) and sets `top`.
+    fn assignRegs(self: *Gen) !void {
+        const c = self.c;
+        const alloc = c.alloc;
+        const body = self.body;
+        const nl = body.locals.items.len;
+        const nb = body.blocks.items.len;
+
+        self.regs = try alloc.alloc(Reg, nl);
+        // The return value is at 0, the parameters where `beginFunc` reserved them.
+        self.regs[0] = 0;
+        for (0..body.num_params) |i| {
+            self.regs[1 + i] = emit.toLocalReg(c, @intCast(i));
+        }
+        const base: usize = c.cur_proc.reg_end;
+
+        // May-live sets at the start of each block: a forward union to a fixed point.
+        const order = try mir.reversePostorder(body, alloc);
+        defer alloc.free(order);
+        const ins = try alloc.alloc(std.DynamicBitSetUnmanaged, nb);
+        var num_init: usize = 0;
+        defer {
+            for (ins[0..num_init]) |*s| s.deinit(alloc);
+            alloc.free(ins);
+        }
+        for (ins) |*s| {
+            s.* = try .initEmpty(alloc, nl);
+            num_init += 1;
+        }
+        var cur = try std.DynamicBitSetUnmanaged.initEmpty(alloc, nl);
+        defer cur.deinit(alloc);
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (order) |b| {
+                cur.unsetAll();
+                cur.setUnion(ins[b]);
+                const block = &body.blocks.items[b];
+                for (block.stmts.items) |stmt| applyStorage(stmt, &cur);
+                var it = block.term.?.successors();
+                while (it.next()) |succ| {
+                    if (!cur.subsetOf(ins[succ])) {
+                        ins[succ].setUnion(cur);
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // Interference: two locals interfere when both may be live at one point. At the start of a block every
+        // pair of live locals, and at a `storage_live` the new local with the live ones.
+        const interf = try alloc.alloc(std.DynamicBitSetUnmanaged, nl);
+        var num_interf: usize = 0;
+        defer {
+            for (interf[0..num_interf]) |*s| s.deinit(alloc);
+            alloc.free(interf);
+        }
+        for (interf) |*s| {
+            s.* = try .initEmpty(alloc, nl);
+            num_interf += 1;
+        }
+        for (order) |b| {
+            cur.unsetAll();
+            cur.setUnion(ins[b]);
+            var it = cur.iterator(.{});
+            while (it.next()) |x| interf[x].setUnion(cur);
+            for (body.blocks.items[b].stmts.items) |stmt| {
+                switch (stmt.kind) {
+                    .storage_live => |x| {
+                        interf[x].setUnion(cur);
+                        var it2 = cur.iterator(.{});
+                        while (it2.next()) |y| interf[y].set(x);
+                        cur.set(x);
+                    },
+                    .storage_dead => |x| cur.unset(x),
+                    else => {},
+                }
+            }
+        }
+
+        // Greedy: in order, the lowest registers that no assigned neighbor holds.
+        var top = base;
+        const Range = struct { start: usize, end: usize };
+        var taken: std.ArrayList(Range) = .empty;
+        defer taken.deinit(alloc);
+        const first = 1 + body.num_params;
+        for (first..nl) |x| {
+            const size = emit.type_reg_size(body.locals.items[x].type);
+            taken.clearRetainingCapacity();
+            var it = interf[x].iterator(.{});
+            while (it.next()) |y| {
+                if (y < first or y >= x or y == x) continue;
+                const ysize = emit.type_reg_size(body.locals.items[y].type);
+                try taken.append(alloc, .{ .start = self.regs[y], .end = self.regs[y] + ysize });
+            }
+            std.mem.sort(Range, taken.items, {}, struct {
+                fn lessThan(_: void, a: Range, b: Range) bool {
+                    return a.start < b.start;
+                }
+            }.lessThan);
+            var reg = base;
+            for (taken.items) |r| {
+                if (reg + size <= r.start) break;
+                if (r.end > reg) reg = r.end;
+            }
+            if (reg + size > emit.max_frame_regs) return self.frameTooLarge(body.locals.items[x].node);
+            self.regs[x] = @intCast(reg);
+            top = @max(top, reg + size);
+        }
+        self.top = @intCast(top);
+        self.reach(top);
+    }
+
+    fn frameTooLarge(self: *Gen, node: ?*ast.Node) anyerror {
+        const c = self.c;
+        return c.reportErrorFmt("The function's locals and temporaries are too large. A function frame can hold at most 65535 slots of 8 bytes. Keep large data in a slice (`[]T`).", &.{}, node orelse c.cur_proc.debugNode);
+    }
+
+    /// The frame reaches register `end` (exclusive).
+    fn reach(self: *Gen, end: usize) void {
+        if (end > self.c.cur_proc.max_regs) self.c.cur_proc.max_regs = @intCast(end);
+    }
+
+    fn takeScratch(self: *Gen, size: usize) !Reg {
+        const reg = self.scratch;
+        if (@as(usize, reg) + size > emit.max_frame_regs) return self.frameTooLarge(self.c.curNode);
+        self.scratch += @intCast(size);
+        self.reach(self.scratch);
+        return reg;
+    }
+
+    fn placeReg(self: *Gen, p: mir.Place) Reg {
+        std.debug.assert(p.proj.len == 0);
+        return self.regs[p.local];
+    }
+
+    /// The register that holds the operand's value. A constant is loaded into a scratch register.
+    fn operandReg(self: *Gen, op: mir.Operand, node: *ast.Node) !Reg {
+        switch (op) {
+            .copy, .move => |p| return self.placeReg(p),
+            .constant => |k| {
+                const reg = try self.takeScratch(1);
+                try self.loadConst(reg, k, node);
+                return reg;
+            },
+        }
+    }
+
+    /// Loads a constant like the tree generator's `gen_const*`: `const_16` only writes 16 bits and `const_32` 32, so
+    /// a 64-bit type takes `const_64` past 16 bits.
+    fn loadConst(self: *Gen, dst: Reg, k: mir.Const, node: *ast.Node) !void {
+        const c = self.c;
+        if (k.type.kind() == .bool) {
+            try c.pushCode(if (k.bits != 0) .true else .false, &.{dst}, node);
+        } else if (k.type.id() == bt.I64) {
+            try emit.genConstInt(c, @bitCast(k.bits), emit.GenValue.initTemp(dst), node);
+        } else if (k.bits <= std.math.maxInt(u16)) {
+            try c.pushCode(.const_16, &.{ dst, @intCast(k.bits) }, node);
+        } else if (k.type.size() <= 4) {
+            const pc = c.buf.ops.items.len;
+            try c.pushCode(.const_32, &.{ dst, 0, 0 }, node);
+            c.buf.setOpArgU32(pc + 2, @truncate(k.bits));
+        } else {
+            try emit.genConst64_(c, k.bits, dst, node);
+        }
+    }
+
+    /// Writes the operand's value to `dst`.
+    fn moveTo(self: *Gen, dst: Reg, op: mir.Operand, node: *ast.Node) !void {
+        switch (op) {
+            .copy, .move => |p| {
+                const t = self.body.placeType(p).?;
+                try emit.push_mov(self.c, dst, self.placeReg(p), @intCast(emit.type_reg_size(t)), node);
+            },
+            .constant => |k| try self.loadConst(dst, k, node),
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- statements
+
+    fn genStmt(self: *Gen, stmt: mir.Stmt) !void {
+        switch (stmt.kind) {
+            .assign => |a| try self.genAssign(self.body.placeType(a.place).?, self.placeReg(a.place), a.rvalue, stmt.node),
+            .storage_live, .storage_dead => {},
+            .nop => |label| try self.genNop(label, stmt.node),
+            .breakpoint => try self.c.pushFCode(.trap_debug, &.{}, stmt.node),
+            .retain, .drop => return error.Unexpected,
+        }
+    }
+
+    fn genNop(self: *Gen, label: []const u8, node: *ast.Node) !void {
+        const c = self.c;
+        const res = try c.buf.getOrPushConstString(label);
+        const ptr_len = (@as(u64, @intFromPtr(res.slice.ptr)) & 0xffffffffffff) | (@as(u64, res.slice.len) << 48);
+        const pc = c.buf.ops.items.len;
+        try c.pushCode(.nops, &.{ 0, 0, 0, 0 }, node);
+        c.buf.setOpArgU64(pc + 1, ptr_len);
+    }
+
+    fn genAssign(self: *Gen, dst_t: *cy.Type, dst: Reg, rv: mir.Rvalue, node: *ast.Node) !void {
+        const c = self.c;
+        const body = self.body;
+        switch (rv) {
+            .use => |op| try self.moveTo(dst, op, node),
+            .binop => |b| try self.genBinop(dst, b.op, b.left, b.right, body.operandType(b.left).?, dst_t, node),
+            .unop => |u| {
+                const t = body.operandType(u.operand).?;
+                const src = try self.operandReg(u.operand, node);
+                switch (u.op) {
+                    .neg => {
+                        if (emit.ovfBits(dst_t)) |bits| {
+                            try c.pushFCode(.neg_ovf, &.{ dst, src, bits }, node);
+                        } else {
+                            try emit.pushInlineUnExpr(c, .neg, dst, src, node);
+                        }
+                    },
+                    .not => try emit.pushInlineUnExpr(c, .not, dst, src, node),
+                    .fneg => try emit.pushInlineUnExpr(c, if (t.id() == bt.F64) .fneg else .fneg32, dst, src, node),
+                    .fabs => try c.pushCode(if (t.id() == bt.F64) .fabs else .f32abs, &.{ dst, src }, node),
+                    .is_zero => try c.pushCode(.is_zero, &.{ dst, src }, node),
+                    .lnot => try c.pushCode(.lnot, &.{ dst, src }, node),
+                }
+            },
+            .compare => |cmp| try self.genCompare(dst, cmp.cond, cmp.left, cmp.right, node),
+            .cast => |x| {
+                const from_t = body.operandType(x.operand).?;
+                switch (x.op) {
+                    .trunc, .bitcast => try self.moveTo(dst, x.operand, node),
+                    .sext, .zext => {
+                        const src = try self.operandReg(x.operand, node);
+                        const bits: u8 = @intCast(intBits(from_t));
+                        if (x.op == .sext) {
+                            try emit.push_sext(c, dst, src, bits, node);
+                        } else {
+                            try emit.push_zext(c, dst, src, bits, node);
+                        }
+                    },
+                    .f2i => {
+                        const src = try self.operandReg(x.operand, node);
+                        try c.pushFCode(if (from_t.id() == bt.F64) .f2i else .f32_2i, &.{ dst, src }, node);
+                    },
+                    .i2f => {
+                        const src = try self.operandReg(x.operand, node);
+                        // The upper bits of a narrow int register are undefined (`bc_gen.gen_i2f`).
+                        switch (from_t.kind()) {
+                            .int => {
+                                const bits = from_t.cast(.int).bits;
+                                if (bits < 64) try emit.push_sext(c, src, src, @intCast(bits), node);
+                            },
+                            .raw => {
+                                const bits = from_t.cast(.raw).bits;
+                                if (bits < 64) try emit.push_zext(c, src, src, @intCast(bits), node);
+                            },
+                            else => {},
+                        }
+                        const unsigned = from_t.kind() == .raw and from_t.cast(.raw).bits == 64;
+                        const to_f64 = x.to.id() == bt.F64;
+                        const op: cy.OpCode = if (unsigned) (if (to_f64) .u2f else .u2f32) else (if (to_f64) .i2f else .i2f32);
+                        try c.pushCode(op, &.{ dst, src }, node);
+                    },
+                    .cast => return error.Unexpected,
+                }
+            },
+            else => return error.Unexpected,
+        }
+    }
+
+    /// `t` is the type of the left operand, `res_t` the type of the result. Like the tree generator, the result type
+    /// decides overflow checks and the float width, the operand type the width of the extensions.
+    fn genBinop(self: *Gen, dst: Reg, op: mir.BinOp, left: mir.Operand, right: mir.Operand, t: *cy.Type, res_t: *cy.Type, node: *ast.Node) !void {
+        const c = self.c;
+        const ovf_bits = emit.ovfBits(res_t);
+        // `a + k` with a small constant is one `add_i16` (`bc_gen.gen_add`), `a && k` one `and_64` (`gen_and`). The
+        // tree generator does this for a 64-bit constant (`const64`) only: the immediate is not extended from a
+        // narrower width.
+        if (right == .constant and right.constant.type.size() == 8) {
+            const k = right.constant.bits;
+            switch (op) {
+                .add, .wadd => {
+                    const ki: i64 = @bitCast(k);
+                    if (ki >= std.math.minInt(i16) and ki <= std.math.maxInt(i16)) {
+                        const l = try self.operandReg(left, node);
+                        const imm: i16 = @intCast(ki);
+                        if (op == .add and ovf_bits != null) {
+                            try c.pushFCode(.add_i16_ovf, &.{ dst, l, @bitCast(imm), ovf_bits.? }, node);
+                        } else {
+                            try c.pushCode(.add_i16, &.{ dst, l, @bitCast(imm) }, node);
+                        }
+                        return;
+                    }
+                },
+                .and_ => {
+                    const l = try self.operandReg(left, node);
+                    const pc = c.buf.len();
+                    try c.pushCode(.and_64, &.{ dst, l, 0, 0, 0, 0 }, node);
+                    c.buf.setOpArgU64(pc + 3, k);
+                    return;
+                },
+                else => {},
+            }
+        }
+
+        const l = try self.operandReg(left, node);
+        const r = try self.operandReg(right, node);
+        const f64_ = res_t.id() == bt.F64;
+        switch (op) {
+            .add, .sub, .imul => {
+                const code: cy.OpCode, const ovf: cy.OpCode = switch (op) {
+                    .add => .{ .add, .add_ovf },
+                    .sub => .{ .sub, .sub_ovf },
+                    else => .{ .imul, .mul_ovf },
+                };
+                if (ovf_bits) |bits| {
+                    try c.pushFCode(ovf, &.{ dst, l, r, bits }, node);
+                } else {
+                    try self.bin(code, dst, l, r, node);
+                }
+            },
+            .wadd => try self.bin(.add, dst, l, r, node),
+            .wsub => try self.bin(.sub, dst, l, r, node),
+            .mul => try self.bin(.mul, dst, l, r, node),
+            .div => try self.widthBin(.div, false, dst, l, r, t, node),
+            .mod => try self.widthBin(.mod, false, dst, l, r, t, node),
+            .imod => try self.widthBin(.imod, true, dst, l, r, t, node),
+            .lsl => try self.widthBin(.lsl, false, dst, l, r, t, node),
+            .lsr => try self.widthBin(.lsr, false, dst, l, r, t, node),
+            .idiv => {
+                const bits: u16 = @intCast(t.cast(.int).bits);
+                if (bits < 64) {
+                    try emit.push_sext(c, l, l, @intCast(bits), node);
+                    try emit.push_sext(c, r, r, @intCast(bits), node);
+                }
+                try c.pushFCode(.idiv, &.{ dst, l, r, bits }, node);
+            },
+            .asr => try c.pushCode(.asr, &.{ dst, l, r, @intCast(res_t.cast(.int).bits) }, node),
+            .and_ => try self.bin(.and_, dst, l, r, node),
+            .or_ => try self.bin(.or_, dst, l, r, node),
+            .xor => try self.bin(.xor, dst, l, r, node),
+            .pow => try self.bin(.pow, dst, l, r, node),
+            .fadd => try self.bin(if (f64_) .fadd else .fadd32, dst, l, r, node),
+            .fsub => try self.bin(if (f64_) .fsub else .fsub32, dst, l, r, node),
+            .fmul => try self.bin(if (f64_) .fmul else .fmul32, dst, l, r, node),
+            .fdiv => try self.bin(if (f64_) .fdiv else .fdiv32, dst, l, r, node),
+            .fmod => try self.bin(if (f64_) .fmod else .fmod32, dst, l, r, node),
+        }
+    }
+
+    fn bin(self: *Gen, code: cy.OpCode, dst: Reg, l: Reg, r: Reg, node: *ast.Node) !void {
+        try self.c.pushFCode(code, &.{ dst, l, r }, node);
+    }
+
+    /// `bc_gen.gen_width_binop`: the operands are extended in place from the int's width first.
+    fn widthBin(self: *Gen, code: cy.OpCode, signed: bool, dst: Reg, l: Reg, r: Reg, t: *cy.Type, node: *ast.Node) !void {
+        const c = self.c;
+        const bits = switch (t.kind()) {
+            .int, .raw => intBits(t),
+            else => 64,
+        };
+        if (bits < 64) {
+            if (signed) {
+                try emit.push_sext(c, l, l, @intCast(bits), node);
+                try emit.push_sext(c, r, r, @intCast(bits), node);
+            } else {
+                try emit.push_zext(c, l, l, @intCast(bits), node);
+                try emit.push_zext(c, r, r, @intCast(bits), node);
+            }
+        }
+        try self.bin(code, dst, l, r, node);
+    }
+
+    /// `bc_gen.genCompare`, and `==` · `!=` as `bc_gen.genBinOp`.
+    fn genCompare(self: *Gen, dst: Reg, cond_: ir.Condition, left: mir.Operand, right: mir.Operand, node: *ast.Node) !void {
+        var cond = cond_;
+        const c = self.c;
+        const t = self.body.operandType(left).?;
+        const l = try self.operandReg(left, node);
+        const r = try self.operandReg(right, node);
+        switch (cond) {
+            .eq, .ne => {
+                try emit.pushCmp(c, t, dst, l, r, node);
+                if (cond == .ne) try c.pushFCode(.lnot, &.{ dst, dst }, node);
+                return;
+            },
+            else => {},
+        }
+        if (t.kind() == .float) {
+            const f64_ = t.id() == bt.F64;
+            const code: cy.OpCode = switch (cond) {
+                .lt => if (f64_) .flt else .flt32,
+                .le => if (f64_) .fle else .fle32,
+                .gt => if (f64_) .fgt else .fgt32,
+                .ge => if (f64_) .fge else .fge32,
+                else => return error.Unexpected,
+            };
+            try c.pushCode(code, &.{ dst, l, r }, node);
+            return;
+        }
+        const bits = intBits(t);
+        if (bits < 64) {
+            if (cond.isUnsigned()) {
+                try emit.push_zext(c, l, l, @intCast(bits), node);
+                try emit.push_zext(c, r, r, @intCast(bits), node);
+            } else {
+                try emit.push_sext(c, l, l, @intCast(bits), node);
+                try emit.push_sext(c, r, r, @intCast(bits), node);
+            }
+        }
+        const code: cy.OpCode = switch (cond) {
+            .ult => .ult,
+            .lt => .lt,
+            .ule => .ule,
+            .le => .le,
+            .ugt => .ugt,
+            .gt => .gt,
+            .uge => .uge,
+            .ge => .ge,
+            else => return error.Unexpected,
+        };
+        try c.pushCode(code, &.{ dst, l, r }, node);
+    }
+
+    // ------------------------------------------------------------------------------------------- terminators
+
+    fn genTerm(self: *Gen, term: mir.Terminator, next: ?BlockId) !void {
+        const c = self.c;
+        const node = term.node;
+        switch (term.kind) {
+            .goto => |b| try self.jumpTo(b, next, node),
+            .switch_ => |s| {
+                if (s.cases.len != 1) return error.Unexpected;
+                const case = s.cases[0];
+                const reg = try self.operandReg(s.discr, node);
+                // A bool: `jump_t` · `jump_f`. The block after this one is reached by falling through.
+                if (next == case.target) {
+                    try self.condJump(reg, case.value == 0, s.otherwise, node);
+                } else {
+                    try self.condJump(reg, case.value != 0, case.target, node);
+                    try self.jumpTo(s.otherwise, next, node);
+                }
+            },
+            // A cancel pad returns like the end of the function (`bc_gen.gen_ret` in `cancel_replay`).
+            .return_, .cancel_return => try emit.push_ret(c, c.cur_proc.ret_size, node),
+            .unreachable_ => try c.pushFCode(.trap, &.{}, node),
+            .call => |call| {
+                const pc = try self.genCall(call.dest, call.callee, call.args, node);
+                if (call.cancel != .none) {
+                    try self.cancel_sites.append(c.alloc, .{ .pc = pc, .cancel = call.cancel });
+                }
+                try self.jumpTo(call.next, next, node);
+            },
+            else => return error.Unexpected,
+        }
+    }
+
+    /// The call frame starts above the locals: the return value, the call info with the callee slot
+    /// (`emit.beginCall`), then the arguments.
+    /// Returns the pc of the call instruction.
+    fn genCall(self: *Gen, dest: ?mir.Place, callee: mir.Callee, args: []const mir.Operand, node: *ast.Node) !u32 {
+        const c = self.c;
+        const func = switch (callee) {
+            .func => |f| f,
+            else => return error.Unexpected,
+        };
+        const ret_size = emit.type_reg_size(func.sig.ret);
+        const ret = try self.takeScratch(ret_size);
+        const base = try self.takeScratch(4);
+        var arg_reg: usize = base + 4;
+        for (args) |arg| {
+            const size = emit.type_reg_size(self.body.operandType(arg).?);
+            _ = try self.takeScratch(size);
+            try self.moveTo(@intCast(arg_reg), arg, node);
+            arg_reg += size;
+        }
+        const pc: u32 = @intCast(c.buf.ops.items.len);
+        try emit.pushCall(c, base, func, node);
+        if (dest) |d| {
+            if (func.type == .hostFunc) try emit.push_chk_err_set(c, ret, func, node);
+            try emit.push_mov(c, self.placeReg(d), ret, @intCast(ret_size), node);
+        }
+        return pc;
+    }
+
+    fn jumpTo(self: *Gen, target: BlockId, next: ?BlockId, node: *ast.Node) !void {
+        if (next == target) return;
+        const c = self.c;
+        if (self.isPlaced(target)) {
+            try c.pushJumpBackTo(self.block_pc[target], node);
+            return;
+        }
+        const pc = try c.pushEmptyJump(node);
+        try self.fixups.append(c.alloc, .{ .pc = pc, .kind = .jump, .target = target, .node = node });
+    }
+
+    /// Jumps to `target` when `reg` is `when` (a `jump_t` or a `jump_f`). These only jump forward: a target behind
+    /// is reached by skipping a backward `jump` with the opposite test.
+    fn condJump(self: *Gen, reg: Reg, when: bool, target: BlockId, node: *ast.Node) !void {
+        const c = self.c;
+        if (self.isPlaced(target)) {
+            const pc = if (when) try c.pushEmptyJumpNotCond(reg, node) else try c.pushEmptyJumpCond(reg, node);
+            try c.pushJumpBackTo(self.block_pc[target], node);
+            try c.patchJumpNotCondToCurPc(pc, node);
+            return;
+        }
+        const pc = if (when) try c.pushEmptyJumpCond(reg, node) else try c.pushEmptyJumpNotCond(reg, node);
+        try self.fixups.append(c.alloc, .{ .pc = pc, .kind = .cond, .target = target, .node = node });
+    }
+
+    fn isPlaced(self: *Gen, b: BlockId) bool {
+        return self.block_pc[b] != std.math.maxInt(u32);
+    }
+};
+
+fn applyStorage(stmt: mir.Stmt, cur: *std.DynamicBitSetUnmanaged) void {
+    switch (stmt.kind) {
+        .storage_live => |l| cur.set(l),
+        .storage_dead => |l| cur.unset(l),
+        else => {},
+    }
+}
+
+fn intBits(t: *cy.Type) u32 {
+    return switch (t.kind()) {
+        .int => t.cast(.int).bits,
+        .raw => t.cast(.raw).bits,
+        else => 64,
+    };
+}

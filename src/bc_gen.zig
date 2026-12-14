@@ -12,6 +12,7 @@ const v = cy.fmt.v;
 const ast = cy.ast;
 
 const emit = @import("bc_emit.zig");
+const mir_bc = @import("mir_bc.zig");
 const Reg = emit.Reg;
 const Proc = emit.Proc;
 const LocalSlot = emit.LocalSlot;
@@ -322,66 +323,19 @@ fn mainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
 }
 
 pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !void {
-    const func = stmt.func;
-
     // Skip if marked as skip (usually for one-off compile-time functions)
     if (stmt.skip) {
         return;
     }
 
-    // Reserve a nop32 inst to hold a function id to access debug info.
-    const header_pc = c.buf.ops.items.len;
-    try c.buf.pushOpSlice(.nop32, &.{0, 0});
-
-    const pc = c.buf.ops.items.len;
-    try c.buf.markers.put(c.alloc, @intCast(pc), func);
-
-    var id: u32 = undefined;
-    if (func.type == .extern_) {
-        std.debug.assert(func.data.extern_.has_impl);
-        const entry = try emit.ensureExternFunc(c.compiler, func);
-        id = entry.vm_id;
-        c.compiler.genSymMap.getPtr(func).?.extern_func.vm_pc = @intCast(pc);
-    } else {
-        id = try emit.ensureFunc(c.compiler, func);
-        c.compiler.genSymMap.getPtr(func).?.func.pc = @intCast(pc);
+    if (cy.UseMir) {
+        if (try mir_bc.genFuncBlock(c, stmt, node)) return;
     }
-    c.buf.setOpArgU32(header_pc + 1, id);
-    c.vm.log_tracev("gen {s} {}", .{stmt.func.name(), id});
-    
-    std.debug.assert(c.vm.funcSyms.items[id].type == .null);
 
-    const params = stmt.params[0..func.sig.params_len];
-
-    try pushFuncBlock(c, stmt, params, node);
-
-    const chk_stk_pc = c.buf.ops.items.len;
-    try c.buf.func_table.append(c.alloc, chk_stk_pc);
-    try c.pushFCode(.chk_stk, &.{ 0, 0 }, node);
-    // The parameters. A fiber that did not start yet is found at its entry (`Thread.patchFiberPtrs`).
-    try emit.push_site_ptr_layout(c, chk_stk_pc);
-
+    const start = try emit.beginFunc(c, stmt.func, stmt.params[0..stmt.func.sig.params_len], node);
     try genStmts(c, stmt.bodyHead);
     try gen_cancel_pads(c);
-
-    c.buf.ops.items[chk_stk_pc + 1].val = c.cur_proc.ret_size;
-
-    const stack_size = c.getMaxUsedRegisters();
-    c.buf.ops.items[chk_stk_pc + 2].val = stack_size;
-
-    // The generator's heap frame must cover every register the body uses, not just the params that were
-    // reserved when `ret_gen` was emitted. Locals, loop state and temps live across `yield`.
-    if (c.cur_proc.ret_gen_pc) |ret_gen_pc| {
-        c.buf.ops.items[ret_gen_pc + 3].val = stack_size;
-    }
-
-    if (func.type != .extern_) {
-        c.compiler.genSymMap.getPtr(func).?.func.end_pc = @intCast(c.buf.ops.items.len);
-    }
-
-    const rt_func = cy.vm.FuncSymbol.initFunc(undefined);
-    emit.completeFunc(c.compiler, id, func, rt_func);
-    try emit.popFuncBlockCommon(c, func);
+    try emit.endFunc(c, stmt.func, start);
 }
 
 fn gen_breakpoint(c: *Chunk, node: *ast.Node) !void {
@@ -1533,7 +1487,7 @@ fn has_inline_attr(func: *cy.Func) bool {
 
 /// Whether `func` is a small function whose IR body only uses allowed statements and expressions.
 /// Calls inside the body are generated as calls or nested inlines. Inline sites are expanded in stack traces.
-fn can_inline(func: *cy.Func) bool {
+pub fn can_inline(func: *cy.Func) bool {
     switch (func.info.bc_inline) {
         1 => return true,
         2 => return false,
@@ -2653,11 +2607,6 @@ fn gen_switch_stmt(c: *Chunk, stmt: *ir.SwitchStmt, node: *ast.Node) !void {
         try c.patchJumpToCurPc(pc.jumpToEndPc, node);
     }
     c.listDataStack.items.len = caseBodyEndJumpsStart;
-}
-
-pub fn pushFuncBlock(c: *Chunk, data: *ir.FuncBlock, params: []align(1) const ir.FuncParam, node: *ast.Node) !void {
-    log.tracev("push func block: params={}, method={}, {}", .{data.func.sig.params_len, data.func.isMethod(), node});
-    try emit.pushFuncBlockCommon(c, params, data.func, node);
 }
 
 fn gen_lambda(c: *Chunk, expr: *ir.Lambda, cstr: Cstr, node: *ast.Node) !GenValue {

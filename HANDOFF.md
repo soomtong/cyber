@@ -89,30 +89,26 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 - [x] 0단계: 기준선(`src/tools/bench_baseline.sh`), `bc_gen.zig` → 트리 순회 + `bc_emit.zig`(방출기) 분리(67개 예제의
   정규화 바이트코드 같음), 정규화 덤프 `src/tools/bc_norm.py`, `src/mir.zig`(모델 · 출력기 · 검증기) + `lib_test/mir.zig`
-- [ ] 1단계: `src/mir_lower.zig`(트리 IR → MIR), `src/mir_bc.zig`(MIR → 바이트코드, `mir.layout` 배치), `-Dmir` 빌드
-  옵션으로 `compiler.zig`의 `bcgen.genAll` 자리에서 가름. 계획 4절 1단계와 8절 "1단계로 넘긴 것"을 먼저 읽는다.
+- [ ] 1단계 진행 중: `-Dmir`(`cy.UseMir`) 뒤에 `src/mir_lower.zig` · `src/mir_bc.zig`. `bc_gen.genFuncBlock`이 함수마다
+  MIR을 먼저 시도하고 못 내리면 그 함수만 트리 경로로. 함수 머리 · 꼬리는 `emit.beginFunc` · `emit.endFunc`. 첫 범위와 규칙,
+  확인 결과, 넓힐 순서는 계획 8절 "1단계". `zig build test -Dmir` 통과(인라인할 호출이 있는 함수는 트리 경로에 남김).
 
-### 1단계 시작점
+### 1단계 다음 할 일
 
-- 읽을 곳
-  - 트리 IR: `src/ir.zig`의 `StmtCode` · `ExprCode`와 각 struct. 함수 목록은 `c.ir.func_blocks`(`funcBlock` · `mainBlock`).
-  - 생성기: `src/bc_gen.zig`의 `genStmt`(문장 분기) · `genExpr`(식 분기) · `genFuncBlock` · `mainBlock`. 제어 흐름은
-    `gen_if_block` · `gen_switch_stmt` · `gen_loop_block` · `gen_for_range_stmt` · `gen_break`(`block_offset`, `blockJumpStack`).
-    cancel pad는 `push_cancel_site` · `gen_cancel_pads`(트리 문장을 다시 생성), 인라인은 `gen_inline_call`.
-  - 방출기: `src/bc_emit.zig`(`prepareAll` · `finishChunk(c, funcs)` · `finishAll`, `beginCall` · `endCall`, `reserve_reg`).
-  - MIR: `src/mir.zig`(모델 · `layout` · `verify`), 시험 `src/lib_test/mir.zig`.
-- 끼울 자리
-  - 빌드 옵션: `build.zig`의 `b.option(bool, ...)`(44행 근처)과 `options.addOption`(476행 근처, `trace`처럼).
-  - 갈림: `src/compiler.zig` 1181행 `try bcgen.genAll(self);`. MIR 경로도 `emit.prepareAll` → 청크별 생성 → `finishAll`
-    순서를 지킨다(`bc_gen.genAll` 참고).
-- 순서 제안: 식 · 문장의 작은 부분집합(정수 산술, 지역, `if` · 루프, 직접 호출, `ret`)부터 내리고, 못 내리는 함수는 그
-  함수만 트리 경로로 생성하는 대체 경로를 두어 처음부터 `task test`가 돌게 한다. 덮는 범위를 넓히며 대체를 줄인다.
+- 덮는 범위 넓히기(계획 8절 "남은 것" 순서): 비스칼라 지역(구조체 · 옵션 · 문자열 · 포인터, place 투영, `retain` · `drop`,
+  호출 지점별 포인터 배치), `switch_stmt` · `case_cond` · 단락 평가, main 블록, 람다 · 제너레이터.
+- 시험의 빈 곳(리뷰 지적): 인라인되는 작은 함수는 MIR 코드가 실행되지 않는다. 인라인을 끄는 시험 옵션을 먼저 두면
+  `-Dmir` 시험이 MIR 코드를 넓게 돈다. 지금은 매개변수 9개로 인라인을 막은 `functions/call_no_inline_scalar.cy`뿐이다.
 - 확인 명령
-  - 생성 코드 비교: 같은 최적화 모드로 두 바이너리를 만들고 `cyber compile examples/X.cy > A 2>&1` 뒤
-    `python3 src/tools/bc_norm.py diff A B`. 67개 예제 전체를 도는 반복문은 계획 8절 방식.
-  - 시간: `src/tools/bench_baseline.sh <ReleaseSafe cyber> <out>`. 두 바이너리를 같은 세션에서 번갈아 잰다. 기준선은
-    계획 8절 표(`use os` + `print(1)` 9.6 ms).
-  - MIR 시험: `task test:lib FILTER=MIR`. 1단계 완료 기준은 계획 4절(기본 · `-Dmir` 두 번 `task test`, 누수 0, trace 일치).
+  - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히).
+  - 덮은 범위: Debug `-Dmir` 바이너리에 `-v`를 주면 트리 경로에 남은 함수마다 `mir: ... stays on the tree IR: <까닭>` 한 줄.
+  - 생성 코드 비교: 같은 최적화 모드로 두 바이너리의 `cyber compile examples/X.cy` 뒤 `python3 src/tools/bc_norm.py diff A B`.
+  - 시험: `zig build test -Dmir`(약 15분). 시간: `src/tools/bench_baseline.sh <ReleaseSafe cyber> <out>`, 기준선은 계획 8절 표.
+  - trace 빌드는 내린 몸체마다 `mir.verify`가 돌고, 어긋나면 MIR 덤프와 함께 panic한다.
+- 비스칼라로 넓힐 때 읽을 곳: `bc_gen.zig`의 `gen_field` · `fold_rec_offset` · `gen_init` · `gen_init_to` · `gen_deref` ·
+  `gen_set_field` · `pushRelease`, `bc_emit.zig`의 `mark_stack_ptr_regs` · `push_site_ptr_layout` · `push_load` · `push_store`.
+  포인터 배치는 지금 트리 경로가 `ptr_layout_builder`를 레지스터 예약과 함께 갱신하는 방식이라, MIR에서는 지점의 may-live
+  지역으로 만든다. 1단계 완료 기준은 계획 4절(기본 · `-Dmir` 두 번 시험, 누수 0, trace 일치, 벤치 ±3%).
 - 같은 날 검토만 한 것: `project_jit_gate.md`(JIT는 관문만), `project_general_purpose.md`(범용화 우선순위)
 
 ## 지난 일: karan Networking 범주

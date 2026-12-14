@@ -5100,6 +5100,8 @@ Copies of one exclusive borrow (`r2 := r`) point to the same value and do not co
 
 A borrow into one field is no conflict with an exclusive use of another field: inside `for self.xs |x|:` the body can call `self.names.append(x)`.
 
+An assignment to a place of a managed type evaluates the place once, after the right side, and writes the new value before it deinitializes the old one. A call in the place runs once (`v[next()] = x`, `v[next()].name = s`, `pick().* = x`), and an old value's `@deinit` that suspends and is cancelled leaves the new value in the place.
+
 An assignment that destructs the old value needs exclusive access too. This is the case when the type of the local, the field or the element is managed (an array, a `str`, a struct that has such a field). The conflict is a borrow that points into a buffer of the old value, and a loop over it. A borrow of the place itself (`&x`, `&g.xs`) stays valid and reads the new value, and so does a borrow of a value that is not managed:
 ```cy
 g := Foo{xs={1, 2, 3}}

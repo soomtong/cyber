@@ -107,21 +107,11 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         try sema_borrow.checkWriteAccess(c, rec, node);
         const res = try sema_local.declareHiddenLocal(c, "_res", target_t, val, right);
         const res_local = try sema_expr.semaLocal(c, res.id, right);
-        try cy.sema_alias.checkWrite(c, try c.ir.newExpr(.deref, target_t, node, .{ .expr = ptr.ir }), node);
-
-        const deref_loc = try c.ir.newExpr(.deref, target_t, node, .{
-            .expr = ptr.ir,
-        });
-        const deref = sema.ExprResult.init(deref_loc, target_t);
-        const temp = try sema_local.declareHiddenLocal(c, "_temp", target_t, deref, @ptrCast(left));
-        try sema_local.semaDestructLocal(c, &c.varStack.items[temp.id], @ptrCast(left));
-        c.varStack.items[temp.id].type = .dead;
-
-        _ = try c.ir.pushStmt(.set_deref, node, .{
-            .ptr = ptr.ir,
-            .right = res_local.ir,
-        });
-        c.varStack.items[res.id].type = .dead;
+        // The check can hold the pointer in a hidden local (`sema_alias.holdPointer`): the write uses that one.
+        const checked = try c.ir.newExpr(.deref, target_t, node, .{ .expr = ptr.ir });
+        try cy.sema_alias.checkWrite(c, checked, node);
+        ptr.ir = checked.cast(.deref).expr;
+        try replaceManaged(c, ptr, target_t, res.id, res_local.ir, @ptrCast(left), node);
     } else if (op_place) {
         // `m[k] += f()`: the place is found after the right side, which can change `m` and move the place.
         const res = try sema_local.declareHiddenLocal(c, "_res", target_t, val, right);
@@ -315,20 +305,26 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
         const res_local = try sema_expr.semaLocal(c, res.id, right);
         try cy.sema_alias.checkWrite(c, loc, node);
 
-        // Move existing to temp local.
-        const field = sema.ExprResult.init(loc, field_s.type);
-        const temp = try sema_local.declareHiddenLocal(c, "_temp", field_s.type, field, access_right_n);
+        if (placeHasCall(loc)) {
+            // `v[next()].r = x`: the place is found once (`replaceManaged`).
+            const ptr_t = try sema.getPtrType(c, field_s.type);
+            const addr = try sema_expr.semaAddressOf(c, sema.ExprResult.init(loc, field_s.type), ptr_t, node);
+            try replaceManaged(c, addr, field_s.type, res.id, res_local.ir, access_right_n, node);
+        } else {
+            // Move existing to temp local.
+            const field = sema.ExprResult.init(loc, field_s.type);
+            const temp = try sema_local.declareHiddenLocal(c, "_temp", field_s.type, field, access_right_n);
 
-        // Destruct existing.
-        try sema_local.semaDestructLocal(c, &c.varStack.items[temp.id], access_right_n);
-        c.varStack.items[temp.id].type = .dead;
-
-        // Move new value.
-        _ = try c.ir.pushStmt(.set_field, node, .{
-            .field = loc,
-            .right = res_local.ir,
-        });
-        c.varStack.items[res.id].type = .dead;
+            // Move new value, then destruct the old one: a destructor that suspends and is cancelled finds the new
+            // value in the place, not the half destructed old one.
+            _ = try c.ir.pushStmt(.set_field, node, .{
+                .field = loc,
+                .right = res_local.ir,
+            });
+            c.varStack.items[res.id].type = .dead;
+            try sema_local.semaDestructLocal(c, &c.varStack.items[temp.id], access_right_n);
+            c.varStack.items[temp.id].type = .dead;
+        }
     } else {
         const right_ir = try checkUnmanagedWrite(c, loc, field_s.type, right_res, right, node);
         _ = try c.ir.pushStmt(.set_field, node, .{
@@ -339,6 +335,51 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
 }
 
 /// The quick fix of a name hint on an assignment. A method (`p.total() = 3`) can not be assigned: none.
+/// Writes the managed value `res` (the hidden local `res_id`, dead after) to the place that `ptr` points to and destructs the old value.
+/// The address is evaluated once, into a hidden local: it can call (`v[next()] = x`). The new value is written
+/// before the old one is destructed, so a destructor that suspends and is cancelled finds the new value in the
+/// place, not the half destructed old one, and a destructor that changes the container does not write through a
+/// stale address.
+fn replaceManaged(c: *cy.Chunk, ptr: sema.ExprResult, t: *cy.Type, res_id: sema.LocalId, res: *ir.Expr, place_n: *ast.Node, node: *ast.Node) !void {
+    var ptr_ir = ptr.ir;
+    var place_id: ?sema.LocalId = null;
+    if (ptr.ir.code != .local) {
+        const ptr_t = try sema.getPtrType(c, t);
+        var addr = ptr;
+        if (ptr.type != ptr_t) {
+            addr = sema.ExprResult.init(try c.ir.newExpr(.bitcast, ptr_t, node, .{ .expr = ptr.ir }), ptr_t);
+        }
+        const place = try sema_local.declareHiddenLocal(c, "_place", ptr_t, addr, node);
+        place_id = place.id;
+        ptr_ir = (try sema_expr.semaLocal(c, place.id, node)).ir;
+    }
+    const old = try c.ir.newExpr(.deref, t, node, .{ .expr = ptr_ir });
+    const temp = try sema_local.declareHiddenLocal(c, "_temp", t, sema.ExprResult.init(old, t), place_n);
+    const dst = if (place_id) |id| (try sema_expr.semaLocal(c, id, node)).ir else ptr_ir;
+    _ = try c.ir.pushStmt(.set_deref, node, .{
+        .ptr = dst,
+        .right = res,
+    });
+    c.varStack.items[res_id].type = .dead;
+    if (place_id) |id| c.varStack.items[id].type = .dead;
+    try sema_local.semaDestructLocal(c, &c.varStack.items[temp.id], place_n);
+    c.varStack.items[temp.id].type = .dead;
+}
+
+/// Whether finding the place `expr` calls a function (`v[next()].r`).
+fn placeHasCall(expr: *ir.Expr) bool {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => cur = cur.cast(.deref).expr,
+            .field => cur = cur.cast(.field).rec,
+            .call, .call_ptr, .call_union, .call_trait => return true,
+            else => return false,
+        }
+    }
+}
+
 fn assignFix(c: *cy.Chunk, name: []const u8, node: *ast.Node) cy.compiler.ReportFix {
     const fix = cy.sema_hint.suggestedFix(c, name, node);
     if (std.mem.endsWith(u8, fix.text, ")")) return .{ .pos = cy.NullId, .end_pos = 0, .text = "" };
@@ -805,21 +846,12 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 try sema_borrow.checkWriteAccess(c, ptr, node);
                 const res = try sema_local.declareHiddenLocal(c, "_res", child_t, right_res, right);
                 const res_local = try sema_expr.semaLocal(c, res.id, right);
-                try cy.sema_alias.checkWrite(c, try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir }), left_n);
-
-                const deref_loc = try c.ir.newExpr(.deref, child_t, node, .{
-                    .expr = ptr.ir,
-                });
-                const deref = sema.ExprResult.init(deref_loc, child_t);
-                const temp = try sema_local.declareHiddenLocal(c, "_temp", child_t, deref, left_n);
-                try sema_local.semaDestructLocal(c, &c.varStack.items[temp.id], left_n);
-                c.varStack.items[temp.id].type = .dead;
-
-                _ = try c.ir.pushStmt(.set_deref, left_n, .{
-                    .ptr = ptr.ir,
-                    .right = res_local.ir,
-                });
-                c.varStack.items[res.id].type = .dead;
+                // The check can hold the pointer in a hidden local (`sema_alias.holdPointer`): the write uses that one.
+                const checked = try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir });
+                try cy.sema_alias.checkWrite(c, checked, left_n);
+                var ptr_held = ptr;
+                ptr_held.ir = checked.cast(.deref).expr;
+                try replaceManaged(c, ptr_held, child_t, res.id, res_local.ir, left_n, left_n);
             } else {
                 const place = try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir });
                 const right_ir = try checkUnmanagedWrite(c, place, child_t, right_res, right, left_n);

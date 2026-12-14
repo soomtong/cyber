@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-67).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-74).
 
 ## 목표
 
@@ -102,8 +102,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   포인터 비교 · `-> never` `e6d037ce`, 큰 순서 복사는 트리 경로 `da798426`, 컴파일 시간 빠른 고침 `df87dc70`.
 - `-Dmir -Dno-inline`에서 예제 셋(`fmt` · `port_scanner` · `collatz`) 함수 약 1,900개 중 트리 경로에 남는 것 약 150개. 남은 까닭:
   `extern` 호출, `deref`, 함수 포인터 · 함수 값, `discard`, `await` · `fiber_resume`.
-- Fable 리뷰: 벡터 조각(`e6d037ce` · `da798426`) 리뷰를 맡겨 둠(결과 미반영이면 다시 맡긴다). 앞 조각 리뷰들은 반영 끝. 트리
-  경로에도 있는 fiber 취소 버그는 등록부 N-65 ~ N-67.
+- Fable 리뷰: 모든 조각 반영 끝. 벡터 조각 리뷰는 MIR만의 버그 없음, 두 경로 공통 버그 3건 중 N-68(관리 자리 대입의 이중
+  평가 · double free)은 N-66과 함께 고침. 남은 공통 버그는 등록부 N-65 · N-67 · N-69 ~ N-74(N-72 · N-74는 double free, 다음에 고칠 것).
 - 다음 우선순위: 컴파일 시간. 인라인 끈 빌드끼리 fmt `cyber compile` 21.3 → 24.9 ms(+17%), 예산 5%. 계획 8절 "측정"의 줄일 방법
   (비트셋 arena, 선형 주사 배정, 지점 배치 캐시, 몸체 arena 재사용). 본문 시간은 ±1% 안.
 - 그 뒤 덮는 범위: 함수 값 · 함수 포인터 호출, `extern`, trait 호출, 전역, main 블록, 람다 · 제너레이터.

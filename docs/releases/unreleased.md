@@ -3,3 +3,10 @@
 0.5.11(2026-12-14) 뒤 master에 들어간 변경을 커밋 순으로 모은다. 다음 릴리스 노트와 `docs/docs.md` 매뉴얼 갱신의 원본이다.
 사용자에게 보이는 동작이 바뀌는 커밋은 여기에 바로 적고, 언어 규칙이면 `docs/docs.md`에도 같이 적는다.
 전체 발견 이슈 표는 `docs/study/10-findings-register.md`, 컴파일러 한계의 결정은 `docs/decisions/project_compiler_limits.md`.
+
+## 수정
+
+- 관리 타입 자리에 대입할 때 자리의 호출이 두 번 돌던 것: `v[next(c)] = ^Res{...}`가 `next`를 두 번 불러 한 원소를 해제하고 다른
+  원소에 써서 'panic: Double free.'로 끝났다. `v[next(c)].r = ...`, `[N]?str` 원소, `pick(c).* = ...`도 같았다. 이제 자리는 우변
+  뒤에 한 번 계산하고, 새 값을 쓴 뒤 옛 값을 소멸한다(findings N-68).
+- 같은 순서 변경으로 옛 값의 `@deinit`이 `suspend`하고 fiber가 cancel되면 자리의 값을 두 번 해제하던 것(`p.* = v`, N-66)도 고쳤다.

@@ -126,7 +126,7 @@ const Gen = struct {
             while (si < stmts.len) : (si += 1) {
                 const stmt = stmts[si];
                 c.curNode = stmt.node;
-                self.scratch = self.top;
+                self.scratch = self.liveTop();
                 const n = self.forwardLen(stmts, si);
                 if (n > 0) {
                     // The assignments that pass the value on have no storage markers to apply.
@@ -140,7 +140,7 @@ const Gen = struct {
             }
             const term = block.term.?;
             c.curNode = term.node;
-            self.scratch = self.top;
+            self.scratch = self.liveTop();
             try self.genTerm(term, next);
         }
 
@@ -285,6 +285,19 @@ const Gen = struct {
     fn frameTooLarge(self: *Gen, node: ?*ast.Node) anyerror {
         const c = self.c;
         return c.reportErrorFmt("The function's locals and temporaries are too large. A function frame can hold at most 65535 slots of 8 bytes. Keep large data in a slice (`[]T`).", &.{}, node orelse c.cur_proc.debugNode);
+    }
+
+    /// The first register above the locals whose storage may be live at the point being generated: where scratch
+    /// registers and a call frame start. A local that has ended can be overwritten (the tree generator reuses the
+    /// registers of popped temporaries the same way), so a frame is no larger than its live locals need.
+    fn liveTop(self: *Gen) Reg {
+        var end: usize = self.c.cur_proc.reg_end;
+        var it = self.live.iterator(.{});
+        while (it.next()) |x| {
+            if (x <= self.body.num_params) continue;
+            end = @max(end, self.regs[x] + emit.type_reg_size(self.body.locals.items[x].type));
+        }
+        return @intCast(end);
     }
 
     /// The frame reaches register `end` (exclusive).
@@ -488,29 +501,16 @@ const Gen = struct {
         }
     }
 
-    /// `bc_gen.genCallIntrinsic`. The operands are pointers in registers. A result for a place in memory is made in
-    /// scratch registers and stored.
+    /// `bc_gen.genCallIntrinsic`. The operands are pointers in registers.
     fn genIntrinsic(self: *Gen, dest: ?mir.Place, kind: mir.Intrinsic, args: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
         var regs: [2]Reg = undefined;
         for (args, 0..) |arg, i| regs[i] = try self.operandReg(arg, node);
         switch (kind) {
             .dtor_str => try c.pushCode(.dtor_str, &.{regs[0]}, node),
-            .cmp_str, .copy_str => {
-                const d = dest orelse return error.Unexpected;
-                const t = self.body.placeType(d).?;
-                const loc = try self.locate(d, node);
-                const dst = switch (loc) {
-                    .reg => |r| r,
-                    .mem => try self.takeScratch(emit.type_reg_size(t)),
-                };
-                if (kind == .cmp_str) {
-                    try c.pushCode(.cmp_str, &.{ dst, regs[0], regs[1] }, node);
-                } else {
-                    try c.pushCode(.copy_str, &.{ dst, regs[0] }, node);
-                }
-                if (loc == .mem) try emit.push_store(c, loc.mem.ptr, loc.mem.off, dst, t, node);
-            },
+            // The lowering gives these a local (`lowerInto` sends a result for a projected place through one).
+            .cmp_str => try c.pushCode(.cmp_str, &.{ self.placeReg(dest.?), regs[0], regs[1] }, node),
+            .copy_str => try c.pushCode(.copy_str, &.{ self.placeReg(dest.?), regs[0] }, node),
         }
     }
 
@@ -584,7 +584,9 @@ const Gen = struct {
                 }
             },
             .compare => |cmp| try self.genCompare(dst, cmp.cond, cmp.left, cmp.right, node),
-            .aggregate => |ag| switch (ag.kind) {
+            .aggregate => |ag| if (ag.box != null) {
+                try self.genInitBox(ag.type, dst, ag.operands, node);
+            } else switch (ag.kind) {
                 .init, .init_case => try self.genInit(dst_t, dst, ag.operands, node),
                 .init_zero => {
                     const ptr = try self.takeScratch(1);
@@ -601,7 +603,7 @@ const Gen = struct {
                 }
             },
             .lift => |l| {
-                // `bc_gen.gen_lift`: the value is read before the box is made, `dst` can hold an operand.
+                // `bc_gen.gen_lift`: the value is read before the box is made, so `dst` can hold the operand.
                 const child_t = body.operandType(l.operand).?;
                 const src = try self.operandReg(l.operand, node);
                 const box = try self.takeScratch(1);
@@ -664,21 +666,40 @@ const Gen = struct {
     /// A struct's fields into the registers from `dst` (`bc_gen.gen_init`). Every operand is read before a field is
     /// written: one can be in the destination (`s = {x=s.y, y=s.x}`). Fields that cover whole registers are moved
     /// there; otherwise the fields are stored through the address of `dst` with the gaps zeroed.
-    fn genInit(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
+    /// `lift` of an `init` (`bc_gen.gen_lift`): the operands are read, then the box is made and the fields are
+    /// stored into it. The tree generator makes the box first: a cancel while a field is computed leaks it (N-67).
+    fn genInitBox(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
         var field_buf: [2]cy.types.Field = undefined;
-        const fields = switch (t.kind()) {
+        const fields = try self.initFields(t, ops, &field_buf);
+        const regs = try c.alloc.alloc(Reg, ops.len);
+        defer c.alloc.free(regs);
+        for (ops, regs) |op, *r| r.* = try self.operandReg(op, node);
+        const box = try self.takeScratch(1);
+        try emit.push_new(c, box, t, @intCast(t.size()), node);
+        try emit.push_struct_init_to(c, box, t.size(), fields, regs, node);
+        try emit.push_mov(c, dst, box, 1, node);
+    }
+
+    fn initFields(self: *Gen, t: *cy.Type, ops: []const mir.Operand, buf: *[2]cy.types.Field) ![]const cy.types.Field {
+        return switch (t.kind()) {
             .struct_t => t.cast(.struct_t).fields(),
             // The tag, then the payload of the case at 8 (`bc_gen.gen_init_to`).
             .option, .result, .choice => b: {
-                field_buf[0] = t.fields().?[0];
+                buf[0] = t.fields().?[0];
                 if (ops.len > 1) {
-                    field_buf[1] = .{ .sym = undefined, .type = self.body.operandType(ops[1]).?, .offset = 8 };
+                    buf[1] = .{ .sym = undefined, .type = self.body.operandType(ops[1]).?, .offset = 8 };
                 }
-                break :b field_buf[0..ops.len];
+                break :b buf[0..ops.len];
             },
-            else => return error.Unexpected,
+            else => error.Unexpected,
         };
+    }
+
+    fn genInit(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
+        const c = self.c;
+        var field_buf: [2]cy.types.Field = undefined;
+        const fields = try self.initFields(t, ops, &field_buf);
         const dst_end = @as(usize, dst) + emit.type_reg_size(t);
         const regs = try c.alloc.alloc(Reg, ops.len);
         defer c.alloc.free(regs);

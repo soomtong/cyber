@@ -191,7 +191,8 @@ pub const Rvalue = union(enum) {
     compare: struct { cond: ir.Condition, left: Operand, right: Operand },
     cast: struct { op: CastOp, operand: Operand, to: *cy.Type },
     borrow: struct { kind: BorrowKind, place: Place, type: *cy.Type },
-    aggregate: struct { kind: AggregateKind, type: *cy.Type, case: u32 = 0, operands: []const Operand = &.{} },
+    /// `box`: the value is made in a new heap box, and the rvalue is the box, a `^T` of `type` (`lift` of an `init`).
+    aggregate: struct { kind: AggregateKind, type: *cy.Type, case: u32 = 0, operands: []const Operand = &.{}, box: ?*cy.Type = null },
     closure: struct { func: *cy.Func, captures: []const Operand, type: *cy.Type },
     string: struct { str: []const u8, type: *cy.Type },
     func_ptr: struct { func: *cy.Func, type: *cy.Type },
@@ -468,7 +469,7 @@ pub const Body = struct {
             .compare => null,
             .cast => |c| c.to,
             .borrow => |b| b.type,
-            .aggregate => |a| a.type,
+            .aggregate => |a| a.box orelse a.type,
             .closure => |c| c.type,
             .string => |s| s.type,
             .func_ptr => |f| f.type,
@@ -686,6 +687,7 @@ pub fn writeRvalue(w: *std.Io.Writer, rv: Rvalue) !void {
             try writePlace(w, b.place);
         },
         .aggregate => |a| {
+            if (a.box != null) try w.writeAll("box ");
             try w.print("{s} {s}", .{ @tagName(a.kind), a.type.name() });
             if (a.kind == .init_case) try w.print(".{}", .{a.case});
             try w.writeAll(" {");

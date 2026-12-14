@@ -635,6 +635,12 @@ const Lowerer = struct {
                 // A new heap box with the value moved in (`bc_gen.gen_lift`).
                 const child = expr.cast(.lift).child;
                 if (!isValue(child.type) or expr.type.getRefLikeChild() != child.type) return error.MirUnsupported;
+                if (child.code == .init) {
+                    // The fields go straight into the box: a large struct needs no registers of its own.
+                    var rv = try self.lowerRvalue(child);
+                    rv.aggregate.box = expr.type;
+                    return rv;
+                }
                 return .{ .lift = .{ .operand = try self.lowerOperand(child), .type = expr.type } };
             },
             else => {},
@@ -889,8 +895,8 @@ const Lowerer = struct {
         for (args) |arg| {
             if (!isScalar(arg.type)) return error.MirUnsupported;
         }
-        // `copy_str` for its effects only is nothing (the tree generator skips it).
-        if (dest == null and kind == .copy_str) {
+        // `copy_str` and `cmp_str` for their effects only are nothing (the tree generator skips `copy_str`).
+        if (dest == null and kind != .dtor_str) {
             for (args) |arg| try self.lowerDiscard(arg);
             return;
         }

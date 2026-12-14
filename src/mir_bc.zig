@@ -121,9 +121,20 @@ const Gen = struct {
                 try self.setSiteLayout(&.{}, 0);
                 try emit.push_site_ptr_layout(c, self.block_pc[b]);
             }
-            for (block.stmts.items) |stmt| {
+            const stmts = block.stmts.items;
+            var si: usize = 0;
+            while (si < stmts.len) : (si += 1) {
+                const stmt = stmts[si];
                 c.curNode = stmt.node;
                 self.scratch = self.top;
+                const n = self.forwardLen(stmts, si);
+                if (n > 0) {
+                    // The assignments that pass the value on have no storage markers to apply.
+                    const a = stmt.kind.assign;
+                    try self.genAssignStmt(self.body.placeType(a.place).?, stmts[si + n].kind.assign.place, a.rvalue, stmt.node);
+                    si += n;
+                    continue;
+                }
                 try self.genStmt(stmt);
                 applyStorage(stmt, &self.live);
             }
@@ -289,29 +300,59 @@ const Gen = struct {
         return reg;
     }
 
-    /// The register of a local's place. `p.*` is not in a register: see `isDeref`.
+    /// The registers of a local.
     fn placeReg(self: *Gen, p: mir.Place) Reg {
         std.debug.assert(p.proj.len == 0);
         return self.regs[p.local];
     }
 
-    /// `p.*`: the value that the pointer in local `p` points at.
-    fn isDeref(p: mir.Place) bool {
-        return p.proj.len == 1 and p.proj[0] == .deref;
+    const Loc = union(enum) {
+        /// The value is in registers from this one.
+        reg: Reg,
+        /// The value is in memory at `ptr + off`.
+        mem: struct { ptr: Reg, off: u16 },
+    };
+
+    /// Where the value of a place is. A local keeps a struct in its registers with the struct's memory layout, so a
+    /// field that covers whole registers is in registers (`bc_gen.local_field_reg`). Another field of a local is
+    /// reached through the local's address, which goes to a scratch register. `p.*` and its fields are behind the
+    /// pointer in `p`.
+    fn locate(self: *Gen, p: mir.Place, node: *ast.Node) !Loc {
+        var off: usize = 0;
+        var deref = false;
+        for (p.proj, 0..) |proj, i| {
+            switch (proj) {
+                .deref => {
+                    if (i != 0) return error.Unexpected;
+                    deref = true;
+                },
+                .field => |f| off += f.offset,
+                else => return error.Unexpected,
+            }
+        }
+        const base = self.regs[p.local];
+        if (deref) return .{ .mem = .{ .ptr = base, .off = @intCast(off) } };
+        const t = self.body.placeType(p).?;
+        if (off % 8 == 0 and (p.proj.len == 0 or t.size() % 8 == 0)) {
+            return .{ .reg = base + @as(Reg, @intCast(off / 8)) };
+        }
+        const ptr = try self.takeScratch(1);
+        try emit.push_addr(self.c, ptr, base, node);
+        return .{ .mem = .{ .ptr = ptr, .off = @intCast(off) } };
     }
 
-    /// The register that holds the operand's value. A constant, or a value behind a pointer, is loaded into a
-    /// scratch register.
+    /// The register that holds the operand's value. A constant, or a value in memory, is loaded into a scratch
+    /// register.
     fn operandReg(self: *Gen, op: mir.Operand, node: *ast.Node) !Reg {
         switch (op) {
-            .copy, .move => |p| {
-                if (isDeref(p)) {
+            .copy, .move => |p| switch (try self.locate(p, node)) {
+                .reg => |r| return r,
+                .mem => |m| {
                     const t = self.body.placeType(p).?;
                     const reg = try self.takeScratch(emit.type_reg_size(t));
-                    try emit.push_load(self.c, reg, self.regs[p.local], 0, t, node);
+                    try emit.push_load(self.c, reg, m.ptr, m.off, t, node);
                     return reg;
-                }
-                return self.placeReg(p);
+                },
             },
             .constant => |k| {
                 const reg = try self.takeScratch(1);
@@ -345,10 +386,9 @@ const Gen = struct {
         switch (op) {
             .copy, .move => |p| {
                 const t = self.body.placeType(p).?;
-                if (isDeref(p)) {
-                    try emit.push_load(self.c, dst, self.regs[p.local], 0, t, node);
-                } else {
-                    try emit.push_mov(self.c, dst, self.placeReg(p), @intCast(emit.type_reg_size(t)), node);
+                switch (try self.locate(p, node)) {
+                    .reg => |r| try emit.push_mov(self.c, dst, r, @intCast(emit.type_reg_size(t)), node),
+                    .mem => |m| try emit.push_load(self.c, dst, m.ptr, m.off, t, node),
                 }
             },
             .constant => |k| try self.loadConst(dst, k, node),
@@ -359,29 +399,63 @@ const Gen = struct {
 
     fn genStmt(self: *Gen, stmt: mir.Stmt) !void {
         switch (stmt.kind) {
-            .assign => |a| {
-                const t = self.body.placeType(a.place).?;
-                if (isDeref(a.place)) {
-                    // `p.* = v`: the value is made in a scratch register and stored (`bc_gen.gen_set_deref`). A
-                    // local's value is stored from its register.
-                    const src = switch (a.rvalue) {
-                        .use => |op| try self.operandReg(op, stmt.node),
-                        else => b: {
-                            const reg = try self.takeScratch(emit.type_reg_size(t));
-                            try self.genAssign(t, reg, a.rvalue, stmt.node);
-                            break :b reg;
-                        },
-                    };
-                    try emit.push_store(self.c, self.regs[a.place.local], 0, src, t, stmt.node);
-                } else {
-                    try self.genAssign(t, self.placeReg(a.place), a.rvalue, stmt.node);
-                }
-            },
+            .assign => |a| try self.genAssignStmt(self.body.placeType(a.place).?, a.place, a.rvalue, stmt.node),
             .storage_live, .storage_dead => {},
             .nop => |label| try self.genNop(label, stmt.node),
             .breakpoint => try self.c.pushFCode(.trap_debug, &.{}, stmt.node),
             .retain, .drop => return error.Unexpected,
         }
+    }
+
+    /// `place = rv`, where `rv` makes a value of type `t` (of the size of the place's type).
+    fn genAssignStmt(self: *Gen, t: *cy.Type, place: mir.Place, rv: mir.Rvalue, node: *ast.Node) !void {
+        switch (try self.locate(place, node)) {
+            .reg => |r| try self.genAssign(t, r, rv, node),
+            .mem => |m| {
+                // `p.* = v`: the value is made in scratch registers and stored (`bc_gen.gen_set_deref`). A local's
+                // value is stored from its registers.
+                const src = switch (rv) {
+                    .use => |op| try self.operandReg(op, node),
+                    else => b: {
+                        const reg = try self.takeScratch(emit.type_reg_size(t));
+                        try self.genAssign(t, reg, rv, node);
+                        break :b reg;
+                    },
+                };
+                try emit.push_store(self.c, m.ptr, m.off, src, t, node);
+            },
+        }
+    }
+
+    /// The number of assignments right after `stmts[i]` that only pass its value on: `b = move a` or
+    /// `b = bitcast move a` of a temporary `a`, with `b` as large as `a`. The value is made in the last one's place,
+    /// as the tree generator passes a destination down through `bitcast` (`bc_gen.gen_bitcast`). A moved temporary
+    /// is not read again, and the value is made by one instruction, or by `genInit`, which reads every operand
+    /// before it writes, so the place can also be an operand.
+    fn forwardLen(self: *Gen, stmts: []const mir.Stmt, i: usize) usize {
+        const locals = self.body.locals.items;
+        var cur = switch (stmts[i].kind) {
+            .assign => |a| a.place,
+            else => return 0,
+        };
+        var n: usize = 0;
+        while (i + n + 1 < stmts.len) {
+            if (cur.proj.len != 0 or locals[cur.local].kind != .temp) break;
+            const next = switch (stmts[i + n + 1].kind) {
+                .assign => |a| a,
+                else => break,
+            };
+            const op = switch (next.rvalue) {
+                .use => |op| op,
+                .cast => |x| if (x.op == .bitcast) x.operand else break,
+                else => break,
+            };
+            if (op != .move or op.move.proj.len != 0 or op.move.local != cur.local) break;
+            if (locals[cur.local].type.size() != self.body.placeType(next.place).?.size()) break;
+            n += 1;
+            cur = next.place;
+        }
+        return n;
     }
 
     fn genNop(self: *Gen, label: []const u8, node: *ast.Node) !void {
@@ -423,6 +497,15 @@ const Gen = struct {
                 }
             },
             .compare => |cmp| try self.genCompare(dst, cmp.cond, cmp.left, cmp.right, node),
+            .aggregate => |ag| switch (ag.kind) {
+                .init => try self.genInit(dst_t, dst, ag.operands, node),
+                .init_zero => {
+                    const ptr = try self.takeScratch(1);
+                    try emit.push_addr(c, ptr, dst, node);
+                    try emit.push_zero_range(c, ptr, 0, dst_t.size(), node);
+                },
+                .init_case => return error.Unexpected,
+            },
             // The address of a local's registers (`bc_gen.genAddressOf2`).
             .borrow => |b| try emit.push_addr(c, dst, self.placeReg(b.place), node),
             .cast => |x| {
@@ -466,6 +549,60 @@ const Gen = struct {
             },
             else => return error.Unexpected,
         }
+    }
+
+    /// A struct's fields into the registers from `dst` (`bc_gen.gen_init`). Every operand is read before a field is
+    /// written: one can be in the destination (`s = {x=s.y, y=s.x}`). Fields that cover whole registers are moved
+    /// there; otherwise the fields are stored through the address of `dst` with the gaps zeroed.
+    fn genInit(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
+        const c = self.c;
+        const fields = t.cast(.struct_t).fields();
+        const dst_end = @as(usize, dst) + emit.type_reg_size(t);
+        const regs = try c.alloc.alloc(Reg, ops.len);
+        defer c.alloc.free(regs);
+
+        var whole = true;
+        var covered: usize = 0;
+        for (fields) |f| {
+            const size = f.type.size();
+            if (size == 0 or size % 8 != 0 or f.offset % 8 != 0) whole = false;
+            covered += size;
+        }
+        if (covered != t.size()) whole = false;
+
+        for (ops, regs) |op, *r| {
+            if (op == .constant) {
+                // Written straight to its field when the fields are in registers.
+                if (!whole) {
+                    r.* = try self.takeScratch(1);
+                    try self.loadConst(r.*, op.constant, node);
+                }
+                continue;
+            }
+            var reg = try self.operandReg(op, node);
+            const size = emit.type_reg_size(self.body.operandType(op).?);
+            if (reg < dst_end and reg + size > dst) {
+                const tmp = try self.takeScratch(size);
+                try emit.push_mov(c, tmp, reg, @intCast(size), node);
+                reg = tmp;
+            }
+            r.* = reg;
+        }
+
+        if (whole) {
+            for (fields, ops, regs) |f, op, r| {
+                const fdst = dst + @as(Reg, @intCast(f.offset / 8));
+                if (op == .constant) {
+                    try self.loadConst(fdst, op.constant, node);
+                } else {
+                    try emit.push_mov(c, fdst, r, @intCast(emit.type_reg_size(f.type)), node);
+                }
+            }
+            return;
+        }
+        const ptr = try self.takeScratch(1);
+        try emit.push_addr(c, ptr, dst, node);
+        try emit.push_struct_init_to(c, ptr, t.size(), fields, regs, node);
     }
 
     /// `t` is the type of the left operand, `res_t` the type of the result. Like the tree generator, the result type

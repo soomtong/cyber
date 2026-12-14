@@ -182,8 +182,8 @@ pub const Rvalue = union(enum) {
     use: Operand,
     binop: struct { op: BinOp, left: Operand, right: Operand },
     /// `base + index * scale`, wrapping, with no overflow check: the address of an element (`bc_gen.gen_add`'s
-    /// `add_mul_i16`). The result has the type of `base`.
-    offset: struct { base: Operand, index: Operand, scale: u16 },
+    /// `add_mul_i16`). `type` is the result's: a pointer that `base` can be a reinterpretation of.
+    offset: struct { base: Operand, index: Operand, scale: u16, type: *cy.Type },
     unop: struct { op: UnOp, operand: Operand },
     compare: struct { cond: ir.Condition, left: Operand, right: Operand },
     cast: struct { op: CastOp, operand: Operand, to: *cy.Type },
@@ -437,7 +437,7 @@ pub const Body = struct {
         return switch (rv) {
             .use => |op| self.operandType(op),
             .binop => |b| self.operandType(b.left),
-            .offset => |o| self.operandType(o.base),
+            .offset => |o| o.type,
             .unop => |u| if (u.op == .is_zero) null else self.operandType(u.operand),
             .compare => null,
             .cast => |c| c.to,

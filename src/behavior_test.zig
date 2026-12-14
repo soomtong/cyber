@@ -287,6 +287,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_no_inline_scalar.cy");
     run.case("functions/call_switch_scalar.cy");
     run.case("functions/call_ptr_place_order.cy");
+    run.case("functions/call_struct_places.cy");
     run.case("functions/closure_borrow_stack_grow.cy");
     run.case("functions/payload_borrow_stack_grow.cy");
     run.case("functions/packed_borrow_stack_grow.cy");

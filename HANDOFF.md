@@ -98,8 +98,12 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 - 2026-12-14 두 번째 조각(`4d88ea4c`, 리뷰 반영 `1186ef29`): `switch_stmt`, 포인터 지역(`&T` · `&&T` · `Ptr[T]`, `borrow` · `p.*`), 호출 지점별 포인터
   배치(`mir_bc.setSiteLayout`), `offset` rvalue(`add_mul_i16`), `-Dno-inline` 빌드 옵션. 기록은 계획 8절 "두 번째 조각".
-- 덮는 범위 넓히기(계획 8절 "남은 것" 순서): 비스칼라 지역(구조체 · 옵션 · 문자열, 여러 레지스터 값, `field` 투영, `retain` ·
-  `drop`), main 블록, 람다 · 제너레이터. 예제 셋에서 트리 경로에 남는 까닭은 반환 타입 745, 인라인할 호출 308, `field` 191.
+- 2026-12-14 세 번째 조각: 정리가 필요 없는 구조체(`mir_lower.isValue`), place의 `field` · `p.*` 투영(`lowerPlace`,
+  `mir_bc.locate`), `init` · `init_zero`, `set_field`, 호출 · `init` 피연산자의 평가 순서(`lowerArgs`), 값 넘기기 대입 접기
+  (`mir_bc.forwardLen`), `offset`의 재해석 벗기기. 기록은 계획 8절 "세 번째 조각".
+- 덮는 범위 넓히기(계획 8절 "남은 것" 순서): 옵션 · choice · 문자열 · `^T`(`variant` 투영, `retain` · `drop`), main 블록,
+  람다 · 제너레이터. 예제 셋에서 트리 경로에 남는 까닭은 반환 타입 676, 인라인할 호출 447, 매개변수 타입 84, `call` 73.
+- 호출 인자 · 결과가 임시를 거치는 `mov`(함수 17개가 +1 ~ +3)는 2단계 레지스터 합치기 항목(계획 8절 "남은 것" 3).
 - 시험: `zig build test -Dmir -Dno-inline`이 MIR 코드를 넓게 돈다(인라인 lib 시험 셋은 건너뜀). `1186ef29`에서 이것과 기본 시험이 통과(behavior 1,573개).
 - 확인 명령
   - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는

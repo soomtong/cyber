@@ -5,8 +5,9 @@
 //! (`bc_gen.genFuncBlock`): `lowerFuncBlock` returns `null` for it. The subset grows until the fallback is gone.
 //!
 //! Covered now: functions (not lambdas, generators or the main block) whose locals, parameters, temporaries and
-//! return value are scalars (`bool`, integers, floats), with locals, `if`, `loop`, range `for`, `block`, `break`,
-//! `continue`, direct calls of user and host functions, and the scalar operators. A function with a call that
+//! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
+//! no cleanup, with locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`, `continue`,
+//! direct calls of user and host functions, and the scalar operators. A function with a call that
 //! the tree generator would inline stays on the tree IR until the MIR has its own inlining (step 2).
 //!
 //! How the tree IR maps:
@@ -106,7 +107,7 @@ const Lowerer = struct {
         const func = stmt.func;
         const body = self.body;
         const ret_t = func.sig.ret;
-        if (ret_t.kind() != .void and !isScalar(ret_t)) {
+        if (ret_t.kind() != .void and !isValue(ret_t)) {
             self.fail = "return type";
             return error.MirUnsupported;
         }
@@ -114,7 +115,7 @@ const Lowerer = struct {
 
         const params = stmt.params[0..func.sig.params_len];
         for (params) |param| {
-            if (!isScalar(param.declType)) {
+            if (!isValue(param.declType)) {
                 self.fail = "parameter type";
                 return error.MirUnsupported;
             }
@@ -152,7 +153,7 @@ const Lowerer = struct {
         switch (stmt.code) {
             .declare_local => {
                 const data = stmt.cast(.declare_local);
-                if (!isScalar(data.decl_t)) return error.MirUnsupported;
+                if (!isValue(data.decl_t)) return error.MirUnsupported;
                 if (data.id != self.ir_locals.items.len) return error.MirUnsupported;
                 const id = try self.body.addLocal(.{
                     .type = data.decl_t,
@@ -172,11 +173,17 @@ const Lowerer = struct {
             },
             .set_deref => {
                 const data = stmt.cast(.set_deref);
-                if (!isScalar(data.right.type)) return error.MirUnsupported;
+                if (!isValue(data.right.type)) return error.MirUnsupported;
                 // The pointer first, then the value (`bc_gen.gen_set_deref`).
                 if (data.ptr.type.getRefLikeChild() != data.right.type) return error.MirUnsupported;
                 const ptr = try self.lowerPtrLocal(data.ptr);
                 try self.lowerInto(try self.derefPlace(ptr), data.right);
+            },
+            .set_field => {
+                // The receiver first, then the value (`bc_gen.gen_set_field`).
+                const data = stmt.cast(.set_field);
+                if (!isValue(data.right.type) or data.field.code != .field) return error.MirUnsupported;
+                try self.lowerInto(try self.lowerPlace(data.field), data.right);
             },
             .set_ret => {
                 const data = stmt.cast(.set_ret);
@@ -487,8 +494,13 @@ const Lowerer = struct {
             .const64 => return self.constant(expr.type, expr.cast(.const64).val),
             .truev => return self.constant(expr.type, 1),
             .falsev => return self.constant(expr.type, 0),
+            // A field of a place is read where it is used, like a local.
+            .field => {
+                if (!isValue(expr.type)) return error.MirUnsupported;
+                return .{ .copy = try self.lowerPlace(expr) };
+            },
             else => {
-                if (!isScalar(expr.type)) return error.MirUnsupported;
+                if (!isValue(expr.type)) return error.MirUnsupported;
                 const temp = try self.newTemp(expr.type, expr.node);
                 try self.lowerInto(Place.of(temp), expr);
                 return .{ .move = Place.of(temp) };
@@ -504,13 +516,45 @@ const Lowerer = struct {
 
     fn lowerRvalue(self: *Lowerer, expr: *ir.Expr) Error!Rvalue {
         errdefer if (self.fail == null) {
-            self.fail = if (isScalar(expr.type)) @tagName(expr.code) else expr.type.name();
+            self.fail = if (isValue(expr.type)) @tagName(expr.code) else expr.type.name();
         };
-        if (!isScalar(expr.type)) return error.MirUnsupported;
+        if (!isValue(expr.type)) return error.MirUnsupported;
+        // A struct is read from a place or made by `init`. The operators below make scalars only.
         switch (expr.code) {
-            .local, .const8, .const16, .const32, .const64, .truev, .falsev => {
+            .local, .const8, .const16, .const32, .const64, .truev, .falsev, .field => {
                 return .{ .use = try self.lowerOperand(expr) };
             },
+            .deref => {
+                // `(&x).*` of a value local is `x` (`bc_gen.gen_deref`).
+                const inner = expr.cast(.deref).expr;
+                if (inner.code == .address_of) {
+                    const x = inner.cast(.address_of).expr;
+                    if (x.code == .local and !x.type.isRefLike() and x.type == expr.type) {
+                        return .{ .use = try self.lowerOperand(x) };
+                    }
+                }
+                return .{ .use = .{ .copy = try self.lowerPlace(expr) } };
+            },
+            .init => {
+                const data = expr.cast(.init);
+                if (expr.type.kind() != .struct_t) return error.MirUnsupported;
+                const fields = expr.type.cast(.struct_t).fields();
+                const args = data.args[0..data.nargs];
+                if (fields.len != args.len) return error.MirUnsupported;
+                for (fields, args) |field, arg| {
+                    if (field.type != arg.type) return error.MirUnsupported;
+                }
+                const ops = try self.lowerArgs(args);
+                return .{ .aggregate = .{ .kind = .init, .type = expr.type, .operands = ops } };
+            },
+            .init_zero => {
+                if (expr.cast(.init_zero).size != expr.type.size()) return error.MirUnsupported;
+                return .{ .aggregate = .{ .kind = .init_zero, .type = expr.type } };
+            },
+            else => {},
+        }
+        if (!isScalar(expr.type)) return error.MirUnsupported;
+        switch (expr.code) {
             .add => {
                 // `a + i * k` with a small constant `k` is the address of an element: no overflow check on the
                 // `+` (`bc_gen.gen_add`).
@@ -521,9 +565,11 @@ const Lowerer = struct {
                     if (mul.right.code == .const64) {
                         const k = mul.right.cast(.const64).val;
                         if (k > 0 and k <= std.math.maxInt(u16) and !data.left.type.isRefLike() and !mul.left.type.isRefLike()) {
-                            const base = try self.lowerOperand(data.left);
-                            const index = try self.lowerOperand(mul.left);
-                            return .{ .offset = .{ .base = base, .index = index, .scale = @intCast(k) } };
+                            // `add_mul_i16` adds the registers' bits: a reinterpretation of the base or the index
+                            // (`as[Ptr[T]] self.ptr`) needs no temporary.
+                            const base = try self.lowerOperand(stripBitcast(data.left));
+                            const index = try self.lowerOperand(stripBitcast(mul.left));
+                            return .{ .offset = .{ .base = base, .index = index, .scale = @intCast(k), .type = expr.type } };
                         }
                     }
                 }
@@ -625,19 +671,6 @@ const Lowerer = struct {
                     else => return error.MirUnsupported,
                 }
             },
-            .deref => {
-                const inner = expr.cast(.deref).expr;
-                // `(&x).*` of a value local is `x` (`bc_gen.gen_deref`).
-                if (inner.code == .address_of) {
-                    const x = inner.cast(.address_of).expr;
-                    if (x.code == .local and !x.type.isRefLike() and x.type == expr.type) {
-                        return .{ .use = try self.lowerOperand(x) };
-                    }
-                }
-                if (inner.type.getRefLikeChild() != expr.type) return error.MirUnsupported;
-                const ptr = try self.lowerPtrLocal(inner);
-                return .{ .use = .{ .copy = try self.derefPlace(ptr) } };
-            },
             .f2i => return self.cast(.f2i, expr.cast(.f2i).expr, expr.type),
             .i2f => return self.cast(.i2f, expr.cast(.i2f).expr, expr.type),
             .sext, .zext => {
@@ -699,31 +732,13 @@ const Lowerer = struct {
 
         const ret_t = func.sig.ret;
         if (dest != null) {
-            if (!isScalar(ret_t) or call.base.type != ret_t) return error.MirUnsupported;
+            if (!isValue(ret_t) or call.base.type != ret_t) return error.MirUnsupported;
         } else switch (ret_t.kind()) {
             .void, .never => {},
-            else => if (!isScalar(ret_t)) return error.MirUnsupported,
+            else => if (!isValue(ret_t)) return error.MirUnsupported,
         }
 
-        const args = call.args[0..call.numArgs];
-        const ops = try self.alloc().alloc(Operand, args.len);
-        // The tree generator copies each argument to its slot in order, so a local is read before the arguments
-        // after it run: `two(x, set(&&x, 7))` passes the old `x`. A local before an argument that can run code is
-        // copied to a temporary.
-        var last_complex: usize = 0;
-        for (args, 0..) |arg, i| {
-            if (!isPlainOperand(arg)) last_complex = i;
-        }
-        for (args, 0..) |arg, i| {
-            if (!isScalar(arg.type)) return error.MirUnsupported;
-            if (arg.code == .local and i < last_complex) {
-                const temp = try self.newTemp(arg.type, arg.node);
-                try self.assign(Place.of(temp), .{ .use = try self.lowerOperand(arg) }, arg.node);
-                ops[i] = .{ .move = Place.of(temp) };
-            } else {
-                ops[i] = try self.lowerOperand(arg);
-            }
-        }
+        const ops = try self.lowerArgs(call.args[0..call.numArgs]);
         const cancel = try self.lowerCancel(@intFromPtr(call));
         const next = try self.body.addBlock();
         self.terminate(.{ .call = .{
@@ -775,7 +790,77 @@ const Lowerer = struct {
         return .{ .pad = block };
     }
 
+    /// The operands of a call or an `init`, in order. The tree generator evaluates each one into its slot, so a
+    /// place is read before the operands after it run: `two(x, set(&&x, 7))` passes the old `x`. A place before an
+    /// operand that can run code is copied to a temporary.
+    fn lowerArgs(self: *Lowerer, args: []const *ir.Expr) Error![]const Operand {
+        const ops = try self.alloc().alloc(Operand, args.len);
+        var last_complex: usize = 0;
+        for (args, 0..) |arg, i| {
+            if (!isPlainOperand(arg)) last_complex = i;
+        }
+        for (args, 0..) |arg, i| {
+            if (!isValue(arg.type)) return error.MirUnsupported;
+            const op = try self.lowerOperand(arg);
+            if (i < last_complex and readsPlace(self.body, op)) {
+                const temp = try self.newTemp(arg.type, arg.node);
+                try self.assign(Place.of(temp), .{ .use = op }, arg.node);
+                ops[i] = .{ .move = Place.of(temp) };
+            } else {
+                ops[i] = op;
+            }
+        }
+        return ops;
+    }
+
     // ---------------------------------------------------------------------------------------------- helpers
+
+    /// The place that `expr` names: a local, a field of a place, or `p.*`. Another value is computed into a
+    /// temporary. A field of a struct behind a pointer is `p.*.f` (`bc_gen.fold_rec_offset`).
+    fn lowerPlace(self: *Lowerer, expr: *ir.Expr) Error!Place {
+        switch (expr.code) {
+            .local => return Place.of(try self.irLocal(expr.cast(.local).id)),
+            .field => {
+                const data = expr.cast(.field);
+                const rec_t = data.rec.type;
+                const fields = rec_t.pointeeOrSelf().fields() orelse return error.MirUnsupported;
+                const field = fields[data.idx];
+                if (field.type != expr.type) return error.MirUnsupported;
+                const base = if (rec_t.isRefLike())
+                    try self.derefPlace(try self.lowerPtrLocal(data.rec))
+                else
+                    try self.lowerPlace(data.rec);
+                // A field's offset is a 16-bit operand of `load` and `store`.
+                var off: usize = field.offset;
+                for (base.proj) |pr| {
+                    if (pr == .field) off += pr.field.offset;
+                }
+                if (off > std.math.maxInt(u16)) return error.MirUnsupported;
+                const proj = try self.alloc().alloc(mir.Proj, base.proj.len + 1);
+                @memcpy(proj[0..base.proj.len], base.proj);
+                proj[base.proj.len] = .{ .field = .{ .offset = @intCast(field.offset), .type = expr.type } };
+                return .{ .local = base.local, .proj = proj };
+            },
+            .deref => {
+                const inner = expr.cast(.deref).expr;
+                if (inner.code == .address_of) {
+                    const x = inner.cast(.address_of).expr;
+                    if (x.code == .local and !x.type.isRefLike() and x.type == expr.type) {
+                        return Place.of(try self.irLocal(x.cast(.local).id));
+                    }
+                }
+                if (inner.type.getRefLikeChild() != expr.type) return error.MirUnsupported;
+                return self.derefPlace(try self.lowerPtrLocal(inner));
+            },
+            else => {
+                if (!isValue(expr.type)) return error.MirUnsupported;
+                const temp = try self.newTemp(expr.type, expr.node);
+                try self.lowerInto(Place.of(temp), expr);
+                return Place.of(temp);
+            },
+        }
+    }
+
 
     /// The local that holds the pointer `expr`: the local itself, or a temporary that the pointer is computed into.
     fn lowerPtrLocal(self: *Lowerer, expr: *ir.Expr) Error!LocalId {
@@ -893,12 +978,50 @@ fn isScalar(t: *cy.Type) bool {
     };
 }
 
-/// A local or a constant: reading it runs no code.
+/// The value under `bitcast`s and casts without a check (`as[Ptr[T]] p`) between 8-byte scalars: the same register
+/// bits.
+fn stripBitcast(expr: *ir.Expr) *ir.Expr {
+    var e = expr;
+    while (true) {
+        const child = switch (e.code) {
+            .bitcast => e.cast(.bitcast).expr,
+            .cast => if (e.cast(.cast).isRtCast) return e else e.cast(.cast).expr,
+            else => return e,
+        };
+        if (!isScalar(child.type) or child.type.size() != 8 or e.type.size() != 8) return e;
+        e = child;
+    }
+}
+
+/// A local, a constant, or a field or a `p.*` of one: reading it runs no code.
 fn isPlainOperand(e: *ir.Expr) bool {
     return switch (e.code) {
         .local, .const8, .const16, .const32, .const64, .truev, .falsev => true,
+        .field => isPlainOperand(e.cast(.field).rec),
+        .deref => isPlainOperand(e.cast(.deref).expr),
         else => false,
     };
+}
+
+/// The operand reads a place that code can change: not a constant, and not a temporary that holds a value made for
+/// the operand.
+fn readsPlace(body: *const mir.Body, op: Operand) bool {
+    return switch (op) {
+        .constant => false,
+        .copy, .move => |p| p.proj.len > 0 or body.locals.items[p.local].kind != .temp,
+    };
+}
+
+/// A value the lowering covers: a scalar, or a struct that needs no cleanup and no copy constructor and whose
+/// fields are such values.
+fn isValue(t: *cy.Type) bool {
+    if (isScalar(t)) return true;
+    if (t.kind() != .struct_t) return false;
+    if (t.isManaged() or t.has_copy_ctor() or t.size() == 0) return false;
+    for (t.cast(.struct_t).fields()) |field| {
+        if (!isValue(field.type)) return false;
+    }
+    return true;
 }
 
 fn borrowKind(t: *cy.Type) mir.BorrowKind {

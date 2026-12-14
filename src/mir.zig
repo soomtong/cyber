@@ -158,6 +158,9 @@ pub const CastOp = enum(u8) {
     bitcast,
     /// A checked cast at run time.
     cast,
+    /// The payload of a `?T` whose none is zero (`?^T`, `?&T`): the same bits, and a panic for none
+    /// (`unwrap_nz`).
+    unwrap_nz,
 };
 
 pub const BorrowKind = enum(u8) {
@@ -202,6 +205,9 @@ pub const Rvalue = union(enum) {
     trait_obj: struct { operand: Operand, impl_t: *cy.Type, generic_t: *cy.types.GenericTrait, type: *cy.Type },
     /// A value with undefined content.
     undef: *cy.Type,
+    /// The address of the payload of the choice, option or result that `operand` points at, and a panic when its
+    /// tag is not `tag` (`unwrap_addr`).
+    unwrap_addr: struct { operand: Operand, tag: u8, type: *cy.Type },
 };
 
 pub const Stmt = struct {
@@ -471,6 +477,7 @@ pub const Body = struct {
             .lift => |l| l.type,
             .trait_obj => |t| t.type,
             .undef => |t| t,
+            .unwrap_addr => |u| u.type,
         };
     }
 };
@@ -706,6 +713,10 @@ pub fn writeRvalue(w: *std.Io.Writer, rv: Rvalue) !void {
             try writeOperand(w, t.operand);
         },
         .undef => |t| try w.print("undef {s}", .{t.name()}),
+        .unwrap_addr => |u| {
+            try w.print("unwrap_addr.{} ", .{u.tag});
+            try writeOperand(w, u.operand);
+        },
     }
 }
 
@@ -961,6 +972,7 @@ const Verifier = struct {
             .func_union => |f| return self.checkOperand(f.operand),
             .lift => |l| return self.checkOperand(l.operand),
             .trait_obj => |t| return self.checkOperand(t.operand),
+            .unwrap_addr => |u| return self.checkOperand(u.operand),
             .string, .func_ptr, .global_addr, .undef => return null,
         }
     }
@@ -1167,6 +1179,7 @@ const Verifier = struct {
                     .func_union => |x| self.operandUses(x.operand, cur),
                     .lift => |x| self.operandUses(x.operand, cur),
                     .trait_obj => |x| self.operandUses(x.operand, cur),
+                    .unwrap_addr => |x| self.operandUses(x.operand, cur),
                     .string, .func_ptr, .global_addr, .undef => null,
                 };
             },

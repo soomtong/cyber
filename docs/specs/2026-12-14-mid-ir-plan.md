@@ -421,10 +421,24 @@ Fable 리뷰(2026-12-14)를 반영한 것
 - 예제의 정규화 바이트코드(트리 경로 대비): `fmt` 28,295 → 28,126, `collatz` 8,044 → 7,943, `word_count` 11,718 → 11,595. 늘어난
   함수는 호출 인자 · 결과의 `mov`(아래 3). 문자열 인자는 `mov_3`이 되어 함수마다 +1 ~ +2.
 
+다섯 번째 조각(2026-12-14): 옵션 · choice · `Result`
+
+- 덮는 타입에 옵션 · choice · `Result`를 더했다(비트로 옮김). `?^T`처럼 none이 0인 옵션은 한 레지스터이고, 그 `none`은 상수다.
+- `init`(태그 + `init_case`, `none`은 페이로드가 `voidv`)은 `aggregate.init_case`. 필드는 `bc_gen.gen_init_to`처럼 태그(타입의
+  첫 필드)와 오프셋 8의 페이로드(경우의 타입)다. 페이로드 읽기는 `field` 1번 + `case`로 오고, 그 필드의 타입은 읽는 경우의 타입이다.
+  `case`는 그 필드 place 그대로(`bc_gen.gen_case`). `variant` 투영은 아직 쓰지 않는다(바이트코드가 같아서).
+- `.?`: none이 0인 옵션은 `cast.unwrap_nz`(같은 비트, none이면 panic), 다른 것은 새 rvalue `unwrap_addr`(태그를 검사한 페이로드
+  주소, `bc_gen.genUnwrapAddr`). `?^T` 지역의 끝은 `drop?`(`release_opt`).
+- `lowerInto`: 트리 IR이 같은 비트의 다른 타입 값을 place에 줄 때(`n := @copy(&opt)`, `?^T` → `^T`) 임시를 거쳐 `bitcast`. 레지스터
+  수가 다르면 트리 경로.
+- 시험 `functions/call_union_values.cy`.
+
+확인(Debug): `-Dmir -Dno-inline`에서 예제 셋 `fmt` · `port_scanner` · `collatz`의 함수 약 1,900개 중 트리 경로에 남는 것은 약 330개.
+까닭은 벡터 지역 · 반환 87, `binary_op` 36, `extern` 호출 26, 함수 포인터 24, `init` 17, `deref` 17, `call` 16.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 옵션 · choice · `Result`: 태그 · 페이로드 필드, `init`의 `init_case`, `case`, `unwrap_nz` · `unwrap_addr`(검사하는 rvalue),
-   `release_opt`. 벡터(`index` 투영), 함수 값.
+1. 벡터(`index` 투영), 함수 값 · 함수 포인터, `extern` 호출, `cunion`.
 2. main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의

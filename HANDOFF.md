@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-64).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-67).
 
 ## 목표
 

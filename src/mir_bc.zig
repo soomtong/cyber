@@ -585,13 +585,12 @@ const Gen = struct {
             },
             .compare => |cmp| try self.genCompare(dst, cmp.cond, cmp.left, cmp.right, node),
             .aggregate => |ag| switch (ag.kind) {
-                .init => try self.genInit(dst_t, dst, ag.operands, node),
+                .init, .init_case => try self.genInit(dst_t, dst, ag.operands, node),
                 .init_zero => {
                     const ptr = try self.takeScratch(1);
                     try emit.push_addr(c, ptr, dst, node);
                     try emit.push_zero_range(c, ptr, 0, dst_t.size(), node);
                 },
-                .init_case => return error.Unexpected,
             },
             .borrow => |b| try self.genAddressOf(dst, b.place, node),
             .string => |str| {
@@ -646,8 +645,16 @@ const Gen = struct {
                         const op: cy.OpCode = if (unsigned) (if (to_f64) .u2f else .u2f32) else (if (to_f64) .i2f else .i2f32);
                         try c.pushCode(op, &.{ dst, src }, node);
                     },
+                    .unwrap_nz => {
+                        const src = try self.operandReg(x.operand, node);
+                        try c.pushFCode(.unwrap_nz, &.{ dst, src }, node);
+                    },
                     .cast => return error.Unexpected,
                 }
+            },
+            .unwrap_addr => |u| {
+                const src = try self.operandReg(u.operand, node);
+                try c.pushFCode(.unwrap_addr, &.{ dst, src, u.tag, 8 }, node);
             },
             .undef => {},
             else => return error.Unexpected,
@@ -659,7 +666,19 @@ const Gen = struct {
     /// there; otherwise the fields are stored through the address of `dst` with the gaps zeroed.
     fn genInit(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
-        const fields = t.cast(.struct_t).fields();
+        var field_buf: [2]cy.types.Field = undefined;
+        const fields = switch (t.kind()) {
+            .struct_t => t.cast(.struct_t).fields(),
+            // The tag, then the payload of the case at 8 (`bc_gen.gen_init_to`).
+            .option, .result, .choice => b: {
+                field_buf[0] = t.fields().?[0];
+                if (ops.len > 1) {
+                    field_buf[1] = .{ .sym = undefined, .type = self.body.operandType(ops[1]).?, .offset = 8 };
+                }
+                break :b field_buf[0..ops.len];
+            },
+            else => return error.Unexpected,
+        };
         const dst_end = @as(usize, dst) + emit.type_reg_size(t);
         const regs = try c.alloc.alloc(Reg, ops.len);
         defer c.alloc.free(regs);

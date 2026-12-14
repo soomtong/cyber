@@ -250,11 +250,14 @@ const Lowerer = struct {
                 if (data.reg >= self.ir_locals.items.len) return error.MirUnsupported;
                 const local = self.ir_locals.items[data.reg];
                 const t = self.body.locals.items[local].type;
-                if (data.optional or !t.isRefPointer()) return error.MirUnsupported;
+                // `?^T` is released by `release_opt`, which skips none.
+                const ok = if (data.optional) isZeroUnion(t) and t.cast(.option).child_t.isRefPointer() else t.isRefPointer();
+                if (!ok) return error.MirUnsupported;
                 const cancel = try self.lowerCancel(@intFromPtr(stmt));
                 const next = try self.body.addBlock();
                 self.terminate(.{ .drop = .{
                     .place = Place.of(local),
+                    .optional = data.optional,
                     .deinit = data.deinit_obj,
                     .next = next,
                     .cancel = cancel,
@@ -486,6 +489,15 @@ const Lowerer = struct {
 
     /// Evaluates `expr` into `place`.
     fn lowerInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
+        const place_t = self.body.placeType(place).?;
+        if (place_t != expr.type) {
+            // The tree IR can give a value to a place of another type with the same bits: `n := @copy(&opt)` of a
+            // `?^T` into a `^T`.
+            if (!isValue(expr.type) or place_t.reg_size() != expr.type.reg_size()) return error.MirUnsupported;
+            const temp = try self.newTemp(expr.type, expr.node);
+            try self.lowerInto(Place.of(temp), expr);
+            return self.assign(place, .{ .cast = .{ .op = .bitcast, .operand = .{ .move = Place.of(temp) }, .to = place_t } }, expr.node);
+        }
         if (expr.code == .retain) {
             // The value, then +1 on its count (`bc_gen.gen_retain`).
             const child = expr.cast(.retain).expr;
@@ -529,7 +541,7 @@ const Lowerer = struct {
             .truev => return self.constant(expr.type, 1),
             .falsev => return self.constant(expr.type, 0),
             // A field of a place is read where it is used, like a local.
-            .field => {
+            .field, .case => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
                 return .{ .copy = try self.lowerPlace(expr) };
             },
@@ -544,7 +556,8 @@ const Lowerer = struct {
 
     fn constant(self: *Lowerer, t: *cy.Type, bits: u64) Error!Operand {
         _ = self;
-        if (!isScalar(t)) return error.MirUnsupported;
+        // `none` of a `?^T` is a zero (`sema_expr.semaNone`).
+        if (!isScalar(t) and !isZeroUnion(t)) return error.MirUnsupported;
         return .{ .constant = .{ .type = t, .bits = bits } };
     }
 
@@ -555,7 +568,7 @@ const Lowerer = struct {
         if (!isValue(expr.type)) return error.MirUnsupported;
         // A struct is read from a place or made by `init`. The operators below make scalars only.
         switch (expr.code) {
-            .local, .const8, .const16, .const32, .const64, .truev, .falsev, .field => {
+            .local, .const8, .const16, .const32, .const64, .truev, .falsev, .field, .case => {
                 return .{ .use = try self.lowerOperand(expr) };
             },
             .deref => {
@@ -571,9 +584,13 @@ const Lowerer = struct {
             },
             .init => {
                 const data = expr.cast(.init);
-                if (expr.type.kind() != .struct_t) return error.MirUnsupported;
-                const fields = expr.type.cast(.struct_t).fields();
                 const args = data.args[0..data.nargs];
+                switch (expr.type.kind()) {
+                    .option, .result, .choice => return self.lowerInitCase(expr.type, args),
+                    .struct_t => {},
+                    else => return error.MirUnsupported,
+                }
+                const fields = expr.type.cast(.struct_t).fields();
                 if (fields.len != args.len) return error.MirUnsupported;
                 for (fields, args) |field, arg| {
                     if (field.type != arg.type) return error.MirUnsupported;
@@ -589,6 +606,18 @@ const Lowerer = struct {
                 // A `str` literal, or the address of a zero-terminated one (`bc_gen.gen_string`).
                 if (expr.type.id() != bt.Str and !expr.type.isPointer()) return error.MirUnsupported;
                 return .{ .string = .{ .str = expr.cast(.string).raw(), .type = expr.type } };
+            },
+            .unwrap_nz => {
+                // The payload of a `?^T`, with a panic for none (`bc_gen.genUnwrapNZ`).
+                const opt = expr.cast(.unwrap_nz).option;
+                if (!isZeroUnion(opt.type) or expr.type.size() != 8) return error.MirUnsupported;
+                return .{ .cast = .{ .op = .unwrap_nz, .operand = try self.lowerOperand(opt), .to = expr.type } };
+            },
+            .unwrap_addr => {
+                // `bc_gen.genUnwrapAddr`
+                const data = expr.cast(.unwrap_addr);
+                if (!isScalar(data.choice.type)) return error.MirUnsupported;
+                return .{ .unwrap_addr = .{ .operand = try self.lowerOperand(data.choice), .tag = data.tag, .type = expr.type } };
             },
             // A value with no content: no code (`bc_gen.gen_undef`).
             .undef => return .{ .undef = expr.type },
@@ -726,7 +755,7 @@ const Lowerer = struct {
                         return .{ .cast = .{ .op = .bitcast, .operand = op, .to = expr.type } };
                     },
                     // `&x.f`, `&p.f`: the address of a field (`bc_gen.genAddressOfField`).
-                    .field => {
+                    .field, .case => {
                         const place = try self.lowerPlace(inner);
                         if (place.proj.len == 0) return error.MirUnsupported;
                         return .{ .borrow = .{ .kind = borrowKind(expr.type), .place = place, .type = expr.type } };
@@ -828,6 +857,23 @@ const Lowerer = struct {
         self.cur = next;
     }
 
+    /// `init` of a choice, an option or a result: the tag, then the payload of the case (`init_case`) when it has
+    /// one (`bc_gen.gen_init_to`). `none` has `voidv` for the payload.
+    fn lowerInitCase(self: *Lowerer, t: *cy.Type, args: []const *ir.Expr) Error!Rvalue {
+        if (args.len != 2) return error.MirUnsupported;
+        var case: u32 = 0;
+        var payload = args[1];
+        if (payload.code == .init_case) {
+            case = payload.cast(.init_case).case;
+            payload = payload.cast(.init_case).child;
+        }
+        if (!isScalar(args[0].type) or args[0].type.size() != 8) return error.MirUnsupported;
+        const n: usize = if (payload.code == .voidv) 1 else 2;
+        const parts = [_]*ir.Expr{ args[0], payload };
+        const ops = try self.lowerArgs(parts[0..n]);
+        return .{ .aggregate = .{ .kind = .init_case, .type = t, .case = case, .operands = ops } };
+    }
+
     /// A call of a `str` function that is one instruction (`bc_gen.genCallIntrinsic`). It runs no script code: a
     /// statement, not a terminator.
     fn lowerIntrinsic(self: *Lowerer, call: *ir.Call, dest: ?Place) Error!void {
@@ -924,9 +970,16 @@ const Lowerer = struct {
             .field => {
                 const data = expr.cast(.field);
                 const rec_t = data.rec.type;
-                const fields = rec_t.pointeeOrSelf().fields() orelse return error.MirUnsupported;
+                const rec_base = rec_t.pointeeOrSelf();
+                const fields = rec_base.fields() orelse return error.MirUnsupported;
                 const field = fields[data.idx];
-                if (field.type != expr.type) return error.MirUnsupported;
+                // The payload of a choice, an option or a result has the type of the case that is read
+                // (`sema_access.semaUnwrapResultNoCheck`).
+                const is_payload = switch (rec_base.kind()) {
+                    .option, .result, .choice => data.idx == 1,
+                    else => false,
+                };
+                if (field.type != expr.type and !is_payload) return error.MirUnsupported;
                 const base = if (rec_t.isRefLike())
                     try self.lowerDerefOf(data.rec)
                 else
@@ -956,6 +1009,12 @@ const Lowerer = struct {
                 if (inner.type.getRefLikeChild() != expr.type) return error.MirUnsupported;
                 return self.lowerDerefOf(inner);
             },
+            // The payload field read as its case (`bc_gen.gen_case`).
+            .case => {
+                const child = expr.cast(.case).child;
+                if (child.type != expr.type) return error.MirUnsupported;
+                return self.lowerPlace(child);
+            },
             else => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
                 const temp = try self.newTemp(expr.type, expr.node);
@@ -981,7 +1040,7 @@ const Lowerer = struct {
     fn lowerDerefOf(self: *Lowerer, ptr: *ir.Expr) Error!Place {
         if (!ptr.type.isRefLike()) return error.MirUnsupported;
         switch (ptr.code) {
-            .local, .field, .deref => {
+            .local, .field, .deref, .case => {
                 const base = try self.lowerPlace(ptr);
                 const proj = try self.alloc().alloc(mir.Proj, base.proj.len + 1);
                 @memcpy(proj[0..base.proj.len], base.proj);
@@ -1119,6 +1178,7 @@ fn isPlainOperand(e: *ir.Expr) bool {
     return switch (e.code) {
         .local, .const8, .const16, .const32, .const64, .truev, .falsev => true,
         .field => isPlainOperand(e.cast(.field).rec),
+        .case => isPlainOperand(e.cast(.case).child),
         .deref => isPlainOperand(e.cast(.deref).expr),
         else => false,
     };
@@ -1140,9 +1200,14 @@ fn isValue(t: *cy.Type) bool {
     if (isScalar(t)) return true;
     return switch (t.kind()) {
         .pointer => t.cast(.pointer).ref,
-        .struct_t => t.size() > 0,
+        .struct_t, .option, .result, .choice => t.size() > 0,
         else => false,
     };
+}
+
+/// An option whose none is zero: one register, the payload's bits.
+fn isZeroUnion(t: *cy.Type) bool {
+    return t.kind() == .option and t.cast(.option).zero_union and t.size() == 8;
 }
 
 fn borrowKind(t: *cy.Type) mir.BorrowKind {

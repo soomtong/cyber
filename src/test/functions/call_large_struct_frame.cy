@@ -24,4 +24,25 @@ fn go() -> int:
 
 test.eq(go(), 11)
 
+-- A large place before an operand that runs code keeps its value from before that code. The tree generator copies it
+-- into the argument slot or the field.
+fn one() -> int:
+    return 1
+
+fn f2(a Big, b Big, c Big, d int) -> int:
+    return usebig(a) + usebig(b) + usebig(c) + d
+
+fn go2(b Big, c Big, d Big) -> int:
+    return f2(b, c, d, one())
+
+fn wrap_one(a Big, b Big, c Big, d Big, e Big, g Big, h Big) -> int:
+    w := Wrap{b=a, x=one()}
+    return w.x + w.b.x
+
+fn go3() -> int:
+    b := Big{pad=undef, x=5}
+    return go2(b, b, b) + wrap_one(b, b, b, b, b, b, b)
+
+test.eq(go3(), 22)
+
 --cytest: pass

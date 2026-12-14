@@ -975,6 +975,13 @@ const Lowerer = struct {
             if (!isValue(arg.type)) return error.MirUnsupported;
             const op = try self.lowerOperand(arg);
             if (i < last_complex and readsPlace(self.body, op)) {
+                // A large copy would make the frame much larger than the tree generator's, which evaluates the
+                // operand into its slot: such a function stays on the tree IR until the MIR can do that (step 2).
+                if (arg.type.reg_size() > max_ordered_copy_regs) {
+                    self.fail = "large operand before a call";
+                    self.fail_type = arg.type;
+                    return error.MirUnsupported;
+                }
                 const temp = try self.newTemp(arg.type, arg.node);
                 try self.assign(Place.of(temp), .{ .use = op }, arg.node);
                 ops[i] = .{ .move = Place.of(temp) };
@@ -1166,6 +1173,9 @@ const Lowerer = struct {
         self.cur = null;
     }
 };
+
+/// The largest operand (in registers) that `lowerArgs` copies to keep the evaluation order.
+const max_ordered_copy_regs = 64;
 
 fn copyOf(local: LocalId) Operand {
     return .{ .copy = Place.of(local) };

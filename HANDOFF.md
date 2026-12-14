@@ -82,7 +82,18 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 `cyber compile`을 돌린다. 구현마다 Fable 리뷰, 문서 반영, 커밋. Fable 리뷰는 `git archive <커밋>`으로 따로 빌드하게 해야
 작업 트리 수정과 섞이지 않는다.
 
-## 지금 하던 일: karan Networking 범주
+## 지금 하던 일: 중간 IR(MIR) 도입
+
+사용자가 2026-12-14에 시작을 지시했다. 결정 `docs/decisions/project_mid_ir.md`, 계획과 단계별 기록
+`docs/specs/2026-12-14-mid-ir-plan.md`(8절). 코드 이름 `mir`(사용자 결정).
+
+- [x] 0단계: 기준선(`src/tools/bench_baseline.sh`), `bc_gen.zig` → 트리 순회 + `bc_emit.zig`(방출기) 분리(67개 예제의
+  정규화 바이트코드 같음), 정규화 덤프 `src/tools/bc_norm.py`, `src/mir.zig`(모델 · 출력기 · 검증기) + `lib_test/mir.zig`
+- [ ] 1단계: `src/mir_lower.zig`(트리 IR → MIR), `src/mir_bc.zig`(MIR → 바이트코드, RPO 배치), `-Dmir` 빌드 옵션으로
+  `compiler.zig`의 `bcgen.genAll` 자리에서 가름. 비교는 `bc_norm.py diff`로 함수별 명령 수
+- 같은 날 검토만 한 것: `project_jit_gate.md`(JIT는 관문만), `project_general_purpose.md`(범용화 우선순위)
+
+## 지난 일: karan Networking 범주
 
 결정 `docs/decisions/project_net.md`(끝의 "예제가 드러낸 빈 곳"). 계획한 넷(whois · port_scanner · site_checker ·
 ip_country) 모두 끝.
@@ -118,8 +129,6 @@ ip_country) 모두 끝.
   (지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
 - [ ] numpy 같은 배열 모듈(0.6 후보): `project_std_ndarray_todo.md`의 "정할 것"을 먼저 묻는다. `random`의 가중치 선택 · 비복원 추출도 그때
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지(그쪽 `docs/TODO.md` 60행)
-- [ ] 중간 IR(MIR) 도입 시작 시점(2026-12-14 방향 결정, 미착수): `project_mid_ir.md`, 계획 `docs/specs/2026-12-14-mid-ir-plan.md`.
-  같은 날 검토만 한 것: `project_jit_gate.md`(JIT는 관문만), `project_general_purpose.md`(범용화 우선순위)
 - [ ] effect 시스템 R 채널: 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context 파라미터(B안)는 설계 문서 없음
 
 ## 열린 구멍 · 작은 할 일

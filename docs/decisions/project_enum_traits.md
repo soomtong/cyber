@@ -28,7 +28,7 @@
 - `src/ast.zig` `EnumDecl.impls`, `src/parser.zig` `parseEnumDecl`(struct의 `parseImplDecls`), `src/builtins/cy.cy` `EnumDecl`(레이아웃).
 - `src/types.zig`: `Enum` · `Choice`의 `impls_ptr` · `impls_len`, `Type.impls()` · `Type.implementsTrait()`, `freeImpls`.
 - `src/sema_type.zig`: `resolve_enum_type` · `resolve_choice_type`가 `resolve_type_impls`를 부른다. `implements`가 enum · choice를 본다.
-- 소비자의 `struct_t` 한정을 풀었다: `compiler.resolveImplFuncs`(`implTraitNode`) · `hasFailedImpl`, `bc_gen.reserveVtables` ·
+- 소비자의 `struct_t` 한정을 풀었다: `compiler.resolveImplFuncs`(`implTraitNode`) · `hasFailedImpl`, `bc_emit.reserveVtables` ·
   `fillVtables`, `global_init.collectIndirectTargets`, `sema_lit`의 `Dyn` 변환.
 - tree-sitter 문법(cyber.nvim)은 타입 본문에서 field · case · `with`를 순서 없이 받아 고칠 것이 없었다. `cyber fmt`는 그대로 둔다.
 - 테스트 `src/test/types/trait_enum.cy`와 오류 셋(`trait_enum_missing_error` · `trait_enum_after_case_error` · `trait_enum_no_copy_error`).

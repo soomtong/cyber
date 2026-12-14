@@ -1123,7 +1123,7 @@ fn initHeapPage(page: *HeapPage) HeapObjectList {
 
 /// The most that the compiler's heap may grow in one compile: values of compile-time evaluation that are alive
 /// at once. Without it `s = s + s` in a compile-time loop took the compiler to 7 GB and a panic (findings N-30). A
-/// string literal has at most 64 KiB (`bc_gen.max_str_literal_len`).
+/// string literal has at most 64 KiB (`bc_emit.max_str_literal_len`).
 pub const MaxEvalLiveBytes: usize = 256 * 1024 * 1024;
 
 /// The most bytes that the compiler's heap may allocate in one compile, also those freed again. Each step of

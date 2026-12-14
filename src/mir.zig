@@ -1,0 +1,1144 @@
+//! MIR: the mid-level IR between the tree IR (`ir.zig`) and bytecode. A function body is a control flow graph of
+//! basic blocks. A block is a list of statements without nested expressions and ends with one terminator. Values
+//! live in places (a local and a path of field, index and deref projections), and an operand reads a place by copy
+//! or by move. Ownership is explicit: `retain`, `drop` and the storage markers.
+//!
+//! The MIR is not in SSA form. A place maps to the register slots of a bytecode frame, and the borrow checks that
+//! move here are about places (`docs/decisions/project_mid_ir.md`). The plan, with the shape below as a draft, is
+//! `docs/specs/2026-12-14-mid-ir-plan.md`.
+//!
+//! Everything of a body lives in its arena and is freed with it.
+
+const std = @import("std");
+const cy = @import("cyber.zig");
+const ast = cy.ast;
+const ir = cy.ir;
+
+pub const LocalId = u32;
+pub const BlockId = u32;
+
+pub const entry_block: BlockId = 0;
+
+/// What a body is generated for.
+pub const BodyKind = enum(u8) {
+    main,
+    func,
+    lambda,
+    generator,
+};
+
+pub const LocalKind = enum(u8) {
+    /// The return value. Local 0 of a body.
+    ret,
+    param,
+    /// A local the program names.
+    user,
+    /// A value the lowering keeps, like an operand that the evaluation order fixes (`project_eval_order.md`).
+    temp,
+    /// The closure that a lambda body runs in (the callee slot of its frame). Its captured values are places under
+    /// it (`Proj.captured`). Right after the parameters, and only in a lambda body.
+    closure,
+};
+
+pub const LocalFlags = packed struct(u8) {
+    /// The value can not be copied (`NoCopy`): a read of it is a move.
+    no_copy: bool = false,
+    /// The value owns a resource that `drop` gives back.
+    managed: bool = false,
+    /// The value is a borrow (`&T`, `&&T`).
+    borrow: bool = false,
+    padding: u5 = 0,
+};
+
+pub const Local = struct {
+    type: *cy.Type,
+    kind: LocalKind,
+    flags: LocalFlags = .{},
+    name: []const u8 = "",
+    node: ?*ast.Node = null,
+};
+
+pub const Proj = union(enum) {
+    /// A field at a byte offset of the value.
+    field: struct {
+        offset: u32,
+        type: *cy.Type,
+    },
+    /// An element of a vector, at the index that a local holds.
+    index: LocalId,
+    /// The value that a pointer or a borrow points at.
+    deref,
+    /// The payload of a case of a choice or an option (`case`, `unwrap_addr`, `unwrap_nz` of the tree IR).
+    variant: struct {
+        case: u32,
+        type: *cy.Type,
+    },
+    /// A captured value of the closure local.
+    captured: struct {
+        idx: u8,
+        type: *cy.Type,
+    },
+};
+
+pub const Place = struct {
+    local: LocalId,
+    proj: []const Proj = &.{},
+
+    pub fn of(local: LocalId) Place {
+        return .{ .local = local };
+    }
+};
+
+/// No inline site: the statement belongs to the body's own function.
+pub const no_inline: u32 = std.math.maxInt(u32);
+
+pub const Const = struct {
+    type: *cy.Type,
+    /// The bits of the value, as a register holds them.
+    bits: u64,
+};
+
+pub const Operand = union(enum) {
+    copy: Place,
+    move: Place,
+    constant: Const,
+};
+
+pub const BinOp = enum(u8) {
+    add,
+    sub,
+    mul,
+    imul,
+    div,
+    idiv,
+    mod,
+    imod,
+    pow,
+    and_,
+    or_,
+    xor,
+    lsl,
+    lsr,
+    asr,
+    fadd,
+    fsub,
+    fmul,
+    fdiv,
+    fmod,
+
+    fn isShift(self: BinOp) bool {
+        return switch (self) {
+            .lsl, .lsr, .asr => true,
+            else => false,
+        };
+    }
+};
+
+pub const UnOp = enum(u8) {
+    neg,
+    not,
+    fneg,
+    fabs,
+    /// Makes a `bool`.
+    is_zero,
+};
+
+pub const CastOp = enum(u8) {
+    trunc,
+    zext,
+    sext,
+    f2i,
+    i2f,
+    bitcast,
+    /// A checked cast at run time.
+    cast,
+};
+
+pub const BorrowKind = enum(u8) {
+    /// `&T`
+    shared,
+    /// `&&T`
+    exclusive,
+    /// `Ptr[T]`
+    raw,
+};
+
+pub const AggregateKind = enum(u8) {
+    /// The fields of a struct, in order.
+    init,
+    /// A case of a choice or an option with its payload.
+    init_case,
+    /// All bytes zero.
+    init_zero,
+};
+
+pub const Rvalue = union(enum) {
+    use: Operand,
+    binop: struct { op: BinOp, left: Operand, right: Operand },
+    unop: struct { op: UnOp, operand: Operand },
+    compare: struct { cond: ir.Condition, left: Operand, right: Operand },
+    cast: struct { op: CastOp, operand: Operand, to: *cy.Type },
+    borrow: struct { kind: BorrowKind, place: Place, type: *cy.Type },
+    aggregate: struct { kind: AggregateKind, type: *cy.Type, case: u32 = 0, operands: []const Operand = &.{} },
+    closure: struct { func: *cy.Func, captures: []const Operand, type: *cy.Type },
+    string: struct { str: []const u8, type: *cy.Type },
+    func_ptr: struct { func: *cy.Func, type: *cy.Type },
+    /// A function union (`func` of the tree IR): a function value boxed with its type.
+    func_union: struct { operand: Operand, type: *cy.Type },
+    /// The address of a global. A global is read and written through it (`gen_global`, `gen_set_global`).
+    global_addr: struct { sym: *cy.Sym, type: *cy.Type },
+    /// Moves a value into a new heap box (`lift`).
+    lift: struct { operand: Operand, type: *cy.Type },
+    /// A trait object of a borrow or a pointer (`trait`).
+    trait_obj: struct { operand: Operand, impl_t: *cy.Type, generic_t: *cy.types.GenericTrait, type: *cy.Type },
+    /// A value with undefined content.
+    undef: *cy.Type,
+};
+
+pub const Stmt = struct {
+    kind: Kind,
+    /// Where a diagnostic or a debug symbol points. Inside an inlined body it is a node of the callee.
+    node: *ast.Node,
+    /// The inline site the statement came from (`ByteCodeBuffer.inline_sites`), or `no_inline`.
+    inline_site: u32 = no_inline,
+
+    pub const Kind = union(enum) {
+        assign: struct { place: Place, rvalue: Rvalue },
+        /// +1 on the reference count of the value at the place.
+        retain: Place,
+        /// Ends the value at the place: its destructor runs, or its reference count goes down by 1.
+        drop: struct { place: Place, optional: bool = false, deinit: ?*cy.Func = null },
+        storage_live: LocalId,
+        storage_dead: LocalId,
+        nop: []const u8,
+        /// `breakpoint`: stops in a debugger.
+        breakpoint,
+    };
+};
+
+pub const SwitchCase = struct {
+    value: u64,
+    target: BlockId,
+};
+
+pub const Callee = union(enum) {
+    func: *cy.Func,
+    /// A function value (`call_ptr`).
+    ptr: Operand,
+    /// A function union (`call_union`).
+    func_union: Operand,
+    /// A method of a trait object, by its slot in the vtable.
+    trait: struct { recv: Operand, vtable_idx: u8 },
+    /// The next value of a generator (`gen_next`).
+    gen_next: Operand,
+    /// Ends a generator (`gen_end`).
+    gen_end: Operand,
+    fiber_resume: Operand,
+};
+
+pub const SuspendKind = enum(u8) {
+    yield,
+    await_,
+    suspend_,
+};
+
+/// What happens to a frame when its fiber is cancelled at a call or a suspend (`sema_call.CancelPad`).
+pub const Cancel = union(enum) {
+    /// The site has no entry: a cancel there finds no pad.
+    none,
+    /// The frame keeps running and finishes (`PcCancelPad.keep`): a destruction routine.
+    keep,
+    /// The block that cleans up the frame (a cancel pad). It ends with `cancel_return`.
+    pad: BlockId,
+};
+
+pub const Terminator = struct {
+    kind: Kind,
+    node: *ast.Node,
+    inline_site: u32 = no_inline,
+
+    pub const Kind = union(enum) {
+        goto: BlockId,
+        /// The first case that has the value of `discr` goes to its block. A `bool` is 0 or 1.
+        switch_: struct { discr: Operand, cases: []const SwitchCase, otherwise: BlockId },
+        return_,
+        /// The end of a generator's start: returns the generator (`ret_gen`). `deinit` is the code that the
+        /// generator's frame runs when it is destroyed before its end.
+        return_gen: struct { gen_t: *cy.Type, next_t: *cy.Type, deinit: ?BlockId = null },
+        /// The end of a cancel pad: the frame returns without a value.
+        cancel_return,
+        /// `dest` is written on the edge to `next` only.
+        call: struct { dest: ?Place, callee: Callee, args: []const Operand, next: BlockId, cancel: Cancel = .none },
+        /// `yield` · `await` · `suspend`. For a `yield`, `end` marks the last one, `ret_opt_t` is the `?T` the
+        /// caller resumes with and `deinit` is the code that runs when the generator is destroyed while suspended
+        /// here.
+        suspend_: struct {
+            kind: SuspendKind,
+            value: ?Operand = null,
+            resume_: BlockId,
+            cancel: Cancel = .none,
+            end: bool = false,
+            ret_opt_t: ?*cy.Type = null,
+            deinit: ?BlockId = null,
+        },
+        /// `trap`: the program can not get here.
+        unreachable_,
+        panic: []const u8,
+    };
+
+    /// The blocks this terminator can go to: the normal ones in order (the first is the fall-through one when
+    /// the code is laid out), then the cancel pad and the deinit code.
+    pub fn successors(self: *const Terminator) SuccIter {
+        return .{ .term = self };
+    }
+
+    /// The number of normal successors: the ones `successors` gives before the cancel pad and the deinit code.
+    pub fn numNormal(self: *const Terminator) usize {
+        return switch (self.kind) {
+            .goto => 1,
+            .switch_ => |s| s.cases.len + 1,
+            .call => 1,
+            .suspend_ => 1,
+            .return_, .return_gen, .cancel_return, .unreachable_, .panic => 0,
+        };
+    }
+};
+
+pub const SuccIter = struct {
+    term: *const Terminator,
+    i: usize = 0,
+
+    pub fn next(self: *SuccIter) ?BlockId {
+        while (true) {
+            const i = self.i;
+            self.i += 1;
+            const res: ?BlockId = switch (self.term.kind) {
+                .goto => |b| if (i == 0) b else return null,
+                .switch_ => |s| if (i < s.cases.len) s.cases[i].target else if (i == s.cases.len) s.otherwise else return null,
+                .call => |c| switch (i) {
+                    0 => c.next,
+                    1 => if (c.cancel == .pad) c.cancel.pad else null,
+                    else => return null,
+                },
+                .suspend_ => |s| switch (i) {
+                    0 => s.resume_,
+                    1 => if (s.cancel == .pad) s.cancel.pad else null,
+                    2 => s.deinit,
+                    else => return null,
+                },
+                .return_gen => |r| if (i == 0) r.deinit else return null,
+                .return_, .cancel_return, .unreachable_, .panic => return null,
+            };
+            // An absent cancel pad or deinit block is skipped.
+            if (res) |b| return b;
+        }
+    }
+};
+
+pub const Block = struct {
+    stmts: std.ArrayList(Stmt) = .empty,
+    term: ?Terminator = null,
+};
+
+pub const Body = struct {
+    arena: std.heap.ArenaAllocator,
+    kind: BodyKind,
+    /// The function of the body, or `null` for the main block.
+    func: ?*cy.Func,
+    node: *ast.Node,
+    locals: std.ArrayList(Local) = .empty,
+    blocks: std.ArrayList(Block) = .empty,
+    /// Locals `1..1 + num_params` are the parameters.
+    num_params: u32 = 0,
+
+    pub fn init(alloc: std.mem.Allocator, kind: BodyKind, func: ?*cy.Func, node: *ast.Node) Body {
+        return .{ .arena = .init(alloc), .kind = kind, .func = func, .node = node };
+    }
+
+    pub fn deinit(self: *Body) void {
+        self.arena.deinit();
+    }
+
+    pub fn allocator(self: *Body) std.mem.Allocator {
+        return self.arena.allocator();
+    }
+
+    pub fn addLocal(self: *Body, local: Local) !LocalId {
+        const id: LocalId = @intCast(self.locals.items.len);
+        try self.locals.append(self.allocator(), local);
+        if (local.kind == .param) self.num_params += 1;
+        return id;
+    }
+
+    pub fn addBlock(self: *Body) !BlockId {
+        const id: BlockId = @intCast(self.blocks.items.len);
+        try self.blocks.append(self.allocator(), .{});
+        return id;
+    }
+
+    pub fn push(self: *Body, block: BlockId, kind: Stmt.Kind, node: *ast.Node) !void {
+        const b = &self.blocks.items[block];
+        std.debug.assert(b.term == null);
+        try b.stmts.append(self.allocator(), .{ .kind = kind, .node = node });
+    }
+
+    pub fn terminate(self: *Body, block: BlockId, kind: Terminator.Kind, node: *ast.Node) void {
+        const b = &self.blocks.items[block];
+        std.debug.assert(b.term == null);
+        b.term = .{ .kind = kind, .node = node };
+    }
+
+    /// A place with projections, copied into the arena.
+    pub fn place(self: *Body, local: LocalId, proj: []const Proj) !Place {
+        return .{ .local = local, .proj = try self.allocator().dupe(Proj, proj) };
+    }
+
+    pub fn dupe(self: *Body, comptime T: type, items: []const T) ![]const T {
+        return self.allocator().dupe(T, items);
+    }
+
+    /// The type of the value at `p`, or `null` when a projection does not fit the type it applies to.
+    pub fn placeType(self: *const Body, p: Place) ?*cy.Type {
+        var t = self.locals.items[p.local].type;
+        for (p.proj) |proj| {
+            switch (proj) {
+                .field => |f| t = f.type,
+                .variant => |v| t = v.type,
+                .captured => |c| t = c.type,
+                .deref => t = t.getRefLikeChild() orelse return null,
+                .index => {
+                    if (t.kind() != .vector) return null;
+                    t = t.cast(.vector).elem_t;
+                },
+            }
+        }
+        return t;
+    }
+
+    pub fn operandType(self: *const Body, op: Operand) ?*cy.Type {
+        return switch (op) {
+            .copy, .move => |p| self.placeType(p),
+            .constant => |c| c.type,
+        };
+    }
+
+    /// The type of the value an rvalue makes. A comparison and `is_zero` make a `bool`, which the body has no type
+    /// of: `null`.
+    pub fn rvalueType(self: *const Body, rv: Rvalue) ?*cy.Type {
+        return switch (rv) {
+            .use => |op| self.operandType(op),
+            .binop => |b| self.operandType(b.left),
+            .unop => |u| if (u.op == .is_zero) null else self.operandType(u.operand),
+            .compare => null,
+            .cast => |c| c.to,
+            .borrow => |b| b.type,
+            .aggregate => |a| a.type,
+            .closure => |c| c.type,
+            .string => |s| s.type,
+            .func_ptr => |f| f.type,
+            .func_union => |f| f.type,
+            .global_addr => |g| g.type,
+            .lift => |l| l.type,
+            .trait_obj => |t| t.type,
+            .undef => |t| t,
+        };
+    }
+};
+
+/// The blocks that the entry reaches, in reverse postorder over every edge: a block comes before its successors,
+/// except along a back edge. The order of the data flow passes.
+pub fn reversePostorder(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
+    return blockOrder(body, alloc, .all);
+}
+
+/// The order the bytecode lays the blocks out in. Reverse postorder over the normal edges, with the first
+/// successor of a block right after it when it can be, so a loop's back edge is a backward `jump` and an `if` falls
+/// through into its body. The cancel pads and the deinit code of a generator come after the body, in the order
+/// their sites appear, as `gen_cancel_pads` places them: `cancel_table` is sorted by pc.
+pub fn layout(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
+    return blockOrder(body, alloc, .layout);
+}
+
+const OrderMode = enum { all, layout };
+
+fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode) ![]BlockId {
+    const n = body.blocks.items.len;
+    var res: std.ArrayList(BlockId) = try .initCapacity(alloc, n);
+    errdefer res.deinit(alloc);
+    if (n == 0) return res.toOwnedSlice(alloc);
+
+    var visited = try std.DynamicBitSetUnmanaged.initEmpty(alloc, n);
+    defer visited.deinit(alloc);
+    var post: std.ArrayList(BlockId) = try .initCapacity(alloc, n);
+    defer post.deinit(alloc);
+    // The roots of the side code, in the order their sites are found (layout only).
+    var side: std.ArrayList(BlockId) = .empty;
+    defer side.deinit(alloc);
+
+    // An iterative DFS. A frame's successors wait in `succs` from `start`, and the next one to visit is the last.
+    // So the first successor is visited and finished last, and comes right after its block in the reverse.
+    const Frame = struct { block: BlockId, start: usize };
+    var stack: std.ArrayList(Frame) = .empty;
+    defer stack.deinit(alloc);
+    var succs: std.ArrayList(BlockId) = .empty;
+    defer succs.deinit(alloc);
+
+    var root_i: usize = 0;
+    var root: ?BlockId = entry_block;
+    while (root) |r| {
+        post.clearRetainingCapacity();
+        visited.set(r);
+        try stack.append(alloc, .{ .block = r, .start = 0 });
+        try pushSuccs(body, r, mode, &succs, &side, alloc);
+        while (stack.items.len > 0) {
+            const top = stack.items[stack.items.len - 1];
+            if (succs.items.len > top.start) {
+                const succ = succs.pop().?;
+                if (succ < n and !visited.isSet(succ)) {
+                    visited.set(succ);
+                    try stack.append(alloc, .{ .block = succ, .start = succs.items.len });
+                    try pushSuccs(body, succ, mode, &succs, &side, alloc);
+                }
+            } else {
+                post.appendAssumeCapacity(top.block);
+                stack.items.len -= 1;
+            }
+        }
+        std.mem.reverse(BlockId, post.items);
+        res.appendSliceAssumeCapacity(post.items);
+
+        root = null;
+        while (root_i < side.items.len) : (root_i += 1) {
+            const b = side.items[root_i];
+            if (b < n and !visited.isSet(b)) {
+                root = b;
+                root_i += 1;
+                break;
+            }
+        }
+    }
+    return res.toOwnedSlice(alloc);
+}
+
+/// Pushes the successors of `block` to visit. In the layout mode the cancel pad and the deinit code
+/// go to `side` instead.
+fn pushSuccs(body: *const Body, block: BlockId, mode: OrderMode, succs: *std.ArrayList(BlockId),
+    side: *std.ArrayList(BlockId), alloc: std.mem.Allocator) !void {
+    const term = if (body.blocks.items[block].term) |*t| t else return;
+    const num_normal = term.numNormal();
+    var it = term.successors();
+    var i: usize = 0;
+    while (it.next()) |succ| : (i += 1) {
+        if (mode == .layout and i >= num_normal) {
+            try side.append(alloc, succ);
+        } else {
+            try succs.append(alloc, succ);
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- printer
+
+/// Writes the body as text, for debugging and for tests.
+///
+///     fn add (func)
+///       _0: int ret
+///       _1: int param a
+///     bb0:
+///       _0 = add copy _1, const 1: int
+///       return
+pub fn write(body: *const Body, w: *std.Io.Writer) !void {
+    const name = if (body.func) |f| f.name() else "main";
+    try w.print("fn {s} ({s})\n", .{ name, @tagName(body.kind) });
+    for (body.locals.items, 0..) |local, i| {
+        try w.print("  _{}: {s} {s}", .{ i, local.type.name(), @tagName(local.kind) });
+        if (local.name.len > 0) try w.print(" {s}", .{local.name});
+        if (local.flags.no_copy) try w.writeAll(" no_copy");
+        if (local.flags.managed) try w.writeAll(" managed");
+        if (local.flags.borrow) try w.writeAll(" borrow");
+        try w.writeByte('\n');
+    }
+    for (body.blocks.items, 0..) |block, i| {
+        try w.print("bb{}:\n", .{i});
+        for (block.stmts.items) |stmt| {
+            try w.writeAll("  ");
+            try writeStmt(w, stmt);
+            try w.writeByte('\n');
+        }
+        try w.writeAll("  ");
+        if (block.term) |term| {
+            try writeTerm(w, term);
+        } else {
+            try w.writeAll("<no terminator>");
+        }
+        try w.writeByte('\n');
+    }
+}
+
+pub fn writePlace(w: *std.Io.Writer, p: Place) !void {
+    try w.print("_{}", .{p.local});
+    for (p.proj) |proj| {
+        switch (proj) {
+            .field => |f| try w.print(".@{}", .{f.offset}),
+            .index => |l| try w.print("[_{}]", .{l}),
+            .deref => try w.writeAll(".*"),
+            .variant => |v| try w.print(".case{}", .{v.case}),
+            .captured => |c| try w.print(".cap{}", .{c.idx}),
+        }
+    }
+}
+
+pub fn writeOperand(w: *std.Io.Writer, op: Operand) !void {
+    switch (op) {
+        .copy => |p| {
+            try w.writeAll("copy ");
+            try writePlace(w, p);
+        },
+        .move => |p| {
+            try w.writeAll("move ");
+            try writePlace(w, p);
+        },
+        .constant => |c| try w.print("const {}: {s}", .{ c.bits, c.type.name() }),
+    }
+}
+
+fn writeOperands(w: *std.Io.Writer, ops: []const Operand) !void {
+    for (ops, 0..) |op, i| {
+        if (i > 0) try w.writeAll(", ");
+        try writeOperand(w, op);
+    }
+}
+
+pub fn writeRvalue(w: *std.Io.Writer, rv: Rvalue) !void {
+    switch (rv) {
+        .use => |op| try writeOperand(w, op),
+        .binop => |b| {
+            try w.print("{s} ", .{@tagName(b.op)});
+            try writeOperand(w, b.left);
+            try w.writeAll(", ");
+            try writeOperand(w, b.right);
+        },
+        .unop => |u| {
+            try w.print("{s} ", .{@tagName(u.op)});
+            try writeOperand(w, u.operand);
+        },
+        .compare => |c| {
+            try w.print("cmp.{s} ", .{@tagName(c.cond)});
+            try writeOperand(w, c.left);
+            try w.writeAll(", ");
+            try writeOperand(w, c.right);
+        },
+        .cast => |c| {
+            try w.print("{s} ", .{@tagName(c.op)});
+            try writeOperand(w, c.operand);
+            try w.print(" to {s}", .{c.to.name()});
+        },
+        .borrow => |b| {
+            try w.writeAll(switch (b.kind) {
+                .shared => "&",
+                .exclusive => "&&",
+                .raw => "raw &",
+            });
+            try writePlace(w, b.place);
+        },
+        .aggregate => |a| {
+            try w.print("{s} {s}", .{ @tagName(a.kind), a.type.name() });
+            if (a.kind == .init_case) try w.print(".{}", .{a.case});
+            try w.writeAll(" {");
+            try writeOperands(w, a.operands);
+            try w.writeAll("}");
+        },
+        .closure => |c| {
+            try w.print("closure {s} [", .{c.func.name()});
+            try writeOperands(w, c.captures);
+            try w.writeAll("]");
+        },
+        .string => |s| try w.print("string {f}", .{std.zig.fmtString(s.str)}),
+        .func_ptr => |f| try w.print("func_ptr {s}", .{f.func.name()}),
+        .func_union => |f| {
+            try w.print("func_union {s} ", .{f.type.name()});
+            try writeOperand(w, f.operand);
+        },
+        .global_addr => |g| try w.print("&global {s}", .{g.sym.name()}),
+        .lift => |l| {
+            try w.print("lift {s} ", .{l.type.name()});
+            try writeOperand(w, l.operand);
+        },
+        .trait_obj => |t| {
+            try w.print("trait_obj {s} ", .{t.type.name()});
+            try writeOperand(w, t.operand);
+        },
+        .undef => |t| try w.print("undef {s}", .{t.name()}),
+    }
+}
+
+pub fn writeStmt(w: *std.Io.Writer, stmt: Stmt) !void {
+    switch (stmt.kind) {
+        .assign => |a| {
+            try writePlace(w, a.place);
+            try w.writeAll(" = ");
+            try writeRvalue(w, a.rvalue);
+        },
+        .retain => |p| {
+            try w.writeAll("retain ");
+            try writePlace(w, p);
+        },
+        .drop => |d| {
+            try w.writeAll(if (d.optional) "drop? " else "drop ");
+            try writePlace(w, d.place);
+            if (d.deinit) |f| try w.print(" with {s}", .{f.name()});
+        },
+        .storage_live => |l| try w.print("storage_live _{}", .{l}),
+        .storage_dead => |l| try w.print("storage_dead _{}", .{l}),
+        .nop => |label| try w.print("nop {f}", .{std.zig.fmtString(label)}),
+        .breakpoint => try w.writeAll("breakpoint"),
+    }
+}
+
+fn writeCallee(w: *std.Io.Writer, callee: Callee) !void {
+    switch (callee) {
+        .func => |f| try w.writeAll(f.name()),
+        .ptr => |op| {
+            try w.writeAll("ptr(");
+            try writeOperand(w, op);
+            try w.writeAll(")");
+        },
+        .func_union => |op| {
+            try w.writeAll("union(");
+            try writeOperand(w, op);
+            try w.writeAll(")");
+        },
+        .trait => |t| {
+            try w.print("trait[{}](", .{t.vtable_idx});
+            try writeOperand(w, t.recv);
+            try w.writeAll(")");
+        },
+        .gen_next, .gen_end, .fiber_resume => |op| {
+            try w.print("{s}(", .{@tagName(callee)});
+            try writeOperand(w, op);
+            try w.writeAll(")");
+        },
+    }
+}
+
+fn writeCancel(w: *std.Io.Writer, cancel: Cancel) !void {
+    switch (cancel) {
+        .none => {},
+        .keep => try w.writeAll(" cancel keep"),
+        .pad => |b| try w.print(" cancel bb{}", .{b}),
+    }
+}
+
+pub fn writeTerm(w: *std.Io.Writer, term: Terminator) !void {
+    switch (term.kind) {
+        .goto => |b| try w.print("goto bb{}", .{b}),
+        .switch_ => |s| {
+            try w.writeAll("switch ");
+            try writeOperand(w, s.discr);
+            try w.writeAll(" [");
+            for (s.cases, 0..) |case, i| {
+                if (i > 0) try w.writeAll(", ");
+                try w.print("{} => bb{}", .{ case.value, case.target });
+            }
+            try w.print("] else bb{}", .{s.otherwise});
+        },
+        .return_ => try w.writeAll("return"),
+        .return_gen => |r| {
+            try w.print("return_gen {s}", .{r.gen_t.name()});
+            if (r.deinit) |b| try w.print(" deinit bb{}", .{b});
+        },
+        .cancel_return => try w.writeAll("cancel_return"),
+        .call => |c| {
+            if (c.dest) |dest| {
+                try writePlace(w, dest);
+                try w.writeAll(" = ");
+            }
+            try w.writeAll("call ");
+            try writeCallee(w, c.callee);
+            try w.writeAll("(");
+            try writeOperands(w, c.args);
+            try w.print(") -> bb{}", .{c.next});
+            try writeCancel(w, c.cancel);
+        },
+        .suspend_ => |s| {
+            try w.print("{s}", .{@tagName(s.kind)});
+            if (s.value) |op| {
+                try w.writeAll(" ");
+                try writeOperand(w, op);
+            }
+            if (s.end) try w.writeAll(" end");
+            try w.print(" -> bb{}", .{s.resume_});
+            try writeCancel(w, s.cancel);
+            if (s.deinit) |b| try w.print(" deinit bb{}", .{b});
+        },
+        .unreachable_ => try w.writeAll("unreachable"),
+        .panic => |msg| try w.print("panic {f}", .{std.zig.fmtString(msg)}),
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- verifier
+
+pub const IssueKind = enum(u8) {
+    no_blocks,
+    no_terminator,
+    bad_block,
+    bad_local,
+    /// A projection does not fit the type it applies to.
+    bad_projection,
+    type_mismatch,
+    /// A block the entry does not reach.
+    unreachable_block,
+    /// A local is used where its storage may not be live.
+    use_before_live,
+    /// Local 0 is not the return value, or a parameter is not right after it.
+    bad_local_order,
+
+    pub fn message(self: IssueKind) []const u8 {
+        return switch (self) {
+            .no_blocks => "The body has no blocks.",
+            .no_terminator => "The block has no terminator.",
+            .bad_block => "A terminator goes to a block that does not exist.",
+            .bad_local => "A local that does not exist is used.",
+            .bad_projection => "A projection does not fit the type of the place.",
+            .type_mismatch => "The value does not have the type of its destination.",
+            .unreachable_block => "The entry does not reach the block.",
+            .use_before_live => "A local is used where its storage may not be live.",
+            .bad_local_order => "Local 0 must be the return value, followed by the parameters.",
+        };
+    }
+};
+
+pub const Issue = struct {
+    kind: IssueKind,
+    block: BlockId = 0,
+    /// The statement in the block, or `null` for the terminator or the body.
+    stmt: ?u32 = null,
+    local: ?LocalId = null,
+};
+
+/// Checks the invariants of a body that later passes rely on. Returns the first issue found, or `null`.
+pub fn verify(body: *const Body, alloc: std.mem.Allocator) !?Issue {
+    var v = Verifier{ .body = body };
+    if (v.checkShape()) |issue| return issue;
+    return v.checkLive(alloc);
+}
+
+const Verifier = struct {
+    body: *const Body,
+    block: BlockId = 0,
+    stmt: ?u32 = null,
+
+    fn issue(self: *const Verifier, kind: IssueKind, local: ?LocalId) Issue {
+        return .{ .kind = kind, .block = self.block, .stmt = self.stmt, .local = local };
+    }
+
+    fn checkShape(self: *Verifier) ?Issue {
+        const body = self.body;
+        if (body.blocks.items.len == 0) return .{ .kind = .no_blocks };
+        if (body.locals.items.len == 0) return .{ .kind = .bad_local_order };
+        for (body.locals.items, 0..) |local, i| {
+            const ok = if (i == 0)
+                local.kind == .ret
+            else if (i <= body.num_params)
+                local.kind == .param
+            else if (i == body.num_params + 1 and body.kind == .lambda and local.kind == .closure)
+                true
+            else
+                local.kind == .user or local.kind == .temp;
+            if (!ok) return .{ .kind = .bad_local_order, .local = @intCast(i) };
+        }
+        for (body.blocks.items, 0..) |block, bi| {
+            self.block = @intCast(bi);
+            for (block.stmts.items, 0..) |stmt, si| {
+                self.stmt = @intCast(si);
+                if (self.checkStmt(stmt)) |iss| return iss;
+            }
+            self.stmt = null;
+            const term = block.term orelse return self.issue(.no_terminator, null);
+            if (self.checkTerm(term)) |iss| return iss;
+        }
+        return null;
+    }
+
+    fn checkPlace(self: *const Verifier, p: Place) ?Issue {
+        const n = self.body.locals.items.len;
+        if (p.local >= n) return self.issue(.bad_local, p.local);
+        for (p.proj) |proj| {
+            if (proj == .index and proj.index >= n) return self.issue(.bad_local, proj.index);
+        }
+        if (self.body.placeType(p) == null) return self.issue(.bad_projection, p.local);
+        return null;
+    }
+
+    fn checkOperand(self: *const Verifier, op: Operand) ?Issue {
+        return switch (op) {
+            .copy, .move => |p| self.checkPlace(p),
+            .constant => null,
+        };
+    }
+
+    fn checkOperands(self: *const Verifier, ops: []const Operand) ?Issue {
+        for (ops) |op| {
+            if (self.checkOperand(op)) |iss| return iss;
+        }
+        return null;
+    }
+
+    fn checkRvalue(self: *const Verifier, rv: Rvalue) ?Issue {
+        const body = self.body;
+        switch (rv) {
+            .use => |op| return self.checkOperand(op),
+            .binop => |b| {
+                if (self.checkOperand(b.left)) |iss| return iss;
+                if (self.checkOperand(b.right)) |iss| return iss;
+                if (!b.op.isShift() and body.operandType(b.left) != body.operandType(b.right)) {
+                    return self.issue(.type_mismatch, null);
+                }
+                return null;
+            },
+            .unop => |u| return self.checkOperand(u.operand),
+            .compare => |c| {
+                if (self.checkOperand(c.left)) |iss| return iss;
+                if (self.checkOperand(c.right)) |iss| return iss;
+                if (body.operandType(c.left) != body.operandType(c.right)) return self.issue(.type_mismatch, null);
+                return null;
+            },
+            .cast => |c| return self.checkOperand(c.operand),
+            .borrow => |b| return self.checkPlace(b.place),
+            .aggregate => |a| return self.checkOperands(a.operands),
+            .closure => |c| return self.checkOperands(c.captures),
+            .func_union => |f| return self.checkOperand(f.operand),
+            .lift => |l| return self.checkOperand(l.operand),
+            .trait_obj => |t| return self.checkOperand(t.operand),
+            .string, .func_ptr, .global_addr, .undef => return null,
+        }
+    }
+
+    fn checkStmt(self: *const Verifier, stmt: Stmt) ?Issue {
+        const body = self.body;
+        switch (stmt.kind) {
+            .assign => |a| {
+                if (self.checkPlace(a.place)) |iss| return iss;
+                if (self.checkRvalue(a.rvalue)) |iss| return iss;
+                const dst_t = body.placeType(a.place).?;
+                if (body.rvalueType(a.rvalue)) |src_t| {
+                    if (src_t != dst_t) return self.issue(.type_mismatch, a.place.local);
+                } else if (dst_t.kind() != .bool) {
+                    // A comparison or `is_zero`.
+                    return self.issue(.type_mismatch, a.place.local);
+                }
+                return null;
+            },
+            .retain => |p| return self.checkPlace(p),
+            .drop => |d| return self.checkPlace(d.place),
+            .storage_live, .storage_dead => |l| {
+                if (l >= body.locals.items.len) return self.issue(.bad_local, l);
+                return null;
+            },
+            .nop, .breakpoint => return null,
+        }
+    }
+
+    fn checkTerm(self: *const Verifier, term: Terminator) ?Issue {
+        const body = self.body;
+        var it = term.successors();
+        while (it.next()) |succ| {
+            if (succ >= body.blocks.items.len) return self.issue(.bad_block, null);
+        }
+        switch (term.kind) {
+            .goto, .return_, .return_gen, .cancel_return, .unreachable_, .panic => return null,
+            .switch_ => |s| return self.checkOperand(s.discr),
+            .call => |c| {
+                switch (c.callee) {
+                    .func => {},
+                    .ptr, .func_union, .gen_next, .gen_end, .fiber_resume => |op| {
+                        if (self.checkOperand(op)) |iss| return iss;
+                    },
+                    .trait => |t| if (self.checkOperand(t.recv)) |iss| return iss,
+                }
+                if (self.checkOperands(c.args)) |iss| return iss;
+                if (c.dest) |dest| {
+                    if (self.checkPlace(dest)) |iss| return iss;
+                    if (c.callee == .func) {
+                        if (body.placeType(dest).? != c.callee.func.sig.ret) return self.issue(.type_mismatch, dest.local);
+                    }
+                }
+                return null;
+            },
+            .suspend_ => |s| {
+                if (s.value) |op| return self.checkOperand(op);
+                return null;
+            },
+        }
+    }
+
+    /// Reachability, then a forward must-analysis of live storage: a local other than the return value and the
+    /// parameters is used only where every path from the entry has a `storage_live` of it and no
+    /// `storage_dead` after that. At a join the sets of the predecessors meet, and a loop is iterated until
+    /// nothing changes.
+    fn checkLive(self: *Verifier, alloc: std.mem.Allocator) !?Issue {
+        const body = self.body;
+        const nb = body.blocks.items.len;
+        const nl = body.locals.items.len;
+
+        const order = try reversePostorder(body, alloc);
+        defer alloc.free(order);
+        if (order.len != nb) {
+            var reached = try std.DynamicBitSetUnmanaged.initEmpty(alloc, nb);
+            defer reached.deinit(alloc);
+            for (order) |b| reached.set(b);
+            for (0..nb) |b| {
+                if (!reached.isSet(b)) return .{ .kind = .unreachable_block, .block = @intCast(b) };
+            }
+        }
+
+        // `out[b]`: the locals live at the end of block `b`. Unvisited blocks start full (the top of the meet).
+        const outs = try alloc.alloc(std.DynamicBitSetUnmanaged, nb);
+        var num_init: usize = 0;
+        defer {
+            for (outs[0..num_init]) |*s| s.deinit(alloc);
+            alloc.free(outs);
+        }
+        for (outs) |*s| {
+            s.* = try .initFull(alloc, nl);
+            num_init += 1;
+        }
+
+        var entry = try std.DynamicBitSetUnmanaged.initEmpty(alloc, nl);
+        defer entry.deinit(alloc);
+        // The return value, the parameters and the closure of a lambda.
+        for (0..nl) |l| {
+            switch (body.locals.items[l].kind) {
+                .ret, .param, .closure => entry.set(l),
+                .user, .temp => {},
+            }
+        }
+
+        // Predecessors, by walking the successors.
+        var preds = try alloc.alloc(std.ArrayList(BlockId), nb);
+        defer {
+            for (preds) |*p| p.deinit(alloc);
+            alloc.free(preds);
+        }
+        for (preds) |*p| p.* = .empty;
+        for (body.blocks.items, 0..) |block, b| {
+            var it = block.term.?.successors();
+            while (it.next()) |succ| try preds[succ].append(alloc, @intCast(b));
+        }
+
+        var cur = try std.DynamicBitSetUnmanaged.initEmpty(alloc, nl);
+        defer cur.deinit(alloc);
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (order) |b| {
+                blockIn(b, preds[b].items, outs, &entry, &cur);
+                for (body.blocks.items[b].stmts.items) |stmt| applyStorage(stmt, &cur);
+                if (!cur.eql(outs[b])) {
+                    outs[b].setRangeValue(.{ .start = 0, .end = nl }, false);
+                    outs[b].setUnion(cur);
+                    changed = true;
+                }
+            }
+        }
+
+        // The uses, against the fixed point.
+        for (order) |b| {
+            self.block = b;
+            blockIn(b, preds[b].items, outs, &entry, &cur);
+            for (body.blocks.items[b].stmts.items, 0..) |stmt, si| {
+                self.stmt = @intCast(si);
+                if (self.stmtUses(stmt, &cur)) |iss| return iss;
+                applyStorage(stmt, &cur);
+            }
+            self.stmt = null;
+            if (self.termUses(body.blocks.items[b].term.?, &cur)) |iss| return iss;
+        }
+        return null;
+    }
+
+    fn blockIn(b: BlockId, preds: []const BlockId, outs: []std.DynamicBitSetUnmanaged,
+        entry: *const std.DynamicBitSetUnmanaged, cur: *std.DynamicBitSetUnmanaged) void {
+        cur.setRangeValue(.{ .start = 0, .end = cur.bit_length }, true);
+        if (b == entry_block) cur.setIntersection(entry.*);
+        for (preds) |p| cur.setIntersection(outs[p]);
+    }
+
+    fn applyStorage(stmt: Stmt, cur: *std.DynamicBitSetUnmanaged) void {
+        switch (stmt.kind) {
+            .storage_live => |l| cur.set(l),
+            .storage_dead => |l| cur.unset(l),
+            else => {},
+        }
+    }
+
+    fn placeUses(self: *const Verifier, p: Place, cur: *const std.DynamicBitSetUnmanaged) ?Issue {
+        if (!cur.isSet(p.local)) return self.issue(.use_before_live, p.local);
+        for (p.proj) |proj| {
+            if (proj == .index and !cur.isSet(proj.index)) return self.issue(.use_before_live, proj.index);
+        }
+        return null;
+    }
+
+    fn operandUses(self: *const Verifier, op: Operand, cur: *const std.DynamicBitSetUnmanaged) ?Issue {
+        return switch (op) {
+            .copy, .move => |p| self.placeUses(p, cur),
+            .constant => null,
+        };
+    }
+
+    fn operandsUse(self: *const Verifier, ops: []const Operand, cur: *const std.DynamicBitSetUnmanaged) ?Issue {
+        for (ops) |op| {
+            if (self.operandUses(op, cur)) |iss| return iss;
+        }
+        return null;
+    }
+
+    fn stmtUses(self: *const Verifier, stmt: Stmt, cur: *const std.DynamicBitSetUnmanaged) ?Issue {
+        switch (stmt.kind) {
+            .assign => |a| {
+                if (self.placeUses(a.place, cur)) |iss| return iss;
+                return switch (a.rvalue) {
+                    .use => |op| self.operandUses(op, cur),
+                    .binop => |x| self.operandUses(x.left, cur) orelse self.operandUses(x.right, cur),
+                    .compare => |x| self.operandUses(x.left, cur) orelse self.operandUses(x.right, cur),
+                    .unop => |x| self.operandUses(x.operand, cur),
+                    .cast => |x| self.operandUses(x.operand, cur),
+                    .borrow => |x| self.placeUses(x.place, cur),
+                    .aggregate => |x| self.operandsUse(x.operands, cur),
+                    .closure => |x| self.operandsUse(x.captures, cur),
+                    .func_union => |x| self.operandUses(x.operand, cur),
+                    .lift => |x| self.operandUses(x.operand, cur),
+                    .trait_obj => |x| self.operandUses(x.operand, cur),
+                    .string, .func_ptr, .global_addr, .undef => null,
+                };
+            },
+            .retain => |p| return self.placeUses(p, cur),
+            .drop => |d| return self.placeUses(d.place, cur),
+            .storage_live, .storage_dead, .nop, .breakpoint => return null,
+        }
+    }
+
+    fn termUses(self: *const Verifier, term: Terminator, cur: *const std.DynamicBitSetUnmanaged) ?Issue {
+        switch (term.kind) {
+            .goto, .return_, .return_gen, .cancel_return, .unreachable_, .panic => return null,
+            .switch_ => |s| return self.operandUses(s.discr, cur),
+            .call => |c| {
+                switch (c.callee) {
+                    .func => {},
+                    .ptr, .func_union, .gen_next, .gen_end, .fiber_resume => |op| {
+                        if (self.operandUses(op, cur)) |iss| return iss;
+                    },
+                    .trait => |t| if (self.operandUses(t.recv, cur)) |iss| return iss,
+                }
+                if (self.operandsUse(c.args, cur)) |iss| return iss;
+                if (c.dest) |dest| return self.placeUses(dest, cur);
+                return null;
+            },
+            .suspend_ => |s| {
+                if (s.value) |op| return self.operandUses(op, cur);
+                return null;
+            },
+        }
+    }
+};

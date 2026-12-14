@@ -1,7 +1,7 @@
 # 중간 IR(MIR) 도입 작업 계획
 
-2026-12-14 작성. 상태: 계획, 미착수. 결정과 근거는 `docs/decisions/project_mid_ir.md`. 시작 시점은 사용자가 정한다. 이 문서의
-MIR 꼴과 이름은 제안이며 0단계에서 확정한다.
+2026-12-14 작성. 상태: 0단계 진행 중(2026-12-14 시작, 사용자 지시). 결정과 근거는 `docs/decisions/project_mid_ir.md`.
+코드 이름은 `mir`로 정했다(7절 1). MIR 꼴은 `src/mir.zig`가 기준이고 3절은 그 요약이다.
 
 ## 1. 목표와 비목표
 
@@ -45,23 +45,26 @@ AST ─(sema가 타입 검사와 함께 작성)─▶ 트리 IR ─▶ bc_gen.ge
 ## 3. MIR 꼴(초안)
 
 ~~~
-Body (함수 · 제너레이터 · 람다 · main 블록 하나)
-  locals:  [Local]       // 매개변수, 사용자 지역, 임시. 타입, NoCopy · 관리형 · 빌림 표시, 소스 노드
+Body (함수 · 제너레이터 · 람다 · main 블록 하나, arena 하나)
+  locals:  [Local]       // 0 = 반환값, 이어서 매개변수, 람다는 그 뒤에 closure. 타입, NoCopy · 관리형 · 빌림 표시, 소스 노드
   blocks:  [Block]       // entry = 0
 Block
   stmts:   [Stmt]
   term:    Terminator
-Place     = Local + [Proj]           // Proj: field(offset, type) | index(operand) | deref
-Operand   = copy Place | move Place | const
-Rvalue    = use Operand | binop/unop(타입별: add · fadd · cmp …) | cast 계열(trunc · zext · sext · f2i · i2f · bitcast)
+Place     = Local + [Proj]           // Proj: field(offset, type) | index(Local) | deref | variant(case, type) | captured(idx, type)
+Operand   = copy Place | move Place | const(type, bits)
+Rvalue    = use Operand | binop · unop(타입별: add · fadd · is_zero …) | compare(cond) | cast 계열(trunc · zext · sext · f2i · i2f · bitcast · cast)
           | borrow(kind: & · && · raw, Place) | aggregate(init · init_case · init_zero) | closure(func, captures)
-          | string | func_ptr | global
-Stmt      = assign(Place, Rvalue) | retain(Place) | drop(Place) | storage_live(Local) | storage_dead(Local) | nop(label)
-Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return
-          | call(dest Place, callee, [Operand], next B, cancel ?B)
-          | suspend(kind: yield · await · suspend, value ?Operand, resume B, cancel ?B)
+          | string | func_ptr | func_union | global_addr | lift | trait_obj | undef
+Stmt      = assign(Place, Rvalue) | retain(Place) | drop(Place, deinit) | storage_live(Local) | storage_dead(Local)
+          | nop(label) | breakpoint
+Cancel    = none | keep | pad(B)     // sema_call.CancelPad: 없음, 프레임이 끝까지 돎, 정리 블록
+Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return_gen(gen_t, next_t, deinit ?B) | cancel_return
+          | call(dest ?Place, callee, [Operand], next B, cancel Cancel)       // dest는 next 간선에서만 쓰인다
+          | suspend(kind: yield · await · suspend, value ?Operand, resume B, cancel Cancel, end, ret_opt_t, deinit ?B)
           | unreachable(trap) | panic(msg)
-모든 Stmt · Terminator는 소스 노드(*ast.Node)를 가진다 → 진단 위치 · 디버그 심볼 · inline_sites.
+모든 Stmt · Terminator는 소스 노드(*ast.Node)와 인라인 site 번호(없으면 no_inline)를 가진다 → 진단 위치 · 디버그 심볼 · inline_sites.
+전역은 place가 아니라 global_addr로 주소를 얻어 deref로 읽고 쓴다(지금 bc_gen과 같은 꼴).
 ~~~
 
 설계 원칙
@@ -191,9 +194,58 @@ Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return
 
 ## 7. 열린 질문
 
-1. 코드 이름: `mir`(Rust MIR · Makarov MIR과 겹침) 또는 다른 이름.
-2. 트리 IR을 계속 sema 안에서 만들지, sema가 끝난 뒤 따로 만들지. 1단계는 지금처럼 둔다.
+1. ~~코드 이름~~: `mir`로 정함(사용자, 2026-12-14). 내부 이름이라 Rust MIR · Makarov MIR과의 겹침은 문제 삼지 않는다.
+2. ~~트리 IR을 만드는 자리~~: 1 · 2단계는 지금처럼 sema 안에서 만든다(2026-12-14). MIR lowering은 트리 IR만 읽으므로 이
+   선택과 무관하다. 3단계(이동 검사 이전)를 시작할 때 sema에서 빠지는 일을 보고 다시 묻는다.
 3. 이동 검사의 오류 보고를 sema에 남길지(전진 검사라 지금도 정확함), 전부 MIR로 옮길지.
 4. `scope` 함수 경계의 빌림 요약 형식(4단계).
 5. MIR을 캐시 · 배포 단위로 쓸지(5단계, `project_precompiled_bytecode.md`).
 6. `-Dmir` 기간 동안 CI(`project_fork_release_ci.md`)에서 두 경로를 모두 돌릴지.
+
+## 8. 진행 기록
+
+### 0단계 (2026-12-14)
+
+측정 환경: M1 Max, ReleaseSafe, `src/tools/bench_baseline.sh <cyber> <out>`(hyperfine `-N -w 3 -r 30`, 본문 시간은
+`time:` 중앙값 15회, alloc 5회). 기준 커밋 `5bb595b6`.
+
+| 항목 | 기준선 `5bb595b6` | bc_gen 분리 뒤 |
+| --- | --- | --- |
+| `print(1)` | 8.0 ± 0.7 ms | 8.1 ± 0.9 ms |
+| `use os` + `print(1)` | 9.6 ± 0.4 ms | 9.7 ± 0.5 ms |
+| `cyber compile examples/port_scanner.cy` | 25.1 ± 1.0 ms | 25.2 ± 1.0 ms |
+| `cyber compile examples/fmt.cy` | 23.9 ± 0.8 ms | 24.4 ± 1.1 ms |
+| fib · for · string/index | 21.1 · 27.8 · 54.7 ms | 21.0 · 27.7 · 54.6 ms |
+| heap · alloc · fiber | 20.1 · 542.6 · 20.2 ms | 20.0 · 545.1 · 19.7 ms |
+
+분리 뒤 차이는 모두 σ 안이다. 67개 예제의 정규화 바이트코드가 분리 전과 같으므로(아래 3) 생성 코드 차이는 없다.
+
+1. 기준선: 위 표. `use os` + `print(1)`은 HANDOFF의 8.6 ms보다 크게 나왔는데, 같은 날 두 번 잰 값(9.7 · 9.6 ms)이
+   일정해서 기준선은 이 표로 한다. 비교는 늘 같은 세션에서 두 바이너리를 번갈아 잰다.
+2. bc_gen 분리: `src/bc_emit.zig`(약 1,500줄)가 방출기다. 레지스터 · 프레임(`Proc` · `Block` · `reserve_reg` · `pop_regs`),
+   포인터 배치(`ptr_layout_builder` · `ptr_table`), 호출 · 반환(`beginCall` · `endCall` · `pushCall`), 재배치, 함수 심볼 ·
+   vtable, 그리고 `genAll`의 앞뒤(`prepareAll` · `finishChunk` · `finishAll`). `bc_gen.zig`(약 3,100줄)는 트리 순회와 그에
+   묶인 것(인라인 `InlineCtx`, cancel pad 재생 `CancelSite` · `gen_cancel_pads`, `pushRelease`)만 남는다. cancel pad는 지금
+   트리 IR 문장을 다시 생성하는 방식이라 트리 쪽에 두었다. MIR에서는 `cancel` 간선의 블록이 된다.
+3. 정규화 덤프: `src/tools/bc_norm.py`. `cyber compile` 출력에서 pc, 레지스터 번호, 점프 대상, 함수 id, 9자리 이상의 상수
+   (주소 · 해시)를 지우고 함수 이름으로 묶는다. `norm` · `count` · `diff OLD NEW`. 디버그 빌드는 `.nops` · `.trap`을 더
+   내므로 같은 최적화 모드끼리 비교한다.
+4. MIR 모델: `src/mir.zig`. `Body`(arena), `Local`(0은 반환값, 이어서 매개변수), `Place` · `Proj` · `Operand` · `Rvalue` ·
+   `Stmt` · `Terminator`, `reversePostorder`, 텍스트 출력 `write`, 검증기 `verify`(모양, 타입, 도달 가능성, 저장소가 살아
+   있는지의 전진 must 분석을 고정점까지). 시험은 `src/lib_test/mir.zig`(`task test:lib FILTER=MIR`).
+5. 열린 질문 1 · 2를 정했다(7절).
+
+Fable 리뷰(2026-12-14)를 반영한 것: 블록 배치 `mir.layout`(첫 후속이 바로 뒤, cancel pad · deinit 블록은 본문 뒤, 지금
+`gen_cancel_pads`와 같은 자리), `is_zero`는 `bool`, cancel 세 상태(`none` · `keep` · `pad`)와 `cancel_return`, 모델 공백
+(closure 지역 · `captured` · `variant` 투영, `global_addr` · `lift` · `trait_obj` · `func_union` · `undef`, `breakpoint`,
+`return_gen`, yield의 `end` · `ret_opt_t` · `deinit`, 인라인 site 번호), `bc_norm.py`의 같은 이름 함수 구분 · 레지스터 재번호 ·
+함수 안 점프 번호, `finishChunk`가 트리 IR 대신 함수 목록을 받음.
+
+1단계로 넘긴 것
+
+- 방출기 경계에 남은 트리 쪽 의존: `reserve_reg`가 `c.inline_ctx`를 읽고, `reserveFuncSlots` · `pushFuncBlockCommon`이
+  `ir.FuncParam`을 받는다. cancel site 스냅샷과 `cancel_table` · `inline_sites` 기록이 `bc_gen`에 있다. `mir_bc`를 쓸 때 쪼갠다.
+- 검증기가 보지 않는 것: 호출 인자와 서명, `switch`의 값 타입 · 중복, `field`의 offset 범위, 반환 때 남은 live 지역. 타입
+  검사가 포인터 동일성이라 트리 IR이 타입이 다른 대입을 내는 곳이 있으면 lowering 초기에 드러난다.
+- `index` 투영은 지역만 받는다. 상수 인덱스는 임시가 필요하다. vector 밖의 인덱싱은 지금처럼 호출로 남는다.
+- 덤프가 피연산자를 찍지 않는 op(`mov_n` · `const_32` · `fn_vm` · `imod` · `i2f`)는 정규화 비교로 보이지 않는다.

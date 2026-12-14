@@ -42,6 +42,7 @@ const random_mod = @import("std/random.zig");
 const retry_mod = @import("std/retry.zig");
 const time_mod = @import("std/time.zig");
 const bcgen = @import("bc_gen.zig");
+const bc_emit = @import("bc_emit.zig");
 const bindings = cy.bindings;
 const module = cy.module;
 const ast = cy.ast;
@@ -200,7 +201,7 @@ pub const Compiler = struct {
     chunk_map: std.StringHashMapUnmanaged(*cy.Chunk),
 
     /// Key is either a *Sym, *Func, or *cy.types.FuncPtr (for extern func ptrs).
-    genSymMap: std.AutoHashMapUnmanaged(*anyopaque, bcgen.Sym),
+    genSymMap: std.AutoHashMapUnmanaged(*anyopaque, bc_emit.Sym),
 
     /// The names of the main locals of a session that an eval moved (`core.untrackMainLocal`), until a later eval
     /// declares the name again. A later use of the name says that it was moved instead of 'Undeclared variable'.
@@ -208,7 +209,7 @@ pub const Compiler = struct {
     moved_main_locals: std.StringHashMapUnmanaged(void) = .empty,
 
     /// Key to VM.vtables index.
-    gen_vtables: std.AutoHashMapUnmanaged(bcgen.VtableKey, u32),
+    gen_vtables: std.AutoHashMapUnmanaged(bc_emit.VtableKey, u32),
 
     config: C.CompileConfig,
 

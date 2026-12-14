@@ -9,7 +9,7 @@ const debug = @import("debug.zig");
 const v = fmt.v;
 const ast = cy.ast;
 const vmc = @import("vmc");
-const bcgen = @import("bc_gen.zig");
+const bc_emit = @import("bc_emit.zig");
 
 /// Surface bad inst generation by recording just the opcodes and comparing that by walking the bytecode.
 /// Used with `checkBytecode`.
@@ -400,7 +400,7 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
                 const name = vm.funcSymDetails.items[func_id].name();
                 const sig = vm.sema.getFuncSig(vm.funcSymDetails.items[func_id].sig);
                 try w.print("%{} = {s}(%{}..%{})", .{
-                    base - bcgen.type_reg_size(sig.ret), name, base + 4, base + 4 + sig.numParams(),
+                    base - bc_emit.type_reg_size(sig.ret), name, base + 4, base + 4 + sig.numParams(),
                 });
             }
         },
@@ -1285,7 +1285,7 @@ pub const PtrLayoutContext = struct {
     }
 };
 
-/// One register of a frame's pointer layout (`bc_gen.mark_stack_ptr_regs`, `thread.patch_frame_ptrs`).
+/// One register of a frame's pointer layout (`bc_emit.mark_stack_ptr_regs`, `thread.patch_frame_ptrs`).
 /// A register inside a result, a choice or an option with a tag holds a pointer only in some cases. Up to two
 /// tag checks, outermost first, say which: the register `back` registers before this one holds a tag whose bit
 /// is set in `tags`. `back == 0` is no check. A check that does not fit is left out, which only makes the

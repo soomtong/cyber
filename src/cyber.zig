@@ -41,6 +41,7 @@ pub const template = @import("template.zig");
 pub const Instance = template.Instance;
 
 pub const ir = @import("ir.zig");
+pub const mir = @import("mir.zig");
 
 pub const cgen = @import("cgen.zig");
 

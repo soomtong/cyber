@@ -515,7 +515,7 @@ move 결과를 `ExprResult.initOwned`(값, 자리 아님)로 돌려주고 그 �
   `FIBER_SUSPENDED`)의 프레임을 걸어 옮겨진 범위를 가리키는 표시된 레지스터를 고친다. 실행 중인 사슬(자기를 resume한
   쪽들)은 걷지 않는다: 빌림을 가진 fiber는 빌린 프레임의 `Scope`를 통해서만 resume되므로, 빌려준 스택이 실행 중일 때
   빌린 fiber는 멈춰 있다.
-- 레이아웃 지점 추가(`bc_gen.push_site_ptr_layout`): 함수 진입(`CHK_STK`, 매개변수만. 시작 전 fiber의 `Fiber.pc`가
+- 레이아웃 지점 추가(`bc_emit.push_site_ptr_layout`): 함수 진입(`CHK_STK`, 매개변수만. 시작 전 fiber의 `Fiber.pc`가
   여기다), `SUSPEND` 다음 명령(`Fiber.pc`가 가리키는 곳. 바로 뒤가 호출 명령이면 같은 pc라 표의 마지막 항목을 덮는다),
   `AWAIT`. `CALL_HOST`의 `RET_FIBER_AWAIT`는 호출 지점이라 이미 있었다.
 - 실제로 일어나는 경우: 블록 본문이 도는 동안 자식은 시작 전이거나 끝났다(자식은 합류 안에서만 돈다). 그래서 흔한

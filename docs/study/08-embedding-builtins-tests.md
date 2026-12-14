@@ -123,7 +123,7 @@ export fn cl_vm_evalx(vm: *cy.VM, uri: C.Bytes, src: C.Bytes, config: C.EvalConf
                                                │   'Host func `check` failed to load.'
                                                ▼
                                             func.type = .hostFunc
-                                               │ bc_gen.pushCall (src/bc_gen.zig:3995-4005)
+                                               │ bc_emit.pushCall (src/bc_gen.zig:3995-4005)
                                                ▼
                                             .call_host base, <함수 포인터 u48 즉시값>
                                             .chk_err_set ret, ...     ← 반환 타입이 닫힌 error set일 때만 (bc_gen.zig:1757-1759)

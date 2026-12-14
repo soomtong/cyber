@@ -346,7 +346,7 @@ n := int.parse(s) !else |err|:
   바로 `return`할 수 있다.
 - `#[bind]` 네이티브 함수: `.cy` 선언의 반환 타입에 집합을 쓰면 된다(`#[bind] fn f() -> Error!int`, 값이면 `-> Error`).
   레이아웃이 `!T`와 같아 Zig 쪽은 바뀌지 않는다. 직접 호출은 런타임에 이름을 검사한다(2026-12-01, 사용자 결정 "런타임 검사"):
-  `bc_gen.push_chk_err_set`이 `call_host` 뒤에 opcode `chk_err_set`을 넣고, 결과는 오류 case(tag 0)일 때만 `vm.zCheckErrSet`이
+  `bc_emit.push_chk_err_set`이 `call_host` 뒤에 opcode `chk_err_set`을 넣고, 결과는 오류 case(tag 0)일 때만 `vm.zCheckErrSet`이
   `ErrorSet.has`로 찾아 집합 밖이면 panic('Native function `os.f` returned `error.Foo`, which is not in `os.Error`.')한다. 성공
   경로에는 opcode dispatch와 tag 비교 한 번이 남는다(host 호출 명령에는 fn 포인터뿐이라 모든 host 호출에서 메타데이터를 찾는 안을
   피함). 결과를 버리는 호출 · `-> ?E` · 컴파일 타임 평가는 검사하지 않으므로, 네이티브가 낼 수 있는 이름은 여전히 모두 집합에
@@ -502,7 +502,7 @@ n := int.parse(s) !else |err|:
 호출 자리가 피호출자를 모르기 때문이다(higher-order cast, Findler · Felleisen 2002).
 
 - `call_ptr` · `call_union` · `call_trait` 뒤에, 시그니처의 반환이 닫힌 집합(`E`, `E!T`)이면 `chk_err_set`을 붙인다
-  (`bc_gen.push_chk_err_set_dyn`). mode 비트 2가 서면 피연산자는 `*cy.Func`가 아니라 반환 타입이다. 결과를 버리는 호출은 뺀다.
+  (`bc_emit.push_chk_err_set_dyn`). mode 비트 2가 서면 피연산자는 `*cy.Func`가 아니라 반환 타입이다. 결과를 버리는 호출은 뺀다.
 - panic 'A native function called through a function value or a trait returned `error.Foo`, which is not in `mod.Error`.'.
   피호출자 이름은 모른다.
 - 스크립트 함수는 컴파일러가 집합을 지키게 하므로 검사는 늘 통과한다. 비용은 `E!T`의 성공 경로면 dispatch와 tag 비교 하나,

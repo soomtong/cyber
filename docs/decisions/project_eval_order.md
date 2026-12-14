@@ -23,7 +23,7 @@ z := ask(2).await() + ask(3).await()    -- 요청 둘이 나간 뒤에 첫 await
 - 끝난 피연산자를 `Chunk.seq_pending`(`sema.SeqEntry`)에 등록한다. 등록하는 것은 그 피연산자의 IR이 놓인 자리(`**ir.Expr`)다.
 - 문장이나 문장 블록이 더해지기 직전(`ir.Buffer.pushStmt` · `pushStmtBlock`, 지역 선언은 `declareLocalName`의 머리)에
   `sema.seqFlush`가 대기 중인 피연산자마다 숨은 지역 `_seq`를 선언해 그 값을 먼저 계산하고, 자리의 IR을 그 지역을 읽는 것으로
-  바꾼다. 선언은 자연스러운 순서로 더해지므로 IR 지역 id의 순서(`bc_gen.reserve_local`이 검사한다)가 깨지지 않는다.
+  바꾼다. 선언은 자연스러운 순서로 더해지므로 IR 지역 id의 순서(`bc_emit.reserve_local`이 검사한다)가 깨지지 않는다.
   문장을 뒤에서 앞으로 옮기는 방법은 이 검사 때문에 쓸 수 없었다.
 - 소유한 managed 값은 `seqPop`까지 살아 있는 지역으로 둔다. 그 사이의 조기 반환(나중 피연산자의 `!`)이 그 값을 파괴한다.
   소비되는 시점(`seqPop`)에 `.dead`로 바꾼다. 그 밖의 값은 선언 직후 `.dead`다(파괴할 것이 없다).

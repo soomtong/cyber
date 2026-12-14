@@ -71,12 +71,12 @@ source ─▶ Tokenizer ─▶ parser(AST) ─▶ sema ──▶ IR ──▶ bc
 | 정의 위치 | 무엇을 제약하나 | 주요 필드 |
 | --- | --- | --- |
 | `src/sema.zig:659` `sema.Cstr` | 기대 타입과 맞춤 정책 | `target_t`(기대 타입), `reqTypeCstr`(안 맞으면 오류), `fit_target`(맞춰 변환), `use_as_borrow`, `assign_to_local`, `return_infer_error`(overload 후보 시험 중 리터럴 추론 오류를 내지 않음), `soft_fits`, `allow_ct_sym`, `join_hint`(`if` 식의 `else` 합류) |
-| `src/bc_gen.zig:4323` `bc_gen.Cstr` | 값을 어느 레지스터에 둘지 | `type: CstrType`(`simple` · `tempReg` · `localReg` · `captured` · `discard`, `:4298`), `data.slot.dst`, `data.slot.fresh` |
+| `src/bc_gen.zig:4323` `bc_emit.Cstr` | 값을 어느 레지스터에 둘지 | `type: CstrType`(`simple` · `tempReg` · `localReg` · `captured` · `discard`, `:4298`), `data.slot.dst`, `data.slot.fresh` |
 | `src/cte.zig:904` `CallCstr` | cte 호출이 값을 요구하는지 | `req_value` |
 | `src/cte.zig:963` `ExprCstr` | cte 식의 기대 타입 | `type`, `match_generic_type`, `check`, `fit_target`, `resolve_new_type` |
 | `src/sym.zig:593` `WithCstr` | 템플릿 `with` 절의 타입 제약 | `name`, `cstr_t` |
 
-`cgen.zig`의 빈 `Cstr`는 C 백엔드와 함께 사라졌다. `bc_gen.Cstr`의 `retain` 규칙은 정의 위 주석(`src/bc_gen.zig:4315-4322`)에 있다: 호출자가 `retain`을 요구하면 값은 RC가 +1된 상태로 와야 한다.
+`cgen.zig`의 빈 `Cstr`는 C 백엔드와 함께 사라졌다. `bc_emit.Cstr`의 `retain` 규칙은 정의 위 주석(`src/bc_gen.zig:4315-4322`)에 있다: 호출자가 `retain`을 요구하면 값은 RC가 +1된 상태로 와야 한다.
 
 ```zig
 // sema 쪽: "이 식은 int여야 한다, 안 맞으면 오류"
@@ -271,7 +271,7 @@ const cstr = sema.Cstr.initRequire(int_t);   // target_t = int, reqTypeCstr = tr
 
 | 쌍 | 구분 |
 | --- | --- |
-| `sema.Cstr` vs `bc_gen.Cstr` | 기대 타입 제약 vs 레지스터 배치 제약 |
+| `sema.Cstr` vs `bc_emit.Cstr` | 기대 타입 제약 vs 레지스터 배치 제약 |
 | `cte` vs `vm` | AST 인터프리터(컴파일 중) vs 바이트코드 인터프리터(실행 중). 의미가 어긋난 결함 계통(10장 D)의 원인 |
 | `fmt.zig` vs `format.zig` | 오류 문구 포맷(`cy.fmt.v`) vs `cyber fmt` formatter |
 | `cgen` vs `bc_gen` | 지금은 FFI 접착 C 코드 생성 vs IR → 바이트코드. IR을 읽는 것은 `bc_gen`뿐이다 |

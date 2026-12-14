@@ -18,7 +18,7 @@ Java처럼 미리 컴파일해 두고 실행만 하는 바이너리를 만들면
 
 ## 걸림돌
 
-1. 바이트코드에 절대 주소가 있다: `call_host`의 호스트 함수 포인터, 문자열 상수 포인터(`bc_gen.pushConstString`), 전역 주소,
+1. 바이트코드에 절대 주소가 있다: `call_host`의 호스트 함수 포인터, 문자열 상수 포인터(`bc_emit.pushConstString`), 전역 주소,
    호출 대상 pc. 저장하려면 재배치가 필요하다. `Chunk.relocations` · `rt_relocations`(`bc_gen.zig`의 static relocation)를
    넓히는 길.
 2. 바이트코드 밖의 상태도 함께 저장해야 한다: 타입 테이블, vtable, 컴파일 타임 힙 값(`const` 집합체), 이름으로 찾는 hook

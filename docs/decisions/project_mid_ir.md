@@ -1,8 +1,8 @@
 # 중간 IR(MIR) 한 층: MLIR이 아니라 소유권을 아는 CFG IR
 
-작성일 2026-12-14. 상태: [검토] 방향 결정, 미착수. 사용자(2026-12-14): "Mojo처럼 MLIR로"가 아니라 "Swift · Rust처럼 소유권을
-아는 중간 IR 한 층"이 장기 방향이다. 작업 계획은 `docs/specs/2026-12-14-mid-ir-plan.md`. 시작 시점은 사용자가 정한다
-(`HANDOFF.md` "사용자 결정 대기").
+작성일 2026-12-14. 상태: 진행 중(0단계). 사용자(2026-12-14): "Mojo처럼 MLIR로"가 아니라 "Swift · Rust처럼 소유권을
+아는 중간 IR 한 층"이 장기 방향이다. 작업 계획과 단계별 기록은 `docs/specs/2026-12-14-mid-ir-plan.md`. 같은 날 사용자가
+시작을 지시했다.
 
 ## 질문
 
@@ -16,7 +16,8 @@ Mojo처럼 멀티레벨 IR(MLIR)을 두는 것이 장기적으로 맞는 방향�
 - 대신 지금의 트리 IR과 바이트코드 사이에 중간 IR 한 층을 둔다. 기본 블록과 분기로 된 CFG, 중첩 식이 없는 3-주소 꼴,
   place(지역 + 필드 · 원소 · deref 경로) 단위의 move · copy · borrow, 명시적 retain · release · drop을 가진다. 선례는 Rust MIR
   (2016, NLL 2018)과 Swift SIL의 ownership SSA(OSSA)다. 둘 다 소유권 · ARC를 IR 패스로 다룬다.
-- 작업 이름은 MIR이다. Rust MIR, V. Makarov의 MIR 프로젝트와 이름이 겹치므로 코드 이름은 계획 문서의 열린 질문으로 둔다.
+- 이름은 MIR, 코드 이름도 `mir`다(사용자, 2026-12-14). Rust MIR, V. Makarov의 MIR 프로젝트와 겹치지만 내부 이름이라
+  문제 삼지 않는다.
 
 ## 근거: 한 층이 없어서 생긴 증상
 
@@ -71,3 +72,8 @@ sema 안에서 한 번에 만들어지는 트리라, 흐름에 민감한 분석�
 - 빌림 · 이동: `project_borrow_model.md`, `project_last_use.md`, `project_alias_exclusivity.md`, `project_partial_move.md`
 - 코드 생성 최적화: `project_bc_inline.md`, `project_bc_register_fields.md`
 - 소비자 후보: `project_precompiled_bytecode.md`, `project_jit_gate.md`
+
+## 진행
+
+- 0단계(2026-12-14): 기준선 측정, `bc_gen.zig`를 방출기 `bc_emit.zig`와 트리 순회로 분리(생성 코드 같음), 정규화 덤프
+  `src/tools/bc_norm.py`, MIR 모델 · 출력기 · 검증기 `src/mir.zig`. 기록은 계획 문서 8절.

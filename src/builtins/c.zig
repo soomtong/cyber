@@ -8,7 +8,7 @@ const tcc = @import("tcc");
 const C = @import("../capi.zig");
 const core = @import("../builtins/core.zig");
 const os = @import("../std/os.zig");
-const bc = @import("../bc_gen.zig");
+const bc = @import("../bc_emit.zig");
 const os_mod = @import("../std/os.zig");
 const ffi_tramp = @import("ffi_tramp.zig");
 

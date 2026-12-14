@@ -69,7 +69,7 @@
     예약한 만큼을 소유한다.
   - enum · choice · cunion: case 하나가 실패하면(없는 payload 타입, 중복 이름) cases 리스트가 샜다.
   - 중복 case 이름은 누수 이전에 컴파일러를 abort시켰다. 별도 이슈 F-81(아래 "부수 발견").
-- `bc_gen.prepareSym`: 전역(`hostVar` · `extern_var` · `userVar`)의 `GlobalSym`을 만들기 전에 `vm.globals`와 `genSymMap`의
+- `bc_emit.prepareSym`: 전역(`hostVar` · `extern_var` · `userVar`)의 `GlobalSym`을 만들기 전에 `vm.globals`와 `genSymMap`의
   자리를 잡는다. 만들어진 `GlobalSym`은 항상 소유자 `vm.globals`에 들어간다.
   `genAll`의 trait vtable(`vm.vtables` · `gen_vtables`)과 Trace 빌드의 타입 이름(`vm.types`)도 같은 방식이다.
 - 리포트: `Compiler.compile`은 `Error: OutOfMemory` 리포트를 만들 메모리가 없어도 `error.CompileError`로 끝난다(결정 4의

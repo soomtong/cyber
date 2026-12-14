@@ -16,7 +16,8 @@ const sema_move = cy.sema_move;
 const sema_resolve = cy.sema_resolve;
 const types = cy.types;
 const log = cy.log.scoped(.chunk);
-const bc = @import("bc_gen.zig");
+const bc = @import("bc_emit.zig");
+const bc_gen = @import("bc_gen.zig");
 const ast = cy.ast;
 const bt = cy.types.BuiltinTypes;
 
@@ -336,7 +337,7 @@ pub const Chunk = struct {
     cancel_pad_skip: ?usize = null,
     cancel_pad_skip_proc: usize = 0,
     /// bc_gen: the sites of the function that is generated, and the state while their pads are generated.
-    cancel_sites: std.ArrayList(bc.CancelSite) = .empty,
+    cancel_sites: std.ArrayList(bc_gen.CancelSite) = .empty,
     cancel_replay: bool = false,
     cancel_replay_last: bool = false,
     /// bc_gen: the call sites inside the pads that were generated. A cancel that comes while a pad's callee is
@@ -399,7 +400,7 @@ pub const Chunk = struct {
     bc_local_map: std.ArrayList(bc.LocalSlot),
 
     /// Set while generating an inlined callee body. See `bc_gen.gen_inline_call`.
-    inline_ctx: ?*bc.InlineCtx = null,
+    inline_ctx: ?*bc_gen.InlineCtx = null,
     /// Nesting of statement lists that end with a `never` call (error paths). Calls in them are not inlined.
     cold_depth: u32 = 0,
 

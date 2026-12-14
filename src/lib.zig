@@ -1146,4 +1146,5 @@ test {
     _ = @import("lib_test/alloc_fail.zig");
     _ = @import("lib_test/format.zig");
     _ = @import("lib_test/await.zig");
+    _ = @import("lib_test/mir.zig");
 }

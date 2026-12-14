@@ -96,16 +96,18 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ### 1단계 다음 할 일
 
-- 2026-12-14 두 번째 조각(`4d88ea4c`, 리뷰 반영 `1186ef29`): `switch_stmt`, 포인터 지역(`&T` · `&&T` · `Ptr[T]`, `borrow` · `p.*`), 호출 지점별 포인터
-  배치(`mir_bc.setSiteLayout`), `offset` rvalue(`add_mul_i16`), `-Dno-inline` 빌드 옵션. 기록은 계획 8절 "두 번째 조각".
-- 2026-12-14 세 번째 조각: 정리가 필요 없는 구조체(`mir_lower.isValue`), place의 `field` · `p.*` 투영(`lowerPlace`,
-  `mir_bc.locate`), `init` · `init_zero`, `set_field`, 호출 · `init` 피연산자의 평가 순서(`lowerArgs`), 값 넘기기 대입 접기
-  (`mir_bc.forwardLen`), `offset`의 재해석 벗기기(`8ee8cba9`). Fable 리뷰 반영: 받는 쪽 포인터가 place면 저장할 때 읽음
-  (`lowerDerefOf`, `deref`가 투영 어디에나), 트리 경로 인라인 몸체의 다른 시점은 등록부 N-64. 기록은 계획 8절 "세 번째 조각".
-- 덮는 범위 넓히기(계획 8절 "남은 것" 순서): 옵션 · choice · 문자열 · `^T`(`variant` 투영, `retain` · `drop`), main 블록,
-  람다 · 제너레이터. 예제 셋에서 트리 경로에 남는 까닭은 반환 타입 676, 인라인할 호출 447, 매개변수 타입 84, `call` 73.
-- 호출 인자 · 결과가 임시를 거치는 `mov`(함수 17개가 +1 ~ +3)는 2단계 레지스터 합치기 항목(계획 8절 "남은 것" 3).
-- 시험: `zig build test -Dmir -Dno-inline`이 MIR 코드를 넓게 돈다(인라인 lib 시험 셋은 건너뜀). `1186ef29`에서 이것과 기본 시험이 통과(behavior 1,573개).
+- 2026-12-14 ~ 15 조각(계획 8절 "네 번째" ~ "여섯 번째 조각"과 그 리뷰 절): 관리되는 값(`^T` · `str` · 구조체 전부, `drop`
+  terminator, `retain`, `str` 내장 `intrinsic`, `&x.f`) `44ea47b1`, 옵션 · choice · `Result`(`init_case`, `unwrap_nz` ·
+  `unwrap_addr`, `release_opt`) `1cc823b8`, 리뷰 반영(`lift(init)` 상자에 바로, scratch는 `liveTop`부터) `c6a51d17`, 벡터 · enum ·
+  포인터 비교 · `-> never` `e6d037ce`, 큰 순서 복사는 트리 경로 `da798426`, 컴파일 시간 빠른 고침 `df87dc70`.
+- `-Dmir -Dno-inline`에서 예제 셋(`fmt` · `port_scanner` · `collatz`) 함수 약 1,900개 중 트리 경로에 남는 것 약 150개. 남은 까닭:
+  `extern` 호출, `deref`, 함수 포인터 · 함수 값, `discard`, `await` · `fiber_resume`.
+- Fable 리뷰: 벡터 조각(`e6d037ce` · `da798426`) 리뷰를 맡겨 둠(결과 미반영이면 다시 맡긴다). 앞 조각 리뷰들은 반영 끝. 트리
+  경로에도 있는 fiber 취소 버그는 등록부 N-65 ~ N-67.
+- 다음 우선순위: 컴파일 시간. 인라인 끈 빌드끼리 fmt `cyber compile` 21.3 → 24.9 ms(+17%), 예산 5%. 계획 8절 "측정"의 줄일 방법
+  (비트셋 arena, 선형 주사 배정, 지점 배치 캐시, 몸체 arena 재사용). 본문 시간은 ±1% 안.
+- 그 뒤 덮는 범위: 함수 값 · 함수 포인터 호출, `extern`, trait 호출, 전역, main 블록, 람다 · 제너레이터.
+- 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령
   - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는
     `zig build cli -Dmir -Dno-inline -p zig-out-mir-ni`.

@@ -89,8 +89,30 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 - [x] 0단계: 기준선(`src/tools/bench_baseline.sh`), `bc_gen.zig` → 트리 순회 + `bc_emit.zig`(방출기) 분리(67개 예제의
   정규화 바이트코드 같음), 정규화 덤프 `src/tools/bc_norm.py`, `src/mir.zig`(모델 · 출력기 · 검증기) + `lib_test/mir.zig`
-- [ ] 1단계: `src/mir_lower.zig`(트리 IR → MIR), `src/mir_bc.zig`(MIR → 바이트코드, RPO 배치), `-Dmir` 빌드 옵션으로
-  `compiler.zig`의 `bcgen.genAll` 자리에서 가름. 비교는 `bc_norm.py diff`로 함수별 명령 수
+- [ ] 1단계: `src/mir_lower.zig`(트리 IR → MIR), `src/mir_bc.zig`(MIR → 바이트코드, `mir.layout` 배치), `-Dmir` 빌드
+  옵션으로 `compiler.zig`의 `bcgen.genAll` 자리에서 가름. 계획 4절 1단계와 8절 "1단계로 넘긴 것"을 먼저 읽는다.
+
+### 1단계 시작점
+
+- 읽을 곳
+  - 트리 IR: `src/ir.zig`의 `StmtCode` · `ExprCode`와 각 struct. 함수 목록은 `c.ir.func_blocks`(`funcBlock` · `mainBlock`).
+  - 생성기: `src/bc_gen.zig`의 `genStmt`(문장 분기) · `genExpr`(식 분기) · `genFuncBlock` · `mainBlock`. 제어 흐름은
+    `gen_if_block` · `gen_switch_stmt` · `gen_loop_block` · `gen_for_range_stmt` · `gen_break`(`block_offset`, `blockJumpStack`).
+    cancel pad는 `push_cancel_site` · `gen_cancel_pads`(트리 문장을 다시 생성), 인라인은 `gen_inline_call`.
+  - 방출기: `src/bc_emit.zig`(`prepareAll` · `finishChunk(c, funcs)` · `finishAll`, `beginCall` · `endCall`, `reserve_reg`).
+  - MIR: `src/mir.zig`(모델 · `layout` · `verify`), 시험 `src/lib_test/mir.zig`.
+- 끼울 자리
+  - 빌드 옵션: `build.zig`의 `b.option(bool, ...)`(44행 근처)과 `options.addOption`(476행 근처, `trace`처럼).
+  - 갈림: `src/compiler.zig` 1181행 `try bcgen.genAll(self);`. MIR 경로도 `emit.prepareAll` → 청크별 생성 → `finishAll`
+    순서를 지킨다(`bc_gen.genAll` 참고).
+- 순서 제안: 식 · 문장의 작은 부분집합(정수 산술, 지역, `if` · 루프, 직접 호출, `ret`)부터 내리고, 못 내리는 함수는 그
+  함수만 트리 경로로 생성하는 대체 경로를 두어 처음부터 `task test`가 돌게 한다. 덮는 범위를 넓히며 대체를 줄인다.
+- 확인 명령
+  - 생성 코드 비교: 같은 최적화 모드로 두 바이너리를 만들고 `cyber compile examples/X.cy > A 2>&1` 뒤
+    `python3 src/tools/bc_norm.py diff A B`. 67개 예제 전체를 도는 반복문은 계획 8절 방식.
+  - 시간: `src/tools/bench_baseline.sh <ReleaseSafe cyber> <out>`. 두 바이너리를 같은 세션에서 번갈아 잰다. 기준선은
+    계획 8절 표(`use os` + `print(1)` 9.6 ms).
+  - MIR 시험: `task test:lib FILTER=MIR`. 1단계 완료 기준은 계획 4절(기본 · `-Dmir` 두 번 `task test`, 누수 0, trace 일치).
 - 같은 날 검토만 한 것: `project_jit_gate.md`(JIT는 관문만), `project_general_purpose.md`(범용화 우선순위)
 
 ## 지난 일: karan Networking 범주

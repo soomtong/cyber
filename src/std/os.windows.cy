@@ -350,9 +350,18 @@ fn create_file(path str, truncate bool) -> os.Error!os.File:
     
     -- INVALID_HANDLE_VALUE is (HANDLE)-1.
     if as[int] handle == -1:
-        return fromWin32Error()
+        return open_error(path16.ptr)
     
     return os.File{fd=handle}
+
+-- The error of a failed `CreateFileW` of `path16`. A directory fails with `ERROR_ACCESS_DENIED`; POSIX gives `EISDIR`.
+-fn open_error(path16 core.LPCWSTR) -> os.Error:
+    code := kernel32.GetLastError()
+    if code == core.ERROR_ACCESS_DENIED:
+        attrs := kernel32.GetFileAttributesW(path16)
+        if attrs != DWORD(4294967295) and (attrs && core.FILE_ATTRIBUTE_DIRECTORY) != 0:
+            return error.IsADirectory
+    return from_win32_error(int(code))
 
 -- Open existing file for reading
 fn open_file(path str, mode os.OpenMode) -> os.Error!os.File:
@@ -368,13 +377,7 @@ fn open_file(path str, mode os.OpenMode) -> os.Error!os.File:
     handle := kernel32.CreateFileW(path16.ptr, access, share, none, disposition, core.FILE_ATTRIBUTE_NORMAL, none)
     -- INVALID_HANDLE_VALUE is (HANDLE)-1, check by casting to int
     if as[int] handle == -1:
-        code := kernel32.GetLastError()
-        -- `CreateFileW` of a directory fails with `ERROR_ACCESS_DENIED`; POSIX gives `EISDIR`.
-        if code == core.ERROR_ACCESS_DENIED:
-            attrs := kernel32.GetFileAttributesW(path16.ptr)
-            if attrs != DWORD(4294967295) and (attrs && core.FILE_ATTRIBUTE_DIRECTORY) != 0:
-                return error.IsADirectory
-        return from_win32_error(int(code))
+        return open_error(path16.ptr)
     return {fd=handle}
 
 -- Get current directory.

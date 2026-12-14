@@ -5614,7 +5614,7 @@ A failed OS call in `os` returns one of a fixed set of error names, the same on 
 | `NotFound` | `ENOENT` / `ERROR_FILE_NOT_FOUND`, `ERROR_PATH_NOT_FOUND` |
 | `PermissionDenied` | `EPERM`, `EACCES` / `ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION` |
 | `AlreadyExists` | `EEXIST` / `ERROR_ALREADY_EXISTS`, `ERROR_FILE_EXISTS` |
-| `NotADirectory`, `IsADirectory`, `DirectoryNotEmpty` | `ENOTDIR`, `EISDIR`, `ENOTEMPTY` / `ERROR_DIRECTORY`, `ERROR_DIR_NOT_EMPTY` |
+| `NotADirectory`, `IsADirectory`, `DirectoryNotEmpty` | `ENOTDIR`, `EISDIR`, `ENOTEMPTY` / `ERROR_DIRECTORY`, `ERROR_ACCESS_DENIED` for opening a directory as a file, `ERROR_DIR_NOT_EMPTY` |
 | `NoSpace`, `ReadOnly`, `NameTooLong`, `TooManyOpenFiles`, `Busy`, `CrossesDevices` | `ENOSPC`, `EROFS`, `ENAMETOOLONG`, `EMFILE`, `EBUSY`, `EXDEV` and the Windows codes of the same causes |
 | `Interrupted`, `WouldBlock`, `TimedOut`, `BrokenPipe`, `ConnectionRefused` | `EINTR`, `EAGAIN`, `ETIMEDOUT`, `EPIPE`, `ECONNREFUSED` |
 | `ConnectionReset`, `AddressInUse`, `Unreachable` | `ECONNRESET`, `ECONNABORTED`, `ENOTCONN` / `EADDRINUSE` / `ENETUNREACH`, `EHOSTUNREACH`, `EADDRNOTAVAIL`, and the `WSAE...` codes of the same causes |
@@ -7698,7 +7698,7 @@ for 0..3 |i|:
     out.write_all('line %{i}\n')!
 ```
 
-`os.rename(src, dst)` renames or moves a file or a directory, and replaces a file at `dst`. It does not cross file systems: there it returns `error.CrossesDevices`, and the way is to copy, then remove the original. `os.copy_file(src, dst)` copies the contents of a file and creates or replaces `dst`. It does not copy the permissions or the times. Outside Windows, a directory at `src` is the error `error.IsADirectory` and the same file at both paths `error.InvalidArgument`, and neither changes `dst`. On Windows, `rename` does not replace a directory, or a file that is read-only or open:
+`os.rename(src, dst)` renames or moves a file or a directory, and replaces a file at `dst`. It does not cross file systems: there it returns `error.CrossesDevices`, and the way is to copy, then remove the original. `os.copy_file(src, dst)` copies the contents of a file and creates or replaces `dst`. It does not copy the permissions or the times. A directory at `src` is the error `error.IsADirectory` and the same file at both paths `error.InvalidArgument`, and neither changes `dst`. On Windows, `rename` does not replace a directory, or a file that is read-only or open:
 ```cy
 use os
 
@@ -8587,7 +8587,7 @@ glob.match('*', '.env')                             --> false
 - `[a-z]` is one of a set, and `[!a-z]` or `[^a-z]` one not in it. A `]` right after the `[` is in the set; there is no `\` inside the brackets.
 - `{cy,zig}` is one of the choices, and the choices can hold the others. Braces without a comma (`{a}`) and a `[` or `{` without its end are plain text. `glob.expand_braces(pattern)` writes the choices out.
 - `**` as a whole part is any number of directories, none included. At the end (`logs/**`) it gives everything below, files too.
-- `\` makes the next character plain: `\*` is a `*`. A pattern has `/` between its parts, on Windows too; there `\` is also a `/` (as in Python), `C:/` is a root, and the paths that `glob.glob` gives have `/`. `[*]` is a plain `*` on every system.
+- `\` makes the next character plain: `\*` is a `*`. A pattern has `/` between its parts, on Windows too; there `\` is a `/` instead (as in Python), `C:/` is a root, and the paths that `glob.glob` gives have `/`. `C:` without a `/` and UNC paths (`//server/share`) are not roots. `[*]` is a plain `*` and `[{]` a plain `{` on every system; `glob.match_name`, which reads one name, keeps `\` as an escape there too.
 - A wildcard does not match a `.` at the start of a name, so `*` leaves out hidden files as `ls` and bash do; write the `.` to match them (`.*`, `**/.env`).
 
 A relative pattern reads from the current directory and gives relative paths; a pattern that ends with `/` gives directories only, with the `/`. `**` does not go into hidden directories and does not follow links to directories, so it does not loop, as bash and Node's `fs.glob` (Python's `glob` follows them). A link that points nowhere is found by its name. A directory that can not be read is skipped, and a pattern that fits nothing gives `{}`, not an error.

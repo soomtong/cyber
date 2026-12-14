@@ -167,10 +167,8 @@ t.eq(error.InvalidArgument, os.copy_file(at('c.txt'), at('c.txt')).unwrap_error(
 t.eq(error.InvalidArgument, os.copy_file(at('c.txt'), Root + '/./c.txt').unwrap_error())
 t.eq('hello', os.read_file(at('c.txt'))!)
 -- A directory is not copied, and the destination is not touched.
--- Windows reports a directory opened as a file as `PermissionDenied`.
-if meta.system() != .windows:
-    t.eq(error.IsADirectory, os.copy_file(at('dir2'), at('c.txt')).unwrap_error())
-    t.eq('hello', os.read_file(at('c.txt'))!)
+t.eq(error.IsADirectory, os.copy_file(at('dir2'), at('c.txt')).unwrap_error())
+t.eq('hello', os.read_file(at('c.txt'))!)
 
 clean()!
 os.create_dir(Root)!
@@ -214,8 +212,7 @@ w.close()
 t.eq('ONE\ntwo\n3\na\nb\nc\n', os.read_file(at('log.txt'))!)
 t.eq(error.NotFound, os.open_file(at('none'), .write).unwrap_error())
 t.eq(error.NotFound, os.append_file(at('no/dir.txt'), '').unwrap_error())
-if meta.system() != .windows:
-    t.eq(error.IsADirectory, os.append_file(Root, '').unwrap_error())
+t.eq(error.IsADirectory, os.append_file(Root, '').unwrap_error())
 
 clean()!
 os.create_dir(Root)!

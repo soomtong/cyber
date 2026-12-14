@@ -19,7 +19,8 @@ use os
 --| - `{cy,zig}` is one of the comma-separated choices, which can hold the others: `*.{cy,zig}`. Braces without a
 --|   comma (`{a}`), and a `[` or `{` without its end, are plain text.
 --| - `\` makes the next character plain: `\*` is a `*`. On Windows `\` is a `/` instead, as Python reads it there, and
---|   the paths that `glob` gives have `/`; write `[*]` for a plain `*`.
+--|   the paths that `glob` gives have `/`; write `[*]` for a plain `*` and `[{]` for a plain `{`. `C:/` is a root
+--|   there, but `C:` without a `/` (the current directory of a drive) and UNC paths (`//server/share`) are not.
 --| A wildcard does not match a `.` at the start of a name, so `*` leaves out hidden files, as `ls` and bash do;
 --| write the `.` to match them (`.*`, `**/.env`). Python's `glob` and `fnmatch`, Node's `fs.glob` and
 --| `path.matchesGlob`, Bun's `Glob`.
@@ -31,7 +32,7 @@ use os
 --| directory that can not be read is skipped, and a pattern that fits nothing gives `{}`, not an error.
 fn glob(pattern str) -> []str:
     var found Set[str] = {}
-    for expand_braces(native(pattern)) |p|:
+    for expand_braces(pattern) |p|:
         parts := collapse(p.split('/'))
         if p.starts_with('/'):
             step('/', parts[1..], &&found)
@@ -47,14 +48,15 @@ fn glob(pattern str) -> []str:
 --| Whether the path `name` fits `pattern`, by the strings only.
 fn match(pattern str, name str) -> bool:
     names := native(name).split('/')
-    for expand_braces(native(pattern)) |p|:
+    for expand_braces(pattern) |p|:
         if match_parts(collapse(p.split('/')), names):
             return true
     return false
 
 --| The patterns of `pattern` with its `{a,b}` choices written out, in order: `x.{a,b}` gives `x.a` and `x.b`.
+--| On Windows its `\` are `/` first, as in `glob`.
 fn expand_braces(pattern str) -> []str:
-    return expand_from(pattern, 0)
+    return expand_from(native(pattern), 0)
 
 -- On Windows `\` is a separator, not an escape: `C:\a\*.cy` is `C:/a/*.cy`.
 -fn native(pattern str) -> str:
@@ -85,6 +87,10 @@ fn expand_braces(pattern str) -> []str:
         if b == '\\':
             i += 2
             continue
+        if b == '[':
+            if class_end(pattern, i) |end|:
+                i = end + 1
+                continue
         if b == '{':
             depth += 1
         else b == '}':
@@ -111,7 +117,7 @@ fn expand_braces(pattern str) -> []str:
         start = end + 1
     return res
 
--- The first `{` at `from` or after that is not after a `\`.
+-- The first `{` at `from` or after that is not after a `\` or in a `[...]`.
 -fn find_brace(pattern str, from int) -> ?int:
     i := 0
     while i < pattern.len():
@@ -119,6 +125,10 @@ fn expand_braces(pattern str) -> []str:
         if b == '\\':
             i += 2
             continue
+        if b == '[':
+            if class_end(pattern, i) |end|:
+                i = end + 1
+                continue
         if b == '{' and i >= from:
             return i
         i += 1
@@ -158,7 +168,8 @@ fn expand_braces(pattern str) -> []str:
         return false
     return match_name(pats[i], names[j]) and match_at(pats, i + 1, names, j + 1, seen)
 
---| Whether one name (without `/`) fits one part of a pattern: `*`, `?`, `[...]` and `\`, without `{}` and `**`.
+--| Whether one name (without `/`) fits one part of a pattern: `*`, `?`, `[...]` and `\`, without `{}` and `**`. Here
+--| `\` escapes on Windows too, since a name has no `/`.
 fn match_name(pat str, name str) -> bool:
     if name.starts_with('.') and pat.len() > 0 and (pat[0] == '*' or pat[0] == '?' or pat[0] == '['):
         return false

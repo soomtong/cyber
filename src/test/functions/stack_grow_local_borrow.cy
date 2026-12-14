@@ -57,3 +57,5 @@ a := 3
 b := 4
 test.eq(deref_chain(&a, &b), 10010)
 test.eq(set_through(7000), 21000)
+
+--cytest: pass

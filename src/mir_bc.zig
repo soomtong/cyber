@@ -78,8 +78,6 @@ const Gen = struct {
     ins: []std.DynamicBitSetUnmanaged = &.{},
     /// The locals whose storage may be live at the statement being generated.
     live: std.DynamicBitSetUnmanaged = .{},
-    /// Whether a local other than a parameter can hold a pointer into the stack (`emit.may_hold_stack_ptr`).
-    has_ptr_locals: bool = false,
     /// The parameter registers that `beginFunc` marked in the frame's pointer layout.
     param_ptrs: usize,
 
@@ -117,6 +115,12 @@ const Gen = struct {
             const block = &body.blocks.items[b];
             self.live.unsetAll();
             self.live.setUnion(self.ins[b]);
+            if (self.isPad(b)) {
+                // A cancelled frame is found at the start of its pad while the pads of the frames above it run
+                // (`bc_gen.gen_cancel_pads`).
+                try self.setSiteLayout(&.{}, 0);
+                try emit.push_site_ptr_layout(c, self.block_pc[b]);
+            }
             for (block.stmts.items) |stmt| {
                 c.curNode = stmt.node;
                 self.scratch = self.top;
@@ -242,7 +246,6 @@ const Gen = struct {
         const first = 1 + body.num_params;
         for (first..nl) |x| {
             const size = emit.type_reg_size(body.locals.items[x].type);
-            if (emit.may_hold_stack_ptr(body.locals.items[x].type)) self.has_ptr_locals = true;
             taken.clearRetainingCapacity();
             var it = interf[x].iterator(.{});
             while (it.next()) |y| {
@@ -671,7 +674,7 @@ const Gen = struct {
             try self.moveTo(@intCast(arg_reg), arg, node);
             arg_reg += size;
         }
-        try self.setSiteLayout();
+        try self.setSiteLayout(args, base + 4);
         const pc: u32 = @intCast(c.buf.ops.items.len);
         try emit.pushCall(c, base, func, node);
         if (dest) |d| {
@@ -684,20 +687,33 @@ const Gen = struct {
     /// Makes the frame's pointer layout (`ptr_layout_builder`) the one of the site being generated: the
     /// parameters, and the locals whose storage may be live here (`bc_emit.push_site_ptr_layout`). A local that
     /// shares its registers with another is live only where that one is not. The call frame above the locals is
-    /// the callee's.
-    fn setSiteLayout(self: *Gen) !void {
-        if (!self.has_ptr_locals) return;
+    /// the callee's, but its arguments are marked too, as the tree generator's temporaries are: a host function
+    /// has no layout of its own.
+    fn setSiteLayout(self: *Gen, args: []const mir.Operand, args_reg: usize) !void {
         const c = self.c;
         const builder = &c.buf.ptr_layout_builder;
         const base = c.cur_proc.reg_end;
-        try builder.resize(c.alloc, @max(self.top, base));
+        try builder.resize(c.alloc, @max(@max(self.top, base), self.scratch));
         @memset(builder.items[base..], .{});
         var n = self.param_ptrs;
         var it = self.live.iterator(.{});
         while (it.next()) |x| {
             n += emit.mark_stack_ptr_regs(c, self.body.locals.items[x].type, self.regs[x], .{});
         }
+        var reg = args_reg;
+        for (args) |arg| {
+            const t = self.body.operandType(arg).?;
+            n += emit.mark_stack_ptr_regs(c, t, reg, .{});
+            reg += emit.type_reg_size(t);
+        }
         c.cur_proc.num_ptr_locals = n;
+    }
+
+    fn isPad(self: *Gen, b: BlockId) bool {
+        for (self.cancel_sites.items) |site| {
+            if (site.cancel == .pad and site.cancel.pad == b) return true;
+        }
+        return false;
     }
 
     fn jumpTo(self: *Gen, target: BlockId, next: ?BlockId, node: *ast.Node) !void {

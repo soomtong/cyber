@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-61).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-63).
 
 ## 목표
 
@@ -47,6 +47,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성, 사용자 `@send` 도중 panic 시 스레드 객체 누수
 - O-21 `memsetz`가 작은 구조체 생성을 ~40% 느리게(빈칸만 지우기), cte의 `=> return`이 'Unsupported'
+- N-62 `fallthrough` 바로 뒤 `else`의 Debug panic, N-63 지역을 선언하는 갈래 뒤 범위 갈래의 'Expected next IR local'
 - 왼쪽 결합 체인(`+` 257항 등)이 중첩 한도 256에 걸림: 반복으로 풀기
 - 인덱스 루프 N-46 오탐을 sema 기록(주인에 대한 `&&` · 대입 · 이동)으로 판정하는 방식
 
@@ -95,20 +96,21 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ### 1단계 다음 할 일
 
-- 덮는 범위 넓히기(계획 8절 "남은 것" 순서): 비스칼라 지역(구조체 · 옵션 · 문자열 · 포인터, place 투영, `retain` · `drop`,
-  호출 지점별 포인터 배치), `switch_stmt` · `case_cond` · 단락 평가, main 블록, 람다 · 제너레이터.
-- 시험의 빈 곳(리뷰 지적): 인라인되는 작은 함수는 MIR 코드가 실행되지 않는다. 인라인을 끄는 시험 옵션을 먼저 두면
-  `-Dmir` 시험이 MIR 코드를 넓게 돈다. 지금은 매개변수 9개로 인라인을 막은 `functions/call_no_inline_scalar.cy`뿐이다.
+- 2026-12-14 두 번째 조각(`4d88ea4c`): `switch_stmt`, 포인터 지역(`&T` · `&&T` · `Ptr[T]`, `borrow` · `p.*`), 호출 지점별 포인터
+  배치(`mir_bc.setSiteLayout`), `offset` rvalue(`add_mul_i16`), `-Dno-inline` 빌드 옵션. 기록은 계획 8절 "두 번째 조각".
+- 덮는 범위 넓히기(계획 8절 "남은 것" 순서): 비스칼라 지역(구조체 · 옵션 · 문자열, 여러 레지스터 값, `field` 투영, `retain` ·
+  `drop`), main 블록, 람다 · 제너레이터. 예제 셋에서 트리 경로에 남는 까닭은 반환 타입 745, 인라인할 호출 308, `field` 191.
+- 시험: `zig build test -Dmir -Dno-inline`이 MIR 코드를 넓게 돈다(인라인 lib 시험 셋은 건너뜀). 기본 · `-Dmir`도 함께.
 - 확인 명령
-  - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히).
+  - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는
+    `zig build cli -Dmir -Dno-inline -p zig-out-mir-ni`.
   - 덮은 범위: Debug `-Dmir` 바이너리에 `-v`를 주면 트리 경로에 남은 함수마다 `mir: ... stays on the tree IR: <까닭>` 한 줄.
   - 생성 코드 비교: 같은 최적화 모드로 두 바이너리의 `cyber compile examples/X.cy` 뒤 `python3 src/tools/bc_norm.py diff A B`.
   - 시험: `zig build test -Dmir`(약 15분). 시간: `src/tools/bench_baseline.sh <ReleaseSafe cyber> <out>`, 기준선은 계획 8절 표.
   - trace 빌드는 내린 몸체마다 `mir.verify`가 돌고, 어긋나면 MIR 덤프와 함께 panic한다.
 - 비스칼라로 넓힐 때 읽을 곳: `bc_gen.zig`의 `gen_field` · `fold_rec_offset` · `gen_init` · `gen_init_to` · `gen_deref` ·
   `gen_set_field` · `pushRelease`, `bc_emit.zig`의 `mark_stack_ptr_regs` · `push_site_ptr_layout` · `push_load` · `push_store`.
-  포인터 배치는 지금 트리 경로가 `ptr_layout_builder`를 레지스터 예약과 함께 갱신하는 방식이라, MIR에서는 지점의 may-live
-  지역으로 만든다. 1단계 완료 기준은 계획 4절(기본 · `-Dmir` 두 번 시험, 누수 0, trace 일치, 벤치 ±3%).
+  포인터 배치는 `mir_bc.setSiteLayout`이 지점의 may-live 지역 타입으로 만든다. 1단계 완료 기준은 계획 4절(기본 · `-Dmir` 두 번 시험, 누수 0, trace 일치, 벤치 ±3%).
 - 같은 날 검토만 한 것: `project_jit_gate.md`(JIT는 관문만), `project_general_purpose.md`(범용화 우선순위)
 
 ## 지난 일: karan Networking 범주

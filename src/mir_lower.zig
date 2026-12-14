@@ -453,7 +453,11 @@ const Lowerer = struct {
     /// Evaluates `expr` into `place`.
     fn lowerInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
         if (expr.code == .call) {
-            return self.lowerCall(expr.cast(.call), place);
+            // A call writes its result to a local: `p.* = f()` goes through a temporary.
+            if (place.proj.len == 0) return self.lowerCall(expr.cast(.call), place);
+            const temp = try self.newTemp(expr.type, expr.node);
+            try self.lowerCall(expr.cast(.call), Place.of(temp));
+            return self.assign(place, .{ .use = .{ .move = Place.of(temp) } }, expr.node);
         }
         const rv = try self.lowerRvalue(expr);
         try self.assign(place, rv, expr.node);
@@ -569,6 +573,8 @@ const Lowerer = struct {
             .cmp => {
                 const data = expr.cast(.cmp);
                 if (data.left.type.isRefLike()) return error.MirUnsupported;
+                // A range case compares a narrow control with an `int` constant: the operands differ.
+                if (data.left.type != data.right.type) return error.MirUnsupported;
                 switch (data.cond) {
                     .eq, .ne => return error.MirUnsupported,
                     else => {},
@@ -609,7 +615,13 @@ const Lowerer = struct {
                         return .{ .borrow = .{ .kind = borrowKind(expr.type), .place = Place.of(local), .type = expr.type } };
                     },
                     // `&p.*` is `p`.
-                    .deref => return .{ .use = try self.lowerOperand(inner.cast(.deref).expr) },
+                    // `&p.*` is `p`, as the type of the borrow (`&&T`, `Ptr[T]` to `&T`).
+                    .deref => {
+                        const ptr = inner.cast(.deref).expr;
+                        const op = try self.lowerOperand(ptr);
+                        if (ptr.type == expr.type) return .{ .use = op };
+                        return .{ .cast = .{ .op = .bitcast, .operand = op, .to = expr.type } };
+                    },
                     else => return error.MirUnsupported,
                 }
             },
@@ -695,9 +707,22 @@ const Lowerer = struct {
 
         const args = call.args[0..call.numArgs];
         const ops = try self.alloc().alloc(Operand, args.len);
+        // The tree generator copies each argument to its slot in order, so a local is read before the arguments
+        // after it run: `two(x, set(&&x, 7))` passes the old `x`. A local before an argument that can run code is
+        // copied to a temporary.
+        var last_complex: usize = 0;
+        for (args, 0..) |arg, i| {
+            if (!isPlainOperand(arg)) last_complex = i;
+        }
         for (args, 0..) |arg, i| {
             if (!isScalar(arg.type)) return error.MirUnsupported;
-            ops[i] = try self.lowerOperand(arg);
+            if (arg.code == .local and i < last_complex) {
+                const temp = try self.newTemp(arg.type, arg.node);
+                try self.assign(Place.of(temp), .{ .use = try self.lowerOperand(arg) }, arg.node);
+                ops[i] = .{ .move = Place.of(temp) };
+            } else {
+                ops[i] = try self.lowerOperand(arg);
+            }
         }
         const cancel = try self.lowerCancel(@intFromPtr(call));
         const next = try self.body.addBlock();
@@ -861,7 +886,17 @@ fn copyOf(local: LocalId) Operand {
 fn isScalar(t: *cy.Type) bool {
     return switch (t.kind()) {
         .bool, .int, .raw, .float => true,
-        .borrow, .ex_borrow, .pointer => t.size() == 8,
+        .borrow, .ex_borrow => t.size() == 8,
+        // Not `^T`, which is counted.
+        .pointer => !t.cast(.pointer).ref and t.size() == 8,
+        else => false,
+    };
+}
+
+/// A local or a constant: reading it runs no code.
+fn isPlainOperand(e: *ir.Expr) bool {
+    return switch (e.code) {
+        .local, .const8, .const16, .const32, .const64, .truev, .falsev => true,
         else => false,
     };
 }

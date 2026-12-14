@@ -83,3 +83,5 @@ test.eq(nomatch(3), 5)
 test.eq(fall(0), 11)
 test.eq(fall(1), 11)
 test.eq(fall(2), 22)
+
+--cytest: pass

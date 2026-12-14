@@ -317,14 +317,50 @@ Fable 리뷰(2026-12-14)를 반영한 것
 - 남긴 우려: 블록 배치가 달라 아주 큰 함수에서 'Function body too large'가 한쪽에서만 날 수 있다. 포인터 지역을 덮을 때
   `add_mul_i16`(넘침 검사 없음)과 결과 타입이 다른 `add`를 다시 본다.
 
+두 번째 조각(2026-12-14): `switch`, 포인터 지역, 원소 주소, `-Dno-inline`
+
+- `-Dno-inline`(`cy.NoInline`): `bc_gen.can_inline`이 늘 거짓이라 작은 함수도 자기 코드를 실행한다. `zig build test -Dmir -Dno-inline`이
+  MIR 코드를 넓게 돈다. 인라인을 검사하는 lib 시험 셋은 이 옵션에서 건너뛴다. 이전 조각이 더한 `functions/call_no_inline_scalar.cy`는
+  behavior 목록(`behavior_test.zig`)에 빠져 있어서 이번에 등록했다.
+- `switch_stmt`: 조건마다 그 문장(`CaseCond.body_head`)을 내리고 값을 시험해 일치는 `match` 블록(조건의 임시를 끝냄)을 거쳐 본문으로,
+  어긋남은 다음 조건으로 간다. `fallthrough` 갈래의 일치는 다음 본문으로 모은다. 갈래 본문은 scope 하나(`break` 깊이 계산에 들어감).
+  `else` 뒤 갈래는 실행되지 않아 내리지 않는다. `else`로 가는 `fallthrough`와 마지막 갈래의 `fallthrough`는 트리 경로에 남긴다.
+  `and` · `or`는 sema가 이미 `if` · `block` · `break`로 풀어 두어 따로 할 일이 없었다.
+- 포인터 지역(`&T` · `&&T` · `Ptr[T]`, 8바이트): `address_of`(지역) → `borrow`(`addr`), `&p.*` → `p`, `deref` → place `p.*`(`load`),
+  `set_deref` → `p.* = v`(`store`, 포인터를 먼저 평가). `(&x).*`는 `x`. 포인터 산술 · 비교 · 단항은 받지 않는다(트리 경로).
+  `switch`의 제어 값이 `&T` 지역(`control`)이라, 스칼라 `switch`도 이것이 있어야 덮인다.
+- 호출 지점의 포인터 배치(`mir_bc.setSiteLayout`): 호출마다 `ptr_layout_builder`를 매개변수(`beginFunc`가 표시) + 그 지점에서 저장소가
+  살아 있을 수 있는 지역(블록 머리 may-live 집합에서 문장을 따라 갱신)으로 다시 만든다. 레지스터를 나누는 지역은 서로 살아 있는
+  구간이 겹치지 않으므로 한 지점에서 한쪽만 표시된다. 포인터 배치를 끄면 `functions/stack_grow_local_borrow.cy`가 해제된 스택을
+  읽어 깨지는 것으로 시험이 스택 이동을 겪는지 확인했다.
+- `offset` rvalue: `a + i * k`(0 < k ≤ 65535, `mul` 또는 넘침 없는 `imul`)는 넘침 검사 없는 `add_mul_i16` 하나(`bc_gen.gen_add`).
+  처음에는 `add_ovf`로 내려 트리 경로와 의미가 달랐다(`Ptr.+`).
+
+Fable 리뷰(2026-12-14)를 반영한 것
+
+- `p.* = f()`: 호출 결과는 지역에만 쓰므로 임시를 거친다(`placeReg` assert였음).
+- 호출 인자의 평가 순서: 트리 경로는 인자를 차례로 슬롯에 복사해, 지역 인자는 뒤 인자가 실행되기 전에 읽힌다. MIR은 지역을
+  place로 넘겨 호출 직전에 읽었다(`two(x, setp(&&x, 7))`가 7003 대 1003). 코드를 실행할 수 있는 인자 앞의 지역은 임시로 복사한다.
+  이항 연산(`x + setp(&&x, 7)`)은 트리 경로도 늦게 읽으므로 그대로다.
+- `&p.*`의 타입이 `p`와 다를 때(`&&T` · `Ptr[T]` → `&T`, `switch p.*`의 제어 값)는 `bitcast`.
+- 좁은 제어 값의 범위 갈래는 `cmp`의 두 피연산자 타입이 달라(`i8`과 `int` 상수) 트리 경로에 남긴다.
+- 포인터 배치: cancel pad의 시작 pc에도 항목을 둔다(취소된 프레임이 그 pc에서 기다림, `gen_cancel_pads`). 호출 프레임의 인자
+  슬롯도 표시한다(호스트 함수는 자기 배치가 없음). 배치는 호출마다 늘 다시 만든다(이전 호출의 인자 표시가 남지 않게).
+- `isScalar`는 `^T`(계수되는 포인터)를 받지 않는다.
+- 회귀 시험 `functions/call_ptr_place_order.cy`. 리뷰가 찾은 트리 경로의 기존 버그 둘은 등록부 N-62 · N-63.
+
+확인(Debug, 예제 셋 `fmt` · `port_scanner` · `collatz`, `-Dmir` 인라인 켬)
+
+- 트리 경로에 남는 까닭: 반환 타입 1,021 → 745, 매개변수 타입 727 → 157. 다음은 인라인할 호출 308, `field` 191, 지역 선언 121,
+  `lift` 69.
+- 정규화 바이트코드 명령 수: 28,295 → 28,241 · 32,005 → 31,930 · 8,044 → 8,002. 늘어난 함수는 `Ptr[T].+`(+2, 캐스트 임시의 `mov`
+  두 개, 아래 3)와 `int.umul` 등 캐스트 함수뿐이다.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 비스칼라 지역: 구조체 · 옵션 · 문자열 · 포인터. 예제 셋(`fmt` · `port_scanner` · `collatz`)에서 트리 경로에 남은 함수의
-   까닭은 반환 타입 1,021 · 매개변수 타입 727, 나머지(지역 선언 20, 인라인할 호출 12 등)는 수십 건이다. place의 `field` · `deref` 투영, `retain` · `drop`, 호출 지점별 포인터
-   배치(`push_site_ptr_layout`, 지금은 스칼라뿐이라 없음)를 그 지점의 may-live 지역으로 만든다.
-2. `switch_stmt` · `case_cond`, `and` · `or` 단락 평가, main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` ·
-   `await`.
-3. 캐스트 임시의 `mov`: `as[Raw] x` 같은 재해석이 임시와 `mov`를 남긴다(`int.umul`이 명령 2개 늘어남). 2단계 복사 전파나
+1. 비스칼라 지역: 구조체 · 옵션 · 문자열. 여러 레지스터 값, place의 `field` 투영, `retain` · `drop`. 포인터 배치는
+   `setSiteLayout`이 지역 타입으로 표시하므로(`mark_stack_ptr_regs`) 포인터를 품은 구조체도 같은 방식으로 된다.
+2. main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` · `await`.
+3. 캐스트 임시의 `mov`: `as[Raw] x` 같은 재해석이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 2단계 복사 전파나
    레지스터 합치기(coalescing)로 없앤다.
-4. 인라인을 끄는 시험 옵션(예: 환경 변수)으로 `-Dmir` 시험이 MIR 코드를 실제로 실행하게 한다.
-5. 덮는 범위가 넓어지면 벤치(`bench_baseline.sh`)와 컴파일 시간을 잰다.
+4. 덮는 범위가 넓어지면 벤치(`bench_baseline.sh`)와 컴파일 시간을 잰다.

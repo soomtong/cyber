@@ -448,9 +448,22 @@ Fable 리뷰(2026-12-14, 네 번째 조각)를 반영한 것
 확인(Debug): `-Dmir -Dno-inline`에서 예제 셋 `fmt` · `port_scanner` · `collatz`의 함수 약 1,900개 중 트리 경로에 남는 것은 약 330개.
 까닭은 벡터 지역 · 반환 87, `binary_op` 36, `extern` 호출 26, 함수 포인터 24, `init` 17, `deref` 17, `call` 16.
 
+여섯 번째 조각(2026-12-14): 벡터, enum, 포인터 비교, `-> never`
+
+- 벡터(`[N]T`)를 덮는 타입에 더했다. `init`은 원소마다 `elem_size * i` 오프셋의 필드로(`bc_gen.gen_init_to`의 `.vector`), 남는
+  뒤쪽은 빈틈과 함께 0으로. `store`의 오프셋이 16비트라 65535바이트를 넘는 벡터는 트리 경로. 원소 읽기 · 쓰기는 이미
+  `@index_addr` 호출과 `p.*`로 덮였다. `mir_bc.initFields`는 필드 목록을 `Gen`의 버퍼에 만든다.
+- enum은 스칼라(8바이트). `==` · `!=`는 `bc_emit.pushCmp`가 받는 타입(enum, 포인터: `^T`는 같은 객체인지)까지.
+- `-> never` 함수(끝이 `trap`이나 돌아오지 않는 호출).
+- `-v` 진단에 `binary_op`의 연산자와 타입을 붙였다(`equal_equal Ptr`).
+- 시험 `functions/call_vector_values.cy`, `call_union_values.cy`에 enum · 포인터 비교.
+
+확인(Debug, `-Dmir -Dno-inline`): 예제 셋에서 트리 경로에 남는 것 약 150개. 까닭은 `extern` 호출 32, `deref` 17, 함수 포인터
+24, `discard` 11, 함수 값 6, `await` · `fiber_resume` 12.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 벡터(`index` 투영), 함수 값 · 함수 포인터, `extern` 호출, `cunion`.
+1. 함수 값 · 함수 포인터(`call_ptr` · `call_union`), `extern` 호출, trait 호출, `cunion`, 전역(`global_addr`).
 2. main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의

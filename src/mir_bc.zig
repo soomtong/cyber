@@ -80,6 +80,7 @@ const Gen = struct {
     live: std.DynamicBitSetUnmanaged = .{},
     /// The parameter registers that `beginFunc` marked in the frame's pointer layout.
     param_ptrs: usize,
+    init_fields: std.ArrayList(cy.types.Field) = .empty,
 
     const CancelSite = struct {
         pc: u32,
@@ -95,6 +96,7 @@ const Gen = struct {
         self.live.deinit(alloc);
         self.fixups.deinit(alloc);
         self.cancel_sites.deinit(alloc);
+        self.init_fields.deinit(alloc);
     }
 
     fn genBody(self: *Gen) !void {
@@ -670,8 +672,7 @@ const Gen = struct {
     /// stored into it. The tree generator makes the box first: a cancel while a field is computed leaks it (N-67).
     fn genInitBox(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
-        var field_buf: [2]cy.types.Field = undefined;
-        const fields = try self.initFields(t, ops, &field_buf);
+        const fields = try self.initFields(t, ops);
         const regs = try c.alloc.alloc(Reg, ops.len);
         defer c.alloc.free(regs);
         for (ops, regs) |op, *r| r.* = try self.operandReg(op, node);
@@ -681,25 +682,35 @@ const Gen = struct {
         try emit.push_mov(c, dst, box, 1, node);
     }
 
-    fn initFields(self: *Gen, t: *cy.Type, ops: []const mir.Operand, buf: *[2]cy.types.Field) ![]const cy.types.Field {
-        return switch (t.kind()) {
-            .struct_t => t.cast(.struct_t).fields(),
-            // The tag, then the payload of the case at 8 (`bc_gen.gen_init_to`).
-            .option, .result, .choice => b: {
-                buf[0] = t.fields().?[0];
+    /// The fields that the operands of an `init` go to (`bc_gen.gen_init_to`). Valid until the next call.
+    fn initFields(self: *Gen, t: *cy.Type, ops: []const mir.Operand) ![]const cy.types.Field {
+        const alloc = self.c.alloc;
+        const buf = &self.init_fields;
+        buf.clearRetainingCapacity();
+        switch (t.kind()) {
+            .struct_t => return t.cast(.struct_t).fields(),
+            // The tag, then the payload of the case at 8.
+            .option, .result, .choice => {
+                try buf.append(alloc, t.fields().?[0]);
                 if (ops.len > 1) {
-                    buf[1] = .{ .sym = undefined, .type = self.body.operandType(ops[1]).?, .offset = 8 };
+                    try buf.append(alloc, .{ .sym = undefined, .type = self.body.operandType(ops[1]).?, .offset = 8 });
                 }
-                break :b buf[0..ops.len];
             },
-            else => error.Unexpected,
-        };
+            // The elements in order. The rest of the vector is zeroed with the gaps.
+            .vector => {
+                const elem_t = t.cast(.vector).elem_t;
+                for (0..ops.len) |i| {
+                    try buf.append(alloc, .{ .sym = undefined, .type = elem_t, .offset = @intCast(elem_t.size() * i) });
+                }
+            },
+            else => return error.Unexpected,
+        }
+        return buf.items;
     }
 
     fn genInit(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
-        var field_buf: [2]cy.types.Field = undefined;
-        const fields = try self.initFields(t, ops, &field_buf);
+        const fields = try self.initFields(t, ops);
         const dst_end = @as(usize, dst) + emit.type_reg_size(t);
         const regs = try c.alloc.alloc(Reg, ops.len);
         defer c.alloc.free(regs);

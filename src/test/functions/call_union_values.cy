@@ -126,4 +126,27 @@ fn greeting(name ?str) -> str:
 test.eq(greeting('Ann'), 'Hi Ann')
 test.eq(greeting(none), 'Hi')
 
+-- Enums are one register and compare as integers. Pointers compare by identity.
+type Color enum:
+    case red
+    case green
+    case blue
+
+fn next_color(c Color) -> Color:
+    if c == .red:
+        return .green
+    if c == .green:
+        return .blue
+    return .red
+
+test.eq(next_color(.red), .green)
+test.eq(next_color(next_color(.green)), .red)
+
+fn same(a ^Node, b ^Node) -> bool:
+    return a == b
+
+n := ^Node{val=1, next=none}
+test.eq(same(n, n), true)
+test.eq(same(n, ^Node{val=1, next=none}), false)
+
 --cytest: pass

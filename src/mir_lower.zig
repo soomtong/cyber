@@ -113,7 +113,8 @@ const Lowerer = struct {
         const func = stmt.func;
         const body = self.body;
         const ret_t = func.sig.ret;
-        if (ret_t.kind() != .void and !isValue(ret_t)) {
+        // A `-> never` function ends with a `trap` or a call that does not return.
+        if (ret_t.kind() != .void and ret_t.kind() != .never and !isValue(ret_t)) {
             self.fail = "return type";
             self.fail_type = ret_t;
             return error.MirUnsupported;
@@ -587,6 +588,16 @@ const Lowerer = struct {
                 const args = data.args[0..data.nargs];
                 switch (expr.type.kind()) {
                     .option, .result, .choice => return self.lowerInitCase(expr.type, args),
+                    .vector => {
+                        const vec = expr.type.cast(.vector);
+                        // The offsets of `store` are 16 bits.
+                        if (args.len > vec.n or expr.type.size() > std.math.maxInt(u16)) return error.MirUnsupported;
+                        for (args) |arg| {
+                            if (arg.type != vec.elem_t) return error.MirUnsupported;
+                        }
+                        const ops = try self.lowerArgs(args);
+                        return .{ .aggregate = .{ .kind = .init, .type = expr.type, .operands = ops } };
+                    },
                     .struct_t => {},
                     else => return error.MirUnsupported,
                 }
@@ -687,6 +698,10 @@ const Lowerer = struct {
             .fmod => return self.binop(.fmod, expr),
             .binary_op => {
                 const data = expr.cast(.binary_op);
+                errdefer if (self.fail == null) {
+                    self.fail = @tagName(data.op);
+                    self.fail_type = data.leftT;
+                };
                 if (data.left.type != data.leftT or data.right.type != data.rightT) return error.MirUnsupported;
                 switch (data.op) {
                     .pow => {
@@ -705,7 +720,11 @@ const Lowerer = struct {
                         const right = try self.lowerOperand(data.right);
                         return .{ .compare = .{ .cond = cond, .left = left, .right = right } };
                     },
-                    else => return error.MirUnsupported,
+                    else => {
+                        self.fail = @tagName(data.op);
+                        self.fail_type = data.leftT;
+                        return error.MirUnsupported;
+                    },
                 }
             },
             .cmp => {
@@ -1156,7 +1175,7 @@ fn copyOf(local: LocalId) Operand {
 /// (`Ptr[T]`, `&T`, `&&T`).
 fn isScalar(t: *cy.Type) bool {
     return switch (t.kind()) {
-        .bool, .int, .raw, .float => true,
+        .bool, .int, .raw, .float, .enum_t => true,
         .borrow, .ex_borrow => t.size() == 8,
         // Not `^T`, which is counted.
         .pointer => !t.cast(.pointer).ref and t.size() == 8,
@@ -1206,7 +1225,7 @@ fn isValue(t: *cy.Type) bool {
     if (isScalar(t)) return true;
     return switch (t.kind()) {
         .pointer => t.cast(.pointer).ref,
-        .struct_t, .option, .result, .choice => t.size() > 0,
+        .struct_t, .option, .result, .choice, .vector => t.size() > 0,
         else => false,
     };
 }
@@ -1224,11 +1243,15 @@ fn borrowKind(t: *cy.Type) mir.BorrowKind {
     };
 }
 
-/// A scalar type that `bc_emit.pushCmp` compares.
+/// A value type that `bc_emit.pushCmp` compares: the numbers, an enum, a pointer (`^T` by identity).
 fn isEqComparable(t: *cy.Type) bool {
     return switch (t.id()) {
         bt.Bool, bt.R8, bt.I8, bt.F32, bt.F64, bt.R16, bt.I16, bt.R32, bt.I32, bt.R64, bt.I64 => true,
-        else => false,
+        else => switch (t.kind()) {
+            .enum_t => true,
+            .pointer => t.size() == 8,
+            else => false,
+        },
     };
 }
 

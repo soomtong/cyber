@@ -38,6 +38,7 @@
 
 ## 릴리스
 
+0. `gh run list --workflow 'Latest Build'`로 master가 녹색인지 본다. 빨간 채로 릴리스 커밋을 만들면 태그가 밀린다(0.5.11).
 1. 버전 세 곳: `build.zig` · `build.zig.zon` · `install.sh`.
 2. `unreleased.md` → `docs/releases/<v>.md`(요약 · 호환성 절을 새로 쓴다), `unreleased.md`는 머리말만 남긴다.
 3. 16단계 검증 rc=0 → master push → 그 Latest Build가 끝난 뒤 annotated 태그 push(같이 올리면 `concurrency: latest`로 한쪽이 취소).

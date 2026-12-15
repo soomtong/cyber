@@ -108,3 +108,11 @@ bc_gen은 지역 · 지역의 필드 · 빌림 뒤의 자리(`p.*`, `&self` 안�
 - 테스트 `memory/nested_ex_borrow_receiver_error` · `nested_ex_borrow_arg_error` · `nested_ex_borrow_self_error` · `nested_ex_borrow_ok`.
 
 테스트 `functions/eval_order_place.cy`.
+
+## 받는 쪽 포인터 (2026-12-15, findings N-64)
+
+대입의 받는 쪽이 포인터를 거치는 자리(`h.p.n = v`, `h.p.* = v`)이고 그 포인터가 지역에서 필드 · `p.*`로만 닿으면(읽어도
+부작용이 없으면), 포인터는 우변을 계산한 뒤 저장할 때 읽는다. `h.p.n = seth(&&h, b)`에서 `seth`가 `h.p`를 바꾸면 값은 새 포인터로
+간다. 복합 대입 `h.p.n += seth(&&h, b)`는 옛 포인터에서 읽고 새 포인터에 쓴다. 트리 경로(`bc_gen.isPlacePath`)와 MIR
+(`mir_lower.lowerDerefOf`)이 같다. 전에는 트리 경로가 레지스터에 있는 포인터는 나중에, 메모리에 있는 포인터(wasm32의 4바이트
+포인터 필드)는 먼저 읽어 플랫폼마다 결과가 달랐다.

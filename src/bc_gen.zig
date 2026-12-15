@@ -556,6 +556,20 @@ const RecOffset = struct {
     off: usize,
 };
 
+/// A place reached from a local through fields and `p.*`: reading it has no effect. The destination pointer of a store
+/// in such a place is read after the value, when the value is stored, as the MIR does (`mir_lower.lowerDerefOf`). In
+/// `h.p.n = seth(&&h, b)` the call changes `h.p`, and the value goes to the new pointer. Before, the pointer was read
+/// first when it was loaded from memory (a 4-byte pointer field on wasm32) and last when it was a register.
+fn isPlacePath(e: *ir.Expr) bool {
+    return switch (e.code) {
+        .local => true,
+        .field => isPlacePath(e.cast(.field).rec),
+        .case => isPlacePath(e.cast(.case).child),
+        .deref => isPlacePath(e.cast(.deref).expr),
+        else => false,
+    };
+}
+
 fn fold_rec_offset(init_rec: *ir.Expr) RecOffset {
     var rec = init_rec;
     var offset: usize = 0;
@@ -927,13 +941,22 @@ fn gen_set_deref(c: *Chunk, stmt: *ir.SetDeref, node: *ast.Node) !void {
         _ = try genExpr(c, stmt.right, Cstr.toLocal(dst));
         return;
     }
-    const ptrv = try genExpr(c, stmt.ptr, Cstr.localOrTemp());
+    // A pointer in a place is read when the value is stored, after the value (`isPlacePath`).
+    const late = isPlacePath(stmt.ptr);
+    var ptrv: GenValue = undefined;
+    if (!late) ptrv = try genExpr(c, stmt.ptr, Cstr.localOrTemp());
     const rightv = try genExpr(c, stmt.right, Cstr.localOrTemp());
+    if (late) ptrv = try genExpr(c, stmt.ptr, Cstr.localOrTemp());
     const right_t = stmt.right.type;
 
     try emit.push_store(c, ptrv.reg, 0, rightv.reg, right_t, node);
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, ptrv, node);
+    if (late) {
+        try emit.pop_temp_value(c, ptrv, node);
+        try emit.pop_temp_value(c, rightv, node);
+    } else {
+        try emit.pop_temp_value(c, rightv, node);
+        try emit.pop_temp_value(c, ptrv, node);
+    }
 }
 
 fn gen_set_field(c: *Chunk, stmt: *ir.SetField, node: *ast.Node) !void {
@@ -955,13 +978,16 @@ fn gen_set_field(c: *Chunk, stmt: *ir.SetField, node: *ast.Node) !void {
     const temp_start = c.cur_proc.reg_end;
     var dst_ptr: GenValue = undefined;
 
+    // A pointer in a place is read when the value is stored, after the value (`isPlacePath`).
+    const late = rec.rec.type.isRefLike() and isPlacePath(rec.rec);
     if (!rec.rec.type.isRefLike()) {
         dst_ptr = try genAddressOf2(c, rec.rec, Cstr.localOrTemp(), node);
-    } else {
+    } else if (!late) {
         dst_ptr = try genExpr(c, rec.rec, Cstr.localOrTemp());
     }
 
     const rightv = try genExpr(c, stmt.right, Cstr.localOrTemp());
+    if (late) dst_ptr = try genExpr(c, rec.rec, Cstr.localOrTemp());
     try emit.push_store(c, dst_ptr.reg, @intCast(rec.off + offset), rightv.reg, val_t, node);
     try emit.pop_regs(c, temp_start, node);
 }

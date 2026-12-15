@@ -531,9 +531,21 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   같고, fmt `cyber compile`(인라인 끈 빌드끼리) +11.0% → +10.4%. 인라인 켠 기본 빌드끼리는 22.2 → 22.8 ms(+2.8%)로 예산 안이다.
   포인터가 없는 함수의 지점 배치 건너뛰기는 효과가 없었다(거의 모든 함수에 `&Self` 같은 스택 포인터가 있다).
 
+일곱 번째 조각(2026-12-15): 함수 값
+
+- 덮는 타입에 함수 포인터(`fn(...)`, `func_ptr`)와 함수 union(`Func[...]`, 계수됨)을 더했다. `release` · `retain`은 `^T`와
+  함수 union(`mir_lower.isCounted`)을 같게 다룬다(`release`는 객체 포인터 하나를 다루는 같은 명령).
+- 호출: `call_ptr`(extern 시그니처는 디스패치 함수를 거쳐 트리 경로) · `call_union` → `Callee.ptr` · `func_union`. callee는 인자보다
+  먼저 평가된다(`lowerArgs`에 맨 앞 피연산자로 넣어 같은 평가 순서 규칙). 바이트코드는 반환 칸, 호출 정보 3칸 뒤 callee 칸에
+  함수 값, 그 뒤 인자(`emit.beginCall`의 `hasCalleeValue`). 결과를 쓰면 `chk_err_set` 동적 검사(`emit.push_chk_err_set_dyn_reg`).
+- 값 만들기: `func_ptr`(`emit.gen_funcptr2`), 함수 포인터를 union으로 싸는 `func`(`fn_union`). 람다(클로저)는 아직 트리 경로.
+- 시험 `functions/call_func_values.cy`.
+- 예제 셋 `fmt` · `port_scanner` · `collatz`(`-Dmir -Dno-inline`)에서 트리 경로에 남는 것 약 150 → 115. 까닭은 `extern` 호출 32,
+  `deref` 17, `discard` 13, 람다 6, `await` · `fiber_resume` 12.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 함수 값 · 함수 포인터(`call_ptr` · `call_union`), `extern` 호출, trait 호출, `cunion`, 전역(`global_addr`).
+1. 람다(클로저), `extern` 호출 · extern 함수 포인터, trait 호출, `cunion`, 전역(`global_addr`).
 2. main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의

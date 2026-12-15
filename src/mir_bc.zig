@@ -933,6 +933,12 @@ const Gen = struct {
                 try c.pushFCode(.unwrap_addr, &.{ dst, src, u.tag, 8 }, node);
             },
             .undef => {},
+            .func_ptr => |f| try emit.gen_funcptr2(c, dst, f.func, node),
+            .func_union => |f| {
+                // `bc_gen.genFuncUnion`
+                const src = try self.operandReg(f.operand, node);
+                try c.pushFCode(.fn_union, &.{ dst, src, @intCast(f.type.id()) }, node);
+            },
             else => return error.Unexpected,
         }
     }
@@ -1230,13 +1236,21 @@ const Gen = struct {
     /// Returns the pc of the call instruction.
     fn genCall(self: *Gen, dest: ?mir.Place, callee: mir.Callee, args: []const mir.Operand, node: *ast.Node) !u32 {
         const c = self.c;
-        const func = switch (callee) {
-            .func => |f| f,
+        const ret_t = switch (callee) {
+            .func => |f| f.sig.ret,
+            .ptr => |op| self.body.operandType(op).?.cast(.func_ptr).sig.ret,
+            .func_union => |op| self.body.operandType(op).?.cast(.func).sig.ret,
             else => return error.Unexpected,
         };
-        const ret_size = emit.type_reg_size(func.sig.ret);
+        // A discarded result still gets its slot: the callee writes below `base`.
+        const ret_size = emit.type_reg_size(ret_t);
         const ret = try self.takeScratch(ret_size);
         const base = try self.takeScratch(4);
+        switch (callee) {
+            // A function value is in the callee slot (`emit.beginCall` with `hasCalleeValue`).
+            .ptr, .func_union => |op| try self.moveTo(base + 3, op, node),
+            else => {},
+        }
         var arg_reg: usize = base + 4;
         for (args) |arg| {
             const size = emit.type_reg_size(self.body.operandType(arg).?);
@@ -1246,11 +1260,20 @@ const Gen = struct {
         }
         try self.setSiteLayout(args, base + 4);
         const pc: u32 = @intCast(c.buf.ops.items.len);
-        try emit.pushCall(c, base, func, node);
-        if (dest) |d| {
-            if (func.type == .hostFunc) try emit.push_chk_err_set(c, ret, func, node);
-            try emit.push_mov(c, self.placeReg(d), ret, @intCast(ret_size), node);
+        switch (callee) {
+            .func => |func| {
+                try emit.pushCall(c, base, func, node);
+                if (dest != null and func.type == .hostFunc) try emit.push_chk_err_set(c, ret, func, node);
+            },
+            .ptr, .func_union => {
+                // `bc_gen.gen_call_ptr`, `gen_call_union`
+                try c.pushFCode(if (callee == .ptr) .call_ptr else .call_union, &.{base}, node);
+                try emit.push_site_ptr_layout(c, pc);
+                if (dest != null) try emit.push_chk_err_set_dyn_reg(c, ret, ret_t, node);
+            },
+            else => unreachable,
         }
+        if (dest) |d| try emit.push_mov(c, self.placeReg(d), ret, @intCast(ret_size), node);
         return pc;
     }
 

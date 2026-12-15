@@ -478,11 +478,16 @@ pub fn push_chk_err_set(c: *Chunk, ret: Reg, func: *cy.Func, node: *ast.Node) !v
 /// See `docs/decisions/project_error_sets.md` "함수 값으로 부른 `#[bind]`".
 pub fn push_chk_err_set_dyn(c: *Chunk, inst: CallInst, ret_t: *cy.Type, node: *ast.Node) !void {
     if (inst.ret.type == .discard) return;
+    return push_chk_err_set_dyn_reg(c, inst.ret.reg, ret_t, node);
+}
+
+/// `push_chk_err_set_dyn` for the result at `ret`.
+pub fn push_chk_err_set_dyn_reg(c: *Chunk, ret: Reg, ret_t: *cy.Type, node: *ast.Node) !void {
     const is_result = ret_t.kind() == .result;
     const err_t = if (is_result) ret_t.cast(.result).err_t else ret_t;
     if (cy.types.errSetOf(err_t) == null) return;
     const start = c.buf.ops.items.len;
-    try c.pushFCode(.chk_err_set, &.{ inst.ret.reg, @as(u16, @intFromBool(is_result)) | 2, 0, 0, 0 }, node);
+    try c.pushFCode(.chk_err_set, &.{ ret, @as(u16, @intFromBool(is_result)) | 2, 0, 0, 0 }, node);
     c.buf.setOpArgU48(start + 3, @intCast(@intFromPtr(ret_t)));
 }
 

@@ -289,6 +289,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_ptr_place_order.cy");
     run.case("functions/call_struct_places.cy");
     run.case("functions/call_managed_values.cy");
+    run.case("functions/call_func_values.cy");
     run.case("functions/call_union_values.cy");
     run.case("functions/call_large_struct_frame.cy");
     run.case("functions/call_vector_values.cy");

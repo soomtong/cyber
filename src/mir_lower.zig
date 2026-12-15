@@ -280,7 +280,7 @@ const Lowerer = struct {
                 const local = self.ir_locals.items[data.reg];
                 const t = self.body.locals.items[local].type;
                 // `?^T` is released by `release_opt`, which skips none.
-                const ok = if (data.optional) isZeroUnion(t) and t.cast(.option).child_t.isRefPointer() else t.isRefPointer();
+                const ok = if (data.optional) isZeroUnion(t) and isCounted(t.cast(.option).child_t) else isCounted(t);
                 if (!ok) return error.MirUnsupported;
                 const cancel = try self.lowerCancel(@intFromPtr(stmt));
                 const next = try self.body.addBlock();
@@ -530,15 +530,15 @@ const Lowerer = struct {
         if (expr.code == .retain) {
             // The value, then +1 on its count (`bc_gen.gen_retain`).
             const child = expr.cast(.retain).expr;
-            if (!child.type.isRefPointer()) return error.MirUnsupported;
+            if (!isCounted(child.type)) return error.MirUnsupported;
             try self.lowerInto(place, child);
             return self.push(.{ .retain = place }, expr.node);
         }
-        if (expr.code == .call) {
+        if (isCall(expr)) {
             // A call writes its result to a local: `p.* = f()` goes through a temporary.
-            if (place.proj.len == 0) return self.lowerCall(expr.cast(.call), place);
+            if (place.proj.len == 0) return self.lowerAnyCall(expr, place);
             const temp = try self.newTemp(expr.type, expr.node);
-            try self.lowerCall(expr.cast(.call), Place.of(temp));
+            try self.lowerAnyCall(expr, Place.of(temp));
             return self.assign(place, .{ .use = .{ .move = Place.of(temp) } }, expr.node);
         }
         const rv = try self.lowerRvalue(expr);
@@ -548,7 +548,7 @@ const Lowerer = struct {
     /// Evaluates `expr` for its effects.
     fn lowerDiscard(self: *Lowerer, expr: *ir.Expr) Error!void {
         switch (expr.code) {
-            .call => return self.lowerCall(expr.cast(.call), null),
+            .call, .call_ptr, .call_union => return self.lowerAnyCall(expr, null),
             .voidv => return,
             else => _ = try self.lowerOperand(expr),
         }
@@ -660,6 +660,21 @@ const Lowerer = struct {
             },
             // A value with no content: no code (`bc_gen.gen_undef`).
             .undef => return .{ .undef = expr.type },
+            .func_ptr => {
+                // `bc_emit.gen_funcptr2`
+                const func = expr.cast(.func_ptr).func;
+                switch (func.type) {
+                    .userFunc, .hostFunc, .userLambda, .extern_ => {},
+                    else => return error.MirUnsupported,
+                }
+                return .{ .func_ptr = .{ .func = func, .type = expr.type } };
+            },
+            .func => {
+                // A function pointer boxed as a function union (`bc_gen.genFuncUnion`).
+                const child = expr.cast(.func).expr;
+                if (child.type.kind() != .func_ptr) return error.MirUnsupported;
+                return .{ .func_union = .{ .operand = try self.lowerOperand(child), .type = expr.type } };
+            },
             .bitcast => {
                 // The same bits as another type (`bc_gen.gen_bitcast`).
                 const child = expr.cast(.bitcast).expr;
@@ -907,6 +922,61 @@ const Lowerer = struct {
             .next = next,
             .cancel = cancel,
         } }, call.base.node);
+        self.cur = next;
+    }
+
+    fn lowerAnyCall(self: *Lowerer, expr: *ir.Expr, dest: ?Place) Error!void {
+        return switch (expr.code) {
+            .call => self.lowerCall(expr.cast(.call), dest),
+            .call_ptr => {
+                const data = expr.cast(.call_ptr);
+                // An extern function pointer goes through a dispatch function (`bc_gen.genCallExternPtr`).
+                if (data.callee.type.cast(.func_ptr).sig.extern_) {
+                    self.fail = "call of an extern function pointer";
+                    return error.MirUnsupported;
+                }
+                return self.lowerCallValue(expr, .ptr, data.callee, data.args[0..data.nargs], dest);
+            },
+            .call_union => {
+                const data = expr.cast(.call_union);
+                return self.lowerCallValue(expr, .func_union, data.callee, data.args[0..data.nargs], dest);
+            },
+            else => unreachable,
+        };
+    }
+
+    /// A call of a function value: a function pointer (`bc_gen.gen_call_ptr`) or a function union
+    /// (`bc_gen.gen_call_union`). The callee is evaluated before the arguments.
+    fn lowerCallValue(self: *Lowerer, expr: *ir.Expr, comptime kind: std.meta.Tag(mir.Callee), callee: *ir.Expr,
+        args: []const *ir.Expr, dest: ?Place) Error!void {
+        errdefer if (self.fail == null) {
+            self.fail = @tagName(expr.code);
+        };
+        const ret_t = expr.type;
+        const ret_ok = if (dest != null)
+            isValue(ret_t) and self.body.placeType(dest.?).? == ret_t
+        else switch (ret_t.kind()) {
+            .void, .never => true,
+            else => isValue(ret_t),
+        };
+        if (!ret_ok) {
+            self.fail = "call result";
+            self.fail_type = ret_t;
+            return error.MirUnsupported;
+        }
+        const all = try self.alloc().alloc(*ir.Expr, args.len + 1);
+        all[0] = callee;
+        @memcpy(all[1..], args);
+        const ops = try self.lowerArgs(all);
+        const cancel = try self.lowerCancel(@intFromPtr(expr));
+        const next = try self.body.addBlock();
+        self.terminate(.{ .call = .{
+            .dest = dest,
+            .callee = @unionInit(mir.Callee, @tagName(kind), ops[0]),
+            .args = ops[1..],
+            .next = next,
+            .cancel = cancel,
+        } }, expr.node);
         self.cur = next;
     }
 
@@ -1266,7 +1336,21 @@ fn isValue(t: *cy.Type) bool {
     if (isScalar(t)) return true;
     return switch (t.kind()) {
         .pointer => t.cast(.pointer).ref,
+        // A function pointer, and a function union (`Func`), which is counted like `^T`.
+        .func_ptr, .func => t.size() == 8,
         .struct_t, .option, .result, .choice, .vector => t.size() > 0,
+        else => false,
+    };
+}
+
+/// A value with a reference count: `^T` or a function union (`release`, `retain`).
+fn isCounted(t: *cy.Type) bool {
+    return t.isRefPointer() or (t.kind() == .func and t.size() == 8);
+}
+
+fn isCall(expr: *ir.Expr) bool {
+    return switch (expr.code) {
+        .call, .call_ptr, .call_union => true,
         else => false,
     };
 }

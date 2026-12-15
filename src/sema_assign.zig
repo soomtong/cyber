@@ -272,18 +272,43 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
             const res_local = try sema_expr.semaLocal(c, res.id, right);
 
             if (rv.partial) {
-                // Some members of the old value are still alive. Destruct those only.
+                // Some members of the old value are still alive. Destruct those only, after the new value is in
+                // the place: an old `@deinit` that suspends and is cancelled finds the new value there (N-72).
                 // (The moved out members belong to their new owners.)
+                const field = sema.ExprResult.init(loc, field_s.type);
+                const temp = try sema_local.declareHiddenLocal(c, "_temp", field_s.type, field, access_right_n);
+                _ = try c.ir.pushStmt(.set_field, node, .{
+                    .field = loc,
+                    .right = res_local.ir,
+                });
+                c.varStack.items[res.id].type = .dead;
+                const temp_ir = (try sema_expr.semaLocal(c, temp.id, access_right_n)).ir;
+                // A fiber cancelled inside the destructor must not destruct the old value again, as
+                // `sema_local.semaDestructLocal` does: its moved out members are gone, and the rest is being destructed.
+                const saved_skip = c.cancel_pad_skip;
+                const saved_skip_proc = c.cancel_pad_skip_proc;
+                c.cancel_pad_skip = temp.id;
+                c.cancel_pad_skip_proc = c.semaProcs.items.len;
+                defer {
+                    c.cancel_pad_skip = saved_skip;
+                    c.cancel_pad_skip_proc = saved_skip_proc;
+                }
+                // The member holds the new value: a cancel pad of the destructor destructs it (`reviveMember`).
                 const fields = c.proc().var_active_struct_fields.get(rv.var_id).?;
-                try sema_call_partial_destruct_member(c, loc, field_s.type, fields[rv.offset..rv.offset + rv.len], access_right_n);
+                const old_states = try c.alloc.dupe(bool, fields[rv.offset..rv.offset + rv.len]);
+                defer c.alloc.free(old_states);
+                reviveMember(c, rv);
+                try sema_call_partial_destruct_member(c, temp_ir, field_s.type, old_states, access_right_n);
+                c.varStack.items[temp.id].type = .dead;
+                return;
+            } else {
+                // Move new value. The old value is not destructed: it was moved out.
+                _ = try c.ir.pushStmt(.set_field, node, .{
+                    .field = loc,
+                    .right = res_local.ir,
+                });
+                c.varStack.items[res.id].type = .dead;
             }
-
-            // Move new value. The old value is not destructed: it was moved out.
-            _ = try c.ir.pushStmt(.set_field, node, .{
-                .field = loc,
-                .right = res_local.ir,
-            });
-            c.varStack.items[res.id].type = .dead;
         } else {
             _ = try c.ir.pushStmt(.set_field, node, .{
                 .field = loc,
@@ -291,14 +316,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
             });
         }
 
-        // The member is alive again.
-        const fields = c.proc().var_active_struct_fields.get(rv.var_id).?;
-        @memset(fields[rv.offset..rv.offset + rv.len], true);
-        if (std.mem.findScalar(bool, fields, false) == null) {
-            // Every member is alive. The variable is whole again.
-            _ = c.proc().var_active_struct_fields.remove(rv.var_id);
-            c.varStack.items[rv.var_id].has_inactive_struct_fields = false;
-        }
+        reviveMember(c, rv);
         return;
     }
 
@@ -410,6 +428,17 @@ const ReviveMember = struct {
     partial: bool,
 };
 
+/// The member `rv` is alive again.
+fn reviveMember(c: *cy.Chunk, rv: ReviveMember) void {
+    const fields = c.proc().var_active_struct_fields.get(rv.var_id).?;
+    @memset(fields[rv.offset..rv.offset + rv.len], true);
+    if (std.mem.findScalar(bool, fields, false) == null) {
+        // Every member is alive. The variable is whole again.
+        _ = c.proc().var_active_struct_fields.remove(rv.var_id);
+        c.varStack.items[rv.var_id].has_inactive_struct_fields = false;
+    }
+}
+
 /// Partially destruct the struct member `field_loc`: only its members that `states` marks alive.
 fn sema_call_partial_destruct_member(c: *cy.Chunk, field_loc: *ir.Expr, field_t: *cy.Type, states: []bool, node: *ast.Node) !void {
     const ptr_t = try sema.getPtrType(c, field_t);
@@ -423,22 +452,22 @@ fn sema_call_partial_destruct_member(c: *cy.Chunk, field_loc: *ir.Expr, field_t:
 }
 
 fn semaAssignToGlobal(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, right: sema.ExprResult, right_n: *ast.Node, node: *ast.Node) !void {
-    // Destruct first.
     const var_t = (try c.getSymValueType(left.data.varSym)).?;
     if (var_t.isManaged()) {
         const res = try sema_local.declareHiddenLocal(c, "_res", var_t, right, right_n);
         const res_local = try sema_expr.semaLocal(c, res.id, right_n);
         try cy.sema_alias.checkWrite(c, left.ir, node);
 
+        // Write the new value, then destruct the old one: an old `@deinit` that suspends and is cancelled finds the
+        // new value in the global, not the half destructed old one (N-72).
         const temp = try sema_local.declareHiddenLocal(c, "_temp", var_t, left, left_n);
-        try sema_local.semaDestructLocal(c, &c.varStack.items[temp.id], left_n);
-        c.varStack.items[temp.id].type = .dead;
-
         _ = try c.ir.pushStmt(.set_global, node, .{
             .sym = left.data.varSym,
             .expr = res_local.ir,
         });
         c.varStack.items[res.id].type = .dead;
+        try sema_local.semaDestructLocal(c, &c.varStack.items[temp.id], left_n);
+        c.varStack.items[temp.id].type = .dead;
     } else {
         const right_ir = try checkUnmanagedWrite(c, left.ir, var_t, right, right_n, node);
         _ = try c.ir.pushStmt(.set_global, node, .{

@@ -69,11 +69,36 @@ fn w2():
     v := [2]^Res{^Res{id=1}, ^Res{id=2}}
     v[next(c)] = ^Res{id=3}
 
-for {w1, w2} |w|:
+-- A global (N-72).
+global GS ?S = none
+global GR ?^Res = none
+fn w3():
+    GS = S{name='c-long-string-that-is-not-short', r=^Res{id=4}}
+fn w4():
+    GR = none
+-- A member that was moved out and is assigned again, while the old value's other members are destructed (N-72).
+type T2:
+    a S
+    b S
+type O:
+    k int
+    in T2
+fn w5():
+    h := O{k=1, in=T2{a=S{name='d', r=^Res{id=5}}, b=S{name='e', r=^Res{id=6}}}}
+    x := move h.in.a
+    h.in = T2{a=S{name='f', r=^Res{id=7}}, b=S{name='g', r=^Res{id=8}}}
+    t.eq(x.r.id + h.in.a.r.id, 12)
+
+GS = S{name='h-long-string-that-is-not-short', r=^Res{id=9}}
+GR = ^Res{id=10}
+for {w1, w2, w3, w4, w5} |w|:
     fb := fiber w()
     stop = true
     _ = fb.resume()
     _ = fb.cancel()
     stop = false
+t.eq(GS.?.r.id, 4)
+t.assert(GR == none)
+GS = none
 
 --cytest: pass

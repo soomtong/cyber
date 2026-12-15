@@ -13,3 +13,5 @@
 - 참조를 거친 인덱스 대입이 `@set_index`를 두 번 부르던 것: `q := ^[]Pair{...}; q[0] = mkp(9)`가 새 값을 두 번 써서 바로
   소멸하고 함수 끝에서 'panic: Double free.'로 끝났다. 관리 값이 아니어도 사용자 `@set_index`가 두 번 돌았다(`b ^Box`의 `b[0] = 5`).
   수신자를 표시하는 호출을 다시 내보내던 것이다(findings N-74).
+- 관리 타입 전역에 대입하거나(`GS = mk(2)`, `GH = none`) 이동해 낸 멤버에 다시 대입할 때(`h.in = T2{...}`) 옛 값의 `@deinit`이
+  `suspend`하고 fiber가 cancel되면 'panic: Double free.'로 끝나던 것: 이제 이 둘도 새 값을 쓴 뒤 옛 값을 소멸한다(findings N-72).

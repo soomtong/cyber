@@ -1257,6 +1257,8 @@ const Gen = struct {
         const args_reg = arg_reg;
         for (args) |arg| {
             const size = emit.type_reg_size(self.body.operandType(arg).?);
+            // A `void` argument has no slot.
+            if (size == 0) continue;
             _ = try self.takeScratch(size);
             try self.moveTo(@intCast(arg_reg), arg, node);
             arg_reg += size;

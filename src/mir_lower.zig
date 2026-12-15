@@ -151,7 +151,7 @@ const Lowerer = struct {
 
         const params = stmt.params[0..func.sig.params_len];
         for (params) |param| {
-            if (!isValue(param.declType)) {
+            if (!isValue(param.declType) and !isVoid(param.declType)) {
                 self.fail = "parameter type";
                 self.fail_type = param.declType;
                 return error.MirUnsupported;
@@ -190,7 +190,8 @@ const Lowerer = struct {
         switch (stmt.code) {
             .declare_local => {
                 const data = stmt.cast(.declare_local);
-                if (!isValue(data.decl_t)) {
+                // A `void` local has no registers. A value given to it is only evaluated (`lowerInto`).
+                if (!isValue(data.decl_t) and !isVoid(data.decl_t)) {
                     self.fail_type = data.decl_t;
                     return error.MirUnsupported;
                 }
@@ -525,6 +526,10 @@ const Lowerer = struct {
     /// Evaluates `expr` into `place`.
     fn lowerInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
         const place_t = self.body.placeType(place).?;
+        // A `void` place takes no value: the expression runs for its effects, as the tree generator gives it a
+        // register of no size (`bc_gen.gen_void`). A call that does not return (`r !else panic(..)` of a `!void`)
+        // can be given to it too.
+        if (isVoid(place_t) and (place_t == expr.type or expr.type.kind() == .never)) return self.lowerVoid(expr);
         if (place_t != expr.type) {
             // The tree IR can give a value to a place of another type with the same bits: `n := @copy(&opt)` of a
             // `?^T` into a `^T`.
@@ -560,7 +565,7 @@ const Lowerer = struct {
         switch (expr.code) {
             .call, .call_ptr, .call_union => return self.lowerAnyCall(expr, null),
             .voidv => return,
-            .field, .case => if (expr.type.size() == 0) {
+            .field, .case => if (expr.type.size() == 0 and !isVoid(expr.type)) {
                 // Nothing is read: only the record's root runs, as in `bc_gen.gen_field` (`fold_rec_offset`)
                 // and `gen_case`. A `!void` that is unwrapped and dropped is this.
                 var rec = expr;
@@ -581,9 +586,44 @@ const Lowerer = struct {
         }
     }
 
+    /// Evaluates a `void` expression. No value is kept: a read of a `void` local or through a `Ptr[void]` reads
+    /// nothing, as in the tree generator (`gen_void`, `gen_deref` and `gen_field` of a type with no size).
+    fn lowerVoid(self: *Lowerer, expr: *ir.Expr) Error!void {
+        errdefer if (self.fail == null) {
+            self.fail = @tagName(expr.code);
+            self.fail_type = expr.type;
+        };
+        switch (expr.code) {
+            .voidv, .local, .undef => {},
+            .call, .call_ptr, .call_union => try self.lowerAnyCall(expr, null),
+            // The pointer is evaluated, nothing is read.
+            .deref => try self.lowerDiscard(expr.cast(.deref).expr),
+            .field, .case => {
+                var rec = expr;
+                while (!rec.type.isRefLike()) {
+                    rec = switch (rec.code) {
+                        .field => rec.cast(.field).rec,
+                        .case => rec.cast(.case).child,
+                        .deref => rec.cast(.deref).expr,
+                        else => break,
+                    };
+                }
+                if (rec == expr) return error.MirUnsupported;
+                try self.lowerDiscard(rec);
+            },
+            else => return error.MirUnsupported,
+        }
+    }
+
     /// An operand that reads the value of `expr`. A value that is not a local or a constant is computed into a
     /// temporary first.
     fn lowerOperand(self: *Lowerer, expr: *ir.Expr) Error!Operand {
+        // A `void` argument: the expression runs, and the operand is a constant with no bits that takes no
+        // register (`mir_bc.genCall`).
+        if (isVoid(expr.type)) {
+            try self.lowerVoid(expr);
+            return .{ .constant = .{ .type = expr.type, .bits = 0 } };
+        }
         switch (expr.code) {
             .local => {
                 const data = expr.cast(.local);
@@ -1045,7 +1085,12 @@ const Lowerer = struct {
             payload = payload.cast(.init_case).child;
         }
         if (!isScalar(args[0].type) or args[0].type.size() != 8) return error.MirUnsupported;
-        const n: usize = if (payload.code == .voidv) 1 else 2;
+        // A `void` payload (`none`, or `?void` of a call) is only evaluated. The tag is a constant: no code to order.
+        const n: usize = if (isVoid(payload.type)) 1 else 2;
+        if (n == 1 and payload.code != .voidv) {
+            if (!isPlainOperand(args[0])) return error.MirUnsupported;
+            try self.lowerVoid(payload);
+        }
         const parts = [_]*ir.Expr{ args[0], payload };
         const ops = try self.lowerArgs(parts[0..n]);
         return .{ .aggregate = .{ .kind = .init_case, .type = t, .case = case, .operands = ops } };
@@ -1124,7 +1169,7 @@ const Lowerer = struct {
             if (!isPlainOperand(arg)) last_complex = i;
         }
         for (args, 0..) |arg, i| {
-            if (!isValue(arg.type)) return error.MirUnsupported;
+            if (!isValue(arg.type) and !isVoid(arg.type)) return error.MirUnsupported;
             const op = try self.lowerOperand(arg);
             if (i < last_complex and readsPlace(self.body, op)) {
                 // A large copy would make the frame much larger than the tree generator's, which evaluates the
@@ -1439,6 +1484,11 @@ fn isValue(t: *cy.Type) bool {
         .struct_t, .option, .result, .choice, .vector => t.size() > 0,
         else => false,
     };
+}
+
+/// `void`: a type with no size. Its places take no value and its operands no register.
+fn isVoid(t: *cy.Type) bool {
+    return t.kind() == .void;
 }
 
 /// A value with a reference count: `^T` or a function union (`release`, `retain`).

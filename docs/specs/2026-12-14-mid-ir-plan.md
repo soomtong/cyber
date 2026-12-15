@@ -593,9 +593,23 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 시험 `functions/call_globals.cy`(호출 둘레의 읽기 순서, 필드, 구조체 대입, `str` · `?^T` 전역, `&G`, 전역 포인터).
 - `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 `global` · `set_global` 까닭으로 남던 함수 147개(고유 이름 기준)가 모두 MIR로 내려간다.
 
+열한 번째 조각(2026-12-15): `void` 값
+
+- `void` 지역 · 매개변수를 받는다. 레지스터가 없는 MIR 지역이다(크기 0, 트리 경로 `bc_gen.gen_void`처럼 칸이 없음).
+- `void` 자리에 주는 값은 대입 없이 평가만 한다(`mir_lower.lowerVoid`): 지역 · `voidv` · `undef`는 코드가 없고, 호출은 결과 자리
+  없이, `Ptr[void]`의 `p.*`는 포인터만 평가하고, 크기 0인 필드 · `case`는 레코드의 뿌리만. `set_ret`(`void` 함수의
+  `return tick()`), `declare_local` · `set_local`이 이 길로 간다. 돌아오지 않는 호출도 `void` 자리에 줄 수 있다(`!void`의
+  `r !else panic(..)`).
+- `void` 인자(`keep(tick())`처럼 `void`로 인스턴스된 제네릭)는 비트 없는 `void` 상수 피연산자이고 `mir_bc.genCall`이 칸을
+  만들지 않는다. `?void` · `!void`의 `init`은 페이로드를 평가만 하고 태그만 쓴다(`lowerInitCase`).
+- 이로써 모든 파일에 인스턴스되는 core의 `@send[void]` · `@send_bytes[void]` · `Future[void].@receive`가 MIR로 내려간다.
+- 시험 `functions/call_void_values.cy`.
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 고유 (함수, 까닭) 쌍 390 → 282. `void` 까닭(`declare_local void`,
+  `call result void`, `void Ptr`, `?void`의 `init`, `parameter type void`)은 없어졌다. 예제 셋에서 트리 경로에 남는 함수 46 → 31.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 람다(클로저), trait 호출, `cunion`, `void` 값(지역 · 호출 결과 · `Ptr[void]` 읽기).
+1. 람다(클로저), trait 호출, `cunion`, 크기 0인 벡터(`[3]void`).
 2. main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의

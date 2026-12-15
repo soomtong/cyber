@@ -220,8 +220,8 @@ const Gen = struct {
                 try self.checkLiveRegs(b, side);
                 if (side) try self.checkSideUses(b);
             }
-            if (self.isPad(b)) {
-                // A cancelled frame is found at the start of its pad while the pads of the frames above it run
+            if (side and self.isPad(b)) {
+                // The pads are side code (`mir.layout`). A cancelled frame is found at the start of its pad while the pads of the frames above it run
                 // (`bc_gen.gen_cancel_pads`).
                 try self.setSiteLayout(&.{}, 0);
                 try emit.push_site_ptr_layout(c, self.block_pc[b]);
@@ -314,9 +314,11 @@ const Gen = struct {
         self.live = Sets.view(self.bit_words, &next_set, words_per, nl);
         var cur = Sets.view(self.bit_words, &next_set, words_per, nl);
 
-        // May-live sets at the start of each block: a forward union to a fixed point. The layout order is a reverse
-        // postorder of the body with the side code after its sites, so the sets settle in a few rounds. A block later
-        // in the order takes in what changed in the same round: only a change along an edge back starts another.
+        // May-live sets at the start of each block: a forward union to a fixed point, which gives the live ranges
+        // too. The layout order is a reverse postorder of the body with the side code after its sites, so a block
+        // takes in what its blocks earlier in the order give it before it is visited: only a change along an edge back
+        // starts another round, and the ranges of that round are made again. The lowering ends the locals of a loop
+        // body before its edge back, so that is rare.
         try mir.layoutSplit(body, alloc, &cache.order_scratch, &cache.order, &self.main_len);
         self.order = cache.order.items;
         const main_len = self.main_len;
@@ -325,25 +327,6 @@ const Gen = struct {
         const order_at = try take(u32, alloc, &cache.order_at, nb);
         if (cy.Trace) @memset(order_at, std.math.maxInt(u32));
         for (order, 0..) |b, i| order_at[b] = @intCast(i);
-        var changed = true;
-        while (changed) {
-            changed = false;
-            for (order, 0..) |b, i| {
-                cur.unsetAll();
-                cur.setUnion(ins[b]);
-                const block = &body.blocks.items[b];
-                for (block.stmts.items) |stmt| applyStorage(stmt, &cur);
-                var it = block.term.?.successors();
-                while (it.next()) |succ| {
-                    if (!cur.subsetOf(ins[succ])) {
-                        ins[succ].setUnion(cur);
-                        // The layout has every successor of its blocks (the other entries are of an earlier function).
-                        std.debug.assert(!cy.Trace or order_at[succ] != std.math.maxInt(u32));
-                        if (order_at[succ] <= i) changed = true;
-                    }
-                }
-            }
-        }
 
         // Live ranges: the first and the last point of the layout where each local may be live. A point is the start
         // of a block, a statement, or the end of a block. A local that is live at no point gets no range and shares
@@ -354,68 +337,79 @@ const Gen = struct {
         // there, and those keep off the registers of every local of the body that the side code has live (`pinned`).
         const none = std.math.maxInt(u32);
         const ranges = try take(LiveRange, alloc, &cache.ranges, nl);
-        for (ranges, 0..) |*r, x| r.* = .{ .start = none, .end = 0, .local = @intCast(x) };
         // The locals in the order their ranges start: the points are visited in order, and the locals live at the
         // start of a block by their ids. So the linear scan needs no sort.
         const by_start = &cache.by_start;
-        by_start.items.len = 0;
         try by_start.ensureTotalCapacity(alloc, nl);
         var pinned = Sets.view(self.bit_words, &next_set, words_per, nl);
-        var pos: u32 = 0;
         var side_pos: u32 = none;
-        for (order, 0..) |blk, oi| {
-            const side = oi >= main_len;
-            if (side and side_pos == none) side_pos = pos;
-            if (cy.Trace and side) {
-                // The ranges assume that the side code does not go back into the body.
-                var succs = body.blocks.items[blk].term.?.successors();
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (ranges, 0..) |*r, x| r.* = .{ .start = none, .end = 0, .local = @intCast(x) };
+            by_start.items.len = 0;
+            pinned.unsetAll();
+            side_pos = none;
+            var pos: u32 = 0;
+            for (order, 0..) |blk, oi| {
+                const side = oi >= main_len;
+                if (side and side_pos == none) side_pos = pos;
+                const block = &body.blocks.items[blk];
+                cur.unsetAll();
+                cur.setUnion(ins[blk]);
+                var it = cur.iterator(.{});
+                while (it.next()) |x| {
+                    if (side and ranges[x].start < side_pos) {
+                        pinned.set(x);
+                        continue;
+                    }
+                    if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
+                    ranges[x].extend(pos);
+                }
+                for (block.stmts.items) |stmt| {
+                    pos += 1;
+                    switch (stmt.kind) {
+                        .storage_live => |x| {
+                            // A local of the body that the side code starts again would keep its range in the body.
+                            if (cy.Trace and side and ranges[x].start < side_pos) {
+                                std.debug.panic("MIR: side block bb{} starts _{} of the body", .{ blk, x });
+                            }
+                            if (ranges[x].start == none) by_start.appendAssumeCapacity(x);
+                            ranges[x].extend(pos);
+                            cur.set(x);
+                        },
+                        .storage_dead => |x| {
+                            if (!side or ranges[x].start >= side_pos) {
+                                if (ranges[x].start == none) by_start.appendAssumeCapacity(x);
+                                ranges[x].extend(pos);
+                            }
+                            cur.unset(x);
+                        },
+                        else => {},
+                    }
+                }
+                pos += 1;
+                it = cur.iterator(.{});
+                while (it.next()) |x| {
+                    if (side and ranges[x].start < side_pos) continue;
+                    if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
+                    ranges[x].extend(pos);
+                }
+                pos += 1;
+                var succs = block.term.?.successors();
                 while (succs.next()) |succ| {
-                    if (std.mem.findScalar(BlockId, order[0..main_len], succ) != null) {
+                    // The layout has every successor of its blocks (the other entries are of an earlier function).
+                    std.debug.assert(!cy.Trace or order_at[succ] != std.math.maxInt(u32));
+                    // The ranges assume that the side code does not go back into the body.
+                    if (cy.Trace and side and order_at[succ] < main_len) {
                         std.debug.panic("MIR: side block bb{} goes to bb{} of the body", .{ blk, succ });
+                    }
+                    if (!cur.subsetOf(ins[succ])) {
+                        ins[succ].setUnion(cur);
+                        if (order_at[succ] <= oi) changed = true;
                     }
                 }
             }
-            cur.unsetAll();
-            cur.setUnion(ins[blk]);
-            var it = cur.iterator(.{});
-            while (it.next()) |x| {
-                if (side and ranges[x].start < side_pos) {
-                    pinned.set(x);
-                    continue;
-                }
-                if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
-                ranges[x].extend(pos);
-            }
-            for (body.blocks.items[blk].stmts.items) |stmt| {
-                pos += 1;
-                switch (stmt.kind) {
-                    .storage_live => |x| {
-                        // A local of the body that the side code starts again would keep its range in the body.
-                        if (cy.Trace and side and ranges[x].start < side_pos) {
-                            std.debug.panic("MIR: side block bb{} starts _{} of the body", .{ blk, x });
-                        }
-                        if (ranges[x].start == none) by_start.appendAssumeCapacity(x);
-                        ranges[x].extend(pos);
-                        cur.set(x);
-                    },
-                    .storage_dead => |x| {
-                        if (!side or ranges[x].start >= side_pos) {
-                            if (ranges[x].start == none) by_start.appendAssumeCapacity(x);
-                            ranges[x].extend(pos);
-                        }
-                        cur.unset(x);
-                    },
-                    else => {},
-                }
-            }
-            pos += 1;
-            it = cur.iterator(.{});
-            while (it.next()) |x| {
-                if (side and ranges[x].start < side_pos) continue;
-                if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
-                ranges[x].extend(pos);
-            }
-            pos += 1;
         }
 
         // Linear scan: by start, the lowest registers that no range still running holds. Two locals share registers

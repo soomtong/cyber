@@ -68,6 +68,9 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
                     }
                 }
             }
+            // A call that marks its receiver (`q[0] = v` of `q ^[]T`) was emitted by `sema_alias.endCallMarks`, which
+            // returns a void value that only names the call (N-74).
+            if (res.resType == .ct_value) return;
             _ = try sema_local.declareHiddenLocal(c, "_res", res.type, res, node);
             return;
         }

@@ -350,6 +350,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_shared_buffer.cy");
     run.case("memory/deref_assign_local.cy");
     run.case("memory/assign_managed_place_once.cy");
+    run.case("memory/set_index_ref_receiver_once.cy");
     run.case("memory/global_take_restore.cy");
     run.case("memory/future_resolver.cy");
     run.case("memory/return_local_move.cy");

@@ -118,8 +118,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   기록은 계획 8절 "컴파일 시간 줄이기". Fable 리뷰 버그 없음. 할당 줄이기는 한계에 왔고 지점 배치 증분화는 효과가 없어 되돌렸다.
   남은 MIR 고유 비용: 내리기 약 530, 배정 약 420(데이터 흐름 · 구간 약 270), `setSiteLayout` 약 150 샘플(fmt 500회). 다음 후보는
   패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
-  프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes), scratchpad의 `prof.sh <bin> <name>`(500회 기록 · 집계), `children.py`,
-  `leaf.py`, `callers2.py`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
+  프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes): `src/tools/profile/record.sh <bin> <out-dir>`(500회 기록 · 집계),
+  `children.py`, `leaf.py`, `callers.py --skip-alloc`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
 - 그 뒤 덮는 범위: 람다(클로저 `Rvalue.closure`), 전역(`global_addr`), trait 호출, main 블록,
   제너레이터 · `await`.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.

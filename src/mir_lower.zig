@@ -596,15 +596,11 @@ const Lowerer = struct {
             .const64 => return self.constant(expr.type, expr.cast(.const64).val),
             .truev => return self.constant(expr.type, 1),
             .falsev => return self.constant(expr.type, 0),
-            // A field of a place is read where it is used, like a local. A field of a global is read now, like the
-            // tree generator does (`bc_gen.gen_field`): sema orders the reads of locals around calls (`_seq`),
-            // not of globals, and `H.x + bump()` reads `H.x` before `bump` changes it.
+            // A field of a place is read where it is used, like a local. An operand that code after it can change is
+            // read first where that matters (`lowerArgs`, `lowerLeft`).
             .field, .case => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
-                if (!readsGlobal(expr)) return .{ .copy = try self.lowerPlace(expr) };
-                const temp = try self.newTemp(expr.type, expr.node);
-                try self.assign(Place.of(temp), .{ .use = .{ .copy = try self.lowerPlace(expr) } }, expr.node);
-                return .{ .move = Place.of(temp) };
+                return .{ .copy = try self.lowerPlace(expr) };
             },
             else => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
@@ -794,7 +790,7 @@ const Lowerer = struct {
                     .equal_equal, .bang_equal => {
                         if (!isEqComparable(data.leftT)) return error.MirUnsupported;
                         const cond: ir.Condition = if (data.op == .equal_equal) .eq else .ne;
-                        const left = try self.lowerOperand(data.left);
+                        const left = try self.lowerLeft(data.left, data.right);
                         const right = try self.lowerOperand(data.right);
                         return .{ .compare = .{ .cond = cond, .left = left, .right = right } };
                     },
@@ -814,7 +810,7 @@ const Lowerer = struct {
                     .eq, .ne => return error.MirUnsupported,
                     else => {},
                 }
-                const left = try self.lowerOperand(data.left);
+                const left = try self.lowerLeft(data.left, data.right);
                 const right = try self.lowerOperand(data.right);
                 return .{ .compare = .{ .cond = data.cond, .left = left, .right = right } };
             },
@@ -890,6 +886,24 @@ const Lowerer = struct {
         }
     }
 
+    /// The left operand of a binary operator. A value behind a pointer (or a global, behind its address) is read
+    /// before the right operand runs code, like the tree generator loads it (`bc_gen.gen_field`): sema orders such
+    /// reads around a call only when the call takes the pointer (`_seq`), and in `p.x + chg()` or `H.x + bump()` the
+    /// call can change the value through an alias or the global. A local and a field of one are read where they
+    /// are used, like the tree generator reads their registers.
+    fn lowerLeft(self: *Lowerer, left_e: *ir.Expr, right_e: *ir.Expr) Error!Operand {
+        const op = try self.lowerOperand(left_e);
+        if (isPlainOperand(right_e)) return op;
+        const place = switch (op) {
+            .copy, .move => |p| p,
+            .constant => return op,
+        };
+        if (!throughPointer(place)) return op;
+        const temp = try self.newTemp(left_e.type, left_e.node);
+        try self.assign(Place.of(temp), .{ .use = op }, left_e.node);
+        return .{ .move = Place.of(temp) };
+    }
+
     fn binop(self: *Lowerer, op: mir.BinOp, expr: *ir.Expr) Error!Rvalue {
         const data: *ir.BinOp2 = @ptrCast(@alignCast(expr));
         return self.binop2(op, data.left, data.right);
@@ -898,7 +912,7 @@ const Lowerer = struct {
     fn binop2(self: *Lowerer, op: mir.BinOp, left_e: *ir.Expr, right_e: *ir.Expr) Error!Rvalue {
         // Pointer arithmetic has a result type unlike its operands (`bc_gen.gen_add`, `add_mul_i16`).
         if (left_e.type.isRefLike() or right_e.type.isRefLike()) return error.MirUnsupported;
-        const left = try self.lowerOperand(left_e);
+        const left = try self.lowerLeft(left_e, right_e);
         const right = try self.lowerOperand(right_e);
         return .{ .binop = .{ .op = op, .left = left, .right = right } };
     }
@@ -1219,6 +1233,8 @@ const Lowerer = struct {
     /// the call can change `h.p`. Another pointer is computed into a temporary first.
     fn lowerDerefOf(self: *Lowerer, ptr: *ir.Expr) Error!Place {
         if (!ptr.type.isRefLike()) return error.MirUnsupported;
+        // A pointer reached from a global is read first, as the tree generator does (`HH.p.x = swap_p()`).
+        if (!isPlacePath(ptr)) return self.derefPlace(try self.lowerPtrLocal(ptr));
         switch (ptr.code) {
             .local, .field, .deref, .case => {
                 const base = try self.lowerPlace(ptr);
@@ -1372,18 +1388,24 @@ fn stripBitcast(expr: *ir.Expr) *ir.Expr {
 }
 
 /// A local, a constant, or a field or a `p.*` of one: reading it runs no code.
-/// A field or a case of a global, or of a value reached from one.
-fn readsGlobal(e: *ir.Expr) bool {
-    var cur = e;
-    while (true) {
-        cur = switch (cur.code) {
-            .global => return true,
-            .field => cur.cast(.field).rec,
-            .case => cur.cast(.case).child,
-            .deref => cur.cast(.deref).expr,
-            else => return false,
-        };
+/// The place is read through a pointer.
+fn throughPointer(p: Place) bool {
+    for (p.proj) |pr| {
+        if (pr == .deref) return true;
     }
+    return false;
+}
+
+/// A place reached from a local through fields and `p.*`: reading it has no effect. A pointer in such a place is read
+/// when the value is stored (`bc_gen.isPlacePath`, `docs/decisions/project_eval_order.md`).
+fn isPlacePath(e: *ir.Expr) bool {
+    return switch (e.code) {
+        .local => true,
+        .field => isPlacePath(e.cast(.field).rec),
+        .case => isPlacePath(e.cast(.case).child),
+        .deref => isPlacePath(e.cast(.deref).expr),
+        else => false,
+    };
 }
 
 fn isPlainOperand(e: *ir.Expr) bool {

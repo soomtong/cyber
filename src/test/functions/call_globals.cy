@@ -70,4 +70,49 @@ test.eq(boxed(), 11)
 test.eq(addr(), 42)
 test.eq(through_ptr(), 10)
 
+-- A pointer in a field of a global is read before the call on the right, like the tree generator (`HH.p.x = f()`).
+type Holder:
+    p Ptr[S]
+
+global A S = S{x=10, y=20}
+global B S = S{x=30, y=40}
+global HH Holder = Holder{p=none}
+
+fn swap_p() -> int:
+    HH.p = as[Ptr[S]] &B
+    return 99
+
+fn store_through() -> int:
+    HH.p = as[Ptr[S]] &A
+    HH.p.x = swap_p()
+    HH.p = as[Ptr[S]] &A
+    HH.p.* = S{x=swap_p() + 1, y=1}
+    return A.x * 1000 + B.x
+
+-- A value behind a pointer is read before a call that changes it through an alias or a global.
+type N:
+    v int
+
+global NB ?^N = none
+
+fn setbox() -> int:
+    NB = ^N{v=50}
+    return 1
+
+fn unwrap_read() -> int:
+    NB = ^N{v=9}
+    return NB.?.v + setbox()
+
+fn chg() -> int:
+    A.x = 1000
+    return 1
+
+fn alias_read(p Ptr[S]) -> int:
+    A.x = 10
+    return p.x + chg()
+
+test.eq(store_through(), 100030)
+test.eq(unwrap_read(), 10)
+test.eq(alias_read(as[Ptr[S]] &A), 11)
+
 --cytest: pass

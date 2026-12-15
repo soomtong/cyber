@@ -542,6 +542,18 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 시험 `functions/call_func_values.cy`.
 - 예제 셋 `fmt` · `port_scanner` · `collatz`(`-Dmir -Dno-inline`)에서 트리 경로에 남는 것 약 150 → 115. 까닭은 `extern` 호출 32,
   `deref` 17, `discard` 13, 람다 6, `await` · `fiber_resume` 12.
+- Fable 리뷰(차등 시험 8개, `src/test` 약 1,500개를 두 경로로): MIR만의 버그 없음. 두 경로 공통의 기존 버그 하나는 등록부 N-76
+  (callee인 `Func` 지역을 인자가 바꾸면 use-after-free). 권고대로 검증기가 `.ptr` · `.func_union` 호출의 결과 자리 타입을 callee
+  시그니처의 반환 타입과 대조한다. 결과를 쓰는 호출이 반환 칸에서 `mov`로 옮기는 프레임 증가(+2)는 아래 "남은 것" 3.
+
+여덟 번째 조각(2026-12-15): 재해석 읽기, 주소의 `bitcast`, 버리는 `!void`
+
+- 원시 포인터를 다른 타입으로 읽는 `deref`(`@copy` · `@destruct` · `@eq`가 `as[Ptr] p`를 `Raw`로 읽음): `p.*` 뒤에 오프셋 0 필드
+  투영(읽는 타입)을 붙인다. `mir_bc.locate`가 포인터 + 오프셋 읽기로 낸다(`bc_gen.gen_deref`는 읽는 타입으로 `load`).
+- `&(as[T] x)`는 `x`의 주소(`bc_gen.genAddressOf2`의 `bitcast` 갈래).
+- 크기 0인 필드 · `case`를 버리는 문장(`step(n)!`처럼 `!void`를 풀고 버림)은 접힌 레코드의 뿌리만 평가한다(`gen_field`의
+  `fold_rec_offset`). `-v` 진단은 버리는 식의 종류와 타입, `deref`는 포인터 타입을 붙인다.
+- 예제 셋에서 트리 경로에 남는 것 약 115 → 90. 까닭은 `extern` 호출 32, 람다 6, `await` · `fiber_resume` 12, 전역 6, 그 밖에 작은 것들.
 
 남은 것(덮는 범위를 넓힐 순서)
 

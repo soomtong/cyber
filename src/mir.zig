@@ -1125,9 +1125,14 @@ const Verifier = struct {
                 if (self.checkOperands(c.args)) |iss| return iss;
                 if (c.dest) |dest| {
                     if (self.checkPlace(dest)) |iss| return iss;
-                    if (c.callee == .func) {
-                        if (body.placeType(dest).? != c.callee.func.sig.ret) return self.issue(.type_mismatch, dest.local);
-                    }
+                    // The result slot is as large as the callee's return type.
+                    const ret_t: ?*cy.Type = switch (c.callee) {
+                        .func => |f| f.sig.ret,
+                        .ptr => |op| if (body.operandType(op)) |t| (if (t.kind() == .func_ptr) t.cast(.func_ptr).sig.ret else null) else null,
+                        .func_union => |op| if (body.operandType(op)) |t| (if (t.kind() == .func) t.cast(.func).sig.ret else null) else null,
+                        else => body.placeType(dest),
+                    };
+                    if (ret_t == null or body.placeType(dest).? != ret_t.?) return self.issue(.type_mismatch, dest.local);
                 }
                 return null;
             },

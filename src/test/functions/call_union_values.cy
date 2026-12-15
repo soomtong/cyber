@@ -149,4 +149,25 @@ n := ^Node{val=1, next=none}
 test.eq(same(n, n), true)
 test.eq(same(n, ^Node{val=1, next=none}), false)
 
+-- A `!void` that is unwrapped and dropped: only the call runs.
+global steps int = 0
+
+fn step(n int) -> Err!void:
+    if n > 2:
+        return error.bad
+    steps += n
+
+fn two_steps(n int) -> Err!void:
+    step(n)!
+    step(n + 1)!
+
+fn try_steps(n int) -> int:
+    two_steps(n) !else |err|:
+        return -1
+    return steps
+
+test.eq(try_steps(1), 3)
+test.eq(try_steps(2), -1)
+test.eq(steps, 5)
+
 --cytest: pass

@@ -547,9 +547,30 @@ const Lowerer = struct {
 
     /// Evaluates `expr` for its effects.
     fn lowerDiscard(self: *Lowerer, expr: *ir.Expr) Error!void {
+        errdefer if (self.fail == null) {
+            self.fail = @tagName(expr.code);
+            self.fail_type = expr.type;
+        };
         switch (expr.code) {
             .call, .call_ptr, .call_union => return self.lowerAnyCall(expr, null),
             .voidv => return,
+            .field, .case => if (expr.type.size() == 0) {
+                // Nothing is read: only the record's root runs, as in `bc_gen.gen_field` (`fold_rec_offset`)
+                // and `gen_case`. A `!void` that is unwrapped and dropped is this.
+                var rec = expr;
+                while (!rec.type.isRefLike()) {
+                    rec = switch (rec.code) {
+                        .field => rec.cast(.field).rec,
+                        .case => rec.cast(.case).child,
+                        .deref => rec.cast(.deref).expr,
+                        else => break,
+                    };
+                }
+                if (rec == expr) return error.MirUnsupported;
+                return self.lowerDiscard(rec);
+            } else {
+                _ = try self.lowerOperand(expr);
+            },
             else => _ = try self.lowerOperand(expr),
         }
     }
@@ -593,6 +614,7 @@ const Lowerer = struct {
     fn lowerRvalue(self: *Lowerer, expr: *ir.Expr) Error!Rvalue {
         errdefer if (self.fail == null) {
             self.fail = if (isValue(expr.type)) @tagName(expr.code) else expr.type.name();
+            if (expr.code == .deref) self.fail_type = expr.cast(.deref).expr.type;
         };
         if (!isValue(expr.type)) return error.MirUnsupported;
         // A struct is read from a place or made by `init`. The operators below make scalars only.
@@ -806,7 +828,9 @@ const Lowerer = struct {
                 }
             },
             .address_of => {
-                const inner = expr.cast(.address_of).expr;
+                // `&(as[T] x)` is the address of `x` (`bc_gen.genAddressOf2`).
+                var inner = expr.cast(.address_of).expr;
+                while (inner.code == .bitcast) inner = inner.cast(.bitcast).expr;
                 switch (inner.code) {
                     // `&x` of a local: its registers (`bc_gen.genAddressOf2`).
                     .local => {
@@ -1136,7 +1160,16 @@ const Lowerer = struct {
                         return Place.of(try self.irLocal(x.cast(.local).id));
                     }
                 }
-                if (inner.type.getRefLikeChild() != expr.type) return error.MirUnsupported;
+                if (inner.type.getRefLikeChild() != expr.type) {
+                    // A raw pointer read as another type (`as[Ptr] p` read as `Raw`, `bc_gen.gen_deref` loads the
+                    // type of the read): the value at offset 0 of the pointee, as that type.
+                    if (!inner.type.isPointer() or !isValue(expr.type)) return error.MirUnsupported;
+                    const ptr = try self.lowerDerefOf(inner);
+                    const proj = try self.alloc().alloc(mir.Proj, ptr.proj.len + 1);
+                    @memcpy(proj[0..ptr.proj.len], ptr.proj);
+                    proj[ptr.proj.len] = .{ .field = .{ .offset = 0, .type = expr.type } };
+                    return .{ .local = ptr.local, .proj = proj };
+                }
                 return self.lowerDerefOf(inner);
             },
             // The payload field read as its case (`bc_gen.gen_case`).

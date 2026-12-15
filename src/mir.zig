@@ -377,7 +377,11 @@ pub const Block = struct {
 };
 
 pub const Body = struct {
+    /// The places and slices the statements point to. `reset` empties it.
     arena: std.heap.ArenaAllocator,
+    /// The allocator of `locals`, `blocks` and the statement lists of the blocks, which `reset` keeps for the next
+    /// body: growing them one item at a time costs more than the lowering itself.
+    gpa: std.mem.Allocator,
     kind: BodyKind,
     /// The function of the body, or `null` for the main block.
     func: ?*cy.Func,
@@ -386,13 +390,37 @@ pub const Body = struct {
     blocks: std.ArrayList(Block) = .empty,
     /// Locals `1..1 + num_params` are the parameters.
     num_params: u32 = 0,
+    /// The emptied statement lists of the blocks before the last `reset`, for `addBlock`.
+    spare: std.ArrayList(std.ArrayList(Stmt)) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, kind: BodyKind, func: ?*cy.Func, node: *ast.Node) Body {
-        return .{ .arena = .init(alloc), .kind = kind, .func = func, .node = node };
+        return .{ .arena = .init(alloc), .gpa = alloc, .kind = kind, .func = func, .node = node };
     }
 
     pub fn deinit(self: *Body) void {
+        for (self.blocks.items) |*b| b.stmts.deinit(self.gpa);
+        for (self.spare.items) |*l| l.deinit(self.gpa);
+        self.blocks.deinit(self.gpa);
+        self.spare.deinit(self.gpa);
+        self.locals.deinit(self.gpa);
         self.arena.deinit();
+    }
+
+    /// Empties the body for another function, keeping the memory of its lists.
+    pub fn reset(self: *Body, kind: BodyKind, func: ?*cy.Func, node: *ast.Node) !void {
+        try self.spare.ensureUnusedCapacity(self.gpa, self.blocks.items.len);
+        // `items.len = 0` and not `clearRetainingCapacity`, which fills the items in a safe build.
+        for (self.blocks.items) |*b| {
+            b.stmts.items.len = 0;
+            self.spare.appendAssumeCapacity(b.stmts);
+        }
+        self.blocks.items.len = 0;
+        self.locals.items.len = 0;
+        self.num_params = 0;
+        _ = self.arena.reset(.retain_capacity);
+        self.kind = kind;
+        self.func = func;
+        self.node = node;
     }
 
     pub fn allocator(self: *Body) std.mem.Allocator {
@@ -404,13 +432,13 @@ pub const Body = struct {
     /// blocks, locals and statements one at a time.
     fn reserveOne(self: *Body, comptime T: type, list: *std.ArrayList(T), comptime min: usize) !void {
         if (list.items.len < list.capacity) return;
-        try list.ensureTotalCapacityPrecise(self.allocator(), @max(min, list.capacity * 2));
+        try list.ensureTotalCapacityPrecise(self.gpa, @max(min, list.capacity * 2));
     }
 
     pub fn addLocal(self: *Body, local: Local) !LocalId {
         const id: LocalId = @intCast(self.locals.items.len);
         try self.reserveOne(Local, &self.locals, 32);
-        try self.locals.append(self.allocator(), local);
+        self.locals.appendAssumeCapacity(local);
         if (local.kind == .param) self.num_params += 1;
         return id;
     }
@@ -418,7 +446,7 @@ pub const Body = struct {
     pub fn addBlock(self: *Body) !BlockId {
         const id: BlockId = @intCast(self.blocks.items.len);
         try self.reserveOne(Block, &self.blocks, 16);
-        try self.blocks.append(self.allocator(), .{});
+        self.blocks.appendAssumeCapacity(.{ .stmts = self.spare.pop() orelse .empty });
         return id;
     }
 
@@ -426,7 +454,7 @@ pub const Body = struct {
         const b = &self.blocks.items[block];
         std.debug.assert(b.term == null);
         try self.reserveOne(Stmt, &b.stmts, 8);
-        try b.stmts.append(self.allocator(), .{ .kind = kind, .node = node });
+        b.stmts.appendAssumeCapacity(.{ .kind = kind, .node = node });
     }
 
     pub fn terminate(self: *Body, block: BlockId, kind: Terminator.Kind, node: *ast.Node) void {
@@ -497,7 +525,12 @@ pub const Body = struct {
 /// The blocks that the entry reaches, in reverse postorder over every edge: a block comes before its successors,
 /// except along a back edge. The order of the data flow passes.
 pub fn reversePostorder(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
-    return blockOrder(body, alloc, .all, null);
+    var scratch: OrderScratch = .{};
+    defer scratch.deinit(alloc);
+    var res: std.ArrayList(BlockId) = .empty;
+    errdefer res.deinit(alloc);
+    try blockOrder(body, alloc, .all, &scratch, &res, null);
+    return res.toOwnedSlice(alloc);
 }
 
 /// The order the bytecode lays the blocks out in. Reverse postorder over the normal edges, with the first
@@ -505,46 +538,76 @@ pub fn reversePostorder(body: *const Body, alloc: std.mem.Allocator) ![]BlockId 
 /// through into its body. The cancel pads and the deinit code of a generator come after the body, in the order
 /// their sites appear, as `gen_cancel_pads` places them: `cancel_table` is sorted by pc.
 pub fn layout(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
-    return blockOrder(body, alloc, .layout, null);
+    var scratch: OrderScratch = .{};
+    defer scratch.deinit(alloc);
+    var res: std.ArrayList(BlockId) = .empty;
+    errdefer res.deinit(alloc);
+    try blockOrder(body, alloc, .layout, &scratch, &res, null);
+    return res.toOwnedSlice(alloc);
 }
 
-/// `layout`, and the number of its blocks before the side code (the cancel pads and the deinit code).
-pub fn layoutSplit(body: *const Body, alloc: std.mem.Allocator, main_len: *usize) ![]BlockId {
-    return blockOrder(body, alloc, .layout, main_len);
+/// `layout` into `res`, with the lists of `scratch`, and the number of its blocks before the side code (the cancel
+/// pads and the deinit code).
+pub fn layoutSplit(body: *const Body, alloc: std.mem.Allocator, scratch: *OrderScratch, res: *std.ArrayList(BlockId),
+    main_len: *usize) !void {
+    return blockOrder(body, alloc, .layout, scratch, res, main_len);
 }
 
 const OrderMode = enum { all, layout };
 
-fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode, main_len: ?*usize) ![]BlockId {
-    const n = body.blocks.items.len;
-    var res: std.ArrayList(BlockId) = try .initCapacity(alloc, n);
-    errdefer res.deinit(alloc);
-    if (main_len) |len| len.* = 0;
-    if (n == 0) return res.toOwnedSlice(alloc);
+/// The working lists of `layoutSplit`, kept from one body to the next.
+pub const OrderScratch = struct {
+    visited: std.ArrayList(usize) = .empty,
+    post: std.ArrayList(BlockId) = .empty,
+    side: std.ArrayList(BlockId) = .empty,
+    stack: std.ArrayList(OrderFrame) = .empty,
+    succs: std.ArrayList(BlockId) = .empty,
 
-    var visited = try std.DynamicBitSetUnmanaged.initEmpty(alloc, n);
-    defer visited.deinit(alloc);
-    var post: std.ArrayList(BlockId) = try .initCapacity(alloc, n);
-    defer post.deinit(alloc);
+    pub fn deinit(self: *OrderScratch, alloc: std.mem.Allocator) void {
+        self.visited.deinit(alloc);
+        self.post.deinit(alloc);
+        self.side.deinit(alloc);
+        self.stack.deinit(alloc);
+        self.succs.deinit(alloc);
+    }
+};
+
+/// A block of the DFS of `blockOrder`: its successors wait in `succs` from `start`.
+const OrderFrame = struct { block: BlockId, start: usize };
+
+fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode, scratch: *OrderScratch,
+    res: *std.ArrayList(BlockId), main_len: ?*usize) !void {
+    const n = body.blocks.items.len;
+    res.items.len = 0;
+    try res.ensureTotalCapacity(alloc, n);
+    if (main_len) |len| len.* = 0;
+    if (n == 0) return;
+
+    const words = (n + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
+    try scratch.visited.resize(alloc, words);
+    @memset(scratch.visited.items, 0);
+    var visited: std.DynamicBitSetUnmanaged = .{ .bit_length = n, .masks = scratch.visited.items.ptr };
+    const post = &scratch.post;
+    post.items.len = 0;
+    try post.ensureTotalCapacity(alloc, n);
     // The roots of the side code, in the order their sites are found (layout only).
-    var side: std.ArrayList(BlockId) = .empty;
-    defer side.deinit(alloc);
+    const side = &scratch.side;
+    side.items.len = 0;
 
     // An iterative DFS. A frame's successors wait in `succs` from `start`, and the next one to visit is the last.
     // So the first successor is visited and finished last, and comes right after its block in the reverse.
-    const Frame = struct { block: BlockId, start: usize };
-    var stack: std.ArrayList(Frame) = .empty;
-    defer stack.deinit(alloc);
-    var succs: std.ArrayList(BlockId) = .empty;
-    defer succs.deinit(alloc);
+    const stack = &scratch.stack;
+    stack.items.len = 0;
+    const succs = &scratch.succs;
+    succs.items.len = 0;
 
     var root_i: usize = 0;
     var root: ?BlockId = entry_block;
     while (root) |r| {
-        post.clearRetainingCapacity();
+        post.items.len = 0;
         visited.set(r);
         try stack.append(alloc, .{ .block = r, .start = 0 });
-        try pushSuccs(body, r, mode, &succs, &side, alloc);
+        try pushSuccs(body, r, mode, succs, side, alloc);
         while (stack.items.len > 0) {
             const top = stack.items[stack.items.len - 1];
             if (succs.items.len > top.start) {
@@ -552,7 +615,7 @@ fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode, main
                 if (succ < n and !visited.isSet(succ)) {
                     visited.set(succ);
                     try stack.append(alloc, .{ .block = succ, .start = succs.items.len });
-                    try pushSuccs(body, succ, mode, &succs, &side, alloc);
+                    try pushSuccs(body, succ, mode, succs, side, alloc);
                 }
             } else {
                 post.appendAssumeCapacity(top.block);
@@ -575,7 +638,6 @@ fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode, main
             }
         }
     }
-    return res.toOwnedSlice(alloc);
 }
 
 /// Pushes the successors of `block` to visit. In the layout mode the cancel pad and the deinit code

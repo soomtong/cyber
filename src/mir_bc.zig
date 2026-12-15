@@ -29,14 +29,16 @@ const BlockId = mir.BlockId;
 /// Generates a function block through the MIR. Returns false when the lowering does not cover the function: the
 /// tree generator generates it then.
 pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
-    var body = (try mir_lower.lowerFuncBlock(c, stmt)) orelse return false;
-    defer body.deinit();
+    const cache = &c.compiler.mir_cache;
+    if (cache.body == null) cache.body = mir.Body.init(c.alloc, .func, stmt.func, stmt.base.node);
+    const body = &cache.body.?;
+    if (!try mir_lower.lowerFuncBlock(c, stmt, body, &cache.lower)) return false;
 
     if (cy.Trace) {
-        if (try mir.verify(&body, c.alloc)) |issue| {
+        if (try mir.verify(body, c.alloc)) |issue| {
             var buf: std.Io.Writer.Allocating = .init(c.alloc);
             defer buf.deinit();
-            mir.write(&body, &buf.writer) catch {};
+            mir.write(body, &buf.writer) catch {};
             std.debug.panic("MIR of `{s}`: {s} (bb{} stmt {?} local {?})\n{s}", .{
                 stmt.func.name(), issue.kind.message(), issue.block, issue.stmt, issue.local, buf.written(),
             });
@@ -45,13 +47,67 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
 
     const func = stmt.func;
     const start = try emit.beginFunc(c, func, stmt.params[0..func.sig.params_len], node);
-    var gen = Gen{ .c = c, .body = &body, .param_ptrs = c.cur_proc.num_ptr_locals };
+    var gen = Gen.init(c, body, cache);
     defer gen.deinit();
     try gen.genBody();
     // The layout of the parameters, as `beginFunc` left it.
     c.cur_proc.num_ptr_locals = gen.param_ptrs;
     try emit.endFunc(c, func, start);
     return true;
+}
+
+/// What generating a function keeps for the next one (`Compiler.mir_cache`, freed when the generation ends): the
+/// body and the working lists. Allocating and freeing them for each function cost as much as lowering it.
+pub const Cache = struct {
+    body: ?mir.Body = null,
+    lower: mir_lower.Lists = .{},
+    regs: std.ArrayList(Reg) = .empty,
+    sizes: std.ArrayList(u32) = .empty,
+    stack_ptrs: std.ArrayList(bool) = .empty,
+    order: std.ArrayList(BlockId) = .empty,
+    side_locals: std.ArrayList(bool) = .empty,
+    block_pc: std.ArrayList(u32) = .empty,
+    bit_words: std.ArrayList(usize) = .empty,
+    ins: std.ArrayList(std.DynamicBitSetUnmanaged) = .empty,
+    ranges: std.ArrayList(LiveRange) = .empty,
+    by_start: std.ArrayList(LocalId) = .empty,
+    order_at: std.ArrayList(u32) = .empty,
+    active: std.ArrayList(LiveRange) = .empty,
+    fixups: std.ArrayList(Fixup) = .empty,
+    cancel_sites: std.ArrayList(Gen.CancelSite) = .empty,
+    init_fields: std.ArrayList(cy.types.Field) = .empty,
+    order_scratch: mir.OrderScratch = .{},
+
+    pub fn deinit(self: *Cache, alloc: std.mem.Allocator) void {
+        if (self.body) |*b| b.deinit();
+        self.lower.deinit(alloc);
+        self.regs.deinit(alloc);
+        self.sizes.deinit(alloc);
+        self.stack_ptrs.deinit(alloc);
+        self.order.deinit(alloc);
+        self.side_locals.deinit(alloc);
+        self.block_pc.deinit(alloc);
+        self.bit_words.deinit(alloc);
+        self.ins.deinit(alloc);
+        self.ranges.deinit(alloc);
+        self.by_start.deinit(alloc);
+        self.order_at.deinit(alloc);
+        self.active.deinit(alloc);
+        self.fixups.deinit(alloc);
+        self.cancel_sites.deinit(alloc);
+        self.init_fields.deinit(alloc);
+        self.order_scratch.deinit(alloc);
+        self.* = .{};
+    }
+};
+
+/// `n` items of `list`, which keeps its memory for the next function. The items are undefined (and not filled as
+/// `clearRetainingCapacity` fills them in a safe build).
+fn take(comptime T: type, alloc: std.mem.Allocator, list: *std.ArrayList(T), n: usize) ![]T {
+    list.items.len = 0;
+    try list.ensureTotalCapacity(alloc, n);
+    list.items.len = n;
+    return list.items;
 }
 
 /// The points of the layout where a local may be live, from `start` to `end` (`Gen.assignRegs`).
@@ -81,6 +137,7 @@ const Fixup = struct {
 const Gen = struct {
     c: *Chunk,
     body: *const mir.Body,
+    cache: *Cache,
     /// The first register of each local.
     regs: []Reg = &.{},
     /// The first register above the locals.
@@ -120,19 +177,26 @@ const Gen = struct {
         cancel: mir.Cancel,
     };
 
+    fn init(c: *Chunk, body: *const mir.Body, cache: *Cache) Gen {
+        return .{
+            .c = c,
+            .body = body,
+            .cache = cache,
+            .param_ptrs = c.cur_proc.num_ptr_locals,
+            .fixups = cache.fixups,
+            .cancel_sites = cache.cancel_sites,
+            .init_fields = cache.init_fields,
+        };
+    }
+
+    /// Gives the lists back to the cache. The slices are views of its lists.
     fn deinit(self: *Gen) void {
-        const alloc = self.c.alloc;
-        alloc.free(self.regs);
-        alloc.free(self.sizes);
-        alloc.free(self.stack_ptrs);
-        alloc.free(self.order);
-        alloc.free(self.side_locals);
-        alloc.free(self.block_pc);
-        alloc.free(self.ins);
-        alloc.free(self.bit_words);
-        self.fixups.deinit(alloc);
-        self.cancel_sites.deinit(alloc);
-        self.init_fields.deinit(alloc);
+        self.fixups.items.len = 0;
+        self.cancel_sites.items.len = 0;
+        self.init_fields.items.len = 0;
+        self.cache.fixups = self.fixups;
+        self.cache.cancel_sites = self.cancel_sites;
+        self.cache.init_fields = self.init_fields;
     }
 
     fn genBody(self: *Gen) !void {
@@ -142,7 +206,7 @@ const Gen = struct {
         const order = self.order;
 
         const unset = std.math.maxInt(u32);
-        self.block_pc = try c.alloc.alloc(u32, body.blocks.items.len);
+        self.block_pc = try take(u32, c.alloc, &self.cache.block_pc, body.blocks.items.len);
         @memset(self.block_pc, unset);
 
         for (order, 0..) |b, i| {
@@ -216,9 +280,10 @@ const Gen = struct {
         const nl = body.locals.items.len;
         const nb = body.blocks.items.len;
 
-        self.regs = try alloc.alloc(Reg, nl);
-        self.sizes = try alloc.alloc(u32, nl);
-        self.stack_ptrs = try alloc.alloc(bool, nl);
+        const cache = self.cache;
+        self.regs = try take(Reg, alloc, &cache.regs, nl);
+        self.sizes = try take(u32, alloc, &cache.sizes, nl);
+        self.stack_ptrs = try take(bool, alloc, &cache.stack_ptrs, nl);
         for (body.locals.items, 0..) |local, x| {
             self.sizes[x] = @intCast(emit.type_reg_size(local.type));
             self.stack_ptrs[x] = emit.may_hold_stack_ptr(local.type);
@@ -233,7 +298,7 @@ const Gen = struct {
         // The bit sets: `ins` of each block, `live`, `cur` and `pinned`.
         const words_per = (nl + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
         const num_sets = nb + 3;
-        self.bit_words = try alloc.alloc(usize, words_per * num_sets);
+        self.bit_words = try take(usize, alloc, &cache.bit_words, words_per * num_sets);
         @memset(self.bit_words, 0);
         var next_set: usize = 0;
         const Sets = struct {
@@ -243,21 +308,26 @@ const Gen = struct {
                 return .{ .bit_length = len, .masks = words[i * per ..].ptr };
             }
         };
-        self.ins = try alloc.alloc(std.DynamicBitSetUnmanaged, nb);
+        self.ins = try take(std.DynamicBitSetUnmanaged, alloc, &cache.ins, nb);
         const ins = self.ins;
         for (ins) |*set| set.* = Sets.view(self.bit_words, &next_set, words_per, nl);
         self.live = Sets.view(self.bit_words, &next_set, words_per, nl);
         var cur = Sets.view(self.bit_words, &next_set, words_per, nl);
 
         // May-live sets at the start of each block: a forward union to a fixed point. The layout order is a reverse
-        // postorder of the body with the side code after its sites, so the sets settle in a few rounds.
-        self.order = try mir.layoutSplit(body, alloc, &self.main_len);
+        // postorder of the body with the side code after its sites, so the sets settle in a few rounds. A block later
+        // in the order takes in what changed in the same round: only a change along an edge back starts another.
+        try mir.layoutSplit(body, alloc, &cache.order_scratch, &cache.order, &self.main_len);
+        self.order = cache.order.items;
         const main_len = self.main_len;
         const order = self.order;
+        // The index of each block in `order` (the blocks that the entry does not reach are not set).
+        const order_at = try take(u32, alloc, &cache.order_at, nb);
+        for (order, 0..) |b, i| order_at[b] = @intCast(i);
         var changed = true;
         while (changed) {
             changed = false;
-            for (order) |b| {
+            for (order, 0..) |b, i| {
                 cur.unsetAll();
                 cur.setUnion(ins[b]);
                 const block = &body.blocks.items[b];
@@ -266,7 +336,7 @@ const Gen = struct {
                 while (it.next()) |succ| {
                     if (!cur.subsetOf(ins[succ])) {
                         ins[succ].setUnion(cur);
-                        changed = true;
+                        if (order_at[succ] <= i) changed = true;
                     }
                 }
             }
@@ -280,9 +350,13 @@ const Gen = struct {
         // code would keep them from everything in between. Only the locals that start in the side code get ranges
         // there, and those keep off the registers of every local of the body that the side code has live (`pinned`).
         const none = std.math.maxInt(u32);
-        const ranges = try alloc.alloc(LiveRange, nl);
-        defer alloc.free(ranges);
+        const ranges = try take(LiveRange, alloc, &cache.ranges, nl);
         for (ranges, 0..) |*r, x| r.* = .{ .start = none, .end = 0, .local = @intCast(x) };
+        // The locals in the order their ranges start: the points are visited in order, and the locals live at the
+        // start of a block by their ids. So the linear scan needs no sort.
+        const by_start = &cache.by_start;
+        by_start.items.len = 0;
+        try by_start.ensureTotalCapacity(alloc, nl);
         var pinned = Sets.view(self.bit_words, &next_set, words_per, nl);
         var pos: u32 = 0;
         var side_pos: u32 = none;
@@ -306,6 +380,7 @@ const Gen = struct {
                     pinned.set(x);
                     continue;
                 }
+                if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
                 ranges[x].extend(pos);
             }
             for (body.blocks.items[blk].stmts.items) |stmt| {
@@ -316,11 +391,15 @@ const Gen = struct {
                         if (cy.Trace and side and ranges[x].start < side_pos) {
                             std.debug.panic("MIR: side block bb{} starts _{} of the body", .{ blk, x });
                         }
+                        if (ranges[x].start == none) by_start.appendAssumeCapacity(x);
                         ranges[x].extend(pos);
                         cur.set(x);
                     },
                     .storage_dead => |x| {
-                        if (!side or ranges[x].start >= side_pos) ranges[x].extend(pos);
+                        if (!side or ranges[x].start >= side_pos) {
+                            if (ranges[x].start == none) by_start.appendAssumeCapacity(x);
+                            ranges[x].extend(pos);
+                        }
                         cur.unset(x);
                     },
                     else => {},
@@ -330,6 +409,7 @@ const Gen = struct {
             it = cur.iterator(.{});
             while (it.next()) |x| {
                 if (side and ranges[x].start < side_pos) continue;
+                if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
                 ranges[x].extend(pos);
             }
             pos += 1;
@@ -340,38 +420,40 @@ const Gen = struct {
         // locals of the body can share them while both may be live, but the side code uses neither (`checkSideUses`).
         const first = 1 + body.num_params;
         var top = base;
-        var num_ranges: usize = 0;
         for (ranges[first..]) |r| {
-            if (r.start == none) {
-                // Live nowhere: the registers above the base, which nothing can be using when it is.
-                if (base + self.sizes[r.local] > emit.max_frame_regs) return self.frameTooLarge(body.locals.items[r.local].node);
-                self.regs[r.local] = @intCast(base);
-                top = @max(top, base + self.sizes[r.local]);
-                continue;
-            }
-            ranges[num_ranges] = r;
-            num_ranges += 1;
+            if (r.start != none) continue;
+            // Live nowhere: the registers above the base, which nothing can be using when it is.
+            if (base + self.sizes[r.local] > emit.max_frame_regs) return self.frameTooLarge(body.locals.items[r.local].node);
+            self.regs[r.local] = @intCast(base);
+            top = @max(top, base + self.sizes[r.local]);
         }
         if (cy.Trace) {
-            self.side_locals = try alloc.alloc(bool, nl);
+            self.side_locals = try take(bool, alloc, &cache.side_locals, nl);
             @memset(self.side_locals, false);
-            for (ranges[0..num_ranges]) |r| self.side_locals[r.local] = r.start >= side_pos;
+            for (by_start.items) |x| {
+                if (x >= first) self.side_locals[x] = ranges[x].start >= side_pos;
+            }
+            if (by_start.items.len > 1) {
+                for (by_start.items[0 .. by_start.items.len - 1], by_start.items[1..]) |x, y| {
+                    std.debug.assert(LiveRange.lessThan({}, ranges[x], ranges[y]));
+                }
+            }
         }
-        const sorted = ranges[0..num_ranges];
-        std.mem.sortUnstable(LiveRange, sorted, {}, LiveRange.lessThan);
         // The ranges still running, by their first register.
-        var active: std.ArrayList(LiveRange) = .empty;
-        defer active.deinit(alloc);
+        const active = &cache.active;
+        active.items.len = 0;
         var pinned_added = false;
-        for (sorted) |r| {
+        for (by_start.items) |x| {
+            if (x < first) continue;
+            const r = ranges[x];
             if (!pinned_added and r.start >= side_pos) {
                 // The first local of the side code: the pinned locals of the body run through all of it.
                 pinned_added = true;
                 var it = pinned.iterator(.{});
-                while (it.next()) |x| {
-                    const p: LiveRange = .{ .start = 0, .end = none, .local = @intCast(x) };
+                while (it.next()) |y| {
+                    const p: LiveRange = .{ .start = 0, .end = none, .local = @intCast(y) };
                     var k: usize = 0;
-                    while (k < active.items.len and self.regs[active.items[k].local] < self.regs[x]) k += 1;
+                    while (k < active.items.len and self.regs[active.items[k].local] < self.regs[y]) k += 1;
                     try active.insert(alloc, k, p);
                 }
             }

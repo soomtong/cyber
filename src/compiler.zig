@@ -5,6 +5,7 @@ const stdx = @import("stdx");
 const t = stdx.testing;
 const cy = @import("cyber.zig");
 const C = @import("capi.zig");
+const mir_bc = @import("mir_bc.zig");
 const rt = cy.rt;
 const ir = cy.ir;
 const fmt = @import("fmt.zig");
@@ -91,6 +92,9 @@ pub const Compiler = struct {
     await_timer: bool = false,
     /// Storage of `await_any` when the list is collected from the fibers (`Fiber.wait_ready`).
     await_buf: std.ArrayListUnmanaged(*cy.heap.FutureValue) = .empty,
+    /// The MIR body and working lists that the generation of one function keeps for the next (`-Dmir`). Freed when
+    /// the generation ends.
+    mir_cache: mir_bc.Cache = .{},
     /// Temporary receivers of compile-time `scope` method calls (`P{x=5}.me().x`): the result borrows them, so they
     /// live to the end of the statement that is evaluated (`cte.evalStmts`) or of the compile (N-36). Each is allocated
     /// on its own, so a borrow of a value that is not boxed (`&3`) points into a slot that does not move (N-40).

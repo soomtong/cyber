@@ -132,7 +132,7 @@ test "MIR: the verifier finds broken bodies." {
         var body = mir.Body.init(alloc, .func, null, n);
         defer body.deinit();
         try buildLoop(&f, &body);
-        try body.blocks.items[2].stmts.append(body.allocator(), .{ .kind = .{ .storage_dead = 2 }, .node = n });
+        try body.blocks.items[2].stmts.append(body.gpa, .{ .kind = .{ .storage_dead = 2 }, .node = n });
         const issue = (try mir.verify(&body, alloc)).?;
         try zt.eq(mir.IssueKind.use_before_live, issue.kind);
         try zt.eq(@as(mir.BlockId, 1), issue.block);

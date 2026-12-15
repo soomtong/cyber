@@ -2,7 +2,7 @@
 //! `docs/specs/2026-12-14-mid-ir-plan.md`.
 //!
 //! The lowering covers a subset of the tree IR. A function that uses anything else is left to the tree generator
-//! (`bc_gen.genFuncBlock`): `lowerFuncBlock` returns `null` for it. The subset grows until the fallback is gone.
+//! (`bc_gen.genFuncBlock`): `lowerFuncBlock` returns `false` for it. The subset grows until the fallback is gone.
 //!
 //! Covered now: functions (not lambdas, generators or the main block) whose locals, parameters, temporaries and
 //! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
@@ -42,15 +42,28 @@ pub const Error = error{
     MirUnsupported,
 } || std.mem.Allocator.Error;
 
-/// Lowers a function block. Returns `null` when the function uses something the lowering does not cover.
-pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock) std.mem.Allocator.Error!?mir.Body {
+/// Lowers a function block into `body`, which it resets first. Returns `false` when the function uses something the
+/// lowering does not cover.
+pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, body: *mir.Body, lists: *Lists) std.mem.Allocator.Error!bool {
     const func = stmt.func;
-    if (func.type != .userFunc or func.info.generator) return null;
+    if (func.type != .userFunc or func.info.generator) return false;
 
-    var body = mir.Body.init(c.alloc, .func, func, stmt.base.node);
-    errdefer body.deinit();
-
-    var l = Lowerer{ .c = c, .body = &body };
+    try body.reset(.func, func, stmt.base.node);
+    var l = Lowerer{
+        .c = c,
+        .body = body,
+        .ir_locals = lists.ir_locals,
+        .scopes = lists.scopes,
+        .temps = lists.temps,
+        .pads = lists.pads,
+    };
+    defer {
+        l.ir_locals.items.len = 0;
+        l.scopes.items.len = 0;
+        l.temps.items.len = 0;
+        l.pads.items.len = 0;
+        lists.* = .{ .ir_locals = l.ir_locals, .scopes = l.scopes, .temps = l.temps, .pads = l.pads };
+    }
     l.lowerFunc(stmt) catch |err| switch (err) {
         error.MirUnsupported => {
             if (cy.Trace and cc.verbose()) {
@@ -60,13 +73,28 @@ pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock) std.mem.Allocator.Error!?m
                     std.debug.print("mir: `{s}` stays on the tree IR: {s}\n", .{ func.name(), l.fail orelse "?" });
                 }
             }
-            body.deinit();
-            return null;
+            return false;
         },
         else => |e| return e,
     };
-    return body;
+    return true;
 }
+
+/// The working lists of the lowering, kept from one function to the next (`mir_bc.Cache`). They use the body's
+/// `gpa`.
+pub const Lists = struct {
+    ir_locals: std.ArrayList(LocalId) = .empty,
+    scopes: std.ArrayList(Scope) = .empty,
+    temps: std.ArrayList(LocalId) = .empty,
+    pads: std.ArrayList(Pad) = .empty,
+
+    pub fn deinit(self: *Lists, alloc: std.mem.Allocator) void {
+        self.ir_locals.deinit(alloc);
+        self.scopes.deinit(alloc);
+        self.temps.deinit(alloc);
+        self.pads.deinit(alloc);
+    }
+};
 
 const Scope = struct {
     /// The length of `ir_locals` when the scope started: the locals it declares come after.
@@ -129,11 +157,11 @@ const Lowerer = struct {
                 return error.MirUnsupported;
             }
             const id = try body.addLocal(.{ .type = param.declType, .kind = .param, .name = param.name() });
-            try self.ir_locals.append(self.alloc(), id);
+            try self.ir_locals.append(self.body.gpa, id);
         }
 
         self.cur = try body.addBlock();
-        try self.scopes.append(self.alloc(), .{ .local_start = self.ir_locals.items.len });
+        try self.scopes.append(self.body.gpa, .{ .local_start = self.ir_locals.items.len });
         try self.lowerStmts(stmt.bodyHead);
         // The tree IR ends every function with a `ret` (or a `trap`). A body that falls off its end would run into
         // the next function's code.
@@ -173,7 +201,7 @@ const Lowerer = struct {
                     .name = data.name(),
                     .node = node,
                 });
-                try self.ir_locals.append(self.alloc(), id);
+                try self.ir_locals.append(self.body.gpa, id);
                 try self.push(.{ .storage_live = id }, node);
                 if (data.init) |init| {
                     try self.lowerInto(Place.of(id), init);
@@ -938,7 +966,7 @@ const Lowerer = struct {
             if (p.head == head and std.mem.eql(LocalId, p.locals, self.ir_locals.items)) return .{ .pad = p.block };
         }
         const block = try self.body.addBlock();
-        try self.pads.append(self.alloc(), .{
+        try self.pads.append(self.body.gpa, .{
             .head = head,
             .locals = try self.body.dupe(LocalId, self.ir_locals.items),
             .block = block,
@@ -956,7 +984,7 @@ const Lowerer = struct {
         if (self.cur != null) return error.MirUnsupported;
         self.cur = saved_cur;
         self.ir_locals.clearRetainingCapacity();
-        try self.ir_locals.appendSlice(self.alloc(), saved_locals);
+        try self.ir_locals.appendSlice(self.body.gpa, saved_locals);
         self.scopes.items.len = saved_scopes;
         self.in_pad = saved_in_pad;
         return .{ .pad = block };
@@ -1084,8 +1112,8 @@ const Lowerer = struct {
     }
 
     /// `ptr.*`
-    fn derefPlace(self: *Lowerer, ptr: LocalId) Error!Place {
-        return .{ .local = ptr, .proj = try self.body.dupe(mir.Proj, &.{.deref}) };
+    fn derefPlace(_: *Lowerer, ptr: LocalId) Error!Place {
+        return .{ .local = ptr, .proj = &deref_proj };
     }
 
     fn irLocal(self: *Lowerer, id: u8) Error!LocalId {
@@ -1095,7 +1123,7 @@ const Lowerer = struct {
 
     fn newTemp(self: *Lowerer, t: *cy.Type, node: *ast.Node) Error!LocalId {
         const id = try self.body.addLocal(.{ .type = t, .kind = .temp, .node = node });
-        try self.temps.append(self.alloc(), id);
+        try self.temps.append(self.body.gpa, id);
         try self.push(.{ .storage_live = id }, node);
         return id;
     }
@@ -1129,7 +1157,7 @@ const Lowerer = struct {
     }
 
     fn pushScope(self: *Lowerer, scope: Scope) Error!void {
-        try self.scopes.append(self.alloc(), scope);
+        try self.scopes.append(self.body.gpa, scope);
     }
 
     fn topScope(self: *Lowerer) *Scope {
@@ -1173,6 +1201,9 @@ const Lowerer = struct {
         self.cur = null;
     }
 };
+
+/// The projections of `p.*`. A place's projections are never written, so the places share them.
+const deref_proj = [_]mir.Proj{.deref};
 
 /// The largest operand (in registers) that `lowerArgs` copies to keep the evaluation order.
 const max_ordered_copy_regs = 64;

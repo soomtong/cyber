@@ -26,6 +26,7 @@ const Chunk = cy.chunk.Chunk;
 const emit_nop = true;
 
 pub fn genAll(c: *cy.Compiler) !void {
+    defer if (cy.UseMir) c.mir_cache.deinit(c.alloc);
     try emit.prepareAll(c);
 
     for (c.newChunks()) |chunk| {

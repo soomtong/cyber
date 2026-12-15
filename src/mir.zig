@@ -897,6 +897,20 @@ pub const Issue = struct {
 };
 
 /// Checks the invariants of a body that later passes rely on. Returns the first issue found, or `null`.
+/// A local that `stmt` uses and `set` does not hold, for the checks of the generator (`mir_bc`).
+pub fn stmtUseOutside(body: *const Body, stmt: Stmt, set: *const std.DynamicBitSetUnmanaged) ?LocalId {
+    const v = Verifier{ .body = body };
+    if (v.stmtUses(stmt, set)) |iss| return iss.local orelse 0;
+    return null;
+}
+
+/// `stmtUseOutside` for a terminator.
+pub fn termUseOutside(body: *const Body, term: Terminator, set: *const std.DynamicBitSetUnmanaged) ?LocalId {
+    const v = Verifier{ .body = body };
+    if (v.termUses(term, set)) |iss| return iss.local orelse 0;
+    return null;
+}
+
 pub fn verify(body: *const Body, alloc: std.mem.Allocator) !?Issue {
     var v = Verifier{ .body = body };
     if (v.checkShape()) |issue| return issue;

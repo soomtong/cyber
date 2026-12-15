@@ -152,7 +152,10 @@ const Gen = struct {
             const block = &body.blocks.items[b];
             self.live.unsetAll();
             self.live.setUnion(self.ins[b]);
-            if (cy.Trace) try self.checkLiveRegs(b, side);
+            if (cy.Trace) {
+                try self.checkLiveRegs(b, side);
+                if (side) try self.checkSideUses(b);
+            }
             if (self.isPad(b)) {
                 // A cancelled frame is found at the start of its pad while the pads of the frames above it run
                 // (`bc_gen.gen_cancel_pads`).
@@ -286,6 +289,15 @@ const Gen = struct {
         for (order, 0..) |blk, oi| {
             const side = oi >= main_len;
             if (side and side_pos == none) side_pos = pos;
+            if (cy.Trace and side) {
+                // The ranges assume that the side code does not go back into the body.
+                var succs = body.blocks.items[blk].term.?.successors();
+                while (succs.next()) |succ| {
+                    if (std.mem.findScalar(BlockId, order[0..main_len], succ) != null) {
+                        std.debug.panic("MIR: side block bb{} goes to bb{} of the body", .{ blk, succ });
+                    }
+                }
+            }
             cur.unsetAll();
             cur.setUnion(ins[blk]);
             var it = cur.iterator(.{});
@@ -300,6 +312,10 @@ const Gen = struct {
                 pos += 1;
                 switch (stmt.kind) {
                     .storage_live => |x| {
+                        // A local of the body that the side code starts again would keep its range in the body.
+                        if (cy.Trace and side and ranges[x].start < side_pos) {
+                            std.debug.panic("MIR: side block bb{} starts _{} of the body", .{ blk, x });
+                        }
                         ranges[x].extend(pos);
                         cur.set(x);
                     },
@@ -320,7 +336,8 @@ const Gen = struct {
         }
 
         // Linear scan: by start, the lowest registers that no range still running holds. Two locals share registers
-        // only when their ranges do not meet, so they are never live at one point.
+        // only when their ranges do not meet, so they are never live at one point of the body. In the side code two
+        // locals of the body can share them while both may be live, but the side code uses neither (`checkSideUses`).
         const first = 1 + body.num_params;
         var top = base;
         var num_ranges: usize = 0;
@@ -386,7 +403,8 @@ const Gen = struct {
 
     /// Trace builds: the locals that may be live at this point of block `b` hold different registers. In the side
     /// code two locals of the body may share them: each is live at some of the sites that go there, and the side
-    /// code uses only what is live at all of them (`mir.verify`), which the ranges in the body keep apart.
+    /// code uses only what is live at all of them (`mir.verify`), which the ranges in the body keep apart. That is
+    /// checked by `checkSideUses`.
     fn checkLiveRegs(self: *Gen, b: BlockId, side: bool) !void {
         const alloc = self.c.alloc;
         var held: std.ArrayList(LocalId) = .empty;
@@ -410,6 +428,48 @@ const Gen = struct {
                     });
                 }
             }
+        }
+    }
+
+    /// Trace builds: each statement and the terminator of the side block `b` uses no local that shares registers with
+    /// another local that may be live there.
+    fn checkSideUses(self: *Gen, b: BlockId) !void {
+        const alloc = self.c.alloc;
+        const body = self.body;
+        const nl = body.locals.items.len;
+        var live = try std.DynamicBitSetUnmanaged.initEmpty(alloc, nl);
+        defer live.deinit(alloc);
+        var usable = try std.DynamicBitSetUnmanaged.initEmpty(alloc, nl);
+        defer usable.deinit(alloc);
+        live.setUnion(self.ins[b]);
+        const block = &body.blocks.items[b];
+        const stmts = block.stmts.items;
+        for (0..stmts.len + 1) |si| {
+            usable.unsetAll();
+            usable.setUnion(live);
+            for (0..body.num_params + 1) |x| usable.set(x);
+            var it = live.iterator(.{});
+            while (it.next()) |x| {
+                if (x <= body.num_params or self.sizes[x] == 0) continue;
+                var it2 = live.iterator(.{});
+                while (it2.next()) |y| {
+                    if (y == x or y <= body.num_params or self.sizes[y] == 0) continue;
+                    if (self.regs[x] < self.regs[y] + self.sizes[y] and self.regs[y] < self.regs[x] + self.sizes[x]) {
+                        usable.unset(x);
+                        break;
+                    }
+                }
+            }
+            const bad = if (si < stmts.len) mir.stmtUseOutside(body, stmts[si], &usable) else mir.termUseOutside(body, block.term.?, &usable);
+            if (bad) |l| {
+                var buf: std.Io.Writer.Allocating = .init(alloc);
+                defer buf.deinit();
+                mir.write(body, &buf.writer) catch {};
+                std.debug.panic("MIR of `{s}`: bb{} stmt {} uses _{}, which shares registers with a local that may be live there\n{s}", .{
+                    if (body.func) |f| f.name() else "main", b, si, l, buf.written(),
+                });
+            }
+            if (si < stmts.len) applyStorage(stmts[si], &live);
         }
     }
 
@@ -1136,8 +1196,10 @@ const Gen = struct {
     }
 
     /// Makes the frame's pointer layout (`ptr_layout_builder`) the one of the site being generated: the
-    /// parameters, and the locals whose storage may be live here (`bc_emit.push_site_ptr_layout`). A local that
-    /// shares its registers with another is live only where that one is not. The call frame above the locals is
+    /// parameters, and the locals whose storage may be live here (`bc_emit.push_site_ptr_layout`). In the body a
+    /// local that shares its registers with another is live only where that one is not. In the side code two such
+    /// locals can both be marked: the side code reads neither, and a register is patched only when its value points
+    /// into the old stack. The call frame above the locals is
     /// the callee's, but its arguments are marked too, as the tree generator's temporaries are: a host function
     /// has no layout of its own.
     fn setSiteLayout(self: *Gen, args: []const mir.Operand, args_reg: usize) !void {

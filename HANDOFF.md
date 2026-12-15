@@ -103,9 +103,14 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - `-Dmir -Dno-inline`에서 예제 셋(`fmt` · `port_scanner` · `collatz`) 함수 약 1,900개 중 트리 경로에 남는 것 약 150개. 남은 까닭:
   `extern` 호출, `deref`, 함수 포인터 · 함수 값, `discard`, `await` · `fiber_resume`.
 - Fable 리뷰: 모든 조각 반영 끝. 벡터 조각 리뷰는 MIR만의 버그 없음, 두 경로 공통 버그 3건 중 N-68(관리 자리 대입의 이중
-  평가 · double free)은 N-66과 함께 고침. 남은 공통 버그는 등록부 N-65 · N-67 · N-69 ~ N-74(N-72 · N-74는 double free, 다음에 고칠 것).
-- 다음 우선순위: 컴파일 시간. 인라인 끈 빌드끼리 fmt `cyber compile` 21.3 → 24.9 ms(+17%), 예산 5%. 계획 8절 "측정"의 줄일 방법
-  (비트셋 arena, 선형 주사 배정, 지점 배치 캐시, 몸체 arena 재사용). 본문 시간은 ±1% 안.
+  평가 · double free)은 N-66과 함께 고침. 2026-12-15에 N-74(`^T` 수신자의 `@set_index` · `@set` 이중 호출) `194bdb78` · `03b6fa14`,
+  N-72(전역 · 되살린 멤버 대입 순서) `36a6560a`, 리뷰가 찾은 N-75(부분 이동 상태를 cancel pad 서명에 넣음) `03b6fa14`를 고쳤다.
+  남은 공통 버그는 등록부 N-65 · N-67 · N-69 ~ N-71 · N-73.
+- 컴파일 시간(진행 중): `6a3cbe44` 선형 주사 배정 · 순서 한 번 · 비트셋 한 덩어리 · 배열 두 배 증가로 인라인 끈 빌드끼리 fmt
+  +16.5% → +13.0%(21.4 → 24.2 ms), 예산 5%. 기록은 계획 8절 "컴파일 시간 줄이기". Fable 리뷰는 버그 없음, 권고(pad 사용 검사 `checkSideUses`, side 코드 단언 둘)를 반영.
+  다음 후보: 내리기(약 765 표본: 문장 단위 `push`, `lowerCall` · `lowerInto`, cancel pad 다시 내리기), 블록 생성의 호출 쪽
+  (`setSiteLayout`, `get_uniq_ptr_layout`는 트리 경로와 같은 비용). 프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes),
+  scratchpad의 `agg.py` · `children.py`가 표를 모은다. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0).
 - 그 뒤 덮는 범위: 함수 값 · 함수 포인터 호출, `extern`, trait 호출, 전역, main 블록, 람다 · 제너레이터.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령

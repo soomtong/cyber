@@ -555,9 +555,22 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   `fold_rec_offset`). `-v` 진단은 버리는 식의 종류와 타입, `deref`는 포인터 타입을 붙인다.
 - 예제 셋에서 트리 경로에 남는 것 약 115 → 90. 까닭은 `extern` 호출 32, 람다 6, `await` · `fiber_resume` 12, 전역 6, 그 밖에 작은 것들.
 
+아홉 번째 조각(2026-12-15): `extern` 호출과 extern 함수 포인터
+
+- `extern` 함수(`.extern_` · `.vm_extern_variant`) 호출은 사용자 함수 호출과 같은 `call` terminator다. 바이트코드는 트리 경로처럼
+  `emit.pushCall`(재배치를 단 `call_host`)이고 오류 집합 검사는 없다(`hostFunc`만).
+- extern 함수 포인터 호출은 새 callee `extern_ptr`. 디스패치 함수(`emit.ensureExternFuncPtrDispatch`)가 포인터를 첫 인자로 받으므로
+  `base + 4`에 포인터, 그 뒤에 인자를 둔다(`bc_gen.genCallExternPtr`). 트리 경로와 달리 지점의 포인터 배치를 남긴다(직접 extern 호출과
+  같게). 검증기는 결과 자리 타입을 함수 포인터 시그니처의 반환 타입과 대조한다.
+- `cyber -v`의 실행 추적이 디스패치 `call_host`에서 panic하던 것(`bytecode.write_inst`가 선언된 호스트 함수만 찾음)을 고쳤다. 두
+  경로 공통, 추적 출력만의 결함.
+- 시험: `ffi/ffi.cy` 끝의 `call_externs`(직접 · 포인터 · 콜백 인자 · void 호출), `ffi/variadic.cy` 끝의 `fmt_pair`(가변 인자 변형).
+- 예제 셋에서 트리 경로에 남는 것 83 → 52. 까닭은 람다 6, `await` · `fiber_resume` 12, 전역 6, `field` 5, `init` 4,
+  `declare_local void` 4, `call result void` 4 등.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 람다(클로저), `extern` 호출 · extern 함수 포인터, trait 호출, `cunion`, 전역(`global_addr`).
+1. 람다(클로저), trait 호출, `cunion`, 전역(`global_addr`).
 2. main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의

@@ -253,6 +253,9 @@ pub const Callee = union(enum) {
     ptr: Operand,
     /// A function union (`call_union`).
     func_union: Operand,
+    /// An extern function pointer. Its dispatch function takes the pointer as the first argument
+    /// (`bc_gen.genCallExternPtr`).
+    extern_ptr: Operand,
     /// A method of a trait object, by its slot in the vtable.
     trait: struct { recv: Operand, vtable_idx: u8 },
     /// The next value of a generator (`gen_next`).
@@ -844,6 +847,11 @@ fn writeCallee(w: *std.Io.Writer, callee: Callee) !void {
             try writeOperand(w, op);
             try w.writeAll(")");
         },
+        .extern_ptr => |op| {
+            try w.writeAll("extern_ptr(");
+            try writeOperand(w, op);
+            try w.writeAll(")");
+        },
         .trait => |t| {
             try w.print("trait[{}](", .{t.vtable_idx});
             try writeOperand(w, t.recv);
@@ -1117,7 +1125,7 @@ const Verifier = struct {
             .call => |c| {
                 switch (c.callee) {
                     .func => {},
-                    .ptr, .func_union, .gen_next, .gen_end, .fiber_resume => |op| {
+                    .ptr, .func_union, .extern_ptr, .gen_next, .gen_end, .fiber_resume => |op| {
                         if (self.checkOperand(op)) |iss| return iss;
                     },
                     .trait => |t| if (self.checkOperand(t.recv)) |iss| return iss,
@@ -1128,7 +1136,7 @@ const Verifier = struct {
                     // The result slot is as large as the callee's return type.
                     const ret_t: ?*cy.Type = switch (c.callee) {
                         .func => |f| f.sig.ret,
-                        .ptr => |op| if (body.operandType(op)) |t| (if (t.kind() == .func_ptr) t.cast(.func_ptr).sig.ret else null) else null,
+                        .ptr, .extern_ptr => |op| if (body.operandType(op)) |t| (if (t.kind() == .func_ptr) t.cast(.func_ptr).sig.ret else null) else null,
                         .func_union => |op| if (body.operandType(op)) |t| (if (t.kind() == .func) t.cast(.func).sig.ret else null) else null,
                         else => body.placeType(dest),
                     };
@@ -1304,7 +1312,7 @@ const Verifier = struct {
             .call => |c| {
                 switch (c.callee) {
                     .func => {},
-                    .ptr, .func_union, .gen_next, .gen_end, .fiber_resume => |op| {
+                    .ptr, .func_union, .extern_ptr, .gen_next, .gen_end, .fiber_resume => |op| {
                         if (self.operandUses(op, cur)) |iss| return iss;
                     },
                     .trait => |t| if (self.operandUses(t.recv, cur)) |iss| return iss,

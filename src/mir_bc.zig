@@ -1238,7 +1238,7 @@ const Gen = struct {
         const c = self.c;
         const ret_t = switch (callee) {
             .func => |f| f.sig.ret,
-            .ptr => |op| self.body.operandType(op).?.cast(.func_ptr).sig.ret,
+            .ptr, .extern_ptr => |op| self.body.operandType(op).?.cast(.func_ptr).sig.ret,
             .func_union => |op| self.body.operandType(op).?.cast(.func).sig.ret,
             else => return error.Unexpected,
         };
@@ -1252,13 +1252,20 @@ const Gen = struct {
             else => {},
         }
         var arg_reg: usize = base + 4;
+        if (callee == .extern_ptr) {
+            // The dispatch function's first argument (`bc_gen.genCallExternPtr`).
+            _ = try self.takeScratch(1);
+            try self.moveTo(@intCast(arg_reg), callee.extern_ptr, node);
+            arg_reg += 1;
+        }
+        const args_reg = arg_reg;
         for (args) |arg| {
             const size = emit.type_reg_size(self.body.operandType(arg).?);
             _ = try self.takeScratch(size);
             try self.moveTo(@intCast(arg_reg), arg, node);
             arg_reg += size;
         }
-        try self.setSiteLayout(args, base + 4);
+        try self.setSiteLayout(args, args_reg);
         const pc: u32 = @intCast(c.buf.ops.items.len);
         switch (callee) {
             .func => |func| {
@@ -1270,6 +1277,13 @@ const Gen = struct {
                 try c.pushFCode(if (callee == .ptr) .call_ptr else .call_union, &.{base}, node);
                 try emit.push_site_ptr_layout(c, pc);
                 if (dest != null) try emit.push_chk_err_set_dyn_reg(c, ret, ret_t, node);
+            },
+            .extern_ptr => |op| {
+                const func_ptr = self.body.operandType(op).?.cast(.func_ptr);
+                _ = try emit.ensureExternFuncPtrDispatch(c.compiler, func_ptr);
+                try c.pushFCode(.call_host, &.{ base, 0, 0, 0 }, node);
+                try c.rt_relocations.append(c.alloc, .{ .kind = .extern_func_ptr, .pc = pc + 2, .data = .{ .extern_func_ptr = func_ptr } });
+                try emit.push_site_ptr_layout(c, pc);
             },
             else => unreachable,
         }

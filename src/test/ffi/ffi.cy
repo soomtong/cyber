@@ -138,4 +138,15 @@ fn test_callback_ptr(a int, b int, cb Ptr[void]) -> int
 var cb Callback = add_callback
 t.eq(test_callback_ptr(10, 20, as[Ptr[void]] cb), 30)
 
+-- Extern calls inside a function: a direct call, a call through an extern function pointer, a callback
+-- argument and a void call. The `-Dmir` build lowers this function to the MIR.
+fn call_externs(a int, b int, cb Callback) -> int:
+    sum := testAdd(a, b)
+    sum += cb(a, b)
+    sum += test_callback(a, b, cb)
+    testVoid()
+    return sum
+
+t.eq(call_externs(1, 2, add_callback), 9)
+
 --cytest: pass

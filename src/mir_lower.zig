@@ -910,9 +910,10 @@ const Lowerer = struct {
             return error.MirUnsupported;
         }
         switch (func.type) {
-            .userFunc, .hostFunc => {},
+            // `bc_emit.pushCall`: an extern function is a host call through a relocation.
+            .userFunc, .hostFunc, .extern_, .vm_extern_variant => {},
             else => {
-                self.fail = "call of an extern function";
+                self.fail = "call of a function";
                 return error.MirUnsupported;
             },
         }
@@ -955,11 +956,11 @@ const Lowerer = struct {
             .call_ptr => {
                 const data = expr.cast(.call_ptr);
                 // An extern function pointer goes through a dispatch function (`bc_gen.genCallExternPtr`).
-                if (data.callee.type.cast(.func_ptr).sig.extern_) {
-                    self.fail = "call of an extern function pointer";
-                    return error.MirUnsupported;
-                }
-                return self.lowerCallValue(expr, .ptr, data.callee, data.args[0..data.nargs], dest);
+                const kind: std.meta.Tag(mir.Callee) = if (data.callee.type.cast(.func_ptr).sig.extern_) .extern_ptr else .ptr;
+                return switch (kind) {
+                    inline .ptr, .extern_ptr => |k| self.lowerCallValue(expr, k, data.callee, data.args[0..data.nargs], dest),
+                    else => unreachable,
+                };
             },
             .call_union => {
                 const data = expr.cast(.call_union);

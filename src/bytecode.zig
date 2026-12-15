@@ -396,12 +396,17 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
                 });
             } else {
                 const ptr: *anyopaque = @ptrFromInt(@as(usize, @intCast(ptr_int)));
-                const func_id = vm.host_funcs.get(ptr).?;
-                const name = vm.funcSymDetails.items[func_id].name();
-                const sig = vm.sema.getFuncSig(vm.funcSymDetails.items[func_id].sig);
-                try w.print("%{} = {s}(%{}..%{})", .{
-                    base - bc_emit.type_reg_size(sig.ret), name, base + 4, base + 4 + sig.numParams(),
-                });
+                // The dispatch function of an extern function pointer is not a declared host function
+                // (`emit.ensureExternFuncPtrDispatch`). Its first argument is the pointer.
+                if (vm.host_funcs.get(ptr)) |func_id| {
+                    const name = vm.funcSymDetails.items[func_id].name();
+                    const sig = vm.sema.getFuncSig(vm.funcSymDetails.items[func_id].sig);
+                    try w.print("%{} = {s}(%{}..%{})", .{
+                        base - bc_emit.type_reg_size(sig.ret), name, base + 4, base + 4 + sig.numParams(),
+                    });
+                } else {
+                    try w.print("?..%{} = <extern ptr %{}>(%{}..?)", .{ base, base + 4, base + 5 });
+                }
             }
         },
         .call_ptr => {

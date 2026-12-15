@@ -879,6 +879,13 @@ pub fn semaCancelPad(c: *cy.Chunk, key: usize, node: *ast.Node) anyerror!void {
         std.hash.autoHash(&hasher, i);
         std.hash.autoHash(&hasher, @intFromPtr(local.decl_t));
         std.hash.autoHash(&hasher, local.inner.local.id);
+        // A pad destructs the members of a partly moved local that are alive (`move h.a`, `h.a = v`).
+        if (local.has_inactive_struct_fields) {
+            if (proc.var_active_struct_fields.get(@intCast(i))) |fields| {
+                std.hash.autoHash(&hasher, fields.len);
+                for (fields) |f| std.hash.autoHash(&hasher, f);
+            }
+        }
     }
     // Zero is "no pad yet".
     const sig = hasher.final() | 1;

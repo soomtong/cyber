@@ -182,7 +182,10 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
                 sema_func.Argument.initPreResolved(right, right_res),
             };
             const call = try c.semaCallFuncSymRec2(func_sym, &args, node);
-            _ = try sema_local.declareHiddenLocal(c, "_res", call.type, call, node);
+            // A call that marks its receiver (`b.x = v` of `b ^Foo`) was emitted by `sema_alias.endCallMarks` (N-74).
+            if (call.resType != .ct_value) {
+                _ = try sema_local.declareHiddenLocal(c, "_res", call.type, call, node);
+            }
             try sema_local.popLocals(c, var_start, node);
             return;
         }

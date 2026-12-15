@@ -88,10 +88,26 @@ fn w5():
     x := move h.in.a
     h.in = T2{a=S{name='f', r=^Res{id=7}}, b=S{name='g', r=^Res{id=8}}}
     t.eq(x.r.id + h.in.a.r.id, 12)
+-- A call between the move and the assignment builds a cancel pad with the same live locals: the pad of the
+-- assignment destructs the revived member, and that of a later call does not destruct the moved one.
+fn nop():
+    pass
+fn w6():
+    h := O{k=1, in=T2{a=S{name='d', r=^Res{id=11}}, b=S{name='e', r=^Res{id=12}}}}
+    x := move h.in.a
+    nop()
+    h.in = T2{a=S{name='f', r=^Res{id=13}}, b=S{name='g', r=^Res{id=14}}}
+    t.eq(x.r.id + h.in.a.r.id, 24)
+fn eat(s S):
+    suspend
+fn w7():
+    h := O{k=1, in=T2{a=S{name='d', r=^Res{id=15}}, b=S{name='e', r=^Res{id=16}}}}
+    nop()
+    eat(move h.in.a)
 
 GS = S{name='h-long-string-that-is-not-short', r=^Res{id=9}}
 GR = ^Res{id=10}
-for {w1, w2, w3, w4, w5} |w|:
+for {w1, w2, w3, w4, w5, w6, w7} |w|:
     fb := fiber w()
     stop = true
     _ = fb.resume()

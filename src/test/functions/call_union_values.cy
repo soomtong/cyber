@@ -149,6 +149,38 @@ n := ^Node{val=1, next=none}
 test.eq(same(n, n), true)
 test.eq(same(n, ^Node{val=1, next=none}), false)
 
+-- An `error`, a value of an error set, a `symbol` and a function pointer compare as one register.
+type Fault error:
+    case low
+    case high
+
+fn same_error(a error, b error) -> bool:
+    return a == b
+
+fn other_fault(a Fault, b Fault) -> bool:
+    return a != b
+
+fn same_symbol(a symbol, b symbol) -> bool:
+    return a == b
+
+fn twice(x int) -> int:
+    return x * 2
+
+fn half(x int) -> int:
+    return x / 2
+
+fn same_fn(a fn(int) -> int, b fn(int) -> int) -> bool:
+    return a == b
+
+test.eq(same_error(error.bad, error.bad), true)
+test.eq(same_error(error.bad, error.worse), false)
+test.eq(other_fault(Fault.low, Fault.high), true)
+test.eq(other_fault(Fault.low, Fault.low), false)
+test.eq(same_symbol(symbol.a, symbol.a), true)
+test.eq(same_symbol(symbol.a, symbol.b), false)
+test.eq(same_fn(twice, twice), true)
+test.eq(same_fn(twice, half), false)
+
 -- A `!void` that is unwrapped and dropped: only the call runs.
 global steps int = 0
 

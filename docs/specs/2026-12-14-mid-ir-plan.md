@@ -607,6 +607,10 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 고유 (함수, 까닭) 쌍 390 → 282. `void` 까닭(`declare_local void`,
   `call result void`, `void Ptr`, `?void`의 `init`, `parameter type void`)은 없어졌다. 예제 셋에서 트리 경로에 남는 함수 46 → 31.
 
+- 같은 날: `==` · `!=`가 받는 타입을 `bc_emit.pushCmp`에 맞췄다(`error`, 오류 집합 값, `symbol`, 함수 포인터). `test.eq[error]`
+  같은 인스턴스와 `fs`의 오류 비교(`write_all_span` · `remove_tree` · `create_dir_all`)가 MIR로 내려간다. 시험은
+  `functions/call_union_values.cy` 끝.
+
 남은 것(덮는 범위를 넓힐 순서)
 
 1. 람다(클로저), trait 호출, `cunion`, 크기 0인 벡터(`[3]void`).

@@ -1516,13 +1516,14 @@ fn borrowKind(t: *cy.Type) mir.BorrowKind {
     };
 }
 
-/// A value type that `bc_emit.pushCmp` compares: the numbers, an enum, a pointer (`^T` by identity).
+/// A value type that `bc_emit.pushCmp` compares: the numbers, a `symbol`, an `error` or a value of an error set, an
+/// enum, a pointer (`^T` by identity), a function pointer.
 fn isEqComparable(t: *cy.Type) bool {
     return switch (t.id()) {
-        bt.Bool, bt.R8, bt.I8, bt.F32, bt.F64, bt.R16, bt.I16, bt.R32, bt.I32, bt.R64, bt.I64 => true,
-        else => switch (t.kind()) {
+        bt.Bool, bt.R8, bt.I8, bt.F32, bt.F64, bt.R16, bt.I16, bt.R32, bt.I32, bt.R64, bt.I64, bt.Symbol, bt.Error => true,
+        else => if (cy.types.errSetOf(t) != null) true else switch (t.kind()) {
             .enum_t => true,
-            .pointer => t.size() == 8,
+            .pointer, .func_ptr => t.size() == 8,
             else => false,
         },
     };

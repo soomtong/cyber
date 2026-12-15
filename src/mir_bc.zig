@@ -1000,6 +1000,11 @@ const Gen = struct {
 
         for (ops, regs) |op, *r| {
             if (op == .constant) {
+                // A `void` field has nothing to write (`emit.push_store` of size 0).
+                if (op.constant.type.size() == 0) {
+                    r.* = 0;
+                    continue;
+                }
                 // Written straight to its field when the fields are in registers.
                 if (!whole) {
                     r.* = try self.takeScratch(1);

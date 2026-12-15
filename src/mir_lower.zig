@@ -1088,7 +1088,10 @@ const Lowerer = struct {
         // A `void` payload (`none`, or `?void` of a call) is only evaluated. The tag is a constant: no code to order.
         const n: usize = if (isVoid(payload.type)) 1 else 2;
         if (n == 1 and payload.code != .voidv) {
-            if (!isPlainOperand(args[0])) return error.MirUnsupported;
+            switch (args[0].code) {
+                .const8, .const16, .const32, .const64, .truev, .falsev => {},
+                else => return error.MirUnsupported,
+            }
             try self.lowerVoid(payload);
         }
         const parts = [_]*ir.Expr{ args[0], payload };

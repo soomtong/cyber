@@ -604,8 +604,12 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   만들지 않는다. `?void` · `!void`의 `init`은 페이로드를 평가만 하고 태그만 쓴다(`lowerInitCase`).
 - 이로써 모든 파일에 인스턴스되는 core의 `@send[void]` · `@send_bytes[void]` · `Future[void].@receive`가 MIR로 내려간다.
 - 시험 `functions/call_void_values.cy`.
+- Fable 리뷰: MIR만의 버그 없음. 반영한 것: `?void` · `!void` `init`의 태그는 상수만(페이로드를 먼저 평가하므로), `void` 필드가 있는
+  구조체 `init`의 죽은 `const_16`(`mir_bc.genInit`). 두 경로 공통의 기존 버그 N-81(`void` 호출 인자가 `_seq`로 끌어올린 뒤 인자보다 늦게
+  실행, cancel 누수), N-82(`void` 전역의 컴파일러 panic) 등록.
 - `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 고유 (함수, 까닭) 쌍 390 → 282. `void` 까닭(`declare_local void`,
-  `call result void`, `void Ptr`, `?void`의 `init`, `parameter type void`)은 없어졌다. 예제 셋에서 트리 경로에 남는 함수 46 → 31.
+  `call result void`, `void Ptr`, `?void`의 `init`, `parameter type void`)은 없어졌다. `void` 값을 `p.*` · 필드 · 전역에 대입하는 문장(`set_deref` ·
+  `set_field` · `set_global`)은 아직 트리 경로다. 예제 셋에서 트리 경로에 남는 함수 46 → 31.
 
 - 같은 날: `==` · `!=`가 받는 타입을 `bc_emit.pushCmp`에 맞췄다(`error`, 오류 집합 값, `symbol`, 함수 포인터). `test.eq[error]`
   같은 인스턴스와 `fs`의 오류 비교(`write_all_span` · `remove_tree` · `create_dir_all`)가 MIR로 내려간다. 시험은

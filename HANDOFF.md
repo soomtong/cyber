@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-78).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-80).
 
 ## 목표
 
@@ -104,7 +104,16 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   (`Ptr`를 `Raw`로 읽는 `deref`) · `&(as[T] x)` · 버리는 `!void`(`cc42b321`). Fable 리뷰는 MIR만의 버그 없음, 공통 버그 N-76 등록.
   "아홉 번째 조각": `extern` 호출 · extern 함수 포인터(callee `extern_ptr`), `-v` 추적의 디스패치 `call_host` panic 고침(`7932f7c9`).
   Fable 리뷰는 MIR만의 버그 없음, 두 경로 공통의 기존 결함 N-77(extern 콜백 안 스택 성장 crash) · N-78(본문 있는 `#[extern]` 함수의 직접 호출이 EvalError) 등록.
-- `-Dmir -Dno-inline`에서 예제 셋(`fmt` · `port_scanner` · `collatz`) 함수 약 1,900개 중 트리 경로에 남는 것 52개. 남은 까닭:
+- "열 번째 조각"(2026-12-15): 전역(`global` · `set_global` · 필드 · `&G`) `b00d9f20`. Fable 리뷰 반영 `4e206247`: 이항 연산 ·
+  비교의 왼쪽이 포인터를 거친 자리면 오른쪽 호출 전에 읽고(`lowerLeft`), 전역에서 닿는 받는 쪽 포인터는 먼저 읽는다(`isPlacePath`).
+  같은 날 트리 경로의 받는 쪽 포인터 읽기 시점도 플랫폼마다 같게 고침 `9fff680f`(wasm에서만 `call_struct_places.cy` 실패,
+  N-64, `project_eval_order.md` "받는 쪽 포인터"). 공통 기존 문제 N-79 · N-80 등록.
+- `src/test` 전체(`-Dmir -Dno-inline`, 고유 함수 이름 기준)에서 트리 경로에 남는 까닭(전역 뒤): `declare_local void` 102,
+  `suspend_` 60, 람다 42, `call` 19, `set_local` 16, `parameter type Ref` 12, `declare_local Borrow` 11, 제너레이터 호출 11,
+  `equal_equal Error` 10 등. 다음은 `void` 값(지역 · 호출 결과 · `Ptr[void]` 읽기, `?void` init): `void` 자리에 넣는 값은
+  `lowerDiscard`로 평가만 하고 대입을 내지 않는 쪽으로 계획. 집계 방법은 `fd -e cy . src/test examples | xargs -P 8`로
+  `cyber -v compile`(Debug `-Dmir -Dno-inline`)의 'stays on the tree IR' 줄을 모은다(`meta/ct_eval_work_error.cy`는 Debug에서 매우 느려 뺀다).
+- `-Dmir -Dno-inline`에서 예제 셋(`fmt` · `port_scanner` · `collatz`) 함수 약 1,900개 중 트리 경로에 남는 것 52개(전역 조각 전). 남은 까닭:
   람다 6, `await` · `fiber_resume` 12, 전역 6(`global` · `set_global`), `field` 5, `init` 4, `declare_local void` 4,
   `call result void` 4, `void Ptr` 3 등.
 - Fable 리뷰: 모든 조각 반영 끝. 벡터 조각 리뷰는 MIR만의 버그 없음, 두 경로 공통 버그 3건 중 N-68(관리 자리 대입의 이중
@@ -120,7 +129,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
   프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes): `src/tools/profile/record.sh <bin> <out-dir>`(500회 기록 · 집계),
   `children.py`, `leaf.py`, `callers.py --skip-alloc`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
-- 그 뒤 덮는 범위: 람다(클로저 `Rvalue.closure`), 전역(`global_addr`), trait 호출, main 블록,
+- 그 뒤 덮는 범위: `void` 값, 람다(클로저 `Rvalue.closure`), trait 호출, main 블록,
   제너레이터 · `await`.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령

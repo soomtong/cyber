@@ -399,8 +399,17 @@ pub const Body = struct {
         return self.arena.allocator();
     }
 
+    /// Makes room for one more item of `list`, doubling it from `min`. An `ArrayList` grows by half from a capacity
+    /// of one for a large item, and each growth fills the new and the old memory in a safe build: the lowering adds
+    /// blocks, locals and statements one at a time.
+    fn reserveOne(self: *Body, comptime T: type, list: *std.ArrayList(T), comptime min: usize) !void {
+        if (list.items.len < list.capacity) return;
+        try list.ensureTotalCapacityPrecise(self.allocator(), @max(min, list.capacity * 2));
+    }
+
     pub fn addLocal(self: *Body, local: Local) !LocalId {
         const id: LocalId = @intCast(self.locals.items.len);
+        try self.reserveOne(Local, &self.locals, 32);
         try self.locals.append(self.allocator(), local);
         if (local.kind == .param) self.num_params += 1;
         return id;
@@ -408,6 +417,7 @@ pub const Body = struct {
 
     pub fn addBlock(self: *Body) !BlockId {
         const id: BlockId = @intCast(self.blocks.items.len);
+        try self.reserveOne(Block, &self.blocks, 16);
         try self.blocks.append(self.allocator(), .{});
         return id;
     }
@@ -415,6 +425,7 @@ pub const Body = struct {
     pub fn push(self: *Body, block: BlockId, kind: Stmt.Kind, node: *ast.Node) !void {
         const b = &self.blocks.items[block];
         std.debug.assert(b.term == null);
+        try self.reserveOne(Stmt, &b.stmts, 8);
         try b.stmts.append(self.allocator(), .{ .kind = kind, .node = node });
     }
 
@@ -486,7 +497,7 @@ pub const Body = struct {
 /// The blocks that the entry reaches, in reverse postorder over every edge: a block comes before its successors,
 /// except along a back edge. The order of the data flow passes.
 pub fn reversePostorder(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
-    return blockOrder(body, alloc, .all);
+    return blockOrder(body, alloc, .all, null);
 }
 
 /// The order the bytecode lays the blocks out in. Reverse postorder over the normal edges, with the first
@@ -494,15 +505,21 @@ pub fn reversePostorder(body: *const Body, alloc: std.mem.Allocator) ![]BlockId 
 /// through into its body. The cancel pads and the deinit code of a generator come after the body, in the order
 /// their sites appear, as `gen_cancel_pads` places them: `cancel_table` is sorted by pc.
 pub fn layout(body: *const Body, alloc: std.mem.Allocator) ![]BlockId {
-    return blockOrder(body, alloc, .layout);
+    return blockOrder(body, alloc, .layout, null);
+}
+
+/// `layout`, and the number of its blocks before the side code (the cancel pads and the deinit code).
+pub fn layoutSplit(body: *const Body, alloc: std.mem.Allocator, main_len: *usize) ![]BlockId {
+    return blockOrder(body, alloc, .layout, main_len);
 }
 
 const OrderMode = enum { all, layout };
 
-fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode) ![]BlockId {
+fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode, main_len: ?*usize) ![]BlockId {
     const n = body.blocks.items.len;
     var res: std.ArrayList(BlockId) = try .initCapacity(alloc, n);
     errdefer res.deinit(alloc);
+    if (main_len) |len| len.* = 0;
     if (n == 0) return res.toOwnedSlice(alloc);
 
     var visited = try std.DynamicBitSetUnmanaged.initEmpty(alloc, n);
@@ -544,6 +561,9 @@ fn blockOrder(body: *const Body, alloc: std.mem.Allocator, mode: OrderMode) ![]B
         }
         std.mem.reverse(BlockId, post.items);
         res.appendSliceAssumeCapacity(post.items);
+        if (r == entry_block) {
+            if (main_len) |len| len.* = res.items.len;
+        }
 
         root = null;
         while (root_i < side.items.len) : (root_i += 1) {

@@ -3,9 +3,9 @@
 //! (`bc_gen.zig`). Both write through the emitter (`bc_emit.zig`).
 //!
 //! - Registers. The return value and the parameters are where the call convention puts them (`emit.beginFunc`).
-//!   Every other local gets registers after the parameters. Two locals share registers when their storage is
-//!   never live at the same point: the may-live sets of a forward data flow over `storage_live` and
-//!   `storage_dead` give the interference, and a greedy pass picks the lowest registers that are free.
+//!   Every other local gets registers after the parameters. The may-live sets of a forward data flow over
+//!   `storage_live` and `storage_dead` give each local a range of the layout from the first point where it may be
+//!   live to the last, and a linear scan gives it the lowest registers that no overlapping range holds.
 //! - Above the locals: constants that an instruction needs in a register, and the frame of a call (its return
 //!   value, call info and arguments, `emit.beginCall`).
 //! - Blocks are laid out by `mir.layout`. A `goto` to the next block is no jump. A jump forward is patched when its
@@ -54,6 +54,23 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
     return true;
 }
 
+/// The points of the layout where a local may be live, from `start` to `end` (`Gen.assignRegs`).
+const LiveRange = struct {
+    start: u32,
+    end: u32,
+    local: LocalId,
+
+    fn extend(self: *LiveRange, pos: u32) void {
+        self.start = @min(self.start, pos);
+        self.end = @max(self.end, pos);
+    }
+
+    fn lessThan(_: void, a: LiveRange, b: LiveRange) bool {
+        if (a.start != b.start) return a.start < b.start;
+        return a.local < b.local;
+    }
+};
+
 const Fixup = struct {
     pc: u32,
     kind: enum { jump, cond },
@@ -76,6 +93,20 @@ const Gen = struct {
     fixups: std.ArrayList(Fixup) = .empty,
     /// The calls with an entry in `cancel_table`, in the order of their pcs.
     cancel_sites: std.ArrayList(CancelSite) = .empty,
+    /// The register size of each local.
+    sizes: []u32 = &.{},
+    /// Whether each local may hold a pointer into the stack (`emit.may_hold_stack_ptr`): the site layouts skip the
+    /// others.
+    stack_ptrs: []bool = &.{},
+    /// The blocks in the order they are laid out (`mir.layout`). The data flow of `assignRegs` runs in it too.
+    order: []BlockId = &.{},
+    /// The number of blocks of `order` before the side code.
+    main_len: usize = 0,
+    /// Whether each local starts in the side code (trace builds check the registers with it).
+    side_locals: []bool = &.{},
+    /// The words of every bit set over the locals (`ins`, `live`, the scratch sets of `assignRegs`): one
+    /// allocation. The sets are views into it and are not freed one by one.
+    bit_words: []usize = &.{},
     /// The locals whose storage may be live at the start of each block (`assignRegs`).
     ins: []std.DynamicBitSetUnmanaged = &.{},
     /// The locals whose storage may be live at the statement being generated.
@@ -92,10 +123,13 @@ const Gen = struct {
     fn deinit(self: *Gen) void {
         const alloc = self.c.alloc;
         alloc.free(self.regs);
+        alloc.free(self.sizes);
+        alloc.free(self.stack_ptrs);
+        alloc.free(self.order);
+        alloc.free(self.side_locals);
         alloc.free(self.block_pc);
-        for (self.ins) |*set| set.deinit(alloc);
         alloc.free(self.ins);
-        self.live.deinit(alloc);
+        alloc.free(self.bit_words);
         self.fixups.deinit(alloc);
         self.cancel_sites.deinit(alloc);
         self.init_fields.deinit(alloc);
@@ -105,20 +139,20 @@ const Gen = struct {
         const c = self.c;
         const body = self.body;
         try self.assignRegs();
-
-        const order = try mir.layout(body, c.alloc);
-        defer c.alloc.free(order);
+        const order = self.order;
 
         const unset = std.math.maxInt(u32);
         self.block_pc = try c.alloc.alloc(u32, body.blocks.items.len);
         @memset(self.block_pc, unset);
 
         for (order, 0..) |b, i| {
+            const side = i >= self.main_len;
             self.block_pc[b] = @intCast(c.buf.ops.items.len);
             const next: ?BlockId = if (i + 1 < order.len) order[i + 1] else null;
             const block = &body.blocks.items[b];
             self.live.unsetAll();
             self.live.setUnion(self.ins[b]);
+            if (cy.Trace) try self.checkLiveRegs(b, side);
             if (self.isPad(b)) {
                 // A cancelled frame is found at the start of its pad while the pads of the frames above it run
                 // (`bc_gen.gen_cancel_pads`).
@@ -141,6 +175,7 @@ const Gen = struct {
                 }
                 try self.genStmt(stmt);
                 applyStorage(stmt, &self.live);
+                if (cy.Trace and stmt.kind == .storage_live) try self.checkLiveRegs(b, side);
             }
             const term = block.term.?;
             c.curNode = term.node;
@@ -179,6 +214,12 @@ const Gen = struct {
         const nb = body.blocks.items.len;
 
         self.regs = try alloc.alloc(Reg, nl);
+        self.sizes = try alloc.alloc(u32, nl);
+        self.stack_ptrs = try alloc.alloc(bool, nl);
+        for (body.locals.items, 0..) |local, x| {
+            self.sizes[x] = @intCast(emit.type_reg_size(local.type));
+            self.stack_ptrs[x] = emit.may_hold_stack_ptr(local.type);
+        }
         // The return value is at 0, the parameters where `beginFunc` reserved them.
         self.regs[0] = 0;
         for (0..body.num_params) |i| {
@@ -186,24 +227,30 @@ const Gen = struct {
         }
         const base: usize = c.cur_proc.reg_end;
 
-        // May-live sets at the start of each block: a forward union to a fixed point.
-        const order = try mir.reversePostorder(body, alloc);
-        defer alloc.free(order);
+        // The bit sets: `ins` of each block, `live`, `cur` and `pinned`.
+        const words_per = (nl + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
+        const num_sets = nb + 3;
+        self.bit_words = try alloc.alloc(usize, words_per * num_sets);
+        @memset(self.bit_words, 0);
+        var next_set: usize = 0;
+        const Sets = struct {
+            fn view(words: []usize, next: *usize, per: usize, len: usize) std.DynamicBitSetUnmanaged {
+                const i = next.*;
+                next.* += 1;
+                return .{ .bit_length = len, .masks = words[i * per ..].ptr };
+            }
+        };
         self.ins = try alloc.alloc(std.DynamicBitSetUnmanaged, nb);
         const ins = self.ins;
-        var num_init: usize = 0;
-        errdefer {
-            for (ins[0..num_init]) |*s| s.deinit(alloc);
-            alloc.free(ins);
-            self.ins = &.{};
-        }
-        for (ins) |*s| {
-            s.* = try .initEmpty(alloc, nl);
-            num_init += 1;
-        }
-        self.live = try .initEmpty(alloc, nl);
-        var cur = try std.DynamicBitSetUnmanaged.initEmpty(alloc, nl);
-        defer cur.deinit(alloc);
+        for (ins) |*set| set.* = Sets.view(self.bit_words, &next_set, words_per, nl);
+        self.live = Sets.view(self.bit_words, &next_set, words_per, nl);
+        var cur = Sets.view(self.bit_words, &next_set, words_per, nl);
+
+        // May-live sets at the start of each block: a forward union to a fixed point. The layout order is a reverse
+        // postorder of the body with the side code after its sites, so the sets settle in a few rounds.
+        self.order = try mir.layoutSplit(body, alloc, &self.main_len);
+        const main_len = self.main_len;
+        const order = self.order;
         var changed = true;
         while (changed) {
             changed = false;
@@ -222,68 +269,148 @@ const Gen = struct {
             }
         }
 
-        // Interference: two locals interfere when both may be live at one point. At the start of a block every
-        // pair of live locals, and at a `storage_live` the new local with the live ones.
-        const interf = try alloc.alloc(std.DynamicBitSetUnmanaged, nl);
-        var num_interf: usize = 0;
-        defer {
-            for (interf[0..num_interf]) |*s| s.deinit(alloc);
-            alloc.free(interf);
-        }
-        for (interf) |*s| {
-            s.* = try .initEmpty(alloc, nl);
-            num_interf += 1;
-        }
-        for (order) |b| {
+        // Live ranges: the first and the last point of the layout where each local may be live. A point is the start
+        // of a block, a statement, or the end of a block. A local that is live at no point gets no range and shares
+        // registers with anything.
+        // The side code (cancel pads, the deinit code) comes after the body. A local of the body that is live there is
+        // live at each site that goes there, so its range in the body holds its registers: stretching it to the side
+        // code would keep them from everything in between. Only the locals that start in the side code get ranges
+        // there, and those keep off the registers of every local of the body that the side code has live (`pinned`).
+        const none = std.math.maxInt(u32);
+        const ranges = try alloc.alloc(LiveRange, nl);
+        defer alloc.free(ranges);
+        for (ranges, 0..) |*r, x| r.* = .{ .start = none, .end = 0, .local = @intCast(x) };
+        var pinned = Sets.view(self.bit_words, &next_set, words_per, nl);
+        var pos: u32 = 0;
+        var side_pos: u32 = none;
+        for (order, 0..) |blk, oi| {
+            const side = oi >= main_len;
+            if (side and side_pos == none) side_pos = pos;
             cur.unsetAll();
-            cur.setUnion(ins[b]);
+            cur.setUnion(ins[blk]);
             var it = cur.iterator(.{});
-            while (it.next()) |x| interf[x].setUnion(cur);
-            for (body.blocks.items[b].stmts.items) |stmt| {
+            while (it.next()) |x| {
+                if (side and ranges[x].start < side_pos) {
+                    pinned.set(x);
+                    continue;
+                }
+                ranges[x].extend(pos);
+            }
+            for (body.blocks.items[blk].stmts.items) |stmt| {
+                pos += 1;
                 switch (stmt.kind) {
                     .storage_live => |x| {
-                        interf[x].setUnion(cur);
-                        var it2 = cur.iterator(.{});
-                        while (it2.next()) |y| interf[y].set(x);
+                        ranges[x].extend(pos);
                         cur.set(x);
                     },
-                    .storage_dead => |x| cur.unset(x),
+                    .storage_dead => |x| {
+                        if (!side or ranges[x].start >= side_pos) ranges[x].extend(pos);
+                        cur.unset(x);
+                    },
                     else => {},
                 }
             }
+            pos += 1;
+            it = cur.iterator(.{});
+            while (it.next()) |x| {
+                if (side and ranges[x].start < side_pos) continue;
+                ranges[x].extend(pos);
+            }
+            pos += 1;
         }
 
-        // Greedy: in order, the lowest registers that no assigned neighbor holds.
-        var top = base;
-        const Range = struct { start: usize, end: usize };
-        var taken: std.ArrayList(Range) = .empty;
-        defer taken.deinit(alloc);
+        // Linear scan: by start, the lowest registers that no range still running holds. Two locals share registers
+        // only when their ranges do not meet, so they are never live at one point.
         const first = 1 + body.num_params;
-        for (first..nl) |x| {
-            const size = emit.type_reg_size(body.locals.items[x].type);
-            taken.clearRetainingCapacity();
-            var it = interf[x].iterator(.{});
-            while (it.next()) |y| {
-                if (y < first or y >= x or y == x) continue;
-                const ysize = emit.type_reg_size(body.locals.items[y].type);
-                try taken.append(alloc, .{ .start = self.regs[y], .end = self.regs[y] + ysize });
+        var top = base;
+        var num_ranges: usize = 0;
+        for (ranges[first..]) |r| {
+            if (r.start == none) {
+                // Live nowhere: the registers above the base, which nothing can be using when it is.
+                if (base + self.sizes[r.local] > emit.max_frame_regs) return self.frameTooLarge(body.locals.items[r.local].node);
+                self.regs[r.local] = @intCast(base);
+                top = @max(top, base + self.sizes[r.local]);
+                continue;
             }
-            std.mem.sortUnstable(Range, taken.items, {}, struct {
-                fn lessThan(_: void, a: Range, b: Range) bool {
-                    return a.start < b.start;
+            ranges[num_ranges] = r;
+            num_ranges += 1;
+        }
+        if (cy.Trace) {
+            self.side_locals = try alloc.alloc(bool, nl);
+            @memset(self.side_locals, false);
+            for (ranges[0..num_ranges]) |r| self.side_locals[r.local] = r.start >= side_pos;
+        }
+        const sorted = ranges[0..num_ranges];
+        std.mem.sortUnstable(LiveRange, sorted, {}, LiveRange.lessThan);
+        // The ranges still running, by their first register.
+        var active: std.ArrayList(LiveRange) = .empty;
+        defer active.deinit(alloc);
+        var pinned_added = false;
+        for (sorted) |r| {
+            if (!pinned_added and r.start >= side_pos) {
+                // The first local of the side code: the pinned locals of the body run through all of it.
+                pinned_added = true;
+                var it = pinned.iterator(.{});
+                while (it.next()) |x| {
+                    const p: LiveRange = .{ .start = 0, .end = none, .local = @intCast(x) };
+                    var k: usize = 0;
+                    while (k < active.items.len and self.regs[active.items[k].local] < self.regs[x]) k += 1;
+                    try active.insert(alloc, k, p);
                 }
-            }.lessThan);
-            var reg = base;
-            for (taken.items) |r| {
-                if (reg + size <= r.start) break;
-                if (r.end > reg) reg = r.end;
             }
-            if (reg + size > emit.max_frame_regs) return self.frameTooLarge(body.locals.items[x].node);
-            self.regs[x] = @intCast(reg);
+            var i: usize = 0;
+            while (i < active.items.len) {
+                if (active.items[i].end < r.start) {
+                    _ = active.orderedRemove(i);
+                } else i += 1;
+            }
+            const size = self.sizes[r.local];
+            var reg = base;
+            var at: usize = 0;
+            for (active.items) |o| {
+                if (reg + size <= self.regs[o.local]) break;
+                reg = @max(reg, self.regs[o.local] + self.sizes[o.local]);
+                at += 1;
+            }
+            if (reg + size > emit.max_frame_regs) return self.frameTooLarge(body.locals.items[r.local].node);
+            self.regs[r.local] = @intCast(reg);
             top = @max(top, reg + size);
+            // Keep `active` sorted by register.
+            var ins_at = at;
+            while (ins_at < active.items.len and self.regs[active.items[ins_at].local] < reg) ins_at += 1;
+            try active.insert(alloc, ins_at, r);
         }
         self.top = @intCast(top);
         self.reach(top);
+    }
+
+    /// Trace builds: the locals that may be live at this point of block `b` hold different registers. In the side
+    /// code two locals of the body may share them: each is live at some of the sites that go there, and the side
+    /// code uses only what is live at all of them (`mir.verify`), which the ranges in the body keep apart.
+    fn checkLiveRegs(self: *Gen, b: BlockId, side: bool) !void {
+        const alloc = self.c.alloc;
+        var held: std.ArrayList(LocalId) = .empty;
+        defer held.deinit(alloc);
+        var it = self.live.iterator(.{});
+        while (it.next()) |x| {
+            if (x <= self.body.num_params or self.sizes[x] == 0) continue;
+            try held.append(alloc, @intCast(x));
+        }
+        for (held.items, 0..) |x, i| {
+            for (held.items[i + 1 ..]) |y| {
+                if (side and !self.side_locals[x] and !self.side_locals[y]) continue;
+                const xs = self.regs[x];
+                const ys = self.regs[y];
+                if (xs < ys + self.sizes[y] and ys < xs + self.sizes[x]) {
+                    var buf: std.Io.Writer.Allocating = .init(alloc);
+                    defer buf.deinit();
+                    mir.write(self.body, &buf.writer) catch {};
+                    std.debug.panic("MIR of `{s}`: locals _{} (%{}) and _{} (%{}) share registers where both may be live (bb{})\n{s}", .{
+                        if (self.body.func) |f| f.name() else "main", x, xs, y, ys, b, buf.written(),
+                    });
+                }
+            }
+        }
     }
 
     fn frameTooLarge(self: *Gen, node: ?*ast.Node) anyerror {
@@ -299,7 +426,7 @@ const Gen = struct {
         var it = self.live.iterator(.{});
         while (it.next()) |x| {
             if (x <= self.body.num_params) continue;
-            end = @max(end, self.regs[x] + emit.type_reg_size(self.body.locals.items[x].type));
+            end = @max(end, self.regs[x] + self.sizes[x]);
         }
         return @intCast(end);
     }
@@ -1023,6 +1150,7 @@ const Gen = struct {
         var n = self.param_ptrs;
         var it = self.live.iterator(.{});
         while (it.next()) |x| {
+            if (!self.stack_ptrs[x]) continue;
             n += emit.mark_stack_ptr_regs(c, self.body.locals.items[x].type, self.regs[x], .{});
         }
         var reg = args_reg;

@@ -614,6 +614,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 같은 날: `==` · `!=`가 받는 타입을 `bc_emit.pushCmp`에 맞췄다(`error`, 오류 집합 값, `symbol`, 함수 포인터). `test.eq[error]`
   같은 인스턴스와 `fs`의 오류 비교(`write_all_span` · `remove_tree` · `create_dir_all`)가 MIR로 내려간다. 시험은
   `functions/call_union_values.cy` 끝.
+  Fable 리뷰는 버그 없음(오류 집합은 늘 64비트 `raw`, `pushCmp`의 제자리 zero-extend는 트리 경로와 같고 묶인 필드는 scratch로 읽음).
 
 남은 것(덮는 범위를 넓힐 순서)
 

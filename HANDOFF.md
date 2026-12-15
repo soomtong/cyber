@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-14): 0.5.11 릴리스 끝
+# HANDOFF (2026-12-15): MIR 1단계 범위 넓히기
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -100,20 +100,25 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   terminator, `retain`, `str` 내장 `intrinsic`, `&x.f`) `44ea47b1`, 옵션 · choice · `Result`(`init_case`, `unwrap_nz` ·
   `unwrap_addr`, `release_opt`) `1cc823b8`, 리뷰 반영(`lift(init)` 상자에 바로, scratch는 `liveTop`부터) `c6a51d17`, 벡터 · enum ·
   포인터 비교 · `-> never` `e6d037ce`, 큰 순서 복사는 트리 경로 `da798426`, 컴파일 시간 빠른 고침 `df87dc70`.
-- `-Dmir -Dno-inline`에서 예제 셋(`fmt` · `port_scanner` · `collatz`) 함수 약 1,900개 중 트리 경로에 남는 것 약 150개. 남은 까닭:
-  `extern` 호출, `deref`, 함수 포인터 · 함수 값, `discard`, `await` · `fiber_resume`.
+- 2026-12-15 조각(계획 8절 "일곱 번째" · "여덟 번째 조각"): 함수 포인터 · 함수 union 호출과 값(`0d28ff58`), 재해석 읽기
+  (`Ptr`를 `Raw`로 읽는 `deref`) · `&(as[T] x)` · 버리는 `!void`(`cc42b321`). Fable 리뷰는 MIR만의 버그 없음, 공통 버그 N-76 등록.
+- `-Dmir -Dno-inline`에서 예제 셋(`fmt` · `port_scanner` · `collatz`) 함수 약 1,900개 중 트리 경로에 남는 것 약 90개. 남은 까닭:
+  `extern` 호출 32, 람다 6, `await` · `fiber_resume` 12, 전역 6(`global` · `set_global`), `call result void` 4, `init` 4 등.
 - Fable 리뷰: 모든 조각 반영 끝. 벡터 조각 리뷰는 MIR만의 버그 없음, 두 경로 공통 버그 3건 중 N-68(관리 자리 대입의 이중
   평가 · double free)은 N-66과 함께 고침. 2026-12-15에 N-74(`^T` 수신자의 `@set_index` · `@set` 이중 호출) `194bdb78` · `03b6fa14`,
   N-72(전역 · 되살린 멤버 대입 순서) `36a6560a`, 리뷰가 찾은 N-75(부분 이동 상태를 cancel pad 서명에 넣음) `03b6fa14`를 고쳤다.
   남은 공통 버그는 등록부 N-65 · N-67 · N-69 ~ N-71 · N-73.
-- 컴파일 시간(진행 중): `6a3cbe44` 선형 주사 배정, `5e1513eb` 함수 사이 버퍼 재사용(`Compiler.mir_cache`) · 정렬 없는 배정 ·
+- 컴파일 시간: 인라인 켠 기본 빌드끼리는 fmt `cyber compile` 22.2 → 22.8 ms(+2.8%)로 예산 5% 안(2026-12-15, `a4b74347`).
+  인라인 끈 빌드끼리는 +10.4%. MIR 고유 비용(내리기 약 480, 배정 약 430 샘플)이 고르게 퍼져 있어 작은 고침으로는 더 줄지 않는다.
+  2단계(MIR 인라인, 인자 칸 합치기)에서 다시 본다. `6a3cbe44` 선형 주사 배정, `5e1513eb` 함수 사이 버퍼 재사용(`Compiler.mir_cache`) · 정렬 없는 배정 ·
   고정점 라운드 줄이기. 인라인 끈 빌드끼리 fmt `cyber compile` +16.5% → +10.9%, 실행(덤프 없음) +14.1% → +11.5%, 예산 5%.
   기록은 계획 8절 "컴파일 시간 줄이기". Fable 리뷰 버그 없음. 할당 줄이기는 한계에 왔고 지점 배치 증분화는 효과가 없어 되돌렸다.
   남은 MIR 고유 비용: 내리기 약 530, 배정 약 420(데이터 흐름 · 구간 약 270), `setSiteLayout` 약 150 샘플(fmt 500회). 다음 후보는
   패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
   프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes), scratchpad의 `prof.sh <bin> <name>`(500회 기록 · 집계), `children.py`,
   `leaf.py`, `callers2.py`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
-- 그 뒤 덮는 범위: 함수 값 · 함수 포인터 호출, `extern`, trait 호출, 전역, main 블록, 람다 · 제너레이터.
+- 그 뒤 덮는 범위: `extern` 호출 · extern 함수 포인터, 람다(클로저 `Rvalue.closure`), 전역(`global_addr`), trait 호출, main 블록,
+  제너레이터 · `await`.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령
   - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는

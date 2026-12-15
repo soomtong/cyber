@@ -564,6 +564,8 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   같게). 검증기는 결과 자리 타입을 함수 포인터 시그니처의 반환 타입과 대조한다.
 - `cyber -v`의 실행 추적이 디스패치 `call_host`에서 panic하던 것(`bytecode.write_inst`가 선언된 호스트 함수만 찾음)을 고쳤다. 두
   경로 공통, 추적 출력만의 결함.
+- Fable 리뷰: MIR만의 버그 없음. 두 경로 공통의 기존 결함 N-77(extern 콜백 안 VM 스택 성장 crash) · N-78(본문 있는 `#[extern]`
+  함수의 직접 호출이 메시지 없는 EvalError) 등록. extern 포인터 호출의 지점 포인터 배치는 N-77 때문에 실행으로 확인하지 못했다.
 - 시험: `ffi/ffi.cy` 끝의 `call_externs`(직접 · 포인터 · 콜백 인자 · void 호출), `ffi/variadic.cy` 끝의 `fmt_pair`(가변 인자 변형).
 - 예제 셋에서 트리 경로에 남는 것 83 → 52. 까닭은 람다 6, `await` · `fiber_resume` 12, 전역 6, `field` 5, `init` 4,
   `declare_local void` 4, `call result void` 4 등.

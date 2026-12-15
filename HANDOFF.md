@@ -106,11 +106,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   평가 · double free)은 N-66과 함께 고침. 2026-12-15에 N-74(`^T` 수신자의 `@set_index` · `@set` 이중 호출) `194bdb78` · `03b6fa14`,
   N-72(전역 · 되살린 멤버 대입 순서) `36a6560a`, 리뷰가 찾은 N-75(부분 이동 상태를 cancel pad 서명에 넣음) `03b6fa14`를 고쳤다.
   남은 공통 버그는 등록부 N-65 · N-67 · N-69 ~ N-71 · N-73.
-- 컴파일 시간(진행 중): `6a3cbe44` 선형 주사 배정 · 순서 한 번 · 비트셋 한 덩어리 · 배열 두 배 증가로 인라인 끈 빌드끼리 fmt
-  +16.5% → +13.0%(21.4 → 24.2 ms), 예산 5%. 기록은 계획 8절 "컴파일 시간 줄이기". Fable 리뷰는 버그 없음, 권고(pad 사용 검사 `checkSideUses`, side 코드 단언 둘)를 반영.
-  다음 후보: 내리기(약 765 표본: 문장 단위 `push`, `lowerCall` · `lowerInto`, cancel pad 다시 내리기), 블록 생성의 호출 쪽
-  (`setSiteLayout`, `get_uniq_ptr_layout`는 트리 경로와 같은 비용). 프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes),
-  scratchpad의 `agg.py` · `children.py`가 표를 모은다. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0).
+- 컴파일 시간(진행 중): `6a3cbe44` 선형 주사 배정, `5e1513eb` 함수 사이 버퍼 재사용(`Compiler.mir_cache`) · 정렬 없는 배정 ·
+  고정점 라운드 줄이기. 인라인 끈 빌드끼리 fmt `cyber compile` +16.5% → +10.9%, 실행(덤프 없음) +14.1% → +11.5%, 예산 5%.
+  기록은 계획 8절 "컴파일 시간 줄이기". Fable 리뷰 버그 없음. 할당 줄이기는 한계에 왔고 지점 배치 증분화는 효과가 없어 되돌렸다.
+  남은 MIR 고유 비용: 내리기 약 530, 배정 약 420(데이터 흐름 · 구간 약 270), `setSiteLayout` 약 150 샘플(fmt 500회). 다음 후보는
+  패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
+  프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes), scratchpad의 `prof.sh <bin> <name>`(500회 기록 · 집계), `children.py`,
+  `leaf.py`, `callers2.py`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
 - 그 뒤 덮는 범위: 함수 값 · 함수 포인터 호출, `extern`, trait 호출, 전역, main 블록, 람다 · 제너레이터.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령

@@ -323,6 +323,7 @@ const Gen = struct {
         const order = self.order;
         // The index of each block in `order` (the blocks that the entry does not reach are not set).
         const order_at = try take(u32, alloc, &cache.order_at, nb);
+        if (cy.Trace) @memset(order_at, std.math.maxInt(u32));
         for (order, 0..) |b, i| order_at[b] = @intCast(i);
         var changed = true;
         while (changed) {
@@ -336,6 +337,8 @@ const Gen = struct {
                 while (it.next()) |succ| {
                     if (!cur.subsetOf(ins[succ])) {
                         ins[succ].setUnion(cur);
+                        // The layout has every successor of its blocks (the other entries are of an earlier function).
+                        std.debug.assert(!cy.Trace or order_at[succ] != std.math.maxInt(u32));
                         if (order_at[succ] <= i) changed = true;
                     }
                 }

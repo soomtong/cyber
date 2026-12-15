@@ -1,6 +1,6 @@
 """Inclusive and self sample counts per function.
 
-    python3 src/tools/profile/agg.py <profile.xml> [name-substring]
+    python3 src/tools/profile/aggregate.py <profile.xml> [name-substring]
 
 The substring filters the inclusive list.
 """

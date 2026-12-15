@@ -4,7 +4,7 @@
 #   src/tools/profile/record.sh <cyber-bin> <out-dir> [runs] [-- cyber args...]
 #
 # Default: 500 runs of `compile examples/fmt.cy`. Writes <out-dir>/trace.trace and <out-dir>/profile.xml, then
-# prints the inclusive and self sample counts of the cyber process (agg.py). One sample is 1 ms, so a count over
+# prints the inclusive and self sample counts of the cyber process (aggregate.py). One sample is 1 ms, so a count over
 # the runs is ms per run times runs/1000. Build the binary with `-Dstrip=false` so the frames have names
 # (docs/dev-notes.md "교차 시험 · 측정 요령"). Run from the repository root, with no other heavy work.
 set -euo pipefail
@@ -40,4 +40,4 @@ sleep 2
 
 xctrace export --input "$OUT/trace.trace" \
   --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' > "$OUT/profile.xml"
-python3 "$DIR/agg.py" "$OUT/profile.xml"
+python3 "$DIR/aggregate.py" "$OUT/profile.xml"

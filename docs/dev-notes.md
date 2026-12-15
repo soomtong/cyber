@@ -102,7 +102,7 @@
 - 측정 요령: 태그 worktree를 scratchpad에 만들고 `zig build cli -Doptimize=ReleaseSafe -p <dir>`, `hyperfine -N`. 프로파일은
   `-Dstrip=false` 빌드를 `xctrace record --template 'Time Profiler' --all-processes` 중에 500번 돌리고 time-profile 표를
   집계한다(1 ms 샘플 = 실행당 ms). `src/tools/profile/record.sh <bin> <out-dir> [runs] [-- args]`가 기록 · 내보내기 · 집계
-  (`agg.py`)를 하고, 내보낸 표는 `children.py`(함수 아래 callee별), `leaf.py`(잎 함수), `callers.py`(잎의 호출자,
+  (`aggregate.py`)를 하고, 내보낸 표는 `children.py`(함수 아래 callee별), `leaf.py`(잎 함수), `callers.py`(잎의 호출자,
   `--skip-alloc`)로 나눠 본다.
 - Windows: `es@192.168.219.111`, 키 `~/.ssh/id_ed25519_godot`. 늘 켜져 있지 않으니 필요하면 사용자에게 켜 달라고 한다.
   scratchpad의 `wintest.sh`가 교차 빌드 · 전송 · 파일별 `timeout 120` 실행을 한다(zsh에서는 파일 목록을 `${=T}`로).

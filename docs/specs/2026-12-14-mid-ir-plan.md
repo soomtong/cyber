@@ -570,9 +570,21 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 예제 셋에서 트리 경로에 남는 것 83 → 52. 까닭은 람다 6, `await` · `fiber_resume` 12, 전역 6, `field` 5, `init` 4,
   `declare_local void` 4, `call result void` 4 등.
 
+열 번째 조각(2026-12-15): 전역
+
+- 전역 읽기(`global`) · 쓰기(`set_global`) · 필드(`H.x`, `H.y = v`) · `&G`. `global_addr` rvalue를 `Ptr[void]` 임시에 넣고, 그
+  pointee를 오프셋 0의 필드(전역 값 타입)로 읽고 쓴다(`mir_lower.globalPlace`). 트리 경로처럼 주소를 먼저, 값을 나중에
+  계산한다. 주소 명령(관리 값 전역은 spawn 스레드에서 panic하는 `global_addr`, 그 밖에는 재배치를 단 `const_64`)은
+  `bc_emit.pushGlobalAddr`로 옮겨 두 경로가 함께 쓴다(`nops` 꼬리표는 `pushNopLabel`).
+- 평가 순서: 지역의 필드는 쓰는 자리에서 읽어도 된다(sema가 호출 둘레의 포인터 읽기를 `_seq` 지역으로 순서 짓는다). 전역은
+  sema가 순서 짓지 않으므로 전역에서 닿는 필드 · `case`는 그 자리에서 임시로 읽는다(`readsGlobal`). 처음 판은 `H.x + bump()`를
+  `bump` 뒤에 읽어 트리 경로와 결과가 달랐다(102 대 202).
+- 시험 `functions/call_globals.cy`(호출 둘레의 읽기 순서, 필드, 구조체 대입, `str` · `?^T` 전역, `&G`, 전역 포인터).
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 `global` · `set_global` 까닭으로 남던 함수 147개(고유 이름 기준)가 모두 MIR로 내려간다.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 람다(클로저), trait 호출, `cunion`, 전역(`global_addr`).
+1. 람다(클로저), trait 호출, `cunion`, `void` 값(지역 · 호출 결과 · `Ptr[void]` 읽기).
 2. main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의

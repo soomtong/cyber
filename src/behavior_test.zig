@@ -293,6 +293,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_union_values.cy");
     run.case("functions/call_large_struct_frame.cy");
     run.case("functions/call_vector_values.cy");
+    run.case("functions/call_globals.cy");
     run.case("functions/closure_borrow_stack_grow.cy");
     run.case("functions/payload_borrow_stack_grow.cy");
     run.case("functions/packed_borrow_stack_grow.cy");

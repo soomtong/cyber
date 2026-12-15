@@ -820,12 +820,7 @@ const Gen = struct {
     }
 
     fn genNop(self: *Gen, label: []const u8, node: *ast.Node) !void {
-        const c = self.c;
-        const res = try c.buf.getOrPushConstString(label);
-        const ptr_len = (@as(u64, @intFromPtr(res.slice.ptr)) & 0xffffffffffff) | (@as(u64, res.slice.len) << 48);
-        const pc = c.buf.ops.items.len;
-        try c.pushCode(.nops, &.{ 0, 0, 0, 0 }, node);
-        c.buf.setOpArgU64(pc + 1, ptr_len);
+        try emit.pushNopLabel(self.c, label, node);
     }
 
     fn genAssign(self: *Gen, dst_t: *cy.Type, dst: Reg, rv: mir.Rvalue, node: *ast.Node) !void {
@@ -934,6 +929,7 @@ const Gen = struct {
             },
             .undef => {},
             .func_ptr => |f| try emit.gen_funcptr2(c, dst, f.func, node),
+            .global_addr => |g| try emit.pushGlobalAddr(c, dst, g.sym, node),
             .func_union => |f| {
                 // `bc_gen.genFuncUnion`
                 const src = try self.operandReg(f.operand, node);

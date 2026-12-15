@@ -224,6 +224,12 @@ const Lowerer = struct {
                 if (!isValue(data.right.type) or data.field.code != .field) return error.MirUnsupported;
                 try self.lowerInto(try self.lowerPlace(data.field), data.right);
             },
+            .set_global => {
+                // The address first, then the value (`bc_gen.gen_set_global`).
+                const data = stmt.cast(.set_global);
+                if (!isValue(data.expr.type)) return error.MirUnsupported;
+                try self.lowerInto(try self.globalPlace(data.sym, data.expr.type, node), data.expr);
+            },
             .set_ret => {
                 const data = stmt.cast(.set_ret);
                 try self.lowerInto(Place.of(0), data.right);
@@ -590,10 +596,15 @@ const Lowerer = struct {
             .const64 => return self.constant(expr.type, expr.cast(.const64).val),
             .truev => return self.constant(expr.type, 1),
             .falsev => return self.constant(expr.type, 0),
-            // A field of a place is read where it is used, like a local.
+            // A field of a place is read where it is used, like a local. A field of a global is read now, like the
+            // tree generator does (`bc_gen.gen_field`): sema orders the reads of locals around calls (`_seq`),
+            // not of globals, and `H.x + bump()` reads `H.x` before `bump` changes it.
             .field, .case => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
-                return .{ .copy = try self.lowerPlace(expr) };
+                if (!readsGlobal(expr)) return .{ .copy = try self.lowerPlace(expr) };
+                const temp = try self.newTemp(expr.type, expr.node);
+                try self.assign(Place.of(temp), .{ .use = .{ .copy = try self.lowerPlace(expr) } }, expr.node);
+                return .{ .move = Place.of(temp) };
             },
             else => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
@@ -622,6 +633,8 @@ const Lowerer = struct {
             .local, .const8, .const16, .const32, .const64, .truev, .falsev, .field, .case => {
                 return .{ .use = try self.lowerOperand(expr) };
             },
+            // Read through its address (`bc_gen.gen_global`).
+            .global => return .{ .use = .{ .copy = try self.lowerPlace(expr) } },
             .deref => {
                 // `(&x).*` of a value local is `x` (`bc_gen.gen_deref`).
                 const inner = expr.cast(.deref).expr;
@@ -832,6 +845,8 @@ const Lowerer = struct {
                 var inner = expr.cast(.address_of).expr;
                 while (inner.code == .bitcast) inner = inner.cast(.bitcast).expr;
                 switch (inner.code) {
+                    // `&G` (`bc_gen.gen_addr_global`).
+                    .global => return .{ .global_addr = .{ .sym = inner.cast(.global).sym, .type = expr.type } },
                     // `&x` of a local: its registers (`bc_gen.genAddressOf2`).
                     .local => {
                         const local = try self.irLocal(inner.cast(.local).id);
@@ -1122,6 +1137,7 @@ const Lowerer = struct {
     fn lowerPlace(self: *Lowerer, expr: *ir.Expr) Error!Place {
         switch (expr.code) {
             .local => return Place.of(try self.irLocal(expr.cast(.local).id)),
+            .global => return self.globalPlace(expr.cast(.global).sym, expr.type, expr.node),
             .field => {
                 const data = expr.cast(.field);
                 const rec_t = data.rec.type;
@@ -1213,6 +1229,18 @@ const Lowerer = struct {
             },
             else => return self.derefPlace(try self.lowerPtrLocal(ptr)),
         }
+    }
+
+    /// The value of a global, `t`: the pointee of a temporary that holds its address (`bc_gen.gen_global`). The
+    /// address is a `Ptr[void]`, read as `t` at offset 0.
+    fn globalPlace(self: *Lowerer, sym: *cy.Sym, t: *cy.Type, node: *ast.Node) Error!Place {
+        const ptr_t = self.c.sema.ptr_void_t;
+        const temp = try self.newTemp(ptr_t, node);
+        try self.assign(Place.of(temp), .{ .global_addr = .{ .sym = sym, .type = ptr_t } }, node);
+        const proj = try self.alloc().alloc(mir.Proj, 2);
+        proj[0] = .deref;
+        proj[1] = .{ .field = .{ .offset = 0, .type = t } };
+        return .{ .local = temp, .proj = proj };
     }
 
     /// `ptr.*`
@@ -1344,6 +1372,20 @@ fn stripBitcast(expr: *ir.Expr) *ir.Expr {
 }
 
 /// A local, a constant, or a field or a `p.*` of one: reading it runs no code.
+/// A field or a case of a global, or of a value reached from one.
+fn readsGlobal(e: *ir.Expr) bool {
+    var cur = e;
+    while (true) {
+        cur = switch (cur.code) {
+            .global => return true,
+            .field => cur.cast(.field).rec,
+            .case => cur.cast(.case).child,
+            .deref => cur.cast(.deref).expr,
+            else => return false,
+        };
+    }
+}
+
 fn isPlainOperand(e: *ir.Expr) bool {
     return switch (e.code) {
         .local, .const8, .const16, .const32, .const64, .truev, .falsev => true,

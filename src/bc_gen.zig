@@ -292,11 +292,7 @@ fn gen_nop_label(c: *Chunk, stmt: *ir.NopLabel, node: *ast.Node) !void {
 }
 
 fn genNopLabel2(c: *Chunk, label: []const u8, node: *ast.Node) !void {
-    const res = try c.buf.getOrPushConstString(label);
-    const ptr_len = (@as(u64, @intFromPtr(res.slice.ptr)) & 0xffffffffffff) | (@as(u64, res.slice.len) << 48);
-    const pc = c.buf.ops.items.len;
-    try c.pushCode(.nops, &.{ 0, 0, 0, 0 }, node);
-    c.buf.setOpArgU64(pc + 1, ptr_len);
+    try emit.pushNopLabel(c, label, node);
 }
 
 fn mainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
@@ -427,28 +423,8 @@ fn gen_addr_of(c: *Chunk, expr: *ir.AddressOf, cstr: Cstr, node: *ast.Node) !Gen
 }
 
 fn gen_addr_global(c: *Chunk, global: *cy.Sym, cstr: Cstr, node: *ast.Node) !GenValue {
-    const global_id = c.compiler.genSymMap.get(global).?.varSym.id;
-
     const dst = try emit.selectReg(c, c.sema.ptr_void_t, cstr, node);
-    if (cy.Trace) {
-        var buf: [128]u8 = undefined;
-        const label = try std.mem.print(&buf, "&global {s}", .{global.name()});
-        try genNopLabel2(c, label, node);
-    }
-    const pc = c.buf.len();
-    if (global.type != .extern_var and global.getValueType().?.isManaged()) {
-        // A global that holds heap values belongs to the main thread: `global_addr` panics in a spawned thread.
-        // See `docs/decisions/project_spawn_globals.md`.
-        try c.pushFCode(.global_addr, &.{dst.reg, 0, 0, 0, 0, 0, 0, 0}, node);
-        c.buf.setOpArgU48(pc + 6, @intCast(@intFromPtr(global)));
-    } else {
-        try c.pushCode(.const_64, &.{dst.reg, 0, 0, 0, 0}, node);
-    }
-    if (global.type == .extern_var) {
-        try c.rt_relocations.append(c.alloc, .{ .kind = .global, .pc = pc + 2, .data = .{ .global = global_id } });
-    } else {
-        try c.relocations.append(c.alloc, .{ .kind = .global, .pc = pc + 2, .data = .{ .global = global_id } });
-    }
+    try emit.pushGlobalAddr(c, dst.reg, global, node);
     return dst;
 }
 

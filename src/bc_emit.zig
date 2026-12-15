@@ -404,6 +404,39 @@ pub fn completeFunc(c: *cy.Compiler, id: u32, func: *cy.Func, sym: cy.vm.FuncSym
     c.vm.funcSyms.items[id] = sym;
 }
 
+/// A `nops` with a label that the bytecode dump shows.
+pub fn pushNopLabel(c: *Chunk, label: []const u8, node: *ast.Node) !void {
+    const res = try c.buf.getOrPushConstString(label);
+    const ptr_len = (@as(u64, @intFromPtr(res.slice.ptr)) & 0xffffffffffff) | (@as(u64, res.slice.len) << 48);
+    const pc = c.buf.ops.items.len;
+    try c.pushCode(.nops, &.{ 0, 0, 0, 0 }, node);
+    c.buf.setOpArgU64(pc + 1, ptr_len);
+}
+
+/// The address of a global into `dst`, through a relocation.
+pub fn pushGlobalAddr(c: *Chunk, dst: Reg, global: *cy.Sym, node: *ast.Node) !void {
+    const global_id = c.compiler.genSymMap.get(global).?.varSym.id;
+    if (cy.Trace) {
+        var buf: [128]u8 = undefined;
+        const label = try std.mem.print(&buf, "&global {s}", .{global.name()});
+        try pushNopLabel(c, label, node);
+    }
+    const pc = c.buf.len();
+    if (global.type != .extern_var and global.getValueType().?.isManaged()) {
+        // A global that holds heap values belongs to the main thread: `global_addr` panics in a spawned thread.
+        // See `docs/decisions/project_spawn_globals.md`.
+        try c.pushFCode(.global_addr, &.{dst, 0, 0, 0, 0, 0, 0, 0}, node);
+        c.buf.setOpArgU48(pc + 6, @intCast(@intFromPtr(global)));
+    } else {
+        try c.pushCode(.const_64, &.{dst, 0, 0, 0, 0}, node);
+    }
+    if (global.type == .extern_var) {
+        try c.rt_relocations.append(c.alloc, .{ .kind = .global, .pc = pc + 2, .data = .{ .global = global_id } });
+    } else {
+        try c.relocations.append(c.alloc, .{ .kind = .global, .pc = pc + 2, .data = .{ .global = global_id } });
+    }
+}
+
 pub fn push_addr(c: *Chunk, dst: Reg, reg: Reg, node: *ast.Node) !void {
     try c.pushCode(.addr, &.{ dst, reg }, node);
 }

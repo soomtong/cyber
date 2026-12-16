@@ -608,6 +608,15 @@ const Lowerer = struct {
         switch (expr.code) {
             .voidv, .local, .undef => {},
             .call, .call_ptr, .call_union, .call_trait => try self.lowerAnyCall(expr, null),
+            // A struct with no size: the fields in order, each with no size either.
+            .init => {
+                if (expr.type.kind() != .struct_t or expr.type.size() != 0) return error.MirUnsupported;
+                const data = expr.cast(.init);
+                for (data.args[0..data.nargs]) |arg| {
+                    if (arg.type.size() != 0) return error.MirUnsupported;
+                    try self.lowerVoid(arg);
+                }
+            },
             // The pointer is evaluated, nothing is read.
             .deref => try self.lowerDiscard(expr.cast(.deref).expr),
             .field, .case => {
@@ -699,6 +708,14 @@ const Lowerer = struct {
                 const args = data.args[0..data.nargs];
                 switch (expr.type.kind()) {
                     .option, .result, .choice => return self.lowerInitCase(expr.type, args),
+                    // A C union: one case at offset 0, no tag (`bc_gen.gen_init_to`).
+                    .c_union => {
+                        if (args.len != 1 or args[0].code != .init_case) return error.MirUnsupported;
+                        const case = args[0].cast(.init_case);
+                        if (!isValue(case.child.type)) return error.MirUnsupported;
+                        const ops = try self.lowerArgs(&.{case.child});
+                        return .{ .aggregate = .{ .kind = .init_case, .type = expr.type, .case = case.case, .operands = ops } };
+                    },
                     .vector => {
                         const vec = expr.type.cast(.vector);
                         // The offsets of `store` are 16 bits.
@@ -809,7 +826,13 @@ const Lowerer = struct {
             .lift => {
                 // A new heap box with the value moved in (`bc_gen.gen_lift`).
                 const child = expr.cast(.lift).child;
-                if (!isValue(child.type) or expr.type.getRefLikeChild() != child.type) return error.MirUnsupported;
+                if (expr.type.getRefLikeChild() != child.type) return error.MirUnsupported;
+                if (child.code == .init and child.type.kind() == .struct_t and child.type.size() == 0) {
+                    // A struct with no size (`^Add{}`): its fields only run, and the box has nothing to write.
+                    try self.lowerVoid(child);
+                    return .{ .aggregate = .{ .kind = .init, .type = child.type, .box = expr.type } };
+                }
+                if (!isValue(child.type)) return error.MirUnsupported;
                 if (child.code == .init) {
                     // The fields go straight into the box: a large struct needs no registers of its own.
                     var rv = try self.lowerRvalue(child);
@@ -1276,12 +1299,17 @@ const Lowerer = struct {
                 const fields = rec_base.fields() orelse return error.MirUnsupported;
                 const field = fields[data.idx];
                 // The payload of a choice, an option or a result has the type of the case that is read
-                // (`sema_access.semaUnwrapResultNoCheck`).
+                // (`sema_access.semaUnwrapResultNoCheck`). Every case of a C union is at offset 0, read as its
+                // own type (`sema_type` declares the one field as `void`).
                 const is_payload = switch (rec_base.kind()) {
                     .option, .result, .choice => data.idx == 1,
+                    .c_union => true,
                     else => false,
                 };
-                if (field.type != expr.type and !is_payload) return error.MirUnsupported;
+                // The tag of a choice is declared as an `int` and read as the enum `Tag`: the same bits, as
+                // `bc_gen.gen_field` loads the type of the read.
+                const same_bits = isScalar(field.type) and isScalar(expr.type) and field.type.size() == expr.type.size();
+                if (field.type != expr.type and !is_payload and !same_bits) return error.MirUnsupported;
                 const base = if (rec_t.isRefLike())
                     try self.lowerDerefOf(data.rec)
                 else
@@ -1562,7 +1590,7 @@ fn isValue(t: *cy.Type) bool {
         // A trait object: the vtable and the receiver (`&Dyn[T]`, or the counted `^Dyn[T]`, whose destructor
         // the tree IR calls).
         .borrow_trait, .ref_trait => t.size() == 16,
-        .struct_t, .option, .result, .choice, .vector => t.size() > 0,
+        .struct_t, .option, .result, .choice, .vector, .c_union => t.size() > 0,
         else => false,
     };
 }

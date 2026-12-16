@@ -1003,6 +1003,8 @@ const Gen = struct {
         const alloc = self.c.alloc;
         const buf = &self.init_fields;
         buf.clearRetainingCapacity();
+        // A struct with no size (`^Add{}` in a box): nothing to write.
+        if (t.size() == 0) return buf.items;
         switch (t.kind()) {
             .struct_t => return t.cast(.struct_t).fields(),
             // The tag, then the payload of the case at 8.
@@ -1012,6 +1014,8 @@ const Gen = struct {
                     try buf.append(alloc, .{ .sym = undefined, .type = self.body.operandType(ops[1]).?, .offset = 8 });
                 }
             },
+            // A C union: the case at 0. The rest of the union is zeroed with the gaps.
+            .c_union => try buf.append(alloc, .{ .sym = undefined, .type = self.body.operandType(ops[0]).?, .offset = 0 }),
             // The elements in order. The rest of the vector is zeroed with the gaps.
             .vector => {
                 const elem_t = t.cast(.vector).elem_t;

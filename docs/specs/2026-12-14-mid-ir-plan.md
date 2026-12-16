@@ -662,9 +662,23 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   인자가 수신자를 쥔 자리를 바꾸면 해제된 객체로 호출) 등록. 스택 이동 뒤 `&Dyn[T]`는 필드 · `?&Dyn` · `!&Dyn` · choice · `[2]&Dyn`
   · fiber 스택 · 클로저 캡처 · cancel pad에서 두 경로 모두 통과했다.
 
+열네 번째 조각(2026-12-16): `cunion`, choice 태그, 크기 0 구조체의 `lift`
+
+- 필드 읽기(`lowerPlace`의 `field`)가 선언 타입과 읽는 타입이 다른 두 경우를 받는다. 트리 경로처럼 읽는 타입으로 읽는다
+  (`bc_gen.gen_field`). choice의 태그는 `int`로 선언되고 enum `Tag`로 읽힌다(같은 크기의 스칼라). `cunion`은 필드 하나를
+  `void`로 선언하고(`sema_type`) 모든 case를 오프셋 0에서 그 case의 타입으로 읽는다. 이 까닭(`field`, core의 `@destruct` ·
+  `@copy` · `@eq`)으로 남던 함수가 MIR로 내려간다.
+- `cunion` 값(`isValue`)과 그 `init`(`init_case` aggregate, 피연산자는 payload 하나, `initFields`는 오프셋 0의 case,
+  나머지는 0으로 채움).
+- `^T{}`인 크기 0 구조체(`^Add{}`): 필드는 효과만 평가하고(`lowerVoid`의 `init`), 상자에는 쓸 것이 없다(`initFields`가
+  빈 목록). 예제 `calculator`의 `Calculator :: @init`이 내려간다.
+- 시험 `types/cunion_values.cy`.
+- 크기 0 벡터(`[0]int`, core `**`의 결과, 파일마다 26)와 크기 0 구조체 지역 · 매개변수는 그대로 트리 경로다. 레지스터 없는 값을
+  `void`처럼 다루려면 지역 · 투영 · 호출 인자 전부를 넓혀야 해서 빈도에 비해 크다.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. `cunion`, 크기 0인 벡터(`[3]void`)와 크기 0 구조체 값(`^Add{}`).
+1. 크기 0인 벡터(`[0]int`, `[3]void`)와 크기 0 구조체 값(지역 · 매개변수 · 결과).
 2. main 블록(`persist_main` 이월 지역), 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의

@@ -33,7 +33,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - [x] `d1f507ea` N-87 `^Dyn` 수신자 · `Func` callee를 인자가 바꾸면 UAF: `sema_call.holdCallee`(`project_eval_order.md` 끝 절).
   `-Dmir -Dno-inline` 전체 시험 통과(1,597)
 - Fable 리뷰(커밋마다 하나) 반영:
-  - `b2f67c99` N-89: 결함 없음. 시험에 중첩 · 래핑 cunion을 더하고 docs.md에 정수 case 제약을 적음
+  - `a4f723aa` N-89: 결함 없음. 시험에 중첩 · 래핑 cunion을 더하고 docs.md에 정수 case 제약을 적음
   - `9bf61501` N-87: `^T` 필드를 지역 루트로 분류하던 것(별칭 · 전역으로 바꾸면 UAF), 인자 전 `&&` 빌림, 인자 0개 호출과
     연산자 경로의 trait 호출. 기본 · `-Dmir -Dno-inline` 전체 통과(1,597)
   - `dcd63cb1` f8f34144: 갈래 결과 이동 표시를 관리 타입만, 잡을 때 그 숨은 지역을 다시 살림(`Local.branch_result`, 130개에서

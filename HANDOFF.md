@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-16): MIR 1단계 범위 넓히기(main 블록까지), 다음은 제너레이터
+# HANDOFF (2026-12-17): MIR 1단계 범위 넓히기(제너레이터까지), 다음은 await · fiber
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -21,6 +21,20 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `hash.file`)를 태그 전에 고쳤다(`68cfab2e` · `2d209286`). 다음 릴리스 전에는 master CI가 녹색인지 먼저 본다.
 - cyber.nvim `a55834d` · tars-agent `c3d5228` push함. cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
   하나가 이 변경 전에도 실패함(원인 미조사).
+
+## 완료된 작업 (2026-12-17: MIR 제너레이터)
+
+계획 8절 "열일곱 번째 조각".
+
+- [x] `b3e5c45b` N-94 고침(두 경로 공통): 제너레이터 함수를 함수 값으로 부르면 프레임이 호출자 지역을 덮음. `emit.callRetSlotType`.
+  시험 `concurrency/generator_values.cy`, unreleased 반영
+- [x] `e7831d72` 제너레이터 몸체(`ret_gen` · `yield` · deinit 코드) · 제너레이터 호출 · `gen_next` · `gen_end`를 MIR로. 모델: `return_gen.resume_`,
+  `yield_end`, deinit 블록은 정상 후속의 첫째(명령 바로 뒤 배치, 재개 오프셋은 fixup). 예제의 제너레이터 · main이 모두 MIR로 가고
+  남은 것은 core `await_` · `fiber_resume`뿐. 세 빌드 전체 시험 · `task verify` 통과. Fable 리뷰 반영(deinit 코드를 몸체 뒤에 두면
+  긴 제너레이터에서 `jump`가 닿지 않음)
+- [ ] 사용자 결정 대기: 값으로 끝나는 제너레이터(`return v`)를 `for` · `collect()`로 돌리면 다음 `next`가 'Generator is already
+  done.'으로 panic(두 경로 같음, 매뉴얼에 없음). 선택지: `return v` 뒤 `next`가 `none`을 한 번 더 줌 / 제너레이터의 `return v`를
+  컴파일 오류로(`yield v` 뒤 끝내기) / 지금대로 두고 문서화
 
 ## 완료된 작업 (2026-12-16 밤: MIR main 블록)
 
@@ -197,9 +211,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
   프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes): `src/tools/profile/record.sh <bin> <out-dir>`(500회 기록 · 집계),
   `children.py`, `leaf.py`, `callers.py --skip-alloc`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
-- 그 뒤 덮는 범위(2026-12-16 열여섯 번째 조각 뒤): 제너레이터(`gen_next` · `gen_end` · 제너레이터 호출), `await` ·
-  `fiber_resume` · `suspend_`(core `run` · `await`가 파일마다라 수가 큼). main에 남은 `declare_local PartialVector` · `set_global`.
-  MIR 모델에는 `suspend_` · `return_gen` terminator가 이미 있다(`mir.zig` `Terminator`).
+- 그 뒤 덮는 범위(2026-12-17 열일곱 번째 조각 뒤): `await` · `fiber_resume` · `suspend_`(core `run` · `await`가 파일마다라 수가
+  큼, MIR 모델의 `suspend_` terminator kind `await_` · `suspend_`와 callee `fiber_resume`은 있고 lowering · 생성이 없음). main에 남은
+  `declare_local PartialVector` · `set_global`.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령
   - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는

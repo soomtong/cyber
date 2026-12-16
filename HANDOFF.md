@@ -129,26 +129,26 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   N-64, `project_eval_order.md` "받는 쪽 포인터"). 공통 기존 문제 N-79 · N-80 등록.
 - "열한 번째 조각"(2026-12-15): `void` 값(지역 · 매개변수 · 호출 결과 · `Ptr[void]` 읽기 · `?void` init · `void` 인자)
   `cbf7d901`, 리뷰 반영(`?void` 태그는 상수만, `void` 필드 `init`의 죽은 상수 없앰) `5477dc9c`. Fable 리뷰는 MIR만의 버그 없음, 공통 기존 버그 N-81(`void` 인자 평가 순서 · cancel 누수, `sema_move.seqPushEntry`) · N-82(`void` 전역 컴파일러 panic) 등록. 같은 날 `==`의 error · 오류 집합 · `symbol` · 함수 포인터 `46c93f16`(Fable 리뷰 버그 없음). `void` 자리에 주는 값은 `lowerVoid`로 평가만 하고 대입을 내지 않는다. 모든 파일의 core `@send[void]` ·
-  `@send_bytes[void]` · `Future[void].@receive`가 MIR로 내려간다. 고유 (함수, 까닭) 쌍 390 → 282.
+  `@send_bytes[void]` · `Future[void].@receive`가 MIR로 내려간다. 고유 (함수, 미지원 사유) 쌍 390 → 282.
 - "열두 번째 조각"(2026-12-16): 람다 몸체(클로저 지역 = callee 칸, 캡처 값은 `capN` 투영, `captured` 명령)와 람다 값
   (`func_ptr` · `closure` rvalue, 사본 캡처는 `move`로 `owned_capture_bit`). 계획 8절 "열두 번째 조각". 시험
-  `functions/call_closure_values.cy`. 람다 까닭 206 → 0, 고유 (함수, 까닭) 줄 282 → 219. Fable 리뷰는 MIR만의 버그 없음. 반영:
+  `functions/call_closure_values.cy`. 람다 미지원 사유 206 → 0, 고유 (함수, 미지원 사유) 줄 282 → 219. Fable 리뷰는 MIR만의 버그 없음. 반영:
   캡처 레지스터 0x8000 이상을 두 경로 모두 컴파일 오류로(`emit.checkCaptureReg`, 트리 경로는 segfault였음), 빠져 있던
   `call_void_values.cy` 등록. 공통 기존 버그 N-83(pinned 클로저의 함수 포인터 사본 누수) · N-84(캡처 `^T` 필드의 `&&`) ·
   N-85(캡처 변수의 주소 · 대입이 내부 문구) 등록.
 - "열세 번째 조각"(2026-12-16): trait 객체(`&Dyn[T]` · `^Dyn[T]`, 레지스터 둘)와 trait 호출(callee `trait`) `a52335d3`. 계획 8절
-  "열세 번째 조각". 시험 `functions/call_trait_values.cy`. `declare_local Borrow` 까닭이 없어졌다. 같은 커밋에서 두 경로 공통의
+  "열세 번째 조각". 시험 `functions/call_trait_values.cy`. `declare_local Borrow` 미지원 사유가 없어졌다. 같은 커밋에서 두 경로 공통의
   N-86(스택이 옮겨진 뒤 `&Dyn[T]` 수신자가 해제된 스택을 가리킴, write after free)을 고침(`bc_emit.mark_stack_ptr_bytes`). Fable
   리뷰는 이 조각의 MIR 버그 없음. 반영: MIR 호출 지점의 반환 칸 표시(`mir_bc.markSiteSlot`, 앞 조각부터의 MIR 결함), 공통 N-87 등록.
   재현 파일 `/private/tmp/claude-501/s/277647973355/scratchpad/review_trait/t`.
 - "열네 번째 조각"(2026-12-16): `cunion` 값 · `init`, 필드 읽기의 choice 태그(`int` → enum)와 `cunion` case, 크기 0 구조체의
-  `^T{}` `e18f8d16`. 시험 `types/cunion_values.cy`. `field` 까닭 66 → 0(core `@destruct` · `@copy` · `@eq`). 크기 0 벡터
+  `^T{}` `e18f8d16`. 시험 `types/cunion_values.cy`. `field` 미지원 사유 66 → 0(core `@destruct` · `@copy` · `@eq`). 크기 0 벡터
   (`[0]int`, core `**`)와 크기 0 구조체 지역은 남김. Fable 리뷰는 MIR만의 버그 없음, 공통 기존 결함 N-88 · N-89 등록(뒤에 고침). 같은 날 돌아오지 않는 호출의 대입(`x := r !else fail(..)`) `f68af7cc`:
-  `set_local` 까닭 57 → 0(예제 `main` 29 포함). Fable 리뷰는 MIR 버그 없음, 공통 N-90 · N-91을 찾음(고침).
+  `set_local` 미지원 사유 57 → 0(예제 `main` 29 포함). Fable 리뷰는 MIR 버그 없음, 공통 N-90 · N-91을 찾음(고침).
 - 2026-12-16 집계(`-Dmir -Dno-inline`, 열세 번째 조각 뒤): `fiber_resume` 1,562 · `await_` 887 · `suspend_` 94 · `field` 66 ·
   `gen_next` 64 · `set_local` 57(`main` 29, `@index` 9) · `parameter type FnTuple` 54 · `gen_end void` 33 · `return type Vector` 26 ·
   `call` 17 · `call of a generator` 15. 집계는 `-v` 출력이 커서 약 10분, `rg -a`로 거른다.
-- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 까닭(람다 뒤, 파일마다 센 수): `fiber_resume` 1,554 ·
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 미지원 사유(람다 뒤, 파일마다 센 수): `fiber_resume` 1,554 ·
   `await_` 883(core의 `run` · `await`가 파일마다), `suspend_` 94, `declare_local Borrow` 84, `field` 66(`@destruct` · `@copy` ·
   `@eq`), 제너레이터 `gen_next` 64 · `gen_end` 33, `set_local` 56(`main` 28, `@index` 9), `parameter type FnTuple` 54,
   `return type Vector` 26, `parameter type Ref` 21, `call` 20. 집계 방법은 `fd -e cy . src/test examples | xargs -P 6`로
@@ -173,7 +173,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - 확인 명령
   - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는
     `zig build cli -Dmir -Dno-inline -p zig-out-mir-ni`.
-  - 덮은 범위: Debug `-Dmir` 바이너리에 `-v`를 주면 트리 경로에 남은 함수마다 `mir: ... stays on the tree IR: <까닭>` 한 줄.
+  - 덮은 범위: Debug `-Dmir` 바이너리에 `-v`를 주면 트리 경로에 남은 함수마다 `mir: ... stays on the tree IR: <미지원 사유>` 한 줄.
   - 생성 코드 비교: 같은 최적화 모드로 두 바이너리의 `cyber compile examples/X.cy` 뒤 `python3 src/tools/bc_norm.py diff A B`.
   - 시험: `zig build test -Dmir`(약 15분). 시간: `src/tools/bench_baseline.sh <ReleaseSafe cyber> <out>`, 기준선은 계획 8절 표.
   - trace 빌드는 내린 몸체마다 `mir.verify`가 돌고, 어긋나면 MIR 덤프와 함께 panic한다.

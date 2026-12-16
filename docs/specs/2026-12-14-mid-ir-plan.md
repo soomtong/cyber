@@ -294,7 +294,7 @@ lowering의 규칙
 - 상수 오른쪽 피연산자의 `add` · `wadd`는 `add_i16`(`_ovf`), `and_`는 `and_64`. 비교 · 나눗셈의 폭 확장은 트리 경로처럼
   피연산자 레지스터에서 제자리로.
 - trace 빌드는 내린 몸체마다 `mir.verify`를 돌려 문제가 있으면 MIR 덤프와 함께 panic한다. `-v`로 실행하면 트리 경로에 남은
-  함수와 그 까닭(덮지 못한 첫 트리 IR 노드)을 찍는다.
+  함수와 그 미지원 사유(reason, 덮지 못한 첫 트리 IR 노드)를 찍는다.
 
 확인(2026-12-14, Debug)
 
@@ -352,7 +352,7 @@ Fable 리뷰(2026-12-14)를 반영한 것
 
 확인(Debug, 예제 셋 `fmt` · `port_scanner` · `collatz`, `-Dmir` 인라인 켬)
 
-- 트리 경로에 남는 까닭: 반환 타입 1,021 → 745, 매개변수 타입 727 → 157. 다음은 인라인할 호출 308, `field` 191, 지역 선언 121,
+- 트리 경로에 남는 미지원 사유: 반환 타입 1,021 → 745, 매개변수 타입 727 → 157. 다음은 인라인할 호출 308, `field` 191, 지역 선언 121,
   `lift` 69.
 - 정규화 바이트코드 명령 수: 28,295 → 28,241 · 32,005 → 31,930 · 8,044 → 8,002. 늘어난 함수는 `Ptr[T].+`(+2, 캐스트 임시의 `mov`
   두 개, 아래 3)와 `int.umul` 등 캐스트 함수뿐이다.
@@ -391,7 +391,7 @@ Fable 리뷰(2026-12-14)를 반영한 것
 
 확인(Debug, `-Dmir` 인라인 켬)
 
-- 예제 셋 `fmt` · `port_scanner` · `collatz`에서 트리 경로에 남는 까닭: 반환 타입 745 → 676, 매개변수 타입 157 → 84, `field`
+- 예제 셋 `fmt` · `port_scanner` · `collatz`에서 트리 경로에 남는 미지원 사유: 반환 타입 745 → 676, 매개변수 타입 157 → 84, `field`
   191 → 0. 인라인할 호출 308 → 447(더 깊이 내려가서 만나는 것), `call` 73, `bitcast` 49, 지역 선언 46.
 - 67개 예제의 정규화 바이트코드(직전 `-Dmir` 대비, 예제별 합): 913,249 → 908,520(-4,729). 늘어난 함수는 17개(+1 ~ +3)이고 모두
   호출 지점이다. 인자를 임시에 계산한 뒤 인자 칸으로 `mov`하고(트리 경로는 칸에 바로 계산), 호출 결과를 임시로 옮긴 뒤 쓴다
@@ -415,7 +415,7 @@ Fable 리뷰(2026-12-14)를 반영한 것
 
 확인(Debug, `-Dmir` 인라인 켬)
 
-- 예제 셋 `fmt` · `port_scanner` · `collatz`에서 트리 경로에 남는 까닭: 반환 타입 `^T` 147 · `str` 119 · `Slice` 102, 매개변수 `str`
+- 예제 셋 `fmt` · `port_scanner` · `collatz`에서 트리 경로에 남는 미지원 사유: 반환 타입 `^T` 147 · `str` 119 · `Slice` 102, 매개변수 `str`
   45, `str` 내장 97이 0이 됐다. 남은 것은 인라인할 호출 707, 반환 타입 `Result` 94 · 옵션 43 · 벡터 34, `init` 77(옵션 · choice),
   `lift` 70, 옵션 지역 51, `bitcast` 27.
 - 예제의 정규화 바이트코드(트리 경로 대비): `fmt` 28,295 → 28,126, `collatz` 8,044 → 7,943, `word_count` 11,718 → 11,595. 늘어난
@@ -446,7 +446,7 @@ Fable 리뷰(2026-12-14, 네 번째 조각)를 반영한 것
 - 시험 `functions/call_union_values.cy`.
 
 확인(Debug): `-Dmir -Dno-inline`에서 예제 셋 `fmt` · `port_scanner` · `collatz`의 함수 약 1,900개 중 트리 경로에 남는 것은 약 330개.
-까닭은 벡터 지역 · 반환 87, `binary_op` 36, `extern` 호출 26, 함수 포인터 24, `init` 17, `deref` 17, `call` 16.
+미지원 사유는 벡터 지역 · 반환 87, `binary_op` 36, `extern` 호출 26, 함수 포인터 24, `init` 17, `deref` 17, `call` 16.
 
 Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 
@@ -465,7 +465,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - `-v` 진단에 `binary_op`의 연산자와 타입을 붙였다(`equal_equal Ptr`).
 - 시험 `functions/call_vector_values.cy`, `call_union_values.cy`에 enum · 포인터 비교.
 
-확인(Debug, `-Dmir -Dno-inline`): 예제 셋에서 트리 경로에 남는 것 약 150개. 까닭은 `extern` 호출 32, `deref` 17, 함수 포인터
+확인(Debug, `-Dmir -Dno-inline`): 예제 셋에서 트리 경로에 남는 것 약 150개. 미지원 사유는 `extern` 호출 32, `deref` 17, 함수 포인터
 24, `discard` 11, 함수 값 6, `await` · `fiber_resume` 12.
 
 측정(2026-12-14, `da798426`, M1 Max, ReleaseSafe, 같은 세션에서 트리 → MIR → 트리 순)
@@ -540,7 +540,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   함수 값, 그 뒤 인자(`emit.beginCall`의 `hasCalleeValue`). 결과를 쓰면 `chk_err_set` 동적 검사(`emit.push_chk_err_set_dyn_reg`).
 - 값 만들기: `func_ptr`(`emit.gen_funcptr2`), 함수 포인터를 union으로 싸는 `func`(`fn_union`). 람다(클로저)는 아직 트리 경로.
 - 시험 `functions/call_func_values.cy`.
-- 예제 셋 `fmt` · `port_scanner` · `collatz`(`-Dmir -Dno-inline`)에서 트리 경로에 남는 것 약 150 → 115. 까닭은 `extern` 호출 32,
+- 예제 셋 `fmt` · `port_scanner` · `collatz`(`-Dmir -Dno-inline`)에서 트리 경로에 남는 것 약 150 → 115. 미지원 사유는 `extern` 호출 32,
   `deref` 17, `discard` 13, 람다 6, `await` · `fiber_resume` 12.
 - Fable 리뷰(차등 시험 8개, `src/test` 약 1,500개를 두 경로로): MIR만의 버그 없음. 두 경로 공통의 기존 버그 하나는 등록부 N-76
   (callee인 `Func` 지역을 인자가 바꾸면 use-after-free). 권고대로 검증기가 `.ptr` · `.func_union` 호출의 결과 자리 타입을 callee
@@ -553,7 +553,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - `&(as[T] x)`는 `x`의 주소(`bc_gen.genAddressOf2`의 `bitcast` 갈래).
 - 크기 0인 필드 · `case`를 버리는 문장(`step(n)!`처럼 `!void`를 풀고 버림)은 접힌 레코드의 뿌리만 평가한다(`gen_field`의
   `fold_rec_offset`). `-v` 진단은 버리는 식의 종류와 타입, `deref`는 포인터 타입을 붙인다.
-- 예제 셋에서 트리 경로에 남는 것 약 115 → 90. 까닭은 `extern` 호출 32, 람다 6, `await` · `fiber_resume` 12, 전역 6, 그 밖에 작은 것들.
+- 예제 셋에서 트리 경로에 남는 것 약 115 → 90. 미지원 사유는 `extern` 호출 32, 람다 6, `await` · `fiber_resume` 12, 전역 6, 그 밖에 작은 것들.
 
 아홉 번째 조각(2026-12-15): `extern` 호출과 extern 함수 포인터
 
@@ -567,7 +567,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - Fable 리뷰: MIR만의 버그 없음. 두 경로 공통의 기존 결함 N-77(extern 콜백 안 VM 스택 성장 crash) · N-78(본문 있는 `#[extern]`
   함수의 직접 호출이 메시지 없는 EvalError) 등록. extern 포인터 호출의 지점 포인터 배치는 N-77 때문에 실행으로 확인하지 못했다.
 - 시험: `ffi/ffi.cy` 끝의 `call_externs`(직접 · 포인터 · 콜백 인자 · void 호출), `ffi/variadic.cy` 끝의 `fmt_pair`(가변 인자 변형).
-- 예제 셋에서 트리 경로에 남는 것 83 → 52. 까닭은 람다 6, `await` · `fiber_resume` 12, 전역 6, `field` 5, `init` 4,
+- 예제 셋에서 트리 경로에 남는 것 83 → 52. 미지원 사유는 람다 6, `await` · `fiber_resume` 12, 전역 6, `field` 5, `init` 4,
   `declare_local void` 4, `call result void` 4 등.
 
 열 번째 조각(2026-12-15): 전역
@@ -591,7 +591,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   - 두 경로 공통의 기존 문제는 등록부 N-79(`^T` 전역을 바꾸는 우변의 use-after-free), N-80(`str` 전역 `+`의 왼쪽 읽기 순서).
     트리 경로만의 cancel 누수(`^D{id=susp()}`)는 N-67.
 - 시험 `functions/call_globals.cy`(호출 둘레의 읽기 순서, 필드, 구조체 대입, `str` · `?^T` 전역, `&G`, 전역 포인터).
-- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 `global` · `set_global` 까닭으로 남던 함수 147개(고유 이름 기준)가 모두 MIR로 내려간다.
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 `global` · `set_global` 미지원 사유로 남던 함수 147개(고유 이름 기준)가 모두 MIR로 내려간다.
 
 열한 번째 조각(2026-12-15): `void` 값
 
@@ -607,7 +607,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - Fable 리뷰: MIR만의 버그 없음. 반영한 것: `?void` · `!void` `init`의 태그는 상수만(페이로드를 먼저 평가하므로), `void` 필드가 있는
   구조체 `init`의 죽은 `const_16`(`mir_bc.genInit`). 두 경로 공통의 기존 버그 N-81(`void` 호출 인자가 `_seq`로 끌어올린 뒤 인자보다 늦게
   실행, cancel 누수), N-82(`void` 전역의 컴파일러 panic) 등록.
-- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 고유 (함수, 까닭) 쌍 390 → 282. `void` 까닭(`declare_local void`,
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 고유 (함수, 미지원 사유) 쌍 390 → 282. `void` 미지원 사유(`declare_local void`,
   `call result void`, `void Ptr`, `?void`의 `init`, `parameter type void`)은 없어졌다. `void` 값을 `p.*` · 필드 · 전역에 대입하는 문장(`set_deref` ·
   `set_field` · `set_global`)은 아직 트리 경로다. 예제 셋에서 트리 경로에 남는 함수 46 → 31.
 
@@ -631,7 +631,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   피연산자에 `Heap.owned_capture_bit`를 단다(클로저가 그 참조를 넘겨받음). `pinned`는 rvalue에 둔다.
 - 시험 `functions/call_closure_values.cy`(캡처 없는 람다, `^T` · 사본 · 빌림 캡처, 캡처한 값을 인자로, 캡처한 `^T` 구조체의
   필드 읽기 · 쓰기, 루프 · 람다 안의 클로저).
-- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 람다 까닭(206)이 없어졌고, 트리 경로에 남는 고유 (함수, 까닭) 줄은 282 → 219.
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 람다 미지원 사유(206)가 없어졌고, 트리 경로에 남는 고유 (함수, 미지원 사유) 줄은 282 → 219.
 - 생성 코드(인라인 켬, 트리 경로 대비): 예제 셋 fmt 28,265 → 27,638 · port_scanner 31,979 → 31,787 · collatz 8,038 → 7,937.
   함수 union 호출(`call_union`)이 있는 람다 몸체는 명령 1 ~ 3개 늘어난다. 인자 · 결과를 임시를 거쳐 옮기는 아래 3의 `mov`다.
 - Fable 리뷰: MIR만의 버그 없음. 트리 경로는 사본이 아닌 캡처의 레지스터를 검사하지 않아 0x8000 이상이면 `owned_capture_bit`로
@@ -650,7 +650,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   자리가 `ret`인지 본다.
 - 시험 `functions/call_trait_values.cy`(`&Dyn` · `^Dyn`, 매개변수 · 결과 · 필드 · 리스트의 trait 객체, 구조체 · `str` · `!int` 결과,
   기본 메서드, trait 객체와 인자의 평가 순서).
-- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 `declare_local Borrow`(trait 기본 메서드의 `self` 등) 까닭이 없어졌다. 예제
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 `declare_local Borrow`(trait 기본 메서드의 `self` 등) 미지원 사유가 없어졌다. 예제
   `calculator`의 `Calculator :: @init`은 이제 `^Add{}`(크기 0 구조체의 `lift`)에서 멈춘다.
 - 생성 코드(인라인 켬): trait 함수의 늘어난 명령은 아래 3의 `mov`(인자 · 결과를 임시로)뿐이다. 예제 셋 fmt는 27,638 그대로.
 - 같은 날 두 경로 공통의 기존 결함 N-86을 고쳤다: 프레임 포인터 배치가 `&Dyn[T]`의 수신자(두 번째 레지스터)를 표시하지 않아 스택이
@@ -666,7 +666,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 
 - 필드 읽기(`lowerPlace`의 `field`)가 선언 타입과 읽는 타입이 다른 두 경우를 받는다. 트리 경로처럼 읽는 타입으로 읽는다
   (`bc_gen.gen_field`). choice의 태그는 `int`로 선언되고 enum `Tag`로 읽힌다(같은 크기의 스칼라). `cunion`은 필드 하나를
-  `void`로 선언하고(`sema_type`) 모든 case를 오프셋 0에서 그 case의 타입으로 읽는다. 이 까닭(`field`, core의 `@destruct` ·
+  `void`로 선언하고(`sema_type`) 모든 case를 오프셋 0에서 그 case의 타입으로 읽는다. 이 미지원 사유(`field`, core의 `@destruct` ·
   `@copy` · `@eq`)으로 남던 함수가 MIR로 내려간다.
 - `cunion` 값(`isValue`)과 그 `init`(`init_case` aggregate, 피연산자는 payload 하나, `initFields`는 오프셋 0의 case,
   나머지는 0으로 채움).
@@ -677,7 +677,7 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 크기 0 벡터(`[0]int`, core `**`의 결과, 파일마다 26)와 크기 0 구조체 지역 · 매개변수는 그대로 트리 경로다. 레지스터 없는 값을
   `void`처럼 다루려면 지역 · 투영 · 호출 인자 전부를 넓혀야 해서 빈도에 비해 크다.
 - 같은 날: 돌아오지 않는 호출을 값 자리에 주는 대입(`x := r !else fail(..)`, `?else usage()`). 자리에는 값이 닿지 않으므로
-  호출만 내린다(`lowerInto`, `void` 자리와 같음). 까닭 `set_local`로 남던 예제 `main`(ciphers · shapes 등 29)이 내려간다. 시험
+  호출만 내린다(`lowerInto`, `void` 자리와 같음). 미지원 사유 `set_local`로 남던 예제 `main`(ciphers · shapes 등 29)이 내려간다. 시험
   `functions/call_never_assign.cy`.
 
 남은 것(덮는 범위를 넓힐 순서)

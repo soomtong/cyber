@@ -149,7 +149,7 @@ const Lowerer = struct {
         const body = self.body;
         const ret_t = func.sig.ret;
         // A `-> never` function ends with a `trap` or a call that does not return.
-        if (ret_t.kind() != .void and ret_t.kind() != .never and !isValue(ret_t)) {
+        if (ret_t.kind() != .never and !isVoid(ret_t) and !isValue(ret_t)) {
             self.fail = "return type";
             self.fail_type = ret_t;
             return error.MirUnsupported;
@@ -226,7 +226,7 @@ const Lowerer = struct {
             },
             .set_deref => {
                 const data = stmt.cast(.set_deref);
-                if (!isValue(data.right.type)) return error.MirUnsupported;
+                if (!isValue(data.right.type) and !isVoid(data.right.type)) return error.MirUnsupported;
                 // The pointer first, then the value (`bc_gen.gen_set_deref`).
                 if (data.ptr.type.getRefLikeChild() != data.right.type) return error.MirUnsupported;
                 try self.lowerInto(try self.lowerDerefOf(data.ptr), data.right);
@@ -234,12 +234,14 @@ const Lowerer = struct {
             .set_field => {
                 // The receiver first, then the value (`bc_gen.gen_set_field`).
                 const data = stmt.cast(.set_field);
-                if (!isValue(data.right.type) or data.field.code != .field) return error.MirUnsupported;
+                if ((!isValue(data.right.type) and !isVoid(data.right.type)) or data.field.code != .field) return error.MirUnsupported;
                 try self.lowerInto(try self.lowerPlace(data.field), data.right);
             },
             .set_global => {
                 // The address first, then the value (`bc_gen.gen_set_global`).
                 const data = stmt.cast(.set_global);
+                // `global foo int = panic('boom')`: the call does not return, nothing is written.
+                if (data.expr.type.kind() == .never and isCall(data.expr)) return self.lowerAnyCall(data.expr, null);
                 if (!isValue(data.expr.type)) return error.MirUnsupported;
                 try self.lowerInto(try self.globalPlace(data.sym, data.expr.type, node), data.expr);
             },
@@ -610,9 +612,9 @@ const Lowerer = struct {
         switch (expr.code) {
             .voidv, .local, .undef => {},
             .call, .call_ptr, .call_union, .call_trait => try self.lowerAnyCall(expr, null),
-            // A struct with no size: the fields in order, each with no size either.
+            // A struct or vector with no size: the fields or elements in order, each with no size either.
             .init => {
-                if (expr.type.kind() != .struct_t or expr.type.size() != 0) return error.MirUnsupported;
+                if (!isVoid(expr.type) or expr.type.kind() == .void) return error.MirUnsupported;
                 const data = expr.cast(.init);
                 for (data.args[0..data.nargs]) |arg| {
                     if (arg.type.size() != 0) return error.MirUnsupported;
@@ -757,7 +759,8 @@ const Lowerer = struct {
             .unwrap_addr => {
                 // `bc_gen.genUnwrapAddr`
                 const data = expr.cast(.unwrap_addr);
-                if (!isScalar(data.choice.type)) return error.MirUnsupported;
+                // The choice is behind a pointer: a borrow, or a `^T` (`res.root.?.!root`), which is only read.
+                if (!isScalar(data.choice.type) and !data.choice.type.isRefPointer()) return error.MirUnsupported;
                 return .{ .unwrap_addr = .{ .operand = try self.lowerOperand(data.choice), .tag = data.tag, .type = expr.type } };
             },
             // A value with no content: no code (`bc_gen.gen_undef`).
@@ -903,6 +906,12 @@ const Lowerer = struct {
                         return self.binop2(.xor, data.left, data.right);
                     },
                     .equal_equal, .bang_equal => {
+                        // `void` values are always equal: both sides run, nothing is compared (`emit.pushCmp`).
+                        if (data.leftT.kind() == .void) {
+                            try self.lowerVoid(data.left);
+                            try self.lowerVoid(data.right);
+                            return .{ .use = .{ .constant = .{ .type = expr.type, .bits = @intFromBool(data.op == .equal_equal) } } };
+                        }
                         if (!isEqComparable(data.leftT)) return error.MirUnsupported;
                         const cond: ir.Condition = if (data.op == .equal_equal) .eq else .ne;
                         const left = try self.lowerLeft(data.left, data.right);
@@ -919,14 +928,18 @@ const Lowerer = struct {
             .cmp => {
                 const data = expr.cast(.cmp);
                 if (data.left.type.isRefLike()) return error.MirUnsupported;
-                // A range case compares a narrow control with an `int` constant: the operands differ.
-                if (data.left.type != data.right.type) return error.MirUnsupported;
                 switch (data.cond) {
                     .eq, .ne => return error.MirUnsupported,
                     else => {},
                 }
                 const left = try self.lowerLeft(data.left, data.right);
-                const right = try self.lowerOperand(data.right);
+                var right = try self.lowerOperand(data.right);
+                if (data.left.type != data.right.type) {
+                    // A range case compares a narrow control with an `int` constant. The tree generator extends
+                    // both registers by the width of the left (`bc_gen.genCompare`): the constant is given that type.
+                    if (right != .constant or intBits(data.left.type) == 0 or intBits(data.right.type) == 0) return error.MirUnsupported;
+                    right.constant.type = data.left.type;
+                }
                 return .{ .compare = .{ .cond = data.cond, .left = left, .right = right } };
             },
             .neg => return self.unop(.neg, expr.cast(.neg).expr),
@@ -971,6 +984,16 @@ const Lowerer = struct {
                         const op = try self.lowerOperand(ptr);
                         if (ptr.type == expr.type) return .{ .use = op };
                         return .{ .cast = .{ .op = .bitcast, .operand = op, .to = expr.type } };
+                    },
+                    // `&n.next.?` of a `?^T`: the payload is the option itself, after the check that it is not
+                    // `none` (`bc_gen.genAddressOf2`, N-13).
+                    .unwrap_nz => {
+                        const opt = inner.cast(.unwrap_nz).option;
+                        if (!isZeroUnion(opt.type) or inner.type.size() != 8) return error.MirUnsupported;
+                        const place = try self.lowerPlace(opt);
+                        const check = try self.newTemp(inner.type, expr.node);
+                        try self.assign(Place.of(check), .{ .cast = .{ .op = .unwrap_nz, .operand = .{ .copy = place }, .to = inner.type } }, expr.node);
+                        return .{ .borrow = .{ .kind = borrowKind(expr.type), .place = place, .type = expr.type } };
                     },
                     // `&x.f`, `&p.f`: the address of a field (`bc_gen.genAddressOfField`).
                     .field, .case => {
@@ -1071,10 +1094,7 @@ const Lowerer = struct {
         const ret_t = func.sig.ret;
         const ret_ok = if (dest != null)
             isValue(ret_t) and call.base.type == ret_t
-        else switch (ret_t.kind()) {
-            .void, .never => true,
-            else => isValue(ret_t),
-        };
+        else ret_t.kind() == .never or isVoid(ret_t) or isValue(ret_t);
         if (!ret_ok) {
             self.fail = "call result";
             self.fail_type = ret_t;
@@ -1132,10 +1152,7 @@ const Lowerer = struct {
         const ret_t = expr.type;
         const ret_ok = if (dest != null)
             isValue(ret_t) and self.body.placeType(dest.?).? == ret_t
-        else switch (ret_t.kind()) {
-            .void, .never => true,
-            else => isValue(ret_t),
-        };
+        else ret_t.kind() == .never or isVoid(ret_t) or isValue(ret_t);
         if (!ret_ok) {
             self.fail = "call result";
             self.fail_type = ret_t;
@@ -1241,7 +1258,10 @@ const Lowerer = struct {
         self.cur = block;
         self.in_pad = true;
         try self.lowerStmts(head);
-        if (self.cur != null) return error.MirUnsupported;
+        if (self.cur != null) {
+            self.fail = "cancel pad falls through";
+            return error.MirUnsupported;
+        }
         self.cur = saved_cur;
         self.ir_locals.clearRetainingCapacity();
         try self.ir_locals.appendSlice(self.body.gpa, saved_locals);
@@ -1260,7 +1280,11 @@ const Lowerer = struct {
             if (!isPlainOperand(arg)) last_complex = i;
         }
         for (args, 0..) |arg, i| {
-            if (!isValue(arg.type) and !isVoid(arg.type)) return error.MirUnsupported;
+            if (!isValue(arg.type) and !isVoid(arg.type)) {
+                self.fail = "argument type";
+                self.fail_type = arg.type;
+                return error.MirUnsupported;
+            }
             const op = try self.lowerOperand(arg);
             if (i < last_complex and readsPlace(self.body, op)) {
                 // A large copy would make the frame much larger than the tree generator's, which evaluates the
@@ -1597,9 +1621,14 @@ fn isValue(t: *cy.Type) bool {
     };
 }
 
-/// `void`: a type with no size. Its places take no value and its operands no register.
+/// A type with no size: `void`, and a struct or vector with no size (`FnTuple` of no parameters, `[0]T`). Its places
+/// take no value and its operands no register, as the tree generator gives them no registers.
 fn isVoid(t: *cy.Type) bool {
-    return t.kind() == .void;
+    return switch (t.kind()) {
+        .void => true,
+        .struct_t, .vector => t.size() == 0,
+        else => false,
+    };
 }
 
 /// A value with a reference count: `^T` or a function union (`release`, `retain`).

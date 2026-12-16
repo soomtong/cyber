@@ -667,24 +667,42 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 필드 읽기(`lowerPlace`의 `field`)가 선언 타입과 읽는 타입이 다른 두 경우를 받는다. 트리 경로처럼 읽는 타입으로 읽는다
   (`bc_gen.gen_field`). choice의 태그는 `int`로 선언되고 enum `Tag`로 읽힌다(같은 크기의 스칼라). `cunion`은 필드 하나를
   `void`로 선언하고(`sema_type`) 모든 case를 오프셋 0에서 그 case의 타입으로 읽는다. 이 미지원 사유(`field`, core의 `@destruct` ·
-  `@copy` · `@eq`)으로 남던 함수가 MIR로 내려간다.
+  `@copy` · `@eq`)로 남던 함수가 MIR로 내려간다.
 - `cunion` 값(`isValue`)과 그 `init`(`init_case` aggregate, 피연산자는 payload 하나, `initFields`는 오프셋 0의 case,
   나머지는 0으로 채움).
 - `^T{}`인 크기 0 구조체(`^Add{}`): 필드는 효과만 평가하고(`lowerVoid`의 `init`), 상자에는 쓸 것이 없다(`initFields`가
   빈 목록). 예제 `calculator`의 `Calculator :: @init`이 내려간다.
 - 시험 `types/cunion_values.cy`.
 - Fable 리뷰: MIR만의 버그 없음. 두 경로 공통의 기존 결함 N-88 · N-89 등록.
-- 크기 0 벡터(`[0]int`, core `**`의 결과, 파일마다 26)와 크기 0 구조체 지역 · 매개변수는 그대로 트리 경로다. 레지스터 없는 값을
-  `void`처럼 다루려면 지역 · 투영 · 호출 인자 전부를 넓혀야 해서 빈도에 비해 크다.
+- 크기 0 벡터(`[0]int`, core `**`의 결과, 파일마다 26)와 크기 0 구조체 지역 · 매개변수는 그대로 트리 경로다(열다섯 번째 조각에서
+  넓힘).
 - 같은 날: 돌아오지 않는 호출을 값 자리에 주는 대입(`x := r !else fail(..)`, `?else usage()`). 자리에는 값이 닿지 않으므로
   호출만 내린다(`lowerInto`, `void` 자리와 같음). 미지원 사유 `set_local`로 남던 예제 `main`(ciphers · shapes 등 29)이 내려간다. 시험
   `functions/call_never_assign.cy`.
 
+열다섯 번째 조각(2026-12-16): 크기 0 값과 한두 개짜리 미지원 사유
+
+- 집계를 새로 했다(`src/test` · 예제 전체, `-Dmir -Dno-inline`, 파일마다 센 수, 트리 경로에 남는 함수 2,790): `fiber_resume`
+  1,580 · `await_` 895 · `suspend_` 96 · `gen_next` 64 · `parameter type FnTuple` 54 · `gen_end void` 33 · `return type Vector` 26 ·
+  `call of a generator` 16 · `call` 16 · `parameter type Vector` 2 · `large operand before a call` 2 · `equal_equal void` 2 ·
+  `unwrap_nz` · `unwrap_addr` · `set_global` · `cmp` 1씩.
+- 크기 0 값: `isVoid`가 `void`에 더해 크기 0 구조체 · 벡터(인자 없는 함수의 `FnTuple`, `[0]T`, `[3]void`)를 받는다. 트리 경로처럼
+  레지스터가 없고, 자리에 주는 값은 효과만 평가한다(`lowerVoid`, `init`은 크기 0 구조체 · 벡터). 지역 · 매개변수 · 결과 · 호출
+  결과 · 필드 대입(`p.e = tick()`) · `p.* =`가 내려간다. `FnTuple`(core `@spawn` · `@new_fiber` · `Scope.start` 등)과 core `**` ·
+  `+`의 크기 0 판이 MIR로 간다. 미지원 사유 `call` 16도 같이 없어졌다(`s.start(f, {})`의 크기 0 인자).
+- 좁은 정수 `switch`의 범위 case(`cmp`): 왼쪽은 `i8` · `r8` 등, 오른쪽은 `int` 상수다. 트리 경로는 두 레지스터를 왼쪽 폭으로
+  늘려 비교하므로(`bc_gen.genCompare`) 상수에 왼쪽 타입을 준다.
+- `&n.next.?`(`?^T`의 주소, N-13): 옵션 자리를 읽어 `unwrap_nz`로 `none`을 검사한 뒤 그 자리의 빌림(`bc_gen.genAddressOf2`).
+- `^T` 위의 `.!case`(`unwrap_addr`, `res.root.?.!root`): 상자 포인터를 읽기만 한다.
+- `void`의 `==` · `!=`: 두 쪽을 평가하고 상수(`emit.pushCmp`).
+- 돌아오지 않는 호출로 전역을 초기화(`global foo int = panic('boom')`): 호출만 내린다.
+- 진단: 인자 타입(`argument type`)과 끝으로 빠지는 cancel pad(`cancel pad falls through`)에 따로 사유를 적는다(전에는 `call`).
+- 시험 `functions/call_empty_values.cy`. 남은 작은 사유는 `large operand before a call`(2단계)과 제너레이터 호출뿐이다.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 크기 0인 벡터(`[0]int`, `[3]void`)와 크기 0 구조체 값(지역 · 매개변수 · 결과).
-2. main 블록(`persist_main` 이월 지역), 제너레이터 · `yield` · `await`.
-3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
+1. main 블록(`persist_main` 이월 지역), 제너레이터 · `yield` · `await`.
+2. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의
    배정으로는 미리 정할 수 없다. 2단계 복사 전파나 레지스터 합치기(coalescing)로 없앤다.
-4. 컴파일 시간: 위 "측정"의 줄일 방법. 인라인을 끈 빌드끼리 트리 경로 대비 +5% 안이 목표.
+3. 컴파일 시간: 위 "측정"의 줄일 방법. 인라인을 끈 빌드끼리 트리 경로 대비 +5% 안이 목표.

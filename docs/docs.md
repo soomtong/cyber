@@ -9306,6 +9306,8 @@ print(cdata.f)
 --> 2.5
 ```
 
+A case that holds a pointer into the stack (`Data.p(&x)` for a `Ptr[int]` case) still points to its value when a deep call moves the stack. A union has no tag, so the bytes any case can hold a pointer in are moved with the stack: an integer case whose value happens to be an address in the moved stack changes with it, as a pointer read as an integer would in C.
+
 A case of a union that is not in a place, such as the result of a call, is read like a field of a struct result: `make().v[1]` indexes the case, and `make().i = 7` is the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.'
 
 ## Zero values.

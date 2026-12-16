@@ -87,4 +87,4 @@ VM 스택은 `Value[]` 하나이고 `growStackAuto`가 1.5배로 재할당한다
 - 활성 case를 알 수 없으므로 모든 case의 포인터 자리를 조건 없이 표시한다(choice는 태그 조건). 보정은 값이 옮겨진 범위 안일 때만
   일어나므로, 같은 자리의 정수 case는 그 범위의 값일 때만 바뀐다. C에서 포인터를 정수 case로 읽는 꼴이면 오히려 맞는 값이다.
   스택 주소 저장을 sema에서 거절하는 안은 `cunion`의 C 호환 용도(포인터 case)를 막아 택하지 않았다.
-- 시험 `types/cunion_stack_grow.cy`(지역, `[2]Ptr` case, 구조체 필드, 매개변수, 정수 case 보존).
+- 시험 `types/cunion_stack_grow.cy`(지역, `[2]Ptr` case, 구조체 필드, 매개변수, 정수 case 보존, 오프셋 8 포인터 case, 벡터 · 옵션 · choice 안 · 중첩 cunion).

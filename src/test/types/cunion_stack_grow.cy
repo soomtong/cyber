@@ -12,6 +12,27 @@ type R2 cunion:
     case w i64
     case v [2]Ptr[int]
 
+type S cstruct:
+    w i64
+    q Ptr[int]
+
+-- A case whose pointer sits past offset 0.
+type M cunion:
+    case p Ptr[int]
+    case s S
+
+type Inner cunion:
+    case w i64
+    case s S
+
+type Outer cunion:
+    case f float
+    case i Inner
+
+type Ch enum:
+    case none
+    case r R
+
 type Holder:
     n int
     r R
@@ -55,11 +76,56 @@ fn keep_int(n int) -> int:
     d := deep(n)
     return r.w + d - n
 
+fn mixed_case(n int) -> int:
+    x := 41
+    m := M.s(S{w=7, q=&x})
+    d := deep(n)
+    x += 1
+    return m.s.q.* + m.s.w - 7 + d - n
+
+fn in_vector(n int) -> int:
+    x := 1
+    y := 40
+    v := [3]R{R.w(5), R.p(&x), R.p(&y)}
+    d := deep(n)
+    y += 1
+    return v[1].p.* + v[2].p.* + v[0].w - 5 + d - n
+
+fn in_option(n int) -> int:
+    x := 41
+    var o ?R = R.p(&x)
+    d := deep(n)
+    x += 1
+    return o.?.p.* + d - n
+
+fn nested(n int) -> int:
+    x := 41
+    o := Outer.i(Inner.s(S{w=1, q=&x}))
+    d := deep(n)
+    x += 1
+    return o.i.s.q.* + d - n
+
+fn in_choice(n int) -> int:
+    x := 41
+    c := Ch.r(R.p(&x))
+    d := deep(n)
+    x += 1
+    switch c:
+        case .r |r|:
+            return r.p.* + d - n
+        else:
+            return -1
+
 test.eq(42, via_local(20000))
 test.eq(42, via_vector(40000))
 test.eq(42, via_field(80000))
 x := 42
 test.eq(42, via_param(R.p(&x), 160000))
 test.eq(12345, keep_int(300000))
+test.eq(42, mixed_case(20000))
+test.eq(42, in_vector(40000))
+test.eq(42, in_option(80000))
+test.eq(42, nested(20000))
+test.eq(42, in_choice(40000))
 
 --cytest: pass

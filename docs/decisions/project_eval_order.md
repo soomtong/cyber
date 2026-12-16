@@ -116,3 +116,15 @@ bc_gen은 지역 · 지역의 필드 · 빌림 뒤의 자리(`p.*`, `&self` 안�
 간다. 복합 대입 `h.p.n += seth(&&h, b)`는 옛 포인터에서 읽고 새 포인터에 쓴다. 트리 경로(`bc_gen.isPlacePath`)와 MIR
 (`mir_lower.lowerDerefOf`)이 같다. 전에는 트리 경로가 레지스터에 있는 포인터는 나중에, 메모리에 있는 포인터(wasm32의 4바이트
 포인터 필드)는 먼저 읽어 플랫폼마다 결과가 달랐다.
+
+## 셈하는 callee를 인자가 바꿀 때 (2026-12-16, findings N-87)
+
+- trait 호출의 `^Dyn[T]` 수신자와 함수 값(`Func`) callee는 인자보다 먼저 읽는다(트리 · MIR 같음). 인자가 그 자리를 바꾸면
+  (`h.s.grow(replace(h))`, `h.f(rf(h))`) 옛 값의 마지막 참조가 풀려 해제된 객체로 호출했다.
+- 결정: 옛 값을 부른다(읽은 순서 그대로). 호출이 사본(`_callee`, 참조 +1)을 쥐고 문장 끝에 놓는다(`sema_call.holdCallee`).
+  사본은 바뀔 수 있는 자리만: `^T` · `&&T` · 포인터 · 전역을 거치는 자리는 인자 전에, 값 지역(과 그 필드)은 인자가 그 지역을
+  빌렸을 때만(`ir.Buffer.borrow_roots`, 인자 분석 뒤). 공유 빌림 뒤(`less.*` of `less &Func[T]`)와 임시는 쥐지 않는다. 그래서
+  core 정렬의 비교 함수 호출에는 retain · release가 붙지 않는다.
+- 버린 안: callee를 인자 뒤에 읽기(일반 메서드의 받는 쪽처럼). trait 호출은 vtable과 수신자를 호출 칸에 먼저 두는 꼴이라 두 경로
+  모두 순서를 바꿔야 하고, 사본 하나로 메모리 안전이 된다.
+- 테스트 `functions/call_callee_replaced_by_arg.cy`.

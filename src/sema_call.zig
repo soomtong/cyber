@@ -536,10 +536,18 @@ fn assignsToName(stmt: *ast.Node, name: []const u8) bool {
 
 fn semaCallFuncSymRecInner(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, rec_res: sema.ExprResult,
     args: []const *ast.Node, req_value: bool, node: *ast.Node) !sema.ExprResult {
-    const rec_arg = Argument.initReceiver(rec, rec_res);
+    var rec_v = rec_res;
+    const trait_held = sym.first.type == .trait and args.len > 0 and rec_v.type.kind() == .ref_trait and !rec_v.owned;
+    const rec_root: CalleeRoot = if (trait_held) calleeRoot(rec_v.ir) else .stable;
+    if (rec_root == .changeable) rec_v = try holdCallee(c, rec_v, rec);
+    const borrows_start = c.ir.borrow_roots.items.len;
+    const rec_arg = Argument.initReceiver(rec, rec_v);
     if (sym.first.type == .trait) {
         // Trait function will always match first argument.
         const res = try sema_func.matchFuncSym(c, sym, &.{rec_arg}, args, false, node);
+        if (localBorrowedSince(c, rec_root, borrows_start)) {
+            res.data.rt.args[0] = (try holdCallee(c, sema.ExprResult.init2(res.data.rt.args[0]), rec)).ir;
+        }
         try cy.global_init.recordIndirectCall(c);
         const loc = try c.ir.newExpr(.call_trait, res.func.sig.ret, node, .{
             .trait = res.data.rt.args[0], // The receiver after `matchFuncSym`: a temporary is released.
@@ -985,13 +993,17 @@ pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, arg
 }
 
 pub fn semaCallUnion(c: *cy.Chunk, func: sema.ExprResult, func_n: *ast.Node, sig: *sema.FuncSig, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
-    const managed = try sema_move.semaManage(c, func, func_n);
+    var managed = try sema_move.semaManage(c, func, func_n);
+    const root: CalleeRoot = if (args.len > 0 and !managed.owned) calleeRoot(managed.ir) else .stable;
+    if (root == .changeable) managed = try holdCallee(c, managed, func_n);
+    const borrows_start = c.ir.borrow_roots.items.len;
 
     const ir_args = try c.ir.allocArray(*ir.Expr, args.len);
     var match_err: sema_func.FuncMatchError = undefined;
     _ = (try sema_func.matchFuncSig(c, sig, &.{}, args, ir_args, false, false, &match_err)) orelse {
         return sema_func.reportCallFuncMismatch(c, &.{}, args, "", sig, match_err, node);
     };
+    if (localBorrowedSince(c, root, borrows_start)) managed = try holdCallee(c, sema.ExprResult.init2(managed.ir), func_n);
     try cy.global_init.recordIndirectCall(c);
     try semaCancelHoist(c);
     const loc = try c.ir.newExpr(.call_union, sig.ret, node, .{
@@ -1001,6 +1013,60 @@ pub fn semaCallUnion(c: *cy.Chunk, func: sema.ExprResult, func_n: *ast.Node, sig
     });
     try semaCancelPad(c, @intFromPtr(loc), node);
     return cy.sema_alias.endCallMarks(c, sema.ExprResult.initOwned(loc), node);
+}
+
+/// A counted callee, a `^Dyn[T]` receiver or a function union, is read before the arguments. An argument that
+/// replaces it (`h.s.grow(f(h))` where `f` assigns `h.s`, `s.grow(set(&&s))`) would release it while the call still
+/// uses it (N-87): the call gets its own count, released at the end of the statement.
+fn holdCallee(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+    var src = res;
+    src.addressable = true;
+    var copy = try sema_expr.sema_copy(c, src, node);
+    copy.owned = true;
+    const held = try sema_local.declareHiddenLocal(c, "_callee", res.type, copy, node);
+    c.varStack.items[held.id].lifetime = .initTemp();
+    return sema_expr.semaLocal(c, held.id, node);
+}
+
+/// Where a callee is read from, for whether an argument can replace it.
+const CalleeRoot = union(enum) {
+    /// A temporary, a captured value, or a place behind a shared borrow (`less.*` of `less &Func[T]`): no argument
+    /// changes it.
+    stable,
+    /// A value local or a field of one: an argument changes it only by borrowing the local (`localBorrowedSince`).
+    local: u8,
+    /// Behind a `^T`, a `&&T` or a raw pointer, or a global: any call can change it.
+    changeable,
+};
+
+fn calleeRoot(expr: *ir.Expr) CalleeRoot {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .case => cur = cur.cast(.case).child,
+            .deref => {
+                const ptr = cur.cast(.deref).expr;
+                if (ptr.type.kind() == .borrow) return .stable;
+                return .changeable;
+            },
+            .local => return .{ .local = cur.cast(.local).id },
+            .global => return .changeable,
+            else => return .stable,
+        }
+    }
+}
+
+/// Whether the local `id` was borrowed by the arguments analyzed since `start` (`ir.Buffer.borrow_roots`).
+fn localBorrowedSince(c: *cy.Chunk, root: CalleeRoot, start: usize) bool {
+    const id = switch (root) {
+        .local => |id| id,
+        else => return false,
+    };
+    for (c.ir.borrow_roots.items[start..]) |b| {
+        if (b == id) return true;
+    }
+    return false;
 }
 
 pub fn semaCallFunc(c: *cy.Chunk, func: *cy.Func, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {

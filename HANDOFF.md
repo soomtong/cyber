@@ -31,7 +31,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `cunion` case 읽기, 같이 임시 값의 필드 대입(`mk().a = 3`, `+= `)을 컴파일 오류로(깨지는 변경, docs.md에 적음)
 - [x] `2985f571` N-89 `cunion` case의 스택 포인터 표시(`mark_stack_ptr_bytes`의 `c_union`, 조건 없음)
 - [x] `d1f507ea` N-87 `^Dyn` 수신자 · `Func` callee를 인자가 바꾸면 UAF: `sema_call.holdCallee`(`project_eval_order.md` 끝 절).
-  `-Dmir -Dno-inline` 전체 시험은 이 커밋 사본에서 확인 중이었다(`scratchpad/test_mir_ni4.txt`). 다음 세션에서 한 번 더 돌린다
+  `-Dmir -Dno-inline` 전체 시험 통과(1,597)
 - 이 고침들은 Fable 리뷰를 아직 받지 않았다(다음 할 일)
 - tars-agent · cyber.nvim: 반영할 것 없음(새 오류 문구 하나, 문법 변화 없음, tars-agent 문서에 해당 절 없음)
 

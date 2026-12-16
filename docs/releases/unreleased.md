@@ -6,6 +6,19 @@
 
 ## 수정
 
+- 호출 결과의 `cunion` case를 인덱싱하거나 인자로 넘기면(`mku().v[1]`, `id(mku().h)`) 'CompileError: TODO'로 멈추던 것: 이제
+  구조체 결과의 필드처럼 읽는다(findings N-88).
+- 임시 값의 필드나 `cunion` case에 대입하면(`mk().a = 3`) 'CompileError: TODO'였고, `mk().a += 3`은 오류 없이 쓰기를 버렸다. 이제
+  둘 다 컴파일 오류 'Cannot assign to a field of a temporary value. Assign the value to a variable first.'다. 참조 결과
+  (`^T` · `&&T`)의 필드 대입은 그대로 된다. 깨지는 변경: 지금까지 조용히 컴파일되던 `f().x += 1`(값 결과)이 오류가 된다.
+- 갈래 결과(`!else`, `?else`, `if` 식, `or`)를 구조체 · 리스트 리터럴의 필드나 인자로 준 뒤 뒤 필드의 호출에서 fiber가 cancel되면
+  그 결과가 새던 것: `W{b=rget(3) !else panic('x'), n=susp()}`가 'Reference cycle: ... `Res` x1'로 끝났다. 이제 갈래 결과는
+  소비자에게 옮겨지기 전까지 cancel pad가 소멸한다(findings N-91).
+- `^T{...}`의 필드 호출에서 fiber가 cancel되면 이미 만든 상자가 새던 것(`^Res{id=susp()}`): 이제 상자는 필드를 다 계산한 뒤
+  만든다(findings N-92).
+- `if` 식의 한 갈래가 일찍 끝나면 아직 쓰지 않은 결과를 해제하던 것: `x := if (c) mk(6) else bad()!`에서 `bad()`가 오류를 돌려주면
+  'panic: attempt to use null value' 또는 'double free'로 끝났다. 갈래 안에서 `suspend`한 fiber를 cancel해도 같았다. 이제 `if`
+  식의 결과는 `!else`처럼 갈래가 쓴 뒤에만 살아 있다(findings N-90).
 - 스택 값을 빌린 trait 객체(`var s &Dyn[Shape] = &sq`)를 쥔 채 스택이 커져 옮겨지면 수신자가 해제된 스택을 가리켜, 그 뒤 메서드
   호출이 엉뚱한 값을 읽거나 'write after free'로 끝나던 것: 이제 trait 객체의 수신자도 스택이 옮겨질 때 고친다(findings N-86).
 - 함수 프레임의 32768번째 칸 뒤에 놓인 지역(큰 `[N]T` 지역들 뒤)을 람다가 캡처하면 다른 칸을 캡처해 실행 중 'Segmentation

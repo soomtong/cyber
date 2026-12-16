@@ -399,7 +399,9 @@ fn semaAccessFieldName(c: *cy.Chunk, rec_n: *ast.Node, rec_: sema.ExprResult, na
 
         const parent_local = final_rec.recParentLocal();
         var res = sema.ExprResult.initField(loc, parent_local);
-        res.addressable = true;
+        // A case of a value that is not a place (`mku().v[1]`, a call result) is not a place either: a use that
+        // needs its address keeps it in a local first, as for a field of a struct (`semaField`, N-88).
+        res.addressable = final_rec.addressable;
         return res;
     }
 

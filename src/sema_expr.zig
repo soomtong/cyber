@@ -75,8 +75,7 @@ fn semaLogicOr(c: *cy.Chunk, left: *ast.Node, right: *ast.Node, node: *ast.Node)
     const block = try sema_local.popBlock(c);
     _ = try c.ir.pushStmt(.block, @ptrCast(node), .{ .bodyHead = block.first });
 
-    const res = (try semaLocal(c, res_local.id, node)).ir;
-    c.varStack.items[res_local.id].type = .dead;
+    const res = try takeHiddenResult(c, res_local.id, node);
     return sema.ExprResult.init2(res);
 }
 
@@ -118,8 +117,7 @@ fn semaLogicAnd(c: *cy.Chunk, left: *ast.Node, right: *ast.Node, node: *ast.Node
     const block = try sema_local.popBlock(c);
     _ = try c.ir.pushStmt(.block, @ptrCast(node), .{ .bodyHead = block.first });
 
-    const res = (try semaLocal(c, res_local.id, node)).ir;
-    c.varStack.items[res_local.id].type = .dead;
+    const res = try takeHiddenResult(c, res_local.id, node);
     return sema.ExprResult.init2(res);
 }
 
@@ -157,8 +155,7 @@ pub fn semaLogicAnd2(c: *cy.Chunk, left: *ast.Node, left_value: sema.ExprResult,
     const block = try sema_local.popBlock(c);
     _ = try c.ir.pushStmt(.block, @ptrCast(node), .{ .bodyHead = block.first });
 
-    const res = (try semaLocal(c, res_local.id, node)).ir;
-    c.varStack.items[res_local.id].type = .dead;
+    const res = try takeHiddenResult(c, res_local.id, node);
     return sema.ExprResult.init2(res);
 }
 
@@ -370,6 +367,18 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
     }
 
     return c.reportErrorFmt("Can't use symbol `{}` as a runtime value.", &.{v(sym.name())}, node);
+}
+
+/// Reads the result of an expression out of its hidden local and kills the local. A branch that leaves early does not
+/// see it alive (it is `.dead` until the branches set it), and the read is a move, as in `sema_alias`: an operand
+/// after it (`W{b=f() !else g(), n=susp()}`) whose cancel pad runs before the consumer takes the value destructs it
+/// (`sema_move.seqPush`).
+fn takeHiddenResult(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !*ir.Expr {
+    c.varStack.items[id].type = .local;
+    const read = (try semaLocal(c, id, node)).ir;
+    if (read.code == .local) read.cast(.local).moved = true;
+    c.varStack.items[id].type = .dead;
+    return read;
 }
 
 pub fn semaLocal(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !sema.ExprResult {
@@ -1238,6 +1247,9 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
 
             // Turn into if statement that writes to a result local.
             const res_local = try sema_local.declareHiddenLocal(c, "_temp", cstr.target_t orelse c.sema.void_t, null, node);
+            // Not set until a branch sets it: a branch that returns (`if (c) a else f()!`) or a cancel in a branch
+            // must not release it (as `!else`).
+            c.varStack.items[res_local.id].type = .dead;
             // A borrow result lives as long as the owner of either branch that goes out of scope first.
             var if_owner: ?sema.LocalId = null;
             const expr_created = c.alias_created.items.len;
@@ -1336,8 +1348,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 .bodyHead = stmts.first,
             });
 
-            const res = (try semaLocal(c, res_local.id, node)).ir;
-            c.varStack.items[res_local.id].type = .dead;
+            const res = try takeHiddenResult(c, res_local.id, node);
             try cy.sema_alias.noteBranchResult(c, expr_created, res);
             var if_res = sema.ExprResult.initOwned(res);
             if_res.data.value.parent_local = if_owner;
@@ -1849,9 +1860,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 .bodyHead = stmts.first,
             });
 
-            c.varStack.items[dst_local.id].type = .local;
-            const ret = (try semaLocal(c, dst_local.id, node)).ir;
-            c.varStack.items[dst_local.id].type = .dead;
+            const ret = try takeHiddenResult(c, dst_local.id, node);
             try cy.sema_alias.noteBranchResult(c, created_start, ret);
             var unwrap_ret = sema.ExprResult.initOwned(ret);
             unwrap_ret.data.value.parent_local = owner;
@@ -1904,9 +1913,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             });
 
             c.varStack.items[res_local.id].type = .local;
-            const expr = (try semaLocal(c, res_local.id, node)).ir;
-            // Move to return.
-            c.varStack.items[res_local.id].type = .dead;
+            const expr = try takeHiddenResult(c, res_local.id, node);
             try cy.sema_alias.noteBranchResult(c, created_start, expr);
             var unwrap_ret = sema.ExprResult.initOwned(expr);
             unwrap_ret.data.value.parent_local = owner;
@@ -1943,9 +1950,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 .bodyHead = block.first,
             });
 
-            c.varStack.items[res_local.id].type = .local;
-            const res = (try semaLocal(c, res_local.id, node)).ir;
-            c.varStack.items[res_local.id].type = .dead;
+            const res = try takeHiddenResult(c, res_local.id, node);
             try cy.sema_alias.noteBranchResult(c, created_start, res);
             var unwrap_ret = sema.ExprResult.initOwned(res);
             unwrap_ret.data.value.parent_local = owner;
@@ -2368,8 +2373,7 @@ fn semaOptChain(c: *cy.Chunk, chain: *ast.OptChain, node: *ast.Node) !sema.ExprR
         return c.semaVoid(node);
     }
     c.varStack.items[res_local.id].type = .local;
-    const res = (try semaLocal(c, res_local.id, node)).ir;
-    c.varStack.items[res_local.id].type = .dead;
+    const res = try takeHiddenResult(c, res_local.id, node);
     var chain_res = sema.ExprResult.initOwned(res);
     chain_res.data.value.parent_local = owner;
     return chain_res;
@@ -4355,8 +4359,7 @@ pub fn semaUnwrapResElse(c: *cy.Chunk, res_init: sema.ExprResult, res_n: *ast.No
     });
 
     c.varStack.items[dst_local.id].type = .local;
-    const ret = (try semaLocal(c, dst_local.id, node)).ir;
-    c.varStack.items[dst_local.id].type = .dead;
+    const ret = try takeHiddenResult(c, dst_local.id, node);
     var unwrap_ret = sema.ExprResult.initOwned(ret);
     unwrap_ret.data.value.parent_local = owner;
     return unwrap_ret;

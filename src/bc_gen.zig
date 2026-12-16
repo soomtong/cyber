@@ -658,9 +658,8 @@ fn addr_of_local_value(c: *Chunk, ptr: *ir.Expr, val_t: *cy.Type) ?Reg {
 fn gen_lift(c: *Chunk, expr: *ir.Lift, cstr: Cstr, node: *ast.Node) !GenValue {
     const dst = try emit.selectReg(c, expr.base.type, cstr, node);
     if (expr.child.code == .init) {
-        const child_t = expr.child.type;
-        try emit.push_new(c, dst.reg, child_t, @intCast(child_t.size()), node);
-        try gen_init_to(c, dst.reg, expr.child.cast(.init), 0, 0, node);
+        // The box is made after the fields are evaluated: a fiber cancelled in a field's call has no box to free.
+        try gen_init_to(c, dst.reg, expr.child.cast(.init), 0, 0, expr.child.type, node);
         return dst;
     } else {
         const src = try genExpr(c, expr.child, Cstr.localOrTemp());
@@ -680,7 +679,8 @@ fn gen_init_case(c: *Chunk, expr: *ir.InitCase, cstr: Cstr, node: *ast.Node) !Ge
 
 /// Stores the fields through `dst_ptr`. `avoid_start..avoid_end` are the destination registers when the
 /// destination is a local; a field value living there is copied out before any field is written.
-fn gen_init_to(c: *Chunk, dst_ptr: Reg, expr: *ir.Init, avoid_start: u16, avoid_end: u16, node: *ast.Node) !void {
+/// With `new_box`, `dst_ptr` is set to a new heap box of that type once the fields are evaluated.
+fn gen_init_to(c: *Chunk, dst_ptr: Reg, expr: *ir.Init, avoid_start: u16, avoid_end: u16, new_box: ?*cy.Type, node: *ast.Node) !void {
     const temp_start = c.cur_proc.reg_end;
     const arg_start = c.u16_stack.items.len;
     defer c.u16_stack.items.len = arg_start;
@@ -690,6 +690,7 @@ fn gen_init_to(c: *Chunk, dst_ptr: Reg, expr: *ir.Init, avoid_start: u16, avoid_
         try c.u16_stack.append(c.alloc, arg);
     }
     const regs = c.u16_stack.items[arg_start..];
+    if (new_box) |t| try emit.push_new(c, dst_ptr, t, @intCast(t.size()), node);
 
     switch (expr.base.type.kind()) {
         .option => {
@@ -768,7 +769,7 @@ fn gen_init(c: *Chunk, expr: *ir.Init, cstr: Cstr, node: *ast.Node) !GenValue {
     try emit.push_addr(c, dst_ptr, dst.reg, node);
 
     const dst_end: u16 = @as(u16, dst.reg) + @as(u16, @intCast(expr.base.type.reg_size()));
-    try gen_init_to(c, dst_ptr, expr, dst.reg, dst_end, node);
+    try gen_init_to(c, dst_ptr, expr, dst.reg, dst_end, null, node);
 
     try emit.pop_regs(c, temp_start, node);
     return dst;

@@ -198,6 +198,10 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
     };
 
     try cy.module.check_sym_visible(c, sym, access_right_n);
+    // A field or a case of a value that is not a place (`mk().a = 3`, a call result): the write would be lost.
+    if ((sym.type == .field or sym.type == .union_case) and !rec.type.isRefLike() and (!rec.addressable or isHeldOperand(c, rec))) {
+        return c.reportErrorFmt("Cannot assign to a field of a temporary value. Assign the value to a variable first.", &.{}, rec_n);
+    }
     if (sym.type == .union_case and type_.kind() == .c_union) {
         // `u.a = 9` of a `cunion` stores the payload at the start of the union, like C (N-14).
         const case = sym.cast(.union_case);
@@ -496,6 +500,17 @@ pub const PlaceSubst = struct {
 fn isPlaceSubst(c: *cy.Chunk, node: *ast.Node) bool {
     for (c.place_subst.items) |e| {
         if (e.node == node) return true;
+    }
+    return false;
+}
+
+/// Whether `res` reads a hidden local that `stabilizeOpAssignLeft` evaluated a call into (`mk().a += 1`): a value made
+/// for the statement, not a place.
+fn isHeldOperand(c: *cy.Chunk, res: sema.ExprResult) bool {
+    if (res.ir.code != .local) return false;
+    const id = res.recParentLocal() orelse return false;
+    for (c.place_subst.items) |e| {
+        if (!e.take and e.id == id) return true;
     }
     return false;
 }

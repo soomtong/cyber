@@ -661,6 +661,13 @@ pub fn push_load(c: *cy.Chunk, dst: Reg, src_ptr: Reg, src_off: u16, src_t: *cy.
     }
 }
 
+/// A closure names each captured register in 15 bits: the high bit marks a value it takes over
+/// (`Heap.owned_capture_bit`). A capture in a higher register would be read as another register.
+pub fn checkCaptureReg(c: *Chunk, reg: Reg, node: *ast.Node) !void {
+    if (reg < cy.heap.owned_capture_bit) return;
+    return c.reportErrorFmt("A lambda can capture only the locals in the first 32768 slots of a function frame. Keep large data in a slice (`[]T`).", &.{}, node);
+}
+
 pub fn gen_funcptr2(c: *Chunk, dst: Reg, func: *cy.Func, node: *ast.Node) !void {
     switch (func.type) {
         .extern_ => {

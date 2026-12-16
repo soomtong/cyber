@@ -2630,7 +2630,7 @@ fn gen_lambda(c: *Chunk, expr: *ir.Lambda, cstr: Cstr, node: *ast.Node) !GenValu
         for (captures, 0..) |_, i| {
             if (expr.copies[i]) |copy| {
                 const val = try genExpr(c, copy, Cstr.localOrTemp());
-                if (val.reg >= cy.heap.owned_capture_bit) return error.TooManyRegisters;
+                try emit.checkCaptureReg(c, val.reg, node);
                 copy_regs[i] = val.reg;
             }
         }
@@ -2641,6 +2641,9 @@ fn gen_lambda(c: *Chunk, expr: *ir.Lambda, cstr: Cstr, node: *ast.Node) !GenValu
             dst.reg, @intCast(expr.base.type.id()), 0, 0, 0, len_data, 
         }, captures.len, node);
         try c.relocations.append(c.alloc, .{.kind = .func, .pc = start + 3, .data = .{.func = func}});
+        for (captures, 0..) |irVar, i| {
+            if (expr.copies[i] == null) try emit.checkCaptureReg(c, emit.toLocalReg(c, irVar), node);
+        }
         for (captures, 0..) |irVar, i| {
             const reg = if (expr.copies[i] != null) copy_regs[i] | cy.heap.owned_capture_bit else emit.toLocalReg(c, irVar);
             c.buf.ops.items[start + 7 + i].val = reg;

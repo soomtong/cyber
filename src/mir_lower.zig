@@ -1493,7 +1493,8 @@ fn throughPointer(p: Place) bool {
 /// when the value is stored (`bc_gen.isPlacePath`, `docs/decisions/project_eval_order.md`).
 fn isPlacePath(e: *ir.Expr) bool {
     return switch (e.code) {
-        // The closure's captured values do not change while it runs.
+        // The closure's captured values do not change while it runs: a lambda that assigns one (`setCaptured`) is
+        // not lowered. Lowering it needs this, `isPlainOperand` and `readsPlace` checked again.
         .local, .captured => true,
         .field => isPlacePath(e.cast(.field).rec),
         .case => isPlacePath(e.cast(.case).child),

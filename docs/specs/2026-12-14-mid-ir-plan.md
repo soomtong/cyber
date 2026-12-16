@@ -634,6 +634,9 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 람다 까닭(206)이 없어졌고, 트리 경로에 남는 고유 (함수, 까닭) 줄은 282 → 219.
 - 생성 코드(인라인 켬, 트리 경로 대비): 예제 셋 fmt 28,265 → 27,638 · port_scanner 31,979 → 31,787 · collatz 8,038 → 7,937.
   함수 union 호출(`call_union`)이 있는 람다 몸체는 명령 1 ~ 3개 늘어난다. 인자 · 결과를 임시를 거쳐 옮기는 아래 3의 `mov`다.
+- Fable 리뷰: MIR만의 버그 없음. 트리 경로는 사본이 아닌 캡처의 레지스터를 검사하지 않아 0x8000 이상이면 `owned_capture_bit`로
+  읽혀 segfault였다. 두 경로가 `emit.checkCaptureReg`로 같은 컴파일 오류를 낸다(시험 `functions/closure_capture_reg_high_error.cy`).
+  공통 기존 버그 N-83 ~ N-85 등록. `setCaptured`를 MIR에 넣을 때는 캡처 값을 지역처럼 다루는 평가 순서 판정을 다시 본다.
 
 남은 것(덮는 범위를 넓힐 순서)
 

@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-82).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-85).
 
 ## 목표
 
@@ -113,7 +113,10 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `@send_bytes[void]` · `Future[void].@receive`가 MIR로 내려간다. 고유 (함수, 까닭) 쌍 390 → 282.
 - "열두 번째 조각"(2026-12-16): 람다 몸체(클로저 지역 = callee 칸, 캡처 값은 `capN` 투영, `captured` 명령)와 람다 값
   (`func_ptr` · `closure` rvalue, 사본 캡처는 `move`로 `owned_capture_bit`). 계획 8절 "열두 번째 조각". 시험
-  `functions/call_closure_values.cy`. 람다 까닭 206 → 0, 고유 (함수, 까닭) 줄 282 → 219.
+  `functions/call_closure_values.cy`. 람다 까닭 206 → 0, 고유 (함수, 까닭) 줄 282 → 219. Fable 리뷰는 MIR만의 버그 없음. 반영:
+  캡처 레지스터 0x8000 이상을 두 경로 모두 컴파일 오류로(`emit.checkCaptureReg`, 트리 경로는 segfault였음), 빠져 있던
+  `call_void_values.cy` 등록. 공통 기존 버그 N-83(pinned 클로저의 함수 포인터 사본 누수) · N-84(캡처 `^T` 필드의 `&&`) ·
+  N-85(캡처 변수의 주소 · 대입이 내부 문구) 등록.
 - `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 까닭(람다 뒤, 파일마다 센 수): `fiber_resume` 1,554 ·
   `await_` 883(core의 `run` · `await`가 파일마다), `suspend_` 94, `declare_local Borrow` 84, `field` 66(`@destruct` · `@copy` ·
   `@eq`), 제너레이터 `gen_next` 64 · `gen_end` 33, `set_local` 56(`main` 28, `@index` 9), `parameter type FnTuple` 54,

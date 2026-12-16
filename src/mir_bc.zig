@@ -964,7 +964,7 @@ const Gen = struct {
         defer c.alloc.free(regs);
         for (captures, regs) |op, *r| {
             const reg = try self.operandReg(op, node);
-            if (reg >= cy.heap.owned_capture_bit) return error.TooManyRegisters;
+            try emit.checkCaptureReg(c, reg, node);
             r.* = if (op == .move) reg | cy.heap.owned_capture_bit else reg;
         }
         const start = c.buf.ops.items.len;

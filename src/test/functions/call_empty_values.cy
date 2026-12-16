@@ -2,7 +2,7 @@ use test
 
 -- Values of a type with no size, a struct of a `void` field and `[0]T`, in functions that run their own code (with
 -- `-Dmir -Dno-inline` the code generated through the MIR, `src/mir_bc.zig`): locals, parameters, results, their
--- addresses, `?T` of them, and `spawn` of a function with no parameters (`FnTuple` with no fields).
+-- addresses and `?T` of them. `spawn` of a function with no parameters is in `call_empty_spawn.cy` (no threads in wasm).
 
 global Count int = 0
 
@@ -66,9 +66,6 @@ fn repeat() -> int:
     s := [2]int{1, 2} + z
     return r.len() + s.len() + s[1]
 
-fn work() -> int:
-    return 7
-
 Count = 0
 test.eq(empties(5), 28)
 Count = 0
@@ -76,5 +73,4 @@ test.eq(fields(), 5)
 Count = 0
 test.eq(options(), 1101)
 test.eq(repeat(), 4)
-test.eq((spawn work()).await(), 7)
 --cytest: pass

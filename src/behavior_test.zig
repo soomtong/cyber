@@ -1250,6 +1250,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_global_deinit_panic.cy");
         run.case("concurrency/spawn_send_option.cy");
         run.case("types/error_set_spawn.cy");
+        run.case("functions/call_empty_spawn.cy");
     }
     run.case("concurrency/spawn_old_form_error.cy");
     run.case("concurrency/spawn_method_entry_error.cy");

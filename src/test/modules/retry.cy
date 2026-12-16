@@ -185,7 +185,7 @@ tok := retry.run(retry.spaced(time.millis(1)), |_|):
 t.eq(tok!.id, 7)
 
 -- Inside the fibers of a scope the waits suspend only the fiber: two retries run at the same time. `a` tries at
--- 0, 30 and 60 ms, and `b` at 0, 10 and 20 ms.
+-- 0, 60 and 120 ms, and `b` at 0, 10 and 20 ms (wide apart: a busy machine delays the wake-ups).
 fn try_once(name str, n ^int, log ^ArrayStore[str]) -> Fail!int:
     log << '%{name}%{n.*}'
     n.* += 1
@@ -198,7 +198,7 @@ fn tries_of(name str, wait_ms int, log ^ArrayStore[str]) -> !void:
 
 seq := ^ArrayStore[str]{}
 scope |s|:
-    s.start(tries_of, {'a', 30, seq})
+    s.start(tries_of, {'a', 60, seq})
     s.start(tries_of, {'b', 10, seq})
 order := ''
 for 0..seq.len() |i|:

@@ -836,6 +836,7 @@ fn test_types(run: *Runner) void {
     run.case("types/cunion_ref.cy");
     run.case("types/cunion_values.cy");
     run.case("types/cunion_call_case.cy");
+    run.case("types/cunion_stack_grow.cy");
     run.case("types/assign_temp_struct_field_error.cy");
     run.case("types/assign_temp_cunion_field_error.cy");
     run.case("types/enum_dup_case_error.cy");

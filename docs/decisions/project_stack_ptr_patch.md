@@ -79,3 +79,12 @@ VM 스택은 `Value[]` 하나이고 `growStackAuto`가 1.5배로 재할당한다
   - 걷기가 호스트 프레임을 지나 호출자 프레임과 그 호출 지점 pc로 제대로 이어지는지 테스트가 없다.
   재현되면 `FrameInfo.prev_context`가 호출 지점 pc를 돌려주게 하고 `genCallExternPtr`에도 `push_site_ptr_layout`을 붙이는
   방식을 정해야 한다.
+
+## `cunion` (2026-12-16, N-89)
+
+- `mark_stack_ptr_bytes` · `may_hold_stack_ptr`에 `c_union` 갈래가 없어, case에 담은 스택 주소(`R.p(&x)`)가 스택 이동 뒤 옛 스택을
+  가리켰다(트리 · MIR 두 경로 같음).
+- 활성 case를 알 수 없으므로 모든 case의 포인터 자리를 조건 없이 표시한다(choice는 태그 조건). 보정은 값이 옮겨진 범위 안일 때만
+  일어나므로, 같은 자리의 정수 case는 그 범위의 값일 때만 바뀐다. C에서 포인터를 정수 case로 읽는 꼴이면 오히려 맞는 값이다.
+  스택 주소 저장을 sema에서 거절하는 안은 `cunion`의 C 호환 용도(포인터 case)를 막아 택하지 않았다.
+- 시험 `types/cunion_stack_grow.cy`(지역, `[2]Ptr` case, 구조체 필드, 매개변수, 정수 case 보존).

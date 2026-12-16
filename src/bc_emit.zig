@@ -921,6 +921,13 @@ pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrC
                 count += mark_stack_ptr_bytes(c, case.payload_t, byte + 8, conds.with(reg, case.val));
             }
         },
+        // A C union has no tag: each case is at the start, and a register that any case marks is marked in all of
+        // them. A value is changed only when it is in the moved range, as for every mark (N-89).
+        .c_union => {
+            for (type_.cast(.c_union).cases()) |case| {
+                count += mark_stack_ptr_bytes(c, case.payload_t, byte, conds);
+            }
+        },
         // `&Dyn[T]`: the vtable, then the receiver, a borrow that can point into the stack (N-86).
         .borrow_trait => {
             const new = conds.slot(reg + 1, false);
@@ -963,6 +970,12 @@ pub fn may_hold_stack_ptr(type_: *cy.Type) bool {
         .result => return may_hold_stack_ptr(type_.cast(.result).child_t),
         .choice => {
             for (type_.cast(.choice).cases()) |case| {
+                if (may_hold_stack_ptr(case.payload_t)) return true;
+            }
+            return false;
+        },
+        .c_union => {
+            for (type_.cast(.c_union).cases()) |case| {
                 if (may_hold_stack_ptr(case.payload_t)) return true;
             }
             return false;

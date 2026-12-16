@@ -4,7 +4,7 @@
 //! The lowering covers a subset of the tree IR. A function that uses anything else is left to the tree generator
 //! (`bc_gen.genFuncBlock`): `lowerFuncBlock` returns `false` for it. The subset grows until the fallback is gone.
 //!
-//! Covered now: functions and lambdas (not generators or the main block) whose locals, parameters, temporaries and
+//! Covered now: functions, lambdas and the main block (not generators) whose locals, parameters, temporaries and
 //! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
 //! no cleanup, with locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`, `continue`,
 //! direct calls of user and host functions, and the scalar operators. A function with a call that
@@ -54,6 +54,16 @@ pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, body: *mir.Body, lists: *L
     if (func.info.generator) return false;
 
     try body.reset(kind, func, stmt.base.node);
+    return run(c, body, lists, func.name(), stmt);
+}
+
+/// Lowers the main block of a chunk into `body`. Returns `false` when the lowering does not cover it.
+pub fn lowerMainBlock(c: *Chunk, stmt: *ir.MainBlock, body: *mir.Body, lists: *Lists) std.mem.Allocator.Error!bool {
+    try body.reset(.main, null, stmt.base.node);
+    return run(c, body, lists, "main", stmt);
+}
+
+fn run(c: *Chunk, body: *mir.Body, lists: *Lists, name: []const u8, stmt: anytype) std.mem.Allocator.Error!bool {
     var l = Lowerer{
         .c = c,
         .body = body,
@@ -69,13 +79,14 @@ pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, body: *mir.Body, lists: *L
         l.pads.items.len = 0;
         lists.* = .{ .ir_locals = l.ir_locals, .scopes = l.scopes, .temps = l.temps, .pads = l.pads };
     }
-    l.lowerFunc(stmt) catch |err| switch (err) {
+    const res = if (@TypeOf(stmt) == *ir.MainBlock) l.lowerMain(stmt) else l.lowerFunc(stmt);
+    res catch |err| switch (err) {
         error.MirUnsupported => {
             if (cy.Trace and cc.verbose()) {
                 if (l.fail_type) |t| {
-                    std.debug.print("mir: `{s}` stays on the tree IR: {s} {s}\n", .{ func.name(), l.fail orelse "?", t.name() });
+                    std.debug.print("mir: `{s}` stays on the tree IR: {s} {s}\n", .{ name, l.fail orelse "?", t.name() });
                 } else {
-                    std.debug.print("mir: `{s}` stays on the tree IR: {s}\n", .{ func.name(), l.fail orelse "?" });
+                    std.debug.print("mir: `{s}` stays on the tree IR: {s}\n", .{ name, l.fail orelse "?" });
                 }
             }
             return false;
@@ -181,6 +192,18 @@ const Lowerer = struct {
             self.fail = "end of body";
             return error.MirUnsupported;
         }
+    }
+
+    /// The main block: no return value or parameters. Its end, like a `return` in it, ends the program (`end`).
+    /// The top level locals that a REPL eval keeps (`persist_main`) are read through their addresses after the
+    /// `end`: their storage ends only at the end of the block, so no other local takes their registers before.
+    fn lowerMain(self: *Lowerer, stmt: *ir.MainBlock) Error!void {
+        const body = self.body;
+        _ = try body.addLocal(.{ .type = self.c.sema.void_t, .kind = .ret, .node = stmt.base.node });
+        self.cur = try body.addBlock();
+        try self.scopes.append(self.body.gpa, .{ .local_start = self.ir_locals.items.len });
+        try self.lowerStmts(stmt.bodyHead);
+        if (self.cur != null) self.terminate(.return_, stmt.base.node);
     }
 
     // ---------------------------------------------------------------------------------------------- statements
@@ -1237,6 +1260,8 @@ const Lowerer = struct {
     fn lowerCancel(self: *Lowerer, key: usize) Error!mir.Cancel {
         // A call inside a pad lets the frame finish its cleanup (`bc_gen.push_cancel_site` in `cancel_replay`).
         if (self.in_pad) return .keep;
+        // The main block is not in a fiber that can be cancelled (`bc_gen.push_cancel_site`).
+        if (self.body.kind == .main) return .none;
         const pad = self.c.cancel_pads.get(key) orelse return .none;
         const head = switch (pad) {
             .keep => return .keep,

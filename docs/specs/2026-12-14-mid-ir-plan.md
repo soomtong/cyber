@@ -703,9 +703,27 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   죽던 것. 두 경로 공통의 기존 결함 셋을 같이 고침: N-82(크기 0 전역의 컴파일러 panic), N-93(범위 case의 음수 시작, 좁은 정수
   범위 끝값의 잘림). 그 고침의 리뷰가 찾은 `r64` 음수 끝값 회귀도 고침(`r64`는 끝값을 `r64`로 평가).
 
+열여섯 번째 조각(2026-12-16): main 블록
+
+- `mir_lower.lowerMainBlock` · `mir_bc.genMainBlock`(`bc_gen.mainBlock`이 먼저 시도). Body 종류는 `main`, 지역 0은 `void` 반환 칸이고
+  매개변수는 없다. 레지스터 0은 트리 경로처럼 비워 둔다(`emit.reserveMainRegs`, 배정의 기준이 1). 몸체 끝과 `return`은 `return_`
+  terminator이고 main에서는 `end` 명령을 낸다. main은 취소될 fiber가 아니라 cancel site가 없다(`lowerCancel`이 `none`,
+  `bc_gen.push_cancel_site`와 같다).
+- REPL(`persist_main`) 이월 지역: sema가 이미 IR로 풀어 둔다(앞 eval의 값은 상수 주소의 `deref`로 초기화, 최상위 지역은
+  `@trackMainLocal(name, type, &x)`, 결과는 `@mainResult`). VM은 `end` 뒤에 그 주소를 읽는다. 배정은 storage 구간 기준이고 최상위
+  지역은 몸체 끝까지 `storage_dead`가 없어 다른 지역이 그 레지스터를 쓰지 않는다. 따로 다룰 것이 없었다.
+- 예제 67개 중 64개의 main이 MIR로 간다. 남은 셋(`fiber` · `happy` · `next_prime`)은 제너레이터 호출.
+- 명령 수(Debug, `-Dmir -Dno-inline`, 이 조각 전과 비교): fmt · collatz 0, port_scanner · word_count +1, 짧은 시험 스크립트 74 → 84.
+  늘어난 것은 함수에서와 같은 호출 인자 · 결과의 `mov`(아래 "남은 것" 2)다.
+- 기본 · `-Dmir` · `-Dmir -Dno-inline` 전체 시험 통과(1,604, lib의 `persist_main` 시험 포함), `task verify` 통과.
+- `src/test` 전체에서 main이 트리 경로에 남는 것은 22건(Fable 리뷰 집계): 제너레이터 호출, `declare_local PartialVector`,
+  `set_global`, `suspend_`.
+- Fable 리뷰: MIR main 경로 · 공통 경로 모두 버그 없음(REPL 이월 지역을 중첩 블록 · 루프 뒤 선언, 여러 레지스터 구조체, 스택 성장
+  중 `&x` 보유 등으로 시험).
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. main 블록(`persist_main` 이월 지역), 제너레이터 · `yield` · `await`.
+1. 제너레이터 · `yield` · `await`.
 2. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의
    배정으로는 미리 정할 수 없다. 2단계 복사 전파나 레지스터 합치기(coalescing)로 없앤다.

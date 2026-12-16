@@ -34,16 +34,7 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
     const body = &cache.body.?;
     if (!try mir_lower.lowerFuncBlock(c, stmt, body, &cache.lower)) return false;
 
-    if (cy.Trace) {
-        if (try mir.verify(body, c.alloc)) |issue| {
-            var buf: std.Io.Writer.Allocating = .init(c.alloc);
-            defer buf.deinit();
-            mir.write(body, &buf.writer) catch {};
-            std.debug.panic("MIR of `{s}`: {s} (bb{} stmt {?} local {?})\n{s}", .{
-                stmt.func.name(), issue.kind.message(), issue.block, issue.stmt, issue.local, buf.written(),
-            });
-        }
-    }
+    if (cy.Trace) try verifyBody(c, body, stmt.func.name());
 
     const func = stmt.func;
     const start = try emit.beginFunc(c, func, stmt.params[0..func.sig.params_len], node);
@@ -54,6 +45,38 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
     c.cur_proc.num_ptr_locals = gen.param_ptrs;
     try emit.endFunc(c, func, start);
     return true;
+}
+
+/// Generates the main block of a chunk through the MIR, like `bc_gen.mainBlock`. Returns false when the lowering
+/// does not cover it.
+pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
+    const cache = &c.compiler.mir_cache;
+    if (cache.body == null) cache.body = mir.Body.init(c.alloc, .main, null, stmt.base.node);
+    const body = &cache.body.?;
+    if (!try mir_lower.lowerMainBlock(c, stmt, body, &cache.lower)) return false;
+    if (cy.Trace) try verifyBody(c, body, "main");
+
+    try emit.pushProc(c, .main, c.id, null, "main", node);
+    try emit.reserveMainRegs(c);
+    const main_pc = c.buf.ops.items.len;
+    var gen = Gen.init(c, body, cache);
+    defer gen.deinit();
+    try gen.genBody();
+    c.buf.mainStackSize = c.getMaxUsedRegisters();
+    try emit.popProc(c);
+    c.buf.main_pc = @intCast(main_pc);
+    return true;
+}
+
+fn verifyBody(c: *Chunk, body: *const mir.Body, name: []const u8) !void {
+    if (try mir.verify(body, c.alloc)) |issue| {
+        var buf: std.Io.Writer.Allocating = .init(c.alloc);
+        defer buf.deinit();
+        mir.write(body, &buf.writer) catch {};
+        std.debug.panic("MIR of `{s}`: {s} (bb{} stmt {?} local {?})\n{s}", .{
+            name, issue.kind.message(), issue.block, issue.stmt, issue.local, buf.written(),
+        });
+    }
 }
 
 /// What generating a function keeps for the next one (`Compiler.mir_cache`, freed when the generation ends): the
@@ -1258,7 +1281,12 @@ const Gen = struct {
                 }
             },
             // A cancel pad returns like the end of the function (`bc_gen.gen_ret` in `cancel_replay`).
-            .return_, .cancel_return => try emit.push_ret(c, c.cur_proc.ret_size, node),
+            // The main block ends the program (`bc_gen.gen_ret`).
+            .return_, .cancel_return => if (self.body.kind == .main) {
+                try c.pushCode(.end, &.{}, node);
+            } else {
+                try emit.push_ret(c, c.cur_proc.ret_size, node);
+            },
             .unreachable_ => try c.pushFCode(.trap, &.{}, node),
             .call => |call| {
                 const pc = try self.genCall(call.dest, call.callee, call.args, node);

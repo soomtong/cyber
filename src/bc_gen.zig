@@ -297,6 +297,9 @@ fn genNopLabel2(c: *Chunk, label: []const u8, node: *ast.Node) !void {
 
 fn mainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
     log.tracev("main block:", .{});
+    if (cy.UseMir) {
+        if (try mir_bc.genMainBlock(c, stmt, node)) return;
+    }
 
     try emit.pushProc(c, .main, c.id, null, "main", node);
 

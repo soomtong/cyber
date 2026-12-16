@@ -4,7 +4,7 @@
 //! The lowering covers a subset of the tree IR. A function that uses anything else is left to the tree generator
 //! (`bc_gen.genFuncBlock`): `lowerFuncBlock` returns `false` for it. The subset grows until the fallback is gone.
 //!
-//! Covered now: functions (not lambdas, generators or the main block) whose locals, parameters, temporaries and
+//! Covered now: functions and lambdas (not generators or the main block) whose locals, parameters, temporaries and
 //! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
 //! no cleanup, with locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`, `continue`,
 //! direct calls of user and host functions, and the scalar operators. A function with a call that
@@ -46,9 +46,14 @@ pub const Error = error{
 /// lowering does not cover.
 pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, body: *mir.Body, lists: *Lists) std.mem.Allocator.Error!bool {
     const func = stmt.func;
-    if (func.type != .userFunc or func.info.generator) return false;
+    const kind: mir.BodyKind = switch (func.type) {
+        .userFunc => .func,
+        .userLambda => .lambda,
+        else => return false,
+    };
+    if (func.info.generator) return false;
 
-    try body.reset(.func, func, stmt.base.node);
+    try body.reset(kind, func, stmt.base.node);
     var l = Lowerer{
         .c = c,
         .body = body,
@@ -132,6 +137,8 @@ const Lowerer = struct {
     fail: ?[]const u8 = null,
     /// The type that made the lowering fail, when a type did.
     fail_type: ?*cy.Type = null,
+    /// The closure of a lambda body that captures locals: its captured values are `closure.capN`.
+    closure: ?LocalId = null,
 
     fn alloc(self: *Lowerer) std.mem.Allocator {
         return self.body.allocator();
@@ -158,6 +165,11 @@ const Lowerer = struct {
             }
             const id = try body.addLocal(.{ .type = param.declType, .kind = .param, .name = param.name() });
             try self.ir_locals.append(self.body.gpa, id);
+        }
+        // The callee slot of the frame holds the closure. Only its captured values are read, so it is typed as the
+        // bits of the closure pointer.
+        if (func.type == .userLambda and func.data.userLambda.is_closure) {
+            self.closure = try body.addLocal(.{ .type = self.c.sema.r64_t, .kind = .closure, .node = stmt.base.node });
         }
 
         self.cur = try body.addBlock();
@@ -638,7 +650,7 @@ const Lowerer = struct {
             .falsev => return self.constant(expr.type, 0),
             // A field of a place is read where it is used, like a local. An operand that code after it can change is
             // read first where that matters (`lowerArgs`, `lowerLeft`).
-            .field, .case => {
+            .field, .case, .captured => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
                 return .{ .copy = try self.lowerPlace(expr) };
             },
@@ -666,7 +678,7 @@ const Lowerer = struct {
         if (!isValue(expr.type)) return error.MirUnsupported;
         // A struct is read from a place or made by `init`. The operators below make scalars only.
         switch (expr.code) {
-            .local, .const8, .const16, .const32, .const64, .truev, .falsev, .field, .case => {
+            .local, .const8, .const16, .const32, .const64, .truev, .falsev, .field, .case, .captured => {
                 return .{ .use = try self.lowerOperand(expr) };
             },
             // Read through its address (`bc_gen.gen_global`).
@@ -739,6 +751,33 @@ const Lowerer = struct {
                     else => return error.MirUnsupported,
                 }
                 return .{ .func_ptr = .{ .func = func, .type = expr.type } };
+            },
+            .lambda => {
+                // `bc_gen.gen_lambda`: a function pointer, or a closure of the captured locals.
+                const data = expr.cast(.lambda);
+                if (data.numCaptures == 0) {
+                    if (expr.type.kind() != .func_ptr) return error.MirUnsupported;
+                    return .{ .func_ptr = .{ .func = data.func, .type = expr.type } };
+                }
+                const n = data.numCaptures;
+                const ops = try self.alloc().alloc(Operand, n);
+                // The new `^T` copies first, then the closure reads the other locals as they are then.
+                for (0..n) |i| {
+                    if (data.copies[i]) |copy| {
+                        if (!isCounted(copy.type)) return error.MirUnsupported;
+                        const temp = try self.newTemp(copy.type, copy.node);
+                        try self.lowerInto(Place.of(temp), copy);
+                        ops[i] = .{ .move = Place.of(temp) };
+                    }
+                }
+                for (0..n) |i| {
+                    if (data.copies[i] != null) continue;
+                    const local = try self.irLocal(data.captures[i]);
+                    // One register: a `^T` or a borrow (`sema_local.captureParentLocal`).
+                    if (self.body.locals.items[local].type.size() != 8) return error.MirUnsupported;
+                    ops[i] = .{ .copy = Place.of(local) };
+                }
+                return .{ .closure = .{ .func = data.func, .captures = ops, .type = expr.type, .pinned = data.pinned_closure } };
             },
             .func => {
                 // A function pointer boxed as a function union (`bc_gen.genFuncUnion`).
@@ -1200,6 +1239,12 @@ const Lowerer = struct {
         switch (expr.code) {
             .local => return Place.of(try self.irLocal(expr.cast(.local).id)),
             .global => return self.globalPlace(expr.cast(.global).sym, expr.type, expr.node),
+            .captured => {
+                const closure = self.closure orelse return error.MirUnsupported;
+                const proj = try self.alloc().alloc(mir.Proj, 1);
+                proj[0] = .{ .captured = .{ .idx = expr.cast(.captured).idx, .type = expr.type } };
+                return .{ .local = closure, .proj = proj };
+            },
             .field => {
                 const data = expr.cast(.field);
                 const rec_t = data.rec.type;
@@ -1284,7 +1329,7 @@ const Lowerer = struct {
         // A pointer reached from a global is read first, as the tree generator does (`HH.p.x = swap_p()`).
         if (!isPlacePath(ptr)) return self.derefPlace(try self.lowerPtrLocal(ptr));
         switch (ptr.code) {
-            .local, .field, .deref, .case => {
+            .local, .field, .deref, .case, .captured => {
                 const base = try self.lowerPlace(ptr);
                 const proj = try self.alloc().alloc(mir.Proj, base.proj.len + 1);
                 @memcpy(proj[0..base.proj.len], base.proj);
@@ -1448,7 +1493,8 @@ fn throughPointer(p: Place) bool {
 /// when the value is stored (`bc_gen.isPlacePath`, `docs/decisions/project_eval_order.md`).
 fn isPlacePath(e: *ir.Expr) bool {
     return switch (e.code) {
-        .local => true,
+        // The closure's captured values do not change while it runs.
+        .local, .captured => true,
         .field => isPlacePath(e.cast(.field).rec),
         .case => isPlacePath(e.cast(.case).child),
         .deref => isPlacePath(e.cast(.deref).expr),
@@ -1458,7 +1504,7 @@ fn isPlacePath(e: *ir.Expr) bool {
 
 fn isPlainOperand(e: *ir.Expr) bool {
     return switch (e.code) {
-        .local, .const8, .const16, .const32, .const64, .truev, .falsev => true,
+        .local, .captured, .const8, .const16, .const32, .const64, .truev, .falsev => true,
         .field => isPlainOperand(e.cast(.field).rec),
         .case => isPlainOperand(e.cast(.case).child),
         .deref => isPlainOperand(e.cast(.deref).expr),
@@ -1471,7 +1517,11 @@ fn isPlainOperand(e: *ir.Expr) bool {
 fn readsPlace(body: *const mir.Body, op: Operand) bool {
     return switch (op) {
         .constant => false,
-        .copy, .move => |p| p.proj.len > 0 or body.locals.items[p.local].kind != .temp,
+        .copy, .move => |p| if (p.proj.len == 1 and p.proj[0] == .captured)
+            // The closure's captured values do not change while it runs.
+            false
+        else
+            p.proj.len > 0 or body.locals.items[p.local].kind != .temp,
     };
 }
 

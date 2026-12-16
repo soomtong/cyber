@@ -293,6 +293,8 @@ const Gen = struct {
         for (0..body.num_params) |i| {
             self.regs[1 + i] = emit.toLocalReg(c, @intCast(i));
         }
+        // The closure of a lambda is in the callee slot (`emit.reserveFuncSlots`).
+        if (body.has_closure) self.regs[1 + body.num_params] = c.cur_proc.closure_local;
         const base: usize = c.cur_proc.reg_end;
 
         // The bit sets: `ins` of each block, `live`, `cur` and `pinned`.
@@ -415,7 +417,7 @@ const Gen = struct {
         // Linear scan: by start, the lowest registers that no range still running holds. Two locals share registers
         // only when their ranges do not meet, so they are never live at one point of the body. In the side code two
         // locals of the body can share them while both may be live, but the side code uses neither (`checkSideUses`).
-        const first = 1 + body.num_params;
+        const first = body.firstFree();
         var top = base;
         for (ranges[first..]) |r| {
             if (r.start != none) continue;
@@ -490,7 +492,7 @@ const Gen = struct {
         defer held.deinit(alloc);
         var it = self.live.iterator(.{});
         while (it.next()) |x| {
-            if (x <= self.body.num_params or self.sizes[x] == 0) continue;
+            if (x < self.body.firstFree() or self.sizes[x] == 0) continue;
             try held.append(alloc, @intCast(x));
         }
         for (held.items, 0..) |x, i| {
@@ -526,13 +528,14 @@ const Gen = struct {
         for (0..stmts.len + 1) |si| {
             usable.unsetAll();
             usable.setUnion(live);
-            for (0..body.num_params + 1) |x| usable.set(x);
+            const first = body.firstFree();
+            for (0..first) |x| usable.set(x);
             var it = live.iterator(.{});
             while (it.next()) |x| {
-                if (x <= body.num_params or self.sizes[x] == 0) continue;
+                if (x < first or self.sizes[x] == 0) continue;
                 var it2 = live.iterator(.{});
                 while (it2.next()) |y| {
-                    if (y == x or y <= body.num_params or self.sizes[y] == 0) continue;
+                    if (y == x or y < first or self.sizes[y] == 0) continue;
                     if (self.regs[x] < self.regs[y] + self.sizes[y] and self.regs[y] < self.regs[x] + self.sizes[x]) {
                         usable.unset(x);
                         break;
@@ -564,7 +567,7 @@ const Gen = struct {
         var end: usize = self.c.cur_proc.reg_end;
         var it = self.live.iterator(.{});
         while (it.next()) |x| {
-            if (x <= self.body.num_params) continue;
+            if (x < self.body.firstFree()) continue;
             end = @max(end, self.regs[x] + self.sizes[x]);
         }
         return @intCast(end);
@@ -630,6 +633,15 @@ const Gen = struct {
                     in_mem = true;
                     off = 0;
                     t = t.getRefLikeChild() orelse return error.Unexpected;
+                },
+                .captured => |cap| {
+                    // The first projection of the closure (`mir.verify`): the value is read into a scratch
+                    // register (`bc_gen.gen_captured`). It is one register, a `^T` or a borrow.
+                    if (in_mem or off != 0) return error.Unexpected;
+                    const reg = try self.takeScratch(1);
+                    try c.pushCode(.captured, &.{ reg, base, cap.idx }, node);
+                    base = reg;
+                    t = cap.type;
                 },
                 else => return error.Unexpected,
             }
@@ -928,7 +940,11 @@ const Gen = struct {
                 try c.pushFCode(.unwrap_addr, &.{ dst, src, u.tag, 8 }, node);
             },
             .undef => {},
-            .func_ptr => |f| try emit.gen_funcptr2(c, dst, f.func, node),
+            .func_ptr => |f| {
+                if (f.func.type == .userLambda) _ = try emit.ensureFunc(c.compiler, f.func);
+                try emit.gen_funcptr2(c, dst, f.func, node);
+            },
+            .closure => |cl| try self.genClosure(dst, cl.func, cl.captures, cl.type, cl.pinned, node),
             .global_addr => |g| try emit.pushGlobalAddr(c, dst, g.sym, node),
             .func_union => |f| {
                 // `bc_gen.genFuncUnion`
@@ -937,6 +953,26 @@ const Gen = struct {
             },
             else => return error.Unexpected,
         }
+    }
+
+    /// `bc_gen.gen_lambda`: the closure reads each captured value from its register when it is made. A `move`
+    /// operand is a new `^T` that the closure takes over (`Heap.owned_capture_bit`).
+    fn genClosure(self: *Gen, dst: Reg, func: *cy.Func, captures: []const mir.Operand, t: *cy.Type, pinned: bool, node: *ast.Node) !void {
+        const c = self.c;
+        _ = try emit.ensureFunc(c.compiler, func);
+        const regs = try c.alloc.alloc(u16, captures.len);
+        defer c.alloc.free(regs);
+        for (captures, regs) |op, *r| {
+            const reg = try self.operandReg(op, node);
+            if (reg >= cy.heap.owned_capture_bit) return error.TooManyRegisters;
+            r.* = if (op == .move) reg | cy.heap.owned_capture_bit else reg;
+        }
+        const start = c.buf.ops.items.len;
+        const len_data: u16 = @as(u16, @intCast(captures.len)) | (@as(u16, @intFromBool(pinned)) << 15);
+        // Allocates, so it can panic with `OutOfMemory`: the trace needs its debug sym.
+        try c.pushFCodeExt(.closure, &.{ dst, @intCast(t.id()), 0, 0, 0, len_data }, captures.len, node);
+        try c.relocations.append(c.alloc, .{ .kind = .func, .pc = start + 3, .data = .{ .func = func } });
+        for (regs, 0..) |r, i| c.buf.ops.items[start + 7 + i].val = r;
     }
 
     /// A struct's fields into the registers from `dst` (`bc_gen.gen_init`). Every operand is read before a field is

@@ -616,10 +616,29 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   `functions/call_union_values.cy` 끝.
   Fable 리뷰는 버그 없음(오류 집합은 늘 64비트 `raw`, `pushCmp`의 제자리 zero-extend는 트리 경로와 같고 묶인 필드는 scratch로 읽음).
 
+열두 번째 조각(2026-12-16): 람다
+
+- 람다 몸체(`userLambda`, 제너레이터 제외)를 내린다. 몸체 종류는 `.lambda`. 지역을 캡처한 람다는 매개변수 바로 뒤에
+  클로저 지역(`LocalKind.closure`, 타입은 포인터의 비트인 `r64`)을 두고, 바이트코드에서는 프레임의 callee 칸
+  (`cur_proc.closure_local`)이다. `Body.firstFree()`가 반환값 · 매개변수 · 클로저 뒤 첫 지역이라, 레지스터 배정과 trace
+  검사가 이 셋을 건너뛴다.
+- 캡처한 값(`captured`)은 클로저 지역의 첫 투영 `capN`이다. `mir_bc.locate`가 `captured` 명령으로 scratch 레지스터에 읽고,
+  그 뒤 `deref` · 필드는 포인터를 거친 자리로 다룬다. 캡처한 값은 `^T`나 빌림이고 람다 안에서 바뀌지 않으므로(`setCaptured`는
+  트리 경로도 생성하지 못함) 평가 순서 규칙에서 지역처럼 다룬다(`isPlacePath`, `isPlainOperand`, `readsPlace`). 검증기는
+  `capN`이 클로저의 첫 투영인지, 캡처한 값 자체에 쓰지 않는지 본다(`writes_captured`, 포인터를 거친 쓰기는 됨).
+- 람다 값(`lambda` 식): 캡처가 없으면 `func_ptr`, 있으면 `closure` rvalue(`bc_gen.gen_lambda`). 사본 캡처(`^copy(x)`의
+  `lift`)는 먼저 임시에 만들어 `move`로, 지역 자체 캡처(`^T` · 빌림)는 `copy`로 넘긴다. `mir_bc.genClosure`는 `move`
+  피연산자에 `Heap.owned_capture_bit`를 단다(클로저가 그 참조를 넘겨받음). `pinned`는 rvalue에 둔다.
+- 시험 `functions/call_closure_values.cy`(캡처 없는 람다, `^T` · 사본 · 빌림 캡처, 캡처한 값을 인자로, 캡처한 `^T` 구조체의
+  필드 읽기 · 쓰기, 루프 · 람다 안의 클로저).
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 람다 까닭(206)이 없어졌고, 트리 경로에 남는 고유 (함수, 까닭) 줄은 282 → 219.
+- 생성 코드(인라인 켬, 트리 경로 대비): 예제 셋 fmt 28,265 → 27,638 · port_scanner 31,979 → 31,787 · collatz 8,038 → 7,937.
+  함수 union 호출(`call_union`)이 있는 람다 몸체는 명령 1 ~ 3개 늘어난다. 인자 · 결과를 임시를 거쳐 옮기는 아래 3의 `mov`다.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 람다(클로저), trait 호출, `cunion`, 크기 0인 벡터(`[3]void`).
-2. main 블록(`persist_main` 이월 지역), 람다 · 제너레이터 · `yield` · `await`.
+1. trait 호출, `cunion`, 크기 0인 벡터(`[3]void`).
+2. main 블록(`persist_main` 이월 지역), 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의
    배정으로는 미리 정할 수 없다. 2단계 복사 전파나 레지스터 합치기(coalescing)로 없앤다.

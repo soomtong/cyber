@@ -193,7 +193,9 @@ pub const Rvalue = union(enum) {
     borrow: struct { kind: BorrowKind, place: Place, type: *cy.Type },
     /// `box`: the value is made in a new heap box, and the rvalue is the box, a `^T` of `type` (`lift` of an `init`).
     aggregate: struct { kind: AggregateKind, type: *cy.Type, case: u32 = 0, operands: []const Operand = &.{}, box: ?*cy.Type = null },
-    closure: struct { func: *cy.Func, captures: []const Operand, type: *cy.Type },
+    /// A closure of a lambda (`bc_gen.gen_lambda`). A `copy` capture is a local the closure retains; a `move` is a
+    /// new value it takes over (the `^T` copy of a local). A pinned closure retains nothing (`Heap.allocClosure`).
+    closure: struct { func: *cy.Func, captures: []const Operand, type: *cy.Type, pinned: bool },
     string: struct { str: []const u8, type: *cy.Type },
     func_ptr: struct { func: *cy.Func, type: *cy.Type },
     /// A function union (`func` of the tree IR): a function value boxed with its type.
@@ -393,6 +395,8 @@ pub const Body = struct {
     blocks: std.ArrayList(Block) = .empty,
     /// Locals `1..1 + num_params` are the parameters.
     num_params: u32 = 0,
+    /// A lambda body that runs in a closure: local `1 + num_params` is the closure (`LocalKind.closure`).
+    has_closure: bool = false,
     /// The emptied statement lists of the blocks before the last `reset`, for `addBlock`.
     spare: std.ArrayList(std.ArrayList(Stmt)) = .empty,
 
@@ -420,6 +424,7 @@ pub const Body = struct {
         self.blocks.items.len = 0;
         self.locals.items.len = 0;
         self.num_params = 0;
+        self.has_closure = false;
         _ = self.arena.reset(.retain_capacity);
         self.kind = kind;
         self.func = func;
@@ -443,7 +448,14 @@ pub const Body = struct {
         try self.reserveOne(Local, &self.locals, 32);
         self.locals.appendAssumeCapacity(local);
         if (local.kind == .param) self.num_params += 1;
+        if (local.kind == .closure) self.has_closure = true;
         return id;
+    }
+
+    /// The first local after the return value, the parameters and the closure: the locals that get registers of
+    /// their own.
+    pub fn firstFree(self: *const Body) LocalId {
+        return 1 + self.num_params + @intFromBool(self.has_closure);
     }
 
     pub fn addBlock(self: *Body) !BlockId {
@@ -780,7 +792,7 @@ pub fn writeRvalue(w: *std.Io.Writer, rv: Rvalue) !void {
             try w.writeAll("}");
         },
         .closure => |c| {
-            try w.print("closure {s} [", .{c.func.name()});
+            try w.print("closure {s}{s} [", .{ if (c.pinned) "pinned " else "", c.func.name() });
             try writeOperands(w, c.captures);
             try w.writeAll("]");
         },
@@ -942,6 +954,8 @@ pub const IssueKind = enum(u8) {
     use_before_live,
     /// Local 0 is not the return value, or a parameter is not right after it.
     bad_local_order,
+    /// A captured value is written: the closure's captures are read only (`Proj.captured`).
+    writes_captured,
 
     pub fn message(self: IssueKind) []const u8 {
         return switch (self) {
@@ -954,6 +968,7 @@ pub const IssueKind = enum(u8) {
             .unreachable_block => "The entry does not reach the block.",
             .use_before_live => "A local is used where its storage may not be live.",
             .bad_local_order => "Local 0 must be the return value, followed by the parameters.",
+            .writes_captured => "A captured value of the closure is written.",
         };
     }
 };
@@ -1027,10 +1042,27 @@ const Verifier = struct {
     fn checkPlace(self: *const Verifier, p: Place) ?Issue {
         const n = self.body.locals.items.len;
         if (p.local >= n) return self.issue(.bad_local, p.local);
-        for (p.proj) |proj| {
+        for (p.proj, 0..) |proj, i| {
             if (proj == .index and proj.index >= n) return self.issue(.bad_local, proj.index);
+            // A captured value is the first projection of the closure.
+            if (proj == .captured and (i != 0 or self.body.locals.items[p.local].kind != .closure)) {
+                return self.issue(.bad_projection, p.local);
+            }
         }
         if (self.body.placeType(p) == null) return self.issue(.bad_projection, p.local);
+        return null;
+    }
+
+    /// A place that is written: a captured value can be written through, not over (`mir_bc.locate` reads it into
+    /// a scratch register).
+    fn checkDest(self: *const Verifier, p: Place) ?Issue {
+        if (self.checkPlace(p)) |iss| return iss;
+        if (p.proj.len > 0 and p.proj[0] == .captured) {
+            for (p.proj[1..]) |proj| {
+                if (proj == .deref) return null;
+            }
+            return self.issue(.writes_captured, p.local);
+        }
         return null;
     }
 
@@ -1087,7 +1119,7 @@ const Verifier = struct {
         const body = self.body;
         switch (stmt.kind) {
             .assign => |a| {
-                if (self.checkPlace(a.place)) |iss| return iss;
+                if (self.checkDest(a.place)) |iss| return iss;
                 if (self.checkRvalue(a.rvalue)) |iss| return iss;
                 const dst_t = body.placeType(a.place).?;
                 if (body.rvalueType(a.rvalue)) |src_t| {
@@ -1101,7 +1133,7 @@ const Verifier = struct {
             .retain => |p| return self.checkPlace(p),
             .intrinsic => |x| {
                 if (self.checkOperands(x.args)) |iss| return iss;
-                if (x.dest) |dest| return self.checkPlace(dest);
+                if (x.dest) |dest| return self.checkDest(dest);
                 return null;
             },
             .storage_live, .storage_dead => |l| {
@@ -1132,7 +1164,7 @@ const Verifier = struct {
                 }
                 if (self.checkOperands(c.args)) |iss| return iss;
                 if (c.dest) |dest| {
-                    if (self.checkPlace(dest)) |iss| return iss;
+                    if (self.checkDest(dest)) |iss| return iss;
                     // The result slot is as large as the callee's return type.
                     const ret_t: ?*cy.Type = switch (c.callee) {
                         .func => |f| f.sig.ret,

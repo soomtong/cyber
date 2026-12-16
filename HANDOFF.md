@@ -111,10 +111,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - "열한 번째 조각"(2026-12-15): `void` 값(지역 · 매개변수 · 호출 결과 · `Ptr[void]` 읽기 · `?void` init · `void` 인자)
   `cbf7d901`, 리뷰 반영(`?void` 태그는 상수만, `void` 필드 `init`의 죽은 상수 없앰) `5477dc9c`. Fable 리뷰는 MIR만의 버그 없음, 공통 기존 버그 N-81(`void` 인자 평가 순서 · cancel 누수, `sema_move.seqPushEntry`) · N-82(`void` 전역 컴파일러 panic) 등록. 같은 날 `==`의 error · 오류 집합 · `symbol` · 함수 포인터 `46c93f16`(Fable 리뷰 버그 없음). `void` 자리에 주는 값은 `lowerVoid`로 평가만 하고 대입을 내지 않는다. 모든 파일의 core `@send[void]` ·
   `@send_bytes[void]` · `Future[void].@receive`가 MIR로 내려간다. 고유 (함수, 까닭) 쌍 390 → 282.
-- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 까닭(`void` 뒤, 파일마다 센 수): `fiber_resume` 1,554 ·
-  `await_` 883(core의 `run` · `await`가 파일마다), 람다 206, `suspend_` 88, `declare_local Borrow` 84, `equal_equal error` 76 ·
-  `Error` 34(error 값 비교), `field` 64(`@destruct` · `@copy` · `@eq`), 제너레이터 `gen_next` 64 · `gen_end` 33, `set_local` 56
-  (`main` 28, `@index` 9), `parameter type FnTuple` 54, `return type Vector` 26. 집계 방법은 `fd -e cy . src/test examples | xargs -P 6`로
+- "열두 번째 조각"(2026-12-16): 람다 몸체(클로저 지역 = callee 칸, 캡처 값은 `capN` 투영, `captured` 명령)와 람다 값
+  (`func_ptr` · `closure` rvalue, 사본 캡처는 `move`로 `owned_capture_bit`). 계획 8절 "열두 번째 조각". 시험
+  `functions/call_closure_values.cy`. 람다 까닭 206 → 0, 고유 (함수, 까닭) 줄 282 → 219.
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 까닭(람다 뒤, 파일마다 센 수): `fiber_resume` 1,554 ·
+  `await_` 883(core의 `run` · `await`가 파일마다), `suspend_` 94, `declare_local Borrow` 84, `field` 66(`@destruct` · `@copy` ·
+  `@eq`), 제너레이터 `gen_next` 64 · `gen_end` 33, `set_local` 56(`main` 28, `@index` 9), `parameter type FnTuple` 54,
+  `return type Vector` 26, `parameter type Ref` 21, `call` 20. 집계 방법은 `fd -e cy . src/test examples | xargs -P 6`로
   `cyber -v compile`(Debug `-Dmir -Dno-inline`)의 'stays on the tree IR' 줄을 모은다(`meta/ct_eval_work_error.cy`는 Debug에서 매우 느려 뺀다).
 - `-Dmir -Dno-inline`에서 예제 셋(`fmt` · `port_scanner` · `collatz`) 함수 약 1,900개 중 트리 경로에 남는 것 31개(`void` 조각 뒤).
 - `zig build test -Dmir -Dno-inline`에서 `concurrency/scope_timeout.cy`가 다른 무거운 작업과 겹치면 시간 문제로 가끔 실패한다(단독으로는 통과).
@@ -131,8 +134,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
   프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes): `src/tools/profile/record.sh <bin> <out-dir>`(500회 기록 · 집계),
   `children.py`, `leaf.py`, `callers.py --skip-alloc`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
-- 그 뒤 덮는 범위: 람다(클로저 `Rvalue.closure`), error 값 비교(`equal_equal error`), trait 호출, main 블록,
-  제너레이터 · `await`.
+- 그 뒤 덮는 범위: `declare_local Borrow` · `field`(`@destruct` 등), trait 호출, main 블록, 제너레이터 · `await`.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령
   - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는

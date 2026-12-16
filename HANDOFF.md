@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-85).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-93).
 
 ## 목표
 
@@ -21,6 +21,24 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `hash.file`)를 태그 전에 고쳤다(`68cfab2e` · `2d209286`). 다음 릴리스 전에는 master CI가 녹색인지 먼저 본다.
 - cyber.nvim `a55834d` · tars-agent `c3d5228` push함. cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
   하나가 이 변경 전에도 실패함(원인 미조사).
+
+## 완료된 작업 (2026-12-16 저녁: MIR 작은 미지원 사유 정리)
+
+사용자 지시: 집계를 새로 돌리고 작은 미지원 사유부터 정리. 계획 8절 "열다섯 번째 조각".
+
+- [x] 집계(`-Dmir -Dno-inline`, 파일마다, 트리 경로 함수 2,790): `fiber_resume` 1,580 · `await_` 895 · `suspend_` 96 · `gen_next` 64 ·
+  `FnTuple` 매개변수 54 · `gen_end` 33 · `Vector` 반환 26 · `call of a generator` 16 · `call` 16 · 나머지 한두 개씩
+- [x] `8f38410b` 크기 0 값(`isVoid`가 크기 0 구조체 · 벡터도 받음: `FnTuple`, `[0]T`, `[3]void`), 좁은 정수 범위 case의 `cmp`,
+  `&n.next.?`, `^T` 위 `.!case`, `void`의 `==`, never 호출의 전역 초기화. `call` 16도 같이 없어짐(크기 0 인자). 시험
+  `functions/call_empty_values.cy`. 세 빌드 전체 시험 통과(1,601). 남은 작은 사유는 `large operand before a call`(2단계) ·
+  제너레이터 호출뿐
+- [x] `9f8f6dea` Fable 리뷰 반영(`set_global` never 갈래의 `endTemps`)과 두 경로 공통 기존 결함: N-82 크기 0 전역의 컴파일러 panic,
+  N-93 범위 case의 음수 시작(`case -5..5`가 컴파일 안 됨) · 좁은 정수 범위 끝값이 타입을 넘으면 조용히 잘림(이제 컴파일 오류,
+  깨지는 변경). unreleased · docs.md 반영
+- [x] `9f8f6dea` 기본 · `-Dmir -Dno-inline` 전체 시험 통과(1,604). Fable 리뷰가 회귀 하나를 찾음: 음수 리터럴을 고치자 `r64`의
+  `case -5..5`가 조용히 통과해 틀리게 맞음. `r64`는 끝값을 `r64`로 평가하고 부호 없이 비교하도록 고침(같은 뿌리의 기존
+  `case 1..0xffff_ffff_ffff_ffff` 거부도 풀림). 깨지는 동작: 제네릭 안 `case 0..300`이 `byte` 특수화에서 오류, `byte`의
+  `'가'..'힣'`도 오류
 
 ## 완료된 작업 (2026-12-16: MIR 리뷰가 찾은 두 경로 공통 결함)
 
@@ -168,7 +186,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
   프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes): `src/tools/profile/record.sh <bin> <out-dir>`(500회 기록 · 집계),
   `children.py`, `leaf.py`, `callers.py --skip-alloc`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
-- 그 뒤 덮는 범위: `declare_local Borrow` · `field`(`@destruct` 등), trait 호출, main 블록, 제너레이터 · `await`.
+- 그 뒤 덮는 범위(2026-12-16 열다섯 번째 조각 뒤): main 블록, 제너레이터(`gen_next` · `gen_end` · 제너레이터 호출), `await` ·
+  `fiber_resume` · `suspend_`(core `run` · `await`가 파일마다라 수가 큼). 작은 사유는 끝남.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령
   - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는

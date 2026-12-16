@@ -646,12 +646,23 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
             if (range.start == null or range.end == null) {
                 return c.reportError("Expected a range with a start and an end.", cond);
             }
-            const start = try cte.evalCheck(c, range.start.?, c.sema.eval_int_t);
-            const end = try cte.evalCheck(c, range.end.?, c.sema.eval_int_t);
+            // The bounds of an `r64` are its own values: `0xffff_ffff_ffff_ffff` is the largest and `-5` does not fit.
+            // A compile-time `int` can not tell those two apart, and its order is signed.
+            const is_r64 = info.control_t.kind() == .raw and info.control_t.cast(.raw).bits == 64;
+            const eval_t = if (is_r64) info.control_t else c.sema.eval_int_t;
+            const start = try cte.evalCheck(c, range.start.?, eval_t);
+            const end = try cte.evalCheck(c, range.end.?, eval_t);
 
-            const start_i = start.value.as_eval_int();
-            const end_i = end.value.as_eval_int();
-            if (start_i > end_i) {
+            if (is_r64) {
+                const start_u = start.value.asUint();
+                const end_u = end.value.asUint();
+                if (start_u > end_u) {
+                    return c.reportErrorFmt("Expected range start `{}` <= range end `{}`.", &.{v(start_u), v(end_u)}, cond);
+                }
+            }
+            const start_i: i64 = if (is_r64) @bitCast(start.value.asUint()) else start.value.as_eval_int();
+            const end_i: i64 = if (is_r64) @bitCast(end.value.asUint()) else end.value.as_eval_int();
+            if (!is_r64 and start_i > end_i) {
                 return c.reportErrorFmt("Expected range start `{}` <= range end `{}`.", &.{v(start_i), v(end_i)}, cond);
             }
             // A bound outside a narrow control type was cut to its width when compared (`case 6..1000` of an `i8`

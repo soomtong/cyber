@@ -10,7 +10,8 @@
   범위 끝값의 음수 리터럴을 부호 없는 수로 읽었다. 이제 된다(findings N-93).
 - 좁은 정수(`i8`, `r8` 등) `switch`의 범위 끝값이 그 타입을 넘으면 비교할 때 잘려 엉뚱한 값과 맞던 것: `i8`의 `case 6..1000`이
   `6..-24`가 되어 50과 맞지 않았다. 이제 컴파일 오류 'Range end `1000` does not fit `i8`.'다(시작은 'Range start ...'). 깨지는
-  변경: 지금까지 컴파일되던 이런 범위가 오류가 된다(findings N-93).
+  변경: 지금까지 컴파일되던 이런 범위가 오류가 된다. `r64`의 범위 끝값은 `r64` 값으로 읽고 부호 없이 비교한다: 전에는
+  `case 1..0xffff_ffff_ffff_ffff`가 'Expected range start `1` <= range end `-1`.'로 거부됐다(findings N-93).
 - 크기 0 전역(`global GV void = tick()`, 필드가 `void`뿐인 구조체, `[0]int`)이 컴파일러 panic 'integer does not fit in destination
   type'으로 멈추던 것: 이제 된다(findings N-82).
 

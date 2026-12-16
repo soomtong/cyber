@@ -3805,7 +3805,7 @@ An `else` fallback case is branched to when no other cases were matched.
 A switch statement requires an `else` case unless the type is [`exhaustive`](#enum-switch): an enum, a choice or an [error set](#error-set-type). A `switch` on one of those that misses cases and has no `else` is a compile error that lists them: 'The `switch` on `Fruit` does not handle `.kiwi` and `.pear`.' `cyber-lsp` offers a quick fix that adds a `case` for each after the last case, with a body that panics with 'TODO'.
 
 ### `case` range.
-Case ranges can be declared for integer types. Unlike other range clauses, a case range's last value is inclusive. A range can start below zero (`case -5..5`), and both ends must be values of the switched type: `case 6..1000` on an `i8` is the compile error 'Range end `1000` does not fit `i8`.'. An `r8` takes `0..255`:
+Case ranges can be declared for integer types. Unlike other range clauses, a case range's last value is inclusive. A range can start below zero (`case -5..5`), and both ends must be values of the switched type: `case 6..1000` on an `i8` is the compile error 'Range end `1000` does not fit `i8`.'. An `r8` takes `0..255`, and an `r64` is compared without a sign (`case 0x8000_0000_0000_0000..0xffff_ffff_ffff_ffff`):
 ```cy
 val := 50 
 switch val:

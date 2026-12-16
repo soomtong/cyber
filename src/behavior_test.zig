@@ -295,6 +295,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_vector_values.cy");
     run.case("functions/call_globals.cy");
     run.case("functions/call_void_values.cy");
+    run.case("functions/call_never_assign.cy");
     run.case("functions/call_closure_values.cy");
     run.case("functions/call_trait_values.cy");
     run.case("functions/closure_capture_reg_high_error.cy");

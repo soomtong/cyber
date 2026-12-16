@@ -675,6 +675,9 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 시험 `types/cunion_values.cy`.
 - 크기 0 벡터(`[0]int`, core `**`의 결과, 파일마다 26)와 크기 0 구조체 지역 · 매개변수는 그대로 트리 경로다. 레지스터 없는 값을
   `void`처럼 다루려면 지역 · 투영 · 호출 인자 전부를 넓혀야 해서 빈도에 비해 크다.
+- 같은 날: 돌아오지 않는 호출을 값 자리에 주는 대입(`x := r !else fail(..)`, `?else usage()`). 자리에는 값이 닿지 않으므로
+  호출만 내린다(`lowerInto`, `void` 자리와 같음). 까닭 `set_local`로 남던 예제 `main`(ciphers · shapes 등 29)이 내려간다. 시험
+  `functions/call_never_assign.cy`.
 
 남은 것(덮는 범위를 넓힐 순서)
 

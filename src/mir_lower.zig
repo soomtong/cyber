@@ -542,6 +542,8 @@ const Lowerer = struct {
         // register of no size (`bc_gen.gen_void`). A call that does not return (`r !else panic(..)` of a `!void`)
         // can be given to it too.
         if (isVoid(place_t) and (place_t == expr.type or expr.type.kind() == .never)) return self.lowerVoid(expr);
+        // A call that does not return (`x = r !else panic(..)`): no value reaches the place.
+        if (expr.type.kind() == .never and isCall(expr)) return self.lowerAnyCall(expr, null);
         if (place_t != expr.type) {
             // The tree IR can give a value to a place of another type with the same bits: `n := @copy(&opt)` of a
             // `?^T` into a `^T`.

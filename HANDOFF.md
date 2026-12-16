@@ -122,6 +122,12 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   N-86(스택이 옮겨진 뒤 `&Dyn[T]` 수신자가 해제된 스택을 가리킴, write after free)을 고침(`bc_emit.mark_stack_ptr_bytes`). Fable
   리뷰는 이 조각의 MIR 버그 없음. 반영: MIR 호출 지점의 반환 칸 표시(`mir_bc.markSiteSlot`, 앞 조각부터의 MIR 결함), 공통 N-87 등록.
   재현 파일 `/private/tmp/claude-501/s/277647973355/scratchpad/review_trait/t`.
+- "열네 번째 조각"(2026-12-16): `cunion` 값 · `init`, 필드 읽기의 choice 태그(`int` → enum)와 `cunion` case, 크기 0 구조체의
+  `^T{}` `e18f8d16`. 시험 `types/cunion_values.cy`. `field` 까닭 66 → 0(core `@destruct` · `@copy` · `@eq`). 크기 0 벡터
+  (`[0]int`, core `**`)와 크기 0 구조체 지역은 남김. Fable 리뷰 진행 중.
+- 2026-12-16 집계(`-Dmir -Dno-inline`, 열세 번째 조각 뒤): `fiber_resume` 1,562 · `await_` 887 · `suspend_` 94 · `field` 66 ·
+  `gen_next` 64 · `set_local` 57(`main` 29, `@index` 9) · `parameter type FnTuple` 54 · `gen_end void` 33 · `return type Vector` 26 ·
+  `call` 17 · `call of a generator` 15. 집계는 `-v` 출력이 커서 약 10분, `rg -a`로 거른다.
 - `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 까닭(람다 뒤, 파일마다 센 수): `fiber_resume` 1,554 ·
   `await_` 883(core의 `run` · `await`가 파일마다), `suspend_` 94, `declare_local Borrow` 84, `field` 66(`@destruct` · `@copy` ·
   `@eq`), 제너레이터 `gen_next` 64 · `gen_end` 33, `set_local` 56(`main` 28, `@index` 9), `parameter type FnTuple` 54,

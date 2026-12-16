@@ -196,6 +196,9 @@ pub const Local = struct {
     /// In a `scope` function, the borrow of this local goes through a reference other than the `scope` parameter
     /// (`sema_alias.valueDeep`): the function can not return it, or a value read from or through it.
     borrow_deep: bool = false,
+    /// A hidden local that a branch expression put its result in and that its read moved out of
+    /// (`sema_expr.takeHiddenResult`). A pending read of it holds it in place (`sema_move.seqHold`).
+    branch_result: bool = false,
 
     stack_idx: u32,
 

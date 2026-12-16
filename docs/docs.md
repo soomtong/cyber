@@ -2392,7 +2392,7 @@ print(w.x)     --> 30.0
 print(v.x)     --> 100.0
 ```
 
-A field is assigned in a place: a variable, a field or an element of one, or a value behind a reference. A field of a temporary value, such as the struct a call returns, is not a place, since the write would be lost with the value: `mk().x = 1` and `mk().x += 1` are the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.' Through a reference the write stays: `get_ref().x = 1` for a `^Vec2` or a `&&Vec2` result.
+A field is assigned in a place: a variable, a field or an element of one, or a value behind a reference. A field of a temporary value, such as the struct a call returns, is not a place, since the write would be lost with the value: `mk().x = 1`, `mk().x += 1` and `mk().inner.x = 1` are the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.' An element of an array in a temporary value (`mk().v[1] = 5` for `v [3]int`) is 'Cannot assign to an element of a temporary value. Assign the value to a variable first.' Through a reference the write stays: `get_ref().x = 1` for a `^Vec2` or a `&&Vec2` result.
 
 ### Default field values.
 Struct initialization requires all fields to be specified, unless a default value was declared. Default field values must be **const expressions** :

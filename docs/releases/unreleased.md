@@ -17,7 +17,9 @@
   구조체 결과의 필드처럼 읽는다(findings N-88).
 - 임시 값의 필드나 `cunion` case에 대입하면(`mk().a = 3`) 'CompileError: TODO'였고, `mk().a += 3`은 오류 없이 쓰기를 버렸다. 이제
   둘 다 컴파일 오류 'Cannot assign to a field of a temporary value. Assign the value to a variable first.'다. 참조 결과
-  (`^T` · `&&T`)의 필드 대입은 그대로 된다. 깨지는 변경: 지금까지 조용히 컴파일되던 `f().x += 1`(값 결과)이 오류가 된다.
+  (`^T` · `&&T`)의 필드 대입은 그대로 된다. 깨지는 변경: 지금까지 조용히 컴파일되던 `f().x += 1`(값 결과)이 오류가 된다. 한 단계
+  깊은 꼴(`mk().i.a += 3`, 임베드 필드, 구조체 안 `cunion` case)도 같다. 임시 값 안 배열의 원소 대입(`mk().v[1] = 5`,
+  `mku().v[1] += 5`)은 'Cannot assign to an element of a temporary value. Assign the value to a variable first.'다.
 - 갈래 결과(`!else`, `?else`, `if` 식, `or`)를 구조체 · 리스트 리터럴의 필드나 인자로 준 뒤 뒤 필드의 호출에서 fiber가 cancel되면
   그 결과가 새던 것: `W{b=rget(3) !else panic('x'), n=susp()}`가 'Reference cycle: ... `Res` x1'로 끝났다. 이제 갈래 결과는
   소비자에게 옮겨지기 전까지 cancel pad가 소멸한다(findings N-91).

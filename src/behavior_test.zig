@@ -358,6 +358,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/custom_deinit.cy");
     run.case("memory/host_str_params.cy");
     run.case("memory/if_expr_result_early_return.cy");
+    run.case("memory/branch_results_many.cy");
     run.case("memory/slice_shared_buffer.cy");
     run.case("memory/deref_assign_local.cy");
     run.case("memory/assign_managed_place_once.cy");
@@ -839,6 +840,8 @@ fn test_types(run: *Runner) void {
     run.case("types/cunion_call_case.cy");
     run.case("types/cunion_stack_grow.cy");
     run.case("types/assign_temp_struct_field_error.cy");
+    run.case("types/assign_temp_nested_field_error.cy");
+    run.case("types/assign_temp_element_error.cy");
     run.case("types/assign_temp_cunion_field_error.cy");
     run.case("types/enum_dup_case_error.cy");
     run.case("types/enums.cy");

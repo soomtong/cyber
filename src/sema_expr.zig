@@ -372,11 +372,15 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
 /// Reads the result of an expression out of its hidden local and kills the local. A branch that leaves early does not
 /// see it alive (it is `.dead` until the branches set it), and the read is a move, as in `sema_alias`: an operand
 /// after it (`W{b=f() !else g(), n=susp()}`) whose cancel pad runs before the consumer takes the value destructs it
-/// (`sema_move.seqPush`).
+/// (`sema_move.seqPush`). A value with nothing to destruct is read as a plain local: a moved read is held in a local
+/// of its own when a later operand runs a statement, and a long list of branch results would use up the locals.
 fn takeHiddenResult(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !*ir.Expr {
     c.varStack.items[id].type = .local;
     const read = (try semaLocal(c, id, node)).ir;
-    if (read.code == .local) read.cast(.local).moved = true;
+    if (read.code == .local and read.type.isManaged()) {
+        read.cast(.local).moved = true;
+        c.varStack.items[id].branch_result = true;
+    }
     c.varStack.items[id].type = .dead;
     return read;
 }

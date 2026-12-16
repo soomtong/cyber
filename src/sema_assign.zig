@@ -20,6 +20,10 @@ const sema_move = cy.sema_move;
 
 fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, op_assign: bool, node: *ast.Node) !void {
     var rec = try c.semaExpr(left.left, .{});
+    // An element of an array value that is not a place (`mk().v[1] = 5`, a call result): the write would be lost.
+    if (rec.type.kind() == .vector and (!rec.addressable or isHeldOperand(c, rec))) {
+        return c.reportErrorFmt("Cannot assign to an element of a temporary value. Assign the value to a variable first.", &.{}, left.left);
+    }
     // rec = try semaManage(c, rec, left.left);
 
     // `T`, `&T`, `^T` will look for `T.@set_index`
@@ -504,13 +508,23 @@ fn isPlaceSubst(c: *cy.Chunk, node: *ast.Node) bool {
     return false;
 }
 
-/// Whether `res` reads a hidden local that `stabilizeOpAssignLeft` evaluated a call into (`mk().a += 1`): a value made
-/// for the statement, not a place.
-fn isHeldOperand(c: *cy.Chunk, res: sema.ExprResult) bool {
-    if (res.ir.code != .local) return false;
-    const id = res.recParentLocal() orelse return false;
+/// Whether `res` reads a hidden local that `stabilizeOpAssignLeft` evaluated a call into (`mk().a += 1`), or a field
+/// of one that is in its value (`mk().i.a += 1`, not through a reference as in `get_ref().i.a += 1`): a value made for
+/// the statement, not a place.
+pub fn isHeldOperand(c: *cy.Chunk, res: sema.ExprResult) bool {
+    var cur = res.ir;
+    while (true) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .case => cur = cur.cast(.case).child,
+            .local => break,
+            else => return false,
+        }
+        if (cur.type.isRefLike()) return false;
+    }
+    const ir_id = cur.cast(.local).id;
     for (c.place_subst.items) |e| {
-        if (!e.take and e.id == id) return true;
+        if (!e.take and c.varStack.items[e.id].inner.local.id == ir_id and c.varStack.items[e.id].type == .local) return true;
     }
     return false;
 }

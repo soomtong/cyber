@@ -246,6 +246,22 @@ fn seqHold(c: *cy.Chunk, idx: usize) !void {
     var init = sema.ExprResult.init2(e.orig);
     // A copy, since the read would point to the value that the later operand destructs.
     const copy = seqCopies(c, &e);
+    if (!copy and e.owned and e.orig.code == .local and e.orig.cast(.local).moved) {
+        // A branch result moved out of its hidden local (`sema_expr.takeHiddenResult`): the local is alive again
+        // until `seqPop`, instead of a second local, so that a list of branch results does not use up the locals.
+        const var_id = c.proc().varStart + e.orig.cast(.local).id;
+        const local = &c.varStack.items[var_id];
+        if (local.type == .dead and local.branch_result) {
+            local.type = .local;
+            const read = try c.ir.newExpr(.local, e.orig.type, e.node, .{ .id = local.inner.local.id });
+            const entry = &c.seq_pending.items[idx];
+            entry.slot.* = read;
+            entry.decl = @ptrCast(local.inner.local.declIrStart);
+            entry.var_id = @intCast(var_id);
+            entry.copied = false;
+            return;
+        }
+    }
     if (copy) {
         init.addressable = true;
         init = try sema_expr.sema_copy(c, init, e.node);

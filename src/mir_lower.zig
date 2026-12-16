@@ -241,9 +241,12 @@ const Lowerer = struct {
                 // The address first, then the value (`bc_gen.gen_set_global`).
                 const data = stmt.cast(.set_global);
                 // `global foo int = panic('boom')`: the call does not return, nothing is written.
-                if (data.expr.type.kind() == .never and isCall(data.expr)) return self.lowerAnyCall(data.expr, null);
-                if (!isValue(data.expr.type)) return error.MirUnsupported;
-                try self.lowerInto(try self.globalPlace(data.sym, data.expr.type, node), data.expr);
+                if (data.expr.type.kind() == .never and isCall(data.expr)) {
+                    try self.lowerAnyCall(data.expr, null);
+                } else {
+                    if (!isValue(data.expr.type)) return error.MirUnsupported;
+                    try self.lowerInto(try self.globalPlace(data.sym, data.expr.type, node), data.expr);
+                }
             },
             .set_ret => {
                 const data = stmt.cast(.set_ret);

@@ -6,6 +6,14 @@
 
 ## 수정
 
+- 범위 case가 음수로 시작하면(`case -5..5`, `case (-5)..(-1)`) 'Integer literal does not fit the target type.'로 컴파일되지 않던 것:
+  범위 끝값의 음수 리터럴을 부호 없는 수로 읽었다. 이제 된다(findings N-93).
+- 좁은 정수(`i8`, `r8` 등) `switch`의 범위 끝값이 그 타입을 넘으면 비교할 때 잘려 엉뚱한 값과 맞던 것: `i8`의 `case 6..1000`이
+  `6..-24`가 되어 50과 맞지 않았다. 이제 컴파일 오류 'Range end `1000` does not fit `i8`.'다(시작은 'Range start ...'). 깨지는
+  변경: 지금까지 컴파일되던 이런 범위가 오류가 된다(findings N-93).
+- 크기 0 전역(`global GV void = tick()`, 필드가 `void`뿐인 구조체, `[0]int`)이 컴파일러 panic 'integer does not fit in destination
+  type'으로 멈추던 것: 이제 된다(findings N-82).
+
 - trait 객체(`^Dyn[T]`)나 함수 값(`Func`)을 부르는 호출의 인자가 그 자리를 바꾸면 해제된 객체로 호출하던 것: `h.s.grow(replace(h))`
   (`replace`가 `h.s`에 새 값을 대입)가 엉뚱한 값을 읽었고, `h.f(rf(h))`는 'Segmentation fault'였다. 이제 호출은 인자 전에 읽은
   옛 값을 끝까지 쥐고 부른 뒤 놓는다(findings N-87). 별칭(`h2 := h`)이나 전역을 거쳐 바꾸거나, 미리 만든 `&&` 빌림으로 바꾸거나,

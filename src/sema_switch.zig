@@ -654,6 +654,17 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
             if (start_i > end_i) {
                 return c.reportErrorFmt("Expected range start `{}` <= range end `{}`.", &.{v(start_i), v(end_i)}, cond);
             }
+            // A bound outside a narrow control type was cut to its width when compared (`case 6..1000` of an `i8`
+            // matched as `6..-24`, N-93).
+            const bad_start = !rangeBoundFits(info.control_t, start_i);
+            if (bad_start or !rangeBoundFits(info.control_t, end_i)) {
+                const type_name = try c.sema.allocTypeName(info.control_t);
+                defer c.alloc.free(type_name);
+                if (bad_start) {
+                    return c.reportErrorFmt("Range start `{}` does not fit `{}`.", &.{v(start_i), v(type_name)}, range.start.?);
+                }
+                return c.reportErrorFmt("Range end `{}` does not fit `{}`.", &.{v(end_i), v(type_name)}, range.end.?);
+            }
 
             const min = try ct_inline.value(c, start, info.control_t, range.start.?);
             const greater = try sema_expr.sema_bin_expr3(c, expr, expr_n, min, range.start.?, .greater_equal, cond);
@@ -818,4 +829,19 @@ fn missingCasesFix(c: *cy.Chunk, block: *ast.SwitchBlock, names: []const []const
     }
     const title = if (names.len == 1) "Add the missing case" else "Add the missing cases";
     return .{ .pos = @intCast(line_end), .end_pos = @intCast(line_end), .text = w.buffered(), .title = title };
+}
+
+/// Whether a range bound of a `case` is a value of the control type: `-128..127` for `i8`, `0..255` for `r8`.
+fn rangeBoundFits(t: *cy.Type, val: i64) bool {
+    const bits: u32, const signed = switch (t.kind()) {
+        .int => .{ t.cast(.int).bits, true },
+        .raw => .{ t.cast(.raw).bits, false },
+        else => return true,
+    };
+    if (bits >= 64) return true;
+    if (signed) {
+        const half = @as(i64, 1) << @intCast(bits - 1);
+        return val >= -half and val < half;
+    }
+    return val >= 0 and val < (@as(i64, 1) << @intCast(bits));
 }

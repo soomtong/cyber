@@ -3660,10 +3660,14 @@ fn evalSignedLiteral(c: *cy.Chunk, literal: []const u8, target_t: *cy.Type, base
             });
         },
         bt.EvalInt => {
-            const val = try sema_lit.semaParseInt(c, u64, literal, base, node);
+            // A negated literal (`case -5..5`) is signed. Before, it was parsed as `u64` and did not fit (N-93).
+            const val: i64 = if (literal.len > 0 and literal[0] == '-')
+                try sema_lit.semaParseInt(c, i64, literal, base, node)
+            else
+                @bitCast(try sema_lit.semaParseInt(c, u64, literal, base, node));
             return Expr.initValue(.{
                 .type = c.sema.eval_int_t,
-                .value = Value.init_eval_int(@bitCast(val)),
+                .value = Value.init_eval_int(val),
             });
         },
         bt.F32 => {

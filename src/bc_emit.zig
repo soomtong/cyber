@@ -286,7 +286,9 @@ pub fn prepareSym(c: *cy.Compiler, sym: *cy.Sym) !void {
             const global_sym = try c.alloc.create(cy.vm.GlobalSym);
             errdefer c.alloc.destroy(global_sym);
             const global_t = sym.getValueType().?;
-            const value = try c.alloc.alignedAlloc(u8, .@"8", global_t.size());
+            // A global with no size (`void`, `[0]int`) still gets a word: an empty allocation has no address that
+            // fits the relocation of `finishAll` (N-82).
+            const value = try c.alloc.alignedAlloc(u8, .@"8", @max(global_t.size(), 8));
             global_sym.* = .init(value, sym);
             c.vm.globals.appendAssumeCapacity(global_sym);
             c.genSymMap.putAssumeCapacityNoClobber(sym, .{ .varSym = .{ .id = @intCast(id) }});

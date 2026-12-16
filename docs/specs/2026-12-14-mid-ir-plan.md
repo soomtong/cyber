@@ -698,6 +698,10 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 돌아오지 않는 호출로 전역을 초기화(`global foo int = panic('boom')`): 호출만 내린다.
 - 진단: 인자 타입(`argument type`)과 끝으로 빠지는 cancel pad(`cancel pad falls through`)에 따로 사유를 적는다(전에는 `call`).
 - 시험 `functions/call_empty_values.cy`. 남은 작은 사유는 `large operand before a call`(2단계)과 제너레이터 호출뿐이다.
+- 기본 · `-Dmir` · `-Dmir -Dno-inline` 전체 시험 통과(1,601).
+- Fable 리뷰: MIR만의 동작 버그 없음. 반영: never 호출로 전역을 초기화하는 갈래가 문장 끝의 `endTemps`를 건너뛰어 임시가 늦게
+  죽던 것. 두 경로 공통의 기존 결함 셋을 같이 고침: N-82(크기 0 전역의 컴파일러 panic), N-93(범위 case의 음수 시작, 좁은 정수
+  범위 끝값의 잘림).
 
 남은 것(덮는 범위를 넓힐 순서)
 

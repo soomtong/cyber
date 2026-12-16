@@ -258,8 +258,9 @@ pub const Callee = union(enum) {
     /// An extern function pointer. Its dispatch function takes the pointer as the first argument
     /// (`bc_gen.genCallExternPtr`).
     extern_ptr: Operand,
-    /// A method of a trait object, by its slot in the vtable.
-    trait: struct { recv: Operand, vtable_idx: u8 },
+    /// A method of a trait object, by its slot in the vtable. `recv` is the trait object (`{vtable, receiver}`,
+    /// `bc_gen.gen_call_trait`) and `ret` the method's return type, which the callee does not tell.
+    trait: struct { recv: Operand, vtable_idx: u8, ret: *cy.Type },
     /// The next value of a generator (`gen_next`).
     gen_next: Operand,
     /// Ends a generator (`gen_end`).
@@ -1160,7 +1161,12 @@ const Verifier = struct {
                     .ptr, .func_union, .extern_ptr, .gen_next, .gen_end, .fiber_resume => |op| {
                         if (self.checkOperand(op)) |iss| return iss;
                     },
-                    .trait => |t| if (self.checkOperand(t.recv)) |iss| return iss,
+                    .trait => |t| {
+                        if (self.checkOperand(t.recv)) |iss| return iss;
+                        // A trait object: the vtable and the receiver in two registers.
+                        const recv_t = body.operandType(t.recv).?;
+                        if (recv_t.kind() != .borrow_trait and recv_t.kind() != .ref_trait) return self.issue(.type_mismatch, null);
+                    },
                 }
                 if (self.checkOperands(c.args)) |iss| return iss;
                 if (c.dest) |dest| {
@@ -1170,6 +1176,7 @@ const Verifier = struct {
                         .func => |f| f.sig.ret,
                         .ptr, .extern_ptr => |op| if (body.operandType(op)) |t| (if (t.kind() == .func_ptr) t.cast(.func_ptr).sig.ret else null) else null,
                         .func_union => |op| if (body.operandType(op)) |t| (if (t.kind() == .func) t.cast(.func).sig.ret else null) else null,
+                        .trait => |t| t.ret,
                         else => body.placeType(dest),
                     };
                     if (ret_t == null or body.placeType(dest).? != ret_t.?) return self.issue(.type_mismatch, dest.local);

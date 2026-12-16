@@ -575,7 +575,7 @@ const Lowerer = struct {
             self.fail_type = expr.type;
         };
         switch (expr.code) {
-            .call, .call_ptr, .call_union => return self.lowerAnyCall(expr, null),
+            .call, .call_ptr, .call_union, .call_trait => return self.lowerAnyCall(expr, null),
             .voidv => return,
             .field, .case => if (expr.type.size() == 0 and !isVoid(expr.type)) {
                 // Nothing is read: only the record's root runs, as in `bc_gen.gen_field` (`fold_rec_offset`)
@@ -607,7 +607,7 @@ const Lowerer = struct {
         };
         switch (expr.code) {
             .voidv, .local, .undef => {},
-            .call, .call_ptr, .call_union => try self.lowerAnyCall(expr, null),
+            .call, .call_ptr, .call_union, .call_trait => try self.lowerAnyCall(expr, null),
             // The pointer is evaluated, nothing is read.
             .deref => try self.lowerDiscard(expr.cast(.deref).expr),
             .field, .case => {
@@ -778,6 +778,17 @@ const Lowerer = struct {
                     ops[i] = .{ .copy = Place.of(local) };
                 }
                 return .{ .closure = .{ .func = data.func, .captures = ops, .type = expr.type, .pinned = data.pinned_closure } };
+            },
+            .trait => {
+                // `bc_gen.gen_trait`: the vtable of the implementation, then the receiver.
+                const data = expr.cast(.trait);
+                if (data.ref.type.size() != 8 or !isValue(data.ref.type)) return error.MirUnsupported;
+                return .{ .trait_obj = .{
+                    .operand = try self.lowerOperand(data.ref),
+                    .impl_t = data.impl_t,
+                    .generic_t = data.generic_t,
+                    .type = expr.type,
+                } };
             },
             .func => {
                 // A function pointer boxed as a function union (`bc_gen.genFuncUnion`).
@@ -1074,12 +1085,20 @@ const Lowerer = struct {
                 const data = expr.cast(.call_union);
                 return self.lowerCallValue(expr, .func_union, data.callee, data.args[0..data.nargs], dest);
             },
+            .call_trait => {
+                // `bc_gen.gen_call_trait`: the trait object, then the arguments after the receiver, which the trait
+                // object carries.
+                const data = expr.cast(.call_trait);
+                if (data.nargs == 0) return error.MirUnsupported;
+                return self.lowerCallValue(expr, .trait, data.trait, data.args[1..data.nargs], dest);
+            },
             else => unreachable,
         };
     }
 
-    /// A call of a function value: a function pointer (`bc_gen.gen_call_ptr`) or a function union
-    /// (`bc_gen.gen_call_union`). The callee is evaluated before the arguments.
+    /// A call of a function value: a function pointer (`bc_gen.gen_call_ptr`), a function union
+    /// (`bc_gen.gen_call_union`) or a method of a trait object (`bc_gen.gen_call_trait`). The callee is evaluated
+    /// before the arguments.
     fn lowerCallValue(self: *Lowerer, expr: *ir.Expr, comptime kind: std.meta.Tag(mir.Callee), callee: *ir.Expr,
         args: []const *ir.Expr, dest: ?Place) Error!void {
         errdefer if (self.fail == null) {
@@ -1103,9 +1122,14 @@ const Lowerer = struct {
         const ops = try self.lowerArgs(all);
         const cancel = try self.lowerCancel(@intFromPtr(expr));
         const next = try self.body.addBlock();
+        const target: mir.Callee = if (kind == .trait) .{ .trait = .{
+            .recv = ops[0],
+            .vtable_idx = expr.cast(.call_trait).vtable_idx,
+            .ret = ret_t,
+        } } else @unionInit(mir.Callee, @tagName(kind), ops[0]);
         self.terminate(.{ .call = .{
             .dest = dest,
-            .callee = @unionInit(mir.Callee, @tagName(kind), ops[0]),
+            .callee = target,
             .args = ops[1..],
             .next = next,
             .cancel = cancel,
@@ -1535,6 +1559,9 @@ fn isValue(t: *cy.Type) bool {
         .pointer => t.cast(.pointer).ref,
         // A function pointer, and a function union (`Func`), which is counted like `^T`.
         .func_ptr, .func => t.size() == 8,
+        // A trait object: the vtable and the receiver (`&Dyn[T]`, or the counted `^Dyn[T]`, whose destructor
+        // the tree IR calls).
+        .borrow_trait, .ref_trait => t.size() == 16,
         .struct_t, .option, .result, .choice, .vector => t.size() > 0,
         else => false,
     };
@@ -1552,7 +1579,7 @@ fn isCounted(t: *cy.Type) bool {
 
 fn isCall(expr: *ir.Expr) bool {
     return switch (expr.code) {
-        .call, .call_ptr, .call_union => true,
+        .call, .call_ptr, .call_union, .call_trait => true,
         else => false,
     };
 }

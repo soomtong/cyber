@@ -638,9 +638,28 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   읽혀 segfault였다. 두 경로가 `emit.checkCaptureReg`로 같은 컴파일 오류를 낸다(시험 `functions/closure_capture_reg_high_error.cy`).
   공통 기존 버그 N-83 ~ N-85 등록. `setCaptured`를 MIR에 넣을 때는 캡처 값을 지역처럼 다루는 평가 순서 판정을 다시 본다.
 
+열세 번째 조각(2026-12-16): trait 객체와 trait 호출
+
+- trait 객체 타입 `&Dyn[T]`(`borrow_trait`) · `^Dyn[T]`(`ref_trait`)을 값으로 받는다(`isValue`). 16바이트, 레지스터 둘(vtable,
+  수신자)이고 비트로 옮긴다. `^Dyn[T]`의 정리는 트리 IR이 `@destruct` 호출로 밝혀 둔다(`sema_local`).
+- `trait` 식은 `trait_obj` rvalue(`bc_gen.gen_trait`의 `trait` 명령, vtable 번호는 `gen_vtables`).
+- `call_trait`는 `call` terminator의 callee `trait`(`recv`, `vtable_idx`, `ret`). 반환 타입은 callee에서 알 수 없어 callee에 둔다.
+  내리기는 함수 값 호출과 같은 `lowerCallValue`라 trait 객체를 먼저, 수신자 뒤 인자를 나중에 평가한다(`args[1..]`, 수신자는 trait
+  객체에 있음). 바이트코드는 trait 객체를 callee 칸과 첫 인자 칸(`base + 3`, `base + 4`)에, 인자를 `base + 5`부터 두고
+  `call_trait base, idx`, 결과가 있으면 `push_chk_err_set_dyn_reg`(트리 경로와 같음). 검증기는 `recv`가 trait 객체 타입인지, 결과
+  자리가 `ret`인지 본다.
+- 시험 `functions/call_trait_values.cy`(`&Dyn` · `^Dyn`, 매개변수 · 결과 · 필드 · 리스트의 trait 객체, 구조체 · `str` · `!int` 결과,
+  기본 메서드, trait 객체와 인자의 평가 순서).
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 `declare_local Borrow`(trait 기본 메서드의 `self` 등) 까닭이 없어졌다. 예제
+  `calculator`의 `Calculator :: @init`은 이제 `^Add{}`(크기 0 구조체의 `lift`)에서 멈춘다.
+- 생성 코드(인라인 켬): trait 함수의 늘어난 명령은 아래 3의 `mov`(인자 · 결과를 임시로)뿐이다. 예제 셋 fmt는 27,638 그대로.
+- 같은 날 두 경로 공통의 기존 결함 N-86을 고쳤다: 프레임 포인터 배치가 `&Dyn[T]`의 수신자(두 번째 레지스터)를 표시하지 않아 스택이
+  옮겨진 뒤 해제된 스택을 가리켰다. `bc_emit.mark_stack_ptr_bytes`가 `borrow_trait`를 표시하고, MIR 호출 지점은 callee 칸의 trait
+  객체도 표시한다(`setSiteLayout`의 `trait_obj`, 트리 경로는 `reserve_reg`가 표시). 시험 `functions/trait_borrow_stack_grow.cy`.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. trait 호출, `cunion`, 크기 0인 벡터(`[3]void`).
+1. `cunion`, 크기 0인 벡터(`[3]void`)와 크기 0 구조체 값(`^Add{}`).
 2. main 블록(`persist_main` 이월 지역), 제너레이터 · `yield` · `await`.
 3. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의

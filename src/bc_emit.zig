@@ -921,6 +921,17 @@ pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrC
                 count += mark_stack_ptr_bytes(c, case.payload_t, byte + 8, conds.with(reg, case.val));
             }
         },
+        // `&Dyn[T]`: the vtable, then the receiver, a borrow that can point into the stack (N-86).
+        .borrow_trait => {
+            const new = conds.slot(reg + 1, false);
+            const cur = &c.buf.ptr_layout_builder.items[reg + 1];
+            if (cur.any()) {
+                cur.* = merge_ptr_slots(cur.*, new);
+            } else {
+                cur.* = new;
+                count += 1;
+            }
+        },
         .vector => {
             const vector_t = type_.cast(.vector);
             const elem_size = vector_t.elem_t.size();
@@ -940,7 +951,7 @@ pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrC
 /// Whether `mark_stack_ptr_bytes` can mark a register for a value of `type_`. It does not look at the alignment of
 /// a field, so it can say yes for a type that marks none.
 pub fn may_hold_stack_ptr(type_: *cy.Type) bool {
-    if (type_.is_stack_ptr() or type_.kind() == .ex_borrow) return true;
+    if (type_.is_stack_ptr() or type_.kind() == .ex_borrow or type_.kind() == .borrow_trait) return true;
     switch (type_.kind()) {
         .struct_t => {
             for (type_.cast(.struct_t).fields()) |field| {

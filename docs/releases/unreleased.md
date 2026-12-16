@@ -6,6 +6,8 @@
 
 ## 수정
 
+- 스택 값을 빌린 trait 객체(`var s &Dyn[Shape] = &sq`)를 쥔 채 스택이 커져 옮겨지면 수신자가 해제된 스택을 가리켜, 그 뒤 메서드
+  호출이 엉뚱한 값을 읽거나 'write after free'로 끝나던 것: 이제 trait 객체의 수신자도 스택이 옮겨질 때 고친다(findings N-86).
 - 함수 프레임의 32768번째 칸 뒤에 놓인 지역(큰 `[N]T` 지역들 뒤)을 람다가 캡처하면 다른 칸을 캡처해 실행 중 'Segmentation
   fault'로 끝나던 것: 이제 컴파일 오류 'A lambda can capture only the locals in the first 32768 slots of a function frame. ...'다.
 - 관리 타입 자리에 대입할 때 자리의 호출이 두 번 돌던 것: `v[next(c)] = ^Res{...}`가 `next`를 두 번 불러 한 원소를 해제하고 다른

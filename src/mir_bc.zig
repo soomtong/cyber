@@ -223,7 +223,7 @@ const Gen = struct {
             if (side and self.isPad(b)) {
                 // The pads are side code (`mir.layout`). A cancelled frame is found at the start of its pad while the pads of the frames above it run
                 // (`bc_gen.gen_cancel_pads`).
-                try self.setSiteLayout(&.{}, 0);
+                try self.setSiteLayout(null, &.{}, 0);
                 try emit.push_site_ptr_layout(c, self.block_pc[b]);
             }
             const stmts = block.stmts.items;
@@ -946,12 +946,18 @@ const Gen = struct {
             },
             .closure => |cl| try self.genClosure(dst, cl.func, cl.captures, cl.type, cl.pinned, node),
             .global_addr => |g| try emit.pushGlobalAddr(c, dst, g.sym, node),
+            .trait_obj => |t| {
+                // `bc_gen.gen_trait`: `dst` gets the vtable, `dst + 1` the receiver.
+                const src = try self.operandReg(t.operand, node);
+                const key = emit.VtableKey{ .type = t.impl_t.id(), .trait = t.generic_t.base.id() };
+                const vtable_idx = c.compiler.gen_vtables.get(key) orelse return error.Unexpected;
+                try c.pushFCode(.trait, &.{ dst, src, @intCast(t.type.id()), @intCast(vtable_idx) }, node);
+            },
             .func_union => |f| {
                 // `bc_gen.genFuncUnion`
                 const src = try self.operandReg(f.operand, node);
                 try c.pushFCode(.fn_union, &.{ dst, src, @intCast(f.type.id()) }, node);
             },
-            else => return error.Unexpected,
         }
     }
 
@@ -1277,6 +1283,7 @@ const Gen = struct {
             .func => |f| f.sig.ret,
             .ptr, .extern_ptr => |op| self.body.operandType(op).?.cast(.func_ptr).sig.ret,
             .func_union => |op| self.body.operandType(op).?.cast(.func).sig.ret,
+            .trait => |t| t.ret,
             else => return error.Unexpected,
         };
         // A discarded result still gets its slot: the callee writes below `base`.
@@ -1286,9 +1293,14 @@ const Gen = struct {
         switch (callee) {
             // A function value is in the callee slot (`emit.beginCall` with `hasCalleeValue`).
             .ptr, .func_union => |op| try self.moveTo(base + 3, op, node),
+            // The trait object spans the callee slot and the receiver's (`bc_gen.gen_call_trait`).
+            .trait => |t| {
+                _ = try self.takeScratch(1);
+                try self.moveTo(base + 3, t.recv, node);
+            },
             else => {},
         }
-        var arg_reg: usize = base + 4;
+        var arg_reg: usize = if (callee == .trait) base + 5 else base + 4;
         if (callee == .extern_ptr) {
             // The dispatch function's first argument (`bc_gen.genCallExternPtr`).
             _ = try self.takeScratch(1);
@@ -1304,7 +1316,8 @@ const Gen = struct {
             try self.moveTo(@intCast(arg_reg), arg, node);
             arg_reg += size;
         }
-        try self.setSiteLayout(args, args_reg);
+        // The receiver of a `&Dyn[T]` can point into the stack.
+        try self.setSiteLayout(if (callee == .trait) callee.trait.recv else null, args, args_reg);
         const pc: u32 = @intCast(c.buf.ops.items.len);
         switch (callee) {
             .func => |func| {
@@ -1314,6 +1327,11 @@ const Gen = struct {
             .ptr, .func_union => {
                 // `bc_gen.gen_call_ptr`, `gen_call_union`
                 try c.pushFCode(if (callee == .ptr) .call_ptr else .call_union, &.{base}, node);
+                try emit.push_site_ptr_layout(c, pc);
+                if (dest != null) try emit.push_chk_err_set_dyn_reg(c, ret, ret_t, node);
+            },
+            .trait => |t| {
+                try c.pushFCode(.call_trait, &.{ base, t.vtable_idx }, node);
                 try emit.push_site_ptr_layout(c, pc);
                 if (dest != null) try emit.push_chk_err_set_dyn_reg(c, ret, ret_t, node);
             },
@@ -1343,7 +1361,7 @@ const Gen = struct {
         const arg = try self.takeScratch(1);
         try emit.push_mov(c, arg, reg, 1, node);
         // The object is the destructor's: the argument slot is not a pointer of this frame.
-        try self.setSiteLayout(&.{}, 0);
+        try self.setSiteLayout(null, &.{}, 0);
         const call_pc: u32 = @intCast(c.buf.ops.items.len);
         try emit.pushCall(c, base, deinit_fn, node);
         c.buf.ops.items[pc + 2].val = @intCast(c.buf.ops.items.len - pc);
@@ -1356,8 +1374,9 @@ const Gen = struct {
     /// locals can both be marked: the side code reads neither, and a register is patched only when its value points
     /// into the old stack. The call frame above the locals is
     /// the callee's, but its arguments are marked too, as the tree generator's temporaries are: a host function
-    /// has no layout of its own.
-    fn setSiteLayout(self: *Gen, args: []const mir.Operand, args_reg: usize) !void {
+    /// has no layout of its own. `trait_obj` is the trait object of a trait call, in the two registers before
+    /// `args_reg` (`genCall`).
+    fn setSiteLayout(self: *Gen, trait_obj: ?mir.Operand, args: []const mir.Operand, args_reg: usize) !void {
         const c = self.c;
         const builder = &c.buf.ptr_layout_builder;
         const base = c.cur_proc.reg_end;
@@ -1370,6 +1389,7 @@ const Gen = struct {
             if (!self.stack_ptrs[x]) continue;
             n += emit.mark_stack_ptr_regs(c, self.body.locals.items[x].type, self.regs[x], .{});
         }
+        if (trait_obj) |op| n += emit.mark_stack_ptr_regs(c, self.body.operandType(op).?, args_reg - 2, .{});
         var reg = args_reg;
         for (args) |arg| {
             const t = self.body.operandType(arg).?;

@@ -124,7 +124,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   재현 파일 `/private/tmp/claude-501/s/277647973355/scratchpad/review_trait/t`.
 - "열네 번째 조각"(2026-12-16): `cunion` 값 · `init`, 필드 읽기의 choice 태그(`int` → enum)와 `cunion` case, 크기 0 구조체의
   `^T{}` `e18f8d16`. 시험 `types/cunion_values.cy`. `field` 까닭 66 → 0(core `@destruct` · `@copy` · `@eq`). 크기 0 벡터
-  (`[0]int`, core `**`)와 크기 0 구조체 지역은 남김. Fable 리뷰 진행 중.
+  (`[0]int`, core `**`)와 크기 0 구조체 지역은 남김. Fable 리뷰는 MIR만의 버그 없음, 공통 기존 결함 N-88(호출 결과 cunion case 인덱싱이 트리만 'TODO') ·
+  N-89(cunion의 스택 포인터가 스택 이동 뒤 낡음) 등록. 같은 날 돌아오지 않는 호출의 대입(`x := r !else fail(..)`) `f68af7cc`:
+  `set_local` 까닭 57 → 0(예제 `main` 29 포함).
 - 2026-12-16 집계(`-Dmir -Dno-inline`, 열세 번째 조각 뒤): `fiber_resume` 1,562 · `await_` 887 · `suspend_` 94 · `field` 66 ·
   `gen_next` 64 · `set_local` 57(`main` 29, `@index` 9) · `parameter type FnTuple` 54 · `gen_end void` 33 · `return type Vector` 26 ·
   `call` 17 · `call of a generator` 15. 집계는 `-v` 출력이 커서 약 10분, `rg -a`로 거른다.

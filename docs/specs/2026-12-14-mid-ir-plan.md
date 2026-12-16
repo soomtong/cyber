@@ -656,6 +656,11 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 같은 날 두 경로 공통의 기존 결함 N-86을 고쳤다: 프레임 포인터 배치가 `&Dyn[T]`의 수신자(두 번째 레지스터)를 표시하지 않아 스택이
   옮겨진 뒤 해제된 스택을 가리켰다. `bc_emit.mark_stack_ptr_bytes`가 `borrow_trait`를 표시하고, MIR 호출 지점은 callee 칸의 trait
   객체도 표시한다(`setSiteLayout`의 `trait_obj`, 트리 경로는 `reserve_reg`가 표시). 시험 `functions/trait_borrow_stack_grow.cy`.
+- Fable 리뷰: 이 조각이 넣은 MIR 버그 없음. 앞 조각부터 있던 MIR만의 결함 하나를 고쳤다: 호출 지점이 반환 칸을 포인터 배치에 표시하지
+  않아, callee가 빌림(`-> scope &int`, `&Dyn[T]`)을 쓴 뒤 그 프레임의 소멸자가 스택을 옮기면 낡은 값을 읽었다(`mir_bc.markSiteSlot`,
+  트리 경로는 `reserve_reg`가 표시). 시험 `functions/call_return_borrow_stack_grow.cy`. 두 경로 공통의 기존 결함 N-87(trait 호출의
+  인자가 수신자를 쥔 자리를 바꾸면 해제된 객체로 호출) 등록. 스택 이동 뒤 `&Dyn[T]`는 필드 · `?&Dyn` · `!&Dyn` · choice · `[2]&Dyn`
+  · fiber 스택 · 클로저 캡처 · cancel pad에서 두 경로 모두 통과했다.
 
 남은 것(덮는 범위를 넓힐 순서)
 

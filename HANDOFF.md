@@ -117,6 +117,11 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   캡처 레지스터 0x8000 이상을 두 경로 모두 컴파일 오류로(`emit.checkCaptureReg`, 트리 경로는 segfault였음), 빠져 있던
   `call_void_values.cy` 등록. 공통 기존 버그 N-83(pinned 클로저의 함수 포인터 사본 누수) · N-84(캡처 `^T` 필드의 `&&`) ·
   N-85(캡처 변수의 주소 · 대입이 내부 문구) 등록.
+- "열세 번째 조각"(2026-12-16): trait 객체(`&Dyn[T]` · `^Dyn[T]`, 레지스터 둘)와 trait 호출(callee `trait`) `a52335d3`. 계획 8절
+  "열세 번째 조각". 시험 `functions/call_trait_values.cy`. `declare_local Borrow` 까닭이 없어졌다. 같은 커밋에서 두 경로 공통의
+  N-86(스택이 옮겨진 뒤 `&Dyn[T]` 수신자가 해제된 스택을 가리킴, write after free)을 고침(`bc_emit.mark_stack_ptr_bytes`). Fable
+  리뷰는 이 조각의 MIR 버그 없음. 반영: MIR 호출 지점의 반환 칸 표시(`mir_bc.markSiteSlot`, 앞 조각부터의 MIR 결함), 공통 N-87 등록.
+  재현 파일 `/private/tmp/claude-501/s/277647973355/scratchpad/review_trait/t`.
 - `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 까닭(람다 뒤, 파일마다 센 수): `fiber_resume` 1,554 ·
   `await_` 883(core의 `run` · `await`가 파일마다), `suspend_` 94, `declare_local Borrow` 84, `field` 66(`@destruct` · `@copy` ·
   `@eq`), 제너레이터 `gen_next` 64 · `gen_end` 33, `set_local` 56(`main` 28, `@index` 9), `parameter type FnTuple` 54,

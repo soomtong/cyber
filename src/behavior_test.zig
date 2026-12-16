@@ -302,6 +302,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/payload_borrow_stack_grow.cy");
     run.case("functions/packed_borrow_stack_grow.cy");
     run.case("functions/trait_borrow_stack_grow.cy");
+    run.case("functions/call_return_borrow_stack_grow.cy");
     run.case("functions/too_many_locals_error.cy");
     run.case("functions/frame_too_large_error.cy");
     run.case("functions/lambda.cy");

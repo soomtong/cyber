@@ -1318,6 +1318,9 @@ const Gen = struct {
         }
         // The receiver of a `&Dyn[T]` can point into the stack.
         try self.setSiteLayout(if (callee == .trait) callee.trait.recv else null, args, args_reg);
+        // The callee writes its result to the return slot: a borrow there must be patched when the stack moves
+        // before it is read, as the tree generator's `reserve_reg` marks it.
+        try self.markSiteSlot(ret_t, ret);
         const pc: u32 = @intCast(c.buf.ops.items.len);
         switch (callee) {
             .func => |func| {
@@ -1401,6 +1404,23 @@ const Gen = struct {
         var end = builder.items.len;
         while (end > base and !builder.items[end - 1].any()) end -= 1;
         builder.items.len = end;
+    }
+
+    /// Adds a value of `t` at `reg` to the layout that `setSiteLayout` made.
+    fn markSiteSlot(self: *Gen, t: *cy.Type, reg: Reg) !void {
+        if (!emit.may_hold_stack_ptr(t)) return;
+        const c = self.c;
+        const builder = &c.buf.ptr_layout_builder;
+        const end = reg + emit.type_reg_size(t);
+        if (builder.items.len < end) {
+            const old = builder.items.len;
+            try builder.resize(c.alloc, end);
+            @memset(builder.items[old..], .{});
+        }
+        c.cur_proc.num_ptr_locals += emit.mark_stack_ptr_regs(c, t, reg, .{});
+        var len = builder.items.len;
+        while (len > c.cur_proc.reg_end and !builder.items[len - 1].any()) len -= 1;
+        builder.items.len = len;
     }
 
     fn isPad(self: *Gen, b: BlockId) bool {

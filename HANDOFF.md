@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-15): MIR 1단계 범위 넓히기
+# HANDOFF (2026-12-16): MIR 1단계 범위 넓히기, 공통 결함 고침
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -21,6 +21,19 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `hash.file`)를 태그 전에 고쳤다(`68cfab2e` · `2d209286`). 다음 릴리스 전에는 master CI가 녹색인지 먼저 본다.
 - cyber.nvim `a55834d` · tars-agent `c3d5228` push함. cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
   하나가 이 변경 전에도 실패함(원인 미조사).
+
+## 완료된 작업 (2026-12-16: MIR 리뷰가 찾은 두 경로 공통 결함)
+
+사용자 지시로 등록부의 열린 결함을 고쳤다. 모두 트리 · MIR 두 경로 같음, 기본 · `-Dmir -Dno-inline` 전체 시험 통과.
+
+- [x] `f8f34144` N-90 `if` 식 결과가 갈래의 조기 반환 · cancel에서 해제됨(crash). N-91 갈래 결과(`!else` · `?else` · `if` · `or`)가
+  리터럴 필드에서 cancel 때 샘: `sema_expr.takeHiddenResult`(9곳). N-92 `^T{...}` 상자를 필드 계산 뒤에 만듦(트리만). N-88 호출 결과
+  `cunion` case 읽기, 같이 임시 값의 필드 대입(`mk().a = 3`, `+= `)을 컴파일 오류로(깨지는 변경, docs.md에 적음)
+- [x] `2985f571` N-89 `cunion` case의 스택 포인터 표시(`mark_stack_ptr_bytes`의 `c_union`, 조건 없음)
+- [x] `d1f507ea` N-87 `^Dyn` 수신자 · `Func` callee를 인자가 바꾸면 UAF: `sema_call.holdCallee`(`project_eval_order.md` 끝 절).
+  `-Dmir -Dno-inline` 전체 시험은 이 커밋 사본에서 확인 중이었다(`scratchpad/test_mir_ni4.txt`). 다음 세션에서 한 번 더 돌린다
+- 이 고침들은 Fable 리뷰를 아직 받지 않았다(다음 할 일)
+- tars-agent · cyber.nvim: 반영할 것 없음(새 오류 문구 하나, 문법 변화 없음, tars-agent 문서에 해당 절 없음)
 
 ## 완료된 작업 (2026-12-14: 0.5.10 뒤 코드 리뷰와 0.5.11 준비)
 
@@ -124,9 +137,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   재현 파일 `/private/tmp/claude-501/s/277647973355/scratchpad/review_trait/t`.
 - "열네 번째 조각"(2026-12-16): `cunion` 값 · `init`, 필드 읽기의 choice 태그(`int` → enum)와 `cunion` case, 크기 0 구조체의
   `^T{}` `e18f8d16`. 시험 `types/cunion_values.cy`. `field` 까닭 66 → 0(core `@destruct` · `@copy` · `@eq`). 크기 0 벡터
-  (`[0]int`, core `**`)와 크기 0 구조체 지역은 남김. Fable 리뷰는 MIR만의 버그 없음, 공통 기존 결함 N-88(호출 결과 cunion case 인덱싱이 트리만 'TODO') ·
-  N-89(cunion의 스택 포인터가 스택 이동 뒤 낡음) 등록. 같은 날 돌아오지 않는 호출의 대입(`x := r !else fail(..)`) `f68af7cc`:
-  `set_local` 까닭 57 → 0(예제 `main` 29 포함).
+  (`[0]int`, core `**`)와 크기 0 구조체 지역은 남김. Fable 리뷰는 MIR만의 버그 없음, 공통 기존 결함 N-88 · N-89 등록(뒤에 고침). 같은 날 돌아오지 않는 호출의 대입(`x := r !else fail(..)`) `f68af7cc`:
+  `set_local` 까닭 57 → 0(예제 `main` 29 포함). Fable 리뷰는 MIR 버그 없음, 공통 N-90 · N-91을 찾음(고침).
 - 2026-12-16 집계(`-Dmir -Dno-inline`, 열세 번째 조각 뒤): `fiber_resume` 1,562 · `await_` 887 · `suspend_` 94 · `field` 66 ·
   `gen_next` 64 · `set_local` 57(`main` 29, `@index` 9) · `parameter type FnTuple` 54 · `gen_end void` 33 · `return type Vector` 26 ·
   `call` 17 · `call of a generator` 15. 집계는 `-v` 출력이 커서 약 10분, `rg -a`로 거른다.

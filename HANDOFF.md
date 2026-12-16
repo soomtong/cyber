@@ -32,8 +32,14 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - [x] `2985f571` N-89 `cunion` case의 스택 포인터 표시(`mark_stack_ptr_bytes`의 `c_union`, 조건 없음)
 - [x] `d1f507ea` N-87 `^Dyn` 수신자 · `Func` callee를 인자가 바꾸면 UAF: `sema_call.holdCallee`(`project_eval_order.md` 끝 절).
   `-Dmir -Dno-inline` 전체 시험 통과(1,597)
-- 이 고침들은 Fable 리뷰를 아직 받지 않았다(다음 할 일)
-- tars-agent · cyber.nvim: 반영할 것 없음(새 오류 문구 하나, 문법 변화 없음, tars-agent 문서에 해당 절 없음)
+- Fable 리뷰(커밋마다 하나) 반영:
+  - `b2f67c99` N-89: 결함 없음. 시험에 중첩 · 래핑 cunion을 더하고 docs.md에 정수 case 제약을 적음
+  - `9bf61501` N-87: `^T` 필드를 지역 루트로 분류하던 것(별칭 · 전역으로 바꾸면 UAF), 인자 전 `&&` 빌림, 인자 0개 호출과
+    연산자 경로의 trait 호출. 기본 · `-Dmir -Dno-inline` 전체 통과(1,597)
+  - `dcd63cb1` f8f34144: 갈래 결과 이동 표시를 관리 타입만, 잡을 때 그 숨은 지역을 다시 살림(`Local.branch_result`, 130개에서
+    지역 한도에 걸리던 회귀). `mk().i.a += 3` 거절, 임시 값 안 배열 원소 대입 거절(새 오류 'Cannot assign to an element of a
+    temporary value. ...'). 기본 · `-Dmir -Dno-inline` 전체 통과(1,600). 남음: `two()[0].a = 3`(값 배열 결과의 원소 필드)이 조용히 통과(기존 구멍, N-88 줄에 적음)
+- tars-agent · cyber.nvim: 반영할 것 없음(새 오류 문구 둘, 문법 변화 없음, tars-agent 문서에 해당 절 없음)
 
 ## 완료된 작업 (2026-12-14: 0.5.10 뒤 코드 리뷰와 0.5.11 준비)
 

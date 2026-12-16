@@ -1173,6 +1173,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/generator_take.cy");
     run.case("concurrency/generator_take_negative_panic.cy");
     run.case("concurrency/generator_collect.cy");
+    run.case("concurrency/generator_values.cy");
     run.case("concurrency/yield_outside_generator_error.cy");
     run.case("concurrency/generator_borrow_param_error.cy");
     run.case("concurrency/generator_borrow_across_yield_error.cy");

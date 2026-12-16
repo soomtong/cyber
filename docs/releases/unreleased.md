@@ -6,6 +6,10 @@
 
 ## 수정
 
+- 제너레이터 함수를 함수 값으로 부르면(`make := points`, `g := make(2, 'q')`) 제너레이터의 프레임이 호출자의 지역을 덮어
+  'Retaining untracked heap object' abort나 'Generator is already running.'으로 끝나던 것: `yield`하는 `?T`가 생성기 포인터보다 넓은
+  제너레이터(`-> int`, 구조체 등)에서 났다. 이제 함수 값 · 함수 union · trait 호출도 직접 호출처럼 넓은 반환 칸을 잡는다(findings
+  N-94).
 - 범위 case가 음수로 시작하면(`case -5..5`, `case (-5)..(-1)`) 'Integer literal does not fit the target type.'로 컴파일되지 않던 것:
   범위 끝값의 음수 리터럴을 부호 없는 수로 읽었다. 이제 된다(findings N-93).
 - 좁은 정수(`i8`, `r8` 등) `switch`의 범위 끝값이 그 타입을 넘으면 비교할 때 잘려 엉뚱한 값과 맞던 것: `i8`의 `case 6..1000`이

@@ -1204,7 +1204,7 @@ fn genUnOp(c: *Chunk, expr: *ir.UnOp, cstr: Cstr, node: *ast.Node) !GenValue {
 
 fn gen_call_trait(c: *Chunk, expr: *ir.CallTrait, cstr: Cstr, node: *ast.Node) !GenValue {
     const ret_t = expr.base.type;
-    const inst = try emit.beginCall(c, cstr, ret_t, true, node);
+    const inst = try emit.beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), true, node);
 
     // Trait struct is reserved over the callee and the first argument (the receiver).
     var temp = try emit.reserve_reg(c, expr.trait.type);
@@ -1305,16 +1305,7 @@ fn gen_call(c: *Chunk, expr: *ir.Call, cstr: Cstr, node: *ast.Node) !GenValue {
     }
 
     const ret_t = expr.base.type;
-    var callee_ret_t = ret_t;
-    if (expr.func.info.generator) {
-        const gen_t = ret_t.cast(.pointer).child_t;
-        const val_t = gen_t.sym().instance.?.params[0].asPtr(*cy.Type).cast(.func_ptr).sig.ret;
-        const next_t = try cy.sema.getOptionType(c, val_t);
-        if (next_t.size() > ret_t.size()) {
-            callee_ret_t = next_t;
-        }
-    }
-    const inst = try emit.beginCall(c, cstr, callee_ret_t, false, node);
+    const inst = try emit.beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), false, node);
 
     const args = expr.args[0..expr.numArgs];
 
@@ -1847,7 +1838,7 @@ fn gen_inline_call(c: *Chunk, expr: *ir.Call, cost: u32, cstr: Cstr, node: *ast.
 
 fn gen_call_union(c: *Chunk, expr: *ir.CallUnion, cstr: Cstr, node: *ast.Node) !GenValue {
     const ret_t = expr.base.type;
-    const inst = try emit.beginCall(c, cstr, ret_t, true, node);
+    const inst = try emit.beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), true, node);
 
     // Callee.
     const arg_start = c.cur_proc.reg_end;
@@ -1883,7 +1874,7 @@ fn gen_call_ptr(c: *Chunk, expr: *ir.CallPtr, cstr: Cstr, node: *ast.Node) !GenV
     }
 
     const ret_t = expr.base.type;
-    const inst = try emit.beginCall(c, cstr, ret_t, true, node);
+    const inst = try emit.beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), true, node);
 
     // Callee.
     var temp = try emit.reserve_reg(c, expr.callee.type);

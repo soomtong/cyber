@@ -1026,6 +1026,18 @@ pub const CallInst = struct {
     final_dst: GenValue,
 };
 
+/// The type whose registers the return slot of a call takes. A generator function also writes the `?T` of its
+/// `yield`s there (`pushFuncBlockCommon`), which can be wider than the `^Generator` it returns. Its frame starts above
+/// the wider slot whether it is called directly or through a function value, so the slot follows the type.
+pub fn callRetSlotType(c: *Chunk, ret_t: *cy.Type) !*cy.Type {
+    if (ret_t.kind() != .pointer) return ret_t;
+    const gen_t = ret_t.cast(.pointer).child_t;
+    const inst = gen_t.instanceOf(c.sema.generator_tmpl) orelse return ret_t;
+    const val_t = inst.params[0].asPtr(*cy.Type).cast(.func_ptr).sig.ret;
+    const next_t = try cy.sema.getOptionType(c, val_t);
+    return if (next_t.size() > ret_t.size()) next_t else ret_t;
+}
+
 /// Returns gen strategy and advances the temp local.
 pub fn beginCall(c: *Chunk, cstr: Cstr, ret_t: *cy.Type, hasCalleeValue: bool, node: *ast.Node) !CallInst {
     _ = node;

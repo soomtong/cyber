@@ -152,7 +152,9 @@ const LiveRange = struct {
 
 const Fixup = struct {
     pc: u32,
-    kind: enum { jump, cond },
+    /// `resume_gen` · `resume_y`: the resume offset of a `ret_gen` (operand 4) or a `ret_y` (operand 2), which the
+    /// VM reads as unsigned.
+    kind: enum { jump, cond, resume_gen, resume_y },
     target: BlockId,
     node: *ast.Node,
 };
@@ -279,6 +281,8 @@ const Gen = struct {
             switch (f.kind) {
                 .jump => c.buf.ops.items[f.pc + 1].val = try c.checkJump(target - f.pc, Chunk.max_jump, f.node),
                 .cond => c.buf.ops.items[f.pc + 2].val = try c.checkJump(target - f.pc, Chunk.max_cond_jump, f.node),
+                .resume_gen => c.buf.ops.items[f.pc + 4].val = try checkResumeOffset(c, target - f.pc, f.node),
+                .resume_y => c.buf.ops.items[f.pc + 2].val = try checkResumeOffset(c, target - f.pc, f.node),
             }
         }
 
@@ -1302,8 +1306,69 @@ const Gen = struct {
                 }
                 try self.jumpTo(d.next, next, node);
             },
-            else => return error.Unexpected,
+            // `bc_gen.gen_ret_gen`. The deinit code starts right after the instruction (the layout puts it there) and
+            // the first `next` goes on at the resume offset.
+            .return_gen => |r| {
+                const pc = c.buf.ops.items.len;
+                const box_t = r.gen_t.cast(.pointer).child_t;
+                const reg_size = @max(r.gen_t.reg_size(), r.next_t.reg_size());
+                // The frame end is patched with the frame size (`emit.endFunc`).
+                std.debug.assert(c.cur_proc.ret_gen_pc == null);
+                c.cur_proc.ret_gen_pc = pc;
+                try c.pushFCode(.ret_gen, &.{ @intCast(box_t.id()), @intCast(reg_size), c.cur_proc.reg_end, 0 }, node);
+                try self.genResume(pc, 4, .resume_gen, r.resume_, r.deinit, next, node);
+            },
+            // `bc_gen.gen_yield_stmt`, laid out like `return_gen`.
+            .suspend_ => |s| {
+                if (s.kind != .yield) return error.Unexpected;
+                const pc = c.buf.ops.items.len;
+                try c.pushCode(.ret_y, &.{ @intCast(s.ret_opt_t.?.reg_size()), 0, 0 }, node);
+                try self.genResume(pc, 2, .resume_y, s.resume_, s.deinit, next, node);
+            },
+            .yield_end => |t| try c.pushCode(.ret_y, &.{ @intCast(t.reg_size()), 4, 1 }, node),
+            // The lowering makes none.
+            .panic => return error.Unexpected,
         }
+    }
+
+    /// The deinit code and the resume point of the `ret_gen` or `ret_y` at `pc`, whose resume offset is operand
+    /// `operand`. The VM runs the deinit code from the next instruction, and takes a resume offset that points there
+    /// as no deinit code. The deinit code is laid out right after the site: in a long generator a jump to the side
+    /// code would be out of reach. The resume block comes after it, and its offset is patched when it is placed.
+    fn genResume(self: *Gen, pc: usize, operand: usize, kind: @FieldType(Fixup, "kind"), resume_: BlockId, deinit_code: ?BlockId,
+        next: ?BlockId, node: *ast.Node) !void {
+        const c = self.c;
+        if (deinit_code) |d| {
+            // Not the next block only if the layout changes: a jump there keeps the code right.
+            try self.jumpTo(d, next, node);
+            std.debug.assert(!self.isPlaced(resume_));
+            try self.fixups.append(c.alloc, .{ .pc = @intCast(pc), .kind = kind, .target = resume_, .node = node });
+        } else {
+            c.buf.ops.items[pc + operand].val = @intCast(c.buf.ops.items.len - pc);
+            try self.jumpTo(resume_, next, node);
+        }
+    }
+
+    /// `gen_next` · `gen_end` (`bc_gen.gen_gen_next`, `gen_gen_end`): the generator's frame runs above `base`, and its
+    /// return slot is the `?T` at `ret`. Returns the pc of the instruction.
+    fn genGenCall(self: *Gen, dest: ?mir.Place, callee: mir.Callee, node: *ast.Node) !u32 {
+        const c = self.c;
+        const op = switch (callee) {
+            .gen_next, .gen_end => |op| op,
+            else => return error.Unexpected,
+        };
+        const next_t = try mir_lower.generatorNextType(c, self.body.operandType(op).?);
+        const gen = try self.operandReg(op, node);
+        const ret_size = emit.type_reg_size(next_t);
+        const ret = try self.takeScratch(ret_size);
+        const base = try self.takeScratch(4);
+        try self.setSiteLayout(null, &.{}, 0);
+        try self.markSiteSlot(next_t, ret);
+        const pc: u32 = @intCast(c.buf.ops.items.len);
+        try c.pushFCode(if (callee == .gen_next) .gen_next else .gen_end, &.{ ret, base, gen }, node);
+        try emit.push_site_ptr_layout(c, pc);
+        if (dest) |d| try emit.push_mov(c, self.placeReg(d), ret, @intCast(ret_size), node);
+        return pc;
     }
 
     /// The call frame starts above the locals: the return value, the call info with the callee slot
@@ -1311,6 +1376,7 @@ const Gen = struct {
     /// Returns the pc of the call instruction.
     fn genCall(self: *Gen, dest: ?mir.Place, callee: mir.Callee, args: []const mir.Operand, node: *ast.Node) !u32 {
         const c = self.c;
+        if (callee == .gen_next or callee == .gen_end) return self.genGenCall(dest, callee, node);
         const ret_t = switch (callee) {
             .func => |f| f.sig.ret,
             .ptr, .extern_ptr => |op| self.body.operandType(op).?.cast(.func_ptr).sig.ret,
@@ -1318,9 +1384,10 @@ const Gen = struct {
             .trait => |t| t.ret,
             else => return error.Unexpected,
         };
-        // A discarded result still gets its slot: the callee writes below `base`.
+        // A discarded result still gets its slot: the callee writes below `base`. A generator's slot also holds the
+        // `?T` of its `yield`s, which can be larger (`emit.callRetSlotType`).
         const ret_size = emit.type_reg_size(ret_t);
-        const ret = try self.takeScratch(ret_size);
+        const ret = try self.takeScratch(emit.type_reg_size(try emit.callRetSlotType(c, ret_t)));
         const base = try self.takeScratch(4);
         switch (callee) {
             // A function value is in the callee slot (`emit.beginCall` with `hasCalleeValue`).
@@ -1491,6 +1558,14 @@ const Gen = struct {
         return self.block_pc[b] != std.math.maxInt(u32);
     }
 };
+
+/// A resume offset of `ret_gen` or `ret_y`, which the VM reads as an unsigned operand.
+fn checkResumeOffset(c: *Chunk, offset: usize, node: *ast.Node) !u16 {
+    if (offset > std.math.maxInt(u16)) {
+        return c.reportErrorFmt("Function body too large. The deinit code of a `yield` can span at most 65535 bytecode slots. Move part of the body into another function.", &.{}, node);
+    }
+    return @intCast(offset);
+}
 
 fn applyStorage(stmt: mir.Stmt, cur: *std.DynamicBitSetUnmanaged) void {
     switch (stmt.kind) {

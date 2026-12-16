@@ -4,7 +4,7 @@
 //! The lowering covers a subset of the tree IR. A function that uses anything else is left to the tree generator
 //! (`bc_gen.genFuncBlock`): `lowerFuncBlock` returns `false` for it. The subset grows until the fallback is gone.
 //!
-//! Covered now: functions, lambdas and the main block (not generators) whose locals, parameters, temporaries and
+//! Covered now: functions, generators, lambdas and the main block whose locals, parameters, temporaries and
 //! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
 //! no cleanup, with locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`, `continue`,
 //! direct calls of user and host functions, and the scalar operators. A function with a call that
@@ -47,11 +47,10 @@ pub const Error = error{
 pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, body: *mir.Body, lists: *Lists) std.mem.Allocator.Error!bool {
     const func = stmt.func;
     const kind: mir.BodyKind = switch (func.type) {
-        .userFunc => .func,
+        .userFunc => if (func.info.generator) .generator else .func,
         .userLambda => .lambda,
         else => return false,
     };
-    if (func.info.generator) return false;
 
     try body.reset(kind, func, stmt.base.node);
     return run(c, body, lists, func.name(), stmt);
@@ -158,7 +157,9 @@ const Lowerer = struct {
     fn lowerFunc(self: *Lowerer, stmt: *ir.FuncBlock) Error!void {
         const func = stmt.func;
         const body = self.body;
-        const ret_t = func.sig.ret;
+        // A generator's return slot holds the generator for its start (`ret_gen`, written by the VM) and the `?T` of
+        // each `yield` (`set_ret`). The `?T` is never smaller than the pointer (`emit.pushFuncBlockCommon`).
+        const ret_t = if (func.info.generator) try generatorNextType(self.c, func.sig.ret) else func.sig.ret;
         // A `-> never` function ends with a `trap` or a call that does not return.
         if (ret_t.kind() != .never and !isVoid(ret_t) and !isValue(ret_t)) {
             self.fail = "return type";
@@ -277,6 +278,37 @@ const Lowerer = struct {
             },
             .ret => {
                 self.terminate(if (self.in_pad) .cancel_return else .return_, node);
+            },
+            .ret_gen => {
+                // The start of a generator ends here: the frame is copied to the heap and the generator returned
+                // (`bc_gen.gen_ret_gen`). The first `next` goes on with the statements after it.
+                const data = stmt.cast(.ret_gen);
+                const deinit = try self.lowerSideCode(data.deinit_head);
+                const resume_ = try self.body.addBlock();
+                self.terminate(.{ .return_gen = .{
+                    .gen_t = data.gen_t,
+                    .next_t = data.next_t,
+                    .resume_ = resume_,
+                    .deinit = deinit,
+                } }, node);
+                self.cur = resume_;
+            },
+            .yield => {
+                // `bc_gen.gen_yield_stmt`: the value is in the return slot (`set_ret`).
+                const data = stmt.cast(.yield);
+                if (data.end) {
+                    self.terminate(.{ .yield_end = data.ret_opt_t }, node);
+                } else {
+                    const deinit = try self.lowerSideCode(data.deinit_head);
+                    const resume_ = try self.body.addBlock();
+                    self.terminate(.{ .suspend_ = .{
+                        .kind = .yield,
+                        .resume_ = resume_,
+                        .ret_opt_t = data.ret_opt_t,
+                        .deinit = deinit,
+                    } }, node);
+                    self.cur = resume_;
+                }
             },
             .discard => {
                 try self.lowerDiscard(stmt.cast(.discard).expr);
@@ -605,7 +637,7 @@ const Lowerer = struct {
             self.fail_type = expr.type;
         };
         switch (expr.code) {
-            .call, .call_ptr, .call_union, .call_trait => return self.lowerAnyCall(expr, null),
+            .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end => return self.lowerAnyCall(expr, null),
             .voidv => return,
             .field, .case => if (expr.type.size() == 0 and !isVoid(expr.type)) {
                 // Nothing is read: only the record's root runs, as in `bc_gen.gen_field` (`fold_rec_offset`)
@@ -637,7 +669,7 @@ const Lowerer = struct {
         };
         switch (expr.code) {
             .voidv, .local, .undef => {},
-            .call, .call_ptr, .call_union, .call_trait => try self.lowerAnyCall(expr, null),
+            .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end => try self.lowerAnyCall(expr, null),
             // A struct or vector with no size: the fields or elements in order, each with no size either.
             .init => {
                 if (!isVoid(expr.type) or expr.type.kind() == .void) return error.MirUnsupported;
@@ -1098,10 +1130,6 @@ const Lowerer = struct {
         };
         const func = call.func;
         if (func.info.gen_intrinsic > 0) return self.lowerIntrinsic(call, dest);
-        if (func.info.generator) {
-            self.fail = "call of a generator";
-            return error.MirUnsupported;
-        }
         switch (func.type) {
             // `bc_emit.pushCall`: an extern function is a host call through a relocation.
             .userFunc, .hostFunc, .extern_, .vm_extern_variant => {},
@@ -1163,6 +1191,9 @@ const Lowerer = struct {
                 if (data.nargs == 0) return error.MirUnsupported;
                 return self.lowerCallValue(expr, .trait, data.trait, data.args[1..data.nargs], dest);
             },
+            // The generator's frame runs on this frame's stack (`bc_gen.gen_gen_next`, `gen_gen_end`).
+            .gen_next => self.lowerCallValue(expr, .gen_next, expr.cast(.gen_next).gen, &.{}, dest),
+            .gen_end => self.lowerCallValue(expr, .gen_end, expr.cast(.gen_end).gen, &.{}, dest),
             else => unreachable,
         };
     }
@@ -1296,6 +1327,31 @@ const Lowerer = struct {
         self.scopes.items.len = saved_scopes;
         self.in_pad = saved_in_pad;
         return .{ .pad = block };
+    }
+
+    /// The code that a generator's frame runs when the generator is destroyed while it is suspended at a `ret_gen` or a
+    /// `yield`: it destructs the locals that are alive there and ends with the last `yield` (`yield_end`). `null` when
+    /// there is nothing to destruct. Laid out as side code.
+    fn lowerSideCode(self: *Lowerer, head: ?*ir.Stmt) Error!?BlockId {
+        const first = head orelse return null;
+        const block = try self.body.addBlock();
+        const saved_cur = self.cur;
+        // The code can declare locals over the site's slots: the mapping is restored, not only its length.
+        const saved_locals = try self.body.dupe(LocalId, self.ir_locals.items);
+        const saved_scopes = self.scopes.items.len;
+        const saved_temps = self.temps.items.len;
+        self.cur = block;
+        try self.lowerStmts(first);
+        if (self.cur != null) {
+            self.fail = "deinit code falls through";
+            return error.MirUnsupported;
+        }
+        self.cur = saved_cur;
+        self.ir_locals.clearRetainingCapacity();
+        try self.ir_locals.appendSlice(self.body.gpa, saved_locals);
+        self.scopes.items.len = saved_scopes;
+        self.temps.items.len = saved_temps;
+        return block;
     }
 
     /// The operands of a call or an `init`, in order. The tree generator evaluates each one into its slot, so a
@@ -1664,9 +1720,20 @@ fn isCounted(t: *cy.Type) bool {
     return t.isRefPointer() or (t.kind() == .func and t.size() == 8);
 }
 
+/// The `?T` that `next` of a generator gives: `gen_t` is the `^Generator` that the generator function returns.
+/// Sema made it already.
+pub fn generatorNextType(c: *Chunk, gen_t: *cy.Type) Error!*cy.Type {
+    const box_t = gen_t.cast(.pointer).child_t;
+    const val_t = box_t.sym().instance.?.params[0].asPtr(*cy.Type).cast(.func_ptr).sig.ret;
+    return cy.sema.getOptionType(c, val_t) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.MirUnsupported,
+    };
+}
+
 fn isCall(expr: *ir.Expr) bool {
     return switch (expr.code) {
-        .call, .call_ptr, .call_union, .call_trait => true,
+        .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end => true,
         else => false,
     };
 }

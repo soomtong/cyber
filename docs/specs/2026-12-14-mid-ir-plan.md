@@ -721,9 +721,33 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - Fable 리뷰: MIR main 경로 · 공통 경로 모두 버그 없음(REPL 이월 지역을 중첩 블록 · 루프 뒤 선언, 여러 레지스터 구조체, 스택 성장
   중 `&x` 보유 등으로 시험).
 
+열일곱 번째 조각(2026-12-17): 제너레이터
+
+- 몸체: Body 종류 `generator`. 반환 칸(지역 0)은 `?T`로 둔다. `ret_gen` 때 VM이 생성기 포인터를 쓰고, `yield`마다 `set_ret`이
+  `?T`를 쓴다(`?T`는 포인터보다 작지 않다, `emit.pushFuncBlockCommon`).
+- 모델: `return_gen`에 재개 블록 `resume_`를 더했다(정상 후속 하나, deinit은 side code). 마지막 `yield`(`ret_y`의 끝 표시)는
+  새 terminator `yield_end`, 이어지는 `yield`는 `suspend_`(kind `yield`, `resume_`, `deinit`). `suspend_`의 `end`는 없앴다.
+- deinit 코드(`ret_gen` · `yield`마다, sema가 그 자리에 살아 있는 지역을 소멸하고 `yield_end`로 끝냄)는 따로 내린다
+  (`lowerSideCode`). VM은 `ret_gen` · `ret_y` 바로 다음 명령을 deinit pc로, 오프셋 자리를 재개 pc로 읽는다. 그래서 deinit 블록을
+  정상 후속의 첫째로 두어 배치가 명령 바로 뒤에 놓게 하고(트리 경로와 같음), 재개 오프셋은 재개 블록이 놓일 때 고친다(fixup
+  `resume_gen` · `resume_y`, u16 넘으면 컴파일 오류). deinit 코드가 없으면 오프셋이 4(`ret_y`) · 5(`ret_gen`)라 VM이 deinit 없음으로
+  읽는다. 처음에는 deinit 코드를 side code로 몸체 뒤에 두고 `jump`로 갔는데, 리뷰가 긴 직선형 제너레이터(9,000줄)에서 그 `jump`가
+  32767칸을 넘어 컴파일 오류가 되는 회귀를 찾았다. `ret_gen`의 프레임 끝은 트리 경로처럼 `endFunc`가 프레임 크기로 고친다(`ret_gen_pc`).
+- 호출: 제너레이터 함수 호출은 반환 칸을 `?T` 크기까지 잡는다. `gen_next` · `gen_end`는 callee `gen_next` · `gen_end`의 호출
+  terminator(`genGenCall`): 반환 칸, 호출 정보 4칸, 포인터 배치, cancel site는 트리 경로와 같다.
+- 예제 `fiber` · `happy` · `next_prime`의 제너레이터와 main이 MIR로 간다. 남은 것은 core의 `await_` · `fiber_resume`뿐.
+- 명령 수(Debug, `-Dmir -Dno-inline`, 이 조각 전과 비교): happy +73(`main` 311 → 384), next_prime +66. 늘어난 것은 거의 `mov`(happy
+  `main` 14 → 115)로, 호출 인자 · 결과의 `mov`(아래 "남은 것" 2)다.
+- 시험 `concurrency/generator_values.cy`(여러 레지스터 `yield`, `yield`를 건너 사는 관리 지역, 멈춘 채 버린 생성기의 deinit 코드,
+  함수 값으로 부른 제너레이터).
+- Fable 리뷰: MIR만의 동작 버그 없음(중첩 루프 · `switch` 안 `yield`, 넓은 `?T`, 모든 멈춤 자리의 drop, 실행 중 · 멈춤 중 fiber
+  cancel, 스택 성장, 인라인 켠 빌드). 반영: 위 deinit 배치 회귀. 두 경로 공통 N-94(함수 값으로 부른 제너레이터의 프레임이 호출자
+  지역을 덮음)를 고침(`emit.callRetSlotType`). 값으로 끝난 제너레이터를 `for`로 돌리면 다음 `next`가 'Generator is already done.'으로
+  panic하는 것은 언어 결정이라 남김.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 제너레이터 · `yield` · `await`.
+1. `await` · `suspend` · `fiber_resume`(core `run` · `await`).
 2. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의
    배정으로는 미리 정할 수 없다. 2단계 복사 전파나 레지스터 합치기(coalescing)로 없앤다.

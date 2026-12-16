@@ -294,9 +294,13 @@ pub const Terminator = struct {
         /// The first case that has the value of `discr` goes to its block. A `bool` is 0 or 1.
         switch_: struct { discr: Operand, cases: []const SwitchCase, otherwise: BlockId },
         return_,
-        /// The end of a generator's start: returns the generator (`ret_gen`). `deinit` is the code that the
-        /// generator's frame runs when it is destroyed before its end.
-        return_gen: struct { gen_t: *cy.Type, next_t: *cy.Type, deinit: ?BlockId = null },
+        /// The end of a generator's start: returns the generator (`ret_gen`). Its first `next` goes on at
+        /// `resume_`. `deinit` is the code that the generator's frame runs when it is destroyed before its end: laid
+        /// out right after the site, where the VM looks for it.
+        return_gen: struct { gen_t: *cy.Type, next_t: *cy.Type, resume_: BlockId, deinit: ?BlockId = null },
+        /// The last `yield` of a generator (`ret_y` that marks it done): the frame goes back to the consumer, which
+        /// reads the `?T` (of this type) in the return slot.
+        yield_end: *cy.Type,
         /// The end of a cancel pad: the frame returns without a value.
         cancel_return,
         /// `dest` is written on the edge to `next` only.
@@ -306,15 +310,14 @@ pub const Terminator = struct {
         /// a call: a destructor that runs script code can suspend the fiber, so the site can have a cancel pad.
         /// `optional`: a `?^T` whose none is skipped.
         drop: struct { place: Place, optional: bool = false, deinit: *cy.Func, next: BlockId, cancel: Cancel = .none },
-        /// `yield` · `await` · `suspend`. For a `yield`, `end` marks the last one, `ret_opt_t` is the `?T` the
-        /// caller resumes with and `deinit` is the code that runs when the generator is destroyed while suspended
-        /// here.
+        /// `yield` · `await` · `suspend`. For a `yield`, `ret_opt_t` is the `?T` the caller resumes with and
+        /// `deinit` is the code that runs when the generator is destroyed while suspended here. The last `yield`
+        /// is `yield_end`.
         suspend_: struct {
             kind: SuspendKind,
             value: ?Operand = null,
             resume_: BlockId,
             cancel: Cancel = .none,
-            end: bool = false,
             ret_opt_t: ?*cy.Type = null,
             deinit: ?BlockId = null,
         },
@@ -324,7 +327,8 @@ pub const Terminator = struct {
     };
 
     /// The blocks this terminator can go to: the normal ones in order (the first is the fall-through one when
-    /// the code is laid out), then the cancel pad and the deinit code.
+    /// the code is laid out), then the cancel pad. The deinit code of a generator's `ret_gen` or `yield` comes
+    /// first: the VM runs it from the instruction after the site (`bc_gen.gen_yield_stmt`).
     pub fn successors(self: *const Terminator) SuccIter {
         return .{ .term = self };
     }
@@ -335,8 +339,9 @@ pub const Terminator = struct {
             .goto => 1,
             .switch_ => |s| s.cases.len + 1,
             .call, .drop => 1,
-            .suspend_ => 1,
-            .return_, .return_gen, .cancel_return, .unreachable_, .panic => 0,
+            .suspend_ => |s| 1 + @as(usize, @intFromBool(s.deinit != null)),
+            .return_gen => |r| 1 + @as(usize, @intFromBool(r.deinit != null)),
+            .return_, .yield_end, .cancel_return, .unreachable_, .panic => 0,
         };
     }
 };
@@ -363,13 +368,17 @@ pub const SuccIter = struct {
                     else => return null,
                 },
                 .suspend_ => |s| switch (i) {
-                    0 => s.resume_,
-                    1 => if (s.cancel == .pad) s.cancel.pad else null,
-                    2 => s.deinit,
+                    0 => s.deinit,
+                    1 => s.resume_,
+                    2 => if (s.cancel == .pad) s.cancel.pad else null,
                     else => return null,
                 },
-                .return_gen => |r| if (i == 0) r.deinit else return null,
-                .return_, .cancel_return, .unreachable_, .panic => return null,
+                .return_gen => |r| switch (i) {
+                    0 => r.deinit,
+                    1 => r.resume_,
+                    else => return null,
+                },
+                .return_, .yield_end, .cancel_return, .unreachable_, .panic => return null,
             };
             // An absent cancel pad or deinit block is skipped.
             if (res) |b| return b;
@@ -901,9 +910,10 @@ pub fn writeTerm(w: *std.Io.Writer, term: Terminator) !void {
         },
         .return_ => try w.writeAll("return"),
         .return_gen => |r| {
-            try w.print("return_gen {s}", .{r.gen_t.name()});
+            try w.print("return_gen {s} -> bb{}", .{ r.gen_t.name(), r.resume_ });
             if (r.deinit) |b| try w.print(" deinit bb{}", .{b});
         },
+        .yield_end => |t| try w.print("yield_end {s}", .{t.name()}),
         .cancel_return => try w.writeAll("cancel_return"),
         .call => |c| {
             if (c.dest) |dest| {
@@ -923,7 +933,6 @@ pub fn writeTerm(w: *std.Io.Writer, term: Terminator) !void {
                 try w.writeAll(" ");
                 try writeOperand(w, op);
             }
-            if (s.end) try w.writeAll(" end");
             try w.print(" -> bb{}", .{s.resume_});
             try writeCancel(w, s.cancel);
             if (s.deinit) |b| try w.print(" deinit bb{}", .{b});
@@ -1152,7 +1161,7 @@ const Verifier = struct {
             if (succ >= body.blocks.items.len) return self.issue(.bad_block, null);
         }
         switch (term.kind) {
-            .goto, .return_, .return_gen, .cancel_return, .unreachable_, .panic => return null,
+            .goto, .return_, .return_gen, .yield_end, .cancel_return, .unreachable_, .panic => return null,
             .switch_ => |s| return self.checkOperand(s.discr),
             .drop => |d| return self.checkPlace(d.place),
             .call => |c| {
@@ -1345,7 +1354,7 @@ const Verifier = struct {
 
     fn termUses(self: *const Verifier, term: Terminator, cur: *const std.DynamicBitSetUnmanaged) ?Issue {
         switch (term.kind) {
-            .goto, .return_, .return_gen, .cancel_return, .unreachable_, .panic => return null,
+            .goto, .return_, .return_gen, .yield_end, .cancel_return, .unreachable_, .panic => return null,
             .switch_ => |s| return self.operandUses(s.discr, cur),
             .drop => |d| return self.placeUses(d.place, cur),
             .call => |c| {

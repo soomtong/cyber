@@ -952,6 +952,16 @@ pub fn mark_stack_ptr_bytes(c: *Chunk, type_: *cy.Type, byte: usize, conds: PtrC
                 }
             }
         },
+        // `[..N]T`: the length, then the elements from 8. Every element is marked: one past the length is not read.
+        .partial_vector => {
+            const vector_t = type_.cast(.partial_vector);
+            const elem_size = vector_t.elem_t.size();
+            if (elem_size > 0 and elem_size % ptr_bytes == 0 and may_hold_stack_ptr(vector_t.elem_t)) {
+                for (0..vector_t.n) |i| {
+                    count += mark_stack_ptr_bytes(c, vector_t.elem_t, byte + 8 + i * elem_size, conds);
+                }
+            }
+        },
         else => {},
     }
     return count;
@@ -984,6 +994,10 @@ pub fn may_hold_stack_ptr(type_: *cy.Type) bool {
         },
         .vector => {
             const vector_t = type_.cast(.vector);
+            return vector_t.n > 0 and may_hold_stack_ptr(vector_t.elem_t);
+        },
+        .partial_vector => {
+            const vector_t = type_.cast(.partial_vector);
             return vector_t.n > 0 and may_hold_stack_ptr(vector_t.elem_t);
         },
         else => return false,

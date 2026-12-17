@@ -19,6 +19,8 @@
   `6..-24`가 되어 50과 맞지 않았다. 이제 컴파일 오류 'Range end `1000` does not fit `i8`.'다(시작은 'Range start ...'). 깨지는
   변경: 지금까지 컴파일되던 이런 범위가 오류가 된다. `r64`의 범위 끝값은 `r64` 값으로 읽고 부호 없이 비교한다: 전에는
   `case 1..0xffff_ffff_ffff_ffff`가 'Expected range start `1` <= range end `-1`.'로 거부됐다(findings N-93).
+- 지역의 빌림을 담은 `[..N]&T`(`pv := [..3]&int{&x, &y}`)가 깊은 호출로 스택이 옮겨진 뒤 옛 스택을 읽던 것: 42 대신
+  `6148914691236517205`나 'Integer overflow'가 나왔다. 이제 `[N]&T`처럼 원소의 주소도 스택 이동 때 고친다(findings N-95).
 - 크기 0 전역(`global GV void = tick()`, 필드가 `void`뿐인 구조체, `[0]int`)이 컴파일러 panic 'integer does not fit in destination
   type'으로 멈추던 것: 이제 된다(findings N-82).
 

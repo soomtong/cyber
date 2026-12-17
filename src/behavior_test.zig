@@ -842,6 +842,7 @@ fn test_types(run: *Runner) void {
     run.case("types/cunion_values.cy");
     run.case("types/cunion_call_case.cy");
     run.case("types/cunion_stack_grow.cy");
+    run.case("types/partial_vector_stack_grow.cy");
     run.case("types/assign_temp_struct_field_error.cy");
     run.case("types/assign_temp_nested_field_error.cy");
     run.case("types/assign_temp_element_error.cy");

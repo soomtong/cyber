@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-17): MIR 1단계 범위 넓히기(제너레이터까지), 다음은 await · fiber
+# HANDOFF (2026-12-17): MIR 1단계 범위 넓히기(await · fiber까지), 남은 것은 셋
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -21,6 +21,14 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `hash.file`)를 태그 전에 고쳤다(`68cfab2e` · `2d209286`). 다음 릴리스 전에는 master CI가 녹색인지 먼저 본다.
 - cyber.nvim `a55834d` · tars-agent `c3d5228` push함. cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
   하나가 이 변경 전에도 실패함(원인 미조사).
+
+## 완료된 작업 (2026-12-17 저녁: MIR await · suspend · fiber_resume)
+
+계획 8절 "열여덟 번째 조각".
+
+- [x] `await`(terminator `suspend_` kind `await_`, 재개 때 같은 명령이 future 레지스터를 다시 읽음) · `suspend` · `fiber_resume`(배치 ·
+  cancel site 없는 호출)을 MIR로. 시험 `concurrency/fiber_stop_sites.cy`. 집계: `src/test` · 예제 1,698 파일에서 트리 경로에 남는
+  함수는 여섯(`large operand before a call` 둘, 크기 0 전역 `set_global` 둘, `declare_local PartialVector` 둘)
 
 ## 완료된 작업 (2026-12-17: MIR 제너레이터)
 
@@ -210,9 +218,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
   프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes): `src/tools/profile/record.sh <bin> <out-dir>`(500회 기록 · 집계),
   `children.py`, `leaf.py`, `callers.py --skip-alloc`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
-- 그 뒤 덮는 범위(2026-12-17 열일곱 번째 조각 뒤): `await` · `fiber_resume` · `suspend_`(core `run` · `await`가 파일마다라 수가
-  큼, MIR 모델의 `suspend_` terminator kind `await_` · `suspend_`와 callee `fiber_resume`은 있고 lowering · 생성이 없음). main에 남은
-  `declare_local PartialVector` · `set_global`.
+- 그 뒤 덮는 범위(2026-12-17 열여덟 번째 조각 뒤): 크기 0 전역의 `set_global`(`vars/global_empty.cy`), `PartialVector` 지역
+  (`core/Slice.cy` · `core/PartialVector.cy`의 main), 큰 피연산자(2단계). 그다음은 1단계 완료 기준(계획 4절) 점검과 2단계.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령
   - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는

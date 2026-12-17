@@ -310,6 +310,23 @@ const Lowerer = struct {
                     self.cur = resume_;
                 }
             },
+            .await_ => {
+                // `bc_gen.gen_await`: a fiber whose future is not done gives control back, and a resume runs the
+                // `await` again. The future's register is read again then: its temporary lives until the statement's
+                // end, in the resume block.
+                const op = try self.lowerOperand(stmt.cast(.await_).expr);
+                const cancel = try self.lowerCancel(@intFromPtr(stmt));
+                const resume_ = try self.body.addBlock();
+                self.terminate(.{ .suspend_ = .{ .kind = .await_, .value = op, .resume_ = resume_, .cancel = cancel } }, node);
+                self.cur = resume_;
+            },
+            .suspend_ => {
+                // Gives control back to the fiber's resumer, which goes on with the next instruction.
+                const cancel = try self.lowerCancel(@intFromPtr(stmt));
+                const resume_ = try self.body.addBlock();
+                self.terminate(.{ .suspend_ = .{ .kind = .suspend_, .resume_ = resume_, .cancel = cancel } }, node);
+                self.cur = resume_;
+            },
             .discard => {
                 try self.lowerDiscard(stmt.cast(.discard).expr);
             },
@@ -637,7 +654,7 @@ const Lowerer = struct {
             self.fail_type = expr.type;
         };
         switch (expr.code) {
-            .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end => return self.lowerAnyCall(expr, null),
+            .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end, .fiber_resume => return self.lowerAnyCall(expr, null),
             .voidv => return,
             .field, .case => if (expr.type.size() == 0 and !isVoid(expr.type)) {
                 // Nothing is read: only the record's root runs, as in `bc_gen.gen_field` (`fold_rec_offset`)
@@ -669,7 +686,7 @@ const Lowerer = struct {
         };
         switch (expr.code) {
             .voidv, .local, .undef => {},
-            .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end => try self.lowerAnyCall(expr, null),
+            .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end, .fiber_resume => try self.lowerAnyCall(expr, null),
             // A struct or vector with no size: the fields or elements in order, each with no size either.
             .init => {
                 if (!isVoid(expr.type) or expr.type.kind() == .void) return error.MirUnsupported;
@@ -1194,6 +1211,8 @@ const Lowerer = struct {
             // The generator's frame runs on this frame's stack (`bc_gen.gen_gen_next`, `gen_gen_end`).
             .gen_next => self.lowerCallValue(expr, .gen_next, expr.cast(.gen_next).gen, &.{}, dest),
             .gen_end => self.lowerCallValue(expr, .gen_end, expr.cast(.gen_end).gen, &.{}, dest),
+            // The fiber runs on its own stack (`bc_gen.gen_fiber_resume`).
+            .fiber_resume => self.lowerCallValue(expr, .fiber_resume, expr.cast(.fiber_resume).expr, &.{}, dest),
             else => unreachable,
         };
     }
@@ -1219,7 +1238,8 @@ const Lowerer = struct {
         all[0] = callee;
         @memcpy(all[1..], args);
         const ops = try self.lowerArgs(all);
-        const cancel = try self.lowerCancel(@intFromPtr(expr));
+        // A resumed fiber is cancelled on its own stack: this frame is not under it and has no site there.
+        const cancel: mir.Cancel = if (kind == .fiber_resume) .none else try self.lowerCancel(@intFromPtr(expr));
         const next = try self.body.addBlock();
         const target: mir.Callee = if (kind == .trait) .{ .trait = .{
             .recv = ops[0],
@@ -1733,7 +1753,7 @@ pub fn generatorNextType(c: *Chunk, gen_t: *cy.Type) Error!*cy.Type {
 
 fn isCall(expr: *ir.Expr) bool {
     return switch (expr.code) {
-        .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end => true,
+        .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end, .fiber_resume => true,
         else => false,
     };
 }

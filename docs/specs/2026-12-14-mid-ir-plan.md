@@ -745,9 +745,24 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   지역을 덮음)를 고침(`emit.callRetSlotType`). 값으로 끝난 제너레이터를 `for`로 돌리면 다음 `next`가 'Generator is already done.'으로
   panic하는 것은 언어 결정이라 남김.
 
+열여덟 번째 조각(2026-12-17): `await` · `suspend` · `fiber_resume`
+
+- `await`: terminator `suspend_`(kind `await_`, `value`는 future). VM은 멈춘 fiber를 `await` 명령 자체에서 다시 돌리고 그때 future
+  레지스터를 다시 읽는다. future 임시의 storage는 문장 끝(재개 블록)까지 살아 그 사이 다른 값이 레지스터를 쓰지 않는다. 메모리에서
+  읽어 scratch에 둔 future는 살아 있는 지역이 덮지 않아 포인터 배치에 따로 표시한다(`markSiteSlot`). 배치 · cancel site는 `await`
+  명령의 pc(`bc_gen.gen_await`).
+- `suspend`: terminator `suspend_`(kind `suspend_`). 재개는 다음 명령이라 배치 · cancel site는 `suspend` 다음 pc다.
+- `fiber_resume`: callee `fiber_resume`의 호출 terminator. 재개한 fiber는 제 스택에서 돌아 이 프레임은 그 아래에 없으므로 포인터
+  배치도 cancel site도 없다(pad 안이어도 `.keep`을 만들지 않는다). 결과는 목적지 레지스터에 바로 쓴다.
+- 시험 `concurrency/fiber_stop_sites.cy`(중첩 루프 · `continue` · `break` 사이의 `suspend`, 루프 안 `await`, 지역을 가진 채
+  `suspend`에서 취소된 fiber의 drop).
+- 집계(`src/test` · 예제 1,698 파일, Debug `-Dmir -Dno-inline`의 `-v`): 트리 경로에 남는 함수는 여섯뿐이다. `large operand before
+  a call`(`call_large_struct_frame.cy`의 둘, 2단계), 크기 0 전역의 `set_global`(`global_empty.cy`의 `main` · `@init`),
+  `declare_local PartialVector`(`core/Slice.cy` · `core/PartialVector.cy`의 `main`). core의 `run` · `await`가 모두 MIR로 간다.
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. `await` · `suspend` · `fiber_resume`(core `run` · `await`).
+1. 위 집계의 셋: 크기 0 전역의 `set_global`, `PartialVector` 지역, 큰 피연산자(2단계).
 2. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의
    배정으로는 미리 정할 수 없다. 2단계 복사 전파나 레지스터 합치기(coalescing)로 없앤다.

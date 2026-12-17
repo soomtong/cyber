@@ -1318,9 +1318,28 @@ const Gen = struct {
                 try c.pushFCode(.ret_gen, &.{ @intCast(box_t.id()), @intCast(reg_size), c.cur_proc.reg_end, 0 }, node);
                 try self.genResume(pc, 4, .resume_gen, r.resume_, r.deinit, next, node);
             },
-            // `bc_gen.gen_yield_stmt`, laid out like `return_gen`.
-            .suspend_ => |s| {
-                if (s.kind != .yield) return error.Unexpected;
+            // `bc_gen.gen_await`: the fiber's pc is the `await` itself, which runs again at a resume and reads the
+            // future's register again.
+            .suspend_ => |s| if (s.kind == .await_) {
+                const reg = try self.operandReg(s.value orelse return error.Unexpected, node);
+                try self.setSiteLayout(null, &.{}, 0);
+                // A future read from memory is in a scratch register, which the live locals do not cover.
+                if (reg >= self.liveTop()) try self.markSiteSlot(self.body.operandType(s.value.?).?, reg);
+                const pc: u32 = @intCast(c.buf.ops.items.len);
+                try c.pushFCode(.await_op, &.{reg}, node);
+                try emit.push_site_ptr_layout(c, pc);
+                if (s.cancel != .none) try self.cancel_sites.append(c.alloc, .{ .pc = pc, .cancel = s.cancel });
+                try self.jumpTo(s.resume_, next, node);
+            } else if (s.kind == .suspend_) {
+                // `suspend`: the fiber's pc is the instruction after it.
+                try c.pushFCode(.suspend_op, &.{}, node);
+                try self.setSiteLayout(null, &.{}, 0);
+                const pc: u32 = @intCast(c.buf.ops.items.len);
+                try emit.push_site_ptr_layout(c, pc);
+                if (s.cancel != .none) try self.cancel_sites.append(c.alloc, .{ .pc = pc, .cancel = s.cancel });
+                try self.jumpTo(s.resume_, next, node);
+            } else {
+                // `bc_gen.gen_yield_stmt`, laid out like `return_gen`.
                 const pc = c.buf.ops.items.len;
                 try c.pushCode(.ret_y, &.{ @intCast(s.ret_opt_t.?.reg_size()), 0, 0 }, node);
                 try self.genResume(pc, 2, .resume_y, s.resume_, s.deinit, next, node);
@@ -1377,6 +1396,15 @@ const Gen = struct {
     fn genCall(self: *Gen, dest: ?mir.Place, callee: mir.Callee, args: []const mir.Operand, node: *ast.Node) !u32 {
         const c = self.c;
         if (callee == .gen_next or callee == .gen_end) return self.genGenCall(dest, callee, node);
+        if (callee == .fiber_resume) {
+            // `bc_gen.gen_fiber_resume`: the fiber runs on its own stack, so this frame needs no pointer layout and
+            // no cancel site. The status goes straight to the destination.
+            const fiber = try self.operandReg(callee.fiber_resume, node);
+            const dst = if (dest) |d| self.placeReg(d) else try self.takeScratch(1);
+            const pc: u32 = @intCast(c.buf.ops.items.len);
+            try c.pushFCode(.fiber_resume, &.{ dst, fiber }, node);
+            return pc;
+        }
         const ret_t = switch (callee) {
             .func => |f| f.sig.ret,
             .ptr, .extern_ptr => |op| self.body.operandType(op).?.cast(.func_ptr).sig.ret,

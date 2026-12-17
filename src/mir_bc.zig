@@ -20,6 +20,7 @@ const bt = cy.types.BuiltinTypes;
 const emit = @import("bc_emit.zig");
 const mir_lower = @import("mir_lower.zig");
 const mir_coalesce = @import("mir_coalesce.zig");
+const mir_opt = @import("mir_opt.zig");
 const bc_gen = @import("bc_gen.zig");
 const log = cy.log.scoped(.mir_bc);
 
@@ -35,6 +36,7 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .func, stmt.func, stmt.base.node);
     const body = &cache.body.?;
     if (!try mir_lower.lowerFuncBlock(c, stmt, body, &cache.lower)) return false;
+    try mir_opt.forwardAddrs(c.alloc, body, &cache.opt);
 
     if (cy.Trace) {
         try verifyBody(c, body, stmt.func.name());
@@ -59,6 +61,7 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .main, null, stmt.base.node);
     const body = &cache.body.?;
     if (!try mir_lower.lowerMainBlock(c, stmt, body, &cache.lower)) return false;
+    try mir_opt.forwardAddrs(c.alloc, body, &cache.opt);
     if (cy.Trace) {
         try verifyBody(c, body, "main");
         dumpBody(c, body, "main");
@@ -121,6 +124,7 @@ pub const Cache = struct {
     init_fields: std.ArrayList(cy.types.Field) = .empty,
     order_scratch: mir.OrderScratch = .{},
     coalesce: mir_coalesce.Lists = .{},
+    opt: mir_opt.Lists = .{},
     eligible: std.ArrayList(bool) = .empty,
     group: std.ArrayList(LocalId) = .empty,
     lead: std.ArrayList(LocalId) = .empty,
@@ -131,6 +135,7 @@ pub const Cache = struct {
 
     pub fn deinit(self: *Cache, alloc: std.mem.Allocator) void {
         self.coalesce.deinit(alloc);
+        self.opt.deinit(alloc);
         self.eligible.deinit(alloc);
         self.group.deinit(alloc);
         self.lead.deinit(alloc);

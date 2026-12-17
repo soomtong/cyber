@@ -56,8 +56,8 @@ Operand   = copy Place | move Place | const(type, bits)
 Rvalue    = use Operand | binop · unop(타입별: add · fadd · is_zero …) | compare(cond) | cast 계열(trunc · zext · sext · f2i · i2f · bitcast · cast)
           | borrow(kind: & · && · raw, Place) | aggregate(init · init_case · init_zero) | closure(func, captures)
           | string | func_ptr | func_union | global_addr | lift | trait_obj | undef
-Stmt      = assign(Place, Rvalue) | retain(Place) | storage_live(Local) | storage_dead(Local)
-          | nop(label) | breakpoint
+Stmt      = assign(Place, Rvalue) | retain(Place) | intrinsic(dest ?Place, kind, [Operand]) | nop(label) | breakpoint
+Mark      = storage_live(Local) | storage_dead(Local), 놓인 자리 at(그 앞의 문장 번호)   // 블록의 문장 목록 밖에 따로
 Cancel    = none | keep | pad(B)     // sema_call.CancelPad: 없음, 프레임이 끝까지 돎, 정리 블록
 Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return_gen(gen_t, next_t, deinit ?B) | cancel_return
           | call(dest ?Place, callee, [Operand], next B, cancel Cancel)       // dest는 next 간선에서만 쓰인다
@@ -72,7 +72,8 @@ Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return
 
 - SSA가 아니다. place 기반이라 빌림 검사가 자리(지역 · 필드 · 원소) 단위로 되고, 바이트코드 레지스터 슬롯과 거의 1:1이다.
 - 수명 표시는 `storage_live` · `storage_dead`(트리 IR의 `block` · `pop_locals`가 하던 일). 소멸은 `drop`, 참조 계수는
-  `retain` · `drop`.
+  `retain` · `drop`. 표시는 블록마다 문장과 따로 둔다(`Block.marks`, 2단계 "컴파일 시간 셋째"): 몸체의 2/3가 표시라 문장만 보는
+  패스가 건너뛰는 비용이 컸다. 출력기는 예전처럼 문장 사이에 섞어 찍는다.
 - `call`의 `cancel` 간선이 지금의 cancel pad(호출 지점별 정리 코드)를 표현한다. 정리 코드가 블록으로 보이므로 drop 정리
   (drop elaboration) 패스가 갈래 · 취소 경로를 같은 방식으로 다룬다.
 - 제너레이터 · fiber의 멈춤 지점(`yield` · `await_` · `suspend_`)은 terminator다. 프레임 배치는 1단계에서 지금과 같게 둔다.
@@ -900,3 +901,24 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - port_scanner에서 1단계 대비 남은 몫은 합치기 약 1.7 ms와 주소 전달 약 1.1 ms(400회 프로파일). 다음 후보: 내리기가 복사 쌍 ·
   주소 정의를 기록해 두기(주소 전달이 `undef`로 바꾼 정의는 빼야 함), 문장 수 자체(storage 표시가 65%)를 줄이는 표현, ReleaseSafe의
   해제 메모리 채우기(`DebugSym` 표 · 블록 문장 목록 증가, 트리와 공통 약 0.3 ms).
+
+컴파일 시간 셋째(2026-12-18)
+
+- 프로파일(port_scanner 400회, `record.sh`): 1단계보다 늘어난 몫이 합치기 약 700 샘플, 주소 전달 476, `wantFrameSlots` 95,
+  `assignRegs` 자체 +130이었다. 함수 501개에 고르게 퍼져 한 곳을 고치는 걸로는 줄지 않는다. `Stmt`는 136바이트이고 문장의 65%가
+  storage 표시라, 패스마다 표시를 건너뛰려고 큰 문장을 훑는 비용이 컸다.
+- storage 표시를 문장에서 뺐다: `Block.marks`(`Mark{at, local, live}`, 12바이트), `at`은 표시가 앞에 오는 문장 번호(`stmts.len`이면
+  terminator 앞). 문장은 append만 되므로 `at`이 어긋나지 않는다. 출력기는 예전처럼 문장 사이에 찍는다. 검증기는 순서가 틀리거나
+  terminator를 넘는 표시를 `bad_mark`로 알린다. `assignRegs`의 위치는 k번째 표시를 `pos + at + k + 1`에 두어 예전과 같다. 방출에서
+  표시는 `enterSite`를 거치지 않는다(코드를 내지 않으므로 빈 site 조각만 줄어든다).
+- 후속 목록 표: `Body.buildSuccs`가 블록마다 후속을 `successors()` 순서(호출의 `next` 먼저)로 한 번 만들고, 주소 전달 · 합치기 ·
+  저장소 범위가 함께 쓴다. terminator 없는 블록은 후속 없음으로 두어 검증기가 `no_terminator`를 알리게 한다.
+- 선형 스캔: pinned 범위를 넣을 때 매번 정렬 삽입하던 것을 append 뒤 한 번 정렬로, 끝난 범위 제거를 한 번의 압축으로. `setCopy`는
+  두 타입이 같으면 크기 비교를 건너뛴다. 이 둘과 후속 표는 측정 차이가 거의 없었고, 표시 분리가 약 0.8 ms를 줄였다.
+- 해 보고 버린 것: `Scan`과 합치기의 문장 해독을 한 번으로(예상 이득 0.1 ~ 0.15 ms, 복잡도에 비해 작음).
+- 결과(ReleaseSafe, hyperfine `-N -w 10 -r 200`, 같은 실행, 트리 → 1단계 → 이전 → 지금): port_scanner 23.3 → 30.6 → 33.1 → 32.0 ms
+  (1단계 대비 +4.8%, 예산 안), fmt 22.0 → 27.1 → 28.6 → 27.8(+2.5%), `print(1)` 7.3 → 7.8 → 7.8 → 7.7, `use os` 9.4 → 9.9 → 10.2 →
+  10.1. 명령어 수는 port +1.4%, fmt +1.6%. 남은 몫은 합치기 자체와 주소 전달이다.
+- 정규화 바이트코드는 `.cy` 1,704개 모두 이전과 같다. 세 빌드 전체 시험과 lib 시험(기본 · `-Dmir`) 통과. Fable 리뷰: 세 빌드에서
+  디버그 표(`inline_sites` · 포인터 · 취소 표)까지 레지스터 번호 수준으로 같음(1,704개, 차이 0). 리뷰가 찾은 lib 시험의 종결된
+  블록에 표시 넣기(assert)를 고쳤고, `buildSuccs`가 검증기보다 먼저 panic하던 것도 고쳤다.

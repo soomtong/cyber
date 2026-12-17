@@ -57,10 +57,6 @@ pub const Lists = struct {
     /// The events of each block: `events[ev_start[b]..ev_end[b]]`, the terminator's last.
     ev_start: std.ArrayList(u32) = .empty,
     ev_end: std.ArrayList(u32) = .empty,
-    /// The successors of each block: `succs[succ_start[b]..succ_end[b]]`.
-    succs: std.ArrayList(BlockId) = .empty,
-    succ_start: std.ArrayList(u32) = .empty,
-    succ_end: std.ArrayList(u32) = .empty,
     /// The destinations and the arguments of the calls, which the call frames can take in (`liveAfter`).
     frame_locals: std.ArrayList(LocalId) = .empty,
     changed_at: std.ArrayList(u32) = .empty,
@@ -74,8 +70,7 @@ pub const Lists = struct {
         if (self.live_in.len == 0) return true;
         const d = self.dense.items[x];
         if (d == none) return true;
-        var it = body.blocks.items[b].term.?.successors();
-        while (it.next()) |s| {
+        for (body.succs(b)) |s| {
             if (self.live_in[s].isSet(d)) return true;
         }
         return false;
@@ -112,9 +107,6 @@ pub const Lists = struct {
         self.events.deinit(alloc);
         self.ev_start.deinit(alloc);
         self.ev_end.deinit(alloc);
-        self.succs.deinit(alloc);
-        self.succ_start.deinit(alloc);
-        self.succ_end.deinit(alloc);
         self.frame_locals.deinit(alloc);
         self.changed_at.deinit(alloc);
         self.visited_at.deinit(alloc);
@@ -250,7 +242,7 @@ const Coalescer = struct {
                 try self.readOperands(x.args);
                 if (x.dest) |d| try self.writePlace(d);
             },
-            .storage_live, .storage_dead, .nop, .breakpoint => {},
+            .nop, .breakpoint => {},
         }
     }
 
@@ -284,7 +276,9 @@ const Coalescer = struct {
         if (dst.proj.len != 0 or dst.local == src) return;
         if (self.in.sizes[dst.local] != self.in.sizes[src]) return;
         const locals = self.in.body.locals.items;
-        if (locals[dst.local].type.size() != locals[src].type.size()) return;
+        const dst_t = locals[dst.local].type;
+        const src_t = locals[src].type;
+        if (dst_t != src_t and dst_t.size() != src_t.size()) return;
         self.info.copy_src = src;
     }
 
@@ -460,7 +454,7 @@ pub const Scan = struct {
         }, .l = l } };
     }
 
-    /// A statement other than a storage marker, in layout order.
+    /// A statement other than `nop` and `breakpoint`, in layout order.
     pub fn stmt(self: *Scan, s: *const mir.Stmt) !void {
         const co = &self.co;
         co.scan(s);
@@ -483,7 +477,7 @@ pub const Scan = struct {
 
 /// Groups the locals that can share registers. `group[x]` gets the local whose registers `x` takes: a parameter in
 /// the group, or else any member, the same for all of them. A local in no group gets itself. Comes after a `Scan` of
-/// every block of `in.order`.
+/// every block of `in.order`, and needs the successors of the body (`Body.buildSuccs`, `next` of a call first).
 pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId) !void {
     const body = in.body;
     const nl = body.locals.items.len;
@@ -553,14 +547,11 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     // it (`gen`), and its writes (`kill`). A call's destination is handled on its edges (`termOut`).
     const ev_start = try take(u32, alloc, &l.ev_start, blocks.len);
     const ev_end = try take(u32, alloc, &l.ev_end, blocks.len);
-    const succ_start = try take(u32, alloc, &l.succ_start, blocks.len);
-    const succ_end = try take(u32, alloc, &l.succ_end, blocks.len);
-    l.succs.items.len = 0;
     for (in.order) |b| {
         ev_start[b] = @intCast(l.events.items.len);
         for (blocks[b].stmts.items) |*s| {
             switch (s.kind) {
-                .storage_live, .storage_dead, .nop, .breakpoint => continue,
+                .nop, .breakpoint => continue,
                 else => {},
             }
             try co.stmt(s);
@@ -570,11 +561,6 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
         try co.term(t);
         try co.record(true, &gen[b], &kill[b]);
         ev_end[b] = @intCast(l.events.items.len);
-        // The successors, `next` of a call first.
-        succ_start[b] = @intCast(l.succs.items.len);
-        var it = t.successors();
-        while (it.next()) |succ| try l.succs.append(alloc, succ);
-        succ_end[b] = @intCast(l.succs.items.len);
     }
 
     const events = l.events.items;
@@ -592,7 +578,7 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
         while (i > 0) {
             i -= 1;
             const b = in.order[i];
-            const succs = l.succs.items[succ_start[b]..succ_end[b]];
+            const succs = body.succs(b);
             if (!first_round) {
                 const stale = for (succs) |succ| {
                     if (changed_at[succ] > visited_at[b]) break true;
@@ -617,7 +603,7 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     for (in.order) |b| {
         const evs = events[ev_start[b]..ev_end[b]];
         const nst = evs.len - 1;
-        co.termOut(l.succs.items[succ_start[b]..succ_end[b]], evs[nst], live_in, &live, writes);
+        co.termOut(body.succs(b), evs[nst], live_in, &live, writes);
         co.transfer(evs[nst], &live, !evs[nst].call_dest);
         var si = nst;
         while (si > 0) {

@@ -36,6 +36,7 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .func, stmt.func, stmt.base.node);
     const body = &cache.body.?;
     if (!try mir_lower.lowerFuncBlock(c, stmt, body, &cache.lower)) return false;
+    try body.buildSuccs();
     try mir_opt.forwardAddrs(c.alloc, body, &cache.opt);
 
     if (cy.Trace) {
@@ -61,6 +62,7 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .main, null, stmt.base.node);
     const body = &cache.body.?;
     if (!try mir_lower.lowerMainBlock(c, stmt, body, &cache.lower)) return false;
+    try body.buildSuccs();
     try mir_opt.forwardAddrs(c.alloc, body, &cache.opt);
     if (cy.Trace) {
         try verifyBody(c, body, "main");
@@ -407,6 +409,18 @@ const Gen = struct {
         c.mir_inline = if (site == mir.no_inline) null else .{ .frame_id = self.sites[site].frame_id, .src_chunk = self.sites[site].src_chunk };
     }
 
+    /// Applies the storage markers of block `b` from `marks[i]` that come before the statement `si` to `live`.
+    /// Returns the index of the first marker after them.
+    fn applyMarks(self: *Gen, b: BlockId, side: bool, marks: []const mir.Mark, i: usize, si: usize) !usize {
+        if (!cy.Trace) return mir.applyMarks(marks, i, si, &self.live);
+        var j = i;
+        while (j < marks.len and marks[j].at <= si) : (j += 1) {
+            marks[j].apply(&self.live);
+            if (marks[j].live) try self.checkLiveRegs(b, side);
+        }
+        return j;
+    }
+
     /// The node that a diagnostic of code from `site` points to: a node of the callee is in another source.
     fn siteNode(self: *Gen, site: u32, node: *ast.Node) *ast.Node {
         return if (site == mir.no_inline) node else self.sites[site].root_node;
@@ -442,24 +456,27 @@ const Gen = struct {
                 try emit.push_site_ptr_layout(c, self.block_pc[b]);
             }
             const stmts = block.stmts.items;
+            const marks = block.marks.items;
+            var mi: usize = 0;
             var si: usize = 0;
             while (si < stmts.len) : (si += 1) {
+                mi = try self.applyMarks(b, side, marks, mi, si);
                 const stmt = stmts[si];
                 try self.enterSite(stmt.inline_site);
                 c.curNode = self.siteNode(stmt.inline_site, stmt.node);
                 self.scratch_set = false;
-                const n = self.forwardLen(stmts, si);
+                // The assignments that pass the value on have no storage markers between them.
+                const next_mark = if (mi < marks.len) marks[mi].at else stmts.len;
+                const n = self.forwardLen(stmts[0..next_mark], si);
                 if (n > 0) {
-                    // The assignments that pass the value on have no storage markers to apply.
                     const a = stmt.kind.assign;
                     try self.genAssignStmt(self.body.placeType(a.place).?, stmts[si + n].kind.assign.place, a.rvalue, stmt.node);
                     si += n;
                     continue;
                 }
                 try self.genStmt(stmt);
-                applyStorage(stmt, &self.live);
-                if (cy.Trace and stmt.kind == .storage_live) try self.checkLiveRegs(b, side);
             }
+            _ = try self.applyMarks(b, side, marks, mi, stmts.len);
             const term = block.term.?;
             try self.enterSite(term.inline_site);
             c.curNode = self.siteNode(term.inline_site, term.node);
@@ -621,30 +638,38 @@ const Gen = struct {
                         }
                     }
                 }
-                for (block.stmts.items) |*stmt| {
-                    pos += 1;
-                    switch (stmt.kind) {
-                        .storage_live => |x| {
-                            // A local of the body that the side code starts again would keep its range in the body.
-                            if (cy.Trace and side and ranges[x].start < side_pos) {
-                                std.debug.panic("MIR: side block bb{} starts _{} of the body", .{ blk, x });
-                            }
+                // A point for each statement and each marker, in their order: a marker before the statement `at` is
+                // after `at` statements and the markers before it.
+                const marks = block.marks.items;
+                for (marks, 0..) |m, k| {
+                    const at: u32 = pos + m.at + @as(u32, @intCast(k)) + 1;
+                    const x = m.local;
+                    if (m.live) {
+                        // A local of the body that the side code starts again would keep its range in the body.
+                        if (cy.Trace and side and ranges[x].start < side_pos) {
+                            std.debug.panic("MIR: side block bb{} starts _{} of the body", .{ blk, x });
+                        }
+                        if (ranges[x].start == none) by_start.appendAssumeCapacity(x);
+                        ranges[x].extend(at);
+                        cur.set(x);
+                    } else {
+                        if (!side or ranges[x].start >= side_pos) {
                             if (ranges[x].start == none) by_start.appendAssumeCapacity(x);
-                            ranges[x].extend(pos);
-                            cur.set(x);
-                        },
-                        .storage_dead => |x| {
-                            if (!side or ranges[x].start >= side_pos) {
-                                if (ranges[x].start == none) by_start.appendAssumeCapacity(x);
-                                ranges[x].extend(pos);
-                            }
-                            cur.unset(x);
-                        },
-                        .nop, .breakpoint => {},
-                        else => if (scan) |*sc| try sc.stmt(stmt),
+                            ranges[x].extend(at);
+                        }
+                        cur.unset(x);
                     }
                 }
-                if (scan) |*sc| try sc.term(&block.term.?);
+                if (scan) |*sc| {
+                    for (block.stmts.items) |*stmt| {
+                        switch (stmt.kind) {
+                            .nop, .breakpoint => {},
+                            else => try sc.stmt(stmt),
+                        }
+                    }
+                    try sc.term(&block.term.?);
+                }
+                pos += @intCast(block.stmts.items.len + marks.len);
                 pos += 1;
                 term_pos[blk] = pos;
                 if (side) {
@@ -659,8 +684,7 @@ const Gen = struct {
                     open_end = pos;
                 }
                 pos += 1;
-                var succs = block.term.?.successors();
-                while (succs.next()) |succ| {
+                for (body.succs(blk)) |succ| {
                     // The layout has every successor of its blocks (the other entries are of an earlier function).
                     std.debug.assert(!cy.Trace or order_at[succ] != std.math.maxInt(u32));
                     // The ranges assume that the side code does not go back into the body.
@@ -749,18 +773,23 @@ const Gen = struct {
                 pinned_added = true;
                 var it = pinned.iterator(.{});
                 while (it.next()) |y| {
-                    const p: LiveRange = .{ .start = 0, .end = none, .local = lead[y] };
-                    var k: usize = 0;
-                    while (k < active.items.len and self.regs[active.items[k].local] < self.regs[p.local]) k += 1;
-                    try active.insert(alloc, k, p);
+                    try active.append(alloc, .{ .start = 0, .end = none, .local = lead[y] });
                 }
+                // The order of ranges with one first register does not matter to the scan below.
+                std.sort.pdq(LiveRange, active.items, self.regs, struct {
+                    fn lessThan(regs: []const Reg, a: LiveRange, b: LiveRange) bool {
+                        return regs[a.local] < regs[b.local];
+                    }
+                }.lessThan);
             }
-            var i: usize = 0;
-            while (i < active.items.len) {
-                if (active.items[i].end < r.start) {
-                    _ = active.orderedRemove(i);
-                } else i += 1;
+            // The ranges that ended, in one pass that keeps the order.
+            var kept: usize = 0;
+            for (active.items) |o| {
+                if (o.end < r.start) continue;
+                active.items[kept] = o;
+                kept += 1;
             }
+            active.items.len = kept;
             const size = self.sizes[r.local];
             var reg = base;
             var at: usize = 0;
@@ -966,7 +995,9 @@ const Gen = struct {
         live.setUnion(self.ins[b]);
         const block = &body.blocks.items[b];
         const stmts = block.stmts.items;
+        var mi: usize = 0;
         for (0..stmts.len + 1) |si| {
+            mi = mir.applyMarks(block.marks.items, mi, si, &live);
             usable.unsetAll();
             usable.setUnion(live);
             const first = body.firstFree();
@@ -993,7 +1024,6 @@ const Gen = struct {
                     if (body.func) |f| f.name() else "main", b, si, l, buf.written(),
                 });
             }
-            if (si < stmts.len) applyStorage(stmts[si], &live);
         }
     }
 
@@ -1197,7 +1227,6 @@ const Gen = struct {
     fn genStmt(self: *Gen, stmt: mir.Stmt) !void {
         switch (stmt.kind) {
             .assign => |a| try self.genAssignStmt(self.body.placeType(a.place).?, a.place, a.rvalue, stmt.node),
-            .storage_live, .storage_dead => {},
             .nop => |label| try self.genNop(label, stmt.node),
             .breakpoint => try self.c.pushFCode(.trap_debug, &.{}, stmt.node),
             .retain => |p| {
@@ -2016,14 +2045,6 @@ fn checkResumeOffset(c: *Chunk, offset: usize, node: *ast.Node) !u16 {
         return c.reportErrorFmt("Function body too large. The deinit code of a `yield` can span at most 65535 bytecode slots. Move part of the body into another function.", &.{}, node);
     }
     return @intCast(offset);
-}
-
-fn applyStorage(stmt: mir.Stmt, cur: *std.DynamicBitSetUnmanaged) void {
-    switch (stmt.kind) {
-        .storage_live => |l| cur.set(l),
-        .storage_dead => |l| cur.unset(l),
-        else => {},
-    }
 }
 
 fn intBits(t: *cy.Type) u32 {

@@ -237,8 +237,6 @@ pub const Stmt = struct {
         retain: Place,
         /// A function that the VM runs as one instruction (`bc_emit.Intrinsic`): no frame, no script code.
         intrinsic: struct { dest: ?Place, kind: Intrinsic, args: []const Operand },
-        storage_live: LocalId,
-        storage_dead: LocalId,
         nop: []const u8,
         /// `breakpoint`: stops in a debugger.
         breakpoint,
@@ -399,7 +397,30 @@ pub const SuccIter = struct {
 
 pub const Block = struct {
     stmts: std.ArrayList(Stmt) = .empty,
+    /// The storage markers, in order. They are kept apart from the statements, which a pass then walks without
+    /// stepping over them: most of a body is markers.
+    marks: std.ArrayList(Mark) = .empty,
     term: ?Terminator = null,
+};
+
+/// `storage_live` or `storage_dead` of a local: where its storage starts or ends. It comes before the statement
+/// `at` of its block, or before the terminator when `at` is the number of statements. Markers with one `at` are in
+/// the order they were made.
+pub const Mark = struct {
+    at: u32,
+    local: LocalId,
+    live: bool,
+
+    /// Sets or unsets the marker's local in a set of live storage.
+    pub fn apply(self: Mark, set: *std.DynamicBitSetUnmanaged) void {
+        set.setValue(self.local, self.live);
+    }
+};
+
+/// The lists of a block, kept for another one (`Body.spare`).
+const Spare = struct {
+    stmts: std.ArrayList(Stmt) = .empty,
+    marks: std.ArrayList(Mark) = .empty,
 };
 
 pub const Body = struct {
@@ -421,21 +442,33 @@ pub const Body = struct {
     /// Some statement may take the address of a whole local (`Rvalue.borrow`): `mir_opt.forwardAddrs` has nothing
     /// to do without one.
     local_addrs: bool = false,
-    /// The emptied statement lists of the blocks before the last `reset`, for `addBlock`.
-    spare: std.ArrayList(std.ArrayList(Stmt)) = .empty,
+    /// The emptied lists of the blocks before the last `reset`, for `addBlock`.
+    spare: std.ArrayList(Spare) = .empty,
     /// The calls whose callee bodies were lowered in place (`Stmt.inline_site`).
     inline_sites: std.ArrayList(InlineSite) = .empty,
+    /// The successors of each block, in the order of `Terminator.successors`: `succ_list[succ_start[b]..succ_start[b +
+    /// 1]]`. Made by `buildSuccs` once the terminators are set, for the passes that walk the edges more than once.
+    succ_start: std.ArrayList(u32) = .empty,
+    succ_list: std.ArrayList(BlockId) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, kind: BodyKind, func: ?*cy.Func, node: *ast.Node) Body {
         return .{ .arena = .init(alloc), .gpa = alloc, .kind = kind, .func = func, .node = node };
     }
 
     pub fn deinit(self: *Body) void {
-        for (self.blocks.items) |*b| b.stmts.deinit(self.gpa);
-        for (self.spare.items) |*l| l.deinit(self.gpa);
+        for (self.blocks.items) |*b| {
+            b.stmts.deinit(self.gpa);
+            b.marks.deinit(self.gpa);
+        }
+        for (self.spare.items) |*l| {
+            l.stmts.deinit(self.gpa);
+            l.marks.deinit(self.gpa);
+        }
         self.blocks.deinit(self.gpa);
         self.spare.deinit(self.gpa);
         self.inline_sites.deinit(self.gpa);
+        self.succ_start.deinit(self.gpa);
+        self.succ_list.deinit(self.gpa);
         self.locals.deinit(self.gpa);
         self.arena.deinit();
     }
@@ -446,11 +479,14 @@ pub const Body = struct {
         // `items.len = 0` and not `clearRetainingCapacity`, which fills the items in a safe build.
         for (self.blocks.items) |*b| {
             b.stmts.items.len = 0;
-            self.spare.appendAssumeCapacity(b.stmts);
+            b.marks.items.len = 0;
+            self.spare.appendAssumeCapacity(.{ .stmts = b.stmts, .marks = b.marks });
         }
         self.blocks.items.len = 0;
         self.locals.items.len = 0;
         self.inline_sites.items.len = 0;
+        self.succ_start.items.len = 0;
+        self.succ_list.items.len = 0;
         self.num_params = 0;
         self.has_closure = false;
         self.local_addrs = false;
@@ -490,7 +526,8 @@ pub const Body = struct {
     pub fn addBlock(self: *Body) !BlockId {
         const id: BlockId = @intCast(self.blocks.items.len);
         try self.reserveOne(Block, &self.blocks, 16);
-        self.blocks.appendAssumeCapacity(.{ .stmts = self.spare.pop() orelse .empty });
+        const lists = self.spare.pop() orelse Spare{};
+        self.blocks.appendAssumeCapacity(.{ .stmts = lists.stmts, .marks = lists.marks });
         return id;
     }
 
@@ -508,6 +545,34 @@ pub const Body = struct {
         std.debug.assert(b.term == null);
         try self.reserveOne(Stmt, &b.stmts, 8);
         b.stmts.appendAssumeCapacity(.{ .kind = kind, .node = node, .inline_site = site });
+    }
+
+    /// Makes `succ_start` and `succ_list` from the terminators.
+    pub fn buildSuccs(self: *Body) !void {
+        const nb = self.blocks.items.len;
+        try self.succ_start.resize(self.gpa, nb + 1);
+        self.succ_list.items.len = 0;
+        for (self.blocks.items, 0..) |*b, i| {
+            self.succ_start.items[i] = @intCast(self.succ_list.items.len);
+            // A block without a terminator gets no successors, so that the verifier reports it.
+            const term = b.term orelse continue;
+            var it = term.successors();
+            while (it.next()) |succ| try self.succ_list.append(self.gpa, succ);
+        }
+        self.succ_start.items[nb] = @intCast(self.succ_list.items.len);
+    }
+
+    /// The successors of block `b` (`buildSuccs`).
+    pub fn succs(self: *const Body, b: BlockId) []const BlockId {
+        return self.succ_list.items[self.succ_start.items[b]..self.succ_start.items[b + 1]];
+    }
+
+    /// A storage marker of `local` at the end of the block so far.
+    pub fn mark(self: *Body, block: BlockId, local: LocalId, live: bool) !void {
+        const b = &self.blocks.items[block];
+        std.debug.assert(b.term == null);
+        try self.reserveOne(Mark, &b.marks, 16);
+        b.marks.appendAssumeCapacity(.{ .at = @intCast(b.stmts.items.len), .local = local, .live = live });
     }
 
     pub fn terminateAt(self: *Body, block: BlockId, kind: Terminator.Kind, node: *ast.Node, site: u32) void {
@@ -733,9 +798,15 @@ pub fn write(body: *const Body, w: *std.Io.Writer) !void {
     }
     for (body.blocks.items, 0..) |block, i| {
         try w.print("bb{}:\n", .{i});
-        for (block.stmts.items) |stmt| {
+        var mi: usize = 0;
+        for (0..block.stmts.items.len + 1) |si| {
+            while (mi < block.marks.items.len and block.marks.items[mi].at == si) : (mi += 1) {
+                const m = block.marks.items[mi];
+                try w.print("  {s} _{}\n", .{ if (m.live) "storage_live" else "storage_dead", m.local });
+            }
+            if (si == block.stmts.items.len) break;
             try w.writeAll("  ");
-            try writeStmt(w, stmt);
+            try writeStmt(w, block.stmts.items[si]);
             try w.writeByte('\n');
         }
         try w.writeAll("  ");
@@ -877,8 +948,6 @@ pub fn writeStmt(w: *std.Io.Writer, stmt: Stmt) !void {
             try writeOperands(w, x.args);
             try w.writeAll(")");
         },
-        .storage_live => |l| try w.print("storage_live _{}", .{l}),
-        .storage_dead => |l| try w.print("storage_dead _{}", .{l}),
         .nop => |label| try w.print("nop {f}", .{std.zig.fmtString(label)}),
         .breakpoint => try w.writeAll("breakpoint"),
     }
@@ -990,6 +1059,8 @@ pub const IssueKind = enum(u8) {
     unreachable_block,
     /// A local is used where its storage may not be live.
     use_before_live,
+    /// A storage marker after one that comes later, or past the terminator.
+    bad_mark,
     /// Local 0 is not the return value, or a parameter is not right after it.
     bad_local_order,
     /// A captured value is written: the closure's captures are read only (`Proj.captured`).
@@ -1005,6 +1076,7 @@ pub const IssueKind = enum(u8) {
             .type_mismatch => "The value does not have the type of its destination.",
             .unreachable_block => "The entry does not reach the block.",
             .use_before_live => "A local is used where its storage may not be live.",
+            .bad_mark => "A storage marker is out of order or past the terminator.",
             .bad_local_order => "Local 0 must be the return value, followed by the parameters.",
             .writes_captured => "A captured value of the closure is written.",
         };
@@ -1018,6 +1090,14 @@ pub const Issue = struct {
     stmt: ?u32 = null,
     local: ?LocalId = null,
 };
+
+/// Applies the markers from `marks[i]` that come before the statement `si` (or the terminator, when `si` is the number
+/// of statements) to `set`. Returns the index of the first marker after them.
+pub fn applyMarks(marks: []const Mark, i: usize, si: usize, set: *std.DynamicBitSetUnmanaged) usize {
+    var j = i;
+    while (j < marks.len and marks[j].at <= si) : (j += 1) marks[j].apply(set);
+    return j;
+}
 
 /// Checks the invariants of a body that later passes rely on. Returns the first issue found, or `null`.
 /// A local that `stmt` uses and `set` does not hold, for the checks of the generator (`mir_bc`).
@@ -1071,6 +1151,12 @@ const Verifier = struct {
                 if (self.checkStmt(stmt)) |iss| return iss;
             }
             self.stmt = null;
+            var at: u32 = 0;
+            for (block.marks.items) |m| {
+                if (m.local >= body.locals.items.len) return self.issue(.bad_local, m.local);
+                if (m.at < at or m.at > block.stmts.items.len) return self.issue(.bad_mark, m.local);
+                at = m.at;
+            }
             const term = block.term orelse return self.issue(.no_terminator, null);
             if (self.checkTerm(term)) |iss| return iss;
         }
@@ -1172,10 +1258,6 @@ const Verifier = struct {
             .intrinsic => |x| {
                 if (self.checkOperands(x.args)) |iss| return iss;
                 if (x.dest) |dest| return self.checkDest(dest);
-                return null;
-            },
-            .storage_live, .storage_dead => |l| {
-                if (l >= body.locals.items.len) return self.issue(.bad_local, l);
                 return null;
             },
             .nop, .breakpoint => return null,
@@ -1288,7 +1370,7 @@ const Verifier = struct {
             changed = false;
             for (order) |b| {
                 blockIn(b, preds[b].items, outs, &entry, &cur);
-                for (body.blocks.items[b].stmts.items) |stmt| applyStorage(stmt, &cur);
+                for (body.blocks.items[b].marks.items) |m| m.apply(&cur);
                 if (!cur.eql(outs[b])) {
                     outs[b].setRangeValue(.{ .start = 0, .end = nl }, false);
                     outs[b].setUnion(cur);
@@ -1301,11 +1383,14 @@ const Verifier = struct {
         for (order) |b| {
             self.block = b;
             blockIn(b, preds[b].items, outs, &entry, &cur);
-            for (body.blocks.items[b].stmts.items, 0..) |stmt, si| {
+            const block = &body.blocks.items[b];
+            var mi: usize = 0;
+            for (block.stmts.items, 0..) |stmt, si| {
+                mi = applyMarks(block.marks.items, mi, si, &cur);
                 self.stmt = @intCast(si);
                 if (self.stmtUses(stmt, &cur)) |iss| return iss;
-                applyStorage(stmt, &cur);
             }
+            _ = applyMarks(block.marks.items, mi, block.stmts.items.len, &cur);
             self.stmt = null;
             if (self.termUses(body.blocks.items[b].term.?, &cur)) |iss| return iss;
         }
@@ -1317,14 +1402,6 @@ const Verifier = struct {
         cur.setRangeValue(.{ .start = 0, .end = cur.bit_length }, true);
         if (b == entry_block) cur.setIntersection(entry.*);
         for (preds) |p| cur.setIntersection(outs[p]);
-    }
-
-    fn applyStorage(stmt: Stmt, cur: *std.DynamicBitSetUnmanaged) void {
-        switch (stmt.kind) {
-            .storage_live => |l| cur.set(l),
-            .storage_dead => |l| cur.unset(l),
-            else => {},
-        }
     }
 
     fn placeUses(self: *const Verifier, p: Place, cur: *const std.DynamicBitSetUnmanaged) ?Issue {
@@ -1376,7 +1453,7 @@ const Verifier = struct {
                 if (x.dest) |dest| return self.placeUses(dest, cur);
                 return null;
             },
-            .storage_live, .storage_dead, .nop, .breakpoint => return null,
+            .nop, .breakpoint => return null,
         }
     }
 

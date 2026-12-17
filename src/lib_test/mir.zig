@@ -54,22 +54,22 @@ fn buildLoop(f: *const Fixture, body: *mir.Body) !void {
     const loop = try body.addBlock();
     const exit = try body.addBlock();
 
-    try body.push(entry, .{ .storage_live = i }, n);
+    try body.mark(entry, i, true);
     try body.push(entry, .{ .assign = .{ .place = .of(i), .rvalue = .{ .use = int(f, 0) } } }, n);
     body.terminate(entry, .{ .goto = head }, n);
 
-    try body.push(head, .{ .storage_live = c }, n);
+    try body.mark(head, c, true);
     try body.push(head, .{ .assign = .{ .place = .of(c), .rvalue = .{ .compare = .{ .cond = .lt, .left = copy(i), .right = copy(p) } } } }, n);
     const cases = try body.dupe(mir.SwitchCase, &.{.{ .value = 1, .target = loop }});
     body.terminate(head, .{ .switch_ = .{ .discr = copy(c), .cases = cases, .otherwise = exit } }, n);
 
-    try body.push(loop, .{ .storage_dead = c }, n);
+    try body.mark(loop, c, false);
     try body.push(loop, .{ .assign = .{ .place = .of(i), .rvalue = .{ .binop = .{ .op = .add, .left = copy(i), .right = int(f, 1) } } } }, n);
     body.terminate(loop, .{ .goto = head }, n);
 
-    try body.push(exit, .{ .storage_dead = c }, n);
+    try body.mark(exit, c, false);
     try body.push(exit, .{ .assign = .{ .place = .of(0), .rvalue = .{ .use = copy(i) } } }, n);
-    try body.push(exit, .{ .storage_dead = i }, n);
+    try body.mark(exit, i, false);
     body.terminate(exit, .return_, n);
 }
 
@@ -132,7 +132,9 @@ test "MIR: the verifier finds broken bodies." {
         var body = mir.Body.init(alloc, .func, null, n);
         defer body.deinit();
         try buildLoop(&f, &body);
-        try body.blocks.items[2].stmts.append(body.gpa, .{ .kind = .{ .storage_dead = 2 }, .node = n });
+        // bb2 is already terminated, so `Body.mark` would refuse it: append past the last statement.
+        const blk = &body.blocks.items[2];
+        try blk.marks.append(alloc, .{ .at = @intCast(blk.stmts.items.len), .local = 2, .live = false });
         const issue = (try mir.verify(&body, alloc)).?;
         try zt.eq(mir.IssueKind.use_before_live, issue.kind);
         try zt.eq(@as(mir.BlockId, 1), issue.block);
@@ -143,10 +145,10 @@ test "MIR: the verifier finds broken bodies." {
         var body = mir.Body.init(alloc, .func, null, n);
         defer body.deinit();
         try buildLoop(&f, &body);
-        body.blocks.items[3].stmts.items[1].kind.assign.rvalue = .{ .use = copy(3) };
+        body.blocks.items[3].stmts.items[0].kind.assign.rvalue = .{ .use = copy(3) };
         const issue = (try mir.verify(&body, alloc)).?;
         try zt.eq(mir.IssueKind.type_mismatch, issue.kind);
-        try zt.eq(@as(?u32, 1), issue.stmt);
+        try zt.eq(@as(?u32, 0), issue.stmt);
     }
     // An unreachable block, a block without terminator, a bad target, a bad local.
     {
@@ -175,7 +177,7 @@ test "MIR: the verifier finds broken bodies." {
         var body = mir.Body.init(alloc, .func, null, n);
         defer body.deinit();
         try buildLoop(&f, &body);
-        body.blocks.items[3].stmts.items[1].kind.assign.place = .of(7);
+        body.blocks.items[3].stmts.items[0].kind.assign.place = .of(7);
         try zt.eq(mir.IssueKind.bad_local, (try mir.verify(&body, alloc)).?.kind);
     }
     // A deref of an `int`.
@@ -183,7 +185,7 @@ test "MIR: the verifier finds broken bodies." {
         var body = mir.Body.init(alloc, .func, null, n);
         defer body.deinit();
         try buildLoop(&f, &body);
-        body.blocks.items[3].stmts.items[1].kind.assign.place = try body.place(0, &.{.deref});
+        body.blocks.items[3].stmts.items[0].kind.assign.place = try body.place(0, &.{.deref});
         try zt.eq(mir.IssueKind.bad_projection, (try mir.verify(&body, alloc)).?.kind);
     }
     // The return value is not local 0.

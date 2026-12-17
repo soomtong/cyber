@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-18): MIR 2단계 복사 전파 끝. 다음은 컴파일 시간
+# HANDOFF (2026-12-18): MIR 2단계 복사 전파 끝. 컴파일 시간 예산 안
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -37,9 +37,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ## 다음 할 일 (MIR 2단계)
 
-1. 컴파일 시간(2단계 완료 기준). `7ac3b4e5`로 1단계 대비 fmt +4.8%(예산 안), port_scanner +8.8%(예산 밖). 남은 몫은 port에서
-   합치기 약 1.7 ms, 주소 전달 약 1.1 ms. 후보와 측정은 계획 8절 "컴파일 시간 둘째". 계측은 함수별 타이머(임시)와
-   `src/tools/profile/record.sh`(`-Dstrip=false`, `dsymutil`), 비교는 1단계 커밋 `8515b50d` 빌드와 같은 실행의 hyperfine
+1. 컴파일 시간: 예산 안에 들었다(계획 8절 "컴파일 시간 셋째"). 1단계 대비 port_scanner +4.8%, fmt +2.5%. 여유가 작으니 새 패스를
+   더할 때마다 `cyber compile` 두 예제를 1단계 커밋 `8515b50d` 빌드와 같은 실행의 hyperfine으로 잰다. 더 줄일 곳은 합치기 자체와 주소 전달
 2. fiber 본문 +2%: 핫 루프에 `.addr` 재계산과 `mov` 몇 개(`_16 = copy _13`)가 남는다. Chaitin 예외가 직접 원본에만 적용되어서다.
    가용 복사(available copies) 전파 패스를 구상만 했다
 3. SROA(`project_bc_register_fields.md`, `fold_rec_offset`), 그리고 bc_gen의 같은 최적화 지우기

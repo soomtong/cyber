@@ -48,7 +48,7 @@ pub const Lists = struct {
     }
 };
 
-/// See the file comment.
+/// See the file comment. Needs the successors of the body (`Body.buildSuccs`).
 pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void {
     if (!body.local_addrs) return;
     const nl = body.locals.items.len;
@@ -73,7 +73,7 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
         visitor.block = @intCast(b);
         for (block.stmts.items, 0..) |*stmt, si| {
             switch (stmt.kind) {
-                .storage_live, .storage_dead, .nop, .breakpoint => continue,
+                .nop, .breakpoint => continue,
                 else => {},
             }
             visitor.stmt = @intCast(si);
@@ -155,34 +155,28 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     for (blocks, 0..) |*block, b| {
         const g = gen[b * wp ..][0..wp];
         const k = kill[b * wp ..][0..wp];
-        for (block.stmts.items) |*stmt| {
-            switch (stmt.kind) {
-                .storage_live => |x| if (target[x] != none) {
-                    setBit(g, target[x]);
-                    unsetBit(k, target[x]);
-                },
-                .storage_dead => |x| if (target[x] != none) {
-                    setBit(k, target[x]);
-                    unsetBit(g, target[x]);
-                },
-                else => {},
+        for (block.marks.items) |m| {
+            const t = target[m.local];
+            if (t == none) continue;
+            if (m.live) {
+                setBit(g, t);
+                unsetBit(k, t);
+            } else {
+                setBit(k, t);
+                unsetBit(g, t);
             }
         }
     }
     // The predecessors of each block, in one list.
     const pred_start = try take(u32, alloc, &l.pred_start, nb + 1);
     @memset(pred_start, 0);
-    for (blocks) |*block| {
-        var it = block.term.?.successors();
-        while (it.next()) |succ| pred_start[succ + 1] += 1;
-    }
+    for (body.succ_list.items) |succ| pred_start[succ + 1] += 1;
     for (1..nb + 1) |i| pred_start[i] += pred_start[i - 1];
     const preds = try take(mir.BlockId, alloc, &l.preds, pred_start[nb]);
     const fill = try take(u32, alloc, &l.fill, nb);
     @memcpy(fill, pred_start[0..nb]);
-    for (blocks, 0..) |*block, b| {
-        var it = block.term.?.successors();
-        while (it.next()) |succ| {
+    for (0..nb) |b| {
+        for (body.succs(@intCast(b))) |succ| {
             preds[fill[succ]] = @intCast(b);
             fill[succ] += 1;
         }
@@ -220,8 +214,7 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
             }
         }
         if (!out_changed) continue;
-        var it = blocks[b].term.?.successors();
-        while (it.next()) |succ| {
+        for (body.succs(b)) |succ| {
             if (queued[succ]) continue;
             queued[succ] = true;
             queue[(head + len) % nb] = succ;
@@ -238,17 +231,14 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     while (i < sites.len) {
         const b = sites[i].block;
         In.of(b, cur_w, entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
-        const stmts = blocks[b].stmts.items;
-        var si: usize = 0;
+        const marks = blocks[b].marks.items;
+        var mi: usize = 0;
         while (i < sites.len and sites[i].block == b) : (i += 1) {
             const site = sites[i];
-            const end = @min(site.stmt, stmts.len);
-            while (si < end) : (si += 1) {
-                switch (stmts[si].kind) {
-                    .storage_live => |x| if (target[x] != none) cur.set(target[x]),
-                    .storage_dead => |x| if (target[x] != none) cur.unset(target[x]),
-                    else => {},
-                }
+            // The markers before the statement, or all of them before the terminator.
+            while (mi < marks.len and marks[mi].at <= site.stmt) : (mi += 1) {
+                const t = target[marks[mi].local];
+                if (t != none) cur.setValue(t, marks[mi].live);
             }
             const p = site.place;
             if (forward(body, addr, target, &cur, p.place)) {
@@ -442,7 +432,7 @@ fn stmtPlaces(s: *mir.Stmt, v: anytype) !void {
             for (x.args) |*o| try opPlace(o, v);
             if (x.dest) |*d| try v.use(d, .write);
         },
-        .storage_live, .storage_dead, .nop, .breakpoint => {},
+        .nop, .breakpoint => {},
     }
 }
 

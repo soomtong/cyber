@@ -287,7 +287,7 @@ const Lowerer = struct {
                     .node = node,
                 });
                 try self.ir_locals.append(self.body.gpa, id);
-                try self.push(.{ .storage_live = id }, node);
+                try self.mark(id, true);
                 if (data.init) |init| {
                     try self.lowerInto(Place.of(id), init);
                 }
@@ -347,7 +347,7 @@ const Lowerer = struct {
                     }
                 } else if (self.inline_ctx) |ctx| {
                     // The end of an inlined body: its locals end, and the caller goes on after the call.
-                    try self.killLocalsFrom(ctx.local_start, node);
+                    try self.killLocalsFrom(ctx.local_start);
                     if (ctx.end == null) ctx.end = try self.body.addBlock();
                     self.terminate(.{ .goto = ctx.end.? }, node);
                 } else {
@@ -414,7 +414,7 @@ const Lowerer = struct {
                 try self.pushScope(.{ .local_start = self.ir_locals.items.len });
                 try self.lowerStmts(data.bodyHead);
                 if (self.cur != null) {
-                    try self.killLocalsFrom(self.topScope().local_start, node);
+                    try self.killLocalsFrom(self.topScope().local_start);
                     const after = try self.breakTarget(self.scopes.items.len - 1);
                     self.terminate(.{ .goto = after }, node);
                 }
@@ -424,21 +424,21 @@ const Lowerer = struct {
             .break_ => {
                 const offset = self.scope_base + stmt.cast(.break_).block_offset;
                 if (offset >= self.scopes.items.len) return error.MirUnsupported;
-                try self.killLocalsFrom(self.scopes.items[offset].local_start, node);
+                try self.killLocalsFrom(self.scopes.items[offset].local_start);
                 const target = try self.breakTarget(offset);
                 self.terminate(.{ .goto = target }, node);
             },
             .continue_ => {
                 const offset = self.scope_base + stmt.cast(.continue_).block_offset;
                 if (offset >= self.scopes.items.len) return error.MirUnsupported;
-                try self.killLocalsFrom(self.scopes.items[offset].local_start, node);
+                try self.killLocalsFrom(self.scopes.items[offset].local_start);
                 const target = try self.contTarget(offset);
                 self.terminate(.{ .goto = target }, node);
             },
             .pop_locals => {
                 const end = self.ir_base + stmt.cast(.pop_locals).local_end;
                 if (end > self.ir_locals.items.len) return error.MirUnsupported;
-                try self.killLocalsFrom(end, node);
+                try self.killLocalsFrom(end);
                 self.ir_locals.items.len = end;
             },
             .trap => {
@@ -473,7 +473,7 @@ const Lowerer = struct {
             },
             else => return error.MirUnsupported,
         }
-        try self.endTemps(temps_start, node);
+        try self.endTemps(temps_start);
     }
 
     fn lowerIf(self: *Lowerer, stmt: *ir.IfBlock, temps_start: usize, node: *ast.Node) Error!void {
@@ -492,11 +492,11 @@ const Lowerer = struct {
 
         // The condition is read: its temporaries end in both successors.
         self.cur = then_b;
-        try self.killTemps(temps_start, node);
+        try self.killTemps(temps_start);
         try self.pushScope(.{ .local_start = self.ir_locals.items.len });
         try self.lowerStmts(stmt.body_head);
         if (self.cur != null) {
-            try self.killLocalsFrom(self.topScope().local_start, node);
+            try self.killLocalsFrom(self.topScope().local_start);
             self.terminate(.{ .goto = after }, node);
         }
         const scope = self.popScope();
@@ -536,10 +536,10 @@ const Lowerer = struct {
                     const miss = try self.body.addBlock();
                     try self.switchBool(discr, match, miss, cond_e.node);
                     self.cur = match;
-                    try self.killTemps(temps_start, cond_e.node);
+                    try self.killTemps(temps_start);
                     try matches.append(self.alloc(), match);
                     self.cur = miss;
-                    try self.endTemps(temps_start, cond_e.node);
+                    try self.endTemps(temps_start);
                 }
                 if (case.fallthrough) continue;
             }
@@ -558,7 +558,7 @@ const Lowerer = struct {
             try self.pushScope(.{ .local_start = self.ir_locals.items.len });
             try self.lowerStmts(case.body_head);
             if (self.cur != null) {
-                try self.killLocalsFrom(self.topScope().local_start, node);
+                try self.killLocalsFrom(self.topScope().local_start);
                 if (after == null) after = try self.body.addBlock();
                 self.terminate(.{ .goto = after.? }, node);
             }
@@ -586,7 +586,7 @@ const Lowerer = struct {
         if (self.cur != null) {
             // The tree generator has no jump back at the end of a loop body: the body ends with a `continue`.
             // One that does not falls out of the loop.
-            try self.killLocalsFrom(self.topScope().local_start, node);
+            try self.killLocalsFrom(self.topScope().local_start);
             const exit = try self.breakTarget(self.scopes.items.len - 1);
             self.terminate(.{ .goto = exit }, node);
         }
@@ -649,7 +649,7 @@ const Lowerer = struct {
         try self.lowerStmts(stmt.bodyHead);
         self.loop_depth -= 1;
         if (self.cur != null) {
-            try self.killLocalsFrom(self.topScope().local_start, node);
+            try self.killLocalsFrom(self.topScope().local_start);
             const cont = try self.contTarget(self.scopes.items.len - 1);
             self.terminate(.{ .goto = cont }, node);
         }
@@ -1411,7 +1411,7 @@ const Lowerer = struct {
         for (params, ops) |param, op| {
             const id = try self.body.addLocal(.{ .type = param.declType, .kind = .user, .name = param.name(), .node = node });
             try self.ir_locals.append(self.body.gpa, id);
-            try self.push(.{ .storage_live = id }, node);
+            try self.mark(id, true);
             if (isVoid(param.declType)) continue;
             const op_t = self.body.operandType(op).?;
             if (op_t == param.declType) {
@@ -1875,35 +1875,35 @@ const Lowerer = struct {
     fn newTemp(self: *Lowerer, t: *cy.Type, node: *ast.Node) Error!LocalId {
         const id = try self.body.addLocal(.{ .type = t, .kind = .temp, .node = node });
         try self.temps.append(self.body.gpa, id);
-        try self.push(.{ .storage_live = id }, node);
+        try self.mark(id, true);
         return id;
     }
 
     /// Ends the temporaries from `start` in the current block (when there is one) and forgets them.
-    fn endTemps(self: *Lowerer, start: usize, node: *ast.Node) Error!void {
-        try self.killTemps(start, node);
+    fn endTemps(self: *Lowerer, start: usize) Error!void {
+        try self.killTemps(start);
         self.temps.items.len = start;
     }
 
-    fn killTemps(self: *Lowerer, start: usize, node: *ast.Node) Error!void {
+    fn killTemps(self: *Lowerer, start: usize) Error!void {
         if (self.cur == null) return;
         var i = self.temps.items.len;
         while (i > start) {
             i -= 1;
-            try self.push(.{ .storage_dead = self.temps.items[i] }, node);
+            try self.mark(self.temps.items[i], false);
         }
     }
 
     /// Ends the storage of the tree IR locals from `start` in the current block. The mapping is kept: the scope
     /// that declared them forgets them when it ends.
-    fn killLocalsFrom(self: *Lowerer, start: usize, node: *ast.Node) Error!void {
+    fn killLocalsFrom(self: *Lowerer, start: usize) Error!void {
         if (self.cur == null) return;
         var i = self.ir_locals.items.len;
         while (i > start) {
             i -= 1;
             const id = self.ir_locals.items[i];
             if (self.body.locals.items[id].kind == .param) continue;
-            try self.push(.{ .storage_dead = id }, node);
+            try self.mark(id, false);
         }
     }
 
@@ -1940,6 +1940,12 @@ const Lowerer = struct {
     fn push(self: *Lowerer, kind: mir.Stmt.Kind, node: *ast.Node) Error!void {
         const b = self.cur orelse return;
         try self.body.pushAt(b, kind, node, self.site);
+    }
+
+    /// `storage_live` (`live`) or `storage_dead` of `local` in the current block (`mir.Mark`).
+    fn mark(self: *Lowerer, local: LocalId, live: bool) Error!void {
+        const b = self.cur orelse return;
+        try self.body.mark(b, local, live);
     }
 
     fn assign(self: *Lowerer, place: Place, rv: Rvalue, node: *ast.Node) Error!void {

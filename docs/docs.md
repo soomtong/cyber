@@ -6737,7 +6737,18 @@ print(gen.status())
 --> GeneratorStatus.done
 ```
 
-`next` returns `none` once when the function returns: at the end of its body or at a `return` without a value. After that the generator is `.done`, and another `next` panics: `Generator is already done.`
+`next` returns `none` once when the function returns: at the end of its body or at a `return` without a value. After that the generator is `.done`, and another `next` panics: 'Generator is already done.'
+
+A `return` with a value gives that value as the last one: `next` returns it, and the next `next` returns `none` and ends the generator. So `for` and `collect()` take the value of the `return` and stop after it:
+```cy
+generator fn countdown(n int) -> str:
+    for 0..n |i|:
+        yield str(n - i)
+    return 'liftoff'
+
+for countdown(2) |s|:
+    print(s)    --> 2, 1, liftoff
+```
 
 ### Taking the first values.
 `take(n)` gives the next `n` values of a generator, or fewer if it ends before them. It does not run the generator: the values are made when the result is iterated, so a generator that never ends can be taken from:

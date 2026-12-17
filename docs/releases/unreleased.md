@@ -6,6 +6,9 @@
 
 ## 수정
 
+- 제너레이터를 `return v`로 값과 함께 끝내면 `for`나 `collect()`가 그 값 다음 `next`에서 'Generator is already done.'으로
+  panic하던 것: 이제 `return v`의 값을 준 다음 `next`가 `none`을 한 번 더 주고 제너레이터를 끝낸다. 그래서 루프가 그 값까지
+  받고 멈춘다. `return v` 직후의 `status()`는 `.done`이 아니라 `.suspended`다.
 - 제너레이터 함수를 함수 값으로 부르면(`make := points`, `g := make(2, 'q')`) 제너레이터의 프레임이 호출자의 지역을 덮어
   'Retaining untracked heap object' abort나 'Generator is already running.'으로 끝나던 것: `yield`하는 `?T`가 생성기 포인터보다 넓은
   제너레이터(`-> int`, 구조체 등)에서 났다. 이제 함수 값 · 함수 union · trait 호출도 직접 호출처럼 넓은 반환 칸을 잡는다(findings

@@ -1334,6 +1334,17 @@ pub fn semaReturnExprStmt2(c: *cy.Chunk, child: *ast.Node, ret_opt: ?*cy.Type, o
         });
         const b = c.procBlock();
         try sema_local.semaDestructBlock2(c, b);
+        // `next` returns the value and the generator stays open for one more `next`, which returns `none` and
+        // ends it, so a `for` loop or `collect()` stops there. The locals are already destructed: no deinit code.
+        _ = try c.ir.pushStmt(.yield, node, .{
+            .deinit_head = null,
+            .ret_opt_t = opt_t,
+            .end = false,
+        });
+        const none = try c.semaNone(opt_t, node);
+        _ = try c.ir.pushStmt(.set_ret, node, .{
+            .right = none.ir,
+        });
         _ = try c.ir.pushStmt(.yield, node, .{
             .deinit_head = null,
             .ret_opt_t = opt_t,

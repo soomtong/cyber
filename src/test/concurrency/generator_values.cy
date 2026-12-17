@@ -32,14 +32,29 @@ generator fn points(n int, tag str) -> Point:
 fn collect(n int) -> str:
     out := ''
     g := points(n, 'p')
-    -- `n` yields and the value of the `return`, which ends the generator.
+    -- `n` yields and the value of the `return`.
     for 0..n + 1:
         p := g.next().?
         out += '%{p.x},%{p.y},%{p.tag} '
+    -- One more `next` returns `none` and ends the generator.
+    test.eq(g.status(), .suspended)
+    test.eq(g.next() == none, true)
+    test.eq(g.status(), .done)
     return out
 
 test.eq(collect(3), '0,0,p-0 -1,0,p-1 2,4,p-2 100,100,p-end ')
 test.eq(collect(0), '100,100,p-end ')
+
+-- A `for` loop and `collect()` take the value of the `return` and stop at the `none` after it.
+fn loop_tags(n int) -> str:
+    out := ''
+    for points(n, 'q') |p|:
+        out += p.tag + ' '
+    return out
+
+test.eq(loop_tags(2), 'q-0 q-1 q-end ')
+test.eq(loop_tags(0), 'q-end ')
+test.eq(points(2, 'r').collect().len(), 3)
 
 -- Dropped while suspended: the deinit code at the `yield` destructs the locals alive there, the ones declared
 -- before it and in the loop. Dropped before the first `next`: the deinit code at the start destructs the

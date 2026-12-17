@@ -418,6 +418,9 @@ pub const Body = struct {
     num_params: u32 = 0,
     /// A lambda body that runs in a closure: local `1 + num_params` is the closure (`LocalKind.closure`).
     has_closure: bool = false,
+    /// Some statement may take the address of a whole local (`Rvalue.borrow`): `mir_opt.forwardAddrs` has nothing
+    /// to do without one.
+    local_addrs: bool = false,
     /// The emptied statement lists of the blocks before the last `reset`, for `addBlock`.
     spare: std.ArrayList(std.ArrayList(Stmt)) = .empty,
     /// The calls whose callee bodies were lowered in place (`Stmt.inline_site`).
@@ -450,6 +453,7 @@ pub const Body = struct {
         self.inline_sites.items.len = 0;
         self.num_params = 0;
         self.has_closure = false;
+        self.local_addrs = false;
         _ = self.arena.reset(.retain_capacity);
         self.kind = kind;
         self.func = func;

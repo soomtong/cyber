@@ -1141,6 +1141,7 @@ const Lowerer = struct {
                     .local => {
                         const local = try self.irLocal(inner.cast(.local).id);
                         if (self.body.locals.items[local].type != inner.type) return error.MirUnsupported;
+                        self.body.local_addrs = true;
                         return .{ .borrow = .{ .kind = borrowKind(expr.type), .place = Place.of(local), .type = expr.type } };
                     },
                     // `&p.*` is `p`.
@@ -1159,6 +1160,7 @@ const Lowerer = struct {
                         const place = try self.lowerPlace(opt);
                         const check = try self.newTemp(inner.type, expr.node);
                         try self.assign(Place.of(check), .{ .cast = .{ .op = .unwrap_nz, .operand = .{ .copy = place }, .to = inner.type } }, expr.node);
+                        if (place.proj.len == 0) self.body.local_addrs = true;
                         return .{ .borrow = .{ .kind = borrowKind(expr.type), .place = place, .type = expr.type } };
                     },
                     // `&x.f`, `&p.f`: the address of a field (`bc_gen.genAddressOfField`).

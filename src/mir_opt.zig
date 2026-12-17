@@ -19,6 +19,11 @@ const conflict = none - 1;
 pub const Lists = struct {
     addr: std.ArrayList(LocalId) = .empty,
     reads: std.ArrayList(u32) = .empty,
+    /// The copies of a whole local to a whole local (`forwardAddrs`).
+    copies: std.ArrayList(*mir.Stmt) = .empty,
+    /// The writes of an address or a copy that may become dead.
+    defs: std.ArrayList(*mir.Stmt) = .empty,
+    sites: std.ArrayList(Site) = .empty,
     target: std.ArrayList(u32) = .empty,
     words: std.ArrayList(usize) = .empty,
     sets: std.ArrayList(std.DynamicBitSetUnmanaged) = .empty,
@@ -29,6 +34,9 @@ pub const Lists = struct {
     pub fn deinit(self: *Lists, alloc: std.mem.Allocator) void {
         self.addr.deinit(alloc);
         self.reads.deinit(alloc);
+        self.copies.deinit(alloc);
+        self.defs.deinit(alloc);
+        self.sites.deinit(alloc);
         self.target.deinit(alloc);
         self.words.deinit(alloc);
         self.sets.deinit(alloc);
@@ -40,57 +48,77 @@ pub const Lists = struct {
 
 /// See the file comment.
 pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void {
+    if (!body.local_addrs) return;
     const nl = body.locals.items.len;
     const addr = try take(LocalId, alloc, &l.addr, nl);
     @memset(addr, none);
     const first = body.firstFree();
     for (0..first) |x| addr[x] = conflict;
+    const reads = try take(u32, alloc, &l.reads, nl);
+    @memset(reads, 0);
+    const blocks = body.blocks.items;
 
-    // What each local holds: `none` while no write is seen, then the local whose address every write gives, or
-    // `conflict`. A copy of a local that is still `none` gives nothing yet, so the writes are visited again until
-    // nothing changes.
+    // One pass over the body. What each local holds: `none` while no write is seen, then the local whose address
+    // every write gives, or `conflict`. The copies of a whole local are kept and visited again until nothing
+    // changes: a copy of a local that is still `none` gives nothing yet. Also the reads of each local, the writes
+    // that may become dead, and the places `p.*...` that may be forwarded, with where they are.
     var any = false;
+    l.copies.items.len = 0;
+    l.defs.items.len = 0;
+    l.sites.items.len = 0;
+    for (blocks, 0..) |*block, b| {
+        for (block.stmts.items, 0..) |*stmt, si| {
+            switch (stmt.kind) {
+                .storage_live, .storage_dead, .nop, .breakpoint => continue,
+                else => {},
+            }
+            var it: PlaceIter = .{ .stmt = stmt };
+            while (it.next()) |use| try visit(alloc, l, addr, reads, use, @intCast(b), @intCast(si));
+            const a = switch (stmt.kind) {
+                .assign => |a| a,
+                .intrinsic => |x| {
+                    if (x.dest) |d| _ = writeOther(addr, d);
+                    continue;
+                },
+                else => continue,
+            };
+            if (a.place.proj.len != 0) continue;
+            switch (a.rvalue) {
+                .borrow => |bw| if (bw.place.proj.len == 0) {
+                    any = true;
+                    _ = set(addr, a.place.local, bw.place.local);
+                    try l.defs.append(alloc, stmt);
+                } else {
+                    _ = set(addr, a.place.local, conflict);
+                },
+                .use => |op| if (copyOf(op)) |_| {
+                    try l.copies.append(alloc, stmt);
+                } else {
+                    _ = set(addr, a.place.local, conflict);
+                },
+                .cast => |c| if (c.op == .bitcast and copyOf(c.operand) != null) {
+                    try l.copies.append(alloc, stmt);
+                } else {
+                    _ = set(addr, a.place.local, conflict);
+                },
+                else => _ = set(addr, a.place.local, conflict),
+            }
+        }
+        var it: PlaceIter = .{ .term = &block.term.? };
+        while (it.next()) |use| try visit(alloc, l, addr, reads, use, @intCast(b), term_site);
+    }
+    if (!any or l.sites.items.len == 0) return;
     var changed = true;
     while (changed) {
         changed = false;
-        for (body.blocks.items) |*block| {
-            for (block.stmts.items) |*stmt| {
-                var it: PlaceIter = .{ .stmt = stmt };
-                while (it.next()) |use| {
-                    if (use.kind == .borrow and !hasDeref(use.place.*)) changed = set(addr, use.place.local, conflict) or changed;
-                }
-                const a = switch (stmt.kind) {
-                    .assign => |a| a,
-                    .intrinsic => |x| {
-                        if (x.dest) |d| changed = writeOther(addr, d) or changed;
-                        continue;
-                    },
-                    else => continue,
-                };
-                if (hasDeref(a.place)) continue;
-                if (a.place.proj.len != 0) {
-                    changed = set(addr, a.place.local, conflict) or changed;
-                    continue;
-                }
-                const v: LocalId = switch (a.rvalue) {
-                    .borrow => |b| if (b.place.proj.len == 0) b.place.local else conflict,
-                    .use => |op| copyAddr(addr, op),
-                    .cast => |c| if (c.op == .bitcast) copyAddr(addr, c.operand) else conflict,
-                    else => conflict,
-                };
-                if (v == none) continue;
-                if (v != conflict) any = true;
-                changed = set(addr, a.place.local, v) or changed;
-            }
-            const term = &block.term.?;
-            var it: PlaceIter = .{ .term = term };
-            while (it.next()) |use| {
-                if (use.kind == .borrow and !hasDeref(use.place.*)) changed = set(addr, use.place.local, conflict) or changed;
-                if (use.kind == .write) changed = writeOther(addr, use.place.*) or changed;
-            }
+        for (l.copies.items) |stmt| {
+            const a = stmt.kind.assign;
+            const v = addr[copyOf(copySrc(a.rvalue)).?];
+            if (v == none) continue;
+            changed = set(addr, a.place.local, v) or changed;
         }
     }
-    if (!any) return;
+    for (l.copies.items) |stmt| try l.defs.append(alloc, stmt);
 
     // The storage of each target `x` that every path to a point has started and not ended there (a forward
     // must-analysis over `storage_live` · `storage_dead`, like `mir.verify`): `p.*` is only made `x` where `x` is
@@ -103,19 +131,36 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
         target[x] = nt;
         nt += 1;
     }
-    const blocks = body.blocks.items;
+    if (nt == 0) return;
     const nb = blocks.len;
     const words_per = (nt + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
-    const words = try take(usize, alloc, &l.words, words_per * (nb + 2));
-    @memset(words, std.math.maxInt(usize));
-    const sets = try take(std.DynamicBitSetUnmanaged, alloc, &l.sets, nb + 2);
+    const words = try take(usize, alloc, &l.words, words_per * (3 * nb + 2));
+    @memset(words, 0);
+    const sets = try take(std.DynamicBitSetUnmanaged, alloc, &l.sets, 3 * nb + 2);
     for (sets, 0..) |*set_, i| set_.* = .{ .bit_length = nt, .masks = words[i * words_per ..].ptr };
     const outs = sets[0..nb];
-    var cur = sets[nb];
-    var entry = sets[nb + 1];
-    entry.setRangeValue(.{ .start = 0, .end = nt }, false);
+    const gen = sets[nb .. 2 * nb];
+    const kill = sets[2 * nb .. 3 * nb];
+    var cur = sets[3 * nb];
+    var entry = sets[3 * nb + 1];
     for (0..first) |x| {
         if (target[x] != none) entry.set(target[x]);
+    }
+    for (blocks, 0..) |*block, b| {
+        outs[b].setRangeValue(.{ .start = 0, .end = nt }, true);
+        for (block.stmts.items) |*stmt| {
+            switch (stmt.kind) {
+                .storage_live => |x| if (target[x] != none) {
+                    gen[b].set(target[x]);
+                    kill[b].unset(target[x]);
+                },
+                .storage_dead => |x| if (target[x] != none) {
+                    kill[b].set(target[x]);
+                    gen[b].unset(target[x]);
+                },
+                else => {},
+            }
+        }
     }
     // The predecessors of each block, in one list.
     const pred_start = try take(u32, alloc, &l.pred_start, nb + 1);
@@ -135,27 +180,21 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
             fill[succ] += 1;
         }
     }
-    const Live = struct {
-        fn blockIn(b: usize, cur_: *std.DynamicBitSetUnmanaged, entry_: *const std.DynamicBitSetUnmanaged,
+    const In = struct {
+        fn of(b: usize, cur_: *std.DynamicBitSetUnmanaged, entry_: *const std.DynamicBitSetUnmanaged,
             outs_: []std.DynamicBitSetUnmanaged, ps: []const mir.BlockId) void {
             cur_.setRangeValue(.{ .start = 0, .end = cur_.bit_length }, true);
             if (b == mir.entry_block) cur_.setIntersection(entry_.*);
             for (ps) |p| cur_.setIntersection(outs_[p]);
         }
-        fn apply(stmt: *const mir.Stmt, tgt: []const u32, cur_: *std.DynamicBitSetUnmanaged) void {
-            switch (stmt.kind) {
-                .storage_live => |x| if (tgt[x] != none) cur_.set(tgt[x]),
-                .storage_dead => |x| if (tgt[x] != none) cur_.unset(tgt[x]),
-                else => {},
-            }
-        }
     };
     changed = true;
     while (changed) {
         changed = false;
-        for (blocks, 0..) |*block, b| {
-            Live.blockIn(b, &cur, &entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
-            for (block.stmts.items) |*stmt| Live.apply(stmt, target, &cur);
+        for (0..nb) |b| {
+            In.of(b, &cur, &entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
+            subtract(&cur, kill[b]);
+            cur.setUnion(gen[b]);
             if (!cur.eql(outs[b])) {
                 outs[b].setRangeValue(.{ .start = 0, .end = nt }, false);
                 outs[b].setUnion(cur);
@@ -164,51 +203,107 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
         }
     }
 
-    // `p.*.rest` → `x.rest`, where `p.*` has the type of `x` and the storage of `x` is live.
+    // `p.*.rest` → `x.rest`, where `p.*` has the type of `x` and the storage of `x` is live. The sites are in body
+    // order: each block's are walked with its storage.
     var rewrote = false;
-    for (blocks, 0..) |*block, b| {
-        Live.blockIn(b, &cur, &entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
-        for (block.stmts.items) |*stmt| {
-            var it: PlaceIter = .{ .stmt = stmt };
-            while (it.next()) |use| rewrote = forward(body, addr, target, &cur, use.place) or rewrote;
-            Live.apply(stmt, target, &cur);
+    var i: usize = 0;
+    const sites = l.sites.items;
+    while (i < sites.len) {
+        const b = sites[i].block;
+        In.of(b, &cur, &entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
+        const stmts = blocks[b].stmts.items;
+        var si: usize = 0;
+        while (i < sites.len and sites[i].block == b) : (i += 1) {
+            const site = sites[i];
+            const end = @min(site.stmt, stmts.len);
+            while (si < end) : (si += 1) {
+                switch (stmts[si].kind) {
+                    .storage_live => |x| if (target[x] != none) cur.set(target[x]),
+                    .storage_dead => |x| if (target[x] != none) cur.unset(target[x]),
+                    else => {},
+                }
+            }
+            const p = site.place;
+            if (forward(body, addr, target, &cur, p.place)) {
+                rewrote = true;
+                reads[p.ptr] -= 1;
+            }
         }
-        var it: PlaceIter = .{ .term = &block.term.? };
-        while (it.next()) |use| rewrote = forward(body, addr, target, &cur, use.place) or rewrote;
     }
     if (!rewrote) return;
 
     // The writes of a local that holds an address and that nothing reads any more do nothing (`undef` makes no
     // code). Removing one can leave its source unread, so this goes on until nothing changes.
-    const reads = try take(u32, alloc, &l.reads, nl);
-    @memset(reads, 0);
-    for (body.blocks.items) |*block| {
-        for (block.stmts.items) |*stmt| countReads(stmt, null, reads);
-        countReads(null, &block.term.?, reads);
-    }
     changed = true;
     while (changed) {
         changed = false;
-        for (body.blocks.items) |*block| {
-            for (block.stmts.items) |*stmt| {
-                const a = switch (stmt.kind) {
-                    .assign => |*a| a,
-                    else => continue,
-                };
-                if (a.place.proj.len != 0 or a.rvalue == .undef) continue;
-                const p = a.place.local;
-                if (addr[p] == none or addr[p] == conflict or reads[p] != 0) continue;
-                switch (a.rvalue) {
-                    .use => |op| unread(op, reads),
-                    .cast => |c| unread(c.operand, reads),
-                    .borrow => {},
-                    else => continue,
-                }
-                a.rvalue = .{ .undef = body.locals.items[p].type };
-                changed = true;
+        for (l.defs.items) |stmt| {
+            const a = &stmt.kind.assign;
+            if (a.rvalue == .undef) continue;
+            const p = a.place.local;
+            if (addr[p] == none or addr[p] == conflict or reads[p] != 0) continue;
+            switch (a.rvalue) {
+                .use => |op| unread(op, reads),
+                .cast => |c| unread(c.operand, reads),
+                else => {},
             }
+            a.rvalue = .{ .undef = body.locals.items[p].type };
+            changed = true;
         }
     }
+}
+
+/// The statement index of a terminator's places in `Site`.
+const term_site = std.math.maxInt(u32);
+
+/// A place `p.*...` that may become `x...`.
+const Site = struct {
+    block: u32,
+    /// The statement, or `term_site`.
+    stmt: u32,
+    place: struct { place: *mir.Place, ptr: LocalId },
+};
+
+/// Takes one place of a statement or terminator of the first pass of `forwardAddrs`.
+fn visit(alloc: std.mem.Allocator, l: *Lists, addr: []LocalId, reads: []u32, use: PlaceIter.Use, b: u32, si: u32) !void {
+    const p = use.place.*;
+    for (p.proj) |proj| {
+        if (proj == .index) reads[proj.index] += 1;
+    }
+    switch (use.kind) {
+        .borrow => {
+            reads[p.local] += 1;
+            if (!hasDeref(p)) _ = set(addr, p.local, conflict);
+        },
+        .write => {
+            if (hasDeref(p)) {
+                reads[p.local] += 1;
+            } else if (p.proj.len != 0) {
+                _ = set(addr, p.local, conflict);
+            } else if (si == term_site) {
+                // A call's destination. An assignment's is taken by `forwardAddrs`, an intrinsic's here.
+                _ = set(addr, p.local, conflict);
+            }
+        },
+        .read => reads[p.local] += 1,
+    }
+    if (p.proj.len != 0 and p.proj[0] == .deref) {
+        try l.sites.append(alloc, .{ .block = b, .stmt = si, .place = .{ .place = use.place, .ptr = p.local } });
+    }
+}
+
+fn copySrc(rv: mir.Rvalue) mir.Operand {
+    return switch (rv) {
+        .use => |op| op,
+        .cast => |c| c.operand,
+        else => unreachable,
+    };
+}
+
+/// `a = a - b`.
+fn subtract(a: *std.DynamicBitSetUnmanaged, b: std.DynamicBitSetUnmanaged) void {
+    const words = (a.bit_length + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
+    for (a.masks[0..words], b.masks[0..words]) |*x, y| x.* &= ~y;
 }
 
 /// Merges `v` into what `x` holds. Returns whether it changed.
@@ -223,14 +318,6 @@ fn set(addr: []LocalId, x: LocalId, v: LocalId) bool {
 fn writeOther(addr: []LocalId, p: mir.Place) bool {
     if (hasDeref(p)) return false;
     return set(addr, p.local, conflict);
-}
-
-/// The address a copy of the operand holds: `none` while its source is not known.
-fn copyAddr(addr: []const LocalId, op: mir.Operand) LocalId {
-    return switch (op) {
-        .copy, .move => |p| if (p.proj.len == 0) addr[p.local] else conflict,
-        .constant => conflict,
-    };
 }
 
 fn forward(body: *const mir.Body, addr: []const LocalId, target: []const u32, live: *const std.DynamicBitSetUnmanaged,
@@ -255,24 +342,18 @@ fn unread(op: mir.Operand, reads: []u32) void {
     }
 }
 
+fn copyOf(op: mir.Operand) ?LocalId {
+    return switch (op) {
+        .copy, .move => |p| if (p.proj.len == 0) p.local else null,
+        .constant => null,
+    };
+}
+
 fn hasDeref(p: mir.Place) bool {
     for (p.proj) |proj| {
         if (proj == .deref) return true;
     }
     return false;
-}
-
-/// Counts the reads of each local: every place but a write of the whole local.
-fn countReads(stmt: ?*mir.Stmt, term: ?*mir.Terminator, reads: []u32) void {
-    var it: PlaceIter = .{ .stmt = stmt, .term = term };
-    while (it.next()) |use| {
-        const p = use.place.*;
-        for (p.proj) |proj| {
-            if (proj == .index) reads[proj.index] += 1;
-        }
-        if (use.kind == .write and p.proj.len == 0) continue;
-        reads[p.local] += 1;
-    }
 }
 
 fn take(comptime T: type, alloc: std.mem.Allocator, list: *std.ArrayList(T), n: usize) ![]T {

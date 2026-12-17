@@ -759,6 +759,10 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 집계(`src/test` · 예제 1,698 파일, Debug `-Dmir -Dno-inline`의 `-v`): 트리 경로에 남는 함수는 여섯뿐이다. `large operand before
   a call`(`call_large_struct_frame.cy`의 둘, 2단계), 크기 0 전역의 `set_global`(`global_empty.cy`의 `main` · `@init`),
   `declare_local PartialVector`(`core/Slice.cy` · `core/PartialVector.cy`의 `main`). core의 `run` · `await`가 모두 MIR로 간다.
+- Fable 리뷰: MIR만의 버그도 공통 버그도 없음(scope fiber가 부모 스택 borrow를 든 채 `suspend`에 서 있을 때의 스택 성장, 제너레이터 ·
+  클로저 안 `suspend` · `await`, pad 안 resume, `@deinit` 안에서 멈춘 fiber의 cancel). 알아 둘 불변식: `suspend` 바로 다음 명령이
+  제 pc를 cancel site로 쓰면(인자 없는 호출) `cancel_table`에 같은 pc가 둘 생기고 `thread.get_cancel_pad`는 아무것이나 고른다. 두
+  pad가 늘 같아 지금은 문제가 없다(두 경로 공통).
 
 남은 것(덮는 범위를 넓힐 순서)
 

@@ -30,6 +30,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `mir_bc.enterSite`. 인라인 켠 `-Dmir`에서 예제 셋의 모든 함수가 MIR로 간다. 시험 `functions/inline_cancel.cy`. 세 빌드 전체 시험 ·
   `task verify` 통과, Fable 리뷰 버그 없음(트리만의 N-96 등록)
 - 명령 수는 트리 대비 +6 ~ +13%(매개변수 · 반환 임시의 `mov` 사슬, `&local` 인자 바인딩 없음). 다음 조각 복사 전파가 없앨 몫
+- 측정(ReleaseSafe): 본문 시간 for +42% · heap +28% · fiber +21% · fib +17% · alloc +13%, `cyber compile` fmt +24% · port_scanner +32%.
+  `-Dmir`을 기본으로 켜기 전에 복사 전파가 필수
 
 ## 다음 할 일 (MIR 2단계)
 

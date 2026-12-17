@@ -26,10 +26,11 @@ pub const Lists = struct {
     sites: std.ArrayList(Site) = .empty,
     target: std.ArrayList(u32) = .empty,
     words: std.ArrayList(usize) = .empty,
-    sets: std.ArrayList(std.DynamicBitSetUnmanaged) = .empty,
     pred_start: std.ArrayList(u32) = .empty,
     preds: std.ArrayList(mir.BlockId) = .empty,
     fill: std.ArrayList(u32) = .empty,
+    queue: std.ArrayList(mir.BlockId) = .empty,
+    queued: std.ArrayList(bool) = .empty,
 
     pub fn deinit(self: *Lists, alloc: std.mem.Allocator) void {
         self.addr.deinit(alloc);
@@ -39,10 +40,11 @@ pub const Lists = struct {
         self.sites.deinit(alloc);
         self.target.deinit(alloc);
         self.words.deinit(alloc);
-        self.sets.deinit(alloc);
         self.pred_start.deinit(alloc);
         self.preds.deinit(alloc);
         self.fill.deinit(alloc);
+        self.queue.deinit(alloc);
+        self.queued.deinit(alloc);
     }
 };
 
@@ -66,14 +68,16 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     l.copies.items.len = 0;
     l.defs.items.len = 0;
     l.sites.items.len = 0;
+    var visitor: Visitor = .{ .alloc = alloc, .l = l, .addr = addr, .reads = reads };
     for (blocks, 0..) |*block, b| {
+        visitor.block = @intCast(b);
         for (block.stmts.items, 0..) |*stmt, si| {
             switch (stmt.kind) {
                 .storage_live, .storage_dead, .nop, .breakpoint => continue,
                 else => {},
             }
-            var it: PlaceIter = .{ .stmt = stmt };
-            while (it.next()) |use| try visit(alloc, l, addr, reads, use, @intCast(b), @intCast(si));
+            visitor.stmt = @intCast(si);
+            try stmtPlaces(stmt, &visitor);
             const a = switch (stmt.kind) {
                 .assign => |a| a,
                 .intrinsic => |x| {
@@ -104,8 +108,8 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
                 else => _ = set(addr, a.place.local, conflict),
             }
         }
-        var it: PlaceIter = .{ .term = &block.term.? };
-        while (it.next()) |use| try visit(alloc, l, addr, reads, use, @intCast(b), term_site);
+        visitor.stmt = term_site;
+        try termPlaces(&block.term.?, &visitor);
     }
     if (!any or l.sites.items.len == 0) return;
     var changed = true;
@@ -132,31 +136,34 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
         nt += 1;
     }
     if (nt == 0) return;
+    // The sets are words, `wp` for each: `outs`, `gen` and `kill` of each block, then `cur` and `entry`. The bits
+    // past `nt` are not read, and set in `entry` like in the rest so that they never change an `out`.
     const nb = blocks.len;
-    const words_per = (nt + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
-    const words = try take(usize, alloc, &l.words, words_per * (3 * nb + 2));
-    @memset(words, 0);
-    const sets = try take(std.DynamicBitSetUnmanaged, alloc, &l.sets, 3 * nb + 2);
-    for (sets, 0..) |*set_, i| set_.* = .{ .bit_length = nt, .masks = words[i * words_per ..].ptr };
-    const outs = sets[0..nb];
-    const gen = sets[nb .. 2 * nb];
-    const kill = sets[2 * nb .. 3 * nb];
-    var cur = sets[3 * nb];
-    var entry = sets[3 * nb + 1];
+    const wp = (nt + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
+    const words = try take(usize, alloc, &l.words, wp * (3 * nb + 2));
+    const outs = words[0 .. nb * wp];
+    const gen = words[nb * wp .. 2 * nb * wp];
+    const kill = words[2 * nb * wp .. 3 * nb * wp];
+    const cur_w = words[3 * nb * wp ..][0..wp];
+    const entry = words[(3 * nb + 1) * wp ..][0..wp];
+    @memset(outs, ~@as(usize, 0));
+    @memset(words[nb * wp ..], 0);
+    if (nt % @bitSizeOf(usize) != 0) entry[wp - 1] = ~@as(usize, 0) << @intCast(nt % @bitSizeOf(usize));
     for (0..first) |x| {
-        if (target[x] != none) entry.set(target[x]);
+        if (target[x] != none) setBit(entry, target[x]);
     }
     for (blocks, 0..) |*block, b| {
-        outs[b].setRangeValue(.{ .start = 0, .end = nt }, true);
+        const g = gen[b * wp ..][0..wp];
+        const k = kill[b * wp ..][0..wp];
         for (block.stmts.items) |*stmt| {
             switch (stmt.kind) {
                 .storage_live => |x| if (target[x] != none) {
-                    gen[b].set(target[x]);
-                    kill[b].unset(target[x]);
+                    setBit(g, target[x]);
+                    unsetBit(k, target[x]);
                 },
                 .storage_dead => |x| if (target[x] != none) {
-                    kill[b].set(target[x]);
-                    gen[b].unset(target[x]);
+                    setBit(k, target[x]);
+                    unsetBit(g, target[x]);
                 },
                 else => {},
             }
@@ -181,27 +188,47 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
         }
     }
     const In = struct {
-        fn of(b: usize, cur_: *std.DynamicBitSetUnmanaged, entry_: *const std.DynamicBitSetUnmanaged,
-            outs_: []std.DynamicBitSetUnmanaged, ps: []const mir.BlockId) void {
-            cur_.setRangeValue(.{ .start = 0, .end = cur_.bit_length }, true);
-            if (b == mir.entry_block) cur_.setIntersection(entry_.*);
-            for (ps) |p| cur_.setIntersection(outs_[p]);
-        }
-    };
-    changed = true;
-    while (changed) {
-        changed = false;
-        for (0..nb) |b| {
-            In.of(b, &cur, &entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
-            subtract(&cur, kill[b]);
-            cur.setUnion(gen[b]);
-            if (!cur.eql(outs[b])) {
-                outs[b].setRangeValue(.{ .start = 0, .end = nt }, false);
-                outs[b].setUnion(cur);
-                changed = true;
+        /// What every path has live at the start of block `b`: the meet of its predecessors' `outs`.
+        fn of(b: usize, cur: []usize, entry_: []const usize, outs_: []const usize, ps: []const mir.BlockId) void {
+            const n = cur.len;
+            if (b == mir.entry_block) @memcpy(cur, entry_) else @memset(cur, ~@as(usize, 0));
+            for (ps) |p| {
+                for (cur, outs_[p * n ..][0..n]) |*c, o| c.* &= o;
             }
         }
+    };
+    // A work list of the blocks to visit again, first all of them by id. A block whose `out` changes puts its
+    // successors back.
+    const queue = try take(mir.BlockId, alloc, &l.queue, nb);
+    const queued = try take(bool, alloc, &l.queued, nb);
+    for (queue, 0..) |*q, b| q.* = @intCast(b);
+    @memset(queued, true);
+    var head: usize = 0;
+    var len: usize = nb;
+    while (len > 0) {
+        const b = queue[head];
+        head = if (head + 1 == nb) 0 else head + 1;
+        len -= 1;
+        queued[b] = false;
+        In.of(b, cur_w, entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
+        var out_changed = false;
+        for (cur_w, outs[b * wp ..][0..wp], gen[b * wp ..][0..wp], kill[b * wp ..][0..wp]) |c, *out, g, k| {
+            const v = (c & ~k) | g;
+            if (v != out.*) {
+                out.* = v;
+                out_changed = true;
+            }
+        }
+        if (!out_changed) continue;
+        var it = blocks[b].term.?.successors();
+        while (it.next()) |succ| {
+            if (queued[succ]) continue;
+            queued[succ] = true;
+            queue[(head + len) % nb] = succ;
+            len += 1;
+        }
     }
+    var cur: std.DynamicBitSetUnmanaged = .{ .bit_length = nt, .masks = cur_w.ptr };
 
     // `p.*.rest` → `x.rest`, where `p.*` has the type of `x` and the storage of `x` is live. The sites are in body
     // order: each block's are walked with its storage.
@@ -210,7 +237,7 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     const sites = l.sites.items;
     while (i < sites.len) {
         const b = sites[i].block;
-        In.of(b, &cur, &entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
+        In.of(b, cur_w, entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
         const stmts = blocks[b].stmts.items;
         var si: usize = 0;
         while (i < sites.len and sites[i].block == b) : (i += 1) {
@@ -264,33 +291,44 @@ const Site = struct {
     place: struct { place: *mir.Place, ptr: LocalId },
 };
 
-/// Takes one place of a statement or terminator of the first pass of `forwardAddrs`.
-fn visit(alloc: std.mem.Allocator, l: *Lists, addr: []LocalId, reads: []u32, use: PlaceIter.Use, b: u32, si: u32) !void {
-    const p = use.place.*;
-    for (p.proj) |proj| {
-        if (proj == .index) reads[proj.index] += 1;
-    }
-    switch (use.kind) {
-        .borrow => {
-            reads[p.local] += 1;
-            if (!hasDeref(p)) _ = set(addr, p.local, conflict);
-        },
-        .write => {
-            if (hasDeref(p)) {
+/// Takes the places of the statements and terminators of the first pass of `forwardAddrs`.
+const Visitor = struct {
+    alloc: std.mem.Allocator,
+    l: *Lists,
+    addr: []LocalId,
+    reads: []u32,
+    block: u32 = 0,
+    /// The statement, or `term_site`.
+    stmt: u32 = 0,
+
+    fn use(self: *Visitor, place: *mir.Place, kind: UseKind) !void {
+        const p = place.*;
+        const reads = self.reads;
+        for (p.proj) |proj| {
+            if (proj == .index) reads[proj.index] += 1;
+        }
+        switch (kind) {
+            .borrow => {
                 reads[p.local] += 1;
-            } else if (p.proj.len != 0) {
-                _ = set(addr, p.local, conflict);
-            } else if (si == term_site) {
-                // A call's destination. An assignment's is taken by `forwardAddrs`, an intrinsic's here.
-                _ = set(addr, p.local, conflict);
-            }
-        },
-        .read => reads[p.local] += 1,
+                if (!hasDeref(p)) _ = set(self.addr, p.local, conflict);
+            },
+            .write => {
+                if (hasDeref(p)) {
+                    reads[p.local] += 1;
+                } else if (p.proj.len != 0) {
+                    _ = set(self.addr, p.local, conflict);
+                } else if (self.stmt == term_site) {
+                    // A call's destination. An assignment's is taken by `forwardAddrs`, an intrinsic's here.
+                    _ = set(self.addr, p.local, conflict);
+                }
+            },
+            .read => reads[p.local] += 1,
+        }
+        if (p.proj.len != 0 and p.proj[0] == .deref) {
+            try self.l.sites.append(self.alloc, .{ .block = self.block, .stmt = self.stmt, .place = .{ .place = place, .ptr = p.local } });
+        }
     }
-    if (p.proj.len != 0 and p.proj[0] == .deref) {
-        try l.sites.append(alloc, .{ .block = b, .stmt = si, .place = .{ .place = use.place, .ptr = p.local } });
-    }
-}
+};
 
 fn copySrc(rv: mir.Rvalue) mir.Operand {
     return switch (rv) {
@@ -300,10 +338,12 @@ fn copySrc(rv: mir.Rvalue) mir.Operand {
     };
 }
 
-/// `a = a - b`.
-fn subtract(a: *std.DynamicBitSetUnmanaged, b: std.DynamicBitSetUnmanaged) void {
-    const words = (a.bit_length + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
-    for (a.masks[0..words], b.masks[0..words]) |*x, y| x.* &= ~y;
+fn setBit(words: []usize, i: usize) void {
+    words[i / @bitSizeOf(usize)] |= @as(usize, 1) << @intCast(i % @bitSizeOf(usize));
+}
+
+fn unsetBit(words: []usize, i: usize) void {
+    words[i / @bitSizeOf(usize)] &= ~(@as(usize, 1) << @intCast(i % @bitSizeOf(usize)));
 }
 
 /// Merges `v` into what `x` holds. Returns whether it changed.
@@ -363,127 +403,71 @@ fn take(comptime T: type, alloc: std.mem.Allocator, list: *std.ArrayList(T), n: 
     return list.items;
 }
 
-/// The places of a statement or a terminator, by pointer so a pass can change them. The operand lists of a body are
-/// in its arena, which it can change.
-const PlaceIter = struct {
-    stmt: ?*mir.Stmt = null,
-    term: ?*mir.Terminator = null,
-    i: usize = 0,
+const UseKind = enum { read, write, borrow };
 
-    const Use = struct {
-        place: *mir.Place,
-        kind: enum { read, write, borrow },
-    };
-
-    fn next(self: *PlaceIter) ?Use {
-        while (true) {
-            const i = self.i;
-            self.i += 1;
-            const res = if (self.stmt) |s| stmtPlace(s, i) else termPlace(self.term.?, i);
-            switch (res) {
-                .done => return null,
-                .skip => continue,
-                .use => |u| return u,
+/// Calls `v.use(place, kind)` for each place of a statement, by pointer so a pass can change it (the operand lists
+/// of a body are in its arena, which it can change): the destination first, then the operands in order.
+fn stmtPlaces(s: *mir.Stmt, v: anytype) !void {
+    switch (s.kind) {
+        .assign => |*a| {
+            try v.use(&a.place, .write);
+            switch (a.rvalue) {
+                .use => |*o| try opPlace(o, v),
+                .binop => |*b| {
+                    try opPlace(&b.left, v);
+                    try opPlace(&b.right, v);
+                },
+                .offset => |*o| {
+                    try opPlace(&o.base, v);
+                    try opPlace(&o.index, v);
+                },
+                .compare => |*c| {
+                    try opPlace(&c.left, v);
+                    try opPlace(&c.right, v);
+                },
+                .unop => |*u| try opPlace(&u.operand, v),
+                .cast => |*c| try opPlace(&c.operand, v),
+                .borrow => |*b| try v.use(&b.place, .borrow),
+                .aggregate => |*ag| for (ag.operands) |*o| try opPlace(o, v),
+                .closure => |*cl| for (cl.captures) |*o| try opPlace(o, v),
+                .func_union => |*f| try opPlace(&f.operand, v),
+                .lift => |*lf| try opPlace(&lf.operand, v),
+                .trait_obj => |*t| try opPlace(&t.operand, v),
+                .unwrap_addr => |*u| try opPlace(&u.operand, v),
+                .string, .func_ptr, .global_addr, .undef => {},
             }
-        }
+        },
+        .retain => |*p| try v.use(p, .read),
+        .intrinsic => |*x| {
+            for (x.args) |*o| try opPlace(o, v);
+            if (x.dest) |*d| try v.use(d, .write);
+        },
+        .storage_live, .storage_dead, .nop, .breakpoint => {},
     }
+}
 
-    const Res = union(enum) { done, skip, use: Use };
-
-    fn op(o: *const mir.Operand) Res {
-        return switch (o.*) {
-            .copy => |*p| .{ .use = .{ .place = @constCast(p), .kind = .read } },
-            .move => |*p| .{ .use = .{ .place = @constCast(p), .kind = .read } },
-            .constant => .skip,
-        };
+/// Like `stmtPlaces` for a terminator: a call's callee operand, its arguments, then its destination.
+fn termPlaces(t: *mir.Terminator, v: anytype) !void {
+    switch (t.kind) {
+        .goto, .return_, .return_gen, .yield_end, .cancel_return, .unreachable_, .panic => {},
+        .switch_ => |*s| try opPlace(&s.discr, v),
+        .drop => |*d| try v.use(&d.place, .read),
+        .suspend_ => |*s| if (s.value) |*o| try opPlace(o, v),
+        .call => |*c| {
+            switch (c.callee) {
+                .func => {},
+                .ptr, .func_union, .extern_ptr, .gen_next, .gen_end, .fiber_resume => |*o| try opPlace(o, v),
+                .trait => |*tr| try opPlace(&tr.recv, v),
+            }
+            for (c.args) |*o| try opPlace(o, v);
+            if (c.dest) |*d| try v.use(d, .write);
+        },
     }
+}
 
-    fn ops(list: []const mir.Operand, i: usize) Res {
-        if (i >= list.len) return .done;
-        return op(&list[i]);
+fn opPlace(o: *const mir.Operand, v: anytype) !void {
+    switch (o.*) {
+        .copy, .move => |*p| try v.use(@constCast(p), .read),
+        .constant => {},
     }
-
-    fn read(p: *mir.Place) Res {
-        return .{ .use = .{ .place = p, .kind = .read } };
-    }
-
-    fn stmtPlace(s: *mir.Stmt, i: usize) Res {
-        switch (s.kind) {
-            .assign => |*a| {
-                if (i == 0) return .{ .use = .{ .place = &a.place, .kind = .write } };
-                const j = i - 1;
-                return switch (a.rvalue) {
-                    .use => |*o| if (j == 0) op(o) else .done,
-                    .binop => |*b| switch (j) {
-                        0 => op(&b.left),
-                        1 => op(&b.right),
-                        else => .done,
-                    },
-                    .offset => |*o| switch (j) {
-                        0 => op(&o.base),
-                        1 => op(&o.index),
-                        else => .done,
-                    },
-                    .compare => |*c| switch (j) {
-                        0 => op(&c.left),
-                        1 => op(&c.right),
-                        else => .done,
-                    },
-                    .unop => |*u| if (j == 0) op(&u.operand) else .done,
-                    .cast => |*c| if (j == 0) op(&c.operand) else .done,
-                    .borrow => |*b| if (j == 0) .{ .use = .{ .place = &b.place, .kind = .borrow } } else .done,
-                    .aggregate => |*ag| ops(ag.operands, j),
-                    .closure => |*cl| ops(cl.captures, j),
-                    .func_union => |*f| if (j == 0) op(&f.operand) else .done,
-                    .lift => |*lf| if (j == 0) op(&lf.operand) else .done,
-                    .trait_obj => |*t| if (j == 0) op(&t.operand) else .done,
-                    .unwrap_addr => |*u| if (j == 0) op(&u.operand) else .done,
-                    .string, .func_ptr, .global_addr, .undef => .done,
-                };
-            },
-            .retain => |*p| return if (i == 0) read(p) else .done,
-            .intrinsic => |*x| {
-                if (i < x.args.len) return op(&x.args[i]);
-                if (i == x.args.len) {
-                    if (x.dest) |*d| return .{ .use = .{ .place = d, .kind = .write } };
-                }
-                return .done;
-            },
-            .storage_live, .storage_dead, .nop, .breakpoint => return .done,
-        }
-    }
-
-    fn termPlace(t: *mir.Terminator, i: usize) Res {
-        switch (t.kind) {
-            .goto, .return_, .return_gen, .yield_end, .cancel_return, .unreachable_, .panic => return .done,
-            .switch_ => |*s| return if (i == 0) op(&s.discr) else .done,
-            .drop => |*d| return if (i == 0) read(&d.place) else .done,
-            .suspend_ => |*s| {
-                if (i == 0) {
-                    if (s.value) |*v| return op(v);
-                }
-                return .done;
-            },
-            .call => |*c| {
-                // The callee's operand, the arguments, then the destination.
-                var j = i;
-                switch (c.callee) {
-                    .func => {},
-                    .ptr, .func_union, .extern_ptr, .gen_next, .gen_end, .fiber_resume => |*o| {
-                        if (j == 0) return op(o);
-                        j -= 1;
-                    },
-                    .trait => |*tr| {
-                        if (j == 0) return op(&tr.recv);
-                        j -= 1;
-                    },
-                }
-                if (j < c.args.len) return op(&c.args[j]);
-                if (j == c.args.len) {
-                    if (c.dest) |*d| return .{ .use = .{ .place = d, .kind = .write } };
-                }
-                return .done;
-            },
-        }
-    }
-};
+}

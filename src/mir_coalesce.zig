@@ -26,7 +26,7 @@ const BlockId = mir.BlockId;
 
 const none = std.math.maxInt(u32);
 
-/// With more locals in copies than this, the rest are left alone: the interference matrix grows with the square.
+/// With more locals in copies than this, the rest are left alone: the interference rows grow with the square.
 const max_locals = 1024;
 
 const Pair = struct { dst: LocalId, src: LocalId };
@@ -63,6 +63,8 @@ pub const Lists = struct {
     succ_end: std.ArrayList(u32) = .empty,
     /// The destinations and the arguments of the calls, which the call frames can take in (`liveAfter`).
     frame_locals: std.ArrayList(LocalId) = .empty,
+    changed_at: std.ArrayList(u32) = .empty,
+    visited_at: std.ArrayList(u32) = .empty,
     /// The live-in set of each block, over the dense locals, from the last `coalesce`. Empty when it had none.
     live_in: []std.DynamicBitSetUnmanaged = &.{},
 
@@ -114,6 +116,8 @@ pub const Lists = struct {
         self.succ_start.deinit(alloc);
         self.succ_end.deinit(alloc);
         self.frame_locals.deinit(alloc);
+        self.changed_at.deinit(alloc);
+        self.visited_at.deinit(alloc);
     }
 };
 
@@ -207,7 +211,7 @@ const Coalescer = struct {
                 switch (a.rvalue) {
                     .use => |op| {
                         try self.readOperand(op);
-                        if (copyOf(op)) |src| self.setCopy(a.place, src);
+                        if (copyOf(op)) |src| self.setDenseCopy(a.place, src);
                     },
                     .binop => |x| {
                         try self.readOperand(x.left);
@@ -228,7 +232,7 @@ const Coalescer = struct {
                         // a narrow operand in its register (`genCompare`, `widthBin`), which would change the
                         // wider value that shares it.
                         if (x.op == .bitcast) {
-                            if (copyOf(x.operand)) |src| self.setCopy(a.place, src);
+                            if (copyOf(x.operand)) |src| self.setDenseCopy(a.place, src);
                         }
                     },
                     .borrow => |x| try self.borrowPlace(x.place),
@@ -271,6 +275,11 @@ const Coalescer = struct {
         }
     }
 
+    /// `setCopy` where it matters, in the events: a copy to a dense local (`interfere`).
+    fn setDenseCopy(self: *Coalescer, dst: mir.Place, src: LocalId) void {
+        if (self.l.dense.items[dst.local] != none) self.setCopy(dst, src);
+    }
+
     fn setCopy(self: *Coalescer, dst: mir.Place, src: LocalId) void {
         if (dst.proj.len != 0 or dst.local == src) return;
         if (self.in.sizes[dst.local] != self.in.sizes[src]) return;
@@ -303,12 +312,20 @@ const Coalescer = struct {
     }
 
     /// Ends the info of the statement or terminator just decoded and keeps it, if it reads or writes a dense local
-    /// or `always`.
-    fn record(self: *Coalescer, always: bool) !void {
-        self.info.uses_end = @intCast(self.l.uses.items.len);
-        const def = self.info.def != none and self.l.dense.items[self.info.def] != none;
-        if (!always and !def and self.info.uses_end == self.info.uses_start) return;
-        try self.l.events.append(self.alloc, self.info);
+    /// or `always`. Adds it to the `gen` and `kill` of its block: what the block reads before it writes it, and
+    /// what it writes.
+    fn record(self: *Coalescer, always: bool, gen: *std.DynamicBitSetUnmanaged, kill: *std.DynamicBitSetUnmanaged) !void {
+        const ev = &self.info;
+        ev.uses_end = @intCast(self.l.uses.items.len);
+        const def = if (ev.def != none) self.l.dense.items[ev.def] else none;
+        if (!always and def == none and ev.uses_end == ev.uses_start) return;
+        // The reads are dense (`read`).
+        for (self.usesOf(ev.*)) |u| {
+            const d = self.l.dense.items[u];
+            if (!kill.isSet(d)) gen.set(d);
+        }
+        if (def != none and ev.whole and !ev.call_dest) kill.set(def);
+        try self.l.events.append(self.alloc, ev.*);
     }
 
     fn usesOf(self: *const Coalescer, ev: Info) []const LocalId {
@@ -332,41 +349,41 @@ const Coalescer = struct {
     }
 
     /// Makes `live` what is live after a terminator (event `ev`, successors `succs`), and records what its write
-    /// interferes with when `matrix` is given. The destination of a call is written on the edge to `next` only: a
+    /// interferes with when `writes` is given. The destination of a call is written on the edge to `next` only: a
     /// cancel pad sees the value it had before.
     fn termOut(self: *const Coalescer, succs: []const BlockId, ev: Info, live_in: []std.DynamicBitSetUnmanaged,
-        live: *std.DynamicBitSetUnmanaged, matrix: ?[]std.DynamicBitSetUnmanaged) void {
+        live: *std.DynamicBitSetUnmanaged, writes: ?[]std.DynamicBitSetUnmanaged) void {
         @memset(live.masks[0..numMasks(live.bit_length)], 0);
         const d = if (ev.call_dest) self.dense(ev.def) else none;
         if (d != none) {
             live.setUnion(live_in[succs[0]]);
-            if (matrix) |m| self.interfere(ev, live, m);
+            if (writes) |w| self.interfere(ev, live, w);
             live.unset(d);
             for (succs[1..]) |s| live.setUnion(live_in[s]);
             return;
         }
         for (succs) |s| live.setUnion(live_in[s]);
-        if (matrix) |m| self.interfere(ev, live, m);
+        if (writes) |w| self.interfere(ev, live, w);
     }
 
-    /// Records what the write of an event interferes with: `live` is what is live after it.
-    fn interfere(self: *const Coalescer, ev: Info, live: *const std.DynamicBitSetUnmanaged, matrix: []std.DynamicBitSetUnmanaged) void {
+    /// Records what the write of an event interferes with: `live` is what is live after it. Only the row of the
+    /// written local gets them (see `writes`).
+    fn interfere(self: *const Coalescer, ev: Info, live: *const std.DynamicBitSetUnmanaged, writes: []std.DynamicBitSetUnmanaged) void {
         if (ev.def == none) return;
         const d = self.dense(ev.def);
         if (d == none) return;
-        const src: u32 = if (ev.copy_src != none) self.dense(ev.copy_src) else none;
-        var it = live.iterator(.{});
-        while (it.next()) |x| {
-            if (x == d or x == src) continue;
-            matrix[d].set(x);
-            matrix[x].set(d);
-        }
-        if (ev.copy_src == none) {
+        const row = &writes[d];
+        if (ev.copy_src != none) {
+            // All but the source: a bit that an earlier write set stays.
+            const src = self.dense(ev.copy_src);
+            const had = src != none and row.isSet(src);
+            row.setUnion(live.*);
+            if (src != none and !had) row.unset(src);
+        } else {
+            row.setUnion(live.*);
             for (self.usesOf(ev)) |u| {
                 const x = self.dense(u);
-                if (x == none or x == d) continue;
-                matrix[d].set(x);
-                matrix[x].set(d);
+                if (x != none) row.set(x);
             }
         }
     }
@@ -387,6 +404,13 @@ const Coalescer = struct {
 
 fn numMasks(bits: usize) usize {
     return (bits + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
+}
+
+fn intersects(a: std.DynamicBitSetUnmanaged, b: std.DynamicBitSetUnmanaged) bool {
+    for (a.masks[0..numMasks(a.bit_length)], b.masks[0..numMasks(b.bit_length)]) |x, y| {
+        if (x & y != 0) return true;
+    }
+    return false;
 }
 
 /// `a = a - b`.
@@ -416,41 +440,64 @@ fn take(comptime T: type, alloc: std.mem.Allocator, list: *std.ArrayList(T), n: 
     return list.items;
 }
 
+/// The first look at a body (`Scan`), which `mir_bc.Gen.assignRegs` takes along its own walk over the statements:
+/// the copies, the addressed locals and the locals of the call frames.
+pub const Scan = struct {
+    co: Coalescer,
+
+    /// `sizes`: the register size of each local.
+    pub fn init(alloc: std.mem.Allocator, body: *const mir.Body, sizes: []const u32, l: *Lists) !Scan {
+        const addressed = try take(bool, alloc, &l.addressed, body.locals.items.len);
+        @memset(addressed, false);
+        l.pairs.items.len = 0;
+        l.frame_locals.items.len = 0;
+        return .{ .co = .{ .alloc = alloc, .in = .{
+            .body = body,
+            .order = &.{},
+            .eligible = &.{},
+            .sizes = sizes,
+            .stack_ptrs = &.{},
+        }, .l = l } };
+    }
+
+    /// A statement other than a storage marker, in layout order.
+    pub fn stmt(self: *Scan, s: *const mir.Stmt) !void {
+        const co = &self.co;
+        co.scan(s);
+        if (co.info.copy_src != none) try co.l.pairs.append(co.alloc, .{ .dst = co.info.def, .src = co.info.copy_src });
+    }
+
+    /// The terminator of each block, after its statements.
+    pub fn term(self: *Scan, t: *const mir.Terminator) !void {
+        if (t.kind != .call) return;
+        const l = self.co.l;
+        const call = &t.kind.call;
+        if (call.dest) |d| {
+            if (d.proj.len == 0) try l.frame_locals.append(self.co.alloc, d.local);
+        }
+        for (call.args) |arg| {
+            if (copyOf(arg)) |x| try l.frame_locals.append(self.co.alloc, x);
+        }
+    }
+};
+
 /// Groups the locals that can share registers. `group[x]` gets the local whose registers `x` takes: a parameter in
-/// the group, or else any member, the same for all of them. A local in no group gets itself.
+/// the group, or else any member, the same for all of them. A local in no group gets itself. Comes after a `Scan` of
+/// every block of `in.order`.
 pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId) !void {
     const body = in.body;
     const nl = body.locals.items.len;
     for (group, 0..) |*g, x| g.* = @intCast(x);
 
     var co: Coalescer = .{ .alloc = alloc, .in = in, .l = l };
-    const addressed = try take(bool, alloc, &l.addressed, nl);
-    @memset(addressed, false);
-    l.pairs.items.len = 0;
-    l.frame_locals.items.len = 0;
+    const addressed = l.addressed.items;
     l.live_in = &.{};
     l.uses.items.len = 0;
     l.events.items.len = 0;
     const blocks = body.blocks.items;
-    // The copies, the addressed locals and the locals of the call frames. No local is dense yet, so no read is kept.
+    // No local is dense yet: `Coalescer.read` keeps none.
     const dense = try take(u32, alloc, &l.dense, nl);
     @memset(dense, none);
-    for (in.order) |b| {
-        for (blocks[b].stmts.items) |*s| {
-            co.scan(s);
-            if (co.info.copy_src != none) try l.pairs.append(alloc, .{ .dst = co.info.def, .src = co.info.copy_src });
-        }
-        const t = &blocks[b].term.?;
-        if (t.kind == .call) {
-            const call = t.kind.call;
-            if (call.dest) |d| {
-                if (d.proj.len == 0) try l.frame_locals.append(alloc, d.local);
-            }
-            for (call.args) |arg| {
-                if (copyOf(arg)) |x| try l.frame_locals.append(alloc, x);
-            }
-        }
-    }
 
     // The locals of the copies that can share registers.
     const first = body.firstFree();
@@ -481,34 +528,10 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     const n = l.locals.items.len;
     if (n == 0) return;
 
-    // What each statement and terminator reads and writes of the dense locals. A block's events are
-    // `events[ev_start[b]..ev_end[b]]`, its terminator's last.
-    const ev_start = try take(u32, alloc, &l.ev_start, blocks.len);
-    const ev_end = try take(u32, alloc, &l.ev_end, blocks.len);
-    const succ_start = try take(u32, alloc, &l.succ_start, blocks.len);
-    const succ_end = try take(u32, alloc, &l.succ_end, blocks.len);
-    l.succs.items.len = 0;
-    for (in.order) |b| {
-        ev_start[b] = @intCast(l.events.items.len);
-        for (blocks[b].stmts.items) |*s| {
-            try co.stmt(s);
-            try co.record(false);
-        }
-        const t = &blocks[b].term.?;
-        try co.term(t);
-        try co.record(true);
-        ev_end[b] = @intCast(l.events.items.len);
-        // The successors, `next` of a call first.
-        succ_start[b] = @intCast(l.succs.items.len);
-        var it = t.successors();
-        while (it.next()) |succ| try l.succs.append(alloc, succ);
-        succ_end[b] = @intCast(l.succs.items.len);
-    }
-
-    // The sets: the live-in set of each block, `live`, and a row of the matrix for each dense local.
+    // The sets: the live-in set of each block, `live`, and for each dense local its `writes` and `members`.
     const nb = blocks.len;
     const words_per = (n + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
-    const num_sets = 3 * nb + 1 + n;
+    const num_sets = 3 * nb + 1 + 2 * n;
     const words = try take(usize, alloc, &l.words, words_per * num_sets);
     @memset(words, 0);
     const sets = try take(std.DynamicBitSetUnmanaged, alloc, &l.sets, num_sets);
@@ -518,45 +541,73 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     const gen = sets[nb .. 2 * nb];
     const kill = sets[2 * nb .. 3 * nb];
     var live = sets[3 * nb];
-    const matrix = sets[3 * nb + 1 ..];
-    const events = l.events.items;
+    // `writes[x]`: the locals live where `x` is written, and the operands of the write when it is not a copy.
+    // Two locals interfere when either one is in the other's row. Only the written local's row is set, which costs
+    // one union of words for a write rather than a bit in the row of every live local. Kept for each root of a
+    // group as the union of its members' rows, with the members in `members`.
+    const writes = sets[3 * nb + 1 .. 3 * nb + 1 + n];
+    const members = sets[3 * nb + 1 + n ..];
 
-    // The reads of each block before a write in it (`gen`), and its writes (`kill`). A call's destination is
-    // handled on its edges (`termOut`).
+    // What each statement and terminator reads and writes of the dense locals. A block's events are
+    // `events[ev_start[b]..ev_end[b]]`, its terminator's last. With them the reads of each block before a write in
+    // it (`gen`), and its writes (`kill`). A call's destination is handled on its edges (`termOut`).
+    const ev_start = try take(u32, alloc, &l.ev_start, blocks.len);
+    const ev_end = try take(u32, alloc, &l.ev_end, blocks.len);
+    const succ_start = try take(u32, alloc, &l.succ_start, blocks.len);
+    const succ_end = try take(u32, alloc, &l.succ_end, blocks.len);
+    l.succs.items.len = 0;
     for (in.order) |b| {
-        const evs = events[ev_start[b]..ev_end[b]];
-        var i = evs.len;
-        while (i > 0) {
-            i -= 1;
-            const ev = evs[i];
-            if (ev.def != none and ev.whole and !ev.call_dest) {
-                const d = dense[ev.def];
-                if (d != none) {
-                    gen[b].unset(d);
-                    kill[b].set(d);
-                }
+        ev_start[b] = @intCast(l.events.items.len);
+        for (blocks[b].stmts.items) |*s| {
+            switch (s.kind) {
+                .storage_live, .storage_dead, .nop, .breakpoint => continue,
+                else => {},
             }
-            for (co.usesOf(ev)) |u| {
-                const d = dense[u];
-                if (d != none) gen[b].set(d);
-            }
+            try co.stmt(s);
+            try co.record(false, &gen[b], &kill[b]);
         }
+        const t = &blocks[b].term.?;
+        try co.term(t);
+        try co.record(true, &gen[b], &kill[b]);
+        ev_end[b] = @intCast(l.events.items.len);
+        // The successors, `next` of a call first.
+        succ_start[b] = @intCast(l.succs.items.len);
+        var it = t.successors();
+        while (it.next()) |succ| try l.succs.append(alloc, succ);
+        succ_end[b] = @intCast(l.succs.items.len);
     }
 
-    // Value liveness to a fixed point, the blocks in reverse layout order.
+    const events = l.events.items;
+    // Value liveness to a fixed point, the blocks in reverse layout order. After the first round a block is visited
+    // again only when the live-in set of a successor changed after its last visit: `clock` counts the changes.
+    const changed_at = try take(u32, alloc, &l.changed_at, nb);
+    const visited_at = try take(u32, alloc, &l.visited_at, nb);
+    @memset(changed_at, 0);
+    var clock: u32 = 0;
+    var first_round = true;
     var changed = true;
-    while (changed) {
+    while (changed) : (first_round = false) {
         changed = false;
         var i = in.order.len;
         while (i > 0) {
             i -= 1;
             const b = in.order[i];
+            const succs = l.succs.items[succ_start[b]..succ_end[b]];
+            if (!first_round) {
+                const stale = for (succs) |succ| {
+                    if (changed_at[succ] > visited_at[b]) break true;
+                } else false;
+                if (!stale) continue;
+            }
+            visited_at[b] = clock;
             const term_ev = events[ev_end[b] - 1];
-            co.termOut(l.succs.items[succ_start[b]..succ_end[b]], term_ev, live_in, &live, null);
+            co.termOut(succs, term_ev, live_in, &live, null);
             subtract(&live, kill[b]);
             live.setUnion(gen[b]);
             if (!live.eql(live_in[b])) {
                 @memcpy(live_in[b].masks[0..words_per], live.masks[0..words_per]);
+                clock += 1;
+                changed_at[b] = clock;
                 changed = true;
             }
         }
@@ -566,25 +617,19 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     for (in.order) |b| {
         const evs = events[ev_start[b]..ev_end[b]];
         const nst = evs.len - 1;
-        co.termOut(l.succs.items[succ_start[b]..succ_end[b]], evs[nst], live_in, &live, matrix);
+        co.termOut(l.succs.items[succ_start[b]..succ_end[b]], evs[nst], live_in, &live, writes);
         co.transfer(evs[nst], &live, !evs[nst].call_dest);
         var si = nst;
         while (si > 0) {
             si -= 1;
-            co.interfere(evs[si], &live, matrix);
+            co.interfere(evs[si], &live, writes);
             co.transfer(evs[si], &live, true);
         }
         if (b == mir.entry_block) {
             // The parameters are written before the entry.
             for (1..1 + body.num_params) |p| {
                 const d = dense[p];
-                if (d == none) continue;
-                var it = live.iterator(.{});
-                while (it.next()) |x| {
-                    if (x == d) continue;
-                    matrix[d].set(x);
-                    matrix[x].set(d);
-                }
+                if (d != none) writes[d].setUnion(live);
             }
         }
     }
@@ -599,6 +644,7 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     for (0..n) |i| {
         const x = l.locals.items[i];
         parent[i] = @intCast(i);
+        members[i].set(i);
         fixed[i] = if (x < first) x else none;
         sp_type[i] = if (in.stack_ptrs[x]) body.locals.items[x].type else null;
         no_sp[i] = !in.stack_ptrs[x];
@@ -606,7 +652,7 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     for (l.pairs.items) |p| {
         const a = co.find(dense[p.dst]);
         const b = co.find(dense[p.src]);
-        if (a == b or matrix[a].isSet(b)) continue;
+        if (a == b or intersects(writes[a], members[b]) or intersects(writes[b], members[a])) continue;
         if (fixed[a] != none and fixed[b] != none) continue;
         const sp: ?*cy.Type = sp_type[a] orelse sp_type[b];
         const sp_mix = sp_mixed[a] or sp_mixed[b] or (sp_type[a] != null and sp_type[b] != null and sp_type[a] != sp_type[b]);
@@ -625,9 +671,8 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
         sp_type[root] = sp;
         sp_mixed[root] = sp_mix;
         no_sp[root] = nsp;
-        matrix[root].setUnion(matrix[other]);
-        var it = matrix[other].iterator(.{});
-        while (it.next()) |x| matrix[x].set(root);
+        writes[root].setUnion(writes[other]);
+        members[root].setUnion(members[other]);
     }
 
     // A parameter root names its group. Another root names it by any member: the root's local.

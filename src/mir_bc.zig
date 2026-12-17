@@ -191,6 +191,13 @@ const LiveRange = struct {
     }
 };
 
+/// Ends the ranges of the locals in `open` at `end` and empties it (`Gen.assignRegs`).
+fn closeRanges(open: *std.DynamicBitSetUnmanaged, ranges: []LiveRange, end: u32) void {
+    var it = open.iterator(.{});
+    while (it.next()) |x| ranges[x].extend(end);
+    open.unsetAll();
+}
+
 /// A lead whose registers are a slot of a call's frame (`Gen.assignRegs`): the call's return slot for its
 /// destination, or an argument's slot. The call then finds the value where it wants it (`Gen.frameStart`).
 const Want = struct {
@@ -262,6 +269,8 @@ const Gen = struct {
     ins: []std.DynamicBitSetUnmanaged = &.{},
     /// The locals whose storage may be live at the statement being generated.
     live: std.DynamicBitSetUnmanaged = .{},
+    /// `stack_ptrs` as a set.
+    sp_set: std.DynamicBitSetUnmanaged = .{},
     /// The parameter registers that `beginFunc` marked in the frame's pointer layout.
     param_ptrs: usize,
     init_fields: std.ArrayList(cy.types.Field) = .empty,
@@ -508,9 +517,9 @@ const Gen = struct {
         if (body.has_closure) self.regs[1 + body.num_params] = c.cur_proc.closure_local;
         const base: usize = c.cur_proc.reg_end;
 
-        // The bit sets: `ins` of each block, `live`, `cur` and `pinned`.
+        // The bit sets: `ins` of each block, `live`, `sp_set`, `cur`, `pinned` and `open`.
         const words_per = (nl + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
-        const num_sets = nb + 3;
+        const num_sets = nb + 5;
         self.bit_words = try take(usize, alloc, &cache.bit_words, words_per * num_sets);
         @memset(self.bit_words, 0);
         var next_set: usize = 0;
@@ -525,6 +534,10 @@ const Gen = struct {
         const ins = self.ins;
         for (ins) |*set| set.* = Sets.view(self.bit_words, &next_set, words_per, nl);
         self.live = Sets.view(self.bit_words, &next_set, words_per, nl);
+        self.sp_set = Sets.view(self.bit_words, &next_set, words_per, nl);
+        for (self.stack_ptrs, 0..) |sp, x| {
+            if (sp) self.sp_set.set(x);
+        }
         var cur = Sets.view(self.bit_words, &next_set, words_per, nl);
 
         // May-live sets at the start of each block: a forward union to a fixed point, which gives the live ranges
@@ -555,33 +568,60 @@ const Gen = struct {
         const by_start = &cache.by_start;
         try by_start.ensureTotalCapacity(alloc, nl);
         var pinned = Sets.view(self.bit_words, &next_set, words_per, nl);
+        // The locals of the body live at the end of the block before (at `open_end`), whose ranges do not end
+        // there yet. A range is made longer only where its local stops being live: at the start of a block that does
+        // not have it, or at its `storage_dead`, and not at every point it is live.
+        var open = Sets.view(self.bit_words, &next_set, words_per, nl);
         // The point of each block's terminator.
         const term_pos = try take(u32, alloc, &cache.term_pos, nb);
         var side_pos: u32 = none;
+        // The first round also takes the first look of the coalescing.
+        var scan: ?mir_coalesce.Scan = try mir_coalesce.Scan.init(alloc, body, self.sizes, &cache.coalesce);
         var changed = true;
-        while (changed) {
+        while (changed) : (scan = null) {
             changed = false;
             for (ranges, 0..) |*r, x| r.* = .{ .start = none, .end = 0, .local = @intCast(x) };
             by_start.items.len = 0;
             pinned.unsetAll();
             side_pos = none;
             var pos: u32 = 0;
+            open.unsetAll();
+            var open_end: u32 = 0;
             for (order, 0..) |blk, oi| {
                 const side = oi >= main_len;
-                if (side and side_pos == none) side_pos = pos;
+                if (side and side_pos == none) {
+                    side_pos = pos;
+                    closeRanges(&open, ranges, open_end);
+                }
                 const block = &body.blocks.items[blk];
                 cur.unsetAll();
                 cur.setUnion(ins[blk]);
-                var it = cur.iterator(.{});
-                while (it.next()) |x| {
-                    if (side and ranges[x].start < side_pos) {
-                        pinned.set(x);
-                        continue;
+                if (side) {
+                    var it = cur.iterator(.{});
+                    while (it.next()) |x| {
+                        if (ranges[x].start < side_pos) {
+                            pinned.set(x);
+                            continue;
+                        }
+                        if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
+                        ranges[x].extend(pos);
                     }
-                    if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
-                    ranges[x].extend(pos);
+                } else {
+                    // What ends at the block before, and what starts here (by id, for `by_start`).
+                    for (open.masks[0..words_per], cur.masks[0..words_per], 0..) |o, w, wi| {
+                        var gone = o & ~w;
+                        while (gone != 0) : (gone &= gone - 1) {
+                            ranges[wi * @bitSizeOf(usize) + @ctz(gone)].extend(open_end);
+                        }
+                        var new = w & ~o;
+                        while (new != 0) : (new &= new - 1) {
+                            const x = wi * @bitSizeOf(usize) + @ctz(new);
+                            if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
+                            ranges[x].extend(pos);
+                        }
+                    }
                 }
-                for (block.stmts.items) |stmt| {
+                for (block.stmts.items) |*stmt| {
                     pos += 1;
                     switch (stmt.kind) {
                         .storage_live => |x| {
@@ -600,16 +640,23 @@ const Gen = struct {
                             }
                             cur.unset(x);
                         },
-                        else => {},
+                        .nop, .breakpoint => {},
+                        else => if (scan) |*sc| try sc.stmt(stmt),
                     }
                 }
+                if (scan) |*sc| try sc.term(&block.term.?);
                 pos += 1;
                 term_pos[blk] = pos;
-                it = cur.iterator(.{});
-                while (it.next()) |x| {
-                    if (side and ranges[x].start < side_pos) continue;
-                    if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
-                    ranges[x].extend(pos);
+                if (side) {
+                    var it = cur.iterator(.{});
+                    while (it.next()) |x| {
+                        if (ranges[x].start < side_pos) continue;
+                        if (ranges[x].start == none) by_start.appendAssumeCapacity(@intCast(x));
+                        ranges[x].extend(pos);
+                    }
+                } else {
+                    @memcpy(open.masks[0..words_per], cur.masks[0..words_per]);
+                    open_end = pos;
                 }
                 pos += 1;
                 var succs = block.term.?.successors();
@@ -626,6 +673,7 @@ const Gen = struct {
                     }
                 }
             }
+            closeRanges(&open, ranges, open_end);
         }
 
         // Coalescing (`mir_coalesce.zig`): the members of a group take the registers of its lead, a parameter or the
@@ -1886,10 +1934,13 @@ const Gen = struct {
         try builder.resize(c.alloc, @max(@max(self.top, base), scratch_end));
         @memset(builder.items[base..], .{});
         var n = self.param_ptrs;
-        var it = self.live.iterator(.{});
-        while (it.next()) |x| {
-            if (!self.stack_ptrs[x]) continue;
-            n += emit.mark_stack_ptr_regs(c, self.body.locals.items[x].type, self.regs[x], .{});
+        const words = (self.live.bit_length + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
+        for (self.live.masks[0..words], self.sp_set.masks[0..words], 0..) |lw, sw, wi| {
+            var w = lw & sw;
+            while (w != 0) : (w &= w - 1) {
+                const x = wi * @bitSizeOf(usize) + @ctz(w);
+                n += emit.mark_stack_ptr_regs(c, self.body.locals.items[x].type, self.regs[x], .{});
+            }
         }
         if (trait_obj) |op| n += emit.mark_stack_ptr_regs(c, self.body.operandType(op).?, args_reg - 2, .{});
         var reg = args_reg;

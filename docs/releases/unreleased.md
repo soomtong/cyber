@@ -13,6 +13,10 @@
   'Retaining untracked heap object' abort나 'Generator is already running.'으로 끝나던 것: `yield`하는 `?T`가 생성기 포인터보다 넓은
   제너레이터(`-> int`, 구조체 등)에서 났다. 이제 함수 값 · 함수 union · trait 호출도 직접 호출처럼 넓은 반환 칸을 잡는다(findings
   N-94).
+- 제너레이터를 돌려주는 일반 함수(`fn make() -> ^Generator[...]`, 그 안에서 제너레이터를 불러 돌려줌)의 결과를 호출자가 엉뚱한
+  자리에서 읽던 것: 'Retaining untracked heap object' abort나 'Segmentation fault'로 끝났고, 스택에 남은 값에 따라 우연히 통과하기도
+  했다. 호출자는 반환 칸을 제너레이터의 `?T` 크기로 잡는데 함수는 제너레이터 함수일 때만 그만큼 잡았다. 이제 반환 타입이
+  `^Generator[...]`인 함수는 모두 같은 크기를 잡는다(findings N-97).
 - 범위 case가 음수로 시작하면(`case -5..5`, `case (-5)..(-1)`) 'Integer literal does not fit the target type.'로 컴파일되지 않던 것:
   범위 끝값의 음수 리터럴을 부호 없는 수로 읽었다. 이제 된다(findings N-93).
 - 좁은 정수(`i8`, `r8` 등) `switch`의 범위 끝값이 그 타입을 넘으면 비교할 때 잘려 엉뚱한 값과 맞던 것: `i8`의 `case 6..1000`이

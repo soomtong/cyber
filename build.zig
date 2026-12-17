@@ -435,6 +435,7 @@ fn create_test_config(b: *std.Build, config: TestConfig) !*std.Build.Module {
     const options = b.addOptions();
     options.addOption(bool, "ffi", config.ffi);
     options.addOption(?[]const u8, "case_filter", config.case_filter);
+    options.addOption(bool, "mir", mir);
     return options.createModule();
 }
 

@@ -1037,3 +1037,170 @@ HANDOFF를 갱신하고 계획 대비 진행을 적는다.
   판정을 `float.parse`로 · 문구 `escape()` · `--min=3` 힌트, `ip_country.cy`의 낡은 검사 삭제, 문서. 리뷰 재현
   `/private/tmp/claude-501/review_std/r/`
 - tars-agent `c459ada`(TODO 두 항목), cyber.nvim 영향 없음
+
+## 2026-12-18 HANDOFF에서 옮김: MIR 1단계 · 2단계 인라인까지의 완료 절
+
+## 완료된 작업 (2026-12-17 밤: MIR 2단계 인라인)
+
+사용자 결정(2026-12-17): 1단계 완료 점검 대신 2단계로, 인라인부터. 계획 8절 "2단계 ... 첫 조각".
+
+- [x] `e27b840f` lowering 중 인라인(`mir_lower.lowerInline`, 조건은 트리와 같음). callee pad → 호출 pad 사슬, `inline_sites` 구간은
+  `mir_bc.enterSite`. 인라인 켠 `-Dmir`에서 예제 셋의 모든 함수가 MIR로 간다. 시험 `functions/inline_cancel.cy`. 세 빌드 전체 시험 ·
+  `task verify` 통과, Fable 리뷰 버그 없음(트리만의 N-96 등록)
+- 명령 수는 트리 대비 +6 ~ +13%(매개변수 · 반환 임시의 `mov` 사슬, `&local` 인자 바인딩 없음). 다음 조각 복사 전파가 없앨 몫
+- 측정(ReleaseSafe): 본문 시간 for +42% · heap +28% · fiber +21% · fib +17% · alloc +13%, `cyber compile` fmt +24% · port_scanner +32%.
+  `-Dmir`을 기본으로 켜기 전에 복사 전파가 필수
+
+## 완료된 작업 (2026-12-17 밤: MIR `[..N]T` · 크기 0 전역)
+
+계획 8절 "열아홉 번째 조각".
+
+- [x] `fd84fce1` N-95 고침(두 경로 공통): `[..N]&T`의 원소가 스택 이동 때 고쳐지지 않음. 시험 `types/partial_vector_stack_grow.cy`, unreleased 반영
+- [x] `fbbbd5c6` `[..N]T` 값 · `init`, 크기 0 전역의 `set_global`을 MIR로. 이제 트리 경로에 남는 함수는 `large operand before a call` 둘뿐. 세 빌드 전체 시험 · `task verify` 통과, Fable 리뷰 버그 없음
+
+## 완료된 작업 (2026-12-17 저녁: MIR await · suspend · fiber_resume)
+
+계획 8절 "열여덟 번째 조각".
+
+- [x] `await`(terminator `suspend_` kind `await_`, 재개 때 같은 명령이 future 레지스터를 다시 읽음) · `suspend` · `fiber_resume`(배치 ·
+  cancel site 없는 호출)을 MIR로. 시험 `concurrency/fiber_stop_sites.cy`. 집계: `src/test` · 예제 1,698 파일에서 트리 경로에 남는
+  함수는 여섯(`large operand before a call` 둘, 크기 0 전역 `set_global` 둘, `declare_local PartialVector` 둘)
+
+## 완료된 작업 (2026-12-17: MIR 제너레이터)
+
+계획 8절 "열일곱 번째 조각".
+
+- [x] `b3e5c45b` N-94 고침(두 경로 공통): 제너레이터 함수를 함수 값으로 부르면 프레임이 호출자 지역을 덮음. `emit.callRetSlotType`.
+  시험 `concurrency/generator_values.cy`, unreleased 반영
+- [x] `e7831d72` 제너레이터 몸체(`ret_gen` · `yield` · deinit 코드) · 제너레이터 호출 · `gen_next` · `gen_end`를 MIR로. 모델: `return_gen.resume_`,
+  `yield_end`, deinit 블록은 정상 후속의 첫째(명령 바로 뒤 배치, 재개 오프셋은 fixup). 예제의 제너레이터 · main이 모두 MIR로 가고
+  남은 것은 core `await_` · `fiber_resume`뿐. 세 빌드 전체 시험 · `task verify` 통과. Fable 리뷰 반영(deinit 코드를 몸체 뒤에 두면
+  긴 제너레이터에서 `jump`가 닿지 않음)
+- [x] 값으로 끝나는 제너레이터(`return v`): 사용자 결정(2026-12-17)으로 `return v`의 값 다음 `next`가 `none`을 한 번 더 주고
+  끝난다. sema에서 `return v`를 끝내지 않는 `yield` + `set_ret none` + 끝 `yield`로 낸다(`a10eb708`, verify 통과)
+
+## 완료된 작업 (2026-12-16 밤: MIR main 블록)
+
+계획 8절 "열여섯 번째 조각".
+
+- [x] `2a7f9d06` main 블록을 MIR로(`mir_lower.lowerMainBlock` · `mir_bc.genMainBlock`). 레지스터 0 예약, 끝은 `end`, cancel site
+  없음. REPL 이월 지역은 sema가 IR로 풀어 두어(`@trackMainLocal(&x)`) 따로 할 것이 없었다. 예제 67개 중 64개의 main이 MIR로 간다
+  (남은 셋은 제너레이터 호출). `src/test`에서 남는 main 22건: 제너레이터 호출 · `declare_local PartialVector` · `set_global` ·
+  `suspend_`. 세 빌드 전체 시험 · `task verify` 통과, Fable 리뷰 버그 없음
+- [x] `7c8cedb0` wasm 시험 실패 둘: `call_empty_values.cy`의 `spawn`(wasm에 스레드 없음)을 `call_empty_spawn.cy`로 떼어 wasm에서
+  건너뜀, `modules/retry.cy`의 fiber 두 개 재시도 순서가 부하에서 뒤바뀌던 것(간격 10ms → 40ms)
+
+## 완료된 작업 (2026-12-16 저녁: MIR 작은 미지원 사유 정리)
+
+사용자 지시: 집계를 새로 돌리고 작은 미지원 사유부터 정리. 계획 8절 "열다섯 번째 조각".
+
+- [x] 집계(`-Dmir -Dno-inline`, 파일마다, 트리 경로 함수 2,790): `fiber_resume` 1,580 · `await_` 895 · `suspend_` 96 · `gen_next` 64 ·
+  `FnTuple` 매개변수 54 · `gen_end` 33 · `Vector` 반환 26 · `call of a generator` 16 · `call` 16 · 나머지 한두 개씩
+- [x] `8f38410b` 크기 0 값(`isVoid`가 크기 0 구조체 · 벡터도 받음: `FnTuple`, `[0]T`, `[3]void`), 좁은 정수 범위 case의 `cmp`,
+  `&n.next.?`, `^T` 위 `.!case`, `void`의 `==`, never 호출의 전역 초기화. `call` 16도 같이 없어짐(크기 0 인자). 시험
+  `functions/call_empty_values.cy`. 세 빌드 전체 시험 통과(1,601). 남은 작은 사유는 `large operand before a call`(2단계) ·
+  제너레이터 호출뿐
+- [x] `9f8f6dea` Fable 리뷰 반영(`set_global` never 갈래의 `endTemps`)과 두 경로 공통 기존 결함: N-82 크기 0 전역의 컴파일러 panic,
+  N-93 범위 case의 음수 시작(`case -5..5`가 컴파일 안 됨) · 좁은 정수 범위 끝값이 타입을 넘으면 조용히 잘림(이제 컴파일 오류,
+  깨지는 변경). unreleased · docs.md 반영
+- [x] `9f8f6dea` 기본 · `-Dmir -Dno-inline` 전체 시험 통과(1,604). Fable 리뷰가 회귀 하나를 찾음: 음수 리터럴을 고치자 `r64`의
+  `case -5..5`가 조용히 통과해 틀리게 맞음. `r64`는 끝값을 `r64`로 평가하고 부호 없이 비교하도록 고침(같은 뿌리의 기존
+  `case 1..0xffff_ffff_ffff_ffff` 거부도 풀림). 깨지는 동작: 제네릭 안 `case 0..300`이 `byte` 특수화에서 오류, `byte`의
+  `'가'..'힣'`도 오류
+
+## 완료된 작업 (2026-12-16: MIR 리뷰가 찾은 두 경로 공통 결함)
+
+사용자 지시로 등록부의 열린 결함을 고쳤다. 모두 트리 · MIR 두 경로 같음, 기본 · `-Dmir -Dno-inline` 전체 시험 통과.
+
+- [x] `f8f34144` N-90 `if` 식 결과가 갈래의 조기 반환 · cancel에서 해제됨(crash). N-91 갈래 결과(`!else` · `?else` · `if` · `or`)가
+  리터럴 필드에서 cancel 때 샘: `sema_expr.takeHiddenResult`(9곳). N-92 `^T{...}` 상자를 필드 계산 뒤에 만듦(트리만). N-88 호출 결과
+  `cunion` case 읽기, 같이 임시 값의 필드 대입(`mk().a = 3`, `+= `)을 컴파일 오류로(깨지는 변경, docs.md에 적음)
+- [x] `2985f571` N-89 `cunion` case의 스택 포인터 표시(`mark_stack_ptr_bytes`의 `c_union`, 조건 없음)
+- [x] `d1f507ea` N-87 `^Dyn` 수신자 · `Func` callee를 인자가 바꾸면 UAF: `sema_call.holdCallee`(`project_eval_order.md` 끝 절).
+  `-Dmir -Dno-inline` 전체 시험 통과(1,597)
+- Fable 리뷰(커밋마다 하나) 반영:
+  - `a4f723aa` N-89: 결함 없음. 시험에 중첩 · 래핑 cunion을 더하고 docs.md에 정수 case 제약을 적음
+  - `9bf61501` N-87: `^T` 필드를 지역 루트로 분류하던 것(별칭 · 전역으로 바꾸면 UAF), 인자 전 `&&` 빌림, 인자 0개 호출과
+    연산자 경로의 trait 호출. 기본 · `-Dmir -Dno-inline` 전체 통과(1,597)
+  - `dcd63cb1` f8f34144: 갈래 결과 이동 표시를 관리 타입만, 잡을 때 그 숨은 지역을 다시 살림(`Local.branch_result`, 130개에서
+    지역 한도에 걸리던 회귀). `mk().i.a += 3` 거절, 임시 값 안 배열 원소 대입 거절(새 오류 'Cannot assign to an element of a
+    temporary value. ...'). 기본 · `-Dmir -Dno-inline` 전체 통과(1,600). 남음: `two()[0].a = 3`(값 배열 결과의 원소 필드)이 조용히 통과(기존 구멍, N-88 줄에 적음)
+- tars-agent · cyber.nvim: 반영할 것 없음(새 오류 문구 둘, 문법 변화 없음, tars-agent 문서에 해당 절 없음)
+
+## 완료된 작업 (2026-12-14: 0.5.10 뒤 코드 리뷰와 0.5.11 준비)
+
+카테고리별 Fable 리뷰 다섯(빌림 · 네이티브 std · `.cy` std · 컴파일러/VM · 동시성)과 고침 리뷰 둘. 재현 파일은
+`/private/tmp/claude-501/s/189295535154/scratchpad/review_*`, `fixrev_cases`, `fixrev2_cases`.
+
+- [x] `700fd018` `no_proxy=':80'` panic, 빈 zstd 입력 성공 → `Corrupt`
+- [x] `15baec79` fiber 안 `net.connect`가 취소되면 fd 누수(라운드마다 ~100개). `Conn`에 담아 소멸자가 닫음
+- [x] `eb0ab3ec` · `a3751ce6` · `3f1375ab` N-46 오탐: `&self` · `scope` 주인의 prev · best 루프, 중첩 `for`는 다시 받음
+  (`loopKeepsHeldBorrow`가 `gained`와 `firstHiddenHolder` 뒤 지역을 건너뜀). 주인을 읽기만 하는 인덱스 루프를 받는 텍스트
+  판정(`isReadOnlyUse`)은 리뷰 두 번이 우회(`xs[0] << v`, 탭 대입, `&&(xs[0])`, 구조 분해 대입, 괄호 수신자, `type str` 가림)를
+  재현해 되돌렸다. 인덱스 루프는 깨지는 변경으로 노트에 적음
+- [x] `4c83fce0` 성능 blocker: N-18 뒤 raw 포인터 인자에도 `@borrow_push`가 붙어 core 템플릿이 최대 3.7배 느렸다. 0.5.10 수준 회복
+- [x] `53497ee7` 큰 리터럴 오류를 리터럴 위치에서, 갈래 256개 이상 `switch` · `case` · enum panic 고침(IR 필드 u32), choice는 256개까지
+- [x] `1e4b4e61` · `7aaa37bf` std minor: url `[zz]` · `[:]`, glob 닫히지 않은 `{`, csv float 넘침 · BOM, macOS `cache_dir` 상대 HOME,
+  `parse_args`의 `-inf`, `term.paint` 재개
+- [x] `a5a79cef` 이름 세기가 보간 안 문자열 `'%{f('}')}'`의 `}`에서 끝나 N-46 우회 · 'Internal error'(0.5.10부터)
+- [x] 릴리스 노트 `docs/releases/0.5.11.md`(요약 · 호환성 새로 씀, 본문은 unreleased 절), 버전 세 곳
+
+## 1단계 진행 기록 (HANDOFF "지금 하던 일: 중간 IR(MIR) 도입"에서 옮김)
+
+- 2026-12-14 ~ 15 조각(계획 8절 "네 번째" ~ "여섯 번째 조각"과 그 리뷰 절): 관리되는 값(`^T` · `str` · 구조체 전부, `drop`
+  terminator, `retain`, `str` 내장 `intrinsic`, `&x.f`) `44ea47b1`, 옵션 · choice · `Result`(`init_case`, `unwrap_nz` ·
+  `unwrap_addr`, `release_opt`) `1cc823b8`, 리뷰 반영(`lift(init)` 상자에 바로, scratch는 `liveTop`부터) `c6a51d17`, 벡터 · enum ·
+  포인터 비교 · `-> never` `e6d037ce`, 큰 순서 복사는 트리 경로 `da798426`, 컴파일 시간 빠른 고침 `df87dc70`.
+- 2026-12-15 조각(계획 8절 "일곱 번째" · "여덟 번째 조각"): 함수 포인터 · 함수 union 호출과 값(`0d28ff58`), 재해석 읽기
+  (`Ptr`를 `Raw`로 읽는 `deref`) · `&(as[T] x)` · 버리는 `!void`(`cc42b321`). Fable 리뷰는 MIR만의 버그 없음, 공통 버그 N-76 등록.
+  "아홉 번째 조각": `extern` 호출 · extern 함수 포인터(callee `extern_ptr`), `-v` 추적의 디스패치 `call_host` panic 고침(`7932f7c9`).
+  Fable 리뷰는 MIR만의 버그 없음, 두 경로 공통의 기존 결함 N-77(extern 콜백 안 스택 성장 crash) · N-78(본문 있는 `#[extern]` 함수의 직접 호출이 EvalError) 등록.
+- "열 번째 조각"(2026-12-15): 전역(`global` · `set_global` · 필드 · `&G`) `b00d9f20`. Fable 리뷰 반영 `4e206247`: 이항 연산 ·
+  비교의 왼쪽이 포인터를 거친 자리면 오른쪽 호출 전에 읽고(`lowerLeft`), 전역에서 닿는 받는 쪽 포인터는 먼저 읽는다(`isPlacePath`).
+  같은 날 트리 경로의 받는 쪽 포인터 읽기 시점도 플랫폼마다 같게 고침 `9fff680f`(wasm에서만 `call_struct_places.cy` 실패,
+  N-64, `project_eval_order.md` "받는 쪽 포인터"). 공통 기존 문제 N-79 · N-80 등록.
+- "열한 번째 조각"(2026-12-15): `void` 값(지역 · 매개변수 · 호출 결과 · `Ptr[void]` 읽기 · `?void` init · `void` 인자)
+  `cbf7d901`, 리뷰 반영(`?void` 태그는 상수만, `void` 필드 `init`의 죽은 상수 없앰) `5477dc9c`. Fable 리뷰는 MIR만의 버그 없음, 공통 기존 버그 N-81(`void` 인자 평가 순서 · cancel 누수, `sema_move.seqPushEntry`) · N-82(`void` 전역 컴파일러 panic) 등록. 같은 날 `==`의 error · 오류 집합 · `symbol` · 함수 포인터 `46c93f16`(Fable 리뷰 버그 없음). `void` 자리에 주는 값은 `lowerVoid`로 평가만 하고 대입을 내지 않는다. 모든 파일의 core `@send[void]` ·
+  `@send_bytes[void]` · `Future[void].@receive`가 MIR로 내려간다. 고유 (함수, 미지원 사유) 쌍 390 → 282.
+- "열두 번째 조각"(2026-12-16): 람다 몸체(클로저 지역 = callee 칸, 캡처 값은 `capN` 투영, `captured` 명령)와 람다 값
+  (`func_ptr` · `closure` rvalue, 사본 캡처는 `move`로 `owned_capture_bit`). 계획 8절 "열두 번째 조각". 시험
+  `functions/call_closure_values.cy`. 람다 미지원 사유 206 → 0, 고유 (함수, 미지원 사유) 줄 282 → 219. Fable 리뷰는 MIR만의 버그 없음. 반영:
+  캡처 레지스터 0x8000 이상을 두 경로 모두 컴파일 오류로(`emit.checkCaptureReg`, 트리 경로는 segfault였음), 빠져 있던
+  `call_void_values.cy` 등록. 공통 기존 버그 N-83(pinned 클로저의 함수 포인터 사본 누수) · N-84(캡처 `^T` 필드의 `&&`) ·
+  N-85(캡처 변수의 주소 · 대입이 내부 문구) 등록.
+- "열세 번째 조각"(2026-12-16): trait 객체(`&Dyn[T]` · `^Dyn[T]`, 레지스터 둘)와 trait 호출(callee `trait`) `a52335d3`. 계획 8절
+  "열세 번째 조각". 시험 `functions/call_trait_values.cy`. `declare_local Borrow` 미지원 사유가 없어졌다. 같은 커밋에서 두 경로 공통의
+  N-86(스택이 옮겨진 뒤 `&Dyn[T]` 수신자가 해제된 스택을 가리킴, write after free)을 고침(`bc_emit.mark_stack_ptr_bytes`). Fable
+  리뷰는 이 조각의 MIR 버그 없음. 반영: MIR 호출 지점의 반환 칸 표시(`mir_bc.markSiteSlot`, 앞 조각부터의 MIR 결함), 공통 N-87 등록.
+  재현 파일 `/private/tmp/claude-501/s/277647973355/scratchpad/review_trait/t`.
+- "열네 번째 조각"(2026-12-16): `cunion` 값 · `init`, 필드 읽기의 choice 태그(`int` → enum)와 `cunion` case, 크기 0 구조체의
+  `^T{}` `e18f8d16`. 시험 `types/cunion_values.cy`. `field` 미지원 사유 66 → 0(core `@destruct` · `@copy` · `@eq`). 크기 0 벡터
+  (`[0]int`, core `**`)와 크기 0 구조체 지역은 남김. Fable 리뷰는 MIR만의 버그 없음, 공통 기존 결함 N-88 · N-89 등록(뒤에 고침). 같은 날 돌아오지 않는 호출의 대입(`x := r !else fail(..)`) `f68af7cc`:
+  `set_local` 미지원 사유 57 → 0(예제 `main` 29 포함). Fable 리뷰는 MIR 버그 없음, 공통 N-90 · N-91을 찾음(고침).
+- 2026-12-16 집계(`-Dmir -Dno-inline`, 열세 번째 조각 뒤): `fiber_resume` 1,562 · `await_` 887 · `suspend_` 94 · `field` 66 ·
+  `gen_next` 64 · `set_local` 57(`main` 29, `@index` 9) · `parameter type FnTuple` 54 · `gen_end void` 33 · `return type Vector` 26 ·
+  `call` 17 · `call of a generator` 15. 집계는 `-v` 출력이 커서 약 10분, `rg -a`로 거른다.
+- `src/test` · 예제 전체(`-Dmir -Dno-inline`)에서 트리 경로에 남는 미지원 사유(람다 뒤, 파일마다 센 수): `fiber_resume` 1,554 ·
+  `await_` 883(core의 `run` · `await`가 파일마다), `suspend_` 94, `declare_local Borrow` 84, `field` 66(`@destruct` · `@copy` ·
+  `@eq`), 제너레이터 `gen_next` 64 · `gen_end` 33, `set_local` 56(`main` 28, `@index` 9), `parameter type FnTuple` 54,
+  `return type Vector` 26, `parameter type Ref` 21, `call` 20. 집계 방법은 `fd -e cy . src/test examples | xargs -P 6`로
+  `cyber -v compile`(Debug `-Dmir -Dno-inline`)의 'stays on the tree IR' 줄을 모은다(`meta/ct_eval_work_error.cy`는 Debug에서 매우 느려 뺀다).
+- `-Dmir -Dno-inline`에서 예제 셋(`fmt` · `port_scanner` · `collatz`) 함수 약 1,900개 중 트리 경로에 남는 것 31개(`void` 조각 뒤).
+- `zig build test -Dmir -Dno-inline`에서 `concurrency/scope_timeout.cy`가 다른 무거운 작업과 겹치면 시간 문제로 가끔 실패한다(단독으로는 통과).
+- Fable 리뷰: 모든 조각 반영 끝. 벡터 조각 리뷰는 MIR만의 버그 없음, 두 경로 공통 버그 3건 중 N-68(관리 자리 대입의 이중
+  평가 · double free)은 N-66과 함께 고침. 2026-12-15에 N-74(`^T` 수신자의 `@set_index` · `@set` 이중 호출) `194bdb78` · `03b6fa14`,
+  N-72(전역 · 되살린 멤버 대입 순서) `36a6560a`, 리뷰가 찾은 N-75(부분 이동 상태를 cancel pad 서명에 넣음) `03b6fa14`를 고쳤다.
+  남은 공통 버그는 등록부 N-65 · N-67 · N-69 ~ N-71 · N-73.
+- 컴파일 시간: 인라인 켠 기본 빌드끼리는 fmt `cyber compile` 22.2 → 22.8 ms(+2.8%)로 예산 5% 안(2026-12-15, `a4b74347`).
+  인라인 끈 빌드끼리는 +10.4%. MIR 고유 비용(내리기 약 480, 배정 약 430 샘플)이 고르게 퍼져 있어 작은 고침으로는 더 줄지 않는다.
+  2단계(MIR 인라인, 인자 칸 합치기)에서 다시 본다. `6a3cbe44` 선형 주사 배정, `5e1513eb` 함수 사이 버퍼 재사용(`Compiler.mir_cache`) · 정렬 없는 배정 ·
+  고정점 라운드 줄이기. 인라인 끈 빌드끼리 fmt `cyber compile` +16.5% → +10.9%, 실행(덤프 없음) +14.1% → +11.5%, 예산 5%.
+  기록은 계획 8절 "컴파일 시간 줄이기". Fable 리뷰 버그 없음. 할당 줄이기는 한계에 왔고 지점 배치 증분화는 효과가 없어 되돌렸다.
+  남은 MIR 고유 비용: 내리기 약 530, 배정 약 420(데이터 흐름 · 구간 약 270), `setSiteLayout` 약 150 샘플(fmt 500회). 다음 후보는
+  패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
+  프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes): `src/tools/profile/record.sh <bin> <out-dir>`(500회 기록 · 집계),
+  `children.py`, `leaf.py`, `callers.py --skip-alloc`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
+- 그 뒤 덮는 범위(2026-12-17 열아홉 번째 조각 뒤): 큰 피연산자(`call_large_struct_frame.cy`, 2단계)뿐. 다음은 1단계 완료 기준
+  (계획 4절: 기본 · `-Dmir` 두 번 시험, 누수 0, trace 일치, 벤치 ±3%) 점검과 `-Dmir`을 기본으로 켤지 결정, 그다음 2단계.
+- 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
+

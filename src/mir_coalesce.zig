@@ -151,7 +151,7 @@ const Coalescer = struct {
     l: *Lists,
     info: Info = .{},
 
-    /// Records a read of `x` when it is a dense local: `dense` is all `none` while the copies are looked for.
+    /// Records a read of `x` when it is a dense local.
     fn read(self: *Coalescer, x: LocalId) !void {
         if (self.l.dense.items[x] != none) try self.l.uses.append(self.alloc, x);
     }

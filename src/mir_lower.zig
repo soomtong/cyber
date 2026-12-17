@@ -1392,6 +1392,7 @@ const Lowerer = struct {
             return error.MirUnsupported;
         }
         const params = block.params[0..func.sig.params_len];
+        if (call.numArgs != params.len) return error.MirUnsupported;
         for (params) |param| {
             if (!isValue(param.declType) and !isVoid(param.declType)) {
                 self.fail = "inline parameter type";
@@ -1466,6 +1467,7 @@ const Lowerer = struct {
         self.scopes.items.len = saved_scopes;
         self.ir_locals.items.len = local_start;
         self.cur = ctx.end;
+        // The move to the destination is the caller's code (the `defer` restores the rest).
         self.inline_ctx = parent;
         self.site = saved_site;
         if (dest) |d| {

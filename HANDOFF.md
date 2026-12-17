@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-17): MIR 1단계 범위 넓히기 끝(큰 피연산자만 남음), 다음은 1단계 완료 점검
+# HANDOFF (2026-12-17): MIR 2단계 시작, 인라인 끝. 다음은 복사 전파
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -21,6 +21,23 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `hash.file`)를 태그 전에 고쳤다(`68cfab2e` · `2d209286`). 다음 릴리스 전에는 master CI가 녹색인지 먼저 본다.
 - cyber.nvim `a55834d` · tars-agent `c3d5228` push함. cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
   하나가 이 변경 전에도 실패함(원인 미조사).
+
+## 완료된 작업 (2026-12-17 밤: MIR 2단계 인라인)
+
+사용자 결정(2026-12-17): 1단계 완료 점검 대신 2단계로, 인라인부터. 계획 8절 "2단계 ... 첫 조각".
+
+- [x] `e27b840f` lowering 중 인라인(`mir_lower.lowerInline`, 조건은 트리와 같음). callee pad → 호출 pad 사슬, `inline_sites` 구간은
+  `mir_bc.enterSite`. 인라인 켠 `-Dmir`에서 예제 셋의 모든 함수가 MIR로 간다. 시험 `functions/inline_cancel.cy`. 세 빌드 전체 시험 ·
+  `task verify` 통과, Fable 리뷰 버그 없음(트리만의 N-96 등록)
+- 명령 수는 트리 대비 +6 ~ +13%(매개변수 · 반환 임시의 `mov` 사슬, `&local` 인자 바인딩 없음). 다음 조각 복사 전파가 없앨 몫
+
+## 다음 할 일 (MIR 2단계)
+
+1. 복사 전파 · 블록 이어 붙이기(계획 4절 2단계 3번): 호출 결과 → 임시 → 목적지의 `mov` 사슬, 인라인 매개변수 바인딩, `goto`만 있는
+   블록. `mir_bc.forwardLen`은 같은 블록의 이웃 문장만 본다. `p = &x`(한 번만 정의, 대입 · 주소 없음)면 `p.*.f`를 `x.f`로(트리의
+   `addr_of_local_arg`).
+2. 그다음 SROA(`project_bc_register_fields.md`, `fold_rec_offset`), 그리고 bc_gen의 같은 최적화 지우기. 완료 기준: 벤치 본문 시간이
+   1단계와 같거나 낫고 컴파일 시간 예산 안.
 
 ## 완료된 작업 (2026-12-17 밤: MIR `[..N]T` · 크기 0 전역)
 

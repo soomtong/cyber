@@ -764,9 +764,22 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   제 pc를 cancel site로 쓰면(인자 없는 호출) `cancel_table`에 같은 pc가 둘 생기고 `thread.get_cancel_pad`는 아무것이나 고른다. 두
   pad가 늘 같아 지금은 문제가 없다(두 경로 공통).
 
+열아홉 번째 조각(2026-12-17): `[..N]T`와 크기 0 전역의 대입
+
+- 크기 0 전역의 `set_global`: 값만 평가한다(`lowerVoid`). 전역 주소는 읽지 않는다(트리 경로는 주소를 계산하고 0바이트를 쓴다).
+- `[..N]T`(`partial_vector`)를 값 타입으로(`isValue`). `init`은 길이(`i64`, 0) 뒤 원소(8부터)를 `init` aggregate로 내고,
+  `mir_bc.initFields`가 그 배치를 준다. 나머지는 `push_struct_init_to`가 0으로 채운다(트리 `gen_init_to`와 같은 `memsetz`).
+- 같이 찾은 두 경로 공통 결함 N-95: `[..N]&T`의 원소가 스택 이동 때 고쳐지지 않았다(`mark_stack_ptr_bytes` · `may_hold_stack_ptr`에
+  `partial_vector`가 없었음). 고침 `fd84fce1`, 시험 `types/partial_vector_stack_grow.cy`.
+- 이로써 `src/test` · 예제에서 트리 경로에 남는 함수는 `large operand before a call`의 둘(`call_large_struct_frame.cy`)뿐이다.
+- Fable 리뷰: 두 커밋 모두 버그 없음(소멸자 원소의 덮어쓰기 · 오류 전파, `[..N]&T`를 struct 필드 · option · 인자 · 반환 칸 ·
+  fiber에 두고 스택 성장, `[..8000]int`, 크기 0 전역 모든 꼴). 시험 밖에서 트리 경로에 남는 꼴: 크기 0 전역 읽기('global E'),
+  소멸자 있는 크기 0 전역 대입, `&[..N]T`의 `Ptr[T]` 변환('add'). 두 경로 공통 제약: 관리 원소 `[..N]T`의 복사(`q := pv`)는
+  실행 시간 'Unsupported: [..3]str'(core `@copy`에 `partial_vector` 갈래 없음).
+
 남은 것(덮는 범위를 넓힐 순서)
 
-1. 위 집계의 셋: 크기 0 전역의 `set_global`, `PartialVector` 지역, 큰 피연산자(2단계).
+1. 큰 피연산자(`large operand before a call`, 2단계에서 인자 칸에 바로 평가).
 2. 남은 `mov`: 피연산자 자리의 재해석(`as[Raw] x`)이 임시와 `mov`를 남긴다(`int.umul` · `Ptr[T].+`가 명령 2개 늘어남). 호출 인자는
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의
    배정으로는 미리 정할 수 없다. 2단계 복사 전파나 레지스터 합치기(coalescing)로 없앤다.

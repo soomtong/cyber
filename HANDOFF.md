@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-17): MIR 1단계 범위 넓히기(await · fiber까지), 남은 것은 셋
+# HANDOFF (2026-12-17): MIR 1단계 범위 넓히기 끝(큰 피연산자만 남음), 다음은 1단계 완료 점검
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-14에 옮긴
 일곱 번째 세션). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -21,6 +21,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `hash.file`)를 태그 전에 고쳤다(`68cfab2e` · `2d209286`). 다음 릴리스 전에는 master CI가 녹색인지 먼저 본다.
 - cyber.nvim `a55834d` · tars-agent `c3d5228` push함. cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
   하나가 이 변경 전에도 실패함(원인 미조사).
+
+## 완료된 작업 (2026-12-17 밤: MIR `[..N]T` · 크기 0 전역)
+
+계획 8절 "열아홉 번째 조각".
+
+- [x] `fd84fce1` N-95 고침(두 경로 공통): `[..N]&T`의 원소가 스택 이동 때 고쳐지지 않음. 시험 `types/partial_vector_stack_grow.cy`, unreleased 반영
+- [x] `fbbbd5c6` `[..N]T` 값 · `init`, 크기 0 전역의 `set_global`을 MIR로. 이제 트리 경로에 남는 함수는 `large operand before a call` 둘뿐. 세 빌드 전체 시험 · `task verify` 통과, Fable 리뷰 버그 없음
 
 ## 완료된 작업 (2026-12-17 저녁: MIR await · suspend · fiber_resume)
 
@@ -218,8 +225,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   패스 줄이기: 구조화된 트리 IR에서 내리기가 지역 구간을 바로 내 고정점 없애기, 인자 칸 합치기(`mov` +2,700, 2단계 항목과 겹침).
   프로파일은 `-Dstrip=false` 빌드를 xctrace로(dev-notes): `src/tools/profile/record.sh <bin> <out-dir>`(500회 기록 · 집계),
   `children.py`, `leaf.py`, `callers.py --skip-alloc`. 출력 비교는 `bc_norm.py diff`의 'changed' 수로(종료 코드는 늘 0). 측정은 다른 무거운 작업이 없을 때.
-- 그 뒤 덮는 범위(2026-12-17 열여덟 번째 조각 뒤): 크기 0 전역의 `set_global`(`vars/global_empty.cy`), `PartialVector` 지역
-  (`core/Slice.cy` · `core/PartialVector.cy`의 main), 큰 피연산자(2단계). 그다음은 1단계 완료 기준(계획 4절) 점검과 2단계.
+- 그 뒤 덮는 범위(2026-12-17 열아홉 번째 조각 뒤): 큰 피연산자(`call_large_struct_frame.cy`, 2단계)뿐. 다음은 1단계 완료 기준
+  (계획 4절: 기본 · `-Dmir` 두 번 시험, 누수 0, trace 일치, 벤치 ±3%) 점검과 `-Dmir`을 기본으로 켤지 결정, 그다음 2단계.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 - 확인 명령
   - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는
@@ -274,6 +281,8 @@ ip_country) 모두 끝.
 ## 열린 구멍 · 작은 할 일
 
 - 빌림: 제네릭 함수의 빌림(`project_borrow_model.md`). 지역에 담은 빌림의 실행 시간 표시는 N-1로 끝.
+- 관리 원소 `[..N]T`의 복사(`q := pv`, `[..3]str`)가 실행 시간 'Unsupported: [..3]str'(core `@copy`에 `partial_vector` 갈래 없음).
+  컴파일 오류로 막거나 원소 복사를 더할 것.
 - `Span`의 빌림 순회(`for v[..] |&e|`)가 없다. 지금은 `&v[i]`.
 - F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
   `Array` · `[N]T` 판.

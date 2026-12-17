@@ -19,6 +19,7 @@ const mir = cy.mir;
 const bt = cy.types.BuiltinTypes;
 const emit = @import("bc_emit.zig");
 const mir_lower = @import("mir_lower.zig");
+const mir_coalesce = @import("mir_coalesce.zig");
 const bc_gen = @import("bc_gen.zig");
 const log = cy.log.scoped(.mir_bc);
 
@@ -101,8 +102,16 @@ pub const Cache = struct {
     cancel_sites: std.ArrayList(Gen.CancelSite) = .empty,
     init_fields: std.ArrayList(cy.types.Field) = .empty,
     order_scratch: mir.OrderScratch = .{},
+    coalesce: mir_coalesce.Lists = .{},
+    eligible: std.ArrayList(bool) = .empty,
+    group: std.ArrayList(LocalId) = .empty,
+    lead: std.ArrayList(LocalId) = .empty,
 
     pub fn deinit(self: *Cache, alloc: std.mem.Allocator) void {
+        self.coalesce.deinit(alloc);
+        self.eligible.deinit(alloc);
+        self.group.deinit(alloc);
+        self.lead.deinit(alloc);
         if (self.body) |*b| b.deinit();
         self.lower.deinit(alloc);
         self.regs.deinit(alloc);
@@ -178,6 +187,9 @@ const Gen = struct {
     cancel_sites: std.ArrayList(CancelSite) = .empty,
     /// The register size of each local.
     sizes: []u32 = &.{},
+    /// The local whose registers each local takes (`mir_coalesce.zig`): itself, the member of its group that the
+    /// linear scan gives registers to, or a parameter.
+    lead: []LocalId = &.{},
     /// Whether each local may hold a pointer into the stack (`emit.may_hold_stack_ptr`): the site layouts skip the
     /// others.
     stack_ptrs: []bool = &.{},
@@ -556,10 +568,43 @@ const Gen = struct {
             }
         }
 
-        // Linear scan: by start, the lowest registers that no range still running holds. Two locals share registers
-        // only when their ranges do not meet, so they are never live at one point of the body. In the side code two
-        // locals of the body can share them while both may be live, but the side code uses neither (`checkSideUses`).
+        // Coalescing (`mir_coalesce.zig`): the members of a group take the registers of its lead, a parameter or the
+        // member whose range starts first, and the lead's range becomes the hull of theirs.
         const first = body.firstFree();
+        const eligible = try take(bool, alloc, &cache.eligible, nl);
+        for (eligible, 0..) |*e, x| {
+            e.* = if (x == 0)
+                false
+            else if (x <= body.num_params)
+                true
+            else if (x < first)
+                false
+            else
+                ranges[x].start != none and ranges[x].start < side_pos and self.sizes[x] > 0;
+        }
+        const group = try take(LocalId, alloc, &cache.group, nl);
+        try mir_coalesce.coalesce(alloc, .{
+            .body = body,
+            .order = order,
+            .eligible = eligible,
+            .sizes = self.sizes,
+            .stack_ptrs = self.stack_ptrs,
+        }, &cache.coalesce, group);
+        const lead = try take(LocalId, alloc, &cache.lead, nl);
+        self.lead = lead;
+        for (lead, 0..) |*ld, x| ld.* = @intCast(x);
+        for (group, 0..) |g, x| {
+            if (g >= first and LiveRange.lessThan({}, ranges[x], ranges[lead[g]])) lead[g] = @intCast(x);
+        }
+        for (group, 0..) |g, x| {
+            lead[x] = if (g < first) g else lead[g];
+            if (lead[x] != x and lead[x] >= first) ranges[lead[x]].extend(ranges[x].end);
+        }
+
+        // Linear scan: by start, the lowest registers that no range still running holds. Two locals share registers
+        // only when their ranges do not meet, so they are never live at one point of the body, or when they are in
+        // one group. In the side code two locals of the body can share them while both may be live, but the side
+        // code uses neither (`checkSideUses`).
         var top = base;
         for (ranges[first..]) |r| {
             if (r.start != none) continue;
@@ -585,16 +630,16 @@ const Gen = struct {
         active.items.len = 0;
         var pinned_added = false;
         for (by_start.items) |x| {
-            if (x < first) continue;
+            if (x < first or lead[x] != x) continue;
             const r = ranges[x];
             if (!pinned_added and r.start >= side_pos) {
                 // The first local of the side code: the pinned locals of the body run through all of it.
                 pinned_added = true;
                 var it = pinned.iterator(.{});
                 while (it.next()) |y| {
-                    const p: LiveRange = .{ .start = 0, .end = none, .local = @intCast(y) };
+                    const p: LiveRange = .{ .start = 0, .end = none, .local = lead[y] };
                     var k: usize = 0;
-                    while (k < active.items.len and self.regs[active.items[k].local] < self.regs[y]) k += 1;
+                    while (k < active.items.len and self.regs[active.items[k].local] < self.regs[p.local]) k += 1;
                     try active.insert(alloc, k, p);
                 }
             }
@@ -620,6 +665,9 @@ const Gen = struct {
             while (ins_at < active.items.len and self.regs[active.items[ins_at].local] < reg) ins_at += 1;
             try active.insert(alloc, ins_at, r);
         }
+        for (lead, 0..) |ld, x| {
+            if (ld != x) self.regs[x] = self.regs[ld];
+        }
         self.top = @intCast(top);
         self.reach(top);
     }
@@ -640,6 +688,7 @@ const Gen = struct {
         for (held.items, 0..) |x, i| {
             for (held.items[i + 1 ..]) |y| {
                 if (side and !self.side_locals[x] and !self.side_locals[y]) continue;
+                if (self.lead[x] == self.lead[y]) continue;
                 const xs = self.regs[x];
                 const ys = self.regs[y];
                 if (xs < ys + self.sizes[y] and ys < xs + self.sizes[x]) {
@@ -677,7 +726,7 @@ const Gen = struct {
                 if (x < first or self.sizes[x] == 0) continue;
                 var it2 = live.iterator(.{});
                 while (it2.next()) |y| {
-                    if (y == x or y < first or self.sizes[y] == 0) continue;
+                    if (y == x or y < first or self.sizes[y] == 0 or self.lead[y] == self.lead[x]) continue;
                     if (self.regs[x] < self.regs[y] + self.sizes[y] and self.regs[y] < self.regs[x] + self.sizes[x]) {
                         usable.unset(x);
                         break;
@@ -689,6 +738,7 @@ const Gen = struct {
                 var buf: std.Io.Writer.Allocating = .init(alloc);
                 defer buf.deinit();
                 mir.write(body, &buf.writer) catch {};
+                for (0..nl) |x| buf.writer.print("_{}: %{} x{} lead _{}\n", .{ x, self.regs[x], self.sizes[x], self.lead[x] }) catch {};
                 std.debug.panic("MIR of `{s}`: bb{} stmt {} uses _{}, which shares registers with a local that may be live there\n{s}", .{
                     if (body.func) |f| f.name() else "main", b, si, l, buf.written(),
                 });

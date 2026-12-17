@@ -19,10 +19,22 @@ const conflict = none - 1;
 pub const Lists = struct {
     addr: std.ArrayList(LocalId) = .empty,
     reads: std.ArrayList(u32) = .empty,
+    target: std.ArrayList(u32) = .empty,
+    words: std.ArrayList(usize) = .empty,
+    sets: std.ArrayList(std.DynamicBitSetUnmanaged) = .empty,
+    pred_start: std.ArrayList(u32) = .empty,
+    preds: std.ArrayList(mir.BlockId) = .empty,
+    fill: std.ArrayList(u32) = .empty,
 
     pub fn deinit(self: *Lists, alloc: std.mem.Allocator) void {
         self.addr.deinit(alloc);
         self.reads.deinit(alloc);
+        self.target.deinit(alloc);
+        self.words.deinit(alloc);
+        self.sets.deinit(alloc);
+        self.pred_start.deinit(alloc);
+        self.preds.deinit(alloc);
+        self.fill.deinit(alloc);
     }
 };
 
@@ -80,15 +92,89 @@ pub fn forwardAddrs(alloc: std.mem.Allocator, body: *mir.Body, l: *Lists) !void 
     }
     if (!any) return;
 
-    // `p.*.rest` → `x.rest`, where `p.*` has the type of `x`.
+    // The storage of each target `x` that every path to a point has started and not ended there (a forward
+    // must-analysis over `storage_live` · `storage_dead`, like `mir.verify`): `p.*` is only made `x` where `x` is
+    // there. A pointer can outlive its local in code that is not safe (`Ptr` of a local returned by an inlined call).
+    const target = try take(u32, alloc, &l.target, nl);
+    @memset(target, none);
+    var nt: u32 = 0;
+    for (addr) |x| {
+        if (x == none or x == conflict or target[x] != none) continue;
+        target[x] = nt;
+        nt += 1;
+    }
+    const blocks = body.blocks.items;
+    const nb = blocks.len;
+    const words_per = (nt + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
+    const words = try take(usize, alloc, &l.words, words_per * (nb + 2));
+    @memset(words, std.math.maxInt(usize));
+    const sets = try take(std.DynamicBitSetUnmanaged, alloc, &l.sets, nb + 2);
+    for (sets, 0..) |*set_, i| set_.* = .{ .bit_length = nt, .masks = words[i * words_per ..].ptr };
+    const outs = sets[0..nb];
+    var cur = sets[nb];
+    var entry = sets[nb + 1];
+    entry.setRangeValue(.{ .start = 0, .end = nt }, false);
+    for (0..first) |x| {
+        if (target[x] != none) entry.set(target[x]);
+    }
+    // The predecessors of each block, in one list.
+    const pred_start = try take(u32, alloc, &l.pred_start, nb + 1);
+    @memset(pred_start, 0);
+    for (blocks) |*block| {
+        var it = block.term.?.successors();
+        while (it.next()) |succ| pred_start[succ + 1] += 1;
+    }
+    for (1..nb + 1) |i| pred_start[i] += pred_start[i - 1];
+    const preds = try take(mir.BlockId, alloc, &l.preds, pred_start[nb]);
+    const fill = try take(u32, alloc, &l.fill, nb);
+    @memcpy(fill, pred_start[0..nb]);
+    for (blocks, 0..) |*block, b| {
+        var it = block.term.?.successors();
+        while (it.next()) |succ| {
+            preds[fill[succ]] = @intCast(b);
+            fill[succ] += 1;
+        }
+    }
+    const Live = struct {
+        fn blockIn(b: usize, cur_: *std.DynamicBitSetUnmanaged, entry_: *const std.DynamicBitSetUnmanaged,
+            outs_: []std.DynamicBitSetUnmanaged, ps: []const mir.BlockId) void {
+            cur_.setRangeValue(.{ .start = 0, .end = cur_.bit_length }, true);
+            if (b == mir.entry_block) cur_.setIntersection(entry_.*);
+            for (ps) |p| cur_.setIntersection(outs_[p]);
+        }
+        fn apply(stmt: *const mir.Stmt, tgt: []const u32, cur_: *std.DynamicBitSetUnmanaged) void {
+            switch (stmt.kind) {
+                .storage_live => |x| if (tgt[x] != none) cur_.set(tgt[x]),
+                .storage_dead => |x| if (tgt[x] != none) cur_.unset(tgt[x]),
+                else => {},
+            }
+        }
+    };
+    changed = true;
+    while (changed) {
+        changed = false;
+        for (blocks, 0..) |*block, b| {
+            Live.blockIn(b, &cur, &entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
+            for (block.stmts.items) |*stmt| Live.apply(stmt, target, &cur);
+            if (!cur.eql(outs[b])) {
+                outs[b].setRangeValue(.{ .start = 0, .end = nt }, false);
+                outs[b].setUnion(cur);
+                changed = true;
+            }
+        }
+    }
+
+    // `p.*.rest` → `x.rest`, where `p.*` has the type of `x` and the storage of `x` is live.
     var rewrote = false;
-    for (body.blocks.items) |*block| {
+    for (blocks, 0..) |*block, b| {
+        Live.blockIn(b, &cur, &entry, outs, preds[pred_start[b]..pred_start[b + 1]]);
         for (block.stmts.items) |*stmt| {
             var it: PlaceIter = .{ .stmt = stmt };
-            while (it.next()) |use| rewrote = forward(body, addr, use.place) or rewrote;
+            while (it.next()) |use| rewrote = forward(body, addr, target, &cur, use.place) or rewrote;
+            Live.apply(stmt, target, &cur);
         }
         var it: PlaceIter = .{ .term = &block.term.? };
-        while (it.next()) |use| rewrote = forward(body, addr, use.place) or rewrote;
+        while (it.next()) |use| rewrote = forward(body, addr, target, &cur, use.place) or rewrote;
     }
     if (!rewrote) return;
 
@@ -147,10 +233,12 @@ fn copyAddr(addr: []const LocalId, op: mir.Operand) LocalId {
     };
 }
 
-fn forward(body: *const mir.Body, addr: []const LocalId, p: *mir.Place) bool {
+fn forward(body: *const mir.Body, addr: []const LocalId, target: []const u32, live: *const std.DynamicBitSetUnmanaged,
+    p: *mir.Place) bool {
     if (p.proj.len == 0 or p.proj[0] != .deref) return false;
     const x = addr[p.local];
     if (x == none or x == conflict) return false;
+    if (!live.isSet(target[x])) return false;
     const ptr_t = body.locals.items[p.local].type;
     const child = ptr_t.getRefLikeChild() orelse return false;
     if (child != body.locals.items[x].type) return false;

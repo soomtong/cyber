@@ -1179,16 +1179,9 @@ pub fn pushFuncBlockCommon(c: *Chunk, params: []align(1) const ir.FuncParam, fun
     try pushProc(c, .func, src_chunk, func, func.name(), node);
 
     // `reserveFuncRegs` may emit copy and box insts.
-    var ret_t = func.sig.ret;
-    if (func.info.generator) {
-        const gen_t = ret_t.cast(.pointer).child_t;
-        const val_t = gen_t.sym().instance.?.params[0].asPtr(*cy.Type).cast(.func_ptr).sig.ret;
-        const next_t = try cy.sema.getOptionType(c, val_t);
-        if (next_t.size() > ret_t.size()) {
-            ret_t = next_t;
-        }
-    }
-    try reserveFuncSlots(c, params, ret_t);
+    // A generator's return slot also holds the `?T` of its `yield`s. A caller sizes the slot by the return type
+    // (`callRetSlotType`): it can not tell a generator from a function that returns one (N-97).
+    try reserveFuncSlots(c, params, try callRetSlotType(c, func.sig.ret));
 }
 
 /// What `beginFunc` leaves for `endFunc`.

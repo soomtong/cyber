@@ -70,6 +70,12 @@ pub const Lists = struct {
         return false;
     }
 
+    /// Whether the analysis covers `x`: a local whose address is taken is not, as a write or a read through a pointer
+    /// is not seen.
+    pub fn covers(self: *const Lists, x: LocalId) bool {
+        return self.live_in.len != 0 and self.dense.items[x] != none;
+    }
+
     /// Whether the value of `x` may be needed at the start of block `b`. True for a local the analysis did not
     /// cover.
     pub fn liveIn(self: *const Lists, b: BlockId, x: LocalId) bool {

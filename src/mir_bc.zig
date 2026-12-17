@@ -36,7 +36,10 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
     const body = &cache.body.?;
     if (!try mir_lower.lowerFuncBlock(c, stmt, body, &cache.lower)) return false;
 
-    if (cy.Trace) try verifyBody(c, body, stmt.func.name());
+    if (cy.Trace) {
+        try verifyBody(c, body, stmt.func.name());
+        dumpBody(c, body, stmt.func.name());
+    }
 
     const func = stmt.func;
     const start = try emit.beginFunc(c, func, stmt.params[0..func.sig.params_len], node);
@@ -56,7 +59,10 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .main, null, stmt.base.node);
     const body = &cache.body.?;
     if (!try mir_lower.lowerMainBlock(c, stmt, body, &cache.lower)) return false;
-    if (cy.Trace) try verifyBody(c, body, "main");
+    if (cy.Trace) {
+        try verifyBody(c, body, "main");
+        dumpBody(c, body, "main");
+    }
 
     try emit.pushProc(c, .main, c.id, null, "main", node);
     try emit.reserveMainRegs(c);
@@ -68,6 +74,18 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
     try emit.popProc(c);
     c.buf.main_pc = @intCast(main_pc);
     return true;
+}
+
+/// Trace builds: prints the MIR of the functions named by the environment variable `CYBER_MIR_DUMP` (`main` for a
+/// main block).
+fn dumpBody(c: *Chunk, body: *const mir.Body, name: []const u8) void {
+    if (!@import("builtin").link_libc) return;
+    const want = std.c.getenv("CYBER_MIR_DUMP") orelse return;
+    if (!std.mem.eql(u8, std.mem.span(want), name)) return;
+    var buf: std.Io.Writer.Allocating = .init(c.alloc);
+    defer buf.deinit();
+    mir.write(body, &buf.writer) catch {};
+    std.debug.print("{s}\n", .{buf.written()});
 }
 
 fn verifyBody(c: *Chunk, body: *const mir.Body, name: []const u8) !void {
@@ -739,9 +757,11 @@ const Gen = struct {
     }
 
     /// Picks the leads that take a slot of a call's frame (`Want`): the destination of a call, when the old value of
-    /// its group is not needed in the cancel pad (the callee can write the slot before it is cancelled), and an
-    /// argument whose group is not needed after the call (the callee owns its arguments' registers). Only calls of
-    /// the body: the side code keeps its frames above the pinned locals.
+    /// its group is not needed in the cancel pad (the callee can write the slot before it is cancelled) and no
+    /// member's address is taken (the callee writes the slot before it returns, and code that runs after that, like
+    /// a destructor, can read or write the local through a pointer: `s = f(&s)`), and an argument whose group is not
+    /// needed after the call (the callee owns its arguments' registers). Only calls of the body: the side code keeps
+    /// its frames above the pinned locals.
     fn wantFrameSlots(self: *Gen, first: LocalId) !void {
         const c = self.c;
         const alloc = c.alloc;
@@ -768,12 +788,12 @@ const Gen = struct {
             if (call.dest) |d| dest: {
                 if (d.proj.len != 0) break :dest;
                 const ld = lead[d.local];
-                if (ld < first or want[ld].call != none_block or self.sizes[d.local] != shape.slot_size) break :dest;
-                if (call.cancel == .pad) {
-                    var m = ld;
-                    while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
-                        if (lists.liveIn(call.cancel.pad, m)) break :dest;
-                    }
+                if (ld < first or want[ld].call != none_block) break :dest;
+                if (self.sizes[d.local] == 0 or self.sizes[d.local] != shape.slot_size) break :dest;
+                var m = ld;
+                while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
+                    if (!lists.covers(m)) break :dest;
+                    if (call.cancel == .pad and lists.liveIn(call.cancel.pad, m)) break :dest;
                 }
                 want[ld] = .{ .call = b, .off = 0 };
             }
@@ -821,7 +841,8 @@ const Gen = struct {
         const first = self.body.firstFree();
         var start: ?usize = null;
         if (dest) |d| {
-            if (d.proj.len == 0 and self.want[self.lead[d.local]].call == b) start = self.regs[d.local];
+            const w = if (d.proj.len == 0) self.want[self.lead[d.local]] else Want{ .call = none_block, .off = 0 };
+            if (w.call == b and w.off == 0) start = self.regs[d.local];
         }
         if (start == null) {
             for (args) |arg| {

@@ -32,9 +32,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   `yield_end`, deinit 블록은 정상 후속의 첫째(명령 바로 뒤 배치, 재개 오프셋은 fixup). 예제의 제너레이터 · main이 모두 MIR로 가고
   남은 것은 core `await_` · `fiber_resume`뿐. 세 빌드 전체 시험 · `task verify` 통과. Fable 리뷰 반영(deinit 코드를 몸체 뒤에 두면
   긴 제너레이터에서 `jump`가 닿지 않음)
-- [ ] 사용자 결정 대기: 값으로 끝나는 제너레이터(`return v`)를 `for` · `collect()`로 돌리면 다음 `next`가 'Generator is already
-  done.'으로 panic(두 경로 같음, 매뉴얼에 없음). 선택지: `return v` 뒤 `next`가 `none`을 한 번 더 줌 / 제너레이터의 `return v`를
-  컴파일 오류로(`yield v` 뒤 끝내기) / 지금대로 두고 문서화
+- [x] 값으로 끝나는 제너레이터(`return v`): 사용자 결정(2026-12-17)으로 `return v`의 값 다음 `next`가 `none`을 한 번 더 주고
+  끝난다. sema에서 `return v`를 끝내지 않는 `yield` + `set_ret none` + 끝 `yield`로 낸다(`a10eb708`, verify 통과)
 
 ## 완료된 작업 (2026-12-16 밤: MIR main 블록)
 

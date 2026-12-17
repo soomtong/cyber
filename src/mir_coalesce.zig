@@ -1,6 +1,5 @@
 //! Register coalescing for the MIR → bytecode generator (`mir_bc.zig`), step 2 of
-//! `docs/specs/2026-12-14-mid-ir-plan.md`. A copy `d = s` of one local to another (`use`, or a `bitcast` or `trunc`
-//! of the same register size) costs a `mov`. When `d` and `s` never hold different values where both are needed,
+//! `docs/specs/2026-12-14-mid-ir-plan.md`. A copy `d = s` of one local to another (see below) costs a `mov`. When `d` and `s` never hold different values where both are needed,
 //! they can share registers and the `mov` goes away (`bc_emit.push_mov` skips a move to itself).
 //!
 //! - Interference. A backward data flow over the body gives the locals whose value is needed later (value
@@ -14,8 +13,10 @@
 //!   gives one set of registers.
 //! - A parameter keeps the register the call convention gives it, so a group with a parameter takes that register.
 //!   Two parameters never merge. The frame's pointer layout marks the parameters once (`emit.beginFunc`) below the
-//!   registers that a site layout resets, so a member that may hold a stack pointer joins a parameter only when it
-//!   has the parameter's type.
+//!   registers that a site layout resets, so a member joins a parameter only when the layout is right for it too:
+//!   neither may hold a stack pointer, or both may and have one type.
+//! - A copy is a `use` or a `bitcast` between types of one size. Not a `trunc`: an instruction can extend a narrow
+//!   operand in its register, which would change a wider value that shares it.
 
 const std = @import("std");
 const cy = @import("cyber.zig");
@@ -46,6 +47,8 @@ pub const Lists = struct {
     sp_type: std.ArrayList(?*cy.Type) = .empty,
     /// Whether the members of each root that may hold a stack pointer have different types.
     sp_mixed: std.ArrayList(bool) = .empty,
+    /// Whether a member of each root can not hold a stack pointer.
+    no_sp: std.ArrayList(bool) = .empty,
     words: std.ArrayList(usize) = .empty,
     sets: std.ArrayList(std.DynamicBitSetUnmanaged) = .empty,
     uses: std.ArrayList(LocalId) = .empty,
@@ -85,6 +88,7 @@ pub const Lists = struct {
         self.fixed.deinit(alloc);
         self.sp_type.deinit(alloc);
         self.sp_mixed.deinit(alloc);
+        self.no_sp.deinit(alloc);
         self.words.deinit(alloc);
         self.sets.deinit(alloc);
         self.uses.deinit(alloc);
@@ -190,8 +194,10 @@ const Coalescer = struct {
                     .unop => |x| try self.readOperand(x.operand),
                     .cast => |x| {
                         try self.readOperand(x.operand);
-                        // `mir_bc.genAssign` moves these.
-                        if (x.op == .bitcast or x.op == .trunc) {
+                        // `mir_bc.genAssign` moves it. A `trunc` is not a copy: an instruction can sign- or zero-extend
+                        // a narrow operand in its register (`genCompare`, `widthBin`), which would change the
+                        // wider value that shares it.
+                        if (x.op == .bitcast) {
                             if (copyOf(x.operand)) |src| self.setCopy(a.place, src);
                         }
                     },
@@ -217,6 +223,8 @@ const Coalescer = struct {
     fn setCopy(self: *Coalescer, dst: mir.Place, src: LocalId) void {
         if (dst.proj.len != 0 or dst.local == src) return;
         if (self.in.sizes[dst.local] != self.in.sizes[src]) return;
+        const locals = self.in.body.locals.items;
+        if (locals[dst.local].type.size() != locals[src].type.size()) return;
         self.info.copy_src = src;
     }
 
@@ -245,9 +253,9 @@ const Coalescer = struct {
         return self.l.dense.items[x];
     }
 
-    /// Backward transfer of the info just collected.
-    fn transfer(self: *Coalescer, live: *std.DynamicBitSetUnmanaged) void {
-        if (self.info.def != none and self.info.whole) {
+    /// Backward transfer of the info just collected. `kill`: the write ends what was live of the local after it.
+    fn transfer(self: *Coalescer, live: *std.DynamicBitSetUnmanaged, kill: bool) void {
+        if (kill and self.info.def != none and self.info.whole) {
             const d = self.dense(self.info.def);
             if (d != none) live.unset(d);
         }
@@ -255,6 +263,29 @@ const Coalescer = struct {
             const d = self.dense(u);
             if (d != none) live.set(d);
         }
+    }
+
+    /// Collects the info of a terminator, records what its write interferes with when `matrix` is given, and makes
+    /// `live` what is live before it. The destination of a call is written on the edge to `next` only: a cancel
+    /// pad sees the value it had before.
+    fn termBackward(self: *Coalescer, t: mir.Terminator, live_in: []std.DynamicBitSetUnmanaged,
+        live: *std.DynamicBitSetUnmanaged, matrix: ?[]std.DynamicBitSetUnmanaged) !void {
+        try self.term(t);
+        live.setRangeValue(.{ .start = 0, .end = live.bit_length }, false);
+        const d = if (self.info.def != none and self.info.whole) self.dense(self.info.def) else none;
+        if (t.kind == .call and d != none) {
+            var it = t.successors();
+            live.setUnion(live_in[it.next().?]);
+            if (matrix) |m| self.interfere(live, m);
+            live.unset(d);
+            while (it.next()) |s| live.setUnion(live_in[s]);
+            self.transfer(live, false);
+            return;
+        }
+        var it = t.successors();
+        while (it.next()) |s| live.setUnion(live_in[s]);
+        if (matrix) |m| self.interfere(live, m);
+        self.transfer(live, true);
     }
 
     /// Records what the write of the info just collected interferes with: `live` is what is live after it.
@@ -398,15 +429,13 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
         while (i > 0) {
             i -= 1;
             const b = in.order[i];
-            liveOut(blocks[b].term.?, live_in, &live);
-            try co.term(blocks[b].term.?);
-            co.transfer(&live);
+            try co.termBackward(blocks[b].term.?, live_in, &live, null);
             const stmts = blocks[b].stmts.items;
             var si = stmts.len;
             while (si > 0) {
                 si -= 1;
                 try co.stmt(stmts[si]);
-                co.transfer(&live);
+                co.transfer(&live, true);
             }
             if (!live.eql(live_in[b])) {
                 live_in[b].setRangeValue(.{ .start = 0, .end = n }, false);
@@ -418,17 +447,14 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
 
     // Interference.
     for (in.order) |b| {
-        liveOut(blocks[b].term.?, live_in, &live);
-        try co.term(blocks[b].term.?);
-        co.interfere(&live, matrix);
-        co.transfer(&live);
+        try co.termBackward(blocks[b].term.?, live_in, &live, matrix);
         const stmts = blocks[b].stmts.items;
         var si = stmts.len;
         while (si > 0) {
             si -= 1;
             try co.stmt(stmts[si]);
             co.interfere(&live, matrix);
-            co.transfer(&live);
+            co.transfer(&live, true);
         }
         if (b == mir.entry_block) {
             // The parameters are written before the entry.
@@ -451,11 +477,13 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     const sp_type = try take(?*cy.Type, alloc, &l.sp_type, n);
     const sp_mixed = try take(bool, alloc, &l.sp_mixed, n);
     @memset(sp_mixed, false);
+    const no_sp = try take(bool, alloc, &l.no_sp, n);
     for (0..n) |i| {
         const x = l.locals.items[i];
         parent[i] = @intCast(i);
         fixed[i] = if (x < first) x else none;
         sp_type[i] = if (in.stack_ptrs[x]) body.locals.items[x].type else null;
+        no_sp[i] = !in.stack_ptrs[x];
     }
     for (l.pairs.items) |p| {
         const a = co.find(dense[p.dst]);
@@ -464,14 +492,21 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
         if (fixed[a] != none and fixed[b] != none) continue;
         const sp: ?*cy.Type = sp_type[a] orelse sp_type[b];
         const sp_mix = sp_mixed[a] or sp_mixed[b] or (sp_type[a] != null and sp_type[b] != null and sp_type[a] != sp_type[b]);
+        const nsp = no_sp[a] or no_sp[b];
         const param = if (fixed[a] != none) fixed[a] else fixed[b];
-        if (param != none and sp != null and (sp_mix or sp != body.locals.items[param].type)) continue;
+        if (param != none) {
+            // The pointer layout marks the parameter's registers in every site, as its type says.
+            if (in.stack_ptrs[param]) {
+                if (nsp or sp_mix or sp != body.locals.items[param].type) continue;
+            } else if (sp != null) continue;
+        }
         // The root with a parameter stays the root.
         const root, const other = if (fixed[b] != none) .{ b, a } else .{ a, b };
         parent[other] = root;
         fixed[root] = param;
         sp_type[root] = sp;
         sp_mixed[root] = sp_mix;
+        no_sp[root] = nsp;
         matrix[root].setUnion(matrix[other]);
         var it = matrix[other].iterator(.{});
         while (it.next()) |x| matrix[x].set(root);
@@ -484,9 +519,3 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     }
 }
 
-/// The union of the live-in sets of the successors.
-fn liveOut(t: mir.Terminator, live_in: []std.DynamicBitSetUnmanaged, live: *std.DynamicBitSetUnmanaged) void {
-    live.setRangeValue(.{ .start = 0, .end = live.bit_length }, false);
-    var it = t.successors();
-    while (it.next()) |s| live.setUnion(live_in[s]);
-}

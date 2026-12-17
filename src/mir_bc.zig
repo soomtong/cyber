@@ -1050,6 +1050,14 @@ const Gen = struct {
                     try buf.append(alloc, .{ .sym = undefined, .type = elem_t, .offset = @intCast(elem_t.size() * i) });
                 }
             },
+            // `[..N]T`: the length, then the elements from 8. The rest is zeroed with the gaps.
+            .partial_vector => {
+                const elem_t = t.cast(.partial_vector).elem_t;
+                try buf.append(alloc, .{ .sym = undefined, .type = self.body.operandType(ops[0]).?, .offset = 0 });
+                for (1..ops.len) |i| {
+                    try buf.append(alloc, .{ .sym = undefined, .type = elem_t, .offset = @intCast(8 + elem_t.size() * (i - 1)) });
+                }
+            },
             else => return error.Unexpected,
         }
         return buf.items;

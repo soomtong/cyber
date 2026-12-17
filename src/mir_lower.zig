@@ -267,6 +267,10 @@ const Lowerer = struct {
                 // `global foo int = panic('boom')`: the call does not return, nothing is written.
                 if (data.expr.type.kind() == .never and isCall(data.expr)) {
                     try self.lowerAnyCall(data.expr, null);
+                } else if (isVoid(data.expr.type)) {
+                    // A global with no size takes no value: the value runs for its effects. Its address reads
+                    // nothing either.
+                    try self.lowerVoid(data.expr);
                 } else {
                     if (!isValue(data.expr.type)) return error.MirUnsupported;
                     try self.lowerInto(try self.globalPlace(data.sym, data.expr.type, node), data.expr);
@@ -800,6 +804,18 @@ const Lowerer = struct {
                         // The offsets of `store` are 16 bits.
                         if (args.len > vec.n or expr.type.size() > std.math.maxInt(u16)) return error.MirUnsupported;
                         for (args) |arg| {
+                            if (arg.type != vec.elem_t) return error.MirUnsupported;
+                        }
+                        const ops = try self.lowerArgs(args);
+                        return .{ .aggregate = .{ .kind = .init, .type = expr.type, .operands = ops } };
+                    },
+                    // `[..N]T`: the length, then the elements (`sema_init.semaInitPartialVector`). The rest is zeroed
+                    // (`bc_gen.gen_init_to`).
+                    .partial_vector => {
+                        const vec = expr.type.cast(.partial_vector);
+                        if (args.len == 0 or args.len - 1 > vec.n or expr.type.size() > std.math.maxInt(u16)) return error.MirUnsupported;
+                        if (args[0].type.id() != bt.I64) return error.MirUnsupported;
+                        for (args[1..]) |arg| {
                             if (arg.type != vec.elem_t) return error.MirUnsupported;
                         }
                         const ops = try self.lowerArgs(args);
@@ -1720,7 +1736,7 @@ fn isValue(t: *cy.Type) bool {
         // A trait object: the vtable and the receiver (`&Dyn[T]`, or the counted `^Dyn[T]`, whose destructor
         // the tree IR calls).
         .borrow_trait, .ref_trait => t.size() == 16,
-        .struct_t, .option, .result, .choice, .vector, .c_union => t.size() > 0,
+        .struct_t, .option, .result, .choice, .vector, .partial_vector, .c_union => t.size() > 0,
         else => false,
     };
 }

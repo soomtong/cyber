@@ -1,0 +1,126 @@
+# `scope` 블록의 스레드: `s.spawn` (2026-12-17)
+
+상태: 결정(사용자 승인 2026-12-17), 미구현. 관련 결정 `project_coroutines.md`("구조적 동시성" · "0.5 범위" 절),
+`project_spawn_result_ownership.md`(버린 future는 끝까지 돈다), `project_spawn_nested_await.md`(기다리는 쪽이 큐를 돕는다).
+
+## 배경
+
+`scope |s|:` 블록은 fiber 묶음의 수명을 블록에 묶는다. 스레드는 묶을 수 없다. 지금의 관용구는 스레드를 기다리는 fiber를
+하나 두는 것이다(`docs.md` Concurrency Overview 예제).
+
+```cy
+fn compute(n int, out &int) -> !void:
+    out.* = spawn fib(n).await()
+
+scope |s|:
+    s.start(compute, {20, &a})
+```
+
+빈틈.
+
+1. 구조가 새어 나간다. 오류나 `timeout`으로 감싼 fiber가 취소되면 cancel pad가 `Future`를 버리고(상태 6), 스레드는 블록
+   밖에서 끝까지 돈다. 블록을 나온 뒤에도 그 스레드의 부수 효과(파일 쓰기, 요청)가 일어난다.
+2. 스레드를 멈출 길이 없다. `docs.md`는 "A thread can not be stopped from the script"라고 약속한다.
+3. spawn마다 감싸는 함수가 하나씩 필요하다.
+4. 블록 안의 그냥 `spawn`은 구조 밖에 있고, 그것을 알리는 장치가 없다.
+
+`spawn:` 블록 꼴(`fiber:`의 짝)도 같이 검토했다. 캡처를 인자로 끌어올려 보내야 하고(클로저는 Sendable이 아니다),
+`fiber:`와 캡처 의미가 갈리며(`^T`는 오류, 나머지는 복사), 반환 타입 추론이 필요하다. 블록이 끝날 때의 합류와 스레드
+취소가 먼저 있어야 블록 꼴이 구조 안에 들어오므로, 이 결정이 먼저다. `spawn:`은 뒤의 "하지 않는 것 · 나중" 절.
+
+## 다른 언어
+
+| 언어 | 형태 | 블록을 떠날 때 | 스레드 · 작업 취소 | 빌림 |
+|---|---|---|---|---|
+| Rust | `std::thread::scope(\|s\| s.spawn(..))` | 남은 스레드를 join, 자식 panic은 scope가 다시 panic | 없음 | 부모 스택 빌림(존재 이유) |
+| Swift | `withThrowingTaskGroup` · `group.addTask` | 남은 자식을 기다림. 오류로 나가면 자식을 취소한 뒤 기다림 | 협력 취소(`Task.isCancelled`, 취소 지점) | 없음(Sendable 캡처) |
+| Java 25 (JEP 505, preview) | `StructuredTaskScope.open()` · `fork` → `Subtask` | `join()` 필수. 실패 정책이면 나머지를 interrupt하고 끝나기를 기다림 | `Thread.interrupt`(협력) | 없음 |
+| Kotlin | `coroutineScope { async(Dispatchers.Default) { } }` | 자식이 끝날 때 끝남, 실패하면 형제 취소 | 협력 취소(정지 지점, `isActive`) | 없음 |
+| Python Trio | `nursery` + `trio.to_thread.run_sync` | 기다림 | OS 스레드는 못 멈춤. `abandon_on_cancel=True`면 떼어 놓고 떠남 | 없음 |
+| Python | `with ThreadPoolExecutor() as ex:` | `shutdown(wait=True)`로 기다림 | `cancel_futures=True`는 시작 전 작업만 | 없음 |
+| Nim malebolgia | `m.awaitAll: m.spawn f(x) -> dest` | 기다림 | 실패 시 아직 시작 안 한 작업을 건너뜀 | 블록이 기다리므로 목적지 `dest` 쓰기 허용 |
+
+Rust · Java · Trio는 기억과 공개 문서 요약이고 이 결정 때 다시 확인하지 않았다(Rust · Swift · Java · Trio의 블록 출구
+동작은 `project_coroutines.md` "다른 언어의 블록 안 조기 탈출" 표와 같다).
+
+정리. 구조적 동시성을 표방하는 쪽(Rust, Swift, Java, Kotlin, Trio의 기본)은 모두 블록이 자식 스레드를 넘겨 보내지
+않는다. 떼어 놓기는 Trio가 OS 스레드를 멈출 수 없어서 둔 선택지다. 취소는 모두 협력 방식이다.
+
+## 결정
+
+사용자 승인(2026-12-17): 권고안 그대로. 엄격 합류, 취소는 별도 단계.
+
+1. 문법은 메서드 `s.spawn(func, {args}) -> Future[T]`. `s.start`(fiber)와 짝을 맞춘다. 파서 · tree-sitter는 바뀌지 않는다.
+   새 블록 키워드나 `spawn:` 꼴은 만들지 않는다.
+2. 스레드는 `s.spawn` 호출 때 시작한다. 인자는 지금처럼 그 자리에서 평가해 보낸다. fiber(`s.start`)는 합류 안에서만 돌지만
+   스레드는 본문과 병렬로 돈다. 이것이 둘의 의미 차이이고 문서에 적는다.
+3. 엄격 합류. 블록을 떠나는 모든 길(본문 끝, `return` · `break` · `continue`, 본문의 `!` 실패, 멤버의 실패, deadline)에서
+   블록은 `s.spawn`한 스레드가 모두 끝날 때까지 기다린다. 스레드는 블록 밖으로 새지 않는다. 오류로 떠날 때는 fiber 멤버는
+   지금처럼 취소하고, 스레드 멤버는 2단계부터 취소 신호를 보낸 뒤 기다린다. 1단계에서는 신호 없이 기다린다. 이 대기는
+   fiber의 "취소할 수 없는 fiber는 끝까지 돈다" 규칙과 같은 성질이다. CPU만 쓰는 스레드가 길면 오류의 탈출도 그만큼 늦다.
+4. 오류. 진입 함수가 `E!T`를 돌려주면 그 오류는 `s.start`의 오류처럼 scope를 실패시킨다(나머지 취소, 블록을 `!`처럼 떠남).
+   블록의 오류 집합에 진입의 오류 집합을 더한다(`sema_scope_stmt`). `Future`를 `await`하면 같은 `!T` 값을 받는다.
+5. 합류는 결과를 받지 않는다. 스레드의 결과는 사용자가 `await`할 때만 부모 힙으로 온다. 합류가 결과를 받아 오면 `NoCopy`
+   결과가 옮겨져 나가 사용자의 `await`가 panic한다. 오류 판정은 스레드 쪽에서 한다: 진입 래퍼가 결과가 error인지와 그
+   `error` 값(참조 없는 값)을 공유 상태에 적고, 합류는 그것만 읽는다.
+6. 스레드 panic은 합류 지점에서 부모를 'Spawned thread panicked: ...'로 panic시킨다. fiber panic과 같은 등급이다.
+   사용자가 먼저 `await`했다면 거기서 난다(지금과 같다).
+7. 반환된 `Future`는 버려도 된다. scope가 멤버십을 따로 쥐므로 `_ = s.spawn(log, {msg})`도 블록 끝에서 합류한다.
+8. 빌림 인자는 받지 않는다. `s.start`의 scope 빌림 허용은 fiber가 멈춰 있는 동안만 부모 스택을 읽는다는 전제다. 스레드는
+   본문과 병렬로 돌고, 부모 스택은 자라며 옮겨지고(돌고 있는 스레드의 포인터는 고칠 수 없다), 관리 값은 읽기만 해도
+   원자적이지 않은 refcount를 건드린다. 오류 문구는 그냥 `spawn`의 것을 쓴다.
+9. `Scope.new()`로 만든 `Scope`에도 같은 메서드가 있다. `@deinit`의 합류도 스레드 멤버를 기다린다.
+10. wasm(스레드 없음)에서는 그냥 `spawn`처럼 쓸 수 없다.
+
+## 단계
+
+1단계: `s.spawn`, 엄격 합류, 오류 · panic 전파. 취소 없음.
+
+- `core.cy` `Scope`: 스레드 멤버의 목록(공유 상태 참조)을 fiber 큐와 따로 둔다. `join` · `abort` · `@deinit` · `run`이
+  스레드 멤버가 모두 끝날 때까지 기다린다. 대기는 `Fiber.wait_ready` · `zAwait`처럼 큐의 작업을 돕고 progress epoch로
+  잠든다(그냥 잠들면 worker가 0개인 환경에서 교착).
+- 숨은 fiber로 감싸는 방법(검토안에서 처음 생각한 것)은 쓰지 않는다. 시작 전 fiber의 취소는 인자를 해제하고 그때 쥔
+  `Future`가 버려져 상태 6(떼어 놓기)이 되므로, 결정 3을 지키려면 취소 경로마다 예외를 둬야 한다. 멤버 종류를 따로 두는
+  쪽이 규칙이 하나로 남는다.
+- 스레드 쪽 진입 래퍼(`@thread_entry` 변형)가 오류 여부와 `error` 값을 `FutureSyncState`에 적는다(결정 5).
+- 합류의 오류 순서: fiber와 스레드 중 먼저 실패한 쪽. 같은 라운드에서 판단하기 어려우면 "먼저 관찰한 쪽"으로 정하고
+  문서에 적는다.
+- sema: `Scope.spawn` 호출의 빌림 인자 거부(`checkScopeStartCall`과 같은 자리), 블록 오류 집합. `s.spawn`을 쓰는 본문을
+  "이름을 다른 방식으로 쓴 경우"(오류 집합이 any `error`가 되는 경우)에서 뺀다.
+- 시험(`src/test/concurrency/scope_spawn*.cy`): 본문 끝 합류, 버린 future의 합류, `return` · `break` 합류, 본문 `!` 실패 뒤
+  스레드가 끝난 다음에 블록이 떠나는지(스레드가 남긴 표시로 확인), `E!T` 오류 전파와 fiber 형제 취소, 스레드 panic, `NoCopy`
+  결과를 합류 뒤에 `await`, `timeout`이 스레드를 기다리는지, 중첩(스레드 안의 `scope`), worker 0개 환경(lib 테스트), wasm
+  건너뛰기. Debug refcount 검사로 누수 없음.
+
+2단계: 스레드 협력 취소.
+
+- 안: spawn된 스레드의 진입을 그 스레드 안의 루트 fiber로 감싼다. scope가 취소하면 스레드의 취소 플래그를 세우고, 그
+  스레드의 루프가 루트 fiber를 기존 cancel pad로 취소한다. 스레드 안의 `await`, `time.sleep`, `net` 대기, 중첩 `scope`가
+  모두 취소 지점이 되고 `@deinit`도 돈다. 새 언와인드 기계가 필요 없다.
+- 제외: interrupt로 멈추고 힙을 panic처럼 쓸어 버리기. 사용자 `@deinit`이 돌지 않아 소켓 · 프로세스가 샌다.
+- 따로 검토할 것: 스레드 안의 `await`는 지금 블록하며 큐 작업을 돕는다(F-07). 루트가 fiber가 되면 suspend로 바뀌므로
+  돕기를 유지해야 한다. 취소된 스레드의 future 상태(새 상태)와 그것을 블록 밖에서 `await`할 때의 동작(아래 미결정 1).
+  그냥 `spawn`의 스레드도 같은 경로를 탈지(취소 신호를 보낼 주체가 없으므로 비용만 든다).
+
+3단계(선택, 별도 결정): 목적지 꼴 `s.spawn(f, {args}, &out)`(Nim malebolgia), 원소에 참조가 없는 힙 버퍼 span 빌림,
+`s.spawn:` 블록 꼴.
+
+## 미결정
+
+1. 2단계의 취소된 스레드의 `Future`를 블록 밖에서 `await`할 때: panic('The spawned thread was cancelled.' 같은 문구)으로 둘지,
+   `scope` 수명 수식어로 future가 블록 밖으로 나가지 못하게 컴파일 시 막을지. 2단계 전에 정한다.
+2. 힙 버퍼 span 빌림(3단계)을 할지. 조건은 버퍼가 힙에 있고, 원소에 refcount가 없고, 블록 동안 크기 변경이 막히는 것.
+3. 블록 안의 그냥 `spawn`(구조 밖)에 LSP 정보 진단을 낼지.
+
+## 하지 않는 것 · 나중
+
+- 새 블록 키워드(`threads |t|:` 등). `scope` 하나로 fiber와 스레드를 다 묶는다.
+- `spawn:` 블록 꼴은 이 결정의 1 · 2단계 뒤에 다시 본다. 낮춤은 "캡처를 인자 튜플로 끌어올려 `@spawn`에 넘긴다"이고,
+  `fiber:`와 캡처 의미가 갈리는 것(`^T`는 오류, 나머지는 복사, `NoCopy`는 move 또는 오류)과 반환 타입 추론을 정해야 한다.
+- 그냥 `spawn`의 의미는 바꾸지 않는다. 버린 future는 끝까지 돌고, 스크립트 밖에서 멈출 수 없다.
+
+## 반영할 곳 (구현 때)
+
+`docs.md` Structured concurrency 절(새 하위 절 "Threads in a scope")과 Overview 예제(감싸는 함수 없이 `s.spawn`),
+Threads 절의 "can not be stopped" 문장(2단계), `docs/releases/unreleased.md`, `docs/api.json` 재생성, tars-agent 프롬프트 ·
+스펙, `docs/agent-guide.md`의 동시성 안내. 문법이 바뀌지 않으므로 tree-sitter는 건드리지 않는다.

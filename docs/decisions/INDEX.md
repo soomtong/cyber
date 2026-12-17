@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 152개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 153개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -93,6 +93,7 @@
 - [spawn_nested_await](project_spawn_nested_await.md) — spawn 스레드 안의 `await`와 스레드 panic 메시지 전달
 - [spawn_result_ownership](project_spawn_result_ownership.md) — spawn 결과의 전달과 Future 소유권
 - [spawn_globals](project_spawn_globals.md) — 힙 값을 담은 전역은 main 스레드의 것, spawn 스레드가 쓰면 panic(`global_addr`)
+- [scope_spawn](project_scope_spawn.md) [미착수] — `scope` 블록의 스레드 `s.spawn`: 엄격 합류(스레드가 블록 밖으로 새지 않음), 취소는 2단계
 - [meta_load_root](project_meta_load_root.md) — `meta.load`는 메인 소스 폴더 아래만, `deny_ffi`가 막음(O-14)
 - [program_deinit_order](project_program_deinit_order.md) — 프로그램 끝의 정리 순서: main 지역 다음 전역
 - [stack_ptr_patch](project_stack_ptr_patch.md) — 스택 이동 때의 스택 포인터 패치 구멍

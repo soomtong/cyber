@@ -49,6 +49,32 @@ pub const Lists = struct {
     words: std.ArrayList(usize) = .empty,
     sets: std.ArrayList(std.DynamicBitSetUnmanaged) = .empty,
     uses: std.ArrayList(LocalId) = .empty,
+    /// The destinations and the arguments of the calls, which the call frames can take in (`liveAfter`).
+    frame_locals: std.ArrayList(LocalId) = .empty,
+    /// The live-in set of each block, over the dense locals, from the last `coalesce`. Empty when it had none.
+    live_in: []std.DynamicBitSetUnmanaged = &.{},
+
+    /// Whether the value of `x` may be needed after the terminator of block `b`: on any edge, the cancel pad too.
+    /// True for a local the analysis did not cover.
+    pub fn liveAfter(self: *const Lists, body: *const mir.Body, b: BlockId, x: LocalId) bool {
+        if (self.live_in.len == 0) return true;
+        const d = self.dense.items[x];
+        if (d == none) return true;
+        var it = body.blocks.items[b].term.?.successors();
+        while (it.next()) |s| {
+            if (self.live_in[s].isSet(d)) return true;
+        }
+        return false;
+    }
+
+    /// Whether the value of `x` may be needed at the start of block `b`. True for a local the analysis did not
+    /// cover.
+    pub fn liveIn(self: *const Lists, b: BlockId, x: LocalId) bool {
+        if (self.live_in.len == 0) return true;
+        const d = self.dense.items[x];
+        if (d == none) return true;
+        return self.live_in[b].isSet(d);
+    }
 
     pub fn deinit(self: *Lists, alloc: std.mem.Allocator) void {
         self.pairs.deinit(alloc);
@@ -62,6 +88,7 @@ pub const Lists = struct {
         self.words.deinit(alloc);
         self.sets.deinit(alloc);
         self.uses.deinit(alloc);
+        self.frame_locals.deinit(alloc);
     }
 };
 
@@ -298,13 +325,25 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     const addressed = try take(bool, alloc, &l.addressed, nl);
     @memset(addressed, false);
     l.pairs.items.len = 0;
+    l.frame_locals.items.len = 0;
+    l.live_in = &.{};
     const blocks = body.blocks.items;
     for (in.order) |b| {
         for (blocks[b].stmts.items) |s| {
             try co.stmt(s);
             if (co.info.copy_src != none) try l.pairs.append(alloc, .{ .dst = co.info.def, .src = co.info.copy_src });
         }
-        try co.term(blocks[b].term.?);
+        const t = blocks[b].term.?;
+        try co.term(t);
+        if (t.kind == .call) {
+            const call = t.kind.call;
+            if (call.dest) |d| {
+                if (d.proj.len == 0) try l.frame_locals.append(alloc, d.local);
+            }
+            for (call.args) |arg| {
+                if (copyOf(arg)) |x| try l.frame_locals.append(alloc, x);
+            }
+        }
     }
 
     // The locals of the copies that can share registers.
@@ -329,6 +368,12 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
         num_pairs += 1;
     }
     l.pairs.items.len = num_pairs;
+    for (l.frame_locals.items) |x| {
+        if (!in.eligible[x] or addressed[x] or x < first or dense[x] != none) continue;
+        if (l.locals.items.len == max_locals) break;
+        dense[x] = @intCast(l.locals.items.len);
+        try l.locals.append(alloc, x);
+    }
     const n = l.locals.items.len;
     if (n == 0) return;
 
@@ -341,6 +386,7 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
     const sets = try take(std.DynamicBitSetUnmanaged, alloc, &l.sets, num_sets);
     for (sets, 0..) |*s, i| s.* = .{ .bit_length = n, .masks = words[i * words_per ..].ptr };
     const live_in = sets[0..nb];
+    l.live_in = live_in;
     var live = sets[nb];
     const matrix = sets[nb + 1 ..];
 

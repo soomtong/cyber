@@ -106,12 +106,20 @@ pub const Cache = struct {
     eligible: std.ArrayList(bool) = .empty,
     group: std.ArrayList(LocalId) = .empty,
     lead: std.ArrayList(LocalId) = .empty,
+    next_member: std.ArrayList(LocalId) = .empty,
+    term_pos: std.ArrayList(u32) = .empty,
+    want: std.ArrayList(Want) = .empty,
+    frame_base: std.ArrayList(u32) = .empty,
 
     pub fn deinit(self: *Cache, alloc: std.mem.Allocator) void {
         self.coalesce.deinit(alloc);
         self.eligible.deinit(alloc);
         self.group.deinit(alloc);
         self.lead.deinit(alloc);
+        self.next_member.deinit(alloc);
+        self.term_pos.deinit(alloc);
+        self.want.deinit(alloc);
+        self.frame_base.deinit(alloc);
         if (self.body) |*b| b.deinit();
         self.lower.deinit(alloc);
         self.regs.deinit(alloc);
@@ -160,6 +168,27 @@ const LiveRange = struct {
     }
 };
 
+/// A lead whose registers are a slot of a call's frame (`Gen.assignRegs`): the call's return slot for its
+/// destination, or an argument's slot. The call then finds the value where it wants it (`Gen.frameStart`).
+const Want = struct {
+    /// The block that ends with the call, or `none_block`.
+    call: BlockId,
+    /// From the first register of the frame (`FrameShape`).
+    off: u32,
+};
+
+const none_block = std.math.maxInt(BlockId);
+
+/// Where a call puts things, from the first register of its frame: the return slot, the call info with the callee
+/// slot (`emit.beginCall`), the receiver of a trait object or the pointer of an extern function, then the
+/// arguments.
+const FrameShape = struct {
+    ret_t: *cy.Type,
+    /// The registers of the return slot: a generator's also holds the `?T` of its `yield`s (`emit.callRetSlotType`).
+    slot_size: u32,
+    args_off: u32,
+};
+
 const Fixup = struct {
     pc: u32,
     /// `resume_gen` · `resume_y`: the resume offset of a `ret_gen` (operand 4) or a `ret_y` (operand 2), which the
@@ -190,6 +219,10 @@ const Gen = struct {
     /// The local whose registers each local takes (`mir_coalesce.zig`): itself, the member of its group that the
     /// linear scan gives registers to, or a parameter.
     lead: []LocalId = &.{},
+    /// The frame slot that each lead takes (`Want`).
+    want: []Want = &.{},
+    /// The block being generated.
+    cur_block: BlockId = 0,
     /// Whether each local may hold a pointer into the stack (`emit.may_hold_stack_ptr`): the site layouts skip the
     /// others.
     stack_ptrs: []bool = &.{},
@@ -360,6 +393,7 @@ const Gen = struct {
 
         for (order, 0..) |b, i| {
             const side = i >= self.main_len;
+            self.cur_block = b;
             self.block_pc[b] = @intCast(c.buf.ops.items.len);
             const next: ?BlockId = if (i + 1 < order.len) order[i + 1] else null;
             const block = &body.blocks.items[b];
@@ -498,6 +532,8 @@ const Gen = struct {
         const by_start = &cache.by_start;
         try by_start.ensureTotalCapacity(alloc, nl);
         var pinned = Sets.view(self.bit_words, &next_set, words_per, nl);
+        // The point of each block's terminator.
+        const term_pos = try take(u32, alloc, &cache.term_pos, nb);
         var side_pos: u32 = none;
         var changed = true;
         while (changed) {
@@ -545,6 +581,7 @@ const Gen = struct {
                     }
                 }
                 pos += 1;
+                term_pos[blk] = pos;
                 it = cur.iterator(.{});
                 while (it.next()) |x| {
                     if (side and ranges[x].start < side_pos) continue;
@@ -600,6 +637,10 @@ const Gen = struct {
             lead[x] = if (g < first) g else lead[g];
             if (lead[x] != x and lead[x] >= first) ranges[lead[x]].extend(ranges[x].end);
         }
+        try self.wantFrameSlots(first);
+        const want = self.want;
+        const frame_base = try take(u32, alloc, &cache.frame_base, nb);
+        @memset(frame_base, none);
 
         // Linear scan: by start, the lowest registers that no range still running holds. Two locals share registers
         // only when their ranges do not meet, so they are never live at one point of the body, or when they are in
@@ -652,10 +693,35 @@ const Gen = struct {
             const size = self.sizes[r.local];
             var reg = base;
             var at: usize = 0;
-            for (active.items) |o| {
-                if (reg + size <= self.regs[o.local]) break;
-                reg = @max(reg, self.regs[o.local] + self.sizes[o.local]);
-                at += 1;
+            const w = want[x];
+            var fit = true;
+            placed: {
+                if (w.call == none_block) break :placed;
+                // The frame starts above the locals that may be live at the call and that the call does not take
+                // in. A local that starts later and is live there can still end up above it: the call then moves
+                // the values (`frameStart`).
+                if (frame_base[w.call] == none) {
+                    var p: usize = base;
+                    for (active.items) |o| {
+                        if (o.end >= term_pos[w.call] and want[o.local].call != w.call) p = @max(p, self.regs[o.local] + self.sizes[o.local]);
+                    }
+                    frame_base[w.call] = @intCast(p);
+                }
+                const want_reg = frame_base[w.call] + w.off;
+                if (want_reg + size > emit.max_frame_regs) break :placed;
+                for (active.items) |o| {
+                    const o_reg = self.regs[o.local];
+                    if (want_reg < o_reg + self.sizes[o.local] and o_reg < want_reg + size) break :placed;
+                }
+                reg = want_reg;
+                fit = false;
+            }
+            if (fit) {
+                for (active.items) |o| {
+                    if (reg + size <= self.regs[o.local]) break;
+                    reg = @max(reg, self.regs[o.local] + self.sizes[o.local]);
+                    at += 1;
+                }
             }
             if (reg + size > emit.max_frame_regs) return self.frameTooLarge(body.locals.items[r.local].node);
             self.regs[r.local] = @intCast(reg);
@@ -670,6 +736,116 @@ const Gen = struct {
         }
         self.top = @intCast(top);
         self.reach(top);
+    }
+
+    /// Picks the leads that take a slot of a call's frame (`Want`): the destination of a call, when the old value of
+    /// its group is not needed in the cancel pad (the callee can write the slot before it is cancelled), and an
+    /// argument whose group is not needed after the call (the callee owns its arguments' registers). Only calls of
+    /// the body: the side code keeps its frames above the pinned locals.
+    fn wantFrameSlots(self: *Gen, first: LocalId) !void {
+        const c = self.c;
+        const alloc = c.alloc;
+        const body = self.body;
+        const nl = body.locals.items.len;
+        const lead = self.lead;
+        // The members of each group, from its lead.
+        const next = try take(LocalId, alloc, &self.cache.next_member, nl);
+        @memset(next, std.math.maxInt(LocalId));
+        for (lead, 0..) |ld, x| {
+            if (ld == x or ld < first) continue;
+            next[x] = next[ld];
+            next[ld] = @intCast(x);
+        }
+        const want = try take(Want, alloc, &self.cache.want, nl);
+        self.want = want;
+        @memset(want, .{ .call = none_block, .off = 0 });
+        const lists = &self.cache.coalesce;
+        for (self.order[0..self.main_len]) |b| {
+            const term = body.blocks.items[b].term.?;
+            if (term.kind != .call) continue;
+            const call = term.kind.call;
+            const shape = (try self.frameShape(call.callee)) orelse continue;
+            if (call.dest) |d| dest: {
+                if (d.proj.len != 0) break :dest;
+                const ld = lead[d.local];
+                if (ld < first or want[ld].call != none_block or self.sizes[d.local] != shape.slot_size) break :dest;
+                if (call.cancel == .pad) {
+                    var m = ld;
+                    while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
+                        if (lists.liveIn(call.cancel.pad, m)) break :dest;
+                    }
+                }
+                want[ld] = .{ .call = b, .off = 0 };
+            }
+            var off = shape.args_off;
+            for (call.args) |arg| {
+                const size: u32 = @intCast(emit.type_reg_size(body.operandType(arg).?));
+                if (size == 0) continue;
+                defer off += size;
+                const x = switch (arg) {
+                    .copy, .move => |p| if (p.proj.len == 0) p.local else continue,
+                    .constant => continue,
+                };
+                const ld = lead[x];
+                if (ld < first or want[ld].call != none_block) continue;
+                const live = b: {
+                    var m = ld;
+                    while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
+                        if (lists.liveAfter(body, b, m)) break :b true;
+                    }
+                    break :b false;
+                };
+                if (!live) want[ld] = .{ .call = b, .off = off };
+            }
+        }
+    }
+
+    fn frameShape(self: *Gen, callee: mir.Callee) !?FrameShape {
+        const ret_t = switch (callee) {
+            .func => |f| f.sig.ret,
+            .ptr, .extern_ptr => |op| self.body.operandType(op).?.cast(.func_ptr).sig.ret,
+            .func_union => |op| self.body.operandType(op).?.cast(.func).sig.ret,
+            .trait => |t| t.ret,
+            .gen_next, .gen_end, .fiber_resume => return null,
+        };
+        const slot_size: u32 = @intCast(emit.type_reg_size(try emit.callRetSlotType(self.c, ret_t)));
+        const extra: u32 = @intFromBool(callee == .trait or callee == .extern_ptr);
+        return .{ .ret_t = ret_t, .slot_size = slot_size, .args_off = slot_size + 4 + extra };
+    }
+
+    /// The first register of the frame of the call that ends the block being generated, when the registers of the
+    /// leads that `wantFrameSlots` gave its slots are where it wants them: every other local that may be live
+    /// here is below it. Otherwise `null`: the frame starts at the first free register, and the values are moved.
+    fn frameStart(self: *Gen, dest: ?mir.Place, args: []const mir.Operand, shape: FrameShape) ?Reg {
+        const b = self.cur_block;
+        const first = self.body.firstFree();
+        var start: ?usize = null;
+        if (dest) |d| {
+            if (d.proj.len == 0 and self.want[self.lead[d.local]].call == b) start = self.regs[d.local];
+        }
+        if (start == null) {
+            for (args) |arg| {
+                const x = switch (arg) {
+                    .copy, .move => |p| if (p.proj.len == 0) p.local else continue,
+                    .constant => continue,
+                };
+                const w = self.want[self.lead[x]];
+                if (w.call != b or self.regs[x] < w.off) continue;
+                start = self.regs[x] - w.off;
+                break;
+            }
+        }
+        const p = start orelse return null;
+        if (p < self.c.cur_proc.reg_end or p + shape.args_off > emit.max_frame_regs) return null;
+        var it = self.live.iterator(.{});
+        while (it.next()) |x| {
+            if (x < first or self.sizes[x] == 0) continue;
+            const w = self.want[self.lead[x]];
+            if (w.call == b and self.regs[x] == p + w.off) continue;
+            if (self.regs[x] + self.sizes[x] <= p) continue;
+            return null;
+        }
+        return @intCast(p);
     }
 
     /// Trace builds: the locals that may be live at this point of block `b` hold different registers. In the side
@@ -1578,41 +1754,38 @@ const Gen = struct {
             try c.pushFCode(.fiber_resume, &.{ dst, fiber }, node);
             return pc;
         }
-        const ret_t = switch (callee) {
-            .func => |f| f.sig.ret,
-            .ptr, .extern_ptr => |op| self.body.operandType(op).?.cast(.func_ptr).sig.ret,
-            .func_union => |op| self.body.operandType(op).?.cast(.func).sig.ret,
-            .trait => |t| t.ret,
-            else => return error.Unexpected,
-        };
-        // A discarded result still gets its slot: the callee writes below `base`. A generator's slot also holds the
-        // `?T` of its `yield`s, which can be larger (`emit.callRetSlotType`).
+        const shape = (try self.frameShape(callee)).?;
+        const ret_t = shape.ret_t;
         const ret_size = emit.type_reg_size(ret_t);
-        const ret = try self.takeScratch(emit.type_reg_size(try emit.callRetSlotType(c, ret_t)));
-        const base = try self.takeScratch(4);
+        if (self.frameStart(dest, args, shape)) |start| {
+            // The values that the frame takes in are in its slots already, and every other local is below it.
+            self.scratch = start;
+            self.scratch_set = true;
+        }
+        // A discarded result still gets its slot: the callee writes below `base`. A generator's slot also holds the
+        // `?T` of its `yield`s, which can be larger (`emit.callRetSlotType`). All the slots are taken before a value
+        // is moved into one: a move can take scratch registers, which must not be a slot that already holds its
+        // value.
+        const ret = try self.takeScratch(shape.slot_size);
+        const base = try self.takeScratch(shape.args_off - shape.slot_size);
+        const args_reg: usize = ret + shape.args_off;
+        var args_size: usize = 0;
+        for (args) |arg| args_size += emit.type_reg_size(self.body.operandType(arg).?);
+        _ = try self.takeScratch(args_size);
         switch (callee) {
             // A function value is in the callee slot (`emit.beginCall` with `hasCalleeValue`).
             .ptr, .func_union => |op| try self.moveTo(base + 3, op, node),
             // The trait object spans the callee slot and the receiver's (`bc_gen.gen_call_trait`).
-            .trait => |t| {
-                _ = try self.takeScratch(1);
-                try self.moveTo(base + 3, t.recv, node);
-            },
+            .trait => |t| try self.moveTo(base + 3, t.recv, node),
+            // The dispatch function's first argument (`bc_gen.genCallExternPtr`).
+            .extern_ptr => |op| try self.moveTo(base + 4, op, node),
             else => {},
         }
-        var arg_reg: usize = if (callee == .trait) base + 5 else base + 4;
-        if (callee == .extern_ptr) {
-            // The dispatch function's first argument (`bc_gen.genCallExternPtr`).
-            _ = try self.takeScratch(1);
-            try self.moveTo(@intCast(arg_reg), callee.extern_ptr, node);
-            arg_reg += 1;
-        }
-        const args_reg = arg_reg;
+        var arg_reg = args_reg;
         for (args) |arg| {
             const size = emit.type_reg_size(self.body.operandType(arg).?);
             // A `void` argument has no slot.
             if (size == 0) continue;
-            _ = try self.takeScratch(size);
             try self.moveTo(@intCast(arg_reg), arg, node);
             arg_reg += size;
         }

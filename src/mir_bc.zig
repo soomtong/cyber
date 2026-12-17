@@ -19,6 +19,7 @@ const mir = cy.mir;
 const bt = cy.types.BuiltinTypes;
 const emit = @import("bc_emit.zig");
 const mir_lower = @import("mir_lower.zig");
+const bc_gen = @import("bc_gen.zig");
 const log = cy.log.scoped(.mir_bc);
 
 const Chunk = cy.chunk.Chunk;
@@ -196,6 +197,32 @@ const Gen = struct {
     /// The parameter registers that `beginFunc` marked in the frame's pointer layout.
     param_ptrs: usize,
     init_fields: std.ArrayList(cy.types.Field) = .empty,
+    /// The frame of each inline site of the body (`mir.Body.inline_sites`).
+    sites: []SiteInfo = &.{},
+    /// The inline site of the code being emitted, or `mir.no_inline`.
+    cur_site: u32 = mir.no_inline,
+    /// The entries of `ByteCodeBuffer.inline_sites` that contain the code being emitted, outermost first: the
+    /// inline site of the code and the sites around it. A site whose code is laid out in pieces gets an entry for
+    /// each piece, and the entries nest like the sites.
+    open: [bc_gen.inline_max_depth + 1]OpenSite = undefined,
+    num_open: usize = 0,
+
+    const SiteInfo = struct {
+        /// Index in `Chunk.funcs_debug`.
+        frame_id: u32,
+        src_chunk: u32,
+        call_loc: u32,
+        caller_frame: u32,
+        parent: u32,
+        /// The call in the body's own code that the site is in: where a diagnostic of the inlined code points.
+        root_node: *ast.Node,
+    };
+
+    const OpenSite = struct {
+        site: u32,
+        /// Index in `ByteCodeBuffer.inline_sites`.
+        entry: u32,
+    };
 
     const CancelSite = struct {
         pc: u32,
@@ -216,6 +243,8 @@ const Gen = struct {
 
     /// Gives the lists back to the cache. The slices are views of its lists.
     fn deinit(self: *Gen) void {
+        self.c.mir_inline = null;
+        self.c.alloc.free(self.sites);
         self.fixups.items.len = 0;
         self.cancel_sites.items.len = 0;
         self.init_fields.items.len = 0;
@@ -224,9 +253,92 @@ const Gen = struct {
         self.cache.init_fields = self.init_fields;
     }
 
+    /// A frame in `Chunk.funcs_debug` for each inline site, like `bc_gen.gen_inline_call` adds.
+    fn initSites(self: *Gen) !void {
+        const c = self.c;
+        const sites = self.body.inline_sites.items;
+        if (sites.len == 0) return;
+        self.sites = try c.alloc.alloc(SiteInfo, sites.len);
+        for (sites, self.sites) |s, *info| {
+            const src_chunk = s.func.decl.?.src();
+            const frame_id: u32 = @intCast(c.funcs_debug.items.len);
+            try c.funcs_debug.append(c.alloc, .{ .func = s.func, .name = s.func.name(), .src_chunk = src_chunk });
+            var call_loc = s.node.pos();
+            var caller_frame: u32 = c.cur_proc.id;
+            var root_node = s.node;
+            if (s.parent != mir.no_inline) {
+                // A nested site: the caller is the enclosing callee, whose source the call is in.
+                const p = self.sites[s.parent];
+                caller_frame = p.frame_id;
+                if (s.node.src() != p.src_chunk) call_loc = cy.NullId;
+                root_node = p.root_node;
+            }
+            info.* = .{
+                .frame_id = frame_id,
+                .src_chunk = src_chunk,
+                .call_loc = call_loc,
+                .caller_frame = caller_frame,
+                .parent = s.parent,
+                .root_node = root_node,
+            };
+        }
+    }
+
+    /// The code emitted next comes from the inline site `site` (`mir.no_inline` for the body's own code). Ends the
+    /// entries of `inline_sites` that do not contain it and starts the ones it needs, so the entries are ordered by
+    /// their start and each one is inside its parent (`debug.getInlineSite`). Its debug symbols name its frame.
+    fn enterSite(self: *Gen, site: u32) !void {
+        if (site == self.cur_site) return;
+        const c = self.c;
+        const pc: u32 = @intCast(c.buf.ops.items.len);
+        // The sites around `site`, outermost first.
+        var chain: [bc_gen.inline_max_depth + 1]u32 = undefined;
+        var n: usize = 0;
+        var s = site;
+        while (s != mir.no_inline) : (s = self.sites[s].parent) n += 1;
+        s = site;
+        var i = n;
+        while (s != mir.no_inline) : (s = self.sites[s].parent) {
+            i -= 1;
+            chain[i] = s;
+        }
+        var keep: usize = 0;
+        while (keep < self.num_open and keep < n and self.open[keep].site == chain[keep]) keep += 1;
+        const entries = &c.buf.inline_sites;
+        while (self.num_open > keep) {
+            self.num_open -= 1;
+            const entry = self.open[self.num_open].entry;
+            entries.items[entry].end = pc;
+            // An empty piece: the last entry, as the entries inside it ended before.
+            if (pc == entries.items[entry].start and entry == entries.items.len - 1) entries.items.len -= 1;
+        }
+        for (chain[keep..n]) |cs| {
+            const info = self.sites[cs];
+            const parent: u32 = if (self.num_open > 0) self.open[self.num_open - 1].entry else cy.NullId;
+            const entry: u32 = @intCast(entries.items.len);
+            try entries.append(c.alloc, .{
+                .start = pc,
+                .end = pc,
+                .call_loc = info.call_loc,
+                .caller_frame = info.caller_frame,
+                .parent = parent,
+            });
+            self.open[self.num_open] = .{ .site = cs, .entry = entry };
+            self.num_open += 1;
+        }
+        self.cur_site = site;
+        c.mir_inline = if (site == mir.no_inline) null else .{ .frame_id = self.sites[site].frame_id, .src_chunk = self.sites[site].src_chunk };
+    }
+
+    /// The node that a diagnostic of code from `site` points to: a node of the callee is in another source.
+    fn siteNode(self: *Gen, site: u32, node: *ast.Node) *ast.Node {
+        return if (site == mir.no_inline) node else self.sites[site].root_node;
+    }
+
     fn genBody(self: *Gen) !void {
         const c = self.c;
         const body = self.body;
+        try self.initSites();
         try self.assignRegs();
         const order = self.order;
 
@@ -255,7 +367,8 @@ const Gen = struct {
             var si: usize = 0;
             while (si < stmts.len) : (si += 1) {
                 const stmt = stmts[si];
-                c.curNode = stmt.node;
+                try self.enterSite(stmt.inline_site);
+                c.curNode = self.siteNode(stmt.inline_site, stmt.node);
                 self.scratch_set = false;
                 const n = self.forwardLen(stmts, si);
                 if (n > 0) {
@@ -270,10 +383,12 @@ const Gen = struct {
                 if (cy.Trace and stmt.kind == .storage_live) try self.checkLiveRegs(b, side);
             }
             const term = block.term.?;
-            c.curNode = term.node;
+            try self.enterSite(term.inline_site);
+            c.curNode = self.siteNode(term.inline_site, term.node);
             self.scratch_set = false;
             try self.genTerm(term, next);
         }
+        try self.enterSite(mir.no_inline);
 
         for (self.fixups.items) |f| {
             const target = self.block_pc[f.target];

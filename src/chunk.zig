@@ -401,6 +401,9 @@ pub const Chunk = struct {
 
     /// Set while generating an inlined callee body. See `bc_gen.gen_inline_call`.
     inline_ctx: ?*bc_gen.InlineCtx = null,
+    /// Set while the MIR generator emits a statement of an inlined callee body (`mir_bc.Gen.enterSite`): the frame
+    /// of its debug symbols.
+    mir_inline: ?MirInlineFrame = null,
     /// Nesting of statement lists that end with a `never` call (error paths). Calls in them are not inlined.
     cold_depth: u32 = 0,
 
@@ -1014,6 +1017,9 @@ pub const Chunk = struct {
                 // Generated code without a callee source pos. Shown like a hidden function.
                 loc = cy.NullId;
             }
+        } else if (self.mir_inline) |f| {
+            frame = f.frame_id;
+            if (node.src() != f.src_chunk) loc = cy.NullId;
         }
         try self.buf.pushFailableDebugSym(
             self.buf.ops.items.len, self.cur_proc.chunk_id, loc, frame,
@@ -1253,4 +1259,12 @@ pub const OptChainFrame = struct {
     id: u32,
     is_ptr: bool,
     owner: ?u32,
+};
+
+/// The frame of an inlined callee body that the MIR generator emits (`Chunk.mir_inline`).
+pub const MirInlineFrame = struct {
+    /// Index in `Chunk.funcs_debug`.
+    frame_id: u32,
+    /// The callee's source chunk.
+    src_chunk: u32,
 };

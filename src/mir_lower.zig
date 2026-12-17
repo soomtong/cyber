@@ -7,8 +7,8 @@
 //! Covered now: functions, generators, lambdas and the main block whose locals, parameters, temporaries and
 //! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
 //! no cleanup, with locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`, `continue`,
-//! direct calls of user and host functions, and the scalar operators. A function with a call that
-//! the tree generator would inline stays on the tree IR until the MIR has its own inlining (step 2).
+//! direct calls of user and host functions, and the scalar operators. A call that the tree generator would inline is
+//! inlined here too (`lowerInline`, step 2 of the plan): the callee's tree IR body is lowered in place of the call.
 //!
 //! How the tree IR maps:
 //! - A tree IR local id is a slot that `pop_locals` and the end of a block give back, so the ids are mapped to
@@ -127,6 +127,34 @@ const Pad = struct {
     head: *ir.Stmt,
     locals: []const LocalId,
     block: BlockId,
+    /// Inside an inlined body: the pad of the inlined call, which the pad goes on to instead of ending the frame.
+    next: ?BlockId,
+};
+
+/// A call whose callee body is being lowered in place of the call (`lowerInline`), like `bc_gen.InlineCtx`.
+const InlineCtx = struct {
+    parent: ?*InlineCtx,
+    func: *cy.Func,
+    /// 1 for a call in the body's own code, 2 for a call in an inlined body, and so on.
+    depth: u8,
+    /// IR nodes inlined under the outermost inline, nested ones included. Kept in the outermost context only.
+    total_cost: u32,
+    /// Index in `Body.inline_sites`.
+    site: u32,
+    /// The temporary that the callee's `set_ret` writes, or `null` for a body that returns no value.
+    ret: ?LocalId,
+    /// Where the callee's `ret` goes. Made at the first `ret`.
+    end: ?BlockId = null,
+    /// The length of `ir_locals` before the parameters: a `ret` ends the storage of the locals after.
+    local_start: usize,
+    /// The cancel of the call: what a cancel inside the body goes on to after the body's own pad. Lowered at the first
+    /// site that needs it (`callCancel`), with the locals of the call: a pad that no site reaches would be a block
+    /// that the entry does not reach.
+    call_cancel: ?mir.Cancel = null,
+    /// The tree IR node of the call (the key of its pad), and the caller's locals and `ir_base` at the call.
+    call_key: usize,
+    call_locals: []const LocalId,
+    outer_base: usize,
 };
 
 const Lowerer = struct {
@@ -149,6 +177,21 @@ const Lowerer = struct {
     fail_type: ?*cy.Type = null,
     /// The closure of a lambda body that captures locals: its captured values are `closure.capN`.
     closure: ?LocalId = null,
+    /// The call whose callee body is being lowered, or `null` in the body's own code.
+    inline_ctx: ?*InlineCtx = null,
+    /// The inline site of the statements being lowered (`InlineCtx.site`), or `mir.no_inline`.
+    site: u32 = mir.no_inline,
+    /// Where the tree IR local ids of the body being lowered start in `ir_locals`: an inlined callee counts its own.
+    ir_base: usize = 0,
+    /// Where the block offsets of `break` and `continue` start in `scopes`: an inlined callee counts from its body.
+    scope_base: usize = 0,
+    /// Loops around the statements being lowered, those of inlined bodies included (`Proc.loop_depth`).
+    loop_depth: u32 = 0,
+    /// Statement lists around the statements being lowered that end with a call that does not return
+    /// (`bc_gen.stmts_end_in_never`): an error path, whose calls are not inlined.
+    cold_depth: u32 = 0,
+    /// In a pad of an inlined body: the pad of the inlined call, which the pad's `ret` goes on to.
+    pad_next: ?BlockId = null,
 
     fn alloc(self: *Lowerer) std.mem.Allocator {
         return self.body.allocator();
@@ -210,6 +253,11 @@ const Lowerer = struct {
     // ---------------------------------------------------------------------------------------------- statements
 
     fn lowerStmts(self: *Lowerer, head: ?*ir.Stmt) Error!void {
+        const cold = bc_gen.stmts_end_in_never(head);
+        if (cold) self.cold_depth += 1;
+        defer if (cold) {
+            self.cold_depth -= 1;
+        };
         var opt = head;
         while (opt) |stmt| : (opt = stmt.next) {
             if (self.cur == null) return;
@@ -231,7 +279,7 @@ const Lowerer = struct {
                     self.fail_type = data.decl_t;
                     return error.MirUnsupported;
                 }
-                if (data.id != self.ir_locals.items.len) return error.MirUnsupported;
+                if (self.ir_base + data.id != self.ir_locals.items.len) return error.MirUnsupported;
                 const id = try self.body.addLocal(.{
                     .type = data.decl_t,
                     .kind = .user,
@@ -278,10 +326,33 @@ const Lowerer = struct {
             },
             .set_ret => {
                 const data = stmt.cast(.set_ret);
-                try self.lowerInto(Place.of(0), data.right);
+                // An inlined body returns its value to the call's temporary.
+                if (self.inline_ctx) |ctx| {
+                    if (ctx.ret) |ret| {
+                        try self.lowerInto(Place.of(ret), data.right);
+                    } else {
+                        try self.lowerVoid(data.right);
+                    }
+                } else {
+                    try self.lowerInto(Place.of(0), data.right);
+                }
             },
             .ret => {
-                self.terminate(if (self.in_pad) .cancel_return else .return_, node);
+                if (self.in_pad) {
+                    // The pad of a site in an inlined body goes on to the pad of the inlined call.
+                    if (self.pad_next) |b| {
+                        self.terminate(.{ .goto = b }, node);
+                    } else {
+                        self.terminate(.cancel_return, node);
+                    }
+                } else if (self.inline_ctx) |ctx| {
+                    // The end of an inlined body: its locals end, and the caller goes on after the call.
+                    try self.killLocalsFrom(ctx.local_start, node);
+                    if (ctx.end == null) ctx.end = try self.body.addBlock();
+                    self.terminate(.{ .goto = ctx.end.? }, node);
+                } else {
+                    self.terminate(.return_, node);
+                }
             },
             .ret_gen => {
                 // The start of a generator ends here: the frame is copied to the heap and the generator returned
@@ -351,21 +422,21 @@ const Lowerer = struct {
                 self.cur = scope.brk;
             },
             .break_ => {
-                const offset = stmt.cast(.break_).block_offset;
+                const offset = self.scope_base + stmt.cast(.break_).block_offset;
                 if (offset >= self.scopes.items.len) return error.MirUnsupported;
                 try self.killLocalsFrom(self.scopes.items[offset].local_start, node);
                 const target = try self.breakTarget(offset);
                 self.terminate(.{ .goto = target }, node);
             },
             .continue_ => {
-                const offset = stmt.cast(.continue_).block_offset;
+                const offset = self.scope_base + stmt.cast(.continue_).block_offset;
                 if (offset >= self.scopes.items.len) return error.MirUnsupported;
                 try self.killLocalsFrom(self.scopes.items[offset].local_start, node);
                 const target = try self.contTarget(offset);
                 self.terminate(.{ .goto = target }, node);
             },
             .pop_locals => {
-                const end = stmt.cast(.pop_locals).local_end;
+                const end = self.ir_base + stmt.cast(.pop_locals).local_end;
                 if (end > self.ir_locals.items.len) return error.MirUnsupported;
                 try self.killLocalsFrom(end, node);
                 self.ir_locals.items.len = end;
@@ -376,8 +447,7 @@ const Lowerer = struct {
             .release => {
                 // `bc_gen.gen_release`: the last release runs the destructor in this frame.
                 const data = stmt.cast(.release);
-                if (data.reg >= self.ir_locals.items.len) return error.MirUnsupported;
-                const local = self.ir_locals.items[data.reg];
+                const local = try self.irLocal(data.reg);
                 const t = self.body.locals.items[local].type;
                 // `?^T` is released by `release_opt`, which skips none.
                 const ok = if (data.optional) isZeroUnion(t) and isCounted(t.cast(.option).child_t) else isCounted(t);
@@ -394,8 +464,9 @@ const Lowerer = struct {
                 self.cur = next;
             },
             .nop_label => {
-                // The label of a pad belongs to the chunk that analyzed it (`bc_gen.gen_nop_label`).
-                if (self.in_pad) return;
+                // The label of a pad belongs to the chunk that analyzed it (`bc_gen.gen_nop_label`), and so does the
+                // label of an inlined body.
+                if (self.in_pad or self.inline_ctx != null) return;
                 const data = stmt.cast(.nop_label);
                 const label = self.c.ir.buf.items[data.label_idx..data.label_idx + data.label_len];
                 try self.push(.{ .nop = label }, node);
@@ -509,7 +580,9 @@ const Lowerer = struct {
         self.terminate(.{ .goto = head }, node);
         self.cur = head;
         try self.pushScope(.{ .local_start = self.ir_locals.items.len, .cont = head });
+        self.loop_depth += 1;
         try self.lowerStmts(stmt.body_head);
+        self.loop_depth -= 1;
         if (self.cur != null) {
             // The tree generator has no jump back at the end of a loop body: the body ends with a `continue`.
             // One that does not falls out of the loop.
@@ -572,7 +645,9 @@ const Lowerer = struct {
             const each = try self.irLocal(stmt.eachLocal);
             try self.assign(Place.of(each), .{ .use = copyOf(counter) }, node);
         }
+        self.loop_depth += 1;
         try self.lowerStmts(stmt.bodyHead);
+        self.loop_depth -= 1;
         if (self.cur != null) {
             try self.killLocalsFrom(self.topScope().local_start, node);
             const cont = try self.contTarget(self.scopes.items.len - 1);
@@ -1171,11 +1246,8 @@ const Lowerer = struct {
                 return error.MirUnsupported;
             },
         }
-        // The tree generator inlines such a call (`bc_gen.gen_inline_call`). The MIR has no inlining yet (step 2
-        // of the plan), so the caller stays on the tree IR rather than lose it.
         if (func.type == .userFunc and bc_gen.can_inline(func)) {
-            self.fail = "inline call";
-            return error.MirUnsupported;
+            if (self.inlineCost(func)) |cost| return self.lowerInline(call, cost, dest);
         }
 
         const ret_t = func.sig.ret;
@@ -1231,6 +1303,174 @@ const Lowerer = struct {
             .fiber_resume => self.lowerCallValue(expr, .fiber_resume, expr.cast(.fiber_resume).expr, &.{}, dest),
             else => unreachable,
         };
+    }
+
+    /// The cost of lowering the body of `func` in place of a call of it here, or `null` when the call stays a call. The
+    /// rules of the tree generator (`bc_gen.gen_call`, `inline_cost_fits`, `docs/decisions/project_bc_inline.md`): a
+    /// small body anywhere, a larger one at a hot site (in a loop, in a function that a loop calls, a self call) or with
+    /// `#[inline]`. Not on an error path or in a cancel pad, not past the nesting and size limits, and not where a
+    /// cancel would mix a destruction routine with other code.
+    fn inlineCost(self: *Lowerer, func: *cy.Func) ?u32 {
+        if (self.in_pad or self.cold_depth > 0) return null;
+        // An inlined body adds its registers to the frame. The tree generator stops at a frame size: the lowering
+        // counts the locals and temporaries alive here.
+        if (self.regEstimate() >= bc_gen.inline_max_reg_end) return null;
+        if (!self.inlineKeepsCancel(func)) return null;
+        const proc_func = self.body.func;
+        const self_call = proc_func == func;
+        const block = func.data.userFunc.loc.cast(.funcBlock);
+        const cost = block.bc_inline_cost;
+        const hot = self.loop_depth > 0 or (if (proc_func) |f| f.info.bc_hot else false);
+        if (cost > bc_gen.inline_small_nodes and !hot and !block.bc_inline_attr and !self_call) return null;
+        const ctx = self.inline_ctx orelse return cost;
+        if (ctx.depth >= bc_gen.inline_max_depth) return null;
+        var root = ctx;
+        var cur: ?*InlineCtx = ctx;
+        while (cur) |cx| {
+            // A function that is being inlined stays a call in its own body: recursion unrolls once.
+            if (cx.func == func) return null;
+            root = cx;
+            cur = cx.parent;
+        }
+        if (root.total_cost + cost > bc_gen.inline_max_total) return null;
+        return cost;
+    }
+
+    /// The registers of the return value, the parameters, and the locals and temporaries that are alive here.
+    fn regEstimate(self: *Lowerer) usize {
+        const locals = self.body.locals.items;
+        const first = self.body.firstFree();
+        var n: usize = 0;
+        for (locals[0..first]) |l| n += bc_emit.type_reg_size(l.type);
+        for (self.ir_locals.items) |x| {
+            if (x >= first) n += bc_emit.type_reg_size(locals[x].type);
+        }
+        for (self.temps.items) |x| n += bc_emit.type_reg_size(locals[x].type);
+        return n;
+    }
+
+    /// Whether the frame here is a destruction routine all the way, the inlined bodies included
+    /// (`bc_gen.keep_chain`).
+    fn keepChain(self: *Lowerer) bool {
+        const compiler = self.c.compiler;
+        const proc_func = self.body.func orelse return false;
+        if (!cy.sema_call.isCancelKeepFunc(compiler, proc_func)) return false;
+        var cur = self.inline_ctx;
+        while (cur) |cx| : (cur = cx.parent) {
+            if (!cy.sema_call.isCancelKeepFunc(compiler, cx.func)) return false;
+        }
+        return true;
+    }
+
+    /// A cancel site in an inlined body needs all the parts of the frame to be destruction routines, or none
+    /// (`bc_gen.inline_keeps_cancel`).
+    fn inlineKeepsCancel(self: *Lowerer, func: *cy.Func) bool {
+        const callee_keep = cy.sema_call.isCancelKeepFunc(self.c.compiler, func);
+        if (self.keepChain()) {
+            if (callee_keep) return true;
+            const decl = func.decl orelse return true;
+            return self.c.compiler.chunks.items[decl.src()].is_builtin;
+        }
+        if (!callee_keep) return true;
+        const subject = cy.sema_call.cancelKeepSubject(self.c, func) orelse return false;
+        return !cy.sema_call.destructMayRunScript(self.c, subject, 0);
+    }
+
+    /// Lowers the body of the called function in place of the call (`bc_gen.gen_inline_call`). The arguments are
+    /// evaluated like a call's and given to new locals for the parameters. The body's `set_ret` writes a temporary,
+    /// which goes to `dest` after the body, and its `ret` goes on after the call. Its statements carry the new inline
+    /// site, and a cancel inside it runs the body's pad and then the call's.
+    fn lowerInline(self: *Lowerer, call: *ir.Call, cost: u32, dest: ?Place) Error!void {
+        const func = call.func;
+        const block = func.data.userFunc.loc.cast(.funcBlock);
+        const node = call.base.node;
+        const ret_t = func.sig.ret;
+        const ret_ok = if (dest) |d| isValue(ret_t) and self.body.placeType(d).? == ret_t else isVoid(ret_t) or isValue(ret_t);
+        if (!ret_ok) {
+            self.fail = "inline call result";
+            self.fail_type = ret_t;
+            return error.MirUnsupported;
+        }
+        const params = block.params[0..func.sig.params_len];
+        for (params) |param| {
+            if (!isValue(param.declType) and !isVoid(param.declType)) {
+                self.fail = "inline parameter type";
+                self.fail_type = param.declType;
+                return error.MirUnsupported;
+            }
+        }
+
+        const ops = try self.lowerArgs(call.args[0..call.numArgs]);
+        const call_locals = try self.body.dupe(LocalId, self.ir_locals.items);
+        const ret: ?LocalId = if (isVoid(ret_t)) null else try self.newTemp(ret_t, node);
+
+        const local_start = self.ir_locals.items.len;
+        for (params, ops) |param, op| {
+            const id = try self.body.addLocal(.{ .type = param.declType, .kind = .user, .name = param.name(), .node = node });
+            try self.ir_locals.append(self.body.gpa, id);
+            try self.push(.{ .storage_live = id }, node);
+            if (isVoid(param.declType)) continue;
+            const op_t = self.body.operandType(op).?;
+            if (op_t == param.declType) {
+                try self.assign(Place.of(id), .{ .use = op }, node);
+            } else {
+                // A call passes the bits: an argument can have another type of the same size (a `Ptr` for a `&T`).
+                if (op_t.reg_size() != param.declType.reg_size()) return error.MirUnsupported;
+                try self.assign(Place.of(id), .{ .cast = .{ .op = .bitcast, .operand = op, .to = param.declType } }, node);
+            }
+        }
+
+        const site: u32 = @intCast(self.body.inline_sites.items.len);
+        try self.body.inline_sites.append(self.body.gpa, .{ .func = func, .node = node, .parent = self.site });
+        const parent = self.inline_ctx;
+        var ctx = InlineCtx{
+            .parent = parent,
+            .func = func,
+            .depth = if (parent) |p| p.depth + 1 else 1,
+            .total_cost = cost,
+            .site = site,
+            .ret = ret,
+            .local_start = local_start,
+            .call_key = @intFromPtr(call),
+            .call_locals = call_locals,
+            .outer_base = self.ir_base,
+        };
+        if (parent) |p| {
+            var root = p;
+            while (root.parent) |pp| root = pp;
+            root.total_cost += cost;
+        }
+
+        const saved_site = self.site;
+        const saved_base = self.ir_base;
+        const saved_scope_base = self.scope_base;
+        const saved_scopes = self.scopes.items.len;
+        self.inline_ctx = &ctx;
+        self.site = site;
+        self.ir_base = local_start;
+        self.scope_base = saved_scopes;
+        defer {
+            self.inline_ctx = parent;
+            self.site = saved_site;
+            self.ir_base = saved_base;
+            self.scope_base = saved_scope_base;
+        }
+        // The function's block: block offset 0 of the body.
+        try self.pushScope(.{ .local_start = self.ir_locals.items.len });
+        try self.lowerStmts(block.bodyHead);
+        // The tree IR ends a function with a `ret` (or a `trap`).
+        if (self.cur != null) {
+            self.fail = "end of inlined body";
+            return error.MirUnsupported;
+        }
+        self.scopes.items.len = saved_scopes;
+        self.ir_locals.items.len = local_start;
+        self.cur = ctx.end;
+        self.inline_ctx = parent;
+        self.site = saved_site;
+        if (dest) |d| {
+            if (ret) |r| try self.assign(d, .{ .use = .{ .move = Place.of(r) } }, node);
+        }
     }
 
     /// A call of a function value: a function pointer (`bc_gen.gen_call_ptr`), a function union
@@ -1329,19 +1569,35 @@ const Lowerer = struct {
         if (self.in_pad) return .keep;
         // The main block is not in a fiber that can be cancelled (`bc_gen.push_cancel_site`).
         if (self.body.kind == .main) return .none;
-        const pad = self.c.cancel_pads.get(key) orelse return .none;
+        const pad = findCancelPad(self.c, self.inline_ctx != null, key) orelse return .none;
+        // In an inlined body, the frames of the site and of the inlined calls are one frame. Each part must have an
+        // entry, and they must all keep running or all have a pad (`bc_gen.push_cancel_site`). The call's cancel
+        // already joined the calls around it.
+        var next: ?BlockId = null;
+        if (self.inline_ctx) |ctx| {
+            // The kind first: a pad of the call is lowered only when the site goes on to it.
+            switch (self.callCancelKind(ctx)) {
+                .none => return .none,
+                .keep => return if (pad == .keep) .keep else .none,
+                .pad => {
+                    if (pad == .keep) return .none;
+                    next = (try self.callCancel(ctx)).pad;
+                },
+            }
+        }
         const head = switch (pad) {
             .keep => return .keep,
             .pad => |head| head,
         };
         for (self.pads.items) |p| {
-            if (p.head == head and std.mem.eql(LocalId, p.locals, self.ir_locals.items)) return .{ .pad = p.block };
+            if (p.head == head and p.next == next and std.mem.eql(LocalId, p.locals, self.ir_locals.items)) return .{ .pad = p.block };
         }
         const block = try self.body.addBlock();
         try self.pads.append(self.body.gpa, .{
             .head = head,
             .locals = try self.body.dupe(LocalId, self.ir_locals.items),
             .block = block,
+            .next = next,
         });
 
         // The pad's statements run with the locals of the site, and its `ret` ends the frame (`cancel_return`).
@@ -1350,19 +1606,70 @@ const Lowerer = struct {
         const saved_locals = try self.body.dupe(LocalId, self.ir_locals.items);
         const saved_scopes = self.scopes.items.len;
         const saved_in_pad = self.in_pad;
+        const saved_next = self.pad_next;
         self.cur = block;
         self.in_pad = true;
+        self.pad_next = next;
         try self.lowerStmts(head);
         if (self.cur != null) {
             self.fail = "cancel pad falls through";
             return error.MirUnsupported;
         }
+        self.pad_next = saved_next;
         self.cur = saved_cur;
         self.ir_locals.clearRetainingCapacity();
         try self.ir_locals.appendSlice(self.body.gpa, saved_locals);
         self.scopes.items.len = saved_scopes;
         self.in_pad = saved_in_pad;
         return .{ .pad = block };
+    }
+
+    /// The pad of the site whose tree IR node is at `key`. A body is analyzed in its chunk, but an inlined body (a
+    /// template's instance) can be analyzed in another one (`bc_gen.find_cancel_pad`).
+    fn findCancelPad(c: *Chunk, inlined: bool, key: usize) ?cy.sema_call.CancelPad {
+        if (c.cancel_pads.get(key)) |pad| return pad;
+        if (!inlined) return null;
+        for (c.compiler.chunks.items) |chunk| {
+            if (chunk == c) continue;
+            if (chunk.cancel_pads.get(key)) |pad| return pad;
+        }
+        return null;
+    }
+
+    /// The kind of `callCancel` without lowering a pad.
+    fn callCancelKind(self: *Lowerer, ctx: *InlineCtx) std.meta.Tag(mir.Cancel) {
+        const pad: std.meta.Tag(mir.Cancel) = switch (findCancelPad(self.c, ctx.parent != null, ctx.call_key) orelse return .none) {
+            .keep => .keep,
+            .pad => .pad,
+        };
+        const outer = if (ctx.parent) |p| self.callCancelKind(p) else return pad;
+        return switch (outer) {
+            .none => .none,
+            .keep => if (pad == .keep) .keep else .none,
+            .pad => if (pad == .keep) .none else .pad,
+        };
+    }
+
+    /// The cancel of the inlined call of `ctx`, lowered with the caller's locals at the call (`InlineCtx.call_cancel`).
+    fn callCancel(self: *Lowerer, ctx: *InlineCtx) Error!mir.Cancel {
+        if (ctx.call_cancel) |cancel| return cancel;
+        const saved_locals = try self.body.dupe(LocalId, self.ir_locals.items);
+        const saved_ctx = self.inline_ctx;
+        const saved_site = self.site;
+        const saved_base = self.ir_base;
+        self.ir_locals.clearRetainingCapacity();
+        try self.ir_locals.appendSlice(self.body.gpa, ctx.call_locals);
+        self.inline_ctx = ctx.parent;
+        self.site = if (ctx.parent) |p| p.site else mir.no_inline;
+        self.ir_base = ctx.outer_base;
+        const cancel = try self.lowerCancel(ctx.call_key);
+        self.ir_locals.clearRetainingCapacity();
+        try self.ir_locals.appendSlice(self.body.gpa, saved_locals);
+        self.inline_ctx = saved_ctx;
+        self.site = saved_site;
+        self.ir_base = saved_base;
+        ctx.call_cancel = cancel;
+        return cancel;
     }
 
     /// The code that a generator's frame runs when the generator is destroyed while it is suspended at a `ret_gen` or a
@@ -1555,9 +1862,10 @@ const Lowerer = struct {
         return .{ .local = ptr, .proj = &deref_proj };
     }
 
-    fn irLocal(self: *Lowerer, id: u8) Error!LocalId {
-        if (id >= self.ir_locals.items.len) return error.MirUnsupported;
-        return self.ir_locals.items[id];
+    fn irLocal(self: *Lowerer, id: usize) Error!LocalId {
+        const idx = self.ir_base + id;
+        if (idx >= self.ir_locals.items.len) return error.MirUnsupported;
+        return self.ir_locals.items[idx];
     }
 
     fn newTemp(self: *Lowerer, t: *cy.Type, node: *ast.Node) Error!LocalId {
@@ -1627,7 +1935,7 @@ const Lowerer = struct {
 
     fn push(self: *Lowerer, kind: mir.Stmt.Kind, node: *ast.Node) Error!void {
         const b = self.cur orelse return;
-        try self.body.push(b, kind, node);
+        try self.body.pushAt(b, kind, node, self.site);
     }
 
     fn assign(self: *Lowerer, place: Place, rv: Rvalue, node: *ast.Node) Error!void {
@@ -1636,7 +1944,7 @@ const Lowerer = struct {
 
     fn terminate(self: *Lowerer, kind: mir.Terminator.Kind, node: *ast.Node) void {
         const b = self.cur orelse return;
-        self.body.terminate(b, kind, node);
+        self.body.terminateAt(b, kind, node, self.site);
         self.cur = null;
     }
 };

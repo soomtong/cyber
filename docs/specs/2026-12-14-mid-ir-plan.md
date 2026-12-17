@@ -784,3 +784,33 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
    임시에 계산한 뒤 인자 칸으로, 호출 결과는 반환 칸에서 임시로 옮긴다. 인자 칸은 블록의 다른 임시 레지스터와 겹쳐 지금의
    배정으로는 미리 정할 수 없다. 2단계 복사 전파나 레지스터 합치기(coalescing)로 없앤다.
 3. 컴파일 시간: 위 "측정"의 줄일 방법. 인라인을 끈 빌드끼리 트리 경로 대비 +5% 안이 목표.
+
+### 2단계 (2026-12-17 시작, 진행 중)
+
+첫 조각(2026-12-17): 인라인
+
+- 자리: 계획은 "MIR 패스"였지만 lowering 중에 한다(`mir_lower.lowerInline`). 트리 경로처럼 callee의 트리 IR을 호출자의 Body에
+  바로 내린다. MIR 대 MIR 패스로 하려면 callee마다 Body를 따로 내려 두고(캐시) 지역 · 블록 번호를 옮겨 붙여야 해서, 컴파일
+  시간 예산(5절)이 빠듯한 지금은 같은 일을 두 번 하는 셈이다. 인라인 판단을 다른 최적화 뒤로 미룰 필요가 생기면 그때 옮긴다.
+- 조건: 트리 경로와 같다(`bc_gen.can_inline` · `inline_cost_fits`, `project_bc_inline.md` 1 ~ 5단계). 핫 판정의 루프 깊이는
+  `Lowerer.loop_depth`, 오류 경로는 `cold_depth`(`bc_gen.stmts_end_in_never`), pad 안은 인라인하지 않음(트리의 `cold_depth`).
+  프레임 크기 한도(`inline_max_reg_end` 160)는 배정 전이라 알 수 없어, 반환 값 · 매개변수 · 살아 있는 지역 · 임시의 레지스터 합으로
+  어림한다.
+- 내리기: 인자는 호출처럼 평가하고(`lowerArgs`) 매개변수마다 새 지역에 대입한다(타입이 비트만 같으면 `bitcast`, `Ptr`를 `&T`로).
+  callee의 트리 IR 지역 id는 `ir_base`부터, `break` · `continue`의 block offset은 `scope_base`부터 센다. `set_ret`은 반환 임시에,
+  `ret`은 callee 지역의 `storage_dead` 뒤 이어지는 블록으로 가는 `goto`. 몸체 뒤 반환 임시를 목적지로 옮긴다. callee의
+  `nop_label`은 다른 chunk의 IR 버퍼라 내지 않는다.
+- cancel: callee 안 지점의 pad는 callee chunk에서 찾고, 그 pad의 `ret`은 인라인한 호출의 pad로 가는 `goto`다(트리
+  `push_cancel_site`의 parts 사슬). 호출의 pad는 처음 필요할 때 호출 시점의 지역 대응으로 내린다(`callCancel`): 미리 내리면 아무
+  지점도 가지 않는 블록이 남아 검증기가 거부한다. 섞임 규칙(모두 pad · 모두 keep, 아니면 항목 없음)은 종류만 먼저 따진다
+  (`callCancelKind`).
+- 디버그: 문장 · terminator마다 `inline_site`(`Body.inline_sites`, 부모 site 포함). `mir_bc`는 site마다 `funcs_debug` 항목을 만들고
+  (`initSites`), 배치된 순서대로 내보내며 `ByteCodeBuffer.inline_sites`에 구간을 연다 · 닫는다(`enterSite`). 블록 배치 때문에 한
+  site가 여러 구간이 될 수 있는데, 구간이 site처럼 중첩되고 시작 순서로 쌓이므로 `debug.getInlineSite`가 그대로 읽는다. 디버그
+  심볼은 `Chunk.mir_inline`의 프레임으로(`pushFailableDebugSym`), 진단 위치는 가장 바깥 호출 노드로.
+- 덮는 범위: 인라인을 켠 `-Dmir`에서 예제 셋 `fmt` · `port_scanner` · `collatz`의 모든 함수가 MIR로 간다(1단계까지는 인라인할
+  호출이 있는 함수가 트리 경로에 남았다).
+- 명령 수(Debug, 인라인 켬, 트리 경로 대비): fmt 28,261 → 29,986(+6.1%), port_scanner 31,963 → 36,140(+13.1%), collatz 8,028 → 8,699
+  (+8.4%). 늘어난 것은 매개변수 바인딩과 반환 임시의 `mov` 사슬, 트리의 `&local` 인자 바인딩(`addr_of_local_arg`: 매개변수를 지역
+  자체로 묶어 `p.*.f`를 레지스터 필드로 읽음)이 없는 것. 다음 조각인 복사 전파가 없앨 몫이다.
+- 시험 `functions/inline_cancel.cy`(인라인한 몸체 안에서 멈춘 fiber를 취소: callee 지역, 호출자 지역 순서로 정리, 루프 안 인라인).

@@ -92,6 +92,17 @@ pub const Place = struct {
 /// No inline site: the statement belongs to the body's own function.
 pub const no_inline: u32 = std.math.maxInt(u32);
 
+/// A call whose callee body was lowered in place of the call (`mir_lower.lowerInline`). The statements of the body
+/// name it by its index in `Body.inline_sites`. The generator gives it a frame of its own in the stack trace
+/// (`ByteCodeBuffer.inline_sites`, `docs/decisions/project_bc_inline.md`).
+pub const InlineSite = struct {
+    func: *cy.Func,
+    /// The call: a node of the caller's source, or of the enclosing callee's for a nested site.
+    node: *ast.Node,
+    /// The enclosing site, or `no_inline`.
+    parent: u32,
+};
+
 pub const Const = struct {
     type: *cy.Type,
     /// The bits of the value, as a register holds them.
@@ -217,7 +228,7 @@ pub const Stmt = struct {
     kind: Kind,
     /// Where a diagnostic or a debug symbol points. Inside an inlined body it is a node of the callee.
     node: *ast.Node,
-    /// The inline site the statement came from (`ByteCodeBuffer.inline_sites`), or `no_inline`.
+    /// The inline site the statement came from (`Body.inline_sites`), or `no_inline`.
     inline_site: u32 = no_inline,
 
     pub const Kind = union(enum) {
@@ -409,6 +420,8 @@ pub const Body = struct {
     has_closure: bool = false,
     /// The emptied statement lists of the blocks before the last `reset`, for `addBlock`.
     spare: std.ArrayList(std.ArrayList(Stmt)) = .empty,
+    /// The calls whose callee bodies were lowered in place (`Stmt.inline_site`).
+    inline_sites: std.ArrayList(InlineSite) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, kind: BodyKind, func: ?*cy.Func, node: *ast.Node) Body {
         return .{ .arena = .init(alloc), .gpa = alloc, .kind = kind, .func = func, .node = node };
@@ -419,6 +432,7 @@ pub const Body = struct {
         for (self.spare.items) |*l| l.deinit(self.gpa);
         self.blocks.deinit(self.gpa);
         self.spare.deinit(self.gpa);
+        self.inline_sites.deinit(self.gpa);
         self.locals.deinit(self.gpa);
         self.arena.deinit();
     }
@@ -433,6 +447,7 @@ pub const Body = struct {
         }
         self.blocks.items.len = 0;
         self.locals.items.len = 0;
+        self.inline_sites.items.len = 0;
         self.num_params = 0;
         self.has_closure = false;
         _ = self.arena.reset(.retain_capacity);
@@ -476,16 +491,25 @@ pub const Body = struct {
     }
 
     pub fn push(self: *Body, block: BlockId, kind: Stmt.Kind, node: *ast.Node) !void {
-        const b = &self.blocks.items[block];
-        std.debug.assert(b.term == null);
-        try self.reserveOne(Stmt, &b.stmts, 8);
-        b.stmts.appendAssumeCapacity(.{ .kind = kind, .node = node });
+        return self.pushAt(block, kind, node, no_inline);
     }
 
     pub fn terminate(self: *Body, block: BlockId, kind: Terminator.Kind, node: *ast.Node) void {
+        self.terminateAt(block, kind, node, no_inline);
+    }
+
+    /// `push` of a statement that came from the body of the inline site `site`.
+    pub fn pushAt(self: *Body, block: BlockId, kind: Stmt.Kind, node: *ast.Node, site: u32) !void {
         const b = &self.blocks.items[block];
         std.debug.assert(b.term == null);
-        b.term = .{ .kind = kind, .node = node };
+        try self.reserveOne(Stmt, &b.stmts, 8);
+        b.stmts.appendAssumeCapacity(.{ .kind = kind, .node = node, .inline_site = site });
+    }
+
+    pub fn terminateAt(self: *Body, block: BlockId, kind: Terminator.Kind, node: *ast.Node, site: u32) void {
+        const b = &self.blocks.items[block];
+        std.debug.assert(b.term == null);
+        b.term = .{ .kind = kind, .node = node, .inline_site = site };
     }
 
     /// A place with projections, copied into the arena.

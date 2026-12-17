@@ -66,7 +66,7 @@ fn genStmts(c: *Chunk, head: ?*ir.Stmt) !void {
 
 /// Whether a statement list ends with a call that does not return (`never`), like `panic`. Such a block is an
 /// error path that runs at most once, so calls in it are not worth inlining. A loop in the list keeps it hot.
-fn stmts_end_in_never(head: ?*ir.Stmt) bool {
+pub fn stmts_end_in_never(head: ?*ir.Stmt) bool {
     var cold = false;
     var stmt_opt = head;
     while (stmt_opt) |stmt| : (stmt_opt = stmt.next) {
@@ -1399,15 +1399,15 @@ const inline_max_nodes = 40;
 /// Node limit for a function marked `#[inline]`.
 const inline_max_nodes_attr = 120;
 /// Nested inlines stop at this depth.
-const inline_max_depth = 3;
+pub const inline_max_depth = 3;
 /// Limit on IR nodes inlined under one outermost call site, so nesting does not multiply code size.
-const inline_max_total = 160;
+pub const inline_max_total = 160;
 /// A body up to this many nodes is inlined at any site. Bigger bodies only at hot sites (in a loop) or with `#[inline]`.
-const inline_small_nodes = 16;
+pub const inline_small_nodes = 16;
 const inline_max_params = 8;
 /// An inlined body adds its registers to the caller's frame. Inlining stops when the caller's frame reaches this
 /// size, which keeps hot frames small. It is a choice, not the register width: `Reg` and the `chk_stk` frame size are u16.
-const inline_max_reg_end = 160;
+pub const inline_max_reg_end = 160;
 
 /// Returns the cost of inlining `func` at the current site, or null when nesting limits are reached.
 /// A self call (recursion) is unrolled one level: the site is hot, and the copy's own calls stay calls

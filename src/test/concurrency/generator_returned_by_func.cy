@@ -36,3 +36,5 @@ fn sum_ptr(f fn(int, int) -> ^Generator[fn(int, int) -> int]) -> int:
     return t
 
 test.eq(sum_ptr(make), 33)
+
+--cytest: pass

@@ -29,3 +29,5 @@ fn inner() -> int:
     return t.a * 10 + t.b
 
 test.eq(inner(), 89)
+
+--cytest: pass

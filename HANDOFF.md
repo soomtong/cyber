@@ -37,9 +37,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ## 다음 할 일 (MIR 2단계)
 
-1. 컴파일 시간(2단계 완료 기준). 남은 2단계 몫은 합치기 약 2 ms, 주소 전달 약 1 ms(fmt). 후보: 내리기에서 복사 쌍과 주소 정의를
-   기록해 첫 순회 없애기, 저장소 고정점(`assignRegs`)과 값 활성 분석 합치기. 1단계 자체도 트리 대비 +20%라 같이 본다.
-   계측은 함수별 타이머와 xctrace(`-Dstrip=false`, `dsymutil` 후 `xctrace symbolicate`)로 했다
+1. 컴파일 시간(2단계 완료 기준). `7ac3b4e5`로 1단계 대비 fmt +4.8%(예산 안), port_scanner +8.8%(예산 밖). 남은 몫은 port에서
+   합치기 약 1.7 ms, 주소 전달 약 1.1 ms. 후보와 측정은 계획 8절 "컴파일 시간 둘째". 계측은 함수별 타이머(임시)와
+   `src/tools/profile/record.sh`(`-Dstrip=false`, `dsymutil`), 비교는 1단계 커밋 `8515b50d` 빌드와 같은 실행의 hyperfine
 2. fiber 본문 +2%: 핫 루프에 `.addr` 재계산과 `mov` 몇 개(`_16 = copy _13`)가 남는다. Chaitin 예외가 직접 원본에만 적용되어서다.
    가용 복사(available copies) 전파 패스를 구상만 했다
 3. SROA(`project_bc_register_fields.md`, `fold_rec_offset`), 그리고 bc_gen의 같은 최적화 지우기

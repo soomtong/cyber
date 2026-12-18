@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-18): MIR이 wasm32도 덮음(`36e4439c`). 다음은 리뷰 반영 뒤 트리 경로 지우기 검토
+# HANDOFF (2026-12-18): MIR이 wasm32도 덮음(`36e4439c` · `dee91285`). 다음은 트리 경로 지우기를 사용자와 정하기
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -11,7 +11,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ## 현재 브랜치
 
-`master`, origin보다 커밋 셋 앞섬(`efc4409b` 남은 복사, `a97276f8` 기본 전환, `36e4439c` wasm32 덮기). push는 지시 때만. push하면
+`master`, origin보다 커밋 다섯 앞섬(`efc4409b` 남은 복사, `a97276f8` 기본 전환, `36e4439c` · `dee91285` wasm32 덮기, HANDOFF). push는 지시 때만. push하면
 Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다.
 
 ## 현재 상태
@@ -42,14 +42,14 @@ Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Lates
 - [x] 드러난 N-99(트리 · MIR 공통): 4바이트 포인터 비교 · `is_zero` · `UnwrapNZ`가 레지스터 위 절반까지 봄. `pushCmp` zext,
   `bc_emit.push_is_zero`, VM `(uintptr_t)`. `memory/move_scope.cy`가 wasm MIR에서만 실패해 찾음
 - [x] 시험: 네이티브 `task test`, 예제 67개 정규화 바이트코드 HEAD와 같음, wasm MIR · `-Dmir=false`의 behavior(1,510) · cli · lib ·
-  trace 통과. `task verify`는 아직 안 돌림
+  trace 통과
 - [x] Fable 리뷰: 새 결함 없음(오염 VM으로 위 절반 소비자 전수 확인). 반영: VM `ReleaseOpt`도 `uintptr_t`, `@unsafeCast(int, p)`가
   모든 포인터를 `zext`, `const_16` 서술 바로잡음(칸 전체를 씀, 부분 쓰기는 `const_32`와 호스트 반환)
-- [ ] `task verify`
+- [x] `task verify` 17단계 통과(`dee91285`)
 
 ## 다음 할 일 (MIR)
 
-1. `task verify`. 그다음 트리 경로(`bc_gen.zig`의 트리 순회) 지우기를 사용자와 정한다: 이제 대체는
+1. 트리 경로(`bc_gen.zig`의 트리 순회) 지우기를 사용자와 정한다: 이제 대체는
    `call_large_struct_frame.cy`의 두 함수뿐이라 그것만 MIR로 덮으면 된다(아래 2). 계획 4절 1단계의 "한 릴리스 뒤" 조건도 본다
 2. 네이티브 남은 대체: `functions/call_large_struct_frame.cy`의 두 함수('large operand before a call')
 3. 남은 복사: 인라인된 몸체 안 호출의 인자 칸 배치(선형 스캔이 프레임 시작을 너무 일찍 정함, `copy_str` 뒤 `mov_3`). 트리도 같은

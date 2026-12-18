@@ -1141,7 +1141,7 @@ fn genIsZero(c: *Chunk, expr: *ir.IsZero, cstr: Cstr, node: *ast.Node) !GenValue
 
     const childv = try genExpr(c, expr.child, Cstr.localOrTemp());
 
-    try c.pushCode(.is_zero, &.{dst.reg, childv.reg}, node);
+    try emit.push_is_zero(c, dst.reg, childv.reg, expr.child.type, node);
     try emit.pop_temp_value(c, childv, node);
     return dst;
 }

@@ -972,3 +972,20 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   `functions/call_dest_address.cy`는 64비트에서만 돈다(wasm에서는 `main`이 트리로 가 N-98 동작).
 - 시험: `task verify` 16단계 통과(wasm behavior는 위 시험을 64비트로 묶은 뒤 다시 돌려 1,509개 통과). 남은 2단계 항목: SROA라 부른 레지스터 필드 · 오프셋 접기는 이미 MIR 경로에 있다(`mir_bc.locate`,
   `mir_lower`의 `p.*.f` 접기, `mir_opt.forwardAddrs`). bc_gen 쪽 같은 최적화는 트리 경로를 지울 때 함께 사라진다.
+
+wasm32 덮기(2026-12-18)
+
+- 원인: `mir_lower.isScalar` · `isValue` · `isZeroUnion` 등이 포인터 · 빌림 · 함수 포인터를 `size() == 8`일 때만 받아, wasm32에서
+  함수의 약 75%가 트리로 물러났다(fmt 894개 중 675개). 판정을 `isWord`(8 또는 `bc_emit.ptr_bytes`)로 바꿨다. 방출은 이미 타입
+  크기를 따랐다(`const_32`, `push_load` · `push_store`의 크기, `PtrSlot.ptr_hi`를 아는 `mark_stack_ptr_bytes`).
+- 더 고친 것: `mir_bc.locate`의 `deref`가 레지스터 위 절반(오프셋 4)의 포인터 필드를 지역 주소로 읽음(`Mix{n i32, p Ptr}`의
+  `m.p.*`, 전에는 `error.Unexpected`). 포인터 → 정수 `zext`(`@unsafeCast(int, self)`, `as[int] p`)를 받음(`widenBits`).
+- 드러난 결함 N-99: `child != none`(`Ptr[void]`)의 비교가 64비트 `cmp`였다. 호스트 함수(`@scope_first`)는 4바이트만 쓰고 MIR
+  상수 `const_16`은 16비트만 써서, 위 절반의 쓰레기 때문에 null이 null이 아니었다(`memory/move_scope.cy`가 MIR에서만 실패: 트리로
+  만든 `Scope.cancel_all`의 프레임이 MIR 호출자에서 다른 자리에 놓임). `pushCmp`의 포인터 · 함수 포인터 · enum 갈래가 8바이트
+  미만이면 양쪽을 `zext`하고, `bc_emit.push_is_zero`가 8바이트 미만 값을 넓혀 검사하고, VM `UnwrapNZ`가 `uintptr_t`로 본다.
+- 결과: wasm에서 `src/test` · `examples` 전체의 대체 함수 2개(네이티브와 같은 `call_large_struct_frame.cy`). 네이티브 바이트코드는
+  예제 67개 정규화 덤프가 HEAD와 같다. 시험: 네이티브 `task test`, wasm MIR · `-Dmir=false` 모두 behavior · cli · lib · trace 통과.
+  `functions/call_dest_address.cy`를 wasm에서도 돌린다.
+- 찾는 법(다음에 또 쓸 것): 함수 하나만 MIR로 바꿔 깨지는 함수를 이분 탐색했다(`genFuncBlock`에 임시 카운터), 그다음 Debug wasm의
+  `vm.c` `TRACE_DUMP_OPS`와 레지스터 값 출력으로 실행을 따라갔다.

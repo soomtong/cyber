@@ -570,6 +570,13 @@ pub fn pushCmp(c: *Chunk, val_t: *cy.Type, dst: Reg, left: Reg, right: Reg, node
                 .pointer,
                 .func_ptr,
                 .enum_t => {
+                    if (val_t.size() < 8) {
+                        // A 4-byte pointer on wasm32: the upper half of its register is not cleared (a host function
+                        // writes 4 bytes, `const_16` 16 bits).
+                        const bits: u8 = @intCast(val_t.size() * 8);
+                        try push_zext(c, left, left, bits, node);
+                        try push_zext(c, right, right, bits, node);
+                    }
                     try c.pushCode(.cmp, &.{dst, left, right}, node);
                 },
                 else => {
@@ -1788,6 +1795,18 @@ pub const Relocation = struct {
         global: usize,
     },
 }; 
+
+/// `dst = src == 0` for a value of `t`. A value narrower than a register is extended first: the upper bits of its
+/// register are not cleared (a 4-byte pointer of a `?^T` on wasm32, which a host function returns in 4 bytes).
+pub fn push_is_zero(c: *cy.Chunk, dst: Reg, src: Reg, t: *cy.Type, node: *ast.Node) !void {
+    const size = t.size();
+    if (size > 0 and size < 8) {
+        try push_zext(c, dst, src, @intCast(size * 8), node);
+        try c.pushCode(.is_zero, &.{ dst, dst }, node);
+        return;
+    }
+    try c.pushCode(.is_zero, &.{ dst, src }, node);
+}
 
 pub fn push_zext(c: *cy.Chunk, dst: Reg, src: Reg, bits: u8, node: *ast.Node) !void {
     try c.pushCode(.zext, &.{ dst, src, bits }, node);

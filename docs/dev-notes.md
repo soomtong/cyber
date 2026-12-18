@@ -118,7 +118,8 @@
 
 ## 구현 함정
 
-- wasm32: 값 칸은 8바이트, 포인터는 4바이트. 칸의 위 32비트는 쓰레기라 포인터로 쓸 때는 아래 절반만(F-140 · F-143). 구조체는
+- wasm32: 값 칸은 8바이트, 포인터는 4바이트. 칸의 위 32비트는 쓰레기라 포인터로 쓸 때는 아래 절반만(F-140 · F-143). 비교 ·
+  0 검사도 같다: `cmp` · `is_zero`는 64비트를 보므로 좁은 값은 먼저 `zext`(N-99, `pushCmp` · `push_is_zero`). 구조체는
   4바이트 필드 둘을 한 칸에 담아 칸을 통째로 쓰면 옆 필드가 지워진다(F-156, `PtrSlot.ptr_hi`). native에서 스택 이동은
   `alloc.resize`가 제자리로 끝나 안 일어날 때가 많아 wasm 단계가 더 잘 잡는다. `@intFromPtr`는 `usize`라 `u64`에 넣을 때
   `@as(u64, ...)`. 스크립트 하나를 wasm에서: `zig build cli -Dtarget=wasm32-wasi -Doptimize=ReleaseSafe -p <dir>` 뒤 스크립트가

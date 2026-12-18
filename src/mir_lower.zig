@@ -918,7 +918,7 @@ const Lowerer = struct {
             .unwrap_nz => {
                 // The payload of a `?^T`, with a panic for none (`bc_gen.genUnwrapNZ`).
                 const opt = expr.cast(.unwrap_nz).option;
-                if (!isZeroUnion(opt.type) or expr.type.size() != 8) return error.MirUnsupported;
+                if (!isZeroUnion(opt.type) or !isWord(expr.type)) return error.MirUnsupported;
                 return .{ .cast = .{ .op = .unwrap_nz, .operand = try self.lowerOperand(opt), .to = expr.type } };
             },
             .unwrap_addr => {
@@ -961,7 +961,7 @@ const Lowerer = struct {
                     if (data.copies[i] != null) continue;
                     const local = try self.irLocal(data.captures[i]);
                     // One register: a `^T` or a borrow (`sema_local.captureParentLocal`).
-                    if (self.body.locals.items[local].type.size() != 8) return error.MirUnsupported;
+                    if (!isWord(self.body.locals.items[local].type)) return error.MirUnsupported;
                     ops[i] = .{ .copy = Place.of(local) };
                 }
                 return .{ .closure = .{ .func = data.func, .captures = ops, .type = expr.type, .pinned = data.pinned_closure } };
@@ -969,7 +969,7 @@ const Lowerer = struct {
             .trait => {
                 // `bc_gen.gen_trait`: the vtable of the implementation, then the receiver.
                 const data = expr.cast(.trait);
-                if (data.ref.type.size() != 8 or !isValue(data.ref.type)) return error.MirUnsupported;
+                if (!isWord(data.ref.type) or !isValue(data.ref.type)) return error.MirUnsupported;
                 return .{ .trait_obj = .{
                     .operand = try self.lowerOperand(data.ref),
                     .impl_t = data.impl_t,
@@ -1155,7 +1155,7 @@ const Lowerer = struct {
                     // `none` (`bc_gen.genAddressOf2`, N-13).
                     .unwrap_nz => {
                         const opt = inner.cast(.unwrap_nz).option;
-                        if (!isZeroUnion(opt.type) or inner.type.size() != 8) return error.MirUnsupported;
+                        if (!isZeroUnion(opt.type) or !isWord(inner.type)) return error.MirUnsupported;
                         const place = try self.lowerPlace(opt);
                         const check = try self.newTemp(inner.type, expr.node);
                         try self.assign(Place.of(check), .{ .cast = .{ .op = .unwrap_nz, .operand = .{ .copy = place }, .to = inner.type } }, expr.node);
@@ -1178,7 +1178,7 @@ const Lowerer = struct {
             .i2f => return self.cast(.i2f, expr.cast(.i2f).expr, expr.type),
             .sext, .zext => {
                 const data: *ir.Widen = if (expr.code == .sext) expr.cast(.sext) else expr.cast(.zext);
-                if (intBits(data.expr.type) != data.src_bits) return error.MirUnsupported;
+                if (widenBits(data.expr.type) != data.src_bits) return error.MirUnsupported;
                 return self.cast(if (expr.code == .sext) .sext else .zext, data.expr, expr.type);
             },
             .trunc => return self.cast(.trunc, expr.cast(.trunc).expr, expr.type),
@@ -1228,7 +1228,10 @@ const Lowerer = struct {
     }
 
     fn cast(self: *Lowerer, op: mir.CastOp, child: *ir.Expr, to: *cy.Type) Error!Rvalue {
-        if (op != .bitcast and (child.type.isRefLike() or to.isRefLike())) return error.MirUnsupported;
+        // A pointer becomes an integer by its bits, as a `bitcast` does: on wasm32 a 4-byte one is extended
+        // (`as[int] p`, a `zext` from 32 bits).
+        const from_ptr = op == .zext and child.type.isRefLike() and !to.isRefLike();
+        if (op != .bitcast and !from_ptr and (child.type.isRefLike() or to.isRefLike())) return error.MirUnsupported;
         return .{ .cast = .{ .op = op, .operand = try self.lowerOperand(child), .to = to } };
     }
 
@@ -1973,19 +1976,26 @@ fn copyOf(local: LocalId) Operand {
     return .{ .copy = Place.of(local) };
 }
 
+/// A value of one machine word: 8 bytes, or a pointer, a borrow or a function pointer of the target (4 bytes on
+/// wasm32, `bc_emit.ptr_bytes`). A 4-byte value is the low half of its register: the upper half is not cleared, and
+/// the instructions that read it use the type's size, as the tree generator's do.
+fn isWord(t: *cy.Type) bool {
+    return t.size() == 8 or t.size() == bc_emit.ptr_bytes;
+}
+
 /// A value in one register that needs no cleanup: a `bool`, an integer, a float, or a pointer or a borrow
 /// (`Ptr[T]`, `&T`, `&&T`).
 fn isScalar(t: *cy.Type) bool {
     return switch (t.kind()) {
         .bool, .int, .raw, .float, .enum_t => true,
-        .borrow, .ex_borrow => t.size() == 8,
+        .borrow, .ex_borrow => isWord(t),
         // Not `^T`, which is counted.
-        .pointer => !t.cast(.pointer).ref and t.size() == 8,
+        .pointer => !t.cast(.pointer).ref and isWord(t),
         else => false,
     };
 }
 
-/// The value under `bitcast`s and casts without a check (`as[Ptr[T]] p`) between 8-byte scalars: the same register
+/// The value under `bitcast`s and casts without a check (`as[Ptr[T]] p`) between scalars of one word: the same register
 /// bits.
 fn stripBitcast(expr: *ir.Expr) *ir.Expr {
     var e = expr;
@@ -1995,7 +2005,7 @@ fn stripBitcast(expr: *ir.Expr) *ir.Expr {
             .cast => if (e.cast(.cast).isRtCast) return e else e.cast(.cast).expr,
             else => return e,
         };
-        if (!isScalar(child.type) or child.type.size() != 8 or e.type.size() != 8) return e;
+        if (!isScalar(child.type) or !isWord(child.type) or e.type.size() != child.type.size()) return e;
         e = child;
     }
 }
@@ -2054,7 +2064,7 @@ fn isValue(t: *cy.Type) bool {
     return switch (t.kind()) {
         .pointer => t.cast(.pointer).ref,
         // A function pointer, and a function union (`Func`), which is counted like `^T`.
-        .func_ptr, .func => t.size() == 8,
+        .func_ptr, .func => isWord(t),
         // A trait object: the vtable and the receiver (`&Dyn[T]`, or the counted `^Dyn[T]`, whose destructor
         // the tree IR calls).
         .borrow_trait, .ref_trait => t.size() == 16,
@@ -2075,7 +2085,7 @@ fn isVoid(t: *cy.Type) bool {
 
 /// A value with a reference count: `^T` or a function union (`release`, `retain`).
 fn isCounted(t: *cy.Type) bool {
-    return t.isRefPointer() or (t.kind() == .func and t.size() == 8);
+    return t.isRefPointer() or (t.kind() == .func and isWord(t));
 }
 
 /// The `?T` that `next` of a generator gives: `gen_t` is the `^Generator` that the generator function returns.
@@ -2098,7 +2108,7 @@ fn isCall(expr: *ir.Expr) bool {
 
 /// An option whose none is zero: one register, the payload's bits.
 fn isZeroUnion(t: *cy.Type) bool {
-    return t.kind() == .option and t.cast(.option).zero_union and t.size() == 8;
+    return t.kind() == .option and t.cast(.option).zero_union and isWord(t);
 }
 
 fn borrowKind(t: *cy.Type) mir.BorrowKind {
@@ -2116,9 +2126,18 @@ fn isEqComparable(t: *cy.Type) bool {
         bt.Bool, bt.R8, bt.I8, bt.F32, bt.F64, bt.R16, bt.I16, bt.R32, bt.I32, bt.R64, bt.I64, bt.Symbol, bt.Error => true,
         else => if (cy.types.errSetOf(t) != null) true else switch (t.kind()) {
             .enum_t => true,
-            .pointer, .func_ptr => t.size() == 8,
+            .pointer, .func_ptr => isWord(t),
             else => false,
         },
+    };
+}
+
+/// The width that `sext` and `zext` extend from: an integer's, or a 4-byte pointer's or borrow's on wasm32
+/// (`as[int] p`). `mir_bc.widenBits` agrees.
+fn widenBits(t: *cy.Type) u32 {
+    return switch (t.kind()) {
+        .pointer, .borrow, .ex_borrow => if (isWord(t)) @intCast(t.size() * 8) else 0,
+        else => intBits(t),
     };
 }
 

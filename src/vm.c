@@ -1363,7 +1363,8 @@ beginSwitch:
     CASE(UnwrapNZ): {
         u16 dst = pc[1];
         Value val = stack[pc[2]];
-        if (val != 0) {
+        // The option is a pointer: on wasm32 only the lower half of the register is its value.
+        if ((uintptr_t)val != 0) {
             stack[dst] = val;
             pc += 3;
             NEXT();

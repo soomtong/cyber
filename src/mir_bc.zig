@@ -1093,14 +1093,21 @@ const Gen = struct {
                     t = f.type;
                 },
                 .deref => {
-                    // A pointer is 8 bytes, so in registers a pointer field covers a whole register.
+                    // A pointer in registers starts a register: the low half of it on wasm32, whose upper half the
+                    // VM does not read. A 4-byte pointer field can also be the upper half (F-156): it is loaded
+                    // through the local's address.
                     if (in_mem) {
                         const ptr = try self.takeScratch(1);
                         try emit.push_load(c, ptr, base, @intCast(off), t, node);
                         base = ptr;
-                    } else {
-                        if (off % 8 != 0) return error.Unexpected;
+                    } else if (off % 8 == 0) {
                         base += @intCast(off / 8);
+                    } else {
+                        const addr = try self.takeScratch(1);
+                        try emit.push_addr(c, addr, base, node);
+                        const ptr = try self.takeScratch(1);
+                        try emit.push_load(c, ptr, addr, @intCast(off), t, node);
+                        base = ptr;
                     }
                     in_mem = true;
                     off = 0;
@@ -1331,7 +1338,7 @@ const Gen = struct {
                     .not => try emit.pushInlineUnExpr(c, .not, dst, src, node),
                     .fneg => try emit.pushInlineUnExpr(c, if (t.id() == bt.F64) .fneg else .fneg32, dst, src, node),
                     .fabs => try c.pushCode(if (t.id() == bt.F64) .fabs else .f32abs, &.{ dst, src }, node),
-                    .is_zero => try c.pushCode(.is_zero, &.{ dst, src }, node),
+                    .is_zero => try emit.push_is_zero(c, dst, src, t, node),
                     .lnot => try c.pushCode(.lnot, &.{ dst, src }, node),
                 }
             },
@@ -1369,7 +1376,7 @@ const Gen = struct {
                     .trunc, .bitcast => try self.moveTo(dst, x.operand, node),
                     .sext, .zext => {
                         const src = try self.operandReg(x.operand, node);
-                        const bits: u8 = @intCast(intBits(from_t));
+                        const bits: u8 = @intCast(widenBits(from_t));
                         if (x.op == .sext) {
                             try emit.push_sext(c, dst, src, bits, node);
                         } else {
@@ -2048,6 +2055,14 @@ fn checkResumeOffset(c: *Chunk, offset: usize, node: *ast.Node) !u16 {
         return c.reportErrorFmt("Function body too large. The deinit code of a `yield` can span at most 65535 bytecode slots. Move part of the body into another function.", &.{}, node);
     }
     return @intCast(offset);
+}
+
+/// The width that a `sext` or a `zext` of `t` extends from: a pointer's or a borrow's is its size (`mir_lower.widenBits`).
+fn widenBits(t: *cy.Type) u32 {
+    return switch (t.kind()) {
+        .pointer, .borrow, .ex_borrow => @intCast(t.size() * 8),
+        else => intBits(t),
+    };
 }
 
 fn intBits(t: *cy.Type) u32 {

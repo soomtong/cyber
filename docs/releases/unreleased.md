@@ -9,11 +9,14 @@
 - 바이트코드를 중간 IR(MIR, `src/mir_lower.zig` · `src/mir_bc.zig`)을 거쳐 만든다. 레지스터를 지역의 수명으로 배정하고 복사를
   합쳐 핫 루프가 빨라졌다(벤치 for −9%, heap −10%, 나머지 ±3%). 대신 컴파일이 느려졌다: `use os` + `print(1)` 시작이 약 +9%(0.8 ms),
   큰 스크립트의 `cyber compile`이 +26 ~ +37%. `cyber compile`의 바이트코드 덤프 모양도 바뀐다. 의미 · 진단 · 스택 트레이스는 같다.
-  wasm32 빌드에서는 아직 대부분의 함수가 옛 경로로 만들어진다. 옛 경로만 쓰려면 소스 빌드에 `-Dmir=false`
+  wasm32 빌드(4바이트 포인터)도 같은 경로로 만든다. 옛 경로만 쓰려면 소스 빌드에 `-Dmir=false`
   (`docs/decisions/project_mid_ir.md`).
 
 ## 수정
 
+- wasm32 빌드(playground)에서 포인터 비교(`p == none`, `p != q`), `?^T`의 none 검사, `.?`가 가끔 틀리던 것: 4바이트 포인터는
+  레지스터의 아래 절반만 값인데 비교가 위 절반까지 봤다. 호스트 함수가 돌려준 포인터의 위 절반에는 앞서 쓴 값이 남아, 끝난
+  fiber가 없는 `scope`를 떠날 때 없는 fiber를 취소하려다 멈추기도 했다(findings N-99).
 - 제너레이터를 `return v`로 값과 함께 끝내면 `for`나 `collect()`가 그 값 다음 `next`에서 'Generator is already done.'으로
   panic하던 것: 이제 `return v`의 값을 준 다음 `next`가 `none`을 한 번 더 주고 제너레이터를 끝낸다. 그래서 루프가 그 값까지
   받고 멈춘다. `return v` 직후의 `status()`는 `.done`이 아니라 `.suspended`다.

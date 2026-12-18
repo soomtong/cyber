@@ -290,9 +290,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_no_inline_scalar.cy");
     run.case("functions/call_switch_scalar.cy");
     run.case("functions/call_ptr_place_order.cy");
-    // The tree generator makes the destination the return slot (N-98). On a 32-bit target the MIR does not cover a
-    // function with a pointer or a borrow of 4 bytes yet, and leaves it to the tree generator.
-    if (test_config.mir and @sizeOf(usize) == 8) run.case("functions/call_dest_address.cy");
+    // The tree generator makes the destination the return slot (N-98).
+    if (test_config.mir) run.case("functions/call_dest_address.cy");
     run.case("functions/call_struct_places.cy");
     run.case("functions/call_managed_values.cy");
     run.case("functions/call_func_values.cy");

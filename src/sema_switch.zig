@@ -356,6 +356,14 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
         }
     }
 
+    // A case without a body runs the body of the next `case`: an `else` after it, or no case at all, would leave
+    // its matches nowhere to go.
+    for (cases_buf.items, 0..) |case_e, i| {
+        if (!case_e.cast(.switch_case).fallthrough) continue;
+        const next_ok = i + 1 < cases_buf.items.len and cases_buf.items[i + 1].cast(.switch_case).numConds > 0;
+        if (!next_ok) return c.reportError("A case without a body needs a `case` after it to fall through to.", case_e.node);
+    }
+
     const cases_loc = try c.ir.allocArray(*ir.Expr, cases_buf.items.len);
     for (0..cases_buf.items.len) |i| {
         cases_loc[i] = cases_buf.items[i];

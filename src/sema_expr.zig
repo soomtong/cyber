@@ -3813,8 +3813,9 @@ pub fn semaCompare(c: *cy.Chunk, left_n: *ast.Node, left: sema.ExprResult, right
                 .struct_t => {
                     simple_cmp = false;
                 },
-                // No comparison of their own: a trait object, a borrow or a function.
-                .ref_trait, .borrow_trait, .borrow, .ex_borrow, .func, .func_sym => {
+                // No comparison of their own: a trait object, a borrow, a function, a C union (which case is held is
+                // not known) or a `[..N]T` (`==` of its elements is not defined).
+                .ref_trait, .borrow_trait, .borrow, .ex_borrow, .func, .func_sym, .c_union, .partial_vector => {
                     const name = try c.sema.allocTypeName(left.type);
                     defer c.alloc.free(name);
                     return c.reportErrorFmt("`{}` has no `==` operator.", &.{v(name)}, node);

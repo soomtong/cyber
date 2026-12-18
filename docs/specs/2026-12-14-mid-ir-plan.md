@@ -1067,3 +1067,27 @@ wasm32 덮기(2026-12-18)
   리터럴은 패딩 없는 타입만 필드별로 만들고 먼저 `undef`를 씀, 인라인 한도에 파라미터 크기를 셈, 생성 중 한도를 넘으면 트리로(M4c).
 - 결과: 리뷰의 재현 약 90개가 출력이 트리와 같고 프레임이 트리 이하다(7개 함수는 트리로 대체). 예제 정규화 바이트코드는 기준선 대비
   -7,379 명령, 늘어난 파일 없음. 시험 `functions/call_large_operand_frame.cy`.
+
+1단계 마감 M4c · M4b(2026-12-19)
+
+- M4c `58d8e79c`와 뒤 커밋: 프레임 한도 대체를 알려진 꼴에서 0으로. 세 가지.
+  1. coalesce 분석(`mir_coalesce.Input.across_calls`)이 저장소가 호출을 가로지르는 지역도 덮는다. 값만 읽고 끝난 포인터 임시(`&global`,
+     `o.?`의 `unwrap_addr`)의 `storage_dead`가 호출 뒤라 `frameStart`가 덮지 못하던 것이 풀렸다.
+  2. 인자 lead가 호출의 프레임 바닥을 정한 뒤 시작하는 지역은 아직 놓이지 않은 인자의 칸을 피한다(`PendingSlot`). 목적지 lead가
+     정한 프레임은 예약하지 않는다(오래 사는 변수라 일찍 정해져 사이의 큰 지역을 위로 밀었다).
+  3. 배정 정책 넷을 차례로 시도하고 프레임이 넘칠 때만 다음으로 간다(`mir_bc.policies`, `Snapshot`으로 되돌림). 정책마다 받는 꼴이
+     달라서다. `pending_wants`: 다른 호출의 lead도 예약 칸을 피함(예제 명령이 가장 적어 첫째). `uncovered_needed`: 늦게 시작해 호출을
+     가로지르는 주소 잡힌 지역(분석 밖)이 있으면 그 호출이 칸을 포기함(`addressed` 꼴을 받지만 늘 켜면 리뷰의 한계 근처 시험 1건이
+     'too large'가 됐다).
+- 리뷰(Fable): 실행 결과 차이 0(무작위 약 5,800개), 예약과 주소 잡힌 지역 규칙의 회귀(부모가 받던 프로그램이 'too large')를 찾음.
+  반영 뒤 한계 근처 1,506개: 부모가 받은 것은 모두 받고 84건을 더 받음. 무작위(pad 1000) 1,200함수: 프레임 합계 -12 ~ -14%, 명령
+  -4%, 커진 함수 17개(최대 +2,010, 큰 값 인자 호출 사이의 큰 지역). 시험 · 코퍼스 · 리뷰 재현에서 'frame too large' 대체는 트리도 거부하는 것만 남는다(`frame_too_large_error.cy`,
+  `review_m4d`의 `e1` · `g1`). 예제 정규화 바이트코드 -8,204 명령. 생성기와 차등 스크립트는 리뷰 폴더 `review_m4e/fz`.
+- M4b: 사용자 프로그램이 닿는 `error.MirUnsupported` 계열 B1 ~ B5.
+  - B1 `never` 식: 값 자리의 `panic()`(필드 쓰기, 리터럴 필드, `^`, range 경계, `if` · `while` 조건, `never` 파라미터, 보간)은 호출을
+    내리고 뒤 코드에는 0 값을 준다(`isNeverCall` · `lowerNeverAs` · `lowerUntilNever`). 시험 `functions/call_never_operands.cy`.
+  - B2 · B3 크기 0 값: 크기 0 전역 읽기, `^e`, 캡처, 크기 0 `cunion`(`isVoid`). 시험 `functions/call_empty_reads.cy`.
+  - B4 몸체 없는 마지막 case, `else` 앞 몸체 없는 case: sema 오류 'A case without a body needs a `case` after it to fall through to.'
+    (트리는 컴파일러 panic이었다).
+  - B5 `cunion` · `[..N]T`의 `==`: sema 오류 '`U` has no `==` operator.'(트리는 코드 생성에서 'Unsupported comparison').
+  - 남은 것: 나머지 약 100곳의 `error.MirUnsupported`를 갈래마다 "sema가 막음(→ `error.Unexpected`)"과 "닿음(→ 덮기)"으로 가르는 감사.

@@ -214,7 +214,8 @@ const Lowerer = struct {
 
         const params = stmt.params[0..func.sig.params_len];
         for (params) |param| {
-            if (!isValue(param.declType) and !isVoid(param.declType)) {
+            // A `never` parameter has no size, and the function is never called: its argument does not return.
+            if (!isValue(param.declType) and !isVoid(param.declType) and param.declType.kind() != .never) {
                 self.fail = "parameter type";
                 self.fail_type = param.declType;
                 return error.MirUnsupported;
@@ -304,15 +305,18 @@ const Lowerer = struct {
             },
             .set_deref => {
                 const data = stmt.cast(.set_deref);
-                if (!isValue(data.right.type) and !isVoid(data.right.type)) return error.MirUnsupported;
-                // The pointer first, then the value.
-                if (data.ptr.type.getRefLikeChild() != data.right.type) return error.MirUnsupported;
+                // The pointer first, then the value. A call that does not return writes nothing (`lowerInto`).
+                if (!isNeverCall(data.right)) {
+                    if (!isValue(data.right.type) and !isVoid(data.right.type)) return error.MirUnsupported;
+                    if (data.ptr.type.getRefLikeChild() != data.right.type) return error.MirUnsupported;
+                }
                 try self.lowerInto(try self.lowerDerefOf(data.ptr), data.right);
             },
             .set_field => {
-                // The receiver first, then the value.
+                // The receiver first, then the value. A call that does not return writes nothing (`lowerInto`).
                 const data = stmt.cast(.set_field);
-                if ((!isValue(data.right.type) and !isVoid(data.right.type)) or data.field.code != .field) return error.MirUnsupported;
+                if (data.field.code != .field) return error.MirUnsupported;
+                if (!isNeverCall(data.right) and !isValue(data.right.type) and !isVoid(data.right.type)) return error.MirUnsupported;
                 try self.lowerInto(try self.lowerPlace(data.field), data.right);
             },
             .set_global => {
@@ -490,7 +494,7 @@ const Lowerer = struct {
             cond = cond.cast(.unary_op).expr;
             then_value = 0;
         }
-        const discr = try self.lowerOperand(cond);
+        const discr = if (isNeverCall(cond)) try self.lowerNeverAs(cond, self.c.sema.bool_t) else try self.lowerOperand(cond);
         const then_b = try self.body.addBlock();
         const after = try self.body.addBlock();
         const cases = try self.body.dupe(mir.SwitchCase, &.{.{ .value = then_value, .target = then_b }});
@@ -616,8 +620,9 @@ const Lowerer = struct {
     ///     counter = wadd counter, step; goto body
     fn lowerForRange(self: *Lowerer, stmt: *ir.ForRangeStmt, node: *ast.Node) Error!void {
         const i64_t = self.c.sema.i64_t;
-        if (stmt.start.type != i64_t or stmt.end.type != i64_t) return error.MirUnsupported;
-        if (stmt.step) |step| if (step.type != i64_t) return error.MirUnsupported;
+        // A bound that is a call that does not return writes nothing (`lowerInto`): the loop is never reached.
+        if (!isI64OrNever(stmt.start, i64_t) or !isI64OrNever(stmt.end, i64_t)) return error.MirUnsupported;
+        if (stmt.step) |step| if (!isI64OrNever(step, i64_t)) return error.MirUnsupported;
 
         const counter = try self.newTemp(i64_t, node);
         const end = try self.newTemp(i64_t, node);
@@ -755,6 +760,27 @@ const Lowerer = struct {
     }
 
     /// Evaluates `expr` for its effects.
+    /// Lowers a call that does not return (`isNeverCall`) where a value of `t` goes. The code after it is never
+    /// reached: it gets a stand-in value of the type, a zero.
+    fn lowerNeverAs(self: *Lowerer, expr: *ir.Expr, t: *cy.Type) Error!Operand {
+        try self.lowerAnyCall(expr, null);
+        if (isScalar(t) or isZeroUnion(t)) return .{ .constant = .{ .type = t, .bits = 0 } };
+        if (!isValue(t)) return error.MirUnsupported;
+        const temp = try self.newTemp(t, expr.node);
+        try self.assign(Place.of(temp), .{ .aggregate = .{ .kind = .init_zero, .type = t } }, expr.node);
+        return .{ .move = Place.of(temp) };
+    }
+
+    /// Evaluates `exprs` in order, for their effects, up to the first call that does not return, which ends the
+    /// code (`isNeverCall`): what would use their values is never reached.
+    fn lowerUntilNever(self: *Lowerer, exprs: []const *ir.Expr) Error!void {
+        for (exprs) |e| {
+            if (isNeverCall(e)) return self.lowerAnyCall(e, null);
+            try self.lowerDiscard(e);
+        }
+        unreachable;
+    }
+
     fn lowerDiscard(self: *Lowerer, expr: *ir.Expr) Error!void {
         errdefer if (self.fail == null) {
             self.fail = @tagName(expr.code);
@@ -791,7 +817,8 @@ const Lowerer = struct {
             self.fail_type = expr.type;
         };
         switch (expr.code) {
-            .voidv, .local, .undef => {},
+            // A global with no size: its address reads nothing (`set_global`).
+            .voidv, .local, .undef, .global => {},
             .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end, .fiber_resume => try self.lowerAnyCall(expr, null),
             // A struct or vector with no size: the fields or elements in order, each with no size either.
             .init => {
@@ -802,6 +829,8 @@ const Lowerer = struct {
                     try self.lowerVoid(arg);
                 }
             },
+            // The case of a C union with no size.
+            .init_case => try self.lowerVoid(expr.cast(.init_case).child),
             // The pointer is evaluated, nothing is read.
             .deref => try self.lowerDiscard(expr.cast(.deref).expr),
             .field, .case => {
@@ -895,6 +924,12 @@ const Lowerer = struct {
             .init => {
                 const data = expr.cast(.init);
                 const args = data.args[0..data.nargs];
+                // `P{x=1, y=panic()}`: the fields before the call run, and nothing is made.
+                for (args) |arg| {
+                    if (!isNeverCall(arg)) continue;
+                    try self.lowerUntilNever(args);
+                    return .{ .aggregate = .{ .kind = .init_zero, .type = expr.type } };
+                }
                 switch (expr.type.kind()) {
                     .option, .result, .choice => return self.lowerInitCase(expr.type, args),
                     // A C union: one case at offset 0, no tag.
@@ -1027,9 +1062,11 @@ const Lowerer = struct {
             .lift => {
                 // A new heap box with the value moved in.
                 const child = expr.cast(.lift).child;
+                // `^panic()`: no box is made.
+                if (isNeverCall(child)) return .{ .use = try self.lowerNeverAs(child, expr.type) };
                 if (expr.type.getRefLikeChild() != child.type) return error.MirUnsupported;
-                if (child.code == .init and child.type.kind() == .struct_t and child.type.size() == 0) {
-                    // A struct with no size (`^Add{}`): its fields only run, and the box has nothing to write.
+                if (child.type.kind() == .struct_t and child.type.size() == 0) {
+                    // A struct with no size (`^Add{}`, `^e`): its fields only run, and the box has nothing to write.
                     try self.lowerVoid(child);
                     return .{ .aggregate = .{ .kind = .init, .type = child.type, .box = expr.type } };
                 }
@@ -1433,7 +1470,7 @@ const Lowerer = struct {
         const params = block.params[0..func.sig.params_len];
         if (call.numArgs != params.len) return error.MirUnsupported;
         for (params) |param| {
-            if (!isValue(param.declType) and !isVoid(param.declType)) {
+            if (!isValue(param.declType) and !isVoid(param.declType) and param.declType.kind() != .never) {
                 self.fail = "inline parameter type";
                 self.fail_type = param.declType;
                 return error.MirUnsupported;
@@ -1445,7 +1482,8 @@ const Lowerer = struct {
         // are the callee's IR locals only after the arguments, which are the caller's code.
         const param_ids = try self.alloc().alloc(LocalId, params.len);
         for (params, call.args[0..call.numArgs], param_ids) |param, arg, *id| {
-            if (!isValue(arg.type) and !isVoid(arg.type)) {
+            // The argument of a `never` parameter does not return (`lowerInto`).
+            if (!isValue(arg.type) and !isVoid(arg.type) and !isNeverCall(arg)) {
                 self.fail = "argument type";
                 self.fail_type = arg.type;
                 return error.MirUnsupported;
@@ -1754,6 +1792,13 @@ const Lowerer = struct {
             if (!isPlainOperand(arg)) last_complex = i;
         }
         for (args, 0..) |arg, i| {
+            // The argument of a `never` parameter: a call that does not return. The call is not reached, and the
+            // operand takes no slot.
+            if (isNeverCall(arg)) {
+                try self.lowerAnyCall(arg, null);
+                ops[i] = .{ .constant = .{ .type = arg.type, .bits = 0 } };
+                continue;
+            }
             if (!isValue(arg.type) and !isVoid(arg.type)) {
                 self.fail = "argument type";
                 self.fail_type = arg.type;
@@ -2144,12 +2189,12 @@ fn isValue(t: *cy.Type) bool {
     };
 }
 
-/// A type with no size: `void`, and a struct or vector with no size (`FnTuple` of no parameters, `[0]T`). Its places
-/// take no value and its operands no register.
+/// A type with no size: `void`, and a struct, vector or C union with no size (`FnTuple` of no parameters, `[0]T`).
+/// Its places take no value and its operands no register.
 fn isVoid(t: *cy.Type) bool {
     return switch (t.kind()) {
         .void => true,
-        .struct_t, .vector => t.size() == 0,
+        .struct_t, .vector, .c_union => t.size() == 0,
         else => false,
     };
 }
@@ -2168,6 +2213,15 @@ pub fn generatorNextType(c: *Chunk, gen_t: *cy.Type) Error!*cy.Type {
         error.OutOfMemory => error.OutOfMemory,
         else => error.MirUnsupported,
     };
+}
+
+/// A call that does not return (`panic(..)`). Sema lets one stand where a value of any type goes.
+fn isNeverCall(expr: *ir.Expr) bool {
+    return expr.type.kind() == .never and isCall(expr);
+}
+
+fn isI64OrNever(expr: *ir.Expr, i64_t: *cy.Type) bool {
+    return expr.type == i64_t or isNeverCall(expr);
 }
 
 fn isCall(expr: *ir.Expr) bool {

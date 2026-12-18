@@ -304,6 +304,8 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_void_values.cy");
     run.case("functions/call_empty_values.cy");
     run.case("functions/call_never_assign.cy");
+    run.case("functions/call_never_operands.cy");
+    run.case("functions/call_empty_reads.cy");
     run.case("functions/call_closure_values.cy");
     run.case("functions/call_trait_values.cy");
     run.case("functions/call_callee_replaced_by_arg.cy");
@@ -843,6 +845,8 @@ fn test_types(run: *Runner) void {
     run.case("types/cunion_borrow_case_error.cy");
     run.case("types/cunion_case_assign_type_error.cy");
     run.case("types/cunion_dup_case_error.cy");
+    run.case("types/cunion_eq_error.cy");
+    run.case("types/partial_vector_eq_error.cy");
     run.case("types/cunion_ref.cy");
     run.case("types/cunion_values.cy");
     run.case("types/cunion_call_case.cy");
@@ -1680,6 +1684,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/return_no_value_infer_ret_lambda_error.cy");
     run.case("control_flow/return_no_value_trait_default_error.cy");
     run.case("control_flow/switch.cy");
+    run.case("control_flow/switch_fallthrough_last_error.cy");
+    run.case("control_flow/switch_fallthrough_else_error.cy");
     run.case("control_flow/switch_error.cy");
     run.case("control_flow/switch_expr_lambda.cy");
     run.case("control_flow/switch_expr_jump.cy");

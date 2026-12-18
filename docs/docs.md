@@ -1574,6 +1574,8 @@ elems[3] = Stateful()
 --> panic: Out of bounds.
 ```
 
+A partial vector has no `==`: `a == b` is the compile error '`[..4]Stateful` has no `==` operator.' Compare the elements one by one.
+
 ## Slices.
 A `Slice` type is a dynamic data structure that holds contiguous elements of the same type.
 It's denoted as `[]T` where `T` is the element type.
@@ -3829,6 +3831,8 @@ switch val:
     else:
         print('val is %{val}')
 ```
+
+A case without a body needs a `case` after it: as the last case, or before `else`, it is the compile error 'A case without a body needs a `case` after it to fall through to.' Fold it into the case it means, or drop it.
 
 ### `switch` expression.
 The result of a `switch` statement can be assigned to a variable. Each case must return an expression:
@@ -9320,6 +9324,8 @@ print(cdata.f)
 A case that holds a pointer into the stack (`Data.p(&x)` for a `Ptr[int]` case) still points to its value when a deep call moves the stack. A union has no tag, so the bytes any case can hold a pointer in are moved with the stack: an integer case whose value happens to be an address in the moved stack changes with it, as a pointer read as an integer would in C.
 
 A case of a union that is not in a place, such as the result of a call, is read like a field of a struct result: `make().v[1]` indexes the case, and `make().i = 7` is the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.'
+
+A union has no `==`: which case it holds is not known, so `a == b` is the compile error '`Data` has no `==` operator.' Compare the case you mean, as `a.i == b.i`.
 
 ## Zero values.
 Uninitialized C struct members default to their zero values:

@@ -5,9 +5,11 @@
 
 ## 작업 방식
 
-- 순서: scratchpad 재현 → 수정 → Debug CLI 확인(`zig build cli -p <scratchpad>/dbg`) → 회귀 테스트 → 문서 → 16단계 검증 → 커밋.
-- 검증: `src/tools/verify.sh [로그 디렉터리]`(`task verify`, 약 10분, 기본 로그 `zig-out/verify/`). 14단계는 `docs/api.json` 낡음,
-  15단계는 REPL에 줄을 파이프로, 16단계는 스크립트 stdin 파이프 검사(옛 기록의 "14단계" · "15단계 검증"은 그때의 단계 수).
+- 순서: scratchpad 재현 → 수정 → Debug CLI 확인(`zig build cli -p <scratchpad>/dbg`) → 회귀 테스트 → 문서 → 17단계 검증 → 커밋.
+- 검증: `src/tools/verify.sh [로그 디렉터리]`(`task verify`, 약 1시간, 기본 로그 `zig-out/verify/`). 14단계는 `docs/api.json` 낡음,
+  15단계는 REPL에 줄을 파이프로, 16단계는 스크립트 stdin 파이프 검사, 17단계는 `-Dmir=false`(트리 생성기) ReleaseSafe 시험
+  (옛 기록의 "14단계" · "15단계" · "16단계 검증"은 그때의 단계 수). MIR을 기본으로 켠 뒤 첫 실행(2026-12-18, 설정마다 다시
+  컴파일)은 약 1시간 걸렸고 그중 Debug 시험이 약 30분이다.
   `run_in_background`로 돌리고 완료 알림 뒤 `rc=`를 확인하고 커밋한다(`tail`만 보지 않는다). 도는 동안 `src/`를 고치지 않는다
   (고쳤으면 죽이고 다시). 다른 작업을 이어 가려면 git worktree에서 돌리고 끝나면 `git worktree remove`.
   13 ~ 16단계는 ReleaseSafe CLI를 쓰고 끝에 Debug CLI를 다시 빌드한다. 전에는 ReleaseSafe가 남아 그 뒤의 누수 확인이
@@ -41,7 +43,7 @@
 0. `gh run list --workflow 'Latest Build'`로 master가 녹색인지 본다. 빨간 채로 릴리스 커밋을 만들면 태그가 밀린다(0.5.11).
 1. 버전 세 곳: `build.zig` · `build.zig.zon` · `install.sh`.
 2. `unreleased.md` → `docs/releases/<v>.md`(요약 · 호환성 절을 새로 쓴다), `unreleased.md`는 머리말만 남긴다.
-3. 16단계 검증 rc=0 → master push → 그 Latest Build가 끝난 뒤 annotated 태그 push(같이 올리면 `concurrency: latest`로 한쪽이 취소).
+3. 17단계 검증 rc=0 → master push → 그 Latest Build가 끝난 뒤 annotated 태그 push(같이 올리면 `concurrency: latest`로 한쪽이 취소).
    로컬 verify는 wasm3 · wasi CLI 빌드 · msvc `-Dffi=false` · Linux 스레드를 덮지 않는다. 릴리스 커밋 전에 master를 push해 CI를
    한 바퀴 통과시키면 태그를 옮길 일이 준다(0.5.9).
 4. 릴리스 run 확인(`gh run list`), `gh release edit <v> --notes-file docs/releases/<v>.md --latest`. Latest는 `gh release list`로 본다.

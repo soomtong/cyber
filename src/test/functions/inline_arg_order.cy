@@ -1,7 +1,7 @@
 use test
 
 -- The arguments of an inlined call are evaluated into its parameters from left to right: an argument is read
--- before the arguments after it run (with `-Dmir` the MIR evaluates each one into its parameter,
+-- before the arguments after it run (the MIR evaluates each one into its parameter,
 -- `mir_lower.lowerInline`).
 
 fn setp(p &&int, v int) -> int:

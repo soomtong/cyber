@@ -1,6 +1,6 @@
 use test
 
--- Globals in functions that run their own code (with `-Dmir -Dno-inline` the code generated through the MIR,
+-- Globals in functions that run their own code (with `-Dno-inline` the code generated through the MIR,
 -- `src/mir_bc.zig`): reads, writes, fields, `&G`, a managed global, and the order of a global's read around a call
 -- that changes it.
 

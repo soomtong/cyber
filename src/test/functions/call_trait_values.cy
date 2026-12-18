@@ -1,6 +1,6 @@
 use test
 
--- Trait objects made and called in functions (with `-Dmir -Dno-inline` the code generated through the MIR,
+-- Trait objects made and called in functions (with `-Dno-inline` the code generated through the MIR,
 -- `src/mir_bc.zig`): `&Dyn[T]` of a local, `^Dyn[T]` of a reference, trait objects as locals, parameters,
 -- results and fields, and calls of their methods with results of every size.
 

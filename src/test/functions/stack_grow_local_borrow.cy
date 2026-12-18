@@ -1,7 +1,7 @@
 use test
 
 -- Borrows of locals held across calls that grow and move the stack: the frame's pointer layout at each call
--- site covers the locals that are live there. With `-Dmir` the layout comes from the MIR's storage liveness
+-- site covers the locals that are live there. In the MIR generator the layout comes from the MIR's storage liveness
 -- (`mir_bc.setSiteLayout`).
 
 fn rec(n int) -> int:

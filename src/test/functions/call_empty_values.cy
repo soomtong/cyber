@@ -1,7 +1,7 @@
 use test
 
 -- Values of a type with no size, a struct of a `void` field and `[0]T`, in functions that run their own code (with
--- `-Dmir -Dno-inline` the code generated through the MIR, `src/mir_bc.zig`): locals, parameters, results, their
+-- `-Dno-inline` the code generated through the MIR, `src/mir_bc.zig`): locals, parameters, results, their
 -- addresses and `?T` of them. `spawn` of a function with no parameters is in `call_empty_spawn.cy` (no threads in wasm).
 
 global Count int = 0

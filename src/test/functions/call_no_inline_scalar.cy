@@ -1,6 +1,6 @@
 use test
 
--- Functions with more than 8 parameters are not inlined, so their own code runs. With `-Dmir` that is the code
+-- Functions with more than 8 parameters are not inlined, so their own code runs. In the MIR generator that is the code
 -- generated through the MIR (`src/mir_bc.zig`).
 
 fn fill(a r64, p1, p2, p3, p4, p5, p6, p7, p8 int) -> r64:

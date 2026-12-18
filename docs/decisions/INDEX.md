@@ -84,7 +84,7 @@
 - [global_init_order](project_global_init_order.md) — 전역 초기화 순서와 초기화식 검사
 - [compile_error_report](project_compile_error_report.md) — 컴파일 오류 요약의 ANSI 색 · 구조화된 위치 · eval 결과 주석
 - [compile_alloc_failure](project_compile_alloc_failure.md) — 컴파일 단계의 할당 실패 처리
-- [mid_ir](project_mid_ir.md) [진행] — 중간 IR(MIR) 한 층: MLIR이 아니라 소유권을 아는 CFG IR. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`
+- [mid_ir](project_mid_ir.md) [진행] — 중간 IR(MIR) 한 층: MLIR이 아니라 소유권을 아는 CFG IR. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`. 2026-12-18 기본 경로(트리는 `-Dmir=false`)
 
 ## 런타임 · 동시성
 

@@ -1204,3 +1204,28 @@ HANDOFF를 갱신하고 계획 대비 진행을 적는다.
   (계획 4절: 기본 · `-Dmir` 두 번 시험, 누수 0, trace 일치, 벤치 ±3%) 점검과 `-Dmir`을 기본으로 켤지 결정, 그다음 2단계.
 - 호출 인자 · 결과의 `mov`(계획 8절 "남은 것" 3)는 2단계 레지스터 합치기 항목.
 
+
+## 완료된 작업 (2026-12-17 밤 ~ 12-18: MIR 2단계 복사 전파, 2026-12-18 기본 전환 때 옮김)
+
+계획 8절 "둘째 조각" ~ "컴파일 시간(2026-12-17)". 복사 전파는 MIR을 고쳐 쓰지 않고 레지스터 배정에서 한다.
+
+- [x] `58c8bc30` · `377941b5` 레지스터 합치기(`src/mir_coalesce.zig`, 값 활성 · Chaitin 간섭 · union-find, lead가 hull 범위)
+- [x] `b8ebe864` · `5489db9a` 호출 칸 배치(`Gen.wantFrameSlots` · `frameStart`, 인자 · 목적지를 프레임 칸에 바로). 리뷰 회귀(주소 잡힌
+  목적지) 고침, 공통 N-97(`^Generator` 반환 칸 크기) 고침, 트리만의 N-98 등록. 시험 `concurrency/generator_returned_by_func.cy`,
+  `functions/call_dest_address.cy`(MIR 빌드만, `test_config.mir`)
+- [x] `4b6f3102` · `5a774ac7` 주소 전달(`src/mir_opt.zig` `forwardAddrs`, `p.*.f` → `x.f`, x 저장소 must-live일 때만)
+- [x] `7fee2119` 두 패스의 컴파일 시간 줄이기(바이트코드 같음, Fable 리뷰 차이 0)
+- 결과(ReleaseSafe): 본문 시간 모두 1단계보다 낫고 트리 대비 fib −2% · for −9% · heap −10% · alloc +1% · fiber +2%. `cyber compile`
+  1단계 대비 fmt +9% · port_scanner +14%(트리 대비 +35% · +49%), 예산 5% 밖. 세 빌드 전체 시험 통과, 조각마다 Fable 리뷰 반영
+
+## 다음 할 일 (MIR 2단계)
+
+1. 컴파일 시간: 예산 안에 들었다(계획 8절 "컴파일 시간 셋째"). 1단계 대비 port_scanner +4.8%, fmt +2.5%. 여유가 작으니 새 패스를
+   더할 때마다 `cyber compile` 두 예제를 1단계 커밋 `8515b50d` 빌드와 같은 실행의 hyperfine으로 잰다. 더 줄일 곳은 합치기 자체와 주소 전달
+2. 남은 복사(2026-12-18 오후, 계획 8절 "남은 복사 줄이기"): 파라미터 묶음의 단일 포인터 배치(`sameLayout`), 인라인 인자를
+   매개변수에 바로 계산, 필드 하나 struct `init`을 복사로(`wrapOf`). fiber 19.8 → 19.5 ms(트리 19.4), fib 20.1 → 19.6. 남은 것은 인라인된
+   몸체 안 호출의 인자 칸 배치(선형 스캔이 프레임 시작을 너무 일찍 정함, `copy_str` 뒤 `mov_3`). 앞 진단의 "+2%"는 합치기 전 빌드로 낸 것이었다
+   (`zig-out-mir`는 쓰기 전에 다시 빌드할 것)
+3. SROA(`project_bc_register_fields.md`, `fold_rec_offset`), 그리고 bc_gen의 같은 최적화 지우기
+4. `goto`만 있는 블록 이어 붙이기(계획 4절 2단계 3번의 남은 몫): 점프 사슬이 fmt 45개(트리 530)뿐이라 미룸
+

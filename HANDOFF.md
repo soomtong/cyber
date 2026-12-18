@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-18): MIR 2단계 남은 복사 줄이기 끝. 본문 시간 모두 트리 이하
+# HANDOFF (2026-12-18): MIR을 기본 경로로 켬. 다음은 wasm32(4바이트 포인터) 덮기
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -11,7 +11,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ## 현재 브랜치
 
-`master`, origin과 같다. push는 지시 때만.
+`master`, origin보다 커밋 둘 앞섬(`efc4409b` 남은 복사, 기본 전환). push는 지시 때만. push하면 Linux · Windows · x86_64 macOS에서
+MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다.
 
 ## 현재 상태
 
@@ -22,29 +23,31 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - cyber.nvim `a55834d` · tars-agent `c3d5228` push함. cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
   하나가 이 변경 전에도 실패함(원인 미조사).
 
-## 완료된 작업 (2026-12-17 밤 ~ 12-18: MIR 2단계 복사 전파)
+## 완료된 작업 (2026-12-18: MIR 기본 전환)
 
-계획 8절 "둘째 조각" ~ "컴파일 시간(2026-12-17)". 복사 전파는 MIR을 고쳐 쓰지 않고 레지스터 배정에서 한다.
+계획 8절 "남은 복사 줄이기" · "기본 전환", 결정 `project_mid_ir.md` "진행" 끝.
 
-- [x] `58c8bc30` · `377941b5` 레지스터 합치기(`src/mir_coalesce.zig`, 값 활성 · Chaitin 간섭 · union-find, lead가 hull 범위)
-- [x] `b8ebe864` · `5489db9a` 호출 칸 배치(`Gen.wantFrameSlots` · `frameStart`, 인자 · 목적지를 프레임 칸에 바로). 리뷰 회귀(주소 잡힌
-  목적지) 고침, 공통 N-97(`^Generator` 반환 칸 크기) 고침, 트리만의 N-98 등록. 시험 `concurrency/generator_returned_by_func.cy`,
-  `functions/call_dest_address.cy`(MIR 빌드만, `test_config.mir`)
-- [x] `4b6f3102` · `5a774ac7` 주소 전달(`src/mir_opt.zig` `forwardAddrs`, `p.*.f` → `x.f`, x 저장소 must-live일 때만)
-- [x] `7fee2119` 두 패스의 컴파일 시간 줄이기(바이트코드 같음, Fable 리뷰 차이 0)
-- 결과(ReleaseSafe): 본문 시간 모두 1단계보다 낫고 트리 대비 fib −2% · for −9% · heap −10% · alloc +1% · fiber +2%. `cyber compile`
-  1단계 대비 fmt +9% · port_scanner +14%(트리 대비 +35% · +49%), 예산 5% 밖. 세 빌드 전체 시험 통과, 조각마다 Fable 리뷰 반영
+- [x] `efc4409b` 남은 복사 줄이기(파라미터 묶음의 단일 포인터 배치, 인라인 인자를 매개변수에 바로, 필드 하나 struct `init`)
+- [x] 컴파일 시간 진단: 트리 대비 startup +9.4%(`use os` + `print(1)` 9.1 → 9.9 ms), `cyber compile` port_scanner +37%, fmt +26%.
+  더 든 시간이 내리기 · 배정 · 합치기 · 방출에 고루 퍼져 5%는 미세 최적화로 닿지 않는다. 빈 `goto` 블록 정리는 블록 30% 감소에
+  시간 ±1%라 버림
+- [x] 사용자 결정: 1단계 예산을 startup +10% 이하로 조정, `-Dmir`를 기본으로(`build.zig`). 트리는 `-Dmir=false`. verify에 17단계
+  (`-Dmir=false` ReleaseSafe 시험)를 더함. `functions/call_dest_address.cy`는 64비트에서만. 17단계 전 16단계 통과, wasm behavior
+  1,509 통과. Fable 리뷰: 코드 결함 없음(할당 실패 퍼즈 crash 0 · leak 0 포함), 시험 공백과 낡은 문서를 반영
 
-## 다음 할 일 (MIR 2단계)
+## 다음 할 일 (MIR)
 
-1. 컴파일 시간: 예산 안에 들었다(계획 8절 "컴파일 시간 셋째"). 1단계 대비 port_scanner +4.8%, fmt +2.5%. 여유가 작으니 새 패스를
-   더할 때마다 `cyber compile` 두 예제를 1단계 커밋 `8515b50d` 빌드와 같은 실행의 hyperfine으로 잰다. 더 줄일 곳은 합치기 자체와 주소 전달
-2. 남은 복사(2026-12-18 오후, 계획 8절 "남은 복사 줄이기"): 파라미터 묶음의 단일 포인터 배치(`sameLayout`), 인라인 인자를
-   매개변수에 바로 계산, 필드 하나 struct `init`을 복사로(`wrapOf`). fiber 19.8 → 19.5 ms(트리 19.4), fib 20.1 → 19.6. 남은 것은 인라인된
-   몸체 안 호출의 인자 칸 배치(선형 스캔이 프레임 시작을 너무 일찍 정함, `copy_str` 뒤 `mov_3`). 앞 진단의 "+2%"는 합치기 전 빌드로 낸 것이었다
-   (`zig-out-mir`는 쓰기 전에 다시 빌드할 것)
-3. SROA(`project_bc_register_fields.md`, `fold_rec_offset`), 그리고 bc_gen의 같은 최적화 지우기
-4. `goto`만 있는 블록 이어 붙이기(계획 4절 2단계 3번의 남은 몫): 점프 사슬이 fmt 45개(트리 530)뿐이라 미룸
+1. wasm32 덮기: wasm에서 함수의 약 75%가 트리로 물러난다(`parameter type Ptr` 299, `Borrow` 178, `ExBorrow` 45, `argument type` ·
+   `return type` ...; fmt 894개 중 675개). 원인은 4바이트 포인터 · 빌림(`mir_lower.isScalar`의 `size() == 8`, 레지스터 한 칸의 위
+   32비트, `PtrSlot.ptr_hi`, dev-notes "구현 함정"의 wasm32 절). 이게 끝나야 트리 경로(`bc_gen.zig`의 트리 순회)를 지울 수 있다.
+   확인: `zig build cli -Dtarget=wasm32-wasi -p <dir>` 뒤 `wasmtime run --dir=<d>::/s <dir>/bin/cyber.wasm -v compile /s/x.cy`의
+   'stays on the tree IR' 줄 수
+2. 네이티브 남은 대체: `functions/call_large_struct_frame.cy`의 두 함수('large operand before a call')
+3. 남은 복사: 인라인된 몸체 안 호출의 인자 칸 배치(선형 스캔이 프레임 시작을 너무 일찍 정함, `copy_str` 뒤 `mov_3`). 트리도 같은
+   자리에서 옮겨 이득이 작다
+4. 컴파일 시간을 더 줄일 곳(예산 안이지만 여유 0.6%p): 호출 지점 포인터 배치(`setSiteLayout` · `mark_stack_ptr_regs`가 트리의 3배),
+   `Type.size` 반복 호출, 합치기. 측정은 `-Dmir=false` 빌드와 같은 실행의 hyperfine, 프로파일은 `src/tools/profile/record.sh`
+5. 3단계(데이터 흐름 틀, 이동 · drop 정리)는 계획 4절. 시작 전에 열린 질문 7절 2 · 3을 사용자에게 묻는다
 
 ## 0.5.11 리뷰가 남긴 것 (다음 패치 후보)
 
@@ -96,20 +99,19 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 - [x] 0단계: 기준선(`src/tools/bench_baseline.sh`), `bc_gen.zig` → 트리 순회 + `bc_emit.zig`(방출기) 분리(67개 예제의
   정규화 바이트코드 같음), 정규화 덤프 `src/tools/bc_norm.py`, `src/mir.zig`(모델 · 출력기 · 검증기) + `lib_test/mir.zig`
-- [ ] 1단계 진행 중: `-Dmir`(`cy.UseMir`) 뒤에 `src/mir_lower.zig` · `src/mir_bc.zig`. `bc_gen.genFuncBlock`이 함수마다
-  MIR을 먼저 시도하고 못 내리면 그 함수만 트리 경로로. 함수 머리 · 꼬리는 `emit.beginFunc` · `emit.endFunc`. 첫 범위와 규칙,
-  확인 결과, 넓힐 순서는 계획 8절 "1단계". `zig build test -Dmir` 통과(인라인할 호출이 있는 함수는 트리 경로에 남김).
+- [x] 1 · 2단계(인라인 · 복사 전파): `src/mir_lower.zig` · `src/mir_bc.zig` · `src/mir_coalesce.zig` · `src/mir_opt.zig`.
+  `bc_gen.genFuncBlock`이 함수마다 MIR을 먼저 시도하고 못 내리면 그 함수만 트리 경로로. 2026-12-18부터 기본(`cy.UseMir`).
 
 - 확인 명령
-  - 빌드: `zig build cli -Dmir -p zig-out-mir`(트리 경로 바이너리 `zig-out/bin/cyber`와 나란히), 인라인 없이는
-    `zig build cli -Dmir -Dno-inline -p zig-out-mir-ni`.
-  - 덮은 범위: Debug `-Dmir` 바이너리에 `-v`를 주면 트리 경로에 남은 함수마다 `mir: ... stays on the tree IR: <미지원 사유>` 한 줄.
+  - 빌드: `zig-out/bin/cyber`가 MIR 바이너리다. 비교용 트리 경로는 `zig build cli -Dmir=false -p <dir>`, 인라인 없이는
+    `-Dno-inline`. 옛 `zig-out-mir*` · `zig-out-ni` 폴더는 기본 전환 전 빌드라 쓰지 않는다.
+  - 덮은 범위: Debug 바이너리에 `-v`를 주면 트리 경로에 남은 함수마다 `mir: ... stays on the tree IR: <미지원 사유>` 한 줄.
   - 생성 코드 비교: 같은 최적화 모드로 두 바이너리의 `cyber compile examples/X.cy` 뒤 `python3 src/tools/bc_norm.py diff A B`.
-  - 시험: `zig build test -Dmir`(약 15분). 시간: `src/tools/bench_baseline.sh <ReleaseSafe cyber> <out>`, 기준선은 계획 8절 표.
+  - 시험: `task test`(MIR), `zig build test -Dmir=false`(트리), `-Dno-inline`. 시간: `src/tools/bench_baseline.sh <ReleaseSafe cyber> <out>`, 기준선은 계획 8절 표.
   - trace 빌드는 내린 몸체마다 `mir.verify`가 돌고, 어긋나면 MIR 덤프와 함께 panic한다.
 - 비스칼라로 넓힐 때 읽을 곳: `bc_gen.zig`의 `gen_field` · `fold_rec_offset` · `gen_init` · `gen_init_to` · `gen_deref` ·
   `gen_set_field` · `pushRelease`, `bc_emit.zig`의 `mark_stack_ptr_regs` · `push_site_ptr_layout` · `push_load` · `push_store`.
-  포인터 배치는 `mir_bc.setSiteLayout`이 지점의 may-live 지역 타입으로 만든다. 1단계 완료 기준은 계획 4절(기본 · `-Dmir` 두 번 시험, 누수 0, trace 일치, 벤치 ±3%).
+  포인터 배치는 `mir_bc.setSiteLayout`이 지점의 may-live 지역 타입으로 만든다. 32비트로 넓힐 때도 같은 곳을 본다.
 - 같은 날 검토만 한 것: `project_jit_gate.md`(JIT는 관문만), `project_general_purpose.md`(범용화 우선순위)
 
 ## 지난 일: karan Networking 범주

@@ -139,7 +139,7 @@ var cb Callback = add_callback
 t.eq(test_callback_ptr(10, 20, as[Ptr[void]] cb), 30)
 
 -- Extern calls inside a function: a direct call, a call through an extern function pointer, a callback
--- argument and a void call. The `-Dmir` build lowers this function to the MIR.
+-- argument and a void call. The MIR generator lowers this function to the MIR.
 fn call_externs(a int, b int, cb Callback) -> int:
     sum := testAdd(a, b)
     sum += cb(a, b)

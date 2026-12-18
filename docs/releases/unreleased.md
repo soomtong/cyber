@@ -4,6 +4,14 @@
 사용자에게 보이는 동작이 바뀌는 커밋은 여기에 바로 적고, 언어 규칙이면 `docs/docs.md`에도 같이 적는다.
 전체 발견 이슈 표는 `docs/study/10-findings-register.md`, 컴파일러 한계의 결정은 `docs/decisions/project_compiler_limits.md`.
 
+## 코드 생성
+
+- 바이트코드를 중간 IR(MIR, `src/mir_lower.zig` · `src/mir_bc.zig`)을 거쳐 만든다. 레지스터를 지역의 수명으로 배정하고 복사를
+  합쳐 핫 루프가 빨라졌다(벤치 for −9%, heap −10%, 나머지 ±3%). 대신 컴파일이 느려졌다: `use os` + `print(1)` 시작이 약 +9%(0.8 ms),
+  큰 스크립트의 `cyber compile`이 +26 ~ +37%. `cyber compile`의 바이트코드 덤프 모양도 바뀐다. 의미 · 진단 · 스택 트레이스는 같다.
+  wasm32 빌드에서는 아직 대부분의 함수가 옛 경로로 만들어진다. 옛 경로만 쓰려면 소스 빌드에 `-Dmir=false`
+  (`docs/decisions/project_mid_ir.md`).
+
 ## 수정
 
 - 제너레이터를 `return v`로 값과 함께 끝내면 `for`나 `collect()`가 그 값 다음 `next`에서 'Generator is already done.'으로

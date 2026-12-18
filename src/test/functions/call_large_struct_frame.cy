@@ -1,7 +1,7 @@
 use test
 
 -- A frame near the limit of 65535 registers: a struct boxed by `lift` is made in the box, and the scratch registers
--- of a call start above the locals that are still live (with `-Dmir -Dno-inline` the code generated through the MIR).
+-- of a call start above the locals that are still live (with `-Dno-inline` the code generated through the MIR).
 
 type Big:
     pad [8000]int

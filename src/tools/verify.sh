@@ -1,5 +1,5 @@
 #!/bin/sh
-# 16-step verification to run before a commit that changes src/. Sequential, about 10 minutes.
+# 17-step verification to run before a commit that changes src/. Sequential, about an hour.
 # usage: verify.sh [log dir]   (default: zig-out/verify)
 # Prints "<step> rc=N" per step and exits 1 if a step failed. The log of a step is <log dir>/<step>.log.
 # - Needs wasmtime for steps 9 to 12.
@@ -58,6 +58,9 @@ script_stdin() {
   [ "$out" = "done" ] || { echo "unexpected output:"; printf '%s\n' "$out"; return 1; }
 }
 run 16-script-stdin      script_stdin
+# The tree generator (`-Dmir=false`): the default MIR build leaves only a few functions to it on a 64-bit target, and it
+# stays until the MIR covers 32-bit values (docs/decisions/project_mid_ir.md).
+run 17-test-tree         zig build test -Doptimize=ReleaseSafe -Dmir=false
 zig build cli > "$L/debug-cli.log" 2>&1 || { echo "Debug CLI build failed, see $L/debug-cli.log"; fail=1; }
 if [ $fail -eq 0 ]; then echo "DONE all steps rc=0"; else echo "FAILED see $L"; fi
 exit $fail

@@ -1,5 +1,5 @@
-//! MIR → bytecode. Step 1 of `docs/specs/2026-12-14-mid-ir-plan.md`: with `-Dmir` a function that the lowering
-//! covers (`mir_lower.zig`) is generated from its MIR body, and the rest stays with the tree generator
+//! MIR → bytecode. Step 1 of `docs/specs/2026-12-14-mid-ir-plan.md`: with `-Dmir` (the default) a function that the
+//! lowering covers (`mir_lower.zig`) is generated from its MIR body, and the rest stays with the tree generator
 //! (`bc_gen.zig`). Both write through the emitter (`bc_emit.zig`).
 //!
 //! - Registers. The return value and the parameters are where the call convention puts them (`emit.beginFunc`).

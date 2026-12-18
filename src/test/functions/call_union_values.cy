@@ -1,6 +1,6 @@
 use test
 
--- Options, choices and results in functions that run their own code (with `-Dmir -Dno-inline` the code generated
+-- Options, choices and results in functions that run their own code (with `-Dno-inline` the code generated
 -- through the MIR, `src/mir_bc.zig`): `init` of a case, the payload read as its case, `.?` of both kinds of option
 -- and the release of a `?^T`.
 

@@ -1,6 +1,6 @@
 # 중간 IR(MIR) 도입 작업 계획
 
-2026-12-14 작성. 상태: 0단계 끝, 1단계 진행 중(`-Dmir`, 2026-12-14 시작, 사용자 지시). 결정과 근거는 `docs/decisions/project_mid_ir.md`.
+2026-12-14 작성. 상태: 0단계 끝, 1단계 · 2단계 인라인과 복사 전파 끝, 2026-12-18에 기본 경로가 됨(트리 경로는 `-Dmir=false`, 8절 "기본 전환"). 결정과 근거는 `docs/decisions/project_mid_ir.md`.
 코드 이름은 `mir`로 정했다(7절 1). MIR 꼴은 `src/mir.zig`가 기준이고 3절은 그 요약이다.
 
 ## 1. 목표와 비목표
@@ -112,7 +112,7 @@ Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return
 
 완료 기준: 테스트 · verify 통과, 기준선 기록, bc_gen 분리 뒤 벤치 · 컴파일 시간 변화 ±2% 안.
 
-### 1단계: MIR 경유 코드 생성 (`-Dmir` 뒤, 기본 꺼짐)
+### 1단계: MIR 경유 코드 생성 (`-Dmir` 뒤, 2026-12-18부터 기본)
 
 1. `src/mir_lower.zig`: 트리 IR의 함수 블록 하나를 Body 하나로. 닿은 함수만 내린다(core · std 본문은 지금처럼 닿을 때만,
    `project_startup_compile_cost.md`). `FuncBlock.skip`은 건너뛴다.
@@ -178,6 +178,10 @@ Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return
 
 - 기준: 0단계 측정값. `use os` + `print(1)`(2026-12 HANDOFF 기준 8.6 ms)와 `print(1)`.
 - 1단계: 컴파일 시간 증가 5% 이하. 넘으면 기본으로 켜지 않고 원인(할당, 블록 수, 중복 순회)을 줄인다.
+  - 조정(2026-12-18, 사용자 결정): 기본으로 켜는 조건을 startup(`use os` + `print(1)`, `print(1)`) +10% 이하로 바꿨다. 2단계까지 한
+    뒤 startup +9%, `cyber compile` 큰 예제 +26 ~ +37%였고, 더 든 시간이 내리기 · 배정 · 합치기 · 방출에 고루 퍼져 미세 최적화로는
+    5%에 닿지 않는다(8절 "기본 전환"). 대신 본문 시간 이득(for −9%, heap −10%)과 트리 경로 삭제를 얻는다. 3 · 4단계의 예산(단계 전
+    대비 5%)은 그대로다.
 - 3 · 4단계: 분석이 더해지는 만큼 sema에서 빠지는 일이 있으므로 단계 전 대비 증가 5% 이하. 사용자 소스가 큰 경우(`cyber compile`
   큰 예제)를 함께 본다.
 - 방법: Body마다 arena, 블록 · 지역 배열은 연속 메모리, 비트셋은 지역 수에 맞춘 고정 폭. 닿은 함수만 내린다.
@@ -950,3 +954,21 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
   `memory/coalesce_ptr_stack_move.cy` · `functions/inline_ptr_args_stack_move.cy`로 옮겼다. 위험으로 남긴 것: 인자 안 중첩 인라인의
   `regEstimate`가 바깥 호출의 이미 평가한 매개변수를 세지 않음(어림이라 정확성과 무관), 서로 다른 zero-size 타입의 인자는 이제 트리로
   물러남.
+
+기본 전환(2026-12-18)
+
+- 측정(ReleaseSafe, hyperfine, 같은 실행, 트리 → MIR): `use os` + `print(1)` 9.1 → 9.9 ms(+9.4%), `print(1)` 7.0 → 7.6(+8.6%),
+  `cyber compile` port_scanner 23.3 → 31.8(+37%), fmt 22.1 → 28.0(+26%). 프로파일(startup 1,500회, port_scanner 400회)에서 코드 생성이
+  startup 0.38 → 1.13 ms, port_scanner 4.4 → 13 ms. startup에서 더 든 몫은 내리기 0.28, 배정 0.39(합치기 0.15 포함), 방출 0.21, 주소
+  전달 0.05, `beginFunc` 0.06 ms로 한 곳에 몰리지 않는다. 함수 204개 모두 MIR로 가므로(`-v`에 트리로 남는 함수 없음) 이중 작업은 없다.
+- 해 보고 버린 것: 내리기 뒤 블록 정리(빈 `goto` 블록 건너뛰기, `goto` 하나로만 닿는 블록 붙이기, 번호 압축). 블록의 약 25%가
+  문장 없이 `goto`로 끝나(startup 1,421개 중 346개) 블록 수를 30% 줄였지만 시간은 ±1%였다. 패스들의 비용은 블록 수보다 지역 ·
+  문장 수를 따른다.
+- 사용자 결정으로 예산을 startup +10% 이하로 조정하고(5절) `-Dmir`를 기본으로 켰다. 트리 경로는 `-Dmir=false`로 남긴다.
+- 함수 단위 대체: 네이티브(64비트)에서는 `.cy` 코퍼스 전체(`src/test` · `examples`)에서 두 함수만 트리로 남는다
+  (`functions/call_large_struct_frame.cy`, 'large operand before a call'). wasm32에서는 함수의 약 75%가 남는다(fmt 894개 중 675개,
+  startup 344개 중 154개): 포인터 · 빌림이 4바이트라 `parameter type Ptr` · `Borrow` · `ExBorrow`, `argument type`, `return type`으로
+  물러난다. 그래서 트리 경로는 MIR이 32비트 값을 덮기 전에는 지울 수 없다(4절 1단계의 "한 릴리스 뒤"를 이것으로 미룬다).
+  `functions/call_dest_address.cy`는 64비트에서만 돈다(wasm에서는 `main`이 트리로 가 N-98 동작).
+- 시험: `task verify` 16단계 통과(wasm behavior는 위 시험을 64비트로 묶은 뒤 다시 돌려 1,509개 통과). 남은 2단계 항목: SROA라 부른 레지스터 필드 · 오프셋 접기는 이미 MIR 경로에 있다(`mir_bc.locate`,
+  `mir_lower`의 `p.*.f` 접기, `mir_opt.forwardAddrs`). bc_gen 쪽 같은 최적화는 트리 경로를 지울 때 함께 사라진다.

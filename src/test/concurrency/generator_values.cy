@@ -1,6 +1,6 @@
 use test
 
--- Generators whose frames hold values of several kinds across `yield` (with `-Dmir -Dno-inline` the code
+-- Generators whose frames hold values of several kinds across `yield` (with `-Dno-inline` the code
 -- generated through the MIR, `src/mir_bc.zig`): multi-register yields, managed locals that live across a `yield`,
 -- the deinit code of a generator dropped while it is suspended, the end of a generator with a value, and a
 -- generator function called through a function value.

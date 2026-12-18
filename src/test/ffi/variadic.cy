@@ -26,7 +26,7 @@ t.eq('9 8 6 1', c.from_strz(buf))
 _ = snprintf(buf, 32, c.to_strz('<%s>'), c.to_strz('ok'))
 t.eq('<ok>', c.from_strz(buf))
 
--- Variadic calls inside a function, which the `-Dmir` build lowers to the MIR.
+-- Variadic calls inside a function, which the MIR generator lowers to the MIR.
 fn fmt_pair(buf Ptr[byte], a int, b f64) -> i32:
     n := snprintf(buf, 32, c.to_strz('%lld/%.1f'), a, b)
     _ = snprintf(buf, 32, c.to_strz('%lld/%.1f'), a, b)

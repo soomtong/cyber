@@ -50,8 +50,8 @@ pub fn build(b: *std.Build) !void {
     optFFI = b.option(bool, "ffi", "Override default FFI: true, false");
     optStatic = b.option(bool, "static", "Override default lib build type: true=static, false=dynamic");
     trace = b.option(bool, "trace", "Enable tracing features.") orelse (optimize == .debug);
-    mir = b.option(bool, "mir", "Generate bytecode through the mid-level IR (`src/mir_lower.zig`, `src/mir_bc.zig`).") orelse false;
-    no_inline = b.option(bool, "no-inline", "Do not inline calls in the bytecode, so that `-Dmir` tests run the MIR code of small functions.") orelse false;
+    mir = b.option(bool, "mir", "Generate bytecode through the mid-level IR (`src/mir_lower.zig`, `src/mir_bc.zig`). `-Dmir=false` keeps the tree IR path (`src/bc_gen.zig`) until it is removed.") orelse true;
+    no_inline = b.option(bool, "no-inline", "Do not inline calls in the bytecode, so that the tests run the MIR code of small functions.") orelse false;
     log_mem = b.option(bool, "log-mem", "Log memory traces.") orelse false;
     no_cache = b.option(bool, "no-cache", "Disable caching when running tests.") orelse false;
     test_shards = b.option(u32, "test-shards", "Processes that share the behavior tests and run at once. Default 4.") orelse 4;

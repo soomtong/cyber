@@ -1,6 +1,6 @@
 use test
 
--- Pointer places and the order of arguments in functions that run their own code (with `-Dmir -Dno-inline` the
+-- Pointer places and the order of arguments in functions that run their own code (with `-Dno-inline` the
 -- code generated through the MIR, `src/mir_bc.zig`).
 
 fn five() -> int:

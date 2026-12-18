@@ -1,6 +1,6 @@
 use test
 
--- Vectors (`[N]T`) in functions that run their own code (with `-Dmir -Dno-inline` the code generated through the
+-- Vectors (`[N]T`) in functions that run their own code (with `-Dno-inline` the code generated through the
 -- MIR, `src/mir_bc.zig`): `init`, elements, and vectors passed and returned by value.
 
 fn three(a int) -> [3]int:

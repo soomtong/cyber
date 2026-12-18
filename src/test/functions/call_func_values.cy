@@ -1,6 +1,6 @@
 use test
 
--- Calls of function values in functions that run their own code (with `-Dmir -Dno-inline` the code generated through
+-- Calls of function values in functions that run their own code (with `-Dno-inline` the code generated through
 -- the MIR, `src/mir_bc.zig`): function pointers (`call_ptr`), function unions (`call_union`), making them, and the
 -- release of a function union at the end of a local.
 

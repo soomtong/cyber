@@ -1,7 +1,7 @@
 use test
 
 -- Counted pointers (`^T`), strings and structs that own them in functions that run their own code (with
--- `-Dmir -Dno-inline` the code generated through the MIR, `src/mir_bc.zig`): `lift`, `retain`, the release at the
+-- `-Dno-inline` the code generated through the MIR, `src/mir_bc.zig`): `lift`, `retain`, the release at the
 -- end of a local and string literals.
 
 type Node:

@@ -1,6 +1,6 @@
 use test
 
--- A call that does not return given to a local (with `-Dmir -Dno-inline` the code generated through the MIR,
+-- A call that does not return given to a local (with `-Dno-inline` the code generated through the MIR,
 -- `src/mir_bc.zig`): the `else` of `?else` and `!else` calls a `-> never` function, and no value reaches the local.
 
 global log str = ''

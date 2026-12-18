@@ -1,6 +1,6 @@
 use test
 
--- C unions, choice tags and structs with no size in functions (with `-Dmir -Dno-inline` the code generated
+-- C unions, choice tags and structs with no size in functions (with `-Dno-inline` the code generated
 -- through the MIR, `src/mir_bc.zig`): a `cunion` made, passed, returned, changed in place and kept in a global,
 -- the tag of a choice read as its enum, and `^T{}` of a struct with no size whose fields still run in order.
 

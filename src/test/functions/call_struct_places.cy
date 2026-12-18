@@ -1,6 +1,6 @@
 use test
 
--- Struct locals, fields and `init` in functions that run their own code (with `-Dmir -Dno-inline` the code
+-- Struct locals, fields and `init` in functions that run their own code (with `-Dno-inline` the code
 -- generated through the MIR, `src/mir_bc.zig`).
 
 type Vec2:

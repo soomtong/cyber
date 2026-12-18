@@ -1,6 +1,6 @@
 use test
 
--- `switch` and `and` · `or` in functions that run their own code. With `-Dmir -Dno-inline` it is the code generated
+-- `switch` and `and` · `or` in functions that run their own code. With `-Dno-inline` it is the code generated
 -- through the MIR (`src/mir_bc.zig`): the cases, `fallthrough`, ranges, a `switch` value, `break` · `continue` in a case.
 
 fn classify(n int) -> int:

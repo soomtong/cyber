@@ -1,6 +1,6 @@
 use test
 
--- Lambdas made in functions and the bodies of lambdas (with `-Dmir -Dno-inline` the code generated through the MIR,
+-- Lambdas made in functions and the bodies of lambdas (with `-Dno-inline` the code generated through the MIR,
 -- `src/mir_bc.zig`): a lambda without captures, closures of `^T` locals, of copies and of borrows, and captured
 -- values read, written through and passed on.
 

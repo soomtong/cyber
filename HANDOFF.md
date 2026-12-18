@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-18): MIR 1단계 마감 M1 ~ M4 끝. 다음은 M4c(프레임 한도 대체) · M4b(미지원 갈래)
+# HANDOFF (2026-12-19): MIR 1단계 마감 M1 ~ M4 · M4c 끝, M4b는 B1 ~ B5 끝. 다음은 M4b 남은 감사
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -11,8 +11,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ## 현재 브랜치
 
-`master`, origin보다 커밋 다섯 앞섬(`efc4409b` 남은 복사, `a97276f8` 기본 전환, `36e4439c` · `dee91285` wasm32 덮기, HANDOFF). push는 지시 때만. push하면
-Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다.
+`master`, origin보다 커밋이 여럿 앞섬(MIR 기본 전환 · wasm32 덮기 · M1 ~ M4 · M4c · M4b). push는 지시 때만. push하면 Linux ·
+Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다. M4c 이후 `task verify`는 아직 안 돌렸다.
 
 ## 현재 상태
 
@@ -56,14 +56,21 @@ Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Lates
 - [x] M3 `6bb25865` MIR 주석이 트리 함수 대신 규칙을 적음
 - [x] M1 ~ M3 `task verify` 17단계 통과, Fable 리뷰 반영(`Block`을 `bc_emit`로 되돌림, 주석 정확도). M5 때 지울 목록은 계획 8절 끝
 - [x] M4 'large operand before a call' 대체 제거(`2f05d0ad` · `5aac719c` · 뒤 커밋). 코퍼스 대체 0(프레임 한도 대체 제외)
-- [ ] M4c 프레임 한도 대체(`mir_bc.Snapshot`): 덮이지 않는 포인터 임시가 칸 배치를 깨는 꼴 등. 재현은 계획 8절 끝, 셈은 `-v compile`의
-  'frame too large'
-- [ ] M4b `mir_lower`의 `error.MirUnsupported`: 닿는 계열 B1 ~ B5(계획 8절 끝). B1 · B2 · B3은 MIR로 덮고, B4는 sema 오류(트리는
-  컴파일러 panic), B5는 이미 트리도 거부라 sema 오류로. 닿지 않는 갈래는 `error.Unexpected`로
+- [x] M4c `58d8e79c` · `4e0774df`: 호출을 가로지르는 지역도 분석, 인자 칸 예약(`PendingSlot`), 배정 정책 넷을 차례로 시도
+  (`mir_bc.policies`). 알려진 꼴에서 'frame too large' 대체 0(트리도 거부하는 것만 남음). Fable 리뷰 반영(실행 차이 0, 예약 ·
+  주소 지역 규칙의 회귀를 정책 시도로). 기록은 계획 8절 끝 "1단계 마감 M4c · M4b"
+- [x] M4b B1 ~ B5 `acfa7f09`: never 식 · 크기 0 값은 MIR로, 몸체 없는 마지막 case · `else` 앞 case와 `cunion` · `[..N]T`의 `==`는
+  sema 오류. 시험 6개. Fable 리뷰 반영(`^P{.., y=panic()}` crash 고침, 재시도 경로 시험 `call_frame_policy_1` · `_2`)
+- [ ] M4b 감사: 나머지 약 100곳의 `error.MirUnsupported`를 갈래마다 "sema가 막음 → `error.Unexpected`"와 "닿음 → 덮기 + 시험"으로.
+  확인은 `-v compile`의 'stays on the tree IR' 0과 문서 · 다른 저장소의 `.cy`
 - [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나간 뒤. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의
   `test_config.mir`, `chunk.zig`의 트리 상태(`cancel_sites` · `blocks` · `inline_ctx` 등), 문서의 `-Dmir=false`
 
-열린 결함: N-100(큰 인자를 받는 fiber 진입 함수의 첫 `resume`이 crash, 트리 · MIR 같음).
+열린 결함: N-100(큰 인자를 받는 fiber 진입 함수의 첫 `resume`이 crash, 트리 · MIR 같음. M4c 리뷰가 메인 블록의
+`fiber t2(9, mks(7), mkm(1), 6)`으로도 재현: `review_m4e/fz/red2.cy`).
+
+M5 때 할 일 하나 더: 모든 정책이 넘치면 지금은 트리로 가지만, 트리가 없으면 `frameTooLarge`가 컴파일 오류를 내야 한다(트리의
+'The function's locals and temporaries are too large...'와 같은 문구 · 위치).
 
 그 밖의 2단계 잔여(마일스톤 밖, 작음):
 

@@ -1,8 +1,9 @@
 use test
 
--- A call that does not return where a value goes: a field write, a field of a literal, `^`, a range bound, an `if`
--- or `while` condition, a `never` parameter and string interpolation. The code after the call is never reached, so
--- nothing is written or made (`mir_lower.isNeverCall`). Each function runs once without the call, then one panics.
+-- A call that does not return where a value goes: a field write, a field of a literal, `^` and a literal under it,
+-- a range bound, an `if` or `while` condition, a `never` parameter and string interpolation. The code after the call
+-- is never reached, so nothing is written or made (`mir_lower.isNeverCall`). Each function runs once without the
+-- call, then one panics.
 
 type P:
     x int
@@ -13,6 +14,10 @@ type Q:
     z int
 
 global log str = ''
+
+type Named:
+    name str
+    n int
 
 fn note(s str) -> int:
     log += s
@@ -38,6 +43,17 @@ fn lift(c bool) -> int:
     if c:
         r := ^panic('lift')
     return 0
+
+fn lift_literal(c bool) -> int:
+    if c:
+        r := ^Q{p=P{x=1, y=2}, z=panic('lift_literal')}
+        return r.z
+    return 0
+
+fn lift_managed(c bool) -> ^Named:
+    if c:
+        return ^Named{name='a%{note('c')}', n=panic('lift_managed')}
+    return ^Named{name='b', n=2}
 
 fn range_bound(c bool) -> int:
     s := 0
@@ -78,6 +94,8 @@ test.eq(set_field(&p, false), 1)
 test.eq(set_deref(&n, false), 3)
 test.eq(literal(false), 0)
 test.eq(lift(false), 0)
+test.eq(lift_literal(false), 0)
+test.eq(lift_managed(false).n, 2)
 test.eq(range_bound(false), 0)
 test.eq(if_cond(false), 0)
 test.eq(while_cond(false), 0)
@@ -89,9 +107,9 @@ _ = literal(true)
 --panic: literal
 --
 --[trace]
---@MainPath():33:35 literal:
+--@MainPath():38:35 literal:
 --        q := Q{p=P{x=note('a'), y=panic('literal')}, z=note('b')}
 --                                  ^
---@MainPath():86:5 main:
+--@MainPath():104:5 main:
 --_ = literal(true)
 --    ^

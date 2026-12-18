@@ -1090,4 +1090,9 @@ wasm32 덮기(2026-12-18)
   - B4 몸체 없는 마지막 case, `else` 앞 몸체 없는 case: sema 오류 'A case without a body needs a `case` after it to fall through to.'
     (트리는 컴파일러 panic이었다).
   - B5 `cunion` · `[..N]T`의 `==`: sema 오류 '`U` has no `==` operator.'(트리는 코드 생성에서 'Unsupported comparison').
+  - 리뷰(Fable): 재시도 루프는 결함 없음(모든 함수를 강제로 되돌려 다시 생성한 빌드로 전체 시험 통과). M4b 결함 하나:
+    `^P{x=1, y=panic()}`이 컴파일러 crash(lift가 `init_zero`에 box를 얹음) → 고침. 시험: `call_never_operands.cy`에 `^` 아래
+    리터럴, 재시도 경로를 실제로 타는 생성 프로그램 `call_frame_policy_1.cy` · `_2.cy`(첫 정책이면 `t1`이 넘침, 결과는 트리와 같음).
+    리뷰가 남긴 것: N-100은 `[40]int` 크기에서도 정책에 따라 난다, 구조체 안 `cunion` 필드의 `==`는 아직 'Unsupported: U'(B5와
+    문구가 다름, 부모와 같음).
   - 남은 것: 나머지 약 100곳의 `error.MirUnsupported`를 갈래마다 "sema가 막음(→ `error.Unexpected`)"과 "닿음(→ 덮기)"으로 가르는 감사.

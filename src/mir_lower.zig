@@ -1062,8 +1062,16 @@ const Lowerer = struct {
             .lift => {
                 // A new heap box with the value moved in.
                 const child = expr.cast(.lift).child;
-                // `^panic()`: no box is made.
+                // `^panic()`, `^P{x=1, y=panic()}`: no box is made.
                 if (isNeverCall(child)) return .{ .use = try self.lowerNeverAs(child, expr.type) };
+                if (child.code == .init) {
+                    const args = child.cast(.init).args[0..child.cast(.init).nargs];
+                    for (args) |arg| {
+                        if (!isNeverCall(arg)) continue;
+                        try self.lowerUntilNever(args);
+                        return .{ .use = .{ .constant = .{ .type = expr.type, .bits = 0 } } };
+                    }
+                }
                 if (expr.type.getRefLikeChild() != child.type) return error.MirUnsupported;
                 if (child.type.kind() == .struct_t and child.type.size() == 0) {
                     // A struct with no size (`^Add{}`, `^e`): its fields only run, and the box has nothing to write.

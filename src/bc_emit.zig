@@ -1272,7 +1272,7 @@ pub const Proc = struct {
         };
     }
 
-    fn deinit(self: *Proc, alloc: std.mem.Allocator) void {
+    pub fn deinit(self: *Proc, alloc: std.mem.Allocator) void {
         _ = self;
         _ = alloc;
     }

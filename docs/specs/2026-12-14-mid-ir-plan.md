@@ -140,6 +140,10 @@ Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return
 - M3 명세 주석: MIR 코드의 주석이 트리 함수(`bc_gen.gen_x`와 같게)를 명세로 가리키는 곳을 규칙 자체나 결정 문서로 바꾼다.
 - M4 남은 대체 덮기: `functions/call_large_struct_frame.cy`의 두 함수('large operand before a call', 큰 값 인자를 호출 칸에 바로
   평가). 이것까지 하면 네이티브 · wasm32 모두 대체 0.
+- M4c 프레임 격차: MIR이 생성 중 프레임 한도를 넘으면 그 함수의 출력을 되돌리고 트리로 만든다(`mir_bc.Snapshot`, 2026-12-18).
+  트리가 받는 프로그램은 그대로 받지만, 트리가 없으면 이 함수들은 'too large'다. 남은 꼴: 덮이지 않는 포인터 임시(`&global`,
+  `o.?`의 `unwrap_addr`, 주소 잡힌 지역)가 호출을 가로질러 칸 배치를 깨는 것, `?Big`으로 감싼 호출 결과(`init_case`), 인라인을
+  막은 뒤의 전역 큰 인자. `-v compile`의 'frame too large'로 센다. M5 전에 0으로.
 - M4b 코퍼스 밖 미지원 갈래: 코퍼스 대체가 0이어도 `mir_lower`에는 `error.MirUnsupported`가 111곳 남는다(2026-12-18). 트리가
   없으면 이것은 대체가 아니라 컴파일 실패다. 갈래마다 sema가 막아 닿지 않는 것은 `error.Unexpected`(또는 assert)로, 사용자
   프로그램이 닿는 것은 덮고 시험을 더한다. 확인은 `-v compile`의 'stays on the tree IR' 0과 문서 · 다른 저장소의 `.cy`.
@@ -1051,3 +1055,15 @@ wasm32 덮기(2026-12-18)
   B2 크기 0 값(크기 0 전역 읽기, `^e`, 캡처), B3 크기 0 `cunion`, B4 `switch` fallthrough(마지막 case가 fallthrough, fallthrough
   뒤 `else`: 대체한 트리가 컴파일러 panic 'access of union field 'jumpToEndPc' while field 'pc' is active'), B5 `cunion` ·
   부분 벡터 `==`(트리도 거부). 나머지는 sema가 막거나 반례가 없다. 재현 파일은 리뷰 작업 폴더(`review_m4/t2`)에 있었다.
+
+1단계 마감 M4 둘째 시도(2026-12-18)
+
+- `2f05d0ad`: 리뷰가 찾은 원인 다섯을 고치고 대체를 지웠다. 호출 결과인 인자는 뒤 호출의 칸을 받고 앞 호출의 프레임이 거기서 시작한다
+  (`Want.dest`). `frameStart`는 호출 뒤 값이 필요 없고 호출이 읽지 않는 지역을 프레임이 덮게 둔다(`deadAtCall`). 호출로 옮겨 준 임시는
+  호출 바로 뒤에 끝난다(`endMovedTemps`). 64레지스터 넘는 구조체 리터럴은 새 지역의 필드에 바로 만든다(`lowerFieldsInto`).
+  `_seq` 지역은 다시 복사하지 않는다(`DeclareLocal.seq`).
+- 재리뷰(Fable): 사용자 지역의 칸 배치 회귀(늦게 시작해 호출을 가로지르는 지역이 프레임 안에 놓임), 리터럴 패딩이 0이 아님, 루프 안
+  리터럴. `5aac719c`와 뒤 커밋: 늦은 지역이 있으면 그보다 먼저 시작한 lead만 칸을 포기하고 `Want.dest`는 앞 호출의 반환 칸으로 돌아감,
+  리터럴은 패딩 없는 타입만 필드별로 만들고 먼저 `undef`를 씀, 인라인 한도에 파라미터 크기를 셈, 생성 중 한도를 넘으면 트리로(M4c).
+- 결과: 리뷰의 재현 약 90개가 출력이 트리와 같고 프레임이 트리 이하다(7개 함수는 트리로 대체). 예제 정규화 바이트코드는 기준선 대비
+  -7,379 명령, 늘어난 파일 없음. 시험 `functions/call_large_operand_frame.cy`.

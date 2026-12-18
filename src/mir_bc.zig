@@ -22,6 +22,7 @@ const mir_lower = @import("mir_lower.zig");
 const mir_coalesce = @import("mir_coalesce.zig");
 const mir_opt = @import("mir_opt.zig");
 const inline_policy = @import("inline_policy.zig");
+const cc = @import("capi.zig");
 const log = cy.log.scoped(.mir_bc);
 
 const Chunk = cy.chunk.Chunk;
@@ -45,10 +46,15 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
     }
 
     const func = stmt.func;
+    const snap = Snapshot.take(c);
     const start = try emit.beginFunc(c, func, stmt.params[0..func.sig.params_len], node);
     var gen = Gen.init(c, body, cache);
     defer gen.deinit();
-    try gen.genBody();
+    gen.genBody() catch |err| {
+        if (err != error.FrameTooLarge) return err;
+        snap.restore(c, func.name());
+        return false;
+    };
     // The layout of the parameters, as `beginFunc` left it.
     c.cur_proc.num_ptr_locals = gen.param_ptrs;
     try emit.endFunc(c, func, start);
@@ -69,17 +75,81 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
         dumpBody(c, body, "main");
     }
 
+    const snap = Snapshot.take(c);
     try emit.pushProc(c, .main, c.id, null, "main", node);
     try emit.reserveMainRegs(c);
     const main_pc = c.buf.ops.items.len;
     var gen = Gen.init(c, body, cache);
     defer gen.deinit();
-    try gen.genBody();
+    gen.genBody() catch |err| {
+        if (err != error.FrameTooLarge) return err;
+        snap.restore(c, "main");
+        return false;
+    };
     c.buf.mainStackSize = c.getMaxUsedRegisters();
     try emit.popProc(c);
     c.buf.main_pc = @intCast(main_pc);
     return true;
 }
+
+/// What generating a function adds to the chunk, to take back when the frame does not fit (`Gen.frameTooLarge`):
+/// the function is then generated from the tree IR, which evaluates large operands straight into the call's
+/// slots. The frames still larger than the tree's are listed in the MIR plan (M4c).
+const Snapshot = struct {
+    ops: usize,
+    opcodes: usize,
+    debug: usize,
+    funcs: usize,
+    ptrs: usize,
+    cancels: usize,
+    sites: usize,
+    procs: usize,
+    blocks: usize,
+    locals: usize,
+    relocs: usize,
+    rt_relocs: usize,
+    funcs_debug: usize,
+
+    fn take(c: *Chunk) Snapshot {
+        return .{
+            .ops = c.buf.ops.items.len,
+            .opcodes = c.buf.opcodes.items.len,
+            .debug = c.buf.debugTable.items.len,
+            .funcs = c.buf.func_table.items.len,
+            .ptrs = c.buf.ptr_table.items.len,
+            .cancels = c.buf.cancel_table.items.len,
+            .sites = c.buf.inline_sites.items.len,
+            .procs = c.proc_stack.items.len,
+            .blocks = c.blocks.items.len,
+            .locals = c.bc_local_map.items.len,
+            .relocs = c.relocations.items.len,
+            .rt_relocs = c.rt_relocations.items.len,
+            .funcs_debug = c.funcs_debug.items.len,
+        };
+    }
+
+    fn restore(self: Snapshot, c: *Chunk, name: []const u8) void {
+        if (cy.Trace and cc.verbose()) std.debug.print("mir: `{s}` stays on the tree IR: frame too large\n", .{name});
+        c.buf.ops.items.len = self.ops;
+        c.buf.opcodes.items.len = @min(c.buf.opcodes.items.len, self.opcodes);
+        c.buf.debugTable.items.len = self.debug;
+        c.buf.func_table.items.len = self.funcs;
+        c.buf.ptr_table.items.len = self.ptrs;
+        c.buf.cancel_table.items.len = self.cancels;
+        c.buf.inline_sites.items.len = self.sites;
+        c.blocks.items.len = self.blocks;
+        c.bc_local_map.items.len = self.locals;
+        c.relocations.items.len = self.relocs;
+        c.rt_relocations.items.len = self.rt_relocs;
+        c.funcs_debug.items.len = self.funcs_debug;
+        while (c.proc_stack.items.len > self.procs) {
+            var proc = c.proc_stack.pop().?;
+            proc.deinit(c.alloc);
+        }
+        if (c.proc_stack.items.len > 0) c.cur_proc = &c.proc_stack.items[c.proc_stack.items.len - 1];
+        c.mir_inline = null;
+    }
+};
 
 /// Trace builds: prints the MIR of the functions named by the environment variable `CYBER_MIR_DUMP` (`main` for a
 /// main block).
@@ -909,10 +979,9 @@ const Gen = struct {
                 };
                 const ld = lead[x];
                 if (ld < first) continue;
-                // A temporary that only has the return slot of an earlier call takes this slot instead. Not a local
-                // of the program: it can start long before the call, when the frame's place is not known yet.
+                // A lead that only has the return slot of an earlier call takes this slot instead.
                 const old = want[ld];
-                if (old.call != none_block and (old.dest != old.call or old.call == b or !allTemps(body, next, ld))) continue;
+                if (old.call != none_block and (old.dest != old.call or old.call == b)) continue;
                 const live = b: {
                     var m = ld;
                     while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
@@ -928,19 +997,32 @@ const Gen = struct {
         // then be placed under the frame or in it, and the call would move every value (`frameStart`): such a call
         // gives up its slots, and its frame starts above everything (`n2b`-like: `t := a; k := one(); f(.., t, k)`
         // with `k` used after the call).
-        for (want, 0..) |w, x| {
-            if (w.call == none_block or lead[x] != x or ranges[x].start == std.math.maxInt(u32)) continue;
-            const pos = term_pos[w.call];
-            const call = body.blocks.items[w.call].term.?.kind.call;
-            for (lead[first..], first..) |ly, y| {
-                if (ly != y or y == x or want[y].call == w.call) continue;
-                const r = ranges[y];
-                if (r.start == std.math.maxInt(u32) or !LiveRange.lessThan({}, ranges[x], r) or r.start > pos or r.end < pos) continue;
-                if (!self.needsAtCall(@intCast(y), next, w.call, call.callee, call.args)) continue;
-                for (want) |*o| {
-                    if (o.call == w.call) o.* = .{ .call = none_block, .off = 0 };
+        // Only the leads that start before the local give up: the frame of the call is placed when the first lead
+        // left starts, above the local. A lead that gives up the slot of a later call goes back to the return slot
+        // of its own call (`Want.dest`), which is checked again.
+        var again = true;
+        while (again) {
+            again = false;
+            for (want, 0..) |w, x| {
+                if (w.call == none_block or lead[x] != x or ranges[x].start == std.math.maxInt(u32)) continue;
+                const pos = term_pos[w.call];
+                const call = body.blocks.items[w.call].term.?.kind.call;
+                for (lead[first..], first..) |ly, y| {
+                    if (ly != y or y == x or want[y].call == w.call) continue;
+                    const r = ranges[y];
+                    if (r.start == std.math.maxInt(u32) or !LiveRange.lessThan({}, ranges[x], r) or r.start > pos or r.end < pos) continue;
+                    if (!self.needsAtCall(@intCast(y), next, w.call, call.callee, call.args)) continue;
+                    for (want, 0..) |*o, z| {
+                        if (o.call != w.call or !LiveRange.lessThan({}, ranges[z], r)) continue;
+                        if (o.dest != none_block and o.dest != w.call) {
+                            o.* = .{ .call = o.dest, .off = 0, .dest = o.dest };
+                            again = true;
+                        } else {
+                            o.* = .{ .call = none_block, .off = 0 };
+                        }
+                    }
+                    break;
                 }
-                break;
             }
         }
     }
@@ -1118,9 +1200,12 @@ const Gen = struct {
         }
     }
 
+    /// The frame does not fit: the caller takes the function's code back and generates it from the tree IR, which
+    /// reports the error if it does not fit there either (`Snapshot`).
     fn frameTooLarge(self: *Gen, node: ?*ast.Node) anyerror {
-        const c = self.c;
-        return c.reportErrorFmt("The function's locals and temporaries are too large. A function frame can hold at most 65535 slots of 8 bytes. Keep large data in a slice (`[]T`).", &.{}, node orelse c.cur_proc.debugNode);
+        _ = self;
+        _ = node;
+        return error.FrameTooLarge;
     }
 
     /// The first register above the locals whose storage may be live at the point being generated: where scratch
@@ -2178,13 +2263,4 @@ fn operandReads(op: mir.Operand, lead: []const LocalId, ld: LocalId) bool {
         if (proj == .index and lead[proj.index] == ld) return true;
     }
     return false;
-}
-
-/// Whether every member of the group led by `ld` is a temporary of the lowering (`next` links the members).
-fn allTemps(body: *const mir.Body, next: []const LocalId, ld: LocalId) bool {
-    var m = ld;
-    while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
-        if (body.locals.items[m].kind != .temp) return false;
-    }
-    return true;
 }

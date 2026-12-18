@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-18): MIR 1단계 마감 M1 ~ M3 끝. M4 첫 시도는 회귀로 되돌림. 다음은 M4(칸 배치 원인 1 ~ 5)
+# HANDOFF (2026-12-18): MIR 1단계 마감 M1 ~ M4 끝. 다음은 M4c(프레임 한도 대체) · M4b(미지원 갈래)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -55,8 +55,9 @@ Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Lates
 - [x] M2 `75ee2136` 트리 레지스터 할당 층을 `bc_emit.zig` → `bc_gen.zig`
 - [x] M3 `6bb25865` MIR 주석이 트리 함수 대신 규칙을 적음
 - [x] M1 ~ M3 `task verify` 17단계 통과, Fable 리뷰 반영(`Block`을 `bc_emit`로 되돌림, 주석 정확도). M5 때 지울 목록은 계획 8절 끝
-- [ ] M4 'large operand before a call' 대체 제거. 첫 시도 `ad5ec727`은 프레임 회귀(트리가 받는 프로그램을 'too large'로 거부)라
-  `f313cf3d`로 되돌림. 원인 1 ~ 5와 시제품(`Want.dest`)은 계획 8절 끝. 고친 뒤 시험을 더하고 대체를 지운다
+- [x] M4 'large operand before a call' 대체 제거(`2f05d0ad` · `5aac719c` · 뒤 커밋). 코퍼스 대체 0(프레임 한도 대체 제외)
+- [ ] M4c 프레임 한도 대체(`mir_bc.Snapshot`): 덮이지 않는 포인터 임시가 칸 배치를 깨는 꼴 등. 재현은 계획 8절 끝, 셈은 `-v compile`의
+  'frame too large'
 - [ ] M4b `mir_lower`의 `error.MirUnsupported`: 닿는 계열 B1 ~ B5(계획 8절 끝). B1 · B2 · B3은 MIR로 덮고, B4는 sema 오류(트리는
   컴파일러 panic), B5는 이미 트리도 거부라 sema 오류로. 닿지 않는 갈래는 `error.Unexpected`로
 - [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나간 뒤. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의

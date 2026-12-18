@@ -704,9 +704,8 @@ const Lowerer = struct {
             // The tree IR can give a value to a place of another type with the same bits: `n := @copy(&opt)` of a
             // `?^T` into a `^T`.
             if (!isValue(expr.type) or place_t.reg_size() != expr.type.reg_size()) return error.MirUnsupported;
-            const temp = try self.newTemp(expr.type, expr.node);
-            try self.lowerInto(Place.of(temp), expr);
-            return self.assign(place, .{ .cast = .{ .op = .bitcast, .operand = .{ .move = Place.of(temp) }, .to = place_t } }, expr.node);
+            const op = try self.lowerOperand(expr);
+            return self.assign(place, .{ .cast = .{ .op = .bitcast, .operand = op, .to = place_t } }, expr.node);
         }
         if (expr.code == .retain) {
             // The value, then +1 on its count (`bc_gen.gen_retain`).
@@ -1403,25 +1402,30 @@ const Lowerer = struct {
             }
         }
 
-        const ops = try self.lowerArgs(call.args[0..call.numArgs]);
+        // Each argument is evaluated into its parameter, as the tree generator evaluates it into its slot: no
+        // temporary and no copy, and an argument is read before the next one runs (`lowerArgs`). The parameters
+        // are the callee's IR locals only after the arguments, which are the caller's code.
+        const param_ids = try self.alloc().alloc(LocalId, params.len);
+        for (params, call.args[0..call.numArgs], param_ids) |param, arg, *id| {
+            if (!isValue(arg.type) and !isVoid(arg.type)) {
+                self.fail = "argument type";
+                self.fail_type = arg.type;
+                return error.MirUnsupported;
+            }
+            id.* = try self.body.addLocal(.{ .type = param.declType, .kind = .user, .name = param.name(), .node = node });
+            try self.mark(id.*, true);
+            // A call passes the bits: an argument can have another type of the same size (a `Ptr` for a `&T`),
+            // which `lowerInto` casts.
+            if (!isVoid(param.declType) and !isVoid(arg.type) and arg.type.reg_size() != param.declType.reg_size()) {
+                return error.MirUnsupported;
+            }
+            try self.lowerInto(Place.of(id.*), arg);
+        }
         const call_locals = try self.body.dupe(LocalId, self.ir_locals.items);
         const ret: ?LocalId = if (isVoid(ret_t)) null else try self.newTemp(ret_t, node);
 
         const local_start = self.ir_locals.items.len;
-        for (params, ops) |param, op| {
-            const id = try self.body.addLocal(.{ .type = param.declType, .kind = .user, .name = param.name(), .node = node });
-            try self.ir_locals.append(self.body.gpa, id);
-            try self.mark(id, true);
-            if (isVoid(param.declType)) continue;
-            const op_t = self.body.operandType(op).?;
-            if (op_t == param.declType) {
-                try self.assign(Place.of(id), .{ .use = op }, node);
-            } else {
-                // A call passes the bits: an argument can have another type of the same size (a `Ptr` for a `&T`).
-                if (op_t.reg_size() != param.declType.reg_size()) return error.MirUnsupported;
-                try self.assign(Place.of(id), .{ .cast = .{ .op = .bitcast, .operand = op, .to = param.declType } }, node);
-            }
-        }
+        try self.ir_locals.appendSlice(self.body.gpa, param_ids);
 
         const site: u32 = @intCast(self.body.inline_sites.items.len);
         try self.body.inline_sites.append(self.body.gpa, .{ .func = func, .node = node, .parent = self.site });

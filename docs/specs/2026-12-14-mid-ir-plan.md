@@ -922,3 +922,31 @@ Fable 리뷰(2026-12-14, 다섯 번째 조각과 `liveTop`)를 반영한 것
 - 정규화 바이트코드는 `.cy` 1,704개 모두 이전과 같다. 세 빌드 전체 시험과 lib 시험(기본 · `-Dmir`) 통과. Fable 리뷰: 세 빌드에서
   디버그 표(`inline_sites` · 포인터 · 취소 표)까지 레지스터 번호 수준으로 같음(1,704개, 차이 0). 리뷰가 찾은 lib 시험의 종결된
   블록에 표시 넣기(assert)를 고쳤고, `buildSuccs`가 검증기보다 먼저 panic하던 것도 고쳤다.
+
+남은 복사 줄이기(2026-12-18)
+
+- 먼저 바로잡은 것: HANDOFF의 "fiber +2%" 진단에 쓴 `zig-out-mir`가 합치기 전(12-17 오후) 빌드였다. 새로 빌드하면 MIR 경로의 명령 수가
+  트리보다 적고(ReleaseSafe fmt 27,423 → 25,895, port_scanner 30,579 → 29,240), 점프가 점프로 가는 사슬도 fmt 45개뿐이다(트리 530개).
+  그래서 4번(`goto`만 있는 블록 이어 붙이기)은 얻을 것이 작아 미뤘다. 핫 경로 함수를 트리와 나란히 비교해 남은 `mov` 꼴 셋을 고쳤다.
+- 파라미터 묶음의 포인터 배치: `Generator.next`의 `_2 = bitcast copy _1 to Ptr`(`_1: &Generator`)가 합쳐지지 않아 `gen_next` 앞에
+  `mov`가 남았다. 파라미터 묶음은 멤버의 타입이 파라미터와 같아야 했는데, `mark_stack_ptr_regs`는 단일 포인터(`&T` · `Ptr[T]` ·
+  ex borrow)를 타입과 관계없이 같은 칸 표시로 남긴다. 같은 배치면 합친다(`mir_coalesce.sameLayout`).
+- 인라인 인자: 인자를 모두 임시에 계산한 뒤 매개변수로 옮기던 것을, 매개변수 지역을 먼저 열고 인자마다 그 지역에 바로 계산한다
+  (트리가 인자를 매개변수 칸에 바로 계산하는 것과 같은 꼴). 매개변수의 주소가 잡히면(`str`의 `copy_str` · `dtor_str`) 합치기가 손을
+  못 대 `const_str` 뒤 `mov_3`가 남던 것이 사라진다. 왼쪽부터 하나씩 읽어 담으므로 `lowerArgs`의 순서 규칙(뒤 인자가 바꿀 수 있는
+  지역은 먼저 읽기)이 그대로 지켜지고, 인라인 호출에서는 '큰 피연산자' 거부도 없어진다. 타입만 다른 같은 크기 값(`lowerInto`의
+  `bitcast`)은 임시 대신 `lowerOperand`로 읽는다. 시험 `functions/inline_arg_order.cy`.
+- 필드 하나 struct: `w = init W {move x}`(필드가 struct 전체)를 합치기에서 복사로 본다(`wrapOf`). `BorrowMark_`처럼 값을 감싸는
+  struct의 `call → init → move` 사슬이 `mov` 하나가 된다. `genInit`은 이미 제자리에 있는 필드를 임시로 옮기지 않는다.
+- 남은 것: `@borrow_mark`처럼 인라인된 몸체 안 호출의 인자 칸 배치. 선형 스캔이 원하는 lead를 처음 만날 때 그때 활성인 구간으로
+  프레임 시작을 정해, 뒤에 시작해 호출 뒤까지 사는 지역(주소 잡힌 `str` 매개변수)이 끼면 칸을 못 쓰고 옮긴다(`copy_str` 뒤
+  `mov_3`). 트리도 이 자리에서 스칼라 인자 넷을 옮긴다.
+- 결과(ReleaseSafe): 명령 수 fmt 25,895 → 25,690, port_scanner 29,240 → 28,924, collatz 7,402 → 7,300. 본문 시간(`bench_baseline.sh`
+  두 번, 트리 → 이전 → 지금) fib 20.7 → 20.1 → 19.6 ms, for 27.1 → 24.7 → 24.9, heap 19.8 → 17.8 → 17.5, alloc 540 → 540 → 527,
+  fiber 19.4 → 19.8 → 19.5. `cyber compile`(hyperfine `-N -w 10 -r 150`, 1단계 → 이전 → 지금) port_scanner 31.2 → 32.9 → 33.0 ms, fmt
+  27.6 → 29.4 → 28.4(잡음 범위, 이전과 차이 없음).
+- 세 빌드 전체 시험 통과. Fable 리뷰: 재현되는 버그 없음(`.cy` 1,703개의 트리 대비 실행 비교, Debug 검증기, 바뀐 함수 4,364개 중
+  늘어난 48개 확인). 단일 포인터 배치 주장(32비트 `ptr_hi` 포함)과 스택 이동 패치를 확인했다. 리뷰의 차등 시험 둘을
+  `memory/coalesce_ptr_stack_move.cy` · `functions/inline_ptr_args_stack_move.cy`로 옮겼다. 위험으로 남긴 것: 인자 안 중첩 인라인의
+  `regEstimate`가 바깥 호출의 이미 평가한 매개변수를 세지 않음(어림이라 정확성과 무관), 서로 다른 zero-size 타입의 인자는 이제 트리로
+  물러남.

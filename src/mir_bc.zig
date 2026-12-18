@@ -1523,7 +1523,7 @@ const Gen = struct {
         }
         if (covered != t.size()) whole = false;
 
-        for (ops, regs) |op, *r| {
+        for (ops, regs, 0..) |op, *r, i| {
             if (op == .constant) {
                 // A `void` field has nothing to write (`emit.push_store` of size 0).
                 if (op.constant.type.size() == 0) {
@@ -1539,7 +1539,10 @@ const Gen = struct {
             }
             var reg = try self.operandReg(op, node);
             const size = emit.type_reg_size(self.body.operandType(op).?);
-            if (reg < dst_end and reg + size > dst) {
+            // A field already in its place (the coalescing gave the operand the field's registers) is not moved,
+            // and no other field is written over it.
+            const in_place = whole and reg == dst + fields[i].offset / 8;
+            if (!in_place and reg < dst_end and reg + size > dst) {
                 const tmp = try self.takeScratch(size);
                 try emit.push_mov(c, tmp, reg, @intCast(size), node);
                 reg = tmp;

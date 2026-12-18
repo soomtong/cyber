@@ -14,9 +14,11 @@
 //! - A parameter keeps the register the call convention gives it, so a group with a parameter takes that register.
 //!   Two parameters never merge. The frame's pointer layout marks the parameters once (`emit.beginFunc`) below the
 //!   registers that a site layout resets, so a member joins a parameter only when the layout is right for it too:
-//!   neither may hold a stack pointer, or both may and have one type.
-//! - A copy is a `use` or a `bitcast` between types of one size. Not a `trunc`: an instruction can extend a narrow
-//!   operand in its register, which would change a wider value that shares it.
+//!   neither may hold a stack pointer, or both may and mark it alike (one type, or two single pointers such as
+//!   `&T` and `Ptr[T]`).
+//! - A copy is a `use`, a `bitcast` between types of one size, or a struct of one field made of a local
+//!   (`wrapOf`). Not a `trunc`: an instruction can extend a narrow operand in its register, which would change a
+//!   wider value that shares it.
 
 const std = @import("std");
 const cy = @import("cyber.zig");
@@ -228,7 +230,10 @@ const Coalescer = struct {
                         }
                     },
                     .borrow => |x| try self.borrowPlace(x.place),
-                    .aggregate => |x| try self.readOperands(x.operands),
+                    .aggregate => |*x| {
+                        try self.readOperands(x.operands);
+                        if (wrapOf(x)) |src| self.setDenseCopy(a.place, src);
+                    },
                     .closure => |x| try self.readOperands(x.captures),
                     .func_union => |x| try self.readOperand(x.operand),
                     .lift => |x| try self.readOperand(x.operand),
@@ -263,6 +268,7 @@ const Coalescer = struct {
             .borrow => |*x| if (!hasDeref(x.place)) {
                 self.l.addressed.items[x.place.local] = true;
             },
+            .aggregate => |*x| if (wrapOf(x)) |src| self.setCopy(a.place, src),
             else => {},
         }
     }
@@ -400,6 +406,15 @@ fn numMasks(bits: usize) usize {
     return (bits + @bitSizeOf(usize) - 1) / @bitSizeOf(usize);
 }
 
+/// Whether values of `a` and `b` get the same marks in a pointer layout (`emit.mark_stack_ptr_regs`): one type, or
+/// two that are each a single pointer (`Ptr[T]`, `&T`, an ex borrow), which mark their register alike.
+fn sameLayout(a: *cy.Type, b: *cy.Type) bool {
+    return a == b or (singlePtr(a) and singlePtr(b));
+}
+
+fn singlePtr(t: *cy.Type) bool {
+    return t.is_stack_ptr() or t.kind() == .ex_borrow;
+}
 fn intersects(a: std.DynamicBitSetUnmanaged, b: std.DynamicBitSetUnmanaged) bool {
     for (a.masks[0..numMasks(a.bit_length)], b.masks[0..numMasks(b.bit_length)]) |x, y| {
         if (x & y != 0) return true;
@@ -418,6 +433,18 @@ fn hasDeref(p: mir.Place) bool {
         if (proj == .deref) return true;
     }
     return false;
+}
+
+/// The local that a struct of one field is made of, when the field is the whole struct: `w = init W {move x}` is a
+/// copy of the bits of `x`, which `mir_bc.genInit` leaves in place when `w` shares its registers.
+fn wrapOf(x: anytype) ?LocalId {
+    if (x.kind != .init or x.box != null or x.operands.len != 1) return null;
+    if (x.type.kind() != .struct_t) return null;
+    const fields = x.type.cast(.struct_t).fields();
+    if (fields.len != 1) return null;
+    const size = x.type.size();
+    if (size == 0 or size % 8 != 0 or fields[0].offset != 0 or fields[0].type.size() != size) return null;
+    return copyOf(x.operands[0]);
 }
 
 fn copyOf(op: mir.Operand) ?LocalId {
@@ -641,13 +668,14 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
         if (a == b or intersects(writes[a], members[b]) or intersects(writes[b], members[a])) continue;
         if (fixed[a] != none and fixed[b] != none) continue;
         const sp: ?*cy.Type = sp_type[a] orelse sp_type[b];
-        const sp_mix = sp_mixed[a] or sp_mixed[b] or (sp_type[a] != null and sp_type[b] != null and sp_type[a] != sp_type[b]);
+        const sp_mix = sp_mixed[a] or sp_mixed[b] or
+            (sp_type[a] != null and sp_type[b] != null and !sameLayout(sp_type[a].?, sp_type[b].?));
         const nsp = no_sp[a] or no_sp[b];
         const param = if (fixed[a] != none) fixed[a] else fixed[b];
         if (param != none) {
             // The pointer layout marks the parameter's registers in every site, as its type says.
             if (in.stack_ptrs[param]) {
-                if (nsp or sp_mix or sp != body.locals.items[param].type) continue;
+                if (nsp or sp_mix or !sameLayout(sp.?, body.locals.items[param].type)) continue;
             } else if (sp != null) continue;
         }
         // The root with a parameter stays the root.

@@ -1196,8 +1196,8 @@ const Gen = struct {
         }
     }
 
-    /// Loads a constant like the tree generator's `gen_const*`: `const_16` only writes 16 bits and `const_32` 32, so
-    /// a 64-bit type takes `const_64` past 16 bits.
+    /// Loads a constant like the tree generator's `gen_const*`: `const_16` writes the whole register and `const_32`
+    /// only the lower 32 bits, so a 64-bit type takes `const_64` past 16 bits.
     fn loadConst(self: *Gen, dst: Reg, k: mir.Const, node: *ast.Node) !void {
         const c = self.c;
         if (k.type.kind() == .bool) {

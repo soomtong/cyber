@@ -930,7 +930,8 @@ beginSwitch:
         NEXT();
     }
     CASE(ReleaseOpt): {
-        if (stack[pc[1]] == 0) {
+        // The option is a pointer: on wasm32 only the lower half of the register is its value.
+        if ((uintptr_t)stack[pc[1]] == 0) {
             pc += (uintptr_t)(int16_t)pc[2];
             NEXT();
         }

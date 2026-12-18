@@ -572,7 +572,7 @@ pub fn pushCmp(c: *Chunk, val_t: *cy.Type, dst: Reg, left: Reg, right: Reg, node
                 .enum_t => {
                     if (val_t.size() < 8) {
                         // A 4-byte pointer on wasm32: the upper half of its register is not cleared (a host function
-                        // writes 4 bytes, `const_16` 16 bits).
+                        // writes 4 bytes, `const_32` 32 bits).
                         const bits: u8 = @intCast(val_t.size() * 8);
                         try push_zext(c, left, left, bits, node);
                         try push_zext(c, right, right, bits, node);

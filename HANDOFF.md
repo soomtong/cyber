@@ -1,8 +1,8 @@
-# HANDOFF (2026-12-18): MIR을 기본 경로로 켬. 다음은 wasm32(4바이트 포인터) 덮기
+# HANDOFF (2026-12-18): MIR이 wasm32도 덮음(`36e4439c`). 다음은 리뷰 반영 뒤 트리 경로 지우기 검토
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-98).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-99).
 
 ## 목표
 
@@ -11,8 +11,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ## 현재 브랜치
 
-`master`, origin보다 커밋 둘 앞섬(`efc4409b` 남은 복사, 기본 전환). push는 지시 때만. push하면 Linux · Windows · x86_64 macOS에서
-MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다.
+`master`, origin보다 커밋 셋 앞섬(`efc4409b` 남은 복사, `a97276f8` 기본 전환, `36e4439c` wasm32 덮기). push는 지시 때만. push하면
+Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다.
 
 ## 현재 상태
 
@@ -35,13 +35,22 @@ MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다.
   (`-Dmir=false` ReleaseSafe 시험)를 더함. `functions/call_dest_address.cy`는 64비트에서만. 17단계 전 16단계 통과, wasm behavior
   1,509 통과. Fable 리뷰: 코드 결함 없음(할당 실패 퍼즈 crash 0 · leak 0 포함), 시험 공백과 낡은 문서를 반영
 
+## 완료된 작업 (2026-12-18: wasm32 덮기, `36e4439c`)
+
+- [x] `mir_lower.isWord`(8 또는 `ptr_bytes`)로 포인터 · 빌림 · 함수 포인터 · zero-union 판정을 넓힘, 위 절반 포인터 필드의 `p.*`
+  (`mir_bc.locate`), 포인터 → 정수 `zext`. wasm 대체 675 → 0(코퍼스 전체에서 네이티브와 같은 2개)
+- [x] 드러난 N-99(트리 · MIR 공통): 4바이트 포인터 비교 · `is_zero` · `UnwrapNZ`가 레지스터 위 절반까지 봄. `pushCmp` zext,
+  `bc_emit.push_is_zero`, VM `(uintptr_t)`. `memory/move_scope.cy`가 wasm MIR에서만 실패해 찾음
+- [x] 시험: 네이티브 `task test`, 예제 67개 정규화 바이트코드 HEAD와 같음, wasm MIR · `-Dmir=false`의 behavior(1,510) · cli · lib ·
+  trace 통과. `task verify`는 아직 안 돌림
+- [x] Fable 리뷰: 새 결함 없음(오염 VM으로 위 절반 소비자 전수 확인). 반영: VM `ReleaseOpt`도 `uintptr_t`, `@unsafeCast(int, p)`가
+  모든 포인터를 `zext`, `const_16` 서술 바로잡음(칸 전체를 씀, 부분 쓰기는 `const_32`와 호스트 반환)
+- [ ] `task verify`
+
 ## 다음 할 일 (MIR)
 
-1. wasm32 덮기: wasm에서 함수의 약 75%가 트리로 물러난다(`parameter type Ptr` 299, `Borrow` 178, `ExBorrow` 45, `argument type` ·
-   `return type` ...; fmt 894개 중 675개). 원인은 4바이트 포인터 · 빌림(`mir_lower.isScalar`의 `size() == 8`, 레지스터 한 칸의 위
-   32비트, `PtrSlot.ptr_hi`, dev-notes "구현 함정"의 wasm32 절). 이게 끝나야 트리 경로(`bc_gen.zig`의 트리 순회)를 지울 수 있다.
-   확인: `zig build cli -Dtarget=wasm32-wasi -p <dir>` 뒤 `wasmtime run --dir=<d>::/s <dir>/bin/cyber.wasm -v compile /s/x.cy`의
-   'stays on the tree IR' 줄 수
+1. `task verify`. 그다음 트리 경로(`bc_gen.zig`의 트리 순회) 지우기를 사용자와 정한다: 이제 대체는
+   `call_large_struct_frame.cy`의 두 함수뿐이라 그것만 MIR로 덮으면 된다(아래 2). 계획 4절 1단계의 "한 릴리스 뒤" 조건도 본다
 2. 네이티브 남은 대체: `functions/call_large_struct_frame.cy`의 두 함수('large operand before a call')
 3. 남은 복사: 인라인된 몸체 안 호출의 인자 칸 배치(선형 스캔이 프레임 시작을 너무 일찍 정함, `copy_str` 뒤 `mov_3`). 트리도 같은
    자리에서 옮겨 이득이 작다

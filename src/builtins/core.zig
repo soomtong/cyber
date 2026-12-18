@@ -1287,7 +1287,8 @@ pub fn unsafeCast(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) 
     const src = try c.semaExpr(src_n, .{});
 
     if (cast_t.kind() == .int) {
-        if (src.type.kind() == .borrow) {
+        // A pointer narrower than the int (wasm32) is extended: the upper half of its register is not cleared.
+        if (src.type.isRefLike()) {
             if (src.type.size() < cast_t.size()) {
                 out.* = try sema_lit.semaZext(c, cast_t, @intCast(src.type.size() * 8), src, ctx.node);
                 return;

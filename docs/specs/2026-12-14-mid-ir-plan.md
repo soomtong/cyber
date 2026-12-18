@@ -310,7 +310,7 @@ lowering의 규칙
 
 Fable 리뷰(2026-12-14)를 반영한 것
 
-- 상수 적재: `const_16` · `const_32`는 아래 16 · 32비트만 쓴다. 64비트 타입(`r64` 등)의 65536 이상은 `const_64`로(값이 아니라
+- 상수 적재: `const_32`는 아래 32비트만 쓴다(`const_16`은 칸 전체에 0으로 넓혀 씀, 2026-12-18 바로잡음). 64비트 타입(`r64` 등)의 65536 이상은 `const_64`로(값이 아니라
   타입 크기로 고른다). 고치기 전에는 `r64` 덧셈이 위 32비트에 쓰레기를 남겼다.
 - 상수 오른쪽 `add`의 `add_i16`: 트리 경로처럼 64비트 상수만. `i8`의 -1(`const8` 255)이 즉시값 +255가 되어 거짓
   'Integer overflow.'가 났다.
@@ -980,10 +980,14 @@ wasm32 덮기(2026-12-18)
   크기를 따랐다(`const_32`, `push_load` · `push_store`의 크기, `PtrSlot.ptr_hi`를 아는 `mark_stack_ptr_bytes`).
 - 더 고친 것: `mir_bc.locate`의 `deref`가 레지스터 위 절반(오프셋 4)의 포인터 필드를 지역 주소로 읽음(`Mix{n i32, p Ptr}`의
   `m.p.*`, 전에는 `error.Unexpected`). 포인터 → 정수 `zext`(`@unsafeCast(int, self)`, `as[int] p`)를 받음(`widenBits`).
-- 드러난 결함 N-99: `child != none`(`Ptr[void]`)의 비교가 64비트 `cmp`였다. 호스트 함수(`@scope_first`)는 4바이트만 쓰고 MIR
-  상수 `const_16`은 16비트만 써서, 위 절반의 쓰레기 때문에 null이 null이 아니었다(`memory/move_scope.cy`가 MIR에서만 실패: 트리로
+- 드러난 결함 N-99: `child != none`(`Ptr[void]`)의 비교가 64비트 `cmp`였다. 호스트 함수(`@scope_first`)는 4바이트만 써서(그 밖에
+  `const_32`도 32비트만 씀), 위 절반의 쓰레기 때문에 null이 null이 아니었다(`memory/move_scope.cy`가 MIR에서만 실패: 트리로
   만든 `Scope.cancel_all`의 프레임이 MIR 호출자에서 다른 자리에 놓임). `pushCmp`의 포인터 · 함수 포인터 · enum 갈래가 8바이트
-  미만이면 양쪽을 `zext`하고, `bc_emit.push_is_zero`가 8바이트 미만 값을 넓혀 검사하고, VM `UnwrapNZ`가 `uintptr_t`로 본다.
+  미만이면 양쪽을 `zext`하고, `bc_emit.push_is_zero`가 8바이트 미만 값을 넓혀 검사하고, VM `UnwrapNZ` · `ReleaseOpt`가
+  `uintptr_t`로 본다. `@unsafeCast(int, p)`는 빌림뿐 아니라 `Ptr[T]` · `^T`도 `zext`한다(전에는 4 → 8 `bitcast`라 위 절반이 따라옴).
+- Fable 리뷰: 새 결함 없음. 위 절반에 `0xDEADBEEF`를 넣는 오염 VM(`LOAD_32` · `CONST_32` · 좁은 호스트 반환)으로 MIR · 트리
+  behavior가 모두 통과해 다른 소비자가 없음을 확인했다. 놓친 `ReleaseOpt`(임베더가 `?^T`를 4바이트로 돌려줄 때만 닿음)와
+  `@unsafeCast`의 좁은 조건, 원인 서술의 오류(`const_16`)를 반영했다.
 - 결과: wasm에서 `src/test` · `examples` 전체의 대체 함수 2개(네이티브와 같은 `call_large_struct_frame.cy`). 네이티브 바이트코드는
   예제 67개 정규화 덤프가 HEAD와 같다. 시험: 네이티브 `task test`, wasm MIR · `-Dmir=false` 모두 behavior · cli · lib · trace 통과.
   `functions/call_dest_address.cy`를 wasm에서도 돌린다.

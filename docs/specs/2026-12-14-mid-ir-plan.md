@@ -1031,10 +1031,23 @@ wasm32 덮기(2026-12-18)
   `codegen`으로. M5 때 지울 것으로 적어 둔 것: `chunk.zig`의 `cancel_sites` · `inline_ctx`, `emit.local_slot`의 `inline_local_base` ·
   `.addr_of`, `InlineCount.pinned` · `bc_param_pinned`, 트리를 가리키는 남은 주석(`ir.zig` · `chunk.zig` · 시험 주석 · `build.zig`).
 
-1단계 마감 M4(2026-12-18, `ad5ec727`)
+1단계 마감 M4 첫 시도(2026-12-18, `ad5ec727`, `f313cf3d`로 되돌림)
 
-- 'large operand before a call'(뒤 피연산자가 코드를 돌리는 호출 앞의 64레지스터 넘는 자리를 임시로 복사)의 대체는 1단계 때 프레임이
-  두 배가 될까 봐 둔 것이다. 2단계의 호출 칸 배치 뒤로는 그 임시가 호출로 옮겨지므로(`move`) `wantFrameSlots`가 인자 칸을 준다.
-  조건을 풀어 재 보니 프레임이 트리와 같다(`functions/call_large_struct_frame.cy`의 `go2` 48,018 대 48,021, `wrap_one` 64,019 대
-  64,018). 칸 배치가 안 되어 한도를 넘으면 트리와 같은 'too large' 컴파일 오류다. 갈래와 `max_ordered_copy_regs`를 지웠다.
-- 결과: `src/test` · `examples` 전체에서 트리로 남는 함수가 64비트 · wasm32 모두 0. 남은 것은 M4b(코퍼스 밖 갈래)와 M5.
+- 'large operand before a call'(뒤 피연산자가 코드를 돌리는 호출 앞의 64레지스터 넘는 자리를 임시로 복사) 대체를 지웠다. 시험
+  `functions/call_large_struct_frame.cy`의 `go2` · `wrap_one`은 프레임이 트리와 같았고, 코퍼스 대체가 64비트 · wasm32 모두 0이 됐다.
+- Fable 리뷰가 회귀를 찾았다: `go2`는 임시가 파라미터와 합쳐져 칸 배치를 타지 않았을 뿐이다. 임시가 실제로 생기면 프레임이
+  커지고(`Big` 3001레지스터로 `f2(b, c, b, one())` 24,025 대 트리 15,020), 한도 근처에서는 트리가 컴파일하는 프로그램을 'too
+  large'로 거부한다(`f4(b, b, b, b, one())`, 중첩 `init`). 실행 결과가 틀린 경우는 없었다. 원인 다섯:
+  1. 호출 결과인 피연산자(`_6 = call one()`)가 `one`의 반환 칸 want를 먼저 받아 바깥 호출의 인자 want를 못 받고, `frameStart`는
+     그 지역 때문에 프레임을 위로 올린다. 복사를 부르는 뒤 피연산자가 보통 호출이라 거의 늘 걸린다.
+  2. 큰 값을 돌려주는 중첩 호출(`f2(b, idb(c), d, one())`)도 같은 이유로 바깥 인자 칸에 놓이지 않는다.
+  3. 이미 옮겨 준(move) 임시가 `storage_dead`가 호출 뒤에 있어 저장소 기준으로 살아 `frameStart`를 막는다.
+  4. 중첩 `init`의 안쪽 값이 바깥 필드 자리에 만들어지지 않는다.
+  5. managed 필드가 있는 큰 구조체는 sema의 `_seq := @copy(a)`에 `lowerArgs`가 복사를 또 더한다.
+- 리뷰의 시제품(`Want.dest`: 인자 want가 앞선 반환 칸 want를 덮고, `frameStart`가 목적지에서 시작)은 1 · 2를 트리와 같게 만든다.
+  M4는 1 ~ 5를 고친 뒤 대체를 지우고, 같은 자리 두 번 · 호출 뒤 사용 · 중첩 `init`을 한도 근처 크기로 시험에 더한다.
+- 같이 한 M4b 조사(`mir_lower`의 `error.MirUnsupported` 111곳, `mir_bc`에는 없음): 사용자 프로그램이 닿는 계열 다섯.
+  B1 `never` 식(`p.x = panic()`, `P{y=panic()}`, `^panic()`, `for 0..panic()`, `if panic():`, `never` 파라미터, `yield panic()`),
+  B2 크기 0 값(크기 0 전역 읽기, `^e`, 캡처), B3 크기 0 `cunion`, B4 `switch` fallthrough(마지막 case가 fallthrough, fallthrough
+  뒤 `else`: 대체한 트리가 컴파일러 panic 'access of union field 'jumpToEndPc' while field 'pc' is active'), B5 `cunion` ·
+  부분 벡터 `==`(트리도 거부). 나머지는 sema가 막거나 반례가 없다. 재현 파일은 리뷰 작업 폴더(`review_m4/t2`)에 있었다.

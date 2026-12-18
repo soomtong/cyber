@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-18): MIR 1단계 마감 M1 ~ M4 끝(코퍼스 대체 0). 다음은 M4b(코퍼스 밖 미지원 갈래)
+# HANDOFF (2026-12-18): MIR 1단계 마감 M1 ~ M3 끝. M4 첫 시도는 회귀로 되돌림. 다음은 M4(칸 배치 원인 1 ~ 5)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -55,9 +55,10 @@ Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Lates
 - [x] M2 `75ee2136` 트리 레지스터 할당 층을 `bc_emit.zig` → `bc_gen.zig`
 - [x] M3 `6bb25865` MIR 주석이 트리 함수 대신 규칙을 적음
 - [x] M1 ~ M3 `task verify` 17단계 통과, Fable 리뷰 반영(`Block`을 `bc_emit`로 되돌림, 주석 정확도). M5 때 지울 목록은 계획 8절 끝
-- [x] M4 `ad5ec727` 'large operand before a call' 대체 제거(호출 칸 배치가 이미 해결, 프레임이 트리와 같음). 코퍼스 대체 64비트 ·
-  wasm32 모두 0. `task verify`와 Fable 리뷰(M4 + M4b 갈래 조사)를 맡겨 둠
-- [ ] M4b `mir_lower`의 `error.MirUnsupported` 111곳: 닿지 않는 것은 `error.Unexpected`로, 닿는 것은 덮고 시험. 리뷰의 분류표로 시작
+- [ ] M4 'large operand before a call' 대체 제거. 첫 시도 `ad5ec727`은 프레임 회귀(트리가 받는 프로그램을 'too large'로 거부)라
+  `f313cf3d`로 되돌림. 원인 1 ~ 5와 시제품(`Want.dest`)은 계획 8절 끝. 고친 뒤 시험을 더하고 대체를 지운다
+- [ ] M4b `mir_lower`의 `error.MirUnsupported`: 닿는 계열 B1 ~ B5(계획 8절 끝). B1 · B2 · B3은 MIR로 덮고, B4는 sema 오류(트리는
+  컴파일러 panic), B5는 이미 트리도 거부라 sema 오류로. 닿지 않는 갈래는 `error.Unexpected`로
 - [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나간 뒤. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의
   `test_config.mir`, `chunk.zig`의 트리 상태(`cancel_sites` · `blocks` · `inline_ctx` 등), 문서의 `-Dmir=false`
 

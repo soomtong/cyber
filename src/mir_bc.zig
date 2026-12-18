@@ -134,6 +134,7 @@ pub const Cache = struct {
     term_pos: std.ArrayList(u32) = .empty,
     want: std.ArrayList(Want) = .empty,
     frame_base: std.ArrayList(u32) = .empty,
+    call_dest: std.ArrayList(LocalId) = .empty,
 
     pub fn deinit(self: *Cache, alloc: std.mem.Allocator) void {
         self.coalesce.deinit(alloc);
@@ -145,6 +146,7 @@ pub const Cache = struct {
         self.term_pos.deinit(alloc);
         self.want.deinit(alloc);
         self.frame_base.deinit(alloc);
+        self.call_dest.deinit(alloc);
         if (self.body) |*b| b.deinit();
         self.lower.deinit(alloc);
         self.regs.deinit(alloc);
@@ -207,6 +209,10 @@ const Want = struct {
     call: BlockId,
     /// From the first register of the frame (`FrameShape`).
     off: u32,
+    /// The call whose return slot the lead is, or `none_block`. An argument slot of a later call overrides the return
+    /// slot (`call` then names the later call): the earlier call's frame then starts at the lead (`frameStart`), so
+    /// its result is written straight into the argument slot.
+    dest: BlockId = none_block,
 };
 
 const none_block = std.math.maxInt(BlockId);
@@ -453,7 +459,7 @@ const Gen = struct {
             if (side and self.isPad(b)) {
                 // The pads are side code (`mir.layout`). A cancelled frame is found at the start of its pad while the
                 // pads of the frames above it run.
-                try self.setSiteLayout(null, &.{}, 0);
+                try self.setSiteLayout(null, &.{}, 0, null);
                 try emit.push_site_ptr_layout(c, self.block_pc[b]);
             }
             const stmts = block.stmts.items;
@@ -802,10 +808,19 @@ const Gen = struct {
                 // in. A local that starts later and is live there can still end up above it: the call then moves
                 // the values (`frameStart`).
                 if (frame_base[w.call] == none) {
+                    // A destination placed already in a slot of a later call (`Want.dest`) starts the frame, when
+                    // nothing else live at the call is above it.
+                    const dl = self.cache.call_dest.items[w.call];
+                    var dest_reg: ?usize = null;
                     var p: usize = base;
                     for (active.items) |o| {
+                        if (o.local == dl and want[dl].dest == w.call) {
+                            dest_reg = self.regs[dl];
+                            continue;
+                        }
                         if (o.end >= term_pos[w.call] and want[o.local].call != w.call) p = @max(p, self.regs[o.local] + self.sizes[o.local]);
                     }
+                    if (dest_reg) |d| p = if (d >= p) d else @max(p, d + self.sizes[dl]);
                     frame_base[w.call] = @intCast(p);
                 }
                 const want_reg = frame_base[w.call] + w.off;
@@ -862,6 +877,8 @@ const Gen = struct {
         const want = try take(Want, alloc, &self.cache.want, nl);
         self.want = want;
         @memset(want, .{ .call = none_block, .off = 0 });
+        const call_dest = try take(LocalId, alloc, &self.cache.call_dest, body.blocks.items.len);
+        @memset(call_dest, std.math.maxInt(LocalId));
         const lists = &self.cache.coalesce;
         for (self.order[0..self.main_len]) |b| {
             const term = body.blocks.items[b].term.?;
@@ -878,7 +895,8 @@ const Gen = struct {
                     if (!lists.covers(m)) break :dest;
                     if (call.cancel == .pad and lists.liveIn(call.cancel.pad, m)) break :dest;
                 }
-                want[ld] = .{ .call = b, .off = 0 };
+                want[ld] = .{ .call = b, .off = 0, .dest = b };
+                call_dest[b] = ld;
             }
             var off = shape.args_off;
             for (call.args) |arg| {
@@ -890,7 +908,10 @@ const Gen = struct {
                     .constant => continue,
                 };
                 const ld = lead[x];
-                if (ld < first or want[ld].call != none_block) continue;
+                if (ld < first) continue;
+                // A lead that only has the return slot of an earlier call takes this slot instead.
+                const old = want[ld];
+                if (old.call != none_block and (old.dest != old.call or old.call == b)) continue;
                 const live = b: {
                     var m = ld;
                     while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
@@ -898,7 +919,7 @@ const Gen = struct {
                     }
                     break :b false;
                 };
-                if (!live) want[ld] = .{ .call = b, .off = off };
+                if (!live) want[ld] = .{ .call = b, .off = off, .dest = old.dest };
             }
         }
     }
@@ -918,14 +939,20 @@ const Gen = struct {
 
     /// The first register of the frame of the call that ends the block being generated, when the registers of the
     /// leads that `wantFrameSlots` gave its slots are where it wants them: every other local that may be live
-    /// here is below it. Otherwise `null`: the frame starts at the first free register, and the values are moved.
-    fn frameStart(self: *Gen, dest: ?mir.Place, args: []const mir.Operand, shape: FrameShape) ?Reg {
+    /// here is below it, or holds no value that is needed after the call and is not an operand of it (a temporary
+    /// already moved into another, whose storage ends after the call). Otherwise `null`: the frame starts at the
+    /// first free register, and the values are moved.
+    fn frameStart(self: *Gen, dest: ?mir.Place, callee: mir.Callee, args: []const mir.Operand, shape: FrameShape) ?Reg {
         const b = self.cur_block;
         const first = self.body.firstFree();
         var start: ?usize = null;
+        var dest_lead: LocalId = std.math.maxInt(LocalId);
         if (dest) |d| {
             const w = if (d.proj.len == 0) self.want[self.lead[d.local]] else Want{ .call = none_block, .off = 0 };
-            if (w.call == b and w.off == 0) start = self.regs[d.local];
+            if (w.dest == b) {
+                start = self.regs[d.local];
+                dest_lead = self.lead[d.local];
+            }
         }
         if (start == null) {
             for (args) |arg| {
@@ -945,11 +972,31 @@ const Gen = struct {
         while (it.next()) |x| {
             if (x < first or self.sizes[x] == 0) continue;
             const w = self.want[self.lead[x]];
+            if (self.lead[x] == dest_lead) continue;
             if (w.call == b and self.regs[x] == p + w.off) continue;
             if (self.regs[x] + self.sizes[x] <= p) continue;
+            if (self.deadAtCall(@intCast(x), callee, args)) continue;
             return null;
         }
         return @intCast(p);
+    }
+
+    /// Whether the registers of `x` hold nothing that the call ending the block being generated needs, or that is
+    /// needed after it (on a normal edge or in its cancel pad), so the call's frame can cover them.
+    fn deadAtCall(self: *Gen, x: LocalId, callee: mir.Callee, args: []const mir.Operand) bool {
+        const lists = &self.cache.coalesce;
+        if (!lists.covers(x) or lists.liveAfter(self.body, self.cur_block, x)) return false;
+        const op: ?mir.Operand = switch (callee) {
+            .ptr, .func_union, .extern_ptr => |o| o,
+            .trait => |t| t.recv,
+            else => null,
+        };
+        const ld = self.lead[x];
+        if (op) |o| if (operandReads(o, self.lead, ld)) return false;
+        for (args) |arg| {
+            if (operandReads(arg, self.lead, ld)) return false;
+        }
+        return true;
     }
 
     /// Trace builds: the locals that may be live at this point of block `b` hold different registers. In the side
@@ -1785,7 +1832,7 @@ const Gen = struct {
             // future's register again.
             .suspend_ => |s| if (s.kind == .await_) {
                 const reg = try self.operandReg(s.value orelse return error.Unexpected, node);
-                try self.setSiteLayout(null, &.{}, 0);
+                try self.setSiteLayout(null, &.{}, 0, null);
                 // A future read from memory is in a scratch register, which the live locals do not cover.
                 if (reg >= self.liveTop()) try self.markSiteSlot(self.body.operandType(s.value.?).?, reg);
                 const pc: u32 = @intCast(c.buf.ops.items.len);
@@ -1796,7 +1843,7 @@ const Gen = struct {
             } else if (s.kind == .suspend_) {
                 // `suspend`: the fiber's pc is the instruction after it.
                 try c.pushFCode(.suspend_op, &.{}, node);
-                try self.setSiteLayout(null, &.{}, 0);
+                try self.setSiteLayout(null, &.{}, 0, null);
                 const pc: u32 = @intCast(c.buf.ops.items.len);
                 try emit.push_site_ptr_layout(c, pc);
                 if (s.cancel != .none) try self.cancel_sites.append(c.alloc, .{ .pc = pc, .cancel = s.cancel });
@@ -1844,7 +1891,7 @@ const Gen = struct {
         const ret_size = emit.type_reg_size(next_t);
         const ret = try self.takeScratch(ret_size);
         const base = try self.takeScratch(4);
-        try self.setSiteLayout(null, &.{}, 0);
+        try self.setSiteLayout(null, &.{}, 0, null);
         try self.markSiteSlot(next_t, ret);
         const pc: u32 = @intCast(c.buf.ops.items.len);
         try c.pushFCode(if (callee == .gen_next) .gen_next else .gen_end, &.{ ret, base, gen }, node);
@@ -1871,7 +1918,8 @@ const Gen = struct {
         const shape = (try self.frameShape(callee)).?;
         const ret_t = shape.ret_t;
         const ret_size = emit.type_reg_size(ret_t);
-        if (self.frameStart(dest, args, shape)) |start| {
+        const placed = self.frameStart(dest, callee, args, shape);
+        if (placed) |start| {
             // The values that the frame takes in are in its slots already, and every other local is below it.
             self.scratch = start;
             self.scratch_set = true;
@@ -1904,7 +1952,7 @@ const Gen = struct {
             arg_reg += size;
         }
         // The receiver of a `&Dyn[T]` can point into the stack.
-        try self.setSiteLayout(if (callee == .trait) callee.trait.recv else null, args, args_reg);
+        try self.setSiteLayout(if (callee == .trait) callee.trait.recv else null, args, args_reg, placed);
         // The callee writes its result to the return slot: a borrow there must be patched when the stack moves
         // before it is read.
         try self.markSiteSlot(ret_t, ret);
@@ -1951,7 +1999,7 @@ const Gen = struct {
         const arg = try self.takeScratch(1);
         try emit.push_mov(c, arg, reg, 1, node);
         // The object is the destructor's: the argument slot is not a pointer of this frame.
-        try self.setSiteLayout(null, &.{}, 0);
+        try self.setSiteLayout(null, &.{}, 0, null);
         const call_pc: u32 = @intCast(c.buf.ops.items.len);
         try emit.pushCall(c, base, deinit_fn, node);
         c.buf.ops.items[pc + 2].val = @intCast(c.buf.ops.items.len - pc);
@@ -1965,7 +2013,9 @@ const Gen = struct {
     /// into the old stack. The call frame above the locals is the callee's, but its arguments are marked too: a
     /// host function has no layout of its own. `trait_obj` is the trait object of a trait call, in the two registers
     /// before `args_reg` (`genCall`).
-    fn setSiteLayout(self: *Gen, trait_obj: ?mir.Operand, args: []const mir.Operand, args_reg: usize) !void {
+    /// `frame` is where `frameStart` put the call's frame: a local whose registers reach into it holds no value then
+    /// (`deadAtCall`) or is an argument in its slot, marked as an argument.
+    fn setSiteLayout(self: *Gen, trait_obj: ?mir.Operand, args: []const mir.Operand, args_reg: usize, frame: ?Reg) !void {
         const c = self.c;
         const builder = &c.buf.ptr_layout_builder;
         const base = c.cur_proc.reg_end;
@@ -1978,6 +2028,7 @@ const Gen = struct {
             var w = lw & sw;
             while (w != 0) : (w &= w - 1) {
                 const x = wi * @bitSizeOf(usize) + @ctz(w);
+                if (frame) |f| if (self.regs[x] + self.sizes[x] > f) continue;
                 n += emit.mark_stack_ptr_regs(c, self.body.locals.items[x].type, self.regs[x], .{});
             }
         }
@@ -2071,4 +2122,17 @@ fn intBits(t: *cy.Type) u32 {
         .raw => t.cast(.raw).bits,
         else => 64,
     };
+}
+
+/// Whether an operand reads the registers of a local of the group led by `ld`: the base of its place or an index.
+fn operandReads(op: mir.Operand, lead: []const LocalId, ld: LocalId) bool {
+    const p = switch (op) {
+        .copy, .move => |p| p,
+        .constant => return false,
+    };
+    if (lead[p.local] == ld) return true;
+    for (p.proj) |proj| {
+        if (proj == .index and lead[proj.index] == ld) return true;
+    }
+    return false;
 }

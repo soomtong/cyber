@@ -524,6 +524,9 @@ pub const DeclareLocal = extern struct {
     name_len: u16,
     decl_t: *cy.Type,
     id: u8,
+    /// A local that holds an operand's value until the operation reads it (`sema_move.seqFlush`, `_seq`): it is read
+    /// once, and nothing writes it in between.
+    seq: bool = false,
 
     // If null, only reserve the local.
     init: ?*Expr,

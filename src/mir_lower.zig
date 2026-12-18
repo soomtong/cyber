@@ -284,13 +284,18 @@ const Lowerer = struct {
                 const id = try self.body.addLocal(.{
                     .type = data.decl_t,
                     .kind = .user,
+                    .flags = .{ .seq = data.seq },
                     .name = data.name(),
                     .node = node,
                 });
                 try self.ir_locals.append(self.body.gpa, id);
                 try self.mark(id, true);
                 if (data.init) |init| {
-                    try self.lowerInto(Place.of(id), init);
+                    if (isLargeStructInit(init)) {
+                        try self.lowerFieldsInto(Place.of(id), init);
+                    } else {
+                        try self.lowerInto(Place.of(id), init);
+                    }
                 }
             },
             .set_local => {
@@ -718,10 +723,36 @@ const Lowerer = struct {
             if (place.proj.len == 0) return self.lowerAnyCall(expr, place);
             const temp = try self.newTemp(expr.type, expr.node);
             try self.lowerAnyCall(expr, Place.of(temp));
-            return self.assign(place, .{ .use = .{ .move = Place.of(temp) } }, expr.node);
+            try self.assign(place, .{ .use = .{ .move = Place.of(temp) } }, expr.node);
+            return self.endTemp(temp);
         }
         const rv = try self.lowerRvalue(expr);
         try self.assign(place, rv, expr.node);
+    }
+
+    /// Evaluates the fields of a large struct literal into the fields of `place`, in order, each as its value is
+    /// made: no temporary holds a field (a place read before a later field runs code is copied straight into its
+    /// field), and a nested large literal is made in place too. Only for a local that is being declared or a new
+    /// temporary: nothing can read it before the literal ends, and its type needs no cleanup (`isValue`), so a field written before a cancel
+    /// or an error is not seen.
+    fn lowerFieldsInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
+        const data = expr.cast(.init);
+        const fields = expr.type.cast(.struct_t).fields();
+        for (fields, data.args[0..data.nargs]) |field, arg| {
+            if (field.type.size() == 0) {
+                try self.lowerVoid(arg);
+                continue;
+            }
+            const proj = try self.alloc().alloc(mir.Proj, place.proj.len + 1);
+            @memcpy(proj[0..place.proj.len], place.proj);
+            proj[place.proj.len] = .{ .field = .{ .offset = @intCast(field.offset), .type = field.type } };
+            const fp: Place = .{ .local = place.local, .proj = proj };
+            if (isLargeStructInit(arg)) {
+                try self.lowerFieldsInto(fp, arg);
+            } else {
+                try self.lowerInto(fp, arg);
+            }
+        }
     }
 
     /// Evaluates `expr` for its effects.
@@ -821,7 +852,11 @@ const Lowerer = struct {
             else => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
                 const temp = try self.newTemp(expr.type, expr.node);
-                try self.lowerInto(Place.of(temp), expr);
+                if (isLargeStructInit(expr)) {
+                    try self.lowerFieldsInto(Place.of(temp), expr);
+                } else {
+                    try self.lowerInto(Place.of(temp), expr);
+                }
                 return .{ .move = Place.of(temp) };
             },
         }
@@ -1272,6 +1307,7 @@ const Lowerer = struct {
             .cancel = cancel,
         } }, call.base.node);
         self.cur = next;
+        try self.endMovedTemps(ops);
     }
 
     fn lowerAnyCall(self: *Lowerer, expr: *ir.Expr, dest: ?Place) Error!void {
@@ -1516,6 +1552,7 @@ const Lowerer = struct {
             .cancel = cancel,
         } }, expr.node);
         self.cur = next;
+        try self.endMovedTemps(ops);
     }
 
     /// `init` of a choice, an option or a result: the tag, then the payload of the case (`init_case`) when it has
@@ -1720,13 +1757,8 @@ const Lowerer = struct {
             }
             const op = try self.lowerOperand(arg);
             if (i < last_complex and readsPlace(self.body, op)) {
-                // A large copy would make the frame much larger than evaluating the operand into its slot: such a
-                // function stays on the tree IR until the MIR can do that (plan M4).
-                if (arg.type.reg_size() > max_ordered_copy_regs) {
-                    self.fail = "large operand before a call";
-                    self.fail_type = arg.type;
-                    return error.MirUnsupported;
-                }
+                // The copy takes no frame space of its own: it is moved into the call, which ends it
+                // (`endMovedTemps`), and the generator gives it the argument's slot (`mir_bc.wantFrameSlots`).
                 const temp = try self.newTemp(arg.type, arg.node);
                 try self.assign(Place.of(temp), .{ .use = op }, arg.node);
                 ops[i] = .{ .move = Place.of(temp) };
@@ -1887,6 +1919,28 @@ const Lowerer = struct {
         self.temps.items.len = start;
     }
 
+    /// Ends the storage of the temporary `id` now, when its value has been moved out: its registers are free for
+    /// what follows in the statement (a large field made in place, the next argument's slot).
+    fn endTemp(self: *Lowerer, id: LocalId) Error!void {
+        if (self.cur == null) return;
+        var i = self.temps.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (self.temps.items[i] != id) continue;
+            _ = self.temps.orderedRemove(i);
+            return self.mark(id, false);
+        }
+    }
+
+    /// Ends the temporaries that a call took in (`endTemp`): the callee owns their values now.
+    fn endMovedTemps(self: *Lowerer, ops: []const Operand) Error!void {
+        for (ops) |op| {
+            if (op == .move and op.move.proj.len == 0 and self.body.locals.items[op.move.local].kind == .temp) {
+                try self.endTemp(op.move.local);
+            }
+        }
+    }
+
     fn killTemps(self: *Lowerer, start: usize) Error!void {
         if (self.cur == null) return;
         var i = self.temps.items.len;
@@ -1964,8 +2018,21 @@ const Lowerer = struct {
 /// The projections of `p.*`. A place's projections are never written, so the places share them.
 const deref_proj = [_]mir.Proj{.deref};
 
-/// The largest operand (in registers) that `lowerArgs` copies to keep the evaluation order.
-const max_ordered_copy_regs = 64;
+/// A struct literal larger than `large_init_regs` whose fields match its type (`lowerFieldsInto`).
+fn isLargeStructInit(expr: *ir.Expr) bool {
+    if (expr.code != .init or expr.type.kind() != .struct_t) return false;
+    if (expr.type.reg_size() <= large_init_regs or expr.type.size() > std.math.maxInt(u16)) return false;
+    const data = expr.cast(.init);
+    const fields = expr.type.cast(.struct_t).fields();
+    if (fields.len != data.nargs) return false;
+    for (fields, data.args[0..data.nargs]) |field, arg| {
+        if (field.type != arg.type) return false;
+    }
+    return true;
+}
+
+/// A struct literal larger than this (in registers) is made in place (`lowerFieldsInto`).
+const large_init_regs = 64;
 
 fn copyOf(local: LocalId) Operand {
     return .{ .copy = Place.of(local) };
@@ -2047,7 +2114,7 @@ fn readsPlace(body: *const mir.Body, op: Operand) bool {
             // The closure's captured values do not change while it runs.
             false
         else
-            p.proj.len > 0 or body.locals.items[p.local].kind != .temp,
+            p.proj.len > 0 or (body.locals.items[p.local].kind != .temp and !body.locals.items[p.local].flags.seq),
     };
 }
 

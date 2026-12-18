@@ -269,6 +269,7 @@ fn seqHold(c: *cy.Chunk, idx: usize) !void {
     const temp = try sema_local.declareHiddenLocal(c, "_seq", e.orig.type, init, e.node);
     const local = &c.varStack.items[temp.id];
     const decl: *ir.Stmt = @ptrCast(local.inner.local.declIrStart);
+    decl.cast(.declare_local).seq = true;
     if (copy) {
         local.lifetime = sema.Lifetime.initTemp();
     } else if (!(e.owned and e.orig.type.isManaged())) {

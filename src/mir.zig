@@ -47,7 +47,9 @@ pub const LocalFlags = packed struct(u8) {
     managed: bool = false,
     /// The value is a borrow (`&T`, `&&T`).
     borrow: bool = false,
-    padding: u5 = 0,
+    /// A `_seq` local (`ir.DeclareLocal.seq`): later code does not change it before it is read.
+    seq: bool = false,
+    padding: u4 = 0,
 };
 
 pub const Local = struct {

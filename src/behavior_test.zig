@@ -297,6 +297,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_func_values.cy");
     run.case("functions/call_union_values.cy");
     run.case("functions/call_large_struct_frame.cy");
+    run.case("functions/call_large_operand_frame.cy");
     run.case("functions/call_vector_values.cy");
     run.case("functions/call_globals.cy");
     run.case("functions/call_void_values.cy");

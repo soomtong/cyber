@@ -23,7 +23,6 @@ const Reg = emit.Reg;
 const Proc = emit.Proc;
 const LocalSlot = emit.LocalSlot;
 const GenValue = emit.GenValue;
-const Cstr = emit.Cstr;
 const Intrinsic = emit.Intrinsic;
 const VtableKey = emit.VtableKey;
 
@@ -249,7 +248,7 @@ pub fn mainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
         child_opt = child.next;
     }
 
-    try emit.mainEnd(c, node);
+    try mainEnd(c, node);
     // Read before `popProc`. Afterwards `cur_proc` still points at the popped slot, which safe builds
     // overwrite with undefined bytes (a 0xAAAA = 43690-slot main stack).
     c.buf.mainStackSize = c.getMaxUsedRegisters();
@@ -277,7 +276,7 @@ fn gen_await(c: *Chunk, stmt: *ir.Await, node: *ast.Node) !void {
     try c.pushFCode(.await_op, &.{childv.reg}, node);
     try emit.push_site_ptr_layout(c, pc);
     try push_cancel_site(c, @intFromPtr(stmt), pc);
-    try emit.pop_temp_value(c, childv, node);
+    try pop_temp_value(c, childv, node);
 }
 
 fn gen_yield_stmt(c: *Chunk, stmt: *ir.Yield, node: *ast.Node) !void {
@@ -289,24 +288,24 @@ fn gen_yield_stmt(c: *Chunk, stmt: *ir.Yield, node: *ast.Node) !void {
 
 fn gen_gen_next(c: *Chunk, expr: *ir.GenNext, cstr: Cstr, node: *ast.Node) !GenValue {
     // Assumes expr.base.type is the option next type.
-    const inst = try emit.beginCall(c, cstr, expr.base.type, false, node);
+    const inst = try beginCall(c, cstr, expr.base.type, false, node);
     const gen = try genExpr(c, expr.gen, Cstr.localOrTemp());
     const pc = c.buf.ops.items.len;
     try c.pushFCode(.gen_next, &.{inst.ret.reg, inst.base, gen.reg}, node);
     try emit.push_site_ptr_layout(c, pc);
     // The generator frame returns to this inst's pad when the fiber is cancelled (`Thread.unwindFiber`).
     try push_cancel_site(c, @intFromPtr(expr), pc);
-    try emit.pop_temp_value(c, gen, node);
-    return emit.endCall(c, inst, expr.base.type, node);
+    try pop_temp_value(c, gen, node);
+    return endCall(c, inst, expr.base.type, node);
 }
 
 /// `dst = resume(fiber)`. The fiber runs on its own stack, so this frame is not under a callee frame and
 /// needs no pointer layout: its stack can not grow until the fiber gives control back.
 fn gen_fiber_resume(c: *Chunk, expr: *ir.UnOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const fiber = try genExpr(c, expr.expr, Cstr.localOrTemp());
     try c.pushFCode(.fiber_resume, &.{dst.reg, fiber.reg}, node);
-    try emit.pop_temp_value(c, fiber, node);
+    try pop_temp_value(c, fiber, node);
     return dst;
 }
 
@@ -323,7 +322,7 @@ fn gen_gen_end(c: *Chunk, expr: *ir.GenEnd, cstr: Cstr, node: *ast.Node) !GenVal
     try emit.push_site_ptr_layout(c, pc);
     // The generator frame returns to this inst's pad when the fiber is cancelled in its deinit block.
     try push_cancel_site(c, @intFromPtr(expr), pc);
-    try emit.pop_temp_value(c, gen, node);
+    try pop_temp_value(c, gen, node);
     return GenValue.discard();
 }
 
@@ -332,7 +331,7 @@ fn gen_cast(c: *Chunk, expr: *ir.Cast, cstr: Cstr, node: *ast.Node) !GenValue {
         return genExpr(c, expr.expr, cstr);
     }
 
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
     // TODO: If inst.dst is a temp, this should have a cstr of localOrExact.
     const childv = try genExpr(c, expr.expr, Cstr.localOrTemp());
@@ -345,7 +344,7 @@ fn gen_cast(c: *Chunk, expr: *ir.Cast, cstr: Cstr, node: *ast.Node) !GenValue {
         try c.pushFCode(.castAbstract, &.{ dst.reg, childv.reg, @intCast(expr.type.id()) }, node);
     }
 
-    try emit.pop_temp_value(c, childv, node);
+    try pop_temp_value(c, childv, node);
     return dst;
 } 
 
@@ -354,7 +353,7 @@ fn gen_addr_of(c: *Chunk, expr: *ir.AddressOf, cstr: Cstr, node: *ast.Node) !Gen
 }
 
 fn gen_addr_global(c: *Chunk, global: *cy.Sym, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, c.sema.ptr_void_t, cstr, node);
+    const dst = try selectReg(c, c.sema.ptr_void_t, cstr, node);
     try emit.pushGlobalAddr(c, dst.reg, global, node);
     return dst;
 }
@@ -369,7 +368,7 @@ fn genAddressOf2(c: *Chunk, expr: *ir.Expr, cstr: Cstr, node: *ast.Node) !GenVal
             const data = expr.cast(.local);
             const reg = emit.toLocalReg(c, data.id);
 
-            const dst = try emit.selectReg(c, c.sema.ptr_void_t, cstr, node);
+            const dst = try selectReg(c, c.sema.ptr_void_t, cstr, node);
             try emit.push_addr(c, dst.reg, reg, node);
             return dst;
         },
@@ -398,14 +397,14 @@ fn genAddressOf2(c: *Chunk, expr: *ir.Expr, cstr: Cstr, node: *ast.Node) !GenVal
             // `&n.next.?` of a zero union option (`?^N`): the payload is the option itself, after the check that it
             // is not `none` (N-13).
             const option = expr.cast(.unwrap_nz).option;
-            const dst = try emit.selectReg(c, c.sema.ptr_void_t, cstr, node);
+            const dst = try selectReg(c, c.sema.ptr_void_t, cstr, node);
             const addr = try genAddressOf2(c, option, Cstr.localOrTemp(), node);
-            const val = try emit.selectReg(c, option.type, Cstr.localOrTemp(), node);
+            const val = try selectReg(c, option.type, Cstr.localOrTemp(), node);
             try emit.push_load(c, val.reg, addr.reg, 0, option.type, node);
             try c.pushFCode(.unwrap_nz, &.{ val.reg, val.reg }, node);
-            try emit.pop_temp_value(c, val, node);
+            try pop_temp_value(c, val, node);
             if (dst.type != .discard) try emit.push_mov(c, dst.reg, addr.reg, 1, node);
-            try emit.pop_temp_value(c, addr, node);
+            try pop_temp_value(c, addr, node);
             return dst;
         },
         else => {
@@ -418,7 +417,7 @@ fn genAddressOfField(c: *cy.Chunk, data: *ir.Field, cstr: Cstr, node: *ast.Node)
     const offset = data.rec.type.pointeeOrSelf().fields().?[data.idx].offset;
     const rec = fold_rec_offset(data.rec);
 
-    const dst = try emit.selectReg(c, c.sema.ptr_void_t, cstr, node);
+    const dst = try selectReg(c, c.sema.ptr_void_t, cstr, node);
 
     // A register-aligned field of a local record starts at one of the local's registers.
     if (local_field_base(c, rec.rec, rec.off + offset)) |reg| {
@@ -443,11 +442,11 @@ fn genAddressOfField(c: *cy.Chunk, data: *ir.Field, cstr: Cstr, node: *ast.Node)
         // `add_i16` sign-extends its immediate: an offset from 32768 up would point before the record (N-24).
         const offv = GenValue.initTemp(try emit.reserve_reg_at(c, c.sema.i64_t, node));
         try emit.genConst64_(c, field_off, offv.reg, node);
-        try emit.pushInlineBinExpr(c, .add, dst, recv.reg, offv.reg, node);
-        try emit.pop_temp_value(c, offv, node);
+        try pushInlineBinExpr(c, .add, dst, recv.reg, offv.reg, node);
+        try pop_temp_value(c, offv, node);
     }
 
-    try emit.pop_temp_value(c, recv, node);
+    try pop_temp_value(c, recv, node);
     return dst;
 }
 
@@ -464,16 +463,16 @@ fn gen_deref(c: *Chunk, expr: *ir.Deref, cstr: Cstr, node: *ast.Node) !GenValue 
         if (cstr.type == .simple) {
             return GenValue.initLocal(src);
         }
-        const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+        const dst = try selectReg(c, expr.base.type, cstr, node);
         if (dst.type != .discard) {
             try emit.push_mov(c, dst.reg, src, @intCast(expr.base.type.reg_size()), node);
         }
         return dst;
     }
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const srcv = try genExpr(c, expr.expr, Cstr.localOrTemp());
     try emit.push_load(c, dst.reg, srcv.reg, 0, expr.base.type, node);
-    try emit.pop_temp_value(c, srcv, node);
+    try pop_temp_value(c, srcv, node);
     return dst;
 }
 
@@ -537,24 +536,24 @@ fn gen_field(c: *Chunk, expr: *ir.Field, cstr: Cstr, node: *ast.Node) !GenValue 
         if (cstr.type == .simple) {
             return GenValue.initLocal(src);
         }
-        const dst = try emit.selectReg(c, ret_t, cstr, node);
+        const dst = try selectReg(c, ret_t, cstr, node);
         if (dst.type != .discard) {
             try emit.push_mov(c, dst.reg, src, @intCast(ret_t.reg_size()), node);
         }
         return dst;
     }
 
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
     const temp_start = c.cur_proc.reg_end;
     const recv = try genExpr(c, rec.rec, Cstr.localOrTemp());
     var src_ptr = recv.reg;
     if (!rec.rec.type.isRefLike()) {
-        src_ptr = try emit.reserve_reg(c, c.sema.ptr_void_t);
+        src_ptr = try reserve_reg(c, c.sema.ptr_void_t);
         try emit.push_addr(c, src_ptr, recv.reg, node);
     }
     try emit.push_load(c, dst.reg, src_ptr, @intCast(rec.off + offset), ret_t, node);
-    try emit.pop_regs(c, temp_start, node);
+    try pop_regs(c, temp_start, node);
     return dst;
 }
 
@@ -587,7 +586,7 @@ fn addr_of_local_value(c: *Chunk, ptr: *ir.Expr, val_t: *cy.Type) ?Reg {
 }
 
 fn gen_lift(c: *Chunk, expr: *ir.Lift, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     if (expr.child.code == .init) {
         // The box is made after the fields are evaluated: a fiber cancelled in a field's call has no box to free.
         try gen_init_to(c, dst.reg, expr.child.cast(.init), 0, 0, expr.child.type, node);
@@ -598,7 +597,7 @@ fn gen_lift(c: *Chunk, expr: *ir.Lift, cstr: Cstr, node: *ast.Node) !GenValue {
 
         try emit.push_new(c, dst.reg, child_t, @intCast(child_t.size()), node);
         try emit.push_store(c, dst.reg, 0, src.reg, child_t, node);
-        try emit.pop_temp_value(c, src, node);
+        try pop_temp_value(c, src, node);
         return dst;
     }
 }
@@ -682,27 +681,27 @@ fn gen_init_to(c: *Chunk, dst_ptr: Reg, expr: *ir.Init, avoid_start: u16, avoid_
             return c.reportErrorFmt("Unsupported: {}", &.{v(expr.base.type.kind())}, node);
         },
     }
-    try emit.pop_regs(c, temp_start, node);
+    try pop_regs(c, temp_start, node);
 }
 
 fn gen_init(c: *Chunk, expr: *ir.Init, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
     const temp_start = c.cur_proc.reg_end;
 
     if (dst.type != .discard and try gen_init_regs(c, dst, cstr_is_fresh(cstr), expr, node)) {
-        try emit.pop_regs(c, temp_start, node);
+        try pop_regs(c, temp_start, node);
         return dst;
     }
 
     // Reserve reg for dst addr.
-    const dst_ptr = try emit.reserve_reg(c, c.sema.ptr_void_t);
+    const dst_ptr = try reserve_reg(c, c.sema.ptr_void_t);
     try emit.push_addr(c, dst_ptr, dst.reg, node);
 
     const dst_end: u16 = @as(u16, dst.reg) + @as(u16, @intCast(expr.base.type.reg_size()));
     try gen_init_to(c, dst_ptr, expr, dst.reg, dst_end, null, node);
 
-    try emit.pop_regs(c, temp_start, node);
+    try pop_regs(c, temp_start, node);
     return dst;
 }
 
@@ -830,7 +829,7 @@ fn gen_init_arg(c: *Chunk, arg: *ir.Expr, avoid_start: u16, avoid_end: u16, node
     if (argv.type == .local) {
         const end: u16 = @as(u16, argv.reg) + @as(u16, @intCast(arg.type.reg_size()));
         if (argv.reg < avoid_end and end > avoid_start) {
-            const temp = try emit.reserve_reg(c, arg.type);
+            const temp = try reserve_reg(c, arg.type);
             try emit.push_mov(c, temp, argv.reg, @intCast(arg.type.reg_size()), node);
             return temp;
         }
@@ -839,14 +838,14 @@ fn gen_init_arg(c: *Chunk, arg: *ir.Expr, avoid_start: u16, avoid_end: u16, node
 }
 
 fn gen_init_zero(c: *Chunk, expr: *ir.InitZero, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
-    const dst_ptr = try emit.reserve_reg(c, c.sema.ptr_void_t);
+    const dst_ptr = try reserve_reg(c, c.sema.ptr_void_t);
     try emit.push_addr(c, dst_ptr, dst.reg, node);
 
     try c.pushCode(.memsetz, &.{ dst_ptr, 0, @intCast(expr.size) }, node);
 
-    try emit.pop_regs(c, dst_ptr, node);
+    try pop_regs(c, dst_ptr, node);
     return dst;
 }
 
@@ -883,11 +882,11 @@ fn gen_set_deref(c: *Chunk, stmt: *ir.SetDeref, node: *ast.Node) !void {
 
     try emit.push_store(c, ptrv.reg, 0, rightv.reg, right_t, node);
     if (late) {
-        try emit.pop_temp_value(c, ptrv, node);
-        try emit.pop_temp_value(c, rightv, node);
+        try pop_temp_value(c, ptrv, node);
+        try pop_temp_value(c, rightv, node);
     } else {
-        try emit.pop_temp_value(c, rightv, node);
-        try emit.pop_temp_value(c, ptrv, node);
+        try pop_temp_value(c, rightv, node);
+        try pop_temp_value(c, ptrv, node);
     }
 }
 
@@ -921,7 +920,7 @@ fn gen_set_field(c: *Chunk, stmt: *ir.SetField, node: *ast.Node) !void {
     const rightv = try genExpr(c, stmt.right, Cstr.localOrTemp());
     if (late) dst_ptr = try genExpr(c, rec.rec, Cstr.localOrTemp());
     try emit.push_store(c, dst_ptr.reg, @intCast(rec.off + offset), rightv.reg, val_t, node);
-    try emit.pop_regs(c, temp_start, node);
+    try pop_regs(c, temp_start, node);
 }
 
 fn gen_bitcast(c: *Chunk, expr: *ir.Bitcast, cstr: Cstr, node: *ast.Node) !GenValue {
@@ -930,24 +929,24 @@ fn gen_bitcast(c: *Chunk, expr: *ir.Bitcast, cstr: Cstr, node: *ast.Node) !GenVa
 }
 
 fn genUnwrapAddr(c: *Chunk, expr: *ir.UnwrapAddr, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const choice = try genExpr(c, expr.choice, Cstr.localOrTemp());
 
     try c.pushFCode(.unwrap_addr, &.{ dst.reg, choice.reg, expr.tag, 8 }, node);
-    try emit.pop_temp_value(c, choice, node);
+    try pop_temp_value(c, choice, node);
     return dst;
 }
 
 fn genUnwrapNZ(c: *Chunk, expr: *ir.UnwrapNZ, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const option = try genExpr(c, expr.option, Cstr.localOrTemp());
     try c.pushFCode(.unwrap_nz, &.{ dst.reg, option.reg}, node);
-    try emit.pop_temp_value(c, option, node);
+    try pop_temp_value(c, option, node);
     return dst;
 }
 
 fn gen_i2f(c: *Chunk, expr: *ir.UnOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const src = try genExpr(c, expr.expr, Cstr.localOrTemp());
     // The upper bits of a narrow int register are undefined. Extend from the int's width first.
     const src_t = expr.expr.type;
@@ -967,7 +966,7 @@ fn gen_i2f(c: *Chunk, expr: *ir.UnOp2, cstr: Cstr, node: *ast.Node) !GenValue {
     const to_f64 = expr.base.type.id() == bt.F64;
     const op: cy.OpCode = if (unsigned) (if (to_f64) .u2f else .u2f32) else (if (to_f64) .i2f else .i2f32);
     try c.pushCode(op, &.{ dst.reg, src.reg}, node);
-    try emit.pop_temp_value(c, src, node);
+    try pop_temp_value(c, src, node);
     return dst;
 }
 
@@ -978,42 +977,42 @@ fn gen_trunc(c: *Chunk, expr: *ir.Trunc, cstr: Cstr, node: *ast.Node) !GenValue 
 }
 
 fn gen_fabs(c: *Chunk, expr: *ir.UnOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const src = try genExpr(c, expr.expr, Cstr.localOrTemp());
     if (expr.base.type.id() == bt.F64) {
         try c.pushCode(.fabs, &.{dst.reg, src.reg}, node);
     } else {
         try c.pushCode(.f32abs, &.{ dst.reg, src.reg}, node);
     }
-    try emit.pop_temp_value(c, src, node);
+    try pop_temp_value(c, src, node);
     return dst;
 }
 
 fn gen_f2i(c: *Chunk, expr: *ir.UnOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const src = try genExpr(c, expr.expr, Cstr.localOrTemp());
     if (expr.expr.type.id() == bt.F64) {
         try c.pushFCode(.f2i, &.{ dst.reg, src.reg}, node);
     } else {
         try c.pushFCode(.f32_2i, &.{ dst.reg, src.reg}, node);
     }
-    try emit.pop_temp_value(c, src, node);
+    try pop_temp_value(c, src, node);
     return dst;
 }
 
 fn gen_sext(c: *Chunk, expr: *ir.Widen, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const src = try genExpr(c, expr.expr, Cstr.localOrTemp());
     try emit.push_sext(c, dst.reg, src.reg, @intCast(expr.src_bits), node);
-    try emit.pop_temp_value(c, src, node);
+    try pop_temp_value(c, src, node);
     return dst;
 }
 
 fn gen_zext(c: *Chunk, expr: *ir.Widen, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const src = try genExpr(c, expr.expr, Cstr.localOrTemp());
     try emit.push_zext(c, dst.reg, src.reg, @intCast(expr.src_bits), node);
-    try emit.pop_temp_value(c, src, node);
+    try pop_temp_value(c, src, node);
     return dst;
 }
 
@@ -1021,43 +1020,43 @@ fn gen_void(c: *Chunk, cstr: Cstr, node: *ast.Node) !GenValue {
     if (cstr.type == .discard) {
         return GenValue.discard();
     }
-    const dst = try emit.selectReg(c, c.sema.void_t, cstr, node);
+    const dst = try selectReg(c, c.sema.void_t, cstr, node);
     // Does not generate inst.
     return dst;
 }
 
 fn gen_undef(c: *Chunk, expr: *ir.SimpleExpr, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     // Nop.
     return dst;
 }
 
 fn gen_true(c: *Chunk, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, c.sema.bool_t, cstr, node);
+    const dst = try selectReg(c, c.sema.bool_t, cstr, node);
     try c.pushCode(.true, &.{dst.reg}, node);
     return dst;
 }
 
 fn gen_false(c: *Chunk, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, c.sema.bool_t, cstr, node);
+    const dst = try selectReg(c, c.sema.bool_t, cstr, node);
     try c.pushCode(.false, &.{dst.reg}, node);
     return dst;
 }
 
 fn gen_const8(c: *Chunk, expr: *ir.Const8, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     try c.pushCode(.const_16, &.{ dst.reg, expr.val }, node);
     return dst;
 }
 
 fn gen_const16(c: *Chunk, expr: *ir.Const16, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     try c.pushCode(.const_16, &.{ dst.reg, expr.val }, node);
     return dst;
 }
 
 fn gen_const32(c: *Chunk, expr: *ir.Const32, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const pc = c.buf.ops.items.len;
     try c.pushCode(.const_32, &.{ dst.reg, 0, 0 }, node);
     c.buf.setOpArgU32(pc + 2, expr.val);
@@ -1065,12 +1064,12 @@ fn gen_const32(c: *Chunk, expr: *ir.Const32, cstr: Cstr, node: *ast.Node) !GenVa
 }
 
 fn genIsZero(c: *Chunk, expr: *ir.IsZero, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
     const childv = try genExpr(c, expr.child, Cstr.localOrTemp());
 
     try emit.push_is_zero(c, dst.reg, childv.reg, expr.child.type, node);
-    try emit.pop_temp_value(c, childv, node);
+    try pop_temp_value(c, childv, node);
     return dst;
 }
 
@@ -1082,7 +1081,7 @@ fn gen_retain(c: *Chunk, expr: *ir.Retain, cstr: Cstr, node: *ast.Node) !GenValu
 }
 
 fn gen_string(c: *Chunk, expr: *ir.String, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     if (expr.base.type.id() == bt.Str) {
         try emit.pushConstString(c, expr.raw(), dst.reg, node);
     } else if (expr.base.type.isPointer()) {
@@ -1094,15 +1093,15 @@ fn gen_string(c: *Chunk, expr: *ir.String, cstr: Cstr, node: *ast.Node) !GenValu
 }
 
 fn genUnOp2(c: *Chunk, expr: *ir.UnOp2, op: cy.OpCode, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const childv = try genExpr(c, expr.expr, Cstr.localOrTemp());
     try emit.pushInlineUnExpr(c, op, dst.reg, childv.reg, node);
-    try emit.pop_temp_value(c, childv, node);
+    try pop_temp_value(c, childv, node);
     return dst;
 }
 
 fn genUnOp(c: *Chunk, expr: *ir.UnOp, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
     const childv = try genExpr(c, expr.expr, Cstr.localOrTemp());
 
@@ -1115,9 +1114,9 @@ fn genUnOp(c: *Chunk, expr: *ir.UnOp, cstr: Cstr, node: *ast.Node) !GenValue {
             if (expr.childT == c.sema.i64_t and expr.op == .minus) {
                 try c.pushFCode(.neg_ovf, &.{ dst.reg, childv.reg, 64 }, node);
             } else if (expr.childT == c.sema.i64_t) {
-                try emit.pushInlineUnExpr(c, emit.getIntUnaryOpCode(expr.op), dst.reg, childv.reg, node);
+                try emit.pushInlineUnExpr(c, getIntUnaryOpCode(expr.op), dst.reg, childv.reg, node);
             } else if (expr.childT == c.sema.f64_t) {
-                try emit.pushInlineUnExpr(c, emit.getFloatUnaryOpCode(expr.op), dst.reg, childv.reg, node);
+                try emit.pushInlineUnExpr(c, getFloatUnaryOpCode(expr.op), dst.reg, childv.reg, node);
             } else return error.Unexpected;
             // Builtin unary expr do not have retained child.
         },
@@ -1126,22 +1125,22 @@ fn genUnOp(c: *Chunk, expr: *ir.UnOp, cstr: Cstr, node: *ast.Node) !GenValue {
         }
     }
 
-    try emit.pop_temp_value(c, childv, node);
+    try pop_temp_value(c, childv, node);
     return dst;
 }
 
 fn gen_call_trait(c: *Chunk, expr: *ir.CallTrait, cstr: Cstr, node: *ast.Node) !GenValue {
     const ret_t = expr.base.type;
-    const inst = try emit.beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), true, node);
+    const inst = try beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), true, node);
 
     // Trait struct is reserved over the callee and the first argument (the receiver).
-    var temp = try emit.reserve_reg(c, expr.trait.type);
+    var temp = try reserve_reg(c, expr.trait.type);
     _ = try genExpr(c, expr.trait, Cstr.toTemp(temp));
 
     // Args. Skip impl receiver.
     const args = expr.args[1..expr.nargs];
     for (args) |arg| {
-        temp = try emit.reserve_reg(c, arg.type);
+        temp = try reserve_reg(c, arg.type);
         _ = try genExpr(c, arg, Cstr.toTemp(temp));
     }
 
@@ -1149,9 +1148,9 @@ fn gen_call_trait(c: *Chunk, expr: *ir.CallTrait, cstr: Cstr, node: *ast.Node) !
     try c.pushFCode(.call_trait, &.{inst.base, @intCast(expr.vtable_idx) }, node);
     try emit.push_site_ptr_layout(c, pc);
     try push_cancel_site(c, @intFromPtr(expr), pc);
-    try emit.push_chk_err_set_dyn(c, inst, ret_t, node);
+    try push_chk_err_set_dyn(c, inst, ret_t, node);
 
-    return emit.endCall(c, inst, ret_t, node);
+    return endCall(c, inst, ret_t, node);
 }
 
 fn genCallIntrinsic(c: *Chunk, call: *ir.Call, cstr: Cstr, intrinsic: Intrinsic, node: *ast.Node) !GenValue {
@@ -1162,16 +1161,16 @@ fn genCallIntrinsic(c: *Chunk, call: *ir.Call, cstr: Cstr, intrinsic: Intrinsic,
         .dtor_str => {
             const borrow = try genExpr(c, call.args[0], Cstr.localOrTemp());
             try c.pushCode(.dtor_str, &.{borrow.reg}, node);
-            try emit.pop_temp_value(c, borrow, node);
+            try pop_temp_value(c, borrow, node);
             return GenValue.discard();
         },
         .cmp_str => {
-            const dst = try emit.selectReg(c, call.base.type, cstr, node);
+            const dst = try selectReg(c, call.base.type, cstr, node);
             const borrow_a = try genExpr(c, call.args[0], Cstr.localOrTemp());
             const borrow_b = try genExpr(c, call.args[1], Cstr.localOrTemp());
             try c.pushCode(.cmp_str, &.{dst.reg, borrow_a.reg, borrow_b.reg }, node);
-            try emit.pop_temp_value(c, borrow_b, node);
-            try emit.pop_temp_value(c, borrow_a, node);
+            try pop_temp_value(c, borrow_b, node);
+            try pop_temp_value(c, borrow_a, node);
             return dst;
         },
         .copy_str => {
@@ -1179,10 +1178,10 @@ fn genCallIntrinsic(c: *Chunk, call: *ir.Call, cstr: Cstr, intrinsic: Intrinsic,
             if (cstr.type == .discard) {
                 return GenValue.discard();
             }
-            const dst = try emit.selectReg(c, call.base.type, cstr, node);
+            const dst = try selectReg(c, call.base.type, cstr, node);
             const src_ptr = try genExpr(c, call.args[0], Cstr.localOrTemp());
             try c.pushCode(.copy_str, &.{dst.reg, src_ptr.reg}, node);
-            try emit.pop_temp_value(c, src_ptr, node);
+            try pop_temp_value(c, src_ptr, node);
             return dst;
         },
     }
@@ -1190,17 +1189,17 @@ fn genCallIntrinsic(c: *Chunk, call: *ir.Call, cstr: Cstr, intrinsic: Intrinsic,
 
 fn genCallExternPtr(c: *Chunk, expr: *ir.CallPtr, func_ptr: *cy.types.FuncPtr, cstr: Cstr, node: *ast.Node) !GenValue {
     const ret_t = expr.base.type;
-    const inst = try emit.beginCall(c, cstr, ret_t, false, node);
+    const inst = try beginCall(c, cstr, ret_t, false, node);
 
     const args = expr.args[0..expr.nargs];
 
     // Push func pointer as the first arg.
-    var temp = try emit.reserve_reg(c, expr.callee.type);
+    var temp = try reserve_reg(c, expr.callee.type);
     _ = try genExpr(c, expr.callee, Cstr.toTemp(temp));
 
     var exp_arg_reg = c.cur_proc.reg_end;
     for (args) |arg| {
-        temp = try emit.reserve_reg(c, arg.type);
+        temp = try reserve_reg(c, arg.type);
         if (cy.Trace) {
             if (temp != exp_arg_reg) return error.Unexpected;
             exp_arg_reg += @intCast(arg.type.reg_size());
@@ -1215,7 +1214,7 @@ fn genCallExternPtr(c: *Chunk, expr: *ir.CallPtr, func_ptr: *cy.types.FuncPtr, c
     try c.pushFCode(.call_host, &.{ inst.base, 0, 0, 0 }, node);
     try c.rt_relocations.append(c.alloc, .{.kind = .extern_func_ptr, .pc = start + 2, .data = .{.extern_func_ptr = func_ptr}});
 
-    return emit.endCall(c, inst, ret_t, node);
+    return endCall(c, inst, ret_t, node);
 }
 
 fn gen_call(c: *Chunk, expr: *ir.Call, cstr: Cstr, node: *ast.Node) !GenValue {
@@ -1233,13 +1232,13 @@ fn gen_call(c: *Chunk, expr: *ir.Call, cstr: Cstr, node: *ast.Node) !GenValue {
     }
 
     const ret_t = expr.base.type;
-    const inst = try emit.beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), false, node);
+    const inst = try beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), false, node);
 
     const args = expr.args[0..expr.numArgs];
 
     var exp_arg_reg = c.cur_proc.reg_end;
     for (args) |arg| {
-        const temp = try emit.reserve_reg(c, arg.type);
+        const temp = try reserve_reg(c, arg.type);
         if (cy.Trace) {
             if (temp != exp_arg_reg) return error.Unexpected;
             exp_arg_reg += @intCast(arg.type.reg_size());
@@ -1260,7 +1259,7 @@ fn gen_call(c: *Chunk, expr: *ir.Call, cstr: Cstr, node: *ast.Node) !GenValue {
         try emit.push_chk_err_set(c, inst.ret.reg, expr.func, node);
     }
 
-    return emit.endCall(c, inst, ret_t, node);
+    return endCall(c, inst, ret_t, node);
 }
 
 /// State while generating an inlined callee body. See `docs/decisions/project_bc_inline.md`.
@@ -1435,7 +1434,7 @@ fn gen_inline_call(c: *Chunk, expr: *ir.Call, cost: u32, cstr: Cstr, node: *ast.
     if (direct_dst) {
         ret_reg = cstr.data.slot.dst;
     } else if (ret_size > 0) {
-        ret_reg = try emit.reserve_reg(c, ret_t);
+        ret_reg = try reserve_reg(c, ret_t);
     }
 
     const saved_local_base = c.inline_local_base;
@@ -1453,7 +1452,7 @@ fn gen_inline_call(c: *Chunk, expr: *ir.Call, cost: u32, cstr: Cstr, node: *ast.
                 continue;
             }
         }
-        const temp = try emit.reserve_reg(c, arg.type);
+        const temp = try reserve_reg(c, arg.type);
         _ = try genExpr(c, arg, Cstr.toTemp(temp));
         arg_slots[i] = .{ .reg = temp, .kind = .reg };
     }
@@ -1535,22 +1534,22 @@ fn gen_inline_call(c: *Chunk, expr: *ir.Call, cost: u32, cstr: Cstr, node: *ast.
     }
 
     if (ret_size == 0) {
-        try emit.pop_regs(c, temp_start, node);
+        try pop_regs(c, temp_start, node);
         return if (cstr.type == .discard) GenValue.discard() else GenValue.initTemp(temp_start);
     }
     switch (cstr.type) {
         .localReg, .tempReg => {
             const dst = cstr.data.slot.dst;
-            try emit.pop_regs(c, temp_start, node);
+            try pop_regs(c, temp_start, node);
             return if (cstr.type == .localReg) GenValue.initLocal(dst) else GenValue.initTemp(dst);
         },
         .discard => {
-            try emit.pop_regs(c, temp_start, node);
+            try pop_regs(c, temp_start, node);
             return GenValue.discard();
         },
         else => {
             // The return temp stays reserved for the caller.
-            try emit.pop_regs(c, ret_reg + ret_size, node);
+            try pop_regs(c, ret_reg + ret_size, node);
             return GenValue.initTemp(ret_reg);
         },
     }
@@ -1558,18 +1557,18 @@ fn gen_inline_call(c: *Chunk, expr: *ir.Call, cost: u32, cstr: Cstr, node: *ast.
 
 fn gen_call_union(c: *Chunk, expr: *ir.CallUnion, cstr: Cstr, node: *ast.Node) !GenValue {
     const ret_t = expr.base.type;
-    const inst = try emit.beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), true, node);
+    const inst = try beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), true, node);
 
     // Callee.
     const arg_start = c.cur_proc.reg_end;
-    var temp = try emit.reserve_reg(c, expr.callee.type);
+    var temp = try reserve_reg(c, expr.callee.type);
     _ = try genExpr(c, expr.callee, Cstr.toTemp(temp));
 
     // Args.
     var exp_arg_reg = arg_start + 1;
     const args = expr.args[0..expr.nargs];
     for (args) |arg| {
-        temp = try emit.reserve_reg(c, arg.type);
+        temp = try reserve_reg(c, arg.type);
         if (cy.Trace) {
             if (temp != exp_arg_reg) return error.Unexpected;
             exp_arg_reg += @intCast(arg.type.reg_size());
@@ -1581,10 +1580,10 @@ fn gen_call_union(c: *Chunk, expr: *ir.CallUnion, cstr: Cstr, node: *ast.Node) !
     try c.pushFCode(.call_union, &.{inst.base}, node);
     try emit.push_site_ptr_layout(c, pc);
     try push_cancel_site(c, @intFromPtr(expr), pc);
-    try emit.push_chk_err_set_dyn(c, inst, ret_t, node);
+    try push_chk_err_set_dyn(c, inst, ret_t, node);
 
-    try emit.pop_regs(c, arg_start, node);
-    return emit.endCall(c, inst, ret_t, node);
+    try pop_regs(c, arg_start, node);
+    return endCall(c, inst, ret_t, node);
 }
 
 fn gen_call_ptr(c: *Chunk, expr: *ir.CallPtr, cstr: Cstr, node: *ast.Node) !GenValue {
@@ -1594,16 +1593,16 @@ fn gen_call_ptr(c: *Chunk, expr: *ir.CallPtr, cstr: Cstr, node: *ast.Node) !GenV
     }
 
     const ret_t = expr.base.type;
-    const inst = try emit.beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), true, node);
+    const inst = try beginCall(c, cstr, try emit.callRetSlotType(c, ret_t), true, node);
 
     // Callee.
-    var temp = try emit.reserve_reg(c, expr.callee.type);
+    var temp = try reserve_reg(c, expr.callee.type);
     _ = try genExpr(c, expr.callee, Cstr.toTemp(temp));
 
     // Args.
     const args = expr.args[0..expr.nargs];
     for (args) |arg| {
-        temp = try emit.reserve_reg(c, arg.type);
+        temp = try reserve_reg(c, arg.type);
         _ = try genExpr(c, arg, Cstr.toTemp(temp));
     }
 
@@ -1611,13 +1610,13 @@ fn gen_call_ptr(c: *Chunk, expr: *ir.CallPtr, cstr: Cstr, node: *ast.Node) !GenV
     try c.pushFCode(.call_ptr, &.{inst.base}, node);
     try emit.push_site_ptr_layout(c, pc);
     try push_cancel_site(c, @intFromPtr(expr), pc);
-    try emit.push_chk_err_set_dyn(c, inst, ret_t, node);
+    try push_chk_err_set_dyn(c, inst, ret_t, node);
 
-    return emit.endCall(c, inst, ret_t, node);
+    return endCall(c, inst, ret_t, node);
 }
 
 fn genCompare(c: *Chunk, expr: *ir.Compare, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const left = try genExpr(c, expr.left, Cstr.localOrTemp());
     const right = try genExpr(c, expr.right, Cstr.localOrTemp());
     if (expr.left.type.kind() == .float) {
@@ -1670,111 +1669,111 @@ fn genCompare(c: *Chunk, expr: *ir.Compare, cstr: Cstr, node: *ast.Node) !GenVal
         };
         try c.pushCode(code, &.{ dst.reg, left.reg, right.reg }, node);
     }
-    try emit.pop_temp_value(c, right, node);
-    try emit.pop_temp_value(c, left, node);
+    try pop_temp_value(c, right, node);
+    try pop_temp_value(c, left, node);
     return dst;
 }
 
 fn gen_fneg(c: *Chunk, expr: *ir.UnOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const childv = try genExpr(c, expr.expr, Cstr.localOrTemp());
     if (expr.base.type.id() == bt.F64) {
         try emit.pushInlineUnExpr(c, .fneg, dst.reg, childv.reg, node);
     } else {
         try emit.pushInlineUnExpr(c, .fneg32, dst.reg, childv.reg, node);
     }
-    try emit.pop_temp_value(c, childv, node);
+    try pop_temp_value(c, childv, node);
     return dst;
 }
 
 fn gen_fmod(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
     if (expr.base.type.id() == bt.F64) {
-        try emit.pushInlineBinExpr(c, .fmod, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fmod, dst, leftv.reg, rightv.reg, node);
     } else {
-        try emit.pushInlineBinExpr(c, .fmod32, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fmod32, dst, leftv.reg, rightv.reg, node);
     }
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
 fn gen_fdiv(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
     if (expr.base.type.id() == bt.F64) {
-        try emit.pushInlineBinExpr(c, .fdiv, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fdiv, dst, leftv.reg, rightv.reg, node);
     } else {
-        try emit.pushInlineBinExpr(c, .fdiv32, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fdiv32, dst, leftv.reg, rightv.reg, node);
     }
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
 fn gen_fmul(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
     if (expr.base.type.id() == bt.F64) {
-        try emit.pushInlineBinExpr(c, .fmul, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fmul, dst, leftv.reg, rightv.reg, node);
     } else {
-        try emit.pushInlineBinExpr(c, .fmul32, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fmul32, dst, leftv.reg, rightv.reg, node);
     }
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
 fn gen_fsub(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
     if (expr.base.type.id() == bt.F64) {
-        try emit.pushInlineBinExpr(c, .fsub, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fsub, dst, leftv.reg, rightv.reg, node);
     } else {
-        try emit.pushInlineBinExpr(c, .fsub32, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fsub32, dst, leftv.reg, rightv.reg, node);
     }
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
 fn gen_fadd(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
     if (expr.base.type.id() == bt.F64) {
-        try emit.pushInlineBinExpr(c, .fadd, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fadd, dst, leftv.reg, rightv.reg, node);
     } else {
-        try emit.pushInlineBinExpr(c, .fadd32, dst, leftv.reg, rightv.reg, node);
+        try pushInlineBinExpr(c, .fadd32, dst, leftv.reg, rightv.reg, node);
     }
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
 /// A signed op that panics on overflow (`add_ovf`, `sub_ovf`, `mul_ovf`), or `op` for a type that wraps.
 fn gen_int_ovf(c: *Chunk, expr: *ir.BinOp2, op: cy.OpCode, ovf_op: cy.OpCode, cstr: Cstr, node: *ast.Node) !GenValue {
     const bits = emit.ovfBits(expr.base.type) orelse return genBinOp2(c, expr, op, cstr, node);
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
     try c.pushFCode(ovf_op, &.{ dst.reg, leftv.reg, rightv.reg, bits }, node);
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
 fn gen_neg(c: *Chunk, expr: *ir.UnOp2, cstr: Cstr, node: *ast.Node) !GenValue {
     const bits = emit.ovfBits(expr.base.type) orelse return genUnOp2(c, expr, .neg, cstr, node);
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const childv = try genExpr(c, expr.expr, Cstr.localOrTemp());
     try c.pushFCode(.neg_ovf, &.{ dst.reg, childv.reg, bits }, node);
-    try emit.pop_temp_value(c, childv, node);
+    try pop_temp_value(c, childv, node);
     return dst;
 }
 
@@ -1782,7 +1781,7 @@ fn gen_neg(c: *Chunk, expr: *ir.UnOp2, cstr: Cstr, node: *ast.Node) !GenValue {
 /// smallest value by -1, which does not fit.
 fn gen_idiv(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
     const bits: u16 = @intCast(expr.left.type.cast(.int).bits);
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
     if (bits < 64) {
@@ -1790,8 +1789,8 @@ fn gen_idiv(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue 
         try emit.push_sext(c, rightv.reg, rightv.reg, @intCast(bits), node);
     }
     try c.pushFCode(.idiv, &.{ dst.reg, leftv.reg, rightv.reg, bits }, node);
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
@@ -1805,19 +1804,19 @@ fn gen_add(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
         if (mul.right.code == .const64) {
             const k = mul.right.cast(.const64).val;
             if (k > 0 and k <= std.math.maxInt(u16)) {
-                const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+                const dst = try selectReg(c, expr.base.type, cstr, node);
                 const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
                 const idxv = try genExpr(c, mul.left, Cstr.localOrTemp());
                 try c.pushCode(.add_mul_i16, &.{ dst.reg, leftv.reg, idxv.reg, @intCast(k) }, node);
-                try emit.pop_temp_value(c, idxv, node);
-                try emit.pop_temp_value(c, leftv, node);
+                try pop_temp_value(c, idxv, node);
+                try pop_temp_value(c, leftv, node);
                 return dst;
             }
         }
     } else if (expr.right.code == .const64) {
         const k: i64 = @bitCast(expr.right.cast(.const64).val);
         if (k >= std.math.minInt(i16) and k <= std.math.maxInt(i16)) {
-            const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+            const dst = try selectReg(c, expr.base.type, cstr, node);
             const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
             const imm: i16 = @intCast(k);
             if (ovf_bits) |bits| {
@@ -1825,7 +1824,7 @@ fn gen_add(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
             } else {
                 try c.pushCode(.add_i16, &.{ dst.reg, leftv.reg, @bitCast(imm) }, node);
             }
-            try emit.pop_temp_value(c, leftv, node);
+            try pop_temp_value(c, leftv, node);
             return dst;
         }
     }
@@ -1837,24 +1836,24 @@ fn gen_add(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
 fn gen_and(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
     if (expr.right.code == .const64) {
         const k = expr.right.cast(.const64).val;
-        const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+        const dst = try selectReg(c, expr.base.type, cstr, node);
         const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
         const pc = c.buf.len();
         try c.pushCode(.and_64, &.{ dst.reg, leftv.reg, 0, 0, 0, 0 }, node);
         c.buf.setOpArgU64(pc + 3, k);
-        try emit.pop_temp_value(c, leftv, node);
+        try pop_temp_value(c, leftv, node);
         return dst;
     }
     return genBinOp2(c, expr, .and_, cstr, node);
 }
 
 fn genBinOp2(c: *Chunk, expr: *ir.BinOp2, op: cy.OpCode, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
-    try emit.pushInlineBinExpr(c, op, dst, leftv.reg, rightv.reg, node);
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pushInlineBinExpr(c, op, dst, leftv.reg, rightv.reg, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
@@ -1867,7 +1866,7 @@ fn gen_width_binop(c: *Chunk, expr: *ir.BinOp2, op: cy.OpCode, signed: bool, cst
         .raw => expr.left.type.cast(.raw).bits,
         else => 64,
     };
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
     if (bits < 64) {
@@ -1879,9 +1878,9 @@ fn gen_width_binop(c: *Chunk, expr: *ir.BinOp2, op: cy.OpCode, signed: bool, cst
             try emit.push_zext(c, rightv.reg, rightv.reg, @intCast(bits), node);
         }
     }
-    try emit.pushInlineBinExpr(c, op, dst, leftv.reg, rightv.reg, node);
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pushInlineBinExpr(c, op, dst, leftv.reg, rightv.reg, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
@@ -1889,18 +1888,18 @@ fn gen_width_binop(c: *Chunk, expr: *ir.BinOp2, op: cy.OpCode, signed: bool, cst
 /// of a narrow int register are undefined.
 fn gen_asr(c: *Chunk, expr: *ir.BinOp2, cstr: Cstr, node: *ast.Node) !GenValue {
     const bits = expr.base.type.cast(.int).bits;
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
     try c.pushCode(.asr, &.{ dst.reg, leftv.reg, rightv.reg, @intCast(bits) }, node);
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
     return dst;
 }
 
 fn genBinOp(c: *Chunk, expr: *ir.BinOp, cstr: Cstr, node: *ast.Node) !GenValue {
     // Most builtin binOps do not retain.
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
     const leftv = try genExpr(c, expr.left, Cstr.localOrTemp());
     const rightv = try genExpr(c, expr.right, Cstr.localOrTemp());
@@ -1908,14 +1907,14 @@ fn genBinOp(c: *Chunk, expr: *ir.BinOp, cstr: Cstr, node: *ast.Node) !GenValue {
     switch (expr.op) {
         .bitwiseXor => {
             if (expr.leftT.id() == bt.I64) {
-                try emit.pushInlineBinExpr(c, emit.getIntOpCode(expr.op), dst, leftv.reg, rightv.reg, node);
+                try pushInlineBinExpr(c, getIntOpCode(expr.op), dst, leftv.reg, rightv.reg, node);
             } else return error.Unexpected;
         },
         .pow => {
             if (expr.leftT.id() == bt.F64) {
-                try emit.pushInlineBinExpr(c, emit.getFloatOpCode(expr.op), dst, leftv.reg, rightv.reg, node);
+                try pushInlineBinExpr(c, getFloatOpCode(expr.op), dst, leftv.reg, rightv.reg, node);
             } else if (expr.leftT.id() == bt.I64) {
-                try emit.pushInlineBinExpr(c, emit.getIntOpCode(expr.op), dst, leftv.reg, rightv.reg, node);
+                try pushInlineBinExpr(c, getIntOpCode(expr.op), dst, leftv.reg, rightv.reg, node);
             } else return error.Unexpected;
         },
         .bang_equal,
@@ -1931,14 +1930,14 @@ fn genBinOp(c: *Chunk, expr: *ir.BinOp, cstr: Cstr, node: *ast.Node) !GenValue {
         try c.pushFCode(.lnot, &.{dst.reg, dst.reg}, node);
     }
 
-    try emit.pop_temp_value(c, rightv, node);
-    try emit.pop_temp_value(c, leftv, node);
+    try pop_temp_value(c, rightv, node);
+    try pop_temp_value(c, leftv, node);
 
     return dst;
 }
 
 fn gen_trait(c: *Chunk, expr: *ir.Trait, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const ref = try genExpr(c, expr.ref, Cstr.localOrTemp());
 
     const key = VtableKey{ .type = expr.impl_t.id(), .trait = expr.generic_t.base.id() };
@@ -1946,12 +1945,12 @@ fn gen_trait(c: *Chunk, expr: *ir.Trait, cstr: Cstr, node: *ast.Node) !GenValue 
 
     try c.pushFCode(.trait, &.{ dst.reg, ref.reg, @intCast(expr.trait_t.id()), @intCast(vtable_idx) }, node);
 
-    try emit.pop_temp_value(c, ref, node);
+    try pop_temp_value(c, ref, node);
     return dst;
 }
 
 fn gen_captured(c: *Chunk, expr: *ir.Captured, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
     try c.pushCode(.captured, &.{ dst.reg, c.cur_proc.closure_local, expr.idx }, node);
     return dst;
@@ -1961,7 +1960,7 @@ fn gen_local(c: *Chunk, expr: *ir.Local, cstr: Cstr, node: *ast.Node) !GenValue 
     const slot = emit.local_slot(c, expr.id);
     if (slot.kind == .addr_of) {
         // The pointer param used as a value: the address of the caller local it is bound to.
-        const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+        const dst = try selectReg(c, expr.base.type, cstr, node);
         if (dst.type != .discard) {
             try emit.push_addr(c, dst.reg, slot.reg, node);
         }
@@ -1971,24 +1970,24 @@ fn gen_local(c: *Chunk, expr: *ir.Local, cstr: Cstr, node: *ast.Node) !GenValue 
     if (cstr.type == .simple) {
         return GenValue.initLocal(reg);
     } else {
-        const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+        const dst = try selectReg(c, expr.base.type, cstr, node);
         try emit.push_mov(c, dst.reg, reg, @intCast(expr.base.type.reg_size()), node);
         return dst;
     }
 }
 
 fn gen_funcptr(c: *Chunk, expr: *ir.FuncPtr, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     try emit.gen_funcptr2(c, dst.reg, expr.func, node);
     return dst;
 }
 
 fn genFuncUnion(c: *Chunk, expr: *ir.Func, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     const childv = try genExpr(c, expr.expr, Cstr.localOrTemp());
 
     try c.pushFCode(.fn_union, &.{ dst.reg, childv.reg, @intCast(expr.base.type.id()) }, node);
-    try emit.pop_temp_value(c, childv, node);
+    try pop_temp_value(c, childv, node);
     return dst;
 }
 
@@ -1997,13 +1996,13 @@ const NullSlot = cy.NullU8;
 fn gen_global(c: *Chunk, expr: *ir.Global, cstr: Cstr, node: *ast.Node) !GenValue {
     // const varId = c.compiler.genSymMap.get(expr.sym).?.varSym.id;
 
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
-    const ptr = try emit.reserve_reg(c, c.sema.ptr_void_t);
+    const ptr = try reserve_reg(c, c.sema.ptr_void_t);
     _ = try gen_addr_global(c, expr.sym, Cstr.toTemp(ptr), node);
 
     try emit.push_load(c, dst.reg, ptr, 0, expr.base.type, node);
-    try emit.pop_regs(c, ptr, node);
+    try pop_regs(c, ptr, node);
 
     // if (expr.sym.type == .extern_var) {
     //     try emit.push_load_64(c, dst.reg, 0, dst.reg, node);
@@ -2012,12 +2011,12 @@ fn gen_global(c: *Chunk, expr: *ir.Global, cstr: Cstr, node: *ast.Node) !GenValu
 }
 
 fn gen_set_global(c: *Chunk, stmt: *ir.SetGlobal, node: *ast.Node) !void {
-    const ptr = try emit.reserve_reg(c, c.sema.ptr_void_t);
+    const ptr = try reserve_reg(c, c.sema.ptr_void_t);
     _ = try gen_addr_global(c, stmt.sym, Cstr.toTemp(ptr), node);
 
     const expr = try genExpr(c, stmt.expr, Cstr.localOrTemp());
     try emit.push_store(c, ptr, 0, expr.reg, stmt.expr.type, node);
-    try emit.pop_regs(c, ptr, node);
+    try pop_regs(c, ptr, node);
 }
 
 fn gen_discard(c: *Chunk, stmt: *ir.Discard, node: *ast.Node) !void {
@@ -2112,20 +2111,20 @@ fn gen_loop_block(c: *cy.Chunk, stmt: *ir.LoopBlock, node: *ast.Node) !void {
         try genStmts(c, stmt.body_head);
         c.blockJumpStack.items.len = try c.patchForBlockJumps(jump_start, c.cur_proc.block_depth-1, c.buf.ops.items.len, top_pc, node);
     } 
-    try emit.popLoopBlock(c);
+    try popLoopBlock(c);
 }
 
 fn gen_for_range_stmt(c: *Chunk, stmt: *ir.ForRangeStmt, node: *ast.Node) !void {
     // Reserve vars until end of block, hidden from user.
-    const counter = try emit.reserve_reg(c, c.sema.i64_t);
-    const cond = try emit.reserve_reg(c, c.sema.bool_t);
-    const rangeEnd = try emit.reserve_reg(c, c.sema.i64_t);
+    const counter = try reserve_reg(c, c.sema.i64_t);
+    const cond = try reserve_reg(c, c.sema.bool_t);
+    const rangeEnd = try reserve_reg(c, c.sema.i64_t);
     // `for (a..b).step_by(k)`: the step and the distance left to the end.
     var step_reg: Reg = undefined;
     var rest_reg: Reg = undefined;
     if (stmt.step != null) {
-        step_reg = try emit.reserve_reg(c, c.sema.i64_t);
-        rest_reg = try emit.reserve_reg(c, c.sema.i64_t);
+        step_reg = try reserve_reg(c, c.sema.i64_t);
+        rest_reg = try reserve_reg(c, c.sema.i64_t);
     }
 
     // Range start.
@@ -2150,15 +2149,15 @@ fn gen_for_range_stmt(c: *Chunk, stmt: *ir.ForRangeStmt, node: *ast.Node) !void 
     // Perform comparison.
     if (stmt.increment) {
         if (stmt.end_inclusive) {
-            try emit.pushInlineBinExpr(c, .le, GenValue.initTemp(cond), counter, rangeEnd, node);
+            try pushInlineBinExpr(c, .le, GenValue.initTemp(cond), counter, rangeEnd, node);
         } else {
-            try emit.pushInlineBinExpr(c, .lt, GenValue.initTemp(cond), counter, rangeEnd, node);
+            try pushInlineBinExpr(c, .lt, GenValue.initTemp(cond), counter, rangeEnd, node);
         }
     } else {
         if (stmt.end_inclusive) {
-            try emit.pushInlineBinExpr(c, .ge, GenValue.initTemp(cond), counter, rangeEnd, node);
+            try pushInlineBinExpr(c, .ge, GenValue.initTemp(cond), counter, rangeEnd, node);
         } else {
-            try emit.pushInlineBinExpr(c, .gt, GenValue.initTemp(cond), counter, rangeEnd, node);
+            try pushInlineBinExpr(c, .gt, GenValue.initTemp(cond), counter, rangeEnd, node);
         }
     }
 
@@ -2183,7 +2182,7 @@ fn gen_for_range_stmt(c: *Chunk, stmt: *ir.ForRangeStmt, node: *ast.Node) !void 
     c.cur_proc.loop_depth -= 1;
 
     const block_offset = c.cur_proc.block_depth - 1;
-    try emit.popLoopBlock(c);
+    try popLoopBlock(c);
 
     const cont_pc = c.buf.ops.items.len;
 
@@ -2193,15 +2192,15 @@ fn gen_for_range_stmt(c: *Chunk, stmt: *ir.ForRangeStmt, node: *ast.Node) !void 
         // The counter is inside the range here, so the distance to the end does not overflow as unsigned. Stopping
         // when the step does not fit in it never moves the counter past `int.max` or `int.min`.
         if (stmt.increment) {
-            try emit.pushInlineBinExpr(c, .sub, GenValue.initTemp(rest_reg), rangeEnd, counter, node);
+            try pushInlineBinExpr(c, .sub, GenValue.initTemp(rest_reg), rangeEnd, counter, node);
         } else {
-            try emit.pushInlineBinExpr(c, .sub, GenValue.initTemp(rest_reg), counter, rangeEnd, node);
+            try pushInlineBinExpr(c, .sub, GenValue.initTemp(rest_reg), counter, rangeEnd, node);
         }
         const fits: cy.OpCode = if (stmt.end_inclusive) .ule else .ult;
-        try emit.pushInlineBinExpr(c, fits, GenValue.initTemp(cond), step_reg, rest_reg, node);
+        try pushInlineBinExpr(c, fits, GenValue.initTemp(cond), step_reg, rest_reg, node);
         step_exit = try c.pushEmptyJumpNotCond(cond, node);
         const move: cy.OpCode = if (stmt.increment) .add else .sub;
-        try emit.pushInlineBinExpr(c, move, GenValue.initTemp(counter), counter, step_reg, node);
+        try pushInlineBinExpr(c, move, GenValue.initTemp(counter), counter, step_reg, node);
         try c.pushJumpBackTo(body_pc, node);
     } else {
         var inc: u16 = undefined;
@@ -2219,7 +2218,7 @@ fn gen_for_range_stmt(c: *Chunk, stmt: *ir.ForRangeStmt, node: *ast.Node) !void 
 
     c.blockJumpStack.items.len = try c.patchForBlockJumps(jumpStackSave, block_offset, c.buf.ops.items.len, cont_pc, node);
 
-    try emit.pop_regs(c, counter, node);
+    try pop_regs(c, counter, node);
 }
 
 fn gen_if_block(c: *cy.Chunk, stmt: *ir.IfBlock, node: *ast.Node) !void {
@@ -2233,7 +2232,7 @@ fn gen_if_block(c: *cy.Chunk, stmt: *ir.IfBlock, node: *ast.Node) !void {
 
     try c.patchJumpNotCondToCurPc(jump_miss, node);
 
-    try emit.pop_temp_value(c, condv, cond_n);
+    try pop_temp_value(c, condv, cond_n);
 }
 
 /// Jumps past a block when `cond` is false. `!x` (what `while opt |v|`, `for` iteration and `and`
@@ -2287,7 +2286,7 @@ fn gen_switch_stmt(c: *Chunk, stmt: *ir.SwitchStmt, node: *ast.Node) !void {
                 try c.patchJumpNotCondToCurPc(miss_jump, cond_n);
                 // Miss continues to next cond.
 
-                try emit.pop_temp_value(c, condv, cond_n);
+                try pop_temp_value(c, condv, cond_n);
             }
 
             // No cond matches. Jump to next case.
@@ -2331,7 +2330,7 @@ fn gen_switch_stmt(c: *Chunk, stmt: *ir.SwitchStmt, node: *ast.Node) !void {
 fn gen_lambda(c: *Chunk, expr: *ir.Lambda, cstr: Cstr, node: *ast.Node) !GenValue {
     const func = expr.func;
 
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
 
     const rt_id = try emit.ensureFunc(c.compiler, func);
     _ = rt_id;
@@ -2364,7 +2363,7 @@ fn gen_lambda(c: *Chunk, expr: *ir.Lambda, cstr: Cstr, node: *ast.Node) !GenValu
             c.buf.ops.items[start + 7 + i].val = reg;
         }
         if (c.cur_proc.reg_end > temp_start) {
-            try emit.pop_regs(c, temp_start, node);
+            try pop_regs(c, temp_start, node);
         }
     }
     return dst;
@@ -2422,7 +2421,7 @@ fn pushRelease(c: *Chunk, slot_id: Reg, optional: bool, deinit_obj: *cy.Func, ke
 }
 
 fn gen_const64(c: *Chunk, expr: *ir.Const64, cstr: Cstr, node: *ast.Node) !GenValue {
-    const dst = try emit.selectReg(c, expr.base.type, cstr, node);
+    const dst = try selectReg(c, expr.base.type, cstr, node);
     switch (expr.base.type.id()) {
         bt.I64 => {
             try emit.genConstInt(c, @bitCast(expr.val), dst, node);
@@ -2584,4 +2583,335 @@ fn gen_cancel_pads(c: *cy.Chunk) !void {
     for (c.cancel_replay_keeps.items) |pc| {
         try c.buf.cancel_table.append(c.alloc, .{ .pc = pc, .pad = cy.bytecode.PcCancelPad.keep });
     }
+}
+
+// ---------------------------------------------------------------------------------------------- tree registers
+// The register allocation of the tree generator: temporaries on top of the locals, a destination constraint
+// (`Cstr`) for each expression, and the blocks and calls that pop them. The MIR assigns registers itself
+// (`mir_bc`, `mir_coalesce`).
+
+/// `push_chk_err_set` after a call through a function value, a function union or a trait (`f('x')` with
+/// `f := host.check`): the callee is not known here, and it can be a `#[bind]` function. A script function keeps
+/// to its set, so the check never fails. The operand is the return type (mode bit 2).
+/// See `docs/decisions/project_error_sets.md` "함수 값으로 부른 `#[bind]`".
+pub fn push_chk_err_set_dyn(c: *Chunk, inst: CallInst, ret_t: *cy.Type, node: *ast.Node) !void {
+    if (inst.ret.type == .discard) return;
+    return emit.push_chk_err_set_dyn_reg(c, inst.ret.reg, ret_t, node);
+}
+
+pub fn reserve_reg(c: *Chunk, local_t: *cy.Type) !Reg {
+    // A temporary is reported at the statement being generated. The statement of an inlined callee belongs to the
+    // callee's source, so it is reported at the function instead.
+    const node = if (c.inline_ctx == null) c.curNode orelse c.cur_proc.debugNode else c.cur_proc.debugNode;
+    return emit.reserve_reg_at(c, local_t, node);
+}
+
+pub const CallInst = struct {
+    temp_start: Reg,
+
+    // Reg for return info.
+    base: Reg,
+
+    ret: GenValue,
+    has_final_dst: bool,
+    final_dst: GenValue,
+};
+
+/// Returns gen strategy and advances the temp local.
+pub fn beginCall(c: *Chunk, cstr: Cstr, ret_t: *cy.Type, hasCalleeValue: bool, node: *ast.Node) !CallInst {
+    _ = node;
+
+    var ret: GenValue = undefined;
+    var has_final_dst = false;
+    var final_dst: GenValue = undefined;
+    var allocTempRet = true;
+
+    const ret_reg_size = emit.type_reg_size(ret_t);
+
+    // Optimization: Check to use dst cstr as ret.
+    if (cstr.type == .tempReg or cstr.type == .localReg) {
+        // A generator call reserves its `?T` resume slot, which can be wider than the frame below it.
+        if (c.cur_proc.reg_end >= ret_reg_size and cstr.data.slot.dst == c.cur_proc.reg_end - ret_reg_size) {
+            if (cstr.data.slot.dst != 0) {
+                if (cstr.type == .tempReg) {
+                    ret = GenValue.initTemp(cstr.data.slot.dst);
+                } else {
+                    ret = GenValue.initLocal(cstr.data.slot.dst);
+                }
+                allocTempRet = false;
+
+            }
+        }
+        if (allocTempRet) {
+            has_final_dst = true;
+            final_dst = GenValue.initTemp(cstr.data.slot.dst);
+        }
+    } else if (cstr.type == .discard) {
+        ret = GenValue.discard();
+        allocTempRet = false;
+    }
+
+    var temp_start = c.cur_proc.reg_end;
+    if (allocTempRet) {
+        const temp = try reserve_reg(c, ret_t);
+        ret = GenValue.initTemp(temp);
+        if (cy.Trace) std.debug.assert(ret.reg != 0);
+    }
+
+    const base = c.cur_proc.reg_end;
+    if (!has_final_dst) {
+        temp_start = base;
+    }
+    // Reserve registers for return info.
+    _ = try reserve_reg(c, c.sema.i64_t);
+    _ = try reserve_reg(c, c.sema.i64_t);
+    _ = try reserve_reg(c, c.sema.i64_t);
+
+    if (!hasCalleeValue) {
+        // Reserve callee reg.
+        _ = try reserve_reg(c, c.sema.i64_t);
+    }
+
+    return .{
+        .temp_start = temp_start,
+        .base = base,
+        .ret = ret,
+        .has_final_dst = has_final_dst,
+        .final_dst = final_dst,
+    };
+}
+
+pub fn endCall(c: *Chunk, inst: CallInst, ret_t: *cy.Type, node: *ast.Node) !GenValue {
+    if (inst.has_final_dst) {
+        try emit.push_mov(c, inst.final_dst.reg, inst.ret.reg, @intCast(ret_t.reg_size()), node);
+        try pop_regs(c, inst.temp_start, node);
+        return inst.final_dst;
+    }
+    try pop_regs(c, inst.temp_start, node);
+    return inst.ret;
+}
+
+pub fn popLoopBlock(c: *Chunk) !void {
+    try emit.popBlock(c);
+}
+
+pub const Block = struct {
+    node: *ast.Node,
+
+    local_start: usize,
+    reg_start: Reg,
+
+    // Alive pointer locals.
+    num_ptr_locals: usize,
+
+    saved_num_ptr_locals: usize,
+
+    last_ptr_layout: []const cy.bytecode.PtrSlot = &.{},
+    last_ptr_layout_id: usize = 0,
+};
+
+pub fn pushInlineBinExpr(c: *cy.Chunk, code: cy.OpCode, dst: GenValue, left: Reg, right: Reg, node: *ast.Node) !void {
+    try c.pushFCode(code, &.{ dst.reg, left, right }, node);
+}
+
+pub fn mainEnd(c: *cy.Chunk, node: *ast.Node) !void {
+    try c.pushCode(.end, &.{}, node);
+}
+
+pub fn getIntUnaryOpCode(op: cy.UnaryOp) cy.OpCode {
+    return switch (op) {
+        .bitwiseNot => .not,
+        .minus => .neg,
+        else => cy.fatal(),
+    };
+}
+
+pub fn getFloatUnaryOpCode(op: cy.UnaryOp) cy.OpCode {
+    return switch (op) {
+        .minus => .fneg,
+        else => cy.fatal(),
+    };
+}
+
+pub fn getFloatOpCode(op: cy.BinaryExprOp) cy.OpCode {
+    return switch (op) {
+        .less => .flt,
+        .greater => .fgt,
+        .less_equal => .fle,
+        .greater_equal => .fge,
+        .minus => .fsub,
+        .plus => .fadd,
+        .slash => .fdiv,
+        .percent => .fmod,
+        .star => .fmul,
+        else => cy.fatal(),
+    };
+}
+
+pub fn getIntOpCode(op: cy.BinaryExprOp) cy.OpCode {
+    return switch (op) {
+        .less => .lt,
+        .greater => .gt,
+        .less_equal => .le,
+        .greater_equal => .ge,
+        .minus => .sub,
+        .plus => .add,
+        .slash => .div,
+        .percent => .mod,
+        .star => .mul,
+        .pow => .pow,
+        .bitwiseAnd => .and_,
+        .bitwiseOr => .or_,
+        .bitwiseXor => .xor,
+        .bitwiseLeftShift => .lsl,
+        .bitwiseRightShift => .lsr,
+        else => cy.fatal(),
+    };
+}
+
+pub fn selectReg(c: *Chunk, val_t: *cy.Type, cstr: Cstr, node: *ast.Node) !GenValue {
+    _ = node;
+    switch (cstr.type) {
+        .localReg => {
+            return GenValue.initLocal(cstr.data.slot.dst);
+        },
+        .tempReg => {
+            return GenValue.initTemp(cstr.data.slot.dst);
+        },
+        .simple => {
+            const reg = try reserve_reg(c, val_t);
+            return GenValue.initTemp(reg);
+        },
+        .discard => {
+            return GenValue.discard();
+        },
+        else => {
+            return error.Unsupported;
+        },
+    }
+}
+
+pub const CstrType = enum(u8) {
+    /// 1. Prefers local register first.
+    /// 2. Allocates the next temp.
+    simple,
+
+    /// To a temp register.
+    tempReg,
+
+    /// To a local register.
+    localReg,
+
+    /// Captured.
+    captured,
+
+    discard,
+};
+
+/// Constraints on where a value should go to.
+///
+/// Some constraints have a `retain` flag.
+/// If `retain` is true, the caller expects the value to have increased it's RC by 1.
+///     * If the value already has a +1 retain (e.g. a lifted rvalue), the requirement is satisfied.
+///     * If the value comes from a local, then a retain copy is generated.
+///     * If the value does not have a RC, the requirement is satisfied.
+/// If `retain` is false, the value can still be retained by +1 to keep it alive.
+pub const Cstr = struct {
+    type: CstrType,
+
+    data: union {
+        simple: struct {
+        },
+        slot: struct {
+            dst: Reg,
+            /// A local being declared: nothing in the init expression can name it, so an `init` writes
+            /// its fields straight into it like a temp.
+            fresh: bool = false,
+        },
+        varSym: struct {
+            // Runtime id.
+            id: u32,
+        },
+        captured: struct {
+            is_stack_ptr: bool,
+            idx: u8,
+        },
+        uninit: void,
+    } = .{ .uninit = {} },
+
+    /// TODO: provide hint whether the allocated reill be used or not.
+    /// e.g. For expr statements, the top level expr reg isn't used.
+    /// If it's not used and the current expr does not produce side-effects, it can omit generating its code.
+
+    pub fn localOrTemp() Cstr {
+        return .{
+            .type = .simple,
+            .data = .{ .simple = .{}},
+        };
+    }
+
+    pub const ret = Cstr{ .type = .localReg, .data = .{ .slot = .{
+        .dst = 0,
+    }}};
+
+    pub fn discard() Cstr {
+        return .{ .type = .discard, .data = undefined };
+    }
+
+    pub fn toCaptured(idx: u8, is_stack_ptr: bool) Cstr {
+        return .{ .type = .captured, .data = .{ .captured = .{
+            .is_stack_ptr = is_stack_ptr,
+            .idx = idx,
+        }}};
+    }
+
+    pub fn toTemp(reg: Reg) Cstr {
+        return .{ .type = .tempReg, .data = .{ .slot = .{
+            .dst = reg,
+        }}};
+    }
+
+    pub fn toFreshLocal(reg: Reg) Cstr {
+        return .{ .type = .localReg, .data = .{ .slot = .{
+            .dst = reg,
+            .fresh = true,
+        }}};
+    }
+
+    pub fn toLocal(reg: Reg) Cstr {
+        return .{ .type = .localReg, .data = .{ .slot = .{
+            .dst = reg,
+        }}};
+    }
+};
+
+pub fn pop_temp_value(c: *Chunk, val: GenValue, node: *ast.Node) !void {
+    if (val.type == .temp) {
+        try pop_regs(c, val.reg, node);
+    }
+}
+
+pub fn pop_regs(c: *Chunk, end: Reg, node: *ast.Node) !void {
+    log.tracev("trunc regs to: {}, cur={}", .{end, c.cur_proc.reg_end});
+    if (end > c.cur_proc.reg_end) {
+        return c.reportErrorFmt("Expected to trunc regs to {}, but found {}.", &.{v(end), v(c.cur_proc.reg_end)}, node);
+    }
+    if (end + 1 == c.cur_proc.reg_end) {
+        if (c.buf.ptr_layout_builder.items[end].any()) {
+            c.cur_proc.num_ptr_locals -= 1;
+        }
+        c.buf.ptr_layout_builder.items.len -= 1;
+    } else {
+        var num_stack_ptrs: usize = 0;
+        for (c.buf.ptr_layout_builder.items[end..c.cur_proc.reg_end]) |slot| {
+            if (slot.any()) {
+                num_stack_ptrs += 1;
+            }
+        }
+        if (num_stack_ptrs > 0) {
+            c.cur_proc.num_ptr_locals -= num_stack_ptrs;
+        }
+        c.buf.ptr_layout_builder.items.len -= c.cur_proc.reg_end - end;
+    }
+    c.cur_proc.reg_end = end;
 }

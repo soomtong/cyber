@@ -393,7 +393,7 @@ pub const Chunk = struct {
     ///
     proc_stack: std.ArrayList(bc.Proc), // TODO: This isn't needed anymore. `cur_proc` should be enough.
     funcs_debug: std.ArrayList(FuncDebugInfo),
-    blocks: std.ArrayList(bc.Block),
+    blocks: std.ArrayList(bc_gen.Block),
     blockJumpStack: std.ArrayList(BlockJump),
 
     /// Maps ir local to bc reg.
@@ -686,7 +686,7 @@ pub const Chunk = struct {
         self.ast = view;
     }
 
-    pub fn genBlock(self: *cy.Chunk) *bc.Block {
+    pub fn genBlock(self: *cy.Chunk) *bc_gen.Block {
         return &self.blocks.items[self.blocks.items.len-1];
     }
 

@@ -1,8 +1,8 @@
-//! Bytecode emitter: writes ops into a chunk's `ByteCodeBuffer` and keeps the state around them. Registers and
-//! frames (`Proc`, `Block`, `reserve_reg`, `pop_regs`), the pointer layout of a frame (`ptr_layout_builder`,
-//! `ptr_table`), calls and returns, relocations, debug symbols, function symbols and vtables.
-//! It does not walk any IR: a generator (`bc_gen.zig` for the tree IR) drives it. See
-//! `docs/specs/2026-12-14-mid-ir-plan.md` step 0.
+//! Bytecode emitter: writes ops into a chunk's `ByteCodeBuffer` and keeps the state around them. Frames (`Proc`,
+//! `beginFunc` · `endFunc`), the pointer layout of a frame (`ptr_layout_builder`, `ptr_table`), calls and returns,
+//! relocations, debug symbols, function symbols and vtables. It does not walk any IR and does not allocate
+//! temporaries: the MIR generator (`mir_bc.zig`) and, until it is removed, the tree generator (`bc_gen.zig`, which
+//! keeps its own register allocation) drive it. See `docs/specs/2026-12-14-mid-ir-plan.md` step 0 and M2.
 
 const std = @import("std");
 const cy = @import("cyber.zig");
@@ -507,15 +507,6 @@ pub fn push_chk_err_set(c: *Chunk, ret: Reg, func: *cy.Func, node: *ast.Node) !v
     c.buf.setOpArgU48(start + 3, @intCast(@intFromPtr(func)));
 }
 
-/// `push_chk_err_set` after a call through a function value, a function union or a trait (`f('x')` with
-/// `f := host.check`): the callee is not known here, and it can be a `#[bind]` function. A script function keeps
-/// to its set, so the check never fails. The operand is the return type (mode bit 2).
-/// See `docs/decisions/project_error_sets.md` "함수 값으로 부른 `#[bind]`".
-pub fn push_chk_err_set_dyn(c: *Chunk, inst: CallInst, ret_t: *cy.Type, node: *ast.Node) !void {
-    if (inst.ret.type == .discard) return;
-    return push_chk_err_set_dyn_reg(c, inst.ret.reg, ret_t, node);
-}
-
 /// `push_chk_err_set_dyn` for the result at `ret`.
 pub fn push_chk_err_set_dyn_reg(c: *Chunk, ret: Reg, ret_t: *cy.Type, node: *ast.Node) !void {
     const is_result = ret_t.kind() == .result;
@@ -749,13 +740,6 @@ pub fn reserve_local(c: *Chunk, local_id_: usize, local_t: *cy.Type, node: *ast.
 /// The register slots of a function frame: returns, call info, parameters, locals and temporaries. A register is a
 /// 16-bit operand (N-24).
 pub const max_frame_regs: usize = std.math.maxInt(Reg);
-
-pub fn reserve_reg(c: *Chunk, local_t: *cy.Type) !Reg {
-    // A temporary is reported at the statement being generated. The statement of an inlined callee belongs to the
-    // callee's source, so it is reported at the function instead.
-    const node = if (c.inline_ctx == null) c.curNode orelse c.cur_proc.debugNode else c.cur_proc.debugNode;
-    return reserve_reg_at(c, local_t, node);
-}
 
 pub fn reserve_reg_at(c: *Chunk, local_t: *cy.Type, node: *ast.Node) !Reg {
     const reg = c.cur_proc.reg_end;
@@ -1036,17 +1020,6 @@ pub fn reserveMainRegs(c: *Chunk) !void {
     c.bc_local_map.clearRetainingCapacity();
 }
 
-pub const CallInst = struct {
-    temp_start: Reg,
-
-    // Reg for return info.
-    base: Reg,
-
-    ret: GenValue,
-    has_final_dst: bool,
-    final_dst: GenValue,
-};
-
 /// The type whose registers the return slot of a call takes. A generator function also writes the `?T` of its
 /// `yield`s there (`pushFuncBlockCommon`), which can be wider than the `^Generator` it returns. Its frame starts above
 /// the wider slot whether it is called directly or through a function value, so the slot follows the type.
@@ -1057,70 +1030,6 @@ pub fn callRetSlotType(c: *Chunk, ret_t: *cy.Type) !*cy.Type {
     const val_t = inst.params[0].asPtr(*cy.Type).cast(.func_ptr).sig.ret;
     const next_t = try cy.sema.getOptionType(c, val_t);
     return if (next_t.size() > ret_t.size()) next_t else ret_t;
-}
-
-/// Returns gen strategy and advances the temp local.
-pub fn beginCall(c: *Chunk, cstr: Cstr, ret_t: *cy.Type, hasCalleeValue: bool, node: *ast.Node) !CallInst {
-    _ = node;
-
-    var ret: GenValue = undefined;
-    var has_final_dst = false;
-    var final_dst: GenValue = undefined;
-    var allocTempRet = true;
-
-    const ret_reg_size = type_reg_size(ret_t);
-
-    // Optimization: Check to use dst cstr as ret.
-    if (cstr.type == .tempReg or cstr.type == .localReg) {
-        // A generator call reserves its `?T` resume slot, which can be wider than the frame below it.
-        if (c.cur_proc.reg_end >= ret_reg_size and cstr.data.slot.dst == c.cur_proc.reg_end - ret_reg_size) {
-            if (cstr.data.slot.dst != 0) {
-                if (cstr.type == .tempReg) {
-                    ret = GenValue.initTemp(cstr.data.slot.dst);
-                } else {
-                    ret = GenValue.initLocal(cstr.data.slot.dst);
-                }
-                allocTempRet = false;
-
-            }
-        }
-        if (allocTempRet) {
-            has_final_dst = true;
-            final_dst = GenValue.initTemp(cstr.data.slot.dst);
-        }
-    } else if (cstr.type == .discard) {
-        ret = GenValue.discard();
-        allocTempRet = false;
-    }
-
-    var temp_start = c.cur_proc.reg_end;
-    if (allocTempRet) {
-        const temp = try reserve_reg(c, ret_t);
-        ret = GenValue.initTemp(temp);
-        if (cy.Trace) std.debug.assert(ret.reg != 0);
-    }
-
-    const base = c.cur_proc.reg_end;
-    if (!has_final_dst) {
-        temp_start = base;
-    }
-    // Reserve registers for return info.
-    _ = try reserve_reg(c, c.sema.i64_t);
-    _ = try reserve_reg(c, c.sema.i64_t);
-    _ = try reserve_reg(c, c.sema.i64_t);
-
-    if (!hasCalleeValue) {
-        // Reserve callee reg.
-        _ = try reserve_reg(c, c.sema.i64_t);
-    }
-
-    return .{
-        .temp_start = temp_start,
-        .base = base,
-        .ret = ret,
-        .has_final_dst = has_final_dst,
-        .final_dst = final_dst,
-    };
 }
 
 pub fn push_mov(c: *Chunk, dst: Reg, src: Reg, reg_size: u16, node: *ast.Node) !void {
@@ -1145,16 +1054,6 @@ pub fn push_mov(c: *Chunk, dst: Reg, src: Reg, reg_size: u16, node: *ast.Node) !
             try c.pushCode(.mov_n, &.{dst, src, reg_size}, node);
         },
     }
-}
-
-pub fn endCall(c: *Chunk, inst: CallInst, ret_t: *cy.Type, node: *ast.Node) !GenValue {
-    if (inst.has_final_dst) {
-        try push_mov(c, inst.final_dst.reg, inst.ret.reg, @intCast(ret_t.reg_size()), node);
-        try pop_regs(c, inst.temp_start, node);
-        return inst.final_dst;
-    }
-    try pop_regs(c, inst.temp_start, node);
-    return inst.ret;
 }
 
 pub const ProcType = enum(u8) {
@@ -1321,25 +1220,6 @@ pub fn popBlock(c: *Chunk) !void {
         c.indent -= 1;
     }
 }
-
-pub fn popLoopBlock(c: *Chunk) !void {
-    try popBlock(c);
-}
-
-pub const Block = struct {
-    node: *ast.Node,
-
-    local_start: usize,
-    reg_start: Reg,
-
-    // Alive pointer locals.
-    num_ptr_locals: usize,
-
-    saved_num_ptr_locals: usize,
-
-    last_ptr_layout: []const cy.bytecode.PtrSlot = &.{},
-    last_ptr_layout_id: usize = 0,
-};
 
 pub const Proc = struct {
     type: ProcType,
@@ -1524,65 +1404,6 @@ pub fn pushInlineUnExpr(c: *cy.Chunk, code: cy.OpCode, dst: Reg, child: Reg, nod
     try c.pushFCode(code, &.{ dst, child }, node);
 }
 
-pub fn pushInlineBinExpr(c: *cy.Chunk, code: cy.OpCode, dst: GenValue, left: Reg, right: Reg, node: *ast.Node) !void {
-    try c.pushFCode(code, &.{ dst.reg, left, right }, node);
-}
-
-pub fn mainEnd(c: *cy.Chunk, node: *ast.Node) !void {
-    try c.pushCode(.end, &.{}, node);
-}
-
-pub fn getIntUnaryOpCode(op: cy.UnaryOp) cy.OpCode {
-    return switch (op) {
-        .bitwiseNot => .not,
-        .minus => .neg,
-        else => cy.fatal(),
-    };
-}
-
-pub fn getFloatUnaryOpCode(op: cy.UnaryOp) cy.OpCode {
-    return switch (op) {
-        .minus => .fneg,
-        else => cy.fatal(),
-    };
-}
-
-pub fn getFloatOpCode(op: cy.BinaryExprOp) cy.OpCode {
-    return switch (op) {
-        .less => .flt,
-        .greater => .fgt,
-        .less_equal => .fle,
-        .greater_equal => .fge,
-        .minus => .fsub,
-        .plus => .fadd,
-        .slash => .fdiv,
-        .percent => .fmod,
-        .star => .fmul,
-        else => cy.fatal(),
-    };
-}
-
-pub fn getIntOpCode(op: cy.BinaryExprOp) cy.OpCode {
-    return switch (op) {
-        .less => .lt,
-        .greater => .gt,
-        .less_equal => .le,
-        .greater_equal => .ge,
-        .minus => .sub,
-        .plus => .add,
-        .slash => .div,
-        .percent => .mod,
-        .star => .mul,
-        .pow => .pow,
-        .bitwiseAnd => .and_,
-        .bitwiseOr => .or_,
-        .bitwiseXor => .xor,
-        .bitwiseLeftShift => .lsl,
-        .bitwiseRightShift => .lsr,
-        else => cy.fatal(),
-    };
-}
-
 pub fn push_new(c: *cy.Chunk, dst: Reg, type_: *cy.Type, val_size: u16, node: *ast.Node) !void {
     // Failable: the allocation panics with `OutOfMemory` when the heap can not grow.
     try c.pushFCode(.new, &.{ dst, @intCast(type_.id()), val_size }, node);
@@ -1630,153 +1451,6 @@ pub fn push_struct_init_to(c: *cy.Chunk, dst_ptr: Reg, size: usize, fields: []co
     for (fields, 0..) |field, i| {
         try push_store(c, dst_ptr, @intCast(field.offset), args[i], field.type, node);
     }
-}
-
-pub fn selectReg(c: *Chunk, val_t: *cy.Type, cstr: Cstr, node: *ast.Node) !GenValue {
-    _ = node;
-    switch (cstr.type) {
-        .localReg => {
-            return GenValue.initLocal(cstr.data.slot.dst);
-        },
-        .tempReg => {
-            return GenValue.initTemp(cstr.data.slot.dst);
-        },
-        .simple => {
-            const reg = try reserve_reg(c, val_t);
-            return GenValue.initTemp(reg);
-        },
-        .discard => {
-            return GenValue.discard();
-        },
-        else => {
-            return error.Unsupported;
-        },
-    }
-}
-
-pub const CstrType = enum(u8) {
-    /// 1. Prefers local register first.
-    /// 2. Allocates the next temp.
-    simple,
-
-    /// To a temp register.
-    tempReg,
-
-    /// To a local register.
-    localReg,
-
-    /// Captured.
-    captured,
-
-    discard,
-};
-
-/// Constraints on where a value should go to.
-///
-/// Some constraints have a `retain` flag.
-/// If `retain` is true, the caller expects the value to have increased it's RC by 1.
-///     * If the value already has a +1 retain (e.g. a lifted rvalue), the requirement is satisfied.
-///     * If the value comes from a local, then a retain copy is generated.
-///     * If the value does not have a RC, the requirement is satisfied.
-/// If `retain` is false, the value can still be retained by +1 to keep it alive.
-pub const Cstr = struct {
-    type: CstrType,
-
-    data: union {
-        simple: struct {
-        },
-        slot: struct {
-            dst: Reg,
-            /// A local being declared: nothing in the init expression can name it, so an `init` writes
-            /// its fields straight into it like a temp.
-            fresh: bool = false,
-        },
-        varSym: struct {
-            // Runtime id.
-            id: u32,
-        },
-        captured: struct {
-            is_stack_ptr: bool,
-            idx: u8,
-        },
-        uninit: void,
-    } = .{ .uninit = {} },
-
-    /// TODO: provide hint whether the allocated reill be used or not.
-    /// e.g. For expr statements, the top level expr reg isn't used.
-    /// If it's not used and the current expr does not produce side-effects, it can omit generating its code.
-
-    pub fn localOrTemp() Cstr {
-        return .{
-            .type = .simple,
-            .data = .{ .simple = .{}},
-        };
-    }
-
-    pub const ret = Cstr{ .type = .localReg, .data = .{ .slot = .{
-        .dst = 0,
-    }}};
-
-    pub fn discard() Cstr {
-        return .{ .type = .discard, .data = undefined };
-    }
-
-    pub fn toCaptured(idx: u8, is_stack_ptr: bool) Cstr {
-        return .{ .type = .captured, .data = .{ .captured = .{
-            .is_stack_ptr = is_stack_ptr,
-            .idx = idx,
-        }}};
-    }
-
-    pub fn toTemp(reg: Reg) Cstr {
-        return .{ .type = .tempReg, .data = .{ .slot = .{
-            .dst = reg,
-        }}};
-    }
-
-    pub fn toFreshLocal(reg: Reg) Cstr {
-        return .{ .type = .localReg, .data = .{ .slot = .{
-            .dst = reg,
-            .fresh = true,
-        }}};
-    }
-
-    pub fn toLocal(reg: Reg) Cstr {
-        return .{ .type = .localReg, .data = .{ .slot = .{
-            .dst = reg,
-        }}};
-    }
-};
-
-pub fn pop_temp_value(c: *Chunk, val: GenValue, node: *ast.Node) !void {
-    if (val.type == .temp) {
-        try pop_regs(c, val.reg, node);
-    }
-}
-
-pub fn pop_regs(c: *Chunk, end: Reg, node: *ast.Node) !void {
-    log.tracev("trunc regs to: {}, cur={}", .{end, c.cur_proc.reg_end});
-    if (end > c.cur_proc.reg_end) {
-        return c.reportErrorFmt("Expected to trunc regs to {}, but found {}.", &.{v(end), v(c.cur_proc.reg_end)}, node);
-    }
-    if (end + 1 == c.cur_proc.reg_end) {
-        if (c.buf.ptr_layout_builder.items[end].any()) {
-            c.cur_proc.num_ptr_locals -= 1;
-        }
-        c.buf.ptr_layout_builder.items.len -= 1;
-    } else {
-        var num_stack_ptrs: usize = 0;
-        for (c.buf.ptr_layout_builder.items[end..c.cur_proc.reg_end]) |slot| {
-            if (slot.any()) {
-                num_stack_ptrs += 1;
-            }
-        }
-        if (num_stack_ptrs > 0) {
-            c.cur_proc.num_ptr_locals -= num_stack_ptrs;
-        }
-        c.buf.ptr_layout_builder.items.len -= c.cur_proc.reg_end - end;
-    }
-    c.cur_proc.reg_end = end;
 }
 
 pub const RelocationKind = enum(u8) {

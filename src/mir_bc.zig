@@ -212,7 +212,7 @@ const Want = struct {
 const none_block = std.math.maxInt(BlockId);
 
 /// Where a call puts things, from the first register of its frame: the return slot, the call info with the callee
-/// slot (four registers, `vm.c` `CALL`), the receiver of a trait object or the pointer of an extern function, then
+/// slot (`CALL_ARG_START` registers, `vm.h`), the receiver of a trait object or the pointer of an extern function, then
 /// the arguments.
 const FrameShape = struct {
     ret_t: *cy.Type,
@@ -1769,8 +1769,8 @@ const Gen = struct {
                 }
                 try self.jumpTo(d.next, next, node);
             },
-            // The start of a generator ends: `ret_gen`. The deinit code starts right after the instruction (the layout puts it there) and
-            // the first `next` goes on at the resume offset.
+            // The start of a generator ends: `ret_gen`. The deinit code starts right after the instruction (the
+            // layout puts it there) and the first `next` goes on at the resume offset.
             .return_gen => |r| {
                 const pc = c.buf.ops.items.len;
                 const box_t = r.gen_t.cast(.pointer).child_t;
@@ -1962,9 +1962,9 @@ const Gen = struct {
     /// parameters, and the locals whose storage may be live here (`bc_emit.push_site_ptr_layout`). In the body a
     /// local that shares its registers with another is live only where that one is not. In the side code two such
     /// locals can both be marked: the side code reads neither, and a register is patched only when its value points
-    /// into the old stack. The call frame above the locals is
-    /// the callee's, but its arguments are marked too: a host function has no layout of its own. `trait_obj` is the trait object of a trait call, in the two registers before
-    /// `args_reg` (`genCall`).
+    /// into the old stack. The call frame above the locals is the callee's, but its arguments are marked too: a
+    /// host function has no layout of its own. `trait_obj` is the trait object of a trait call, in the two registers
+    /// before `args_reg` (`genCall`).
     fn setSiteLayout(self: *Gen, trait_obj: ?mir.Operand, args: []const mir.Operand, args_reg: usize) !void {
         const c = self.c;
         const builder = &c.buf.ptr_layout_builder;

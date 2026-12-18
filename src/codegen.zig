@@ -63,6 +63,7 @@ fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !void {
 }
 
 fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
+    log.tracev("main block:", .{});
     if (cy.UseMir) {
         if (try mir_bc.genMainBlock(c, stmt, node)) return;
     }

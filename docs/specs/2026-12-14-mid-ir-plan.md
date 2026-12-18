@@ -1021,4 +1021,9 @@ wasm32 덮기(2026-12-18)
   `bc_emit.zig` 1,818 → 1,491줄. `GenValue`는 공용 함수(`genConstInt` 등)의 서명에 있어 남겼다.
 - M3 `6bb25865`: MIR 주석이 트리 함수를 명세로 가리키던 약 130곳을 규칙 자체로 바꾸거나(대부분 이미 규칙을 적은 문장의 출처
   괄호라 지움) 결정 문서(`project_eval_order.md` 등)를 가리키게 했다. 남은 `bc_gen` 언급은 "덮지 못한 함수는 트리로" 뿐이다.
-- 확인: 세 커밋 모두 예제 67개 정규화 바이트코드가 같다. Debug · ReleaseSafe · `-Dmir=false` 빌드.
+- 확인: 세 커밋 모두 예제 67개 정규화 바이트코드가 같다. Debug · ReleaseSafe · `-Dmir=false` 빌드. `task verify` 17단계 통과.
+- Fable 리뷰: 동작 변화 없음(`-Dmir=false` · `-Dno-inline` 덤프 134쌍도 같음). 반영: `Block`은 `emit.pushBlock` · `popBlock`과
+  `get_uniq_ptr_layout`이 쓰는 공용 타입이라 `bc_emit.zig`로 되돌림(사용처 계산이 `c.blocks`를 거치는 쓰임을 못 봄), 인라인 자리
+  규칙은 `inline_policy`가 아니라 `mir_lower.inlineCost`라고 주석을 바로잡음, `CALL_ARG_START`(`vm.h`) 근거, 'main block' 로그를
+  `codegen`으로. M5 때 지울 것으로 적어 둔 것: `chunk.zig`의 `cancel_sites` · `inline_ctx`, `emit.local_slot`의 `inline_local_base` ·
+  `.addr_of`, `InlineCount.pinned` · `bc_param_pinned`, 트리를 가리키는 남은 주석(`ir.zig` · `chunk.zig` · 시험 주석 · `build.zig`).

@@ -7,8 +7,9 @@
 //! Covered now: functions, generators, lambdas and the main block whose locals, parameters, temporaries and
 //! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
 //! no cleanup, with locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`, `continue`,
-//! direct calls of user and host functions, and the scalar operators. A call that `inline_policy` allows is inlined
-//! (`lowerInline`, step 2 of the plan): the callee's tree IR body is lowered in place of the call.
+//! direct calls of user and host functions, and the scalar operators. A call of a function that
+//! `inline_policy.can_inline` accepts, at a site that `inlineCost` accepts, is inlined (`lowerInline`, step 2 of the
+//! plan): the callee's tree IR body is lowered in place of the call.
 //!
 //! How the tree IR maps:
 //! - A tree IR local id is a slot that `pop_locals` and the end of a block give back, so the ids are mapped to
@@ -693,8 +694,8 @@ const Lowerer = struct {
     /// Evaluates `expr` into `place`.
     fn lowerInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
         const place_t = self.body.placeType(place).?;
-        // A `void` place takes no value: the expression runs for its effects. A call that does not return (`r !else panic(..)` of a `!void`)
-        // can be given to it too.
+        // A `void` place takes no value: the expression runs for its effects. A call that does not return
+        // (`r !else panic(..)` of a `!void`) can be given to it too.
         if (isVoid(place_t) and (place_t == expr.type or expr.type.kind() == .never)) return self.lowerVoid(expr);
         // A call that does not return (`x = r !else panic(..)`): no value reaches the place.
         if (expr.type.kind() == .never and isCall(expr)) return self.lowerAnyCall(expr, null);
@@ -1305,8 +1306,8 @@ const Lowerer = struct {
         };
     }
 
-    /// The cost of lowering the body of `func` in place of a call of it here, or `null` when the call stays a call. By
-    /// `inline_policy` and `docs/decisions/project_bc_inline.md`: a
+    /// The cost of lowering the body of `func` in place of a call of it here, or `null` when the call stays a call. The
+    /// function qualifies by `inline_policy.can_inline`; the site rules (`docs/decisions/project_bc_inline.md`): a
     /// small body anywhere, a larger one at a hot site (in a loop, in a function that a loop calls, a self call) or with
     /// `#[inline]`. Not on an error path or in a cancel pad, not past the nesting and size limits, and not where a
     /// cancel would mix a destruction routine with other code.

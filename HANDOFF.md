@@ -54,7 +54,7 @@ Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Lates
 - [x] M1 `ffc30e99` 드라이버 `codegen.zig`, 인라인 정책 `inline_policy.zig`
 - [x] M2 `75ee2136` 트리 레지스터 할당 층을 `bc_emit.zig` → `bc_gen.zig`
 - [x] M3 `6bb25865` MIR 주석이 트리 함수 대신 규칙을 적음
-- [ ] M1 ~ M3 `task verify`(돌리는 중이었음)와 Fable 리뷰(맡겨 둠) 반영
+- [x] M1 ~ M3 `task verify` 17단계 통과, Fable 리뷰 반영(`Block`을 `bc_emit`로 되돌림, 주석 정확도). M5 때 지울 목록은 계획 8절 끝
 - [ ] M4 `functions/call_large_struct_frame.cy`의 두 함수('large operand before a call'): 큰 값 인자를 호출 칸에 바로 평가.
   `mir_lower.lowerArgs`의 `max_ordered_copy_regs` 갈래. 이게 끝나면 네이티브 · wasm32 모두 대체 0
 - [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나간 뒤. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의

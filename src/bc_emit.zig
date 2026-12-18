@@ -1284,6 +1284,22 @@ pub fn genConst64_(c: *cy.Chunk, val: u64, dst: Reg, node: *ast.Node) !void {
     c.buf.setOpArgU64(pc + 2, val);
 }
 
+/// A block of a frame (`pushBlock` · `popBlock`): where its locals and pointer locals start.
+pub const Block = struct {
+    node: *ast.Node,
+
+    local_start: usize,
+    reg_start: Reg,
+
+    // Alive pointer locals.
+    num_ptr_locals: usize,
+
+    saved_num_ptr_locals: usize,
+
+    last_ptr_layout: []const cy.bytecode.PtrSlot = &.{},
+    last_ptr_layout_id: usize = 0,
+};
+
 pub const LocalId = u8;
 
 pub const GenValueType = enum {

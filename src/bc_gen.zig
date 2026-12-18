@@ -235,7 +235,6 @@ fn genNopLabel2(c: *Chunk, label: []const u8, node: *ast.Node) !void {
 
 /// The main block through the tree IR: `codegen` calls it when the MIR does not cover the block.
 pub fn mainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
-    log.tracev("main block:", .{});
     try emit.pushProc(c, .main, c.id, null, "main", node);
 
     try emit.reserveMainRegs(c);
@@ -2694,21 +2693,6 @@ pub fn endCall(c: *Chunk, inst: CallInst, ret_t: *cy.Type, node: *ast.Node) !Gen
 pub fn popLoopBlock(c: *Chunk) !void {
     try emit.popBlock(c);
 }
-
-pub const Block = struct {
-    node: *ast.Node,
-
-    local_start: usize,
-    reg_start: Reg,
-
-    // Alive pointer locals.
-    num_ptr_locals: usize,
-
-    saved_num_ptr_locals: usize,
-
-    last_ptr_layout: []const cy.bytecode.PtrSlot = &.{},
-    last_ptr_layout_id: usize = 0,
-};
 
 pub fn pushInlineBinExpr(c: *cy.Chunk, code: cy.OpCode, dst: GenValue, left: Reg, right: Reg, node: *ast.Node) !void {
     try c.pushFCode(code, &.{ dst.reg, left, right }, node);

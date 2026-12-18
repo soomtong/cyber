@@ -576,7 +576,7 @@ fn semaCallFuncSymRecInner(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, r
 }
 
 /// A call site inside a loop marks the callee hot. The code generator then inlines at the sites in the callee's body
-/// as if they were in a loop (`inline_policy`).
+/// as if they were in a loop (`mir_lower.inlineCost`).
 pub fn markHotCall(c: *cy.Chunk, func: *cy.Func) void {
     if (c.semaProcs.items.len > 0 and c.loopBlock(c.proc().block_start) != null) {
         func.info.bc_hot = true;

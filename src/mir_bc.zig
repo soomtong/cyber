@@ -1,13 +1,13 @@
 //! MIR → bytecode. Step 1 of `docs/specs/2026-12-14-mid-ir-plan.md`: with `-Dmir` (the default) a function that the
 //! lowering covers (`mir_lower.zig`) is generated from its MIR body, and the rest stays with the tree generator
-//! (`bc_gen.zig`). Both write through the emitter (`bc_emit.zig`).
+//! (`bc_gen.zig`, until it is removed). Both write through the emitter (`bc_emit.zig`).
 //!
 //! - Registers. The return value and the parameters are where the call convention puts them (`emit.beginFunc`).
 //!   Every other local gets registers after the parameters. The may-live sets of a forward data flow over
 //!   `storage_live` and `storage_dead` give each local a range of the layout from the first point where it may be
 //!   live to the last, and a linear scan gives it the lowest registers that no overlapping range holds.
 //! - Above the locals: constants that an instruction needs in a register, and the frame of a call (its return
-//!   value, call info and arguments, `emit.beginCall`).
+//!   value, the call info with the callee slot, and the arguments; `FrameShape`).
 //! - Blocks are laid out by `mir.layout`. A `goto` to the next block is no jump. A jump forward is patched when its
 //!   target is placed, a jump back is a backward `jump` (a checkpoint, `Chunk.pushJumpBackTo`).
 
@@ -30,7 +30,7 @@ const LocalId = mir.LocalId;
 const BlockId = mir.BlockId;
 
 /// Generates a function block through the MIR. Returns false when the lowering does not cover the function: the
-/// tree generator generates it then.
+/// caller generates it another way (`codegen.genFuncBlock`).
 pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
     const cache = &c.compiler.mir_cache;
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .func, stmt.func, stmt.base.node);
@@ -55,8 +55,8 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
     return true;
 }
 
-/// Generates the main block of a chunk through the MIR, like `bc_gen.mainBlock`. Returns false when the lowering
-/// does not cover it.
+/// Generates the main block of a chunk through the MIR: its locals in the main frame, `end` at the end, and
+/// `ByteCodeBuffer.main_pc` · `mainStackSize`. Returns false when the lowering does not cover it.
 pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
     const cache = &c.compiler.mir_cache;
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .main, null, stmt.base.node);
@@ -212,8 +212,8 @@ const Want = struct {
 const none_block = std.math.maxInt(BlockId);
 
 /// Where a call puts things, from the first register of its frame: the return slot, the call info with the callee
-/// slot (`emit.beginCall`), the receiver of a trait object or the pointer of an extern function, then the
-/// arguments.
+/// slot (four registers, `vm.c` `CALL`), the receiver of a trait object or the pointer of an extern function, then
+/// the arguments.
 const FrameShape = struct {
     ret_t: *cy.Type,
     /// The registers of the return slot: a generator's also holds the `?T` of its `yield`s (`emit.callRetSlotType`).
@@ -332,7 +332,8 @@ const Gen = struct {
         self.cache.init_fields = self.init_fields;
     }
 
-    /// A frame in `Chunk.funcs_debug` for each inline site, like `bc_gen.gen_inline_call` adds.
+    /// A frame in `Chunk.funcs_debug` for each inline site: a stack trace shows the inlined function as a frame
+    /// (`docs/decisions/project_bc_inline.md`).
     fn initSites(self: *Gen) !void {
         const c = self.c;
         const sites = self.body.inline_sites.items;
@@ -450,8 +451,8 @@ const Gen = struct {
                 if (side) try self.checkSideUses(b);
             }
             if (side and self.isPad(b)) {
-                // The pads are side code (`mir.layout`). A cancelled frame is found at the start of its pad while the pads of the frames above it run
-                // (`bc_gen.gen_cancel_pads`).
+                // The pads are side code (`mir.layout`). A cancelled frame is found at the start of its pad while the
+                // pads of the frames above it run.
                 try self.setSiteLayout(null, &.{}, 0);
                 try emit.push_site_ptr_layout(c, self.block_pc[b]);
             }
@@ -1033,8 +1034,8 @@ const Gen = struct {
     }
 
     /// The first register above the locals whose storage may be live at the point being generated: where scratch
-    /// registers and a call frame start. A local that has ended can be overwritten (the tree generator reuses the
-    /// registers of popped temporaries the same way), so a frame is no larger than its live locals need.
+    /// registers and a call frame start. A local that has ended can be overwritten, so a frame is no larger than
+    /// its live locals need.
     fn liveTop(self: *Gen) Reg {
         var end: usize = self.c.cur_proc.reg_end;
         var it = self.live.iterator(.{});
@@ -1076,7 +1077,7 @@ const Gen = struct {
     };
 
     /// Where the value of a place is. A local keeps a struct in its registers with the struct's memory layout, so a
-    /// field that covers whole registers is in registers (`bc_gen.local_field_reg`). Another field of a local is
+    /// field that covers whole registers is in registers. Another field of a local is
     /// reached through the local's address, which goes to a scratch register. After a `deref` the place is behind the
     /// pointer: a pointer in registers is used where it is, one in memory is loaded into a scratch register.
     fn locate(self: *Gen, p: mir.Place, node: *ast.Node) !Loc {
@@ -1115,7 +1116,7 @@ const Gen = struct {
                 },
                 .captured => |cap| {
                     // The first projection of the closure (`mir.verify`): the value is read into a scratch
-                    // register (`bc_gen.gen_captured`). It is one register, a `^T` or a borrow.
+                    // register. It is one register, a `^T` or a borrow.
                     if (in_mem or off != 0) return error.Unexpected;
                     const reg = try self.takeScratch(1);
                     try c.pushCode(.captured, &.{ reg, base, cap.idx }, node);
@@ -1134,7 +1135,7 @@ const Gen = struct {
         return .{ .mem = .{ .ptr = ptr, .off = @intCast(off) } };
     }
 
-    /// The address of a place (`bc_gen.genAddressOf2`, `genAddressOfField`): a local's registers, a register-aligned
+    /// The address of a place: a local's registers, a register-aligned
     /// field of a local, or a pointer plus the field's offset.
     fn genAddressOf(self: *Gen, dst: Reg, p: mir.Place, node: *ast.Node) !void {
         const c = self.c;
@@ -1196,7 +1197,7 @@ const Gen = struct {
         }
     }
 
-    /// Loads a constant like the tree generator's `gen_const*`: `const_16` writes the whole register and `const_32`
+    /// Loads a constant: `const_16` writes the whole register and `const_32`
     /// only the lower 32 bits, so a 64-bit type takes `const_64` past 16 bits.
     fn loadConst(self: *Gen, dst: Reg, k: mir.Const, node: *ast.Node) !void {
         const c = self.c;
@@ -1250,7 +1251,7 @@ const Gen = struct {
         switch (try self.locate(place, node)) {
             .reg => |r| try self.genAssign(t, r, rv, node),
             .mem => |m| {
-                // `p.* = v`: the value is made in scratch registers and stored (`bc_gen.gen_set_deref`). A local's
+                // `p.* = v`: the value is made in scratch registers and stored. A local's
                 // value is stored from its registers.
                 const src = switch (rv) {
                     .use => |op| try self.operandReg(op, node),
@@ -1265,7 +1266,7 @@ const Gen = struct {
         }
     }
 
-    /// `bc_gen.genCallIntrinsic`. The operands are pointers in registers.
+    /// A `str` function that is one instruction (`mir.Intrinsic`). The operands are pointers in registers.
     fn genIntrinsic(self: *Gen, dest: ?mir.Place, kind: mir.Intrinsic, args: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
         var regs: [2]Reg = undefined;
@@ -1279,8 +1280,8 @@ const Gen = struct {
     }
 
     /// The number of assignments right after `stmts[i]` that only pass its value on: `b = move a` or
-    /// `b = bitcast move a` of a temporary `a`, with `b` as large as `a`. The value is made in the last one's place,
-    /// as the tree generator passes a destination down through `bitcast` (`bc_gen.gen_bitcast`). A moved temporary
+    /// `b = bitcast move a` of a temporary `a`, with `b` as large as `a`. The value is made in the last one's place:
+    /// a `bitcast` keeps the bits, so no copy is needed. A moved temporary
     /// is not read again, and the value is made by one instruction, or by `genInit`, which reads every operand
     /// before it writes, so the place can also be an operand.
     fn forwardLen(self: *Gen, stmts: []const mir.Stmt, i: usize) usize {
@@ -1362,7 +1363,7 @@ const Gen = struct {
                 }
             },
             .lift => |l| {
-                // `bc_gen.gen_lift`: the value is read before the box is made, so `dst` can hold the operand.
+                // The value is read before the box is made, so `dst` can hold the operand.
                 const child_t = body.operandType(l.operand).?;
                 const src = try self.operandReg(l.operand, node);
                 const box = try self.takeScratch(1);
@@ -1389,7 +1390,7 @@ const Gen = struct {
                     },
                     .i2f => {
                         const src = try self.operandReg(x.operand, node);
-                        // The upper bits of a narrow int register are undefined (`bc_gen.gen_i2f`).
+                        // The upper bits of a narrow int register are undefined.
                         switch (from_t.kind()) {
                             .int => {
                                 const bits = from_t.cast(.int).bits;
@@ -1425,21 +1426,21 @@ const Gen = struct {
             .closure => |cl| try self.genClosure(dst, cl.func, cl.captures, cl.type, cl.pinned, node),
             .global_addr => |g| try emit.pushGlobalAddr(c, dst, g.sym, node),
             .trait_obj => |t| {
-                // `bc_gen.gen_trait`: `dst` gets the vtable, `dst + 1` the receiver.
+                // A trait object: `dst` gets the vtable, `dst + 1` the receiver.
                 const src = try self.operandReg(t.operand, node);
                 const key = emit.VtableKey{ .type = t.impl_t.id(), .trait = t.generic_t.base.id() };
                 const vtable_idx = c.compiler.gen_vtables.get(key) orelse return error.Unexpected;
                 try c.pushFCode(.trait, &.{ dst, src, @intCast(t.type.id()), @intCast(vtable_idx) }, node);
             },
             .func_union => |f| {
-                // `bc_gen.genFuncUnion`
+                // A function pointer boxed as a function union.
                 const src = try self.operandReg(f.operand, node);
                 try c.pushFCode(.fn_union, &.{ dst, src, @intCast(f.type.id()) }, node);
             },
         }
     }
 
-    /// `bc_gen.gen_lambda`: the closure reads each captured value from its register when it is made. A `move`
+    /// A lambda: the closure reads each captured value from its register when it is made. A `move`
     /// operand is a new `^T` that the closure takes over (`Heap.owned_capture_bit`).
     fn genClosure(self: *Gen, dst: Reg, func: *cy.Func, captures: []const mir.Operand, t: *cy.Type, pinned: bool, node: *ast.Node) !void {
         const c = self.c;
@@ -1459,11 +1460,11 @@ const Gen = struct {
         for (regs, 0..) |r, i| c.buf.ops.items[start + 7 + i].val = r;
     }
 
-    /// A struct's fields into the registers from `dst` (`bc_gen.gen_init`). Every operand is read before a field is
+    /// A struct's fields into the registers from `dst`. Every operand is read before a field is
     /// written: one can be in the destination (`s = {x=s.y, y=s.x}`). Fields that cover whole registers are moved
     /// there; otherwise the fields are stored through the address of `dst` with the gaps zeroed.
-    /// `lift` of an `init` (`bc_gen.gen_lift`): the operands are read, then the box is made and the fields are
-    /// stored into it. The tree generator makes the box first: a cancel while a field is computed leaks it (N-67).
+    /// `lift` of an `init`: the operands are read, then the box is made and the fields are
+    /// stored into it. A box made first would leak when a cancel comes while a field is computed (N-67).
     fn genInitBox(self: *Gen, t: *cy.Type, dst: Reg, ops: []const mir.Operand, node: *ast.Node) !void {
         const c = self.c;
         const fields = try self.initFields(t, ops);
@@ -1476,7 +1477,7 @@ const Gen = struct {
         try emit.push_mov(c, dst, box, 1, node);
     }
 
-    /// The fields that the operands of an `init` go to (`bc_gen.gen_init_to`). Valid until the next call.
+    /// The fields that the operands of an `init` go to. Valid until the next call.
     fn initFields(self: *Gen, t: *cy.Type, ops: []const mir.Operand) ![]const cy.types.Field {
         const alloc = self.c.alloc;
         const buf = &self.init_fields;
@@ -1573,14 +1574,13 @@ const Gen = struct {
         try emit.push_struct_init_to(c, ptr, t.size(), fields, regs, node);
     }
 
-    /// `t` is the type of the left operand, `res_t` the type of the result. Like the tree generator, the result type
+    /// `t` is the type of the left operand, `res_t` the type of the result. The result type
     /// decides overflow checks and the float width, the operand type the width of the extensions.
     fn genBinop(self: *Gen, dst: Reg, op: mir.BinOp, left: mir.Operand, right: mir.Operand, t: *cy.Type, res_t: *cy.Type, node: *ast.Node) !void {
         const c = self.c;
         const ovf_bits = emit.ovfBits(res_t);
-        // `a + k` with a small constant is one `add_i16` (`bc_gen.gen_add`), `a && k` one `and_64` (`gen_and`). The
-        // tree generator does this for a 64-bit constant (`const64`) only: the immediate is not extended from a
-        // narrower width.
+        // `a + k` with a small constant is one `add_i16`, `a && k` one `and_64`. Only for a 64-bit constant
+        // (`const64`): the immediate is not extended from a narrower width.
         if (right == .constant and right.constant.type.size() == 8) {
             const k = right.constant.bits;
             switch (op) {
@@ -1657,7 +1657,7 @@ const Gen = struct {
         try self.c.pushFCode(code, &.{ dst, l, r }, node);
     }
 
-    /// `bc_gen.gen_width_binop`: the operands are extended in place from the int's width first.
+    /// A binary operator of a narrow int: the operands are extended in place from the int's width first.
     fn widthBin(self: *Gen, code: cy.OpCode, signed: bool, dst: Reg, l: Reg, r: Reg, t: *cy.Type, node: *ast.Node) !void {
         const c = self.c;
         const bits = switch (t.kind()) {
@@ -1676,7 +1676,8 @@ const Gen = struct {
         try self.bin(code, dst, l, r, node);
     }
 
-    /// `bc_gen.genCompare`, and `==` · `!=` as `bc_gen.genBinOp`.
+    /// A comparison of two operands of one type into a `bool`: `<` · `<=` · `>` · `>=` of numbers and pointers, and
+    /// `==` · `!=` of the types that `emit.pushCmp` compares.
     fn genCompare(self: *Gen, dst: Reg, cond_: ir.Condition, left: mir.Operand, right: mir.Operand, node: *ast.Node) !void {
         var cond = cond_;
         const c = self.c;
@@ -1746,8 +1747,8 @@ const Gen = struct {
                     try self.jumpTo(s.otherwise, next, node);
                 }
             },
-            // A cancel pad returns like the end of the function (`bc_gen.gen_ret` in `cancel_replay`).
-            // The main block ends the program (`bc_gen.gen_ret`).
+            // A cancel pad returns like the end of the function.
+            // The main block ends the program.
             .return_, .cancel_return => if (self.body.kind == .main) {
                 try c.pushCode(.end, &.{}, node);
             } else {
@@ -1768,7 +1769,7 @@ const Gen = struct {
                 }
                 try self.jumpTo(d.next, next, node);
             },
-            // `bc_gen.gen_ret_gen`. The deinit code starts right after the instruction (the layout puts it there) and
+            // The start of a generator ends: `ret_gen`. The deinit code starts right after the instruction (the layout puts it there) and
             // the first `next` goes on at the resume offset.
             .return_gen => |r| {
                 const pc = c.buf.ops.items.len;
@@ -1780,7 +1781,7 @@ const Gen = struct {
                 try c.pushFCode(.ret_gen, &.{ @intCast(box_t.id()), @intCast(reg_size), c.cur_proc.reg_end, 0 }, node);
                 try self.genResume(pc, 4, .resume_gen, r.resume_, r.deinit, next, node);
             },
-            // `bc_gen.gen_await`: the fiber's pc is the `await` itself, which runs again at a resume and reads the
+            // `await`: the fiber's pc is the `await` itself, which runs again at a resume and reads the
             // future's register again.
             .suspend_ => |s| if (s.kind == .await_) {
                 const reg = try self.operandReg(s.value orelse return error.Unexpected, node);
@@ -1801,7 +1802,7 @@ const Gen = struct {
                 if (s.cancel != .none) try self.cancel_sites.append(c.alloc, .{ .pc = pc, .cancel = s.cancel });
                 try self.jumpTo(s.resume_, next, node);
             } else {
-                // `bc_gen.gen_yield_stmt`, laid out like `return_gen`.
+                // `yield`: `ret_y`, laid out like `return_gen`.
                 const pc = c.buf.ops.items.len;
                 try c.pushCode(.ret_y, &.{ @intCast(s.ret_opt_t.?.reg_size()), 0, 0 }, node);
                 try self.genResume(pc, 2, .resume_y, s.resume_, s.deinit, next, node);
@@ -1830,7 +1831,7 @@ const Gen = struct {
         }
     }
 
-    /// `gen_next` · `gen_end` (`bc_gen.gen_gen_next`, `gen_gen_end`): the generator's frame runs above `base`, and its
+    /// `gen_next` · `gen_end`: the generator's frame runs above `base`, and its
     /// return slot is the `?T` at `ret`. Returns the pc of the instruction.
     fn genGenCall(self: *Gen, dest: ?mir.Place, callee: mir.Callee, node: *ast.Node) !u32 {
         const c = self.c;
@@ -1853,13 +1854,13 @@ const Gen = struct {
     }
 
     /// The call frame starts above the locals: the return value, the call info with the callee slot
-    /// (`emit.beginCall`), then the arguments.
+    /// (four registers, `FrameShape`), then the arguments.
     /// Returns the pc of the call instruction.
     fn genCall(self: *Gen, dest: ?mir.Place, callee: mir.Callee, args: []const mir.Operand, node: *ast.Node) !u32 {
         const c = self.c;
         if (callee == .gen_next or callee == .gen_end) return self.genGenCall(dest, callee, node);
         if (callee == .fiber_resume) {
-            // `bc_gen.gen_fiber_resume`: the fiber runs on its own stack, so this frame needs no pointer layout and
+            // `resume` of a fiber: the fiber runs on its own stack, so this frame needs no pointer layout and
             // no cancel site. The status goes straight to the destination.
             const fiber = try self.operandReg(callee.fiber_resume, node);
             const dst = if (dest) |d| self.placeReg(d) else try self.takeScratch(1);
@@ -1886,11 +1887,11 @@ const Gen = struct {
         for (args) |arg| args_size += emit.type_reg_size(self.body.operandType(arg).?);
         _ = try self.takeScratch(args_size);
         switch (callee) {
-            // A function value is in the callee slot (`emit.beginCall` with `hasCalleeValue`).
+            // A function value is in the callee slot.
             .ptr, .func_union => |op| try self.moveTo(base + 3, op, node),
-            // The trait object spans the callee slot and the receiver's (`bc_gen.gen_call_trait`).
+            // The trait object spans the callee slot and the receiver's.
             .trait => |t| try self.moveTo(base + 3, t.recv, node),
-            // The dispatch function's first argument (`bc_gen.genCallExternPtr`).
+            // The dispatch function's first argument.
             .extern_ptr => |op| try self.moveTo(base + 4, op, node),
             else => {},
         }
@@ -1905,7 +1906,7 @@ const Gen = struct {
         // The receiver of a `&Dyn[T]` can point into the stack.
         try self.setSiteLayout(if (callee == .trait) callee.trait.recv else null, args, args_reg);
         // The callee writes its result to the return slot: a borrow there must be patched when the stack moves
-        // before it is read, as the tree generator's `reserve_reg` marks it.
+        // before it is read.
         try self.markSiteSlot(ret_t, ret);
         const pc: u32 = @intCast(c.buf.ops.items.len);
         switch (callee) {
@@ -1914,7 +1915,7 @@ const Gen = struct {
                 if (dest != null and func.type == .hostFunc) try emit.push_chk_err_set(c, ret, func, node);
             },
             .ptr, .func_union => {
-                // `bc_gen.gen_call_ptr`, `gen_call_union`
+                // A function pointer or a function union in the callee slot.
                 try c.pushFCode(if (callee == .ptr) .call_ptr else .call_union, &.{base}, node);
                 try emit.push_site_ptr_layout(c, pc);
                 if (dest != null) try emit.push_chk_err_set_dyn_reg(c, ret, ret_t, node);
@@ -1937,8 +1938,8 @@ const Gen = struct {
         return pc;
     }
 
-    /// `release` of the counted pointer at `place`, and on the last one a call of `deinit` with the object
-    /// (`bc_gen.pushRelease`). Returns the pc of the call: the destructor runs under this frame.
+    /// `release` of the counted pointer at `place`, and on the last one a call of `deinit` with the object.
+    /// Returns the pc of the call: the destructor runs under this frame.
     fn genDrop(self: *Gen, place: mir.Place, optional: bool, deinit_fn: *cy.Func, node: *ast.Node) !u32 {
         const c = self.c;
         const reg = try self.operandReg(.{ .copy = place }, node);
@@ -1962,8 +1963,7 @@ const Gen = struct {
     /// local that shares its registers with another is live only where that one is not. In the side code two such
     /// locals can both be marked: the side code reads neither, and a register is patched only when its value points
     /// into the old stack. The call frame above the locals is
-    /// the callee's, but its arguments are marked too, as the tree generator's temporaries are: a host function
-    /// has no layout of its own. `trait_obj` is the trait object of a trait call, in the two registers before
+    /// the callee's, but its arguments are marked too: a host function has no layout of its own. `trait_obj` is the trait object of a trait call, in the two registers before
     /// `args_reg` (`genCall`).
     fn setSiteLayout(self: *Gen, trait_obj: ?mir.Operand, args: []const mir.Operand, args_reg: usize) !void {
         const c = self.c;

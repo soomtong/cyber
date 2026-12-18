@@ -575,8 +575,8 @@ fn semaCallFuncSymRecInner(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, r
     }
 }
 
-/// A call site inside a loop marks the callee hot. bc_gen then inlines at the sites in the callee's body
-/// as if they were in a loop (`inline_cost_fits`).
+/// A call site inside a loop marks the callee hot. The code generator then inlines at the sites in the callee's body
+/// as if they were in a loop (`inline_policy`).
 pub fn markHotCall(c: *cy.Chunk, func: *cy.Func) void {
     if (c.semaProcs.items.len > 0 and c.loopBlock(c.proc().block_start) != null) {
         func.info.bc_hot = true;
@@ -872,7 +872,7 @@ pub fn semaCancelHoist(c: *cy.Chunk) !void {
 
 /// Attaches a cancel pad to the IR node at `key` (a call expr, a `suspend_` or an `await_` stmt): the
 /// statements that a `return` at this point would run to destruct the proc's locals, and a return without a
-/// value. bc_gen emits the pad after the function body and records the site in `ByteCodeBuffer.cancel_table`.
+/// value. The code generator emits the pad after the function body and records the site in `ByteCodeBuffer.cancel_table`.
 /// `Fiber.cancel` sends every frame of a suspended fiber to the pad of the site it is at, so the frames
 /// release what they own from the top down and the fiber ends. Nothing runs on the normal path.
 /// Consecutive sites with the same live locals share a pad.

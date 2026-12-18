@@ -3,8 +3,7 @@
 //!
 //! `forwardAddrs`: a local that only ever holds the address of one local `x` (`p = &x`, `p = &&x`, `p = raw &x`, or a
 //! copy or `bitcast` of such a local) makes `p.*.f` the place `x.f`: the generator reads a register field of `x`
-//! instead of loading through the pointer, like the tree generator's `addr_of_local_arg` for an inlined `&x`
-//! argument. A local whose only reads were such places loses its writes, and so on along the copies.
+//! instead of loading through the pointer (an inlined `&x` argument is the common case). A local whose only reads were such places loses its writes, and so on along the copies.
 
 const std = @import("std");
 const cy = @import("cyber.zig");

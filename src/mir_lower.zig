@@ -7,16 +7,16 @@
 //! Covered now: functions, generators, lambdas and the main block whose locals, parameters, temporaries and
 //! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
 //! no cleanup, with locals, fields, `p.*`, `init`, `if`, `switch`, `loop`, range `for`, `block`, `break`, `continue`,
-//! direct calls of user and host functions, and the scalar operators. A call that the tree generator would inline is
-//! inlined here too (`lowerInline`, step 2 of the plan): the callee's tree IR body is lowered in place of the call.
+//! direct calls of user and host functions, and the scalar operators. A call that `inline_policy` allows is inlined
+//! (`lowerInline`, step 2 of the plan): the callee's tree IR body is lowered in place of the call.
 //!
 //! How the tree IR maps:
 //! - A tree IR local id is a slot that `pop_locals` and the end of a block give back, so the ids are mapped to
 //!   MIR locals through a stack (`ir_locals`). Each `declare_local` makes a new MIR local.
 //! - The end of a scope, `pop_locals`, `break` and `continue` end the storage of the locals they leave
 //!   (`storage_dead`). A temporary lives until the end of its statement.
-//! - `break` and `continue` name a block by its depth from the function's block (`ir.Break.block_offset`), as the
-//!   tree generator counts `pushBlock`: the function, `if` and `switch` bodies, loops and `block`.
+//! - `break` and `continue` name a block by its depth from the function's block (`ir.Break.block_offset`), counting
+//!   the function, `if` and `switch` bodies, loops and `block`.
 //! - Statements after a `return`, `break`, `continue` or `trap` in the same list can not run and are not lowered.
 
 const std = @import("std");
@@ -131,7 +131,7 @@ const Pad = struct {
     next: ?BlockId,
 };
 
-/// A call whose callee body is being lowered in place of the call (`lowerInline`), like `bc_gen.InlineCtx`.
+/// A call whose callee body is being lowered in place of the call (`lowerInline`).
 const InlineCtx = struct {
     parent: ?*InlineCtx,
     func: *cy.Func,
@@ -188,7 +188,7 @@ const Lowerer = struct {
     /// Loops around the statements being lowered, those of inlined bodies included (`Proc.loop_depth`).
     loop_depth: u32 = 0,
     /// Statement lists around the statements being lowered that end with a call that does not return
-    /// (`bc_gen.stmts_end_in_never`): an error path, whose calls are not inlined.
+    /// (`inline_policy.stmts_end_in_never`): an error path, whose calls are not inlined.
     cold_depth: u32 = 0,
     /// In a pad of an inlined body: the pad of the inlined call, which the pad's `ret` goes on to.
     pad_next: ?BlockId = null,
@@ -299,18 +299,18 @@ const Lowerer = struct {
             .set_deref => {
                 const data = stmt.cast(.set_deref);
                 if (!isValue(data.right.type) and !isVoid(data.right.type)) return error.MirUnsupported;
-                // The pointer first, then the value (`bc_gen.gen_set_deref`).
+                // The pointer first, then the value.
                 if (data.ptr.type.getRefLikeChild() != data.right.type) return error.MirUnsupported;
                 try self.lowerInto(try self.lowerDerefOf(data.ptr), data.right);
             },
             .set_field => {
-                // The receiver first, then the value (`bc_gen.gen_set_field`).
+                // The receiver first, then the value.
                 const data = stmt.cast(.set_field);
                 if ((!isValue(data.right.type) and !isVoid(data.right.type)) or data.field.code != .field) return error.MirUnsupported;
                 try self.lowerInto(try self.lowerPlace(data.field), data.right);
             },
             .set_global => {
-                // The address first, then the value (`bc_gen.gen_set_global`).
+                // The address first, then the value.
                 const data = stmt.cast(.set_global);
                 // `global foo int = panic('boom')`: the call does not return, nothing is written.
                 if (data.expr.type.kind() == .never and isCall(data.expr)) {
@@ -355,8 +355,8 @@ const Lowerer = struct {
                 }
             },
             .ret_gen => {
-                // The start of a generator ends here: the frame is copied to the heap and the generator returned
-                // (`bc_gen.gen_ret_gen`). The first `next` goes on with the statements after it.
+                // The start of a generator ends here: the frame is copied to the heap and the generator returned.
+                // The first `next` goes on with the statements after it.
                 const data = stmt.cast(.ret_gen);
                 const deinit = try self.lowerSideCode(data.deinit_head);
                 const resume_ = try self.body.addBlock();
@@ -369,7 +369,7 @@ const Lowerer = struct {
                 self.cur = resume_;
             },
             .yield => {
-                // `bc_gen.gen_yield_stmt`: the value is in the return slot (`set_ret`).
+                // `yield`: the value is in the return slot (`set_ret`).
                 const data = stmt.cast(.yield);
                 if (data.end) {
                     self.terminate(.{ .yield_end = data.ret_opt_t }, node);
@@ -386,7 +386,7 @@ const Lowerer = struct {
                 }
             },
             .await_ => {
-                // `bc_gen.gen_await`: a fiber whose future is not done gives control back, and a resume runs the
+                // `await`: a fiber whose future is not done gives control back, and a resume runs the
                 // `await` again. The future's register is read again then: its temporary lives until the statement's
                 // end, in the resume block.
                 const op = try self.lowerOperand(stmt.cast(.await_).expr);
@@ -445,7 +445,7 @@ const Lowerer = struct {
                 self.terminate(.unreachable_, node);
             },
             .release => {
-                // `bc_gen.gen_release`: the last release runs the destructor in this frame.
+                // The last release runs the destructor in this frame.
                 const data = stmt.cast(.release);
                 const local = try self.irLocal(data.reg);
                 const t = self.body.locals.items[local].type;
@@ -464,7 +464,7 @@ const Lowerer = struct {
                 self.cur = next;
             },
             .nop_label => {
-                // The label of a pad belongs to the chunk that analyzed it (`bc_gen.gen_nop_label`), and so does the
+                // The label of a pad belongs to the chunk that analyzed it, and so does the
                 // label of an inlined body.
                 if (self.in_pad or self.inline_ctx != null) return;
                 const data = stmt.cast(.nop_label);
@@ -477,7 +477,7 @@ const Lowerer = struct {
     }
 
     fn lowerIf(self: *Lowerer, stmt: *ir.IfBlock, temps_start: usize, node: *ast.Node) Error!void {
-        // `if !x` tests `x` for false, like the tree generator's `jump_t` (`push_cond_miss_jump`).
+        // `if !x` tests `x` for false: one conditional jump, no `lnot`.
         var cond = stmt.cond_expr;
         var then_value: u64 = 1;
         if (cond.code == .unary_op and cond.cast(.unary_op).op == .lnot) {
@@ -505,7 +505,7 @@ const Lowerer = struct {
         self.cur = after;
     }
 
-    /// `switch` (`bc_gen.gen_switch_stmt`): the conditions of the cases are tested in order. A condition runs its
+    /// `switch`: the conditions of the cases are tested in order. A condition runs its
     /// statements, then tests its value: a match goes to the case's body, a miss to the next condition. The
     /// matches of a case with `fallthrough` go to the body of the next case. A body ends at the block after the
     /// `switch`.
@@ -520,7 +520,7 @@ const Lowerer = struct {
         // The match blocks of the cases since the last body: a `fallthrough` case sends them to the next body.
         var matches: std.ArrayList(BlockId) = .empty;
         for (cases) |case_e| {
-            // The cases after an `else` can not run (the tree generator still generates them).
+            // The cases after an `else` can not run.
             if (self.cur == null) break;
             const case_n = case_e.node;
             const case = case_e.cast(.switch_case);
@@ -584,8 +584,7 @@ const Lowerer = struct {
         try self.lowerStmts(stmt.body_head);
         self.loop_depth -= 1;
         if (self.cur != null) {
-            // The tree generator has no jump back at the end of a loop body: the body ends with a `continue`.
-            // One that does not falls out of the loop.
+            // In the tree IR a loop body ends with a `continue`: a body that does not falls out of the loop.
             try self.killLocalsFrom(self.topScope().local_start);
             const exit = try self.breakTarget(self.scopes.items.len - 1);
             self.terminate(.{ .goto = exit }, node);
@@ -594,7 +593,7 @@ const Lowerer = struct {
         self.cur = scope.brk;
     }
 
-    /// `for a..b |i|`, `for (a..b).step_by(k) |i|` (`bc_gen.gen_for_range_stmt`):
+    /// `for a..b |i|`, `for (a..b).step_by(k) |i|`:
     ///
     ///     counter = a; end = b; step = k
     ///   head:
@@ -694,8 +693,7 @@ const Lowerer = struct {
     /// Evaluates `expr` into `place`.
     fn lowerInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
         const place_t = self.body.placeType(place).?;
-        // A `void` place takes no value: the expression runs for its effects, as the tree generator gives it a
-        // register of no size (`bc_gen.gen_void`). A call that does not return (`r !else panic(..)` of a `!void`)
+        // A `void` place takes no value: the expression runs for its effects. A call that does not return (`r !else panic(..)` of a `!void`)
         // can be given to it too.
         if (isVoid(place_t) and (place_t == expr.type or expr.type.kind() == .never)) return self.lowerVoid(expr);
         // A call that does not return (`x = r !else panic(..)`): no value reaches the place.
@@ -708,7 +706,7 @@ const Lowerer = struct {
             return self.assign(place, .{ .cast = .{ .op = .bitcast, .operand = op, .to = place_t } }, expr.node);
         }
         if (expr.code == .retain) {
-            // The value, then +1 on its count (`bc_gen.gen_retain`).
+            // The value, then +1 on its count.
             const child = expr.cast(.retain).expr;
             if (!isCounted(child.type)) return error.MirUnsupported;
             try self.lowerInto(place, child);
@@ -735,8 +733,7 @@ const Lowerer = struct {
             .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end, .fiber_resume => return self.lowerAnyCall(expr, null),
             .voidv => return,
             .field, .case => if (expr.type.size() == 0 and !isVoid(expr.type)) {
-                // Nothing is read: only the record's root runs, as in `bc_gen.gen_field` (`fold_rec_offset`)
-                // and `gen_case`. A `!void` that is unwrapped and dropped is this.
+                // Nothing is read: only the record's root runs. A `!void` that is unwrapped and dropped is this.
                 var rec = expr;
                 while (!rec.type.isRefLike()) {
                     rec = switch (rec.code) {
@@ -756,7 +753,7 @@ const Lowerer = struct {
     }
 
     /// Evaluates a `void` expression. No value is kept: a read of a `void` local or through a `Ptr[void]` reads
-    /// nothing, as in the tree generator (`gen_void`, `gen_deref` and `gen_field` of a type with no size).
+    /// nothing, and so does a field or a `p.*` of a type with no size.
     fn lowerVoid(self: *Lowerer, expr: *ir.Expr) Error!void {
         errdefer if (self.fail == null) {
             self.fail = @tagName(expr.code);
@@ -847,10 +844,10 @@ const Lowerer = struct {
             .local, .const8, .const16, .const32, .const64, .truev, .falsev, .field, .case, .captured => {
                 return .{ .use = try self.lowerOperand(expr) };
             },
-            // Read through its address (`bc_gen.gen_global`).
+            // Read through its address.
             .global => return .{ .use = .{ .copy = try self.lowerPlace(expr) } },
             .deref => {
-                // `(&x).*` of a value local is `x` (`bc_gen.gen_deref`).
+                // `(&x).*` of a value local is `x`.
                 const inner = expr.cast(.deref).expr;
                 if (inner.code == .address_of) {
                     const x = inner.cast(.address_of).expr;
@@ -865,7 +862,7 @@ const Lowerer = struct {
                 const args = data.args[0..data.nargs];
                 switch (expr.type.kind()) {
                     .option, .result, .choice => return self.lowerInitCase(expr.type, args),
-                    // A C union: one case at offset 0, no tag (`bc_gen.gen_init_to`).
+                    // A C union: one case at offset 0, no tag.
                     .c_union => {
                         if (args.len != 1 or args[0].code != .init_case) return error.MirUnsupported;
                         const case = args[0].cast(.init_case);
@@ -883,8 +880,7 @@ const Lowerer = struct {
                         const ops = try self.lowerArgs(args);
                         return .{ .aggregate = .{ .kind = .init, .type = expr.type, .operands = ops } };
                     },
-                    // `[..N]T`: the length, then the elements (`sema_init.semaInitPartialVector`). The rest is zeroed
-                    // (`bc_gen.gen_init_to`).
+                    // `[..N]T`: the length, then the elements (`sema_init.semaInitPartialVector`). The rest is zeroed.
                     .partial_vector => {
                         const vec = expr.type.cast(.partial_vector);
                         if (args.len == 0 or args.len - 1 > vec.n or expr.type.size() > std.math.maxInt(u16)) return error.MirUnsupported;
@@ -911,24 +907,24 @@ const Lowerer = struct {
                 return .{ .aggregate = .{ .kind = .init_zero, .type = expr.type } };
             },
             .string => {
-                // A `str` literal, or the address of a zero-terminated one (`bc_gen.gen_string`).
+                // A `str` literal, or the address of a zero-terminated one.
                 if (expr.type.id() != bt.Str and !expr.type.isPointer()) return error.MirUnsupported;
                 return .{ .string = .{ .str = expr.cast(.string).raw(), .type = expr.type } };
             },
             .unwrap_nz => {
-                // The payload of a `?^T`, with a panic for none (`bc_gen.genUnwrapNZ`).
+                // The payload of a `?^T`, with a panic for none.
                 const opt = expr.cast(.unwrap_nz).option;
                 if (!isZeroUnion(opt.type) or !isWord(expr.type)) return error.MirUnsupported;
                 return .{ .cast = .{ .op = .unwrap_nz, .operand = try self.lowerOperand(opt), .to = expr.type } };
             },
             .unwrap_addr => {
-                // `bc_gen.genUnwrapAddr`
+                // The address of a choice's payload behind a pointer, with a panic for another case.
                 const data = expr.cast(.unwrap_addr);
                 // The choice is behind a pointer: a borrow, or a `^T` (`res.root.?.!root`), which is only read.
                 if (!isScalar(data.choice.type) and !data.choice.type.isRefPointer()) return error.MirUnsupported;
                 return .{ .unwrap_addr = .{ .operand = try self.lowerOperand(data.choice), .tag = data.tag, .type = expr.type } };
             },
-            // A value with no content: no code (`bc_gen.gen_undef`).
+            // A value with no content: no code.
             .undef => return .{ .undef = expr.type },
             .func_ptr => {
                 // `bc_emit.gen_funcptr2`
@@ -940,7 +936,7 @@ const Lowerer = struct {
                 return .{ .func_ptr = .{ .func = func, .type = expr.type } };
             },
             .lambda => {
-                // `bc_gen.gen_lambda`: a function pointer, or a closure of the captured locals.
+                // A lambda: a function pointer, or a closure of the captured locals.
                 const data = expr.cast(.lambda);
                 if (data.numCaptures == 0) {
                     if (expr.type.kind() != .func_ptr) return error.MirUnsupported;
@@ -967,7 +963,7 @@ const Lowerer = struct {
                 return .{ .closure = .{ .func = data.func, .captures = ops, .type = expr.type, .pinned = data.pinned_closure } };
             },
             .trait => {
-                // `bc_gen.gen_trait`: the vtable of the implementation, then the receiver.
+                // A trait object: the vtable of the implementation, then the receiver.
                 const data = expr.cast(.trait);
                 if (!isWord(data.ref.type) or !isValue(data.ref.type)) return error.MirUnsupported;
                 return .{ .trait_obj = .{
@@ -978,13 +974,13 @@ const Lowerer = struct {
                 } };
             },
             .func => {
-                // A function pointer boxed as a function union (`bc_gen.genFuncUnion`).
+                // A function pointer boxed as a function union.
                 const child = expr.cast(.func).expr;
                 if (child.type.kind() != .func_ptr) return error.MirUnsupported;
                 return .{ .func_union = .{ .operand = try self.lowerOperand(child), .type = expr.type } };
             },
             .bitcast => {
-                // The same bits as another type (`bc_gen.gen_bitcast`).
+                // The same bits as another type.
                 const child = expr.cast(.bitcast).expr;
                 if (!isValue(child.type)) return error.MirUnsupported;
                 // Scalars are in one register each. A struct is moved by its registers.
@@ -994,7 +990,7 @@ const Lowerer = struct {
                 return .{ .cast = .{ .op = .bitcast, .operand = try self.lowerOperand(child), .to = expr.type } };
             },
             .lift => {
-                // A new heap box with the value moved in (`bc_gen.gen_lift`).
+                // A new heap box with the value moved in.
                 const child = expr.cast(.lift).child;
                 if (expr.type.getRefLikeChild() != child.type) return error.MirUnsupported;
                 if (child.code == .init and child.type.kind() == .struct_t and child.type.size() == 0) {
@@ -1017,7 +1013,7 @@ const Lowerer = struct {
         switch (expr.code) {
             .add => {
                 // `a + i * k` with a small constant `k` is the address of an element: no overflow check on the
-                // `+` (`bc_gen.gen_add`).
+                // `+`.
                 const data: *ir.BinOp2 = @ptrCast(@alignCast(expr));
                 const r = data.right;
                 if (r.code == .mul or (r.code == .imul and bc_emit.ovfBits(expr.type) == null)) {
@@ -1062,7 +1058,7 @@ const Lowerer = struct {
                 if (data.left.type != data.leftT or data.right.type != data.rightT) return error.MirUnsupported;
                 switch (data.op) {
                     .pow => {
-                        // `bc_gen.genBinOp` has no float `**` opcode (`getFloatOpCode`).
+                        // There is no float `**` opcode.
                         if (data.leftT != self.c.sema.i64_t) return error.MirUnsupported;
                         return self.binop2(.pow, data.left, data.right);
                     },
@@ -1100,8 +1096,8 @@ const Lowerer = struct {
                 const left = try self.lowerLeft(data.left, data.right);
                 var right = try self.lowerOperand(data.right);
                 if (data.left.type != data.right.type) {
-                    // A range case compares a narrow control with an `int` constant. The tree generator extends
-                    // both registers by the width of the left (`bc_gen.genCompare`): the constant is given that type.
+                    // A range case compares a narrow control with an `int` constant. Both registers are
+                    // extended by the width of the left: the constant is given that type.
                     if (right != .constant or intBits(data.left.type) == 0 or intBits(data.right.type) == 0) return error.MirUnsupported;
                     right.constant.type = data.left.type;
                 }
@@ -1130,13 +1126,13 @@ const Lowerer = struct {
                 }
             },
             .address_of => {
-                // `&(as[T] x)` is the address of `x` (`bc_gen.genAddressOf2`).
+                // `&(as[T] x)` is the address of `x`.
                 var inner = expr.cast(.address_of).expr;
                 while (inner.code == .bitcast) inner = inner.cast(.bitcast).expr;
                 switch (inner.code) {
-                    // `&G` (`bc_gen.gen_addr_global`).
+                    // `&G`.
                     .global => return .{ .global_addr = .{ .sym = inner.cast(.global).sym, .type = expr.type } },
-                    // `&x` of a local: its registers (`bc_gen.genAddressOf2`).
+                    // `&x` of a local: its registers.
                     .local => {
                         const local = try self.irLocal(inner.cast(.local).id);
                         if (self.body.locals.items[local].type != inner.type) return error.MirUnsupported;
@@ -1152,7 +1148,7 @@ const Lowerer = struct {
                         return .{ .cast = .{ .op = .bitcast, .operand = op, .to = expr.type } };
                     },
                     // `&n.next.?` of a `?^T`: the payload is the option itself, after the check that it is not
-                    // `none` (`bc_gen.genAddressOf2`, N-13).
+                    // `none` (N-13).
                     .unwrap_nz => {
                         const opt = inner.cast(.unwrap_nz).option;
                         if (!isZeroUnion(opt.type) or !isWord(inner.type)) return error.MirUnsupported;
@@ -1162,7 +1158,7 @@ const Lowerer = struct {
                         if (place.proj.len == 0) self.body.local_addrs = true;
                         return .{ .borrow = .{ .kind = borrowKind(expr.type), .place = place, .type = expr.type } };
                     },
-                    // `&x.f`, `&p.f`: the address of a field (`bc_gen.genAddressOfField`).
+                    // `&x.f`, `&p.f`: the address of a field.
                     .field, .case => {
                         const place = try self.lowerPlace(inner);
                         if (place.proj.len == 0) return error.MirUnsupported;
@@ -1192,10 +1188,10 @@ const Lowerer = struct {
     }
 
     /// The left operand of a binary operator. A value behind a pointer (or a global, behind its address) is read
-    /// before the right operand runs code, like the tree generator loads it (`bc_gen.gen_field`): sema orders such
+    /// before the right operand runs code: sema orders such
     /// reads around a call only when the call takes the pointer (`_seq`), and in `p.x + chg()` or `H.x + bump()` the
     /// call can change the value through an alias or the global. A local and a field of one are read where they
-    /// are used, like the tree generator reads their registers.
+    /// are used, in their registers.
     fn lowerLeft(self: *Lowerer, left_e: *ir.Expr, right_e: *ir.Expr) Error!Operand {
         const op = try self.lowerOperand(left_e);
         if (isPlainOperand(right_e)) return op;
@@ -1215,7 +1211,7 @@ const Lowerer = struct {
     }
 
     fn binop2(self: *Lowerer, op: mir.BinOp, left_e: *ir.Expr, right_e: *ir.Expr) Error!Rvalue {
-        // Pointer arithmetic has a result type unlike its operands (`bc_gen.gen_add`, `add_mul_i16`).
+        // Pointer arithmetic has a result type unlike its operands.
         if (left_e.type.isRefLike() or right_e.type.isRefLike()) return error.MirUnsupported;
         const left = try self.lowerLeft(left_e, right_e);
         const right = try self.lowerOperand(right_e);
@@ -1282,7 +1278,7 @@ const Lowerer = struct {
             .call => self.lowerCall(expr.cast(.call), dest),
             .call_ptr => {
                 const data = expr.cast(.call_ptr);
-                // An extern function pointer goes through a dispatch function (`bc_gen.genCallExternPtr`).
+                // An extern function pointer goes through a dispatch function.
                 const kind: std.meta.Tag(mir.Callee) = if (data.callee.type.cast(.func_ptr).sig.extern_) .extern_ptr else .ptr;
                 return switch (kind) {
                     inline .ptr, .extern_ptr => |k| self.lowerCallValue(expr, k, data.callee, data.args[0..data.nargs], dest),
@@ -1294,30 +1290,30 @@ const Lowerer = struct {
                 return self.lowerCallValue(expr, .func_union, data.callee, data.args[0..data.nargs], dest);
             },
             .call_trait => {
-                // `bc_gen.gen_call_trait`: the trait object, then the arguments after the receiver, which the trait
+                // A method of a trait object: the trait object, then the arguments after the receiver, which the trait
                 // object carries.
                 const data = expr.cast(.call_trait);
                 if (data.nargs == 0) return error.MirUnsupported;
                 return self.lowerCallValue(expr, .trait, data.trait, data.args[1..data.nargs], dest);
             },
-            // The generator's frame runs on this frame's stack (`bc_gen.gen_gen_next`, `gen_gen_end`).
+            // The generator's frame runs on this frame's stack.
             .gen_next => self.lowerCallValue(expr, .gen_next, expr.cast(.gen_next).gen, &.{}, dest),
             .gen_end => self.lowerCallValue(expr, .gen_end, expr.cast(.gen_end).gen, &.{}, dest),
-            // The fiber runs on its own stack (`bc_gen.gen_fiber_resume`).
+            // The fiber runs on its own stack.
             .fiber_resume => self.lowerCallValue(expr, .fiber_resume, expr.cast(.fiber_resume).expr, &.{}, dest),
             else => unreachable,
         };
     }
 
-    /// The cost of lowering the body of `func` in place of a call of it here, or `null` when the call stays a call. The
-    /// rules of the tree generator (`bc_gen.gen_call`, `inline_cost_fits`, `docs/decisions/project_bc_inline.md`): a
+    /// The cost of lowering the body of `func` in place of a call of it here, or `null` when the call stays a call. By
+    /// `inline_policy` and `docs/decisions/project_bc_inline.md`: a
     /// small body anywhere, a larger one at a hot site (in a loop, in a function that a loop calls, a self call) or with
     /// `#[inline]`. Not on an error path or in a cancel pad, not past the nesting and size limits, and not where a
     /// cancel would mix a destruction routine with other code.
     fn inlineCost(self: *Lowerer, func: *cy.Func) ?u32 {
         if (self.in_pad or self.cold_depth > 0) return null;
-        // An inlined body adds its registers to the frame. The tree generator stops at a frame size: the lowering
-        // counts the locals and temporaries alive here.
+        // An inlined body adds its registers to the frame. Inlining stops at a frame size
+        // (`inline_policy.inline_max_reg_end`): the lowering counts the locals and temporaries alive here.
         if (self.regEstimate() >= inline_policy.inline_max_reg_end) return null;
         if (!self.inlineKeepsCancel(func)) return null;
         const proc_func = self.body.func;
@@ -1353,8 +1349,7 @@ const Lowerer = struct {
         return n;
     }
 
-    /// Whether the frame here is a destruction routine all the way, the inlined bodies included
-    /// (`bc_gen.keep_chain`).
+    /// Whether the frame here is a destruction routine all the way, the inlined bodies included.
     fn keepChain(self: *Lowerer) bool {
         const compiler = self.c.compiler;
         const proc_func = self.body.func orelse return false;
@@ -1366,8 +1361,7 @@ const Lowerer = struct {
         return true;
     }
 
-    /// A cancel site in an inlined body needs all the parts of the frame to be destruction routines, or none
-    /// (`bc_gen.inline_keeps_cancel`).
+    /// A cancel site in an inlined body needs all the parts of the frame to be destruction routines, or none.
     fn inlineKeepsCancel(self: *Lowerer, func: *cy.Func) bool {
         const callee_keep = cy.sema_call.isCancelKeepFunc(self.c.compiler, func);
         if (self.keepChain()) {
@@ -1380,7 +1374,7 @@ const Lowerer = struct {
         return !cy.sema_call.destructMayRunScript(self.c, subject, 0);
     }
 
-    /// Lowers the body of the called function in place of the call (`bc_gen.gen_inline_call`). The arguments are
+    /// Lowers the body of the called function in place of the call. The arguments are
     /// evaluated like a call's and given to new locals for the parameters. The body's `set_ret` writes a temporary,
     /// which goes to `dest` after the body, and its `ret` goes on after the call. Its statements carry the new inline
     /// site, and a cancel inside it runs the body's pad and then the call's.
@@ -1405,7 +1399,7 @@ const Lowerer = struct {
             }
         }
 
-        // Each argument is evaluated into its parameter, as the tree generator evaluates it into its slot: no
+        // Each argument is evaluated into its parameter: no
         // temporary and no copy, and an argument is read before the next one runs (`lowerArgs`). The parameters
         // are the callee's IR locals only after the arguments, which are the caller's code.
         const param_ids = try self.alloc().alloc(LocalId, params.len);
@@ -1484,8 +1478,8 @@ const Lowerer = struct {
         }
     }
 
-    /// A call of a function value: a function pointer (`bc_gen.gen_call_ptr`), a function union
-    /// (`bc_gen.gen_call_union`) or a method of a trait object (`bc_gen.gen_call_trait`). The callee is evaluated
+    /// A call of a function value: a function pointer, a function union
+    /// or a method of a trait object. The callee is evaluated
     /// before the arguments.
     fn lowerCallValue(self: *Lowerer, expr: *ir.Expr, comptime kind: std.meta.Tag(mir.Callee), callee: *ir.Expr,
         args: []const *ir.Expr, dest: ?Place) Error!void {
@@ -1524,7 +1518,7 @@ const Lowerer = struct {
     }
 
     /// `init` of a choice, an option or a result: the tag, then the payload of the case (`init_case`) when it has
-    /// one (`bc_gen.gen_init_to`). `none` has `voidv` for the payload.
+    /// one. `none` has `voidv` for the payload.
     fn lowerInitCase(self: *Lowerer, t: *cy.Type, args: []const *ir.Expr) Error!Rvalue {
         if (args.len != 2) return error.MirUnsupported;
         var case: u32 = 0;
@@ -1548,7 +1542,7 @@ const Lowerer = struct {
         return .{ .aggregate = .{ .kind = .init_case, .type = t, .case = case, .operands = ops } };
     }
 
-    /// A call of a `str` function that is one instruction (`bc_gen.genCallIntrinsic`). It runs no script code: a
+    /// A call of a `str` function that is one instruction. It runs no script code: a
     /// statement, not a terminator.
     fn lowerIntrinsic(self: *Lowerer, call: *ir.Call, dest: ?Place) Error!void {
         const kind: mir.Intrinsic = switch (@as(bc_emit.Intrinsic, @fromBackingInt(@intCast(call.func.info.gen_intrinsic)))) {
@@ -1563,7 +1557,7 @@ const Lowerer = struct {
         for (args) |arg| {
             if (!isScalar(arg.type)) return error.MirUnsupported;
         }
-        // `copy_str` and `cmp_str` for their effects only are nothing (the tree generator skips `copy_str`).
+        // `copy_str` and `cmp_str` for their effects only are nothing.
         if (dest == null and kind != .dtor_str) {
             for (args) |arg| try self.lowerDiscard(arg);
             return;
@@ -1573,16 +1567,16 @@ const Lowerer = struct {
     }
 
     /// Where a frame goes when its fiber is cancelled at the site whose tree IR node is at `key`
-    /// (`sema_call.semaCancelPad`). A pad is lowered once for each set of locals that are alive at its sites, like
-    /// `bc_gen.gen_cancel_pads` shares one between sites.
+    /// (`sema_call.semaCancelPad`). A pad is lowered once for each set of locals that are alive at its sites, so
+    /// sites share it.
     fn lowerCancel(self: *Lowerer, key: usize) Error!mir.Cancel {
-        // A call inside a pad lets the frame finish its cleanup (`bc_gen.push_cancel_site` in `cancel_replay`).
+        // A call inside a pad lets the frame finish its cleanup.
         if (self.in_pad) return .keep;
-        // The main block is not in a fiber that can be cancelled (`bc_gen.push_cancel_site`).
+        // The main block is not in a fiber that can be cancelled.
         if (self.body.kind == .main) return .none;
         const pad = findCancelPad(self.c, self.inline_ctx != null, key) orelse return .none;
         // In an inlined body, the frames of the site and of the inlined calls are one frame. Each part must have an
-        // entry, and they must all keep running or all have a pad (`bc_gen.push_cancel_site`). The call's cancel
+        // entry, and they must all keep running or all have a pad. The call's cancel
         // already joined the calls around it.
         var next: ?BlockId = null;
         if (self.inline_ctx) |ctx| {
@@ -1636,7 +1630,7 @@ const Lowerer = struct {
     }
 
     /// The pad of the site whose tree IR node is at `key`. A body is analyzed in its chunk, but an inlined body (a
-    /// template's instance) can be analyzed in another one (`bc_gen.find_cancel_pad`).
+    /// template's instance) can be analyzed in another one.
     fn findCancelPad(c: *Chunk, inlined: bool, key: usize) ?cy.sema_call.CancelPad {
         if (c.cancel_pads.get(key)) |pad| return pad;
         if (!inlined) return null;
@@ -1708,8 +1702,8 @@ const Lowerer = struct {
         return block;
     }
 
-    /// The operands of a call or an `init`, in order. The tree generator evaluates each one into its slot, so a
-    /// place is read before the operands after it run: `two(x, set(&&x, 7))` passes the old `x`. A place before an
+    /// The operands of a call or an `init`, in order. A place is read before the operands after it run
+    /// (`docs/decisions/project_eval_order.md`): `two(x, set(&&x, 7))` passes the old `x`. A place before an
     /// operand that can run code is copied to a temporary.
     fn lowerArgs(self: *Lowerer, args: []const *ir.Expr) Error![]const Operand {
         const ops = try self.alloc().alloc(Operand, args.len);
@@ -1725,8 +1719,8 @@ const Lowerer = struct {
             }
             const op = try self.lowerOperand(arg);
             if (i < last_complex and readsPlace(self.body, op)) {
-                // A large copy would make the frame much larger than the tree generator's, which evaluates the
-                // operand into its slot: such a function stays on the tree IR until the MIR can do that (step 2).
+                // A large copy would make the frame much larger than evaluating the operand into its slot: such a
+                // function stays on the tree IR until the MIR can do that (plan M4).
                 if (arg.type.reg_size() > max_ordered_copy_regs) {
                     self.fail = "large operand before a call";
                     self.fail_type = arg.type;
@@ -1745,7 +1739,7 @@ const Lowerer = struct {
     // ---------------------------------------------------------------------------------------------- helpers
 
     /// The place that `expr` names: a local, a field of a place, or `p.*`. Another value is computed into a
-    /// temporary. A field of a struct behind a pointer is `p.*.f` (`bc_gen.fold_rec_offset`).
+    /// temporary. A field of a struct behind a pointer is `p.*.f`.
     fn lowerPlace(self: *Lowerer, expr: *ir.Expr) Error!Place {
         switch (expr.code) {
             .local => return Place.of(try self.irLocal(expr.cast(.local).id)),
@@ -1770,8 +1764,8 @@ const Lowerer = struct {
                     .c_union => true,
                     else => false,
                 };
-                // The tag of a choice is declared as an `int` and read as the enum `Tag`: the same bits, as
-                // `bc_gen.gen_field` loads the type of the read.
+                // The tag of a choice is declared as an `int` and read as the enum `Tag`: the same bits, loaded as
+                // the type of the read.
                 const same_bits = isScalar(field.type) and isScalar(expr.type) and field.type.size() == expr.type.size();
                 if (field.type != expr.type and !is_payload and !same_bits) return error.MirUnsupported;
                 const base = if (rec_t.isRefLike())
@@ -1801,7 +1795,7 @@ const Lowerer = struct {
                     }
                 }
                 if (inner.type.getRefLikeChild() != expr.type) {
-                    // A raw pointer read as another type (`as[Ptr] p` read as `Raw`, `bc_gen.gen_deref` loads the
+                    // A raw pointer read as another type (`as[Ptr] p` read as `Raw`, loaded as the
                     // type of the read): the value at offset 0 of the pointee, as that type.
                     if (!inner.type.isPointer() or !isValue(expr.type)) return error.MirUnsupported;
                     const ptr = try self.lowerDerefOf(inner);
@@ -1812,7 +1806,7 @@ const Lowerer = struct {
                 }
                 return self.lowerDerefOf(inner);
             },
-            // The payload field read as its case (`bc_gen.gen_case`).
+            // The payload field read as its case.
             .case => {
                 const child = expr.cast(.case).child;
                 if (child.type != expr.type) return error.MirUnsupported;
@@ -1838,11 +1832,11 @@ const Lowerer = struct {
     }
 
     /// `ptr.*` of a pointer expression. A pointer in a place (a local or a field) is read where the place is used,
-    /// like the tree generator reads it when it stores (`bc_gen.gen_set_field`, `gen_set_deref`): in `h.p.n = f(&&h)`
+    /// when the value is stored (`docs/decisions/project_eval_order.md`): in `h.p.n = f(&&h)`
     /// the call can change `h.p`. Another pointer is computed into a temporary first.
     fn lowerDerefOf(self: *Lowerer, ptr: *ir.Expr) Error!Place {
         if (!ptr.type.isRefLike()) return error.MirUnsupported;
-        // A pointer reached from a global is read first, as the tree generator does (`HH.p.x = swap_p()`).
+        // A pointer reached from a global is read first (`HH.p.x = swap_p()`).
         if (!isPlacePath(ptr)) return self.derefPlace(try self.lowerPtrLocal(ptr));
         switch (ptr.code) {
             .local, .field, .deref, .case, .captured => {
@@ -1856,7 +1850,7 @@ const Lowerer = struct {
         }
     }
 
-    /// The value of a global, `t`: the pointee of a temporary that holds its address (`bc_gen.gen_global`). The
+    /// The value of a global, `t`: the pointee of a temporary that holds its address. The
     /// address is a `Ptr[void]`, read as `t` at offset 0.
     fn globalPlace(self: *Lowerer, sym: *cy.Sym, t: *cy.Type, node: *ast.Node) Error!Place {
         const ptr_t = self.c.sema.ptr_void_t;
@@ -1978,7 +1972,7 @@ fn copyOf(local: LocalId) Operand {
 
 /// A value of one machine word: 8 bytes, or a pointer, a borrow or a function pointer of the target (4 bytes on
 /// wasm32, `bc_emit.ptr_bytes`). A 4-byte value is the low half of its register: the upper half is not cleared, and
-/// the instructions that read it use the type's size, as the tree generator's do.
+/// the instructions that read it use the type's size.
 fn isWord(t: *cy.Type) bool {
     return t.size() == 8 or t.size() == bc_emit.ptr_bytes;
 }
@@ -2020,7 +2014,7 @@ fn throughPointer(p: Place) bool {
 }
 
 /// A place reached from a local through fields and `p.*`: reading it has no effect. A pointer in such a place is read
-/// when the value is stored (`bc_gen.isPlacePath`, `docs/decisions/project_eval_order.md`).
+/// when the value is stored (`docs/decisions/project_eval_order.md`).
 fn isPlacePath(e: *ir.Expr) bool {
     return switch (e.code) {
         // The closure's captured values do not change while it runs: a lambda that assigns one (`setCaptured`) is
@@ -2074,7 +2068,7 @@ fn isValue(t: *cy.Type) bool {
 }
 
 /// A type with no size: `void`, and a struct or vector with no size (`FnTuple` of no parameters, `[0]T`). Its places
-/// take no value and its operands no register, as the tree generator gives them no registers.
+/// take no value and its operands no register.
 fn isVoid(t: *cy.Type) bool {
     return switch (t.kind()) {
         .void => true,

@@ -951,7 +951,7 @@ const FuncInfo = packed struct {
     /// Bytecode inline candidacy cache: 0 unknown, 1 inlinable, 2 not inlinable.
     bc_inline: u2 = 0,
 
-    /// Some call site is inside a loop. bc_gen then treats the sites in this function's body as hot.
+    /// Some call site is inside a loop. The code generator then treats the sites in this function's body as hot.
     bc_hot: bool = false,
 
     /// The function is used as a value, so a call through a function value can reach it (`global_init.zig`).

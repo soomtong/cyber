@@ -195,7 +195,7 @@ pub const AggregateKind = enum(u8) {
 pub const Rvalue = union(enum) {
     use: Operand,
     binop: struct { op: BinOp, left: Operand, right: Operand },
-    /// `base + index * scale`, wrapping, with no overflow check: the address of an element (`bc_gen.gen_add`'s
+    /// `base + index * scale`, wrapping, with no overflow check: the address of an element (one
     /// `add_mul_i16`). `type` is the result's: a pointer that `base` can be a reinterpretation of.
     offset: struct { base: Operand, index: Operand, scale: u16, type: *cy.Type },
     unop: struct { op: UnOp, operand: Operand },
@@ -204,7 +204,7 @@ pub const Rvalue = union(enum) {
     borrow: struct { kind: BorrowKind, place: Place, type: *cy.Type },
     /// `box`: the value is made in a new heap box, and the rvalue is the box, a `^T` of `type` (`lift` of an `init`).
     aggregate: struct { kind: AggregateKind, type: *cy.Type, case: u32 = 0, operands: []const Operand = &.{}, box: ?*cy.Type = null },
-    /// A closure of a lambda (`bc_gen.gen_lambda`). A `copy` capture is a local the closure retains; a `move` is a
+    /// A closure of a lambda. A `copy` capture is a local the closure retains; a `move` is a
     /// new value it takes over (the `^T` copy of a local). A pinned closure retains nothing (`Heap.allocClosure`).
     closure: struct { func: *cy.Func, captures: []const Operand, type: *cy.Type, pinned: bool },
     string: struct { str: []const u8, type: *cy.Type },
@@ -243,7 +243,7 @@ pub const Stmt = struct {
     };
 };
 
-/// The `str` functions that are one instruction each (`bc_gen.genCallIntrinsic`).
+/// The `str` functions that are one instruction each.
 pub const Intrinsic = enum(u8) {
     /// `@destruct[str](&s)`: releases the buffer of the string behind the pointer.
     dtor_str,
@@ -264,11 +264,10 @@ pub const Callee = union(enum) {
     ptr: Operand,
     /// A function union (`call_union`).
     func_union: Operand,
-    /// An extern function pointer. Its dispatch function takes the pointer as the first argument
-    /// (`bc_gen.genCallExternPtr`).
+    /// An extern function pointer. Its dispatch function takes the pointer as the first argument.
     extern_ptr: Operand,
-    /// A method of a trait object, by its slot in the vtable. `recv` is the trait object (`{vtable, receiver}`,
-    /// `bc_gen.gen_call_trait`) and `ret` the method's return type, which the callee does not tell.
+    /// A method of a trait object, by its slot in the vtable. `recv` is the trait object (`{vtable, receiver}`)
+    /// and `ret` the method's return type, which the callee does not tell.
     trait: struct { recv: Operand, vtable_idx: u8, ret: *cy.Type },
     /// The next value of a generator (`gen_next`).
     gen_next: Operand,
@@ -337,7 +336,7 @@ pub const Terminator = struct {
 
     /// The blocks this terminator can go to: the normal ones in order (the first is the fall-through one when
     /// the code is laid out), then the cancel pad. The deinit code of a generator's `ret_gen` or `yield` comes
-    /// first: the VM runs it from the instruction after the site (`bc_gen.gen_yield_stmt`).
+    /// first: the VM runs it from the instruction after the site.
     pub fn successors(self: *const Terminator) SuccIter {
         return .{ .term = self };
     }

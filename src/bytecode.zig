@@ -60,7 +60,7 @@ pub const ByteCodeBuffer = struct {
 
     ptr_layout_builder: std.ArrayList(PtrSlot),
 
-    /// Pc ranges of inlined callee bodies, ordered by `start`. See `bc_gen.gen_inline_call`.
+    /// Pc ranges of inlined callee bodies, ordered by `start`. See `mir_bc.enterSite`.
     inline_sites: std.ArrayList(InlineSite),
 
     markers: std.AutoHashMapUnmanaged(u32, *cy.Func),

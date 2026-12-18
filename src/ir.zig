@@ -15,7 +15,8 @@ const ast = cy.ast;
 /// 2. Backpatching for param copies and capturing variables.
 /// 3. Additional IR can be added such as extracting managed temps into locals, perform value copying,
 ///    ARC retain/release, static variable initializers, and zero values.
-/// 4. Keeps bytecode generation (`bc_gen.zig`, the only backend) a simple translation.
+/// 4. Keeps bytecode generation a simple translation: `mir_lower.zig` lowers the tree IR to the MIR, which
+///    `mir_bc.zig` generates (`codegen.zig`).
 ///
 /// The IR is a tree of nodes allocated from the arena of `Buffer`, linked by pointers.
 /// A stmt node starts with its code and its AST node, then a pointer to the next stmt of its block (`Stmt.next`).

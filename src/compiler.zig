@@ -42,7 +42,7 @@ const path_mod = @import("std/path.zig");
 const random_mod = @import("std/random.zig");
 const retry_mod = @import("std/retry.zig");
 const time_mod = @import("std/time.zig");
-const bcgen = @import("bc_gen.zig");
+const codegen = @import("codegen.zig");
 const bc_emit = @import("bc_emit.zig");
 const bindings = cy.bindings;
 const module = cy.module;
@@ -1182,7 +1182,7 @@ pub const Compiler = struct {
             log.tracev("Perform codegen.", .{});
 
             // `compile` rejected every other backend.
-            try bcgen.genAll(self);
+            try codegen.genAll(self);
             return .{
                 .vm = &self.main_chunk.buf,
             };

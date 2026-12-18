@@ -479,7 +479,7 @@ pub const FuncBlock = extern struct {
     // For methods only.
     parentType: ?*cy.Type,
 
-    /// IR node count of the body, set by `bc_gen.can_inline` when the function is inlinable (`FuncInfo.bc_inline == 1`).
+    /// IR node count of the body, set by `inline_policy.can_inline` when the function is inlinable (`FuncInfo.bc_inline == 1`).
     bc_inline_cost: u32 = 0,
     /// The function has `#[inline]`, so every site is treated as hot.
     bc_inline_attr: bool = false,

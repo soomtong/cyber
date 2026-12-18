@@ -2,7 +2,7 @@
 //! `docs/specs/2026-12-14-mid-ir-plan.md`.
 //!
 //! The lowering covers a subset of the tree IR. A function that uses anything else is left to the tree generator
-//! (`bc_gen.genFuncBlock`): `lowerFuncBlock` returns `false` for it. The subset grows until the fallback is gone.
+//! (`codegen.genFuncBlock`): `lowerFuncBlock` returns `false` for it. The subset grows until the fallback is gone.
 //!
 //! Covered now: functions, generators, lambdas and the main block whose locals, parameters, temporaries and
 //! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
@@ -27,7 +27,7 @@ const mir = cy.mir;
 const bt = cy.types.BuiltinTypes;
 const log = cy.log.scoped(.mir_lower);
 const cc = @import("capi.zig");
-const bc_gen = @import("bc_gen.zig");
+const inline_policy = @import("inline_policy.zig");
 const bc_emit = @import("bc_emit.zig");
 
 const Chunk = cy.chunk.Chunk;
@@ -253,7 +253,7 @@ const Lowerer = struct {
     // ---------------------------------------------------------------------------------------------- statements
 
     fn lowerStmts(self: *Lowerer, head: ?*ir.Stmt) Error!void {
-        const cold = bc_gen.stmts_end_in_never(head);
+        const cold = inline_policy.stmts_end_in_never(head);
         if (cold) self.cold_depth += 1;
         defer if (cold) {
             self.cold_depth -= 1;
@@ -1250,7 +1250,7 @@ const Lowerer = struct {
                 return error.MirUnsupported;
             },
         }
-        if (func.type == .userFunc and bc_gen.can_inline(func)) {
+        if (func.type == .userFunc and inline_policy.can_inline(func)) {
             if (self.inlineCost(func)) |cost| return self.lowerInline(call, cost, dest);
         }
 
@@ -1318,16 +1318,16 @@ const Lowerer = struct {
         if (self.in_pad or self.cold_depth > 0) return null;
         // An inlined body adds its registers to the frame. The tree generator stops at a frame size: the lowering
         // counts the locals and temporaries alive here.
-        if (self.regEstimate() >= bc_gen.inline_max_reg_end) return null;
+        if (self.regEstimate() >= inline_policy.inline_max_reg_end) return null;
         if (!self.inlineKeepsCancel(func)) return null;
         const proc_func = self.body.func;
         const self_call = proc_func == func;
         const block = func.data.userFunc.loc.cast(.funcBlock);
         const cost = block.bc_inline_cost;
         const hot = self.loop_depth > 0 or (if (proc_func) |f| f.info.bc_hot else false);
-        if (cost > bc_gen.inline_small_nodes and !hot and !block.bc_inline_attr and !self_call) return null;
+        if (cost > inline_policy.inline_small_nodes and !hot and !block.bc_inline_attr and !self_call) return null;
         const ctx = self.inline_ctx orelse return cost;
-        if (ctx.depth >= bc_gen.inline_max_depth) return null;
+        if (ctx.depth >= inline_policy.inline_max_depth) return null;
         var root = ctx;
         var cur: ?*InlineCtx = ctx;
         while (cur) |cx| {
@@ -1336,7 +1336,7 @@ const Lowerer = struct {
             root = cx;
             cur = cx.parent;
         }
-        if (root.total_cost + cost > bc_gen.inline_max_total) return null;
+        if (root.total_cost + cost > inline_policy.inline_max_total) return null;
         return cost;
     }
 

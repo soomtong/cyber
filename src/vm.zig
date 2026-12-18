@@ -19,7 +19,6 @@ const types = cy.types;
 const worker = cy.worker;
 const core = @import("builtins/core.zig");
 const bindings = @import("builtins/bindings.zig");
-const bc = @import("bc_gen.zig");
 const Value = cy.Value;
 const debug = @import("debug.zig");
 const http = @import("http.zig");

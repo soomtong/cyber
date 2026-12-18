@@ -16,7 +16,6 @@ const log = cy.log.scoped(.cte);
 const ast = cy.ast;
 const ir = cy.ir;
 const C = @import("capi.zig");
-const bcgen = @import("bc_gen.zig");
 const Value = cy.Value;
 const TypeValue = cy.TypeValue;
 

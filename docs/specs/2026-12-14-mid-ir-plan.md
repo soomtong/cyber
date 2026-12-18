@@ -1,6 +1,6 @@
 # 중간 IR(MIR) 도입 작업 계획
 
-2026-12-14 작성. 상태: 0단계 끝, 1단계 · 2단계 인라인과 복사 전파 끝, 2026-12-18에 기본 경로가 됨(트리 경로는 `-Dmir=false`, 8절 "기본 전환"). 결정과 근거는 `docs/decisions/project_mid_ir.md`.
+2026-12-14 작성. 상태: 0단계 끝, 1단계 · 2단계 인라인과 복사 전파 끝, 2026-12-18에 기본 경로가 됨(트리 경로는 `-Dmir=false`, 8절 "기본 전환"), 같은 날 wasm32도 덮음. 남은 1단계 일은 4절 "1단계 마감 마일스톤" M1 ~ M5. 결정과 근거는 `docs/decisions/project_mid_ir.md`.
 코드 이름은 `mir`로 정했다(7절 1). MIR 꼴은 `src/mir.zig`가 기준이고 3절은 그 요약이다.
 
 ## 1. 목표와 비목표
@@ -127,6 +127,21 @@ Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return
 - 스택 트레이스 · panic 위치 · `inline_sites` 일치(trace 테스트).
 - 벤치 본문 시간 ±3% 안, 컴파일 시간 증가가 예산 안(5절).
 - 그 뒤 기본으로 켜고, 한 릴리스 뒤 트리 IR → 바이트코드 경로를 지운다.
+
+1단계 마감 마일스톤(2026-12-18 추가). 기본 전환과 wasm32 덮기 뒤 남은 일을 순서대로 둔다. M1 ~ M3은 동작을 바꾸지 않고(예제
+정규화 바이트코드가 같아야 함) 트리 삭제 전에 한다. M5가 2단계 4번("bc_gen 쪽 같은 최적화 코드를 지운다")도 끝낸다.
+
+- M1 공용 부분 꺼내기: 코드 생성 드라이버(`genAll` · `genChunkInner`, 함수마다 MIR 먼저 · 트리 대체)를 `src/codegen.zig`로, 인라인
+  정책(`can_inline` · `has_inline_attr` · 비용 세기 · 한도 상수 · `stmts_end_in_never`)을 `src/inline_policy.zig`로. MIR이
+  `bc_gen.zig`를 코드로 부르지 않게 한다. 트리 전용 상태(`InlineCtx`, `CancelSite`, `inline_cost_fits`)는 트리에 남긴다.
+- M2 방출기 정리: `bc_emit.zig`에서 트리의 레지스터 할당 층(`Cstr` · `GenValue` · `selectReg` · `pop_temp_value` · `reserve_reg` ·
+  블록 · 호출 마무리)을 트리 쪽 파일로 옮겨, `bc_emit.zig`에는 두 경로가 함께 쓰는 방출(명령 인코딩, 프레임 · 호출, 포인터 배치,
+  vtable, 준비 · 마무리)만 남긴다.
+- M3 명세 주석: MIR 코드의 주석이 트리 함수(`bc_gen.gen_x`와 같게)를 명세로 가리키는 곳을 규칙 자체나 결정 문서로 바꾼다.
+- M4 남은 대체 덮기: `functions/call_large_struct_frame.cy`의 두 함수('large operand before a call', 큰 값 인자를 호출 칸에 바로
+  평가). 이것까지 하면 네이티브 · wasm32 모두 대체 0.
+- M5 트리 삭제(MIR을 기본으로 한 릴리스가 나간 뒤): `bc_gen.zig`의 트리 순회와 M2에서 옮긴 할당 층, `-Dmir` · `cy.UseMir`, verify
+  17단계, 시험의 `test_config.mir` 조건, `-Dmir=false` 언급 문서. 7절 6(CI 두 경로)도 함께 닫힌다.
 
 ### 2단계: 최적화를 MIR 패스로
 

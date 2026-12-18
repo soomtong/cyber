@@ -21,7 +21,7 @@ const emit = @import("bc_emit.zig");
 const mir_lower = @import("mir_lower.zig");
 const mir_coalesce = @import("mir_coalesce.zig");
 const mir_opt = @import("mir_opt.zig");
-const bc_gen = @import("bc_gen.zig");
+const inline_policy = @import("inline_policy.zig");
 const log = cy.log.scoped(.mir_bc);
 
 const Chunk = cy.chunk.Chunk;
@@ -283,7 +283,7 @@ const Gen = struct {
     /// The entries of `ByteCodeBuffer.inline_sites` that contain the code being emitted, outermost first: the
     /// inline site of the code and the sites around it. A site whose code is laid out in pieces gets an entry for
     /// each piece, and the entries nest like the sites.
-    open: [bc_gen.inline_max_depth + 1]OpenSite = undefined,
+    open: [inline_policy.inline_max_depth + 1]OpenSite = undefined,
     num_open: usize = 0,
 
     const SiteInfo = struct {
@@ -371,7 +371,7 @@ const Gen = struct {
         const c = self.c;
         const pc: u32 = @intCast(c.buf.ops.items.len);
         // The sites around `site`, outermost first.
-        var chain: [bc_gen.inline_max_depth + 1]u32 = undefined;
+        var chain: [inline_policy.inline_max_depth + 1]u32 = undefined;
         var n: usize = 0;
         var s = site;
         while (s != mir.no_inline) : (s = self.sites[s].parent) n += 1;

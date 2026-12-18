@@ -434,7 +434,7 @@ pub const Chunk = struct {
 
     has_static_init: bool,
 
-    /// Bytecode was generated for this chunk (`bcgen.genAll` finished with it in `newChunks`).
+    /// Bytecode was generated for this chunk (`codegen.genAll` finished with it in `newChunks`).
     rt_ready: bool,
     /// A program that ran called this chunk's `@init` and bound its extern functions. A chunk compiled by
     /// `VM.validate` (never run) stays false and the next executed program initializes it (F-05).

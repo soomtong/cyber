@@ -170,7 +170,7 @@ pub const AttributeType = enum(u8) {
     unsafe,
     consteval,
     reserve,
-    /// Bytecode inlining with a larger size limit. See `bc_gen.has_inline_attr`.
+    /// Bytecode inlining with a larger size limit. See `inline_policy.has_inline_attr`.
     inline_,
     /// A value that can not be copied is borrowed for an inferred parameter (`#[view] fn print(x %T)`), not moved.
     view,

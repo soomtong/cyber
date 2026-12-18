@@ -12,7 +12,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 ## 현재 브랜치
 
 `master`, origin보다 커밋이 여럿 앞섬(MIR 기본 전환 · wasm32 덮기 · M1 ~ M4 · M4c · M4b). push는 지시 때만. push하면 Linux ·
-Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다. M4c 이후 `task verify`는 아직 안 돌렸다.
+Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다. `task verify` 17단계는 `9f05f1e4`에서 통과.
 
 ## 현재 상태
 

@@ -140,6 +140,9 @@ Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return
 - M3 명세 주석: MIR 코드의 주석이 트리 함수(`bc_gen.gen_x`와 같게)를 명세로 가리키는 곳을 규칙 자체나 결정 문서로 바꾼다.
 - M4 남은 대체 덮기: `functions/call_large_struct_frame.cy`의 두 함수('large operand before a call', 큰 값 인자를 호출 칸에 바로
   평가). 이것까지 하면 네이티브 · wasm32 모두 대체 0.
+- M4b 코퍼스 밖 미지원 갈래: 코퍼스 대체가 0이어도 `mir_lower`에는 `error.MirUnsupported`가 111곳 남는다(2026-12-18). 트리가
+  없으면 이것은 대체가 아니라 컴파일 실패다. 갈래마다 sema가 막아 닿지 않는 것은 `error.Unexpected`(또는 assert)로, 사용자
+  프로그램이 닿는 것은 덮고 시험을 더한다. 확인은 `-v compile`의 'stays on the tree IR' 0과 문서 · 다른 저장소의 `.cy`.
 - M5 트리 삭제(MIR을 기본으로 한 릴리스가 나간 뒤): `bc_gen.zig`의 트리 순회와 M2에서 옮긴 할당 층, `-Dmir` · `cy.UseMir`, verify
   17단계, 시험의 `test_config.mir` 조건, `-Dmir=false` 언급 문서. 7절 6(CI 두 경로)도 함께 닫힌다.
 
@@ -1027,3 +1030,11 @@ wasm32 덮기(2026-12-18)
   규칙은 `inline_policy`가 아니라 `mir_lower.inlineCost`라고 주석을 바로잡음, `CALL_ARG_START`(`vm.h`) 근거, 'main block' 로그를
   `codegen`으로. M5 때 지울 것으로 적어 둔 것: `chunk.zig`의 `cancel_sites` · `inline_ctx`, `emit.local_slot`의 `inline_local_base` ·
   `.addr_of`, `InlineCount.pinned` · `bc_param_pinned`, 트리를 가리키는 남은 주석(`ir.zig` · `chunk.zig` · 시험 주석 · `build.zig`).
+
+1단계 마감 M4(2026-12-18, `ad5ec727`)
+
+- 'large operand before a call'(뒤 피연산자가 코드를 돌리는 호출 앞의 64레지스터 넘는 자리를 임시로 복사)의 대체는 1단계 때 프레임이
+  두 배가 될까 봐 둔 것이다. 2단계의 호출 칸 배치 뒤로는 그 임시가 호출로 옮겨지므로(`move`) `wantFrameSlots`가 인자 칸을 준다.
+  조건을 풀어 재 보니 프레임이 트리와 같다(`functions/call_large_struct_frame.cy`의 `go2` 48,018 대 48,021, `wrap_one` 64,019 대
+  64,018). 칸 배치가 안 되어 한도를 넘으면 트리와 같은 'too large' 컴파일 오류다. 갈래와 `max_ordered_copy_regs`를 지웠다.
+- 결과: `src/test` · `examples` 전체에서 트리로 남는 함수가 64비트 · wasm32 모두 0. 남은 것은 M4b(코퍼스 밖 갈래)와 M5.

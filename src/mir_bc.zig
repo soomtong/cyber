@@ -47,19 +47,42 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
 
     const func = stmt.func;
     const snap = Snapshot.take(c);
-    const start = try emit.beginFunc(c, func, stmt.params[0..func.sig.params_len], node);
-    var gen = Gen.init(c, body, cache);
-    defer gen.deinit();
-    gen.genBody() catch |err| {
-        if (err != error.FrameTooLarge) return err;
-        snap.restore(c, func.name());
-        return false;
-    };
-    // The layout of the parameters, as `beginFunc` left it.
-    c.cur_proc.num_ptr_locals = gen.param_ptrs;
-    try emit.endFunc(c, func, start);
-    return true;
+    for (policies) |policy| {
+        const start = try emit.beginFunc(c, func, stmt.params[0..func.sig.params_len], node);
+        var gen = Gen.init(c, body, cache, policy);
+        defer gen.deinit();
+        gen.genBody() catch |err| {
+            if (err != error.FrameTooLarge) return err;
+            snap.restore(c);
+            continue;
+        };
+        // The layout of the parameters, as `beginFunc` left it.
+        c.cur_proc.num_ptr_locals = gen.param_ptrs;
+        try emit.endFunc(c, func, start);
+        return true;
+    }
+    if (cy.Trace and cc.verbose()) std.debug.print("mir: `{s}` stays on the tree IR: frame too large\n", .{func.name()});
+    return false;
 }
+
+/// How the registers are given, tried in order until the frame fits (`Gen.frameTooLarge`). Each takes some frames
+/// that the others do not; the first is the best on the examples (fewest instructions).
+const Policy = struct {
+    /// Whether a call gives up its slots for a local the analysis does not cover (its address is taken) that
+    /// starts after its leads and lives across it (`Gen.needsAtCall`). It keeps the call's frame above that local,
+    /// but every such call then moves its values, which can make other frames larger.
+    uncovered_needed: bool = false,
+    /// Whether a lead also keeps off the slots reserved for another call (`PendingSlot`). That call keeps its
+    /// slots, but the lead's own call moves its values, and the frame can grow.
+    pending_wants: bool = false,
+};
+
+const policies = [_]Policy{
+    .{ .pending_wants = true },
+    .{},
+    .{ .uncovered_needed = true },
+    .{ .uncovered_needed = true, .pending_wants = true },
+};
 
 /// Generates the main block of a chunk through the MIR: its locals in the main frame, `end` at the end, and
 /// `ByteCodeBuffer.main_pc` · `mainStackSize`. Returns false when the lowering does not cover it.
@@ -76,25 +99,29 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
     }
 
     const snap = Snapshot.take(c);
-    try emit.pushProc(c, .main, c.id, null, "main", node);
-    try emit.reserveMainRegs(c);
-    const main_pc = c.buf.ops.items.len;
-    var gen = Gen.init(c, body, cache);
-    defer gen.deinit();
-    gen.genBody() catch |err| {
-        if (err != error.FrameTooLarge) return err;
-        snap.restore(c, "main");
-        return false;
-    };
-    c.buf.mainStackSize = c.getMaxUsedRegisters();
-    try emit.popProc(c);
-    c.buf.main_pc = @intCast(main_pc);
-    return true;
+    for (policies) |policy| {
+        try emit.pushProc(c, .main, c.id, null, "main", node);
+        try emit.reserveMainRegs(c);
+        const main_pc = c.buf.ops.items.len;
+        var gen = Gen.init(c, body, cache, policy);
+        defer gen.deinit();
+        gen.genBody() catch |err| {
+            if (err != error.FrameTooLarge) return err;
+            snap.restore(c);
+            continue;
+        };
+        c.buf.mainStackSize = c.getMaxUsedRegisters();
+        try emit.popProc(c);
+        c.buf.main_pc = @intCast(main_pc);
+        return true;
+    }
+    if (cy.Trace and cc.verbose()) std.debug.print("mir: `main` stays on the tree IR: frame too large\n", .{});
+    return false;
 }
 
 /// What generating a function adds to the chunk, to take back when the frame does not fit (`Gen.frameTooLarge`):
-/// the function is then generated from the tree IR, which evaluates large operands straight into the call's
-/// slots. No frame of the tests or the plan's cases is larger than the tree's any more (M4c): this stays as a guard
+/// the function is then generated with the next `Policy`, and after the last from the tree IR, which evaluates
+/// large operands straight into the call's slots. No frame of the tests or the plan's cases is larger than the tree's any more (M4c): this stays as a guard
 /// until the tree is removed (M5), when a frame that does not fit becomes a compile error. Left as they are, since the
 /// tree generator writes them again or they are only looked up: `buf.markers` and the `pc` in `genSymMap` (the same
 /// pc), the pointer layouts and constant strings (pools), `ensureFunc` (the same id).
@@ -131,8 +158,7 @@ const Snapshot = struct {
         };
     }
 
-    fn restore(self: Snapshot, c: *Chunk, name: []const u8) void {
-        if (cy.Trace and cc.verbose()) std.debug.print("mir: `{s}` stays on the tree IR: frame too large\n", .{name});
+    fn restore(self: Snapshot, c: *Chunk) void {
         c.buf.ops.items.len = self.ops;
         c.buf.opcodes.items.len = self.opcodes;
         c.buf.debugTable.items.len = self.debug;
@@ -334,6 +360,7 @@ const Gen = struct {
     c: *Chunk,
     body: *const mir.Body,
     cache: *Cache,
+    policy: Policy,
     /// The first register of each local.
     regs: []Reg = &.{},
     /// The first register above the locals.
@@ -408,11 +435,12 @@ const Gen = struct {
         cancel: mir.Cancel,
     };
 
-    fn init(c: *Chunk, body: *const mir.Body, cache: *Cache) Gen {
+    fn init(c: *Chunk, body: *const mir.Body, cache: *Cache, policy: Policy) Gen {
         return .{
             .c = c,
             .body = body,
             .cache = cache,
+            .policy = policy,
             .param_ptrs = c.cur_proc.num_ptr_locals,
             .fixups = cache.fixups,
             .cancel_sites = cache.cancel_sites,
@@ -962,9 +990,14 @@ const Gen = struct {
                     }
                     if (dest_reg) |d| p = if (d >= p) d else @max(p, d + self.sizes[dl]);
                     frame_base[w.call] = @intCast(p);
-                    for (call_leads[call_first[w.call]..call_first[w.call + 1]]) |y| {
-                        if (!LiveRange.lessThan({}, r, ranges[y])) continue;
-                        try pending.append(alloc, .{ .local = y, .reg = @intCast(p + want[y].off), .call = w.call });
+                    // Only when an argument places the frame: it starts close to the call. A destination is often a
+                    // local that starts long before, and keeping the slots free that long would raise the frames of
+                    // the locals in between.
+                    if (w.dest != w.call) {
+                        for (call_leads[call_first[w.call]..call_first[w.call + 1]]) |y| {
+                            if (!LiveRange.lessThan({}, r, ranges[y])) continue;
+                            try pending.append(alloc, .{ .local = y, .reg = @intCast(p + want[y].off), .call = w.call });
+                        }
                     }
                 }
                 const want_reg = frame_base[w.call] + w.off;
@@ -973,9 +1006,11 @@ const Gen = struct {
                     const o_reg = self.regs[o.local];
                     if (want_reg < o_reg + self.sizes[o.local] and o_reg < want_reg + size) break :placed;
                 }
-                for (pending.items) |e| {
-                    if (e.call == w.call or r.end < ranges[e.local].start) continue;
-                    if (want_reg < e.reg + self.sizes[e.local] and e.reg < want_reg + size) break :placed;
+                if (self.policy.pending_wants) {
+                    for (pending.items) |e| {
+                        if (e.call == w.call or r.end < ranges[e.local].start) continue;
+                        if (want_reg < e.reg + self.sizes[e.local] and e.reg < want_reg + size) break :placed;
+                    }
                 }
                 reg = want_reg;
                 fit = false;
@@ -1117,14 +1152,14 @@ const Gen = struct {
     }
 
     /// Whether the value of a member of the group led by `ld` is known to be needed after the call that ends block
-    /// `b`, or the call reads it: the call's frame can not cover its registers (`deadAtCall`). A local the analysis
-    /// does not cover (its address is taken) is needed: the analysis covers the other locals live across a call
-    /// (`Input.across_calls`).
+    /// `b`, or the call reads it: the call's frame can not cover its registers (`deadAtCall`). The analysis covers
+    /// the locals live across a call (`Input.across_calls`) but those whose address is taken: such a local counts
+    /// only under `Policy.uncovered_needed`.
     fn needsAtCall(self: *Gen, ld: LocalId, next: []const LocalId, b: BlockId, callee: mir.Callee, args: []const mir.Operand) bool {
         const lists = &self.cache.coalesce;
         var m = ld;
         while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
-            if (lists.liveAfter(self.body, b, m)) return true;
+            if ((self.policy.uncovered_needed or lists.covers(m)) and lists.liveAfter(self.body, b, m)) return true;
         }
         const op: ?mir.Operand = switch (callee) {
             .ptr, .func_union, .extern_ptr => |o| o,

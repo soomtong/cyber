@@ -24,8 +24,8 @@ fn go() -> int:
 
 test.eq(go(), 11)
 
--- A large place before an operand that runs code keeps its value from before that code. The tree generator copies it
--- into the argument slot or the field.
+-- A large place before an operand that runs code keeps its value from before that code. It is copied into the
+-- argument slot or the field, and the copy takes no frame space of its own: `go2` and `wrap_one` stay near the limit.
 fn one() -> int:
     return 1
 

@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.11-dev 468-5bb595b</div>
+    <div class="sub-title">v0.5.11-dev 565-5cdbb5b</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1234,7 +1234,7 @@ xs[0], xs[1] = xs[1], xs[0]
 </code></pre>
 <p>Each side has the same number of items: '2 places take 2 values, found 3.' The places of <code>=</code> are variables, fields and elements, the names of <code>:=</code> are new variables. A value that can not be copied (<code>NoCopy</code>, such as <code>Array</code>) moves, as in a single assignment. A literal takes the type of its place (<code>i, j = 0, 1</code> for <code>i32</code> variables). Compound assignments (<code>+=</code>) take one variable. A function returns one value, so <code>q, r := divmod(7, 2)</code> is an error: the right side has one value.</p>
 <p>A one-line body (<code>if c: a, b = b, a</code>) holds a multiple assignment. Inside an argument list or a literal, a <code>,</code> ends a one-line body instead and starts the next item, also when the list goes over lines: <code>run(fn(): note('a'), 2)</code>, <code>H{f=fn(): note('h'), n=1}</code>, <code>add(o ?else: panic('none'), 2)</code>. A lambda there that assigns more than one value is written with an indented body; <code>run(fn(): a, b = b, a)</code> is the parse error 'A <code>,</code> in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'</p>
-<p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function. A source, each module and each string given to <code>cy.eval</code> on its own, can be at most 16 MiB (16777215 bytes); a longer one is the error 'The source is N bytes. A source can be at most 16 MiB ...'. Expressions and statements can nest at most 256 levels: each operand, argument, parenthesis and block is a level, and so is each operator of a chain such as <code>a + b + c</code> or link of <code>s.trim().lower()</code>. Deeper code is the error 'The code nests too deeply. ...'. Hold inner parts in local variables or move them into functions. A value type (a struct, a vector <code>[N]T</code>, an option, a result or a choice) can be at most 65535 bytes: <code>[8191]int</code> and <code>[65535]byte</code> are the largest vectors. A larger type is the error 'The type <code>X</code> is too large: N bytes. ...'. The elements of a list or map literal are first such a vector, so a literal holds at most 65535 bytes of elements (8191 <code>int</code>s, 2730 <code>str</code>s, 2047 pairs of <code>Map[str, int]</code>); more is the error 'The literal has N elements. A literal can hold at most M elements of <code>T</code> ...'. A choice can have at most 256 cases. The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB; more is the error 'The function's locals and temporaries are too large. ...'. Keep large data in a slice (<code>[]T</code>), which lives on the heap.</p>
+<p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function. A source, each module and each string given to <code>cy.eval</code> on its own, can be at most 16 MiB (16777215 bytes); a longer one is the error 'The source is N bytes. A source can be at most 16 MiB ...'. Expressions and statements can nest at most 256 levels: each operand, argument, parenthesis and block is a level, and so is each operator of a chain such as <code>a + b + c</code> or link of <code>s.trim().lower()</code>. Deeper code is the error 'The code nests too deeply. ...'. Hold inner parts in local variables or move them into functions. A value type (a struct, a vector <code>[N]T</code>, an option, a result or a choice) can be at most 65535 bytes: <code>[8191]int</code> and <code>[65535]byte</code> are the largest vectors. A larger type is the error 'The type <code>X</code> is too large: N bytes. ...'. The elements of a list or map literal are first such a vector, so a literal holds at most 65535 bytes of elements (8191 <code>int</code>s, 2730 <code>str</code>s, 2047 pairs of <code>Map[str, int]</code>); more is the error 'The literal has N elements. A literal can hold at most M elements of <code>T</code> ...'. A choice can have at most 256 cases. The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB; more is the error 'The function's locals and temporaries are too large. ...'. A lambda can capture only the locals in the first 32768 of those slots; capturing one after them is the error 'A lambda can capture only the locals in the first 32768 slots of a function frame. ...'. Keep large data in a slice (<code>[]T</code>), which lives on the heap.</p>
 <a href="#syntax">^topic</a>
 <h3 id="var-declaration"><code>var</code> declaration. <a href="#var-declaration">#</a></h3>
 <p>When a local variable is declared with <code>var</code>, a type specifier is required. <code>var a = 123</code> is an error that points to <code>a := 123</code>: 'Expected variable type. Write <code>a := 123</code> to infer the type, or <code>var a T = 123</code>.'
@@ -2997,6 +2997,7 @@ v.x = 100
 print(w.x)     --> 30.0
 print(v.x)     --> 100.0
 </code></pre>
+<p>A field is assigned in a place: a variable, a field or an element of one, or a value behind a reference. A field of a temporary value, such as the struct a call returns, is not a place, since the write would be lost with the value: <code>mk().x = 1</code>, <code>mk().x += 1</code> and <code>mk().inner.x = 1</code> are the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.' An element of an array in a temporary value (<code>mk().v[1] = 5</code> for <code>v [3]int</code>) is 'Cannot assign to an element of a temporary value. Assign the value to a variable first.' Through a reference the write stays: <code>get_ref().x = 1</code> for a <code>^Vec2</code> or a <code>&&Vec2</code> result.</p>
 <a href="#custom-types">^topic</a>
 <h3 id="default-field-values">Default field values. <a href="#default-field-values">#</a></h3>
 <p>Struct initialization requires all fields to be specified, unless a default value was declared. Default field values must be <strong>const expressions</strong> :</p>
@@ -4189,7 +4190,7 @@ switch val:
 A switch statement requires an <code>else</code> case unless the type is <a href="#enum-switch" title=""><code>exhaustive</code></a>: an enum, a choice or an <a href="#error-set-type" title="">error set</a>. A <code>switch</code> on one of those that misses cases and has no <code>else</code> is a compile error that lists them: 'The <code>switch</code> on <code>Fruit</code> does not handle <code>.kiwi</code> and <code>.pear</code>.' <code>cyber-lsp</code> offers a quick fix that adds a <code>case</code> for each after the last case, with a body that panics with 'TODO'.</p>
 <a href="#control-flow">^topic</a>
 <h3 id="case-range"><code>case</code> range. <a href="#case-range">#</a></h3>
-<p>Case ranges can be declared for integer types. Unlike other range clauses, a case range's last value is inclusive:</p>
+<p>Case ranges can be declared for integer types. Unlike other range clauses, a case range's last value is inclusive. A range can start below zero (<code>case -5..5</code>), and both ends must be values of the switched type: <code>case 6..1000</code> on an <code>i8</code> is the compile error 'Range end <code>1000</code> does not fit <code>i8</code>.'. An <code>r8</code> takes <code>0..255</code>, and an <code>r64</code> is compared without a sign (<code>case 0x8000_0000_0000_0000..0xffff_ffff_ffff_ffff</code>):</p>
 <pre><code class="language-cy">val := 50 
 switch val:
     case 0..100:
@@ -5299,6 +5300,7 @@ fn first(r &&Foo):
 </code></pre>
 <p>Copies of one exclusive borrow (<code>r2 := r</code>) point to the same value and do not conflict with each other. A borrow that is assigned to <code>_</code> ends with its statement (<code>_ = r.add(1)</code>).</p>
 <p>A borrow into one field is no conflict with an exclusive use of another field: inside <code>for self.xs |x|:</code> the body can call <code>self.names.append(x)</code>.</p>
+<p>An assignment to a place of a managed type evaluates the place once, after the right side, and writes the new value before it deinitializes the old one. A call in the place runs once (<code>v[next()] = x</code>, <code>v[next()].name = s</code>, <code>pick().* = x</code>), and an old value's <code>@deinit</code> that suspends and is cancelled leaves the new value in the place. The same holds for a global (<code>G = v</code>) and for a member that was moved out and is assigned again: the old value's <code>@deinit</code> sees the new value in the global, and a write to the global inside it is the one that stays.</p>
 <p>An assignment that destructs the old value needs exclusive access too. This is the case when the type of the local, the field or the element is managed (an array, a <code>str</code>, a struct that has such a field). The conflict is a borrow that points into a buffer of the old value, and a loop over it. A borrow of the place itself (<code>&x</code>, <code>&g.xs</code>) stays valid and reads the new value, and so does a borrow of a value that is not managed:</p>
 <pre><code class="language-cy">g := Foo{xs={1, 2, 3}}
 s := &g.xs[0]
@@ -6726,7 +6728,16 @@ while gen.next() |res|:
 print(gen.status())
 --> GeneratorStatus.done
 </code></pre>
-<p><code>next</code> returns <code>none</code> once when the function returns: at the end of its body or at a <code>return</code> without a value. After that the generator is <code>.done</code>, and another <code>next</code> panics: <code>Generator is already done.</code></p>
+<p><code>next</code> returns <code>none</code> once when the function returns: at the end of its body or at a <code>return</code> without a value. After that the generator is <code>.done</code>, and another <code>next</code> panics: 'Generator is already done.'</p>
+<p>A <code>return</code> with a value gives that value as the last one: <code>next</code> returns it, and the next <code>next</code> returns <code>none</code> and ends the generator. So <code>for</code> and <code>collect()</code> take the value of the <code>return</code> and stop after it:</p>
+<pre><code class="language-cy">generator fn countdown(n int) -> str:
+    for 0..n |i|:
+        yield str(n - i)
+    return 'liftoff'
+
+for countdown(2) |s|:
+    print(s)    --> 2, 1, liftoff
+</code></pre>
 <a href="#concurrency">^topic</a>
 <h3 id="taking-the-first-values">Taking the first values. <a href="#taking-the-first-values">#</a></h3>
 <p><code>take(n)</code> gives the next <code>n</code> values of a generator, or fewer if it ends before them. It does not run the generator: the values are made when the result is iterated, so a generator that never ends can be taken from:</p>
@@ -8878,6 +8889,8 @@ dr.f = 2.5
 print(cdata.f)
 --> 2.5
 </code></pre>
+<p>A case that holds a pointer into the stack (<code>Data.p(&x)</code> for a <code>Ptr[int]</code> case) still points to its value when a deep call moves the stack. A union has no tag, so the bytes any case can hold a pointer in are moved with the stack: an integer case whose value happens to be an address in the moved stack changes with it, as a pointer read as an integer would in C.</p>
+<p>A case of a union that is not in a place, such as the result of a call, is read like a field of a struct result: <code>make().v[1]</code> indexes the case, and <code>make().i = 7</code> is the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.'</p>
 <a href="#ffi">^topic</a>
 <h2 id="zero-values">Zero values. <a href="#zero-values">#</a></h2>
 <p>Uninitialized C struct members default to their zero values:</p>

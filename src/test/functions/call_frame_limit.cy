@@ -1,7 +1,9 @@
 use test
 
--- Frames near the limit of 65535 registers that the MIR does not fit yet: the function's code is taken back and
--- generated from the tree IR (`mir_bc.Snapshot`, plan M4c). Each runs the same as the tree generator.
+-- Frames near the limit of 65535 registers: each fits in the MIR as in the tree generator. Pointer temporaries
+-- live across the call (`&global`, the `unwrap_addr` of `o.?`) can share the call's frame, a local whose address
+-- is taken keeps the call from taking its slots, and a local that starts after a frame is placed keeps off the
+-- slots of the arguments still to come (plan M4c).
 
 type Big:
     pad [8000]int

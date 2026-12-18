@@ -94,7 +94,8 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
 
 /// What generating a function adds to the chunk, to take back when the frame does not fit (`Gen.frameTooLarge`):
 /// the function is then generated from the tree IR, which evaluates large operands straight into the call's
-/// slots. The frames still larger than the tree's are listed in the MIR plan (M4c). Left as they are, since the
+/// slots. No frame of the tests or the plan's cases is larger than the tree's any more (M4c): this stays as a guard
+/// until the tree is removed (M5), when a frame that does not fit becomes a compile error. Left as they are, since the
 /// tree generator writes them again or they are only looked up: `buf.markers` and the `pc` in `genSymMap` (the same
 /// pc), the pointer layouts and constant strings (pools), `ensureFunc` (the same id).
 const Snapshot = struct {
@@ -209,6 +210,12 @@ pub const Cache = struct {
     want: std.ArrayList(Want) = .empty,
     frame_base: std.ArrayList(u32) = .empty,
     call_dest: std.ArrayList(LocalId) = .empty,
+    call_pos: std.ArrayList(u32) = .empty,
+    call_first: std.ArrayList(u32) = .empty,
+    call_fill: std.ArrayList(u32) = .empty,
+    call_leads: std.ArrayList(LocalId) = .empty,
+    pending: std.ArrayList(PendingSlot) = .empty,
+    across_calls: std.ArrayList(LocalId) = .empty,
 
     pub fn deinit(self: *Cache, alloc: std.mem.Allocator) void {
         self.coalesce.deinit(alloc);
@@ -221,6 +228,12 @@ pub const Cache = struct {
         self.want.deinit(alloc);
         self.frame_base.deinit(alloc);
         self.call_dest.deinit(alloc);
+        self.call_pos.deinit(alloc);
+        self.call_first.deinit(alloc);
+        self.call_fill.deinit(alloc);
+        self.call_leads.deinit(alloc);
+        self.pending.deinit(alloc);
+        self.across_calls.deinit(alloc);
         if (self.body) |*b| b.deinit();
         self.lower.deinit(alloc);
         self.regs.deinit(alloc);
@@ -290,6 +303,13 @@ const Want = struct {
 };
 
 const none_block = std.math.maxInt(BlockId);
+
+/// The slot of a lead that starts later, in a frame placed already (`Gen.assignRegs`).
+const PendingSlot = struct {
+    local: LocalId,
+    reg: u32,
+    call: BlockId,
+};
 
 /// Where a call puts things, from the first register of its frame: the return slot, the call info with the callee
 /// slot (`CALL_ARG_START` registers, `vm.h`), the receiver of a trait object or the pointer of an extern function, then
@@ -795,6 +815,23 @@ const Gen = struct {
             else
                 ranges[x].start != none and ranges[x].start < side_pos and self.sizes[x] > 0;
         }
+        // The locals whose storage is live across a call of the body: by the points of the calls, in order.
+        cache.call_pos.items.len = 0;
+        for (order[0..main_len]) |b| {
+            if (body.blocks.items[b].term.?.kind == .call) try cache.call_pos.append(alloc, term_pos[b]);
+        }
+        cache.across_calls.items.len = 0;
+        if (cache.call_pos.items.len > 0) {
+            for (ranges[first..], first..) |r, x| {
+                if (!eligible[x]) continue;
+                const i = std.sort.lowerBound(u32, cache.call_pos.items, r.start, struct {
+                    fn cmp(a: u32, b: u32) std.math.Order {
+                        return std.math.order(a, b);
+                    }
+                }.cmp);
+                if (i < cache.call_pos.items.len and cache.call_pos.items[i] < r.end) try cache.across_calls.append(alloc, @intCast(x));
+            }
+        }
         const group = try take(LocalId, alloc, &cache.group, nl);
         try mir_coalesce.coalesce(alloc, .{
             .body = body,
@@ -802,6 +839,7 @@ const Gen = struct {
             .eligible = eligible,
             .sizes = self.sizes,
             .stack_ptrs = self.stack_ptrs,
+            .across_calls = cache.across_calls.items,
         }, &cache.coalesce, group);
         const lead = try take(LocalId, alloc, &cache.lead, nl);
         self.lead = lead;
@@ -842,6 +880,27 @@ const Gen = struct {
                 }
             }
         }
+        // The leads that take a slot of each call (`want`), by the block of the call.
+        const call_first = try take(u32, alloc, &cache.call_first, nb + 1);
+        @memset(call_first, 0);
+        for (want[first..], first..) |w, x| {
+            if (w.call != none_block and lead[x] == x) call_first[w.call + 1] += 1;
+        }
+        for (1..nb + 1) |b| call_first[b] += call_first[b - 1];
+        const call_leads = try take(LocalId, alloc, &cache.call_leads, call_first[nb]);
+        {
+            const fill = try take(u32, alloc, &cache.call_fill, nb);
+            @memcpy(fill, call_first[0..nb]);
+            for (want[first..], first..) |w, x| {
+                if (w.call == none_block or lead[x] != x) continue;
+                call_leads[fill[w.call]] = @intCast(x);
+                fill[w.call] += 1;
+            }
+        }
+        // The slots of the leads that start later, of the calls whose frames are placed: a local that is live when
+        // such a lead starts keeps off its slot, or the lead would not get it.
+        const pending = &cache.pending;
+        pending.items.len = 0;
         // The ranges still running, by their first register.
         const active = &cache.active;
         active.items.len = 0;
@@ -871,6 +930,13 @@ const Gen = struct {
                 kept += 1;
             }
             active.items.len = kept;
+            kept = 0;
+            for (pending.items) |e| {
+                if (!LiveRange.lessThan({}, r, ranges[e.local])) continue;
+                pending.items[kept] = e;
+                kept += 1;
+            }
+            pending.items.len = kept;
             const size = self.sizes[r.local];
             var reg = base;
             var at: usize = 0;
@@ -896,6 +962,10 @@ const Gen = struct {
                     }
                     if (dest_reg) |d| p = if (d >= p) d else @max(p, d + self.sizes[dl]);
                     frame_base[w.call] = @intCast(p);
+                    for (call_leads[call_first[w.call]..call_first[w.call + 1]]) |y| {
+                        if (!LiveRange.lessThan({}, r, ranges[y])) continue;
+                        try pending.append(alloc, .{ .local = y, .reg = @intCast(p + want[y].off), .call = w.call });
+                    }
                 }
                 const want_reg = frame_base[w.call] + w.off;
                 if (want_reg + size > emit.max_frame_regs) break :placed;
@@ -903,14 +973,29 @@ const Gen = struct {
                     const o_reg = self.regs[o.local];
                     if (want_reg < o_reg + self.sizes[o.local] and o_reg < want_reg + size) break :placed;
                 }
+                for (pending.items) |e| {
+                    if (e.call == w.call or r.end < ranges[e.local].start) continue;
+                    if (want_reg < e.reg + self.sizes[e.local] and e.reg < want_reg + size) break :placed;
+                }
                 reg = want_reg;
                 fit = false;
             }
             if (fit) {
-                for (active.items) |o| {
-                    if (reg + size <= self.regs[o.local]) break;
-                    reg = @max(reg, self.regs[o.local] + self.sizes[o.local]);
-                    at += 1;
+                fit: while (true) {
+                    at = 0;
+                    for (active.items) |o| {
+                        if (reg + size <= self.regs[o.local]) break;
+                        reg = @max(reg, self.regs[o.local] + self.sizes[o.local]);
+                        at += 1;
+                    }
+                    for (pending.items) |e| {
+                        if (r.end < ranges[e.local].start) continue;
+                        if (reg < e.reg + self.sizes[e.local] and e.reg < reg + size) {
+                            reg = e.reg + self.sizes[e.local];
+                            continue :fit;
+                        }
+                    }
+                    break;
                 }
             }
             if (reg + size > emit.max_frame_regs) return self.frameTooLarge(body.locals.items[r.local].node);
@@ -1033,13 +1118,13 @@ const Gen = struct {
 
     /// Whether the value of a member of the group led by `ld` is known to be needed after the call that ends block
     /// `b`, or the call reads it: the call's frame can not cover its registers (`deadAtCall`). A local the analysis
-    /// does not cover is not counted: it is often a pointer temporary already moved, and giving up the slots for it
-    /// would cost more than the moves it may cause.
+    /// does not cover (its address is taken) is needed: the analysis covers the other locals live across a call
+    /// (`Input.across_calls`).
     fn needsAtCall(self: *Gen, ld: LocalId, next: []const LocalId, b: BlockId, callee: mir.Callee, args: []const mir.Operand) bool {
         const lists = &self.cache.coalesce;
         var m = ld;
         while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
-            if (lists.covers(m) and lists.liveAfter(self.body, b, m)) return true;
+            if (lists.liveAfter(self.body, b, m)) return true;
         }
         const op: ?mir.Operand = switch (callee) {
             .ptr, .func_union, .extern_ptr => |o| o,

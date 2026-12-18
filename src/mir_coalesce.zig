@@ -126,6 +126,10 @@ pub const Input = struct {
     sizes: []const u32,
     /// Whether each local may hold a pointer into the stack.
     stack_ptrs: []const bool,
+    /// Locals whose storage may be live across a call of the body: covered too (after the frame locals), so the
+    /// call's frame can take their registers when their values are not needed after it (`mir_bc.Gen.deadAtCall`),
+    /// such as a pointer temporary that only read its value.
+    across_calls: []const LocalId = &.{},
 };
 
 /// What a statement or a terminator reads and writes.
@@ -540,11 +544,13 @@ pub fn coalesce(alloc: std.mem.Allocator, in: Input, l: *Lists, group: []LocalId
         num_pairs += 1;
     }
     l.pairs.items.len = num_pairs;
-    for (l.frame_locals.items) |x| {
-        if (!in.eligible[x] or addressed[x] or x < first or dense[x] != none) continue;
-        if (l.locals.items.len == max_locals) break;
-        dense[x] = @intCast(l.locals.items.len);
-        try l.locals.append(alloc, x);
+    for ([_][]const LocalId{ l.frame_locals.items, in.across_calls }) |list| {
+        for (list) |x| {
+            if (!in.eligible[x] or addressed[x] or x < first or dense[x] != none) continue;
+            if (l.locals.items.len == max_locals) break;
+            dense[x] = @intCast(l.locals.items.len);
+            try l.locals.append(alloc, x);
+        }
     }
     const n = l.locals.items.len;
     if (n == 0) return;

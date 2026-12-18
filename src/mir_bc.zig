@@ -94,7 +94,9 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
 
 /// What generating a function adds to the chunk, to take back when the frame does not fit (`Gen.frameTooLarge`):
 /// the function is then generated from the tree IR, which evaluates large operands straight into the call's
-/// slots. The frames still larger than the tree's are listed in the MIR plan (M4c).
+/// slots. The frames still larger than the tree's are listed in the MIR plan (M4c). Left as they are, since the
+/// tree generator writes them again or they are only looked up: `buf.markers` and the `pc` in `genSymMap` (the same
+/// pc), the pointer layouts and constant strings (pools), `ensureFunc` (the same id).
 const Snapshot = struct {
     ops: usize,
     opcodes: usize,
@@ -131,12 +133,14 @@ const Snapshot = struct {
     fn restore(self: Snapshot, c: *Chunk, name: []const u8) void {
         if (cy.Trace and cc.verbose()) std.debug.print("mir: `{s}` stays on the tree IR: frame too large\n", .{name});
         c.buf.ops.items.len = self.ops;
-        c.buf.opcodes.items.len = @min(c.buf.opcodes.items.len, self.opcodes);
+        c.buf.opcodes.items.len = self.opcodes;
         c.buf.debugTable.items.len = self.debug;
         c.buf.func_table.items.len = self.funcs;
         c.buf.ptr_table.items.len = self.ptrs;
         c.buf.cancel_table.items.len = self.cancels;
         c.buf.inline_sites.items.len = self.sites;
+        // `pushBlock` indents the trace log once per block.
+        if (cy.Trace) c.indent -= @intCast(c.blocks.items.len - self.blocks);
         c.blocks.items.len = self.blocks;
         c.bc_local_map.items.len = self.locals;
         c.relocations.items.len = self.relocs;
@@ -1202,9 +1206,7 @@ const Gen = struct {
 
     /// The frame does not fit: the caller takes the function's code back and generates it from the tree IR, which
     /// reports the error if it does not fit there either (`Snapshot`).
-    fn frameTooLarge(self: *Gen, node: ?*ast.Node) anyerror {
-        _ = self;
-        _ = node;
+    fn frameTooLarge(_: *Gen, _: ?*ast.Node) anyerror {
         return error.FrameTooLarge;
     }
 

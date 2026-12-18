@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-99).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-100).
 
 ## 목표
 
@@ -62,6 +62,8 @@ Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Lates
   컴파일러 panic), B5는 이미 트리도 거부라 sema 오류로. 닿지 않는 갈래는 `error.Unexpected`로
 - [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나간 뒤. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의
   `test_config.mir`, `chunk.zig`의 트리 상태(`cancel_sites` · `blocks` · `inline_ctx` 등), 문서의 `-Dmir=false`
+
+열린 결함: N-100(큰 인자를 받는 fiber 진입 함수의 첫 `resume`이 crash, 트리 · MIR 같음).
 
 그 밖의 2단계 잔여(마일스톤 밖, 작음):
 

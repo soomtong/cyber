@@ -738,11 +738,10 @@ const Lowerer = struct {
     fn lowerFieldsInto(self: *Lowerer, place: Place, expr: *ir.Expr) Error!void {
         const data = expr.cast(.init);
         const fields = expr.type.cast(.struct_t).fields();
+        // A write of the whole place that makes no code: before it the old value is dead, also along a loop's edge
+        // back (a field write alone does not end it).
+        if (place.proj.len == 0) try self.assign(place, .{ .undef = expr.type }, expr.node);
         for (fields, data.args[0..data.nargs]) |field, arg| {
-            if (field.type.size() == 0) {
-                try self.lowerVoid(arg);
-                continue;
-            }
             const proj = try self.alloc().alloc(mir.Proj, place.proj.len + 1);
             @memcpy(proj[0..place.proj.len], place.proj);
             proj[place.proj.len] = .{ .field = .{ .offset = @intCast(field.offset), .type = field.type } };
@@ -1350,8 +1349,13 @@ const Lowerer = struct {
     fn inlineCost(self: *Lowerer, func: *cy.Func) ?u32 {
         if (self.in_pad or self.cold_depth > 0) return null;
         // An inlined body adds its registers to the frame. Inlining stops at a frame size
-        // (`inline_policy.inline_max_reg_end`): the lowering counts the locals and temporaries alive here.
-        if (self.regEstimate() >= inline_policy.inline_max_reg_end) return null;
+        // (`inline_policy.inline_max_reg_end`): the lowering counts the locals and temporaries alive here, and the
+        // parameters, which become locals (a call would take its large arguments in its own frame instead).
+        var params: usize = 0;
+        for (func.data.userFunc.loc.cast(.funcBlock).params[0..func.sig.params_len]) |param| {
+            params += bc_emit.type_reg_size(param.declType);
+        }
+        if (self.regEstimate() + params >= inline_policy.inline_max_reg_end) return null;
         if (!self.inlineKeepsCancel(func)) return null;
         const proc_func = self.body.func;
         const self_call = proc_func == func;
@@ -2025,10 +2029,15 @@ fn isLargeStructInit(expr: *ir.Expr) bool {
     const data = expr.cast(.init);
     const fields = expr.type.cast(.struct_t).fields();
     if (fields.len != data.nargs) return false;
+    // The fields cover every byte, in whole registers: there is no padding to zero (`mir_bc.genInit` zeroes it).
+    var covered: usize = 0;
     for (fields, data.args[0..data.nargs]) |field, arg| {
         if (field.type != arg.type) return false;
+        const size = field.type.size();
+        if (size == 0 or size % 8 != 0 or field.offset % 8 != 0) return false;
+        covered += size;
     }
-    return true;
+    return covered == expr.type.size();
 }
 
 /// A struct literal larger than this (in registers) is made in place (`lowerFieldsInto`).

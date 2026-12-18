@@ -101,6 +101,68 @@ fn literals(a Big, b Big, c Big, d Big) -> int:
 
 test.eq(literals(mk(5), mk(6), mk(7), mk(8)), 22)
 
+-- A struct literal in a loop: the fields made in place do not keep the old value alive along the edge back.
+fn useouters(o Outer, p Outer, q Outer) -> int:
+    return o.y + p.w.x + q.w.b.x
+
+fn literals_looped(a Big, b Big, c Big) -> int:
+    s := 0
+    for 0..3 |i|:
+        s += useouters(Outer{w=Wrap{b=a, x=one()}, y=i}, Outer{w=Wrap{b=b, x=one()}, y=0},
+            Outer{w=Wrap{b=c, x=one()}, y=0})
+    return s
+
+test.eq(literals_looped(mk(5), mk(6), mk(7)), 27)
+
+-- A local placed in a slot, and a local made later that lives across the call: the call takes the frame above
+-- both instead.
+fn f5(a Big, b Big, c Big, d Big, e Big, v int) -> int:
+    return a.x + b.x * 10 + c.x * 100 + d.x * 1000 + e.x * 10000 + v * 100000
+
+fn late_local(a Big) -> int:
+    var t Big = a
+    t.x = 1
+    k := one()
+    u := one() + k
+    return f5(a, a, a, t, a, u) + k
+
+test.eq(late_local(mk(3)), 231334)
+
+-- A function with large parameters is called, not inlined, when its parameters would make the frame too large.
+fn three(a Big, b Big, c Big) -> int:
+    return useouters(Outer{w=Wrap{b=a, x=one()}, y=1}, Outer{w=Wrap{b=b, x=one()}, y=0},
+        Outer{w=Wrap{b=c, x=one()}, y=0})
+
+fn calls_three() -> int:
+    return three(mk(1), mk(2), mk(3))
+
+test.eq(calls_three(), 5)
+
+-- A large struct literal with padding is not made field by field: the padding stays zero.
+type Mixed:
+    a byte
+    b int
+
+type LargeMixed:
+    a byte
+    pad [70]int
+    m Mixed
+
+fn dirty() -> int:
+    var xs [90]int = undef
+    for 0..90 |i|:
+        xs[i] = -1
+    return xs[89]
+
+fn padded(pad [70]int) -> [2]int:
+    m := LargeMixed{a=1, pad=pad, m=Mixed{a=4, b=5}}
+    p := as[Ptr[int]] &m
+    return {p[0], p[71]}
+
+var pad [70]int = undef
+_ = dirty()
+test.eq(padded(pad), {1, 4})
+
 -- A value with a counted field is copied once (`_seq`). The copies share one `^Res`, released when the last goes.
 fn mkr(x int) -> BigR:
     return BigR{pad=undef, r=^Res{id=x}, x=x}

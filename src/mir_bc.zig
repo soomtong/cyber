@@ -739,7 +739,7 @@ const Gen = struct {
             lead[x] = if (g < first) g else lead[g];
             if (lead[x] != x and lead[x] >= first) ranges[lead[x]].extend(ranges[x].end);
         }
-        try self.wantFrameSlots(first);
+        try self.wantFrameSlots(first, ranges, term_pos);
         const want = self.want;
         const frame_base = try take(u32, alloc, &cache.frame_base, nb);
         @memset(frame_base, none);
@@ -860,7 +860,7 @@ const Gen = struct {
     /// a destructor, can read or write the local through a pointer: `s = f(&s)`), and an argument whose group is not
     /// needed after the call (the callee owns its arguments' registers). Only calls of the body: the side code keeps
     /// its frames above the pinned locals.
-    fn wantFrameSlots(self: *Gen, first: LocalId) !void {
+    fn wantFrameSlots(self: *Gen, first: LocalId, ranges: []const LiveRange, term_pos: []const u32) !void {
         const c = self.c;
         const alloc = c.alloc;
         const body = self.body;
@@ -909,9 +909,10 @@ const Gen = struct {
                 };
                 const ld = lead[x];
                 if (ld < first) continue;
-                // A lead that only has the return slot of an earlier call takes this slot instead.
+                // A temporary that only has the return slot of an earlier call takes this slot instead. Not a local
+                // of the program: it can start long before the call, when the frame's place is not known yet.
                 const old = want[ld];
-                if (old.call != none_block and (old.dest != old.call or old.call == b)) continue;
+                if (old.call != none_block and (old.dest != old.call or old.call == b or !allTemps(body, next, ld))) continue;
                 const live = b: {
                     var m = ld;
                     while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
@@ -922,6 +923,48 @@ const Gen = struct {
                 if (!live) want[ld] = .{ .call = b, .off = off, .dest = old.dest };
             }
         }
+        // The scan places a lead in its slot when the lead starts, and the frame of that call starts above the locals
+        // then live across it. A lead that starts later, is live across the call and does not go into it would
+        // then be placed under the frame or in it, and the call would move every value (`frameStart`): such a call
+        // gives up its slots, and its frame starts above everything (`n2b`-like: `t := a; k := one(); f(.., t, k)`
+        // with `k` used after the call).
+        for (want, 0..) |w, x| {
+            if (w.call == none_block or lead[x] != x or ranges[x].start == std.math.maxInt(u32)) continue;
+            const pos = term_pos[w.call];
+            const call = body.blocks.items[w.call].term.?.kind.call;
+            for (lead[first..], first..) |ly, y| {
+                if (ly != y or y == x or want[y].call == w.call) continue;
+                const r = ranges[y];
+                if (r.start == std.math.maxInt(u32) or !LiveRange.lessThan({}, ranges[x], r) or r.start > pos or r.end < pos) continue;
+                if (!self.needsAtCall(@intCast(y), next, w.call, call.callee, call.args)) continue;
+                for (want) |*o| {
+                    if (o.call == w.call) o.* = .{ .call = none_block, .off = 0 };
+                }
+                break;
+            }
+        }
+    }
+
+    /// Whether the value of a member of the group led by `ld` is known to be needed after the call that ends block
+    /// `b`, or the call reads it: the call's frame can not cover its registers (`deadAtCall`). A local the analysis
+    /// does not cover is not counted: it is often a pointer temporary already moved, and giving up the slots for it
+    /// would cost more than the moves it may cause.
+    fn needsAtCall(self: *Gen, ld: LocalId, next: []const LocalId, b: BlockId, callee: mir.Callee, args: []const mir.Operand) bool {
+        const lists = &self.cache.coalesce;
+        var m = ld;
+        while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
+            if (lists.covers(m) and lists.liveAfter(self.body, b, m)) return true;
+        }
+        const op: ?mir.Operand = switch (callee) {
+            .ptr, .func_union, .extern_ptr => |o| o,
+            .trait => |t| t.recv,
+            else => null,
+        };
+        if (op) |o| if (operandReads(o, self.lead, ld)) return true;
+        for (args) |arg| {
+            if (operandReads(arg, self.lead, ld)) return true;
+        }
+        return false;
     }
 
     fn frameShape(self: *Gen, callee: mir.Callee) !?FrameShape {
@@ -2135,4 +2178,13 @@ fn operandReads(op: mir.Operand, lead: []const LocalId, ld: LocalId) bool {
         if (proj == .index and lead[proj.index] == ld) return true;
     }
     return false;
+}
+
+/// Whether every member of the group led by `ld` is a temporary of the lowering (`next` links the members).
+fn allTemps(body: *const mir.Body, next: []const LocalId, ld: LocalId) bool {
+    var m = ld;
+    while (m != std.math.maxInt(LocalId)) : (m = next[m]) {
+        if (body.locals.items[m].kind != .temp) return false;
+    }
+    return true;
 }

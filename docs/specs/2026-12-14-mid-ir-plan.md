@@ -1008,3 +1008,17 @@ wasm32 덮기(2026-12-18)
   `functions/call_dest_address.cy`를 wasm에서도 돌린다.
 - 찾는 법(다음에 또 쓸 것): 함수 하나만 MIR로 바꿔 깨지는 함수를 이분 탐색했다(`genFuncBlock`에 임시 카운터), 그다음 Debug wasm의
   `vm.c` `TRACE_DUMP_OPS`와 레지스터 값 출력으로 실행을 따라갔다.
+
+1단계 마감 M1 ~ M3(2026-12-18)
+
+- M1 `ffc30e99`: 코드 생성 드라이버를 `src/codegen.zig`로(함수마다 `mir_bc` 먼저, 못 하면 `bc_gen`), 인라인 정책을
+  `src/inline_policy.zig`로(`can_inline` · 비용 세기 · 한도 상수 · `stmts_end_in_never`). MIR 파일은 `bc_gen.zig`를 import하지 않는다.
+  트리 전용으로 남긴 것: `InlineCtx`, `CancelSite`(`chunk.zig`가 들고 있음), `inline_cost_fits` · `keep_chain`(MIR은
+  `mir_lower.inlineCost` · 자기 `keep` 판정).
+- M2 `75ee2136`: 트리의 레지스터 할당 층(`Cstr` · `selectReg` · `pop_temp_value` · `pop_regs` · `reserve_reg` · `beginCall` ·
+  `endCall` · `Block` · `popLoopBlock` · `mainEnd` 등 18개, 약 330줄)을 `bc_emit.zig`에서 `bc_gen.zig` 끝으로 옮겼다. 고른 방법:
+  `bc_emit` 선언마다 사용처를 세고, 다른 파일이 쓰거나 공용 선언이 쓰는 것은 공용으로 닫아(closure) 나머지만 옮김.
+  `bc_emit.zig` 1,818 → 1,491줄. `GenValue`는 공용 함수(`genConstInt` 등)의 서명에 있어 남겼다.
+- M3 `6bb25865`: MIR 주석이 트리 함수를 명세로 가리키던 약 130곳을 규칙 자체로 바꾸거나(대부분 이미 규칙을 적은 문장의 출처
+  괄호라 지움) 결정 문서(`project_eval_order.md` 등)를 가리키게 했다. 남은 `bc_gen` 언급은 "덮지 못한 함수는 트리로" 뿐이다.
+- 확인: 세 커밋 모두 예제 67개 정규화 바이트코드가 같다. Debug · ReleaseSafe · `-Dmir=false` 빌드.

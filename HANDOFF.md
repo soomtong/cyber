@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-18): MIR이 wasm32도 덮음(`36e4439c` · `dee91285`). 다음은 트리 경로 지우기를 사용자와 정하기
+# HANDOFF (2026-12-18): MIR 1단계 마감 M1 ~ M3(공용 부분 분리) 끝. 다음은 M4(남은 대체 둘)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -49,14 +49,24 @@ Linux · Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Lates
 
 ## 다음 할 일 (MIR)
 
-1. 트리 경로(`bc_gen.zig`의 트리 순회) 지우기를 사용자와 정한다: 이제 대체는
-   `call_large_struct_frame.cy`의 두 함수뿐이라 그것만 MIR로 덮으면 된다(아래 2). 계획 4절 1단계의 "한 릴리스 뒤" 조건도 본다
-2. 네이티브 남은 대체: `functions/call_large_struct_frame.cy`의 두 함수('large operand before a call')
-3. 남은 복사: 인라인된 몸체 안 호출의 인자 칸 배치(선형 스캔이 프레임 시작을 너무 일찍 정함, `copy_str` 뒤 `mov_3`). 트리도 같은
+계획 4절 "1단계 마감 마일스톤"(사용자 지시 2026-12-18: 마일스톤에 리팩토링을 넣어 진행). 기록은 계획 8절 끝.
+
+- [x] M1 `ffc30e99` 드라이버 `codegen.zig`, 인라인 정책 `inline_policy.zig`
+- [x] M2 `75ee2136` 트리 레지스터 할당 층을 `bc_emit.zig` → `bc_gen.zig`
+- [x] M3 `6bb25865` MIR 주석이 트리 함수 대신 규칙을 적음
+- [ ] M1 ~ M3 `task verify`(돌리는 중이었음)와 Fable 리뷰(맡겨 둠) 반영
+- [ ] M4 `functions/call_large_struct_frame.cy`의 두 함수('large operand before a call'): 큰 값 인자를 호출 칸에 바로 평가.
+  `mir_lower.lowerArgs`의 `max_ordered_copy_regs` 갈래. 이게 끝나면 네이티브 · wasm32 모두 대체 0
+- [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나간 뒤. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의
+  `test_config.mir`, `chunk.zig`의 트리 상태(`cancel_sites` · `blocks` · `inline_ctx` 등), 문서의 `-Dmir=false`
+
+그 밖의 2단계 잔여(마일스톤 밖, 작음):
+
+1. 남은 복사: 인라인된 몸체 안 호출의 인자 칸 배치(선형 스캔이 프레임 시작을 너무 일찍 정함, `copy_str` 뒤 `mov_3`). 트리도 같은
    자리에서 옮겨 이득이 작다
-4. 컴파일 시간을 더 줄일 곳(예산 안이지만 여유 0.6%p): 호출 지점 포인터 배치(`setSiteLayout` · `mark_stack_ptr_regs`가 트리의 3배),
+2. 컴파일 시간을 더 줄일 곳(예산 안이지만 여유 0.6%p): 호출 지점 포인터 배치(`setSiteLayout` · `mark_stack_ptr_regs`가 트리의 3배),
    `Type.size` 반복 호출, 합치기. 측정은 `-Dmir=false` 빌드와 같은 실행의 hyperfine, 프로파일은 `src/tools/profile/record.sh`
-5. 3단계(데이터 흐름 틀, 이동 · drop 정리)는 계획 4절. 시작 전에 열린 질문 7절 2 · 3을 사용자에게 묻는다
+3. 3단계(데이터 흐름 틀, 이동 · drop 정리)는 계획 4절. 시작 전에 열린 질문 7절 2 · 3을 사용자에게 묻는다
 
 ## 0.5.11 리뷰가 남긴 것 (다음 패치 후보)
 

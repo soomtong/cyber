@@ -11,8 +11,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ## 현재 브랜치
 
-`master`, origin보다 커밋이 여럿 앞섬(MIR 기본 전환 · wasm32 덮기 · M1 ~ M4 · M4c · M4b). push는 지시 때만. push하면 Linux ·
-Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Latest Build 결과를 본다. `task verify` 17단계는 `7c8b9ebe`에서 통과(wasm은 FFI 없는 시험 고친 뒤 다시 돌려 통과).
+`master`, origin(`16d52ea8`까지 push됨)보다 3커밋 앞섬(n85 둘, 시험 고침 하나). push는 지시 때만. `16d52ea8`의 Latest Build는
+Linux · Windows(gnu · msvc lib) · macOS(arm · intel) · selinux에서 MIR 경로로 통과하고 wasm32 release만 `types/cstruct_fn_field_zero.cy`로
+실패(FFI 없는 wasm은 extern fn 포인터가 0, `bfddddc3`에서 시험 고침). `task verify` 17단계는 `7c8b9ebe`에서 통과(n85 sema 변경 뒤로는 안 돌림).
 
 ## 현재 상태
 

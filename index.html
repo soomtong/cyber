@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.11-dev 592-16d52ea</div>
+    <div class="sub-title">v0.5.11-dev 596-288eb23</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -4480,6 +4480,17 @@ inc()
 inc()
 print(count.*)     --> 2
 </code></pre>
+<p>The lambda keeps its own copy of the reference, as it keeps a copy of a value, so it can change the value that both share (<code>count.* = v</code>, <code>p.x = v</code> of <code>p ^P</code>) but not the local itself. Assigning another reference to it, or borrowing the variable itself (<code>&count</code>, <code>&&count</code>), is a compile error. The same holds for a captured borrow <code>b &T</code> (<code>b.* = v</code> changes the place it borrows):</p>
+<pre><code class="language-cy">fn rd(p &^int) -> int:
+    return p.*.*
+
+count := ^0
+f := fn() -> int:
+    count = ^5
+    return rd(&count)
+--> error: Cannot assign to `count` in the lambda. The lambda keeps its own copy of the reference `count`, so the assignment would not change the local outside. Change the value that both share instead: `count.* = v`.
+</code></pre>
+<p>The borrow is 'Cannot borrow <code>count</code> itself in the lambda: it is the lambda's own copy of the reference. Borrow what it points to (<code>&count.*</code>), or copy it into a local first (<code>m := count</code>, then <code>&m</code>).'</p>
 <p>A <a href="#copy-semantics" title=""><code>NoCopy</code></a> value (such as a <code>Map</code>) or a value that holds borrows can not be copied. Borrow it before the lambda and capture the borrow, or declare it with <code>^T</code>:</p>
 <pre><code class="language-cy">counts := Map[str, int]{app=7}
 f := fn() -> int => counts['app']

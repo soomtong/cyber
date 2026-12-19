@@ -561,13 +561,15 @@ pub fn semaFitTarget(c: *cy.Chunk, expr: sema.ExprResult, target_t: *cy.Type, no
                 // &[..N]T -> Ptr[T]
                 if (borrow_t.child_t.kind() == .partial_vector) {
                     if (borrow_t.child_t.cast(.partial_vector).elem_t.id() == target_ptr.child_t.id()) {
-                        const ptr = try sema_expr.semaBitcast(c, expr, target_t, node);
+                        // The elements start after the length word. The address is added as an integer, like
+                        // `sema_access.sema_ptr_index`: the code generators take no pointer operand in an `add`.
+                        const intptr = try sema_expr.sema_bitcast_nocheck(c, expr, c.sema.i64_t, node);
                         const offset = try semaConst(c, 8, c.sema.i64_t, node);
-                        const add = try c.ir.newExpr(.add, target_t, node, .{
-                            .left = ptr.ir,
+                        const add = try c.ir.newExpr(.add, c.sema.i64_t, node, .{
+                            .left = intptr.ir,
                             .right = offset.ir,
                         });
-                        return cy.sema.ExprResult.init2(add);
+                        return try sema_expr.sema_bitcast_nocheck(c, cy.sema.ExprResult.init2(add), target_t, node);
                     }
                 }
             }

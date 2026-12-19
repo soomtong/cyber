@@ -1157,7 +1157,11 @@ const Lowerer = struct {
                         if (!isEqComparable(data.leftT)) return error.MirUnsupported;
                         const cond: ir.Condition = if (data.op == .equal_equal) .eq else .ne;
                         const left = try self.lowerLeft(data.left, data.right);
-                        const right = try self.lowerOperand(data.right);
+                        // `a == panic()`: the call does not return, nothing is compared (`lowerNeverAs`).
+                        const right = if (isNeverCall(data.right))
+                            try self.lowerNeverAs(data.right, data.leftT)
+                        else
+                            try self.lowerOperand(data.right);
                         return .{ .compare = .{ .cond = cond, .left = left, .right = right } };
                     },
                     else => {

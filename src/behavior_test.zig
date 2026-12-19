@@ -307,6 +307,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_empty_values.cy");
     run.case("functions/call_never_assign.cy");
     run.case("functions/call_never_operands.cy");
+    run.case("functions/call_never_compare.cy");
     run.case("functions/call_empty_reads.cy");
     run.case("functions/call_closure_values.cy");
     run.case("functions/call_trait_values.cy");
@@ -850,6 +851,7 @@ fn test_types(run: *Runner) void {
     run.case("types/cunion_dup_case_error.cy");
     run.case("types/cunion_eq_error.cy");
     run.case("types/partial_vector_eq_error.cy");
+    run.case("types/partial_vector_ptr.cy");
     run.case("types/cunion_ref.cy");
     run.case("types/cunion_values.cy");
     run.case("types/cunion_call_case.cy");

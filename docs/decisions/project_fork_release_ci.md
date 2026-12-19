@@ -403,3 +403,8 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
   `install.sh 0.5.11` 설치로 버전 · LSP `initialize` · 예제 확인.
   - 교훈: 릴리스 준비 전에 `gh run list --workflow 'Latest Build'`로 master가 녹색인지 먼저 본다. 로컬 verify는 Windows를 덮지
     않는다.
+- 0.5.12는 2026-12-19에 `c6c4e671`로 찍었다(`build-599-c6c4e67`, 에셋 15개). MIR을 기본 코드 생성으로 한 첫 릴리스. 순서: master
+  `288eb232`의 Latest Build 녹색(직전 run의 wasm32 실패는 FFI를 가정한 시험, `bfddddc3`) → verify 17단계 rc=0 → Windows PC에서
+  교차 빌드한 테스트 바이너리(behavior · lib 통과, `Stack traces`는 박힌 Mac 경로 탓) → tars-agent spike s1을 HEAD로 52개 통과 →
+  릴리스 커밋 `c6c4e671` push → 그 run 50457470857 성공 → annotated 태그 → 릴리스 run 50460512051 성공 → `gh release edit
+  --latest` → `install.sh 0.5.12` 설치로 버전 · LSP `initialize` · 예제 확인. 새 문법 · LSP 기능이 없어 cyber.nvim은 그대로.

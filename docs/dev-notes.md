@@ -5,10 +5,10 @@
 
 ## 작업 방식
 
-- 순서: scratchpad 재현 → 수정 → Debug CLI 확인(`zig build cli -p <scratchpad>/dbg`) → 회귀 테스트 → 문서 → 17단계 검증 → 커밋.
+- 순서: scratchpad 재현 → 수정 → Debug CLI 확인(`zig build cli -p <scratchpad>/dbg`) → 회귀 테스트 → 문서 → 16단계 검증 → 커밋.
 - 검증: `src/tools/verify.sh [로그 디렉터리]`(`task verify`, 약 1시간, 기본 로그 `zig-out/verify/`). 14단계는 `docs/api.json` 낡음,
-  15단계는 REPL에 줄을 파이프로, 16단계는 스크립트 stdin 파이프 검사, 17단계는 `-Dmir=false`(트리 생성기) ReleaseSafe 시험
-  (옛 기록의 "14단계" · "15단계" · "16단계 검증"은 그때의 단계 수). MIR을 기본으로 켠 뒤 첫 실행(2026-12-18, 설정마다 다시
+  15단계는 REPL에 줄을 파이프로, 16단계는 스크립트 stdin 파이프 검사(옛 기록의 "14단계" ·
+  "15단계" · "17단계 검증"은 그때의 단계 수. 17단계였던 `-Dmir=false` 트리 생성기 시험은 2026-12-20 트리와 함께 지움). MIR을 기본으로 켠 뒤 첫 실행(2026-12-18, 설정마다 다시
   컴파일)은 약 1시간 걸렸고 그중 Debug 시험이 약 30분이다.
   `run_in_background`로 돌리고 완료 알림 뒤 `rc=`를 확인하고 커밋한다(`tail`만 보지 않는다). 도는 동안 `src/`를 고치지 않는다
   (고쳤으면 죽이고 다시). 다른 작업을 이어 가려면 git worktree에서 돌리고 끝나면 `git worktree remove`.

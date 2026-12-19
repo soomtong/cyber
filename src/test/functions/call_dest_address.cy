@@ -2,7 +2,7 @@ use test
 
 -- `s = f(&s)`: the assignment happens after the call. Code that runs in the callee after its result is made (here a
 -- destructor) still sees and changes the old value of `s` through the pointer, and the result is not mixed into it.
--- Only for the MIR generator on a 64-bit target: the tree generator makes `s` the return slot (N-98).
+-- The removed tree generator made `s` the return slot (N-98).
 
 type S:
     a int

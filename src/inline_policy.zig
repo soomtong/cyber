@@ -1,6 +1,6 @@
 //! The inlining policy of the bytecode: which functions can be inlined (`can_inline`), the limits on nesting and
-//! code size, and the cold paths where calls are not worth inlining. `mir_lower.lowerInline` inlines by it, and so
-//! does the tree generator (`bc_gen.gen_inline_call`) until it is removed. See `docs/decisions/project_bc_inline.md`.
+//! code size, and the cold paths where calls are not worth inlining. `mir_lower.lowerInline` inlines by it. See
+//! `docs/decisions/project_bc_inline.md`.
 
 const cy = @import("cyber.zig");
 const ir = cy.ir;
@@ -41,12 +41,6 @@ pub const inline_max_reg_end = 160;
 pub const InlineCount = struct {
     n: u32,
     limit: u32,
-    /// Params assigned or address-taken in the body (`ir.FuncBlock.bc_param_pinned`).
-    pinned: u32 = 0,
-
-    pub fn pin_local(self: *InlineCount, id: u8) void {
-        if (id < 32) self.pinned |= @as(u32, 1) << @intCast(id);
-    }
 };
 
 /// `#[inline]` raises the node limit for a hot function that is too big for the default limit.
@@ -73,14 +67,13 @@ pub fn can_inline(func: *cy.Func) bool {
         const block = func.data.userFunc.loc.cast(.funcBlock);
         block.bc_inline_cost = count.n;
         block.bc_inline_attr = has_inline_attr(func);
-        block.bc_param_pinned = count.pinned;
         return true;
     }
     func.info.bc_inline = 2;
     return false;
 }
 
-/// Returns the body's IR node count (and pinned params) when `func` can be inlined.
+/// Returns the body's IR node count when `func` can be inlined.
 fn check_inline(func: *cy.Func) ?InlineCount {
     if (func.type != .userFunc) return null;
     if (func.info.generator or func.info.extern_) return null;
@@ -115,9 +108,7 @@ fn check_inline_stmts(head: ?*ir.Stmt, count: *InlineCount) bool {
                 }
             },
             .set_local => {
-                const data = stmt.cast(.set_local);
-                count.pin_local(data.id);
-                if (!check_inline_expr(data.right, count)) return false;
+                if (!check_inline_expr(stmt.cast(.set_local).right, count)) return false;
             },
             .set_ret => if (!check_inline_expr(stmt.cast(.set_ret).right, count)) return false,
             .set_global => if (!check_inline_expr(stmt.cast(.set_global).expr, count)) return false,
@@ -208,11 +199,7 @@ fn check_inline_expr(expr: *ir.Expr, count: *InlineCount) bool {
             return check_inline_expr(expr.cast(.cast).expr, count);
         },
         .bitcast => return check_inline_expr(expr.cast(.bitcast).expr, count),
-        .address_of => {
-            const inner = expr.cast(.address_of).expr;
-            if (inner.code == .local) count.pin_local(inner.cast(.local).id);
-            return check_inline_expr(inner, count);
-        },
+        .address_of => return check_inline_expr(expr.cast(.address_of).expr, count),
         .deref => return check_inline_expr(expr.cast(.deref).expr, count),
         .trunc => return check_inline_expr(expr.cast(.trunc).expr, count),
         .retain => return check_inline_expr(expr.cast(.retain).expr, count),

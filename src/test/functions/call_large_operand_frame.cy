@@ -1,7 +1,7 @@
 use test
 
 -- A large place read before a later operand that runs code is copied to keep its value (`project_eval_order.md`).
--- The copy takes the argument's slot, so these frames stay as small as the tree generator's: each would be over
+-- The copy takes the argument's slot, so these frames stay as small as the removed tree generator's: each would be over
 -- the limit of 65535 registers if the copies took space of their own.
 
 type Big:

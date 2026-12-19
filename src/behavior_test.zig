@@ -290,8 +290,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_no_inline_scalar.cy");
     run.case("functions/call_switch_scalar.cy");
     run.case("functions/call_ptr_place_order.cy");
-    // The tree generator makes the destination the return slot (N-98).
-    if (test_config.mir) run.case("functions/call_dest_address.cy");
+    run.case("functions/call_dest_address.cy");
     run.case("functions/call_struct_places.cy");
     run.case("functions/call_managed_values.cy");
     run.case("functions/call_func_values.cy");
@@ -309,7 +308,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_never_operands.cy");
     run.case("functions/call_never_compare.cy");
     run.case("functions/call_never_inline.cy");
-    if (test_config.mir) run.case("functions/call_never_both_sides.cy");
+    run.case("functions/call_never_both_sides.cy");
     run.case("functions/never_values.cy");
     run.case("functions/call_empty_reads.cy");
     run.case("functions/call_closure_values.cy");

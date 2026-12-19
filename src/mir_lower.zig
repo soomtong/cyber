@@ -1,8 +1,8 @@
 //! Tree IR → MIR (`mir.zig`): lowers one function block of the tree IR into a body of basic blocks. Step 1 of
 //! `docs/specs/2026-12-14-mid-ir-plan.md`.
 //!
-//! The lowering covers a subset of the tree IR. A function that uses anything else is left to the tree generator
-//! (`codegen.genFuncBlock`): `lowerFuncBlock` returns `false` for it. The subset grows until the fallback is gone.
+//! The lowering takes every form of the tree IR that sema lets through. A form it does not take
+//! (`error.MirUnsupported`) is an internal error, reported as a compile error at the node (`reportUnsupported`).
 //!
 //! Covered now: functions, generators, lambdas and the main block whose locals, parameters, temporaries and
 //! return value are values (`isValue`): scalars (`bool`, integers, floats, pointers and borrows) and structs that need
@@ -27,7 +27,6 @@ const ast = cy.ast;
 const mir = cy.mir;
 const bt = cy.types.BuiltinTypes;
 const log = cy.log.scoped(.mir_lower);
-const cc = @import("capi.zig");
 const inline_policy = @import("inline_policy.zig");
 const bc_emit = @import("bc_emit.zig");
 
@@ -43,27 +42,29 @@ pub const Error = error{
     MirUnsupported,
 } || std.mem.Allocator.Error;
 
-/// Lowers a function block into `body`, which it resets first. Returns `false` when the function uses something the
-/// lowering does not cover.
-pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, body: *mir.Body, lists: *Lists) std.mem.Allocator.Error!bool {
+/// Lowers a function block into `body`, which it resets first. A function that the lowering does not cover is an
+/// internal error of the compiler, reported as a compile error (`reportUnsupported`).
+pub fn lowerFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, body: *mir.Body, lists: *Lists) !void {
     const func = stmt.func;
     const kind: mir.BodyKind = switch (func.type) {
         .userFunc => if (func.info.generator) .generator else .func,
+        // A `#[extern]` function with a body: an ordinary body, which C calls through a trampoline.
+        .extern_ => .func,
         .userLambda => .lambda,
-        else => return false,
+        else => return c.reportErrorFmt("Internal error: no bytecode for the function `{}`.", &.{cy.fmt.v(func.name())}, stmt.base.node),
     };
 
     try body.reset(kind, func, stmt.base.node);
     return run(c, body, lists, func.name(), stmt);
 }
 
-/// Lowers the main block of a chunk into `body`. Returns `false` when the lowering does not cover it.
-pub fn lowerMainBlock(c: *Chunk, stmt: *ir.MainBlock, body: *mir.Body, lists: *Lists) std.mem.Allocator.Error!bool {
+/// Lowers the main block of a chunk into `body`, like `lowerFuncBlock`.
+pub fn lowerMainBlock(c: *Chunk, stmt: *ir.MainBlock, body: *mir.Body, lists: *Lists) !void {
     try body.reset(.main, null, stmt.base.node);
     return run(c, body, lists, "main", stmt);
 }
 
-fn run(c: *Chunk, body: *mir.Body, lists: *Lists, name: []const u8, stmt: anytype) std.mem.Allocator.Error!bool {
+fn run(c: *Chunk, body: *mir.Body, lists: *Lists, name: []const u8, stmt: anytype) !void {
     var l = Lowerer{
         .c = c,
         .body = body,
@@ -81,19 +82,25 @@ fn run(c: *Chunk, body: *mir.Body, lists: *Lists, name: []const u8, stmt: anytyp
     }
     const res = if (@TypeOf(stmt) == *ir.MainBlock) l.lowerMain(stmt) else l.lowerFunc(stmt);
     res catch |err| switch (err) {
-        error.MirUnsupported => {
-            if (cy.Trace and cc.verbose()) {
-                if (l.fail_type) |t| {
-                    std.debug.print("mir: `{s}` stays on the tree IR: {s} {s}\n", .{ name, l.fail orelse "?", t.name() });
-                } else {
-                    std.debug.print("mir: `{s}` stays on the tree IR: {s}\n", .{ name, l.fail orelse "?" });
-                }
-            }
-            return false;
-        },
+        error.MirUnsupported => return reportUnsupported(c, &l, name, stmt.base.node),
         else => |e| return e,
     };
-    return true;
+}
+
+/// A tree IR form that the lowering does not take. Sema rejects the programs that would make one (the audit of
+/// `docs/specs/2026-12-14-mid-ir-plan.md` 8절, "M4b 감사"), so reaching this is a bug of the compiler: it is reported
+/// at the innermost node that failed, with what failed, rather than generating wrong code.
+fn reportUnsupported(c: *Chunk, l: *const Lowerer, name: []const u8, func_node: *ast.Node) anyerror {
+    const what = l.fail orelse "?";
+    const node = l.fail_node orelse func_node;
+    if (l.fail_type) |t| {
+        return c.reportErrorFmt("Internal error: the code generator does not cover `{}` of `{}` in `{}`.", &.{
+            cy.fmt.v(what), cy.fmt.v(t.name()), cy.fmt.v(name),
+        }, node);
+    }
+    return c.reportErrorFmt("Internal error: the code generator does not cover `{}` in `{}`.", &.{
+        cy.fmt.v(what), cy.fmt.v(name),
+    }, node);
 }
 
 /// The working lists of the lowering, kept from one function to the next (`mir_bc.Cache`). They use the body's
@@ -176,6 +183,8 @@ const Lowerer = struct {
     fail: ?[]const u8 = null,
     /// The type that made the lowering fail, when a type did.
     fail_type: ?*cy.Type = null,
+    /// The innermost node whose lowering failed, where the internal error is reported.
+    fail_node: ?*ast.Node = null,
     /// The closure of a lambda body that captures locals: its captured values are `closure.capN`.
     closure: ?LocalId = null,
     /// The call whose callee body is being lowered, or `null` in the body's own code.
@@ -267,6 +276,7 @@ const Lowerer = struct {
     }
 
     fn lowerStmt(self: *Lowerer, stmt: *ir.Stmt) Error!void {
+        errdefer if (self.fail_node == null) { self.fail_node = stmt.node; };
         errdefer if (self.fail == null) {
             self.fail = @tagName(stmt.code);
         };
@@ -802,6 +812,7 @@ const Lowerer = struct {
     }
 
     fn lowerDiscard(self: *Lowerer, expr: *ir.Expr) Error!void {
+        errdefer if (self.fail_node == null) { self.fail_node = expr.node; };
         errdefer if (self.fail == null) {
             self.fail = @tagName(expr.code);
             self.fail_type = expr.type;
@@ -832,6 +843,7 @@ const Lowerer = struct {
     /// Evaluates a `void` expression. No value is kept: a read of a `void` local or through a `Ptr[void]` reads
     /// nothing, and so does a field or a `p.*` of a type with no size.
     fn lowerVoid(self: *Lowerer, expr: *ir.Expr) Error!void {
+        errdefer if (self.fail_node == null) { self.fail_node = expr.node; };
         errdefer if (self.fail == null) {
             self.fail = @tagName(expr.code);
             self.fail_type = expr.type;
@@ -919,6 +931,7 @@ const Lowerer = struct {
     }
 
     fn lowerRvalue(self: *Lowerer, expr: *ir.Expr) Error!Rvalue {
+        errdefer if (self.fail_node == null) { self.fail_node = expr.node; };
         errdefer if (self.fail == null) {
             self.fail = if (isValue(expr.type)) @tagName(expr.code) else expr.type.name();
             if (expr.code == .deref) self.fail_type = expr.cast(.deref).expr.type;
@@ -1158,6 +1171,7 @@ const Lowerer = struct {
             .fmod => return self.binop(.fmod, expr),
             .binary_op => {
                 const data = expr.cast(.binary_op);
+                errdefer if (self.fail_node == null) { self.fail_node = expr.node; };
                 errdefer if (self.fail == null) {
                     self.fail = @tagName(data.op);
                     self.fail_type = data.leftT;
@@ -1354,6 +1368,7 @@ const Lowerer = struct {
 
     /// A direct call. The statements that follow go to the block after it.
     fn lowerCall(self: *Lowerer, call: *ir.Call, dest: ?Place) Error!void {
+        errdefer if (self.fail_node == null) { self.fail_node = call.base.node; };
         errdefer if (self.fail == null) {
             self.fail = "call";
         };
@@ -1608,6 +1623,7 @@ const Lowerer = struct {
     /// before the arguments.
     fn lowerCallValue(self: *Lowerer, expr: *ir.Expr, comptime kind: std.meta.Tag(mir.Callee), callee: *ir.Expr,
         args: []const *ir.Expr, dest: ?Place) Error!void {
+        errdefer if (self.fail_node == null) { self.fail_node = expr.node; };
         errdefer if (self.fail == null) {
             self.fail = @tagName(expr.code);
         };

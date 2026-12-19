@@ -22,7 +22,7 @@ VM 하나다(C · LLVM · JIT 없음, `docs/decisions/project_direction.md`). Zi
   - 통과해도 Zig 0.17.1은 `failed command: ...`를 찍는다. 판단은 종료 코드와 `Tests passed: n/m`로
   - 누수는 테스트 실패다(`leaked N blocks in <path>`)
 - `task test:lib`: C API(`src/include/cyber.h`) 테스트
-- `task verify` (`src/tools/verify.sh`): src를 바꾼 커밋 전 17단계, 약 1시간. 도는 동안 src를 고치지 않는다
+- `task verify` (`src/tools/verify.sh`): src를 바꾼 커밋 전 16단계, 약 1시간. 도는 동안 src를 고치지 않는다
 - `docs/api.json`은 커밋되는 생성물이다. API를 바꾸면 `zig-out/bin/cyber docs/gen-api-json.cy`로 다시 만든다
 - `.zig-cache/o`를 부분 삭제하지 않는다. 정리는 `task clean`으로만
 
@@ -35,7 +35,7 @@ VM 하나다(C · LLVM · JIT 없음, `docs/decisions/project_direction.md`). Zi
 | 심볼 · 타입 | `sym.zig`, `types.zig`, `module.zig`, `template.zig` |
 | 의미 분석 | `sema.zig` + `sema_*.zig` 13개(빌림 `sema_borrow`, 이동 `sema_move`, 별칭 `sema_alias` 등) |
 | 컴파일 타임 | `cte.zig`, `ct_inline.zig` |
-| IR · 코드 생성 | `ir.zig`(트리 IR), `codegen.zig`(드라이버), `mir.zig` · `mir_*.zig`(중간 IR, 기본 경로), `inline_policy.zig`, `bc_emit.zig`(공용 방출기), `bc_gen.zig`(트리 순회와 그 레지스터 할당, `-Dmir=false`일 때와 함수 단위 대체, 삭제 예정), `bytecode.zig`, `chunk.zig`, `compiler.zig` |
+| IR · 코드 생성 | `ir.zig`(트리 IR), `codegen.zig`(드라이버), `mir.zig` · `mir_*.zig`(중간 IR, 트리 IR → MIR → 바이트코드), `inline_policy.zig`, `bc_emit.zig`(방출기), `bytecode.zig`, `chunk.zig`, `compiler.zig` |
 | VM | `vm.zig`, `vm.c` · `vm.h`, `heap.zig`, `value.zig`, `thread.zig`, `worker.zig`, `mem_account.zig` |
 | 내장 모듈 | `builtins/`(`core` · `cy` · `meta` · `c`), 각 `.cy` 선언 + `.zig` 구현 |
 | 표준 모듈 | `std/`(`os` · `io` · `json` · `regex` · `peg` · `time` · `random` · `path` · `net` · `http` · `retry` ...) |

@@ -64,7 +64,7 @@
 - [열린 범위](docs/decisions/project_open_ranges.md) — `a[..n]`, 슬라이스 인덱스 전용
 - [평가 순서](docs/decisions/project_eval_order.md) — 왼쪽에서 오른쪽(F-98), `seqFlush`
 - [수 피연산자 대칭 변환](docs/decisions/project_number_operands.md) — `i * f` = `f * i`, 컴파일 타임 수 연산(F-206 · F-207)
-- [중간 IR(MIR)](docs/decisions/project_mid_ir.md) — MLIR 아님, 소유권을 아는 place 기반 CFG IR 한 층. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`(2026-12-18 기본 경로, startup 예산 +10%로 조정. wasm32는 4바이트 포인터로 대부분 트리 경로, 트리는 `-Dmir=false`)
+- [중간 IR(MIR)](docs/decisions/project_mid_ir.md) — MLIR 아님, 소유권을 아는 place 기반 CFG IR 한 층. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`(2026-12-18 기본 경로, startup 예산 +10%로 조정. 2026-12-20 트리 경로 삭제(M5), 못 내리는 꼴은 내부 컴파일 오류)
 - [`sema.zig` 분할](docs/decisions/project_sema_split.md) — 13개 파일, 옛 이름은 `rg -n "fn name" src`
 - [세션의 뒤늦은 메서드](docs/decisions/project_session_methods.md) — F-199 · F-202, 규칙 3 · 5는 사용자 확인 전
 

@@ -1,8 +1,7 @@
 //! Bytecode emitter: writes ops into a chunk's `ByteCodeBuffer` and keeps the state around them. Frames (`Proc`,
 //! `beginFunc` · `endFunc`), the pointer layout of a frame (`ptr_layout_builder`, `ptr_table`), calls and returns,
 //! relocations, debug symbols, function symbols and vtables. It does not walk any IR and does not allocate
-//! temporaries: the MIR generator (`mir_bc.zig`) and, until it is removed, the tree generator (`bc_gen.zig`, which
-//! keeps its own register allocation) drive it. See `docs/specs/2026-12-14-mid-ir-plan.md` step 0 and M2.
+//! temporaries: the MIR generator (`mir_bc.zig`) drives it. See `docs/specs/2026-12-14-mid-ir-plan.md` step 0 and M2.
 
 const std = @import("std");
 const cy = @import("cyber.zig");
@@ -585,33 +584,14 @@ pub fn ovfBits(t: *cy.Type) ?u16 {
     return @intCast(t.cast(.int).bits);
 }
 
-/// Where an IR local lives while a proc is generated.
+/// Where a parameter lives while a function is generated (`reserveFuncSlots`).
 pub const LocalSlot = struct {
     reg: Reg,
-    kind: enum(u8) {
-        /// `reg` holds the local.
-        reg,
-        /// A pointer param of an inlined callee whose arg was `&local`: `reg` is that caller local.
-        /// Field · deref accesses read its registers, and the pointer itself is materialized with `addr`
-        /// only when the param is used as a value.
-        addr_of,
-    },
 };
 
-pub fn local_slot(c: *Chunk, ir_id: u8) LocalSlot {
-    const idx = c.inline_local_base + ir_id;
-    if (idx >= c.bc_local_map.items.len) {
-        std.debug.panic("expected mapping to IR local `{}`.", .{ir_id});
-    }
-    return c.bc_local_map.items.ptr[idx];
-}
-
+/// The first register of parameter `ir_id`.
 pub fn toLocalReg(c: *Chunk, ir_id: u8) Reg {
-    const slot = local_slot(c, ir_id);
-    if (slot.kind != .reg) {
-        std.debug.panic("IR local `{}` is bound to the address of a caller local.", .{ir_id});
-    }
-    return slot.reg;
+    return c.bc_local_map.items[ir_id].reg;
 }
 
 pub fn push_load_32(c: *cy.Chunk, dst: Reg, src: Reg, src_off: u16, debugNode: *ast.Node) !void {
@@ -724,7 +704,7 @@ pub fn reserveFuncSlots(c: *Chunk, params: []align(1) const ir.FuncParam, ret_t:
 }
 
 pub fn reserve_local(c: *Chunk, local_id_: usize, local_t: *cy.Type, node: *ast.Node) !Reg {
-    const local_id = c.inline_local_base + local_id_;
+    const local_id = local_id_;
     if (cy.Trace) {
         if (local_id != c.bc_local_map.items.len) {
             return c.reportErrorFmt("Expected next IR local to be {}, got {}.", &.{v(c.bc_local_map.items.len), v(local_id)}, node);
@@ -733,7 +713,7 @@ pub fn reserve_local(c: *Chunk, local_id_: usize, local_t: *cy.Type, node: *ast.
     std.debug.assert(local_id == c.bc_local_map.items.len);
 
     const reg = try reserve_reg_at(c, local_t, node);
-    try c.bc_local_map.append(c.alloc, .{ .reg = reg, .kind = .reg });
+    try c.bc_local_map.append(c.alloc, .{ .reg = reg });
     return reg;
 }
 
@@ -741,12 +721,14 @@ pub fn reserve_local(c: *Chunk, local_id_: usize, local_t: *cy.Type, node: *ast.
 /// 16-bit operand (N-24).
 pub const max_frame_regs: usize = std.math.maxInt(Reg);
 
+pub const frame_too_large_msg = "The function's locals and temporaries are too large. A function frame can hold at most 65535 slots of 8 bytes. Keep large data in a slice (`[]T`).";
+
 pub fn reserve_reg_at(c: *Chunk, local_t: *cy.Type, node: *ast.Node) !Reg {
     const reg = c.cur_proc.reg_end;
     log.tracev("reserve reg: {} {s}", .{reg, local_t.name()});
     const reg_size = type_reg_size(local_t);
     if (@as(usize, reg) + reg_size > max_frame_regs) {
-        return c.reportErrorFmt("The function's locals and temporaries are too large. A function frame can hold at most 65535 slots of 8 bytes. Keep large data in a slice (`[]T`).", &.{}, node);
+        return c.reportErrorFmt(frame_too_large_msg, &.{}, node);
     }
     try c.buf.ptr_layout_builder.resize(c.alloc, reg + reg_size);
 

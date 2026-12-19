@@ -1,7 +1,5 @@
-//! Bytecode generation of the chunks that sema finished: the driver of the code generators. Each function and main
-//! block goes through the MIR (`mir_bc`, `docs/decisions/project_mid_ir.md`). A body that the MIR does not cover yet,
-//! or every body with `-Dmir=false`, goes through the tree generator (`bc_gen`), which is removed once nothing falls
-//! back to it (`docs/specs/2026-12-14-mid-ir-plan.md` 4절, M5). Both write through the emitter (`bc_emit`).
+//! Bytecode generation of the chunks that sema finished. Each function and main block goes through the MIR
+//! (`mir_bc`, `docs/decisions/project_mid_ir.md`), which writes through the emitter (`bc_emit`).
 
 const cy = @import("cyber.zig");
 const log = cy.log.scoped(.codegen);
@@ -11,12 +9,11 @@ const v = cy.fmt.v;
 const sema_resolve = cy.sema_resolve;
 const emit = @import("bc_emit.zig");
 const mir_bc = @import("mir_bc.zig");
-const bc_gen = @import("bc_gen.zig");
 
 const Chunk = cy.chunk.Chunk;
 
 pub fn genAll(c: *cy.Compiler) !void {
-    defer if (cy.UseMir) c.mir_cache.deinit(c.alloc);
+    defer c.mir_cache.deinit(c.alloc);
     try emit.prepareAll(c);
 
     for (c.newChunks()) |chunk| {
@@ -42,7 +39,8 @@ fn genChunk(c: *Chunk) !void {
 }
 
 fn genChunkInner(c: *Chunk) !void {
-    bc_gen.beginChunk(c);
+    c.listDataStack.clearRetainingCapacity();
+    c.indent = 0;
     for (c.ir.func_blocks.items) |block| {
         if (block.code == .funcBlock) {
             try genFuncBlock(c, block.cast(.funcBlock), block.node);
@@ -56,18 +54,12 @@ fn genChunkInner(c: *Chunk) !void {
 fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !void {
     // A function that is only evaluated at compile time.
     if (stmt.skip) return;
-    if (cy.UseMir) {
-        if (try mir_bc.genFuncBlock(c, stmt, node)) return;
-    }
-    try bc_gen.genFuncBlock(c, stmt, node);
+    try mir_bc.genFuncBlock(c, stmt, node);
 }
 
 fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
     log.tracev("main block:", .{});
-    if (cy.UseMir) {
-        if (try mir_bc.genMainBlock(c, stmt, node)) return;
-    }
-    try bc_gen.mainBlock(c, stmt, node);
+    try mir_bc.genMainBlock(c, stmt, node);
 }
 
 /// The functions of a chunk's tree IR, for `emit.finishChunk`.

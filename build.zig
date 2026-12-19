@@ -14,7 +14,6 @@ var selinux: bool = undefined;
 var vmEngine: config_.Engine = undefined;
 var testFilter: ?[]const u8 = undefined;
 var trace: bool = undefined;
-var mir: bool = undefined;
 var no_inline: bool = undefined;
 var log_mem: bool = undefined;
 var no_cache: bool = undefined;
@@ -50,7 +49,6 @@ pub fn build(b: *std.Build) !void {
     optFFI = b.option(bool, "ffi", "Override default FFI: true, false");
     optStatic = b.option(bool, "static", "Override default lib build type: true=static, false=dynamic");
     trace = b.option(bool, "trace", "Enable tracing features.") orelse (optimize == .debug);
-    mir = b.option(bool, "mir", "Generate bytecode through the mid-level IR (`src/mir_lower.zig`, `src/mir_bc.zig`). `-Dmir=false` keeps the tree IR path (`src/bc_gen.zig`) until it is removed.") orelse true;
     no_inline = b.option(bool, "no-inline", "Do not inline calls in the bytecode, so that the tests run the MIR code of small functions.") orelse false;
     log_mem = b.option(bool, "log-mem", "Log memory traces.") orelse false;
     no_cache = b.option(bool, "no-cache", "Disable caching when running tests.") orelse false;
@@ -435,7 +433,6 @@ fn create_test_config(b: *std.Build, config: TestConfig) !*std.Build.Module {
     const options = b.addOptions();
     options.addOption(bool, "ffi", config.ffi);
     options.addOption(?[]const u8, "case_filter", config.case_filter);
-    options.addOption(bool, "mir", mir);
     return options.createModule();
 }
 
@@ -511,7 +508,6 @@ fn create_lib_config(b: *std.Build, opts: Options) !*std.Build.Module {
     options.addOption(config_.Engine, "vmEngine", vmEngine);
     options.addOption(bool, "trace", opts.trace);
     options.addOption(bool, "log_mem", opts.log_mem);
-    options.addOption(bool, "mir", mir);
     options.addOption(bool, "no_inline", no_inline);
     options.addOption(bool, "is32Bit", is32Bit(opts.target));
     options.addOption(bool, "cyc", opts.cyc);

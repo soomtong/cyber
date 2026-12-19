@@ -92,7 +92,7 @@ pub const Compiler = struct {
     await_timer: bool = false,
     /// Storage of `await_any` when the list is collected from the fibers (`Fiber.wait_ready`).
     await_buf: std.ArrayListUnmanaged(*cy.heap.FutureValue) = .empty,
-    /// The MIR body and working lists that the generation of one function keeps for the next (`cy.UseMir`). Freed when
+    /// The MIR body and working lists that the generation of one function keeps for the next. Freed when
     /// the generation ends.
     mir_cache: mir_bc.Cache = .{},
     /// Temporary receivers of compile-time `scope` method calls (`P{x=5}.me().x`): the result borrows them, so they

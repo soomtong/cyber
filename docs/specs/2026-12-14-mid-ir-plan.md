@@ -228,7 +228,7 @@ Terminator= goto(B) | switch(Operand, [(값, B)], otherwise B) | return | return
 3. 이동 검사의 오류 보고를 sema에 남길지(전진 검사라 지금도 정확함), 전부 MIR로 옮길지.
 4. `scope` 함수 경계의 빌림 요약 형식(4단계).
 5. MIR을 캐시 · 배포 단위로 쓸지(5단계, `project_precompiled_bytecode.md`).
-6. `-Dmir` 기간 동안 CI(`project_fork_release_ci.md`)에서 두 경로를 모두 돌릴지.
+6. ~~`-Dmir` 기간 동안 CI(`project_fork_release_ci.md`)에서 두 경로를 모두 돌릴지~~: M5에서 트리를 지워 닫힘(2026-12-20).
 
 ## 8. 진행 기록
 
@@ -1123,3 +1123,21 @@ wasm32 덮기(2026-12-18)
   - 감사가 본 MIR 밖 결함(등록부 N-101 ~ N-103): `Dyn[T]` 값 파라미터 · 반환 · 지역이 sema를 지나 'TODO: Dyn' panic, `fn f(x Any)`를 `f(3)`로 부르면
     'Expected .generic_trait, found .generic.' panic, `float(panic())`의 'unsupported' · `i32(panic())`의 'Unsupported: never'
     문구, `s == panic()`(`str`)이 `@eq` 인자 오류, 구조체 안 `cunion` 필드의 `==`는 sema의 'Unsupported: U'.
+
+1단계 마감 M5 트리 삭제(2026-12-20)
+
+- 지운 것: `src/bc_gen.zig`, `build.zig`의 `-Dmir` 옵션과 `cy.UseMir`, `verify.sh` 17단계, `behavior_test.zig`의 `test_config.mir`
+  조건 둘(`call_dest_address.cy` · `call_never_both_sides.cy`는 이제 모든 빌드), `chunk.zig`의 `cancel_sites` · `cancel_replay` ·
+  `cancel_replay_last` · `cancel_replay_keeps` · `inline_ctx` · `inline_local_base` · `cold_depth` · `blockJumpStack`과
+  `patchBreaks` · `patchForBlockJumps` · `patchJumpToCurPc` · `patchJumpCondToCurPc`, `emit.LocalSlot.kind`(`.addr_of`) ·
+  `local_slot`, `InlineCount.pinned` · `ir.FuncBlock.bc_param_pinned`, 트리를 가리키는 주석.
+- 대체 자리 둘은 컴파일 오류로: `mir_lower.reportUnsupported`(가장 안쪽 실패 노드 `fail_node`, 무엇이 실패했는지 `fail` ·
+  `fail_type`), `mir_bc.reportFrameTooLarge`(넘친 자리 `Gen.too_large`, 인라인된 다른 청크의 노드면 함수 위치, 문구는
+  `emit.frame_too_large_msg`로 트리 · `reserve_reg_at`과 공용). `mir_lower`의 112곳을 하나씩 `error.Unexpected`로 바꾸지 않은
+  까닭: 오류 이름만 바뀌고 위치 · 사유를 잃는다. 지금은 내부 오류 문구에 갈래 이름과 타입이 남는다.
+- 감사의 빈틈: `lowerFuncBlock`의 `func.type` 갈래가 `.extern_`(몸체가 있는 `#[extern] fn`)을 `-v` 출력 없이 `false`로 돌려
+  트리로 보냈다(감사는 `-v`의 'stays on the tree IR'로 셌다). `types/cstruct_fn_field_zero.cy` · `ffi/ffi.cy` · lib 시험이
+  'Internal error: no bytecode for the function'으로 드러냈다. 이제 `.func` 몸체로 내린다.
+- 확인: `task test` 통과(behavior 1,633). 코퍼스 1,800개(`src` · `examples` · `docs` · tars-agent · cyber.nvim의 `.cy`)를 Debug와
+  ReleaseSafe(trace 없음) 빌드의 `cyber compile`로 훑어 내부 오류 0, 'too large'는 그것을 기대하는 시험
+  `functions/frame_too_large_error.cy` 하나(나머지 둘은 sema의 타입 크기 오류).

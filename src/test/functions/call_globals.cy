@@ -70,7 +70,7 @@ test.eq(boxed(), 11)
 test.eq(addr(), 42)
 test.eq(through_ptr(), 10)
 
--- A pointer in a field of a global is read before the call on the right, like the tree generator (`HH.p.x = f()`).
+-- A pointer in a field of a global is read before the call on the right, as the removed tree generator did (`HH.p.x = f()`).
 type Holder:
     p Ptr[S]
 

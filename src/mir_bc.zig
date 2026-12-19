@@ -1,6 +1,5 @@
-//! MIR → bytecode. Step 1 of `docs/specs/2026-12-14-mid-ir-plan.md`: with `-Dmir` (the default) a function that the
-//! lowering covers (`mir_lower.zig`) is generated from its MIR body, and the rest stays with the tree generator
-//! (`bc_gen.zig`, until it is removed). Both write through the emitter (`bc_emit.zig`).
+//! MIR → bytecode. Every function and main block is lowered to a MIR body (`mir_lower.zig`) and generated from it
+//! through the emitter (`bc_emit.zig`). See `docs/specs/2026-12-14-mid-ir-plan.md`.
 //!
 //! - Registers. The return value and the parameters are where the call convention puts them (`emit.beginFunc`).
 //!   Every other local gets registers after the parameters. The may-live sets of a forward data flow over
@@ -22,7 +21,6 @@ const mir_lower = @import("mir_lower.zig");
 const mir_coalesce = @import("mir_coalesce.zig");
 const mir_opt = @import("mir_opt.zig");
 const inline_policy = @import("inline_policy.zig");
-const cc = @import("capi.zig");
 const log = cy.log.scoped(.mir_bc);
 
 const Chunk = cy.chunk.Chunk;
@@ -30,13 +28,12 @@ const Reg = emit.Reg;
 const LocalId = mir.LocalId;
 const BlockId = mir.BlockId;
 
-/// Generates a function block through the MIR. Returns false when the lowering does not cover the function: the
-/// caller generates it another way (`codegen.genFuncBlock`).
-pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
+/// Generates a function block through the MIR.
+pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !void {
     const cache = &c.compiler.mir_cache;
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .func, stmt.func, stmt.base.node);
     const body = &cache.body.?;
-    if (!try mir_lower.lowerFuncBlock(c, stmt, body, &cache.lower)) return false;
+    try mir_lower.lowerFuncBlock(c, stmt, body, &cache.lower);
     try body.buildSuccs();
     try mir_opt.forwardAddrs(c.alloc, body, &cache.opt);
 
@@ -47,22 +44,31 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !bool {
 
     const func = stmt.func;
     const snap = Snapshot.take(c);
+    var too_large: ?*ast.Node = null;
     for (policies) |policy| {
         const start = try emit.beginFunc(c, func, stmt.params[0..func.sig.params_len], node);
         var gen = Gen.init(c, body, cache, policy);
         defer gen.deinit();
         gen.genBody() catch |err| {
             if (err != error.FrameTooLarge) return err;
+            too_large = gen.too_large orelse too_large;
             snap.restore(c);
             continue;
         };
         // The layout of the parameters, as `beginFunc` left it.
         c.cur_proc.num_ptr_locals = gen.param_ptrs;
         try emit.endFunc(c, func, start);
-        return true;
+        return;
     }
-    if (cy.Trace and cc.verbose()) std.debug.print("mir: `{s}` stays on the tree IR: frame too large\n", .{func.name()});
-    return false;
+    return reportFrameTooLarge(c, node, too_large);
+}
+
+/// No policy fits the function's frame in `emit.max_frame_regs` registers: reported at the local or the
+/// instruction whose registers went past the limit, as `emit.reserve_reg_at` reports it.
+fn reportFrameTooLarge(c: *Chunk, func_node: *ast.Node, node: ?*ast.Node) anyerror {
+    // A local of an inlined callee belongs to another chunk's source: reported at the function.
+    const at = if (node) |n| (if (n.src() == c.id) n else func_node) else func_node;
+    return c.reportErrorFmt(emit.frame_too_large_msg, &.{}, at);
 }
 
 /// How the registers are given, tried in order until the frame fits (`Gen.frameTooLarge`). Each takes some frames
@@ -85,12 +91,12 @@ const policies = [_]Policy{
 };
 
 /// Generates the main block of a chunk through the MIR: its locals in the main frame, `end` at the end, and
-/// `ByteCodeBuffer.main_pc` · `mainStackSize`. Returns false when the lowering does not cover it.
-pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
+/// `ByteCodeBuffer.main_pc` · `mainStackSize`.
+pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
     const cache = &c.compiler.mir_cache;
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .main, null, stmt.base.node);
     const body = &cache.body.?;
-    if (!try mir_lower.lowerMainBlock(c, stmt, body, &cache.lower)) return false;
+    try mir_lower.lowerMainBlock(c, stmt, body, &cache.lower);
     try body.buildSuccs();
     try mir_opt.forwardAddrs(c.alloc, body, &cache.opt);
     if (cy.Trace) {
@@ -99,6 +105,7 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
     }
 
     const snap = Snapshot.take(c);
+    var too_large: ?*ast.Node = null;
     for (policies) |policy| {
         try emit.pushProc(c, .main, c.id, null, "main", node);
         try emit.reserveMainRegs(c);
@@ -107,24 +114,22 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !bool {
         defer gen.deinit();
         gen.genBody() catch |err| {
             if (err != error.FrameTooLarge) return err;
+            too_large = gen.too_large orelse too_large;
             snap.restore(c);
             continue;
         };
         c.buf.mainStackSize = c.getMaxUsedRegisters();
         try emit.popProc(c);
         c.buf.main_pc = @intCast(main_pc);
-        return true;
+        return;
     }
-    if (cy.Trace and cc.verbose()) std.debug.print("mir: `main` stays on the tree IR: frame too large\n", .{});
-    return false;
+    return reportFrameTooLarge(c, node, too_large);
 }
 
 /// What generating a function adds to the chunk, to take back when the frame does not fit (`Gen.frameTooLarge`):
-/// the function is then generated with the next `Policy`, and after the last from the tree IR, which evaluates
-/// large operands straight into the call's slots. No frame of the tests or the plan's cases is larger than the tree's any more (M4c): this stays as a guard
-/// until the tree is removed (M5), when a frame that does not fit becomes a compile error. Left as they are, since the
-/// tree generator writes them again or they are only looked up: `buf.markers` and the `pc` in `genSymMap` (the same
-/// pc), the pointer layouts and constant strings (pools), `ensureFunc` (the same id).
+/// the function is then generated with the next `Policy`, and after the last its frame is a compile error. Left as
+/// they are, since the next try writes them again or they are only looked up: `buf.markers` and the `pc` in
+/// `genSymMap` (the same pc), the pointer layouts and constant strings (pools), `ensureFunc` (the same id).
 const Snapshot = struct {
     ops: usize,
     opcodes: usize,
@@ -361,6 +366,8 @@ const Gen = struct {
     body: *const mir.Body,
     cache: *Cache,
     policy: Policy,
+    /// Where the frame went past `emit.max_frame_regs` (`frameTooLarge`).
+    too_large: ?*ast.Node = null,
     /// The first register of each local.
     regs: []Reg = &.{},
     /// The first register above the locals.
@@ -1324,9 +1331,10 @@ const Gen = struct {
         }
     }
 
-    /// The frame does not fit: the caller takes the function's code back and generates it from the tree IR, which
-    /// reports the error if it does not fit there either (`Snapshot`).
-    fn frameTooLarge(_: *Gen, _: ?*ast.Node) anyerror {
+    /// The frame does not fit: the caller takes the function's code back and tries the next `Policy`, and reports
+    /// the error at `node` after the last (`Snapshot`).
+    fn frameTooLarge(self: *Gen, node: ?*ast.Node) anyerror {
+        self.too_large = node;
         return error.FrameTooLarge;
     }
 

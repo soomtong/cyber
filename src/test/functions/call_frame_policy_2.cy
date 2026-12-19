@@ -2,7 +2,7 @@ use test
 
 -- A generated program whose frame near the 65535 register limit (`t1`) does not fit with the first register policy
 -- of the MIR generator (`mir_bc.policies`, plan M4c): the function's code is taken back and given registers again.
--- The results are the tree generator's.
+-- The results are those of the removed tree generator.
 
 type S:
     a int

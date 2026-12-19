@@ -1,7 +1,7 @@
 use test
 
 -- A fiber that is cancelled inside an inlined body destructs the body's locals, then the caller's. The small
--- functions are inlined (`bc_gen.gen_inline_call`, `mir_lower.lowerInline`): the cancel pad of the call inside the
+-- functions are inlined (`mir_lower.lowerInline`): the cancel pad of the call inside the
 -- body goes on to the pad of the inlined call.
 
 global log ^ArrayStore[str] = ^ArrayStore[str]{}

@@ -755,7 +755,6 @@ pub const StackMark = struct {
     func_params: usize,
     func_template_params: usize,
     list_data: usize,
-    block_jumps: usize,
     seq_entries: usize,
     scope_start_borrows: usize,
     scope_blocks: usize,
@@ -782,7 +781,6 @@ pub const StackMark = struct {
             .func_params = c.func_param_stack.items.len,
             .func_template_params = c.func_template_param_stack.items.len,
             .list_data = c.listDataStack.items.len,
-            .block_jumps = c.blockJumpStack.items.len,
             .seq_entries = c.seq_pending.items.len,
             .scope_start_borrows = c.scope_start_borrows.items.len,
             .scope_blocks = c.scope_blocks.items.len,
@@ -825,7 +823,6 @@ pub const StackMark = struct {
         truncate(&c.func_param_stack, self.func_params);
         truncate(&c.func_template_param_stack, self.func_template_params);
         truncate(&c.listDataStack, self.list_data);
-        truncate(&c.blockJumpStack, self.block_jumps);
         truncate(&c.seq_pending, self.seq_entries);
         truncate(&c.scope_start_borrows, self.scope_start_borrows);
         truncate(&c.scope_blocks, self.scope_blocks);
@@ -841,8 +838,6 @@ pub const StackMark = struct {
         // A cancel pad is built inside one body and never across two.
         c.cancel_pad_building = false;
         c.cancel_pad_var_end = null;
-        c.cancel_replay = false;
-        c.cancel_replay_last = false;
     }
 
     pub fn truncate(list: anytype, len: usize) void {

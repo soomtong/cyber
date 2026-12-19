@@ -107,3 +107,12 @@ sema 안에서 한 번에 만들어지는 트리라, 흐름에 민감한 분석�
 - M4c · M4b(2026-12-19): 알려진 꼴에서 프레임 한도 대체가 0이 됐다(트리도 거부하는 것만 남음). 칸 배치의 정책 넷은 서로 다른 꼴을
   받아서, 하나로 넘치면 다음 정책으로 다시 배정한다(`mir_bc.policies`). 트리가 없어도 같은 시도를 하므로 M5 뒤에도 남는다. M4b는
   닿는 계열 B1 ~ B5를 덮거나(never 식, 크기 0 값) sema 오류로 옮겼다(fallthrough, `cunion` · 부분 벡터 `==`). 기록은 계획 8절 끝.
+- M5 트리 삭제(2026-12-20): MIR 기본 릴리스(0.5.12) 뒤 `bc_gen.zig`(2,874줄), `-Dmir` · `cy.UseMir`, verify 17단계, 시험의
+  `test_config.mir` 조건, `chunk.zig`의 트리 상태(`cancel_sites` · `cancel_replay*` · `inline_ctx` · `inline_local_base` ·
+  `blockJumpStack`과 점프 패치 함수), `InlineCount.pinned` · `bc_param_pinned`를 지웠다. 이제 코드 생성은 트리 IR → MIR →
+  바이트코드 하나다. 트리로 물러나던 두 자리는 컴파일 오류가 된다. `mir_lower`가 받지 않는 꼴(`error.MirUnsupported`)은
+  'Internal error: the code generator does not cover ...'로 가장 안쪽 노드에 보고하고(sema가 막는다고 본 갈래라 닿으면 컴파일러
+  결함), 정책 넷이 모두 넘치는 프레임은 트리와 같은 'The function's locals and temporaries are too large...'를 넘친 지역의 위치에
+  낸다. 지우면서 드러난 감사의 빈틈 하나: 몸체가 있는 `#[extern]` 함수(`Func.type == .extern_`)는 `lowerFuncBlock`이 `-v` 출력
+  없이 트리로 보내 코퍼스 감사에 안 잡혔다. 이제 보통 함수 몸체로 내린다(C는 트램펄린으로 부름, `beginFunc` · `endFunc`가 공용).
+  기록은 계획 8절 끝.

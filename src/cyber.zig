@@ -124,9 +124,6 @@ pub const hasCLI = build_config.cli;
 const build_config = @import("build_config");
 pub var event_id: u64 = 1;
 pub const Trace = build_config.trace;
-/// `-Dmir` (on by default): functions that the MIR lowering covers are generated through it (`codegen.genChunkInner`).
-/// `-Dmir=false` generates every function with the tree generator.
-pub const UseMir = build_config.mir;
 /// `-Dno-inline`: no call is inlined in the bytecode (`inline_policy.can_inline`). The tests then run the MIR
 /// code of the small functions that would be inlined.
 pub const NoInline = build_config.no_inline;

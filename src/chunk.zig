@@ -17,7 +17,6 @@ const sema_resolve = cy.sema_resolve;
 const types = cy.types;
 const log = cy.log.scoped(.chunk);
 const bc = @import("bc_emit.zig");
-const bc_gen = @import("bc_gen.zig");
 const ast = cy.ast;
 const bt = cy.types.BuiltinTypes;
 
@@ -323,7 +322,7 @@ pub const Chunk = struct {
     /// Cancel pads by the address of the IR node they belong to: a call expr, a `suspend_` stmt or an
     /// `await_` stmt. A pad is a statement list that destructs the locals that are alive at the node and
     /// returns. A fiber that is cancelled while one of its frames is at the node continues there.
-    /// See `sema_call.semaCancelPad` and `bc_gen.push_cancel_site`.
+    /// See `sema_call.semaCancelPad` and `mir_lower` (its pads).
     cancel_pads: std.AutoHashMapUnmanaged(usize, cy.sema_call.CancelPad) = .empty,
     /// A pad is being analyzed. Its own calls (destructors) get no pad.
     cancel_pad_building: bool = false,
@@ -336,13 +335,6 @@ pub const Chunk = struct {
     /// value of an assignment), with its proc depth. The pad of the destructor call leaves it out.
     cancel_pad_skip: ?usize = null,
     cancel_pad_skip_proc: usize = 0,
-    /// bc_gen: the sites of the function that is generated, and the state while their pads are generated.
-    cancel_sites: std.ArrayList(bc_gen.CancelSite) = .empty,
-    cancel_replay: bool = false,
-    cancel_replay_last: bool = false,
-    /// bc_gen: the call sites inside the pads that were generated. A cancel that comes while a pad's callee is
-    /// suspended (a `@deinit` that stops again) keeps the pad's frame: it goes on destructing after the call.
-    cancel_replay_keeps: std.ArrayList(u32) = .empty,
 
     /// Main sema block id.
     mainSemaProcId: sema.ProcId,
@@ -394,21 +386,13 @@ pub const Chunk = struct {
     proc_stack: std.ArrayList(bc.Proc), // TODO: This isn't needed anymore. `cur_proc` should be enough.
     funcs_debug: std.ArrayList(FuncDebugInfo),
     blocks: std.ArrayList(bc.Block),
-    blockJumpStack: std.ArrayList(BlockJump),
 
     /// Maps ir local to bc reg.
     bc_local_map: std.ArrayList(bc.LocalSlot),
 
-    /// Set while generating an inlined callee body. See `bc_gen.gen_inline_call`.
-    inline_ctx: ?*bc_gen.InlineCtx = null,
     /// Set while the MIR generator emits a statement of an inlined callee body (`mir_bc.Gen.enterSite`): the frame
     /// of its debug symbols.
     mir_inline: ?MirInlineFrame = null,
-    /// Nesting of statement lists that end with a `never` call (error paths). Calls in them are not inlined.
-    cold_depth: u32 = 0,
-
-    /// Offset added to IR local ids. Non-zero only while inlining.
-    inline_local_base: usize = 0,
 
     relocations: std.ArrayList(bc.Relocation),
     rt_relocations: std.ArrayList(bc.Relocation),
@@ -484,7 +468,6 @@ pub const Chunk = struct {
             .proc_stack = .empty,
             .funcs_debug = .empty,
             .blocks = .empty,
-            .blockJumpStack = .empty,
             .varShadowStack = .empty,
             .varStack = .empty,
             .typeStack = .empty,
@@ -554,7 +537,7 @@ pub const Chunk = struct {
             &self.semaProcs,        &self.semaBlocks,       &self.listDataStack,  &self.typeStack,
             &self.valueStack,       &self.expr_stack,       &self.func_param_stack, &self.active_field_stack,
             &self.varStack,         &self.varShadowStack,   &self.resolve_stack,  &self.proc_stack,
-            &self.blocks,           &self.blockJumpStack,   &self.bc_local_map,   &self.ir.stmtBlockStack,
+            &self.blocks,           &self.bc_local_map,   &self.ir.stmtBlockStack,
             &self.buf.ptr_layout_builder,
         }) |list| {
             if (list.items.len == 0) list.clearAndFree(self.alloc);
@@ -583,7 +566,6 @@ pub const Chunk = struct {
         self.funcs_debug.deinit(self.alloc);
         self.blocks.deinit(self.alloc); 
 
-        self.blockJumpStack.deinit(self.alloc);
         self.varShadowStack.deinit(self.alloc);
         self.seq_pending.deinit(self.alloc);
         self.place_subst.deinit(self.alloc);
@@ -623,12 +605,6 @@ pub const Chunk = struct {
         self.scope_borrows.deinit(self.alloc);
         self.scope_blocks.deinit(self.alloc);
         self.cancel_pads.deinit(self.alloc);
-        for (self.cancel_sites.items) |site| {
-            self.alloc.free(site.local_map);
-            self.alloc.free(site.ptr_layout);
-        }
-        self.cancel_sites.deinit(self.alloc);
-        self.cancel_replay_keeps.deinit(self.alloc);
         self.varStack.deinit(self.alloc);
 
         self.typeStack.deinit(self.alloc);
@@ -784,74 +760,8 @@ pub const Chunk = struct {
         return start;
     }
 
-    pub fn patchJumpToCurPc(self: *Chunk, jumpPc: u32, node: ?*ast.Node) !void {
-        self.buf.ops.items[jumpPc + 1].val = try self.checkJump(self.buf.ops.items.len - jumpPc, max_jump, node);
-    }
-
-    pub fn patchJumpCondToCurPc(self: *Chunk, jumpPc: u32, node: ?*ast.Node) !void {
-        self.buf.ops.items[jumpPc + 2].val = try self.checkJump(self.buf.ops.items.len - jumpPc, max_cond_jump, node);
-    }
-
     pub fn patchJumpNotCondToCurPc(self: *Chunk, jumpPc: u32, node: ?*ast.Node) !void {
         self.buf.ops.items[jumpPc + 2].val = try self.checkJump(self.buf.ops.items.len - jumpPc, max_cond_jump, node);
-    }
-
-    pub fn patchBreaks(self: *Chunk, jumpStackStart: usize, block_offset: usize, breakPc: usize, node: ?*ast.Node) !usize {
-        var jump_stack_end = jumpStackStart;
-        for (self.blockJumpStack.items[jumpStackStart..]) |jump| {
-            switch (jump.jumpT) {
-                .brk => {
-                    if (jump.block_offset == block_offset) {
-                        if (breakPc > jump.pc) {
-                            self.buf.ops.items[jump.pc + 1].val = try self.checkJump(breakPc - jump.pc, max_jump, node);
-                        } else {
-                            self.buf.ops.items[jump.pc + 1].val = try self.backJump(jump.pc - breakPc, node);
-                        }
-                    } else {
-                        self.blockJumpStack.items[jump_stack_end] = jump;
-                        jump_stack_end += 1;
-                    }
-                },
-                else => {
-                    self.blockJumpStack.items[jump_stack_end] = jump;
-                    jump_stack_end += 1;
-                },
-            }
-        }
-        return jump_stack_end;
-    }
-
-    pub fn patchForBlockJumps(self: *Chunk, jumpStackStart: usize, block_offset: usize, breakPc: usize, contPc: usize, node: ?*ast.Node) !usize {
-        var jump_stack_end = jumpStackStart;
-        for (self.blockJumpStack.items[jumpStackStart..]) |jump| {
-            switch (jump.jumpT) {
-                .brk => {
-                    if (jump.block_offset == block_offset) {
-                        if (breakPc > jump.pc) {
-                            self.buf.ops.items[jump.pc + 1].val = try self.checkJump(breakPc - jump.pc, max_jump, node);
-                        } else {
-                            self.buf.ops.items[jump.pc + 1].val = try self.backJump(jump.pc - breakPc, node);
-                        }
-                    } else {
-                        self.blockJumpStack.items[jump_stack_end] = jump;
-                        jump_stack_end += 1;
-                    }
-                },
-                .cont => {
-                    if (jump.block_offset == block_offset) {
-                        if (contPc > jump.pc) {
-                            self.buf.ops.items[jump.pc + 1].val = try self.checkJump(contPc - jump.pc, max_jump, node);
-                        } else {
-                            self.buf.ops.items[jump.pc + 1].val = try self.backJump(jump.pc - contPc, node);
-                        }
-                    } else {
-                        self.blockJumpStack.items[jump_stack_end] = jump;
-                        jump_stack_end += 1;
-                    }
-                },
-            }
-        }
-        return jump_stack_end;
     }
 
     pub fn getMaxUsedRegisters(self: *Chunk) bc.Reg {
@@ -1010,14 +920,9 @@ pub const Chunk = struct {
     pub fn pushFailableDebugSym(self: *Chunk, node: *ast.Node) !void {
         var loc = node.pos();
         var frame = self.cur_proc.id;
-        if (self.inline_ctx) |ctx| {
-            // The trace expands an inline site into a callee and a caller frame.
-            frame = ctx.frame_id;
-            if (node.src() != ctx.src_chunk) {
-                // Generated code without a callee source pos. Shown like a hidden function.
-                loc = cy.NullId;
-            }
-        } else if (self.mir_inline) |f| {
+        if (self.mir_inline) |f| {
+            // The trace expands an inline site into a callee and a caller frame. Generated code without a callee
+            // source pos is shown like a hidden function.
             frame = f.frame_id;
             if (node.src() != f.src_chunk) loc = cy.NullId;
         }
@@ -1221,24 +1126,6 @@ const FuncDebugInfo = struct {
 test "chunk internals." {
 }
 
-const BlockJumpType = enum {
-    /// Breaks out of a for loop, while loop, or switch stmt.
-    brk,
-    /// Continues a for loop or while loop.
-    cont,
-};
-
-const BlockJump = struct {
-    jumpT: BlockJumpType,
-    pc: u32,
-    block_offset: u32,
-};
-
-const ReservedTempLocal = struct {
-    local: LocalId,
-};
-
-const LocalId = u8;
 
 pub const TypeDepNode = struct {
     visited: bool,

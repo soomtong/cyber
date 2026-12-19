@@ -587,7 +587,7 @@ pub fn markHotCall(c: *cy.Chunk, func: *cy.Func) void {
 /// (`FuncInfo.body_failed`).
 /// A body that the failed compile left unchecked (`Compiler.carry_funcs`) finds such a function through a type it
 /// already has, and so can this source. The function has no IR, so code can not be generated for the call
-/// (SIGSEGV in `bc_gen.check_inline` before 2026-11-22).
+/// (SIGSEGV in the inline check of the tree generator before 2026-11-22).
 /// - From this source: the body is checked again with this compile (`Compiler.recheck_funcs`), which reports its
 ///   error where it is. With error recovery the body is not checked again and the call is the error.
 /// - From a carried body: the error is not this source's. The carried body fails and is dropped in turn.

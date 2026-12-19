@@ -1,6 +1,6 @@
 use test
 
--- Frames near the limit of 65535 registers: each fits in the MIR as in the tree generator. Pointer temporaries
+-- Frames near the limit of 65535 registers: each fits as it did in the removed tree generator. Pointer temporaries
 -- live across the call (`&global`, the `unwrap_addr` of `o.?`) can share the call's frame, a local whose address
 -- is taken keeps the call from taking its slots, and a local that starts after a frame is placed keeps off the
 -- slots of the arguments still to come (plan M4c).

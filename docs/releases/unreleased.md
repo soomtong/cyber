@@ -19,6 +19,8 @@
   through to.'다. 깨지는 변경은 아니다(전에도 컴파일되지 않았다).
 - `cunion`과 `[..N]T`의 `==` · `!=`가 코드 생성 단계에서 'Unsupported comparison: U'로 거부되던 것: 이제 의미 분석의 오류
   '`U` has no `==` operator.'다. 어느 case를 담았는지 모르는 C union과 원소 비교가 정해지지 않은 부분 벡터는 비교할 수 없다.
+- 양쪽이 모두 돌아오지 않는 호출인 비교(`panic('a') == panic('b')`)가 'Unsupported comparison: never'로 컴파일되지 않던 것: 이제
+  왼쪽이 panic한다.
 
 - wasm32 빌드(playground)에서 포인터 비교(`p == none`, `p != q`), `?^T`의 none 검사, `.?`가 가끔 틀리던 것: 4바이트 포인터는
   레지스터의 아래 절반만 값인데 비교가 위 절반까지 봤다. 호스트 함수가 돌려준 포인터의 위 절반에는 앞서 쓴 값이 남아, 끝난

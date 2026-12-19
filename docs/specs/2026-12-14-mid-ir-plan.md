@@ -1095,4 +1095,29 @@ wasm32 덮기(2026-12-18)
     리터럴, 재시도 경로를 실제로 타는 생성 프로그램 `call_frame_policy_1.cy` · `_2.cy`(첫 정책이면 `t1`이 넘침, 결과는 트리와 같음).
     리뷰가 남긴 것: N-100은 `[40]int` 크기에서도 정책에 따라 난다, 구조체 안 `cunion` 필드의 `==`는 아직 'Unsupported: U'(B5와
     문구가 다름, 부모와 같음).
-  - 남은 것: 나머지 약 100곳의 `error.MirUnsupported`를 갈래마다 "sema가 막음(→ `error.Unexpected`)"과 "닿음(→ 덮기)"으로 가르는 감사.
+- M4b 감사(2026-12-19): 남은 112곳을 줄 범위 넷으로 나눠 서브에이전트가 갈래마다 닿는 프로그램을 만들거나 막는 sema 검사를 찾았다.
+  코퍼스(시험 · 예제 · std · 문서 · tars-agent의 `.cy` 1,787개)를 계측 빌드로 trace 있는 빌드 · 없는 빌드 각각 훑었다.
+  - 닿은 것(모두 덮고 시험을 더함):
+    - cstruct 리터럴이 생략한 `#[extern] fn` 필드의 0(`func_ptr` 상수). `docs/gen-docs.cy`의 `main`이 트리로 갔다.
+    - `&[..N]T` → `Ptr[T]`: sema가 포인터에 `add`를 만들었다. 이제 `sema_ptr_index`처럼 정수로 더한다.
+    - 호출이 아닌 `never` 값: `never` 파라미터 · 필드 · case payload, `Ptr[never]`의 `p.*`, `x := panic()`, `keep(panic())`의
+      `T = never`. `lowerNever`가 호출은 내리고, 자리 읽기는 크기 0 읽기(`lowerVoid`, 포인터의 검사는 남음: `c.!a`)로 한다.
+      `a == panic()`, `a < panic()`, `panic() == panic()`(트리는 컴파일 오류였음).
+    - 크기 0 값: `^[0]int{}` · `^f()`(`void`) · 그런 값을 잡은 closure, cunion의 크기 0 · `never` case(상자 포함), 생략된
+      `[0]T` 필드의 `init_zero`.
+    - trace 없는 빌드(ReleaseSafe 등 배포 모드)에서만: 모든 case가 return하는 망라 `switch`로 끝나는 함수는 sema가 `ret`도
+      `trap`도 붙이지 않아(`trap`은 trace 빌드만) 'end of body'로 조용히 트리로 갔다. 내장 `panic_oob` · `panic_unwrap_error`까지
+      모든 프로그램에서. 이제 MIR이 `unreachable_`(trap)로 끝낸다. 인라인 본문 끝도 같다.
+  - 닿지만 트리도 실패하는 기존 결함(n85): 람다 안에서 잡은 지역에 대입(`setCaptured`, 'error.Unsupported'), 잡은 `^T`의 `&`
+    ('TODO: captured'). 고치거나 sema 오류로 바꾸는 일은 M5 전에 따로.
+  - 나머지 약 95곳은 sema가 막는다(갈래마다 막는 검사의 위치를 보고서에 적음). `error.Unexpected`로 바꾸는 일은 M5에서 대체를
+    지울 때 함께 한다: 지금은 `mir_lower`의 오류 집합이 할당 오류뿐이라, 바꾸면 잘못 가른 갈래가 트리 대체 대신 컴파일
+    실패가 된다.
+  - 리뷰(Fable): 높음 1(`^U.e([0]int{})`이 컴파일러 crash, `initFields`가 피연산자 없는 cunion을 못 받음) → 고침. 중간 1: 본문이
+    never로 끝나는 함수(`fn mk() -> M: panic(..)`)를 인라인하면 호출 뒤 블록이 entry에서 닿지 않음(기존 결함, trace 빌드에서
+    MIR 검증 panic) → 그런 함수는 인라인하지 않고(`inline_policy.check_inline`, 트리와 공용), `lowerIf` · `lowerForRange`는 조건 ·
+    범위 뒤 블록이 없으면 멈춤. 낮음: `a < panic()`, `panic() == panic()`, void 자리의 never 값 → 고침. 남은 것: `switch`의
+    대상이 `never`면 트리 · MIR 모두 실패.
+  - 감사가 본 MIR 밖 결함(등록부 N-101 ~ N-103): `Dyn[T]` 값 파라미터 · 반환 · 지역이 sema를 지나 'TODO: Dyn' panic, `fn f(x Any)`를 `f(3)`로 부르면
+    'Expected .generic_trait, found .generic.' panic, `float(panic())`의 'unsupported' · `i32(panic())`의 'Unsupported: never'
+    문구, `s == panic()`(`str`)이 `@eq` 인자 오류, 구조체 안 `cunion` 필드의 `==`는 sema의 'Unsupported: U'.

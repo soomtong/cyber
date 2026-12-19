@@ -232,12 +232,11 @@ const Lowerer = struct {
         self.cur = try body.addBlock();
         try self.scopes.append(self.body.gpa, .{ .local_start = self.ir_locals.items.len });
         try self.lowerStmts(stmt.bodyHead);
-        // The tree IR ends every function with a `ret` (or a `trap`). A body that falls off its end would run into
-        // the next function's code.
-        if (self.cur != null) {
-            self.fail = "end of body";
-            return error.MirUnsupported;
-        }
+        // Sema ends a body with a `ret` where its end is reached. Where sema found it is not (a `switch` over
+        // every case of an enum, each with a `return`), a build with trace adds a `trap`, and a build without
+        // has nothing: the lowering ends it with the same `trap`, which keeps the code from running into the next
+        // function.
+        self.terminate(.unreachable_, stmt.base.node);
     }
 
     /// The main block: no return value or parameters. Its end, like a `return` in it, ends the program (`end`).
@@ -276,8 +275,9 @@ const Lowerer = struct {
         switch (stmt.code) {
             .declare_local => {
                 const data = stmt.cast(.declare_local);
-                // A `void` local has no registers. A value given to it is only evaluated (`lowerInto`).
-                if (!isValue(data.decl_t) and !isVoid(data.decl_t)) {
+                // A `void` local has no registers. A value given to it is only evaluated (`lowerInto`). A `never`
+                // local (`x := panic(..)`) is never written: its value does not return.
+                if (!isValue(data.decl_t) and !isVoid(data.decl_t) and data.decl_t.kind() != .never) {
                     self.fail_type = data.decl_t;
                     return error.MirUnsupported;
                 }
@@ -306,7 +306,7 @@ const Lowerer = struct {
             .set_deref => {
                 const data = stmt.cast(.set_deref);
                 // The pointer first, then the value. A call that does not return writes nothing (`lowerInto`).
-                if (!isNeverCall(data.right)) {
+                if (!isNever(data.right)) {
                     if (!isValue(data.right.type) and !isVoid(data.right.type)) return error.MirUnsupported;
                     if (data.ptr.type.getRefLikeChild() != data.right.type) return error.MirUnsupported;
                 }
@@ -316,15 +316,15 @@ const Lowerer = struct {
                 // The receiver first, then the value. A call that does not return writes nothing (`lowerInto`).
                 const data = stmt.cast(.set_field);
                 if (data.field.code != .field) return error.MirUnsupported;
-                if (!isNeverCall(data.right) and !isValue(data.right.type) and !isVoid(data.right.type)) return error.MirUnsupported;
+                if (!isNever(data.right) and !isValue(data.right.type) and !isVoid(data.right.type)) return error.MirUnsupported;
                 try self.lowerInto(try self.lowerPlace(data.field), data.right);
             },
             .set_global => {
                 // The address first, then the value.
                 const data = stmt.cast(.set_global);
                 // `global foo int = panic('boom')`: the call does not return, nothing is written.
-                if (data.expr.type.kind() == .never and isCall(data.expr)) {
-                    try self.lowerAnyCall(data.expr, null);
+                if (isNever(data.expr)) {
+                    try self.lowerNever(data.expr);
                 } else if (isVoid(data.expr.type)) {
                     // A global with no size takes no value: the value runs for its effects. Its address reads
                     // nothing either.
@@ -340,6 +340,8 @@ const Lowerer = struct {
                 if (self.inline_ctx) |ctx| {
                     if (ctx.ret) |ret| {
                         try self.lowerInto(Place.of(ret), data.right);
+                    } else if (isNever(data.right)) {
+                        try self.lowerNever(data.right);
                     } else {
                         try self.lowerVoid(data.right);
                     }
@@ -494,7 +496,9 @@ const Lowerer = struct {
             cond = cond.cast(.unary_op).expr;
             then_value = 0;
         }
-        const discr = if (isNeverCall(cond)) try self.lowerNeverAs(cond, self.c.sema.bool_t) else try self.lowerOperand(cond);
+        const discr = if (isNever(cond)) try self.lowerNeverAs(cond, self.c.sema.bool_t) else try self.lowerOperand(cond);
+        // An inlined call that does not return left no block: the `if` is not reached.
+        if (self.cur == null) return;
         const then_b = try self.body.addBlock();
         const after = try self.body.addBlock();
         const cases = try self.body.dupe(mir.SwitchCase, &.{.{ .value = then_value, .target = then_b }});
@@ -633,6 +637,8 @@ const Lowerer = struct {
             step = try self.newTemp(i64_t, node);
             try self.lowerInto(Place.of(step), step_expr);
         }
+        // An inlined call that does not return left no block: the loop is not reached.
+        if (self.cur == null) return;
         const cond = try self.newTemp(self.c.sema.bool_t, node);
 
         const head = try self.body.addBlock();
@@ -706,9 +712,9 @@ const Lowerer = struct {
         const place_t = self.body.placeType(place).?;
         // A `void` place takes no value: the expression runs for its effects. A call that does not return
         // (`r !else panic(..)` of a `!void`) can be given to it too.
-        if (isVoid(place_t) and (place_t == expr.type or expr.type.kind() == .never)) return self.lowerVoid(expr);
         // A call that does not return (`x = r !else panic(..)`): no value reaches the place.
-        if (expr.type.kind() == .never and isCall(expr)) return self.lowerAnyCall(expr, null);
+        if (isNever(expr)) return self.lowerNever(expr);
+        if (isVoid(place_t) and place_t == expr.type) return self.lowerVoid(expr);
         if (place_t != expr.type) {
             // The tree IR can give a value to a place of another type with the same bits: `n := @copy(&opt)` of a
             // `?^T` into a `^T`.
@@ -760,10 +766,10 @@ const Lowerer = struct {
     }
 
     /// Evaluates `expr` for its effects.
-    /// Lowers a call that does not return (`isNeverCall`) where a value of `t` goes. The code after it is never
+    /// Lowers a call that does not return (`isNever`) where a value of `t` goes. The code after it is never
     /// reached: it gets a stand-in value of the type, a zero.
     fn lowerNeverAs(self: *Lowerer, expr: *ir.Expr, t: *cy.Type) Error!Operand {
-        try self.lowerAnyCall(expr, null);
+        try self.lowerNever(expr);
         if (isScalar(t) or isZeroUnion(t)) return .{ .constant = .{ .type = t, .bits = 0 } };
         if (!isValue(t)) return error.MirUnsupported;
         const temp = try self.newTemp(t, expr.node);
@@ -771,11 +777,25 @@ const Lowerer = struct {
         return .{ .move = Place.of(temp) };
     }
 
+    /// A value of `never`: a call that does not return (`panic(..)`), or a read of a value that can not exist (a
+    /// `never` parameter or field, `p.*` of a `Ptr[never]`). `never` has no size: a read is that of a value with no
+    /// size (`lowerVoid`), whose pointer still runs with its checks (`c.!a` of another case panics). The code after
+    /// either is not reached, but it stays in the block like the code after a call, so the blocks it makes are
+    /// reached from the entry.
+    fn lowerNever(self: *Lowerer, expr: *ir.Expr) Error!void {
+        switch (expr.code) {
+            .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end, .fiber_resume => try self.lowerAnyCall(expr, null),
+            .local, .captured, .global => {},
+            .field, .case, .deref => try self.lowerVoid(expr),
+            else => try self.lowerDiscard(expr),
+        }
+    }
+
     /// Evaluates `exprs` in order, for their effects, up to the first call that does not return, which ends the
-    /// code (`isNeverCall`): what would use their values is never reached.
+    /// code (`isNever`): what would use their values is never reached.
     fn lowerUntilNever(self: *Lowerer, exprs: []const *ir.Expr) Error!void {
         for (exprs) |e| {
-            if (isNeverCall(e)) return self.lowerAnyCall(e, null);
+            if (isNever(e)) return self.lowerNever(e);
             try self.lowerDiscard(e);
         }
         unreachable;
@@ -818,7 +838,7 @@ const Lowerer = struct {
         };
         switch (expr.code) {
             // A global with no size: its address reads nothing (`set_global`).
-            .voidv, .local, .undef, .global => {},
+            .voidv, .local, .undef, .global, .init_zero => {},
             .call, .call_ptr, .call_union, .call_trait, .gen_next, .gen_end, .fiber_resume => try self.lowerAnyCall(expr, null),
             // A struct or vector with no size: the fields or elements in order, each with no size either.
             .init => {
@@ -927,7 +947,7 @@ const Lowerer = struct {
                 const args = data.args[0..data.nargs];
                 // `P{x=1, y=panic()}`: the fields before the call run, and nothing is made.
                 for (args) |arg| {
-                    if (!isNeverCall(arg)) continue;
+                    if (!isNever(arg)) continue;
                     try self.lowerUntilNever(args);
                     return .{ .aggregate = .{ .kind = .init_zero, .type = expr.type } };
                 }
@@ -937,6 +957,11 @@ const Lowerer = struct {
                     .c_union => {
                         if (args.len != 1 or args[0].code != .init_case) return error.MirUnsupported;
                         const case = args[0].cast(.init_case);
+                        // A case with no size (`U.e([0]int{})`): its value only runs, and the union is zeroed.
+                        if (isVoid(case.child.type) or isNever(case.child)) {
+                            if (isNever(case.child)) try self.lowerNever(case.child) else try self.lowerVoid(case.child);
+                            return .{ .aggregate = .{ .kind = .init_zero, .type = expr.type } };
+                        }
                         if (!isValue(case.child.type)) return error.MirUnsupported;
                         const ops = try self.lowerArgs(&.{case.child});
                         return .{ .aggregate = .{ .kind = .init_case, .type = expr.type, .case = case.case, .operands = ops } };
@@ -1064,18 +1089,19 @@ const Lowerer = struct {
                 // A new heap box with the value moved in.
                 const child = expr.cast(.lift).child;
                 // `^panic()`, `^P{x=1, y=panic()}`: no box is made.
-                if (isNeverCall(child)) return .{ .use = try self.lowerNeverAs(child, expr.type) };
+                if (isNever(child)) return .{ .use = try self.lowerNeverAs(child, expr.type) };
                 if (child.code == .init) {
                     const args = child.cast(.init).args[0..child.cast(.init).nargs];
                     for (args) |arg| {
-                        if (!isNeverCall(arg)) continue;
+                        if (!isNever(arg)) continue;
                         try self.lowerUntilNever(args);
                         return .{ .use = .{ .constant = .{ .type = expr.type, .bits = 0 } } };
                     }
                 }
                 if (expr.type.getRefLikeChild() != child.type) return error.MirUnsupported;
-                if (child.type.kind() == .struct_t and child.type.size() == 0) {
-                    // A struct with no size (`^Add{}`, `^e`): its fields only run, and the box has nothing to write.
+                if (isVoid(child.type)) {
+                    // A value with no size (`^Add{}`, `^e`, `^[0]int{}`, `^f()` of a `void` call): its fields only
+                    // run, and the box has nothing to write.
                     try self.lowerVoid(child);
                     return .{ .aggregate = .{ .kind = .init, .type = child.type, .box = expr.type } };
                 }
@@ -1154,11 +1180,16 @@ const Lowerer = struct {
                             try self.lowerVoid(data.right);
                             return .{ .use = .{ .constant = .{ .type = expr.type, .bits = @intFromBool(data.op == .equal_equal) } } };
                         }
+                        // `panic() == x`: the left does not return, the right is not reached.
+                        if (isNever(data.left)) {
+                            try self.lowerNever(data.left);
+                            return .{ .use = .{ .constant = .{ .type = expr.type, .bits = 0 } } };
+                        }
                         if (!isEqComparable(data.leftT)) return error.MirUnsupported;
                         const cond: ir.Condition = if (data.op == .equal_equal) .eq else .ne;
                         const left = try self.lowerLeft(data.left, data.right);
                         // `a == panic()`: the call does not return, nothing is compared (`lowerNeverAs`).
-                        const right = if (isNeverCall(data.right))
+                        const right = if (isNever(data.right))
                             try self.lowerNeverAs(data.right, data.leftT)
                         else
                             try self.lowerOperand(data.right);
@@ -1179,6 +1210,11 @@ const Lowerer = struct {
                     else => {},
                 }
                 const left = try self.lowerLeft(data.left, data.right);
+                // `a < panic()`: the call does not return, nothing is compared (`lowerNeverAs`).
+                if (isNever(data.right)) {
+                    const right = try self.lowerNeverAs(data.right, data.left.type);
+                    return .{ .compare = .{ .cond = data.cond, .left = left, .right = right } };
+                }
                 var right = try self.lowerOperand(data.right);
                 if (data.left.type != data.right.type) {
                     // A range case compares a narrow control with an `int` constant. Both registers are
@@ -1496,7 +1532,7 @@ const Lowerer = struct {
         const param_ids = try self.alloc().alloc(LocalId, params.len);
         for (params, call.args[0..call.numArgs], param_ids) |param, arg, *id| {
             // The argument of a `never` parameter does not return (`lowerInto`).
-            if (!isValue(arg.type) and !isVoid(arg.type) and !isNeverCall(arg)) {
+            if (!isValue(arg.type) and !isVoid(arg.type) and !isNever(arg)) {
                 self.fail = "argument type";
                 self.fail_type = arg.type;
                 return error.MirUnsupported;
@@ -1554,11 +1590,8 @@ const Lowerer = struct {
         // The function's block: block offset 0 of the body.
         try self.pushScope(.{ .local_start = self.ir_locals.items.len });
         try self.lowerStmts(block.bodyHead);
-        // The tree IR ends a function with a `ret` (or a `trap`).
-        if (self.cur != null) {
-            self.fail = "end of inlined body";
-            return error.MirUnsupported;
-        }
+        // An end that sema found is not reached has no `ret` in a build without trace (`lowerFunc`).
+        self.terminate(.unreachable_, block.base.node);
         self.scopes.items.len = saved_scopes;
         self.ir_locals.items.len = local_start;
         self.cur = ctx.end;
@@ -1807,8 +1840,8 @@ const Lowerer = struct {
         for (args, 0..) |arg, i| {
             // The argument of a `never` parameter: a call that does not return. The call is not reached, and the
             // operand takes no slot.
-            if (isNeverCall(arg)) {
-                try self.lowerAnyCall(arg, null);
+            if (isNever(arg)) {
+                try self.lowerNever(arg);
                 ops[i] = .{ .constant = .{ .type = arg.type, .bits = 0 } };
                 continue;
             }
@@ -2229,12 +2262,12 @@ pub fn generatorNextType(c: *Chunk, gen_t: *cy.Type) Error!*cy.Type {
 }
 
 /// A call that does not return (`panic(..)`). Sema lets one stand where a value of any type goes.
-fn isNeverCall(expr: *ir.Expr) bool {
-    return expr.type.kind() == .never and isCall(expr);
+fn isNever(expr: *ir.Expr) bool {
+    return expr.type.kind() == .never;
 }
 
 fn isI64OrNever(expr: *ir.Expr, i64_t: *cy.Type) bool {
-    return expr.type == i64_t or isNeverCall(expr);
+    return expr.type == i64_t or isNever(expr);
 }
 
 fn isCall(expr: *ir.Expr) bool {

@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-19): MIR 1단계 마감 M1 ~ M4 · M4c 끝, M4b는 B1 ~ B5 끝. 다음은 M4b 남은 감사
+# HANDOFF (2026-12-19): MIR 1단계 마감 M1 ~ M4 · M4c · M4b(감사 포함) 끝. 다음은 n85, 그다음 M5(0.5.12 뒤)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -61,9 +61,12 @@ Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Latest Build �
   주소 지역 규칙의 회귀를 정책 시도로). 기록은 계획 8절 끝 "1단계 마감 M4c · M4b"
 - [x] M4b B1 ~ B5 `acfa7f09`: never 식 · 크기 0 값은 MIR로, 몸체 없는 마지막 case · `else` 앞 case와 `cunion` · `[..N]T`의 `==`는
   sema 오류. 시험 6개. Fable 리뷰 반영(`^P{.., y=panic()}` crash 고침, 재시도 경로 시험 `call_frame_policy_1` · `_2`)
-- [ ] M4b 감사: 나머지 약 100곳의 `error.MirUnsupported`를 갈래마다 "sema가 막음 → `error.Unexpected`"와 "닿음 → 덮기 + 시험"으로.
-  확인은 `-v compile`의 'stays on the tree IR' 0과 문서 · 다른 저장소의 `.cy`
-- [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나간 뒤. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의
+- [x] M4b 감사(2026-12-19): 112곳을 갈래마다 가름. 닿는 것(`func_ptr` 0 상수, `&[..N]T` → `Ptr[T]`, 호출 아닌 `never` 값,
+  크기 0 값, trace 없는 빌드의 망라 `switch` 끝)은 덮고 시험 8개. Fable 리뷰 반영. 코퍼스 1,787개의 대체는 trace 있는 · 없는 빌드
+  모두 n85 재현 둘(트리도 실패)과 트리도 거부하는 'frame too large'만. 기록은 계획 8절 끝 "M4b 감사"
+- [ ] n85(람다 안 잡은 지역 대입 `setCaptured`, 잡은 `^T`의 `&`): 트리 · MIR 모두 실패. 덮거나 sema 오류로(M5 전)
+- [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나간 뒤. 이때 남은 `error.MirUnsupported`(감사에서 sema가 막는다고 본
+  갈래)를 내부 오류로 바꾼다. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의
   `test_config.mir`, `chunk.zig`의 트리 상태(`cancel_sites` · `blocks` · `inline_ctx` 등), 문서의 `-Dmir=false`
 
 열린 결함: N-100(큰 인자를 받는 fiber 진입 함수의 첫 `resume`이 crash, 트리 · MIR 같음. M4c 리뷰가 메인 블록의

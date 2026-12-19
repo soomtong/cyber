@@ -91,6 +91,9 @@ fn check_inline(func: *cy.Func) ?InlineCount {
     if (loc.code != .funcBlock) return null;
     const block = loc.cast(.funcBlock);
     if (block.skip) return null;
+    // So is one whose body ends in such a call whatever it returns (`fn mk() -> M: panic(..)`). Its inlined body
+    // would leave no block for the caller's code after the call.
+    if (stmts_end_in_never(block.bodyHead)) return null;
     var count = InlineCount{
         .n = 0,
         .limit = if (has_inline_attr(func)) inline_max_nodes_attr else inline_max_nodes,

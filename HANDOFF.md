@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-19): MIR 1단계 마감 M1 ~ M4 · M4c · M4b(감사 포함) · n85 끝. 다음은 M5(0.5.12 뒤)
+# HANDOFF (2026-12-19): MIR 1단계 마감 끝, 0.5.12 릴리스 준비 완료(지시 대기). 다음은 릴리스, 그다음 M5
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -11,9 +11,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 ## 현재 브랜치
 
-`master`, origin(`16d52ea8`까지 push됨)보다 3커밋 앞섬(n85 둘, 시험 고침 하나). push는 지시 때만. `16d52ea8`의 Latest Build는
-Linux · Windows(gnu · msvc lib) · macOS(arm · intel) · selinux에서 MIR 경로로 통과하고 wasm32 release만 `types/cstruct_fn_field_zero.cy`로
-실패(FFI 없는 wasm은 extern fn 포인터가 0, `bfddddc3`에서 시험 고침). `task verify` 17단계는 `7c8b9ebe`에서 통과(n85 sema 변경 뒤로는 안 돌림).
+`master`, origin과 같음(push는 지시 때만). 0.5.12 릴리스 준비 상태(2026-12-19):
+- Latest Build `288eb232` 모든 대상 녹색(MIR 경로 첫 전체 녹색). `task verify` 17단계 `288eb232`에서 통과(그 뒤는 문서만).
+- Windows PC(es@192.168.219.111)에서 교차 빌드한 ReleaseSafe 테스트 바이너리: behavior 1,632 · lib 211 통과. `cli.test.Stack traces`만
+  Mac 저장소 경로가 박힌 기대 출력이라 실패(환경 차이, CI Windows job은 통과).
+- tars-agent spike s1을 HEAD로(`zig build --fork=<cyberscript>`, scratchpad 사본) 52개 통과.
+- 릴리스 노트 초안 `docs/releases/0.5.12.md`(요약 · 호환성 새로 씀, 태그 커밋 · 빌드 번호 · 날짜 빈칸). 남은 릴리스 절차는
+  `docs/dev-notes.md` "릴리스" 1 ~ 7(버전 세 곳, `unreleased.md` 비우기, 태그). 사용자의 릴리스 지시를 기다림
 
 ## 현재 상태
 

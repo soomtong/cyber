@@ -1096,7 +1096,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     }
                 },
                 .capturedLocal  => {
-                    // `checkConstPart` reports a name; this is a grouped one (`(n) = v`).
+                    // `checkConstPart` reports the assignment of a name first; this is a fallback for another left side.
                     const info = c.proc().captures.items[leftRes.ir.cast(.captured).idx];
                     return sema_local.reportSharedCaptureAssign(c, c.varStack.items[info.parent_var_idx].name(), info.val_t, left_n);
                 },

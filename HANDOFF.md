@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-19): MIR 1단계 마감 M1 ~ M4 · M4c · M4b(감사 포함) 끝. 다음은 n85, 그다음 M5(0.5.12 뒤)
+# HANDOFF (2026-12-19): MIR 1단계 마감 M1 ~ M4 · M4c · M4b(감사 포함) · n85 끝. 다음은 M5(0.5.12 뒤)
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
@@ -64,7 +64,9 @@ Windows · x86_64 macOS에서 MIR 경로가 처음 도니(CI) 첫 Latest Build �
 - [x] M4b 감사(2026-12-19): 112곳을 갈래마다 가름. 닿는 것(`func_ptr` 0 상수, `&[..N]T` → `Ptr[T]`, 호출 아닌 `never` 값,
   크기 0 값, trace 없는 빌드의 망라 `switch` 끝)은 덮고 시험 8개. Fable 리뷰 반영. 코퍼스 1,787개의 대체는 trace 있는 · 없는 빌드
   모두 n85 재현 둘(트리도 실패)과 트리도 거부하는 'frame too large'만. 기록은 계획 8절 끝 "M4b 감사"
-- [ ] n85(람다 안 잡은 지역 대입 `setCaptured`, 잡은 `^T`의 `&`): 트리 · MIR 모두 실패. 덮거나 sema 오류로(M5 전)
+- [x] n85 `0a58d3f7`(N-85): 람다가 잡은 `^T` · 빌림에 대입 · 그 변수 자체의 빌림을 sema 오류로(값 캡처와 같은 규칙), `setCaptured`
+  IR 삭제. 시험 5개. Fable은 한도(12-20 15시 초기화)라 기본 모델 서브에이전트 리뷰 2회 반영(필드 기본값 람다의 전역 대입 회귀,
+  `switch n:` · `&OpaqueFunc` 인자의 잡은 값은 사본으로 읽음). 원하면 한도 뒤 Fable 리뷰를 한 번 더
 - [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나간 뒤. 이때 남은 `error.MirUnsupported`(감사에서 sema가 막는다고 본
   갈래)를 내부 오류로 바꾼다. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의
   `test_config.mir`, `chunk.zig`의 트리 상태(`cancel_sites` · `blocks` · `inline_ctx` 등), 문서의 `-Dmir=false`

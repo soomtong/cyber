@@ -2613,6 +2613,8 @@ pub fn semaBorrowOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.Ex
         // return res;
         return c.reportError("Cannot borrow a temporary value.", borrow.child);
     } else {
+        // Written `&n`: not a borrow of a copy that a call needs (`apply(g)` of a `&OpaqueFunc` parameter).
+        try sema_move.checkSharedCaptureBorrow(c, child, node);
         const res = try sema_borrow.semaBorrow(c, child, node);
         try cy.sema_alias.noteBorrowExpr(c, res);
         return res;
@@ -2647,6 +2649,7 @@ pub fn semaPtrOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.ExprR
     // if (!child.addressable) {
     //     return c.reportErrorFmt("Cannot take the address of a temporary value.", &.{}, node.child);
     // }
+    try sema_move.checkSharedCaptureBorrow(c, child, node);
     child = try sema_move.semaEnsureAddressable(c, child, node);
 
     const ptr_t = try sema.getPtrType(c, child.type);

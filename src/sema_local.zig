@@ -1120,13 +1120,27 @@ pub fn isCopyCapture(c: *cy.Chunk, name: []const u8) bool {
         if (entry.type != .capture) return false;
         return proc.captures.items[entry.data.capture].copy;
     }
-    if (c.semaProcs.items.len < 2 or proc.isStaticFuncBlock) return false;
-    const prev = c.semaProcs.items[c.semaProcs.items.len - 2];
-    const entry = prev.var_cache_entries.get(name) orelse return false;
-    if (entry.type != .local) return false;
-    const decl_t = c.varStack.items[entry.data.local.varId].decl_t;
+    const id = parentLocalToCapture(c, name) orelse return false;
+    const decl_t = c.varStack.items[id].decl_t;
     if (decl_t.isObjectLike() or decl_t.kind() == .borrow) return false;
     return !(decl_t.info.borrow_only or decl_t.info.no_copy);
+}
+
+/// The parent local that `name`, not yet captured by the lambda that is being checked, would capture on its first
+/// read: the same lookup as `lookupIdent2` and `lookupParentLocal`. Null where that lookup finds no such local (a
+/// struct field's default value hides it, a static function block, a borrow that ended), so the name means what it
+/// means there, such as a global.
+fn parentLocalToCapture(c: *cy.Chunk, name: []const u8) ?sema.LocalId {
+    if (c.semaProcs.items.len < 2 or c.proc().isStaticFuncBlock) return null;
+    if (c.hide_locals_below) |below| {
+        if (c.semaProcs.items.len -| below <= 1) return null;
+    }
+    const prev = c.semaProcs.items[c.semaProcs.items.len - 2];
+    const entry = prev.var_cache_entries.get(name) orelse return null;
+    if (entry.type != .local) return null;
+    const local = c.varStack.items[entry.data.local.varId];
+    if (local.borrow_ended or !local.isCapturable()) return null;
+    return entry.data.local.varId;
 }
 
 /// The type of the local that `name` in the lambda that is being checked captures, or would capture, without a copy:
@@ -1139,11 +1153,8 @@ pub fn sharedCaptureType(c: *cy.Chunk, name: []const u8) ?*cy.Type {
         const info = proc.captures.items[entry.data.capture];
         return if (info.copy) null else info.val_t;
     }
-    if (c.semaProcs.items.len < 2 or proc.isStaticFuncBlock) return null;
-    const prev = c.semaProcs.items[c.semaProcs.items.len - 2];
-    const entry = prev.var_cache_entries.get(name) orelse return null;
-    if (entry.type != .local) return null;
-    const decl_t = c.varStack.items[entry.data.local.varId].decl_t;
+    const id = parentLocalToCapture(c, name) orelse return null;
+    const decl_t = c.varStack.items[id].decl_t;
     if (decl_t.isObjectLike() or decl_t.kind() == .borrow) return decl_t;
     return null;
 }
@@ -1162,8 +1173,11 @@ pub fn reportSharedCaptureAssign(c: *cy.Chunk, name: []const u8, val_t: *cy.Type
 /// The compile error for a borrow of the variable itself (`&n`, `&&n`) of a local that the lambda captures without
 /// a copy (`sharedCaptureType`): the closure keeps that copy in no place that a borrow can point to.
 pub fn reportSharedCaptureBorrow(c: *cy.Chunk, name: []const u8, val_t: *cy.Type, node: *ast.Node) anyerror {
-    const what = if (val_t.isRefPointer()) "reference" else if (val_t.kind() == .borrow) "borrow" else "value";
-    return c.reportErrorFmt("Cannot borrow `{}` itself in the lambda: it is the lambda's own copy of the {}. Borrow what it points to (`&{}.*`), or copy it into a local first (`m := {}`, then `&m`).", &.{v(name), v(what), v(name), v(name)}, node);
+    if (val_t.isRefPointer() or val_t.kind() == .borrow) {
+        const what = if (val_t.isRefPointer()) "reference" else "borrow";
+        return c.reportErrorFmt("Cannot borrow `{}` itself in the lambda: it is the lambda's own copy of the {}. Borrow what it points to (`&{}.*`), or copy it into a local first (`m := {}`, then `&m`).", &.{v(name), v(what), v(name), v(name)}, node);
+    }
+    return c.reportErrorFmt("Cannot borrow `{}` itself in the lambda: it is the lambda's own copy of the value. Copy it into a local first (`m := {}`, then `&m`).", &.{v(name), v(name)}, node);
 }
 
 fn pushCapturedVar(c: *cy.Chunk, name: []const u8, parentVarId: sema.LocalId, val_t: *cy.Type, copy: bool) !u32 {

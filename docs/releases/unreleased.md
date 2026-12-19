@@ -19,6 +19,9 @@
   가지므로(값 캡처와 같은 규칙) 대입은 'Cannot assign to `n` in the lambda. The lambda keeps its own copy of the reference `n`, ...',
   빌림은 'Cannot borrow `n` itself in the lambda: ...'. 공유한 값은 전처럼 `n.* = v` · `n.x = v`로 바꾼다. 깨지는 변경은 아니다(전에도
   컴파일되지 않았다, findings N-85).
+  같이 고친 것: 구조체 필드 기본값 안의 람다가 리터럴을 쓴 함수의 지역과 같은 이름인 전역에 대입하면(`k = 7`) 그 지역을 잡은
+  사본으로 보아 'Cannot assign to `k` in the lambda ...'로 거부하던 것. 이제 전역에 대입한다. 람다 안에서 잡은 `^T`로 `switch n:`을
+  쓰거나 잡은 클로저를 `&OpaqueFunc` 파라미터에 넘기면 'TODO: captured'로 멈추던 것도 이제 된다.
 - 몸체 없는 `case`(다음 case로 넘어감)가 마지막 case이거나 바로 뒤가 `else`면 컴파일러가 panic 'access of union field
   'jumpToEndPc' while field 'pc' is active'로 멈추던 것: 이제 컴파일 오류 'A case without a body needs a `case` after it to fall
   through to.'다. 깨지는 변경은 아니다(전에도 컴파일되지 않았다).

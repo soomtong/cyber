@@ -1757,6 +1757,7 @@ fn ungrouped(node: *ast.Node) *ast.Node {
 
 pub fn sema_ex_borrow2(c: *cy.Chunk, child: sema.ExprResult, ex_borrow_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
     try sema_access.checkPartialMoveWhole(c, child, "borrow", node);
+    try sema_move.checkSharedCaptureBorrow(c, child, node);
     const eff_child = try sema_move.semaEnsureAddressable(c, child, node);
 
     // Before the owner is looked up: an element of a span (`&&xs[0]` of `xs [&]T`) has none.

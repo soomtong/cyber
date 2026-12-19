@@ -379,13 +379,25 @@ pub fn seqPop(c: *cy.Chunk, start: usize) void {
     c.ir.seq_pending = start;
 }
 
+/// A borrow of the variable itself (`&n`, `&&n`, `*n`) of a local that the lambda captures without a copy: the
+/// closure keeps that copy in no place that a borrow can point to, and a borrow of a copy would change nothing. A
+/// shared borrow that a call makes itself (`apply(g)` of a `&OpaqueFunc` parameter) reads a copy
+/// (`semaEnsureAddressable`); an exclusive one is always an error.
+pub fn checkSharedCaptureBorrow(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !void {
+    if (expr.resType != .capturedLocal) return;
+    const info = c.proc().captures.items[expr.ir.cast(.captured).idx];
+    const name = c.varStack.items[info.parent_var_idx].name();
+    return sema_local.reportSharedCaptureBorrow(c, name, info.val_t, node);
+}
+
 pub fn semaEnsureAddressable(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     if (expr.resType == .capturedLocal) {
-        // The closure's copy of a `^T` or a borrow (`&n` of a captured `n ^int`): a borrow of it could change only that
-        // copy, and the closure keeps no place for one.
-        const info = c.proc().captures.items[expr.ir.cast(.captured).idx];
-        const name = c.varStack.items[info.parent_var_idx].name();
-        return sema_local.reportSharedCaptureBorrow(c, name, info.val_t, node);
+        // The closure's copy of a `^T` or a borrow, read where a place is needed (`switch n:`): a copy of it in a
+        // hidden local. An explicit borrow of it is an error before this (`checkSharedCaptureBorrow`).
+        const copy = try semaOwn(c, expr, node);
+        const tempv = try sema_local.declareHiddenLocal(c, "_temp", copy.type, copy, node);
+        c.varStack.items[tempv.id].lifetime = sema.Lifetime.initTemp();
+        return sema_expr.semaLocal(c, tempv.id, node);
     }
     if (!expr.addressable) {
         const tempv = try sema_local.declareHiddenLocal(c, "_temp", expr.type, expr, node);

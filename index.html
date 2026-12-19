@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.11-dev 565-5cdbb5b</div>
+    <div class="sub-title">v0.5.11-dev 592-16d52ea</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -2340,6 +2340,7 @@ elems << Stateful()
 elems[3] = Stateful()
 --> panic: Out of bounds.
 </code></pre>
+<p>A partial vector has no <code>==</code>: <code>a == b</code> is the compile error '<code>[..4]Stateful</code> has no <code>==</code> operator.' Compare the elements one by one.</p>
 <a href="#basic-types">^topic</a>
 <h2 id="slices">Slices. <a href="#slices">#</a></h2>
 <p>A <code>Slice</code> type is a dynamic data structure that holds contiguous elements of the same type.
@@ -4212,6 +4213,7 @@ switch val:
     else:
         print('val is %{val}')
 </code></pre>
+<p>A case without a body needs a <code>case</code> after it: as the last case, or before <code>else</code>, it is the compile error 'A case without a body needs a <code>case</code> after it to fall through to.' Fold it into the case it means, or drop it.</p>
 <a href="#control-flow">^topic</a>
 <h3 id="switch-expression"><code>switch</code> expression. <a href="#switch-expression">#</a></h3>
 <p>The result of a <code>switch</code> statement can be assigned to a variable. Each case must return an expression:</p>
@@ -8891,6 +8893,7 @@ print(cdata.f)
 </code></pre>
 <p>A case that holds a pointer into the stack (<code>Data.p(&x)</code> for a <code>Ptr[int]</code> case) still points to its value when a deep call moves the stack. A union has no tag, so the bytes any case can hold a pointer in are moved with the stack: an integer case whose value happens to be an address in the moved stack changes with it, as a pointer read as an integer would in C.</p>
 <p>A case of a union that is not in a place, such as the result of a call, is read like a field of a struct result: <code>make().v[1]</code> indexes the case, and <code>make().i = 7</code> is the compile error 'Cannot assign to a field of a temporary value. Assign the value to a variable first.'</p>
+<p>A union has no <code>==</code>: which case it holds is not known, so <code>a == b</code> is the compile error '<code>Data</code> has no <code>==</code> operator.' Compare the case you mean, as <code>a.i == b.i</code>.</p>
 <a href="#ffi">^topic</a>
 <h2 id="zero-values">Zero values. <a href="#zero-values">#</a></h2>
 <p>Uninitialized C struct members default to their zero values:</p>

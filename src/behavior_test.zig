@@ -844,6 +844,7 @@ fn test_types(run: *Runner) void {
     run.case("types/choice_type.cy");
     run.case("types/choice_unwrap_panic.cy");
     run.case("types/cstructs.cy");
+    run.case("types/cstruct_fn_field_zero.cy");
     run.case("types/cunion_borrow_case_error.cy");
     run.case("types/cunion_case_assign_type_error.cy");
     run.case("types/cunion_dup_case_error.cy");

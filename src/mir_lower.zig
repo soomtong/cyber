@@ -892,8 +892,9 @@ const Lowerer = struct {
 
     fn constant(self: *Lowerer, t: *cy.Type, bits: u64) Error!Operand {
         _ = self;
-        // `none` of a `?^T` is a zero (`sema_expr.semaNone`).
-        if (!isScalar(t) and !isZeroUnion(t)) return error.MirUnsupported;
+        // `none` of a `?^T` is a zero (`sema_expr.semaNone`). A function pointer field that a C struct literal leaves out
+        // is a zero too: a function pointer is one word with no count.
+        if (!isScalar(t) and !isZeroUnion(t) and !(t.kind() == .func_ptr and isWord(t))) return error.MirUnsupported;
         return .{ .constant = .{ .type = t, .bits = bits } };
     }
 

@@ -81,7 +81,6 @@ fn genStmt(c: *Chunk, stmt: *ir.Stmt) anyerror!void {
         .release            => try gen_release(c, stmt, node),
         .ret_gen            => try gen_ret_gen(c, stmt.cast(.ret_gen), node),
         .ret                => try gen_ret(c, stmt.cast(.ret), node),
-        .setCaptured        => try gen_set_captured(c, stmt.cast(.setCaptured), node),
         .set_deref          => try gen_set_deref(c, stmt.cast(.set_deref), node),
         .set_field          => try gen_set_field(c, stmt.cast(.set_field), node),
         .set_global         => try gen_set_global(c, stmt.cast(.set_global), node),
@@ -2034,15 +2033,6 @@ fn gen_declare_local(c: *Chunk, stmt: *ir.DeclareLocal, node: *ast.Node) !void {
     }
 }
 
-fn gen_set_captured(c: *Chunk, stmt: *ir.SetGeneric, node: *ast.Node) !void {
-    _ = node;
-    const capData = stmt.left.cast(.captured);
-
-    // RHS.
-    // const dstRetained = c.sema.isBoxedType(data.leftT.id);
-    _ = try genExpr(c, stmt.right, Cstr.toCaptured(capData.idx, stmt.right.type.is_stack_ptr()));
-}
-
 fn gen_set_ret(c: *Chunk, stmt: *ir.SetReturn, node: *ast.Node) !void {
     _ = node;
     const dst = if (c.inline_ctx) |ctx| inline_ret_cstr(ctx) else Cstr.toLocal(0);
@@ -2769,9 +2759,6 @@ pub fn selectReg(c: *Chunk, val_t: *cy.Type, cstr: Cstr, node: *ast.Node) !GenVa
         .discard => {
             return GenValue.discard();
         },
-        else => {
-            return error.Unsupported;
-        },
     }
 }
 
@@ -2785,9 +2772,6 @@ pub const CstrType = enum(u8) {
 
     /// To a local register.
     localReg,
-
-    /// Captured.
-    captured,
 
     discard,
 };
@@ -2816,10 +2800,6 @@ pub const Cstr = struct {
             // Runtime id.
             id: u32,
         },
-        captured: struct {
-            is_stack_ptr: bool,
-            idx: u8,
-        },
         uninit: void,
     } = .{ .uninit = {} },
 
@@ -2840,13 +2820,6 @@ pub const Cstr = struct {
 
     pub fn discard() Cstr {
         return .{ .type = .discard, .data = undefined };
-    }
-
-    pub fn toCaptured(idx: u8, is_stack_ptr: bool) Cstr {
-        return .{ .type = .captured, .data = .{ .captured = .{
-            .is_stack_ptr = is_stack_ptr,
-            .idx = idx,
-        }}};
     }
 
     pub fn toTemp(reg: Reg) Cstr {

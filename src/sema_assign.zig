@@ -793,6 +793,12 @@ fn checkConstPart(c: *cy.Chunk, left_n: *ast.Node) !void {
         const part = if (root == left_n) "" else "a part of ";
         return c.reportErrorFmt("Cannot assign to {}`{}` in the lambda. The lambda keeps a copy of it from when it was created; declare it with `^T` to share it with the lambda.", &.{v(part), v(name)}, left_n);
     }
+    if (root == left_n and c.semaProcs.items.len > 0) {
+        // A part of a reference or of a borrow (`n.x = 1`) is the shared value, which the lambda can change.
+        if (sema_local.sharedCaptureType(c, name)) |val_t| {
+            return sema_local.reportSharedCaptureAssign(c, name, val_t, left_n);
+        }
+    }
     if (root == left_n) return;
     const res = try sema_local.lookupIdent(c, name, root);
     if (res == .static and res.static.type == .const_) {
@@ -1090,17 +1096,9 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                     }
                 },
                 .capturedLocal  => {
-                    _ = try c.ir.pushStmt(.setCaptured, node, .{
-                        .left_t = leftT,
-                        .right_t = right_res.type,
-                        .left = leftRes.ir,
-                        .right = right_res.ir,
-                    });
-                    try sema_local.popLocals(c, var_start, node);
-                    if (cy.Trace) {
-                        try sema_stmt.check_locals(c, var_start, node);
-                    }
-                    return;
+                    // `checkConstPart` reports a name; this is a grouped one (`(n) = v`).
+                    const info = c.proc().captures.items[leftRes.ir.cast(.captured).idx];
+                    return sema_local.reportSharedCaptureAssign(c, c.varStack.items[info.parent_var_idx].name(), info.val_t, left_n);
                 },
                 else => {
                     log.tracev("leftRes {s} {*}", .{@tagName(leftRes.resType), leftRes.type});

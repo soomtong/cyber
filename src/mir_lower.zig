@@ -2185,8 +2185,8 @@ fn throughPointer(p: Place) bool {
 /// when the value is stored (`docs/decisions/project_eval_order.md`).
 fn isPlacePath(e: *ir.Expr) bool {
     return switch (e.code) {
-        // The closure's captured values do not change while it runs: a lambda that assigns one (`setCaptured`) is
-        // not lowered. Lowering it needs this, `isPlainOperand` and `readsPlace` checked again.
+        // The closure's captured values do not change while it runs: sema rejects an assignment to one and a borrow
+        // of one (`sema_local.sharedCaptureType`).
         .local, .captured => true,
         .field => isPlacePath(e.cast(.field).rec),
         .case => isPlacePath(e.cast(.case).child),

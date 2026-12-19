@@ -380,6 +380,13 @@ pub fn seqPop(c: *cy.Chunk, start: usize) void {
 }
 
 pub fn semaEnsureAddressable(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
+    if (expr.resType == .capturedLocal) {
+        // The closure's copy of a `^T` or a borrow (`&n` of a captured `n ^int`): a borrow of it could change only that
+        // copy, and the closure keeps no place for one.
+        const info = c.proc().captures.items[expr.ir.cast(.captured).idx];
+        const name = c.varStack.items[info.parent_var_idx].name();
+        return sema_local.reportSharedCaptureBorrow(c, name, info.val_t, node);
+    }
     if (!expr.addressable) {
         const tempv = try sema_local.declareHiddenLocal(c, "_temp", expr.type, expr, node);
         c.varStack.items[tempv.id].lifetime = sema.Lifetime.initTemp();

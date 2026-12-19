@@ -57,7 +57,6 @@ pub const StmtCode = enum(u8) {
 
     set_local,
     set_ret,
-    setCaptured,
     set_field,
     set_global,
     set_deref,
@@ -565,14 +564,6 @@ pub const SetDeref = extern struct {
     right: *Expr,
 };
 
-pub const SetGeneric = extern struct {
-    base: Stmt = undefined,
-    left_t: *cy.Type,
-    right_t: *cy.Type,
-    left: *Expr,
-    right: *Expr,
-};
-
 pub const SetReturn = extern struct {
     base: Stmt = undefined,
     right: *Expr,
@@ -717,7 +708,6 @@ pub fn StmtImpl(comptime code: StmtCode) type {
         .forRangeStmt => ForRangeStmt,
         .set_local => SetLocal,
         .set_ret => SetReturn,
-        .setCaptured => SetGeneric,
         .set_field => SetField,
         .set_global => SetGlobal,
         .set_deref => SetDeref,

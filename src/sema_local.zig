@@ -1129,6 +1129,43 @@ pub fn isCopyCapture(c: *cy.Chunk, name: []const u8) bool {
     return !(decl_t.info.borrow_only or decl_t.info.no_copy);
 }
 
+/// The type of the local that `name` in the lambda that is being checked captures, or would capture, without a copy:
+/// a `^T`, a `Func` or a borrow (`captureParentLocal`). The closure holds its own copy of that value, so the lambda can
+/// not assign it or borrow it as a variable: it would change only the closure's copy. Null for any other name.
+pub fn sharedCaptureType(c: *cy.Chunk, name: []const u8) ?*cy.Type {
+    const proc = c.proc();
+    if (proc.var_cache_entries.get(name)) |entry| {
+        if (entry.type != .capture) return null;
+        const info = proc.captures.items[entry.data.capture];
+        return if (info.copy) null else info.val_t;
+    }
+    if (c.semaProcs.items.len < 2 or proc.isStaticFuncBlock) return null;
+    const prev = c.semaProcs.items[c.semaProcs.items.len - 2];
+    const entry = prev.var_cache_entries.get(name) orelse return null;
+    if (entry.type != .local) return null;
+    const decl_t = c.varStack.items[entry.data.local.varId].decl_t;
+    if (decl_t.isObjectLike() or decl_t.kind() == .borrow) return decl_t;
+    return null;
+}
+
+/// The compile error for an assignment to a local that the lambda captures without a copy (`sharedCaptureType`).
+pub fn reportSharedCaptureAssign(c: *cy.Chunk, name: []const u8, val_t: *cy.Type, node: *ast.Node) anyerror {
+    if (val_t.isRefPointer()) {
+        return c.reportErrorFmt("Cannot assign to `{}` in the lambda. The lambda keeps its own copy of the reference `{}`, so the assignment would not change the local outside. Change the value that both share instead: `{}.* = v`.", &.{v(name), v(name), v(name)}, node);
+    }
+    if (val_t.kind() == .borrow) {
+        return c.reportErrorFmt("Cannot assign to `{}` in the lambda. The lambda keeps its own copy of the borrow `{}`, so the assignment would not change the local outside. Change the place that it borrows instead: `{}.* = v`.", &.{v(name), v(name), v(name)}, node);
+    }
+    return c.reportErrorFmt("Cannot assign to `{}` in the lambda. The lambda keeps its own copy of `{}` from when it was created, so the assignment would not change the local outside. Declare it with `^T` to share it with the lambda.", &.{v(name), v(name)}, node);
+}
+
+/// The compile error for a borrow of the variable itself (`&n`, `&&n`) of a local that the lambda captures without
+/// a copy (`sharedCaptureType`): the closure keeps that copy in no place that a borrow can point to.
+pub fn reportSharedCaptureBorrow(c: *cy.Chunk, name: []const u8, val_t: *cy.Type, node: *ast.Node) anyerror {
+    const what = if (val_t.isRefPointer()) "reference" else if (val_t.kind() == .borrow) "borrow" else "value";
+    return c.reportErrorFmt("Cannot borrow `{}` itself in the lambda: it is the lambda's own copy of the {}. Borrow what it points to (`&{}.*`), or copy it into a local first (`m := {}`, then `&m`).", &.{v(name), v(what), v(name), v(name)}, node);
+}
+
 fn pushCapturedVar(c: *cy.Chunk, name: []const u8, parentVarId: sema.LocalId, val_t: *cy.Type, copy: bool) !u32 {
     const proc = c.proc();
     const capturedIdx: u8 = @intCast(proc.captures.items.len);

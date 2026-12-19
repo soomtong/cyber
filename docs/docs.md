@@ -4131,6 +4131,20 @@ inc()
 print(count.*)     --> 2
 ```
 
+The lambda keeps its own copy of the reference, as it keeps a copy of a value, so it can change the value that both share (`count.* = v`, `p.x = v` of `p ^P`) but not the local itself. Assigning another reference to it, or borrowing the variable itself (`&count`, `&&count`), is a compile error. The same holds for a captured borrow `b &T` (`b.* = v` changes the place it borrows):
+```cy
+fn rd(p &^int) -> int:
+    return p.*.*
+
+count := ^0
+f := fn() -> int:
+    count = ^5
+    return rd(&count)
+--> error: Cannot assign to `count` in the lambda. The lambda keeps its own copy of the reference `count`, so the assignment would not change the local outside. Change the value that both share instead: `count.* = v`.
+```
+
+The borrow is 'Cannot borrow `count` itself in the lambda: it is the lambda's own copy of the reference. Borrow what it points to (`&count.*`), or copy it into a local first (`m := count`, then `&m`).'
+
 A [`NoCopy`](#copy-semantics) value (such as a `Map`) or a value that holds borrows can not be copied. Borrow it before the lambda and capture the borrow, or declare it with `^T`:
 ```cy
 counts := Map[str, int]{app=7}

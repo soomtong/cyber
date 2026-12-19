@@ -14,6 +14,11 @@
 
 ## 수정
 
+- 람다가 잡은 `^T` · 빌림 지역에 람다 안에서 대입하면(`n = ^5`) 코드 생성 단계의 내부 오류 'error.Unsupported'로, 그 변수
+  자체를 빌리면(`rd(&n)`, `&&n`) 'TODO: captured'로 컴파일이 멈추던 것: 이제 의미 분석의 오류다. 람다는 참조 · 빌림의 사본을
+  가지므로(값 캡처와 같은 규칙) 대입은 'Cannot assign to `n` in the lambda. The lambda keeps its own copy of the reference `n`, ...',
+  빌림은 'Cannot borrow `n` itself in the lambda: ...'. 공유한 값은 전처럼 `n.* = v` · `n.x = v`로 바꾼다. 깨지는 변경은 아니다(전에도
+  컴파일되지 않았다, findings N-85).
 - 몸체 없는 `case`(다음 case로 넘어감)가 마지막 case이거나 바로 뒤가 `else`면 컴파일러가 panic 'access of union field
   'jumpToEndPc' while field 'pc' is active'로 멈추던 것: 이제 컴파일 오류 'A case without a body needs a `case` after it to fall
   through to.'다. 깨지는 변경은 아니다(전에도 컴파일되지 않았다).

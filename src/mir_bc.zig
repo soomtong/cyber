@@ -66,8 +66,9 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !void {
 /// No policy fits the function's frame in `emit.max_frame_regs` registers: reported at the local or the
 /// instruction whose registers went past the limit, as `emit.reserve_reg_at` reports it.
 fn reportFrameTooLarge(c: *Chunk, func_node: *ast.Node, node: ?*ast.Node) anyerror {
-    // A local of an inlined callee belongs to another chunk's source: reported at the function.
-    const at = if (node) |n| (if (n.src() == c.id) n else func_node) else func_node;
+    // A local of an inlined callee belongs to another source: reported at the function. A template instance is
+    // generated in another chunk than its source, so the function's own source is the one compared.
+    const at = if (node) |n| (if (n.src() == func_node.src()) n else func_node) else func_node;
     return c.reportErrorFmt(emit.frame_too_large_msg, &.{}, at);
 }
 

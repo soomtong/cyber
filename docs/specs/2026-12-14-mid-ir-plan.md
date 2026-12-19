@@ -1141,3 +1141,9 @@ wasm32 덮기(2026-12-18)
 - 확인: `task test` 통과(behavior 1,633). 코퍼스 1,800개(`src` · `examples` · `docs` · tars-agent · cyber.nvim의 `.cy`)를 Debug와
   ReleaseSafe(trace 없음) 빌드의 `cyber compile`로 훑어 내부 오류 0, 'too large'는 그것을 기대하는 시험
   `functions/frame_too_large_error.cy` 하나(나머지 둘은 sema의 타입 크기 오류).
+- `task verify` 16단계 통과(`8086228f`). 기본 모델 서브에이전트 리뷰(Fable은 한도): 회귀 없음. `.extern_` 몸체는 콜백 · 구조체 ·
+  여러 스칼라 파라미터에서 트리와 출력이 같다. 반영: 템플릿 인스턴스는 쓰는 청크에서 생성돼 `reportFrameTooLarge`의
+  `n.src() == c.id`에 걸려 함수 선언에 보고됐다 → 함수 노드의 소스와 비교(시험 `modules/frame_too_large_template_error.cy`).
+  `reportUnsupported`는 다른 소스의 노드를 받아도 `addReport`가 `node.src()`로 소스를 골라 안전하다. 낡은 문서(INDEX, N-67 ·
+  N-96 닫힘). 리뷰가 본 기존 결함(트리 때부터): N-104 몸체 있는 `#[extern]` 함수의 직접 호출, N-105 void 반환 extern 몸체의
+  TinyCC C 오류.

@@ -1,8 +1,8 @@
-# HANDOFF (2026-12-19): MIR 1단계 마감 끝, 0.5.12 릴리스. 다음은 M5(트리 경로 삭제)
+# HANDOFF (2026-12-20): MIR 1단계 마감(M5 트리 경로 삭제) 끝
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-100).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-105).
 
 ## 목표
 
@@ -12,7 +12,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 ## 현재 브랜치
 
 `master`, origin과 같음(push는 지시 때만). 0.5.12를 냈다(2026-12-19, 태그 `c6c4e671`, `build-599-c6c4e67`, Latest). 기록은
-`project_fork_release_ci.md` 끝. 다음은 M5(트리 경로 삭제), Fable 리뷰는 12-20 15시 한도 초기화 뒤
+`project_fork_release_ci.md` 끝. M5(트리 경로 삭제) `8086228f`를 커밋함(push 안 함). Fable 리뷰는 12-20 15시 한도 초기화 뒤
 
 ## 현재 상태
 
@@ -64,23 +64,28 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - [x] n85 `0a58d3f7`(N-85): 람다가 잡은 `^T` · 빌림에 대입 · 그 변수 자체의 빌림을 sema 오류로(값 캡처와 같은 규칙), `setCaptured`
   IR 삭제. 시험 5개. Fable은 한도(12-20 15시 초기화)라 기본 모델 서브에이전트 리뷰 2회 반영(필드 기본값 람다의 전역 대입 회귀,
   `switch n:` · `&OpaqueFunc` 인자의 잡은 값은 사본으로 읽음). 원하면 한도 뒤 Fable 리뷰를 한 번 더
-- [ ] M5 트리 삭제: MIR을 기본으로 한 릴리스(0.5.12)가 나갔으니(2026-12-19) 이제 할 차례. 이때 남은 `error.MirUnsupported`(감사에서 sema가 막는다고 본
-  갈래)를 내부 오류로 바꾼다. `bc_gen.zig`, `-Dmir` · `cy.UseMir`, verify 17단계, 시험의
-  `test_config.mir`, `chunk.zig`의 트리 상태(`cancel_sites` · `blocks` · `inline_ctx` 등), 문서의 `-Dmir=false`
+- [x] M5 트리 삭제 `8086228f`(2026-12-20): `bc_gen.zig` · `-Dmir` · verify 17단계 · `test_config.mir` · `chunk.zig` 트리 상태를
+  지움. `error.MirUnsupported`는 'Internal error: the code generator does not cover ...'(가장 안쪽 노드), 모든 정책이 넘치는
+  프레임은 'too large' 컴파일 오류. 감사가 놓친 `.extern_` 몸체(`#[extern] fn`)를 MIR로. `task test` 통과, 코퍼스 1,800개
+  Debug · ReleaseSafe 내부 오류 0. 기록은 계획 8절 끝 "M5"
+  - [x] `task verify` 16단계 통과, 기본 모델 서브에이전트 리뷰 반영(템플릿 인스턴스의 'too large' 위치, 낡은 문서)
+  - [ ] 원하면 한도(12-20 15시) 뒤 Fable 리뷰. n85 커밋 `0a58d3f7`도 같이
 
 열린 결함: N-100(큰 인자를 받는 fiber 진입 함수의 첫 `resume`이 crash, 트리 · MIR 같음. M4c 리뷰가 메인 블록의
 `fiber t2(9, mks(7), mkm(1), 6)`으로도 재현: `review_m4e/fz/red2.cy`).
-
-M5 때 할 일 하나 더: 모든 정책이 넘치면 지금은 트리로 가지만, 트리가 없으면 `frameTooLarge`가 컴파일 오류를 내야 한다(트리의
-'The function's locals and temporaries are too large...'와 같은 문구 · 위치).
+N-104 · N-105(M5 리뷰, 트리 때부터): 몸체가 있는 `#[extern]` 함수의 직접 호출이 깨짐(EvalError · 멈춤), void 반환이면 TinyCC C
+생성 오류. 콜백 경로는 옳다.
 
 그 밖의 2단계 잔여(마일스톤 밖, 작음):
 
 1. 남은 복사: 인라인된 몸체 안 호출의 인자 칸 배치(선형 스캔이 프레임 시작을 너무 일찍 정함, `copy_str` 뒤 `mov_3`). 트리도 같은
    자리에서 옮겨 이득이 작다
 2. 컴파일 시간을 더 줄일 곳(예산 안이지만 여유 0.6%p): 호출 지점 포인터 배치(`setSiteLayout` · `mark_stack_ptr_regs`가 트리의 3배),
-   `Type.size` 반복 호출, 합치기. 측정은 `-Dmir=false` 빌드와 같은 실행의 hyperfine, 프로파일은 `src/tools/profile/record.sh`
+   `Type.size` 반복 호출, 합치기. 기준은 `8086228f^`(트리가 남은 마지막 커밋)의 `-Dmir=false` 빌드와 같은 실행의 hyperfine,
+   프로파일은 `src/tools/profile/record.sh`
 3. 3단계(데이터 흐름 틀, 이동 · drop 정리)는 계획 4절. 시작 전에 열린 질문 7절 2 · 3을 사용자에게 묻는다
+4. `bc_emit.zig`에 남은 트리 시절 구조: `GenValue` · `genConstInt`, `Proc`당 `Block`(`pushBlock` · `popBlock`), `bc_local_map`(이제
+   파라미터 칸만). MIR에 맞게 줄일 수 있다
 
 ## 0.5.11 리뷰가 남긴 것 (다음 패치 후보)
 
@@ -133,18 +138,16 @@ M5 때 할 일 하나 더: 모든 정책이 넘치면 지금은 트리로 가지
 - [x] 0단계: 기준선(`src/tools/bench_baseline.sh`), `bc_gen.zig` → 트리 순회 + `bc_emit.zig`(방출기) 분리(67개 예제의
   정규화 바이트코드 같음), 정규화 덤프 `src/tools/bc_norm.py`, `src/mir.zig`(모델 · 출력기 · 검증기) + `lib_test/mir.zig`
 - [x] 1 · 2단계(인라인 · 복사 전파): `src/mir_lower.zig` · `src/mir_bc.zig` · `src/mir_coalesce.zig` · `src/mir_opt.zig`.
-  `bc_gen.genFuncBlock`이 함수마다 MIR을 먼저 시도하고 못 내리면 그 함수만 트리 경로로. 2026-12-18부터 기본(`cy.UseMir`).
+  2026-12-18부터 기본, 2026-12-20 트리 경로를 지워 유일한 경로(M5).
 
 - 확인 명령
-  - 빌드: `zig-out/bin/cyber`가 MIR 바이너리다. 비교용 트리 경로는 `zig build cli -Dmir=false -p <dir>`, 인라인 없이는
-    `-Dno-inline`. 옛 `zig-out-mir*` · `zig-out-ni` 폴더는 기본 전환 전 빌드라 쓰지 않는다.
-  - 덮은 범위: Debug 바이너리에 `-v`를 주면 트리 경로에 남은 함수마다 `mir: ... stays on the tree IR: <미지원 사유>` 한 줄.
+  - 빌드: 인라인 없이는 `-Dno-inline`. 트리 경로와 비교하려면 `8086228f^`를 worktree로 빌드(`-Dmir=false`).
+  - 덮은 범위: 못 내리는 꼴은 'Internal error: the code generator does not cover <사유>' 컴파일 오류.
   - 생성 코드 비교: 같은 최적화 모드로 두 바이너리의 `cyber compile examples/X.cy` 뒤 `python3 src/tools/bc_norm.py diff A B`.
-  - 시험: `task test`(MIR), `zig build test -Dmir=false`(트리), `-Dno-inline`. 시간: `src/tools/bench_baseline.sh <ReleaseSafe cyber> <out>`, 기준선은 계획 8절 표.
+  - 시험: `task test`, `zig build test -Dno-inline`. 시간: `src/tools/bench_baseline.sh <ReleaseSafe cyber> <out>`, 기준선은 계획 8절 표.
   - trace 빌드는 내린 몸체마다 `mir.verify`가 돌고, 어긋나면 MIR 덤프와 함께 panic한다.
-- 비스칼라로 넓힐 때 읽을 곳: `bc_gen.zig`의 `gen_field` · `fold_rec_offset` · `gen_init` · `gen_init_to` · `gen_deref` ·
-  `gen_set_field` · `pushRelease`, `bc_emit.zig`의 `mark_stack_ptr_regs` · `push_site_ptr_layout` · `push_load` · `push_store`.
-  포인터 배치는 `mir_bc.setSiteLayout`이 지점의 may-live 지역 타입으로 만든다. 32비트로 넓힐 때도 같은 곳을 본다.
+- 포인터 배치는 `mir_bc.setSiteLayout`이 지점의 may-live 지역 타입으로 만든다(`bc_emit.zig`의 `mark_stack_ptr_regs` ·
+  `push_site_ptr_layout`).
 - 같은 날 검토만 한 것: `project_jit_gate.md`(JIT는 관문만), `project_general_purpose.md`(범용화 우선순위)
 
 ## 지난 일: karan Networking 범주

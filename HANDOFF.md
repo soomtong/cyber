@@ -1,8 +1,8 @@
-# HANDOFF (2026-12-20): MIR 1단계 마감(M5 트리 경로 삭제) 끝
+# HANDOFF (2026-12-20): MIR 1단계 마감 뒤 열린 결함 정리
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-105).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-108).
 
 ## 목표
 
@@ -71,10 +71,22 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   - [x] `task verify` 16단계 통과, 기본 모델 서브에이전트 리뷰 반영(템플릿 인스턴스의 'too large' 위치, 낡은 문서)
   - [ ] 원하면 한도(12-20 15시) 뒤 Fable 리뷰. n85 커밋 `0a58d3f7`도 같이
 
-열린 결함: N-100(큰 인자를 받는 fiber 진입 함수의 첫 `resume`이 crash, 트리 · MIR 같음. M4c 리뷰가 메인 블록의
-`fiber t2(9, mks(7), mkm(1), 6)`으로도 재현: `review_m4e/fz/red2.cy`).
-N-104 · N-105(M5 리뷰, 트리 때부터): 몸체가 있는 `#[extern]` 함수의 직접 호출이 깨짐(EvalError · 멈춤), void 반환이면 TinyCC C
-생성 오류. 콜백 경로는 옳다.
+## 완료된 작업 (2026-12-20: 열린 결함 정리)
+
+- [x] `622de9d4` N-104 · N-105: 몸체 있는 `#[extern]` 함수의 직접 호출은 `call`로 VM 몸체를(`bc_emit.pushCall`, 정적
+  재배치는 `finishAll`), void 몸체의 C 연결 코드(`cgen.genExternToVmFunc`). 리뷰: 새 결함 없음
+- [x] `e76d3d18` N-100: `growStackPrecise`가 base 없는 fiber 뿌리 프레임(오프셋 0)의 base를 셈. 시험
+  `concurrency/fiber_entry_stack_grow.cy`. 리뷰: 결함 없음(Debug · ReleaseSafe 재현 9개)
+- [x] `8fd62b17` N-106(extern 함수를 `spawn` · `fiber` 진입점으로 쓰면 C 디스패치가 안 묶임, `core.call`) · N-107(`await`가
+  spawn 작업을 기다리는 OS 스레드에서 돌린 뒤 `vmc.cur_thread`가 남아 C 콜백 segfault, `exec_auto`가 되돌림)
+  - [x] `task verify` 16단계 통과, 서브에이전트 리뷰 결함 없음. 동작 변화: eval이 끝나면 `cur_thread`가 비어, C가 eval 밖에서
+    몸체 있는 extern을 부르면 'expected existing thread.'(docs.md FFI 절에 제약으로 적음)
+  - [ ] 원하면 15시 뒤 Fable 리뷰(M5 `8086228f` · n85 `0a58d3f7`과 함께 이 세 커밋)
+- 주의: `task test FILTER=ffi/`는 0개를 돈다(FFI 케이스는 `test "FFI."` 안). `zig-out/bin/cyber src/test/ffi/ffi.cy`로 직접 돌린다
+
+열린 결함: N-108(C 콜백 안의 panic · `suspend`가 trace 기록에서 `getStackOffset` crash, `host_call_func`를 가로지르는 되감기).
+후보(미재현, N-100 리뷰): `callFunc`가 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면 pc가 `CHK_STK` · `GEN_*`가 아니라
+`unreachable`에 닿을 수 있음.
 
 그 밖의 2단계 잔여(마일스톤 밖, 작음):
 

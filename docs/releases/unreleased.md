@@ -21,6 +21,8 @@
   났다(N-106). 이제 C 함수를 그 스레드 · fiber에서 부른다.
 - `spawn ... .await()` 뒤 C 콜백이 대부분 실행에서 segfault했다(N-107). `await`가 spawn 작업을 기다리는 스레드에서 직접 돌린
   뒤 현재 스레드 표시를 되돌리지 않았다.
+  이제 eval이 끝나면 표시가 비므로, C가 eval 밖에서(보관한 포인터로 나중에) 몸체 있는 extern을 부르면 'expected existing
+  thread.' panic이다. 전에는 남은 표시로 우연히 돌았다.
 
 ### 동시성
 

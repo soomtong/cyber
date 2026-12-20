@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절이 2026-12-18에 옮긴
 MIR 1단계 · 인라인 완료 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`, 결정은 `docs/decisions/INDEX.md`, 발견
-이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-108).
+이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-119).
 
 ## 목표
 
@@ -12,12 +12,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 ## 현재 브랜치
 
 `master`, origin과 같음(push는 지시 때만). 0.5.12를 냈다(2026-12-19, 태그 `c6c4e671`, `build-599-c6c4e67`, Latest). 기록은
-`project_fork_release_ci.md` 끝. M5(트리 경로 삭제) `8086228f`를 커밋함(push 안 함). Fable 리뷰는 12-20 15시 한도 초기화 뒤
+`project_fork_release_ci.md` 끝. 그 뒤 M5 · 열린 결함 정리 · PR #13 · N-109~N-119가 master에 있고 아직 릴리스 전
+(`docs/releases/unreleased.md`).
 
 ## 현재 상태
 
 - 최근 릴리스 0.5.12(2026-12-19, 태그 `c6c4e671`, `build-599-c6c4e67`, Latest). 기록은 `project_fork_release_ci.md` 끝.
-- cyber.nvim `a55834d` push함, tars-agent는 `fc4bc99`(로컬 커밋, push 안 함). cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
+- cyber.nvim `a55834d` push함, tars-agent `ad9fa43` push함. cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning'
   하나가 이 변경 전에도 실패함(원인 미조사).
 
 ## 완료된 작업 (2026-12-18: MIR 기본 전환)
@@ -69,7 +70,18 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   프레임은 'too large' 컴파일 오류. 감사가 놓친 `.extern_` 몸체(`#[extern] fn`)를 MIR로. `task test` 통과, 코퍼스 1,800개
   Debug · ReleaseSafe 내부 오류 0. 기록은 계획 8절 끝 "M5"
   - [x] `task verify` 16단계 통과, 기본 모델 서브에이전트 리뷰 반영(템플릿 인스턴스의 'too large' 위치, 낡은 문서)
-  - [ ] 원하면 한도(12-20 15시) 뒤 Fable 리뷰. n85 커밋 `0a58d3f7`도 같이
+  - [x] 늦은 Fable 리뷰(2026-12-20): 아래 "늦은 Fable 리뷰" 절
+
+## 완료된 작업 (2026-12-20: PR #13과 늦은 Fable 리뷰)
+
+- [x] PR #13(예제 `monads.cy` · `parser_monad.cy` · `typed_errors.cy`) 병합 `a7f00158`, 번호를 N-109 · N-110으로
+- [x] `9a457265` N-110(`Func` 직접 캡처가 `OpaqueFunc`), N-109(`^Func` 상자 누수: 상자 표시를 `types.boxMarkedByRef`로),
+  `parser_monad.cy` 우회 제거. `f7fb74aa` docs.md `const` 파라미터 절에 상태 타입 · 타입 생성자 enum 예
+- [x] `9866df28` Fable 리뷰 반영: `Object.downcast(^Func)` 회귀. N-111(`Func` 파라미터의 `generator fn` double free) 열림 등록
+- [x] 늦은 Fable 리뷰 셋(M5 `8086228f`, N-85 `0a58d3f7` · `ae824b5a`, FFI `622de9d4` · `e76d3d18` · `8fd62b17`) 반영 `22dda5e3`:
+  N-112 락 livelock, N-113 몸체 있는 extern 진입점은 컴파일 오류(깨지는 변경), N-114 큰 `spawn` 인자, N-115 · N-116 extern 몸체
+  `?T` · `!T` C 코드, N-117 M5 회귀(호출 결과 필드 임시값), N-118 `breakpoint`, N-119 잡은 참조의 `&&p.x`. 그 리뷰 `5bce8b33`
+- 열린 것: N-111, N-108에 함수 값 경로(`fp := f; fp(x)`)를 더함, N-77
 
 ## 완료된 작업 (2026-12-20: 열린 결함 정리)
 
@@ -81,7 +93,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   spawn 작업을 기다리는 OS 스레드에서 돌린 뒤 `vmc.cur_thread`가 남아 C 콜백 segfault, `exec_auto`가 되돌림)
   - [x] `task verify` 16단계 통과, 서브에이전트 리뷰 결함 없음. 동작 변화: eval이 끝나면 `cur_thread`가 비어, C가 eval 밖에서
     몸체 있는 extern을 부르면 'expected existing thread.'(docs.md FFI 절에 제약으로 적음)
-  - [ ] 원하면 15시 뒤 Fable 리뷰(M5 `8086228f` · n85 `0a58d3f7`과 함께 이 세 커밋)
+  - [x] 늦은 Fable 리뷰(2026-12-20): 아래 "늦은 Fable 리뷰" 절
 - 주의: `task test FILTER=ffi/`는 0개를 돈다(FFI 케이스는 `test "FFI."` 안). `zig-out/bin/cyber src/test/ffi/ffi.cy`로 직접 돌린다
 
 열린 결함: N-108(C 콜백 안의 panic · `suspend`가 trace 기록에서 `getStackOffset` crash, `host_call_func`를 가로지르는 되감기).

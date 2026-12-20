@@ -1491,7 +1491,12 @@ pub const Thread = struct {
             var fp = getStackOffset(self.c.stack_ptr, self.c.fp);
             const top_fp_off = fp;
             var frame = getFrame(self, self.c.stack(), fp, pc);
-            const top_base_off = getStackOffset(self.c.stack_ptr, frame.base.?);
+            // The root frame of a fiber's stack sits at offset 0 like the main frame (`newFiber`), so `getFrame`
+            // gives it no base. Its entry `CHK_STK` can still grow the stack (N-100): the base is above the ret slots.
+            const top_base_off = if (frame.base) |base| getStackOffset(self.c.stack_ptr, base) else blk: {
+                std.debug.assert(fp == 0);
+                break :blk if (at_chk_stk) @as(*const align(1) u16, @ptrCast(self.c.pc + 1)).* else 0;
+            };
             while (true) {
                 if (pc) |site_pc| {
                     if (get_ptr_layout(self.c.vm, site_pc)) |layout| {

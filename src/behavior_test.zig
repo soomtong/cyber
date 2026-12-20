@@ -1197,6 +1197,7 @@ fn test_meta(run: *Runner) void {
 fn test_concurrency(run: *Runner) void {
     run.case("concurrency/await.cy");
     run.case("concurrency/generator.cy");
+    run.case("concurrency/generator_func_param.cy");
     run.case("concurrency/generator_method.cy");
     run.case("concurrency/generator_take.cy");
     run.case("concurrency/generator_take_negative_panic.cy");

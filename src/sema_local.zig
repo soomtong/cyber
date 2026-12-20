@@ -99,10 +99,11 @@ fn semaGeneratorPrologue(c: *cy.Chunk, func: *cy.Func) !void {
     const node = func.decl.?.cast(.funcDecl);
     const proc = c.proc();
 
-    // Retain params with reference type, since the regular call convention will optimize it out.
-    // Other params are already managed.
+    // Retain object-like params (a `^T`, a `Func`): the regular call convention lends them, but a generator releases
+    // them when it is done (`semaDestructLocal`). Other params are already owned (N-111). An `OpaqueFunc` is a borrow
+    // type, which `resolveGeneratorSig` rejects.
     for (c.varStack.items[proc.varStart..]) |param| {
-        if (param.decl_t.isRefPointer()) {
+        if (param.decl_t.isObjectLike()) {
             var copy = try sema_expr.semaLocal(c, param.stack_idx, @ptrCast(node));
             copy = try sema_move.semaOwn(c, copy, @ptrCast(node));
             _ = try c.ir.pushStmt(.set_local, @ptrCast(node), .{

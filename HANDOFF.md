@@ -81,7 +81,10 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - [x] 늦은 Fable 리뷰 셋(M5 `8086228f`, N-85 `0a58d3f7` · `ae824b5a`, FFI `622de9d4` · `e76d3d18` · `8fd62b17`) 반영 `22dda5e3`:
   N-112 락 livelock, N-113 몸체 있는 extern 진입점은 컴파일 오류(깨지는 변경), N-114 큰 `spawn` 인자, N-115 · N-116 extern 몸체
   `?T` · `!T` C 코드, N-117 M5 회귀(호출 결과 필드 임시값), N-118 `breakpoint`, N-119 잡은 참조의 `&&p.x`. 그 리뷰 `5bce8b33`
-- 열린 것: N-111, N-108에 함수 값 경로(`fp := f; fp(x)`)를 더함, N-77
+- 열린 것: N-108에 함수 값 경로(`fp := f; fp(x)`)를 더함, N-77
+- [x] N-111(2026-12-20): `semaGeneratorPrologue`가 `isRefPointer()`만 retain하던 것을 `isObjectLike()`로(제너레이터는 끝에서
+  객체 같은 파라미터를 모두 푼다). 시험 `concurrency/generator_func_param.cy`. Fable 리뷰 결함 없음(주석만). 남은 제약:
+  제너레이터 안 `Func` · `^T` 파라미터의 `move` · 재대입은 일반 함수 문구의 컴파일 오류(이제 소유하므로 허용할 수 있음)
 
 ## 완료된 작업 (2026-12-20: 열린 결함 정리)
 

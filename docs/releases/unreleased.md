@@ -45,6 +45,9 @@
   `type()`은 `type.id(^F)`다(`downcast(^F)`는 전처럼 된다).
 - 람다가 잡은 참조의 필드를 독점 빌림하면(`wr(&&p.x)`, `p ^P`) 'Expected parent local.'이었다(N-119). `&&p.*.x`는 됐다. 이제
   둘 다 된다. 전역 `^P`의 `&&G.x`도 같다.
+- `Func` 파라미터를 받는 `generator fn`이 끝날 때 함수 객체를 두 번 풀었다: 지역 `Func`를 넘기면 'double free', 람다를 바로
+  넘기면(`g(|x| x + 1)`) 'Segmentation fault at address 0x0'(N-111, 0.5.12도 같음). 호출자는 `Func`를 빌려주는데 제너레이터는
+  `^T` 파라미터만 붙잡았다. 이제 `Func`도 붙잡는다.
 
 ### 동시성
 

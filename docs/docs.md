@@ -9492,7 +9492,13 @@ print(apply(1, 2, add))  -- C calls `add` through its C entry.
 
 C calls the entry only while the VM runs the thread that handed it over: during a call into C from that thread. A library that keeps the pointer and calls it after the eval returned, or from a thread of its own, panics with 'expected existing thread.'.
 
-An extern function with a body can not be the entry of `spawn` or `fiber`, which call their entry through its C entry: 'An extern function with a body can not be the entry of `spawn`. Call it from a function instead: `spawn run(...)` with `fn run(...)` that calls `add`.' A C function without a body can be the entry. A function value of an extern function (`fp := add`) is its C entry too: calling it (`fp(1, 2)`), or passing it as the entry of `spawn`, `fiber` or `Scope.start`, runs the body as C calls it, so a panic or a `suspend` in the body, or a recursion that grows the stack, is not supported there yet. Call the function by its name, or through a Cyber function.
+An extern function with a body can not be the entry of `spawn` or `fiber`, which call their entry through its C entry: 'An extern function with a body can not be the entry of `spawn`. Call it from a function instead: `spawn run(...)` with `fn run(...)` that calls `add`.' A C function without a body can be the entry. A function value of an extern function (`fp := add`) is its C entry too: calling it (`fp(1, 2)`), or passing it as the entry of `spawn`, `fiber` or `Scope.start`, runs the body as C calls it.
+
+A body that C calls runs under the C frames of the call, which the VM can not unwind or suspend:
+- A panic in the body prints its report, with the C function as a `<host>` frame of the trace, and ends the process with exit code 1. It is not caught by the eval, so an embedding host does not get it back as an error.
+- A `suspend` in the body panics with 'Cannot suspend across a host call.'.
+- A stop of the eval in the body (`cl_vm_interrupt`, the fuel limit, or a panic of the main thread that stops spawned threads) returns zeroes to C, which runs on with them. The eval stops when the C function returns, before the result is used (through a function value of the C function, at the next checkpoint).
+- The VM stack can grow in the body (deep recursion) like anywhere else. The stack then moves, so a pointer to a local of the VM (`*xs[1]`) that C keeps across the callback points to freed memory. Pass C memory, or a value, instead.
 
 ### `extern` globals.
 An `extern` global is registered for runtime binding. It is declared with the type of the C variable, and the script reads and writes the variable of the library:

@@ -805,6 +805,73 @@ test "A file that a panic sweeps is closed." {
     }
 }
 
+test "A stop in a C callback returns zeroes to C and stops the eval when the C call returns." {
+    // FFI is on by default where it is supported (`build.zig`); the cli has no option for it.
+    if (is_wasm or builtin.target.abi.isMusl() or builtin.os.tag == .windows) return;
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    try init_cli(vm, zt.alloc);
+    defer deinit_cli(vm);
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    // The stop can not unwind through the C frame of `test_callback`. The callback returns 0 to C, and the stop
+    // stays requested: the VM below stops when the C function returns, before it uses the result.
+    const lib = if (builtin.os.tag == .macos) "src/test/ffi/test_lib.dylib" else "src/test/ffi/test_lib.so";
+    const src = try std.fmt.allocPrint(zt.alloc,
+        \\use c
+        \\use os
+        \\#c.bind_lib('{s}')
+        \\type Callback = #[extern] fn(a int, b int) -> int
+        \\#[extern]
+        \\fn test_callback(a int, b int, cb Callback) -> int
+        \\#[extern]
+        \\fn spin(a int, b int) -> int:
+        \\    n := 0
+        \\    while true:
+        \\        n += 1
+        \\    return n
+        \\r := test_callback(1, 2, spin)
+        \\panic('not stopped: %{{r}}')
+    , .{lib});
+    defer zt.alloc.free(src);
+    C.vm_set_fuel(vm, 100000);
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.ErrorInterrupt, C.vm_evalx(vm, "./src/test/main.cy", src, C.defaultEvalConfig(), &res));
+
+    // A fiber that the callback resumed is running when the fuel runs out, under frames that do not fit the
+    // fiber's stack: the stop leaves the fiber before the VM below the C call goes on.
+    const src2 = try std.fmt.allocPrint(zt.alloc,
+        \\use c
+        \\#c.bind_lib('{s}')
+        \\type Callback = #[extern] fn(a int, b int) -> int
+        \\#[extern]
+        \\fn test_callback(a int, b int, cb Callback) -> int
+        \\fn spin():
+        \\    n := 0
+        \\    while true:
+        \\        n += 1
+        \\#[extern]
+        \\fn cb(a int, b int) -> int:
+        \\    f := fiber spin()
+        \\    _ = f.resume()
+        \\    return a
+        \\fn rec(n int) -> int:
+        \\    xs := [4]int{{n, 2, 3, 4}}
+        \\    if n == 0:
+        \\        r := test_callback(1, 2, cb)
+        \\        panic('not stopped: %{{r}}')
+        \\    return rec(n - 1) + xs[1]
+        \\_ = rec(60)
+    , .{lib});
+    defer zt.alloc.free(src2);
+    try zt.eq(C.ErrorInterrupt, C.vm_evalx(vm, "./src/test/main.cy", src2, C.defaultEvalConfig(), &res));
+
+    // The VM takes the next eval.
+    C.vm_set_fuel(vm, 0);
+    try zt.eq(C.Success, C.vm_evalx(vm, "./src/test/main.cy", "x := 1 + 2", C.defaultEvalConfig(), &res));
+}
+
 test "Stack traces." {
     if (!is_wasm) {
         const vm = C.vm_initx(zt.alloc);

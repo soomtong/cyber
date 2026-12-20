@@ -211,4 +211,45 @@ fn two() -> int:
 t.eq(spawn two().await(), 2)
 t.eq(test_callback(1, 2, add_callback), 3)
 
+-- A callback that grows the VM stack (N-77). The C call returns to a frame on the moved stack: the VM loop, the C
+-- glue that writes the result and the stack walk that patches frames read the old one ('write after free',
+-- 'incorrect alignment', segfault). The pointer to a local of `grow_outer` is patched across the C frames.
+fn deep(n int) -> int:
+    if n == 0: return 0
+    return 1 + deep(n - 1)
+
+#[extern]
+fn grow_cb(a int, b int) -> int:
+    return a + deep(b)
+
+-- Calls C again at each level, so the stack grows under several C frames.
+#[extern]
+fn nest_cb(a int, b int) -> int:
+    if a == 0: return deep(b)
+    return deep(b) + test_callback(a - 1, b, nest_cb)
+
+fn grow_outer(n int) -> int:
+    xs := [4]int{1, 2, 3, 4}
+    p := &xs[2]
+    r := test_callback(1, n, grow_cb)
+    return r + p.* + xs[3]
+
+fn grow_in_fiber(n int):
+    void_sum = test_callback(1, n, grow_cb)
+    suspend
+    void_sum = test_callback(2, n * 2, grow_cb)
+
+t.eq(grow_outer(100000), 100008)
+grow_fp := grow_cb
+t.eq(grow_fp(1, 100000), 100001)
+var grow_ptr Callback = grow_cb
+t.eq(test_callback(2, 100000, grow_ptr), 100002)
+t.eq(test_callback(3, 30000, nest_cb), 120000)
+gf := fiber grow_in_fiber(50000)
+_ = gf.resume()
+t.eq(void_sum, 50001)
+_ = gf.resume()
+t.eq(void_sum, 100002)
+t.eq(spawn grow_outer(50000).await(), 50008)
+
 --cytest: pass

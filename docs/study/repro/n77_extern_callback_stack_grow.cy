@@ -1,5 +1,7 @@
--- N-77: the VM stack grows inside an extern callback: 'incorrect alignment' or a segfault in
--- `growStackPrecise` (`thread.zig` `prev_context`). Run from the repository root (macOS test lib).
+-- N-77 (fixed 2026-12-20): the VM stack grows inside an extern callback: 'write after free', 'incorrect alignment'
+-- or a segfault. After the stack moved, the VM loop and the C glue used the old one, and the frame walk read the
+-- `end` pc of the callback's frame as bytecode. Now it prints `101`, `100001`. Run from the repository root (macOS
+-- test lib).
 use c
 #c.bind_lib('src/test/ffi/test_lib.dylib')
 

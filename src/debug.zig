@@ -637,8 +637,11 @@ pub fn compactToStackFrame(vm: *cy.VM, stack: []const cy.Value, frame: vmc.Compa
             .call_host => {
                 const addr: usize = @intCast(std.mem.readInt(u48, @as(*const [6]u8, @ptrCast(ops.ptr + sym.pc + 2)), .little));
                 const func_ptr: *anyopaque = @ptrFromInt(addr);
-                const func_id = vm.host_funcs.get(func_ptr).?;
-                name = vm.funcSymDetails.items[func_id].name();
+                // The C dispatch of an extern function pointer type (a call of `fp := c_func`) is not a host
+                // function of a symbol.
+                if (vm.host_funcs.get(func_ptr)) |func_id| {
+                    name = vm.funcSymDetails.items[func_id].name();
+                }
             },
             else => {
             },

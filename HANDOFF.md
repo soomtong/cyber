@@ -81,7 +81,12 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - [x] 늦은 Fable 리뷰 셋(M5 `8086228f`, N-85 `0a58d3f7` · `ae824b5a`, FFI `622de9d4` · `e76d3d18` · `8fd62b17`) 반영 `22dda5e3`:
   N-112 락 livelock, N-113 몸체 있는 extern 진입점은 컴파일 오류(깨지는 변경), N-114 큰 `spawn` 인자, N-115 · N-116 extern 몸체
   `?T` · `!T` C 코드, N-117 M5 회귀(호출 결과 필드 임시값), N-118 `breakpoint`, N-119 잡은 참조의 `&&p.x`. 그 리뷰 `5bce8b33`
-- 열린 것: N-108에 함수 값 경로(`fp := f; fp(x)`)를 더함, N-77
+- [x] N-77 · N-108(2026-12-20): C 콜백 안의 스택 성장 · panic · 중단. 호스트 호출 뒤 fp를 오프셋으로 다시 읽음(`vm.c`
+  `CALL_HOST`, `thread.zig` 호스트 갈래 셋, `ffi_tramp.callSlot`, C 연결 코드 `cgen.genWriteRet`), `callFunc2` 프레임의 호출자는
+  호스트 프레임(`FrameInfo.prev_context`, `ret_flag`), `host_call_func`는 `callFunc3(.., false)`: panic은 보고 뒤 종료 코드 1,
+  중단은 fiber를 떠나 C에 0을 돌려주고 `CALL_HOST`가 돌아오자마자 멈춤. 시험 `ffi/ffi.cy` 끝, `cli.zig` 'A stop in a C
+  callback ...'. Fable 리뷰 2회 반영. 남은 제약: C가 콜백을 가로질러 쥔 VM 지역 포인터(문서화), 함수 값 경로의 중단은 다음
+  검사점에서
 - [x] N-111(2026-12-20): `semaGeneratorPrologue`가 `isRefPointer()`만 retain하던 것을 `isObjectLike()`로(제너레이터는 끝에서
   객체 같은 파라미터를 모두 푼다). 시험 `concurrency/generator_func_param.cy`. Fable 리뷰 결함 없음(주석만). 남은 제약:
   제너레이터 안 `Func` · `^T` 파라미터의 `move` · 재대입은 일반 함수 문구의 컴파일 오류(이제 소유하므로 허용할 수 있음)
@@ -99,7 +104,6 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   - [x] 늦은 Fable 리뷰(2026-12-20): 아래 "늦은 Fable 리뷰" 절
 - 주의: `task test FILTER=ffi/`는 0개를 돈다(FFI 케이스는 `test "FFI."` 안). `zig-out/bin/cyber src/test/ffi/ffi.cy`로 직접 돌린다
 
-열린 결함: N-108(C 콜백 안의 panic · `suspend`가 trace 기록에서 `getStackOffset` crash, `host_call_func`를 가로지르는 되감기).
 후보(미재현, N-100 리뷰): `callFunc`가 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면 pc가 `CHK_STK` · `GEN_*`가 아니라
 `unreachable`에 닿을 수 있음.
 

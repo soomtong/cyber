@@ -580,6 +580,9 @@ void cl_vm_abandon(CLVM* vm);
 // Asks the running eval to stop at its next checkpoint (a loop back edge or a call).
 // Safe to call from another thread. The eval returns `CL_ERROR_INTERRUPT` after unwinding like a panic,
 // and the VM can be used again. Each eval clears an earlier request when it starts.
+// A stop in a Cyber function that C called back (an `#[extern]` function with a body) can not unwind the C frames:
+// the callback returns zeroes to C, which runs on with them, and the eval stops when the C function returns. A panic
+// there ends the process with exit code 1 after printing its report.
 void cl_vm_interrupt(CLVM* vm);
 
 // Limits each following eval to `fuel` checkpoints (loop back edges and calls). Zero or less removes the limit.

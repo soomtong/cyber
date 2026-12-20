@@ -29,11 +29,25 @@
 - 깨지는 변경: 몸체 있는 `#[extern]` 함수를 `spawn` · `fiber`의 진입점으로 쓰면 컴파일 오류다: 'An extern function with a body can
   not be the entry of `spawn`. ...'(N-113). N-106 뒤로 그 몸체가 호스트 호출 안에서 돌아, 깊은 재귀는 segfault, `suspend`와 panic은
   crash였다. 몸체를 부르는 함수를 진입점으로 쓴다. 몸체 없는 C 함수는 전처럼 진입점이 된다. 함수 값으로 넘기면(`fp := f;
-  spawn fp(x)`, `s.start(f, ..)`) 막히지 않고 여전히 위험하다(함수 값 호출 일반의 열린 결함 N-77 · N-108).
+  spawn fp(x)`, `s.start(f, ..)`) 막히지 않는다. 그 몸체는 아래 N-77 · N-108 수정 뒤의 C 콜백과 같이 돈다.
 - `?int`를 돌려주는 몸체는 끝에서 'write after free'(C 연결 코드를 만들며 옮겨진 심볼 표 항목에 씀, N-115), `!int`를 돌려주는
   몸체는 컴파일러 panic 'Missing csym: error'(N-116)였다. 이제 둘 다 돈다.
 - 여러 스레드가 extern 함수 포인터를 함께 얻으면(`var cb Callback = add`를 `spawn`한 스레드들에서) 가끔 영영 멈췄다(N-112).
   VM의 읽기 · 쓰기 락이 경쟁에서 진 뒤 옛 값으로만 다시 시도했다.
+- C 콜백(C가 부른 몸체 있는 extern 함수) 안에서 VM 스택이 자라면(깊은 재귀) 'write after free' · 'incorrect alignment' ·
+  segfault로 죽었다(N-77). 스택이 옮겨진 뒤 VM 루프, 결과를 쓰는 C 연결 코드, 프레임 사슬 걷기가 옛 스택을 읽었다. 이제
+  콜백 안에서도 스택이 자란다. 함수 값 호출(`fp := f; fp(x)`), 콜백을 `Ptr[void]`로 넘기는 extern(미리 만든 trampoline)도
+  같다. 스택이 옮겨지므로 C가 콜백을 가로질러 VM 지역의 포인터(`*xs[1]`)를 쥐고 있으면 해제된 메모리를 가리킨다(제약).
+  스택 한도에서 콜백 진입이 넘치면 C 함수를 부른 자리의 'Stack overflow.' panic이다.
+- C 콜백 안의 panic이 trace를 기록하다 'integer overflow'로 죽었다(N-108). 이제 panic 보고(C 함수는 trace의 `<host>` 줄)를
+  찍고 종료 코드 1로 끝난다. C 프레임을 되감을 수 없어 eval의 오류로 돌아가지는 않는다(임베딩 호스트도 프로세스가 끝남).
+  콜백 안의 `suspend`도 'Cannot suspend across a host call.' panic으로 같다. fiber 안의 콜백이면 trace가 fiber 프레임을 잃던
+  것도 고쳤다. extern 함수 포인터 값(`tc := test_callback; tc(...)`)을 거친 콜백 안에서 trace를 만들면 'attempt to use null
+  value'로 죽던 것도 고쳤다.
+- C 콜백 안에서 eval이 멈추면(`cl_vm_interrupt`, fuel 한도, 메인 스레드의 panic이 멈추는 spawn 스레드) '`host_call_func`:
+  error.Interrupted.'로 프로세스가 죽었다. 이제 콜백은 C에 0을 돌려주고(C는 그 값으로 계속 돈다), C 함수가 돌아오면 결과를
+  쓰기 전에 eval이 멈춘다(`CL_ERROR_INTERRUPT`, C 함수의 함수 값으로 불렀으면 다음 검사점에서). 콜백 안에서 resume한 fiber가
+  돌던 중이어도 된다. 메인의 panic 보고도 사라지지 않는다.
 
 ### 클로저 · 메모리
 

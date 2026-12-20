@@ -707,17 +707,45 @@ pub fn host_call_func(t: *cy.Thread, ret_size: usize, func: cy.Value) callconv(.
     const func_ptr = t.c.vm.funcSyms.items[func_id].to_vm_ptr();
     const ret = t.c.fp_end orelse @panic("expected frame end marker");
 
-    return t.callFunc2(ret, @intCast(ret_size), func_ptr) catch |err| {
-        // For now, force an exit since the host may decide to ignore a panic.
-        // TODO: A better approach might be returning the error but disable the thread until
-        //       the error has been acknowledged by the host.
-        if (err == error.Panic) {
+    // To return to C after a stop, below. The stack can move in the call, and fibers that the callback resumed can
+    // be running.
+    const fiber_save = t.c.cur_fiber;
+    const pc_save = t.c.pc;
+    const fp_save = t.c.fp - t.c.stack_ptr;
+    const fp_end_save = t.c.fp_end.? - t.c.stack_ptr;
+    const ret_off = ret - t.c.stack_ptr;
+
+    // A panic or a stop returns here before it unwinds: it can not unwind through the C frames between here and
+    // the VM below the host call.
+    return t.callFunc3(ret, @intCast(ret_size), func_ptr, false) catch |err| switch (err) {
+        error.Panic => {
+            // The host may decide to ignore a panic, so it ends the process like a panic that ends the program:
+            // the report, then exit code 1 (N-108). The trace is recorded before the fibers are left.
             t.handleExecResult(vmc.RES_PANIC) catch {};
-            const summary = cy.debug.allocLastUserPanicError(t) catch @panic("");
-            defer t.alloc.free(summary);
-            std.debug.print("{s}", .{summary});
-        }
-        std.debug.panic("`host_call_func`: {}.", .{err});
+            if (!@import("capi.zig").silent()) {
+                if (cy.debug.allocLastUserPanicError(t)) |summary| {
+                    std.debug.print("{s}", .{summary});
+                } else |_| {
+                    std.debug.print("panic in a C callback\n", .{});
+                }
+            }
+            std.process.exit(1);
+        },
+        error.Interrupted => {
+            // A stop (`cl_vm_interrupt`, the fuel limit, a panic of the main thread that stops spawned threads).
+            // The callback returns zeroes to C, and the stop stays requested: the VM below stops when the C
+            // function returns (`CALL_HOST`) or at its next checkpoint, and unwinds the abandoned frames with the
+            // rest. Nothing was unwound yet.
+            t.free_panic();
+            t.exitFibersTo(fiber_save);
+            t.c.pc = pc_save;
+            t.c.fp = t.c.stack_ptr + fp_save;
+            t.c.fp_end = t.c.stack_ptr + fp_end_save;
+            const res = t.c.stack_ptr + ret_off;
+            @memset(res[0..ret_size], cy.Value.initRaw(0));
+            return res;
+        },
+        else => std.debug.panic("`host_call_func`: {}.", .{err}),
     };
 }
 
@@ -730,7 +758,7 @@ pub fn gen_extern_func_ptr_wrapper(c: *Chunk, w: anytype, func_ptr: *cy.types.Fu
     if (func_ptr.sig.ret.id() == bt.Void) {
         try w.print("  thread_ret(t, 0);\n", .{});
     } else {
-        try w.print("  {f}* ret = thread_ret(t, {});\n", .{c.typeName(func_ptr.sig.ret), func_ptr.sig.ret.reg_size()});
+        try w.print("  thread_ret(t, {});\n", .{func_ptr.sig.ret.reg_size()});
     }
 
     // Temps.
@@ -752,7 +780,7 @@ pub fn gen_extern_func_ptr_wrapper(c: *Chunk, w: anytype, func_ptr: *cy.types.Fu
     if (func_ptr.sig.ret.id() == bt.Void or func_ptr.sig.ret.id() == bt.Never) {
         try w.print("ptr(", .{});
     } else {
-        try w.print("*ret = ptr(", .{});
+        try w.print("{f} res = ptr(", .{c.typeName(func_ptr.sig.ret)});
     }
 
     // Gen args.
@@ -765,10 +793,18 @@ pub fn gen_extern_func_ptr_wrapper(c: *Chunk, w: anytype, func_ptr: *cy.types.Fu
     }
     // End of args.
     try w.print(");\n", .{});
+    try genWriteRet(c, w, func_ptr.sig.ret);
 
     // Gen return.
     try w.print("  return 0;\n", .{});
     try w.print("}}\n", .{});
+}
+
+/// Writes `res`, the result of the C call, to the return slots. They are found after the call: the call can run the
+/// VM again (a C callback into a Cyber function), which can move the VM stack (N-77).
+fn genWriteRet(c: *Chunk, w: anytype, ret_t: *cy.Type) !void {
+    if (ret_t.id() == bt.Void or ret_t.id() == bt.Never) return;
+    try w.print("  *({f}*)(t->c.fp - {}) = res;\n", .{c.typeName(ret_t), ret_t.reg_size()});
 }
 
 /// If `func` is an extern variant (for variadic), `call_func` is the extern function.
@@ -797,7 +833,7 @@ pub fn genVmToExternFunc(c: *Chunk, w: anytype, func: *cy.Func, call_func: *cy.F
     if (func.sig.ret.id() == bt.Void) {
         try w.print("  thread_ret(t, 0);\n", .{});
     } else {
-        try w.print("  {f}* ret = thread_ret(t, {});\n", .{c.typeName(func.sig.ret), func.sig.ret.reg_size()});
+        try w.print("  thread_ret(t, {});\n", .{func.sig.ret.reg_size()});
     }
 
     // Temps.
@@ -845,7 +881,7 @@ pub fn genVmToExternFunc(c: *Chunk, w: anytype, func: *cy.Func, call_func: *cy.F
     if (func.sig.ret.id() == bt.Void or func.sig.ret.id() == bt.Never) {
         try w.print("{s}(", .{c.cFuncName(func)});
     } else {
-        try w.print("*ret = {s}(", .{c.cFuncName(call_func)});
+        try w.print("{f} res = {s}(", .{c.typeName(func.sig.ret), c.cFuncName(call_func)});
     }
 
     // Gen args.
@@ -858,6 +894,7 @@ pub fn genVmToExternFunc(c: *Chunk, w: anytype, func: *cy.Func, call_func: *cy.F
     }
     // End of args.
     try w.print(");\n", .{});
+    try genWriteRet(c, w, func.sig.ret);
 
     // Gen return.
     try w.print("  return 0;\n", .{});

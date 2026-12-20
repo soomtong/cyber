@@ -1013,7 +1013,10 @@ beginSwitch:
         // The parameters start after the call info. `cl_thread_ret` sets the same.
         t->c.fp_end = stack + base + 4;
         HostFn fn = (HostFn)READ_U48(2);
+        // A host function can run the VM again (a C callback into a Cyber function), which can move the stack.
+        size_t fp_off = stack - t->c.stack_ptr;
         Ret res = fn(t);
+        stack = t->c.stack_ptr + fp_off;
         if (t->c.host_alloc_failed) {
             res = zHostCallResult(t, res);
         }
@@ -1038,6 +1041,11 @@ beginSwitch:
                 NEXT();
             }
             RETURN(RES_PANIC);
+        }
+        // A stop that came during the call, as in a C callback that returned zeroes to C (`host_call_func`):
+        // the next instruction would use the result. The fuel was counted at the checkpoint before the call.
+        if (UNLIKELY(*(volatile u8*)t->c.interrupt || t->c.fuel < 0)) {
+            RETURN(RES_INTERRUPT);
         }
         pc += CALL_INST_LEN;
         NEXT();

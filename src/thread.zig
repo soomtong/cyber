@@ -723,8 +723,15 @@ pub const Thread = struct {
     /// Leaves every running fiber and puts the thread back on its root stack. For a panic or an interrupt
     /// that ends the eval while a fiber runs. The fibers are left as `done`: their frames are abandoned.
     pub fn exitFibers(self: *Thread) void {
+        self.exitFibersTo(null);
+    }
+
+    /// Leaves the running fibers up to `stop`, which keeps running: a fiber that resumed them, or null for the
+    /// thread's root context. The fibers left are done.
+    pub fn exitFibersTo(self: *Thread, stop: ?*vmc.Fiber) void {
         var cur = self.c.cur_fiber;
-        while (cur) |fiber| {
+        while (cur != stop) {
+            const fiber = cur.?;
             fiber.stack_ptr = @ptrCast(self.c.stack_ptr);
             fiber.stack_len = self.c.stack_len;
             fiber.state = vmc.FIBER_DONE;
@@ -735,7 +742,7 @@ pub const Thread = struct {
             self.c.pc = @ptrCast(fiber.prev_pc);
             cur = fiber.prev_fiber;
         }
-        self.c.cur_fiber = null;
+        self.c.cur_fiber = stop;
     }
 
     /// Frees every fiber of the thread. The `Fiber` values that own them are gone without their `@deinit`
@@ -788,6 +795,12 @@ pub const Thread = struct {
     }
 
     pub fn callFunc2(self: *Thread, ret_: [*]Value, ret_size: u16, func_ptr: Value) ![*]Value {
+        return self.callFunc3(ret_, ret_size, func_ptr, true);
+    }
+
+    /// With `handle_panic` false, a panic or a stop of the VM function returns before it unwinds: the context is
+    /// left at the panic and the heap is not freed (`host_call_func`).
+    pub fn callFunc3(self: *Thread, ret_: [*]Value, ret_size: u16, func_ptr: Value, handle_panic: bool) ![*]Value {
         // Save context to restore afterwards.
         // In particular, `fp_end` is altered by host functions by invoking `param()` to consume parameters.
         // Without a restore, the stack can continue to grow without bounds. 
@@ -828,7 +841,7 @@ pub const Thread = struct {
             const host_depth = self.c.host_depth;
             self.c.host_depth = host_depth + 1;
             defer self.c.host_depth = host_depth;
-            try exec_auto(self, true);
+            try exec_auto(self, handle_panic);
 
             // Restore context upon success.
             self.c.pc = @ptrCast(cur_pc);
@@ -908,8 +921,10 @@ pub const Thread = struct {
     fn handleStop(self: *Thread, handle_panic: bool) !void {
         const msg = if (@atomicLoad(u8, self.c.interrupt, .acquire) == 1) "Interrupted." else "Out of fuel.";
         _ = self.ret_panic(msg);
-        // The request is handled. Host calls into the VM after this eval should not stop at once.
-        defer if (self == self.c.vm.main_thread) @atomicStore(u8, self.c.interrupt, 0, .release);
+        // The request is handled. Host calls into the VM after this eval should not stop at once. A VM function that
+        // a host function called (a C callback) leaves it to the VM below the host call, which stops at its next
+        // check (`host_call_func`).
+        defer if (self == self.c.vm.main_thread and self.c.host_depth == 0) @atomicStore(u8, self.c.interrupt, 0, .release);
         if (handle_panic) {
             handleInterrupt(self) catch |err| {
                 if (err == error.Panic) return error.Interrupted;
@@ -1171,14 +1186,16 @@ pub const Thread = struct {
         if (host_func) {
             self.c.pc = @ptrCast(pc);
             self.enterHostFrame(base_ptr, pc, fp);
+            const fp_off = fp - self.c.stack_ptr;
             const host_fn: vmc.HostFn = @ptrCast(@alignCast(ptr));
             const res: c.Ret = self.hostCallResult(host_fn.?(@ptrCast(self)));
             if (res != 0) {
                 return error.Panic;
             }
+            // The host function can run the VM again, which can move the stack (N-77).
             return PcFp{
                 .pc = pc + cy.bytecode.CallPtrInstLen,
-                .fp = fp,
+                .fp = self.c.stack_ptr + fp_off,
             };
         } else {
             base_ptr[0] = buildCallInfo(true, cy.bytecode.CallPtrInstLen, 0);
@@ -1201,6 +1218,7 @@ pub const Thread = struct {
 
             self.c.pc = @ptrCast(pc);
             self.enterHostFrame(fp + base, pc, fp);
+            const fp_off = fp - self.c.stack_ptr;
 
             const ptr: vmc.HostFn = @ptrCast(@alignCast(func_ptr));
             const res: c.Ret = self.hostCallResult(@bitCast(ptr.?(@ptrCast(self))));
@@ -1209,7 +1227,7 @@ pub const Thread = struct {
             }
             return PcFp{
                 .pc = pc + cy.bytecode.CallTraitInstLen,
-                .fp = fp,
+                .fp = self.c.stack_ptr + fp_off,
             };
         } else {
             // // Optimize.
@@ -1256,13 +1274,14 @@ pub const Thread = struct {
             .host => {
                 self.c.pc = @ptrCast(pc);
                 self.enterHostFrame(fp + base, pc, fp);
+                const fp_off = fp - self.c.stack_ptr;
                 const res: c.Ret = self.hostCallResult(@bitCast(func.data.host.ptr.?(@ptrCast(self))));
                 if (res != 0) {
                     return error.Panic;
                 }
                 return PcFp{
                     .pc = pc + cy.bytecode.CallUnionInstLen,
-                    .fp = fp,
+                    .fp = self.c.stack_ptr + fp_off,
                 };
             },
         }
@@ -1420,7 +1439,13 @@ pub const Thread = struct {
             const fp_off = getStackOffset(self.c.stack_ptr, self.c.fp);
             const frame = getFrame(self, self.c.stack(), fp_off, self.c.pc);
             if (frame.frame_type() != .init) {
-                const prev = frame.prev_context();
+                var prev = frame.prev_context();
+                if (prev.pc == null) {
+                    // The entry of a C callback (`callFunc2`): its caller is the host frame, which has no pc. The
+                    // panic goes to the call of the C function.
+                    const host = getFrame(self, self.c.stack(), getStackOffset(self.c.stack_ptr, prev.fp), null);
+                    prev = host.prev_context();
+                }
                 self.c.pc = prev.pc.?;
                 self.c.fp = prev.fp;
             }
@@ -1769,6 +1794,11 @@ const FrameInfo = struct {
 
     pub fn prev_context(self: *const FrameInfo) PcFp {
         const base = self.base.?;
+        if (base[0].call_info.type == .vm and base[0].call_info.ret_flag) {
+            // A VM function that a host function called (`callFunc2`): its ret pc is an `end` inst outside the
+            // bytecode, and its caller is the host frame, whose fp is at its base (N-77).
+            return PcFp{ .pc = null, .fp = base[2].retFramePtr };
+        }
         const ret_pc: ?[*]cy.Inst = base[1].retPcPtr;
         const pc: ?[*]cy.Inst = if (ret_pc) |pc| pc - base[0].call_info.call_inst_off else null;
         return PcFp{ .pc = pc, .fp = self.prev_fp_slot().* };

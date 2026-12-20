@@ -129,8 +129,9 @@ fn callShape(comptime shape: Shape, slot: *const Slot, regs: [*]const u64) u64 {
 }
 
 fn callSlot(slot: *const Slot, t: *cy.Thread) C.Ret {
-    // The return register first: it also moves `fp_end` to the arguments (`Thread.ret_sized`).
-    const ret: *anyopaque = t.ret_sized(slot.ret_size);
+    // `ret_sized` moves `fp_end` to the arguments. Its return register is found again after the call: a C function
+    // that calls back into the VM can move the stack (N-77).
+    _ = t.ret_sized(slot.ret_size);
     const regs: [*]const u64 = @ptrCast(@alignCast(t.c.fp_end.?));
     // Past the arguments before the call, as `thread_param` leaves it: a C function that calls back into the VM
     // pushes its frame there.
@@ -142,6 +143,7 @@ fn callSlot(slot: *const Slot, t: *cy.Thread) C.Ret {
     }
     // Only the bytes of the return type, like `*ret = f(...)`. The upper bits of a narrow C result are unspecified.
     if (slot.ret == .none) return C.RetOk;
+    const ret: *anyopaque = t.c.fp - ((slot.ret_size + 7) >> 3);
     switch (slot.ret_size) {
         0 => {},
         1 => @as(*u8, @ptrCast(ret)).* = @truncate(res),

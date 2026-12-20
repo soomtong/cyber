@@ -8,12 +8,6 @@ type Step[T Any]:
 
 type RunFn[T Any] = Func[fn(str, int) -> ?Step[T]]
 
--- A function value held in a struct. A lambda that captures a `Func` parameter directly becomes an `OpaqueFunc`,
--- which can not be returned; one that captures this struct stays a `Func` (N-110 in
--- docs/study/10-findings-register.md). Drop the wrapper once that is settled.
-type Fn[A Any, B Any]:
-    call Func[fn(A) -> B]
-
 type Parser[T Any]:
     run RunFn[T]
 
@@ -23,15 +17,13 @@ fn Parser[] :: pure(x T) -> Self:
 
 fn (&Parser[]) bind(f Func[fn(T) -> Parser[%U]]) -> Parser[U]:
     p := self.*
-    k := Fn[T, Parser[U]]{call = f}
     var r RunFn[U] = fn(s str, i int) -> ?Step[U]:
         st := p.run(s, i) ?else return none
-        return k.call(st.value).run(s, st.pos)
+        return f(st.value).run(s, st.pos)
     return {run = r}
 
 fn (&Parser[]) map(f Func[fn(T) -> %U]) -> Parser[U]:
-    k := Fn[T, U]{call = f}
-    return self.bind(|x| Parser[U].pure(k.call(x)))
+    return self.bind(|x| Parser[U].pure(f(x)))
 
 fn (&Parser[]) or_else(q Parser[T]) -> Parser[T]:
     p := self.*
@@ -47,10 +39,9 @@ fn (&Parser[]) parse(s str) -> ?T:
     return st.value
 
 fn satisfy(pred Func[fn(byte) -> bool]) -> Parser[byte]:
-    k := Fn[byte, bool]{call = pred}
     var r RunFn[byte] = fn(s str, i int) -> ?Step[byte]:
         if i >= s.len(): return none
-        if !k.call(s[i]): return none
+        if !pred(s[i]): return none
         return Step[byte]{value = s[i], pos = i + 1}
     return {run = r}
 

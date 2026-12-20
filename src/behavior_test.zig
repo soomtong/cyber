@@ -187,6 +187,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/infer_option_value.cy");
     run.case("functions/call_borrow_move_error.cy");
     run.case("functions/call_borrow_move_view_error.cy");
+    run.case("memory/ref_func_release.cy");
     run.case("memory/borrow_dyn_move_error.cy");
     run.case("memory/borrow_nested_ex_arg_error.cy");
     run.case("memory/borrow_compare_move_error.cy");
@@ -339,6 +340,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/unary_op_ex_borrow_error.cy");
     run.case("functions/read_capture_local_error.cy");
     run.case("functions/closure_copy.cy");
+    run.case("functions/closure_capture_func.cy");
     run.case("functions/closure_copy_nocopy_error.cy");
     run.case("functions/closure_copy_assign_error.cy");
     run.case("functions/closure_ref_assign_error.cy");

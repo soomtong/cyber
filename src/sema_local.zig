@@ -738,6 +738,13 @@ fn semaDestructLocalCall(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !voi
     _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
 }
 
+/// The type whose `@deinitObject` frees the box of the reference type `ref_t`: its child, or `ref_t` itself for a box
+/// of a `Func` or of a reference to one (N-109, `types.boxMarkedByRef`).
+fn boxMark(ref_t: *cy.Type) *cy.Type {
+    const child_t = ref_t.cast(.pointer).child_t;
+    return if (cy.types.boxMarkedByRef(child_t)) ref_t else child_t;
+}
+
 fn semaReleaseLocal(c: *cy.Chunk, local: *sema.Local, optional: bool, type_: *cy.Type, node: *ast.Node) !void {
     const deinit_obj = try sema.getDeinitObjFunc(c, type_, node);
 
@@ -802,7 +809,7 @@ pub fn semaDestructLocal(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !voi
                 .pointer => {
                     const pointer = local.decl_t.cast(.pointer);
                     if (pointer.ref) {
-                        try semaReleaseLocal(c, local, false, pointer.child_t, node);
+                        try semaReleaseLocal(c, local, false, boxMark(local.decl_t), node);
                     } else {
                         try semaDestructLocalCall(c, local, node);
                     }
@@ -821,7 +828,7 @@ pub fn semaDestructLocal(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !voi
                     if (option.zero_union) {
                         if (option.child_t.isObjectLike()) {
                             if (option.child_t.isRefPointer()) {
-                                try semaReleaseLocal(c, local, true, option.child_t.cast(.pointer).child_t, node);
+                                try semaReleaseLocal(c, local, true, boxMark(option.child_t), node);
                             } else {
                                 try semaReleaseLocal(c, local, true, option.child_t, node);
                             }
@@ -1574,7 +1581,10 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
                 _ = try sema.getDeinitObjFunc(c, pvar.decl_t, proc.node);
                 continue;
             }
-            if (!info.val_t.isRefPointer()) {
+            // A `^T` and a `Func` are heap objects that the closure retains, like a copy. A borrow and an
+            // `OpaqueFunc` (which can hold borrows) pin the closure to this frame.
+            const shared = info.val_t.isRefPointer() or (info.val_t.kind() == .func and !info.val_t.cast(.func).opaque_);
+            if (!shared) {
                 captures_scope_locals = true;
             }
             try sema_borrow.noteBorrowLocal(c, pId, proc.node);

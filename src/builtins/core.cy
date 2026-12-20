@@ -4448,12 +4448,32 @@ fn @deinitObject[T Any](obj Ptr[void]):
                     @freeObject(obj, @unsafeCast(Ptr[T], obj).@size())
                 #else:
                     panic('Unsupported')
+        #case .ref |ref_t|:
+            #if @boxMarkedByRef(ref_t.child):
+                -- A box of a `Func` (marked with `^Func`) holds the `Func` value, and one of a `^Func` (marked with
+                -- `^^Func`) holds the `^Func`.
+                @destruct(ref_t.child, as obj)
+                @freeObject(obj, as type.size(ref_t.child))
+            #else:
+                @destruct(T, as obj)
+                @freeObject(obj, as type.size(T))
         #else:
             @destruct(T, as obj)
             #if meta.has_decl(T, '@size'):
                 @freeObject(obj, @unsafeCast(Ptr[T], obj).@size())
             #else:
                 @freeObject(obj, as type.size(T))
+
+--| Whether a box `^T` of `T` is marked with `^T` rather than `T`: a `Func` (`Func` is the mark of the function
+--| object itself) or a reference to such a type. Same as `types.boxMarkedByRef`.
+fn @boxMarkedByRef(T type) -> bool:
+    #switch type.info(T):
+        #case .func |func_t|:
+            return func_t.kind == .union
+        #case .ref |ref_t|:
+            return @boxMarkedByRef(ref_t.child)
+        #else:
+            return false
 
 --| Exposed for VM.
 fn @destructBox(ptr Ptr[void]):
@@ -4548,7 +4568,11 @@ fn @destruct(%T type, val Ptr[T]):
         #case .ref |ref_t|:
             obj := (as[Ptr[Ptr[void]]] val).*
             if @releaseOnly(obj):
-                @deinitObject[ref_t.child](obj)
+                -- A box of a `Func` is marked with `^Func` (`Func` is the mark of the function object itself).
+                #if @boxMarkedByRef(ref_t.child):
+                    @deinitObject[T](obj)
+                #else:
+                    @deinitObject[ref_t.child](obj)
 
         #case .ref_trait |ref_trait|:
             trait_s := (as[Ptr[TraitStruct]] val).*

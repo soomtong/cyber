@@ -4165,6 +4165,18 @@ A borrow of a global that manages memory or of a place behind a reference (`g :=
 
 Only the locals of the function right above the lambda are captured, and a function that is declared with `fn name()` captures nothing. A closure that captures copies or references `^T` has the type `Func[F]`; the [function union types](#function-union-types) take it.
 
+A closure that captures another closure of the type `Func[F]` keeps a reference to it, like a `^T`, and is a `Func[F]` too, so a function can build a closure from closures and return it:
+```cy
+type F = Func[fn(int) -> int]
+
+fn compose(f F, g F) -> F:
+    return |x| g(f(x))
+
+print(compose(|x| x + 1, |x| x * 10)(2))     --> 30
+```
+
+A closure that captures an `OpaqueFunc[F]` (a borrow container) is a pinned closure.
+
 A pinned closure keeps its captured values without a reference, so it is a [borrow container](#scope-parameter): it can not outlive the locals it captures, it is returned only through a `scope` return type, and it can not be lifted with `^` or stored in a global:
 ```cy
 type F = fn() -> int

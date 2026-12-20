@@ -24,6 +24,14 @@
   이제 eval이 끝나면 표시가 비므로, C가 eval 밖에서(보관한 포인터로 나중에) 몸체 있는 extern을 부르면 'expected existing
   thread.' panic이다. 전에는 남은 표시로 우연히 돌았다.
 
+### 클로저 · 메모리
+
+- `Func` 파라미터나 지역을 직접 캡처한 람다가 pinned closure(`OpaqueFunc`)가 되어 함수 밖으로 돌려줄 수 없었다:
+  `fn compose(f, g F) -> F: return |x| g(f(x))`가 'Expected type `Func[...]`, got `OpaqueFunc[...]`.'(N-110). 같은 값을 구조체에
+  담아 캡처하면 `Func`였다. 이제 `Func` 캡처는 `^T` 캡처처럼 참조를 잡고, 람다는 `Func`다. `OpaqueFunc` 캡처는 그대로 pinned다.
+- `^`로 올린 `Func`(`g := ^p`)가 풀리지 않아 끝에서 'Reference cycle: ... `Func` x1.' panic이 났다(N-109). 지역 · 필드 · 리스트 ·
+  `Map` · 옵션 · 캡처 어디에 두어도 같았다. 이제 상자가 풀릴 때 안의 `Func`도 풀린다.
+
 ### 동시성
 
 - 프레임이 새 fiber 스택(512바이트)보다 큰 함수를 fiber 진입 함수로 쓰면(큰 구조체 인자 등) 첫 `resume`이나 프로그램 끝의

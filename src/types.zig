@@ -1328,6 +1328,19 @@ pub const Func = extern struct {
     opaque_: bool = false,
 };
 
+/// A `Func` or an `OpaqueFunc`: the value points to a function object that is a heap object of its own.
+pub fn isFuncUnion(type_: *Type) bool {
+    return type_.kind() == .func;
+}
+
+/// Whether a box `^T` of `child_t` is marked with `^T` rather than `T`: a `Func`, whose mark is that of the function
+/// object itself, or a reference that is marked so (`^Func`, `^^Func`, ...). Each box then has a mark of its own (N-109).
+pub fn boxMarkedByRef(child_t: *Type) bool {
+    if (isFuncUnion(child_t)) return true;
+    if (child_t.isRefPointer()) return boxMarkedByRef(child_t.cast(.pointer).child_t);
+    return false;
+}
+
 pub const GenericVector = extern struct {
     base: Type = undefined,
 

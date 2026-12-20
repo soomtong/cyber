@@ -614,6 +614,10 @@ pub fn semaLift(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.Expr
     const loc = try c.ir.newExpr(.lift, ref_t, node, .{
         .child = own_expr.ir,
     });
+    if (cy.types.boxMarkedByRef(expr.type)) {
+        // The box is marked with `^Func`, and a release that finds its destructor by that mark needs it (N-109).
+        try c.ir.reach(try sema.getDeinitObjFunc(c, ref_t, node));
+    }
     return sema.ExprResult.initOwned(loc);
 }
 
@@ -624,7 +628,7 @@ fn semaLiftToObject(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !sema.
     });
 
     // Ensure `deinitObject` for child type.
-    if (lift.type.kind() == .pointer) {
+    if (lift.type.kind() == .pointer and !cy.types.boxMarkedByRef(lift.type.getRefLikeChild().?)) {
         _ = try sema.getDeinitObjFunc(c, lift.type.getRefLikeChild().?);
     } else {
         _ = try sema.getDeinitObjFunc(c, lift.type);

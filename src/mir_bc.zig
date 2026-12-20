@@ -1673,7 +1673,10 @@ const Gen = struct {
                 const child_t = body.operandType(l.operand).?;
                 const src = try self.operandReg(l.operand, node);
                 const box = try self.takeScratch(1);
-                try emit.push_new(c, box, child_t, @intCast(child_t.size()), node);
+                // A `Func` object is its own heap object with the type id of `Func`, so a box of one is marked with
+                // `^Func`: `@deinitObject[^Func]` releases the `Func` inside (N-109, `types.boxMarkedByRef`).
+                const box_t = if (cy.types.boxMarkedByRef(child_t)) l.type else child_t;
+                try emit.push_new(c, box, box_t, @intCast(child_t.size()), node);
                 try emit.push_store(c, box, 0, src, child_t, node);
                 try emit.push_mov(c, dst, box, 1, node);
             },

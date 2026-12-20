@@ -843,7 +843,7 @@ pub const Buffer = struct {
         self.alloc = self.arena.allocator();
     }
 
-    fn reach(self: *Buffer, func: *cy.Func) !void {
+    pub fn reach(self: *Buffer, func: *cy.Func) !void {
         if (func.info.reached) return;
         func.info.reached = true;
         if (self.reached_funcs) |list| try list.append(self.reached_alloc, func);

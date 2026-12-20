@@ -1386,16 +1386,19 @@ pub fn semaSpawnExpr(c: *cy.Chunk, node: *ast.Node) !sema.ExprResult {
     defer restoreEntryCallee(c, call, orig);
     if (try entrySig(c, call, "spawn")) |sig| {
         for (sig.params()) |param| {
-            const param_t = param.get_type();
-            if (param_t.info.borrow_only) {
-                // The arguments are sent to the thread's heap. A borrow would point into the spawning thread.
-                const type_name = try c.sema.allocTypeName(param_t);
-                defer c.alloc.free(type_name);
-                return c.reportErrorFmt("Cannot borrow a value across threads. The parameter type is `{}`. Take the value instead.", &.{v(type_name)}, node);
-            }
+            try checkThreadParam(c, param.get_type(), node);
         }
     }
     return semaEntryCall(c, "@spawn", call, node);
+}
+
+/// A parameter of a thread's entry (`spawn`, `Scope.spawn`). The arguments are sent to the thread's heap: a borrow
+/// would point into the spawning thread.
+pub fn checkThreadParam(c: *cy.Chunk, param_t: *cy.Type, node: *ast.Node) !void {
+    if (!param_t.info.borrow_only) return;
+    const type_name = try c.sema.allocTypeName(param_t);
+    defer c.alloc.free(type_name);
+    return c.reportErrorFmt("Cannot borrow a value across threads. The parameter type is `{}`. Take the value instead.", &.{v(type_name)}, node);
 }
 
 /// Sema of `name(call.callee, {call.args})`, a builtin that takes the entry function and its arguments as a tuple.
@@ -1505,6 +1508,9 @@ pub fn semaCallExpr(c: *cy.Chunk, node: *ast.Node, opt_target: ?*cy.Type) !sema.
             if (rightSym.type == .func) {
                 if (rightSym.cast(.func) == c.sema.scope_start_sym) {
                     return sema_stmt.semaScopeStart(c, callee.left, leftRes, call, node);
+                }
+                if (rightSym.cast(.func) == c.sema.scope_spawn_sym) {
+                    return sema_stmt.semaScopeSpawn(c, callee.left, leftRes, call, node);
                 }
                 if (rightSym.cast(.func) == c.sema.scope_active_sym or rightSym.cast(.func) == c.sema.scope_cancel_after_sym) {
                     sema_stmt.noteScopeNameUse(c, callee.left, leftRes);

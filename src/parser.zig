@@ -978,6 +978,17 @@ pub const Parser = struct {
         return name;
     }
 
+    /// A method name, or a name after `.`: `spawn` is one too (`Scope.spawn`), though it starts a `spawn` expression
+    /// elsewhere.
+    fn parseOptMemberName(self: *Parser) !?*ast.Node {
+        if (self.peek().tag() == .spawn_k) {
+            const start = self.next_pos;
+            self.advance();
+            return @ptrCast(try self.newIdentNode(start));
+        }
+        return self.parseOptName();
+    }
+
     fn parseOptName(self: *Parser) !?*ast.Node {
         const start = self.next_pos;
         var token = self.peek();
@@ -1980,7 +1991,7 @@ pub const Parser = struct {
             }
             self.advance();
 
-            const name = (try self.parseOptName()) orelse {
+            const name = (try self.parseOptMemberName()) orelse {
                 return self.reportError("Expected method name.", &.{});
             };
 
@@ -4228,7 +4239,7 @@ pub const Parser = struct {
                 .dot => {
                     self.advance();
                     // Access expr. `x.0` is the field of a newtype `type Id(int)`, whose one field has no name.
-                    const right = (try self.parseOptName()) orelse b: {
+                    const right = (try self.parseOptMemberName()) orelse b: {
                         const tok = self.peek();
                         if (tok.tag() == .dec and tok.data.end - tok.pos() == 1 and self.ast.src[tok.pos()] == '0') {
                             const start = self.next_pos;

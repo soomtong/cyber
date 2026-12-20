@@ -466,6 +466,8 @@ pub const Thread = struct {
     shared_epoch: u32 = 0,
     /// The queues of the thread's `Scope` values.
     scope_queues: ?*cy.fiber_wait.ScopeQueue = null,
+    /// The threads of the queues (`ScopeQueue.threads`) that the scopes have not seen end.
+    scope_threads: usize = 0,
     /// The timers of `time.after` by time (`fiber_wait.zig`). An entry of a future that was freed stays until it
     /// comes up.
     timers: cy.fiber_wait.TimerQueue = .empty,

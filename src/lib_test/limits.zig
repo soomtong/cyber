@@ -987,6 +987,19 @@ test "Spawned threads stop with the eval and do not abort the host." {
         \\  return i
         \\_ = spawn spin(0).await()
     , &res));
+    // A thread of a scope that runs out of fuel stops the eval at the join, like `await` does, also when its
+    // future was dropped.
+    try zt.eq(C.ErrorInterrupt, C.vm_eval(vm,
+        \\fn spin(start int) -> int:
+        \\  i := start
+        \\  while true:
+        \\    i += 1
+        \\  return i
+        \\fn run() -> !void:
+        \\  scope |s|:
+        \\    _ = s.spawn(spin, {0})
+        \\run()!
+    , &res));
     C.vm_set_fuel(vm, 0);
 
     // A host interrupt reaches the main thread waiting in `await` and the spawned thread.

@@ -1264,6 +1264,10 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/fiber_sleep_spawn.cy");
         run.case("concurrency/await_timeout.cy");
         run.case("concurrency/scope_ready_spawn.cy");
+        run.case("concurrency/scope_spawn.cy");
+        run.case("concurrency/scope_spawn_error.cy");
+        run.case("concurrency/scope_spawn_panic.cy");
+        run.case("concurrency/scope_spawn_timeout.cy");
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_send_map.cy");
@@ -1289,6 +1293,7 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/spawn_old_form_error.cy");
     run.case("concurrency/spawn_method_entry_error.cy");
     run.case("concurrency/spawn_borrow_param_error.cy");
+    run.case("concurrency/scope_spawn_borrow_error.cy");
     run.case("concurrency/spawn_closure_error.cy");
 }
 

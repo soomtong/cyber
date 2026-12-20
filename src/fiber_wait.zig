@@ -334,11 +334,59 @@ fn deadlineDue(q: *ScopeQueue) void {
     wakeFiber(waiter);
 }
 
-/// Whether a fiber waits in `@scope_wait` of a scope whose deadline is due: it can go on.
+/// A thread of a scope ended. The fiber that waits in its `@scope_wait` goes on like at a due deadline.
+fn threadsEnded(q: *ScopeQueue) void {
+    q.threads_ended = true;
+    const waiter = q.waiter orelse return;
+    if (ScopeQueue.of(waiter) != null) {
+        q.waiter = null;
+        waiter.waiting_in = null;
+    }
+    wakeFiber(waiter);
+}
+
+/// Whether a fiber waits in `@scope_wait` of a scope whose deadline is due or whose thread ended: it can go on.
 pub fn deadlineWakes(fiber: *const Fiber) bool {
     const ptr = fiber.waiting_in orelse return false;
     const q: *const ScopeQueue = @ptrCast(@alignCast(ptr));
-    return q.deadline_due;
+    return q.deadline_due or q.threads_ended;
+}
+
+/// Whether a fiber waits in `@scope_wait` of a scope with threads that did not end: a spawned thread wakes it.
+pub fn waitsForThreads(fiber: *const Fiber) bool {
+    const ptr = fiber.waiting_in orelse return false;
+    const q: *const ScopeQueue = @ptrCast(@alignCast(ptr));
+    for (q.threads.items) |state| {
+        if (state.scope_seen == 0) return true;
+    }
+    return false;
+}
+
+/// The thread saw a scope thread end. It no longer counts as something that can wake a wait.
+fn seeEnd(t: *cy.Thread, state: *cy.sync.FutureSyncState) void {
+    if (state.scope_seen != 0) return;
+    state.scope_seen = 1;
+    t.scope_threads -= 1;
+}
+
+/// Marks the scopes of the thread whose threads ended (`threadsEnded`).
+pub fn pollScopeThreads(t: *cy.Thread) void {
+    var it = t.scope_queues;
+    while (it) |q| : (it = q.next) {
+        for (q.threads.items) |state| {
+            if (state.scope_seen != 0) continue;
+            if (@atomicLoad(u8, &state.ended, .acquire) == 0) continue;
+            seeEnd(t, state);
+            if (!q.threads_ended) threadsEnded(q);
+        }
+    }
+}
+
+/// Releases the uses of the scope threads of the thread's queues. The VM does it before it frees the states that
+/// are left: the queues of the main thread are freed after that.
+pub fn releaseAllScopeThreads(t: *cy.Thread) void {
+    var it = t.scope_queues;
+    while (it) |q| : (it = q.next) q.releaseThreads(t);
 }
 
 /// `Scope.timeout` (`mode` 1) and `Scope.cancel_after` (2): the fibers that are not done after `ns` nanoseconds are
@@ -491,6 +539,13 @@ pub const ScopeQueue = struct {
     deadline_mode: u8 = 0,
     /// The timer of the deadline fired (`deadlineDue`). `Scope.run` takes it (`@scope_deadline_due`).
     deadline_due: bool = false,
+    /// The threads of `Scope.spawn` that `Scope.run` has not taken out. The scope holds a use of each state. The ones
+    /// that the thread has not seen end count in `Thread.scope_threads` (`FutureSyncState.scope_seen`).
+    threads: std.ArrayList(*cy.sync.FutureSyncState) = .empty,
+    /// A thread of `threads` ended (`pollScopeThreads`). `Scope.run` takes them (`@scope_threads_poll`).
+    threads_ended: bool = false,
+    /// The first error that a thread of the scope returned, until `Scope.run` takes it (`@scope_thread_err`).
+    thread_err: ?u64 = null,
     prev: ?*ScopeQueue = null,
     next: ?*ScopeQueue = null,
 
@@ -545,6 +600,51 @@ pub const ScopeQueue = struct {
         fiber.scope = null;
         fiber.parked = false;
         q.count -= 1;
+    }
+
+    pub const ThreadEnd = union(enum) {
+        /// The ones that ended returned. An error goes to `thread_err` unless one is there.
+        returned,
+        /// One panicked, with its message, or "" without one.
+        panicked: []const u8,
+        /// One was stopped: an interrupt, or its fuel ran out. `await` stops the eval for it too.
+        stopped,
+    };
+
+    /// Takes out the threads that ended, in the order they were started. A thread that panicked or was stopped stays
+    /// in the list, which is released with the queue: the eval does not go on from here.
+    pub fn takeEndedThreads(q: *ScopeQueue, t: *cy.Thread) ThreadEnd {
+        q.threads_ended = false;
+        var i: usize = 0;
+        while (i < q.threads.items.len) {
+            const state = q.threads.items[i];
+            if (@atomicLoad(u8, &state.ended, .acquire) == 0) {
+                i += 1;
+                continue;
+            }
+            switch (state.outcome) {
+                3 => return .{ .panicked = state.panic_msg() orelse "" },
+                4 => return .stopped,
+                else => {},
+            }
+            if (state.err_set != 0 and q.thread_err == null) {
+                q.thread_err = state.err_val;
+            }
+            _ = q.threads.orderedRemove(i);
+            seeEnd(t, state);
+            t.c.vm.releaseSharedState(state);
+        }
+        return .returned;
+    }
+
+    /// Releases the scope's uses of its threads, which it does not wait for anymore.
+    pub fn releaseThreads(q: *ScopeQueue, t: *cy.Thread) void {
+        for (q.threads.items) |state| {
+            seeEnd(t, state);
+            t.c.vm.releaseSharedState(state);
+        }
+        q.threads.clearRetainingCapacity();
+        q.threads_ended = false;
     }
 
     /// Puts every parked fiber in the ready queue. For a wait that has nothing to wait for.
@@ -650,12 +750,14 @@ pub fn wakeFiber(fiber: *Fiber) void {
 
 /// Wakes the fibers that await a future of a spawned thread that is done. Checks only when the worker pool made
 /// progress since the last check, or with `force`.
+/// The threads of the thread's scopes are checked the same way (`pollScopeThreads`).
 pub fn pollShared(t: *cy.Thread, force: bool) void {
-    if (t.shared_waits.items.len == 0) return;
+    if (t.shared_waits.items.len == 0 and t.scope_threads == 0) return;
     const epoch = t.c.vm.worker_pool.progressEpoch();
     // Without threads the epoch does not move: a task runs on the waiting thread itself.
     if (!force and !builtin.single_threaded and epoch == t.shared_epoch) return;
     t.shared_epoch = epoch;
+    if (t.scope_threads > 0) pollScopeThreads(t);
     var i = t.shared_waits.items.len;
     while (i > 0) {
         i -= 1;
@@ -711,6 +813,9 @@ fn ownedReady(root: *Fiber) bool {
 /// no fiber of a scope anymore.
 pub fn freeQueue(t: *cy.Thread, q: *ScopeQueue) void {
     forgetTimer(t, q);
+    // A thread that did not end is not waited for: the scope went away in a panic, or the eval stopped.
+    q.releaseThreads(t);
+    q.threads.deinit(t.alloc);
     while (q.first) |fiber| q.remove(fiber);
     if (q.waiter) |waiter| waiter.waiting_in = null;
     if (q.prev) |prev| prev.next = q.next else t.scope_queues = q.next;

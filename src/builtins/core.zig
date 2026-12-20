@@ -136,6 +136,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@ref_addr",      zErrFunc(ref_addr)},
     .{"@new_thread",    zErrFunc(new_thread)},
     .{"@start_thread",  zErrFunc(start_thread)},
+    .{"@start_scope_thread", zErrFunc(start_thread)},
     .{"@new_shared_state", zErrFunc(new_shared_state)},
     .{"@cur_thread",    zErrFunc(cur_thread)},
     .{"@thread_result", zErrFunc(thread_result)},
@@ -278,6 +279,11 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@scope_set_deadline", zErrFunc(scope_set_deadline)},
     .{"@scope_deadline_due", cFunc(scope_deadline_due)},
     .{"@scope_count",      cFunc(scope_count)},
+    .{"@scope_add_thread", zErrFunc(scope_add_thread)},
+    .{"@scope_thread_count", cFunc(scope_thread_count)},
+    .{"@scope_threads_poll", zErrFunc(scope_threads_poll)},
+    .{"@scope_thread_err", cFunc(scope_thread_err)},
+    .{"@thread_set_err",   cFunc(thread_set_err)},
     .{"@scope_first",      cFunc(scope_first)},
     .{"@scope_next",       cFunc(scope_next)},
 };
@@ -1806,7 +1812,9 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
     // Prepare entry func call arguments. A large result or large arguments can need more than the new thread's
     // first stack: grow it first. The thread has no frames yet.
     thread.stackEnsureTotalCapacityPrecise(ret_reg_size + 5 + func_args.len + 1) catch |err| {
-        // Like a failed `add_thread_task`: no task will end and drop the producer's use of the state.
+        // Like a failed `add_thread_task`: no task will end and drop the producer's use of the state. A `Scope`
+        // does not wait for it.
+        @atomicStore(u8, &sync_state.ended, 1, .release);
         t.c.vm.releaseSharedState(sync_state);
         return err;
     };
@@ -1816,6 +1824,7 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
     sync_state.drop_func = drop_func.val;
     t.c.vm.worker_pool.add_thread_task(thread, entry_func, sync_state, ret_size) catch |err| {
         // No task will end and drop the producer's use of the state.
+        @atomicStore(u8, &sync_state.ended, 1, .release);
         t.c.vm.releaseSharedState(sync_state);
         return err;
     };
@@ -2638,6 +2647,7 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
     while (true) {
         const epoch = pool.progressEpoch();
         cy.fiber_wait.fireTimers(t);
+        if (t.scope_threads > 0) cy.fiber_wait.pollScopeThreads(t);
         var num_awaiting: usize = 0;
         var has_shared = false;
         var opt_fiber = t.c.fibers;
@@ -2649,14 +2659,20 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             while (cy.thread.nextOwnedFiber(cur, it)) |fiber| : (it = fiber) {
                 if (fiber.state != vmc.FIBER_SUSPENDED) continue;
                 num_awaiting += fiberFutures(fiber).len;
+                if (cy.fiber_wait.waitsForThreads(fiber)) num_awaiting += 1;
             }
         } else {
             while (opt_fiber) |fiber| : (opt_fiber = fiber.list_next) {
                 if (fiber.state != vmc.FIBER_SUSPENDED) continue;
                 if (cy.fiber_wait.deadlineWakes(fiber)) {
-                    // It waits in a scope whose deadline is due (`fiber_wait.deadlineDue`).
+                    // It waits in a scope whose deadline is due (`fiber_wait.deadlineDue`) or whose thread ended.
                     ret.* = 1;
                     return C.RetOk;
+                }
+                if (cy.fiber_wait.waitsForThreads(fiber)) {
+                    // In `@scope_wait` of a scope with threads that did not end: their progress wakes it.
+                    num_awaiting += 1;
+                    has_shared = true;
                 }
                 for (fiberFutures(fiber)) |future| {
                     num_awaiting += 1;
@@ -2772,8 +2788,10 @@ fn fiber_waiting(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(bool);
     const fiber = t.param(*vmc.Fiber);
     ret.* = false;
-    // A loop that resumes fibers without `Fiber.wait_ready` sees the timers that are due.
+    // A loop that resumes fibers without `Fiber.wait_ready` sees the timers that are due, and the scope threads
+    // that ended.
     cy.fiber_wait.fireTimers(t);
+    if (t.scope_threads > 0) cy.fiber_wait.pollScopeThreads(t);
     if (fiber.state == vmc.FIBER_SUSPENDED) {
         // The one that asks is the one that runs the fiber: a scheduler loop asks before it waits itself.
         cy.thread.setFiberOwner(fiber, t.c.cur_fiber);
@@ -2872,6 +2890,65 @@ fn scope_count(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
+/// `Scope.spawn`: the scope waits for the thread and holds a use of its state until it saw the thread end. Called
+/// before the thread is started, so nothing else uses the state yet.
+fn scope_add_thread(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const q = t.param(*ScopeQueue);
+    const state = t.param(*cy.sync.FutureSyncState);
+    try q.threads.append(t.alloc, state);
+    state.refs += 1;
+    state.scoped = 1;
+    t.scope_threads += 1;
+    return C.RetOk;
+}
+
+/// The threads of the scope that it has not seen end.
+fn scope_thread_count(t: *cy.Thread) callconv(.c) C.Ret {
+    const ret = t.ret(i64);
+    ret.* = @intCast(t.param(*ScopeQueue).threads.items.len);
+    return C.RetOk;
+}
+
+/// Takes out the threads of the scope that ended. Panics for one that panicked. Returns whether a thread returned
+/// an error that `@scope_thread_err` hands out.
+fn scope_threads_poll(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(bool);
+    const q = t.param(*ScopeQueue);
+    switch (q.takeEndedThreads(t)) {
+        .returned => {},
+        .panicked => |msg| {
+            if (msg.len == 0) return t.ret_panic("Spawned thread did not finish.");
+            return t.ret_panic_fmt("Spawned thread panicked: {}", &.{cy.fmt.v(msg)});
+        },
+        // Like `await` of a thread that was stopped (`vm.zAwait` returns `RES_INTERRUPT`): the eval stops after the
+        // call, at the VM's check of the fuel. `handleStop` says 'Interrupted.' for an interrupt of the VM and
+        // 'Out of fuel.' otherwise, as for `await`.
+        .stopped => t.c.fuel = -1,
+    }
+    ret.* = q.thread_err != null;
+    return C.RetOk;
+}
+
+/// The error that `@scope_threads_poll` saw. Takes it.
+fn scope_thread_err(t: *cy.Thread) callconv(.c) C.Ret {
+    const ret = t.ret(u64);
+    const q = t.param(*ScopeQueue);
+    ret.* = q.thread_err.?;
+    q.thread_err = null;
+    return C.RetOk;
+}
+
+/// The entry of a scope's thread returned an error (`@scope_thread_entry`). Runs on the spawned thread before its
+/// task ends, which publishes it with `ended`.
+fn thread_set_err(t: *cy.Thread) callconv(.c) C.Ret {
+    _ = t.ret(void);
+    const state = t.param(*cy.sync.FutureSyncState);
+    state.err_val = t.param(u64);
+    state.err_set = 1;
+    return C.RetOk;
+}
+
 fn scope_first(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(?*vmc.Fiber);
     ret.* = t.param(*ScopeQueue).first;
@@ -2912,13 +2989,17 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
         const epoch = pool.progressEpoch();
         cy.fiber_wait.fireTimers(t);
         cy.fiber_wait.pollShared(t, true);
-        // The deadline is due: `Scope.run` cancels the fibers.
-        if (q.ready_head != null or q.deadline_due) return C.RetOk;
-        if (t.waits.count() == 0) {
+        // The deadline is due: `Scope.run` cancels the fibers. A thread ended: `Scope.run` takes it.
+        if (q.ready_head != null or q.deadline_due or q.threads_ended) return C.RetOk;
+        // A thread of a scope wakes a wait too: of this scope, or of the scope of a fiber that waits here.
+        if (t.waits.count() == 0 and t.scope_threads == 0) {
             ret.* = false;
             return C.RetOk;
         }
-        if (t.c.cur_fiber) |fiber| {
+        if (t.c.cur_fiber) |fiber| suspend_: {
+            // A fiber that is being cancelled does not wait (`@in_fiber`): its `Scope.@deinit` waits for the threads
+            // with the thread, like the root context below.
+            if (fiber.cancelled and q.threads.items.len > 0) break :suspend_;
             if (fiber.host_depth != t.c.host_depth) {
                 return t.ret_panic("Cannot await across a host call.");
             }
@@ -2928,7 +3009,7 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
             q.waiter = fiber;
             return vmc.RET_FIBER_AWAIT;
         }
-        const has_shared = t.shared_waits.items.len > 0;
+        const has_shared = t.shared_waits.items.len > 0 or t.scope_threads > 0;
         // Only for one fiber that waits, and not while fibers wait for timers or sockets: the task would hold the
         // other fibers until it ends, such as a command of `os` that a fiber handed to the pool.
         if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and pool.run_queued_task()) {

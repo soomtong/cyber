@@ -427,6 +427,26 @@ n := spawn work(3).await()
       (arguments))))
 
 ============================================================
+Spawn as a member name
+============================================================
+
+f := s.spawn(work, {1})
+
+------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (identifier)
+    (call_expression
+      (member_expression
+        (identifier)
+        (identifier))
+      (arguments
+        (identifier)
+        (initializer
+          (number))))))
+
+============================================================
 Slice without a start
 ============================================================
 

@@ -1909,6 +1909,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.scope_join_fn = core.getSym("@scope_join").?.cast(.func).first;
     c.sema.scope_start_sym = core.getSym("Scope").?.getMod().?.getSym("start").?.cast(.func);
     c.sema.scope_active_sym = core.getSym("Scope").?.getMod().?.getSym("active").?.cast(.func);
+    c.sema.scope_spawn_sym = core.getSym("Scope").?.getMod().?.getSym("spawn").?.cast(.func);
     c.sema.scope_timeout_sym = core.getSym("Scope").?.getMod().?.getSym("timeout").?.cast(.func);
     c.sema.scope_cancel_after_sym = core.getSym("Scope").?.getMod().?.getSym("cancel_after").?.cast(.func);
     c.sema.timeout_error_t = core.getSym("TimeoutError").?.getStaticType().?;

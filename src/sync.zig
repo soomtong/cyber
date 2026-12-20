@@ -27,9 +27,26 @@ const std = @import("std");
 /// is destructed) and the producer (the queued or running task, until `run_task` ends). The side that drops the
 /// last one frees it (`VM.releaseSharedState`). A state whose owner was never destructed (a main local without
 /// release ops, a future in an object that a panic sweep freed) is freed with the VM or its reset.
+/// A thread of a `Scope` (`Scope.spawn`) has a third use: the scope, until it saw the thread end (`ended`).
 pub const FutureSyncState = extern struct {
     state: u8,
     refs: u8 = 2,
+    /// Set by the producer when its task ended, on every path, before it drops its use. A `Scope` waits for it:
+    /// `state` stays 6 when the future was dropped while the thread ran.
+    ended: u8 = 0,
+    /// How the task ended, for a `Scope` that reads it after `ended`: 0 returned, 3 panicked, 4 stopped. Unlike
+    /// `state`, also set when the future was dropped (6).
+    outcome: u8 = 0,
+    /// The thread belongs to a `Scope` (`@scope_add_thread`). The producer keeps the panic message for the scope
+    /// when the future was dropped.
+    scoped: u8 = 0,
+    /// The scope's thread saw `ended` (`fiber_wait.ScopeQueue`): it no longer counts in `Thread.scope_threads`.
+    /// Read and written only by the thread of the scope.
+    scope_seen: u8 = 0,
+    /// The entry of a scope's thread returned an error (`@scope_thread_entry`): `err_val` is the `error` value,
+    /// which holds no reference. Written by the producer before `ended`.
+    err_set: u8 = 0,
+    err_val: u64 = 0,
     /// The position in `VM.shared_states`, for an O(1) removal. Protected by `VM.shared_state_mutex`.
     index: usize = 0,
     panic_msg_ptr: ?[*]const u8 = null,

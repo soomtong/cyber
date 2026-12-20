@@ -72,6 +72,20 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   - [x] `task verify` 16단계 통과, 기본 모델 서브에이전트 리뷰 반영(템플릿 인스턴스의 'too large' 위치, 낡은 문서)
   - [x] 늦은 Fable 리뷰(2026-12-20): 아래 "늦은 Fable 리뷰" 절
 
+## 완료된 작업 (2026-12-20: `s.spawn` 1단계)
+
+결정 `project_scope_spawn.md`("1단계 구현 기록"). scope 블록 · `Scope`의 스레드, 엄격 합류, `E!T` 오류 전파, 합류 지점 panic,
+빌림 거부. 취소(2단계)는 미착수, 그 전에 미결정 1(취소된 스레드 future의 `await`)을 정한다.
+
+- [x] 런타임(`FutureSyncState.ended` · `outcome` · `scope_seen`, `ScopeQueue.threads`, `pollScopeThreads`, `scope_wait` ·
+  `Fiber.wait_ready` · `Fiber.waiting`), `core.cy` `Scope.spawn` · `run`, sema, 파서(`spawn`을 메서드 · `.` 뒤 이름으로)
+- [x] 시험 `concurrency/scope_spawn*.cy` 5개, lib `limits.zig`(fuel로 멈춘 scope 스레드), tree-sitter corpus. `task test` · `task
+  test:lib` 통과
+- [x] Fable 리뷰 반영(취소되는 fiber의 scope 대기, `waiting()`, 끝난 스레드 카운트, fuel 정지, `-> error` 진입)
+- [x] 문서: docs.md "Threads in a scope" · Overview 예제, unreleased, agent-guide, api.json, tars-agent `a52fa8c`
+- [x] `task verify` 16단계 중 14단계 통과. 03 · 04는 기존 결함 N-121(peg interrupt lib 시험이 가끔 Bus error · 멈춤, HEAD에서도 재현) 하나로만 실패
+- 함께 찾은 기존 결함 N-120(`var x T = undef` 뒤 관리 값 대입이 옛 값을 해제), N-121, 둘 다 열림
+
 ## 완료된 작업 (2026-12-20: PR #13과 늦은 Fable 리뷰)
 
 - [x] PR #13(예제 `monads.cy` · `parser_monad.cy` · `typed_errors.cy`) 병합 `a7f00158`, 번호를 N-109 · N-110으로

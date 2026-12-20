@@ -83,7 +83,7 @@ Semantics:
 - `xs[5]` out of range panics, and `m[k]` on a missing key panics. `m.get(k)` returns `?V`.
 - Signed integer overflow (`int`, `i32`, `i16`, `i8`) panics with 'Integer overflow.', and a constant that overflows is a compile error. Use `checked_add` (returns `none`) or `wrapping_add` where wrapping is the intent. Division by zero panics, and `a.checked_div(b)` / `a.checked_rem(b)` return `none` instead (`checked_div` also for `int.min / -1`).
 - A number can contain the digit separator `_`: `1_000_000`, `0xff_ff`.
-- `fiber`, `suspend`, `scope`, `spawn`, `sink`, `const`, `begin`, `as`, `enum` and `trait` are reserved words, like `if` or `for`. Do not use them as variable or function names.
+- `fiber`, `suspend`, `scope`, `spawn`, `sink`, `const`, `begin`, `as`, `enum` and `trait` are reserved words, like `if` or `for`. Do not use them as variable or function names (`spawn` is allowed as a method name, as in `s.spawn`).
 
 ## Methods that exist
 
@@ -177,6 +177,7 @@ list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` an
 - Signals: `trap := os.trap({.interrupt, .terminate})`, then `if trap.try_wait() |sig|: break` in a loop, or `trap.wait(time.seconds(1))` as a sleep that wakes for a signal. Without a `Trap`, Ctrl-C ends the script at once and no `@deinit` runs; with one, leave the loop normally so that the `@deinit`s run. `os.pid()`, `os.send_signal(pid, .terminate)`.
 - Futures: `time.await_timeout(spawn f(), time.seconds(5)) !else |err| ...` waits with a limit (`error.TimedOut`; the thread runs on until the program ends; for an `f` that returns `E!T` the result is `(TimeoutError || E)!T`, one `!` unwraps both); `Future.await_all(futs)` returns the results in order; `Future.wait_any(futs)` returns the index of the first that is done.
 - There is no `async`: a call that waits (`conn.read`, `http.get`, `os.cmd(...).run()`) is written the same everywhere. Inside a fiber of `scope |s|:` it suspends only that fiber, so `s.start(f, {args})` per task runs many waits on one thread; `spawn` is for CPU work.
+- Inside `scope |s|:` start CPU work with `fut := s.spawn(f, {args})`, not a bare `spawn`: the block waits for the thread on every way out, also for a dropped future (`_ = s.spawn(...)`), an `E!T` error of `f` fails the block, and `fut.await()` works after the block too. The arguments are sent like `spawn`'s (no `&T`).
 - A spawned thread can not use a global that holds heap values (`str`, `[]T`, `Array`, `Map`, `^T`): it panics 'A spawned thread cannot use the global ...'. Pass the value as an argument of `spawn` and return the result. Number globals are shared.
 - `net`: `net.connect_unix(path)` / `net.listen_unix(path)` give the TCP `Conn` / `Listener` (remove the socket file yourself after); UDP is `sock := net.udp_bind('0.0.0.0', 0)!`, `sock.send_to(data, host, port)!`, `d := sock.recv_from(buf.span())!` (`d.size`, `d.host`, `d.port`).
 - Large HTTP downloads: `res := http.download(url, 'file.zip')!` writes a 2xx body straight to the file (`res.size` bytes; on failure `path` is left as it was; `path` must be a regular file or new); check `res.ok()`, since another status leaves the file alone and its body is in `res.body`.

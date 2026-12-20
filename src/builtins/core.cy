@@ -6872,6 +6872,8 @@ fn @new_fiber_block(body Func[FiberBlockFn]) -> Fiber:
 --| The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber
 --| returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on.
 --| `timeout` and `cancel_after` give the fibers a deadline.
+--| `spawn` adds a thread. A scope waits for its threads like for its fibers, also after an error and at a
+--| deadline: a thread is not stopped, and the scope waits until it ends.
 type Scope:
     with NoCopy
     -- The fibers that are not done, in the order they were started, and the ones that can run
@@ -6917,6 +6919,35 @@ fn (&Scope) start(func funcptr_t[%Sig], args FnTuple[Sig]):
     args_size := 8 + type.size(FnTuple[Sig])
     @scope_add(self.queue, @start_scope_fiber(@scope_entry[Sig], func, args_size, self.state, move args))
 
+--| Starts a thread that calls `func(args)` and returns its future, like `spawn func(args...)`. The arguments are
+--| evaluated and sent now, and the thread runs at once, with the code that follows. The scope waits for the thread
+--| when it joins, also when the future was dropped: the thread does not outlive the scope.
+--| An error that the entry function returns (`E!T`) fails the scope like an error of a fiber. `await` of the future
+--| gives the same result. A panic of the thread panics where the scope joins, unless an `await` saw it first.
+fn (&Scope) spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
+    @check_sendable(Sig.ret())
+    thread := @new_thread()
+
+    var thread_args FnTuple[Sig] = undef
+    #for 0..Sig.num_params() |i|:
+        #param := Sig.param_at(i)
+        #param_name := 'p' + EvalStr(i)
+        @check_sendable(param.type)
+        @ptr_init(*meta.access(thread_args, param_name), @send(thread, *meta.access(args, param_name)))
+
+    future := Future(Sig.ret())
+    state := @new_shared_state()
+    state.* = 0
+    future.inner.shared_state = state
+    -- Before the thread starts: a thread that fails to start is not waited for.
+    @scope_add_thread(self.queue, state)
+
+    -- The state takes one value slot before the arguments, like `@start_scope_fiber`.
+    args_size := 8 + type.size(FnTuple[Sig])
+    ret_size := type.size(Sig.ret())
+    @start_scope_thread(thread, @scope_thread_entry[Sig], @thread_drop[Sig], func, args_size, state, move thread_args, state, ret_size)
+    return future
+
 -- Whether `T` is a return type of a fiber of a scope: `void`, `!void` or `E!void`.
 fn @scope_fiber_ret(T type) -> bool:
     #switch type.info(T):
@@ -6925,13 +6956,17 @@ fn @scope_fiber_ret(T type) -> bool:
                 return true
     return T == void
 
---| The number of fibers that are not done.
+--| The number of fibers that are not done and threads that the scope has not seen end.
 fn (&Scope) active() -> int:
-    return @scope_count(self.queue)
+    return self.members()
 
---| Runs the fibers until all of them are done. A fiber that stops at `suspend` gives the others a turn.
---| When every fiber waits for a future, the scope waits like `Fiber.wait_ready`.
---| Returns the first error that a fiber returned. More fibers can be started after a `join`.
+-- The fibers that are not done and the threads that the scope has not seen end.
+-fn (&Scope) members() -> int:
+    return @scope_count(self.queue) + @scope_thread_count(self.queue)
+
+--| Runs the fibers until all of them are done, and waits for the threads. A fiber that stops at `suspend` gives
+--| the others a turn. When every fiber waits for a future, the scope waits like `Fiber.wait_ready`.
+--| Returns the first error that a fiber or a thread returned. More fibers can be started after a `join`.
 #[runs_script]
 fn (&Scope) join() -> !void:
     self.run()
@@ -6941,7 +6976,7 @@ fn (&Scope) join() -> !void:
             return err
 
 --| Cancels the fibers that are not done (`Fiber.cancel`) and drops an error that a fiber returned.
---| A fiber that can not be cancelled runs to its end first.
+--| A fiber that can not be cancelled runs to its end first, and the threads are waited for.
 #[runs_script]
 fn (&Scope) abort():
     self.cancel_all()
@@ -7000,12 +7035,18 @@ fn @scope_join(s &&Scope) -> !void:
     -- Whether the fibers were cancelled after an error.
     cancelled := false
     while:
+        -- A thread can fail while the fibers run. The first error that the scope sees is its error.
+        if @scope_threads_poll(self.queue):
+            err := @scope_thread_err(self.queue)
+            if self.state.err == none:
+                self.state.err = err
         if !cancelled and self.state.err != none:
-            -- After an error the others end where they are. One that can not be cancelled runs on.
+            -- After an error the others end where they are. One that can not be cancelled runs on, and a thread
+            -- runs to its end.
             cancelled = true
             self.cancel_all()
-        -- A deadline without fibers left fails nothing.
-        if self.state.deadline and @scope_count(self.queue) > 0:
+        -- A deadline without fibers or threads left fails nothing.
+        if self.state.deadline and self.members() > 0:
             mode := @scope_deadline_due(self.queue)
             if mode != 0:
                 self.state.deadline = false
@@ -7018,7 +7059,7 @@ fn @scope_join(s &&Scope) -> !void:
         -- future is completed (`fiber_wait.zig`).
         child := @scope_pop(self.queue)
         if child == none:
-            if @scope_count(self.queue) == 0:
+            if self.members() == 0:
                 break
             if !@scope_wait(self.queue):
                 -- Nothing would wake them. They look for themselves.
@@ -7052,6 +7093,11 @@ fn (&ScopeRunning) @deinit():
 #[bind] fn @scope_set_deadline(queue Ptr[void], ns int, mode int)
 #[bind] fn @scope_deadline_due(queue Ptr[void]) -> int
 #[bind] fn @scope_count(queue Ptr[void]) -> int
+#[bind] fn @scope_add_thread(queue Ptr[void], state Ptr[byte])
+#[bind] fn @scope_thread_count(queue Ptr[void]) -> int
+#[bind] fn @scope_threads_poll(queue Ptr[void]) -> bool
+#[bind] fn @scope_thread_err(queue Ptr[void]) -> error
+#[bind] fn @thread_set_err(state Ptr[byte], err error)
 #[bind] fn @scope_first(queue Ptr[void]) -> Ptr[void]
 #[bind] fn @scope_next(f Ptr[void]) -> Ptr[void]
 
@@ -7140,6 +7186,27 @@ fn @start_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%Drop
 -- or drops it (`@thread_drop`).
 fn @thread_entry[const Sig FuncSig](func funcptr_t[Sig], args FnTuple[Sig]) -> Sig.ret():
     -- By value, so that a `NoCopy` argument (one with `@send`) moves into the call.
+    return @call(func, args)
+
+-- The same host function as `@start_thread`. The state is also the first of the copied arguments, for the entry.
+#[bind]
+fn @start_scope_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%DropSig], func funcptr_t[%Sig], args_size int, entry_state Ptr[byte], args FnTuple[Sig], shared_state Ptr[byte], ret_size int)
+
+-- The entry of a thread of a scope tells the scope an error of the result. The result itself goes to the future
+-- only: the scope does not take it.
+fn @scope_thread_entry[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], args FnTuple[Sig]) -> Sig.ret():
+    #switch type.info(Sig.ret()):
+        #case .result |result_t|:
+            #if result_t.child == void:
+                @call(func, args) !else |err|:
+                    @thread_set_err(state, err)
+                    return err
+                return
+            #else:
+                val := @call(func, args) !else |err|:
+                    @thread_set_err(state, err)
+                    return err
+                return val
     return @call(func, args)
 
 -- Runs on the spawned thread once its result was received or dropped. Destructs the result in its heap.

@@ -1,6 +1,6 @@
 # `scope` 블록의 스레드: `s.spawn` (2026-12-17)
 
-상태: 결정(사용자 승인 2026-12-17), 미구현. 관련 결정 `project_coroutines.md`("구조적 동시성" · "0.5 범위" 절),
+상태: 결정(사용자 승인 2026-12-17), 1단계 구현(2026-12-20, 아래 "1단계 구현 기록"). 2단계(취소) 미착수. 관련 결정 `project_coroutines.md`("구조적 동시성" · "0.5 범위" 절),
 `project_spawn_result_ownership.md`(버린 future는 끝까지 돈다), `project_spawn_nested_await.md`(기다리는 쪽이 큐를 돕는다).
 
 ## 배경
@@ -50,7 +50,8 @@ Rust · Java · Trio는 기억과 공개 문서 요약이고 이 결정 때 다�
 
 사용자 승인(2026-12-17): 권고안 그대로. 엄격 합류, 취소는 별도 단계.
 
-1. 문법은 메서드 `s.spawn(func, {args}) -> Future[T]`. `s.start`(fiber)와 짝을 맞춘다. 파서 · tree-sitter는 바뀌지 않는다.
+1. 문법은 메서드 `s.spawn(func, {args}) -> Future[T]`. `s.start`(fiber)와 짝을 맞춘다. 파서 · tree-sitter는 바뀌지 않는다(구현 때
+   정정: `spawn`이 키워드라 파서가 메서드 이름과 `.` 뒤 이름에서 `spawn`을 받게 했다, 아래 기록).
    새 블록 키워드나 `spawn:` 꼴은 만들지 않는다.
 2. 스레드는 `s.spawn` 호출 때 시작한다. 인자는 지금처럼 그 자리에서 평가해 보낸다. fiber(`s.start`)는 합류 안에서만 돌지만
    스레드는 본문과 병렬로 돈다. 이것이 둘의 의미 차이이고 문서에 적는다.
@@ -124,3 +125,38 @@ Rust · Java · Trio는 기억과 공개 문서 요약이고 이 결정 때 다�
 `docs.md` Structured concurrency 절(새 하위 절 "Threads in a scope")과 Overview 예제(감싸는 함수 없이 `s.spawn`),
 Threads 절의 "can not be stopped" 문장(2단계), `docs/releases/unreleased.md`, `docs/api.json` 재생성, tars-agent 프롬프트 ·
 스펙, `docs/agent-guide.md`의 동시성 안내. 문법이 바뀌지 않으므로 tree-sitter는 건드리지 않는다.
+
+## 1단계 구현 기록 (2026-12-20)
+
+- 파서: `spawn`은 키워드(`spawn_k`)라 `fn (&Scope) spawn`도 `s.spawn`도 'Expected method name.' · 'Expected ident.'였다.
+  `parser.parseOptMemberName`이 메서드 선언 이름과 `.` 뒤 이름에서만 `spawn`을 이름으로 받는다. 다른 자리(변수 · 함수
+  이름)는 전처럼 키워드다. 필드 선언 이름(`spawn int`)도 키워드로 남는다. tree-sitter(`exts/tree-sitter`)는 문맥 키워드라
+  문법을 고치지 않고도 두 자리를 이름으로 읽는다(corpus "Spawn as a member name"으로 고정).
+- 공유 상태(`sync.FutureSyncState`): `ended`(producer가 모든 끝 경로에서 참조를 놓기 전에 1), `outcome`(0 반환, 3 panic, 4 정지.
+  future를 버려 `state`가 6이어도 적힌다), `scoped`, `err_set` · `err_val`. scope는 세 번째 참조를 쥔다(`@scope_add_thread`가
+  스레드 시작 전에 `refs`를 3으로). 시작이 실패하면 `start_thread`가 `ended`를 세워 scope가 기다리지 않는다. 상태 6에서 panic하면
+  `scoped`일 때 메시지를 남긴다(마지막 `releaseSharedState`가 해제).
+- `fiber_wait.ScopeQueue.threads`: scope가 끝을 보지 못한 스레드. `Scope.run`이 라운드마다 `@scope_threads_poll`로 끝난 것을 걷고
+  (오류는 `thread_err`로, panic은 그 자리에서), 루프는 fiber와 스레드가 모두 없을 때 끝난다(`Scope.members`). 데드라인 검사도 둘을
+  더해서 본다: 스레드만 남아도 데드라인이 지나면 `error.TimedOut`이고, 블록은 스레드가 끝난 뒤 떠난다.
+- 깨우기: `Thread.scope_threads`(끝나지 않은 scope 스레드 수)가 0이 아니면 `pollShared`가 `pollScopeThreads`로 끝난 스레드가 있는
+  큐에 `threads_ended`를 세우고 `@scope_wait`의 waiter를 데드라인처럼 깨운다(`deadlineWakes`가 둘 다 본다). `scope_wait`은
+  `t.waits`가 비어도 scope 스레드가 있으면 false를 돌려주지 않고, 루트 문맥은 큐 작업을 돕고 progress epoch로 잠든다.
+  `Fiber.wait_ready`는 scope 스레드를 기다리는 fiber를 기다리는 것으로 센다.
+- 해제: `freeQueue`가 남은 참조를 놓는다(panic sweep). `VM.deinit`은 남은 공유 상태를 해제하기 전에 main thread 큐의 참조를 먼저
+  놓는다(`releaseAllScopeThreads`): main thread의 큐는 상태보다 늦게 해제된다.
+- 정한 것: 오류 순서는 "먼저 관찰한 쪽"(라운드 첫머리에서 스레드를 먼저 본다). 정지(outcome 4: 인터럽트 · fuel)는 `await`처럼
+  합류 지점에서 eval을 멈춘다. host 함수는 `RES_INTERRUPT`를 바로 돌려줄 수 없어(`C.RetInterrupt`는 panic 코드다)
+  `t.c.fuel = -1`로 호출 뒤 VM의 fuel 검사에서 멈추게 한다. fuel은 스레드마다 세므로 부모의 interrupt가 서 있지 않을 수 있다. `return`으로 떠날 때 스레드의 오류는 fiber처럼 `return` 대신 블록을 떠난다. `Scope.active()`는 스레드도 센다.
+- sema: `sema_stmt.semaScopeSpawn`, 오류 집합은 `addScopeMember(thread=true)`(결과 타입이 아니면 오류 없음). 빌림 인자는
+  `sema_call.checkThreadParam`(그냥 `spawn`과 같은 문구)을 `semaCallFuncSym`에서, `deny_spawn`도 `Scope.spawn`을 막는다.
+- Fable 리뷰 반영: 취소되는 fiber(`Scope.@deinit`의 `@fiber_cancelled()` 경로)는 `@scope_wait`에서 멈추지 않고 루트처럼 스레드째
+  기다린다(멈추면 cancel pad 밖이라 'A fiber that was cancelled stopped where it can not be cancelled.'). `Fiber.waiting()`도
+  `pollScopeThreads`를 부른다. `Thread.scope_threads`는 끝을 본 스레드를 바로 뺀다(`FutureSyncState.scope_seen`): 걷지 않은 끝난
+  스레드가 "깨울 것"으로 남아 호스트 future만 기다리는 대기가 `CL_AWAIT`로 나가지 못하고 10 ms 폴링을 돌던 것. 진입이 값으로
+  `error`를 돌려주면 블록 오류 집합에 넣지 않는다.
+- worker 0개 환경은 C API로 만들 수 없어(최소 2개) 시험은 worker보다 많은 스레드가 저마다 scope를 기다리는 꼴(`scope_spawn.cy`
+  `fan`)로 대신했다.
+- 함께 찾은 기존 결함: `var fut Future[T] = undef` 뒤 `fut = ...`가 정의되지 않은 옛 값을 해제해 Debug에서 'attempt to use null
+  value'(N-120).
+

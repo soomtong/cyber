@@ -975,9 +975,15 @@ pub fn matchFuncSym2(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const 
             if (func_sym == c.sema.scope_start_sym) {
                 try sema_hint.checkScopeStartCall(c, res.func, node);
             }
+            if (func_sym == c.sema.scope_spawn_sym) {
+                // A thread of a scope takes no borrow: it runs with the body (`Scope.spawn`).
+                const params = res.func.sig.params();
+                const args_t = params[params.len - 1].get_type();
+                for (args_t.cast(.struct_t).fields()) |field| try sema_call.checkThreadParam(c, field.type, node);
+            }
             try sema_hint.checkPrintCall(c, func_sym, res.func, node);
             // A body of a builtin module can be checked with the main chunk (`compiler.semaReachedFuncs`).
-            if (c.compiler.config.deny_spawn and func_sym == c.sema.spawn_sym and !c.is_builtin and !sema_expr.isBuiltinModuleNode(c, node)) {
+            if (c.compiler.config.deny_spawn and (func_sym == c.sema.spawn_sym or func_sym == c.sema.scope_spawn_sym) and !c.is_builtin and !sema_expr.isBuiltinModuleNode(c, node)) {
                 return c.reportErrorFmt("`spawn` is not allowed. The host disabled threads for this script (`deny_spawn`). Use `fiber` or a `scope` block for concurrent work.", &.{}, node);
             }
             sema_call.recordCallRef(c, node, res.func);

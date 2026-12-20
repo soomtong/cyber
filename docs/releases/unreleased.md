@@ -77,3 +77,13 @@
   시작을 몰랐다. 이제 진입에서 스택이 자란다.
 - `spawn`의 인자나 결과가 새 스레드의 첫 스택(511칸)보다 크면(`[3000]int` 필드의 구조체) 스택 끝을 넘겨 써 crash였다(N-114).
   이제 인자를 옮기기 전에 스택을 키운다.
+- `scope` 블록에 스레드를 넣는 `s.spawn(func, {args}) -> Future[T]`가 늘었다(`Scope` 값에도 같은 메서드). 스레드는 호출 때 시작해
+  본문과 같이 돌고, 블록은 떠나는 모든 길(본문 끝, `return` · `break` · `continue`, 실패한 `!`, 데드라인)에서 그 스레드가 끝날
+  때까지 기다린다. 버린 future도 기다린다. 진입 함수가 `E!T`의 오류를 돌려주면 scope가 fiber처럼 실패하고(블록 오류 집합에
+  `E`가 더해진다), 스레드 panic은 합류 지점에서 'Spawned thread panicked: ...'다. 합류는 결과를 받지 않아 `await`가 블록 뒤에서도
+  결과를 준다. 스레드는 멈추지 않으므로 오류로 떠날 때도 끝까지 기다린다(취소는 다음 단계). 빌림 인자는 블록 이름에서도
+  'Cannot borrow a value across threads. ...' 오류다. 감싸는 fiber 없이 스레드를 블록에 묶는 관용구가 되었다
+  (`docs/decisions/project_scope_spawn.md`).
+  - `Scope.active()`가 끝나지 않은 스레드도 센다. 블록 이름을 `start` · `active` 밖에서 쓸 때의 오류 문구가 `s.spawn(...)`을 더해
+    'the block uses `s` other than in `s.start(...)`, `s.spawn(...)` and `s.active()`, ...'로 바뀌었다.
+  - `spawn`은 키워드지만 메서드 이름과 `.` 뒤 이름으로는 쓸 수 있다(`fn (&T) spawn(...)`, `s.spawn`).

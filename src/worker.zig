@@ -279,16 +279,19 @@ pub const Pool = struct {
                         sync_state.panic_msg_ptr = m.ptr;
                         sync_state.panic_msg_len = m.len;
                     }
+                    sync_state.outcome = failed;
                     if (@cmpxchgStrong(u8, &sync_state.state, 0, failed, .acq_rel, .monotonic) != null) {
-                        // The owner destructed the future (6). Nobody reads the message.
-                        if (msg) |m| {
+                        // The owner destructed the future (6). Nobody reads the message, unless a `Scope` waits for
+                        // the thread: it panics with it.
+                        if (sync_state.scoped == 0) if (msg) |m| {
                             sync_state.panic_msg_ptr = null;
                             sync_state.panic_msg_len = 0;
                             pool.alloc.free(m);
-                        }
+                        };
                     }
                     thread.deinit(false);
                     pool.alloc.destroy(thread);
+                    @atomicStore(u8, &sync_state.ended, 1, .release);
                     pool.vm.releaseSharedState(sync_state);
                     pool.notifyProgress();
                     return;
@@ -304,8 +307,10 @@ pub const Pool = struct {
                         _ = cy.thread.freeHeapPages(thread) catch {};
                         // Abandoned (6) when this fails. Nobody waits then.
                         _ = @cmpxchgStrong(u8, &sync_state.state, 0, 3, .acq_rel, .monotonic);
+                        sync_state.outcome = 3;
                         thread.deinit(false);
                         pool.alloc.destroy(thread);
+                        @atomicStore(u8, &sync_state.ended, 1, .release);
                         pool.vm.releaseSharedState(sync_state);
                         pool.notifyProgress();
                         return;
@@ -323,6 +328,7 @@ pub const Pool = struct {
                     pool.dropThreadResultQuiet(sync_state);
                 }
                 // The producer is done with the state. The owner can free it from here on.
+                @atomicStore(u8, &sync_state.ended, 1, .release);
                 pool.vm.releaseSharedState(sync_state);
                 pool.notifyProgress();
             },

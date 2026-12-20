@@ -2007,8 +2007,8 @@ fn sema_scope_stmt(c: *cy.Chunk, stmt: *ast.ScopeStmt) !void {
                     const ret_name = try c.sema.allocTypeName(open.check_ret.?);
                     defer c.alloc.free(ret_name);
                     const name = stmt.name.cast(.ident).name.slice();
-                    return c.reportErrorFmt("The fibers of the `scope` block can return any `error`: the block uses `{}` other than in `{}.start(...)` and `{}.active()`, so other code can start a fiber with it, and the function returns `{}`. Use `{}` only in `{}.start` and `{}.active()`, or give the function an open `!T` return type.", &.{
-                        v(name), v(name), v(name), v(ret_name), v(name), v(name), v(name),
+                    return c.reportErrorFmt("The fibers of the `scope` block can return any `error`: the block uses `{}` other than in `{}.start(...)`, `{}.spawn(...)` and `{}.active()`, so other code can start a fiber with it, and the function returns `{}`. Use `{}` only in `{}.start`, `{}.spawn` and `{}.active()`, or give the function an open `!T` return type.", &.{
+                        v(name), v(name), v(name), v(name), v(ret_name), v(name), v(name), v(name), v(name),
                     }, node);
                 }
                 body_end_reachable = c.block().endReachable;
@@ -2163,8 +2163,14 @@ fn scopeFiberErrType(c: *cy.Chunk, open: OpenScopeBlock) ?*cy.Type {
 /// `s.start(func, args)` of a `scope |s|:` block: the errors of `func` are errors of the block.
 fn addScopeFiber(c: *cy.Chunk, local: sema.LocalId, res: sema.ExprResult, node: *ast.Node) !void {
     const open = findScopeBlock(c, local) orelse return;
+    try addScopeMember(c, open, res, false, node);
+}
+
+/// A fiber (`s.start`) or a thread (`s.spawn`) of a `scope |s|:` block. The entry of a fiber returns `void` or a
+/// result. The entry of a thread returns any value, and only a result can fail.
+fn addScopeMember(c: *cy.Chunk, open: *OpenScopeBlock, res: sema.ExprResult, thread: bool, node: *ast.Node) !void {
     open.known_uses += 1;
-    const ret_t: *cy.Type = b: {
+    const known_ret: ?*cy.Type = b: {
         if (res.ir.code == .call) {
             const params = res.ir.cast(.call).func.sig.params();
             if (params.len >= 2) {
@@ -2172,14 +2178,30 @@ fn addScopeFiber(c: *cy.Chunk, local: sema.LocalId, res: sema.ExprResult, node: 
                 if (func_t.kind() == .func_ptr) break :b func_t.cast(.func_ptr).sig.ret;
             }
         }
-        // Not known: any error.
-        break :b c.sema.error_t;
+        break :b null;
     };
+    // Not known: any error.
+    const ret_t = known_ret orelse c.sema.error_t;
     if (ret_t.id() == bt.Void) return;
+    // A thread fails only with a result. An `error` that it returns is its value.
+    if (thread and known_ret != null and ret_t.kind() != .result) return;
     const err_t = if (ret_t.kind() == .result) ret_t.cast(.result).err_t else c.sema.error_t;
     // Say it at the call instead of at the end of the block.
     if (open.check_ret) |check_t| try cy.sema_err.checkPropagate(c, err_t, check_t, node);
     open.fiber_err_t = try cy.sema_err.joinErrTypes(c, open.fiber_err_t, err_t, node);
+}
+
+/// `s.spawn(func, {args})`: a thread of the scope (`Scope.spawn`). Its arguments are sent like those of `spawn`, so
+/// they take no borrow on any `Scope` (`sema_func.semaCallFuncSym`). On the name of a `scope |s|:` block the errors
+/// of `func` are errors of the block.
+pub fn semaScopeSpawn(c: *cy.Chunk, rec: *ast.Node, rec_res: sema.ExprResult, call: *ast.CallExpr, node: *ast.Node) !sema.ExprResult {
+    const res = try c.semaCallFuncSymRec(c.sema.scope_spawn_sym, rec, rec_res, call.args.slice(), false, node);
+    if (scopeBlockOf(c, rec, rec_res)) |open| {
+        // `scopeBlockOf` counted the use already.
+        open.known_uses -= 1;
+        try addScopeMember(c, open, res, true, node);
+    }
+    return res;
 }
 
 /// The error of a `scope` block goes on like at a failing `!`, as an `err_t`. Without `err_t` nothing fails and

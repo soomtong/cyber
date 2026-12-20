@@ -254,6 +254,8 @@ pub const VM = struct {
         // A future that was never awaited can leave a spawned thread running or queued. Stop it before
         // the worker threads are joined.
         self.stopSpawnedThreads();
+        // The scopes of the main thread let go of their threads now: their queues are freed after the states.
+        cy.fiber_wait.releaseAllScopeThreads(self.main_thread);
         // Before the sweep below frees the values that the cleanups stand in for.
         self.runCleanups();
         // A done thread keeps its result until its future is awaited or destructed. Free the ones whose

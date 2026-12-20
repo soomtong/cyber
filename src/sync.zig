@@ -67,17 +67,16 @@ pub const SeqLock = packed struct(u8) {
     }
 
     pub fn write_lock(self: *SeqLock) u8 {
-        var state: SeqLock = undefined;
+        // A failed exchange loads the state again: another writer may have changed it.
         while (true) {
-            state = @atomicLoad(SeqLock, self, .monotonic);
-            if (state.value & 1 == 0) {
-                break;
+            const state = @atomicLoad(SeqLock, self, .monotonic);
+            if (state.value & 1 != 0) {
+                std.atomic.spinLoopHint();
+                continue;
             }
-            std.atomic.spinLoopHint();
+            const new = SeqLock{.value=state.value +% 1};
+            if (@cmpxchgWeak(SeqLock, self, state, new, .acquire, .monotonic) == null) return state.value;
         }
-        const new = SeqLock{.value=state.value + 1};
-        while (@cmpxchgWeak(SeqLock, self, state, new, .acquire, .monotonic)) |_| {}
-        return state.value;
     }
 
     pub fn write_unlock(self: *SeqLock, start: u8) void {
@@ -90,16 +89,17 @@ pub const RWLock = packed struct(u8) {
     writing: u1 = 0,
 
     pub fn read_lock(self: *RWLock) void {
-        var state: RWLock = undefined;
+        // A failed exchange loads the state again: another reader may have come or gone. Retrying with the old
+        // state spun forever once the count had moved on.
         while (true) {
-            state = @atomicLoad(RWLock, self, .monotonic);
-            if (state.writing == 0) {
-                break;
+            const state = @atomicLoad(RWLock, self, .monotonic);
+            if (state.writing != 0) {
+                std.atomic.spinLoopHint();
+                continue;
             }
-            std.atomic.spinLoopHint();
+            const new = RWLock{.readers=state.readers+1, .writing=0};
+            if (@cmpxchgWeak(RWLock, self, state, new, .acquire, .monotonic) == null) return;
         }
-        const new = RWLock{.readers=state.readers+1, .writing=0};
-        while (@cmpxchgWeak(RWLock, self, state, new, .acquire, .monotonic)) |_| {}
     }
 
     pub fn read_unlock(self: *RWLock) void {
@@ -107,16 +107,15 @@ pub const RWLock = packed struct(u8) {
     }
 
     pub fn write_lock(self: *RWLock) void {
-        var state: RWLock = undefined;
         while (true) {
-            state = @atomicLoad(RWLock, self, .monotonic);
-            if (state.readers == 0 and state.writing == 0) {
-                break;
+            const state = @atomicLoad(RWLock, self, .monotonic);
+            if (state.readers != 0 or state.writing != 0) {
+                std.atomic.spinLoopHint();
+                continue;
             }
-            std.atomic.spinLoopHint();
+            const new = RWLock{.readers=0, .writing=1};
+            if (@cmpxchgWeak(RWLock, self, state, new, .acquire, .monotonic) == null) return;
         }
-        const new = RWLock{.readers=0, .writing=1};
-        while (@cmpxchgWeak(RWLock, self, state, new, .acquire, .monotonic)) |_| {}
     }
 
     pub fn write_unlock(self: *RWLock) void {

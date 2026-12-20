@@ -176,11 +176,33 @@ t.eq(test_callback(6, 7, mul_loop), 42)
 
 -- An extern function as the entry of `spawn` or `fiber` is called through the C dispatch of its pointer type.
 -- The dispatch was not bound: 'integer does not fit in destination type' when the relocations were written.
+-- One with a body is an error (`extern_body_entry_error.cy`): a function calls it.
+fn run_mul_loop(a int, b int) -> int:
+    return mul_loop(a, b)
+fn run_add_void(a int):
+    add_void(a)
 t.eq(spawn testAdd(1, 2).await(), 3)
-t.eq(spawn mul_loop(6, 7).await(), 42)
-f := fiber add_void(4)
+t.eq(spawn run_mul_loop(6, 7).await(), 42)
+f := fiber run_add_void(4)
 _ = f.resume()
 t.eq(void_sum, 11)
+
+-- Bodies that return an option or a result. The C glue of `?int` wrote to a symbol table entry that had moved
+-- ('write after free'), and that of `!int` did not declare `error` ('Missing csym: error').
+#[extern]
+fn opt_pos(a int) -> ?int:
+    if a > 0: return a
+    return none
+
+#[extern]
+fn res_pos(a int) -> !int:
+    if a > 0: return a
+    return error.Neg
+
+t.eq(opt_pos(3).?, 3)
+t.eq(opt_pos(-1) ?else 0, 0)
+t.eq(res_pos(3) !else 0, 3)
+t.eq(res_pos(-1) !else 9, 9)
 
 -- `await` can run the spawned thread on the waiting OS thread. The C glue of a callback after it found the spawned
 -- thread's state instead of the waiter's: a crash in the C glue, most runs.

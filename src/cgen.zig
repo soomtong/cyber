@@ -250,8 +250,7 @@ const field_rewrite = std.StaticStringMap([]const u8).initComptime(.{
 });
 
 pub fn genFuncForwardDecl(c: *Chunk, w: anytype, func: *cy.Func) !void {
-    const c_sym = c.syms.getPtr(func).?;
-    if (c_sym.forward_declared) {
+    if (c.syms.getPtr(func).?.forward_declared) {
         return;
     }
 
@@ -262,6 +261,8 @@ pub fn genFuncForwardDecl(c: *Chunk, w: anytype, func: *cy.Func) !void {
     }
     try declareType(c, func.sig.ret, w);
 
+    // `declareType` can add symbols and move the map's entries: look the symbol up again.
+    const c_sym = c.syms.getPtr(func).?;
     c_sym.forward_declared = true;
     switch (func.type) {
         .userLambda => {
@@ -608,6 +609,7 @@ fn declareType(c: *Chunk, type_: *cy.Type, w: anytype) !void {
         .result => {
             const result_t = type_.cast(.result);
             try declareType(c, result_t.child_t, w);
+            try declareType(c, c.sema.error_t, w);
 
             try w.print("typedef struct {f} {{\n", .{ c.typeName(type_) });
             try w.writeAll("\tu64 tag;\n");

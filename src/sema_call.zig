@@ -1348,6 +1348,14 @@ fn entrySig(c: *cy.Chunk, call: *ast.CallExpr, keyword: []const u8) !?*cy.FuncSi
         // A `Func` or an `OpaqueFunc`: a closure holds values of this thread.
         return c.reportErrorFmt("A closure can not be the entry of `spawn`: what it captures stays with this thread. Pass the values as arguments of a function instead.", &.{}, call.callee);
     }
+    if (callee_res.ir.code == .func_ptr) {
+        const func = callee_res.ir.cast(.func_ptr).func;
+        if (func.type == .extern_ and func.data.extern_.has_impl) {
+            // The entry would be called through the C function made for C callers: its body would run inside a host
+            // call, where the stack can not grow, `suspend` is refused and a panic can not unwind.
+            return c.reportErrorFmt("An extern function with a body can not be the entry of `{}`. Call it from a function instead: `{} run(...)` with `fn run(...)` that calls `{}`.", &.{v(keyword), v(keyword), v(func.name())}, call.callee);
+        }
+    }
     return switch (callee_res.type.kind()) {
         .func_ptr => callee_res.type.cast(.func_ptr).sig,
         .func_sym => callee_res.type.cast(.func_sym).sig,

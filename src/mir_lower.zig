@@ -283,6 +283,8 @@ const Lowerer = struct {
         const node = stmt.node;
         const temps_start = self.temps.items.len;
         switch (stmt.code) {
+            // `@breakpoint()` stops in a debugger (`trap_debug`). The tree generator had it; MIR left it out.
+            .breakpoint => try self.push(.breakpoint, node),
             .declare_local => {
                 const data = stmt.cast(.declare_local);
                 // A `void` local has no registers. A value given to it is only evaluated (`lowerInto`). A `never`
@@ -907,7 +909,23 @@ const Lowerer = struct {
             // read first where that matters (`lowerArgs`, `lowerLeft`).
             .field, .case, .captured => {
                 if (!isValue(expr.type)) return error.MirUnsupported;
-                return .{ .copy = try self.lowerPlace(expr) };
+                const temps_start = self.temps.items.len;
+                const place = try self.lowerPlace(expr);
+                // A scalar field of a value that was computed into a temporary (`mk(0).x`): the field is copied out and
+                // the temporary ends now. Held to the end of the statement, a large value took its registers once per
+                // read (`mk(0).x + mk(1).x + ...` overflowed the frame).
+                if (self.cur != null and expr.code == .field and isScalar(expr.type) and place.proj.len > 0 and
+                    self.temps.items.len == temps_start + 1 and place.local == self.temps.items[temps_start])
+                {
+                    const temp_t = self.body.locals.items[place.local].type;
+                    if (!temp_t.isManaged() and bc_emit.type_reg_size(temp_t) > 1) {
+                        const field = try self.newTemp(expr.type, expr.node);
+                        try self.assign(Place.of(field), .{ .use = .{ .copy = place } }, expr.node);
+                        try self.endTemp(place.local);
+                        return .{ .move = Place.of(field) };
+                    }
+                }
+                return .{ .copy = place };
             },
             else => {
                 if (!isValue(expr.type)) return error.MirUnsupported;

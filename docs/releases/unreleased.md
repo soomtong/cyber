@@ -11,6 +11,8 @@
   'Internal error: the code generator does not cover ...' 컴파일 오류다(컴파일러 결함이니 보고해 달라). 레지스터 배정을 모두
   시도해도 넘치는 함수 프레임은 전과 같은 'The function's locals and temporaries are too large...' 오류다
   (`docs/decisions/project_mid_ir.md`).
+- 위 변경 뒤 한 문장에 큰 호출 결과의 필드를 여럿 읽으면(`mk(0).x + mk(1).x + ...`, `Big`이 `[8000]int`를 가짐) 'too large'
+  오류였다(N-117). 옛 경로는 컴파일했다. 이제 호출 결과에서 스칼라 필드를 읽으면 그 자리에서 결과를 끝낸다.
 
 ### FFI
 
@@ -23,6 +25,13 @@
   뒤 현재 스레드 표시를 되돌리지 않았다.
   이제 eval이 끝나면 표시가 비므로, C가 eval 밖에서(보관한 포인터로 나중에) 몸체 있는 extern을 부르면 'expected existing
   thread.' panic이다. 전에는 남은 표시로 우연히 돌았다.
+- 깨지는 변경: 몸체 있는 `#[extern]` 함수를 `spawn` · `fiber`의 진입점으로 쓰면 컴파일 오류다: 'An extern function with a body can
+  not be the entry of `spawn`. ...'(N-113). N-106 뒤로 그 몸체가 호스트 호출 안에서 돌아, 깊은 재귀는 segfault, `suspend`와 panic은
+  crash였다. 몸체를 부르는 함수를 진입점으로 쓴다. 몸체 없는 C 함수는 전처럼 진입점이 된다.
+- `?int`를 돌려주는 몸체는 끝에서 'write after free'(C 연결 코드를 만들며 옮겨진 심볼 표 항목에 씀, N-115), `!int`를 돌려주는
+  몸체는 컴파일러 panic 'Missing csym: error'(N-116)였다. 이제 둘 다 돈다.
+- 여러 스레드가 extern 함수 포인터를 함께 얻으면(`var cb Callback = add`를 `spawn`한 스레드들에서) 가끔 영영 멈췄다(N-112).
+  VM의 읽기 · 쓰기 락이 경쟁에서 진 뒤 옛 값으로만 다시 시도했다.
 
 ### 클로저 · 메모리
 
@@ -32,9 +41,13 @@
 - `^`로 올린 `Func`(`g := ^p`)가 풀리지 않아 끝에서 'Reference cycle: ... `Func` x1.' panic이 났다(N-109). 지역 · 필드 · 리스트 ·
   `Map` · 옵션 · 캡처 어디에 두어도 같았다. 이제 상자가 풀릴 때 안의 `Func`도 풀린다. 그런 상자를 담은 `Object`의
   `type()`은 `type.id(^F)`다(`downcast(^F)`는 전처럼 된다).
+- 람다가 잡은 참조의 필드를 독점 빌림하면(`wr(&&p.x)`, `p ^P`) 'Expected parent local.'이었다(N-119). `&&p.*.x`는 됐다. 이제
+  둘 다 된다. 전역 `^P`의 `&&G.x`도 같다.
 
 ### 동시성
 
 - 프레임이 새 fiber 스택(512바이트)보다 큰 함수를 fiber 진입 함수로 쓰면(큰 구조체 인자 등) 첫 `resume`이나 프로그램 끝의
   취소에서 VM이 'attempt to use null value'로 죽었다(N-100). 스택을 키울 때 fiber의 뿌리 프레임을 메인 프레임처럼 다뤄 프레임
   시작을 몰랐다. 이제 진입에서 스택이 자란다.
+- `spawn`의 인자나 결과가 새 스레드의 첫 스택(511칸)보다 크면(`[3000]int` 필드의 구조체) 스택 끝을 넘겨 써 crash였다(N-114).
+  이제 인자를 옮기기 전에 스택을 키운다.

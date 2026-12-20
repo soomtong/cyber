@@ -1833,7 +1833,17 @@ fn holdRefTarget(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !?sema.LocalId {
     while (true) {
         switch (cur.code) {
             .field => {
-                cur = cur.cast(.field).rec;
+                const field = cur.cast(.field);
+                // A field read through the reference itself (`p.x` of a captured `p ^P`), like `p.*.x` below.
+                if (field.rec.type.isRefPointer() and (field.rec.code == .captured or field.rec.code == .global)) {
+                    const ref = field.rec;
+                    const copy = try sema_expr.sema_copy(c, sema.ExprResult.init(ref, ref.type), node);
+                    const local = try sema_local.declareHiddenLocal(c, "_ref", ref.type, copy, node);
+                    const local_res = try sema_expr.semaLocal(c, local.id, node);
+                    field.rec = local_res.ir;
+                    return local.id;
+                }
+                cur = field.rec;
                 switch (cur.type.kind()) {
                     .pointer, .borrow, .ex_borrow => if (!cur.type.isRefPointer()) return null,
                     else => {},

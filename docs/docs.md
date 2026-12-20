@@ -9492,6 +9492,8 @@ print(apply(1, 2, add))  -- C calls `add` through its C entry.
 
 C calls the entry only while the VM runs the thread that handed it over: during a call into C from that thread. A library that keeps the pointer and calls it after the eval returned, or from a thread of its own, panics with 'expected existing thread.'.
 
+An extern function with a body can not be the entry of `spawn` or `fiber`, which call their entry through its C entry: 'An extern function with a body can not be the entry of `spawn`. Call it from a function instead: `spawn run(...)` with `fn run(...)` that calls `add`.' A C function without a body can be the entry.
+
 ### `extern` globals.
 An `extern` global is registered for runtime binding. It is declared with the type of the C variable, and the script reads and writes the variable of the library:
 ```cy

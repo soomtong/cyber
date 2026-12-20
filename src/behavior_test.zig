@@ -323,6 +323,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_return_borrow_stack_grow.cy");
     run.case("functions/too_many_locals_error.cy");
     run.case("functions/frame_too_large_error.cy");
+    run.case("functions/frame_call_field_temps.cy");
     run.case("functions/lambda.cy");
     run.case("functions/lambda_incompat_arg_error.cy");
     run.case("functions/main_func_overload_error.cy");
@@ -341,6 +342,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/read_capture_local_error.cy");
     run.case("functions/closure_copy.cy");
     run.case("functions/closure_capture_func.cy");
+    run.case("functions/closure_ref_field_ex_borrow.cy");
     run.case("functions/closure_copy_nocopy_error.cy");
     run.case("functions/closure_copy_assign_error.cy");
     run.case("functions/closure_ref_assign_error.cy");
@@ -1264,6 +1266,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_send_map.cy");
+        run.case("concurrency/spawn_large_args.cy");
         run.case("concurrency/spawn_await_twice_nocopy_panic.cy");
         run.case("concurrency/spawn_overload.cy");
         run.case("concurrency/spawn_overload_error.cy");
@@ -1988,6 +1991,7 @@ test "FFI." {
     // A config could be added to make the initial FFI call detect an error and throw a panic instead.
 
     try case("ffi/ffi.cy");
+    try case("ffi/extern_body_entry_error.cy");
     // Binds libc functions of the host executable by name (`#c.bind_lib(none)`), like `modules/libc.cy`.
     if (builtin.target.os.tag != .windows) {
         try case("ffi/session.cy");

@@ -1803,7 +1803,10 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
     const ret_size: usize = @intCast(t.param(i64));
     const ret_reg_size = (ret_size + 7) >> 3;
 
-    // Prepare entry func call arguments.
+    // Prepare entry func call arguments. A large result or large arguments can need more than the new thread's
+    // first stack: grow it first. The thread has no frames yet.
+    try thread.stackEnsureTotalCapacityPrecise(ret_reg_size + 5 + func_args.len + 1);
+    thread.c.fp = thread.c.stack_ptr;
     thread.c.stack_ptr[ret_reg_size + 4] = func;
     @memcpy(thread.c.stack_ptr[ret_reg_size+5..ret_reg_size+5+func_args.len], func_args);
     sync_state.drop_func = drop_func.val;

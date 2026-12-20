@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.12-dev 607-a7f0015</div>
+    <div class="sub-title">v0.5.12-dev 610-9866df2</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -3929,6 +3929,27 @@ print(t.name())               --> warn!
 print(type.name(Tag['warn', .high]))   --> Tag['warn', Lvl.high]
 </code></pre>
 <p>Instances are memoized by value: <code>Tag['a', .low]</code> and <code>Tag['a', .low]</code> are the same type, <code>Tag['a', .low]</code> and <code>Tag['b', .low]</code> are different types.</p>
+<p>An enum parameter can keep a state in the type, so a function that takes only one state checks the order of the steps before the program runs:</p>
+<pre><code class="language-cy">type DoorState enum:
+    case closed
+    case open
+
+type Door[const S DoorState]:
+    name str
+
+fn open(d Door[.closed]) -> Door[.open]:
+    return {name = d.name}
+
+fn close(d Door[.open]) -> Door[.closed]:
+    return {name = d.name}
+
+d := close(open(Door[.closed]{name = 'front'}))
+print(type.name(type.of(d)))    --> Door[DoorState.closed]
+</code></pre>
+<p>Opening a door twice is a compile error:</p>
+<pre><code class="language-cy">open(open(d))
+--> error: Expected argument `Door[DoorState.closed]`, found `Door[DoorState.open]`, when calling `fn open(Door[DoorState.closed]) -> Door[DoorState.open]`.
+</code></pre>
 <a href="#custom-types">^topic</a>
 <h3 id="template-specialization">Template specialization. <a href="#template-specialization">#</a></h3>
 <p>Wrapping <a href="#type-evaluation" title="">type evaluation</a> as a type template allows template specialization from template parameters:</p>
@@ -3940,6 +3961,28 @@ print(type.name(Tag['warn', .high]))   --> Tag['warn', Lvl.high]
 
 a := MyContainer[int]{1, 2, 3}
 </code></pre>
+<p>A <code>const</code> parameter can pick the type, so an enum can name type constructors where the language has no higher-kinded types. A function template that takes the same parameter picks its code with <code>#if</code>, and a function written over it works for each constructor (<code>examples/monads.cy</code> writes <code>sequence</code> once for options, lists and results this way):</p>
+<pre><code class="language-cy">type Kind enum:
+    case option
+    case list
+
+type App[const K Kind, T Any] const:
+    #if K == .option:
+        return ?T
+    #else:
+        return []T
+
+fn pure[const K Kind, T Any](x T) -> App[K, T]:
+    #if K == .list:
+        return {x}
+    #else:
+        return x
+
+print(type.name(App[.list, int]))    --> []int
+print(pure[.option, int](3))         --> 3
+print(pure[.list, int](3))           --> {3}
+</code></pre>
+<p>The set of constructors is closed: a new one is a new case of the enum and a new branch in each function.</p>
 <a href="#custom-types">^topic</a>
 <h1 id="control-flow">Control flow. <a href="#control-flow">#</a></h1>
 <table><tr>
@@ -4505,6 +4548,15 @@ print(f())     --> 3
 </code></pre>
 <p>A borrow of a global that manages memory or of a place behind a reference (<code>g := &G</code>, <code>xs := &h.xs</code> of <code>h ^H</code>) is checked while the program runs only until the last use of the local, so a lambda can not capture it, even after the local was given another borrow (<code>gg = &d</code>): 'A lambda can not capture <code>g</code>, which borrows a place that a global or a reference holds: the place is checked only until the last use of <code>g</code>, and the lambda can run after it. Borrow the place inside the lambda.'</p>
 <p>Only the locals of the function right above the lambda are captured, and a function that is declared with <code>fn name()</code> captures nothing. A closure that captures copies or references <code>^T</code> has the type <code>Func[F]</code>; the <a href="#function-union-types" title="">function union types</a> take it.</p>
+<p>A closure that captures another closure of the type <code>Func[F]</code> keeps a reference to it, like a <code>^T</code>, and is a <code>Func[F]</code> too, so a function can build a closure from closures and return it:</p>
+<pre><code class="language-cy">type F = Func[fn(int) -> int]
+
+fn compose(f F, g F) -> F:
+    return |x| g(f(x))
+
+print(compose(|x| x + 1, |x| x * 10)(2))     --> 30
+</code></pre>
+<p>A closure that captures an <code>OpaqueFunc[F]</code> (a borrow container) is a pinned closure.</p>
 <p>A pinned closure keeps its captured values without a reference, so it is a <a href="#scope-parameter" title="">borrow container</a>: it can not outlive the locals it captures, it is returned only through a <code>scope</code> return type, and it can not be lifted with <code>^</code> or stored in a global:</p>
 <pre><code class="language-cy">type F = fn() -> int
 

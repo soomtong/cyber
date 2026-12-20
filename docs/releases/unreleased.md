@@ -12,7 +12,8 @@
   시도해도 넘치는 함수 프레임은 전과 같은 'The function's locals and temporaries are too large...' 오류다
   (`docs/decisions/project_mid_ir.md`).
 - 위 변경 뒤 한 문장에 큰 호출 결과의 필드를 여럿 읽으면(`mk(0).x + mk(1).x + ...`, `Big`이 `[8000]int`를 가짐) 'too large'
-  오류였다(N-117). 옛 경로는 컴파일했다. 이제 호출 결과에서 스칼라 필드를 읽으면 그 자리에서 결과를 끝낸다.
+  오류였다(N-117). 옛 경로는 컴파일했다. 이제 호출 결과에서 스칼라 필드를 바로 읽으면 그 자리에서 결과를 끝낸다(`.?.x`,
+  메서드 호출, 원소 읽기는 0.5.12처럼 여전히 오류).
 
 ### FFI
 
@@ -27,7 +28,8 @@
   thread.' panic이다. 전에는 남은 표시로 우연히 돌았다.
 - 깨지는 변경: 몸체 있는 `#[extern]` 함수를 `spawn` · `fiber`의 진입점으로 쓰면 컴파일 오류다: 'An extern function with a body can
   not be the entry of `spawn`. ...'(N-113). N-106 뒤로 그 몸체가 호스트 호출 안에서 돌아, 깊은 재귀는 segfault, `suspend`와 panic은
-  crash였다. 몸체를 부르는 함수를 진입점으로 쓴다. 몸체 없는 C 함수는 전처럼 진입점이 된다.
+  crash였다. 몸체를 부르는 함수를 진입점으로 쓴다. 몸체 없는 C 함수는 전처럼 진입점이 된다. 함수 값으로 넘기면(`fp := f;
+  spawn fp(x)`, `s.start(f, ..)`) 막히지 않고 여전히 위험하다(함수 값 호출 일반의 열린 결함 N-77 · N-108).
 - `?int`를 돌려주는 몸체는 끝에서 'write after free'(C 연결 코드를 만들며 옮겨진 심볼 표 항목에 씀, N-115), `!int`를 돌려주는
   몸체는 컴파일러 panic 'Missing csym: error'(N-116)였다. 이제 둘 다 돈다.
 - 여러 스레드가 extern 함수 포인터를 함께 얻으면(`var cb Callback = add`를 `spawn`한 스레드들에서) 가끔 영영 멈췄다(N-112).

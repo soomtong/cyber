@@ -1805,7 +1805,11 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
 
     // Prepare entry func call arguments. A large result or large arguments can need more than the new thread's
     // first stack: grow it first. The thread has no frames yet.
-    try thread.stackEnsureTotalCapacityPrecise(ret_reg_size + 5 + func_args.len + 1);
+    thread.stackEnsureTotalCapacityPrecise(ret_reg_size + 5 + func_args.len + 1) catch |err| {
+        // Like a failed `add_thread_task`: no task will end and drop the producer's use of the state.
+        t.c.vm.releaseSharedState(sync_state);
+        return err;
+    };
     thread.c.fp = thread.c.stack_ptr;
     thread.c.stack_ptr[ret_reg_size + 4] = func;
     @memcpy(thread.c.stack_ptr[ret_reg_size+5..ret_reg_size+5+func_args.len], func_args);

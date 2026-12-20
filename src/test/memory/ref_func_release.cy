@@ -50,4 +50,10 @@ fn box(x %T) -> ^T:
 var f F = |x| x + 1
 t.eq(box(box(f)).*.*(1), 2)
 
+-- An `Object` of a box of a `Func` downcasts to it.
+o1 := Object(mk(1))
+t.eq(o1.downcast(^F).*(1), 2)
+o2 := Object(^^f)
+t.eq(o2.downcast(^^F).*.*(1), 2)
+
 --cytest: pass

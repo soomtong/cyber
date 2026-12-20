@@ -5,7 +5,7 @@ q := Heap[Q]{}
 --cytest: error
 --CompileError: `Heap` orders its elements with `<`, and `Q` has none. Declare ``fn (&Q) `<`(o &Q) -> bool``.
 --
---core:3278:9:
+--core:3283:9:
 --        meta.error('`Heap` orders its elements with `<`, and `' + name + '` has none. Declare ``' + decl + '``.')
 --        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `Heap[Q]` here:

@@ -30,7 +30,8 @@
   `fn compose(f, g F) -> F: return |x| g(f(x))`가 'Expected type `Func[...]`, got `OpaqueFunc[...]`.'(N-110). 같은 값을 구조체에
   담아 캡처하면 `Func`였다. 이제 `Func` 캡처는 `^T` 캡처처럼 참조를 잡고, 람다는 `Func`다. `OpaqueFunc` 캡처는 그대로 pinned다.
 - `^`로 올린 `Func`(`g := ^p`)가 풀리지 않아 끝에서 'Reference cycle: ... `Func` x1.' panic이 났다(N-109). 지역 · 필드 · 리스트 ·
-  `Map` · 옵션 · 캡처 어디에 두어도 같았다. 이제 상자가 풀릴 때 안의 `Func`도 풀린다.
+  `Map` · 옵션 · 캡처 어디에 두어도 같았다. 이제 상자가 풀릴 때 안의 `Func`도 풀린다. 그런 상자를 담은 `Object`의
+  `type()`은 `type.id(^F)`다(`downcast(^F)`는 전처럼 된다).
 
 ### 동시성
 

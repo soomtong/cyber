@@ -1110,8 +1110,11 @@ type Object:
     inner Ptr[void]
 
 fn Object :: @init(ref ^%T) -> Object:
-    -- Ensure @deinitObject is expanded for `T`.
-    _ = @deinitObject[T]
+    -- Ensure @deinitObject is expanded for the mark of the box: `T`, or `^T` for a box of a `Func` (`@boxMarkedByRef`).
+    #if @boxMarkedByRef(T):
+        _ = @deinitObject[^T]
+    #else:
+        _ = @deinitObject[T]
     @retain(as ref)
     return {inner=as ref}
 
@@ -1126,7 +1129,9 @@ fn (&Object) @deinit():
         @destructBox(self.inner)
 
 fn (&Object) downcast(%Ref type) -> Ref:
-    #exp_t := type.info(Ref).!ref.child
+    -- The box of a `Func` is marked with `^Func` (`@boxMarkedByRef`).
+    #child_t := type.info(Ref).!ref.child
+    #exp_t := if (@boxMarkedByRef(child_t)) Ref else child_t
     if self.type() == type.id(exp_t):
         @retain(self.inner)
         return as self.inner

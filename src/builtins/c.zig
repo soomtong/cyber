@@ -529,17 +529,13 @@ fn performRtRelocations(compiler: *cy.Compiler) void {
                 },
                 .func => {
                     if (rel.data.func.type == .extern_) {
-                        if (rel.data.func.data.extern_.has_impl) {
-                            const id = c.compiler.genSymMap.get(rel.data.func).?.extern_func.id;
-                            const func_ptr = c.vm.funcSyms.items[id].data.host_func;
-                            const addr: u48 = @intCast(@intFromPtr(func_ptr));
-                            std.mem.writeInt(u48, ptr, addr, .little);
-                        } else {
-                            const id = c.compiler.genSymMap.get(rel.data.func).?.extern_func.vm_id;
-                            const func_ptr = c.vm.funcSyms.items[id].data.host_func;
-                            const addr: u48 = @intCast(@intFromPtr(func_ptr));
-                            std.mem.writeInt(u48, ptr, addr, .little);
-                        }
+                        // A call of an extern function with a body is a `call` of its VM body with a static
+                        // relocation (`bc_emit.pushCall`, N-104). Its C entry is not a VM host function.
+                        std.debug.assert(!rel.data.func.data.extern_.has_impl);
+                        const id = c.compiler.genSymMap.get(rel.data.func).?.extern_func.vm_id;
+                        const func_ptr = c.vm.funcSyms.items[id].data.host_func;
+                        const addr: u48 = @intCast(@intFromPtr(func_ptr));
+                        std.mem.writeInt(u48, ptr, addr, .little);
                     } else {
                         const id = c.compiler.genSymMap.get(rel.data.func).?.func.id;
                         const func_ptr = c.vm.funcSyms.items[id].data.host_func;

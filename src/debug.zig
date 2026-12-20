@@ -885,7 +885,8 @@ pub fn dumpBytecode(vm: *cy.VM, opts: DumpBytecodeOptions) !void {
             if (funcs.get(pc)) |func| {
                 var id: usize = undefined;
                 if (func.type == .extern_) {
-                    id = vm.compiler.genSymMap.get(func).?.extern_func.id;
+                    // The body's own id, as its header holds (`bc_emit.beginFunc`).
+                    id = vm.compiler.genSymMap.get(func).?.extern_func.vm_id;
                 } else {
                     id = vm.compiler.genSymMap.get(func).?.func.id;
                 }

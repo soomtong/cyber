@@ -174,4 +174,19 @@ add_void(2)
 t.eq(void_sum, 7)
 t.eq(test_callback(6, 7, mul_loop), 42)
 
+-- An extern function as the entry of `spawn` or `fiber` is called through the C dispatch of its pointer type.
+-- The dispatch was not bound: 'integer does not fit in destination type' when the relocations were written.
+t.eq(spawn testAdd(1, 2).await(), 3)
+t.eq(spawn mul_loop(6, 7).await(), 42)
+f := fiber add_void(4)
+_ = f.resume()
+t.eq(void_sum, 11)
+
+-- `await` can run the spawned thread on the waiting OS thread. The C glue of a callback after it found the spawned
+-- thread's state instead of the waiter's: a crash in the C glue, most runs.
+fn two() -> int:
+    return 2
+t.eq(spawn two().await(), 2)
+t.eq(test_callback(1, 2, add_callback), 3)
+
 --cytest: pass

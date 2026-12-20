@@ -1750,6 +1750,11 @@ pub fn call(c: *cy.Chunk, ctx: *cy.BuiltinContext, out: *sema.ExprResult) !void 
         return c.reportError("Expected FnTuple.", ctx.args[1]);
     }
     const sig = func_ptr.type.cast(.func_ptr).sig;
+    if (sig.extern_) {
+        // An extern function as the entry of `spawn` or `fiber`: the call goes through the C dispatch of its
+        // pointer type, like `semaCallPtr`. Without it the dispatch was never bound.
+        func_ptr.type.cast(.func_ptr).extern_is_called = true;
+    }
     if (tuple_t.cast(.struct_t).base.sym().instance.?.params[0].asPtr(*cy.FuncSig) != sig) {
         return c.reportError("Function signature mismatch.", ctx.args[1]);
     }

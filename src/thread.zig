@@ -937,7 +937,12 @@ pub const Thread = struct {
         if (comptime build_config.vmEngine == .zig) {
             return error.Unsupported;
         } else if (comptime build_config.vmEngine == .c) {
+            // A thread that waits runs queued spawned threads itself (`Future.await`). Their C glue finds the
+            // thread with `cur_thread`, so the waiter's is put back when the inner thread is done: a later C
+            // callback of the waiter used the spawned thread's state.
+            const prev_thread = vmc.cur_thread;
             vmc.cur_thread = @ptrCast(self);
+            defer vmc.cur_thread = prev_thread;
             while (true) {
                 const res = vmc.execBytecode(@ptrCast(self));
 

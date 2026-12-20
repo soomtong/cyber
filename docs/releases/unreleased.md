@@ -17,6 +17,10 @@
 - 몸체가 있는 `#[extern]` 함수(C가 콜백으로 부르는 Cyber 함수)를 Cyber에서 직접 부르면 C 진입점을 VM 호스트 함수처럼 불러
   메시지 없는 'error: EvalError'나 crash, 몸체에 루프가 있으면 멈춤이 났다(N-104). 이제 직접 호출은 VM에서 몸체를 바로
   부른다. 반환이 없는 몸체는 C 연결 코드가 깨져 'Failed to compile c source.' panic이 났다(N-105). 이제 컴파일된다.
+- `#[extern]` 함수를 `spawn` · `fiber`의 진입점으로 쓰면(`spawn c_func(x)`) 'integer does not fit in destination type' panic이
+  났다(N-106). 이제 C 함수를 그 스레드 · fiber에서 부른다.
+- `spawn ... .await()` 뒤 C 콜백이 대부분 실행에서 segfault했다(N-107). `await`가 spawn 작업을 기다리는 스레드에서 직접 돌린
+  뒤 현재 스레드 표시를 되돌리지 않았다.
 
 ### 동시성
 

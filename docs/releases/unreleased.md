@@ -11,3 +11,9 @@
   'Internal error: the code generator does not cover ...' 컴파일 오류다(컴파일러 결함이니 보고해 달라). 레지스터 배정을 모두
   시도해도 넘치는 함수 프레임은 전과 같은 'The function's locals and temporaries are too large...' 오류다
   (`docs/decisions/project_mid_ir.md`).
+
+### FFI
+
+- 몸체가 있는 `#[extern]` 함수(C가 콜백으로 부르는 Cyber 함수)를 Cyber에서 직접 부르면 C 진입점을 VM 호스트 함수처럼 불러
+  메시지 없는 'error: EvalError'나 crash, 몸체에 루프가 있으면 멈춤이 났다(N-104). 이제 직접 호출은 VM에서 몸체를 바로
+  부른다. 반환이 없는 몸체는 C 연결 코드가 깨져 'Failed to compile c source.' panic이 났다(N-105). 이제 컴파일된다.

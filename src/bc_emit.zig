@@ -157,7 +157,15 @@ pub fn finishAll(c: *cy.Compiler) !void {
                     return error.Unexpected;
                 },
                 .func => {
-                    const addr: u48 = @intCast(@intFromPtr(c.genSymMap.get(rel.data.func).?.func.static_pc));
+                    const func = rel.data.func;
+                    if (func.type == .extern_) {
+                        // The Cyber body of an extern function (`pushCall`), set by `finishChunk`.
+                        const vm_id = c.genSymMap.get(func).?.extern_func.vm_id;
+                        const addr: u48 = @intCast(@intFromPtr(c.vm.funcSyms.items[vm_id].data.func.pc));
+                        std.mem.writeInt(u48, ptr, addr, .little);
+                        continue;
+                    }
+                    const addr: u48 = @intCast(@intFromPtr(c.genSymMap.get(func).?.func.static_pc));
                     std.mem.writeInt(u48, ptr, addr, .little);
                 },
                 .global => {
@@ -1362,8 +1370,14 @@ pub fn pushCall(c: *cy.Chunk, base: Reg, func: *cy.Func, node: *ast.Node) !void 
             c.buf.setOpArgU48(start + 2, @intCast(@intFromPtr(func.data.hostFunc.ptr)));
         },
         .extern_ => {
-            try c.pushFCode(.call_host, &.{ base, 0, 0, 0 }, node);
-            try c.rt_relocations.append(c.alloc, .{.kind = .func, .pc = start + 2, .data = .{.func = func}});
+            if (func.data.extern_.has_impl) {
+                // A body in Cyber: call it in the VM. Its host entry is the C function made for C callers (N-104).
+                try c.pushFCode(.call, &.{ base, 0, 0, 0 }, node);
+                try c.relocations.append(c.alloc, .{.kind = .func, .pc = start + 2, .data = .{.func = func}});
+            } else {
+                try c.pushFCode(.call_host, &.{ base, 0, 0, 0 }, node);
+                try c.rt_relocations.append(c.alloc, .{.kind = .func, .pc = start + 2, .data = .{.func = func}});
+            }
         },
         .vm_extern_variant => {
             try c.pushFCode(.call_host, &.{ base, 0, 0, 0 }, node);

@@ -648,7 +648,7 @@ fn declareType(c: *Chunk, type_: *cy.Type, w: anytype) !void {
 pub fn genExternToVmFunc(c: *Chunk, w: anytype, func: *cy.Func, node: *ast.Node) !void {
     _ = node;
     const params = func.sig.params();
-    try w.print("{f} {s}(", .{c.typeName(func.sig.ret), c.cFuncName(func)});
+    try w.print("{f} {s}(", .{c.typeNameRet(func.sig.ret), c.cFuncName(func)});
 
     if (params.len > 0) {
         try w.print("{f} p0", .{c.typeName(params[0].get_type())});
@@ -673,11 +673,14 @@ pub fn genExternToVmFunc(c: *Chunk, w: anytype, func: *cy.Func, node: *ast.Node)
         reg += param.get_type().reg_size();
     }
 
-    try w.print("  return *({f}*)host_call_func(t, {}, {});\n", .{
-        c.typeName(func.sig.ret),
-        func.sig.ret.reg_size(),
-        c.compiler.base.genSymMap.get(func).?.extern_func.vm_id,
-    });
+    const vm_id = c.compiler.base.genSymMap.get(func).?.extern_func.vm_id;
+    if (func.sig.ret.id() == bt.Void or func.sig.ret.id() == bt.Never) {
+        try w.print("  host_call_func(t, 0, {});\n", .{vm_id});
+    } else {
+        try w.print("  return *({f}*)host_call_func(t, {}, {});\n", .{
+            c.typeName(func.sig.ret), func.sig.ret.reg_size(), vm_id,
+        });
+    }
     try w.print("}}\n", .{});
 }
 

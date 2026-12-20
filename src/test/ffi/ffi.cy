@@ -149,4 +149,29 @@ fn call_externs(a int, b int, cb Callback) -> int:
 
 t.eq(call_externs(1, 2, add_callback), 9)
 
+-- An extern function with a body is called in the VM from Cyber (N-104): its host entry is the C function made
+-- for C callers. A void body gets C glue that returns nothing (N-105).
+#[extern]
+fn mul_loop(a int, b int) -> int:
+    acc := 0
+    for 0..b |i|:
+        acc += a
+    return acc
+
+global void_sum int = 0
+
+#[extern]
+fn add_void(a int):
+    void_sum += a
+
+fn direct_externs() -> int:
+    add_void(5)
+    return add_callback(1, 2) + mul_loop(6, 7)
+
+t.eq(add_callback(3, 4), 7)
+t.eq(direct_externs(), 45)
+add_void(2)
+t.eq(void_sum, 7)
+t.eq(test_callback(6, 7, mul_loop), 42)
+
 --cytest: pass

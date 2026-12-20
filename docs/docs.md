@@ -9414,6 +9414,22 @@ SDL_Window* SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags fl
 
 An `extern` function is bound by the `c` module, so the `c` module must be loaded: `use c`, or a module that imports it. Otherwise the declaration is a compile error: 'An `#[extern]` function needs the `c` module. Add `use c`.'
 
+An `extern` function with a body is a Cyber function that C can call: its C entry is made at startup, and passing it to a C function as a callback hands over that entry. A call from Cyber runs the body directly in the VM:
+```cy
+type Callback = #[extern] fn(a int, b int) -> int
+
+-- A C function of the library: `int apply(int a, int b, int (*cb)(int, int))`.
+#[extern]
+fn apply(a int, b int, cb Callback) -> int
+
+#[extern]
+fn add(a int, b int) -> int:
+    return a + b
+
+print(add(1, 2))         -- A direct call in the VM.
+print(apply(1, 2, add))  -- C calls `add` through its C entry.
+```
+
 ### `extern` globals.
 An `extern` global is registered for runtime binding. It is declared with the type of the C variable, and the script reads and writes the variable of the library:
 ```cy

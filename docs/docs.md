@@ -3515,6 +3515,30 @@ print(type.name(Tag['warn', .high]))   --> Tag['warn', Lvl.high]
 ```
 Instances are memoized by value: `Tag['a', .low]` and `Tag['a', .low]` are the same type, `Tag['a', .low]` and `Tag['b', .low]` are different types.
 
+An enum parameter can keep a state in the type, so a function that takes only one state checks the order of the steps before the program runs:
+```cy
+type DoorState enum:
+    case closed
+    case open
+
+type Door[const S DoorState]:
+    name str
+
+fn open(d Door[.closed]) -> Door[.open]:
+    return {name = d.name}
+
+fn close(d Door[.open]) -> Door[.closed]:
+    return {name = d.name}
+
+d := close(open(Door[.closed]{name = 'front'}))
+print(type.name(type.of(d)))    --> Door[DoorState.closed]
+```
+Opening a door twice is a compile error:
+```cy
+open(open(d))
+--> error: Expected argument `Door[DoorState.closed]`, found `Door[DoorState.open]`, when calling `fn open(Door[DoorState.closed]) -> Door[DoorState.open]`.
+```
+
 ### Template specialization.
 Wrapping [type evaluation](#type-evaluation) as a type template allows template specialization from template parameters:
 ```cy
@@ -3526,6 +3550,30 @@ type MyContainer[T Any] const:
 
 a := MyContainer[int]{1, 2, 3}
 ```
+
+A `const` parameter can pick the type, so an enum can name type constructors where the language has no higher-kinded types. A function template that takes the same parameter picks its code with `#if`, and a function written over it works for each constructor (`examples/monads.cy` writes `sequence` once for options, lists and results this way):
+```cy
+type Kind enum:
+    case option
+    case list
+
+type App[const K Kind, T Any] const:
+    #if K == .option:
+        return ?T
+    #else:
+        return []T
+
+fn pure[const K Kind, T Any](x T) -> App[K, T]:
+    #if K == .list:
+        return {x}
+    #else:
+        return x
+
+print(type.name(App[.list, int]))    --> []int
+print(pure[.option, int](3))         --> 3
+print(pure[.list, int](3))           --> {3}
+```
+The set of constructors is closed: a new one is a new case of the enum and a new branch in each function.
 
 # Control flow.
 <table><tr>

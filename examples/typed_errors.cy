@@ -32,7 +32,7 @@ fn eval(e &Expr) -> EvalError!int:
             a := eval(&p.l)!
             b := eval(&p.r)!
             if b == 0: return .DivByZero
-            return a / b
+            return a.checked_div(b) ?else return .Overflow
 
 fn lex_int(s str) -> LexError!int:
     if s.len() == 0: return .Empty

@@ -926,6 +926,21 @@ fn (Int[]) checked_mul(right Self) -> ?Self:
         return none
     return res
 
+--| `self / right`, or `none` when `right` is 0 or the quotient does not fit in the type (`Self.min / -1`).
+fn (Int[]) checked_div(right Self) -> ?Self:
+    if right == 0:
+        return none
+    if right == -1:
+        if self == Self.min:
+            return none
+    return self / right
+
+--| `self % right`, or `none` when `right` is 0. The remainder by -1 is 0, also of `Self.min`, as with `%`.
+fn (Int[]) checked_rem(right Self) -> ?Self:
+    if right == 0:
+        return none
+    return self % right
+
 fn (Int[]) umul(right Self) -> Self:
     return (as[Raw[Bits]] self) * (as[Raw[Bits]] right)
 

@@ -81,7 +81,7 @@ Semantics:
 - A negative index `xs[-1]` panics. Use `xs.last()` or `xs[xs.len() - 1]` for the last element.
 - A slice can omit its start or end: `s[..3]`, `s[2..]`. `s[1..3]` excludes the end and `s[1..=3]` includes it. Negative bounds are not allowed. Python's `s[:-1]` is `s[..s.len() - 1]` (`s[..-1]` panics).
 - `xs[5]` out of range panics, and `m[k]` on a missing key panics. `m.get(k)` returns `?V`.
-- Signed integer overflow (`int`, `i32`, `i16`, `i8`) panics with 'Integer overflow.', and a constant that overflows is a compile error. Use `checked_add` (returns `none`) or `wrapping_add` where wrapping is the intent. Division by zero panics.
+- Signed integer overflow (`int`, `i32`, `i16`, `i8`) panics with 'Integer overflow.', and a constant that overflows is a compile error. Use `checked_add` (returns `none`) or `wrapping_add` where wrapping is the intent. Division by zero panics, and `a.checked_div(b)` / `a.checked_rem(b)` return `none` instead (`checked_div` also for `int.min / -1`).
 - A number can contain the digit separator `_`: `1_000_000`, `0xff_ff`.
 - `fiber`, `suspend`, `scope`, `spawn`, `sink`, `const`, `begin`, `as`, `enum` and `trait` are reserved words, like `if` or `for`. Do not use them as variable or function names.
 

@@ -35,6 +35,26 @@ test.eq(i8(127), i8(100).checked_add(i8(27)).?)
 test.eq(true, i8(100).checked_add(i8(28)) == none)
 test.eq(true, i32(46341).checked_mul(i32(46341)) == none)
 
+-- Dividing reports a zero divisor and `min / -1` as `none`. The quotient is cut toward 0.
+test.eq(true, (7).checked_div(0) == none)
+test.eq(true, min.checked_div(-1) == none)
+test.eq(-max, max.checked_div(-1).?)
+test.eq(-3, (7).checked_div(-2).?)
+test.eq(-3, (-7).checked_div(2).?)
+test.eq(min, min.checked_div(1).?)
+test.eq(true, i8(-128).checked_div(i8(-1)) == none)
+test.eq(i8(127), i8(-127).checked_div(i8(-1)).?)
+test.eq(true, i16.min.checked_div(i16(-1)) == none)
+test.eq(true, i32.min.checked_div(i32(-1)) == none)
+test.eq(true, i32(5).checked_div(i32(0)) == none)
+-- The remainder is `none` only for a zero divisor. It has the sign of `self`, and by -1 it is 0, also of `min`.
+test.eq(true, (7).checked_rem(0) == none)
+test.eq(0, min.checked_rem(-1).?)
+test.eq(-1, (-7).checked_rem(2).?)
+test.eq(1, (7).checked_rem(-2).?)
+test.eq(i8(0), i8(-128).checked_rem(i8(-1)).?)
+test.eq(true, i16(3).checked_rem(i16(0)) == none)
+
 -- `Raw` integers wrap: they are bits for masks and memory.
 test.eq(r8(44), r8(200) + r8(100))
 test.eq(r64(0), r64(0xffffffffffffffff) + r64(1))

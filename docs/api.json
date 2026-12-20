@@ -111,6 +111,8 @@
         {"name": "checked_add", "recv": "Int[]", "sig": "checked_add(right Self) -> ?Self", "doc": "`self + right`, or `none` when it does not fit in the type."},
         {"name": "checked_sub", "recv": "Int[]", "sig": "checked_sub(right Self) -> ?Self", "doc": "`self - right`, or `none` when it does not fit in the type."},
         {"name": "checked_mul", "recv": "Int[]", "sig": "checked_mul(right Self) -> ?Self", "doc": "`self * right`, or `none` when it does not fit in the type."},
+        {"name": "checked_div", "recv": "Int[]", "sig": "checked_div(right Self) -> ?Self", "doc": "`self / right`, or `none` when `right` is 0 or the quotient does not fit in the type (`Self.min / -1`)."},
+        {"name": "checked_rem", "recv": "Int[]", "sig": "checked_rem(right Self) -> ?Self", "doc": "`self % right`, or `none` when `right` is 0. The remainder by -1 is 0, also of `Self.min`, as with `%`."},
         {"name": "umul", "recv": "Int[]", "sig": "umul(right Self) -> Self"},
         {"name": "udiv", "recv": "Int[]", "sig": "udiv(right Self) -> Self"},
         {"name": "umod", "recv": "Int[]", "sig": "umod(right Self) -> Self"},

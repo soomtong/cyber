@@ -31,6 +31,11 @@
 4. 감김과 확인은 메서드로 둔다: `wrapping_add` · `wrapping_sub` · `wrapping_mul`, `checked_add` · `checked_sub` · `checked_mul`
    (`?Self`). 연산자(`+%`)는 두지 않았다. 토크나이저 · 파서 · tree-sitter · 포매터가 모두 바뀌고, 쓰는 자리(해시 · 난수)가 드물다.
    saturating · overflowing은 쓸 곳이 생기면 더한다.
+   나눗셈의 `checked_div` · `checked_rem`(2026-12-20)은 `/` · `%`가 panic하는 자리에서 `none`이다: 나누는 수가 0일 때,
+   `checked_div`는 `Self.min / -1`에서도. Rust는 `MIN.checked_rem(-1)`도 `None`이지만 그것은 Rust의 `%`가 panic하기 때문이다.
+   Cyber의 `%`는 결정 2로 0을 주므로 `checked_rem`도 0을 준다. 그래서 `checked_*`는 모두 "연산자가 panic하는 자리에서
+   `none`"이라는 한 규칙이다. 0으로 나누기와 넘침은 둘 다 `none`이라, 둘을 가르려면 0을 먼저 검사한다
+   (`examples/typed_errors.cy`의 `eval`). `wrapping_div`는 쓸 곳이 생기면 더한다.
 5. 컴파일 타임(`cte`)도 같은 결과다: 넘치면 'Integer overflow.' 컴파일 오류(`const k = int.max + 1`). sema의 상수 접기
    (`fold_const_int`)는 넘치는 `int` 식을 접지 않고 남겨 런타임 명령이 panic하게 한다.
 6. 시프트와 비트 연산은 넘침이 없다.

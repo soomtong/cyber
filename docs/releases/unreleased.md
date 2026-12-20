@@ -4,6 +4,13 @@
 사용자에게 보이는 동작이 바뀌는 커밋은 여기에 바로 적고, 언어 규칙이면 `docs/docs.md`에도 같이 적는다.
 전체 발견 이슈 표는 `docs/study/10-findings-register.md`, 컴파일러 한계의 결정은 `docs/decisions/project_compiler_limits.md`.
 
+### 표준 라이브러리
+
+- 부호 있는 정수(`int`, `i32`, `i16`, `i8`)에 `checked_div`와 `checked_rem`(`?Self`)이 늘었다. `/` · `%`가 panic하는
+  자리에서 `none`을 준다: 나누는 수가 0일 때, `checked_div`는 `int.min / -1`에서도. `int.min.checked_rem(-1)`은 `%`처럼 `0`이다
+  (`docs/decisions/project_int_overflow.md` 결정 4). 예제 `typed_errors.cy`의 `eval`은 `int.min / -1`에서 panic할 수 있던 것을
+  `.Overflow`로 돌려주고, `monads.cy`의 `safe_div`는 `checked_div`로 바꿨다.
+
 ### 코드 생성
 
 - 옛 코드 생성 경로(트리 IR에서 바로 바이트코드, `src/bc_gen.zig`)를 지웠다. 소스 빌드의 `-Dmir` 옵션이 없어졌고(`-Dmir=false`를

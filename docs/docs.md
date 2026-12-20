@@ -777,7 +777,23 @@ print(i8(100) + i8(28)) --> panic: Integer overflow.
 const k = int.max + 1  -- error: Integer overflow.
 ```
 Converting a float to an integer with `int(x)` cuts off the fraction (`int(-2.9)` is `-2`). NaN or a float outside of the range of `int` panics with 'The float is NaN or out of the range of `int`.' instead of giving some value, and in a constant it is a compile error. `float(n)` and `int(x)` also work in a constant: `const max = float(MaxYears)`.
-When a result may not fit, ask for it with `checked_add`, `checked_sub` and `checked_mul`, which return `none` instead. Where wrapping is the intent, as in a hash, a checksum or a random number generator, write `wrapping_add`, `wrapping_sub` and `wrapping_mul`:
+When a result may not fit, ask for it with `checked_add`, `checked_sub` and `checked_mul`, which return `none` instead. `checked_div` and `checked_rem` return `none` where `/` and `%` panic: for a zero divisor, and `checked_div` also for `int.min / -1`. `int.min.checked_rem(-1)` is `0`, like `%`. To tell a zero divisor from an overflow, check the divisor first:
+```cy
+type DivError error:
+    case DivByZero
+    case Overflow
+
+fn divide(a, b int) -> DivError!int:
+    if b == 0: return .DivByZero
+    return a.checked_div(b) ?else return .Overflow
+
+for [][]int{{7, 2}, {7, 0}, {int.min, -1}} |p|:
+    n := divide(p[0], p[1]) !else |err|:
+        print(err)   --> error.DivByZero, then error.Overflow
+        continue
+    print(n)         --> 3
+```
+Where wrapping is the intent, as in a hash, a checksum or a random number generator, write `wrapping_add`, `wrapping_sub` and `wrapping_mul`:
 ```cy
 -- The nth Fibonacci number, or `none` when it does not fit in an `int` (from `fib(93)` on).
 fn fib(n int) -> ?int:

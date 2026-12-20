@@ -14,24 +14,20 @@ fn fmap(o ?%T, f fn(T) -> %U) -> ?U:
     x := o ?else return none
     return f(x)
 
-fn safe_div(a, b int) -> ?int:
-    if b == 0: return none
-    return a / b
-
 fn half_even(n int) -> ?int:
     if n % 2 != 0: return none
     return n / 2
 
 fn calc(x, y int) -> ?int:
-    q := safe_div(x, y) ?else return none
+    q := x.checked_div(y) ?else return none
     h := half_even(q) ?else return none
     return h + 1
 
 print(calc(100, 5))                                              --> 11
 print(calc(100, 0))                                              --> none
-print(bind(safe_div(100, 5), half_even))                         --> 10
-print(fmap(bind(safe_div(100, 5), half_even), |x| 'v=%{x}'))     --> v=10
-print(safe_div(100, 5)?.checked_mul(3))                          --> 60
+print(bind((100).checked_div(5), half_even))                     --> 10
+print(fmap(bind((100).checked_div(5), half_even), |x| 'v=%{x}')) --> v=10
+print((100).checked_div(5)?.checked_mul(3))                      --> 60
 
 -- List: every combination, as a nondeterministic computation.
 

@@ -95,6 +95,7 @@
 - [`cyber doc`](docs/decisions/project_cli_doc.md) — 매뉴얼 · 에이전트 안내 내장
 - [LSP 설계](docs/specs/2026-11-12-lsp-design.md) — `cyber-lsp`, 단계와 절별 기록, 서버 작업 뒤 접두사 퍼징 다시
 - [누수는 테스트 실패](docs/decisions/project_test_leak_checks.md) — 케이스마다 `SafeAllocator`(F-153)
+- [테스트 할당자 스택 0프레임](docs/decisions/project_test_alloc_stack_traces.md) [검토] — Debug 테스트 시간의 87%가 `SafeAllocator` 스택 캡처, CI 영향
 - [`regex`](docs/decisions/project_std_regex.md) — Rust `regex` 기준, Pike VM, ripgrep 차분 퍼징
 - [`peg`](docs/decisions/project_std_peg.md) — LPeg `re` 부분집합, LPeg 차분 퍼징
 - [`time`](docs/decisions/project_std_time.md) — 타입 넷, 시스템 zoneinfo, Python 차분 시험

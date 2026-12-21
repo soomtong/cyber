@@ -2804,6 +2804,7 @@ print(a != b)       --> {false, true}
 ```
 Without the `!=` method, `a != b` is the error '`!=` negates `==`, which returns `[]bool` here, not `bool`. Declare a `!=` method for the type of the left operand.'.
 A `!=` method that returns `bool` is an error: '`!=` is the negation of `==` when `==` returns `bool`. Declare `!=` only for an `==` that returns another type.'. It could disagree with `==`.
+A type that declares `!=` uses it for every `a != b`, so it declares a `!=` overload for each `==` overload that returns a mask. An `==` overload that returns `bool` is then negated by hand: `!(a == 1)`. A type that can not be copied declares `!=` with borrows, like the other comparison operators.
 
 Special operators have their own name. This example overloads the `index` operator and the `set index` operator:
 ```cy

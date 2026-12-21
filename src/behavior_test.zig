@@ -250,6 +250,7 @@ fn test_functions(run: *Runner) void {
     run.case("types/op_method_ne.cy");
     run.case("types/op_method_ne_mask_error.cy");
     run.case("types/op_method_ne_bool_error.cy");
+    run.case("types/op_method_ne_nocopy_error.cy");
     run.case("types/op_method_nocopy_value_error.cy");
     run.case("functions/call_recursive.cy");
     run.case("functions/call_static_lambda_incompat_arg_error.cy");

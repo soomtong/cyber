@@ -13,7 +13,7 @@ f()
 --panic: Cannot borrow `ys[0][0]` while a call or a loop up the stack borrows `xs` exclusively, which shares its memory.
 --
 --[trace]
---core:7396:16 @borrow_mark:
+--core:7397:16 @borrow_mark:
 --    return {id=@borrow_push(addr, size, ex, local, what)}
 --               ^
 --@MainPath():6:14 f:

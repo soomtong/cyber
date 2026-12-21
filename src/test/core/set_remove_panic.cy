@@ -5,7 +5,7 @@ s.remove(5)
 --panic: Missing value 5
 --
 --[trace]
---core:3636:9 Set.remove:
+--core:3637:9 Set.remove:
 --        panic('Missing value %{x}')
 --        ^
 --@MainPath():2:1 main:

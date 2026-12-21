@@ -6,10 +6,10 @@ for r.step_by(-1) |i|:
 --panic: Expected a step of 1 or more, found -1.
 --
 --[trace]
---core:6423:9 @range_step[int]:
+--core:6424:9 @range_step[int]:
 --        panic('Expected a step of 1 or more, found %{k}.')
 --        ^
---core:6401:50 Range.step_by:
+--core:6402:50 Range.step_by:
 --    return {start=self.start, end=self.end, step=@range_step(k)}
 --                                                 ^
 --@MainPath():2:5 main:

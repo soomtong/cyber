@@ -1667,10 +1667,11 @@ fn (&&Slice[]) @lit_push(val T):
     #if type.managed(T):
         (as[Ptr[int]] self.ptr)[-1] = self._len
 
---| Copies the next part of a large literal into the room that `@lit_new` made.
+--| Moves the next part of a large literal into the room that `@lit_new` made. The compiler does not destruct the
+--| part after.
 fn (&&Slice[]) @lit_push_span(span [&]T):
     n := self._len + span.length
-    self.ptr[self._len..n].init(as span)
+    @memcpy(as (self.ptr + self._len), as span.base, type.size(T) * span.length)
     self._len = n
     #if type.managed(T):
         (as[Ptr[int]] self.ptr)[-1] = n

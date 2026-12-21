@@ -72,6 +72,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   - [x] `task verify` 16단계 통과, 기본 모델 서브에이전트 리뷰 반영(템플릿 인스턴스의 'too large' 위치, 낡은 문서)
   - [x] 늦은 Fable 리뷰(2026-12-20): 아래 "늦은 Fable 리뷰" 절
 
+## 완료된 작업 (2026-12-21: N-120, 예제 `tree_size.cy`)
+
+- [x] N-120: `undef`로 선언한 관리 타입 지역은 첫 대입 전까지 값 없음(`aa460ec8`, push됨)
+- [x] 예제 `tree_size.cy`(재귀 `s.spawn` 디렉터리 크기, `Scope.new()` + `timeout` + `join`), docs.md 관용구 두 개
+- [ ] 열림 N-122: 깊은 `s.spawn`에서 deadline이 아래 단계에 늦게 닿음(조상 취소 체인 제안). 사용자 결정 대기
+- [ ] 열림 N-123: `for xs |d|: d.f = v`가 조용히 복사본만 고침, `|&&d|` 없음. 사용자 결정 대기
+
 ## 완료된 작업 (2026-12-21: `s.spawn` 2단계, 협력 취소)
 
 결정 `project_scope_spawn.md`("2단계 구현 기록", 미결정 1을 panic으로 정함). 오류 · 데드라인 · `abort`에서 scope가 스레드를

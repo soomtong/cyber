@@ -1953,6 +1953,7 @@ test "Compile." {
     try compileCase("../examples/copy_tree.cy");
     try compileCase("../examples/bulk_rename.cy");
     try compileCase("../examples/dup_finder.cy");
+    try compileCase("../examples/tree_size.cy");
     try compileCase("../examples/whois.cy");
     try compileCase("../examples/port_scanner.cy");
     try compileCase("../examples/site_checker.cy");

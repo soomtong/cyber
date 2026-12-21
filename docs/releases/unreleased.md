@@ -100,3 +100,7 @@
   - `Scope.active()`가 끝나지 않은 스레드도 센다. 블록 이름을 `start` · `active` 밖에서 쓸 때의 오류 문구가 `s.spawn(...)`을 더해
     'the block uses `s` other than in `s.start(...)`, `s.spawn(...)` and `s.active()`, ...'로 바뀌었다.
   - `spawn`은 키워드지만 메서드 이름과 `.` 뒤 이름으로는 쓸 수 있다(`fn (&T) spawn(...)`, `s.spawn`).
+  - 예제 `tree_size.cy`: `du -d1 | sort -h`처럼 디렉터리 트리의 크기를 세며, `-split` 단계까지 하위 디렉터리마다 `s.spawn`
+    스레드를 띄워 블록 안에서 합친다. `-timeout`은 `Scope.new()`의 deadline으로 스캔 전체를 취소한다. ReleaseSafe에서
+    `/Library`(파일 10만 개)가 한 스레드보다 캐시가 찬 상태에서 1.32초 → 1.05초, 빈 상태에서 3.99초 → 1.04초다. 깊은
+    트리에서 바깥 deadline이 아래 단계 스레드에 늦게 닿는 한계가 남았다(아래 스레드는 제 부모가 기다릴 때 취소된다).

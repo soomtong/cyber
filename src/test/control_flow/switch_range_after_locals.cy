@@ -62,4 +62,28 @@ f := fn(x r64) -> int:
 test.eq(5, f(0))
 test.eq(1, f(9))
 
+-- A bodyless case that falls through to a range case, an `i8` control and a nested `switch`.
+fn narrow(n i8) -> str:
+    switch n:
+        case -1:
+            s := 'minus'
+            return s
+        case 0
+        case 1..10:
+            switch n:
+                case 5:
+                    k := 'five'
+                    return k
+                case 6..7: return 'inner %{n}'
+                else: return 'small %{n}'
+        case -128..-2: return 'neg'
+        else: return 'big'
+
+test.eq('minus', narrow(-1))
+test.eq('small 0', narrow(0))
+test.eq('five', narrow(5))
+test.eq('inner 7', narrow(7))
+test.eq('neg', narrow(-128))
+test.eq('big', narrow(127))
+
 --cytest: pass

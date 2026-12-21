@@ -120,8 +120,8 @@ fn demo() -> !void:
     u := measure(dir, 3, time.seconds(10))!
     -- The temporary directory differs on every run.
     u.path = '.'
-    for 0..u.subdirs.len() |i|:
-        u.subdirs[i].path = u.subdirs[i].path[dir.len() + 1..]
+    for u.subdirs |&&d|:
+        d.path = d.path[dir.len() + 1..]
     show(&u, 10)
     os.remove_dir_all(dir)!
 

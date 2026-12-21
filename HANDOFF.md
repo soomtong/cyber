@@ -77,7 +77,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - [x] N-120: `undef`로 선언한 관리 타입 지역은 첫 대입 전까지 값 없음(`aa460ec8`, push됨)
 - [x] 예제 `tree_size.cy`(재귀 `s.spawn` 디렉터리 크기, `Scope.new()` + `timeout` + `join`), docs.md 관용구 두 개
 - [x] N-122: 조상 취소 체인(`FutureSyncState.parent`), 먼저 취소된 future의 `await`는 취소를 기다림
-- [ ] N-123: `|&&d|` 캡처 추가 + 복사 캡처 필드 대입 오류(사용자 결정 2026-12-21)
+- [x] N-123: `|&&d|` 캡처 추가 + 복사 캡처 필드 대입 오류(사용자 결정 2026-12-21). 파서 풀기(`desugarForExBorrow`), `Local.elem_copy`
 
 ## 완료된 작업 (2026-12-21: `s.spawn` 2단계, 협력 취소)
 

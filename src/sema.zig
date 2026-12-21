@@ -172,6 +172,10 @@ pub const Local = struct {
     /// write) counts as giving it one (N-120).
     undef_init: bool = false,
 
+    /// The capture of `for xs |x|` that copies an element of a list. Assigning a field of it is an error: the
+    /// element would not change, and `|&&x|` changes it in place (N-123).
+    elem_copy: bool = false,
+
     /// If this local holds a borrow, the owning local it borrows from (`cy.NullId` otherwise).
     /// Set by `bindBorrowLocal`, released by `popLocals2` and on reassignment.
     parent_local: LocalId,

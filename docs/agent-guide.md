@@ -42,6 +42,7 @@ Syntax. Each line is Python, then the Cyber form.
 - `def f(a, b):` becomes `fn f(a, b int) -> int:`. Parameter types and the return type are required. Group equal types as `a, b int`.
 - `elif c:` becomes `else c:` (not `else if`)
 - `for x in xs:` becomes `for xs |x|:`. With the index: `for xs |i, x|:` (the index comes first)
+- `x` is a copy: `x.field = v` is a compile error. To change the elements in place write `for xs |&&x|: x.field = v` (`x.* += 1` for numbers). `xs` is a variable or a field path, not a call or a global
 - `for x in ['a', 'b']:` becomes `for {'a', 'b'} |x|:`
 - `for i in range(n):` becomes `for 0..n |i|:` (end excluded). `0..=n` includes the end. `n..>0` counts down.
 - `f"{x}"` becomes `'%{x}'` interpolation. Expressions work: `'%{a + b}'`

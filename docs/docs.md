@@ -3820,6 +3820,24 @@ for arr |i, &val|:
 ```
 Iteration by borrow is required when the element type can not be copied. `Array` and `Slice` support it. A type supports it by declaring `next_borrow(idx &int) -> scope ?&T` next to `next`. The iterable is borrowed during the loop, so it can not be modified in the loop body.
 
+`&&` before the name borrows each element exclusively (`&&T`), so the body changes the elements in place:
+```cy
+type Dir:
+    path str
+    bytes int
+
+dirs := []Dir{{path='/data/a', bytes=10}, {path='/data/b', bytes=20}}
+for dirs |&&d|:
+    d.path = d.path[6..]    -- 'a', 'b'
+    d.bytes *= 2
+
+for nums |i, &&n|:
+    n.* += i                -- An element that is no struct is written through `.*`.
+```
+`for xs |&&x|:` is `for 0..xs.len() |i|:` with `x := &&xs[i]` at the start of the body, and the element stays borrowed to the end of the body. So `xs` is a variable or a field path of one (`for self.items |&&x|:`, a `&&[]T` parameter); another iterable is the parse error '`|&&x|` changes the elements of a variable or of a field (`for xs |&&x|:`, `for self.items |&&x|:`). Keep the list in a variable first.' It is a list (`[]T`, `Array[T]`), a vector or a span; a map or an iterator is the compile error '`|&&x|` changes the elements of a list or a vector in place, and `Map[str, int]` is not one. Iterate it with `|x|` or `|&x|`.' A list that a global holds is changed by index instead (`for 0..G.len() |i|: G[i].n = 1`): a call in the body could move its elements. The body can not change, read or loop over the list itself while an element is borrowed ('Expected exclusive access. There is another active borrow to `xs`.', 'Cannot borrow `xs`. There is an active exclusive borrow to it.'), so `|&&|` loops nest over different lists, not over a list of lists. Like a hand-written borrow, it can not be nested with an exclusive borrow of another field of the same receiver: the outer loop copies (`for self.sizes |s|:`) or uses an index.
+
+A field of the each variable of a list or a vector is not assigned: the copy would change and the element would not. `for dirs |d|: d.path = 'x'` (also `d.n += 1`) is the compile error '`d` is a copy of the element, and this changes only the copy. Write `|&&d|` to change the elements in place, or assign the copy to a new variable.' An element of a vector field is a field too (`d.v[0] = 1`). Assigning the whole variable (`d = Dir{...}`, after which its fields can change) and a copy in a new variable (`e := d`, then `e.path = 'x'`) are allowed, and so are a write through a reference in the element (`d.p.n = 1` with `p ^Node`) and an element of a list field (`d.items[0] = 1`), which share their memory with the element. A method that changes its receiver (`d.grow()` of `&&self`) and an explicit borrow (`p := &&d`) are not checked.
+
 An iterator can fail. When `next` returns `!?T`, an error ends the loop and runs the `else` block after the body, with the error in its optional `|err|` capture. The block is required: the error is handled where the loop is written. An iterator that ends without an error skips it:
 ```cy
 p := os.cmd({'tail', '-n', '20', 'app.log'}).start()!

@@ -1598,6 +1598,15 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/for_iter_cursor.cy");
     run.case("control_flow/for_iter_unsupported_error.cy");
     run.case("control_flow/for_iter_borrow_unsupported_error.cy");
+    run.case("control_flow/for_iter_ex_borrow.cy");
+    run.case("control_flow/for_iter_ex_borrow_call_error.cy");
+    run.case("control_flow/for_iter_ex_borrow_push_error.cy");
+    run.case("control_flow/for_iter_copy_field_error.cy");
+    run.case("control_flow/for_iter_copy_vector_error.cy");
+    run.case("control_flow/for_iter_copy_list_field_error.cy");
+    run.case("control_flow/for_iter_ex_borrow_shrink_error.cy");
+    run.case("control_flow/for_iter_ex_borrow_global_error.cy");
+    run.case("control_flow/for_iter_ex_borrow_map_error.cy");
     run.case("control_flow/for_iter_borrowed_iterable.cy");
     run.case("control_flow/for_iter_else.cy");
     run.case("control_flow/multi_assign.cy");

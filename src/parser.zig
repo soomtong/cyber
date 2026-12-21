@@ -2929,6 +2929,107 @@ pub const Parser = struct {
         return self.reportErrorAtSrc("To declare a typed variable, write `var {} {} = {}`.", &.{v(name), v(type_src), v(value)}, name_tok.pos());
     }
 
+    /// `for xs |&&x|:` changes the elements in place: it is `for 0..xs.len() |i|:` with `x := &&xs[i]` first in the
+    /// body and `_ = x` last, so the element stays borrowed through the body and the body can not change `xs`. `xs` is
+    /// read for each iteration, so it is a place without calls: a variable or a field of one (`self.items`). The
+    /// checker sees the loop as `ex_iterable` (`sema_stmt`).
+    fn desugarForExBorrow(self: *Parser, iterable: *ast.Node, each: *ast.Node, count: ?*ast.Node, stmts: []*ast.Node,
+        else_stmt: ?*ast.CatchStmt, ct: bool, start: u32) !*ast.Node {
+        const pos = self.tokenPos(start);
+        if (ct) {
+            return self.reportErrorAtSrc("`|&&x|` can not be used in a compile-time loop.", &.{}, each.pos());
+        }
+        if (else_stmt != null) {
+            return self.reportErrorAtSrc("`|&&x|` iterates the elements of a list, which can not fail: remove the `else` block.", &.{}, each.pos());
+        }
+        if (!isPlainPlace(iterable)) {
+            return self.reportErrorAtSrc("`|&&x|` changes the elements of a variable or of a field (`for xs |&&x|:`, `for self.items |&&x|:`). Keep the list in a variable first.", &.{}, iterable.pos());
+        }
+        const name = each.cast(.ex_borrow).child;
+        if (name.type() != .ident) {
+            return self.reportErrorAtSrc("Expected a variable name after `&&`.", &.{}, name.pos());
+        }
+        if (std.mem.eql(u8, placeRootName(iterable), name.cast(.ident).name.slice())) {
+            return self.reportErrorAtSrc("The element can not have the name of the list it is in: name it differently.", &.{}, name.pos());
+        }
+        // The nodes that the source does not have are placed on the `for` keyword, so a hover or a message on `xs` or
+        // `x` finds those. The hidden index of an inner loop hides the one of an outer loop.
+        const index = count orelse try self.ast.newNodeErase(.ident, .{
+            .src = self.ast.src_id,
+            .pos = pos,
+            .name = .{ .ptr = "for#i", .len = 5 },
+        });
+        const len_name = try self.ast.newNodeErase(.ident, .{
+            .src = self.ast.src_id,
+            .pos = pos,
+            .name = .{ .ptr = "len", .len = 3 },
+        });
+        const len_call = try self.ast.newNodeErase(.callExpr, .{
+            .callee = try self.ast.newNodeErase(.accessExpr, .{ .left = iterable, .right = len_name }),
+            .args = .{ .ptr = undefined, .len = 0 },
+            .hasNamedArg = false,
+            .end = iterable.end(),
+        });
+        const zero = try self.ast.newNodeErase(.decLit, .{
+            .src = self.ast.src_id,
+            .pos = pos,
+            .value = .{ .ptr = "0", .len = 1 },
+        });
+        const index_args = try self.ast.node_alloc.alloc(*ast.Node, 1);
+        index_args[0] = index;
+        const elem = try self.ast.newNodeErase(.index_expr, .{
+            .left = iterable,
+            .args = .{ .ptr = index_args.ptr, .len = 1 },
+            // Its source runs to the end of the capture: a message about `x` shows `xs |&&x`.
+            .end = name.end(),
+        });
+        const decl = try self.ast.newNodeErase(.var_decl, .{
+            .name = name,
+            .typeSpec = null,
+            .right = try self.ast.newNodeErase(.ex_borrow, .{ .child = elem, .pos = each.pos() }),
+            .pos = each.pos(),
+        });
+        // `_ = x`, as the parser reads it.
+        const keep = try self.ast.newNodeErase(.var_decl, .{
+            .name = try self.ast.newNodeErase(.void_lit, .{ .src = self.ast.src_id, .pos = name.pos() }),
+            .typeSpec = null,
+            .right = name,
+            .pos = name.pos(),
+        });
+        const body = try self.ast.node_alloc.alloc(*ast.Node, stmts.len + 2);
+        body[0] = decl;
+        @memcpy(body[1 .. stmts.len + 1], stmts);
+        body[stmts.len + 1] = keep;
+        return self.ast.newNodeErase(.for_range_stmt, .{
+            .stmts = body,
+            .start = zero,
+            .end = len_call,
+            .end_inclusive = false,
+            .increment = true,
+            .step = null,
+            .ex_iterable = iterable,
+            .each = index,
+            .pos = pos,
+        });
+    }
+
+    fn placeRootName(node: *ast.Node) []const u8 {
+        return switch (node.type()) {
+            .ident => node.cast(.ident).name.slice(),
+            .accessExpr => placeRootName(node.cast(.accessExpr).left),
+            else => "",
+        };
+    }
+
+    /// A variable or a field path of one (`a`, `a.b.c`): reading it twice runs no code.
+    fn isPlainPlace(node: *ast.Node) bool {
+        return switch (node.type()) {
+            .ident => true,
+            .accessExpr => node.cast(.accessExpr).right.type() == .ident and isPlainPlace(node.cast(.accessExpr).left),
+            else => false,
+        };
+    }
+
     fn reportForSwapError(self: *Parser, token: Token) anyerror {
         return self.reportErrorAtSrc("Expected a variable name in `|x|`. The values come first and the name goes in `|x|`: `for {a, b} |x|:`.", &.{}, token.pos());
     }
@@ -3073,7 +3174,7 @@ pub const Parser = struct {
                 each = (try self.parseExpr(.{})) orelse {
                     return self.reportError("Expected each clause.", &.{});
                 };
-                if (each.?.type() != .ident and each.?.type() != .borrow) {
+                if (each.?.type() != .ident and each.?.type() != .borrow and each.?.type() != .ex_borrow) {
                     return self.reportForSwapError(token);
                 }
             }
@@ -3104,6 +3205,9 @@ pub const Parser = struct {
 
         const stmts = try self.parseSingleOrIndentedBodyStmts();
         const else_stmt = try self.parseForElse(ct);
+        if (each != null and each.?.type() == .ex_borrow) {
+            return self.desugarForExBorrow(expr, each.?, count, stmts, else_stmt, ct, start);
+        }
         var res = try self.ast.newNodeErase(.for_iter_stmt, .{
             .iterable = expr,
             .each = each,

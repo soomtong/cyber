@@ -20,6 +20,9 @@ const sema_move = cy.sema_move;
 
 fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, op_assign: bool, node: *ast.Node) !void {
     var rec = try c.semaExpr(left.left, .{});
+    // An element of a vector in the copy (`d.v[0] = 1`); a list shares its buffer, so `d.items[0] = 1` changes the
+    // element's list.
+    if (rec.type.kind() == .vector) try checkElemCopyWriteNode(c, left.left, node);
     // An element of an array value that is not a place (`mk().v[1] = 5`, a call result): the write would be lost.
     if (rec.type.kind() == .vector and (!rec.addressable or isHeldOperand(c, rec))) {
         return c.reportErrorFmt("Cannot assign to an element of a temporary value. Assign the value to a variable first.", &.{}, left.left);
@@ -136,6 +139,65 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     }
 }
 
+/// `d.n = 1` of `for xs |d|` changes the copy of an element, not the element: an error that points to `|&&d|`
+/// (N-123). A write through a pointer in the copy (`d.p.n`) changes what the element points to, and `d = ...` assigns
+/// the capture as a whole.
+/// `checkElemCopyWrite` for the receiver of a field assignment, before the assignment analyzes it: a field path of the
+/// copy (`d.items = ...`, `d.v.n = 1`).
+fn checkElemCopyWriteNode(c: *cy.Chunk, rec_n: *ast.Node, node: *ast.Node) !void {
+    var root = rec_n;
+    while (root.type() == .accessExpr) root = root.cast(.accessExpr).left;
+    if (root.type() != .ident or c.semaProcs.items.len == 0) return;
+    const entry = c.proc().var_cache_entries.get(c.nodeString(root)) orelse return;
+    if (entry.type != .local) return;
+    const id = entry.data.local.varId;
+    if (!c.varStack.items[id].elem_copy) return;
+    // A step through a pointer (`d.p.n` with `p ^N`) leaves the copy.
+    var t = c.varStack.items[id].decl_t;
+    var cur = rec_n;
+    var path: [16]*ast.Node = undefined;
+    var n: usize = 0;
+    while (cur.type() == .accessExpr and n < path.len) : (n += 1) {
+        path[n] = cur.cast(.accessExpr).right;
+        cur = cur.cast(.accessExpr).left;
+    }
+    if (n == path.len) return;
+    while (n > 0) {
+        n -= 1;
+        switch (t.kind()) {
+            .pointer, .borrow, .ex_borrow => return,
+            else => {},
+        }
+        if (t.kind() != .struct_t) return;
+        const name = c.nodeString(path[n]);
+        var next: ?*cy.Type = null;
+        for (t.cast(.struct_t).fields()) |field| {
+            if (std.mem.eql(u8, field.sym.head.name(), name)) next = field.type;
+        }
+        t = next orelse return;
+    }
+    switch (t.kind()) {
+        .pointer, .borrow, .ex_borrow => return,
+        else => {},
+    }
+    return reportElemCopyWrite(c, id, node);
+}
+
+fn checkElemCopyWrite(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !void {
+    const local = rec.recParentLocal() orelse return;
+    if (local >= c.varStack.items.len or !c.varStack.items[local].elem_copy) return;
+    switch (rec.type.kind()) {
+        .pointer, .borrow, .ex_borrow => return,
+        else => {},
+    }
+    return reportElemCopyWrite(c, local, node);
+}
+
+fn reportElemCopyWrite(c: *cy.Chunk, local: sema.LocalId, node: *ast.Node) anyerror {
+    const name = c.varStack.items[local].name();
+    return c.reportErrorFmt("`{}` is a copy of the element, and this changes only the copy. Write `|&&{}|` to change the elements in place, or assign the copy to a new variable.", &.{v(name), v(name)}, node);
+}
+
 fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_: sema.ExprResult, access_right_n: *ast.Node, access_right_name: []const u8, right: *ast.Node, opts: AssignOptions, node: *ast.Node) anyerror!void {
     if (rec_.resType == .sym) {
         const right_sym = try c.getResolvedSymOrFail(rec_.data.sym, access_right_name, access_right_n);
@@ -155,6 +217,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
         }
     }
 
+    try checkElemCopyWrite(c, rec_, node);
     // `hr.n = 1` of `hr &&^H` assigns through every reference like `hr.*.n = 1` (N-10).
     const rec = try sema_expr.derefToOneRef(c, rec_, rec_n);
     var type_ = rec.type.getBaseType();
@@ -847,6 +910,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
         .accessExpr => {
             const left = left_n.cast(.accessExpr);
 
+            try checkElemCopyWriteNode(c, left.left, node);
             // A value that `semaMultiStmt` evaluated is read from its hidden local, not analyzed again from its node.
             if (!opts.rhsOpAssignBinExpr and !isPlaceSubst(c, right) and try sema_call.reuseMemberSliceBuffer(c, left_n, right, node)) {
                 try sema_local.popLocals(c, var_start, node);
@@ -950,6 +1014,8 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
             if (leftRes.resType == .value_local) {
                 const id = leftRes.data.value_local;
                 const svar = &c.varStack.items[id];
+                // A value assigned as a whole is no copy of an element (`checkElemCopyWrite`).
+                svar.elem_copy = false;
                 if (svar.inner.local.isParam and svar.decl_t.isObjectLike()) {
                     // TODO: Ref types are not managed until the param is mutated.
                     //       The existing ref should not be released. Instead register a param copy alias.

@@ -573,6 +573,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     /// The name of the capture when the loop of a `scope` function iterates a place behind a
                     /// reference that the caller does not check (`sema_alias.deepIterable`).
                     deep_capture: ?[]const u8 = null,
+                    /// The name of the capture when it copies an element of a list (`Local.elem_copy`).
+                    elem_capture: ?[]const u8 = null,
                 };
 
                 // Loop block.
@@ -592,6 +594,16 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                                     id -= 1;
                                     if (std.mem.eql(u8, c_.varStack.items[id].name(), name)) {
                                         cy.sema_alias.noteDeepCapture(c_, @intCast(id));
+                                        break;
+                                    }
+                                }
+                            }
+                            if (data.elem_capture) |name| {
+                                var id = c_.varStack.items.len;
+                                while (id > c_.block().varStart) {
+                                    id -= 1;
+                                    if (std.mem.eql(u8, c_.varStack.items[id].name(), name)) {
+                                        c_.varStack.items[id].elem_copy = true;
                                         break;
                                     }
                                 }
@@ -726,6 +738,13 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     const copies = std.mem.eql(u8, next_name, "next") and
                         (iterable_init.type.isInstanceOf(c.sema.vector_tmpl) or sema.isSpanLike(c, iterable_init.type));
                     const elem_of: ?sema.LocalId = if (copies) iterable_v.id else null;
+                    // `|&&x|` changes the elements of a list or of a vector in place, so a write to a field of the
+                    // copy is a mistake.
+                    if (each_n != null and stmt.each.?.type() == .ident and std.mem.eql(u8, next_name, "next") and
+                        (copies or iterable_init.type.isInstanceOf(c.sema.slice_tmpl) or iterable_init.type.isInstanceOf(c.sema.array_tmpl)))
+                    {
+                        closure_data.elem_capture = c.nodeString(each_n.?);
+                    }
                     _ = try semaIfUnwrapBlock2(c, next, node, each_n, elem_of, S.body, &closure_data, outer, true, @ptrCast(stmt));
                 }
                 restoreMoves(c, c.block().moves_start);
@@ -745,6 +764,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             const wrap = try pushLoopWrap(c, node);
             const var_start = c.varStack.items.len;
 
+            if (stmt.ex_iterable) |iterable| try checkExIterable(c, iterable);
             var range_start = try c.semaExprTarget(stmt.start, c.sema.i64_t);
             if (range_start.type.kind() != .int) {
                 return c.reportError("Expected integer type.", stmt.start);
@@ -1544,6 +1564,28 @@ fn semaElseIfBlock(c: *cy.Chunk, block: *ast.ElseIfBlock, outer: usize, is_last:
             &cond_moves_end, node);
     }
     return semaIfBlock2(c, block.cond, block.stmts, outer, is_last, end_reachable, if_stmt, null, node);
+}
+
+/// `xs` of `for xs |&&x|` is a list or a vector that the program can borrow in place: not a map or an iterator, whose
+/// `len` and index the loop would call, and not a list that a global holds, whose elements a call in the body could
+/// move (N-47).
+fn checkExIterable(c: *cy.Chunk, iterable: *ast.Node) !void {
+    const res = try c.semaExprSkipSym(iterable, .{});
+    var t = res.type;
+    if (t.getRefLikeChild()) |child| t = child;
+    const list = t.kind() == .vector or t.isInstanceOf(c.sema.slice_tmpl) or t.isInstanceOf(c.sema.array_tmpl) or
+        sema.isSpanLike(c, t);
+    if (!list) {
+        const name = try c.sema.allocTypeName(res.type);
+        defer c.alloc.free(name);
+        return c.reportErrorFmt("`|&&x|` changes the elements of a list or a vector in place, and `{}` is not one. Iterate it with `|x|` or `|&x|`.", &.{v(name)}, iterable);
+    }
+    var root = res.ir;
+    while (root.code == .field) root = root.cast(.field).rec;
+    if (root.code == .global) {
+        const place = c.nodeString(iterable);
+        return c.reportErrorFmt("`|&&x|` can not change the elements of `{}` in place: a global holds it, and a call in the loop could move them. Write each element by its index: `for 0..{}.len() |i|: {}[i].n = 1`.", &.{v(place), v(place), v(place)}, iterable);
+    }
 }
 
 /// For `unwrap_or`, `unwrap_or_block`.

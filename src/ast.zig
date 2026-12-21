@@ -915,6 +915,8 @@ pub const ForRangeStmt = struct {
     end_inclusive: bool,
     /// `k` of `for (a..b).step_by(k)`, or `null` for a step of 1.
     step: ?*Node = null,
+    /// `xs` of `for xs |&&x|`, which the parser writes as this loop over the indexes (`desugarForExBorrow`).
+    ex_iterable: ?*Node = null,
     stmts: []*Node,
     pos: u32,
 };

@@ -29,6 +29,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 ## 다음 할 일
 
 - [ ] 사용자 결정 대기 항목(아래 절) 중 다음 예제 범주. 또는 0.5.13 릴리스(`docs/dev-notes.md` 릴리스 절차)
+- [ ] CI Windows(gnu · msvc) Debug 실패: `concurrency/scope_spawn_cancel.cy` · `_deep.cy` · `_cmd.cy`. Latest Build가
+  `Cancel the threads of a scope where they wait`(run 50722935245)부터 계속 실패. `_cmd`는 Windows 임시 경로를 bash에 넘겨
+  `C:UsersRUNNER~1...a.cmd: No such file`(백슬래시 사라짐). Windows PC로 재현(`reference-windows-test-pc`)
 - [ ] `s.spawn` 남은 한계(`project_scope_spawn.md` N-122 절): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도
   블록 뒤 코드가 돈다. 취소 중 `@deinit`이 그 전에 띄운 스레드를 `await`하면 panic(의도, 문서화)
 - [ ] N-123 남은 한계: 람다 안의 복사 캡처 필드 쓰기, `&&self` 메서드 호출, 명시 빌림(`p := &&d`)은 검사하지 않음. 같은

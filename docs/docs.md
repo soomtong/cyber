@@ -1858,9 +1858,12 @@ v[0] = {'z'}   --> panic: Cannot change `v[0]` while a local borrows `xs[0][0]`,
 The check is by the elements a slice sees, not by the one element: writing another element of the copy panics too, as
 writing another element through the same name is a compile error. A `&&` call panics even when the method changes nothing
 that is managed. Reordering (`sort`, `reverse`), resizing (a shared buffer is copied first) and replacing the whole
-variable (`xs = {...}`) free no element and pass. Not covered: a slice reached through an index that is not a constant or
-a variable (`t := &xs[f()][0][0]` marks only `xs`), a borrow assigned in an inner block to a variable declared outside it
-(the mark ends with the block), and a borrow passed to a call with `&` while the callee writes through another copy.
+variable (`xs = {...}`) free no element and pass. A statement that keeps a borrow and changes its index local
+(`t, i = &rows[i][0], 1`) is a compile error: change the index in another statement. Not covered: a slice reached through
+an index that is not a constant, a string or a variable (`t := &xs[f()][0][0]` marks only `xs`), a write into a slice
+that a call returned (`id(xs)[0] = v`), a borrow assigned in an inner block to a variable declared outside it (the mark
+ends with the block), a borrow that a `scope` function returns from below its argument (`first(&rows)` returning
+`&rows[0][0]`), and a borrow passed to a call with `&` while the callee writes through another copy.
 ```cy
 xs := []int{1, 2}
 ys := xs

@@ -1582,6 +1582,7 @@ pub const StmtMark = struct {
     global_branch: usize,
     global_created: usize,
     slice_created: usize,
+    local_writes: usize,
 };
 
 /// A branch value that borrows a place of a global itself (`Chunk.alias_global_created`).
@@ -1600,6 +1601,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .global_branch = c.alias_global_branch.items.len,
         .global_created = c.alias_global_created.items.len,
         .slice_created = c.alias_slice_created.items.len,
+        .local_writes = c.ir.local_writes.items.len,
     };
 }
 
@@ -1613,6 +1615,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_global_branch.items.len = @min(c.alias_global_branch.items.len, m.global_branch);
     c.alias_global_created.items.len = @min(c.alias_global_created.items.len, m.global_created);
     c.alias_slice_created.items.len = @min(c.alias_slice_created.items.len, m.slice_created);
+    c.ir.local_writes.items.len = @min(c.ir.local_writes.items.len, m.local_writes);
 }
 
 /// Records that the statement keeps the borrow `init` of `owner` in the local `target`.
@@ -1727,7 +1730,7 @@ fn refAnchored(place: *ir.Expr) bool {
 /// change through another name (`b := a`, then `b.* << 1`) panics while the borrow is alive (`AliasHold`).
 pub fn endStmtHolds(c: *cy.Chunk, m: StmtMark) !void {
     defer resetStmt(c, m);
-    try holdPending(c, m.pending, m.created, m.global_created, m.slice_created);
+    try holdPending(c, m.pending, m.created, m.global_created, m.slice_created, m.local_writes);
 }
 
 /// Marks the places behind a reference that the capture `target` of `if (e) |r|:` or `while (e) |r|:` borrows
@@ -1738,12 +1741,12 @@ pub fn holdCapture(c: *cy.Chunk, target: sema.LocalId, init: *ir.Expr) !void {
     defer c.alias_pending.items.len = start;
     try keepLocalBorrow(c, target, cy.NullId, init);
     // The borrows that the head wrote, not those of the statements around it.
-    try holdPending(c, start, c.alias_stmt_created, c.alias_stmt_global_created, c.alias_stmt_slice_created);
+    try holdPending(c, start, c.alias_stmt_created, c.alias_stmt_global_created, c.alias_stmt_slice_created, c.alias_stmt_local_writes);
 }
 
 /// `endStmtHolds` for the borrows kept from `pending` on. `created` is where the borrows that the statement wrote
 /// start (`keptPlaces`).
-fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usize, slice_created: usize) !void {
+fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usize, slice_created: usize, writes: usize) !void {
     // The marks that this statement made, by the borrow that they mark. Another local that keeps the same borrow
     // (`r, k := &&a.*[0], 1` keeps it in `_multi` and in `r`) shares the mark.
     var made: std.ArrayListUnmanaged(struct { node: *ast.Node, first: sema.LocalId }) = .empty;
@@ -1786,7 +1789,7 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
             }
         }
         try checkHoldOutlives(c, p, firsts.items);
-        try holdSliceBuffers(c, p, slice_created);
+        try holdSliceBuffers(c, p, slice_created, writes);
     }
 }
 
@@ -2370,8 +2373,11 @@ fn sliceBufferArgs(c: *cy.Chunk, slice: *ir.Expr, unsubst: bool, node: *ast.Node
 }
 
 /// Whether `expr` is a path that `cloneSlicePath` can copy and that reads the same place again: fields,
-/// dereferences, unwraps and the elements of slices (`@index_addr`) at a constant or a local index.
-fn slicePath(c: *cy.Chunk, expr: *ir.Expr) bool {
+/// dereferences, unwraps and the elements of slices and the values of maps (`@index_addr`) at an index that is a
+/// constant, a string literal or a local. A local that the statement assigned or borrowed exclusively from
+/// `c.ir.local_writes[writes..]` on can hold another index by the time the path is read again (`t, i = &xs[i][0], 1`);
+/// `writes` null is a path read at once.
+fn slicePath(c: *cy.Chunk, expr: *ir.Expr, writes: ?usize) bool {
     var cur = expr;
     while (true) {
         switch (cur.code) {
@@ -2385,8 +2391,16 @@ fn slicePath(c: *cy.Chunk, expr: *ir.Expr) bool {
                 if (call.numArgs != 2 or !std.mem.eql(u8, call.func.name(), "@index_addr")) return false;
                 const idx = call.args[1];
                 switch (idx.code) {
-                    .const64, .const8 => {},
-                    .local => if (liveLocalOfIr(c, idx.cast(.local).id) == null) return false,
+                    .const64, .const8, .string => {},
+                    .local => {
+                        const id = idx.cast(.local).id;
+                        if (liveLocalOfIr(c, id) == null) return false;
+                        if (writes) |start| {
+                            for (c.ir.local_writes.items[@min(start, c.ir.local_writes.items.len)..]) |w| {
+                                if (w == id) return false;
+                            }
+                        }
+                    },
                     else => return false,
                 }
                 cur = call.args[0];
@@ -2409,6 +2423,7 @@ fn cloneSlicePath(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr
             args[1] = switch (idx.code) {
                 .const64 => try c.ir.newExpr(.const64, idx.type, idx.node, .{ .val = idx.cast(.const64).val }),
                 .const8 => try c.ir.newExpr(.const8, idx.type, idx.node, .{ .val = idx.cast(.const8).val }),
+                .string => try c.ir.newExpr(.string, idx.type, idx.node, idx.cast(.string).*),
                 else => try c.ir.newExpr(.local, idx.type, idx.node, .{ .id = idx.cast(.local).id }),
             };
             return c.ir.newExpr(.call, expr.type, node, .{ .func = call.func, .numArgs = 2, .args = args.ptr });
@@ -2448,8 +2463,13 @@ fn liveSlicePath(c: *cy.Chunk, expr: *ir.Expr) bool {
 /// Checks before a write that frees an element of the managed slice `slice` (`xs[0] = v`, `xs[0].tags = {}`) that no
 /// local, call or loop borrows into the elements it sees. A copy or a range of the slice (`ys := xs`, `v := xs[0..1]`)
 /// shares the buffer, and the borrow checker counts borrows by name (N-61).
-pub fn checkSliceWrite(c: *cy.Chunk, slice: *ir.Expr, node: *ast.Node) !void {
-    if (!isManagedSlice(c, slice.type) or !slicePath(c, slice)) return;
+pub fn checkSliceWrite(c: *cy.Chunk, slice_: *ir.Expr, node: *ast.Node) !void {
+    if (!isManagedSlice(c, slice_.type)) return;
+    // A slice that can not be read again (`v[k - 1]`) is checked by the nearest slice that holds it and can (`v`):
+    // marking a borrowed place marks the slices on its path too (`holdSliceBuffers`), so a copy of one of them
+    // overlaps the mark of the outer one.
+    var slice = slice_;
+    while (!slicePath(c, slice, null)) slice = (try sliceOfPlace(c, slice)) orelse return;
     if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);
     const range = try sliceBufferArgs(c, slice, false, node);
     const what = try sema_lit.semaString(c, placeText(c, node), node);
@@ -2489,8 +2509,21 @@ fn markSliceBuffer(c: *cy.Chunk, slice: *ir.Expr, ex: bool, by_local: bool, unsu
 /// For a loop that borrows the elements of a managed slice (`for xs |&x|`), marks them while the loop runs: a write
 /// through a copy of the slice would free the element that the capture points to.
 pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
-    if (!isManagedSlice(c, place.type) or !slicePath(c, place)) return;
+    if (!isManagedSlice(c, place.type) or !slicePath(c, place, null)) return;
     _ = try markSliceBuffer(c, place, false, false, false, node, null);
+    try markOuterSlices(c, place, node);
+}
+
+/// Marks, shared, the managed slices whose elements hold the slice `place` (`rows` of `for rows[0] |&r|`), for a loop
+/// over `place`: replacing the element through a copy (`v := rows`, `v[0] = {...}`) would free the slice that the
+/// loop goes over.
+fn markOuterSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
+    var cur = place;
+    while (try sliceOfPlace(c, cur)) |slice| {
+        cur = slice;
+        if (!slicePath(c, slice, null)) continue;
+        _ = try markSliceBuffer(c, slice, false, false, false, node, null);
+    }
 }
 
 /// For `for xs |&&x|`, which the parser writes as `x := &&xs[i]` in a loop over the indexes, marks the elements of
@@ -2501,23 +2534,28 @@ pub fn markExLoopSlice(c: *cy.Chunk, iterable_n: *ast.Node) !bool {
     if (res.type.getRefLikeChild()) |child| {
         res = sema.ExprResult.init(try c.ir.newExpr(.deref, child, iterable_n, .{ .expr = res.ir }), child);
     }
-    if (!isManagedSlice(c, res.type) or !slicePath(c, res.ir)) return false;
+    if (!isManagedSlice(c, res.type) or !slicePath(c, res.ir, null)) return false;
     _ = try markSliceBuffer(c, res.ir, true, false, false, iterable_n, null);
-    try c.alias_loop_slices.append(c.alloc, .{ .slice = res.ir, .var_start = @intCast(c.varStack.items.len) });
+    try markOuterSlices(c, res.ir, iterable_n);
+    try c.alias_loop_slices.append(c.alloc, .{
+        .slice = res.ir, .var_start = @intCast(c.varStack.items.len), .proc = c.semaProcs.items.len,
+    });
     return true;
 }
 
-/// A managed slice whose elements a loop marks (`markExLoopSlice`). A local declared from `var_start` on, in the
-/// loop, does not mark them again.
+/// A managed slice whose elements a loop marks (`markExLoopSlice`). A local of the same function (`proc`, the depth of
+/// `Chunk.semaProcs`) declared from `var_start` on, in the loop, does not mark them again. A lambda in the loop is
+/// another function: its IR ids start again and can name another local.
 pub const LoopSlice = struct {
     slice: *ir.Expr,
     var_start: u32,
+    proc: usize,
 };
 
 /// Whether a loop around the statement marks the slice `slice` for the local `target` (`LoopSlice`).
 fn loopMarksSlice(c: *cy.Chunk, slice: *ir.Expr, target: sema.LocalId) bool {
     for (c.alias_loop_slices.items) |e| {
-        if (target >= e.var_start and samePath(e.slice, slice)) return true;
+        if (e.proc == c.semaProcs.items.len and target >= e.var_start and samePath(e.slice, slice)) return true;
     }
     return false;
 }
@@ -2531,6 +2569,7 @@ fn samePath(a: *ir.Expr, b: *ir.Expr) bool {
         .captured => a.cast(.captured).idx == b.cast(.captured).idx,
         .const64 => a.cast(.const64).val == b.cast(.const64).val,
         .const8 => a.cast(.const8).val == b.cast(.const8).val,
+        .string => std.mem.eql(u8, a.cast(.string).raw(), b.cast(.string).raw()),
         .field => a.cast(.field).idx == b.cast(.field).idx and samePath(a.cast(.field).rec, b.cast(.field).rec),
         .deref => samePath(a.cast(.deref).expr, b.cast(.deref).expr),
         .unwrap_nz => samePath(a.cast(.unwrap_nz).option, b.cast(.unwrap_nz).option),
@@ -2549,7 +2588,7 @@ fn samePath(a: *ir.Expr, b: *ir.Expr) bool {
 /// place is in (`xs` and `xs[0]` of `t := &xs[0][0][0]`), until no local borrows the owner (`AliasHold`). A write of
 /// an element through a copy of one of them (`ys := xs`, `v := xs[0]`) would free what the borrow points to. A slice
 /// whose path can not be read again after the statement (an index that is not a constant or a local) is not marked.
-fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize) !void {
+fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize) !void {
     var places: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
     defer places.deinit(c.alloc);
     try collectSlicePlaces(c, p.init, &places);
@@ -2564,7 +2603,10 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize) !void {
         var cur = place.place;
         while (try sliceOfPlace(c, cur)) |slice| {
             cur = slice;
-            if (!slicePath(c, slice)) continue;
+            if (!slicePath(c, slice, null)) continue;
+            if (!slicePath(c, slice, writes)) {
+                return c.reportErrorFmt("`{}` keeps a borrow into the elements of a list at an index that the same statement changes, and the list can not be checked after it. Change the index in another statement.", &.{v(placeText(c, place.node))}, place.node);
+            }
             if (!liveSlicePath(c, slice)) continue;
             if (loopMarksSlice(c, slice, p.target)) continue;
             const first: sema.LocalId = @intCast(c.varStack.items.len);

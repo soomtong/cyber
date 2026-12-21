@@ -223,6 +223,7 @@ pub const Chunk = struct {
     /// Where the entries of `alias_global_created` of the innermost statement being analyzed start.
     alias_stmt_global_created: usize = 0,
     alias_stmt_slice_created: usize = 0,
+    alias_stmt_local_writes: usize = 0,
     /// The locals that the branches of the `if` and `switch` expressions and `?else` · `!else` of the statement being
     /// analyzed give their value from (`out = if (c) r else r`): the value is read out of a hidden local.
     alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,

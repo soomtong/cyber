@@ -721,6 +721,11 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_share_nested_panic.cy");
     run.case("memory/slice_share_loop_panic.cy");
     run.case("memory/slice_share_ex_loop_panic.cy");
+    run.case("memory/slice_share_loop_outer_panic.cy");
+    run.case("memory/slice_share_lambda_loop_panic.cy");
+    run.case("memory/slice_share_index_expr_panic.cy");
+    run.case("memory/slice_share_map_panic.cy");
+    run.case("memory/slice_share_index_change_error.cy");
     run.case("memory/multi_decl_temp_borrow_error.cy");
     run.case("memory/alias_scope_else_elem_panic.cy");
     run.case("memory/alias_scope_switch_elem_panic.cy");

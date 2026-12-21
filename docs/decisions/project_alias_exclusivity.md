@@ -638,13 +638,30 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
 | `for xs \|&&e\|` | 31 ms | 31 ms |
 | `for xs \|&e\|` | 41 ms | 41 ms |
 
+### 두 번째 리뷰 (2026-12-22)
+
+Fable이 19abbb92에서 새 구멍 일곱을 재현했다. 고친 것:
+- `for rows[0] |&r|`가 순회 대상만 표시해 `v := rows; v[0] = {...}`가 순회 중인 슬라이스를 해제했다(Debug segfault).
+  루프도 바깥 슬라이스를 공유로 표시한다(`markOuterSlices`).
+- `t, i = &rows[i][0], 1`처럼 같은 문장이 인덱스 지역을 바꾸면 문장 뒤에 다시 읽는 경로가 다른 원소를 가리켰다.
+  `ir.Buffer.local_writes`가 문장이 대입하거나 `&&`로 빌린 지역을 적고, 그런 인덱스를 다시 읽어야 하면 컴파일 오류다.
+  인덱스를 숨은 지역에 담는 방법은 평가 순서를 바꿔야 해 고르지 않았다.
+- `|&&x|` 루프 안 람다의 지역이 IR id가 같아 루프 표시로 오인되어 표시가 빠졌다. `LoopSlice.proc`로 같은 함수만 본다.
+- 다시 읽을 수 없는 슬라이스에 쓰기(`v[k - 1][0].tags = ...`)가 검사 없이 지나갔다. 다시 읽을 수 있는 가장 가까운 바깥
+  슬라이스(`v`)로 검사한다. 빌림 표시가 경로의 바깥 슬라이스도 표시하므로 사본이 겹친다. 거친 쪽 판정이다.
+- 맵 값의 슬라이스(`&m['k'][0][0]`)가 표시되지 않았다. 문자열 상수 인덱스도 다시 읽는 경로로 받는다.
+
 ### 남은 것
 
 - 안전 쪽: 원소 하나의 빌림이 슬라이스가 보는 원소 전체를 표시해 사본의 다른 원소 쓰기도 panic이다(`first := &xs[0];
   rest := xs[1..]; rest[0] = ...`). `&&` 원소 호출은 메서드가 관리형 값을 바꾸지 않아도 panic이다.
-- 구멍: 상수 · 지역이 아닌 인덱스 아래의 슬라이스(`&xs[f()][0][0]`의 `xs[f()]`), 안쪽 블록에서 바깥 지역에 담은 빌림(표시가
-  블록과 함께 끝남, 정적 오류로 막으면 `if better: best = &xs[i]` 같은 흔한 코드가 막힌다), `&` 인자로 넘긴 원소를 callee가
+- 비용 추가(두 번째 리뷰 측정): 루프 안에서 원소 빌림을 지역에 담으면 반복당 약 25 ns(표시 push/pop), 짧은 `|&x|` 루프를
+  여러 번 시작하면 루프당 약 25 ns.
+- 구멍: 호출이 돌려준 슬라이스에 쓰기(`id(xs)[0] = v`, 바깥 슬라이스가 없음), `scope` 함수가 인자 아래에서 돌려준 빌림
+  (`first(&rows)`가 `&rows[0][0]`을 돌려줌, 호출자는 인자 자리만 안다), 상수 · 문자열 · 지역이 아닌 인덱스 아래의
+  슬라이스(`&xs[f()][0][0]`의 `xs[f()]`), 안쪽 블록에서 바깥 지역에 담은 빌림(표시가 블록과 함께 끝남, 정적 오류로 막으면 `if better: best = &xs[i]` 같은 흔한 코드가 막힌다), `&` 인자로 넘긴 원소를 callee가
   다른 사본으로 바꾸는 것, 원소를 `&&`로 받은 callee가 그 안을 빌린 채 다른 사본을 쓰는 것.
 - 테스트: `memory/slice_share`, `slice_share_range_panic`, `slice_share_copy_panic`, `slice_share_arg_panic`,
   `slice_share_ex_elem_panic`, `slice_share_after_ex_panic`, `slice_share_nested_panic`, `slice_share_loop_panic`,
-  `slice_share_ex_loop_panic`.
+  `slice_share_ex_loop_panic`, `slice_share_loop_outer_panic`, `slice_share_index_change_error`,
+  `slice_share_lambda_loop_panic`, `slice_share_index_expr_panic`, `slice_share_map_panic`.

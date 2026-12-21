@@ -67,6 +67,36 @@ fn loop_local() -> int:
         rest = others
     return rest.len()
 
+
+-- Leaving a loop with `break` or the function with `return` ends the marks.
+fn left_loop(xs [][]str) -> str:
+    for xs |&x|:
+        if x.len() > 0:
+            break
+    ys := xs
+    ys[0] = {'z'}
+    return xs[0][0]
+
+fn first_of(xs [][]str) -> str:
+    t := &xs[0][0]
+    return t.*
+
+fn after_return() -> str:
+    xs := [][]str{{'a'}, {'c'}}
+    s := first_of(xs)
+    ys := xs
+    ys[0] = {'z'}
+    return s + xs[0][0]
+
+-- A loop over the elements of an inner slice, then another element of the outer one.
+fn inner_loop() -> int:
+    grid := [][]str{{'a', 'b'}, {'c'}}
+    n := 0
+    for grid[0] |&s|:
+        n += s.len()
+    grid[1] = {'z'}
+    return n + grid[1].len()
+
 t.eq(other_field(), 2)
 t.eq(replace_whole(), 'a'.repeat(30) + 'r')
 t.eq(borrow_ended(), 'az')
@@ -74,5 +104,8 @@ t.eq(plain_elems(), 9)
 t.eq(reorder(), 'a'.repeat(30))
 t.eq(ex_loop(), 'axbx')
 t.eq(loop_local(), 1)
+t.eq(left_loop({{'a'}, {'c'}}), 'z')
+t.eq(after_return(), 'az')
+t.eq(inner_loop(), 3)
 
 --cytest: pass

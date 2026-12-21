@@ -107,18 +107,22 @@
 - partial vector를 찍으면(`print(pv)`, `'%{pv}'`, `dump(pv)`) 원소 대신 타입 이름 `[..3]str`만 나왔다. 이제 `[N]T`처럼 길이까지의
   원소를 찍는다(`{'a', 'b'}`). 또 `pv << x`는 원소를 두 번, `pv.append(x)`는 한 번 복사했다. 이제 값을 그대로 옮긴다(변수를
   넘기면 인자로 넘길 때의 복사 한 번).
-
 - 슬라이스의 사본 · 범위 · 인자가 원소 버퍼를 나눠 가질 때(`ys := xs`, `v := xs[0..1]`, `f(xs)`), 한 이름으로 원소를 바꾸면
   다른 이름으로 빌린 자리가 해제됐다(`t := &xs[0][0]; v := xs[0..1]; v[0] = {...}; print(t.*)`가 해제된 메모리를 읽음, N-61 ·
   N-56). 빌림 검사기는 이름 단위라 못 봤다. 이제 관리형 원소 슬라이스의 원소 빌림을 지역에 담거나 `for xs |&x|` · `|&&x|`로
-  돌면 그 슬라이스가 보는 원소를 실행 시간 표에 적고, 원소 쓰기(`ys[0] = v`, 원소 안의 필드 쓰기)와 원소를 `&&` 인자로 넘기는
-  호출(`ys[0].reset()`)이 겹치면 'Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory: ...' panic이다.
-  검사는 원소 하나가 아니라 슬라이스가 보는 원소 전체 단위라, 사본의 다른 원소를 써도 panic이다(같은 이름의 다른 원소 쓰기가
-  컴파일 오류인 것과 같다). `&&` 호출은 메서드가 관리형 값을 바꾸지 않아도 panic이다. 정렬 · 뒤집기 · 크기 변경 · 변수 통째
-  대입은 원소를 해제하지 않아 그대로 된다. 비용: 관리형 원소 쓰기마다 검사 호출 하나(표가 비면 바로 돌아옴), 원소를 `&&`로
-  넘기는 호출마다 검사 하나(ReleaseFast 마이크로 벤치에서 호출당 약 5 ns). 함께 바뀐 문구: 루프가 `&&`로 표시한 자리의
-  빌림은 'Cannot borrow ... while a call or a loop up the stack borrows ... exclusively, ...'(전에는 'a call up the stack').
-  남은 구멍은 `docs.md` Slices 절 끝에 적었다.
+  돌면 그 슬라이스와 그것을 담은 바깥 슬라이스들이 보는 원소를 실행 시간 표에 적는다. 원소 쓰기(`ys[0] = v`, 원소 안의 필드
+  쓰기)와 원소를 `&&` 인자로 넘기는 호출(`ys[0].reset()`)이 겹치면 'Cannot change `v[0]` while a local borrows `xs[0][0]`,
+  which shares its memory: ...' panic이다. 맵 값의 슬라이스도 상수 키면 표시한다(`&m['k'][0][0]`).
+  - 검사는 원소 하나가 아니라 슬라이스가 보는 원소 전체 단위라, 사본의 다른 원소를 써도 panic이다(같은 이름의 다른 원소 쓰기가
+    컴파일 오류인 것과 같다). `&&` 호출은 메서드가 관리형 값을 바꾸지 않아도 panic이다. 정렬 · 뒤집기 · 크기 변경 · 변수 통째
+    대입은 원소를 해제하지 않아 그대로 된다.
+  - 새 컴파일 오류: 빌림을 지역에 담는 문장이 그 인덱스 지역도 바꾸면(`t, i = &rows[i][0][0], 1`) '`rows[i][0][0]` keeps a
+    borrow into the elements of a list at an index that the same statement changes, ...'.
+  - 비용(ReleaseFast 마이크로 벤치): 관리형 원소 쓰기와 원소를 `&&`로 넘기는 호출마다 검사 하나(호출당 약 5 ns), 원소 빌림을
+    지역에 담을 때마다 표시(반복당 약 25 ns), `for xs |&x|` 루프를 시작할 때마다 표시(루프당 약 25 ns).
+  - 함께 바뀐 문구: 루프가 `&&`로 표시한 자리의 빌림은 'Cannot borrow ... while a call or a loop up the stack borrows ...
+    exclusively, ...'(전에는 'a call up the stack'). 남은 구멍은 `docs.md` Slices 절 끝에 적었다.
+
 ### 제어 흐름
 
 - `for xs |&&x|:`가 원소를 독점 빌림(`&&T`)으로 받아 제자리에서 고친다(N-123): `for dirs |&&d|: d.path = d.path[6..]`. 색인과

@@ -1466,8 +1466,8 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
             if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows it exclusively.", &.{v(what)});
             return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
         }
-        if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a call up the stack borrows it exclusively.", &.{v(what)});
-        return t.ret_panic_fmt("Cannot borrow `{}` while a call up the stack borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
+        if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a call or a loop up the stack borrows it exclusively.", &.{v(what)});
+        return t.ret_panic_fmt("Cannot borrow `{}` while a call or a loop up the stack borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
     }
     const id = t.next_borrow_mark;
     t.next_borrow_mark += 1;

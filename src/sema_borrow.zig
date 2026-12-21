@@ -1398,7 +1398,6 @@ fn otherBorrows(c: *cy.Chunk, local: sema.LocalId) struct { owner: sema.LocalId,
 /// `checkSharedBorrow` for a borrow of `local` (`&local`, `&local.field`).
 pub fn checkSharedBorrowOf(c: *cy.Chunk, local: sema.LocalId, node: *ast.Node) !void {
     const b = otherBorrows(c, local);
-    try checkBufSharesEx(c, b.owner, node);
     if (b.ex > 0) {
         const name = c.varStack.items[b.owner].name();
         return c.reportErrorFmt("Cannot borrow `{}`. There is an active exclusive borrow to it.", &.{v(name)}, node);
@@ -1423,9 +1422,6 @@ pub fn checkExclusiveBorrowOfField(c: *cy.Chunk, local: sema.LocalId, field: u16
         }
     }
     const b = otherBorrows(c, local);
-    // An assignment checks the locals that share the buffer itself (`checkFieldWriteAccess`): replacing the whole
-    // local (`xs = {}`) leaves the buffer to the others.
-    if (!write) try checkBufShares(c, b.owner, field, node);
     if (b.shared == 0 and b.ex == 0) return;
 
     // Some other local borrows from the owner. It is no conflict when it points to the same value as `local` (a copy of
@@ -1462,194 +1458,8 @@ fn isBorrowVia(c: *cy.Chunk, local: sema.LocalId, via: sema.LocalId) bool {
     return false;
 }
 
-/// The place that a `[]T` value shares its element buffer with: a copy or a range of a slice that a live local holds
-/// (`xs` of `ys := xs` and `xs[0..1]`, the field `xs` of `h` in `h.xs` and `h.xs[1..]`), also through a borrow
-/// (`r.xs` of `r := &h` is the field of `h`). Null for any other value (a call result, a literal).
-const BufShare = struct { local: sema.LocalId, field: u16 };
-
-fn bufShareSource(c: *cy.Chunk, expr: sema.ExprResult) ?BufShare {
-    if (!isManagedSlice(c, expr.type)) return null;
-    var field: u16 = sema.borrow_field_whole;
-    var cur = expr.ir;
-    while (true) {
-        switch (cur.code) {
-            .call => {
-                // `@copy(&xs)` of a copy, `Slice.@slice(&xs, ...)` of a range.
-                const call = cur.cast(.call);
-                if (call.numArgs == 0) return null;
-                const name = call.func.name();
-                if (!std.mem.eql(u8, name, "@copy") and !std.mem.eql(u8, name, "@slice")) return null;
-                cur = call.args[0];
-                if (cur.code != .address_of) return null;
-                cur = cur.cast(.address_of).expr;
-                if (!cur.type.isInstanceOf(c.sema.slice_tmpl)) return null;
-            },
-            .field => {
-                const f = cur.cast(.field);
-                field = f.idx;
-                cur = f.rec;
-            },
-            .deref => {
-                cur = cur.cast(.deref).expr;
-                if (!isBorrowType(cur.type)) return null;
-                field = sema.borrow_field_unknown;
-            },
-            .local => {
-                const id = cy.sema_alias.liveLocalOfIr(c, cur.cast(.local).id) orelse return null;
-                if (isBorrowLocal(c, id)) {
-                    const owner = borrowOwnerOf(c, id);
-                    if (owner == id) return null;
-                    return .{ .local = owner, .field = sema.borrow_field_unknown };
-                }
-                if (c.varStack.items[id].decl_t.info.borrow_only) return null;
-                return .{ .local = id, .field = field };
-            },
-            else => return null,
-        }
-    }
-}
-
-/// Whether `type_` is a `[]T` of managed elements. Writing an element of another `[]T` changes it in place and frees
-/// nothing that a borrow can point into.
-fn isManagedSlice(c: *cy.Chunk, type_: *cy.Type) bool {
-    if (!type_.isInstanceOf(c.sema.slice_tmpl)) return false;
-    return type_.sym().instance.?.params[0].asPtr(*cy.Type).isManaged();
-}
-
-/// Records that the `[]T` local `var_idx`, given `init`, shares the element buffer of the local it copies or slices
-/// (`Local.buf_group`). `replace` is a declaration, or an assignment in the block that declared the local: the old
-/// buffer is gone. An assignment in a block inside it keeps the old group, since the block may not run (`if c: v = ys`),
-/// and joins the groups of both.
-pub fn bindBufShare(c: *cy.Chunk, var_idx: sema.LocalId, init: sema.ExprResult, replace: bool, node: *ast.Node) !void {
-    if (!isManagedSlice(c, c.varStack.items[var_idx].decl_t)) return;
-    const src = bufShareSource(c, init) orelse {
-        if (replace) c.varStack.items[var_idx].buf_group = 0;
-        return;
-    };
-    // `xs = xs[1..]` keeps sharing what it shared.
-    if (src.local == var_idx) return;
-    const from = &c.varStack.items[src.local];
-    if (from.buf_group == 0) {
-        // A group number that wraps around can only join unrelated groups, which is safe.
-        c.last_buf_group +%= 1;
-        if (c.last_buf_group == 0) c.last_buf_group = 1;
-        from.buf_group = c.last_buf_group;
-        from.buf_field = src.field;
-    } else if (from.buf_field != src.field) {
-        from.buf_field = sema.borrow_field_unknown;
-    }
-    const group = from.buf_group;
-    if (c.varStack.items[var_idx].buf_group == group) return;
-    try checkLoopBufShare(c, var_idx, group, node);
-    const local = &c.varStack.items[var_idx];
-    if (replace or local.buf_group == 0) {
-        local.buf_group = group;
-        return;
-    }
-    // Join the two groups.
-    const old = local.buf_group;
-    for (c.varStack.items[c.proc().varStart..]) |*l| {
-        if (l.buf_group == old) l.buf_group = group;
-    }
-}
-
-/// The checker goes through a loop body once. A `[]T` local declared before the loop that starts to share a buffer in
-/// the body (`v = xs[0..1]`, `group` is the one it joins) shares it when the next iteration begins, which the pass does
-/// not see: a write through it before the assignment could free what a borrow of `xs` points to. It is an error when a
-/// local declared before the loop is in `group` and the loop names the local again (`checkLoopOwners` for borrows).
-/// A local declared in the loop ends with the iteration, so the next one can not borrow it.
-fn checkLoopBufShare(c: *cy.Chunk, var_idx: sema.LocalId, group: u16, node: *ast.Node) !void {
-    const start = c.proc().block_start;
-    var i = c.semaBlocks.items.len;
-    while (i > start) {
-        i -= 1;
-        const b = c.semaBlocks.items[i];
-        if (!b.loop or var_idx >= b.varStart) continue;
-        if (!sharedBefore(c, var_idx, group, b.varStart)) continue;
-        if (!try loopNamesAgain(c, b.node, var_idx, var_idx)) continue;
-        const name = c.varStack.items[var_idx].name();
-        return c.reportErrorFmt("`{}` starts to share the elements of another slice in this loop, and the loop uses `{}` again: the next iteration could change an element before the checker sees the sharing. Declare `{}` in the loop, or move the value in (`{} = move ys`).", &.{v(name), v(name), v(name), v(name)}, node);
-    }
-}
-
-/// Whether a local declared before `var_start`, other than `var_idx`, is in `group`.
-fn sharedBefore(c: *cy.Chunk, var_idx: sema.LocalId, group: u16, var_start: usize) bool {
-    const start = c.proc().varStart;
-    var k: usize = start;
-    while (k < var_start and k < c.varStack.items.len) : (k += 1) {
-        const l = c.varStack.items[k];
-        if (k != var_idx and l.type == .local and l.buf_group == group) return true;
-    }
-    return false;
-}
-
-/// A write that can free an element of the `[]T` buffer of `owner` (`xs[0] = {...}`, `&&xs`) also frees what a borrow
-/// taken through another local that shares the buffer points to (`t := &ys[0][0]` of `ys := xs`, `Local.buf_group`).
-/// The borrow checker counts borrows by local, so it is an error while such a local is borrowed.
-fn checkBufShares(c: *cy.Chunk, owner: sema.LocalId, field: u16, node: *ast.Node) !void {
-    const o = c.varStack.items[owner];
-    if (o.buf_group == 0) return;
-    if (borrowFieldsDisjoint(field, o.buf_field)) return;
-    const start = c.proc().varStart;
-    for (c.varStack.items[start..], start..) |other, i| {
-        if (i == owner or other.buf_group != o.buf_group or other.type != .local) continue;
-        if (@as(usize, other.active_borrows) + other.active_ex_borrows == 0) continue;
-        if (other.buf_field < sema.borrow_field_whole and !borrowedField(c, @intCast(i), other.buf_field)) continue;
-        return c.reportErrorFmt("Expected exclusive access. `{}` shares its elements with `{}`, and there is an active borrow to `{}`.", &.{v(o.name()), v(other.name()), v(other.name())}, node);
-    }
-}
-
-/// Whether the place `expr` is in an element of a `[]T` (`xs[0]`, `h.xs[0].tags`), whose buffer other locals can share.
-fn throughSliceElem(c: *cy.Chunk, expr: *ir.Expr) bool {
-    var cur = expr;
-    while (true) {
-        switch (cur.code) {
-            .field => cur = cur.cast(.field).rec,
-            .deref => cur = cur.cast(.deref).expr,
-            .address_of => cur = cur.cast(.address_of).expr,
-            .call => {
-                const call = cur.cast(.call);
-                if (call.numArgs == 0) return false;
-                var rec = call.args[0];
-                if (rec.code == .address_of) rec = rec.cast(.address_of).expr;
-                if (rec.type.isInstanceOf(c.sema.slice_tmpl)) return true;
-                const idx = call.func.sig.scope_param_idx;
-                if (idx == cy.NullU8 or idx >= call.numArgs) return false;
-                cur = call.args[idx];
-            },
-            else => return false,
-        }
-    }
-}
-
-/// A borrow of `owner` can not be taken while another local that shares its buffer is borrowed exclusively
-/// (`r := &&ys[0]` of `ys := xs`, then `&xs[0][0]`): a write through that borrow could free it.
-fn checkBufSharesEx(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !void {
-    const o = c.varStack.items[owner];
-    if (o.buf_group == 0) return;
-    const start = c.proc().varStart;
-    for (c.varStack.items[start..], start..) |other, i| {
-        if (i == owner or other.buf_group != o.buf_group or other.type != .local) continue;
-        if (other.active_ex_borrows == 0) continue;
-        return c.reportErrorFmt("Cannot borrow `{}`. It shares its elements with `{}`, and there is an active exclusive borrow to `{}`.", &.{v(o.name()), v(other.name()), v(other.name())}, node);
-    }
-}
-
-/// Whether a local borrows the field `field` of `owner`, or a part of it that is not known.
-fn borrowedField(c: *cy.Chunk, owner: sema.LocalId, field: u16) bool {
-    for (c.varStack.items[c.proc().varStart..]) |l| {
-        if (l.parent_local != owner) continue;
-        if (!borrowFieldsDisjoint(field, l.borrow_field)) return true;
-    }
-    for (c.borrow_loans.items) |loan| {
-        if (loan.owner == owner) return true;
-    }
-    return false;
-}
-
 /// A shared borrow (`&a`, `&self`) is not allowed while a local holds an exclusive borrow of the owner.
 pub fn checkSharedBorrow(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !void {
-    try checkBufSharesEx(c, owner, node);
     if (c.varStack.items[owner].active_ex_borrows > 0) {
         const name = c.varStack.items[owner].name();
         return c.reportErrorFmt("Cannot borrow `{}`. There is an active exclusive borrow to it.", &.{v(name)}, node);
@@ -1658,7 +1468,6 @@ pub fn checkSharedBorrow(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !vo
 
 /// An exclusive borrow (`&&a`, `&&self`) is not allowed while a local holds any borrow of the owner.
 pub fn checkExclusiveBorrow(c: *cy.Chunk, owner: sema.LocalId, node: *ast.Node) !void {
-    try checkBufShares(c, owner, sema.borrow_field_whole, node);
     const local = c.varStack.items[owner];
     if (local.active_borrows > 0 or local.active_ex_borrows > 0) {
         return c.reportErrorFmt("Expected exclusive access. There is another active borrow to `{}`.", &.{v(local.name())}, node);
@@ -1680,19 +1489,7 @@ pub fn checkFieldWriteAccess(c: *cy.Chunk, left: sema.ExprResult, field_idx: ?u1
     if (field == sema.borrow_field_whole) {
         if (field_idx) |idx| field = idx;
     }
-    // Replacing a slice that shares its buffer (`h.xs = {}` of `w := h.xs`) leaves the buffer to the others. Writing
-    // inside an element (`xs[0].tags = {}`) changes the buffer.
-    if (throughSliceElem(c, left.ir)) try checkBufShares(c, borrowOwnerOf(c, local), field, node);
     return checkExclusiveBorrowOfField(c, local, field, true, node);
-}
-
-/// `checkWriteAccess` for an assignment that destructs an element of the container `rec` (`xs[0] = v`). The element of
-/// a slice is in a buffer that other locals can share (`checkBufShares`).
-pub fn checkIndexWriteAccess(c: *cy.Chunk, rec: sema.ExprResult, node: *ast.Node) !void {
-    if (rec.type.isInstanceOf(c.sema.slice_tmpl) or throughSliceElem(c, rec.ir)) {
-        if (rec.recParentLocal()) |local| try checkBufShares(c, borrowOwnerOf(c, local), borrowField(c, rec), node);
-    }
-    return checkWriteAccess(c, rec, node);
 }
 
 /// A borrow assigned to a local can not come from a value that dies before the local does.

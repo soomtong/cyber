@@ -11,7 +11,7 @@ h := g
 h.*.walk()
 
 --cytest: panic
---panic: Cannot borrow `g.xs` while a call up the stack borrows `h.*` exclusively, which shares its memory.
+--panic: Cannot borrow `g.xs` while a call or a loop up the stack borrows `h.*` exclusively, which shares its memory.
 --
 --[trace]
 --@MainPath():7:9 H.walk:

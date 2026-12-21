@@ -594,31 +594,57 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   지역의 같은 back-edge는 N-46. `borrow_pending`의 `owner = NullId` 항목은 모든 독자가 건너뜀을 확인, 오탐 못 찾음.
 
 
-## 버퍼를 나눠 가진 슬라이스 지역 (2026-12-22, findings N-61, N-56의 일부)
+## 버퍼를 나눠 가진 슬라이스의 실행 시간 표시 (2026-12-22, findings N-61, N-56)
 
-`[]T` 사본 · 범위는 원소 버퍼를 나눠 갖는데(`project_slice_append_aliasing.md` 결정 4) 빌림 검사기는 이름 단위로 셌다.
-그래서 `t := &xs[0][0]; v := xs[0..1]; v[0] = {...}; print(t.*)`가 통과하고 해제된 메모리를 읽었다. 쓰기 시 복사나 버퍼
-단위 실행 시간 표시는 고르지 않았다. 원소 쓰기마다 참조 카운트 검사가 붙고, 지역만 거치는 코드는 표를 건드리지 않는다는
-결정 1과 어긋난다. 대신 같은 함수 안에서 정적으로 따라갈 수 있는 사본만 묶는다.
+`[]T` 사본 · 범위 · 인자는 원소 버퍼를 나눠 갖는데(`project_slice_append_aliasing.md` 결정 4) 빌림 검사기는 이름 단위로
+셌다. 그래서 `t := &xs[0][0]; v := xs[0..1]; v[0] = {...}; print(t.*)`가 통과하고 해제된 메모리를 읽었다.
 
-- 묶음: `Local.buf_group`(0은 없음)과 `Local.buf_field`(공유 버퍼를 든 필드, `w := h.xs`의 `h`). 선언 · 지역 대입의 오른쪽이
-  지역 슬라이스의 사본이나 범위면(`@copy(&xs)`, `Slice.@slice(&xs, ...)`, 필드 경로, 빌림 지역을 거치면 그 주인) 같은 번호를
-  준다(`sema_borrow.bindBufShare`). 선언 블록의 대입은 묶음을 바꾸고, 안쪽 블록의 대입은 블록이 돌지 않을 수 있어 두 묶음을
-  합친다. `xs = xs[1..]`은 그대로다.
-- 원소가 관리형인 슬라이스만 묶는다. `[]int` 원소 쓰기는 제자리라 빌린 자리를 해제하지 않는다. 처음에는 모든 슬라이스를
-  묶었다가 core의 정렬(`merged := other; other = order`)이 루프 검사에 걸렸다.
-- 검사(`checkBufShares`): 원소 쓰기(`checkIndexWriteAccess`, 원소 안의 필드 쓰기는 `throughSliceElem`)와 `&&` 빌림
-  (`checkExclusiveBorrow` · `checkExclusiveBorrowOf`)은 같은 묶음의 다른 지역이 빌려져 있으면 오류다. 반대로 공유 빌림
-  (`checkSharedBorrow` · `checkSharedBorrowOf`)은 다른 지역이 `&&`로 빌려져 있으면 오류다(`checkBufSharesEx`). 지역 · 필드
-  전체를 바꾸는 대입(`xs = {}`, `h.xs = {}`)은 옛 버퍼가 사본에 남아 검사하지 않는다. `buf_field`와 다른 필드의 빌림
-  (`n := &h.n`)은 겹치지 않는다.
-- 루프: 단일 패스라 루프 앞에서 선언한 지역이 루프 안에서 묶음에 들면 다음 반복의 앞 문장이 그것을 못 본다(N-46과 같은
-  모양). 새로 든 묶음에 루프 앞 지역이 있고 루프가 그 지역을 다시 부르면 오류(`checkLoopBufShare`). 루프 안에서 선언한
-  지역만 있는 묶음은 반복이 끝나면 사라지므로 통과한다(예제 `dup_finder.cy`의 `rest = others`). `move`로 옮긴 값은 원래 지역이
-  죽어 묶지 않는다.
-- 크기: `buf_group`을 `u16`(넘치면 돌아가 무관한 묶음이 합쳐질 뿐, 안전 쪽)으로 두어 `Local`이 기존 패딩에 들어간다(88바이트).
-- 남은 것(N-56): 함수 인자로 넘긴 사본(`tk(&xs[0].tags[0], xs)`의 callee가 `es[0] = ...`), 구조체에 담은 사본(`H{xs=xs}`),
-  함수가 돌려준 사본, 전역 슬라이스의 사본(`es := G.es`). 안전 쪽 오탐: 필드를 통째로 바꾼 뒤에도 묶음이 남는다
-  (`w := h.xs; t := &w[0][0]; h.xs = {...}; h.xs[0] = ...`).
-- 테스트: `memory/slice_share`, `slice_share_range_write_error`, `slice_share_copy_write_error`, `slice_share_ex_arg_error`,
-  `slice_share_after_ex_error`, `slice_share_field_error`, `slice_share_loop_error`.
+### 버린 안: 정적 묶음 (커밋 500a6faf, 되돌림)
+
+같은 함수의 슬라이스 지역을 사본 · 범위 관계로 묶어(`Local.buf_group`) 원소 쓰기 · `&&`를 함께 검사했다. Fable 리뷰가 같은
+함수 안에서도 통과하는 꼴 여섯을 재현했다: `move`로 옮긴 값(오류 문구가 권한 수정이 검사를 껐다), 따라가지 못한 오른쪽 값이
+묶음을 지움, `if` · `switch` 식 · 다중 선언 · 옵션 캡처, 메서드 안 `w := self.xs`, `r.* = xs`, 원소 사본 `row := rows[0]`.
+루프는 단일 패스라 읽기와 쓰기를 가리지 못해 창(window) 패턴 같은 정상 코드가 오류였다. 함수 인자 · 구조체 · 반환값은 처음부터
+못 닿았다. 사용자 결정(2026-12-22): 실행 시간 주소 표시로 간다.
+
+### 결정
+
+- 단위는 슬라이스가 보는 원소 전체다: `xs.ptr`부터 `xs._len * size(T)`까지. 인덱스 없이 다시 읽을 수 있어 문장이 끝난 뒤
+  표시할 수 있고, 빌림 검사기의 단위(이름 전체)와 같다. 원소가 관리형인 슬라이스만 다룬다(관리형이 아니면 제자리 쓰기).
+- 표시(`sema_alias.holdSliceBuffers`): 문장이 원소 빌림을 지역에 담으면(`keepLocalBorrow`가 모은 것) 빌린 자리에서 뿌리까지
+  지나는 관리형 슬라이스마다 `_mark` 지역을 둔다(`t := &zs[0][0][0]`은 `zs`와 `zs[0]`). 경로는 필드 · `.*` · `.?` · 상수나
+  지역 인덱스의 `@index_addr`만 다시 읽는다(`slicePath`, `cloneSlicePath`). 다른 인덱스(`xs[f()]`) 아래의 슬라이스는 건너뛴다.
+  `if` 식처럼 숨은 지역에서 읽은 값은 그 문장이 쓴 원소 빌림(`Chunk.alias_slice_created`)으로 찾는다. 끝은 기존 `AliasHold`
+  (주인을 빌린 지역이 없어지면, 아니면 블록 끝)와 같다.
+- 루프: `for xs |&x|`는 루프 동안 공유 표시 하나(`markLoopSlice`). `for xs |&&x|`는 파서가 `x := &&xs[i]`로 푸는데, 반복마다
+  표시하면 ReleaseFast에서 2.8배 느려져 루프 앞에서 독점 표시 하나를 두고(`markExLoopSlice`) 루프 안의 같은 경로 표시는
+  건너뛴다(`Chunk.alias_loop_slices`). 복사 캡처(`for xs |x|`)는 표시하지 않는다(캡처가 사본이라 안전).
+- 검사: 원소 쓰기는 그 원소를 담은 슬라이스(잎에 가장 가까운 것)가 보는 범위로 `@borrow_check`. `@set_index` 경로는 수신자
+  슬라이스로(`checkSliceWrite`), `@index_addr` · 필드 · `p.*` 쓰기는 `checkWrite` 안에서(`checkSliceElemWrite`).
+- 원소를 `&&` 인자 · 수신자로 스크립트 함수에 넘기면(`ys[0].reset()`) 표시 대신 검사 하나. 표시(push/pop)는 원소 수신자
+  호출(`xs[i].get()`)을 3배 느리게 해 버렸다. 그래서 `&` 인자는 표시하지 않는다.
+- builtin 모듈이 raw 포인터로 버퍼 원소를 쓰는 곳(`reverse`의 `buf[i] = buf[j]`, `Slice.@set_index`의 `self.ptr[idx] = val`)은
+  기존 포인터 쓰기 검사를 건너뛴다. 버퍼 표시가 생기며 처음 겹치게 됐고, 프로그램의 쓰기는 쓴 자리에서 이미 검사했다.
+  템플릿 인스턴스 본문은 다른 청크에서 분석되어 노드의 원본 청크로 판정한다.
+- 문구: 루프가 `&&`로 표시한 자리도 있어 독점 표시와 겹친 빌림은 'a call or a loop up the stack'.
+
+### 비용 (ReleaseFast, 3백만 회, 2026-12-22)
+
+| 꼴 | 전 | 후 |
+| --- | --- | --- |
+| `xs[i] = s` (관리형 원소 쓰기) | 77 ms | 61 ms |
+| `xs[i].bump()` (`&&` 원소 수신자) | 30 ms | 46 ms |
+| `xs[i].get()` (`&` 원소 수신자) | 30 ms | 30 ms |
+| `for xs \|&&e\|` | 31 ms | 31 ms |
+| `for xs \|&e\|` | 41 ms | 41 ms |
+
+### 남은 것
+
+- 안전 쪽: 원소 하나의 빌림이 슬라이스가 보는 원소 전체를 표시해 사본의 다른 원소 쓰기도 panic이다(`first := &xs[0];
+  rest := xs[1..]; rest[0] = ...`). `&&` 원소 호출은 메서드가 관리형 값을 바꾸지 않아도 panic이다.
+- 구멍: 상수 · 지역이 아닌 인덱스 아래의 슬라이스(`&xs[f()][0][0]`의 `xs[f()]`), 안쪽 블록에서 바깥 지역에 담은 빌림(표시가
+  블록과 함께 끝남, 정적 오류로 막으면 `if better: best = &xs[i]` 같은 흔한 코드가 막힌다), `&` 인자로 넘긴 원소를 callee가
+  다른 사본으로 바꾸는 것, 원소를 `&&`로 받은 callee가 그 안을 빌린 채 다른 사본을 쓰는 것.
+- 테스트: `memory/slice_share`, `slice_share_range_panic`, `slice_share_copy_panic`, `slice_share_arg_panic`,
+  `slice_share_ex_elem_panic`, `slice_share_after_ex_panic`, `slice_share_nested_panic`, `slice_share_loop_panic`,
+  `slice_share_ex_loop_panic`.

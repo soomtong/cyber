@@ -1,6 +1,6 @@
 use t 'test'
 
--- What the shared elements of slices still allow (N-61).
+-- What copies of a slice that share its elements still allow (N-61).
 type H:
     n  int
     xs [][]str
@@ -13,12 +13,13 @@ fn other_field() -> int:
     w[0] = {'z'}
     return n.* + w[0].len()
 
--- Replacing the whole slice leaves the old elements to the range.
+-- Replacing the whole slice leaves the old elements to the copy.
 fn replace_whole() -> str:
     xs := [][]str{{'a'.repeat(30), 'b'}, {'c'}}
     v := xs[0..1]
     t := &v[0][0]
     xs = {{'q'}}
+    xs[0] = {'r'}
     return t.* + xs[0][0]
 
 -- The borrow ends before the write.
@@ -38,18 +39,25 @@ fn plain_elems() -> int:
     v[0] = 9
     return t.*
 
--- Buffers swapped with `move` in a loop share nothing.
-fn swap_moved() -> str:
-    order := []str{'b', 'a'}
-    other := []str{'', ''}
-    for 0..3 |i|:
-        other[0] = order[1]
-        merged := move other
-        other = move order
-        order = move merged
-    return order[0]
+-- Reordering the elements frees nothing.
+fn reorder() -> str:
+    xs := [][]str{{'a'.repeat(30)}, {'b'}, {'c'}}
+    t := &xs[0][0]
+    v := xs
+    v.reverse()
+    v.sort(|a, b| a[0] < b[0])
+    return t.*
 
--- A slice declared in the loop ends with the iteration.
+-- `for xs |&&x|` marks the elements once; a borrow after the loop is free again.
+fn ex_loop() -> str:
+    xs := [][]str{{'a'}, {'b'}}
+    for xs |&&row|:
+        row.* = {row.*[0] + 'x'}
+    ys := xs
+    t := &ys[0][0]
+    return t.* + xs[1][0]
+
+-- A capture borrowed from a slice declared in a loop ends with the iteration.
 fn loop_local() -> int:
     var rest []str = {'a', 'b', 'c'}
     while rest.len() > 1:
@@ -60,10 +68,11 @@ fn loop_local() -> int:
     return rest.len()
 
 t.eq(other_field(), 2)
-t.eq(replace_whole(), 'a'.repeat(30) + 'q')
+t.eq(replace_whole(), 'a'.repeat(30) + 'r')
 t.eq(borrow_ended(), 'az')
 t.eq(plain_elems(), 9)
-t.eq(swap_moved(), 'a')
+t.eq(reorder(), 'a'.repeat(30))
+t.eq(ex_loop(), 'axbx')
 t.eq(loop_local(), 1)
 
 --cytest: pass

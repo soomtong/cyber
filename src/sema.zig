@@ -208,12 +208,6 @@ pub const Local = struct {
     /// A hidden local that a branch expression put its result in and that its read moved out of
     /// (`sema_expr.takeHiddenResult`). A pending read of it holds it in place (`sema_move.seqHold`).
     branch_result: bool = false,
-    /// The `[]T` locals that can share one element buffer have the same group (`sema_borrow.bindBufShare`), 0 for none:
-    /// a copy or a range of a slice (`ys := xs`, `v := xs[0..1]`, `w := h.xs`). A write to an element through one of
-    /// them frees what a borrow taken through another can point to (N-61).
-    buf_group: u16 = 0,
-    /// The field of this local that holds the shared buffer (`h` of `w := h.xs`), or `borrow_field_whole`.
-    buf_field: u16 = borrow_field_whole,
 
     stack_idx: u32,
 

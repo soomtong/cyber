@@ -262,6 +262,9 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_global_created = c.alias_stmt_global_created;
     c.alias_stmt_global_created = mark.global_created;
     defer c.alias_stmt_global_created = saved_global_created;
+    const saved_slice_created = c.alias_stmt_slice_created;
+    c.alias_stmt_slice_created = mark.slice_created;
+    defer c.alias_stmt_slice_created = saved_slice_created;
     const saved_srcs = c.alias_stmt_branch_srcs;
     c.alias_stmt_branch_srcs = mark.branch_srcs;
     defer c.alias_stmt_branch_srcs = saved_srcs;
@@ -533,6 +536,11 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                 // A place reached through a global or a reference can be changed by another name in the loop.
                 if (iterable_expr.ir.code == .address_of) {
                     try cy.sema_alias.markLoop(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
+                    // A capture that borrows an element (`for xs |&x|`) points into the buffer that copies of the
+                    // slice share.
+                    if (stmt.each != null and stmt.each.?.type() == .borrow) {
+                        try cy.sema_alias.markLoopSlice(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
+                    }
                 }
                 const deep_iter = if (iterable_init.type.isRefPointer())
                     cy.sema_alias.deepIterable(c, iterable_init.ir)
@@ -765,6 +773,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             const var_start = c.varStack.items.len;
 
             if (stmt.ex_iterable) |iterable| try checkExIterable(c, iterable);
+            const loop_slices = c.alias_loop_slices.items.len;
+            defer c.alias_loop_slices.items.len = loop_slices;
+            if (stmt.ex_iterable) |iterable| _ = try cy.sema_alias.markExLoopSlice(c, iterable);
             var range_start = try c.semaExprTarget(stmt.start, c.sema.i64_t);
             if (range_start.type.kind() != .int) {
                 return c.reportError("Expected integer type.", stmt.start);

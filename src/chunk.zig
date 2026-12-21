@@ -173,8 +173,6 @@ pub const Chunk = struct {
     borrow_loans: std.ArrayList(cy.sema.BorrowLoan) = .empty,
     /// The locals that the borrows of places held by a local point into (`Local.borrow_places`).
     borrow_place_targets: std.ArrayList(cy.sema.BorrowPlace) = .empty,
-    /// The last group of `[]T` locals that share a buffer (`Local.buf_group`).
-    last_buf_group: u16 = 0,
     /// The argument node of a `&&T` parameter that `sema_func.matchFuncSig` is matching. An exclusive borrow made by
     /// that node gives the callee nothing to store but its `scope` argument, which `ArgBorrows.lendScopeArg` records.
     ex_borrow_arg: ?*cy.ast.Node = null,
@@ -224,6 +222,7 @@ pub const Chunk = struct {
     alias_stmt_created: usize = 0,
     /// Where the entries of `alias_global_created` of the innermost statement being analyzed start.
     alias_stmt_global_created: usize = 0,
+    alias_stmt_slice_created: usize = 0,
     /// The locals that the branches of the `if` and `switch` expressions and `?else` · `!else` of the statement being
     /// analyzed give their value from (`out = if (c) r else r`): the value is read out of a hidden local.
     alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,
@@ -239,6 +238,10 @@ pub const Chunk = struct {
     /// keeps the value through the hidden local of the branch expression marks them (`sema_alias.keptPlaces`,
     /// `markLoopBranches`, N-53).
     alias_global_created: std.ArrayList(cy.sema_alias.GlobalCreated) = .empty,
+    /// The borrows of places in the elements of a managed slice that the statement wrote (`sema_alias.holdSliceBuffers`).
+    alias_slice_created: std.ArrayList(cy.sema_alias.SliceCreated) = .empty,
+    /// The managed slices whose elements a `for xs |&&x|` loop around the statement marks (`sema_alias.markExLoopSlice`).
+    alias_loop_slices: std.ArrayList(cy.sema_alias.LoopSlice) = .empty,
     /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
     alias_ptr_subst: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
     /// The hidden locals of the statement being analyzed that hold the result of a `scope` call to give it as a
@@ -607,6 +610,8 @@ pub const Chunk = struct {
         self.alias_branch_srcs.deinit(self.alloc);
         self.alias_global_branch.deinit(self.alloc);
         self.alias_global_created.deinit(self.alloc);
+        self.alias_slice_created.deinit(self.alloc);
+        self.alias_loop_slices.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.global_place_res.deinit(self.alloc);
         self.global_unmarked_res.deinit(self.alloc);

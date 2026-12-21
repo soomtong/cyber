@@ -107,16 +107,18 @@
 - partial vector를 찍으면(`print(pv)`, `'%{pv}'`, `dump(pv)`) 원소 대신 타입 이름 `[..3]str`만 나왔다. 이제 `[N]T`처럼 길이까지의
   원소를 찍는다(`{'a', 'b'}`). 또 `pv << x`는 원소를 두 번, `pv.append(x)`는 한 번 복사했다. 이제 값을 그대로 옮긴다(변수를
   넘기면 인자로 넘길 때의 복사 한 번).
-- 같은 함수의 지역이 슬라이스의 사본 · 범위로 원소 버퍼를 나눠 가질 때(`ys := xs`, `v := xs[0..1]`, `w := h.xs`), 한쪽으로
-  원소를 바꾸면 다른 쪽으로 빌린 자리가 해제됐다(`t := &xs[0][0]; v := xs[0..1]; v[0] = {...}; print(t.*)`가 해제된 메모리를
-  읽음, N-61 · N-56의 일부). 이제 관리형 원소의 슬라이스는 사본끼리 함께 검사한다. 다른 쪽이 빌려진 동안 원소 쓰기 · `&&`는
-  'Expected exclusive access. `v` shares its elements with `xs`, and there is an active borrow to `xs`.', 다른 쪽이 `&&`로
-  빌려진 동안의 빌림은 'Cannot borrow `xs`. It shares its elements with `v`, and there is an active exclusive borrow to `v`.'
-  오류다. 지역 전체를 바꾸는 대입(`xs = {...}`)은 옛 버퍼를 사본에 남기므로 오류가 아니다. 루프 앞에서 선언한 슬라이스가
-  루프 안에서 루프 앞 지역과 원소를 나누기 시작하고 루프가 그것을 다시 쓰면 '`v` starts to share the elements of another
-  slice in this loop, ...' 오류다(루프 안에서 선언하거나 `move`로 옮긴다). 함수 인자 · 구조체 필드 · 반환값을 거친 사본은
-  여전히 검사하지 않는다(N-56).
 
+- 슬라이스의 사본 · 범위 · 인자가 원소 버퍼를 나눠 가질 때(`ys := xs`, `v := xs[0..1]`, `f(xs)`), 한 이름으로 원소를 바꾸면
+  다른 이름으로 빌린 자리가 해제됐다(`t := &xs[0][0]; v := xs[0..1]; v[0] = {...}; print(t.*)`가 해제된 메모리를 읽음, N-61 ·
+  N-56). 빌림 검사기는 이름 단위라 못 봤다. 이제 관리형 원소 슬라이스의 원소 빌림을 지역에 담거나 `for xs |&x|` · `|&&x|`로
+  돌면 그 슬라이스가 보는 원소를 실행 시간 표에 적고, 원소 쓰기(`ys[0] = v`, 원소 안의 필드 쓰기)와 원소를 `&&` 인자로 넘기는
+  호출(`ys[0].reset()`)이 겹치면 'Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory: ...' panic이다.
+  검사는 원소 하나가 아니라 슬라이스가 보는 원소 전체 단위라, 사본의 다른 원소를 써도 panic이다(같은 이름의 다른 원소 쓰기가
+  컴파일 오류인 것과 같다). `&&` 호출은 메서드가 관리형 값을 바꾸지 않아도 panic이다. 정렬 · 뒤집기 · 크기 변경 · 변수 통째
+  대입은 원소를 해제하지 않아 그대로 된다. 비용: 관리형 원소 쓰기마다 검사 호출 하나(표가 비면 바로 돌아옴), 원소를 `&&`로
+  넘기는 호출마다 검사 하나(ReleaseFast 마이크로 벤치에서 호출당 약 5 ns). 함께 바뀐 문구: 루프가 `&&`로 표시한 자리의
+  빌림은 'Cannot borrow ... while a call or a loop up the stack borrows ... exclusively, ...'(전에는 'a call up the stack').
+  남은 구멍은 `docs.md` Slices 절 끝에 적었다.
 ### 제어 흐름
 
 - `for xs |&&x|:`가 원소를 독점 빌림(`&&T`)으로 받아 제자리에서 고친다(N-123): `for dirs |&&d|: d.path = d.path[6..]`. 색인과

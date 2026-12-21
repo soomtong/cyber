@@ -1845,20 +1845,22 @@ also holds (`ys := xs`, a sub-slice) first copies the buffer, so the other value
 an element (`xs[0] = v`, `sort`, `reverse`) does not copy: every value that shares the buffer sees it.
 
 Replacing an element frees what a borrow into the old one points to, also when the borrow was taken through another copy.
-For variables of one function that copy or slice each other (`ys := xs`, `v := xs[0..1]`, `w := h.xs`), the compiler
-checks the copies together when the elements are managed: writing an element through one (`ys[0] = {...}`, `&&ys`) while a
-borrow into another lives is an error, and so is borrowing one while another is borrowed with `&&`:
+The compiler checks the borrows of one name; the copies are checked at runtime. While a variable keeps a borrow into the
+elements of a slice whose elements are managed (`t := &xs[0][0]`), or a `for xs |&x|` loop runs, the elements that the
+slice sees are marked. Writing an element of a slice that sees them (`ys[0] = v` of `ys := xs`, `v[0] = v` of
+`v := xs[0..1]`, `es[0] = v` in a function that got `xs`) or passing one to a `&&` parameter (`ys[0].reset()`) then panics:
 ```cy
 xs := [][]str{{'a', 'b'}, {'c'}}
 t := &xs[0][0]
 v := xs[0..1]
-v[0] = {'z'}   --> error: Expected exclusive access. `v` shares its elements with `xs`, and there is an active borrow to `xs`.
+v[0] = {'z'}   --> panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory: ...
 ```
-Replacing a whole variable (`xs = {...}`) leaves the old buffer to the other copies and is no error. A variable declared
-before a loop that starts to share the elements of another slice in the loop (`v = xs[0..1]`) is an error when the loop uses
-it again: declare it in the loop, or move the value in (`v = move ys`). Copies the compiler does not follow are not checked:
-a copy passed to a function or stored in a struct (`tk(&xs[0].tags[0], xs)` where the function replaces `es[0]`) or
-returned from one. Do not replace an element of a shared buffer through those while a borrow into it lives.
+The check is by the elements a slice sees, not by the one element: writing another element of the copy panics too, as
+writing another element through the same name is a compile error. A `&&` call panics even when the method changes nothing
+that is managed. Reordering (`sort`, `reverse`), resizing (a shared buffer is copied first) and replacing the whole
+variable (`xs = {...}`) free no element and pass. Not covered: a slice reached through an index that is not a constant or
+a variable (`t := &xs[f()][0][0]` marks only `xs`), a borrow assigned in an inner block to a variable declared outside it
+(the mark ends with the block), and a borrow passed to a call with `&` while the callee writes through another copy.
 ```cy
 xs := []int{1, 2}
 ys := xs

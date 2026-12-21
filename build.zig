@@ -160,6 +160,7 @@ pub fn build(b: *std.Build) !void {
             .name = "lsp_test",
             .root_module = try create_lsp_module(b, vmc, lib, cli_test_config),
             .filters = testFilters(b),
+            .test_runner = unitTestRunner(b),
         });
         setMainStack(lsp_test);
         var run = b.addRunArtifact(lsp_test);
@@ -537,11 +538,18 @@ fn behaviorTestFilters(b: *std.Build) []const []const u8 {
     return b.dupeStrings(&.{ filter, "test.Tests.", "test.Compile." });
 }
 
+/// The runner of the tests that need no VM harness: Zig's default runner, without a stack trace for each allocation
+/// (docs/decisions/project_test_alloc_stack_traces.md).
+fn unitTestRunner(b: *std.Build) std.Build.Step.Compile.TestRunner {
+    return .{ .path = b.path("src/unit_test_runner.zig"), .mode = .simple };
+}
+
 fn add_cli_test(b: *std.Build, cli: *std.Build.Module) !*std.Build.Step.Compile {
     const step = b.addTest(.{
         .name = "cli_test",
         .root_module = cli,
         .filters = testFilters(b),
+        .test_runner = unitTestRunner(b),
     });
     setMainStack(step);
     return step;
@@ -552,6 +560,7 @@ fn add_lib_test(b: *std.Build, lib: *std.Build.Module) !*std.Build.Step.Compile 
         .name = "lib_test",
         .root_module = lib,
         .filters = testFilters(b),
+        .test_runner = unitTestRunner(b),
     });
     setMainStack(step);
     return step;

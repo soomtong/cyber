@@ -1,5 +1,6 @@
 #!/bin/sh
-# 16-step verification to run before a commit that changes src/. Sequential, about an hour.
+# 16-step verification to run before a commit that changes src/. Sequential, about 9 minutes
+# (docs/decisions/project_test_alloc_stack_traces.md).
 # usage: verify.sh [log dir]   (default: zig-out/verify)
 # Prints "<step> rc=N" per step and exits 1 if a step failed. The log of a step is <log dir>/<step>.log.
 # - Needs wasmtime for steps 9 to 12.

@@ -5,11 +5,12 @@
 
 ## 작업 방식
 
-- 순서: scratchpad 재현 → 수정 → Debug CLI 확인(`zig build cli -p <scratchpad>/dbg`) → 회귀 테스트 → 문서 → 16단계 검증 → 커밋.
-- 검증: `src/tools/verify.sh [로그 디렉터리]`(`task verify`, 약 1시간, 기본 로그 `zig-out/verify/`). 14단계는 `docs/api.json` 낡음,
+- 순서: scratchpad 재현 → 수정 → Debug CLI 확인(`zig build cli -p <scratchpad>/dbg`) → 회귀 테스트 → 문서 → 16단계 검증(약 9분) → 커밋.
+- 검증: `src/tools/verify.sh [로그 디렉터리]`(`task verify`, 시간은 아래, 기본 로그 `zig-out/verify/`). 14단계는 `docs/api.json` 낡음,
   15단계는 REPL에 줄을 파이프로, 16단계는 스크립트 stdin 파이프 검사(옛 기록의 "14단계" ·
   "15단계" · "17단계 검증"은 그때의 단계 수. 17단계였던 `-Dmir=false` 트리 생성기 시험은 2026-12-20 트리와 함께 지움). MIR을 기본으로 켠 뒤 첫 실행(2026-12-18, 설정마다 다시
-  컴파일)은 약 1시간 걸렸고 그중 Debug 시험이 약 30분이다.
+  컴파일)은 약 1시간 걸렸고 그중 Debug 시험이 약 30분이다. 그 시간의 거의 90%는 테스트 할당자가 할당마다 스택을 되감는 데 들었고,
+  2026-12-21 기본 0프레임으로 바꿔 전체가 약 9분이 됐다(1단계 2분, 4단계 1분, 5단계 38초)(`project_test_alloc_stack_traces.md`).
   `run_in_background`로 돌리고 완료 알림 뒤 `rc=`를 확인하고 커밋한다(`tail`만 보지 않는다). 도는 동안 `src/`를 고치지 않는다
   (고쳤으면 죽이고 다시). 다른 작업을 이어 가려면 git worktree에서 돌리고 끝나면 `git worktree remove`.
   13 ~ 16단계는 ReleaseSafe CLI를 쓰고 끝에 Debug CLI를 다시 빌드한다. 전에는 ReleaseSafe가 남아 그 뒤의 누수 확인이
@@ -74,6 +75,9 @@
 - `spawn`을 쓰는 behavior 테스트는 wasm에서 뺀다(`if (!is_wasm)`). wasm behavior 테스트의 필터는 빌드 때 `-Dtest-filter`.
 - ReleaseSafe는 해제된 메모리를 `0xaa`로 채운다. Debug · Fast만 통과한 것은 통과가 아니다. 누수는 테스트 실패다
   (`project_test_leak_checks.md`).
+- 테스트 누수 보고에는 블록 주소 · 크기만 나온다. 할당 위치 스택은 `CYBER_TEST_STACK_FRAMES=7 task test FILTER=<경로>`처럼
+  켜고 그 테스트만 다시 돌린다(모든 테스트 러너 · 케이스별 VM 할당자 공통, 다시 빌드할 필요 없음). 전체 실행에 켜면 Debug가
+  수십 배 느려진다. lib · cli · lsp 테스트는 Zig 기본 러너 대신 `src/unit_test_runner.zig`를 쓴다.
 - 끝나지 않는 테스트는 결함일 수 있다. 탐침은 백그라운드로 띄우고 몇 초 뒤 `pgrep`으로 판정한다(포그라운드 `sleep`은 막혀 있다).
 - 취소 탐침은 정상 경로의 `@deinit` 횟수와 비교한다(목록 리터럴은 임시 복사본을 만들고 버린다).
 - 차분 시험(해당 std를 고치면 다시 돌리고 `0 differ`여야 한다):

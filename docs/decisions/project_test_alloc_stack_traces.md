@@ -1,6 +1,6 @@
 # 테스트 할당자는 할당 위치 스택을 잡지 않는다 (2026-12-21)
 
-상태: 검토. 원인 조사와 실험은 끝났고 구현 전이다. 로컬 verify와 CI의 Debug 테스트 시간 · 누수 보고 형식이 함께 바뀐다.
+상태: 구현됨(2026-12-21, 사용자: "구현 진행해"). 로컬 verify와 CI의 Debug 테스트 시간 · 누수 보고 형식이 함께 바뀐다.
 
 ## 배경
 
@@ -58,6 +58,31 @@ HEAD를 따로 풀어 할당자만 `.stack_trace_frames = 0`으로 바꾸고 Deb
 4. verify 05 · 06 정리. 같은 lib_test 바이너리를 01 · 03의 `zig build test`가 이미 돌린다. 캐시 우회가 목적이면 01 · 03에
    `-Dno-cache`를 주고 05 · 06은 뺀다.
 
+## 구현
+
+- 환경 변수 `CYBER_TEST_STACK_FRAMES=N`(기본 0). 실행할 때 읽으므로 다시 빌드하지 않는다. wasm은 늘 0.
+- `src/test_runner.zig`(behavior-test · trace-test)의 테스트 할당자와 `src/test/setup.zig` `VMrunner.init`의 VM별 할당자가 읽는다.
+- `src/unit_test_runner.zig`를 새로 만들어 lib-test · cli-test · lsp-test에 붙였다(build.zig `unitTestRunner`, `.mode = .simple`).
+  Zig 기본 러너의 터미널 모드와 같게 테스트마다 할당자(canary · `check_write_after_free`) · Io · `testing.environ`을 새로 두고,
+  `log_level = .warn`, `SkipZigTest`는 건너뜀으로, 실패 · 누수 · `log.err`는 종료 코드 1로 센다. error return trace는 deinit
+  전에 찍는다.
+- server 모드에서 simple 모드로 바뀌며 잃는 것: 빌드 요약의 테스트별 결과(이제 `All N tests passed.` 줄로 본다), 크래시 난 테스트를
+  건너뛰고 이어 가기(마지막 `i/n 이름...` 줄로 찾는다), `--test-timeout` · `--fuzz` · `--seed`. 모두 쓰지 않던 것이다.
+- 제안 4(verify 05 · 06 제거)는 하지 않았다. 고친 뒤 둘을 합쳐 1분이 안 되고, 빼면 07 ~ 16 단계 번호를 쓰는 문서가 모두 바뀐다.
+
+## 결과
+
+전체 verify 16단계 rc=0, 53분 → 8분 31초.
+
+| 단계 | 전 | 후 |
+| --- | --- | --- |
+| 01 test Debug(trace) | 28.3분 | 2분 8초 |
+| 04 test Debug `-Dtrace=false` | 10.7분 | 1분 9초 |
+| 05 lib-test Debug | 8.8분 | 38초 |
+
+Debug `zig build test` 한 번은 컴파일을 포함해 70초다. 일부러 넣은 누수 테스트는 기본값과 `CYBER_TEST_STACK_FRAMES=7` 둘 다에서
+lib-test를 실패시켰고, 7일 때만 할당 위치(`runtime.zig:435`)가 찍혔다.
+
 ## 잃는 것
 
 - 누수 검출(블록 수 · 주소 · 크기, `leaked N blocks in <경로>`)과 VM의 `unreleased refcount` 보고는 그대로다.
@@ -68,6 +93,7 @@ HEAD를 따로 풀어 할당자만 `.stack_trace_frames = 0`으로 바꾸고 Deb
 
 - `.github/workflows/pr-build.yml`은 aarch64 macOS의 Debug 테스트를 건너뛴다. 주석의 이유는 "3코어에서 약 13분"이고, 그 공백은
   로컬 verify가 메운다고 적혀 있다. 이 변경 뒤 시간이 실제로 줄면 그 job에 Debug 테스트를 다시 넣을 수 있다.
+  워크플로 파일은 아직 바꾸지 않았다. 다음 push의 CI 시간을 보고 사용자와 정한다.
 - x86_64 Linux · macOS Intel · Windows gnu · msvc의 Debug 테스트도 같은 할당자를 쓴다. 되감는 방식은 플랫폼마다 달라서 얼마나
   빨라질지는 재지 않았다. 구현 뒤 CI의 job 시간을 전후로 비교해 이 문서에 적는다.
 - CI의 누수 실패 로그에도 할당 위치 스택이 빠진다. CI에서 위치가 필요하면 job에서 환경 변수를 켜고 다시 돌린다.

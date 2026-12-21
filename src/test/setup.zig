@@ -92,6 +92,15 @@ fn panic_handler() !void {
 
 var test_vm: ?*c.VM = null;
 
+/// The frames the allocator of a VM records for each allocation, from `CYBER_TEST_STACK_FRAMES` (default 0), as
+/// `stackTraceFrames` in test_runner.zig reads it for the testing allocator.
+fn stackTraceFrames() usize {
+    if (is_wasm) return 0;
+    const val = stdx.getEnvVarOwned(t.alloc, "CYBER_TEST_STACK_FRAMES") catch return 0;
+    defer t.alloc.free(val);
+    return std.fmt.parseInt(usize, val, 10) catch 0;
+}
+
 fn vm_logger(_: ?*c.VM, str: c.Bytes) callconv(.c) void {
     std.debug.print("{s}\n", .{c.from_bytes(str)});
 }
@@ -112,7 +121,7 @@ pub const VMrunner = struct {
     pub fn init(enable_cli: bool) !VMrunner {
         const gpa = try t.alloc.create(std.heap.SafeAllocator);
         errdefer t.alloc.destroy(gpa);
-        gpa.* = .init(std.heap.page_allocator, .{});
+        gpa.* = .init(std.heap.page_allocator, .{ .stack_trace_frames = stackTraceFrames() });
         const vm = c.vm_initx(gpa.allocator());
         test_vm = vm;
         if (enable_cli) {

@@ -607,7 +607,14 @@ fn semaChoiceCaseCond(c: *cy.Chunk, info: *SwitchInfo, right_n: *ast.Node, out_p
 }
 
 fn semaCaseCondEnd(c: *cy.Chunk, var_start: usize, cond_local: u32, control_n: *ast.Node, control: sema.ExprResult, right_n: *ast.Node, right: sema.ExprResult) !*ir.Expr {
-    var cond_res = try sema_expr.semaCompare(c, control_n, control, right_n, right, right_n);
+    const cond_res = try sema_expr.semaCompare(c, control_n, control, right_n, right, right_n);
+    return finishCaseCond(c, var_start, cond_local, right_n, cond_res);
+}
+
+/// Ends the statement block of a case condition that `pushStmtBlock` began. A condition that declared locals is
+/// kept in `cond_local` and its locals end with the condition: they must not outlive it into the next case.
+fn finishCaseCond(c: *cy.Chunk, var_start: usize, cond_local: u32, right_n: *ast.Node, res: sema.ExprResult) !*ir.Expr {
+    var cond_res = res;
     if (c.varStack.items.len > var_start) {
         _ = try c.ir.pushStmt(.set_local, right_n, .{
             .id = c.varStack.items[cond_local].inner.local.id,
@@ -685,6 +692,11 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
                 return c.reportErrorFmt("Range end `{}` does not fit `{}`.", &.{v(end_i), v(type_name)}, range.end.?);
             }
 
+            // `semaLogicAnd2` declares a local and writes statements: they belong to this condition, as for any
+            // other case (N-63, they went to the block around the `switch`).
+            try c.ir.pushStmtBlock(c.alloc);
+            const var_start = c.varStack.items.len;
+
             const min = try ct_inline.value(c, start, info.control_t, range.start.?);
             const greater = try sema_expr.sema_bin_expr3(c, expr, expr_n, min, range.start.?, .greater_equal, cond);
 
@@ -692,11 +704,7 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
             const less = try sema_expr.sema_bin_expr3(c, expr, expr_n, max, range.end.?, .less_equal, cond);
 
             const cond_res = try sema_expr.semaLogicAnd2(c, range.start.?, greater, range.end.?, less, cond);
-            const cond_expr = try c.ir.newExpr(.case_cond, c.sema.void_t, cond, .{
-                .body_head = null,
-                .expr = cond_res.ir,
-            });
-            try conds_buf.append(c.alloc, cond_expr);
+            try conds_buf.append(c.alloc, try finishCaseCond(c, var_start, info.cond_local, cond, cond_res));
         } else {
             try c.ir.pushStmtBlock(c.alloc);
 

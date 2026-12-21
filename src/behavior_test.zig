@@ -134,6 +134,7 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/vector_no_elem_type_error.cy");
     run.case("control_flow/switch_range_open_error.cy");
     run.case("control_flow/switch_range_negative.cy");
+    run.case("control_flow/switch_range_after_locals.cy");
     run.case("control_flow/switch_range_bound_fit_error.cy");
     run.case("syntax/block_no_child_error.cy");
     run.case("syntax/change_to_spaces_error.cy");

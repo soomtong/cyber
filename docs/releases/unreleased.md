@@ -96,6 +96,9 @@
   `|&&d|` to change the elements in place, or assign the copy to a new variable.'다. 값 벡터 필드의 원소(`d.v[0] = 1`)도
   같다. 캡처 전체 대입(그 뒤의 필드 대입 포함), 새 변수로 복사한 뒤의 대입, 참조 필드를 거친 쓰기(`d.p.n`), 리스트 필드의 원소
   (`d.items[0]`)는 된다.
+- 고침(N-63): 본문에서 지역을 선언하는 갈래 뒤에 범위 갈래(`case 2..3:`)가 오는 `switch`가 'Internal error: the code
+  generator does not cover `declare_local` ...'(0.5.11은 'Expected next IR local ...')로 컴파일되지 않았다. 범위 조건이 쓰는
+  숨은 지역이 그 갈래 조건이 아니라 `switch` 바깥 블록에 선언됐기 때문이다. 이제 다른 갈래 조건처럼 조건 안에서 끝난다.
 
 ### 동시성
 

@@ -139,8 +139,6 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@start_scope_thread", zErrFunc(start_thread)},
     .{"@new_shared_state", zErrFunc(new_shared_state)},
     .{"@cur_thread",    zErrFunc(cur_thread)},
-    .{"@send_enter",    zErrFunc(send_enter)},
-    .{"@send_leave",    zErrFunc(send_leave)},
     .{"@thread_result", zErrFunc(thread_result)},
     .{"@thread_result_done", zErrFunc(thread_result_done)},
     .{"@future_drop",   zErrFunc(future_drop)},
@@ -1846,24 +1844,6 @@ pub fn blocking_begin(t: *cy.Thread) !C.Ret {
 pub fn blocking_end(t: *cy.Thread) !C.Ret {
     _ = t;
     cy.worker.exitBlocking();
-    return C.RetOk;
-}
-
-/// `fn @send_enter(dst Thread) -> int`: a `@send` of the user to `dst` starts on this thread. Returns the thread
-/// that an outer `@send` sends to, or 0, for `@send_leave`.
-pub fn send_enter(t: *cy.Thread) !C.Ret {
-    const ret = t.ret(usize);
-    const dst = t.param(*cy.Thread);
-    const prev = try t.c.vm.setSendDst(t, dst);
-    ret.* = if (prev) |p| @intFromPtr(p) else 0;
-    return C.RetOk;
-}
-
-/// `fn @send_leave(prev int)`: the `@send` of `@send_enter` returned.
-pub fn send_leave(t: *cy.Thread) !C.Ret {
-    _ = t.ret(void);
-    const prev = t.param(usize);
-    _ = try t.c.vm.setSendDst(t, if (prev == 0) null else @ptrFromInt(prev));
     return C.RetOk;
 }
 

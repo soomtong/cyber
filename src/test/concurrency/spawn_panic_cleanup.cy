@@ -29,19 +29,6 @@ fn start_and_panic_in_fiber(pid_path str) -> !int:
         s.start(boom, {})
     return 0
 
--- A value that `@send` makes for the thread that it is sent to: that thread holds it.
-type Held:
-    with NoCopy
-    path str
-    p ?os.Process
-
-fn (&Held) @send(dst Thread) -> Held:
-    return {path=self.path.@send(dst), p=start_sleep(self.path) !else panic('start failed')}
-
-fn hold_and_panic(h Held) -> int:
-    panic('stop the thread')
-    return 0
-
 -- Whether the process `pid` is there: SIGWINCH does nothing to `sleep`.
 fn alive(pid int) -> bool:
     return os.send_signal(pid, .window_change) != error.NotFound
@@ -60,7 +47,8 @@ fn ended(pid_path str) -> !bool:
     _ = os.send_signal(pid, .terminate)
     return false
 
--- A file that a `@send` opens: the thread that it is sent to writes it after the sending thread ended.
+-- A file that a `@send` opens: the thread that it is sent to writes it after the sending thread ended. The end of
+-- the sending thread does not close it.
 type Out:
     with NoCopy
     path str
@@ -87,9 +75,6 @@ if meta.system() != .windows:
     r1 := ended(tmp + '/pid1')!
     _ = spawn start_and_panic_in_fiber(tmp + '/pid2')
     r2 := ended(tmp + '/pid2')!
-    -- Sent by the main thread: the program is the spawned thread's.
-    _ = spawn hold_and_panic(Held{path=tmp + '/pid3', p=none})
-    r3 := ended(tmp + '/pid3')!
 
     out := tmp + '/out.txt'
     t.eq(1, spawn send_and_end(out).await())
@@ -102,7 +87,6 @@ if meta.system() != .windows:
     os.cmd({'rm', '-rf', tmp}).run()!
     t.eq(true, r1)
     t.eq(true, r2)
-    t.eq(true, r3)
     t.eq('from child\n', text)
 
 --cytest: pass

@@ -569,7 +569,7 @@ test "cl_vm_add_cleanup runs when the heap is swept without the values' destruct
     try zt.eq(0, S.removed_runs);
 }
 
-test "cl_thread_add_cleanup runs when its spawned thread panics or is freed." {
+test "cl_thread_add_cleanup runs when its spawned thread panics." {
     if (is_wasm) return;
     const vm = C.vm_initx(zt.alloc);
     var deinited = false;
@@ -644,7 +644,7 @@ test "cl_thread_add_cleanup runs when its spawned thread panics or is freed." {
         \\test.eq(1, mod.runs())
         \\test.eq(0, mod.main_runs())
     , &res));
-    // A thread that ended without the value's destructor (a cleanup still registered) runs it when it is freed.
+    // One that is still registered when its thread ends is the VM's: it runs at the deinit of the VM.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\use mod
         \\use test
@@ -652,7 +652,7 @@ test "cl_thread_add_cleanup runs when its spawned thread panics or is freed." {
         \\  mod.reg()
         \\  return 7
         \\test.eq(7, spawn work().await())
-        \\test.eq(2, mod.runs())
+        \\test.eq(1, mod.runs())
         \\test.eq(0, mod.main_runs())
     , &res));
     C.vm_deinit(vm);

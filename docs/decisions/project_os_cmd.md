@@ -279,15 +279,21 @@ API 꼴은 사용자가 따로 고르지 않아 아래 비교로 정했다. 바�
     찾는다(보통 나중에 연 파일을 먼저 닫는다).
   - spawn한 스레드의 값(2026-12-21, N-59): 처음에는 spawn 스레드의 panic에서 부르지 않아, future를 기다리지 않으면 그 스레드의
     `Trap` · `Process` 등이 프로그램 끝까지 남았다. 이제 정리마다 등록한 스레드(`owner`)를 기록한다. `cl_thread_add_cleanup(t, fn,
-    ctx)`가 `t`를 owner로 등록하고(표준 모듈은 모두 이것), `cl_vm_add_cleanup`은 owner 없음이다. spawn 스레드의 panic과 해제
-    (`Thread.deinit`, 순환이 `@deinit`을 막은 값까지)는 제 owner의 것만 부른다(`VM.runThreadCleanups`). main의 스윕과 VM 해제는
-    전처럼 전부 부른다. 이 값들은 `@send`가 없어 만든 스레드를 떠나지 않는다. 다만 사용자 구조체의 `@send(dst)`는 보내는
-    스레드에서 돌며 그 안에서 파일을 다시 열거나 `os.trap`을 만들 수 있다(Fable 리뷰가 재현: 보내는 spawn 스레드가 먼저
-    끝나면 받는 쪽의 fd가 닫히고 그 번호가 재사용됨, 기다리는 Trap의 use-after-free). 그래서 core의 `@send`가 사용자
-    `@send`를 부르는 동안 `@send_enter(dst)` · `@send_leave(prev)`로 '보내는 대상'을 두고, `cl_thread_add_cleanup`은 그
-    대상을 owner로 등록한다. 대상 표는 `Thread` 필드가 아니라 `Cleanups.send_dsts`(스레드 → 대상)에 둔다: `Thread`의
-    레이아웃은 `vm.h`가 빌드 방식마다 padding으로 맞춘다(`ZThread padding`). panic과 `Thread.deinit`이 표에서 지운다.
-    감시 스레드는 중단 요청에는 바로 단계들을 끝낸다.
+    ctx)`가 `t`를 owner로 등록하고(표준 모듈은 모두 이것), `cl_vm_add_cleanup`은 owner 없음이다. spawn 스레드의 panic은 제
+    owner의 것만 부른다(`VM.runThreadCleanups`). 스레드 해제(`Thread.deinit`)는 남은 것을 owner 없음으로 넘긴다
+    (`disownThreadCleanups`): 그 스레드 주소에 다음에 놓이는 스레드의 panic이 부르지 않게. main의 스윕과 VM 해제는 전처럼
+    전부 부른다.
+  - 버린 두 안(Fable 리뷰 두 번):
+    - 해제 때도 부르기: 사용자 구조체의 `@send(dst)`는 보내는 스레드에서 돌며 파일을 다시 열거나 `os.trap`을 만들 수 있다.
+      보내는 spawn 스레드가 정상으로 끝나며 그것을 부르면, 받는 쪽의 fd가 닫히고 번호가 재사용되어 다른 파일에 쓰였고,
+      기다리는 Trap이 해제됐다(use-after-free).
+    - `@send` 도는 동안 등록한 것을 전부 `dst`의 것으로(`@send_enter` · `@send_leave`, 스레드 → 대상 표): 보내는 쪽에 남는
+      것(전역 로그 파일)까지 `dst`의 것이 되고, `@send`가 멈춘 사이 같은 스레드의 다른 fiber가 만든 것도 `dst`의 것이 되며,
+      취소된 fiber는 표를 남기고, 시작되지 않은 `dst`는 정리를 영영 부르지 않았다. 보내는 `str`마다 호스트 호출 둘이 더 붙었다.
+  - 남은 제약: `@send`가 만든 자원은 보내는 스레드의 것이다. 보내는 스레드가 그 뒤 panic하면 받는 쪽이 쥔 것도 정리되고,
+    받는 쪽의 panic은 정리하지 않는다(N-126). 근본은 자원 타입이 정리의 owner를 `dst`로 옮기는 명시적 `@send`(net의 `Conn`처럼
+    `dup`)를 갖는 것이다.
+  - 감시 스레드는 중단 요청에는 바로 단계들을 끝낸다.
 
 ### 확인
 

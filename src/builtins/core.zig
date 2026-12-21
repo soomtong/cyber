@@ -146,6 +146,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@fd_wait",       zErrFunc(fd_wait)},
     .{"@fd_wake",       zErrFunc(fd_wake)},
     .{"@in_fiber",      zErrFunc(in_fiber)},
+    .{"@offload_blocking", zErrFunc(offload_blocking)},
     .{"@mono_ns",       zErrFunc(mono_ns)},
     .{"@timer_add",     zErrFunc(timer_add)},
     .{"@call",          zErrBuiltinFunc(call, null)},
@@ -284,6 +285,9 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@scope_threads_poll", zErrFunc(scope_threads_poll)},
     .{"@scope_thread_err", cFunc(scope_thread_err)},
     .{"@thread_set_err",   cFunc(thread_set_err)},
+    .{"@scope_cancel_threads", cFunc(scope_cancel_threads)},
+    .{"@scope_link_cancel", cFunc(scope_link_cancel)},
+    .{"@thread_cancelled", cFunc(thread_cancelled)},
     .{"@scope_first",      cFunc(scope_first)},
     .{"@scope_next",       cFunc(scope_next)},
 };
@@ -1891,6 +1895,21 @@ pub fn in_fiber(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
+/// `@offload_blocking()`: whether a blocking call of a standard module (`os.cmd`, `http`) runs on a thread of the
+/// pool so that only the fiber waits: in a fiber (`@in_fiber`), but not in the entry fiber of a scope's thread. That
+/// fiber is the only work of its thread, and a call handed to the pool would outlive a cancel of the thread: the
+/// call runs on the thread and ends before the cancel.
+pub fn offload_blocking(t: *cy.Thread) !C.Ret {
+    const ret = t.ret(bool);
+    const fiber = t.c.cur_fiber orelse {
+        ret.* = false;
+        return C.RetOk;
+    };
+    const entry = if (ScopeQueue.of(fiber)) |q| q.thread_entry else false;
+    ret.* = fiber.host_depth == t.c.host_depth and !fiber.cancelled and !entry;
+    return C.RetOk;
+}
+
 /// `@mono_ns()`: nanoseconds of the monotonic clock.
 pub fn mono_ns(t: *cy.Thread) !C.Ret {
     const ret = t.ret(i64);
@@ -2708,10 +2727,11 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             return vmc.RET_FIBER_AWAIT;
         }
         // The root context waits. It runs queued thread tasks itself like `await` does, which also covers a
-        // pool without workers.
+        // pool without workers. Not while threads of a scope wait and a worker can take the tasks (`helpQueue`).
         // Only for one fiber that waits, and not while fibers wait for timers or sockets: the task would hold the
         // other fibers until it ends, such as a command of `os` that a fiber handed to the pool.
-        if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and pool.run_queued_task()) {
+        const responsive = t.scope_threads > 0;
+        if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and helpQueue(t, responsive)) {
             continue;
         }
         if (!has_shared) {
@@ -2739,7 +2759,7 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             ret.* = -1;
             return C.RetOk;
         }
-        cy.fiber_wait.waitProgress(t, epoch);
+        waitProgressYielding(t, epoch, responsive);
     }
 }
 
@@ -2876,11 +2896,17 @@ fn scope_set_deadline(t: *cy.Thread) anyerror!C.Ret {
 }
 
 /// The mode of the deadline when it is due (1 `timeout`, 2 `cancel_after`), or 0. Takes it: the deadline is over.
+/// A request to stop a scope's thread (`@scope_link_cancel`) is due like a `cancel_after` deadline.
 fn scope_deadline_due(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(i64);
     const q = t.param(*ScopeQueue);
     cy.fiber_wait.fireTimers(t);
     ret.* = 0;
+    if (q.cancelRequested()) {
+        q.cancel_src = null;
+        ret.* = 2;
+        return C.RetOk;
+    }
     if (q.deadline_due) {
         ret.* = q.deadline_mode;
         q.deadline_due = false;
@@ -2960,6 +2986,43 @@ fn thread_set_err(t: *cy.Thread) callconv(.c) C.Ret {
     return C.RetOk;
 }
 
+/// Asks the threads of the scope that did not end to stop. A thread stops where its entry waits, like a cancelled
+/// fiber, and ends without a result (`@thread_cancelled`). The scope still waits for it.
+fn scope_cancel_threads(t: *cy.Thread) callconv(.c) C.Ret {
+    _ = t.ret(void);
+    const q = t.param(*ScopeQueue);
+    var any = false;
+    for (q.threads.items) |state| {
+        if (@atomicLoad(u8, &state.ended, .acquire) != 0) continue;
+        if (@atomicLoad(u8, &state.cancel, .monotonic) != 0) continue;
+        @atomicStore(u8, &state.cancel, 1, .release);
+        any = true;
+    }
+    // A thread that sleeps in a wait looks again (`scope_wait`, `fiber_wait.waitTimer`).
+    if (any) t.c.vm.worker_pool.notifyProgress();
+    return C.RetOk;
+}
+
+/// The scope that runs the entry of a scope's thread on that thread (`@scope_thread_entry`) takes the thread's
+/// requests to stop: its `run` cancels the entry fiber. Marks the queue (`ScopeQueue.thread_entry`).
+fn scope_link_cancel(t: *cy.Thread) callconv(.c) C.Ret {
+    _ = t.ret(void);
+    const q = t.param(*ScopeQueue);
+    q.cancel_src = t.param(*cy.sync.FutureSyncState);
+    q.thread_entry = true;
+    return C.RetOk;
+}
+
+/// The entry fiber of a scope's thread was cancelled before it returned. The thread ends without a result: the
+/// panic unwinds it and frees its heap, and the future gets state 7 (`worker.run_task`). The values of the entry
+/// were already destructed by the cancel, with their `@deinit`.
+fn thread_cancelled(t: *cy.Thread) callconv(.c) C.Ret {
+    _ = t.ret(void);
+    const state = t.param(*cy.sync.FutureSyncState);
+    state.cancelled = 1;
+    return t.ret_panic("The spawned thread was cancelled.");
+}
+
 fn scope_first(t: *cy.Thread) callconv(.c) C.Ret {
     const ret = t.ret(?*vmc.Fiber);
     ret.* = t.param(*ScopeQueue).first;
@@ -3001,7 +3064,8 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
         cy.fiber_wait.fireTimers(t);
         cy.fiber_wait.pollShared(t, true);
         // The deadline is due: `Scope.run` cancels the fibers. A thread ended: `Scope.run` takes it.
-        if (q.ready_head != null or q.deadline_due or q.threads_ended) return C.RetOk;
+        // The owner's scope asked this scope's thread to stop: `Scope.run` cancels the entry fiber.
+        if (q.ready_head != null or q.deadline_due or q.threads_ended or q.cancelRequested()) return C.RetOk;
         // A thread of a scope wakes a wait too: of this scope, or of the scope of a fiber that waits here.
         if (t.waits.count() == 0 and t.scope_threads == 0) {
             ret.* = false;
@@ -3021,9 +3085,12 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
             return vmc.RET_FIBER_AWAIT;
         }
         const has_shared = t.shared_waits.items.len > 0 or t.scope_threads > 0;
+        // Threads of a scope wait here, or this is a scope's thread: the wait must see their errors and a request to
+        // stop as they come.
+        const responsive = t.scope_threads > 0 or q.thread_entry;
         // Only for one fiber that waits, and not while fibers wait for timers or sockets: the task would hold the
         // other fibers until it ends, such as a command of `os` that a fiber handed to the pool.
-        if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and pool.run_queued_task()) {
+        if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and helpQueue(t, responsive)) {
             continue;
         }
         if (!has_shared) {
@@ -3050,8 +3117,29 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
         if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
             return C.RetOk;
         }
-        cy.fiber_wait.waitProgress(t, epoch);
+        waitProgressYielding(t, epoch, responsive);
     }
+}
+
+/// `fiber_wait.waitProgress`. A wait that does not run queued tasks (`helpQueue`, `responsive`) leaves the place of a
+/// worker for the CPU to another one, which takes them.
+fn waitProgressYielding(t: *cy.Thread, epoch: u32, responsive: bool) void {
+    if (!responsive) return cy.fiber_wait.waitProgress(t, epoch);
+    cy.worker.enterBlocking();
+    defer cy.worker.exitBlocking();
+    cy.fiber_wait.waitProgress(t, epoch);
+}
+
+/// Runs a queued thread task on this thread, so that a full pool can not deadlock on queued tasks. A wait that must
+/// see errors and requests to stop of scope threads (`responsive`) leaves the tasks to the workers while one can take
+/// them: the task runs to its end before the wait looks again, and it can be a thread of the same scope that sleeps
+/// until it is cancelled. A worker that waits so leaves its place to another one (`waitProgressYielding`). When no
+/// worker can take them (no workers, or the pool can not grow), the wait helps: a cancel comes late then, but the
+/// threads do not wait on each other forever.
+fn helpQueue(t: *cy.Thread, responsive: bool) bool {
+    const pool = &t.c.vm.worker_pool;
+    if (responsive and pool.workersCanTake()) return false;
+    return pool.run_queued_task();
 }
 
 /// Marks a fiber that was never resumed as cancelled. Returns whether it did.

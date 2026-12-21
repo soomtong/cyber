@@ -546,6 +546,13 @@ pub const ScopeQueue = struct {
     threads_ended: bool = false,
     /// The first error that a thread of the scope returned, until `Scope.run` takes it (`@scope_thread_err`).
     thread_err: ?u64 = null,
+    /// The scope that runs the entry of a scope's thread on that thread: the state of the thread, whose `cancel` the
+    /// owner's scope sets (`@scope_link_cancel`). `Scope.run` takes it like a due `cancel_after` deadline, once.
+    cancel_src: ?*cy.sync.FutureSyncState = null,
+    /// The scope that runs the entry of a scope's thread (`@scope_link_cancel`). A blocking call of a standard module
+    /// in its fiber runs on the thread, as it did before the entry ran in a fiber (`@offload_blocking`). Its waits see
+    /// requests to stop as they come (`helpQueue`).
+    thread_entry: bool = false,
     prev: ?*ScopeQueue = null,
     next: ?*ScopeQueue = null,
 
@@ -625,6 +632,7 @@ pub const ScopeQueue = struct {
             switch (state.outcome) {
                 3 => return .{ .panicked = state.panic_msg() orelse "" },
                 4 => return .stopped,
+                // 7: the scope cancelled the thread. It ended as asked, without a result and without an error.
                 else => {},
             }
             if (state.err_set != 0 and q.thread_err == null) {
@@ -645,6 +653,12 @@ pub const ScopeQueue = struct {
         }
         q.threads.clearRetainingCapacity();
         q.threads_ended = false;
+    }
+
+    /// Whether the scope's thread was asked to stop and the scope has not taken it yet (`cancel_src`).
+    pub fn cancelRequested(q: *const ScopeQueue) bool {
+        const state = q.cancel_src orelse return false;
+        return @atomicLoad(u8, &state.cancel, .acquire) != 0;
     }
 
     /// Puts every parked fiber in the ready queue. For a wait that has nothing to wait for.

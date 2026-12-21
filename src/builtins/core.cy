@@ -6872,8 +6872,8 @@ fn @new_fiber_block(body Func[FiberBlockFn]) -> Fiber:
 --| The entry function of a fiber returns `void`, `!void` or `E!void`. `join` returns the first error that a fiber
 --| returned. After an error the other fibers are cancelled (`Fiber.cancel`): they do not run on.
 --| `timeout` and `cancel_after` give the fibers a deadline.
---| `spawn` adds a thread. A scope waits for its threads like for its fibers, also after an error and at a
---| deadline: a thread is not stopped, and the scope waits until it ends.
+--| `spawn` adds a thread. A scope waits for its threads like for its fibers. After an error and at a deadline it
+--| cancels them too: a thread stops where it waits, and the scope waits until it ended.
 type Scope:
     with NoCopy
     -- The fibers that are not done, in the order they were started, and the ones that can run
@@ -6924,6 +6924,9 @@ fn (&Scope) start(func funcptr_t[%Sig], args FnTuple[Sig]):
 --| when it joins, also when the future was dropped: the thread does not outlive the scope.
 --| An error that the entry function returns (`E!T`) fails the scope like an error of a fiber. `await` of the future
 --| gives the same result. A panic of the thread panics where the scope joins, unless an `await` saw it first.
+--| When the scope cancels its members (an error, a deadline, `abort`), the thread stops where it waits, like a
+--| cancelled fiber: at an `await`, a `time.sleep`, a `suspend` or a nested scope. Its values are destructed with their
+--| `@deinit`. It has no result then, and `await` of its future panics: 'The spawned thread was cancelled.'
 fn (&Scope) spawn(func funcptr_t[%Sig], args FnTuple[Sig]) -> Future[Sig.ret()]:
     @check_sendable(Sig.ret())
     thread := @new_thread()
@@ -6975,7 +6978,7 @@ fn (&Scope) join() -> !void:
             self.state.taken = true
             return err
 
---| Cancels the fibers that are not done (`Fiber.cancel`) and drops an error that a fiber returned.
+--| Cancels the fibers that are not done (`Fiber.cancel`) and the threads, and drops an error that a fiber returned.
 --| A fiber that can not be cancelled runs to its end first, and the threads are waited for.
 #[runs_script]
 fn (&Scope) abort():
@@ -7003,8 +7006,10 @@ fn (&Scope) cancel_after(d Duration):
     self.state.deadline = true
 
 -- Cancels every fiber that is not done, in the order they were started, and frees the ones that are done then.
+-- Asks the threads to stop: `run` waits for them.
 #[runs_script]
 -fn (&Scope) cancel_all():
+    @scope_cancel_threads(self.queue)
     child := @scope_first(self.queue)
     while child != none:
         next := @scope_next(child)
@@ -7045,6 +7050,9 @@ fn @scope_join(s &&Scope) -> !void:
             -- runs to its end.
             cancelled = true
             self.cancel_all()
+        else cancelled:
+            -- A thread that a fiber which runs on started after the error.
+            @scope_cancel_threads(self.queue)
         -- A deadline without fibers or threads left fails nothing.
         if self.state.deadline and self.members() > 0:
             mode := @scope_deadline_due(self.queue)
@@ -7098,6 +7106,9 @@ fn (&ScopeRunning) @deinit():
 #[bind] fn @scope_threads_poll(queue Ptr[void]) -> bool
 #[bind] fn @scope_thread_err(queue Ptr[void]) -> error
 #[bind] fn @thread_set_err(state Ptr[byte], err error)
+#[bind] fn @scope_cancel_threads(queue Ptr[void])
+#[bind] fn @scope_link_cancel(queue Ptr[void], state Ptr[byte])
+#[bind] fn @thread_cancelled(state Ptr[byte])
 #[bind] fn @scope_first(queue Ptr[void]) -> Ptr[void]
 #[bind] fn @scope_next(f Ptr[void]) -> Ptr[void]
 
@@ -7192,9 +7203,40 @@ fn @thread_entry[const Sig FuncSig](func funcptr_t[Sig], args FnTuple[Sig]) -> S
 #[bind]
 fn @start_scope_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%DropSig], func funcptr_t[%Sig], args_size int, entry_state Ptr[byte], args FnTuple[Sig], shared_state Ptr[byte], ret_size int)
 
--- The entry of a thread of a scope tells the scope an error of the result. The result itself goes to the future
--- only: the scope does not take it.
+-- The entry of a thread of a scope runs the call in a fiber of a scope on the thread, so that the owner's scope can
+-- cancel it: a request to stop (`@scope_cancel_threads`) is due in this scope like a `cancel_after` deadline, and
+-- `run` cancels the fiber where it waits. The result goes to the future only: the owner's scope does not take it.
+#[runs_script]
 fn @scope_thread_entry[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], args FnTuple[Sig]) -> Sig.ret():
+    out := ^ScopeThreadOut[Sig.ret()]{res = none}
+    s := Scope.new()
+    @scope_link_cancel(s.queue, state)
+    s.state.deadline = true
+    s.start(@scope_thread_body[Sig], {func, state, out, move args})
+    s.run()
+    if out.take() |val|:
+        return val
+    -- Cancelled before the call returned. Ends the thread without a result.
+    @thread_cancelled(state)
+    panic('unreachable')
+
+-type ScopeThreadOut[T Any]:
+    res ?T
+
+-- The bytes move out, as in `Future.await`.
+-fn (&ScopeThreadOut[]) take() -> ?T:
+    slot := *self.res
+    var res ?T = undef
+    @memcpy(as *res, as slot, type.size(?T))
+    @ptr_init(slot, as[?T] none)
+    return res
+
+-- The fiber of a scope's thread.
+fn @scope_thread_body[const Sig FuncSig](func funcptr_t[Sig], state Ptr[byte], out ^ScopeThreadOut[Sig.ret()], args FnTuple[Sig]):
+    out.res = @scope_thread_call(func, state, args)
+
+-- Tells the owner's scope an error of the result (`E!T`).
+fn @scope_thread_call(func funcptr_t[%Sig], state Ptr[byte], args FnTuple[Sig]) -> Sig.ret():
     #switch type.info(Sig.ret()):
         #case .result |result_t|:
             #if result_t.child == void:
@@ -7430,6 +7472,11 @@ fn @fd_wake(fd int)
 -- thread, as for `time.sleep`.
 #[bind]
 fn @in_fiber() -> bool
+
+-- Whether a blocking call of a standard module (a command, a request) runs on a thread of the pool so that only the
+-- fiber waits: in a fiber, but not in the entry fiber of a scope's thread, where the call runs on the thread.
+#[bind]
+fn @offload_blocking() -> bool
 
 -- Nanoseconds of the monotonic clock.
 #[bind]

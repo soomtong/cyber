@@ -55,18 +55,19 @@ fn in_loop() -> !int:
     return elapsed_ms(start)
 test.eq(in_loop()! >= 40, true)
 
--- A failing `!` in the body: the block leaves with the error after the thread ended.
+-- A failing `!` in the body: the scope cancels the thread where it waits, and the block leaves with the error after
+-- the thread ended.
 fn fails() -> !void:
     return error.Failed
 
 fn body_fails(start Duration) -> !void:
     scope |s|:
-        _ = s.spawn(nap, {60})
+        _ = s.spawn(nap, {5000})
         fails()!
 
 start := time.monotonic()
 test.eq(body_fails(start).unwrap_error(), error.Failed)
-test.eq(elapsed_ms(start) >= 60, true)
+test.eq(elapsed_ms(start) < 2000, true)
 
 -- Threads and fibers in one scope. `active` counts both.
 fn mark(log ^ArrayStore[str], name str) -> !void:

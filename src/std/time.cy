@@ -460,6 +460,10 @@ fn _in_fiber() -> bool:
     -- Not in a cancelled fiber, whose cleanup waits with the thread (`@in_fiber`).
     return @in_fiber()
 
+-- For `http`: whether a blocking call runs on a thread of the pool so that only the fiber waits (`@offload_blocking`).
+fn _offload_blocking() -> bool:
+    return @offload_blocking()
+
 -- For `net` in a fiber: waits for the socket `fd` to be ready for `events` (`POLLIN`, `POLLOUT`) or to fail, up to
 -- the monotonic time `end`. Only the fiber waits: the thread polls the socket with those of its other fibers
 -- (`fiber_wait.pollFds`, `docs/decisions/project_io_blocking_model.md` 규칙 3). A fiber that is cancelled here

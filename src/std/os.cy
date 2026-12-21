@@ -680,8 +680,9 @@ fn (&Cmd) run_status() -> CmdError!ExecResult:
     opts := []int{self.in_io, self.out_io, self.limit_ms}
     -- In a fiber only the fiber waits for a command that runs to its end (`run`, `read`, `run_status`): it runs on
     -- a thread of the worker pool (`docs/decisions/project_io_blocking_model.md` 규칙 4). A fiber that is cancelled
-    -- meanwhile does not stop it: it runs until it ends or its time limit passes.
-    if mode <= 2 and @in_fiber():
+    -- meanwhile does not stop it: it runs until it ends or its time limit passes. The entry fiber of a scope's thread
+    -- runs it on its thread (`@offload_blocking`).
+    if mode <= 2 and @offload_blocking():
         return (spawn cmd_run(args, counts, dirs, envs, errs, texts, opts, mode)).await()
     return cmd_run(args, counts, dirs, envs, errs, texts, opts, mode)
 

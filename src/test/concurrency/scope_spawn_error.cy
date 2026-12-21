@@ -104,15 +104,15 @@ fn void_entry() -> !void:
         _ = s.spawn(fails_void, {true})
 test.eq(void_entry().unwrap_error(), error.Failed)
 
--- A fiber that holds a scope with a thread is cancelled after its sibling failed. Its scope waits for the thread
--- with the thread instead of giving control back.
+-- A fiber that holds a scope with a thread is cancelled after its sibling failed. Its scope cancels the thread and
+-- waits for it with the thread instead of giving control back.
 fn nap(ms int) -> int:
     time.sleep(time.millis(ms))
     return ms
 
 fn holder() -> !void:
     scope |s|:
-        _ = s.spawn(nap, {60})
+        _ = s.spawn(nap, {5000})
         time.sleep(time.millis(5000))
 
 fn fails_soon() -> !void:
@@ -127,8 +127,8 @@ fn cancelled_holder() -> !void:
 start := time.monotonic()
 test.eq(cancelled_holder().unwrap_error(), error.Bad)
 ms := (time.monotonic() - start).millis()
-test.eq(ms >= 60, true)
-test.eq(ms < 5000, true)
+test.eq(ms >= 10, true)
+test.eq(ms < 2000, true)
 
 -- An entry that returns an `error` as its value does not fail the scope, and the closed set of the function holds.
 fn gives_error() -> error:

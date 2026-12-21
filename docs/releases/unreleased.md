@@ -84,7 +84,9 @@
   본문과 같이 돌고, 블록은 떠나는 모든 길(본문 끝, `return` · `break` · `continue`, 실패한 `!`, 데드라인)에서 그 스레드가 끝날
   때까지 기다린다. 버린 future도 기다린다. 진입 함수가 `E!T`의 오류를 돌려주면 scope가 fiber처럼 실패하고(블록 오류 집합에
   `E`가 더해진다), 스레드 panic은 합류 지점에서 'Spawned thread panicked: ...'다. 합류는 결과를 받지 않아 `await`가 블록 뒤에서도
-  결과를 준다. 스레드는 멈추지 않으므로 오류로 떠날 때도 끝까지 기다린다(취소는 다음 단계). 빌림 인자는 블록 이름에서도
+  결과를 준다. 오류로 떠날 때와 데드라인(`timeout`, `cancel_after`), `abort`에서는 스레드도 fiber처럼 기다리는 자리(`await`,
+  `time.sleep`, `suspend`, 중첩 `scope`)에서 취소되고(값의 `@deinit`은 돈다), 블록은 그 스레드가 끝난 뒤 떠난다. 기다리지 않고
+  계산만 하는 스레드는 끝까지 돈다. 취소된 스레드의 future를 `await`하면 'The spawned thread was cancelled.' panic이다. 빌림 인자는 블록 이름에서도
   'Cannot borrow a value across threads. ...' 오류다. 감싸는 fiber 없이 스레드를 블록에 묶는 관용구가 되었다
   (`docs/decisions/project_scope_spawn.md`).
   - `Scope.active()`가 끝나지 않은 스레드도 센다. 블록 이름을 `start` · `active` 밖에서 쓸 때의 오류 문구가 `s.spawn(...)`을 더해

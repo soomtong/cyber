@@ -234,6 +234,15 @@ pub const Pool = struct {
         return @fieldParentPtr("node", node);
     }
 
+    /// Whether a worker takes the queued tasks without the help of a waiting thread: one is idle, or the pool has
+    /// room to start one. A pool without workers (one CPU) or with all of them busy needs the help.
+    pub fn workersCanTake(self: *Pool) bool {
+        if (comptime builtin.single_threaded) return false;
+        self.mutex.lockUncancelable(stdx.io());
+        defer self.mutex.unlock(stdx.io());
+        return self.num_workers > self.active_workers or self.num_workers < self.workers.len;
+    }
+
     /// Runs one queued task on the calling OS thread. Called by a thread that waits in `await`
     /// (a worker or the main thread) so a full pool can not deadlock on queued tasks.
     /// Returns false when the queue was empty.
@@ -268,7 +277,8 @@ pub const Pool = struct {
                     // waiting, instead of aborting the host: 4 when it was stopped (interrupt, fuel), 3 otherwise.
                     // A panic message is handed to the awaiting thread through the sync state.
                     log.tracev("thread task failed: {}", .{err});
-                    const failed: u8 = if (err == error.Interrupted) 4 else 3;
+                    // 7 for a thread of a scope that ended because the scope cancelled it (`@thread_cancelled`).
+                    const failed: u8 = if (sync_state.cancelled != 0) 7 else if (err == error.Interrupted) 4 else 3;
                     var msg: ?[]const u8 = null;
                     if (failed == 3) {
                         if (thread.panic_msg()) |thread_msg| {
@@ -424,7 +434,7 @@ pub const Pool = struct {
                     pool.alloc.free(msg);
                 }
             }
-            // 3, 4: the producer freed the thread. 5: the result was received.
+            // 3, 4, 7: the producer freed the thread. 5: the result was received.
         }
     }
 

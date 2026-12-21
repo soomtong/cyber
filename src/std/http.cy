@@ -235,10 +235,11 @@ fn request(method str, url str, opts Options) -> Error!Response:
 -- result is never taken for that of the request.
 -- In a fiber only the fiber waits: the request runs on a thread of the worker pool
 -- (`docs/decisions/project_io_blocking_model.md` 규칙 4). A fiber that is cancelled meanwhile does not stop the
--- request: it runs until it ends or its `timeout` passes.
+-- request: it runs until it ends or its `timeout` passes. The entry fiber of a scope's thread runs it on its thread
+-- (`@offload_blocking`).
 -fn fetch_raw(method str, url str, headers str, body str, has_body int, timeout_ns int, redirects int, path str,
         proxies Proxies) -> FetchRaw:
-    if time._in_fiber():
+    if time._offload_blocking():
         return (spawn fetch_now(method, url, headers, body, has_body, timeout_ns, redirects, path, proxies)).await()
     return fetch_now(method, url, headers, body, has_body, timeout_ns, redirects, path, proxies)
 

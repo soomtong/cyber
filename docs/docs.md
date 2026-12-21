@@ -6073,7 +6073,7 @@ A method is named through its type, with the receiver as the first argument: `sp
 
 `spawn` returns a `Future[T]` where `T` is the return type of the entry function. If the runtime could not dispatch the thread, a panic is raised.
 The `Future` contains the asynchronous result of the new thread.
-A thread can not be stopped from the script and its status can not be queried. The `Future` is the only handle to it. To keep a thread inside a block, start it with [`s.spawn`](#threads-in-a-scope): the block waits for it.
+A thread of `spawn` can not be stopped from the script and its status can not be queried. The `Future` is the only handle to it. To keep a thread inside a block, start it with [`s.spawn`](#threads-in-a-scope): the block waits for it, and cancels it where it waits after an error or at a deadline.
 The result stays in the heap of the spawned thread until `await` copies it to the awaiting thread. A `Future` that is dropped without `await` frees the spawned thread and its result when the thread ends. The thread still runs to its end, also when it had not started yet: `_ = spawn log(msg)` runs `log`. Threads that are still running or queued when the program ends are stopped.
 
 ### Globals and threads.
@@ -6625,7 +6625,7 @@ scope |s|:
 -- About ten checks, and the block goes on.
 ```
 
-The time counts from the call, and a later `timeout` or `cancel_after` replaces the deadline. A deadline that comes when no fiber or thread is left fails nothing, also when a fiber ran past it and returned. On a `Scope` that is used after a `join`, a deadline that is not due yet still covers the fibers of the next `join`. The deadline covers the fibers of the scope with all they wait for: their `await`, their `time.sleep`, a nested scope and its fibers. A fiber is cancelled only where it is suspended. One that computes without a `suspend` runs until it suspends or returns, and a call that blocks the thread (blocking I/O outside a fiber's `await`) ends before the cancel. A per-try limit of a request is the request's own `timeout` option. The deadline of a scope bounds the whole group, and `retry`'s `up_to` bounds the retries.
+The time counts from the call, and a later `timeout` or `cancel_after` replaces the deadline. A deadline that comes when no fiber or thread is left fails nothing, also when a fiber ran past it and returned. On a `Scope` that is used after a `join`, a deadline that is not due yet still covers the fibers of the next `join`. The deadline covers the fibers and the [threads](#threads-in-a-scope) of the scope with all they wait for: their `await`, their `time.sleep`, a nested scope and its fibers and threads. A fiber or a thread is cancelled only where it waits. One that computes without a `suspend` runs until it suspends or returns, and a call that blocks the thread (blocking I/O outside a fiber's `await`) ends before the cancel. A per-try limit of a request is the request's own `timeout` option. The deadline of a scope bounds the whole group, and `retry`'s `up_to` bounds the retries.
 
 ### Threads in a scope.
 `s.spawn(func, {args})` starts a thread of the scope and returns its `Future`, like `spawn func(args...)`. The arguments are evaluated and sent at the call, and the thread starts at once: it runs with the body, while the fibers of `s.start` run only when the block joins them. The block does not end before the thread does:
@@ -6645,11 +6645,11 @@ fn backup(paths []str) -> !void:
 The thread belongs to the block on every way out:
 
 * At the end of the body, at `return`, `break` and `continue`, at a failing `!` and after a deadline, the block waits until each thread of `s.spawn` ended. A dropped future does not let a thread out: `_ = s.spawn(log, {msg})` is joined too.
-* A thread is not stopped. When the block leaves with an error, its fibers are cancelled and its threads run to their end first, so a long computation delays the error by as much.
+* When the block leaves with an error, or a deadline is due, the scope cancels its threads like its fibers: a thread stops where it waits, at an `await`, a `time.sleep`, a `suspend` or a nested `scope`, and the block waits until it ended. The thread's values are destructed with their `@deinit` on the way, and the code after the wait does not run. A thread that computes without waiting runs to its end first, so a long computation delays the error by as much, and so does a call that blocks the thread (a command of `os`, a request of `http`, the functions of C): one that the entry function makes runs on the thread itself. A fiber that the thread starts hands a command or a request to the pool like any fiber, and that call goes on after a cancel until it ends or its time limit passes. A thread that returned before the cancel keeps its result, and one that the pool had not started yet does not run its entry at all.
 * An entry function that returns `E!T` fails the scope like a fiber: the fibers are cancelled, and the error leaves the block like a failing `!`. The block adds `E` to its error type. `await` of the future gives the same `E!T`. The first error that the scope sees is the one that leaves, of a fiber or of a thread.
 * A panic of the thread panics where the block joins it, with 'Spawned thread panicked: ...'. An `await` that comes first panics there instead.
-* The join does not take the result: it stays for `await`, after the block too. A result that can not be copied (`NoCopy`) still moves out at the first `await`.
-* A deadline covers the threads: `s.timeout(d)` with a thread that is not done fails the scope with `error.TimedOut` when it is due, after the thread ended.
+* The join does not take the result: it stays for `await`, after the block too. A result that can not be copied (`NoCopy`) still moves out at the first `await`. A thread that was cancelled has no result, and `await` of its future panics with 'The spawned thread was cancelled.'. When a scope can cancel its threads (a deadline, an error that a `try` catches), take the results inside the block.
+* A deadline covers the threads: `s.timeout(d)` with a thread that is not done cancels it and fails the scope with `error.TimedOut` when it is due, after the thread ended. `s.cancel_after(d)` cancels it and ends the scope without an error.
 
 The arguments follow the rules of `spawn`: they are [`Sendable`](#sendable-values) values, and a borrow is the compile error 'Cannot borrow a value across threads. ...', also on the name of the block. A thread runs with the body, so it can not read the function's locals the way a fiber does. A `scope` block inside a thread waits the same way, and a fiber that waits for the threads of its own nested block gives control back to the others meanwhile. On a target without threads (wasm32) `s.spawn` is not available, like `spawn`.
 
@@ -6660,7 +6660,7 @@ The block is built on the `Scope` type, which can be used directly when the grou
 * `start(func, {args})` adds a fiber whose function returns `void`, `!void` or `E!void`. It does not take borrows.
 * `spawn(func, {args}) -> Future[T]` starts a [thread of the scope](#threads-in-a-scope).
 * `join() -> !void` runs the fibers until all are done and waits for the threads. It returns the first error after cancelling the fibers.
-* `abort()` cancels the fibers that are not done and waits for the threads.
+* `abort()` cancels the fibers that are not done and the threads, and waits for the threads.
 * `active()` returns how many fibers are not done and threads did not end.
 * `timeout(d)` and `cancel_after(d)` set a [deadline](#scope-deadlines). After it is due the scope has none.
 

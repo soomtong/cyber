@@ -1116,6 +1116,7 @@ fn test_modules(run: *Runner) void {
             run.case("modules/net_stop_blocked.cy");
             run.case("modules/net_fiber.cy");
             run.case("modules/fiber_offload.cy");
+            run.case("concurrency/scope_spawn_cancel_cmd.cy");
             run.case("modules/http.cy");
             run.case("modules/http_proxy.cy");
             // They wait on sockets of `net`.
@@ -1268,6 +1269,8 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/scope_spawn_error.cy");
         run.case("concurrency/scope_spawn_panic.cy");
         run.case("concurrency/scope_spawn_timeout.cy");
+        run.case("concurrency/scope_spawn_cancel.cy");
+        run.case("concurrency/scope_spawn_cancel_panic.cy");
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_send_map.cy");

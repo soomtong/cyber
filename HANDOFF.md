@@ -72,10 +72,24 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
   - [x] `task verify` 16단계 통과, 기본 모델 서브에이전트 리뷰 반영(템플릿 인스턴스의 'too large' 위치, 낡은 문서)
   - [x] 늦은 Fable 리뷰(2026-12-20): 아래 "늦은 Fable 리뷰" 절
 
+## 완료된 작업 (2026-12-21: `s.spawn` 2단계, 협력 취소)
+
+결정 `project_scope_spawn.md`("2단계 구현 기록", 미결정 1을 panic으로 정함). 오류 · 데드라인 · `abort`에서 scope가 스레드를
+기다리는 자리에서 취소한다. 진입을 스레드 위 `Scope`의 fiber로 돌리고, 요청은 `cancel_after` 마감처럼 들어간다.
+
+- [x] 런타임(`FutureSyncState.cancel` · `cancelled`, 상태 7, `ScopeQueue.cancel_src` · `thread_entry`, `@scope_cancel_threads` ·
+  `@scope_link_cancel` · `@thread_cancelled` · `@offload_blocking`, `helpQueue`), `core.cy` 진입 래퍼
+- [x] 시험 `scope_spawn_cancel.cy`(24개 동시 실행 통과) · `scope_spawn_cancel_panic.cy`, 1단계 시험 셋을 새 동작으로
+- [x] Fable 리뷰 반영(돕기가 취소를 막음, `os.cmd` · `http`가 scope 밖으로 샘, 시험의 시간 가정, 오류 뒤 `s.spawn`)
+- [x] Fable 재검토 반영(돕기를 끈 대기가 풀 포화 때 교착: `Pool.workersCanTake`, `fibers_wait`도 자리를 내줌, 중첩 fiber의
+  명령은 문서에 한정)
+- [x] 문서: docs.md, unreleased, agent-guide, api.json, tars-agent 스펙 · TODO
+- [x] `task verify` 16단계 통과 뒤 커밋
+
 ## 완료된 작업 (2026-12-20: `s.spawn` 1단계)
 
 결정 `project_scope_spawn.md`("1단계 구현 기록"). scope 블록 · `Scope`의 스레드, 엄격 합류, `E!T` 오류 전파, 합류 지점 panic,
-빌림 거부. 취소(2단계)는 미착수, 그 전에 미결정 1(취소된 스레드 future의 `await`)을 정한다.
+빌림 거부.
 
 - [x] 런타임(`FutureSyncState.ended` · `outcome` · `scope_seen`, `ScopeQueue.threads`, `pollScopeThreads`, `scope_wait` ·
   `Fiber.wait_ready` · `Fiber.waiting`), `core.cy` `Scope.spawn` · `run`, sema, 파서(`spawn`을 메서드 · `.` 뒤 이름으로)

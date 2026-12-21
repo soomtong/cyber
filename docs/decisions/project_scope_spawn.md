@@ -1,6 +1,6 @@
 # `scope` 블록의 스레드: `s.spawn` (2026-12-17)
 
-상태: 결정(사용자 승인 2026-12-17), 1단계 구현(2026-12-20, 아래 "1단계 구현 기록"). 2단계(취소) 미착수. 관련 결정 `project_coroutines.md`("구조적 동시성" · "0.5 범위" 절),
+상태: 결정(사용자 승인 2026-12-17), 1단계 구현(2026-12-20, 아래 "1단계 구현 기록"). 2단계(취소) 구현(2026-12-21, 아래 "2단계 구현 기록"). 관련 결정 `project_coroutines.md`("구조적 동시성" · "0.5 범위" 절),
 `project_spawn_result_ownership.md`(버린 future는 끝까지 돈다), `project_spawn_nested_await.md`(기다리는 쪽이 큐를 돕는다).
 
 ## 배경
@@ -108,8 +108,12 @@ Rust · Java · Trio는 기억과 공개 문서 요약이고 이 결정 때 다�
 
 ## 미결정
 
-1. 2단계의 취소된 스레드의 `Future`를 블록 밖에서 `await`할 때: panic('The spawned thread was cancelled.' 같은 문구)으로 둘지,
-   `scope` 수명 수식어로 future가 블록 밖으로 나가지 못하게 컴파일 시 막을지. 2단계 전에 정한다.
+1. (정함 2026-12-21) 2단계의 취소된 스레드의 `Future`를 블록 밖에서 `await`하면 panic 'The spawned thread was cancelled.'.
+   컴파일 시 막기(`scope` 수명 수식어)는 하지 않는다. 1단계가 문서화한 "블록 뒤의 `await`"를 거두게 되고, 리스트 · 필드 ·
+   반환으로 빠져나가는 길을 다 막는 분석이 비싸며(N-16 계열), 닿는 길이 좁다(형제 실패 · `timeout`은 오류가 블록을 떠나
+   `try ... else`로 잡을 때만, 실제로는 `cancel_after`). 스레드 panic · 정지의 `await`가 panic하는 것과 같은 규칙이다. 끝난
+   스레드의 결과만 모으는 꼴은 지금은 "취소될 수 있으면 블록 안에서 모은다"는 관용구로 두고, 예제에서 마찰이 나면
+   `fut.cancelled()` 같은 검사를 더한다.
 2. 힙 버퍼 span 빌림(3단계)을 할지. 조건은 버퍼가 힙에 있고, 원소에 refcount가 없고, 블록 동안 크기 변경이 막히는 것.
 3. 블록 안의 그냥 `spawn`(구조 밖)에 LSP 정보 진단을 낼지.
 
@@ -160,3 +164,41 @@ Threads 절의 "can not be stopped" 문장(2단계), `docs/releases/unreleased.m
 - 함께 찾은 기존 결함: `var fut Future[T] = undef` 뒤 `fut = ...`가 정의되지 않은 옛 값을 해제해 Debug에서 'attempt to use null
   value'(N-120).
 
+## 2단계 구현 기록 (2026-12-21)
+
+- 진입: `@scope_thread_entry`가 스레드 위에 `Scope`를 하나 만들고 진입 호출을 그 fiber(`@scope_thread_body`)로 돌린다. 결과는
+  상자 `^ScopeThreadOut[T]`의 `?T`에 담고, `Future.await`처럼 바이트를 옮겨 꺼낸다. `@scope_thread_call`이 1단계의 몸체(`E!T`
+  오류를 `@thread_set_err`로 알림)다. 그냥 `spawn`은 바뀌지 않는다(취소 주체가 없어 비용만 든다).
+- 취소 신호: `FutureSyncState.cancel`(scope 스레드가 쓴다), `cancelled`(producer가 `ended` 전에). `Scope.cancel_all`이 먼저
+  `@scope_cancel_threads`로 끝나지 않은 스레드의 `cancel`을 세우고 `notifyProgress`로 잠든 대기를 깨운다. 오류 · `timeout` ·
+  `cancel_after` · `abort` · 붙든 fiber의 취소가 모두 `cancel_all`을 지나므로 경로가 하나다.
+- 스레드 쪽: `@scope_link_cancel`이 안쪽 scope 큐에 상태를 단다(`ScopeQueue.cancel_src`). `@scope_deadline_due`가 요청을
+  `cancel_after`의 마감(모드 2)처럼 한 번 돌려주고(`state.deadline = true`로 검사가 돈다), `@scope_wait`은 요청을 깨울 일로 본다.
+  그러면 `Scope.run`의 기존 `cancel_all`이 진입 fiber를 cancel pad로 푼다(`@deinit`이 돈다). 중첩 `scope`와 그 스레드도 기존
+  경로(`@fiber_cancelled` → `abort`)로 함께 취소된다.
+- 끝: 진입 fiber가 결과 없이 끝나면 `@thread_cancelled`가 `cancelled`를 세우고 panic한다. 사용자 값은 이미 풀렸으므로 panic의
+  힙 sweep에는 래퍼 값만 남는다. `run_task`가 상태 7(cancelled)로 적고, scope(`takeEndedThreads`)는 7을 정상 끝으로 본다(요청한
+  취소). `await`는 'The spawned thread was cancelled.'(`vm.zAwait`). 취소 전에 돌아온 스레드는 결과를 지킨다.
+- 대기와 돕기(F-07): 스레드 안의 `await`는 fiber에서 suspend하고, 안쪽 scope의 `@scope_wait`이 루트 경로로 막힌다. 처음에는
+  그 경로가 큐 작업을 도왔는데(`run_queued_task`), Fable 리뷰가 돕기가 취소를 막는다는 것을 찾았다. 돕는 스레드는 꺼낸 작업을
+  끝까지 돌리므로, 같은 scope의 잠든 스레드를 꺼내면 소유자는 5초 동안 다른 스레드의 오류를 보지 못하고 취소도 못 건다(24개 동시
+  실행에서 절반 실패). 이제 `helpQueue`가 취소에 반응해야 하는 대기(이 스레드에 scope 스레드가 있거나, 이 스레드가 scope 스레드)
+  에서는 worker가 그 작업을 가져갈 수 있는 동안(idle worker가 있거나 더 띄울 자리가 있음, `Pool.workersCanTake`) 돕지 않고,
+  worker면 `enterBlocking`으로 자리를 내줘 풀이 worker를 더 띄운다(`waitProgressYielding`). 풀이 더 자랄 수 없으면(worker 없음,
+  `cpu_workers + MaxBlockedWorkers`가 다 참) 다시 돕는다: 취소는 늦어지지만 서로 영영 기다리지 않는다. 재검토가 이것 없이는
+  `s.spawn` 이진 트리 깊이 9(대기 511개)가 영구 교착함을 재현했다. `Fiber.wait_ready`의 루트 대기도 같은 규칙이고, 판정은
+  `t.scope_threads > 0` 또는 진입 큐(`ScopeQueue.thread_entry`)다.
+- 스레드를 막는 호출: 진입이 fiber가 되자 `@in_fiber()`가 참이 되어 `os.cmd` · `http`가 요청을 풀의 다른 스레드로 넘겼고,
+  스레드가 취소된 뒤에도 그 일이 scope 밖에서 계속 돌았다(Fable 리뷰). `@offload_blocking()`이 진입 fiber(`ScopeQueue.thread_entry`,
+  `@scope_thread_queue`)에서는 거짓이라 1단계처럼 그 스레드에서 돌고 취소 전에 끝난다. `time.sleep` · 소켓 대기는 `@in_fiber`로
+  suspend하므로 취소된다. 스레드 안의 중첩 scope fiber와 수동 `fiber`는 메인 스레드의 fiber와 같이 넘기고, 취소 뒤에도 그
+  호출은 끝까지 돈다(재검토가 재현, 문서에 한정해 적음). `net`의 이름 조회(`look_up`)는 진입 fiber에서도 풀로 넘긴다: 부수
+  효과가 없고 `await`가 취소 지점이 된다.
+- 오류 뒤 `s.spawn`: 취소된 뒤에도 도는 fiber가 연 스레드는 `Scope.run`이 라운드마다 `@scope_cancel_threads`를 다시 불러 취소한다.
+- 남은 한계: 기다리지 않고 계산만 하는 스레드, 스레드를 막는 호출(`os` 명령, `http`, 파일, C 함수) 중인 스레드는 끝날 때까지 돈다.
+  fiber와 같은 한계이고 문서에 적었다. 시작 전에 취소된 스레드는 진입을 돌지 않는다. 소켓만 기다리는 스레드는 진행 알림으로
+  깨지 않아 취소가 최대 100 ms 늦다(`pollFds`가 wake pipe를 `shared_waits`가 있을 때만 단다). scope 스레드 안의 C 콜백에서
+  `await` · `suspend`는 이제 fiber 규칙('Cannot await across a host call.')을 따른다.
+- 시험: `concurrency/scope_spawn_cancel.cy`(fiber 실패 · 스레드 실패 · `cancel_after` · `abort`와 결과 유지 · 계산만 하는 스레드 ·
+  중첩 scope의 fiber · 스레드 안의 `await` · 16개 동시 · 중첩 scope의 스레드. 표시 파일로 `@deinit`과 대기 뒤 코드가 돌았는지 확인),
+  `scope_spawn_cancel_panic.cy`. 1단계 시험 셋은 "오류 뒤에도 끝까지 기다린다"를 "취소되어 일찍 끝난다"로 바꿨다.

@@ -1321,6 +1321,11 @@ fn zAwait(t: *cy.Thread, fut_value_bits: u64) callconv(.c) vmc.ResultCode {
             if (state == 4) {
                 return vmc.RES_INTERRUPT;
             }
+            if (state == 7) {
+                // A thread of a `Scope` that the scope cancelled: it ended without a result.
+                _ = t.ret_panic("The spawned thread was cancelled.");
+                return vmc.RES_PANIC;
+            }
             if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
                 return vmc.RES_INTERRUPT;
             }

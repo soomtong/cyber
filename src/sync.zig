@@ -18,7 +18,9 @@ const std = @import("std");
 ///    the spawned thread. `await` reads the future's own `data` from then on.
 /// 6, abandoned: Transition from `pending` by the owner when the future is destructed before the thread ended.
 ///    The producer drops the result and frees the spawned thread itself instead of completing.
-/// Only the 0 -> 2/3/4 (producer) and 0 -> 6 (owner) transitions race. The side that loses the `cmpxchg` on 0
+/// 7, cancelled: Transition from `pending` by the worker when a thread of a `Scope` ended because the scope cancelled
+///    it (`cancel`, then `cancelled`). `await` panics.
+/// Only the 0 -> 2/3/4/7 (producer) and 0 -> 6 (owner) transitions race. The side that loses the `cmpxchg` on 0
 /// sees the other's state, which says who frees the spawned thread: the owner for 2, the producer for 6.
 /// (1 was a writing state when the producer wrote into the owner's future. It is no longer used.)
 ///
@@ -34,9 +36,14 @@ pub const FutureSyncState = extern struct {
     /// Set by the producer when its task ended, on every path, before it drops its use. A `Scope` waits for it:
     /// `state` stays 6 when the future was dropped while the thread ran.
     ended: u8 = 0,
-    /// How the task ended, for a `Scope` that reads it after `ended`: 0 returned, 3 panicked, 4 stopped. Unlike
-    /// `state`, also set when the future was dropped (6).
+    /// How the task ended, for a `Scope` that reads it after `ended`: 0 returned, 3 panicked, 4 stopped, 7 cancelled.
+    /// Unlike `state`, also set when the future was dropped (6).
     outcome: u8 = 0,
+    /// The scope asks its thread to stop (`@scope_cancel_threads`). The thread looks at it where its entry fiber
+    /// waits (`@scope_link_cancel`). Written by the scope's thread, read by the producer.
+    cancel: u8 = 0,
+    /// The producer ended because of `cancel`, without a result (`@thread_cancelled`). Written before `ended`.
+    cancelled: u8 = 0,
     /// The thread belongs to a `Scope` (`@scope_add_thread`). The producer keeps the panic message for the scope
     /// when the future was dropped.
     scoped: u8 = 0,

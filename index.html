@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.12-dev 631-7d2bf9b</div>
+    <div class="sub-title">v0.5.12-dev 654-f42e17f</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1234,7 +1234,7 @@ xs[0], xs[1] = xs[1], xs[0]
 </code></pre>
 <p>Each side has the same number of items: '2 places take 2 values, found 3.' The places of <code>=</code> are variables, fields and elements, the names of <code>:=</code> are new variables. A value that can not be copied (<code>NoCopy</code>, such as <code>Array</code>) moves, as in a single assignment. A literal takes the type of its place (<code>i, j = 0, 1</code> for <code>i32</code> variables). Compound assignments (<code>+=</code>) take one variable. A function returns one value, so <code>q, r := divmod(7, 2)</code> is an error: the right side has one value.</p>
 <p>A one-line body (<code>if c: a, b = b, a</code>) holds a multiple assignment. Inside an argument list or a literal, a <code>,</code> ends a one-line body instead and starts the next item, also when the list goes over lines: <code>run(fn(): note('a'), 2)</code>, <code>H{f=fn(): note('h'), n=1}</code>, <code>add(o ?else: panic('none'), 2)</code>. A lambda there that assigns more than one value is written with an indented body; <code>run(fn(): a, b = b, a)</code> is the parse error 'A <code>,</code> in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'</p>
-<p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function. A source, each module and each string given to <code>cy.eval</code> on its own, can be at most 16 MiB (16777215 bytes); a longer one is the error 'The source is N bytes. A source can be at most 16 MiB ...'. Expressions and statements can nest at most 256 levels: each operand, argument, parenthesis and block is a level, and so is each operator of a chain such as <code>a + b + c</code> or link of <code>s.trim().lower()</code>. Deeper code is the error 'The code nests too deeply. ...'. Hold inner parts in local variables or move them into functions. A value type (a struct, a vector <code>[N]T</code>, an option, a result or a choice) can be at most 65535 bytes: <code>[8191]int</code> and <code>[65535]byte</code> are the largest vectors. A larger type is the error 'The type <code>X</code> is too large: N bytes. ...'. The elements of a list or map literal are first such a vector, so a literal holds at most 65535 bytes of elements (8191 <code>int</code>s, 2730 <code>str</code>s, 2047 pairs of <code>Map[str, int]</code>); more is the error 'The literal has N elements. A literal can hold at most M elements of <code>T</code> ...'. A choice can have at most 256 cases. The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB; more is the error 'The function's locals and temporaries are too large. ...'. A lambda can capture only the locals in the first 32768 of those slots; capturing one after them is the error 'A lambda can capture only the locals in the first 32768 slots of a function frame. ...'. Keep large data in a slice (<code>[]T</code>), which lives on the heap.</p>
+<p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function. A source, each module and each string given to <code>cy.eval</code> on its own, can be at most 16 MiB (16777215 bytes); a longer one is the error 'The source is N bytes. A source can be at most 16 MiB ...'. Expressions and statements can nest at most 256 levels: each operand, argument, parenthesis and block is a level, and so is each operator of a chain such as <code>a + b + c</code> or link of <code>s.trim().lower()</code>. Deeper code is the error 'The code nests too deeply. ...'. Hold inner parts in local variables or move them into functions. A value type (a struct, a vector <code>[N]T</code>, an option, a result or a choice) can be at most 65535 bytes: <code>[8191]int</code> and <code>[65535]byte</code> are the largest vectors. A larger type is the error 'The type <code>X</code> is too large: N bytes. ...'. A list, map or set literal has no such limit: elements past 65535 bytes go into a list on the heap, so a script can carry a table of 100000 constant entries (elements that call functions compile more slowly, and a large literal in the body of a loop can pass the branch limit above). Two kinds of literal keep the 65535-byte limit: a span literal kept in a local (<code>sp := [&]int{...}</code>, the error 'A span literal kept in a local holds its elements in the function frame ...'), whose elements live in the frame, and a literal of elements that can not be copied (<code>Array[Array[int]]{...}</code>, the error 'The literal has N elements of <code>T</code>. A literal of elements that can not be copied holds them in the function frame ...'). A choice can have at most 256 cases. The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB; more is the error 'The function's locals and temporaries are too large. ...'. A lambda can capture only the locals in the first 32768 of those slots; capturing one after them is the error 'A lambda can capture only the locals in the first 32768 slots of a function frame. ...'. Keep large data in a slice (<code>[]T</code>), which lives on the heap.</p>
 <a href="#syntax">^topic</a>
 <h3 id="var-declaration"><code>var</code> declaration. <a href="#var-declaration">#</a></h3>
 <p>When a local variable is declared with <code>var</code>, a type specifier is required. <code>var a = 123</code> is an error that points to <code>a := 123</code>: 'Expected variable type. Write <code>a := 123</code> to infer the type, or <code>var a T = 123</code>.'
@@ -2431,7 +2431,7 @@ print(arr[1..=2])   --> {2, 3}
 </code></pre>
 <p>The start, the end, or both can be omitted. A missing start is <code>0</code> and a missing end is the length. A range without a start or an end is only a slice index. Anywhere else (<code>r := ..3</code>, <code>for ..3 |i|</code>, <code>case ..5</code>) it is a compile error.</p>
 <p><code>a[i..=j]</code> includes the end: it is <code>a[i..j+1]</code>. A decreasing range (<code>..></code>, <code>..>=</code>) can not be a slice index.</p>
-<p>A range outside a slice index or a <code>for</code> loop is a <code>Range{start, end}</code> value with an exclusive end. <code>0..=3</code> is <code>Range{start=0, end=4}</code>. A decreasing range is only allowed in a <code>for</code> loop. <code>r.step_by(k)</code> iterates every <code>k</code>th value of a <code>Range</code> (see <a href="#for-range" title=""><code>for</code> range</a>).</p>
+<p>A range outside a slice index or a <code>for</code> loop is a <code>Range{start, end}</code> value with an exclusive end. <code>0..=3</code> is <code>Range{start=0, end=4}</code>. <code>r.within(n)</code> gives the range within a length <code>n</code>: an end of <code>int.max</code> becomes <code>n</code>, and a start or an end past <code>n</code> panics. A decreasing range is only allowed in a <code>for</code> loop. <code>r.step_by(k)</code> iterates every <code>k</code>th value of a <code>Range</code> (see <a href="#for-range" title=""><code>for</code> range</a>).</p>
 <p>A sub-slice will clone the underlying buffer upon any resize operation such as <code>append</code>, <code>insert</code>, <code>remove</code>, etc.
 Once cloned, the slice will no longer point to the same elements as the original slice:</p>
 <pre><code class="language-cy">arr := []int{1, 2, 3}
@@ -2568,10 +2568,27 @@ this way does not copy it for each element. A multiple assignment does the same 
 (<code>self.xs = self.xs.appended(v)</code>), when the variable is not borrowed and the arguments do not name it.</p>
 <p>Copies of a slice share its buffer until one of them resizes: an in-place resize of a slice whose buffer another value
 also holds (<code>ys := xs</code>, a sub-slice) first copies the buffer, so the other value keeps its elements and its length. Writing
-an element (<code>xs[0] = v</code>, <code>sort</code>, <code>reverse</code>) does not copy: every value that shares the buffer sees it. A borrow into an element
-is checked through the name it was taken with only: replacing the element through another copy (<code>ys := xs</code>,
-<code>r := &xs[0].tags[0]</code>, then <code>ys[0] = E{...}</code>) frees what the borrow points to, and neither the compiler nor the runtime check
-sees it. Do not replace an element of a shared buffer while a borrow into it lives.</p>
+an element (<code>xs[0] = v</code>, <code>sort</code>, <code>reverse</code>) does not copy: every value that shares the buffer sees it.</p>
+<p>Replacing an element frees what a borrow into the old one points to, also when the borrow was taken through another copy.
+The compiler checks the borrows of one name; the copies are checked at runtime. While a variable keeps a borrow into the
+elements of a slice whose elements are managed (<code>t := &xs[0][0]</code>), or a <code>for xs |&x|</code> loop runs, the elements that the
+slice sees are marked. Writing an element of a slice that sees them (<code>ys[0] = v</code> of <code>ys := xs</code>, <code>v[0] = v</code> of
+<code>v := xs[0..1]</code>, <code>es[0] = v</code> in a function that got <code>xs</code>) or passing one to a <code>&&</code> parameter (<code>ys[0].reset()</code>) then panics:</p>
+<pre><code class="language-cy">xs := [][]str{{'a', 'b'}, {'c'}}
+t := &xs[0][0]
+v := xs[0..1]
+v[0] = {'z'}   --> panic: Cannot change `v[0]` while a local borrows `xs[0][0]`, which shares its memory: ...
+</code></pre>
+<p>The check is by the elements a slice sees, not by the one element: writing another element of the copy panics too, as
+writing another element through the same name is a compile error. A <code>&&</code> call panics even when the method changes nothing
+that is managed. Reordering (<code>sort</code>, <code>reverse</code>), resizing (a shared buffer is copied first) and replacing the whole
+variable (<code>xs = {...}</code>) free no element and pass. A statement that keeps a borrow and changes its index local
+(<code>t, i = &rows[i][0], 1</code>) is a compile error: change the index in another statement. Not covered: a slice reached through
+an index that is not a constant or a variable, or through a map key that is not a string literal (<code>t := &xs[f()][0][0]</code>
+and <code>t := &m[key][0][0]</code> mark only the outer slices), a write into a slice that a call or a map at such a key returned
+(<code>id(xs)[0] = v</code>, <code>m[key][0] = v</code>), a borrow assigned in an inner block to a variable declared outside it (the mark
+ends with the block), a borrow that a <code>scope</code> function returns from below its argument (<code>first(&rows)</code> returning
+<code>&rows[0][0]</code>), and a borrow passed to a call with <code>&</code> while the callee writes through another copy.</p>
 <pre><code class="language-cy">xs := []int{1, 2}
 ys := xs
 xs.append(3)
@@ -3268,7 +3285,7 @@ print(first.*)
 <h3 id="operator-methods">Operator methods. <a href="#operator-methods">#</a></h3>
 <p>Most operators are implemented as type methods.</p>
 <p>The following is a list of operators:</p>
-<table><thead><tr><th>Operator</th><th>Name</th></tr></thead><tbody><tr><td>Bitwise not, xor</td><td><code>~</code></td></tr><tr><td>Minus, Subtract</td><td><code>-</code></td></tr><tr><td>Greater</td><td><code>></code></td></tr><tr><td>Greater equal</td><td><code>>=</code></td></tr><tr><td>Less</td><td><code><</code></td></tr><tr><td>Less equal</td><td><code><=</code></td></tr><tr><td>Equals (also used by <code>!=</code>)</td><td><code>==</code></td></tr><tr><td>Add</td><td><code>+</code></td></tr><tr><td>Multiply</td><td><code>*</code></td></tr><tr><td>Divide</td><td><code>/</code></td></tr><tr><td>Modulus</td><td><code>%</code></td></tr><tr><td>Power</td><td><code>**</code></td></tr><tr><td>Bitwise and</td><td><code>&&</code></td></tr><tr><td>Bitwise or</td><td><code>||</code></td></tr><tr><td>Bitwise left shift</td><td><code><<</code></td></tr><tr><td>Bitwise right shift</td><td><code>>></code></td></tr><tr><td>Address of index</td><td><code>@index_addr</code></td></tr><tr><td>Index</td><td><code>@index</code></td></tr><tr><td>Set index</td><td><code>@set_index</code></td></tr><tr><td>Slice</td><td><code>@slice</code></td></tr></tbody></table><p>Prefix operators only have a receiver parameter while infix operators have a receiver and RHS parameter. Currently, postfix operators cannot be overloaded. Since operator characters aren't allowed as standard identifiers, they are wrapped as raw string literals:</p>
+<table><thead><tr><th>Operator</th><th>Name</th></tr></thead><tbody><tr><td>Bitwise not, xor</td><td><code>~</code></td></tr><tr><td>Minus, Subtract</td><td><code>-</code></td></tr><tr><td>Greater</td><td><code>></code></td></tr><tr><td>Greater equal</td><td><code>>=</code></td></tr><tr><td>Less</td><td><code><</code></td></tr><tr><td>Less equal</td><td><code><=</code></td></tr><tr><td>Equals (also used by <code>!=</code>)</td><td><code>==</code></td></tr><tr><td>Not equals, when <code>==</code> does not return <code>bool</code></td><td><code>!=</code></td></tr><tr><td>Add</td><td><code>+</code></td></tr><tr><td>Multiply</td><td><code>*</code></td></tr><tr><td>Divide</td><td><code>/</code></td></tr><tr><td>Modulus</td><td><code>%</code></td></tr><tr><td>Power</td><td><code>**</code></td></tr><tr><td>Bitwise and</td><td><code>&&</code></td></tr><tr><td>Bitwise or</td><td><code>||</code></td></tr><tr><td>Bitwise left shift</td><td><code><<</code></td></tr><tr><td>Bitwise right shift</td><td><code>>></code></td></tr><tr><td>Address of index</td><td><code>@index_addr</code></td></tr><tr><td>Index</td><td><code>@index</code></td></tr><tr><td>Set index</td><td><code>@set_index</code></td></tr><tr><td>Slice</td><td><code>@slice</code></td></tr></tbody></table><p>Prefix operators only have a receiver parameter while infix operators have a receiver and RHS parameter. Currently, postfix operators cannot be overloaded. Since operator characters aren't allowed as standard identifiers, they are wrapped as raw string literals:</p>
 <pre><code class="language-cy">type Vec2:
     x float
     y float
@@ -3308,6 +3325,30 @@ b := Job{id=2}
 print(a < b)        --> true
 print(a.id)         --> 1
 </code></pre>
+<p>A comparison operator can return another type than <code>bool</code>, such as an element-wise mask. <code>a != b</code> is the negation of <code>a == b</code>, so when <code>==</code> returns another type the type declares <code>!=</code> too, and <code>a != b</code> calls it. Without it, <code>a != b</code> is a compile error:</p>
+<pre><code class="language-cy">type Vals:
+    d []float
+
+fn (&Vals) `==`(o &Vals) -> []bool:
+    var res []bool = {}
+    for 0..self.d.len() |i|:
+        res += self.d[i] == o.d[i]
+    return res
+
+fn (&Vals) `!=`(o &Vals) -> []bool:
+    var res []bool = {}
+    for 0..self.d.len() |i|:
+        res += self.d[i] != o.d[i]
+    return res
+
+a := Vals{d={1.0, 5.0}}
+b := Vals{d={1.0, 2.0}}
+print(a == b)       --> {true, false}
+print(a != b)       --> {false, true}
+</code></pre>
+<p>Without the <code>!=</code> method, <code>a != b</code> is the error '<code>!=</code> negates <code>==</code>, which returns <code>[]bool</code> here, not <code>bool</code>. Declare a <code>!=</code> method for the type of the left operand.'.
+A <code>!=</code> method that returns <code>bool</code> is an error: '<code>!=</code> is the negation of <code>==</code> when <code>==</code> returns <code>bool</code>. Declare <code>!=</code> only for an <code>==</code> that returns another type.'. It could disagree with <code>==</code>.
+A type that declares <code>!=</code> uses it for every <code>a != b</code>, so it declares a <code>!=</code> overload for each <code>==</code> overload that returns a mask. An <code>==</code> overload that returns <code>bool</code> is then negated by hand: <code>!(a == 1)</code>. A type that can not be copied declares <code>!=</code> with borrows, like the other comparison operators.</p>
 <p>Special operators have their own name. This example overloads the <code>index</code> operator and the <code>set index</code> operator:</p>
 <pre><code class="language-cy">type MyCollection:
     arr []int
@@ -3336,7 +3377,35 @@ g[1, 1] += '!'
 print(g[1, 0])      --> c
 print(g.cells)      --> {'a', 'B', 'c', 'd!'}
 </code></pre>
-<p>The number of indexes must match the method: <code>xs[0, 1]</code> on a slice is a compile error ('<code>[]int</code> takes 1 index in <code>[]</code>, found 2.'). A range is the only index of a slice (<code>a[1..3]</code>), so a range mixed with other indexes is a compile error too. A pointer takes one index. Up to 8 indexes fit in one <code>[]</code>.</p>
+<p>The number of indexes must match the method: <code>xs[0, 1]</code> on a slice is a compile error ('<code>[]int</code> takes 1 index in <code>[]</code>, found 2.'). A range is the only index of a slice, an array, a span or a string (<code>a[1..3]</code>), so <code>xs[1..3, 0]</code> is a compile error there ('A range is the only index of a slice: <code>a[1..3]</code>, not <code>a[1..3, 0]</code>.'). A pointer takes one index. Up to 8 indexes fit in one <code>[]</code>.</p>
+<p>A range among several indexes of a user type is a <code>Range</code> value: <code>g[0..2, 1]</code> calls <code>@index(0..2, 1)</code>, and the method declares a <code>Range</code> parameter for it. A range there can leave out its start, which is then <code>0</code>, or its end, which is then <code>int.max</code>: <code>g[.., 1]</code> passes <code>0..int.max</code>, a whole column. <code>r.within(n)</code> puts an end of <code>int.max</code> at <code>n</code>, the length that the type knows, and panics like a slice when the range does not fit in <code>n</code>:</p>
+<pre><code class="language-cy">type Grid:
+    rows int
+    cols int
+    d    []float
+
+fn (&Grid) @index(r int, c int) -> float:
+    return self.d[r*self.cols + c]
+
+fn (&Grid) @index(r Range, c int) -> []float:
+    rr := r.within(self.rows)
+    var out []float = {}
+    for rr.start..rr.end |i|:
+        out += self.d[i*self.cols + c]
+    return out
+
+fn (&&Grid) @set_index(r Range, c int, v float):
+    rr := r.within(self.rows)
+    for rr.start..rr.end |i|:
+        self.d[i*self.cols + c] = v
+
+var g Grid = {rows=3, cols=2, d={0.0, 1.0, 2.0, 3.0, 4.0, 5.0}}
+print(g[0..2, 1])   --> {1.0, 3.0}
+print(g[1.., 0])    --> {2.0, 4.0}
+g[.., 0] = -1.0
+print(g[.., 0])     --> {-1.0, -1.0, -1.0}
+</code></pre>
+<p>Without a <code>Range</code> overload, <code>g[0..2, 1]</code> is the error 'An index must be <code>int</code>, got <code>Range</code>.'. A decreasing range is not an index ('A decreasing range can not be an index.'). In <code>g[f()..h(), 1] = v</code> and <code>+=</code>, the bounds are evaluated once, left to right with the other indexes. An assignment with a range alone (<code>t[1..] = v</code>) calls <code>@set_index</code> with a <code>Range</code> the same way, while reading <code>t[1..]</code> calls <code>@slice</code>. A range index is not evaluated at compile time: <code>const Z int = K[1..3, 1]</code> is a compile error.</p>
 <a href="#custom-types">^topic</a>
 <h3 id="special-methods">Special methods. <a href="#special-methods">#</a></h3>
 <p>A function name that starts with <code>@</code> is a hook: a function that the compiler calls by name. A script can declare these hooks:</p>
@@ -6214,7 +6283,7 @@ fn scan(ports []int) -> []Found:
 print(spawn scan({22, 80}).await()[1].name)    --> port 80
 </code></pre>
 <p>Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: <code>Node</code>. ...' for a struct with a box <code>^Node</code> field. The arguments and the result follow the same rules. A type that holds itself through a slice (<code>Tree{kids []Tree}</code>) can be sent; a box <code>^T</code> cannot yet.</p>
-<p>A struct with a <code>@send</code> method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>). This is the way for a <code>NoCopy</code> type or a type with <code>@deinit</code> that owns a resource:</p>
+<p>A struct with a <code>@send</code> method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>). This is the way for a <code>NoCopy</code> type or a type with <code>@deinit</code> that owns a resource. A resource that the method makes, such as a file that it opens again or an <code>os.trap</code>, is counted to the thread that runs the method, which sends: a panic of that thread releases it, though the other thread holds it, and a panic of the thread that holds it does not. Send such a value from a thread that does not panic after it:</p>
 <pre><code class="language-cy">type Point:
     x int
     y int
@@ -7490,7 +7559,7 @@ while p.read_line()! |line|:
 p.kill()
 code := p.wait_code()!
 </code></pre>
-<table><thead><tr><th>Method</th><th></th></tr></thead><tbody><tr><td><code>read_line() -> CmdError!?str</code></td><td>returns the next line without its line break (<code>\n</code> or <code>\r\n</code>), or <code>none</code> at the end of the output.</td></tr><tr><td><code>read_all() -> CmdError!str</code></td><td>returns the rest of the output.</td></tr><tr><td><code>lines() -> ProcessLines</code></td><td>the lines for <code>for p.lines() \|line\|: ... else \|err\|: ...</code>.</td></tr><tr><td><code>wait() -> RunError!void</code></td><td>waits for the end, with the errors of <code>run</code>. Output that was not read is dropped.</td></tr><tr><td><code>wait_code() -> CmdError!int</code></td><td>waits for the end and returns the exit code, like <code>code</code> of <code>run_status</code>.</td></tr><tr><td><code>kill()</code></td><td>stops the programs that still run. <code>wait</code> then returns <code>error.ExitStatus</code>.</td></tr><tr><td><code>pid() -> int</code></td><td>the process id of the last program.</td></tr></tbody></table><p>stderr is that of this process, and without <code>stdin</code> or <code>stdin_file</code> the first program reads an empty input. The time limit counts from <code>start</code>: once it passes, <code>read_line</code> and <code>wait</code> return <code>error.TimedOut</code>. A command whose stdout goes to a file can not be started this way (<code>error.InvalidArgument</code>). A <code>Process</code> is not copied. When it goes away before the command ended, its programs are stopped, also when the eval ends with a panic or an interrupt. A thread that keeps running after the host asked the VM to stop, such as a <code>@deinit</code> that runs to its end, gets <code>error.Interrupted</code> from a command whose programs were stopped. <code>lines()</code> gives the lines for a <code>for</code> loop, whose <code>else |err|:</code> block handles an error such as <code>error.TimedOut</code>.</p>
+<table><thead><tr><th>Method</th><th></th></tr></thead><tbody><tr><td><code>read_line() -> CmdError!?str</code></td><td>returns the next line without its line break (<code>\n</code> or <code>\r\n</code>), or <code>none</code> at the end of the output.</td></tr><tr><td><code>read_all() -> CmdError!str</code></td><td>returns the rest of the output.</td></tr><tr><td><code>lines() -> ProcessLines</code></td><td>the lines for <code>for p.lines() \|line\|: ... else \|err\|: ...</code>.</td></tr><tr><td><code>wait() -> RunError!void</code></td><td>waits for the end, with the errors of <code>run</code>. Output that was not read is dropped.</td></tr><tr><td><code>wait_code() -> CmdError!int</code></td><td>waits for the end and returns the exit code, like <code>code</code> of <code>run_status</code>.</td></tr><tr><td><code>kill()</code></td><td>stops the programs that still run. <code>wait</code> then returns <code>error.ExitStatus</code>.</td></tr><tr><td><code>pid() -> int</code></td><td>the process id of the last program.</td></tr></tbody></table><p>stderr is that of this process, and without <code>stdin</code> or <code>stdin_file</code> the first program reads an empty input. The time limit counts from <code>start</code>: once it passes, <code>read_line</code> and <code>wait</code> return <code>error.TimedOut</code>. A command whose stdout goes to a file can not be started this way (<code>error.InvalidArgument</code>). A <code>Process</code> is not copied. When it goes away before the command ended, its programs are stopped, also when the eval ends with a panic or an interrupt, and when the spawned thread that made it panics. A thread that keeps running after the host asked the VM to stop, such as a <code>@deinit</code> that runs to its end, gets <code>error.Interrupted</code> from a command whose programs were stopped. <code>lines()</code> gives the lines for a <code>for</code> loop, whose <code>else |err|:</code> block handles an error such as <code>error.TimedOut</code>.</p>
 <p>Commands started one after another run at the same time. An <code>Array[os.Process]</code> keeps them, and a loop over it waits for each:</p>
 <pre><code class="language-cy">procs := Array[os.Process]{}
 for []str{'a.txt', 'b.txt', 'c.txt'} |f|:
@@ -7519,7 +7588,7 @@ eprint(term.style('warning:', {fg=.yellow, bold=true}, .stderr) + ' the cache is
 </code></pre>
 <a href="#modules">^topic</a>
 <h3 id="signals">Signals. <a href="#signals">#</a></h3>
-<p>A Ctrl-C (SIGINT) or a <code>kill</code> (SIGTERM) ends a script at once. To finish the work first, as to save state or remove a temporary file, catch them with <code>os.trap</code>. While the <code>Trap</code> lives, its signals do not end the process: <code>trap.try_wait()</code> returns the next one that came, or <code>none</code>, without waiting, and <code>trap.wait()</code> waits for one. When the <code>Trap</code> goes away, the signals act as before it.</p>
+<p>A Ctrl-C (SIGINT) or a <code>kill</code> (SIGTERM) ends a script at once. To finish the work first, as to save state or remove a temporary file, catch them with <code>os.trap</code>. While the <code>Trap</code> lives, its signals do not end the process: <code>trap.try_wait()</code> returns the next one that came, or <code>none</code>, without waiting, and <code>trap.wait()</code> waits for one. When the <code>Trap</code> goes away, the signals act as before it: also when a panic ends the eval or the spawned thread that made it.</p>
 <pre><code class="language-cy">use os
 
 trap := os.trap({.interrupt, .terminate})

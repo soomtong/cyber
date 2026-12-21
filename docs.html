@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.12-dev 620-aa460ec</div>
+    <div class="sub-title">v0.5.12-dev 623-8cdef04</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -4202,6 +4202,21 @@ for arr |i, &val|:
     print('index %{i}, length %{val.len()}')
 </code></pre>
 <p>Iteration by borrow is required when the element type can not be copied. <code>Array</code> and <code>Slice</code> support it. A type supports it by declaring <code>next_borrow(idx &int) -> scope ?&T</code> next to <code>next</code>. The iterable is borrowed during the loop, so it can not be modified in the loop body.</p>
+<p><code>&&</code> before the name borrows each element exclusively (<code>&&T</code>), so the body changes the elements in place:</p>
+<pre><code class="language-cy">type Dir:
+    path str
+    bytes int
+
+dirs := []Dir{{path='/data/a', bytes=10}, {path='/data/b', bytes=20}}
+for dirs |&&d|:
+    d.path = d.path[6..]    -- 'a', 'b'
+    d.bytes *= 2
+
+for nums |i, &&n|:
+    n.* += i                -- An element that is no struct is written through `.*`.
+</code></pre>
+<p><code>for xs |&&x|:</code> is <code>for 0..xs.len() |i|:</code> with <code>x := &&xs[i]</code> at the start of the body, and the element stays borrowed to the end of the body. So <code>xs</code> is a variable or a field path of one (<code>for self.items |&&x|:</code>, a <code>&&[]T</code> parameter); another iterable is the parse error '<code>|&&x|</code> changes the elements of a variable or of a field (<code>for xs |&&x|:</code>, <code>for self.items |&&x|:</code>). Keep the list in a variable first.' It is a list (<code>[]T</code>, <code>Array[T]</code>), a vector or a span; a map or an iterator is the compile error '<code>|&&x|</code> changes the elements of a list or a vector in place, and <code>Map[str, int]</code> is not one. Iterate it with <code>|x|</code> or <code>|&x|</code>.' A list that a global holds is changed by index instead (<code>for 0..G.len() |i|: G[i].n = 1</code>): a call in the body could move its elements. The body can not change, read or loop over the list itself while an element is borrowed ('Expected exclusive access. There is another active borrow to <code>xs</code>.', 'Cannot borrow <code>xs</code>. There is an active exclusive borrow to it.'), so <code>|&&|</code> loops nest over different lists, not over a list of lists. Like a hand-written borrow, it can not be nested with an exclusive borrow of another field of the same receiver: the outer loop copies (<code>for self.sizes |s|:</code>) or uses an index.</p>
+<p>A field of the each variable of a list or a vector is not assigned: the copy would change and the element would not. <code>for dirs |d|: d.path = 'x'</code> (also <code>d.n += 1</code>) is the compile error '<code>d</code> is a copy of the element, and this changes only the copy. Write <code>|&&d|</code> to change the elements in place, or assign the copy to a new variable.' An element of a vector field is a field too (<code>d.v[0] = 1</code>). Assigning the whole variable (<code>d = Dir{...}</code>, after which its fields can change) and a copy in a new variable (<code>e := d</code>, then <code>e.path = 'x'</code>) are allowed, and so are a write through a reference in the element (<code>d.p.n = 1</code> with <code>p ^Node</code>) and an element of a list field (<code>d.items[0] = 1</code>), which share their memory with the element. A method that changes its receiver (<code>d.grow()</code> of <code>&&self</code>) and an explicit borrow (<code>p := &&d</code>) are not checked.</p>
 <p>An iterator can fail. When <code>next</code> returns <code>!?T</code>, an error ends the loop and runs the <code>else</code> block after the body, with the error in its optional <code>|err|</code> capture. The block is required: the error is handled where the loop is written. An iterator that ends without an error skips it:</p>
 <pre><code class="language-cy">p := os.cmd({'tail', '-n', '20', 'app.log'}).start()!
 for p.lines() |line|:
@@ -6655,6 +6670,42 @@ fn backup(paths []str) -> !void:
 <li>The join does not take the result: it stays for <code>await</code>, after the block too. A result that can not be copied (<code>NoCopy</code>) still moves out at the first <code>await</code>. A thread that was cancelled has no result, and <code>await</code> of its future panics with 'The spawned thread was cancelled.'. When a scope can cancel its threads (a deadline, an error that a <code>try</code> catches), take the results inside the block.</li>
 <li>A deadline covers the threads: <code>s.timeout(d)</code> with a thread that is not done cancels it and fails the scope with <code>error.TimedOut</code> when it is due, after the thread ended. <code>s.cancel_after(d)</code> cancels it and ends the scope without an error.</li>
 </ul>
+<p>A thread can open a scope of its own, so work that splits itself (a tree of directories, divide and conquer) is a function that spawns itself. Each block adds up its parts after they ended. A cancel of the outer scope reaches every level where a thread waits, also while a thread between computes; a thread that walks without waiting runs to its end first. Every directory below is a thread here, so a large tree holds many at once (each with its own heap): stop splitting below a few levels and walk the rest in the thread, like the <code>-split</code> of <code>examples/tree_size.cy</code>:</p>
+<pre><code class="language-cy">use os
+
+fn bytes_under(path str) -> !int:
+    total := 0
+    dirs := []str{}
+    for os.read_dir(path)! |e|:
+        p := path + '/' + e.name
+        if e.kind == .directory:
+            dirs += p
+        else e.kind == .file:
+            total += os.link_info(p)!.size
+    scope |s|:
+        parts := []Future[!int]{}
+        for dirs |p|:
+            parts += s.spawn(bytes_under, {p})
+        for parts |part|:
+            total += part.await()!
+    return total
+</code></pre>
+<p>The deadline covers the threads and the fibers of the scope, not the code of the block: an <code>await</code> in the body of a block on the main thread waits past it. Under a deadline, let the scope wait and take the result after it, with a <code>Scope</code> value:</p>
+<pre><code class="language-cy">fn measure(root str) -> !int:
+    s := Scope.new()
+    s.timeout(time.seconds(30))
+    whole := s.spawn(bytes_under, {root})
+    s.join()!                  -- `error.TimedOut` after every thread ended
+    return whole.await()!
+</code></pre>
+<p>Inside a thread the body of a nested block runs in a fiber, and its <code>await</code> is cancelled like the thread's other waits. The example <code>examples/tree_size.cy</code> puts both together.</p>
+<p>A cancel covers the whole tree below the scope at once, like a cancel scope of Trio or the cancel of a parent job in Kotlin. The threads that a cancelled thread started are cancelled with it, where they wait, without waiting for the thread between to pass the cancel on. A block inside a cancelled thread that ends after its threads were cancelled is a place where the thread stops too, though nothing waited there: the code after it would go on with results that lack their work. So a <code>@deinit</code> that runs during the cancel can not <code>await</code> the threads that the thread started before ('The spawned thread was cancelled.'); a thread that it starts then is not cancelled, and can do the cleanup:</p>
+<pre><code class="language-cy">fn (&Log) @deinit():
+    s := Scope.new()
+    _ = s.spawn(flush, {self.path})   -- runs to its end, also during a cancel
+    s.join() !else |err|:
+        eprint('flush: %{err}')
+</code></pre>
 <p>The arguments follow the rules of <code>spawn</code>: they are <a href="#sendable-values" title=""><code>Sendable</code></a> values, and a borrow is the compile error 'Cannot borrow a value across threads. ...', also on the name of the block. A thread runs with the body, so it can not read the function's locals the way a fiber does. A <code>scope</code> block inside a thread waits the same way, and a fiber that waits for the threads of its own nested block gives control back to the others meanwhile. On a target without threads (wasm32) <code>s.spawn</code> is not available, like <code>spawn</code>.</p>
 <a href="#concurrency">^topic</a>
 <h3 id="scope-type"><code>Scope</code> type. <a href="#scope-type">#</a></h3>

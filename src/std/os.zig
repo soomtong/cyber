@@ -1615,23 +1615,23 @@ pub fn trapWait(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
     const id = std.math.cast(usize, C.thread_int(t)) orelse 0;
     const ms = C.thread_int(t);
-    const state = b: {
-        const io = stdx.io();
-        trap_lock.lockUncancelable(io);
-        defer trap_lock.unlock(io);
-        break :b trap_table.get(id) orelse {
-            ret.* = -3;
-            return C.RetOk;
-        };
-    };
-    // The `Trap` is `NoCopy` and borrowed by the call, so its state stays while this waits.
     const io = stdx.io();
     const deadline: ?std.Io.Timestamp = if (ms >= 0)
         std.Io.Timestamp.now(io, .awake).addDuration(.fromMilliseconds(ms))
     else
         null;
     while (true) {
-        const got = trapPoll(state);
+        // Looked up again each time under the lock: a cleanup on another thread (a panic of the main thread) can
+        // free the state while this waits (N-60).
+        const got = b: {
+            trap_lock.lockUncancelable(io);
+            defer trap_lock.unlock(io);
+            const state = trap_table.get(id) orelse {
+                ret.* = -3;
+                return C.RetOk;
+            };
+            break :b trapPoll(state);
+        };
         if (got >= 0) {
             ret.* = got;
             return C.RetOk;

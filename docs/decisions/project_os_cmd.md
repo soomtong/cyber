@@ -281,8 +281,13 @@ API 꼴은 사용자가 따로 고르지 않아 아래 비교로 정했다. 바�
     `Trap` · `Process` 등이 프로그램 끝까지 남았다. 이제 정리마다 등록한 스레드(`owner`)를 기록한다. `cl_thread_add_cleanup(t, fn,
     ctx)`가 `t`를 owner로 등록하고(표준 모듈은 모두 이것), `cl_vm_add_cleanup`은 owner 없음이다. spawn 스레드의 panic과 해제
     (`Thread.deinit`, 순환이 `@deinit`을 막은 값까지)는 제 owner의 것만 부른다(`VM.runThreadCleanups`). main의 스윕과 VM 해제는
-    전처럼 전부 부른다. 이 값들은 `@send`가 없어 만든 스레드를 떠나지 않으므로 owner가 바뀌지 않는다. 감시 스레드는 중단
-    요청에는 바로 단계들을 끝낸다.
+    전처럼 전부 부른다. 이 값들은 `@send`가 없어 만든 스레드를 떠나지 않는다. 다만 사용자 구조체의 `@send(dst)`는 보내는
+    스레드에서 돌며 그 안에서 파일을 다시 열거나 `os.trap`을 만들 수 있다(Fable 리뷰가 재현: 보내는 spawn 스레드가 먼저
+    끝나면 받는 쪽의 fd가 닫히고 그 번호가 재사용됨, 기다리는 Trap의 use-after-free). 그래서 core의 `@send`가 사용자
+    `@send`를 부르는 동안 `@send_enter(dst)` · `@send_leave(prev)`로 '보내는 대상'을 두고, `cl_thread_add_cleanup`은 그
+    대상을 owner로 등록한다. 대상 표는 `Thread` 필드가 아니라 `Cleanups.send_dsts`(스레드 → 대상)에 둔다: `Thread`의
+    레이아웃은 `vm.h`가 빌드 방식마다 padding으로 맞춘다(`ZThread padding`). panic과 `Thread.deinit`이 표에서 지운다.
+    감시 스레드는 중단 요청에는 바로 단계들을 끝낸다.
 
 ### 확인
 

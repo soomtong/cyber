@@ -152,6 +152,10 @@
 - 고침(N-59): spawn 스레드가 panic하면 그 스레드가 만든 `os.Trap` · `Process` · `File` · `Dir` · `Watcher`가 프로그램이 끝날
   때까지 남았다. future를 `await`하지 않으면 `os.trap({.user2})`가 계속 신호를 잡아 SIGUSR2가 프로세스를 끝내지 않았고
   (`.interrupt`면 Ctrl-C가 듣지 않음), 실행 중인 명령은 멈추지 않았다. 정리는 main 스레드의 panic 때만 돌았다. 이제 스레드의
-  panic이 그 스레드의 것을 바로 정리한다(신호는 전처럼 동작하고, 명령은 멈추고 회수된다).
+  panic이 그 스레드의 것을 바로 정리한다(신호는 전처럼 동작하고, 명령은 멈추고 회수된다). 사용자 `@send(dst)`가 만드는
+  자원(다시 연 파일, `os.trap`)은 보내는 스레드에서 만들어도 받는 스레드 `dst`의 것이다.
+- 고침(N-60): spawn 스레드가 `trap.wait()`로 기다리는 사이 main 스레드가 panic하면, 정리가 해제한 Trap 상태를 기다리는 쪽이
+  계속 읽었다(use-after-free). 이제 기다리는 동안 매번 id로 다시 찾는다.
 - C API: `cl_thread_add_cleanup(t, fn, ctx)`가 늘었다. `cl_vm_add_cleanup`과 같지만 값이 스레드 `t`의 것이라, `t`가 spawn
-  스레드면 그 스레드가 panic하거나 cleanup이 남은 채 해제될 때도 돈다. 표준 모듈의 cleanup은 모두 이것을 쓴다.
+  스레드면 그 스레드가 panic하거나 cleanup이 남은 채 해제될 때도 돈다. `t`가 다른 스레드로 가는 `@send`를 도는 중이면 그 스레드의
+  것으로 등록된다. 표준 모듈의 cleanup은 모두 이것을 쓴다.

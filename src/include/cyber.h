@@ -984,7 +984,8 @@ typedef void (*CLCleanupFn)(void* ctx);
 // it: use `cl_thread_add_cleanup` for a value of that thread.
 uint64_t cl_vm_add_cleanup(CLVM* vm, CLCleanupFn fn, void* ctx);
 // `cl_vm_add_cleanup` for a value of the thread `t` that does not leave it. It also runs when `t` is a spawned
-// thread that panics, or that is freed while the cleanup is still registered (a cycle swept its values). The id is
+// thread that panics, or that is freed while the cleanup is still registered (a cycle swept its values). Called
+// while `t` runs a `@send` to another thread, the cleanup is that thread's: the value is made for it. The id is
 // for `cl_vm_remove_cleanup`.
 uint64_t cl_thread_add_cleanup(CLThread* t, CLCleanupFn fn, void* ctx);
 // Forgets a cleanup, for a value that was released as usual. Does nothing for an id that ran or was removed.

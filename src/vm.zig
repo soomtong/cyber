@@ -44,6 +44,11 @@ const VMC = extern struct {
 /// `VM.c`, whose offset `vm.h` mirrors. A host function on any thread of the VM may add or remove one.
 pub const Cleanups = struct {
     list: std.ArrayList(Cleanup) = .empty,
+    /// The thread that a `@send` of the user sends to, by the thread that runs it (`@send_enter`). A host value that
+    /// the method makes, such as a `File` or a `Trap`, belongs to the thread that holds it then: a cleanup that the
+    /// thread registers with `cl_thread_add_cleanup` gets that owner. Here rather than in `Thread`, whose layout
+    /// `vm.h` mirrors.
+    send_dsts: std.AutoHashMapUnmanaged(*cy.Thread, *cy.Thread) = .empty,
     locked: std.atomic.Value(bool) = .init(false),
     next_id: u64 = 1,
 
@@ -283,6 +288,7 @@ pub const VM = struct {
             _ = self.data.remove("builtins");
             const cleanups = self.getData(*Cleanups, "cleanups");
             cleanups.list.deinit(self.alloc);
+            cleanups.send_dsts.deinit(self.alloc);
             self.alloc.destroy(cleanups);
             _ = self.data.remove("cleanups");
         }
@@ -542,7 +548,8 @@ pub const VM = struct {
         cleanups.lock();
         defer cleanups.unlock();
         const id = cleanups.next_id;
-        try cleanups.list.append(self.alloc, .{ .id = id, .func = func, .ctx = ctx, .owner = owner });
+        const owner_ = if (owner) |t| cleanups.send_dsts.get(t) orelse t else null;
+        try cleanups.list.append(self.alloc, .{ .id = id, .func = func, .ctx = ctx, .owner = owner_ });
         cleanups.next_id += 1;
         return id;
     }
@@ -572,6 +579,20 @@ pub const VM = struct {
             const c = cleanup orelse break;
             if (c.func) |func| func(c.ctx);
         }
+    }
+
+    /// Sets the thread that a `@send` running on `t` sends to, or none. Returns the one before. Setting none does not
+    /// fail.
+    pub fn setSendDst(self: *VM, t: *cy.Thread, dst: ?*cy.Thread) !?*cy.Thread {
+        const cleanups: *Cleanups = @ptrCast(@alignCast(self.data.get("cleanups") orelse return null));
+        cleanups.lock();
+        defer cleanups.unlock();
+        if (dst) |d| {
+            const res = try cleanups.send_dsts.fetchPut(self.alloc, t, d);
+            return if (res) |kv| kv.value else null;
+        }
+        const res = cleanups.send_dsts.fetchRemove(t);
+        return if (res) |kv| kv.value else null;
     }
 
     /// Runs the cleanups that `owner` registered, newest first, and forgets them: its heap was swept or it is freed.

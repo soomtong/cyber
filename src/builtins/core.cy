@@ -4236,7 +4236,11 @@ fn @send(dst Thread, src Ptr[%T]) -> T:
     #switch type.info(T):
         #case .struct |struct_t|:
             #if meta.has_decl(T, '@send'):
-                return src.@send(dst)
+                -- A `File` or a `Trap` that the method makes belongs to `dst`, which holds it (N-59).
+                prev := @send_enter(dst)
+                res := src.@send(dst)
+                @send_leave(prev)
+                return move res
             #else type.managed(T):
                 -- A record (`@sendable_fields`): each field is sent. A `@send` of the user that sends a field of
                 -- another type gets here without the check of `spawn`.
@@ -7268,6 +7272,12 @@ fn @new_thread() -> Thread
 --| The thread that runs the call.
 #[bind]
 fn @cur_thread() -> Thread
+
+#[bind]
+fn @send_enter(dst Thread) -> int
+
+#[bind]
+fn @send_leave(prev int)
 
 #[bind]
 fn @start_thread(thread Thread, entry funcptr_t[%EntrySig], drop funcptr_t[%DropSig], func funcptr_t[%Sig], args_size int, args FnTuple[Sig], shared_state Ptr[byte], ret_size int)

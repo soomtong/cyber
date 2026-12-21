@@ -6221,7 +6221,7 @@ print(spawn scan({22, 80}).await()[1].name)    --> port 80
 
 Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a box `^Node` field. The arguments and the result follow the same rules. A type that holds itself through a slice (`Tree{kids []Tree}`) can be sent; a box `^T` cannot yet.
 
-A struct with a `@send` method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own `@send` (`self.name.@send(dst)`). This is the way for a `NoCopy` type or a type with `@deinit` that owns a resource:
+A struct with a `@send` method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own `@send` (`self.name.@send(dst)`). This is the way for a `NoCopy` type or a type with `@deinit` that owns a resource. A resource that the method makes, such as a file that it opens again or an `os.trap`, belongs to the thread that the value is sent to: it is released when that thread panics, not the one that sends:
 ```cy
 type Point:
     x int

@@ -1860,8 +1860,9 @@ writing another element through the same name is a compile error. A `&&` call pa
 that is managed. Reordering (`sort`, `reverse`), resizing (a shared buffer is copied first) and replacing the whole
 variable (`xs = {...}`) free no element and pass. A statement that keeps a borrow and changes its index local
 (`t, i = &rows[i][0], 1`) is a compile error: change the index in another statement. Not covered: a slice reached through
-an index that is not a constant, a string or a variable (`t := &xs[f()][0][0]` marks only `xs`), a write into a slice
-that a call returned (`id(xs)[0] = v`), a borrow assigned in an inner block to a variable declared outside it (the mark
+an index that is not a constant or a variable, or through a map key that is not a string literal (`t := &xs[f()][0][0]`
+and `t := &m[key][0][0]` mark only the outer slices), a write into a slice that a call or a map at such a key returned
+(`id(xs)[0] = v`, `m[key][0] = v`), a borrow assigned in an inner block to a variable declared outside it (the mark
 ends with the block), a borrow that a `scope` function returns from below its argument (`first(&rows)` returning
 `&rows[0][0]`), and a borrow passed to a call with `&` while the callee writes through another copy.
 ```cy

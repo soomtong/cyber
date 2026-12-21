@@ -2509,8 +2509,9 @@ fn markSliceBuffer(c: *cy.Chunk, slice: *ir.Expr, ex: bool, by_local: bool, unsu
 /// For a loop that borrows the elements of a managed slice (`for xs |&x|`), marks them while the loop runs: a write
 /// through a copy of the slice would free the element that the capture points to.
 pub fn markLoopSlice(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
-    if (!isManagedSlice(c, place.type) or !slicePath(c, place, null)) return;
-    _ = try markSliceBuffer(c, place, false, false, false, node, null);
+    if (!isManagedSlice(c, place.type)) return;
+    // A slice that can not be read again (`for rows[k - 1] |&r|`) still marks the outer ones that can (`rows`).
+    if (slicePath(c, place, null)) _ = try markSliceBuffer(c, place, false, false, false, node, null);
     try markOuterSlices(c, place, node);
 }
 

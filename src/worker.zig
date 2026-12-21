@@ -363,6 +363,10 @@ pub const Pool = struct {
         thread.c.fuel_limit = 0;
         thread.resetFuel();
 
+        // The thread's body ended. What it registered and still holds becomes the VM's before the drop: a panic of
+        // the result's `@deinit` would otherwise release a `File` that a user `@send` made for another thread.
+        thread.c.vm.disownThreadCleanups(thread);
+
         const prev_thread = vmc.cur_thread;
         defer vmc.cur_thread = prev_thread;
         thread.c.fp_end = thread.c.stack_ptr + 1;

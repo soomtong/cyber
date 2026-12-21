@@ -68,6 +68,34 @@ fn send_and_end(path str) -> int:
     _ = spawn write_later(Out{path=path, f=none})
     return 1
 
+-- The same when the sending thread's result panics in its `@deinit` where another thread awaits it: the thread's
+-- body ended without a panic.
+type Bomb:
+    with NoCopy
+    n int
+
+fn (&Bomb) @send(dst Thread) -> Bomb:
+    return {n=self.n + 1}
+
+fn (&Bomb) @deinit():
+    if self.n == 1:
+        panic('in the result')
+
+fn send_and_bomb(path str) -> Bomb:
+    _ = spawn write_later(Out{path=path, f=none})
+    return {n=1}
+
+fn await_bomb(path str) -> int:
+    return spawn send_and_bomb(path).await().n
+
+-- Waits for `path` to have something.
+fn read_when_written(path str) -> str:
+    for 0..500:
+        text := os.read_file(path) !else ''
+        if text.len() > 0: return text
+        time.sleep(time.millis(10))
+    return ''
+
 if meta.system() != .windows:
     tmp := os.cmd({'mktemp', '-d'}).read()!.trim()
 
@@ -78,15 +106,20 @@ if meta.system() != .windows:
 
     out := tmp + '/out.txt'
     t.eq(1, spawn send_and_end(out).await())
-    text := ''
-    for 0..500:
-        text = os.read_file(out) !else ''
-        if text.len() > 0: break
-        time.sleep(time.millis(10))
+    text := read_when_written(out)
+
+    out2 := tmp + '/out2.txt'
+    _ = spawn await_bomb(out2)
+    -- A file that would take the number of a closed one.
+    time.sleep(time.millis(100))
+    other := os.create_file(tmp + '/other.txt', false)!
+    text2 := read_when_written(out2)
+    other.close()
 
     os.cmd({'rm', '-rf', tmp}).run()!
     t.eq(true, r1)
     t.eq(true, r2)
     t.eq('from child\n', text)
+    t.eq('from child\n', text2)
 
 --cytest: pass

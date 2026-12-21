@@ -281,7 +281,9 @@ API 꼴은 사용자가 따로 고르지 않아 아래 비교로 정했다. 바�
     `Trap` · `Process` 등이 프로그램 끝까지 남았다. 이제 정리마다 등록한 스레드(`owner`)를 기록한다. `cl_thread_add_cleanup(t, fn,
     ctx)`가 `t`를 owner로 등록하고(표준 모듈은 모두 이것), `cl_vm_add_cleanup`은 owner 없음이다. spawn 스레드의 panic은 제
     owner의 것만 부른다(`VM.runThreadCleanups`). 스레드 해제(`Thread.deinit`)는 남은 것을 owner 없음으로 넘긴다
-    (`disownThreadCleanups`): 그 스레드 주소에 다음에 놓이는 스레드의 panic이 부르지 않게. main의 스윕과 VM 해제는 전처럼
+    (`disownThreadCleanups`): 그 스레드 주소에 다음에 놓이는 스레드의 panic이 부르지 않게. 결과를 drop하기 직전에도 넘긴다
+    (`Pool.dropThreadResult`): 본문은 정상으로 끝났는데 결과의 `@deinit`이 panic하면, 그 panic이 `@send`로 내준 파일을
+    닫았다(세 번째 리뷰). main의 스윕과 VM 해제는 전처럼
     전부 부른다.
   - 버린 두 안(Fable 리뷰 두 번):
     - 해제 때도 부르기: 사용자 구조체의 `@send(dst)`는 보내는 스레드에서 돌며 파일을 다시 열거나 `os.trap`을 만들 수 있다.

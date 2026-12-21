@@ -89,7 +89,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성, 사용자 `@send` 도중 panic 시 스레드 객체 누수
 - O-21 `memsetz`가 작은 구조체 생성을 ~40% 느리게(빈칸만 지우기), cte의 `=> return`이 'Unsupported'
-- N-62 `fallthrough` 바로 뒤 `else`의 Debug panic, N-63 지역을 선언하는 갈래 뒤 범위 갈래의 'Expected next IR local'
+- N-63 지역을 선언하는 갈래 뒤 범위 갈래의 'Expected next IR local'
 - 왼쪽 결합 체인(`+` 257항 등)이 중첩 한도 256에 걸림: 반복으로 풀기
 - 인덱스 루프 N-46 오탐을 sema 기록(주인에 대한 `&&` · 대입 · 이동)으로 판정하는 방식
 

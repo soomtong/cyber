@@ -1982,6 +1982,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         },
         .range => {
             const range = node.cast(.range);
+            if (isRangeIndex(c, node)) return semaRangeIndex(c, range, node);
             // `a..`, `..b` and `..` are only slice bounds.
             const end = range.end orelse {
                 return c.reportError("Expected range end. A range without an end is only allowed as a slice index.", node);
@@ -3412,6 +3413,46 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         },
         else => return c.reportErrorFmt("Unsupported binary op: {}", &.{v(op)}, node),
     }
+}
+
+/// Whether `node` is a range among the indexes of `c.range_index_expr` (`0..2` of `m[0..2, j]`).
+fn isRangeIndex(c: *cy.Chunk, node: *ast.Node) bool {
+    const index_expr = c.range_index_expr orelse return false;
+    if (index_expr.args.len < 2) return false;
+    for (index_expr.args.slice()) |arg| {
+        if (arg == node) return true;
+    }
+    return false;
+}
+
+/// A range among several indexes (`m[0..2, j]`) as a `Range` value. A missing start is `0` and a missing end is
+/// `int.max`, so `m[.., j]` passes `0..int.max`. `Range.within(n)` puts the end at the length that the type knows.
+fn semaRangeIndex(c: *cy.Chunk, range: *ast.Range, node: *ast.Node) !sema.ExprResult {
+    if (!range.inc) {
+        return c.reportError("A decreasing range can not be an index.", node);
+    }
+    var b: sema_init.InitBuilder = .{ .c = c };
+    try b.begin(c.sema.range_t, 2, node);
+    // The start is evaluated before a statement that the end adds (`seqFlush`).
+    var start_res = if (range.start) |start|
+        try c.semaExprCstr(start, c.sema.i64_t)
+    else
+        try c.semaConst(0, c.sema.i64_t, node);
+    const start_n = range.start orelse node;
+    const seq_start = c.seq_pending.items.len;
+    errdefer sema_move.seqPop(c, seq_start);
+    try sema_move.seqPushValue(c, &start_res, start_n);
+    const end_n = range.end orelse node;
+    const end_res = if (range.end) |end| b: {
+        // `Range` is `[start, end)`, so `a..=b` holds `b + 1`.
+        if (range.end_inclusive) break :b try sema_access.semaRangeEndPlusOne(c, end);
+        break :b try c.semaExprCstr(end, c.sema.i64_t);
+    } else try c.semaConst(std.math.maxInt(i64), c.sema.i64_t, node);
+    try sema_move.seqSettle(c, seq_start);
+    sema_move.seqPop(c, seq_start);
+    try b.pushArg(start_res, start_n);
+    try b.pushArg(end_res, end_n);
+    return sema.ExprResult.init(b.end(), c.sema.range_t);
 }
 
 /// `a == b`. Two error values or two results of error sets are compared as the wider of their types, in either

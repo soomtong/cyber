@@ -944,6 +944,7 @@ fn test_types(run: *Runner) void {
     run.case("types/dot_lit_call.cy");
     run.case("types/dot_lit_call_error.cy");
     run.case("core/const_string.cy");
+    run.case("core/range_within_oob_panic.cy");
     run.case("core/const_option_target.cy");
     run.case("core/str_escape_lossy.cy");
     run.case("core/op_assign_element_in_place.cy");
@@ -971,7 +972,9 @@ fn test_types(run: *Runner) void {
     run.case("types/dyn_option.cy");
     run.case("types/index_multi.cy");
     run.case("types/index_multi_count_error.cy");
+    run.case("types/index_multi_range.cy");
     run.case("types/index_multi_range_error.cy");
+    run.case("types/index_multi_range_type_error.cy");
     run.case("types/trait_ref_receiver_dyn_error.cy");
     run.case("types/trait_value_receiver_default_error.cy");
     run.case("types/tuple.cy");

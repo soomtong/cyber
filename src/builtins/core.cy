@@ -6344,6 +6344,25 @@ type Range:
     start int
     end   int
 
+--| The range within a length `n`, for an index operator that takes a `Range` (`m[0..2, j]`). An end of `int.max`,
+--| from a range index without an end (`m[1.., j]`, `m[.., j]`), becomes `n`. A start or an end past `n` panics with
+--| 'Out of bounds index: ...', and an end before the start panics with 'InvalidArgument', as a slice does.
+--| ```cy
+--| r := (2..int.max).within(5)
+--| print(r.end)    --> 5
+--| ```
+fn (Range) within(n int) -> Range:
+    var end int = self.end
+    if end == int.max:
+        end = n
+    if self.start.ugt(n):
+        panic_oob(self.start)
+    if end.ugt(n):
+        panic_oob(end)
+    if end < self.start:
+        panic('InvalidArgument')
+    return {start=self.start, end=end}
+
 --| Returns every `k`th value of the range: `start`, `start + k`, `start + 2*k` and so on while below `end`.
 --| `k` below 1 panics. In a `for` header, `(a..b).step_by(k)` also takes `..=`, `..>` and `..>=`, and a constant
 --| `k` below 1 is a compile error there.

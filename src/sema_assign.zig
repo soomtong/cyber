@@ -28,6 +28,10 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         return c.reportErrorFmt("Cannot assign to an element of a temporary value. Assign the value to a variable first.", &.{}, left.left);
     }
     // rec = try semaManage(c, rec, left.left);
+    try sema_access.checkRangeIndexes(c, left, rec.type);
+    const saved_range_index = c.range_index_expr;
+    c.range_index_expr = left;
+    defer c.range_index_expr = saved_range_index;
 
     // `T`, `&T`, `^T` will look for `T.@set_index`
     // `Ptr[T]` will skip @set_index.
@@ -650,7 +654,12 @@ fn stabilizeOpAssignLeft(c: *cy.Chunk, node: *ast.Node, top: bool) !void {
             const index = node.cast(.index_expr);
             try stabilizeOpAssignLeft(c, index.left, false);
             for (index.args.slice()) |arg| {
-                if (arg.type() != .range and !isConstOperand(arg)) {
+                if (arg.type() == .range) {
+                    // `m[f()..g(), j] += v` reads the bounds once.
+                    const range = arg.cast(.range);
+                    if (range.start) |start| if (!isConstOperand(start)) try holdOperand(c, start);
+                    if (range.end) |end| if (!isConstOperand(end)) try holdOperand(c, end);
+                } else if (!isConstOperand(arg)) {
                     try holdOperand(c, arg);
                 }
             }

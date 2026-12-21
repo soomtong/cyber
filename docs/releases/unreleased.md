@@ -24,6 +24,13 @@
   `==` 오버로드는 `!(a == 1)`로 부정한다. 복사할 수 없는 타입의 `!=`는 다른 비교 연산자처럼 빌림으로 받아야 하고, 오른쪽
   피연산자가 없는 `!=` 선언은 컴파일 오류다.
 
+- 사용자 타입의 다중 인덱스에 범위를 섞을 수 있다: `g[0..2, 1]`은 `@index(0..2, 1)`을 부르고 범위는 `Range` 값이다
+  (`@set_index` · `@index_addr`도 같다). 이 자리의 범위는 시작이나 끝을 뺄 수 있다: 시작이 없으면 `0`, 끝이 없으면 `int.max`라
+  `g[.., 1]`은 `0..int.max`를 넘긴다. 새 `Range.within(n)`이 `int.max` 끝을 `n`으로 바꾸고, `n`을 넘는 범위는 슬라이스처럼
+  'Out of bounds index: ...'로 panic한다. 슬라이스 · 배열 · span · 문자열 · 포인터는 전처럼 범위를 홀로만 받는다('A range is the
+  only index of a slice ...'). `Range` 오버로드가 없는 타입은 'An index must be `int`, got `Range`.', 줄어드는 범위는 'A
+  decreasing range can not be an index.'. `g[f()..h(), 1] += v`는 범위 끝을 한 번만 평가한다.
+
 ### 코드 생성
 
 - 옛 코드 생성 경로(트리 IR에서 바로 바이트코드, `src/bc_gen.zig`)를 지웠다. 소스 빌드의 `-Dmir` 옵션이 없어졌고(`-Dmir=false`를

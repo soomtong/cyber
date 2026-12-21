@@ -1690,7 +1690,7 @@ The start, the end, or both can be omitted. A missing start is `0` and a missing
 
 `a[i..=j]` includes the end: it is `a[i..j+1]`. A decreasing range (`..>`, `..>=`) can not be a slice index.
 
-A range outside a slice index or a `for` loop is a `Range{start, end}` value with an exclusive end. `0..=3` is `Range{start=0, end=4}`. A decreasing range is only allowed in a `for` loop. `r.step_by(k)` iterates every `k`th value of a `Range` (see [`for` range](#for-range)).
+A range outside a slice index or a `for` loop is a `Range{start, end}` value with an exclusive end. `0..=3` is `Range{start=0, end=4}`. `r.within(n)` gives the range within a length `n`: an end of `int.max` becomes `n`, and a start or an end past `n` panics. A decreasing range is only allowed in a `for` loop. `r.step_by(k)` iterates every `k`th value of a `Range` (see [`for` range](#for-range)).
 
 A sub-slice will clone the underlying buffer upon any resize operation such as `append`, `insert`, `remove`, etc.
 Once cloned, the slice will no longer point to the same elements as the original slice:
@@ -2838,7 +2838,37 @@ print(g[1, 0])      --> c
 print(g.cells)      --> {'a', 'B', 'c', 'd!'}
 ```
 
-The number of indexes must match the method: `xs[0, 1]` on a slice is a compile error ('`[]int` takes 1 index in `[]`, found 2.'). A range is the only index of a slice (`a[1..3]`), so a range mixed with other indexes is a compile error too. A pointer takes one index. Up to 8 indexes fit in one `[]`.
+The number of indexes must match the method: `xs[0, 1]` on a slice is a compile error ('`[]int` takes 1 index in `[]`, found 2.'). A range is the only index of a slice, an array, a span or a string (`a[1..3]`), so `xs[1..3, 0]` is a compile error there ('A range is the only index of a slice: `a[1..3]`, not `a[1..3, 0]`.'). A pointer takes one index. Up to 8 indexes fit in one `[]`.
+
+A range among several indexes of a user type is a `Range` value: `g[0..2, 1]` calls `@index(0..2, 1)`, and the method declares a `Range` parameter for it. A range there can leave out its start, which is then `0`, or its end, which is then `int.max`: `g[.., 1]` passes `0..int.max`, a whole column. `r.within(n)` puts an end of `int.max` at `n`, the length that the type knows, and panics like a slice when the range does not fit in `n`:
+```cy
+type Grid:
+    rows int
+    cols int
+    d    []float
+
+fn (&Grid) @index(r int, c int) -> float:
+    return self.d[r*self.cols + c]
+
+fn (&Grid) @index(r Range, c int) -> []float:
+    rr := r.within(self.rows)
+    var out []float = {}
+    for rr.start..rr.end |i|:
+        out += self.d[i*self.cols + c]
+    return out
+
+fn (&&Grid) @set_index(r Range, c int, v float):
+    rr := r.within(self.rows)
+    for rr.start..rr.end |i|:
+        self.d[i*self.cols + c] = v
+
+var g Grid = {rows=3, cols=2, d={0.0, 1.0, 2.0, 3.0, 4.0, 5.0}}
+print(g[0..2, 1])   --> {1.0, 3.0}
+print(g[1.., 0])    --> {2.0, 4.0}
+g[.., 0] = -1.0
+print(g[.., 0])     --> {-1.0, -1.0, -1.0}
+```
+Without a `Range` overload, `g[0..2, 1]` is the error 'An index must be `int`, got `Range`.'. A decreasing range is not an index ('A decreasing range can not be an index.'). In `g[f()..h(), 1] = v` and `+=`, the bounds are evaluated once, left to right with the other indexes.
 
 ### Special methods.
 

@@ -67,7 +67,7 @@
 - [dot_case_call](project_dot_case_call.md) — 점 줄임 꼴 호출 `.case(payload)`
 - [const_local](project_const_local.md) — 함수 본문의 `const`
 - [const_aggregates](project_const_aggregates.md) — 문자열을 가진 const 구조체 · 고정 배열
-- [index_multi](project_index_multi.md) — 여러 인덱스 `m[r, c]`
+- [index_multi](project_index_multi.md) — 여러 인덱스 `m[r, c]`, 사용자 타입의 섞인 범위 `g[0..2, 1]`은 `Range` 값(열린 끝 `int.max`, `Range.within`)
 - [open_ranges](project_open_ranges.md) — 시작 · 끝이 없는 범위
 - [range_step](project_range_step.md) — 건너뛰는 범위 `(a..b).step_by(k)`
 - [for_fallible_iter](project_for_fallible_iter.md) — `for`: 실패할 수 있는 반복자

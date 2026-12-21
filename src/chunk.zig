@@ -262,6 +262,9 @@ pub const Chunk = struct {
     /// The receiver node of the index assignment being matched (`xs` of `xs[0] = v`): it is looked up after the right
     /// side, so a later argument may change it (`sema_borrow.checkOuterHeld`).
     set_index_rec: ?*ast.Node = null,
+    /// The index expression whose range indexes are matched as `Range` values (`m[0..2, j]` of a user type). A range
+    /// among its indexes can leave out its start (`0`) or its end (`int.max`): `m[.., j]`.
+    range_index_expr: ?*ast.IndexExpr = null,
     /// The copies of `branch_moves` from when the candidates that are being matched began (`sema_move.beginUndo`).
     move_undo_branch_moves: std.ArrayList(u32) = .empty,
     /// The call that `sema_call.reuseSliceBuffer` turned into an in-place method, for the error of a mismatch

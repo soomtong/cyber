@@ -128,7 +128,7 @@ pub fn sema_ptr_index(c: *cy.Chunk, ptr: sema.ExprResult, idx: sema.ExprResult, 
 /// The most indexes in one `a[i, j, ...]`.
 pub const MaxIndexArgs = 8;
 
-/// Checks the indexes of `a[i, j]`: a range only alone (`a[1..3]`), at most `MaxIndexArgs`.
+/// Checks the indexes of `a[i, j]`: at least one, at most `MaxIndexArgs`.
 pub fn checkIndexArgs(c: *cy.Chunk, index_expr: *ast.IndexExpr, node: *ast.Node) !void {
     const args = index_expr.args.slice();
     if (args.len == 0) {
@@ -137,11 +137,34 @@ pub fn checkIndexArgs(c: *cy.Chunk, index_expr: *ast.IndexExpr, node: *ast.Node)
     if (args.len > MaxIndexArgs) {
         return c.reportErrorFmt("An index takes at most {} values.", &.{v(@as(u32, MaxIndexArgs))}, node);
     }
-    if (args.len > 1) {
-        for (args) |arg| {
-            if (arg.type() == .range) {
-                return c.reportErrorFmt("A range is the only index of a slice: `a[1..3]`, not `a[1..3, 0]`.", &.{}, arg);
-            }
+}
+
+/// Whether `a[i, j]` has a range among several indexes (`m[0..2, j]`). Each range is then a `Range` value.
+pub fn hasRangeIndexes(index_expr: *ast.IndexExpr) bool {
+    const args = index_expr.args.slice();
+    if (args.len < 2) return false;
+    for (args) |arg| {
+        if (arg.type() == .range) return true;
+    }
+    return false;
+}
+
+/// A range among several indexes is a `Range` value for the index operator of a user type (`m[0..2, j]`). A slice,
+/// an array, a span, a string or a pointer takes a range only alone: `a[1..3]`.
+pub fn checkRangeIndexes(c: *cy.Chunk, index_expr: *ast.IndexExpr, rec_t: *cy.Type) !void {
+    if (!hasRangeIndexes(index_expr)) return;
+    var t = rec_t;
+    switch (t.kind()) {
+        .borrow => t = t.cast(.borrow).child_t,
+        .ex_borrow => t = t.cast(.ex_borrow).child_t,
+        else => {},
+    }
+    if (t.isRefPointer()) t = t.cast(.pointer).child_t;
+    const builtin = t.isPointer() or t.sym().head.getRootChunk() == c.compiler.builtins_chunk;
+    if (!builtin) return;
+    for (index_expr.args.slice()) |arg| {
+        if (arg.type() == .range) {
+            return c.reportErrorFmt("A range is the only index of a slice: `a[1..3]`, not `a[1..3, 0]`.", &.{}, arg);
         }
     }
 }
@@ -197,9 +220,13 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
     const index_expr = node.cast(.index_expr);
     try checkIndexArgs(c, index_expr, node);
 
-    if (index_expr.args.ptr[0].type() == .range) {
+    if (index_expr.args.len == 1 and index_expr.args.ptr[0].type() == .range) {
         return semaSliceExpr(c, left, left_res, index_expr.args.ptr[0].cast(.range), node);
     }
+    try checkRangeIndexes(c, index_expr, left_res.type);
+    const saved_range_index = c.range_index_expr;
+    c.range_index_expr = index_expr;
+    defer c.range_index_expr = saved_range_index;
 
     const leftT = left_res.type;
     if (leftT.isPointer()) {

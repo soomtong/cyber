@@ -699,6 +699,54 @@ test "Hover describes a name and go to definition finds its declaration." {
     try t.expectEqual(@as(i64, -32602), int(bad, &.{ "error", "code" }));
 }
 
+test "Hover and go to definition at the element of a for loop that changes elements in place." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+
+    // The parser rewrites `|&&x|` into a loop over the indexes. The names keep the positions of the source.
+    try s.open(main_uri, 1,
+        \\fn main():
+        \\    xs := {1, 2, 3}
+        \\    for xs |&&x|:
+        \\        x.* += 1
+        \\    print(xs[0])
+        \\
+    );
+    var reply = try s.requestAt("textDocument/hover", main_uri, 2, 14);
+    try t.expectEqualStrings("```cyber\nx &&int\n```", str(reply, &.{ "result", "contents", "value" }));
+    try expectRange(get(reply, &.{ "result", "range" }).?, 2, 14, 2, 15);
+    reply = try s.requestAt("textDocument/hover", main_uri, 3, 8);
+    try t.expectEqualStrings("```cyber\nx &&int\n```", str(reply, &.{ "result", "contents", "value" }));
+    reply = try s.requestAt("textDocument/definition", main_uri, 3, 8);
+    try expectRange(get(reply, &.{ "result", "range" }).?, 2, 14, 2, 15);
+    reply = try s.requestAt("textDocument/hover", main_uri, 2, 8);
+    try t.expectEqualStrings("```cyber\nxs []int\n```", str(reply, &.{ "result", "contents", "value" }));
+
+    // The highlights are the names of the source, without the ones that the rewrite adds.
+    reply = try s.requestAt("textDocument/documentHighlight", main_uri, 3, 8);
+    var locs = items(reply, &.{"result"});
+    try t.expectEqual(@as(usize, 2), locs.len);
+    try expectRange(get(locs[0], &.{"range"}).?, 2, 14, 2, 15);
+    try expectRange(get(locs[1], &.{"range"}).?, 3, 8, 3, 9);
+    reply = try s.requestAt("textDocument/documentHighlight", main_uri, 1, 4);
+    locs = items(reply, &.{"result"});
+    try t.expectEqual(@as(usize, 3), locs.len);
+    try expectRange(get(locs[0], &.{"range"}).?, 1, 4, 1, 6);
+    try expectRange(get(locs[1], &.{"range"}).?, 2, 8, 2, 10);
+    try expectRange(get(locs[2], &.{"range"}).?, 4, 10, 4, 12);
+
+    reply = try s.requestWith("textDocument/rename", main_uri, 3, 8, ",\"newName\":\"e\"");
+    const edits = items(reply, &.{ "result", "changes", main_uri });
+    try t.expectEqual(@as(usize, 2), edits.len);
+    try expectRange(get(edits[0], &.{"range"}).?, 2, 14, 2, 15);
+    try expectRange(get(edits[1], &.{"range"}).?, 3, 8, 3, 9);
+
+    const out = try s.flush();
+    try t.expectEqual(@as(usize, 0), items(out[0], &.{ "params", "diagnostics" }).len);
+}
+
 test "References, highlights and the rename of a local." {
     var s: Session = undefined;
     try s.init();

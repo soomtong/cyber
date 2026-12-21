@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.12-dev 617-edc06a8</div>
+    <div class="sub-title">v0.5.12-dev 619-389e509</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -6137,7 +6137,7 @@ print(spawn inc(3).await())    --> 4
 <p>A method is named through its type, with the receiver as the first argument: <code>spawn Job.run(job)</code>. <code>spawn job.run()</code> is a compile error, and so is an entry function that takes a borrow (<code>&T</code>): the arguments are sent to the new thread.</p>
 <p><code>spawn</code> returns a <code>Future[T]</code> where <code>T</code> is the return type of the entry function. If the runtime could not dispatch the thread, a panic is raised.
 The <code>Future</code> contains the asynchronous result of the new thread.
-A thread can not be stopped from the script and its status can not be queried. The <code>Future</code> is the only handle to it. To keep a thread inside a block, start it with <a href="#threads-in-a-scope" title=""><code>s.spawn</code></a>: the block waits for it.
+A thread of <code>spawn</code> can not be stopped from the script and its status can not be queried. The <code>Future</code> is the only handle to it. To keep a thread inside a block, start it with <a href="#threads-in-a-scope" title=""><code>s.spawn</code></a>: the block waits for it, and cancels it where it waits after an error or at a deadline.
 The result stays in the heap of the spawned thread until <code>await</code> copies it to the awaiting thread. A <code>Future</code> that is dropped without <code>await</code> frees the spawned thread and its result when the thread ends. The thread still runs to its end, also when it had not started yet: <code>_ = spawn log(msg)</code> runs <code>log</code>. Threads that are still running or queued when the program ends are stopped.</p>
 <a href="#concurrency">^topic</a>
 <h3 id="globals-and-threads">Globals and threads. <a href="#globals-and-threads">#</a></h3>
@@ -6626,7 +6626,7 @@ scope |s|:
     s.start(poll, {log})
 -- About ten checks, and the block goes on.
 </code></pre>
-<p>The time counts from the call, and a later <code>timeout</code> or <code>cancel_after</code> replaces the deadline. A deadline that comes when no fiber or thread is left fails nothing, also when a fiber ran past it and returned. On a <code>Scope</code> that is used after a <code>join</code>, a deadline that is not due yet still covers the fibers of the next <code>join</code>. The deadline covers the fibers of the scope with all they wait for: their <code>await</code>, their <code>time.sleep</code>, a nested scope and its fibers. A fiber is cancelled only where it is suspended. One that computes without a <code>suspend</code> runs until it suspends or returns, and a call that blocks the thread (blocking I/O outside a fiber's <code>await</code>) ends before the cancel. A per-try limit of a request is the request's own <code>timeout</code> option. The deadline of a scope bounds the whole group, and <code>retry</code>'s <code>up_to</code> bounds the retries.</p>
+<p>The time counts from the call, and a later <code>timeout</code> or <code>cancel_after</code> replaces the deadline. A deadline that comes when no fiber or thread is left fails nothing, also when a fiber ran past it and returned. On a <code>Scope</code> that is used after a <code>join</code>, a deadline that is not due yet still covers the fibers of the next <code>join</code>. The deadline covers the fibers and the <a href="#threads-in-a-scope" title="">threads</a> of the scope with all they wait for: their <code>await</code>, their <code>time.sleep</code>, a nested scope and its fibers and threads. A fiber or a thread is cancelled only where it waits. One that computes without a <code>suspend</code> runs until it suspends or returns, and a call that blocks the thread (blocking I/O outside a fiber's <code>await</code>) ends before the cancel. A per-try limit of a request is the request's own <code>timeout</code> option. The deadline of a scope bounds the whole group, and <code>retry</code>'s <code>up_to</code> bounds the retries.</p>
 <a href="#concurrency">^topic</a>
 <h3 id="threads-in-a-scope">Threads in a scope. <a href="#threads-in-a-scope">#</a></h3>
 <p><code>s.spawn(func, {args})</code> starts a thread of the scope and returns its <code>Future</code>, like <code>spawn func(args...)</code>. The arguments are evaluated and sent at the call, and the thread starts at once: it runs with the body, while the fibers of <code>s.start</code> run only when the block joins them. The block does not end before the thread does:</p>
@@ -6645,11 +6645,11 @@ fn backup(paths []str) -> !void:
 <p>The thread belongs to the block on every way out:</p>
 <ul>
 <li>At the end of the body, at <code>return</code>, <code>break</code> and <code>continue</code>, at a failing <code>!</code> and after a deadline, the block waits until each thread of <code>s.spawn</code> ended. A dropped future does not let a thread out: <code>_ = s.spawn(log, {msg})</code> is joined too.</li>
-<li>A thread is not stopped. When the block leaves with an error, its fibers are cancelled and its threads run to their end first, so a long computation delays the error by as much.</li>
+<li>When the block leaves with an error, or a deadline is due, the scope cancels its threads like its fibers: a thread stops where it waits, at an <code>await</code>, a <code>time.sleep</code>, a <code>suspend</code> or a nested <code>scope</code>, and the block waits until it ended. The thread's values are destructed with their <code>@deinit</code> on the way, and the code after the wait does not run. A thread that computes without waiting runs to its end first, so a long computation delays the error by as much, and so does a call that blocks the thread (a command of <code>os</code>, a request of <code>http</code>, the functions of C): one that the entry function makes runs on the thread itself. A fiber that the thread starts hands a command or a request to the pool like any fiber, and that call goes on after a cancel until it ends or its time limit passes. A thread that returned before the cancel keeps its result, and one that the pool had not started yet does not run its entry at all.</li>
 <li>An entry function that returns <code>E!T</code> fails the scope like a fiber: the fibers are cancelled, and the error leaves the block like a failing <code>!</code>. The block adds <code>E</code> to its error type. <code>await</code> of the future gives the same <code>E!T</code>. The first error that the scope sees is the one that leaves, of a fiber or of a thread.</li>
 <li>A panic of the thread panics where the block joins it, with 'Spawned thread panicked: ...'. An <code>await</code> that comes first panics there instead.</li>
-<li>The join does not take the result: it stays for <code>await</code>, after the block too. A result that can not be copied (<code>NoCopy</code>) still moves out at the first <code>await</code>.</li>
-<li>A deadline covers the threads: <code>s.timeout(d)</code> with a thread that is not done fails the scope with <code>error.TimedOut</code> when it is due, after the thread ended.</li>
+<li>The join does not take the result: it stays for <code>await</code>, after the block too. A result that can not be copied (<code>NoCopy</code>) still moves out at the first <code>await</code>. A thread that was cancelled has no result, and <code>await</code> of its future panics with 'The spawned thread was cancelled.'. When a scope can cancel its threads (a deadline, an error that a <code>try</code> catches), take the results inside the block.</li>
+<li>A deadline covers the threads: <code>s.timeout(d)</code> with a thread that is not done cancels it and fails the scope with <code>error.TimedOut</code> when it is due, after the thread ended. <code>s.cancel_after(d)</code> cancels it and ends the scope without an error.</li>
 </ul>
 <p>The arguments follow the rules of <code>spawn</code>: they are <a href="#sendable-values" title=""><code>Sendable</code></a> values, and a borrow is the compile error 'Cannot borrow a value across threads. ...', also on the name of the block. A thread runs with the body, so it can not read the function's locals the way a fiber does. A <code>scope</code> block inside a thread waits the same way, and a fiber that waits for the threads of its own nested block gives control back to the others meanwhile. On a target without threads (wasm32) <code>s.spawn</code> is not available, like <code>spawn</code>.</p>
 <a href="#concurrency">^topic</a>
@@ -6660,7 +6660,7 @@ fn backup(paths []str) -> !void:
 <li><code>start(func, {args})</code> adds a fiber whose function returns <code>void</code>, <code>!void</code> or <code>E!void</code>. It does not take borrows.</li>
 <li><code>spawn(func, {args}) -> Future[T]</code> starts a <a href="#threads-in-a-scope" title="">thread of the scope</a>.</li>
 <li><code>join() -> !void</code> runs the fibers until all are done and waits for the threads. It returns the first error after cancelling the fibers.</li>
-<li><code>abort()</code> cancels the fibers that are not done and waits for the threads.</li>
+<li><code>abort()</code> cancels the fibers that are not done and the threads, and waits for the threads.</li>
 <li><code>active()</code> returns how many fibers are not done and threads did not end.</li>
 <li><code>timeout(d)</code> and <code>cancel_after(d)</code> set a <a href="#scope-deadlines" title="">deadline</a>. After it is due the scope has none.</li>
 </ul>

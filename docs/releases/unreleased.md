@@ -11,6 +11,16 @@
   (`docs/decisions/project_int_overflow.md` 결정 4). 예제 `typed_errors.cy`의 `eval`은 `int.min / -1`에서 panic할 수 있던 것을
   `.Overflow`로 돌려주고, `monads.cy`의 `safe_div`는 `checked_div`로 바꿨다.
 
+### 연산자
+
+- `==` 메서드가 `bool`이 아닌 값(원소별 마스크 `[]bool` 등)을 돌려주는 타입에 `a != b`를 쓰면 'Internal error: the code
+  generator does not cover `unary_op`' 컴파일 오류였다. `!=`가 그 결과에 `bool` 부정을 씌웠고, 사용자가 선언한 `` `!=` ``
+  메서드는 연산자 이름이 잡히지 않아 쓰이지 않았다. 이제 타입에 `` `!=` `` 메서드가 있으면 `a != b`가 그것을 부르고, 없을 때
+  `==`가 `bool`이 아니면 '`!=` negates `==`, which returns `[]bool` here, not `bool`. Declare a `!=` method for the type of the
+  left operand.' 오류다. `==`가 `bool`인 타입은 전처럼 `!=`가 그 부정이다.
+- 깨지는 변경: `bool`을 돌려주는 `` `!=` `` 메서드 선언은 컴파일 오류다: '`!=` is the negation of `==` when `==` returns `bool`.
+  Declare `!=` only for an `==` that returns another type.'. 전에는 선언해도 쓰이지 않았고, 쓰였다면 `==`와 어긋날 수 있었다.
+
 ### 코드 생성
 
 - 옛 코드 생성 경로(트리 IR에서 바로 바이트코드, `src/bc_gen.zig`)를 지웠다. 소스 빌드의 `-Dmir` 옵션이 없어졌고(`-Dmir=false`를

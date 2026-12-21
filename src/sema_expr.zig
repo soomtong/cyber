@@ -3393,14 +3393,22 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
             unreachable;
         },
         .bang_equal => {
-            const res = try semaEq(c, left_n, right_n, node);
+            var by_method = false;
+            const res = try semaEq(c, left_n, right_n, node, &by_method);
+            if (by_method) return res;
+            if (res.type.id() != bt.Bool and res.type.id() != bt.Never) {
+                // `!=` negates `==`. An `==` that returns another type (an element-wise mask) needs its own `!=`.
+                const type_name = try c.sema.allocTypeName(res.type);
+                defer c.alloc.free(type_name);
+                return c.reportErrorFmt("`!=` negates `==`, which returns `{}` here, not `bool`. Declare a `!=` method for the type of the left operand.", &.{v(type_name)}, node);
+            }
             const not = try c.ir.newExpr(.unary_op, c.sema.bool_t, node, .{
                 .childT = c.sema.bool_t, .op = .lnot, .expr = res.ir,
             });
             return sema.ExprResult.init2(not);
         },
         .equal_equal => {
-            return semaEq(c, left_n, right_n, node);
+            return semaEq(c, left_n, right_n, node, null);
         },
         else => return c.reportErrorFmt("Unsupported binary op: {}", &.{v(op)}, node),
     }
@@ -3409,7 +3417,10 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
 /// `a == b`. Two error values or two results of error sets are compared as the wider of their types, in either
 /// order (`A` and `A || B`, a set and `error`). A literal `error.X` on either side must be a name of the set of the
 /// other side.
-fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
+///
+/// For `a != b`, `ne` is set: an `!=` method of the left type is then called instead of `==`, and `ne.*` becomes
+/// `true` so the caller does not negate the result.
+fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node, ne: ?*bool) !sema.ExprResult {
     if (isErrorLitNode(left_n) and !isErrorLitNode(right_n)) {
         // The literal is a constant, so the other side is checked first and gives the literal its type.
         const right = try c.semaExpr(right_n, .{});
@@ -3453,6 +3464,12 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) 
             }
         }
         return semaCompare(c, left_n, left, right_n, right, node);
+    }
+    if (ne) |by_method| {
+        if (try neMethodSym(c, left.type, node)) |func_sym| {
+            by_method.* = true;
+            return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
+        }
     }
     if (try eqMethodSym(c, left.type, node)) |func_sym| {
         return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
@@ -3618,6 +3635,15 @@ fn eqMethodSym(c: *cy.Chunk, left_t: *cy.Type, node: *ast.Node) !?*cy.sym.FuncSy
         else => {},
     }
     return opMethodSym(c, left_t, .equal_equal, true, node);
+}
+
+/// The `!=` method of `left_t`. A type declares it when its `==` returns something other than `bool`.
+fn neMethodSym(c: *cy.Chunk, left_t: *cy.Type, node: *ast.Node) !?*cy.sym.FuncSym {
+    switch (left_t.kind()) {
+        .int, .raw, .float, .pointer, .enum_t, .option, .result, .choice => return null,
+        else => {},
+    }
+    return opMethodSym(c, left_t, .bang_equal, true, node);
 }
 
 /// Whether an overload of the operator method `sym` takes the right operand by borrow (`` fn (&R) `<`(o &R) ``).

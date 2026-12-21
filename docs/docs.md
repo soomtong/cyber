@@ -2719,6 +2719,7 @@ The following is a list of operators:
 | Less | `<` |
 | Less equal | `<=` |
 | Equals (also used by `!=`) | `==` |
+| Not equals, when `==` does not return `bool` | `!=` |
 | Add | `+` |
 | Multiply | `*` |
 | Divide | `/` |
@@ -2778,6 +2779,31 @@ b := Job{id=2}
 print(a < b)        --> true
 print(a.id)         --> 1
 ```
+
+A comparison operator can return another type than `bool`, such as an element-wise mask. `a != b` is the negation of `a == b`, so when `==` returns another type the type declares `!=` too, and `a != b` calls it. Without it, `a != b` is a compile error:
+```cy
+type Vals:
+    d []float
+
+fn (&Vals) `==`(o &Vals) -> []bool:
+    var res []bool = {}
+    for 0..self.d.len() |i|:
+        res += self.d[i] == o.d[i]
+    return res
+
+fn (&Vals) `!=`(o &Vals) -> []bool:
+    var res []bool = {}
+    for 0..self.d.len() |i|:
+        res += self.d[i] != o.d[i]
+    return res
+
+a := Vals{d={1.0, 5.0}}
+b := Vals{d={1.0, 2.0}}
+print(a == b)       --> {true, false}
+print(a != b)       --> {false, true}
+```
+Without the `!=` method, `a != b` is the error '`!=` negates `==`, which returns `[]bool` here, not `bool`. Declare a `!=` method for the type of the left operand.'.
+A `!=` method that returns `bool` is an error: '`!=` is the negation of `==` when `==` returns `bool`. Declare `!=` only for an `==` that returns another type.'. It could disagree with `==`.
 
 Special operators have their own name. This example overloads the `index` operator and the `set index` operator:
 ```cy

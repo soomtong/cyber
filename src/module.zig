@@ -606,6 +606,14 @@ fn checkCompareMethod(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
     // from its own method would not end.
     if (func.type == .trait) return;
     const name = func.name();
+    if (std.mem.eql(u8, name, "!=")) {
+        // `a != b` is the negation of `a == b`. A `!=` that returns `bool` could disagree with `==`, so only a type
+        // whose `==` returns another type (an element-wise mask) declares it.
+        if (sig.ret.id() == bt.Bool) {
+            return c.reportError("`!=` is the negation of `==` when `==` returns `bool`. Declare `!=` only for an `==` that returns another type.", func.decl);
+        }
+        return;
+    }
     for (compare_ops) |op| {
         if (std.mem.eql(u8, name, op)) break;
     } else return;

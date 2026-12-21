@@ -247,6 +247,9 @@ fn test_functions(run: *Runner) void {
     run.case("functions/free_op_params_error.cy");
     run.case("types/result_else_local_copy.cy");
     run.case("types/op_method_borrow.cy");
+    run.case("types/op_method_ne.cy");
+    run.case("types/op_method_ne_mask_error.cy");
+    run.case("types/op_method_ne_bool_error.cy");
     run.case("types/op_method_nocopy_value_error.cy");
     run.case("functions/call_recursive.cy");
     run.case("functions/call_static_lambda_incompat_arg_error.cy");

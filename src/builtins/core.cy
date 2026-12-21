@@ -4350,6 +4350,17 @@ fn @copy(src Ptr[%T]) -> T:
             res := @unsafeCast(Ptr[[vector_t.len]vector_t.elem], src).@copy()
             return @bitCast(T, move res)
 
+        #case .partial_vector |vector_t|:
+            -- The length grows with each element, so an unwind (a canceled fiber) destructs only the copied ones.
+            new := as[T] undef
+            new.set_length(0)
+            var src_elems Ptr[vector_t.elem] = as (@unsafeCast(int, src) + 8)
+            var dst_elems Ptr[vector_t.elem] = as (@unsafeCast(int, *new) + 8)
+            for 0..src.len() |i|:
+                @ptr_init(dst_elems + i, @copy(src_elems + i))
+                new.set_length(i + 1)
+            return move new
+
         #case .option |option_t|:
             if meta.is_none(src):
                 return none
@@ -4574,7 +4585,7 @@ fn @destruct(%T type, val Ptr[T]):
 
         #case .partial_vector |vector_t|:
             len := val.len()
-            var elems Ptr[vector_t.elem] = as (@bitCast(int, val) + 8)
+            var elems Ptr[vector_t.elem] = as (@unsafeCast(int, val) + 8)
             #if type.managed(vector_t.elem):
                 for 0..len |i|:
                     @destruct(vector_t.elem, *elems[i])

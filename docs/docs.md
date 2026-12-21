@@ -1598,6 +1598,16 @@ elems[3] = Stateful()
 
 A partial vector has no `==`: `a == b` is the compile error '`[..4]Stateful` has no `==` operator.' Compare the elements one by one.
 
+Copying a partial vector copies its initialized elements, up to its length:
+```cy
+var names [..3]str = {}
+names << 'a'
+copy := names
+names[0] = 'z'
+print(copy[0])       --> a
+print(copy.len())    --> 1
+```
+
 ## Slices.
 A `Slice` type is a dynamic data structure that holds contiguous elements of the same type.
 It's denoted as `[]T` where `T` is the element type.

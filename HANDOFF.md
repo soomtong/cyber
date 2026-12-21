@@ -25,6 +25,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   - N-120 `var x T = undef`(관리 타입)는 첫 대입 전까지 값 없음, N-121 버퍼 길이와 정지
   - 예제 `examples/tree_size.cy`(재귀 `s.spawn` 디렉터리 크기)
   - N-123 `for xs |&&x|`(파서가 색인 반복으로 풀기), 리스트 복사 캡처의 필드 대입은 컴파일 오류
+  - 0.6 배열 모듈 준비(2026-12-21): 마스크 `==` 타입의 `!=`, `g[0..2, 1]` · `g[.., j]`를 `Range` 값으로, `Range.within`
 
 ## 다음 할 일
 
@@ -48,7 +49,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈 위치, netpoller 시기, DB 순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류 trace 위치, wasi의 `os`
   (지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
-- [ ] numpy 같은 배열 모듈(0.6 후보): `project_std_ndarray_todo.md`의 "정할 것"을 먼저 묻는다. `random`의 가중치 선택 · 비복원 추출도 그때
+- [ ] numpy 같은 배열 모듈: 언어 준비는 2026-12-21 끝(`!=` 메서드, 사용자 타입의 섞인 범위 인덱스, 비교 검토
+  `project_std_ndarray_survey.md`). 용도 · 차원 · BLAS · 모듈 이름과 `Range` step은 사용자가 0.6 이후로 미뤘다. `random`의
+  가중치 선택 · 비복원 추출도 그때
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지(그쪽 `docs/TODO.md` 60행)
 - [ ] effect 시스템 R 채널: 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context 파라미터(B안)는 설계 문서 없음
 

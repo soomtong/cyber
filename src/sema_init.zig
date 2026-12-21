@@ -715,11 +715,11 @@ const LargeLit = struct {
         self.var_start = c.varStack.items.len;
     }
 
-    /// Before the expression `elem_n` of the next element. One that is not a constant can add a statement, which would
-    /// hold each pending element in a local (`seqFlush`): they go first.
+    /// Before the expression `elem_n` of the next element. One that can add a statement (a call, a branch) would hold
+    /// each pending element in a local (`seqFlush`): they go first.
     fn start(self: *LargeLit, c: *cy.Chunk, elem_n: ?*ast.Node) !void {
         if (elem_n) |n| {
-            if (!isConstNode(n)) {
+            if (!isPlainNode(n)) {
                 try self.pushPending(c, n);
                 try sema_local.popLocals(c, self.var_start, n);
                 self.var_start = c.varStack.items.len;
@@ -729,16 +729,27 @@ const LargeLit = struct {
         self.elem_calls = c.ir.call_count;
     }
 
-    /// Whether `node` is a literal of constants (`1`, `'a'`, `-2.5`, `{1, 'b'}`, `k=1`), which adds no statement.
-    fn isConstNode(node: *ast.Node) bool {
+    /// Whether `node` is built of literals, names, members, operators that do not branch and literals of them
+    /// (`v`, `.red`, `p.x * 60`, `P{name='a', n=k}`), which add no statement in the usual case. A wrong guess costs
+    /// only time: `seqFlush` keeps the order.
+    fn isPlainNode(node: *ast.Node) bool {
         return switch (node.type()) {
             .decLit, .hexLit, .binLit, .octLit, .floatLit, .trueLit, .falseLit, .noneLit, .string_lit, .sq_string_lit,
-            .raw_string_lit, .string_multi_lit, .sq_string_multi_lit, .raw_string_multi_lit => true,
-            .unary_expr => node.cast(.unary_expr).op == .minus and isConstNode(node.cast(.unary_expr).child),
-            .keyValue => isConstNode(node.cast(.keyValue).value),
+            .raw_string_lit, .string_multi_lit, .sq_string_multi_lit, .raw_string_multi_lit, .special_string_lit,
+            .ident, .dot_lit => true,
+            .accessExpr => isPlainNode(node.cast(.accessExpr).left),
+            .unary_expr => isPlainNode(node.cast(.unary_expr).child),
+            .binExpr => b: {
+                const bin = node.cast(.binExpr);
+                break :b bin.op != .and_op and bin.op != .or_op and isPlainNode(bin.left) and isPlainNode(bin.right);
+            },
+            .group => isPlainNode(node.cast(.group).child),
+            .as_expr => isPlainNode(node.cast(.as_expr).expr),
+            .keyValue => isPlainNode(node.cast(.keyValue).value),
+            .init_expr => isPlainNode(@ptrCast(node.cast(.init_expr).lit)),
             .init_lit => {
                 for (node.cast(.init_lit).args.slice()) |arg| {
-                    if (!isConstNode(arg)) return false;
+                    if (!isPlainNode(arg)) return false;
                 }
                 return true;
             },

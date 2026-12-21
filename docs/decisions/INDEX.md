@@ -158,6 +158,7 @@
 - [std_stdin](project_std_stdin.md) — 표준 입력: 줄 입력 · 파이프 · 숨김 입력
 - [std_time](project_std_time.md) — 표준 모듈 `time`
 - [std_ndarray_todo](project_std_ndarray_todo.md) [미착수] — numpy 같은 배열 모듈 (조사, 할 일)
+- [std_ndarray_survey](project_std_ndarray_survey.md) [검토] — numpy · Rust `ndarray` · Zig · Arraymancer 비교, 언어 준비 상태(2026-12-21 준비 끝)
 - [std_gap_js_numpy](project_std_gap_js_numpy.md) [검토] — JavaScript · Node/Bun · numpy 대비 빠진 API
 - [janet_api_review](project_janet_api_review.md) [검토] — Janet API에서 참고할 모듈 · 기능
 - [os_cmd](project_os_cmd.md) — `os.cmd`: 명령을 값으로

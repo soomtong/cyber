@@ -76,8 +76,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 
 - [x] N-120: `undef`로 선언한 관리 타입 지역은 첫 대입 전까지 값 없음(`aa460ec8`, push됨)
 - [x] 예제 `tree_size.cy`(재귀 `s.spawn` 디렉터리 크기, `Scope.new()` + `timeout` + `join`), docs.md 관용구 두 개
-- [ ] 열림 N-122: 깊은 `s.spawn`에서 deadline이 아래 단계에 늦게 닿음(조상 취소 체인 제안). 사용자 결정 대기
-- [ ] 열림 N-123: `for xs |d|: d.f = v`가 조용히 복사본만 고침, `|&&d|` 없음. 사용자 결정 대기
+- [x] N-122: 조상 취소 체인(`FutureSyncState.parent`), 먼저 취소된 future의 `await`는 취소를 기다림
+- [ ] N-123: `|&&d|` 캡처 추가 + 복사 캡처 필드 대입 오류(사용자 결정 2026-12-21)
 
 ## 완료된 작업 (2026-12-21: `s.spawn` 2단계, 협력 취소)
 

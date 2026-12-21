@@ -29,10 +29,11 @@ const std = @import("std");
 /// is destructed) and the producer (the queued or running task, until `run_task` ends). The side that drops the
 /// last one frees it (`VM.releaseSharedState`). A state whose owner was never destructed (a main local without
 /// release ops, a future in an object that a panic sweep freed) is freed with the VM or its reset.
-/// A thread of a `Scope` (`Scope.spawn`) has a third use: the scope, until it saw the thread end (`ended`).
+/// A thread of a `Scope` (`Scope.spawn`) has a third use: the scope, until it saw the thread end (`ended`). Each scope
+/// thread that a scope of this thread started holds one more until it ended (`parent`).
 pub const FutureSyncState = extern struct {
     state: u8,
-    refs: u8 = 2,
+    refs: u32 = 2,
     /// Set by the producer when its task ended, on every path, before it drops its use. A `Scope` waits for it:
     /// `state` stays 6 when the future was dropped while the thread ran.
     ended: u8 = 0,
@@ -44,6 +45,11 @@ pub const FutureSyncState = extern struct {
     cancel: u8 = 0,
     /// The producer ended because of `cancel`, without a result (`@thread_cancelled`). Written before `ended`.
     cancelled: u8 = 0,
+    /// The state of the scope thread whose scope started this one (`ScopeQueue.entryState`), or null. A cancel of an
+    /// ancestor reaches this thread where it waits, also while the threads between are busy
+    /// (`ScopeQueue.cancelRequested`). Set before the thread starts. This thread holds a use of it until it ended
+    /// (`VM.releaseProducer`): a parent that panicked does not wait for it.
+    parent: ?*FutureSyncState = null,
     /// The thread belongs to a `Scope` (`@scope_add_thread`). The producer keeps the panic message for the scope
     /// when the future was dropped.
     scoped: u8 = 0,

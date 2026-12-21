@@ -924,6 +924,7 @@ void zFreeBigObject(ZThread* t, HeapObject* obj, size_t size);
 ResultCode z_ret_generator(ZThread* t, TypeId type_id, u16 ret_size, Value* fp, size_t frame_len, Inst* resume_pc, Inst* deinit_pc);
 ResultCode zAwait(ZThread* t, Value value);
 bool zFiberAwaitReady(ZThread* t, Value value);
+bool zAwaitWaitsForCancel(ZThread* t, Value value);
 void zFiberSetOwner(Fiber* fiber, Fiber* owner);
 ResultCode zFiberRegisterWait(ZThread* t, Fiber* fiber);
 void zFiberUnregisterWait(ZThread* t, Fiber* fiber);

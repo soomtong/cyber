@@ -508,8 +508,16 @@ pub const VM = struct {
     /// Drops one side's use of a spawned thread's future state (`FutureSyncState.refs`): the owner when the
     /// `FutureValue` is destructed, the producer when its task ends. The last one removes the state from
     /// `shared_states` and frees it, so a script that spawns in a loop does not grow the list.
+    /// The producer of `state` ended: marks it (`ended`) and drops its use, and that of the parent's state.
+    pub fn releaseProducer(self: *VM, state: *cy.sync.FutureSyncState) void {
+        const parent = state.parent;
+        @atomicStore(u8, &state.ended, 1, .release);
+        self.releaseSharedState(state);
+        if (parent) |p| self.releaseSharedState(p);
+    }
+
     pub fn releaseSharedState(self: *VM, state: *cy.sync.FutureSyncState) void {
-        if (@atomicRmw(u8, &state.refs, .Sub, 1, .acq_rel) != 1) return;
+        if (@atomicRmw(u32, &state.refs, .Sub, 1, .acq_rel) != 1) return;
         {
             self.shared_state_mutex.lockUncancelable(stdx.io());
             defer self.shared_state_mutex.unlock(stdx.io());
@@ -1292,6 +1300,22 @@ fn zFiberAwaitReady(_: *cy.Thread, fut_value_bits: u64) callconv(.c) bool {
     return futureDone(fut_value_ptr.asPtr(*cy.heap.FutureValue));
 }
 
+/// The future of a scope thread that was cancelled (state 7), awaited by a fiber of a scope thread that is being
+/// cancelled too: a scope above both cancelled them, and the awaiting thread can see it first (a fiber that an earlier
+/// result woke goes on to the next `await`). The fiber waits there for its own cancel instead of panicking.
+fn zAwaitWaitsForCancel(t: *cy.Thread, fut_value_bits: u64) callconv(.c) bool {
+    const fut_value_ptr: Value = .{ .val = fut_value_bits };
+    const shared_state = fut_value_ptr.asPtr(*cy.heap.FutureValue).shared_state orelse return false;
+    if (@atomicLoad(u8, &shared_state.state, .acquire) != 7) return false;
+    // Only a fiber of a scope, which the scope cancels at this inst. Another one (`fiber f()`) panics as before: its
+    // resumer would run it again and again.
+    const fiber = t.c.cur_fiber orelse return false;
+    if (fiber.cancelled) return false;
+    const q = cy.fiber_wait.ScopeQueue.of(fiber) orelse return false;
+    const src = q.cancel_src orelse return false;
+    return cy.fiber_wait.cancelChainRequested(src);
+}
+
 fn zAwait(t: *cy.Thread, fut_value_bits: u64) callconv(.c) vmc.ResultCode {
     const fut_value_ptr: Value = .{ .val = fut_value_bits };
     const future = fut_value_ptr.asPtr(*cy.heap.FutureValue);
@@ -1593,6 +1617,7 @@ comptime {
     @export(&zPanicGlobalOffMain, .{ .name = "zPanicGlobalOffMain", .linkage = .strong });
     @export(&zAwait, .{ .name = "zAwait", .linkage = .strong });
     @export(&zFiberAwaitReady, .{ .name = "zFiberAwaitReady", .linkage = .strong });
+    @export(&zAwaitWaitsForCancel, .{ .name = "zAwaitWaitsForCancel", .linkage = .strong });
     @export(&zFiberSetOwner, .{ .name = "zFiberSetOwner", .linkage = .strong });
     @export(&zFiberRegisterWait, .{ .name = "zFiberRegisterWait", .linkage = .strong });
     @export(&zFiberUnregisterWait, .{ .name = "zFiberUnregisterWait", .linkage = .strong });

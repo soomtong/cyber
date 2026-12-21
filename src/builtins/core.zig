@@ -287,6 +287,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@thread_set_err",   cFunc(thread_set_err)},
     .{"@scope_cancel_threads", cFunc(scope_cancel_threads)},
     .{"@scope_link_cancel", cFunc(scope_link_cancel)},
+    .{"@scope_queue_stops", cFunc(scope_queue_stops)},
     .{"@thread_cancelled", cFunc(thread_cancelled)},
     .{"@scope_first",      cFunc(scope_first)},
     .{"@scope_next",       cFunc(scope_next)},
@@ -1818,8 +1819,7 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
     thread.stackEnsureTotalCapacityPrecise(ret_reg_size + 5 + func_args.len + 1) catch |err| {
         // Like a failed `add_thread_task`: no task will end and drop the producer's use of the state. A `Scope`
         // does not wait for it.
-        @atomicStore(u8, &sync_state.ended, 1, .release);
-        t.c.vm.releaseSharedState(sync_state);
+        t.c.vm.releaseProducer(sync_state);
         return err;
     };
     thread.c.fp = thread.c.stack_ptr;
@@ -1828,8 +1828,7 @@ pub fn start_thread(t: *cy.Thread) !C.Ret {
     sync_state.drop_func = drop_func.val;
     t.c.vm.worker_pool.add_thread_task(thread, entry_func, sync_state, ret_size) catch |err| {
         // No task will end and drop the producer's use of the state.
-        @atomicStore(u8, &sync_state.ended, 1, .release);
-        t.c.vm.releaseSharedState(sync_state);
+        t.c.vm.releaseProducer(sync_state);
         return err;
     };
 
@@ -1905,7 +1904,7 @@ pub fn offload_blocking(t: *cy.Thread) !C.Ret {
         ret.* = false;
         return C.RetOk;
     };
-    const entry = if (ScopeQueue.of(fiber)) |q| q.thread_entry else false;
+    const entry = if (ScopeQueue.of(fiber)) |q| q.entry_state != null else false;
     ret.* = fiber.host_depth == t.c.host_depth and !fiber.cancelled and !entry;
     return C.RetOk;
 }
@@ -2854,6 +2853,14 @@ fn scope_queue_new(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
+/// Whether a scope above can cancel the scope of `queue` (`ScopeQueue.cancel_src` of a scope inside a scope's
+/// thread): `Scope.run` then looks for it each round like for a deadline.
+fn scope_queue_stops(t: *cy.Thread) callconv(.c) C.Ret {
+    const ret = t.ret(bool);
+    ret.* = t.param(*ScopeQueue).cancel_src != null;
+    return C.RetOk;
+}
+
 fn scope_queue_free(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     cy.fiber_wait.freeQueue(t, t.param(*ScopeQueue));
@@ -2904,7 +2911,8 @@ fn scope_deadline_due(t: *cy.Thread) callconv(.c) C.Ret {
     ret.* = 0;
     if (q.cancelRequested()) {
         q.cancel_src = null;
-        ret.* = 2;
+        // 3: a scope inside a scope's thread, which a scope above cancelled (`Scope.run`).
+        ret.* = if (q.entry_state != null) 2 else 3;
         return C.RetOk;
     }
     if (q.deadline_due) {
@@ -2936,6 +2944,10 @@ fn scope_add_thread(t: *cy.Thread) anyerror!C.Ret {
     try q.threads.append(t.alloc, state);
     state.refs += 1;
     state.scoped = 1;
+    if (ScopeQueue.entryState(t)) |parent| {
+        _ = @atomicRmw(u32, &parent.refs, .Add, 1, .monotonic);
+        state.parent = parent;
+    }
     t.scope_threads += 1;
     return C.RetOk;
 }
@@ -3004,12 +3016,12 @@ fn scope_cancel_threads(t: *cy.Thread) callconv(.c) C.Ret {
 }
 
 /// The scope that runs the entry of a scope's thread on that thread (`@scope_thread_entry`) takes the thread's
-/// requests to stop: its `run` cancels the entry fiber. Marks the queue (`ScopeQueue.thread_entry`).
+/// requests to stop: its `run` cancels the entry fiber. Marks the queue (`ScopeQueue.entry_state`).
 fn scope_link_cancel(t: *cy.Thread) callconv(.c) C.Ret {
     _ = t.ret(void);
     const q = t.param(*ScopeQueue);
     q.cancel_src = t.param(*cy.sync.FutureSyncState);
-    q.thread_entry = true;
+    q.entry_state = q.cancel_src;
     return C.RetOk;
 }
 
@@ -3087,7 +3099,7 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
         const has_shared = t.shared_waits.items.len > 0 or t.scope_threads > 0;
         // Threads of a scope wait here, or this is a scope's thread: the wait must see their errors and a request to
         // stop as they come.
-        const responsive = t.scope_threads > 0 or q.thread_entry;
+        const responsive = t.scope_threads > 0 or q.entry_state != null or q.cancel_src != null;
         // Only for one fiber that waits, and not while fibers wait for timers or sockets: the task would hold the
         // other fibers until it ends, such as a command of `os` that a fiber handed to the pool.
         if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and helpQueue(t, responsive)) {

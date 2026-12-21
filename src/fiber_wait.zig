@@ -505,6 +505,16 @@ pub fn progressWaitNs(t: *cy.Thread) i64 {
 
 /// A wait for spawned threads sleeps until one makes progress, for at most `progressWaitNs`. With sockets that
 /// fibers wait for, it polls them that long instead, and the progress ends the poll (`wakePollers`).
+/// Whether the scope thread of `state` was asked to stop: by the scope that owns it, or by a scope above it
+/// (`FutureSyncState.parent`).
+pub fn cancelChainRequested(state: *const cy.sync.FutureSyncState) bool {
+    var opt: ?*const cy.sync.FutureSyncState = state;
+    while (opt) |s| : (opt = s.parent) {
+        if (@atomicLoad(u8, &s.cancel, .acquire) != 0) return true;
+    }
+    return false;
+}
+
 pub fn waitProgress(t: *cy.Thread, epoch: u32) void {
     if (t.fd_waits.count() > 0) {
         cy.worker.enterBlocking();
@@ -549,10 +559,11 @@ pub const ScopeQueue = struct {
     /// The scope that runs the entry of a scope's thread on that thread: the state of the thread, whose `cancel` the
     /// owner's scope sets (`@scope_link_cancel`). `Scope.run` takes it like a due `cancel_after` deadline, once.
     cancel_src: ?*cy.sync.FutureSyncState = null,
-    /// The scope that runs the entry of a scope's thread (`@scope_link_cancel`). A blocking call of a standard module
-    /// in its fiber runs on the thread, as it did before the entry ran in a fiber (`@offload_blocking`). Its waits see
-    /// requests to stop as they come (`helpQueue`).
-    thread_entry: bool = false,
+    /// The scope that runs the entry of a scope's thread (`@scope_link_cancel`): the state of the thread, for good
+    /// (`cancel_src` is taken). A blocking call of a standard module in its fiber runs on the thread, as it did before
+    /// the entry ran in a fiber (`@offload_blocking`). Its waits see requests to stop as they come (`helpQueue`). The
+    /// threads that the scopes of the thread start link to it (`FutureSyncState.parent`, `entryState`).
+    entry_state: ?*cy.sync.FutureSyncState = null,
     prev: ?*ScopeQueue = null,
     next: ?*ScopeQueue = null,
 
@@ -655,10 +666,21 @@ pub const ScopeQueue = struct {
         q.threads_ended = false;
     }
 
+    /// The state of the scope thread that `t` runs, or null when `t` is not one: that of its entry queue. Also null
+    /// after the thread took a request to stop (`cancel_src`): what it starts while it is cancelled (a `@deinit` that
+    /// flushes on a thread) is not cancelled with it.
+    pub fn entryState(t: *cy.Thread) ?*cy.sync.FutureSyncState {
+        var it = t.scope_queues;
+        while (it) |q| : (it = q.next) {
+            if (q.entry_state) |state| return if (q.cancel_src != null) state else null;
+        }
+        return null;
+    }
+
     /// Whether the scope's thread was asked to stop and the scope has not taken it yet (`cancel_src`).
     pub fn cancelRequested(q: *const ScopeQueue) bool {
         const state = q.cancel_src orelse return false;
-        return @atomicLoad(u8, &state.cancel, .acquire) != 0;
+        return cancelChainRequested(state);
     }
 
     /// Puts every parked fiber in the ready queue. For a wait that has nothing to wait for.
@@ -839,7 +861,9 @@ pub fn freeQueue(t: *cy.Thread, q: *ScopeQueue) void {
 
 pub fn newQueue(t: *cy.Thread) !*ScopeQueue {
     const q = try t.alloc.create(ScopeQueue);
-    q.* = .{ .next = t.scope_queues };
+    // A scope inside a scope's thread stops when a scope above cancels the thread (`cancelRequested`), so that its
+    // fibers and the code that waits for it are cancelled where they wait.
+    q.* = .{ .next = t.scope_queues, .cancel_src = ScopeQueue.entryState(t) };
     if (t.scope_queues) |head| head.prev = q;
     t.scope_queues = q;
     return q;

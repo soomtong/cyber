@@ -301,8 +301,7 @@ pub const Pool = struct {
                     }
                     thread.deinit(false);
                     pool.alloc.destroy(thread);
-                    @atomicStore(u8, &sync_state.ended, 1, .release);
-                    pool.vm.releaseSharedState(sync_state);
+                    pool.vm.releaseProducer(sync_state);
                     pool.notifyProgress();
                     return;
                 };
@@ -320,8 +319,7 @@ pub const Pool = struct {
                         sync_state.outcome = 3;
                         thread.deinit(false);
                         pool.alloc.destroy(thread);
-                        @atomicStore(u8, &sync_state.ended, 1, .release);
-                        pool.vm.releaseSharedState(sync_state);
+                        pool.vm.releaseProducer(sync_state);
                         pool.notifyProgress();
                         return;
                     };
@@ -338,8 +336,7 @@ pub const Pool = struct {
                     pool.dropThreadResultQuiet(sync_state);
                 }
                 // The producer is done with the state. The owner can free it from here on.
-                @atomicStore(u8, &sync_state.ended, 1, .release);
-                pool.vm.releaseSharedState(sync_state);
+                pool.vm.releaseProducer(sync_state);
                 pool.notifyProgress();
             },
         }

@@ -187,10 +187,9 @@ Threads 절의 "can not be stopped" 문장(2단계), `docs/releases/unreleased.m
   worker면 `enterBlocking`으로 자리를 내줘 풀이 worker를 더 띄운다(`waitProgressYielding`). 풀이 더 자랄 수 없으면(worker 없음,
   `cpu_workers + MaxBlockedWorkers`가 다 참) 다시 돕는다: 취소는 늦어지지만 서로 영영 기다리지 않는다. 재검토가 이것 없이는
   `s.spawn` 이진 트리 깊이 9(대기 511개)가 영구 교착함을 재현했다. `Fiber.wait_ready`의 루트 대기도 같은 규칙이고, 판정은
-  `t.scope_threads > 0` 또는 진입 큐(`ScopeQueue.thread_entry`)다.
+  `t.scope_threads > 0` 또는 진입 큐(`ScopeQueue.entry_state`)다.
 - 스레드를 막는 호출: 진입이 fiber가 되자 `@in_fiber()`가 참이 되어 `os.cmd` · `http`가 요청을 풀의 다른 스레드로 넘겼고,
-  스레드가 취소된 뒤에도 그 일이 scope 밖에서 계속 돌았다(Fable 리뷰). `@offload_blocking()`이 진입 fiber(`ScopeQueue.thread_entry`,
-  `@scope_thread_queue`)에서는 거짓이라 1단계처럼 그 스레드에서 돌고 취소 전에 끝난다. `time.sleep` · 소켓 대기는 `@in_fiber`로
+  스레드가 취소된 뒤에도 그 일이 scope 밖에서 계속 돌았다(Fable 리뷰). `@offload_blocking()`이 진입 fiber(`ScopeQueue.entry_state`)에서는 거짓이라 1단계처럼 그 스레드에서 돌고 취소 전에 끝난다. `time.sleep` · 소켓 대기는 `@in_fiber`로
   suspend하므로 취소된다. 스레드 안의 중첩 scope fiber와 수동 `fiber`는 메인 스레드의 fiber와 같이 넘기고, 취소 뒤에도 그
   호출은 끝까지 돈다(재검토가 재현, 문서에 한정해 적음). `net`의 이름 조회(`look_up`)는 진입 fiber에서도 풀로 넘긴다: 부수
   효과가 없고 `await`가 취소 지점이 된다.
@@ -202,3 +201,38 @@ Threads 절의 "can not be stopped" 문장(2단계), `docs/releases/unreleased.m
 - 시험: `concurrency/scope_spawn_cancel.cy`(fiber 실패 · 스레드 실패 · `cancel_after` · `abort`와 결과 유지 · 계산만 하는 스레드 ·
   중첩 scope의 fiber · 스레드 안의 `await` · 16개 동시 · 중첩 scope의 스레드. 표시 파일로 `@deinit`과 대기 뒤 코드가 돌았는지 확인),
   `scope_spawn_cancel_panic.cy`. 1단계 시험 셋은 "오류 뒤에도 끝까지 기다린다"를 "취소되어 일찍 끝난다"로 바꿨다.
+
+## 조상 취소 체인 (2026-12-21, N-122)
+
+- 문제: 취소 요청은 직계 자식 스레드의 상태에만 쓰였다. 손자는 제 부모가 자기 scope의 `run`에서 요청을 보고 다시 취소할 때
+  받았으므로, 부모가 계산하거나 큐 작업을 돕는 동안 아래가 계속 돌았다(예제 `tree_size.cy` 리뷰: depth 12 이진 트리에서 50 ms
+  deadline이 전체 스캔과 같은 1.66 s).
+- 체인: `s.spawn`(`@scope_add_thread`)이 자식 상태의 `FutureSyncState.parent`에 지금 스레드의 진입 상태를 단다
+  (`ScopeQueue.entry_state`, 스레드의 scope 큐 목록에서 찾는 `ScopeQueue.entryState`). `cancelRequested`는 조상 체인 중 하나라도
+  `cancel`이면 참이다(`fiber_wait.cancelChainRequested`). 깨우기는 풀 전체 진행 알림이라 손자도 깬다. 조상은 자식을 합류한 뒤에야
+  끝나므로 링크가 상태보다 오래 살지 않는다. `Thread`에 필드를 두려 했으나 Zig가 필드를 다시 배치해 `ZThread` 패딩과 어긋나
+  큐에 두었다.
+- 새 경쟁: 자식이 부모보다 먼저 취소될 수 있다. 앞 결과로 깨어난 부모 fiber가 다음 `await`에서 이미 취소된(상태 7) future를 만나면
+  멈추지 않고 'The spawned thread was cancelled.'로 panic했고, 이것이 'Spawned thread panicked: ...'로 위로 번졌다(30회 중
+  여러 번). 이제 `AWAIT`는 그 future가 상태 7이고 자기 스레드도 체인으로 취소 중이면(`vm.zAwaitWaitsForCancel`) `suspend`처럼
+  그 명령에서 내주고, scope가 그 자리의 cancel pad로 fiber를 푼다.
+- Fable 리뷰 반영:
+  - 해제된 부모 상태를 읽음: 부모가 panic으로 끝나면 `freeQueue`는 자식을 기다리지 않는다. 이제 자식이 부모 상태의 use를 하나
+    쥐고(`refs`를 `u32`로 넓히고 atomic으로 더함) 끝날 때 놓는다(`VM.releaseProducer`, 스레드 시작 실패 경로 포함).
+  - 중첩 scope의 fiber가 `AWAIT`에서 내준 뒤 그 scope가 다시 resume하는 무한 루프: 스레드 안에서 만든 큐는 진입 상태를
+    `cancel_src`로 달고(`fiber_wait.newQueue`), `Scope.new`가 그때 마감 검사를 켠다(`@scope_queue_stops`). 그 scope의 `run`이
+    위쪽 취소를 모드 3으로 받아 `cancel_all`한다. `AWAIT`의 내주기는 scope 소속이고 취소 중이 아닌 fiber만 한다. 수동 fiber는
+    전처럼 panic한다(내주면 그 resume 쪽이 끝없이 다시 돌린다).
+  - 취소된 스레드가 정리(`@deinit`)로 띄운 스레드까지 취소됨: 취소를 가져간 뒤에는 `entryState`가 null이라 잇지 않는다.
+  - 자식이 체인으로 취소됐는데 부모가 성공 결과를 돌려줌(기다리지 않고 계산한 뒤 블록을 떠남): 모드 3을 받은 `run`은 끝에서
+    한 번 `suspend`해, 그 블록을 기다린 fiber가 바깥 scope의 취소 지점에서 풀리게 한다(`@fiber_cancelled`면 하지 않는다).
+  - 재검토: 중첩 scope가 자기 `timeout` · `cancel_after`를 가져가며 `state.deadline`을 내리면 위쪽 취소를 더 보지 않아, 다음
+    `join`에서 내준 fiber를 끝없이 다시 돌리거나(`c1`) 스레드를 기다리며 바쁘게 돌았다(`a1`). 이제 내릴 때
+    `@scope_queue_stops`로 다시 정한다. 한계: 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 끝의 `suspend`가 resumer에게
+    돌아갈 뿐이라 블록 뒤 코드가 돈다(`Fiber.wait_ready`를 쓰는 루프는 취소된다).
+  - 의미: Trio의 cancel scope, Kotlin의 부모 job 취소처럼 아래 전체가 한 번에 취소된다. 그래서 취소 중의 `@deinit`이 그 전에 띄운
+    스레드를 `await`하면 panic이다(재검토 `t6`). 정리에는 새 스레드를 띄운다. docs.md에 적었다.
+- 결과(ReleaseSafe): depth 12 fan 2의 50 ms deadline이 0.11 s, `tree_size.cy -split=20 -timeout=50ms /Library`가 0.35 s(전체
+  1.33 s). 계산 중인 중간 스레드는 여전히 끝까지 돈다.
+- 시험: `concurrency/scope_spawn_cancel_deep.cy`(중간 스레드가 1.5 s 계산하는 동안 잎이 deadline에 멈춤, depth 4 fan 3 다섯 번,
+  중첩 scope fiber의 `await`, 블록 끝에서 멈춤, 정리용 스레드는 끝까지). 고치기 전 코드에서는 첫 경우가 세 번 모두 실패했다.

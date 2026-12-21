@@ -1275,6 +1275,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/scope_spawn_timeout.cy");
         run.case("concurrency/scope_spawn_cancel.cy");
         run.case("concurrency/scope_spawn_cancel_panic.cy");
+        run.case("concurrency/scope_spawn_cancel_deep.cy");
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_send_map.cy");

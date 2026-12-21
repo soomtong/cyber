@@ -6657,7 +6657,7 @@ The thread belongs to the block on every way out:
 * The join does not take the result: it stays for `await`, after the block too. A result that can not be copied (`NoCopy`) still moves out at the first `await`. A thread that was cancelled has no result, and `await` of its future panics with 'The spawned thread was cancelled.'. When a scope can cancel its threads (a deadline, an error that a `try` catches), take the results inside the block.
 * A deadline covers the threads: `s.timeout(d)` with a thread that is not done cancels it and fails the scope with `error.TimedOut` when it is due, after the thread ended. `s.cancel_after(d)` cancels it and ends the scope without an error.
 
-A thread can open a scope of its own, so work that splits itself (a tree of directories, divide and conquer) is a function that spawns itself. Each block adds up its parts after they ended. A cancel of the outer scope reaches a level where its thread waits in its nested block; a thread that walks without waiting runs to its end first. Every directory below is a thread here, so a large tree holds many at once (each with its own heap): stop splitting below a few levels and walk the rest in the thread, like the `-split` of `examples/tree_size.cy`:
+A thread can open a scope of its own, so work that splits itself (a tree of directories, divide and conquer) is a function that spawns itself. Each block adds up its parts after they ended. A cancel of the outer scope reaches every level where a thread waits, also while a thread between computes; a thread that walks without waiting runs to its end first. Every directory below is a thread here, so a large tree holds many at once (each with its own heap): stop splitting below a few levels and walk the rest in the thread, like the `-split` of `examples/tree_size.cy`:
 ```cy
 use os
 
@@ -6688,6 +6688,15 @@ fn measure(root str) -> !int:
     return whole.await()!
 ```
 Inside a thread the body of a nested block runs in a fiber, and its `await` is cancelled like the thread's other waits. The example `examples/tree_size.cy` puts both together.
+
+A cancel covers the whole tree below the scope at once, like a cancel scope of Trio or the cancel of a parent job in Kotlin. The threads that a cancelled thread started are cancelled with it, where they wait, without waiting for the thread between to pass the cancel on. A block inside a cancelled thread that ends after its threads were cancelled is a place where the thread stops too, though nothing waited there: the code after it would go on with results that lack their work. So a `@deinit` that runs during the cancel can not `await` the threads that the thread started before ('The spawned thread was cancelled.'); a thread that it starts then is not cancelled, and can do the cleanup:
+```cy
+fn (&Log) @deinit():
+    s := Scope.new()
+    _ = s.spawn(flush, {self.path})   -- runs to its end, also during a cancel
+    s.join() !else |err|:
+        eprint('flush: %{err}')
+```
 
 The arguments follow the rules of `spawn`: they are [`Sendable`](#sendable-values) values, and a borrow is the compile error 'Cannot borrow a value across threads. ...', also on the name of the block. A thread runs with the body, so it can not read the function's locals the way a fiber does. A `scope` block inside a thread waits the same way, and a fiber that waits for the threads of its own nested block gives control back to the others meanwhile. On a target without threads (wasm32) `s.spawn` is not available, like `spawn`.
 

@@ -6892,7 +6892,9 @@ type ScopeState:
 
 --| Returns a scope without fibers.
 fn Scope :: new() -> Scope:
-    return {queue = @scope_queue_new(), state = ^ScopeState{err = none, taken = false, running = false, deadline = false}}
+    queue := @scope_queue_new()
+    -- Inside a scope's thread a scope above can cancel it, which `run` looks for like a deadline.
+    return {queue = queue, state = ^ScopeState{err = none, taken = false, running = false, deadline = @scope_queue_stops(queue)}}
 
 #[runs_script]
 fn (&&Scope) @deinit():
@@ -7039,6 +7041,8 @@ fn @scope_join(s &&Scope) -> !void:
     _running := ScopeRunning{state = self.state}
     -- Whether the fibers were cancelled after an error.
     cancelled := false
+    -- Whether a scope above cancelled the thread that runs this scope (mode 3 of `@scope_deadline_due`).
+    stopped := false
     while:
         -- A thread can fail while the fibers run. The first error that the scope sees is its error.
         if @scope_threads_poll(self.queue):
@@ -7057,11 +7061,13 @@ fn @scope_join(s &&Scope) -> !void:
         if self.state.deadline and self.members() > 0:
             mode := @scope_deadline_due(self.queue)
             if mode != 0:
-                self.state.deadline = false
+                -- A scope inside a scope's thread still looks for a cancel of a scope above after its own deadline.
+                self.state.deadline = @scope_queue_stops(self.queue)
                 if mode == 1:
                     if self.state.err == none:
                         self.state.err = TimeoutError.TimedOut
                     continue
+                stopped = mode == 3
                 self.cancel_all()
         -- Only the fibers that can go on are resumed: one that awaits a future is put in the queue when the
         -- future is completed (`fiber_wait.zig`).
@@ -7081,9 +7087,16 @@ fn @scope_join(s &&Scope) -> !void:
             @fiber_deinit(child)
         else:
             @scope_park(self.queue, child)
-    if self.state.deadline and @scope_deadline_due(self.queue) != 0:
-        -- It was due when no fibers were left: it is over, and the fibers of a later `start` do not see it.
-        self.state.deadline = false
+    if self.state.deadline:
+        mode := @scope_deadline_due(self.queue)
+        if mode != 0:
+            -- It was due when no fibers were left: it is over, and the fibers of a later `start` do not see it.
+            self.state.deadline = @scope_queue_stops(self.queue)
+            stopped = stopped or mode == 3
+    if stopped and !@fiber_cancelled():
+        -- The code that waited for this scope is cancelled too, here: the scope that runs its fiber cancels it, so
+        -- that it does not go on with the results of threads that were cancelled.
+        suspend
 
 -type ScopeRunning:
     state ^ScopeState
@@ -7092,6 +7105,7 @@ fn (&ScopeRunning) @deinit():
     self.state.running = false
 
 #[bind] fn @scope_queue_new() -> Ptr[void]
+#[bind] fn @scope_queue_stops(queue Ptr[void]) -> bool
 #[bind] fn @scope_queue_free(queue Ptr[void])
 #[bind] fn @scope_add(queue Ptr[void], f Ptr[void])
 #[bind] fn @scope_pop(queue Ptr[void]) -> Ptr[void]

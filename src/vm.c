@@ -1633,6 +1633,14 @@ beginSwitch:
     CASE(AWAIT): {
         Value future = stack[pc[1]];
         Fiber* f = t->c.cur_fiber;
+        if (f != NULL && f->host_depth == t->c.host_depth && zAwaitWaitsForCancel(t, future)) {
+            // The awaited thread and this one are cancelled by a scope above both: wait at this inst, where the
+            // scope cancels the fiber, like a `suspend` that runs this inst again.
+            f->pc = pc;
+            f->fp = stack;
+            FIBER_SWITCH_OUT(f, FIBER_SUSPENDED);
+            NEXT();
+        }
         if (f != NULL && !zFiberAwaitReady(t, future)) {
             // A fiber gives control back instead of waiting. A resume runs this inst again.
             if (f->host_depth != t->c.host_depth) {

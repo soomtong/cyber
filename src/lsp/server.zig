@@ -1190,7 +1190,7 @@ pub const Server = struct {
     fn onSignatureHelp(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         const doc = try self.docOf(params);
         const offset = try self.offsetOf(doc, params);
-        const call = complete.enclosingCall(doc.text, offset) orelse return self.replyNull(id);
+        const call = (try complete.enclosingCall(arena, doc.text, offset)) orelse return self.replyNull(id);
 
         var label: []const u8 = "";
         var attempt: usize = 0;

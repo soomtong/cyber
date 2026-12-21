@@ -12,6 +12,7 @@
 //! opens a block can not be replaced. See docs/specs/2026-11-12-lsp-design.md.
 
 const std = @import("std");
+const cy = @import("../cyber.zig");
 
 /// A name that no script declares. It parses as an expression where a name is expected.
 pub const placeholder = "cy_lsp_placeholder_";
@@ -238,36 +239,73 @@ pub const Call = struct {
 };
 
 /// The call whose arguments the cursor at `offset` is in. Null if it is not inside the brackets of a call.
-pub fn enclosingCall(text: []const u8, offset_: usize) ?Call {
+/// The text before the cursor is tokenized, so a bracket or a comma in a string or a comment is not counted,
+/// and a cursor in a comment is in no call. A string that is still open at the cursor (an argument being typed)
+/// is one token.
+pub fn enclosingCall(alloc: std.mem.Allocator, text: []const u8, offset_: usize) !?Call {
     const offset = @min(offset_, text.len);
+    if (inComment(text, offset)) return null;
+    var tokenizer = cy.Tokenizer.init(alloc, text[0..offset]);
+    defer tokenizer.deinit();
+    tokenizer.ignoreErrors = true;
+    tokenizer.tokenize() catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return null,
+    };
+    const tokens = tokenizer.tokens.items;
     var depth: usize = 0;
     var commas: u32 = 0;
-    var i = offset;
-    // A call is not looked for further back than this.
-    const limit = offset -| 4000;
-    while (i > limit) {
+    var i = tokens.len;
+    while (i > 0) {
         i -= 1;
-        switch (text[i]) {
-            ')', ']', '}' => depth += 1,
-            '[', '{' => {
+        switch (tokens[i].tag()) {
+            .right_paren, .right_bracket, .right_brace => depth += 1,
+            .left_bracket, .space_left_bracket, .left_brace => {
                 // The cursor is inside a literal or an index, not directly in a call.
                 if (depth == 0) return null;
                 depth -= 1;
             },
-            '(' => {
+            .left_paren => {
                 if (depth == 0) {
-                    if (i == 0 or !isIdent(text[i - 1])) return null;
-                    return .{ .callee_end = i, .arg = commas };
+                    // A call has the name right before its `(`: `(1 + ` is a group.
+                    const paren = tokens[i].pos();
+                    if (i == 0 or tokens[i - 1].tag() != .ident or tokens[i - 1].data.end != paren) return null;
+                    return .{ .callee_end = paren, .arg = commas };
                 }
                 depth -= 1;
             },
-            ',' => {
+            .comma => {
                 if (depth == 0) commas += 1;
             },
             else => {},
         }
     }
     return null;
+}
+
+/// Whether `offset` is after the `--` of a comment on its line. Quotes are followed like in `codeEnd`.
+fn inComment(text: []const u8, offset: usize) bool {
+    const start = lineStart(text, offset);
+    const line = text[start..offset];
+    var quote: u8 = 0;
+    var i: usize = 0;
+    while (i < line.len) : (i += 1) {
+        const ch = line[i];
+        if (quote != 0) {
+            if (ch == '\\') {
+                i += 1;
+            } else if (ch == quote) {
+                quote = 0;
+            }
+            continue;
+        }
+        switch (ch) {
+            '\'', '"', '`' => quote = ch,
+            '-' => if (i + 1 < line.len and line[i + 1] == '-') return true,
+            else => {},
+        }
+    }
+    return false;
 }
 
 /// The source patched so that the call around `offset` parses. Attempt 0 is the source as it is.
@@ -400,23 +438,40 @@ test "A completion is asked on source that is patched around the cursor." {
 test "The call around the cursor and the parameters of a signature." {
     const t = std.testing;
 
+    const alloc = t.allocator;
     const src = "x := add(1, mul(2, 3), [4, 5], ";
-    var call = enclosingCall(src, src.len).?;
+    var call = (try enclosingCall(alloc, src, src.len)).?;
     try t.expectEqualStrings("add", src[call.callee_end - 3 .. call.callee_end]);
     try t.expectEqual(@as(u32, 3), call.arg);
     // Inside the inner call.
-    call = enclosingCall(src, std.mem.find(u8, src, "3").?).?;
+    call = (try enclosingCall(alloc, src, std.mem.find(u8, src, "3").?)).?;
     try t.expectEqualStrings("mul", src[call.callee_end - 3 .. call.callee_end]);
     try t.expectEqual(@as(u32, 1), call.arg);
-    call = enclosingCall("v.len(", 6).?;
+    call = (try enclosingCall(alloc, "v.len(", 6)).?;
     try t.expectEqual(@as(usize, 5), call.callee_end);
     try t.expectEqual(@as(u32, 0), call.arg);
     // Not in a call: outside of brackets, in a group, in a literal.
-    try t.expectEqual(@as(?Call, null), enclosingCall("x := 1 + ", 9));
-    try t.expectEqual(@as(?Call, null), enclosingCall("x := (1 + ", 10));
-    try t.expectEqual(@as(?Call, null), enclosingCall("f([1, ", 6));
+    try t.expectEqual(@as(?Call, null), try enclosingCall(alloc, "x := 1 + ", 9));
+    try t.expectEqual(@as(?Call, null), try enclosingCall(alloc, "x := (1 + ", 10));
+    try t.expectEqual(@as(?Call, null), try enclosingCall(alloc, "f([1, ", 6));
 
-    call = enclosingCall(src, src.len).?;
+    // Brackets and commas in strings and comments are not counted.
+    const strs = "add('a, b', ')', \"(\", ";
+    call = (try enclosingCall(alloc, strs, strs.len)).?;
+    try t.expectEqual(@as(usize, 3), call.callee_end);
+    try t.expectEqual(@as(u32, 3), call.arg);
+    const commented = "add(1, -- (x, y\n    2, ";
+    call = (try enclosingCall(alloc, commented, commented.len)).?;
+    try t.expectEqual(@as(usize, 3), call.callee_end);
+    try t.expectEqual(@as(u32, 2), call.arg);
+    // A string that is still open at the cursor is the argument being typed.
+    const typing = "add(1, 'a, (b";
+    call = (try enclosingCall(alloc, typing, typing.len)).?;
+    try t.expectEqual(@as(u32, 1), call.arg);
+    // A cursor in a comment is in no call.
+    try t.expectEqual(@as(?Call, null), try enclosingCall(alloc, "-- add(1, ", 10));
+
+    call = (try enclosingCall(alloc, src, src.len)).?;
     const patched = (try patchCall(t.allocator, src ++ "\ny := 1", src.len, call, 1)).?;
     defer t.allocator.free(patched);
     try t.expectEqualStrings("x := add(1, mul(2, 3), [4, 5],  " ++ placeholder ++ ")\ny := 1", patched);

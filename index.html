@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.12-dev 619-389e509</div>
+    <div class="sub-title">v0.5.12-dev 620-aa460ec</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1250,6 +1250,10 @@ var b float = 'hello'
     case .green => 'go'
     case .red => 'stop'
     else => none
+</code></pre>
+<p><code>undef</code> declares a variable without a value. For a type without cleanup (<code>int</code>, <code>[100]byte</code>) the bytes are left as they are, and reading them before a write gives whatever was there. A variable of a type that needs cleanup (<code>str</code>, a slice, an object, a record with such a field) has no value until its first assignment, which destructs nothing; a variable that never gets one is not destructed. Reading it first is an error, and so is taking its address (<code>*s</code>): '<code>s</code> has no value yet: it was declared with <code>undef</code> at 2:17. Assign it a value first.' A top level variable of the REPL of such a type can not be declared with <code>undef</code>. The first assignment belongs to the block that declares the variable, since a branch or a loop could leave it without a value: 'Cannot assign to <code>s</code> here: it has no value yet (<code>undef</code> at 2:17) and it is declared in an outer block, so a path could leave it without one. Assign it in the block that declares it.' Choose the value with an <code>if</code> or <code>switch</code> expression instead:</p>
+<pre><code class="language-cy">var name str = undef
+name = if (verbose) 'long name' else 'name'
 </code></pre>
 <a href="#syntax">^topic</a>
 <h3 id="variable-scopes">Variable scopes. <a href="#variable-scopes">#</a></h3>

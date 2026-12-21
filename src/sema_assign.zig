@@ -1148,9 +1148,10 @@ fn reviveLocal(c: *cy.Chunk, id: sema.LocalId) !void {
         } else i += 1;
     }
     if (c.move_undo_depth > 0) {
-        try c.move_undo.append(c.alloc, .{ .id = id, .revive = true, .site = c.moved_sites.get(id), .has_site = true });
+        try c.move_undo.append(c.alloc, .{ .id = id, .revive = true, .site = c.moved_sites.get(id), .has_site = true, .undef_init = c.varStack.items[id].undef_init });
     }
     c.varStack.items[id].type = .local;
+    c.varStack.items[id].undef_init = false;
     _ = c.moved_sites.remove(id);
 }
 
@@ -1162,6 +1163,9 @@ fn reportAssignMovedOuter(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) anyer
     var col: u32 = undefined;
     var line_start: u32 = undefined;
     ast_.computeLinePos(site.pos(), &line, &col, &line_start);
+    if (local.undef_init) {
+        return c.reportErrorFmt("Cannot assign to `{}` here: it has no value yet (`undef` at {}:{}) and it is declared in an outer block, so a path could leave it without one. Assign it in the block that declares it.", &.{v(local.name()), v(line + 1), v(col + 1)}, node);
+    }
     return c.reportErrorFmt("Cannot assign to `{}` here: it was moved at {}:{} and it is declared in an outer block. Assign to it in the block that declares it, or declare a new variable.", &.{v(local.name()), v(line + 1), v(col + 1)}, node);
 }
 

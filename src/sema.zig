@@ -167,6 +167,11 @@ pub const Local = struct {
     /// Contains active fields in `proc.var_active_struct_fields`.
     has_inactive_struct_fields: bool = false,
 
+    /// Declared `var x T = undef` with a type that needs cleanup, and given no value since: the local is dead (it
+    /// holds no value to destruct), the first assignment gives it one, and taking its address (`*x`, an in-place
+    /// write) counts as giving it one (N-120).
+    undef_init: bool = false,
+
     /// If this local holds a borrow, the owning local it borrows from (`cy.NullId` otherwise).
     /// Set by `bindBorrowLocal`, released by `popLocals2` and on reassignment.
     parent_local: LocalId,

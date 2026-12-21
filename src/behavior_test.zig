@@ -402,6 +402,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/move_implicit.cy");
     run.case("memory/move_branch.cy");
     run.case("memory/move_branch_use_after_error.cy");
+    run.case("memory/undef_local.cy");
+    run.case("memory/undef_local_read_error.cy");
+    run.case("memory/undef_local_branch_error.cy");
     run.case("memory/move_branch_locals.cy");
     run.case("memory/move_if_cond.cy");
     run.case("memory/move_and_error.cy");
@@ -1266,6 +1269,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/await_timeout.cy");
         run.case("concurrency/scope_ready_spawn.cy");
         run.case("concurrency/scope_spawn.cy");
+        run.case("concurrency/spawn_undef_future.cy");
         run.case("concurrency/scope_spawn_error.cy");
         run.case("concurrency/scope_spawn_panic.cy");
         run.case("concurrency/scope_spawn_timeout.cy");

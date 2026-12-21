@@ -162,7 +162,7 @@ Threads 절의 "can not be stopped" 문장(2단계), `docs/releases/unreleased.m
 - worker 0개 환경은 C API로 만들 수 없어(최소 2개) 시험은 worker보다 많은 스레드가 저마다 scope를 기다리는 꼴(`scope_spawn.cy`
   `fan`)로 대신했다.
 - 함께 찾은 기존 결함: `var fut Future[T] = undef` 뒤 `fut = ...`가 정의되지 않은 옛 값을 해제해 Debug에서 'attempt to use null
-  value'(N-120).
+  value'(N-120, 2026-12-21 닫힘: 첫 대입 전까지 값 없는 지역).
 
 ## 2단계 구현 기록 (2026-12-21)
 

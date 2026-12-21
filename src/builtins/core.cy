@@ -6118,7 +6118,7 @@ fn (&Vector[]) `**`(%M int) -> Vector[T, N * M]:
     #if meta.is_inline_eval():
         return self.ct_repeat(M)
     #else:
-        var new Vector[T, N*M] = undef
+        new := as[Vector[T, N*M]] undef
         #if !type.managed(T):
             -- `new[0]` is out of bounds when the result is empty (`[0]T ** 3`, `v ** 0`).
             if N * M > 0:

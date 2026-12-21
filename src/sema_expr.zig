@@ -401,6 +401,17 @@ pub fn semaLocal(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !sema.ExprResu
             return res;
         },
         .dead => {
+            if (local.undef_init and c.ptr_of_root == node and isBuiltinModuleNode(c, node)) {
+                // `*x` of a local declared with `undef` in a builtin module: the code writes the value in place
+                // (`@memcpy(as *x, ...)`, `@ptr_init(*meta.access(x, f), ...)`). A script has no such write.
+                if (c.move_undo_depth > 0) {
+                    try c.move_undo.append(c.alloc, .{ .id = id, .revive = true, .site = c.moved_sites.get(id), .has_site = true, .undef_init = true });
+                }
+                local.undef_init = false;
+                local.type = .local;
+                _ = c.moved_sites.remove(id);
+                return semaLocal(c, id, node);
+            }
             if (c.assign_left == node and c.moved_sites.contains(id) and !local.inner.local.hidden) {
                 // The left side of `x = y`: the assignment gives a moved local a value again (`semaAssignStmt`).
                 const expr = try c.ir.newExpr(.local, local.decl_t, node, .{ .id = local.inner.local.id });
@@ -414,6 +425,9 @@ pub fn semaLocal(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !sema.ExprResu
                 var col: u32 = undefined;
                 var line_start: u32 = undefined;
                 ast_.computeLinePos(site.pos(), &line, &col, &line_start);
+                if (local.undef_init) {
+                    return c.reportErrorFmt("`{}` has no value yet: it was declared with `undef` at {}:{}. Assign it a value first.", &.{v(local.name()), v(line + 1), v(col + 1)}, node);
+                }
                 return c.reportErrorFmt("`{}` was moved at {}:{}. Borrow it with `&{}` or clone it to use it here.", &.{v(local.name()), v(line + 1), v(col + 1), v(local.name())}, node);
             }
             return c.reportErrorFmt("`{}` is no longer alive in this scope.", &.{v(local.name())}, node);
@@ -2636,10 +2650,35 @@ pub fn semaInitLocal(c: *cy.Chunk, id: sema.LocalId, init: sema.ExprResult, node
     if (c.compiler.record_refs) cy.refs.recordLocalType(c, local);
 }
 
+/// The name at the root of the place that `*x` takes the address of (`Chunk.ptr_of_root`): `x` of `x`, `x.a`, `x[i]`,
+/// `(x)` and `meta.access(x, f)`. Not a name inside an index or an argument.
+fn ptrOfRoot(node: *ast.Node) ?*ast.Node {
+    return switch (node.type()) {
+        .ident => node,
+        .group => ptrOfRoot(node.cast(.group).child),
+        .accessExpr => ptrOfRoot(node.cast(.accessExpr).left),
+        .index_expr => ptrOfRoot(node.cast(.index_expr).left),
+        .callExpr => {
+            const call = node.cast(.callExpr);
+            if (call.callee.type() != .accessExpr or call.args.len == 0) return null;
+            const right = call.callee.cast(.accessExpr).right;
+            if (right.type() != .ident or !std.mem.eql(u8, right.cast(.ident).name.slice(), "access")) return null;
+            return ptrOfRoot(call.args.ptr[0]);
+        },
+        else => null,
+    };
+}
+
 pub fn semaPtrOrType(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.ExprResult {
     _ = cstr;
     const ptr = node.cast(.ptr);
-    var child = try c.semaExprSkipSym(ptr.child, .{});
+    const saved_root = c.ptr_of_root;
+    c.ptr_of_root = ptrOfRoot(ptr.child);
+    var child = c.semaExprSkipSym(ptr.child, .{}) catch |err| {
+        c.ptr_of_root = saved_root;
+        return err;
+    };
+    c.ptr_of_root = saved_root;
     if (child.resType == .sym) {
         return c.reportErrorFmt("Unsupported.", &.{}, ptr.child);
     }

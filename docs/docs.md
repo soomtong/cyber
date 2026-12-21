@@ -212,6 +212,12 @@ var action ?str = switch color:
     else => none
 ```
 
+`undef` declares a variable without a value. For a type without cleanup (`int`, `[100]byte`) the bytes are left as they are, and reading them before a write gives whatever was there. A variable of a type that needs cleanup (`str`, a slice, an object, a record with such a field) has no value until its first assignment, which destructs nothing; a variable that never gets one is not destructed. Reading it first is an error, and so is taking its address (`*s`): '`s` has no value yet: it was declared with `undef` at 2:17. Assign it a value first.' A top level variable of the REPL of such a type can not be declared with `undef`. The first assignment belongs to the block that declares the variable, since a branch or a loop could leave it without a value: 'Cannot assign to `s` here: it has no value yet (`undef` at 2:17) and it is declared in an outer block, so a path could leave it without one. Assign it in the block that declares it.' Choose the value with an `if` or `switch` expression instead:
+```cy
+var name str = undef
+name = if (verbose) 'long name' else 'name'
+```
+
 ### Variable scopes.
 Local variables exist until the end of their scope. Each block has their own variable scope.
 

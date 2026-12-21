@@ -728,6 +728,8 @@ pub const MoveUndo = struct {
     has_site: bool = false,
     /// Not a move: an assignment gave the moved local a value (`reviveLocal`).
     revive: bool = false,
+    /// With `revive`: the local had no value since its `undef` declaration (`sema.Local.undef_init`).
+    undef_init: bool = false,
     /// The move of a member: the range of the member state, and whether the move created the state of the local.
     member: bool = false,
     new_state: bool = false,
@@ -827,6 +829,7 @@ pub fn undoMoves(c: *cy.Chunk, mark: UndoMark, var_start: usize) void {
             continue;
         }
         local.type = if (undo.revive) .dead else .local;
+        if (undo.revive) local.undef_init = undo.undef_init;
         if (undo.has_site) {
             if (undo.site) |site| {
                 c.moved_sites.putAssumeCapacity(undo.id, site);

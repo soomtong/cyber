@@ -450,9 +450,35 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
 
     try popLocals(c, var_start, @ptrCast(node));
 
+    if (isUndefLit(node.right) and var_t.isManaged()) {
+        if (isMainPersisted(c)) {
+            // The REPL carries a top level local over to the next eval and destructs it later.
+            return c.reportErrorFmt("A top level variable of the REPL can not be declared with `undef`: its type `{}` needs cleanup. Give it a value, or declare it inside a block.", &.{v(var_t.name())}, node.right);
+        }
+        // No value yet: an assignment must not destruct the bytes that `undef` leaves (N-120), and the block's end
+        // does not destruct a local that never got one.
+        svar = &c.varStack.items[var_idx];
+        svar.type = .dead;
+        svar.undef_init = true;
+        try c.moved_sites.put(c.alloc, @intCast(var_idx), node.right);
+    }
+
     if (cy.Trace) {
         try sema_stmt.check_locals(c, var_start, @ptrCast(node));
     }
+}
+
+fn isUndefLit(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .undef_lit => true,
+        .group => isUndefLit(node.cast(.group).child),
+        else => false,
+    };
+}
+
+/// A top level local of the REPL, which is carried over to the next eval.
+fn isMainPersisted(c: *cy.Chunk) bool {
+    return c.vm.config.persist_main and c.proc().func == null and c.semaBlocks.items.len == 1;
 }
 
 /// REPL (`persist_main`): the last top level expression statement becomes the eval result (`CLEvalResult`).

@@ -95,6 +95,11 @@ pub const Chunk = struct {
     /// belong to the code that writes the struct literal. Their locals are not visible to the default value.
     hide_locals_below: ?usize = null,
 
+    /// The local at the root of the operand of `*x` that sema is resolving (`x` of `*x`, `*x.a`, `*x[i]`,
+    /// `*meta.access(x, f)`). In a builtin module a local declared with `undef` counts as given a value there: the code
+    /// writes it in place (`sema.Local.undef_init`).
+    ptr_of_root: ?*ast.Node = null,
+
     /// The left side of a plain `x = y` that sema is resolving. An undeclared name there gets a `:=` hint.
     assign_left: ?*ast.Node = null,
 

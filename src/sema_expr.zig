@@ -930,6 +930,11 @@ fn semaExprUnchecked(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.ExprR
     // Set current node for unexpected errors.
     c.curNode = node;
     const res = try c.semaExprNoCheck(node, cstr);
+    return finishExpr(c, node, res);
+}
+
+/// The steps of `semaExprUnchecked` after the expression is analyzed.
+fn finishExpr(c: *cy.Chunk, node: *ast.Node, res: sema.ExprResult) !sema.ExprResult {
     if (cy.Trace) {
         log.tracev("expr.{s}: end {s}", .{@tagName(node.type()), res.type.name()});
     }
@@ -3319,79 +3324,8 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
                 },
                 else => {},
             }
-            var left = try c.semaExprHint(left_n, expr.target_t);
-            try checkRefOperand(c, left.type, op, left_n, node);
-            if (left.type.kind() == .int or left.type.kind() == .raw) {
-                var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
-                if (!isNumberType(right.type) and right.type.id() != bt.Never) {
-                    if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
-                }
-                if (right.type.kind() == .float and isArithmeticOp(op) and isNumberType(left.type)) {
-                    // `int op float` is `float op int`: the integer converts, whichever side it is on.
-                    left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
-                        return reportOperandType(c, left.type, right.type, right_n);
-                    };
-                    return sema_bin_expr2(c, left, left_n, right, right_n, op, node);
-                }
-                if (left.type.id() != right.type.id()) {
-                    // Target biggest int width.
-                    var left_bits: u32 = undefined;
-                    if (left.type.kind() == .int) {
-                        left_bits = left.type.cast(.int).bits;
-                    } else {
-                        left_bits = left.type.cast(.raw).bits;
-                    }
-                    var right_bits: u32 = undefined;
-                    if (right.type.kind() == .int) {
-                        right_bits = right.type.cast(.int).bits;
-                    } else if (right.type.kind() == .raw) {
-                        right_bits = right.type.cast(.raw).bits;
-                    } else {
-                        return reportOperandType(c, left.type, right.type, right_n);
-                    }
-                    if (left_bits < right_bits) {
-                        left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
-                            return c.reportError("Could not widen left integer type.", left_n);
-                        };
-                    } else {
-                        right = (try sema_lit.semaFitTarget(c, right, left.type, right_n)) orelse {
-                            return c.reportError("Could not widen right integer type.", right_n);
-                        };
-                    }
-                }
-                return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
-            } else if (left.type.kind() == .float) {
-                const right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
-                if (!isNumberType(right.type) and right.type.id() != bt.Never) {
-                    if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
-                }
-                if (left.type.id() != right.type.id() and right.type.id() != bt.Never) {
-                    // The right operand did not convert to the type of the left one. `f32 op float` widens the left
-                    // operand. Any other type is an error: the float instructions would read its bits as a float.
-                    const wider = if (right.type.kind() == .float) try sema_lit.semaFitTarget(c, left, right.type, left_n) else null;
-                    left = wider orelse return reportOperandType(c, left.type, right.type, right_n);
-                }
-                return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
-            }
-
-            if (fieldOpOf(left.type, op)) |struct_t| {
-                return semaFieldOp(c, struct_t, left_n, left, op, right_n, node);
-            }
-            // Look for a method of the left type, then for a free operator function of either operand type.
-            if (try opMethodSym(c, left.type, op, false, node)) |func_sym| {
-                return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
-            }
-            if (isNumberLitNode(right_n)) {
-                // `c * 2`: only the module of the left type can declare the operator, and the literal takes the type
-                // of its parameter like any call argument.
-                if (try semaFreeOp(c, op, left_n, left, right_n, null, node)) |res| return res;
-            } else if (freeOpOwnerType(left.type) != null) {
-                // The function can be in the module of the right type too, so its type is needed.
-                const right = try semaRightOperand(c, &left, left_n, right_n, .{ .reqTypeCstr = false });
-                if (try semaFreeOp(c, op, left_n, left, right_n, right, node)) |res| return res;
-            }
-            _ = try c.accessResolvedSymOrFail(left.type, op.name(), node);
-            unreachable;
+            const left = try semaArithLeft(c, expr.target_t, left_n);
+            return semaArithOp(c, left, left_n, op, right_n, node);
         },
         .bang_equal => {
             var by_method = false;
@@ -3413,6 +3347,137 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         },
         else => return c.reportErrorFmt("Unsupported binary op: {}", &.{v(op)}, node),
     }
+}
+
+/// The operators of the arithmetic branch of `semaBinExpr`: bitwise, `+`, `-`, `*`, `/`, `%` and `**`.
+fn isChainOp(op: cy.BinaryExprOp) bool {
+    return switch (op) {
+        .bitwiseAnd, .bitwiseOr, .bitwiseXor, .bitwiseLeftShift, .bitwiseRightShift,
+        .star, .slash, .percent, .pow, .plus, .minus => true,
+        else => false,
+    };
+}
+
+/// Whether `semaArithLeft` analyzes `node` as one level of a chain: an arithmetic operator whose left operand is
+/// not a number literal (that one is analyzed after the right operand) and that is not a place `semaPlaceSubst`
+/// substitutes.
+fn isArithChainLevel(c: *cy.Chunk, node: *ast.Node) bool {
+    if (node.type() != .binExpr) return false;
+    const bin = node.cast(.binExpr);
+    if (!isChainOp(bin.op)) return false;
+    switch (bin.left.type()) {
+        .binLit, .octLit, .hexLit, .decLit => return false,
+        else => {},
+    }
+    for (c.place_subst.items) |e| {
+        if (e.node == node) return false;
+    }
+    return true;
+}
+
+/// The left operand of an arithmetic operator. `a + b + c ...` nests to the left one level for each operator, and
+/// a recursion over the levels would stop at `sema.max_nest`. The chain is analyzed in a loop instead, from the
+/// innermost operator out, each level the way `semaExprHint` analyzes it: the same hint and the same checks.
+fn semaArithLeft(c: *cy.Chunk, target_t: ?*cy.Type, left_n: *ast.Node) !sema.ExprResult {
+    if (!isArithChainLevel(c, left_n)) {
+        return c.semaExprHint(left_n, target_t);
+    }
+    var levels: std.ArrayListUnmanaged(*ast.Node) = .empty;
+    defer levels.deinit(c.alloc);
+    var inner = left_n;
+    while (isArithChainLevel(c, inner)) {
+        try levels.append(c.alloc, inner);
+        inner = inner.cast(.binExpr).left;
+    }
+    var res = try c.semaExprHint(inner, target_t);
+    const cstr: sema.Cstr = .{ .target_t = target_t, .fit_target = false, .reqTypeCstr = false };
+    var i = levels.items.len;
+    while (i > 0) {
+        i -= 1;
+        const node = levels.items[i];
+        const bin = node.cast(.binExpr);
+        c.curNode = node;
+        res = try semaArithOp(c, res, bin.left, bin.op, bin.right, node);
+        res = try checkExprCstr(c, try finishExpr(c, node, res), cstr, node);
+    }
+    return res;
+}
+
+/// An arithmetic operator once its left operand is analyzed.
+fn semaArithOp(c: *cy.Chunk, left_: sema.ExprResult, left_n: *ast.Node, op: cy.BinaryExprOp, right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
+    var left = left_;
+    try checkRefOperand(c, left.type, op, left_n, node);
+    if (left.type.kind() == .int or left.type.kind() == .raw) {
+        var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
+        if (!isNumberType(right.type) and right.type.id() != bt.Never) {
+            if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
+        }
+        if (right.type.kind() == .float and isArithmeticOp(op) and isNumberType(left.type)) {
+            // `int op float` is `float op int`: the integer converts, whichever side it is on.
+            left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
+                return reportOperandType(c, left.type, right.type, right_n);
+            };
+            return sema_bin_expr2(c, left, left_n, right, right_n, op, node);
+        }
+        if (left.type.id() != right.type.id()) {
+            // Target biggest int width.
+            var left_bits: u32 = undefined;
+            if (left.type.kind() == .int) {
+                left_bits = left.type.cast(.int).bits;
+            } else {
+                left_bits = left.type.cast(.raw).bits;
+            }
+            var right_bits: u32 = undefined;
+            if (right.type.kind() == .int) {
+                right_bits = right.type.cast(.int).bits;
+            } else if (right.type.kind() == .raw) {
+                right_bits = right.type.cast(.raw).bits;
+            } else {
+                return reportOperandType(c, left.type, right.type, right_n);
+            }
+            if (left_bits < right_bits) {
+                left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
+                    return c.reportError("Could not widen left integer type.", left_n);
+                };
+            } else {
+                right = (try sema_lit.semaFitTarget(c, right, left.type, right_n)) orelse {
+                    return c.reportError("Could not widen right integer type.", right_n);
+                };
+            }
+        }
+        return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
+    } else if (left.type.kind() == .float) {
+        const right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
+        if (!isNumberType(right.type) and right.type.id() != bt.Never) {
+            if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
+        }
+        if (left.type.id() != right.type.id() and right.type.id() != bt.Never) {
+            // The right operand did not convert to the type of the left one. `f32 op float` widens the left
+            // operand. Any other type is an error: the float instructions would read its bits as a float.
+            const wider = if (right.type.kind() == .float) try sema_lit.semaFitTarget(c, left, right.type, left_n) else null;
+            left = wider orelse return reportOperandType(c, left.type, right.type, right_n);
+        }
+        return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
+    }
+
+    if (fieldOpOf(left.type, op)) |struct_t| {
+        return semaFieldOp(c, struct_t, left_n, left, op, right_n, node);
+    }
+    // Look for a method of the left type, then for a free operator function of either operand type.
+    if (try opMethodSym(c, left.type, op, false, node)) |func_sym| {
+        return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
+    }
+    if (isNumberLitNode(right_n)) {
+        // `c * 2`: only the module of the left type can declare the operator, and the literal takes the type
+        // of its parameter like any call argument.
+        if (try semaFreeOp(c, op, left_n, left, right_n, null, node)) |res| return res;
+    } else if (freeOpOwnerType(left.type) != null) {
+        // The function can be in the module of the right type too, so its type is needed.
+        const right = try semaRightOperand(c, &left, left_n, right_n, .{ .reqTypeCstr = false });
+        if (try semaFreeOp(c, op, left_n, left, right_n, right, node)) |res| return res;
+    }
+    _ = try c.accessResolvedSymOrFail(left.type, op.name(), node);
+    unreachable;
 }
 
 /// Whether `node` is a range among the indexes of `c.range_index_expr` (`0..2` of `m[0..2, j]`, `1..` of `t[1..] = v`).

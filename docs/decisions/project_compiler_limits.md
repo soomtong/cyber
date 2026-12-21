@@ -53,8 +53,8 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 - 문자열 리터럴(F-24): lib-test `String literals past 65535 bytes are compile errors, not truncated.`: 65536바이트 리터럴 · 70000바이트
   조각이 든 보간 문자열이 오류, 65535바이트는 `len()` 65535로 정상. C 문자열 포인터 리터럴(`pushConstStrZPtr`, `const_64`)에는 길이 한계가 없다.
 
-- 중첩(N-21): lib-test `Deep nesting is a compile error, not a stack overflow.`: `+` 257개 · `if` 문 300겹 · 호출 300겹은 sema 오류,
-  괄호 2000겹 · `+` 100000개 · `fn() -> ` 20000개 · `use a.b...` 100000개는 파서 오류, `+` 200개와 `if` 문 200겹은 정상 실행. 스택이 모자라지 않게 CLI · LSP · 테스트 실행
+- 중첩(N-21): lib-test `Deep nesting is a compile error, not a stack overflow.`: 괄호 300겹 · `and` 257개 · `if` 문 300겹 · 호출 300겹은 sema 오류,
+  괄호 2000겹 · `+` 100000개 · `fn() -> ` 20000개 · `use a.b...` 100000개는 파서 오류, `+` 200개 · 900개(정수 · 실수 · `||` · 변수), `str` `+` 200개와 `if` 문 200겹은 정상 실행. 스택이 모자라지 않게 CLI · LSP · 테스트 실행
   파일의 메인 스택을 64 MiB로 둔다(`build.zig` `setMainStack`, wasm 제외. Zig 기본은 16 MiB이고 Linux에서는 시작 코드가
   rlimit을 그만큼 올린다). worker 스레드는 16 MiB라 Debug 빌드에서 `cy.eval`로 한계 가까이 중첩한 소스를 컴파일하면 아직 넘칠
   수 있다(ReleaseSafe는 약 6.4 MiB). C API 호스트는 컴파일하는 스레드의 스택을 그만큼 준비해야 한다.
@@ -152,4 +152,21 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
   같다(`mir_bc.assignRegs`의 블록 × 지역 비트셋). 루프 본문 안의 큰 리터럴은 분기 한도(32767 슬롯) 'Function body too large'에
   걸린다(기존 한도).
 - 시험: `types/literal_large`, `literal_large_nocopy_error`, `literal_large_span_local_error`.
+
+## 산술 체인 (2026-12-22, 0.5.11 리뷰 후보)
+
+`a + b + c ...`는 왼쪽으로 한 단씩 중첩되고 sema가 왼쪽 피연산자로 재귀해 257항부터 중첩 한도 오류였다. 이제
+`sema_expr.semaArithLeft`가 왼쪽 가지를 모아 가장 안쪽부터 반복으로 분석한다. 각 단은 재귀가 하던 그대로 같은 힌트
+(`semaExprHint`의 cstr), `finishExpr`(refs 기록 · raw 포인터 검사), `checkExprCstr`를 거친다. 산술 갈래 본문은
+`semaArithOp`으로 떼어 재귀 경로와 같이 쓴다.
+
+- 체인으로 보는 단: 산술 갈래의 연산자(비트 · `+ - * / % **`), 왼쪽이 숫자 리터럴이 아님(그 경우는 오른쪽을 먼저 분석하는
+  다른 경로), `place_subst`가 바꾸는 노드가 아님.
+- 이제 한도는 파서(약 990항)다. MIR 낮추기(`mir_lower`)는 IR 트리로 재귀해 990단에 Debug 약 22 MiB, ReleaseSafe 약 6.3 MiB를
+  쓴다. 전 sema 한도 256단의 최악(Debug 약 22 MiB, ReleaseSafe 약 6.4 MiB)과 같은 수준이라 스택 요구가 늘지 않았다.
+- 호출이 드는 연산자(`str` `+`, 연산자 메서드)는 왼쪽 결과를 빌려 넘기려고 단마다 숨은 지역을 두어 약 250항에서 지역 한도에
+  걸린다(전에는 256단 중첩 한도로 거의 같은 자리). 문장 안 임시값을 쓰인 뒤 바로 끝내는 일반 작업(한도 아래 리터럴의 호출 원소와
+  같은 뿌리)으로 미뤘다.
+- `and` · `or`는 단마다 블록 둘과 숨은 지역을 열고 왼쪽을 바깥 블록 안에서 분석한다(이동 판정 `move_branch`). 반복으로 풀면 블록
+  구조와 숨은 지역 수명이 바뀌어 그대로 두었다.
 

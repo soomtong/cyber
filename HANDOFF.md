@@ -97,7 +97,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성
 - O-21 `memsetz`가 작은 구조체 생성을 ~40% 느리게(빈칸만 지우기), cte의 `=> return`이 'Unsupported'
-- 왼쪽 결합 체인(`+` 257항 등)이 중첩 한도 256에 걸림: 반복으로 풀기
+- 산술 체인은 2026-12-22에 풀었다(`project_compiler_limits.md` 끝 절). 남은 것: `str` `+` · 연산자 메서드 체인의 단마다 숨은 지역(약
+  250항, 위 리터럴 항목과 같은 뿌리), `and` · `or` 체인은 여전히 단마다 중첩 한 단
 - `switch` 안 `#for 0..2 |i|:`가 설명 없는 'CompileError: Unsupported'(범위 위치, N-63 리뷰가 만남)
 - N-61 뒤처리: 원소 빌림을 담는 지역 표시가 반복당 약 25 ns. `@borrow_push`의 `what`을 panic 때만 만들거나 한 문장의 표시를
   묶어 줄일 수 있다. 커밋 전 `task verify`를 아직 돌리지 않았다

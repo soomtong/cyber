@@ -1584,12 +1584,23 @@ pub const Server = struct {
         }
         var files: std.ArrayList(RenameEdits) = .empty;
         if (isLocal(info)) {
-            try files.append(arena, .{ .uri = doc.uri, .text = doc.text, .ranges = try arena.dupe(c.Range, self.rangesOf(info)) });
+            // What the VM owns is copied: the check below compiles again.
+            const uses = try arena.dupe(c.Range, self.rangesOf(info));
+            sortRanges(uses);
+            const name_ = try arena.dupe(u8, doc.text[info.pos..info.end_pos]);
+            const reports = c.vm_compile_report_count(self.vm);
+            if (uses.len > 0) {
+                const probe: RenameProbe = .{ .use = uses[0].pos };
+                if (try self.renameChangesMeaning(arena, doc.path, doc.text, uses, uses, name_, new_name, probe, reports)) |line| {
+                    return self.replyError(id, ErrorCode.request_failed, try renameClash(arena, name_, new_name, doc.path, line));
+                }
+            }
+            try files.append(arena, .{ .uri = doc.uri, .text = doc.text, .ranges = uses });
         } else {
             if (try self.declRenameRefusal(arena, doc, info)) |msg| {
                 return self.replyError(id, ErrorCode.request_failed, msg);
             }
-            if (try self.renameEverywhere(arena, doc, info, &files)) |msg| {
+            if (try self.renameEverywhere(arena, doc, info, new_name, &files)) |msg| {
                 return self.replyError(id, ErrorCode.request_failed, msg);
             }
         }
@@ -1631,7 +1642,7 @@ pub const Server = struct {
     /// with a compile error (nothing after the error is resolved), or the name as an identifier where the
     /// compiler did not resolve it (a branch of `#if` that was not taken, a template without an instance).
     /// The sources outside the workspace are not seen.
-    fn renameEverywhere(self: *Server, arena: std.mem.Allocator, doc: *Document, info: c.SymbolInfo, out: *std.ArrayList(RenameEdits)) !?[]const u8 {
+    fn renameEverywhere(self: *Server, arena: std.mem.Allocator, doc: *Document, info: c.SymbolInfo, new_name: []const u8, out: *std.ArrayList(RenameEdits)) !?[]const u8 {
         // What the VM owns is copied: it compiles other sources below.
         const def_path = try arena.dupe(u8, c.from_bytes(info.def_uri));
         const def_pos = info.def_pos;
@@ -1661,9 +1672,11 @@ pub const Server = struct {
             }
             var ptr: [*c]const c.Range = null;
             const len = c.vm_symbol_refs_to(self.vm, c.to_bytes(def_path), def_pos, &ptr);
+            // All uses that the compiler found, also those written with another name: the check below compares them.
+            const refs: []c.Range = if (len > 0 and ptr != null) try arena.dupe(c.Range, ptr[0..len]) else &.{};
             var ranges: std.ArrayList(c.Range) = .empty;
-            if (len > 0 and ptr != null) {
-                for (ptr[0..len]) |range| {
+            {
+                for (refs) |range| {
                     // A use that is written with another name (an alias: `use tw = lib.twice`, `type Alias = Foo`)
                     // keeps that name. The name in the declaration of the alias is renamed.
                     if (range.end_pos > src.text.len or !std.mem.eql(u8, src.text[range.pos..range.end_pos], name_)) continue;
@@ -1695,17 +1708,88 @@ pub const Server = struct {
                 const line = std.mem.count(u8, src.text[0..at], "\n") + 1;
                 return try std.fmt.allocPrint(arena, "`{s}` is written at {s}:{} where the compiler did not resolve it (a branch of `#if` that was not taken, or a template that is not used), so it is not known what it names. Rename it by hand.", .{ name_, std.Io.Dir.path.basename(src.path), line });
             }
-            std.mem.sort(c.Range, ranges.items, {}, struct {
-                fn lessThan(_: void, x: c.Range, y: c.Range) bool {
-                    return x.pos < y.pos;
+            sortRanges(ranges.items);
+            // In the source of the declaration the new name must not meet another declaration (a function of the
+            // same name, a name that is used after it). The sources that only use it are not checked this way: in
+            // them the old name stays in the module until the whole edit is applied.
+            if (declares and ranges.items.len > 0) {
+                const probe: RenameProbe = .{ .decl = .{ .path = def_path, .pos = def_pos } };
+                if (try self.renameChangesMeaning(arena, src.path, src.text, ranges.items, refs, name_, new_name, probe, 0)) |line| {
+                    return try renameClash(arena, name_, new_name, src.path, line);
                 }
-            }.lessThan);
+            }
             try out.append(arena, .{ .uri = src.uri, .text = src.text, .ranges = ranges.items });
         }
         if (!renames_decl) {
             return try std.fmt.allocPrint(arena, "The declaration of `{s}` is not in a source of the workspace.", .{name_});
         }
         return null;
+    }
+
+    /// Where `renameChangesMeaning` asks the compiler for the uses after the edit: at one of the uses of a local,
+    /// or by the declaration of a symbol of the workspace.
+    const RenameProbe = union(enum) {
+        use: u32,
+        decl: struct { path: []const u8, pos: u32 },
+    };
+
+    /// A rename must leave every name referring to what it referred to before. `text` is compiled with `new_name`
+    /// at `edits` (sorted), and the compiler must find the uses `before` again, moved by the edits, and no other:
+    /// a use that now refers to another declaration, or a name that now refers to the renamed one, makes a
+    /// difference. Returns the line (1-based, in the edited text) of the first difference, or null when there is
+    /// none. A compile with more reports than `before_reports` is a difference too (a declaration of the new name
+    /// that is now twice in a scope): it is at the first edit.
+    fn renameChangesMeaning(
+        self: *Server,
+        arena: std.mem.Allocator,
+        path: []const u8,
+        text: []const u8,
+        edits: []const c.Range,
+        before: []const c.Range,
+        old_name: []const u8,
+        new_name: []const u8,
+        probe: RenameProbe,
+        before_reports: usize,
+    ) !?usize {
+        const shift = RenameShift{ .edits = edits, .old_len = old_name.len, .new_len = new_name.len };
+        const patched = try applyRename(arena, text, edits, new_name);
+        const code = self.compileText(path, patched);
+        const reports = if (code == c.ErrorCompile) c.vm_compile_report_count(self.vm) else 0;
+        if (code != c.Success and code != c.ErrorCompile) return lineAt(patched, shift.map(edits[0].pos));
+        if (reports > before_reports) return lineAt(patched, shift.map(edits[0].pos));
+
+        var ptr: [*c]const c.Range = null;
+        const len = switch (probe) {
+            .use => |pos| c.vm_symbol_refs(self.vm, @intCast(shift.map(pos)), &ptr),
+            .decl => |d| c.vm_symbol_refs_to(self.vm, c.to_bytes(d.path), @intCast(shift.map(d.pos)), &ptr),
+        };
+        const after = try arena.dupe(c.Range, if (len == 0 or ptr == null) &.{} else ptr[0..len]);
+        sortRanges(after);
+        const expected = try arena.alloc(c.Range, before.len);
+        for (before, expected) |range, *e| {
+            e.* = .{ .pos = @intCast(shift.map(range.pos)), .end_pos = @intCast(shift.map(range.end_pos)) };
+        }
+        sortRanges(expected);
+        const a = uniqueRanges(after);
+        const e = uniqueRanges(expected);
+        const n = @min(a.len, e.len);
+        for (a[0..n], e[0..n]) |x, y| {
+            if (x.pos != y.pos or x.end_pos != y.end_pos) return lineAt(patched, @min(x.pos, y.pos));
+        }
+        if (a.len != e.len) {
+            const extra = if (a.len > n) a[n] else e[n];
+            return lineAt(patched, extra.pos);
+        }
+        return null;
+    }
+
+    /// Compiles `text` as the source `path` without running it. What the VM holds is then not a document.
+    fn compileText(self: *Server, path: []const u8, text: []const u8) c.ResultCode {
+        var config = c.defaultCompileConfig();
+        config.skip_codegen = true;
+        const code = c.vm_compile(self.vm, path, text, config);
+        self.compiled = null;
+        return code;
     }
 
     // -----------------------------------
@@ -2327,6 +2411,67 @@ fn validText(arena: std.mem.Allocator, bytes: []const u8) ![]const u8 {
         }
     }
     return out;
+}
+
+/// How the offsets of a source move when every edit (sorted, not overlapping) replaces `old_len` bytes with
+/// `new_len`: an offset moves by the edits that start before it.
+const RenameShift = struct {
+    edits: []const c.Range,
+    old_len: usize,
+    new_len: usize,
+
+    fn map(self: RenameShift, offset: usize) usize {
+        var before: usize = 0;
+        for (self.edits) |edit| {
+            if (edit.pos >= offset) break;
+            before += 1;
+        }
+        return offset + before * self.new_len - before * self.old_len;
+    }
+};
+
+/// `text` with `new_name` in place of each range of `edits` (sorted, not overlapping).
+fn applyRename(arena: std.mem.Allocator, text: []const u8, edits: []const c.Range, new_name: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var at: usize = 0;
+    for (edits) |edit| {
+        if (edit.pos < at or edit.end_pos > text.len) continue;
+        try out.appendSlice(arena, text[at..edit.pos]);
+        try out.appendSlice(arena, new_name);
+        at = edit.end_pos;
+    }
+    try out.appendSlice(arena, text[at..]);
+    return out.items;
+}
+
+fn sortRanges(ranges: []c.Range) void {
+    std.mem.sort(c.Range, ranges, {}, struct {
+        fn lessThan(_: void, x: c.Range, y: c.Range) bool {
+            return x.pos < y.pos or (x.pos == y.pos and x.end_pos < y.end_pos);
+        }
+    }.lessThan);
+}
+
+/// The sorted ranges without repeats, in place.
+fn uniqueRanges(ranges: []c.Range) []c.Range {
+    if (ranges.len == 0) return ranges;
+    var n: usize = 1;
+    for (ranges[1..]) |r| {
+        const last = ranges[n - 1];
+        if (r.pos == last.pos and r.end_pos == last.end_pos) continue;
+        ranges[n] = r;
+        n += 1;
+    }
+    return ranges[0..n];
+}
+
+/// The line (1-based) of a byte offset.
+fn lineAt(text: []const u8, offset: usize) usize {
+    return std.mem.count(u8, text[0..@min(offset, text.len)], "\n") + 1;
+}
+
+fn renameClash(arena: std.mem.Allocator, old_name: []const u8, new_name: []const u8, path: []const u8, line: usize) ![]const u8 {
+    return std.fmt.allocPrint(arena, "Renaming `{s}` to `{s}` would change what a name refers to at {s}:{}. Choose another name.", .{ old_name, new_name, std.Io.Dir.path.basename(path), line });
 }
 
 /// Sources that one references request compiles at most. Each takes a few milliseconds.

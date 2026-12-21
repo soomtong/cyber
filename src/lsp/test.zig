@@ -1291,6 +1291,10 @@ test "Rename of a declaration across the sources of the workspace." {
     try t.expectEqual(@as(usize, 2), get(reply, &.{ "result", "changes" }).?.object.count());
     try tmp.dir.deleteFile(t.io, "ops.cy");
 
+    // The new name of another function in the module of the declaration: `lib.cy` would declare `quad` twice.
+    reply = try s.requestWith("textDocument/rename", a_uri, 1, 11, ",\"newName\":\"quad\"");
+    try t.expectEqualStrings("Renaming `twice` to `quad` would change what a name refers to at lib.cy:1. Choose another name.", str(reply, &.{ "error", "message" }));
+
     // A keyword can not be a name.
     reply = try s.requestWith("textDocument/rename", a_uri, 1, 11, ",\"newName\":\"return\"");
     try t.expectEqualStrings("`return` is a keyword.", str(reply, &.{ "error", "message" }));
@@ -1307,6 +1311,52 @@ test "Rename of a declaration across the sources of the workspace." {
         try expectRange(get(edits[2], &.{"range"}).?, 6, 6, 6, 10);
         try expectRange(get(edits[3], &.{"range"}).?, 7, 6, 7, 10);
     }
+}
+
+test "A rename that would change what a name refers to is refused." {
+    var s: Session = undefined;
+    try s.init();
+    defer s.deinit();
+    try s.initialize("[]");
+    try s.open(main_uri, 1,
+        \\fn add(a int, b int) -> int:
+        \\    total := a + b
+        \\    return total + a
+        \\
+        \\fn sub(a int, b int) -> int:
+        \\    return a - b
+        \\
+        \\x := 1
+        \\y := 2
+        \\print(add(x, y) + sub(y, x))
+        \\
+    );
+
+    // `total` as `a` would meet the parameter `a`: `return a + a` would no longer add `total`.
+    var reply = try s.requestWith("textDocument/rename", main_uri, 2, 12, ",\"newName\":\"a\"");
+    try t.expectEqual(@as(i64, -32803), int(reply, &.{ "error", "code" }));
+    try t.expectEqualStrings("Renaming `total` to `a` would change what a name refers to at main.cy:2. Choose another name.", str(reply, &.{ "error", "message" }));
+    // The parameter `a` as `b`: the two parameters would be one name.
+    reply = try s.requestWith("textDocument/rename", main_uri, 0, 7, ",\"newName\":\"b\"");
+    try t.expect(get(reply, &.{"error"}) != null);
+    // A local of the main block as the name of another local: the uses of `y` would refer to the renamed `x`.
+    reply = try s.requestWith("textDocument/rename", main_uri, 7, 0, ",\"newName\":\"y\"");
+    try t.expect(get(reply, &.{"error"}) != null);
+    // A function as the name of another function with the same parameters.
+    reply = try s.requestWith("textDocument/rename", main_uri, 9, 7, ",\"newName\":\"sub\"");
+    try t.expectEqualStrings("Renaming `add` to `sub` would change what a name refers to at main.cy:1. Choose another name.", str(reply, &.{ "error", "message" }));
+
+    // A name that meets nothing is renamed as before.
+    reply = try s.requestWith("textDocument/rename", main_uri, 2, 12, ",\"newName\":\"sum_\"");
+    try t.expectEqual(@as(usize, 2), items(reply, &.{ "result", "changes", main_uri }).len);
+    reply = try s.requestWith("textDocument/rename", main_uri, 7, 0, ",\"newName\":\"first\"");
+    try t.expectEqual(@as(usize, 3), items(reply, &.{ "result", "changes", main_uri }).len);
+    reply = try s.requestWith("textDocument/rename", main_uri, 9, 7, ",\"newName\":\"plus\"");
+    try t.expectEqual(@as(usize, 2), items(reply, &.{ "result", "changes", main_uri }).len);
+
+    // The check compiles other text: the document's own requests still see the document.
+    reply = try s.requestAt("textDocument/hover", main_uri, 2, 12);
+    try t.expect(std.mem.indexOf(u8, str(reply, &.{ "result", "contents", "value" }), "total") != null);
 }
 
 test "Rename leaves the names of an alias as they are." {
@@ -2299,3 +2349,4 @@ test "The else of a switch that takes more than three names of an error set gets
     );
     try t.expectEqual(@as(usize, 0), actions.len);
 }
+

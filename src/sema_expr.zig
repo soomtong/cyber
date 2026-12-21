@@ -374,7 +374,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
 /// after it (`W{b=f() !else g(), n=susp()}`) whose cancel pad runs before the consumer takes the value destructs it
 /// (`sema_move.seqPush`). A value with nothing to destruct is read as a plain local: a moved read is held in a local
 /// of its own when a later operand runs a statement, and a long list of branch results would use up the locals.
-fn takeHiddenResult(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !*ir.Expr {
+pub fn takeHiddenResult(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !*ir.Expr {
     c.varStack.items[id].type = .local;
     const read = (try semaLocal(c, id, node)).ir;
     if (read.code == .local and read.type.isManaged()) {

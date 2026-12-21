@@ -35,6 +35,15 @@
 
 ### 코드 생성
 
+- 리스트 · 맵 · Set 리터럴의 원소가 65535바이트를 넘으면(정수 8191개, 문자열 2730개, `Map[str, int]` 쌍 2047개 넘게) 'The
+  literal has N elements. A literal can hold at most M elements ...' 컴파일 오류였다. 이제 넘는 원소는 힙의 리스트에 차례로
+  넣는다. 상수 원소는 32개씩 프레임의 벡터에서 한 번에 복사하고(정수 10만 개 리터럴 ReleaseFast 0.04초), 호출이 든 원소는 하나씩
+  넣어 숨은 지역을 원소마다 끝낸다. 한도가 남는 경우: 지역에 담는 span 리터럴(`sp := [&]int{...}`, 'A span literal kept in a
+  local holds its elements in the function frame ...')과 복사할 수 없는 원소의 리터럴(`Array[Array[int]]{...}`). 함께: Debug
+  빌드의 레지스터 검사(`checkLiveRegs`)가 살아 있는 지역 쌍을 모두 견주던 것을 정렬로 줄여, 큰 리터럴의 Debug 컴파일이 34초에서
+  4초로 줄었다.
+  - 그대로인 것: 한도 아래 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables...'(원소를 숨은 지역에
+    붙잡는다). 원소가 65535바이트를 넘는 리터럴은 이 한도에 걸리지 않는다.
 - 옛 코드 생성 경로(트리 IR에서 바로 바이트코드, `src/bc_gen.zig`)를 지웠다. 소스 빌드의 `-Dmir` 옵션이 없어졌고(`-Dmir=false`를
   주면 빌드가 모르는 옵션으로 실패), 모든 함수가 MIR을 거친다. 전에는 MIR이 못 내리는 함수가 조용히 옛 경로로 갔지만 이제는
   'Internal error: the code generator does not cover ...' 컴파일 오류다(컴파일러 결함이니 보고해 달라). 레지스터 배정을 모두

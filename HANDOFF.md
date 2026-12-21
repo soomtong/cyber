@@ -90,7 +90,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 0.5.11 리뷰가 남긴 것 (다음 패치 후보)
 
-- 큰 리스트 · 맵 리터럴을 조각 벡터로 나눠 낮추기(지금은 65535바이트 한도 오류)
+- 한도 아래 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'(큰 리터럴은 2026-12-22에 풀었다,
+  `project_compiler_limits.md` 끝 절)
 - N-124 `procOp`의 raw `*CmdProc`(N-60의 `Process` 판, 코드 읽기), N-125 시작 안 된 `Thread` 누수, N-126 `@send`가 만든 자원의
   소유(`File` · `Trap`에 owner를 옮기는 `@send`)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)

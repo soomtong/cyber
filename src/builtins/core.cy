@@ -1648,6 +1648,33 @@ fn Slice[] :: @init(n int, val T) -> Self:
         header = n,
     }
 
+--| An empty `Slice` with room for `cap` elements, for a list literal too large for a function frame. The compiler
+--| adds its elements with `@lit_push`.
+fn Slice[] :: @lit_new(cap int) -> Self:
+    buf := new_slice_buffer(T, cap)
+    elems_ptr := slice_buffer_elems(T, @unsafeCast(Ptr[RawBuffer[byte]], buf))
+    return {
+        buf    = move buf,
+        ptr    = elems_ptr,
+        _len   = 0,
+        header = cap,
+    }
+
+--| Adds the next element of a large literal into the room that `@lit_new` made.
+fn (&&Slice[]) @lit_push(val T):
+    @ptr_init(self.ptr + self._len, val)
+    self._len += 1
+    #if type.managed(T):
+        (as[Ptr[int]] self.ptr)[-1] = self._len
+
+--| Copies the next part of a large literal into the room that `@lit_new` made.
+fn (&&Slice[]) @lit_push_span(span [&]T):
+    n := self._len + span.length
+    self.ptr[self._len..n].init(as span)
+    self._len = n
+    #if type.managed(T):
+        (as[Ptr[int]] self.ptr)[-1] = n
+
 fn (&Slice[]) @deinit():
     #if type.managed(T):
         buf := @unsafeCast(Ptr[RawBuffer[byte]], self.buf)

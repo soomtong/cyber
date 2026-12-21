@@ -184,7 +184,7 @@ VM 해제는 예외다. `stopSpawnedThreads`가 interrupt로 남은 작업을 �
 - 레코드: `@send`가 없는 구조체가 복사 가능하고(`NoCopy` 아님) `@deinit`이 없고 필드를 모두 보낼 수 있으면 필드마다
   `@send`. `NoCopy` · `@deinit`은 자원을 가진다는 표시라 필드 복사는 틀리다(소켓 두 핸들). 이들과 상자 `^T` 필드를 가진
   구조체는 전처럼 `@send`를 직접 쓴다. 상자 `^T`는 스크립트가 받는 스레드의 힙에 만들 길이 없어 아직 보내지 못한다
-  (`@new_object_undef(thread, ...)`는 core 안에서만).
+  (`@new_buffer_undef(thread, ...)`, 옛 `@new_object_undef`는 core 안에서만이고 버퍼만 만든다).
 - 슬라이스로 자신을 담는 타입(`Tree{kids []Tree}`, std `peg.Capture`): `@sendable`이 끝없이 돌아 'Maximum resolve
   depth'였고, `Future.@receive`의 `#if @sendable(T)` 때문에 `spawn` 없는 `Future[Tree]`도 깨졌다(리뷰에서 발견). 지나온
   레코드 셋을 타입 매개변수로 넘기다가(`@sendable(T, a, b, c)`) 다시 만나면 참으로 본다: 그 레코드의 다른 필드는 위에서

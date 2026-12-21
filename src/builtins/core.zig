@@ -106,8 +106,8 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@freePinnedClosure", cFunc(freePinnedClosure)},
     .{"@getDeinitObject", zErrFunc(getDeinitObject)},
     .{"@getTypeDtor",   zErrFunc(getTypeDtor)},
-    .{"@new_object_undef", zErrFunc(new_object_undef)},
-    .{"@new_object_undef2", zErrFunc(new_object_undef2)},
+    .{"@new_buffer_undef", zErrFunc(new_buffer_undef)},
+    .{"@new_buffer_undef2", zErrFunc(new_buffer_undef2)},
     .{"@releaseOnly",   zErrFunc(releaseOnly)},
     .{"@retain",        zErrFunc(retain)},
     .{"@refCount",      zErrFunc(refCount)},
@@ -2169,21 +2169,32 @@ pub fn memmove(t: *cy.Thread) !C.Ret {
     return C.RetOk;
 }
 
-pub fn new_object_undef(t: *cy.Thread) !C.Ret {
+/// A `RawBuffer` or `StrBuffer` with its length. The VM can stop right after a host call returns, and the sweep of
+/// that stop sizes a buffer by its length: one written by the script a statement later would still be undefined.
+pub fn new_buffer_undef(t: *cy.Thread) !C.Ret {
     const ret = t.ret(*cy.HeapObject);
     const type_id: cy.TypeId = @intCast(t.param(i64));
     const size: usize = @intCast(t.param(u64));
-    ret.* = try t.heap.new_object_undef(type_id, size);
+    const len = t.param(i64);
+    ret.* = try newBufferUndef(&t.heap, type_id, size, len);
     return C.RetOk;
 }
 
-pub fn new_object_undef2(t: *cy.Thread) !C.Ret {
+/// As `new_buffer_undef`, in the heap of another thread.
+pub fn new_buffer_undef2(t: *cy.Thread) !C.Ret {
     const ret = t.ret(*cy.HeapObject);
     const thread = t.param(*cy.Thread);
     const type_id: cy.TypeId = @intCast(t.param(i64));
     const size: usize = @intCast(t.param(u64));
-    ret.* = try thread.heap.new_object_undef(type_id, size);
+    const len = t.param(i64);
+    ret.* = try newBufferUndef(&thread.heap, type_id, size, len);
     return C.RetOk;
+}
+
+fn newBufferUndef(heap: *cy.Heap, type_id: cy.TypeId, size: usize, len: i64) !*cy.HeapObject {
+    const obj = try heap.new_object_undef(type_id, size);
+    obj.raw_buffer.len = @bitCast(len);
+    return obj;
 }
 
 pub fn alloc(t: *cy.Thread) !C.Ret {

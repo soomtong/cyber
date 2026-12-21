@@ -84,7 +84,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. 0
 - [x] Fable 리뷰 반영(취소되는 fiber의 scope 대기, `waiting()`, 끝난 스레드 카운트, fuel 정지, `-> error` 진입)
 - [x] 문서: docs.md "Threads in a scope" · Overview 예제, unreleased, agent-guide, api.json, tars-agent `a52fa8c`
 - [x] `task verify` 16단계 중 14단계 통과. 03 · 04는 기존 결함 N-121(peg interrupt lib 시험이 가끔 Bus error · 멈춤, HEAD에서도 재현) 하나로만 실패
-- 함께 찾은 기존 결함 N-120(`var x T = undef` 뒤 관리 값 대입이 옛 값을 해제), N-121, 둘 다 열림
+- 함께 찾은 기존 결함 N-120(`var x T = undef` 뒤 관리 값 대입이 옛 값을 해제), 열림
+- [x] N-121 고침(2026-12-21): 버퍼 할당(`@new_buffer_undef`)이 길이를 함께 쓴다. 호스트 호출 직후의 정지가 길이 없는 버퍼를 sweep에 남겼다. lib 회귀 시험, Fable 리뷰 반영
 
 ## 완료된 작업 (2026-12-20: PR #13과 늦은 Fable 리뷰)
 

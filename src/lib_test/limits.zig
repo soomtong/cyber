@@ -285,6 +285,11 @@ const CMem = struct {
     max_align: std.atomic.Value(usize) = .init(0),
     // Returns null from this allocation on (counted from 1). 0: never.
     fail_from: usize = 0,
+    // When set, the first allocation of at least `stop_size` bytes interrupts `stop_vm` and fills the block with
+    // 0xAA, the bytes of `undefined`: the VM stops right after the host call that allocated it.
+    stop_vm: ?*C.VM = null,
+    stop_size: usize = 0,
+    stopped: bool = false,
 
     fn funcs(self: *CMem) C.MemFuncs {
         return .{ .ctx = self, .alloc = alloc, .free = free };
@@ -299,6 +304,13 @@ const CMem = struct {
         _ = self.blocks.fetchAdd(1, .monotonic);
         _ = self.allocs.fetchAdd(1, .monotonic);
         _ = self.max_align.fetchMax(alignment, .monotonic);
+        if (self.stop_vm) |vm| {
+            if (!self.stopped and size >= self.stop_size) {
+                self.stopped = true;
+                @memset(ptr[0..size], 0xAA);
+                C.vm_interrupt(vm);
+            }
+        }
         return ptr;
     }
 
@@ -384,6 +396,69 @@ test "cl_vm_init_mem returns null when the host runs out of memory, and the host
         if (host.allocs.load(.monotonic) < n) break;
     }
     try zt.expect(n > 10);
+}
+
+test "A stop right after a buffer is allocated frees the buffer with its length." {
+    // N-121. `RawBuffer.@init` and the `str` builders took the memory in one host call and wrote the length a
+    // statement later. A stop between the two left the sweep a length of undefined bytes, and it freed that much.
+    if (is_wasm) return;
+    const S = struct {
+        var host: *CMem = undefined;
+        var vm_: *C.VM = undefined;
+        fn mod_arm(t_: *C.Thread) callconv(.c) C.Ret {
+            _ = C.thread_ret(t_, void);
+            host.stop_vm = vm_;
+            return C.RetOk;
+        }
+        fn loader(vm: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "mod")) {
+                C.mod_add_func(mod, "arm", C.BIND_FUNC(&mod_arm));
+                res[0].src = C.to_bytes("#[bind] fn arm()");
+                return true;
+            }
+            return C.default_loader(vm, mod, uri, res);
+        }
+    };
+    const scripts = [_][]const u8{
+        // A slice buffer (`new_slice_buffer`).
+        \\use mod
+        \\mod.arm()
+        \\xs := []int(100000, 0)
+        \\print(xs.len())
+        ,
+        // A string buffer (`@init_astr_undef`).
+        \\use mod
+        \\s := 'x'.repeat(300000)
+        \\mod.arm()
+        \\z := str.initz(s)
+        \\print(z.len())
+        ,
+        // A string buffer with non-ASCII bytes (`@init_ustr_undef`).
+        \\use mod
+        \\s := 'é'.repeat(150000)
+        \\mod.arm()
+        \\z := str.initz(s)
+        \\print(z.len())
+        ,
+    };
+    for (scripts) |src| {
+        var host = CMem{ .child = zt.alloc, .stop_size = 300000 };
+        const vm = C.vm_init_mem(host.funcs());
+        S.host = &host;
+        S.vm_ = vm;
+        C.vm_set_loader(vm, @ptrCast(&S.loader));
+        C.setSilent(true);
+        var res: C.EvalResult = undefined;
+        const code = C.vm_eval(vm, src, &res);
+        C.setSilent(false);
+        // Before the checks: a failed check would otherwise leave the blocks to the leak report.
+        C.vm_deinit(vm);
+        try zt.eq(C.ErrorInterrupt, code);
+        try zt.eq(true, host.stopped);
+        // Every block came back with the size it was taken with: the testing allocator checks the size of a free.
+        try zt.eq(@as(usize, 0), host.blocks.load(.monotonic));
+        try zt.eq(@as(usize, 0), host.held.load(.monotonic));
+    }
 }
 
 test "cl_vm_set_fuel stops runaway loops and recursion." {

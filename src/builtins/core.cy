@@ -1208,8 +1208,8 @@ type RawBuffer[T Any]:
     data   void
 
 fn RawBuffer[] :: @init(nelems int) -> ^Self:
-    ptr := @new_object_undef(type.id(Self), 8 + nelems * type.size(T))
-    (as[Ptr[Self]] ptr).length = nelems
+    -- The host writes `length` with the allocation: a stop between the two leaves the sweep a buffer without one.
+    ptr := @new_buffer_undef(type.id(Self), 8 + nelems * type.size(T), nelems)
     return as move ptr
 
 fn (&RawBuffer[]) @size() -> int:
@@ -1548,8 +1548,8 @@ fn (&Slice[]) @send(dst Thread) -> Self:
         }
     -- As `new_slice_buffer`, in the heap of `dst`: a `Ptr`, since this thread's heap does not have the buffer.
     nbytes := 8 + type.size(T) * n
-    raw := as[Ptr[RawBuffer[byte]]] @new_object_undef(dst, type.id(RawBuffer[byte]), 8 + nbytes)
-    raw.length = nbytes
+    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    raw := as[Ptr[RawBuffer[byte]]] @new_buffer_undef(dst, type.id(RawBuffer[byte]), 8 + nbytes, nbytes)
     count := slice_buffer_count(raw)
     count.* = 0
     elems := slice_buffer_elems(T, raw)
@@ -1600,9 +1600,9 @@ fn new_slice_buffer(%T type, cap int) -> ^RawBuffer[byte]:
     if cap < 0 or (size != 0 and cap > (0x7fffffffffffffff - 16) / size):
         panic('Invalid allocation length: %{cap}')
     nbytes := 8 + size * cap
-    ptr := @new_object_undef(type.id(RawBuffer[byte]), 8 + nbytes)
+    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    ptr := @new_buffer_undef(type.id(RawBuffer[byte]), 8 + nbytes, nbytes)
     buf := as[^RawBuffer[byte]] ptr
-    buf.length = nbytes
     slice_buffer_count(@unsafeCast(Ptr[RawBuffer[byte]], buf)).* = 0
     return move buf
 
@@ -4019,15 +4019,15 @@ fn @memeq(a []%T, b []T) -> bool:
 
 #[bind] fn @memmove(dst Ptr[byte], src Ptr[byte], len int)
 
-#[bind]
-fn @new_object_undef(type_id int, nbytes int) -> Ptr[void]
+--| An object of `nbytes` whose first word is `len`: the length of a `RawBuffer` or `StrBuffer`.
+#[bind] fn @new_buffer_undef(type_id int, nbytes int, len int) -> Ptr[void]
 
-#[bind='@new_object_undef2']
-fn @new_object_undef(thread Thread, type_id int, nbytes int) -> Ptr[void]
+#[bind='@new_buffer_undef2']
+fn @new_buffer_undef(thread Thread, type_id int, nbytes int, len int) -> Ptr[void]
 
 fn @init_astr_undef(len int) -> str:
-    buf := as[^StrBuffer] @new_object_undef(type.id(StrBuffer), 8 + len)
-    buf.inner.length = len
+    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    buf := as[^StrBuffer] @new_buffer_undef(type.id(StrBuffer), 8 + len, len)
     return {
         buf    = buf,
         ptr    = as *buf.inner.data,
@@ -4035,8 +4035,8 @@ fn @init_astr_undef(len int) -> str:
     }
 
 fn @init_astr_undef(thread Thread, len int) -> str:
-    buf := as[Ptr[StrBuffer]] @new_object_undef(thread, type.id(StrBuffer), 8 + len)
-    buf.inner.length = len
+    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    buf := as[Ptr[StrBuffer]] @new_buffer_undef(thread, type.id(StrBuffer), 8 + len, len)
     var ptr Ptr[byte] = as *buf.inner.data
     return {
         buf    = as buf,
@@ -4045,8 +4045,8 @@ fn @init_astr_undef(thread Thread, len int) -> str:
     }
 
 fn @init_ustr_undef(len int) -> str:
-    buf := as[^StrBuffer] @new_object_undef(type.id(StrBuffer), 8 + len)
-    buf.inner.length = len
+    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    buf := as[^StrBuffer] @new_buffer_undef(type.id(StrBuffer), 8 + len, len)
     return {
         buf    = buf,
         ptr    = as *buf.inner.data,
@@ -4056,8 +4056,8 @@ fn @init_ustr_undef(len int) -> str:
 fn @init_ustr_undef(thread Thread, len int) -> str:
     -- A `Ptr`, as in `@init_astr_undef`: a `^` here would retain and release the buffer on this thread, whose heap
     -- does not have it.
-    buf := as[Ptr[StrBuffer]] @new_object_undef(thread, type.id(StrBuffer), 8 + len)
-    buf.inner.length = len
+    -- `length` comes with the allocation, as in `RawBuffer.@init`.
+    buf := as[Ptr[StrBuffer]] @new_buffer_undef(thread, type.id(StrBuffer), 8 + len, len)
     var ptr Ptr[byte] = as *buf.inner.data
     return {
         buf    = as buf,

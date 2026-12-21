@@ -8,8 +8,9 @@
 //!   1. The rest of the line after the cursor is dropped and the brackets opened on the line are closed.
 //!   2. The line is replaced by the receiver (or the placeholder) alone.
 //!
-//! This is text surgery, not parsing. A cursor inside a string or a comment is not recognized, and a line that
-//! opens a block can not be replaced. See docs/specs/2026-11-12-lsp-design.md.
+//! This is text surgery, not parsing. For a completion a cursor inside a string or a comment is not recognized,
+//! and a line that opens a block can not be replaced. Signature help finds its call with the tokenizer
+//! (`enclosingCall`). See docs/specs/2026-11-12-lsp-design.md.
 
 const std = @import("std");
 const cy = @import("../cyber.zig");

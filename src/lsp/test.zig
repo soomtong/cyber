@@ -1354,6 +1354,32 @@ test "A rename that would change what a name refers to is refused." {
     reply = try s.requestWith("textDocument/rename", main_uri, 9, 7, ",\"newName\":\"plus\"");
     try t.expectEqual(@as(usize, 2), items(reply, &.{ "result", "changes", main_uri }).len);
 
+    // A clash that the compiler accepts: in the inner block `t := 10` shadows the outer `t`, so `return t + b`
+    // would become `return t + t` with no diagnostic at all.
+    try s.change(main_uri, 2,
+        \\fn f(a int) -> int:
+        \\    t := a * 2
+        \\    if t > 3:
+        \\        b := 10
+        \\        return t + b
+        \\    return t
+        \\
+        \\print(f(4))
+        \\
+    );
+    reply = try s.requestWith("textDocument/rename", main_uri, 3, 8, ",\"newName\":\"t\"");
+    try t.expectEqualStrings("Renaming `b` to `t` would change what a name refers to at main.cy:5. Choose another name.", str(reply, &.{ "error", "message" }));
+    reply = try s.requestWith("textDocument/rename", main_uri, 3, 8, ",\"newName\":\"extra\"");
+    try t.expectEqual(@as(usize, 2), items(reply, &.{ "result", "changes", main_uri }).len);
+    try s.change(main_uri, 3,
+        \\fn add(a int, b int) -> int:
+        \\    total := a + b
+        \\    return total + a
+        \\
+        \\print(add(1, 2))
+        \\
+    );
+
     // The check compiles other text: the document's own requests still see the document.
     reply = try s.requestAt("textDocument/hover", main_uri, 2, 12);
     try t.expect(std.mem.indexOf(u8, str(reply, &.{ "result", "contents", "value" }), "total") != null);
@@ -2349,4 +2375,5 @@ test "The else of a switch that takes more than three names of an error set gets
     );
     try t.expectEqual(@as(usize, 0), actions.len);
 }
+
 

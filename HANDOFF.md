@@ -92,7 +92,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 - 큰 리스트 · 맵 리터럴을 조각 벡터로 나눠 낮추기(지금은 65535바이트 한도 오류)
 - N-124 `procOp`의 raw `*CmdProc`(N-60의 `Process` 판, 코드 읽기), N-125 시작 안 된 `Thread` 누수, N-126 `@send`가 만든 자원의
-  소유(`File` · `Trap`에 owner를 옮기는 `@send`), N-61 범위 슬라이스 버퍼 공유 UAF
+  소유(`File` · `Trap`에 owner를 옮기는 `@send`)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성
 - O-21 `memsetz`가 작은 구조체 생성을 ~40% 느리게(빈칸만 지우기), cte의 `=> return`이 'Unsupported'
@@ -102,7 +102,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 빌림 다음 할 일
 
-마감 계획은 끝났고 N-58도 닫았다. 남은 빌림 항목은 등록부 N-56(`[]T` 사본 버퍼 공유, 1.0 전 설계) · N-57(참조 목록 빌림 순회 뒤
+마감 계획은 끝났고 N-58도 닫았다. 남은 빌림 항목은 등록부 N-56(`[]T` 사본 버퍼 공유, 같은 함수 지역은 N-61로 막았고 인자 · 구조체 · 반환값 · 전역이 남음, 1.0 전 설계) · N-57(참조 목록 빌림 순회 뒤
 다른 참조로 변경), N-54의 `getRef()[0] = v`, 조건 인자 안쪽 갈래 오탐.
 
 ## 성능 점검 남은 것

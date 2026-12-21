@@ -67,7 +67,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
                 // `@set_index` destructs the old element when it is managed.
                 const params = res.ir.cast(.call).func.sig.params();
                 if (params.len == args.len and params[params.len - 1].get_type().isManaged()) {
-                    try sema_borrow.checkWriteAccess(c, rec, node);
+                    try sema_borrow.checkIndexWriteAccess(c, rec, node);
                     // A call or a loop up the stack that borrows inside the old element (`&G.es[0].tags[0]`) marks
                     // the container, as the element place of `@index_addr` does (N-52). A reference receiver (`p[0]` of
                     // `p ^[]E`) checks its target (N-54). A captured value has no address to mark.
@@ -118,7 +118,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
     val = try sema_move.semaOwn(c, val, right);
 
     if (target_t.isManaged()) {
-        try sema_borrow.checkWriteAccess(c, rec, node);
+        try sema_borrow.checkIndexWriteAccess(c, rec, node);
         const res = try sema_local.declareHiddenLocal(c, "_res", target_t, val, right);
         const res_local = try sema_expr.semaLocal(c, res.id, right);
         // The check can hold the pointer in a hidden local (`sema_alias.holdPointer`): the write uses that one.
@@ -1109,6 +1109,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 sema_borrow.unbindBorrowLocal(c, local);
                 try sema_borrow.checkBindBorrow(c, local_id, borrow_init, right);
                 try sema_borrow.bindBorrowLocal(c, local_id, borrow_init);
+                try sema_borrow.bindBufShare(c, local_id, borrow_init, local_id >= c.block().varStart, right);
                 try sema_borrow.addLoans(c, local_id, kept.items);
                 try sema_borrow.checkLoopOwners(c, local_id, local_id, kept.items, right);
                 // Like the owners, a borrow behind another reference (`Local.borrow_deep`) is still held where the

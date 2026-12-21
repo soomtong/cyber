@@ -712,6 +712,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_loop_gain_break_outer_error.cy");
     run.case("memory/alias_ref_field_slot_borrow.cy");
     run.case("memory/borrow_loop_prev_two_owners_error.cy");
+    run.case("memory/slice_share.cy");
+    run.case("memory/slice_share_range_write_error.cy");
+    run.case("memory/slice_share_copy_write_error.cy");
+    run.case("memory/slice_share_ex_arg_error.cy");
+    run.case("memory/slice_share_after_ex_error.cy");
+    run.case("memory/slice_share_field_error.cy");
+    run.case("memory/slice_share_loop_error.cy");
     run.case("memory/multi_decl_temp_borrow_error.cy");
     run.case("memory/alias_scope_else_elem_panic.cy");
     run.case("memory/alias_scope_switch_elem_panic.cy");

@@ -107,6 +107,15 @@
 - partial vector를 찍으면(`print(pv)`, `'%{pv}'`, `dump(pv)`) 원소 대신 타입 이름 `[..3]str`만 나왔다. 이제 `[N]T`처럼 길이까지의
   원소를 찍는다(`{'a', 'b'}`). 또 `pv << x`는 원소를 두 번, `pv.append(x)`는 한 번 복사했다. 이제 값을 그대로 옮긴다(변수를
   넘기면 인자로 넘길 때의 복사 한 번).
+- 같은 함수의 지역이 슬라이스의 사본 · 범위로 원소 버퍼를 나눠 가질 때(`ys := xs`, `v := xs[0..1]`, `w := h.xs`), 한쪽으로
+  원소를 바꾸면 다른 쪽으로 빌린 자리가 해제됐다(`t := &xs[0][0]; v := xs[0..1]; v[0] = {...}; print(t.*)`가 해제된 메모리를
+  읽음, N-61 · N-56의 일부). 이제 관리형 원소의 슬라이스는 사본끼리 함께 검사한다. 다른 쪽이 빌려진 동안 원소 쓰기 · `&&`는
+  'Expected exclusive access. `v` shares its elements with `xs`, and there is an active borrow to `xs`.', 다른 쪽이 `&&`로
+  빌려진 동안의 빌림은 'Cannot borrow `xs`. It shares its elements with `v`, and there is an active exclusive borrow to `v`.'
+  오류다. 지역 전체를 바꾸는 대입(`xs = {...}`)은 옛 버퍼를 사본에 남기므로 오류가 아니다. 루프 앞에서 선언한 슬라이스가
+  루프 안에서 루프 앞 지역과 원소를 나누기 시작하고 루프가 그것을 다시 쓰면 '`v` starts to share the elements of another
+  slice in this loop, ...' 오류다(루프 안에서 선언하거나 `move`로 옮긴다). 함수 인자 · 구조체 필드 · 반환값을 거친 사본은
+  여전히 검사하지 않는다(N-56).
 
 ### 제어 흐름
 

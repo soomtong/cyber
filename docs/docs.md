@@ -1842,10 +1842,23 @@ this way does not copy it for each element. A multiple assignment does the same 
 
 Copies of a slice share its buffer until one of them resizes: an in-place resize of a slice whose buffer another value
 also holds (`ys := xs`, a sub-slice) first copies the buffer, so the other value keeps its elements and its length. Writing
-an element (`xs[0] = v`, `sort`, `reverse`) does not copy: every value that shares the buffer sees it. A borrow into an element
-is checked through the name it was taken with only: replacing the element through another copy (`ys := xs`,
-`r := &xs[0].tags[0]`, then `ys[0] = E{...}`) frees what the borrow points to, and neither the compiler nor the runtime check
-sees it. Do not replace an element of a shared buffer while a borrow into it lives.
+an element (`xs[0] = v`, `sort`, `reverse`) does not copy: every value that shares the buffer sees it.
+
+Replacing an element frees what a borrow into the old one points to, also when the borrow was taken through another copy.
+For variables of one function that copy or slice each other (`ys := xs`, `v := xs[0..1]`, `w := h.xs`), the compiler
+checks the copies together when the elements are managed: writing an element through one (`ys[0] = {...}`, `&&ys`) while a
+borrow into another lives is an error, and so is borrowing one while another is borrowed with `&&`:
+```cy
+xs := [][]str{{'a', 'b'}, {'c'}}
+t := &xs[0][0]
+v := xs[0..1]
+v[0] = {'z'}   --> error: Expected exclusive access. `v` shares its elements with `xs`, and there is an active borrow to `xs`.
+```
+Replacing a whole variable (`xs = {...}`) leaves the old buffer to the other copies and is no error. A variable declared
+before a loop that starts to share the elements of another slice in the loop (`v = xs[0..1]`) is an error when the loop uses
+it again: declare it in the loop, or move the value in (`v = move ys`). Copies the compiler does not follow are not checked:
+a copy passed to a function or stored in a struct (`tk(&xs[0].tags[0], xs)` where the function replaces `es[0]`) or
+returned from one. Do not replace an element of a shared buffer through those while a borrow into it lives.
 ```cy
 xs := []int{1, 2}
 ys := xs

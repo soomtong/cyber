@@ -1926,7 +1926,7 @@ fn reportUnheldPlace(c: *cy.Chunk, node: *ast.Node) anyerror {
 }
 
 /// The live local of the current function whose IR id is `id`.
-fn liveLocalOfIr(c: *cy.Chunk, id: u8) ?sema.LocalId {
+pub fn liveLocalOfIr(c: *cy.Chunk, id: u8) ?sema.LocalId {
     var k = c.varStack.items.len;
     while (k > c.proc().varStart) {
         k -= 1;

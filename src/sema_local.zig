@@ -428,6 +428,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
     if (node.name.type() != .void_lit or !sema_borrow.isBorrowLocal(c, @intCast(var_idx))) {
         try sema_borrow.checkBindBorrow(c, @intCast(var_idx), right, node.right);
         try sema_borrow.bindBorrowLocal(c, @intCast(var_idx), right);
+        try sema_borrow.bindBufShare(c, @intCast(var_idx), right, true, node.right);
         if (right.type.info.borrow_only) {
             try cy.sema_alias.keepLocalBorrow(c, @intCast(var_idx), c.varStack.items[var_idx].parent_local, right.ir);
         }

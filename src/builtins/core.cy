@@ -180,6 +180,17 @@ fn dump_str(val &%T, indent int) -> str:
                     out += '}'
                     return out
 
+            #case .partial_vector:
+                if val.len() == 0:
+                    return type.name(T) + '{}'
+                out := type.name(T) + '{\n'
+                for 0..val.len() |i|:
+                    out += '  '.repeat(indent+1)
+                    out += dump_str(&val[i], indent+1) + '\n'
+                out += '  '.repeat(indent)
+                out += '}'
+                return out
+
             #else:
                 return to_print_string(val.*)
 
@@ -296,6 +307,12 @@ fn to_print_string(x %T) -> str:
                 for 0..#{info.len} |i|:
                     parts += to_elem_string(x[i])
                 return '{' + parts.join(', ') + '}'
+            #case .partial_vector:
+                -- Only the elements up to the length.
+                parts := []str{}
+                for 0..x.len() |i|:
+                    parts += to_elem_string(x[i])
+                return '{' + parts.join(', ') + '}'
             #case .borrow |info|:
                 #if type.is_copyable(info.child):
                     return to_print_string(x.*)
@@ -397,6 +414,11 @@ fn to_print_string(x %T) -> str:
             #case .vector |info|:
                 parts := []str{}
                 for 0..#{info.len} |i|:
+                    parts += to_borrowed_elem_string(&x[i])
+                return '{' + parts.join(', ') + '}'
+            #case .partial_vector:
+                parts := []str{}
+                for 0..x.len() |i|:
                     parts += to_borrowed_elem_string(&x[i])
                 return '{' + parts.join(', ') + '}'
             #else:
@@ -6050,14 +6072,27 @@ fn (scope &PartialVector[]) @index_addr(idx int) -> scope &T:
 
 --| Alias for `append`.
 fn (&PartialVector[]) `<<`(x T):
-    Self.append(self, x)
+    -- A reference parameter can not be moved: it is copied as `Array.append` does.
+    #switch type.info(T):
+        #case .ref:
+            Self.append(self, x)
+        #case .func:
+            Self.append(self, x)
+        #else:
+            Self.append(self, move x)
 
 fn (&PartialVector[]) append(x T):
     _len := self.len()
     if _len == N:
         panic('`%{type.name(Self)}` already has the max number of elements `%{self.len()}`.')
     addr := @unsafeCast(int, self)
-    @ptr_init((as[Ptr[T]] (addr + 8)) + _len, x)
+    #switch type.info(T):
+        #case .ref:
+            @ptr_init((as[Ptr[T]] (addr + 8)) + _len, x)
+        #case .func:
+            @ptr_init((as[Ptr[T]] (addr + 8)) + _len, x)
+        #else:
+            @ptr_init((as[Ptr[T]] (addr + 8)) + _len, move x)
     (as[Ptr[int]] addr).* += 1
 
 --| Returns the number of elements in the partial array.

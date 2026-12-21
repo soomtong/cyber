@@ -50,4 +50,26 @@ recs2 := recs
 recs[0].name = 's'
 test.eq('r', recs2[0].name)
 
+-- Printing shows the elements up to the length.
+test.eq('{\'a\', \'bc\'}', '%{names2}')
+test.eq('{}', '%{empty2}')
+test.eq('{Named{name=\'r\'}}', '%{recs2}')
+nums := [..4]int{1, 2}
+test.eq('{1, 2}', '%{nums}')
+
+-- Appending a reference or a function copies it, others are moved.
+var refs [..2]^int = {}
+r := ^5
+refs.append(r)
+refs << r
+refs[0].* = 9
+test.eq(9, r.*)
+test.eq(9, refs[1].*)
+k := 3
+var fns [..2]Func[fn(int) -> int] = {}
+fns << |a| a + k
+fns.append(|a| a * k)
+test.eq(7, fns[0](4))
+test.eq(12, fns[1](4))
+
 --cytest: pass

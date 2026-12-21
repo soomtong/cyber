@@ -1608,6 +1608,8 @@ print(copy[0])       --> a
 print(copy.len())    --> 1
 ```
 
+A partial vector prints its initialized elements like a vector: `print(copy)` shows `{'a'}`.
+
 ## Slices.
 A `Slice` type is a dynamic data structure that holds contiguous elements of the same type.
 It's denoted as `[]T` where `T` is the element type.

@@ -119,6 +119,11 @@ pub const Server = struct {
     /// The result of each pattern literal, by the module and the literal's source. Cleared when it grows large.
     pattern_cache: std.StringHashMapUnmanaged(?PatternError) = .empty,
 
+    /// The line starts of the text that positions were last converted in (`positionIn`). A reply converts many
+    /// offsets of one text, and a scan from the start of the text for each would take time quadratic in its
+    /// size. Dropped at the start of each message and each check, when a text can have been freed.
+    lines: ?position.LineIndex = null,
+
     /// Bodies of the messages to send, in order. Owned by the server until `takeOutput`.
     out: std.ArrayList([]u8) = .empty,
 
@@ -162,6 +167,7 @@ pub const Server = struct {
         for (self.roots.items) |root| self.alloc.free(root);
         self.roots.deinit(self.alloc);
         if (self.files_arena) |*arena| arena.deinit();
+        self.dropLines();
         for (self.out.items) |msg| self.alloc.free(msg);
         self.out.deinit(self.alloc);
         self.clearPatternCache();
@@ -172,6 +178,23 @@ pub const Server = struct {
         }
         cli.deinit_cli(self.vm);
         c.vm_deinit(self.vm);
+    }
+
+    /// The position of a byte offset of `text` in the encoding of the client.
+    fn positionIn(self: *Server, text: []const u8, offset: usize) position.Position {
+        if (self.lines) |index| {
+            if (index.src.ptr == text.ptr and index.src.len == text.len) return index.fromOffset(offset, self.encoding);
+        }
+        // A short text is scanned: the index would cost more than it saves.
+        if (text.len < 4096) return position.fromOffset(text, offset, self.encoding);
+        self.dropLines();
+        self.lines = position.LineIndex.init(self.alloc, text) catch return position.fromOffset(text, offset, self.encoding);
+        return self.lines.?.fromOffset(offset, self.encoding);
+    }
+
+    fn dropLines(self: *Server) void {
+        if (self.lines) |*index| index.deinit(self.alloc);
+        self.lines = null;
     }
 
     fn clearPatternCache(self: *Server) void {
@@ -253,6 +276,8 @@ pub const Server = struct {
 
     /// Takes one message of the client. Replies are appended to `out`.
     pub fn handle(self: *Server, body: []const u8) !void {
+        self.dropLines();
+        defer self.dropLines();
         var arena_state: std.heap.ArenaAllocator = .init(self.alloc);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
@@ -602,6 +627,9 @@ pub const Server = struct {
 
     fn analyze(self: *Server, doc: *Document) !void {
         doc.dirty = false;
+        // The sources of other modules are read into the arena of this check.
+        self.dropLines();
+        defer self.dropLines();
 
         var arena_state: std.heap.ArenaAllocator = .init(self.alloc);
         defer arena_state.deinit();
@@ -646,8 +674,8 @@ pub const Server = struct {
                     if (rep.has_fix and rep.fix_pos <= rep.fix_end_pos and rep.fix_end_pos <= doc.text.len) {
                         fix = .{
                             .range = .{
-                                .start = position.fromOffset(doc.text, rep.fix_pos, self.encoding),
-                                .end = position.fromOffset(doc.text, rep.fix_end_pos, self.encoding),
+                                .start = self.positionIn(doc.text, rep.fix_pos),
+                                .end = self.positionIn(doc.text, rep.fix_end_pos),
                             },
                             .new_text = try validText(arena, c.from_bytes(rep.fix_text)),
                             .title = try validText(arena, c.from_bytes(rep.fix_title)),
@@ -782,8 +810,8 @@ pub const Server = struct {
                         .code = assist.code_switch_else,
                         .fix = .{
                             .range = .{
-                                .start = position.fromOffset(doc.text, start, self.encoding),
-                                .end = position.fromOffset(doc.text, end, self.encoding),
+                                .start = self.positionIn(doc.text, start),
+                                .end = self.positionIn(doc.text, end),
                             },
                             .new_text = try std.fmt.allocPrint(arena, "case {s}", .{detail}),
                             .title = "Name the cases that `else` takes",
@@ -805,8 +833,8 @@ pub const Server = struct {
             }
             start = @min(start, end);
             diag.range = .{
-                .start = position.fromOffset(doc.text, start, self.encoding),
-                .end = position.fromOffset(doc.text, end, self.encoding),
+                .start = self.positionIn(doc.text, start),
+                .end = self.positionIn(doc.text, end),
             };
             try diags.append(arena, diag);
         }
@@ -866,8 +894,8 @@ pub const Server = struct {
                     try jw.beginObject();
                     try jw.objectField("range");
                     try writeRange(jw, .{
-                        .start = position.fromOffset(doc.text, fix.start, self.encoding),
-                        .end = position.fromOffset(doc.text, fix.end, self.encoding),
+                        .start = self.positionIn(doc.text, fix.start),
+                        .end = self.positionIn(doc.text, fix.end),
                     });
                     try jw.objectField("newText");
                     try jw.write(fix.new_text);
@@ -945,7 +973,7 @@ pub const Server = struct {
             }
             try jw.beginObject();
             try jw.objectField("position");
-            try writePosition(jw, position.fromOffset(doc.text, at, self.encoding));
+            try writePosition(jw, self.positionIn(doc.text, at));
             try jw.objectField("label");
             try jw.write(label);
             if (kind) |k| {
@@ -1042,8 +1070,8 @@ pub const Server = struct {
         try jw.endObject();
         try jw.objectField("range");
         try writeRange(jw, .{
-            .start = position.fromOffset(doc.text, info.pos, self.encoding),
-            .end = position.fromOffset(doc.text, info.end_pos, self.encoding),
+            .start = self.positionIn(doc.text, info.pos),
+            .end = self.positionIn(doc.text, info.end_pos),
         });
         try jw.endObject();
         try jw.endObject();
@@ -1076,8 +1104,8 @@ pub const Server = struct {
         try jw.write(uri);
         try jw.objectField("range");
         try writeRange(jw, .{
-            .start = position.fromOffset(src, info.def_pos, self.encoding),
-            .end = position.fromOffset(src, info.def_end_pos, self.encoding),
+            .start = self.positionIn(src, info.def_pos),
+            .end = self.positionIn(src, info.def_end_pos),
         });
         try jw.endObject();
         try jw.endObject();
@@ -1238,8 +1266,8 @@ pub const Server = struct {
 
     fn rangeIn(self: *Server, doc: *Document, range: c.Range) Range {
         return .{
-            .start = position.fromOffset(doc.text, range.pos, self.encoding),
-            .end = position.fromOffset(doc.text, range.end_pos, self.encoding),
+            .start = self.positionIn(doc.text, range.pos),
+            .end = self.positionIn(doc.text, range.end_pos),
         };
     }
 
@@ -1368,8 +1396,8 @@ pub const Server = struct {
             try jw.write(uri);
             try jw.objectField("range");
             try writeRange(jw, .{
-                .start = position.fromOffset(text, range.pos, self.encoding),
-                .end = position.fromOffset(text, range.end_pos, self.encoding),
+                .start = self.positionIn(text, range.pos),
+                .end = self.positionIn(text, range.end_pos),
             });
             try jw.endObject();
         }
@@ -1420,8 +1448,8 @@ pub const Server = struct {
                 try jw.write(src.uri);
                 try jw.objectField("range");
                 try writeRange(jw, .{
-                    .start = position.fromOffset(src.text, sym.name_pos, self.encoding),
-                    .end = position.fromOffset(src.text, sym.name_end, self.encoding),
+                    .start = self.positionIn(src.text, sym.name_pos),
+                    .end = self.positionIn(src.text, sym.name_end),
                 });
                 try jw.endObject();
                 try jw.endObject();
@@ -1622,8 +1650,8 @@ pub const Server = struct {
                 try jw.beginObject();
                 try jw.objectField("range");
                 try writeRange(jw, .{
-                    .start = position.fromOffset(file.text, range.pos, self.encoding),
-                    .end = position.fromOffset(file.text, range.end_pos, self.encoding),
+                    .start = self.positionIn(file.text, range.pos),
+                    .end = self.positionIn(file.text, range.end_pos),
                 });
                 try jw.objectField("newText");
                 try jw.write(new_name);
@@ -1885,8 +1913,8 @@ pub const Server = struct {
 
     fn writeRangeOf(self: *Server, jw: *std.json.Stringify, text: []const u8, range: c.Range) !void {
         try writeRange(jw, .{
-            .start = position.fromOffset(text, range.pos, self.encoding),
-            .end = position.fromOffset(text, range.end_pos, self.encoding),
+            .start = self.positionIn(text, range.pos),
+            .end = self.positionIn(text, range.end_pos),
         });
     }
 
@@ -2103,8 +2131,8 @@ pub const Server = struct {
         }
         if (rep.end_pos > src.len) return bytes;
         return .{
-            .start = position.fromOffset(src, rep.pos, .utf16),
-            .end = position.fromOffset(src, rep.end_pos, .utf16),
+            .start = self.positionIn(src, rep.pos),
+            .end = self.positionIn(src, rep.end_pos),
         };
     }
 
@@ -2217,7 +2245,7 @@ pub const Server = struct {
             try jw.objectField("range");
             try writeRange(jw, .{
                 .start = .{ .line = 0, .character = 0 },
-                .end = position.fromOffset(doc.text, doc.text.len, self.encoding),
+                .end = self.positionIn(doc.text, doc.text.len),
             });
             try jw.objectField("newText");
             try jw.write(text);
@@ -2260,8 +2288,8 @@ pub const Server = struct {
             try jw.beginObject();
             try jw.objectField("range");
             try writeRange(jw, .{
-                .start = position.fromOffset(doc.text, edit.start, self.encoding),
-                .end = position.fromOffset(doc.text, edit.end, self.encoding),
+                .start = self.positionIn(doc.text, edit.start),
+                .end = self.positionIn(doc.text, edit.end),
             });
             try jw.objectField("newText");
             try jw.write(edit.new_text);
@@ -2301,13 +2329,13 @@ pub const Server = struct {
             try jw.write(@intFromEnum(sym.kind));
             try jw.objectField("range");
             try writeRange(jw, .{
-                .start = position.fromOffset(src, sym.pos, self.encoding),
-                .end = position.fromOffset(src, sym.end, self.encoding),
+                .start = self.positionIn(src, sym.pos),
+                .end = self.positionIn(src, sym.end),
             });
             try jw.objectField("selectionRange");
             try writeRange(jw, .{
-                .start = position.fromOffset(src, sym.name_pos, self.encoding),
-                .end = position.fromOffset(src, sym.name_end, self.encoding),
+                .start = self.positionIn(src, sym.name_pos),
+                .end = self.positionIn(src, sym.name_end),
             });
             if (sym.children.len > 0) {
                 try jw.objectField("children");

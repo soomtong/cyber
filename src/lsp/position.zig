@@ -36,6 +36,7 @@ pub fn fromOffset(src: []const u8, offset: usize, enc: Encoding) Position {
 }
 
 /// A position past the end of its line is the end of the line, and a line past the end is the end of the source.
+/// The end of a line is before its `\r\n`: an offset between the `\r` and the `\n` would split the line break.
 pub fn toOffset(src: []const u8, pos: Position, enc: Encoding) usize {
     var line_start: usize = 0;
     var line: u32 = 0;
@@ -43,7 +44,8 @@ pub fn toOffset(src: []const u8, pos: Position, enc: Encoding) usize {
         const nl = std.mem.findScalarPos(u8, src, line_start, '\n') orelse return src.len;
         line_start = nl + 1;
     }
-    const line_end = std.mem.findScalarPos(u8, src, line_start, '\n') orelse src.len;
+    var line_end = std.mem.findScalarPos(u8, src, line_start, '\n') orelse src.len;
+    if (line_end < src.len and line_end > line_start and src[line_end - 1] == '\r') line_end -= 1;
     const text = src[line_start..line_end];
     switch (enc) {
         .utf8 => return line_start + @min(pos.character, text.len),
@@ -59,6 +61,42 @@ pub fn toOffset(src: []const u8, pos: Position, enc: Encoding) usize {
         },
     }
 }
+
+/// The starts of the lines of a source, to convert many offsets of it: each one is a binary search instead of a
+/// scan from the start of the source. Gives the same positions as `fromOffset`.
+pub const LineIndex = struct {
+    src: []const u8,
+    /// The offset of the first byte of each line. The first is 0.
+    starts: []const u32,
+
+    pub fn init(alloc: std.mem.Allocator, src: []const u8) !LineIndex {
+        var starts: std.ArrayList(u32) = .empty;
+        errdefer starts.deinit(alloc);
+        try starts.append(alloc, 0);
+        var at: usize = 0;
+        while (std.mem.findScalarPos(u8, src, at, '\n')) |nl| {
+            try starts.append(alloc, @intCast(nl + 1));
+            at = nl + 1;
+        }
+        return .{ .src = src, .starts = try starts.toOwnedSlice(alloc) };
+    }
+
+    pub fn deinit(self: *LineIndex, alloc: std.mem.Allocator) void {
+        alloc.free(self.starts);
+    }
+
+    pub fn fromOffset(self: LineIndex, offset: usize, enc: Encoding) Position {
+        const end = @min(offset, self.src.len);
+        // The last line that starts at or before `end`.
+        var lo: usize = 0;
+        var hi: usize = self.starts.len;
+        while (hi - lo > 1) {
+            const mid = lo + (hi - lo) / 2;
+            if (self.starts[mid] <= end) lo = mid else hi = mid;
+        }
+        return .{ .line = @intCast(lo), .character = units(self.src[self.starts[lo]..end], enc) };
+    }
+};
 
 /// The length of `text` in the units of `enc`.
 pub fn units(text: []const u8, enc: Encoding) u32 {
@@ -99,4 +137,22 @@ test "Positions count UTF-16 code units or bytes." {
     // Past the end of the line and past the last line.
     try std.testing.expectEqual(@as(usize, 6), toOffset(src, .{ .line = 0, .character = 99 }, .utf16));
     try std.testing.expectEqual(src.len, toOffset(src, .{ .line = 9, .character = 0 }, .utf16));
+    // The end of a line that ends with `\r\n` is before the `\r`, in both encodings.
+    const crlf_end = std.mem.find(u8, src, "\r\n").?;
+    try std.testing.expectEqual(crlf_end, toOffset(src, .{ .line = 1, .character = 99 }, .utf16));
+    try std.testing.expectEqual(crlf_end, toOffset(src, .{ .line = 1, .character = 99 }, .utf8));
+    try std.testing.expectEqual(@as(usize, 3), toOffset("ab\r", .{ .line = 0, .character = 9 }, .utf8));
+}
+
+test "A line index gives the positions of fromOffset." {
+    const t = std.testing;
+    for ([_][]const u8{ "", "\n", "a", "a := 1\nx := '한글😀' + b\r\nlast", "\n\nx\n", "one\r\ntwo\r\n" }) |src| {
+        var index = try LineIndex.init(t.allocator, src);
+        defer index.deinit(t.allocator);
+        for (0..src.len + 2) |offset| {
+            for ([_]Encoding{ .utf8, .utf16 }) |enc| {
+                try t.expectEqual(fromOffset(src, offset, enc), index.fromOffset(offset, enc));
+            }
+        }
+    }
 }

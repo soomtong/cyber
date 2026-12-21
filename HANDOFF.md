@@ -17,8 +17,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 상태
 
-- tars-agent `c9f22e0` push함(스펙 · TODO에 master 변경 기록, 프롬프트 반영은 다음 cyber 릴리스 때). cyber.nvim `a55834d`.
-  cyber.nvim `task test`의 health 검사 'an older cyber-lsp is a warning' 하나가 실패함(원인 미조사)
+- tars-agent `c9f22e0` push함(스펙 · TODO에 master 변경 기록, 프롬프트 반영은 다음 cyber 릴리스 때). cyber.nvim `0cf9a6c`
+  (push 안 함): health 시험 실패는 Neovim 0.13의 비동기 `:checkhealth` 탓이었다. 빈 버퍼를 읽어 앞의 두 검사도 거저 통과했다.
+  이제 filetype이 `checkhealth`가 될 때까지 기다린다
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - `s.spawn`(scope 스레드) 1 · 2단계와 조상 취소 체인(N-122): `project_scope_spawn.md`
   - N-120 `var x T = undef`(관리 타입)는 첫 대입 전까지 값 없음, N-121 버퍼 길이와 정지
@@ -31,8 +32,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] `s.spawn` 남은 한계(`project_scope_spawn.md` N-122 절): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도
   블록 뒤 코드가 돈다. 취소 중 `@deinit`이 그 전에 띄운 스레드를 `await`하면 panic(의도, 문서화)
 - [ ] N-123 남은 한계: 람다 안의 복사 캡처 필드 쓰기, `&&self` 메서드 호출, 명시 빌림(`p := &&d`)은 검사하지 않음. 같은
-  receiver의 다른 필드에 독점 빌림을 겹치지 못함(기존 빌림 검사기의 필드 구분 한계). LSP hover · goto가 `|&&x|`에서
-  맞는지 미검증(`test:lsp`에 케이스 필요)
+  receiver의 다른 필드에 독점 빌림을 겹치지 못함(기존 빌림 검사기의 필드 구분 한계). LSP hover · goto · highlight ·
+  rename은 `|&&x|`에서 원본 위치로 맞다(`src/lsp/test.zig` 시험 추가)
 - [ ] MIR 2단계 잔여(작음): 인라인 몸체 안 호출의 인자 칸 배치, 컴파일 시간(`setSiteLayout` · `Type.size` · 합치기), `bc_emit.zig`의
   트리 시절 구조(`GenValue`, `Proc`당 `Block`, `bc_local_map`). 3단계(데이터 흐름, 이동 · drop 정리)는 계획
   `docs/specs/2026-12-14-mid-ir-plan.md` 4절, 시작 전 7절 2 · 3을 사용자에게 묻는다
@@ -63,8 +64,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 ## 열린 구멍 · 작은 할 일
 
 - 빌림: 제네릭 함수의 빌림(`project_borrow_model.md`). 지역에 담은 빌림의 실행 시간 표시는 N-1로 끝.
-- 관리 원소 `[..N]T`의 복사(`q := pv`, `[..3]str`)가 실행 시간 'Unsupported: [..3]str'(core `@copy`에 `partial_vector` 갈래 없음).
-  컴파일 오류로 막거나 원소 복사를 더할 것.
+- partial vector `==`는 막혀 있다(문서화). 넣는다면 `.vector`처럼 통째 비교가 아니라 길이와 원소별 비교(초기화 안 된 꼬리).
+  `print([3]C)`가 `@copy` 있는 원소를 15번 복사한다(`to_print_string` 복사 경로의 특성, `dump`는 3번).
 - F-225: infer 자리만 다른 제네릭 오버로드가 같은 시그니처 오류, `AsSpan[%T]` 추론 없음. 고치면 `random.choice` · `shuffle`에
   `Array` · `[N]T` 판.
 - `Span`의 빌림 순회(`for v[..] |&e|`)가 없다('`[&]int` can not be iterated by borrow.'). 지금은 `&v[i]`. `|&&e|`는 span도 받는다.
@@ -73,8 +74,6 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - `Dir.walk`: F-258(aarch64 linux `O_DIRECTORY`), 정렬 · 깊이 제한 · `skip_dir` 없음, Windows 미실행.
 - 매뉴얼 목차(`docs/docs.md` 앞 표)에 빠진 절이 스물 남짓(동작 영향 없음).
 - agent-guide.md의 정렬 예(최상위 `c := &counts`)는 세션에서 거부된다. 세션 겸용으로 바꿀지 볼 만하다.
-- `cyber compile src/test/meta/type.cy`가 바이트코드 덤프에서 'integer overflow'(`bytecode.zig` `write_inst`의 `base - ret_size`).
-  실행은 된다. 덤프만의 결함.
 - `parse_args`: `-min 3`(띄어 쓴 값)은 `min`이 빈 값, 사용법(usage) 생성 없음, 종료 코드 2 경로는 behavior 시험 밖.
 - 작은 것: `xs == {}` 오류 문구, `Slice == Span` 섞기 불가, 내려가는 범위의 `step_by`는 `for` 머리에서만, `?.` 뒤 LSP 완성
   미확인, `Duration.truncate` 없음.

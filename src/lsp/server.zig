@@ -356,7 +356,7 @@ pub const Server = struct {
         } else if (std.mem.eql(u8, method, "textDocument/foldingRange")) {
             try self.onFoldingRange(arena, id, params);
         } else if (std.mem.eql(u8, method, "textDocument/hover")) {
-            try self.onHover(id, params);
+            try self.onHover(arena, id, params);
         } else if (std.mem.eql(u8, method, "textDocument/definition")) {
             try self.onDefinition(arena, id, params);
         } else if (std.mem.eql(u8, method, "textDocument/completion")) {
@@ -1000,10 +1000,17 @@ pub const Server = struct {
         }, self.encoding);
     }
 
-    fn compile(self: *Server, doc: *Document) c.ResultCode {
+    /// Compiles `text` as the source `path` without running it. What the VM holds is then not a document.
+    fn compileText(self: *Server, path: []const u8, text: []const u8) c.ResultCode {
         var config = c.defaultCompileConfig();
         config.skip_codegen = true;
-        const code = c.vm_compile(self.vm, doc.path, doc.text, config);
+        const code = c.vm_compile(self.vm, path, text, config);
+        self.compiled = null;
+        return code;
+    }
+
+    fn compile(self: *Server, doc: *Document) c.ResultCode {
+        const code = self.compileText(doc.path, doc.text);
         self.compiled = doc;
         return code;
     }
@@ -1012,15 +1019,7 @@ pub const Server = struct {
     /// of this document, the document is compiled again first.
     fn symbolAt(self: *Server, params: Value, out: *c.SymbolInfo) !?*Document {
         const doc = try self.docOf(params);
-        const pos_v = getPath(params, &.{"position"}) orelse return error.InvalidParams;
-        const line = getInt(pos_v, "line") orelse return error.InvalidParams;
-        const character = getInt(pos_v, "character") orelse return error.InvalidParams;
-        if (line < 0 or character < 0) return error.InvalidParams;
-        const offset = position.toOffset(doc.text, .{
-            .line = std.math.cast(u32, line) orelse return error.InvalidParams,
-            .character = std.math.cast(u32, character) orelse return error.InvalidParams,
-        }, self.encoding);
-
+        const offset = try self.offsetOf(doc, params);
         if (self.compiled != doc) {
             _ = self.compile(doc);
         }
@@ -1036,7 +1035,7 @@ pub const Server = struct {
         return std.Io.Dir.cwd().readFileAlloc(stdx.io(), path, arena, .limited(1 << 26)) catch null;
     }
 
-    fn onHover(self: *Server, id: ?Value, params: Value) !void {
+    fn onHover(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         var info: c.SymbolInfo = undefined;
         const doc = (try self.symbolAt(params, &info)) orelse return self.replyNull(id);
 
@@ -1053,9 +1052,6 @@ pub const Server = struct {
         try jw.write("markdown");
         try jw.objectField("value");
         // The doc comment of a declaration in a source that the server can read.
-        var arena_state: std.heap.ArenaAllocator = .init(self.alloc);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
         var doc_text: []const u8 = "";
         if (info.has_def and info.kind == c.SymbolDecl) {
             if (self.sourceOf(arena, doc, c.from_bytes(info.def_uri))) |src| {
@@ -1112,24 +1108,15 @@ pub const Server = struct {
         try self.send(&b);
     }
 
+    /// The byte offset of `params.position`. A missing or negative position is invalid.
     fn offsetOf(self: *Server, doc: *Document, params: Value) !usize {
-        const pos_v = getPath(params, &.{"position"}) orelse return error.InvalidParams;
-        const line = getInt(pos_v, "line") orelse return error.InvalidParams;
-        const character = getInt(pos_v, "character") orelse return error.InvalidParams;
-        return position.toOffset(doc.text, .{
-            .line = std.math.cast(u32, line) orelse return error.InvalidParams,
-            .character = std.math.cast(u32, character) orelse return error.InvalidParams,
-        }, self.encoding);
+        return self.offsetAt(doc, getPath(params, &.{"position"})) orelse error.InvalidParams;
     }
 
     /// Compiles `text` in place of the document. Returns whether it got past the parser: after a syntax error
     /// the compiler has resolved nothing that could be asked about.
     fn compilePatched(self: *Server, doc: *Document, text: []const u8) bool {
-        var config = c.defaultCompileConfig();
-        config.skip_codegen = true;
-        const code = c.vm_compile(self.vm, doc.path, text, config);
-        // What the VM holds now is not the document.
-        self.compiled = null;
+        const code = self.compileText(doc.path, text);
         if (code != c.ErrorCompile) return code == c.Success;
         var rep: c.Report = undefined;
         if (!c.vm_compile_report(self.vm, 0, &rep)) return false;
@@ -1365,10 +1352,7 @@ pub const Server = struct {
                 if (compiled >= max_reference_compiles) break;
                 if (!try load(arena, src)) continue;
                 if (!workspace.hasWord(src.text, name_)) continue;
-                var config = c.defaultCompileConfig();
-                config.skip_codegen = true;
-                _ = c.vm_compile(self.vm, src.path, src.text, config);
-                self.compiled = null;
+                _ = self.compileText(src.path, src.text);
                 compiled += 1;
                 var ptr: [*c]const c.Range = null;
                 const len = c.vm_symbol_refs_to(self.vm, c.to_bytes(def_path), info.def_pos, &ptr);
@@ -1690,10 +1674,7 @@ pub const Server = struct {
             if (compiled >= max_reference_compiles) {
                 return try std.fmt.allocPrint(arena, "More than {} sources have the name `{s}`.", .{ max_reference_compiles, name_ });
             }
-            var config = c.defaultCompileConfig();
-            config.skip_codegen = true;
-            const code = c.vm_compile(self.vm, src.path, src.text, config);
-            self.compiled = null;
+            const code = self.compileText(src.path, src.text);
             compiled += 1;
             if (code != c.Success) {
                 return try std.fmt.allocPrint(arena, "`{s}` has a compile error, so not every use of `{s}` in it is known. Fix it first.", .{ std.Io.Dir.path.basename(src.path), name_ });
@@ -1733,7 +1714,7 @@ pub const Server = struct {
                     }
                     continue;
                 }
-                const line = std.mem.count(u8, src.text[0..at], "\n") + 1;
+                const line = lineAt(src.text, at);
                 return try std.fmt.allocPrint(arena, "`{s}` is written at {s}:{} where the compiler did not resolve it (a branch of `#if` that was not taken, or a template that is not used), so it is not known what it names. Rename it by hand.", .{ name_, std.Io.Dir.path.basename(src.path), line });
             }
             sortRanges(ranges.items);
@@ -1811,15 +1792,6 @@ pub const Server = struct {
         return null;
     }
 
-    /// Compiles `text` as the source `path` without running it. What the VM holds is then not a document.
-    fn compileText(self: *Server, path: []const u8, text: []const u8) c.ResultCode {
-        var config = c.defaultCompileConfig();
-        config.skip_codegen = true;
-        const code = c.vm_compile(self.vm, path, text, config);
-        self.compiled = null;
-        return code;
-    }
-
     // -----------------------------------
     // [ Call hierarchy ]
     // -----------------------------------
@@ -1848,11 +1820,7 @@ pub const Server = struct {
             if (self.compiled == doc) return c.Success;
             return self.compile(doc);
         }
-        var config = c.defaultCompileConfig();
-        config.skip_codegen = true;
-        const code = c.vm_compile(self.vm, src.path, src.text, config);
-        self.compiled = null;
-        return code;
+        return self.compileText(src.path, src.text);
     }
 
     /// The function of the outline of `text` whose name is inside `pos`..`end`: the one that the compiler

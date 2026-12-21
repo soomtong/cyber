@@ -159,7 +159,7 @@ fn newWatch(t: *C.Thread, path: []const u8, recursive: bool, fail: *Fail) FailEr
     };
     next_id += 1;
     w.vm = C.thread_vm(t);
-    w.cleanup_id = C.vm_add_cleanup(w.vm.?, cleanup, @ptrFromInt(id));
+    w.cleanup_id = C.thread_add_cleanup(t, cleanup, @ptrFromInt(id));
     return @intCast(id);
 }
 

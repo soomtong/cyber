@@ -1128,6 +1128,7 @@ fn test_modules(run: *Runner) void {
             run.case("concurrency/spawn_blocking_pool.cy");
             // `os` on a worker thread.
             run.case("concurrency/spawn_errno.cy");
+            run.case("concurrency/spawn_panic_cleanup.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).

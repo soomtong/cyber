@@ -77,9 +77,12 @@ pub fn panic(t: *Thread, err: cy.Value) !void {
     t.exitFibers();
 
     _ = try freeHeapPages(t);
+    // The values that the host cleanups stand in for are gone without their `@deinit`. A spawned thread runs only
+    // its own: the other threads still hold theirs (N-59).
     if (t == t.c.vm.main_thread) {
-        // The values that the host cleanups stand in for are gone without their `@deinit`.
         t.c.vm.runCleanups();
+    } else {
+        t.c.vm.runThreadCleanups(t);
     }
     // Nothing is left on the heap. Give back the pages it grew to, so that a heap that ran into the memory
     // limit starts the next eval empty.
@@ -544,6 +547,9 @@ pub const Thread = struct {
     }
 
     pub fn deinit(self: *Thread, reset: bool) void {
+        // A spawned thread's values are gone, also the ones that a cycle kept from their `@deinit`. A cleanup that
+        // outlived the thread would be run by the next thread at its address.
+        if (self != self.c.vm.main_thread) self.c.vm.runThreadCleanups(self);
         self.free_panic();
         self.heap.deinit(reset);
         self.stack_trace.deinit(self.alloc);

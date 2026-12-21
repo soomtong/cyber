@@ -569,6 +569,98 @@ test "cl_vm_add_cleanup runs when the heap is swept without the values' destruct
     try zt.eq(0, S.removed_runs);
 }
 
+test "cl_thread_add_cleanup runs when its spawned thread panics or is freed." {
+    if (is_wasm) return;
+    const vm = C.vm_initx(zt.alloc);
+    var deinited = false;
+    defer if (!deinited) C.vm_deinit(vm);
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    const S = struct {
+        var runs = std.atomic.Value(i64).init(0);
+        var main_runs = std.atomic.Value(i64).init(0);
+        fn cleanup(_: ?*anyopaque) callconv(.c) void {
+            _ = runs.fetchAdd(1, .acq_rel);
+        }
+        fn main_cleanup(_: ?*anyopaque) callconv(.c) void {
+            _ = main_runs.fetchAdd(1, .acq_rel);
+        }
+        // Registers a cleanup for a value of the calling thread.
+        fn mod_reg(t_: *C.Thread) callconv(.c) C.Ret {
+            _ = C.thread_ret(t_, void);
+            _ = C.thread_add_cleanup(t_, cleanup, null);
+            return C.RetOk;
+        }
+        fn mod_reg_main(t_: *C.Thread) callconv(.c) C.Ret {
+            _ = C.thread_ret(t_, void);
+            _ = C.thread_add_cleanup(t_, main_cleanup, null);
+            return C.RetOk;
+        }
+        fn mod_runs(t_: *C.Thread) callconv(.c) C.Ret {
+            const ret = C.thread_ret(t_, i64);
+            ret.* = runs.load(.acquire);
+            return C.RetOk;
+        }
+        fn mod_main_runs(t_: *C.Thread) callconv(.c) C.Ret {
+            const ret = C.thread_ret(t_, i64);
+            ret.* = main_runs.load(.acquire);
+            return C.RetOk;
+        }
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "mod")) {
+                C.mod_add_func(mod, "reg", C.BIND_FUNC(&mod_reg));
+                C.mod_add_func(mod, "reg_main", C.BIND_FUNC(&mod_reg_main));
+                C.mod_add_func(mod, "runs", C.BIND_FUNC(&mod_runs));
+                C.mod_add_func(mod, "main_runs", C.BIND_FUNC(&mod_main_runs));
+                res[0].src = C.to_bytes(
+                    \\#[bind] fn reg()
+                    \\#[bind] fn reg_main()
+                    \\#[bind] fn runs() -> int
+                    \\#[bind] fn main_runs() -> int
+                );
+                return true;
+            }
+            return C.default_loader(vm_, mod, uri, res);
+        }
+    };
+    C.vm_set_loader(vm, @ptrCast(&S.loader));
+    var res: C.EvalResult = undefined;
+
+    // The panic of the spawned thread runs its cleanup, though its future is not awaited. The main thread's stays.
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use mod
+        \\use time
+        \\use test
+        \\fn work() -> int:
+        \\  mod.reg()
+        \\  panic('boom')
+        \\  return 1
+        \\mod.reg_main()
+        \\_ = spawn work()
+        \\for 0..1000:
+        \\  if mod.runs() > 0: break
+        \\  time.sleep(time.millis(5))
+        \\test.eq(1, mod.runs())
+        \\test.eq(0, mod.main_runs())
+    , &res));
+    // A thread that ended without the value's destructor (a cleanup still registered) runs it when it is freed.
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use mod
+        \\use test
+        \\fn work() -> int:
+        \\  mod.reg()
+        \\  return 7
+        \\test.eq(7, spawn work().await())
+        \\test.eq(2, mod.runs())
+        \\test.eq(0, mod.main_runs())
+    , &res));
+    C.vm_deinit(vm);
+    deinited = true;
+    try zt.eq(2, S.runs.load(.acquire));
+    try zt.eq(1, S.main_runs.load(.acquire));
+}
+
 test "cl_vm_interrupt stops a running eval." {
     const vm = C.vm_initx(zt.alloc);
     defer C.vm_deinit(vm);

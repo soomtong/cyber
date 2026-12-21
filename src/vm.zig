@@ -38,8 +38,9 @@ const VMC = extern struct {
     types_len: usize,
 };
 
-/// Cleanups that hosts registered with `cl_vm_add_cleanup`. They run when the main thread's heap is swept (a panic or
-/// an interrupt of the eval) and when the VM is deinited. Kept in `VM.data` ("cleanups"): a field of `VM` would move
+/// Cleanups that hosts registered with `cl_vm_add_cleanup` or `cl_thread_add_cleanup`. They all run when the main
+/// thread's heap is swept (a panic or an interrupt of the eval) and when the VM is deinited. The ones of a spawned
+/// thread (`owner`) also run when that thread panics or is freed, since its values went away with its heap (N-59). Kept in `VM.data` ("cleanups"): a field of `VM` would move
 /// `VM.c`, whose offset `vm.h` mirrors. A host function on any thread of the VM may add or remove one.
 pub const Cleanups = struct {
     list: std.ArrayList(Cleanup) = .empty,
@@ -50,6 +51,8 @@ pub const Cleanups = struct {
         id: u64,
         func: C.CleanupFn,
         ctx: ?*anyopaque,
+        /// The thread whose value the cleanup stands in for, or null for one of the VM.
+        owner: ?*cy.Thread,
     };
 
     fn lock(self: *Cleanups) void {
@@ -534,12 +537,12 @@ pub const VM = struct {
         self.alloc.destroy(state);
     }
 
-    pub fn addCleanup(self: *VM, func: C.CleanupFn, ctx: ?*anyopaque) !u64 {
+    pub fn addCleanup(self: *VM, func: C.CleanupFn, ctx: ?*anyopaque, owner: ?*cy.Thread) !u64 {
         const cleanups = self.getData(*Cleanups, "cleanups");
         cleanups.lock();
         defer cleanups.unlock();
         const id = cleanups.next_id;
-        try cleanups.list.append(self.alloc, .{ .id = id, .func = func, .ctx = ctx });
+        try cleanups.list.append(self.alloc, .{ .id = id, .func = func, .ctx = ctx, .owner = owner });
         cleanups.next_id += 1;
         return id;
     }
@@ -567,6 +570,28 @@ pub const VM = struct {
             const cleanup = cleanups.list.pop();
             cleanups.unlock();
             const c = cleanup orelse break;
+            if (c.func) |func| func(c.ctx);
+        }
+    }
+
+    /// Runs the cleanups that `owner` registered, newest first, and forgets them: its heap was swept or it is freed.
+    /// The others stay. A cleanup may add or remove others.
+    pub fn runThreadCleanups(self: *VM, owner: *cy.Thread) void {
+        // A thread freed after the VM let go of its cleanups (its deinit) has none left: they ran before.
+        const cleanups: *Cleanups = @ptrCast(@alignCast(self.data.get("cleanups") orelse return));
+        while (true) {
+            cleanups.lock();
+            var found: ?Cleanups.Cleanup = null;
+            var i = cleanups.list.items.len;
+            while (i > 0) {
+                i -= 1;
+                if (cleanups.list.items[i].owner == owner) {
+                    found = cleanups.list.orderedRemove(i);
+                    break;
+                }
+            }
+            cleanups.unlock();
+            const c = found orelse break;
             if (c.func) |func| func(c.ctx);
         }
     }

@@ -981,8 +981,12 @@ typedef void (*CLCleanupFn)(void* ctx);
 // panic or an interrupt (`CL_ERROR_PANIC`, `CL_ERROR_INTERRUPT`, also for the locals that `persist_main` kept),
 // and when the VM is deinited. It runs once and is then forgotten. Returns an id for `cl_vm_remove_cleanup`, or 0
 // without memory. A host function on any thread of the VM may call it. A panic on a spawned thread does not run
-// the cleanups.
+// it: use `cl_thread_add_cleanup` for a value of that thread.
 uint64_t cl_vm_add_cleanup(CLVM* vm, CLCleanupFn fn, void* ctx);
+// `cl_vm_add_cleanup` for a value of the thread `t` that does not leave it. It also runs when `t` is a spawned
+// thread that panics, or that is freed while the cleanup is still registered (a cycle swept its values). The id is
+// for `cl_vm_remove_cleanup`.
+uint64_t cl_thread_add_cleanup(CLThread* t, CLCleanupFn fn, void* ctx);
 // Forgets a cleanup, for a value that was released as usual. Does nothing for an id that ran or was removed.
 void cl_vm_remove_cleanup(CLVM* vm, uint64_t id);
 

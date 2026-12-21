@@ -277,8 +277,12 @@ API 꼴은 사용자가 따로 고르지 않아 아래 비교로 정했다. 바�
   - 같은 길을 `os.File` · `os.Dir`도 쓴다(2026-11-25, F-210): `open_file` · `create_file` · `open_dir`가 `_fd_guard`로 핸들을
     닫는 정리를 등록하고 `close`가 지운다. 값의 `-guard` 필드에 id를 둔다. 표준 스트림은 등록하지 않는다. 지우기는 목록의 새것부터
     찾는다(보통 나중에 연 파일을 먼저 닫는다).
-  - spawn한 스레드의 panic에서는 부르지 않는다. 그 값은 main의 다음 스윕이나 VM 해제 때 정리된다. 감시 스레드는 중단 요청에는
-    바로 단계들을 끝낸다.
+  - spawn한 스레드의 값(2026-12-21, N-59): 처음에는 spawn 스레드의 panic에서 부르지 않아, future를 기다리지 않으면 그 스레드의
+    `Trap` · `Process` 등이 프로그램 끝까지 남았다. 이제 정리마다 등록한 스레드(`owner`)를 기록한다. `cl_thread_add_cleanup(t, fn,
+    ctx)`가 `t`를 owner로 등록하고(표준 모듈은 모두 이것), `cl_vm_add_cleanup`은 owner 없음이다. spawn 스레드의 panic과 해제
+    (`Thread.deinit`, 순환이 `@deinit`을 막은 값까지)는 제 owner의 것만 부른다(`VM.runThreadCleanups`). main의 스윕과 VM 해제는
+    전처럼 전부 부른다. 이 값들은 `@send`가 없어 만든 스레드를 떠나지 않으므로 owner가 바뀌지 않는다. 감시 스레드는 중단
+    요청에는 바로 단계들을 끝낸다.
 
 ### 확인
 

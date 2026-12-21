@@ -7646,7 +7646,7 @@ code := p.wait_code()!
 | `kill()` | stops the programs that still run. `wait` then returns `error.ExitStatus`. |
 | `pid() -> int` | the process id of the last program. |
 
-stderr is that of this process, and without `stdin` or `stdin_file` the first program reads an empty input. The time limit counts from `start`: once it passes, `read_line` and `wait` return `error.TimedOut`. A command whose stdout goes to a file can not be started this way (`error.InvalidArgument`). A `Process` is not copied. When it goes away before the command ended, its programs are stopped, also when the eval ends with a panic or an interrupt. A thread that keeps running after the host asked the VM to stop, such as a `@deinit` that runs to its end, gets `error.Interrupted` from a command whose programs were stopped. `lines()` gives the lines for a `for` loop, whose `else |err|:` block handles an error such as `error.TimedOut`.
+stderr is that of this process, and without `stdin` or `stdin_file` the first program reads an empty input. The time limit counts from `start`: once it passes, `read_line` and `wait` return `error.TimedOut`. A command whose stdout goes to a file can not be started this way (`error.InvalidArgument`). A `Process` is not copied. When it goes away before the command ended, its programs are stopped, also when the eval ends with a panic or an interrupt, and when the spawned thread that made it panics. A thread that keeps running after the host asked the VM to stop, such as a `@deinit` that runs to its end, gets `error.Interrupted` from a command whose programs were stopped. `lines()` gives the lines for a `for` loop, whose `else |err|:` block handles an error such as `error.TimedOut`.
 
 Commands started one after another run at the same time. An `Array[os.Process]` keeps them, and a loop over it waits for each:
 ```cy
@@ -7683,7 +7683,7 @@ print('-'.repeat(term.width()))
 ```
 
 ### Signals.
-A Ctrl-C (SIGINT) or a `kill` (SIGTERM) ends a script at once. To finish the work first, as to save state or remove a temporary file, catch them with `os.trap`. While the `Trap` lives, its signals do not end the process: `trap.try_wait()` returns the next one that came, or `none`, without waiting, and `trap.wait()` waits for one. When the `Trap` goes away, the signals act as before it.
+A Ctrl-C (SIGINT) or a `kill` (SIGTERM) ends a script at once. To finish the work first, as to save state or remove a temporary file, catch them with `os.trap`. While the `Trap` lives, its signals do not end the process: `trap.try_wait()` returns the next one that came, or `none`, without waiting, and `trap.wait()` waits for one. When the `Trap` goes away, the signals act as before it: also when a panic ends the eval or the spawned thread that made it.
 ```cy
 use os
 

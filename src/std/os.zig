@@ -1076,7 +1076,7 @@ fn procRegister(proc: *CmdProc, t: *C.Thread) !u64 {
         break :b id;
     };
     const vm = C.thread_vm(t);
-    const cleanup_id = C.vm_add_cleanup(vm, procCleanup, @ptrFromInt(id));
+    const cleanup_id = C.thread_add_cleanup(t, procCleanup, @ptrFromInt(id));
     if (cleanup_id == 0) {
         _ = procTake(id);
         return error.OutOfMemory;
@@ -1145,7 +1145,7 @@ pub fn fdGuard(t: *C.Thread) anyerror!C.Ret {
     ret.* = 0;
     if (is_wasm or fd < 0) return C.RetOk;
     // +1 so that the handle 0 is not a null context.
-    const id = C.vm_add_cleanup(C.thread_vm(t), fdCleanup, @ptrFromInt(@as(usize, @intCast(fd)) + 1));
+    const id = C.thread_add_cleanup(t, fdCleanup, @ptrFromInt(@as(usize, @intCast(fd)) + 1));
     ret.* = @bitCast(id);
     return C.RetOk;
 }
@@ -1564,7 +1564,7 @@ pub fn trapNew(t: *C.Thread) anyerror!C.Ret {
     for (&state.seen, &trap_counts) |*s, *n| s.* = n.load(.monotonic);
     trapRetain(mask, true);
     state.vm = C.thread_vm(t);
-    state.cleanup_id = C.vm_add_cleanup(state.vm.?, trapCleanup, @ptrFromInt(id));
+    state.cleanup_id = C.thread_add_cleanup(t, trapCleanup, @ptrFromInt(id));
     ret.* = @intCast(id);
     return C.RetOk;
 }

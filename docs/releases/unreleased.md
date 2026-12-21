@@ -127,3 +127,9 @@
     트리에서 50 ms deadline이 1.66초 뒤가 아니라 0.11초에 끝난다. 취소는 아래 전체에 한 번에 걸리므로, 취소된 스레드 안의 블록
     끝도 멈추는 자리이고, 취소 중의 `@deinit`은 그 전에 띄운 스레드를 `await`할 수 없다('The spawned thread was cancelled.').
     정리에는 그때 새로 띄운 스레드를 쓴다(취소되지 않는다).
+- 고침(N-59): spawn 스레드가 panic하면 그 스레드가 만든 `os.Trap` · `Process` · `File` · `Dir` · `Watcher`가 프로그램이 끝날
+  때까지 남았다. future를 `await`하지 않으면 `os.trap({.user2})`가 계속 신호를 잡아 SIGUSR2가 프로세스를 끝내지 않았고
+  (`.interrupt`면 Ctrl-C가 듣지 않음), 실행 중인 명령은 멈추지 않았다. 정리는 main 스레드의 panic 때만 돌았다. 이제 스레드의
+  panic이 그 스레드의 것을 바로 정리한다(신호는 전처럼 동작하고, 명령은 멈추고 회수된다).
+- C API: `cl_thread_add_cleanup(t, fn, ctx)`가 늘었다. `cl_vm_add_cleanup`과 같지만 값이 스레드 `t`의 것이라, `t`가 spawn
+  스레드면 그 스레드가 panic하거나 cleanup이 남은 채 해제될 때도 돈다. 표준 모듈의 cleanup은 모두 이것을 쓴다.

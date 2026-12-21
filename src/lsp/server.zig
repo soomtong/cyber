@@ -113,6 +113,8 @@ pub const Server = struct {
 
     /// The document that the VM compiled last, while no document changed since. Its symbol info can be asked.
     compiled: ?*Document = null,
+    /// The result of that compile.
+    compiled_code: c.ResultCode = c.Success,
 
     /// Compiles the pattern literals of `regex.compile` and `peg.compile` (`checkPattern`). Made on first use.
     pattern_vm: ?*c.VM = null,
@@ -1012,6 +1014,7 @@ pub const Server = struct {
     fn compile(self: *Server, doc: *Document) c.ResultCode {
         const code = self.compileText(doc.path, doc.text);
         self.compiled = doc;
+        self.compiled_code = code;
         return code;
     }
 
@@ -1600,10 +1603,11 @@ pub const Server = struct {
             const uses = try arena.dupe(c.Range, self.rangesOf(info));
             sortRanges(uses);
             const name_ = try arena.dupe(u8, doc.text[info.pos..info.end_pos]);
-            const reports = c.vm_compile_report_count(self.vm);
+            // `symbolAt` left the compile of the document in the VM: it may have errors.
+            const before: Compiled = .{ .code = self.compiled_code, .reports = c.vm_compile_report_count(self.vm) };
             if (uses.len > 0) {
                 const probe: RenameProbe = .{ .use = uses[0].pos };
-                if (try self.renameChangesMeaning(arena, doc.path, doc.text, uses, uses, name_, new_name, probe, reports)) |line| {
+                if (try self.renameChangesMeaning(arena, doc.path, doc.text, uses, uses, name_, new_name, probe, before)) |line| {
                     return self.replyError(id, ErrorCode.request_failed, try renameClash(arena, name_, new_name, doc.path, line));
                 }
             }
@@ -1723,7 +1727,7 @@ pub const Server = struct {
             // them the old name stays in the module until the whole edit is applied.
             if (declares and ranges.items.len > 0) {
                 const probe: RenameProbe = .{ .decl = .{ .path = def_path, .pos = def_pos } };
-                if (try self.renameChangesMeaning(arena, src.path, src.text, ranges.items, refs, name_, new_name, probe, 0)) |line| {
+                if (try self.renameChangesMeaning(arena, src.path, src.text, ranges.items, refs, name_, new_name, probe, .{ .code = c.Success, .reports = 0 })) |line| {
                     return try renameClash(arena, name_, new_name, src.path, line);
                 }
             }
@@ -1742,30 +1746,38 @@ pub const Server = struct {
         decl: struct { path: []const u8, pos: u32 },
     };
 
+    /// The outcome of the compile of a source before a rename.
+    const Compiled = struct {
+        code: c.ResultCode,
+        reports: usize,
+    };
+
     /// A rename must leave every name referring to what it referred to before. `text` is compiled with `new_name`
-    /// at `edits` (sorted), and the compiler must find the uses `before` again, moved by the edits, and no other:
+    /// at `edits` (sorted), and the compiler must find the uses `uses_before` again, moved by the edits, and no other:
     /// a use that now refers to another declaration, or a name that now refers to the renamed one, makes a
     /// difference. Returns the line (1-based, in the edited text) of the first difference, or null when there is
-    /// none. A compile with more reports than `before_reports` is a difference too (a declaration of the new name
-    /// that is now twice in a scope): it is at the first edit.
+    /// none. A compile with more reports than `compiled_before` is a difference too (a declaration of the new name
+    /// that is now twice in a scope), and so is a compile that ends another way: it is at the first edit.
     fn renameChangesMeaning(
         self: *Server,
         arena: std.mem.Allocator,
         path: []const u8,
         text: []const u8,
         edits: []const c.Range,
-        before: []const c.Range,
+        uses_before: []const c.Range,
         old_name: []const u8,
         new_name: []const u8,
         probe: RenameProbe,
-        before_reports: usize,
+        compiled_before: Compiled,
     ) !?usize {
         const shift = RenameShift{ .edits = edits, .old_len = old_name.len, .new_len = new_name.len };
         const patched = try applyRename(arena, text, edits, new_name);
         const code = self.compileText(path, patched);
         const reports = if (code == c.ErrorCompile) c.vm_compile_report_count(self.vm) else 0;
-        if (code != c.Success and code != c.ErrorCompile) return lineAt(patched, shift.map(edits[0].pos));
-        if (reports > before_reports) return lineAt(patched, shift.map(edits[0].pos));
+        // A compile error is compared by the number of reports. Any other result (an internal error of the
+        // compiler) must be the one of before.
+        const same_end = code == compiled_before.code or (code == c.Success and compiled_before.code == c.ErrorCompile);
+        if (!same_end or reports > compiled_before.reports) return lineAt(patched, shift.map(edits[0].pos));
 
         var ptr: [*c]const c.Range = null;
         const len = switch (probe) {
@@ -1774,8 +1786,8 @@ pub const Server = struct {
         };
         const after = try arena.dupe(c.Range, if (len == 0 or ptr == null) &.{} else ptr[0..len]);
         sortRanges(after);
-        const expected = try arena.alloc(c.Range, before.len);
-        for (before, expected) |range, *e| {
+        const expected = try arena.alloc(c.Range, uses_before.len);
+        for (uses_before, expected) |range, *e| {
             e.* = .{ .pos = @intCast(shift.map(range.pos)), .end_pos = @intCast(shift.map(range.end_pos)) };
         }
         sortRanges(expected);

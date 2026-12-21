@@ -21,7 +21,8 @@ pub const Position = struct {
     character: u32,
 };
 
-/// Lines end at `\n`, like the compiler counts them. The `\r` of a `\r\n` is the last character of its line.
+/// Lines end at `\n`, like the compiler counts them. An offset between the `\r` and the `\n` of a `\r\n` is the
+/// end of its line, before the `\r`, like `toOffset` takes it.
 pub fn fromOffset(src: []const u8, offset: usize, enc: Encoding) Position {
     const end = @min(offset, src.len);
     var line: u32 = 0;
@@ -32,7 +33,13 @@ pub fn fromOffset(src: []const u8, offset: usize, enc: Encoding) Position {
             line_start = i + 1;
         }
     }
-    return .{ .line = line, .character = units(src[line_start..end], enc) };
+    return .{ .line = line, .character = units(src[line_start..lineTextEnd(src, line_start, end)], enc) };
+}
+
+/// `end` without the `\r` of a `\r\n` that it splits.
+fn lineTextEnd(src: []const u8, line_start: usize, end: usize) usize {
+    if (end > line_start and end < src.len and src[end] == '\n' and src[end - 1] == '\r') return end - 1;
+    return end;
 }
 
 /// A position past the end of its line is the end of the line, and a line past the end is the end of the source.
@@ -94,7 +101,8 @@ pub const LineIndex = struct {
             const mid = lo + (hi - lo) / 2;
             if (self.starts[mid] <= end) lo = mid else hi = mid;
         }
-        return .{ .line = @intCast(lo), .character = units(self.src[self.starts[lo]..end], enc) };
+        const line_start = self.starts[lo];
+        return .{ .line = @intCast(lo), .character = units(self.src[line_start..lineTextEnd(self.src, line_start, end)], enc) };
     }
 };
 
@@ -142,6 +150,10 @@ test "Positions count UTF-16 code units or bytes." {
     try std.testing.expectEqual(crlf_end, toOffset(src, .{ .line = 1, .character = 99 }, .utf16));
     try std.testing.expectEqual(crlf_end, toOffset(src, .{ .line = 1, .character = 99 }, .utf8));
     try std.testing.expectEqual(@as(usize, 3), toOffset("ab\r", .{ .line = 0, .character = 9 }, .utf8));
+    // The offset between the `\r` and the `\n` is the end of the line both ways.
+    const end_pos = fromOffset(src, crlf_end + 1, .utf16);
+    try std.testing.expectEqual(fromOffset(src, crlf_end, .utf16), end_pos);
+    try std.testing.expectEqual(crlf_end, toOffset(src, end_pos, .utf16));
 }
 
 test "A line index gives the positions of fromOffset." {

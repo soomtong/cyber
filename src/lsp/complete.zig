@@ -245,15 +245,19 @@ pub const Call = struct {
 /// is one token.
 pub fn enclosingCall(alloc: std.mem.Allocator, text: []const u8, offset_: usize) !?Call {
     const offset = @min(offset_, text.len);
-    if (inComment(text, offset)) return null;
     var tokenizer = cy.Tokenizer.init(alloc, text[0..offset]);
     defer tokenizer.deinit();
     tokenizer.ignoreErrors = true;
     tokenizer.tokenize() catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return null,
+        // `ignoreErrors` does not cover every error: a number that is being typed (`1e`) or a bad one anywhere
+        // before the cursor stops the tokenizer. The bytes are scanned then, as before.
+        else => return if (inComment(text, offset)) null else enclosingCallInBytes(text, offset),
     };
     const tokens = tokenizer.tokens.items;
+    // A string still open at the cursor can hold `--` on the cursor's line: it is not a comment.
+    const in_string = tokens.len > 0 and tokens[tokens.len - 1].tag() == .err and tokens[tokens.len - 1].data.end >= offset;
+    if (!in_string and inComment(text, offset)) return null;
     var depth: usize = 0;
     var commas: u32 = 0;
     var i = tokens.len;
@@ -276,6 +280,38 @@ pub fn enclosingCall(alloc: std.mem.Allocator, text: []const u8, offset_: usize)
                 depth -= 1;
             },
             .comma => {
+                if (depth == 0) commas += 1;
+            },
+            else => {},
+        }
+    }
+    return null;
+}
+
+/// The call of `enclosingCall` from the bytes, for text that does not tokenize. Brackets and commas in strings
+/// are counted.
+fn enclosingCallInBytes(text: []const u8, offset: usize) ?Call {
+    var depth: usize = 0;
+    var commas: u32 = 0;
+    var i = offset;
+    // A call is not looked for further back than this.
+    const limit = offset -| 4000;
+    while (i > limit) {
+        i -= 1;
+        switch (text[i]) {
+            ')', ']', '}' => depth += 1,
+            '[', '{' => {
+                if (depth == 0) return null;
+                depth -= 1;
+            },
+            '(' => {
+                if (depth == 0) {
+                    if (i == 0 or !isIdent(text[i - 1])) return null;
+                    return .{ .callee_end = i, .arg = commas };
+                }
+                depth -= 1;
+            },
+            ',' => {
                 if (depth == 0) commas += 1;
             },
             else => {},
@@ -469,8 +505,17 @@ test "The call around the cursor and the parameters of a signature." {
     const typing = "add(1, 'a, (b";
     call = (try enclosingCall(alloc, typing, typing.len)).?;
     try t.expectEqual(@as(u32, 1), call.arg);
-    // A cursor in a comment is in no call.
+    // A cursor in a comment is in no call. `--` in a string that is still open is not a comment.
     try t.expectEqual(@as(?Call, null), try enclosingCall(alloc, "-- add(1, ", 10));
+    const multi = "add(1, \'\'\'\n  a -- b";
+    call = (try enclosingCall(alloc, multi, multi.len)).?;
+    try t.expectEqual(@as(u32, 1), call.arg);
+    // A number being typed does not tokenize: the bytes are scanned.
+    for ([_][]const u8{ "scale(2, 1e", "x := 0q\nscale(2, " }) |typed| {
+        call = (try enclosingCall(alloc, typed, typed.len)).?;
+        try t.expectEqualStrings("scale", typed[call.callee_end - 5 .. call.callee_end]);
+        try t.expectEqual(@as(u32, 1), call.arg);
+    }
 
     call = (try enclosingCall(alloc, src, src.len)).?;
     const patched = (try patchCall(t.allocator, src ++ "\ny := 1", src.len, call, 1)).?;

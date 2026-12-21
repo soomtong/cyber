@@ -2868,7 +2868,7 @@ print(g[1.., 0])    --> {2.0, 4.0}
 g[.., 0] = -1.0
 print(g[.., 0])     --> {-1.0, -1.0, -1.0}
 ```
-Without a `Range` overload, `g[0..2, 1]` is the error 'An index must be `int`, got `Range`.'. A decreasing range is not an index ('A decreasing range can not be an index.'). In `g[f()..h(), 1] = v` and `+=`, the bounds are evaluated once, left to right with the other indexes.
+Without a `Range` overload, `g[0..2, 1]` is the error 'An index must be `int`, got `Range`.'. A decreasing range is not an index ('A decreasing range can not be an index.'). In `g[f()..h(), 1] = v` and `+=`, the bounds are evaluated once, left to right with the other indexes. An assignment with a range alone (`t[1..] = v`) calls `@set_index` with a `Range` the same way, while reading `t[1..]` calls `@slice`. A range index is not evaluated at compile time: `const Z int = K[1..3, 1]` is a compile error.
 
 ### Special methods.
 

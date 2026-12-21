@@ -3415,10 +3415,9 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
     }
 }
 
-/// Whether `node` is a range among the indexes of `c.range_index_expr` (`0..2` of `m[0..2, j]`).
+/// Whether `node` is a range among the indexes of `c.range_index_expr` (`0..2` of `m[0..2, j]`, `1..` of `t[1..] = v`).
 fn isRangeIndex(c: *cy.Chunk, node: *ast.Node) bool {
     const index_expr = c.range_index_expr orelse return false;
-    if (index_expr.args.len < 2) return false;
     for (index_expr.args.slice()) |arg| {
         if (arg == node) return true;
     }

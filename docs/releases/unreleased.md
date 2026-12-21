@@ -29,7 +29,9 @@
   `g[.., 1]`은 `0..int.max`를 넘긴다. 새 `Range.within(n)`이 `int.max` 끝을 `n`으로 바꾸고, `n`을 넘는 범위는 슬라이스처럼
   'Out of bounds index: ...'로 panic한다. 슬라이스 · 배열 · span · 문자열 · 포인터는 전처럼 범위를 홀로만 받는다('A range is the
   only index of a slice ...'). `Range` 오버로드가 없는 타입은 'An index must be `int`, got `Range`.', 줄어드는 범위는 'A
-  decreasing range can not be an index.'. `g[f()..h(), 1] += v`는 범위 끝을 한 번만 평가한다.
+  decreasing range can not be an index.'. `g[f()..h(), 1] += v`는 범위 끝을 한 번만 평가한다. 범위 하나뿐인 대입
+  `t[1..] = v`도 열린 끝을 채운 `Range`로 `@set_index`를 부른다(읽기 `t[1..]`는 전처럼 `@slice`). `Map` 등 `@slice`가 없는 core
+  타입은 슬라이스 문구 대신 자기 인덱스 오류를 낸다. 컴파일 타임 평가는 범위 인덱스를 받지 않는다.
 
 ### 코드 생성
 

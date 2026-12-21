@@ -45,6 +45,15 @@ fn (&Rows[]) @index(r Range, c int) -> []T:
         out += self.d[i*self.cols + c]
     return out
 
+-- A range alone in an assignment is a `Range` value too: `t[1..] = v`.
+type Line:
+    d []float
+
+fn (&&Line) @set_index(r Range, v float):
+    rr := r.within(self.d.len())
+    for rr.start..rr.end |i|:
+        self.d[i] = v
+
 global calls int = 0
 
 fn two() -> int:
@@ -77,6 +86,13 @@ fn main():
 
     rows := Rows[str]{cols=2, d={'a', 'b', 'c', 'd'}}
     test.eq_slice({'b', 'd'}, rows[.., 1])
+
+    var line Line = {d={0.0, 0.0, 0.0}}
+    line[1..] = 1.0
+    test.eq_slice({0.0, 1.0, 1.0}, line.d)
+    line[..1] = 2.0
+    line[..] = 3.0
+    test.eq_slice({3.0, 3.0, 3.0}, line.d)
 
     -- `within` on its own.
     test.eq(5, (2..int.max).within(5).end)

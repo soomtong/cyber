@@ -28,7 +28,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         return c.reportErrorFmt("Cannot assign to an element of a temporary value. Assign the value to a variable first.", &.{}, left.left);
     }
     // rec = try semaManage(c, rec, left.left);
-    try sema_access.checkRangeIndexes(c, left, rec.type);
+    try sema_access.checkRangeIndexes(c, left, rec.type, node);
     const saved_range_index = c.range_index_expr;
     c.range_index_expr = left;
     defer c.range_index_expr = saved_range_index;

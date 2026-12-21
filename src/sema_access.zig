@@ -150,8 +150,9 @@ pub fn hasRangeIndexes(index_expr: *ast.IndexExpr) bool {
 }
 
 /// A range among several indexes is a `Range` value for the index operator of a user type (`m[0..2, j]`). A slice,
-/// an array, a span, a string or a pointer takes a range only alone: `a[1..3]`.
-pub fn checkRangeIndexes(c: *cy.Chunk, index_expr: *ast.IndexExpr, rec_t: *cy.Type) !void {
+/// an array, a span, a string or a pointer takes a range only alone: `a[1..3]`. Another type of the core module
+/// (`Map`, an option) gets the error of its own index operator.
+pub fn checkRangeIndexes(c: *cy.Chunk, index_expr: *ast.IndexExpr, rec_t: *cy.Type, node: *ast.Node) !void {
     if (!hasRangeIndexes(index_expr)) return;
     var t = rec_t;
     switch (t.kind()) {
@@ -160,7 +161,8 @@ pub fn checkRangeIndexes(c: *cy.Chunk, index_expr: *ast.IndexExpr, rec_t: *cy.Ty
         else => {},
     }
     if (t.isRefPointer()) t = t.cast(.pointer).child_t;
-    const builtin = t.isPointer() or t.sym().head.getRootChunk() == c.compiler.builtins_chunk;
+    const builtin = t.isPointer() or (t.sym().head.getRootChunk() == c.compiler.builtins_chunk and
+        (try c.accessResolvedSym(t, "@slice", node)) != null);
     if (!builtin) return;
     for (index_expr.args.slice()) |arg| {
         if (arg.type() == .range) {
@@ -223,7 +225,7 @@ pub fn semaIndexExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, c
     if (index_expr.args.len == 1 and index_expr.args.ptr[0].type() == .range) {
         return semaSliceExpr(c, left, left_res, index_expr.args.ptr[0].cast(.range), node);
     }
-    try checkRangeIndexes(c, index_expr, left_res.type);
+    try checkRangeIndexes(c, index_expr, left_res.type, node);
     const saved_range_index = c.range_index_expr;
     c.range_index_expr = index_expr;
     defer c.range_index_expr = saved_range_index;

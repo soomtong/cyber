@@ -774,6 +774,15 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_wrapped_conv_call_panic.cy");
     run.case("memory/alias_wrapped_field_arg_panic.cy");
     run.case("memory/alias_wrapped_field_local_panic.cy");
+    run.case("memory/map_index_hash_key.cy");
+    run.case("memory/map_index_hash_panic_vm.cy");
+    run.case("memory/map_get_or_put_deinit_change_panic.cy");
+    run.case("memory/coalesce_ptr_stack_move.cy");
+    run.case("functions/inline_arg_order.cy");
+    run.case("functions/inline_ptr_args_stack_move.cy");
+    run.case("memory/map_index_hash_change_panic.cy");
+    run.case("memory/map_index_hash_change_list_panic.cy");
+    run.case("memory/map_get_or_put_eq_change_panic.cy");
     run.case("memory/alias_wrapped_field_error.cy");
     run.case("memory/alias_wrapped_field_after_call_error.cy");
     run.case("memory/alias_ref_conv_call_ok.cy");
@@ -1279,6 +1288,8 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_cancel_deinit.cy");
     run.case("concurrency/fiber_cancel_init_branch_result.cy");
     run.case("concurrency/fiber_cancel_deinit_suspend.cy");
+    run.case("concurrency/fiber_cancel_deinit_panic.cy");
+    run.case("concurrency/fiber_cancel_deinit_panic_vm.cy");
     run.case("concurrency/fiber_cancel_stack_grow.cy");
     run.case("concurrency/fiber_entry_stack_grow.cy");
     run.case("concurrency/fiber_stop_sites.cy");

@@ -18,6 +18,12 @@
   `os.Process`의 `wait` · `read_line`에서 기다리는 동안 그 자원을 해제해 프로세스가 크래시했다. `os.Watcher`도 같은 정리를 거친다.
 - 세션이 아닌 VM에서 앞 eval이 불러온 모듈의 힙 값 전역을 다음 eval이 쓰면 해제된 메모리를 읽던 것이 같은 panic이 됐다.
 
+- `m[k]`와 `m.get_or_put(k, v)`가 부르는 키의 `hash`나 `==`(`get_or_put`이 버리는 값의 `@deinit`도)가 그 맵을 바꾸면(전역이나 `^T`의 다른 이름으로) 해제된 메모리를 읽어
+  프로세스가 죽었다(N-142). 이제 `m.contains(k)`처럼 'Cannot change `g.?.m` while a call or a loop up the stack borrows `h.m`, ...'
+  panic이다. 문장의 나머지 부분에서 맵을 바꾸는 것(`g.m[k].xs.append(grow())`)은 그대로 된다.
+- 취소한 fiber의 `@deinit`이 panic하면 릴리스 빌드가 문구 없이 'unexpected 4'로 끝나고, 그 VM을 다시 쓰는 호스트는 다음 panic에서
+  abort했다(N-143). 이제 panic 문구와 trace가 나오고 VM을 이어 쓸 수 있다. trace를 만들지 못하는 panic도 문구는 보고한다.
+
 ## 평가 순서
 
 - 전역에서 닿는 리스트 · 맵을 제자리에서 바꾸는 호출은 인자 뒤에 자리를 찾는다(N-133). `R.m['a'] = f()`, `R.xs << f()`,
@@ -31,6 +37,9 @@
   갖고(위치도 같다) 스스로 닫는다. 보낸 스레드가 그 뒤 panic해도 닫히지 않고, 받은 스레드가 panic하면 닫힌다. 전에는 'Expected
   sendable: `File`. ...' 컴파일 오류였다. 사용자 `@send` 안에서 연 파일도 `f.@send(dst)`로 넘기면 받는 쪽 것이 된다. `Trap` · `Process` ·
   `Dir` · `Watcher`는 여전히 보낼 수 없고, `s.spawn(f, {file})`은 인자를 복사하므로 안 된다(결과로는 된다).
+
+- `type.runs_script(T)`: 컨테이너가 `T` 값에 프로그램의 코드(`hash`, 연산자, `@deinit`)를 부를 수 있는지 컴파일 타임에 답한다.
+  `type.drops_script(T)`: 값으로 받은 `T`를 버릴 때 프로그램의 `@deinit`이 도는지.
 
 ## 언어
 

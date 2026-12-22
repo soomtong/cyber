@@ -629,7 +629,7 @@ pub fn funcRunsScript(func: *cy.Func) bool {
 pub fn instanceRunsScript(func: *cy.Func) bool {
     // A method that returns a borrow of its receiver (`@index_addr`, `span`) is an access: recording it would last to
     // the end of the statement and stop `G[0].name = v` that it is part of. Such a method of a map hashes the key
-    // (`M[k]` of a key type with `hash`), which stays unrecorded (`docs/decisions/project_io_blocking_model.md`).
+    // (`M[k]` of a key type with `hash`), which `mapEntryRunsScript` covers.
     if (func.sig.scope_param_idx != cy.NullU8) return false;
     // The parent of a method is its overload group, under the type.
     var cur: ?*cy.Sym = func.parent;
@@ -643,8 +643,29 @@ pub fn instanceRunsScript(func: *cy.Func) bool {
     return false;
 }
 
+/// Whether `func` finds an entry of a map and returns a borrow of it, and can run code of the program for that: the
+/// `hash` and `==` of the key, and for `get_or_put` the `@deinit` of a value that is not put. Its receiver gets marks
+/// that hold only while the map looks for the entry (`sema_alias.markMapEntry`, N-142).
+pub fn mapEntryRunsScript(func: *cy.Func) bool {
+    if (func.sig.scope_param_idx == cy.NullU8) return false;
+    const put = std.mem.eql(u8, func.name(), "get_or_put");
+    if (!put and !std.mem.eql(u8, func.name(), "@index_addr")) return false;
+    var cur: ?*cy.Sym = func.parent;
+    while (cur) |sym| : (cur = sym.parent) {
+        if (sym.type == .chunk) return false;
+        const inst = sym.instance() orelse continue;
+        if (!sym.getRootChunk().is_builtin) return false;
+        const name = sym.name();
+        if (!std.mem.eql(u8, name, "Map") and !std.mem.eql(u8, name, "HashMap")) return false;
+        var path: TypePath = .{};
+        if (put) return instanceArgsRunScript(inst, &path);
+        return typeRunsScript(inst.params[0].asPtr(*cy.Type), &path);
+    }
+    return false;
+}
+
 /// The types being looked at, to stop at a type that contains itself (`Node` with a `?^Node` field).
-const TypePath = struct {
+pub const TypePath = struct {
     buf: [32]*cy.Type = undefined,
     len: usize = 0,
 };
@@ -658,7 +679,7 @@ fn instanceArgsRunScript(inst: *cy.Instance, path: *TypePath) bool {
 }
 
 /// Whether a method that a builtin template calls on a value of `t` can be code of the program.
-fn typeRunsScript(t: *cy.Type, path: *TypePath) bool {
+pub fn typeRunsScript(t: *cy.Type, path: *TypePath) bool {
     for (path.buf[0..path.len]) |seen| {
         if (seen == t) return false;
     }

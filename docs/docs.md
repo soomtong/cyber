@@ -5691,8 +5691,10 @@ for h.xs |x|:
   method can call (an operator such as `<` or `==`, an `@` function such as `@deinit`, `text`, `hash`, also through its
   fields) is recorded: `G[0].sort()` on a `[][]K` calls the `<` of `K`, which could change `G`. With builtin type
   arguments (`[]int`, `Map[str, int]`) or a type without such hooks it is not. A method that returns a borrow of its
-  receiver (`G[0]`, `M[k]`, `.span()`) is an access and is not recorded: the `hash` or `==` that `M[k]` calls must not
-  change `M`. A builtin call that suspends a [fiber](#fibers) or resumes one is recorded: while it waits, the other
+  receiver (`G[0]`, `M[k]`, `.span()`) is an access and is not recorded. `M[k]` and `M.get_or_put(k, v)` are recorded
+  only while the map looks for the entry: a `hash` or `==` of the key that changes `M` panics, and the rest of the
+  statement can change `M` (`M[k].xs.append(grow())`). A `hash` that suspends its fiber keeps such records of the whole
+  thread alive until it goes on. A builtin call that suspends a [fiber](#fibers) or resumes one is recorded: while it waits, the other
   fibers of the thread run. `G[0].await()` borrows `G[0]` until the future is done, so another fiber that does
   `G = {}` meanwhile panics; copy the future out first (`fut := G[0]`) when the list can change. `time.sleep`,
   `Future.await`, `Scope.join`, `Fiber.resume`, `Fiber.cancel` and the waits of `os` (a command, stdin, `Trap.wait`)

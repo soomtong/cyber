@@ -68,6 +68,18 @@ pub fn getDebugSymByPc(vm: *const cy.VM, pc: *anyopaque) ?cy.DebugSym {
     return res.chunk.buf.debugTable.items[res.idx];
 }
 
+/// The symbol of the site whose cancel pad starts at `pc` (`Thread.unwindFiber`).
+fn getCancelledSiteSym(vm: *const cy.VM, pc: *anyopaque) ?cy.DebugSym {
+    const table_idx = indexOfTableEntry(vm.debug_tables, pc) orelse return null;
+    const entry = vm.debug_tables[table_idx];
+    for (entry.chunk.buf.cancel_table.items) |site| {
+        if (site.pad == cy.bytecode.PcCancelPad.keep) continue;
+        if (@intFromPtr(entry.ptr + site.pad) != @intFromPtr(pc)) continue;
+        if (getDebugSymByPc(vm, entry.ptr + site.pc)) |sym| return sym;
+    }
+    return null;
+}
+
 pub fn getIndexOfDebugSym(vm: *const cy.VM, pc: *anyopaque) ?DebugSymIndex {
     const table_idx = indexOfTableEntry(vm.debug_tables, pc) orelse return null;
     const entry = vm.debug_tables[table_idx];
@@ -616,7 +628,9 @@ test "debug internals." {
 /// unwinding could have already freed reference values.
 pub fn compactToStackFrame(vm: *cy.VM, stack: []const cy.Value, frame: vmc.CompactFrame) !C.StackFrame {
     if (frame.pc) |pc| {
-        const sym = getDebugSymByPc(vm, pc) orelse {
+        // The return address of a frame of a cancelled fiber is the start of its cancel pad, which has no symbol of
+        // its own in a build without `trace` (N-143). The frame is where the fiber was suspended.
+        const sym = getDebugSymByPc(vm, pc) orelse getCancelledSiteSym(vm, pc) orelse {
             logger.trace("at pc: {*}", .{pc});
             return error.NoDebugSym;
         };

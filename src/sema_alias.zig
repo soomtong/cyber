@@ -388,6 +388,31 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             try checkWrite(c, place, node);
         }
     }
+    if (!script_ and scope_idx < args.len and scope_idx < nodes.len) {
+        if (callee) |func| {
+            if (cy.sema_call.mapEntryRunsScript(func)) try markMapEntry(c, &args[scope_idx], nodes[scope_idx], key);
+        }
+    }
+}
+
+/// Marks the map at `slot`, the receiver of `m[k]` or `m.get_or_put(k, v)`, for the `hash` and `==` of its key
+/// (`sema_call.mapEntryRunsScript`, N-142). The marks last to the end of the statement like those of any call that
+/// returns a borrow, but they hold only while a map looks for an entry (`core.cy` `@mark_map_scan`): the rest of the statement
+/// can change the map (`G.m[k].n = v`, `G.m[k].xs.append(size_of_g())`) as it can with another key type.
+fn markMapEntry(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node, key: usize) !void {
+    var ptr_slot: **ir.Expr = slot;
+    if (slot.*.code == .bitcast and slot.*.cast(.bitcast).expr.type.isRefPointer()) ptr_slot = &slot.*.cast(.bitcast).expr;
+    var place: *ir.Expr = undefined;
+    if (ptr_slot.*.type.kind() == .pointer) {
+        try holdPointer(c, ptr_slot, .initTemp(), node);
+        place = try c.ir.newExpr(.deref, ptr_slot.*.type.cast(.pointer).child_t, node, .{ .expr = ptr_slot.* });
+    } else if (slot.*.code == .address_of) {
+        place = slot.*.cast(.address_of).expr;
+    } else return;
+    const saved = c.mark_map_entry;
+    c.mark_map_entry = true;
+    defer c.mark_map_entry = saved;
+    try markArg(c, place, false, node, node, key, true);
 }
 
 /// Whether an argument after `arg` can replace the pointer that the borrow argument `arg` goes through: one that calls
@@ -1320,7 +1345,9 @@ fn mark3(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, by_local: bool, node: *ast.No
     const ex_res = if (ex) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
     const local_res = if (by_local) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
     const what = try sema_lit.semaString(c, text, node);
-    const args = try c.ir.allocArray(*ir.Expr, 5);
+    const entry_res = if (c.mark_map_entry) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
+    const args = try c.ir.allocArray(*ir.Expr, 6);
+    args[5] = entry_res.ir;
     args[0] = range[0];
     args[1] = range[1];
     args[2] = ex_res.ir;
@@ -2594,7 +2621,9 @@ fn markSliceBuffer(c: *cy.Chunk, slice: *ir.Expr, ex: bool, by_local: bool, unsu
     const ex_res = if (ex) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
     const local_res = if (by_local) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
     const what = try sema_lit.semaString(c, placeText(c, node), node);
-    const args = try c.ir.allocArray(*ir.Expr, 5);
+    const entry_res = if (c.mark_map_entry) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
+    const args = try c.ir.allocArray(*ir.Expr, 6);
+    args[5] = entry_res.ir;
     args[0] = range[0];
     args[1] = range[1];
     args[2] = ex_res.ir;

@@ -13,8 +13,8 @@ f()
 --panic: Cannot borrow `xs[0][0]` while a local borrows `v[0]` exclusively, which shares its memory.
 --
 --[trace]
---core:7400:16 @borrow_mark:
---    return {id=@borrow_push(addr, size, ex, local, what)}
+--core:7411:16 @borrow_mark:
+--    return {id=@borrow_push(addr, size, ex, local, what, entry)}
 --               ^
 --@MainPath():6:10 f:
 --    t := &xs[0][0]

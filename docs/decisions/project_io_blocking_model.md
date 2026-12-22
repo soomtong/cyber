@@ -163,7 +163,12 @@
   찾은 것: 훅 있는 타입의 `G[0].name = 'z'`도 panic(빌림을 돌려주는 호출의 기록이 문장 끝까지 남아 같은 문장의 대입과
   충돌). 그래서 `scope` 반환 메서드는 기록하지 않는다. 필드 이름 `text` · `hash`를 훅으로 보던 것(함수 sym만), 사용자 템플릿
   인스턴스(`Box[str]`)의 자기 훅을 놓치던 것도 고쳤다. 비용: 훅 있는 `[]K`의 `G[i].n` 읽기는 기록이 붙지 않는다.
-  남은 구멍: `M[k]`가 부르는 키의 `hash` · `==`가 `M`을 바꾸는 경우. N-6의 남은 꼴: 구조체 · option · `if` 식에 감싼 span,
+  `M[k]` · `M.get_or_put(k, v)`가 부르는 키의 `hash` · `==`가 `M`을 바꾸는 경우(N-142)는 2026-12-23에 막았다: 기록을 남기되
+  맵이 자리를 찾는 동안만 유효하다(`sema_alias.markMapEntry`, `core.cy` `@mark_map_scan`이 크기 0인 기록을 넣는다).
+  `get_or_put`이 버리는 값의 `@deinit`도 그 안에서 돈다. 남은 한계: `hash` 안에서 suspend한 fiber가 있으면 다른 맵의 문장도
+  '찾는 중'으로 보여 거짓 panic이 날 수 있다(어느 맵의 찾기인지 구분하지 않는다). 결과를
+  숨은 지역에 담아 기록을 일찍 끝내는 방식은 버렸다: `h.m[k].append(f())`가 `f` 앞에서 자리를 찾게 되어 새 구멍이 된다.
+  N-6의 남은 꼴: 구조체 · option · `if` 식에 감싼 span,
   `&G.span()[0]`(`anchorOf`가 호출을 따라가지 않음), `for G.span() |x|`(`markLoop`). `List[int]` 같은 흔한 호출은 비용이 없다. N-6: `scope` 호출이 돌려준 값을 인자로 넘기면
   그 receiver 자리를 바깥 호출 동안 기록한다(`sema_alias.scopeReceiver`). 곁고침: `endCallMarks`가 void 결과에 `ir`를
   비워 두어, 기록이 붙은 `@set_index`에서 `semaAssignToIndexStmt`가 segfault.

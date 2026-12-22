@@ -1,4 +1,5 @@
 use t 'test'
+use meta
 use os
 use time
 
@@ -66,11 +67,22 @@ fn read_when_written(path str) -> str:
         time.sleep(time.millis(10))
     return ''
 
--- The handle number that the second of two new files gets: it grows when an earlier one was left open.
+-- Whether every handle to the file at `path` is closed. On Windows a file with an open handle can not be removed.
+-- Elsewhere the second of two new files gets the number `first` again, which grows when an earlier one was left open.
+fn all_closed(path str, first int) -> !bool:
+    #if meta.system() == .windows:
+        os.remove_file(path) !else return false
+        return true
+    #else:
+        return next_fd(path)! == first
+
 fn next_fd(path str) -> !int:
-    a := os.open_file(path)!
-    b := os.open_file(path)!
-    return int(b.fd)
+    #if meta.system() == .windows:
+        return 0
+    #else:
+        a := os.open_file(path)!
+        b := os.open_file(path)!
+        return int(b.fd)
 
 dir := os.make_temp_dir('cy-send')!
 os.write_file(dir + '/in', 'abcdef')!
@@ -104,10 +116,12 @@ g.close()
 for 0..3 |i|:
     _ = spawn panic_with(os.open_file(dir + '/in')!, '%{dir}/done%{i}')
     t.eq(read_when_written('%{dir}/done%{i}'), 'x')
+closed := false
 for 0..500:
-    if next_fd(dir + '/in')! == before: break
+    closed = all_closed(dir + '/in', before)!
+    if closed: break
     time.sleep(time.millis(10))
-t.eq(next_fd(dir + '/in')!, before)
+t.eq(closed, true)
 os.remove_dir_all(dir)!
 
 --cytest: pass

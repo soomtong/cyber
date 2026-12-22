@@ -1446,6 +1446,15 @@ fn borrowOverlap(m: cy.thread.BorrowMark, addr: usize, size: usize) bool {
     return addr < m.addr + m.size and m.addr < addr + size;
 }
 
+/// Whether a map of the thread looks for an entry with a `hash` or `==` of the program, which holds a mark of size 0
+/// meanwhile (`core.cy` `@mark_map_scan`).
+fn mapScans(t: *cy.Thread) bool {
+    for (t.borrow_marks.items) |m| {
+        if (m.size == 0) return true;
+    }
+    return false;
+}
+
 /// Records that a call, a loop or a local borrows the place at `addr`, reached through a global or a reference. An
 /// exclusive borrow can not overlap another borrow, and a shared one can not overlap an exclusive one.
 pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
@@ -1456,9 +1465,12 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     const local = t.param(bool);
     const str = t.param(cy.heap.Str);
     const what = borrowWhat(t, &str);
-    for (t.borrow_marks.items) |m| {
+    const entry = t.param(bool);
+    // A mark for the lookup of an entry (`m[k]`) checks nothing itself: the statement did not before N-142.
+    for (if (entry or size == 0) t.borrow_marks.items[0..0] else t.borrow_marks.items) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
         if (!ex and !m.ex) continue;
+        if (m.entry and !mapScans(t)) continue;
         const same = std.mem.eql(u8, what, m.what);
         if (ex) {
             if (m.local) {
@@ -1477,7 +1489,7 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     }
     const id = t.next_borrow_mark;
     t.next_borrow_mark += 1;
-    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .local = local, .what = what });
+    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .local = local, .entry = entry, .what = what });
     ret.* = id;
     return C.RetOk;
 }
@@ -1516,6 +1528,7 @@ pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
     const what = borrowWhat(t, &str);
     for (t.borrow_marks.items) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
+        if (m.entry and !mapScans(t)) continue;
         if (m.local) {
             if (std.mem.eql(u8, what, m.what)) {
                 return t.ret_panic_fmt("Cannot change `{}` while a local borrows it: the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what)});

@@ -220,6 +220,8 @@ pub const Chunk = struct {
     /// `sema_call.semaOpAssignMethodOn`). Its calls are in hidden locals already, and the IR can be dropped, so the
     /// analysis adds no statement for its keys.
     place_trial: bool = false,
+    /// Whether the marks being made hold only while a map looks for an entry (`sema_alias.markMapEntry`).
+    mark_map_entry: bool = false,
     /// The hidden locals of the marks of the call that is being analyzed (`sema_alias.endCallMarks`).
     call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
     /// The marks of places behind a reference that a local keeps a borrow of (`r := &a.*[0]`), until no local

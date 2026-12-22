@@ -1501,7 +1501,7 @@ N-137(전역 필드의 `&&self` 메서드가 suspend한 채 fiber가 취소되�
 4. trait 메서드가 돌려준 span의 순회(`for d.items() |x|`, N-43의 남은 것). 표시하려면 trait 객체의 대상 크기를 VM에서 찾아야 해 한계로
    두었다(`project_alias_exclusivity.md` "마감 판정"). 반복문 안에서 다른 이름으로 그 객체의 리스트를 바꾸면 해제된 버퍼를 읽는다(실행
    확인: `docs/study/repro/n43_trait_span_for.cy`가 `30`을 찍은 뒤 'Segmentation fault at address 0xaaaaaaaaaaaaaaa6', 종료 134).
-5. 사용자 `@send`가 만든 자원의 소유(N-126, 열림, 설계). 보내는 스레드의 정리가 받는 쪽이 쥔 fd를 닫을 수 있다. 메모리가 아니라 fd
+5. 사용자 `@send`가 만든 자원의 소유(N-126, 0.5.13에서 열림. 그 뒤 `File.@send`로 `File`은 고쳤고 `Trap`은 남음). 보내는 스레드의 정리가 받는 쪽이 쥔 fd를 닫을 수 있다. 메모리가 아니라 fd
    번호의 재사용 문제다([07](07-coroutines-concurrency.md), 기록 인용).
 6. 평가 순서의 틈. borrow를 돌려주는 인자가 받는 쪽 참조를 바꾸면 제자리 호출의 값이 옛 객체로 간다(N-136, 6.12 `33_arg_view_swap.cy`, 실행
    확인: 값 유실, 메모리 오류는 보지 못함). 취소된 fiber가 꺼내 둔 전역 값을 돌려놓지 않는다(N-137, 기록 인용). 0.5.13에서는 인자가 `^T`

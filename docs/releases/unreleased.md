@@ -14,6 +14,8 @@
   프로세스가 죽었다. 입력이 끝날 때마다 전역을 소멸했기 때문이다. 이제 전역은 지역처럼 세션이 끝날 때까지 산다. 세션 전역의
   `@deinit`은 지역처럼 돌지 않는다. panic은 전역의 값도 해제하고, 그 뒤에 쓰면 'Cannot use the global `xs`: an earlier panic
   freed its value. Declare it again, and the functions that use it.' panic이다.
+- 프로그램 끝의 순환 panic('Reference cycle: ...')이 아직 도는 spawn 스레드를 먼저 멈춘다(N-124). 전에는 await하지 않은 future의 스레드가
+  `os.Process`의 `wait` · `read_line`에서 기다리는 동안 그 자원을 해제해 프로세스가 크래시했다. `os.Watcher`도 같은 정리를 거친다.
 - 세션이 아닌 VM에서 앞 eval이 불러온 모듈의 힙 값 전역을 다음 eval이 쓰면 해제된 메모리를 읽던 것이 같은 panic이 됐다.
 
 ## 평가 순서

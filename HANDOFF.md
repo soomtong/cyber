@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-138, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-139, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -12,13 +12,14 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 ## 현재 브랜치
 
 `master`. 최근 릴리스 0.5.13(2026-12-22, 태그 `adade453`, `build-670-adade45`, Latest, 기록은 `project_fork_release_ci.md` 끝).
-그 뒤 변경은 `docs/releases/unreleased.md`에 모은다(N-133 · N-134). push는 지시 때만.
+그 뒤 변경은 `docs/releases/unreleased.md`에 모은다(N-124 · N-133 · N-134). push는 지시 때만.
 
 ## 현재 상태
 
 - tars-agent는 0.5.13으로 올림(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
   `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - N-124(2026-12-22, push 안 함): 프로그램 끝의 순환 panic이 spawn 스레드를 멈춘 뒤 힙과 자원을 정리(`VM.checkCycles`)
   - N-133 · N-134(2026-12-22, push 안 함): 제자리 호출(`R.xs << f()`)이 인자 뒤에 자리를 찾음(`sema_move.finishGlobalTake`), 전역을
     선언 역순으로 소멸하고 소멸한 전역을 쓰면 panic(`vm.zCheckGlobal`), REPL의 힙 값 전역이 세션 끝까지 삶(전에는 'Double free')
   - 클로저 타입 오류 문구(2026-12-22): `Closure[F]`로 이름을 바꾸는 안은 검토 끝에 버림. `Func[F]`는 클로저 전용이 아니라
@@ -57,7 +58,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] MIR 2단계 잔여(작음): 인라인 몸체 안 호출의 인자 칸 배치, 컴파일 시간(`setSiteLayout` · `Type.size` · 합치기), `bc_emit.zig`의
   트리 시절 구조(`GenValue`, `Proc`당 `Block`, `bc_local_map`). 3단계(데이터 흐름, 이동 · drop 정리)는 계획
   `docs/specs/2026-12-14-mid-ir-plan.md` 4절, 시작 전 7절 2 · 3을 사용자에게 묻는다
-- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-124 · N-126, 평가 순서 N-80 · N-81 · N-136 · N-137, 한계 N-135 · N-138, cancel 누수
+- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-126, 평가 순서 N-80 · N-81 · N-136 · N-137, 한계 N-135 · N-138 · N-139, cancel 누수
   N-65 · N-69 · N-71, 누수 N-83 · N-125
 - [ ] 후보(미재현, N-100 리뷰): `callFunc`가 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면 pc가 `unreachable`에 닿을 수 있음
 
@@ -110,7 +111,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 - 한도 아래 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'(큰 리터럴은 2026-12-22에 풀었다, N-127,
   `project_compiler_limits.md` 끝 절)
-- N-124 `procOp`의 raw `*CmdProc`(N-60의 `Process` 판, 코드 읽기), N-125 시작 안 된 `Thread` 누수, N-126 `@send`가 만든 자원의
+- N-125 시작 안 된 `Thread` 누수, N-126 `@send`가 만든 자원의
   소유(`File` · `Trap`에 owner를 옮기는 `@send`)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성

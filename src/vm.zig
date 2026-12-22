@@ -718,6 +718,10 @@ pub const VM = struct {
         const check = try t.check_memory();
         if (check.num_cyc_objects == 0) return;
 
+        // A thread whose future was not awaited can still run. As in `Thread.handleInterrupt`, it stops before the
+        // cleanups free the `Process` or `Watcher` that it uses (N-124).
+        self.stopSpawnedThreads();
+
         if (t.allocCycleMsg(t.alloc, "after the program ended")) |msg| {
             t.c.panic_payload = (@as(u64, @intCast(@intFromPtr(msg.ptr))) & 0xffffffffffff) | (@as(u64, msg.len) << 48);
             t.c.panic_type = vmc.PANIC_MSG;

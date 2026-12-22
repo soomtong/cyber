@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.12-dev 655-50ad04d</div>
+    <div class="sub-title">v0.5.12-dev 667-a0cc88d</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1234,7 +1234,7 @@ xs[0], xs[1] = xs[1], xs[0]
 </code></pre>
 <p>Each side has the same number of items: '2 places take 2 values, found 3.' The places of <code>=</code> are variables, fields and elements, the names of <code>:=</code> are new variables. A value that can not be copied (<code>NoCopy</code>, such as <code>Array</code>) moves, as in a single assignment. A literal takes the type of its place (<code>i, j = 0, 1</code> for <code>i32</code> variables). Compound assignments (<code>+=</code>) take one variable. A function returns one value, so <code>q, r := divmod(7, 2)</code> is an error: the right side has one value.</p>
 <p>A one-line body (<code>if c: a, b = b, a</code>) holds a multiple assignment. Inside an argument list or a literal, a <code>,</code> ends a one-line body instead and starts the next item, also when the list goes over lines: <code>run(fn(): note('a'), 2)</code>, <code>H{f=fn(): note('h'), n=1}</code>, <code>add(o ?else: panic('none'), 2)</code>. A lambda there that assigns more than one value is written with an indented body; <code>run(fn(): a, b = b, a)</code> is the parse error 'A <code>,</code> in an argument list ends the one-line body of a lambda before it. Write the body as an indented block to assign more than one value.'</p>
-<p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function. A source, each module and each string given to <code>cy.eval</code> on its own, can be at most 16 MiB (16777215 bytes); a longer one is the error 'The source is N bytes. A source can be at most 16 MiB ...'. Expressions and statements can nest at most 256 levels: each operand, argument, parenthesis and block is a level, and so is each operator of a chain such as <code>a + b + c</code> or link of <code>s.trim().lower()</code>. Deeper code is the error 'The code nests too deeply. ...'. Hold inner parts in local variables or move them into functions. A value type (a struct, a vector <code>[N]T</code>, an option, a result or a choice) can be at most 65535 bytes: <code>[8191]int</code> and <code>[65535]byte</code> are the largest vectors. A larger type is the error 'The type <code>X</code> is too large: N bytes. ...'. A list, map or set literal has no such limit: elements past 65535 bytes go into a list on the heap, so a script can carry a table of 100000 constant entries (elements that call functions compile more slowly, and a large literal in the body of a loop can pass the branch limit above). Two kinds of literal keep the 65535-byte limit: a span literal kept in a local (<code>sp := [&]int{...}</code>, the error 'A span literal kept in a local holds its elements in the function frame ...'), whose elements live in the frame, and a literal of elements that can not be copied (<code>Array[Array[int]]{...}</code>, the error 'The literal has N elements of <code>T</code>. A literal of elements that can not be copied holds them in the function frame ...'). A choice can have at most 256 cases. The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB; more is the error 'The function's locals and temporaries are too large. ...'. A lambda can capture only the locals in the first 32768 of those slots; capturing one after them is the error 'A lambda can capture only the locals in the first 32768 slots of a function frame. ...'. Keep large data in a slice (<code>[]T</code>), which lives on the heap.</p>
+<p>A function body, including the main block, can hold at most 256 locals. Parameters and the hidden temporaries the compiler creates count towards that limit. A function signature can have at most 255 parameters and a struct at most 255 fields. A single branch (the body of a loop, an <code>if</code> or a <code>switch</code> case) can span at most 32767 bytecode slots, roughly 8000 simple statements; a plain <code>if</code> body without <code>else</code> can span 65535. Exceeding a limit is a compile error. Move part of a long body into another function. A source, each module and each string given to <code>cy.eval</code> on its own, can be at most 16 MiB (16777215 bytes); a longer one is the error 'The source is N bytes. A source can be at most 16 MiB ...'. Expressions and statements can nest at most 256 levels: each operand, argument, parenthesis and block is a level, and so is each <code>and</code> or <code>or</code> of a chain and each link of <code>s.trim().lower()</code>. A chain of arithmetic or bitwise operators such as <code>a + b + c</code> is not: it can have about 990 operands, the limit of the parser. A chain whose operators call functions (<code>str</code> <code>+</code>, an operator method) also keeps a hidden temporary for each operator and stops at the locals limit, about 250 operands. Deeper code is the error 'The code nests too deeply. ...'. Hold inner parts in local variables or move them into functions. A value type (a struct, a vector <code>[N]T</code>, an option, a result or a choice) can be at most 65535 bytes: <code>[8191]int</code> and <code>[65535]byte</code> are the largest vectors. A larger type is the error 'The type <code>X</code> is too large: N bytes. ...'. A list, map or set literal has no such limit: elements past 65535 bytes go into a list on the heap, so a script can carry a table of 100000 constant entries (elements that call functions compile more slowly, and a large literal in the body of a loop can pass the branch limit above). Two kinds of literal keep the 65535-byte limit: a span literal kept in a local (<code>sp := [&]int{...}</code>, the error 'A span literal kept in a local holds its elements in the function frame ...'), whose elements live in the frame, and a literal of elements that can not be copied (<code>Array[Array[int]]{...}</code>, the error 'The literal has N elements of <code>T</code>. A literal of elements that can not be copied holds them in the function frame ...'). A choice can have at most 256 cases. The parameters, locals and temporaries of one function can take at most 65535 slots of 8 bytes, about 512 KiB; more is the error 'The function's locals and temporaries are too large. ...'. A lambda can capture only the locals in the first 32768 of those slots; capturing one after them is the error 'A lambda can capture only the locals in the first 32768 slots of a function frame. ...'. Keep large data in a slice (<code>[]T</code>), which lives on the heap.</p>
 <a href="#syntax">^topic</a>
 <h3 id="var-declaration"><code>var</code> declaration. <a href="#var-declaration">#</a></h3>
 <p>When a local variable is declared with <code>var</code>, a type specifier is required. <code>var a = 123</code> is an error that points to <code>a := 123</code>: 'Expected variable type. Write <code>a := 123</code> to infer the type, or <code>var a T = 123</code>.'
@@ -3216,6 +3216,12 @@ fn (^Node) inc(n int)
 fn (Ptr[Node]) inc(n int)
 </code></pre>
 <p>It's recommended to use a borrow for the receiver unless there is a good reason not to.</p>
+<p>An operator or an index method (<code>`+`</code>, <code>@index</code>) can not take the receiver by pointer, because <code>p + 1</code> and <code>p[i]</code> are the pointer's own.</p>
+<p>The receiver names the type itself, or a template with empty brackets (<code>fn (&Box[]) get() -> T</code>) for all of its instances. Another type does not take a method:</p>
+<pre><code class="language-cy">fn (&Box[int]) get() -> int:    --> CompileError: `get` can not be declared for `Box[int]`, a single instance of a template. Declare it for all of them with `Box[]`.
+fn (&Dyn[Shape]) twice():       --> CompileError: `twice` can not be declared for `Dyn[Shape]`. Declare a default method in the trait, or a function that takes a `&Dyn[Shape]`.
+fn (&[]int) total() -> int:     --> CompileError: `total` can not be declared for `[]int`. A method or a member is declared for the name of a type, in the module that declares the type. Declare a function that takes the value instead.
+</code></pre>
 <p>A method that takes the receiver by value can be called through a borrow: <code>p.val()</code> with <code>p &P</code> or <code>p &&P</code> passes a copy of <code>p.*</code>. A value that can not be copied (<code>NoCopy</code>) is not copied out of the borrow: 'The method takes the receiver <code>R</code> by value, and it can not be copied out of the borrow. Declare the receiver as <code>&R</code>.' The same holds for an operator method, such as the <code>@slice</code> of a span: <code>s[1..]</code> with <code>s &&[&]int</code>.</p>
 <a href="#custom-types">^topic</a>
 <h3 id="choosing-a-receiver">Choosing a receiver. <a href="#choosing-a-receiver">#</a></h3>
@@ -4144,6 +4150,11 @@ fn count(n int, word str) -> str:
     return if (n == 1) '1 %{word}' else '%{n} %{word}s'
 </code></pre>
 <p>An <code>else none</code> makes it an option, also without a target type, such as in a lambda: <code>|s| if (s.len() > 3) s else none</code> returns a <code>?str</code>.</p>
+<p>A branch that does not return, such as <code>panic(...)</code> or <code>os.exit(1)</code>, gives no type. The result has the type of the other branch:</p>
+<pre><code class="language-cy">port := if (args.len() < 2) panic('no port') else int.parse(args[1])!
+</code></pre>
+<p>A <code>switch</code> expression does the same: <code>case 0 => panic('zero')</code> takes the type of the cases that give a value.</p>
+<p>An expression of type <code>never</code> has no value, so it can not be an operand (<code>1 + panic('x')</code>) or be converted (<code>int(panic('x'))</code>). Only the right side of a comparison of simple values (<code>1 < panic('x')</code>) and of <code>and</code>, <code>or</code> and <code>?else</code> can be one.</p>
 <p><code>?else</code> binds tighter than the <code>else</code> of an <code>if</code> expression, so it goes with one branch. For the whole <code>if</code>, put it in parentheses:</p>
 <pre><code class="language-cy">n := (if (args.len() > 0) parse_n(args[0]) else ask()) ?else os.exit(1)
 k := if (args.len() == 1) parse_n(args[0]) ?else os.exit(1) else 10
@@ -5486,7 +5497,21 @@ fn first(r &&Foo):
 </code></pre>
 <p>Copies of one exclusive borrow (<code>r2 := r</code>) point to the same value and do not conflict with each other. A borrow that is assigned to <code>_</code> ends with its statement (<code>_ = r.add(1)</code>).</p>
 <p>A borrow into one field is no conflict with an exclusive use of another field: inside <code>for self.xs |x|:</code> the body can call <code>self.names.append(x)</code>.</p>
-<p>An assignment to a place of a managed type evaluates the place once, after the right side, and writes the new value before it deinitializes the old one. A call in the place runs once (<code>v[next()] = x</code>, <code>v[next()].name = s</code>, <code>pick().* = x</code>), and an old value's <code>@deinit</code> that suspends and is cancelled leaves the new value in the place. The same holds for a global (<code>G = v</code>) and for a member that was moved out and is assigned again: the old value's <code>@deinit</code> sees the new value in the global, and a write to the global inside it is the one that stays.</p>
+<p>An assignment evaluates the indexes and keys of its place first, then the right side, and then finds the place: <code>xs[i()].n = f()</code> calls <code>i</code>, then <code>f</code>, and stores into the <code>xs</code> that <code>f</code> leaves. So a right side that replaces the object or the list on the left is safe, and the value goes to the new one:</p>
+<pre><code class="language-cy">type Conf:
+    n int
+
+global C ^Conf = ^Conf{n=1}
+
+fn reload() -> int:
+    C = ^Conf{n=100}
+    return 7
+
+C.n = reload()
+print(C.n)  -- 7, in the new object
+</code></pre>
+<p><code>x op= y</code> stores the result the same way. A number is read before <code>y</code> runs. A <code>str</code> or a list is read by <code>+</code> itself, after <code>y</code>.</p>
+<p>An assignment to a place of a managed type evaluates the place once and writes the new value before it deinitializes the old one. A call in the place runs once (<code>v[next()] = x</code>, <code>v[next()].name = s</code>, <code>pick().* = x</code>), and an old value's <code>@deinit</code> that suspends and is cancelled leaves the new value in the place. The same holds for a global (<code>G = v</code>) and for a member that was moved out and is assigned again: the old value's <code>@deinit</code> sees the new value in the global, and a write to the global inside it is the one that stays.</p>
 <p>An assignment that destructs the old value needs exclusive access too. This is the case when the type of the local, the field or the element is managed (an array, a <code>str</code>, a struct that has such a field). The conflict is a borrow that points into a buffer of the old value, and a loop over it. A borrow of the place itself (<code>&x</code>, <code>&g.xs</code>) stays valid and reads the new value, and so does a borrow of a value that is not managed:</p>
 <pre><code class="language-cy">g := Foo{xs={1, 2, 3}}
 s := &g.xs[0]
@@ -5768,6 +5793,18 @@ a reference past this block, which checks the place only while the block runs. D
 for the borrow, or keep a reference (<code>^T</code>) instead of a borrow.' The same goes for an option or a struct of the outer
 block that takes it (<code>out = r</code> of <code>var out ?&str</code>, <code>w = W{p=r}</code>, <code>out = if (c) r else r</code>). A loop that walks a list of <code>^Node</code> keeps the
 cursor as a reference: <code>var cur ^Node = n</code>, then <code>cur = cur.next.?</code>, not <code>cur = &cur.next.?.*</code>.</li>
+<li>The record of a <code>for</code> loop ends with the loop, so a local declared before it can not keep the capture of a loop
+over a place behind a reference, or a part of it:<pre><code class="language-cy">p := ^[]str{'a', 'bbb'}
+var best ?&str = none
+for p.* |&x|:
+    if x.len() > 1:
+        best = x  -- CompileError
+</code></pre>
+The message is '<code>best</code> would keep a borrow of a loop capture past the loop, which checks the place behind a
+reference only while the loop runs. Borrow the place before the loop and iterate that (<code>l := &p.*</code>, then
+<code>for l |&x|:</code>), or keep a copy of the value.' With <code>l := &p.*</code> and <code>for l |&x|:</code> the record lasts until the last use of
+<code>best</code>. A lambda can not capture such an <code>x</code> either ('A lambda can not capture <code>x</code>, which borrows a place that a
+global or a reference holds: ...').</li>
 <li>The path to the place is read again after the statement, so it can have fields, <code>.*</code> and <code>.?</code> but not an index or a
 call before the last reference: <code>r := &hs[0].xs[0]</code> is the compile error '<code>hs[0].xs[0]</code> borrows a place behind a
 reference that is read with a call or an index, and a local keeps the borrow. Keep the reference in a local first
@@ -6894,6 +6931,7 @@ print(gen)
 --> Generator[fn()->int]
 </code></pre>
 <p><code>yield</code> pauses the current generator and returns a value back to the call site of <code>Generator.next</code>.</p>
+<p>The type argument is the function type, not the type of the values: <code>Generator[int]</code> is '<code>Generator</code> takes a function type, such as <code>Generator[fn() -> int]</code>. Found <code>int</code>.' <code>Func</code> and <code>OpaqueFunc</code> report the same.</p>
 <a href="#concurrency">^topic</a>
 <h3 id="generator-rules">Generator rules. <a href="#generator-rules">#</a></h3>
 <p>A generator outlives the call that created it, so its parameters (including a method's receiver) can not be borrow types such as <code>&T</code>, <code>[&]T</code>, <code>?&T</code> or a struct that holds a borrow. Pass a value or a <code>^T</code> pointer instead:</p>
@@ -7297,7 +7335,17 @@ fn less(a Shape, b Shape):
     return a.area() < b.area()
 </code></pre>
 <p>When a function parameter contains a trait type, the function becomes generic. The function is then specialized by the call site arguments.</p>
-<p><code>Any</code> can not be the type of a function parameter: <code>fn show(x Any)</code> called with <code>show(1)</code> is the compile error 'Expected type <code>Any</code>. Found <code>int</code>.' Use an inferred parameter instead, <code>fn show(x %T)</code>, see <a href="#function-templates" title="">Function templates</a>.</p>
+<p><code>Any</code> only constrains a template parameter. A value has no type <code>Any</code>, so a parameter, a return type, a variable or a field of it is a compile error: <code>fn show(x Any)</code> is '<code>Any</code> is not the type of a value. It can not be the type of a parameter. It only constrains a template parameter, such as <code>[T Any]</code>. A function parameter of any type is written <code>x %T</code>.' Use an inferred parameter instead, <code>fn show(x %T)</code>, see <a href="#function-templates" title="">Function templates</a>.</p>
+<p>A trait and <code>Dyn[Shape]</code> have no size of their own either. A trait can be the type of a parameter of a named function, which makes the function generic, but not of a lambda parameter, a function type, a return type or a variable. <code>Dyn[Shape]</code> is always used behind a reference or a borrow:</p>
+<pre><code class="language-cy">fn grow(s Dyn[Shape]) -> int:       --> CompileError: The type `Dyn[Shape]` has no size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+fn pick(n int) -> Shape:            --> CompileError: The trait `Shape` is not the type of a value. It can not be a return type. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+fn total(s &Dyn[Shape]) -> float:   -- any shape, dispatched at run time
+</code></pre>
+<p>None of them can be a type argument of a container either, and a reference, a borrow or a pointer to <code>Any</code> or to a trait has no value. In a trait <code>Self</code> is the trait, so a method that takes another value of it is declared with <code>&Dyn[Shape]</code>, not <code>&Self</code>. A list of different shapes holds references to them:</p>
+<pre><code class="language-cy">fn show(m Map[str, Any]):           --> CompileError: `Any` is not the type of a value. It can not be held by `Map[str, Any]`. It only constrains a template parameter, such as `[T Any]`.
+fn sum(xs []Shape) -> float:        --> CompileError: The trait `Shape` is not the type of a value. It can not be held by `[]Shape`. Use a reference `^Dyn[Shape]`.
+fn sum(xs []^Dyn[Shape]) -> float:  -- shapes of different types
+</code></pre>
 <p>A type template is not a generic type: <code>fn size(c MyContainer)</code> is a compile error. Use an inferred parameter instead, which also works when the template is composed (<code>?MyContainer[%T]</code>):</p>
 <pre><code class="language-cy">fn size(c MyContainer[%T]) -> int:
     return type.size(type.of(c))

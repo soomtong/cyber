@@ -116,6 +116,13 @@
 - 고침(N-131): 세션(`persist_main`, REPL)에서 `fn f(x Set[Any])`처럼 템플릿을 펼치다 실패한 입력 다음에는 관계없는 유효한
   입력도 한 번 'The template could not be expanded with these arguments because of an earlier error.'로 실패했다.
 
+- 깨지는 변경(N-132): `Any` · trait · `Dyn[T]`를 core 컨테이너의 타입 인자로 쓰면(`[]Any`, `Map[str, Shape]`, `[&]Dyn[Shape]`,
+  `Set` · `Array` · `Future` 등) 선언에서 컴파일 오류다: '`Any` is not the type of a value. It can not be held by `Map[str, Any]`.
+  ...'. `Any` · trait은 `^T` · `&T` · `Ptr[T]`로도 못 쓴다('It can not be the target of a reference. Use a reference `^Dyn[Shape]`
+  ...'). 전에는 부르지 않는 함수나 필드에서 통과했고, 맞는 값이 없는데도 쓰는 자리에서야 'Expected argument `^Shape`, found
+  `^Sq` ...' 같은 오류가 났으며 `[]Shape{Sq{w=1}}`는 컴파일러가 'TODO: .generic_trait size'로 panic했다. `^Dyn[Shape]`와
+  `[]^Dyn[Shape]`는 그대로다. trait 선언 안의 `&Self` · `[]Self`도 오류다(`Self`가 trait 자신이라 어떤 타입도 구현할 수 없었다). `&Dyn[Shape]`를 쓴다.
+
 ### 클로저 · 메모리
 
 - `Func` 파라미터나 지역을 직접 캡처한 람다가 pinned closure(`OpaqueFunc`)가 되어 함수 밖으로 돌려줄 수 없었다:

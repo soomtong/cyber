@@ -7418,6 +7418,13 @@ fn pick(n int) -> Shape:            --> CompileError: The trait `Shape` is not t
 fn total(s &Dyn[Shape]) -> float:   -- any shape, dispatched at run time
 ```
 
+None of them can be a type argument of a container either, and a reference, a borrow or a pointer to `Any` or to a trait has no value. In a trait `Self` is the trait, so a method that takes another value of it is declared with `&Dyn[Shape]`, not `&Self`. A list of different shapes holds references to them:
+```cy
+fn show(m Map[str, Any]):           --> CompileError: `Any` is not the type of a value. It can not be held by `Map[str, Any]`. It only constrains a template parameter, such as `[T Any]`.
+fn sum(xs []Shape) -> float:        --> CompileError: The trait `Shape` is not the type of a value. It can not be held by `[]Shape`. Use a reference `^Dyn[Shape]`.
+fn sum(xs []^Dyn[Shape]) -> float:  -- shapes of different types
+```
+
 A type template is not a generic type: `fn size(c MyContainer)` is a compile error. Use an inferred parameter instead, which also works when the template is composed (`?MyContainer[%T]`):
 ```cy
 fn size(c MyContainer[%T]) -> int:

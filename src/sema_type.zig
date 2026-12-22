@@ -127,6 +127,8 @@ pub fn resolve_custom_type(c: *cy.Chunk, decl: *ast.CustomTypeDecl, opt_variant:
     try sema_resolve.pushSymResolveContext(c, @ptrCast(type_sym), null);
     defer sema_resolve.popResolveContext(c);
 
+    if (opt_variant) |variant| try requirePointee(c, variant, @ptrCast(decl));
+
     log.tracev("Invoke type loader for: {s}", .{bind_name});
     const binding = src_c.host_types.get(bind_name) orelse {
         return c.reportErrorFmt("Failed to load custom type `{}`.", &.{v(bind_name)}, @ptrCast(decl));
@@ -985,6 +987,8 @@ pub fn resolveStructType(c: *cy.Chunk, struct_t: *cy.types.Struct, node: *ast.No
     } else {
         decl = sym.decl.?.cast(.struct_decl);
     }
+    // Before the impls: `AsSpan[T]` asks for `[&]T`, which would report itself instead of the type that was written.
+    if (sym.instance) |inst| try requireHeldTypes(c, inst, @ptrCast(decl));
     try resolve_type_impls(c, &struct_t.base, decl.impls.slice());
     {
         // An unresolved struct does not free its impls.
@@ -1567,7 +1571,7 @@ pub const param_type_what = "the type of a parameter";
 /// variable of one has no layout (N-101, N-102). A trait as the type of a parameter of a named function is not checked
 /// here, it makes the function generic.
 pub fn requireValueType(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *ast.Node) !void {
-    if (type_.kind() != .dyn_trait and type_.kind() != .generic_trait and type_.id() != bt.Any) return;
+    if (!isValueless(type_)) return;
     // The compile-time functions of `meta` (`access`, `eval`, `field_default`) declare `-> Any`.
     if (type_.id() == bt.Any and node.type() == .ident and std.mem.eql(u8, node.as_name(), "Any") and c.compiler.chunks.items[node.src()].is_builtin) return;
     const name = try c.sema.allocTypeName(type_);
@@ -1580,6 +1584,54 @@ pub fn requireValueType(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *
             return c.reportErrorFmt("`Any` is not the type of a value. It can not be {}. It only constrains a template parameter, such as `[T Any]`.{}", &.{v(what), v(hint)}, node);
         },
     }
+}
+
+/// `^T`, `&T` and `Ptr[T]` point to a value: no value has the type `Any` or a trait (N-132). `Dyn[Shape]` is what a trait
+/// reference points to. The loader of `&&T` reports a trait (`core.zig` `createExBorrowType`).
+fn requirePointee(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node) !void {
+    const template = inst.data.sym.template;
+    const what = if (template == c.sema.ref_tmpl)
+        "the target of a reference"
+    else if (template == c.sema.borrow_tmpl or template == c.sema.ex_borrow_tmpl)
+        "the target of a borrow"
+    else if (template == c.sema.ptr_tmpl)
+        "the element of a pointer"
+    else
+        return;
+    const child_t = inst.params[0].asPtr(*cy.Type);
+    if (child_t.kind() == .dyn_trait) return;
+    if (child_t.kind() == .generic_trait and template == c.sema.ex_borrow_tmpl) return;
+    try requireValueType(c, child_t, what, inst.siteIn(c.compiler) orelse fallback);
+}
+
+/// The struct templates of core (`Slice`, `Map`, `Set`, `Future`, ...) hold values of their type arguments. The fields
+/// alone do not show it: `Slice[T]` has a `Ptr[T]`, and `Map` reads a value only in its methods (N-132).
+fn requireHeldTypes(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node) !void {
+    const template = inst.data.sym.template;
+    if (template.head.declNode().src() != c.compiler.builtins_chunk.id) return;
+    for (inst.params, inst.param_types) |param, param_t| {
+        if (param_t.id() != bt.Type) continue;
+        const arg_t = param.asPtr(*cy.Type);
+        // It points to the value.
+        if (arg_t.kind() == .dyn_trait and template == c.sema.ref_child_tmpl) continue;
+        if (!isValueless(arg_t)) continue;
+        const node = inst.siteIn(c.compiler) orelse fallback;
+        const name = try c.sema.allocTypeName(inst.data.sym.sym.cast(.type).type);
+        defer c.alloc.free(name);
+        const arg_name = try c.sema.allocTypeName(arg_t);
+        defer c.alloc.free(arg_name);
+        // Not `requireValueType`, which also suggests a borrow: these types do not hold one.
+        switch (arg_t.kind()) {
+            .dyn_trait => return c.reportErrorFmt("The type `{}` has no size. It can not be held by `{}`. Use a reference `^{}`.", &.{v(arg_name), v(name), v(arg_name)}, node),
+            .generic_trait => return c.reportErrorFmt("The trait `{}` is not the type of a value. It can not be held by `{}`. Use a reference `^Dyn[{}]`.", &.{v(arg_name), v(name), v(arg_name)}, node),
+            else => return c.reportErrorFmt("`Any` is not the type of a value. It can not be held by `{}`. It only constrains a template parameter, such as `[T Any]`.", &.{v(name)}, node),
+        }
+    }
+}
+
+/// A type that no value has: `Any`, a trait or `Dyn[T]`.
+fn isValueless(type_: *cy.Type) bool {
+    return type_.kind() == .dyn_trait or type_.kind() == .generic_trait or type_.id() == bt.Any;
 }
 
 fn checkValueSize(c: *cy.Chunk, type_: *cy.Type, size: usize, node: *ast.Node) !void {

@@ -1752,6 +1752,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/func_type_arg_error.cy");
     run.case("types/opaque_func_type_arg_error.cy");
     run.case("types/any_value_set_error.cy");
+    run.case("types/unsized_type_args.cy");
     run.case("types/receiver_dyn_error.cy");
     run.case("types/receiver_instance_error.cy");
     run.case("types/receiver_slice_error.cy");

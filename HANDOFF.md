@@ -1,8 +1,8 @@
-# HANDOFF (2026-12-22): 0.5.13 릴리스 뒤
+# HANDOFF (2026-12-23): 0.5.14 릴리스 뒤
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-139, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-149, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -11,12 +11,12 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`. 최근 릴리스 0.5.13(2026-12-22, 태그 `adade453`, `build-670-adade45`, Latest, 기록은 `project_fork_release_ci.md` 끝).
-그 뒤 변경은 `docs/releases/unreleased.md`에 모은다(N-124 · N-133 · N-134). push는 지시 때만.
+`master`. 최근 릴리스 0.5.14(2026-12-23, 태그 `40a22b6c`, `build-700-40a22b6`, Latest, 기록은 `project_fork_release_ci.md` 끝).
+그 뒤 변경은 `docs/releases/unreleased.md`에 모은다. push는 지시 때만.
 
 ## 현재 상태
 
-- tars-agent는 0.5.13으로 올림(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
+- tars-agent는 0.5.13으로 올림(0.5.14로는 아직)(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
   `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - `File.@send`(2026-12-22, N-126): 핸들을 복제해 받는 스레드 소유로 등록(`project_os_cmd.md`). 등록부의 N-126 행은
@@ -61,6 +61,10 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
     않을 수 있다. 그러면 그 부분만 갈라 핸들 누수를 다른 방법으로 본다
   - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
 - [ ] N-43: `n43_trait_span_for.cy`가 segfault(문서에는 한계로만 적혀 있었음). 재현은 `docs/study/repro/`
+- [ ] N-148: `r := &h.xs[idx(^T{id=1})]`처럼 지역 borrow 선언문의 임시 `^T`가 문장 끝에 해제되며 `@deinit`이 컨테이너를 바꾸면
+  해제된 메모리를 읽는다(맵 · 리스트 모두, 전부터 있음). 재현은 `docs/study/repro/n148_borrow_decl_temp_deinit.cy`
+- [ ] N-149: 전역 · 잡은 참조에서 시작하는 `get_or_put`은 키의 훅이 맵에 한 변경을 panic 없이 버린다(`finishGlobalTake`)
+- [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림
 - [ ] N-144: fiber N개가 `scope`에서 함께 `time.sleep`하면 시작이 N의 제곱(4000개 약 4초, 0.5.10 대비 회귀)
 - [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다
 - [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝)

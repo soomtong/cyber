@@ -27,18 +27,18 @@ h.m[K{id=1}].append('b')
 --@MainPath():14:9 K.hash:
 --        g.?.m = {}
 --        ^
---core:4762:28 AutoHash[K]:
+--core:4775:28 AutoHash[K]:
 --                    return key.hash()
 --                           ^
---core:3879:13 HashMap.find_slot:
+--core:3892:13 HashMap.find_slot:
 --    hash := HASH(key)
 --            ^
---core:3778:13 HashMap.@index_addr:
+--core:3786:13 HashMap.@index_addr:
 --    slot := self.find_slot(key)
 --            ^
---core:3556:12 Map.@index_addr:
---    return self.base.@index_addr(key)
---           ^
+--core:3559:16 Map.@index_addr:
+--        return self.base.@index_addr(key)
+--               ^
 --@MainPath():21:1 main:
 --h.m[K{id=1}].append('b')
 --^

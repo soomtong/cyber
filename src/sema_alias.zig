@@ -515,6 +515,8 @@ fn refPath(c: *cy.Chunk, ptr_: *ir.Expr) !?*ir.Expr {
         } else return null;
         if (ptr.code == .local) return null;
     }
+    // The copy of a reference that a closure holds, which no callee can replace. It has no address to mark.
+    if (ptr.code == .captured) return null;
     if (!ptr.type.isRefPointer() or !plainPath(c, ptr)) return null;
     return clonePlace2(c, ptr, true) catch |err| {
         if (err == error.Unexpected) return null;

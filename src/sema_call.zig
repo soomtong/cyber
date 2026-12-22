@@ -644,12 +644,11 @@ pub fn instanceRunsScript(func: *cy.Func) bool {
 }
 
 /// Whether `func` finds an entry of a map and returns a borrow of it, and can run code of the program for that: the
-/// `hash` and `==` of the key, and for `get_or_put` the `@deinit` of a value that is not put. Its receiver gets marks
-/// that hold only while the map looks for the entry (`sema_alias.markMapEntry`, N-142).
+/// `hash` and `==` of the key, the functions of a `HashMap`, and the `@deinit` of the key or of a value that is not put.
+/// Its receiver gets marks that hold only while the map looks for the entry (`sema_alias.markMapEntry`, N-142).
 pub fn mapEntryRunsScript(func: *cy.Func) bool {
     if (func.sig.scope_param_idx == cy.NullU8) return false;
-    const put = std.mem.eql(u8, func.name(), "get_or_put");
-    if (!put and !std.mem.eql(u8, func.name(), "@index_addr")) return false;
+    if (!std.mem.eql(u8, func.name(), "get_or_put") and !std.mem.eql(u8, func.name(), "@index_addr")) return false;
     var cur: ?*cy.Sym = func.parent;
     while (cur) |sym| : (cur = sym.parent) {
         if (sym.type == .chunk) return false;
@@ -658,8 +657,13 @@ pub fn mapEntryRunsScript(func: *cy.Func) bool {
         const name = sym.name();
         if (!std.mem.eql(u8, name, "Map") and !std.mem.eql(u8, name, "HashMap")) return false;
         var path: TypePath = .{};
-        if (put) return instanceArgsRunScript(inst, &path);
-        return typeRunsScript(inst.params[0].asPtr(*cy.Type), &path);
+        // `m[k]` drops no value: a map of nodes (`Map[int, ^Node]`) has no marks for it.
+        const index = std.mem.eql(u8, func.name(), "@index_addr");
+        for (inst.param_types, inst.params, 0..) |param_t, param, i| {
+            if (index and i == 1) continue;
+            if (paramRunsScript(param_t, param, &path)) return true;
+        }
+        return false;
     }
     return false;
 }
@@ -672,10 +676,18 @@ pub const TypePath = struct {
 
 fn instanceArgsRunScript(inst: *cy.Instance, path: *TypePath) bool {
     for (inst.param_types, inst.params) |param_t, param| {
-        if (param_t.id() != bt.Type) continue;
-        if (typeRunsScript(param.asPtr(*cy.Type), path)) return true;
+        if (paramRunsScript(param_t, param, path)) return true;
     }
     return false;
+}
+
+fn paramRunsScript(param_t: *cy.Type, param: cy.Value, path: *TypePath) bool {
+    if (param_t.kind() == .func_sym) {
+        // A function of the program that the template calls (`HashMap[int, V, my_hash, my_eq]`).
+        return !param.asPtr(*cy.Func).parent.getRootChunk().is_builtin;
+    }
+    if (param_t.id() != bt.Type) return false;
+    return typeRunsScript(param.asPtr(*cy.Type), path);
 }
 
 /// Whether a method that a builtin template calls on a value of `t` can be code of the program.

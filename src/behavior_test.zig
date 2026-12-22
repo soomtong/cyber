@@ -775,6 +775,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_wrapped_field_arg_panic.cy");
     run.case("memory/alias_wrapped_field_local_panic.cy");
     run.case("memory/map_index_hash_key.cy");
+    run.case("memory/map_entry_drops.cy");
+    run.case("memory/map_index_key_deinit_change_panic.cy");
+    run.case("memory/map_get_or_put_key_deinit_change_panic.cy");
+    run.case("memory/map_index_hash_fn_change_panic.cy");
     run.case("memory/map_index_hash_panic_vm.cy");
     run.case("memory/map_get_or_put_deinit_change_panic.cy");
     run.case("memory/coalesce_ptr_stack_move.cy");

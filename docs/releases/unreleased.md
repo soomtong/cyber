@@ -25,6 +25,13 @@
 - 같은 이유로, 그런 호출의 인자가 다른 이름으로 받는 쪽 객체 전체를 빌리면(`r := R` 뒤 `R.b.obj(&r.*)`) 'Cannot change `R.b` while
   a call or a loop up the stack borrows `r.*`, which shares its memory' panic이다. 전에는 불린 함수가 비어 있는 `b`를 보았다.
 
+## 표준 모듈
+
+- `os.File`을 `spawn`의 인자와 결과로 보낼 수 있다(`File.@send`, N-126): `spawn work(move file)`. 받는 스레드는 같은 열린 파일의 새 핸들을
+  갖고(위치도 같다) 스스로 닫는다. 보낸 스레드가 그 뒤 panic해도 닫히지 않고, 받은 스레드가 panic하면 닫힌다. 전에는 'Expected
+  sendable: `File`. ...' 컴파일 오류였다. 사용자 `@send` 안에서 연 파일도 `f.@send(dst)`로 넘기면 받는 쪽 것이 된다. `Trap` · `Process` ·
+  `Dir` · `Watcher`는 여전히 보낼 수 없고, `s.spawn(f, {file})`은 인자를 복사하므로 안 된다(결과로는 된다).
+
 ## 언어
 
 - choice의 `switch`에서 한 갈래에 여러 case를 쓸 수 있다: `case .int, .float: ...`. 전에는 설명 없는 'TODO' 컴파일 오류였다. payload 타입이
@@ -38,4 +45,5 @@
 
 ## 예제
 
-- `examples/table_convert.cy`(CSV · TSV · JSON · JSON Lines · TOON 변환)와 `examples/log_stats.cy`(웹 서버 접속 로그 집계). Data 범주.
+- `examples/table_convert.cy`(CSV · TSV · JSON · JSON Lines · TOON 변환), `examples/log_stats.cy`(웹 서버 접속 로그 집계),
+  `examples/table_join.cy`(CSV 두 개의 join과 그룹별 합계). Data 범주.

@@ -6339,9 +6339,24 @@ fn scan(ports []int) -> []Found:
 print(spawn scan({22, 80}).await()[1].name)    --> port 80
 ```
 
+An `os.File` moves to the thread that works on it, and a file can come back as the result. The thread gets a new handle to the same open file at the same position, and closes it when it is done or panics. The thread that sent the file can not use it afterwards, and its own panic leaves the file open for the other:
+```cy
+use os
+
+fn write_log(f os.File, lines []str) -> !void:
+    for lines |line|:
+        f.write_all(line + '\n')!
+
+f := os.create_file('out.log')!
+done := spawn write_log(move f, {'one', 'two'})
+done.await()!
+```
+
+`s.spawn(func, {args})` of a `scope` block copies its arguments, so it does not take a `NoCopy` value such as a file or a `Map` ('Cannot copy `File`, type implements `NoCopy`.'). Its result can be one.
+
 Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: `Node`. ...' for a struct with a box `^Node` field. The arguments and the result follow the same rules. A type that holds itself through a slice (`Tree{kids []Tree}`) can be sent; a box `^T` cannot yet.
 
-A struct with a `@send` method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own `@send` (`self.name.@send(dst)`). This is the way for a `NoCopy` type or a type with `@deinit` that owns a resource. A resource that the method makes, such as a file that it opens again or an `os.trap`, is counted to the thread that runs the method, which sends: a panic of that thread releases it, though the other thread holds it, and a panic of the thread that holds it does not. Send such a value from a thread that does not panic after it:
+A struct with a `@send` method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own `@send` (`self.name.@send(dst)`). This is the way for a `NoCopy` type or a type with `@deinit` that owns a resource. A resource that the method makes is counted to the thread that runs the method, which sends: a panic of that thread releases it, though the other thread holds it. So a file that the method opens goes on with its own `@send` (`f.@send(dst)`), which counts it to `dst`. An `os.trap` has none: send a value that makes one from a thread that does not panic after it:
 ```cy
 type Point:
     x int
@@ -8613,6 +8628,23 @@ row := json.Object{}
 for lines[1] |i, cell|:
     row.set(lines[0][i], cell_value(cell))
 print(json.stringify(.object(row)))    --> {"id":1,"zip":"007","area":2.5}
+```
+To join two tables, put the rows of one into a `Map` from the key to the places of its rows. Each row of the other then finds its matches at once, instead of going through the whole table. To group by several columns, `csv.format_row` makes one key of them that does not mix up `a,b` and `c` with `a` and `b,c` (`examples/table_join.cy`):
+```cy
+use csv
+
+orders := csv.parse('1,c1\n2,c2\n3,c1\n')!
+names := csv.parse('c1,Ada\nc2,Grace\n')!
+
+by_id := Map[str, []int]{}
+for names |i, row|:
+    by_id.get_or_put(row[0], {}).append(i)
+for orders |row|:
+    for by_id.get(row[1]) ?else {} |i|:
+        print('%{row[0]} %{names[i][1]}')
+--> 1 Ada
+--> 2 Grace
+--> 3 Ada
 ```
 - Lines end with `\n`, `\r\n` or `\r`. A blank line is skipped, a UTF-8 byte order mark at the start is dropped, and a `"` inside a field that does not start with one is plain text. The rows of `parse` can have different numbers of fields.
 - `csv.Options` changes the format: `sep` (`';'`, `'\t'` for TSV), `quote`, `comment` (a line that starts with it is skipped), `trim` (spaces around a field are dropped when reading, and quoted when writing) and `crlf` (lines end with `\r\n` when writing; the default is `\n`).

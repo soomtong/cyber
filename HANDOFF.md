@@ -19,7 +19,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - tars-agent는 0.5.13으로 올림(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
   `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
-  - Data 예제 둘(2026-12-22, push 안 함): `table_convert.cy` · `log_stats.cy`. 끌어낸 언어 고침은 choice `switch`의 여러 case
+  - `File.@send`(2026-12-22, push 안 함, N-126): 핸들을 복제해 받는 스레드 소유로 등록(`project_os_cmd.md`). 등록부의 N-126 행은
+    study 재판정 브랜치를 병합할 때 닫힘으로 고친다
+  - Data 예제 셋(2026-12-22, push 안 함): `table_convert.cy` · `log_stats.cy` · `table_join.cy`. 끌어낸 언어 고침은 choice `switch`의 여러 case
     (`case .int, .float:`, 캡처는 payload 타입이 같을 때)와 본문 없는 case가 다른 타입의 캡처로 이어지던 구멍
     (`sema_switch.CasePayloads`)
   - N-124(2026-12-22, push 안 함): 프로그램 끝의 순환 panic이 spawn 스레드를 멈춘 뒤 힙과 자원을 정리(`VM.checkCycles`)
@@ -52,7 +54,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 - [ ] study 문서 전체를 0.5.13 기준으로 재판정(2026-12-22 사용자 결정, 서브에이전트에 위임). 브랜치
   `worktree-agent-a9f6466ca1bf5351c`(`.claude/worktrees/`)에 장별로 커밋한다. 끝나면 확인하고 master에 병합
-- [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats`는 끝)
+- [ ] Windows에서 `File.@send` 점검(2026-12-22 구현, macOS에서만 실행함). 사용자에게 Windows PC를 켜 달라고 요청한 뒤 ssh로 한다.
+  - 코드: `src/std/os.cy` `dup_handle`의 Windows 갈래(`DuplicateHandle`, 선언은 `src/std/windows/kernel32.cy`),
+    `src/std/os.zig` `fdGuardFor` · `fdCleanup`(`NtClose`)
+  - 시험: `src/test/concurrency/spawn_send_file.cy`. 끝의 핸들 번호 비교(`next_fd`, `int(b.fd)`)는 POSIX fd 전제라 Windows에서 맞지
+    않을 수 있다. 그러면 그 부분만 갈라 핸들 누수를 다른 방법으로 본다
+  - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
+- [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝)
 - [ ] 본문 없는 choice case가 든 함수를 `const`로 평가하면 'CompileError: Unsupported'(실행 시간에는 됨, `cte.zig`)
 - [ ] CI macOS x64 Debug 시험이 가끔 멈춘다(0.5.9, 0.5.13 릴리스 run에서 30분 넘게, 재실행은 통과). 멈춘 시험의 이름을 모른다.
   job에 `timeout-minutes`를 두고 시험 이름을 남기는 방법을 찾는다
@@ -70,9 +78,6 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 사용자 결정 대기
 
-- [ ] N-126: `File.@send` 추가(핸들을 복제해 받는 스레드 소유로 등록, `spawn f(file)` 허용). Swift(`Sendable` · `sending` ·
-  `~Copyable`)와 비교해 권고함. `spawn`은 `NoCopy` 인자를 이미 이동시키고, 사용자 `@send` 안에서 연 파일은 `file.@send(dst)`로 넘긴다.
-  `Trap`은 제외
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈 위치, netpoller 시기, DB 순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류 trace 위치, wasi의 `os`
   (지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`

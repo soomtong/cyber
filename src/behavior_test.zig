@@ -1175,6 +1175,7 @@ fn test_modules(run: *Runner) void {
             run.case("concurrency/spawn_errno.cy");
             run.case("concurrency/spawn_panic_cleanup.cy");
             run.case("concurrency/ref_cycle_live_thread.cy");
+            run.case("concurrency/spawn_send_file.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).
@@ -2062,6 +2063,7 @@ test "Compile." {
     try compileCase("../examples/typed_errors.cy");
     try compileCase("../examples/table_convert.cy");
     try compileCase("../examples/log_stats.cy");
+    try compileCase("../examples/table_join.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

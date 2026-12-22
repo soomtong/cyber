@@ -843,6 +843,10 @@ fn (&Process) kill():
 -- Returns its id, or 0 when there is none.
 #[bind] -fn _fd_guard(fd int) -> int
 
+-- As `_fd_guard`, for a value that is sent to the thread `dst`: a panic of `dst` runs the cleanup, one of this
+-- thread does not.
+#[bind] -fn _fd_guard_for(dst Thread, fd int) -> int
+
 #[bind] -fn _fd_unguard(id int)
 
 -type CmdRaw:
@@ -2058,6 +2062,35 @@ type File:
 
 fn (&File) @deinit():
     self.close()
+
+--| A file is sent to another thread (`spawn`) as a new handle to the same open file, which the other thread closes.
+--| `spawn work(move file)` closes the handle of this thread. Both handles share the position in the file.
+fn (&File) @send(dst Thread) -> File:
+    -- The standard streams belong to the process, and a closed file has no handle.
+    if self.std != 0 or self.closed:
+        return File{fd=self.fd, closed=self.closed, std=self.std}
+    fd := dup_handle(self.fd) !else |err|:
+        panic('Cannot send the file to another thread: %{err}')
+    return File{fd=fd, guard=_fd_guard_for(dst, as[int] fd)}
+
+-- A new handle to the open file of `fd`, which programs that this one starts do not get.
+-fn dup_handle(fd FileHandle) -> Error!FileHandle:
+    #if meta.system() == .windows:
+        process := kernel32.GetCurrentProcess()
+        res := fd
+        if kernel32.DuplicateHandle(process, fd, process, *res, 0, windows.FALSE, kernel32.DUPLICATE_SAME_ACCESS) == windows.FALSE:
+            return windows.fromWin32Error()
+        return res
+    #else meta.system() == .macos or meta.system() == .linux:
+        #if meta.system() == .macos:
+            res := lc.fcntl(fd, lc.macos.F_DUPFD_CLOEXEC, lc.c_int(0))
+        #else:
+            res := lc.fcntl(fd, lc.linux.F_DUPFD_CLOEXEC, lc.c_int(0))
+        if res == -1:
+            return last_error()
+        return res
+    #else:
+        panic('File.@send not supported on this platform')
 
 --| Whether `close` was called.
 fn (&File) is_closed() -> bool:

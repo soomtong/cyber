@@ -1510,6 +1510,7 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
         } else {
             param_t = try cte.eval_type2(c, false, param.name_type);
         }
+        try requireValueType(c, param_t, param_type_what, param.type orelse param.name_type);
 
         try c.func_param_stack.append(c.alloc, .init(param_t));
     }
@@ -1518,6 +1519,7 @@ pub fn resolveFuncType(c: *cy.Chunk, func_type: *ast.FuncType) !*cy.FuncSig {
     // `%T type`) makes the whole parameter type dependent, like such a parameter type does (`fn(T) -> T`):
     // `resolveAnyParamType` evaluates it again once the arguments before it are bound.
     const ret_t = if (func_type.ret) |ret| try cte.evalType(c, ret) else c.sema.void_t;
+    if (func_type.ret) |ret| try requireValueType(c, ret_t, "a return type", ret);
     if (ret_t.info.borrow_only) {
         // A call of a function value does not tie its result to an argument (`module.resolveUserLambda`).
         const what: []const u8 = if (ret_t.kind() == .borrow) "a borrow" else "a borrow container";
@@ -1537,6 +1539,28 @@ pub fn requireSize(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *ast.N
     const name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(name);
     return c.reportErrorFmt("The type `{}` has no size. It can not be {}.", &.{v(name), v(what)}, node);
+}
+
+/// `what` of `requireValueType` for a parameter.
+pub const param_type_what = "the type of a parameter";
+
+/// A trait, `Any` and `Dyn[T]` only name what a value implements or constrain a type: a parameter, a return slot or a
+/// variable of one has no layout (N-101, N-102). A trait as the type of a parameter of a named function is not checked
+/// here, it makes the function generic.
+pub fn requireValueType(c: *cy.Chunk, type_: *cy.Type, what: []const u8, node: *ast.Node) !void {
+    if (type_.kind() != .dyn_trait and type_.kind() != .generic_trait and type_.id() != bt.Any) return;
+    // The compile-time functions of `meta` (`access`, `eval`, `field_default`) declare `-> Any`.
+    if (type_.id() == bt.Any and node.type() == .ident and std.mem.eql(u8, node.as_name(), "Any") and c.compiler.chunks.items[node.src()].is_builtin) return;
+    const name = try c.sema.allocTypeName(type_);
+    defer c.alloc.free(name);
+    switch (type_.kind()) {
+        .dyn_trait => return c.reportErrorFmt("The type `{}` has no size. It can not be {}. Use a reference `^{}` or a borrow `&{}`.", &.{v(name), v(what), v(name), v(name)}, node),
+        .generic_trait => return c.reportErrorFmt("The trait `{}` is not the type of a value. It can not be {}. Use a reference `^Dyn[{}]` or a borrow `&Dyn[{}]`.", &.{v(name), v(what), v(name), v(name)}, node),
+        else => {
+            const hint: []const u8 = if (std.mem.eql(u8, what, param_type_what)) " A function parameter of any type is written `x %T`." else "";
+            return c.reportErrorFmt("`Any` is not the type of a value. It can not be {}. It only constrains a template parameter, such as `[T Any]`.{}", &.{v(what), v(hint)}, node);
+        },
+    }
 }
 
 fn checkValueSize(c: *cy.Chunk, type_: *cy.Type, size: usize, node: *ast.Node) !void {
@@ -1819,8 +1843,9 @@ fn findInferParams(c: *cy.Chunk, node: *ast.Node) !void {
     }
 }
 
-/// Handles generic and dependent types.
-pub fn resolveAnyParamType(c: *cy.Chunk, param_idx: usize, resolve_new_type: bool, node: *ast.Node, comptime variant: bool) !*cy.Type {
+/// Handles generic and dependent types. `template_param` is for a parameter in brackets (`[T Any]`), where `node` is the
+/// constraint.
+pub fn resolveAnyParamType(c: *cy.Chunk, param_idx: usize, resolve_new_type: bool, node: *ast.Node, template_param: bool, comptime variant: bool) !*cy.Type {
     const res = evalTypeInferMode(c, .param, resolve_new_type, node) catch |err| {
         if (err == error.FoundDependentType) {
             try findInferParams(c, node);
@@ -1832,6 +1857,9 @@ pub fn resolveAnyParamType(c: *cy.Chunk, param_idx: usize, resolve_new_type: boo
             return err;
         }
     };
+    if (!template_param and res.kind() != .generic_trait) {
+        try requireValueType(c, res, param_type_what, node);
+    }
     if (res.is_generic()) {
         if (!variant) {
             // Push a canonical name based on the param index.
@@ -1909,6 +1937,7 @@ fn evalTypeInferMode(c: *cy.Chunk, mode: sema_resolve.InferParamMode, resolve_ne
 
 /// A function symbol only exists at compile time: a parameter or return slot of it has no layout (N-27).
 pub fn checkSigType(c: *cy.Chunk, type_: *cy.Type, ret: bool, node: *ast.Node) !void {
+    if (ret) try requireValueType(c, type_, "a return type", node);
     if (type_.kind() != .func_sym) return;
     const name = try c.sema.allocTypeName(type_);
     defer c.alloc.free(name);

@@ -980,6 +980,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
             } else {
                 return c.reportError("Expected pointer type.", ptr_n);
             }
+            try cy.sema_type.requireValueType(c, child_t, "assigned", left_n);
             const expr = sema.Cstr.initRequire(child_t);
             const right_val = try c.semaExprOrOpAssignBinExpr(right, expr, opts.rhsOpAssignBinExpr);
             // A borrow that is stored behind a pointer or a borrow (`pp.* = &z`) is stored in the value that it points

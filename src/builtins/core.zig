@@ -654,7 +654,6 @@ fn createRefType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.Ty
 }
 
 fn createExBorrowType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.Type {
-    _ = decl;
     _ = vm;
     const chunk_sym = cy.Sym.fromC(c_mod).cast(.chunk);
     const c = chunk_sym.chunk;
@@ -662,7 +661,11 @@ fn createExBorrowType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?
     const instance = ctx.data.sym.instance().?;
     const child_t = instance.getParamValue("T").?.asPtr(*cy.Type);
     if (child_t.kind() == .generic_trait) {
-        @panic("TODO");
+        const node: *ast.Node = @ptrCast(@alignCast(decl));
+        const name = c.sema.allocTypeName(child_t) catch |err| return cy.compiler.failCreateType(c, err);
+        defer c.alloc.free(name);
+        c.reportErrorFmt("The trait `{}` is not the type of a value. It can not be borrowed with `&&`. Use a borrow `&Dyn[{}]`.", &.{v(name), v(name)}, node) catch {};
+        return null;
     }
 
     const new_t = c.sema.createType(.ex_borrow, .{ .child_t = child_t }) catch |err| return cy.compiler.failCreateType(c, err);

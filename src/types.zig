@@ -478,7 +478,9 @@ pub const Type = extern struct {
         return switch (self.kind()) {
             .c_union, .struct_t, .result, .option, .choice, .vector, .partial_vector, .raw, .int, .float,
             .eval_ref, .pointer, .borrow, .ex_borrow, .borrow_trait, .ref_trait, .bool, .enum_t, .never,
-            .void, .func_ptr, .func, .generic => true,
+            .void, .func_ptr, .func => true,
+            // The placeholders `Infer` and `dependent` stand for a type that is not known yet. `Any` is only a constraint.
+            .generic => self.id() != bt.Any,
             else => false,
         };
     }

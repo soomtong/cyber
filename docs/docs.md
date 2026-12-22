@@ -7390,7 +7390,14 @@ fn less(a Shape, b Shape):
 ```
 When a function parameter contains a trait type, the function becomes generic. The function is then specialized by the call site arguments.
 
-`Any` can not be the type of a function parameter: `fn show(x Any)` called with `show(1)` is the compile error 'Expected type `Any`. Found `int`.' Use an inferred parameter instead, `fn show(x %T)`, see [Function templates](#function-templates).
+`Any` only constrains a template parameter. A value has no type `Any`, so a parameter, a return type, a variable or a field of it is a compile error: `fn show(x Any)` is '`Any` is not the type of a value. It can not be the type of a parameter. It only constrains a template parameter, such as `[T Any]`. A function parameter of any type is written `x %T`.' Use an inferred parameter instead, `fn show(x %T)`, see [Function templates](#function-templates).
+
+A trait and `Dyn[Shape]` have no size of their own either. A trait can be the type of a parameter of a named function, which makes the function generic, but not of a lambda parameter, a function type, a return type or a variable. `Dyn[Shape]` is always used behind a reference or a borrow:
+```cy
+fn grow(s Dyn[Shape]) -> int:       --> CompileError: The type `Dyn[Shape]` has no size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+fn pick(n int) -> Shape:            --> CompileError: The trait `Shape` is not the type of a value. It can not be a return type. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+fn total(s &Dyn[Shape]) -> float:   -- any shape, dispatched at run time
+```
 
 A type template is not a generic type: `fn size(c MyContainer)` is a compile error. Use an inferred parameter instead, which also works when the template is composed (`?MyContainer[%T]`):
 ```cy

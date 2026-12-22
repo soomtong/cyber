@@ -342,6 +342,7 @@ pub fn localDecl(c: *cy.Chunk, node: *ast.VarDecl) !void {
         has_target_type = false;
     } else {
         var_t = try cte.eval_type2(c, true, node.typeSpec.?);
+        try sema_type.requireValueType(c, var_t, "the type of a variable", node.typeSpec.?);
     }
 
     var name: []const u8 = undefined;

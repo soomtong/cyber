@@ -1093,6 +1093,7 @@ pub fn resolveUserVar(c: *cy.Chunk, sym: *cy.sym.UserVar) !void {
 
     const decl_n = sym.decl.?;
     const var_t = try cte.eval_type2(c, true, decl_n.typeSpec);
+    try sema_type.requireValueType(c, var_t, "the type of a variable", decl_n.typeSpec);
     if (var_t.info.borrow_only) {
         // A global outlives every local that a borrow in it could point to.
         const type_name = try c.sema.allocTypeName(var_t);
@@ -1155,6 +1156,7 @@ pub fn resolveExternVar(c: *cy.Chunk, sym: *cy.sym.ExternVar) !void {
 
     const decl = sym.decl.?;
     sym.type = try cte.eval_type2(c, true, decl.typeSpec);
+    try sema_type.requireValueType(c, sym.type, "the type of a variable", decl.typeSpec);
     var extern_name = sym.head.name();
     const attr = cy.ast.findAttr(sym.decl.?.attrs.slice(), .extern_).?;
     if (try attr.getString()) |str| {
@@ -1459,11 +1461,11 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
                 param_group_end = indexOfTypedParam(params, i + 1) orelse {
                     return c.reportError("Expected parameter type.", @ptrCast(param));
                 };
-                param_group_t = try sema_type.resolveAnyParamType(c, i, resolve_new_types, params[param_group_end].type.?, variant);
+                param_group_t = try sema_type.resolveAnyParamType(c, i, resolve_new_types, params[param_group_end].type.?, param.template_param, variant);
             }
             type_ = param_group_t.?;
         } else {
-            type_ = try sema_type.resolveAnyParamType(c, i, resolve_new_types, param.type.?, variant);
+            type_ = try sema_type.resolveAnyParamType(c, i, resolve_new_types, param.type.?, param.template_param, variant);
         }
 
         if (!has_ct_only_param and type_.info.ct and !param.template_param) {
@@ -1562,7 +1564,9 @@ pub fn pushLambdaFuncParams(c: *cy.Chunk, params: []const *ast.FuncParam) !void 
         } else {
             type_ = try cte.eval_type2(c, false, param.type.?);
         }
-        try sema_type.checkSigType(c, type_, false, param.type orelse params[param_group_end].type.?);
+        const type_n = param.type orelse params[param_group_end].type.?;
+        try sema_type.checkSigType(c, type_, false, type_n);
+        try sema_type.requireValueType(c, type_, sema_type.param_type_what, type_n);
         try c.func_param_stack.append(c.alloc, .init(type_));
     }
     if (params.len > sema_local.max_func_params) {

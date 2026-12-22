@@ -92,6 +92,15 @@
   쓰기 전에 eval이 멈춘다(`CL_ERROR_INTERRUPT`, C 함수의 함수 값으로 불렀으면 다음 검사점에서). 콜백 안에서 resume한 fiber가
   돌던 중이어도 된다. 메인의 panic 보고도 사라지지 않는다.
 
+### 타입
+
+- 깨지는 변경: 크기가 없는 타입을 값 자리에 쓰면 선언에서 컴파일 오류다(N-101 · N-102). `fn f(s Dyn[Shape])`와 `fn f(n int) ->
+  Shape`는 컴파일러가 'TODO: Dyn' 등으로 panic했고, `fn f(x Any)`는 `f(3)`로 부를 때 panic했다. 이제 'The type `Dyn[Shape]` has no
+  size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.', '`Any` is not the type of a
+  value. ...', 'The trait `Shape` is not the type of a value. ...'다. 반환 타입, 지역 · 전역 변수, lambda, `fn(...)` 타입, 역참조에서도
+  같고, 부르지 않는 함수도 검사한다. `Any`는 필드 · 옵션 · 벡터 · case payload로도 못 쓴다. trait를 이름 있는 함수의 파라미터
+  타입으로 쓰는 것(`fn less(a Shape, b Shape)`)은 전처럼 generic 함수다.
+
 ### 클로저 · 메모리
 
 - `Func` 파라미터나 지역을 직접 캡처한 람다가 pinned closure(`OpaqueFunc`)가 되어 함수 밖으로 돌려줄 수 없었다:

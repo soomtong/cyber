@@ -644,6 +644,7 @@ pub fn derefToOneRef(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.
 
 pub fn semaDeref(c: *cy.Chunk, ptr: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     const child_t = ptr.type.getRefLikeChild().?;
+    try sema_type.requireValueType(c, child_t, "read as a value", node);
     const deref = try c.ir.newExpr(.deref, child_t, node, .{
         .expr = ptr.ir,
     });

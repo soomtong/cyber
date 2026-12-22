@@ -860,7 +860,7 @@ trace는 메서드가 아니라 타입 인스턴스를 처음 요구한 자리(`
 | `type X const:`가 결과 타입 개명, `Pick[int]{...}`가 'Unsupported: type_const' | `IntBox` · `IntBox` · `5` | 개명은 `ab8163bc`, 멤버 규칙은 F-272(2026-12-05) |
 | `-` 가시성 미강제 | 6.9의 오류 | `2646638d`(F-30) |
 | `Object.toString()` 뒤 종료 시 'integer overflow' | 메서드 이름이 `to_string`으로 바뀌었고 `Object(^'s')` · `Object(^5)`의 `to_string()` · `downcast(^int)` 뒤 `end`까지 정상 | 해소. 어느 커밋인지는 확인하지 못함 |
-| `fn show(x Any)` 호출이 'Expected type `Any`. Found `int`.' | 같음 | 남음. docs.md "Generic types" 절은 여전히 `Any`를 "generic function parameters"에 쓴다고 적는다(8절) |
+| `fn show(x Any)` 호출이 'Expected type `Any`. Found `int`.' | 선언에서 '`Any` is not the type of a value. ...' | 해소(2026-12-22, N-102) |
 | 제약 위반 문구 'Expected type `Showable`. Found `type`.' | '`Blob` does not implement `Shape`, which the parameter requires.' | 개선됨. 커밋 미확인 |
 | `?int + 1`의 문구에 힌트 없음 | '... Unwrap it with `.?` first, or give a default with `?else`.' | 개선됨 |
 | docs.md 표의 `^T -> Object`, Type embedding "Planned" | 표에서 `Object` 행이 빠졌고 embedding 절에 Planned 표시가 없음. `var o Object = ^5`는 여전히 'Expected type `Object`, got `^int`.' | 문서가 코드에 맞춰짐 |

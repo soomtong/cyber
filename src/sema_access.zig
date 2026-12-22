@@ -109,6 +109,7 @@ fn semaSliceExpr(c: *cy.Chunk, left: *ast.Node, left_res: sema.ExprResult, range
 
 pub fn sema_ptr_index(c: *cy.Chunk, ptr: sema.ExprResult, idx: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     const child_t = ptr.type.cast(.pointer).child_t;
+    try sema_type.requireValueType(c, child_t, "the element of a pointer", node);
 
     const intptr = try sema_expr.sema_bitcast_nocheck(c, ptr, c.sema.i64_t, node);
     const elem_size = try c.semaConst(@intCast(child_t.size()), c.sema.i64_t, node);

@@ -162,8 +162,14 @@ panic을 내 호스트 프로세스가 abort했다(발견 이슈 F-08 · F-09 ·
 
 - 체인으로 보는 단: 산술 갈래의 연산자(비트 · `+ - * / % **`), 왼쪽이 숫자 리터럴이 아님(그 경우는 오른쪽을 먼저 분석하는
   다른 경로), `place_subst`가 바꾸는 노드가 아님.
-- 이제 한도는 파서(약 990항)다. MIR 낮추기(`mir_lower`)는 IR 트리로 재귀해 990단에 Debug 약 22 MiB, ReleaseSafe 약 6.3 MiB를
-  쓴다. 전 sema 한도 256단의 최악(Debug 약 22 MiB, ReleaseSafe 약 6.4 MiB)과 같은 수준이라 스택 요구가 늘지 않았다.
+- 이제 한도는 파서(약 990항)다. MIR 낮추기(`mir_lower`)도 IR 트리의 왼쪽 피연산자로 재귀해 990단에 Debug 약 22 MiB,
+  ReleaseSafe 약 6.3 MiB를 썼다. 전 sema 한도의 최악(호출 250겹)과 같은 수준이지만, 순수 `+` 체인은 전에는 256단 오류였으니
+  Debug의 16 MiB worker 스레드(`cy.eval`)에서 800항부터 오류 대신 크래시가 됐다(Fable 리뷰). 그래서 `mir_lower.lowerChainLeft`가
+  64단 넘는 체인을 안쪽부터 반복으로 낮춘다: 각 단을 `lowerOperand`처럼 임시에 계산하고, 아래 단의 결과를 `pre_left`로 넘겨
+  그 단의 `lowerOperand`(왼쪽 읽기)가 받는다. 체인 단으로 보는 것은 `binop`으로 낮추는 IR 연산(`add` ~ `fmod`, `add`의
+  `offset` 경로도 왼쪽을 `lowerOperand`로 먼저 읽음)이고 값 타입이며 never가 아닌 것이다. 64단 이하는 재귀 그대로라 보통
+  코드의 임시 순서가 바뀌지 않는다. 고친 뒤 990항 체인은 Debug 2 MiB 메인 스택에서도 돈다. lib-test
+  `A chain of 900 arithmetic operators compiles on a 4 MiB stack.`(고치기 전 Bus error).
 - 호출이 드는 연산자(`str` `+`, 연산자 메서드)는 왼쪽 결과를 빌려 넘기려고 단마다 숨은 지역을 두어 약 250항에서 지역 한도에
   걸린다(전에는 256단 중첩 한도로 거의 같은 자리). 문장 안 임시값을 쓰인 뒤 바로 끝내는 일반 작업(한도 아래 리터럴의 호출 원소와
   같은 뿌리)으로 미뤘다.

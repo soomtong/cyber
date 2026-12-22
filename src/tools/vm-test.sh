@@ -23,6 +23,12 @@ cd "$root" || exit 1
 ZIG_VERSION=0.17.1
 SRC_DIR=cyber          # in the VM, relative to the account's home
 TAR_NAME=cyber-src.tar # likewise
+# Windows: the tests run `sh` (os.cmd), which the CI's windows-2022 has from Git for Windows. PortableGit is a
+# self-extracting 7-Zip archive, with no installer to answer. sha256 is the digest of the GitHub release asset.
+GIT_VERSION=2.56.1.2
+GIT_NAME=PortableGit-$GIT_VERSION-64-bit.7z.exe
+GIT_URL=https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/$GIT_NAME
+GIT_SHA=61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391
 
 if ! command -v vmpal >/dev/null 2>&1; then
   echo "vmpal not found. This tool runs only on the Mac with VMPal (https://vmpal.com/docs/command-line);" >&2
@@ -67,10 +73,12 @@ vm_exists() { vmpal info "$1" >/dev/null 2>&1; }
 # vm_state <vm>: running, stopped, ... (plutil reads JSON as well).
 vm_state() { vmpal info "$1" --json 2>/dev/null | plutil -extract state raw -o - - 2>/dev/null; }
 
-# in_vm <vm> <cwd> <command>: one shell command in the VM, through sh (Linux) or cmd.exe (Windows).
+# in_vm <vm> <cwd> <command>: one shell command in the VM, through sh (Linux) or cmd.exe (Windows). cwd is
+# relative to the home folder. In Windows `vmpal exec --cwd` takes only an absolute path, so cmd.exe changes to it
+# under %USERPROFILE%. PortableGit's bin (sh.exe) goes first in PATH, as Git's does in the CI.
 in_vm() {
   if [ "$FAMILY" = windows ]; then
-    vmpal exec "$1" --cwd "$2" -- cmd.exe /d /s /c "$3"
+    vmpal exec "$1" -- cmd.exe /d /s /c "set PATH=%USERPROFILE%\\git\\bin;%PATH%&& cd /d %USERPROFILE%\\$2 && $3"
   else
     vmpal exec "$1" --cwd "$2" -- /bin/sh -c "PATH=/usr/local/bin:\$PATH; $3"
   fi
@@ -180,6 +188,22 @@ install_zig() {
   fi
 }
 
+# install_git: PortableGit in ~\git of a Windows VM (see GIT_URL).
+install_git() {
+  [ "$FAMILY" = windows ] || return 0
+  echo "installing $GIT_NAME in $VM"
+  # Extracted beside ~\git and renamed into place, so that a broken extraction never passes for an installed one.
+  ps_vm "$VM" "\$dir = \"\$HOME\\git\"; \$tmp = \"\$HOME\\git.part\"; \$exe = \"\$env:TEMP\\$GIT_NAME\";
+      if (Test-Path \"\$dir\\bin\\sh.exe\") { exit 0 };
+      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue \$dir, \$tmp;
+      Invoke-WebRequest -UseBasicParsing -Uri '$GIT_URL' -OutFile \$exe;
+      if ((Get-FileHash -Algorithm SHA256 \$exe).Hash -ne '$GIT_SHA') { Write-Error 'sha256 mismatch' };
+      \$p = Start-Process -FilePath \$exe -ArgumentList ('-o\"' + \$tmp + '\" -y') -Wait -PassThru;
+      Remove-Item \$exe;
+      if (\$p.ExitCode -or -not (Test-Path \"\$tmp\\bin\\sh.exe\")) { Write-Error 'PortableGit did not extract' };
+      Rename-Item \$tmp git"
+}
+
 start_golden() {
   case $(vm_state "$VM") in
     running) ;;
@@ -220,6 +244,7 @@ cmd_setup() {
   fi
   start_golden || return 1
   install_zig || return 1
+  install_git || return 1
   warm || return 1
   vmpal stop "$VM" || return 1
   echo "golden VM $VM is ready"
@@ -228,6 +253,7 @@ cmd_setup() {
 cmd_refresh() {
   vm_exists "$VM" || { echo "$VM is missing: vm-test.sh setup $OS" >&2; return 1; }
   start_golden || return 1
+  install_git || return 1 # a golden VM made before Git came into setup
   warm || return 1
   vmpal stop "$VM"
 }

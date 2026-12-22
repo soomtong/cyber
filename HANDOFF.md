@@ -24,8 +24,8 @@ merge함. 아래는 master 기준 기록이다.
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - 로컬 VM 시험(2026-12-22, PR #15): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI 단계를 돈다
     (`src/tools/vm-test.sh`, `project_local_vm_test.md`). VMPal은 메인 PC에만 있고 원격 CI를 대신하지 않는다. Ubuntu · Fedora
-    arm64는 전부 통과(Fedora는 `-Dselinux` 필요, arm64 Linux는 `test_lib.so`를 VM 안에서 다시 빌드). Windows x64(Prism 에뮬레이션)는
-    2026-12-23에 확인(결과는 PR #15)
+    arm64는 전부 통과(Fedora는 `-Dselinux` 필요, arm64 Linux는 `test_lib.so`를 VM 안에서 다시 빌드). Windows x64(Prism 에뮬레이션)도
+    2026-12-23에 전부 통과(7분 30초, 골든 VM에 `sh`용 PortableGit)
   - `File.@send`(2026-12-22, N-126): 핸들을 복제해 받는 스레드 소유로 등록(`project_os_cmd.md`). 등록부의 N-126 행은
     `File`만 닫힘, `Trap`은 열림
   - study 문서 전체를 0.5.13 기준으로 재판정해 병합(2026-12-23). 새 항목 N-140 ~ N-147, N-43은 segfault로 재확인(열림)
@@ -74,7 +74,7 @@ merge함. 아래는 master 기준 기록이다.
 - [ ] 본문 없는 choice case가 든 함수를 `const`로 평가하면 'CompileError: Unsupported'(실행 시간에는 됨, `cte.zig`)
 - [ ] CI macOS x64 Debug 시험이 가끔 멈춘다(0.5.9, 0.5.13 릴리스 run에서 30분 넘게, 재실행은 통과). 멈춘 시험의 이름을 모른다.
   job에 `timeout-minutes`를 두고 시험 이름을 남기는 방법을 찾는다
-- [ ] PR #15(`vmpal-local-vm-test`): 리뷰 · merge. Windows 결과는 PR 댓글에
+- [ ] PR #15(`vmpal-local-vm-test`): 리뷰 · merge. CI의 arm64 macOS job은 러너를 못 받아 실패 표시(코드와 무관)
 - [ ] `s.spawn` 남은 한계(`project_scope_spawn.md` N-122 절): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도
   블록 뒤 코드가 돈다. 취소 중 `@deinit`이 그 전에 띄운 스레드를 `await`하면 panic(의도, 문서화)
 - [ ] N-123 남은 한계: 람다 안의 복사 캡처 필드 쓰기, `&&self` 메서드 호출, 명시 빌림(`p := &&d`)은 검사하지 않음. 같은

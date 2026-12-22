@@ -39,7 +39,13 @@
 - Windows on arm64에서는 x86-64 Zig를 Windows의 x64 에뮬레이터로 돌린다. 그러면 Zig가 호스트를 x86-64로 보고 시험 바이너리를
   native로 돌린다. arm64 Zig로 `-Dtarget=x86_64-windows-gnu`를 주면 `std.zig.system.getExternalExecutor`가 foreign Windows
   바이너리를 돌릴 방법이 없다고 본다(Linux · FreeBSD만 qemu, macOS만 Rosetta). CI의 windows-2022와 같은 target을 시험한다.
+- Windows에서 `vmpal exec --cwd`는 절대 경로만 받는다('cwd must be an absolute Windows path', 종료 코드 125). 명령은 홈
+  폴더에서 시작하므로 `cmd.exe /d /s /c "cd /d cyber && ..."`로 들어간다.
+- Windows 골든 VM에는 PortableGit(Git for Windows의 7-Zip 자동 압축 해제 파일, 설치 마법사 없음)을 `~\git`에 풀고, 단계 명령의
+  PATH 앞에 `~\git\bin`을 둔다. `concurrency/scope_spawn_cancel_cmd.cy`가 `os.cmd`로 `sh`를 돌리고, CI의 windows-2022는 Git for
+  Windows로 `sh`가 있다. 없으면 이 시험 하나가 `error.NotFound`로 실패한다(debug 260/261). `refresh`도 Git이 없으면 깐다.
 - Zig는 ziglang.org에서 받고 sha256을 `download/index.json`의 값(스크립트에 적음)과 맞춘다. Zig 버전을 올리면 함께 고친다.
+  PortableGit은 GitHub 릴리스 자산의 digest와 맞춘다.
 
 ## 로컬로 옮기지 않는 것 (원격 CI에 남김)
 
@@ -51,13 +57,15 @@
 - wasm32-wasi: 호스트의 `task verify`(8 ~ 12단계, wasmtime)가 이미 돌린다.
 - Windows Defender 예외(빌드 속도)는 VM의 보안 설정이라 넣지 않았다. 필요하면 사용자가 골든 VM에서 정한다.
 
-## 측정 (2026-12-22, 이 PC)
+## 측정 (2026-12-22 ~ 23, 이 PC)
 
 - Ubuntu: 골든 VM 만들기(다운로드 · 설치 · 갱신) 약 20분, `setup`(Zig · 캐시 데우기) 6분 41초. 복제본에서 네 단계 5분 31초
   (debug 133초, safe 83초, fast 90초, build 16초). 전부 통과.
 - Fedora: 만들기 약 15분, 복제본에서 세 단계 약 4분(debug 147초, safe 80초, build 15초). `-Dselinux`로 전부 통과.
 - Windows 11 ARM64 이미지는 Microsoft 서버에서 78 ~ 260 KB/s로 받았다(회선은 460 Mbps). `vmpal cancel` 뒤 다시 `start`하면
-  받은 만큼 이어 받는다.
+  받은 만큼 이어 받는다. 4.53 GB를 받고 설치하는 데 모두 약 9시간이 걸렸다(2026-12-22 16시 ~ 12-23 1시 무렵).
+- Windows(2026-12-23): `setup`(Zig · PortableGit · 캐시 데우기) 약 10분. 복제본에서 세 단계 7분 30초(debug 220초, safe 167초,
+  build 34초). 전부 통과. x64 에뮬레이션이라 Linux보다 1.5 ~ 2배 느리다.
 
 ## 주의
 

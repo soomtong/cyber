@@ -26,7 +26,7 @@
 - 코드 생성(`src/bc_gen.zig` `gen_addr_global`): 관리 타입 전역의 주소는 `const_64` 대신 `global_addr`
   `[dst] [address u64] [*cy.Sym u48]`로 얻는다. 전역의 읽기 · 쓰기 · 빌림은 모두 이 주소를 거친다. relocation 자리는
   `const_64`와 같은 `pc + 2`다.
-- VM(`src/vm.c` `GLOBAL_ADDR`): 스레드 id가 0(main)이 아니면 `zPanicGlobalOffMain`이 'A spawned thread cannot use the global
+- VM(`src/vm.c` `GLOBAL_ADDR`): 스레드 id가 0(main)이 아니면 `zCheckGlobal`(2026-12-22 전 이름 `zPanicGlobalOffMain`)이 'A spawned thread cannot use the global
   `g`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result
   back through the future.'를 남기고 panic한다. spawn 스레드의 id는 1부터다(`new_thread`).
 - 힙 값이 없는 전역(`int`, 숫자 구조체, `Ptr[T]`, extern 전역)은 전처럼 `const_64`이고 공유한다. 경쟁은 있지만 VM 메모리를

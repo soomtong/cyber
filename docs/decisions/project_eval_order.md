@@ -138,8 +138,12 @@ bc_gen은 지역 · 지역의 필드 · 빌림 뒤의 자리(`p.*`, `&self` 안�
   취소에서 샌다. 자리를 찾은 뒤에는 바로 대기를 끝낸다(`replaceManaged`의 `store.end`): 옛 값의 `@deinit`이
   suspend한 fiber를 취소하면 이미 넘긴 키를 다시 해제했다(`store_place_deinit_cancel`). 복합 대입의 시험 분석(`Chunk.place_trial`)은 IR을 버리므로 키를 담지 않는다.
 - `anchorOf`는 `?T`의 `.?`(`unwrap_addr`)를 지나 옵션을 가진 그릇까지 간다. 전에는 payload 주소를 포인터로 보아 붙잡았다.
-- 남은 것: `Map`의 `R.m['a'] = f()`와 `R.xs << f()`는 값을 꺼내 두었다가 되돌리는 경로(`takeGlobal`)라 옛 객체에 쓴다(안전, 값
-  유실, N-133). 사용자 `@index_addr`는 자리를 우변 전에 표시해, 우변이 그 전역을 바꾸면 panic이다.
+- `Map`의 `R.m['a'] = f()`와 `R.xs << f()`는 값을 꺼내 두었다가 되돌리는 경로(`takeGlobal`)라 옛 객체에 썼다(N-133). 같은 날
+  고침: `takeGlobal`은 숨은 지역만 만들고, 자리의 표시(`checkWrite`)와 주소는 인자를 담은 뒤 `finishGlobalTake`가 찾는다.
+  호출과 되돌리기는 그때 찾은 같은 자리를 쓴다. 이 `checkWrite`는 수신자 앞에서 만든 빌림만 '뒤에 바뀔 수 있음'으로 표시한다
+  (`checkWriteAfter`). 인자의 빌림(`g.append(h.span())`)까지 표시하면 컴파일 오류가 된다. 빌림을 돌려주는 인자는 담을 수 없어
+  자리보다 늦게 돈다(N-136). 테스트 `memory/global_take_after_args.cy`.
+- 남은 것: 사용자 `@index_addr`는 자리를 우변 전에 표시해, 우변이 그 전역을 바꾸면 panic이다.
 - 버린 안: 받는 쪽 참조를 우변 전에 복사해 잡기. 안전하지만 값이 곧 버려질 옛 객체로 가고, 리스트 버퍼 안의 자리는 참조를 잡아도
   버퍼가 풀린다(`xs[0].v = f(&&xs)`).
 - 테스트 `memory/store_place_after_right.cy`.

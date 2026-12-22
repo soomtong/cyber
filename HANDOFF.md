@@ -1,8 +1,8 @@
-# HANDOFF (2026-12-22): N-61 · 큰 리터럴 · 산술 체인 · 등록부 재판정 뒤
+# HANDOFF (2026-12-22): 0.5.13 릴리스 뒤
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-134, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-139, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -11,23 +11,31 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`vmpal-local-vm-test`(PR https://github.com/soomtong/cyber/pull/15, 2026-12-22): VMPal 로컬 VM 시험. origin/master(0.5.13
-릴리스 `adade453`)를 merge함. 아래는 master 기준 기록이다.
+`vmpal-local-vm-test`(PR https://github.com/soomtong/cyber/pull/15, 2026-12-22): VMPal 로컬 VM 시험. origin/master(0.5.14까지)를
+merge함. 아래는 master 기준 기록이다.
 
-`master`, `5658c66e`(클로저 타입 오류 문구)까지 push함(2026-12-22, push는 지시 때만). 최근 릴리스 0.5.12(2026-12-19, 태그 `c6c4e671`,
-`build-599-c6c4e67`, Latest, 기록은 `project_fork_release_ci.md` 끝). 그 뒤 master의 변경은 모두 `docs/releases/unreleased.md`에
-있고 아직 릴리스 전이다. 다음 릴리스(0.5.13) 후보로 충분히 쌓였다.
+`master`. 최근 릴리스 0.5.13(2026-12-22, 태그 `adade453`, `build-670-adade45`, Latest, 기록은 `project_fork_release_ci.md` 끝).
+그 뒤 변경은 `docs/releases/unreleased.md`에 모은다(N-124 · N-133 · N-134). push는 지시 때만.
 
 ## 현재 상태
 
-- tars-agent `c9f22e0` push함(스펙 · TODO에 master 변경 기록, 프롬프트 반영은 다음 cyber 릴리스 때). cyber.nvim `0cf9a6c`
-  (push 안 함): health 시험 실패는 Neovim 0.13의 비동기 `:checkhealth` 탓이었다. 빈 버퍼를 읽어 앞의 두 검사도 거저 통과했다.
-  이제 filetype이 `checkhealth`가 될 때까지 기다린다
+- tars-agent는 0.5.13으로 올림(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
+  `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - 로컬 VM 시험(2026-12-22, PR #15): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI 단계를 돈다
     (`src/tools/vm-test.sh`, `project_local_vm_test.md`). VMPal은 메인 PC에만 있고 원격 CI를 대신하지 않는다. Ubuntu · Fedora
-    arm64는 전부 통과(Fedora는 `-Dselinux` 필요, arm64 Linux는 `test_lib.so`를 VM 안에서 다시 빌드). Windows는 이미지 다운로드가
-    느려(78 ~ 260 KB/s) PR을 연 시점에 미확인
+    arm64는 전부 통과(Fedora는 `-Dselinux` 필요, arm64 Linux는 `test_lib.so`를 VM 안에서 다시 빌드). Windows x64(Prism 에뮬레이션)는
+    2026-12-23에 확인(결과는 PR #15)
+  - `File.@send`(2026-12-22, N-126): 핸들을 복제해 받는 스레드 소유로 등록(`project_os_cmd.md`). 등록부의 N-126 행은
+    `File`만 닫힘, `Trap`은 열림
+  - study 문서 전체를 0.5.13 기준으로 재판정해 병합(2026-12-23). 새 항목 N-140 ~ N-147, N-43은 segfault로 재확인(열림)
+  - N-142 · N-143(2026-12-23): 맵이 자리를 찾는 동안만 유효한 빌림 기록, 취소 중 panic의 trace(등록부의 행)
+  - Data 예제 셋(2026-12-22): `table_convert.cy` · `log_stats.cy` · `table_join.cy`. 끌어낸 언어 고침은 choice `switch`의 여러 case
+    (`case .int, .float:`, 캡처는 payload 타입이 같을 때)와 본문 없는 case가 다른 타입의 캡처로 이어지던 구멍
+    (`sema_switch.CasePayloads`)
+  - N-124(2026-12-22): 프로그램 끝의 순환 panic이 spawn 스레드를 멈춘 뒤 힙과 자원을 정리(`VM.checkCycles`)
+  - N-133 · N-134(2026-12-22): 제자리 호출(`R.xs << f()`)이 인자 뒤에 자리를 찾음(`sema_move.finishGlobalTake`), 전역을
+    선언 역순으로 소멸하고 소멸한 전역을 쓰면 panic(`vm.zCheckGlobal`), REPL의 힙 값 전역이 세션 끝까지 삶(전에는 'Double free')
   - 클로저 타입 오류 문구(2026-12-22): `Closure[F]`로 이름을 바꾸는 안은 검토 끝에 버림. `Func[F]`는 클로저 전용이 아니라
     함수 · 람다 · 클로저를 담는 union이다(`fn` ⊂ `Func` ⊂ `OpaqueFunc`). 대신 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때
     캡처한 지역 이름과 쓸 타입을 오류에 붙인다(`sema_hint.funcValueHint`, `Chunk.last_closure`). 호출 · 템플릿 인자 · 대입 ·
@@ -53,11 +61,20 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 다음 할 일
 
-- [ ] 사용자 결정 대기 항목(아래 절) 중 다음 예제 범주.
-- [x] CI Windows(gnu · msvc) Debug 실패: master `adade453`의 Latest Build(run 51002985726)에서 Windows gnu · msvc 모두 통과.
-  같은 run의 arm64 macOS job은 태그 push의 `concurrency: latest`로 취소됨(실패 아님)
-- 0.5.13은 다른 PC에서 릴리스됨(`adade453`, 태그 run 51007356725). 릴리스 기록 확인은 그쪽 세션 몫
-- [ ] PR #15: Windows 골든 VM(`task vm:setup OS=windows`)과 `task vm:test OS=windows` 결과를 PR에 덧붙이고 리뷰 · merge
+- [ ] Windows에서 `File.@send` 점검(2026-12-22 구현, macOS에서만 실행함). 사용자에게 Windows PC를 켜 달라고 요청한 뒤 ssh로 한다.
+  - 코드: `src/std/os.cy` `dup_handle`의 Windows 갈래(`DuplicateHandle`, 선언은 `src/std/windows/kernel32.cy`),
+    `src/std/os.zig` `fdGuardFor` · `fdCleanup`(`NtClose`)
+  - 시험: `src/test/concurrency/spawn_send_file.cy`. 끝의 핸들 번호 비교(`next_fd`, `int(b.fd)`)는 POSIX fd 전제라 Windows에서 맞지
+    않을 수 있다. 그러면 그 부분만 갈라 핸들 누수를 다른 방법으로 본다
+  - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
+- [ ] N-43: `n43_trait_span_for.cy`가 segfault(문서에는 한계로만 적혀 있었음). 재현은 `docs/study/repro/`
+- [ ] N-144: fiber N개가 `scope`에서 함께 `time.sleep`하면 시작이 N의 제곱(4000개 약 4초, 0.5.10 대비 회귀)
+- [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다
+- [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝)
+- [ ] 본문 없는 choice case가 든 함수를 `const`로 평가하면 'CompileError: Unsupported'(실행 시간에는 됨, `cte.zig`)
+- [ ] CI macOS x64 Debug 시험이 가끔 멈춘다(0.5.9, 0.5.13 릴리스 run에서 30분 넘게, 재실행은 통과). 멈춘 시험의 이름을 모른다.
+  job에 `timeout-minutes`를 두고 시험 이름을 남기는 방법을 찾는다
+- [ ] PR #15(`vmpal-local-vm-test`): 리뷰 · merge. Windows 결과는 PR 댓글에
 - [ ] `s.spawn` 남은 한계(`project_scope_spawn.md` N-122 절): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도
   블록 뒤 코드가 돈다. 취소 중 `@deinit`이 그 전에 띄운 스레드를 `await`하면 panic(의도, 문서화)
 - [ ] N-123 남은 한계: 람다 안의 복사 캡처 필드 쓰기, `&&self` 메서드 호출, 명시 빌림(`p := &&d`)은 검사하지 않음. 같은
@@ -66,13 +83,12 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] MIR 2단계 잔여(작음): 인라인 몸체 안 호출의 인자 칸 배치, 컴파일 시간(`setSiteLayout` · `Type.size` · 합치기), `bc_emit.zig`의
   트리 시절 구조(`GenValue`, `Proc`당 `Block`, `bc_local_map`). 3단계(데이터 흐름, 이동 · drop 정리)는 계획
   `docs/specs/2026-12-14-mid-ir-plan.md` 4절, 시작 전 7절 2 · 3을 사용자에게 묻는다
-- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-124 · N-126 · N-134, 평가 순서 N-80 · N-81 · N-133, cancel 누수
+- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-126, 평가 순서 N-80 · N-81 · N-136 · N-137, 한계 N-135 · N-138 · N-139, cancel 누수
   N-65 · N-69 · N-71, 누수 N-83 · N-125
 - [ ] 후보(미재현, N-100 리뷰): `callFunc`가 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면 pc가 `unreachable`에 닿을 수 있음
 
 ## 사용자 결정 대기
 
-- [ ] Networking 다음 예제 범주(Networking 끝). 다음 할 일. 제안은 Text 또는 Data(CSV · JSON 변환, 로그 집계)
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈 위치, netpoller 시기, DB 순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류 trace 위치, wasi의 `os`
   (지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
@@ -119,7 +135,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 - 한도 아래 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'(큰 리터럴은 2026-12-22에 풀었다, N-127,
   `project_compiler_limits.md` 끝 절)
-- N-124 `procOp`의 raw `*CmdProc`(N-60의 `Process` 판, 코드 읽기), N-125 시작 안 된 `Thread` 누수, N-126 `@send`가 만든 자원의
+- N-125 시작 안 된 `Thread` 누수, N-126 `@send`가 만든 자원의
   소유(`File` · `Trap`에 owner를 옮기는 `@send`)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성

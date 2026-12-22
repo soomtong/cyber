@@ -304,6 +304,16 @@ fn type :: struct_state_len(T type) -> int
 #[bind]
 fn type :: managed(T type) -> bool
 
+--| Returns whether a container of `T` values can run code of the program: `T` or a field of it declares `hash`, `text`,
+--| an operator or an `@` function such as `@deinit`, or `T` is a function or a trait value.
+#[bind]
+fn type :: runs_script(T type) -> bool
+
+--| Returns whether a function that takes a `T` by value drops it with code of the program (`@deinit`). Not for a
+--| reference (`^T`), which the caller keeps.
+#[bind]
+fn type :: drops_script(T type) -> bool
+
 #[bind]
 fn type :: name(T type) -> EvalStr
 

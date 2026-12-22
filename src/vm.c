@@ -2029,8 +2029,8 @@ beginSwitch:
     CASE(GLOBAL_ADDR): {
         // The address of a global that holds heap values. The global belongs to the main thread (id 0): a spawned
         // thread that used it would race the main thread's refcounts and could leave a value of its own heap in it.
-        if (t->c.id != 0) {
-            zPanicGlobalOffMain(t, READ_U48(6));
+        // A `@deinit` that runs at the end of the program can not use a global that is deinitialized already.
+        if (t->c.check_globals && !zCheckGlobal(t, READ_U48(6))) {
             RETURN(RES_PANIC);
         }
         stack[pc[1]] = READ_U64(2);

@@ -14,7 +14,7 @@ fn f(s &&Shape):
 --cytest: error
 --CompileError: The trait `Shape` is not the type of a value. It can not be borrowed with `&&`. Use a borrow `&Dyn[Shape]`.
 --
---core:6617:1:
+--core:6641:1:
 --#[bind]
 --^~~~~~~
 --While specializing `&&Shape` here:

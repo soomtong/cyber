@@ -34,6 +34,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"_proc_op",       zErrFunc(procOp)},
     .{"_proc_free",     zErrFunc(procFree)},
     .{"_fd_guard",      zErrFunc(fdGuard)},
+    .{"_fd_guard_for",  zErrFunc(fdGuardFor)},
     .{"_fd_unguard",    zErrFunc(fdUnguard)},
     .{"_args",          zErrFunc(_args)},
     .{"_hostname",      zErrFunc(hostname)},
@@ -1141,13 +1142,23 @@ fn procFail(t: *C.Thread, ret: *CmdRaw, err: anyerror) anyerror!C.Ret {
 /// without its `@deinit` would keep its handle open until the process ends. The cleanup closes it.
 pub fn fdGuard(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
-    const fd = C.thread_int(t);
-    ret.* = 0;
-    if (is_wasm or fd < 0) return C.RetOk;
-    // +1 so that the handle 0 is not a null context.
-    const id = C.thread_add_cleanup(t, fdCleanup, @ptrFromInt(@as(usize, @intCast(fd)) + 1));
-    ret.* = @bitCast(id);
+    ret.* = fdGuardOn(t, C.thread_int(t));
     return C.RetOk;
+}
+
+/// `fn _fd_guard_for(dst Thread, fd int) -> int`. `fdGuard` for a value that `@send` makes for the thread `dst`: its
+/// panic runs the cleanup, and that of the thread that sends does not (N-126).
+pub fn fdGuardFor(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, i64);
+    const dst = C.thread_param(t, *C.Thread);
+    ret.* = fdGuardOn(dst, C.thread_int(t));
+    return C.RetOk;
+}
+
+fn fdGuardOn(owner: *C.Thread, fd: i64) i64 {
+    if (is_wasm or fd < 0) return 0;
+    // +1 so that the handle 0 is not a null context.
+    return @bitCast(C.thread_add_cleanup(owner, fdCleanup, @ptrFromInt(@as(usize, @intCast(fd)) + 1)));
 }
 
 /// `fn _fd_unguard(id int)`. The handle is closed as usual.

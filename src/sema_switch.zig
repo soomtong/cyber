@@ -20,7 +20,34 @@ const sema_resolve = cy.sema_resolve;
 const sema_move = cy.sema_move;
 const sema_borrow = cy.sema_borrow;
 
+/// The payload types of the choice cases that lead to one body: those of its `case` and of the cases without a body
+/// right before it.
+const CasePayloads = struct {
+    first: ?Payload = null,
+    /// The first one whose type differs from that of `first`.
+    other: ?Payload = null,
+
+    const Payload = struct {
+        cond: *ast.Node,
+        type: *cy.Type,
+
+        fn name(self: Payload) []const u8 {
+            return self.cond.cast(.dot_lit).as_dot_infer_name();
+        }
+    };
+
+    fn add(self: *CasePayloads, cond: *ast.Node, payload_t: *cy.Type) void {
+        const payload = Payload{ .cond = cond, .type = payload_t };
+        const first = self.first orelse {
+            self.first = payload;
+            return;
+        };
+        if (self.other == null and first.type != payload_t) self.other = payload;
+    }
+};
+
 pub const SwitchInfo = struct {
+    payloads: CasePayloads = .{},
     node: *ast.Node,
     control_t: *cy.Type,
     control_n: *ast.Node,
@@ -457,7 +484,6 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
     var conds_buf: std.ArrayList(*ir.Expr) = .empty;
     defer conds_buf.deinit(c.alloc);
 
-    var case_capture_type: ?*cy.Type = null;
     var conds: []*ir.Expr = &.{};
     if (case.data.case.conds.len > 0) {
         for (case.data.case.conds.slice()) |cond| {
@@ -465,12 +491,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
                 var payload_t: *cy.Type = undefined;
                 const case_cond = try semaChoiceCaseCond(c, info, cond, &payload_t);
                 try conds_buf.append(c.alloc, case_cond);                
-                if (case_capture_type == null) {
-                    case_capture_type = payload_t;
-                } else {
-                    // TODO: Handle multiple cond capture types.
-                    return c.reportErrorFmt("TODO", &.{}, cond);
-                }
+                info.payloads.add(cond, payload_t);
             } else {
                 try semaCaseCond(c, info, &conds_buf, info.control_n, control, cond);
             }
@@ -483,9 +504,18 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
     try pushCaseBlock(c, info, case);
 
     if (hasCapture) {
-        const capture_t = case_capture_type orelse {
+        const first = info.payloads.first orelse {
             return c.reportError("Only a case of a choice can capture a payload.", case.data.case.capture.?);
         };
+        const capture_t = first.type;
+        if (info.payloads.other) |other| {
+            // One capture has one type. Without a capture the payloads do not matter.
+            const first_n = try c.sema.allocTypeName(first.type);
+            defer c.alloc.free(first_n);
+            const other_n = try c.sema.allocTypeName(other.type);
+            defer c.alloc.free(other_n);
+            return c.reportErrorFmt("One capture takes payloads of one type: `.{}` has `{}` and `.{}` has `{}`. Give each its own `case`, or leave out the capture.", &.{ v(first.name()), v(first_n), v(other.name()), v(other_n) }, other.cond);
+        }
 
         // Copy payload to captured var.
         const fieldLoc = try c.ir.newExpr(.field, capture_t, case.data.case.capture.?, .{
@@ -558,6 +588,8 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
 
     const fallthrough = case.body_kind == .fallthrough;
     if (!fallthrough) {
+        // A case without a body shares the body of the next one, and its capture.
+        info.payloads = .{};
         if (!info.end_reachable and c.block().endReachable) {
             info.end_reachable = true;
         }

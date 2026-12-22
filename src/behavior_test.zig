@@ -401,6 +401,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/assign_managed_place_once.cy");
     run.case("memory/set_index_ref_receiver_once.cy");
     run.case("memory/global_take_restore.cy");
+    run.case("memory/global_take_after_args.cy");
     run.case("memory/future_resolver.cy");
     run.case("memory/return_local_move.cy");
     run.case("memory/release_expr_stmt_return.cy");
@@ -503,6 +504,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/partial_move_ex_borrow_member_error.cy");
     run.case("memory/partial_move_borrow_member_error.cy");
     run.case("memory/program_deinit_order.cy");
+    run.case("memory/global_deinit_order.cy");
+    run.case("memory/global_deinit_order_panic.cy");
+    run.case("memory/global_deinit_self_panic.cy");
     run.case("memory/return_moves_rvalue.cy");
     run.case("memory/return_borrow_scope_missing_error.cy");
     run.case("memory/return_borrow_container_scope_missing_error.cy");
@@ -770,6 +774,19 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_wrapped_conv_call_panic.cy");
     run.case("memory/alias_wrapped_field_arg_panic.cy");
     run.case("memory/alias_wrapped_field_local_panic.cy");
+    run.case("memory/map_index_hash_key.cy");
+    run.case("memory/map_entry_drops.cy");
+    run.case("memory/map_index_key_deinit_change_panic.cy");
+    run.case("memory/map_get_or_put_key_deinit_change_panic.cy");
+    run.case("memory/map_index_hash_fn_change_panic.cy");
+    run.case("memory/map_index_hash_panic_vm.cy");
+    run.case("memory/map_get_or_put_deinit_change_panic.cy");
+    run.case("memory/coalesce_ptr_stack_move.cy");
+    run.case("functions/inline_arg_order.cy");
+    run.case("functions/inline_ptr_args_stack_move.cy");
+    run.case("memory/map_index_hash_change_panic.cy");
+    run.case("memory/map_index_hash_change_list_panic.cy");
+    run.case("memory/map_get_or_put_eq_change_panic.cy");
     run.case("memory/alias_wrapped_field_error.cy");
     run.case("memory/alias_wrapped_field_after_call_error.cy");
     run.case("memory/alias_ref_conv_call_ok.cy");
@@ -1170,6 +1187,8 @@ fn test_modules(run: *Runner) void {
             // `os` on a worker thread.
             run.case("concurrency/spawn_errno.cy");
             run.case("concurrency/spawn_panic_cleanup.cy");
+            run.case("concurrency/ref_cycle_live_thread.cy");
+            run.case("concurrency/spawn_send_file.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).
@@ -1273,6 +1292,8 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_cancel_deinit.cy");
     run.case("concurrency/fiber_cancel_init_branch_result.cy");
     run.case("concurrency/fiber_cancel_deinit_suspend.cy");
+    run.case("concurrency/fiber_cancel_deinit_panic.cy");
+    run.case("concurrency/fiber_cancel_deinit_panic_vm.cy");
     run.case("concurrency/fiber_cancel_stack_grow.cy");
     run.case("concurrency/fiber_entry_stack_grow.cy");
     run.case("concurrency/fiber_stop_sites.cy");
@@ -1813,6 +1834,9 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/switch_capture_non_choice_error.cy");
     run.case("control_flow/switch_choice_else_error.cy");
     run.case("control_flow/switch_choice_dup_case_error.cy");
+    run.case("control_flow/switch_choice_many_cases.cy");
+    run.case("control_flow/switch_choice_capture_types_error.cy");
+    run.case("control_flow/switch_choice_fall_capture_error.cy");
     run.case("control_flow/switch_choice_unhandled_error.cy");
     run.case("control_flow/switch_many_cases.cy");
     run.case("control_flow/try_error.cy");
@@ -1892,6 +1916,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_switch_case_error.cy");
     run.case("types/error_set_switch_else_error.cy");
     run.case("types/error_set_switch_missing_error.cy");
+    run.case("types/choice_brace_init_error.cy");
+    run.case("types/dot_brace_error.cy");
     run.case("types/error_set_trait_error.cy");
     run.case("types/error_set_try_capture_error.cy");
     run.case("types/error_set_union_open_error.cy");
@@ -2050,6 +2076,9 @@ test "Compile." {
     try compileCase("../examples/monads.cy");
     try compileCase("../examples/parser_monad.cy");
     try compileCase("../examples/typed_errors.cy");
+    try compileCase("../examples/table_convert.cy");
+    try compileCase("../examples/log_stats.cy");
+    try compileCase("../examples/table_join.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

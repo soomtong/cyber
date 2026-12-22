@@ -115,6 +115,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@borrow_push",   zErrFunc(borrow_push)},
     .{"@borrow_pop",    zErrFunc(borrow_pop)},
     .{"@borrow_check",  zErrFunc(borrow_check)},
+    .{"@global_end",    zErrFunc(global_end)},
     .{"@unsafeCast",    zErrBuiltinFunc(unsafeCast, null)},
     .{"@scope_ptr_to_borrow", zErrBuiltinFunc(scope_ptr_to_borrow, scope_ptr_to_borrow_eval)},
     .{"@scope_ptr_to_ex_borrow", zErrBuiltinFunc(scope_ptr_to_ex_borrow, scope_ptr_to_ex_borrow_eval)},
@@ -1445,6 +1446,15 @@ fn borrowOverlap(m: cy.thread.BorrowMark, addr: usize, size: usize) bool {
     return addr < m.addr + m.size and m.addr < addr + size;
 }
 
+/// Whether a map of the thread looks for an entry with a `hash` or `==` of the program, which holds a mark of size 0
+/// meanwhile (`core.cy` `@mark_map_scan`).
+fn mapScans(t: *cy.Thread) bool {
+    for (t.borrow_marks.items) |m| {
+        if (m.size == 0) return true;
+    }
+    return false;
+}
+
 /// Records that a call, a loop or a local borrows the place at `addr`, reached through a global or a reference. An
 /// exclusive borrow can not overlap another borrow, and a shared one can not overlap an exclusive one.
 pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
@@ -1455,9 +1465,12 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     const local = t.param(bool);
     const str = t.param(cy.heap.Str);
     const what = borrowWhat(t, &str);
-    for (t.borrow_marks.items) |m| {
+    const entry = t.param(bool);
+    // A mark for the lookup of an entry (`m[k]`) checks nothing itself: the statement did not before N-142.
+    for (if (entry or size == 0) t.borrow_marks.items[0..0] else t.borrow_marks.items) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
         if (!ex and !m.ex) continue;
+        if (m.entry and !mapScans(t)) continue;
         const same = std.mem.eql(u8, what, m.what);
         if (ex) {
             if (m.local) {
@@ -1476,7 +1489,7 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     }
     const id = t.next_borrow_mark;
     t.next_borrow_mark += 1;
-    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .local = local, .what = what });
+    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .local = local, .entry = entry, .what = what });
     ret.* = id;
     return C.RetOk;
 }
@@ -1496,6 +1509,16 @@ pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
     return C.RetOk;
 }
 
+/// The program is about to deinitialize the global `sym` (a `*cy.sym.UserVar`). From here on `global_addr` checks each
+/// use of a global (`vm.zCheckGlobal`).
+pub fn global_end(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const sym: *cy.Sym = @ptrFromInt(@as(usize, @truncate(@as(u64, @bitCast(t.param(i64))))));
+    sym.cast(.userVar).ended = .deinit;
+    t.c.check_globals = 1;
+    return C.RetOk;
+}
+
 /// Panics when the place at `addr`, which an assignment changes, overlaps a borrowed place.
 pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
@@ -1505,6 +1528,7 @@ pub fn borrow_check(t: *cy.Thread) anyerror!C.Ret {
     const what = borrowWhat(t, &str);
     for (t.borrow_marks.items) |m| {
         if (!borrowOverlap(m, addr, size)) continue;
+        if (m.entry and !mapScans(t)) continue;
         if (m.local) {
             if (std.mem.eql(u8, what, m.what)) {
                 return t.ret_panic_fmt("Cannot change `{}` while a local borrows it: the borrow would point to freed memory. Change it after the last use of that local.", &.{v(what)});

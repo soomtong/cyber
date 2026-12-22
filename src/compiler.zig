@@ -1780,14 +1780,17 @@ fn reserve_hidden_func(c: *cy.Chunk, name: []const u8) !*cy.Func {
     return func;
 }
 
-// Chunk destructor.
+// Chunk destructor. The globals are deinitialized in the reverse order of their initialization, so the `@deinit` of a
+// value can use the globals that are declared before the one that holds it.
 fn emit_chunk_deinit_func(c: *cy.Chunk, deinit_fn: *cy.Func) !void {
     try sema_resolve.pushChunkResolveContext(c, null);
     defer sema_resolve.popResolveContext(c);
 
     _ = try sema_local.pushFuncProc(c, deinit_fn);
 
-    for (0..c.syms.items.len) |i| {
+    var i = c.syms.items.len;
+    while (i > 0) {
+        i -= 1;
         const sym = c.syms.items[i];
         switch (sym.type) {
             .hostVar => {
@@ -1812,6 +1815,11 @@ fn emit_chunk_deinit_func(c: *cy.Chunk, deinit_fn: *cy.Func) !void {
                 });
                 const move = sema.ExprResult.init2(move_ir);
                 const temp_local = try sema_local.declareHiddenLocal(c, "_temp", user_var.type, move, node);
+                // A `@deinit` that still reaches the global panics (`vm.zCheckGlobal`).
+                const end_args = try c.ir.allocArray(*cy.ir.Expr, 1);
+                end_args[0] = (try c.semaConst(@intFromPtr(sym), c.sema.i64_t, node)).ir;
+                const end = try sema_call.sema_call_ir(c, c.sema.global_end_fn, end_args, node);
+                _ = try c.ir.pushStmt(.discard, node, .{ .expr = end.ir });
                 const temp = &c.varStack.items[temp_local.id];
                 try sema_local.semaDestructLocal(c, temp, node);
                 c.varStack.items[temp_local.id].type = .dead;
@@ -1990,6 +1998,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.destruct_box_fn = try resolveFirstFunc(c, mod, "@destructBox");
     c.sema.borrow_mark_fn = try resolveFirstFunc(c, mod, "@borrow_mark");
     c.sema.borrow_check_fn = try resolveFirstFunc(c, mod, "@borrow_check");
+    c.sema.global_end_fn = try resolveFirstFunc(c, mod, "@global_end");
     c.sema.to_print_string_fn = try resolveFirstFunc(c, mod, "to_print_string");
     c.sema.eq_fn = try resolveFirstFunc(c, mod, "@eq");
 

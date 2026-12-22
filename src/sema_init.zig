@@ -419,6 +419,9 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
     } else {
         const type_name = try c.sema.allocTypeName(target_t);
         defer c.alloc.free(type_name);
+        if (target_t.kind() == .choice) {
+            return c.reportErrorFmt("`{}` is a choice, which `{...}` does not make. Name a case and pass its payload: `.case(value)`.", &.{v(type_name)}, @ptrCast(init_lit));
+        }
         return c.reportErrorFmt("Can not infer initializer type `{}`.", &.{v(type_name)}, @ptrCast(init_lit));
     }
 }

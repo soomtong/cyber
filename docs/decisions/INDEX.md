@@ -97,7 +97,7 @@
 - [spawn_globals](project_spawn_globals.md) — 힙 값을 담은 전역은 main 스레드의 것, spawn 스레드가 쓰면 panic(`global_addr`)
 - [scope_spawn](project_scope_spawn.md) [1단계 구현] — `scope` 블록의 스레드 `s.spawn`: 엄격 합류(스레드가 블록 밖으로 새지 않음), 취소는 2단계
 - [meta_load_root](project_meta_load_root.md) — `meta.load`는 메인 소스 폴더 아래만, `deny_ffi`가 막음(O-14)
-- [program_deinit_order](project_program_deinit_order.md) — 프로그램 끝의 정리 순서: main 지역 다음 전역
+- [program_deinit_order](project_program_deinit_order.md) — 프로그램 끝의 정리 순서: main 지역 다음 전역(선언 역순), 소멸한 전역을 쓰면 panic, 세션 전역은 세션 끝까지
 - [stack_ptr_patch](project_stack_ptr_patch.md) — 스택 이동 때의 스택 포인터 패치 구멍
 - [stack_limit](project_stack_limit.md) — VM 스택 상한과 'Stack overflow.' panic
 - [memory_limit](project_memory_limit.md) — VM 메모리 한도와 `OutOfMemory` panic

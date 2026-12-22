@@ -1451,6 +1451,8 @@
         {"name": "offset", "sig": "offset(T type, s str) -> int"},
         {"name": "struct_state_len", "sig": "struct_state_len(T type) -> int"},
         {"name": "managed", "sig": "managed(T type) -> bool", "doc": "Returns whether the type is managed. Managed types either have a builtin destructor or a custom `T.$deinit`."},
+        {"name": "runs_script", "sig": "runs_script(T type) -> bool", "doc": "Returns whether a container of `T` values can run code of the program: `T` or a field of it declares `hash`, `text`, an operator or an `@` function such as `@deinit`, or `T` is a function or a trait value."},
+        {"name": "drops_script", "sig": "drops_script(T type) -> bool", "doc": "Returns whether a function that takes a `T` by value drops it with code of the program (`@deinit`). Not for a reference (`^T`), which the caller keeps."},
         {"name": "name", "sig": "name(T type) -> EvalStr"},
         {"name": "name_rt", "sig": "name_rt(id int) -> str", "doc": "Returns the runtime type name. This is only available in trace mode."},
         {"name": "size", "sig": "size(T type) -> int", "doc": "Returns the number of bytes that the type occupies."}

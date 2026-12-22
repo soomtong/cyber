@@ -957,13 +957,18 @@ pub fn undoMoves(c: *cy.Chunk, mark: UndoMark, var_start: usize) void {
 }
 
 /// A place (a global, a field of one, the target of a pointer) that a method call takes out for an exclusive borrow
-/// of its receiver (`takeGlobal`). `ptr` is a hidden local with the address of the place. `local` is the hidden local
-/// that the receiver borrows.
+/// of its receiver (`takeGlobal`). `ptr` is a hidden local with the address of `place`, found after the arguments
+/// (`finishGlobalTake`). `local` is the hidden local that the receiver borrows.
 pub const GlobalTake = struct {
-    ptr: sema.LocalId,
+    place: sema.ExprResult,
+    ptr: sema.LocalId = cy.NullId,
     /// The address of a place in the memory of another value (`G[k]`, `holdPlaceKeys`), found again each time it is
     /// used, since the arguments and the call can change that value. `ptr` is not used then.
     place_addr: ?*ir.Expr = null,
+    /// Whether the place is in the memory of another value.
+    through_call: bool,
+    /// The borrows that the statement wrote before the receiver (`Chunk.alias_created`).
+    created: usize,
     local: sema.LocalId,
     type: *cy.Type,
     /// The receiver node, for the error of an argument that reads the place.
@@ -1090,27 +1095,18 @@ pub fn takeGlobal(c: *cy.Chunk, place: sema.ExprResult, node: *ast.Node) !?sema.
     const init_rec = if (init_seq == null) try c.accessResolvedSym(var_t, "@init_record", node) else null;
     const init_sym = init_seq orelse init_rec orelse return null;
     if (init_sym.type != .func) return null;
-    // The value leaves the global for the call: a call or a loop up the stack can not borrow it.
-    try cy.sema_alias.checkWrite(c, place.ir, node);
-    const ptr_t = try sema.getPtrType(c, var_t);
     // A place in the memory of another value (`G[k]` of a global map) moves when the value grows or shrinks: an
     // argument or the call can do that (`G[k].append(f())`, where `f` inserts into `G`). The keys are evaluated
     // once, and the place is found again where it is used.
     const through_call = try isPlaceThroughCall(c, place.ir);
     if (through_call) try holdPlaceKeys(c, place.ir, node);
-    // Otherwise the address is taken once, so the place is evaluated once.
-    const addr = try sema_expr.semaAddressOf(c, place, ptr_t, node);
-    var ptr_id: sema.LocalId = cy.NullId;
-    if (!through_call) {
-        ptr_id = (try sema_local.declareHiddenLocal(c, "_place", ptr_t, addr, node)).id;
-    }
     const empty = if (init_seq) |seq|
         try sema_init.sema_init_seq2(c, seq, &.{}, node)
     else
         (try sema_init.sema_init_record_empty(c, init_rec.?, node)) orelse return null;
     const taken = try sema_local.declareHiddenLocal(c, "_global", var_t, empty, node);
-    c.global_take = .{ .ptr = ptr_id, .place_addr = if (through_call) addr.ir else null, .local = taken.id,
-        .type = var_t, .rec = node };
+    c.global_take = .{ .place = place, .through_call = through_call,
+        .created = c.alias_created.items.len, .local = taken.id, .type = var_t, .rec = node };
     return try sema_expr.semaLocal(c, taken.id, node);
 }
 
@@ -1168,6 +1164,18 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
     var take = c.global_take orelse return;
     if (take.done) return;
     const node = take.rec;
+    // The place is found after the arguments: one that replaces a reference on the way to it (`R.m[k] = f()`, where
+    // `f` assigns `R`) leaves the new object, and the value goes there (N-133).
+    // The value leaves the global for the call: a call or a loop up the stack can not borrow it.
+    try cy.sema_alias.checkWriteAfter(c, take.place.ir, node, take.created);
+    const ptr_t = try sema.getPtrType(c, take.type);
+    const addr = try sema_expr.semaAddressOf(c, take.place, ptr_t, node);
+    if (take.through_call) {
+        take.place_addr = addr.ir;
+    } else {
+        // The address is taken once, so the call and the way back use the same place.
+        take.ptr = (try sema_local.declareHiddenLocal(c, "_place", ptr_t, addr, node)).id;
+    }
     // Like `_temp` in `semaAssignToGlobal`: a local gets the value without a copy, and the place gets a new value
     // without a release.
     const read = try c.ir.newExpr(.deref, take.type, node, .{ .expr = try takeAddr(c, take, node) });

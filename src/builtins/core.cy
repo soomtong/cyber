@@ -3553,11 +3553,22 @@ fn (&Map[]) @index(key K) -> V:
     return self.base.@index(key)
 
 fn (scope &Map[]) @index_addr(key K) -> scope &V:
-    return self.base.@index_addr(key)
+    #if type.drops_script(K):
+        return self.base.@index_addr(move key)
+    #else:
+        return self.base.@index_addr(key)
 
 --| Returns the value of `key`, after mapping `key` to `val` when it is not in the map yet.
 fn (scope &&Map[]) get_or_put(key K, val V) -> scope &&V:
-    return self.base.get_or_put(key, val)
+    #if type.drops_script(K):
+        #if type.drops_script(V):
+            return self.base.get_or_put(move key, move val)
+        #else:
+            return self.base.get_or_put(move key, val)
+    #else type.drops_script(V):
+        return self.base.get_or_put(key, move val)
+    #else:
+        return self.base.get_or_put(key, val)
 
 fn (&&Map[]) @set_index(key K, val V):
     self.base.set(key, val)
@@ -3770,17 +3781,30 @@ fn (&HashMap[]) @index(key K) -> V:
     return self.vals[slot]
 
 fn (scope &HashMap[]) @index_addr(key K) -> scope &V:
+    #if type.runs_script(HashMap[K, bool, HASH, EQ]):
+        _scan := @mark_map_scan()
     slot := self.find_slot(key)
     if slot == -1:
         panic('MissingKey')
+    #if type.drops_script(K):
+        -- Its `@deinit` can change the map: it runs before `_scan` ends.
+        _key := move key
     return @scope_ptr_to_borrow('self', *self.vals[slot])
 
 --| Returns the value of `key`, after mapping `key` to `val` when it is not in the map yet.
 fn (scope &&HashMap[]) get_or_put(key K, val V) -> scope &&V:
+    #if type.runs_script(Self):
+        _scan := @mark_map_scan()
     slot := self.find_slot(key)
     if slot == -1:
         self.set(key, val)
         slot = self.find_slot(key)
+    else:
+        #if type.drops_script(V):
+            -- Its `@deinit` can change the map: it runs here, while the marks of the map hold.
+            _dropped := move val
+    #if type.drops_script(K):
+        _key := move key
     return @scope_ptr_to_ex_borrow('self', *self.vals[slot])
 
 fn (&&HashMap[]) @set_index(key K, val V):
@@ -7383,9 +7407,10 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 
 -- The runtime exclusivity check of places reached through a global or a reference (`docs/decisions/
 -- project_alias_exclusivity.md`). The compiler adds the calls.
-#[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str) -> int
+#[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str, entry bool) -> int
 #[bind] fn @borrow_pop(id int)
 #[bind] fn @borrow_check(addr int, size int, what str)
+#[bind] fn @global_end(sym int)
 
 -- A place borrowed by a call, a loop or a local, held by a hidden local until it ends.
 -type BorrowMark_:
@@ -7395,8 +7420,12 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 fn (&BorrowMark_) @deinit():
     @borrow_pop(self.id)
 
--fn @borrow_mark(addr int, size int, ex bool, local bool, what str) -> BorrowMark_:
-    return {id=@borrow_push(addr, size, ex, local, what)}
+-fn @borrow_mark(addr int, size int, ex bool, local bool, what str, entry bool) -> BorrowMark_:
+    return {id=@borrow_push(addr, size, ex, local, what, entry)}
+
+-- Held while a map looks for an entry with a `hash` or `==` of the program: the marks with `entry` hold meanwhile.
+-fn @mark_map_scan() -> BorrowMark_:
+    return {id=@borrow_push(0, 0, false, false, '', false)}
 
 -- Duration. The type of `time`, kept here so that a module that does not load `time` can take one, as
 -- `os.Trap.wait` does: `time` adds 1.6 ms to the start of a script that uses `os`. The functions that make a

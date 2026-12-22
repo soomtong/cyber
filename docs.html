@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.13-dev 671-24f0287</div>
+    <div class="sub-title">v0.5.13-dev 697-fcb1bf4</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1302,7 +1302,7 @@ The following would invoke <code>load_a</code> before <code>load_b</code>:</p>
 <pre><code class="language-cy">global a int = load_a()
 global b int = load_b()
 </code></pre>
-<p>A module is initialized after the modules that it imports with <code>use</code>, so a function of an imported module sees the globals of its module initialized. At the end of the program, modules are deinitialized in the reverse order.</p>
+<p>A module is initialized after the modules that it imports with <code>use</code>, so a function of an imported module sees the globals of its module initialized. At the end of the program, modules are deinitialized in the reverse order, and so are the globals of a module: the last declared is the first to go. See <a href="#deinitializers" title="">Deinitializers</a>.</p>
 <p>The same rule holds for the functions that an initializer calls. They can read and write the globals that are initialized before it. Reaching a global that is initialized later, or the global that is being initialized, is a compile error:</p>
 <pre><code class="language-cy">global a int = load_a()
 --> error: The initializer of `a` can reach `load_a`, which accesses the global `b`. `b` is initialized after `a`.
@@ -2638,6 +2638,8 @@ print(log.pop().?)      --> !
 <li>An argument is evaluated before the value moves out, so it reads the global as it was: <code>g.append(g.len())</code>,
 <code>g.append(g[0])</code> and <code>g.append(next())</code> with a <code>next</code> that reads <code>g</code> all work. An argument that leaves the call (<code>g += f()!</code> when <code>f</code>
 returns an error) leaves the global as it was.</li>
+<li>The place is found after the arguments, like the place of an assignment: when <code>next</code> in <code>R.xs.append(next())</code>,
+<code>R.xs << next()</code> or <code>R.m[k] = next()</code> assigns the global <code>R ^T</code>, the value goes to the new object.</li>
 <li>An argument that borrows the same global can not be evaluated first: <code>g.append(g)</code> is the compile error 'The
 method takes <code>g</code> out while it runs, so this argument can not read <code>g</code>. Read it into a local first.' Another field of
 the same global is fine: <code>st.xs.append(st.ys)</code>.</li>
@@ -3738,6 +3740,24 @@ shapes := []Shape{.line(20), .point}
     else:
         print('Unsupported.')
 </code></pre>
+<p>A case can name several cases. It captures their payload when they hold the same type, as Rust and Swift do; without a capture the payloads can differ:</p>
+<pre><code class="language-cy">type Token enum:
+    case name   str
+    case string str
+    case int    int
+    case float  float
+    case end
+
+fn show(t Token) -> str:
+    return switch t:
+        case .name, .string |s| => 'text ' + s
+        case .int, .float => 'a number'
+        case .end => 'the end'
+
+print(show(.string('hi')))    --> text hi
+print(show(.float(1.5)))      --> a number
+</code></pre>
+<p><code>case .int, .float |n|</code> is a compile error: 'One capture takes payloads of one type: <code>.int</code> has <code>int</code> and <code>.float</code> has <code>float</code>. ...' So is a case without a body before <code>case .float |n|:</code> when its payload is of another type. In a <code>#switch</code> the capture has the type of the case that matched.</p>
 <p>Only a case of a choice has a payload to capture. A capture clause in a <code>switch</code> on another type is a compile error:</p>
 <pre><code class="language-cy">switch 1:
     case 1 |a|:
@@ -5681,6 +5701,16 @@ r := Res{name='r'}
 -- End of program: `r.@deinit()`, then `log.@deinit()`.
 </code></pre>
 <p>Locals of a function are deinitialized when the function returns, before the program ends.</p>
+<p>The globals of a module are deinitialized in the reverse order of their declarations, and a module before the modules that it uses. So a <code>@deinit</code> can use the globals that are declared before the one that holds the value:</p>
+<pre><code class="language-cy">global closed []str = {}
+global conn Conn = Conn{name='db'}
+
+type Conn:
+    name str
+fn (&Conn) @deinit():
+    closed << self.name     -- `closed` is still alive.
+</code></pre>
+<p>With <code>closed</code> declared after <code>conn</code> it is gone by then, and the <code>@deinit</code> panics: 'Cannot use the global <code>closed</code>: it is deinitialized already. ... Declare <code>closed</code> before the global whose <code>@deinit</code> uses it.' The check is for globals that hold heap values (<code>str</code>, <code>[]T</code>, <code>^T</code>, a struct with one). An <code>int</code> global can be used to the end.</p>
 <p>On thread panic, no <code>@deinit</code> is invoked. The runtime sweeps the heap objects and raw buffers that are still alive (memory only) and the operating system reclaims external resources (files, sockets) when the process exits.
 Embedders that enable <code>single_run</code> in <code>CLEvalConfig</code> get the same sweep instead of the main block's deinitializers, so a script that relies on <code>@deinit</code> for cleanup needs the default <code>single_run = false</code>.</p>
 <a href="#memory">^topic</a>
@@ -6334,8 +6364,20 @@ fn scan(ports []int) -> []Found:
 
 print(spawn scan({22, 80}).await()[1].name)    --> port 80
 </code></pre>
+<p>An <code>os.File</code> moves to the thread that works on it, and a file can come back as the result. The thread gets a new handle to the same open file at the same position, and closes it when it is done or panics. The thread that sent the file can not use it afterwards, and its own panic leaves the file open for the other:</p>
+<pre><code class="language-cy">use os
+
+fn write_log(f os.File, lines []str) -> !void:
+    for lines |line|:
+        f.write_all(line + '\n')!
+
+f := os.create_file('out.log')!
+done := spawn write_log(move f, {'one', 'two'})
+done.await()!
+</code></pre>
+<p><code>s.spawn(func, {args})</code> of a <code>scope</code> block copies its arguments, so it does not take a <code>NoCopy</code> value such as a file or a <code>Map</code> ('Cannot copy <code>File</code>, type implements <code>NoCopy</code>.'). Its result can be one.</p>
 <p>Sending another type is a compile error that names the type and tells what can be sent, such as 'Expected sendable: <code>Node</code>. ...' for a struct with a box <code>^Node</code> field. The arguments and the result follow the same rules. A type that holds itself through a slice (<code>Tree{kids []Tree}</code>) can be sent; a box <code>^T</code> cannot yet.</p>
-<p>A struct with a <code>@send</code> method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>). This is the way for a <code>NoCopy</code> type or a type with <code>@deinit</code> that owns a resource. A resource that the method makes, such as a file that it opens again or an <code>os.trap</code>, is counted to the thread that runs the method, which sends: a panic of that thread releases it, though the other thread holds it, and a panic of the thread that holds it does not. Send such a value from a thread that does not panic after it:</p>
+<p>A struct with a <code>@send</code> method is sent with it. It receives the thread that the value is sent to and returns the value for that thread, and can send its fields with their own <code>@send</code> (<code>self.name.@send(dst)</code>). This is the way for a <code>NoCopy</code> type or a type with <code>@deinit</code> that owns a resource. A resource that the method makes is counted to the thread that runs the method, which sends: a panic of that thread releases it, though the other thread holds it. So a file that the method opens goes on with its own <code>@send</code> (<code>f.@send(dst)</code>), which counts it to <code>dst</code>. An <code>os.trap</code> has none: send a value that makes one from a thread that does not panic after it:</p>
 <pre><code class="language-cy">type Point:
     x int
     y int
@@ -8283,6 +8325,40 @@ print(csv.encode(cities))
 --> Seoul,9411000,605.2
 --> Busan,3329000,
 </code></pre>
+<p>To turn rows whose columns are not known before into JSON, put each row into a <code>json.Object</code>, which keeps the order of the columns. CSV has only text: a cell is safe to read as a number when <code>json.stringify</code> writes the same text back, so that <code>007</code> and <code>1.50</code> stay text (<code>examples/table_convert.cy</code>):</p>
+<pre><code class="language-cy">use csv
+use json
+
+fn cell_value(text str) -> json.Value:
+    if text == '':
+        return .null
+    v := json.parse(text) !else return .str(text)
+    switch v:
+        case .bool, .int, .float, .number: return if (json.stringify(v) == text) v else .str(text)
+        else: return .str(text)
+
+lines := csv.parse('id,zip,area\n1,007,2.5\n')!
+row := json.Object{}
+for lines[1] |i, cell|:
+    row.set(lines[0][i], cell_value(cell))
+print(json.stringify(.object(row)))    --> {"id":1,"zip":"007","area":2.5}
+</code></pre>
+<p>To join two tables, put the rows of one into a <code>Map</code> from the key to the places of its rows. Each row of the other then finds its matches at once, instead of going through the whole table. To group by several columns, <code>csv.format_row</code> makes one key of them that does not mix up <code>a,b</code> and <code>c</code> with <code>a</code> and <code>b,c</code> (<code>examples/table_join.cy</code>):</p>
+<pre><code class="language-cy">use csv
+
+orders := csv.parse('1,c1\n2,c2\n3,c1\n')!
+names := csv.parse('c1,Ada\nc2,Grace\n')!
+
+by_id := Map[str, []int]{}
+for names |i, row|:
+    by_id.get_or_put(row[0], {}).append(i)
+for orders |row|:
+    for by_id.get(row[1]) ?else {} |i|:
+        print('%{row[0]} %{names[i][1]}')
+--> 1 Ada
+--> 2 Grace
+--> 3 Ada
+</code></pre>
 <ul>
 <li>Lines end with <code>\n</code>, <code>\r\n</code> or <code>\r</code>. A blank line is skipped, a UTF-8 byte order mark at the start is dropped, and a <code>"</code> inside a field that does not start with one is plain text. The rows of <code>parse</code> can have different numbers of fields.</li>
 <li><code>csv.Options</code> changes the format: <code>sep</code> (<code>';'</code>, <code>'\t'</code> for TSV), <code>quote</code>, <code>comment</code> (a line that starts with it is skipped), <code>trim</code> (spaces around a field are dropped when reading, and quoted when writing) and <code>crlf</code> (lines end with <code>\r\n</code> when writing; the default is <code>\n</code>).</li>
@@ -9562,7 +9638,7 @@ cfg.deny_ffi = true;
 </code></pre>
 <a href="#libcyber">^topic</a>
 <h3 id="session-reset">Session reset. <a href="#session-reset">#</a></h3>
-<p>A session (<code>persist_main</code>) keeps its locals, functions and <code>use</code> imports across evals, and a compile error in one eval keeps them. A panic drops the main locals and keeps the functions and imports. Two failures drop everything: the first compile of a VM, and an allocation that fails in the compiler or while the main locals are carried over. The next <code>cl_vm_eval</code> or <code>cl_vm_validate</code> then starts from a reset VM, like <code>cl_vm_reset</code>. <code>cl_vm_reset_pending(vm)</code> returns true when that is the case, so a host asks it after an eval that did not return <code>CL_SUCCESS</code> and sets the session up again (and tells the writer of the scripts that the variables are gone).</p>
+<p>A session (<code>persist_main</code>) keeps its locals, globals, functions and <code>use</code> imports across evals, and a compile error in one eval keeps them. A panic drops the main locals and the values of the globals that hold heap values, and keeps the functions and imports. Using such a global then panics until a later eval declares it again. Two failures drop everything: the first compile of a VM, and an allocation that fails in the compiler or while the main locals are carried over. The next <code>cl_vm_eval</code> or <code>cl_vm_validate</code> then starts from a reset VM, like <code>cl_vm_reset</code>. <code>cl_vm_reset_pending(vm)</code> returns true when that is the case, so a host asks it after an eval that did not return <code>CL_SUCCESS</code> and sets the session up again (and tells the writer of the scripts that the variables are gone).</p>
 <a href="#libcyber">^topic</a>
 <h3 id="allocation-failure">Allocation failure. <a href="#allocation-failure">#</a></h3>
 <p>A host can give the VM its own allocator (<code>cl_vm_init_mem</code>, <code>cl_vm_initx</code>). When that allocator fails during an eval, the eval returns an error and the VM can be used again:</p>
@@ -9767,6 +9843,7 @@ hello!
 > use util 'lib/util.cy'
 </code></pre>
 <p>The session runs in a VM of its own, made by <code>cli.new_vm()</code>. Its variables, globals and types are not those of the script that started the REPL, and a panic resets the session only.</p>
+<p>The variables and globals of an input live until the session ends, and their <code>@deinit</code> does not run then. A panic frees their values: the variables are gone, and a global that holds heap values has to be declared again ('Cannot use the global <code>xs</code>: an earlier panic freed its value. Declare it again, and the functions that use it.'). A global like <code>n int</code> keeps its value.</p>
 <pre><code class="language-bash">> type Foo:
     | a int
     |

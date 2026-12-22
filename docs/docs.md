@@ -4537,6 +4537,17 @@ print(add(1, 2))        --> 3
 print(add(1.0, 2.0))    --> 3.0
 ```
 
+Read `%T` as a blank named `T`. The `%{x}` in a string is a blank that a value fills, and the `%T` in a signature is a blank that the type of the argument fills. The `%` is written once, where the blank is declared. After that, a plain `T` means what went into it:
+```cy
+fn first_or(xs []%T, default T) -> T:
+    if xs.len() == 0: return default
+    return xs[0]
+
+print(first_or([]int{7, 8}, 0))     --> 7
+print(first_or([]str{}, 'none'))    --> none
+```
+`[]%T` against a `[]int` leaves `int` for the blank, so `default` and the result are an `int` too.
+
 Nested template parameters can also be inferred:
 ```cy
 fn set(m Map[%K, %V], key K, val V):

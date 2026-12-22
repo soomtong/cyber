@@ -16,8 +16,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 상태
 
-- tars-agent: origin보다 9커밋 앞(`3302199`까지, push 안 함. 0.5.12 뒤 cyber 변경의 TODO 기록). cyber.nvim: 2커밋 앞(`634759c`까지,
-  push 안 함. health 시험의 비동기 `:checkhealth` 대기, `min_lsp_version` 0.5.13)
+- tars-agent `3302199`(0.5.12 뒤 cyber 변경의 TODO 기록), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
+  `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - 클로저 타입 오류 문구(2026-12-22): `Closure[F]`로 이름을 바꾸는 안은 검토 끝에 버림. `Func[F]`는 클로저 전용이 아니라
     함수 · 람다 · 클로저를 담는 union이다(`fn` ⊂ `Func` ⊂ `OpaqueFunc`). 대신 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때

@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.12-dev 654-f42e17f</div>
+    <div class="sub-title">v0.5.12-dev 655-50ad04d</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -4816,6 +4816,15 @@ print(power[str]('ab', 3, |x, y| x + y))     --> ababab
 print(add(1, 2))        --> 3
 print(add(1.0, 2.0))    --> 3.0
 </code></pre>
+<p>Read <code>%T</code> as a blank named <code>T</code>. The <code>%{x}</code> in a string is a blank that a value fills, and the <code>%T</code> in a signature is a blank that the type of the argument fills. The <code>%</code> is written once, where the blank is declared. After that, a plain <code>T</code> means what went into it:</p>
+<pre><code class="language-cy">fn first_or(xs []%T, default T) -> T:
+    if xs.len() == 0: return default
+    return xs[0]
+
+print(first_or([]int{7, 8}, 0))     --> 7
+print(first_or([]str{}, 'none'))    --> none
+</code></pre>
+<p><code>[]%T</code> against a <code>[]int</code> leaves <code>int</code> for the blank, so <code>default</code> and the result are an <code>int</code> too.</p>
 <p>Nested template parameters can also be inferred:</p>
 <pre><code class="language-cy">fn set(m Map[%K, %V], key K, val V):
     m[key] = val

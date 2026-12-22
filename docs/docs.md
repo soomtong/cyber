@@ -278,7 +278,7 @@ global a int = load_a()
 global b int = load_b()
 ```
 
-A module is initialized after the modules that it imports with `use`, so a function of an imported module sees the globals of its module initialized. At the end of the program, modules are deinitialized in the reverse order.
+A module is initialized after the modules that it imports with `use`, so a function of an imported module sees the globals of its module initialized. At the end of the program, modules are deinitialized in the reverse order, and so are the globals of a module: the last declared is the first to go. See [Deinitializers](#deinitializers).
 
 The same rule holds for the functions that an initializer calls. They can read and write the globals that are initialized before it. Reaching a global that is initialized later, or the global that is being initialized, is a compile error:
 ```cy
@@ -1921,6 +1921,8 @@ print(log.pop().?)      --> !
 - An argument is evaluated before the value moves out, so it reads the global as it was: `g.append(g.len())`,
   `g.append(g[0])` and `g.append(next())` with a `next` that reads `g` all work. An argument that leaves the call (`g += f()!` when `f`
   returns an error) leaves the global as it was.
+- The place is found after the arguments, like the place of an assignment: when `next` in `R.xs.append(next())`,
+  `R.xs << next()` or `R.m[k] = next()` assigns the global `R ^T`, the value goes to the new object.
 - An argument that borrows the same global can not be evaluated first: `g.append(g)` is the compile error 'The
   method takes `g` out while it runs, so this argument can not read `g`. Read it into a local first.' Another field of
   the same global is fine: `st.xs.append(st.ys)`.
@@ -5560,6 +5562,18 @@ r := Res{name='r'}
 -- End of program: `r.@deinit()`, then `log.@deinit()`.
 ```
 Locals of a function are deinitialized when the function returns, before the program ends.
+
+The globals of a module are deinitialized in the reverse order of their declarations, and a module before the modules that it uses. So a `@deinit` can use the globals that are declared before the one that holds the value:
+```cy
+global closed []str = {}
+global conn Conn = Conn{name='db'}
+
+type Conn:
+    name str
+fn (&Conn) @deinit():
+    closed << self.name     -- `closed` is still alive.
+```
+With `closed` declared after `conn` it is gone by then, and the `@deinit` panics: 'Cannot use the global `closed`: it is deinitialized already. ... Declare `closed` before the global whose `@deinit` uses it.' The check is for globals that hold heap values (`str`, `[]T`, `^T`, a struct with one). An `int` global can be used to the end.
 
 On thread panic, no `@deinit` is invoked. The runtime sweeps the heap objects and raw buffers that are still alive (memory only) and the operating system reclaims external resources (files, sockets) when the process exits.
 Embedders that enable `single_run` in `CLEvalConfig` get the same sweep instead of the main block's deinitializers, so a script that relies on `@deinit` for cleanup needs the default `single_run = false`.
@@ -10101,7 +10115,7 @@ cfg.deny_ffi = true;
 ```
 
 ### Session reset.
-A session (`persist_main`) keeps its locals, functions and `use` imports across evals, and a compile error in one eval keeps them. A panic drops the main locals and keeps the functions and imports. Two failures drop everything: the first compile of a VM, and an allocation that fails in the compiler or while the main locals are carried over. The next `cl_vm_eval` or `cl_vm_validate` then starts from a reset VM, like `cl_vm_reset`. `cl_vm_reset_pending(vm)` returns true when that is the case, so a host asks it after an eval that did not return `CL_SUCCESS` and sets the session up again (and tells the writer of the scripts that the variables are gone).
+A session (`persist_main`) keeps its locals, globals, functions and `use` imports across evals, and a compile error in one eval keeps them. A panic drops the main locals and the values of the globals that hold heap values, and keeps the functions and imports. Using such a global then panics until a later eval declares it again. Two failures drop everything: the first compile of a VM, and an allocation that fails in the compiler or while the main locals are carried over. The next `cl_vm_eval` or `cl_vm_validate` then starts from a reset VM, like `cl_vm_reset`. `cl_vm_reset_pending(vm)` returns true when that is the case, so a host asks it after an eval that did not return `CL_SUCCESS` and sets the session up again (and tells the writer of the scripts that the variables are gone).
 
 ### Allocation failure.
 A host can give the VM its own allocator (`cl_vm_init_mem`, `cl_vm_initx`). When that allocator fails during an eval, the eval returns an error and the VM can be used again:
@@ -10352,6 +10366,8 @@ The session imports what a script run by `cyber` imports: the standard modules, 
 ```
 
 The session runs in a VM of its own, made by `cli.new_vm()`. Its variables, globals and types are not those of the script that started the REPL, and a panic resets the session only.
+
+The variables and globals of an input live until the session ends, and their `@deinit` does not run then. A panic frees their values: the variables are gone, and a global that holds heap values has to be declared again ('Cannot use the global `xs`: an earlier panic freed its value. Declare it again, and the functions that use it.'). A global like `n int` keeps its value.
 
 ```bash
 > type Foo:

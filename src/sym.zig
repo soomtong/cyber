@@ -516,6 +516,15 @@ pub const UserVar = struct {
     /// The functions that the initializer calls (`global_init.zig`).
     init_deps: cy.global_init.Deps = .{},
 
+    /// Why the global holds no value any more. Set at runtime.
+    ended: enum(u8) {
+        no,
+        /// The program ended and deinitialized it (`@global_end`).
+        deinit,
+        /// A panic or an interrupt freed the heap of the main thread (`VM.endGlobals`).
+        swept,
+    } = .no,
+
     pub fn isResolved(self: *UserVar) bool {
         return self.resolved;
     }

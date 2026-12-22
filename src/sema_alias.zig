@@ -1629,8 +1629,13 @@ fn laterIn2(c: *cy.Chunk, expr: *ir.Expr, top: bool, place: bool, late: bool) ?*
 
 /// Records that something that can change a place behind a reference came after the borrows that the statement wrote.
 fn markCreatedLater(c: *cy.Chunk) void {
+    markCreatedLaterTo(c, c.alias_created.items.len);
+}
+
+/// `markCreatedLater` for the first `end` borrows.
+fn markCreatedLaterTo(c: *cy.Chunk, end: usize) void {
     const depth = c.semaProcs.items.len;
-    for (c.alias_created.items) |*e| {
+    for (c.alias_created.items[0..@min(end, c.alias_created.items.len)]) |*e| {
         if (e.proc == depth) e.later = true;
     }
 }
@@ -2349,6 +2354,13 @@ fn checkHoldOutlives(c: *cy.Chunk, p: AliasPending, made: []const sema.LocalId) 
 /// Checks before an assignment to `place` that no call or loop up the stack borrows it. Only a value that owns
 /// memory: the assignment frees what it held.
 pub fn checkWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
+    return checkWriteAfter(c, place, node, c.alias_created.items.len);
+}
+
+/// `checkWrite` for a write that comes after the first `created` borrows of the statement (`Chunk.alias_created`). The
+/// arguments of a call that takes its receiver out (`sema_move.finishGlobalTake`) are borrows after those: the call
+/// uses them while it runs.
+pub fn checkWriteAfter(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, created: usize) !void {
     // A zero union option (`?fn() -> int`) can be borrowed past its unwrap (`&m.cb.?`): `none` would leave the
     // borrow pointing at nothing.
     const nz_option = place.type.kind() == .option and place.type.cast(.option).zero_union;
@@ -2360,7 +2372,7 @@ pub fn checkWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     // instance is analyzed in another chunk, so the source of the node tells.
     if (c.compiler.chunks.items[node.src()].is_builtin and rawPointerPlace(place)) return;
     const anchor = (try anchorOf(c, place, .initTemp(), node)) orelse return;
-    markCreatedLater(c);
+    markCreatedLaterTo(c, created);
     if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);
     const range = try rangeArgs(c, anchor, node);
     const what = try sema_lit.semaString(c, placeText(c, node), node);

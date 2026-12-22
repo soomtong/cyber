@@ -115,6 +115,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@borrow_push",   zErrFunc(borrow_push)},
     .{"@borrow_pop",    zErrFunc(borrow_pop)},
     .{"@borrow_check",  zErrFunc(borrow_check)},
+    .{"@global_end",    zErrFunc(global_end)},
     .{"@unsafeCast",    zErrBuiltinFunc(unsafeCast, null)},
     .{"@scope_ptr_to_borrow", zErrBuiltinFunc(scope_ptr_to_borrow, scope_ptr_to_borrow_eval)},
     .{"@scope_ptr_to_ex_borrow", zErrBuiltinFunc(scope_ptr_to_ex_borrow, scope_ptr_to_ex_borrow_eval)},
@@ -1493,6 +1494,16 @@ pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
             break;
         }
     }
+    return C.RetOk;
+}
+
+/// The program is about to deinitialize the global `sym` (a `*cy.sym.UserVar`). From here on `global_addr` checks each
+/// use of a global (`vm.zCheckGlobal`).
+pub fn global_end(t: *cy.Thread) anyerror!C.Ret {
+    _ = t.ret(void);
+    const sym: *cy.Sym = @ptrFromInt(@as(usize, @truncate(@as(u64, @bitCast(t.param(i64))))));
+    sym.cast(.userVar).ended = .deinit;
+    t.c.check_globals = 1;
     return C.RetOk;
 }
 

@@ -401,6 +401,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/assign_managed_place_once.cy");
     run.case("memory/set_index_ref_receiver_once.cy");
     run.case("memory/global_take_restore.cy");
+    run.case("memory/global_take_after_args.cy");
     run.case("memory/future_resolver.cy");
     run.case("memory/return_local_move.cy");
     run.case("memory/release_expr_stmt_return.cy");
@@ -503,6 +504,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/partial_move_ex_borrow_member_error.cy");
     run.case("memory/partial_move_borrow_member_error.cy");
     run.case("memory/program_deinit_order.cy");
+    run.case("memory/global_deinit_order.cy");
+    run.case("memory/global_deinit_order_panic.cy");
+    run.case("memory/global_deinit_self_panic.cy");
     run.case("memory/return_moves_rvalue.cy");
     run.case("memory/return_borrow_scope_missing_error.cy");
     run.case("memory/return_borrow_container_scope_missing_error.cy");

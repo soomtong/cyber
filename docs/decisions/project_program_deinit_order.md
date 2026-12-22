@@ -33,3 +33,21 @@ main 지역의 `@deinit`이 전역(로그 · 카운터 · 풀)을 읽으면 해�
 
 - 패닉 경로에서 `@deinit`을 돌리는 것(스택 언와인드 중 파괴자 호출). 지금은 언와인드가 스택 트레이스만 만든다.
 - `single_run`에서도 `@deinit`만은 돌리는 선택지(정리 코드를 내되 해제 명령만 생략)는 검토하지 않았다.
+
+## 전역 사이의 순서와 소멸한 전역의 사용 (2026-12-22, findings N-134)
+
+모듈의 전역을 선언 순서로 소멸해, 뒤 전역의 `@deinit`이 앞 전역에 쓰면 해제된 메모리에 썼다.
+
+- 결정: 모듈 안에서 초기화의 역순으로 소멸한다(`compiler.emit_chunk_deinit_func`). 모듈 사이는 전부터 역순이다. 초기화 규칙(뒤에
+  선언한 전역을 쓸 수 없음)과 짝이 맞는다.
+- 역순이어도 뒤에 선언한 전역을 쓰는 `@deinit`은 남는다. 소멸 직전에 `@global_end`가 전역(`UserVar.ended`)과 main 스레드
+  (`Thread.check_globals`)에 표시하고, `global_addr` 명령이 표시된 스레드에서만 `vm.zCheckGlobal`을 불러 panic한다.
+  `check_globals`는 스레드 id 비교를 대신한다. 그래서 프로그램이 도는 동안의 비용은 전과 같은 비교 하나다.
+- 세션(`persist_main`)은 `@program_deinit`을 부르지 않는다. 입력마다 전역을 소멸해서 다음 입력이 해제된 값을 썼다. main 지역처럼
+  `VM.deinit`의 스윕이 해제하고, 그래서 `@deinit`은 돌지 않는다.
+- panic · interrupt 뒤의 스윕은 전역의 값도 해제한다. `VM.endGlobals`가 관리형 전역을 `.swept`로 표시한다.
+- 버린 안: 컴파일 오류(초기화 검사 `global_init.check`의 짝). 함수 값 · trait 너머의 `@deinit`을 모르고, 조건을 보지 않아 멀쩡한
+  코드를 거부한다. 소멸한 자리에 빈 값을 두기도 버렸다. 그 뒤에 넣은 값이 샌다.
+- 남은 것: 세션이 아닌 VM에서 앞 eval이 불러온 모듈의 전역은 그 eval과 함께 끝난다. 다음 eval이 쓰면 panic이다(전에는
+  use-after-free). 모듈을 다시 초기화하는 것은 하지 않았다(N-135).
+- 테스트 `memory/global_deinit_order` · `_panic` · `global_deinit_self_panic`, `lib_test/session.zig`.

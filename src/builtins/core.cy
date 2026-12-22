@@ -7386,6 +7386,7 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 #[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str) -> int
 #[bind] fn @borrow_pop(id int)
 #[bind] fn @borrow_check(addr int, size int, what str)
+#[bind] fn @global_end(sym int)
 
 -- A place borrowed by a call, a loop or a local, held by a hidden local until it ends.
 -type BorrowMark_:

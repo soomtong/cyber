@@ -410,6 +410,7 @@ pub const VM = struct {
         }
 
         self.main_thread.deinit(reset);
+        if (reset) self.main_thread.c.check_globals = 0;
         if (!reset) {
             self.alloc.destroy(self.main_thread);
         }
@@ -735,6 +736,7 @@ pub const VM = struct {
         self.runCleanups();
         t.heap.releaseFreePages();
         self.dropMainResult(false);
+        self.endGlobals();
         t.resetStack();
         return error.Panic;
     }
@@ -752,7 +754,22 @@ pub const VM = struct {
         if (self.config.persist_main) self.dropMainLocalSaves();
         self.dropMainResult(false);
         // The main thread unwound and freed its heap. Its stack goes back to the initial size as well.
-        if (err == error.Panic or err == error.Interrupted) self.main_thread.resetStack();
+        if (err == error.Panic or err == error.Interrupted) {
+            self.endGlobals();
+            self.main_thread.resetStack();
+        }
+    }
+
+    /// The heap of the main thread was swept, and the values of the globals with it. A later eval that uses one
+    /// panics (`zCheckGlobal`).
+    fn endGlobals(self: *VM) void {
+        for (self.globals.items) |global| {
+            if (global.sym.type != .userVar) continue;
+            const user_var = global.sym.cast(.userVar);
+            if (user_var.ended != .no or !user_var.type.isManaged()) continue;
+            user_var.ended = .swept;
+            self.main_thread.c.check_globals = 1;
+        }
     }
 
     /// Whether an eval is suspended at an `await` (`CL_AWAIT`).
@@ -1582,11 +1599,23 @@ fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) voi
     t.log_tracev("{s}", .{msg});
 }
 
-/// `global_addr` in a spawned thread. See `docs/decisions/project_spawn_globals.md`.
-fn zPanicGlobalOffMain(t: *cy.Thread, sym_bits: u64) callconv(.c) void {
+/// Whether the thread can use the global `sym_bits` (`global_addr`). Not, and the thread panics: a spawned thread
+/// (`docs/decisions/project_spawn_globals.md`), or a global that `@program_deinit` deinitialized already
+/// (`docs/decisions/project_program_deinit_order.md`).
+fn zCheckGlobal(t: *cy.Thread, sym_bits: u64) callconv(.c) bool {
     @branchHint(.cold);
     const sym: *cy.Sym = @ptrFromInt(@as(usize, @intCast(sym_bits)));
-    _ = t.ret_panic_fmt("A spawned thread cannot use the global `{}`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.", &.{cy.fmt.v(sym.name())});
+    if (t.c.id != 0) {
+        _ = t.ret_panic_fmt("A spawned thread cannot use the global `{}`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.", &.{cy.fmt.v(sym.name())});
+        return false;
+    }
+    if (sym.type != .userVar) return true;
+    switch (sym.cast(.userVar).ended) {
+        .no => return true,
+        .deinit => _ = t.ret_panic_fmt("Cannot use the global `{}`: it is deinitialized already. At the end of the program the globals of a module are deinitialized in the reverse order of their declarations, and a module before the modules that it uses. Declare `{}` before the global whose `@deinit` uses it.", &.{cy.fmt.v(sym.name()), cy.fmt.v(sym.name())}),
+        .swept => _ = t.ret_panic_fmt("Cannot use the global `{}`: an earlier panic freed its value. Declare it again, and the functions that use it.", &.{cy.fmt.v(sym.name())}),
+    }
+    return false;
 }
 
 /// `chk_err_set`: whether the error `err` that the `#[bind]` function `func_bits` (a `*cy.Func`, or with `mode` bit 2
@@ -1651,7 +1680,7 @@ fn writeNativeErrSetPanic(s: *cy.Sema, w: *std.Io.Writer, func_opt: ?*cy.Func, e
 
 comptime {
     @export(&zCheckErrSet, .{ .name = "zCheckErrSet", .linkage = .strong });
-    @export(&zPanicGlobalOffMain, .{ .name = "zPanicGlobalOffMain", .linkage = .strong });
+    @export(&zCheckGlobal, .{ .name = "zCheckGlobal", .linkage = .strong });
     @export(&zAwait, .{ .name = "zAwait", .linkage = .strong });
     @export(&zFiberAwaitReady, .{ .name = "zFiberAwaitReady", .linkage = .strong });
     @export(&zAwaitWaitsForCancel, .{ .name = "zAwaitWaitsForCancel", .linkage = .strong });

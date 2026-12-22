@@ -406,6 +406,8 @@ pub const ThreadC = extern struct {
     panic_payload: u64,
     panic_type: u8,
     host_alloc_failed: u8,
+    /// Mirrors `check_globals` of `Thread` in `vm.h`.
+    check_globals: u8,
 
     trace: *vmc.TraceInfo,
     trace_pc: [*]cy.Inst,
@@ -513,6 +515,7 @@ pub const Thread = struct {
                 .panic_payload = undefined,
                 .panic_type = vmc.PANIC_NONE,
                 .host_alloc_failed = 0,
+                .check_globals = @intFromBool(id != 0),
                 .trace = undefined,
                 .trace_pc = undefined,
                 .trace_fp = undefined,

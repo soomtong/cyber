@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-133, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-134, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -41,10 +41,10 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 다음 할 일
 
-- [ ] 사용자 결정 대기 항목(아래 절) 중 다음 예제 범주. 또는 0.5.13 릴리스(`docs/dev-notes.md` 릴리스 절차)
-- [ ] CI Windows(gnu · msvc) Debug 실패: `concurrency/scope_spawn_cancel.cy` · `_deep.cy` · `_cmd.cy`. Latest Build가
-  `Cancel the threads of a scope where they wait`(run 50722935245)부터 계속 실패. `_cmd`는 Windows 임시 경로를 bash에 넘겨
-  `C:UsersRUNNER~1...a.cmd: No such file`(백슬래시 사라짐). Windows PC로 재현(`reference-windows-test-pc`)
+- [ ] 사용자 결정 대기 항목(아래 절) 중 다음 예제 범주.
+- [ ] CI Windows(gnu · msvc) Debug 실패(run 50722935245부터): 시험 코드 셋을 로컬에서 고침(`scope_spawn_cancel` · `_deep`은 FFI
+  빌드에서만, `_cmd`는 경로를 `sh`의 인자로). Windows에서는 미확인, 다음 push의 Latest Build로 본다. 녹색이어야 릴리스할 수 있다
+- 0.5.13 릴리스는 사용자가 아직 하지 말라고 함(2026-12-22). 지시가 있을 때 시작한다
 - [ ] `s.spawn` 남은 한계(`project_scope_spawn.md` N-122 절): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도
   블록 뒤 코드가 돈다. 취소 중 `@deinit`이 그 전에 띄운 스레드를 `await`하면 panic(의도, 문서화)
 - [ ] N-123 남은 한계: 람다 안의 복사 캡처 필드 쓰기, `&&self` 메서드 호출, 명시 빌림(`p := &&d`)은 검사하지 않음. 같은
@@ -53,7 +53,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] MIR 2단계 잔여(작음): 인라인 몸체 안 호출의 인자 칸 배치, 컴파일 시간(`setSiteLayout` · `Type.size` · 합치기), `bc_emit.zig`의
   트리 시절 구조(`GenValue`, `Proc`당 `Block`, `bc_local_map`). 3단계(데이터 흐름, 이동 · drop 정리)는 계획
   `docs/specs/2026-12-14-mid-ir-plan.md` 4절, 시작 전 7절 2 · 3을 사용자에게 묻는다
-- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-124 · N-126, 평가 순서 N-80 · N-81 · N-133, cancel 누수
+- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-124 · N-126 · N-134, 평가 순서 N-80 · N-81 · N-133, cancel 누수
   N-65 · N-69 · N-71, 누수 N-83 · N-125
 - [ ] 후보(미재현, N-100 리뷰): `callFunc`가 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면 pc가 `unreachable`에 닿을 수 있음
 

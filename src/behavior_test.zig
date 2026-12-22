@@ -613,6 +613,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_loop_capture_ref_error.cy");
     run.case("memory/alias_loop_capture_lambda_error.cy");
     run.case("memory/store_place_after_right.cy");
+    run.case("memory/store_place_deinit_cancel.cy");
     run.case("memory/alias_local_borrow_panic.cy");
     run.case("memory/alias_local_container_panic.cy");
     run.case("memory/alias_local_scope_panic.cy");
@@ -735,6 +736,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/slice_share_lambda_loop_panic.cy");
     run.case("memory/slice_share_index_expr_panic.cy");
     run.case("memory/slice_share_map_panic.cy");
+    run.case("memory/slice_share_option_panic.cy");
     run.case("memory/slice_share_index_change_error.cy");
     run.case("memory/multi_decl_temp_borrow_error.cy");
     run.case("memory/alias_scope_else_elem_panic.cy");

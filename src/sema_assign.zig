@@ -131,7 +131,7 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         const checked = try c.ir.newExpr(.deref, target_t, node, .{ .expr = ptr.ir });
         try cy.sema_alias.checkWrite(c, checked, node);
         ptr.ir = checked.cast(.deref).expr;
-        try replaceManaged(c, ptr, target_t, res.id, res_local.ir, @ptrCast(left), node);
+        try replaceManaged(c, store, ptr, target_t, res.id, res_local.ir, @ptrCast(left), node);
     } else if (op_place) {
         // `m[k] += f()`: the place is found after the right side, which can change `m` and move the place.
         const res = try sema_local.declareHiddenLocal(c, "_res", target_t, val, right);
@@ -420,7 +420,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
             // `v[next()].r = x`: the place is found once (`replaceManaged`).
             const ptr_t = try sema.getPtrType(c, field_s.type);
             const addr = try sema_expr.semaAddressOf(c, sema.ExprResult.init(loc, field_s.type), ptr_t, node);
-            try replaceManaged(c, addr, field_s.type, res.id, res_local.ir, access_right_n, node);
+            try replaceManaged(c, store, addr, field_s.type, res.id, res_local.ir, access_right_n, node);
         } else {
             // Move existing to temp local.
             const field = sema.ExprResult.init(loc, field_s.type);
@@ -474,7 +474,7 @@ const StorePlace = struct {
         return read.ir;
     }
 
-    /// Before the locals of the statement are popped.
+    /// Once the place is found, or before the locals of the statement are popped. A second call does nothing.
     fn end(self: StorePlace, c: *cy.Chunk) void {
         sema_move.seqPop(c, self.seq_start);
     }
@@ -485,7 +485,7 @@ const StorePlace = struct {
 /// before the old one is destructed, so a destructor that suspends and is cancelled finds the new value in the
 /// place, not the half destructed old one, and a destructor that changes the container does not write through a
 /// stale address.
-fn replaceManaged(c: *cy.Chunk, ptr: sema.ExprResult, t: *cy.Type, res_id: sema.LocalId, res: *ir.Expr, place_n: *ast.Node, node: *ast.Node) !void {
+fn replaceManaged(c: *cy.Chunk, store: StorePlace, ptr: sema.ExprResult, t: *cy.Type, res_id: sema.LocalId, res: *ir.Expr, place_n: *ast.Node, node: *ast.Node) !void {
     var ptr_ir = ptr.ir;
     var place_id: ?sema.LocalId = null;
     if (ptr.ir.code != .local) {
@@ -498,6 +498,9 @@ fn replaceManaged(c: *cy.Chunk, ptr: sema.ExprResult, t: *cy.Type, res_id: sema.
         place_id = place.id;
         ptr_ir = (try sema_expr.semaLocal(c, place.id, node)).ir;
     }
+    // Finding the place, here or in the local of `ptr`, took its managed keys. A destructor of the old value that
+    // suspends and is cancelled must not release them again.
+    store.end(c);
     const old = try c.ir.newExpr(.deref, t, node, .{ .expr = ptr_ir });
     const temp = try sema_local.declareHiddenLocal(c, "_temp", t, sema.ExprResult.init(old, t), place_n);
     const dst = if (place_id) |id| (try sema_expr.semaLocal(c, id, node)).ir else ptr_ir;
@@ -1061,7 +1064,7 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 try cy.sema_alias.checkWrite(c, checked, left_n);
                 var ptr_held = ptr;
                 ptr_held.ir = checked.cast(.deref).expr;
-                try replaceManaged(c, ptr_held, child_t, res.id, res_local.ir, left_n, left_n);
+                try replaceManaged(c, store, ptr_held, child_t, res.id, res_local.ir, left_n, left_n);
             } else {
                 const place = try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir });
                 right_res.ir = try store.value(c, right_res.ir, right);

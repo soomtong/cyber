@@ -135,7 +135,8 @@ bc_gen은 지역 · 지역의 필드 · 빌림 뒤의 자리(`p.*`, `&self` 안�
 - `@index_addr`도 인자(키)를 먼저 담을 뿐 `_ref`로 잡지 않는다. 잡으면 우변 전에 옛 객체로 고정돼 `R.es[k()].v = f()`의 값이
   사라진다(리뷰에서 재현).
 - 이미 `_seq`에 담긴 관리형 키는 다시 대기시킬 때 그 지역을 되살려 주인으로 둔다(`seqPushHeldKey`). 안 그러면 우변의 조기 반환 ·
-  취소에서 샌다. 복합 대입의 시험 분석(`Chunk.place_trial`)은 IR을 버리므로 키를 담지 않는다.
+  취소에서 샌다. 자리를 찾은 뒤에는 바로 대기를 끝낸다(`replaceManaged`의 `store.end`): 옛 값의 `@deinit`이
+  suspend한 fiber를 취소하면 이미 넘긴 키를 다시 해제했다(`store_place_deinit_cancel`). 복합 대입의 시험 분석(`Chunk.place_trial`)은 IR을 버리므로 키를 담지 않는다.
 - `anchorOf`는 `?T`의 `.?`(`unwrap_addr`)를 지나 옵션을 가진 그릇까지 간다. 전에는 payload 주소를 포인터로 보아 붙잡았다.
 - 남은 것: `Map`의 `R.m['a'] = f()`와 `R.xs << f()`는 값을 꺼내 두었다가 되돌리는 경로(`takeGlobal`)라 옛 객체에 쓴다(안전, 값
   유실, N-133). 사용자 `@index_addr`는 자리를 우변 전에 표시해, 우변이 그 전역을 바꾸면 panic이다.

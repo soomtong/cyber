@@ -2403,6 +2403,9 @@ fn sliceOfPlace(c: *cy.Chunk, place: *ir.Expr) !?*ir.Expr {
         switch (cur.code) {
             .field => cur = cur.cast(.field).rec,
             .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            // The payload of an option (`xs[0].o.?.s`) is in the option.
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
             .deref => {
                 const inner = cur.cast(.deref).expr;
                 if (inner.code != .call) {
@@ -2461,6 +2464,7 @@ fn slicePath(c: *cy.Chunk, expr: *ir.Expr, writes: ?usize) bool {
             .field => cur = cur.cast(.field).rec,
             .deref => cur = cur.cast(.deref).expr,
             .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
             .address_of => cur = cur.cast(.address_of).expr,
             .call => {
                 const call = cur.cast(.call);
@@ -2513,6 +2517,10 @@ fn cloneSlicePath(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr
         },
         .deref => return c.ir.newExpr(.deref, expr.type, node, .{ .expr = try cloneSlicePath(c, expr.cast(.deref).expr, unsubst) }),
         .unwrap_nz => return c.ir.newExpr(.unwrap_nz, expr.type, node, .{ .option = try cloneSlicePath(c, expr.cast(.unwrap_nz).option, unsubst) }),
+        .unwrap_addr => return c.ir.newExpr(.unwrap_addr, expr.type, node, .{
+            .choice = try cloneSlicePath(c, expr.cast(.unwrap_addr).choice, unsubst),
+            .tag = expr.cast(.unwrap_addr).tag,
+        }),
         .address_of => return c.ir.newExpr(.address_of, expr.type, node, .{ .expr = try cloneSlicePath(c, expr.cast(.address_of).expr, unsubst) }),
         else => return clonePlace2(c, expr, unsubst),
     }
@@ -2521,7 +2529,9 @@ fn cloneSlicePath(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr
 /// Whether the locals that the path `expr` reads, its indexes too, are alive (`livePlace`).
 fn liveSlicePath(c: *cy.Chunk, expr: *ir.Expr) bool {
     var cur = expr;
-    while (cur.code == .call or cur.code == .address_of or cur.code == .field or cur.code == .deref or cur.code == .unwrap_nz) {
+    while (cur.code == .call or cur.code == .address_of or cur.code == .field or cur.code == .deref or cur.code == .unwrap_nz or
+        cur.code == .unwrap_addr)
+    {
         switch (cur.code) {
             .call => {
                 const idx = cur.cast(.call).args[1];
@@ -2532,6 +2542,7 @@ fn liveSlicePath(c: *cy.Chunk, expr: *ir.Expr) bool {
             .field => cur = cur.cast(.field).rec,
             .deref => cur = cur.cast(.deref).expr,
             .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
             else => unreachable,
         }
     }
@@ -2652,6 +2663,8 @@ fn samePath(a: *ir.Expr, b: *ir.Expr) bool {
         .field => a.cast(.field).idx == b.cast(.field).idx and samePath(a.cast(.field).rec, b.cast(.field).rec),
         .deref => samePath(a.cast(.deref).expr, b.cast(.deref).expr),
         .unwrap_nz => samePath(a.cast(.unwrap_nz).option, b.cast(.unwrap_nz).option),
+        .unwrap_addr => a.cast(.unwrap_addr).tag == b.cast(.unwrap_addr).tag and
+            samePath(a.cast(.unwrap_addr).choice, b.cast(.unwrap_addr).choice),
         .address_of => samePath(a.cast(.address_of).expr, b.cast(.address_of).expr),
         .call => {
             const ca = a.cast(.call);

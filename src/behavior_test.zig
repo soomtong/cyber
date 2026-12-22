@@ -280,6 +280,13 @@ fn test_functions(run: *Runner) void {
     run.case("functions/func_type_inline_arg_error.cy");
     run.case("functions/func_type_inline_assign_error.cy");
     run.case("functions/func_type_inline_closure_error.cy");
+    run.case("functions/func_type_closure_var_error.cy");
+    run.case("functions/func_type_closure_return_error.cy");
+    run.case("functions/func_type_closure_field_error.cy");
+    run.case("functions/func_type_closure_local_error.cy");
+    run.case("functions/func_type_pinned_closure_param_error.cy");
+    run.case("functions/func_type_pinned_closure_func_error.cy");
+    run.case("functions/func_type_pinned_by_opaque_func_error.cy");
     run.case("functions/func_type_inline_dup_error.cy");
     run.case("functions/lambda_block_infer_untyped_error.cy");
     run.case("functions/lambda_block_infer_missing_return_error.cy");
@@ -1675,6 +1682,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("meta/infer_param_func_type_alias_error.cy");
     run.case("meta/infer_param_func_type_arity_error.cy");
     run.case("meta/infer_param_func_type_closure_error.cy");
+    run.case("meta/infer_param_alias_closure_error.cy");
+    run.case("meta/infer_param_func_pinned_closure_error.cy");
     run.case("meta/infer_param_func_type_explicit_lambda_error.cy");
     run.case("meta/infer_param_func_type_later_arg_error.cy");
     run.case("meta/infer_param_func_type_mismatch_error.cy");

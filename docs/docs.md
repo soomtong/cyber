@@ -4421,6 +4421,15 @@ var func fn(int, int) -> int = add
 func = |a, b| a + b + 123
 ```
 
+A closure does not fit a function pointer type. The error names the local that the lambda captures and the type to use instead, a [function union type](#function-union-types):
+```cy
+n := 3
+var f fn(int) -> int = |x| x + n
+--> error: Expected type `fn(int) -> int`, got `Func[fn(int) -> int]`. The lambda captures `n`, so it is a closure, which `fn(int) -> int` can not hold. Use the type `Func[fn(int) -> int]` to hold it.
+```
+
+For a parameter, the error suggests `Func[F]`, or `&OpaqueFunc[F]` when the function only calls the parameter. A lambda that captures a borrow is a pinned closure, which only `&OpaqueFunc[F]` takes.
+
 The return type of a function type takes everything to its right, and a prefix (`?`, `!`, `[]`, `^`, `&`) takes the whole function type after it. Use parentheses for the other reading:
 ```cy
 fn(int) -> fn(int) -> int      -- Returns a function: `fn(int) -> (fn(int) -> int)`.

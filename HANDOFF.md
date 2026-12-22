@@ -21,6 +21,11 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   (push 안 함): health 시험 실패는 Neovim 0.13의 비동기 `:checkhealth` 탓이었다. 빈 버퍼를 읽어 앞의 두 검사도 거저 통과했다.
   이제 filetype이 `checkhealth`가 될 때까지 기다린다
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - 클로저 타입 오류 문구(2026-12-22): `Closure[F]`로 이름을 바꾸는 안은 검토 끝에 버림. `Func[F]`는 클로저 전용이 아니라
+    함수 · 람다 · 클로저를 담는 union이다(`fn` ⊂ `Func` ⊂ `OpaqueFunc`). 대신 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때
+    캡처한 지역 이름과 쓸 타입을 오류에 붙인다(`sema_hint.funcValueHint`, `Chunk.last_closure`). 호출 · 템플릿 인자 · 대입 ·
+    반환 · 필드 · 원소 · `as`에 적용. 테스트 9개 추가(`behavior_test.zig`에 등록해야 돈다). tars-agent · cyber.nvim 반영은
+    사용자가 취소함(다음 릴리스 프롬프트 갱신 때 문구 변경만 참고)
   - 2026-12-22 등록부 재판정: 열린 N 항목을 HEAD Debug로 다시 돌림. N-76 · N-78 · N-84는 이미 닫혀 있었고(갱신 누락), N-70은
     재현 안 됨. 열린 것은 10개(6절 머리 현황). 큰 리터럴을 N-127, 산술 체인을 N-128로 등록(둘 다 닫힘, 남은 것은 행에)
   - N-101 · N-102(2026-12-22): `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 선언에서 컴파일 오류(`sema_type.requireValueType`)

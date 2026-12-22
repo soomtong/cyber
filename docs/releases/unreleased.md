@@ -125,6 +125,14 @@
 
 ### 클로저 · 메모리
 
+- 클로저를 함수 포인터 타입(`fn(int) -> int`) 자리에 넘기거나 담을 때 나는 오류가 원인과 고칠 방법을 알려 준다. 람다라면
+  캡처한 지역의 이름을 대고(pinned closure는 그렇게 만든 빌림이나 `OpaqueFunc`을), 자리에 맞는 타입을 제안한다: 'Expected type
+  `fn(int) -> int`, got `Func[fn(int) -> int]`. The lambda captures `n`, so it is a closure, which `fn(int) -> int` can not
+  hold. Use the type `Func[fn(int) -> int]` to hold it.'. 매개변수에는 `Func[...]`나 `&OpaqueFunc[...]`, 템플릿 매개변수
+  `fn(T) -> %U`에는 `&OpaqueFunc[fn(T) -> %U]`, `Func` 자리의 pinned closure에는 `&OpaqueFunc` 매개변수나 값 · `^T` 캡처를
+  제안한다. 대입 · 반환 · 필드 · 리스트 원소 · `as` 캐스트에는 전에 설명이 없었고, 호출에는 캡처를 짚지 않는 일반 문구('A
+  closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.')만 있었다.
+
 - `Func` 파라미터나 지역을 직접 캡처한 람다가 pinned closure(`OpaqueFunc`)가 되어 함수 밖으로 돌려줄 수 없었다:
   `fn compose(f, g F) -> F: return |x| g(f(x))`가 'Expected type `Func[...]`, got `OpaqueFunc[...]`.'(N-110). 같은 값을 구조체에
   담아 캡처하면 `Func`였다. 이제 `Func` 캡처는 `^T` 캡처처럼 참조를 잡고, 람다는 `Func`다. `OpaqueFunc` 캡처는 그대로 pinned다.

@@ -1656,7 +1656,8 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                     defer c.alloc.free(actTypeName);
                     const expTypeName = try c.sema.allocTypeName(target_t);
                     defer c.alloc.free(expTypeName);
-                    return c.reportErrorFmt("Cannot cast `{}` to `{}`.", &.{v(actTypeName), v(expTypeName)}, as_expr.expr);
+                    const hint = try sema_hint.funcValueHint(c, target_t, child.type, as_expr.expr, .value);
+                    return c.reportErrorFmt("Cannot cast `{}` to `{}`.{}", &.{v(actTypeName), v(expTypeName), v(hint)}, as_expr.expr);
                 }
                 const loc = try c.ir.newExpr(.cast, target_t, node, .{
                     .type = target_t, .isRtCast = true, .expr = child.ir,

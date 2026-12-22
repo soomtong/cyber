@@ -113,6 +113,16 @@ pub const Chunk = struct {
 
     /// The last method call of a `Slice` that returned nothing (`sema_call.semaCallFuncSymRec`).
     slice_void_call: ?*ast.Node = null,
+    /// The last lambda that became a closure and the local that made it one: the first borrow it captures for a
+    /// pinned closure, else its first capture (`sema_local.popLambdaProc`). Named by the error of a function value
+    /// that does not fit its target (`sema_hint.funcValueHint`).
+    last_closure: ?*ast.Node = null,
+    last_closure_capture: []const u8 = "",
+    /// The capture that pins `last_closure` is an `OpaqueFunc`, not a borrow.
+    last_closure_pin_func: bool = false,
+    /// The type spec of the parameter whose argument infers template parameters (`sema_func.inferCtArgs`), for a hint
+    /// that is written in the spec of the parameter and not in the body of an alias (`f MapFn[T, %U]`).
+    infer_param_spec: ?*ast.Node = null,
     /// The statement being checked (`sema_stmt.semaStmts`).
     stmt_ctx: cy.sema.StmtCtx = .{},
 

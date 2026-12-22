@@ -1594,6 +1594,9 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
     var captures_scope_locals = false;
     var owner: ?sema.LocalId = null;
     if (captures.len > 0) {
+        c.last_closure = proc.node;
+        c.last_closure_capture = c.varStack.items[captures[0].parent_var_idx].name();
+        c.last_closure_pin_func = false;
         captures_data = try c.ir.allocArray(u8, captures.len);
         copies = try c.ir.allocArray(?*ir.Expr, captures.len);
         for (captures, 0..) |info, i| {
@@ -1612,8 +1615,10 @@ pub fn popLambdaProc(c: *cy.Chunk) !sema.ExprResult {
             // A `^T` and a `Func` are heap objects that the closure retains, like a copy. A borrow and an
             // `OpaqueFunc` (which can hold borrows) pin the closure to this frame.
             const shared = info.val_t.isRefPointer() or (info.val_t.kind() == .func and !info.val_t.cast(.func).opaque_);
-            if (!shared) {
+            if (!shared and !captures_scope_locals) {
                 captures_scope_locals = true;
+                c.last_closure_capture = pvar.name();
+                c.last_closure_pin_func = info.val_t.kind() == .func;
             }
             try sema_borrow.noteBorrowLocal(c, pId, proc.node);
             owner = sema_borrow.shorterOwner(c, owner, sema_borrow.borrowOwnerOf(c, pId));

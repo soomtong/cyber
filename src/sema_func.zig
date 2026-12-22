@@ -2478,6 +2478,9 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
     var keep = false;
     defer if (!keep) c.heap.destructValue(ct_value);
     const targ = cy.TypeValue.init(c.sema.type_t, Value.initPtr(ct_value.type));
+    const prev_spec = c.infer_param_spec;
+    c.infer_param_spec = paramTypeSpec(template, param_idx);
+    defer c.infer_param_spec = prev_spec;
     inferCtArgs(c, targ, template, template_ctx, paramTypeSpec(template, param_idx), null, overloaded, arg.node) catch |err| {
         if (err == error.InferMismatch) {
             return incompatArg(arg);
@@ -2589,6 +2592,9 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
         }
         // Infer template params.
         const targ = cy.TypeValue.init(c.sema.type_t, Value.initPtr(res.type));
+        const prev_spec = c.infer_param_spec;
+        c.infer_param_spec = paramTypeSpec(template, param_idx);
+        defer c.infer_param_spec = prev_spec;
         inferCtArgs(c, targ, template, template_ctx, paramTypeSpec(template, param_idx), null, overloaded, arg.node) catch |err| {
             if (err == error.InferMismatch) {
                 try sema_local.dropLambdas(c, lambda_mark);
@@ -2648,7 +2654,11 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
                     return c.reportErrorFmt("Expected type `{}`. Found `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, arg.node);
                 }
             }
-            const closure_hint = closureArgHint(target.?.get_type(), res.type);
+            // A parameter that infers template parameters (`f Func[fn(T) -> %U]`) is named as it is written.
+            const closure_hint = if (infer)
+                try sema_hint.funcTemplateParamHint(c, target.?.get_type(), c.nodeString(paramTypeSpec(template, param_idx)), res.type, arg.node)
+            else
+                try sema_hint.funcValueHint(c, target.?.get_type(), res.type, arg.node, .param);
             if (closure_hint.len > 0) {
                 const exp_name = try c.sema.allocTypeName(target.?.get_type());
                 defer c.alloc.free(exp_name);
@@ -2688,12 +2698,6 @@ fn incompatArg(arg: Argument) Argument {
     incompat_arg.resolve_t = .incompat;
     incompat_arg.res = .{ .incompat = {} };
     return incompat_arg;
-}
-
-/// The hint for a closure that is passed to a function pointer parameter, or an empty string.
-fn closureArgHint(param_t: *cy.Type, arg_t: *cy.Type) []const u8 {
-    if (param_t.kind() != .func_ptr or arg_t.kind() != .func) return "";
-    return " A closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.";
 }
 
 // Owns a copy of the argument, unless its obtaining a borrow to a receiver.
@@ -3109,7 +3113,7 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
         if (func) |f| hint = try sema_hint.callArgHint(c, f, match_err.arg_t);
     }
     if (hint.len == 0) {
-        hint = closureArgHint(match_err.param.get_type(), match_err.arg_t);
+        hint = try sema_hint.funcValueHint(c, match_err.param.get_type(), match_err.arg_t, err_node, .param);
     }
     return c.reportErrorFmt("Expected argument `{}`, found `{}`, when calling `fn {}{}`.{}", &.{v(paramt_name), v(argt_name), v(func_name), v(sig_str), v(hint)}, err_node);
 }
@@ -3333,7 +3337,10 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
                 const name = try c.sema.allocTypeName(arg_t);
                 defer c.alloc.free(name);
                 if (arg_t.kind() == .func) {
-                    return c.reportErrorFmt("Expected a function for `{}`. Found the closure `{}`. A closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.", &.{v(c.nodeString(template_n)), v(name)}, node);
+                    // In an alias (`f MapFn[T, %U]`) the function type is written in the names of the alias: name the parameter.
+                    const spec_src = if (alias != null and c.infer_param_spec != null) c.nodeString(c.infer_param_spec.?) else c.nodeString(template_n);
+                    const hint = try sema_hint.funcTemplateArgHint(c, spec_src, arg_t, node);
+                    return c.reportErrorFmt("Expected a function for `{}`. Found `{}`.{}", &.{v(c.nodeString(template_n)), v(name), v(hint)}, node);
                 }
                 return c.reportErrorFmt("Expected a function for `{}`. Found `{}`.", &.{v(c.nodeString(template_n)), v(name)}, node);
             }

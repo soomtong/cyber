@@ -1,8 +1,8 @@
-# HANDOFF (2026-12-21): `s.spawn` · N-120 · N-122 · N-123 마감 뒤
+# HANDOFF (2026-12-22): N-61 · 큰 리터럴 · 산술 체인 · 등록부 재판정 뒤
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-123).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-128, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -11,7 +11,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`, origin보다 앞섬(`8cdef044`까지 push, 그 뒤 partial vector 복사 · 출력, LSP 시험 커밋은 미push, push는 지시 때만). 최근 릴리스 0.5.12(2026-12-19, 태그 `c6c4e671`,
+`master`, origin보다 앞섬(`f42e17fa`까지 push, 그 뒤 산술 체인 커밋 셋과 등록부 갱신은 미push, push는 지시 때만). 최근 릴리스 0.5.12(2026-12-19, 태그 `c6c4e671`,
 `build-599-c6c4e67`, Latest, 기록은 `project_fork_release_ci.md` 끝). 그 뒤 master의 변경은 모두 `docs/releases/unreleased.md`에
 있고 아직 릴리스 전이다. 다음 릴리스(0.5.13) 후보로 충분히 쌓였다.
 
@@ -21,6 +21,11 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   (push 안 함): health 시험 실패는 Neovim 0.13의 비동기 `:checkhealth` 탓이었다. 빈 버퍼를 읽어 앞의 두 검사도 거저 통과했다.
   이제 filetype이 `checkhealth`가 될 때까지 기다린다
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - 2026-12-22 등록부 재판정: 열린 N 항목을 HEAD Debug로 다시 돌림. N-76 · N-78 · N-84는 이미 닫혀 있었고(갱신 누락), N-70은
+    재현 안 됨. 열린 것은 16개(6절 머리 현황). 큰 리터럴을 N-127, 산술 체인을 N-128로 등록(둘 다 닫힘, 남은 것은 행에)
+  - N-61(2026-12-22): 관리형 원소 슬라이스의 원소 빌림을 실행 시간 표에 적고 쓰기를 검사. 계산 인덱스 아래 순회 대상도
+    바깥 슬라이스를 표시(ac63d6e1). 남은 구멍은 `project_alias_exclusivity.md` 끝 절 '남은 것'
+  - 큰 리스트 · 맵 리터럴(65535바이트 넘음)은 힙 `[]T`로(N-127), 산술 체인은 sema · MIR 반복으로(N-128)
   - `s.spawn`(scope 스레드) 1 · 2단계와 조상 취소 체인(N-122): `project_scope_spawn.md`
   - N-120 `var x T = undef`(관리 타입)는 첫 대입 전까지 값 없음, N-121 버퍼 길이와 정지
   - 예제 `examples/tree_size.cy`(재귀 `s.spawn` 디렉터리 크기)
@@ -41,6 +46,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] MIR 2단계 잔여(작음): 인라인 몸체 안 호출의 인자 칸 배치, 컴파일 시간(`setSiteLayout` · `Type.size` · 합치기), `bc_emit.zig`의
   트리 시절 구조(`GenValue`, `Proc`당 `Block`, `bc_local_map`). 3단계(데이터 흐름, 이동 · drop 정리)는 계획
   `docs/specs/2026-12-14-mid-ir-plan.md` 4절, 시작 전 7절 2 · 3을 사용자에게 묻는다
+- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-57 · N-79 · N-124 · N-126, 평가 순서 N-64 · N-73 · N-80 · N-81, cancel 누수
+  N-65 · N-69 · N-71, 누수 N-83 · N-125, 컴파일러 N-101 · N-102(panic) · N-103(문구). 작은 것부터 고르면 N-101 · N-102
 - [ ] 후보(미재현, N-100 리뷰): `callFunc`가 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면 pc가 `unreachable`에 닿을 수 있음
 
 ## 사용자 결정 대기
@@ -90,14 +97,14 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 0.5.11 리뷰가 남긴 것 (다음 패치 후보)
 
-- 한도 아래 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'(큰 리터럴은 2026-12-22에 풀었다,
+- 한도 아래 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'(큰 리터럴은 2026-12-22에 풀었다, N-127,
   `project_compiler_limits.md` 끝 절)
 - N-124 `procOp`의 raw `*CmdProc`(N-60의 `Process` 판, 코드 읽기), N-125 시작 안 된 `Thread` 누수, N-126 `@send`가 만든 자원의
   소유(`File` · `Trap`에 owner를 옮기는 `@send`)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)
 - Linux `connectIp`의 `SOCK_CLOEXEC` 원자성
 - O-21 `memsetz`가 작은 구조체 생성을 ~40% 느리게(빈칸만 지우기), cte의 `=> return`이 'Unsupported'
-- 산술 체인은 2026-12-22에 풀었다(`project_compiler_limits.md` 끝 절). 남은 것: `str` `+` · 연산자 메서드 체인의 단마다 숨은 지역(약
+- 산술 체인은 2026-12-22에 풀었다(N-128, `project_compiler_limits.md` 끝 절). 남은 것: `str` `+` · 연산자 메서드 체인의 단마다 숨은 지역(약
   250항, 위 리터럴 항목과 같은 뿌리), `and` · `or` 체인은 여전히 단마다 중첩 한 단, `const X = Y + Y + ...` 초기값은 cte가
   재귀해 Debug 16 MiB worker에서 800항쯤부터 크래시(전부터, 파서 한도만 받음)
 - `switch` 안 `#for 0..2 |i|:`가 설명 없는 'CompileError: Unsupported'(범위 위치, N-63 리뷰가 만남)

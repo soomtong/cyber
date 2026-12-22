@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.13-dev 697-fcb1bf4</div>
+    <div class="sub-title">v0.5.14-dev 699-9491753</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -5808,8 +5808,10 @@ not recorded. A method of a builtin generic type whose type argument is a type o
 method can call (an operator such as <code><</code> or <code>==</code>, an <code>@</code> function such as <code>@deinit</code>, <code>text</code>, <code>hash</code>, also through its
 fields) is recorded: <code>G[0].sort()</code> on a <code>[][]K</code> calls the <code><</code> of <code>K</code>, which could change <code>G</code>. With builtin type
 arguments (<code>[]int</code>, <code>Map[str, int]</code>) or a type without such hooks it is not. A method that returns a borrow of its
-receiver (<code>G[0]</code>, <code>M[k]</code>, <code>.span()</code>) is an access and is not recorded: the <code>hash</code> or <code>==</code> that <code>M[k]</code> calls must not
-change <code>M</code>. A builtin call that suspends a <a href="#fibers" title="">fiber</a> or resumes one is recorded: while it waits, the other
+receiver (<code>G[0]</code>, <code>M[k]</code>, <code>.span()</code>) is an access and is not recorded. <code>M[k]</code> and <code>M.get_or_put(k, v)</code> are recorded
+only while the map looks for the entry: a <code>hash</code> or <code>==</code> of the key that changes <code>M</code> panics, and the rest of the
+statement can change <code>M</code> (<code>M[k].xs.append(grow())</code>). A <code>hash</code> that suspends its fiber keeps such records of the whole
+thread alive until it goes on. A builtin call that suspends a <a href="#fibers" title="">fiber</a> or resumes one is recorded: while it waits, the other
 fibers of the thread run. <code>G[0].await()</code> borrows <code>G[0]</code> until the future is done, so another fiber that does
 <code>G = {}</code> meanwhile panics; copy the future out first (<code>fut := G[0]</code>) when the list can change. <code>time.sleep</code>,
 <code>Future.await</code>, <code>Scope.join</code>, <code>Fiber.resume</code>, <code>Fiber.cancel</code> and the waits of <code>os</code> (a command, stdin, <code>Trap.wait</code>)

@@ -1876,7 +1876,7 @@ for {250, 500, 1000, 2000, 4000} |n|:
 
 이 비용 구조는 0.5.10에도 있었다. 자지 않고 스택만 키우는 fiber로 재면 두 버전이 같은 N²이다(1000/2000/4000개에서 약 226/890/3700 ms). 0.5.13에서 달라진 것은 fiber 안의 `time.sleep` 한 번이 새 fiber의 64칸 스택을 넘기게 됐다는 점이다. 이것은 0.5.10의 같은 프로그램이 N과 무관했다는 데서 추정한 것이고, `sleep` 경로의 프레임 크기를 직접 재지는 않았다. timer를 fiber 밖에서 만들어 넘기면(`s.start(wait, {time.after(d)})`) 2000개가 51 ms다. 결과는 맞고 메모리 안전에는 문제가 없다. 연결이나 작업마다 fiber를 두는 프로그램(4.12의 서버 꼴)에서 fiber 수천 개부터 드러나는 성능 병리다.
 
-## 7. 0.4.2 → 0.5.10: 무엇이 왜 바뀌었나
+## 7. 0.4.2 → 0.5.13: 무엇이 왜 바뀌었나
 
 0.4.2의 상태: 코루틴은 `#[generator]` 하나였고 본문 지역을 보존하지 못했다(F-01). `src/fiber.zig`와 `vm.h`의 `Fiber`는 어디서도 쓰지 않는 잔재였다. `spawn(fn, {args})`와 `Future.await()`는 있었지만 비-main 스레드의 `await`는 `@panic("TODO")`였고, 취소 · 구조적 동시성 · 호스트 대기 · timer는 없었다.
 
@@ -1900,41 +1900,47 @@ for {250, 500, 1000, 2000, 4000} |n|:
 | 0.5.7 | `scope` 블록의 오류 = fiber 오류 집합의 합, `Scope.start`가 `E!void` 받음 | 0.5.7 노트 |
 | 0.5.9 | spawn이 슬라이스 · 레코드를 주고받음, blocking worker가 CPU 몫에서 빠짐(+256), `spawn f(move x)` | 0.5.9 노트 |
 | 0.5.10 | 스레드별 timer heap, fiber 안 `time.sleep`이 그 fiber만 멈춤, `time.after`, `Scope.timeout` · `cancel_after`, `cl_vm_next_timer`, `retry` 모듈과 `%E!%T` | `project_schedule.md` |
+| 0.5.11 | fiber 안 `net` 대기가 그 fiber만 멈춤(스레드별 `poll`, wake pipe, `cl_vm_wait`), `http` · `os.cmd` · 이름 찾기를 fiber에서 worker로 넘김, `#[runs_script]`와 fiber를 멈추는 내장 호출의 런타임 borrow 기록, `net`의 대기를 100 ms로 끊어 프로그램 끝 · interrupt를 봄, 힙 값 전역을 spawn 스레드가 쓰면 panic(O-1 · O-2), `time.await_timeout` · `Future.await_all`, `Future.await`가 `NoCopy` 결과를 옮김, `Map` 보내기, `Scope` 메서드가 `&Scope`, `Duration`이 core 타입, `[N]T{...}` 원소 수 오류(O-16) | `project_io_blocking_model.md`, `project_net_stop_waits.md`, `project_spawn_globals.md`, `project_future_timeout.md` |
+| 0.5.12 | 코드 생성이 트리 IR → MIR → 바이트코드(cancel pad가 MIR 블록, `bc_gen.zig` 삭제), 취소 경로의 이중 해제 · 누수 · 스택 이동 결함 수정(N-64 ~ N-100 가운데), generator의 `return v`와 넓은 `?T` 반환 칸(N-97) | 0.5.12 노트, 04장 |
+| 0.5.13 | `scope` 블록의 `s.spawn`(엄격 합류, 협력 취소, 조상 취소 체인 N-122), 취소된 스레드의 상태 7, C 콜백 안의 `suspend` · `await`가 panic으로 닿음(N-77 · N-108), spawn 스레드 panic의 호스트 자원 정리(`cl_thread_add_cleanup`, N-59), 큰 프레임의 fiber 진입(N-100)과 큰 spawn 인자(N-114), extern 진입의 `spawn`(N-106 · N-107 · N-113), `Func` 매개변수 generator의 이중 해제(N-111) | `project_scope_spawn.md`, 0.5.13 노트 |
 
-흐름을 한 문장으로 줄이면: 0.4.3 ~ 0.4.8은 "upstream이 남긴 잔재를 동작하는 코드로 바꾸고 호스트 경계를 연 구간", 0.4.9 ~ 0.4.13은 "구조적 동시성과 취소를 넣고 그 의미론의 모서리(소멸자 안의 멈춤, 스택 이동)를 닫은 구간", 0.4.22 ~ 0.5.10은 "스케줄러를 pull에서 push로, 시간을 일급 대기 원천으로 바꾼 구간"이다. 각 단계의 계기는 대개 tars-agent의 요청(0.4.8 `CL_AWAIT`)이나 예제가 드러낸 마찰(0.5.10 `retry`의 블록 lambda 추론, `%T type` 우회의 결함, 함수 값 borrow 호출)이었다.
+흐름을 한 문장으로 줄이면: 0.4.3 ~ 0.4.8은 "upstream이 남긴 잔재를 동작하는 코드로 바꾸고 호스트 경계를 연 구간", 0.4.9 ~ 0.4.13은 "구조적 동시성과 취소를 넣고 그 의미론의 모서리(소멸자 안의 멈춤, 스택 이동)를 닫은 구간", 0.4.22 ~ 0.5.10은 "스케줄러를 pull에서 push로, 시간을 일급 대기 원천으로 바꾼 구간", 0.5.11 ~ 0.5.13은 "대기 원천을 소켓으로 넓히고, 격리돼 있던 스레드 축을 구조(scope)와 취소 안으로 끌어들인 구간"이다. 마지막 구간은 그 대가도 보인다. 실행 단위가 섞이자 공유 상태의 규칙(전역은 main의 것, 멈추는 호출의 borrow 기록)을 런타임 검사로 세워야 했다. 각 단계의 계기는 대개 tars-agent의 요청(0.4.8 `CL_AWAIT`)이나 예제가 드러낸 마찰(0.5.10 `retry`의 블록 lambda 추론, `%T type` 우회의 결함, 함수 값 borrow 호출)이었다.
 
 ## 8. 열린 문제 · 건전성 구멍 · 미완 지점
 
 연구 과제로 적는다. 각 항목에 지금 확인된 사실과 남은 질문을 나눈다.
 
-1. scope borrow의 soundness 논증. 확인된 것: 정상 끝 · 조기 출구 · 오류 전파 · `Scope.@deinit` 경로에서 합류가 일어나고, `s`를 move할 수 없어 소멸자 건너뛰기(Rust leakpocalypse)가 막힌다. 남은 것: panic은 합류 없이 힙을 sweep한다(실험 6.7). "메모리를 통째로 버리므로 dangling을 관찰할 코드가 없다"는 주장은 panic 뒤에 그 스레드의 어떤 스크립트 코드도 돌지 않는다는 전제에 기댄다. 임베딩 호스트가 panic 뒤 같은 VM으로 다시 eval하는 것은 새 힙에서 시작하므로 맞아 보이지만, 호스트가 쥔 `CLFuture` 포인터(retain 규칙의 "panic 뒤에는 잊는다")처럼 VM 밖으로 나간 참조가 있으면 경계가 흐려진다. 이 논증을 형식화할 수 있는가.
+1. scope borrow의 soundness 논증. 확인된 것: 정상 끝 · 조기 출구 · 오류 전파 · `Scope.@deinit` 경로에서 합류가 일어나고, `s`를 move할 수 없어 소멸자 건너뛰기(Rust leakpocalypse)가 막힌다. 남은 것: panic은 합류 없이 힙을 sweep한다(실험 6.7). "메모리를 통째로 버리므로 dangling을 관찰할 코드가 없다"는 주장은 panic 뒤에 그 스레드의 어떤 스크립트 코드도 돌지 않는다는 전제에 기댄다. 임베딩 호스트가 panic 뒤 같은 VM으로 다시 eval하는 것은 새 힙에서 시작하므로 맞아 보이지만, 호스트가 쥔 `CLFuture` 포인터(retain 규칙의 "panic 뒤에는 잊는다")처럼 VM 밖으로 나간 참조가 있으면 경계가 흐려진다. 이 논증을 형식화할 수 있는가. 0.5.13 재판정(실행 확인): 실험 6.7은 그대로다. scope의 한 fiber가 panic하면 형제 fiber의 `@deinit`은 돌지 않는다. 0.5.13이 더한 것은 호스트 자원의 정리 목록뿐이다(4.6). 그리고 `s.spawn`으로 전제가 하나 늘었다. panic한 부모는 자식 스레드를 기다리지 않으므로(공유 상태의 `parent` use가 lifetime만 잡는다), 스레드가 부모 스택을 borrow하지 않는다는 규칙(4.11)이 이 논증의 일부가 됐다.
 2. 취소 중 다시 멈춘 `@deinit`의 의미론. 지금 규칙은 "그 `@deinit`도 멈춘 자리에서 끝나고 나머지 필드는 keep 프레임이 해제한다"이다. 이것은 Kotlin `NonCancellable`이나 Trio shielded cancel scope가 제공하는 "정리 중에는 취소를 막고 끝까지 기다린다"를 표현할 수 없다는 뜻이다. 비동기 정리(소켓 graceful close, 원격 롤백)를 `@deinit`에 둘 수 없다면 어디에 두는가. shield 개념을 넣으면 "멈춘 함수는 더 돌지 않는다"는 단일 규칙과 어떻게 공존하는가.
-3. cancel pad가 덮지 못하는 임시 값. `seq_pending`이 덮지 않는 식 모양의 임시 값은 취소 때 누수된다고 기록돼 있고, 2026-11-14 탐침(식 모양 35가지)에서 `move x`만 새어 고쳤다. 탐침 기반이므로 완전성 증명은 없다. sema의 소유 추적과 bc_gen 임시 레지스터 사이의 불일치를 체계적으로 찾는 방법(예: 모든 호출 지점에서 Debug 누수 검사를 켠 differential 실행)이 있는가.
-4. 취소의 범위. fiber는 멈춘 자리에서만 취소되고, 계산만 하는 fiber · 블로킹 I/O · spawn 스레드는 시한에 끊기지 않는다. Go의 비동기 선점(신호 기반)이나 Loom의 블로킹 시스템 콜 감싸기 없이 이것을 줄이는 길은 (a) 컴파일러가 루프 백엣지에 취소 checkpoint를 넣는 것(이미 fuel · interrupt 검사점이 백엣지와 호출에 있다, 05장), (b) I/O 리액터다. (a)는 사용자 코드 사이 임의 지점에서 취소가 일어나게 하므로 cancel pad를 모든 백엣지로 넓혀야 한다. 비용은?
-5. `CL_AWAIT`과 reactor 통합. `cl_vm_next_timer`는 "다음 시각에 resume하라"는 단일 정수다. 호스트가 epoll/kqueue 루프를 이미 가진 경우에는 충분하지만, VM 쪽에 fd 대기가 생기면 호스트는 fd 목록도 받아야 한다(libuv의 backend fd 노출 같은 설계). 또 Windows에서는 호스트 sleep이 VM 시계보다 일찍 끝나 다시 `CL_AWAIT`가 될 수 있다고 적혀 있다. 시계 원천을 호스트와 공유하는 API가 필요한가.
+3. cancel pad가 덮지 못하는 임시 값. `seq_pending`이 덮지 않는 식 모양의 임시 값은 취소 때 누수된다고 기록돼 있고, 2026-11-14 탐침(식 모양 35가지)에서 `move x`만 새어 고쳤다. 탐침 기반이므로 완전성 증명은 없다. sema의 소유 추적과 코드 생성(0.5.12부터 MIR)의 임시 값 사이의 불일치를 체계적으로 찾는 방법(예: 모든 호출 지점에서 Debug 누수 검사를 켠 differential 실행)이 있는가. 0.5.13 Debug 빌드로 등록부의 열린 항목을 다시 돌렸다(실행 확인). N-65(반환 칸을 쓴 뒤 지역 `@deinit`이 멈춘 fiber의 취소: 'Reference cycle ... `StrBuffer` x1'), N-69(뒤로 밀린 인덱스 인자 안의 취소: '`Res` x2'), N-81(`void` 인자가 뒤 인자보다 늦게 실행 'bac', 취소 쪽 '`StrBuffer` x1')은 열려 있다. 셋 다 평가 순서와 pad가 아는 지역 집합이 어긋나는 같은 종류다. N-71(자리 호출 안의 취소)은 `repro/n71_place_call_cancel.cy`와 필드 변형으로 0.5.13 Debug · ReleaseSafe와 `f3dd45bc` Debug에서 재현되지 않았다(2를 찍고 누수 없이 끝난다). 닫혔다고 단정하지는 않는다. 다른 꼴의 재현이 있을 수 있다. N-143(이 재검증의 다른 조각이 찾음): 멈춘 fiber를 cancel할 때 pad가 돌린 `@deinit`이 panic하면 ReleaseSafe에서 'unexpected 4'가 나고, 같은 VM의 다음 panic이 'Panic during unwinding. TODO: Abort.'로 abort한다(기록 인용, 이 장에서 돌리지 않았다).
+4. 취소의 범위. fiber는 멈춘 자리에서만 취소된다. 0.5.10 판이 든 두 길 가운데 (b) I/O 리액터는 소켓에 한해 들어왔고(4.12), 스레드는 `s.spawn`으로 취소 범위에 들어왔다(4.11). 남은 것: 계산만 하는 fiber와 스레드(실험 6.14 (5)), 스레드를 막는 호출(파일, C 함수, 실행 중인 프로세스 대기), worker로 넘긴 일(`http`, `os.cmd`. fiber는 취소돼도 일은 끝까지 돈다), 그냥 `spawn`한 스레드. (a) 컴파일러가 루프 백엣지에 취소 checkpoint를 넣는 길(이미 fuel · interrupt 검사점이 백엣지와 호출에 있다, 05장)은 사용자 코드 사이 임의 지점에서 취소가 일어나게 하므로 cancel pad를 모든 백엣지로 넓혀야 한다. 비용은? 그리고 넘긴 일의 취소는 프로세스를 죽이거나 소켓을 닫는 호스트 쪽 장치가 필요하다(Loom의 interrupt가 블로킹 호출을 깨우는 것에 해당).
+5. `CL_AWAIT`과 reactor 통합. `cl_vm_next_timer`는 "다음 시각에 resume하라"는 단일 정수다. 0.5.11에 VM 쪽 fd 대기가 생겼고, 답은 둘로 나뉘었다. 자기 루프가 없는 호스트는 `cl_vm_wait`로 VM이 대신 `poll`하게 한다. 자기 루프가 있는 호스트는 fd 목록을 받지 못하고, fiber가 소켓을 기다리는 동안 `cl_vm_next_timer`가 100 ms 이하를 주는 것으로 대신한다(`cyber.h`의 `cl_vm_wait` 주석). 곧 호스트 루프와 VM 소켓의 통합은 100 ms 폴링이다. fd 목록이나 backend fd를 내주는 설계(libuv)는 열려 있고, `poll`의 O(n)과 함께 `project_c10k_server_todo.md`의 과제다. 또 Windows에서는 호스트 sleep이 VM 시계보다 일찍 끝나 다시 `CL_AWAIT`가 될 수 있다고 적혀 있다. 시계 원천을 호스트와 공유하는 API가 필요한가.
 6. 손 스케줄러의 N². `Fiber.waiting` · `wait_ready`의 계약은 pull로 남았다(실험 6.9). 준비 큐를 스크립트에 노출해(`Fiber.wait_ready`가 깬 fiber를 돌려주는 식) 손 루프도 O(깨어난 수)로 만들 수 있는가. 아니면 `scope`만 권하는 것으로 충분한가.
 7. spawn 경계의 복사 비용. 유일 소유 값은 복사 없이 스레드를 넘을 수 있다(`spawn f(move x)`가 0.5.9에 들어왔지만 `@send`가 있는 `NoCopy` 값의 move다). 06장의 last-use 분석으로 "마지막 사용인 인자"를 자동으로 move-send하면 Swift의 `sending` 매개변수(SE-0430)와 비슷한 효과가 난다. 다만 Cyber의 스레드는 힙이 다르므로 move가 곧 힙 간 이전이고, 힙이 스레드 소유라는 불변식을 어떻게 유지하는가가 핵심이다.
 8. `Sendable`의 이름과 실제. 문서는 `Sendable`을 말하지만 구현은 `@check_sendable`의 구조적 판정이다. `^T`는 보낼 수 없다. Erlang식 깊은 복사로 `^T`를 보낼 것인가, Swift식 actor 격리를 넣을 것인가는 열려 있다.
-9. generator 저장 크기. 지금은 함수가 쓰는 레지스터 전부를 `yield`마다 두 번 복사한다. `yield` 지점의 liveness로 복사 범위를 줄이면(C#/Rust 변환이 필드 수를 줄이는 것과 같은 정보) 비용이 줄지만, 패드와 포인터 레이아웃이 그 범위를 알아야 한다. 이득이 생기는 프레임 크기의 문턱은 어디인가(실험 6.11의 25 → 56 ms가 출발점).
+9. generator 저장 크기. 지금은 함수가 쓰는 레지스터 전부를 `yield`마다 두 번 복사한다. `yield` 지점의 liveness로 복사 범위를 줄이면(C#/Rust 변환이 필드 수를 줄이는 것과 같은 정보) 비용이 줄지만, 패드와 포인터 레이아웃이 그 범위를 알아야 한다. 이득이 생기는 프레임 크기의 문턱은 어디인가(실험 6.11의 44 → 82 ms가 출발점. 0.5.13에서는 `next()`마다의 borrow 기록 약 20 ns가 먼저 보이는 비용이다).
 10. `CL_YIELD`의 부재와 루트 `suspend` no-op. 어느 언어의 선례와도 다른 선택이다(Lua 오류, Squirrel 호스트 양보, Ruby · Python · Kotlin 오류). 모델이 쓰는 스크립트 관점(설계 원칙 6)에서 조용한 no-op이 실수를 숨기는지, 오류가 나은지는 측정할 수 있는 질문이다.
+11. fiber 스택 성장의 O(멈춘 fiber 수)(N-144, 이 판에서 찾음. 실험 6.18). scope borrow를 지키는 스택 패치가 모든 멈춘 fiber를 걷는다. fiber 2000개가 각자 `time.sleep`하면 0.5.10의 52 ms가 약 0.9 s가 된다. 옮겨진 범위를 빌릴 수 있는 fiber(scope borrow를 받은 것)만 걷거나 첫 스택을 키우는 길이 있다. 4.12의 "연결마다 fiber" 서버가 설 자리라 c10k 과제의 전제다.
+12. spawn 스레드와 프로그램 끝 · 자원 소유(10장 6절). N-124(프로그램 끝 순환 panic이 스레드를 멈추지 않고 정리: 0.5.13에서 열림, 실험 6.15. `f3dd45bc`에서 닫힘). N-125(`@new_thread` 뒤 인자의 `@send`가 panic하거나 시작이 실패하면 그 `Thread`가 새는 것), N-126(사용자 `@send(dst)`가 만든 자원이 보내는 스레드의 정리 목록에 남아, 보낸 스레드가 panic하면 받는 쪽이 쥔 fd가 닫히는 것. N-59 수정의 설계상 남은 틈), N-139(`stopSpawnedThreads`가 도는 동안의 `cl_vm_interrupt` 요청이 지워짐)는 열려 있다. N-125 · N-126은 기록 인용이고 이 장에서 돌리지 않았다. N-139는 `src/vm.zig:611`을 읽어 그 꼴(플래그를 2로 바꾼 뒤 값을 보지 않고 0으로 되돌림)을 확인했다(코드 판독, 재현 없음).
+13. `s.spawn`의 남은 한계(4.11 끝): 소켓만 기다리는 스레드의 취소가 최대 100 ms 늦고, `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도 블록 뒤 코드가 돈다. 취소 중 `@deinit`이 스레드를 `await`하면 panic이라는 규칙은 2번의 "정리 중 비동기 작업" 문제가 스레드로 넓어진 것이다.
 
 ## 9. 이해도 확인 Q&A
 
 ### Q1. generator를 fiber 위의 라이브러리(Ruby `Enumerator`, Lua `coroutine.wrap`)로 만들지 않은 이유를 비용 모델로 설명하라. 그 선택이 만든 borrow 규칙은 무엇인가.
 
-fiber는 최소 64칸(512 B) 스택과 `vmc.Fiber` 상태를 할당하고, generator는 48 B 객체와 레지스터 수 × 8 B 버퍼다. 시퀀스를 대량으로 만드는 용도(spec이 든 "generator 100만 개")에서 계층화는 그 차이를 잃는다(실험 6.11에서 10만 개 생성은 generator 13~16 ms, fiber 19~34 ms). 대신 stackless는 재개마다 프레임을 소비자 스택의 다른 자리로 복사하므로(`GEN_NEXT`의 memcpy) 프레임 안 주소가 `yield`마다 바뀐다. 그래서 지역 borrow가 `yield`를 건너는 것을 금지하고(`checkNoBorrowAcrossYield`), generator가 호출보다 오래 살므로 borrow 매개변수를 금지한다(`resolveGeneratorSig`). Rust는 같은 문제를 `Pin`으로 프레임을 고정해 허용했다.
+fiber는 최소 64칸(512 B) 스택과 `vmc.Fiber` 상태를 할당하고, generator는 48 B 객체와 레지스터 수 × 8 B 버퍼다. 시퀀스를 대량으로 만드는 용도(spec이 든 "generator 100만 개")에서 계층화는 그 차이를 잃는다(다만 실험 6.11의 0.5.13 측정에서 10만 개 생성 + 한 번 재개는 generator 17~18 ms, fiber 12~13 ms로 시간 차이는 보이지 않았다. 남는 차이는 메모리다). 대신 stackless는 재개마다 프레임을 소비자 스택의 다른 자리로 복사하므로(`GEN_NEXT`의 memcpy) 프레임 안 주소가 `yield`마다 바뀐다. 그래서 지역 borrow가 `yield`를 건너는 것을 금지하고(`checkNoBorrowAcrossYield`), generator가 호출보다 오래 살므로 borrow 매개변수를 금지한다(`resolveGeneratorSig`). Rust는 같은 문제를 `Pin`으로 프레임을 고정해 허용했다.
 
 ### Q2. `RET_Y`에서 프레임을 힙으로 되돌려 쓰는 memcpy만 넣었다면 F-01이 고쳐졌을까?
 
-아니다. 0.4.2의 `ret_gen`은 내보낼 때의 `reg_end`(매개변수 끝)까지만 스냅샷 범위로 잡았으므로 본문 지역은 처음부터 범위 밖이었다. `RET_Y`가 되저장해도 그 범위만 저장한다. 수정은 셋이 함께 필요했다: `genFuncBlock`이 본문 생성 뒤 `ret_gen`의 끝을 최대 레지스터 수로 되채움(`bc_gen.zig:733~737`), `RET_Y`의 되저장, 그리고 재개가 `CHK_STK`를 건너뛰므로 `GEN_NEXT` · `GEN_END`가 자리를 직접 확인하는 것(`RES_STACK_OVERFLOW`, `vm.c:1515~1518`). 마지막 것이 없으면 넓어진 프레임이 소비자 스택 끝 너머에 쓰인다.
+아니다. 0.4.2의 `ret_gen`은 내보낼 때의 `reg_end`(매개변수 끝)까지만 스냅샷 범위로 잡았으므로 본문 지역은 처음부터 범위 밖이었다. `RET_Y`가 되저장해도 그 범위만 저장한다. 수정은 셋이 함께 필요했다: 본문 생성 뒤 `ret_gen`의 끝을 최대 레지스터 수로 되채움(0.5.13에서는 `bc_emit.endFunc`, `bc_emit.zig:1132~1136`. 수정 당시에는 `bc_gen.zig`의 `genFuncBlock`), `RET_Y`의 되저장, 그리고 재개가 `CHK_STK`를 건너뛰므로 `GEN_NEXT` · `GEN_END`가 자리를 직접 확인하는 것(`RES_STACK_OVERFLOW`, `vm.c:1514~1518`). 마지막 것이 없으면 넓어진 프레임이 소비자 스택 끝 너머에 쓰인다.
 
 ### Q3. "`await`는 colorless다"를 구현 수준에서 증명하라. 어떤 조건에서 그 성질이 깨지는가.
 
-`await`는 VM 명령 `AWAIT`(`vm.c:1634`) 하나이고 함수의 타입이나 호출 규약을 바꾸지 않는다. fiber 안에서는 `FIBER_SWITCH_OUT`으로 그 fiber의 스택 포인터 · pc · fp만 바꿔 resume한 쪽으로 돌아가므로, 호출 체인의 어느 함수도 멈춤을 알 필요가 없다(실험 6.4의 `deep(50)` → `ask`). 깨지는 조건은 C 프레임이 끼는 경우다: 호스트 함수가 VM을 되부른 안쪽(`host_depth`가 resume 때와 다름)에서 `await`하면 'Cannot await across a host call.'이다. 또 루트에서 호스트만 완료할 수 있는 Future는 eval 전체를 `CL_AWAIT`로 탈출시키는데, spawn 스레드에서는 탈출할 곳이 없어 panic이다(실험 6.10). 즉 색은 없지만 "어느 실행 맥락이 멈추는가"는 런타임 맥락에 달려 있고, 그 차이가 타입에 보이지 않는다는 것이 대가다.
+`await`는 VM 명령 `AWAIT`(`vm.c:1633`) 하나이고 함수의 타입이나 호출 규약을 바꾸지 않는다. fiber 안에서는 `FIBER_SWITCH_OUT`으로 그 fiber의 스택 포인터 · pc · fp만 바꿔 resume한 쪽으로 돌아가므로, 호출 체인의 어느 함수도 멈춤을 알 필요가 없다(실험 6.4의 `deep(50)` → `ask`). 깨지는 조건은 C 프레임이 끼는 경우다: 호스트 함수가 VM을 되부른 안쪽(`host_depth`가 resume 때와 다름. 0.5.13에서는 C 콜백의 본문)에서 `await`하면 'Cannot await across a host call.'이다. 0.5.11부터는 같은 논리가 I/O에도 선다. `net.connect`는 fiber 안에서 그 fiber만 멈추고 시그니처는 그대로다(4.12). 또 루트에서 호스트만 완료할 수 있는 Future는 eval 전체를 `CL_AWAIT`로 탈출시키는데, spawn 스레드에서는 탈출할 곳이 없어 panic이다(실험 6.10). 즉 색은 없지만 "어느 실행 맥락이 멈추는가"는 런타임 맥락에 달려 있고, 그 차이가 타입에 보이지 않는다는 것이 대가다.
 
 ### Q4. Trio는 nursery와 cancel scope를 분리했다. Cyber의 `Scope`가 둘을 겸하는 것의 장단점은?
 
-장점: 개념이 하나이고, 시한(`timeout` · `cancel_after`)과 오류 취소가 같은 `cancel_all` 경로를 탄다. sema가 블록 이름의 쓰임(`s.start` · `s.timeout`)을 보고 오류 집합을 정확히 합칠 수 있다(`noteScopeTimeout`). 단점: fiber를 시작하지 않는 순수 시한 범위(Trio의 `with move_on_after(5):` 안의 순차 코드)를 쓰려면 fiber 하나짜리 scope를 만들어야 하고, 결과를 borrow로 받아야 한다(fiber 진입 함수는 `void`). `time.timeout(d, op)`를 두지 않은 이유도 값을 돌려주는 모양을 결과 타입 추론과 함께 정하려고 미뤘기 때문이다(`project_schedule.md` 2층).
+장점: 개념이 하나이고, 시한(`timeout` · `cancel_after`)과 오류 취소가 같은 `cancel_all` 경로를 탄다. 0.5.13의 스레드 취소도 새 기계 없이 이 경로에 얹혔다(스레드 안쪽 scope의 `cancel_after` 마감 한 번으로 전달된다, 4.11). sema가 블록 이름의 쓰임(`s.start` · `s.timeout`)을 보고 오류 집합을 정확히 합칠 수 있다(`noteScopeTimeout`). 단점: fiber를 시작하지 않는 순수 시한 범위(Trio의 `with move_on_after(5):` 안의 순차 코드)를 쓰려면 fiber 하나짜리 scope를 만들어야 하고, 결과를 borrow로 받아야 한다(fiber 진입 함수는 `void`). `time.timeout(d, op)`를 두지 않은 이유도 값을 돌려주는 모양을 결과 타입 추론과 함께 정하려고 미뤘기 때문이다(`project_schedule.md` 2층). 0.5.11의 `time.await_timeout(fut, d)`는 값을 돌려주는 시한이지만 취소 범위가 아니다(일은 계속 돈다, 실험 6.17).
 
 ### Q5. 취소를 오류 값(`await` → `!T`)으로 전달하지 않은 결정의 비용과 이득을 `retry`를 예로 설명하라.
 
@@ -1950,15 +1956,15 @@ panic은 cancel pad를 타지 않고 스레드의 힙 페이지 · fiber 스택 
 
 ### Q8. 임베딩 호스트가 `CL_AWAIT`를 받았다. 무엇을 확인하고 언제 `cl_vm_resume`해야 하는가. `cl_vm_next_timer`가 -1인 경우와 0 이상인 경우를 나눠라.
 
-`cl_vm_pending_futures`로 기다리는 호스트 Future 목록을 받고(태그로 요청을 식별), 그중 하나 이상을 완료하면 resume한다. `cl_vm_next_timer`가 0 이상이면 자는 fiber(또는 scope 시한)가 있다는 뜻이므로, 호스트 Future가 완료되지 않았어도 그 시각까지는 resume해야 한다. resume 뒤 다시 `CL_AWAIT`이면 `cl_vm_next_timer`를 다시 읽는 루프로 쓴다(CLI의 `resumeAtTimers`가 그 꼴). -1이면 시간으로 깨어날 것이 없으므로 호스트 Future를 완료하지 않는 한 resume해도 진행이 없다. 호스트가 모르는 Future(태그 0, 스크립트의 `FutureResolver`)만 남았고 -1이면 `cl_vm_abandon`한다. 또 기다릴 것이 timer뿐인 eval은 애초에 `CL_AWAIT`로 나오지 않고 VM 안에서 잔다.
+`cl_vm_pending_futures`로 기다리는 호스트 Future 목록을 받고(태그로 요청을 식별), 그중 하나 이상을 완료하면 resume한다. `cl_vm_next_timer`가 0 이상이면 자는 fiber(또는 scope 시한)가 있다는 뜻이므로, 호스트 Future가 완료되지 않았어도 그 시각까지는 resume해야 한다. resume 뒤 다시 `CL_AWAIT`이면 `cl_vm_next_timer`를 다시 읽는 루프로 쓴다(CLI의 `resumeAtTimers`가 그 꼴). -1이면 시간으로 깨어날 것이 없으므로 호스트 Future를 완료하지 않는 한 resume해도 진행이 없다. 호스트가 모르는 Future(태그 0, 스크립트의 `FutureResolver`)만 남았고 -1이면 `cl_vm_abandon`한다. 또 기다릴 것이 timer뿐인 eval은 애초에 `CL_AWAIT`로 나오지 않고 VM 안에서 잔다. 0.5.11부터 하나가 더 있다. fiber가 소켓을 기다리거나 spawn 스레드를 `await`하고 있으면 그것은 VM이 스스로 완료하는 future다. 자기 것을 기다릴 일이 없는 호스트는 sleep 대신 `cl_vm_wait(vm, ns)`를 부르고(준비되면 일찍 돌아온다), 자기 이벤트 루프가 있는 호스트는 `cl_vm_next_timer`(소켓 대기 중에는 100 ms 이하)까지 resume한다.
 
 ### Q9. 이 언어의 fiber를 "green thread"라고 부르면 무엇이 틀리는가.
 
-green thread는 런타임 스케줄러가 사용자 수준 스레드를 (보통 선점 또는 I/O 지점에서) 전환하는 모델이고, Go처럼 M:N으로 여러 OS 스레드에 분산하기도 한다. Cyber의 fiber는 (1) 전역 런타임 스케줄러가 없다: 누가 다음에 도는지는 스크립트의 `resume` 루프나 `Scope.run`(Cyber 코드)이 정한다. (2) 선점이 없다: `suspend` · `await` · `time.sleep`에서만 멈춘다. (3) 한 OS 스레드에 묶인다: 다른 스레드로 옮겨 가지 않고, 그래서 fiber 간 데이터 경쟁이 없다. 병렬성은 격리 힙의 `spawn`에서만 나온다. 정확한 이름은 first-class stackful asymmetric coroutine이다.
+green thread는 런타임 스케줄러가 사용자 수준 스레드를 (보통 선점 또는 I/O 지점에서) 전환하는 모델이고, Go처럼 M:N으로 여러 OS 스레드에 분산하기도 한다. Cyber의 fiber는 (1) 전역 런타임 스케줄러가 없다: 누가 다음에 도는지는 스크립트의 `resume` 루프나 `Scope.run`(Cyber 코드)이 정한다. (2) 선점이 없다: `suspend` · `await` · `time.sleep` · `net`의 소켓 대기에서만 멈춘다. (3) 한 OS 스레드에 묶인다: 다른 스레드로 옮겨 가지 않고, 그래서 fiber 간 데이터 경쟁이 없다. 병렬성은 격리 힙의 `spawn`에서만 나온다. 정확한 이름은 first-class stackful asymmetric coroutine이다.
 
 ### Q10. `spawn`의 결과 해제 책임을 정하는 상태 기계를 설명하고, 왜 refcount가 아니라 상태 하나의 `cmpxchg`로 충분한지 논하라.
 
-상태 0(진행)에서 생산자(worker)는 0 → 2(완료) · 3(panic) · 4(interrupt)를, owner(future)는 `@deinit`에서 0 → 6(버림)을 `cmpxchg`로 시도한다. 경쟁하는 전이는 이 둘뿐이므로, 진 쪽이 이긴 쪽의 상태를 보고 해제 책임을 안다: 2를 본 owner가 자기 스레드에서 스레드와 결과를 해제하고(2 → 5), 6을 본 생산자가 자기 OS 스레드에서 `dropThreadResult`로 해제한다. 2 → 5는 owner만 하므로 경쟁이 없다(`Future`는 `@send`가 없어 다른 스레드로 가지 않는다). 상태 구조체 자체의 lifetime은 질문이 다르다(5 · 3 · 4 뒤에도 owner는 상태와 panic 메시지를 읽는다). 그래서 별도의 `refs`(처음 2)로 "나중에 끝나는 쪽"이 구조체를 해제한다. 두 질문을 한 카운터에 섞지 않은 것이 설계의 요점이다.
+상태 0(진행)에서 생산자(worker)는 0 → 2(완료) · 3(panic) · 4(interrupt) · 7(취소됨, `s.spawn` 스레드만)을, owner(future)는 `@deinit`에서 0 → 6(버림)을 `cmpxchg`로 시도한다. 경쟁하는 전이는 이 둘뿐이므로, 진 쪽이 이긴 쪽의 상태를 보고 해제 책임을 안다: 2를 본 owner가 자기 스레드에서 스레드와 결과를 해제하고(2 → 5), 6을 본 생산자가 자기 OS 스레드에서 `dropThreadResult`로 해제한다. 2 → 5는 owner만 하므로 경쟁이 없다(`Future`는 `@send`가 없어 다른 스레드로 가지 않는다). 상태 구조체 자체의 lifetime은 질문이 다르다(5 · 3 · 4 뒤에도 owner는 상태와 panic 메시지를 읽는다). 그래서 별도의 `refs`(처음 2)로 "나중에 끝나는 쪽"이 구조체를 해제한다. 두 질문을 한 카운터에 섞지 않은 것이 설계의 요점이다. 0.5.13의 `s.spawn`은 여기에 세 번째 질문("scope가 스레드의 끝을 보았는가")을 더했고, 같은 원칙으로 답했다. `state`에 섞지 않고 `ended` · `outcome`을 따로 두어, future를 버려 `state`가 6이어도 scope가 끝과 그 결과를 읽는다. lifetime은 `refs`에 use를 하나 더하는 것으로 풀었다.
 
 ## 10. 참고
 
@@ -1994,12 +2000,14 @@ green thread는 런타임 스케줄러가 사용자 수준 스레드를 (보통 
 저장소
 
 - `docs/specs/2026-11-03-generator-and-fiber-coexistence.md`
-- `docs/decisions/project_coroutines.md`, `project_schedule.md`, `project_spawn_nested_await.md`, `project_spawn_result_ownership.md`, `project_generator_take.md`, `project_generator_borrow_params.md`, `project_for_fallible_iter.md`, `project_error_sets.md`, `project_last_use.md`, `project_stack_ptr_patch.md`
+- `docs/decisions/project_coroutines.md`, `project_schedule.md`, `project_spawn_nested_await.md`, `project_spawn_result_ownership.md`, `project_generator_take.md`, `project_generator_borrow_params.md`, `project_for_fallible_iter.md`, `project_error_sets.md`, `project_last_use.md`, `project_stack_ptr_patch.md`, `project_scope_spawn.md`, `project_spawn_globals.md`, `project_io_blocking_model.md`, `project_net_stop_waits.md`, `project_future_timeout.md`, `project_c10k_server_todo.md`
 - `docs/history/coroutines_concurrency.md`, `docs/history/concurrency_model_fit.md`
-- `docs/releases/0.4.3.md` ~ `0.5.10.md`(특히 0.4.4, 0.4.7 ~ 0.4.9, 0.4.13, 0.4.16, 0.4.18, 0.4.22, 0.5.9, 0.5.10)
+- `docs/releases/0.4.3.md` ~ `0.5.13.md`(특히 0.4.4, 0.4.7 ~ 0.4.9, 0.4.13, 0.4.16, 0.4.18, 0.4.22, 0.5.9 ~ 0.5.13)
 - `docs/docs.md` Concurrency 장, Retrying and repeating 절; `src/include/cyber.h` "Suspended evals and host futures"
-- 발견 표: [10-findings-register.md](10-findings-register.md)의 F-01 · F-02 · F-03 · F-07 · F-14 · F-61 · F-94 · F-97 · F-104 ~ F-111 · F-156 ~ F-159
+- 발견 표: [10-findings-register.md](10-findings-register.md)의 F-01 · F-02 · F-03 · F-07 · F-14 · F-61 · F-94 · F-97 · F-104 ~ F-111 · F-156 ~ F-159, O-1 · O-2 · O-16, N-59 · N-65 · N-69 · N-71 · N-81 · N-100 · N-114 · N-122 · N-124 ~ N-126 · N-139 · N-143 · N-144
 
 ### 이 장의 작업에서 발견한 것
 
-- `[N]T{}`(원소 수가 N보다 적은 초기화)가 조용히 `[k]T`가 된다. `a := [4]int{}`는 `type.name(type.of(a))`가 `[0]int`, `a.len()`이 0이고 `a[0] = 1`이 'Out of bounds index: 0' panic이다. `[4]int{1}`은 길이 1이다. 매뉴얼 Vectors 절은 `[N]T`를 "크기가 N"이라 적고 이 경우를 말하지 않는다. 컴파일 오류이거나 나머지를 0으로 채워야 할 자리로 보인다(실행 확인, macOS · Linux 같음. 원인은 코드로 확인하지 않음).
+- `[N]T{}`(원소 수가 N보다 적은 초기화)가 조용히 `[k]T`가 된다. `a := [4]int{}`는 `type.name(type.of(a))`가 `[0]int`, `a.len()`이 0이고 `a[0] = 1`이 'Out of bounds index: 0' panic이다. `[4]int{1}`은 길이 1이다. 매뉴얼 Vectors 절은 `[N]T`를 "크기가 N"이라 적고 이 경우를 말하지 않는다. 컴파일 오류이거나 나머지를 0으로 채워야 할 자리로 보인다(0.5.10에서 실행 확인, macOS · Linux 같음). 10장 O-16으로 등록됐고 0.5.11에 닫혔다. 0.5.13 실행 확인: `[4]int{}` · `[4]int{1}` · `[2]int{1, 2, 3}` 모두 'CompileError: `[4]int` takes 4 elements, found 0. Write `[N]T(v)` for `N` copies of `v`, or `[_]T{...}` to count the elements.' 꼴의 오류다(수는 경우마다 다르다).
+- (0.5.13 판) 자는 fiber N개의 시작이 N²이다(N-144, 실험 6.18). 0.5.10 대비 성능 회귀이고 결과와 메모리 안전에는 영향이 없다.
+- (0.5.13 판) N-71은 등록부에 열림으로 있지만 등록된 재현과 필드 변형이 0.5.13에서 누수를 내지 않았다(8절 3).

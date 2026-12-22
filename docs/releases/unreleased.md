@@ -168,6 +168,21 @@
   - 함께 바뀐 문구: 루프가 `&&`로 표시한 자리의 빌림은 'Cannot borrow ... while a call or a loop up the stack borrows ...
     exclusively, ...'(전에는 'a call up the stack'). 남은 구멍은 `docs.md` Slices 절 끝에 적었다.
 
+- 대입의 우변이 받는 쪽 객체나 리스트를 바꾸면 해제된 메모리에 썼다(N-79): `R.v = f()`(`f`가 `^T` 전역 `R`을 바꿈),
+  `a.n.?.v = f(b)`, `R.xs[0] = f()`, 지역 리스트의 `xs[0].v = grow(&&xs)`, `M['a'].v = f()`. 이제 대입은 인덱스와 키, 우변, 받는 자리
+  순서로 계산하고 값은 새 객체에 쓴다. builtin 호출이 참조를 거친 자리를 빌리고 뒤 인자가 그 참조를 바꾸는 꼴(`R.s + f()`,
+  `p.xs.contains(f(&&p))`)도 해제된 메모리를 읽었다. 이제 인자를 먼저 계산하고 새 객체를 읽는다.
+  - `.?` 아래의 자리도 같다: `R.l[0].o.?.xs << f()`가 해제된 리스트에 넣던 것, `&&self` 메서드의 `self.o.?.s = v`가 'Cannot change
+    `self.o.?.s` while a call or a loop up the stack borrows ...'로 잘못 panic하던 것을 고쳤다.
+  - `.?`를 지나는 복합 대입이 인덱스 호출을 두 번 돌던 것(N-73, `xs[f()].o.?.n += 1`)과, 문자열 키를 계산하는 맵 원소의 복합 대입
+    (`m[key()].ys[0] += 1`)이 키를 누수하던 것도 고쳤다.
+  - 깨지는 변경: 관리형 값의 대입 `xs[i()].s = f()`는 `f`를 먼저 불렀다. 이제 `i`가 먼저다(관리형이 아닌 값과 같다).
+    전역에서 닿는 raw 포인터(`H.p.x = f()`)도 `f` 뒤에 읽는다.
+- 깨지는 변경: `^T` 뒤의 리스트를 빌림으로 도는 루프의 캡처(`for p.* |&x|`)나 그 일부를 루프 앞에 선언한 지역에 담으면 컴파일
+  오류다(N-57): '`prev` would keep a borrow of a loop capture past the loop, which checks the place behind a reference only while
+  the loop runs. ...'. 루프 뒤 다른 참조로 리스트를 바꾸면(`q.* = {}`) 해제된 메모리를 읽었다. 루프 앞에서 `l := &p.*`로 빌려
+  `for l |&x|:`로 돌면 마지막 사용까지 검사한다. 그런 캡처를 람다가 잡는 것과, 중첩 루프의 안쪽 캡처(`for h.xs |&x|`)를 담는 것도 오류다. `&self`의 리스트나 지역 리스트는 그대로다.
+
 ### 제어 흐름
 
 - `for xs |&&x|:`가 원소를 독점 빌림(`&&T`)으로 받아 제자리에서 고친다(N-123): `for dirs |&&d|: d.path = d.path[6..]`. 색인과

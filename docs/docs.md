@@ -5336,7 +5336,23 @@ Copies of one exclusive borrow (`r2 := r`) point to the same value and do not co
 
 A borrow into one field is no conflict with an exclusive use of another field: inside `for self.xs |x|:` the body can call `self.names.append(x)`.
 
-An assignment to a place of a managed type evaluates the place once, after the right side, and writes the new value before it deinitializes the old one. A call in the place runs once (`v[next()] = x`, `v[next()].name = s`, `pick().* = x`), and an old value's `@deinit` that suspends and is cancelled leaves the new value in the place. The same holds for a global (`G = v`) and for a member that was moved out and is assigned again: the old value's `@deinit` sees the new value in the global, and a write to the global inside it is the one that stays.
+An assignment evaluates the indexes and keys of its place first, then the right side, and then finds the place: `xs[i()].n = f()` calls `i`, then `f`, and stores into the `xs` that `f` leaves. So a right side that replaces the object or the list on the left is safe, and the value goes to the new one:
+```cy
+type Conf:
+    n int
+
+global C ^Conf = ^Conf{n=1}
+
+fn reload() -> int:
+    C = ^Conf{n=100}
+    return 7
+
+C.n = reload()
+print(C.n)  -- 7, in the new object
+```
+`x op= y` stores the result the same way. A number is read before `y` runs. A `str` or a list is read by `+` itself, after `y`.
+
+An assignment to a place of a managed type evaluates the place once and writes the new value before it deinitializes the old one. A call in the place runs once (`v[next()] = x`, `v[next()].name = s`, `pick().* = x`), and an old value's `@deinit` that suspends and is cancelled leaves the new value in the place. The same holds for a global (`G = v`) and for a member that was moved out and is assigned again: the old value's `@deinit` sees the new value in the global, and a write to the global inside it is the one that stays.
 
 An assignment that destructs the old value needs exclusive access too. This is the case when the type of the local, the field or the element is managed (an array, a `str`, a struct that has such a field). The conflict is a borrow that points into a buffer of the old value, and a loop over it. A borrow of the place itself (`&x`, `&g.xs`) stays valid and reads the new value, and so does a borrow of a value that is not managed:
 ```cy
@@ -5655,6 +5671,20 @@ for h.xs |x|:
     for the borrow, or keep a reference (`^T`) instead of a borrow.' The same goes for an option or a struct of the outer
     block that takes it (`out = r` of `var out ?&str`, `w = W{p=r}`, `out = if (c) r else r`). A loop that walks a list of `^Node` keeps the
     cursor as a reference: `var cur ^Node = n`, then `cur = cur.next.?`, not `cur = &cur.next.?.*`.
+  - The record of a `for` loop ends with the loop, so a local declared before it can not keep the capture of a loop
+    over a place behind a reference, or a part of it:
+    ```cy
+    p := ^[]str{'a', 'bbb'}
+    var best ?&str = none
+    for p.* |&x|:
+        if x.len() > 1:
+            best = x  -- CompileError
+    ```
+    The message is '`best` would keep a borrow of a loop capture past the loop, which checks the place behind a
+    reference only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then
+    `for l |&x|:`), or keep a copy of the value.' With `l := &p.*` and `for l |&x|:` the record lasts until the last use of
+    `best`. A lambda can not capture such an `x` either ('A lambda can not capture `x`, which borrows a place that a
+    global or a reference holds: ...').
   - The path to the place is read again after the statement, so it can have fields, `.*` and `.?` but not an index or a
     call before the last reference: `r := &hs[0].xs[0]` is the compile error '`hs[0].xs[0]` borrows a place behind a
     reference that is read with a call or an index, and a local keeps the borrow. Keep the reference in a local first

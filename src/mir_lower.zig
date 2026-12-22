@@ -2045,10 +2045,9 @@ const Lowerer = struct {
     /// the call can change `h.p`. Another pointer is computed into a temporary first.
     fn lowerDerefOf(self: *Lowerer, ptr: *ir.Expr) Error!Place {
         if (!ptr.type.isRefLike()) return error.MirUnsupported;
-        // A pointer reached from a global is read first (`HH.p.x = swap_p()`).
         if (!isPlacePath(ptr)) return self.derefPlace(try self.lowerPtrLocal(ptr));
         switch (ptr.code) {
-            .local, .field, .deref, .case, .captured => {
+            .local, .field, .deref, .case, .captured, .global => {
                 const base = try self.lowerPlace(ptr);
                 const proj = try self.alloc().alloc(mir.Proj, base.proj.len + 1);
                 @memcpy(proj[0..base.proj.len], base.proj);
@@ -2290,13 +2289,15 @@ fn throughPointer(p: Place) bool {
     return false;
 }
 
-/// A place reached from a local through fields and `p.*`: reading it has no effect. A pointer in such a place is read
+/// A place reached from a local or a global through fields and `p.*`: reading it has no effect. A pointer in such a place is read
 /// when the value is stored (`docs/decisions/project_eval_order.md`).
 fn isPlacePath(e: *ir.Expr) bool {
     return switch (e.code) {
         // The closure's captured values do not change while it runs: sema rejects an assignment to one and a borrow
         // of one (`sema_local.sharedCaptureType`).
-        .local, .captured => true,
+        // The storage of a global does not move. Its value is read with the rest of the path: the right side of
+        // `R.v = f()` can release the object that `R` pointed to before (N-79).
+        .local, .captured, .global => true,
         .field => isPlacePath(e.cast(.field).rec),
         .case => isPlacePath(e.cast(.case).child),
         .deref => isPlacePath(e.cast(.deref).expr),

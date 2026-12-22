@@ -605,6 +605,14 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_receiver_panic.cy");
     run.case("memory/alias_loop_ref_panic.cy");
     run.case("memory/alias_local_borrow.cy");
+    run.case("memory/alias_loop_prebind.cy");
+    run.case("memory/alias_loop_prebind_panic.cy");
+    run.case("memory/alias_loop_capture_error.cy");
+    run.case("memory/alias_loop_nested_capture_error.cy");
+    run.case("memory/alias_option_payload.cy");
+    run.case("memory/alias_loop_capture_ref_error.cy");
+    run.case("memory/alias_loop_capture_lambda_error.cy");
+    run.case("memory/store_place_after_right.cy");
     run.case("memory/alias_local_borrow_panic.cy");
     run.case("memory/alias_local_container_panic.cy");
     run.case("memory/alias_local_scope_panic.cy");

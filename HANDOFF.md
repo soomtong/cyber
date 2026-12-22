@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-132, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-133, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -11,7 +11,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`, origin보다 앞섬(`f42e17fa`까지 push, 그 뒤 산술 체인 · 등록부 갱신 · N-101 ~ N-103 · N-129 ~ N-132 커밋은 미push, push는 지시 때만). 최근 릴리스 0.5.12(2026-12-19, 태그 `c6c4e671`,
+`master`, origin보다 앞섬(`f42e17fa`까지 push, 그 뒤 산술 체인 · 등록부 갱신 · N-57 · N-64 · N-73 · N-79 · N-101 ~ N-103 · N-129 ~ N-132 커밋은 미push, push는 지시 때만). 최근 릴리스 0.5.12(2026-12-19, 태그 `c6c4e671`,
 `build-599-c6c4e67`, Latest, 기록은 `project_fork_release_ci.md` 끝). 그 뒤 master의 변경은 모두 `docs/releases/unreleased.md`에
 있고 아직 릴리스 전이다. 다음 릴리스(0.5.13) 후보로 충분히 쌓였다.
 
@@ -22,12 +22,14 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   이제 filetype이 `checkhealth`가 될 때까지 기다린다
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - 2026-12-22 등록부 재판정: 열린 N 항목을 HEAD Debug로 다시 돌림. N-76 · N-78 · N-84는 이미 닫혀 있었고(갱신 누락), N-70은
-    재현 안 됨. 열린 것은 13개(6절 머리 현황). 큰 리터럴을 N-127, 산술 체인을 N-128로 등록(둘 다 닫힘, 남은 것은 행에)
+    재현 안 됨. 열린 것은 10개(6절 머리 현황). 큰 리터럴을 N-127, 산술 체인을 N-128로 등록(둘 다 닫힘, 남은 것은 행에)
   - N-101 · N-102(2026-12-22): `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 선언에서 컴파일 오류(`sema_type.requireValueType`)
   - N-129 · N-130(2026-12-22): 함수 타입이 아닌 `Generator[int]` · `Func[int]`, 이름이 아닌 타입의 수신자를 문구 있는 오류로. `fn (Ptr[Node])` 수신자가 동작
   - N-103 · N-131(2026-12-22): `never` 피연산자 · 변환의 문구, `if (c) panic('x') else 값`이 다른 가지의 타입을 따름, 세션에서
     실패한 템플릿 확장이 다음 입력을 실패시키지 않음(`compiler.dropFailedExpansions`)
   - N-132(2026-12-22): `[]Any` · `Map[str, Shape]` · `^Shape`처럼 값이 없는 타입의 인자를 선언에서 거부(`sema_type.requireHeldTypes` · `requirePointee`)
+  - N-57 · N-79 · N-64 · N-73(2026-12-22): 대입은 키 → 우변 → 자리 순서(`sema_assign.StorePlace`), `^T` 뒤 리스트의 `|&x|` 캡처를
+    루프 밖 지역에 담으면 컴파일 오류(`sema_alias.noteLoopCapture`)
   - N-61(2026-12-22): 관리형 원소 슬라이스의 원소 빌림을 실행 시간 표에 적고 쓰기를 검사. 계산 인덱스 아래 순회 대상도
     바깥 슬라이스를 표시(ac63d6e1). 남은 구멍은 `project_alias_exclusivity.md` 끝 절 '남은 것'
   - 큰 리스트 · 맵 리터럴(65535바이트 넘음)은 힙 `[]T`로(N-127), 산술 체인은 sema · MIR 반복으로(N-128)
@@ -51,7 +53,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] MIR 2단계 잔여(작음): 인라인 몸체 안 호출의 인자 칸 배치, 컴파일 시간(`setSiteLayout` · `Type.size` · 합치기), `bc_emit.zig`의
   트리 시절 구조(`GenValue`, `Proc`당 `Block`, `bc_local_map`). 3단계(데이터 흐름, 이동 · drop 정리)는 계획
   `docs/specs/2026-12-14-mid-ir-plan.md` 4절, 시작 전 7절 2 · 3을 사용자에게 묻는다
-- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-57 · N-79 · N-124 · N-126, 평가 순서 N-64 · N-73 · N-80 · N-81, cancel 누수
+- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-124 · N-126, 평가 순서 N-80 · N-81 · N-133, cancel 누수
   N-65 · N-69 · N-71, 누수 N-83 · N-125
 - [ ] 후보(미재현, N-100 리뷰): `callFunc`가 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면 pc가 `unreachable`에 닿을 수 있음
 
@@ -119,7 +121,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 빌림 다음 할 일
 
-마감 계획은 끝났고 N-58도 닫았다. 남은 빌림 항목은 등록부 N-56(`[]T` 사본 버퍼 공유, N-61의 실행 시간 표시로 대부분 닫음. 남은 구멍은 `project_alias_exclusivity.md` 끝 절 '남은 것': 호출 결과 슬라이스 쓰기, 안쪽 블록 대입, `scope` 반환 등) · N-57(참조 목록 빌림 순회 뒤
+마감 계획은 끝났고 N-58도 닫았다. 남은 빌림 항목은 등록부 N-56(`[]T` 사본 버퍼 공유, N-61의 실행 시간 표시로 대부분 닫음. 남은 구멍은 `project_alias_exclusivity.md` 끝 절 '남은 것': 호출 결과 슬라이스 쓰기, 안쪽 블록 대입, `scope` 반환 등) · N-57(닫음, 참조 목록 빌림 순회 뒤
 다른 참조로 변경), N-54의 `getRef()[0] = v`, 조건 인자 안쪽 갈래 오탐.
 
 ## 성능 점검 남은 것

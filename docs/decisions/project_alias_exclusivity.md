@@ -527,7 +527,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
     인덱스 호출(`@index_addr(p, 0)`)을 돌려주고 `cloneAnchor`가 그 경우에만 `p.*`를 만든다(`alias_ref_field_slot_borrow`).
   - 구멍: 한 대입이 주인 둘을 주면(`prev = if (c) x else &d[0]`) 첫 주인만 봐 완화가 둘째를 가렸다. 이제 얻은 주인마다
     검사한다(`checkLoopOwner`, `borrow_loop_prev_two_owners_error`). 주인이 참조 · 포인터면 완화하지 않는다(`for p.* |&x|`,
-    루프 표시가 끝난 뒤 다른 참조로 바뀔 수 있다. 같은 뿌리의 기존 구멍은 N-57).
+    루프 표시가 끝난 뒤 다른 참조로 바뀔 수 있다. 같은 뿌리의 기존 구멍 N-57은 2026-12-22에 닫음, 끝 절).
   - 구멍: callee가 매개변수 대상의 지역 재빌림으로 `&G`를 쓰면(`o := &&out.*; o.p = &G`) 통과했다. 빌림 지역을 따라 올라가
     출처가 함수 밖이거나 매개변수면 같은 컴파일 오류(`global_out_param_reborrow_error`).
   - 남은 것: `getRef()[0] = E{...}`(N-54 행), N-57, N-58(다중 대입 재묶음의 컴파일러 panic, 2026-12-13 고침: `borrowOwner`가 주인 없는 `_multi`를 주인으로 치지 않는다), 조건 인자 안쪽 갈래의 오탐
@@ -668,3 +668,18 @@ Fable이 19abbb92에서 새 구멍 일곱을 재현했다. 고친 것:
   `slice_share_ex_elem_panic`, `slice_share_after_ex_panic`, `slice_share_nested_panic`, `slice_share_loop_panic`,
   `slice_share_ex_loop_panic`, `slice_share_loop_outer_panic`, `slice_share_loop_index_panic`, `slice_share_index_change_error`,
   `slice_share_lambda_loop_panic`, `slice_share_index_expr_panic`, `slice_share_map_panic`.
+
+## 루프 캡처를 루프 뒤까지 담기 (2026-12-22, findings N-57)
+
+`for p.* |&x|: prev = x` 뒤 `q.* = {}`가 `prev`의 대상을 해제했다. 루프 표시는 루프와 끝나는데 `prev = x`는 캡처 `x`만 읽어
+`keepLocalBorrow`가 자리를 찾지 못했다.
+
+- 결정: 컴파일 오류. 안쪽 블록의 `prev = &p[i]`(`checkHoldOutlives`)와 전역 리스트의 루프가 이미 오류라 같은 규칙으로 맞춘다.
+  `l := &p.*`로 먼저 빌리면 표시가 `l`의 빌림이 끝날 때까지 가므로 우회가 한 줄이다.
+- 구현: 루프 표시를 캡처의 holder로 적는다(`noteLoopCapture`, `AliasHolder.loop`). 복사(`y := x`) · 일부(`&x.n`) · 컨테이너는 기존
+  출처 추적이 옮긴다. 빌림 아래를 도는 안쪽 루프(`for h.xs |&x|`)는 표시가 없어 그 빌림의 holder를 물려받는다. 람다 캡처도 기존 검사(`holdsMark`)에 걸린다. 빌림을 담지 않는 값(`last = z.?.*`)은 보지 않는다.
+- 버린 안: 루프 표시를 바깥 블록으로 늘리기. 루프 숨은 지역(`_ref`, `_mark`)의 블록을 옮겨야 하고, 본문이 경로(`h.m`)를 바꿀 수 있어
+  루프 뒤에 다시 읽어 표시할 수도 없다.
+- 슬라이스 버퍼 표시(`markLoopSlice`)는 넣지 않았다. 지역 리스트의 `best = x`는 흔하고, 사본을 거친 변경은 위 '남은 것'의 구멍이다.
+- 테스트 `memory/alias_loop_prebind`, `alias_loop_prebind_panic`, `alias_loop_capture_error`, `alias_loop_capture_ref_error`,
+  `alias_loop_capture_lambda_error`, `alias_loop_nested_capture_error`.

@@ -276,7 +276,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
             } else {
                 try sema_move.seqPushTakeArg(c, &args[arg_idx], arg.node);
             }
-            if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and try sema_move.isPlaceThroughCall(c, args[0])) {
+            if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and !c.place_trial and try sema_move.isPlaceThroughCall(c, args[0])) {
                 try sema_move.seqPushPlaceKeys(c, args[0], arg.node);
                 place_rec = true;
             }
@@ -299,7 +299,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     }
 
     const func_instance = try genFunc(c, template, &template_ctx, node);
-    try cy.sema_alias.markCallArgs(c, func_instance, func_instance.sig.params(), func_instance.sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], &.{});
+    try cy.sema_alias.markCallArgs(c, func_instance, func_instance.sig.params(), func_instance.sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], borrows.seqs[0..arg_idx], &.{});
     const scope_idx = func_instance.sig.scope_param_idx;
     // The result of a `scope` return lives as long as the argument of the `scope` parameter, like that of a
     // function that is not generic (`keep(mk())` with `fn keep(scope xs [&]%T) -> scope [&]T`).
@@ -665,7 +665,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
         } else {
             try sema_move.seqPushTakeArg(c, &args[arg_idx], arg.node);
         }
-        if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and try sema_move.isPlaceThroughCall(c, args[0])) {
+        if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and !c.place_trial and try sema_move.isPlaceThroughCall(c, args[0])) {
             try sema_move.seqPushPlaceKeys(c, args[0], arg.node);
             place_rec = true;
         }
@@ -688,7 +688,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
             skip = buf;
         }
         defer if (pre_args.len > skip_buf.len) c.alloc.free(skip);
-        try cy.sema_alias.markCallArgs(c, callee, params, sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], skip);
+        try cy.sema_alias.markCallArgs(c, callee, params, sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], borrows.seqs[0..arg_idx], skip);
     }
     if (pre_args.len > 0 and pre_args[0].type == .receiver and arg_idx > 1) {
         try sema_move.checkGlobalTakeResArgs(c, args[0], args[1..arg_idx], borrows.nodes[0..arg_idx]);
@@ -729,6 +729,8 @@ const ArgBorrows = struct {
     // The other owners that each argument notes (`if c: &y else &a[0]`) in `Chunk.borrow_pending`.
     pending_start: []u32,
     pending_end: []u32,
+    /// What was called and borrowed when each argument was analyzed.
+    seqs: []cy.sema_alias.ArgSeq,
     /// Where the owners that the arguments hold start in `Chunk.call_arg_borrows`.
     held_start: ?u32,
     heap: bool,
@@ -747,6 +749,7 @@ const ArgBorrows = struct {
         added: [inline_cap]bool,
         pending_start: [inline_cap]u32,
         pending_end: [inline_cap]u32,
+        seqs: [inline_cap]cy.sema_alias.ArgSeq,
     };
 
     /// Sets up `nargs` slots in place: the slices can point into `self.in`, so `self` must not move afterwards.
@@ -772,6 +775,8 @@ const ArgBorrows = struct {
             self.pending_start = try alloc.alloc(u32, nargs);
             errdefer alloc.free(self.pending_start);
             self.pending_end = try alloc.alloc(u32, nargs);
+            errdefer alloc.free(self.pending_end);
+            self.seqs = try alloc.alloc(cy.sema_alias.ArgSeq, nargs);
         } else {
             self.owners = self.in.owners[0..nargs];
             self.ex = self.in.ex[0..nargs];
@@ -782,6 +787,7 @@ const ArgBorrows = struct {
             self.added = self.in.added[0..nargs];
             self.pending_start = self.in.pending_start[0..nargs];
             self.pending_end = self.in.pending_end[0..nargs];
+            self.seqs = self.in.seqs[0..nargs];
         }
         @memset(self.owners, null);
         @memset(self.ex, false);
@@ -789,6 +795,7 @@ const ArgBorrows = struct {
         @memset(self.added, false);
         @memset(self.pending_start, 0);
         @memset(self.pending_end, 0);
+        @memset(self.seqs, .{});
     }
 
     fn deinit(self: *ArgBorrows, c: *cy.Chunk) void {
@@ -804,6 +811,7 @@ const ArgBorrows = struct {
         alloc.free(self.added);
         alloc.free(self.pending_start);
         alloc.free(self.pending_end);
+        alloc.free(self.seqs);
     }
 
     /// Records argument `idx`. `param_ex` is whether its parameter is `&&T`. The argument noted its other owners in
@@ -812,6 +820,7 @@ const ArgBorrows = struct {
         node: *ast.Node, receiver: bool) !void {
         self.pending_start[idx] = pending_start;
         self.pending_end[idx] = @intCast(c.borrow_pending.items.len);
+        self.seqs[idx] = .{ .calls = c.ir.call_count, .borrows = @intCast(c.ir.borrow_roots.items.len) };
         self.owners[idx] = sema_borrow.borrowOwner(c, arg_res);
         if (!arg_res.type.isManaged() and !arg_res.type.info.borrow_only and !arg_res.type.isPointer()) {
             // A plain value (`self.pos`) is copied into the call. It borrows nothing.

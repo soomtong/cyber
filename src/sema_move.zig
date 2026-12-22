@@ -288,10 +288,14 @@ fn seqHold(c: *cy.Chunk, idx: usize) !void {
 /// The `scope` calls that a place or a borrow goes through, from the outermost: `m[k]` is a place in what
 /// `@index_addr(&m, k)` returns, `m.get_or_put(k, v)` a borrow of what it returns. The call finds the place in memory of
 /// its receiver (the buffer of a map or a list), which moves when the receiver grows, shrinks or is cleared.
+/// Also the calls below an unwrap or a union case (`xs[k].o.?.n`).
 fn placeCalls(expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.Call), alloc: std.mem.Allocator) !void {
     var cur = expr;
     while (true) {
         switch (cur.code) {
+            .case => cur = cur.cast(.case).child,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
             .address_of => cur = cur.cast(.address_of).expr,
             .deref => cur = cur.cast(.deref).expr,
             .field => cur = cur.cast(.field).rec,
@@ -306,6 +310,86 @@ fn placeCalls(expr: *ir.Expr, out: *std.ArrayListUnmanaged(*ir.Call), alloc: std
                 cur = call.args[0];
             },
             else => return,
+        }
+    }
+}
+
+/// How the place or the borrow `expr` is reached through a pointer: `stored` for one in a global or a field (`R.v` of
+/// `R ^N`, `h.r.v`), which any call can replace, or the IR id of the local that holds it (`p.v`), which a call can
+/// replace through a borrow of the local.
+pub const PointerHop = union(enum) {
+    none,
+    stored,
+    local: u8,
+};
+
+pub fn pointerHop(expr: *ir.Expr) PointerHop {
+    var cur = expr;
+    while (true) {
+        const ptr = switch (cur.code) {
+            .address_of => {
+                cur = cur.cast(.address_of).expr;
+                continue;
+            },
+            .unwrap_nz => {
+                cur = cur.cast(.unwrap_nz).option;
+                continue;
+            },
+            .unwrap_addr => {
+                cur = cur.cast(.unwrap_addr).choice;
+                continue;
+            },
+            .case => {
+                cur = cur.cast(.case).child;
+                continue;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                if (call.func.sig.scope_param_idx != 0 or call.numArgs == 0) return .none;
+                cur = call.args[0];
+                if (cur.type.kind() != .pointer) continue;
+                return pointerHopOf(cur);
+            },
+            .field => cur.cast(.field).rec,
+            .deref => cur.cast(.deref).expr,
+            else => return .none,
+        };
+        if (ptr.type.kind() == .pointer) return pointerHopOf(ptr);
+        cur = ptr;
+    }
+}
+
+pub fn pointerHopOf(ptr: *ir.Expr) PointerHop {
+    return if (ptr.code == .local) .{ .local = ptr.cast(.local).id } else .stored;
+}
+
+/// Whether the place `expr` of an assignment is found with a call or an unwrap (`xs[i].v`, `h.n.?.v`), which code
+/// generation would run before the right side. False when the path starts at another value (`get().v`).
+pub fn placeFoundEarly(expr: *ir.Expr) bool {
+    var early = false;
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .address_of => cur = cur.cast(.address_of).expr,
+            .deref => cur = cur.cast(.deref).expr,
+            .field => cur = cur.cast(.field).rec,
+            .case => cur = cur.cast(.case).child,
+            .unwrap_nz => {
+                early = true;
+                cur = cur.cast(.unwrap_nz).option;
+            },
+            .unwrap_addr => {
+                early = true;
+                cur = cur.cast(.unwrap_addr).choice;
+            },
+            .call => {
+                const call = cur.cast(.call);
+                if (call.func.sig.scope_param_idx != 0 or call.numArgs == 0) return false;
+                early = true;
+                cur = call.args[0];
+            },
+            .local, .global, .captured => return early,
+            else => return false,
         }
     }
 }
@@ -336,9 +420,39 @@ pub fn seqPushPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
             // The receiver is analyzed once for all the overload candidates: a candidate that does not match
             // leaves the slot as it was (`undoMoves`).
             if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = slot.* });
+            if (try seqPushHeldKey(c, slot, node)) continue;
             try seqPush(c, slot, slot.*.type.isManaged(), node);
         }
     }
+}
+
+/// A managed key that the call that finds the place already holds in a hidden local (`seqHold`, which `seqPop` ended for
+/// the call to take): the local owns the key again until the place is found, so that an early return or a cancel of the
+/// operands after it destructs the key.
+fn seqPushHeldKey(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) !bool {
+    const expr = slot.*;
+    if (expr.code != .local or !expr.type.isManaged()) return false;
+    const var_id = c.proc().varStart + expr.cast(.local).id;
+    if (var_id >= c.varStack.items.len) return false;
+    const local = &c.varStack.items[var_id];
+    if (local.type != .dead or !std.mem.eql(u8, local.name(), "_seq")) return false;
+    local.type = .local;
+    try c.seq_pending.append(c.alloc, .{
+        .slot = slot,
+        .orig = expr,
+        .owned = true,
+        .node = node,
+        .depth = c.ir.stmtBlockStack.items.len,
+        .proc_depth = c.semaProcs.items.len,
+        .root = .none,
+        .calls = c.ir.call_count,
+        .borrows = @intCast(c.ir.borrow_roots.items.len),
+        .weak = false,
+        .var_id = @intCast(var_id),
+        .decl = @ptrCast(local.inner.local.declIrStart),
+    });
+    c.ir.seq_pending = c.seq_pending.items.len;
+    return true;
 }
 
 /// Evaluates the keys of a place in the memory of another value (`placeCalls`) into hidden locals, so that the place
@@ -354,7 +468,8 @@ fn holdPlaceKeys(c: *cy.Chunk, expr: *ir.Expr, node: *ast.Node) !void {
         for (1..call.numArgs) |k| {
             const slot: **ir.Expr = @constCast(&call.args[k]);
             const key = slot.*;
-            if (seqOrderFree(key)) continue;
+            // A managed key in a local is one that the call takes (`_seq`, a moved local): the place takes it twice.
+            if (seqOrderFree(key) and !(key.code == .local and key.type.isManaged())) continue;
             if (key.type.kind() == .borrow or key.type.kind() == .ex_borrow or key.type.info.borrow_only) continue;
             if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = key });
             const held = try sema_local.declareHiddenLocal(c, "_key", key.type, sema.ExprResult.init2(key), node);

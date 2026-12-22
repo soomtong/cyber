@@ -161,7 +161,12 @@ pub fn semaOpAssignMethodOn(c: *cy.Chunk, node: *ast.Node, need_place: bool) !bo
     var name_buf: [8]u8 = undefined;
     const name = std.fmt.bufPrint(&name_buf, "{s}=", .{stmt.op.name()}) catch return false;
     const var_start = c.varStack.items.len;
-    const left = try c.semaExprSkipSym(stmt.left, .{});
+    // The IR is dropped when the type has no such method (`Chunk.place_trial`).
+    const saved_trial = c.place_trial;
+    c.place_trial = true;
+    const left_res = c.semaExprSkipSym(stmt.left, .{});
+    c.place_trial = saved_trial;
+    const left = try left_res;
     if (left.resType == .sym) return false;
     if (need_place and !left.addressable) return false;
     switch (left.type.kind()) {

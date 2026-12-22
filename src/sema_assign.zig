@@ -116,6 +116,8 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
 
     const ptr_t = ptr.type;
     const target_t = ptr_t.getRefLikeChild().?;
+    const store = try StorePlace.begin(c, ptr.ir, node);
+    defer store.end(c);
     var val = try c.semaExprCstr(right, target_t);
     try sema_borrow.checkFieldBorrowOutlives(c, rec, val, right);
     try sema_borrow.addFieldBorrowLoan(c, rec, val);
@@ -140,9 +142,10 @@ fn semaAssignToIndexStmt(c: *cy.Chunk, left: *ast.IndexExpr, right: *ast.Node, o
         });
         c.varStack.items[res.id].type = .dead;
     } else {
+        const right_ir = try store.value(c, val.ir, right);
         _ = try c.ir.pushStmt(.set_deref, node, .{
             .ptr = ptr.ir,
-            .right = val.ir,
+            .right = right_ir,
         });
     }
 }
@@ -284,7 +287,10 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
             .idx = 0,
             .rec = rec.ir,
         });
-        const right_res = try c.semaExprOrOpAssignBinExpr(right, sema.Cstr.initRequire(case.payload_t), opts.rhsOpAssignBinExpr);
+        const store = try StorePlace.begin(c, loc, node);
+        defer store.end(c);
+        var right_res = try c.semaExprOrOpAssignBinExpr(right, sema.Cstr.initRequire(case.payload_t), opts.rhsOpAssignBinExpr);
+        right_res.ir = try store.value(c, right_res.ir, right);
         const right_ir = try checkUnmanagedWrite(c, loc, case.payload_t, right_res, right, node);
         _ = try c.ir.pushStmt(.set_field, node, .{
             .field = loc,
@@ -338,6 +344,8 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
         .rec = rec.ir,
     });
 
+    const store = try StorePlace.begin(c, loc, node);
+    defer store.end(c);
     const cstr = sema.Cstr.initRequire(field_s.type);
     var right_res = try c.semaExprOrOpAssignBinExpr(right, cstr, opts.rhsOpAssignBinExpr);
     try sema_borrow.checkFieldBorrowOutlives(c, rec, right_res, right);
@@ -429,6 +437,7 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
             c.varStack.items[temp.id].type = .dead;
         }
     } else {
+        right_res.ir = try store.value(c, right_res.ir, right);
         const right_ir = try checkUnmanagedWrite(c, loc, field_s.type, right_res, right, node);
         _ = try c.ir.pushStmt(.set_field, node, .{
             .field = loc,
@@ -437,7 +446,40 @@ fn semaAssignToAccessStmt(c: *cy.Chunk, var_start: usize, rec_n: *ast.Node, rec_
     }
 }
 
-/// The quick fix of a name hint on an assignment. A method (`p.total() = 3`) can not be assigned: none.
+/// The place of an assignment while its right side is analyzed. The keys of the place (`k` of `xs[k].v = f()`) are
+/// evaluated first, then the right side, then the place is found: the right side can free what the place was in
+/// (`docs/decisions/project_eval_order.md` "받는 쪽 포인터", N-79).
+const StorePlace = struct {
+    seq_start: usize,
+    calls: u32,
+    early: bool,
+
+    fn begin(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !StorePlace {
+        const self = StorePlace{
+            .seq_start = c.seq_pending.items.len,
+            .early = sema_move.placeFoundEarly(place),
+            .calls = c.ir.call_count,
+        };
+        if (self.early) try sema_move.seqPushPlaceKeys(c, place, node);
+        return self;
+    }
+
+    /// The value to store in a place that owns nothing: `right`, or the hidden local that it was evaluated into when
+    /// it calls and the place would be found before it.
+    fn value(self: StorePlace, c: *cy.Chunk, right: *ir.Expr, right_n: *ast.Node) !*ir.Expr {
+        if (!self.early or c.ir.call_count == self.calls or right.code == .local) return right;
+        const res = try sema_local.declareHiddenLocal(c, "_res", right.type, sema.ExprResult.init(right, right.type), right_n);
+        const read = try sema_expr.semaLocal(c, res.id, right_n);
+        c.varStack.items[res.id].type = .dead;
+        return read.ir;
+    }
+
+    /// Before the locals of the statement are popped.
+    fn end(self: StorePlace, c: *cy.Chunk) void {
+        sema_move.seqPop(c, self.seq_start);
+    }
+};
+
 /// Writes the managed value `res` (the hidden local `res_id`, dead after) to the place that `ptr` points to and destructs the old value.
 /// The address is evaluated once, into a hidden local: it can call (`v[next()] = x`). The new value is written
 /// before the old one is destructed, so a destructor that suspends and is cancelled finds the new value in the
@@ -469,7 +511,7 @@ fn replaceManaged(c: *cy.Chunk, ptr: sema.ExprResult, t: *cy.Type, res_id: sema.
     c.varStack.items[temp.id].type = .dead;
 }
 
-/// Whether finding the place `expr` calls a function (`v[next()].r`).
+/// Whether finding the place `expr` calls a function (`v[next()].r`, `v[next()].o.?.r`).
 fn placeHasCall(expr: *ir.Expr) bool {
     var cur = expr;
     while (true) {
@@ -477,12 +519,16 @@ fn placeHasCall(expr: *ir.Expr) bool {
             .address_of => cur = cur.cast(.address_of).expr,
             .deref => cur = cur.cast(.deref).expr,
             .field => cur = cur.cast(.field).rec,
+            .case => cur = cur.cast(.case).child,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
             .call, .call_ptr, .call_union, .call_trait => return true,
             else => return false,
         }
     }
 }
 
+/// The quick fix of a name hint on an assignment. A method (`p.total() = 3`) can not be assigned: none.
 fn assignFix(c: *cy.Chunk, name: []const u8, node: *ast.Node) cy.compiler.ReportFix {
     const fix = cy.sema_hint.suggestedFix(c, name, node);
     if (std.mem.endsWith(u8, fix.text, ")")) return .{ .pos = cy.NullId, .end_pos = 0, .text = "" };
@@ -651,9 +697,14 @@ fn stabilizeOpAssignLeft(c: *cy.Chunk, node: *ast.Node, top: bool) !void {
         .accessExpr => {
             try stabilizeOpAssignLeft(c, node.cast(.accessExpr).left, false);
             // A receiver `h.items` that `@get` gives.
-            if (!top) try holdOperand(c, node);
+            if (!top) try holdPath(c, node);
         },
         .deref => try stabilizeOpAssignLeft(c, node.cast(.deref).left, false),
+        // `xs[f()].o.?.n += 1` (N-73).
+        .unwrap => {
+            try stabilizeOpAssignLeft(c, node.cast(.unwrap).opt, false);
+            try holdPath(c, node);
+        },
         .index_expr => {
             const index = node.cast(.index_expr);
             try stabilizeOpAssignLeft(c, index.left, false);
@@ -668,7 +719,7 @@ fn stabilizeOpAssignLeft(c: *cy.Chunk, node: *ast.Node, top: bool) !void {
                 }
             }
             // A receiver `m[k]` that a user `@index` gives.
-            if (!top) try holdOperand(c, node);
+            if (!top) try holdPath(c, node);
         },
         .callExpr => {
             const call = node.cast(.callExpr);
@@ -822,6 +873,15 @@ fn placeTypeHint(c: *cy.Chunk, node: *ast.Node) ?*cy.Type {
         },
         else => return null,
     }
+}
+
+/// `holdOperand` of a path whose calls are in hidden locals already. The IR of a path that is a place is dropped, so its
+/// analysis must not add a statement (`Chunk.place_trial`): the key that it would hold has no consumer.
+fn holdPath(c: *cy.Chunk, node: *ast.Node) !void {
+    const saved = c.place_trial;
+    c.place_trial = true;
+    defer c.place_trial = saved;
+    try holdOperand(c, node);
 }
 
 /// Evaluates `node` into a hidden local that lives until the statement ends, when its evaluation calls a function:
@@ -982,13 +1042,15 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
             }
             try cy.sema_type.requireValueType(c, child_t, "assigned", left_n);
             const expr = sema.Cstr.initRequire(child_t);
+            const store = try StorePlace.begin(c, ptr.ir, left_n);
+            errdefer store.end(c);
             const right_val = try c.semaExprOrOpAssignBinExpr(right, expr, opts.rhsOpAssignBinExpr);
             // A borrow that is stored behind a pointer or a borrow (`pp.* = &z`) is stored in the value that it points
             // to, like a borrow that is stored in a field.
             try sema_borrow.checkFieldBorrowOutlives(c, ptr, right_val, right);
             try sema_borrow.addFieldBorrowLoan(c, ptr, right_val);
             // A local on the right is borrowed: own a copy, or the local and the target release one value twice.
-            const right_res = try sema_move.semaOwn(c, right_val, right);
+            var right_res = try sema_move.semaOwn(c, right_val, right);
 
             if (child_t.isManaged()) {
                 try sema_borrow.checkWriteAccess(c, ptr, node);
@@ -1002,12 +1064,15 @@ pub fn semaAssignStmt(c: *cy.Chunk, node: *ast.Node, left_n: *ast.Node, right: *
                 try replaceManaged(c, ptr_held, child_t, res.id, res_local.ir, left_n, left_n);
             } else {
                 const place = try c.ir.newExpr(.deref, child_t, left_n, .{ .expr = ptr.ir });
+                right_res.ir = try store.value(c, right_res.ir, right);
                 const right_ir = try checkUnmanagedWrite(c, place, child_t, right_res, right, left_n);
                 _ = try c.ir.pushStmt(.set_deref, left_n, .{
                     .ptr = ptr.ir,
                     .right = right_ir,
                 });
             }
+            // Before the locals of the keys go: `seqPop` would put back a key whose local is gone.
+            store.end(c);
             try sema_local.popLocals(c, var_start, node);
             if (cy.Trace) {
                 try sema_stmt.check_locals(c, var_start, node);

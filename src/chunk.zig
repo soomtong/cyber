@@ -206,6 +206,10 @@ pub const Chunk = struct {
     /// The function that the next `sema_func.matchFuncSig` matches the arguments of, for the runtime exclusivity
     /// check (`sema_alias.markCallArgs`). Null for a function value.
     match_callee: ?*cy.Func = null,
+    /// The path on the left of `op=` is being analyzed to see what it is (`sema_assign.holdPath`,
+    /// `sema_call.semaOpAssignMethodOn`). Its calls are in hidden locals already, and the IR can be dropped, so the
+    /// analysis adds no statement for its keys.
+    place_trial: bool = false,
     /// The hidden locals of the marks of the call that is being analyzed (`sema_alias.endCallMarks`).
     call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
     /// The marks of places behind a reference that a local keeps a borrow of (`r := &a.*[0]`), until no local

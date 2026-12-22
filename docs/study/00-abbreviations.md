@@ -72,7 +72,7 @@ MIR 쪽 식별자:
 | `MirUnsupported` | `mir_lower`가 받지 못한 트리 IR 형태. 내부 오류이며 그 노드의 컴파일 오류로 보고된다(`reportUnsupported`) |
 | `in_pad` / `cold_depth` | lowering 중 cancel pad 안 / 오류 경로 안이라는 표시. 그 안의 호출은 인라인하지 않는다(`src/mir_lower.zig:1516`) |
 
-- 유래: Rust의 MIR(RFC 1211, 2016)이 이름과 어휘(place, rvalue, terminator, `StorageLive` · `StorageDead`)의 출처다. Cyber의 MIR은 borrow checking이 아니라 코드 생성(레지스터 배정, 인라인, 복사 제거)을 위해 들어왔고, borrow · move 검사는 여전히 sema가 한다. 검사를 MIR로 옮기는 것은 계획의 3단계다(`docs/specs/2026-12-14-mid-ir-plan.md` 4절).
+- 유래: Rust의 MIR(RFC 1211, 2015)이 이름과 어휘(place, rvalue, terminator, `StorageLive` · `StorageDead`)의 출처다. Cyber의 MIR은 borrow checking이 아니라 코드 생성(레지스터 배정, 인라인, 복사 제거)을 위해 들어왔고, borrow · move 검사는 여전히 sema가 한다. 검사를 MIR로 옮기는 것은 계획의 3단계다(`docs/specs/2026-12-14-mid-ir-plan.md` 4절).
 
 ### cte: compile-time evaluation(컴파일 타임 평가기)
 

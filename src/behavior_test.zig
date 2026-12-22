@@ -315,6 +315,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_never_compare.cy");
     run.case("functions/call_never_inline.cy");
     run.case("functions/call_never_both_sides.cy");
+    run.case("functions/never_operand_errors.cy");
     run.case("functions/never_values.cy");
     run.case("functions/call_empty_reads.cy");
     run.case("functions/call_closure_values.cy");
@@ -1080,6 +1081,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/core.cy");
     run.case("modules/cy.cy");
     run.case("modules/cy_session_methods.cy");
+    run.case("modules/cy_session_failed_template.cy");
     run.case("modules/cli.cy");
     run.case("modules/path_basename_error.cy");
 
@@ -1767,6 +1769,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/if_expr.cy");
     run.case("control_flow/none_default.cy");
     run.case("control_flow/if_expr_error.cy");
+    run.case("control_flow/if_expr_never.cy");
     run.case("control_flow/none_default_target_error.cy");
     run.case("control_flow/if_stmt.cy");
     run.case("control_flow/if_unwrap.cy");

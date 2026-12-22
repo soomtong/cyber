@@ -108,6 +108,14 @@
   바뀌었다.
 - 고침: 매뉴얼에 있던 포인터 수신자 `fn (Ptr[Node]) inc(n int)`가 같은 'TODO' 오류로 거부되던 것이 동작한다.
 
+- 고침(N-103): 값이 필요한 자리에 `never` 식(`panic('x')`, `os.exit(1)`)을 쓰면 '`@eq`' 인자 오류, 'Unsupported: never',
+  'unsupported', 'Internal error: ...'처럼 내부 문구가 나왔다. 이제 연산자는 'This operand of `+` has the type `never`, which
+  has no value. Write an expression that does not return as a statement of its own.', 변환은 'Can not convert `never` to `int`.', `var x never =
+  undef`는 '`undef` can not have the type `never`, which has no value.'다. `cunion` 필드가 있는 구조체의 `==`는 'Unsupported: U'
+  대신 '`U` has no `==` operator.'다.
+- 고침(N-131): 세션(`persist_main`, REPL)에서 `fn f(x Set[Any])`처럼 템플릿을 펼치다 실패한 입력 다음에는 관계없는 유효한
+  입력도 한 번 'The template could not be expanded with these arguments because of an earlier error.'로 실패했다.
+
 ### 클로저 · 메모리
 
 - `Func` 파라미터나 지역을 직접 캡처한 람다가 pinned closure(`OpaqueFunc`)가 되어 함수 밖으로 돌려줄 수 없었다:
@@ -166,6 +174,9 @@
 - 고침(N-63): 본문에서 지역을 선언하는 갈래 뒤에 범위 갈래(`case 2..3:`)가 오는 `switch`가 'Internal error: the code
   generator does not cover `declare_local` ...'(0.5.11은 'Expected next IR local ...')로 컴파일되지 않았다. 범위 조건이 쓰는
   숨은 지역이 그 갈래 조건이 아니라 `switch` 바깥 블록에 선언됐기 때문이다. 이제 다른 갈래 조건처럼 조건 안에서 끝난다.
+
+- `if` 식의 첫 가지가 돌아오지 않으면(`x := if (c) panic('x') else 1`) 다른 가지의 타입을 따른다. 전에는 'Expected type `never`,
+  got `int`.'로 거부했다. `else if` 사슬과 `switch` 식의 첫 `=>` 갈래(`case 0 => panic('zero')`)에서도 같다.
 
 ### 동시성
 

@@ -368,6 +368,10 @@ pub const Chunk = struct {
     /// up for them. Owned by this chunk like `funcs`, since what was checked with them can still point to them.
     dropped_funcs: std.ArrayList(*cy.Func) = .empty,
 
+    /// Template instances that a carried type of a failed compile expanded and that do not resolve
+    /// (`compiler.dropFailedExpansions`). Owned by this chunk like `syms`, and not resolved or generated.
+    dropped_syms: std.ArrayList(*cy.Sym) = .empty,
+
     host_funcs: std.StringHashMapUnmanaged(C.BindFunc),
     fallback_bind_func: ?C.BindFunc = null,
     host_types: std.StringHashMapUnmanaged(C.BindType),
@@ -538,7 +542,13 @@ pub const Chunk = struct {
         for (self.syms.items) |sym| {
             cy.sym.deinit_sym_ct_values(self.heap, sym);
         }
+        for (self.dropped_syms.items) |sym| {
+            cy.sym.deinit_sym_ct_values(self.heap, sym);
+        }
         for (self.funcs.items) |func| {
+            cy.sym.deinit_func_ct_values(self.heap, func);
+        }
+        for (self.dropped_funcs.items) |func| {
             cy.sym.deinit_func_ct_values(self.heap, func);
         }
     }
@@ -658,6 +668,10 @@ pub const Chunk = struct {
             sym.destroy(self.heap, self.alloc);
         }
         self.syms.deinit(self.alloc);
+        for (self.dropped_syms.items) |sym| {
+            sym.destroy(self.heap, self.alloc);
+        }
+        self.dropped_syms.deinit(self.alloc);
 
         self.buf.deinit();
 

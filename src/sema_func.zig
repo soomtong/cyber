@@ -3013,6 +3013,11 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
     defer c.alloc.free(paramt_name);
     const argt_name = try c.sema.allocTypeName(match_err.arg_t);
     defer c.alloc.free(argt_name);
+    if (match_err.arg_t.id() == bt.Never and std.mem.eql(u8, func_name, "@init")) {
+        const ret_name = try c.sema.allocTypeName(sig.ret);
+        defer c.alloc.free(ret_name);
+        return c.reportErrorFmt("Can not convert `never` to `{}`.", &.{v(ret_name)}, err_node);
+    }
     if (arg_idx > 0) {
         // `a[i]` and `a[i..j]` call `@index` and `@slice`. Name what the script wrote, not the hook.
         const what: ?[]const u8 = if (std.mem.eql(u8, func_name, "@slice"))
@@ -3050,6 +3055,7 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
     }
     if (arg_idx == 1 and pre_args.len > 0 and sig.params_len == 2) {
         if (binaryOpVerb(func_name)) |verb| {
+            try sema_expr.checkNeverOperand(c, match_err.arg_t, func_name, err_node);
             // `a > b` calls `fn >(T, T)`. Name the operator, not the function.
             const left_n = pre_args[0].node;
             var left_t = sig.params()[0].get_type();

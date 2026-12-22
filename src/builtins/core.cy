@@ -592,7 +592,7 @@ fn Raw[] :: @init(x %T) -> Self:
                 #else:
                     return @zext(Self, x)
             #else:
-                meta.error('Unsupported: ' + type.name(T))
+                meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 fn Raw[] :: decode(data &[Bits/8]byte) -> Self:
     return Self.decode(data, .little)
@@ -769,7 +769,7 @@ fn Int[] :: @init(x %T) -> Self:
             #case .enum:
                 return Self(@enumToInt(x))
             #else:
-                meta.error('Unsupported: ' + type.name(T))
+                meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 fn Int[] :: unsigned(x %T) -> Self:
     #if T == bool:
@@ -794,7 +794,7 @@ fn Int[] :: unsigned(x %T) -> Self:
                 #else:
                     return @zext(Self, x)
             #else:
-                meta.error('Unsupported: ' + type.name(T))
+                meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 --| The errors of `int.parse`: a byte that is not a digit of the base (or an empty string), and a number that does
 --| not fit the integer type.
@@ -1079,7 +1079,7 @@ fn Float[] :: @init(x %T) -> Self:
         #else:
             return atof32(x)
     #else:
-        meta.unsupported()
+        meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 --| Reads a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Unlike `float(s)`, which gives 0 for a
 --| string that is not a number, returns `error.InvalidCharacter`. Spaces around the number are not allowed.
@@ -4235,7 +4235,7 @@ fn @eq(a &%T, b &T) -> bool:
             return a.* == b.*
 
         #else:
-            meta.error('Unsupported: ' + type.name(T))
+            meta.error('`' + type.name(T) + '` has no `==` operator.')
 
 --| Marked unsafe to allow copying borrow containers.
 #[bind, unsafe]
@@ -5147,6 +5147,8 @@ fn str :: @init(x %T) -> str:
         #else str_through_span(T):
             -- `str(a)` of an `Array[byte]` that `#[view]` borrowed.
             return str(x.*[..])
+        #else T == never:
+            meta.error('Can not convert `never` to `str`.')
         #else:
             meta.error('Can not convert `' + type.name(T) + '` to `str`. Interpolate it in a string for the text that `print` shows, or declare the type `with Display` and give it a `text()` method.')
 

@@ -57,6 +57,9 @@ pub const SwitchInfo = struct {
     /// For a `switch` expression: the owner of a borrow result, joined over the cases (`sema_borrow.joinBranchOwner`).
     borrow_owner: ?sema.LocalId = null,
 
+    /// While the target type is not known: a case does not return (`case 0 => panic('zero')`), which gives no type.
+    never_case: bool = false,
+
     /// For a `switch` statement: the moves of outer locals by its cases.
     moves: ?*CaseMoves = null,
 
@@ -102,6 +105,15 @@ pub const SwitchInfo = struct {
     pub fn deinit(self: *SwitchInfo, alloc: std.mem.Allocator) void {
         if (self.exhaust_enum) {
             alloc.free(self.enum_coverage);
+        }
+    }
+
+    /// Takes the type of the first case that gives a value as the target type.
+    fn inferTargetType(self: *SwitchInfo, c: *cy.Chunk, case_t: *cy.Type) void {
+        if (case_t.id() == cy.types.BuiltinTypes.Never) {
+            self.never_case = true;
+        } else {
+            self.setTargetType(c, case_t);
         }
     }
 
@@ -232,6 +244,9 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
         }
     }
 
+    if (info.opts.target_t == null and info.never_case) {
+        info.setTargetType(c, c.sema.never_t);
+    }
     if (info.opts.target_t == null) {
         return c.reportError("A `switch` expression needs a case that gives a value, `case {cond} => {expr}`.", block.expr);
     }
@@ -413,7 +428,7 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
 
         // Infer target type.
         if (info.opts.target_t == null) {
-            info.setTargetType(c, expr.type);
+            info.inferTargetType(c, expr.type);
         }
 
         // Assign to res.
@@ -520,7 +535,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
         if (info.opts.target_t == null) {
             // Infer target type.
             body_expr = try c.semaExpr(body, info.opts);
-            info.setTargetType(c, body_expr.type);
+            info.inferTargetType(c, body_expr.type);
         } else {
             body_expr = try sema_expr.semaExprCstrOptSoft(c, body, info.opts.target_t.?, info.opts.soft_fits);
         }

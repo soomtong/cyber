@@ -1144,6 +1144,9 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         },
         .undef_lit => {
             if (cstr.target_t) |target_t| {
+                if (target_t.id() == bt.Never) {
+                    return c.reportError("`undef` can not have the type `never`, which has no value.", node);
+                }
                 const loc = try c.ir.newExpr(.undef, target_t, node, .{});
                 return sema.ExprResult.initOwned(loc);
             } else {
@@ -1345,7 +1348,17 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 const else_fits = if (cstr.target_t != null) cstr.soft_fits else null;
                 var else_body = if ((cstr.target_t == null or cstr.join_hint) and isErrorOrResult(target_t))
                     try semaElseJoin(c, if_expr.else_expr, &target_t, res_local.id)
-                else
+                else if ((cstr.target_t == null or cstr.join_hint) and target_t.id() == bt.Never) b: {
+                    // `if (c) panic('x') else 1`: the first branch gives no value, so the type is the one of the other.
+                    const res = if (cstr.join_hint)
+                        try semaJoinBranch(c, if_expr.else_expr, cstr.target_t.?)
+                    else
+                        try c.semaExpr(if_expr.else_expr, .{});
+                    target_t = res.type;
+                    c.varStack.items[res_local.id].inner.local.declIrStart.cast(.declare_local).decl_t = target_t;
+                    c.varStack.items[res_local.id].decl_t = target_t;
+                    break :b res;
+                } else
                     try semaExprCstrOptSoft(c, if_expr.else_expr, target_t, else_fits);
                 if_owner = try sema_borrow.joinBranchBodyOwner(c, if_owner, else_body, outer_start, if_expr.else_expr);
                 else_body = try sema_move.semaOwn(c, else_body, if_expr.else_expr);
@@ -2766,6 +2779,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                 child = try c.semaExprTarget(unary.child, neg_target_t);
             }
 
+            try checkNeverOperand(c, child.type, "-", unary.child);
             if (fieldOpOf(child.type, .minus)) |struct_t| {
                 // `-a` of a newtype that takes `-` from its field: `T{-a.0}`.
                 const field_t = struct_t.fields()[0].type;
@@ -2813,6 +2827,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
             // `var a ?bool = !b` negates a `bool` and wraps it after. With the `?bool` target the operand was
             // wrapped first and `not` found a `?bool`.
             const child = try c.semaExprTarget(unary.child, unaryOperandTarget(expr.target_t));
+            try checkNeverOperand(c, child.type, "!", unary.child);
             switch (child.type.id()) {
                 bt.Bool => {
                     const op = try c.ir.newExpr(.unary_op, c.sema.bool_t, node, .{
@@ -2851,6 +2866,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                 }
             }
             const child = try c.semaExprTarget(unary.child, child_target);
+            try checkNeverOperand(c, child.type, "~", unary.child);
 
             switch (child.type.id()) {
                 bt.R8,
@@ -3278,6 +3294,7 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         .less_equal => {
             var left = try c.semaExpr(left_n, .{});
             try checkRefOperand(c, left.type, op, left_n, node);
+            try checkNeverOperand(c, left.type, op.name(), left_n);
             switch (left.type.kind()) {
                 .int,
                 .raw,
@@ -3315,7 +3332,8 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
                 .decLit => {
                     // Infer type from right.
                     const right = try c.semaExprHint(right_n, expr.target_t);
-                    if (!isNumberType(right.type) and right.type.id() != bt.Never) {
+                    try checkNeverOperand(c, right.type, op.name(), right_n);
+                    if (!isNumberType(right.type)) {
                         // `2 * v`: the operator comes from the type of `v`, and the literal takes the type of its
                         // parameter like any call argument.
                         if (try semaFreeOp(c, op, left_n, null, right_n, right, node)) |res| return res;
@@ -3404,13 +3422,21 @@ fn semaArithLeft(c: *cy.Chunk, target_t: ?*cy.Type, left_n: *ast.Node) !sema.Exp
     return res;
 }
 
+/// An operand of type `never` (`panic('x') + 1`) has no value for the operator (N-103).
+pub fn checkNeverOperand(c: *cy.Chunk, type_: *cy.Type, op_name: []const u8, node: *ast.Node) !void {
+    if (type_.id() != bt.Never) return;
+    return c.reportErrorFmt("This operand of `{}` has the type `never`, which has no value. Write an expression that does not return as a statement of its own.", &.{v(op_name)}, node);
+}
+
 /// An arithmetic operator once its left operand is analyzed.
 fn semaArithOp(c: *cy.Chunk, left_: sema.ExprResult, left_n: *ast.Node, op: cy.BinaryExprOp, right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
     var left = left_;
     try checkRefOperand(c, left.type, op, left_n, node);
+    try checkNeverOperand(c, left.type, op.name(), left_n);
     if (left.type.kind() == .int or left.type.kind() == .raw) {
         var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
-        if (!isNumberType(right.type) and right.type.id() != bt.Never) {
+        try checkNeverOperand(c, right.type, op.name(), right_n);
+        if (!isNumberType(right.type)) {
             if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
         }
         if (right.type.kind() == .float and isArithmeticOp(op) and isNumberType(left.type)) {
@@ -3449,7 +3475,8 @@ fn semaArithOp(c: *cy.Chunk, left_: sema.ExprResult, left_n: *ast.Node, op: cy.B
         return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
     } else if (left.type.kind() == .float) {
         const right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
-        if (!isNumberType(right.type) and right.type.id() != bt.Never) {
+        try checkNeverOperand(c, right.type, op.name(), right_n);
+        if (!isNumberType(right.type)) {
             if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
         }
         if (left.type.id() != right.type.id() and right.type.id() != bt.Never) {
@@ -3543,6 +3570,14 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node, 
         return semaCompare(c, left_n, left, right_n, right, node);
     }
     var left = try c.semaExpr(left_n, .{});
+    if (left.type.id() == bt.Never) {
+        const op_name = if (ne != null) "!=" else "==";
+        if (ungroup(right_n).type() == .noneLit) try checkNeverOperand(c, left.type, op_name, left_n);
+        const right = try semaRightOperand(c, &left, left_n, right_n, .{});
+        // `panic('a') == panic('b')` compiles: the first one ends the program.
+        if (right.type.id() != bt.Never) try checkNeverOperand(c, left.type, op_name, left_n);
+        return semaCompare(c, left_n, left, right_n, right, node);
+    }
     // `==` borrows a place on the left after the right side is analyzed, so the right side can not move it
     // (`p == re(move p)`).
     const held_start = c.call_arg_borrows.items.len;
@@ -3776,6 +3811,7 @@ fn semaOpMethod(c: *cy.Chunk, sym: *cy.sym.FuncSym, left_n: *ast.Node, left: *se
             else => left.type,
         };
         const right = try semaRightOperand(c, left, left_n, right_n, .{ .target_t = left_t, .reqTypeCstr = false, .fit_target = true });
+        try checkNeverOperand(c, right.type, sym.head.name(), right_n);
         return sema_call.semaCallFuncSymRec2(c, sym, &.{
             Argument.initReceiver(left_n, left.*), Argument.initReceiver(right_n, right),
         }, node);
@@ -3999,6 +4035,9 @@ pub fn semaCompare(c: *cy.Chunk, left_n: *ast.Node, left: sema.ExprResult, right
         },
     }
     if (!simple_cmp) {
+        // Compared by a call, which needs the value.
+        const negated = node.type() == .binExpr and node.cast(.binExpr).op == .bang_equal;
+        try checkNeverOperand(c, right.type, if (negated) "!=" else "==", right_n);
         const left_borrow = try sema_borrow.semaBorrow(c, left, left_n);
         const right_borrow = try sema_borrow.semaBorrow(c, right, right_n);
         const args = [_]sema_func.Argument{

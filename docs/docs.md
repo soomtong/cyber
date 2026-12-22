@@ -3755,6 +3755,14 @@ fn count(n int, word str) -> str:
 ```
 An `else none` makes it an option, also without a target type, such as in a lambda: `|s| if (s.len() > 3) s else none` returns a `?str`.
 
+A branch that does not return, such as `panic(...)` or `os.exit(1)`, gives no type. The result has the type of the other branch:
+```cy
+port := if (args.len() < 2) panic('no port') else int.parse(args[1])!
+```
+A `switch` expression does the same: `case 0 => panic('zero')` takes the type of the cases that give a value.
+
+An expression of type `never` has no value, so it can not be an operand (`1 + panic('x')`) or be converted (`int(panic('x'))`). Only the right side of a comparison of simple values (`1 < panic('x')`) and of `and`, `or` and `?else` can be one.
+
 `?else` binds tighter than the `else` of an `if` expression, so it goes with one branch. For the whole `if`, put it in parentheses:
 ```cy
 n := (if (args.len() > 0) parse_n(args[0]) else ask()) ?else os.exit(1)

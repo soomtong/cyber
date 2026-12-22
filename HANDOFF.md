@@ -11,6 +11,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
+`vmpal-local-vm-test`(PR https://github.com/soomtong/cyber/pull/15, 2026-12-22): VMPal 로컬 VM 시험. origin/master(0.5.13
+릴리스 `adade453`)를 merge함. 아래는 master 기준 기록이다.
+
 `master`, `5658c66e`(클로저 타입 오류 문구)까지 push함(2026-12-22, push는 지시 때만). 최근 릴리스 0.5.12(2026-12-19, 태그 `c6c4e671`,
 `build-599-c6c4e67`, Latest, 기록은 `project_fork_release_ci.md` 끝). 그 뒤 master의 변경은 모두 `docs/releases/unreleased.md`에
 있고 아직 릴리스 전이다. 다음 릴리스(0.5.13) 후보로 충분히 쌓였다.
@@ -21,6 +24,10 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   (push 안 함): health 시험 실패는 Neovim 0.13의 비동기 `:checkhealth` 탓이었다. 빈 버퍼를 읽어 앞의 두 검사도 거저 통과했다.
   이제 filetype이 `checkhealth`가 될 때까지 기다린다
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - 로컬 VM 시험(2026-12-22, PR #15): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI 단계를 돈다
+    (`src/tools/vm-test.sh`, `project_local_vm_test.md`). VMPal은 메인 PC에만 있고 원격 CI를 대신하지 않는다. Ubuntu · Fedora
+    arm64는 전부 통과(Fedora는 `-Dselinux` 필요, arm64 Linux는 `test_lib.so`를 VM 안에서 다시 빌드). Windows는 이미지 다운로드가
+    느려(78 ~ 260 KB/s) PR을 연 시점에 미확인
   - 클로저 타입 오류 문구(2026-12-22): `Closure[F]`로 이름을 바꾸는 안은 검토 끝에 버림. `Func[F]`는 클로저 전용이 아니라
     함수 · 람다 · 클로저를 담는 union이다(`fn` ⊂ `Func` ⊂ `OpaqueFunc`). 대신 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때
     캡처한 지역 이름과 쓸 타입을 오류에 붙인다(`sema_hint.funcValueHint`, `Chunk.last_closure`). 호출 · 템플릿 인자 · 대입 ·
@@ -47,9 +54,10 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 ## 다음 할 일
 
 - [ ] 사용자 결정 대기 항목(아래 절) 중 다음 예제 범주.
-- [ ] CI Windows(gnu · msvc) Debug 실패(run 50722935245부터): 시험 코드 셋을 로컬에서 고침(`scope_spawn_cancel` · `_deep`은 FFI
-  빌드에서만, `_cmd`는 경로를 `sh`의 인자로). Windows에서는 미확인, 다음 push의 Latest Build로 본다. 녹색이어야 릴리스할 수 있다
-- 0.5.13 릴리스는 사용자가 아직 하지 말라고 함(2026-12-22). 지시가 있을 때 시작한다
+- [x] CI Windows(gnu · msvc) Debug 실패: master `adade453`의 Latest Build(run 51002985726)에서 Windows gnu · msvc 모두 통과.
+  같은 run의 arm64 macOS job은 태그 push의 `concurrency: latest`로 취소됨(실패 아님)
+- 0.5.13은 다른 PC에서 릴리스됨(`adade453`, 태그 run 51007356725). 릴리스 기록 확인은 그쪽 세션 몫
+- [ ] PR #15: Windows 골든 VM(`task vm:setup OS=windows`)과 `task vm:test OS=windows` 결과를 PR에 덧붙이고 리뷰 · merge
 - [ ] `s.spawn` 남은 한계(`project_scope_spawn.md` N-122 절): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도
   블록 뒤 코드가 돈다. 취소 중 `@deinit`이 그 전에 띄운 스레드를 `await`하면 panic(의도, 문서화)
 - [ ] N-123 남은 한계: 람다 안의 복사 캡처 필드 쓰기, `&&self` 메서드 호출, 명시 빌림(`p := &&d`)은 검사하지 않음. 같은

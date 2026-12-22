@@ -8,7 +8,8 @@ use time
 
 fn run(path str) -> !int:
     os.write_file(path + '.start', 'x')!
-    os.cmd({'sh', '-c', 'sleep 0.3; echo x > ' + path + '.cmd'}).run()!
+    -- The path is an argument, not a part of the script: `sh` would drop the `\` of a Windows path.
+    os.cmd({'sh', '-c', 'sleep 0.3; echo x > "$1"', 'sh', path + '.cmd'}).run()!
     return 1
 
 fn go(path str) -> !void:

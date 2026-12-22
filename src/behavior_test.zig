@@ -1307,9 +1307,12 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/scope_spawn_error.cy");
         run.case("concurrency/scope_spawn_panic.cy");
         run.case("concurrency/scope_spawn_timeout.cy");
-        run.case("concurrency/scope_spawn_cancel.cy");
+        if (test_config.ffi) {
+            // Their threads leave files in a directory of `os.make_temp_dir`, which calls extern functions on Windows.
+            run.case("concurrency/scope_spawn_cancel.cy");
+            run.case("concurrency/scope_spawn_cancel_deep.cy");
+        }
         run.case("concurrency/scope_spawn_cancel_panic.cy");
-        run.case("concurrency/scope_spawn_cancel_deep.cy");
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_send_map.cy");

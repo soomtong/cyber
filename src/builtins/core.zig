@@ -527,7 +527,6 @@ fn createFuncSymType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*
 }
 
 fn createOpaqueFuncType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.Type {
-    _ = decl;
     _ = vm;
     const chunk_sym = cy.Sym.fromC(c_mod).cast(.chunk);
     const c = chunk_sym.chunk;
@@ -538,11 +537,13 @@ fn createOpaqueFuncType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c)
     if (instance.getParam("SIG").?.type.id() != bt.Type) {
         return null;
     }
-    const fn_t = instance.getParamValue("SIG").?.asPtr(*cy.Type);
-    if (fn_t.kind() != .func_ptr) {
-        return null;
-    }
-    const sig = fn_t.cast(.func_ptr).sig;
+    const node: *ast.Node = @ptrCast(@alignCast(decl));
+    const fn_t = sema_type.requireFuncTypeArg(c, instance, node) catch |err| {
+        // A reported error is not a failure of the host.
+        if (err == error.CompileError) return null;
+        return cy.compiler.failCreateType(c, err);
+    };
+    const sig = fn_t.sig;
 
     const new_t = c.sema.createType(.func, .{ .sig = sig, .opaque_ = true }) catch |err| return cy.compiler.failCreateType(c, err);
     // It can hold a pinned closure that captures borrows of locals, so it is a borrow container. Set here and not when
@@ -552,7 +553,6 @@ fn createOpaqueFuncType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c)
 }
 
 fn createFuncType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.Type {
-    _ = decl;
     _ = vm;
     const chunk_sym = cy.Sym.fromC(c_mod).cast(.chunk);
     const c = chunk_sym.chunk;
@@ -563,11 +563,13 @@ fn createFuncType(vm: ?*C.VM, c_mod: ?*C.Sym, decl: ?*C.Node) callconv(.c) ?*C.T
     if (instance.getParam("SIG").?.type.id() != bt.Type) {
         return null;
     }
-    const fn_t = instance.getParamValue("SIG").?.asPtr(*cy.Type);
-    if (fn_t.kind() != .func_ptr) {
-        return null;
-    }
-    const sig = fn_t.cast(.func_ptr).sig;
+    const node: *ast.Node = @ptrCast(@alignCast(decl));
+    const fn_t = sema_type.requireFuncTypeArg(c, instance, node) catch |err| {
+        // A reported error is not a failure of the host.
+        if (err == error.CompileError) return null;
+        return cy.compiler.failCreateType(c, err);
+    };
+    const sig = fn_t.sig;
 
     const new_t = c.sema.createType(.func, .{ .sig = sig }) catch |err| return cy.compiler.failCreateType(c, err);
     return @ptrCast(new_t);

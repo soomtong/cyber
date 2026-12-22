@@ -1746,6 +1746,16 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/trait_ex_borrow_error.cy");
     run.case("types/dyn_value_ptr_index_error.cy");
     run.case("types/trait_value_deref_assign_error.cy");
+    run.case("types/generator_type_arg_error.cy");
+    run.case("types/func_type_arg_error.cy");
+    run.case("types/opaque_func_type_arg_error.cy");
+    run.case("types/any_value_set_error.cy");
+    run.case("types/receiver_dyn_error.cy");
+    run.case("types/receiver_instance_error.cy");
+    run.case("types/receiver_slice_error.cy");
+    run.case("types/receiver_ptr.cy");
+    run.case("types/receiver_ptr_index_error.cy");
+    run.case("types/func_type_infer_error.cy");
     run.case("types/func_template_specialize_trace_error.cy");
     run.case("types/type_template_specialize_trace_error.cy");
     run.case("meta/type_info_trait.cy");

@@ -1,0 +1,13 @@
+fn f(x Generator[int]):
+    pass
+
+--cytest: error
+--CompileError: `Generator` takes a function type, such as `Generator[fn() -> int]`. Found `int`.
+--
+--@MainPath():1:8:
+--fn f(x Generator[int]):
+--       ^~~~~~~~~~~~~~
+--core:6753:1:
+--type Generator[FnPtr Any]:
+--^~~~~~~~~~~~~~~~~~~~~~~~~~
+--

@@ -101,6 +101,13 @@
   같고, 부르지 않는 함수도 검사한다. `Any`는 필드 · 옵션 · 벡터 · case payload로도 못 쓴다. trait를 이름 있는 함수의 파라미터
   타입으로 쓰는 것(`fn less(a Shape, b Shape)`)은 전처럼 generic 함수다.
 
+- 고침(N-129): `fn f(x Generator[int])`처럼 함수 타입이 아닌 인자를 주면 컴파일러가 panic했고, `Func[int]` · `OpaqueFunc[int]`는
+  문구 없이 'error: EvalError'만 냈다. 이제 '`Generator` takes a function type, such as `Generator[fn() -> int]`. Found `int`.'다.
+- 고침(N-130): 이름이 아닌 타입을 수신자로 쓴 메서드(`fn (&Dyn[Shape]) foo()`, `fn (&Box[int]) foo()`, `fn (&[]int) foo()`)의
+  오류가 'TODO'뿐이었다. 이제 이유와 대안을 말한다. `Set[Any]` · `Map[str, Any]`의 'Error: FoundDependentType'도 `Any` 오류로
+  바뀌었다.
+- 고침: 매뉴얼에 있던 포인터 수신자 `fn (Ptr[Node]) inc(n int)`가 같은 'TODO' 오류로 거부되던 것이 동작한다.
+
 ### 클로저 · 메모리
 
 - `Func` 파라미터나 지역을 직접 캡처한 람다가 pinned closure(`OpaqueFunc`)가 되어 함수 밖으로 돌려줄 수 없었다:

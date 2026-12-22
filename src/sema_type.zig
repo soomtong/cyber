@@ -1010,6 +1010,21 @@ fn indexOfTypedField(fields: []const *ast.Field, start: usize) ?usize {
     return null;
 }
 
+/// `Func`, `OpaqueFunc` and `Generator` take a function type. Reported where the type is asked for, not at the template
+/// in core.
+pub fn requireFuncTypeArg(c: *cy.Chunk, inst: *cy.Instance, fallback: *ast.Node) !*cy.types.FuncPtr {
+    const arg_t = inst.params[0].asPtr(*cy.Type);
+    if (arg_t.kind() == .func_ptr) return arg_t.cast(.func_ptr);
+    const name = inst.data.sym.template.head.name();
+    if (arg_t.id() == bt.Infer) {
+        // `f Func[%F]` with a lambda, which has no type before the parameter gives it one.
+        return c.reportErrorFmt("`{}` takes a function type, and it can not be inferred as a whole here. Write its form, such as `{}[fn(%A) -> %B]`.", &.{v(name), v(name)}, inst.siteIn(c.compiler) orelse fallback);
+    }
+    const arg_name = try c.sema.allocTypeName(arg_t);
+    defer c.alloc.free(arg_name);
+    return c.reportErrorFmt("`{}` takes a function type, such as `{}[fn() -> int]`. Found `{}`.", &.{v(name), v(name), v(arg_name)}, inst.siteIn(c.compiler) orelse fallback);
+}
+
 /// Explicit `decl` node for distinct type declarations. Must belong to `c`.
 /// `inst_t` is a template instance without a borrow field whose type argument `arg_t` is a borrow type.
 fn reportBorrowInBuffer(c: *cy.Chunk, inst_t: *cy.Type, arg_t: *cy.Type, fallback: *ast.Node) anyerror {
@@ -1039,6 +1054,10 @@ pub fn resolveStructFields(c: *cy.Chunk, struct_t: *cy.types.Struct, decl: *ast.
     // A failed resolve does not leave the struct marked, or a later resolve would report a circular dependency.
     errdefer struct_t.resolving_struct = false;
     std.debug.assert(!struct_t.base.isResolved());
+
+    if (struct_t.base.isInstanceOf(c.sema.generator_tmpl)) {
+        _ = try requireFuncTypeArg(c, struct_t.base.sym().instance.?, @ptrCast(decl));
+    }
 
     // Load fields.
 
@@ -1768,7 +1787,7 @@ fn findInferParams(c: *cy.Chunk, node: *ast.Node) !void {
                 .type_idx = undefined,
             });
 
-            const value = cy.TypeValue.init(c.sema.type_t, cy.Value.initPtr(c.sema.any_t));
+            const value = cy.TypeValue.init(c.sema.type_t, cy.Value.initPtr(c.sema.dependent_t));
             try ctx.initCtParam(c.alloc, name, value);
         },
         .index_expr => {

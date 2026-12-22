@@ -2652,6 +2652,15 @@ fn (Ptr[Node]) inc(n int)
 ```
 It's recommended to use a borrow for the receiver unless there is a good reason not to.
 
+An operator or an index method (`` `+` ``, `@index`) can not take the receiver by pointer, because `p + 1` and `p[i]` are the pointer's own.
+
+The receiver names the type itself, or a template with empty brackets (`fn (&Box[]) get() -> T`) for all of its instances. Another type does not take a method:
+```cy
+fn (&Box[int]) get() -> int:    --> CompileError: `get` can not be declared for `Box[int]`, a single instance of a template. Declare it for all of them with `Box[]`.
+fn (&Dyn[Shape]) twice():       --> CompileError: `twice` can not be declared for `Dyn[Shape]`. Declare a default method in the trait, or a function that takes a `&Dyn[Shape]`.
+fn (&[]int) total() -> int:     --> CompileError: `total` can not be declared for `[]int`. A method or a member is declared for the name of a type, in the module that declares the type. Declare a function that takes the value instead.
+```
+
 A method that takes the receiver by value can be called through a borrow: `p.val()` with `p &P` or `p &&P` passes a copy of `p.*`. A value that can not be copied (`NoCopy`) is not copied out of the borrow: 'The method takes the receiver `R` by value, and it can not be copied out of the borrow. Declare the receiver as `&R`.' The same holds for an operator method, such as the `@slice` of a span: `s[1..]` with `s &&[&]int`.
 
 ### Choosing a receiver.
@@ -6924,6 +6933,8 @@ print(gen)
 --> Generator[fn()->int]
 ```
 `yield` pauses the current generator and returns a value back to the call site of `Generator.next`.
+
+The type argument is the function type, not the type of the values: `Generator[int]` is '`Generator` takes a function type, such as `Generator[fn() -> int]`. Found `int`.' `Func` and `OpaqueFunc` report the same.
 
 ### Generator rules.
 A generator outlives the call that created it, so its parameters (including a method's receiver) can not be borrow types such as `&T`, `[&]T`, `?&T` or a struct that holds a borrow. Pass a value or a `^T` pointer instead:

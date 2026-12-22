@@ -1818,6 +1818,9 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/switch_capture_non_choice_error.cy");
     run.case("control_flow/switch_choice_else_error.cy");
     run.case("control_flow/switch_choice_dup_case_error.cy");
+    run.case("control_flow/switch_choice_many_cases.cy");
+    run.case("control_flow/switch_choice_capture_types_error.cy");
+    run.case("control_flow/switch_choice_fall_capture_error.cy");
     run.case("control_flow/switch_choice_unhandled_error.cy");
     run.case("control_flow/switch_many_cases.cy");
     run.case("control_flow/try_error.cy");
@@ -1897,6 +1900,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_switch_case_error.cy");
     run.case("types/error_set_switch_else_error.cy");
     run.case("types/error_set_switch_missing_error.cy");
+    run.case("types/choice_brace_init_error.cy");
+    run.case("types/dot_brace_error.cy");
     run.case("types/error_set_trait_error.cy");
     run.case("types/error_set_try_capture_error.cy");
     run.case("types/error_set_union_open_error.cy");
@@ -2055,6 +2060,8 @@ test "Compile." {
     try compileCase("../examples/monads.cy");
     try compileCase("../examples/parser_monad.cy");
     try compileCase("../examples/typed_errors.cy");
+    try compileCase("../examples/table_convert.cy");
+    try compileCase("../examples/log_stats.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

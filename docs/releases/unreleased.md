@@ -24,3 +24,18 @@
   `R.xs.append(f())`에서 `f`가 `^T` 전역 `R`을 바꾸면 값이 옛 객체로 가서 사라졌다. 이제 필드 대입처럼 새 객체에 쓴다.
 - 같은 이유로, 그런 호출의 인자가 다른 이름으로 받는 쪽 객체 전체를 빌리면(`r := R` 뒤 `R.b.obj(&r.*)`) 'Cannot change `R.b` while
   a call or a loop up the stack borrows `r.*`, which shares its memory' panic이다. 전에는 불린 함수가 비어 있는 `b`를 보았다.
+
+## 언어
+
+- choice의 `switch`에서 한 갈래에 여러 case를 쓸 수 있다: `case .int, .float: ...`. 전에는 설명 없는 'TODO' 컴파일 오류였다. payload 타입이
+  같으면 캡처도 된다(`case .name, .string |s|`). 다르면 'One capture takes payloads of one type: `.int` has `int` and `.float` has
+  `float`. ...' 컴파일 오류다.
+- 본문 없는 case가 payload 타입이 다른 캡처로 이어지면(`case .c:` 다음 줄 `case .s |x|:`) 같은 컴파일 오류다. 전에는 `int`를 `str`로 읽어
+  프로세스가 죽거나 틀린 값을 냈다.
+- 오류 문구: choice를 `V{b = x}`로 만들면 '`V` is a choice, which `{...}` does not make. Name a case and pass its payload:
+  `.case(value)`.', Zig식 `.{a = 1}`은 'Expected a name after `.`, ... A struct literal takes no `.`: `{a = 1}`.'이다. 전에는 'Can not infer
+  initializer type `V`.'와 'Unsupported node: dot'이었다.
+
+## 예제
+
+- `examples/table_convert.cy`(CSV · TSV · JSON · JSON Lines · TOON 변환)와 `examples/log_stats.cy`(웹 서버 접속 로그 집계). Data 범주.

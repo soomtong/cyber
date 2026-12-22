@@ -3303,6 +3303,26 @@ switch s:
         print('Unsupported.')
 ```
 
+A case can name several cases. It captures their payload when they hold the same type, as Rust and Swift do; without a capture the payloads can differ:
+```cy
+type Token enum:
+    case name   str
+    case string str
+    case int    int
+    case float  float
+    case end
+
+fn show(t Token) -> str:
+    return switch t:
+        case .name, .string |s| => 'text ' + s
+        case .int, .float => 'a number'
+        case .end => 'the end'
+
+print(show(.string('hi')))    --> text hi
+print(show(.float(1.5)))      --> a number
+```
+`case .int, .float |n|` is a compile error: 'One capture takes payloads of one type: `.int` has `int` and `.float` has `float`. ...' So is a case without a body before `case .float |n|:` when its payload is of another type. In a `#switch` the capture has the type of the case that matched.
+
 Only a case of a choice has a payload to capture. A capture clause in a `switch` on another type is a compile error:
 ```cy
 switch 1:
@@ -8574,6 +8594,25 @@ print(csv.encode(cities))
 --> name,population,area
 --> Seoul,9411000,605.2
 --> Busan,3329000,
+```
+To turn rows whose columns are not known before into JSON, put each row into a `json.Object`, which keeps the order of the columns. CSV has only text: a cell is safe to read as a number when `json.stringify` writes the same text back, so that `007` and `1.50` stay text (`examples/table_convert.cy`):
+```cy
+use csv
+use json
+
+fn cell_value(text str) -> json.Value:
+    if text == '':
+        return .null
+    v := json.parse(text) !else return .str(text)
+    switch v:
+        case .bool, .int, .float, .number: return if (json.stringify(v) == text) v else .str(text)
+        else: return .str(text)
+
+lines := csv.parse('id,zip,area\n1,007,2.5\n')!
+row := json.Object{}
+for lines[1] |i, cell|:
+    row.set(lines[0][i], cell_value(cell))
+print(json.stringify(.object(row)))    --> {"id":1,"zip":"007","area":2.5}
 ```
 - Lines end with `\n`, `\r\n` or `\r`. A blank line is skipped, a UTF-8 byte order mark at the start is dropped, and a `"` inside a field that does not start with one is plain text. The rows of `parse` can have different numbers of fields.
 - `csv.Options` changes the format: `sep` (`';'`, `'\t'` for TSV), `quote`, `comment` (a line that starts with it is skipped), `trim` (spaces around a field are dropped when reading, and quoted when writing) and `crlf` (lines end with `\r\n` when writing; the default is `\n`).

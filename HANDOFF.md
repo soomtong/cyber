@@ -19,6 +19,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - tars-agent는 0.5.13으로 올림(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
   `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - Data 예제 둘(2026-12-22, push 안 함): `table_convert.cy` · `log_stats.cy`. 끌어낸 언어 고침은 choice `switch`의 여러 case
+    (`case .int, .float:`, 캡처는 payload 타입이 같을 때)와 본문 없는 case가 다른 타입의 캡처로 이어지던 구멍
+    (`sema_switch.CasePayloads`)
   - N-124(2026-12-22, push 안 함): 프로그램 끝의 순환 panic이 spawn 스레드를 멈춘 뒤 힙과 자원을 정리(`VM.checkCycles`)
   - N-133 · N-134(2026-12-22, push 안 함): 제자리 호출(`R.xs << f()`)이 인자 뒤에 자리를 찾음(`sema_move.finishGlobalTake`), 전역을
     선언 역순으로 소멸하고 소멸한 전역을 쓰면 panic(`vm.zCheckGlobal`), REPL의 힙 값 전역이 세션 끝까지 삶(전에는 'Double free')
@@ -47,7 +50,10 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 다음 할 일
 
-- [ ] 사용자 결정 대기 항목(아래 절) 중 다음 예제 범주.
+- [ ] study 문서 전체를 0.5.13 기준으로 재판정(2026-12-22 사용자 결정, 서브에이전트에 위임). 브랜치
+  `worktree-agent-a9f6466ca1bf5351c`(`.claude/worktrees/`)에 장별로 커밋한다. 끝나면 확인하고 master에 병합
+- [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats`는 끝)
+- [ ] 본문 없는 choice case가 든 함수를 `const`로 평가하면 'CompileError: Unsupported'(실행 시간에는 됨, `cte.zig`)
 - [ ] CI macOS x64 Debug 시험이 가끔 멈춘다(0.5.9, 0.5.13 릴리스 run에서 30분 넘게, 재실행은 통과). 멈춘 시험의 이름을 모른다.
   job에 `timeout-minutes`를 두고 시험 이름을 남기는 방법을 찾는다
 - [ ] `s.spawn` 남은 한계(`project_scope_spawn.md` N-122 절): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도
@@ -64,7 +70,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 사용자 결정 대기
 
-- [ ] Networking 다음 예제 범주(Networking 끝). 다음 할 일. 제안은 Text 또는 Data(CSV · JSON 변환, 로그 집계)
+- [ ] N-126: `File.@send` 추가(핸들을 복제해 받는 스레드 소유로 등록, `spawn f(file)` 허용). Swift(`Sendable` · `sending` ·
+  `~Copyable`)와 비교해 권고함. `spawn`은 `NoCopy` 인자를 이미 이동시키고, 사용자 `@send` 안에서 연 파일은 `file.@send(dst)`로 넘긴다.
+  `Trap`은 제외
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈 위치, netpoller 시기, DB 순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류 trace 위치, wasi의 `os`
   (지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`

@@ -2257,6 +2257,9 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             }
             return moved;
         },
+        .dot => {
+            return c.reportError("Expected a name after `.`, such as `.name` for a case of the target type. A struct literal takes no `.`: `{a = 1}`.", node);
+        },
         else => {
             return c.reportErrorFmt("Unsupported node: {}", &.{v(node.type())}, node);
         },

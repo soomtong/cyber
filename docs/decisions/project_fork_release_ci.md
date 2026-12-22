@@ -408,3 +408,11 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
   교차 빌드한 테스트 바이너리(behavior · lib 통과, `Stack traces`는 박힌 Mac 경로 탓) → tars-agent spike s1을 HEAD로 52개 통과 →
   릴리스 커밋 `c6c4e671` push → 그 run 50457470857 성공 → annotated 태그 → 릴리스 run 50460512051 성공 → `gh release edit
   --latest` → `install.sh 0.5.12` 설치로 버전 · LSP `initialize` · 예제 확인. 새 문법 · LSP 기능이 없어 cyber.nvim은 그대로.
+- 0.5.13은 2026-12-22에 `adade453`으로 찍었다(`build-670-adade45`, 에셋 15개). 순서: verify 16단계 rc=0(약 8분) → master
+  `5658c66e`의 Latest Build 50998422009(arm64 cli job만 러너 미배정으로 취소, Windows 포함 나머지 성공) → 릴리스 커밋 push, 그 run
+  51002985726도 같은 결과 → annotated 태그 → 릴리스 run 51007356725는 arm64가 첫 시도에 성공했지만 `macos-26-intel`(x64)의
+  'Run tests. (debug)'가 30분 넘게 끝나지 않아(평소 6 ~ 11분) 취소하고 `gh run rerun --failed` 한 번으로 성공 → `gh release edit
+  --latest` → `install.sh 0.5.13` 설치로 버전 · LSP `initialize` · 예제 · `s.spawn` · `|&&x|` · `checked_div` 확인. cyber.nvim은
+  `min_lsp_version`을 0.5.13으로 올림.
+  - macOS x64 Debug 멈춤은 0.5.9에 이어 두 번째다. 도는 중에도, 취소를 요청한 직후에도 API로 로그를 받지 못해('BlobNotFound')
+    멈춘 시험을 모른다. 재현하지 못했고 원인은 미조사다. 이 Mac에는 Rosetta가 없어 x64 시험을 로컬에서 돌릴 수 없다.

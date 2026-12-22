@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-22): N-61 · 큰 리터럴 · 산술 체인 · 등록부 재판정 뒤
+# HANDOFF (2026-12-22): 0.5.13 릴리스 뒤
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
@@ -11,15 +11,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`, `5658c66e`(클로저 타입 오류 문구)까지 push함(2026-12-22, push는 지시 때만). 최근 릴리스 0.5.12(2026-12-19, 태그 `c6c4e671`,
-`build-599-c6c4e67`, Latest, 기록은 `project_fork_release_ci.md` 끝). 그 뒤 master의 변경은 모두 `docs/releases/unreleased.md`에
-있고 아직 릴리스 전이다. 다음 릴리스(0.5.13) 후보로 충분히 쌓였다.
+`master`. 최근 릴리스 0.5.13(2026-12-22, 태그 `adade453`, `build-670-adade45`, Latest, 기록은 `project_fork_release_ci.md` 끝).
+그 뒤 변경은 `docs/releases/unreleased.md`에 모은다(지금은 비어 있음). push는 지시 때만.
 
 ## 현재 상태
 
-- tars-agent `c9f22e0` push함(스펙 · TODO에 master 변경 기록, 프롬프트 반영은 다음 cyber 릴리스 때). cyber.nvim `0cf9a6c`
-  (push 안 함): health 시험 실패는 Neovim 0.13의 비동기 `:checkhealth` 탓이었다. 빈 버퍼를 읽어 앞의 두 검사도 거저 통과했다.
-  이제 filetype이 `checkhealth`가 될 때까지 기다린다
+- tars-agent: origin보다 9커밋 앞(`3302199`까지, push 안 함. 0.5.12 뒤 cyber 변경의 TODO 기록). cyber.nvim: 2커밋 앞(`634759c`까지,
+  push 안 함. health 시험의 비동기 `:checkhealth` 대기, `min_lsp_version` 0.5.13)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - 클로저 타입 오류 문구(2026-12-22): `Closure[F]`로 이름을 바꾸는 안은 검토 끝에 버림. `Func[F]`는 클로저 전용이 아니라
     함수 · 람다 · 클로저를 담는 union이다(`fn` ⊂ `Func` ⊂ `OpaqueFunc`). 대신 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때
@@ -47,9 +45,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 ## 다음 할 일
 
 - [ ] 사용자 결정 대기 항목(아래 절) 중 다음 예제 범주.
-- [ ] CI Windows(gnu · msvc) Debug 실패(run 50722935245부터): 시험 코드 셋을 로컬에서 고침(`scope_spawn_cancel` · `_deep`은 FFI
-  빌드에서만, `_cmd`는 경로를 `sh`의 인자로). Windows에서는 미확인, 다음 push의 Latest Build로 본다. 녹색이어야 릴리스할 수 있다
-- 0.5.13 릴리스는 사용자가 아직 하지 말라고 함(2026-12-22). 지시가 있을 때 시작한다
+- [ ] CI macOS x64 Debug 시험이 가끔 멈춘다(0.5.9, 0.5.13 릴리스 run에서 30분 넘게, 재실행은 통과). 멈춘 시험의 이름을 모른다.
+  job에 `timeout-minutes`를 두고 시험 이름을 남기는 방법을 찾는다
+- [ ] tars-agent를 0.5.13으로 올리기: `docs/TODO.md`의 'cyber 0.5.12 뒤 변경' 항목들을 프롬프트 · 스펙에 반영
 - [ ] `s.spawn` 남은 한계(`project_scope_spawn.md` N-122 절): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도
   블록 뒤 코드가 돈다. 취소 중 `@deinit`이 그 전에 띄운 스레드를 `await`하면 panic(의도, 문서화)
 - [ ] N-123 남은 한계: 람다 안의 복사 캡처 필드 쓰기, `&&self` 메서드 호출, 명시 빌림(`p := &&d`)은 검사하지 않음. 같은

@@ -13,24 +13,27 @@ tags:
 
 # 09. 에이전트 루프의 실행 언어: CodeAct 임베딩 설계와 로드맵
 
-> 기준: 0.5.10(커밋 `c2e4dbd0`). 소스 위치와 줄 번호는 모두 이 커밋에서 다시 확인했다.
+> 기준: 0.5.13(커밋 `adade453`, "Release 0.5.13", 2026-12-22). 소스 위치와 줄 번호는 모두 이 커밋에서 다시 확인했다. 옛 판의 기준은
+> 0.5.10(`c2e4dbd0`)이었다.
 > 근거: `docs/decisions/project_direction.md`(용도 · 설계 원칙 6), `project_embedding_agent_loop.md`, `project_tars_agent_runtime_review.md`,
 > `project_embedding_module_allowlist.md`, `project_memory_limit.md`, `project_compile_error_report.md`, `project_cli_doc.md`,
-> `project_planned_features.md`, `project_startup_compile_cost.md`, `docs/agent-guide.md`, `docs/releases/0.4.8.md` · `0.4.11.md` ~ `0.4.18.md` ·
-> `0.4.21.md` · `0.4.23.md` · `0.5.10.md`, `HANDOFF.md`(2026-12-06). 실제 사용처는 tars-agent 저장소(`/Users/dp/Repository/tars-agent`,
-> 커밋 `ed12654`)의 ADR 0001 · 0004 · 0006 · 0011 · 0016 · 0022 · 0026, `docs/spec/02-agent-loop.md` · `08-cyber-implementation.md` · `13-evaluation.md`,
+> `project_planned_features.md`, `project_startup_compile_cost.md`, `project_mid_ir.md`, `project_scope_spawn.md`, `docs/agent-guide.md`,
+> `docs/releases/0.4.8.md` · `0.4.11.md` ~ `0.4.18.md` · `0.4.21.md` · `0.4.23.md` · `0.5.10.md` ~ `0.5.13.md`, `HANDOFF.md`(2026-12-22).
+> 실제 사용처는 tars-agent 저장소(`/Users/dp/Repository/tars-agent`, 커밋 `1a8af61`, cyber 0.5.13 기준)의 ADR 0001 · 0004 · 0006 · 0011 ·
+> 0016 · 0022 · 0026, `docs/spec/02-agent-loop.md` · `08-cyber-implementation.md` · `13-evaluation.md`,
 > `docs/spikes/2026-11-14-m0-spikes-review.md`, `docs/references/2026-11-15-code-mode-and-cyber-design.md`. 그 저장소는 읽기만 했다.
 > 선행: [05 VM 런타임](05-vm-runtime.md)(체크포인트), [07 코루틴과 동시성](07-coroutines-concurrency.md)(fiber · `scope` · `Future`),
 > [08 임베딩](08-embedding-builtins-tests.md)(C API · capability 계보 · 진단 전통).
-> 표시: "실행 확인"은 이 장을 쓰며 c2e4dbd0의 macOS · Linux 빌드로 돌린 것, "코드 판독"은 소스만 읽은 것, "문서 근거"는 저장소 문서나
-> tars-agent 문서의 기록을 옮긴 것이다. tars-agent의 측정값(모델별 컴파일 오류 수 등)은 다시 재지 않았다.
+> 표시: "실행 확인"은 이 판에서 adade453의 macOS aarch64 빌드(ReleaseSafe CLI와 `libcyber.a`, 필요하면 Debug CLI)로 다시 돌린 것,
+> "코드 판독"은 소스만 읽은 것, "문서 근거"는 저장소 문서나 tars-agent 문서의 기록을 옮긴 것이다. Linux는 이 판에서 다시 돌리지
+> 않았다. Linux 값이 남은 곳은 "0.5.10 판의 기록"이라고 밝혔다. tars-agent의 측정값(모델별 컴파일 오류 수 등)은 다시 재지 않았다.
 
 ## 한줄 요약
 
 Cyber는 모델이 도구 호출 목록 대신 코드를 쓰는 CodeAct 루프의 실행 언어로 쓰이며, 그 용도가 언어와 런타임에 세 가지를 요구했다:
 실행 전에 부작용 없이 거절하는 정적 검사와 "고치는 법을 말하는" 진단(독자가 모델이므로 오류 문구가 루프 프로토콜의 일부가 된다),
 같은 주소 공간 안에서 쓸 수 있는 capability 제한과 자원 한도(`deny_*`, 모듈 허용 표, fuel · interrupt · stack · memory), 그리고 승인처럼
-사람을 기다리는 호스트 대기를 실행 한도와 분리하는 탈출 경로(`CL_AWAIT`/`cl_vm_resume`)다. 0.5.10에서 이 셋은 모두 동작하고 실행으로
+사람을 기다리는 호스트 대기를 실행 한도와 분리하는 탈출 경로(`CL_AWAIT`/`cl_vm_resume`)다. 0.5.13에서 이 셋은 모두 동작하고 실행으로
 확인된다. 남은 것은 격리 강도(프로세스 격리가 아니다), 세션 메모리의 선형 증가, 모델의 학습 비용을 재는 지표이고, 이것이 이 장의
 연구 과제다.
 
@@ -85,7 +88,7 @@ direct 모드 331바이트, CodeAct 모드는 Cyber 안내를 포함해 20,897 ~
 | Pyodide | CPython을 Emscripten으로 wasm에 빌드. 인터프리터는 wasm 선형 메모리 안에서 돌지만 `js` 모듈로 호스트 JS 전역에 닿으므로, 권한 경계는 바깥(브라우저 탭 · Worker, Deno 권한)이 맡는다 | 호스트(JS) 쪽 | 인터프리터 수명 | Python, 친숙도 최상 | 시작 비용 · 크기가 크다(수치는 이 장에서 재지 않음) |
 | smolagents(Hugging Face) | `CodeAgent`가 Python을 쓴다. `LocalPythonExecutor`는 AST를 연산 단위로 해석하는 자체 인터프리터이고 import는 허용 목록에 든 것만 된다. 문서는 "어떤 로컬 Python sandbox도 완전히 안전할 수 없다"고 적고 E2B · Docker 같은 원격 실행을 권한다 | 기본 연산 수 한도 | 실행기 상태 | Python | 코드 행동을 기본으로 삼은 오픈 소스 라이브러리(2024-12-31 발표) |
 | wasm 샌드박스(Wasmtime 등) | 선형 메모리로 메모리 안전, capability는 import로 | fuel, epoch interruption | 인스턴스 | 언어 무관 | 08장 비교 참조 |
-| Cyber(tars-agent) | 같은 프로세스 · 같은 주소 공간. 언어의 정적 검사 + 컴파일 옵션(`deny_raw_ptrs` · `deny_ffi` · `deny_spawn`) + 호스트 resolver의 모듈 허용 표 + 호스트 capability | fuel(체크포인트 수), `cl_vm_interrupt`, 스택 · 메모리 한도. 모두 panic처럼 되감고 VM 재사용 | `persist_main` 세션 | 정적 타입 · 값 ownership, 친숙도 거의 없음 | 세션당 프로세스 하나(tars-agent ADR 0004)로 프로세스 격리를 덧댄다 |
+| Cyber(tars-agent) | 같은 프로세스 · 같은 주소 공간. 언어의 정적 검사 + 컴파일 옵션(`deny_raw_ptrs` · `deny_ffi` · `deny_spawn`) + 호스트 resolver의 모듈 허용 표 + 호스트 capability | fuel(체크포인트 수), `cl_vm_interrupt`, 스택 · 메모리 한도, 컴파일 타임 평가 예산(0.5.11). 모두 panic처럼 되감고 VM 재사용 | `persist_main` 세션 | 정적 타입 · 값 ownership, 친숙도 거의 없음 | 세션당 프로세스 하나(tars-agent ADR 0004)로 프로세스 격리를 덧댄다 |
 
 이 표에서 Cyber의 자리를 한 문장으로 말하면, "Starlark처럼 언어가 표면을 정하되 일반 목적성을 버리지 않고, Lua처럼 같은 프로세스에
 붙되 정적 타입으로 실행 전 거절을 늘린" 쪽이다. 대가는 격리 강도다. 08장의 원칙대로 이 장도 deny 옵션 묶음을 "sandbox"라고 부르지
@@ -156,7 +159,8 @@ tars-agent `docs/spec/02-agent-loop.md` "한 스텝의 절차"와 ADR 0011을 Cy
         |                       승인/거부/질문(UI는 루프의 바닥에서)
         |                       cl_future_complete | cl_future_complete_error("Denied")
         |                       cl_vm_resume  (취소면 cl_vm_abandon)
-        |                       (0.5.10: cl_vm_next_timer 시각까지는 resume)
+        |                       (0.5.10: cl_vm_next_timer 시각까지는 resume.
+        |                        0.5.11: 스스로 완료할 것이 없으면 cl_vm_wait로 기다린 뒤 resume)
         +-- CL_SUCCESS          출력(printer 콜백), 마지막 맨 표현식 값(res, res_t)
         +-- CL_ERROR_PANIC      최상위 지역 초기화, 함수 · use 유지
         +-- CL_ERROR_INTERRUPT  fuel · 벽시계 · 사용자 인터럽트 · abandon. 위와 같음
@@ -180,23 +184,30 @@ dict 하나로 이 문제를 풀고, 그 대가로 "정의 순서와 실행 순�
 전역 dict가 없으므로 다른 길을 썼다(코드 판독, `project_embedding_agent_loop.md` "persist_main 지역 변수 이월").
 
 - 최상위 지역은 main 스레드 스택 시작 기준 레지스터 오프셋과 크기로 추적한다(스택이 커지면 재할당되므로 절대 주소는 못 쓴다).
-- eval이 끝나면 `copyMainLocalSaves`(`src/vm.zig:575`)가 값을 VM 소유 버퍼로 복사한다. 다음 컴파일은 저장본마다 `Ptr[T]` 상수를
+- eval이 끝나면 `copyMainLocalSaves`(`src/vm.zig:621`)가 값을 VM 소유 버퍼로 복사한다. 다음 컴파일은 저장본마다 `Ptr[T]` 상수를
   역참조하는 지역 선언을 만든다(비트 단위 move, `@copy` 없음). 이월된 심볼은 decl 없는 use alias이고, 같은 이름을 다시 선언하면
   새 선언이 이긴다.
 - borrow 타입(`&T`, `[&]T`, borrow 필드를 가진 struct) 최상위 지역은 이월할 수 없다. 값이 새 슬롯으로 옮겨지면 borrow가 옛 슬롯을 가리키기
-  때문이다. 선언 자체가 컴파일 오류다: 'Cannot persist local `c` of borrow type ... across evals.'(`src/sema_local.zig:411`). 즉 세션
+  때문이다. 선언 자체가 컴파일 오류다: 'Cannot persist local `c` of borrow type ... across evals. Declare it inside a block or use an owned type.'(`src/sema_local.zig:420`). 즉 세션
   모드에서는 lifetime이 "이번 eval"로 잘린다. Rust의 borrow checker라면 region이 함수 경계를 넘지 못하는 것과 같은 효과를, Cyber는
   "최상위 borrow 선언 금지"라는 문법 수준 규칙으로 얻는다.
-- panic · interrupt · abandon이면 unwind가 main 프레임을 해제하고 `freeHeapPages`가 힙을 비우므로 `dropMainLocalSaves`(`src/vm.zig:596`)가
-  기록만 지운다. 함수 · 타입 · `use`는 남는다. 실패한 컴파일의 선언은 넘어가지 않는다.
+- panic · interrupt · abandon이면 unwind가 main 프레임을 해제하고 `freeHeapPages`(`src/thread.zig:312`)가 힙을 비우므로
+  `dropMainLocalSaves`(`src/vm.zig:642`)가 기록만 지운다. 함수 · 타입 · `use`는 남는다. 실패한 컴파일의 선언은 넘어가지 않는다.
+  실패한 컴파일이 반쯤 펼친 템플릿 인스턴스도 다음 입력을 실패시키지 않는다(`compiler.dropFailedExpansions`, N-131, 0.5.13.
+  실행 확인 5.1.2절 t18, 회귀 시험 `src/test/modules/cy_session_failed_template.cy`).
+- 최상위 지역이 아니라 `global`로 선언한 힙 값(`str`, `[]T`, `Map`, `^T`)은 0.5.13 세션에서 쓸 수 없다. eval이 끝날 때마다 전역을
+  소멸하므로 다음 eval이 해제된 값을 읽는다. 세션에서 선언한 전역도, 불러온 모듈의 전역도 같고, 이 장의 재현은 둘째 eval에서 호스트가
+  segfault로 죽는다(5.1.4절, 등록부 N-134의 세션 쪽. 0.5.10도 같다). 0.5.13 뒤 `79662d1f`가 고쳐 세션 끝까지 살게 됐고, 그 뒤 남은
+  한계가 N-135다: 불러온 모듈의 힙 값 전역은 panic이 힙을 비운 뒤 `cl_vm_reset` 전까지 쓸 수 없다(안전한 panic). 숫자 전역은
+  0.5.13에서도 문제없다.
 
 이 규칙이 루프 설계를 정한다. 오래 남아야 하는 값을 최상위 지역에 두면 panic 하나로 사라지므로, tars-agent는 그런 값을 memo 능력에
 두라고 하고, 결과 끝에 "top-level variables were reset"을 붙인다(spec 02). 세션 재개(`--continue`)는 VM 상태를 복원하지 않는다. 과거 코드를
 다시 실행하면 부작용도 다시 일어나기 때문이다(ADR 0008). 옛 09장이 제안한 "성공한 턴의 소스를 새 워커에 재생(event sourcing)"은
 이 이유로 채택되지 않았다.
 
-세션의 비용 하나는 이 장에서 다시 쟀다(실행 확인, 5.1.3절): 같은 VM에서 eval할 때마다 `cl_vm_memory_used`가 약 10.6 ~ 10.9 KiB씩
-선형으로 는다. 원인은 eval마다 만든 main 청크(구조체, AST · IR 노드, 함수 심볼, 디버그 표)가 VM 수명 동안 남기 때문이다. 앞 eval의
+세션의 비용 하나는 이 장에서 다시 쟀다(실행 확인, 5.1.3절): 같은 VM에서 eval할 때마다 `cl_vm_memory_used`가 약 11.2 KiB씩
+선형으로 는다(0.5.10 판에서는 10.6 ~ 10.9 KiB. 등록부 S-7, 0.5.13에서도 열림). 원인은 eval마다 만든 main 청크(구조체, AST · IR 노드, 함수 심볼, 디버그 표)가 VM 수명 동안 남기 때문이다. 앞 eval의
 바이트코드 · IR · 타입 표를 뒤 eval의 값과 stack trace가 쓸 수 있어서, 어떤 청크를 놓아도 되는지 알려면 도달성 분석이 필요하고 그
 분석은 없다(`project_memory_limit.md` "eval마다 남는 메모리"). 현재 답은 "오래 도는 세션은 VM을 주기적으로 새로 만든다"이다.
 
@@ -206,11 +217,11 @@ dict 하나로 이 문제를 풀고, 그 대가로 "정의 순서와 실행 순�
 
 | 층 | 수단 | 막는 것 | 위치 · 도입 |
 |---|---|---|---|
-| 빌드 | `-Dffi=false`(libcyber 기본) | TinyCC 링크 자체, extern 호출은 panic | `build.zig`의 `lib` 단계 |
-| 모듈 표 | 기본 로더가 아는 표준 모듈 열다섯(`core` `meta` `math` `cy` `c` `io` `test` `time` `json` `peg` `regex` `toon` `path` `random` `retry`). `os` · `libc` · `cli` · `net` · `http`는 CLI 전용 | 파일 · 프로세스 · 환경 · 네트워크 | `src/compiler.zig:2419` `mods` |
-| 호스트 resolver | `curUri == "main"`인 `use`만 허용 표와 맞춘다. 표준 모듈 안의 `use`는 기본 resolver로 | 스크립트의 `use c` · `use meta` · `use cy`(`math`는 허용) | `cl_vm_set_resolver`(`src/include/cyber.h:409`), 0.4.14, `project_embedding_module_allowlist.md` |
-| 컴파일 옵션 | `CLEvalConfig.deny_raw_ptrs` · `deny_spawn` · `deny_ffi` | raw pointer 타입의 식, `spawn`, `#[extern]` · `use c` · 중첩 `cy.VM` | `cyber.h:283-306`. sema: `src/sema_expr.zig:831`(raw ptr), `src/sema_func.zig:971`(spawn), `src/sema_resolve.zig:262` · `714` · `946`(FFI). 0.4.4 · 0.4.11 · 0.4.23 |
-| builtin 전용 | intrinsic(`@memcpy`, `@bitCast` 등)과 `#[unsafe]` 등은 builtin 모듈만 | 런타임 내부 | `markBuiltinModule` |
+| 빌드 | `-Dffi=false`(libcyber 기본) | TinyCC 링크 자체, extern 호출은 panic 'Calling an extern function requires FFI, which this build disables (-Dffi=false).'(실행 확인) | `build.zig:173-178`의 `lib` 단계 |
+| 모듈 표 | 기본 로더가 아는 표준 모듈 스물넷: 0.5.10의 열다섯(`core` `meta` `math` `cy` `c` `io` `test` `time` `json` `peg` `regex` `toon` `path` `random` `retry`)에 0.5.11의 아홉(`encoding` `hash` `url` `term` `glob` `csv` `binary` `compress` `toml`). `os` · `libc` · `cli` · `net` · `http`는 CLI 전용(`src/cli.zig:75-79`) | 파일 · 프로세스 · 환경 · 네트워크. 0.5.11의 `hash` · `glob` · `term`은 안에서 `use os`를 하므로 `os`가 없는 라이브러리에서는 'Failed to load module: os'로 실패한다(실행 확인, `host/modprobe.c`) | `src/compiler.zig:2500-2525` `mods` |
+| 호스트 resolver | `curUri == "main"`인 `use`만 허용 표와 맞춘다. 표준 모듈 안의 `use`는 기본 resolver로 | 스크립트의 `use c` · `use meta` · `use cy`(`math`는 허용) | `cl_vm_set_resolver`(`src/include/cyber.h:411`), 0.4.14, `project_embedding_module_allowlist.md` |
+| 컴파일 옵션 | `CLEvalConfig.deny_raw_ptrs` · `deny_spawn` · `deny_ffi` | raw pointer 타입의 식, `spawn`과 `s.spawn`, `#[extern]` · `use c` · 중첩 `cy.VM` · `meta.load`(0.5.11) | `cyber.h:285-308`. sema: `src/sema_expr.zig:945` · `974-998`(raw ptr), `src/sema_func.zig:995`(spawn), `src/sema_resolve.zig:259` · `775` · `998-1014`, `src/sema_type.zig:1522`(FFI). 0.4.4 · 0.4.11 · 0.4.23 |
+| builtin 전용 | intrinsic(`@memcpy`, `@bitCast` 등)과 `#[unsafe]` 등은 builtin 모듈만 | 런타임 내부 | `markBuiltinModule`(`src/builtins/core.zig:302`) |
 | 자원 한도 | fuel, interrupt, 스택, 메모리 | 폭주 · 고갈 | 3.4절 |
 | 호스트 능력 | `#[bind]` 함수 + 게이트(승인 · 규칙 · Landlock) | 세계에 닿는 일 전부 | tars-agent ADR 0006 · 0007 · 0026 |
 
@@ -224,12 +235,18 @@ allow-list는 있어도 어느 모듈이 요청했는지는 가르지 않는다)
 
 둘째, `deny_*`는 deny-list다. `deny_raw_ptrs`는 "식의 결과 타입이 raw pointer면 컴파일 오류"라는 타입 수준 규칙이라 경로를 하나씩 막는
 것보다 넓다(`as[Ptr[int]] 8`도, `c.to_strz`도 같은 규칙에 걸린다). 하지만 새 std 모듈이 생길 때마다 권한 표면이 넓어지는 문제는 남는다.
-0.5.9에서 `net` · `http`가 생겼지만 CLI 전용이라 라이브러리 기본 로더에는 없고, 0.5.10의 `retry`는 기본 로더에 실려 허용 표를 쓰는
-호스트가 열지 정해야 한다(0.5.10 노트 "임베딩"). 표면이 넓어지는 방향을 모듈 표의 기본값(닫힘)이 막고 있다.
+0.5.9에서 `net` · `http`가 생겼지만 CLI 전용이라 라이브러리 기본 로더에는 없고, 0.5.10의 `retry`와 0.5.11의 아홉 모듈은 기본 로더에
+실려 허용 표를 쓰는 호스트가 열지 정해야 한다(0.5.10 · 0.5.11 노트 "임베딩"). 이 가운데 `hash`(`hash.file`) · `glob`은 파일 시스템에,
+`term`은 환경 변수에 닿는 모듈인데, 셋 다 `os`를 가져오므로 `os`를 싣지 않은 라이브러리 기본 로더에서는 `use` 자체가
+'Failed to load module: os'로 실패한다(실행 확인, 등록부 N-145). 표면은 여전히 닫혀 있지만, 그 닫힘이 명시된 정책이 아니라 "`os`가 표에 없다"는
+의존 관계에서 나온다. 호스트가 `os`를 자기 구현으로 공급하는 순간(3.3절 끝의 방향 D) 세 모듈이 함께 열린다. tars-agent는 허용
+목록이라 영향이 없고, 새 모듈 가운데 어느 것을 열지는 그쪽 `docs/TODO.md` 58행의 결정 대기다. 표면이 넓어지는 방향을 모듈 표의
+기본값(닫힘)과 호스트의 허용 표가 막고 있다.
 
 셋째, 남은 위험은 문서에 적혀 있다(`project_embedding_module_allowlist.md` "남은 위험"). `cy.eval`은 새 VM을 만들어 호스트의 로더 ·
-resolver · deny 설정을 물려받지 않는다(`deny_ffi`를 켜면 `cy.VM` 생성이 panic). `meta.load(path)`는 컴파일 시점에 파일을 읽는다. 둘 다
-허용 표에서 빼는 것이 지금의 답이다. 그리고 같은 주소 공간이므로, 컴파일러나 VM에 남은 메모리 안전 버그 하나가 호스트를 죽이거나
+resolver · deny 설정을 물려받지 않는다(`deny_ffi`를 켜면 `cy.VM` 생성이 panic). `meta.load(path)`는 컴파일 시점에 파일을 읽는다.
+0.5.10에서는 deny 셋을 모두 켜도 `/etc/hosts`를 읽었고(등록부 O-14), 0.5.11부터 메인 소스 폴더 밖은 컴파일 오류이며 `deny_ffi`가
+호출 자체를 막는다(`project_meta_load_root.md`). `cy`와 `meta`를 허용 표에서 빼는 것이 여전히 가장 단순한 답이다. 그리고 같은 주소 공간이므로, 컴파일러나 VM에 남은 메모리 안전 버그 하나가 호스트를 죽이거나
 호스트 메모리를 읽는 길이 된다. tars-agent는 이를 세션당 프로세스 하나(ADR 0004, "격리가 공짜다")와 `crash/` 보관 · 비율 측정으로
 덮는다(spec 08 "위험과 대응").
 
@@ -240,7 +257,7 @@ tars-agent의 결정 하나가 이 층 구조의 철학을 잘 보여 준다. AD
 
 ### 3.4 자원 한도: 체크포인트 하나에 모인 네 가지
 
-fuel과 interrupt는 같은 체크포인트에서 검사한다(코드 판독, `src/vm.c:391-398`).
+fuel과 interrupt는 같은 체크포인트에서 검사한다(코드 판독, `src/vm.c:391-398`. 매크로 본문은 `393-398`).
 
 ```c
 // Stops the eval when the host asked for it (`cl_vm_interrupt`) or the fuel ran out.
@@ -255,23 +272,28 @@ fuel과 interrupt는 같은 체크포인트에서 검사한다(코드 판독, `s
 
 역방향 점프와 호출이 체크포인트이므로, 무한히 도는 프로그램은 반드시 이 둘 중 하나를 지난다(05장 3.4절: Feeley 1993이 비용을 분석한
 interrupt polling 배치 가운데 balanced polling처럼 검사를 솎지 않는 가장 단순한 것). fuel은 Wasmtime의 fuel · Erlang의 reduction과 같은 계열의 "결정적 실행량" 한도이고, interrupt는 벽시계 한도를 다른
-스레드의 타이머가 거는 수단이다(`cl_vm_interrupt`는 원자적 store 하나와 대기 중인 worker pool 깨우기, `src/lib.zig:457`). 두 한도 모두
+스레드의 타이머가 거는 수단이다(`cl_vm_interrupt`는 원자적 store 하나와 대기 중인 worker pool 깨우기, `src/lib.zig:465`). 두 한도 모두
 panic과 같은 unwind로 끝나고 VM은 다시 쓸 수 있다.
 
 스택과 메모리는 성장 지점에서 검사한다.
 
-- 스택: `cl_vm_set_stack_limit`(기본 128 MiB, `cyber.h:583`). 넘으면 'Stack overflow. The stack limit is N bytes.' panic(F-40, 0.4.4).
-- 메모리: `cl_vm_set_memory_limit`(`cyber.h:595`). 한도는 VM이 allocator로 쥔 전체 바이트(컴파일러와 로드된 모듈 약 2 MiB 포함)이고,
+- 스택: `cl_vm_set_stack_limit`(기본 128 MiB, `cyber.h:595`). 넘으면 'Stack overflow. The stack limit is N bytes.' panic(F-40, 0.4.4).
+- 메모리: `cl_vm_set_memory_limit`(`cyber.h:607`). 한도는 VM이 allocator로 쥔 전체 바이트(컴파일러와 로드된 모듈 약 2 MiB 포함)이고,
   거절은 스크립트가 힙이나 스택을 키우는 자리에서만 한다. 컴파일러와 호스트 함수의 할당은 세기만 하고 거절하지 않는다(F-41, 0.4.5).
   그래서 스크립트에 N 바이트를 주려면 `cl_vm_memory_used(vm) + N`으로 건다. 3.2절의 세션 증가와 합치면, 한도를 세션 시작에 한 번만
   걸면 턴이 쌓일수록 스크립트 몫이 eval당 약 11 KiB씩 준다. 턴마다 다시 거는 것이 맞는 사용법이다(이 장의 추론, tars-agent 문서는
   거는 시점을 적지 않았다).
+- 컴파일 타임 평가: 0.5.10까지 cte에는 예산이 없어 `const N = spin(...)` 하나가 validate를 얼마든지 붙들었고 fuel · interrupt가 닿지
+  않았다(등록부 O-20). 0.5.11부터 컴파일 타임 평가는 100만 단계 · 256 MiB에서 컴파일 오류로 끝난다(0.5.11 노트 "호환성",
+  `project_compiler_limits.md`). validate 단계의 시간 상한이 비로소 생긴 것이다. 03장이 다룬다.
 
 옛 09장이 가장 큰 간극으로 꼽은 "호스트 함수 안에서 막힌 호출은 interrupt로 끊지 못한다"는 두 갈래로 풀렸다. 승인처럼 사람을
-기다리는 대기는 VM 밖으로 옮겼고(3.5절), 프로세스 대기 같은 긴 호스트 작업은 협조적으로 끊는다: `cl_thread_interrupted(t)`(`cyber.h:967`,
+기다리는 대기는 VM 밖으로 옮겼고(3.5절), 프로세스 대기 같은 긴 호스트 작업은 협조적으로 끊는다: `cl_thread_interrupted(t)`(`cyber.h:976`,
 0.4.21)를 호스트 함수가 때때로 보고 일찍 돌아오면, VM이 다음 체크포인트에서 멈추고 그 반환값은 버려진다. 다른 스레드에서 불러도
-된다. 스윕될 값이 대리하는 호스트 자원(실행 중인 프로세스 등)은 `cl_vm_add_cleanup`(`cyber.h:976`, 0.4.21)으로 panic · interrupt 때
-정리된다.
+된다. 스윕될 값이 대리하는 호스트 자원(실행 중인 프로세스 등)은 `cl_vm_add_cleanup`(`cyber.h:985`, 0.4.21)으로 panic · interrupt 때
+정리된다. 0.5.13의 `cl_thread_add_cleanup(t, fn, ctx)`(`cyber.h:988`)는 값이 스레드 `t`의 것일 때 쓰고, `t`가 spawn 스레드면 그
+스레드의 panic에서도 돈다. 등록부 O-10("호스트 함수 안에서 막힌 호출의 중단")은 이 협조 방식 밖의 것, 곧 협조하지 않는 호스트
+함수를 밖에서 끊을 수단이 없다는 잔여로 남아 있다(코드 판독).
 
 ### 3.5 호스트 대기: `CL_AWAIT`로 도구 호출을 비동기로 잇기
 
@@ -284,7 +306,7 @@ panic과 같은 unwind로 끝나고 VM은 다시 쓸 수 있다.
 2024-05 upstream 커밋 `16cfe032`부터 헤더에 있다) 그것을 만들어 내는 곳과 재개 API가 없었다. 0.4.8(2026-11-12)이 둘째 길을 구현했다.
 코루틴 스펙(`docs/specs/2026-11-03-generator-and-fiber-coexistence.md`)의 "단계 1"이다.
 
-핵심은 `await`가 VM을 떠나도 되는 조건이다(코드 판독, `src/vm.zig:1235-1252`).
+핵심은 `await`가 VM을 떠나도 되는 조건이다(코드 판독, `src/vm.zig:1284-1302`).
 
 ```zig
 /// Whether a wait of `t` can leave the VM with `CL_AWAIT`, without the panic of `canSuspendEval`.
@@ -306,7 +328,7 @@ pub fn canSuspendEval(t: *cy.Thread) bool {
 }
 ```
 
-그리고 `zAwait`의 마지막 갈래(`src/vm.zig:1290`부터, 탈출은 `1341-1345`)는 이 스레드 안의 무엇도 future를 완료할 수 없을 때만 탈출한다.
+그리고 `zAwait`(`src/vm.zig:1356`)의 마지막 갈래(탈출은 `1412-1416`)는 이 스레드 안의 무엇도 future를 완료할 수 없을 때만 탈출한다.
 
 ```zig
             // Nothing in this thread can complete the future while it waits. Only the host can, so the eval
@@ -327,7 +349,7 @@ pub fn canSuspendEval(t: *cy.Thread) bool {
   않고, 호출 깊이 · 제너레이터 본문에도 제약이 없다. C# · JS · Rust의 stackless async가 `async`를 호출 사슬 전체에 전염시키는 것과 대조된다
   (07장 function coloring).
 - 실행 한도와 분리된다. fuel은 다시 채워지지 않고 eval 전체를 센다. 멈춘 동안 들어온 interrupt 요청은 `cl_vm_resume`이 지운다
-  (`cyber.h:558-564`). 그래서 승인 대기 중에 벽시계 타이머가 울려도 스크립트를 끊지 않고, 멈춘 eval을 끊는 길은 `cl_vm_abandon` 하나다.
+  (`cyber.h:567-573`). 그래서 승인 대기 중에 벽시계 타이머가 울려도 스크립트를 끊지 않고, 멈춘 eval을 끊는 길은 `cl_vm_abandon` 하나다.
   결과는 interrupt와 같다(최상위 지역 소실, 선언 유지).
 - 요청 식별은 포인터가 아니라 태그다. `cl_future_new(t, future_t, tag)`의 태그(호스트의 요청 번호, 1부터)를 `cl_future_tag`로 읽는다.
   스크립트가 await하지 않고 버린 future는 바로 해제되어 그 주소가 다음 `cl_future_new`에 재사용될 수 있기 때문이다. 태그 0은 호스트가
@@ -337,16 +359,22 @@ pub fn canSuspendEval(t: *cy.Thread) bool {
   걸어 `pending=2`). tars-agent는 그중 요청 번호가 가장 작은 하나만 묻는다(ADR 0016).
 - 0.5.10의 timer와 합성된다. fiber 안의 `time.sleep`과 `time.after`, `Scope.timeout`의 시한은 VM이 스스로 완료하는 timer future라
   `cl_vm_pending_futures`에 없다. timer만 기다리는 eval은 탈출하지 않고 VM 안에서 잔다(100 ms마다 interrupt를 본다). 호스트 future와 timer를
-  함께 기다리면 탈출하고, 호스트는 `cl_vm_next_timer(vm)`(다음 timer까지 나노초, 없으면 -1, `cyber.h:556`, `src/lib.zig:449`)의 시각까지는
-  완료한 것이 없어도 resume해야 한다. 실험 t16이 `next_timer=29994958`(약 30 ms)을 보인다. 이 계약 때문에 "태그 0이면 abandon"이라는
-  규칙도 "태그 0이고 `cl_vm_next_timer`가 -1이면 abandon"으로 바뀌었다(0.5.10 노트).
+  함께 기다리면 탈출하고, 호스트는 `cl_vm_next_timer(vm)`(다음 timer까지 나노초, 없으면 -1, `cyber.h:558`, `src/lib.zig:453`)의 시각까지는
+  완료한 것이 없어도 resume해야 한다. 실험 t16이 `next_timer=29995667`(약 30 ms)을 보인다. 이 계약 때문에 "태그 0이면 abandon"이라는
+  규칙도 "태그 0이고 `cl_vm_next_timer`가 -1이면 abandon"으로 바뀌었다(0.5.10 노트. 실험 t16b가 이 abandon 갈래다).
+- 0.5.11의 fiber 대기와 합성된다. fiber 안의 `net` 소켓 호출, `http` 요청, `os.cmd(...).run()`은 그 fiber만 멈추고 VM이 스스로
+  완료한다(소켓은 `poll`, 나머지는 워커 풀). 이런 대기만 남은 eval도 `CL_AWAIT`로 나오는데 호스트가 완료할 future는 없다. 그때
+  자는 대신 `cl_vm_wait(vm, ns)`(`cyber.h:565`, `src/lib.zig:461`)를 부르면 소켓이 준비되거나 spawn 스레드가 끝나는 즉시 돌아온다.
+  소켓을 기다리는 fiber가 있으면 `cl_vm_next_timer`는 100 ms 이하다(`src/fiber_wait.zig:80` `max_timer_sleep_ns`). `net` · `http` ·
+  `os`는 CLI 전용 모듈이라 라이브러리 호스트의 세션에는 닿지 않지만, tars-agent spec 08은 "우리 태그가 하나도 없으면
+  `cl_vm_next_timer`를 보고 `cl_vm_wait` 뒤 resume"으로 이 계약을 이미 따른다(문서 근거).
 
 tars-agent ADR 0011의 "버린 대안" 표는 이 설계 공간을 잘 요약한다.
 
 | 대안 | 버린 이유 |
 |---|---|
 | 능력 안에서 동기 블록(세션당 OS 스레드) | 승인 UI가 VM 호출 스택 한가운데서 돈다(제어 방향). 막힌 호스트 호출은 interrupt로 못 끊어 능력마다 취소 플래그가 필요. 벽시계가 사람의 시간을 센다 |
-| fiber로 해결 | 'Cannot suspend across a host call.' 루트 맥락의 `suspend`는 no-op |
+| fiber로 해결 | 'Cannot suspend across a host call.'(`src/vm.c:1618`) 루트 맥락의 `suspend`는 no-op |
 | 거부 후 재시도(`error.NeedsApproval`) | 승인마다 모델 왕복과 토큰. 모델이 다시 쓰는 코드가 처음과 같다는 보장이 없다 |
 | 스크립트 단위 사전 승인 | 인자가 런타임에 정해져 정밀하지 않다 |
 
@@ -379,7 +407,7 @@ tars-agent 참고 문서의 기록은 같은 문제를 반대쪽에서 본 것�
 
 #### 3.6.2 구현: 별칭 표, 대소문자 변환, 편집 거리
 
-멤버 제안은 세 단계다(코드 판독, `src/sema_hint.zig:12` `member_aliases`, `:64` `suggestMember`, `:286` `closestSym`, `:346` `editDistance`).
+멤버 제안은 세 단계다(코드 판독, `src/sema_hint.zig:12` `member_aliases`, `:64` `suggestMember`, `:296` `closestSym`, `:373` `editDistance`).
 
 1. 결과 · 옵션 풀기: `!T`나 `?T`에 `T`의 멤버를 부르면 이름 제안 대신 "`!`로 먼저 풀라"를 말한다.
 2. 다른 언어 이름의 명시적 별칭 표: `startsWith` · `startswith` · `hasPrefix` → `starts_with`, `find` · `indexOf` → `index`, `strip` → `trim`,
@@ -388,13 +416,18 @@ tars-agent 참고 문서의 기록은 같은 문제를 반대쪽에서 본 것�
 3. camelCase → snake_case, 그다음 편집 거리로 가장 가까운 멤버.
 
 제안은 구조화된 데이터로도 나간다. 0.4.16의 `CLReport`에 `has_fix` · `fix_pos` · `fix_end_pos` · `fix_text` · `fix_title`이 있다
-(`cyber.h:722` 부근). LSP quick fix와 같은 정보이고, 호스트가 모델에게 문구 대신 "이 바이트 범위를 이 글자로 바꿔라"를 줄 수도 있고,
+(`cyber.h:728-738`). LSP quick fix와 같은 정보이고, 호스트가 모델에게 문구 대신 "이 바이트 범위를 이 글자로 바꿔라"를 줄 수도 있고,
 하네스가 자동으로 적용할 수도 있다(아직 그렇게 쓰는 호스트는 없다). `cl_vm_set_error_recovery`(0.4.10)를 켜면 본문마다 오류를 모아
 `cl_vm_compile_report`로 준다. 이 장의 실험 t17이 세 오류와 그중 하나의 `fix[34..44]='starts_with'`를 보인다.
 
+0.5.13은 같은 방식의 힌트를 하나 더했다. 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때 캡처한 지역 이름과 쓸 타입을 오류에
+붙인다(`sema_hint.funcValueHint`, `src/sema_hint.zig:453`. 호출 · 템플릿 인자 · 대입 · 반환 · 필드 · 원소 · `as`에 적용, `HANDOFF.md`).
+함수 값의 세 층(`fn` ⊂ `Func` ⊂ `OpaqueFunc`)은 모델이 Python · JS의 "함수는 그냥 값"이라는 기대로 가장 쉽게 틀리는 자리라서,
+타입 이름을 바꾸는 대신 문구로 대응한 사례다(3.7절 끝의 "언어를 바꿀 것인가 문구로 가르칠 것인가").
+
 #### 3.6.3 빈 곳
 
-실행으로 확인한 빈 곳 둘(5.3절):
+실행으로 확인한 빈 곳 둘(5.3절, 0.5.13에서도 그대로다. 등록부 S-10의 일부):
 
 - 지역 변수 이름의 오타에는 제안이 없다. `total := 1` 뒤 `print(totl)`은 'Undeclared variable `totl`.'뿐이다. 멤버(`startsWith`)와
   모듈 심볼(`path.basename`)에는 'Did you mean ...?'이 붙는다. 지역의 편집 거리 제안은 범위(scope) 안 이름 집합을 훑어야 하므로 비용 ·
@@ -407,7 +440,7 @@ tars-agent 참고 문서의 기록은 같은 문제를 반대쪽에서 본 것�
 이점은 "조용히 틀리는 코드"를 실행 전에 막는 것이다. 이 장에서 실행 확인한 셋:
 
 - 오류 이름 오타: `if err == error.NotFoud:`는 '`error.NotFoud` is not in the error set `FsError`, so the comparison is always false. Did you
-  mean `error.NotFound`? Its names are `NotFound` and `PermissionDenied`.'(0.5.5의 typed error set, 메시지 생성은 `src/sema_err.zig:71`).
+  mean `error.NotFound`? Its names are `NotFound` and `PermissionDenied`.'(0.5.5의 typed error set, 메시지 생성은 `src/sema_err.zig:62-71`).
   동적 언어라면 이 비교는 늘 false인 채로 돈다. 모델이 쓴 스크립트는 오류 이름으로 분기하므로(`project_error_sets.md` "tars-agent에서는
   ... 곧 품질 문제다"), 이 검사는 설계 원칙 6의 대표 사례다.
 - id 혼동: newtype `UserId`/`OrderId`를 섞으면 'Expected argument `UserId`, found `OrderId`, ...'(0.5.4). 런타임 비용은 없다(값 타입).
@@ -439,53 +472,67 @@ list와 같은 꼴, 0.4.12의 `xs = xs.append(v)`는 이제 고칠 꼴을 말하
 
 에이전트 루프에서 시작 비용은 두 가지다: 세션 VM을 만들고 첫 eval을 하는 비용(세션당 한 번), 턴마다의 validate + eval 비용.
 
-| 항목 | 값 | 근거 |
+| 항목 | 0.5.13(macOS aarch64, 실행 확인) | 0.5.10 판의 기록 |
 |---|---|---|
-| `cl_vm_init` | 0.04 ~ 0.28 ms(macOS), 0.10 ~ 1.25 ms(Linux docker) | 실행 확인, 5.1.2절 |
-| 첫 validate + eval(core 로드 · 컴파일 포함) | 3.6 ~ 4.3 ms(macOS), 3.8 ~ 5.7 ms(Linux) | 실행 확인 |
-| 같은 세션의 validate + eval 한 쌍 | 약 28 µs(macOS), 약 41 µs(Linux) | 실행 확인, 200회 평균 |
-| CLI `print(1)` 전체 | 7.3 ms ± 0.3, 8.5 MiB(macOS, 부하 높은 상태) | 실행 확인, hyperfine |
-| `libcyber.a` ReleaseSafe | 3.67 MB(macOS), 3.74 MB(Linux musl), `cl_` 심볼 149개 | 실행 확인 |
-| VM 하나가 쥔 메모리(첫 eval 뒤) | 2,161 KiB(macOS), 2,043 KiB(Linux) | 실행 확인, `cl_vm_memory_used` |
+| `cl_vm_init` | 0.01 ~ 0.37 ms(프로세스의 첫 호출이 가장 길다) | 0.04 ~ 0.28 ms(macOS), 0.10 ~ 1.25 ms(Linux docker) |
+| 첫 validate + eval(core 로드 · 컴파일 포함) | 4.1 ~ 6.1 ms(`x := 1`, `host/time_first.c`). `use time`과 호스트 모듈 `fs`를 여는 머리말은 7.1 ~ 9.2 ms | 3.6 ~ 4.3 ms(macOS), 3.8 ~ 5.7 ms(Linux) |
+| 같은 세션의 validate + eval 한 쌍 | 약 43 ~ 51 µs(200회 8.5 ~ 10.2 ms) | 약 28 µs(macOS), 약 41 µs(Linux) |
+| CLI `print(1)` 전체 | 8.8 ms ± 0.6, 최대 RSS 9.6 MiB. 같은 자리에서 잰 0.5.10 바이너리는 7.5 ms ± 0.8 | 7.3 ms ± 0.3, 8.5 MiB |
+| CLI `use os` + `print(1)` | 11.2 ms ± 0.5(0.5.10 바이너리 10.4 ms ± 0.6) | |
+| `libcyber.a` ReleaseSafe | 4.57 MB(4,567,808바이트), 내보낸 `cl_` 함수 161개(`nm -g`) | 3.67 MB(macOS), 3.74 MB(Linux musl), `cl_` 심볼 149개 |
+| VM 하나가 쥔 메모리(첫 eval 뒤) | 2,157 ~ 2,167 KiB(`x := 1`), 머리말(`use fs` · `use time` · 함수 하나) 뒤 3,086 ~ 3,129 KiB | 2,161 KiB(macOS), 2,043 KiB(Linux) |
+
+측정한 기계는 다른 작업과 같이 쓰는 중이었다(load average 20 ~ 100). 절대값보다 자릿수와 같은 자리에서 잰 두 바이너리의 차이만 본다.
+Linux는 이 판에서 다시 재지 않았다.
 
 0.5.10의 lazy function bodies(`98a76dea`)가 이 표의 첫 eval 비용을 좌우한다. core와 표준 모듈의 함수 본문을 프로그램이 닿을 때만
 검사 · 생성하므로 `use os` + `print(1)`이 컴파일하던 함수가 696개에서 168개로 줄었고 CLI 시간이 17.8 ms에서 9.8 ms가 됐다(0.5.10 노트,
-`project_startup_compile_cost.md`). 임베딩 호스트는 `cl_mod_lazy_bodies(mod)`(`cyber.h:1083`)로 자기 능력 모듈에도 같은 방식을 쓸 수 있다.
+`project_startup_compile_cost.md`). 임베딩 호스트는 `cl_mod_lazy_bodies(mod)`(`cyber.h:1095`)로 자기 능력 모듈에도 같은 방식을 쓸 수 있다.
 대가는 의미론적이다: 닿지 않는 std 본문의 컴파일 오류는 보고되지 않는다. Zig의 lazy analysis와 같은 대가이고, Cyber는 오류 복구 모드와
-테스트 "Every body of the standard modules compiles."로 std 쪽 회귀를 막는다. 사용자 스크립트는 여전히 전부 검사한다(모델에게 "쓰지 않은
-함수의 오류"를 숨기지 않는다).
+테스트 "Every body of the standard modules compiles."(`src/cli.zig:745`)로 std 쪽 회귀를 막는다. 사용자 스크립트는 여전히 전부 검사한다
+(모델에게 "쓰지 않은 함수의 오류"를 숨기지 않는다).
+
+0.5.11 ~ 0.5.13은 이 비용을 두 방향으로 움직였다(문서 근거, 릴리스 노트). 줄인 쪽: 표준 모듈의 `#[extern]` 함수를 처음 부를 때
+묶고, 흔한 서명은 TinyCC 대신 내장 트램펄린(`src/builtins/ffi_tramp.zig`)으로 불러 `use os` + `print(1)`이 9.6 ms에서 8.6 ms가 됐다
+(0.5.11). 늘린 쪽: 0.5.12부터 바이트코드를 중간 IR(MIR)을 거쳐 만든다. 핫 루프는 빨라졌지만(벤치 for −9%, heap −10%) 컴파일이
+느려져 `use os` + `print(1)` 시작이 약 +9%(0.8 ms)다. 위 표에서 0.5.13이 0.5.10보다 한 쌍당 15 ~ 20 µs, CLI 시작이 약 1 ms 느린 것이
+이 방향과 맞는다. 턴마다 짧은 스크립트를 컴파일해 한 번 실행하는 에이전트 루프는 "컴파일은 길게, 실행은 짧게"의 반대쪽 부하라서,
+MIR의 이득(실행)보다 비용(컴파일)을 먼저 본다. 다만 한 턴 40 ~ 50 µs는 모델 왕복(초 단위)에 견주면 여전히 보이지 않는 크기다.
 
 ---
 
 ## 4. 소스 읽기 지도
 
-| 순서 | 위치(c2e4dbd0) | 볼 것 |
+| 순서 | 위치(adade453) | 볼 것 |
 |---|---|---|
 | 1 | `examples/libcyber/host_await.c` | 미완료 future, 태그, 승인 · 거부 · 취소의 최소 호스트 |
-| 2 | `src/include/cyber.h:283-306` | `CLEvalConfig`: `persist_main`, `deny_raw_ptrs`, `deny_spawn`, `deny_ffi` |
-| 3 | `src/include/cyber.h:470-569` | `CL_AWAIT` 계약: `cl_future_new` · `complete` · `pending_futures` · `next_timer` · `resume` · `abandon` |
-| 4 | `src/include/cyber.h:571-598`, `:963-976` | interrupt · fuel · 스택 · 메모리 한도, `cl_thread_interrupted`, `cl_vm_add_cleanup` |
-| 5 | `src/include/cyber.h:610-760` | `cl_vm_validate`, `CLCompileError`, `CLReport`의 fix, 오류 복구 |
+| 2 | `src/include/cyber.h:285-308` | `CLEvalConfig`: `persist_main`, `deny_raw_ptrs`, `deny_spawn`, `deny_ffi` |
+| 3 | `src/include/cyber.h:468-578` | `CL_AWAIT` 계약: `cl_future_new` · `complete` · `pending_futures` · `next_timer` · `wait` · `resume` · `abandon` |
+| 4 | `src/include/cyber.h:580-610`, `:972-988` | interrupt · fuel · 스택 · 메모리 한도, `cl_thread_interrupted`, `cl_vm_add_cleanup` · `cl_thread_add_cleanup` |
+| 5 | `src/include/cyber.h:612-765` | `cl_vm_validate`, `CLCompileError`, `CLReport`의 fix, 오류 복구 |
 | 6 | `src/vm.c:391-398` | `CHECKPOINT` |
-| 7 | `src/vm.zig:1235-1350` | `evalCanLeave`, `canSuspendEval`, `zAwait`(spawn 갈래 · timer 갈래 · 탈출) |
-| 8 | `src/lib.zig:322-470`, `:545` | `cl_vm_eval*` · `resume` · `abandon` · `next_timer` · `interrupt` · `validate`의 export |
-| 9 | `src/vm.zig:575-610` | `copyMainLocalSaves`, `dropMainLocalSaves`(세션 이월) |
-| 10 | `src/sema_local.zig:280`, `:411` | 지역 256개 한도, 세션의 borrow 지역 금지 |
-| 11 | `src/sema_expr.zig:831-884`, `src/sema_func.zig:971`, `src/sema_resolve.zig:262` · `714` · `946` | deny 옵션의 sema 검사 |
-| 12 | `src/compiler.zig:2419-2435` | 라이브러리 기본 로더의 모듈 표 |
-| 13 | `src/sema_hint.zig:12-135`, `:286`, `:346` | 별칭 표, `suggestMember`, `closestSym`, `editDistance` |
-| 14 | `src/parser.zig:2759`, `:3346`, `:3564` | `for x in xs`, `elif`, `#` 주석의 파서 진단 |
+| 7 | `src/vm.zig:1284-1420` | `evalCanLeave`, `canSuspendEval`, `zAwait`(spawn 갈래 · timer 갈래 · 탈출) |
+| 8 | `src/lib.zig:326-511`, `:553` | `cl_vm_eval*` · `resume` · `abandon` · `next_timer` · `wait` · `interrupt` · 한도 · `validate`의 export |
+| 9 | `src/vm.zig:621-651` | `copyMainLocalSaves`, `dropMainLocalSaves`(세션 이월) |
+| 10 | `src/sema_local.zig:280-284`, `:420` | 지역 256개 한도, 세션의 borrow 지역 금지 |
+| 11 | `src/sema_expr.zig:945` · `974-998`, `src/sema_func.zig:995`, `src/sema_resolve.zig:259` · `775` · `998-1014`, `src/sema_type.zig:1522` | deny 옵션의 sema 검사 |
+| 12 | `src/compiler.zig:2500-2530` | 라이브러리 기본 로더의 모듈 표, `is_std_module_uri` |
+| 13 | `src/sema_hint.zig:12-135`, `:296`, `:373`, `:453` | 별칭 표, `suggestMember`, `closestSym`, `editDistance`, `funcValueHint` |
+| 14 | `src/parser.zig:2760`, `:3470`, `:3688` | `for x in xs`, `elif`, `#` 주석의 파서 진단 |
 | 15 | `src/lib_test/session.zig:951` | resolver 허용 표 테스트(동작 명세) |
-| 16 | tars-agent `docs/spec/02-agent-loop.md`, `08-cyber-implementation.md`, ADR 0011 · 0016 · 0026 | 이 API를 실제로 쓰는 쪽의 계약 |
+| 16 | `src/test/modules/cy_session_failed_template.cy`, `src/compiler.zig:2797` `dropFailedExpansions` | 세션에서 실패한 템플릿 확장의 뒤처리(N-131) |
+| 17 | tars-agent `docs/spec/02-agent-loop.md`, `08-cyber-implementation.md`, ADR 0011 · 0016 · 0026 | 이 API를 실제로 쓰는 쪽의 계약 |
 
 ---
 
 ## 5. 실험
 
-예제는 `/private/tmp/claude-501/s/457574095766/scratchpad/ex/09/` 아래에 있다(`cli/` 스크립트 28개, `host/agent_host.c` ·
-`host/session_growth.c`, 실행기 `run_cli.sh`). CLI는 BRIEF의 두 바이너리(c2e4dbd0 ReleaseSafe, macOS aarch64 · Linux aarch64 musl)로,
-C 호스트는 같은 커밋에서 `zig build lib -Doptimize=ReleaseSafe`(macOS)와 `-Dtarget=aarch64-linux-musl -Dcpu=baseline`(Linux)로 만든
-`libcyber.a`에 `zig cc`로 링크해 macOS와 `alpine` 컨테이너에서 돌렸다.
+예제는 이 판에서 다시 만들었다(0.5.10 판의 scratchpad는 남아 있지 않았다). 세션 scratchpad의 `ex/09/` 아래에 있고 아래에서 `$EX/`로
+줄인다: `cli/` 스크립트 31개(`r1` ~ `r6` 7개, `m01` ~ `m20`, 탐침 `o12` · `s10_*` · `cte_budget`), `host/agent_host.c` ·
+`session_growth.c` · `time_first.c` · `n134_session.c` · `n135_host.c` · `modprobe.c`. CLI는 adade453의 ReleaseSafe 빌드(macOS aarch64,
+`--version`은 'Cyber 0.5.13-DEV build-0-local')로, C 호스트는 같은 커밋에서 `zig build lib -Doptimize=ReleaseSafe`로 만든 `libcyber.a`에
+`zig cc`로 링크해 돌렸다. 0.5.13 뒤의 동작은 f3dd45bc에서 같은 방법으로 만든 `libcyber.a`와 CLI로 비교했다. Linux(alpine, 정적 musl)는
+`r5_rawptr.cy` 하나만 다시 돌렸고 C 호스트는 Linux에서 다시 돌리지 않았다.
 
 ### 5.1 세션 호스트: validate → eval → `CL_AWAIT`
 
@@ -497,15 +544,19 @@ C 호스트는 같은 커밋에서 `zig build lib -Doptimize=ReleaseSafe`(macOS)
 
 ```c
 CLResultCode v = cl_vm_validate(vm, CL_BYTES(src));
-if (v != CL_SUCCESS) { /* CLCompileError를 결과로 */ return; }
+if (v != CL_SUCCESS) { /* CLCompileError 또는 CLReport 목록을 결과로 */ return v; }
 CLResultCode code = cl_vm_evalx(vm, CL_BYTES("main"), CL_BYTES(src), cfg, &res);
 while (code == CL_AWAIT) {
     CLFuture* list[MAX_REQ];
     size_t n = cl_vm_pending_futures(vm, list, MAX_REQ);
-    // 요청 번호가 가장 작은 것 하나만 묻는다(tars-agent ADR 0016의 방식).
-    CLFuture* f = /* list에서 cl_future_tag가 가장 작은 것 */;
+    int64_t nt = cl_vm_next_timer(vm);
+    // 요청 번호(태그)가 가장 작은 호스트 future 하나만 묻는다(tars-agent ADR 0016의 방식). 태그 0은 호스트의 것이 아니다.
+    CLFuture* f = /* list에서 cl_future_tag가 0이 아니고 가장 작은 것 */;
+    if (f == NULL) {
+        if (nt >= 0) { cl_vm_wait(vm, nt); code = cl_vm_resume(vm, &res); continue; }   // timer가 깨울 수 있다
+        cl_vm_abandon(vm); code = CL_ERROR_INTERRUPT; break;                            // 아무도 완료하지 못한다
+    }
     uint64_t tag = cl_future_tag(f);
-    if (tag == 0 || tag > (uint64_t)num_req) { cl_vm_abandon(vm); code = CL_ERROR_INTERRUPT; break; }
     int d = policy(req_path[tag - 1]);
     if (d < 0) { cl_vm_abandon(vm); code = CL_ERROR_INTERRUPT; break; }      // 취소
     if (d == 0) cl_future_complete_error(vm, f, cl_error(vm, CL_BYTES("Denied")));
@@ -514,15 +565,17 @@ while (code == CL_AWAIT) {
 }
 ```
 
-이 실험 호스트는 0.5.10의 timer 규칙을 단순화했다: 태그 0이면 바로 abandon한다. 0.5.10 계약대로라면 `cl_vm_next_timer`가 -1일 때만
-abandon하고, 아니면 그 시각까지 기다렸다 resume해야 한다. t16에서는 timer future가 목록에 없으므로 이 단순화가 드러나지 않는다.
+0.5.10 판의 실험 호스트는 "태그 0이면 바로 abandon"으로 timer 규칙을 단순화했다. 이 판의 호스트는 0.5.10 · 0.5.11 계약대로
+`cl_vm_next_timer`가 -1일 때만 abandon하고, 아니면 `cl_vm_wait`로 그 시각까지 기다렸다 resume한다. 승인을 사람에게 묻는 실제
+호스트는 호스트 future가 있는 동안에도 `cl_vm_next_timer`의 시각에 resume해 자는 fiber를 깨워야 한다(이 실험은 승인이 즉시 나서
+그 갈래가 드러나지 않는다).
 
 #### 5.1.2 출력(macOS, 실행 확인)
 
 ```
 [t0 preamble]
   eval: CL_SUCCESS
-memory_used after preamble: 2161 KiB
+memory_used after preamble: 3086 KiB
 [t1 session state]
   out: 42
   eval: CL_SUCCESS
@@ -558,16 +611,16 @@ memory_used after preamble: 2161 KiB
   compile_error kind=2 line=1 col=7 len=5 msg='Undeclared variable `total`.'
 [t7 module outside the allow table]
   validate: CL_ERROR_COMPILE
-  compile_error kind=2 line=1 col=1 len=0 msg='Failed to resolve module `os`.'
+  compile_error kind=2 has_loc=0 line=1 col=1 len=0 msg='Failed to resolve module `os`.'
 [t8 deny_raw_ptrs]
   validate: CL_ERROR_COMPILE
   compile_error kind=2 line=1 col=6 len=14 msg='Raw pointer type `Ptr[int]` is not allowed. The host disabled raw pointers for this script (`deny_raw_ptrs`).'
 [t9 deny_spawn]
   validate: CL_ERROR_COMPILE
-  compile_error kind=2 line=3 col=6 len=10 msg='`spawn` is not allowed. The host disabled threads for this script (`deny_spawn`). Use `fiber` or a `scope` block for concurrent work.'
+  compile_error kind=2 line=3 col=6 len=9 msg='`spawn` is not allowed. The host disabled threads for this script (`deny_spawn`). Use `fiber` or a `scope` block for concurrent work.'
 [t10 deny_ffi]
   validate: CL_ERROR_COMPILE
-  compile_error kind=2 line=1 col=3 len=12 msg='`#[extern]` is not allowed. The host disabled C FFI for this script (`deny_ffi`).'
+  compile_error kind=2 line=1 col=3 len=1 msg='`#[extern]` is not allowed. The host disabled C FFI for this script (`deny_ffi`).'
 [t11 fuel]
   eval: CL_ERROR_INTERRUPT
   summary: panic: Out of fuel.
@@ -580,106 +633,215 @@ memory_used after preamble: 2161 KiB
 [t15 wall clock (fuel off, interrupt after 200 ms)]
   eval: CL_ERROR_INTERRUPT
   summary: panic: Interrupted.
-  elapsed ~210 ms
+  elapsed ~205 ms
 [t16 timer and host future together]
-  CL_AWAIT pending=1 next_timer=29996334
+  CL_AWAIT pending=1 next_timer=29995667
   approve #1 /tmp/z
   out: contents of /tmp/z
   out: woke
   eval: CL_SUCCESS
+[t16b a script future without a timer]
+  CL_AWAIT pending=1 next_timer=-1
+  no host future and no timer -> cl_vm_abandon
+  eval: CL_ERROR_INTERRUPT
+  summary: panic: Abandoned while awaiting a future.
 [t17 error recovery and fixes]
   validate: CL_ERROR_COMPILE, reports=3
   #0 5:7 'Undeclared variable `s`.'
   #1 2:14 'Can not find the symbol `startsWith` in `str`. Did you mean `starts_with`?' fix[34..44]='starts_with'
   #2 4:12 'Undeclared variable `totl`.'
+[t18 a template that fails to expand, then valid input (N-131)]
+  validate: CL_ERROR_COMPILE
+  compile_error kind=2 line=1 col=8 len=8 msg='`Any` is not the type of a value. It can not be held by `Set[Any]`. It only constrains a template parameter, such as `[T Any]`.'
+[t18b]
+  out: 2
+  eval: CL_SUCCESS
 [t14 still alive]
   out: 42
   eval: CL_SUCCESS
-memory_used at end: 8285 KiB, live objects before deinit: 0
+memory_used at end: 8511 KiB
+live objects after reset: 0
 ```
 
-Linux(alpine, 정적 musl)와의 차이는 숫자 넷뿐이다: 머리말 뒤 메모리 2,043 KiB(macOS 2,161), t15 경과 202 ~ 210 ms, t16 `next_timer`
-29,995,750 ns 안팎, 끝 메모리 8,081 KiB(macOS 8,285). 출력 줄과 결과 코드는 같다. 끝 메모리가 머리말 뒤보다 6 MiB 큰 것은 시간 측정용으로
-넣은 200회 eval(5.1.3절)의 청크 누적 때문이다.
+`compile_error` 줄의 `has_loc=0`은 `CLCompileError.has_loc`이 false인 경우만 찍었다.
+
+0.5.10 판의 출력과 달라진 곳은 넷이다. (1) 머리말 뒤 메모리가 3,086 KiB다. 이 판의 머리말이 `use fs` · `use time`과 함수 하나를
+담기 때문이고, `x := 1`만 한 VM은 2,157 ~ 2,167 KiB로 0.5.10 판의 2,161 KiB와 같다(5.1.3절). (2) t9 · t10의 `len`이 9와 1이다(0.5.10
+판은 10과 12). 보고 범위가 `spawn w()` 전체에서 호출식으로, `#[extern]` 속성 전체에서 속성 머리로 바뀌었다. (3) t16b와 t18을
+더했다. (4) 끝의 살아 있는 객체 수는 `cl_vm_reset` 뒤에 센다.
 
 관찰:
 
 - t1 → t6b: 세션 지역(`total`)은 t1에서 이월되고, t5의 abandon 뒤에는 사라지며('Undeclared variable `total`.'), 함수 `bump`은 남는다.
   `cl_vm_reset_pending`은 false(reset이 아니다).
-- t3: 거부는 예외가 아니라 값이다. 스크립트의 `!else |err|`가 `error.Denied`를 받아 처리하고 eval은 `CL_SUCCESS`다(spec 02의 denied 행).
+- t3: 거부는 예외가 아니라 값이다. 스크립트의 `try` · `else |err|`가 `error.Denied`를 받아 처리하고 eval은 `CL_SUCCESS`다(spec 02의
+  denied 행).
 - t4: `scope` 블록의 두 fiber가 동시에 요청을 걸어 `pending=2`. 하나를 완료하고 resume하면 남은 것으로 다시 `CL_AWAIT`.
 - t7 ~ t10: 네 층(resolver, `deny_raw_ptrs`, `deny_spawn`, `deny_ffi`)이 모두 validate에서, 곧 실행 전에 거절한다. 문구가 원인 flag의 이름을
-  말하므로 모델은 다시 시도하지 않을 근거를 얻는다(`agent-guide.md`의 "Modules" 절이 "다시 시도하지 말라"를 말한다).
-- t11 ~ t15: 네 한도 모두 VM을 살려 둔다(t14). 끝에 살아 있는 객체 0.
-- t16: timer는 `pending`에 들어가지 않고 `next_timer`로만 보인다.
+  말하므로 모델은 다시 시도하지 않을 근거를 얻는다(`agent-guide.md`의 "Modules" 절이 "다시 시도하지 말라"를 말한다). t7의 resolver
+  거부에는 위치가 없다(`has_loc=0`. 등록부 S-10의 한 항목, 0.5.13에서도 그대로).
+- t11 ~ t15: 네 한도 모두 VM을 살려 둔다(t14). `cl_vm_reset` 뒤 살아 있는 객체 0.
+- t16: timer는 `pending`에 들어가지 않고 `next_timer`로만 보인다. 자는 fiber와 능력을 기다리는 fiber가 함께 있을 때의 값이다.
+  루트가 직접 `fs.read`를 await하면 그 순간 도는 fiber가 없어 `next_timer`는 -1이다(`cyber.h:550-558`의 설명과 같다. 이 판의
+  첫 시도에서 그렇게 나왔다).
+- t16b: 스크립트가 만든 `FutureResolver`의 future를 아무도 완료하지 않는 경우. 태그 0뿐이고 timer도 없으므로 호스트가 abandon한다.
+- t18: 실패한 선언(`Set[Any]`는 0.5.13에서 선언 자리의 오류다, N-132) 뒤의 유효한 입력이 그대로 돈다(N-131이 닫힘).
 
 #### 5.1.3 시간과 세션 증가(실행 확인)
 
-같은 호스트의 시간 측정(각 3회, 표는 범위):
+같은 호스트의 시간 측정(3회)과 `time_first.c`(새 VM 다섯 개의 첫 validate + eval):
 
 ```
-macOS: timing: cl_vm_init 0.04 ms, first validate+eval 3.60 ms
-       timing: 200 x (validate + eval) 5.52 ms
-Linux: timing: cl_vm_init 0.10 ms, first validate+eval 3.98 ms
-       timing: 200 x (validate + eval) 8.24 ms
+agent_host:  timing: cl_vm_init 0.05 ~ 0.35 ms, first eval 7.11 ~ 9.20 ms      (머리말: use fs, use time, 함수 하나)
+             timing: 200 x (validate + eval) 8.51 ~ 10.17 ms
+time_first:  cl_vm_init 0.37 ms, first validate+eval 6.11 ms, memory_used 2167 KiB
+             cl_vm_init 0.02 ms, first validate+eval 4.27 ms, memory_used 2167 KiB
+             cl_vm_init 0.01 ms, first validate+eval 4.13 ms, memory_used 2167 KiB
+             cl_vm_init 0.01 ms, first validate+eval 4.11 ms, memory_used 2167 KiB
+             cl_vm_init 0.01 ms, first validate+eval 4.09 ms, memory_used 2167 KiB
 ```
+
+0.5.10 판의 기록은 macOS에서 `cl_vm_init` 0.04 ms, 첫 validate + eval 3.60 ms, 200쌍 5.52 ms였다(Linux 0.10 ms · 3.98 ms · 8.24 ms).
+기계의 부하가 달라 직접 견줄 수는 없지만, 한 쌍의 비용이 28 µs에서 43 ~ 51 µs로 는 방향은 MIR을 거치는 컴파일(3.8절)과 맞는다.
 
 `session_growth.c`는 `persist_main` 세션에서 한 줄 eval을 1,000번 하며 `cl_vm_memory_used` 증가를 잰다.
 
 ```
-'y := total + 1' x10: memory_used +105 KiB
-'y := total + 1' x100: memory_used +1092 KiB
-'y := total + 1' x1000: memory_used +10895 KiB
-'total += 1' x10: memory_used +106 KiB
-'total += 1' x100: memory_used +1071 KiB
-'total += 1' x1000: memory_used +10912 KiB
+memory_used after the first eval: 2157 KiB
+'y := total + 1' x10: memory_used +118 KiB
+'y := total + 1' x100: memory_used +1125 KiB
+'y := total + 1' x1000: memory_used +11220 KiB
+memory_used after the first eval: 2157 KiB
+'total += 1' x10: memory_used +118 KiB
+'total += 1' x100: memory_used +1121 KiB
+'total += 1' x1000: memory_used +11179 KiB
 ```
 
-Linux는 같은 모양이다(x1000에서 10,895 KiB · 10,790 KiB). eval당 약 10.6 ~ 10.9 KiB이고, `project_memory_limit.md`가 0.4.x에서 잰
-9.6 KB(`x := 1`)보다 조금 크다. 에이전트 세션 한 번이 수백 턴이면 수 MiB이고, 3.4절대로 메모리 한도의 스크립트 몫을 갉아먹는다.
+eval당 약 11.2 KiB다. 0.5.10 판은 10.6 ~ 10.9 KiB(x1000에서 +10,895 · +10,912 KiB), `project_memory_limit.md`가 0.4.x에서 잰 값은
+9.6 KB(`x := 1`)였다. 릴리스마다 조금씩 는다. 에이전트 세션 한 번이 수백 턴이면 수 MiB이고, 3.4절대로 메모리 한도의 스크립트 몫을
+갉아먹는다(등록부 S-7, 열림).
+
+#### 5.1.4 세션의 힙 값 전역(실행 확인, N-134 · N-135)
+
+이 판에서 새로 돌린 실험이다. `n134_session.c`는 deny 없이 `persist_main`만 켠 세션에서 전역을 선언하고 다음 eval에서 쓴다.
+
+```
+> global names []str = {'alpha-' + str(1), 'beta-' + str(2)}
+  code=0
+> print(names[0])
+```
+
+0.5.13의 `libcyber.a`에서는 둘째 eval에서 호스트 프로세스가 SIGSEGV로 끝난다(종료 139, 출력은 위가 전부). CLI REPL에 같은 두 줄을
+넣으면 'Segmentation fault at address 0xaaaaaaaaaaaaaaa6' 뒤 종료 134다(0.5.10 바이너리도 같다). eval이 끝날 때 전역을 소멸하고 다음
+eval이 해제된 리스트를 읽기 때문이다. f3dd45bc(0.5.13 뒤)의 라이브러리는 같은 프로그램이 끝까지 돈다.
+
+```
+> print(names[0])
+  out: alpha-1
+  code=0
+> names << 'gamma-' + str(3)
+  code=0
+> print(names)
+  out: {'alpha-1', 'beta-2', 'gamma-3'}
+  code=0
+```
+
+`n135_host.c`는 호스트 모듈 `cap`의 전역 `global names []str = {...}`을 함수 `cap.first()`로 읽는다. 0.5.13에서는 `use cap` 다음
+eval의 `print(cap.first())`에서 같은 segfault다. f3dd45bc에서는 읽히고, 세션의 panic 뒤에는 다음처럼 된다.
+
+```
+> panic('boom')
+  code=3
+  summary: panic: boom
+> print(cap.first())
+  code=3
+  summary: panic: Cannot use the global `names`: an earlier panic freed its value. Declare it again, and the functions that use it.
+> use cap
+print(cap.first())
+  code=3
+  summary: panic: Cannot use the global `names`: an earlier panic freed its value. Declare it again, and the functions that use it.
+```
+
+세션이 아닌 VM(`persist_main` 없음)도 같은 자리가 열려 있다. 불러온 모듈의 힙 값 전역은 그 모듈을 올린 eval이 끝나면 소멸하고,
+같은 VM의 둘째 eval이 `use`로 다시 닿으면 0.5.13에서 SIGSEGV다(등록부 N-135의 0.5.13 쪽 판정, 재현
+`docs/study/repro/n135_module_global_next_eval_host.c`. 이 장에서는 다시 돌리지 않고 등록부의 실행 확인을 옮긴다).
+
+판정. 등록부 N-134(전역의 소멸 순서와 세션 전역)는 0.5.13에서 열려 있고 0.5.13 뒤 `79662d1f`가 닫았다. 등록부 행은 증상을 "REPL의
+다음 입력이 'Double free'"로 적었는데, 원소가 힙 값인 리스트에서는 panic이 아니라 호스트 segfault다. N-135(불러온 모듈의 힙 값 전역은
+panic 뒤 `cl_vm_reset` 전까지 못 씀)는 그 수정이 남긴 한계라서 f3dd45bc에서 재현되고, 0.5.13에서는 같은 자리가 더 나쁜 꼴(해제된
+메모리 읽기)이다. 문구가 권하는 "Declare it again"은 호스트 모듈의 전역에는 통하지 않는다(`use`를 다시 해도 초기화하지 않는다).
+
+에이전트 루프에 주는 뜻은 둘이다. 첫째, 0.5.13 세션에서 `global`에 힙 값을 두는 스크립트는 deny 셋과 무관하게 호스트를 죽일 수
+있다. 모델이 "턴 사이에 남길 값"을 최상위 지역 대신 `global`로 쓰면 닿는다. 최상위 지역의 이월(3.2절)은 이 문제가 없다. 둘째,
+능력 모듈의 소스에 힙 값 전역(캐시 표 등)을 두면 안 된다. tars-agent 저장소에서는 `global`을 쓰는 호스트 모듈 소스를 찾지 못했다(`rg`로 확인,
+스파이크의 `fs_src` · `proc_src`는 바인딩과 래퍼뿐이다). 숫자 전역과 리터럴 그대로인 `str` 전역은 0.5.13 REPL에서 문제없이 이어진다
+(실행 확인).
+
+#### 5.1.5 unwind 중의 panic이 VM을 못 쓰게 만든다(실행 확인, N-143)
+
+3.1절의 "실패는 모두 결과"와 3.4절의 "panic 뒤 VM 재사용"은 unwind가 끝까지 간다는 전제에 선다. 이 판의 재검증에서 07장 쪽이
+찾은 N-143이 그 전제를 깬다. 멈춘 fiber를 cancel할 때 그 fiber가 쥔 값의 `@deinit`이 panic하는 프로그램을 내장 VM(`cy.VM`)으로
+돌린 것이다(`docs/study/repro/n143_cancel_deinit_panic_host.cy`, 0.5.13 ReleaseSafe CLI).
+
+```
+code=4 summary=[panic: deinit
+
+]
+thread 75473586 panic: Panic during unwinding. TODO: Abort.
+Cannot print stack trace: stack tracing is disabled
+```
+
+종료 코드는 134다. 첫 eval의 결과 코드가 `CL_ERROR_PANIC`(3)이 아닌 4(`CL_ERROR_UNKNOWN`, `cyber.h:42-52`)로 나오고, 같은 VM의 다음 eval이 panic하면
+('panic('second')') 'Panic during unwinding. TODO: Abort.'로 호스트 프로세스가 abort한다. 셋째 eval에는 닿지 못한다. deny 셋으로
+막히지 않는다(`fiber` · `@deinit` · `panic`은 모두 세션 스크립트가 쓸 수 있다). 에이전트 호스트에는 "`CL_ERROR_UNKNOWN`을
+받으면 그 VM을 다시 쓰지 않고 새로 만든다"가 지금의 방어다. tars-agent의 세션당 프로세스 하나(ADR 0004)는 이런 경로의 피해를 세션 하나로
+묶는다.
 
 ### 5.2 옛 "규칙 5"류 실험의 재실행
 
-옛 09장 2.5절의 "안전 부분집합" 규칙 13개 중 다수는 런타임 결함 때문에 생긴 임시 규칙이었다. 당시 재현 스크립트를 0.5.10에서 다시
-돌렸다(CLI, 실행 확인). 출력의 경로 접두사는 줄였다.
+옛 09장 2.5절의 "안전 부분집합" 규칙 13개 중 다수는 런타임 결함 때문에 생긴 임시 규칙이었다. 당시 재현 스크립트를 같은 모양으로
+다시 만들어 0.5.13에서 돌렸다(CLI, macOS, 실행 확인). 출력의 경로 접두사는 줄였다.
 
-| 스크립트 | 0.4.2(옛 장의 기록) | 0.5.10 macOS · Linux | 고친 릴리스 |
+| 스크립트 | 0.4.2(옛 장의 기록) | 0.5.13 macOS | 고친 릴리스 |
 |---|---|---|---|
 | `r1_loc256.cy` 지역 256개 | `0` | `0`(rc=0) | |
 | `r1_loc257.cy` 지역 257개 | 'integer does not fit in destination type' 컴파일러 panic(F-08) | 'CompileError: Too many local variables. A function can have at most 256 locals, including hidden temporaries.' rc=1 | 0.4.4 `04096230` |
 | `r2_lit70000.cy` 70,000바이트 리터럴 | `4464`(조용한 오답, F-24) | 'CompileError: String literal too long. A string literal can have at most 65535 bytes. Split it and join the parts at runtime.' rc=1 | 0.4.4 `10f8290b` |
 | `r3_cte.cy` `const`의 `+=` | `15`, `5`(조용한 오답, F-20) | `15`, `15` | 0.4.4 `02f39e67` |
 | `r4_overload.cy` `show(float)` 뒤 `show(int)` | `float`(F-21) | `int` | 0.4.4 `cf4aa84a` |
-| `r5_rawptr.cy` `as[Ptr[int]] 8` 역참조(CLI, deny 없음) | 'Segmentation fault at address 0x8' | 같다. 아래 | 임베딩은 0.4.4 `deny_raw_ptrs`(5.1 t8) |
+| `r5_rawptr.cy` `as[Ptr[int]] 8` 역참조(CLI, deny 없음) | 'Segmentation fault at address 0x8' | 같다(rc=134). 아래 | 임베딩은 0.4.4 `deny_raw_ptrs`(5.1 t8) |
 | `r6_bigbody.cy` 12,000줄 `while` 본문 | 런타임 크래시(F-09) | 'CompileError: Function body too large. A jump can span at most 32767 bytecode slots. Move part of the body into another function.' rc=1 | 0.4.4 |
 
-`r5_rawptr.cy`의 0.5.10 출력(macOS, rc=134):
+`r5_rawptr.cy`의 0.5.13 출력(macOS, rc=134):
 
 ```
 Segmentation fault at address 0x8
 Cannot print stack trace: stack tracing is disabled
-thread 28192268 panic: integer does not fit in destination type
+thread 74616482 panic: integer does not fit in destination type
 Cannot print stack trace: stack tracing is disabled
 ```
 
-Linux도 rc=134이고 스레드 번호가 다르며 셸이 `Aborted`를 덧붙인다. CLI에는 `deny_raw_ptrs`를 켤 길이 없으므로 이것은 의도된 동작이다
-(CLI는 신뢰하는 스크립트를 돌린다). 다만 세그폴트 처리기 뒤에 두 번째 panic('integer does not fit in destination type')이 이어지는 것은
-처리기 자체의 결함으로 보인다(8절).
+Linux(alpine, 정적 musl, 0.5.13)는 같은 네 줄에 스레드 번호가 `thread 1`이고 종료 코드가 139다(이 판에서 다시 돌림. 0.5.10 판은 이
+자리에 134라고 적었는데, 등록부 S-3의 "musl 정적 빌드는 139"가 이번 실행과 맞는다). CLI에는 `deny_raw_ptrs`를 켤 길이 없으므로 이것은
+의도된 동작이다(CLI는 신뢰하는 스크립트를 돌린다). 다만 세그폴트 처리기 뒤에 두 번째 panic('integer does not fit in destination
+type')이 이어지는 것은 처리기 자체의 결함으로 보이고 0.5.13에서도 그대로다(8.7절, 등록부 S-3).
 
-`r6_bigbody.cy`와 `r2_lit70000.cy`의 진단은 위치를 두 번 찍는다. 두 번째는 라벨 없이 `1:1`(main 블록 전체)을 가리킨다. 의미 있는
-문맥인지 확인하지 못했다.
+0.5.10에서 `r6_bigbody.cy`의 진단은 위치를 두 번 찍었다(둘째는 라벨 없이 `1:1`, main 블록 전체). 0.5.13은 `while` 줄(`3:1`) 하나만
+찍는다(같은 파일을 0.5.10 바이너리로 돌리면 둘째 위치가 다시 나온다. 등록부 S-10의 이 항목은 닫혔다). `r2_lit70000.cy`도 위치가
+하나다. 리스트 · 맵 · `Set` 리터럴의 65535바이트 한도는 0.5.13에서 없어졌지만(N-127, 큰 리터럴은 힙 `[]T`로) 문자열 리터럴 하나의
+한도는 그대로다.
 
 결론: 옛 규칙 3 ~ 8과 11 ~ 13("언젠가 런타임이 고치면 풀릴 임시 규칙")은 모두 풀렸다. 한계는 사라진 것이 아니라 "조용한 오답이나
 호스트 crash"에서 "고치는 법을 말하는 컴파일 오류"로 바뀌었다. 이것이 0.4.x의 전형적인 수정 방식이다(설계 원칙 7: 구멍은 경고 단계 없이
 바로 오류).
 
-| 옛 규칙 | 0.5.10 상태 |
+| 옛 규칙 | 0.5.13 상태 |
 |---|---|
 | 1 `print`는 함수, 버리는 값은 `_ =` | 유지(언어 규칙) |
 | 2 값 타입 위주, `move` · `&` · `^T` 피하기 | 유지(`agent-guide.md` Principles, tars-agent 부분집합). 0.4.17의 last-use move로 `move`를 적을 일이 줄었다 |
 | 3 제너레이터 금지(F-01 ~ F-03) | 해제 가능. F-01 · F-02 · F-03 0.4.3 수정 |
-| 4 `spawn` · `await` 금지 | 임베딩은 `deny_spawn`으로 강제(0.4.11). `await`는 능력 래퍼가 감춘다 |
-| 5 지역 256 · 리터럴 65535 · 긴 본문 | 컴파일 오류로 바뀜(위 표) |
+| 4 `spawn` · `await` 금지 | 임베딩은 `deny_spawn`으로 강제(0.4.11, 0.5.13의 `s.spawn`도 같은 검사에 걸린다). `await`는 능력 래퍼가 감춘다 |
+| 5 지역 256 · 리터럴 65535 · 긴 본문 | 컴파일 오류로 바뀜(위 표). 0.5.11이 식 · 문장 중첩 256단, 소스 16 MiB 같은 나머지 컴파일러 한계도 오류로 바꿨다 |
 | 6 오버로드 금지(F-21) | 해제(0.4.4) |
 | 7 `const`의 복합 대입(F-20) | 해제(0.4.4) |
 | 8 `as[Ptr[T]]` · `use c` · `use os` | `deny_raw_ptrs` · `deny_ffi` · resolver · 기본 로더로 강제 |
@@ -691,10 +853,11 @@ Linux도 rc=134이고 스레드 번호가 다르며 셸이 `Aborted`를 덧붙�
 
 ### 5.3 모델의 흔한 실수와 진단(실행 확인)
 
-tars-agent 회차에서 되풀이된 실수와 이 장이 더한 몇 가지를 CLI로 돌렸다. 첫 줄만 싣는다. macOS와 Linux 출력은 경로 접두사를 빼면
-같다(파일 20개).
+tars-agent 회차에서 되풀이된 실수와 이 장이 더한 몇 가지를 0.5.13 CLI로 다시 돌렸다(macOS, 파일 20개). 첫 줄만 싣는다. 스무 개의
+첫 줄이 모두 0.5.10 판과 글자까지 같다. `m11`은 error set 선언(`type FsError error:`와 `case` 줄), `m12`는 newtype(`type UserId(int)`)
+을 쓴다.
 
-| 파일 | 모델이 쓴 꼴 | 0.5.10 진단 첫 줄 | 고칠 꼴을 말하는가 |
+| 파일 | 모델이 쓴 꼴 | 0.5.13 진단 첫 줄 | 고칠 꼴을 말하는가 |
 |---|---|---|---|
 | `m01` | `for x in xs:` | 'ParseError: Expected `:` or `|x|:`. A `for` loop is written `for xs |x|:` or `for 0..n |i|:`, not `for x in xs:`.' | 예 |
 | `m02` | `elif n == 3:` | 'ParseError: `elif` is not a keyword. Write `else cond:`, not `elif cond:`.' | 예 |
@@ -723,17 +886,20 @@ tars-agent 회차에서 되풀이된 실수와 이 장이 더한 몇 가지를 C
 
 ### 5.4 측정 요약
 
-| 측정 | macOS | Linux | 차이의 원인 |
+| 측정 | 0.5.13(macOS) | 0.5.10 판의 기록(macOS) | 달라진 것 |
 |---|---|---|---|
-| CLI 예제 28개 | 출력 · 종료 코드 같음 | 같음 | `r5`의 스레드 번호, 셸의 `Aborted` 줄 |
-| C 호스트 17턴 | 출력 같음 | 같음 | 메모리 KiB, 타이머 ns, 경과 ms |
-| 세션 증가 x1000 | +10,895 / +10,912 KiB | +10,895 / +10,790 KiB | 할당자 크기 클래스로 추정(확인 안 함) |
+| CLI 예제 `r1` ~ `r6`, `m01` ~ `m20` | 27개 모두 진단 첫 줄 · 종료 코드가 0.5.10 판과 같음 | 같음 | `r2` · `r6`의 둘째 위치가 없어짐, `r5`의 스레드 번호 |
+| C 호스트 | 22턴. 0.5.10 판의 17턴은 출력 줄과 결과 코드가 같음 | 17턴 | 머리말 뒤 메모리(머리말이 다름), t9 · t10의 `len`, 타이머 ns, 경과 ms |
+| 세션 증가 x1000 | +11,220 / +11,179 KiB | +10,895 / +10,912 KiB | eval당 약 0.3 KiB 늚 |
+| 세션 전역(5.1.4절) | 호스트 segfault | (돌리지 않았다. 0.5.10 CLI REPL은 이번에 돌려 같은 segfault) | 0.5.13 뒤 고침 |
 
-hyperfine 측정은 다른 에이전트가 돌던 부하(load average 약 10) 아래서 했으므로 절대값보다 자릿수만 본다.
+Linux는 `r5_rawptr.cy`만 다시 돌렸다(종료 139). 0.5.10 판은 CLI 예제 28개와 C 호스트가 Linux(alpine, musl)에서 같은 출력이었다고
+적었고, 이 판에서는 그것을 다시 확인하지 않았다. hyperfine과 호스트 시간 측정은 다른 작업이 돌던 부하(load average 20 ~ 100) 아래서
+했으므로 절대값보다 자릿수만 본다.
 
 ---
 
-## 6. 0.4.2 → 0.5.10: 무엇이 왜 바뀌었나
+## 6. 0.4.2 → 0.5.13: 무엇이 왜 바뀌었나
 
 | 릴리스 | 바뀐 것 | 왜(근거) |
 |---|---|---|
@@ -750,6 +916,10 @@ hyperfine 측정은 다른 에이전트가 돌던 부하(load average 약 10) �
 | 0.4.23 | `deny_ffi` | 표준 모듈이 아닌 chunk의 `#[extern]` · `use c` · 중첩 `cy.VM`(`project_deny_ffi.md`) |
 | 0.5.4 · 0.5.5 | newtype, typed error set | 설계 원칙 6: 조용히 틀리는 코드를 컴파일 오류로 |
 | 0.5.10 | lazy function bodies, `cl_mod_lazy_bodies`, timer와 `cl_vm_next_timer`, `Scope.timeout`, `retry` 모듈 | 시작 비용을 0.4.3 수준으로. 능력 호출 묶음에 시한을 거는 꼴 |
+| 0.5.11 | 기본 로더의 새 표준 모듈 아홉(`encoding` `hash` `url` `glob` `term` `toml` `csv` `binary` `compress`), `cl_vm_wait` · `cl_mod_std`, fiber 안의 소켓 · `http` · 명령 대기가 fiber만 멈춤, 컴파일러 한계와 컴파일 타임 평가 예산의 오류화(O-17 · O-19 · O-20), `meta.load`의 범위 제한과 `deny_ffi`(O-14), 함수 값으로 부른 `#[bind]`의 error set 검사(O-15), spawn 스레드의 힙 값 전역은 panic(O-1 · O-2), extern 바인딩의 지연과 트램펄린 | 0.5.10 판의 이 자료(10장)가 찾은 호스트 안전 항목을 닫는다. 모듈 허용 표를 쓰는 호스트는 새 이름을 표에 더해야 한다. validate가 끝나는 시간에 상한이 생겼다 |
+| 0.5.12 | 바이트코드를 MIR(중간 IR)을 거쳐 생성 | 핫 루프 속도. `cyber.h`는 그대로이고 컴파일이 조금 느려졌다(3.8절). 04장 |
+| 0.5.13 | `s.spawn`(scope 스레드), `cl_thread_add_cleanup`, 세션에서 실패한 템플릿 확장의 뒤처리(N-131), `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 선언에서 오류(N-101 · N-102 · N-132), 클로저 타입 오류의 힌트, borrow 검사의 남은 구멍 마감, 트리 코드 생성 경로 삭제(`-Dmir` 없음) | 세션이 한 번의 실패한 입력 뒤에도 이어진다. 컴파일러 panic이던 선언을 문구 있는 오류로(설계 원칙 5 · 7) |
+| 0.5.13 뒤(`79662d1f` · `f3dd45bc`, 릴리스 전) | 세션의 힙 값 전역이 세션 끝까지 삶, 전역의 역순 소멸(N-134), 순환 panic 전에 spawn 스레드를 멈춤(N-124) | 5.1.4절. 0.5.13에서는 열려 있다 |
 
 옛 09장의 판단 셋을 다시 본다.
 
@@ -760,26 +930,40 @@ hyperfine 측정은 다른 에이전트가 돌던 부하(load average 약 10) �
   프로세스 경계를 두고, 그 안에서는 VM 재사용"이다.
 - "길 1(동기 호스트 함수)로 시작하고 모자란 증거가 쌓이면 길 2"(옛 2.3절): 반대로 갔다. 길 2를 먼저 구현했고 tars-agent는 길 1을 버렸다.
   이유는 증거가 아니라 제어 방향이었다(3.5절 표).
-- "안전 부분집합 규칙"(옛 2.5절): 임시 규칙은 사라졌고, 항구적 규칙은 Cyber 쪽 `docs/agent-guide.md`(23,643바이트, `cyber doc --for-agents`로
-  실행 파일에서 나옴)가 맡는다. 안내의 예제는 cli-test가 모두 실행한다.
+- "안전 부분집합 규칙"(옛 2.5절): 임시 규칙은 사라졌고, 항구적 규칙은 Cyber 쪽 `docs/agent-guide.md`(0.5.13에서 30,226바이트,
+  `cyber doc --for-agents`의 출력은 31,816바이트. 0.5.10 판에서는 23,643바이트였다)가 맡는다. 안내의 예제는 cli-test가 모두 실행한다.
+  안내가 석 릴리스 사이 약 28% 는 것은 1.1절의 "CodeAct의 고정비"가 언어의 표면과 함께 자란다는 뜻이고, tars-agent는 안내에
+  무엇을 더할지를 크기 목표와 함께 정하기로 했다(`docs/TODO.md` 59행).
 
 ---
 
-## 7. 로드맵(0.5.10 기준의 현재 계획)
+## 7. 로드맵(0.5.13 기준의 현재 계획)
 
 옛 09장의 단계별 흡수 로드맵(0 ~ 7단계)은 0.4.x 동안 대부분 끝났다. 지금의 계획은 세 출처에 흩어져 있다: 매뉴얼의 Planned 표시
-(`project_planned_features.md`), `HANDOFF.md`의 남은 작업, tars-agent `docs/TODO.md`의 cyber 쪽 줄기(C). 에이전트 루프에 닿는 것만
-모은다.
+(`project_planned_features.md`), `HANDOFF.md`(2026-12-22)의 다음 할 일 · 사용자 결정 대기, tars-agent `docs/TODO.md`의 cyber 쪽 줄기(C).
+에이전트 루프에 닿는 것만 모은다.
+
+### 7.0 0.5.10 판의 로드맵에서 이뤄진 것
+
+| 0.5.10 판의 항목 | 0.5.13 상태 |
+|---|---|
+| 시작 비용 후보 `initBindLib`의 TinyCC(실행마다 약 1.1 ms) | 0.5.11에서 끝남. 표준 모듈의 extern은 처음 부를 때 묶고 흔한 서명은 내장 트램펄린으로 부른다 |
+| 진단: 'Function body too large.' 류의 둘째 위치 | 0.5.13에서 위치가 하나(5.2절, 실행 확인) |
+| 10장의 호스트 안전 항목(`meta.load`, 함수 값 `#[bind]`의 error set, spawn과 전역, cte 예산) | 0.5.11에서 닫힘(6절) |
+| 코드 생성의 상수 배 비효율(04장) | 0.5.12의 MIR이 레지스터를 수명으로 배정하고 복사를 합친다. 트리 경로는 0.5.13에서 삭제 |
+| 스레드를 구조화하는 수단 | 0.5.13의 `s.spawn`. 세션은 `deny_spawn`이라 직접 쓰지는 않는다 |
+| Networking 예제 범주 | 끝남(`HANDOFF.md`). 다음 범주(Text 또는 Data)는 사용자 결정 대기 |
 
 ### 7.1 언어(남기는 Planned)
 
-| 항목 | 상태 | 에이전트 루프와의 관계 |
+| 항목 | 상태(0.5.13) | 에이전트 루프와의 관계 |
 |---|---|---|
-| Optional chaining `a?.b?.c` | Planned | JSON 같은 중첩 데이터. 모델이 Python의 `.get()` 사슬 대신 쓸 꼴 |
-| Named parameters · arguments | Planned | 인자가 많은 능력 호출의 가독성. tars-agent spec 03의 "생략할 수 있는 인자의 모양"과 이어진다 |
-| 더 많은 `Sendable` 타입 | 일부 구현(0.5.9: 슬라이스 · 레코드) | 세션은 `deny_spawn`이라 직접 관계는 약하다 |
+| Optional chaining `a?.b?.c` | 구현됨(0.5.3, `project_optional_chaining.md`. `a?.b` 실행 확인). 0.5.10 판이 Planned로 적은 것은 틀렸다 | JSON 같은 중첩 데이터. 모델이 Python의 `.get()` 사슬 대신 쓸 꼴 |
+| Named parameters · arguments | Planned(매뉴얼 `docs/docs.md`의 표시 그대로) | 인자가 많은 능력 호출의 가독성. tars-agent spec 03의 "생략할 수 있는 인자의 모양"과 이어진다 |
+| 더 많은 `Sendable` 타입 | 일부 구현(0.5.9: 슬라이스 · 레코드, 0.5.11: `Map`). `Array[T]` 등은 Planned | 세션은 `deny_spawn`이라 직접 관계는 약하다 |
 | Destructure import `use { cos, pi } from 'math'` | Planned | `from` 문맥 키워드 결정이 남음 |
-| effect R 채널(context) | 설계 문서 없음 | 8.4절. "이 스크립트가 쓸 수 있는 능력"을 타입에 싣는 방향 |
+| effect R 채널(context) | 설계 문서 없음. 지금은 서비스 trait + `Env` struct 관용구(A안), `HANDOFF.md` 사용자 결정 대기 | 8.2절. "이 스크립트가 쓸 수 있는 능력"을 타입에 싣는 방향 |
+| numpy 같은 배열 모듈 | 언어 준비만 끝남(2026-12-21). 용도 · 차원 · 이름은 0.6 이후로 미룸 | 데이터 과제의 계산 표면 |
 
 빼기로 한 것 가운데 이 장과 관계있는 것: "Sandbox 모드(전역 · 수동 메모리를 막는 언어 모드)"는 언어 모드가 아니라 호스트 임베딩 옵션
 (`deny_*`, 허용 표, 한도)으로 대신하기로 했다(사용자 결정 2026-11-24). `error` payload도 뺐다: 실패의 내용은 struct · choice를 돌려주거나
@@ -789,24 +973,31 @@ hyperfine 측정은 다른 에이전트가 돌던 부하(load average 약 10) �
 
 | 항목 | 출처 | 메모 |
 |---|---|---|
-| `os`를 호스트 콜백으로(방향 D) | tars-agent ADR 0026, TODO C3 | 모델은 익숙한 `os.*`를 쓰고 호출은 게이트를 지난다. `exit` · `chdir`처럼 호스트가 받으면 안 되는 함수의 분리가 설계 과제 |
-| 능력 결과를 닫힌 error set으로 | tars-agent TODO, `HANDOFF.md` | 바인딩 `Future[E!T]`와 래퍼를 같은 집합으로. 이름은 `os.Error` 어휘에 맞춤. `cl_future_complete_error`는 집합 밖 이름이면 false(0.5.7) |
-| `retry` 모듈을 세션 허용 표에 열지 | tars-agent TODO 61행 | 대기가 `time.sleep`이라 fiber 밖에서는 세션 VM 스레드를 막는다. 스텝 시간 제한과 맞는지 |
-| 세션 청크 회수 | `project_memory_limit.md` | eval당 약 11 KiB(5.1.3절). 도달성 분석이 필요 |
-| 시작 비용 남은 후보 | `project_startup_compile_cost.md`, `HANDOFF.md` | `initBindLib`의 TinyCC(실행마다 약 1.1 ms), core · std 파싱 캐시, `semaCancelPad` · `ct_inline.evalStmts` |
+| `os`를 호스트 콜백으로(방향 D) | tars-agent ADR 0026, TODO C3 | 모델은 익숙한 `os.*`를 쓰고 호출은 게이트를 지난다. `exit` · `chdir`처럼 호스트가 받으면 안 되는 함수의 분리가 설계 과제. 0.5.11부터는 `hash` · `glob` · `term`이 `os`에 기대므로 `os`를 공급하면 이 셋이 함께 열린다(3.3절) |
+| 능력 결과를 닫힌 error set으로 | tars-agent TODO 63행, `HANDOFF.md` 사용자 결정 대기 | 바인딩 `Future[E!T]`와 래퍼를 같은 집합으로. 이름은 `os.Error` 어휘에 맞춤. `cl_future_complete_error`는 집합 밖 이름이면 false(0.5.7), 함수 값으로 불러도 검사한다(0.5.11) |
+| 새 표준 모듈을 세션 허용 표에 열지 | tars-agent TODO 58행 | 순수 계산이라 후보인 것: `csv` · `toml` · `encoding` · `url` · `binary` · `compress`. `retry`는 대기가 `time.sleep`이라 fiber 밖에서는 세션 VM 스레드를 막는다 |
+| 세션의 힙 값 전역 | N-134(0.5.13 뒤 고침), N-135(열림) | 5.1.4절. 0.5.13 기준 호스트는 스크립트의 `global`을 안내에서 막거나 다음 릴리스를 기다린다. 그 뒤에도 panic 뒤의 모듈 전역은 `cl_vm_reset`까지 못 쓴다 |
+| 세션 청크 회수 | `project_memory_limit.md`, S-7 | eval당 약 11 KiB(5.1.3절). 도달성 분석이 필요 |
+| 백엔드 서버(세 번째 용도) | `project_backend_server.md`, `HANDOFF.md` 사용자 결정 대기 | 시작 시점, `http` 서버 모듈 위치, netpoller 시기. 에이전트 루프와는 `cl_vm_wait` · fiber 대기의 호스트 계약을 나눠 쓴다 |
+| `s.spawn`의 남은 한계 | `project_scope_spawn.md` N-122 절 | 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도 블록 뒤 코드가 돈다. `deny_spawn` 세션에는 닿지 않는다 |
+| 시작 비용 남은 후보 | `project_startup_compile_cost.md`, `HANDOFF.md` | core · std 파싱 캐시, `semaCancelPad` · `ct_inline.evalStmts`. MIR 2단계 잔여의 컴파일 시간(`setSiteLayout` · `Type.size` · 합치기) |
 | 바이트코드 캐시 | F-54(열림, 낮음) | 호스트 함수 주소가 바이트코드에 박혀 직렬화가 어렵다. lazy bodies 다음 단계 후보 |
+| CI macOS x64 Debug 시험의 간헐적 멈춤 | `HANDOFF.md` | 0.5.9 · 0.5.13 릴리스 run에서 30분 넘게. 멈춘 시험 이름을 모른다. 릴리스 판정의 신뢰도에 닿는다 |
 
 ### 7.3 진단
 
 | 항목 | 출처 | 메모 |
 |---|---|---|
-| 삼항 · 지역 이름 오타 | 이 장의 5.3절 | 고칠 꼴이 없는 둘 |
+| 삼항 · 지역 이름 오타 | 이 장의 5.3절 | 고칠 꼴이 없는 둘. 0.5.13에서도 그대로 |
 | 'Expected exclusive access. There is another active borrow to `self`.' | tars-agent TODO 39행 | 고치는 법을 말하지 않는다. 다음 회차에 나오면 요청 |
+| `main`이 돌려준 오류의 trace 위치 | 등록부 O-12, `HANDOFF.md` 사용자 결정 대기 | `fn main() -> !void` 안의 `!`가 실패하면 trace가 그 줄이 아니라 `main` 선언 줄(`5:1`)을 가리킨다(실행 확인, 8.7절) |
 | 오류 모아 받기 · 힌트를 모델에게 넘길지 | tars-agent spec 02 열린 것 1 | 켠 회차와 끈 회차를 같은 과제로 비교해 정하기로 함 |
 
 ### 7.4 평가
 
 tars-agent의 평가(과제 20개 × 3회, CodeAct 대 direct)가 이 로드맵 전체의 판정자다. 평가가 돌기 전까지 3.7절의 숫자는 과제 셋의 감이다.
+CodeAct 비교의 최신 회차는 여전히 0.4.18이고, 0.5.13으로 다시 돌릴지는 제공자 비용 때문에 결정 대기다(tars-agent TODO 60행). 그래서
+0.5.x의 언어 변경(error set, newtype, borrow 검사 확대, `|&&x|`)이 모델의 오류 수를 어느 쪽으로 움직였는지는 아직 재지 못했다.
 
 ---
 
@@ -822,7 +1013,9 @@ tars-agent의 평가(과제 20개 × 3회, CodeAct 대 direct)가 이 로드맵 
 
 ### 8.2 deny-list의 완전성과 capability
 
-`deny_*`는 deny-list이고 허용 표는 호스트가 따로 유지한다. 새 std 모듈마다(0.5.10의 `retry`) 호스트가 결정을 해야 한다. object-capability식
+`deny_*`는 deny-list이고 허용 표는 호스트가 따로 유지한다. 새 std 모듈마다(0.5.10의 `retry`, 0.5.11의 아홉) 호스트가 결정을 해야 한다.
+`deny_ffi`가 0.5.11에서 `meta.load`까지 맡게 된 것처럼, 새 효과가 생기면 기존 flag 가운데 하나에 얹는 식이라 flag의 이름과 막는
+것의 대응이 느슨해진다(10장의 계통 N). object-capability식
 설계라면 스크립트는 받은 값(능력 객체)으로만 세계에 닿고, 모듈 표는 필요 없다. Cyber의 R 채널(effect의 context) 구상과 합치면, "이
 스크립트가 쓸 수 있는 능력"을 함수 시그니처의 요구로 적고 호스트가 Layer로 공급하는 설계가 가능하다(`project_error_sets.md` "계기",
 `HANDOFF.md`의 R 채널 항목). 지금은 서비스 trait + `Env` struct 관용구(A안)다. 연구 질문: 암시적 context 파라미터(B안)가 error set의
@@ -834,7 +1027,10 @@ tars-agent의 평가(과제 20개 × 3회, CodeAct 대 direct)가 이 로드맵 
 것이다(상태가 사라지는 쪽으로 실패한다). 연구 질문: (a) 이월된 지역의 타입이 바뀌는 재선언(새 선언이 이긴다)이 앞 eval의 함수가 쥔
 값과 어떻게 상호작용하는가. 앞 청크의 함수가 옛 타입의 전역을 읽는 경우가 있는가(이 장에서 확인하지 않음). (b) 청크 회수: 어떤 청크가
 도달 가능한지(남은 값의 타입 · 함수 포인터 · stack trace의 디버그 표)를 정하는 분석은 GC의 root 계산과 같은 구조다. 세션 eval마다 11 KiB는
-수백 턴에서 무시할 수 있지만 장기 세션 데몬(tars-agent의 agentd)에서는 아니다.
+수백 턴에서 무시할 수 있지만 장기 세션 데몬(tars-agent의 agentd)에서는 아니다. (c) 세션의 전역. 0.5.13에서 힙 값 `global`은
+둘째 eval에서 해제된 메모리를 읽고(5.1.4절, N-134), 고친 뒤에도 panic이 힙을 비우면 모듈 전역은 초기화 표시(`rt_inited`)만 남은
+채 값이 없다(N-135). "panic은 힙을 통째로 비운다"는 싼 복구 방식과 "전역은 eval을 넘어 산다"가 부딪히는 자리이고, 최상위 지역은
+이월 기록을 지우는 것으로 풀었지만 전역에는 "다시 초기화"라는 답이 아직 없다.
 
 ### 8.4 모델의 학습 비용을 무엇으로 재는가
 
@@ -853,17 +1049,33 @@ direct 모드와 Python CodeAct를 대조군으로 두고, Cyber CodeAct의 "컴
 ### 8.6 재현성
 
 같은 스크립트의 fuel 소비와 출력이 버전 사이에 안정적이어야 하는가. `random`의 같은 시드 수열은 매뉴얼의 약속이고(알고리즘을 바꾸면
-릴리스 노트 호환성 절에 적는다), lazy bodies는 컴파일 결과를 바꾸지 않지만 fuel 소비는 바이트코드 모양에 묶여 있다. 세션 재생(옛 장의
+릴리스 노트 호환성 절에 적는다), lazy bodies는 컴파일 결과를 바꾸지 않지만 fuel 소비는 바이트코드 모양에 묶여 있다. 0.5.12의
+MIR은 그 모양을 바꿨다. fuel이 세는 것은 역방향 점프와 호출이므로 인라인 정책(`src/inline_policy.zig`)이 달라지면 같은 스크립트의
+fuel 소비가 달라질 수 있다(코드 판독에서 온 추론. 0.5.10과 0.5.13의 소비량을 견줘 재지는 않았다). 세션 재생(옛 장의
 event sourcing)을 버린 지금은 약한 요구이지만, 평가의 재현성에는 닿는다. `time` 모듈은 능력을 거치지 않고 시계를 읽으므로(tars-agent
 ADR 0024) 세션 기록만으로는 재현되지 않는다. Starlark가 언어 의미로 보장하는 것을 Cyber는 호스트 정책으로 일부만 얻는다.
 
-### 8.7 이 장에서 찾은 결함 후보
+### 8.7 이 장에서 찾은 결함 후보와 0.5.13 판정
 
-- CLI에서 raw pointer 역참조의 세그폴트 처리 뒤 'panic: integer does not fit in destination type'이 이어진다(macOS · Linux 모두, rc=134).
-  처리기 안의 2차 panic으로 보인다. 원인은 확인하지 않았다.
-- 코드 생성 단계 오류('Function body too large.', 'String literal too long.')가 라벨 없는 두 번째 위치(`1:1`, main 블록)를 찍는다.
-- 문서 불일치: `project_embedding_agent_loop.md`와 `project_tars_agent_runtime_review.md`는 라이브러리 기본 로더의 모듈을 열넷으로 적었지만
-  0.5.10은 `retry`를 더해 열다섯이다(`src/compiler.zig:2434`). tars-agent spec 08도 열넷(0.5.8 기준)이다.
+| 항목 | 0.5.13 | 확인 |
+|---|---|---|
+| CLI에서 raw pointer 역참조의 세그폴트 처리 뒤 'panic: integer does not fit in destination type'이 이어진다. 처리기 안의 2차 panic으로 보인다(등록부 S-3) | 열림. macOS rc=134, Linux musl rc=139 | 실행 확인(5.2절). 원인은 확인하지 않았다 |
+| 코드 생성 단계 오류('Function body too large.')가 라벨 없는 둘째 위치(`1:1`)를 찍는다(S-10의 한 항목) | 닫힘. 위치가 하나다. 고친 커밋은 찾지 않았다 | 실행 확인(0.5.10 바이너리는 둘째 위치가 나옴) |
+| 지역 이름 오타에 제안 없음, 삼항에 'Expected `else`.'만(S-10) | 열림 | 실행 확인(`m19` · `m09`) |
+| resolver 거부 · 없는 모듈 오류에 위치가 없다(S-10) | 열림. `CLCompileError.has_loc`이 false(t7), CLI의 `use nosuch`는 'Import path does not exist: ...' 뒤 `in <파일>`뿐 | 실행 확인 |
+| 문장과 같은 깊이의 `.name` 줄에 'Can not infer symbol from `.upper`.'만 나온다. `print(type.of(x))`는 'Unsupported expansion of compile-time value of type: `type`.'(S-10) | 열림 | 실행 확인(`s10_chain.cy` · `s10_typeof.cy`) |
+| `main`이 돌려준 오류의 trace가 `main` 선언 줄을 가리킨다(O-12). `fn main() -> !void` 안의 `load('')!`가 실패하면 `5:1 main`, 같은 식을 최상위에 쓰면 `4:6` | 열림 | 실행 확인(`o12.cy` · `o12b.cy`) |
+| `persist_main` 세션이 eval마다 약 11.2 KiB씩 는다(S-7) | 열림(0.5.10 판 10.6 ~ 10.9 KiB) | 실행 확인(5.1.3절) |
+| 세션의 힙 값 전역이 둘째 eval에서 해제된 메모리를 읽는다(N-134의 세션 쪽) | 열림, 0.5.13 뒤 고침(`79662d1f`). 등록부 행의 증상 'Double free'는 리스트 원소가 힙 값이면 호스트 segfault다 | 실행 확인(5.1.4절, f3dd45bc 라이브러리와 비교) |
+| 불러온 모듈의 힙 값 전역(N-135) | 0.5.13에서는 해제된 메모리 읽기(세션은 둘째 eval, 세션 아닌 VM도 둘째 eval). f3dd45bc에서는 panic 뒤 'Cannot use the global `names`: an earlier panic freed its value. ...' | 실행 확인(5.1.4절) |
+| 멈춤 중 호스트의 중단 요청 유실(N-139) | 열림. `VM.stopSpawnedThreads`(`src/vm.zig:611-618`)가 interrupt 플래그를 2로 바꿨다가 값을 보지 않고 0으로 되돌린다. 그 사이의 `cl_vm_interrupt`가 지워진다 | 코드 판독. 경쟁이라 재현을 만들지 못했다 |
+| 세션에서 실패한 템플릿 확장이 다음 입력을 실패시킴(N-131) | 닫힘 | 실행 확인(t18), 회귀 시험 확인(`src/test/modules/cy_session_failed_template.cy`, `behavior_test.zig:1101`에 등록) |
+| unwind 중의 panic(N-143) | 열림 | 실행 확인(5.1.5절) |
+| 라이브러리 기본 로더의 `hash` · `glob` · `term`이 `use os`에서 실패(N-145) | 열림 | 실행 확인(`host/modprobe.c`) |
+
+문서 불일치. 0.5.10 판은 `project_embedding_agent_loop.md`와 `project_tars_agent_runtime_review.md`가 기본 로더의 모듈을 열넷으로
+적었다고 했다. adade453의 두 문서에서 그 수를 `rg`로 찾지 못했다(고쳐졌거나 표현이 바뀌었다). 실제 수는 스물넷이고
+(`src/compiler.zig:2500-2525`) tars-agent spec 08도 스물넷으로 맞춰져 있다.
 
 ---
 
@@ -887,16 +1099,17 @@ C 쪽에 떠넘기지만, Cyber는 탈출 자체를 금지하고 'Cannot await a
 ### Q3. 메모리 한도를 `cl_vm_memory_used(vm) + N`으로 세션 시작에 한 번 걸면 무슨 일이 생기나?
 
 A: 한도는 VM 전체 바이트(컴파일러 · 로드된 모듈 포함)이고, 세션 eval마다 main 청크가 약 11 KiB씩 남는다(5.1.3절). 따라서 턴이 쌓일수록
-스크립트가 쓸 수 있는 몫이 준다. 1,000턴이면 약 10.6 MiB라 `N = 8 MiB`면 결국 첫 할당에서 OutOfMemory다. 턴마다 다시 계산해 걸거나,
+스크립트가 쓸 수 있는 몫이 준다. 1,000턴이면 약 11 MiB라 `N = 8 MiB`면 결국 첫 할당에서 OutOfMemory다. 턴마다 다시 계산해 걸거나,
 일정 턴마다 VM을 새로 만든다. 컴파일러와 호스트 함수의 할당은 거절되지 않고 세기만 하므로, 한도 아래로 이미 내려간 상태에서도 컴파일은
-되고 첫 스크립트 할당에서 panic이 난다(`cyber.h:586-594`).
+되고 첫 스크립트 할당에서 panic이 난다(`cyber.h:597-607`).
 
 ### Q4. `deny_raw_ptrs`를 "경로 막기"가 아니라 "타입 수준 금지"로 설계한 것의 이점과 한계는?
 
 A: 이점: "식의 결과 타입이 `Ptr[T]` · `PtrSpan[T]`이면 컴파일 오류"라는 규칙 하나가 `as[Ptr[int]] 8`, `c.to_strz`, 포인터를 돌려주는 어떤
 함수든 함께 막는다. 새 API가 생겨도 그 결과 타입이 raw pointer면 자동으로 걸린다. 표준 모듈 chunk는 예외라 core는 내부에서 계속 쓴다.
 한계: 타입 시스템을 거치지 않는 길(표준 모듈 안의 버그, 컴파일 시점에 파일을 읽는 `meta.load`, 새 VM을 만드는 `cy.eval`)은 이 규칙
-밖이다. 그래서 허용 표와 `deny_ffi`가 함께 필요하다.
+밖이다. 그래서 허용 표와 `deny_ffi`가 함께 필요하다(0.5.11부터 `deny_ffi`가 `meta.load`도 막는다). 0.5.11은 구멍 하나를 더 닫았다:
+`const A = peek()`처럼 컴파일 타임에 평가되는 본문이 이 검사를 건너뛰던 것이다(tars-agent `docs/TODO.md`의 기록, 문서 근거).
 
 ### Q5. 진단 문구가 "루프 프로토콜의 일부"라는 말의 구체적 뜻은? 그것이 사람용 진단 설계와 어디서 다른가?
 
@@ -912,10 +1125,11 @@ A: 아니다. 지연은 core와 표준 모듈(그리고 `cl_mod_lazy_bodies`를 
 모듈은 전부 검사한다. 대가는 닿지 않는 std 본문의 오류가 보고되지 않는다는 것이고, 이것은 Cyber 쪽 테스트가 오류 복구 모드로 모든 표준
 모듈 본문을 컴파일해 막는다. 모델 입장에서는 시작 비용만 줄었다.
 
-### Q7. 옛 09장은 "프로세스 격리가 사실상 필수"라고 결론 냈다. 0.5.10에서 그 결론은 어떻게 바뀌었고, 왜 여전히 프로세스 경계를 두나?
+### Q7. 옛 09장은 "프로세스 격리가 사실상 필수"라고 결론 냈다. 0.5.13에서 그 결론은 어떻게 바뀌었고, 왜 여전히 프로세스 경계를 두나?
 
 A: 근거였던 crash 경로는 모두 닫혔고 컴파일 오류나 panic(VM 재사용 가능)으로 바뀌었다. 그러나 그 뒤에도 닫힌 목록 밖에서 새 crash가 나왔다
-(0.4.12의 버린 `remove` 결과, 0.4.16 ~ 0.4.17의 validate 세그폴트). 같은 주소 공간의 언어 수준 제한은 증명이 아니라 탐침으로 좁혀 온 것이라
+(0.4.12의 버린 `remove` 결과, 0.4.16 ~ 0.4.17의 validate 세그폴트, 그리고 이 판이 0.5.13에서 다시 확인한 세션의 힙 값 전역
+segfault와 unwind 중 panic의 abort. 5.1.4 · 5.1.5절). 같은 주소 공간의 언어 수준 제한은 증명이 아니라 탐침으로 좁혀 온 것이라
 "VM 안의 버그 = 호스트 crash"는 여전히 가능하다. tars-agent는 세션 하나에 프로세스 하나를 두어(ADR 0004) 다른 세션과 하네스를 지키되,
 세션 안에서는 VM을 재사용해 시작 비용과 세션 상태를 얻는다. 판단은 "필수"에서 "세션 단위 경계 + 측정"으로 바뀌었다.
 
@@ -963,19 +1177,23 @@ A: tars-agent ADR 0006의 판정(첫 시도 validate 통과율, direct 대비 �
 - Deno 권한 flag, V8 isolate(`TerminateExecution`, 힙 한도), Pyodide(`js` 모듈)는 각 프로젝트 공식 문서 기준의 일반 서술이고 이 장에서 원문을
   따로 확인하지 않았다. Feeley 1993의 서지와 요지도 05장의 서술을 따랐다.
 
-저장소(cyberscript, c2e4dbd0)
+저장소(cyberscript, adade453)
 
 - `docs/decisions/project_direction.md`(용도, 0.5부터의 설계 원칙 5 · 6 · 7), `project_embedding_agent_loop.md`, `project_tars_agent_runtime_review.md`,
   `project_embedding_module_allowlist.md`, `project_deny_raw_ptrs.md`, `project_deny_ffi.md`, `project_vm_interrupt.md`, `project_stack_limit.md`,
   `project_memory_limit.md`, `project_vm_validate.md`, `project_compile_error_report.md`, `project_cli_doc.md`, `project_error_sets.md`,
-  `project_branded_types.md`, `project_planned_features.md`, `project_startup_compile_cost.md`, `project_coroutines.md`
+  `project_branded_types.md`, `project_planned_features.md`, `project_startup_compile_cost.md`, `project_coroutines.md`,
+  `project_meta_load_root.md`, `project_compiler_limits.md`, `project_mid_ir.md`, `project_scope_spawn.md`,
+  `project_program_deinit_order.md`, `project_optional_chaining.md`, `project_backend_server.md`
 - `docs/specs/2026-11-03-generator-and-fiber-coexistence.md`(로드맵 단계 1 = `CL_AWAIT`)
-- `docs/releases/0.4.4.md` · `0.4.5.md` · `0.4.8.md` · `0.4.11.md` ~ `0.4.18.md` · `0.4.21.md` · `0.4.23.md` · `0.5.10.md`
-- `docs/agent-guide.md`, `HANDOFF.md`, `docs/study/10-findings-register.md`(F-01 ~ F-09, F-20 ~ F-24, F-40 ~ F-42, F-54)
+- `docs/releases/0.4.4.md` · `0.4.5.md` · `0.4.8.md` · `0.4.11.md` ~ `0.4.18.md` · `0.4.21.md` · `0.4.23.md` · `0.5.10.md` ~ `0.5.13.md`,
+  `unreleased.md`(0.5.13 뒤의 N-124 · N-133 · N-134)
+- `docs/agent-guide.md`, `HANDOFF.md`, `docs/study/10-findings-register.md`(F-01 ~ F-09, F-20 ~ F-24, F-40 ~ F-42, F-54, O-10 · O-12 · O-14 · O-15 · O-20, S-3 · S-7 · S-10, N-131 · N-134 · N-135 · N-139 · N-143 · N-145), `docs/study/repro/`
 - `src/include/cyber.h`, `src/lib.zig`, `src/vm.zig`, `src/vm.c`, `src/sema_hint.zig`, `src/sema_local.zig`, `src/sema_expr.zig`, `src/sema_func.zig`,
-  `src/sema_resolve.zig`, `src/compiler.zig`, `src/lib_test/session.zig`, `examples/libcyber/host_await.c`
+  `src/sema_resolve.zig`, `src/sema_type.zig`, `src/sema_err.zig`, `src/compiler.zig`, `src/fiber_wait.zig`, `src/thread.zig`, `src/cli.zig`,
+  `src/lib_test/session.zig`, `src/test/modules/cy_session_failed_template.cy`, `examples/libcyber/host_await.c`
 
-tars-agent(`ed12654`, 읽기만)
+tars-agent(`1a8af61`, 읽기만)
 
 - `docs/decisions/0001-implementation-language.md`, `0004-process-model.md`, `0006-capability-table-and-codeact-gate.md`, `0011-approval-wait-outside-vm.md`,
   `0016-concurrent-approvals-and-fibers-in-v1.md`, `0022-guide-from-cyber-agent-guide.md`, `0024-allow-time-module.md`, `0026-world-through-capabilities.md`

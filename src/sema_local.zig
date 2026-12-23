@@ -610,7 +610,6 @@ pub fn popProc2(self: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
     }
     self.varStack.items.len = var_start;
     cy.sema_alias.dropHolds(self, var_start);
-    self.active_field_stack.items.len = proc.active_field_start;
     return stmtBlock;
 }
 
@@ -733,7 +732,7 @@ pub fn pushProc(self: *cy.Chunk, func: ?*cy.Func) !sema.ProcId {
         node = @ptrCast(self.ast.root);
     }
 
-    const new = sema.Proc.init(node, func, @intCast(self.semaBlocks.items.len), isStaticFuncBlock, @intCast(self.varStack.items.len), @intCast(self.active_field_stack.items.len));
+    const new = sema.Proc.init(node, func, @intCast(self.semaBlocks.items.len), isStaticFuncBlock, @intCast(self.varStack.items.len));
     const idx = self.semaProcs.items.len;
     try self.semaProcs.append(self.alloc, new);
     self.cur_sema_proc = &self.semaProcs.items[idx];
@@ -1105,6 +1104,8 @@ fn pushLocalVar(c: *cy.Chunk, _type: sema.LocalVarType, name: []const u8, declTy
         cy.refs.recordLocalDecl(c, name, declType);
     }
     if (c.moved_sites.count() > 0) _ = c.moved_sites.remove(id);
+    // The moved members of a local of an ended block that had the same id (N-173).
+    _ = proc.var_active_struct_fields.remove(id);
     try c.varStack.append(c.alloc, .{
         .decl_t = declType,
         .lifetime = sema.Lifetime.initBlock(@intCast(proc.block_depth)),

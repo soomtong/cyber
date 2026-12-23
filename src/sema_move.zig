@@ -854,11 +854,7 @@ pub fn semaMove(c: *cy.Chunk, res_: sema.ExprResult, child: *ast.Node) !sema.Exp
     // move member.
     const state_res = try c.proc().var_active_struct_fields.getOrPut(c.alloc, c.temp_access_path.var_id);
     if (!state_res.found_existing) {
-        const start = c.active_field_stack.items.len;
-        const state_len = local.decl_t.cast(.struct_t).field_state_len;
-        try c.active_field_stack.ensureUnusedCapacity(c.alloc, state_len);
-        c.active_field_stack.items.len += state_len;
-        const fields = c.active_field_stack.items[start..];
+        const fields = try c.ir.allocArray(bool, local.decl_t.cast(.struct_t).field_state_len);
         @memset(fields, true);
         state_res.value_ptr.* = fields;
         local.has_inactive_struct_fields = true;

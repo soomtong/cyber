@@ -290,6 +290,9 @@ pub const Block = struct {
 
     loop_has_break: bool,
 
+    /// The borrow capture of a `switch` case, until its statements are analyzed (`sema_stmt.addCaptureEnd`).
+    end_capture: LocalId = cy.NullId,
+
     /// Whether a local of an outer block can be moved here (`canMoveAcross`).
     move_branch: MoveBranch = .none,
 
@@ -421,8 +424,6 @@ pub const Proc = struct {
     /// Every local above the current sub-block is included.
     varStart: u32,
 
-    active_field_start: u32,
-
     global_init: bool,
 
     /// The global whose initializer is being analyzed. Its calls are recorded for `global_init.check`.
@@ -464,7 +465,7 @@ pub const Proc = struct {
 
     node: *ast.Node,
 
-    pub fn init(node: *ast.Node, func: ?*cy.Func, block_start: usize, isStaticFuncBlock: bool, varStart: u32, active_field_start: u32) Proc {
+    pub fn init(node: *ast.Node, func: ?*cy.Func, block_start: usize, isStaticFuncBlock: bool, varStart: u32) Proc {
         return .{
             .var_cache_entries = .empty,
             .var_active_struct_fields = .empty,
@@ -476,7 +477,6 @@ pub const Proc = struct {
             .node = node,
             .captures = .empty,
             .varStart = varStart,
-            .active_field_start = active_field_start,
             .global_init = false,
             .ir = undefined,
         };
@@ -759,7 +759,6 @@ pub const StackMark = struct {
     blocks: usize,
     vars: usize,
     var_shadows: usize,
-    active_fields: usize,
     types: usize,
     values: usize,
     exprs: usize,
@@ -785,7 +784,6 @@ pub const StackMark = struct {
             .blocks = c.semaBlocks.items.len,
             .vars = c.varStack.items.len,
             .var_shadows = c.varShadowStack.items.len,
-            .active_fields = c.active_field_stack.items.len,
             .types = c.typeStack.items.len,
             .values = c.valueStack.items.len,
             .exprs = c.expr_stack.items.len,
@@ -827,7 +825,6 @@ pub const StackMark = struct {
         truncate(&c.semaBlocks, self.blocks);
         truncate(&c.varStack, self.vars);
         truncate(&c.varShadowStack, self.var_shadows);
-        truncate(&c.active_field_stack, self.active_fields);
         truncate(&c.typeStack, self.types);
         truncate(&c.valueStack, self.values);
         truncate(&c.expr_stack, self.exprs);

@@ -1049,7 +1049,7 @@ fn checkBranchArg(c: *cy.Chunk, arg: *ir.Expr) !void {
     const id = arg.cast(.local).id;
     const depth = c.semaProcs.items.len;
     for (c.alias_created.items) |e| {
-        if (e.proc != depth or !e.branch_result or e.expr.code != .local) continue;
+        if (e.proc != depth or e.slice or !e.branch_result or e.expr.code != .local) continue;
         if (e.expr.cast(.local).id != id) continue;
         return c.reportErrorFmt("An argument borrows `{}` behind a reference through the value of an `if` or `switch` expression, `?else` or `!else`, which this call can not check while it runs. Keep the value in a local first (`w := ...`), then pass it.", &.{v(placeText(c, e.placeNode()))}, arg.node);
     }
@@ -1245,7 +1245,7 @@ fn checkUnmarkedLater(c: *cy.Chunk, arg: *ir.Expr) !void {
         const root = rootLocal(c, cur) orelse return;
         const id = root.cast(.local).id;
         for (c.alias_created.items) |e| {
-            if (e.proc != depth or !e.branch_result or !e.later or e.expr.code != .local) continue;
+            if (e.proc != depth or e.slice or !e.branch_result or !e.later or e.expr.code != .local) continue;
             if (e.expr.cast(.local).id == id) return reportUnmarkedLater(c, e.placeNode());
         }
         // A field of the value in a hidden local of its own (`(if (c) rws(d) else ...).p[set(h)]`).
@@ -1258,7 +1258,7 @@ fn checkUnmarkedLater(c: *cy.Chunk, arg: *ir.Expr) !void {
 fn createdLater(c: *cy.Chunk, node: *ast.Node) ?*ast.Node {
     var place_node: ?*ast.Node = null;
     for (c.alias_created.items) |e| {
-        if (e.proc != c.semaProcs.items.len or e.expr.node != node or !e.call_only) continue;
+        if (e.proc != c.semaProcs.items.len or e.slice or e.expr.node != node or !e.call_only) continue;
         if (!e.later) return null;
         place_node = e.placeNode();
     }
@@ -1308,7 +1308,7 @@ fn plainPath(c: *cy.Chunk, expr: *ir.Expr) bool {
 }
 
 /// Whether `func` is the `@index_addr` of a builtin type (`List`, `Map`), which runs no code of the program.
-fn builtinIndex(c: *cy.Chunk, func: *cy.Func) bool {
+pub fn builtinIndex(c: *cy.Chunk, func: *cy.Func) bool {
     return builtinFunc(c, func, "@index_addr");
 }
 
@@ -1448,6 +1448,11 @@ pub fn markLoop(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !?sema.LocalId {
 /// could have changed.
 pub fn markLoopCalls(c: *cy.Chunk, iterable: *ir.Expr, evaluated: bool) !void {
     if (!iterable.type.info.borrow_only and !isBorrowType(iterable.type)) return;
+    return markScopeCalls(c, iterable, evaluated);
+}
+
+/// `markLoopCalls` for a value, or a place, that is read out of `scope` calls.
+fn markScopeCalls(c: *cy.Chunk, iterable: *ir.Expr, evaluated: bool) !void {
     var cur = iterable;
     while (tempCallUnder(c, cur)) |call| {
         const rec = (try scopeReceiver(c, call)) orelse return;
@@ -1460,6 +1465,7 @@ pub fn markLoopCalls(c: *cy.Chunk, iterable: *ir.Expr, evaluated: bool) !void {
             return;
         }
         if (evaluated) {
+            try markLoopArgSlices(c, call);
             if (rec.target) |target| try markLoopPlace(c, try clonePlace(c, target), rec);
         }
         const place = rec.place orelse return;
@@ -1471,6 +1477,19 @@ pub fn markLoopCalls(c: *cy.Chunk, iterable: *ir.Expr, evaluated: bool) !void {
         }
         cur = place;
     }
+}
+
+/// Marks for a loop the elements of the managed slices that the `scope` argument of `call` lends (`for its(&rs) |x|:`,
+/// N-172).
+fn markLoopArgSlices(c: *cy.Chunk, call: *ir.Expr) !void {
+    if (call.code != .call) return;
+    const data = call.cast(.call);
+    const idx = data.func.sig.scope_param_idx;
+    if (idx == cy.NullU8 or idx >= data.numArgs) return;
+    var slices: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer slices.deinit(c.alloc);
+    try collectArgSlices(c, data.args[idx], call.type, &slices);
+    for (slices.items) |s| _ = try markSliceBuffer(c, s.place, false, false, false, s.node, null);
 }
 
 fn markLoopPlace(c: *cy.Chunk, place: *ir.Expr, rec: ScopeReceiver) !void {
@@ -1494,6 +1513,88 @@ pub fn noteLoopCapture(c: *cy.Chunk, id: sema.LocalId, iterable: *ir.Expr, loop_
             if (h.holder == src) try c.alias_holders.append(c.alloc, .{ .holder = id, .first = h.first, .loop = h.loop });
         }
     }
+}
+
+/// A mark that a borrow capture of a `switch` case makes (`collectCaptureMarks`).
+pub const CaptureMark = union(enum) {
+    place: struct { anchor: *ir.Expr, ex: bool, node: *ast.Node },
+    /// The object of a `^Dyn[T]`.
+    dyn: struct { ref: *ir.Expr, node: *ast.Node },
+    /// The elements of a managed slice.
+    slice: struct { slice: *ir.Expr, node: *ast.Node },
+};
+
+/// The control of a `switch` that a capture borrows from: the marks to make in the cases with such a capture.
+pub const SwitchControl = struct {
+    marks: std.ArrayListUnmanaged(CaptureMark) = .empty,
+    /// The control as the program wrote it, before a hidden local holds it.
+    expr: *ir.Expr,
+    node: *ast.Node,
+
+    pub fn deinit(self: *SwitchControl, alloc: std.mem.Allocator) void {
+        self.marks.deinit(alloc);
+    }
+};
+
+/// Collects the places that a borrow of the payload of the `switch` control points into (`b.c` of `switch b.c:` with
+/// `case .s |&x|:`): what a loop over a borrow of the control would mark (N-171). They are marked in the cases that borrow
+/// (`markCapture`), so that another case can change the control. The pointers of the places are held for the statement, like
+/// a loop holds them. Before the control is evaluated into its hidden local (`evaluated` false), and after it
+/// (`markLoopCalls`). `place` is the control as an addressable place. `created` and `global_created` are the lengths of
+/// `Chunk.alias_created` and `Chunk.alias_global_created` before the control.
+pub fn collectCaptureMarks(c: *cy.Chunk, control: *SwitchControl, place: *ir.Expr, created: usize, global_created: usize, evaluated: bool) !void {
+    const saved = c.alias_mark_sink;
+    c.alias_mark_sink = &control.marks;
+    defer c.alias_mark_sink = saved;
+    if (readsBranchResult(c, control.expr, created, 0)) {
+        if (!evaluated) _ = try markLoopBranches(c, control.expr, created, global_created);
+        return;
+    }
+    try markScopeCalls(c, control.expr, evaluated);
+    if (evaluated) return;
+    if (globalOfPlace(place) == null) _ = try markLoopGlobalCall(c, control.expr, control.node);
+    // The slices first: `markLoop` moves a pointer of the path into a hidden local.
+    try markOuterSlices(c, place, control.node);
+    _ = try markLoop(c, place, control.node);
+}
+
+/// Marks what the capture `id` of a `switch` case borrows, until its last use. A local that takes the borrow from the capture
+/// can not outlive the case (`checkHoldOutlives`).
+pub fn markCapture(c: *cy.Chunk, id: sema.LocalId, control: *const SwitchControl) !void {
+    const first: sema.LocalId = @intCast(c.varStack.items.len);
+    for (control.marks.items) |m| {
+        switch (m) {
+            .place => |p| _ = try mark2(c, p.anchor, p.ex, true, p.node, null),
+            .dyn => |d| _ = try markDyn(c, d.ref, d.node, null),
+            .slice => |s| _ = try markSliceBuffer(c, s.slice, false, true, false, s.node, null),
+        }
+    }
+    const end: sema.LocalId = @intCast(c.varStack.items.len);
+    if (end > first) {
+        try c.alias_holds.append(c.alloc, .{ .owner = cy.NullId, .first = first, .end = end });
+        try c.alias_holders.append(c.alloc, .{ .holder = id, .first = first });
+    }
+    // The marks of a local that the control reads its borrow from.
+    try noteLoopCapture(c, id, control.expr, null);
+}
+
+/// The value `res` of a `switch` case can borrow from the capture `id` of the case (`case .s |&x| => &x[0]`), whose marks
+/// end with the case: what keeps the value of the `switch` marks the payload again, like a borrow of the control that the
+/// case wrote.
+/// `branch_srcs` is the length of `Chunk.alias_branch_srcs` before the value: what its inner branches gave
+/// (`=> if (c) &x[0] else &K`) is after it.
+pub fn noteCaptureValue(c: *cy.Chunk, id: sema.LocalId, control: *const SwitchControl, res: *ir.Expr, branch_srcs: usize) !void {
+    if (!res.type.info.borrow_only) return;
+    var srcs: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer srcs.deinit(c.alloc);
+    try sourceLocals2(c, res, &srcs, false);
+    const inner = c.alias_branch_srcs.items[@min(branch_srcs, c.alias_branch_srcs.items.len)..];
+    if (std.mem.indexOfScalar(sema.LocalId, srcs.items, id) == null and
+        std.mem.indexOfScalar(sema.LocalId, inner, id) == null) return;
+    const borrow_t = try sema.getBorrowType(c, control.expr.type);
+    const borrow = try c.ir.newExpr(.address_of, borrow_t, control.node, .{ .expr = control.expr });
+    try noteBorrowExpr(c, sema.ExprResult.init2(borrow));
+    try sourceLocals2(c, control.expr, &c.alias_branch_srcs, false);
 }
 
 /// Marks for a loop the place in a global whose `scope` call the iterable reads (`S.rows[i]` of `S.rows[i].span()`,
@@ -1551,6 +1652,10 @@ fn markTraitReceiver(c: *cy.Chunk, ret_t: *cy.Type, args: []*ir.Expr, node: *ast
 
 /// Marks the object of the `^Dyn[T]` that `ref_` reads. The runtime reads its size from the object.
 fn markDyn(c: *cy.Chunk, ref_: *ir.Expr, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {
+    if (c.alias_mark_sink) |sink| {
+        try sink.append(c.alloc, .{ .dyn = .{ .ref = ref_, .node = node } });
+        return cy.NullId;
+    }
     const func = c.sema.borrow_mark_dyn_fn;
     const ref = sema.ExprResult.init2(try clonePlace(c, ref_));
     const mark_args = try c.ir.allocArray(*ir.Expr, 2);
@@ -1596,7 +1701,7 @@ fn readsBranchResult(c: *cy.Chunk, expr: *ir.Expr, created: usize, depth: usize)
                 const id = cur.cast(.local).id;
                 const proc = c.semaProcs.items.len;
                 for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
-                    if (e.proc == proc and e.branch_result and e.expr.code == .local and e.expr.cast(.local).id == id) return true;
+                    if (e.proc == proc and !e.slice and e.branch_result and e.expr.code == .local and e.expr.cast(.local).id == id) return true;
                 }
                 // A branch value that borrows a place of a global itself (`if (c) &G.xs else &G.xs`, N-53).
                 if (declOfIrLocal(c, cur)) |decl| {
@@ -1648,7 +1753,7 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global
     defer places.deinit(c.alloc);
     const proc = c.semaProcs.items.len;
     for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
-        if (e.proc != proc or e.arg_only) continue;
+        if (e.proc != proc or e.slice or e.arg_only) continue;
         if (e.later) if (e.later_deinit) |type_| {
             const type_name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(type_name);
@@ -1694,6 +1799,10 @@ fn mark2(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, by_local: bool, node: *ast.No
 /// `mark2` with the text of the place for the message.
 fn mark3(c: *cy.Chunk, anchor: *ir.Expr, ex: bool, by_local: bool, node: *ast.Node, lifetime: ?sema.Lifetime,
     text: []const u8) !sema.LocalId {
+    if (c.alias_mark_sink) |sink| {
+        try sink.append(c.alloc, .{ .place = .{ .anchor = anchor, .ex = ex, .node = node } });
+        return cy.NullId;
+    }
     const range = try rangeArgs(c, anchor, node);
     const ex_res = if (ex) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
     const local_res = if (by_local) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
@@ -1745,8 +1854,8 @@ pub const AliasPending = struct {
     target_ir: u8,
 };
 
-/// A borrow of a place behind a reference that the statement wrote (`Chunk.alias_created`), in the function at depth
-/// `proc`.
+/// A borrow of a place behind a reference, or with `slice` of a place in the elements of a managed slice, that the
+/// statement wrote (`Chunk.alias_created`), in the function at depth `proc`.
 pub const CreatedBorrow = struct {
     expr: *ir.Expr,
     proc: usize,
@@ -1767,6 +1876,13 @@ pub const CreatedBorrow = struct {
     branch_result: bool = false,
     /// `later` comes from the release of a temporary of this type (`markDeinitLater`).
     later_deinit: ?*cy.Type = null,
+    /// A borrow into the elements of a managed slice (`&xs[0][1]`, `pick(xs)`), for `holdSliceBuffers`. A borrow that is
+    /// also behind a reference has another entry for that. A call does not mark the elements that its arguments
+    /// borrow, so only a local that keeps the borrow looks at `later`.
+    slice: bool = false,
+    /// With `slice`: `later` before the call that takes the borrow as an argument. Such a call marks no elements, so an
+    /// argument after the borrow (`two(&xs[0][1], change())`) still counts against a local that keeps the result.
+    later_arg: bool = false,
 
     fn placeNode(self: CreatedBorrow) *ast.Node {
         return self.place_node orelse self.expr.node;
@@ -1787,6 +1903,7 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
     }
     try checkArgsUnmarkedLater(c, args, skip);
     if (script) {
+        for (c.alias_created.items) |*e| e.later_arg = e.slice and e.later;
         markCreatedLater(c);
         for (args, 0..) |arg, i| {
             if (i >= skip.len or !skip[i]) try clearUnmarkedLater(c, arg);
@@ -1810,7 +1927,7 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
 fn clearCreated(c: *cy.Chunk, node: *ast.Node, depth: usize, script: bool, arg_only: bool) void {
     for (c.alias_created.items) |*e| {
         if (e.proc != depth or e.expr.node != node) continue;
-        if (script) e.later = false;
+        if (script) e.later = e.later_arg;
         if (arg_only) e.arg_only = true;
     }
 }
@@ -1906,7 +2023,7 @@ pub fn noteBranchResult(c: *cy.Chunk, start: usize, res: *ir.Expr) !void {
     const depth = c.semaProcs.items.len;
     const items = c.alias_created.items;
     for (items[@min(start, items.len)..]) |e| {
-        if (e.proc != depth or e.arg_only or e.call_only) continue;
+        if (e.proc != depth or e.slice or e.arg_only or e.call_only) continue;
         try c.alias_created.append(c.alloc, .{
             .expr = res, .proc = depth, .place_node = e.placeNode(), .call_only = true, .branch_result = true,
         });
@@ -1969,7 +2086,7 @@ fn laterIn2(c: *cy.Chunk, expr: *ir.Expr, top: bool, place: bool, late: bool) ?*
         var later = false;
         var node: ?*ast.Node = null;
         for (c.alias_created.items) |e| {
-            if (e.proc != depth or e.expr.node != expr.node or e.arg_only) continue;
+            if (e.proc != depth or e.slice or e.expr.node != expr.node or e.arg_only) continue;
             if (!e.call_only and (late or e.expr.code != .address_of)) continue;
             if (only_branch and !e.branch_result) continue;
             // A copy that an overload probe analyzed does not count against the one that was kept.
@@ -2063,9 +2180,10 @@ pub fn holdReturn(c: *cy.Chunk, expr: *ir.Expr, var_start: usize, stmt_start: us
     var places = try keptPlaces(c, pending, c.alias_stmt_created, c.alias_stmt_global_created);
     defer places.deinit(c.alloc);
     for (places.items) |place| try checkNoLaterCall(c, place, pending.proc);
-    if (c.alias_return == .plain) return;
+    // In a `plain` one this only checks that no call comes after the borrow.
+    if (c.alias_return == .plain) return holdSliceBuffers(c, pending, c.alias_stmt_created, c.alias_stmt_local_writes);
     for (places.items) |place| _ = try holdPlace(c, cy.NullId, place);
-    try holdSliceBuffers(c, pending, c.alias_stmt_slice_created, c.alias_stmt_local_writes);
+    try holdSliceBuffers(c, pending, c.alias_stmt_created, c.alias_stmt_local_writes);
     try addMarks(c, made_start, c.varStack.items.len, late);
     // The object of a trait method call (`return d.at(1)`) was marked by the call (`markTraitReceiver`).
     if (c.alias_return_trait) {
@@ -2197,7 +2315,6 @@ pub const StmtMark = struct {
     branch_srcs: usize,
     global_branch: usize,
     global_created: usize,
-    slice_created: usize,
     local_writes: usize,
     kept_temps: usize,
 };
@@ -2217,7 +2334,6 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .branch_srcs = c.alias_branch_srcs.items.len,
         .global_branch = c.alias_global_branch.items.len,
         .global_created = c.alias_global_created.items.len,
-        .slice_created = c.alias_slice_created.items.len,
         .local_writes = c.ir.local_writes.items.len,
         .kept_temps = c.alias_kept_temps.items.len,
     };
@@ -2232,7 +2348,6 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_branch_srcs.items.len = @min(c.alias_branch_srcs.items.len, m.branch_srcs);
     c.alias_global_branch.items.len = @min(c.alias_global_branch.items.len, m.global_branch);
     c.alias_global_created.items.len = @min(c.alias_global_created.items.len, m.global_created);
-    c.alias_slice_created.items.len = @min(c.alias_slice_created.items.len, m.slice_created);
     c.ir.local_writes.items.len = @min(c.ir.local_writes.items.len, m.local_writes);
     c.alias_kept_temps.items.len = @min(c.alias_kept_temps.items.len, m.kept_temps);
 }
@@ -2251,7 +2366,7 @@ pub fn noteBorrowExpr(c: *cy.Chunk, res: sema.ExprResult) !void {
     if (res.ir.code != .address_of) return;
     const place = res.ir.cast(.address_of).expr;
     if ((try sliceOfPlace(c, place)) != null) {
-        try c.alias_slice_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
+        try c.alias_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len, .slice = true });
     }
     if (findAnchor(place) == null and !try callBehindRef(c, place, 0)) return;
     try c.alias_created.append(c.alloc, .{ .expr = res.ir, .proc = c.semaProcs.items.len });
@@ -2313,6 +2428,24 @@ fn noteScopeValue(c: *cy.Chunk, res: sema.ExprResult, call_only: bool) !void {
         return;
     }
     if (cur.code != .call and cur.code != .call_trait) return;
+    var slices: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer slices.deinit(c.alloc);
+    try collectSlicePlaces(c, cur, &slices);
+    if (slices.items.len > 0) {
+        var entry = CreatedBorrow{
+            .expr = res.ir, .proc = c.semaProcs.items.len, .place_node = slices.items[0].node, .call_only = call_only, .slice = true,
+        };
+        // An argument after the borrow could already have replaced the element (`two(&rs[0][1], chg())`).
+        var found = false;
+        for (c.alias_created.items) |e| {
+            // Another analysis of this call is no argument of it.
+            if (e.proc != entry.proc or !e.slice or e.placeNode() != entry.placeNode() or e.expr.node == entry.expr.node) continue;
+            entry.later = (!found or entry.later) and e.later;
+            entry.later_deinit = entry.later_deinit orelse e.later_deinit;
+            found = true;
+        }
+        try c.alias_created.append(c.alloc, entry);
+    }
     const rec = (try scopeReceiver(c, cur)) orelse return;
     // A place reached through a pointer that the compiler made (`n?.name_ref()` borrows `n` through one) is a
     // place of a local, which the borrow checker counts.
@@ -2357,7 +2490,7 @@ fn refAnchored(place: *ir.Expr) bool {
 /// change through another name (`b := a`, then `b.* << 1`) panics while the borrow is alive (`AliasHold`).
 pub fn endStmtHolds(c: *cy.Chunk, m: StmtMark) !void {
     defer resetStmt(c, m);
-    try holdPending(c, m.pending, m.created, m.global_created, m.slice_created, m.local_writes);
+    try holdPending(c, m.pending, m.created, m.global_created, m.local_writes);
     try releaseKeptTemps(c, m.kept_temps);
 }
 
@@ -2369,12 +2502,12 @@ pub fn holdCapture(c: *cy.Chunk, target: sema.LocalId, init: *ir.Expr) !void {
     defer c.alias_pending.items.len = start;
     try keepLocalBorrow(c, target, cy.NullId, init);
     // The borrows that the head wrote, not those of the statements around it.
-    try holdPending(c, start, c.alias_stmt_created, c.alias_stmt_global_created, c.alias_stmt_slice_created, c.alias_stmt_local_writes);
+    try holdPending(c, start, c.alias_stmt_created, c.alias_stmt_global_created, c.alias_stmt_local_writes);
 }
 
 /// `endStmtHolds` for the borrows kept from `pending` on. `created` is where the borrows that the statement wrote
 /// start (`keptPlaces`).
-fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usize, slice_created: usize, writes: usize) !void {
+fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usize, writes: usize) !void {
     // The marks that this statement made, by the borrow that they mark. Another local that keeps the same borrow
     // (`r, k := &&a.*[0], 1` keeps it in `_multi` and in `r`) shares the mark.
     var made: std.ArrayListUnmanaged(struct { node: *ast.Node, first: sema.LocalId }) = .empty;
@@ -2417,7 +2550,7 @@ fn holdPending(c: *cy.Chunk, pending: usize, created: usize, global_created: usi
             }
         }
         try checkHoldOutlives(c, p, firsts.items);
-        try holdSliceBuffers(c, p, slice_created, writes);
+        try holdSliceBuffers(c, p, created, writes);
     }
 }
 
@@ -2447,7 +2580,7 @@ fn keptPlaces(c: *cy.Chunk, p: AliasPending, created: usize, global_created: usi
     // Also a value that shows other places beside such a read (`W2{a=&K, b=if (c) &G else &G}`, N-53).
     if ((places.items.len == 0 and sourceLocal(c, p.init) == null) or readsGoneLocal(c, p.init, 0)) {
         for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
-            if (e.proc != p.proc or e.arg_only or e.call_only) continue;
+            if (e.proc != p.proc or e.slice or e.arg_only or e.call_only) continue;
             try collectPlaces(c, e.expr, &places);
         }
         // Or of a place of a global itself (`gg := if (c) &G else &G`, `o ?else &G`, N-53).
@@ -2555,13 +2688,21 @@ fn checkNoLaterCall(c: *cy.Chunk, place: BorrowedPlace, proc: usize) !void {
     var later = true;
     var deinit: ?*cy.Type = null;
     for (c.alias_created.items) |e| {
-        if (e.proc != proc or e.branch_result or e.placeNode() != place.node) continue;
+        if (e.proc != proc or e.slice != place.slice or e.branch_result or e.placeNode() != place.node) continue;
         found = true;
         // A copy that an overload probe analyzed does not count against the one that was kept.
         later = later and e.later;
         deinit = deinit orelse e.later_deinit;
     }
     if (found and later) {
+        if (place.slice) {
+            if (deinit) |type_| {
+                const type_name = try c.sema.allocTypeName(type_);
+                defer c.alloc.free(type_name);
+                return c.reportErrorFmt("`{}` borrows into the elements of a list, which copies of the list share, and a temporary `{}` of this statement is released before the borrow is checked: its `@deinit` could replace the element. Keep the temporary in a local first, or compute what needs it in a statement before this one.", &.{v(placeText(c, place.node)), v(type_name)}, place.node);
+            }
+            return c.reportErrorFmt("`{}` borrows into the elements of a list, which copies of the list share, and a later call or change of this statement could replace the element before the borrow is checked. Take the borrow in a statement of its own, or after that call.", &.{v(placeText(c, place.node))}, place.node);
+        }
         if (c.alias_return != .none) {
             return c.reportErrorFmt("`{}` borrows a place behind a reference, and a later call, change or release of a temporary in this `return` could change the place before the caller gets the borrow. Compute what needs it in a statement before the `return`.", &.{v(placeText(c, place.node))}, place.node);
         }
@@ -2721,6 +2862,11 @@ const BorrowedPlace = struct {
     place: *ir.Expr,
     ex: bool,
     node: *ast.Node,
+    /// For `holdSliceBuffers`: `place` is in the elements of a managed slice.
+    slice: bool = false,
+    /// With `slice`: `place` is a managed slice itself, whose elements the result of a `scope` call can borrow
+    /// (`pick(xs)`).
+    elems: bool = false,
 };
 
 /// The places that the value `expr` borrows: `&p`, the receiver of a `scope` call, and those in a struct literal or
@@ -3215,6 +3361,7 @@ pub fn checkSliceWrite(c: *cy.Chunk, slice_: *ir.Expr, node: *ast.Node) !void {
     // A slice that can not be read again (`v[k - 1]`) is checked by the nearest slice that holds it and can (`v`):
     // marking a borrowed place marks the slices on its path too (`holdSliceBuffers`), so a copy of one of them
     // overlaps the mark of the outer one.
+    markSlicesLater(c);
     var slice = slice_;
     while (!slicePath(c, slice, null)) slice = (try sliceOfPlace(c, slice)) orelse return;
     if (c.ir.seq_pending > 0) try cy.sema_move.seqFlush(c);
@@ -3228,6 +3375,14 @@ pub fn checkSliceWrite(c: *cy.Chunk, slice_: *ir.Expr, node: *ast.Node) !void {
     _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
 }
 
+/// Records that an element of a managed slice was replaced after the borrows into such elements that the statement wrote.
+fn markSlicesLater(c: *cy.Chunk) void {
+    const depth = c.semaProcs.items.len;
+    for (c.alias_created.items) |*e| {
+        if (e.proc == depth and e.slice) e.later = true;
+    }
+}
+
 /// `checkSliceWrite` for a write to `place` when it is in the buffer of a managed slice.
 fn checkSliceElemWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
     const slice = (try sliceOfPlace(c, place)) orelse return;
@@ -3236,6 +3391,10 @@ fn checkSliceElemWrite(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !void {
 
 /// Marks the elements that the managed slice `slice` sees, with a hidden `_mark` local.
 fn markSliceBuffer(c: *cy.Chunk, slice: *ir.Expr, ex: bool, by_local: bool, unsubst: bool, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {
+    if (c.alias_mark_sink) |sink| {
+        try sink.append(c.alloc, .{ .slice = .{ .slice = slice, .node = node } });
+        return cy.NullId;
+    }
     const range = try sliceBufferArgs(c, slice, unsubst, node);
     const ex_res = if (ex) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
     const local_res = if (by_local) try sema_lit.semaTrue(c, node) else try sema_lit.semaFalse(c, node);
@@ -3346,14 +3505,18 @@ fn holdSliceBuffers(c: *cy.Chunk, p: AliasPending, created: usize, writes: usize
     try collectSlicePlaces(c, p.init, &places);
     if (places.items.len == 0 or readsGoneLocal(c, p.init, 0)) {
         // A value read out of a hidden local of the statement (`if (c) &xs[0] else &ys[0]`): what its branches borrowed.
-        for (c.alias_slice_created.items[@min(created, c.alias_slice_created.items.len)..]) |e| {
-            if (e.proc != p.proc) continue;
+        for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
+            if (e.proc != p.proc or !e.slice or e.arg_only or e.call_only) continue;
             try collectSlicePlaces(c, e.expr, &places);
         }
     }
     for (places.items) |place| {
+        try checkNoLaterCall(c, place, p.proc);
+        if (c.alias_return == .plain) continue;
         var cur = place.place;
-        while (try sliceOfPlace(c, cur)) |slice| {
+        var elems = place.elems;
+        while (if (elems) cur else try sliceOfPlace(c, cur)) |slice| {
+            elems = false;
             cur = slice;
             if (!slicePath(c, slice, null)) continue;
             if (!slicePath(c, slice, writes)) {
@@ -3374,9 +3537,11 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
     switch (expr.code) {
         .address_of => {
             const place = expr.cast(.address_of).expr;
+            // An element of the span that a `scope` call returned (`&items(&rs)[0]`): what the call borrows.
+            if (tempCallUnder(c, place)) |call| try collectSlicePlaces(c, call, out);
             if ((try sliceOfPlace(c, place)) == null) return;
             const ex = expr.type.kind() == .ex_borrow;
-            try out.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node });
+            try out.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node, .slice = true });
         },
         .init => {
             const init = expr.cast(.init);
@@ -3384,11 +3549,18 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
         },
         .init_case => try collectSlicePlaces(c, expr.cast(.init_case).child, out),
         .lift => try collectSlicePlaces(c, expr.cast(.lift).child, out),
+        // A borrow read out of what a `scope` call returned (`pick(&rs)!`, `mk(&rs).p`).
+        .field, .deref, .unwrap_nz, .case, .local => if (expr.type.info.borrow_only) {
+            if (tempCallUnder(c, expr)) |call| try collectSlicePlaces(c, call, out);
+        },
         .call => {
             // The receiver of a `scope` call (`xs[0].first()`), and a conversion to an option.
             const call = expr.cast(.call);
             const idx = call.func.sig.scope_param_idx;
-            if (idx != cy.NullU8 and idx < call.numArgs) try collectSlicePlaces(c, call.args[idx], out);
+            if (idx != cy.NullU8 and idx < call.numArgs) {
+                try collectSlicePlaces(c, call.args[idx], out);
+                try collectArgSlices(c, call.args[idx], expr.type, out);
+            }
             if (call.numArgs == 1 and call.args[0].code == .init and call.args[0].type.kind() == .option) {
                 try collectSlicePlaces(c, call.args[0], out);
             }
@@ -3397,11 +3569,74 @@ fn collectSlicePlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged
     }
 }
 
-/// A borrow of a place in the elements of a managed slice that the statement wrote (`Chunk.alias_slice_created`).
-pub const SliceCreated = struct {
-    expr: *ir.Expr,
-    proc: usize,
-};
+/// The managed slices that a `scope` argument lends (`xs` of `pick(&xs)`, `w.rows` of `w.first()`, `rows` of
+/// `pickw(W{p=&rows})`): the result of type `ret_t` can borrow from their elements (N-172).
+fn collectArgSlices(c: *cy.Chunk, arg_: *ir.Expr, ret_t: *cy.Type, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
+    var arg = copiedFrom(c, arg_);
+    // A reference lent as a borrow of its target.
+    if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) arg = arg.cast(.bitcast).expr;
+    const node = arg.node;
+    if (arg.code == .init) {
+        // A literal given by value: the borrows in it.
+        const init = arg.cast(.init);
+        for (init.args[0..init.nargs]) |part| {
+            if (part.type.info.borrow_only) try collectArgSlices(c, part, ret_t, out);
+        }
+        return;
+    }
+    if (arg.code == .address_of) {
+        arg = arg.cast(.address_of).expr;
+    }
+    if (arg.type.isRefPointer() or isBorrowType(arg.type)) {
+        const child_t = arg.type.getRefLikeChild() orelse return;
+        arg = try c.ir.newExpr(.deref, child_t, arg.node, .{ .expr = arg });
+    }
+    // A path that can not be read again after the statement is not marked, like the one of `&xs[f()][0]`.
+    if (!slicePath(c, arg, null)) return;
+    const target_t = ret_t.getRefLikeChild() orelse ret_t;
+    try collectHeldSlices(c, arg, node, target_t, out, 0);
+}
+
+/// The managed slices in the memory of `place`: itself, or the fields of a struct. Also through a borrow in a field.
+fn collectHeldSlices(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, target_t: *cy.Type, out: *std.ArrayListUnmanaged(BorrowedPlace), depth: usize) !void {
+    if (isManagedSlice(c, place.type)) {
+        const elem_t = place.type.sym().instance.?.params[0].asPtr(*cy.Type);
+        if (!mayHold(c, elem_t, target_t, 0)) return;
+        return out.append(c.alloc, .{ .place = place, .ex = false, .node = node, .slice = true, .elems = true });
+    }
+    if (depth > 4) return;
+    if (isBorrowType(place.type)) {
+        const child_t = place.type.getRefLikeChild() orelse return;
+        return collectHeldSlices(c, try c.ir.newExpr(.deref, child_t, node, .{ .expr = place }), node, target_t, out, depth + 1);
+    }
+    if (place.type.kind() != .struct_t) return;
+    const fields = place.type.fields() orelse return;
+    for (fields, 0..) |f, i| {
+        if (!f.type.isManaged() and !f.type.info.borrow_only) continue;
+        const field = try c.ir.newExpr(.field, f.type, node, .{ .rec = place, .idx = @intCast(i) });
+        try collectHeldSlices(c, field, node, target_t, out, depth + 1);
+    }
+}
+
+/// Whether a borrow of a `target_t` can point into the memory of a value of type `t`, or behind it. True when the types do
+/// not tell: a target that holds borrows itself (a struct, a span), and a deep type.
+fn mayHold(c: *cy.Chunk, t: *cy.Type, target_t: *cy.Type, depth: usize) bool {
+    if (t == target_t or depth > 6 or target_t.info.borrow_only) return true;
+    if (!t.isManaged() and target_t.isManaged()) return false;
+    switch (t.kind()) {
+        .struct_t => {
+            // The bytes of a `str` (a span of them holds a borrow, above).
+            if (t.id() == bt.Str) return target_t == c.sema.r8_t;
+            const fields = t.fields() orelse return true;
+            for (fields) |f| {
+                if (mayHold(c, f.type, target_t, depth + 1)) return true;
+            }
+            return false;
+        },
+        .int, .float, .bool, .enum_t => return false,
+        else => return true,
+    }
+}
 
 /// The `scope` parameter of the function being analyzed.
 fn scopeParam(c: *cy.Chunk) ?sema.LocalId {
@@ -3424,6 +3659,10 @@ pub fn checkReturnHops(c: *cy.Chunk, expr: sema.ExprResult, pending_start: usize
     var buf: [256]u8 = undefined;
     var w = std.Io.Writer.fixed(&buf);
     refText(c, &w, ref) catch {};
+    const param_t = c.varStack.items[param].decl_t;
+    if (!isBorrowType(param_t) and !isRef(param_t)) {
+        return c.reportErrorFmt("Can not return a borrow through `{}`: it can point to a place in `{}`, which is passed by value and ends with the call, or behind another reference. Take a borrow as the `scope` parameter (`scope {} &T`), or return a value.", &.{v(w.buffered()), v(param_name), v(param_name)}, node);
+    }
     return c.reportErrorFmt("Can not return a borrow of a place behind `{}`. A `scope` function returns borrows of places in `{}` or behind the reference that `{}` is or points to: the caller checks only those. Return the reference (`^T`) instead.", &.{v(w.buffered()), v(param_name), v(param_name)}, node);
 }
 
@@ -3437,6 +3676,11 @@ pub fn valueDeep(c: *cy.Chunk, expr: sema.ExprResult) ?*ir.Expr {
     const param = scopeParam(c) orelse return null;
     if (deepRef(c, expr.ir, param, true, 0)) |ref| return ref;
     const root = expr.recParentLocal() orelse return null;
+    // A place in the memory of a `scope` parameter that is passed by value ends with the call (N-172).
+    if (root == param and !isDeepLocal(c, param)) {
+        if (sema_borrow.pointsIntoElems(c, expr.ir)) |container| return container;
+        if (sema_borrow.pointsIntoFrame(c, expr)) return expr.ir;
+    }
     if (root >= c.varStack.items.len or !isDeepLocal(c, root)) return null;
     return localIr(c, expr.ir, root) orelse expr.ir;
 }
@@ -3493,7 +3737,7 @@ fn deepCreated(c: *cy.Chunk, expr: *ir.Expr, param: sema.LocalId) ?*ir.Expr {
     const proc = c.semaProcs.items.len;
     // The borrows of this statement: those of the statements around it (the head of an `if`) are not returned here.
     for (c.alias_created.items[@min(c.alias_stmt_created, c.alias_created.items.len)..]) |e| {
-        if (e.proc != proc or e.arg_only or e.call_only) continue;
+        if (e.proc != proc or e.slice or e.arg_only or e.call_only) continue;
         if (deepRef(c, e.expr, param, true, 0)) |ref| return ref;
     }
     return null;

@@ -18,6 +18,7 @@ const sema_call = cy.sema_call;
 const sema_expr = cy.sema_expr;
 const sema_resolve = cy.sema_resolve;
 const sema_move = cy.sema_move;
+const sema_alias = cy.sema_alias;
 const sema_borrow = cy.sema_borrow;
 
 /// The payload types of the choice cases that lead to one body: those of its `case` and of the cases without a body
@@ -87,6 +88,9 @@ pub const SwitchInfo = struct {
     /// While the target type is not known: a case does not return (`case 0 => panic('zero')`), which gives no type.
     never_case: bool = false,
 
+    /// The places that a borrow capture marks, when a case has one (`sema_alias.markCapture`).
+    alias_control: ?*sema_alias.SwitchControl = null,
+
     /// For a `switch` statement: the moves of outer locals by its cases.
     moves: ?*CaseMoves = null,
 
@@ -152,15 +156,38 @@ pub const SwitchInfo = struct {
     }
 };
 
+/// Whether a capture of a case can borrow from the control of type `control_t`: `|&x|`, or a copy of a payload that holds a
+/// borrow.
+fn capturesBorrow(block: *ast.SwitchBlock, control_t: *cy.Type) bool {
+    for (block.cases.slice()) |case_n| {
+        // The cases that a `#for` or a `#if` makes are not known here.
+        if (case_n.type() != .case_stmt) return true;
+        const case = case_n.cast(.case_stmt);
+        if (case.kind != .case) continue;
+        if (case.data.case.capture) |capture| {
+            if (capture.type() == .borrow or control_t.info.borrow_only) return true;
+        }
+    }
+    return false;
+}
+
 pub fn semaSwitchStmt(c: *cy.Chunk, block: *ast.SwitchBlock) !void {
     const var_start = c.varStack.items.len;
     // Determine the control type first.
+    const created = c.alias_created.items.len;
+    const global_created = c.alias_global_created.items.len;
     var control_expr = try c.semaExpr(block.expr, .{});
     const control_owner = control_expr.recParentLocal();
+    var alias_control = sema_alias.SwitchControl{ .expr = control_expr.ir, .node = block.expr };
+    defer alias_control.deinit(c.alloc);
+    const captures = capturesBorrow(block, control_expr.type);
     control_expr = try sema_move.semaEnsureAddressable(c, control_expr, block.expr);
+    const control_place = control_expr.ir;
+    if (captures) try sema_alias.collectCaptureMarks(c, &alias_control, control_place, created, global_created, false);
     const control_borrow_t = try sema.getBorrowType(c, control_expr.type);
     control_expr = try sema_expr.semaAddressOf(c, control_expr, control_borrow_t, block.expr);
     const control_local = try sema_local.declareHiddenLocal(c, "control", control_expr.type, control_expr, block.expr);
+    if (captures) try sema_alias.collectCaptureMarks(c, &alias_control, control_place, created, global_created, true);
     var control = try sema_expr.semaLocal(c, control_local.id, block.expr);
     control = try sema_expr.semaDeref(c, control, block.expr);
 
@@ -168,6 +195,7 @@ pub fn semaSwitchStmt(c: *cy.Chunk, block: *ast.SwitchBlock) !void {
     defer info.deinit(c.alloc);
     info.control_parent = control_expr.recParentLocal();
     info.control_owner = control_owner orelse info.control_parent;
+    if (captures) info.alias_control = &alias_control;
 
     info.cond_local = (try sema_local.declareHiddenLocal(c, "_cond", c.sema.bool_t, null, @ptrCast(block))).id;
 
@@ -236,12 +264,20 @@ fn popCaseBlock(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, conds: []*
 
 pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !sema.ExprResult {
     // Determine the control type first.
+    const created = c.alias_created.items.len;
+    const global_created = c.alias_global_created.items.len;
     var control_expr = try c.semaExpr(block.expr, .{});
     const control_owner = control_expr.recParentLocal();
+    var alias_control = sema_alias.SwitchControl{ .expr = control_expr.ir, .node = block.expr };
+    defer alias_control.deinit(c.alloc);
+    const captures = capturesBorrow(block, control_expr.type);
     control_expr = try sema_move.semaEnsureAddressable(c, control_expr, block.expr);
+    const control_place = control_expr.ir;
+    if (captures) try sema_alias.collectCaptureMarks(c, &alias_control, control_place, created, global_created, false);
     const control_borrow_t = try sema.getBorrowType(c, control_expr.type);
     control_expr = try sema_expr.semaAddressOf(c, control_expr, control_borrow_t, block.expr);
     const control_local = try sema_local.declareHiddenLocal(c, "control", control_expr.type, control_expr, block.expr);
+    if (captures) try sema_alias.collectCaptureMarks(c, &alias_control, control_place, created, global_created, true);
     var control = try sema_expr.semaLocal(c, control_local.id, block.expr);
     control = try sema_expr.semaDeref(c, control, block.expr);
 
@@ -249,6 +285,7 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
     defer info.deinit(c.alloc);
     info.control_parent = control_expr.recParentLocal();
     info.control_owner = control_owner orelse info.control_parent;
+    if (captures) info.alias_control = &alias_control;
 
     info.cond_local = (try sema_local.declareHiddenLocal(c, "_cond", c.sema.bool_t, null, @ptrCast(block))).id;
 
@@ -280,7 +317,7 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
 
     const res = (try sema_expr.semaLocal(c, res_local.id, info.node)).ir;
     c.varStack.items[res_local.id].type = .dead;
-    try cy.sema_alias.noteBranchResult(c, created_start, res);
+    try sema_alias.noteBranchResult(c, created_start, res);
     var switch_res = sema.ExprResult.initOwned(res);
     switch_res.data.value.parent_local = info.borrow_owner;
     return switch_res;
@@ -310,8 +347,8 @@ fn semaSwitchBody(c: *cy.Chunk, info: *SwitchInfo, block: *ast.SwitchBlock, cont
     // Only one case runs: a call of a case does not come after the borrows of the cases before it.
     const created_start = c.alias_created.items.len;
     for (block.cases.slice()) |case_n| {
-        var sibling = try cy.sema_alias.saveSiblingLater(c, created_start);
-        defer cy.sema_alias.restoreSiblingLater(c, &sibling);
+        var sibling = try sema_alias.saveSiblingLater(c, created_start);
+        defer sema_alias.restoreSiblingLater(c, &sibling);
         if (case_n.type() == .ct_stmt) {
             const child = case_n.cast(.ct_stmt).child;
             if (child.type() == .for_iter_stmt) {
@@ -502,6 +539,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
     }
 
     try pushCaseBlock(c, info, case);
+    var borrow_capture: ?sema.LocalId = null;
 
     if (hasCapture) {
         const first = info.payloads.first orelse {
@@ -538,6 +576,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
                 }
                 const capture_v = try sema_local.declareLocalInit(c, name, capture_t, capture, case.data.case.capture.?);
                 try sema_borrow.bindCaptureLocal(c, capture_v.id, capture);
+                if (capture_t.info.borrow_only) borrow_capture = capture_v.id;
             },
             .borrow => {
                 const borrow = case.data.case.capture.?.cast(.borrow);
@@ -549,6 +588,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
                 capture = try sema_expr.semaAddressOf(c, capture, borrow_t, case.data.case.capture.?);
                 const capture_v = try sema_local.declareLocalInit(c, name, borrow_t, capture, case.data.case.capture.?);
                 try sema_borrow.bindCaptureLocal(c, capture_v.id, capture);
+                borrow_capture = capture_v.id;
             },
             else => {
                 return c.reportError("Unsupported capture.", case.data.case.capture.?);
@@ -556,11 +596,22 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
         }
     }
 
+    if (borrow_capture) |id| {
+        if (info.alias_control) |control_| {
+            // A capture that the case does not name ends at once.
+            const named = case.body_kind != .block or
+                sema_stmt.namesLocal(c, case.body_data.block.slice(), c.varStack.items[id].name());
+            if (named) try sema_alias.markCapture(c, id, control_);
+        }
+        c.block().end_capture = id;
+    }
+
     if (case.body_kind == .expr) {
         const body = case.body_data.expr;
 
         // A jump inside the value (`x ?else continue`) leaves before the result is set.
         const saved = hideResult(c, info);
+        const branch_srcs = c.alias_branch_srcs.items.len;
         var body_expr: sema.ExprResult = undefined;
         if (info.opts.target_t == null) {
             // Infer target type.
@@ -570,6 +621,9 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
             body_expr = try sema_expr.semaExprCstrOptSoft(c, body, info.opts.target_t.?, info.opts.soft_fits);
         }
         info.borrow_owner = try sema_borrow.joinCaseOwner(c, info.borrow_owner, body_expr, c.block().varStart, body);
+        if (borrow_capture) |id| {
+            if (info.alias_control) |control_| try sema_alias.noteCaptureValue(c, id, control_, body_expr.ir, branch_srcs);
+        }
         body_expr = try sema_move.semaOwn(c, body_expr, body);
         showResult(c, info, saved);
 

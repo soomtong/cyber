@@ -155,8 +155,6 @@ pub const Chunk = struct {
 
     func_param_stack: std.ArrayList(sema.FuncParam),
 
-    active_field_stack: std.ArrayList(bool),
-
     ir: cy.ir.Buffer,
 
     /// VM locals. From a block's `localStart` offset, this is indexed by the virtual reg 
@@ -231,14 +229,14 @@ pub const Chunk = struct {
     alias_pending: std.ArrayList(cy.sema_alias.AliasPending) = .empty,
     /// The locals that hold the borrows that `alias_holds` mark.
     alias_holders: std.ArrayList(cy.sema_alias.AliasHolder) = .empty,
-    /// The borrows of places behind a reference that the statement being analyzed wrote (`&p`).
+    /// The borrows of places behind a reference, and of places in the elements of a managed slice
+    /// (`sema_alias.CreatedBorrow.slice`), that the statement being analyzed wrote (`&p`).
     alias_created: std.ArrayList(cy.sema_alias.CreatedBorrow) = .empty,
     /// Where the entries of `alias_created` of the innermost statement being analyzed start: those before it belong
     /// to the statements around it (the head of an `if` whose body is being analyzed).
     alias_stmt_created: usize = 0,
     /// Where the entries of `alias_global_created` of the innermost statement being analyzed start.
     alias_stmt_global_created: usize = 0,
-    alias_stmt_slice_created: usize = 0,
     alias_stmt_local_writes: usize = 0,
     /// Where the entries of `alias_pending` of the innermost statement being analyzed start.
     alias_stmt_pending: usize = 0,
@@ -265,8 +263,8 @@ pub const Chunk = struct {
     /// keeps the value through the hidden local of the branch expression marks them (`sema_alias.keptPlaces`,
     /// `markLoopBranches`, N-53).
     alias_global_created: std.ArrayList(cy.sema_alias.GlobalCreated) = .empty,
-    /// The borrows of places in the elements of a managed slice that the statement wrote (`sema_alias.holdSliceBuffers`).
-    alias_slice_created: std.ArrayList(cy.sema_alias.SliceCreated) = .empty,
+    /// Set while the marks of a `switch` control are collected instead of made (`sema_alias.collectCaptureMarks`).
+    alias_mark_sink: ?*std.ArrayListUnmanaged(cy.sema_alias.CaptureMark) = null,
     /// The managed slices whose elements a `for xs |&&x|` loop around the statement marks (`sema_alias.markExLoopSlice`).
     alias_loop_slices: std.ArrayList(cy.sema_alias.LoopSlice) = .empty,
     /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
@@ -518,7 +516,6 @@ pub const Chunk = struct {
             .valueStack = .empty,
             .expr_stack = .empty,
             .func_param_stack = .empty,
-            .active_field_stack = .empty,
             .temp_access_path = .{},
             .func_template_param_stack = .empty,
             .ir = undefined,
@@ -585,7 +582,7 @@ pub const Chunk = struct {
     pub fn freeEmptyStacks(self: *Chunk) void {
         inline for (.{
             &self.semaProcs,        &self.semaBlocks,       &self.listDataStack,  &self.typeStack,
-            &self.valueStack,       &self.expr_stack,       &self.func_param_stack, &self.active_field_stack,
+            &self.valueStack,       &self.expr_stack,       &self.func_param_stack,
             &self.varStack,         &self.varShadowStack,   &self.resolve_stack,  &self.proc_stack,
             &self.blocks,           &self.bc_local_map,   &self.ir.stmtBlockStack,
             &self.buf.ptr_layout_builder,
@@ -648,7 +645,6 @@ pub const Chunk = struct {
         self.alias_branch_srcs.deinit(self.alloc);
         self.alias_global_branch.deinit(self.alloc);
         self.alias_global_created.deinit(self.alloc);
-        self.alias_slice_created.deinit(self.alloc);
         self.alias_loop_slices.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.global_place_res.deinit(self.alloc);
@@ -664,7 +660,6 @@ pub const Chunk = struct {
         self.valueStack.deinit(self.alloc);
         self.expr_stack.deinit(self.alloc);
         self.func_param_stack.deinit(self.alloc);
-        self.active_field_stack.deinit(self.alloc);
         self.func_template_param_stack.deinit(self.alloc);
         self.ir.deinit(self.alloc);
         self.listDataStack.deinit(self.alloc);

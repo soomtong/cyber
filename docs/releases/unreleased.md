@@ -51,6 +51,21 @@ a temporary in this `return` could change the place before the caller gets the b
 지역에 담은 빌림도 더 따라간다. span의 원소(`r := &s[1]`), 분기 안의 리터럴(`w := if (c) W{p=h.at(1)} else W{p=h.at(2)}`), 옵션 변환(`?W(W{p=r})`), 빌림을 담은 벡터의 복사
 순회(`for v |x|: last = x`)로 만든 빌림이 표시가 끝난 뒤까지 남으면 해제된 메모리를 읽었다. 이제 자리를 바꿀 때 panic하거나 블록 밖 지역에 담을 때 컴파일 오류다.
 
+`switch`의 빌림 캡처(`case .s |&x|:`)가 가리키는 payload를 case 본문이 다른 참조로 바꾸면 해제된 메모리를 읽었다(finding N-171). 이제 'Cannot change `c.c`
+while a local borrows `b.c`, ...' panic이다. 캡처를 마지막으로 쓴 문장 뒤에는 바꿀 수 있다. 되던 코드 가운데 둘이 막힌다. 한 문장에서 읽고 바꾸는
+`c.c = Ch.n(x[0])`는 panic이니 `n := x[0]`를 앞에 두고, 그런 캡처를 잡는 람다는 `x := &b.c`처럼 컴파일 오류다.
+
+관리형 원소의 리스트(`[][]int`)에서 `scope` 호출로 빌린 것(`r := pick(&rs)`, `for items(&rs) |x|:`)도 복사본으로 원소를 바꾸면 해제된 메모리를 읽었다(finding
+N-172). 이제 같은 panic이다. 다음 둘은 컴파일 오류가 됐다.
+
+- 원소의 빌림 뒤에 호출이 있는 문장(`P{p=&rs[0][1], k=f()}`): '... borrows into the elements of a list, which copies of the list share, and a later call or
+  change of this statement could replace the element before the borrow is checked. ...' 목록을 건드리지 않는 `f`나 문자열 템플릿(`k='%{i}'`)도 거부된다. `f()`를 앞 문장에서 계산한다.
+- 값으로 받은 `scope` 매개변수 안의 자리를 반환하는 함수(`fn pick(scope rs [][]int) -> scope &int: return &rs[0][1]`): 'Can not return a borrow through `rs`: it
+  can point to a place in `rs`, which is passed by value and ends with the call, ...' 호출이 끝나면 해제된 메모리를 가리켰다. `scope rs &[][]int`로 받고
+  `pick(&rs)`로 부른다.
+
+블록 안에서 필드를 옮긴 지역(`z := move w.a`) 뒤에 같은 이름이나 자리의 지역이 다른 필드를 옮기면 이중 해제로 VM이 중단됐다(finding N-173). 고쳤다.
+
 ## 전역에서 꺼낸 값을 호출 중에 바꾸기 (finding N-149)
 
 전역이나 람다가 잡은 참조의 맵 · 리스트를 제자리에서 바꾸는 호출(`g.m.get_or_put(k, v)`, `G.clear()`) 중에 `hash` · `==` · `@deinit`이 같은 자리를

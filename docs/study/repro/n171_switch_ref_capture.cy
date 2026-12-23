@@ -1,4 +1,4 @@
--- N-171: 7이 나와야 한다. `case .s |&x|`가 빌린 payload를 case 본문이 다른 참조로 바꿔도 막지 않는다
+-- N-171(고침): `c.c = Ch.n(5)`에서 panic해야 한다. 고치기 전에는 해제된 메모리를 읽었다
 type Ch enum:
     case s []int
     case n int

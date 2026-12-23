@@ -31,6 +31,7 @@ pub fn semaStmts(c: *cy.Chunk, stmts: []const *ast.Node) anyerror!void {
         if (comp.recover_skip.count() > 0) {
             var ends: BorrowEnds = .empty;
             defer ends.deinit(c.alloc);
+            if (stmts.len > 0) try addCaptureEnd(c, &ends, stmts);
             for (stmts, 0..) |stmt, i| {
                 const var_start = c.varStack.items.len;
                 c.stmt_ctx = .{ .stmts = stmts, .idx = i, .block = c.semaBlocks.items.len - 1 };
@@ -44,6 +45,7 @@ pub fn semaStmts(c: *cy.Chunk, stmts: []const *ast.Node) anyerror!void {
     }
     var ends: BorrowEnds = .empty;
     defer ends.deinit(c.alloc);
+    if (stmts.len > 0) try addCaptureEnd(c, &ends, stmts);
     for (stmts, 0..) |stmt, i| {
         const var_start = c.varStack.items.len;
         c.stmt_ctx = .{ .stmts = stmts, .idx = i, .block = c.semaBlocks.items.len - 1 };
@@ -165,6 +167,28 @@ fn endBorrowsAfter(c: *cy.Chunk, ends: *BorrowEnds, stmts: []const *ast.Node, i:
     try cy.sema_alias.endFreeHolds(c, stmts[i]);
 }
 
+/// The borrow capture of a `switch` case (`Block.end_capture`), which is declared before the statements of the case, ends
+/// after the last one that names it: `case .s |&x|: n := x.len(); c.s = Ch.n(n)` can change what it borrowed.
+fn addCaptureEnd(c: *cy.Chunk, ends: *BorrowEnds, stmts: []const *ast.Node) !void {
+    const id = c.block().end_capture;
+    if (id == cy.NullId) return;
+    c.block().end_capture = cy.NullId;
+    const local = c.varStack.items[id];
+    if (!local.decl_t.info.borrow_only or local.decl_t.isManaged()) return;
+    const last = lastNamingStmt(c, stmts, 0, local.name()) orelse return;
+    try ends.append(c.alloc, .{ .local = id, .last = last });
+}
+
+/// Whether a statement of `stmts` can name `name`.
+pub fn namesLocal(c: *cy.Chunk, stmts: []const *ast.Node, name: []const u8) bool {
+    if (stmts.len == 0) return false;
+    if ((lastNamingStmt(c, stmts, 0, name) orelse return true) > 0) return true;
+    const code = c.alloc.dupe(u8, stmtText(c, stmts, 0) orelse return true) catch return true;
+    defer c.alloc.free(code);
+    sema_borrow.codeText(code);
+    return namesWord(code, name);
+}
+
 /// The index of the last statement from `i` on whose source text names `name`, or null when it can not be told.
 pub fn lastNamingStmt(c: *cy.Chunk, stmts: []const *ast.Node, i: usize, name: []const u8) ?usize {
     const src_id = stmts[i].src();
@@ -262,9 +286,6 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_global_created = c.alias_stmt_global_created;
     c.alias_stmt_global_created = mark.global_created;
     defer c.alias_stmt_global_created = saved_global_created;
-    const saved_slice_created = c.alias_stmt_slice_created;
-    c.alias_stmt_slice_created = mark.slice_created;
-    defer c.alias_stmt_slice_created = saved_slice_created;
     const saved_local_writes = c.alias_stmt_local_writes;
     c.alias_stmt_local_writes = mark.local_writes;
     defer c.alias_stmt_local_writes = saved_local_writes;

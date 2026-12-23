@@ -132,9 +132,74 @@ fn hasPlaces(c: *cy.Chunk, start: ?sema.LocalId) bool {
     return false;
 }
 
+/// The list, the map or the option in the memory of a local that `expr` borrows a part of (`rs` of `&rs[0][1]` and
+/// `rs[0].span()`, `w.xs` of `&w.xs[0]`), not behind a borrow, a pointer or a reference: the local frees the part when it
+/// goes (N-172).
+pub fn pointsIntoElems(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
+    var cur = expr;
+    var container: ?*ir.Expr = null;
+    // Outside of a `&`, a path reads a borrow that is stored in the container (`o.?` of `o ?&int`).
+    var in_place = false;
+    while (true) {
+        switch (cur.code) {
+            .field, .unwrap_nz, .deref, .local => if (!in_place) return null,
+            else => {},
+        }
+        switch (cur.code) {
+            .address_of => {
+                in_place = true;
+                cur = cur.cast(.address_of).expr;
+            },
+            .lift => cur = cur.cast(.lift).child,
+            .field => {
+                cur = cur.cast(.field).rec;
+                switch (cur.type.kind()) {
+                    .pointer, .borrow, .ex_borrow, .borrow_trait => return null,
+                    else => {},
+                }
+            },
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .deref => {
+                const inner = cur.cast(.deref).expr;
+                if (inner.code == .unwrap_addr) {
+                    const choice = inner.cast(.unwrap_addr).choice;
+                    if (choice.code != .address_of) return null;
+                    cur = choice.cast(.address_of).expr;
+                    container = cur;
+                    continue;
+                }
+                if (inner.code != .call) return null;
+                const call = inner.cast(.call);
+                if (call.numArgs == 0 or call.args[0].code != .address_of or !cy.sema_alias.builtinIndex(c, call.func)) return null;
+                cur = call.args[0].cast(.address_of).expr;
+                // The elements of a span are not its own.
+                if (cur.type.info.borrow_only) return null;
+                container = cur;
+            },
+            .call => {
+                // The result of a `scope` call borrows what its argument does (`rs[0].span()`).
+                const call = cur.cast(.call);
+                const idx = call.func.sig.scope_param_idx;
+                if (idx == cy.NullU8 or idx >= call.numArgs) return null;
+                cur = call.args[idx];
+                in_place = false;
+                if (!isBorrowType(cur.type)) return null;
+            },
+            .local => {
+                if (container == null) return null;
+                return switch (cur.type.kind()) {
+                    .pointer, .borrow, .ex_borrow, .borrow_trait => null,
+                    else => container,
+                };
+            },
+            else => return null,
+        }
+    }
+}
+
 /// Whether `expr` is a borrow of a place in the memory of a local itself (`&w.x`, `&h` of a parameter `h H`), not
 /// behind a borrow, a pointer or a reference that the local holds.
-fn pointsIntoFrame(c: *cy.Chunk, expr: sema.ExprResult) bool {
+pub fn pointsIntoFrame(c: *cy.Chunk, expr: sema.ExprResult) bool {
     if (expr.resType == .value_local or copyOutOf(c, expr) != null) return false;
     var cur = expr.ir;
     while (true) {

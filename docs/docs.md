@@ -1885,8 +1885,15 @@ variable (`xs = {...}`) free no element and pass. A statement that keeps a borro
 an index that is not a constant or a variable, or through a map key that is not a string literal (`t := &xs[f()][0][0]`
 and `t := &m[key][0][0]` mark only the outer slices), a write into a slice that a call or a map at such a key returned
 (`id(xs)[0] = v`, `m[key][0] = v`), a borrow assigned in an inner block to a variable declared outside it (the mark
-ends with the block), a borrow that a `scope` function returns from below its argument (`first(&rows)` returning
-`&rows[0][0]`), and a borrow passed to a call with `&` while the callee writes through another copy.
+ends with the block), and a borrow passed to a call with `&` while the callee writes through another copy.
+
+The result of a `scope` call (`r := first(&rows)` returning `&rows[0][0]`, `for items(&rows) |x|:`) marks the elements of
+the slices that its argument lends, by the types that the result can point into. A slice inside an option, a choice, a
+vector or a map of the argument (`rows ?[][]int` in a struct) is not marked. The mark is made when the statement
+ends, so a call or a change after the borrow in the same statement (`p := P{p=&rows[0][0], k=f()}`) is a compile error:
+compute `f()` in a statement before. The fields of a literal are computed in the order that the type declares them. A
+result can also point into a list that is not the one that changes (`r := t.count()` with `t.rows` in the same struct): the
+mark is by type, so changing an element of a copy of `t.rows` panics while `r` is in use.
 ```cy
 xs := []int{1, 2}
 ys := xs
@@ -5497,7 +5504,7 @@ Functions can only return borrows if the scope is bound to a borrow parameter. T
 fn (scope &FooArray) @index_addr(idx int) -> scope &Foo:
     return &self.inner[idx]
 ```
-The `scope` binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a `scope` parameter that is passed by value (`return &w.x`). Every branch of the returned value (`if`, `switch`, `?else`, `!else`) must borrow from a `scope` parameter, whatever their order, and the same check applies to `?&T`, `!&T` and borrow containers: `return if (k == 1) &p[0] else &y` is the compile error 'Expected to return a borrow from the same scope as `p`.'
+The `scope` binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a `scope` parameter that is passed by value (`return &w.x`, `return &xs[0]` of `scope xs []T`), directly or through a local, a literal or a loop: the copy ends with the call. Take a borrow instead (`scope xs &[]T`, called with `first(&xs)`). A borrow or a span that such a parameter holds (`w.p`, `&w.span[0]`) can be returned. Every branch of the returned value (`if`, `switch`, `?else`, `!else`) must borrow from a `scope` parameter, whatever their order, and the same check applies to `?&T`, `!&T` and borrow containers: `return if (k == 1) &p[0] else &y` is the compile error 'Expected to return a borrow from the same scope as `p`.'
 
 A `scope` function that takes a reference by value (`scope h ^H`, `scope t ^Dyn[T]`) or a borrow of one (`scope hr &^H`), and `xs.span()` of a list, do not mark the place that the result borrows while the rest of the expression is computed. An index or argument that runs script code after such a call could change the place, so it is a compile error, also when it changes something else. Compute it in a statement before. A method (`h.items()[f()]`) marks its receiver, so it is not affected:
 ```cy
@@ -5669,7 +5676,9 @@ for h.xs |x|:
     print(x)
 ```
 - A borrow argument (`&`, `&&`, a method receiver, the view that `print` takes) of such a place is recorded while the call
-  runs, and the place of a `for` loop until the loop ends. A reference lent as a borrow records its whole target: `h.walk()`
+  runs, and the place of a `for` loop until the loop ends. The payload that a `switch` case captures with `|&x|` is
+  recorded until the last statement of the case that names `x`: compute what the change needs first
+  (`n := x[0]`, then `h.c = Ch.n(n)`). A lambda in the case can not capture such an `x`. A reference lent as a borrow records its whole target: `h.walk()`
   with a `&H` receiver, `for l |x|` over `l ^[]str`. A borrow of a list or map element records the list or the map
   (`h.m` for `h.m[k]`): it moves its elements when it grows. A span that a `scope` method returns records its receiver:
   `take(g.xs.span())`, and `take(g.xs)` that lends the list to a `[&]T` parameter, record `g.xs` while `take` runs. A borrow

@@ -18,8 +18,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 - 에이전트 스킬(2026-12-23, 브랜치 `worktree-agent-skills-plan`에서 작업해 master에 fast-forward로 병합): 1~7단계 끝, 남은 일은
   아래 "다음 할 일"의 첫 항목. 계획 · 단계별 기록은 `docs/decisions/project_agent_skill.md`
-- tars-agent는 0.5.15로 올려 push함(`90d0e5a`, 안내 · 스파이크 · 명세, s1 56개 통과). cyber.nvim은 `min_lsp_version` 0.5.15로 커밋함
-  (push는 아직, 2026-12-24)
+- tars-agent는 0.5.15로 올려 push함(`90d0e5a`, 안내 · 스파이크 · 명세, s1 56개 통과). cyber.nvim은 `min_lsp_version` 0.5.15로 올려 push함
+  (`daa1db9`, 2026-12-24)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - 로컬 VM 시험(2026-12-22 ~ 23, PR #15 merge): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI 단계를 돈다
     (`src/tools/vm-test.sh`, `project_local_vm_test.md`). VMPal은 메인 PC에만 있고 원격 CI를 대신하지 않는다. Ubuntu · Fedora

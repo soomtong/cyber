@@ -203,3 +203,12 @@ Cyber 형태와, 오류가 고칠 길을 말하지 않을 때 그 첫 줄을 적
 - `path.relative`가 Windows에서 `\`를 `/`로 읽는다. `os.make_temp_dir`(`C:\a`)와 `glob.glob`(`C:/a/b.cy`)의 경로를 같이 쓸 수 있다. 전에는
   `../C:/a/b.cy`였다. 드라이브나 `//server/share`가 다르면 `none`이다.
 - `cyber check src src/a.cy`가 Windows에서 `src/a.cy`를 두 번 검사하지 않는다.
+- `stdout_append` · `stderr_append`가 Windows에서 파일 끝에 붙인다. 전에는 앞부분을 덮어썼다(N-176). 두 스트림이 한 파일에 쓰는
+  것(`stdout_file(p).stderr_to_stdout()`)과 `stderr_to_stdout().read()`도 된다. 거의 같은 때 쓴 stdout과 stderr는 줄 안에서도 순서가 바뀔 수 있다.
+- 깨지는 변경: Windows에서 `detach`를 `stdout_append` · `stderr_append`나 두 스트림이 나눠 쓰는 파일과 함께 쓰면
+  `error.Unsupported`다. 그런 파일은 이 프로세스가 대신 쓰는데, 이 프로세스가 끝나면 쓸 수 없다. stdout과 stderr를 새 파일 하나씩에
+  보낸다(`stdout_file('out.log').stderr_file('err.log')`).
+
+## `stderr_to_stdout().run()`
+
+`os.cmd(..).stderr_to_stdout().run()`이 stderr를 이 프로세스의 stdout으로 보낸다. 전에는 모든 시스템에서 stderr로 나갔다.

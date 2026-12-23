@@ -1,3 +1,4 @@
+use meta
 use os
 use time
 use t 'test'
@@ -6,6 +7,12 @@ use t 'test'
 
 fn sh(script str) -> os.Cmd:
     return os.cmd({'sh', '-c', script})
+
+-- The lines of `text` in order, as those of two streams can change places on Windows.
+fn sorted(text str) -> str:
+    lines := text.lines()
+    lines.sort()
+    return lines.join(' ')
 
 t.eq('b\n', sh('echo a; echo b').pipe(sh('while read x; do last=$x; done; echo $last')).read()!)
 
@@ -54,5 +61,40 @@ q := sh('echo a; sleep 1; echo b').pipe(os.cmd({'cat'})).start()!
 t.eq('a', q.read_line()!.?)
 _ = move p
 t.eq('b', q.read_line()!.?)
+
+-- Files: added to, and shared by two streams.
+dir := os.make_temp_dir('cy-cmd-pipe')!
+log := dir + '/log'
+for {'one', 'two', 'three'} |word|:
+    sh('echo ' + word).stdout_append(log).run()!
+t.eq('one\ntwo\nthree\n', os.read_file(log)!)
+sh('echo e1 >&2').stderr_append(log).pipe(sh('echo e2 >&2').stderr_append(log)).run()!
+t.eq(5, os.read_file(log)!.lines().len())
+
+both := sh('echo out; echo err >&2; echo out2').stderr_to_stdout()
+both.stdout_file(log).run()!
+t.eq('err out out2', sorted(os.read_file(log)!))
+both.stdout_append(log).run()!
+t.eq('err err out out out2 out2', sorted(os.read_file(log)!))
+t.eq('err out out2', sorted(both.read()!))
+t.eq('err out out2', sorted(both.pipe(os.cmd({'cat'})).read()!))
+t.eq('err out out2', sorted(both.start()!.read_all()!))
+
+-- More than a pipe holds, all of it there when `run` returns.
+os.cmd({'cat'}).stdin(big).stdout_append(dir + '/big').run()!
+t.eq(1000000, os.file_info(dir + '/big')!.size)
+
+-- A command that runs on after this process can not have this process write its file.
+adds := os.cmd({'true'}).stdout_append(log)
+shares := os.cmd({'true'}).stdout_file(dir + '/new').stderr_to_stdout()
+twice := os.cmd({'true'}).stderr_file(dir + '/new').pipe(os.cmd({'true'}).stderr_file(dir + '/new'))
+if meta.system() == .windows:
+    for {adds, shares, twice} |c|:
+        t.eq(error.Unsupported, c.detach().unwrap_error())
+    t.eq(error.NotFound, os.file_info(dir + '/new').unwrap_error())
+else:
+    for {adds, shares, twice} |c|:
+        _ = c.detach()!
+_ = os.cmd({'true'}).stdout_file(dir + '/a').stderr_file(dir + '/b').detach()!
 
 --cytest: pass

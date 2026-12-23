@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const build_config = @import("build_config");
 const stdx = @import("stdx");
 const C = @import("capi.zig");
 const cli = @import("cli.zig");
@@ -875,7 +876,7 @@ fn needsHost(code: []const u8) bool {
 }
 
 /// Runs each `~~~cy` block of `md` and returns how many there are. Fails when one does not compile or panics.
-/// On wasm32-wasi a block that starts programs, threads or makes a temporary directory is skipped.
+/// Without FFI a block that uses `os` is skipped, and on wasm32-wasi a block that starts programs, threads or makes a temporary directory is skipped.
 fn runExamples(name: []const u8, md: []const u8) !usize {
     var fence: ?usize = null;
     var num: usize = 0;
@@ -890,7 +891,9 @@ fn runExamples(name: []const u8, md: []const u8) !usize {
                 fence = null;
                 num += 1;
                 const code = md[start..pos];
-                if (builtin.os.tag == .wasi and needsHost(code)) {
+                // `os` calls the system through extern functions, which need FFI (the MSVC library has none).
+                const no_os = !build_config.ffi and std.mem.indexOf(u8, code, "use os\n") != null;
+                if (no_os or (builtin.os.tag == .wasi and needsHost(code))) {
                     pos = next;
                     continue;
                 }

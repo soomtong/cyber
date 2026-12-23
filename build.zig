@@ -94,7 +94,8 @@ pub fn build(b: *std.Build) !void {
     const cli_config = CliConfig.default();
     const cli_mod = try create_cli_module(b, vmc, lib, cli_config);
 
-    const cli_test_config = CliConfig.default().with_mod_root(abs_root_path);
+    var cli_test_config = CliConfig.default().with_mod_root(abs_root_path);
+    cli_test_config.ffi = opts.ffi;
     const cli_test_mod = try create_cli_module(b, vmc, lib, cli_test_config);
     const cli_test = try add_cli_test(b, cli_test_mod);
 
@@ -441,6 +442,8 @@ const CliConfig = struct {
     mod_root: ?[]const u8,
     trace: bool,
     malloc: Allocator,
+    /// Whether the library has FFI. Only the tests read it.
+    ffi: bool = true,
 
     fn default() CliConfig {
         var malloc_: Allocator = undefined;
@@ -478,6 +481,7 @@ fn create_cli_config(b: *std.Build, opts: CliConfig) !*std.Build.Module {
     options.addOption(?[]const u8, "mod_root", opts.mod_root);
     options.addOption(bool, "trace", opts.trace);
     options.addOption(Allocator, "malloc", opts.malloc);
+    options.addOption(bool, "ffi", opts.ffi);
     // The tests of the compiler sources that a CLI program imports (`debug.zig` through the parser) read this.
     options.addOption(bool, "is32Bit", is32Bit(rtarget.result));
     return options.createModule();

@@ -591,8 +591,9 @@ fn (&Cmd) stderr_append(path str) -> Cmd:
 
 --| Returns this command with the stderr of every stage it has so far going where its stdout goes, like `2>&1`:
 --| into the pipe to the next stage, into what `read` or `start` reads, into the file of `stdout_file`, or to the
---| stdout of this process. The two streams are written in the order the program writes them. `run_status` does not
---| return it in `err`.
+--| stdout of this process. The two streams are written in the order the program writes them, but on Windows, where
+--| this process joins them, what is written at nearly the same time can change places, also inside a line.
+--| `run_status` does not return it in `err`.
 fn (&Cmd) stderr_to_stdout() -> Cmd:
     return self.stderr_to(CmdIoStdout, '')
 
@@ -727,18 +728,43 @@ fn (&Cmd) start() -> CmdError!Process:
 --| terminal does not reach it. The host reaps it when it ends.
 --| Returns the errors of a program that can not be started or a file that can not be opened, as `run` does, and
 --| `error.InvalidArgument` with a time limit: nothing would stop it.
+--| On Windows a file that is added to (`stdout_append`, `stderr_append`) or that two streams share
+--| (`stdout_file(p).stderr_to_stdout()`) is `error.Unsupported`: this process writes such a file for the programs,
+--| and they run on after it ended. Send stdout and stderr to a new file each. For the same reason a pipeline breaks
+--| off there when this process ends.
 --| Sample usage:
 --| ```cy
---| pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log').stderr_to_stdout().detach()!
+--| pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('out.log').stderr_file('err.log').detach()!
 --| ```
 #[runs_script]
 fn (&Cmd) detach() -> CmdError!int:
     if self.limit_ms != 0:
         return error.InvalidArgument
+    #if meta.system() == .windows:
+        if self.needs_this_process():
+            return error.Unsupported
     raw := self.launch(4)
     if raw.fail != 0:
         return cmd_error(raw.fail)
     return raw.code
+
+-- Whether a file is added to or shared by two streams, which `CmdRelay` of `os.zig` writes on Windows.
+-fn (&Cmd) needs_this_process() -> bool:
+    if self.out_io == CmdIoAppend:
+        return true
+    var files []str = {}
+    if self.out_io == CmdIoFile:
+        files += self.out
+        if self.stages.last().err_io == CmdIoStdout:
+            return true
+    for self.stages |stage|:
+        if stage.err_io == CmdIoAppend:
+            return true
+        if stage.err_io == CmdIoFile:
+            if files.contains(stage.err):
+                return true
+            files += stage.err
+    return false
 
 --| A command that runs: what `Cmd.start` returns. Its stdout is read with `read_line` or `read_all`, and `wait` or
 --| `wait_code` waits for its end.

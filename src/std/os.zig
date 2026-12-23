@@ -587,20 +587,33 @@ const CmdFiles = struct {
     list: [cmd_max_stages + 2]Entry = undefined,
     len: usize = 0,
 
-    const Entry = struct { path: []const u8, io: CmdIo, file: std.Io.File };
+    const Entry = struct {
+        path: []const u8,
+        io: CmdIo,
+        file: std.Io.File,
+        /// The streams that write to it.
+        uses: usize = 1,
+        /// Set when relays write to it. The `CmdProc` closes it.
+        sink: ?*CmdSink = null,
+    };
 
     fn deinit(self: *CmdFiles, io: std.Io) void {
-        for (self.list[0..self.len]) |entry| entry.file.close(io);
+        for (self.list[0..self.len]) |entry| {
+            if (entry.sink == null) entry.file.close(io);
+        }
     }
 
-    fn open(self: *CmdFiles, io: std.Io, path: []const u8, kind: CmdIo) !std.Io.File {
-        for (self.list[0..self.len]) |entry| {
-            if (entry.io == kind and std.mem.eql(u8, entry.path, path)) return entry.file;
+    fn open(self: *CmdFiles, io: std.Io, path: []const u8, kind: CmdIo) !*Entry {
+        for (self.list[0..self.len]) |*entry| {
+            if (entry.io == kind and std.mem.eql(u8, entry.path, path)) {
+                entry.uses += 1;
+                return entry;
+            }
         }
         const file = try cmdOpenOutput(io, path, kind);
         self.list[self.len] = .{ .path = path, .io = kind, .file = file };
         self.len += 1;
-        return file;
+        return &self.list[self.len - 1];
     }
 
     fn openInput(self: *CmdFiles, io: std.Io, path: []const u8) !std.Io.File {
@@ -640,7 +653,8 @@ fn cmdMakePipe() ![2]std.Io.File {
     if (builtin.os.tag == .windows) {
         const handles = try stdx.threadedPtr().windowsCreatePipe(.{
             .server = .{ .attributes = .{ .INHERIT = false }, .mode = .{ .IO = .ASYNCHRONOUS } },
-            .client = .{ .attributes = .{ .INHERIT = true }, .mode = .{ .IO = .SYNCHRONOUS_NONALERT } },
+            // Relays of this process write to it, no program.
+            .client = .{ .attributes = .{ .INHERIT = false }, .mode = .{ .IO = .SYNCHRONOUS_NONALERT } },
             .inbound = true,
         });
         return .{
@@ -657,8 +671,10 @@ fn cmdMakePipe() ![2]std.Io.File {
 
 extern "kernel32" fn GetProcessId(process: std.os.windows.HANDLE) callconv(.winapi) u32;
 
-/// Whether this process carries the stdout of a stage to the stdin of the next (`cmdRelay`). `std.process.spawn` does
-/// not hand the handle of `.file` to a program on Windows, it opens it again, which fails for the read end of a pipe.
+/// Whether this process carries the output of a stage where the stage itself can not write: to the stdin of the next, to
+/// a file that is added to or that two streams share, and into the stream of `2>&1` (`CmdRelay`). `std.process.spawn`
+/// does not hand the handle of `.file` to a program on Windows, it opens it again: that fails for a pipe, and a file is
+/// then written from its start by each stream.
 const cmd_relays = builtin.os.tag == .windows;
 
 /// Ends the reads of `files` that wait, so that `Batch.cancel` (also in `MultiReader.deinit`) returns. On Windows Zig
@@ -671,40 +687,74 @@ fn cmdCancelReads(files: []const std.Io.File) void {
 
 extern "kernel32" fn CancelIoEx(file: std.os.windows.HANDLE, overlapped: ?*anyopaque) callconv(.winapi) std.os.windows.BOOL;
 
-/// Copies what a stage writes to the stdin of the next one and closes both. When the next stage ends, the write fails
-/// and closing `from` makes the writes of the stage before fail too, as with a pipe between the two. `broken` is set
-/// before that.
-fn cmdRelay(from: std.Io.File, to: std.Io.File, stop: *const std.atomic.Value(bool), broken: *std.atomic.Value(bool)) void {
-    const io = stdx.io();
-    defer to.close(io);
-    defer from.close(io);
-    var buf: [16 * 1024]u8 = undefined;
-    var vec = [1][]u8{&buf};
-    var storage: [1]std.Io.Operation.Storage = undefined;
-    var batch: std.Io.Batch = .init(&storage);
-    // Before the files are closed: a read that still waits writes to `buf`.
-    defer {
-        cmdCancelReads(&.{from});
-        batch.cancel(io);
+/// Where relays write.
+const CmdSink = struct {
+    file: std.Io.File,
+    /// The relays that still write. The last one closes a pipe, so that its reader sees the end.
+    users: std.atomic.Value(u32),
+    /// Not a pipe but a file or the stdout of this process, which the relays leave open.
+    keep_open: bool = false,
+    /// The error of a write that failed, as a number, or 0.
+    failed: std.atomic.Value(u32) = .init(0),
+
+    fn release(sink: *CmdSink) void {
+        if (sink.users.fetchSub(1, .acq_rel) == 1 and !sink.keep_open) sink.file.close(stdx.io());
     }
-    while (true) {
-        batch.addAt(0, .{ .file_read_streaming = .{ .file = from, .data = &vec } });
-        const done = while (true) {
-            if (stop.load(.acquire)) return;
-            batch.awaitConcurrent(io, .{ .duration = .{ .raw = .fromMilliseconds(cmd_read_poll_ms), .clock = .awake } }) catch |err| switch (err) {
-                error.Timeout => continue,
-                else => return,
+};
+
+/// What a relay still copies to a file after the stages ended: more than a pipe holds.
+const cmd_relay_rest = 256 * 1024;
+
+/// Copies what a stage writes to a sink, on a thread of its own, and closes `from`. When the next stage ends, the write
+/// fails and closing `from` makes the writes of this stage fail too, as with a pipe between the two.
+const CmdRelay = struct {
+    from: std.Io.File,
+    sink: *CmdSink,
+    stop: *const std.atomic.Value(bool),
+    /// Set when a write fails, before `from` is closed.
+    broken: ?*std.atomic.Value(bool),
+    thread: std.Thread = undefined,
+
+    fn run(relay: *CmdRelay) void {
+        const io = stdx.io();
+        defer relay.sink.release();
+        defer relay.from.close(io);
+        var buf: [16 * 1024]u8 = undefined;
+        var vec = [1][]u8{&buf};
+        var storage: [1]std.Io.Operation.Storage = undefined;
+        var batch: std.Io.Batch = .init(&storage);
+        // Before the files are closed: a read that still waits writes to `buf`.
+        defer {
+            cmdCancelReads(&.{relay.from});
+            batch.cancel(io);
+        }
+        var rest: usize = cmd_relay_rest;
+        while (true) {
+            batch.addAt(0, .{ .file_read_streaming = .{ .file = relay.from, .data = &vec } });
+            const done = while (true) {
+                const stopped = relay.stop.load(.acquire);
+                // What the stage left in the pipe still goes to a file. Nobody reads the other sinks any more.
+                if (stopped and !relay.sink.keep_open) return;
+                batch.awaitConcurrent(io, .{ .duration = .{ .raw = .fromMilliseconds(cmd_read_poll_ms), .clock = .awake } }) catch |err| switch (err) {
+                    error.Timeout => if (stopped) return else continue,
+                    else => return,
+                };
+                // No completion: the read was canceled.
+                break batch.next() orelse return;
             };
-            // No completion: the read was canceled.
-            break batch.next() orelse return;
-        };
-        const len = done.result.file_read_streaming catch return;
-        to.writeStreamingAll(io, buf[0..len]) catch {
-            broken.store(true, .release);
-            return;
-        };
+            const len = done.result.file_read_streaming catch return;
+            relay.sink.file.writeStreamingAll(io, buf[0..len]) catch |err| {
+                relay.sink.failed.store(@intFromError(err), .release);
+                if (relay.broken) |broken| broken.store(true, .release);
+                return;
+            };
+            if (relay.stop.load(.acquire)) {
+                if (len >= rest) return;
+                rest -= len;
+            }
+        }
     }
-}
+};
 
 /// The process id of a stage that was started.
 fn cmdPid(child: *const std.process.Child) i64 {
@@ -723,9 +773,12 @@ const CmdProc = struct {
     /// Writes the input text. Joined after the stages are stopped: it may be writing to a stage that nobody reads
     /// from any more, and only the end of that stage lets the write return.
     feeder: ?std.Thread = null,
-    /// The `cmdRelay` from each stage to the next.
-    relays: [cmd_max_stages - 1]std.Thread = undefined,
+    /// From each stage to the next, and for the stdout and stderr of each stage. None but on Windows.
+    relays: [if (cmd_relays) 3 * cmd_max_stages else 0]CmdRelay = undefined,
     nrelays: usize = 0,
+    /// The stdin of the next stage and the pipe of `2>&1` for each stage, the files, and the stdout of this process.
+    sinks: [if (cmd_relays) 3 * cmd_max_stages + 3 else 0]CmdSink = undefined,
+    nsinks: usize = 0,
     /// Whether the next stage ended before it read all of the output of this one.
     relays_broken: [cmd_max_stages - 1]std.atomic.Value(bool) = @splat(.init(false)),
     relays_stop: std.atomic.Value(bool) = .init(false),
@@ -780,10 +833,19 @@ const CmdProc = struct {
         var files: CmdFiles = .{};
         defer files.deinit(io);
         const in_file: ?std.Io.File = if (opts.in_io == .file) try files.openInput(io, opts.in) else null;
-        const out_file: ?std.Io.File = if (opts.out_io != .default) try files.open(io, opts.out_path, opts.out_io) else null;
-        var err_files: [cmd_max_stages]?std.Io.File = @splat(null);
+        const out_file: ?*CmdFiles.Entry = if (opts.out_io != .default) try files.open(io, opts.out_path, opts.out_io) else null;
+        var err_files: [cmd_max_stages]?*CmdFiles.Entry = @splat(null);
         for (stages, 0..) |stage, i| {
             if (stage.err_io == .file or stage.err_io == .append) err_files[i] = try files.open(io, stage.err_path, stage.err_io);
+        }
+        if (stages[n - 1].err_io == .stdout) {
+            if (out_file) |entry| entry.uses += 1;
+        }
+        // `Cmd.detach` refuses such files: the relays end with this process.
+        if (cmd_relays and mode != .detach) {
+            for (files.list[0..files.len]) |*entry| {
+                if (entry.io == .append or entry.uses > 1) entry.sink = proc.addSink(entry.file, entry.uses, true);
+            }
         }
 
         const children = &proc.children;
@@ -810,22 +872,47 @@ const CmdProc = struct {
             };
             const child_out: std.process.SpawnOptions.StdIo = if (i + 1 < n)
                 .pipe
-            else if (out_file) |file|
-                .{ .file = file }
+            else if (out_file) |entry|
+                .{ .file = entry.file }
             else if (mode == .detach)
                 .ignore
             else if (mode != .run)
                 .pipe
             else
                 .inherit;
+            const merge = stage.err_io == .stdout;
+            // Where relays carry the two streams, when the stage can not write there itself.
+            var out_sink: ?*CmdSink = null;
+            var err_sink: ?*CmdSink = null;
             // `2>&1` with a pipe: both streams get the write end of one pipe, and the read end is what `.pipe`
             // would have given as `stdout`.
-            const merged: ?[2]std.Io.File = if (stage.err_io == .stdout and child_out == .pipe) try cmdMakePipe() else null;
-            const stdout_io: std.process.SpawnOptions.StdIo = if (merged) |pipe| .{ .file = pipe[1] } else child_out;
-            const child_err: std.process.SpawnOptions.StdIo = if (stage.err_io == .stdout)
-                stdout_io
-            else if (err_files[i]) |file|
-                .{ .file = file }
+            var merged: ?[2]std.Io.File = null;
+            if (merge and child_out == .pipe) {
+                merged = try cmdMakePipe();
+                if (cmd_relays) {
+                    out_sink = proc.addSink(merged.?[1], 2, false);
+                    err_sink = out_sink;
+                }
+            } else if (i + 1 == n) {
+                if (out_file) |entry| out_sink = entry.sink;
+                if (merge) err_sink = out_sink;
+                if (merge and cmd_relays and child_out == .inherit) err_sink = proc.addSink(.stdout(), 1, true);
+            }
+            if (err_files[i]) |entry| err_sink = entry.sink;
+
+            const stdout_io: std.process.SpawnOptions.StdIo = if (out_sink != null)
+                .pipe
+            else if (merged) |pipe|
+                .{ .file = pipe[1] }
+            else
+                child_out;
+            const child_err: std.process.SpawnOptions.StdIo = if (err_sink != null)
+                .pipe
+            else if (merge)
+                // `.inherit` would be the stderr of this process.
+                (if (stdout_io == .inherit) .{ .file = .stdout() } else stdout_io)
+            else if (err_files[i]) |entry|
+                .{ .file = entry.file }
             else if (mode == .status)
                 .pipe
             else if (mode == .detach)
@@ -848,18 +935,22 @@ const CmdProc = struct {
                 return err;
             };
             proc.nspawned += 1;
-            if (merged) |pipe| {
+            if (cmd_relays) {
+                // Both, also when one fails: the merged pipe is closed by the last of its two relays.
+                const out_res = if (out_sink) |sink| proc.addRelay(&children[i].stdout, sink, null) else {};
+                const err_res = if (err_sink) |sink| proc.addRelay(&children[i].stderr, sink, null) else {};
+                if (merged) |pipe| children[i].stdout = pipe[0];
+                try out_res;
+                try err_res;
+            } else if (merged) |pipe| {
                 pipe[1].close(io);
                 children[i].stdout = pipe[0];
             }
 
             if (i > 0 and cmd_relays) {
-                proc.relays[i - 1] = std.Thread.spawn(.{}, cmdRelay, .{ children[i - 1].stdout.?, children[i].stdin.?, &proc.relays_stop, &proc.relays_broken[i - 1] }) catch
-                    return error.SystemResources;
-                proc.nrelays += 1;
-                // The relay closes them.
-                children[i - 1].stdout = null;
+                const sink = proc.addSink(children[i].stdin.?, 1, false);
                 children[i].stdin = null;
+                try proc.addRelay(&children[i - 1].stdout, sink, &proc.relays_broken[i - 1]);
             } else if (i > 0) {
                 // The next stage holds the read end now. Kept open here, the stage before would never see it close.
                 children[i - 1].stdout.?.close(io);
@@ -889,11 +980,43 @@ const CmdProc = struct {
         return proc;
     }
 
-    /// Ends the relays, once the stages have ended. One can still wait for a program that a stage left running.
-    fn stopRelays(proc: *CmdProc) void {
+    fn addSink(proc: *CmdProc, file: std.Io.File, users: usize, keep_open: bool) *CmdSink {
+        const sink = &proc.sinks[proc.nsinks];
+        sink.* = .{ .file = file, .users = .init(@intCast(users)), .keep_open = keep_open };
+        proc.nsinks += 1;
+        return sink;
+    }
+
+    /// Starts a relay that takes the file of `from`, a stream of a stage.
+    fn addRelay(proc: *CmdProc, from: *?std.Io.File, sink: *CmdSink, broken: ?*std.atomic.Value(bool)) !void {
+        const relay = &proc.relays[proc.nrelays];
+        relay.* = .{ .from = from.*.?, .sink = sink, .stop = &proc.relays_stop, .broken = broken };
+        from.* = null;
+        relay.thread = std.Thread.spawn(.{}, CmdRelay.run, .{relay}) catch {
+            relay.from.close(stdx.io());
+            sink.release();
+            return error.SystemResources;
+        };
+        proc.nrelays += 1;
+    }
+
+    /// Ends the relays, once the stages have ended, and closes the files they wrote to. A relay can still wait for a
+    /// program that a stage left running, whose later output is lost. Returns the error of a file that could not be
+    /// written, which the program did not see.
+    fn stopRelays(proc: *CmdProc) !void {
+        if (!cmd_relays) return;
         proc.relays_stop.store(true, .release);
-        for (proc.relays[0..proc.nrelays]) |thread| thread.join();
+        for (proc.relays[0..proc.nrelays]) |*relay| relay.thread.join();
         proc.nrelays = 0;
+        const io = stdx.io();
+        var failed: anyerror!void = {};
+        for (proc.sinks[0..proc.nsinks]) |*sink| {
+            const code = sink.failed.load(.acquire);
+            if (sink.keep_open and code != 0) failed = @errorFromInt(@as(@Int(.unsigned, @bitSizeOf(anyerror)), @intCast(code)));
+            if (sink.keep_open and sink.file.handle != std.Io.File.stdout().handle) sink.file.close(io);
+        }
+        proc.nsinks = 0;
+        return failed;
     }
 
     /// Stops what still runs and frees the command. Also for one that did not finish starting.
@@ -907,7 +1030,7 @@ const CmdProc = struct {
         }
         // Reaps the stages that `finish` did not.
         for (proc.children[0..proc.nspawned]) |*child| child.kill(io);
-        proc.stopRelays();
+        proc.stopRelays() catch {};
         if (proc.feeder) |thread| thread.join();
         if (proc.owned_input) |bytes| proc.alloc.free(bytes);
         proc.alloc.destroy(proc);
@@ -917,7 +1040,7 @@ const CmdProc = struct {
     fn reapDetached(proc: *CmdProc) void {
         const io = stdx.io();
         for (proc.children[0..proc.nspawned]) |*child| _ = child.wait(io) catch {};
-        proc.stopRelays();
+        proc.stopRelays() catch {};
         if (proc.feeder) |thread| thread.join();
         if (proc.owned_input) |bytes| proc.alloc.free(bytes);
         proc.alloc.destroy(proc);
@@ -964,6 +1087,8 @@ const CmdProc = struct {
         }
         proc.finished = true;
         proc.code = code;
+        // The files hold all of the output from here on.
+        try proc.stopRelays();
         return code;
     }
 

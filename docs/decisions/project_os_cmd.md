@@ -340,3 +340,13 @@ start_new_session=True)`. Nim `startProcess`는 `poStdErrToStdOut` · `poDaemon`
 - behavior 테스트 `modules/os_cmd.cy`: 합친 순서, `run_status`의 `err`, 파이프로 합치기, 단계 범위, 파일로 합치기, `start`로 합친
   줄 읽기, `pid`, detach 뒤에 생기는 파일, detach의 입력 글과 파일 출력, 시간 제한 거절, 시작 실패.
 - Windows는 실행하지 못했다(파이프 · `GetProcessId`). 크로스 컴파일만 했다.
+
+## Windows의 출력 재지정과 `detach` (2026-12-23, N-176)
+
+- Zig 0.17.1의 `std.process.spawn`은 Windows에서 `.file` 핸들을 물려주지 않고 다시 연다. 파이프는 열지 못하고, 파일은 위치 0부터 쓴다.
+- 그래서 Windows에서는 이 프로세스의 스레드(`CmdRelay`)가 단계 사이, 덧붙이는 파일, 두 스트림이 나눠 쓰는 파일, `2>&1`을 옮긴다.
+- 사용자 결정: `detach`와 `stdout_append`를 함께 쓰면 오류다(`error.Unsupported`). 이 프로세스가 끝나면 로그를 이어 쓸 수 없고, 조용히
+  덮어쓰는 것보다 낫다. 같은 까닭으로 `stderr_append`와 두 스트림이 나눠 쓰는 파일도 막았다. 여러 단계의 `detach`는 막지 않고
+  이 프로세스가 끝나면 끊긴다고 적었다.
+- 버린 안: 자식의 표준 핸들을 PEB에서 잠깐 바꿔 물려주기(다른 스레드의 `print`가 엉뚱한 곳에 써진다), `spawn`을 직접 구현하기(PATH · `.bat`
+  인용까지 옮겨야 한다).

@@ -84,9 +84,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [x] 실제 x86_64 Windows PC에서 `File.@send` 점검(2026-12-23, 끝): `concurrency/spawn_send_file.cy`가 Debug · ReleaseSafe에서 30번씩
   통과. `GetProcessHandleCount`로 센 핸들은 인자 2000번 · 결과 2000번 뒤 그대로, 받는 쪽 panic 500번씩 여섯 묶음에서도 고정. 복제
   핸들은 상속되지 않고, 열린 파일은 지울 수 없어(`error.PermissionDenied`) `all_closed` 검사가 유효하다
-- [x] Windows `cli_test` 실패 둘(2026-12-23, 고침): `os.cmd` `pipe`(`cmdRelay`), `path.relative`, `cyber check` 중복 경로
-- [ ] N-176: Windows의 `stdout_append`가 파일을 덮어쓰고 `stderr_to_stdout`이 틀리다. `cmdRelay`와 같은 길로 고칠 수 있으나 `detach`를
-  따로 정해야 한다
+- [x] Windows `cli_test` 실패 둘(2026-12-23, 고침): `os.cmd` `pipe`(`CmdRelay`), `path.relative`, `cyber check` 중복 경로
+- [x] N-176(2026-12-23, 고침): Windows의 `stdout_append` · `stderr_to_stdout`은 `CmdRelay`가 쓰고, `detach`와 함께면 `error.Unsupported`
 - [ ] N-174, N-175(2026-12-23, N-171 ~ N-173 리뷰): 옵션 · choice · 벡터 · 맵 안의 관리형 슬라이스를 빌려 준 `scope` 호출, 빌림을 담은 리터럴을 바로
   `switch`하거나 도는 것. 재현은 `docs/study/repro/`
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림

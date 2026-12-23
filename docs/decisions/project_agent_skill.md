@@ -1,0 +1,245 @@
+# 코딩 에이전트용 Cyber 스킬 (2026-12-23)
+
+상태: [검토] 계획만 세움. 서브에이전트 리뷰를 한 번 반영했다. 구현 전 사용자 결정이 필요한 질문은 끝의 "결정할 것".
+
+## 계기
+
+anomalyco(opencode 개발사)가 낸 Blood 언어는 저장소에 `skills/blood/`라는 에이전트 스킬을 둔다. 에이전트가 `.blood` 파일을 만나면
+스킬 설명(frontmatter)으로 스스로 읽기 시작하고, 본문은 짧은 치트시트, 깊은 내용은 `references/`로 나눈다. Cyber에는
+`cyber doc --for-agents`가 있지만 에이전트가 이 명령을 미리 알아야 한다. 계획의 목표는 둘이다.
+
+1. 에이전트가 `.cy` 파일이나 "Cyber로 스크립트 작성" 요청을 만나면 안내 없이 Cyber 안내를 찾게 한다(자동 진입).
+2. 지금 손으로 확인하는 안내의 오류 문구 · 메서드 목록이 컴파일러와 어긋나면 테스트가 실패하게 한다(drift 방지).
+
+Blood의 effect(서비스) 설계는 따로 `project_effect_blood_notes.md`에 적었다.
+
+## Blood 스킬의 구성 (dev 브랜치, v0.0.19 기준 조사)
+
+| 파일 | 크기 | 내용 |
+| --- | --- | --- |
+| `SKILL.md` | 18KB | frontmatter(발동 조건: `.blood` 파일, `package.blood`, 진단 해독 요청 등), inner loop(`blood test`), finish gate(`blood check` + `blood lint`), "Write this / Not" 표 약 30행, 생성된 std 시그니처 블록, 이미 있는 패키지 목록, CLI 동사 표, 설치, "다음에 읽을 곳" 표 |
+| `references/language.md` | 42KB | 언어 매뉴얼. Prefer / Avoid 표 약 50행 |
+| `references/traps.md` | 26KB | 진단 → 고치는 법 표, 런타임 trap, 숨은 clone 비용 표 |
+| `references/errors.md` | 13KB | 생성물. 컴파일러 오류 코드 enum에서 `Code / Raised when / Fix` 표를 만든다 |
+| `examples/*.blood` | 16개 | 테스트가 딸린 완결 프로그램(hello, io, cli, concurrency, kqueue_server ...) |
+| `check-examples` | 스크립트 | 예제를 새 store에 복사해 `check` · `test`를 돌린다. 예제가 하나라도 빠지거나 테스트가 0개면 실패 |
+| `gen-errors` · `gen-std-sig` | 스크립트 | 오류 표와 std 시그니처 색인 생성. 코드와 표가 어긋나면 실패 |
+
+배울 점:
+
+- 발동 조건을 description에 구체적으로 적는다(파일 확장자, 설정 파일 이름, 진단 해독).
+- 본문은 "이렇게 쓴다 / 이렇게 쓰지 않는다" 표가 중심이다. 학습 데이터의 다른 언어 습관(Blood는 Rust)을 행마다 막는다.
+- 손으로 쓴 부분과 생성한 부분을 `<!-- BEGIN GENERATED -->` 표시로 나누고, 생성 부분은 스크립트가 어긋남을 잡는다.
+- inner loop(빠른 확인)와 finish gate(끝낼 때 확인)를 나눠 적는다.
+- 저장소 루트 `AGENTS.md`가 스킬로 안내하고, README는 "이 저장소에서 Blood를 설치하고 스킬을 읽어라"는 한 줄 프롬프트를 준다.
+  에이전트 디렉터리에 스킬을 설치하는 명령은 없다.
+- 스킬은 컴파일러 스냅숏 하나(v0.0.19)에 묶여 있다. 1.0 전이라 하위 호환을 약속하지 않는다.
+
+맞지 않는 점: Blood는 스킬을 저장소에서 읽게 한다. Cyber는 `project_cli_doc.md`에서 "안내는 실행 파일에 넣어 `cyber version`과
+어긋나지 않게 한다"고 정했다. 스킬도 이 원칙을 따라야 한다.
+
+## Cyber의 현재 자산
+
+| 자산 | 내용 | 확인 방식 |
+| --- | --- | --- |
+| `docs/agent-guide.md` (30KB, 424줄) | 머리말(호스트 우선 규칙), 실행 · 확인, 원칙, Python과 같은 것 · 다른 것, 있는 메서드, 정렬, 없는 기능, 모듈, 오류 · Option, 빌림, 예제, "고칠 길을 말하지 않는 오류" | 예제(`~~~cy`)는 `cli-test`의 `doc: every example of the guide for agents runs.`가 실행(`src/doc_cli.zig` 575행 근처). 오류 문구와 메서드 목록은 손으로 확인 |
+| `cyber doc <id>` · `--list` | `docs/docs.md`(577KB)를 절 단위로 출력 | id는 실행 때 heading에서 생성 |
+| `cyber doc --api [module]` | `docs/api.json`(커밋되는 생성물, `"version": "source"`)에서 시그니처 출력 | 생성물 |
+| `examples/` (`.cy` 74개) | 예제 프로그램 | `task test`의 example 케이스 |
+| `install.sh` | 릴리스를 `/usr/local`에 sudo로 설치 | 릴리스 절차 |
+
+내용 면에서는 Blood의 `SKILL.md` + `traps.md`에 해당하는 것이 이미 `agent-guide.md`에 있다. 빠진 것은 다음이다.
+
+- 자동 진입: frontmatter가 없어 하네스가 스킬로 인식하지 못한다.
+- 점진적 공개: `--for-agents`는 30KB를 한 번에 낸다. 짧은 머리와 주제별 참조로 나눌 길이 없다.
+- 확인 단계: finish gate로 쓸 "컴파일만 하는" 명령이 없다. `cyber compile`은 파일을 쓰지 않지만 성공하면 모든 chunk의 바이트코드를
+  출력한다(`src/main.zig` 129행 · 199~229행). 에이전트에게는 출력이 너무 많다.
+- 오류 문구 · 메서드 목록의 자동 검사.
+- 과제형 예제: 이 fork의 목표(Python · Perl · Shell 대체)에 맞는 "파일 훑기 · JSON 가공 · 프로세스 실행 · CLI 인자" 같은 레시피가
+  안내 안의 짧은 예제와 `examples/`에 흩어져 있다.
+- 설치 경로: 에이전트 디렉터리에 스킬을 놓는 방법이 없다.
+
+## 방향
+
+네 안을 비교했다.
+
+| 안 | 방식 | 장점 | 단점 |
+| --- | --- | --- | --- |
+| A. 얇은 라우터 | `skills/cyber-lang/SKILL.md`에 frontmatter와 "먼저 `cyber doc --for-agents`를 실행하라"만 둔다 | 작업이 가장 적다. 내용은 항상 설치된 `cyber`와 맞다 | 점진적 공개가 없다(30KB를 한 번에). drift 검사가 늘지 않는다 |
+| B. Blood 방식 | 저장소에 내용 전체를 손으로 쓴다 | 저장소만으로 읽힌다 | `agent-guide.md`와 겹친다. 설치된 버전과 어긋난다 |
+| C. 내보내기 + 사본 전체 커밋 | 원본은 `docs/`에 두고 실행 파일에 넣는다. `cyber doc --skill <dir>`이 스킬 트리를 쓴다. 저장소에 출력 전체를 커밋하고 테스트가 비교한다 | 원본이 하나다. 저장소만으로도 전부 읽힌다 | 30KB 넘는 사본이 이 저장소에서 컴파일러 작업을 하는 에이전트의 `rg` 결과를 두 배로 만든다. 안내를 고칠 때마다 재생성 단계가 붙는다 |
+| C'. 내보내기 + SKILL.md만 커밋 | C와 같이 내보내되, 저장소에는 `SKILL.md`(버전 없음)만 둔다. references는 `--skill` 출력에만 있다 | 원본이 하나고 사본이 작다. GitHub에서 읽는 에이전트도 SKILL.md에서 "설치하고 `cyber doc --skill`"로 이어진다 | 저장소만 읽고 설치하지 않는 에이전트는 references를 못 본다 |
+
+C'를 권한다. README 프롬프트가 어차피 "설치하라"고 하므로 설치 뒤에는 `cyber doc --skill`로 버전에 맞는 트리를 얻는다. 커밋 사본은
+`api.json`처럼 버전 대신 `source`를 적어 버전을 올릴 때 diff가 생기지 않게 한다.
+
+### 원본과 출력
+
+원본(손으로 쓰는 것)은 둘이고, 실행 파일에 넣는다.
+
+- `docs/agent-guide.md` (있는 것): 본문의 유일한 원본. 새 `##` 절 둘을 더한다.
+  - "Write this, not that": 20~30행 표. Python 습관(`def`, `elif`, `f""`, 선언 없는 `x = 1`, `len(xs)`, `try/except`),
+    옛 Cyber 문법(`my`, `dyn`, `func`, `throw`, `'$(x)'`), Rust · Zig 습관(`let mut`, `match`, 함수 끝의 `?` 전파.
+    `.?` 언랩은 유효한 문법이라 행 문구를 정확히 쓴다)을 막는다.
+  - "Running and checking code"를 inner loop와 finish gate로 나눠 고쳐 쓴다.
+  - 그래서 `--for-agents` 사용자(tars-agent)도 새 내용을 받는다.
+- `docs/agent-skill.md` (새 파일, 2KB 안팎): frontmatter, 버전 줄, "다음에 읽을 곳" 표만. 본문 내용은 넣지 않는다.
+- `docs/agent-recipes.md` (새 파일): 과제형 레시피 6~10개를 `~~~cy` 블록으로. 파일 하나라서 anonymous import 하나와
+  `build.zig.zon`의 `.paths` 한 줄이면 되고, 기존 예제 실행기를 그대로 쓴다. `.cy` 파일 여러 개로 두면 파일마다 import가 든다.
+
+`cyber doc --skill <dir>`의 출력:
+
+```
+<dir>/cyber-lang/
+  SKILL.md               agent-skill.md + agent-guide의 머리말 · Principles · Running and checking · Write this, not that
+  .cyber-skill           cyber가 만든 트리라는 표시(버전 한 줄)
+  references/
+    python.md            Same as / Differences from Python, Missing features
+    methods.md           Methods that exist, Sorting
+    modules.md           Modules
+    ownership.md         Errors and Option, Values, references, borrows
+    errors.md            Errors whose message does not say the fix (+ 런타임 panic)
+    examples.md          Examples
+    recipes.md           agent-recipes.md
+    topics.md            cyber doc --list 출력(절 id 색인)
+```
+
+- 나누는 경계는 `agent-guide.md`의 `##` heading이다. 절 → 파일 분배 표는 `doc_cli.zig`에 하나 둔다. 분배 표에 없는 새 `##`가
+  생기면 테스트가 실패한다.
+- 머리말(`#` 아래 첫 절들)은 SKILL.md로 간다. 머리말 7행의 호스트 우선 규칙("호스트 지시가 다르면 호스트를 따르라")을 반드시 싣는다.
+- 상호 참조를 파일 경계와 상관없게 고친다. 지금 "matches the version in the first line"(5행), "The ids are listed at the end of
+  this guide"(13행), `"Methods that exist"`처럼 절 이름을 가리키는 문장(23 · 91 · 413행)이 있다. 내보낼 때 절 이름을 파일 링크로
+  바꾸는 것보다, 원문을 "`cyber doc --list`", "the methods reference" 같은 표현으로 고치는 쪽이 단순하다.
+- SKILL.md 본문은 500줄 이하, 참조는 한 단계 깊이만(Agent Skills 권고).
+- `<dir>` 없이 부르면 stdout에 SKILL.md만 낸다. `--for-agents` 출력은 지금처럼 `agent-guide.md` 전체 + 절 id 목록이다.
+- 버전: 사용자 디렉터리로 내보낼 때는 `cyber version` 값을 넣는다. 저장소 사본(`skills/cyber-lang/SKILL.md`)은 `source`로 둔다.
+
+### 덮어쓰기 규칙
+
+- 임시 디렉터리에 다 쓴 뒤 `<dir>/cyber-lang`과 바꾼다. 옛 버전의 참조 파일이 남지 않는다.
+- `<dir>/cyber-lang`이 이미 있으면 `.cyber-skill` 표시 파일이 있을 때만 바꾼다. 없으면 '... exists and was not made by cyber'
+  같은 오류로 거부한다(남의 디렉터리를 지우지 않는다).
+- `<dir>` 자체가 없으면 만들지 않고 오류로 끝낸다. 경로 오타로 엉뚱한 곳에 쓰지 않게 한다.
+
+### SKILL.md 머리 초안
+
+```markdown
+---
+name: cyber-lang
+description: Write, run and fix Cyber (.cy) scripts with the `cyber` CLI. Use when a task touches .cy files, asks for a Cyber script, replaces a Python, Perl or shell script with Cyber, or needs a Cyber compile error or panic explained.
+---
+```
+
+- name은 디렉터리 이름과 같고 소문자 · 숫자 · 하이픈 64자 이하, description은 한 줄 1024자 이하로 둔다(여러 줄 plain scalar는
+  느슨한 파서에서 깨질 수 있다).
+- 이름은 설치 경로이기도 해서 나중에 바꾸면 설치본이 갈라진다. 처음에 정한다("결정할 것" 2).
+
+본문 순서: 버전 줄("이 스킬은 Cyber {{version}}에 맞다. `cyber version`이 다르면 `cyber doc --skill`로 다시 만들거나 `cyber doc`을
+믿어라") → 머리말 · 호스트 우선 규칙 → inner loop · finish gate → 원칙 → Write this, not that → 다음에 읽을 곳 표(주제 → 참조 파일,
+`cyber doc <id>`, `cyber doc --api <module>`).
+
+## 확인 명령
+
+finish gate에 "실행하지 않고 컴파일만"이 필요하다. `cyber check path...`를 이 계획의 선행 작업으로 둔다.
+
+- 동작: 각 파일을 컴파일하고 오류가 없으면 아무것도 출력하지 않고 종료 코드 0, 오류면 지금의 컴파일 오류 출력과 종료 코드 1.
+- `cyber compile`에 `-q`를 붙이는 안도 있지만, `compile`은 바이트코드 덤프 도구로 남기고 이름으로 목적을 드러내는 쪽을 권한다.
+- 확장자 없는 스크립트 `check`는 `cyber ./check`로 실행해야 한다(`fmt` · `compile` · `doc`과 같은 제약).
+
+## drift 방지
+
+| 검사 | 방법 | 실패 조건 |
+| --- | --- | --- |
+| 예제 · 레시피 | 지금 예제 실행기를 `agent-recipes.md`까지 넓힌다 | 컴파일 오류 · panic |
+| 오류 문구 | 오류 사례는 behavior 케이스 `src/test/agent_guide/*.cy`로 둔다(관례대로 `--cytest: error`, `--CompileError: 문구`). `cli-test`는 안내에 '...'로 인용된 문구마다 기대 오류의 첫 줄이 그 문구로 시작하는 케이스가 있는지 본다 | 케이스가 없거나 문구가 다름 |
+| Write this, not that | Not 열의 행마다 위와 같은 오류 케이스, Write 열은 `~~~cy` 예제 | 위와 같음 |
+| 메서드 목록 | 나열된 호출마다 작은 snippet을 만들어 예제 실행기로 컴파일해 본다 | 컴파일 오류 |
+| 모듈 목록 | `modules.md`에 나온 모듈 이름을 `api.json`의 모듈과 대조 | 없는 모듈 · 빠진 모듈 |
+| 절 분배 표 | `agent-guide.md`의 모든 `##`가 분배 표에 있는지 | 빠진 절 |
+| 커밋된 SKILL.md | 내보내기를 순수 함수로 만들고 `cli-test` 안에서 그 결과와 `skills/cyber-lang/SKILL.md`를 비교 | 내용 차이 |
+
+세부:
+
+- 오류 예제를 안내 본문에 넣으면 `--for-agents` 토큰이 늘어난다. 그래서 behavior 케이스로 뺐다. 기존 실행기는 정확히 `~~~cy` 줄만
+  인식하므로 새 펜스는 만들지 않는다.
+- 문구 대조는 앞부분 일치다. 안내의 문구에는 자리표시 `...`('Expected end of line or file. Got ...')와 뒤의 수식어
+  ("in a function declaration", "(also `sum`, ...)")가 섞여 있다. 따옴표 안의 `...` 앞까지만 비교한다.
+- 런타임 panic('Out of bounds index: -1', `MissingKey`)은 실행 경로가 달라 `--cytest: panic` 케이스로 따로 둔다.
+- 메서드 대조를 `api.json`과 정규식으로 하지 않는 이유: 변수 관례(`s` · `xs` · `m`)를 타입 이름으로 옮기는 표가 필요하고,
+  "Python name to Cyber name"의 왼쪽은 Python 이름이며, `int`는 `api.json`에 타입 항목이 없다. 컴파일해 보는 쪽이 정확하다.
+- 모듈 한 줄 요약은 `api.json`에 모듈 설명이 없어 생성할 수 없다. 손 목록을 두고 이름만 대조한다.
+- 커밋 사본 비교를 `cli-test` 안에서 하면 실행 파일을 먼저 빌드할 필요가 없고 `task verify`(9분)보다 일찍 잡힌다.
+- `cli-test`는 wasm32-wasi에서도 돈다(`src/tools/verify.sh` 32~37행). 외부 명령 · 시그널 · `scope` 레시피는 wasm에서 건너뛰고,
+  HTTP 레시피는 네트워크 때문에 테스트가 흔들리므로 컴파일만 한다.
+
+## 설치 경로
+
+- 저장소 루트에 `AGENTS.md`를 두지 않는다. 많은 하네스가 루트 `AGENTS.md`를 이 저장소의 작업 지침으로 읽는다. 지금은 `CLAUDE.md`가
+  컴파일러 작업 지침이다. `docs/agents.md` → `agent-guide.md` 개명 때 겪은 혼동(`project_cli_doc.md`)을 되풀이하지 않는다.
+- README에 "에이전트로 시작하기" 절과 한 줄 프롬프트: "Install Cyber from https://github.com/soomtong/cyber and read
+  skills/cyber-lang/SKILL.md."
+- 사용자 디렉터리 설치는 사용자가 경로를 준다: `cyber doc --skill ~/.claude/skills` 또는 프로젝트의 `.claude/skills` 등.
+  하네스마다 경로가 다르므로 `cyber`가 경로를 추측하지 않는다.
+- `install.sh`는 스킬을 설치하지 않고 끝에 `cyber doc --skill <dir>`을 안내만 한다. `install.sh`는 sudo로 `/usr/local`에 쓰고
+  `curl | bash`처럼 비대화식으로 도는 일이 많아, 사용자 홈에 쓰는 단계를 물어볼 수 없다.
+
+## 임베딩 호스트(tars-agent)
+
+- 호스트에는 `cyber` CLI가 없을 수 있다. 안내 머리말의 "호스트 지시가 다르면 호스트를 따르라"는 규칙이 SKILL.md에도 그대로 있으므로,
+  호스트는 `cyber doc` · `cyber fmt` 대신 자기 도구를 쓰라고 지시하면 된다.
+- 호스트가 새 내용(Write this, not that, 확인 단계)을 받는 길은 지금처럼 `agent-guide.md`(또는 `--for-agents`)다. 새 절이 이 파일에
+  들어가므로 tars-agent의 `docs/spec/08-cyber-implementation.md`는 바꿀 것이 없다. 확인 단계 중 CLI 전용인 것은 호스트용 문구를
+  따로 쓰지 않고 머리말 규칙에 맡긴다.
+- 호스트가 스킬 트리를 원하면 C API로 내보내기 함수를 열지는 나중에 본다.
+
+## 같이 바꿀 곳
+
+- `build.zig`: `agent_skill_md` · `agent_recipes_md` anonymous import. `build.zig.zon` `.paths`에 두 파일.
+- `docs/releases/unreleased.md`: `cyber check`, `cyber doc --skill`.
+- `docs/docs.md`: CLI 절에 `check`와 `doc --skill`.
+- `docs/dev-notes.md`: "안내를 고치면 `skills/cyber-lang/SKILL.md`를 다시 만든다" 한 줄(테스트가 잡지만 방법을 적는다).
+- `project_cli_doc.md`의 낡은 수치(`docs.md` 313KB, 안내 23KB) 정정.
+- cyber.nvim: 문법 변경이 없으니 해당 없음. 문법 파일의 `check` 명령 연동이 있다면 그때 본다.
+
+## 단계
+
+1. `cyber check`: 선행 작업. finish gate가 여기에 달려 있다.
+2. 안내 고쳐 쓰기: `agent-guide.md`에 "Write this, not that" 절, 확인 단계 정리, 상호 참조 정리. 오류 behavior 케이스
+   `src/test/agent_guide/`와 문구 대조 검사. 이 단계만으로 `--for-agents` 사용자가 득을 본다.
+3. 스파이크: `docs/agent-skill.md`를 쓰고 손으로 SKILL.md를 만들어 Claude Code · opencode에서 자동 진입을 시험한다.
+   description 문구를 여기서 정한다.
+4. 내보내기: `cyber doc --skill [dir]`, 분배 표, 덮어쓰기 규칙, 버전 치환, 커밋 사본 비교 테스트. `skills/cyber-lang/SKILL.md` 커밋.
+5. 레시피: `docs/agent-recipes.md`. 후보는 파일 훑기와 이름 바꾸기, JSON · CSV 가공, 외부 명령 파이프, CLI 인자와 종료 코드,
+   HTTP 내려받기(컴파일만), 병렬 작업(`scope`), 로그 집계. `examples/`에서 골라 다듬고 `use test` 검사를 붙인다.
+6. 메서드 snippet 검사와 모듈 이름 대조.
+7. 문서와 알림: README 절, unreleased, docs.md, dev-notes, tars-agent 알림.
+8. 평가(아래).
+
+각 단계는 구현 하나로 보고 서브에이전트 리뷰를 받는다.
+
+## 평가
+
+스킬 문구는 결과로 다듬는다. 실행 방법:
+
+- 과제 8개: Python 스크립트 옮기기 4개(CSV 집계, 디렉터리 훑기, JSON 변환, 외부 명령 파이프), 처음부터 쓰기 2개(CLI 인자 도구,
+  HTTP 내려받기), 오류 고치기 2개(컴파일 오류가 있는 `.cy`). 과제마다 판정용 `check.cy` 또는 기대 출력 파일을 둔다.
+- 하네스: `claude -p`(비대화식) 하나로 시작한다. 모델은 가장 싼 것(Haiku)과 기본 모델 둘. 학습 데이터에 Cyber가 적을수록
+  차이가 크게 보인다.
+- 조건: 스킬 없음(`cyber`만 PATH에 있음) / `--for-agents`만 알려 줌 / 스킬 설치(임시 프로젝트의 `.claude/skills`).
+- 지표: 첫 실행 성공, 끝까지 성공, `cyber` 실행 횟수, 토큰. 과제 × 조건 × 모델마다 3회.
+- 기록: `docs/study/agent-skill-eval.md`. 비용은 회당 기본 모델 기준으로 어림해 적는다.
+- 도구는 Cyber 스크립트로 쓴다(`os.cmd`로 하네스를 돌리고 판정). 예제에서 마찰이 나면 std를 고친다는 규칙에도 맞는다.
+
+## 결정할 것
+
+1. 방향: C'(내보내기 + SKILL.md만 커밋)로 갈지, A(얇은 라우터)로 먼저 시작할지, C(사본 전체 커밋)로 갈지. 권고는 C'.
+2. 스킬 이름: `cyber-lang`(권고, 보안 쪽 "cyber" 스킬과 겹치지 않음) 또는 `cyber`. 설치 경로라 처음에 정한다.
+3. 스킬 범위: Cyber 스크립트 작성만인지, Blood처럼 컴파일러 작업도 넣을지. 권고는 작성만. 컴파일러 작업은 이 저장소의 `CLAUDE.md`가 맡는다.
+4. 확인 명령: `cyber check`를 새로 둘지, `cyber compile -q`로 할지. 권고는 `check`.
+5. 평가의 비용 한도: 과제 8 × 조건 3 × 모델 2 × 3회 = 144회. 줄일지.
+
+## 출처
+
+- Blood 저장소 `anomalyco/blood` dev 브랜치: `skills/blood/SKILL.md`, `references/*.md`, `check-examples`, `gen-errors`,
+  `gen-std-sig`, 루트 `AGENTS.md` · `README.md` (2026-12-23 조회).
+- `docs/decisions/project_cli_doc.md`, `src/doc_cli.zig`, `src/main.zig`, `build.zig`, `build.zig.zon`, `src/tools/verify.sh`, `install.sh`.

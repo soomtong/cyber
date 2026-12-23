@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 156개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 158개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -43,6 +43,7 @@
 
 - [branded_types](project_branded_types.md) — branded type(newtype) 지원 검토
 - [error_sets](project_error_sets.md) — error set 타입
+- [effect_blood_notes](project_effect_blood_notes.md) — [미착수] Blood의 effect(서비스) 설계 메모: R 채널 설계의 입력
 - [template_const_params](project_template_const_params.md) — `const` 템플릿 매개변수의 값 종류
 - [type_const_members](project_type_const_members.md) — `type X const:`의 멤버: 조회는 alias처럼, 메서드는 생성 타입만
 - [symbol_visibility](project_symbol_visibility.md) — `-` 가시성 강제
@@ -178,6 +179,7 @@
 - [fmt](project_fmt.md) — `cyber fmt` 포매터
 - [fmt_brace_style](project_fmt_brace_style.md) — 포매터의 중괄호 리터럴 스타일과 주변 포매터의 구성 철학
 - [cli_doc](project_cli_doc.md) — `cyber doc` 매뉴얼과 에이전트 안내
+- [agent_skill](project_agent_skill.md) — [검토] 코딩 에이전트용 Cyber 스킬: `cyber doc --skill` 내보내기와 drift 검사 계획
 - [repl_result](project_repl_result.md) — REPL 맨 표현식의 값 출력
 - [repl_commands](project_repl_commands.md) — REPL 조회 명령: `.doc` · `.which` · `.bc`
 - [repl_modules](project_repl_modules.md) — REPL 세션이 가져오는 모듈: CLI가 자기 VM에 준다

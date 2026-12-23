@@ -70,8 +70,6 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
 - [ ] N-153 ~ N-157(PR 16이 등록): `cyber.h`에 `[&]T`를 읽는 길이 없음(N-153), `'%{a } %{xs[0]}'` ParseError(N-156), 진단 문구 ·
   복구(N-154 · N-155 · N-157)
-- [ ] N-169(N-161 ~ N-168 리뷰, 전부터 있는 use-after-free): `scope` 함수를 함수 값으로 부르면(`g := go`, `for g(d) |x|`) 빌림을 검사하지
-  않는다. 재현은 `docs/study/repro/n169_scope_func_value.cy`
 - [ ] N-148: `r := &h.xs[idx(^T{id=1})]`처럼 지역 borrow 선언문의 임시 `^T`가 문장 끝에 해제되며 `@deinit`이 컨테이너를 바꾸면
   해제된 메모리를 읽는다(맵 · 리스트 모두, 전부터 있음). 재현은 `docs/study/repro/n148_borrow_decl_temp_deinit.cy`
 - [ ] N-149: 전역 · 잡은 참조에서 시작하는 `get_or_put`은 키의 훅이 맵에 한 변경을 panic 없이 버린다(`finishGlobalTake`)

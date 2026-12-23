@@ -36,6 +36,10 @@ borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인�
   읽었다. 이제 부르는 쪽이 객체를 붙잡아 맞는 값을 낸다.
 - `for d.its()[swap(&&d)..] |x|`처럼 뒤 인덱스가 지역을 배타로 빌리는 것, 다른 참조 뒤의 빌림 반환(`return self.h.res()!`)도 컴파일 오류다.
 
+빌림을 반환하는 함수를 함수 값으로 부르면(`g := go`, `g(d)`) 컴파일 오류다(finding N-169). 'A call of a function value can not return a
+borrow: the result is not tied to an argument. Call the function by its name.' 결과가 어느 인자에도 묶이지 않아 빌린 값을 바꾸거나 옮기거나 해제한 뒤에도 읽을 수
+있었다. 직접 적은 함수 타입(`fn(&int) -> &int`)에는 전부터 있던 규칙이다. 함수 이름이나 `use g = go`로 부른다.
+
 ## 숫자 리터럴만의 식 (findings N-150 ~ N-152)
 
 `7 / 2`가 자리에 따라 3이나 3.5가 됐다. 항이나 overload 선언의 순서를 바꾸거나 `const`에 담으면 오류 없이 값이 달라졌다. 이제 숫자

@@ -1019,7 +1019,20 @@ pub fn semaCallValue(c: *cy.Chunk, callee_: sema.ExprResult, callee_n: *ast.Node
     }
 }
 
+/// The result of a function value is not tied to an argument, so nothing would check a borrow in it: the borrowed value
+/// could be freed while the result lives (N-169). A function type that is written out can not return one either
+/// (`sema_type.resolveFuncType`), but the type of `g := go` is inferred from the function.
+fn checkFuncValueRet(c: *cy.Chunk, sig: *sema.FuncSig, node: *ast.Node) !void {
+    if (!sig.ret.info.borrow_only) return;
+    const what: []const u8 = switch (sig.ret.kind()) {
+        .borrow, .ex_borrow, .borrow_trait => "a borrow",
+        else => "a borrow container",
+    };
+    return c.reportErrorFmt("A call of a function value can not return {}: the result is not tied to an argument. Call the function by its name.", &.{v(what)}, node);
+}
+
 pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
+    try checkFuncValueRet(c, sig, node);
     const ir_args = try c.ir.allocArray(*ir.Expr, args.len);
     var match_err: sema_func.FuncMatchError = undefined;
     // The callee is evaluated before a statement that an argument adds (`seqFlush`).
@@ -1046,6 +1059,7 @@ pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, arg
 }
 
 pub fn semaCallUnion(c: *cy.Chunk, func: sema.ExprResult, func_n: *ast.Node, sig: *sema.FuncSig, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
+    try checkFuncValueRet(c, sig, node);
     var managed = try sema_move.semaManage(c, func, func_n);
     const root: CalleeRoot = if (!managed.owned) calleeRoot(managed.ir) else .stable;
     if (root == .changeable) managed = try holdCallee(c, managed, func_n);

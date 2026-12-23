@@ -1,4 +1,4 @@
--- N-169 (open): Debug panics with "Retaining untracked heap object" or another invalid read.
+-- N-169 (fixed after 0.5.14, now a compile error): Debug panicked with "Retaining untracked heap object" or another invalid read.
 type T trait:
     fn its() -> scope [&]str
 type E:

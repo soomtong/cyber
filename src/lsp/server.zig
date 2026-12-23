@@ -113,11 +113,18 @@ pub const Server = struct {
 
     /// The document that the VM compiled last, while no document changed since. Its symbol info can be asked.
     compiled: ?*Document = null,
+    /// The result of that compile.
+    compiled_code: c.ResultCode = c.Success,
 
     /// Compiles the pattern literals of `regex.compile` and `peg.compile` (`checkPattern`). Made on first use.
     pattern_vm: ?*c.VM = null,
     /// The result of each pattern literal, by the module and the literal's source. Cleared when it grows large.
     pattern_cache: std.StringHashMapUnmanaged(?PatternError) = .empty,
+
+    /// The line starts of the text that positions were last converted in (`positionIn`). A reply converts many
+    /// offsets of one text, and a scan from the start of the text for each would take time quadratic in its
+    /// size. Dropped at the start of each message and each check, when a text can have been freed.
+    lines: ?position.LineIndex = null,
 
     /// Bodies of the messages to send, in order. Owned by the server until `takeOutput`.
     out: std.ArrayList([]u8) = .empty,
@@ -162,6 +169,7 @@ pub const Server = struct {
         for (self.roots.items) |root| self.alloc.free(root);
         self.roots.deinit(self.alloc);
         if (self.files_arena) |*arena| arena.deinit();
+        self.dropLines();
         for (self.out.items) |msg| self.alloc.free(msg);
         self.out.deinit(self.alloc);
         self.clearPatternCache();
@@ -172,6 +180,23 @@ pub const Server = struct {
         }
         cli.deinit_cli(self.vm);
         c.vm_deinit(self.vm);
+    }
+
+    /// The position of a byte offset of `text` in the encoding of the client.
+    fn positionIn(self: *Server, text: []const u8, offset: usize) position.Position {
+        if (self.lines) |index| {
+            if (index.src.ptr == text.ptr and index.src.len == text.len) return index.fromOffset(offset, self.encoding);
+        }
+        // A short text is scanned: the index would cost more than it saves.
+        if (text.len < 4096) return position.fromOffset(text, offset, self.encoding);
+        self.dropLines();
+        self.lines = position.LineIndex.init(self.alloc, text) catch return position.fromOffset(text, offset, self.encoding);
+        return self.lines.?.fromOffset(offset, self.encoding);
+    }
+
+    fn dropLines(self: *Server) void {
+        if (self.lines) |*index| index.deinit(self.alloc);
+        self.lines = null;
     }
 
     fn clearPatternCache(self: *Server) void {
@@ -253,6 +278,8 @@ pub const Server = struct {
 
     /// Takes one message of the client. Replies are appended to `out`.
     pub fn handle(self: *Server, body: []const u8) !void {
+        self.dropLines();
+        defer self.dropLines();
         var arena_state: std.heap.ArenaAllocator = .init(self.alloc);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
@@ -331,7 +358,7 @@ pub const Server = struct {
         } else if (std.mem.eql(u8, method, "textDocument/foldingRange")) {
             try self.onFoldingRange(arena, id, params);
         } else if (std.mem.eql(u8, method, "textDocument/hover")) {
-            try self.onHover(id, params);
+            try self.onHover(arena, id, params);
         } else if (std.mem.eql(u8, method, "textDocument/definition")) {
             try self.onDefinition(arena, id, params);
         } else if (std.mem.eql(u8, method, "textDocument/completion")) {
@@ -602,6 +629,9 @@ pub const Server = struct {
 
     fn analyze(self: *Server, doc: *Document) !void {
         doc.dirty = false;
+        // The sources of other modules are read into the arena of this check.
+        self.dropLines();
+        defer self.dropLines();
 
         var arena_state: std.heap.ArenaAllocator = .init(self.alloc);
         defer arena_state.deinit();
@@ -646,8 +676,8 @@ pub const Server = struct {
                     if (rep.has_fix and rep.fix_pos <= rep.fix_end_pos and rep.fix_end_pos <= doc.text.len) {
                         fix = .{
                             .range = .{
-                                .start = position.fromOffset(doc.text, rep.fix_pos, self.encoding),
-                                .end = position.fromOffset(doc.text, rep.fix_end_pos, self.encoding),
+                                .start = self.positionIn(doc.text, rep.fix_pos),
+                                .end = self.positionIn(doc.text, rep.fix_end_pos),
                             },
                             .new_text = try validText(arena, c.from_bytes(rep.fix_text)),
                             .title = try validText(arena, c.from_bytes(rep.fix_title)),
@@ -782,8 +812,8 @@ pub const Server = struct {
                         .code = assist.code_switch_else,
                         .fix = .{
                             .range = .{
-                                .start = position.fromOffset(doc.text, start, self.encoding),
-                                .end = position.fromOffset(doc.text, end, self.encoding),
+                                .start = self.positionIn(doc.text, start),
+                                .end = self.positionIn(doc.text, end),
                             },
                             .new_text = try std.fmt.allocPrint(arena, "case {s}", .{detail}),
                             .title = "Name the cases that `else` takes",
@@ -805,8 +835,8 @@ pub const Server = struct {
             }
             start = @min(start, end);
             diag.range = .{
-                .start = position.fromOffset(doc.text, start, self.encoding),
-                .end = position.fromOffset(doc.text, end, self.encoding),
+                .start = self.positionIn(doc.text, start),
+                .end = self.positionIn(doc.text, end),
             };
             try diags.append(arena, diag);
         }
@@ -866,8 +896,8 @@ pub const Server = struct {
                     try jw.beginObject();
                     try jw.objectField("range");
                     try writeRange(jw, .{
-                        .start = position.fromOffset(doc.text, fix.start, self.encoding),
-                        .end = position.fromOffset(doc.text, fix.end, self.encoding),
+                        .start = self.positionIn(doc.text, fix.start),
+                        .end = self.positionIn(doc.text, fix.end),
                     });
                     try jw.objectField("newText");
                     try jw.write(fix.new_text);
@@ -945,7 +975,7 @@ pub const Server = struct {
             }
             try jw.beginObject();
             try jw.objectField("position");
-            try writePosition(jw, position.fromOffset(doc.text, at, self.encoding));
+            try writePosition(jw, self.positionIn(doc.text, at));
             try jw.objectField("label");
             try jw.write(label);
             if (kind) |k| {
@@ -972,11 +1002,19 @@ pub const Server = struct {
         }, self.encoding);
     }
 
-    fn compile(self: *Server, doc: *Document) c.ResultCode {
+    /// Compiles `text` as the source `path` without running it. What the VM holds is then not a document.
+    fn compileText(self: *Server, path: []const u8, text: []const u8) c.ResultCode {
         var config = c.defaultCompileConfig();
         config.skip_codegen = true;
-        const code = c.vm_compile(self.vm, doc.path, doc.text, config);
+        const code = c.vm_compile(self.vm, path, text, config);
+        self.compiled = null;
+        return code;
+    }
+
+    fn compile(self: *Server, doc: *Document) c.ResultCode {
+        const code = self.compileText(doc.path, doc.text);
         self.compiled = doc;
+        self.compiled_code = code;
         return code;
     }
 
@@ -984,15 +1022,7 @@ pub const Server = struct {
     /// of this document, the document is compiled again first.
     fn symbolAt(self: *Server, params: Value, out: *c.SymbolInfo) !?*Document {
         const doc = try self.docOf(params);
-        const pos_v = getPath(params, &.{"position"}) orelse return error.InvalidParams;
-        const line = getInt(pos_v, "line") orelse return error.InvalidParams;
-        const character = getInt(pos_v, "character") orelse return error.InvalidParams;
-        if (line < 0 or character < 0) return error.InvalidParams;
-        const offset = position.toOffset(doc.text, .{
-            .line = std.math.cast(u32, line) orelse return error.InvalidParams,
-            .character = std.math.cast(u32, character) orelse return error.InvalidParams,
-        }, self.encoding);
-
+        const offset = try self.offsetOf(doc, params);
         if (self.compiled != doc) {
             _ = self.compile(doc);
         }
@@ -1008,7 +1038,7 @@ pub const Server = struct {
         return std.Io.Dir.cwd().readFileAlloc(stdx.io(), path, arena, .limited(1 << 26)) catch null;
     }
 
-    fn onHover(self: *Server, id: ?Value, params: Value) !void {
+    fn onHover(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         var info: c.SymbolInfo = undefined;
         const doc = (try self.symbolAt(params, &info)) orelse return self.replyNull(id);
 
@@ -1025,9 +1055,6 @@ pub const Server = struct {
         try jw.write("markdown");
         try jw.objectField("value");
         // The doc comment of a declaration in a source that the server can read.
-        var arena_state: std.heap.ArenaAllocator = .init(self.alloc);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
         var doc_text: []const u8 = "";
         if (info.has_def and info.kind == c.SymbolDecl) {
             if (self.sourceOf(arena, doc, c.from_bytes(info.def_uri))) |src| {
@@ -1042,8 +1069,8 @@ pub const Server = struct {
         try jw.endObject();
         try jw.objectField("range");
         try writeRange(jw, .{
-            .start = position.fromOffset(doc.text, info.pos, self.encoding),
-            .end = position.fromOffset(doc.text, info.end_pos, self.encoding),
+            .start = self.positionIn(doc.text, info.pos),
+            .end = self.positionIn(doc.text, info.end_pos),
         });
         try jw.endObject();
         try jw.endObject();
@@ -1076,32 +1103,23 @@ pub const Server = struct {
         try jw.write(uri);
         try jw.objectField("range");
         try writeRange(jw, .{
-            .start = position.fromOffset(src, info.def_pos, self.encoding),
-            .end = position.fromOffset(src, info.def_end_pos, self.encoding),
+            .start = self.positionIn(src, info.def_pos),
+            .end = self.positionIn(src, info.def_end_pos),
         });
         try jw.endObject();
         try jw.endObject();
         try self.send(&b);
     }
 
+    /// The byte offset of `params.position`. A missing or negative position is invalid.
     fn offsetOf(self: *Server, doc: *Document, params: Value) !usize {
-        const pos_v = getPath(params, &.{"position"}) orelse return error.InvalidParams;
-        const line = getInt(pos_v, "line") orelse return error.InvalidParams;
-        const character = getInt(pos_v, "character") orelse return error.InvalidParams;
-        return position.toOffset(doc.text, .{
-            .line = std.math.cast(u32, line) orelse return error.InvalidParams,
-            .character = std.math.cast(u32, character) orelse return error.InvalidParams,
-        }, self.encoding);
+        return self.offsetAt(doc, getPath(params, &.{"position"})) orelse error.InvalidParams;
     }
 
     /// Compiles `text` in place of the document. Returns whether it got past the parser: after a syntax error
     /// the compiler has resolved nothing that could be asked about.
     fn compilePatched(self: *Server, doc: *Document, text: []const u8) bool {
-        var config = c.defaultCompileConfig();
-        config.skip_codegen = true;
-        const code = c.vm_compile(self.vm, doc.path, text, config);
-        // What the VM holds now is not the document.
-        self.compiled = null;
+        const code = self.compileText(doc.path, text);
         if (code != c.ErrorCompile) return code == c.Success;
         var rep: c.Report = undefined;
         if (!c.vm_compile_report(self.vm, 0, &rep)) return false;
@@ -1175,7 +1193,7 @@ pub const Server = struct {
     fn onSignatureHelp(self: *Server, arena: std.mem.Allocator, id: ?Value, params: Value) !void {
         const doc = try self.docOf(params);
         const offset = try self.offsetOf(doc, params);
-        const call = complete.enclosingCall(doc.text, offset) orelse return self.replyNull(id);
+        const call = (try complete.enclosingCall(arena, doc.text, offset)) orelse return self.replyNull(id);
 
         var label: []const u8 = "";
         var attempt: usize = 0;
@@ -1238,8 +1256,8 @@ pub const Server = struct {
 
     fn rangeIn(self: *Server, doc: *Document, range: c.Range) Range {
         return .{
-            .start = position.fromOffset(doc.text, range.pos, self.encoding),
-            .end = position.fromOffset(doc.text, range.end_pos, self.encoding),
+            .start = self.positionIn(doc.text, range.pos),
+            .end = self.positionIn(doc.text, range.end_pos),
         };
     }
 
@@ -1337,10 +1355,7 @@ pub const Server = struct {
                 if (compiled >= max_reference_compiles) break;
                 if (!try load(arena, src)) continue;
                 if (!workspace.hasWord(src.text, name_)) continue;
-                var config = c.defaultCompileConfig();
-                config.skip_codegen = true;
-                _ = c.vm_compile(self.vm, src.path, src.text, config);
-                self.compiled = null;
+                _ = self.compileText(src.path, src.text);
                 compiled += 1;
                 var ptr: [*c]const c.Range = null;
                 const len = c.vm_symbol_refs_to(self.vm, c.to_bytes(def_path), info.def_pos, &ptr);
@@ -1368,8 +1383,8 @@ pub const Server = struct {
             try jw.write(uri);
             try jw.objectField("range");
             try writeRange(jw, .{
-                .start = position.fromOffset(text, range.pos, self.encoding),
-                .end = position.fromOffset(text, range.end_pos, self.encoding),
+                .start = self.positionIn(text, range.pos),
+                .end = self.positionIn(text, range.end_pos),
             });
             try jw.endObject();
         }
@@ -1420,8 +1435,8 @@ pub const Server = struct {
                 try jw.write(src.uri);
                 try jw.objectField("range");
                 try writeRange(jw, .{
-                    .start = position.fromOffset(src.text, sym.name_pos, self.encoding),
-                    .end = position.fromOffset(src.text, sym.name_end, self.encoding),
+                    .start = self.positionIn(src.text, sym.name_pos),
+                    .end = self.positionIn(src.text, sym.name_end),
                 });
                 try jw.endObject();
                 try jw.endObject();
@@ -1584,12 +1599,24 @@ pub const Server = struct {
         }
         var files: std.ArrayList(RenameEdits) = .empty;
         if (isLocal(info)) {
-            try files.append(arena, .{ .uri = doc.uri, .text = doc.text, .ranges = try arena.dupe(c.Range, self.rangesOf(info)) });
+            // What the VM owns is copied: the check below compiles again.
+            const uses = try arena.dupe(c.Range, self.rangesOf(info));
+            sortRanges(uses);
+            const name_ = try arena.dupe(u8, doc.text[info.pos..info.end_pos]);
+            // `symbolAt` left the compile of the document in the VM: it may have errors.
+            const before: Compiled = .{ .code = self.compiled_code, .reports = c.vm_compile_report_count(self.vm) };
+            if (uses.len > 0) {
+                const probe: RenameProbe = .{ .use = uses[0].pos };
+                if (try self.renameChangesMeaning(arena, doc.path, doc.text, uses, uses, name_, new_name, probe, before)) |line| {
+                    return self.replyError(id, ErrorCode.request_failed, try renameClash(arena, name_, new_name, doc.path, line));
+                }
+            }
+            try files.append(arena, .{ .uri = doc.uri, .text = doc.text, .ranges = uses });
         } else {
             if (try self.declRenameRefusal(arena, doc, info)) |msg| {
                 return self.replyError(id, ErrorCode.request_failed, msg);
             }
-            if (try self.renameEverywhere(arena, doc, info, &files)) |msg| {
+            if (try self.renameEverywhere(arena, doc, info, new_name, &files)) |msg| {
                 return self.replyError(id, ErrorCode.request_failed, msg);
             }
         }
@@ -1611,8 +1638,8 @@ pub const Server = struct {
                 try jw.beginObject();
                 try jw.objectField("range");
                 try writeRange(jw, .{
-                    .start = position.fromOffset(file.text, range.pos, self.encoding),
-                    .end = position.fromOffset(file.text, range.end_pos, self.encoding),
+                    .start = self.positionIn(file.text, range.pos),
+                    .end = self.positionIn(file.text, range.end_pos),
                 });
                 try jw.objectField("newText");
                 try jw.write(new_name);
@@ -1631,7 +1658,7 @@ pub const Server = struct {
     /// with a compile error (nothing after the error is resolved), or the name as an identifier where the
     /// compiler did not resolve it (a branch of `#if` that was not taken, a template without an instance).
     /// The sources outside the workspace are not seen.
-    fn renameEverywhere(self: *Server, arena: std.mem.Allocator, doc: *Document, info: c.SymbolInfo, out: *std.ArrayList(RenameEdits)) !?[]const u8 {
+    fn renameEverywhere(self: *Server, arena: std.mem.Allocator, doc: *Document, info: c.SymbolInfo, new_name: []const u8, out: *std.ArrayList(RenameEdits)) !?[]const u8 {
         // What the VM owns is copied: it compiles other sources below.
         const def_path = try arena.dupe(u8, c.from_bytes(info.def_uri));
         const def_pos = info.def_pos;
@@ -1651,19 +1678,18 @@ pub const Server = struct {
             if (compiled >= max_reference_compiles) {
                 return try std.fmt.allocPrint(arena, "More than {} sources have the name `{s}`.", .{ max_reference_compiles, name_ });
             }
-            var config = c.defaultCompileConfig();
-            config.skip_codegen = true;
-            const code = c.vm_compile(self.vm, src.path, src.text, config);
-            self.compiled = null;
+            const code = self.compileText(src.path, src.text);
             compiled += 1;
             if (code != c.Success) {
                 return try std.fmt.allocPrint(arena, "`{s}` has a compile error, so not every use of `{s}` in it is known. Fix it first.", .{ std.Io.Dir.path.basename(src.path), name_ });
             }
             var ptr: [*c]const c.Range = null;
             const len = c.vm_symbol_refs_to(self.vm, c.to_bytes(def_path), def_pos, &ptr);
+            // All uses that the compiler found, also those written with another name: the check below compares them.
+            const refs: []c.Range = if (len > 0 and ptr != null) try arena.dupe(c.Range, ptr[0..len]) else &.{};
             var ranges: std.ArrayList(c.Range) = .empty;
-            if (len > 0 and ptr != null) {
-                for (ptr[0..len]) |range| {
+            {
+                for (refs) |range| {
                     // A use that is written with another name (an alias: `use tw = lib.twice`, `type Alias = Foo`)
                     // keeps that name. The name in the declaration of the alias is renamed.
                     if (range.end_pos > src.text.len or !std.mem.eql(u8, src.text[range.pos..range.end_pos], name_)) continue;
@@ -1692,18 +1718,88 @@ pub const Server = struct {
                     }
                     continue;
                 }
-                const line = std.mem.count(u8, src.text[0..at], "\n") + 1;
+                const line = lineAt(src.text, at);
                 return try std.fmt.allocPrint(arena, "`{s}` is written at {s}:{} where the compiler did not resolve it (a branch of `#if` that was not taken, or a template that is not used), so it is not known what it names. Rename it by hand.", .{ name_, std.Io.Dir.path.basename(src.path), line });
             }
-            std.mem.sort(c.Range, ranges.items, {}, struct {
-                fn lessThan(_: void, x: c.Range, y: c.Range) bool {
-                    return x.pos < y.pos;
+            sortRanges(ranges.items);
+            // In the source of the declaration the new name must not meet another declaration (a function of the
+            // same name, a name that is used after it). The sources that only use it are not checked this way: in
+            // them the old name stays in the module until the whole edit is applied.
+            if (declares and ranges.items.len > 0) {
+                const probe: RenameProbe = .{ .decl = .{ .path = def_path, .pos = def_pos } };
+                if (try self.renameChangesMeaning(arena, src.path, src.text, ranges.items, refs, name_, new_name, probe, .{ .code = c.Success, .reports = 0 })) |line| {
+                    return try renameClash(arena, name_, new_name, src.path, line);
                 }
-            }.lessThan);
+            }
             try out.append(arena, .{ .uri = src.uri, .text = src.text, .ranges = ranges.items });
         }
         if (!renames_decl) {
             return try std.fmt.allocPrint(arena, "The declaration of `{s}` is not in a source of the workspace.", .{name_});
+        }
+        return null;
+    }
+
+    /// Where `renameChangesMeaning` asks the compiler for the uses after the edit: at one of the uses of a local,
+    /// or by the declaration of a symbol of the workspace.
+    const RenameProbe = union(enum) {
+        use: u32,
+        decl: struct { path: []const u8, pos: u32 },
+    };
+
+    /// The outcome of the compile of a source before a rename.
+    const Compiled = struct {
+        code: c.ResultCode,
+        reports: usize,
+    };
+
+    /// A rename must leave every name referring to what it referred to before. `text` is compiled with `new_name`
+    /// at `edits` (sorted), and the compiler must find the uses `uses_before` again, moved by the edits, and no other:
+    /// a use that now refers to another declaration, or a name that now refers to the renamed one, makes a
+    /// difference. Returns the line (1-based, in the edited text) of the first difference, or null when there is
+    /// none. A compile with more reports than `compiled_before` is a difference too (a declaration of the new name
+    /// that is now twice in a scope), and so is a compile that ends another way: it is at the first edit.
+    fn renameChangesMeaning(
+        self: *Server,
+        arena: std.mem.Allocator,
+        path: []const u8,
+        text: []const u8,
+        edits: []const c.Range,
+        uses_before: []const c.Range,
+        old_name: []const u8,
+        new_name: []const u8,
+        probe: RenameProbe,
+        compiled_before: Compiled,
+    ) !?usize {
+        const shift = RenameShift{ .edits = edits, .old_len = old_name.len, .new_len = new_name.len };
+        const patched = try applyRename(arena, text, edits, new_name);
+        const code = self.compileText(path, patched);
+        const reports = if (code == c.ErrorCompile) c.vm_compile_report_count(self.vm) else 0;
+        // A compile error is compared by the number of reports. Any other result (an internal error of the
+        // compiler) must be the one of before.
+        const same_end = code == compiled_before.code or (code == c.Success and compiled_before.code == c.ErrorCompile);
+        if (!same_end or reports > compiled_before.reports) return lineAt(patched, shift.map(edits[0].pos));
+
+        var ptr: [*c]const c.Range = null;
+        const len = switch (probe) {
+            .use => |pos| c.vm_symbol_refs(self.vm, @intCast(shift.map(pos)), &ptr),
+            .decl => |d| c.vm_symbol_refs_to(self.vm, c.to_bytes(d.path), @intCast(shift.map(d.pos)), &ptr),
+        };
+        const after = try arena.dupe(c.Range, if (len == 0 or ptr == null) &.{} else ptr[0..len]);
+        sortRanges(after);
+        const expected = try arena.alloc(c.Range, uses_before.len);
+        for (uses_before, expected) |range, *e| {
+            e.* = .{ .pos = @intCast(shift.map(range.pos)), .end_pos = @intCast(shift.map(range.end_pos)) };
+        }
+        sortRanges(expected);
+        const a = uniqueRanges(after);
+        const e = uniqueRanges(expected);
+        const n = @min(a.len, e.len);
+        for (a[0..n], e[0..n]) |x, y| {
+            if (x.pos != y.pos or x.end_pos != y.end_pos) return lineAt(patched, @min(x.pos, y.pos));
+        }
+        if (a.len != e.len) {
+            const extra = if (a.len > n) a[n] else e[n];
+            return lineAt(patched, extra.pos);
         }
         return null;
     }
@@ -1736,11 +1832,7 @@ pub const Server = struct {
             if (self.compiled == doc) return c.Success;
             return self.compile(doc);
         }
-        var config = c.defaultCompileConfig();
-        config.skip_codegen = true;
-        const code = c.vm_compile(self.vm, src.path, src.text, config);
-        self.compiled = null;
-        return code;
+        return self.compileText(src.path, src.text);
     }
 
     /// The function of the outline of `text` whose name is inside `pos`..`end`: the one that the compiler
@@ -1801,8 +1893,8 @@ pub const Server = struct {
 
     fn writeRangeOf(self: *Server, jw: *std.json.Stringify, text: []const u8, range: c.Range) !void {
         try writeRange(jw, .{
-            .start = position.fromOffset(text, range.pos, self.encoding),
-            .end = position.fromOffset(text, range.end_pos, self.encoding),
+            .start = self.positionIn(text, range.pos),
+            .end = self.positionIn(text, range.end_pos),
         });
     }
 
@@ -2019,8 +2111,8 @@ pub const Server = struct {
         }
         if (rep.end_pos > src.len) return bytes;
         return .{
-            .start = position.fromOffset(src, rep.pos, .utf16),
-            .end = position.fromOffset(src, rep.end_pos, .utf16),
+            .start = self.positionIn(src, rep.pos),
+            .end = self.positionIn(src, rep.end_pos),
         };
     }
 
@@ -2133,7 +2225,7 @@ pub const Server = struct {
             try jw.objectField("range");
             try writeRange(jw, .{
                 .start = .{ .line = 0, .character = 0 },
-                .end = position.fromOffset(doc.text, doc.text.len, self.encoding),
+                .end = self.positionIn(doc.text, doc.text.len),
             });
             try jw.objectField("newText");
             try jw.write(text);
@@ -2176,8 +2268,8 @@ pub const Server = struct {
             try jw.beginObject();
             try jw.objectField("range");
             try writeRange(jw, .{
-                .start = position.fromOffset(doc.text, edit.start, self.encoding),
-                .end = position.fromOffset(doc.text, edit.end, self.encoding),
+                .start = self.positionIn(doc.text, edit.start),
+                .end = self.positionIn(doc.text, edit.end),
             });
             try jw.objectField("newText");
             try jw.write(edit.new_text);
@@ -2217,13 +2309,13 @@ pub const Server = struct {
             try jw.write(@intFromEnum(sym.kind));
             try jw.objectField("range");
             try writeRange(jw, .{
-                .start = position.fromOffset(src, sym.pos, self.encoding),
-                .end = position.fromOffset(src, sym.end, self.encoding),
+                .start = self.positionIn(src, sym.pos),
+                .end = self.positionIn(src, sym.end),
             });
             try jw.objectField("selectionRange");
             try writeRange(jw, .{
-                .start = position.fromOffset(src, sym.name_pos, self.encoding),
-                .end = position.fromOffset(src, sym.name_end, self.encoding),
+                .start = self.positionIn(src, sym.name_pos),
+                .end = self.positionIn(src, sym.name_end),
             });
             if (sym.children.len > 0) {
                 try jw.objectField("children");
@@ -2327,6 +2419,67 @@ fn validText(arena: std.mem.Allocator, bytes: []const u8) ![]const u8 {
         }
     }
     return out;
+}
+
+/// How the offsets of a source move when every edit (sorted, not overlapping) replaces `old_len` bytes with
+/// `new_len`: an offset moves by the edits that start before it.
+const RenameShift = struct {
+    edits: []const c.Range,
+    old_len: usize,
+    new_len: usize,
+
+    fn map(self: RenameShift, offset: usize) usize {
+        var before: usize = 0;
+        for (self.edits) |edit| {
+            if (edit.pos >= offset) break;
+            before += 1;
+        }
+        return offset + before * self.new_len - before * self.old_len;
+    }
+};
+
+/// `text` with `new_name` in place of each range of `edits` (sorted, not overlapping).
+fn applyRename(arena: std.mem.Allocator, text: []const u8, edits: []const c.Range, new_name: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var at: usize = 0;
+    for (edits) |edit| {
+        if (edit.pos < at or edit.end_pos > text.len) continue;
+        try out.appendSlice(arena, text[at..edit.pos]);
+        try out.appendSlice(arena, new_name);
+        at = edit.end_pos;
+    }
+    try out.appendSlice(arena, text[at..]);
+    return out.items;
+}
+
+fn sortRanges(ranges: []c.Range) void {
+    std.mem.sort(c.Range, ranges, {}, struct {
+        fn lessThan(_: void, x: c.Range, y: c.Range) bool {
+            return x.pos < y.pos or (x.pos == y.pos and x.end_pos < y.end_pos);
+        }
+    }.lessThan);
+}
+
+/// The sorted ranges without repeats, in place.
+fn uniqueRanges(ranges: []c.Range) []c.Range {
+    if (ranges.len == 0) return ranges;
+    var n: usize = 1;
+    for (ranges[1..]) |r| {
+        const last = ranges[n - 1];
+        if (r.pos == last.pos and r.end_pos == last.end_pos) continue;
+        ranges[n] = r;
+        n += 1;
+    }
+    return ranges[0..n];
+}
+
+/// The line (1-based) of a byte offset.
+fn lineAt(text: []const u8, offset: usize) usize {
+    return std.mem.count(u8, text[0..@min(offset, text.len)], "\n") + 1;
+}
+
+fn renameClash(arena: std.mem.Allocator, old_name: []const u8, new_name: []const u8, path: []const u8, line: usize) ![]const u8 {
+    return std.fmt.allocPrint(arena, "Renaming `{s}` to `{s}` would change what a name refers to at {s}:{}. Choose another name.", .{ old_name, new_name, std.Io.Dir.path.basename(path), line });
 }
 
 /// Sources that one references request compiles at most. Each takes a few milliseconds.

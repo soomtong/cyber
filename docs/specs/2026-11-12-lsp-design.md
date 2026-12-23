@@ -278,6 +278,8 @@ sema가 이름을 해석하는 자리에서 "이 범위는 이것을 가리킨�
   `Only a local variable or a parameter can be renamed.`로 거절한다. 한 문서만 고치면 그것을 쓰는 모듈이 깨지기 때문이다.
   워크스페이스 전체의 references는 P4의 workspace 심볼과 같이 한다(문서마다 main으로 컴파일해 모으면 된다).
 - rename은 새 이름이 식별자인지만 본다. 같은 범위의 다른 이름과 겹치는지는 보지 않는다. 겹치면 다음 검사의 진단으로 나온다.
+  (2026-12-22 고침: 겹침이 늘 진단이 되지는 않았다. 안쪽 블록의 `b`를 바깥의 `t`로 바꾸면 `t := 10`이 바깥 `t`를 가리고
+  `return t + b`가 진단 없이 `return t + t`가 됐다. 이제 바꾼 소스를 다시 컴파일해 쓰임이 같은지 본다. 20절.)
 
 확인: lib 테스트 `cl_vm_symbol_refs finds the places that name the same thing.`, 서버 테스트
 `References, highlights and the rename of a local.` 저장소 `.cy` 231개에 references · prepareRename 108,928 요청, 죽는 것 없음.
@@ -785,6 +787,21 @@ Julia 검토 3.4 F(컴파일 타임에 검증되는 리터럴)는 컴파일 타�
 - 진단은 Error(code `pattern-literal`), "`regex.compile` will fail: <msg>". 이스케이프가 없는 리터럴은 `pos`가 가리키는 글자,
   있으면 리터럴 전체를 가리킨다(값의 오프셋이 소스의 오프셋과 다르다).
 - 실행 시간: 정규식 · PEG 컴파일은 패턴 크기에 비례하고 한 문서의 리터럴 수는 적다. 캐시가 같은 리터럴의 재컴파일을 막는다.
+
+## 20. rename의 겹침 검사 (2026-12-22)
+
+rename은 새 이름이 다른 이름과 겹치는지 보지 않았다("references · documentHighlight · rename" 절). 겹침이 컴파일 오류가 되는 경우(`a := a + b`, 같은 시그니처의 함수
+두 개)는 다음 검사의 진단으로 드러나지만, 안쪽 블록에서 바깥 이름을 가리는 경우는 컴파일이 되고 뜻만 바뀌었다.
+
+- 검사: 편집을 적용한 소스를 컴파일하고(`renameChangesMeaning`), 컴파일러가 찾는 그 심볼의 쓰임이 바꾸기 전의 쓰임을 편집만큼
+  옮긴 것과 같아야 한다. 쓰임이 다른 선언으로 가거나(가려짐), 다른 이름이 바뀐 선언을 가리키게 되면(삼킴) 다르다.
+  컴파일 리포트가 바꾸기 전보다 늘어도 다르다. 거절 문구는 첫 차이의 줄을 준다.
+- 지역 · 매개변수: 그 문서에서. 바꾸기 전 리포트 수는 문서의 마지막 컴파일에서 읽는다(오류가 있는 문서도 rename할 수 있게).
+- 선언: 선언이 있는 소스에서만, 그 소스는 오류가 없어야 한다(`renameEverywhere`가 이미 요구). 쓰기만 하는 소스는 모듈의 옛
+  이름을 그대로 읽으므로 이 방식으로는 검사하지 못한다. 그 소스에서 `use * './lib.cy'` 같은 이름 가져오기가 새 이름과 겹치면 놓친다.
+- 비용: 지역 rename은 컴파일 한 번, 선언 rename은 선언 소스에서 한 번 더.
+
+확인: `A rename that would change what a name refers to is refused.`, `Rename of a declaration across the sources of the workspace.`
 
 ## 옛 MEMORY.md 요약 (2026-11-29 옮김)
 

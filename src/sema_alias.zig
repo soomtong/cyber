@@ -391,6 +391,12 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             // be borrowed through a copy of the slice. Checked once, not marked: an element receiver is common in
             // loops (`xs[i].bump()`).
             if (ex) try checkSliceElemWrite(c, place, node);
+            if (!from_ptr) {
+                var under: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+                defer under.deinit(c.alloc);
+                try unmarkedPlacesUnder(c, place, &under);
+                for (under.items) |p| try markArg(c, p.place, p.ex, node, p.node, key, i == scope_idx);
+            }
             try markArg(c, place, ex, node, node, key, i == scope_idx);
         } else {
             try checkWrite(c, place, node);
@@ -587,6 +593,7 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
             if (w.in_local and pathHolds(place)) return reportWrappedInLocal(c, expr.node);
             if (!plainPath(c, place)) w.after_call = true;
             const ex = expr.type.kind() == .ex_borrow;
+            try unmarkedPlacesUnder(c, place, &w.places);
             try w.places.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node });
         },
         .bitcast => {
@@ -961,6 +968,8 @@ const ScopeReceiver = struct {
     /// With `unheld`: the call is a method of a trait object (`d.fst()` of `d ^Dyn[Fst]`), whose target's type and
     /// size are not known to mark it.
     trait: bool = false,
+    /// The call takes the reference `^T` by value (`go(h)` of `scope h ^H`), so it marks nothing itself.
+    by_value: bool = false,
     /// With `trait`: the `^Dyn[T]` is an argument of a `scope` function (`go(d)` of `scope d ^Dyn[T]`, `go(&d)`).
     trait_arg: bool = false,
 };
@@ -1005,6 +1014,7 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             ex = idx < params.len and params[idx].get_type().kind() == .ex_borrow;
         }
         // A reference lent as a borrow of its target by a conversion (`first(m)` of `m ^M` for `scope n &M`).
+        const by_value = arg.type.isRefPointer();
         if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) arg = arg.cast(.bitcast).expr;
         // A borrow given as a trait object (`its(&h.*)` for `scope d &Dyn[T]`).
         if (arg.code == .trait and arg.type.kind() == .borrow_trait) {
@@ -1034,7 +1044,7 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             // A reference lent as the borrow of its target (`h.first()` of `h ^H`).
             if (!plainPath(c, arg)) return .{ .place = null, .target = null, .ex = ex, .node = arg.node, .unheld = true };
             const place = try c.ir.newExpr(.deref, arg.type.cast(.pointer).child_t, arg.node, .{ .expr = arg });
-            return .{ .place = place, .target = null, .ex = ex, .node = arg.node };
+            return .{ .place = place, .target = null, .ex = ex, .node = arg.node, .by_value = by_value };
         }
         switch (arg.type.kind()) {
             .borrow, .ex_borrow => {
@@ -1055,6 +1065,26 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
         }
         // A `scope` argument passed by value (`self[a..b]` of `scope Span`) points where its borrows point.
         cur = arg;
+    }
+}
+
+/// The places behind a reference that `place` is read out of through the result of `scope` calls (`&go(d)[0]`,
+/// `&viar(&h)[0]`) and that those calls do not mark: the target of a reference given by value, and of one that a
+/// borrow argument points to. The borrow arguments themselves are marked to the end of the statement.
+fn unmarkedPlacesUnder(c: *cy.Chunk, place_: *ir.Expr, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
+    var place = place_;
+    var depth: usize = 0;
+    while (depth < 32) : (depth += 1) {
+        const call = tempCallUnder(c, place) orelse return;
+        const rec = (try scopeReceiver(c, call)) orelse return;
+        if (rec.unheld) {
+            // The object of a method call is marked to the end of the statement (`markTraitReceiver`).
+            if (rec.trait and !rec.trait_arg) return;
+            return reportUnheldRef(c, rec);
+        }
+        if (rec.target) |target| try out.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
+        place = rec.place orelse return;
+        if (rec.by_value) try out.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
     }
 }
 
@@ -2969,6 +2999,11 @@ fn isParamRef(c: *cy.Chunk, ptr: *ir.Expr, param: sema.LocalId) bool {
     if (cur.code != .local) return false;
     const id = liveLocalOfIr(c, cur.cast(.local).id) orelse return false;
     if (id == param) return true;
+    // A borrow of another type than the parameter's points at a reference in what the parameter lends
+    // (`p := &self.d` of `scope self &B`), which the caller does not check.
+    const param_t = c.varStack.items[param].decl_t;
+    const param_ref_t = if (isRef(param_t)) param_t else param_t.getRefLikeChild() orelse return false;
+    if (ptr.type.id() != param_ref_t.id()) return false;
     // A borrow local that marks nothing (`hr2 := hr`) points where the `scope` parameter does: the borrow checker
     // ties it to the parameter. One that borrows a place behind a reference (`n := &hr.next.?`) has a mark.
     if (c.varStack.items[id].decl_t.kind() != .borrow and c.varStack.items[id].decl_t.kind() != .ex_borrow) return false;

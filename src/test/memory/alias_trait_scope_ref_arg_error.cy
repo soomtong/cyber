@@ -1,0 +1,30 @@
+-- Nor can a call that can change the object (N-160 review).
+type T trait:
+    fn its() -> scope [&]str
+    fn sel(scope o &^Dyn[T]) -> scope [&]str
+type E:
+    with T
+    xs []str
+fn (scope &E) its() -> scope [&]str: return self.xs.span()
+fn (&E) sel(scope o &^Dyn[T]) -> scope [&]str: return o.*.its()
+fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
+fn go(scope d ^Dyn[T]) -> scope [&]str: return d.its()
+fn viar(scope d &^Dyn[T]) -> scope [&]str: return d.*.its()
+fn use2(s [&]str, h ^E) -> str:
+    h.xs = {'zz', 'y'}
+    return s[0]
+type BX:
+    d ^Dyn[T]
+    h ^E
+fn f(d ^Dyn[T], h ^E):
+    print(use2(viar(&d), h))
+h := mk('q')
+f(h, h)
+
+--cytest: error
+--CompileError: A `scope` call borrows the object of `d`, which it takes as a trait object, and a local or a call that can change the object can not keep the borrow it returns. Read the value in the same expression, or take the concrete type.
+--
+--@MainPath():20:21:
+--    print(use2(viar(&d), h))
+--                    ^~
+--

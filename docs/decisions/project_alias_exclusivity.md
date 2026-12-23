@@ -722,6 +722,10 @@ segfault임을 확인하고 한계 결정을 뒤집었다.
   (`d.sel(e.items())`)의 결과를 담으면 그 인자의 자리를 표시한다(`scopeReceiver`).
 - `&T` 반환의 주인은 `scope d ^Dyn[T]` 매개변수일 때만 적는다(`isScopeDyn`). 필드(`self.d`)까지 넓히면 `&self.d.items()[0]`이 검사를
   지나간다(N-165의 자리).
+- 자동 보안 리뷰 반영: `scope` 인자로 준 `^Dyn[T]`(`go(self.d)`, `viar(&self.d)`, `d.sel(&self.d)`, `go(self.h)`)의 결과를 반환하면 구체 타입처럼
+  컴파일 오류다(`deepScopeArg`). `viar(&d)`의 결과를 지역이나 객체를 바꿀 수 있는 호출이 담는 것도 오류다. 값 인자의 복사는
+  원본으로 되짚는다(`uncopied`). 테스트 `scope_return_trait_args`, `scope_return_trait_arg_error` · `ref_arg_error` · `conv_error` ·
+  `method_arg_error`, `alias_trait_scope_ref_error` · `ref_arg_error`.
 - 받아들인 제약: 갈래 앞의 자리 값이 숨은 지역을 하나씩 써서, 한 식에 수백 개면 지역 256개 한도에 먼저 닿는다. 겹친
   `k := d.sel(d.sel(e.items()))`는 안쪽 결과를 지역에 먼저 담으라는 오류다.
 - 남은 것(전부터, 구체 타입도 같음): `!`를 거친 빌림의 반환(N-161), `scope`로 받은 참조의 결과를 도는 루프와 뒤 피연산자(N-162),

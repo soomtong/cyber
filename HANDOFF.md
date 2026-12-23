@@ -68,6 +68,10 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
     `src/std/os.zig` `fdGuardFor` · `fdCleanup`(`NtClose`)
   - 시험: `src/test/concurrency/spawn_send_file.cy`. 핸들 누수는 Windows에서 파일을 지울 수 있는지로 본다(`all_closed`)
   - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
+- [ ] N-150 ~ N-152(PR 16이 등록, 조용한 오답): 수 리터럴의 기대 타입 힌트가 overload 선언 순서 · 항의 순서 · `const` 여부에 따라 달라
+  `7 / 2`의 값이 바뀐다. 셋을 한 규칙으로 정한 뒤 고친다(`docs/decisions/project_number_operands.md`). 재현은 `docs/study/repro/n15[0-2]_*.cy`
+- [ ] N-153 ~ N-157(PR 16이 등록): `cyber.h`에 `[&]T`를 읽는 길이 없음(N-153), `'%{a } %{xs[0]}'` ParseError(N-156), 진단 문구 ·
+  복구(N-154 · N-155 · N-157)
 - [ ] N-161 ~ N-165(N-43 · N-158 리뷰가 찾음, 모두 스크립트만으로 닿는 use-after-free, 전부터 있음). 재현은 `docs/study/repro/n16[1-5]*.cy`
 - [ ] N-148: `r := &h.xs[idx(^T{id=1})]`처럼 지역 borrow 선언문의 임시 `^T`가 문장 끝에 해제되며 `@deinit`이 컨테이너를 바꾸면
   해제된 메모리를 읽는다(맵 · 리스트 모두, 전부터 있음). 재현은 `docs/study/repro/n148_borrow_decl_temp_deinit.cy`

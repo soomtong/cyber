@@ -711,6 +711,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_trait_scope_other_arg_panic.cy");
     run.case("memory/alias_trait_scope_value_error.cy");
     run.case("memory/scope_return_trait_field_error.cy");
+    run.case("memory/scope_return_trait_arg_error.cy");
+    run.case("memory/scope_return_trait_ref_arg_error.cy");
+    run.case("memory/scope_return_trait_conv_error.cy");
+    run.case("memory/scope_return_trait_method_arg_error.cy");
+    run.case("memory/alias_trait_scope_ref_error.cy");
+    run.case("memory/alias_trait_scope_ref_arg_error.cy");
+    run.case("memory/scope_return_trait_args.cy");
     run.case("memory/scope_return_trait_elem_error.cy");
     run.case("memory/scope_return_trait_local_error.cy");
     run.case("memory/scope_return_trait_stack_error.cy");

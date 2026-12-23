@@ -17,7 +17,7 @@ trait 메서드가 돌려준 span을 도는 중(`for d.items() |x|:`, `d ^Dyn[Fs
 `scope` 메서드 · 함수가 `^Dyn[T]` 필드나 지역의 객체를 빌려 반환하면(`return self.d.items()`) 구체 타입처럼 컴파일 오류다(N-160). 전에는
 해제된 메모리를 가리키는 빌림이 나갔다. 참조(`^Dyn[T]`)를 반환하거나 `scope` 매개변수로 받는다.
 
-`^Dyn[T]`를 값으로 받는 `scope` 함수의 결과(`k := go(d)`)는 trait 메서드의 결과처럼 지역에 담지 못한다('A `scope` call
+`^Dyn[T]`를 값으로 받는 `scope` 함수의 결과(`k := go(d)`, `scope d &^Dyn[T]`면 `go(&d)`)는 trait 메서드의 결과처럼 지역에 담지 못한다('A `scope` call
 borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인자를 빌려 주는 trait 메서드(`k := d.sel(e.items())`)는 그 인자의 자리를 검사한다. 둘 다 해제된 메모리를
 읽을 수 있었다. `^Dyn[T]`를 받아 `&T`를 반환하는 `scope` 함수는 'Expected parent lifetime local.'로 거부되다가 이제 된다.
 

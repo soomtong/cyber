@@ -961,7 +961,7 @@ const ScopeReceiver = struct {
     /// With `unheld`: the call is a method of a trait object (`d.fst()` of `d ^Dyn[Fst]`), whose target's type and
     /// size are not known to mark it.
     trait: bool = false,
-    /// With `trait`: the `^Dyn[T]` is an argument of a `scope` function (`go(d)` of `scope d ^Dyn[T]`).
+    /// With `trait`: the `^Dyn[T]` is an argument of a `scope` function (`go(d)` of `scope d ^Dyn[T]`, `go(&d)`).
     trait_arg: bool = false,
 };
 
@@ -1018,6 +1018,11 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
                 if (plainPath(c, place)) {
                     res.target = try c.ir.newExpr(.deref, place.type.cast(.pointer).child_t, arg.node, .{ .expr = place });
                 } else res.unheld = true;
+            } else if (place.type.kind() == .ref_trait) {
+                // `go(&d)` of `scope d &^Dyn[T]`: the result can borrow the object.
+                res.unheld = true;
+                res.trait = true;
+                res.trait_arg = true;
             }
             return res;
         }
@@ -1034,6 +1039,9 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
         switch (arg.type.kind()) {
             .borrow, .ex_borrow => {
                 const ref_t = arg.type.getRefLikeChild().?;
+                if (ref_t.kind() == .ref_trait) {
+                    return .{ .place = null, .target = null, .ex = ex, .node = arg.node, .unheld = true, .trait = true, .trait_arg = true };
+                }
                 if (ref_t.isRefPointer()) {
                     // A borrow of a reference (`first_of(p)` of `p := &h`, a parameter `hr &^H`): the callee can
                     // return a borrow of a place behind its target.
@@ -2992,9 +3000,12 @@ fn deepRef(c: *cy.Chunk, expr_: *ir.Expr, param: sema.LocalId, lent: bool, depth
     const expr = substOrig(c, expr_);
     // Too deep to follow (`id(id(...))`): rejected, not let through.
     if (depth > 16) return expr;
-    if (expr.type.isRefPointer()) {
+    if (isRef(expr.type)) {
         if (!lent) return null;
-        return if (isParamRef(c, expr, param)) null else expr;
+        // A `^T` given as a `^Dyn[T]` (`go(self.h)` of `scope d ^Dyn[T]`): the reference that was converted.
+        if (expr.code == .trait) return deepRef(c, expr.cast(.trait).ref, param, true, depth + 1);
+        const ref = uncopied(c, expr);
+        return if (isParamRef(c, ref, param)) null else ref;
     }
     switch (expr.code) {
         .address_of => return deepPlace(c, expr.cast(.address_of).expr, param, depth + 1),
@@ -3037,27 +3048,15 @@ fn deepRef(c: *cy.Chunk, expr_: *ir.Expr, param: sema.LocalId, lent: bool, depth
             const arg = call.args[idx];
             const params = call.func.sig.params();
             const param_t = if (idx < params.len) params[idx].get_type() else return null;
-            if (arg.code == .address_of) {
-                const place = arg.cast(.address_of).expr;
-                if (deepPlace(c, place, param, depth + 1)) |ref| return ref;
-                // The callee can return a borrow behind the reference at the place (`pick(&hr.next)`).
-                if (place.type.isRefPointer() and !isParamRef(c, place, param)) return place;
-                return null;
-            }
-            if (deepRef(c, arg, param, true, depth + 1)) |ref| return ref;
-            // A borrow of a reference (`pick(hr)` of `scope hr &^H`): the callee can go through its target.
-            const child_t = param_t.getRefLikeChild() orelse return null;
-            if (param_t.isRefPointer() or !child_t.isRefPointer()) return null;
-            const arg_ = substOrig(c, arg);
-            if (arg_.code == .local and liveLocalOfIr(c, arg_.cast(.local).id) == param) return null;
-            return arg_;
+            return deepScopeArg(c, arg, param_t, param, depth);
         },
         .call_trait => {
             const call = expr.cast(.call_trait);
             if (call.scope_idx != cy.NullU8 and call.scope_idx != 0) {
                 // The result borrows another argument (`d.sel(&s)`).
                 if (call.scope_idx >= call.nargs) return null;
-                return deepRef(c, call.args[call.scope_idx], param, true, depth + 1);
+                const arg = call.args[call.scope_idx];
+                return deepScopeArg(c, arg, arg.type, param, depth);
             }
             const rec = substOrig(c, call.trait);
             // The object of a `^Dyn[T]` is behind that reference, like the target of a `^T` (N-160).
@@ -3068,6 +3067,39 @@ fn deepRef(c: *cy.Chunk, expr_: *ir.Expr, param: sema.LocalId, lent: bool, depth
         .trait => return deepRef(c, expr.cast(.trait).ref, param, lent, depth + 1),
         else => return null,
     }
+}
+
+/// `deepRef` of the `scope` argument `arg` of a call, which is given for a parameter of `param_t`.
+fn deepScopeArg(c: *cy.Chunk, arg: *ir.Expr, param_t: *cy.Type, param: sema.LocalId, depth: usize) ?*ir.Expr {
+    if (arg.code == .address_of) {
+        const place = arg.cast(.address_of).expr;
+        if (deepPlace(c, place, param, depth + 1)) |ref| return ref;
+        // The callee can return a borrow behind the reference at the place (`pick(&hr.next)`).
+        if (isRef(place.type) and !isParamRef(c, place, param)) return place;
+        return null;
+    }
+    if (deepRef(c, arg, param, true, depth + 1)) |ref| return ref;
+    // A borrow of a reference (`pick(hr)` of `scope hr &^H`): the callee can go through its target.
+    if (isRef(param_t)) return null;
+    const child_t = param_t.getRefLikeChild() orelse return null;
+    if (!isRef(child_t)) return null;
+    const arg_ = substOrig(c, arg);
+    if (arg_.code == .local and liveLocalOfIr(c, arg_.cast(.local).id) == param) return null;
+    return arg_;
+}
+
+/// The reference that `expr` copies to give it by value (`go(d)`), or `expr`: the copy refers to the same object.
+fn uncopied(c: *cy.Chunk, expr: *ir.Expr) *ir.Expr {
+    if (expr.code == .retain) return substOrig(c, expr.cast(.retain).expr);
+    if (expr.code != .call) return expr;
+    const call = expr.cast(.call);
+    if (call.numArgs != 1 or call.args[0].code != .address_of or !builtinFunc(c, call.func, "@copy")) return expr;
+    return substOrig(c, call.args[0].cast(.address_of).expr);
+}
+
+/// Whether a value of the type keeps an object alive: `^T` or `^Dyn[T]`.
+fn isRef(type_: *cy.Type) bool {
+    return type_.isRefPointer() or type_.kind() == .ref_trait;
 }
 
 /// The first reference on the path to `place` that is not `isParamRef`, or null.

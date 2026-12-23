@@ -284,7 +284,6 @@ pub fn suggestModuleSym(c: *cy.Chunk, mod_sym: *cy.Sym, name: []const u8, node: 
     return "";
 }
 
-/// The symbol of `mods` whose name is closest to `name`, within two edits (one for a short name).
 /// The modules that declare the members of `t`: its own and, for a template instance (`Box[int]`), the template's,
 /// which holds the methods.
 fn typeMods(t: *cy.Type, out: *[2]?*cy.Module) void {
@@ -292,7 +291,8 @@ fn typeMods(t: *cy.Type, out: *[2]?*cy.Module) void {
     out[1] = if (t.sym().instance) |inst| (if (inst.type == .sym) inst.getSymTemplate().getMod() else null) else null;
 }
 
-/// A private symbol of another module is not suggested: using it is an error too.
+/// The name in `mods` that is closest to `name`: within two edits, or one edit for a name of three or four letters.
+/// Shorter names get no suggestion. Neither does a private symbol of another module, since using it is an error too.
 fn closestSym(c: *cy.Chunk, mods: []const ?*cy.Module, name: []const u8, node: *ast.Node) ?[]const u8 {
     const max_dist: usize = if (name.len >= 5) 2 else if (name.len >= 3) 1 else 0;
     if (max_dist == 0) return null;
@@ -391,8 +391,8 @@ pub fn editDistance(a: []const u8, b: []const u8, limit: usize) ?usize {
     return if (prev[b.len] <= limit) prev[b.len] else null;
 }
 
-/// Code that the script wrote for one type: not a builtin module and not an instance of a generic function or
-/// of a template's method, whose `T` can be a `!T` without the writer knowing (`test.eq`).
+/// Whether the code being checked is in a builtin module, a generic function or a method of a template. There a `T` can
+/// turn out to be a `!T` without the writer knowing (`test.eq`), so checks such as `checkPrintCall` skip it.
 pub fn inGenericCode(c: *cy.Chunk) bool {
     if (c.is_builtin) return true;
     var i = c.semaProcs.items.len;

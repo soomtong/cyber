@@ -722,6 +722,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_trait_scope_elem_error.cy");
     run.case("memory/alias_scope_elem_panic.cy");
     run.case("memory/alias_scope_elem_wrapped_panic.cy");
+    run.case("memory/alias_scope_result_span_arg_panic.cy");
+    run.case("memory/alias_scope_result_span_wrapped_panic.cy");
+    run.case("memory/alias_scope_result_deep_panic.cy");
     run.case("memory/scope_return_trait_elem_error.cy");
     run.case("memory/scope_return_trait_local_error.cy");
     run.case("memory/scope_return_trait_stack_error.cy");

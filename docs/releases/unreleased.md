@@ -21,7 +21,7 @@ trait 메서드가 돌려준 span을 도는 중(`for d.items() |x|:`, `d ^Dyn[Fs
 borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인자를 빌려 주는 trait 메서드(`k := d.sel(e.items())`)는 그 인자의 자리를 검사한다. 둘 다 해제된 메모리를
 읽을 수 있었다. `^Dyn[T]`를 받아 `&T`를 반환하는 `scope` 함수는 'Expected parent lifetime local.'로 거부되다가 이제 된다.
 
-`scope` 호출이 돌려준 span의 원소를 다른 호출에 빌려줄 때(`use(&go(h)[0], h2)`, `W{p=&go(h)[0]}`) `go`가 값으로 받은 참조의 대상을 검사하지 않아
+`scope` 호출이 돌려준 span의 원소를 다른 호출에 빌려줄 때(`use(&go(h)[0], h2)`, `use(go(h)[0].span(), h2)`, `W{p=&go(h)[0]}`) `go`가 값으로 받은 참조의 대상을 검사하지 않아
 해제된 메모리를 읽을 수 있었다. 이제 `^T`면 panic으로 막고 `^Dyn[T]`면 컴파일 오류다. 필드의 빌림을 담은 지역을 거친 반환
 (`p := &self.d; return go(p.*)`)도 `go(self.d)`처럼 컴파일 오류다.
 

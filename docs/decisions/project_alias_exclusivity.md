@@ -737,3 +737,7 @@ segfault임을 확인하고 한계 결정을 뒤집었다.
 - 테스트 `memory/alias_trait_self_loop_panic`, `alias_trait_later_operand_panic`, `alias_trait_arg_order`, `scope_return_trait`,
   `scope_return_trait_field_error`, `scope_return_trait_local_error`, `scope_return_trait_stack_error`, `alias_trait_branch_args`,
   `alias_trait_scope_other_arg_panic`, `alias_trait_scope_value_error`.
+- `scope` 호출 결과의 원소(2026-12-23, push 뒤 보안 리뷰): `go(d)`(`scope d ^E`)는 값으로 받은 참조라 스스로 아무것도 표시하지 않는다. 그 결과의 원소나 원소의
+  span을 다른 호출이 받으면(`use(&go(d)[0], h)`, `use(go(d)[0].span(), h)`, `W{p=&go(d)[0]}`) 그 호출이 대상을 표시한다(`unmarkedPlacesUnder`). 경로를 따라가는
+  `tempCallUnder`는 깊이 제한이 없다. 제한에 걸리면 검사 없이 지나갔다(필드 33단). `isParamRef`는 `scope` 매개변수와 타입이 다른 빌림 지역(`p := &self.d`)을
+  매개변수로 보지 않는다.

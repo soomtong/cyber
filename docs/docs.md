@@ -1949,7 +1949,10 @@ print(log.pop().?)      --> !
   method takes `g` out while it runs, so this argument can not read `g`. Read it into a local first.' Another field of
   the same global is fine: `st.xs.append(st.ys)`.
 - Code that runs inside the method and reads the global by its name sees the empty list. The methods of `Slice` and
-  `Array` do not, but a `@deinit` of an element type that reads the global would.
+  `Array` do not, but a `@deinit` of an element type, or the `hash` or `==` of a map key, that reads the global would.
+  Any change that such code makes to the place panics, since it could be lost: 'Cannot change `g` while a call or a loop
+  up the stack borrows it: ...'. For a built-in list or map inside another one (`G[k].clear()`) the panic comes when the
+  method returns, and only if the place holds elements then: '... the change would be lost. ...'.
 - Only a type with an empty value (`[]T`, `Array[T]`) can be taken.
 
 A global value that owns no memory (an `int`, a struct of numbers) is lent by `&&` without a take: `G.inc()` and
@@ -5739,6 +5742,9 @@ for h.xs |x|:
   ```
   The message is 'Cannot change `h2.xs` while a local borrows `h.xs[0]`, which shares its memory: the borrow would point
   to freed memory. Change it after the last use of that local.' After `print(r.len())`, `h2.xs = {'zz'}` works.
+  - The temporaries of the statement are released after the record is made, so a `@deinit` of one that changes the place
+    (`r := &h.xs[idx(^T{id=1})]`) panics too. In a branch of an `if` or `switch` expression such a temporary is a
+    compile error: keep it in a local first.
   - The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
     `if c: r = &h.xs[1]` with `r` declared before the `if` is the compile error '`r` would keep a borrow of a place behind
     a reference past this block, which checks the place only while the block runs. Declare a new local in this block

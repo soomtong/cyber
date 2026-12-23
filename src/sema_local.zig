@@ -30,6 +30,8 @@ pub fn popLocals2(c: *cy.Chunk, var_start: usize, destruct: bool, node: *ast.Nod
         return;
     }
 
+    if (destruct and try cy.sema_alias.keepTemps(c, var_start, node)) return;
+
     // try semaTraceNopFmt(c, "pop locals destruct: {s}", .{@tagName(node.type())}, node);
     const saved_end = c.cancel_pad_var_end;
     const saved_proc = c.cancel_pad_var_proc;
@@ -951,6 +953,7 @@ pub fn popBlock2(c: *cy.Chunk, destruct_locals: bool) !cy.ir.StmtBlock {
     }
     if (should_destruct) {
         // try semaTraceNopFmt(c, "pop block destruct: {s}", .{@tagName(b.node.type())}, proc.node);
+        cy.sema_alias.markDeinitLater(c, b.varStart);
         try semaDestructBlock(c);
     }
 

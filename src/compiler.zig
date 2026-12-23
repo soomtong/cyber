@@ -1999,6 +1999,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.borrow_mark_fn = try resolveFirstFunc(c, mod, "@borrow_mark");
     c.sema.borrow_mark_dyn_fn = try resolveFirstFunc(c, mod, "@borrow_mark_dyn");
     c.sema.borrow_check_fn = try resolveFirstFunc(c, mod, "@borrow_check");
+    c.sema.taken_check_fn = try resolveFirstFunc(c, mod, "@taken_check");
     c.sema.global_end_fn = try resolveFirstFunc(c, mod, "@global_end");
     c.sema.to_print_string_fn = try resolveFirstFunc(c, mod, "to_print_string");
     c.sema.eq_fn = try resolveFirstFunc(c, mod, "@eq");

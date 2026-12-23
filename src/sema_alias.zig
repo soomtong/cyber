@@ -1417,6 +1417,22 @@ fn callMayRunScript(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr, ski
     return false;
 }
 
+/// Whether the call of `callee` on a taken place can run code of the program, which could change the place. A method that
+/// finds an entry of a map (`get_or_put`) calls the `hash` and `==` of its key.
+pub fn takenMayChange(c: *cy.Chunk, callee: ?*cy.Func, args: []const *ir.Expr) bool {
+    const func = callee orelse return true;
+    // `G.append(v)` of a list of numbers runs none, though it is a function of an instance.
+    if (cy.sema_call.builtinInstanceRunsNone(c, func)) return false;
+    return callMayRunScript(c, func, args, &.{}) or cy.sema_call.mapEntryRunsScript(func);
+}
+
+/// Marks `place`, whose value a call takes out while it runs code of the program (`sema_move.finishGlobalTake`): a change
+/// of the empty value there would be lost when the value moves back (N-149). A read sees the empty value.
+pub fn markTaken(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !?sema.LocalId {
+    const anchor = (try anchorOf(c, place, .initTemp(), node)) orelse return null;
+    return try mark(c, anchor, false, node, .initTemp());
+}
+
 /// Marks `place`, which a `for` loop borrows until the block of the loop ends.
 /// Returns the mark, or null for a place that the borrow checker counts.
 pub fn markLoop(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !?sema.LocalId {
@@ -1631,7 +1647,13 @@ pub fn markLoopBranches(c: *cy.Chunk, iterable: *ir.Expr, created: usize, global
     defer places.deinit(c.alloc);
     const proc = c.semaProcs.items.len;
     for (c.alias_created.items[@min(created, c.alias_created.items.len)..]) |e| {
-        if (e.proc != proc or e.arg_only or e.call_only) continue;
+        if (e.proc != proc or e.arg_only) continue;
+        if (e.later) if (e.later_deinit) |type_| {
+            const type_name = try c.sema.allocTypeName(type_);
+            defer c.alloc.free(type_name);
+            return c.reportErrorFmt("`{}` borrows a place behind a reference, and a temporary `{}` of the branch is released before the loop starts: its `@deinit` could change the place. Keep the temporary in a local first.", &.{v(placeText(c, e.placeNode())), v(type_name)}, e.placeNode());
+        };
+        if (e.call_only) continue;
         try collectPlaces(c, e.expr, &places);
     }
     // A branch that borrows a place of a global itself (`for (if (c) &G.xs else &G.xs) |&x|`, N-53).
@@ -1742,6 +1764,8 @@ pub const CreatedBorrow = struct {
     /// The value of a branch expression (`noteBranchResult`), only for a later argument. A local that keeps it is
     /// checked through the borrows of its branches (`checkNoLaterCall`).
     branch_result: bool = false,
+    /// `later` comes from the release of a temporary of this type (`markDeinitLater`).
+    later_deinit: ?*cy.Type = null,
 
     fn placeNode(self: CreatedBorrow) *ast.Node {
         return self.place_node orelse self.expr.node;
@@ -1995,6 +2019,63 @@ fn markCreatedLater(c: *cy.Chunk) void {
     markCreatedLaterTo(c, c.alias_created.items.len);
 }
 
+/// The locals from `var_start` up are released where a branch of an expression ends. A `@deinit` can change a place that
+/// the statement borrowed before the local that keeps the borrow is marked, which is after the statement (N-148).
+pub fn markDeinitLater(c: *cy.Chunk, var_start: usize) void {
+    const depth = c.semaProcs.items.len;
+    const start = @min(c.alias_stmt_created, c.alias_created.items.len);
+    if (start == c.alias_created.items.len) return;
+    const type_ = for (c.varStack.items[@min(var_start, c.varStack.items.len)..]) |local| {
+        if (releaseMayChange(c, local)) break local.decl_t;
+    } else return;
+    for (c.alias_created.items[start..]) |*e| {
+        if (e.proc != depth) continue;
+        e.later = true;
+        e.later_deinit = e.later_deinit orelse type_;
+    }
+}
+
+/// Whether the release of `local` can run a `@deinit` of the program. The count that `holdPointer` takes (`_ref`) can be
+/// the last one: the call can replace the reference that it was read from (`&h.xs[b.q.swap(b)]`).
+fn releaseMayChange(c: *cy.Chunk, local: sema.Local) bool {
+    if (local.type != .local or !local.decl_t.isManaged()) return false;
+    return cy.sema_call.destructMayRunScript(c, local.decl_t, 0);
+}
+
+/// Temporaries of a statement that are released after the borrows that it keeps are marked.
+pub const KeptTemps = struct {
+    start: sema.LocalId,
+    end: sema.LocalId,
+    node: *ast.Node,
+};
+
+/// The end of the temporaries from `var_start` up. When the statement keeps a borrow in a local, and a release can run a
+/// `@deinit` of the program, they are released after the borrow is marked (`endStmtHolds`): the `@deinit` that changes the
+/// borrowed place then panics (N-148). Returns whether they were kept.
+pub fn keepTemps(c: *cy.Chunk, var_start: usize, node: *ast.Node) !bool {
+    if (c.alias_pending.items.len <= c.alias_stmt_pending or c.semaBlocks.items.len != c.alias_stmt_block) return false;
+    for (c.varStack.items[var_start..]) |local| {
+        if (releaseMayChange(c, local)) break;
+    } else return false;
+    for (c.varStack.items[var_start..]) |*local| cy.sema_borrow.unbindBorrowLocal(c, local);
+    try c.alias_kept_temps.append(c.alloc, .{ .start = @intCast(var_start), .end = @intCast(c.varStack.items.len), .node = node });
+    return true;
+}
+
+/// Releases what `keepTemps` kept from `start` on. The locals stay in the block, dead.
+fn releaseKeptTemps(c: *cy.Chunk, start: usize) !void {
+    while (c.alias_kept_temps.items.len > start) {
+        const kept = c.alias_kept_temps.pop().?;
+        var i = kept.end;
+        while (i > kept.start) {
+            i -= 1;
+            if (c.varStack.items[i].type != .local) continue;
+            try cy.sema_local.semaDestructLocal(c, &c.varStack.items[i], kept.node);
+            c.varStack.items[i].type = .dead;
+        }
+    }
+}
+
 /// `markCreatedLater` for the first `end` borrows.
 fn markCreatedLaterTo(c: *cy.Chunk, end: usize) void {
     const depth = c.semaProcs.items.len;
@@ -2021,6 +2102,7 @@ pub const StmtMark = struct {
     global_created: usize,
     slice_created: usize,
     local_writes: usize,
+    kept_temps: usize,
 };
 
 /// A branch value that borrows a place of a global itself (`Chunk.alias_global_created`).
@@ -2040,6 +2122,7 @@ pub fn stmtMark(c: *cy.Chunk) StmtMark {
         .global_created = c.alias_global_created.items.len,
         .slice_created = c.alias_slice_created.items.len,
         .local_writes = c.ir.local_writes.items.len,
+        .kept_temps = c.alias_kept_temps.items.len,
     };
 }
 
@@ -2054,6 +2137,7 @@ pub fn resetStmt(c: *cy.Chunk, m: StmtMark) void {
     c.alias_global_created.items.len = @min(c.alias_global_created.items.len, m.global_created);
     c.alias_slice_created.items.len = @min(c.alias_slice_created.items.len, m.slice_created);
     c.ir.local_writes.items.len = @min(c.ir.local_writes.items.len, m.local_writes);
+    c.alias_kept_temps.items.len = @min(c.alias_kept_temps.items.len, m.kept_temps);
 }
 
 /// Records that the statement keeps the borrow `init` of `owner` in the local `target`.
@@ -2169,6 +2253,7 @@ fn refAnchored(place: *ir.Expr) bool {
 pub fn endStmtHolds(c: *cy.Chunk, m: StmtMark) !void {
     defer resetStmt(c, m);
     try holdPending(c, m.pending, m.created, m.global_created, m.slice_created, m.local_writes);
+    try releaseKeptTemps(c, m.kept_temps);
 }
 
 /// Marks the places behind a reference that the capture `target` of `if (e) |r|:` or `while (e) |r|:` borrows
@@ -2363,13 +2448,20 @@ fn holdPlace(c: *cy.Chunk, owner: sema.LocalId, p: BorrowedPlace) !?sema.LocalId
 fn checkNoLaterCall(c: *cy.Chunk, place: BorrowedPlace, proc: usize) !void {
     var found = false;
     var later = true;
+    var deinit: ?*cy.Type = null;
     for (c.alias_created.items) |e| {
         if (e.proc != proc or e.branch_result or e.placeNode() != place.node) continue;
         found = true;
         // A copy that an overload probe analyzed does not count against the one that was kept.
         later = later and e.later;
+        deinit = deinit orelse e.later_deinit;
     }
     if (found and later) {
+        if (deinit) |type_| {
+            const type_name = try c.sema.allocTypeName(type_);
+            defer c.alloc.free(type_name);
+            return c.reportErrorFmt("`{}` borrows a place behind a reference, and a temporary `{}` of this statement is released before the local that keeps the borrow is checked: its `@deinit` could change the place. Keep the temporary in a local first, or compute what needs it in a statement before this one.", &.{v(placeText(c, place.node)), v(type_name)}, place.node);
+        }
         return c.reportErrorFmt("`{}` borrows a place behind a reference, and a later call or change of this statement could change the place before the local that keeps the borrow is checked. Take the borrow in a statement of its own, or after that call.", &.{v(placeText(c, place.node))}, place.node);
     }
 }

@@ -646,6 +646,24 @@ pub fn instanceRunsScript(func: *cy.Func) bool {
     return false;
 }
 
+/// Whether `func` is a function of a builtin module, and no type argument of it or of the types around it can carry code
+/// of the program.
+pub fn builtinInstanceRunsNone(c: *cy.Chunk, func: *cy.Func) bool {
+    const decl = func.decl orelse return false;
+    if (func.type == .userLambda or !c.compiler.chunks.items[decl.src()].is_builtin or funcRunsScript(func)) return false;
+    var path: TypePath = .{};
+    if (func.instance) |inst| {
+        if (instanceArgsRunScript(inst, &path)) return false;
+    }
+    var cur: ?*cy.Sym = func.parent;
+    while (cur) |sym| : (cur = sym.parent) {
+        if (sym.type == .chunk) return true;
+        const inst = sym.instance() orelse continue;
+        if (instanceArgsRunScript(inst, &path)) return false;
+    }
+    return true;
+}
+
 /// Whether `func` finds an entry of a map and returns a borrow of it, and can run code of the program for that: the
 /// `hash` and `==` of the key, the functions of a `HashMap`, and the `@deinit` of the key or of a value that is not put.
 /// Its receiver gets marks that hold only while the map looks for the entry (`sema_alias.markMapEntry`, N-142).

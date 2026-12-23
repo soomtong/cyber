@@ -268,6 +268,12 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_local_writes = c.alias_stmt_local_writes;
     c.alias_stmt_local_writes = mark.local_writes;
     defer c.alias_stmt_local_writes = saved_local_writes;
+    const saved_pending = c.alias_stmt_pending;
+    c.alias_stmt_pending = mark.pending;
+    defer c.alias_stmt_pending = saved_pending;
+    const saved_block = c.alias_stmt_block;
+    c.alias_stmt_block = c.semaBlocks.items.len;
+    defer c.alias_stmt_block = saved_block;
     const saved_srcs = c.alias_stmt_branch_srcs;
     c.alias_stmt_branch_srcs = mark.branch_srcs;
     defer c.alias_stmt_branch_srcs = saved_srcs;
@@ -1040,6 +1046,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
 }
 
 pub fn check_locals(c: *cy.Chunk, exp_var_start: usize, node: *ast.Node) !void {
+    // The statement releases some of its temporaries after this (`sema_alias.keepTemps`).
+    if (c.alias_kept_temps.items.len > 0) return;
     if (exp_var_start != c.varStack.items.len) {
         return c.reportErrorFmt("Expected var_start {}, found {}.", &.{v(exp_var_start), v(c.varStack.items.len)}, node);
     }
@@ -1049,6 +1057,7 @@ pub fn semaBreakTo(c: *cy.Chunk, block_idx: usize, node: *ast.Node) !void {
     const start = c.proc().block_start;
     try sema_assign.checkAssignMoveJump(c, block_idx, node);
     const b = &c.semaBlocks.items[block_idx];
+    cy.sema_alias.markDeinitLater(c, b.varStart);
     try sema_local.semaDestructBlock2(c, b);
     _ = try c.ir.pushStmt(.break_, node, .{ .block_offset = @intCast(block_idx - start) });
     c.block().endReachable = false;

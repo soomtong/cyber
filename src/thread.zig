@@ -425,6 +425,7 @@ pub const ThreadC = extern struct {
     cur_fiber: ?*vmc.Fiber,
     fibers: ?*vmc.Fiber,
     host_depth: u32,
+    root_has_started: bool,
 
     pub fn stack(self: *ThreadC) []Value {
         return self.stack_ptr[0..self.stack_len];
@@ -530,6 +531,7 @@ pub const Thread = struct {
                 .interrupt = undefined,
                 .interrupt_flag = 0,
                 .cur_fiber = null,
+                .root_has_started = false,
                 .fibers = null,
                 .host_depth = 0,
             },
@@ -632,6 +634,7 @@ pub const Thread = struct {
             .await_len = 0,
             .await_owned = false,
             .await_fibers = false,
+            .has_started = false,
             .await_yielded = false,
             .owner = null,
             .owned_head = null,
@@ -651,6 +654,11 @@ pub const Thread = struct {
             head.list_prev = fiber;
         }
         self.c.fibers = fiber;
+        if (self.c.cur_fiber) |cur| {
+            cur.*.has_started = true;
+        } else {
+            self.c.root_has_started = true;
+        }
         return fiber;
     }
 
@@ -1482,7 +1490,11 @@ pub const Thread = struct {
     /// grows, and a fiber is only resumed through the scope that the borrowed frame holds. So the frames of
     /// every suspended fiber are walked. The site of each frame has a pointer layout: a call, the `SUSPEND` or
     /// `AWAIT` that the fiber stopped at, or the entry of a fiber that did not start yet.
+    /// A borrow leaves a stack only through the arguments of a fiber that is started on it, or that one of those starts
+    /// in turn. So nothing is walked for a stack that started no fiber: with N fibers asleep, the growth of the stack of
+    /// each new one would walk all the others (N-144).
     fn patchFiberPtrs(self: *Thread, old_start: usize, old_bytes: usize, new_start: usize) void {
+        if (!(if (self.c.cur_fiber) |cur| cur.*.has_started else self.c.root_has_started)) return;
         var opt_fiber = self.c.fibers;
         while (opt_fiber) |fiber| : (opt_fiber = fiber.list_next) {
             if (fiber.state != vmc.FIBER_SUSPENDED) continue;

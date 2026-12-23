@@ -138,6 +138,10 @@ Beans"(IFL 2019) 및 Lean 발표 자료, Reinking 외 "Perceus"(PLDI 2021), Go B
 - 메서드 본문이 이름으로 전역을 읽으면 빈 목록을 본다. `Slice` · `Array`의 메서드는 읽지 않는다. 원소 타입의 `@deinit`이 그
   전역을 읽는 경우가 남은 경우다(매뉴얼 "Changing a global slice in place."에 적음). Rust의 `std::mem::take` 뒤 되돌리기와 같은
   꼴이다.
+- 2026-12-23(finding N-149): 메서드가 부르는 훅(`hash`, `==`, `@deinit`)이 꺼낸 자리를 바꾸면 되돌릴 때 그 변경이 사라졌다. 호출이 스크립트를
+  돌릴 수 있으면(`sema_alias.takenMayChange`) 자리를 공유로 표시해(`markTaken`) 바꾸는 순간 panic한다. 읽기는 전처럼 빈 값을 본다. `G[k]`처럼 다른
+  값의 메모리에 있는 자리는 표시하면 `G` 전체가 묶이고 `G`를 바꾸는 것은 허용된 일이라, 호출 뒤 그 자리의 `len()` · `size()`가 0인지
+  본다(`checkTakenEmpty`). 빈 값을 대입한 것(`G[k] = {}`)은 알아내지 못한다. 테스트 `memory/global_take_*`.
 - 빈 값이 없는 타입의 전역은 전처럼 'Cannot acquire exclusive borrow. Consider wrapping type in `Ex`.' 오류다.
   2026-12-01: 관리 값이 없는 타입(`int`, 숫자만 가진 struct)은 take 없이 `&&`로 빌려준다. 전역은 프로그램 끝까지 살고, 대입이
   해제할 것이 없어서 이름으로 닿아도 빌림이 매달리지 않는다(C와 같은 의미). 전역 안에 저장된 필드와 `[N]T` 원소까지이고, 포인터 ·

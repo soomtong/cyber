@@ -1,3 +1,4 @@
+-- 고침(2026-12-23, 0.5.14 뒤): `r` 줄에서 'Cannot change `g.?.xs` while a local borrows ...' panic
 -- no map: a list, the temporary of the index expression has a @deinit
 type T:
     id int

@@ -40,6 +40,20 @@ borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인�
 borrow: the result is not tied to an argument. Call the function by its name.' 결과가 어느 인자에도 묶이지 않아 빌린 값을 바꾸거나 옮기거나 해제한 뒤에도 읽을 수
 있었다. 직접 적은 함수 타입(`fn(&int) -> &int`)에는 전부터 있던 규칙이다. 함수 이름이나 `use g = go`로 부른다.
 
+`r := &h.xs[idx(^T{id=1})]`의 임시 `^T`는 `r`이 빌린 자리가 검사되기 전에 해제됐다. 그 `@deinit`이 다른 이름으로 `h.xs`를 바꾸면 `r`이 해제된 메모리를
+읽었다(finding N-148). 이제 'Cannot change `g.xs` while a local borrows `h.xs[idx(^T{id=1})]`, ...' panic이다. `if` · `switch` 식의 갈래 안에 있는 그런
+임시는 컴파일 오류다('..., and a temporary `^T` of this statement is released before the local that keeps the borrow is checked: ...'). 임시를 먼저 지역에 담는다.
+
+## 전역에서 꺼낸 값을 호출 중에 바꾸기 (finding N-149)
+
+전역이나 람다가 잡은 참조의 맵 · 리스트를 제자리에서 바꾸는 호출(`g.m.get_or_put(k, v)`, `G.clear()`) 중에 `hash` · `==` · `@deinit`이 같은 자리를
+바꾸면 그 변경이 조용히 사라졌다. 이제 'Cannot change `g.m` while a call or a loop up the stack borrows it: ...' panic이다. 다른 컨테이너 속
+자리(`G[k].clear()`)는 호출이 끝날 때 '... the change would be lost. ...'로 panic한다. 읽으면 전처럼 빈 값을 본다.
+
+## fiber 여럿의 시작 (finding N-144)
+
+`scope`에서 fiber N개를 시작하고 각자 `time.sleep`하면 시작 시간이 N의 제곱으로 늘었다(0.5.13의 회귀). 4000개가 약 1.3초에서 53 ms가 됐다.
+
 ## 숫자 리터럴만의 식 (findings N-150 ~ N-152)
 
 `7 / 2`가 자리에 따라 3이나 3.5가 됐다. 항이나 overload 선언의 순서를 바꾸거나 `const`에 담으면 오류 없이 값이 달라졌다. 이제 숫자

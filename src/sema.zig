@@ -1171,6 +1171,8 @@ pub const Sema = struct {
     borrow_mark_fn: *cy.Func = undefined,
     borrow_mark_dyn_fn: *cy.Func = undefined,
     borrow_check_fn: *cy.Func = undefined,
+    /// `@taken_check`, after a call that took the value of a place out (`sema_move.checkTakenEmpty`).
+    taken_check_fn: *cy.Func = undefined,
     /// `@global_end`, called before a global is deinitialized at the end of the program.
     global_end_fn: *cy.Func = undefined,
     panic_fn: *cy.Func = undefined,

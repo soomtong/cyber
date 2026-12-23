@@ -774,3 +774,19 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - 다른 안: 함수 값의 시그니처(`scope_param_idx`)로 검사 전체를 확장하는 것. 검사 자리 약 20곳이 `Func`를 보고, 적은 함수 타입에는
   `scope`를 쓸 문법도 없다. 필요하면 그 문법과 함께 연다.
 - 테스트 `memory/func_value_borrow_result_*`.
+
+## 선언문의 임시가 해제될 때 (2026-12-23, finding N-148)
+
+지역에 담은 빌림은 문장 끝(`endStmtHolds`)에 표시된다. `r := &h.xs[idx(^T{id=1})]`의 임시 `^T`는 선언의 `popLocals`에서 그보다 먼저 해제되어,
+그 `@deinit`이 `h.xs`를 바꿔도 걸리지 않았다.
+
+결정: 문장이 빌림을 지역에 담고(`alias_pending`) 임시의 해제가 스크립트를 돌릴 수 있으면(`destructMayRunScript`) 임시를 표시한 뒤에 해제한다
+(`keepTemps`, `releaseKeptTemps`). 빌린 자리를 바꾸는 `@deinit`만 panic하고, 상관없는 `@deinit`이나 클로저 임시는 그대로 된다.
+
+- 다른 안: 그런 임시가 있으면 컴파일 오류(`checkNoLaterCall`과 같은 정책). 처음 이렇게 했더니 캡처하는 람다를 받는 호출의 인덱스와 `^H`를 쓰는 기존 시험
+  다섯이 거부됐다. 갈래 식(`if` · `switch`)은 갈래 끝에서 임시를 해제하므로 이 오류로 남긴다(`markDeinitLater`).
+- `holdPointer`가 만든 `_ref`도 센다. 호출이 그 참조를 읽은 자리를 바꾸면(`&h.xs[b.q.swap(b)]`) `_ref`가 마지막 참조다(코드 리뷰에서 발견).
+- `for`가 도는 갈래 식의 임시도 같은 오류다(`markLoopBranches`).
+- 대가: 미룬 임시는 블록이 끝날 때까지 지역 번호를 차지한다. 그런 문장이 약 125개를 넘는 함수는 지역 256개 한도에 걸린다(전에는 약 250개).
+- 남은 것: `scope h ^H` 함수의 `return &h.xs[qn(^Q{n=1})]`는 여전히 열려 있다(N-170).
+- 테스트 `memory/alias_local_temp_*`, `memory/alias_loop_branch_temp_deinit_error.cy`.

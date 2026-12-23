@@ -68,11 +68,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
     `src/std/os.zig` `fdGuardFor` · `fdCleanup`(`NtClose`)
   - 시험: `src/test/concurrency/spawn_send_file.cy`. 핸들 누수는 Windows에서 파일을 지울 수 있는지로 본다(`all_closed`)
   - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
-- [ ] N-148: `r := &h.xs[idx(^T{id=1})]`처럼 지역 borrow 선언문의 임시 `^T`가 문장 끝에 해제되며 `@deinit`이 컨테이너를 바꾸면
-  해제된 메모리를 읽는다(맵 · 리스트 모두, 전부터 있음). 재현은 `docs/study/repro/n148_borrow_decl_temp_deinit.cy`
-- [ ] N-149: 전역 · 잡은 참조에서 시작하는 `get_or_put`은 키의 훅이 맵에 한 변경을 panic 없이 버린다(`finishGlobalTake`)
+- [ ] N-170: `scope h ^H` 함수의 `return &h.xs[qn(^Q{n=1})]`에서 임시나 지역의 `@deinit`이 `h.xs`를 바꾸면 부른 쪽이 해제된 메모리를 읽는다(전부터 있음).
+  재현은 `docs/study/repro/n170_return_borrow_temp_deinit.cy`
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림
-- [ ] N-144: fiber N개가 `scope`에서 함께 `time.sleep`하면 시작이 N의 제곱(4000개 약 4초, 0.5.10 대비 회귀)
 - [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다
 - [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝)
 - [ ] 본문 없는 choice case가 든 함수를 `const`로 평가하면 'CompileError: Unsupported'(실행 시간에는 됨, `cte.zig`)

@@ -494,6 +494,8 @@ typedef struct Fiber {
     bool await_owned;
     // Suspended in `Fiber.wait_ready`: it waits for the futures of the fibers that it owns (`owner`).
     bool await_fibers;
+    // This fiber started another one (`Thread.newFiber`), which can hold borrows of its stack.
+    bool has_started;
     // `Fiber.wait_ready` gave control back from this fiber. The call returns when the fiber is resumed.
     bool await_yielded;
 
@@ -838,6 +840,8 @@ typedef struct Thread {
     Fiber* fibers;
     // Number of host calls that are running bytecode on top of this context (`Thread.callFunc2`).
     u32 host_depth;
+    // The root context started a fiber (`Fiber.has_started`).
+    bool root_has_started;
 } Thread;
 
 typedef struct ZThread {

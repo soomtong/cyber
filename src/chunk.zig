@@ -240,6 +240,12 @@ pub const Chunk = struct {
     alias_stmt_global_created: usize = 0,
     alias_stmt_slice_created: usize = 0,
     alias_stmt_local_writes: usize = 0,
+    /// Where the entries of `alias_pending` of the innermost statement being analyzed start.
+    alias_stmt_pending: usize = 0,
+    /// The length of `semaBlocks` in the innermost statement being analyzed.
+    alias_stmt_block: usize = 0,
+    /// The temporaries that a statement releases after it marked the borrows that it keeps (`sema_alias.keepTemps`).
+    alias_kept_temps: std.ArrayList(cy.sema_alias.KeptTemps) = .empty,
     /// The locals that the branches of the `if` and `switch` expressions and `?else` · `!else` of the statement being
     /// analyzed give their value from (`out = if (c) r else r`): the value is read out of a hidden local.
     alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,
@@ -630,6 +636,7 @@ pub const Chunk = struct {
         self.call_marks.deinit(self.alloc);
         self.alias_holds.deinit(self.alloc);
         self.alias_pending.deinit(self.alloc);
+        self.alias_kept_temps.deinit(self.alloc);
         self.alias_holders.deinit(self.alloc);
         self.alias_created.deinit(self.alloc);
         self.alias_ptr_subst.deinit(self.alloc);

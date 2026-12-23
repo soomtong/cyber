@@ -1,3 +1,4 @@
+-- 고침(2026-12-23, 0.5.14 뒤): `g.?.c = {}`에서 'Cannot change `g.?.c` while a call or a loop up the stack borrows it ...' panic
 type K:
     id int
 type N:

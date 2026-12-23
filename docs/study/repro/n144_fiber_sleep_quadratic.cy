@@ -1,3 +1,4 @@
+-- 고침(2026-12-23, 0.5.14 뒤): 모든 N에서 약 52 ms
 -- N fibers of one scope sleep 50 ms each. 0.5.10: about 52 ms for every N. 0.5.13: grows with N squared.
 use time
 

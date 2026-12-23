@@ -660,7 +660,13 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
         }
         try borrows.add(c, arg_idx, arg_res, param.get_type().kind() == .ex_borrow, pending_start, arg.node, arg.type == .receiver);
         args[arg_idx] = arg_res.ir;
-        if (arg_res.resType == .value and !arg_res.addressable) {
+        if (arg_idx == 0 and callee != null and callee.?.type == .trait and args[0].type.kind() == .ref_trait and
+            !(arg_res.resType == .value and arg_res.owned))
+        {
+            // The `^Dyn[T]` receiver is read before the arguments, one of which can replace it and free the object
+            // (`h.s.grow(replace(&&h))`): a copy holds it then.
+            try sema_move.seqPushPlaceValue(c, &args[0], arg.node);
+        } else if (arg_res.resType == .value and !arg_res.addressable) {
             try sema_move.seqPush(c, &args[arg_idx], arg_res.owned, arg.node);
         } else {
             try sema_move.seqPushTakeArg(c, &args[arg_idx], arg.node);

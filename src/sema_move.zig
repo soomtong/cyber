@@ -42,6 +42,10 @@ pub const SeqEntry = struct {
     /// The operand is evaluated early only when a later operand can change the place it reads (`seqMayChange`).
     /// A local or a place is otherwise read where it is used.
     weak: bool = false,
+    /// The `^Dyn[T]` receiver of a trait call (`seqPushPlaceValue`).
+    receiver: bool = false,
+    /// Held before a block that can change the place (`seqFlushBlock`): a managed value is copied.
+    block: bool = false,
     /// The local holds a copy of a managed value that a later operand can replace. It is destructed with its block.
     copied: bool = false,
 };
@@ -73,6 +77,8 @@ fn placeRoot(expr: *ir.Expr) PlaceRoot {
             },
             .local => {
                 const id = cur.cast(.local).id;
+                // The local itself is read, not a place behind it: a borrow of the local replaces the reference.
+                if (cur == expr) return .{ .local = id };
                 if (ir.isIndirectType(cur.type)) return .{ .behind = id };
                 // A pointer in a field of the local (`x.p.*`).
                 if (deref) return .indirect;
@@ -83,9 +89,10 @@ fn placeRoot(expr: *ir.Expr) PlaceRoot {
     }
 }
 
-fn touchedSince(c: *cy.Chunk, e: *const SeqEntry, id: u8) bool {
+/// `reads`: reading the local, a borrow or a pointer, counts too.
+fn touchedSince(c: *cy.Chunk, e: *const SeqEntry, id: u8, reads: bool) bool {
     for (c.ir.borrow_roots.items[e.borrows..]) |b| {
-        if (b == id) return true;
+        if (b.id == id and (reads or !b.read)) return true;
     }
     return false;
 }
@@ -96,9 +103,9 @@ fn seqMayChange(c: *cy.Chunk, e: *const SeqEntry) bool {
     switch (e.root) {
         .none => return false,
         .indirect => return true,
-        .behind => |id| return touchedSince(c, e, id),
+        .behind => |id| return touchedSince(c, e, id, true),
         .local => |id| {
-            if (touchedSince(c, e, id)) return true;
+            if (touchedSince(c, e, id, false)) return true;
             const local = &c.varStack.items[c.proc().varStart + id];
             return local.active_borrows > 0 or local.active_ex_borrows > 0;
         },
@@ -154,6 +161,14 @@ pub fn seqPushRes(c: *cy.Chunk, res: *sema.ExprResult, node: *ast.Node) !void {
     try seqPush(c, &res.ir, res.owned, node);
 }
 
+/// Registers the receiver of a trait call that is a place: it is evaluated early when a later operand can change it.
+pub fn seqPushPlaceValue(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) !void {
+    if (placeRoot(slot.*) == .none) return;
+    const len = c.seq_pending.items.len;
+    try seqPushEntry(c, slot, false, true, node);
+    if (c.seq_pending.items.len > len) c.seq_pending.items[len].receiver = slot.*.type.kind() == .ref_trait;
+}
+
 /// Registers an operand that the consumer reads by value (the left operand of a binary expression). A place is
 /// registered too: it is evaluated early when a later operand can change it (`seqMayChange`).
 pub fn seqPushValue(c: *cy.Chunk, res: *sema.ExprResult, node: *ast.Node) !void {
@@ -181,6 +196,25 @@ fn seqValidate(c: *cy.Chunk, e: *SeqEntry) void {
 
 /// Called before a statement or a statement block is added while operands are pending (`ir.Buffer.seq_pending`).
 pub fn seqFlush(c: *cy.Chunk) anyerror!void {
+    return seqFlush2(c, false);
+}
+
+/// `seqFlush` before a statement block of an expression (a branch of `if`). The locals of the block get their ids after
+/// those declared here: a place that the block can change can not be held once the block is analyzed.
+pub fn seqFlushBlock(c: *cy.Chunk) anyerror!void {
+    return seqFlush2(c, true);
+}
+
+/// Whether a weak operand is held before a block that is not known to change it: a value that costs nothing to
+/// copy, or the receiver of a trait call. Another managed place is still read after the block.
+fn seqHoldsForBlock(c: *cy.Chunk, e: *const SeqEntry) bool {
+    if (e.root == .none) return false;
+    // No operand can change a hidden local (the result of a branch, `f() ?else 0`).
+    if (e.orig.code == .local and cy.sema_alias.isHiddenLocal(c, e.orig)) return false;
+    return e.receiver or (!e.orig.type.isManaged() and !ir.isIndirectType(e.orig.type));
+}
+
+fn seqFlush2(c: *cy.Chunk, block: bool) anyerror!void {
     if (c.seq_flushing) return;
     c.seq_flushing = true;
     defer c.seq_flushing = false;
@@ -191,7 +225,10 @@ pub fn seqFlush(c: *cy.Chunk) anyerror!void {
         seqValidate(c, &c.seq_pending.items[i]);
         const e = &c.seq_pending.items[i];
         if (e.var_id != cy.NullId or e.depth != depth or e.proc_depth != c.semaProcs.items.len) continue;
-        if (e.weak and !seqMayChange(c, e)) continue;
+        if (e.weak and !seqMayChange(c, e)) {
+            if (!block or !seqHoldsForBlock(c, e)) continue;
+            e.block = true;
+        }
         if (!seqCanHold(c, e)) continue;
         try seqHold(c, i);
     }
@@ -232,7 +269,7 @@ fn seqPendingHere(c: *cy.Chunk, e: *const SeqEntry) bool {
 /// A managed value that a later operand can replace is held as a copy (`seqHold`). A `NoCopy` value can not be
 /// copied: it is read where it is used.
 fn seqCopies(c: *cy.Chunk, e: *const SeqEntry) bool {
-    return !e.owned and e.orig.type.isManaged() and seqMayChange(c, e);
+    return !e.owned and e.orig.type.isManaged() and (e.block or seqMayChange(c, e));
 }
 
 fn seqCanHold(c: *cy.Chunk, e: *const SeqEntry) bool {
@@ -279,6 +316,8 @@ fn seqHold(c: *cy.Chunk, idx: usize) !void {
     }
     const read = try c.ir.newExpr(.local, e.orig.type, e.node, .{ .id = local.inner.local.id });
     const entry = &c.seq_pending.items[idx];
+    // A returned borrow of the object is checked against where the reference was read.
+    if (e.receiver) try c.alias_ptr_subst.append(c.alloc, .{ .local = read, .orig = e.orig });
     entry.slot.* = read;
     entry.decl = decl;
     entry.var_id = @intCast(temp.id);

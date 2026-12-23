@@ -426,6 +426,13 @@ pub const ForRangeStmt = extern struct {
     bodyHead: ?*Stmt,
 };
 
+/// An entry of `Buffer.borrow_roots`. `read`: the local, a borrow or a pointer, was only read. That can change what it
+/// points to, not the local.
+pub const BorrowRoot = struct {
+    id: u8,
+    read: bool = false,
+};
+
 /// Whether a local of the type reaches its value through a borrow or a pointer.
 pub fn isIndirectType(type_: *cy.Type) bool {
     return switch (type_.kind()) {
@@ -826,7 +833,7 @@ pub const Buffer = struct {
     /// The IR ids of the locals that an expression can change a place through, in order: the local at the root of
     /// a place whose address was taken (`&x`, `&x.a`, `&p.*`, a `&self` receiver) and a local that holds a borrow or a
     /// pointer, where it is read. Tells whether a later operand can change a place (`sema_move.seqMayChange`).
-    borrow_roots: std.ArrayListUnmanaged(u8) = .empty,
+    borrow_roots: std.ArrayListUnmanaged(BorrowRoot) = .empty,
 
     /// The IR ids of the locals that a statement assigns (`set_local`) or borrows exclusively (`&&i`), in order. A
     /// path read again after the statement can not trust such a local as an index (`sema_alias.slicePath`).
@@ -865,7 +872,7 @@ pub const Buffer = struct {
     }
 
     pub fn pushStmtBlock(self: *Buffer, alloc: std.mem.Allocator) !void {
-        if (self.seq_pending > 0) try cy.sema_move.seqFlush(@as(*cy.Chunk, @alignCast(@fieldParentPtr("ir", self))));
+        if (self.seq_pending > 0) try cy.sema_move.seqFlushBlock(@as(*cy.Chunk, @alignCast(@fieldParentPtr("ir", self))));
         try self.stmtBlockStack.append(alloc, .{
             .first = null,
             .last = null,
@@ -873,7 +880,7 @@ pub const Buffer = struct {
     }
 
     pub fn pushStmtBlock2(self: *Buffer, alloc: std.mem.Allocator, block: StmtBlock) !void {
-        if (self.seq_pending > 0) try cy.sema_move.seqFlush(@as(*cy.Chunk, @alignCast(@fieldParentPtr("ir", self))));
+        if (self.seq_pending > 0) try cy.sema_move.seqFlushBlock(@as(*cy.Chunk, @alignCast(@fieldParentPtr("ir", self))));
         try self.stmtBlockStack.append(alloc, block);
     }
 
@@ -899,10 +906,10 @@ pub const Buffer = struct {
         switch (code) {
             .call, .func_ptr => try self.reach(data.func),
             .address_of => if (rootLocal(data.expr)) |id| {
-                try self.borrow_roots.append(self.alloc, id);
+                try self.borrow_roots.append(self.alloc, .{ .id = id });
                 if (type_.kind() == .ex_borrow) try self.local_writes.append(self.alloc, id);
             },
-            .local => if (isIndirectType(type_)) try self.borrow_roots.append(self.alloc, data.id),
+            .local => if (isIndirectType(type_)) try self.borrow_roots.append(self.alloc, .{ .id = data.id, .read = true }),
             else => {},
         }
         const new = try self.alloc.create(ExprImpl(code));

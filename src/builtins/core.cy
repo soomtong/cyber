@@ -7429,7 +7429,7 @@ fn (&BorrowMark_) @deinit():
     vtable int
     obj    int
 
--- A loop borrows the object that `d` refers to (`for d.items() |x|`).
+-- A call of a trait method borrows the object that `d` refers to.
 -fn @borrow_mark_dyn(d DynRef_, what str) -> BorrowMark_:
     return {id=@borrow_push(d.obj, @dyn_size(d.obj), false, false, what, false)}
 

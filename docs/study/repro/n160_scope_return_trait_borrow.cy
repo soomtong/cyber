@@ -1,4 +1,4 @@
--- N-154 (open): Debug panics with "Retaining untracked heap object" or another invalid read.
+-- N-160 (fixed after 0.5.14, the compile error 'Can not return a borrow of a place behind ...'): Debug panicked with "Retaining untracked heap object" or another invalid read.
 type Fst trait:
     fn items() -> scope [&]str
     fn opt() -> scope ?[&]str
@@ -27,11 +27,13 @@ fn (&H) cnt() -> int:
 fn mk(c str) -> ^H:
     return ^H{xs={c.repeat(30), c.repeat(20)}}
 
-fn its(scope d &^H) -> scope [&]str:
-    return d.*.items()
-fn each(d ^H, h2 ^H):
-    for its(&d) |x|:
-        h2.xs = {'zz'}
+type Box:
+    d ^Dyn[Fst]
+fn (scope &Box) its() -> scope [&]str:
+    return self.d.items()
+fn each(b ^Box, h ^H):
+    for b.its() |x|:
+        h.xs = {'z'}
         print(x)
 h := mk('a')
-each(h, h)
+each(^Box{d=h}, h)

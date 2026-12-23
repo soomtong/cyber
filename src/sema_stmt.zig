@@ -514,7 +514,6 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         }
                     }
                 }
-                if (!branch_iter) try cy.sema_alias.markLoopTrait(c, iterable_init.ir, iterable_n);
                 if (iterable_init.type.kind() == .borrow or iterable_init.type.kind() == .ex_borrow) {
                     // A borrowed iterable (`a &[]int`) is iterated in place, like `for a.* |x|:`. Borrowing the
                     // borrow asked for `iterator(&&[]int)`.

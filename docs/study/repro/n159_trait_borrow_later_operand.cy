@@ -1,4 +1,4 @@
--- N-153 (open): Debug panics with "Retaining untracked heap object" or another invalid read.
+-- N-159 (fixed after 0.5.14, a panic 'Cannot change ... borrows `d`, ...'): Debug panicked with "Retaining untracked heap object" or another invalid read.
 type Fst trait:
     fn items() -> scope [&]str
     fn opt() -> scope ?[&]str
@@ -27,9 +27,10 @@ fn (&H) cnt() -> int:
 fn mk(c str) -> ^H:
     return ^H{xs={c.repeat(30), c.repeat(20)}}
 
-fn each(d ^H, h2 ^H) -> !void:
-    s := d.res()!
-    h2.xs = {'zz'}
-    print(s[0])
+fn wipe(h ^H) -> str:
+    h.xs = {'zz'}
+    return 'w'
+fn each(d ^Dyn[Fst], h2 ^H):
+    print(d.first().* + wipe(h2))
 h := mk('a')
-each(h, h)!
+each(h, h)

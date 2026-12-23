@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-155, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-165, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -26,7 +26,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   - `File.@send`(2026-12-22, N-126): 핸들을 복제해 받는 스레드 소유로 등록(`project_os_cmd.md`). 등록부의 N-126 행은
     `File`만 닫힘, `Trap`은 열림
   - study 문서 전체를 0.5.13 기준으로 재판정해 병합(2026-12-23). 새 항목 N-140 ~ N-147
-  - N-43(2026-12-23): trait 객체 span의 순회(`for d.items() |x|`)를 객체 헤더의 크기로 표시(`sema_alias.markLoopTrait`), `&Dyn[T]` 인자도 표시
+  - N-43 · N-158 ~ N-160(2026-12-23): `^Dyn[T]`에 부르는 모든 메서드가 객체를 표시(`sema_alias.markTraitReceiver`), `&Dyn[T]` 인자도 표시,
+    trait 객체의 빌림을 반환하는 `scope` 함수는 컴파일 오류
+  - PR 14(LSP rename · 위치 색인 · signatureHelp), PR 16(study 문서 예제)을 리뷰하고 고쳐 merge(2026-12-23)
   - N-142 · N-143(2026-12-23): 맵이 자리를 찾는 동안만 유효한 빌림 기록, 취소 중 panic의 trace(등록부의 행)
   - Data 예제 셋(2026-12-22): `table_convert.cy` · `log_stats.cy` · `table_join.cy`. 끌어낸 언어 고침은 choice `switch`의 여러 case
     (`case .int, .float:`, 캡처는 payload 타입이 같을 때)와 본문 없는 case가 다른 타입의 캡처로 이어지던 구멍
@@ -59,14 +61,14 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 다음 할 일
 
-- [ ] Windows에서 `File.@send` 점검(2026-12-22 구현, macOS에서만 실행함). 사용자에게 Windows PC를 켜 달라고 요청한 뒤 ssh로 한다.
+- [ ] 실제 x86_64 Windows PC에서 `File.@send` 점검(2026-12-22 구현)
+  - VM은 끝남(2026-12-23): VMPal Windows VM(x64 에뮬레이션)에서 `concurrency/spawn_send_file.cy`가 Debug · ReleaseSafe 통과
+  - 실제 x86_64 PC: 사용자가 나중에 켠다(2026-12-23 저녁일 수 있음). 준비됐다고 하면 ssh로 한다
   - 코드: `src/std/os.cy` `dup_handle`의 Windows 갈래(`DuplicateHandle`, 선언은 `src/std/windows/kernel32.cy`),
     `src/std/os.zig` `fdGuardFor` · `fdCleanup`(`NtClose`)
-  - 시험: `src/test/concurrency/spawn_send_file.cy`. 끝의 핸들 번호 비교(`next_fd`, `int(b.fd)`)는 POSIX fd 전제라 Windows에서 맞지
-    않을 수 있다. 그러면 그 부분만 갈라 핸들 누수를 다른 방법으로 본다
+  - 시험: `src/test/concurrency/spawn_send_file.cy`. 핸들 누수는 Windows에서 파일을 지울 수 있는지로 본다(`all_closed`)
   - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
-- [ ] N-150 ~ N-155(N-43 리뷰가 찾음, 모두 스크립트만으로 닿는 use-after-free, 전부터 있음). N-150(기본 메서드가 `self`를 도는 중 객체 변경)과
-  N-152(`scope` 메서드가 trait 객체의 빌림을 반환)부터. 재현은 `docs/study/repro/n15*.cy`
+- [ ] N-161 ~ N-165(N-43 · N-158 리뷰가 찾음, 모두 스크립트만으로 닿는 use-after-free, 전부터 있음). 재현은 `docs/study/repro/n16[1-5]*.cy`
 - [ ] N-148: `r := &h.xs[idx(^T{id=1})]`처럼 지역 borrow 선언문의 임시 `^T`가 문장 끝에 해제되며 `@deinit`이 컨테이너를 바꾸면
   해제된 메모리를 읽는다(맵 · 리스트 모두, 전부터 있음). 재현은 `docs/study/repro/n148_borrow_decl_temp_deinit.cy`
 - [ ] N-149: 전역 · 잡은 참조에서 시작하는 `get_or_put`은 키의 훅이 맵에 한 변경을 panic 없이 버린다(`finishGlobalTake`)

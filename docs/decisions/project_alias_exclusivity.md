@@ -691,14 +691,45 @@ segfault임을 확인하고 한계 결정을 뒤집었다.
 
 - 결정: 구체 타입과 같은 실행 시간 표시. 컴파일 오류는 흔한 유효 코드를 거부하므로 버린다. 대상 크기는 정적으로 모르지만
   `^Dyn[T]`의 둘째 워드가 힙 객체이고 헤더에 타입 id가 있어 실행 시간에 안다(`@dyn_size`).
-- 구현: `sema_alias.markLoopTrait`가 반복 대상에서 trait 호출까지 내려가(슬라이스 `[1..]`, `!`, `scope` 호출, `_temp` 너머도) 수신자를 숨은
-  지역에 복사하고 `@borrow_mark_dyn`으로 표시한다. 복사본이 객체를 잡으므로 본문의 `d = 새 값`이 순회 중인 객체를 해제하지 않는다
-  (전에는 `d`가 유일한 소유자면 이것도 use-after-free).
-- 수신자를 다시 읽을 수 있게, 빌림을 돌려주는 trait 메서드의 `^Dyn` 수신자는 지역이 아니면 항상 숨은 지역에 잡는다
-  (`sema_call.holdTraitReceiver`, `ds[i].items()`).
+- 구현: 처음에는 루프만 표시했고(`markLoopTrait`), N-158 ~ N-160을 고치며 아래 절의 호출 표시로 바꿨다.
 - `&Dyn[T]` 인자(`f(&h.*)`)는 `&T` 인자와 같이 호출 동안 표시한다(`markCallArgs`). 그래서 `&Dyn` 수신자의 순회는 빌려준 쪽의 표시가 맡는다.
 - 그대로 둔 것: 지역이나 대상을 바꿀 수 있는 호출이 trait 결과 빌림을 담는 것과 갈래 값의 순회(`for (if (c) d.items() else ...)`)는 여전히
   컴파일 오류다. 같은 실행 시간 표시로 풀 수 있지만 오탐 쪽이라 급하지 않다.
 - 테스트 `memory/alias_trait_span_loop`, `alias_trait_span_loop_panic`, `alias_trait_span_elem_loop_panic`, `alias_trait_res_span_loop_panic`,
   `alias_trait_borrow_arg_panic`.
-- 리뷰가 찾은, 이 변경 전부터의 구멍은 N-150 ~ N-155로 등록했다.
+- 커밋 뒤 보안 리뷰 반영: `&Dyn[T]` 변환(`.trait`)을 빌림 추적 전체(`wrappedPlaces` · `scopeReceiver` · `collectPlaces` · `sourceLocals2`)가
+  `&T`처럼 지나간다(`f(W{d=&h.*})`, `use(its(&h.*))`). 테스트 `alias_trait_struct_arg_panic`, `alias_trait_scope_arg_panic`,
+  `alias_trait_struct_iter_panic`, `alias_trait_option_iter_panic`, `alias_trait_receiver_replaced`, `alias_trait_borrow_values`.
+- 리뷰가 찾은, 이 변경 전부터의 구멍은 N-158 ~ N-163으로 등록했다.
+
+## trait 호출의 수신자 표시 (2026-12-23, findings N-158 · N-159 · N-160)
+
+루프만 표시하면 기본 메서드가 `self.items()`를 도는 동안(N-158)과 같은 문장의 뒤 피연산자(`d.items()[wipe(h2)]`, N-159)가 비었다.
+
+- 결정: `^Dyn[T]` 수신자의 모든 trait 호출이 구체 타입의 `^T` 수신자처럼 객체를 표시한다. 빌림을 돌려주는 호출의 표시는 문장 끝까지
+  간다. 규칙이 구체 타입과 하나가 되어 루프 전용 표시는 없앴다.
+- 구현: `sema_alias.markCallArgs`가 수신자 자리에서 `markTraitReceiver`를 부른다(`Chunk.call_marks`, `endCallMarks`). 대상 크기는 실행 시간에
+  헤더로 안다(`@borrow_mark_dyn`). 수신자가 지역이 아니면 숨은 지역에 잡고, 빌림을 돌려주는 메서드면 프로그램 지역도 잡아 본문의
+  `d = 새 값`이 순회 중인 객체를 해제하지 않는다(`sema_call.holdTraitReceiver`).
+- 순서: 수신자를 읽고, 인자를 평가하고, 표시하고, 부른다. 표시 전에 `sema_move.seqFlush`로 인자를 내리므로 객체를 바꾸는 인자
+  (`d.put(grow(h))`)는 panic이 아니다. 인자가 수신자 자리를 바꾸면(`d.put('s', swap(&&d))`) 수신자의 복사가 처음 객체를 잡는다
+  (`seqPushPlaceValue`). `placeRoot`는 참조 지역을 그대로 읽는 피연산자를 참조 뒤가 아니라 지역으로 본다.
+- 대가: 요소를 복사해 소유하는 반복 대상(`for []str{d.items()[0]} |x|`)도 문장 끝까지 표시되어, 본문의 변경이 panic이다. `^H`와 같다.
+- 갈래: 인자의 `if` 갈래 안 지역은 블록을 분석할 때 id를 받으므로, 그 뒤에 수신자를 잡으면 id가 어긋나 내부 오류가 났다. 블록을 열기 전에
+  수신자와 관리하지 않는 값을 먼저 잡는다(`sema_move.seqFlushBlock`). 참조 지역을 읽기만 한 것은 그 지역의 변경으로 세지 않는다
+  (`ir.BorrowRoot.read`): 호출마다 수신자를 복사하던 것이 없어져 한 식에 둘 수 있는 호출 수가 구체 타입과 같다.
+- `^Dyn[T]`를 값으로 받는 `scope` 함수의 결과(`k := go(d)`)는 메서드의 결과처럼 지역에 담지 못한다. `scope` 인자를 빌리는 메서드
+  (`d.sel(e.items())`)의 결과를 담으면 그 인자의 자리를 표시한다(`scopeReceiver`).
+- `&T` 반환의 주인은 `scope d ^Dyn[T]` 매개변수일 때만 적는다(`isScopeDyn`). 필드(`self.d`)까지 넓히면 `&self.d.items()[0]`이 검사를
+  지나간다(N-165의 자리).
+- 받아들인 제약: 갈래 앞의 자리 값이 숨은 지역을 하나씩 써서, 한 식에 수백 개면 지역 256개 한도에 먼저 닿는다. 겹친
+  `k := d.sel(d.sel(e.items()))`는 안쪽 결과를 지역에 먼저 담으라는 오류다.
+- 남은 것(전부터, 구체 타입도 같음): `!`를 거친 빌림의 반환(N-161), `scope`로 받은 참조의 결과를 도는 루프와 뒤 피연산자(N-162),
+  `if` 식이 고른 빌림의 뒤 피연산자(N-164), 빌림 캡처를 거친 반환(N-165).
+- 비용(ReleaseSafe, arm64 macOS, 본문이 덧셈 하나인 메서드를 300만 번): trait 호출 26 → 74 ns, 표시가 있던 구체 호출은 41 ~ 47 ns.
+  본문이 있는 메서드에서는 묻히므로 받아들인다. 줄이려면 `@dyn_size`와 `@borrow_push`를 host 함수 하나로 합친다.
+- 반환 검사(N-160): `call_trait`의 결과가 수신자나 `scope` 인자를 주인으로 갖는다(`traitCallResult`, `deepRef`). `^Dyn[T]` 필드 · 지역의 객체를
+  빌려 반환하면 구체 타입과 같은 컴파일 오류다.
+- 테스트 `memory/alias_trait_self_loop_panic`, `alias_trait_later_operand_panic`, `alias_trait_arg_order`, `scope_return_trait`,
+  `scope_return_trait_field_error`, `scope_return_trait_local_error`, `scope_return_trait_stack_error`, `alias_trait_branch_args`,
+  `alias_trait_scope_other_arg_panic`, `alias_trait_scope_value_error`.

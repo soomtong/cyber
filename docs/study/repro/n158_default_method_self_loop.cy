@@ -1,4 +1,4 @@
--- N-150 (open): Debug panics with "Retaining untracked heap object" or another invalid read.
+-- N-158 (fixed after 0.5.14, a panic 'Cannot change ... borrows `d`, ...'): Debug panicked with "Retaining untracked heap object" or another invalid read.
 type Fst trait:
     fn items() -> scope [&]str
     fn wipe()

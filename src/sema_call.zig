@@ -321,7 +321,6 @@ pub fn semaCallFuncSymRec2(c: *cy.Chunk, sym: *cy.sym.FuncSym, args: []const Arg
         }
         // Trait function will always match first argument.
         const res = try sema_func.matchFuncSym(c, sym, call_args, &.{}, false, node);
-        try holdTraitReceiver(c, res.func.sig.ret, res.data.rt.args, args[0].node);
         try cy.global_init.recordIndirectCall(c);
         const loc = try c.ir.newExpr(.call_trait, res.func.sig.ret, node, .{
             .trait = res.data.rt.args[0], // The receiver after `matchFuncSym`: a temporary is released.
@@ -331,7 +330,13 @@ pub fn semaCallFuncSymRec2(c: *cy.Chunk, sym: *cy.sym.FuncSym, args: []const Arg
             .args = res.data.rt.args,
         });
         try semaCancelPad(c, @intFromPtr(loc), node);
-        return sema.ExprResult.initOwned(loc);
+        const rec_res: ?sema.ExprResult = switch (call_args[0].type) {
+            .receiver => call_args[0].data.receiver,
+            .pre_resolved => call_args[0].data.pre_resolved,
+            else => null,
+        };
+        const out = traitCallResult(c, loc, if (rec_res) |*r| r.recParentLocal() else null, res.data.rt.ret_parent_scope_local);
+        return cy.sema_alias.endCallMarks(c, out, node);
     } else {
         return sema_func.matchFuncSym2(c, sym, args, &.{}, false, node);
     }
@@ -555,18 +560,13 @@ fn assignsToName(stmt: *ast.Node, name: []const u8) bool {
 fn semaCallFuncSymRecInner(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, rec_res: sema.ExprResult,
     args: []const *ast.Node, req_value: bool, node: *ast.Node) !sema.ExprResult {
     var rec_v = rec_res;
-    const trait_held = sym.first.type == .trait and rec_v.type.kind() == .ref_trait and !rec_v.owned;
-    const rec_root: CalleeRoot = if (trait_held) calleeRoot(rec_v.ir) else .stable;
-    if (rec_root == .changeable) rec_v = try holdCallee(c, rec_v, rec);
-    const borrows_start = c.ir.borrow_roots.items.len;
+    if (sym.first.type == .trait and rec_v.type.kind() == .ref_trait and !rec_v.owned and calleeRoot(rec_v.ir) == .changeable) {
+        rec_v = try holdCallee(c, rec_v, rec);
+    }
     const rec_arg = Argument.initReceiver(rec, rec_v);
     if (sym.first.type == .trait) {
         // Trait function will always match first argument.
         const res = try sema_func.matchFuncSym(c, sym, &.{rec_arg}, args, false, node);
-        if (args.len > 0 and localMayChange(c, rec_root, borrows_start)) {
-            res.data.rt.args[0] = (try holdCallee(c, sema.ExprResult.init2(res.data.rt.args[0]), rec)).ir;
-        }
-        try holdTraitReceiver(c, res.func.sig.ret, res.data.rt.args, rec);
         try cy.global_init.recordIndirectCall(c);
         const loc = try c.ir.newExpr(.call_trait, res.func.sig.ret, node, .{
             .trait = res.data.rt.args[0], // The receiver after `matchFuncSym`: a temporary is released.
@@ -576,7 +576,8 @@ fn semaCallFuncSymRecInner(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, r
             .args = res.data.rt.args,
         });
         try semaCancelPad(c, @intFromPtr(loc), node);
-        return sema.ExprResult.initOwned(loc);
+        const out = traitCallResult(c, loc, rec_v.recParentLocal(), res.data.rt.ret_parent_scope_local);
+        return cy.sema_alias.endCallMarks(c, out, node);
     } else {
         return sema_func.matchFuncSym2(c, sym, &.{rec_arg}, args, req_value, node);
     }
@@ -1078,13 +1079,42 @@ fn holdCallee(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprRes
     copy.owned = true;
     const held = try sema_local.declareHiddenLocal(c, "_callee", res.type, copy, node);
     c.varStack.items[held.id].lifetime = .initTemp();
-    return sema_expr.semaLocal(c, held.id, node);
+    const read = try sema_expr.semaLocal(c, held.id, node);
+    // A returned borrow of the object is checked against where the reference was read (`sema_alias.checkReturnHops`).
+    if (res.type.kind() == .ref_trait) try c.alias_ptr_subst.append(c.alloc, .{ .local = read.ir, .orig = res.ir });
+    return read;
 }
 
-/// Holds the `^Dyn[T]` that a trait method is called on, when the method returns a borrow of the object: a loop over the
-/// borrow reads the reference again to mark the object (`sema_alias.markLoopTrait`), also from an element (`ds[i]`).
-fn holdTraitReceiver(c: *cy.Chunk, ret_t: *cy.Type, args: [*]*ir.Expr, node: *ast.Node) !void {
-    if (!ret_t.info.borrow_only or args[0].type.kind() != .ref_trait or args[0].code == .local) return;
+/// The result of a call of a trait method. A borrow that it returns borrows what the receiver `&Dyn[T]` does, or the
+/// `scope` argument (N-160). The object of a `^Dyn[T]` is behind a reference, which `sema_alias.deepRef` follows: the
+/// local that holds the reference can be given another one while the borrow lives. Only a `scope d ^Dyn[T]`
+/// parameter is noted as the owner, which a returned `&T` needs: from any other place (`self.d`) it is not checked.
+fn traitCallResult(c: *cy.Chunk, loc: *ir.Expr, rec_parent: ?sema.LocalId, scope_parent: ?u32) sema.ExprResult {
+    var out = sema.ExprResult.initOwned(loc);
+    if (!loc.type.info.borrow_only) return out;
+    const call = loc.cast(.call_trait);
+    if (call.scope_idx != cy.NullU8 and call.scope_idx != 0) {
+        out.data.value.parent_local = scope_parent;
+    } else if (call.trait.type.kind() != .ref_trait or (rec_parent != null and isScopeDyn(c, rec_parent.?))) {
+        out.data.value.parent_local = rec_parent;
+    }
+    return out;
+}
+
+/// Whether the local is the `scope` parameter of the current function and a `^Dyn[T]`.
+fn isScopeDyn(c: *cy.Chunk, id: sema.LocalId) bool {
+    const proc = c.proc();
+    const func = proc.func orelse return false;
+    if (!func.isResolved() or func.sig.scope_param_idx == cy.NullU8) return false;
+    const idx = func.sig.scope_param_idx;
+    return id == proc.varStart + idx and func.sig.params()[idx].get_type().kind() == .ref_trait;
+}
+
+/// Holds the `^Dyn[T]` that a trait method is called on in a local, which the mark of the object reads again
+/// (`sema_alias.markTraitReceiver`), also from an element (`ds[i]`). When the method returns a borrow of the object, a
+/// local of the program is held too: a later part of the expression can replace it (`d.items()[swap(&&d)]`).
+pub fn holdTraitReceiver(c: *cy.Chunk, ret_t: *cy.Type, args: []*ir.Expr, node: *ast.Node) !void {
+    if (args[0].code == .local and (!ret_t.info.borrow_only or cy.sema_alias.isHiddenLocal(c, args[0]))) return;
     args[0] = (try holdCallee(c, sema.ExprResult.init2(args[0]), node)).ir;
 }
 
@@ -1134,7 +1164,7 @@ fn localMayChange(c: *cy.Chunk, root: CalleeRoot, start: usize) bool {
         else => return false,
     };
     for (c.ir.borrow_roots.items[start..]) |b| {
-        if (b == id) return true;
+        if (b.id == id and !b.read) return true;
     }
     const local = &c.varStack.items[c.proc().varStart + id];
     return local.active_borrows > 0 or local.active_ex_borrows > 0;

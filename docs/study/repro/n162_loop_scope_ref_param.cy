@@ -1,4 +1,4 @@
--- N-152 (open): Debug panics with "Retaining untracked heap object" or another invalid read.
+-- N-162 (open): Debug panics with "Retaining untracked heap object" or another invalid read.
 type Fst trait:
     fn items() -> scope [&]str
     fn opt() -> scope ?[&]str
@@ -27,13 +27,11 @@ fn (&H) cnt() -> int:
 fn mk(c str) -> ^H:
     return ^H{xs={c.repeat(30), c.repeat(20)}}
 
-type Box:
-    d ^Dyn[Fst]
-fn (scope &Box) its() -> scope [&]str:
-    return self.d.items()
-fn each(b ^Box, h ^H):
-    for b.its() |x|:
-        h.xs = {'z'}
+fn its(scope d &^H) -> scope [&]str:
+    return d.*.items()
+fn each(d ^H, h2 ^H):
+    for its(&d) |x|:
+        h2.xs = {'zz'}
         print(x)
 h := mk('a')
-each(^Box{d=h}, h)
+each(h, h)

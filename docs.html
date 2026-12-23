@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.14-dev 748-6ca6488</div>
+    <div class="sub-title">v0.5.14-dev 749-adf9869</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -2605,8 +2605,14 @@ variable (<code>xs = {...}</code>) free no element and pass. A statement that ke
 an index that is not a constant or a variable, or through a map key that is not a string literal (<code>t := &xs[f()][0][0]</code>
 and <code>t := &m[key][0][0]</code> mark only the outer slices), a write into a slice that a call or a map at such a key returned
 (<code>id(xs)[0] = v</code>, <code>m[key][0] = v</code>), a borrow assigned in an inner block to a variable declared outside it (the mark
-ends with the block), a borrow that a <code>scope</code> function returns from below its argument (<code>first(&rows)</code> returning
-<code>&rows[0][0]</code>), and a borrow passed to a call with <code>&</code> while the callee writes through another copy.</p>
+ends with the block), and a borrow passed to a call with <code>&</code> while the callee writes through another copy.</p>
+<p>The result of a <code>scope</code> call (<code>r := first(&rows)</code> returning <code>&rows[0][0]</code>, <code>for items(&rows) |x|:</code>) marks the elements of
+the slices that its argument lends, by the types that the result can point into. A slice inside an option, a choice, a
+vector or a map of the argument (<code>rows ?[][]int</code> in a struct) is not marked. The mark is made when the statement
+ends, so a call or a change after the borrow in the same statement (<code>p := P{p=&rows[0][0], k=f()}</code>) is a compile error:
+compute <code>f()</code> in a statement before. The fields of a literal are computed in the order that the type declares them. A
+result can also point into a list that is not the one that changes (<code>r := t.count()</code> with <code>t.rows</code> in the same struct): the
+mark is by type, so changing an element of a copy of <code>t.rows</code> panics while <code>r</code> is in use.</p>
 <pre><code class="language-cy">xs := []int{1, 2}
 ys := xs
 xs.append(3)
@@ -5632,7 +5638,7 @@ f.mutate()
 <pre><code class="language-cy">fn (scope &FooArray) @index_addr(idx int) -> scope &Foo:
     return &self.inner[idx]
 </code></pre>
-<p>The <code>scope</code> binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a <code>scope</code> parameter that is passed by value (<code>return &w.x</code>). Every branch of the returned value (<code>if</code>, <code>switch</code>, <code>?else</code>, <code>!else</code>) must borrow from a <code>scope</code> parameter, whatever their order, and the same check applies to <code>?&T</code>, <code>!&T</code> and borrow containers: <code>return if (k == 1) &p[0] else &y</code> is the compile error 'Expected to return a borrow from the same scope as <code>p</code>.'</p>
+<p>The <code>scope</code> binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a <code>scope</code> parameter that is passed by value (<code>return &w.x</code>, <code>return &xs[0]</code> of <code>scope xs []T</code>), directly or through a local, a literal or a loop: the copy ends with the call. Take a borrow instead (<code>scope xs &[]T</code>, called with <code>first(&xs)</code>). A borrow or a span that such a parameter holds (<code>w.p</code>, <code>&w.span[0]</code>) can be returned. Every branch of the returned value (<code>if</code>, <code>switch</code>, <code>?else</code>, <code>!else</code>) must borrow from a <code>scope</code> parameter, whatever their order, and the same check applies to <code>?&T</code>, <code>!&T</code> and borrow containers: <code>return if (k == 1) &p[0] else &y</code> is the compile error 'Expected to return a borrow from the same scope as <code>p</code>.'</p>
 <p>A <code>scope</code> function that takes a reference by value (<code>scope h ^H</code>, <code>scope t ^Dyn[T]</code>) or a borrow of one (<code>scope hr &^H</code>), and <code>xs.span()</code> of a list, do not mark the place that the result borrows while the rest of the expression is computed. An index or argument that runs script code after such a call could change the place, so it is a compile error, also when it changes something else. Compute it in a statement before. A method (<code>h.items()[f()]</code>) marks its receiver, so it is not affected:</p>
 <pre><code class="language-cy">print(items(h)[f()])   -- Error: 'A value borrows `h` behind a reference, and a later index or argument could change ...'
 i := f()
@@ -5778,7 +5784,9 @@ for h.xs |x|:
 </code></pre>
 <ul>
 <li>A borrow argument (<code>&</code>, <code>&&</code>, a method receiver, the view that <code>print</code> takes) of such a place is recorded while the call
-runs, and the place of a <code>for</code> loop until the loop ends. A reference lent as a borrow records its whole target: <code>h.walk()</code>
+runs, and the place of a <code>for</code> loop until the loop ends. The payload that a <code>switch</code> case captures with <code>|&x|</code> is
+recorded until the last statement of the case that names <code>x</code>: compute what the change needs first
+(<code>n := x[0]</code>, then <code>h.c = Ch.n(n)</code>). A lambda in the case can not capture such an <code>x</code>. A reference lent as a borrow records its whole target: <code>h.walk()</code>
 with a <code>&H</code> receiver, <code>for l |x|</code> over <code>l ^[]str</code>. A borrow of a list or map element records the list or the map
 (<code>h.m</code> for <code>h.m[k]</code>): it moves its elements when it grows. A span that a <code>scope</code> method returns records its receiver:
 <code>take(g.xs.span())</code>, and <code>take(g.xs)</code> that lends the list to a <code>[&]T</code> parameter, record <code>g.xs</code> while <code>take</code> runs. A borrow

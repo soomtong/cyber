@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.14-dev 751-17c1864</div>
+    <div class="sub-title">v0.5.14-dev 754-f98f5d0</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -6449,8 +6449,8 @@ print(spawn sum(Point{x = 1, y = 2}).await())    --> 3
 </ul>
 <a href="#concurrency">^topic</a>
 <h3 id="worker-threads">Worker threads. <a href="#worker-threads">#</a></h3>
-<p>Spawned threads run on a pool of operating system threads that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores. A spawned thread that no worker picks up stays queued, and a thread that waits in <code>await</code> runs the queued threads itself.</p>
-<p>A worker that waits without the CPU, in a socket of <code>net</code>, an <code>http</code> request or <code>time.sleep</code>, does not count against the CPUs: while threads are queued another worker starts, up to 256 more than the CPUs, as Go starts a thread for a goroutine in a system call. So 64 threads that each wait on the network take about as long as one. A C function that waits (<code>#[extern]</code>) is marked the same way with <code>c.blocking_begin()</code> before the call and <code>c.blocking_end()</code> after it, on the same thread; on the main thread both do nothing.</p>
+<p>Spawned threads run on a pool of operating system threads that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores. A spawned thread that no worker picks up stays queued. A thread that waits in <code>await</code> runs the thread it waits for itself when that one is still queued, and leaves the others to the workers.</p>
+<p>A worker that waits without the CPU, in a socket of <code>net</code>, an <code>http</code> request, <code>time.sleep</code> or for another thread (<code>await</code>, <code>Future.wait_any</code>, a <code>scope</code>), does not count against the CPUs: while threads are queued another worker starts, up to 256 more than the CPUs, as Go starts a thread for a goroutine in a system call. So 64 threads that each wait on the network take about as long as one. A C function that waits (<code>#[extern]</code>) is marked the same way with <code>c.blocking_begin()</code> before the call and <code>c.blocking_end()</code> after it, on the same thread; on the main thread both do nothing.</p>
 <p>The WebAssembly builds have no threads: <code>spawn</code> is not available there and stops the VM. Fibers, <code>scope</code> blocks and generators work on every target.</p>
 <p>There is no API to create or to name an operating system thread from a script.</p>
 <a href="#concurrency">^topic</a>
@@ -6494,7 +6494,27 @@ print(work.await())
 counts := spawn count({'a', 'b', 'a'}).await()
 print(counts['a'])    --> 2
 </code></pre>
-<p>While a thread waits, it runs other spawned threads that are still queued, so waiting on nested <code>spawn</code> calls does not deadlock the worker pool.</p>
+<p>While a thread waits, its place for the CPU goes to another spawned thread, so waiting on nested <code>spawn</code> calls does not deadlock the <a href="#worker-threads" title="">worker pool</a>. The waiting thread goes on as soon as the result is there, also when other spawned threads run on, such as a server that waits for what this thread does next:</p>
+<pre><code class="language-cy">use net
+
+fn serve(l net.Listener) -> !str:
+    conn := l.accept()!
+    return str(conn.read_all()!)
+
+fn quick() -> int:
+    return 1
+
+l := net.listen('127.0.0.1', 0)!
+port := l.port()
+first := spawn quick()
+server := spawn serve(move l)
+print(first.await())      --> 1
+conn := net.connect('127.0.0.1', port)!
+conn.write('hi')!
+conn.close()
+print(server.await()!)    --> hi
+</code></pre>
+<p>When more than 256 threads wait at the same time and no worker is left, a waiting thread runs queued threads itself. It goes on only after such a thread ended.</p>
 <p>If the spawned thread panicked, <code>await</code> panics with <code>Spawned thread panicked: <message></code>. If the spawned thread was interrupted or ran out of fuel, the waiting thread is interrupted too.</p>
 <p>A future that no spawned thread completes (one from a host function, or from <code>FutureResolver</code> before <code>complete</code>) can only be completed from outside the running program. Awaiting it on the main thread suspends the whole program and returns to the host, which completes the future and resumes the program at the <code>await</code> (see <a href="#suspending-an-eval" title="">Suspending an eval</a>). This works at any call depth and in a generator body. Inside a fiber the <code>await</code> suspends the fiber instead (see <a href="#fibers" title="">Fibers</a>). The <code>cyber</code> command completes no futures, so there the program ends with <code>panic: Abandoned while awaiting a future.</code> A spawned thread can not wait for such a future, and neither can a function that a host function called: both panic.</p>
 <p>When <code>await</code> returns, the expression evaluates to the completed value of the <code>Future</code>:</p>
@@ -7698,7 +7718,7 @@ os.cmd({'make'}).stdout_file('build.log').stderr_append('errors.log').timeout(ti
 <p>A program that can not be started is an <a href="#os-errors" title="">OS error</a> from all three: <code>error.NotFound</code> for a missing program or working directory, <code>error.PermissionDenied</code>, and <code>error.InvalidArgument</code> for an empty list of arguments. Captured output is limited to 10 MiB for stdout and for stderr: more is <code>error.TooBig</code> and the programs are stopped. A pipeline has at most 16 programs. On Windows this process carries the data between the programs of a pipeline, so one that <code>detach</code> started breaks off when this process ends. The exit code of a program that wrote on after the next one ended counts as 0 there, as the end by <code>SIGPIPE</code> does elsewhere.</p>
 <p>The errors are error sets of <code>os</code>. <code>os.CmdError</code> is <code>os.Error || os.OutputError</code>: the <a href="#os-errors" title="">OS errors</a> and <code>TooBig</code>. <code>os.RunError</code> is <code>os.CmdError || os.ExitError</code> and adds <code>ExitStatus</code>, for the methods that check the exit code (<code>run</code>, <code>read</code>, <code>Process.wait</code>). The other methods, <code>start</code> and <code>detach</code> among them, return <code>os.CmdError</code>. Here <code>TimedOut</code> is the time limit of <code>timeout</code> and <code>Interrupted</code> a stop that the thread does not take.</p>
 <p><code>dir(path)</code> and <code>env(name, value)</code> apply to the programs that the command has when they are called, so <code>a.dir('x').pipe(b)</code> runs only <code>a</code> in <code>x</code>. In <code>a.pipe(b)</code> the input is that of <code>a</code>: text that <code>stdin</code> gave to <code>b</code> is not used. A program gets the environment of this process as it is when the command runs, with the variables of <code>env</code> on top. <code>stdin(text)</code> gives the first program its input. Without it, <code>read</code> and <code>run_status</code> give an empty input.</p>
-<table><thead><tr><th>Method</th><th>Sends</th></tr></thead><tbody><tr><td><code>stdin_file(path)</code></td><td>the file to the stdin of the first program, in place of the text of <code>stdin</code>.</td></tr><tr><td><code>stdout_file(path)</code>, <code>stdout_append(path)</code></td><td>the stdout of the last program to the file, which is emptied or added to.</td></tr><tr><td><code>stderr_file(path)</code>, <code>stderr_append(path)</code></td><td>the stderr of the programs that the command has so far to the file.</td></tr><tr><td><code>stderr_to_stdout()</code></td><td>the stderr of the programs that the command has so far where their stdout goes, like <code>2>&1</code>: into the pipe to the next program, into what <code>read</code> or <code>start</code> reads, into the file of <code>stdout_file</code>, or to the stdout of this process.</td></tr></tbody></table><p>The files are opened when the command runs, before any program starts. A relative path is relative to the working directory of this process, not to that of <code>dir</code>. A file that can not be opened is an OS error like a program that can not be started. In <code>a.pipe(b)</code> the stdout is that of <code>b</code>. A stream that goes to a file is not in the result of <code>run_status</code>, and <code>read</code> of a command whose stdout goes to a file is <code>error.InvalidArgument</code>. Programs that send stderr to the same file write to it together.</p>
+<table><thead><tr><th>Method</th><th>Sends</th></tr></thead><tbody><tr><td><code>stdin_file(path)</code></td><td>the file to the stdin of the first program, in place of the text of <code>stdin</code>.</td></tr><tr><td><code>stdout_file(path)</code>, <code>stdout_append(path)</code></td><td>the stdout of the last program to the file, which is emptied or added to.</td></tr><tr><td><code>stderr_file(path)</code>, <code>stderr_append(path)</code></td><td>the stderr of the programs that the command has so far to the file.</td></tr><tr><td><code>stderr_to_stdout()</code></td><td>the stderr of the programs that the command has so far where their stdout goes, like <code>2>&1</code>: into the pipe to the next program, into what <code>read</code> or <code>start</code> reads, into the file of <code>stdout_file</code>, or to the stdout of this process.</td></tr></tbody></table><p>The files are opened when the command runs, before any program starts. A relative path is relative to the working directory of this process, not to that of <code>dir</code>. A file that can not be opened is an OS error like a program that can not be started. In <code>a.pipe(b)</code> the stdout is that of <code>b</code>. A stream that goes to a file is not in the result of <code>run_status</code>, and <code>read</code> of a command whose stdout goes to a file is <code>error.InvalidArgument</code>. Programs that send stderr to the same file write to it together. On Windows this process joins the streams that go to one place, so what stdout and stderr get at nearly the same time can change places there, also inside a line.</p>
 <p><code>timeout(d)</code> stops the programs (<code>SIGKILL</code>, <code>TerminateProcess</code>) when the command has run for the <code>Duration</code> <code>d</code> (rounded up to milliseconds), and <code>run</code>, <code>read</code> and <code>run_status</code> return <code>error.TimedOut</code>. The programs that a program started itself are not stopped. In <code>a.pipe(b)</code> the limit is the shorter one. A limit that is not over 0 is <code>error.InvalidArgument</code>. When the host of an embedded VM asks it to stop (<code>cl_vm_interrupt</code>), a running command stops its programs too.</p>
 <p><code>start()</code> starts the command and returns it while it runs, as a <code>Process</code>, to read the stdout of the last program while it is written:</p>
 <pre><code class="language-cy">p := os.cmd({'tail', '-f', 'app.log'}).timeout(time.minutes(1)).start()!
@@ -7719,8 +7739,8 @@ for procs |&p|:
         failed += 1
 print('%{failed} of %{procs.len()} failed')
 </code></pre>
-<p><code>detach() -> CmdError!int</code> starts the command and returns without waiting, for a program that keeps running on its own such as a server. It returns the process id of the last program. stdin is empty unless <code>stdin</code> or <code>stdin_file</code> gives one, and stdout and stderr are dropped unless they go to a file. The programs are not stopped when the eval or the VM ends, nor by <code>cl_vm_interrupt</code>. On POSIX they are in a process group of their own, so a Ctrl-C at the terminal does not reach them. A time limit with <code>detach</code> is <code>error.InvalidArgument</code>.</p>
-<pre><code class="language-cy">pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('server.log').stderr_to_stdout().detach()!
+<p><code>detach() -> CmdError!int</code> starts the command and returns without waiting, for a program that keeps running on its own such as a server. It returns the process id of the last program. stdin is empty unless <code>stdin</code> or <code>stdin_file</code> gives one, and stdout and stderr are dropped unless they go to a file. The programs are not stopped when the eval or the VM ends, nor by <code>cl_vm_interrupt</code>. On POSIX they are in a process group of their own, so a Ctrl-C at the terminal does not reach them. A time limit with <code>detach</code> is <code>error.InvalidArgument</code>. On Windows a file that is added to (<code>stdout_append</code>, <code>stderr_append</code>) or that two streams share (<code>stdout_file(path).stderr_to_stdout()</code>) is <code>error.Unsupported</code> with <code>detach</code>: this process writes such a file for the programs, and could not after its end. Send stdout and stderr to a new file each.</p>
+<pre><code class="language-cy">pid := os.cmd({'python3', '-m', 'http.server', '8000'}).stdout_file('out.log').stderr_file('err.log').detach()!
 </code></pre>
 <p>The older <code>os.exec(args)</code> runs one program and returns its <code>ExecResult</code>, like <code>os.cmd(args).run_status()</code>. It panics when the program can not be started.</p>
 <a href="#modules">^topic</a>

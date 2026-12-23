@@ -12,7 +12,7 @@ anomalyco(opencode 개발사)가 낸 Blood 언어는 저장소에 `skills/blood/
 1. 에이전트가 `.cy` 파일이나 "Cyber로 스크립트 작성" 요청을 만나면 안내 없이 Cyber 안내를 찾게 한다(자동 진입).
 2. 지금 손으로 확인하는 안내의 오류 문구 · 메서드 목록이 컴파일러와 어긋나면 테스트가 실패하게 한다(drift 방지).
 
-Blood의 effect(서비스) 설계는 따로 `project_effect_blood_notes.md`에 적었다.
+effect를 내장한 언어(Blood · Telos)의 설계는 따로 `project_effect_native_notes.md`에 적었다.
 
 ## Blood 스킬의 구성 (dev 브랜치, v0.0.19 기준 조사)
 

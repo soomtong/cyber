@@ -43,7 +43,7 @@
 
 - [branded_types](project_branded_types.md) — branded type(newtype) 지원 검토
 - [error_sets](project_error_sets.md) — error set 타입
-- [effect_blood_notes](project_effect_blood_notes.md) — [미착수] Blood의 effect(서비스) 설계 메모: R 채널 설계의 입력
+- [effect_native_notes](project_effect_native_notes.md) — [미착수] effect를 내장한 언어(Blood · Telos) 메모: R 채널 설계의 입력
 - [template_const_params](project_template_const_params.md) — `const` 템플릿 매개변수의 값 종류
 - [type_const_members](project_type_const_members.md) — `type X const:`의 멤버: 조회는 alias처럼, 메서드는 생성 타입만
 - [symbol_visibility](project_symbol_visibility.md) — `-` 가시성 강제

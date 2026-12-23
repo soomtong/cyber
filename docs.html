@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.14-dev 723-daa0a0c</div>
+    <div class="sub-title">v0.5.14-dev 725-5a889cb</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -1464,6 +1464,14 @@ print(i + 0.5)    --> 7.5
 print(i / 2)      --> 3    (Both are integers: integer division.)
 print(i / 2.0)    --> 3.5
 </code></pre>
+<p>An expression made of number literals only has no type of its own yet, so it is computed as the type that is expected: the declared type, a parameter, or the float on the other side of the operator. A float literal in it makes all of it a float. With anything else in the expression, such as a variable or a call, the literals beside it stay integers. The order of the operands does not matter, and a <code>const</code> gives the same value:</p>
+<pre><code class="language-cy">var a float = 7 / 2           -- 3.5
+var b float = 7 / 2 + i / 2   -- 6.0  (`i` is an integer: 3 + 3, then converted)
+c := 7 / 2                    -- 3
+d := 7 / 2 + 1.0              -- 4.5
+e := 7 / 2 + f                -- 6.0  (3.5 + 2.5)
+</code></pre>
+<p>Bitwise operators compute integers in any case: <code>var x float = (1 << 3) / 16</code> is 0.5.</p>
 <p>The result does not convert back to an integer. <code>i += f</code> and <code>var n int = i * f</code> report 'Expected type <code>int</code>, got <code>float</code>.' Write <code>int(i * f)</code>. The bitwise operators take integers only, so <code>i && f</code> is an error. An operand that is not a number is an error on either side: <code>f + 'abc'</code> reports 'Expected <code>float</code>, found <code>str</code>.'</p>
 <p>Integer division rounds toward zero, and the remainder <code>%</code> takes the sign of the left side, as in C, Go and Rust. A remainder in <code>0..m</code> for any sign adds <code>m</code> once more. Division that rounds up, or to the nearest, adds to the left side first:</p>
 <pre><code class="language-cy">print(-7 % 3)                 --> -1
@@ -1776,6 +1784,7 @@ b := 123.0e4
 <p>An integer literal can evaluate to a target float type:</p>
 <pre><code class="language-cy">var a float = 123
 </code></pre>
+<p>So does an expression made of number literals only: all of it is computed as a float where a float is expected, or when it has a float literal. See <a href="#arithmetic-operators" title="">arithmetic operators</a>.</p>
 <p>Strings and other values can be converted to a <code>float</code> using the type as a function:</p>
 <pre><code class="language-cy">a := '12.3'
 b := float(a) 
@@ -4530,7 +4539,7 @@ print(foo())         --> 4
 print(foo(2))        --> 12
 print(foo(20, 5))    --> 100
 </code></pre>
-<p>A call picks the overload whose parameter types match the arguments without implicit conversions, regardless of declaration order. An integer literal matches <code>int</code> parameters first. If no overload matches exactly, the first declared overload that accepts the arguments with implicit conversions (such as <code>int</code> to <code>float</code>) is used:</p>
+<p>A call picks the overload whose parameter types match the arguments without implicit conversions, regardless of declaration order. An integer literal, or an expression of integer literals such as <code>7 / 2</code>, matches <code>int</code> parameters first: <code>float(7 / 2)</code> is <code>3.0</code>, since <code>float</code> has an overload for <code>int</code>. If no overload matches exactly, the first declared overload that accepts the arguments with implicit conversions (such as <code>int</code> to <code>float</code>) is used:</p>
 <pre><code class="language-cy">fn show(x float) -> str:
     return 'float'
 fn show(n int) -> str:

@@ -69,8 +69,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
     `!else |e| 값` · `cyber -e` 힌트, `cyber doc --skill [dir]`(`src/doc_cli.zig` `exportSkill` · `skillMd`, 머리
     `docs/agent-skill.md`, 저장소 사본 `skills/cyber-lang/SKILL.md`), 레시피 11개(`docs/agent-recipes.md`, cli 테스트가 실행),
     메서드 목록 컴파일 · 모듈 대조 cli 테스트, README "With a coding agent" 절, `install.sh` 끝 안내 한 줄
-  - 먼저 사용자에게 물을 것(`project_agent_skill.md` "결정할 것"): 3 스킬 범위(권고: 작성만), 5 평가 비용(144회를 줄일지),
-    6 `cyber check` 제한 모드(`meta.load` · URL import를 막는 기본값 + `--allow-*`)
+  - 결정 3 스킬 범위는 작성만(컴파일러 작업 제외)으로 정함(2026-12-23). 먼저 사용자에게 물을 것(`project_agent_skill.md`
+    "결정할 것"): 5 평가 비용(144회를 줄일지), 6 `cyber check` 제한 모드(`meta.load` · URL import를 막는 기본값 + `--allow-*`)
   - 8단계 평가: 같은 문서 "평가" 절. 과제 8개 × 조건 3(스킬 없음 / `--for-agents` / 스킬 설치) × 모델 × 3회, 판정 도구는 Cyber
     스크립트로, 결과는 `docs/study/agent-skill-eval.md`(3단계 스파이크 결과가 이미 있음)에 이어 쓴다
   - 병합 시점: README · SKILL.md 사본이 master에 들어가면 다음 릴리스 전까지 `--skill` 안내가 0.5.14에서 안 된다(문서에

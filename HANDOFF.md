@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-177, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-178, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -86,6 +86,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   핸들은 상속되지 않고, 열린 파일은 지울 수 없어(`error.PermissionDenied`) `all_closed` 검사가 유효하다
 - [x] Windows `cli_test` 실패 둘(2026-12-23, 고침): `os.cmd` `pipe`(`CmdRelay`), `path.relative`, `cyber check` 중복 경로
 - [x] N-176(2026-12-23, 고침): Windows의 `stdout_append` · `stderr_to_stdout`은 `CmdRelay`가 쓰고, `detach`와 함께면 `error.Unsupported`
+- [ ] N-178: 스레드의 `await`가 큐의 다른 작업을 직접 돌려 교착(CI 멈춤의 원인 하나, `modules/http_proxy.cy`). 고칠 방향은 등록부의 행
 - [ ] N-174, N-175(2026-12-23, N-171 ~ N-173 리뷰): 옵션 · choice · 벡터 · 맵 안의 관리형 슬라이스를 빌려 준 `scope` 호출, 빌림을 담은 리터럴을 바로
   `switch`하거나 도는 것. 재현은 `docs/study/repro/`
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림

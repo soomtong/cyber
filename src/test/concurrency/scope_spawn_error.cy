@@ -8,6 +8,8 @@ type FetchError error:
 
 fn fetch(url str) -> FetchError!str:
     if url.len() == 0:
+        -- After the fiber of `load` had its first turn.
+        time.sleep(time.millis(50))
         return error.BadStatus
     return 'body of ' + url
 

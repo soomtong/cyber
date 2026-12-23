@@ -1,6 +1,6 @@
 # Writing Cyber (guide for coding agents)
 
-Cyber looks like Python: blocks are made by indentation, statements end at a newline, and `for`, `while`, `if`, `fn`, `use` and `print` feel almost the same. But Cyber is statically typed, has value ownership, and has no exceptions. Do not guess an unfamiliar construct from Python. Check the lists below first, then the manual.
+Cyber looks like Python: blocks are made by indentation, statements end at a newline, and `for`, `while`, `if`, `fn`, `use` and `print` feel almost the same. But Cyber is statically typed, has value ownership, and has no exceptions. Do not guess an unfamiliar construct from Python. Check "Write this, not that" and the differences from Python first, then the manual.
 
 This text is built into the `cyber` executable and matches the version that prints or exports it (`cyber version`). Older Cyber syntax in your training data (`my`, `dyn`, `func`, `throw`, `catch`, `'$(x)'`, `#[generator] fn f()`, the symbol literal `@name`) is wrong. Write `generator fn f()` and `symbol.name`. If the guide and the compiler disagree, the compiler is right.
 

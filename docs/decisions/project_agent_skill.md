@@ -1,7 +1,7 @@
 # 코딩 에이전트용 Cyber 스킬 (2026-12-23)
 
-상태: [진행] 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1 · 2 · 3단계 끝, 다음은
-4단계(내보내기). 범위(작성만)와 평가 비용은 아직 열려 있다.
+상태: [진행] 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1~4단계 끝, 다음은
+5단계(레시피). 범위(작성만)와 평가 비용은 아직 열려 있다.
 
 ## 계기
 
@@ -218,6 +218,9 @@ finish gate에 "실행하지 않고 컴파일만"이 필요하다. `cyber check 
    하네스 모두 `.claude/skills/<name>/SKILL.md`를 찾는다. description은 초안대로 둔다. 에이전트가 걸린 곳에서 `cyber -e` 오류,
    반환 타입 앞 `->` 누락 힌트, `fn main()`을 부르지 말라는 안내 한 줄을 더했다.
 4. 내보내기: `cyber doc --skill [dir]`, 분배 표, 덮어쓰기 규칙, 버전 치환, 커밋 사본 비교 테스트. `skills/cyber-lang/SKILL.md` 커밋.
+   2026-12-23 끝. 분배 표는 `src/doc_cli.zig`의 `skill_sections` · `skill_refs`. 버전 줄은 `docs/agent-skill.md`에서
+   `{{release}}`(내보낸 트리) · `{{source}}`(저장소 사본) 접두사로 고른다. 저장소 사본은 `cyber doc --skill --source`로 만든다.
+   `recipes.md`는 5단계에서 더한다. "Differences from Python"은 새 절과 겹치는 줄을 덜고 남은 정보만 두었다.
 5. 레시피: `docs/agent-recipes.md`. 후보는 파일 훑기와 이름 바꾸기, JSON · CSV 가공, 외부 명령 파이프, CLI 인자와 종료 코드,
    HTTP 내려받기(컴파일만), 병렬 작업(`scope`), 로그 집계. `examples/`에서 골라 다듬고 `use test` 검사를 붙인다.
 6. 메서드 snippet 검사와 모듈 이름 대조.

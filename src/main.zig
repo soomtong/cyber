@@ -455,7 +455,8 @@ fn help() void {
         \\  cyber compile [source]  Compile and dump the code.
         \\  cyber check path...     Compile without running and print the errors. See `cyber check --help`.
         \\  cyber fmt [path...]     Reformat source files in place. See `cyber fmt --help`.
-        \\  cyber doc [topic]       Print the manual. `cyber doc --for-agents` prints a guide for agents.
+        \\  cyber doc [topic]       Print the manual. `cyber doc --for-agents` prints a guide for agents,
+        \\                          `cyber doc --skill <dir>` writes it as an agent skill.
         \\  cyber help              Print usage.
         \\  cyber version           Print version number. Also `cyber --version`.
         \\

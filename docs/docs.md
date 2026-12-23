@@ -10384,6 +10384,8 @@ cyber main.cy
 cyber path/to/main.cy
 ```
 
+There is no option that runs code given on the command line, as `python -c` or `perl -e` do. `cyber -e` and `cyber -c` stop with an error that asks for a file.
+
 ## Check source.
 `cyber check` compiles files and the modules they import without running the program, and prints the compile errors in the same form as a run. Nothing else is printed when every file compiles:
 ```bash
@@ -10626,11 +10628,16 @@ cyber doc unwrap-or-panic
 cyber doc --list          # Print every section id, indented by level.
 cyber doc --for-agents    # Print a short guide for coding agents and the topic index.
 cyber doc --api json      # Print the functions and types of the json module.
+cyber doc --skill .claude/skills  # Write the guide as the agent skill `cyber-lang`.
 ```
 
 A section id is the anchor of the section on the docs site: the heading text in lower case, with spaces replaced by `-` and `.`, `/`, `$`, `[`, `]` and `#` removed. A repeated heading gets `-1`, `-2` and so on. The heading text also works (`cyber doc 'Optionals.'`). A part of an id works when only one section contains it. Otherwise the matching ids are listed and the exit code is 1.
 
 `cyber doc --for-agents` prints `docs/agent-guide.md` of the source tree: the differences from Python, the common methods, the modules, examples, and the compile errors whose message does not say the fix. It ends with the chapters and their section ids. A project that is written in Cyber can point its agent instructions (`AGENTS.md`, `CLAUDE.md`) at this command instead of keeping a copy of the guide.
+
+`cyber doc --skill <dir>` writes the same guide as an agent skill in `<dir>/cyber-lang/`: `SKILL.md` holds the intro, the steps for running and checking code, the principles and "Write this, not that", and `references/` holds the other sections, one file per topic, with `topics.md` for the section ids of this manual. Agents that read skills (Claude Code, opencode and others that look in `.claude/skills/`) load `SKILL.md` when a task touches Cyber and read a reference only when they need it. Give the skills directory of your agent, such as `.claude/skills` in a project or `~/.claude/skills` for every project. The directory must exist. A `cyber-lang` in it is replaced as a whole when an earlier `cyber doc --skill` wrote it (it has a `.cyber-skill` file), so run the command again after you update `cyber`. Another `cyber-lang` is left alone and the exit code is 1. Without a directory, `cyber doc --skill` prints `SKILL.md`.
+
+The repository has the `SKILL.md` of the source in `skills/cyber-lang/` (`cyber doc --skill --source`), for an agent that reads the repository before Cyber is installed. It has no version and no `references/`.
 
 `cyber doc --api <module>` prints the functions of a module, then its types with their methods (`fn (&T) m(...)`) and type functions (`fn T :: f(...)`), each with its signature and the first line of its doc. `cyber doc --api` lists the modules. The source is `docs/api.json`, which `docs/gen-api-json.cy` makes from the module sources. The file is in the source tree and in the Zig package, so a host that embeds Cyber can read it at build time, and every entry has a `module` field to filter by. The docs site has the same API as `api.html`.
 

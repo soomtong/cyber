@@ -1,13 +1,17 @@
 //! `cyber doc`. Prints the manual (`docs/docs.md`) and the guide for agents (`docs/agent-guide.md`) that are embedded
-//! in the executable, so the text always matches the `cyber` that prints it.
+//! in the executable, so the text always matches the `cyber` that prints it. `cyber doc --skill` writes the guide as
+//! an agent skill (`docs/agent-skill.md` and `docs/decisions/project_agent_skill.md`).
 
 const std = @import("std");
+const builtin = @import("builtin");
 const stdx = @import("stdx");
 const C = @import("capi.zig");
 const cli = @import("cli.zig");
 
 pub const docs_md = @embedFile("docs_md");
 pub const agents_md = @embedFile("agents_md");
+/// The head of the skill: its frontmatter, the version line and the table of references.
+pub const skill_head_md = @embedFile("agent_skill_md");
 /// `docs/api.json` without whitespace: the functions and types of the core and std modules.
 pub const api_json = @embedFile("api_json");
 
@@ -16,6 +20,7 @@ pub const usage =
     \\       cyber doc --list
     \\       cyber doc --for-agents
     \\       cyber doc --api [module]
+    \\       cyber doc --skill [dir]
     \\
     \\Prints the manual of this version of Cyber.
     \\A topic is a section id such as `optionals` or `for-range`, the same id
@@ -28,6 +33,14 @@ pub const usage =
     \\  --api [module]
     \\                Print the functions and types of a module with their
     \\                signatures, or list the modules without a module name.
+    \\  --skill [dir]
+    \\                Write the guide for agents as the agent skill `cyber-lang`:
+    \\                `<dir>/cyber-lang/` with SKILL.md and references/. The
+    \\                directory must exist, and a `cyber-lang` in it is replaced
+    \\                only when `cyber doc --skill` wrote it. Without a
+    \\                directory, print SKILL.md.
+    \\  --source      With `--skill` and no directory: print the SKILL.md of
+    \\                skills/cyber-lang in the repository, without a version.
     \\  --help        Print this usage.
     \\
 ;
@@ -257,6 +270,39 @@ pub fn main(alloc: std.mem.Allocator, args: []const []const u8, version: []const
             try writeIndex(alloc, &out, &toc);
             return write(out.items);
         },
+        .skill => |dir| {
+            var guide = try parseToc(alloc, agents_md);
+            defer guide.deinit();
+            if (dir.len == 0) {
+                try skillMd(alloc, &out, &guide, version);
+                return write(out.items);
+            }
+            const res = exportSkill(alloc, &toc, &guide, dir, version) catch |err| {
+                std.debug.print("error: can not write the skill in `{s}`: {s}\n", .{ dir, @errorName(err) });
+                return 1;
+            };
+            switch (res) {
+                .done => |num_refs| {
+                    out.clearRetainingCapacity();
+                    try out.print(alloc, "Wrote {s}/{s}: SKILL.md and {} files in references/.\n", .{ dir, skill_dir, num_refs });
+                    return write(out.items);
+                },
+                .no_dir => std.debug.print("error: the directory `{s}` does not exist. Give the skills directory of your agent, such as `.claude/skills`.\n", .{dir}),
+                .not_dir => std.debug.print("error: `{s}` is not a directory.\n", .{dir}),
+                .in_the_way => |name| std.debug.print("error: `{s}/{s}` was not written by `cyber doc --skill`, so it is left alone. Move it away or give another directory.\n", .{ dir, name }),
+            }
+            return 1;
+        },
+        .skill_source => {
+            var guide = try parseToc(alloc, agents_md);
+            defer guide.deinit();
+            try skillMd(alloc, &out, &guide, null);
+            return write(out.items);
+        },
+        .source_alone => {
+            std.debug.print("error: `--source` goes with `--skill` and no directory\n\n{s}", .{usage});
+            return 2;
+        },
         .api => |module| {
             if (!try apiText(alloc, &out, version, module)) {
                 std.debug.print("error: no module `{s}`. Run `cyber doc --api` for the list.\n", .{module});
@@ -304,6 +350,12 @@ const Command = union(enum) {
     list,
     /// `--api` with the module name, or "" for the list of modules.
     api: []const u8,
+    /// `--skill` with the directory, or "" to print SKILL.md.
+    skill: []const u8,
+    /// `--skill --source`: the SKILL.md of the repository.
+    skill_source,
+    /// `--source` without `--skill`, or with a directory.
+    source_alone,
     /// No argument: the usage and the topic index.
     index,
     topic: []const u8,
@@ -317,6 +369,7 @@ const Command = union(enum) {
 /// `--help` goes before the other errors, an unknown option before a conflict.
 fn parseArgs(args: []const []const u8) Command {
     var help = false;
+    var source = false;
     // The topic or the option that says what to print, with the argument that gave it.
     var cmd: ?Command = null;
     var cmd_arg: []const u8 = "";
@@ -332,6 +385,11 @@ fn parseArgs(args: []const []const u8) Command {
             next = .list;
         } else if (std.mem.eql(u8, arg, "--api")) {
             next = .{ .api = "" };
+        } else if (std.mem.eql(u8, arg, "--skill")) {
+            next = .{ .skill = "" };
+        } else if (std.mem.eql(u8, arg, "--source")) {
+            source = true;
+            continue;
         } else if (arg.len > 0 and arg[0] == '-') {
             return .{ .unknown_option = arg };
         } else {
@@ -347,6 +405,11 @@ fn parseArgs(args: []const []const u8) Command {
                 cmd = .{ .api = cur.topic };
                 continue;
             }
+            // `--skill dir`: the topic is the directory. The directory comes after the option.
+            if (cur == .skill and cur.skill.len == 0 and next == .topic and next.topic.len > 0) {
+                cmd = .{ .skill = next.topic };
+                continue;
+            }
             if (err == null) {
                 err = if (cur == .topic and next == .topic)
                     .{ .two_topics = .{ cmd_arg, arg } }
@@ -360,7 +423,215 @@ fn parseArgs(args: []const []const u8) Command {
     }
     if (help) return .help;
     if (err) |e| return e;
+    if (source) {
+        const c = cmd orelse return .source_alone;
+        if (c == .skill and c.skill.len == 0) return .skill_source;
+        return .source_alone;
+    }
     return cmd orelse .index;
+}
+
+/// The directory of the skill in the directory that `--skill` is given, and the name of the skill.
+const skill_dir = "cyber-lang";
+/// A file in `skill_dir` that says `cyber doc --skill` wrote it, so a later `--skill` may replace the directory.
+const skill_marker = ".cyber-skill";
+
+const SkillRef = struct {
+    /// The file in `references/`.
+    file: []const u8,
+    /// Its `#` heading when it holds more than one section.
+    title: []const u8 = "",
+    /// The titles of the `##` sections of the guide that it holds, in order.
+    sections: []const []const u8,
+};
+
+/// The first `##` sections of the guide, in their order, which SKILL.md holds after the intro of the guide. Every other
+/// `##` section is in exactly one file of `skill_refs`. Tests check both.
+const skill_sections = [_][]const u8{ "Running and checking code", "Principles", "Write this, not that" };
+const skill_refs = [_]SkillRef{
+    .{ .file = "python.md", .title = "Python and Cyber", .sections = &.{ "Same as Python", "Differences from Python", "Missing features" } },
+    .{ .file = "methods.md", .title = "Methods and sorting", .sections = &.{ "Methods that exist", "Sorting" } },
+    .{ .file = "modules.md", .sections = &.{"Modules"} },
+    .{ .file = "ownership.md", .title = "Errors, Option and ownership", .sections = &.{ "Errors and Option (instead of exceptions)", "Values, references, borrows" } },
+    .{ .file = "errors.md", .sections = &.{"Errors whose message does not say the fix"} },
+    .{ .file = "examples.md", .sections = &.{"Examples"} },
+};
+
+/// The `##` heading of the guide titled `title`.
+fn guideHeading(guide: *const Toc, title: []const u8) !*const Heading {
+    for (guide.headings) |*h| {
+        if (h.level == 2 and std.mem.eql(u8, h.title, title)) return h;
+    }
+    return error.MissingGuideSection;
+}
+
+fn writeGuideSections(alloc: std.mem.Allocator, out: *std.ArrayList(u8), guide: *const Toc, titles: []const []const u8) !void {
+    for (titles, 0..) |title, i| {
+        if (i > 0) try out.append(alloc, '\n');
+        try writeSection(alloc, out, agents_md, try guideHeading(guide, title));
+    }
+}
+
+/// SKILL.md: `docs/agent-skill.md` with the intro of the guide and `skill_sections` in place of the `{{guide}}`
+/// line. `version` is null for skills/cyber-lang/SKILL.md of the repository, which keeps the `{{source}}` lines
+/// instead of the `{{release}}` lines, so a new version does not change it.
+pub fn skillMd(alloc: std.mem.Allocator, out: *std.ArrayList(u8), guide: *const Toc, version: ?[]const u8) !void {
+    const release = "{{release}}";
+    const source = "{{source}}";
+    const version_mark = "{{version}}";
+    var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, skill_head_md, "\n"), '\n');
+    while (lines.next()) |whole| {
+        var line = whole;
+        if (std.mem.startsWith(u8, line, "<!--")) continue;
+        if (std.mem.startsWith(u8, line, release)) {
+            if (version == null) continue;
+            line = line[release.len..];
+        } else if (std.mem.startsWith(u8, line, source)) {
+            if (version != null) continue;
+            line = line[source.len..];
+        }
+        if (std.mem.eql(u8, line, "{{guide}}")) {
+            // The text between the `#` heading of the guide and its first `##` section.
+            const first = guide.headings[0];
+            const intro_start = std.mem.indexOfScalarPos(u8, agents_md, first.start, '\n') orelse return error.MissingGuideSection;
+            const intro_end = for (guide.headings) |h| {
+                if (h.level == 2) break h.start;
+            } else return error.MissingGuideSection;
+            try out.appendSlice(alloc, std.mem.trim(u8, agents_md[intro_start..intro_end], "\n"));
+            try out.appendSlice(alloc, "\n\n");
+            try writeGuideSections(alloc, out, guide, &skill_sections);
+            continue;
+        }
+        var rest = line;
+        while (std.mem.indexOf(u8, rest, version_mark)) |i| {
+            try out.appendSlice(alloc, rest[0..i]);
+            try out.appendSlice(alloc, version orelse "source");
+            rest = rest[i + version_mark.len ..];
+        }
+        try out.appendSlice(alloc, rest);
+        try out.append(alloc, '\n');
+    }
+}
+
+/// A reference of one section has the `##` heading of the section as its `#` heading.
+fn refMd(alloc: std.mem.Allocator, out: *std.ArrayList(u8), guide: *const Toc, ref: SkillRef) !void {
+    if (ref.sections.len == 1) {
+        const start = out.items.len;
+        try writeGuideSections(alloc, out, guide, ref.sections);
+        _ = out.orderedRemove(start);
+        return;
+    }
+    try out.print(alloc, "# {s}\n\n", .{ref.title});
+    try writeGuideSections(alloc, out, guide, ref.sections);
+}
+
+fn topicsMd(alloc: std.mem.Allocator, out: *std.ArrayList(u8), toc: *const Toc) !void {
+    try out.appendSlice(alloc,
+        \\# Topics of the manual
+        \\
+        \\Run `cyber doc <id>` to read a section of the manual, `cyber doc --list` for every id.
+        \\Each line is a chapter followed by the ids of its sections.
+        \\
+        \\
+    );
+    try writeIndex(alloc, out, toc);
+}
+
+const ExportResult = union(enum) {
+    /// The number of files in `references/`.
+    done: usize,
+    no_dir,
+    not_dir,
+    /// A file or directory of this name is in the way and `cyber doc --skill` did not write it.
+    in_the_way: []const u8,
+};
+
+const Owner = enum { missing, ours, other };
+
+/// Whether `name` in `parent` is a directory that `cyber doc --skill` wrote. A symbolic link is not.
+fn skillOwner(io: std.Io, parent: std.Io.Dir, name: []const u8) !Owner {
+    var dir = parent.openDir(io, name, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => {
+            // A dangling symbolic link is not found either, but it is in the way.
+            _ = parent.statFile(io, name, .{ .follow_symlinks = false }) catch return .missing;
+            return .other;
+        },
+        error.NotDir, error.SymLinkLoop => return .other,
+        else => return err,
+    };
+    defer dir.close(io);
+    dir.access(io, skill_marker, .{}) catch |err| switch (err) {
+        error.FileNotFound => return .other,
+        else => return err,
+    };
+    return .ours;
+}
+
+/// `cyber doc --skill <dir>`. Writes the tree in `<dir>/.cyber-lang.new`, then puts it in place of
+/// `<dir>/cyber-lang`, so no file of an older version is left.
+fn exportSkill(alloc: std.mem.Allocator, toc: *const Toc, guide: *const Toc, dir_path: []const u8, version: []const u8) !ExportResult {
+    const io = stdx.io();
+    var parent = std.Io.Dir.cwd().openDir(io, dir_path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return .no_dir,
+        error.NotDir => return .not_dir,
+        else => return err,
+    };
+    defer parent.close(io);
+
+    const new_name = ".cyber-lang.new";
+    const old_name = ".cyber-lang.old";
+    const had_skill = switch (try skillOwner(io, parent, skill_dir)) {
+        .missing => false,
+        .ours => true,
+        .other => return .{ .in_the_way = skill_dir },
+    };
+    // Left by a run that failed.
+    for ([_][]const u8{ new_name, old_name }) |name| {
+        switch (try skillOwner(io, parent, name)) {
+            .missing => {},
+            .ours => try parent.deleteTree(io, name),
+            .other => return .{ .in_the_way = name },
+        }
+    }
+
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(alloc);
+    try parent.createDir(io, new_name, .default_dir);
+    errdefer parent.deleteTree(io, new_name) catch {};
+    {
+        var dir = try parent.openDir(io, new_name, .{});
+        defer dir.close(io);
+        // The marker goes first: a run that fails after this leaves a directory that the next run may remove.
+        try out.print(alloc, "Written by `cyber doc --skill` of Cyber {s}. A later `cyber doc --skill` replaces this directory.\n", .{version});
+        try dir.writeFile(io, .{ .sub_path = skill_marker, .data = out.items });
+        out.clearRetainingCapacity();
+        try skillMd(alloc, &out, guide, version);
+        try dir.writeFile(io, .{ .sub_path = "SKILL.md", .data = out.items });
+
+        try dir.createDir(io, "references", .default_dir);
+        var refs = try dir.openDir(io, "references", .{});
+        defer refs.close(io);
+        for (skill_refs) |ref| {
+            out.clearRetainingCapacity();
+            try refMd(alloc, &out, guide, ref);
+            try refs.writeFile(io, .{ .sub_path = ref.file, .data = out.items });
+        }
+        out.clearRetainingCapacity();
+        try topicsMd(alloc, &out, toc);
+        try refs.writeFile(io, .{ .sub_path = "topics.md", .data = out.items });
+    }
+    if (had_skill) {
+        try std.Io.Dir.rename(parent, skill_dir, parent, old_name, io);
+        std.Io.Dir.rename(parent, new_name, parent, skill_dir, io) catch |err| {
+            std.Io.Dir.rename(parent, old_name, parent, skill_dir, io) catch {};
+            return err;
+        };
+        // The new tree is in place. An old tree that can not be removed is removed by the next run.
+        parent.deleteTree(io, old_name) catch {};
+    } else {
+        try std.Io.Dir.rename(parent, new_name, parent, skill_dir, io);
+    }
+    return .{ .done = skill_refs.len + 1 };
 }
 
 /// `cyber doc --api [module]`. Prints the entries of `docs/api.json` for one module: its functions, then its types
@@ -554,6 +825,18 @@ test "doc: every argument is checked." {
     try t.expectEqualStrings("b", parseArgs(&.{ "--api", "a", "b" }).conflict[1]);
     try t.expect(parseArgs(&.{ "--api", "--list" }) == .conflict);
 
+    try t.expect(parseArgs(&.{"--skill"}) == .skill);
+    try t.expectEqualStrings("", parseArgs(&.{"--skill"}).skill);
+    try t.expectEqualStrings(".claude/skills", parseArgs(&.{ "--skill", ".claude/skills" }).skill);
+    try t.expect(parseArgs(&.{ "--skill", "--source" }) == .skill_source);
+    try t.expect(parseArgs(&.{ "--source", "--skill" }) == .skill_source);
+    try t.expect(parseArgs(&.{"--source"}) == .source_alone);
+    try t.expect(parseArgs(&.{ "--skill", "dir", "--source" }) == .source_alone);
+    try t.expect(parseArgs(&.{ "--list", "--source" }) == .source_alone);
+    // The directory comes after `--skill`.
+    try t.expect(parseArgs(&.{ "dir", "--skill" }) == .conflict);
+    try t.expect(parseArgs(&.{ "--skill", "a", "b" }) == .conflict);
+
     try t.expect(parseArgs(&.{ "optionals", "--list", "--help" }) == .help);
     try t.expectEqualStrings("--bogus", parseArgs(&.{ "--help", "--bogus" }).unknown_option);
 }
@@ -723,6 +1006,150 @@ test "doc: every error that the guide quotes has a case." {
         }
     }
     try t.expectEqual(@as(usize, 0), missing);
+}
+
+test "doc: the skill holds every section of the guide once." {
+    var guide = try parseToc(t.allocator, agents_md);
+    defer guide.deinit();
+    try t.expectEqual(@as(u8, 1), guide.headings[0].level);
+    var missing: usize = 0;
+    for (guide.headings) |h| {
+        if (h.level != 2) continue;
+        var count: usize = 0;
+        for (skill_sections) |title| {
+            if (std.mem.eql(u8, title, h.title)) count += 1;
+        }
+        for (skill_refs) |ref| {
+            for (ref.sections) |title| {
+                if (std.mem.eql(u8, title, h.title)) count += 1;
+            }
+        }
+        if (count != 1) {
+            std.debug.print("The section `## {s}` of docs/agent-guide.md is in {} places of the skill. Put it in `skill_sections` or one of `skill_refs` (src/doc_cli.zig).\n", .{ h.title, count });
+            missing += 1;
+        }
+    }
+    try t.expectEqual(@as(usize, 0), missing);
+
+    // SKILL.md holds the first sections, so the intro ends where its sections start.
+    var i: usize = 0;
+    for (guide.headings) |h| {
+        if (h.level != 2) continue;
+        if (i == skill_sections.len) break;
+        try t.expectEqualStrings(skill_sections[i], h.title);
+        i += 1;
+    }
+    try t.expectEqual(skill_sections.len, i);
+}
+
+test "doc: SKILL.md fills its head and keeps to the limits of a skill." {
+    var guide = try parseToc(t.allocator, agents_md);
+    defer guide.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(t.allocator);
+
+    try skillMd(t.allocator, &out, &guide, "9.8.7");
+    const md = out.items;
+    try t.expect(std.mem.startsWith(u8, md, "---\nname: cyber-lang\ndescription: "));
+    const desc_end = std.mem.indexOfPos(u8, md, 4, "\n---\n").?;
+    // One line of at most 1024 characters.
+    const desc = md[std.mem.indexOf(u8, md, "description: ").? + "description: ".len .. desc_end];
+    try t.expect(desc.len <= 1024 and std.mem.indexOfScalar(u8, desc, '\n') == null);
+    try t.expect(std.mem.indexOf(u8, md, "matches Cyber 9.8.7.") != null);
+    try t.expect(std.mem.indexOf(u8, md, "built from the source") == null);
+    try t.expect(std.mem.indexOf(u8, md, "{{") == null and std.mem.indexOf(u8, md, "<!--") == null);
+    try t.expect(std.mem.indexOf(u8, md, "\n## Write this, not that\n") != null);
+    try t.expect(std.mem.indexOf(u8, md, "\n## Where to read next\n") != null);
+    // A section of a reference is not in SKILL.md.
+    try t.expect(std.mem.indexOf(u8, md, "\n## Methods that exist\n") == null);
+    try t.expect(std.mem.count(u8, md, "\n") <= 500);
+    // Every reference in the table is written.
+    for (skill_refs) |ref| {
+        var buf: [64]u8 = undefined;
+        try t.expect(std.mem.indexOf(u8, md, try std.fmt.bufPrint(&buf, "`references/{s}`", .{ref.file})) != null);
+    }
+    try t.expect(std.mem.indexOf(u8, md, "`references/topics.md`") != null);
+    // Every file in the table is written.
+    var it = std.mem.splitSequence(u8, md, "`references/");
+    _ = it.next();
+    while (it.next()) |rest| {
+        const file = rest[0 .. std.mem.indexOfScalar(u8, rest, '`') orelse return error.TestUnexpectedResult];
+        if (std.mem.eql(u8, file, "topics.md")) continue;
+        for (skill_refs) |ref| {
+            if (std.mem.eql(u8, ref.file, file)) break;
+        } else if (file.len > 0) {
+            std.debug.print("docs/agent-skill.md points to `references/{s}`, which `cyber doc --skill` does not write.\n", .{file});
+            return error.TestUnexpectedResult;
+        }
+    }
+
+    out.clearRetainingCapacity();
+    try skillMd(t.allocator, &out, &guide, null);
+    try t.expect(std.mem.indexOf(u8, out.items, "built from the source") != null);
+    try t.expect(std.mem.indexOf(u8, out.items, "matches Cyber") == null);
+    try t.expect(std.mem.indexOf(u8, out.items, "{{") == null);
+}
+
+test "doc: skills/cyber-lang/SKILL.md is the SKILL.md of the source." {
+    var guide = try parseToc(t.allocator, agents_md);
+    defer guide.deinit();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(t.allocator);
+    try skillMd(t.allocator, &out, &guide, null);
+
+    const io = stdx.io();
+    const committed = try std.Io.Dir.cwd().readFileAlloc(io, "skills/cyber-lang/SKILL.md", t.allocator, .limited(1 << 20));
+    defer t.allocator.free(committed);
+    if (!std.mem.eql(u8, committed, out.items)) {
+        std.debug.print("skills/cyber-lang/SKILL.md differs from docs/agent-skill.md and docs/agent-guide.md. Build, then run\n" ++
+            "  zig-out/bin/cyber doc --skill --source > skills/cyber-lang/SKILL.md\n", .{});
+        return error.TestUnexpectedResult;
+    }
+}
+
+test "doc: --skill writes the tree and replaces only its own." {
+    // Under wasmtime, removing the old tree is refused (`PermissionDenied`), and so is the cleanup of the test.
+    if (builtin.os.tag == .wasi) return error.SkipZigTest;
+    var toc = try parseToc(t.allocator, docs_md);
+    defer toc.deinit();
+    var guide = try parseToc(t.allocator, agents_md);
+    defer guide.deinit();
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = stdx.io();
+    const path = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(path);
+
+    try t.expectEqual(@as(usize, skill_refs.len + 1), (try exportSkill(t.allocator, &toc, &guide, path, "1.0.0")).done);
+    const skill = try tmp.dir.readFileAlloc(io, "cyber-lang/SKILL.md", t.allocator, .limited(1 << 20));
+    defer t.allocator.free(skill);
+    try t.expect(std.mem.indexOf(u8, skill, "matches Cyber 1.0.0.") != null);
+    const methods = try tmp.dir.readFileAlloc(io, "cyber-lang/references/methods.md", t.allocator, .limited(1 << 20));
+    defer t.allocator.free(methods);
+    try t.expect(std.mem.startsWith(u8, methods, "# Methods and sorting\n\n## Methods that exist\n"));
+    try tmp.dir.access(io, "cyber-lang/references/topics.md", .{});
+
+    // A second run replaces the tree: a file that it does not write is gone.
+    try tmp.dir.writeFile(io, .{ .sub_path = "cyber-lang/references/stale.md", .data = "old" });
+    try t.expect((try exportSkill(t.allocator, &toc, &guide, path, "1.0.1")) == .done);
+    try t.expectError(error.FileNotFound, tmp.dir.access(io, "cyber-lang/references/stale.md", .{}));
+    try t.expectError(error.FileNotFound, tmp.dir.access(io, ".cyber-lang.old", .{}));
+    try t.expectError(error.FileNotFound, tmp.dir.access(io, ".cyber-lang.new", .{}));
+
+    // A `cyber-lang` that `--skill` did not write is left alone.
+    try tmp.dir.createDirPath(io, "other/cyber-lang");
+    try tmp.dir.writeFile(io, .{ .sub_path = "other/cyber-lang/SKILL.md", .data = "mine" });
+    const other = try std.fmt.allocPrint(t.allocator, "{s}/other", .{path});
+    defer t.allocator.free(other);
+    try t.expectEqualStrings("cyber-lang", (try exportSkill(t.allocator, &toc, &guide, other, "1.0.0")).in_the_way);
+    const mine = try tmp.dir.readFileAlloc(io, "other/cyber-lang/SKILL.md", t.allocator, .limited(64));
+    defer t.allocator.free(mine);
+    try t.expectEqualStrings("mine", mine);
+
+    // The directory is not made.
+    const absent = try std.fmt.allocPrint(t.allocator, "{s}/absent", .{path});
+    defer t.allocator.free(absent);
+    try t.expect((try exportSkill(t.allocator, &toc, &guide, absent, "1.0.0")) == .no_dir);
 }
 
 test "doc: --api prints a module of the embedded api.json." {

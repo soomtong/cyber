@@ -18,6 +18,7 @@
         // std modules, made by `docs/gen-api-json.cy`; a host can read it from the package.
         "docs/docs.md",
         "docs/agent-guide.md",
+        "docs/agent-skill.md",
         "docs/api.json",
     },
 }

@@ -104,8 +104,26 @@ ident.'였다.
 - `for i, x in enumerate(xs):`: 'Expected `:` or `|x|:`. The index and the value are written `for xs |i, x|:`, not `for i, x in
   enumerate(xs):`.' 전에는 값을 리스트 리터럴에 넣으라는 엉뚱한 힌트였다.
 - `from`은 같은 줄에 `import`가 있을 때만 힌트를 낸다.
+- `fn main() !void:`, `fn f() int:`처럼 반환 타입 앞에 `->`가 없으면 'A return type comes after `->`: write `-> !void:`.'다. 전에는
+  'Expected end of line or file. Got bang.'이었다.
+- `cyber -e 'code'`, `cyber -c 'code'`는 'error: Cyber has no `-e` option. Write the code to a file and run `cyber file.cy`.'를
+  찍고 2로 끝난다. 전에는 코드를 파일 경로로 읽어 'Import path does not exist'였다. 파일 경로 뒤의 `-e`는 전처럼 무시한다.
 
 문구를 맞춰 보는 호스트는 확인이 필요하다.
+
+## `cyber doc --skill`
+
+`cyber doc --skill <dir>`가 에이전트 안내를 에이전트 스킬 `cyber-lang`으로 `<dir>/cyber-lang/`에 쓴다. `SKILL.md`에는 머리말, 실행과
+확인, 원칙, Write this, not that이, `references/`에는 나머지 절(`python.md` · `methods.md` · `modules.md` · `ownership.md` ·
+`errors.md` · `examples.md`)과 매뉴얼 절 id 목록 `topics.md`가 들어간다. Claude Code · opencode · omp는 `.claude/skills/`에서
+스킬을 찾는다(`docs/study/agent-skill-eval.md`).
+
+- `<dir>`이 없으면 만들지 않고 1로 끝난다. 이미 있는 `cyber-lang`은 앞선 `--skill`이 쓴 것(`.cyber-skill` 파일)일 때만 통째로
+  바뀐다. 아니면 건드리지 않고 1.
+- 디렉터리 없이 부르면 `SKILL.md`를 출력한다. 저장소의 `skills/cyber-lang/SKILL.md`는 `cyber doc --skill --source`로 만든 버전 없는
+  사본이다.
+- 안내 본문: "Differences from Python"에서 "Write this, not that"과 겹치던 줄을 덜어 냈다. 머리말의 버전 문장과 메서드 목록
+  참조를 스킬로 나뉘어도 맞게 고쳤다.
 
 ## 에이전트 안내: Write this, not that
 

@@ -69,6 +69,9 @@
 - `docs/agent-guide.md`의 "Write this, not that"과 "Errors whose message does not say the fix" 목록이 '...'로 인용한 오류는
   `src/test/agent_guide/`의 케이스와 cli 테스트 `doc: every error that the guide quotes has a case.`가 맞춰 본다. 문구를 바꾸면 케이스의
   기대 출력도 바꾸고, 인용을 더하면 케이스를 만들어 `run.case`로 등록한다. 인용의 `...` 뒤는 비교하지 않는다(앞부분 일치).
+- `docs/agent-guide.md`나 `docs/agent-skill.md`를 고치면 빌드한 뒤 `zig-out/bin/cyber doc --skill --source > skills/cyber-lang/SKILL.md`로
+  저장소 사본을 다시 만든다(cli 테스트 `doc: skills/cyber-lang/SKILL.md is the SKILL.md of the source.`가 어긋남을 잡는다). 안내에 `##`
+  절을 더하면 `src/doc_cli.zig`의 `skill_sections`나 `skill_refs` 중 한 곳에 넣는다.
 - `core.cy`를 고쳐 줄이 밀리면 기대 출력의 `--core:N:` 위치가 깨진다. 커밋 전에 `python3 src/tools/remap_core_lines.py`를
   한 번 돌린다(HEAD의 core와 diff해 옮김, 두 번 돌리면 두 번 밀린다).
 - 오류 테스트(`--cytest: error`): 기대 출력은 Debug CLI 출력에서 경로를 `@MainPath()`로 바꿔 만들고, 마지막 `--` 줄 뒤 줄바꿈

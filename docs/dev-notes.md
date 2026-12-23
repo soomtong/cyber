@@ -130,6 +130,8 @@
   캐시가 낡으면 `task vm:refresh OS=...`. 원격 CI를 대신하지 않는다: x86-64 Linux · Intel macOS · MSVC는 원격에서만 돈다
   (`docs/decisions/project_local_vm_test.md`).
 - Windows: `es@192.168.219.111`, 키 `~/.ssh/id_ed25519_godot`. 늘 켜져 있지 않으니 필요하면 사용자에게 켜 달라고 한다.
+  2026-12-23부터 zig 0.17.1과 clone(`~/Repository/cyber`)이 있어 `zig build test -Dtarget=x86_64-windows-gnu -Dcpu=baseline`을 직접
+  돌린다(Debug 약 6분). 두 모드를 동시에 돌리면 `fiber_sleep.cy`가 부하로 실패할 수 있다. 아래는 교차 빌드로 할 때다.
   scratchpad의 `wintest.sh`가 교차 빌드 · 전송 · 파일별 `timeout 120` 실행을 한다(zsh에서는 파일 목록을 `${=T}`로).
   scratchpad가 지워졌으면 다시 만든다: `zig build cli -Dtarget=x86_64-windows-gnu -Dcpu=baseline -Doptimize=ReleaseSafe -p <dir>`,
   `bin`과 `src/test` · `examples`를 tar로 보내 `~/cytest`에서 `./bin/cyber.exe`.

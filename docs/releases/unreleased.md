@@ -194,3 +194,12 @@ ident.'였다.
 Cyber 형태와, 오류가 고칠 길을 말하지 않을 때 그 첫 줄을 적는다. "Running and checking code"는 쓰는 동안과 끝내기 전으로 나눴다. 안내가
 인용한 오류 문구마다 `src/test/agent_guide/`에 behavior 케이스가 있고, cli 테스트 `doc: every error that the guide quotes has a case.`가
 인용과 케이스가 어긋나면 실패한다(`docs/decisions/project_agent_skill.md`의 2단계).
+
+## Windows: `pipe`, `path.relative`, `cyber check`
+
+- `os.cmd(a).pipe(b)`가 Windows에서 늘 `error.Unknown`으로 실패하던 것을 고쳤다. Windows에서는 이 프로세스의 스레드가 두 프로그램
+  사이를 옮긴다. 그래서 `detach`로 띄운 파이프라인은 이 프로세스가 끝나면 끊긴다.
+- `timeout` · `Process`의 소멸이 Windows에서 멈춘 프로그램이 띄운 다른 프로그램(`sh -c 'sleep 100'`)의 끝까지 기다리지 않는다(N-177).
+- `path.relative`가 Windows에서 `\`를 `/`로 읽는다. `os.make_temp_dir`(`C:\a`)와 `glob.glob`(`C:/a/b.cy`)의 경로를 같이 쓸 수 있다. 전에는
+  `../C:/a/b.cy`였다. 드라이브나 `//server/share`가 다르면 `none`이다.
+- `cyber check src src/a.cy`가 Windows에서 `src/a.cy`를 두 번 검사하지 않는다.

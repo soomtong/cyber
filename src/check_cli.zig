@@ -2,6 +2,7 @@
 //! before it runs, and an agent can check a file without the bytecode dump of `cyber compile`.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const stdx = @import("stdx");
 const C = @import("capi.zig");
 const cli = @import("cli.zig");
@@ -84,6 +85,7 @@ pub fn main(alloc: std.mem.Allocator, args: []const []const u8, color: bool) !u8
 /// The files to check in order, each once.
 const Files = struct {
     list: std.ArrayList([]const u8) = .empty,
+    /// The paths of `list` as `seenKey` gives them, owned.
     seen: std.StringHashMapUnmanaged(void) = .empty,
 
     fn deinit(self: *Files, alloc: std.mem.Allocator) void {
@@ -91,19 +93,32 @@ const Files = struct {
             alloc.free(file);
         }
         self.list.deinit(alloc);
+        var keys = self.seen.keyIterator();
+        while (keys.next()) |key| alloc.free(key.*);
         self.seen.deinit(alloc);
     }
 
     /// Takes `file`. A path that was added before is freed, so `cyber check src src/a.cy` checks `src/a.cy` once.
     fn add(self: *Files, alloc: std.mem.Allocator, file: []const u8) !void {
         errdefer alloc.free(file);
-        const entry = try self.seen.getOrPut(alloc, file);
+        try self.list.ensureUnusedCapacity(alloc, 1);
+        const key = try seenKey(alloc, file);
+        errdefer alloc.free(key);
+        const entry = try self.seen.getOrPut(alloc, key);
         if (entry.found_existing) {
+            alloc.free(key);
             alloc.free(file);
             return;
         }
-        errdefer _ = self.seen.remove(file);
-        try self.list.append(alloc, file);
+        self.list.appendAssumeCapacity(file);
+    }
+
+    /// `path` with `/` for each `\` on Windows, where a searched directory gives `src\a.cy` for the `src/a.cy` of an
+    /// argument.
+    fn seenKey(alloc: std.mem.Allocator, path: []const u8) ![]u8 {
+        const key = try alloc.dupe(u8, path);
+        if (builtin.os.tag == .windows) std.mem.replaceScalar(u8, key, '\\', '/');
+        return key;
     }
 };
 
@@ -184,6 +199,13 @@ test "check: a compile error is reported with the path and the line." {
     try t.expect(std.mem.indexOf(u8, report, "bad.cy:3:1:") != null);
 }
 
+/// Compares paths with either separator on Windows.
+fn expectPath(expected: []const u8, path: []const u8) !void {
+    const key = try Files.seenKey(t.allocator, path);
+    defer t.allocator.free(key);
+    try t.expectEqualStrings(expected, key);
+}
+
 test "check: a directory is searched in order, a path is checked once, and a wrong path fails." {
     var files: Files = .{};
     defer files.deinit(t.allocator);
@@ -192,9 +214,9 @@ test "check: a directory is searched in order, a path is checked once, and a wro
     try collectPath(t.allocator, "src/test/assets/check/ok.cy", &files, &num_failed);
     try t.expectEqual(@as(u32, 0), num_failed);
     try t.expectEqual(@as(usize, 3), files.list.items.len);
-    try t.expectEqualStrings("src/test/assets/check/bad/bad.cy", files.list.items[0]);
-    try t.expectEqualStrings("src/test/assets/check/mod.cy", files.list.items[1]);
-    try t.expectEqualStrings("src/test/assets/check/ok.cy", files.list.items[2]);
+    try expectPath("src/test/assets/check/bad/bad.cy", files.list.items[0]);
+    try expectPath("src/test/assets/check/mod.cy", files.list.items[1]);
+    try expectPath("src/test/assets/check/ok.cy", files.list.items[2]);
 
     // A missing path, and a directory without a `.cy` file.
     try collectPath(t.allocator, "src/test/assets/check/missing.cy", &files, &num_failed);

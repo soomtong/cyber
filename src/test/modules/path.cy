@@ -1,4 +1,5 @@
 use t 'test'
+use meta
 use path
 
 t.eq(path.join('a', 'b'), 'a/b')
@@ -60,5 +61,20 @@ t.eq('..', path.relative('/a', '/').?)
 t.eq(true, path.relative('/a', 'b') == none)
 t.eq(true, path.relative('a', '/b') == none)
 t.eq(true, path.relative('../x', 'y') == none)
+
+-- On Windows `\` separates too, and a drive is a root.
+if meta.system() == .windows:
+    t.eq('src/a.cy', path.relative('C:\\tmp\\x', 'C:/tmp/x/src/a.cy').?)
+    t.eq('../y', path.relative('C:/tmp/x', 'C:\\tmp\\y').?)
+    t.eq(true, path.relative('C:/a', 'D:/a') == none)
+    t.eq(true, path.relative('a', 'C:/a') == none)
+    t.eq('.', path.relative('c:/a', 'C:/a').?)
+    t.eq('../b', path.relative('C:/a', 'C:/../b').?)
+    t.eq(true, path.relative('C:', 'C:/a') == none)
+    t.eq(true, path.relative('C:../x', 'C:y') == none)
+    t.eq('b', path.relative('//s/sh/a', '//s/sh/a/b').?)
+    t.eq(true, path.relative('//s1/sh/a', '//s2/sh/a') == none)
+else:
+    t.eq('../a\\b', path.relative('x', 'a\\b').?)
 
 --cytest: pass

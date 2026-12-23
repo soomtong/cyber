@@ -1,6 +1,8 @@
+use meta
+
 --| Path strings with `/` as the separator. The functions only read and build strings: they do not look at the
 --| file system, so `normalize('a/../b')` is `'b'` even when `a` is a link. This is the `path` package of Go,
---| not `path/filepath`: a Windows path with `\` is not split.
+--| not `path/filepath`: a Windows path with `\` is not split. Only `relative` reads one, on Windows.
 --| Sample usage:
 --| ```cy
 --| use path
@@ -109,12 +111,16 @@ fn trim_slashes(p str) -> str:
 --| The path that leads from the directory `base` to `target`, by reading the strings only: `relative('a/b',
 --| 'a/c/d')` is `'../c/d'`, and the same place is `'.'`. Go's `filepath.Rel`, Node's `path.relative`. `none` when
 --| one path is absolute and the other is not, or when `base` climbs out with `..` past where `target` starts, so
---| that no path of names leads back.
+--| that no path of names leads back. On Windows `\` is a `/` first, as in `glob`, `C:/` and `//server/share` are
+--| roots, and paths with two roots give `none`.
 fn relative(base str, target str) -> ?str:
-    if is_absolute(base) != is_absolute(target):
+    b_path, t_path := native(base), native(target)
+    b_root, t_root := root_len(b_path), root_len(t_path)
+    -- Windows does not tell `c:/` from `C:/`.
+    if b_path[..b_root].lower() != t_path[..t_root].lower():
         return none
-    b := parts_of(normalize(base))
-    t := parts_of(normalize(target))
+    b := parts_after(b_path, b_root)
+    t := parts_after(t_path, t_root)
     n := 0
     while n < b.len() and n < t.len() and b[n] == t[n]:
         n += 1
@@ -126,6 +132,34 @@ fn relative(base str, target str) -> ?str:
     for t[n..] |part|:
         res += part
     return if (res.len() == 0) '.' else res.join('/')
+
+-- On Windows `\` is a separator too: `os.temp_dir()` gives `C:\a` where `glob.glob` gives `C:/a`.
+-fn native(p str) -> str:
+    #if meta.system() == .windows:
+        return p.replace('\\', '/')
+    #else:
+        return p
+
+-- The length of the root that `p` starts with: `/`, and on Windows `C:/`, `C:` (the current directory of a drive) and
+-- `//server/share/`. 0 for a relative path.
+-fn root_len(p str) -> int:
+    #if meta.system() == .windows:
+        if p.len() >= 2 and p[1] == ':':
+            return if (p.len() >= 3 and p[2] == '/') 3 else 2
+        if p.starts_with('//'):
+            names := 0
+            for 2..p.len() |i|:
+                if p[i] == '/':
+                    names += 1
+                    if names == 2: return i
+            return p.len()
+    return if (is_absolute(p)) 1 else 0
+
+-- The names of `p` after its root of `root` bytes, normalized. A `..` does not climb over a root; `C:` is not one, as
+-- the current directory of a drive has a parent.
+-fn parts_after(p str, root int) -> []str:
+    rest := p[root..]
+    return parts_of(normalize(if (root > 0 and p[..root] != p[..1] + ':') '/' + rest else rest))
 
 -- The names of a normalized path, without `.` and the root.
 -fn parts_of(p str) -> []str:

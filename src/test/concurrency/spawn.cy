@@ -29,7 +29,8 @@ test.eq(Color.green, spawn echo_enum(Color.green).await())
 test.eq(41, spawn nested(20).await())
 test.eq('hi?!.', spawn nested_str('hi').await())
 
--- A chain of awaiting threads deeper than the worker pool. Waiting threads run queued tasks themselves.
+-- A chain of awaiting threads deeper than the worker pool. A waiting thread runs the thread it waits for, or leaves its
+-- place to another worker.
 test.eq(30, chain(30))
 
 -- Several threads awaiting their own children at once.

@@ -905,13 +905,32 @@ test "cl_vm_interrupt stops a regex search without a failed search." {
     try zt.eq(false, S.failed);
 }
 
+/// How many sync states of spawned threads are left.
+fn liveStates(zv: *cy.VM) usize {
+    zv.shared_state_mutex.lockUncancelable(stdx.io());
+    defer zv.shared_state_mutex.unlock(stdx.io());
+    return zv.shared_states.items.len;
+}
+
+/// Waits until no spawned thread is left, for 10 s at most. Returns how many are.
+fn waitSpawnedIdle(zv: *cy.VM) usize {
+    var n = liveStates(zv);
+    var i: usize = 0;
+    while (n > 0 and i < 1000) : (i += 1) {
+        std.Io.sleep(stdx.io(), .fromMilliseconds(10), .awake) catch {};
+        n = liveStates(zv);
+    }
+    return n;
+}
+
 test "Futures dropped without await free their spawned threads." {
     if (is_wasm) return;
     const vm = C.vm_initx(zt.alloc);
     defer C.vm_deinit(vm);
+    const zvm: *cy.VM = @ptrCast(@alignCast(vm));
     var res: C.EvalResult = undefined;
-    // Each eval drops 300 futures, some before their thread ended and some after. The last `await` runs the
-    // queued tasks, so only the threads still running on workers can hold memory when the eval ends.
+    // Each eval drops 300 futures, some before their thread ended and some after. The threads that
+    // are still queued or running when the eval ends hold memory, so measure when none is left.
     const src =
         \\use test
         \\fn label(n int) -> str:
@@ -921,10 +940,12 @@ test "Futures dropped without await free their spawned threads." {
         \\test.eq('item-7', spawn label(7).await())
     ;
     try zt.eq(C.Success, C.vm_eval(vm, src, &res));
+    try zt.eq(0, waitSpawnedIdle(zvm));
     const used = C.vm_memory_used(vm);
     for (0..4) |_| {
         try zt.eq(C.Success, C.vm_eval(vm, src, &res));
     }
+    try zt.eq(0, waitSpawnedIdle(zvm));
     // A thread that nobody freed would hold its stack and heap: 1200 of them are several MiB.
     const grown = C.vm_memory_used(vm) -| used;
     if (grown > 2 * 1024 * 1024) {
@@ -960,30 +981,14 @@ test "The sync states of spawned threads are freed when both sides are done." {
     // Dropped futures leave threads that run on after the eval ends. Their stacks and heaps count in the
     // memory used until they end, so measure only when no spawned thread is left (a slow runner can still
     // have dozens queued).
-    const S = struct {
-        fn liveStates(zv: *cy.VM) usize {
-            zv.shared_state_mutex.lockUncancelable(stdx.io());
-            defer zv.shared_state_mutex.unlock(stdx.io());
-            return zv.shared_states.items.len;
-        }
-        fn waitIdle(zv: *cy.VM) usize {
-            var n = liveStates(zv);
-            var i: usize = 0;
-            while (n > 0 and i < 1000) : (i += 1) {
-                std.Io.sleep(stdx.io(), .fromMilliseconds(10), .awake) catch {};
-                n = liveStates(zv);
-            }
-            return n;
-        }
-    };
     try zt.eq(C.Success, C.vm_eval(vm, src, &res));
-    _ = S.waitIdle(zvm);
+    _ = waitSpawnedIdle(zvm);
     const used = C.vm_memory_used(vm);
     for (0..4) |_| {
         try zt.eq(C.Success, C.vm_eval(vm, src, &res));
     }
     // Every state is freed once its thread ends: none is left after the threads end.
-    const states = S.waitIdle(zvm);
+    const states = waitSpawnedIdle(zvm);
     if (states > 0) {
         std.debug.print("shared states: {}\n", .{states});
         return error.TestUnexpectedResult;

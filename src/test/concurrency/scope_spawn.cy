@@ -133,8 +133,8 @@ fn inner_scope(n int) -> int:
     return res
 test.eq(spawn inner_scope(10).await(), 144)
 
--- More threads than workers, and each waits for a scope of its own. A scope that waits runs the queued tasks
--- itself, so the threads that wait can not hold every worker.
+-- More threads than workers, and each waits for a scope of its own. A scope that waits leaves its place
+-- to another worker, so the threads that wait can not hold every worker.
 fn fan() -> !int:
     total := 0
     scope |s|:

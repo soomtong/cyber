@@ -9,6 +9,7 @@ When Cyber runs inside another program (an embedding host), the host can load fe
 ## Running and checking code
 
 - `cyber main.cy` compiles and runs a program. A compile error is reported before anything runs, with the file, line and column.
+- `cyber check path...` compiles files (a directory: every `.cy` file below it) without running the program and prints the compile errors. The exit code is 0 when they compile. Compile-time code (`const` initializers, `#{...}`) still runs. Run it before you finish.
 - `cyber fmt path...` rewrites files in one fixed style. `cyber fmt --check path...` writes nothing and exits with 1 when a file would change.
 - `cyber doc <id>` prints a section of the manual. The ids are listed at the end of this guide.
 - For tests, write `use test` and call `test.eq(expected, actual)`. A failed check ends the program with a panic and a non-zero exit code.

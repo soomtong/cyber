@@ -76,3 +76,12 @@ borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인�
 - `signatureHelp`가 문자열 · 주석 안의 괄호와 쉼표를 셌다. `add('a, b', ')', `에 시그니처가 없었고, `-- add(1, ` 주석 안에서는
   떴다. 이제 커서 앞을 토큰으로 읽는다. 토큰으로 읽히지 않는 텍스트(입력 중인 `1e`, 커서 앞 어딘가의 잘못된 수)는 전처럼
   바이트로 센다.
+
+## `cyber check`
+
+`cyber check path...`는 파일과 그 파일이 가져오는 모듈을 프로그램을 실행하지 않고 컴파일해 컴파일 오류를 출력한다. 모두 컴파일되면 다른
+출력 없이 종료 코드 0, 컴파일되지 않거나 읽을 수 없는 파일 또는 `.cy` 파일이 없는 디렉터리가 있으면 1, 틀린 인자는 2다. 디렉터리는
+`cyber fmt`처럼 `.cy` 파일을 찾고, 파일마다 따로 main 파일로 컴파일하며 두 번 지정한 파일은 한 번만 본다. 컴파일 타임 코드(`const`
+초기식, `#{...}`, `#` 문)는 실행 전처럼 돌고(`meta.log`가 출력됨) `https://` import는 받아서 캐시한다. stdin은 읽지 않는다(`/dev/stdin`을
+넘긴다). Debug 빌드에서도 Zig error return trace 없이 오류 요약만 낸다. `cyber compile`도 실행하지 않지만 바이트코드를 출력하므로, 스크립트 · 편집기 · 코딩 에이전트의 확인에는 `check`를
+쓴다(`docs/decisions/project_agent_skill.md`의 1단계). 확장자 없는 스크립트 `check`는 `cyber ./check`로 실행한다.

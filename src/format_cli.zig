@@ -128,7 +128,7 @@ fn formatPath(state: *State, path: []const u8) !void {
         }
         files.deinit(state.alloc);
     }
-    try collectFiles(state, path, &files);
+    try collectFiles(state.alloc, path, &files, &state.num_failed);
     std.mem.sort([]const u8, files.items, {}, lessThan);
 
     for (files.items) |file| {
@@ -145,12 +145,12 @@ fn skipDir(name: []const u8) bool {
     return std.mem.eql(u8, name, "zig-out") or std.mem.eql(u8, name, "node_modules");
 }
 
-/// Appends the `.cy` files below `dir_path`. An unreadable directory is reported and skipped,
-/// the rest of the tree is still searched. Symbolic links are not followed.
-fn collectFiles(state: *State, dir_path: []const u8, files: *std.ArrayList([]const u8)) !void {
+/// Appends the `.cy` files below `dir_path`. An unreadable directory is reported and counted in `num_failed`,
+/// the rest of the tree is still searched. Symbolic links are not followed. `cyber check` searches the same way.
+pub fn collectFiles(alloc: std.mem.Allocator, dir_path: []const u8, files: *std.ArrayList([]const u8), num_failed: *u32) !void {
     const io = stdx.io();
     var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch |err| {
-        reportIoError(state, dir_path, err);
+        reportPathError(dir_path, err, num_failed);
         return;
     };
     defer dir.close(io);
@@ -158,30 +158,30 @@ fn collectFiles(state: *State, dir_path: []const u8, files: *std.ArrayList([]con
     var subdirs: std.ArrayList([]const u8) = .empty;
     defer {
         for (subdirs.items) |subdir| {
-            state.alloc.free(subdir);
+            alloc.free(subdir);
         }
-        subdirs.deinit(state.alloc);
+        subdirs.deinit(alloc);
     }
 
     var iter = dir.iterate();
     while (true) {
         const entry = (iter.next(io) catch |err| {
-            reportIoError(state, dir_path, err);
+            reportPathError(dir_path, err, num_failed);
             break;
         }) orelse break;
         switch (entry.kind) {
             .file => {
                 if (std.mem.endsWith(u8, entry.name, ".cy")) {
-                    const file = try std.fs.path.join(state.alloc, &.{ dir_path, entry.name });
-                    errdefer state.alloc.free(file);
-                    try files.append(state.alloc, file);
+                    const file = try std.fs.path.join(alloc, &.{ dir_path, entry.name });
+                    errdefer alloc.free(file);
+                    try files.append(alloc, file);
                 }
             },
             .directory => {
                 if (!skipDir(entry.name)) {
-                    const subdir = try std.fs.path.join(state.alloc, &.{ dir_path, entry.name });
-                    errdefer state.alloc.free(subdir);
-                    try subdirs.append(state.alloc, subdir);
+                    const subdir = try std.fs.path.join(alloc, &.{ dir_path, entry.name });
+                    errdefer alloc.free(subdir);
+                    try subdirs.append(alloc, subdir);
                 }
             },
             else => {},
@@ -189,16 +189,21 @@ fn collectFiles(state: *State, dir_path: []const u8, files: *std.ArrayList([]con
     }
     // Recurse after the iteration so that only one directory handle is open per level at a time.
     for (subdirs.items) |subdir| {
-        try collectFiles(state, subdir, files);
+        try collectFiles(alloc, subdir, files, num_failed);
     }
 }
 
 fn reportIoError(state: *State, path: []const u8, err: anyerror) void {
-    std.debug.print("{s}: error: {s}\n", .{ path, @errorName(err) });
-    state.num_failed += 1;
+    reportPathError(path, err, &state.num_failed);
 }
 
-fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+/// Prints `path: error: Name` and counts the failure.
+pub fn reportPathError(path: []const u8, err: anyerror, num_failed: *u32) void {
+    std.debug.print("{s}: error: {s}\n", .{ path, @errorName(err) });
+    num_failed.* += 1;
+}
+
+pub fn lessThan(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.lessThan(u8, a, b);
 }
 

@@ -10368,6 +10368,7 @@ A value made in Cyber has its padding zeroed: the bytes that no field covers (af
 # CLI.
 
 * [Run program.](#run-program)
+* [Check source.](#check-source)
 * [Help.](#help)
 * [REPL.](#repl)
 * [Format source.](#format-source)
@@ -10382,6 +10383,19 @@ When given the main source file, `cyber` will compile and run a program in a VM:
 cyber main.cy
 cyber path/to/main.cy
 ```
+
+## Check source.
+`cyber check` compiles files and the modules they import without running the program, and prints the compile errors in the same form as a run. Nothing else is printed when every file compiles:
+```bash
+cyber check main.cy          # Check one file.
+cyber check src tools        # Check every `.cy` file under the directories.
+```
+
+Compile-time code still runs, as it does before a run: `const` initializers, `#{...}` and `#` statements, so `meta.log` prints, and a `use` of an `https://` URL downloads the module into the cache. Check code you do not trust as you would run it.
+
+Each file is compiled on its own as a main file, so a directory of modules is checked module by module, and a file that is named twice is checked once. A directory is searched like `cyber fmt` searches (see [Format source.](#format-source)). A named file is checked whatever its extension. Reading stdin is not supported: pass `/dev/stdin`. The exit code is 1 when a file does not compile or can not be read, or when a directory has no `.cy` file, and 2 for a wrong argument. A script named `check` without an extension is run as `cyber ./check`.
+
+`cyber compile` also compiles without running, but it prints the bytecode. `cyber check` is meant for scripts, editors and coding agents that only need to know whether the code compiles.
 
 ## Help.
 To see more options and commands, print the help screen:

@@ -11,11 +11,13 @@ const os_mod = @import("std/os.zig");
 const fmt = @import("fmt.zig");
 const format_cli = @import("format_cli.zig");
 const doc_cli = @import("doc_cli.zig");
+const check_cli = @import("check_cli.zig");
 const is_wasi = builtin.target.os.tag == .wasi;
 
 test {
     std.testing.refAllDecls(cli);
     _ = doc_cli;
+    _ = check_cli;
 }
 
 var verbose = false;
@@ -95,6 +97,11 @@ pub fn main(init: std.process.Init.Minimal) !void {
                     cmd = .fmt;
                     i += 1;
                     break;
+                } else if (std.mem.eql(u8, arg, "check")) {
+                    // The rest of the arguments belong to `cyber check`.
+                    cmd = .check;
+                    i += 1;
+                    break;
                 } else if (std.mem.eql(u8, arg, "doc")) {
                     // The rest of the arguments belong to `cyber doc`.
                     cmd = .doc;
@@ -136,6 +143,12 @@ pub fn main(init: std.process.Init.Minimal) !void {
                 exit(code);
             }
         },
+        .check => {
+            const code = try check_cli.main(alloc, args[@min(i, args.len)..], stderrTakesColor(alloc));
+            if (code != 0) {
+                exit(code);
+            }
+        },
         .doc => {
             const code = try doc_cli.main(alloc, args[@min(i, args.len)..], c.version());
             if (code != 0) {
@@ -165,6 +178,7 @@ const Command = enum {
     eval,
     compile,
     fmt,
+    check,
     doc,
     help,
     version,
@@ -424,6 +438,7 @@ fn help() void {
         \\  cyber                   Run the REPL.
         \\  cyber [source]          Compile and run.
         \\  cyber compile [source]  Compile and dump the code.
+        \\  cyber check path...     Compile without running and print the errors. See `cyber check --help`.
         \\  cyber fmt [path...]     Reformat source files in place. See `cyber fmt --help`.
         \\  cyber doc [topic]       Print the manual. `cyber doc --for-agents` prints a guide for agents.
         \\  cyber help              Print usage.

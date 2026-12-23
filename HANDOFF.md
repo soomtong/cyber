@@ -16,6 +16,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 상태
 
+- 에이전트 스킬(2026-12-23, 브랜치 `worktree-agent-skills-plan`): 계획은 `project_agent_skill.md`(방향 C', 이름 `cyber-lang`).
+  1단계 `cyber check`(`src/check_cli.zig`) 구현. 다음은 2단계(안내에 "Write this, not that" 절, 오류 문구 behavior 케이스).
+  tars-agent에는 안내에 `cyber check` 줄이 생긴 것만 알리면 된다(호스트 우선 규칙). cyber.nvim은 CLI 연동이 없어 해당 없음
 - tars-agent는 0.5.13으로 올림(0.5.14로는 아직)(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
   `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):

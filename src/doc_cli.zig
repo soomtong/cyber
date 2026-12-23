@@ -615,6 +615,116 @@ test "doc: every example of the guide for agents runs." {
     try t.expectEqual(@as(usize, 0), failed);
 }
 
+/// The `##` section of the guide for agents that starts with `title`, without its heading line.
+fn guideSection(title: []const u8) []const u8 {
+    var buf: [128]u8 = undefined;
+    const heading = std.fmt.bufPrint(&buf, "\n## {s}\n", .{title}) catch unreachable;
+    const start = (std.mem.indexOf(u8, agents_md, heading) orelse return "") + heading.len;
+    const end = std.mem.indexOfPos(u8, agents_md, start, "\n## ") orelse agents_md.len;
+    return agents_md[start..end];
+}
+
+/// Appends the quoted error messages of a line: a `'` that starts a word, outside backticks, up to the `'` that ends
+/// one. Backticks inside the quote belong to the message. The part before a `...` is kept, the rest of a message is
+/// not known.
+fn appendQuotes(alloc: std.mem.Allocator, line: []const u8, quotes: *std.ArrayList([]const u8)) !void {
+    var in_code = false;
+    var i: usize = 0;
+    while (i < line.len) : (i += 1) {
+        const ch = line[i];
+        if (ch == '`') {
+            in_code = !in_code;
+            continue;
+        }
+        if (in_code or ch != '\'') continue;
+        if (i > 0 and line[i - 1] != ' ' and line[i - 1] != '(') continue;
+        // The closing quote is followed by the end, a space or punctuation.
+        var j = i + 1;
+        const end = while (j < line.len) : (j += 1) {
+            if (line[j] == '\'' and (j + 1 == line.len or std.mem.indexOfScalar(u8, " .,;:)", line[j + 1]) != null)) break j;
+        } else return error.UnclosedQuote;
+        var msg = line[i + 1 .. end];
+        if (std.mem.indexOf(u8, msg, "...")) |dots| {
+            msg = std.mem.trimEnd(u8, msg[0..dots], " ");
+        }
+        // An empty quote is the start of every message and would match anything.
+        if (msg.len == 0) return error.EmptyQuote;
+        try quotes.append(alloc, msg);
+        i = end;
+    }
+}
+
+test "doc: every error that the guide quotes has a case." {
+    // The quoted errors of "Write this, not that" and "Errors whose message does not say the fix". Only list items
+    // and the line of runtime panics: the text around them quotes parts of messages as examples.
+    var quotes: std.ArrayList([]const u8) = .empty;
+    defer quotes.deinit(t.allocator);
+    for ([_][]const u8{ "Write this, not that", "Errors whose message does not say the fix" }) |title| {
+        const section = guideSection(title);
+        try t.expect(section.len > 0);
+        var lines = std.mem.splitScalar(u8, section, '\n');
+        while (lines.next()) |line| {
+            if (std.mem.startsWith(u8, line, "- ") or std.mem.startsWith(u8, line, "Runtime panics:")) {
+                try appendQuotes(t.allocator, line, &quotes);
+            }
+        }
+    }
+    try t.expect(quotes.items.len >= 25);
+
+    // The first line of the expected error of each case in src/test/agent_guide, without `CompileError: `.
+    const io = stdx.io();
+    const registry = try std.Io.Dir.cwd().readFileAlloc(io, "src/behavior_test.zig", t.allocator, .limited(1 << 24));
+    defer t.allocator.free(registry);
+    var dir = try std.Io.Dir.cwd().openDir(io, "src/test/agent_guide", .{ .iterate = true });
+    defer dir.close(io);
+    var messages: std.ArrayList([]u8) = .empty;
+    defer {
+        for (messages.items) |msg| t.allocator.free(msg);
+        messages.deinit(t.allocator);
+    }
+    var iter = dir.iterate();
+    while (try iter.next(io)) |entry| {
+        if (!std.mem.endsWith(u8, entry.name, ".cy")) continue;
+        var buf: [128]u8 = undefined;
+        const reg = try std.fmt.bufPrint(&buf, "run.case(\"agent_guide/{s}\");", .{entry.name});
+        if (std.mem.indexOf(u8, registry, reg) == null) {
+            std.debug.print("src/test/agent_guide/{s} is not in src/behavior_test.zig, so its error is not checked.\n", .{entry.name});
+            return error.UnregisteredCase;
+        }
+        const src = try dir.readFileAlloc(io, entry.name, t.allocator, .limited(1 << 20));
+        defer t.allocator.free(src);
+        const at = (std.mem.indexOf(u8, src, "--cytest:") orelse return error.MissingTestDefinition);
+        var case_lines = std.mem.splitScalar(u8, src[at..], '\n');
+        _ = case_lines.next();
+        var first = case_lines.next() orelse return error.MissingTestDefinition;
+        first = std.mem.trimStart(u8, first, "-");
+        for ([_][]const u8{ "CompileError: ", "ParseError: ", "panic: " }) |kind| {
+            if (std.mem.startsWith(u8, first, kind)) first = first[kind.len..];
+        }
+        try messages.append(t.allocator, try t.allocator.dupe(u8, first));
+    }
+
+    var missing: usize = 0;
+    for (quotes.items) |quote| {
+        for (messages.items) |msg| {
+            if (std.mem.startsWith(u8, msg, quote)) break;
+        } else {
+            std.debug.print("docs/agent-guide.md quotes '{s}', but no case in src/test/agent_guide gives that error.\n", .{quote});
+            missing += 1;
+        }
+    }
+    // A case that the guide no longer quotes is left over.
+    for (messages.items) |msg| {
+        for (quotes.items) |quote| {
+            if (std.mem.startsWith(u8, msg, quote)) break;
+        } else {
+            std.debug.print("A case in src/test/agent_guide gives '{s}', which docs/agent-guide.md does not quote.\n", .{msg});
+            missing += 1;
+        }
+    }
+    try t.expectEqual(@as(usize, 0), missing);
+}
+
 test "doc: --api prints a module of the embedded api.json." {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(t.allocator);

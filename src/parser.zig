@@ -2760,6 +2760,10 @@ pub const Parser = struct {
             return self.reportError("Expected `:` or `|x|:`. A `for` loop is written `for xs |x|:` or `for 0..n |i|:`, not `for x in xs:`.", &.{});
         }
         if (token.tag() == .comma) {
+            // `for i, x in enumerate(xs):` from Python: the comma follows the first name.
+            if (self.tokenAt(self.next_pos + 1).tag() == .ident and self.isIdentText(self.tokenAt(self.next_pos + 2), "in")) {
+                return self.reportError("Expected `:` or `|x|:`. The index and the value are written `for xs |i, x|:`, not `for i, x in enumerate(xs):`.", &.{});
+            }
             return self.reportError("Expected `:` or `|x|:`. To loop over values, put them in a list literal: `for {a, b} |x|:`.", &.{});
         }
         return self.reportError("Expected :.", &.{});
@@ -2790,6 +2794,18 @@ pub const Parser = struct {
         return self.reportErrorAtSrc("A `for` loop has no `in`. The values come first and the name goes in `|x|`: `for {} {}:`.", &.{v(values), v(capture)}, token.pos());
     }
 
+    /// Whether the identifier `text` is on the line from the token index `from` to the line end.
+    fn findIdentOnLine(self: *Parser, from: u32, text: []const u8) bool {
+        var i = from;
+        while (i < self.tokens.len) : (i += 1) {
+            switch (self.tokens[i].tag()) {
+                .new_line, .null => return false,
+                else => if (self.isIdentText(self.tokens[i], text)) return true,
+            }
+        }
+        return false;
+    }
+
     /// The token index of the first `=` from `from` to the line end.
     fn findEqualOnLine(self: *Parser, from: u32) ?u32 {
         var i = from;
@@ -2811,6 +2827,39 @@ pub const Parser = struct {
             if (std.mem.eql(u8, name, kw)) return true;
         }
         return false;
+    }
+
+    /// `my x = 1` or `dyn x = 1` of older Cyber, not a typed declaration of a variable named `my` or `dyn`
+    /// (`dyn str = 'a'`): the second name is not a builtin type and does not start with a capital letter.
+    fn isOldCyberDecl(name: []const u8, second: []const u8) bool {
+        if (!std.mem.eql(u8, name, "my") and !std.mem.eql(u8, name, "dyn")) return false;
+        if (second.len == 0 or std.ascii.isUpper(second[0])) return false;
+        const types = [_][]const u8{ "int", "float", "str", "bool", "byte", "symbol", "void", "i8", "i16", "i32", "i64", "r8", "r16", "r32", "r64", "f32", "f64" };
+        for (types) |ty| {
+            if (std.mem.eql(u8, second, ty)) return false;
+        }
+        return true;
+    }
+
+    /// The fix for a statement keyword of another language or of older Cyber at the start of a statement:
+    /// `def f(x):`, `class P:`, `import os`, `raise E()`, `throw error.X`, `match x:`.
+    fn foreignStmtHint(name: []const u8) ?[]const u8 {
+        const Hint = struct { []const u8, []const u8 };
+        const hints = [_]Hint{
+            .{ "def", "Cyber has no `def`. Declare a function with `fn name(a int) -> int:`." },
+            .{ "func", "Cyber has no `func`. Declare a function with `fn name(a int) -> int:`." },
+            .{ "function", "Cyber has no `function`. Declare a function with `fn name(a int) -> int:`." },
+            .{ "class", "Cyber has no `class`. Declare a type with `type Name:` and fields such as `name str` below it." },
+            .{ "import", "Cyber has no `import`. Write `use name`, or `use name 'file.cy'` for a file." },
+            .{ "from", "Cyber has no `from ... import`. Write `use name`, or `use name 'file.cy'` for a file." },
+            .{ "raise", "Cyber has no `raise`. Return a failure with `return error.Name` from a function that returns `!T`." },
+            .{ "throw", "Cyber has no `throw`. Return a failure with `return error.Name` from a function that returns `!T`." },
+            .{ "match", "Cyber has no `match`. Write `switch x:` with a `case value:` line for each case." },
+        };
+        for (hints) |hint| {
+            if (std.mem.eql(u8, name, hint[0])) return hint[1];
+        }
+        return null;
     }
 
     /// `let x = 1`, `let x: int = 1`, `let mut x = 1`. `kw_pos` is the token index of the first keyword.
@@ -2897,6 +2946,10 @@ pub const Parser = struct {
         const name_tok = self.tokens[name_pos];
         const name = src[name_tok.pos()..name_tok.data.end];
         if (isForeignDeclKeyword(name)) {
+            return self.reportForeignDeclError(name_pos);
+        }
+        const second_tok = self.tokens[type_pos];
+        if (second_tok.tag() == .ident and isOldCyberDecl(name, src[second_tok.pos()..second_tok.data.end])) {
             return self.reportForeignDeclError(name_pos);
         }
         const eq_pos = self.findEqualOnLine(type_pos) orelse {
@@ -5859,6 +5912,16 @@ pub const Parser = struct {
         }
 
         if (!is_assign_stmt) {
+            if (expr.type() == .ident and (self.peek().tag() == .ident or self.peek().tag() == .error_k)) {
+                // `def f(x):`, `import os`, `throw error.X`: two names in a row are never a statement of Cyber.
+                const expr_name = self.ast.src[self.tokens[start].pos()..self.tokens[start].data.end];
+                if (foreignStmtHint(expr_name)) |hint| {
+                    // `from` is a common name: only `from x import y` gets the hint.
+                    if (!std.mem.eql(u8, expr_name, "from") or self.findIdentOnLine(self.next_pos, "import")) {
+                        return self.reportErrorAtSrc("{}", &.{v(hint)}, self.tokens[start].pos());
+                    }
+                }
+            }
             if (expr.type() == .ident and self.peek().tag() == .ident) {
                 // `in_s str = ''` without `var`, or `let x` from another language.
                 const expr_name = self.ast.src[self.tokens[start].pos()..self.tokens[start].data.end];

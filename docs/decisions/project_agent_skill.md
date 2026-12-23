@@ -207,6 +207,11 @@ finish gate에 "실행하지 않고 컴파일만"이 필요하다. `cyber check 
 1. `cyber check`: 선행 작업. finish gate가 여기에 달려 있다.
 2. 안내 고쳐 쓰기: `agent-guide.md`에 "Write this, not that" 절, 확인 단계 정리, 상호 참조 정리. 오류 behavior 케이스
    `src/test/agent_guide/`와 문구 대조 검사. 이 단계만으로 `--for-agents` 사용자가 득을 본다.
+   2026-12-23 끝. 표 대신 목록으로 썼다(표 칸 안의 `|`가 `for xs |x|:`를 깨기 때문). 문구를 모으다 고칠 길을 말하지 않는 오류가
+   여럿 나와 파서에 힌트를 더했다: `def` · `func` · `function` · `class` · `import` · `from` · `raise` · `throw` · `match`로 시작하는
+   문장, 옛 Cyber의 `my` · `dyn` 선언(전에는 `var my x = 1`로 쓰라는 틀린 힌트). 케이스는 안내용 28개(`src/test/agent_guide/`)와
+   파서 힌트용 12개(`src/test/syntax/foreign_*`, `for_enumerate_error.cy`). 새 절은 "Differences from Python"과 15개 남짓
+   겹친다. 4단계에서 SKILL.md와 `references/python.md`로 나눌 때 Differences 쪽을 새 절에 없는 항목만 남기게 줄인다.
 3. 스파이크: `docs/agent-skill.md`를 쓰고 손으로 SKILL.md를 만들어 Claude Code · opencode에서 자동 진입을 시험한다.
    description 문구를 여기서 정한다.
 4. 내보내기: `cyber doc --skill [dir]`, 분배 표, 덮어쓰기 규칙, 버전 치환, 커밋 사본 비교 테스트. `skills/cyber-lang/SKILL.md` 커밋.

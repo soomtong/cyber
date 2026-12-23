@@ -85,3 +85,31 @@ borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인�
 초기식, `#{...}`, `#` 문)는 실행 전처럼 돌고(`meta.log`가 출력됨) `https://` import는 받아서 캐시한다. stdin은 읽지 않는다(`/dev/stdin`을
 넘긴다). Debug 빌드에서도 Zig error return trace 없이 오류 요약만 낸다. `cyber compile`도 실행하지 않지만 바이트코드를 출력하므로, 스크립트 · 편집기 · 코딩 에이전트의 확인에는 `check`를
 쓴다(`docs/decisions/project_agent_skill.md`의 1단계). 확장자 없는 스크립트 `check`는 `cyber ./check`로 실행한다.
+
+## 다른 언어의 키워드에 고칠 길을 말하는 오류
+
+문장 첫머리에서 다른 언어나 옛 Cyber의 키워드 뒤에 이름이 오면 고칠 길을 말한다. 전에는 대부분 'Expected end of line or file. Got
+ident.'였다.
+
+- `def f(x):`, `func f():`, `function f():`: 'Cyber has no `def`. Declare a function with `fn name(a int) -> int:`.'
+- `class P:`: 'Cyber has no `class`. Declare a type with `type Name:` and fields such as `name str` below it.'
+- `import os`, `from os import path`: 'Cyber has no `import`. Write `use name`, or `use name 'file.cy'` for a file.'
+- `raise E()`, `throw error.X`: 'Cyber has no `raise`. Return a failure with `return error.Name` from a function that returns `!T`.'
+  (`throw`면 'Cyber has no `throw`. ...')
+- `match x:`: 'Cyber has no `match`. Write `switch x:` with a `case value:` line for each case.'
+- 옛 Cyber의 `my x = 1`, `dyn x = 1`은 `let`처럼 'Cyber has no `my`. Declare with `x := 1`, or `var x int = 1` for a type.'다. 전에는
+  `my`를 변수 이름, `x`를 타입으로 읽어 'To declare a typed variable, write `var my x = 1`.'라는 틀린 힌트를 냈다. `my` · `dyn`을
+  이름으로 쓰는 것(`dyn := ...`)과, 둘째 이름이 내장 타입이거나 대문자로 시작하는 typed 선언(`dyn str = 'a'`는 'To declare a typed
+  variable, write `var dyn str = 'a'`.')은 그대로다.
+- `for i, x in enumerate(xs):`: 'Expected `:` or `|x|:`. The index and the value are written `for xs |i, x|:`, not `for i, x in
+  enumerate(xs):`.' 전에는 값을 리스트 리터럴에 넣으라는 엉뚱한 힌트였다.
+- `from`은 같은 줄에 `import`가 있을 때만 힌트를 낸다.
+
+문구를 맞춰 보는 호스트는 확인이 필요하다.
+
+## 에이전트 안내: Write this, not that
+
+`cyber doc --for-agents`(`docs/agent-guide.md`)에 "Write this, not that" 절이 생겼다. Python · Rust · JavaScript · 옛 Cyber의 습관마다
+Cyber 형태와, 오류가 고칠 길을 말하지 않을 때 그 첫 줄을 적는다. "Running and checking code"는 쓰는 동안과 끝내기 전으로 나눴다. 안내가
+인용한 오류 문구마다 `src/test/agent_guide/`에 behavior 케이스가 있고, cli 테스트 `doc: every error that the guide quotes has a case.`가
+인용과 케이스가 어긋나면 실패한다(`docs/decisions/project_agent_skill.md`의 2단계).

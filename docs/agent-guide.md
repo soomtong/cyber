@@ -2,18 +2,24 @@
 
 Cyber looks like Python: blocks are made by indentation, statements end at a newline, and `for`, `while`, `if`, `fn`, `use` and `print` feel almost the same. But Cyber is statically typed, has value ownership, and has no exceptions. Do not guess an unfamiliar construct from Python. Check the lists below first, then the manual.
 
-This guide is built into the `cyber` executable, so it matches the version in the first line. Older Cyber syntax in your training data (`my`, `dyn`, `func`, `throw`, `catch`, `'$(x)'`, `#[generator] fn f()`, the symbol literal `@name`) is wrong. Write `generator fn f()` and `symbol.name`. If the guide and the compiler disagree, the compiler is right.
+This guide is built into the `cyber` executable, so it matches that version (`cyber version`). Older Cyber syntax in your training data (`my`, `dyn`, `func`, `throw`, `catch`, `'$(x)'`, `#[generator] fn f()`, the symbol literal `@name`) is wrong. Write `generator fn f()` and `symbol.name`. If the guide and the compiler disagree, the compiler is right.
 
 When Cyber runs inside another program (an embedding host), the host can load fewer modules, add its own modules, and run code without the `cyber` command. If the host's instructions differ from this guide about running code or about modules, follow the host.
 
 ## Running and checking code
 
+While you write:
+
 - `cyber main.cy` compiles and runs a program. A compile error is reported before anything runs, with the file, line and column.
-- `cyber check path...` compiles files (a directory: every `.cy` file below it) without running the program and prints the compile errors. The exit code is 0 when they compile. Compile-time code (`const` initializers, `#{...}`) still runs. Run it before you finish.
-- `cyber fmt path...` rewrites files in one fixed style. `cyber fmt --check path...` writes nothing and exits with 1 when a file would change.
-- `cyber doc <id>` prints a section of the manual. The ids are listed at the end of this guide.
-- For tests, write `use test` and call `test.eq(expected, actual)`. A failed check ends the program with a panic and a non-zero exit code.
 - When you are not sure that a construct or a method exists, run a small file first.
+- `cyber doc <id>` prints a section of the manual, and `cyber doc --list` lists the ids. `cyber doc --api <module>` prints the functions and types of a module.
+- For tests, write `use test` and call `test.eq(expected, actual)`. A failed check ends the program with a panic and a non-zero exit code.
+
+Before you finish:
+
+- `cyber check path...` compiles files (a directory: every `.cy` file below it) without running the program and prints the compile errors. The exit code is 0 when they compile. Compile-time code (`const` initializers, `#{...}`) still runs.
+- `cyber fmt path...` rewrites files in one fixed style. `cyber fmt --check path...` writes nothing and exits with 1 when a file would change.
+- Run the program or its tests once more and check the exit code.
 
 ## Principles
 
@@ -21,8 +27,88 @@ When Cyber runs inside another program (an embedding host), the host can load fe
 - Use heap references `^T`, borrows `&T`, `move`, traits, templates, generators, fibers and `spawn` only when you must.
 - A call that returns `!T` needs `!` before you print or use the value: `print(f()!)`, not `print(f())`.
 - Declare every new variable with `:=` the first time, also inside loops and `if` blocks. `x = ...` only changes a variable that already exists.
-- Call only the methods listed in "Methods that exist", or ones you have checked. Method names are snake_case.
+- Call only the common methods that this guide lists, or ones you have checked with `cyber doc --api`. Method names are snake_case.
 - Most compile errors say how to fix the code. Do what the message says.
+
+## Write this, not that
+
+Habits from Python, Rust, JavaScript and older Cyber, each with the Cyber form. A quoted error is the first line you get for the habit when that line does not say the fix.
+
+- `def f(a, b):` becomes `fn f(a, b int) -> int:`. Parameter types and the return type are required.
+- `class P:` becomes `type P:` with a field per line such as `name str`. A method is `fn (&P) m():`.
+- `import os`, `from os import path` become `use os`. For a file: `use g 'geo.cy'`.
+- `x = 1` for a new variable becomes `x := 1`. `x = 2` only changes a variable that exists.
+- `let mut x = 1`, `var x = 1`, `my x = 1` become `x := 1`, or `var x int = 1` for a type.
+- `elif c:` and `else if c:` become `else c:`.
+- `for x in xs:`, `for i, x in enumerate(xs):`, `for i in range(n):` become `for xs |x|:`, `for xs |i, x|:`, `for 0..n |i|:`.
+- `f"{x}"` and `'$(x)'` become `'%{x}'` (`f"{x}"` in a call: 'Expected closing parenthesis.'; `'$(x)'` is no error and prints `$(x)`).
+- `a if c else b` and `c ? a : b` become `if (c) a else b` (`a if c else b`: 'Expected end of line or file. Got ...'; `c ? a : b`: 'Expected `else`.').
+- `x in xs` becomes `xs.contains(x)` (in a call: 'Expected closing parenthesis.').
+- `len(xs)` becomes `xs.len()` ('Undeclared variable `len`.').
+- `[1, 2, 3]` becomes `{1, 2, 3}`, and an empty list `[]int{}`. `{'a': 1}` becomes `Map[str, int]{a=1}`.
+- `print(a, b)` becomes `print('%{a} %{b}')` ('Expected `1` arguments, found `2`, when calling the function `fn print(...)`').
+- `True`, `False`, `None` become `true`, `false`, `none` ('Undeclared variable `True`.').
+- `a && b`, `a || b` become `a and b`, `a or b` ('Can not find the symbol `&&` for `bool`.'). `&&` and `||` are bitwise.
+- `try:` with `except E:` becomes `try:` with `else |e|:`, around calls that end in `!` ('Expected else block.').
+- `raise E()` and `throw error.X` become `return error.Name` in a function that returns `!T`.
+- Rust's `f()?` becomes `f()!` ('Expected `else`.').
+- `match x:` becomes `switch x:` with `case 'A': ...` lines and `else: ...`.
+- `lambda x: x + 1` becomes `fn(x int) -> int => x + 1`, or `|x| x + 1` where the type is known ('Expected end of line or file. Got ...').
+- `# comment` becomes `-- comment`. `x := 1; y := 2` becomes one statement per line ('Expected end of line or file. Got ...').
+- `func f():` becomes `fn f():`. `#[generator] fn f()` becomes `generator fn f()`, and `@name` becomes `symbol.name`.
+
+The Cyber forms together:
+
+~~~cy
+use test
+
+type P:
+    name str
+    age int
+
+fn grade(n int) -> str:
+    if n >= 90:
+        return 'A'
+    else n >= 80:
+        return 'B'
+    else:
+        return 'C'
+
+fn half(n int) -> !int:
+    if n % 2 != 0:
+        return error.Odd
+    return n / 2
+
+xs := {3, 1, 2}
+total := 0
+for xs |i, x|:
+    total += i * x
+for 0..3 |i|:
+    total += i
+test.eq(8, total)
+
+m := Map[str, int]{a=1}
+test.eq(true, xs.contains(2) and m.contains('a'))
+test.eq(3, xs.len())
+p := P{name='Ann', age=3}
+label := if (p.age > 2) 'old' else 'young'
+test.eq('Ann old B', '%{p.name} %{label} %{grade(85)}')
+
+inc := fn(x int) -> int => x + 1
+test.eq(2, inc(1))
+var found ?int = none
+test.eq(true, found == none)
+
+try:
+    test.eq(2, half(4)!)
+    _ = half(3)!
+else |e|:
+    test.eq(error.Odd, e)
+
+switch grade(95):
+    case 'A': print('top')
+    else: print('other')
+~~~
 
 ## Same as Python
 
@@ -400,22 +486,24 @@ test.eq(10, clamp(42, 0, 10))
 
 Most compile errors say how to fix the code, for example 'Did you mean starts_with?', 'Write else cond:, not else if cond:', 'Unwrap it with ! first'. Follow those. The errors below do not, so the cause and the fix are given here. Each line is the first line of the error.
 
-- 'Expected end of line or file. Got ...': `def`, `class`, `lambda x:`, a semicolon. Rewrite in Cyber syntax.
+- 'Expected end of line or file. Got ...': `lambda x:`, `a if c else b`, a semicolon, two statements on one line. Rewrite in Cyber syntax.
 - 'Expected right operand.': `i++`, `10 // 3`, a `//` comment. Write `i += 1`, `/`, `--`.
 - 'Expected `]`.': a list comprehension. Write a `for` loop that appends.
 - 'Expected `,`.' in a function declaration: a default parameter value. Remove it and add an overload.
-- 'Expected closing parenthesis.' in a call: a keyword argument `f(a=1)`. Pass it by position.
+- 'Expected closing parenthesis.' in a call: a keyword argument `f(a=1)`, `x in xs`, `f"{x}"`. Pass arguments by position, write `xs.contains(x)` and `'%{x}'`.
+- 'Expected else block.': `except` after `try:`. Write `else |e|:`.
+- 'Expected `else`.': Rust's `f()?`, or the ternary `c ? a : b`. Write `f()!`, or `if (c) a else b`.
 - 'Expected a target type or at least one element.': an empty `{}`. Write `[]int{}` or `Map[str, int]{}`.
 - 'Expected type `bool`, got `int`.': a truthy condition. Use a comparison.
 - 'Expected type `int`, got `float`.': a float is stored in an int (`i += f`, `var n int = i * 0.5`). An int and a float in one expression give a float. Convert the result with `int(...)`.
 - 'Expected `int`, found `float`.': a float in a bitwise operator (`i && f`, `i << f`). Convert it with `int(f)`.
 - 'Variable `x` is already declared in the block.': repeated `:=`. Write `x = ...`.
 - 'Undeclared variable `x`.' inside a function: an outer local variable. Pass it as a parameter, or use `global`.
-- 'Undeclared variable `abs`.' (also `sum`, `sorted`, `enumerate`, `zip`): a Python builtin. See "Missing features" and write a loop.
+- 'Undeclared variable `abs`.' (also `sum`, `sorted`, `enumerate`, `zip`): a Python builtin that Cyber does not have. Write a loop.
 - 'Can not find the symbol `map` in `[]int`.' (also `filter`): write a loop.
 - 'Expected `1` arguments, found `2`, when calling the function `fn print(...)`': write `print('%{a} %{b}')`.
 - 'Can not find the symbol `&&` for `bool`.': logical AND. Write `and`.
-- 'Cannot copy ..., type implements `NoCopy`.': copying an element of an Array (`x := a[0]`). Borrow it with `&a[0]`, or use `[]T`.
+- 'Cannot copy ..., type implements `NoCopy`.': copying a `NoCopy` element out of an `Array` (`x := a[0]`). Borrow it with `&a[0]`, or use `[]T`.
 - 'Return statement is not allowed in the main block.': a top-level return. Wrap the code in `fn main():`.
 - 'Missing return statement.': some path has no return. Add a return at the end.
 - '`fn` declarations are not allowed here.': a function inside a block. Declare it at the top level.

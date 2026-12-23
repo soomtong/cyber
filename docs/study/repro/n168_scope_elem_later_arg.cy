@@ -1,4 +1,4 @@
--- N-168: a later argument frees what an earlier one borrows through a `scope` call. Reads freed memory.
+-- N-168 (fixed after 0.5.14, now a compile error): a later argument frees what an earlier one borrows through a `scope` call. It read freed memory.
 type E:
     xs []str
 fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}

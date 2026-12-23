@@ -1,4 +1,4 @@
--- N-163 (open): Debug panics with "Retaining untracked heap object" or another invalid read.
+-- N-163 (fixed after 0.5.14, now a compile error): Debug panicked with "Retaining untracked heap object" or another invalid read.
 type Fst trait:
     fn items() -> scope [&]str
     fn opt() -> scope ?[&]str

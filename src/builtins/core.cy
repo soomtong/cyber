@@ -1092,7 +1092,7 @@ fn Float[] :: parse(s str) -> ParseFloatError!Self:
 #[bind] fn atof(x str) -> float
 #[bind] fn atof32(x str) -> f32
 #[bind] fn float_pow(x, y float) -> float
-#[bind] fn float_pow32(x, y float) -> f32
+#[bind] fn float_pow32(x, y f32) -> f32
 #[bind] fn f32_to_f64(x f32) -> float
 #[bind] fn f64_to_f32(x float) -> f32
 #[bind] fn f64_fmt(x float) -> str

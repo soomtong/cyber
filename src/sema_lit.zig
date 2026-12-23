@@ -49,6 +49,125 @@ pub fn numberLit(node: *ast.Node) ?NumberLit {
     }
 }
 
+/// The digits of the value of the integer literal expression `node` (`100 * 3`, `-1`), where an integer narrower than 64
+/// bits or an `r64` is expected. The value is exact: computing it in the expected type would wrap (`b + 100 * 3` of
+/// `b byte`, `100 * 3 / 2`, N-166). The digits then go through the check of a plain literal, so a value that does not fit
+/// is the same error, also a negative one for `Raw[W]`. Null for a literal without an operator, for another type, and for
+/// what only panics when it runs (a division by zero).
+pub fn intLitText(c: *cy.Chunk, node: *ast.Node, target_t: ?*cy.Type, buf: *[48]u8) !?[]const u8 {
+    const int_t = sema_expr.unaryOperandTarget(target_t) orelse return null;
+    if (!isLitTarget(int_t) or !hasLitOp(node, int_t.kind() == .raw) or numberLit(node) != .int) return null;
+    const signed = int_t.kind() == .int;
+    const eval: LitEval = .{ .c = c, .bits = if (signed) int_t.cast(.int).bits else int_t.cast(.raw).bits, .signed = signed };
+    var val = (try eval.value(node, 0)) orelse return null;
+    if (signed and isBitPattern(node) and val >= eval.limit() and val < 2 * eval.limit()) {
+        // The bits of a mask, as for a plain `0xff000000` (`i && (0xff << 24)`, `1 << 31`).
+        val -= 2 * eval.limit();
+    }
+    return std.fmt.bufPrint(buf, "{}", .{val}) catch unreachable;
+}
+
+/// Whether an integer literal expression is fitted to the type (`intLitText`). An `int` computes it as it is.
+pub fn isLitTarget(type_: *cy.Type) bool {
+    return switch (type_.id()) {
+        bt.R8, bt.I8, bt.R16, bt.I16, bt.R32, bt.I32, bt.R64 => true,
+        else => false,
+    };
+}
+
+/// Whether the number literal expression `node` has a binary operator, or with `neg` a `-`. A negative literal of a
+/// signed type has a check of its own.
+fn hasLitOp(node: *ast.Node, neg: bool) bool {
+    var cur = node;
+    while (true) {
+        switch (cur.type()) {
+            .group => cur = cur.cast(.group).child,
+            .unary_expr => {
+                const unary = cur.cast(.unary_expr);
+                if (neg and unary.op == .minus) return true;
+                cur = unary.child;
+            },
+            .binExpr => return true,
+            else => return false,
+        }
+    }
+}
+
+/// Whether the value of the literal expression `node` is made by a bitwise operator that can set the top bit.
+fn isBitPattern(node: *ast.Node) bool {
+    return switch (node.type()) {
+        .group => isBitPattern(node.cast(.group).child),
+        .unary_expr => node.cast(.unary_expr).op == .bitwiseNot,
+        .binExpr => isBitwiseOp(node.cast(.binExpr).op) and node.cast(.binExpr).op != .bitwiseRightShift,
+        else => false,
+    };
+}
+
+/// Computes an integer literal expression exactly. `~` and `>>` work on the bits of the expected type.
+const LitEval = struct {
+    c: *cy.Chunk,
+    /// The width of the expected type.
+    bits: u32,
+    signed: bool,
+
+    /// The first positive value that does not fit.
+    fn limit(self: *const LitEval) i128 {
+        return @as(i128, 1) << @intCast(if (self.signed) self.bits - 1 else self.bits);
+    }
+
+    fn toBits(self: *const LitEval, val: i128) i128 {
+        return val & ((@as(i128, 1) << @intCast(self.bits)) - 1);
+    }
+
+    fn overflow(self: *const LitEval, node: *ast.Node) anyerror {
+        return self.c.reportError("Integer literal does not fit the target type.", node);
+    }
+
+    fn value(self: *const LitEval, node: *ast.Node, depth: usize) anyerror!?i128 {
+        if (depth > 128) return null;
+        const c = self.c;
+        switch (node.type()) {
+            .group => return self.value(node.cast(.group).child, depth + 1),
+            .decLit => return try semaParseInt(c, u64, node.cast(.decLit).value.slice(), 10, node),
+            .hexLit => return try semaParseInt(c, u64, node.cast(.hexLit).asHex(), 16, node),
+            .octLit => return try semaParseInt(c, u64, node.cast(.octLit).asOct(), 8, node),
+            .binLit => return try semaParseInt(c, u64, node.cast(.binLit).asBin(), 2, node),
+            .unary_expr => {
+                const unary = node.cast(.unary_expr);
+                const val = (try self.value(unary.child, depth + 1)) orelse return null;
+                if (unary.op == .bitwiseNot) {
+                    // `~15 / 16` of a `byte` is 240 / 16. The operand of a signed type can be a bit pattern too.
+                    if (val >= @as(i128, 1) << @intCast(self.bits)) return self.overflow(unary.child);
+                    return if (~val < -self.limit() or (~val < 0 and !self.signed)) self.toBits(~val) else ~val;
+                }
+                return std.math.negate(val) catch return self.overflow(node);
+            },
+            .binExpr => {
+                const bin = node.cast(.binExpr);
+                const l = (try self.value(bin.left, depth + 1)) orelse return null;
+                const r = (try self.value(bin.right, depth + 1)) orelse return null;
+                return switch (bin.op) {
+                    .plus => std.math.add(i128, l, r) catch return self.overflow(node),
+                    .minus => std.math.sub(i128, l, r) catch return self.overflow(node),
+                    .star => std.math.mul(i128, l, r) catch return self.overflow(node),
+                    .slash => if (r == 0) null else std.math.divTrunc(i128, l, r) catch return self.overflow(node),
+                    .percent => if (r == 0) null else if (r == -1) 0 else @rem(l, r),
+                    .pow => if (r < 0) null else cy.cte.evalIntPow(i128, l, r) orelse return self.overflow(node),
+                    .bitwiseAnd => l & r,
+                    .bitwiseOr => l | r,
+                    .bitwiseXor => l ^ r,
+                    .bitwiseLeftShift => if (r < 0 or r > 63) null else
+                        std.math.shlExact(i128, l, @intCast(r)) catch return self.overflow(node),
+                    .bitwiseRightShift => if (r < 0 or r > 63) null else
+                        (if (l < 0) self.toBits(l) else l) >> @intCast(r),
+                    else => null,
+                };
+            },
+            else => return null,
+        }
+    }
+};
+
 pub fn isBitwiseOp(op: cy.BinaryExprOp) bool {
     return switch (op) {
         .bitwiseAnd, .bitwiseOr, .bitwiseXor, .bitwiseLeftShift, .bitwiseRightShift => true,

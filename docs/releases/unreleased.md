@@ -25,6 +25,17 @@ borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인�
 해제된 메모리를 읽을 수 있었다. 이제 `^T`면 panic으로 막고 `^Dyn[T]`면 컴파일 오류다. 필드의 빌림을 담은 지역을 거친 반환
 (`p := &self.d; return go(p.*)`)도 `go(self.d)`처럼 컴파일 오류다.
 
+`scope` 호출의 결과를 쓰는 나머지 길에서도 해제된 메모리를 읽을 수 있었다(findings N-161 ~ N-165, N-167, N-168). 이제 막는다.
+
+- `!`의 payload나 구조체 필드로 꺼낸 빌림을 담은 지역(`s := h.res()!`, `k := rw(d).p`), 그것을 받는 호출, 값이나 `&^T`로 받은
+  참조의 결과를 도는 루프(`for go(d) |x|`)는 다른 이름으로 바꾸는 순간 panic한다.
+- 표시할 수 없는 호출 뒤에 스크립트 코드를 부르는 인덱스 · 인자(`go(d)[f()]`, `two(&go(d)[0], f())`, `r.rows.span()[f()]`,
+  `(if (c) d.its() else e)[f()]`)는 'A value borrows `d` behind a reference, and a later index or argument could change the place before the
+  borrow is used. ...' 컴파일 오류다. 상관없는 것을 바꾸는 `f`도 거부되니 앞 문장에서 계산한다. 메서드(`d.its()[f()]`)는 그대로 된다.
+- `scope d ^Dyn[T]` 함수에 임시 값을 넘기거나(`god(mk())`) 도는 중에 그 참조를 다시 대입하면(`for god(d) |x|: d = ...`) 해제된 메모리를
+  읽었다. 이제 부르는 쪽이 객체를 붙잡아 맞는 값을 낸다.
+- `for d.its()[swap(&&d)..] |x|`처럼 뒤 인덱스가 지역을 배타로 빌리는 것, 다른 참조 뒤의 빌림 반환(`return self.h.res()!`)도 컴파일 오류다.
+
 ## 숫자 리터럴만의 식 (findings N-150 ~ N-152)
 
 `7 / 2`가 자리에 따라 3이나 3.5가 됐다. 항이나 overload 선언의 순서를 바꾸거나 `const`에 담으면 오류 없이 값이 달라졌다. 이제 숫자
@@ -37,6 +48,18 @@ borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인�
   `7.0 / 2`로 적는다.
 - `f32` 앞의 float 리터럴도 `f32`다. `0.5 * g`는 `g * 0.5`처럼 `f32`이고 `0.1 == g`는 `g == 0.1`과 같다.
 - `const`가 런타임의 암시적 수 변환을 한다. `int`를 `float`로 반환하는 함수를 `const`에서 부를 수 있다.
+
+## 정수 리터럴 식과 `const` (finding N-166)
+
+`b`가 `byte` 5일 때 `b + 100 * 3`이 조용히 49가 되고 `100 * 3 + b`는 305였다. `2 + b`는 런타임에 `byte`, `const`에서 `int`였다. 이제 정수
+리터럴만의 식은 정확히 계산한 뒤 대상 타입(선언, 매개변수, 연산 상대)에 맞추고, 들어가지 않으면
+'Integer literal does not fit the target type.' 컴파일 오류다. 리터럴이 어느 쪽에 있든, `const`든 같다.
+
+- `var b byte = 100 * 3`은 44였다가 오류, `100 * 3 / 2`는 150이다. `const A byte = 200 + 50`도 된다.
+- `100 * 3 + b`는 오류다. `100 * 3 + int(b)`로 적는다. `10 * 20 + b`는 `int`에서 `byte`가 됐다.
+- raw 타입에 음수 리터럴을 쓰면 오류다: `b + -2`(→ `b - 2`), `u < -1`(`true`였다), `r64(-1)` · `u || -1`(→ `~0`).
+- `const`는 변수 · 상수가 섞인 식에서도 런타임과 같은 타입과 값을 낸다.
+- `f32`의 `**`가 1.0이나 0.0을 내던 것을 고쳤다. `2.5 ** 2`는 6.25다.
 
 ## 언어 서버
 

@@ -53,7 +53,7 @@
 - [enum_cases](project_enum_cases.md) — `E.cases()`: enum의 모든 case
 - [enum_from_name](project_enum_from_name.md) — `E.from_name`, 키워드 case, 시간 타입의 `Display`
 - [sigils](project_sigils.md) — `#` · `@` 표기의 경계
-- [number_operands](project_number_operands.md) — 수 피연산자의 대칭 변환
+- [number_operands](project_number_operands.md) — 수 피연산자의 대칭 변환, 리터럴 식은 대상 타입, `const`는 런타임과 같은 값
 - [int_overflow](project_int_overflow.md) — 정수 넘침: 부호 있는 산술은 panic
 
 ## 문법 · 제어 흐름

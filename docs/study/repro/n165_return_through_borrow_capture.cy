@@ -1,4 +1,4 @@
--- N-165 (open): Debug panics with "Retaining untracked heap object" or another invalid read.
+-- N-165 (fixed after 0.5.14, now a compile error): Debug panicked with "Retaining untracked heap object" or another invalid read.
 type H:
     xs []str
 fn (scope &H) items() -> scope [&]str:

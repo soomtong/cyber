@@ -868,6 +868,14 @@ const ArgBorrows = struct {
         const res = self.results[idx];
         if (!sema_borrow.isHeldBorrowType(res.type)) return;
         const owner = self.owners[idx] orelse sema_borrow.borrowOwner(c, res) orelse return;
+        // A receiver that a `scope` call returned (`l.span()[grow(&&l)]`, N-163) was made before the other arguments:
+        // unlike a place, it does not see their changes.
+        if (receiver) {
+            if (cy.sema_alias.scopeCallSource(c, res.ir)) |src| {
+                const src_owner = sema_borrow.borrowOwnerOf(c, src.data.value.parent_local.?);
+                try sema_borrow.holdBorrow(c, src, src_owner, false, self.nodes[idx]);
+            }
+        }
         try sema_borrow.holdBorrow(c, res, owner, receiver, self.nodes[idx]);
         // The other owners that it notes (`if c: &y else &a[0]`) are held whole.
         var k: u32 = self.pending_start[idx];

@@ -139,6 +139,20 @@ fn clonePlace2(c: *cy.Chunk, expr: *ir.Expr, unsubst: bool) anyerror!*ir.Expr {
             .tag = expr.cast(.unwrap_addr).tag,
         }),
         .address_of => c.ir.newExpr(.address_of, expr.type, node, .{ .expr = try clonePlace2(c, expr.cast(.address_of).expr, unsubst) }),
+        .call => {
+            // An element of a list or a map in a `plainPath` (`gob(&es[0])`, `gob(&m['a'])`).
+            var data = expr.cast(.call).*;
+            if (!builtinIndex(c, data.func)) return error.Unexpected;
+            const args = try c.ir.allocArray(*ir.Expr, data.numArgs);
+            for (args, data.args[0..data.numArgs]) |*arg, src| {
+                arg.* = switch (src.code) {
+                    .const8, .const16, .const32, .const64, .string => src,
+                    else => try clonePlace2(c, src, unsubst),
+                };
+            }
+            data.args = args.ptr;
+            return c.ir.newExpr(.call, expr.type, node, data);
+        },
         else => error.Unexpected,
     };
 }
@@ -195,6 +209,9 @@ fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
             .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
             .address_of => cur = cur.cast(.address_of).expr,
             .deref => cur = cur.cast(.deref).expr,
+            // The payload of a result (`d.res()!`, N-161).
+            .case => cur = cur.cast(.case).child,
+            .call_trait => return if (cur.type.info.borrow_only) cur else null,
             .call => {
                 const call = cur.cast(.call);
                 if (call.numArgs == 0) return null;
@@ -209,12 +226,9 @@ fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
             },
             .local => {
                 const src = tempSrc(c, cur) orelse return null;
-                // A copy of another hidden local (`Chunk.alias_temp_src`).
-                if (src.code == .local) {
-                    cur = src;
-                    continue;
-                }
-                return src;
+                if (src.code == .call or src.code == .call_trait) return src;
+                // A copy of another hidden local, a part of one, or a borrow of the one that holds a result.
+                cur = src;
             },
             else => return null,
         }
@@ -225,6 +239,33 @@ fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
 /// (`Chunk.alias_temp_src`).
 pub fn tempCallOf(c: *cy.Chunk, local: *ir.Expr) ?*ir.Expr {
     return tempSrc(c, local);
+}
+
+/// The `scope` argument whose borrow the result of `call` is, or null.
+fn scopeArgOf(call: *ir.Expr) ?*ir.Expr {
+    if (call.code == .call_trait) {
+        const c_ = call.cast(.call_trait);
+        if (c_.scope_idx == cy.NullU8 or c_.scope_idx == 0) return c_.trait;
+        return if (c_.scope_idx < c_.nargs) c_.args[c_.scope_idx] else null;
+    }
+    const c_ = call.cast(.call);
+    const idx = c_.func.sig.scope_param_idx;
+    return if (idx != cy.NullU8 and idx < c_.numArgs) c_.args[idx] else null;
+}
+
+/// When the borrow `expr` is, or is read out of, the result of a `scope` call (`l.span()`, `d.res()![0]`): the innermost
+/// such call as a value that borrows from the local it reads. Null when it is not, or when no local is read.
+pub fn scopeCallSource(c: *cy.Chunk, expr: *ir.Expr) ?sema.ExprResult {
+    var cur = expr;
+    var last: ?*ir.Expr = null;
+    while (tempCallUnder(c, cur)) |call| {
+        last = call;
+        cur = scopeArgOf(call) orelse break;
+    }
+    const id = sourceLocal(c, cur) orelse return null;
+    var res = sema.ExprResult.init2(last orelse return null);
+    res.data.value.parent_local = id;
+    return res;
 }
 
 /// Whether `call` converts its argument to an option (`?&str(x)`).
@@ -279,7 +320,18 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     const script_: bool = callMayRunScript(c, callee, args, skip);
     // The destructors of the temporaries (`@destruct`) run when the statement ends.
     const hook = if (callee) |f| std.mem.startsWith(u8, f.name(), "@") else false;
-    if (!hook and c.alias_created.items.len > 0) try noteCallOfCreated(c, callee, scope_param, args, skip, script_);
+    if (c.alias_created.items.len > 0) {
+        if (!hook) {
+            try noteCallOfCreated(c, callee, scope_param, args, skip, script_);
+        } else if (!std.mem.eql(u8, callee.?.name(), "@destruct")) {
+            try checkArgsUnmarkedLater(c, args, skip);
+        }
+    }
+    if (script_ and callee != null and callee.?.type != .trait and callee.?.sig.ret.info.borrow_only and
+        scope_param < args.len and scope_param < params.len and !(scope_param < skip.len and skip[scope_param]))
+    {
+        try holdScopeRef(c, &args[scope_param], params[scope_param].get_type(), nodes[scope_param]);
+    }
     var script: ?bool = script_;
     const key = @intFromPtr(args.ptr);
     // From the signature: a call of a function value (`f := id`, `f(&h.m.*)`) has no callee.
@@ -395,6 +447,35 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (cy.sema_call.mapEntryRunsScript(func)) try markMapEntry(c, &args[scope_idx], nodes[scope_idx], key);
         }
     }
+}
+
+/// Holds the reference of a `scope` argument whose object the result of the call can borrow, for a loop over the result
+/// (`markLoopCalls`). A `^Dyn[T]` given by value is held to the end of the statement: the loop, or the function itself, can
+/// replace the place that it was read from and free the object (`for god(b.d) |x|: b.d = ...`). A reference that is lent
+/// out of a computed element (`gob(&es[i - 1])`) is found once, so that the mark can read it again.
+fn holdScopeRef(c: *cy.Chunk, slot: **ir.Expr, param_t: *cy.Type, node: *ast.Node) !void {
+    const arg = slot.*;
+    if (param_t.kind() == .ref_trait) {
+        // The function owns the argument and releases it when it returns. The caller keeps a count of its own.
+        // The other arguments are evaluated first, as for the receiver of a trait method, which can move this one into a
+        // hidden local.
+        const orig = uncopied(c, arg);
+        try sema_move.seqFlush(c);
+        const owned = slot.*;
+        const held = try sema_local.declareHiddenLocal(c, "_ref", owned.type, sema.ExprResult.initOwned(owned), node);
+        c.varStack.items[held.id].lifetime = .initTemp();
+        var read = try sema_expr.semaLocal(c, held.id, node);
+        try c.alias_ptr_subst.append(c.alloc, .{ .local = read.ir, .orig = orig });
+        read.addressable = true;
+        if (c.move_undo_depth > 0) try c.slot_undo.append(c.alloc, .{ .slot = slot, .orig = owned });
+        slot.* = (try sema_expr.sema_copy(c, read, node)).ir;
+        return;
+    }
+    if (arg.code != .address_of) return;
+    const place = arg.cast(.address_of).expr;
+    if (!isRef(place.type) or place.code != .deref or plainPath(c, place)) return;
+    try sema_move.seqFlush(c);
+    try holdPointer(c, &slot.*.cast(.address_of).expr.cast(.deref).expr, .initTemp(), node);
 }
 
 /// Marks what the value of a `scope` call borrows (`scopeReceiver`), for the call that takes the value.
@@ -599,7 +680,7 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
             if (w.in_local and pathHolds(place)) return reportWrappedInLocal(c, expr.node);
             if (!plainPath(c, place)) w.after_call = true;
             const ex = expr.type.kind() == .ex_borrow;
-            try unmarkedPlacesUnder(c, place, &w.places);
+            try wrappedPlacesUnder(c, place, w);
             try w.places.append(c.alloc, .{ .place = place, .ex = ex, .node = expr.node });
         },
         .bitcast => {
@@ -625,7 +706,7 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
                 if (w.after_call and holds) return reportWrappedAfterCall(c, rec.node);
                 if (w.in_local and holds) return reportWrappedInLocal(c, rec.node);
                 if (rec.place) |place| {
-                    try unmarkedPlacesUnder(c, place, &w.places);
+                    try wrappedPlacesUnder(c, place, w);
                     try w.places.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
                 }
                 if (rec.target) |target| try w.places.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
@@ -641,6 +722,18 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
         else => {
             if (!plainPath(c, expr) and !isConst(expr)) w.after_call = true;
         },
+    }
+}
+
+/// Adds the `unmarkedPlacesUnder` of `place` to `w`, which can not read a pointer before the parts of the value that come
+/// first.
+fn wrappedPlacesUnder(c: *cy.Chunk, place: *ir.Expr, w: *Wrapped) !void {
+    const start = w.places.items.len;
+    try unmarkedPlacesUnder(c, place, &w.places);
+    if (!w.after_call and !w.in_local) return;
+    for (w.places.items[start..]) |p| {
+        if (!pathHolds(p.place)) continue;
+        return if (w.after_call) reportWrappedAfterCall(c, p.node) else reportWrappedInLocal(c, p.node);
     }
 }
 
@@ -981,6 +1074,8 @@ const ScopeReceiver = struct {
     by_value: bool = false,
     /// With `trait`: the `^Dyn[T]` is an argument of a `scope` function (`go(d)` of `scope d ^Dyn[T]`, `go(&d)`).
     trait_arg: bool = false,
+    /// With `trait_arg`: that `^Dyn[T]`, or null when it can not be read again.
+    dyn: ?*ir.Expr = null,
 };
 
 /// The place that a value returned by a `scope` call borrows: `G` of `G.span()` or of `G.span()[1..]`, `h.*` of
@@ -999,7 +1094,16 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             }
             return null;
         }
+        // A borrow read out of what a `scope` call returned (`rw(d).p`, `ro(d).?`, `d.res()!`, N-161, N-167).
+        switch (cur.code) {
+            .field, .deref, .unwrap_nz, .case, .local => {
+                if (!cur.type.info.borrow_only) return null;
+                cur = tempCallUnder(c, cur) orelse return null;
+            },
+            else => {},
+        }
         var arg: *ir.Expr = undefined;
+        var param_t: *cy.Type = undefined;
         var ex = false;
         if (cur.code == .call_trait) {
             if (!cur.type.info.borrow_only) return null;
@@ -1012,6 +1116,7 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             if (call.scope_idx >= call.nargs) return null;
             // The result borrows another argument (`d.sel(&s)`), not the object.
             arg = call.args[call.scope_idx];
+            param_t = arg.type;
             ex = arg.type.kind() == .ex_borrow;
         } else {
             if (cur.code != .call) return null;
@@ -1019,11 +1124,13 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             const idx = call.func.sig.scope_param_idx;
             if (idx == cy.NullU8 or idx >= call.numArgs) return null;
             arg = call.args[idx];
+            // A receiver (`d.items()` of `d ^H`) is given as the reference, for a parameter `&H`.
             const params = call.func.sig.params();
-            ex = idx < params.len and params[idx].get_type().kind() == .ex_borrow;
+            param_t = if (idx < params.len) params[idx].get_type() else arg.type;
+            ex = param_t.kind() == .ex_borrow;
         }
+        const by_value = param_t.isRefPointer();
         // A reference lent as a borrow of its target by a conversion (`first(m)` of `m ^M` for `scope n &M`).
-        const by_value = arg.type.isRefPointer();
         if (arg.code == .bitcast and arg.cast(.bitcast).expr.type.isRefPointer()) arg = arg.cast(.bitcast).expr;
         // A borrow given as a trait object (`its(&h.*)` for `scope d &Dyn[T]`).
         if (arg.code == .trait and arg.type.kind() == .borrow_trait) {
@@ -1042,12 +1149,13 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
                 res.unheld = true;
                 res.trait = true;
                 res.trait_arg = true;
+                res.dyn = place;
             }
             return res;
         }
         if (arg.type.kind() == .ref_trait) {
             // A `^Dyn[T]` given by value (`go(d)` of `scope d ^Dyn[T]`): the result borrows its object.
-            return .{ .place = null, .target = null, .ex = false, .node = arg.node, .unheld = true, .trait = true, .trait_arg = true };
+            return .{ .place = null, .target = null, .ex = false, .node = arg.node, .unheld = true, .trait = true, .trait_arg = true, .dyn = copiedFrom(c, arg) };
         }
         if (arg.type.isRefPointer()) {
             // A reference lent as the borrow of its target (`h.first()` of `h ^H`).
@@ -1059,7 +1167,8 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             .borrow, .ex_borrow => {
                 const ref_t = arg.type.getRefLikeChild().?;
                 if (ref_t.kind() == .ref_trait) {
-                    return .{ .place = null, .target = null, .ex = ex, .node = arg.node, .unheld = true, .trait = true, .trait_arg = true };
+                    const ref = try c.ir.newExpr(.deref, ref_t, arg.node, .{ .expr = arg });
+                    return .{ .place = null, .target = null, .ex = ex, .node = arg.node, .unheld = true, .trait = true, .trait_arg = true, .dyn = ref };
                 }
                 if (ref_t.isRefPointer()) {
                     // A borrow of a reference (`first_of(p)` of `p := &h`, a parameter `hr &^H`): the callee can
@@ -1092,8 +1201,80 @@ fn unmarkedPlacesUnder(c: *cy.Chunk, place_: *ir.Expr, out: *std.ArrayListUnmana
         }
         if (rec.target) |target| try out.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
         place = rec.place orelse return;
-        if (rec.by_value) try out.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
+        if (rec.by_value or !marksReceiver(c, call)) try out.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
     }
+}
+
+/// Whether the `scope` call `expr` marked its receiver itself, to the end of the statement (`markCallArgs`). A builtin
+/// function that runs no code of the program (`h.rows.span()`) marks nothing.
+fn marksReceiver(c: *cy.Chunk, expr: *ir.Expr) bool {
+    if (expr.code != .call) return true;
+    const call = expr.cast(.call);
+    return callMayRunScript(c, call.func, call.args[0..call.numArgs], &.{});
+}
+
+fn checkArgsUnmarkedLater(c: *cy.Chunk, args: []const *ir.Expr, skip: []const bool) !void {
+    for (args, 0..) |arg, i| {
+        if (i >= skip.len or !skip[i]) try checkUnmarkedLater(c, arg);
+    }
+}
+
+/// Rejects a value that is read out of a `scope` call that marks nothing (`go(d)[i]` of `scope d ^E`), or out of a
+/// branch value, whose marks ended with the branch, when something after that call could change the place it borrows
+/// (`go(d)[set(h)]`, `two(&go(d)[0], set(h))`, `(if (c) d.items() else ...)[set(h)]`, N-162, N-164, N-168). `noteCallOfCreated`
+/// finds the other borrows.
+fn checkUnmarkedLater(c: *cy.Chunk, arg: *ir.Expr) !void {
+    if (!arg.type.info.borrow_only and !isBorrowType(arg.type)) return;
+    var cur = arg;
+    while (tempCallUnder(c, cur)) |call| {
+        const rec = (try scopeReceiver(c, call)) orelse break;
+        const unmarked = rec.trait_arg or rec.by_value or rec.target != null or (rec.unheld and !rec.trait) or !marksReceiver(c, call);
+        if (unmarked) {
+            if (createdLater(c, call.node)) |node| return reportUnmarkedLater(c, node);
+        }
+        cur = rec.place orelse break;
+    }
+    // The value of a branch expression, also under `scope` calls (`(if (c) d.items() else ...)[0..][set(h)]`).
+    cur = arg;
+    while (tempCallUnder(c, cur)) |call| cur = scopeArgOf(call) orelse return;
+    const depth = c.semaProcs.items.len;
+    while (true) {
+        while (cur.code == .case) cur = cur.cast(.case).child;
+        const root = rootLocal(c, cur) orelse return;
+        const id = root.cast(.local).id;
+        for (c.alias_created.items) |e| {
+            if (e.proc != depth or !e.branch_result or !e.later or e.expr.code != .local) continue;
+            if (e.expr.cast(.local).id == id) return reportUnmarkedLater(c, e.placeNode());
+        }
+        // A field of the value in a hidden local of its own (`(if (c) rws(d) else ...).p[set(h)]`).
+        cur = tempSrc(c, root) orelse return;
+    }
+}
+
+/// The place node of the `scope` call at `node` when something after it could change the place (`CreatedBorrow.later`).
+/// A copy that an overload probe analyzed does not count against the one that was kept.
+fn createdLater(c: *cy.Chunk, node: *ast.Node) ?*ast.Node {
+    var place_node: ?*ast.Node = null;
+    for (c.alias_created.items) |e| {
+        if (e.proc != c.semaProcs.items.len or e.expr.node != node or !e.call_only) continue;
+        if (!e.later) return null;
+        place_node = e.placeNode();
+    }
+    return place_node;
+}
+
+/// A call that ran took `arg` and marked what it borrows: the `scope` calls that `arg` is read out of start over.
+fn clearUnmarkedLater(c: *cy.Chunk, arg: *ir.Expr) !void {
+    var cur = arg;
+    while (tempCallUnder(c, cur)) |call| {
+        clearCreated(c, call.node, c.semaProcs.items.len, true, false);
+        const rec = (try scopeReceiver(c, call)) orelse return;
+        cur = rec.place orelse return;
+    }
+}
+
+fn reportUnmarkedLater(c: *cy.Chunk, node: *ast.Node) anyerror {
+    return c.reportErrorFmt("A value borrows `{}` behind a reference, and a later index or argument could change the place before the borrow is used. Compute that index or argument in a statement before this one.", &.{v(placeText(c, node))}, node);
 }
 
 /// Whether `expr` reads the same value again: fields, dereferences and unwraps of a local or a global, and elements
@@ -1242,6 +1423,43 @@ pub fn markLoop(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node) !?sema.LocalId {
     return try mark(c, anchor, false, node, null);
 }
 
+/// Marks for a loop the places that the `scope` calls of `iterable` borrow and do not mark (N-162). Before the iterable is
+/// evaluated into its hidden local (`evaluated` false): the receivers of builtin calls (`for h.rows.span() |x|:`), whose
+/// pointer the call then reads from where the mark read it. After it: the target of a reference given by value or
+/// through a borrow (`for go(d) |x|:` of `scope d ^E`, `for its(&d) |x|:` of `scope d &^H`), which an argument before it
+/// could have changed.
+pub fn markLoopCalls(c: *cy.Chunk, iterable: *ir.Expr, evaluated: bool) !void {
+    if (!iterable.type.info.borrow_only and !isBorrowType(iterable.type)) return;
+    var cur = iterable;
+    while (tempCallUnder(c, cur)) |call| {
+        const rec = (try scopeReceiver(c, call)) orelse return;
+        if (rec.unheld) {
+            // The object of a method call is marked to the end of the statement (`markTraitReceiver`).
+            if (!evaluated or (rec.trait and !rec.trait_arg)) return;
+            const ref = rec.dyn orelse return reportUnheldRef(c, rec);
+            if (!plainPath(c, ref)) return reportUnheldRef(c, rec);
+            _ = try markDyn(c, ref, rec.node, null);
+            return;
+        }
+        if (evaluated) {
+            if (rec.target) |target| try markLoopPlace(c, try clonePlace(c, target), rec);
+        }
+        const place = rec.place orelse return;
+        if (rec.by_value) {
+            if (evaluated) try markLoopPlace(c, try clonePlace(c, place), rec);
+        } else if (!evaluated and !marksReceiver(c, call) and globalOfPlace(place) == null) {
+            // A place of a global is marked by `markLoopGlobalCall`.
+            try markLoopPlace(c, place, rec);
+        }
+        cur = place;
+    }
+}
+
+fn markLoopPlace(c: *cy.Chunk, place: *ir.Expr, rec: ScopeReceiver) !void {
+    const anchor = (try anchorOf(c, place, null, rec.node)) orelse return;
+    _ = try mark(c, anchor, rec.ex, rec.node, null);
+}
+
 /// Records that the capture `id` of a loop over `iterable` holds a borrow that the mark `loop_mark` of the loop checks.
 /// The mark ends with the loop, so a local declared before the loop can not keep the borrow (`checkHoldOutlives`, N-57).
 /// An iterable behind a borrow (`h.xs` of `for p.* |&h|`) has no mark of its own: the capture borrows what the marks of
@@ -1309,15 +1527,21 @@ fn markTraitReceiver(c: *cy.Chunk, ret_t: *cy.Type, args: []*ir.Expr, node: *ast
     // First, since it can replace `args[0]` by a copy that was read before an argument that changes the place.
     try sema_move.seqFlush(c);
     try sema_call.holdTraitReceiver(c, ret_t, args, node);
+    const id = try markDyn(c, args[0], node, .initTemp());
+    try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = id });
+}
+
+/// Marks the object of the `^Dyn[T]` that `ref_` reads. The runtime reads its size from the object.
+fn markDyn(c: *cy.Chunk, ref_: *ir.Expr, node: *ast.Node, lifetime: ?sema.Lifetime) !sema.LocalId {
     const func = c.sema.borrow_mark_dyn_fn;
-    const ref = sema.ExprResult.init2(try clonePlace(c, args[0]));
+    const ref = sema.ExprResult.init2(try clonePlace(c, ref_));
     const mark_args = try c.ir.allocArray(*ir.Expr, 2);
     mark_args[0] = (try sema_expr.sema_bitcast_nocheck(c, ref, func.sig.params()[0].get_type(), node)).ir;
     mark_args[1] = (try sema_lit.semaString(c, placeText(c, node), node)).ir;
     const call = try sema_call.sema_call_ir(c, func, mark_args, node);
     const local = try sema_local.declareHiddenLocal(c, "_mark", func.sig.ret, call, node);
-    c.varStack.items[local.id].lifetime = .initTemp();
-    try c.call_marks.append(c.alloc, .{ .key = @intFromPtr(args.ptr), .id = local.id });
+    if (lifetime) |l| c.varStack.items[local.id].lifetime = l;
+    return local.id;
 }
 
 /// Whether `expr` is read out of the hidden local of a branch expression of the statement (`created` on), through
@@ -1535,7 +1759,13 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
             return c.reportErrorFmt("An argument borrows `{}` behind a reference, and a later argument of this call could change the place before this call gets the borrow. Compute that argument in a statement before this one.", &.{v(placeText(c, node))}, node);
         }
     }
-    if (script) markCreatedLater(c);
+    try checkArgsUnmarkedLater(c, args, skip);
+    if (script) {
+        markCreatedLater(c);
+        for (args, 0..) |arg, i| {
+            if (i >= skip.len or !skip[i]) try clearUnmarkedLater(c, arg);
+        }
+    }
     for (args, 0..) |arg, i| {
         if (i < skip.len and skip[i]) continue;
         const arg_only = if (callee != null or scope_param != cy.NullU8) scope_param != i else false;
@@ -2273,6 +2503,10 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
         },
         .init_case => try collectPlaces(c, expr.cast(.init_case).child, out),
         .lift => try collectPlaces(c, expr.cast(.lift).child, out),
+        // A borrow read out of what a `scope` call returned (`s := d.res()!`, `k := rw(d).p`, N-161, N-167).
+        .field, .deref, .unwrap_nz, .case, .local => if (expr.type.info.borrow_only) {
+            if (tempCallUnder(c, expr)) |call| try collectPlaces(c, call, out);
+        },
         .trait => if (expr.type.kind() == .borrow_trait) try collectPlaces(c, expr.cast(.trait).ref, out),
         .bitcast => {
             // A reference converted to a borrow of its target (`var r &M = m`, `W{p=m}` for `p &M`, N-17).
@@ -3048,7 +3282,18 @@ fn deepRef(c: *cy.Chunk, expr_: *ir.Expr, param: sema.LocalId, lent: bool, depth
         // A `^T` given as a `^Dyn[T]` (`go(self.h)` of `scope d ^Dyn[T]`): the reference that was converted.
         if (expr.code == .trait) return deepRef(c, expr.cast(.trait).ref, param, true, depth + 1);
         const ref = uncopied(c, expr);
+        // One that the call holds (`holdScopeRef`).
+        if (ref.code == .trait) return deepRef(c, ref.cast(.trait).ref, param, true, depth + 1);
         return if (isParamRef(c, ref, param)) null else ref;
+    }
+    // A borrow read out of what a `scope` call returned (`self.h.res()!`, N-165).
+    switch (expr.code) {
+        .field, .deref, .unwrap_nz, .case, .local => if (expr.type.info.borrow_only) {
+            if (tempCallUnder(c, expr)) |call| {
+                if (deepRef(c, call, param, lent, depth + 1)) |ref| return ref;
+            }
+        },
+        else => {},
     }
     switch (expr.code) {
         .address_of => return deepPlace(c, expr.cast(.address_of).expr, param, depth + 1),
@@ -3079,6 +3324,13 @@ fn deepRef(c: *cy.Chunk, expr_: *ir.Expr, param: sema.LocalId, lent: bool, depth
         .unwrap_nz => return deepRef(c, expr.cast(.unwrap_nz).option, param, false, depth + 1),
         .deref => {
             const inner = substOrig(c, expr.cast(.deref).expr);
+            if (inner.code == .call and expr.type.info.borrow_only) {
+                // A borrow in an element of a container (`ls[0]` of `ls []&str`): what the container holds.
+                const call = inner.cast(.call);
+                if (call.numArgs == 0 or !builtinIndex(c, call.func)) return null;
+                const rec = substOrig(c, call.args[0]);
+                return deepRef(c, if (rec.code == .address_of) rec.cast(.address_of).expr else rec, param, false, depth + 1);
+            }
             if (inner.code != .unwrap_addr) return null;
             const choice = substOrig(c, inner.cast(.unwrap_addr).choice);
             if (choice.code != .address_of) return null;
@@ -3133,11 +3385,17 @@ fn deepScopeArg(c: *cy.Chunk, arg: *ir.Expr, param_t: *cy.Type, param: sema.Loca
 
 /// The reference that `expr` copies to give it by value (`go(d)`), or `expr`: the copy refers to the same object.
 fn uncopied(c: *cy.Chunk, expr: *ir.Expr) *ir.Expr {
-    if (expr.code == .retain) return substOrig(c, expr.cast(.retain).expr);
+    const src = copiedFrom(c, expr);
+    return if (src == expr) expr else substOrig(c, src);
+}
+
+/// `uncopied`, where a reference that is held for the statement (`holdScopeRef`) is the hidden local that holds it.
+fn copiedFrom(c: *cy.Chunk, expr: *ir.Expr) *ir.Expr {
+    if (expr.code == .retain) return expr.cast(.retain).expr;
     if (expr.code != .call) return expr;
     const call = expr.cast(.call);
     if (call.numArgs != 1 or call.args[0].code != .address_of or !builtinFunc(c, call.func, "@copy")) return expr;
-    return substOrig(c, call.args[0].cast(.address_of).expr);
+    return call.args[0].cast(.address_of).expr;
 }
 
 /// Whether a value of the type keeps an object alive: `^T` or `^Dyn[T]`.
@@ -3148,6 +3406,10 @@ fn isRef(type_: *cy.Type) bool {
 /// The first reference on the path to `place` that is not `isParamRef`, or null.
 fn deepPlace(c: *cy.Chunk, place: *ir.Expr, param: sema.LocalId, depth: usize) ?*ir.Expr {
     if (depth > 16) return place;
+    // An element of what a `scope` call returned (`&self.h.items()[0]`, N-165).
+    if (tempCallUnder(c, place)) |call| {
+        if (deepRef(c, call, param, true, depth + 1)) |ref| return ref;
+    }
     var cur = place;
     while (true) {
         switch (cur.code) {
@@ -3171,6 +3433,8 @@ fn deepPlace(c: *cy.Chunk, place: *ir.Expr, param: sema.LocalId, depth: usize) ?
                     const rec = call.args[0];
                     if (rec.code != .address_of) return deepRef(c, rec, param, true, depth + 1);
                     cur = rec.cast(.address_of).expr;
+                    // An element of a span is where the span points, not in the span (`k := self.o.its()`, then `&k[0]`).
+                    if (sema.isSpanLike(c, cur.type)) return deepRef(c, cur, param, true, depth + 1);
                     continue;
                 }
                 switch (inner.type.kind()) {

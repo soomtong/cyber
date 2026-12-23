@@ -505,6 +505,17 @@ e := 7 / 2 + f                -- 6.0  (3.5 + 2.5)
 ```
 Bitwise operators compute integers in any case: `var x float = (1 << 3) / 16` is 0.5.
 
+An expression made of integer literals only is computed exactly and then takes the integer type that is expected: the declared type, a parameter, or the integer on the other side of the operator, whichever side it is on. A value that does not fit is the compile error 'Integer literal does not fit the target type.' That includes a negative value for a raw type such as `byte` or `r64`. `~` and `>>` work on the bits of that type, and a bitwise expression can set the top bit of a signed type (`var m i32 = 1 << 31`), as a plain hex literal can:
+```cy
+var n byte = 100 * 3 / 2   -- 150
+n + 2 * 8                  -- 166, a `byte`
+2 * 8 + n                  -- 166, a `byte`
+n && ~(1 + 2)              -- 148
+100 * 3 + n                -- Error: 300 is not a `byte`. Write `100 * 3 + int(n)`.
+n + -2                     -- Error: -2 is not a `byte`. Write `n - 2`.
+```
+A `const` gives the type and the value that the same expression has at run time. What would panic at run time is a compile error there.
+
 The result does not convert back to an integer. `i += f` and `var n int = i * f` report 'Expected type `int`, got `float`.' Write `int(i * f)`. The bitwise operators take integers only, so `i && f` is an error. An operand that is not a number is an error on either side: `f + 'abc'` reports 'Expected `float`, found `str`.'
 
 Integer division rounds toward zero, and the remainder `%` takes the sign of the left side, as in C, Go and Rust. A remainder in `0..m` for any sign adds `m` once more. Division that rounds up, or to the nearest, adds to the left side first:
@@ -5484,6 +5495,13 @@ fn (scope &FooArray) @index_addr(idx int) -> scope &Foo:
     return &self.inner[idx]
 ```
 The `scope` binding informs the callsite that the returned borrow belongs to the same scope as a borrowed argument. This ensures the returned borrow's lifetime does not exceed the lifetime of the borrowed argument. The returned value can not point into a local of the function, also not into a `scope` parameter that is passed by value (`return &w.x`). Every branch of the returned value (`if`, `switch`, `?else`, `!else`) must borrow from a `scope` parameter, whatever their order, and the same check applies to `?&T`, `!&T` and borrow containers: `return if (k == 1) &p[0] else &y` is the compile error 'Expected to return a borrow from the same scope as `p`.'
+
+A `scope` function that takes a reference by value (`scope h ^H`, `scope t ^Dyn[T]`) or a borrow of one (`scope hr &^H`), and `xs.span()` of a list, do not mark the place that the result borrows while the rest of the expression is computed. An index or argument that runs script code after such a call could change the place, so it is a compile error, also when it changes something else. Compute it in a statement before. A method (`h.items()[f()]`) marks its receiver, so it is not affected:
+```cy
+print(items(h)[f()])   -- Error: 'A value borrows `h` behind a reference, and a later index or argument could change ...'
+i := f()
+print(items(h)[i])
+```
 
 A returned borrow can point behind one reference only: the one that the `scope` parameter is (`scope h ^H`) or points to (`scope hr &^H`), or a reference that the method gets as its receiver (`h.first()` of `h ^H`). While a local of the caller keeps the result, the caller checks the target of that reference like any [borrowed place behind a reference](#changing-a-borrowed-place-through-another-name). A place behind another reference is not checked, so returning it is a compile error:
 ```cy

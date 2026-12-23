@@ -2046,6 +2046,15 @@ pub fn initVector(c: *cy.Chunk, vector_t: *cy.types.Vector, init_n: *ast.InitLit
 pub fn evalExprNoCheck(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
     const opt_target = cstr.type;
     switch (node.type()) {
+        .group, .unary_expr, .binExpr => {
+            var buf: [48]u8 = undefined;
+            if (try sema_lit.intLitText(c, node, opt_target, &buf)) |text| {
+                return (try evalSignedLiteral(c, text, sema_expr.unaryOperandTarget(opt_target).?, 10, node)).?;
+            }
+        },
+        else => {},
+    }
+    switch (node.type()) {
         // .enumMemberSym => {
         //     const data = c.ir.getExprData(loc, .enumMemberSym);
         //     const val_t = c.ir.getExprType(loc);
@@ -3109,7 +3118,7 @@ fn evalIntOp(comptime T: type, c: *cy.Chunk, type_: *cy.Type, l: T, r: T, op: cy
 
 /// `Int.**`: a negative exponent gives 0 except for a base of 1, and of -1 with an exponent of -1. Null when the
 /// result does not fit.
-fn evalIntPow(comptime T: type, base: T, exp: T) ?T {
+pub fn evalIntPow(comptime T: type, base: T, exp: T) ?T {
     if (exp < 0) {
         if (base == 1 and exp == -1) return 1;
         if (base == -1 and exp == -1) return -1;
@@ -3298,9 +3307,17 @@ fn evalNumberRight(c: *cy.Chunk, left_t: *cy.Type, right_n: *ast.Node) !TypeValu
     return exprToValue(c, try evalExpr(c, right_n, right_cstr), right_n);
 }
 
-/// The operands of a comparison or an arithmetic operator between numbers, where a number literal expression takes the
-/// float type of the other one, on either side (`7 / 2 + f`, `f + 7 / 2`), as `sema_expr.semaLeftToFloat` does.
-fn evalLitToFloat(c: *cy.Chunk, left: *TypeValue, left_n: *ast.Node, right: *TypeValue, right_n: *ast.Node, op: cy.BinaryExprOp) !void {
+/// The operands of a comparison or a number operator, where a number literal expression takes the type of the other one, on
+/// either side (`7 / 2 + f`, `f + 7 / 2`), as `sema_expr.semaLeftToFloat` and `sema_expr.fitIntLitLeft` do. The one on the
+/// right had an integer type as its hint.
+fn evalFitLit(c: *cy.Chunk, left: *TypeValue, left_n: *ast.Node, right: *TypeValue, right_n: *ast.Node, op: cy.BinaryExprOp) !void {
+    if (sema_lit.isLitTarget(right.type) and left.type.id() == bt.I64 and sema_lit.numberLit(left_n) == .int and
+        sema_lit.numberLit(right_n) == null)
+    {
+        // Or its integer type (`300 + b` of `b byte`).
+        left.* = try evalHint(c, left_n, right.type);
+        return;
+    }
     if (sema_lit.isBitwiseOp(op)) return;
     if (right.type.kind() == .float and left.type.id() != right.type.id() and isEvalNumberType(left.type) and sema_lit.numberLit(left_n) != null) {
         left.* = try evalFloatLit(c, left_n, right.type);
@@ -3326,7 +3343,7 @@ fn eval_bin_expr(c: *cy.Chunk, opt_target: ?*cy.Type, left_n: *ast.Node, op: ast
             var right = if (number) try evalNumberRight(c, left.type, right_n) else try evalCheck(c, right_n, left.type);
             defer c.heap.destructValue(right);
             if (number) {
-                try evalLitToFloat(c, &left, left_n, &right, right_n, op);
+                try evalFitLit(c, &left, left_n, &right, right_n, op);
                 try evalFitNumbers(c, &left, &right, right_n, op);
             }
 
@@ -3363,7 +3380,7 @@ fn eval_bin_expr(c: *cy.Chunk, opt_target: ?*cy.Type, left_n: *ast.Node, op: ast
                     var right = try eval(c, right_n);
                     defer c.heap.destructValue(right);
                     var left = try evalHint(c, left_n, right.type);
-                    try evalLitToFloat(c, &left, left_n, &right, right_n, op);
+                    try evalFitLit(c, &left, left_n, &right, right_n, op);
                     // The literal stays a float when the right operand is not one (`2.5 * n`).
                     try evalFitNumbers(c, &left, &right, right_n, op);
                     return eval_bin_expr2(c, left, left_n, right, right_n, op, node);
@@ -3391,7 +3408,7 @@ fn eval_bin_expr(c: *cy.Chunk, opt_target: ?*cy.Type, left_n: *ast.Node, op: ast
                 if (cy.template.isInferPlaceholder(right)) {
                     return TypeValue.init(c.sema.type_t, Value.initPtr(c.sema.infer_t));
                 }
-                try evalLitToFloat(c, &left, left_n, &right, right_n, op);
+                try evalFitLit(c, &left, left_n, &right, right_n, op);
                 try evalFitNumbers(c, &left, &right, right_n, op);
                 return eval_bin_expr2(c, left, left_n, right, right_n, op, node);
             }

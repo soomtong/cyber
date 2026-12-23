@@ -2418,7 +2418,7 @@
     {"module": "core", "name": "atof", "sig": "atof(x str) -> float"},
     {"module": "core", "name": "atof32", "sig": "atof32(x str) -> f32"},
     {"module": "core", "name": "float_pow", "sig": "float_pow(x, y float) -> float"},
-    {"module": "core", "name": "float_pow32", "sig": "float_pow32(x, y float) -> f32"},
+    {"module": "core", "name": "float_pow32", "sig": "float_pow32(x, y f32) -> f32"},
     {"module": "core", "name": "f32_to_f64", "sig": "f32_to_f64(x f32) -> float"},
     {"module": "core", "name": "f64_to_f32", "sig": "f64_to_f32(x float) -> f32"},
     {"module": "core", "name": "f64_fmt", "sig": "f64_fmt(x float) -> str"},

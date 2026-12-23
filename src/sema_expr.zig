@@ -1023,6 +1023,16 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
     }
 
     switch (node.type()) {
+        .group, .unary_expr, .binExpr => {
+            var buf: [48]u8 = undefined;
+            if (try sema_lit.intLitText(c, node, cstr.target_t, &buf)) |text| {
+                return (try sema_lit.semaInferSignedLit(c, text, unaryOperandTarget(cstr.target_t).?, 10, node)).?;
+            }
+        },
+        else => {},
+    }
+
+    switch (node.type()) {
         .noneLit => {
             const target_t = cstr.target_t orelse {
                 if (cstr.return_infer_error) {
@@ -1810,6 +1820,10 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             const res_addr = try semaAddressOf(c, res_expr, borrow_t, unwrap_res.res);
             const res_local = try sema_local.declareHiddenLocal(c, "_res_addr", borrow_t, res_addr, node);
             const res = try semaLocal(c, res_local.id, node);
+            if (res_expr.type.info.borrow_only) {
+                // The payload is read through this local: what it borrows is found from here (`sema_alias.tempCallUnder`).
+                try c.alias_temp_src.append(c.alloc, .{ .local = res.ir, .orig = res_addr.ir });
+            }
             const cond = try c.semaIsError(res, node);
 
             // Push error branch.
@@ -3388,6 +3402,21 @@ fn semaLeftToFloat(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, float
     return sema_lit.semaFitTarget(c, left, float_t, left_n);
 }
 
+/// An integer literal expression on the left takes the integer type of the right operand (`2 * 8 + b` of `b byte`), as it
+/// does on the right (`b + 2 * 8`). `right` was analyzed without converting it to `int`.
+fn fitIntLitLeft(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, right: *sema.ExprResult, right_n: *ast.Node) !void {
+    if (sema_lit.isLitTarget(right.type)) {
+        left.* = try c.semaExprCstr(left_n, right.type);
+    } else if (!isNumberType(right.type) and right.type.id() != bt.Never) {
+        if (try sema_lit.semaFitTarget(c, right.*, left.type, right_n)) |new| right.* = new;
+    }
+}
+
+/// Whether `node` is an integer literal expression beside an operand that is not a literal.
+fn isIntLitBeside(node: *ast.Node, other: *ast.Node) bool {
+    return sema_lit.numberLit(node) == .int and sema_lit.numberLit(other) == null;
+}
+
 /// A number literal expression with a float literal on the left (`0.5 * x`) takes the float type of the right operand,
 /// as it does on the right (`x * 0.5` of `x f32`). A right operand of another type converts to the type of the left.
 /// The right operand is analyzed without that conversion, which would widen an `f32`.
@@ -3486,7 +3515,9 @@ fn semaArithOp(c: *cy.Chunk, left_: sema.ExprResult, left_n: *ast.Node, op: cy.B
     try checkRefOperand(c, left.type, op, left_n, node);
     try checkNeverOperand(c, left.type, op.name(), left_n);
     if (left.type.kind() == .int or left.type.kind() == .raw) {
-        var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
+        const lit_left = left.type.id() == bt.I64 and isIntLitBeside(left_n, right_n);
+        var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = !lit_left });
+        if (lit_left) try fitIntLitLeft(c, &left, left_n, &right, right_n);
         try checkNeverOperand(c, right.type, op.name(), right_n);
         if (!isNumberType(right.type)) {
             if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
@@ -4002,8 +4033,10 @@ fn reportOperandType(c: *cy.Chunk, exp_t: *cy.Type, act_t: *cy.Type, node: *ast.
 fn semaComparedOperand(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, right_n: *ast.Node) !sema.ExprResult {
     const numeric = isNumberType(left.type);
     const lit_left = left.type.kind() == .float and sema_lit.numberLit(left_n) != null;
-    var right = try semaRightOperand(c, left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = !numeric, .fit_target = !lit_left });
+    const int_lit_left = left.type.id() == bt.I64 and isIntLitBeside(left_n, right_n);
+    var right = try semaRightOperand(c, left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = !numeric, .fit_target = !lit_left and !int_lit_left });
     if (lit_left) try fitFloatLitLeft(c, left, left_n, &right, right_n);
+    if (int_lit_left) try fitIntLitLeft(c, left, left_n, &right, right_n);
     if (!numeric or left.type.id() == right.type.id() or right.type.id() == bt.Never) {
         return right;
     }

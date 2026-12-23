@@ -1,4 +1,4 @@
--- N-167: a borrow read out of the struct that a `scope` call returned is not marked. Reads freed memory.
+-- N-167 (fixed after 0.5.14, now a panic): a borrow read out of the struct that a `scope` call returned was not marked. It read freed memory.
 type E:
     xs []str
 fn mk(s str) -> ^E: return ^E{xs={s + 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}

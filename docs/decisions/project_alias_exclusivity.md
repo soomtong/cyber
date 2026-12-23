@@ -741,3 +741,24 @@ segfault임을 확인하고 한계 결정을 뒤집었다.
   span을 다른 호출이 받으면(`use(&go(d)[0], h)`, `use(go(d)[0].span(), h)`, `W{p=&go(d)[0]}`) 그 호출이 대상을 표시한다(`unmarkedPlacesUnder`). 경로를 따라가는
   `tempCallUnder`는 깊이 제한이 없다. 제한에 걸리면 검사 없이 지나갔다(필드 33단). `isParamRef`는 `scope` 매개변수와 타입이 다른 빌림 지역(`p := &self.d`)을
   매개변수로 보지 않는다.
+
+## `scope` 호출 결과의 나머지 길 (2026-12-23, findings N-161 ~ N-165 · N-167 · N-168)
+
+trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼내는 길과 표시가 없는 틈이 남아 있었다. 규칙은 둘이다.
+
+1. 표시할 수 있는 자리는 실행 시간에 표시한다(panic). 담은 지역, 도는 루프, 값을 받는 호출이다. `!`의 payload, 필드, unwrap,
+   임시 지역을 지나 호출까지 따라간다(`tempCallUnder`, `scopeReceiver`, `noteTempSrc`). 루프는 값 · `&^T` · `^Dyn[T]` 인자와 내장
+   `span()`의 대상도 표시한다(`markLoopCalls`를 순회 값 계산 전후로 나눠 부른다. 자리를 복제하면 인덱스 호출이 두 번 돌 수 있다).
+2. 표시할 수 없는 틈은 컴파일 오류다. 값으로 받은 참조를 쓰는 `scope` 호출, 내장 `span()`, 갈래가 고른 빌림은 뒤 인덱스 · 인자를
+   계산하는 동안 표시가 없다. 그 뒤에 스크립트 코드를 부를 수 있는 식이 오면 거부한다(`checkUnmarkedLater`). 무엇을 바꾸는지는 보지
+   않으므로 `go(r.h)[go(r.h).len() - 1]` 같은 맞는 코드도 거부된다. `twos(go(d), set(z))`에 있던 규칙과 같다. 메서드는 수신자를 문장
+   끝까지 표시하므로 해당 없다.
+
+- 결과가 수신자인 호출의 뒤 인자가 원본 지역을 `&&`로 빌리면 정적 충돌 검사에 걸린다(`ArgBorrows.hold`의 `scopeCallSource`, N-163).
+- 반환 검사는 빌림 캡처와 호출 결과의 일부를 따라간다(`deepRef`, `deepPlace`, N-165).
+- 테스트 `memory/alias_result_payload_local_panic`, `alias_loop_scope_*_panic`, `alias_loop_builtin_span_panic`, `alias_index_*_error`,
+  `alias_branch_later_index_error`, `alias_scope_result_field_*_panic`, `alias_scope_elem_later_arg_error`, `alias_builtin_span_elem_panic`,
+  `scope_return_*_behind_ref_error`, `alias_scope_call_valid`.
+- `^Dyn[T]`를 값으로 받는 함수는 인자를 소유하고 돌아올 때 해제한다(`^T`는 부르는 쪽이 갖고 있다). 결과가 빌림이면 부르는 쪽이 참조를 하나 더
+  문장 끝까지 갖는다(`holdScopeRef`). 표시는 호출 뒤에 시작한다. 함수가 돌아오기 전에 객체를 바꾸는 것은 맞는 코드다.
+- 남은 것: 함수 값으로 부른 `scope` 함수(N-169).

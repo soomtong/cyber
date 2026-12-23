@@ -1210,18 +1210,19 @@ fn matchFuncSymAll(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, pre_args: []const Ar
         }
     }
 
-    // A candidate that would take a string literal as a rune comes after the others in each pass (findings N-32).
+    // A candidate that would take a string literal as a rune, or an integer literal expression as a float, comes after
+    // the others in each pass (findings N-32, N-150).
     // Not with a template overload: it would take the literal as `str` before a concrete one (`byte('/')` and
     // `Raw[] :: @init(x %T)`), which declares the order that it means.
     // A compile-time call has them too after its exact pass, which resolved the candidates.
-    const rune_rounds: []const bool = if (hasRuneableArg(pre_args, end_args) and plainRtOverloads(func_sym))
-        &.{ false, true } else &.{false};
-    for ([_]bool{ false, true }) |span| for (rune_rounds) |rune_round| {
+    const lit_rounds: []const u2 = if (hasLiteralRounds(pre_args, end_args) and plainRtOverloads(func_sym))
+        &.{ 0, 1, 2, 3 } else &.{0};
+    for ([_]bool{ false, true }) |span| for (lit_rounds) |lit_round| {
         if (span and req_value) break;
         c.no_span_args = if (span) null else CallArgs{ .pre = pre_args, .end = end_args };
         var next: ?*cy.Func = func_sym.first;
         while (next) |func| {
-            if (rune_rounds.len > 1 and takesRuneLiteral(func, pre_args, end_args) != rune_round) {
+            if (lit_rounds.len > 1 and literalRound(func, pre_args, end_args) != lit_round) {
                 next = func.next;
                 continue;
             }
@@ -1555,14 +1556,15 @@ fn checkAmbiguousArgs(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, probe_pre: []cons
         if (num_matched > 0) break;
     }
     if (num_matched < 2) return;
-    // The call picks the first that would not take a string literal as a rune (`matchFuncSymAll`).
-    if (hasRuneableArg(probe_pre, probe_end) and plainRtOverloads(func_sym)) {
-        for (matched[0..num_matched], 0..) |func, i| {
-            if (takesRuneLiteral(func, probe_pre, probe_end)) continue;
-            std.mem.copyBackwards(*cy.Func, matched[1 .. i + 1], matched[0..i]);
-            matched[0] = func;
-            break;
+    // The call picks the first of the earliest round (`matchFuncSymAll`).
+    if (hasLiteralRounds(probe_pre, probe_end) and plainRtOverloads(func_sym)) {
+        var pick: usize = 0;
+        for (matched[1..num_matched], 1..) |func, i| {
+            if (literalRound(func, probe_pre, probe_end) < literalRound(matched[pick], probe_pre, probe_end)) pick = i;
         }
+        const func = matched[pick];
+        std.mem.copyBackwards(*cy.Func, matched[1 .. pick + 1], matched[0..pick]);
+        matched[0] = func;
     }
     for (matched[1..num_matched]) |other| {
         if (!moreSpecificSig(matched[0].sig, other.sig) and !interchangeableSigs(matched[0].sig, other.sig, pre_args, end_args)) {
@@ -2902,13 +2904,18 @@ fn literal_fits_exact(node: *ast.Node, param_t: *cy.Type) bool {
         .string_lit, .sq_string_lit, .string_multi_lit, .sq_string_multi_lit => {
             return param_t.kind() != .int and param_t.kind() != .raw;
         },
+        // `7 / 2` is an integer first, like `7`.
+        .group, .unary_expr, .binExpr => {
+            if (sema_lit.numberLit(node) != .int) return true;
+            return param_t.kind() == .int or param_t.kind() == .raw;
+        },
         else => return true,
     }
 }
 
 /// Whether the mismatch of `func` is reported over that of `best`: it got further through the arguments, or as far
 /// and is declared before it. The candidates are not tried in the declaration order where a literal is a string
-/// first (`rune_rounds`), and the error names the first declared among those that got the furthest.
+/// first (`lit_rounds`), and the error names the first declared among those that got the furthest.
 fn betterMismatch(func_sym: *cy.sym.FuncSym, func: *cy.Func, err: FuncMatchError, span: bool, best: *cy.Func,
     best_err: FuncMatchError, best_span: bool) bool {
     if (err.arg != best_err.arg) return err.arg > best_err.arg;
@@ -2943,30 +2950,39 @@ fn unwrapOptResult(t: *cy.Type) *cy.Type {
     };
 }
 
-/// Whether `func` would take a string literal argument as a rune: its parameter is an integer, also inside `?T` or
-/// `!T`. Such a candidate is tried after the others in a pass, since a literal is a string first (findings N-32).
-fn takesRuneLiteral(func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node) bool {
-    if (func.type == .generic or func.type == .unresolved) return false;
+/// The round in which `func` is tried in a pass, by the literal arguments that it would take as their second choice,
+/// with parameters also inside `?T` or `!T`: 2 for a string literal as a rune for an integer (findings N-32), and 1 for
+/// an integer literal expression as a float (`7 / 2`, findings N-150). A string literal decides before a number.
+fn literalRound(func: *cy.Func, pre_args: []const Argument, end_args: []const *ast.Node) u2 {
+    if (func.type == .generic or func.type == .unresolved) return 0;
+    var rune = false;
+    var float = false;
     const params = func.sig.params();
     for (params, 0..) |param, i| {
         const arg_n = if (i < pre_args.len) b: {
             if (pre_args[i].type != .standard) continue;
             break :b pre_args[i].node;
         } else if (i - pre_args.len < end_args.len) end_args[i - pre_args.len] else break;
-        if (!isRuneableLit(arg_n)) continue;
-        const t = unwrapOptResult(param.get_type());
-        if (t.kind() == .int or t.kind() == .raw) return true;
+        switch (unwrapOptResult(param.get_type()).kind()) {
+            .float => if (sema_lit.numberLit(arg_n) == .int) {
+                float = true;
+            },
+            .int, .raw => if (isRuneableLit(arg_n)) {
+                rune = true;
+            },
+            else => {},
+        }
     }
-    return false;
+    return @as(u2, @intFromBool(rune)) * 2 + @intFromBool(float);
 }
 
-/// Whether an argument is a string literal that an integer parameter could take as a rune.
-fn hasRuneableArg(pre_args: []const Argument, end_args: []const *ast.Node) bool {
+/// Whether an argument is a literal that a parameter could take as its second choice (`literalRound`).
+fn hasLiteralRounds(pre_args: []const Argument, end_args: []const *ast.Node) bool {
     for (pre_args) |arg| {
-        if (arg.type == .standard and isRuneableLit(arg.node)) return true;
+        if (arg.type == .standard and (isRuneableLit(arg.node) or sema_lit.numberLit(arg.node) == .int)) return true;
     }
     for (end_args) |arg| {
-        if (isRuneableLit(arg)) return true;
+        if (isRuneableLit(arg) or sema_lit.numberLit(arg) == .int) return true;
     }
     return false;
 }

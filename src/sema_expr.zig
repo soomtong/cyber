@@ -2901,7 +2901,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
 
 /// The target type for the operand of a unary operator. A `?T` or `!T` target gives `T`: the operator works on
 /// a `T` and its result is wrapped after. Passing the target as is wraps the operand before the operator sees it.
-fn unaryOperandTarget(target_opt: ?*cy.Type) ?*cy.Type {
+pub fn unaryOperandTarget(target_opt: ?*cy.Type) ?*cy.Type {
     var target_t = target_opt orelse return null;
     while (true) {
         switch (target_t.kind()) {
@@ -3329,13 +3329,14 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         .pow,
         .plus,
         .minus => {
+            const target_t = sema_lit.operandTarget(c, node, op, expr.target_t);
             switch (left_n.type()) {
                 .binLit,
                 .octLit,
                 .hexLit,
                 .decLit => {
                     // Infer type from right.
-                    const right = try c.semaExprHint(right_n, expr.target_t);
+                    const right = try fitLitOperand(c, try c.semaExprHint(right_n, target_t), target_t, right_n);
                     try checkNeverOperand(c, right.type, op.name(), right_n);
                     if (!isNumberType(right.type)) {
                         // `2 * v`: the operator comes from the type of `v`, and the literal takes the type of its
@@ -3347,7 +3348,7 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
                 },
                 else => {},
             }
-            const left = try semaArithLeft(c, expr.target_t, left_n);
+            const left = try fitLitOperand(c, try semaArithLeft(c, target_t, left_n), target_t, left_n);
             return semaArithOp(c, left, left_n, op, right_n, node);
         },
         .bang_equal => {
@@ -3369,6 +3370,33 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
             return semaEq(c, left_n, right_n, node, null);
         },
         else => return c.reportErrorFmt("Unsupported binary op: {}", &.{v(op)}, node),
+    }
+}
+
+/// An integer that is an operand of a number literal expression computed as a float (`sema_lit.operandTarget`): the
+/// result of a bitwise operator, as in `(1 << 3) / 3`.
+fn fitLitOperand(c: *cy.Chunk, res: sema.ExprResult, target_t: ?*cy.Type, node: *ast.Node) !sema.ExprResult {
+    const float_t = target_t orelse return res;
+    if (float_t.kind() != .float or !isNumberType(res.type)) return res;
+    return (try sema_lit.semaFitTarget(c, res, float_t, node)) orelse res;
+}
+
+/// The left operand of a number operator, converted to the float type of the right one. A number literal expression
+/// is computed as that type (`7 / 2 + f` is `f + 7 / 2`). It has no effects, so analyzing it again is safe.
+fn semaLeftToFloat(c: *cy.Chunk, left: sema.ExprResult, left_n: *ast.Node, float_t: *cy.Type) !?sema.ExprResult {
+    if (sema_lit.numberLit(left_n) != null) return try c.semaExprCstr(left_n, float_t);
+    return sema_lit.semaFitTarget(c, left, float_t, left_n);
+}
+
+/// A number literal expression with a float literal on the left (`0.5 * x`) takes the float type of the right operand,
+/// as it does on the right (`x * 0.5` of `x f32`). A right operand of another type converts to the type of the left.
+/// The right operand is analyzed without that conversion, which would widen an `f32`.
+fn fitFloatLitLeft(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, right: *sema.ExprResult, right_n: *ast.Node) !void {
+    if (left.type.id() == right.type.id()) return;
+    if (right.type.kind() == .float) {
+        left.* = (try semaLeftToFloat(c, left.*, left_n, right.type)) orelse return;
+    } else if (try sema_lit.semaFitTarget(c, right.*, left.type, right_n)) |new| {
+        right.* = new;
     }
 }
 
@@ -3408,11 +3436,31 @@ fn semaArithLeft(c: *cy.Chunk, target_t: ?*cy.Type, left_n: *ast.Node) !sema.Exp
     var levels: std.ArrayListUnmanaged(*ast.Node) = .empty;
     defer levels.deinit(c.alloc);
     var inner = left_n;
+    // In a number literal expression that is computed as a float, a bitwise operator computes integers.
+    const to_float = target_t != null and target_t.?.kind() == .float;
     while (isArithChainLevel(c, inner)) {
+        if (to_float and sema_lit.isBitwiseOp(inner.cast(.binExpr).op)) break;
         try levels.append(c.alloc, inner);
         inner = inner.cast(.binExpr).left;
     }
-    var res = try c.semaExprHint(inner, target_t);
+    if (!to_float and sema_lit.numberLit(inner) != null) {
+        // The first levels can be a number literal expression with a float literal, which is computed as a whole
+        // (`(7 / 2) / 2 * 1.0 + x`).
+        var has_float = sema_lit.numberLit(inner).? == .float;
+        var last_float: ?usize = null;
+        var i = levels.items.len;
+        while (i > 0) {
+            i -= 1;
+            const lit = sema_lit.numberLit(levels.items[i].cast(.binExpr).right) orelse break;
+            if (lit == .float) has_float = true;
+            if (has_float) last_float = i;
+        }
+        if (last_float) |idx| {
+            inner = levels.items[idx];
+            levels.items.len = idx;
+        }
+    }
+    var res = try fitLitOperand(c, try c.semaExprHint(inner, target_t), if (to_float) target_t else null, inner);
     const cstr: sema.Cstr = .{ .target_t = target_t, .fit_target = false, .reqTypeCstr = false };
     var i = levels.items.len;
     while (i > 0) {
@@ -3445,7 +3493,7 @@ fn semaArithOp(c: *cy.Chunk, left_: sema.ExprResult, left_n: *ast.Node, op: cy.B
         }
         if (right.type.kind() == .float and isArithmeticOp(op) and isNumberType(left.type)) {
             // `int op float` is `float op int`: the integer converts, whichever side it is on.
-            left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
+            left = (try semaLeftToFloat(c, left, left_n, right.type)) orelse {
                 return reportOperandType(c, left.type, right.type, right_n);
             };
             return sema_bin_expr2(c, left, left_n, right, right_n, op, node);
@@ -3478,7 +3526,9 @@ fn semaArithOp(c: *cy.Chunk, left_: sema.ExprResult, left_n: *ast.Node, op: cy.B
         }
         return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
     } else if (left.type.kind() == .float) {
-        const right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
+        const lit_left = sema_lit.numberLit(left_n) != null;
+        var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = !lit_left });
+        if (lit_left) try fitFloatLitLeft(c, &left, left_n, &right, right_n);
         try checkNeverOperand(c, right.type, op.name(), right_n);
         if (!isNumberType(right.type)) {
             if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
@@ -3851,16 +3901,9 @@ fn freeOpLeft(left_n: *ast.Node, left: sema.ExprResult) ?sema.ExprResult {
     return if (isNumberLitNode(left_n)) null else left;
 }
 
-/// A number literal, also with a minus: its type comes from where it goes.
+/// A number literal expression (`-2`, `7 / 2`): its type comes from where it goes.
 fn isNumberLitNode(node: *ast.Node) bool {
-    return switch (node.type()) {
-        .decLit, .binLit, .octLit, .hexLit, .floatLit => true,
-        .unary_expr => b: {
-            const unary = node.cast(.unary_expr);
-            break :b unary.op == .minus and isNumberLitNode(unary.child);
-        },
-        else => false,
-    };
+    return sema_lit.numberLit(node) != null;
 }
 
 /// Whether one of the overloads of `sym` takes a second parameter of the type of `right_t` (or a borrow of it).
@@ -3927,7 +3970,7 @@ fn noneFits(type_: *cy.Type) bool {
     };
 }
 
-fn isArithmeticOp(op: cy.BinaryExprOp) bool {
+pub fn isArithmeticOp(op: cy.BinaryExprOp) bool {
     return switch (op) {
         .plus, .minus, .star, .slash, .percent, .pow => true,
         else => false,
@@ -3958,7 +4001,9 @@ fn reportOperandType(c: *cy.Chunk, exp_t: *cy.Type, act_t: *cy.Type, node: *ast.
 /// values as `f > i`, `f == i` and `float > f32`. Any other mismatch is the type error of the right operand.
 fn semaComparedOperand(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, right_n: *ast.Node) !sema.ExprResult {
     const numeric = isNumberType(left.type);
-    const right = try semaRightOperand(c, left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = !numeric, .fit_target = true });
+    const lit_left = left.type.kind() == .float and sema_lit.numberLit(left_n) != null;
+    var right = try semaRightOperand(c, left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = !numeric, .fit_target = !lit_left });
+    if (lit_left) try fitFloatLitLeft(c, left, left_n, &right, right_n);
     if (!numeric or left.type.id() == right.type.id() or right.type.id() == bt.Never) {
         return right;
     }
@@ -3966,7 +4011,11 @@ fn semaComparedOperand(c: *cy.Chunk, left: *sema.ExprResult, left_n: *ast.Node, 
     // value into a large one, and `-1 < r` would be false.
     const signed_to_raw = left.type.kind() == .int and right.type.kind() == .raw;
     if (isNumberType(right.type) and !signed_to_raw) {
-        if (try sema_lit.semaFitTarget(c, left.*, right.type, left_n)) |new| {
+        const new_left = if (right.type.kind() == .float)
+            try semaLeftToFloat(c, left.*, left_n, right.type)
+        else
+            try sema_lit.semaFitTarget(c, left.*, right.type, left_n);
+        if (new_left) |new| {
             left.* = new;
             return right;
         }

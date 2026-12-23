@@ -16,6 +16,59 @@ const sema_hint = cy.sema_hint;
 const sema_move = cy.sema_move;
 const sema_init = cy.sema_init;
 
+/// What a number literal expression is made of (`numberLit`).
+pub const NumberLit = enum { int, float };
+
+/// Whether `node` is made of number literals only: a literal, or `-`, `~` and the arithmetic and bitwise operators on
+/// such expressions. Its type comes from where it goes: the whole of it is computed as a `float` where a float is
+/// expected (`var a float = 7 / 2` is 3.5) or when it has a float literal (`7 / 2 + 1.0` is 4.5). An operand that is
+/// not a literal has a type of its own, so nothing that is expected reaches the literals beside it. Null when `node`
+/// is not one.
+pub fn numberLit(node: *ast.Node) ?NumberLit {
+    var res: NumberLit = .int;
+    var cur = node;
+    while (true) {
+        switch (cur.type()) {
+            .decLit, .binLit, .octLit, .hexLit, .dec_u => return res,
+            .floatLit => return .float,
+            .group => cur = cur.cast(.group).child,
+            .unary_expr => {
+                const unary = cur.cast(.unary_expr);
+                if (unary.op != .minus and unary.op != .bitwiseNot) return null;
+                cur = unary.child;
+            },
+            .binExpr => {
+                // `a + b + c ...` nests to the left: only the right operands recurse.
+                const bin = cur.cast(.binExpr);
+                if (!isBitwiseOp(bin.op) and !sema_expr.isArithmeticOp(bin.op)) return null;
+                if ((numberLit(bin.right) orelse return null) == .float) res = .float;
+                cur = bin.left;
+            },
+            else => return null,
+        }
+    }
+}
+
+pub fn isBitwiseOp(op: cy.BinaryExprOp) bool {
+    return switch (op) {
+        .bitwiseAnd, .bitwiseOr, .bitwiseXor, .bitwiseLeftShift, .bitwiseRightShift => true,
+        else => false,
+    };
+}
+
+/// The type that the operands of the operator `op` at `node` are expected to have, for an expression that is expected
+/// to be a `target_t`. A float reaches them only in a number literal expression (`numberLit`), and not through a
+/// bitwise operator, whose operands are integers. Any other type is passed on as it is.
+pub fn operandTarget(c: *cy.Chunk, node: *ast.Node, op: cy.BinaryExprOp, target_t: ?*cy.Type) ?*cy.Type {
+    const base_t = sema_expr.unaryOperandTarget(target_t);
+    const to_float = base_t != null and base_t.?.kind() == .float;
+    const rest_t = if (to_float) null else target_t;
+    if (isBitwiseOp(op)) return rest_t;
+    const lit = numberLit(node) orelse return rest_t;
+    if (to_float) return base_t;
+    return if (lit == .float) c.sema.f64_t else rest_t;
+}
+
 pub fn semaStringTarget(c: *cy.Chunk, lit: []const u8, opt_target: ?*cy.Type, node: *ast.Node) !sema.ExprResult {
     if (opt_target) |target_t| {
         if (target_t.isPointer()) {

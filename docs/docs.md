@@ -495,6 +495,16 @@ print(i + 0.5)    --> 7.5
 print(i / 2)      --> 3    (Both are integers: integer division.)
 print(i / 2.0)    --> 3.5
 ```
+An expression made of number literals only has no type of its own yet, so it is computed as the type that is expected: the declared type, a parameter, or the float on the other side of the operator. A float literal in it makes all of it a float. With anything else in the expression, such as a variable or a call, the literals beside it stay integers. The order of the operands does not matter, and a `const` gives the same value:
+```cy
+var a float = 7 / 2           -- 3.5
+var b float = 7 / 2 + i / 2   -- 6.0  (`i` is an integer: 3 + 3, then converted)
+c := 7 / 2                    -- 3
+d := 7 / 2 + 1.0              -- 4.5
+e := 7 / 2 + f                -- 6.0  (3.5 + 2.5)
+```
+Bitwise operators compute integers in any case: `var x float = (1 << 3) / 16` is 0.5.
+
 The result does not convert back to an integer. `i += f` and `var n int = i * f` report 'Expected type `int`, got `float`.' Write `int(i * f)`. The bitwise operators take integers only, so `i && f` is an error. An operand that is not a number is an error on either side: `f + 'abc'` reports 'Expected `float`, found `str`.'
 
 Integer division rounds toward zero, and the remainder `%` takes the sign of the left side, as in C, Go and Rust. A remainder in `0..m` for any sign adds `m` once more. Division that rounds up, or to the nearest, adds to the left side first:
@@ -854,6 +864,7 @@ An integer literal can evaluate to a target float type:
 ```cy
 var a float = 123
 ```
+So does an expression made of number literals only: all of it is computed as a float where a float is expected, or when it has a float literal. See [arithmetic operators](#arithmetic-operators).
 
 Strings and other values can be converted to a `float` using the type as a function:
 ```cy
@@ -4187,7 +4198,7 @@ print(foo())         --> 4
 print(foo(2))        --> 12
 print(foo(20, 5))    --> 100
 ```
-A call picks the overload whose parameter types match the arguments without implicit conversions, regardless of declaration order. An integer literal matches `int` parameters first. If no overload matches exactly, the first declared overload that accepts the arguments with implicit conversions (such as `int` to `float`) is used:
+A call picks the overload whose parameter types match the arguments without implicit conversions, regardless of declaration order. An integer literal, or an expression of integer literals such as `7 / 2`, matches `int` parameters first: `float(7 / 2)` is `3.0`, since `float` has an overload for `int`. If no overload matches exactly, the first declared overload that accepts the arguments with implicit conversions (such as `int` to `float`) is used:
 ```cy
 fn show(x float) -> str:
     return 'float'

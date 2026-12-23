@@ -413,7 +413,7 @@ matchFuncSymAll (:1147)
        컴파일 타임 호출(req_value)에도 정확 일치 패스가 있다(:1190-1205, 0.5.11)
   2. 변환 일치 패스, span 없이 → span 허용    :1212-1262
        선언 순서대로 처음 맞는 후보. 단 두 가지가 순서보다 앞선다:
-       - 한 글자 문자열 리터럴을 rune으로 받을 후보는 각 패스에서 뒤로 미룬다(takesRuneLiteral, N-32)
+       - 한 글자 문자열 리터럴을 rune으로 받을 후보는 각 패스에서 뒤로 미룬다(literalRound, N-32). 정수 리터럴 식을 float로 받을 후보도 같다(N-150)
        - 더 좁은 꼴의 템플릿 후보(`?%T`는 `%T`보다, `Future[%E!%T]`는 `Future[%T]`보다)를 먼저 맞춘다
          (tryNarrower :1287)
        컴파일 타임 호출(req_value)은 matchOverloadedFuncCt.

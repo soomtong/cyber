@@ -718,6 +718,10 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_trait_scope_ref_error.cy");
     run.case("memory/alias_trait_scope_ref_arg_error.cy");
     run.case("memory/scope_return_trait_args.cy");
+    run.case("memory/scope_return_trait_field_local_error.cy");
+    run.case("memory/alias_trait_scope_elem_error.cy");
+    run.case("memory/alias_scope_elem_panic.cy");
+    run.case("memory/alias_scope_elem_wrapped_panic.cy");
     run.case("memory/scope_return_trait_elem_error.cy");
     run.case("memory/scope_return_trait_local_error.cy");
     run.case("memory/scope_return_trait_stack_error.cy");
@@ -1435,6 +1439,7 @@ fn test_core(run: *Runner) void {
     run.case("core/number_mixed_compare_str_error.cy");
     run.case("core/number_mixed_op_assign_error.cy");
     run.case("core/number_mixed_ops.cy");
+    run.case("core/number_literal_expr.cy");
     run.case("core/number_const_ops.cy");
     run.case("core/number_const_div_zero_error.cy");
     run.case("core/float_to_str.cy");

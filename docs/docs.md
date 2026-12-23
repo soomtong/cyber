@@ -5815,6 +5815,9 @@ a.next = b
   exits with status 1.
 - The check counts the objects on the heap once at the end. It costs nothing while the program runs, and it does not say
   where the cycle was made: look for a `^T` field that points back to an owner.
+- When only strings or the buffers of lists are left, the message is 'Memory leak: 1 heap object is still alive after the
+  program ended: `StrBuffer` x1. ...'. A host function did not release a value that it owns, such as a `str` parameter
+  (`cl_str_deinit`), or a list or a closure holds itself.
 - A spawned thread is checked after its result is destructed. `await` on its `Future` panics with 'Spawned thread
   panicked: Reference cycle: ... after the thread ended: ...'. When the `Future` is dropped without `await`, the cycle is
   freed without a report.

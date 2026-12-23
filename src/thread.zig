@@ -1733,7 +1733,21 @@ pub const Thread = struct {
         var w = std.Io.Writer.Allocating.init(alloc);
         defer w.deinit();
         const noun = if (total == 1) "object is" else "objects are";
-        try w.writer.print("Reference cycle: {} heap {s} still alive {s}: ", .{total, noun, when});
+        // Objects that hold no reference can not form a cycle: something did not release them (N-154).
+        const has_ref = for (counts.keys()) |id| {
+            if (id == cy.types.BuiltinTypes.StrBuffer) continue;
+            const type_ = self.heap.getType(id);
+            const leaf = switch (type_.kind()) {
+                .int, .raw, .float, .bool, .enum_t, .struct_t => type_.sym().head.getRootChunk() != core and !type_.isManaged(),
+                else => false,
+            };
+            if (!leaf) break true;
+        } else false;
+        // Only builtin types, such as the buffer of a list: a list that holds itself and one that a host function did not
+        // release look the same.
+        const only_core = Sort.isCore(.{ .keys = counts.keys(), .vals = counts.values(), .heap = &self.heap, .core = core }, counts.keys()[0]);
+        const kind: []const u8 = if (has_ref and !only_core) "Reference cycle" else "Memory leak";
+        try w.writer.print("{s}: {} heap {s} still alive {s}: ", .{kind, total, noun, when});
         const max_listed = 4;
         for (counts.keys(), counts.values(), 0..) |type_id, n, i| {
             if (i == max_listed) {
@@ -1744,6 +1758,16 @@ pub const Thread = struct {
             try w.writer.print("`{s}` x{}", .{self.heap.getType(type_id).name(), n});
         }
         const them = if (total == 1) "it" else "them";
+        if (!has_ref) {
+            try w.writer.print(". No cycle of `^T` references keeps {s} alive. A host function did not release a value that it " ++
+                "owns, such as a `str` parameter (`cl_str_deinit`), or this is a bug of Cyber.", .{them});
+            return w.toOwnedSlice();
+        }
+        if (only_core) {
+            try w.writer.print(". Either a cycle of references keeps {s} alive (a list or a closure that holds itself), or a host " ++
+                "function did not release a list or a string that it owns (`cl_slice_deinit`, `cl_str_deinit`).", .{them});
+            return w.toOwnedSlice();
+        }
         const their = if (total == 1) "its" else "their";
         try w.writer.print(". A cycle of `^T` references keeps {s} alive, and {s} `@deinit` did not run. " ++
             "Point back to a parent with an index or a key instead of a `^T`.", .{them, their});

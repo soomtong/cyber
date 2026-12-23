@@ -296,7 +296,8 @@ pub fn push_chk_err_set_dyn_reg(c: *Chunk, ret: Reg, ret_t: *cy.Type, node: *ast
 #include <stdbool.h>
 #include "cyber.h"
 
-// `cyber.h` has no struct for `[&]T`. A span is two words, and `cl_thread_param` reads them by size.
+// `cyber.h` of 0.5.13 has no struct for `[&]T`. A span is two words, and `cl_thread_param` reads them by size.
+// After 0.5.14: `CLSpan xs = cl_thread_span(t);`.
 typedef struct IntSpan {
     int64_t* ptr;
     uint64_t len;
@@ -430,12 +431,12 @@ exit=0
 
 순서대로 읽는다.
 
-- `total(xs)`: `[]int`를 `[&]int` 매개변수에 넘기면 컴파일러가 span을 빌려 준다. 호스트가 받는 것은 `{ptr, len}` 두 워드이고 놓을 것이 없다. `cyber.h`에는 이 두 워드의 구조체도 접근자도 없다. `cl_thread_slice`는 값으로 받는 `[]T`(네 워드 `CLSlice`)용이라, span에 쓰면 `ptr` 자리에서 길이를 읽는다. 이 예제의 첫 판이 그렇게 썼다가 segfault(종료 139)로 끝났다. `src/std/*.zig`의 Zig 바인딩은 `t.param(cy.heap.Span)`을 쓰지만 C 호스트는 구조체를 직접 선언해야 한다.
+- `total(xs)`: `[]int`를 `[&]int` 매개변수에 넘기면 컴파일러가 span을 빌려 준다. 호스트가 받는 것은 `{ptr, len}` 두 워드이고 놓을 것이 없다. `cyber.h`에는 이 두 워드의 구조체도 접근자도 없다. `cl_thread_slice`는 값으로 받는 `[]T`(네 워드 `CLSlice`)용이라, span에 쓰면 `ptr` 자리에서 길이를 읽는다. 이 예제의 첫 판이 그렇게 썼다가 segfault(종료 139)로 끝났다. `src/std/*.zig`의 Zig 바인딩은 `t.param(cy.heap.Span)`을 쓰지만 C 호스트는 구조체를 직접 선언해야 했다. 0.5.14 뒤에 `CLSpan`과 `cl_thread_span`이 생겼다(N-153).
 - `mean`은 `#[bind]` 선언과 같은 모듈 소스에 쓴 보통 Cyber 함수다. 호스트는 C로 최소한만 묶고 나머지를 Cyber로 얹을 수 있다.
 - `wrong(1.0)`의 `4607182418800017408`은 `0x3FF0000000000000`, 곧 `1.0`의 IEEE 754 비트다. 선언은 `float`인데 C가 `cl_thread_int`로 읽었고 어느 쪽도 불평하지 않는다. Lua라면 `lua_tointeger`가 태그를 보고 1로 변환한다.
 - 반대 방향의 검사는 있다. 스크립트가 `host.total('abc')`를 쓰면 `#[bind]` 선언에 대한 보통 타입 검사가 컴파일 오류를 낸다. 경계에서 검사되는 것은 스크립트와 선언의 일치이고, 선언과 C의 일치가 아니다.
 - main에 쓴 `#[bind] fn total`은 'Host func `total` failed to load.'다. 같은 이름의 C 함수가 등록돼 있어도 `host` chunk의 표에 있을 뿐이고 main chunk의 표는 비어 있다(위 "호스트 함수 표는 선언된 chunk의 것이다").
-- `size_leak`은 값 `6`을 제대로 돌려준 뒤 eval이 panic으로 끝난다. 문구는 `^T` 순환을 말하지만 원인은 C 쪽의 빠진 `cl_str_deinit`이다. `checkCycles`(`src/vm.zig:709`)는 "프로그램이 끝났는데 객체가 남았다"만 알고, 순환과 호스트의 누수를 구별하지 못한다. 그 검사는 `persist_main`이나 `single_run`에서는 돌지 않으므로(같은 함수의 첫 줄, 코드 판독) 세션 호스트의 같은 실수는 조용히 쌓인다. 호스트 함수의 시험을 `persist_main` 없는 VM에서 한 번 돌리는 것이 이 누수를 찾는 값싼 방법이다.
+- `size_leak`은 값 `6`을 제대로 돌려준 뒤 eval이 panic으로 끝난다. 문구는 `^T` 순환을 말하지만 원인은 C 쪽의 빠진 `cl_str_deinit`이다. `checkCycles`(`src/vm.zig:709`)는 "프로그램이 끝났는데 객체가 남았다"만 알고, 순환과 호스트의 누수를 구별하지 못한다. 0.5.14 뒤에는 `StrBuffer`처럼 참조를 담지 않는 객체만 남으면 'Memory leak: ...'으로 말한다(N-154). 그 검사는 `persist_main`이나 `single_run`에서는 돌지 않으므로(같은 함수의 첫 줄, 코드 판독) 세션 호스트의 같은 실수는 조용히 쌓인다. 호스트 함수의 시험을 `persist_main` 없는 VM에서 한 번 돌리는 것이 이 누수를 찾는 값싼 방법이다.
 
 ### 4.4 모듈 로더와 허용 표
 

@@ -65,8 +65,20 @@ borrow: the result is not tied to an argument. Call the function by its name.' �
 - `const`는 변수 · 상수가 섞인 식에서도 런타임과 같은 타입과 값을 낸다.
 - `f32`의 `**`가 1.0이나 0.0을 내던 것을 고쳤다. `2.5 ** 2`는 6.25다.
 
+## C API와 진단 (findings N-153 ~ N-156)
+
+- `cyber.h`에 `[&]T` · `[&const]T` 매개변수를 읽는 `CLSpan`과 `cl_thread_span`이 생겼다. `cl_thread_slice`로 읽으면 segfault했다. span은
+  빌린 것이라 놓지 않는다.
+- 호스트 함수가 `str` 매개변수를 놓지 않으면 'Reference cycle: ...' 대신 'Memory leak: 1 heap object is still alive after the program ended:
+  `StrBuffer` x1. No cycle of `^T` references keeps it alive. A host function did not release a value that it owns, ...'라고 한다.
+- `'%{a } %{xs[0]}'`처럼 보간의 `}` 앞에 공백이 있으면 뒤 보간의 인덱스가 ParseError였다. 이제 된다.
+- `m.get(w) + 1`의 오류가 기본값을 괄호로 적으라고 한다: '... or give a default in parentheses: `(x ?else y)`.' 괄호 없이 `m.get(w) ?else 0 + 1`로 적으면
+  `+ 1`이 기본값에 붙는다. `!else`의 문구도 같다. `not x`의
+  문구는 `?bool` · `!bool`일 때만 기본값을 권한다.
+
 ## 언어 서버
 
+- 문장 뒤에 토큰이 남거나(`z := x 1`) 더 깊은 줄이 이어지는 구문 오류 뒤에 그 함수의 나머지 줄도 진단한다(finding N-157).
 - `textDocument/rename`이 새 이름이 다른 이름과 겹치는지 보지 않았다. 안쪽 블록의 `b`를 바깥 지역 `t`로 바꾸면 `t := 10`이
   바깥 `t`를 가려 `return t + b`가 진단 없이 `return t + t`가 됐다. 지역을 매개변수 이름으로, 함수를 같은 시그니처의 다른 함수
   이름으로 바꾸는 것도 받아들였다(이쪽은 다음 검사에서 컴파일 오류). 이제 바꾼 소스를 다시 컴파일해 컴파일러가 찾는 쓰임이

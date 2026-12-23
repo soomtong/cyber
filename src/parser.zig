@@ -102,6 +102,12 @@ pub const Parser = struct {
     error_count: u32,
     /// Where the last syntax error was reported. A resumed statement that fails at the same place is not reported twice.
     last_error_pos: u32,
+    /// With recovery: where every error was reported, since a statement can be parsed again.
+    error_positions: std.ArrayList(u32) = .empty,
+    /// With recovery: the token after the last statement of the last body that ended with tokens left (`hasBodyRest`).
+    body_rest: ?u32 = null,
+    /// With recovery: tokens that nothing takes after a statement of a body. The body reports them.
+    body_ends: std.ArrayList(u32) = .empty,
 
     /// For custom functions.
     user: struct {
@@ -145,6 +151,8 @@ pub const Parser = struct {
         self.ast.deinit(self.alloc);
         self.blockStack.deinit(self.alloc);
         self.node_stack.deinit(self.alloc);
+        self.error_positions.deinit(self.alloc);
+        self.body_ends.deinit(self.alloc);
     }
 
     pub fn parse(self: *Parser, src: []const u8, src_id: u32, opts: ParseOptions) !ResultView {
@@ -157,6 +165,9 @@ pub const Parser = struct {
         self.recover = opts.recover;
         self.error_count = 0;
         self.last_error_pos = 0;
+        self.error_positions.clearRetainingCapacity();
+        self.body_rest = null;
+        self.body_ends.clearRetainingCapacity();
 
         var tokenizer = cy.Tokenizer.init(self.alloc, src);
         defer tokenizer.deinit();
@@ -394,6 +405,9 @@ pub const Parser = struct {
         defer self.node_stack.items.len = stmt_start;
         const first_pos = self.next_pos;
 
+        // Where the last statement starts, and the length of the node stack before it.
+        var last_start = first_pos;
+        var last_len = stmt_start;
         if (try self.parseStatementOrRecover(reqIndent, config)) |stmt| {
             try self.pushNode(stmt);
         }
@@ -407,8 +421,34 @@ pub const Parser = struct {
             };
             if (!more) {
                 self.next_pos = start;
+                if (self.recover and self.hasBodyRest(reqIndent)) {
+                    if (std.mem.indexOfScalar(u32, self.body_ends.items, start) != null) {
+                        self.reportBodyRest() catch |err| {
+                            try self.recoverAt(err, start, reqIndent);
+                            continue;
+                        };
+                        self.next_pos = start;
+                        break;
+                    }
+                    // Nested bodies end at the same token. The innermost one, which has the statement, comes first.
+                    if (self.body_rest != start) {
+                        self.body_rest = start;
+                    } else if (reqIndent == 0) {
+                        // Nothing around the body took the tokens. Reporting them here would skip the rest of the
+                        // bodies that they ended, so the statement is parsed again with the error in its body (N-157).
+                        try self.body_ends.append(self.alloc, start);
+                        self.node_stack.items.len = last_len;
+                        self.next_pos = last_start;
+                        if (try self.parseStatementOrRecover(reqIndent, config)) |stmt| {
+                            try self.pushNode(stmt);
+                        }
+                        continue;
+                    }
+                }
                 break;
             }
+            last_start = self.next_pos;
+            last_len = self.node_stack.items.len;
             if (try self.parseStatementOrRecover(reqIndent, config)) |stmt| {
                 try self.pushNode(stmt);
             }
@@ -420,14 +460,54 @@ pub const Parser = struct {
         return self.ast.dupeNodes(self.node_stack.items[stmt_start..]);
     }
 
+    /// Whether tokens are left after the last statement of a body at `req_indent`: more on its line, or a line indented
+    /// deeper. What is around the body can still take them (`run(fn(): f(), 2)`).
+    fn hasBodyRest(self: *Parser, req_indent: u32) bool {
+        switch (self.peek().tag()) {
+            .null => return false,
+            .new_line => {
+                const i = self.nextLineToken();
+                if (i >= self.tokens.len or self.tokens[i].tag() == .null) return false;
+                const prev = self.tokens[i - 1];
+                return prev.tag() == .indent and prev.data.indent & 0x7fffffff > req_indent & 0x7fffffff;
+            },
+            else => return true,
+        }
+    }
+
+    /// The first token of the next line that is not blank, from the new line token at the parser.
+    fn nextLineToken(self: *Parser) u32 {
+        var i = self.next_pos;
+        while (i < self.tokens.len) : (i += 1) {
+            switch (self.tokens[i].tag()) {
+                .new_line, .indent => {},
+                else => break,
+            }
+        }
+        return i;
+    }
+
+    /// Reports the tokens for which `hasBodyRest` is true.
+    fn reportBodyRest(self: *Parser) !void {
+        if (self.peek().tag() == .new_line) {
+            self.next_pos = self.nextLineToken();
+            return self.reportUnexpectedIndent();
+        }
+        return self.consumeNewLineOrEnd();
+    }
+
     fn consumeRootEnd(self: *Parser) !void {
         try self.consumeNewLineOrEnd();
         if (try self.consumeFirstIndent()) |_| {
-            if (self.startsChainLine()) {
-                return self.reportError("Unexpected indentation. A line that continues a chain with `.name` is indented deeper than the statement it continues.", &.{});
-            }
-            return self.reportError("Unexpected indentation.", &.{});
+            return self.reportUnexpectedIndent();
         }
+    }
+
+    fn reportUnexpectedIndent(self: *Parser) anyerror {
+        if (self.startsChainLine()) {
+            return self.reportError("Unexpected indentation. A line that continues a chain with `.name` is indented deeper than the statement it continues.", &.{});
+        }
+        return self.reportError("Unexpected indentation.", &.{});
     }
 
     /// Whether the line at the parser starts like a chain continuation: `.name`, `.?`, `.*`, `.!` or `?.`.
@@ -3666,9 +3746,13 @@ pub const Parser = struct {
     }
 
     fn reportErrorAtSrc(self: *Parser, format: []const u8, args: []const fmt.FmtValue, srcPos: u32) anyerror {
-        // A statement resumed after an error that fails at the same place again.
-        if (self.recover and self.has_error and srcPos == self.last_error_pos) {
-            return error.ParseError;
+        if (self.recover) {
+            // A statement resumed after an error that fails at the same place again, or one that is parsed again.
+            if (std.mem.indexOfScalar(u32, self.error_positions.items, srcPos) != null) {
+                self.last_error_pos = srcPos;
+                return error.ParseError;
+            }
+            try self.error_positions.append(self.alloc, srcPos);
         }
         self.has_error = true;
         self.error_count += 1;

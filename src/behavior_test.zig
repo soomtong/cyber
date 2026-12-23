@@ -748,6 +748,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/func_value_borrow_result_generic_error.cy");
     run.case("memory/func_value_borrow_result_method_error.cy");
     run.case("memory/func_value_borrow_result_valid.cy");
+    run.case("syntax/interp_space_bracket.cy");
+    run.case("core/option_default_hint_error.cy");
     run.case("memory/alias_branch_field_later_index_error.cy");
     run.case("memory/scope_return_local_elem_behind_ref_error.cy");
     run.case("memory/scope_return_trait_elem_error.cy");

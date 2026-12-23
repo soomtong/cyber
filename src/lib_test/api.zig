@@ -545,6 +545,92 @@ test "Host functions release their owned str params." {
     , &res));
 }
 
+test "Host functions read span params." {
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+
+    const S = struct {
+        fn mod_sum(t_: *C.Thread) callconv(.c) C.Ret {
+            const ret: *i64 = C.thread_ret(t_, i64);
+            const s = C.thread_span(t_);
+            const add = C.thread_int(t_);
+            var sum: i64 = add;
+            if (s.len > 0) {
+                const elems: [*]i64 = @ptrCast(@alignCast(s.ptr));
+                for (elems[0..@intCast(s.len)]) |e| sum += e;
+            }
+            ret.* = sum;
+            return C.RetOk;
+        }
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (!std.mem.eql(u8, C.from_bytes(uri), "mod")) return C.default_loader(vm_, mod, uri, res);
+            C.mod_add_func(mod, "sum", C.BIND_FUNC(&mod_sum));
+            C.mod_add_func(mod, "csum", C.BIND_FUNC(&mod_sum));
+            res[0].src = C.to_bytes(
+                \\#[bind] fn sum(s [&]int, add int) -> int
+                \\#[bind] fn csum(s [&const]int, add int) -> int
+            );
+            return true;
+        }
+    };
+    C.vm_set_loader(vm, @ptrCast(&S.loader));
+
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_eval(vm,
+        \\use mod
+        \\use test
+        \\nums := []int{1, 2, 3}
+        \\test.eq(16, mod.sum(nums, 10))
+        \\test.eq(15, mod.sum(nums[1..], 10))
+        \\test.eq(16, mod.csum(nums, 10))
+        \\test.eq(10, mod.sum([]int{}, 10))
+    , &res));
+}
+
+test "A value that a host function does not release is not called a reference cycle." {
+    const S = struct {
+        fn mod_len(t_: *C.Thread) callconv(.c) C.Ret {
+            const ret: *i64 = C.thread_ret(t_, i64);
+            const s = C.thread_str(t_);
+            ret.* = @intCast(C.str_bytes(s).len);
+            return C.RetOk;
+        }
+        fn mod_count(t_: *C.Thread) callconv(.c) C.Ret {
+            const ret: *i64 = C.thread_ret(t_, i64);
+            const s = C.thread_slice(t_);
+            ret.* = @intCast(s.len);
+            return C.RetOk;
+        }
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (!std.mem.eql(u8, C.from_bytes(uri), "mod")) return C.default_loader(vm_, mod, uri, res);
+            C.mod_add_func(mod, "len", C.BIND_FUNC(&mod_len));
+            C.mod_add_func(mod, "count", C.BIND_FUNC(&mod_count));
+            res[0].src = C.to_bytes(
+                \\#[bind] fn len(s str) -> int
+                \\#[bind] fn count(s []int) -> int
+            );
+            return true;
+        }
+        fn expectPanic(src: []const u8, exp: []const u8) !void {
+            const vm = C.vm_initx(zt.alloc);
+            defer C.vm_deinit(vm);
+            C.vm_set_loader(vm, @ptrCast(&loader));
+            var res: C.EvalResult = undefined;
+            try zt.eq(C.ErrorPanic, C.vm_eval(vm, src, &res));
+            const summary = C.thread_panic_summary(C.vm_main_thread(vm));
+            defer C.vm_freeb(vm, summary);
+            if (std.mem.indexOf(u8, summary, exp) == null) {
+                std.debug.print("{s}\n", .{summary});
+                return error.TestUnexpectedResult;
+            }
+        }
+    };
+    try S.expectPanic("use mod\n_ = mod.len('abcdefghijklmnopqrstuvwxyz'.repeat(3))\n",
+        "Memory leak: 1 heap object is still alive after the program ended: `StrBuffer` x1. No cycle of `^T` references keeps it alive. A host function did not release");
+    try S.expectPanic("use mod\n_ = mod.count([]int{1, 2, 3})\n",
+        "Memory leak: 1 heap object is still alive after the program ended: `RawBuffer` x1. Either a cycle of references keeps it alive");
+}
+
 test "Host functions release their owned slice params." {
     // Leak-checking allocator: a host function that skips `slice_deinit` leaks the buffer
     // and, for `[]str`, the heap strings in it.

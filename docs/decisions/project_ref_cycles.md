@@ -39,6 +39,9 @@ trace 테스트(`src/test/setup.zig`)는 이미 "끝에 refcount 합이 0"을 �
   `CL_ERROR_PANIC`이다. 메시지는 'Reference cycle: N heap objects are still alive after the program ended: `Node` x2. A cycle of
   `^T` references keeps them alive, and their `@deinit` did not run. Point back to a parent with an index or a key instead
   of a `^T`.'이다. 타입은 많은 순서로 넷까지 적는다. 프로그램이 끝난 뒤라 스택 프레임은 없다. 힙은 panic처럼 sweep한다.
+- 남은 객체가 모두 참조를 담지 않으면(`StrBuffer`, 관리되는 필드가 없는 구조체의 상자) 순환일 수 없다. 머리말이 'Memory leak: ...'이고
+  호스트 함수의 누수를 말한다(2026-12-23, N-154). `RawBuffer`는 원소 타입을 모르고 `xs []S`가 자신을 담는 순환도
+  버퍼만 남기므로, 내장 타입만 남으면 머리말은 'Memory leak: ...'이고 순환과 호스트의 누수를 둘 다 말한다.
 - 검사 시점(spawn): 결과를 destruct한 뒤(`Pool.dropThreadResult`). 그 future를 `await`한 쪽이 'Spawned thread panicked:
   Reference cycle: ... after the thread ended: ...'로 panic한다(spawn 스레드 panic의 기존 문구와 같은 꼴). future를 await하지
   않고 버렸거나(6) VM 정리 때 거둔 결과는 panic할 스레드가 없어서, 보고 없이 sweep한다.

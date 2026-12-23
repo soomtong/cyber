@@ -110,6 +110,10 @@
   집계한다(1 ms 샘플 = 실행당 ms). `src/tools/profile/record.sh <bin> <out-dir> [runs] [-- args]`가 기록 · 내보내기 · 집계
   (`aggregate.py`)를 하고, 내보낸 표는 `children.py`(함수 아래 callee별), `leaf.py`(잎 함수), `callers.py`(잎의 호출자,
   `--skip-alloc`)로 나눠 본다.
+- 로컬 VM(VMPal이 있는 메인 PC만): `task vm:test OS=ubuntu|fedora|windows [FILTER=...] -- [debug safe fast build]`가 골든 VM의
+  복제본에 작업 트리를 넣고 CI 단계를 돌린다(`src/tools/vm-test.sh`, 로그 `zig-out/vm/<os>/`). 처음 한 번 `task vm:setup OS=...`,
+  캐시가 낡으면 `task vm:refresh OS=...`. 원격 CI를 대신하지 않는다: x86-64 Linux · Intel macOS · MSVC는 원격에서만 돈다
+  (`docs/decisions/project_local_vm_test.md`).
 - Windows: `es@192.168.219.111`, 키 `~/.ssh/id_ed25519_godot`. 늘 켜져 있지 않으니 필요하면 사용자에게 켜 달라고 한다.
   scratchpad의 `wintest.sh`가 교차 빌드 · 전송 · 파일별 `timeout 120` 실행을 한다(zsh에서는 파일 목록을 `${=T}`로).
   scratchpad가 지워졌으면 다시 만든다: `zig build cli -Dtarget=x86_64-windows-gnu -Dcpu=baseline -Doptimize=ReleaseSafe -p <dir>`,

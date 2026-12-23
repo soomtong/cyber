@@ -19,6 +19,10 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - tars-agent는 0.5.13으로 올림(0.5.14로는 아직)(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
   `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - 로컬 VM 시험(2026-12-22 ~ 23, PR #15 merge): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI 단계를 돈다
+    (`src/tools/vm-test.sh`, `project_local_vm_test.md`). VMPal은 메인 PC에만 있고 원격 CI를 대신하지 않는다. Ubuntu · Fedora
+    arm64는 전부 통과(Fedora는 `-Dselinux` 필요, arm64 Linux는 `test_lib.so`를 VM 안에서 다시 빌드). Windows x64(Prism 에뮬레이션)도
+    2026-12-23에 전부 통과(7분 30초, 골든 VM에 `sh`용 PortableGit)
   - `File.@send`(2026-12-22, N-126): 핸들을 복제해 받는 스레드 소유로 등록(`project_os_cmd.md`). 등록부의 N-126 행은
     `File`만 닫힘, `Trap`은 열림
   - study 문서 전체를 0.5.13 기준으로 재판정해 병합(2026-12-23). 새 항목 N-140 ~ N-147, N-43은 segfault로 재확인(열림)

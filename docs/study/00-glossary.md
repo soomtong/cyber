@@ -7,10 +7,10 @@ tags:
   - language-design
 ---
 
-# 용어집: 계보와 Cyber 대응 (0.5.10)
+# 용어집: 계보와 Cyber 대응 (0.5.13)
 
 > 00 ~ 11장이 원어로 쓰는 jargon을 한곳에 모았다. 각 항목은 원어 표제, 계보(누가 · 어디서 · 언제), 일반 정의, Cyber에서의 구체 대응, 처음 설명하는 장을 적는다. 정의는 각 장의 서술을 따른다. 장 본문과 어긋나면 장이 기준이다.
-> 소스 위치는 `c2e4dbd0`(0.5.10) 기준이다. 소스 식별자의 약어(IR, cte, `Cstr` 등)는 [약어집](00-abbreviations.md)에 있다.
+> 소스 위치는 `adade453`(0.5.13) 기준이다. "Cyber" 칸의 동작 서술 가운데 "실행 확인"이라 적은 것은 0.5.13 ReleaseSafe 바이너리(macOS aarch64)로 다시 돌린 것이다. 소스 식별자의 약어(IR, cte, `Cstr` 등)는 [약어집](00-abbreviations.md)에 있다.
 
 용어 정책. 이 책은 주요 jargon을 번역하지 않고 원어로 쓴다. 다른 언어에서 온 용어뿐 아니라 Cyber 개념어도 원어로 쓴다: borrow, shared borrow(`&T`), exclusive borrow(`&&T`), borrow checking · borrow checker, move, ownership, owner, lifetime. Cyber의 장치와 Rust의 같은 이름 장치는 각 항목의 "Cyber" 칸과 본문의 문맥으로 구별한다. 코드 블록, 오류 · panic 문구, 문헌 제목 안의 표기는 원문 그대로 둔다.
 
@@ -30,7 +30,7 @@ tags:
 ### off-side rule
 - 계보: P. J. Landin, "The Next 700 Programming Languages", CACM 9(3), 1966(ISWIM).
 - 정의: 어떤 식의 토큰이 그 식의 첫 토큰보다 왼쪽에 오면 그 식이 끝났다고 보는 규칙. 들여쓰기로 블록 범위를 정한다. Python은 lexer가 indent 스택으로 INDENT/DEDENT를 내고, Haskell은 layout 알고리즘이 `{ ; }`를 넣는다.
-- Cyber: lexer는 줄 머리 공백 수를 `indent` 토큰 하나에 담을 뿐 스택도 DEDENT도 없다(`src/tokenizer.zig:646` `tokenizeIndentOne`). 블록 시작 · 끝 · 줄 잇기는 parser가 자기 상태로 정한다(`src/parser.zig:270` `consumeNextLineIndent`). 블록은 `:` 뒤에서만 열린다.
+- Cyber: lexer는 줄 머리 공백 수를 `indent` 토큰 하나에 담을 뿐 스택도 DEDENT도 없다(`src/tokenizer.zig:645` `tokenizeIndentOne`). 블록 시작 · 끝 · 줄 잇기는 parser가 자기 상태로 정한다(`src/parser.zig:259` `consumeNextLineIndent`). 블록은 `:` 뒤에서만 열린다.
 - 처음 설명: [01 3.1](01-pipeline-front-end.md)
 
 ### layout algorithm (Haskell)
@@ -66,19 +66,19 @@ tags:
 ### precedence climbing
 - 계보: Martin Richards의 CPL · BCPL 컴파일러에서 처음 쓴 것으로 보이고, Keith Clarke가 "The top-down parsing of expressions"(Queen Mary College Research Report 383)에서 정당성 증명과 함께 기술했다(연도 1985 · 1986이 자료마다 어긋나고 원문은 확인하지 못함). 이름은 Theodore Norvell의 해설(1999)이 붙였다.
 - 정의: 최소 우선순위를 인자로 넘기며, 더 강한 연산자가 이어지는 동안 오른쪽 피연산자를 확장해 이항 식을 묶는 방법.
-- Cyber: 이항 연산자만 이 방식이고 "최소 우선순위" 대신 "왼쪽 연산자"로 매개화한 변형이다(`src/parser.zig:4015` `parseRightExpr2`, 표 `:5915` `getBinOpPrecedence`). 비교가 엄격(`>`)해 같은 우선순위는 모두 왼쪽 결합이고 `**`도 예외가 아니다(`2 ** 3 ** 2`는 64). 0.5.7의 표: `**` > `*` `/` `%` > `+` `-` > `<<` `>>` > `&&`(비트 AND) > `~`(XOR) > `||`(비트 OR, error set 합) > 비교 > `not` > `and` > `or` > 범위.
+- Cyber: 이항 연산자만 이 방식이고 "최소 우선순위" 대신 "왼쪽 연산자"로 매개화한 변형이다(`src/parser.zig:4139` `parseRightExpr2`, 표 `:6039` `getBinOpPrecedence`). 비교가 엄격(`>`)해 같은 우선순위는 모두 왼쪽 결합이고 `**`도 예외가 아니다(`2 ** 3 ** 2`는 64, 실행 확인). 0.5.7의 표(0.5.13도 같다): `**` > `*` `/` `%` > `+` `-` > `<<` `>>` > `&&`(비트 AND) > `~`(XOR) > `||`(비트 OR, error set 합) > 비교 > `not` > `and` > `or` > 범위.
 - 처음 설명: [01 3.3 · 3.4 · 4.5](01-pipeline-front-end.md)
 
 ### error recovery / panic mode
 - 계보: Aho · Sethi · Ullman, Dragon Book(1986)이 phrase-level recovery · error production · global correction과 나란히 정리. 용어의 최초 문헌은 확인하지 못함.
 - 정의: 오류 뒤 동기화 토큰까지 입력을 버리고 parsing을 잇는 방법.
-- Cyber: CLI는 첫 오류에서 멈춘다. 복구 모드(`ParseOptions.recover`, C API `cl_vm_set_error_recovery`)는 LSP용이다. parser는 문장 단위로 재동기화하고, sema는 함수 본문 단위로 스택을 되돌린다(`recoverBody`, 최대 100개). 한 본문 안의 두 번째 오류는 보이지 않는다.
+- Cyber: CLI는 첫 오류에서 멈춘다. 복구 모드(`ParseOptions.recover`, C API `cl_vm_set_error_recovery`)는 LSP용이다. parser는 문장 단위로 재동기화하고, sema는 함수 본문 단위로 스택을 되돌린다(`recoverBody`, `src/compiler.zig:1374`, 보고 최대 100개. parser도 100개에서 복구를 멈춘다). 한 본문 안의 두 번째 오류는 보이지 않는다.
 - 처음 설명: [01 3.5 · 4.8](01-pipeline-front-end.md), sema 쪽은 [03 4.12](03-sema-and-ir.md)
 
 ### CST / lossless syntax tree / red-green tree
 - 계보: Roslyn(Eric Lippert, "Persistence, façades and Roslyn's red-green trees", 블로그 2012-06-08), rust-analyzer의 rowan, A. Kladov "Resilient LL Parsing Tutorial"(2023).
 - 정의: 공백 · 주석까지 보존하는 구문 트리. Roslyn은 불변 · 위치 없는 green 트리와 부모 · 절대 위치를 계산하는 일회용 red 파사드를 겹친다.
-- Cyber: 없다. AST 하나에 복구 모드를 달았다. AST 노드는 arena에 `[패딩][NodeType 1바이트][NodeData]`로 놓이고(`src/ast.zig:1969`), 위치는 소스 바이트 오프셋 하나다. `NodeType`은 128개이고 `src/builtins/cy.cy`의 `Node.Tag`와 순서가 같아야 한다(`cy.parse`가 태그 바이트를 그대로 읽는다).
+- Cyber: 없다. AST 하나에 복구 모드를 달았다. AST 노드는 arena에 `[패딩][NodeType 1바이트][NodeData]`로 놓이고(`newEmptyNode`, `src/ast.zig:1976`), 위치는 소스 바이트 오프셋 하나다. `NodeType`은 128개이고 `src/builtins/cy.cy`의 `Node.Tag`와 순서가 같아야 한다(`cy.parse`가 태그 바이트를 그대로 읽는다).
 - 처음 설명: [01 3.5 · 4.7](01-pipeline-front-end.md)
 
 ### incremental parsing
@@ -106,7 +106,7 @@ tags:
 ### sum type / tagged union
 - 계보: C. A. R. Hoare, "Notes on Data Structuring"(Structured Programming, 1972)의 discriminated union. Hope(Burstall · MacQueen · Sannella, 1980)와 ML.
 - 정의: 태그로 구분되는 여러 case 가운데 하나를 갖는 타입.
-- Cyber: `choice`(payload 있는 `enum`). 레이아웃은 태그 + 페이로드. `?T`와 `!T`도 core 템플릿 `Option[T]` · `Result[T, E]`의 인스턴스로 만든 choice다(`src/builtins/core.cy:5969`, `:5949`). 별도 pattern matching 언어는 없고 `switch` + case 캡처가 그 자리다.
+- Cyber: `choice`(payload 있는 `enum`). 레이아웃은 태그 + 페이로드. `?T`와 `!T`도 core 템플릿 `Option[T]` · `Result[T, E]`의 인스턴스로 만든 choice다(`src/builtins/core.cy:6454`, `:6434`). 별도 pattern matching 언어는 없고 `switch` + case 캡처가 그 자리다.
 - 처음 설명: [02 3.1](02-symbols-and-types.md)
 
 ### algebraic data type
@@ -118,7 +118,7 @@ tags:
 ### Option
 - 계보: ML `option`, Haskell `Maybe`. null 참조의 대안이라는 동기는 Hoare의 2009년 QCon 강연 "Null References: The Billion Dollar Mistake"가 대중화.
 - 정의: 값이 없을 수 있음을 타입으로 표현하는 sum type.
-- Cyber: `?T`. 풀기는 `.?`(없으면 panic), `?else`, `if` unwrap, optional chaining `?.`(0.5.3). 자식 kind가 `pointer` · `func_ptr` · `eval_ref`이면 0을 none으로 쓰는 `zero_union` 한 칸이고(Rust의 null pointer optimization과 같은 자리, `src/builtins/core.zig:888`), 그 밖(`?int`, `?&P` 포함)은 태그 8바이트 + payload다.
+- Cyber: `?T`. 풀기는 `.?`(없으면 panic), `?else`, `if` unwrap, optional chaining `?.`(0.5.3). 자식 kind가 `pointer` · `func_ptr` · `eval_ref`이면 0을 none으로 쓰는 `zero_union` 한 칸이고(Rust의 null pointer optimization과 같은 자리, `src/builtins/core.zig:914`), 그 밖(`?int`, `?&P` 포함)은 태그 8바이트 + payload다.
 - 처음 설명: [02 3.1](02-symbols-and-types.md), 문법은 [00 4.5](00-language-tour.md)
 
 ### Result / error union
@@ -130,7 +130,7 @@ tags:
 ### typed error set
 - 계보: Zig error set(`error{A, B}`, `E!T`, 합 `||`, 열린 집합 `anyerror`, 추론된 error set).
 - 정의: 함수가 낼 수 있는 오류 이름의 정적 집합. Zig에서 런타임 값은 전역 정수 태그 하나다.
-- Cyber: 0.5.5. `type FsError error:` 아래 `case NotFound`로 선언하고 `FsError!str`로 붙이며 합은 `||`. 집합은 정적 정보뿐이라 `E!T`는 `!T`와 레이아웃이 같고 payload가 없다. 컴파일러가 잡는 것은 집합 밖 이름의 반환 · 비교, 집합을 넘는 `!` 전파, `switch`의 빠진 이름, 닫힌 자리의 점 리터럴 오타다. 반환 자리 covariance(0.5.7), 고차 함수의 `%E!%T`(0.5.10). 호스트 경계는 `CHK_ERR_SET`(0.5.7)이 직접 호출에서만 검사한다.
+- Cyber: 0.5.5. `type FsError error:` 아래 `case NotFound`로 선언하고 `FsError!str`로 붙이며 합은 `||`. 집합은 정적 정보뿐이라 `E!T`는 `!T`와 레이아웃이 같고 payload가 없다. 컴파일러가 잡는 것은 집합 밖 이름의 반환 · 비교, 집합을 넘는 `!` 전파, `switch`의 빠진 이름, 닫힌 자리의 점 리터럴 오타다. 반환 자리 covariance(0.5.7), 고차 함수의 `%E!%T`(0.5.10). 호스트 경계는 `CHK_ERR_SET`이 검사한다: 직접 호출(0.5.7)과, 0.5.11부터 함수 값 · trait를 거친 호출(`push_chk_err_set_dyn_reg`, `src/mir_bc.zig:2242`. 코드 판독, 10장 O-15).
 - 처음 설명: [02 3.2 · 4.6](02-symbols-and-types.md)
 
 ### inferred error set / anyerror (Zig)
@@ -142,7 +142,7 @@ tags:
 ### `%E!%T` (error set을 보존하는 고차 함수)
 - 계보: Cyber 고유(0.5.10, `retry` 모듈을 쓰며 생긴 마찰에서).
 - 정의: 함수 타입 인자의 반환 타입에서 오류 집합 `E`와 값 타입 `T`를 함께 추론하는 infer 파라미터 꼴. 고차 함수가 넘겨받은 함수의 오류 집합을 열린 `!T`로 넓히지 않고 그대로 돌려준다.
-- Cyber: `fn attempt(op fn() -> %E!%T, on_err fn(E) -> T) -> T` 꼴(`sema_func.inferCtArgs`, `src/sema_func.zig:2604`). 이것이 없으면 `op fn() -> !%T`를 받는 고차 함수의 결과가 열린 `!T`로 넓어져 호출자의 오타 검사와 닫힌 함수의 `!` 전파가 무너진다.
+- Cyber: `fn attempt(op fn() -> %E!%T, on_err fn(E) -> T) -> T` 꼴(`sema_func.inferCtArgs`, `src/sema_func.zig:3212`). 이것이 없으면 `op fn() -> !%T`를 받는 고차 함수의 결과가 열린 `!T`로 넓어져 호출자의 오타 검사와 닫힌 함수의 `!` 전파가 무너진다.
 - 처음 설명: [00 4.6](00-language-tour.md), [02 6.5](02-symbols-and-types.md), [11 7.2](11-design-principles-review.md)
 
 ### checked exception
@@ -220,13 +220,13 @@ tags:
 ### existential type / trait object / fat pointer
 - 계보: Mitchell & Plotkin, "Abstract Types Have Existential Type", TOPLAS 1988. Rust `&dyn Trait`.
 - 정의: 구체 타입을 숨기고 인터페이스만 노출하는 값. 구현은 보통 인스턴스 포인터 + vtable 포인터의 두 워드(fat pointer).
-- Cyber: `^Dyn[T]`(힙) · `&Dyn[T]`(borrow)는 두 워드지만 순서와 내용이 다르다: 첫 워드가 VM의 vtable 표 인덱스, 둘째가 데이터 포인터다(`Trait` 명령 `src/vm.c:1345`, `zCallTrait` `src/vm.zig:1105`).
+- Cyber: `^Dyn[T]`(힙) · `&Dyn[T]`(borrow)는 두 워드지만 순서와 내용이 다르다: 첫 워드가 VM의 vtable 표 인덱스, 둘째가 데이터 포인터다(`Trait` 명령 `src/vm.c:1343`, `zCallTrait` `src/vm.zig:1155`). `Dyn[T]` 자체는 크기가 없어 값 자리에 쓸 수 없다. 0.5.13부터 선언에서 컴파일 오류다: 'The type `Dyn[Shape]` has no size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.'(`sema_type.requireValueType`, `src/sema_type.zig:1573`, 실행 확인. 10장 N-101 · N-102).
 - 처음 설명: [02 3.4](02-symbols-and-types.md)
 
 ### dyn compatibility (옛 이름 object safety)
 - 계보: Rust.
 - 정의: trait를 `dyn Trait`로 쓸 수 있는 조건.
-- Cyber: 수신자 규칙 하나로 줄였다. trait 메서드는 언제나 shared borrow로 호출되므로 `&&T` 메서드는 trait를 구현하지 못하고, 값 · `^T` · `sink T` 수신자는 template 제약으로는 구현이지만 `Dyn`으로 쓸 수 없다(`checkDynReceivers`, `src/sema_type.zig:1882`; 오류 문구가 `fn (&T)`로 선언하라고 안내한다). dispatch되는 메서드의 타입 파라미터 금지에 대응하는 것은 'A default method of a trait can not have a template parameter.'다.
+- Cyber: 수신자 규칙 하나로 줄였다. trait 메서드는 언제나 shared borrow로 호출되므로 `&&T` 메서드는 trait를 구현하지 못하고, 값 · `^T` · `sink T` 수신자는 template 제약으로는 구현이지만 `Dyn`으로 쓸 수 없다(`checkDynReceivers`, `src/sema_type.zig:2047`; 오류 문구가 `fn (&T)`로 선언하라고 안내한다). dispatch되는 메서드의 타입 파라미터 금지에 대응하는 것은 'A default method of a trait can not have a template parameter.'다.
 - 처음 설명: [02 4.8](02-symbols-and-types.md)
 
 ### vtable
@@ -302,31 +302,31 @@ tags:
 ### single-pass compiler / single forward pass (단일 전진 통과)
 - 계보: Wirth의 Pascal · Oberon 컴파일러 전통(작은 기억 장치에서 소스를 한 번 읽고 바로 코드를 냄, 대가는 `forward` 선언).
 - 정의: 소스(또는 함수 본문)를 앞에서 뒤로 한 번 훑으며 분석과 코드 생성을 끝내는 구조. 반대편은 IR을 만든 뒤 그 위에서 dataflow를 반복하는 구조(Rust MIR, Swift SIL · OSSA).
-- Cyber: 선언은 먼저 모두 예약 · 해석(`reserveChunkSyms`, `resolveChunkSyms`)하므로 전방 참조는 자유롭다. 단일 통과는 함수 본문 단위다. sema가 본문을 한 번 읽으며 이름 해석 · 타입 검사 · 암시적 변환 · overload · 템플릿 인스턴스화 · 평가 순서 고정 · ownership 연산 삽입 · borrow checking을 하고 트리형 IR을 낸다. IR 위에서 다시 도는 분석은 없다(`project_last_use.md` 결정 A, `project_borrow_model.md` "비어휘적 수명"). 10장 결함 계통 A의 뿌리다.
+- Cyber: 선언은 먼저 모두 예약 · 해석(`reserveChunkSyms`, `resolveChunkSyms`)하므로 전방 참조는 자유롭다. 단일 통과는 함수 본문 단위다. sema가 본문을 한 번 읽으며 이름 해석 · 타입 검사 · 암시적 변환 · overload · 템플릿 인스턴스화 · 평가 순서 고정 · ownership 연산 삽입 · borrow checking을 하고 트리형 IR을 낸다. 검사를 위해 IR 위에서 다시 도는 분석은 없다(`project_last_use.md` 결정 A, `project_borrow_model.md` "비어휘적 수명"). 0.5.12부터 트리 IR 아래에 MIR이 있고 그 위에서 dataflow가 돌지만(레지스터 배정용 may-live, coalescing용 값 liveness), 코드 생성을 위한 것이고 borrow · move 판정은 여전히 sema의 한 번 통과가 한다(아래 MIR 항목). 10장 결함 계통 A의 뿌리다.
 - 처음 설명: [03 3.1 · 4.2](03-sema-and-ir.md)
 
 ### speculate-and-undo (국소적 투기)
 - 계보: Cyber 장의 서술 용어.
 - 정의: 단일 통과 안에서 국소적으로 "해 보고 되돌리는" 재분석.
-- Cyber: overload 후보 시험과 lambda 결과 타입 추론이 이렇게 풀린다. 상태는 `StackMark`(`src/sema.zig:710`)로 되돌리고, 버려진 후보의 IR 노드는 arena에 남는다(누수가 아니라 낭비). 블록 lambda를 두 번 검사하므로 중첩 깊이 d에서 재검사가 지수로 는다.
+- Cyber: overload 후보 시험과 lambda 결과 타입 추론이 이렇게 풀린다. 상태는 `StackMark`(`src/sema.zig:755`)로 되돌리고, 버려진 후보의 IR 노드는 arena에 남는다(누수가 아니라 낭비). 블록 lambda를 두 번 검사하므로 0.5.10까지는 중첩 깊이 d에서 재검사가 지수로 늘었다. 0.5.11부터 lambda 문맥 id(`Proc.lambda_ctx`)로 결과 타입을 메모해(`Chunk.infer_ret_memo`, `src/chunk.zig:325`) d²에 비례한다(10장 O-19, 기록 인용 · 코드 판독).
 - 처음 설명: [03 1 · 4.2](03-sema-and-ir.md), 비용은 [03 6.6](03-sema-and-ir.md)
 
 ### IR (intermediate representation)
 - 계보: 컴파일러 일반 용어.
 - 정의: AST와 대상 코드 사이의 중간 표현.
-- Cyber: `src/ir.zig`. 의미가 모두 결정된 트리형 IR이다. 문장은 `next`로 이은 리스트, 식은 자식 포인터 트리이고, 노드마다 AST 노드 포인터를 든다. 노드는 청크 arena에서 하나씩 만든다(머리 주석의 "선형 배열" 서술은 낡았다). SSA가 아니고, 소비자는 `bc_gen` 하나이며, 텍스트 덤프 명령은 없다(trace 빌드의 `-v`로만 보인다).
+- Cyber: `src/ir.zig`. 의미가 모두 결정된 트리형 IR이다. 문장은 `next`로 이은 리스트, 식은 자식 포인터 트리이고, 노드마다 AST 노드 포인터를 든다. 노드는 청크 arena에서 하나씩 만든다(0.5.10 판이 낡았다고 적은 머리 주석은 고쳐졌다). SSA가 아니고, 소비자는 `mir_lower` 하나이며(0.5.11까지는 `bc_gen`), 텍스트 덤프 명령은 없다(trace 빌드의 `-v`로만 보인다). MIR과 구별할 때는 "트리 IR"이라 부른다.
 - 처음 설명: [03 4.11](03-sema-and-ir.md)
 
 ### MIR
 - 계보: Rust RFC 1211(2015).
 - 정의: 타입 검사가 끝난 Rust 프로그램을 CFG 형태로 낮춘 중간 표현. borrow check와 NLL이 그 위에서 돈다.
-- Cyber: 대응 없음. borrow checking이 IR을 만드는 sema 안에서 돈다.
+- Cyber: 0.5.12에 같은 이름과 어휘(place, rvalue, terminator, `storage_live` · `storage_dead`)의 중간 IR이 들어왔다(`src/mir.zig`, `docs/decisions/project_mid_ir.md`, 계획 `docs/specs/2026-12-14-mid-ir-plan.md`). 그러나 목적이 다르다. Cyber의 MIR은 트리 IR과 바이트코드 사이의 코드 생성 층이다: `mir_lower`가 함수 본문을 basic block의 CFG로 내리고 인라인하며, `mir_opt` · `mir_coalesce`가 주소 전달과 복사를 줄이고, `mir_bc`가 레지스터를 배정해 `bc_emit`로 명령을 쓴다. 0.5.13에서 옛 트리 경로(`bc_gen.zig`)를 지워 유일한 경로가 됐다(`8086228f`). borrow checking은 여전히 트리 IR을 만드는 sema 안에서 돈다. 이동 · drop 정리와 검사를 MIR의 dataflow로 옮기는 것은 계획의 3단계로 남아 있다. "Cyber도 MIR에서 borrow checking을 한다"고 쓰면 틀린다. SSA가 아니다.
 - 처음 설명: [03 3.1](03-sema-and-ir.md)
 
 ### overload resolution
 - 계보: ISO C++ [over.match](implicit conversion sequence 순위, 템플릿 partial ordering). Swift의 constraint system(식 전체를 한 번에 풂). Julia(Bezanson 외, SIAM Review 59(1), 2017)의 multiple dispatch와 ambiguity 오류. Rust는 ad-hoc overloading이 없다.
 - 정의: 같은 이름의 후보 가운데 호출에 맞는 하나를 고르는 규칙.
-- Cyber: 두 단계(정확 일치 → 선언 순서의 변환 일치). 둘이 맞고 어느 쪽도 더 구체적이지 않으면 컴파일 오류(0.4.21, `project_overload_exact_match.md`). "더 구체적"의 정의는 `T`가 `?T` · `!T`보다 좁다는 것 하나뿐이다. 인자가 호출식이면 모호성 검사를 건너뛰어 선언 순서를 따른다.
+- Cyber: 두 단계(정확 일치 → 선언 순서의 변환 일치). 둘이 맞고 어느 쪽도 더 구체적이지 않으면 컴파일 오류(0.4.21, `project_overload_exact_match.md`). "더 구체적"의 정의는 `T`가 `?T` · `!T`보다 좁다는 것 하나뿐이다. 0.5.10까지는 인자가 호출식이면 모호성 검사를 건너뛰어 선언 순서를 따랐고(10장 O-23), 0.5.11부터는 호출식 인자에서도 'The call is ambiguous: both ... match, and neither is more specific. ...' 오류다(실행 확인).
 - 처음 설명: [03 3.3 · 4.4](03-sema-and-ir.md)
 
 ### evaluation order
@@ -338,7 +338,7 @@ tags:
 ### compile-time evaluation (CTFE · constexpr · comptime)
 - 계보: C++11 `constexpr`(Dos Reis · Stroustrup · Maurer, WG21 N2235, 2007), D CTFE, Zig `comptime`. 구현 갈래: 별도 인터프리터(clang constant evaluator, D CTFE) 대 같은 IR 재사용(Zig Sema의 ZIR 해석, rustc의 Miri 계열 const eval).
 - 정의: 컴파일 중에 일반 코드를 실행하는 기능. 대개 끝나지 않는 평가를 막는 예산을 둔다(Zig backward branch 1000, clang `-fconstexpr-steps`).
-- Cyber: `cte`(`src/cte.zig`)는 별도 AST 인터프리터이고 `ct_inline`이 그 값을 IR 상수로 바꾼다. 쓰이는 곳은 `const x = f()`, `#if`, `#for`, `#[consteval]`, 템플릿 인자, 타입 계산. 언어를 두 번 구현하는 대가로 의미가 런타임과 어긋난 결함이 반복됐다(F-20, F-197, F-268 ~ F-272 등). 평가 예산이 없다(10장 O-20). Zig comptime과 같다고 부르면 틀린다(한 엔진 대 두 엔진).
+- Cyber: `cte`(`src/cte.zig`)는 별도 AST 인터프리터이고 `ct_inline`이 그 값을 IR 상수로 바꾼다. 쓰이는 곳은 `const x = f()`, `#if`, `#for`, `#[consteval]`, 템플릿 인자, 타입 계산. 언어를 두 번 구현하는 대가로 의미가 런타임과 어긋난 결함이 반복됐다(F-20, F-197, F-268 ~ F-272 등). 0.5.11부터 평가 예산이 있다: 컴파일 하나에 반복 · 호출 1,000,000단계, 넘으면 'Compile-time evaluation takes too many steps. ...' 컴파일 오류(실행 확인, `sema_resolve.MaxInlineEvalSteps`; 메모리와 템플릿 인스턴스 수의 한도도 있다, `project_compiler_limits.md`. 10장 O-20). Zig comptime과 같다고 부르면 틀린다(한 엔진 대 두 엔진).
 - 처음 설명: [03 3.5 · 4.8](03-sema-and-ir.md)
 
 ### partial evaluation / multi-stage programming
@@ -356,8 +356,14 @@ tags:
 ### lazy function bodies (지연 본문)
 - 계보: Cyber 고유(0.5.10, 시작 비용 퇴행 대응, `project_startup_compile_cost.md`).
 - 정의: core와 표준 모듈(그리고 호스트가 `cl_mod_lazy_bodies`로 표시한 모듈)의 함수 본문을 IR이 그 함수를 처음 가리킬 때만 검사 · 생성하는 방식.
-- Cyber: "닿음"은 IR 생성자가 판정한다. `ir.Buffer.newExpr`가 `.call` · `.func_ptr`를, `newStmt`가 `.release`를 만들 때 `FuncInfo.reached`를 켜고 `Compiler.reached_funcs` worklist에 넣으며, `semaReachedFuncs`가 고정점까지 돈다. 사용자 코드에는 적용되지 않는다. 질의 그래프 · 무효화가 없으므로 query-based compilation이 아니다. 호스트 모듈에 켜면 닿지 않은 본문의 타입 오류가 보고되지 않는다(비단조성).
+- Cyber: "닿음"은 IR 생성자가 판정한다. `ir.Buffer.newExpr`(`src/ir.zig:892`)가 `.call` · `.func_ptr`를, `newStmt`가 `.release`를 만들 때 `FuncInfo.reached`를 켜고 `Compiler.reached_funcs` worklist에 넣으며, `semaReachedFuncs`(`src/compiler.zig:1485`)가 고정점까지 돈다. 0.5.11은 같은 발상을 표준 모듈의 extern 함수 묶기에도 썼다(처음 부를 때 묶는다). 사용자 코드에는 적용되지 않는다. 질의 그래프 · 무효화가 없으므로 query-based compilation이 아니다. 호스트 모듈에 켜면 닿지 않은 본문의 타입 오류가 보고되지 않는다(비단조성).
 - 처음 설명: [03 3.6 · 4.10](03-sema-and-ir.md), 임베딩 쪽은 [08 4.9 · E8](08-embedding-builtins-tests.md)
+
+### compiler limits / translation limits (컴파일러 자원 한도)
+- 계보: C 표준의 translation limits(C99 5.2.4.1: 구현이 받아야 하는 최소 중첩 · 식별자 수 등). 컴파일 타임 평가의 예산은 Zig `@setEvalBranchQuota`(기본 역방향 분기 1000), C++ constexpr의 구현 정의 단계 한도(Clang `-fconstexpr-steps`), 타입 검사 쪽은 Swift의 'the compiler is unable to type-check this expression in reasonable time'이 같은 자리다.
+- 정의: 컴파일러가 받는 프로그램의 크기 · 깊이 · 컴파일 타임 계산량의 상한과, 넘었을 때의 동작(진단인가 crash인가 끝없는 실행인가).
+- Cyber: 0.5.10까지 한도의 일부는 컴파일러 panic · 조용한 넘침 · 끝없는 실행이었다(10장 O-17 · O-19 · O-20, N-21 · N-24). 0.5.11이 모두 문구 있는 컴파일 오류로 바꿨다(`docs/decisions/project_compiler_limits.md`의 한계 표). 함수당 지역 256 · 매개변수 255 · 필드 255, 값 타입 65535바이트, 프레임 65535슬롯, 문자열 리터럴 65535바이트, 소스 16 MiB − 1(토큰 위치 24비트), 식 · 문장 중첩 256단(parser는 1000단), 컴파일 타임 평가 1,000,000단계 · 살아 있는 값 256 MiB · 템플릿 인스턴스 50,000개. 0.5.13은 큰 리스트 · 맵 리터럴(65535바이트 넘음)을 힙 `[]T`로 내리고(N-127) 긴 산술 체인을 반복으로 처리해(N-128) 한도 둘을 풀었다. 호스트가 모델이 쓴 스크립트를 컴파일하는 용도에서는 이 한도들이 `fuel` · memory limit의 컴파일 타임 짝이다.
+- 처음 설명: [03 6.6 · 6.7](03-sema-and-ir.md), 판정은 [10](10-findings-register.md) O-17 · O-19 · O-20
 
 ---
 
@@ -372,31 +378,37 @@ tags:
 ### register-based VM
 - 계보: Lua 5.0(Ierusalimschy · de Figueiredo · Celes, "The Implementation of Lua 5.0", J.UCS 11(7), 2005). 정량 비교는 Shi 외 "Virtual Machine Showdown: Stack Versus Registers"(VEE 2005, 확장판 ACM TACO 4(4), 2008). V8 Ignition은 accumulator를 둔 중간형, Dalvik은 16비트 code unit.
 - 정의: 피연산자를 프레임 안 슬롯("레지스터") 번호로 지정하는 바이트코드 기계. 실행 명령 수가 줄고 명령이 커진다. dispatch가 쌀수록 이득이 줄어든다.
-- Cyber: 명령 단위는 `u16`, 레지스터 피연산자는 언제나 16비트 한 유닛(Dalvik식 폭별 형식 분화 없음), 즉치와 주소만 2 ~ 4유닛. 정적 타입이라 피연산자 형이 명령에 박힌다(`add`, `fadd`, `fadd32`, `cmp_str`). opcode는 0.5.10에 144개(`src/bytecode.zig:1274`의 테스트가 고정).
+- Cyber: 명령 단위는 `u16`, 레지스터 피연산자는 언제나 16비트 한 유닛(Dalvik식 폭별 형식 분화 없음), 즉치와 주소만 2 ~ 4유닛. 정적 타입이라 피연산자 형이 명령에 박힌다(`add`, `fadd`, `fadd32`, `cmp_str`). opcode는 0.5.13에 145개(`src/bytecode.zig:1277`의 테스트가 고정. 0.5.10의 144개에 `global_addr`가 더해졌다).
 - 처음 설명: [04 3.1](04-bytecode-gen.md)
 
 ### multi-slot value
 - 계보: JVM의 category 2 값(`long` · `double`이 지역 슬롯 둘)이 먼 선례.
 - 정의: 정적 타입 VM에서 값의 크기를 컴파일 때 알므로 슬롯 여러 개를 연속으로 쓰는 표현.
-- Cyber: `type_reg_size(t) = (size + 7) >> 3`(`src/bc_gen.zig:3158`). `str`은 3슬롯, `?int`는 2슬롯. 전용 명령 `mov_2` ~ `mov_4`, `mov_n`, `load_2w` ~ `load_4w`, `store_*w`.
+- Cyber: `type_reg_size(t) = (size + 7) >> 3`(`src/bc_emit.zig:988`). `str`은 3슬롯, `?int`는 2슬롯. 전용 명령 `mov_2` ~ `mov_4`, `mov_n`, `load_2w` ~ `load_4w`, `store_*w`.
 - 처음 설명: [04 3.2](04-bytecode-gen.md)
 
 ### register allocation
 - 계보: Chaitin의 graph coloring(SIGPLAN Symposium on Compiler Construction, 1982), Poletto · Sarkar의 linear scan(ACM TOPLAS 21(5), 1999).
 - 정의: live range를 계산해 값을 물리 레지스터 · 슬롯에 배정하는 일.
-- Cyber: 할당 알고리즘이 없다(liveness · SSA · coloring 모두 없음). 지역은 선언 순서로 고정 슬롯, 임시는 `reg_end`를 꼭대기로 하는 스택처럼 쌓았다 내린다(`Reg = u16`). 대가는 `mov` 사슬과 IR 쪽의 지역 256개 한계.
+- Cyber: 0.5.12부터 MIR 위의 linear scan이다(`mir_bc.assignRegs`, `src/mir_bc.zig:650`). 반환 값과 매개변수는 호출 규약이 정한 자리에 두고, 다른 지역은 `storage_live` · `storage_dead` 위의 전진 dataflow(may-live)로 구간을 얻어 겹치지 않는 가장 낮은 레지스터를 받는다. 복사로 이어진 지역은 register coalescing(`mir_coalesce.zig`, 간섭 판정은 Chaitin식)으로 한 레지스터에 묶어 `mov`를 없앤다. SSA와 graph coloring은 없다. 0.5.11까지는 할당 알고리즘이 없었다: 지역은 선언 순서의 고정 슬롯, 임시는 `reg_end`를 꼭대기로 하는 스택이었고 그 대가가 `mov` 사슬이었다. sema 쪽의 지역 256개 한계는 그대로다('Too many local variables. A function can have at most 256 locals, including hidden temporaries.', `sema_local.max_proc_locals`).
 - 처음 설명: [04 3.3 · 4.3](04-bytecode-gen.md)
+
+### register coalescing
+- 계보: Chaitin 외, "Register allocation via coloring", Computer Languages 6, 1981(복사로 이어진 두 live range를 간섭하지 않으면 합친다). 보수적 변형은 Briggs · Cooper · Torczon(TOPLAS 1994), George · Appel의 iterated register coalescing(TOPLAS 1996).
+- 정의: 복사 `d = s`의 두 값이 동시에 서로 다른 값으로 필요하지 않으면 같은 레지스터에 두어 복사 명령을 없애는 최적화. 간섭(interference) 판정이 핵심이고, Chaitin의 규칙은 "정의 지점에서 살아 있는 다른 값과 간섭하되, 그 정의가 그 값의 복사이면 간섭하지 않는다"이다.
+- Cyber: 0.5.12, `src/mir_coalesce.zig`. MIR 위 역방향 dataflow로 값 liveness를 얻어 Chaitin 규칙으로 간섭을 판정하고, 복사를 프로그램 순서로 보며 간섭 없는 그룹을 합친다. 주소가 잡힌 지역(`&x`)은 건드리지 않고, 매개변수는 호출 규약의 레지스터를 지키며, 스택 포인터 레이아웃(`ptr_table`)이 맞는 경우에만 합친다(스택 이동 보정을 깨지 않으려는 조건). 복사로 보는 것은 `use`, 같은 크기의 `bitcast`, 필드 하나짜리 struct 감싸기(`wrapOf`)이고 `trunc`는 아니다. 합쳐진 복사는 `bc_emit.push_mov`가 자기 자신으로의 이동을 건너뛰어 사라진다. graph coloring 할당기의 일부가 아니라 linear scan 앞의 독립 단계다.
+- 처음 설명: [04](04-bytecode-gen.md)
 
 ### calling convention / frame overlap / register window
 - 계보: ABI 일반 용어. frame overlap은 Lua 5.x의 `OP_CALL A B C`(Lua 5.0 논문은 "a kind of register window"라 부름). 이름의 출처는 Berkeley RISC → SPARC의 하드웨어 register window.
 - 정의: 인자 · 반환값 · 프레임을 주고받는 규약. frame overlap은 호출자가 인자를 깔아 둔 영역을 피호출자 프레임의 바닥으로 삼아 인자 복사를 없앤다.
-- Cyber: Lua 구조에 "반환 슬롯도 겹친다"를 더했다. 피호출자의 `%0`이 호출자가 예약한 반환 임시 그 자체다. 프레임은 `[ret 0..r-1][callinfo][ret_pc][ret_fp][callee][params][locals temps]`(`reserveFuncSlots`, `src/bc_gen.zig:2878`)이고 함수 첫 명령 `chk_stk`가 fp를 반환 슬롯 앞으로 당긴다. 겹침은 스택이 연속 배열이어야 성립하고, 연속 배열은 커질 때 옮겨진다(contiguous stack 항목).
+- Cyber: Lua 구조에 "반환 슬롯도 겹친다"를 더했다. 피호출자의 `%0`이 호출자가 예약한 반환 임시 그 자체다. 프레임은 `[ret 0..r-1][callinfo][ret_pc][ret_fp][callee][params][locals temps]`(`reserveFuncSlots`, `src/bc_emit.zig:687`)이고 함수 첫 명령 `chk_stk`가 fp를 반환 슬롯 앞으로 당긴다. 겹침은 스택이 연속 배열이어야 성립하고, 연속 배열은 커질 때 옮겨진다(contiguous stack 항목).
 - 처음 설명: [04 3.4 · 4.5](04-bytecode-gen.md)
 
 ### inlining
 - 계보: 컴파일러 일반 용어. 인라인 프레임 정보를 남기는 발상은 최적화 컴파일러의 deoptimization · 디버그 정보와 같다.
 - 정의: 호출을 피호출자 본문으로 대체하는 최적화.
-- Cyber: 바이트코드 단계(`gen_inline_call`)에서 한다. 조건: 사용자 함수, 매개변수 8개 이하, IR 노드 40개 이하(`#[inline]`이면 120), 본문이 16노드를 넘으면 루프 안 · 핫 함수 안 · `#[inline]` · 자기 호출 지점에서만, 중첩 깊이 3, 누적 160노드, 재귀는 한 단계만. 사라진 프레임은 `inline_sites` 표로 트레이스에서 되살린다. 인라인은 fuel 소비량도 바꾼다.
+- Cyber: 트리 IR을 MIR로 내리는 단계에서 한다(`mir_lower.lowerInline`, `src/mir_lower.zig:1588`: 호출 자리에 피호출자의 트리 IR 본문을 내린다. 0.5.11까지는 `bc_gen`의 `gen_inline_call`). 정책은 `src/inline_policy.zig`에 모였다. 조건: 사용자 함수, 매개변수 8개 이하, IR 노드 40개 이하(`#[inline]`이면 120), 본문이 16노드를 넘으면 루프 안 · 핫 함수 안 · `#[inline]` · 자기 호출 지점에서만, 중첩 깊이 3, 누적 160노드, 재귀는 한 단계만, 호출자 프레임이 160 레지스터에 닿으면 멈춤(`inline_max_reg_end`). 오류 경로(`cold_depth`)와 cancel pad 안의 호출은 인라인하지 않는다. 사라진 프레임은 `inline_sites` 표로 트레이스에서 되살린다. 인라인은 fuel 소비량도 바꾼다.
 - 처음 설명: [04 3.5 · 4.11](04-bytecode-gen.md)
 
 ### superinstruction / superoperator
@@ -414,7 +426,7 @@ tags:
 ### cancel pad
 - 계보: Cyber 고유(0.4.9 ~ 0.4.13, 구조적 동시성과 함께).
 - 정의: fiber가 멈춘 지점(호출 · `suspend` · `await`)마다 컴파일러가 만들어 두는 정리 블록. 취소되면 VM이 그 지점의 패드로 뛰어 살아 있는 지역의 소멸자를 돌리고 돌아간다.
-- Cyber: sema `semaCancelPad`(`src/sema_call.zig:741`)가 IR 정리 블록을 만들고, bc_gen `push_cancel_site`(`src/bc_gen.zig:4039`) · `gen_cancel_pads`(`:4101`)가 패드를 생성해 `cancel_table`(지점 pc → 패드 pc)에 넣는다. 상태가 같은 연속 지점은 패드를 공유한다. `seq_pending`이 덮지 않는 식 모양의 임시는 취소 때 누수된다(탐침 기반, 완전성 증명 없음).
+- Cyber: sema `semaCancelPad`(`src/sema_call.zig:884`)가 IR 정리 블록을 만들고, `mir_lower.lowerCancel`(`src/mir_lower.zig:1779`)이 그것을 MIR의 pad 블록과 호출 terminator의 `Cancel`로 옮기며, `mir_bc`가 pad를 본문 뒤의 곁 코드로 배치하고 호출 지점 목록(`cancel_sites`)을 `cancel_table`(지점 pc → 패드 pc)에 쓴다(`src/mir_bc.zig:637`). 상태가 같은 연속 지점은 패드를 공유한다. 덮지 않는 식 모양의 임시는 취소 때 누수된다(탐침 기반, 완전성 증명 없음. 0.5.13에서 열린 cancel 경로 누수는 10장 6절의 N-65 · N-69 · N-71 · N-81).
 - 처음 설명: [04 4.9](04-bytecode-gen.md), 의미는 [07 4.6](07-coroutines-concurrency.md)
 
 ### SSA / copy-and-patch JIT
@@ -430,19 +442,19 @@ tags:
 ### threaded code (direct · indirect · token threading)
 - 계보: J. R. Bell, "Threaded Code", CACM 16(6), 1973(PDP-11). R. B. K. Dewar의 indirect threaded code(CACM 18(6), 1975). Forth 구현.
 - 정의: 명령 목록의 각 handler가 다음 handler로 직접 뛰는 인터프리터 구조. token threading은 명령 스트림에 주소 대신 표 색인을 둔다.
-- Cyber: token threading이다. 각 handler 끝의 `NEXT()`가 `goto *jumpTable[*(u8*)pc]`로 다음 handler를 찾는다(`src/vm.c:658`). 인터프리터는 `execBytecode`(`src/vm.c:472`) 하나의 큰 C 함수이고 `pc` · `stack`을 `register` 지역으로 둔다.
+- Cyber: token threading이다. 각 handler 끝의 `NEXT()`가 `goto *jumpTable[*(u8*)pc]`로 다음 handler를 찾는다(`src/vm.c:650`). 인터프리터는 `execBytecode`(`src/vm.c:460`) 하나의 큰 C 함수이고 `pc` · `stack`을 `register` 지역으로 둔다.
 - 처음 설명: [05 3.1](05-vm-runtime.md)
 
 ### computed goto
 - 계보: GCC labels-as-values 확장(`&&label`, `goto *p`). 분기 예측 논거는 Ertl & Gregg(JILP 5, 2003). ITTAGE 계열 예측기에서는 차이가 줄었다는 후속 보고(Rohou · Swamy · Seznec, CGO 2015, 원문 재확인 못 함). CPython 3.14의 tail-calling interpreter가 다른 길이다.
 - 정의: label 주소 표로 간접 분기하는 C 확장. 핸들러마다 자기 간접 분기를 가져 `switch` 하나로 모이는 dispatch보다 예측에 유리하다는 것이 고전적 논거.
-- Cyber: 빌드는 항상 `-DCGOTO=1`. `-DCGOTO=0`(switch) 경로는 0.5.10에서 컴파일되지 않는다(05장 D-4). `STATIC_ASSERT`가 `jumpTable` 크기만 검사하므로 enum과 `JENTRY`를 같은 위치에 넣는 것이 규칙이다.
+- Cyber: 빌드는 항상 `-DCGOTO=1`. `-DCGOTO=0`(switch) 경로는 0.5.13에서도 컴파일되지 않는다(`zig cc -fsyntax-only -DCGOTO=0 -Isrc src/vm.c`가 `src/vm.c:679:9: error: expected ';' after goto statement`, 실행 확인. 05장 D-4, 10장 S-1). `STATIC_ASSERT`가 `jumpTable` 크기만 검사하므로 enum과 `JENTRY`를 같은 위치에 넣는 것이 규칙이다.
 - 처음 설명: [05 3.1](05-vm-runtime.md)
 
 ### NaN-boxing
 - 계보: D. Gudeman, "Representing Type Information in Dynamically Typed Languages"(University of Arizona TR 93-27, 1993) 2.6.1절이 원형(32비트 single 워드). 64비트 double의 quiet NaN에 48비트 포인터를 싣는 오늘의 형태를 처음 구현한 쪽은 확인하지 못함. LuaJIT, JavaScriptCore, SpiderMonkey, Wren.
 - 정의: IEEE 754 NaN의 payload에 포인터 · 태그를 싣는 값 표현.
-- Cyber: 0.3이 썼고 0.4 이후 버렸다. 0.5.10에도 매크로와 주석이 죽은 채 남아 있다(`src/vm.h:31` ~ `136`, `src/value.zig:40`, 05장 D-2).
+- Cyber: 0.3이 썼고 0.4 이후 버렸다. 0.5.10까지 죽은 채 남아 있던 매크로와 주석(`vm.h`의 `TAGGED_VALUE_MASK` 등, `value.zig`의 "NaN tagging" 주석)은 0.5.11에서 지워졌다(`dfbb595d`, 05장 D-2). 0.5.13의 `src/value.zig:37` 주석은 `Value`를 태그 없는 슬롯으로 설명한다.
 - 처음 설명: [05 3.2 · 4.4](05-vm-runtime.md)
 
 ### unboxed value / tag-free slot
@@ -460,7 +472,7 @@ tags:
 ### safepoint / polling (checkpoint)
 - 계보: M. Feeley, "Polling Efficiently on Stock Hardware", FPCA 1993(balanced polling). JVM safepoint poll, BEAM의 reduction, Wasmtime의 fuel과 epoch interruption.
 - 정의: 런타임이 실행 단위를 안전하게 멈출 수 있는 검사 지점과 그 배치 방법.
-- Cyber: 검사점은 역방향 `JUMP`(오프셋 <= 0), `CALL` 계열, `FIBER_RESUME`이다. 한 검사점에서 interrupt 플래그 읽기와 fuel 감소를 한 조건식으로 합쳤다(`src/vm.c:393`). 드문 일은 `RETURN(code)`로 루프를 빠져나가 Zig가 처리한다.
+- Cyber: 검사점은 역방향 `JUMP`(오프셋 <= 0), `CALL` 계열, `FIBER_RESUME`이다. 한 검사점에서 interrupt 플래그 읽기와 fuel 감소를 한 조건식으로 합쳤다(`src/vm.c:395`). 드문 일은 `RETURN(code)`로 루프를 빠져나가 Zig가 처리한다.
 - 처음 설명: [05 3.4 · 4.9](05-vm-runtime.md)
 
 ### fuel
@@ -472,13 +484,13 @@ tags:
 ### contiguous (growable) stack / stack map
 - 계보: Go 1.3(2014-06)이 segmented stack을 contiguous stack으로 바꾸고 컴파일러가 남긴 stack map으로 스택 안 포인터를 고쳤다. 1.4(2014-12)에서 초기 스택 2048바이트.
 - 정의: 넘치면 더 큰 영역으로 복사하는 스택. "hot split" 문제를 없애는 대신 스택 안을 가리키는 포인터를 모두 고쳐야 한다.
-- Cyber: 1.5배로 키우고, bc_gen이 호출 지점마다 남긴 포인터 레이아웃(`ptr_table` · `ptr_layouts`)으로 고친다. 그 표의 누락이 F-10 · F-156 ~ F-159였다(10장 결함 계통 B). 상한은 기본 128 MiB이고 넘으면 'Stack overflow. The stack limit is N bytes.' panic(`cl_vm_set_stack_limit`). fiber 스택도 64칸(512바이트)에서 같은 방식으로 자란다. Rust 네이티브는 스택을 옮기지 않으므로 이 문제가 없다.
+- Cyber: 1.5배로 키우고, 코드 생성기(`mir_bc` · `bc_emit`)가 호출 지점마다 남긴 포인터 레이아웃(`ptr_table` · `ptr_layouts`)으로 고친다. 그 표의 누락이 F-10 · F-156 ~ F-159였다(10장 결함 계통 B). 상한은 기본 128 MiB이고 넘으면 'Stack overflow. The stack limit is N bytes.' panic(`cl_vm_set_stack_limit`). fiber 스택도 64칸(512바이트)에서 같은 방식으로 자란다. Rust 네이티브는 스택을 옮기지 않으므로 이 문제가 없다.
 - 처음 설명: [05 3.5 · 4.7](05-vm-runtime.md), 호출 규약과의 관계는 [04 3.4 · 4.10](04-bytecode-gen.md)
 
 ### panic
 - 계보: Go(`defer`를 돌리며 unwind, `recover`로 잡음), Rust(기본 unwind로 소멸자 실행, `panic=abort`).
 - 정의: 복구 대상이 아닌 실행 중단.
-- Cyber: eval 단위의 중단이고 잡을 수 없다(복구 가능한 실패는 `!T`). 스택 프레임의 소멸자를 돌리지 않고 스레드 힙을 통째로 sweep한다(`freeHeapPages`, `src/thread.zig:309`; `destroyObject(obj, fatal=true)`는 자식 소멸을 건너뛰고 메모리만 돌려줘 이중 해제가 없다). 사용자 `@deinit`은 돌지 않고 `cl_vm_add_cleanup` 콜백은 돈다. VM은 다음 eval에 재사용된다. fiber 취소가 cancel pad로 소멸자를 도는 것과 비대칭이다.
+- Cyber: eval 단위의 중단이고 잡을 수 없다(복구 가능한 실패는 `!T`). 스택 프레임의 소멸자를 돌리지 않고 스레드 힙을 통째로 sweep한다(`freeHeapPages`, `src/thread.zig:312`; `destroyObject(obj, fatal=true)`는 자식 소멸을 건너뛰고 메모리만 돌려줘 이중 해제가 없다). 사용자 `@deinit`은 돌지 않고 `cl_vm_add_cleanup` 콜백은 돈다. VM은 다음 eval에 재사용된다. fiber 취소가 cancel pad로 소멸자를 도는 것과 비대칭이다.
 - 처음 설명: [05 3.6 · 4.8](05-vm-runtime.md)
 
 ### interrupt / stack limit / memory limit (자원 한도)
@@ -530,7 +542,7 @@ tags:
 ### destructor / RAII
 - 계보: C++(Stroustrup).
 - 정의: 범위를 벗어날 때 자원을 해제하는 규약.
-- Cyber: `@deinit` 메서드. IR에 소멸이 박히고 bc_gen은 번역만 한다. panic과 `single_run`(CLI 한 번 실행)에서는 돌지 않는다(계약으로 문서화, F-29). 열린 파일 같은 호스트 자원은 `cl_vm_add_cleanup`으로 panic 뒤에도 닫힌다(0.4.21).
+- Cyber: `@deinit` 메서드. 트리 IR에 소멸이 박히고 MIR · 바이트코드 생성은 그것을 옮길 뿐이다. panic과 `single_run`(CLI 한 번 실행)에서는 돌지 않는다(계약으로 문서화, F-29). 열린 파일 같은 호스트 자원은 `cl_vm_add_cleanup`으로 panic 뒤에도 닫힌다(0.4.21).
 - 처음 설명: [06 4.1](06-memory-ownership.md), panic과의 관계는 [05 4.8](05-vm-runtime.md)
 
 ### borrow
@@ -543,21 +555,27 @@ tags:
 ### shared borrow `&T`
 - 계보: Rust `&T`.
 - 정의: 여럿이 함께 살 수 있는 borrow. Rust에서는 borrow 동안 값이 변하지 않는다(내부 가변성 제외).
-- Cyber: 관리되지 않는 값(`int`, `float`, `bool`, 그것만 가진 struct)은 `&T`로도 제자리에 쓸 수 있다(규칙 8). 관리되는 값(`str`, `[]T`, `Map`, 그것을 가진 struct)의 교체와 `&&` 생성은 금지된다(R6, `placeThroughShared`, `src/sema_borrow.zig:773`; 'Cannot replace a managed value through a shared borrow. Declare the borrow as `&&T`.'). 대가는 "borrow 동안 불변"이라는 보장과 그에 기대는 `noalias`류 최적화를 잃는 것이다. trait 메서드의 수신자는 언제나 shared borrow다.
+- Cyber: 관리되지 않는 값(`int`, `float`, `bool`, 그것만 가진 struct)은 `&T`로도 제자리에 쓸 수 있다(규칙 8). 관리되는 값(`str`, `[]T`, `Map`, 그것을 가진 struct)의 교체와 `&&` 생성은 금지된다(R6, `placeThroughShared`, `src/sema_borrow.zig:1249`; 'Cannot replace a managed value through a shared borrow. Declare the borrow as `&&T`.'). 대가는 "borrow 동안 불변"이라는 보장과 그에 기대는 `noalias`류 최적화를 잃는 것이다. trait 메서드의 수신자는 언제나 shared borrow다.
 - 장 표기: shared borrow(옛 표기: 공유 빌림).
 - 처음 설명: [06 4.3](06-memory-ownership.md), [00 4.4](00-language-tour.md)
 
 ### exclusive borrow `&&T`
 - 계보: Rust `&mut T`.
 - 정의: 살아 있는 동안 같은 owner의 다른 borrow가 없는 borrow.
-- Cyber: 크기를 바꾸는 연산(`append`, `clear`)의 수신자, 관리되는 값의 교체가 요구한다. 다른 borrow가 있으면 'Expected exclusive access. There is another active borrow to `a`.'. `&T`를 거쳐 `&&`를 만들면 'Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.'. 타입 정보 비트 `ex_borrow`는 "exclusive borrow이거나 그것을 품음"이다.
+- Cyber: 크기를 바꾸는 연산(`append`, `clear`)의 수신자, 관리되는 값의 교체가 요구한다. 다른 borrow가 있으면 'Expected exclusive access. There is another active borrow to `a`.'. `&T`를 거쳐 `&&`를 만들면 'Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.'. 타입 정보 비트 `ex_borrow`는 "exclusive borrow이거나 그것을 품음"이다. 0.5.13부터 `for xs |&&x|:`가 원소를 exclusive borrow로 받아 제자리에서 고친다(parser가 색인 반복으로 푼다, N-123. `x.* *= 10`이 원본을 바꾼다, 실행 확인).
 - 장 표기: exclusive borrow(옛 표기: 배타 빌림).
 - 처음 설명: [06 4.3](06-memory-ownership.md), [00 4.4](00-language-tour.md)
+
+### `[&const]T` (읽기 전용 span)
+- 계보: Cyber fork 고유의 표기(0.5.11, `docs/decisions/project_const_span.md`). 같은 자리는 Zig `[]const u8`, Rust `&[u8]`(대 `&mut [u8]`), C++20 `std::span<const T>`, Nim `openArray[T]`(대 `var openArray[T]`).
+- 정의: 원소를 읽을 수만 있는 borrow span. Cyber의 shared borrow는 "해제를 막는 borrow"일 뿐 읽기 전용이 아니어서(shared borrow 항목), 불변인 owner의 내용을 빌려줄 때는 별도 표시가 필요하다.
+- Cyber: 내부 이름 `ConstSpan[T]`(`src/builtins/core.cy:2172`). `str.span()`이 `[&const]byte`를 돌려준다(실행 확인: `type.name`이 `[&const]byte`). 계기는 `fn w(d [&]byte): d[0] = 'J'`에 `s.span()`을 넘겨 문자열 리터럴을 바꾸던 구멍이다(10장 N-3). 지금은 'Expected argument `[&]byte`, found `[&const]byte`, ...' 컴파일 오류다(실행 확인). `@index_addr`가 없어 원소 쓰기가 타입에서 막히고, `[&const]T` 매개변수에는 `[]T` · `Array[T]` · `[N]T` · `[&]T`를 암묵으로 빌려준다. `&const T`(단일 값의 읽기 전용 borrow)는 미뤘다(`project_borrow_mutability.md`).
+- 처음 설명: [06](06-memory-ownership.md), [00](00-language-tour.md)
 
 ### borrow checker
 - 계보: Rust 1.0(2015)의 lexical lifetime → NLL(2018) → Polonius(실험).
 - 정의: borrow 규칙의 정적 검사기. 원칙은 aliasing XOR mutability.
-- Cyber: `src/sema_borrow.zig`(1,501줄)를 중심으로 sema의 전진 통과 안에서 돈다. 지역 변수 단위의 공유 · 배타 계수(`active_ex_borrows` 등)와 블록 깊이로 검사하고, 쓰는 자리 검사(규칙 7 ~ 10)와 R1 ~ R6(0.4.16, `project_borrow_model.md`)이 그 위에 있다. region 제약 풀이 · CFG · 고정점이 없으므로, borrow를 만드는 표면 문법마다 owner 전파 규칙을 따로 써야 하고 그 누락이 10장 결함 계통 A다.
+- Cyber: `src/sema_borrow.zig`(2,141줄)를 중심으로 sema의 전진 통과 안에서 돈다. 지역 변수 단위의 공유 · 배타 계수(`active_ex_borrows` 등)와 블록 깊이로 검사하고, 쓰는 자리 검사(규칙 7 ~ 10)와 R1 ~ R6(0.4.16, `project_borrow_model.md`)이 그 위에 있다. region 제약 풀이 · CFG · 고정점이 없으므로, borrow를 만드는 표면 문법마다 owner 전파 규칙을 따로 써야 하고 그 누락이 10장 결함 계통 A다.
 - 장 표기: Cyber의 것도 Rust의 것도 borrow checker, 검사 행위는 borrow checking(옛 표기: 빌림 검사). Cyber의 borrow checker는 독립 pass가 아니라 sema 안의 검사다.
 - 처음 설명: [06 3.4 · 4.3](06-memory-ownership.md)
 
@@ -570,13 +588,13 @@ tags:
 ### NLL (non-lexical lifetimes)
 - 계보: Rust RFC 2094(Matsakis 외, 2017). 2018 edition은 Rust 1.31, 2015 edition은 1.36에서 켜짐.
 - 정의: lifetime을 렉시컬 블록이 아니라 MIR control-flow graph 위 점들의 집합으로 보고, 각 점의 liveness로 region 제약을 만들어 푸는 방식.
-- Cyber: 이름만 같고 메커니즘이 다르다. sema 단계에서, 같은 블록의 뒤 문장들의 소스 텍스트에 이름이 단어로 나오는 마지막 문장에서 borrow를 끊는다(`lastNamingStmt`, `src/sema_stmt.zig:167`; `countNames`; 종료 처리 `endBorrowsAfter`). 주석 · 문자열 속 이름도 borrow를 늘리고, 갈래별 liveness는 표현하지 못한다. 소멸자가 있는 borrow 지역은 이 종료에서 뺀다(drop check의 관찰).
+- Cyber: 이름만 같고 메커니즘이 다르다. sema 단계에서, 같은 블록의 뒤 문장들의 소스 텍스트에 이름이 단어로 나오는 마지막 문장에서 borrow를 끊는다(`lastNamingStmt`, `src/sema_stmt.zig:169`; `countNames`; 종료 처리 `endBorrowsAfter`). 0.5.10까지는 주석 · 문자열 속 이름도 borrow를 늘렸다(10장 S-5). 0.5.11부터는 주석과 문자열의 리터럴 부분을 지운 텍스트(`sema_borrow.codeText`)에서 다시 확인하므로 늘리지 않는다(실행 확인). 여전히 텍스트 판정이라 갈래별 liveness는 표현하지 못한다. 소멸자가 있는 borrow 지역은 이 종료에서 뺀다(drop check의 관찰).
 - 처음 설명: [03 3.1](03-sema-and-ir.md), 자세히는 [06 3.4 · 4.4](06-memory-ownership.md)
 
 ### liveness
 - 계보: dataflow 분석, Kildall, "A Unified Approach to Global Program Optimization", POPL 1973 위의 역방향 분석.
 - 정의: 어떤 점 이후에 값이 다시 읽히는가.
-- Cyber: 어디에도 liveness 분석이 없다(sema, bc_gen, generator 저장 범위 모두). IR 위 역방향 liveness는 결정 문서가 기각했다(`project_last_use.md` 결정 A).
+- Cyber: 검사 쪽(sema의 borrow · move 판정, generator 저장 범위)에는 liveness 분석이 없다. 트리 IR 위 역방향 liveness는 결정 문서가 기각했다(`project_last_use.md` 결정 A). 0.5.12부터 코드 생성 쪽에는 있다: MIR 위에서 `storage_live` · `storage_dead`의 전진 may-live(레지스터 구간, `mir_bc`)와 역방향 값 liveness(coalescing의 간섭, `mir_coalesce`)가 돈다. 이것은 레지스터를 아끼는 데만 쓰이고 프로그램을 받아들일지에는 영향이 없다.
 - 처음 설명: [06 3.4](06-memory-ownership.md)
 
 ### Polonius
@@ -631,13 +649,13 @@ tags:
 ### `scope` 수식어 (scope parameter)
 - 계보: Cyber 고유(0.4.16 borrow 모델). 비교 대상은 D의 `scope` · `return scope`(DIP1000), C# 11의 `scoped`, Swift SE-0446 nonescapable type(Swift 6.2, lifetime dependency 표기는 후속 제안으로 남김).
 - 정의: 반환 타입과 매개변수 하나에 붙여 "반환된 borrow는 그 인자와 같은 owner를 갖는다"를 적는 표기. Rust로 옮기면 `'a`가 하나뿐인 시그니처만 적을 수 있는 셈이다.
-- Cyber: 없으면 'Returning a borrow requires a `scope` modifier.'(`src/sema_resolve.zig:1450`). 매개변수 저장 규칙(0.4.23, `ArgBorrows.lendScopeArg`)이 "구조체에 borrow를 넣는" 경우를 메운다. 두 인자 중 하나를 돌려주는 함수, lifetime이 둘 이상인 구조체는 쓸 수 없다. lambda와 함수 타입은 borrow를 돌려줄 수 없다(0.5.6). 같은 낱말 `scope`가 structured concurrency의 `scope |s|:` 블록에도 쓰인다(별개 기능).
+- Cyber: 없으면 'Returning a borrow requires a `scope` modifier.'(`src/sema_resolve.zig:1512`). 매개변수 저장 규칙(0.4.23, `ArgBorrows.lendScopeArg`)이 "구조체에 borrow를 넣는" 경우를 메운다. 두 인자 중 하나를 돌려주는 함수, lifetime이 둘 이상인 구조체는 쓸 수 없다. lambda와 함수 타입은 borrow를 돌려줄 수 없다(0.5.6). 같은 낱말 `scope`가 structured concurrency의 `scope |s|:` 블록에도 쓰인다(별개 기능).
 - 처음 설명: [06 4.5](06-memory-ownership.md)
 
 ### law of exclusivity / runtime exclusivity (런타임 exclusivity)
 - 계보: Swift SE-0176 "Enforce Exclusive Access to Memory"(J. McCall), Ownership Manifesto(McCall, 2017). Swift 4.0에서 구현됐고 Swift 4에서는 런타임 검사가 Debug 빌드에서만, Swift 5(2019)가 Release 빌드에서도 기본으로 켰다. Rust `RefCell<T>`는 같은 일을 타입 수준에서 한다.
 - 정의: 수정 접근은 같은 메모리의 다른 접근과 겹칠 수 없다는 규칙. Swift는 지역과 값 타입은 정적으로, 전역 · class 속성 · escaping closure 캡처는 런타임 표로 검사한다.
-- Cyber: 0.5.8. 지역 계수가 닿지 않는 별칭(전역, `^T` 뒤의 자리)만 스레드별 런타임 표로 검사하되, 기록 구간을 호출 인자와 `for` 동안으로 좁혔다(`src/sema_alias.zig:132` `markCallArgs`, `:253` `markLoop`; 비용 약 9%). 겹치면 'Cannot change `h.xs` while a call or a loop up the stack borrows `h.xs[0]`, ...' panic. 지역에 담은 borrow는 선언 문장 동안만 적히므로, `^T` 두 핸들로 그 버퍼를 바꾸면 use-after-free가 남는다(06장 8.1, 10장 O-3).
+- Cyber: 0.5.8. 지역 계수가 닿지 않는 별칭(전역, `^T` 뒤의 자리)만 스레드별 런타임 표로 검사한다(`src/sema_alias.zig:278` `markCallArgs`, `:1131` `markLoop`, 표는 `builtins/core.zig`의 `borrow_push`; 0.5.8 도입 때 잰 비용 약 9%). 0.5.8은 기록 구간을 호출 인자와 `for` 동안으로 좁혔고, 지역에 담은 borrow는 선언 문장 동안만 적혀 `^T` 두 핸들로 그 버퍼를 바꾸면 use-after-free가 남았다(10장 O-3 = N-1). 0.5.11이 표시를 그 지역의 마지막 사용까지 두도록 넓혔고(`project_alias_exclusivity.md` "지역에 담은 빌림"), 0.5.11 ~ 0.5.13에 `scope` 결과, 값 인자에 감싼 borrow, 루프 캡처, 버퍼를 나눠 가진 슬라이스의 원소까지 덮었다(같은 문서의 뒤 절들). 겹치면 panic이다: 'Cannot change `b.*` while a local borrows `a.*[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.'(O-3 꼴, 실행 확인), 호출 · 반복이면 'Cannot change `h.xs` while a call or a loop up the stack borrows `h.xs[0]`, which shares its memory: ...'. 남은 구멍은 결정 문서 끝 절 '남은 것'과 06장 8절.
 - 처음 설명: [06 3.7 · 4.9](06-memory-ownership.md)
 
 ### escape analysis
@@ -655,7 +673,7 @@ tags:
 ### cycle collection / trial deletion
 - 계보: Lins의 lazy mark-scan(1992), Bacon & Rajan, "Concurrent Cycle Collection in Reference Counted Systems", ECOOP 2001. CPython · PHP. Nim ORC는 `{.acyclic.}` pragma를 둔다.
 - 정의: RC가 놓치는 순환을 찾아 수거하는 방법.
-- Cyber: 수거하지 않는다. 0.5.9부터 프로그램(스레드) 끝에 남은 객체를 세어 'Reference cycle: ...' panic을 낸다(root 탐색 없음, `checkCycles` `src/vm.zig:663`). `persist_main`(REPL, 에이전트 세션)과 `single_run`에서는 검사하지 않는다. 처방은 back reference를 인덱스로 쓰는 것이다.
+- Cyber: 수거하지 않는다. 0.5.9부터 프로그램(스레드) 끝에 남은 객체를 세어 'Reference cycle: ...' panic을 낸다(root 탐색 없음, `checkCycles` `src/vm.zig:709`. 문구는 'Reference cycle: 1 heap object is still alive after the program ended: `Node` x1. ...', 실행 확인). `persist_main`(REPL, 에이전트 세션)과 `single_run`에서는 검사하지 않는다. 처방은 back reference를 인덱스로 쓰는 것이다.
 - 처음 설명: [06 3.8 · 4.10](06-memory-ownership.md)
 
 ### last-use analysis
@@ -673,7 +691,7 @@ tags:
 ### closure / capture / funarg problem
 - 계보: Landin, "The Mechanical Evaluation of Expressions", Computer Journal 6(4), 1964. funarg 문제는 Moses, "The Function of FUNCTION in LISP", 1970.
 - 정의: 함수와 그 환경의 묶음 / 환경을 잡는 방식. 참조 캡처(Python · Go · Swift · Nim), 필요한 만큼 borrow하거나 `move`(Rust), 선택(C++ `[=]`/`[&]`), effectively final 값 복사(Java).
-- Cyber: 0.5.0부터 기본은 람다 식이 평가되는 순간의 값 복사다(`project_closure_copy_capture.md`). 반복 안의 람다는 반복마다 자기 값을 갖는다. 람다 안에서 복사한 지역에 대입하면 오류. `^T` 캡처(힙 closure `Func[F]`)와 `&T` 캡처(pinned closure `OpaqueFunc[F]`, 밖으로 못 나감)도 있다. `NoCopy` 지역은 캡처에 표기가 필요하다(O-8).
+- Cyber: 0.5.0부터 기본은 람다 식이 평가되는 순간의 값 복사다(`project_closure_copy_capture.md`). 반복 안의 람다는 반복마다 자기 값을 갖는다. 람다 안에서 복사한 지역에 대입하면 오류. `^T` 캡처(힙 closure `Func[F]`)와 `&T` 캡처(pinned closure `OpaqueFunc[F]`, 밖으로 못 나감)도 있다. `NoCopy` 지역은 캡처에 표기가 필요하다(O-8). 0.5.13은 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때 캡처한 지역 이름과 쓸 타입을 오류에 붙인다(`sema_hint.funcValueHint`).
 - 처음 설명: [06 3.9 · 4.6](06-memory-ownership.md)
 
 ### value semantics / mutable value semantics
@@ -707,19 +725,19 @@ tags:
 ### generator
 - 계보: CLU iterator(Liskov 외, "Abstraction Mechanisms in CLU", CACM 20(8), 1977), Icon, Python PEP 255(2001). C# 2.0 iterator(2005)가 컴파일러의 상태 기계 변환을 산업화했고 Rust `async fn` · Kotlin `suspend fun`도 그 계열이다.
 - 정의: 값을 하나씩 내는 재개 가능한 함수.
-- Cyber: `generator fn f(..) -> T:`, 호출하면 `^Generator[fn(..) -> T]`, `yield`, 반복은 `for g |v|:` 또는 `next()`. 지역을 필드로 올리는 변환을 하지 않고 바이트코드 프레임 전체를 바이트 덩어리로 힙에 저장했다가 되붓는다(`RET_GEN` `src/vm.c:1461`, `GEN_NEXT` `:1501`, `RET_Y` `:1479`). 그래서 비용은 `yield`마다 프레임 크기 비례 복사이고, 프레임 안 주소가 `yield`마다 바뀌므로 borrow 매개변수가 금지되고(F-14) borrow가 `yield`를 넘지 못한다(`checkNoBorrowAcrossYield`). 위임은 `for inner() |v|: yield v` 이디엄이고 `yield from`은 없다.
+- Cyber: `generator fn f(..) -> T:`, 호출하면 `^Generator[fn(..) -> T]`, `yield`, 반복은 `for g |v|:` 또는 `next()`. 지역을 필드로 올리는 변환을 하지 않고 바이트코드 프레임 전체를 바이트 덩어리로 힙에 저장했다가 되붓는다(`RET_GEN` `src/vm.c:1460`, `GEN_NEXT` `:1500`, `RET_Y` `:1478`). 그래서 비용은 `yield`마다 프레임 크기 비례 복사이고, 프레임 안 주소가 `yield`마다 바뀌므로 borrow 매개변수가 금지되고(F-14) borrow가 `yield`를 넘지 못한다(`checkNoBorrowAcrossYield`). 위임은 `for inner() |v|: yield v` 이디엄이고 `yield from`은 없다.
 - 처음 설명: [07 3.2 · 4.2](07-coroutines-concurrency.md)
 
 ### fiber
 - 계보: Win32 fiber API와 Ruby 1.9 `Fiber`에서 굳은 이름. 사용자 코드가 명시적으로 전환하는 stackful coroutine.
 - 정의: 사용자 수준에서 협력 전환하는 stackful 실행 단위.
-- Cyber: 0.4.7. `fiber f(args)` · `fiber:` 블록, 결과 `Fiber`(`NoCopy`). 64칸(512바이트)에서 시작해 자라는 자기 스택을 갖고, VM 명령 세 개(`FIBER_RESUME` `src/vm.c:1569`, `SUSPEND` `:1610`, `FIBER_END`)로 전환하며 C 스택이 끼지 않는다. 선점이 없고 같은 스레드에서 번갈아 돌 뿐이라 fiber끼리 data race가 없다. 호스트 호출 너머에서는 'Cannot suspend across a host call.' panic. 0.3의 fiber(`coinit` · `coresume` · `coyield`, `src/fiber.zig`)는 다른 구현이고 0.4.3에 죽은 코드로 지워졌다.
+- Cyber: 0.4.7. `fiber f(args)` · `fiber:` 블록, 결과 `Fiber`(`NoCopy`). 64칸(512바이트)에서 시작해 자라는 자기 스택을 갖고, VM 명령 세 개(`FIBER_RESUME` `src/vm.c:1568`, `SUSPEND` `:1609`, `FIBER_END` `:1626`)로 전환하며 C 스택이 끼지 않는다. 선점이 없고 같은 스레드에서 번갈아 돌 뿐이라 fiber끼리 data race가 없다. 호스트 호출 너머에서는 'Cannot suspend across a host call.' panic. 0.3의 fiber(`coinit` · `coresume` · `coyield`, `src/fiber.zig`)는 다른 구현이고 0.4.3에 죽은 코드로 지워졌다.
 - 처음 설명: [07 3.1 · 4.3](07-coroutines-concurrency.md)
 
 ### green thread / M:N scheduling
 - 계보: 초기 JVM의 사용자 수준 스레드 구현 이름(Sun의 Green 프로젝트). Go goroutine은 M:N(함수 진입부 스택 검사 지점에서, 1.14부터는 신호 기반 비동기 선점으로 전환).
 - 정의: 전환을 사용자 코드가 아니라 런타임 스케줄러가 정하는 스레드 / 실행 단위 M개를 OS 스레드 N개에 다중화하는 스케줄링.
-- Cyber: 아니다. fiber는 한 OS 스레드 안의 협력 코루틴이고, 스케줄러는 런타임 전역 큐가 아니라 스크립트의 `resume` 루프나 `Scope.run`과 대기 표다. 병렬성은 격리된 `spawn` 스레드에서만 나온다.
+- Cyber: 아니다. fiber는 한 OS 스레드 안의 협력 코루틴이고, 스케줄러는 런타임 전역 큐가 아니라 스크립트의 `resume` 루프나 `Scope.run`과 대기 표다. 병렬성은 격리된 스레드(`spawn`, 0.5.13의 `s.spawn`)에서만 나온다.
 - 처음 설명: [07 3.1 · 3.9](07-coroutines-concurrency.md)
 
 ### continuation / one-shot continuation
@@ -755,8 +773,14 @@ tags:
 ### nursery / task group / scope
 - 계보: Trio nursery, Swift task group(SE-0304), Kotlin `CoroutineScope`.
 - 정의: 자식 작업을 소유하고 범위를 떠날 때 합류시키는 범위 객체.
-- Cyber: 블록 이름으로 묶이는 `Scope`. `s.start(f, {args})`가 fiber를 큐에 넣고, 실제 스케줄러는 Cyber로 쓴 `Scope.run`(`core.cy:6572`)이다. Trio와 달리 nursery와 cancel scope를 한 객체가 겸한다(시한 `s.timeout(...)`도 `Scope`에 건다, 0.5.10). fiber에 줄 수 있는 borrow는 블록보다 먼저 선언된 지역의 것뿐이다.
+- Cyber: 블록 이름으로 묶이는 `Scope`. `s.start(f, {args})`가 fiber를 큐에 넣고, 실제 스케줄러는 Cyber로 쓴 `Scope.run`(`core.cy:7130`)이다. 0.5.13부터 `s.spawn(f, {args}) -> Future[T]`(`core.cy:7027`)가 같은 블록에 스레드를 묶는다: 스레드는 호출 때 시작하고 블록이 합류를 기다리며, 취소는 조상 scope로 이어진다(`project_scope_spawn.md`, 실행 확인). Trio와 달리 nursery와 cancel scope를 한 객체가 겸한다(시한 `s.timeout(...)`도 `Scope`에 건다, 0.5.10). fiber에 줄 수 있는 borrow는 블록보다 먼저 선언된 지역의 것뿐이다.
 - 처음 설명: [07 3.5](07-coroutines-concurrency.md)
+
+### scoped thread / `s.spawn` (scope 스레드)
+- 계보: Rust `std::thread::scope`(1.63, 2022. 그 전의 `thread::scoped`는 leakpocalypse로 빠졌고 crossbeam이 scoped thread를 맡았다), Swift `withTaskGroup`, Java `StructuredTaskScope`(JEP 428에서 시작한 preview), Kotlin `coroutineScope`.
+- 정의: 스레드(병렬 작업)의 수명을 어휘 블록에 묶어, 블록을 떠나는 모든 경로에서 합류를 보장하는 structured concurrency의 스레드판.
+- Cyber: 0.5.13, `s.spawn(func, {args}) -> Future[T]`(`src/builtins/core.cy:7027`, `docs/decisions/project_scope_spawn.md`). 스레드는 호출 때 시작해 본문과 같이 돌고, 블록은 본문 끝 · `return` · `break` · `continue` · 실패한 `!` · 데드라인 어느 길에서도 그 스레드가 끝날 때까지 기다린다. 버린 future도 기다린다(결과를 버리려면 `_ = s.spawn(...)`로 적는다, 실행 확인). 오류 · 데드라인 · `abort`로 떠날 때는 스레드도 fiber처럼 기다리는 자리(`await`, `time.sleep`, `suspend`, 중첩 `scope`)에서 취소되고 `@deinit`이 돌며, 취소는 조상 scope 체인으로 이어진다(N-122). Rust와 달리 부모 스택을 빌려주지 않는다: 스레드 힙이 격리돼 있어 인자 · 결과는 여전히 `@send` 복사다. 계산만 하는 스레드는 취소되지 않고 끝까지 돈다. 묶이지 않은 `spawn f()`도 그대로 있다.
+- 처음 설명: [07](07-coroutines-concurrency.md)
 
 ### leakpocalypse
 - 계보: Rust, rust-lang/rust#24292(2015-04-10). RFC 1066(`mem::forget`에서 `unsafe` 제거), `thread::scoped` 제거, crossbeam scoped thread → RFC 3151.
@@ -779,19 +803,19 @@ tags:
 ### timer heap / timing wheel
 - 계보: timing wheel은 Varghese & Lauck, "Hashed and Hierarchical Timing Wheels", SOSP 1987.
 - 정의: 시한 이벤트를 시각순으로 꺼내는 자료구조.
-- Cyber: 0.5.10. 스레드별 이진 heap(`Thread.timers`, `fiber_wait.zig:28`의 `Timer`, `std.PriorityQueue`)이고 timing wheel은 쓰지 않았다. timer는 스레드가 스스로 완료하는 future다(`time.after(d) -> Future[void]`). 기다릴 것이 timer뿐이면 VM 안에서 다음 timer까지 자고, 호스트 future가 섞이면 `CL_AWAIT`로 나가며 `cl_vm_next_timer`가 다음 resume 시각을 알린다.
+- Cyber: 0.5.10. 스레드별 이진 heap(`Thread.timers`, `fiber_wait.zig:33`의 `Timer`, `std.PriorityQueue`인 `TimerQueue` `:51`)이고 timing wheel은 쓰지 않았다. timer는 스레드가 스스로 완료하는 future다(`time.after(d) -> Future[void]`). 기다릴 것이 timer뿐이면 VM 안에서 다음 timer까지 자고, 호스트 future가 섞이면 `CL_AWAIT`로 나가며 `cl_vm_next_timer`가 다음 resume 시각을 알린다(0.5.11의 `cl_vm_wait`가 그 대기를 대신해 준다).
 - 처음 설명: [07 3.7 · 4.8](07-coroutines-concurrency.md)
 
 ### share-nothing / message copy
 - 계보: Erlang process와 메시지 복사(Armstrong 2003 박사 논문), JS worker의 structured clone.
 - 정의: 스레드 경계에서 값을 복사해 공유를 없애는 동시성 모델.
-- Cyber: `spawn f(args)`(결과 `Future[T]`). 스레드마다 힙과 스택이 따로이고, 인자 · 결과는 `@send`로 복사한다. 0.5.9부터 `spawn f(move x)`로 `@send`가 있는 `NoCopy` 값을 move할 수 있다. 결과 해제 책임은 상태 하나의 `cmpxchg`로 정한다(`project_spawn_result_ownership.md`). 전역은 VM에 하나라 이 격리를 깬다(10장 O-1 · O-2).
+- Cyber: `spawn f(args)`(결과 `Future[T]`). 스레드마다 힙과 스택이 따로이고, 인자 · 결과는 `@send`로 복사한다. 0.5.9부터 `spawn f(move x)`로 `@send`가 있는 `NoCopy` 값을 move할 수 있다. 결과 해제 책임은 상태 하나의 `cmpxchg`로 정한다(`project_spawn_result_ownership.md`). 전역은 VM에 하나라 0.5.10까지 이 격리를 깼다(10장 O-1 · O-2). 0.5.11부터 spawn 스레드가 힙 값을 담은 전역을 쓰면 'A spawned thread cannot use the global `g`: a global that holds heap values belongs to the main thread. ...' panic이다(`GLOBAL_ADDR` 명령, `project_spawn_globals.md`, 실행 확인). `Map[K, V]`도 보낼 수 있게 됐다(0.5.11).
 - 처음 설명: [07 3.8 · 4.9](07-coroutines-concurrency.md)
 
 ### Sendable / Send
 - 계보: Swift SE-0302, Rust `Send`/`Sync`.
 - 정의: 스레드 경계를 넘길 수 있는 타입의 표지.
-- Cyber: 표지 trait이 아니라 core의 `@check_sendable`이 "`@send`로 복사할 수 있는가"를 compile time에 구조적으로 판정한다. 참조 없는 값, `str`, 0.5.9부터 `[]T`와 레코드(`@send` · `@deinit` 없고 `NoCopy` 아님, 필드가 모두 보낼 수 있음), option · 구조체. `^T`는 보낼 수 없다('Expected sendable: `^Node`. ...'). 함수 본문의 전역 접근은 보지 않는다.
+- Cyber: 표지 trait이 아니라 core의 `@check_sendable`이 "`@send`로 복사할 수 있는가"를 compile time에 구조적으로 판정한다. 참조 없는 값, `str`, 0.5.9부터 `[]T`와 레코드(`@send` · `@deinit` 없고 `NoCopy` 아님, 필드가 모두 보낼 수 있음), option · 구조체. `^T`는 보낼 수 없다('Expected sendable: `^Node`. ...'). 함수 본문의 전역 접근은 보지 않는다(전역은 0.5.11부터 런타임 panic으로 막는다, 위 항목).
 - 처음 설명: [07 3.8 · 4.9](07-coroutines-concurrency.md)
 
 ### reactor / event loop 통합
@@ -813,7 +837,7 @@ tags:
 ### `#[bind]`
 - 계보: Cyber 고유(upstream에서 물려받음).
 - 정의: Cyber 선언을 호스트(Zig/C) 구현과 연결하는 속성.
-- Cyber: `#[bind] fn` 호출은 `CALL_HOST` 명령이 되고, 호스트 함수 포인터를 6바이트 즉치로 품는다. 표준 라이브러리도 같은 규약으로 쓰였다. `#[bind]` 함수의 오류 집합은 0.5.7부터 직접 호출에서 `CHK_ERR_SET`으로 검사한다.
+- Cyber: `#[bind] fn` 호출은 `CALL_HOST` 명령이 되고, 호스트 함수 포인터를 6바이트 즉치로 품는다. 표준 라이브러리도 같은 규약으로 쓰였다. `#[bind]` 함수의 오류 집합은 0.5.7부터 직접 호출에서, 0.5.11부터 함수 값 · trait를 거친 호출에서도 `CHK_ERR_SET`으로 검사한다.
 - 처음 설명: [08 4.3](08-embedding-builtins-tests.md)
 
 ### capability / object-capability / ambient authority
@@ -825,7 +849,7 @@ tags:
 ### `deny_raw_ptrs` · `deny_spawn` · `deny_ffi`
 - 계보: Cyber 고유.
 - 정의: 신뢰하지 않는 스크립트에서 raw pointer 값, `spawn`, `#[extern]` FFI를 컴파일 타임에 거부하는 eval 설정.
-- Cyber: `deny_raw_ptrs`는 위험한 연산을 하나씩 막지 않고 "raw pointer 값 자체가 사용자 chunk에서 생길 수 없게" 하는 타입 수준 금지다(판정은 노드의 chunk, core 제네릭 본문은 면제). 놓치는 경로는 cte, uri 이름으로 판정하는 면제(10장 S-6), raw pointer 없이 닿는 다른 효과(`meta.load`, 10장 O-14)다. 셋 모두 구문을 막는 열거라는 점이 10장 계통 N이다. 문구는 대안을 말한다.
+- Cyber: `deny_raw_ptrs`는 위험한 연산을 하나씩 막지 않고 "raw pointer 값 자체가 사용자 chunk에서 생길 수 없게" 하는 타입 수준 금지다(판정은 노드의 chunk, core 제네릭 본문은 면제). 놓치는 경로는 cte, uri 이름으로 판정하는 면제(10장 S-6), raw pointer 없이 닿는 다른 효과다. 그 대표였던 `meta.load`는 0.5.11에서 경로를 메인 소스 폴더 아래로 묶고 `deny_ffi` 호스트에서 막았다(10장 O-14, `project_meta_load_root.md`. 기록 인용). 셋 모두 구문을 막는 열거라는 점이 10장 계통 N이다. 문구는 대안을 말한다.
 - 처음 설명: [08 4.5](08-embedding-builtins-tests.md), 에이전트 쪽은 [09 3.3](09-agent-loop-and-roadmap.md)
 
 ### FFI (foreign function interface)
@@ -849,7 +873,7 @@ tags:
 ### golden test / differential testing / fuzzing
 - 계보: golden(snapshot) 테스트는 관행. differential testing은 McKeeman, Digital Technical Journal 10(1), 1998. fuzzing은 Miller · Fredriksen · So, CACM 33(12), 1990. Csmith(Yang · Chen · Eide · Regehr, PLDI 2011)가 둘을 결합해 컴파일러를 겨냥했다.
 - 정의: 기대 출력을 파일로 고정해 비교 / 같은 명세의 구현 여럿을 같은 입력에 돌려 차이를 버그 후보로 / 무작위 입력으로 프로그램을 죽이는 시험.
-- Cyber: golden 테스트가 주력이다. `.cy` 파일 끝 주석 `--cytest: pass|error|panic`이 기대값이고, 모든 케이스에 "끝났을 때 살아 있는 객체 0, 새는 블록 0" 불변식을 건다(약 1,250개 behavior 케이스, `src/behavior_test.zig`). 보조로 할당 실패 퍼즈와 `regex` · `peg` · `time`의 differential fuzz(`src/tools/*_fuzz_*`). borrow checker를 겨냥한 생성적 테스트는 없다(08장 8절 7).
+- Cyber: golden 테스트가 주력이다. `.cy` 파일 끝 주석 `--cytest: pass|error|panic`이 기대값이고, 모든 케이스에 "끝났을 때 살아 있는 객체 0, 새는 블록 0" 불변식을 건다(`src/behavior_test.zig`에 등록된 behavior 케이스 1,742개, `src/test/` 아래 `.cy` 1,770개. `adade453`에서 `zig build behavior-test`가 네 shard 모두 `Tests passed: n/n`). 보조로 할당 실패 퍼즈와 `regex` · `peg` · `time`의 differential fuzz(`src/tools/*_fuzz_*`). borrow checker를 겨냥한 생성적 테스트는 없다(08장 8절 7).
 - 처음 설명: [08 3 · 4.11](08-embedding-builtins-tests.md)
 
 ### startup snapshot / precompiled bytecode
@@ -917,7 +941,7 @@ tags:
 ### 건전성 구멍 (`I-unsound`)
 - 계보: Rust 저장소의 `I-unsound` 이슈 라벨이 건전성 구멍을 공개 목록으로 관리하는 선례.
 - 정의: 타입 · borrow 규칙이 막아야 할 프로그램을 받아들여 `unsafe` 없이 정의되지 않은 동작에 닿는 결함.
-- Cyber: 닫힌 23건이 모두 "설계" 축(규칙이 없었음)이고 매번 규칙 하나를 더하는 결정으로 닫혔다. 열린 것은 O-1 ~ O-3.
+- Cyber: F 번호로 닫힌 23건이 모두 "설계" 축(규칙이 없었음)이고 매번 규칙 하나를 더하는 결정으로 닫혔다. 0.5.10에서 열려 있던 O-1 ~ O-3은 0.5.11에서 닫혔고(위 runtime exclusivity · share-nothing 항목), 그 뒤의 구멍은 10장 6절의 N 항목으로 쌓였다. 0.5.13에서 열린 메모리 안전 항목은 10장 5 · 6절이 기준이다.
 - 처음 설명: [10 3 · 4.2](10-findings-register.md)
 
 ### accepts-invalid / rejects-valid
@@ -929,19 +953,19 @@ tags:
 ### 설계 결함 / 구현 결함
 - 계보: 10장의 분류 축.
 - 정의: 규칙이 없거나 틀렸던 결함(고치려면 언어 · 표준 라이브러리의 계약을 바꿔야 함) / 규칙은 맞고 코드가 그 규칙을 지키지 못한 결함.
-- Cyber: 닫힌 242건 가운데 설계 55, 구현 187. 결함 계통 A ~ O(예: A 단일 전진 통과 borrow checking의 규칙 누락, B 스택 이동 뒤 내부 포인터, D 두 번째 해석기, N 구문 자리에 둔 신뢰 경계 검사, O 단일 통과 안의 투기적 재분석)로 묶는다. 지금 열린 것은 O-1 ~ O-23과 작은 코드 결함 S-1 ~ S-12다.
+- Cyber: F 번호로 닫힌 항목은 0.5.10 판정에서 242건(설계 55, 구현 187)이었다. 결함 계통 A ~ O(예: A 단일 전진 통과 borrow checking의 규칙 누락, B 스택 이동 뒤 내부 포인터, D 두 번째 해석기, N 구문 자리에 둔 신뢰 경계 검사, O 단일 통과 안의 투기적 재분석)로 묶는다. 0.5.10에서 열려 있던 O-1 ~ O-23과 S-1 ~ S-12 가운데 다수가 0.5.11에서 닫혔다. 0.5.13 기준의 수와 열린 목록은 10장 4 · 5 · 6절이 기준이다.
 - 처음 설명: [10 3 · 7](10-findings-register.md)
 
 ### higher-order cast / higher-order contract
 - 계보: Findler & Felleisen, "Contracts for Higher-Order Functions", ICFP 2002. gradual typing의 cast는 Siek & Taha 2006.
 - 정의: 정적 · 동적 경계를 넘는 1차 값은 넘는 순간 한 번 검사하면 되지만, 함수 값은 넘는 순간에 검사할 수 없으므로 부를 때마다 결과를 검사하는 wrapper로 감싸야 한다는 원리.
-- Cyber: `#[bind]` 함수의 error set 검사 `CHK_ERR_SET`이 직접 호출 자리에만 붙어(`src/bc_gen.zig:1757`), 함수 값으로 경계를 넘는 경로를 놓친다(10장 O-15). 08장 Q4의 "호스트 함수를 값으로 만들 때 검사 thunk로 감싸기" 안이 이 wrapper다.
+- Cyber: 0.5.10까지 `#[bind]` 함수의 error set 검사 `CHK_ERR_SET`이 직접 호출 자리에만 붙어, 함수 값으로 경계를 넘는 경로를 놓쳤다(10장 O-15). 0.5.11은 wrapper가 아니라 호출 자리 쪽을 넓혀 닫았다: 함수 값 · trait를 거친 호출 뒤에도 결과 타입으로 검사하는 `chk_err_set`을 붙인다(`push_chk_err_set_dyn_reg`, `src/mir_bc.zig:2242`). 08장 Q4의 "호스트 함수를 값으로 만들 때 검사 thunk로 감싸기" 안(higher-order cast의 wrapper)은 VM 함수를 합성해야 하고 값의 동일성이 바뀐다는 이유로 버렸다(`project_error_sets.md` "함수 값으로 부른 `#[bind]`").
 - 처음 설명: [10 5 O-15](10-findings-register.md)
 
 ### 결함 계통 N · O
 - 계보: 10장이 이번 판에서 붙인 이름.
 - 정의: N은 신뢰 경계의 검사를 "경계를 넘는 모든 값"이 아니라 "경계를 넘는 것으로 알려진 구문"에 둔 설계(`deny_*` 열거, 직접 호출 자리의 FFI 결과 검사). O는 단일 통과 안에서 타입을 모르는 본문 · 인자를 분석해 보고 버린 뒤 다시 분석하는 투기적 재분석의 비용.
-- Cyber: N의 열린 항목은 O-14(`meta.load`) · O-15 · S-6, O의 열린 항목은 O-19(lambda 재검사 지수) · O-23(호출식 인자의 overload) · S-9. N의 대안 계보는 capability, O의 대안은 부작용 없는 질의와 메모(rustc query 시스템의 방향)다.
+- Cyber: 0.5.10에서 N의 열린 항목은 O-14(`meta.load`) · O-15 · S-6, O의 열린 항목은 O-19(lambda 재검사 지수) · O-23(호출식 인자의 overload) · S-9였다. O-14 · O-15 · O-19 · O-23은 0.5.11에서 닫혔다(S-6 · S-9의 0.5.13 판정은 10장 5절). N의 대안 계보는 capability, O의 대안은 부작용 없는 질의와 메모(rustc query 시스템의 방향)다.
 - 처음 설명: [10 7.9](10-findings-register.md)
 
 ### software reliability growth model (SRGM)

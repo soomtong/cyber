@@ -1,6 +1,6 @@
 # 결정 문서 색인
 
-`docs/decisions/`의 결정 154개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
+`docs/decisions/`의 결정 156개를 주제별로 한 줄씩 모았다. 제목만 보고 고른 뒤 본문을 연다. 본문 첫 줄 아래의
 `상태:` 줄이 구현 여부와 사용자 결정을 적는다.
 
 - 표시: [기각] 하지 않기로 함, [미착수] 조사만 함, [검토] 결정 전 검토. 표시가 없으면 결정 · 구현된 것
@@ -17,6 +17,7 @@
 - [planned_features](project_planned_features.md) — 매뉴얼의 Planned 항목 정리
 - [tree_sitter](project_tree_sitter.md) — tree-sitter 문법 (`exts/tree-sitter`)
 - [test_leak_checks](project_test_leak_checks.md) — 메모리 누수는 테스트 실패다
+- [local_vm_test](project_local_vm_test.md) — VMPal 골든 VM의 복제본에서 Linux · Windows의 CI 단계를 로컬로 돌린다(메인 PC만, 원격 CI는 그대로)
 - [test_alloc_stack_traces](project_test_alloc_stack_traces.md) — 테스트 할당자는 할당 위치 스택을 잡지 않는다(`CYBER_TEST_STACK_FRAMES`로 켬): verify 53분 → 9분, CI Debug job 영향
 - [general_purpose](project_general_purpose.md) [검토] — 정적 타입 스크립트에서 범용 언어로: 의존성 관리 · 툴체인 명령 · 컴파일 캐시 · 1.0 약속
 
@@ -67,7 +68,7 @@
 - [dot_case_call](project_dot_case_call.md) — 점 줄임 꼴 호출 `.case(payload)`
 - [const_local](project_const_local.md) — 함수 본문의 `const`
 - [const_aggregates](project_const_aggregates.md) — 문자열을 가진 const 구조체 · 고정 배열
-- [index_multi](project_index_multi.md) — 여러 인덱스 `m[r, c]`
+- [index_multi](project_index_multi.md) — 여러 인덱스 `m[r, c]`, 사용자 타입의 섞인 범위 `g[0..2, 1]`은 `Range` 값(열린 끝 `int.max`, `Range.within`)
 - [open_ranges](project_open_ranges.md) — 시작 · 끝이 없는 범위
 - [range_step](project_range_step.md) — 건너뛰는 범위 `(a..b).step_by(k)`
 - [for_fallible_iter](project_for_fallible_iter.md) — `for`: 실패할 수 있는 반복자
@@ -96,7 +97,7 @@
 - [spawn_globals](project_spawn_globals.md) — 힙 값을 담은 전역은 main 스레드의 것, spawn 스레드가 쓰면 panic(`global_addr`)
 - [scope_spawn](project_scope_spawn.md) [1단계 구현] — `scope` 블록의 스레드 `s.spawn`: 엄격 합류(스레드가 블록 밖으로 새지 않음), 취소는 2단계
 - [meta_load_root](project_meta_load_root.md) — `meta.load`는 메인 소스 폴더 아래만, `deny_ffi`가 막음(O-14)
-- [program_deinit_order](project_program_deinit_order.md) — 프로그램 끝의 정리 순서: main 지역 다음 전역
+- [program_deinit_order](project_program_deinit_order.md) — 프로그램 끝의 정리 순서: main 지역 다음 전역(선언 역순), 소멸한 전역을 쓰면 panic, 세션 전역은 세션 끝까지
 - [stack_ptr_patch](project_stack_ptr_patch.md) — 스택 이동 때의 스택 포인터 패치 구멍
 - [stack_limit](project_stack_limit.md) — VM 스택 상한과 'Stack overflow.' panic
 - [memory_limit](project_memory_limit.md) — VM 메모리 한도와 `OutOfMemory` panic
@@ -158,6 +159,7 @@
 - [std_stdin](project_std_stdin.md) — 표준 입력: 줄 입력 · 파이프 · 숨김 입력
 - [std_time](project_std_time.md) — 표준 모듈 `time`
 - [std_ndarray_todo](project_std_ndarray_todo.md) [미착수] — numpy 같은 배열 모듈 (조사, 할 일)
+- [std_ndarray_survey](project_std_ndarray_survey.md) [검토] — numpy · Rust `ndarray` · Zig · Arraymancer 비교, 언어 준비 상태(2026-12-21 준비 끝)
 - [std_gap_js_numpy](project_std_gap_js_numpy.md) [검토] — JavaScript · Node/Bun · numpy 대비 빠진 API
 - [janet_api_review](project_janet_api_review.md) [검토] — Janet API에서 참고할 모듈 · 기능
 - [os_cmd](project_os_cmd.md) — `os.cmd`: 명령을 값으로

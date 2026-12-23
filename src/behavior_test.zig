@@ -134,6 +134,7 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/vector_no_elem_type_error.cy");
     run.case("control_flow/switch_range_open_error.cy");
     run.case("control_flow/switch_range_negative.cy");
+    run.case("control_flow/switch_range_after_locals.cy");
     run.case("control_flow/switch_range_bound_fit_error.cy");
     run.case("syntax/block_no_child_error.cy");
     run.case("syntax/change_to_spaces_error.cy");
@@ -246,6 +247,10 @@ fn test_functions(run: *Runner) void {
     run.case("functions/free_op_params_error.cy");
     run.case("types/result_else_local_copy.cy");
     run.case("types/op_method_borrow.cy");
+    run.case("types/op_method_ne.cy");
+    run.case("types/op_method_ne_mask_error.cy");
+    run.case("types/op_method_ne_bool_error.cy");
+    run.case("types/op_method_ne_nocopy_error.cy");
     run.case("types/op_method_nocopy_value_error.cy");
     run.case("functions/call_recursive.cy");
     run.case("functions/call_static_lambda_incompat_arg_error.cy");
@@ -275,6 +280,13 @@ fn test_functions(run: *Runner) void {
     run.case("functions/func_type_inline_arg_error.cy");
     run.case("functions/func_type_inline_assign_error.cy");
     run.case("functions/func_type_inline_closure_error.cy");
+    run.case("functions/func_type_closure_var_error.cy");
+    run.case("functions/func_type_closure_return_error.cy");
+    run.case("functions/func_type_closure_field_error.cy");
+    run.case("functions/func_type_closure_local_error.cy");
+    run.case("functions/func_type_pinned_closure_param_error.cy");
+    run.case("functions/func_type_pinned_closure_func_error.cy");
+    run.case("functions/func_type_pinned_by_opaque_func_error.cy");
     run.case("functions/func_type_inline_dup_error.cy");
     run.case("functions/lambda_block_infer_untyped_error.cy");
     run.case("functions/lambda_block_infer_missing_return_error.cy");
@@ -310,6 +322,7 @@ fn test_functions(run: *Runner) void {
     run.case("functions/call_never_compare.cy");
     run.case("functions/call_never_inline.cy");
     run.case("functions/call_never_both_sides.cy");
+    run.case("functions/never_operand_errors.cy");
     run.case("functions/never_values.cy");
     run.case("functions/call_empty_reads.cy");
     run.case("functions/call_closure_values.cy");
@@ -388,6 +401,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/assign_managed_place_once.cy");
     run.case("memory/set_index_ref_receiver_once.cy");
     run.case("memory/global_take_restore.cy");
+    run.case("memory/global_take_after_args.cy");
     run.case("memory/future_resolver.cy");
     run.case("memory/return_local_move.cy");
     run.case("memory/release_expr_stmt_return.cy");
@@ -490,6 +504,9 @@ fn test_memory(run: *Runner) void {
     run.case("memory/partial_move_ex_borrow_member_error.cy");
     run.case("memory/partial_move_borrow_member_error.cy");
     run.case("memory/program_deinit_order.cy");
+    run.case("memory/global_deinit_order.cy");
+    run.case("memory/global_deinit_order_panic.cy");
+    run.case("memory/global_deinit_self_panic.cy");
     run.case("memory/return_moves_rvalue.cy");
     run.case("memory/return_borrow_scope_missing_error.cy");
     run.case("memory/return_borrow_container_scope_missing_error.cy");
@@ -599,6 +616,15 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_receiver_panic.cy");
     run.case("memory/alias_loop_ref_panic.cy");
     run.case("memory/alias_local_borrow.cy");
+    run.case("memory/alias_loop_prebind.cy");
+    run.case("memory/alias_loop_prebind_panic.cy");
+    run.case("memory/alias_loop_capture_error.cy");
+    run.case("memory/alias_loop_nested_capture_error.cy");
+    run.case("memory/alias_option_payload.cy");
+    run.case("memory/alias_loop_capture_ref_error.cy");
+    run.case("memory/alias_loop_capture_lambda_error.cy");
+    run.case("memory/store_place_after_right.cy");
+    run.case("memory/store_place_deinit_cancel.cy");
     run.case("memory/alias_local_borrow_panic.cy");
     run.case("memory/alias_local_container_panic.cy");
     run.case("memory/alias_local_scope_panic.cy");
@@ -707,6 +733,22 @@ fn test_memory(run: *Runner) void {
     run.case("memory/borrow_loop_gain_break_outer_error.cy");
     run.case("memory/alias_ref_field_slot_borrow.cy");
     run.case("memory/borrow_loop_prev_two_owners_error.cy");
+    run.case("memory/slice_share.cy");
+    run.case("memory/slice_share_range_panic.cy");
+    run.case("memory/slice_share_copy_panic.cy");
+    run.case("memory/slice_share_arg_panic.cy");
+    run.case("memory/slice_share_ex_elem_panic.cy");
+    run.case("memory/slice_share_after_ex_panic.cy");
+    run.case("memory/slice_share_nested_panic.cy");
+    run.case("memory/slice_share_loop_panic.cy");
+    run.case("memory/slice_share_ex_loop_panic.cy");
+    run.case("memory/slice_share_loop_outer_panic.cy");
+    run.case("memory/slice_share_loop_index_panic.cy");
+    run.case("memory/slice_share_lambda_loop_panic.cy");
+    run.case("memory/slice_share_index_expr_panic.cy");
+    run.case("memory/slice_share_map_panic.cy");
+    run.case("memory/slice_share_option_panic.cy");
+    run.case("memory/slice_share_index_change_error.cy");
     run.case("memory/multi_decl_temp_borrow_error.cy");
     run.case("memory/alias_scope_else_elem_panic.cy");
     run.case("memory/alias_scope_switch_elem_panic.cy");
@@ -732,6 +774,19 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_wrapped_conv_call_panic.cy");
     run.case("memory/alias_wrapped_field_arg_panic.cy");
     run.case("memory/alias_wrapped_field_local_panic.cy");
+    run.case("memory/map_index_hash_key.cy");
+    run.case("memory/map_entry_drops.cy");
+    run.case("memory/map_index_key_deinit_change_panic.cy");
+    run.case("memory/map_get_or_put_key_deinit_change_panic.cy");
+    run.case("memory/map_index_hash_fn_change_panic.cy");
+    run.case("memory/map_index_hash_panic_vm.cy");
+    run.case("memory/map_get_or_put_deinit_change_panic.cy");
+    run.case("memory/coalesce_ptr_stack_move.cy");
+    run.case("functions/inline_arg_order.cy");
+    run.case("functions/inline_ptr_args_stack_move.cy");
+    run.case("memory/map_index_hash_change_panic.cy");
+    run.case("memory/map_index_hash_change_list_panic.cy");
+    run.case("memory/map_get_or_put_eq_change_panic.cy");
     run.case("memory/alias_wrapped_field_error.cy");
     run.case("memory/alias_wrapped_field_after_call_error.cy");
     run.case("memory/alias_ref_conv_call_ok.cy");
@@ -939,6 +994,7 @@ fn test_types(run: *Runner) void {
     run.case("types/dot_lit_call.cy");
     run.case("types/dot_lit_call_error.cy");
     run.case("core/const_string.cy");
+    run.case("core/range_within_oob_panic.cy");
     run.case("core/const_option_target.cy");
     run.case("core/str_escape_lossy.cy");
     run.case("core/op_assign_element_in_place.cy");
@@ -966,7 +1022,9 @@ fn test_types(run: *Runner) void {
     run.case("types/dyn_option.cy");
     run.case("types/index_multi.cy");
     run.case("types/index_multi_count_error.cy");
+    run.case("types/index_multi_range.cy");
     run.case("types/index_multi_range_error.cy");
+    run.case("types/index_multi_range_type_error.cy");
     run.case("types/trait_ref_receiver_dyn_error.cy");
     run.case("types/trait_value_receiver_default_error.cy");
     run.case("types/tuple.cy");
@@ -1057,6 +1115,7 @@ fn test_modules(run: *Runner) void {
     run.case("modules/core.cy");
     run.case("modules/cy.cy");
     run.case("modules/cy_session_methods.cy");
+    run.case("modules/cy_session_failed_template.cy");
     run.case("modules/cli.cy");
     run.case("modules/path_basename_error.cy");
 
@@ -1127,6 +1186,9 @@ fn test_modules(run: *Runner) void {
             run.case("concurrency/spawn_blocking_pool.cy");
             // `os` on a worker thread.
             run.case("concurrency/spawn_errno.cy");
+            run.case("concurrency/spawn_panic_cleanup.cy");
+            run.case("concurrency/ref_cycle_live_thread.cy");
+            run.case("concurrency/spawn_send_file.cy");
             run.case("modules/os_cmd.cy");
             run.case("modules/cli_os.cy");
             // The error sets of `os` (os.Error, os.CmdError, os.RunError).
@@ -1230,6 +1292,8 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/fiber_cancel_deinit.cy");
     run.case("concurrency/fiber_cancel_init_branch_result.cy");
     run.case("concurrency/fiber_cancel_deinit_suspend.cy");
+    run.case("concurrency/fiber_cancel_deinit_panic.cy");
+    run.case("concurrency/fiber_cancel_deinit_panic_vm.cy");
     run.case("concurrency/fiber_cancel_stack_grow.cy");
     run.case("concurrency/fiber_entry_stack_grow.cy");
     run.case("concurrency/fiber_stop_sites.cy");
@@ -1273,9 +1337,12 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/scope_spawn_error.cy");
         run.case("concurrency/scope_spawn_panic.cy");
         run.case("concurrency/scope_spawn_timeout.cy");
-        run.case("concurrency/scope_spawn_cancel.cy");
+        if (test_config.ffi) {
+            // Their threads leave files in a directory of `os.make_temp_dir`, which calls extern functions on Windows.
+            run.case("concurrency/scope_spawn_cancel.cy");
+            run.case("concurrency/scope_spawn_cancel_deep.cy");
+        }
         run.case("concurrency/scope_spawn_cancel_panic.cy");
-        run.case("concurrency/scope_spawn_cancel_deep.cy");
         run.case("concurrency/spawn_send.cy");
         run.case("concurrency/spawn_nocopy_send.cy");
         run.case("concurrency/spawn_send_map.cy");
@@ -1636,6 +1703,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("meta/infer_param_func_type_alias_error.cy");
     run.case("meta/infer_param_func_type_arity_error.cy");
     run.case("meta/infer_param_func_type_closure_error.cy");
+    run.case("meta/infer_param_alias_closure_error.cy");
+    run.case("meta/infer_param_func_pinned_closure_error.cy");
     run.case("meta/infer_param_func_type_explicit_lambda_error.cy");
     run.case("meta/infer_param_func_type_later_arg_error.cy");
     run.case("meta/infer_param_func_type_mismatch_error.cy");
@@ -1705,6 +1774,34 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/trait_field_error.cy");
     run.case("concurrency/generator_copy_error.cy");
     run.case("types/trait_func_type_arg_error.cy");
+    run.case("types/dyn_value_param_error.cy");
+    run.case("types/dyn_value_return_error.cy");
+    run.case("types/dyn_value_method_param_error.cy");
+    run.case("types/dyn_value_lambda_param_error.cy");
+    run.case("types/dyn_value_local_error.cy");
+    run.case("types/dyn_value_global_error.cy");
+    run.case("types/dyn_value_fn_type_error.cy");
+    run.case("types/any_value_param_error.cy");
+    run.case("types/any_value_return_error.cy");
+    run.case("types/any_value_field_error.cy");
+    run.case("types/any_value_template_arg_error.cy");
+    run.case("types/trait_value_return_error.cy");
+    run.case("types/trait_value_local_error.cy");
+    run.case("types/trait_value_deref_error.cy");
+    run.case("types/trait_ex_borrow_error.cy");
+    run.case("types/dyn_value_ptr_index_error.cy");
+    run.case("types/trait_value_deref_assign_error.cy");
+    run.case("types/generator_type_arg_error.cy");
+    run.case("types/func_type_arg_error.cy");
+    run.case("types/opaque_func_type_arg_error.cy");
+    run.case("types/any_value_set_error.cy");
+    run.case("types/unsized_type_args.cy");
+    run.case("types/receiver_dyn_error.cy");
+    run.case("types/receiver_instance_error.cy");
+    run.case("types/receiver_slice_error.cy");
+    run.case("types/receiver_ptr.cy");
+    run.case("types/receiver_ptr_index_error.cy");
+    run.case("types/func_type_infer_error.cy");
     run.case("types/func_template_specialize_trace_error.cy");
     run.case("types/type_template_specialize_trace_error.cy");
     run.case("meta/type_info_trait.cy");
@@ -1716,6 +1813,7 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/if_expr.cy");
     run.case("control_flow/none_default.cy");
     run.case("control_flow/if_expr_error.cy");
+    run.case("control_flow/if_expr_never.cy");
     run.case("control_flow/none_default_target_error.cy");
     run.case("control_flow/if_stmt.cy");
     run.case("control_flow/if_unwrap.cy");
@@ -1736,6 +1834,9 @@ fn test_control_flow(run: *Runner) void {
     run.case("control_flow/switch_capture_non_choice_error.cy");
     run.case("control_flow/switch_choice_else_error.cy");
     run.case("control_flow/switch_choice_dup_case_error.cy");
+    run.case("control_flow/switch_choice_many_cases.cy");
+    run.case("control_flow/switch_choice_capture_types_error.cy");
+    run.case("control_flow/switch_choice_fall_capture_error.cy");
     run.case("control_flow/switch_choice_unhandled_error.cy");
     run.case("control_flow/switch_many_cases.cy");
     run.case("control_flow/try_error.cy");
@@ -1815,6 +1916,8 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_switch_case_error.cy");
     run.case("types/error_set_switch_else_error.cy");
     run.case("types/error_set_switch_missing_error.cy");
+    run.case("types/choice_brace_init_error.cy");
+    run.case("types/dot_brace_error.cy");
     run.case("types/error_set_trait_error.cy");
     run.case("types/error_set_try_capture_error.cy");
     run.case("types/error_set_union_open_error.cy");
@@ -1827,7 +1930,9 @@ fn test_control_flow(run: *Runner) void {
     run.case("types/error_set_dot_lit_open_error.cy");
     run.case("types/error_set_dot_lit_ambiguous_error.cy");
     run.case("types/error_set_dot_lit_result_error.cy");
-    run.case("types/list_literal_too_large_error.cy");
+    run.case("types/literal_large.cy");
+    run.case("types/literal_large_nocopy_error.cy");
+    run.case("types/literal_large_span_local_error.cy");
     run.case("types/choice_too_many_cases_error.cy");
 }
 
@@ -1971,6 +2076,9 @@ test "Compile." {
     try compileCase("../examples/monads.cy");
     try compileCase("../examples/parser_monad.cy");
     try compileCase("../examples/typed_errors.cy");
+    try compileCase("../examples/table_convert.cy");
+    try compileCase("../examples/log_stats.cy");
+    try compileCase("../examples/table_join.cy");
 
     // tools.
     try compileCase("tools/bench.cy");

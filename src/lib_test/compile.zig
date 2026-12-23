@@ -176,9 +176,14 @@ test "Deep nesting is a compile error, not a stack overflow." {
     const vm = C.vm_init();
     defer C.vm_deinit(vm);
 
-    // 257 operands of `+`, 300 nested calls, 300 nested `if` statements.
+    // 300 parentheses, 257 operands of `and`, 300 nested calls, 300 nested `if` statements.
     lw.clearRetainingCapacity();
-    try repeat_src(w, "x := ", "1", " + ", 257, "\nprint(x)\n");
+    try repeat_src(w, "x := ", "(", "", 300, "1");
+    try repeat_src(w, "", ")", "", 300, "\nprint(x)\n");
+    try expect_limit_error(vm, lw.written(), sema_msg);
+
+    lw.clearRetainingCapacity();
+    try repeat_src(w, "x := ", "true", " and ", 257, "\nprint(x)\n");
     try expect_limit_error(vm, lw.written(), sema_msg);
 
     lw.clearRetainingCapacity();
@@ -214,9 +219,15 @@ test "Deep nesting is a compile error, not a stack overflow." {
     try repeat_src(w, "use a", ".b", "", 100000, "\n");
     try expect_limit_error(vm, lw.written(), parse_msg);
 
-    // Below the limit: 200 operands, 100 nested calls and 200 nested `if` statements compile and run.
+    // Below the limit: 200 operands, 100 nested calls and 200 nested `if` statements compile and run. A chain of
+    // arithmetic operators is analyzed in a loop, so 900 operands stay under the parser's limit only.
     lw.clearRetainingCapacity();
     try repeat_src(w, "use test\nfn f(a int) -> int:\n    return a\ntest.eq(200, ", "1", " + ", 200, ")\n");
+    try repeat_src(w, "y := 2\ntest.eq(1800, ", "y", " + ", 900, ")\n");
+    try repeat_src(w, "test.eq(-1797, 1 - ", "y * 1", " - ", 900, " + y)\n");
+    try repeat_src(w, "test.eq(3, 1 || ", "y", " || ", 900, ")\n");
+    try repeat_src(w, "test.eq(900.5, 0.5 + ", "1.0", " + ", 900, ")\n");
+    try repeat_src(w, "test.eq(201, (\"z\" + ", "\"a\"", " + ", 200, ").len())\n");
     try repeat_src(w, "test.eq(1, ", "f(", "", 100, "1");
     try repeat_src(w, "", ")", "", 100, ")\n");
     for (0..200) |i| {
@@ -227,6 +238,34 @@ test "Deep nesting is a compile error, not a stack overflow." {
     try w.writeAll("test.eq(1, 1)\n");
     var res: C.EvalResult = undefined;
     try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
+}
+
+test "A chain of 900 arithmetic operators compiles on a 4 MiB stack." {
+    // Sema analyzes a chain of arithmetic operators in a loop, so the chain can be as long as the parser allows,
+    // and the lowering to MIR recursed into it one level for each operator: 800 operands took more than the 16 MiB
+    // stack of a worker thread in a Debug build. A long chain is lowered in a loop too (`mir_lower.lowerChainLeft`).
+    if (is_wasm) return;
+    const S = struct {
+        fn run(out: *bool) void {
+            out.* = compile() catch false;
+        }
+        fn compile() !bool {
+            var lw = std.Io.Writer.Allocating.init(zt.alloc);
+            defer lw.deinit();
+            const w = &lw.writer;
+            try repeat_src(w, "use test\nfn f(y int) -> int:\n    return ", "y", " + ", 900, "\ntest.eq(1800, f(2))\n");
+            try repeat_src(w, "x := 2.0\ntest.eq(2.0, 0.5 * x + ", "x / x", " - ", 900, " + 899.0)\n");
+            try repeat_src(w, "k := 3\ntest.eq(3, 1 || ", "k && 2", " || ", 900, ")\n");
+            const vm = C.vm_init();
+            defer C.vm_deinit(vm);
+            var res: C.EvalResult = undefined;
+            return C.vm_eval(vm, lw.written(), &res) == C.Success;
+        }
+    };
+    var ok = false;
+    const thread = try std.Thread.spawn(.{ .stack_size = 4 * 1024 * 1024 }, S.run, .{&ok});
+    thread.join();
+    try zt.expect(ok);
 }
 
 test "Nested pointer types compile in linear time." {

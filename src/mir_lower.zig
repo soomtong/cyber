@@ -202,6 +202,10 @@ const Lowerer = struct {
     cold_depth: u32 = 0,
     /// In a pad of an inlined body: the pad of the inlined call, which the pad's `ret` goes on to.
     pad_next: ?BlockId = null,
+    /// A left operand of a long chain that `lowerChainLeft` lowered already: `lowerOperand` of `expr` gives `op`.
+    pre_left: ?PreLeft = null,
+
+    const PreLeft = struct { expr: *ir.Expr, op: Operand };
 
     fn alloc(self: *Lowerer) std.mem.Allocator {
         return self.body.allocator();
@@ -887,6 +891,12 @@ const Lowerer = struct {
     /// An operand that reads the value of `expr`. A value that is not a local or a constant is computed into a
     /// temporary first.
     fn lowerOperand(self: *Lowerer, expr: *ir.Expr) Error!Operand {
+        if (self.pre_left) |pre| {
+            if (pre.expr == expr) {
+                self.pre_left = null;
+                return pre.op;
+            }
+        }
         // A `void` argument: the expression runs, and the operand is a constant with no bits that takes no
         // register (`mir_bc.genCall`).
         if (isVoid(expr.type)) {
@@ -1346,7 +1356,7 @@ const Lowerer = struct {
     /// call can change the value through an alias or the global. A local and a field of one are read where they
     /// are used, in their registers.
     fn lowerLeft(self: *Lowerer, left_e: *ir.Expr, right_e: *ir.Expr) Error!Operand {
-        const op = try self.lowerOperand(left_e);
+        const op = try self.lowerChainLeft(left_e);
         if (isPlainOperand(right_e)) return op;
         const place = switch (op) {
             .copy, .move => |p| p,
@@ -1356,6 +1366,43 @@ const Lowerer = struct {
         const temp = try self.newTemp(left_e.type, left_e.node);
         try self.assign(Place.of(temp), .{ .use = op }, left_e.node);
         return .{ .move = Place.of(temp) };
+    }
+
+    /// `lowerOperand` of a left operand. `a + b + c ...` nests to the left one level for each operator, and the
+    /// lowering would recurse once a level: sema analyzes a chain of arithmetic operators in a loop
+    /// (`sema_expr.semaArithLeft`), so the chain can be as long as the parser allows. A chain longer than
+    /// `chain_loop_min` is lowered from the innermost operator out instead: each level into its temporary as
+    /// `lowerOperand` would, with the level below it handed over in `pre_left`. A shorter one keeps the recursion
+    /// and its order of temporaries.
+    fn lowerChainLeft(self: *Lowerer, left_e: *ir.Expr) Error!Operand {
+        if (self.pre_left) |pre| {
+            if (pre.expr == left_e) return self.lowerOperand(left_e);
+        }
+        var depth: u32 = 0;
+        var e = left_e;
+        while (isChainLevel(e) and depth <= chain_loop_min) : (depth += 1) {
+            e = chainLeft(e);
+        }
+        if (depth <= chain_loop_min) return self.lowerOperand(left_e);
+
+        var levels: std.ArrayList(*ir.Expr) = .empty;
+        defer levels.deinit(self.c.alloc);
+        e = left_e;
+        while (isChainLevel(e)) {
+            try levels.append(self.c.alloc, e);
+            e = chainLeft(e);
+        }
+        var op = try self.lowerOperand(e);
+        var i = levels.items.len;
+        while (i > 0) {
+            i -= 1;
+            const level = levels.items[i];
+            self.pre_left = .{ .expr = chainLeft(level), .op = op };
+            op = try self.lowerOperand(level);
+            // Every level reads its left operand with `lowerOperand`, so nothing is lowered twice.
+            std.debug.assert(self.pre_left == null);
+        }
+        return op;
     }
 
     fn binop(self: *Lowerer, op: mir.BinOp, expr: *ir.Expr) Error!Rvalue {
@@ -1998,10 +2045,9 @@ const Lowerer = struct {
     /// the call can change `h.p`. Another pointer is computed into a temporary first.
     fn lowerDerefOf(self: *Lowerer, ptr: *ir.Expr) Error!Place {
         if (!ptr.type.isRefLike()) return error.MirUnsupported;
-        // A pointer reached from a global is read first (`HH.p.x = swap_p()`).
         if (!isPlacePath(ptr)) return self.derefPlace(try self.lowerPtrLocal(ptr));
         switch (ptr.code) {
-            .local, .field, .deref, .case, .captured => {
+            .local, .field, .deref, .case, .captured, .global => {
                 const base = try self.lowerPlace(ptr);
                 const proj = try self.alloc().alloc(mir.Proj, base.proj.len + 1);
                 @memcpy(proj[0..base.proj.len], base.proj);
@@ -2193,6 +2239,34 @@ fn isScalar(t: *cy.Type) bool {
 
 /// The value under `bitcast`s and casts without a check (`as[Ptr[T]] p`) between scalars of one word: the same register
 /// bits.
+/// How long a chain of operators `Lowerer.lowerChainLeft` leaves to the recursion.
+const chain_loop_min = 64;
+
+/// An operator that `lowerRvalue` lowers with `binop` (`add` also as `offset`): its left operand is read with
+/// `lowerOperand`, of the expression itself, before anything else of it is lowered. A level of a chain has a left
+/// operand of the same kind, a value computed into a temporary.
+fn isChainLevel(expr: *ir.Expr) bool {
+    switch (expr.code) {
+        .add, .sub, .mul, .imul, .div, .idiv, .mod, .imod, .and_op, .or_op, .xor, .lsl, .lsr, .asr,
+        .fadd, .fsub, .fmul, .fdiv, .fmod => {},
+        else => return false,
+    }
+    if (!isValue(expr.type) or isNever(expr)) return false;
+    const data: *ir.BinOp2 = @ptrCast(@alignCast(expr));
+    if (data.left.type.isRefLike() or data.right.type.isRefLike()) return false;
+    switch (data.left.code) {
+        .add, .sub, .mul, .imul, .div, .idiv, .mod, .imod, .and_op, .or_op, .xor, .lsl, .lsr, .asr,
+        .fadd, .fsub, .fmul, .fdiv, .fmod => {},
+        else => return false,
+    }
+    return isValue(data.left.type) and !isVoid(data.left.type) and !isNever(data.left);
+}
+
+fn chainLeft(expr: *ir.Expr) *ir.Expr {
+    const data: *ir.BinOp2 = @ptrCast(@alignCast(expr));
+    return data.left;
+}
+
 fn stripBitcast(expr: *ir.Expr) *ir.Expr {
     var e = expr;
     while (true) {
@@ -2215,13 +2289,15 @@ fn throughPointer(p: Place) bool {
     return false;
 }
 
-/// A place reached from a local through fields and `p.*`: reading it has no effect. A pointer in such a place is read
+/// A place reached from a local or a global through fields and `p.*`: reading it has no effect. A pointer in such a place is read
 /// when the value is stored (`docs/decisions/project_eval_order.md`).
 fn isPlacePath(e: *ir.Expr) bool {
     return switch (e.code) {
         // The closure's captured values do not change while it runs: sema rejects an assignment to one and a borrow
         // of one (`sema_local.sharedCaptureType`).
-        .local, .captured => true,
+        // The storage of a global does not move. Its value is read with the rest of the path: the right side of
+        // `R.v = f()` can release the object that `R` pointed to before (N-79).
+        .local, .captured, .global => true,
         .field => isPlacePath(e.cast(.field).rec),
         .case => isPlacePath(e.cast(.case).child),
         .deref => isPlacePath(e.cast(.deref).expr),

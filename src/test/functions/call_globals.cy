@@ -70,7 +70,7 @@ test.eq(boxed(), 11)
 test.eq(addr(), 42)
 test.eq(through_ptr(), 10)
 
--- A pointer in a field of a global is read before the call on the right, as the removed tree generator did (`HH.p.x = f()`).
+-- A pointer in a field of a global is read when the value is stored, after the call on the right (`HH.p.x = f()`).
 type Holder:
     p Ptr[S]
 
@@ -111,7 +111,7 @@ fn alias_read(p Ptr[S]) -> int:
     A.x = 10
     return p.x + chg()
 
-test.eq(store_through(), 100030)
+test.eq(store_through(), 10100)
 test.eq(unwrap_read(), 10)
 test.eq(alias_read(as[Ptr[S]] &A), 11)
 

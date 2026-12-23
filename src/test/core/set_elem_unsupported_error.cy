@@ -6,19 +6,19 @@ s := Set[F]{}
 --cytest: error
 --CompileError: `fn(int) -> int` can not be a `Map` key. A key is a `str`, a number, a `bool`, a `symbol`, an `error`, an enum, a reference or a struct of those. Consider `HashMap` with your own hash function.
 --
---core:4752:17:
+--core:4804:17:
 --                meta.error(why + keys + fix)
 --                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
 --While specializing `AutoHash[fn(int) -> int]` here:
---core:4734:49:
+--core:4786:49:
 --                        h = splitmix64_hash(h ~ AutoHash[field.type](meta.access(key, field.name)))
 --                                                ^~~~~~~~~~~~~~~~~~~~
 --While specializing `AutoHash[F]` here:
---core:3517:24:
+--core:3545:24:
 --    base HashMap[K, V, AutoHash[K], AutoEq[K]]
 --                       ^~~~~~~~~~~
 --While specializing `Map[F, bool]` here:
---core:3582:10:
+--core:3621:10:
 --    -map Map[T, bool]
 --         ^~~~~~~~~~~~
 --While specializing `Set[F]` here:

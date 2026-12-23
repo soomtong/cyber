@@ -34,6 +34,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"_proc_op",       zErrFunc(procOp)},
     .{"_proc_free",     zErrFunc(procFree)},
     .{"_fd_guard",      zErrFunc(fdGuard)},
+    .{"_fd_guard_for",  zErrFunc(fdGuardFor)},
     .{"_fd_unguard",    zErrFunc(fdUnguard)},
     .{"_args",          zErrFunc(_args)},
     .{"_hostname",      zErrFunc(hostname)},
@@ -1076,7 +1077,7 @@ fn procRegister(proc: *CmdProc, t: *C.Thread) !u64 {
         break :b id;
     };
     const vm = C.thread_vm(t);
-    const cleanup_id = C.vm_add_cleanup(vm, procCleanup, @ptrFromInt(id));
+    const cleanup_id = C.thread_add_cleanup(t, procCleanup, @ptrFromInt(id));
     if (cleanup_id == 0) {
         _ = procTake(id);
         return error.OutOfMemory;
@@ -1141,13 +1142,23 @@ fn procFail(t: *C.Thread, ret: *CmdRaw, err: anyerror) anyerror!C.Ret {
 /// without its `@deinit` would keep its handle open until the process ends. The cleanup closes it.
 pub fn fdGuard(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
-    const fd = C.thread_int(t);
-    ret.* = 0;
-    if (is_wasm or fd < 0) return C.RetOk;
-    // +1 so that the handle 0 is not a null context.
-    const id = C.vm_add_cleanup(C.thread_vm(t), fdCleanup, @ptrFromInt(@as(usize, @intCast(fd)) + 1));
-    ret.* = @bitCast(id);
+    ret.* = fdGuardOn(t, C.thread_int(t));
     return C.RetOk;
+}
+
+/// `fn _fd_guard_for(dst Thread, fd int) -> int`. `fdGuard` for a value that `@send` makes for the thread `dst`: its
+/// panic runs the cleanup, and that of the thread that sends does not (N-126).
+pub fn fdGuardFor(t: *C.Thread) anyerror!C.Ret {
+    const ret = C.thread_ret(t, i64);
+    const dst = C.thread_param(t, *C.Thread);
+    ret.* = fdGuardOn(dst, C.thread_int(t));
+    return C.RetOk;
+}
+
+fn fdGuardOn(owner: *C.Thread, fd: i64) i64 {
+    if (is_wasm or fd < 0) return 0;
+    // +1 so that the handle 0 is not a null context.
+    return @bitCast(C.thread_add_cleanup(owner, fdCleanup, @ptrFromInt(@as(usize, @intCast(fd)) + 1)));
 }
 
 /// `fn _fd_unguard(id int)`. The handle is closed as usual.
@@ -1564,7 +1575,7 @@ pub fn trapNew(t: *C.Thread) anyerror!C.Ret {
     for (&state.seen, &trap_counts) |*s, *n| s.* = n.load(.monotonic);
     trapRetain(mask, true);
     state.vm = C.thread_vm(t);
-    state.cleanup_id = C.vm_add_cleanup(state.vm.?, trapCleanup, @ptrFromInt(id));
+    state.cleanup_id = C.thread_add_cleanup(t, trapCleanup, @ptrFromInt(id));
     ret.* = @intCast(id);
     return C.RetOk;
 }
@@ -1615,23 +1626,23 @@ pub fn trapWait(t: *C.Thread) anyerror!C.Ret {
     const ret = C.thread_ret(t, i64);
     const id = std.math.cast(usize, C.thread_int(t)) orelse 0;
     const ms = C.thread_int(t);
-    const state = b: {
-        const io = stdx.io();
-        trap_lock.lockUncancelable(io);
-        defer trap_lock.unlock(io);
-        break :b trap_table.get(id) orelse {
-            ret.* = -3;
-            return C.RetOk;
-        };
-    };
-    // The `Trap` is `NoCopy` and borrowed by the call, so its state stays while this waits.
     const io = stdx.io();
     const deadline: ?std.Io.Timestamp = if (ms >= 0)
         std.Io.Timestamp.now(io, .awake).addDuration(.fromMilliseconds(ms))
     else
         null;
     while (true) {
-        const got = trapPoll(state);
+        // Looked up again each time under the lock: a cleanup on another thread (a panic of the main thread) can
+        // free the state while this waits (N-60).
+        const got = b: {
+            trap_lock.lockUncancelable(io);
+            defer trap_lock.unlock(io);
+            const state = trap_table.get(id) orelse {
+                ret.* = -3;
+                return C.RetOk;
+            };
+            break :b trapPoll(state);
+        };
         if (got >= 0) {
             ret.* = got;
             return C.RetOk;

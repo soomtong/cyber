@@ -94,6 +94,17 @@ lib-test를 실패시켰고, 7일 때만 할당 위치(`runtime.zig:435`)가 찍
 - `.github/workflows/pr-build.yml`은 aarch64 macOS의 Debug 테스트를 건너뛴다. 주석의 이유는 "3코어에서 약 13분"이고, 그 공백은
   로컬 verify가 메운다고 적혀 있다. 이 변경 뒤 시간이 실제로 줄면 그 job에 Debug 테스트를 다시 넣을 수 있다.
   워크플로 파일은 아직 바꾸지 않았다. 다음 push의 CI 시간을 보고 사용자와 정한다.
+- 첫 CI(Latest Build run 50793668064, `7d2bf9b1`)의 `Run tests. (debug)` 단계 시간(컴파일 포함). 전은 run 50599268135 ·
+  50763742295. x86_64는 되감기가 aarch64 macOS보다 싸서 줄어든 폭이 로컬보다 작다.
+
+  | job | 전 | 후 |
+  | --- | --- | --- |
+  | ubuntu x86_64-linux-gnu | 10.7 · 8.3분 | 5.5분 |
+  | ubuntu x86_64-selinux-gnu | 6.1 · 7.8분 | 4.0분 |
+  | macos-26-intel x86_64 | 11.6 · 20.2분 | 8.1분 |
+
+  Windows 두 job은 이 변경 전부터 실패하던 `concurrency/scope_spawn_cancel*.cy`로 실패해 비교하지 못했다. aarch64 macOS job은
+  이번과 바로 전 run 모두 runner를 받지 못하고 15분 뒤 취소됐다.
 - x86_64 Linux · macOS Intel · Windows gnu · msvc의 Debug 테스트도 같은 할당자를 쓴다. 되감는 방식은 플랫폼마다 달라서 얼마나
   빨라질지는 재지 않았다. 구현 뒤 CI의 job 시간을 전후로 비교해 이 문서에 적는다.
 - CI의 누수 실패 로그에도 할당 위치 스택이 빠진다. CI에서 위치가 필요하면 job에서 환경 변수를 켜고 다시 돌린다.

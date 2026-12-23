@@ -1269,8 +1269,16 @@ const Gen = struct {
             if (x < self.body.firstFree() or self.sizes[x] == 0) continue;
             try held.append(alloc, @intCast(x));
         }
+        // By first register, so that only the locals whose ranges reach a local's first register are compared with it:
+        // a large literal keeps thousands of locals live.
+        std.mem.sort(LocalId, held.items, self, struct {
+            fn lt(g: *Gen, a: LocalId, b_: LocalId) bool {
+                return g.regs[a] < g.regs[b_];
+            }
+        }.lt);
         for (held.items, 0..) |x, i| {
             for (held.items[i + 1 ..]) |y| {
+                if (self.regs[y] >= self.regs[x] + self.sizes[x]) break;
                 if (side and !self.side_locals[x] and !self.side_locals[y]) continue;
                 if (self.lead[x] == self.lead[y]) continue;
                 const xs = self.regs[x];

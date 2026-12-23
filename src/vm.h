@@ -807,6 +807,9 @@ typedef struct Thread {
     // Set by a value-creating C API function (`cl_str_init`, `cl_array_empty`, ...) whose allocation failed.
     // The host call that was running then ends with `panic: OutOfMemory` (`zHostCallResult`).
     u8 host_alloc_failed;
+    // Whether `GLOBAL_ADDR` asks `zCheckGlobal` first: in a spawned thread, and in the main thread once a global was
+    // deinitialized at the end of the program.
+    u8 check_globals;
 
     // ZList compact_trace;
     // ZList stack_trace;    
@@ -944,7 +947,7 @@ bool zCheckDoubleFree(ZThread* t, HeapObject* obj);
 bool zCheckRetainDanglingPointer(ZThread* t, HeapObject* obj);
 void z_panic_unexpected_choice(ZThread* t, int64_t exp, int64_t act);
 bool zCheckErrSet(ZThread* t, u64 func_or_ret_type, u64 err, u16 mode);
-void zPanicGlobalOffMain(ZThread* t, u64 sym);
+bool zCheckGlobal(ZThread* t, u64 sym);
 void zFree(ZThread* t, Bytes bytes);
 Bytes zGetTypeName(ZVM* vm, TypeId id);
 ResultCode zEnsureListCap(ZVM* vm, ZList* list, size_t cap);

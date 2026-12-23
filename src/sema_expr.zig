@@ -374,7 +374,7 @@ pub fn symbol2(c: *cy.Chunk, sym: *Sym, prefer_ct_sym: bool, opt_target: ?*cy.Ty
 /// after it (`W{b=f() !else g(), n=susp()}`) whose cancel pad runs before the consumer takes the value destructs it
 /// (`sema_move.seqPush`). A value with nothing to destruct is read as a plain local: a moved read is held in a local
 /// of its own when a later operand runs a statement, and a long list of branch results would use up the locals.
-fn takeHiddenResult(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !*ir.Expr {
+pub fn takeHiddenResult(c: *cy.Chunk, id: sema.LocalId, node: *ast.Node) !*ir.Expr {
     c.varStack.items[id].type = .local;
     const read = (try semaLocal(c, id, node)).ir;
     if (read.code == .local and read.type.isManaged()) {
@@ -644,6 +644,7 @@ pub fn derefToOneRef(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.
 
 pub fn semaDeref(c: *cy.Chunk, ptr: sema.ExprResult, node: *ast.Node) !sema.ExprResult {
     const child_t = ptr.type.getRefLikeChild().?;
+    try sema_type.requireValueType(c, child_t, "read as a value", node);
     const deref = try c.ir.newExpr(.deref, child_t, node, .{
         .expr = ptr.ir,
     });
@@ -930,6 +931,11 @@ fn semaExprUnchecked(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) !sema.ExprR
     // Set current node for unexpected errors.
     c.curNode = node;
     const res = try c.semaExprNoCheck(node, cstr);
+    return finishExpr(c, node, res);
+}
+
+/// The steps of `semaExprUnchecked` after the expression is analyzed.
+fn finishExpr(c: *cy.Chunk, node: *ast.Node, res: sema.ExprResult) !sema.ExprResult {
     if (cy.Trace) {
         log.tracev("expr.{s}: end {s}", .{@tagName(node.type()), res.type.name()});
     }
@@ -1138,6 +1144,9 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         },
         .undef_lit => {
             if (cstr.target_t) |target_t| {
+                if (target_t.id() == bt.Never) {
+                    return c.reportError("`undef` can not have the type `never`, which has no value.", node);
+                }
                 const loc = try c.ir.newExpr(.undef, target_t, node, .{});
                 return sema.ExprResult.initOwned(loc);
             } else {
@@ -1339,7 +1348,17 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 const else_fits = if (cstr.target_t != null) cstr.soft_fits else null;
                 var else_body = if ((cstr.target_t == null or cstr.join_hint) and isErrorOrResult(target_t))
                     try semaElseJoin(c, if_expr.else_expr, &target_t, res_local.id)
-                else
+                else if ((cstr.target_t == null or cstr.join_hint) and target_t.id() == bt.Never) b: {
+                    // `if (c) panic('x') else 1`: the first branch gives no value, so the type is the one of the other.
+                    const res = if (cstr.join_hint)
+                        try semaJoinBranch(c, if_expr.else_expr, cstr.target_t.?)
+                    else
+                        try c.semaExpr(if_expr.else_expr, .{});
+                    target_t = res.type;
+                    c.varStack.items[res_local.id].inner.local.declIrStart.cast(.declare_local).decl_t = target_t;
+                    c.varStack.items[res_local.id].decl_t = target_t;
+                    break :b res;
+                } else
                     try semaExprCstrOptSoft(c, if_expr.else_expr, target_t, else_fits);
                 if_owner = try sema_borrow.joinBranchBodyOwner(c, if_owner, else_body, outer_start, if_expr.else_expr);
                 else_body = try sema_move.semaOwn(c, else_body, if_expr.else_expr);
@@ -1637,7 +1656,8 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                     defer c.alloc.free(actTypeName);
                     const expTypeName = try c.sema.allocTypeName(target_t);
                     defer c.alloc.free(expTypeName);
-                    return c.reportErrorFmt("Cannot cast `{}` to `{}`.", &.{v(actTypeName), v(expTypeName)}, as_expr.expr);
+                    const hint = try sema_hint.funcValueHint(c, target_t, child.type, as_expr.expr, .value);
+                    return c.reportErrorFmt("Cannot cast `{}` to `{}`.{}", &.{v(actTypeName), v(expTypeName), v(hint)}, as_expr.expr);
                 }
                 const loc = try c.ir.newExpr(.cast, target_t, node, .{
                     .type = target_t, .isRtCast = true, .expr = child.ir,
@@ -1982,6 +2002,7 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
         },
         .range => {
             const range = node.cast(.range);
+            if (isRangeIndex(c, node)) return semaRangeIndex(c, range, node);
             // `a..`, `..b` and `..` are only slice bounds.
             const end = range.end orelse {
                 return c.reportError("Expected range end. A range without an end is only allowed as a slice index.", node);
@@ -2235,6 +2256,9 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
                 return c.reportErrorFmt("Cannot move a member of the top level variable `{}` of the REPL: later inputs read `{}`. Move the whole variable with `move {}`, or do it inside a function.", &.{v(name), v(name), v(name)}, child);
             }
             return moved;
+        },
+        .dot => {
+            return c.reportError("Expected a name after `.`, such as `.name` for a case of the target type. A struct literal takes no `.`: `{a = 1}`.", node);
         },
         else => {
             return c.reportErrorFmt("Unsupported node: {}", &.{v(node.type())}, node);
@@ -2759,6 +2783,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                 child = try c.semaExprTarget(unary.child, neg_target_t);
             }
 
+            try checkNeverOperand(c, child.type, "-", unary.child);
             if (fieldOpOf(child.type, .minus)) |struct_t| {
                 // `-a` of a newtype that takes `-` from its field: `T{-a.0}`.
                 const field_t = struct_t.fields()[0].type;
@@ -2806,6 +2831,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
             // `var a ?bool = !b` negates a `bool` and wraps it after. With the `?bool` target the operand was
             // wrapped first and `not` found a `?bool`.
             const child = try c.semaExprTarget(unary.child, unaryOperandTarget(expr.target_t));
+            try checkNeverOperand(c, child.type, "!", unary.child);
             switch (child.type.id()) {
                 bt.Bool => {
                     const op = try c.ir.newExpr(.unary_op, c.sema.bool_t, node, .{
@@ -2844,6 +2870,7 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                 }
             }
             const child = try c.semaExprTarget(unary.child, child_target);
+            try checkNeverOperand(c, child.type, "~", unary.child);
 
             switch (child.type.id()) {
                 bt.R8,
@@ -3271,6 +3298,7 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
         .less_equal => {
             var left = try c.semaExpr(left_n, .{});
             try checkRefOperand(c, left.type, op, left_n, node);
+            try checkNeverOperand(c, left.type, op.name(), left_n);
             switch (left.type.kind()) {
                 .int,
                 .raw,
@@ -3308,7 +3336,8 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
                 .decLit => {
                     // Infer type from right.
                     const right = try c.semaExprHint(right_n, expr.target_t);
-                    if (!isNumberType(right.type) and right.type.id() != bt.Never) {
+                    try checkNeverOperand(c, right.type, op.name(), right_n);
+                    if (!isNumberType(right.type)) {
                         // `2 * v`: the operator comes from the type of `v`, and the literal takes the type of its
                         // parameter like any call argument.
                         if (try semaFreeOp(c, op, left_n, null, right_n, right, node)) |res| return res;
@@ -3318,98 +3347,217 @@ pub fn semaBinExpr(c: *cy.Chunk, expr: sema.Cstr, left_n: *ast.Node, op: cy.Bina
                 },
                 else => {},
             }
-            var left = try c.semaExprHint(left_n, expr.target_t);
-            try checkRefOperand(c, left.type, op, left_n, node);
-            if (left.type.kind() == .int or left.type.kind() == .raw) {
-                var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
-                if (!isNumberType(right.type) and right.type.id() != bt.Never) {
-                    if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
-                }
-                if (right.type.kind() == .float and isArithmeticOp(op) and isNumberType(left.type)) {
-                    // `int op float` is `float op int`: the integer converts, whichever side it is on.
-                    left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
-                        return reportOperandType(c, left.type, right.type, right_n);
-                    };
-                    return sema_bin_expr2(c, left, left_n, right, right_n, op, node);
-                }
-                if (left.type.id() != right.type.id()) {
-                    // Target biggest int width.
-                    var left_bits: u32 = undefined;
-                    if (left.type.kind() == .int) {
-                        left_bits = left.type.cast(.int).bits;
-                    } else {
-                        left_bits = left.type.cast(.raw).bits;
-                    }
-                    var right_bits: u32 = undefined;
-                    if (right.type.kind() == .int) {
-                        right_bits = right.type.cast(.int).bits;
-                    } else if (right.type.kind() == .raw) {
-                        right_bits = right.type.cast(.raw).bits;
-                    } else {
-                        return reportOperandType(c, left.type, right.type, right_n);
-                    }
-                    if (left_bits < right_bits) {
-                        left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
-                            return c.reportError("Could not widen left integer type.", left_n);
-                        };
-                    } else {
-                        right = (try sema_lit.semaFitTarget(c, right, left.type, right_n)) orelse {
-                            return c.reportError("Could not widen right integer type.", right_n);
-                        };
-                    }
-                }
-                return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
-            } else if (left.type.kind() == .float) {
-                const right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
-                if (!isNumberType(right.type) and right.type.id() != bt.Never) {
-                    if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
-                }
-                if (left.type.id() != right.type.id() and right.type.id() != bt.Never) {
-                    // The right operand did not convert to the type of the left one. `f32 op float` widens the left
-                    // operand. Any other type is an error: the float instructions would read its bits as a float.
-                    const wider = if (right.type.kind() == .float) try sema_lit.semaFitTarget(c, left, right.type, left_n) else null;
-                    left = wider orelse return reportOperandType(c, left.type, right.type, right_n);
-                }
-                return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
-            }
-
-            if (fieldOpOf(left.type, op)) |struct_t| {
-                return semaFieldOp(c, struct_t, left_n, left, op, right_n, node);
-            }
-            // Look for a method of the left type, then for a free operator function of either operand type.
-            if (try opMethodSym(c, left.type, op, false, node)) |func_sym| {
-                return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
-            }
-            if (isNumberLitNode(right_n)) {
-                // `c * 2`: only the module of the left type can declare the operator, and the literal takes the type
-                // of its parameter like any call argument.
-                if (try semaFreeOp(c, op, left_n, left, right_n, null, node)) |res| return res;
-            } else if (freeOpOwnerType(left.type) != null) {
-                // The function can be in the module of the right type too, so its type is needed.
-                const right = try semaRightOperand(c, &left, left_n, right_n, .{ .reqTypeCstr = false });
-                if (try semaFreeOp(c, op, left_n, left, right_n, right, node)) |res| return res;
-            }
-            _ = try c.accessResolvedSymOrFail(left.type, op.name(), node);
-            unreachable;
+            const left = try semaArithLeft(c, expr.target_t, left_n);
+            return semaArithOp(c, left, left_n, op, right_n, node);
         },
         .bang_equal => {
-            const res = try semaEq(c, left_n, right_n, node);
+            var by_method = false;
+            const res = try semaEq(c, left_n, right_n, node, &by_method);
+            if (by_method) return res;
+            if (res.type.id() != bt.Bool and res.type.id() != bt.Never) {
+                // `!=` negates `==`. An `==` that returns another type (an element-wise mask) needs its own `!=`.
+                const type_name = try c.sema.allocTypeName(res.type);
+                defer c.alloc.free(type_name);
+                return c.reportErrorFmt("`!=` negates `==`, which returns `{}` here, not `bool`. Declare a `!=` method for the type of the left operand.", &.{v(type_name)}, node);
+            }
             const not = try c.ir.newExpr(.unary_op, c.sema.bool_t, node, .{
                 .childT = c.sema.bool_t, .op = .lnot, .expr = res.ir,
             });
             return sema.ExprResult.init2(not);
         },
         .equal_equal => {
-            return semaEq(c, left_n, right_n, node);
+            return semaEq(c, left_n, right_n, node, null);
         },
         else => return c.reportErrorFmt("Unsupported binary op: {}", &.{v(op)}, node),
     }
 }
 
+/// The operators of the arithmetic branch of `semaBinExpr`: bitwise, `+`, `-`, `*`, `/`, `%` and `**`.
+fn isChainOp(op: cy.BinaryExprOp) bool {
+    return switch (op) {
+        .bitwiseAnd, .bitwiseOr, .bitwiseXor, .bitwiseLeftShift, .bitwiseRightShift,
+        .star, .slash, .percent, .pow, .plus, .minus => true,
+        else => false,
+    };
+}
+
+/// Whether `semaArithLeft` analyzes `node` as one level of a chain: an arithmetic operator whose left operand is
+/// not a number literal (that one is analyzed after the right operand) and that is not a place `semaPlaceSubst`
+/// substitutes.
+fn isArithChainLevel(c: *cy.Chunk, node: *ast.Node) bool {
+    if (node.type() != .binExpr) return false;
+    const bin = node.cast(.binExpr);
+    if (!isChainOp(bin.op)) return false;
+    switch (bin.left.type()) {
+        .binLit, .octLit, .hexLit, .decLit => return false,
+        else => {},
+    }
+    for (c.place_subst.items) |e| {
+        if (e.node == node) return false;
+    }
+    return true;
+}
+
+/// The left operand of an arithmetic operator. `a + b + c ...` nests to the left one level for each operator, and
+/// a recursion over the levels would stop at `sema.max_nest`. The chain is analyzed in a loop instead, from the
+/// innermost operator out, each level the way `semaExprHint` analyzes it: the same hint and the same checks.
+fn semaArithLeft(c: *cy.Chunk, target_t: ?*cy.Type, left_n: *ast.Node) !sema.ExprResult {
+    if (!isArithChainLevel(c, left_n)) {
+        return c.semaExprHint(left_n, target_t);
+    }
+    var levels: std.ArrayListUnmanaged(*ast.Node) = .empty;
+    defer levels.deinit(c.alloc);
+    var inner = left_n;
+    while (isArithChainLevel(c, inner)) {
+        try levels.append(c.alloc, inner);
+        inner = inner.cast(.binExpr).left;
+    }
+    var res = try c.semaExprHint(inner, target_t);
+    const cstr: sema.Cstr = .{ .target_t = target_t, .fit_target = false, .reqTypeCstr = false };
+    var i = levels.items.len;
+    while (i > 0) {
+        i -= 1;
+        const node = levels.items[i];
+        const bin = node.cast(.binExpr);
+        c.curNode = node;
+        res = try semaArithOp(c, res, bin.left, bin.op, bin.right, node);
+        res = try checkExprCstr(c, try finishExpr(c, node, res), cstr, node);
+    }
+    return res;
+}
+
+/// An operand of type `never` (`panic('x') + 1`) has no value for the operator (N-103).
+pub fn checkNeverOperand(c: *cy.Chunk, type_: *cy.Type, op_name: []const u8, node: *ast.Node) !void {
+    if (type_.id() != bt.Never) return;
+    return c.reportErrorFmt("This operand of `{}` has the type `never`, which has no value. Write an expression that does not return as a statement of its own.", &.{v(op_name)}, node);
+}
+
+/// An arithmetic operator once its left operand is analyzed.
+fn semaArithOp(c: *cy.Chunk, left_: sema.ExprResult, left_n: *ast.Node, op: cy.BinaryExprOp, right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
+    var left = left_;
+    try checkRefOperand(c, left.type, op, left_n, node);
+    try checkNeverOperand(c, left.type, op.name(), left_n);
+    if (left.type.kind() == .int or left.type.kind() == .raw) {
+        var right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
+        try checkNeverOperand(c, right.type, op.name(), right_n);
+        if (!isNumberType(right.type)) {
+            if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
+        }
+        if (right.type.kind() == .float and isArithmeticOp(op) and isNumberType(left.type)) {
+            // `int op float` is `float op int`: the integer converts, whichever side it is on.
+            left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
+                return reportOperandType(c, left.type, right.type, right_n);
+            };
+            return sema_bin_expr2(c, left, left_n, right, right_n, op, node);
+        }
+        if (left.type.id() != right.type.id()) {
+            // Target biggest int width.
+            var left_bits: u32 = undefined;
+            if (left.type.kind() == .int) {
+                left_bits = left.type.cast(.int).bits;
+            } else {
+                left_bits = left.type.cast(.raw).bits;
+            }
+            var right_bits: u32 = undefined;
+            if (right.type.kind() == .int) {
+                right_bits = right.type.cast(.int).bits;
+            } else if (right.type.kind() == .raw) {
+                right_bits = right.type.cast(.raw).bits;
+            } else {
+                return reportOperandType(c, left.type, right.type, right_n);
+            }
+            if (left_bits < right_bits) {
+                left = (try sema_lit.semaFitTarget(c, left, right.type, left_n)) orelse {
+                    return c.reportError("Could not widen left integer type.", left_n);
+                };
+            } else {
+                right = (try sema_lit.semaFitTarget(c, right, left.type, right_n)) orelse {
+                    return c.reportError("Could not widen right integer type.", right_n);
+                };
+            }
+        }
+        return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
+    } else if (left.type.kind() == .float) {
+        const right = try semaRightOperand(c, &left, left_n, right_n, .{ .target_t = left.type, .reqTypeCstr = false, .fit_target = true });
+        try checkNeverOperand(c, right.type, op.name(), right_n);
+        if (!isNumberType(right.type)) {
+            if (try semaFreeOp(c, op, left_n, freeOpLeft(left_n, left), right_n, right, node)) |res| return res;
+        }
+        if (left.type.id() != right.type.id() and right.type.id() != bt.Never) {
+            // The right operand did not convert to the type of the left one. `f32 op float` widens the left
+            // operand. Any other type is an error: the float instructions would read its bits as a float.
+            const wider = if (right.type.kind() == .float) try sema_lit.semaFitTarget(c, left, right.type, left_n) else null;
+            left = wider orelse return reportOperandType(c, left.type, right.type, right_n);
+        }
+        return fold_const_int(c, try sema_bin_expr2(c, left, left_n, right, right_n, op, node));
+    }
+
+    if (fieldOpOf(left.type, op)) |struct_t| {
+        return semaFieldOp(c, struct_t, left_n, left, op, right_n, node);
+    }
+    // Look for a method of the left type, then for a free operator function of either operand type.
+    if (try opMethodSym(c, left.type, op, false, node)) |func_sym| {
+        return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
+    }
+    if (isNumberLitNode(right_n)) {
+        // `c * 2`: only the module of the left type can declare the operator, and the literal takes the type
+        // of its parameter like any call argument.
+        if (try semaFreeOp(c, op, left_n, left, right_n, null, node)) |res| return res;
+    } else if (freeOpOwnerType(left.type) != null) {
+        // The function can be in the module of the right type too, so its type is needed.
+        const right = try semaRightOperand(c, &left, left_n, right_n, .{ .reqTypeCstr = false });
+        if (try semaFreeOp(c, op, left_n, left, right_n, right, node)) |res| return res;
+    }
+    _ = try c.accessResolvedSymOrFail(left.type, op.name(), node);
+    unreachable;
+}
+
+/// Whether `node` is a range among the indexes of `c.range_index_expr` (`0..2` of `m[0..2, j]`, `1..` of `t[1..] = v`).
+fn isRangeIndex(c: *cy.Chunk, node: *ast.Node) bool {
+    const index_expr = c.range_index_expr orelse return false;
+    for (index_expr.args.slice()) |arg| {
+        if (arg == node) return true;
+    }
+    return false;
+}
+
+/// A range among several indexes (`m[0..2, j]`) as a `Range` value. A missing start is `0` and a missing end is
+/// `int.max`, so `m[.., j]` passes `0..int.max`. `Range.within(n)` puts the end at the length that the type knows.
+fn semaRangeIndex(c: *cy.Chunk, range: *ast.Range, node: *ast.Node) !sema.ExprResult {
+    if (!range.inc) {
+        return c.reportError("A decreasing range can not be an index.", node);
+    }
+    var b: sema_init.InitBuilder = .{ .c = c };
+    try b.begin(c.sema.range_t, 2, node);
+    // The start is evaluated before a statement that the end adds (`seqFlush`).
+    var start_res = if (range.start) |start|
+        try c.semaExprCstr(start, c.sema.i64_t)
+    else
+        try c.semaConst(0, c.sema.i64_t, node);
+    const start_n = range.start orelse node;
+    const seq_start = c.seq_pending.items.len;
+    errdefer sema_move.seqPop(c, seq_start);
+    try sema_move.seqPushValue(c, &start_res, start_n);
+    const end_n = range.end orelse node;
+    const end_res = if (range.end) |end| b: {
+        // `Range` is `[start, end)`, so `a..=b` holds `b + 1`.
+        if (range.end_inclusive) break :b try sema_access.semaRangeEndPlusOne(c, end);
+        break :b try c.semaExprCstr(end, c.sema.i64_t);
+    } else try c.semaConst(std.math.maxInt(i64), c.sema.i64_t, node);
+    try sema_move.seqSettle(c, seq_start);
+    sema_move.seqPop(c, seq_start);
+    try b.pushArg(start_res, start_n);
+    try b.pushArg(end_res, end_n);
+    return sema.ExprResult.init(b.end(), c.sema.range_t);
+}
+
 /// `a == b`. Two error values or two results of error sets are compared as the wider of their types, in either
 /// order (`A` and `A || B`, a set and `error`). A literal `error.X` on either side must be a name of the set of the
 /// other side.
-fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) !sema.ExprResult {
+///
+/// For `a != b`, `ne` is set: an `!=` method of the left type is then called instead of `==`, and `ne.*` becomes
+/// `true` so the caller does not negate the result.
+fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node, ne: ?*bool) !sema.ExprResult {
     if (isErrorLitNode(left_n) and !isErrorLitNode(right_n)) {
         // The literal is a constant, so the other side is checked first and gives the literal its type.
         const right = try c.semaExpr(right_n, .{});
@@ -3426,6 +3574,14 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) 
         return semaCompare(c, left_n, left, right_n, right, node);
     }
     var left = try c.semaExpr(left_n, .{});
+    if (left.type.id() == bt.Never) {
+        const op_name = if (ne != null) "!=" else "==";
+        if (ungroup(right_n).type() == .noneLit) try checkNeverOperand(c, left.type, op_name, left_n);
+        const right = try semaRightOperand(c, &left, left_n, right_n, .{});
+        // `panic('a') == panic('b')` compiles: the first one ends the program.
+        if (right.type.id() != bt.Never) try checkNeverOperand(c, left.type, op_name, left_n);
+        return semaCompare(c, left_n, left, right_n, right, node);
+    }
     // `==` borrows a place on the left after the right side is analyzed, so the right side can not move it
     // (`p == re(move p)`).
     const held_start = c.call_arg_borrows.items.len;
@@ -3453,6 +3609,12 @@ fn semaEq(c: *cy.Chunk, left_n: *ast.Node, right_n: *ast.Node, node: *ast.Node) 
             }
         }
         return semaCompare(c, left_n, left, right_n, right, node);
+    }
+    if (ne) |by_method| {
+        if (try neMethodSym(c, left.type, node)) |func_sym| {
+            by_method.* = true;
+            return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
+        }
     }
     if (try eqMethodSym(c, left.type, node)) |func_sym| {
         return semaOpMethod(c, func_sym, left_n, &left, right_n, node);
@@ -3620,6 +3782,15 @@ fn eqMethodSym(c: *cy.Chunk, left_t: *cy.Type, node: *ast.Node) !?*cy.sym.FuncSy
     return opMethodSym(c, left_t, .equal_equal, true, node);
 }
 
+/// The `!=` method of `left_t`. A type declares it when its `==` returns something other than `bool`.
+fn neMethodSym(c: *cy.Chunk, left_t: *cy.Type, node: *ast.Node) !?*cy.sym.FuncSym {
+    switch (left_t.kind()) {
+        .int, .raw, .float, .pointer, .enum_t, .option, .result, .choice => return null,
+        else => {},
+    }
+    return opMethodSym(c, left_t, .bang_equal, true, node);
+}
+
 /// Whether an overload of the operator method `sym` takes the right operand by borrow (`` fn (&R) `<`(o &R) ``).
 fn takesRightByBorrow(sym: *cy.sym.FuncSym) bool {
     if (!sym.isResolved()) return false;
@@ -3644,6 +3815,7 @@ fn semaOpMethod(c: *cy.Chunk, sym: *cy.sym.FuncSym, left_n: *ast.Node, left: *se
             else => left.type,
         };
         const right = try semaRightOperand(c, left, left_n, right_n, .{ .target_t = left_t, .reqTypeCstr = false, .fit_target = true });
+        try checkNeverOperand(c, right.type, sym.head.name(), right_n);
         return sema_call.semaCallFuncSymRec2(c, sym, &.{
             Argument.initReceiver(left_n, left.*), Argument.initReceiver(right_n, right),
         }, node);
@@ -3867,6 +4039,9 @@ pub fn semaCompare(c: *cy.Chunk, left_n: *ast.Node, left: sema.ExprResult, right
         },
     }
     if (!simple_cmp) {
+        // Compared by a call, which needs the value.
+        const negated = node.type() == .binExpr and node.cast(.binExpr).op == .bang_equal;
+        try checkNeverOperand(c, right.type, if (negated) "!=" else "==", right_n);
         const left_borrow = try sema_borrow.semaBorrow(c, left, left_n);
         const right_borrow = try sema_borrow.semaBorrow(c, right, right_n);
         const args = [_]sema_func.Argument{

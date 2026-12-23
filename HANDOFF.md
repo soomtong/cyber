@@ -1,8 +1,8 @@
-# HANDOFF (2026-12-21): `s.spawn` · N-120 · N-122 · N-123 마감 뒤
+# HANDOFF (2026-12-23): 0.5.14 릴리스 뒤
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-123).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-149, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -11,24 +11,70 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`, origin보다 앞섬(`8cdef044`까지 push, 그 뒤 partial vector 복사 · 출력, LSP 시험 커밋은 미push, push는 지시 때만). 최근 릴리스 0.5.12(2026-12-19, 태그 `c6c4e671`,
-`build-599-c6c4e67`, Latest, 기록은 `project_fork_release_ci.md` 끝). 그 뒤 master의 변경은 모두 `docs/releases/unreleased.md`에
-있고 아직 릴리스 전이다. 다음 릴리스(0.5.13) 후보로 충분히 쌓였다.
+`master`. 최근 릴리스 0.5.14(2026-12-23, 태그 `40a22b6c`, `build-700-40a22b6`, Latest, 기록은 `project_fork_release_ci.md` 끝).
+그 뒤 변경은 `docs/releases/unreleased.md`에 모은다. push는 지시 때만.
 
 ## 현재 상태
 
-- tars-agent `c9f22e0` push함(스펙 · TODO에 master 변경 기록, 프롬프트 반영은 다음 cyber 릴리스 때). cyber.nvim `0cf9a6c`
-  (push 안 함): health 시험 실패는 Neovim 0.13의 비동기 `:checkhealth` 탓이었다. 빈 버퍼를 읽어 앞의 두 검사도 거저 통과했다.
-  이제 filetype이 `checkhealth`가 될 때까지 기다린다
+- tars-agent는 0.5.13으로 올림(0.5.14로는 아직)(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
+  `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
+  - 로컬 VM 시험(2026-12-22 ~ 23, PR #15 merge): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI 단계를 돈다
+    (`src/tools/vm-test.sh`, `project_local_vm_test.md`). VMPal은 메인 PC에만 있고 원격 CI를 대신하지 않는다. Ubuntu · Fedora
+    arm64는 전부 통과(Fedora는 `-Dselinux` 필요, arm64 Linux는 `test_lib.so`를 VM 안에서 다시 빌드). Windows x64(Prism 에뮬레이션)도
+    2026-12-23에 전부 통과(7분 30초, 골든 VM에 `sh`용 PortableGit)
+  - `File.@send`(2026-12-22, N-126): 핸들을 복제해 받는 스레드 소유로 등록(`project_os_cmd.md`). 등록부의 N-126 행은
+    `File`만 닫힘, `Trap`은 열림
+  - study 문서 전체를 0.5.13 기준으로 재판정해 병합(2026-12-23). 새 항목 N-140 ~ N-147, N-43은 segfault로 재확인(열림)
+  - N-142 · N-143(2026-12-23): 맵이 자리를 찾는 동안만 유효한 빌림 기록, 취소 중 panic의 trace(등록부의 행)
+  - Data 예제 셋(2026-12-22): `table_convert.cy` · `log_stats.cy` · `table_join.cy`. 끌어낸 언어 고침은 choice `switch`의 여러 case
+    (`case .int, .float:`, 캡처는 payload 타입이 같을 때)와 본문 없는 case가 다른 타입의 캡처로 이어지던 구멍
+    (`sema_switch.CasePayloads`)
+  - N-124(2026-12-22): 프로그램 끝의 순환 panic이 spawn 스레드를 멈춘 뒤 힙과 자원을 정리(`VM.checkCycles`)
+  - N-133 · N-134(2026-12-22): 제자리 호출(`R.xs << f()`)이 인자 뒤에 자리를 찾음(`sema_move.finishGlobalTake`), 전역을
+    선언 역순으로 소멸하고 소멸한 전역을 쓰면 panic(`vm.zCheckGlobal`), REPL의 힙 값 전역이 세션 끝까지 삶(전에는 'Double free')
+  - 클로저 타입 오류 문구(2026-12-22): `Closure[F]`로 이름을 바꾸는 안은 검토 끝에 버림. `Func[F]`는 클로저 전용이 아니라
+    함수 · 람다 · 클로저를 담는 union이다(`fn` ⊂ `Func` ⊂ `OpaqueFunc`). 대신 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때
+    캡처한 지역 이름과 쓸 타입을 오류에 붙인다(`sema_hint.funcValueHint`, `Chunk.last_closure`). 호출 · 템플릿 인자 · 대입 ·
+    반환 · 필드 · 원소 · `as`에 적용. 테스트 9개 추가(`behavior_test.zig`에 등록해야 돈다). tars-agent · cyber.nvim 반영은
+    사용자가 취소함(다음 릴리스 프롬프트 갱신 때 문구 변경만 참고)
+  - 2026-12-22 등록부 재판정: 열린 N 항목을 HEAD Debug로 다시 돌림. N-76 · N-78 · N-84는 이미 닫혀 있었고(갱신 누락), N-70은
+    재현 안 됨. 열린 것은 10개(6절 머리 현황). 큰 리터럴을 N-127, 산술 체인을 N-128로 등록(둘 다 닫힘, 남은 것은 행에)
+  - N-101 · N-102(2026-12-22): `Dyn[T]` · `Any` · trait을 값 자리에 쓰면 선언에서 컴파일 오류(`sema_type.requireValueType`)
+  - N-129 · N-130(2026-12-22): 함수 타입이 아닌 `Generator[int]` · `Func[int]`, 이름이 아닌 타입의 수신자를 문구 있는 오류로. `fn (Ptr[Node])` 수신자가 동작
+  - N-103 · N-131(2026-12-22): `never` 피연산자 · 변환의 문구, `if (c) panic('x') else 값`이 다른 가지의 타입을 따름, 세션에서
+    실패한 템플릿 확장이 다음 입력을 실패시키지 않음(`compiler.dropFailedExpansions`)
+  - N-132(2026-12-22): `[]Any` · `Map[str, Shape]` · `^Shape`처럼 값이 없는 타입의 인자를 선언에서 거부(`sema_type.requireHeldTypes` · `requirePointee`)
+  - N-57 · N-79 · N-64 · N-73(2026-12-22): 대입은 키 → 우변 → 자리 순서(`sema_assign.StorePlace`), `^T` 뒤 리스트의 `|&x|` 캡처를
+    루프 밖 지역에 담으면 컴파일 오류(`sema_alias.noteLoopCapture`)
+  - N-61(2026-12-22): 관리형 원소 슬라이스의 원소 빌림을 실행 시간 표에 적고 쓰기를 검사. 계산 인덱스 아래 순회 대상도
+    바깥 슬라이스를 표시(ac63d6e1). 남은 구멍은 `project_alias_exclusivity.md` 끝 절 '남은 것'
+  - 큰 리스트 · 맵 리터럴(65535바이트 넘음)은 힙 `[]T`로(N-127), 산술 체인은 sema · MIR 반복으로(N-128)
   - `s.spawn`(scope 스레드) 1 · 2단계와 조상 취소 체인(N-122): `project_scope_spawn.md`
   - N-120 `var x T = undef`(관리 타입)는 첫 대입 전까지 값 없음, N-121 버퍼 길이와 정지
   - 예제 `examples/tree_size.cy`(재귀 `s.spawn` 디렉터리 크기)
   - N-123 `for xs |&&x|`(파서가 색인 반복으로 풀기), 리스트 복사 캡처의 필드 대입은 컴파일 오류
+  - 0.6 배열 모듈 준비(2026-12-21): 마스크 `==` 타입의 `!=`, `g[0..2, 1]` · `g[.., j]`를 `Range` 값으로, `Range.within`
 
 ## 다음 할 일
 
-- [ ] 사용자 결정 대기 항목(아래 절) 중 다음 예제 범주. 또는 0.5.13 릴리스(`docs/dev-notes.md` 릴리스 절차)
+- [ ] Windows에서 `File.@send` 점검(2026-12-22 구현, macOS에서만 실행함). 사용자에게 Windows PC를 켜 달라고 요청한 뒤 ssh로 한다.
+  - 코드: `src/std/os.cy` `dup_handle`의 Windows 갈래(`DuplicateHandle`, 선언은 `src/std/windows/kernel32.cy`),
+    `src/std/os.zig` `fdGuardFor` · `fdCleanup`(`NtClose`)
+  - 시험: `src/test/concurrency/spawn_send_file.cy`. 끝의 핸들 번호 비교(`next_fd`, `int(b.fd)`)는 POSIX fd 전제라 Windows에서 맞지
+    않을 수 있다. 그러면 그 부분만 갈라 핸들 누수를 다른 방법으로 본다
+  - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
+- [ ] N-43: `n43_trait_span_for.cy`가 segfault(문서에는 한계로만 적혀 있었음). 재현은 `docs/study/repro/`
+- [ ] N-148: `r := &h.xs[idx(^T{id=1})]`처럼 지역 borrow 선언문의 임시 `^T`가 문장 끝에 해제되며 `@deinit`이 컨테이너를 바꾸면
+  해제된 메모리를 읽는다(맵 · 리스트 모두, 전부터 있음). 재현은 `docs/study/repro/n148_borrow_decl_temp_deinit.cy`
+- [ ] N-149: 전역 · 잡은 참조에서 시작하는 `get_or_put`은 키의 훅이 맵에 한 변경을 panic 없이 버린다(`finishGlobalTake`)
+- [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림
+- [ ] N-144: fiber N개가 `scope`에서 함께 `time.sleep`하면 시작이 N의 제곱(4000개 약 4초, 0.5.10 대비 회귀)
+- [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다
+- [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝)
+- [ ] 본문 없는 choice case가 든 함수를 `const`로 평가하면 'CompileError: Unsupported'(실행 시간에는 됨, `cte.zig`)
+- [ ] CI macOS x64 Debug 시험이 가끔 멈춘다(0.5.9, 0.5.13 릴리스 run에서 30분 넘게, 재실행은 통과). 멈춘 시험의 이름을 모른다.
+  job에 `timeout-minutes`를 두고 시험 이름을 남기는 방법을 찾는다
 - [ ] `s.spawn` 남은 한계(`project_scope_spawn.md` N-122 절): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도
   블록 뒤 코드가 돈다. 취소 중 `@deinit`이 그 전에 띄운 스레드를 `await`하면 panic(의도, 문서화)
 - [ ] N-123 남은 한계: 람다 안의 복사 캡처 필드 쓰기, `&&self` 메서드 호출, 명시 빌림(`p := &&d`)은 검사하지 않음. 같은
@@ -37,15 +83,18 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 - [ ] MIR 2단계 잔여(작음): 인라인 몸체 안 호출의 인자 칸 배치, 컴파일 시간(`setSiteLayout` · `Type.size` · 합치기), `bc_emit.zig`의
   트리 시절 구조(`GenValue`, `Proc`당 `Block`, `bc_local_map`). 3단계(데이터 흐름, 이동 · drop 정리)는 계획
   `docs/specs/2026-12-14-mid-ir-plan.md` 4절, 시작 전 7절 2 · 3을 사용자에게 묻는다
+- [ ] 열린 N 항목(등록부 6절 현황): 메모리 안전 N-126, 평가 순서 N-80 · N-81 · N-136 · N-137, 한계 N-135 · N-138 · N-139, cancel 누수
+  N-65 · N-69 · N-71, 누수 N-83 · N-125
 - [ ] 후보(미재현, N-100 리뷰): `callFunc`가 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면 pc가 `unreachable`에 닿을 수 있음
 
 ## 사용자 결정 대기
 
-- [ ] Networking 다음 예제 범주(Networking 끝). 다음 할 일. 제안은 Text 또는 Data(CSV · JSON 변환, 로그 집계)
 - [ ] 백엔드 서버(세 번째 용도, `project_backend_server.md`): 시작 시점, `http` 서버 모듈 위치, netpoller 시기, DB 순서
 - [ ] `project_os_files.md` 끝 "예제가 드러낸 다음 후보"의 남은 것: 바이트 크기 포매터, `main` 오류 trace 위치, wasi의 `os`
   (지원 대상에서 빼고 컴파일 오류로 막는 안을 제안함), `Result.is_ok()` · `is_error()`
-- [ ] numpy 같은 배열 모듈(0.6 후보): `project_std_ndarray_todo.md`의 "정할 것"을 먼저 묻는다. `random`의 가중치 선택 · 비복원 추출도 그때
+- [ ] numpy 같은 배열 모듈: 언어 준비는 2026-12-21 끝(`!=` 메서드, 사용자 타입의 섞인 범위 인덱스, 비교 검토
+  `project_std_ndarray_survey.md`). 용도 · 차원 · BLAS · 모듈 이름과 `Range` step은 사용자가 0.6 이후로 미뤘다. `random`의
+  가중치 선택 · 비복원 추출도 그때
 - [ ] tars-agent: 능력 결과를 닫힌 error set으로 할지(그쪽 `docs/TODO.md` 60행)
 - [ ] effect 시스템 R 채널: 지금은 서비스 trait + `Env` struct 관용구(A안). 암시적 context 파라미터(B안)는 설계 문서 없음
 
@@ -84,18 +133,24 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 0.5.11 리뷰가 남긴 것 (다음 패치 후보)
 
-- 큰 리스트 · 맵 리터럴을 조각 벡터로 나눠 낮추기(지금은 65535바이트 한도 오류)
-- N-59 panic한 spawn 스레드의 `os.Trap`이 남음, N-60 종료 시 `trapWait`의 해제된 state 읽기, N-61 범위 슬라이스 버퍼 공유 UAF
+- 한도 아래 리터럴에서 원소마다 호출이 있으면 약 250개부터 'Too many local variables'(큰 리터럴은 2026-12-22에 풀었다, N-127,
+  `project_compiler_limits.md` 끝 절)
+- N-125 시작 안 된 `Thread` 누수, N-126 `@send`가 만든 자원의
+  소유(`File` · `Trap`에 owner를 옮기는 `@send`)
 - 과부하에서 `http.get`이 가끔 `error.Unknown`(재현 불안정, `waitConnected`의 errno 매핑 의심)
-- Linux `connectIp`의 `SOCK_CLOEXEC` 원자성, 사용자 `@send` 도중 panic 시 스레드 객체 누수
+- Linux `connectIp`의 `SOCK_CLOEXEC` 원자성
 - O-21 `memsetz`가 작은 구조체 생성을 ~40% 느리게(빈칸만 지우기), cte의 `=> return`이 'Unsupported'
-- N-62 `fallthrough` 바로 뒤 `else`의 Debug panic, N-63 지역을 선언하는 갈래 뒤 범위 갈래의 'Expected next IR local'
-- 왼쪽 결합 체인(`+` 257항 등)이 중첩 한도 256에 걸림: 반복으로 풀기
+- 산술 체인은 2026-12-22에 풀었다(N-128, `project_compiler_limits.md` 끝 절). 남은 것: `str` `+` · 연산자 메서드 체인의 단마다 숨은 지역(약
+  250항, 위 리터럴 항목과 같은 뿌리), `and` · `or` 체인은 여전히 단마다 중첩 한 단, `const X = Y + Y + ...` 초기값은 cte가
+  재귀해 Debug 16 MiB worker에서 800항쯤부터 크래시(전부터, 파서 한도만 받음)
+- `switch` 안 `#for 0..2 |i|:`가 설명 없는 'CompileError: Unsupported'(범위 위치, N-63 리뷰가 만남)
+- N-61 뒤처리: 원소 빌림을 담는 지역 표시가 반복당 약 25 ns. `@borrow_push`의 `what`을 panic 때만 만들거나 한 문장의 표시를
+  묶어 줄일 수 있다. 커밋 전 `task verify`를 아직 돌리지 않았다
 - 인덱스 루프 N-46 오탐을 sema 기록(주인에 대한 `&&` · 대입 · 이동)으로 판정하는 방식
 
 ## 빌림 다음 할 일
 
-마감 계획은 끝났고 N-58도 닫았다. 남은 빌림 항목은 등록부 N-56(`[]T` 사본 버퍼 공유, 1.0 전 설계) · N-57(참조 목록 빌림 순회 뒤
+마감 계획은 끝났고 N-58도 닫았다. 남은 빌림 항목은 등록부 N-56(`[]T` 사본 버퍼 공유, N-61의 실행 시간 표시로 대부분 닫음. 남은 구멍은 `project_alias_exclusivity.md` 끝 절 '남은 것': 호출 결과 슬라이스 쓰기, 안쪽 블록 대입, `scope` 반환 등) · N-57(닫음, 참조 목록 빌림 순회 뒤
 다른 참조로 변경), N-54의 `getRef()[0] = v`, 조건 인자 안쪽 갈래 오탐.
 
 ## 성능 점검 남은 것

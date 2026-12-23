@@ -262,6 +262,12 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_global_created = c.alias_stmt_global_created;
     c.alias_stmt_global_created = mark.global_created;
     defer c.alias_stmt_global_created = saved_global_created;
+    const saved_slice_created = c.alias_stmt_slice_created;
+    c.alias_stmt_slice_created = mark.slice_created;
+    defer c.alias_stmt_slice_created = saved_slice_created;
+    const saved_local_writes = c.alias_stmt_local_writes;
+    c.alias_stmt_local_writes = mark.local_writes;
+    defer c.alias_stmt_local_writes = saved_local_writes;
     const saved_srcs = c.alias_stmt_branch_srcs;
     c.alias_stmt_branch_srcs = mark.branch_srcs;
     defer c.alias_stmt_branch_srcs = saved_srcs;
@@ -504,7 +510,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         const marked = (try cy.sema_alias.markLoopGlobalCall(c, iterable_init.ir, iterable_n)) orelse break :mark_global;
                         if (!marked) {
                             const copy = try c.ir.newExpr(.global, g.type, iterable_n, .{ .sym = g.cast(.global).sym });
-                            try cy.sema_alias.markLoop(c, copy, iterable_n);
+                            _ = try cy.sema_alias.markLoop(c, copy, iterable_n);
                         }
                     }
                 }
@@ -531,8 +537,14 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     iterable_expr = try sema_borrow.semaBorrow(c, iterable_expr, node);
                 }
                 // A place reached through a global or a reference can be changed by another name in the loop.
+                var loop_mark: ?sema.LocalId = null;
                 if (iterable_expr.ir.code == .address_of) {
-                    try cy.sema_alias.markLoop(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
+                    loop_mark = try cy.sema_alias.markLoop(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
+                    // A capture that borrows an element (`for xs |&x|`) points into the buffer that copies of the
+                    // slice share.
+                    if (stmt.each != null and stmt.each.?.type() == .borrow) {
+                        try cy.sema_alias.markLoopSlice(c, iterable_expr.ir.cast(.address_of).expr, iterable_n);
+                    }
                 }
                 const deep_iter = if (iterable_init.type.isRefPointer())
                     cy.sema_alias.deepIterable(c, iterable_init.ir)
@@ -543,7 +555,7 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     // The target of a reference (`for l |x|` of `l ^[]str`) can be changed by another name in the loop.
                     const ref = try sema_expr.semaLocal(c, iterable_v.id, iterable_n);
                     const target = try c.ir.newExpr(.deref, iterable_init.type.cast(.pointer).child_t, iterable_n, .{ .expr = ref.ir });
-                    try cy.sema_alias.markLoop(c, target, iterable_n);
+                    loop_mark = try cy.sema_alias.markLoop(c, target, iterable_n);
                 }
                 // The loop borrows the iterable until it ends.
                 try sema_borrow.bindBorrowLocal(c, iterable_v.id, iterable_expr);
@@ -575,6 +587,10 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     deep_capture: ?[]const u8 = null,
                     /// The name of the capture when it copies an element of a list (`Local.elem_copy`).
                     elem_capture: ?[]const u8 = null,
+                    /// The mark of the iterable, when the capture `borrow_capture` borrows an element of it.
+                    loop_mark: ?sema.LocalId = null,
+                    iterable: *ir.Expr,
+                    borrow_capture: ?[]const u8 = null,
                 };
 
                 // Loop block.
@@ -604,6 +620,16 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                                     id -= 1;
                                     if (std.mem.eql(u8, c_.varStack.items[id].name(), name)) {
                                         c_.varStack.items[id].elem_copy = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (data.borrow_capture) |name| {
+                                var id = c_.varStack.items.len;
+                                while (id > c_.block().varStart) {
+                                    id -= 1;
+                                    if (std.mem.eql(u8, c_.varStack.items[id].name(), name)) {
+                                        try cy.sema_alias.noteLoopCapture(c_, @intCast(id), data.iterable, data.loop_mark);
                                         break;
                                     }
                                 }
@@ -732,12 +758,17 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         .stmt = stmt,
                         .counterv = counterv,
                         .outer = outer,
+                        .iterable = iterable_expr.ir,
                         .deep_capture = if (each_n != null and each_n.?.type() == .ident and deep_iter) c.nodeString(each_n.?) else null,
                     };
                     // `next` of a vector or a span copies an element: the capture points where the element points.
                     const copies = std.mem.eql(u8, next_name, "next") and
                         (iterable_init.type.isInstanceOf(c.sema.vector_tmpl) or sema.isSpanLike(c, iterable_init.type));
                     const elem_of: ?sema.LocalId = if (copies) iterable_v.id else null;
+                    if (each_n != null and each_n.?.type() == .ident and !copies and next.type.info.borrow_only) {
+                        closure_data.loop_mark = loop_mark;
+                        closure_data.borrow_capture = c.nodeString(each_n.?);
+                    }
                     // `|&&x|` changes the elements of a list or of a vector in place, so a write to a field of the
                     // copy is a mistake.
                     if (each_n != null and stmt.each.?.type() == .ident and std.mem.eql(u8, next_name, "next") and
@@ -765,6 +796,9 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
             const var_start = c.varStack.items.len;
 
             if (stmt.ex_iterable) |iterable| try checkExIterable(c, iterable);
+            const loop_slices = c.alias_loop_slices.items.len;
+            defer c.alias_loop_slices.items.len = loop_slices;
+            if (stmt.ex_iterable) |iterable| _ = try cy.sema_alias.markExLoopSlice(c, iterable);
             var range_start = try c.semaExprTarget(stmt.start, c.sema.i64_t);
             if (range_start.type.kind() != .int) {
                 return c.reportError("Expected integer type.", stmt.start);

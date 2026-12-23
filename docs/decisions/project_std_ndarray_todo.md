@@ -1,6 +1,7 @@
 # numpy 같은 배열 모듈 (조사, 할 일)
 
-상태: 조사만 함, 미착수. 2026-11-28 사용자: "python의 numpy 같은 모듈을 만들기 위해 필요한게 무엇인지 알아보자. 이 모듈은 0.6
+상태: 언어 준비 끝(2026-12-21), 모듈 미착수. 비교 검토와 준비 상태는 `project_std_ndarray_survey.md`. 아래 "정할 것"과 `Range` step은
+사용자가 0.6 이후로 미뤘다(2026-12-21). 처음 상태: 조사만 함, 미착수. 2026-11-28 사용자: "python의 numpy 같은 모듈을 만들기 위해 필요한게 무엇인지 알아보자. 이 모듈은 0.6
 릴리즈에 탑재해 보려고 해." 2026-11-29 사용자: "save it todos we will do it later". 시작할 때 아래 "정할 것"부터 묻고, 메모리 규칙대로
 Python numpy · Rust `ndarray` · Zig · Nim `Arraymancer` 비교 문서(`project_std_<name>.md`)를 먼저 쓴다.
 

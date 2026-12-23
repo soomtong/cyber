@@ -1,8 +1,8 @@
 use test
 
--- A trait may declare a comparison operator that borrows `Self`. It is checked where a type implements it.
+-- A trait may declare a comparison operator that borrows another value of the trait.
 type Less trait:
-    fn `<`(o &Self) -> bool
+    fn `<`(o &Dyn[Less]) -> bool
 
 type R:
     with NoCopy

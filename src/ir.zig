@@ -828,6 +828,10 @@ pub const Buffer = struct {
     /// pointer, where it is read. Tells whether a later operand can change a place (`sema_move.seqMayChange`).
     borrow_roots: std.ArrayListUnmanaged(u8) = .empty,
 
+    /// The IR ids of the locals that a statement assigns (`set_local`) or borrows exclusively (`&&i`), in order. A
+    /// path read again after the statement can not trust such a local as an index (`sema_alias.slicePath`).
+    local_writes: std.ArrayListUnmanaged(u8) = .empty,
+
     /// `Compiler.reached_funcs`, where a function goes when IR first refers to it (`FuncInfo.reached`).
     reached_funcs: ?*std.ArrayListUnmanaged(*cy.Func) = null,
     reached_alloc: std.mem.Allocator = undefined,
@@ -861,7 +865,7 @@ pub const Buffer = struct {
     }
 
     pub fn pushStmtBlock(self: *Buffer, alloc: std.mem.Allocator) !void {
-        if (self.seq_pending > 0) try cy.sema_move.seqFlush(@fieldParentPtr("ir", self));
+        if (self.seq_pending > 0) try cy.sema_move.seqFlush(@as(*cy.Chunk, @alignCast(@fieldParentPtr("ir", self))));
         try self.stmtBlockStack.append(alloc, .{
             .first = null,
             .last = null,
@@ -869,7 +873,7 @@ pub const Buffer = struct {
     }
 
     pub fn pushStmtBlock2(self: *Buffer, alloc: std.mem.Allocator, block: StmtBlock) !void {
-        if (self.seq_pending > 0) try cy.sema_move.seqFlush(@fieldParentPtr("ir", self));
+        if (self.seq_pending > 0) try cy.sema_move.seqFlush(@as(*cy.Chunk, @alignCast(@fieldParentPtr("ir", self))));
         try self.stmtBlockStack.append(alloc, block);
     }
 
@@ -894,7 +898,10 @@ pub const Buffer = struct {
         // A body that is checked only when it is reached (`Chunk.lazy_bodies`) is reached here.
         switch (code) {
             .call, .func_ptr => try self.reach(data.func),
-            .address_of => if (rootLocal(data.expr)) |id| try self.borrow_roots.append(self.alloc, id),
+            .address_of => if (rootLocal(data.expr)) |id| {
+                try self.borrow_roots.append(self.alloc, id);
+                if (type_.kind() == .ex_borrow) try self.local_writes.append(self.alloc, id);
+            },
             .local => if (isIndirectType(type_)) try self.borrow_roots.append(self.alloc, data.id),
             else => {},
         }
@@ -910,6 +917,7 @@ pub const Buffer = struct {
 
     pub fn newStmt(self: *Buffer, comptime code: StmtCode, node: *ast.Node, data: StmtImpl(code)) !*Stmt {
         if (code == .release) try self.reach(data.deinit_obj);
+        if (code == .set_local) try self.local_writes.append(self.alloc, data.id);
         const new = try self.alloc.create(StmtImpl(code));
         log.tracev("ir stmt: {} {*}", .{code, new});
         new.* = data;
@@ -922,7 +930,7 @@ pub const Buffer = struct {
     }
 
     pub fn pushStmt(self: *Buffer, comptime code: StmtCode, node: *ast.Node, data: StmtImpl(code)) !*Stmt {
-        if (self.seq_pending > 0) try cy.sema_move.seqFlush(@fieldParentPtr("ir", self));
+        if (self.seq_pending > 0) try cy.sema_move.seqFlush(@as(*cy.Chunk, @alignCast(@fieldParentPtr("ir", self))));
         const stmt = try self.newStmt(code, node, data);
         self.appendStmt(stmt);
         return stmt;

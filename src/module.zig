@@ -601,14 +601,27 @@ fn checkFreeOperatorFunc(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
 /// A comparison method of a type that can not be copied borrows both operands (`` fn (&R) `<`(o &R) -> bool ``).
 /// By value, `a < b` would move `a` and `b` away, and `sort()` could not compare the elements that it borrows.
 fn checkCompareMethod(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
-    if (sig.params_len != 2) return;
     // A trait method is checked where a type implements it. Its `Self` is the trait, and resolving the trait again
     // from its own method would not end.
     if (func.type == .trait) return;
     const name = func.name();
-    for (compare_ops) |op| {
-        if (std.mem.eql(u8, name, op)) break;
-    } else return;
+    const ne = std.mem.eql(u8, name, "!=");
+    if (ne) {
+        if (sig.params_len != 2) {
+            return c.reportError("`!=` takes the right operand: `fn (&T) `!=`(o &T) -> []bool`.", func.decl);
+        }
+        // `a != b` is the negation of `a == b`. A `!=` that returns `bool` could disagree with `==`, so only a type
+        // whose `==` returns another type (an element-wise mask) declares it.
+        if (sig.ret.id() == bt.Bool) {
+            return c.reportError("`!=` is the negation of `==` when `==` returns `bool`. Declare `!=` only for an `==` that returns another type.", func.decl);
+        }
+    }
+    if (sig.params_len != 2) return;
+    if (!ne) {
+        for (compare_ops) |op| {
+            if (std.mem.eql(u8, name, op)) break;
+        } else return;
+    }
     for (sig.params()) |param| {
         const param_t = param.get_type();
         if (param_t.kind() == .null or param_t.id() == bt.Infer or param_t.id() == bt.Dependent) continue;
@@ -616,8 +629,10 @@ fn checkCompareMethod(c: *cy.Chunk, func: *cy.Func, sig: *cy.FuncSig) !void {
         if (!param_t.info.no_copy or param_t.info.borrow_only) continue;
         const type_name = try c.sema.allocTypeName(param_t);
         defer c.alloc.free(type_name);
-        return c.reportErrorFmt("The comparison operator `{}` must borrow its operands, since `{}` can not be copied: `fn (&{}) `{}`(o &{}) -> bool`.", &.{
-            v(name), v(type_name), v(type_name), v(name), v(type_name),
+        const ret_name = try c.sema.allocTypeName(sig.ret);
+        defer c.alloc.free(ret_name);
+        return c.reportErrorFmt("The comparison operator `{}` must borrow its operands, since `{}` can not be copied: `fn (&{}) `{}`(o &{}) -> {}`.", &.{
+            v(name), v(type_name), v(type_name), v(name), v(type_name), v(ret_name),
         }, func.decl);
     }
 }

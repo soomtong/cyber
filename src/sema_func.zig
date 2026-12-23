@@ -276,7 +276,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
             } else {
                 try sema_move.seqPushTakeArg(c, &args[arg_idx], arg.node);
             }
-            if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and try sema_move.isPlaceThroughCall(c, args[0])) {
+            if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and !c.place_trial and try sema_move.isPlaceThroughCall(c, args[0])) {
                 try sema_move.seqPushPlaceKeys(c, args[0], arg.node);
                 place_rec = true;
             }
@@ -299,7 +299,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     }
 
     const func_instance = try genFunc(c, template, &template_ctx, node);
-    try cy.sema_alias.markCallArgs(c, func_instance, func_instance.sig.params(), func_instance.sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], &.{});
+    try cy.sema_alias.markCallArgs(c, func_instance, func_instance.sig.params(), func_instance.sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], borrows.seqs[0..arg_idx], &.{});
     const scope_idx = func_instance.sig.scope_param_idx;
     // The result of a `scope` return lives as long as the argument of the `scope` parameter, like that of a
     // function that is not generic (`keep(mk())` with `fn keep(scope xs [&]%T) -> scope [&]T`).
@@ -665,7 +665,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
         } else {
             try sema_move.seqPushTakeArg(c, &args[arg_idx], arg.node);
         }
-        if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and try sema_move.isPlaceThroughCall(c, args[0])) {
+        if (arg_idx == 0 and arg.type == .receiver and nargs > 1 and !c.place_trial and try sema_move.isPlaceThroughCall(c, args[0])) {
             try sema_move.seqPushPlaceKeys(c, args[0], arg.node);
             place_rec = true;
         }
@@ -688,7 +688,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
             skip = buf;
         }
         defer if (pre_args.len > skip_buf.len) c.alloc.free(skip);
-        try cy.sema_alias.markCallArgs(c, callee, params, sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], skip);
+        try cy.sema_alias.markCallArgs(c, callee, params, sig.scope_param_idx, args[0..arg_idx], borrows.nodes[0..arg_idx], borrows.seqs[0..arg_idx], skip);
     }
     if (pre_args.len > 0 and pre_args[0].type == .receiver and arg_idx > 1) {
         try sema_move.checkGlobalTakeResArgs(c, args[0], args[1..arg_idx], borrows.nodes[0..arg_idx]);
@@ -729,6 +729,8 @@ const ArgBorrows = struct {
     // The other owners that each argument notes (`if c: &y else &a[0]`) in `Chunk.borrow_pending`.
     pending_start: []u32,
     pending_end: []u32,
+    /// What was called and borrowed when each argument was analyzed.
+    seqs: []cy.sema_alias.ArgSeq,
     /// Where the owners that the arguments hold start in `Chunk.call_arg_borrows`.
     held_start: ?u32,
     heap: bool,
@@ -747,6 +749,7 @@ const ArgBorrows = struct {
         added: [inline_cap]bool,
         pending_start: [inline_cap]u32,
         pending_end: [inline_cap]u32,
+        seqs: [inline_cap]cy.sema_alias.ArgSeq,
     };
 
     /// Sets up `nargs` slots in place: the slices can point into `self.in`, so `self` must not move afterwards.
@@ -772,6 +775,8 @@ const ArgBorrows = struct {
             self.pending_start = try alloc.alloc(u32, nargs);
             errdefer alloc.free(self.pending_start);
             self.pending_end = try alloc.alloc(u32, nargs);
+            errdefer alloc.free(self.pending_end);
+            self.seqs = try alloc.alloc(cy.sema_alias.ArgSeq, nargs);
         } else {
             self.owners = self.in.owners[0..nargs];
             self.ex = self.in.ex[0..nargs];
@@ -782,6 +787,7 @@ const ArgBorrows = struct {
             self.added = self.in.added[0..nargs];
             self.pending_start = self.in.pending_start[0..nargs];
             self.pending_end = self.in.pending_end[0..nargs];
+            self.seqs = self.in.seqs[0..nargs];
         }
         @memset(self.owners, null);
         @memset(self.ex, false);
@@ -789,6 +795,7 @@ const ArgBorrows = struct {
         @memset(self.added, false);
         @memset(self.pending_start, 0);
         @memset(self.pending_end, 0);
+        @memset(self.seqs, .{});
     }
 
     fn deinit(self: *ArgBorrows, c: *cy.Chunk) void {
@@ -804,6 +811,7 @@ const ArgBorrows = struct {
         alloc.free(self.added);
         alloc.free(self.pending_start);
         alloc.free(self.pending_end);
+        alloc.free(self.seqs);
     }
 
     /// Records argument `idx`. `param_ex` is whether its parameter is `&&T`. The argument noted its other owners in
@@ -812,6 +820,7 @@ const ArgBorrows = struct {
         node: *ast.Node, receiver: bool) !void {
         self.pending_start[idx] = pending_start;
         self.pending_end[idx] = @intCast(c.borrow_pending.items.len);
+        self.seqs[idx] = .{ .calls = c.ir.call_count, .borrows = @intCast(c.ir.borrow_roots.items.len) };
         self.owners[idx] = sema_borrow.borrowOwner(c, arg_res);
         if (!arg_res.type.isManaged() and !arg_res.type.info.borrow_only and !arg_res.type.isPointer()) {
             // A plain value (`self.pos`) is copied into the call. It borrows nothing.
@@ -2469,6 +2478,9 @@ fn matchTemplateArgCt(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, templa
     var keep = false;
     defer if (!keep) c.heap.destructValue(ct_value);
     const targ = cy.TypeValue.init(c.sema.type_t, Value.initPtr(ct_value.type));
+    const prev_spec = c.infer_param_spec;
+    c.infer_param_spec = paramTypeSpec(template, param_idx);
+    defer c.infer_param_spec = prev_spec;
     inferCtArgs(c, targ, template, template_ctx, paramTypeSpec(template, param_idx), null, overloaded, arg.node) catch |err| {
         if (err == error.InferMismatch) {
             return incompatArg(arg);
@@ -2580,6 +2592,9 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
         }
         // Infer template params.
         const targ = cy.TypeValue.init(c.sema.type_t, Value.initPtr(res.type));
+        const prev_spec = c.infer_param_spec;
+        c.infer_param_spec = paramTypeSpec(template, param_idx);
+        defer c.infer_param_spec = prev_spec;
         inferCtArgs(c, targ, template, template_ctx, paramTypeSpec(template, param_idx), null, overloaded, arg.node) catch |err| {
             if (err == error.InferMismatch) {
                 try sema_local.dropLambdas(c, lambda_mark);
@@ -2639,7 +2654,11 @@ fn matchTemplateArg(c: *cy.Chunk, param: sema.FuncParam, arg: Argument, template
                     return c.reportErrorFmt("Expected type `{}`. Found `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, arg.node);
                 }
             }
-            const closure_hint = closureArgHint(target.?.get_type(), res.type);
+            // A parameter that infers template parameters (`f Func[fn(T) -> %U]`) is named as it is written.
+            const closure_hint = if (infer)
+                try sema_hint.funcTemplateParamHint(c, target.?.get_type(), c.nodeString(paramTypeSpec(template, param_idx)), res.type, arg.node)
+            else
+                try sema_hint.funcValueHint(c, target.?.get_type(), res.type, arg.node, .param);
             if (closure_hint.len > 0) {
                 const exp_name = try c.sema.allocTypeName(target.?.get_type());
                 defer c.alloc.free(exp_name);
@@ -2679,12 +2698,6 @@ fn incompatArg(arg: Argument) Argument {
     incompat_arg.resolve_t = .incompat;
     incompat_arg.res = .{ .incompat = {} };
     return incompat_arg;
-}
-
-/// The hint for a closure that is passed to a function pointer parameter, or an empty string.
-fn closureArgHint(param_t: *cy.Type, arg_t: *cy.Type) []const u8 {
-    if (param_t.kind() != .func_ptr or arg_t.kind() != .func) return "";
-    return " A closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.";
 }
 
 // Owns a copy of the argument, unless its obtaining a borrow to a receiver.
@@ -3013,6 +3026,11 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
     defer c.alloc.free(paramt_name);
     const argt_name = try c.sema.allocTypeName(match_err.arg_t);
     defer c.alloc.free(argt_name);
+    if (match_err.arg_t.id() == bt.Never and std.mem.eql(u8, func_name, "@init")) {
+        const ret_name = try c.sema.allocTypeName(sig.ret);
+        defer c.alloc.free(ret_name);
+        return c.reportErrorFmt("Can not convert `never` to `{}`.", &.{v(ret_name)}, err_node);
+    }
     if (arg_idx > 0) {
         // `a[i]` and `a[i..j]` call `@index` and `@slice`. Name what the script wrote, not the hook.
         const what: ?[]const u8 = if (std.mem.eql(u8, func_name, "@slice"))
@@ -3050,6 +3068,7 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
     }
     if (arg_idx == 1 and pre_args.len > 0 and sig.params_len == 2) {
         if (binaryOpVerb(func_name)) |verb| {
+            try sema_expr.checkNeverOperand(c, match_err.arg_t, func_name, err_node);
             // `a > b` calls `fn >(T, T)`. Name the operator, not the function.
             const left_n = pre_args[0].node;
             var left_t = sig.params()[0].get_type();
@@ -3094,7 +3113,7 @@ fn reportCallFuncMismatch3(c: *cy.Chunk, pre_args: []const Argument, end_args: [
         if (func) |f| hint = try sema_hint.callArgHint(c, f, match_err.arg_t);
     }
     if (hint.len == 0) {
-        hint = closureArgHint(match_err.param.get_type(), match_err.arg_t);
+        hint = try sema_hint.funcValueHint(c, match_err.param.get_type(), match_err.arg_t, err_node, .param);
     }
     return c.reportErrorFmt("Expected argument `{}`, found `{}`, when calling `fn {}{}`.{}", &.{v(paramt_name), v(argt_name), v(func_name), v(sig_str), v(hint)}, err_node);
 }
@@ -3318,7 +3337,10 @@ fn inferCtArgs(c: *cy.Chunk, arg: cy.TypeValue, template: *cy.sym.FuncTemplate, 
                 const name = try c.sema.allocTypeName(arg_t);
                 defer c.alloc.free(name);
                 if (arg_t.kind() == .func) {
-                    return c.reportErrorFmt("Expected a function for `{}`. Found the closure `{}`. A closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.", &.{v(c.nodeString(template_n)), v(name)}, node);
+                    // In an alias (`f MapFn[T, %U]`) the function type is written in the names of the alias: name the parameter.
+                    const spec_src = if (alias != null and c.infer_param_spec != null) c.nodeString(c.infer_param_spec.?) else c.nodeString(template_n);
+                    const hint = try sema_hint.funcTemplateArgHint(c, spec_src, arg_t, node);
+                    return c.reportErrorFmt("Expected a function for `{}`. Found `{}`.{}", &.{v(c.nodeString(template_n)), v(name), v(hint)}, node);
                 }
                 return c.reportErrorFmt("Expected a function for `{}`. Found `{}`.", &.{v(c.nodeString(template_n)), v(name)}, node);
             }

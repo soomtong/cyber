@@ -113,6 +113,16 @@ pub const Chunk = struct {
 
     /// The last method call of a `Slice` that returned nothing (`sema_call.semaCallFuncSymRec`).
     slice_void_call: ?*ast.Node = null,
+    /// The last lambda that became a closure and the local that made it one: the first borrow it captures for a
+    /// pinned closure, else its first capture (`sema_local.popLambdaProc`). Named by the error of a function value
+    /// that does not fit its target (`sema_hint.funcValueHint`).
+    last_closure: ?*ast.Node = null,
+    last_closure_capture: []const u8 = "",
+    /// The capture that pins `last_closure` is an `OpaqueFunc`, not a borrow.
+    last_closure_pin_func: bool = false,
+    /// The type spec of the parameter whose argument infers template parameters (`sema_func.inferCtArgs`), for a hint
+    /// that is written in the spec of the parameter and not in the body of an alias (`f MapFn[T, %U]`).
+    infer_param_spec: ?*ast.Node = null,
     /// The statement being checked (`sema_stmt.semaStmts`).
     stmt_ctx: cy.sema.StmtCtx = .{},
 
@@ -206,6 +216,12 @@ pub const Chunk = struct {
     /// The function that the next `sema_func.matchFuncSig` matches the arguments of, for the runtime exclusivity
     /// check (`sema_alias.markCallArgs`). Null for a function value.
     match_callee: ?*cy.Func = null,
+    /// The path on the left of `op=` is being analyzed to see what it is (`sema_assign.holdPath`,
+    /// `sema_call.semaOpAssignMethodOn`). Its calls are in hidden locals already, and the IR can be dropped, so the
+    /// analysis adds no statement for its keys.
+    place_trial: bool = false,
+    /// Whether the marks being made hold only while a map looks for an entry (`sema_alias.markMapEntry`).
+    mark_map_entry: bool = false,
     /// The hidden locals of the marks of the call that is being analyzed (`sema_alias.endCallMarks`).
     call_marks: std.ArrayList(cy.sema_alias.CallMark) = .empty,
     /// The marks of places behind a reference that a local keeps a borrow of (`r := &a.*[0]`), until no local
@@ -222,6 +238,8 @@ pub const Chunk = struct {
     alias_stmt_created: usize = 0,
     /// Where the entries of `alias_global_created` of the innermost statement being analyzed start.
     alias_stmt_global_created: usize = 0,
+    alias_stmt_slice_created: usize = 0,
+    alias_stmt_local_writes: usize = 0,
     /// The locals that the branches of the `if` and `switch` expressions and `?else` · `!else` of the statement being
     /// analyzed give their value from (`out = if (c) r else r`): the value is read out of a hidden local.
     alias_branch_srcs: std.ArrayList(cy.sema.LocalId) = .empty,
@@ -237,6 +255,10 @@ pub const Chunk = struct {
     /// keeps the value through the hidden local of the branch expression marks them (`sema_alias.keptPlaces`,
     /// `markLoopBranches`, N-53).
     alias_global_created: std.ArrayList(cy.sema_alias.GlobalCreated) = .empty,
+    /// The borrows of places in the elements of a managed slice that the statement wrote (`sema_alias.holdSliceBuffers`).
+    alias_slice_created: std.ArrayList(cy.sema_alias.SliceCreated) = .empty,
+    /// The managed slices whose elements a `for xs |&&x|` loop around the statement marks (`sema_alias.markExLoopSlice`).
+    alias_loop_slices: std.ArrayList(cy.sema_alias.LoopSlice) = .empty,
     /// The pointers that `sema_alias.holdPointer` moved into hidden locals in the statement being analyzed.
     alias_ptr_subst: std.ArrayList(cy.sema_alias.PtrSubst) = .empty,
     /// The hidden locals of the statement being analyzed that hold the result of a `scope` call to give it as a
@@ -262,6 +284,9 @@ pub const Chunk = struct {
     /// The receiver node of the index assignment being matched (`xs` of `xs[0] = v`): it is looked up after the right
     /// side, so a later argument may change it (`sema_borrow.checkOuterHeld`).
     set_index_rec: ?*ast.Node = null,
+    /// The index expression whose range indexes are matched as `Range` values (`m[0..2, j]` of a user type). A range
+    /// among its indexes can leave out its start (`0`) or its end (`int.max`): `m[.., j]`.
+    range_index_expr: ?*ast.IndexExpr = null,
     /// The copies of `branch_moves` from when the candidates that are being matched began (`sema_move.beginUndo`).
     move_undo_branch_moves: std.ArrayList(u32) = .empty,
     /// The call that `sema_call.reuseSliceBuffer` turned into an in-place method, for the error of a mismatch
@@ -358,6 +383,10 @@ pub const Chunk = struct {
     /// (`sema_local.dropLambdaProc`). They have no body and are not in `funcs`: nothing is generated or looked
     /// up for them. Owned by this chunk like `funcs`, since what was checked with them can still point to them.
     dropped_funcs: std.ArrayList(*cy.Func) = .empty,
+
+    /// Template instances that a carried type of a failed compile expanded and that do not resolve
+    /// (`compiler.dropFailedExpansions`). Owned by this chunk like `syms`, and not resolved or generated.
+    dropped_syms: std.ArrayList(*cy.Sym) = .empty,
 
     host_funcs: std.StringHashMapUnmanaged(C.BindFunc),
     fallback_bind_func: ?C.BindFunc = null,
@@ -529,7 +558,13 @@ pub const Chunk = struct {
         for (self.syms.items) |sym| {
             cy.sym.deinit_sym_ct_values(self.heap, sym);
         }
+        for (self.dropped_syms.items) |sym| {
+            cy.sym.deinit_sym_ct_values(self.heap, sym);
+        }
         for (self.funcs.items) |func| {
+            cy.sym.deinit_func_ct_values(self.heap, func);
+        }
+        for (self.dropped_funcs.items) |func| {
             cy.sym.deinit_func_ct_values(self.heap, func);
         }
     }
@@ -602,6 +637,8 @@ pub const Chunk = struct {
         self.alias_branch_srcs.deinit(self.alloc);
         self.alias_global_branch.deinit(self.alloc);
         self.alias_global_created.deinit(self.alloc);
+        self.alias_slice_created.deinit(self.alloc);
+        self.alias_loop_slices.deinit(self.alloc);
         self.global_take_res.deinit(self.alloc);
         self.global_place_res.deinit(self.alloc);
         self.global_unmarked_res.deinit(self.alloc);
@@ -647,6 +684,10 @@ pub const Chunk = struct {
             sym.destroy(self.heap, self.alloc);
         }
         self.syms.deinit(self.alloc);
+        for (self.dropped_syms.items) |sym| {
+            sym.destroy(self.heap, self.alloc);
+        }
+        self.dropped_syms.deinit(self.alloc);
 
         self.buf.deinit();
 

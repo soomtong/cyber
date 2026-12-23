@@ -723,7 +723,8 @@ pub fn reportExpectedType(c: *cy.Chunk, exp_t: *cy.Type, act_t: *cy.Type, node: 
     defer c.alloc.free(exp_name);
     const act_name = try c.sema.allocTypeName(act_t);
     defer c.alloc.free(act_name);
-    const hint = try sema_hint.resultTypeHint(c, exp_t, act_t, node);
+    var hint = try sema_hint.resultTypeHint(c, exp_t, act_t, node);
+    if (hint.len == 0) hint = try sema_hint.funcValueHint(c, exp_t, act_t, node, .value);
     return c.reportErrorFmt("Expected type `{}`, got `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, node);
 }
 

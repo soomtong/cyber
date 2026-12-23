@@ -277,8 +277,32 @@ API 꼴은 사용자가 따로 고르지 않아 아래 비교로 정했다. 바�
   - 같은 길을 `os.File` · `os.Dir`도 쓴다(2026-11-25, F-210): `open_file` · `create_file` · `open_dir`가 `_fd_guard`로 핸들을
     닫는 정리를 등록하고 `close`가 지운다. 값의 `-guard` 필드에 id를 둔다. 표준 스트림은 등록하지 않는다. 지우기는 목록의 새것부터
     찾는다(보통 나중에 연 파일을 먼저 닫는다).
-  - spawn한 스레드의 panic에서는 부르지 않는다. 그 값은 main의 다음 스윕이나 VM 해제 때 정리된다. 감시 스레드는 중단 요청에는
-    바로 단계들을 끝낸다.
+  - spawn한 스레드의 값(2026-12-21, N-59): 처음에는 spawn 스레드의 panic에서 부르지 않아, future를 기다리지 않으면 그 스레드의
+    `Trap` · `Process` 등이 프로그램 끝까지 남았다. 이제 정리마다 등록한 스레드(`owner`)를 기록한다. `cl_thread_add_cleanup(t, fn,
+    ctx)`가 `t`를 owner로 등록하고(표준 모듈은 모두 이것), `cl_vm_add_cleanup`은 owner 없음이다. spawn 스레드의 panic은 제
+    owner의 것만 부른다(`VM.runThreadCleanups`). 스레드 해제(`Thread.deinit`)는 남은 것을 owner 없음으로 넘긴다
+    (`disownThreadCleanups`): 그 스레드 주소에 다음에 놓이는 스레드의 panic이 부르지 않게. 결과를 drop하기 직전에도 넘긴다
+    (`Pool.dropThreadResult`): 본문은 정상으로 끝났는데 결과의 `@deinit`이 panic하면, 그 panic이 `@send`로 내준 파일을
+    닫았다(세 번째 리뷰). 대가(네 번째 리뷰): 결과가 쥔, 본문이 만든 `Trap` · `Process`도 그 `@deinit`의 panic으로 정리되지
+    않고 프로그램 끝까지 남는다. 결과가 쥔 것과 `@send`로 내준 것을 가를 길이 없어(N-126), 다른 스레드의 fd를 닫는 쪽보다
+    누수를 택했다. 둘 다 결과 `@deinit`이 panic하는 드문 꼴이다. main의 스윕과 VM 해제는 전처럼
+    전부 부른다.
+  - 버린 두 안(Fable 리뷰 두 번):
+    - 해제 때도 부르기: 사용자 구조체의 `@send(dst)`는 보내는 스레드에서 돌며 파일을 다시 열거나 `os.trap`을 만들 수 있다.
+      보내는 spawn 스레드가 정상으로 끝나며 그것을 부르면, 받는 쪽의 fd가 닫히고 번호가 재사용되어 다른 파일에 쓰였고,
+      기다리는 Trap이 해제됐다(use-after-free).
+    - `@send` 도는 동안 등록한 것을 전부 `dst`의 것으로(`@send_enter` · `@send_leave`, 스레드 → 대상 표): 보내는 쪽에 남는
+      것(전역 로그 파일)까지 `dst`의 것이 되고, `@send`가 멈춘 사이 같은 스레드의 다른 fiber가 만든 것도 `dst`의 것이 되며,
+      취소된 fiber는 표를 남기고, 시작되지 않은 `dst`는 정리를 영영 부르지 않았다. 보내는 `str`마다 호스트 호출 둘이 더 붙었다.
+  - `File.@send`(2026-12-22, 사용자 결정, N-126): 핸들을 복제하고(`F_DUPFD_CLOEXEC` · `DuplicateHandle`) 정리를 `dst`의 것으로 등록한다
+    (`_fd_guard_for`). `spawn`이 `NoCopy` 인자를 이동시키고 원본을 닫으므로, 쓰는 쪽에는 Swift의 `sending`(SE-0430)처럼 넘기면 끝이다.
+    Swift는 힙을 공유하고 panic이 프로세스를 끝내 소유 스레드를 기록할 일이 없다. 원본의 정리를 옮기지 않고 복제한 것은 `@send`가 `&self`를
+    받고, 사용자 `@send` 안의 `self.f.@send(dst)`에서는 원본이 남기 때문이다. 복제에 실패하면(핸들 한도) panic이다. `Trap`은 복제할
+    핸들이 없어 넣지 않았다. 아래 제약은 `Trap`과 `f.@send(dst)`를 부르지 않은 파일에 남는다.
+  - 남은 제약: `@send`가 만든 자원은 보내는 스레드의 것이다. 보내는 스레드가 그 뒤 panic하면 받는 쪽이 쥔 것도 정리되고,
+    받는 쪽의 panic은 정리하지 않는다(N-126). 근본은 자원 타입이 정리의 owner를 `dst`로 옮기는 명시적 `@send`(net의 `Conn`처럼
+    `dup`)를 갖는 것이다.
+  - 감시 스레드는 중단 요청에는 바로 단계들을 끝낸다.
 
 ### 확인
 

@@ -309,7 +309,8 @@ pub const Compiler = struct {
     /// Useful for custom panic handler to indicate whether it failed at compile-time or runtime.
     compiling: bool,
 
-    /// Counts the compiles of this compiler. `Instance.site` is valid only in the compile that set it.
+    /// Counts the compiles of this compiler, and the pass over what earlier ones left behind as one of its own.
+    /// `Instance.site` is valid only in the compile that set it.
     compile_seq: u32 = 0,
 
     /// Leaves nothing allocated when it fails.
@@ -919,6 +920,19 @@ pub const Compiler = struct {
         self.carry_syms.items.len = keep;
     }
 
+    /// Whether `res` of resolving a carried declaration is a success. The reports of a compile error, from
+    /// `report_start` on, are dropped.
+    fn carriedResolves(self: *Compiler, res: anyerror!void, report_start: usize) !bool {
+        if (res) |_| return true else |err| {
+            if (err != error.CompileError or !canGoOn(self)) return err;
+        }
+        for (self.reports.items[report_start..]) |*report| {
+            report.deinit(self.alloc);
+        }
+        self.reports.items.len = report_start;
+        return false;
+    }
+
     /// A failed compile can have generated a body before it stopped (a later chunk failed to generate). Its code
     /// went with the failed main chunk, and the next compile generates it again, which expects an empty slot.
     fn forgetCode(self: *Compiler, func: *cy.Func) void {
@@ -1080,6 +1094,9 @@ pub const Compiler = struct {
         // Before this compile resolves anything of its own, so that none of it takes an instance that is dropped.
         try resolveCarriedTypes(self, mainChunk);
         try semaCarriedFuncs(self, mainChunk);
+        // What failed so far is not this source's error. A source that asks for such an instance expands it again
+        // (`template.failedEarlier`) and gets the error itself.
+        self.compile_seq +%= 1;
 
         var id: u32 = self.chunk_start;
         while (id < self.chunks.items.len) : (id += 1) {
@@ -1763,14 +1780,17 @@ fn reserve_hidden_func(c: *cy.Chunk, name: []const u8) !*cy.Func {
     return func;
 }
 
-// Chunk destructor.
+// Chunk destructor. The globals are deinitialized in the reverse order of their initialization, so the `@deinit` of a
+// value can use the globals that are declared before the one that holds it.
 fn emit_chunk_deinit_func(c: *cy.Chunk, deinit_fn: *cy.Func) !void {
     try sema_resolve.pushChunkResolveContext(c, null);
     defer sema_resolve.popResolveContext(c);
 
     _ = try sema_local.pushFuncProc(c, deinit_fn);
 
-    for (0..c.syms.items.len) |i| {
+    var i = c.syms.items.len;
+    while (i > 0) {
+        i -= 1;
         const sym = c.syms.items[i];
         switch (sym.type) {
             .hostVar => {
@@ -1795,6 +1815,11 @@ fn emit_chunk_deinit_func(c: *cy.Chunk, deinit_fn: *cy.Func) !void {
                 });
                 const move = sema.ExprResult.init2(move_ir);
                 const temp_local = try sema_local.declareHiddenLocal(c, "_temp", user_var.type, move, node);
+                // A `@deinit` that still reaches the global panics (`vm.zCheckGlobal`).
+                const end_args = try c.ir.allocArray(*cy.ir.Expr, 1);
+                end_args[0] = (try c.semaConst(@intFromPtr(sym), c.sema.i64_t, node)).ir;
+                const end = try sema_call.sema_call_ir(c, c.sema.global_end_fn, end_args, node);
+                _ = try c.ir.pushStmt(.discard, node, .{ .expr = end.ir });
                 const temp = &c.varStack.items[temp_local.id];
                 try sema_local.semaDestructLocal(c, temp, node);
                 c.varStack.items[temp_local.id].type = .dead;
@@ -1973,6 +1998,7 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.destruct_box_fn = try resolveFirstFunc(c, mod, "@destructBox");
     c.sema.borrow_mark_fn = try resolveFirstFunc(c, mod, "@borrow_mark");
     c.sema.borrow_check_fn = try resolveFirstFunc(c, mod, "@borrow_check");
+    c.sema.global_end_fn = try resolveFirstFunc(c, mod, "@global_end");
     c.sema.to_print_string_fn = try resolveFirstFunc(c, mod, "to_print_string");
     c.sema.eq_fn = try resolveFirstFunc(c, mod, "@eq");
 
@@ -2656,6 +2682,8 @@ fn resolveImplFuncs(self: *Compiler, type_: *cy.Type) !void {
     }
     const impls = type_.impls();
     if (impls.len == 0) return;
+    // Not generated (`dropFailedExpansions`).
+    if (ofFailedInstance(&type_.sym().head, null)) return;
     const chunk = self.getSymChunk(&type_.sym().head);
     const sym = type_.sym();
 
@@ -2737,6 +2765,7 @@ fn resolveCarriedTypes(self: *Compiler, main: *cy.Chunk) !void {
                 const report_start = self.reports.items.len;
                 const node: *ast.Node = decl.?;
                 const sym_start = main.syms.items.len;
+                const func_start = main.funcs.items.len;
                 const res = sema_type.resolve_type_sym(main, sym, node);
                 const res2 = if (res) |_| b2: {
                     if (main.syms.items.len > sym_start) {
@@ -2752,6 +2781,9 @@ fn resolveCarriedTypes(self: *Compiler, main: *cy.Chunk) !void {
                         report.deinit(self.alloc);
                     }
                     self.reports.items.len = report_start;
+                    // First, so that the methods that joined the main chunk with it are dropped too.
+                    inst.?.failed = true;
+                    try dropFailedExpansions(self, main, sym_start, func_start);
                     break :b false;
                 }
             };
@@ -2766,6 +2798,49 @@ fn resolveCarriedTypes(self: *Compiler, main: *cy.Chunk) !void {
     }
     self.carry_syms.items.len = keep;
     if (dropped) self.dropFailedCarries();
+}
+
+/// A carried type that did not resolve can have expanded others on the way (`Map[Any, bool]` of `Set[Any]`), which
+/// joined the main chunk. What does not resolve among them is not this source's error either, and the pass over the
+/// main chunk would report it (N-131): it leaves `Chunk.syms` and `Chunk.funcs`, and its instance is marked failed.
+fn dropFailedExpansions(self: *Compiler, main: *cy.Chunk, sym_start: usize, func_start: usize) !void {
+    const report_start = self.reports.items.len;
+    var i = sym_start;
+    // Resolving can append more.
+    while (i < main.syms.items.len) {
+        const sym = main.syms.items[i];
+        if (!ofFailedInstance(sym, null) and try self.carriedResolves(resolveSym(main, sym), report_start)) {
+            i += 1;
+            continue;
+        }
+        if (sym.instance()) |inst| inst.failed = true;
+        try main.dropped_syms.append(self.alloc, sym);
+        _ = main.syms.orderedRemove(i);
+    }
+    i = func_start;
+    while (i < main.funcs.items.len) {
+        const func = main.funcs.items[i];
+        if (!ofFailedInstance(func.parent, func.instance) and
+            try self.carriedResolves(sema_resolve.ensure_resolved_func(main, func, false, null), report_start))
+        {
+            i += 1;
+            continue;
+        }
+        if (func.instance) |inst| inst.failed = true;
+        try main.dropped_funcs.append(self.alloc, func);
+        _ = main.funcs.orderedRemove(i);
+    }
+}
+
+/// Whether `inst`, `sym` or a sym that it is declared in is a template instance that failed.
+fn ofFailedInstance(sym: *cy.Sym, inst: ?*cy.Instance) bool {
+    if (inst != null and inst.?.failed) return true;
+    var cur: ?*cy.Sym = sym;
+    while (cur) |cur_sym| : (cur = cur_sym.parent) {
+        const cur_inst = cur_sym.instance() orelse continue;
+        if (cur_inst.failed) return true;
+    }
+    return false;
 }
 
 /// Checks the bodies that a failed compile left unchecked or without code (`Compiler.carry_funcs`) in the

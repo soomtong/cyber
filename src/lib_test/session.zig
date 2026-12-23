@@ -160,6 +160,51 @@ test "A global initializer can call a function that reads a global of an earlier
     try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq(8, next)\ntest.eq(7, get())", config, &res));
 }
 
+test "A global that holds heap values lives through a session, until a panic." {
+    // The end of an input used to deinitialize the globals, and the next input used freed memory (N-134).
+    const S = struct {
+        fn loader(vm_: *C.VM, mod: *C.Sym, uri: C.Bytes, res: [*c]C.LoaderResult) callconv(.c) bool {
+            if (std.mem.eql(u8, C.from_bytes(uri), "gmod")) {
+                res[0].src = C.to_bytes("global names []str = {}\nfn add(s str) -> int:\n  names << s\n  return names.len()");
+                return true;
+            }
+            return C.default_loader(vm_, mod, uri, res);
+        }
+    };
+    C.setSilent(true);
+    defer C.setSilent(false);
+
+    var res: C.EvalResult = undefined;
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    C.vm_set_loader(vm, @ptrCast(&S.loader));
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use gmod\nglobal xs []str = {'a'}\nglobal n int = 1\n_ = gmod.add('x')", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "xs << 'b'\nn += 1\n_ = gmod.add('y')", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\ntest.eq({'a', 'b'}, xs)\ntest.eq(3, gmod.add('z'))", config, &res));
+
+    // A panic frees the heap. The global is gone until it is declared again. One without heap values stays.
+    try zt.eq(C.ErrorPanic, C.vm_evalx(vm, "repl", "panic('stop')", config, &res));
+    try zt.eq(C.ErrorPanic, C.vm_evalx(vm, "repl", "xs << 'c'", config, &res));
+    {
+        const summary = C.thread_panic_summary(C.vm_main_thread(vm));
+        defer C.vm_freeb(vm, summary);
+        try zt.expect(std.mem.indexOf(u8, summary, "Cannot use the global `xs`: an earlier panic freed its value.") != null);
+    }
+    try zt.eq(C.Success, C.vm_evalx(vm, "repl", "use test\nglobal xs []str = {}\nxs << 'd'\ntest.eq({'d'}, xs)\ntest.eq(2, n)", config, &res));
+
+    // Without a session, the globals of an imported module end with the program that loaded it.
+    const vm2 = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm2);
+    C.vm_set_loader(vm2, @ptrCast(&S.loader));
+    try zt.eq(C.Success, C.vm_eval(vm2, "use gmod\n_ = gmod.add('x')", &res));
+    try zt.eq(C.ErrorPanic, C.vm_eval(vm2, "use gmod\n_ = gmod.add('x')", &res));
+    // A reset VM loads the module again.
+    C.vm_reset(vm2);
+    try zt.eq(C.Success, C.vm_eval(vm2, "use gmod\n_ = gmod.add('x')", &res));
+}
+
 test "cl_vm_validate checks against the session without resetting it." {
     // F-05. `cl_vm_validate` used to call `resetVM`: the persisted locals and declarations of a REPL session were
     // gone, and a validate that failed left the half-built first compile for the next eval (F-04's crash).

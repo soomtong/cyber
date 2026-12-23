@@ -368,6 +368,34 @@ tasks:
       - task: test:release
       - task: build:release
 
+  # Local VMs of other OSes through VMPal, only on the Mac that has it (src/tools/vm-test.sh,
+  # docs/decisions/project_local_vm_test.md). Not a replacement for the remote CI.
+  vm:list:
+    desc: 'List the OSes vm-test.sh knows, their VMPal golden VM and default stages.'
+    cmds:
+      - src/tools/vm-test.sh list
+
+  vm:setup:
+    desc: 'Create a golden VM with Zig and a warm build cache. Usage: task vm:setup OS=ubuntu (ubuntu, fedora, windows)'
+    requires:
+      vars: [OS]
+    cmds:
+      - src/tools/vm-test.sh setup {{.OS}}
+
+  vm:refresh:
+    desc: 'Warm the golden VM build cache again with the working tree. Usage: task vm:refresh OS=windows'
+    requires:
+      vars: [OS]
+    cmds:
+      - src/tools/vm-test.sh refresh {{.OS}}
+
+  vm:test:
+    desc: 'Run the CI tests of an OS in a fresh clone of its golden VM. Usage: task vm:test OS=windows [FILTER=...] -- [debug safe fast build]'
+    requires:
+      vars: [OS]
+    cmds:
+      - FILTER='{{.FILTER}}' src/tools/vm-test.sh test {{.OS}} {{.CLI_ARGS}}
+
   verify:
     desc: 'Run the 16-step verification before a commit (all optimize modes, lib tests, wasm32-wasi with wasmtime, ReleaseSafe CLI, api.json, piped REPL, piped script). Usage: task verify -- <log dir>'
     cmds:

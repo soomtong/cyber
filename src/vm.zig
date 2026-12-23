@@ -38,8 +38,10 @@ const VMC = extern struct {
     types_len: usize,
 };
 
-/// Cleanups that hosts registered with `cl_vm_add_cleanup`. They run when the main thread's heap is swept (a panic or
-/// an interrupt of the eval) and when the VM is deinited. Kept in `VM.data` ("cleanups"): a field of `VM` would move
+/// Cleanups that hosts registered with `cl_vm_add_cleanup` or `cl_thread_add_cleanup`. They all run when the main
+/// thread's heap is swept (a panic or an interrupt of the eval) and when the VM is deinited. The ones of a spawned
+/// thread (`owner`) also run when that thread panics, since its values went away with its heap (N-59). When it is
+/// freed, the ones that are left become the VM's. Kept in `VM.data` ("cleanups"): a field of `VM` would move
 /// `VM.c`, whose offset `vm.h` mirrors. A host function on any thread of the VM may add or remove one.
 pub const Cleanups = struct {
     list: std.ArrayList(Cleanup) = .empty,
@@ -50,6 +52,8 @@ pub const Cleanups = struct {
         id: u64,
         func: C.CleanupFn,
         ctx: ?*anyopaque,
+        /// The thread whose value the cleanup stands in for, or null for one of the VM.
+        owner: ?*cy.Thread,
     };
 
     fn lock(self: *Cleanups) void {
@@ -406,6 +410,7 @@ pub const VM = struct {
         }
 
         self.main_thread.deinit(reset);
+        if (reset) self.main_thread.c.check_globals = 0;
         if (!reset) {
             self.alloc.destroy(self.main_thread);
         }
@@ -534,12 +539,12 @@ pub const VM = struct {
         self.alloc.destroy(state);
     }
 
-    pub fn addCleanup(self: *VM, func: C.CleanupFn, ctx: ?*anyopaque) !u64 {
+    pub fn addCleanup(self: *VM, func: C.CleanupFn, ctx: ?*anyopaque, owner: ?*cy.Thread) !u64 {
         const cleanups = self.getData(*Cleanups, "cleanups");
         cleanups.lock();
         defer cleanups.unlock();
         const id = cleanups.next_id;
-        try cleanups.list.append(self.alloc, .{ .id = id, .func = func, .ctx = ctx });
+        try cleanups.list.append(self.alloc, .{ .id = id, .func = func, .ctx = ctx, .owner = owner });
         cleanups.next_id += 1;
         return id;
     }
@@ -568,6 +573,39 @@ pub const VM = struct {
             cleanups.unlock();
             const c = cleanup orelse break;
             if (c.func) |func| func(c.ctx);
+        }
+    }
+
+    /// Runs the cleanups that `owner` registered, newest first, and forgets them: its heap was swept.
+    /// The others stay. A cleanup may add or remove others.
+    pub fn runThreadCleanups(self: *VM, owner: *cy.Thread) void {
+        // A thread freed after the VM let go of its cleanups (its deinit) has none left: they ran before.
+        const cleanups: *Cleanups = @ptrCast(@alignCast(self.data.get("cleanups") orelse return));
+        while (true) {
+            cleanups.lock();
+            var found: ?Cleanups.Cleanup = null;
+            var i = cleanups.list.items.len;
+            while (i > 0) {
+                i -= 1;
+                if (cleanups.list.items[i].owner == owner) {
+                    found = cleanups.list.orderedRemove(i);
+                    break;
+                }
+            }
+            cleanups.unlock();
+            const c = found orelse break;
+            if (c.func) |func| func(c.ctx);
+        }
+    }
+
+    /// Makes the cleanups that `owner` registered the VM's (no owner): `owner` is freed.
+    pub fn disownThreadCleanups(self: *VM, owner: *cy.Thread) void {
+        // A thread freed after the VM let go of its cleanups (its deinit) has none left: they ran before.
+        const cleanups: *Cleanups = @ptrCast(@alignCast(self.data.get("cleanups") orelse return));
+        cleanups.lock();
+        defer cleanups.unlock();
+        for (cleanups.list.items) |*c| {
+            if (c.owner == owner) c.owner = null;
         }
     }
 
@@ -680,6 +718,10 @@ pub const VM = struct {
         const check = try t.check_memory();
         if (check.num_cyc_objects == 0) return;
 
+        // A thread whose future was not awaited can still run. As in `Thread.handleInterrupt`, it stops before the
+        // cleanups free the `Process` or `Watcher` that it uses (N-124).
+        self.stopSpawnedThreads();
+
         if (t.allocCycleMsg(t.alloc, "after the program ended")) |msg| {
             t.c.panic_payload = (@as(u64, @intCast(@intFromPtr(msg.ptr))) & 0xffffffffffff) | (@as(u64, msg.len) << 48);
             t.c.panic_type = vmc.PANIC_MSG;
@@ -698,6 +740,7 @@ pub const VM = struct {
         self.runCleanups();
         t.heap.releaseFreePages();
         self.dropMainResult(false);
+        self.endGlobals();
         t.resetStack();
         return error.Panic;
     }
@@ -715,7 +758,22 @@ pub const VM = struct {
         if (self.config.persist_main) self.dropMainLocalSaves();
         self.dropMainResult(false);
         // The main thread unwound and freed its heap. Its stack goes back to the initial size as well.
-        if (err == error.Panic or err == error.Interrupted) self.main_thread.resetStack();
+        if (err == error.Panic or err == error.Interrupted) {
+            self.endGlobals();
+            self.main_thread.resetStack();
+        }
+    }
+
+    /// The heap of the main thread was swept, and the values of the globals with it. A later eval that uses one
+    /// panics (`zCheckGlobal`).
+    fn endGlobals(self: *VM) void {
+        for (self.globals.items) |global| {
+            if (global.sym.type != .userVar) continue;
+            const user_var = global.sym.cast(.userVar);
+            if (user_var.ended != .no or !user_var.type.isManaged()) continue;
+            user_var.ended = .swept;
+            self.main_thread.c.check_globals = 1;
+        }
     }
 
     /// Whether an eval is suspended at an `await` (`CL_AWAIT`).
@@ -1545,11 +1603,23 @@ fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) voi
     t.log_tracev("{s}", .{msg});
 }
 
-/// `global_addr` in a spawned thread. See `docs/decisions/project_spawn_globals.md`.
-fn zPanicGlobalOffMain(t: *cy.Thread, sym_bits: u64) callconv(.c) void {
+/// Whether the thread can use the global `sym_bits` (`global_addr`). Not, and the thread panics: a spawned thread
+/// (`docs/decisions/project_spawn_globals.md`), or a global that `@program_deinit` deinitialized already
+/// (`docs/decisions/project_program_deinit_order.md`).
+fn zCheckGlobal(t: *cy.Thread, sym_bits: u64) callconv(.c) bool {
     @branchHint(.cold);
     const sym: *cy.Sym = @ptrFromInt(@as(usize, @intCast(sym_bits)));
-    _ = t.ret_panic_fmt("A spawned thread cannot use the global `{}`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.", &.{cy.fmt.v(sym.name())});
+    if (t.c.id != 0) {
+        _ = t.ret_panic_fmt("A spawned thread cannot use the global `{}`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.", &.{cy.fmt.v(sym.name())});
+        return false;
+    }
+    if (sym.type != .userVar) return true;
+    switch (sym.cast(.userVar).ended) {
+        .no => return true,
+        .deinit => _ = t.ret_panic_fmt("Cannot use the global `{}`: it is deinitialized already. At the end of the program the globals of a module are deinitialized in the reverse order of their declarations, and a module before the modules that it uses. Declare `{}` before the global whose `@deinit` uses it.", &.{cy.fmt.v(sym.name()), cy.fmt.v(sym.name())}),
+        .swept => _ = t.ret_panic_fmt("Cannot use the global `{}`: an earlier panic freed its value. Declare it again, and the functions that use it.", &.{cy.fmt.v(sym.name())}),
+    }
+    return false;
 }
 
 /// `chk_err_set`: whether the error `err` that the `#[bind]` function `func_bits` (a `*cy.Func`, or with `mode` bit 2
@@ -1614,7 +1684,7 @@ fn writeNativeErrSetPanic(s: *cy.Sema, w: *std.Io.Writer, func_opt: ?*cy.Func, e
 
 comptime {
     @export(&zCheckErrSet, .{ .name = "zCheckErrSet", .linkage = .strong });
-    @export(&zPanicGlobalOffMain, .{ .name = "zPanicGlobalOffMain", .linkage = .strong });
+    @export(&zCheckGlobal, .{ .name = "zCheckGlobal", .linkage = .strong });
     @export(&zAwait, .{ .name = "zAwait", .linkage = .strong });
     @export(&zFiberAwaitReady, .{ .name = "zFiberAwaitReady", .linkage = .strong });
     @export(&zAwaitWaitsForCancel, .{ .name = "zAwaitWaitsForCancel", .linkage = .strong });

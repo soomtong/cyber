@@ -20,7 +20,34 @@ const sema_resolve = cy.sema_resolve;
 const sema_move = cy.sema_move;
 const sema_borrow = cy.sema_borrow;
 
+/// The payload types of the choice cases that lead to one body: those of its `case` and of the cases without a body
+/// right before it.
+const CasePayloads = struct {
+    first: ?Payload = null,
+    /// The first one whose type differs from that of `first`.
+    other: ?Payload = null,
+
+    const Payload = struct {
+        cond: *ast.Node,
+        type: *cy.Type,
+
+        fn name(self: Payload) []const u8 {
+            return self.cond.cast(.dot_lit).as_dot_infer_name();
+        }
+    };
+
+    fn add(self: *CasePayloads, cond: *ast.Node, payload_t: *cy.Type) void {
+        const payload = Payload{ .cond = cond, .type = payload_t };
+        const first = self.first orelse {
+            self.first = payload;
+            return;
+        };
+        if (self.other == null and first.type != payload_t) self.other = payload;
+    }
+};
+
 pub const SwitchInfo = struct {
+    payloads: CasePayloads = .{},
     node: *ast.Node,
     control_t: *cy.Type,
     control_n: *ast.Node,
@@ -56,6 +83,9 @@ pub const SwitchInfo = struct {
 
     /// For a `switch` expression: the owner of a borrow result, joined over the cases (`sema_borrow.joinBranchOwner`).
     borrow_owner: ?sema.LocalId = null,
+
+    /// While the target type is not known: a case does not return (`case 0 => panic('zero')`), which gives no type.
+    never_case: bool = false,
 
     /// For a `switch` statement: the moves of outer locals by its cases.
     moves: ?*CaseMoves = null,
@@ -102,6 +132,15 @@ pub const SwitchInfo = struct {
     pub fn deinit(self: *SwitchInfo, alloc: std.mem.Allocator) void {
         if (self.exhaust_enum) {
             alloc.free(self.enum_coverage);
+        }
+    }
+
+    /// Takes the type of the first case that gives a value as the target type.
+    fn inferTargetType(self: *SwitchInfo, c: *cy.Chunk, case_t: *cy.Type) void {
+        if (case_t.id() == cy.types.BuiltinTypes.Never) {
+            self.never_case = true;
+        } else {
+            self.setTargetType(c, case_t);
         }
     }
 
@@ -232,6 +271,9 @@ pub fn semaSwitchExpr(c: *cy.Chunk, block: *ast.SwitchBlock, cstr: sema.Cstr) !s
         }
     }
 
+    if (info.opts.target_t == null and info.never_case) {
+        info.setTargetType(c, c.sema.never_t);
+    }
     if (info.opts.target_t == null) {
         return c.reportError("A `switch` expression needs a case that gives a value, `case {cond} => {expr}`.", block.expr);
     }
@@ -413,7 +455,7 @@ fn semaSwitchElseCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt) !*ir
 
         // Infer target type.
         if (info.opts.target_t == null) {
-            info.setTargetType(c, expr.type);
+            info.inferTargetType(c, expr.type);
         }
 
         // Assign to res.
@@ -442,7 +484,6 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
     var conds_buf: std.ArrayList(*ir.Expr) = .empty;
     defer conds_buf.deinit(c.alloc);
 
-    var case_capture_type: ?*cy.Type = null;
     var conds: []*ir.Expr = &.{};
     if (case.data.case.conds.len > 0) {
         for (case.data.case.conds.slice()) |cond| {
@@ -450,12 +491,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
                 var payload_t: *cy.Type = undefined;
                 const case_cond = try semaChoiceCaseCond(c, info, cond, &payload_t);
                 try conds_buf.append(c.alloc, case_cond);                
-                if (case_capture_type == null) {
-                    case_capture_type = payload_t;
-                } else {
-                    // TODO: Handle multiple cond capture types.
-                    return c.reportErrorFmt("TODO", &.{}, cond);
-                }
+                info.payloads.add(cond, payload_t);
             } else {
                 try semaCaseCond(c, info, &conds_buf, info.control_n, control, cond);
             }
@@ -468,9 +504,18 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
     try pushCaseBlock(c, info, case);
 
     if (hasCapture) {
-        const capture_t = case_capture_type orelse {
+        const first = info.payloads.first orelse {
             return c.reportError("Only a case of a choice can capture a payload.", case.data.case.capture.?);
         };
+        const capture_t = first.type;
+        if (info.payloads.other) |other| {
+            // One capture has one type. Without a capture the payloads do not matter.
+            const first_n = try c.sema.allocTypeName(first.type);
+            defer c.alloc.free(first_n);
+            const other_n = try c.sema.allocTypeName(other.type);
+            defer c.alloc.free(other_n);
+            return c.reportErrorFmt("One capture takes payloads of one type: `.{}` has `{}` and `.{}` has `{}`. Give each its own `case`, or leave out the capture.", &.{ v(first.name()), v(first_n), v(other.name()), v(other_n) }, other.cond);
+        }
 
         // Copy payload to captured var.
         const fieldLoc = try c.ir.newExpr(.field, capture_t, case.data.case.capture.?, .{
@@ -520,7 +565,7 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
         if (info.opts.target_t == null) {
             // Infer target type.
             body_expr = try c.semaExpr(body, info.opts);
-            info.setTargetType(c, body_expr.type);
+            info.inferTargetType(c, body_expr.type);
         } else {
             body_expr = try sema_expr.semaExprCstrOptSoft(c, body, info.opts.target_t.?, info.opts.soft_fits);
         }
@@ -543,6 +588,8 @@ fn semaSwitchCase(c: *cy.Chunk, info: *SwitchInfo, case: *ast.CaseStmt, control:
 
     const fallthrough = case.body_kind == .fallthrough;
     if (!fallthrough) {
+        // A case without a body shares the body of the next one, and its capture.
+        info.payloads = .{};
         if (!info.end_reachable and c.block().endReachable) {
             info.end_reachable = true;
         }
@@ -607,7 +654,14 @@ fn semaChoiceCaseCond(c: *cy.Chunk, info: *SwitchInfo, right_n: *ast.Node, out_p
 }
 
 fn semaCaseCondEnd(c: *cy.Chunk, var_start: usize, cond_local: u32, control_n: *ast.Node, control: sema.ExprResult, right_n: *ast.Node, right: sema.ExprResult) !*ir.Expr {
-    var cond_res = try sema_expr.semaCompare(c, control_n, control, right_n, right, right_n);
+    const cond_res = try sema_expr.semaCompare(c, control_n, control, right_n, right, right_n);
+    return finishCaseCond(c, var_start, cond_local, right_n, cond_res);
+}
+
+/// Ends the statement block of a case condition that `pushStmtBlock` began. A condition that declared locals is
+/// kept in `cond_local` and its locals end with the condition: they must not outlive it into the next case.
+fn finishCaseCond(c: *cy.Chunk, var_start: usize, cond_local: u32, right_n: *ast.Node, res: sema.ExprResult) !*ir.Expr {
+    var cond_res = res;
     if (c.varStack.items.len > var_start) {
         _ = try c.ir.pushStmt(.set_local, right_n, .{
             .id = c.varStack.items[cond_local].inner.local.id,
@@ -685,6 +739,11 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
                 return c.reportErrorFmt("Range end `{}` does not fit `{}`.", &.{v(end_i), v(type_name)}, range.end.?);
             }
 
+            // `semaLogicAnd2` declares a local and writes statements: they belong to this condition, as for any
+            // other case (N-63, they went to the block around the `switch`).
+            try c.ir.pushStmtBlock(c.alloc);
+            const var_start = c.varStack.items.len;
+
             const min = try ct_inline.value(c, start, info.control_t, range.start.?);
             const greater = try sema_expr.sema_bin_expr3(c, expr, expr_n, min, range.start.?, .greater_equal, cond);
 
@@ -692,11 +751,7 @@ fn semaCaseCond(c: *cy.Chunk, info: *SwitchInfo, conds_buf: *std.ArrayList(*ir.E
             const less = try sema_expr.sema_bin_expr3(c, expr, expr_n, max, range.end.?, .less_equal, cond);
 
             const cond_res = try sema_expr.semaLogicAnd2(c, range.start.?, greater, range.end.?, less, cond);
-            const cond_expr = try c.ir.newExpr(.case_cond, c.sema.void_t, cond, .{
-                .body_head = null,
-                .expr = cond_res.ir,
-            });
-            try conds_buf.append(c.alloc, cond_expr);
+            try conds_buf.append(c.alloc, try finishCaseCond(c, var_start, info.cond_local, cond, cond_res));
         } else {
             try c.ir.pushStmtBlock(c.alloc);
 

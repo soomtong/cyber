@@ -105,6 +105,8 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"type.fn_ret",       zErrConstEvalFunc(type_fn_ret)},
     .{"type.struct_state_len", zErrConstEvalFunc(type_struct_state_len)},
     .{"type.managed",      zErrConstEvalFunc(type_managed)},
+    .{"type.runs_script",  zErrConstEvalFunc(type_runs_script)},
+    .{"type.drops_script", zErrConstEvalFunc(type_drops_script)},
     .{"type.field",        zErrConstEvalFunc(type_field)},
 };
 
@@ -841,6 +843,21 @@ pub fn type_managed(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
     const type_ = ctx.args[0].asPtr(*cy.Type);
     const managed = type_.isManaged();
     return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initBool(managed));
+}
+
+pub fn type_runs_script(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
+    _ = c;
+    var path: cy.sema_call.TypePath = .{};
+    const res = cy.sema_call.typeRunsScript(ctx.args[0].asPtr(*cy.Type), &path);
+    return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initBool(res));
+}
+
+pub fn type_drops_script(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {
+    _ = c;
+    const t = ctx.args[0].asPtr(*cy.Type);
+    var path: cy.sema_call.TypePath = .{};
+    const res = t.isManaged() and !t.isObjectLike() and cy.sema_call.typeRunsScript(t, &path);
+    return cy.TypeValue.init(ctx.func.sig.ret, cy.Value.initBool(res));
 }
 
 pub fn type_fn_ret(c: *cy.Chunk, ctx: *cy.ConstEvalContext) !cy.TypeValue {

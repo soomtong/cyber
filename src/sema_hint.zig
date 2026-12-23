@@ -440,3 +440,106 @@ pub fn checkScopeStartCall(c: *cy.Chunk, func: *cy.Func, node: *ast.Node) !void 
         return c.reportErrorFmt("Cannot borrow a stack value across fibers. The parameter type is `{}`. Only `s.start(func, {...})` on the name of a `scope |s|:` block takes a borrow. Use `^T`.", &.{v(type_name)}, node);
     }
 }
+
+/// Where a function value goes that does not fit: the target type of a call parameter, or of a value (a variable, a
+/// field, a return value, an element).
+pub const FuncTarget = enum { param, value };
+
+var func_value_buf: [2048]u8 = undefined;
+
+/// A hint for a function value of the type `act_t` that does not fit `exp_t`, because it can hold a closure that
+/// `exp_t` can not hold, or an empty string. A lambda that just became a closure names the local that made it one
+/// (`Chunk.last_closure`).
+pub fn funcValueHint(c: *cy.Chunk, exp_t: *cy.Type, act_t: *cy.Type, node: *ast.Node, target: FuncTarget) ![]const u8 {
+    return funcValueHint2(c, exp_t, null, act_t, node, target);
+}
+
+/// `funcValueHint` for a parameter of an inline function type of a template (`f fn(T) -> %U`), written `spec_src`.
+pub fn funcTemplateArgHint(c: *cy.Chunk, spec_src: []const u8, act_t: *cy.Type, node: *ast.Node) ![]const u8 {
+    return funcValueHint2(c, null, spec_src, act_t, node, .param);
+}
+
+/// `funcValueHint` for a parameter of the type `exp_t` that infers template parameters, written `spec_src`
+/// (`f Func[fn(T) -> %U]`).
+pub fn funcTemplateParamHint(c: *cy.Chunk, exp_t: *cy.Type, spec_src: []const u8, act_t: *cy.Type, node: *ast.Node) ![]const u8 {
+    return funcValueHint2(c, exp_t, spec_src, act_t, node, .param);
+}
+
+/// The function type in a parameter spec: `fn(T) -> %U` of `Func[fn(T) -> %U]` or `OpaqueFunc[...]`, else the spec.
+fn funcSpecInner(spec_src: []const u8) []const u8 {
+    for ([_][]const u8{"Func[", "OpaqueFunc["}) |prefix| {
+        if (std.mem.startsWith(u8, spec_src, prefix) and std.mem.endsWith(u8, spec_src, "]")) {
+            return spec_src[prefix.len..spec_src.len - 1];
+        }
+    }
+    return spec_src;
+}
+
+fn funcValueHint2(c: *cy.Chunk, exp_t: ?*cy.Type, spec_src: ?[]const u8, act_t: *cy.Type, node: *ast.Node, target: FuncTarget) ![]const u8 {
+    if (act_t.kind() != .func) return "";
+    const act = act_t.cast(.func);
+    if (exp_t) |t| {
+        switch (t.kind()) {
+            .func_ptr => {
+                if (t.cast(.func_ptr).sig != act.sig) return "";
+            },
+            .func => {
+                const exp = t.cast(.func);
+                // A `Func` converts to an `OpaqueFunc`. Only a pinned closure does not fit a `Func`.
+                if (exp.sig != act.sig or exp.opaque_ or !act.opaque_) return "";
+            },
+            else => return "",
+        }
+    }
+    const alloc = c.alloc;
+    const sig_str = try c.sema.allocFuncSigStr(act.sig, true, c);
+    defer alloc.free(sig_str);
+    // A template parameter stays one: `Func[fn(int) -> int]` would drop `T` and `%U`.
+    const fn_src = if (spec_src) |src|
+        try alloc.dupe(u8, funcSpecInner(src))
+    else
+        try std.fmt.allocPrint(alloc, "fn{s}", .{sig_str});
+    defer alloc.free(fn_src);
+    const exp_name = if (exp_t) |t| try c.sema.allocTypeName(t) else try alloc.dupe(u8, spec_src orelse "a function type");
+    defer alloc.free(exp_name);
+
+    // `(|x| x + n)` is the lambda too.
+    var lambda_n = node;
+    while (lambda_n.type() == .group) lambda_n = lambda_n.cast(.group).child;
+    const capture: ?[]const u8 = if (c.last_closure == lambda_n and c.last_closure_capture.len > 0) c.last_closure_capture else null;
+    var why: []const u8 = undefined;
+    var fix: []const u8 = undefined;
+    if (act.opaque_) {
+        if (capture) |name| {
+            why = if (c.last_closure_pin_func)
+                try std.fmt.allocPrint(alloc, "The lambda captures the `OpaqueFunc` `{s}`, so it is a pinned closure too, which `{s}` can not hold.", .{name, exp_name})
+            else
+                try std.fmt.allocPrint(alloc, "The lambda captures the borrow `{s}`, so it is a pinned closure, which `{s}` can not hold.", .{name, exp_name});
+        } else {
+            why = try std.fmt.allocPrint(alloc, "An `OpaqueFunc` can hold a pinned closure, which `{s}` can not hold.", .{exp_name});
+        }
+        fix = switch (target) {
+            .param => try std.fmt.allocPrint(alloc, "Declare the parameter as `&OpaqueFunc[{s}]`.", .{fn_src}),
+            .value => if (capture != null and !c.last_closure_pin_func)
+                try std.fmt.allocPrint(alloc, "Pass it to a `&OpaqueFunc[{s}]` parameter, or capture a copy or a `^T` in place of the borrow.", .{fn_src})
+            else
+                try std.fmt.allocPrint(alloc, "Pass it to a `&OpaqueFunc[{s}]` parameter.", .{fn_src}),
+        };
+    } else {
+        why = if (capture) |name|
+            try std.fmt.allocPrint(alloc, "The lambda captures `{s}`, so it is a closure, which `{s}` can not hold.", .{name, exp_name})
+        else
+            try std.fmt.allocPrint(alloc, "A `Func` can hold a closure, which `{s}` can not hold.", .{exp_name});
+        fix = switch (target) {
+            .param => if (spec_src != null)
+                try std.fmt.allocPrint(alloc, "Declare the parameter as `&OpaqueFunc[{s}]`.", .{fn_src})
+            else
+                try std.fmt.allocPrint(alloc, "Declare the parameter as `Func[{s}]`, or `&OpaqueFunc[{s}]` if the function only calls it.", .{fn_src, fn_src}),
+            .value => try std.fmt.allocPrint(alloc, "Use the type `Func[{s}]` to hold it.", .{fn_src}),
+        };
+    }
+    defer alloc.free(why);
+    defer alloc.free(fix);
+    // A hint that does not fit is left out whole.
+    return std.fmt.bufPrint(&func_value_buf, " {s} {s}", .{why, fix}) catch "";
+}

@@ -66,9 +66,10 @@ pub fn panic(t: *Thread, err: cy.Value) !void {
         }
     }
     recordPanicTrace(t, cx) catch |trace_err| {
-        if (trace_err != error.OutOfMemory) return trace_err;
-        // The trace is a record of the panic. With no memory for it the panic goes on without one: the
-        // thread's heap still has to be released, or the objects of this run stay until the VM is destroyed.
+        // The trace is a record of the panic. With no memory for it, or a frame without a debug symbol, the panic goes
+        // on without one: its message is still reported, and the thread's heap still has to be released, or the
+        // objects of this run stay until the VM is destroyed.
+        logger.tracev("no panic trace: {}", .{trace_err});
         t.stack_trace.deinit(t.alloc);
         t.compact_trace.clearAndFree(t.alloc);
     };
@@ -77,9 +78,15 @@ pub fn panic(t: *Thread, err: cy.Value) !void {
     t.exitFibers();
 
     _ = try freeHeapPages(t);
+    // The frames that hold the borrow marks are gone without the `@deinit` of their marks. A host can use the thread
+    // again, and the mark of a map lookup (`core.zig` `mapScans`) would hold for every later statement.
+    t.borrow_marks.clearRetainingCapacity();
+    // The values that the host cleanups stand in for are gone without their `@deinit`. A spawned thread runs only
+    // its own: the other threads still hold theirs (N-59).
     if (t == t.c.vm.main_thread) {
-        // The values that the host cleanups stand in for are gone without their `@deinit`.
         t.c.vm.runCleanups();
+    } else {
+        t.c.vm.runThreadCleanups(t);
     }
     // Nothing is left on the heap. Give back the pages it grew to, so that a heap that ran into the memory
     // limit starts the next eval empty.
@@ -403,6 +410,8 @@ pub const ThreadC = extern struct {
     panic_payload: u64,
     panic_type: u8,
     host_alloc_failed: u8,
+    /// Mirrors `check_globals` of `Thread` in `vm.h`.
+    check_globals: u8,
 
     trace: *vmc.TraceInfo,
     trace_pc: [*]cy.Inst,
@@ -430,6 +439,8 @@ pub const BorrowMark = struct {
     ex: bool,
     /// Whether a local keeps the borrow (`r := &a.*[0]`), not a call or a loop.
     local: bool,
+    /// Holds only while a map of the thread looks for an entry (`core.zig` `mapScans`).
+    entry: bool = false,
     /// The source text of the place, a string literal of the program.
     what: []const u8,
 };
@@ -510,6 +521,7 @@ pub const Thread = struct {
                 .panic_payload = undefined,
                 .panic_type = vmc.PANIC_NONE,
                 .host_alloc_failed = 0,
+                .check_globals = @intFromBool(id != 0),
                 .trace = undefined,
                 .trace_pc = undefined,
                 .trace_fp = undefined,
@@ -544,6 +556,11 @@ pub const Thread = struct {
     }
 
     pub fn deinit(self: *Thread, reset: bool) void {
+        // A cleanup that the thread registered and did not remove stands for a value that another thread may hold:
+        // a user `@send` can make a `File` or a `Trap` on this thread for the thread that it sends to. The cleanup
+        // becomes the VM's, which runs it at a panic of the main thread or its own end. Kept with this thread, it
+        // would be run by a panic of the next thread at its address.
+        if (self != self.c.vm.main_thread) self.c.vm.disownThreadCleanups(self);
         self.free_panic();
         self.heap.deinit(reset);
         self.stack_trace.deinit(self.alloc);
@@ -914,8 +931,9 @@ pub const Thread = struct {
         } else {
             self.unwinding = true;
         }
+        // Also after an error: a host that uses the VM again would abort at its next panic (N-143).
+        defer self.unwinding = false;
         try @call(.never_inline, cy.thread.panic, .{ self, Value.initRaw(self.c.panic_payload) });
-        self.unwinding = false;
         return error.Panic;
     }
 

@@ -511,6 +511,8 @@ pub const StmtCtx = struct {
 
 // NOTE: This should only be inserted once since the main block will be wrapped in a main function.
 pub fn sema_program_deinit(c: *cy.Chunk) !void {
+    // The next input of a session can use the globals of this one, like the main locals. `VM.deinit` sweeps both.
+    if (c.vm.config.persist_main) return;
     try sema_expr.semaNop(c, "program end.", c.ast.null_node);
     // Run static deinit for main func.
     const func = c.sym.getMod().getSym("@program_deinit").?.cast(.func).first;
@@ -1168,6 +1170,8 @@ pub const Sema = struct {
     /// `@borrow_mark` and `@borrow_check` of the runtime exclusivity check (`sema_alias.zig`).
     borrow_mark_fn: *cy.Func = undefined,
     borrow_check_fn: *cy.Func = undefined,
+    /// `@global_end`, called before a global is deinitialized at the end of the program.
+    global_end_fn: *cy.Func = undefined,
     panic_fn: *cy.Func = undefined,
     panic_unwrap_error_fn: *cy.Func = undefined,
     /// `@range_step`, which checks the step of `for (a..b).step_by(k)`.

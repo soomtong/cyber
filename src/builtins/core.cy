@@ -592,7 +592,7 @@ fn Raw[] :: @init(x %T) -> Self:
                 #else:
                     return @zext(Self, x)
             #else:
-                meta.error('Unsupported: ' + type.name(T))
+                meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 fn Raw[] :: decode(data &[Bits/8]byte) -> Self:
     return Self.decode(data, .little)
@@ -769,7 +769,7 @@ fn Int[] :: @init(x %T) -> Self:
             #case .enum:
                 return Self(@enumToInt(x))
             #else:
-                meta.error('Unsupported: ' + type.name(T))
+                meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 fn Int[] :: unsigned(x %T) -> Self:
     #if T == bool:
@@ -794,7 +794,7 @@ fn Int[] :: unsigned(x %T) -> Self:
                 #else:
                     return @zext(Self, x)
             #else:
-                meta.error('Unsupported: ' + type.name(T))
+                meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 --| The errors of `int.parse`: a byte that is not a digit of the base (or an empty string), and a number that does
 --| not fit the integer type.
@@ -1079,7 +1079,7 @@ fn Float[] :: @init(x %T) -> Self:
         #else:
             return atof32(x)
     #else:
-        meta.unsupported()
+        meta.error('Can not convert `' + type.name(T) + '` to `' + type.name(Self) + '`.')
 
 --| Reads a decimal number such as `'1.5'`, `'-2'`, `'1e3'`, `'inf'` or `'nan'`. Unlike `float(s)`, which gives 0 for a
 --| string that is not a number, returns `error.InvalidCharacter`. Spaces around the number are not allowed.
@@ -1647,6 +1647,34 @@ fn Slice[] :: @init(n int, val T) -> Self:
         _len   = n,
         header = n,
     }
+
+--| An empty `Slice` with room for `cap` elements, for a list literal too large for a function frame. The compiler
+--| adds its elements with `@lit_push`.
+fn Slice[] :: @lit_new(cap int) -> Self:
+    buf := new_slice_buffer(T, cap)
+    elems_ptr := slice_buffer_elems(T, @unsafeCast(Ptr[RawBuffer[byte]], buf))
+    return {
+        buf    = move buf,
+        ptr    = elems_ptr,
+        _len   = 0,
+        header = cap,
+    }
+
+--| Adds the next element of a large literal into the room that `@lit_new` made.
+fn (&&Slice[]) @lit_push(val T):
+    @ptr_init(self.ptr + self._len, val)
+    self._len += 1
+    #if type.managed(T):
+        (as[Ptr[int]] self.ptr)[-1] = self._len
+
+--| Moves the next part of a large literal into the room that `@lit_new` made. The compiler does not destruct the
+--| part after.
+fn (&&Slice[]) @lit_push_span(span [&]T):
+    n := self._len + span.length
+    @memcpy(as (self.ptr + self._len), as span.base, type.size(T) * span.length)
+    self._len = n
+    #if type.managed(T):
+        (as[Ptr[int]] self.ptr)[-1] = n
 
 fn (&Slice[]) @deinit():
     #if type.managed(T):
@@ -3525,11 +3553,22 @@ fn (&Map[]) @index(key K) -> V:
     return self.base.@index(key)
 
 fn (scope &Map[]) @index_addr(key K) -> scope &V:
-    return self.base.@index_addr(key)
+    #if type.drops_script(K):
+        return self.base.@index_addr(move key)
+    #else:
+        return self.base.@index_addr(key)
 
 --| Returns the value of `key`, after mapping `key` to `val` when it is not in the map yet.
 fn (scope &&Map[]) get_or_put(key K, val V) -> scope &&V:
-    return self.base.get_or_put(key, val)
+    #if type.drops_script(K):
+        #if type.drops_script(V):
+            return self.base.get_or_put(move key, move val)
+        #else:
+            return self.base.get_or_put(move key, val)
+    #else type.drops_script(V):
+        return self.base.get_or_put(key, move val)
+    #else:
+        return self.base.get_or_put(key, val)
 
 fn (&&Map[]) @set_index(key K, val V):
     self.base.set(key, val)
@@ -3742,17 +3781,30 @@ fn (&HashMap[]) @index(key K) -> V:
     return self.vals[slot]
 
 fn (scope &HashMap[]) @index_addr(key K) -> scope &V:
+    #if type.runs_script(HashMap[K, bool, HASH, EQ]):
+        _scan := @mark_map_scan()
     slot := self.find_slot(key)
     if slot == -1:
         panic('MissingKey')
+    #if type.drops_script(K):
+        -- Its `@deinit` can change the map: it runs before `_scan` ends.
+        _key := move key
     return @scope_ptr_to_borrow('self', *self.vals[slot])
 
 --| Returns the value of `key`, after mapping `key` to `val` when it is not in the map yet.
 fn (scope &&HashMap[]) get_or_put(key K, val V) -> scope &&V:
+    #if type.runs_script(Self):
+        _scan := @mark_map_scan()
     slot := self.find_slot(key)
     if slot == -1:
         self.set(key, val)
         slot = self.find_slot(key)
+    else:
+        #if type.drops_script(V):
+            -- Its `@deinit` can change the map: it runs here, while the marks of the map hold.
+            _dropped := move val
+    #if type.drops_script(K):
+        _key := move key
     return @scope_ptr_to_ex_borrow('self', *self.vals[slot])
 
 fn (&&HashMap[]) @set_index(key K, val V):
@@ -4207,7 +4259,7 @@ fn @eq(a &%T, b &T) -> bool:
             return a.* == b.*
 
         #else:
-            meta.error('Unsupported: ' + type.name(T))
+            meta.error('`' + type.name(T) + '` has no `==` operator.')
 
 --| Marked unsafe to allow copying borrow containers.
 #[bind, unsafe]
@@ -5119,6 +5171,8 @@ fn str :: @init(x %T) -> str:
         #else str_through_span(T):
             -- `str(a)` of an `Array[byte]` that `#[view]` borrowed.
             return str(x.*[..])
+        #else T == never:
+            meta.error('Can not convert `never` to `str`.')
         #else:
             meta.error('Can not convert `' + type.name(T) + '` to `str`. Interpolate it in a string for the text that `print` shows, or declare the type `with Display` and give it a `text()` method.')
 
@@ -6344,6 +6398,25 @@ type Range:
     start int
     end   int
 
+--| The range within a length `n`, for an index operator that takes a `Range` (`m[0..2, j]`). An end of `int.max`,
+--| from a range index without an end (`m[1.., j]`, `m[.., j]`), becomes `n`. A start or an end past `n` panics with
+--| 'Out of bounds index: ...', and an end before the start panics with 'InvalidArgument', as a slice does.
+--| ```cy
+--| r := (2..int.max).within(5)
+--| print(r.end)    --> 5
+--| ```
+fn (Range) within(n int) -> Range:
+    var end int = self.end
+    if end == int.max:
+        end = n
+    if self.start.ugt(n):
+        panic_oob(self.start)
+    if end.ugt(n):
+        panic_oob(end)
+    if end < self.start:
+        panic('InvalidArgument')
+    return {start=self.start, end=end}
+
 --| Returns every `k`th value of the range: `start`, `start + k`, `start + 2*k` and so on while below `end`.
 --| `k` below 1 panics. In a `for` header, `(a..b).step_by(k)` also takes `..=`, `..>` and `..>=`, and a constant
 --| `k` below 1 is a compile error there.
@@ -7334,9 +7407,10 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 
 -- The runtime exclusivity check of places reached through a global or a reference (`docs/decisions/
 -- project_alias_exclusivity.md`). The compiler adds the calls.
-#[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str) -> int
+#[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str, entry bool) -> int
 #[bind] fn @borrow_pop(id int)
 #[bind] fn @borrow_check(addr int, size int, what str)
+#[bind] fn @global_end(sym int)
 
 -- A place borrowed by a call, a loop or a local, held by a hidden local until it ends.
 -type BorrowMark_:
@@ -7346,8 +7420,12 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 fn (&BorrowMark_) @deinit():
     @borrow_pop(self.id)
 
--fn @borrow_mark(addr int, size int, ex bool, local bool, what str) -> BorrowMark_:
-    return {id=@borrow_push(addr, size, ex, local, what)}
+-fn @borrow_mark(addr int, size int, ex bool, local bool, what str, entry bool) -> BorrowMark_:
+    return {id=@borrow_push(addr, size, ex, local, what, entry)}
+
+-- Held while a map looks for an entry with a `hash` or `==` of the program: the marks with `entry` hold meanwhile.
+-fn @mark_map_scan() -> BorrowMark_:
+    return {id=@borrow_push(0, 0, false, false, '', false)}
 
 -- Duration. The type of `time`, kept here so that a module that does not load `time` can take one, as
 -- `os.Trap.wait` does: `time` adds 1.6 ms to the start of a script that uses `os`. The functions that make a

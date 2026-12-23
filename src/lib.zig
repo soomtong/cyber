@@ -103,7 +103,11 @@ export fn cl_thread_interrupted(t: *cy.Thread) bool {
 }
 
 export fn cl_vm_add_cleanup(vm: *cy.VM, func: C.CleanupFn, ctx: ?*anyopaque) u64 {
-    return vm.addCleanup(func, ctx) catch 0;
+    return vm.addCleanup(func, ctx, null) catch 0;
+}
+
+export fn cl_thread_add_cleanup(t: *cy.Thread, func: C.CleanupFn, ctx: ?*anyopaque) u64 {
+    return t.c.vm.addCleanup(func, ctx, t) catch 0;
 }
 
 export fn cl_vm_remove_cleanup(vm: *cy.VM, id: u64) void {

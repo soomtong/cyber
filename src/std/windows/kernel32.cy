@@ -199,6 +199,16 @@ fn GetFileInformationByHandle(hFile HANDLE, lpFileInformation Ptr[BY_HANDLE_FILE
 #[extern]
 fn GetCurrentProcessId() -> DWORD
 
+--| A pseudo handle of this process. It needs no `CloseHandle`.
+#[extern]
+fn GetCurrentProcess() -> HANDLE
+
+const DUPLICATE_SAME_ACCESS = DWORD(2)
+
+#[extern]
+fn DuplicateHandle(hSourceProcessHandle HANDLE, hSourceHandle HANDLE, hTargetProcessHandle HANDLE,
+                   lpTargetHandle Ptr[HANDLE], dwDesiredAccess DWORD, bInheritHandle BOOL, dwOptions DWORD) -> BOOL
+
 const HANDLE_FLAG_INHERIT = DWORD(1)
 
 #[extern]

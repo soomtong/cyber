@@ -13,11 +13,11 @@ tags:
 
 # 02. 심볼 · 모듈 · 타입 시스템
 
-> 기준: Cyber 0.5.10, 커밋 `c2e4dbd0`("Release 0.5.10"). 소스 위치는 모두 이 커밋 기준이다.
-> 대상 소스: `src/sym.zig`, `src/module.zig`, `src/chunk.zig`, `src/compiler.zig`(선언 처리 부분), `src/types.zig`, `src/sema_type.zig`, `src/template.zig`, `src/sema_resolve.zig`, `src/sema_err.zig`, `src/builtins/core.cy` · `core.zig`(타입 선언과 생성 함수).
-> 설계 근거: `docs/decisions/project_error_sets.md`, `project_branded_types.md`, `project_display_trait.md`, `project_enum_traits.md`, `project_symbol_visibility.md`, `project_template_const_params.md`, `project_type_const_members.md`, `project_number_operands.md`, `project_startup_compile_cost.md`.
+> 기준: Cyber 0.5.13, 커밋 `adade453`("Release 0.5.13", 2026-12-22). 소스 위치는 모두 이 커밋 기준이다. 앞 판은 0.5.10(`c2e4dbd0`) 기준이었다.
+> 대상 소스: `src/sym.zig`, `src/module.zig`, `src/chunk.zig`, `src/compiler.zig`(선언 처리 부분), `src/types.zig`, `src/sema_type.zig`, `src/template.zig`, `src/sema_resolve.zig`, `src/sema_err.zig`, `src/builtins/core.cy` · `core.zig`(타입 선언과 생성 함수), `src/mir_bc.zig` · `src/bc_emit.zig`(error set 검사 명령과 패딩 0 채우기를 내는 자리).
+> 설계 근거: `docs/decisions/project_error_sets.md`, `project_branded_types.md`, `project_display_trait.md`, `project_enum_traits.md`, `project_symbol_visibility.md`, `project_template_const_params.md`, `project_type_const_members.md`, `project_number_operands.md`, `project_startup_compile_cost.md`, `project_const_span.md`.
 > 선행: [00 언어 투어](00-language-tour.md), [01 파이프라인과 프런트엔드](01-pipeline-front-end.md). 후행: [03 의미 분석과 IR](03-sema-and-ir.md).
-> 실험: 6절의 모든 예제는 `c2e4dbd0`에서 ReleaseSafe로 빌드한 macOS aarch64 바이너리와 Linux aarch64(musl 정적) 바이너리 두 개로 실행했다(`--version`은 둘 다 `Cyber 0.5.10-DEV build-0-local`). 출력 속 경로는 파일 이름만 남겼다.
+> 실험: 6절의 모든 예제는 `adade453`에서 ReleaseSafe로 빌드한 macOS aarch64 바이너리로 다시 실행했다(`--version`은 `Cyber 0.5.13-DEV build-0-local`). "0.5.10에서는 이랬다"는 비교는 `c2e4dbd0`의 ReleaseSafe 바이너리로 확인한 것만 적었다. Linux aarch64(musl 정적) 바이너리로는 6.1 · 6.2 · 6.3 · 6.11 · 6.13의 여섯 예제만 다시 돌렸다(6절 머리). 출력 속 경로는 파일 이름만 남겼다. 회귀 시험을 근거로 든 곳은 `adade453`의 behavior 시험 1739개와 lib 시험 214개가 모두 통과한 것을 확인하고 적었다.
 
 ## 1. 한줄 요약
 
@@ -38,7 +38,7 @@ Cyber의 답은 대체로 "sema 한 번의 전진 통과로 끝나는 더 작은
 
 ### 3.1 sum type, Option, Result
 
-sum type / tagged union은 Hoare가 "Notes on Data Structuring"(Structured Programming, 1972)에서 discriminated union으로 정리했고, Hope(Burstall · MacQueen · Sannella, 1980)와 ML이 product와 sum으로 조립하는 algebraic data type과 pattern matching으로 발전시켰다. Option은 ML의 `option`, Haskell의 `Maybe`이고, null 참조의 대안이라는 동기는 Hoare의 2009년 QCon 강연 "Null References: The Billion Dollar Mistake"가 대중화했다. Result / error union은 ML · Haskell의 `Either`, Rust의 `Result<T, E>`와 `?`(RFC 243), Zig의 `E!T`로 이어진다. Cyber는 `choice`(payload 있는 enum)를 일반 sum type으로 두고, `?T`와 `!T`를 core 템플릿 `Option[T]`, `Result[T, E]`의 인스턴스로 만들었다(`src/builtins/core.cy:5969`, `:5949`). 별도의 pattern matching 언어는 없고 `switch` + case 캡처가 그 자리다.
+sum type / tagged union은 Hoare가 "Notes on Data Structuring"(Structured Programming, 1972)에서 discriminated union으로 정리했고, Hope(Burstall · MacQueen · Sannella, 1980)와 ML이 product와 sum으로 조립하는 algebraic data type과 pattern matching으로 발전시켰다. Option은 ML의 `option`, Haskell의 `Maybe`이고, null 참조의 대안이라는 동기는 Hoare의 2009년 QCon 강연 "Null References: The Billion Dollar Mistake"가 대중화했다. Result / error union은 ML · Haskell의 `Either`, Rust의 `Result<T, E>`와 `?`(RFC 243), Zig의 `E!T`로 이어진다. Cyber는 `choice`(payload 있는 enum)를 일반 sum type으로 두고, `?T`와 `!T`를 core 템플릿 `Option[T]`, `Result[T, E]`의 인스턴스로 만들었다(`src/builtins/core.cy:6454`, `:6434`). 별도의 pattern matching 언어는 없고 `switch` + case 캡처가 그 자리다.
 
 ### 3.2 오류 타입의 세 계보
 
@@ -56,7 +56,7 @@ Cyber는 newtype을 새 타입 종류가 아니라 "이름 없는 필드 하나�
 
 ### 3.4 trait, type class, existential
 
-type class(Wadler & Blott, "How to Make Ad-hoc Polymorphism Less Ad Hoc", POPL 1989)는 타입에 따른 ad-hoc 다형성을 사전(dictionary) 전달로 구현했고, traits(Schärli · Ducasse · Nierstrasz · Black, ECOOP 2003)는 클래스에 섞어 넣는 메서드 묶음이었다. Rust trait은 이 둘의 혼성이다. 동적 dispatch 값의 타입 이론적 바탕은 existential type(Mitchell & Plotkin, "Abstract Types Have Existential Type", TOPLAS 1988)이고, 구현은 Simula · C++ 전통의 vtable이다. Cyber의 `^Dyn[T]` · `&Dyn[T]`는 Rust의 `&dyn Trait`(인스턴스 포인터 + vtable 포인터)처럼 두 워드의 fat pointer다. 워드 순서와 내용은 다르다: 첫 워드가 vtable 포인터가 아니라 VM의 vtable 표 인덱스이고 둘째가 데이터 포인터다(`Trait` 명령, `src/vm.c:1345`; `zCallTrait`가 `vm.vtables.items[...]`로 찾는다, `src/vm.zig:1105`). trait 구현은 `with Trait`로 선언해야 하는 nominal 방식이고, Go `interface`의 structural 만족과 반대다.
+type class(Wadler & Blott, "How to Make Ad-hoc Polymorphism Less Ad Hoc", POPL 1989)는 타입에 따른 ad-hoc 다형성을 사전(dictionary) 전달로 구현했고, traits(Schärli · Ducasse · Nierstrasz · Black, ECOOP 2003)는 클래스에 섞어 넣는 메서드 묶음이었다. Rust trait은 이 둘의 혼성이다. 동적 dispatch 값의 타입 이론적 바탕은 existential type(Mitchell & Plotkin, "Abstract Types Have Existential Type", TOPLAS 1988)이고, 구현은 Simula · C++ 전통의 vtable이다. Cyber의 `^Dyn[T]` · `&Dyn[T]`는 Rust의 `&dyn Trait`(인스턴스 포인터 + vtable 포인터)처럼 두 워드의 fat pointer다. 워드 순서와 내용은 다르다: 첫 워드가 vtable 포인터가 아니라 VM의 vtable 표 인덱스이고 둘째가 데이터 포인터다(`Trait` 명령, `src/vm.c:1343`; `zCallTrait`가 `vm.vtables.items[...]`로 찾는다, `src/vm.zig:1155`). trait 구현은 `with Trait`로 선언해야 하는 nominal 방식이고, Go `interface`의 structural 만족과 반대다.
 
 ### 3.5 parametric polymorphism과 구현 전략
 
@@ -78,9 +78,9 @@ soundness는 Milner(1978)의 "well-typed programs cannot go wrong", Wright & Fel
 
 ### 4.1 심볼 · Chunk · Module
 
-모든 이름 있는 것은 `Sym` 머리를 공유한다(`src/sym.zig:47`). `extern struct`이고 필드는 `parent`, `type: SymType`, 16비트 `metadata`, 이름 포인터와 길이다. C 쪽 `vmc.SemaSym`과 레이아웃이 같아야 해서 파일 끝 테스트가 `@offsetOf`를 비교한다(`src/sym.zig:1869` 부근). `SymType`은 21종이다(`src/sym.zig:16`): `userVar` · `const_` · `hostVar` · `extern_var` · `func` · `type` · `use_alias` · `type_alias` · `type_const` · `chunk` · `enum_case` · `choice_case` · `union_case` · `func_template` · `template` · `variant_func` · `variant_member` · `field` 등. `metadata`는 `resolving`(해석 순환 감지), `private`, 패딩 14비트다(`src/sym.zig:427`).
+모든 이름 있는 것은 `Sym` 머리를 공유한다(`src/sym.zig:47`). `extern struct`이고 필드는 `parent`, `type: SymType`, 16비트 `metadata`, 이름 포인터와 길이다. C 쪽 `vmc.SemaSym`과 레이아웃이 같아야 해서 파일 끝 테스트가 `@offsetOf`를 비교한다(`src/sym.zig:1865` 부근). `SymType`은 21종이다(`src/sym.zig:16`): `userVar` · `const_` · `hostVar` · `extern_var` · `func` · `type` · `use_alias` · `type_alias` · `type_const` · `chunk` · `enum_case` · `choice_case` · `union_case` · `func_template` · `template` · `variant_func` · `variant_member` · `field` 등. `metadata`는 `resolving`(해석 순환 감지), `private`, 패딩 14비트다(`src/sym.zig:427`).
 
-함수는 두 겹이다. 이름은 `FuncSym` 하나(`src/sym.zig:547`), 같은 이름의 선언마다 `Func`(`src/sym.zig:980`)가 `next`로 이어진다. `Func.type`은 `FuncKind`(`src/sym.zig:899`)로, `unresolved`에서 시작해 `userFunc` · `hostFunc` · `trait` · `extern_` · `generic`(`%T`가 있는 함수) 등으로 정해진다. `FuncInfo`(`src/sym.zig:923`)에는 0.5.10의 `reached`(IR이 이 함수를 가리킴, lazy body의 근거)와 `body_failed`(세션 컴파일에서 인스턴스 본문 실패) 같은 비트가 늘었다.
+함수는 두 겹이다. 이름은 `FuncSym` 하나(`src/sym.zig:547`), 같은 이름의 선언마다 `Func`(`src/sym.zig:980`)가 `next`로 이어진다. `Func.type`은 `FuncKind`(`src/sym.zig:899`)로, `unresolved`에서 시작해 `userFunc` · `hostFunc` · `trait` · `extern_` · `generic`(`%T`가 있는 함수) 등으로 정해진다. `FuncInfo`(`src/sym.zig:923`)에는 0.5.10의 `reached`(`:972`, IR이 이 함수를 가리킴, lazy body의 근거)와 `body_failed`(`:965`, 세션 컴파일에서 인스턴스 본문 실패) 같은 비트가 늘었다.
 
 `Module`은 `symMap`(이름 → Sym)과 `overloadedFuncMap`((FuncSym, FuncSig) → Func)뿐이다(`src/module.zig:25`). 파일 하나가 `Chunk`이고 그 chunk Sym의 `mod`가 모듈이다. 타입 · 템플릿도 각자 `mod`를 가져서 필드 · case · 메서드 · 타입 이름 공간 상수가 같은 `symMap` 조회로 풀린다. 이름 공간은 트리 하나다. 등록은 `addUniqueSym`(`src/module.zig:100`) 한 곳을 지나고 중복은 `reportDupSym`(`:83`)이 두 위치를 보고한다. 오버로드 유일성은 `isFuncUnique`(`:59`)가 (FuncSym, FuncSig) 키로 본다. 0.4.4(F-21)부터 파라미터가 같고 반환만 다른 선언은 오류다.
 
@@ -88,7 +88,7 @@ soundness는 Milner(1978)의 "well-typed programs cannot go wrong", Wright & Fel
 
 ### 4.2 이름 조회
 
-식별자 조회는 `getResolvedName`(`src/sema_resolve.zig:1189`)이고 순서는 이렇다.
+식별자 조회는 `getResolvedName`(`src/sema_resolve.zig:1246`)이고 순서는 이렇다.
 
 ```
 1. 현재 ResolveContext의 컴파일 타임 파라미터(template T, N). 값이 Any이면 error.FoundDependentType
@@ -96,68 +96,68 @@ soundness는 Milner(1978)의 "well-typed programs cannot go wrong", Wright & Fel
 3. 템플릿 인스턴스의 파라미터: 함수의 instance, default method면 그 trait의 instance, 부모 심볼 사슬
 4. "Self"
 5. 조회 문맥 chunk의 모듈(c.getResolvedSym). use 별칭도 여기 있다
-6. fallback_modules를 뒤에서 앞으로(core가 항상 들어 있음, src/compiler.zig:2045)
+6. fallback_modules를 뒤에서 앞으로(core가 항상 들어 있음, src/compiler.zig:2126)
 7. resolve_name_fn(임베딩 API의 이름 조회 훅)
 ```
 
 조회 기준은 호출한 곳이 아니라 `ctx.chunk`(선언된 곳의 chunk)다. 사용자가 `Array`를 새로 선언해도 core 내부 코드의 `Array`는 영향을 받지 않는다. core가 prelude 장치 없이 "마지막 fallback 모듈"인 것이 `print` · `Map` · `str`을 import 없이 쓰는 이유의 전부다. 사용자 파일의 `fn print(x int)`는 core의 `print` 오버로드와 합쳐지지 않고 통째로 가린다(오버로드는 모듈 경계를 넘지 않는다).
 
-템플릿 인스턴스의 메서드는 조회할 때 처음 만들어진다. `getResolvedSym2`가 인스턴스 모듈에서 이름을 못 찾으면 템플릿의 `variant_func`를 찾아 그 자리에서 예약 · 해석한다(`src/module.zig:890`, 주석 "Lazily load instance sym."). enum은 선언하지 않은 `E.cases()` 같은 함수를 core의 `EnumFns[E]` 인스턴스에서 빌려 온다(같은 함수 끝부분).
+템플릿 인스턴스의 메서드는 조회할 때 처음 만들어진다. `getResolvedSym2`가 인스턴스 모듈에서 이름을 못 찾으면 템플릿의 `variant_func`를 찾아 그 자리에서 예약 · 해석한다(`src/module.zig:905`, 주석 "Lazily load instance sym."). enum은 선언하지 않은 `E.cases()` 같은 함수를 core의 `EnumFns[E]` 인스턴스에서 빌려 온다(같은 함수 끝부분).
 
 ### 4.3 가시성 `-`와 모듈 경계
 
-`-`를 붙인 선언은 그 모듈 안에서만 보인다. 0.4.2까지는 파서만 이 표시를 읽고 함수 · 필드 · 변수에서는 강제하지 않았다(옛 02장의 재현). 2026-11-09 `2646638d`(F-30)부터 `module.reserve*` · `declareField` · `reserveTypeSym`이 `hidden`을 `Sym.metadata.private`로 옮기고, 조회가 `check_sym_visible`(`src/module.zig:829`)로 막는다. 판정 `is_sym_visible`(`:813`)은 "접근 노드의 chunk가 선언 chunk와 같은 모듈인가"다. 현재 chunk(`c`)가 아니라 노드의 chunk를 보는 이유는, core 템플릿 본문이 사용자 타입으로 확장될 때 그 본문 안의 core `-fn` 호출을 계속 허용해야 하기 때문이다(`project_symbol_visibility.md`). `use` 별칭은 언제나 private이지만 별칭 자체가 아니라 경로로 통과한다(`libc.macos.Stat`).
+`-`를 붙인 선언은 그 모듈 안에서만 보인다. 0.4.2까지는 파서만 이 표시를 읽고 함수 · 필드 · 변수에서는 강제하지 않았다(옛 02장의 재현). 2026-11-09 `2646638d`(F-30)부터 `module.reserve*` · `declareField` · `reserveTypeSym`이 `hidden`을 `Sym.metadata.private`로 옮기고, 조회가 `check_sym_visible`(`src/module.zig:844`)로 막는다. 판정 `is_sym_visible`(`:828`)은 "접근 노드의 chunk가 선언 chunk와 같은 모듈인가"다. 현재 chunk(`c`)가 아니라 노드의 chunk를 보는 이유는, core 템플릿 본문이 사용자 타입으로 확장될 때 그 본문 안의 core `-fn` 호출을 계속 허용해야 하기 때문이다(`project_symbol_visibility.md`). `use` 별칭은 언제나 private이지만 별칭 자체가 아니라 경로로 통과한다(`libc.macos.Stat`).
 
 newtype의 private 필드 `type Email(-str)`은 이 장치 위에 선다. 다른 모듈은 `Email{...}`로 만들 수도 `.0`으로 읽을 수도 없고 그 모듈의 생성 함수(`Email.parse`)만 쓴다(6.9 실험). 0.5.4에서 위치 인자 초기화로 private 필드를 채우던 구멍(F-237)을 막았다. core의 `str(x)` · `int(x)` 변환도 private 필드는 언제나 거부한다: core는 호출한 모듈을 모르기 때문이다.
 
-다형성의 경계 `#`과 `@`는 이름 규칙이다. `#`은 컴파일 타임 문맥(`#if`, `#for`, `#{...}`, `#fn`)이고 `@`로 시작하는 이름은 컴파일러와 런타임이 이름으로 부르는 훅(`@init`, `@deinit`, `@copy`, `@destruct`, `@predicate`)이다. 후자는 IR이 이름으로 가리키지 않으므로 lazy body 판정에서 언제나 본문 검사 대상이다(`compiler.needsBody`, `src/compiler.zig:1386`).
+다형성의 경계 `#`과 `@`는 이름 규칙이다. `#`은 컴파일 타임 문맥(`#if`, `#for`, `#{...}`, `#fn`)이고 `@`로 시작하는 이름은 컴파일러와 런타임이 이름으로 부르는 훅(`@init`, `@deinit`, `@copy`, `@destruct`, `@predicate`)이다. 후자는 IR이 이름으로 가리키지 않으므로 lazy body 판정에서 언제나 본문 검사 대상이다(`compiler.needsBody`, `src/compiler.zig:1465`).
 
 ### 4.4 reserve와 resolve, 그리고 본문 검사의 지연
 
-컴파일 지휘는 `compileInner`(`src/compiler.zig:902`)다. 선언 쪽 단계만 추리면:
+컴파일 지휘는 `compileInner`(`src/compiler.zig:985`)다. 선언 쪽 단계만 추리면:
 
 ```
-reserveCoreTypes        builtin 타입 id를 고정 순서로 예약 (src/compiler.zig:2225)
-loadBuiltinChunk(core)  (:1802)
-loadChunk(c)            파싱 + reserveChunkSyms + core를 fallback에 추가 (:2000, :2118, :2045)
-resolveChunkSyms(c)     타입 레이아웃 · 함수 시그니처 고정점 반복 (:2326, resolveSym :2272)
-sema_program(main)      main 본문부터. 템플릿 대부분이 여기서 확장 (:1072)
-performChunkSema        각 chunk의 함수 본문 (:1076, :1253)
-resolveImplFuncs        with Trait 구현 검사 · vtable 원본 (:1096, :2579)
-semaReachedFuncs        lazy body 중 도달한 것 (:1106, :1406)
+reserveCoreTypes        builtin 타입 id를 고정 순서로 예약 (src/compiler.zig:998, 정의 :2306)
+loadBuiltinChunk(core)  (:1090, 정의 :1881)
+loadChunk(c)            파싱 + reserveChunkSyms + core를 fallback에 추가 (:1107, 정의 :2081, :2199, :2126)
+resolveChunkSyms(c)     타입 레이아웃 · 함수 시그니처 고정점 반복 (:1108, 정의 :2407, resolveSym :2353)
+sema_program(main)      main 본문부터. 템플릿 대부분이 여기서 확장 (:1159, 오류 복구 모드는 :1151)
+performChunkSema        각 chunk의 함수 본문 (:1165, 정의 :1332)
+resolveImplFuncs        with Trait 구현 검사 · vtable 원본 (:1186, 정의 :2669)
+semaReachedFuncs        lazy body 중 도달한 것 (:1193, 정의 :1485)
 ```
 
-`reserveChunkSyms`는 AST 최상위를 한 번 훑으며 껍데기 심볼과 타입 id만 만든다. `resolveChunkSyms`는 `c.syms`와 `c.funcs`를 인덱스 루프로 돌며, 해석이 새 심볼(필드, 템플릿 인스턴스, lambda)을 덧붙이면 다시 도는 고정점 반복이다. 이 분리로 선언 순서 독립(6.1의 `main`이 맨 위인 파일)과 `?^B` · `?^A` 상호 재귀가 된다. 값으로 서로를 담는 순환은 `Struct.resolving_struct`로 감지해 'Structs can not contain a circular dependency.'로 막는다(`src/sema_type.zig:303`). TypeScript의 binder → checker와 모양이 같지만, checker가 지연 계산인 TS와 달리 비템플릿 선언은 전부 즉시 해석한다.
+`reserveChunkSyms`는 AST 최상위를 한 번 훑으며 껍데기 심볼과 타입 id만 만든다. `resolveChunkSyms`는 `c.syms`와 `c.funcs`를 인덱스 루프로 돌며, 해석이 새 심볼(필드, 템플릿 인스턴스, lambda)을 덧붙이면 다시 도는 고정점 반복이다. 이 분리로 선언 순서 독립(6.1의 `main`이 맨 위인 파일)과 `?^B` · `?^A` 상호 재귀가 된다. 값으로 서로를 담는 순환은 `Struct.resolving_struct`로 감지해 'Structs can not contain a circular dependency.'로 막는다(`src/sema_type.zig:305`). TypeScript의 binder → checker와 모양이 같지만, checker가 지연 계산인 TS와 달리 비템플릿 선언은 전부 즉시 해석한다.
 
-본문 검사가 언제 일어나는지는 0.5.10에서 바뀌었고, 대상마다 다르다(코드 판독 + 6.10 실행 확인).
+본문 검사가 언제 일어나는지는 0.5.10에서 바뀌었고, 대상마다 다르다(코드 판독 + 6.10 실행 확인). 0.5.11 ~ 0.5.13은 이 표를 바꾸지 않았다.
 
 | 대상 | 검사 시점 | 근거 |
 |---|---|---|
-| 사용자 스크립트 · 사용자 모듈의 보통 함수 본문 | 호출 여부와 무관하게 언제나 | `needsBody`가 `lazy_bodies`가 아닌 chunk에 참(`src/compiler.zig:1390`), 6.10 `lazy_user.cy` |
-| core · 표준 모듈의 함수 본문 | IR이 가리킬 때만(`FuncInfo.reached`) | `Chunk.lazy_bodies`(`src/chunk.zig:58`), 표준 로더가 켠다(`src/cli.zig:216`, `src/builtins/core.zig:287`) |
+| 사용자 스크립트 · 사용자 모듈의 보통 함수 본문 | 호출 여부와 무관하게 언제나 | `needsBody`가 `lazy_bodies`가 아닌 chunk에 참(`src/compiler.zig:1469`), 6.10 `lazy_user.cy` |
+| core · 표준 모듈의 함수 본문 | IR이 가리킬 때만(`FuncInfo.reached`) | `Chunk.lazy_bodies`(`src/chunk.zig:58`), 표준 로더가 켠다(`src/cli.zig:225`의 `C.mod_lazy_bodies`, `src/builtins/core.zig:305`). 임베딩 API는 `cl_mod_lazy_bodies`(`src/lib.zig:937`) |
 | 템플릿 선언(타입 · 함수) | 파라미터 이름만. 본문은 보지 않음 | `resolveTemplate`(`src/sema_resolve.zig:166`) |
 | 타입 템플릿 인스턴스의 레이아웃 | 처음 쓰인 식에서(`expand_template2`) | `src/template.zig:382` |
-| 인스턴스의 메서드 | 그 이름을 처음 조회할 때 | `src/module.zig:890` |
-| 함수 템플릿 · `%T` 함수 | 호출이 인자 조합마다 인스턴스를 만들 때 | `expandResolvedFuncTemplate`(`src/template.zig:736`) |
-| trait default method | 그 메서드를 물려받는 타입마다. 모든 구현이 덮으면 검사하지 않음 | `reserveDefaultMethods`(`src/sema_type.zig:1402`), docs.md "Default methods" |
+| 인스턴스의 메서드 | 그 이름을 처음 조회할 때 | `src/module.zig:905` |
+| 함수 템플릿 · `%T` 함수 | 호출이 인자 조합마다 인스턴스를 만들 때 | `expandResolvedFuncTemplate`(`src/template.zig:737`) |
+| trait default method | 그 메서드를 물려받는 타입마다. 모든 구현이 덮으면 검사하지 않음 | `reserveDefaultMethods`(`src/sema_type.zig:1444`), docs.md "Default methods" |
 
-`needsBody`는 인스턴스 소속 함수와 `@` 훅에는 언제나 참이다. 그래서 "lazy"는 두 층이다. 템플릿은 언어 설계상 인스턴스 시점이고, 0.5.10의 lazy body는 표준 라이브러리의 비템플릿 함수까지 그 성질을 넓힌 비용 최적화다. `use os` + `print(1)`에서 검사하는 본문 696개 가운데 도달하는 것은 약 120개였고(`project_startup_compile_cost.md`), 0.5.10 릴리스 노트는 이 변경으로 그 프로그램이 17.8 ms에서 9.8 ms가 됐다고 적는다. 대가는 릴리스 노트가 명시한 대로 "프로그램이 닿지 않는 core · 표준 모듈 함수 본문의 컴파일 오류는 보고되지 않는다"는 것이다. 이를 보완하는 장치가 `src/cli.zig`의 테스트 "Every body of the standard modules compiles."로, 오류 복구 모드(`recover`이면 `needsBody`가 언제나 참)로 모든 본문을 검사한다. 템플릿 본문에는 그런 보완이 없다(8절).
+`needsBody`는 인스턴스 소속 함수와 `@` 훅에는 언제나 참이다. 그래서 "lazy"는 두 층이다. 템플릿은 언어 설계상 인스턴스 시점이고, 0.5.10의 lazy body는 표준 라이브러리의 비템플릿 함수까지 그 성질을 넓힌 비용 최적화다. `use os` + `print(1)`에서 검사하는 본문 696개 가운데 도달하는 것은 약 120개였고(`project_startup_compile_cost.md`), 0.5.10 릴리스 노트는 이 변경으로 그 프로그램이 17.8 ms에서 9.8 ms가 됐다고 적는다. 대가는 릴리스 노트가 명시한 대로 "프로그램이 닿지 않는 core · 표준 모듈 함수 본문의 컴파일 오류는 보고되지 않는다"는 것이다. 이를 보완하는 장치가 `src/cli.zig:745`의 테스트 "Every body of the standard modules compiles."로, 오류 복구 모드(`recover`이면 `needsBody`가 언제나 참)로 모든 본문을 검사한다. 템플릿 본문에는 그런 보완이 없다(8절).
 
 ### 4.5 타입 표현과 메모리 레이아웃
 
 #### 4.5.1 `Type` 머리와 kind
 
-`Type`(`src/types.zig:84`)은 `kind_`, `sym_`, `id_`, 16비트 `info`, 그리고 `dtor` · `deinit_obj` · `copy_ctor` 함수 포인터를 가진 `extern struct`이고, kind별 구조체가 `base: Type`을 첫 필드로 둔다. `TypeKind`는 31종이고 번호는 `vm.h`의 `TYPE_KIND_*`와 같다(`src/types.zig:17`). 타입 id는 `Sema.types` 배열의 인덱스이고 builtin id는 `reserveCoreTypes`가 고정 순서로 예약한다. 기본형도 템플릿 인스턴스다: `int`는 `Int[64]`, `byte`는 `Raw[8]`, `float`는 `Float[64]`이고 core의 생성 함수가 비트 폭에 따라 고정 id를 고른다.
+`Type`(`src/types.zig:84`)은 `kind_`, `sym_`, `id_`, 16비트 `info`, 그리고 `dtor` · `deinit_obj` · `copy_ctor` 함수 포인터를 가진 `extern struct`이고, kind별 구조체가 `base: Type`을 첫 필드로 둔다. `TypeKind`는 31종이고(0.5.10과 같다) 번호는 `vm.h`의 `TYPE_KIND_*`와 같다(`src/types.zig:17`). 타입 id는 `Sema.types` 배열의 인덱스이고 builtin id는 `reserveCoreTypes`가 고정 순서로 예약한다. 기본형도 템플릿 인스턴스다: `int`는 `Int[64]`, `byte`는 `Raw[8]`, `float`는 `Float[64]`이고 core의 생성 함수가 비트 폭에 따라 고정 id를 고른다.
 
-`cast(.struct_t)`는 `@ptrCast`이고 kind 일치 검사는 `cy.Trace` 빌드에서만 한다(`src/types.zig:490`). ReleaseSafe CLI에서 잘못된 cast는 조용히 지나간다. 타입 검사기의 구멍이 곧 메모리 오류가 되는 구조라는 뜻이고, 0.4.4의 trait 파라미터 미검사(F-22)가 `2.0`을 `4611686018427388000`으로 읽게 만든 것이 그 실례였다.
+`cast(.struct_t)`는 `@ptrCast`이고 kind 일치 검사는 `cy.Trace` 빌드에서만 한다(`src/types.zig:533`, 검사는 `:534`. 0.5.13에서도 그대로다, 코드 판독. 10장 S-4). ReleaseSafe CLI에서 잘못된 cast는 조용히 지나간다. 타입 검사기의 구멍이 곧 메모리 오류가 되는 구조라는 뜻이고, 0.4.4의 trait 파라미터 미검사(F-22)가 `2.0`을 `4611686018427388000`으로 읽게 만든 것이 그 실례였다.
 
 #### 4.5.2 `TypeInfo` 비트
 
-`TypeInfo`(`src/types.zig:53`)는 `ct`(컴파일 타임 전용), `borrow_only`, `managed`(소멸 필요), `copy_base`(builtin `@copy` 필요), `copy_user`(사용자 `@copy`), `resolved`, `no_copy`(`NoCopy` 구현 또는 포함), `generic`, `ex_borrow`다. managed와 no_copy는 자식에서 부모로 전염된다. Option · Result는 자식의 플래그를 그대로 물려받고, `?&T` · `!&T`는 `borrow_only`까지 물려받아 borrow의 lifetime 규칙에 묶인다(`src/sema_type.zig:1555`, `:1613`의 주석). 이 비트들이 06장 ownership 검사의 입력이다.
+`TypeInfo`(`src/types.zig:53`)는 `ct`(컴파일 타임 전용), `borrow_only`, `managed`(소멸 필요), `copy_base`(builtin `@copy` 필요), `copy_user`(사용자 `@copy`), `resolved`, `no_copy`(`NoCopy` 구현 또는 포함), `generic`, `ex_borrow`다. managed와 no_copy는 자식에서 부모로 전염된다. Option · Result는 자식의 플래그를 그대로 물려받고, `?&T` · `!&T`는 `borrow_only`까지 물려받아 borrow의 lifetime 규칙에 묶인다(`src/sema_type.zig:1699` `resolveResultType`, `:1759` `resolveOptionType`의 주석). 이 비트들이 06장 ownership 검사의 입력이다.
 
 #### 4.5.3 크기 · 정렬 · reg_size
 
-`size()`와 `alignment()`(`src/types.zig:446`, `:406`)가 kind별 값을 돌려주고, VM 슬롯 수는 `reg_size = (size + 7) >> 3`이다(`:243`). struct 필드는 선언 순서 그대로 놓이고 각 필드는 자기 정렬로 올림, 전체는 최대 정렬로 올림한다(`src/sema_type.zig:1027`의 주석 "Alignment follows C-ABI rules."). 재배치는 없다. 6.2의 측정:
+`size()`와 `alignment()`(`src/types.zig:489`, `:447`)가 kind별 값을 돌려주고, VM 슬롯 수는 `reg_size = (size + 7) >> 3`이다(`:284`). struct 필드는 선언 순서 그대로 놓이고 각 필드는 자기 정렬로 올림, 전체는 최대 정렬로 올림한다(`src/sema_type.zig:1068`의 주석 "Alignment follows C-ABI rules."). 재배치는 없다. 0.5.11부터 값 타입 하나의 크기는 65535바이트까지다(`max_value_size`, `src/sema_type.zig:1557`. 크기 · 바이트 오프셋을 담는 바이트코드 피연산자가 16비트라서다, N-24). `[8192]int`(65536바이트)는 'The type `[8192]int` is too large: 65536 bytes. A value can be at most 65535 bytes. Keep large data in a slice (`[]T`).' 컴파일 오류이고(실행 확인), 0.5.10은 같은 타입을 받아 `type.size`가 65536을 찍었다(`rs10` 실행 확인). 필드가 덮지 않는 바이트(패딩)는 0.5.11부터 값을 만들 때 0으로 채운다(6.11, O-21). 6.2의 측정(0.5.13 실행 확인, 0.5.10과 같은 값):
 
 | 타입 | size | 이유 |
 |---|---|---|
@@ -173,23 +173,24 @@ semaReachedFuncs        lazy body 중 도달한 것 (:1106, :1406)
 | `Shape{circle float, rect P, point}` | 24 | 태그 8 + 최대 payload 16 |
 | `str`, `Array[int]` / `[]int` | 24 / 32 | 3 / 4 슬롯 |
 | `[4]int` / `[..4]int` | 32 / 40 | 길이 8바이트 + 원소 |
-| `^Dyn[Display]` | 16 | fat pointer |
+| `^Dyn[Display]`, `&Dyn[Display]` | 16 | fat pointer |
+| `[&]int`, `[&const]int` | 16 | span: 포인터 + 길이. `[&const]T`는 0.5.11 |
 
 #### 4.5.4 Option · Result · choice의 런타임 표현
 
-Option은 core 생성 함수 `createOptionType`의 한 줄이 갈래를 정한다(`src/builtins/core.zig:888`): 자식 kind가 `pointer`, `func_ptr`, `eval_ref`이면 `zero_union`이고 0이 none이다(Rust의 null pointer optimization과 같은 자리). 그 밖은 i64 태그(none=0, some=1) + payload다(`resolveOptionType`, `src/sema_type.zig:1613`). 자식의 정렬이 8을 넘으면 `std.debug.panic("Unsupported alignment.")`인데, 사용자 코드로 8 초과 정렬을 만들 수단이 있는지는 확인하지 못했다.
+Option은 core 생성 함수 `createOptionType`의 한 줄이 갈래를 정한다(`src/builtins/core.zig:914`, 함수는 `:904`): 자식 kind가 `pointer`, `func_ptr`, `eval_ref`이면 `zero_union`이고 0이 none이다(Rust의 null pointer optimization과 같은 자리). 그 밖은 i64 태그(none=0, some=1) + payload다(`resolveOptionType`, `src/sema_type.zig:1759`). 자식의 정렬이 8을 넘으면 `std.debug.panic("Unsupported alignment.")`인데, 사용자 코드로 8 초과 정렬을 만들 수단이 있는지는 확인하지 못했다.
 
-Result는 `Result[T, E]`이고(0.5.5에서 파라미터가 둘이 됐다), `!T`는 `Result[T, error]`, `E!T`는 `Result[T, E]`다. `resolveResultType`(`src/sema_type.zig:1555`)은 태그 8바이트 + max(8, payload)로 크기를 정하고 case를 `error`=0, `result`=1로 둔다. `E`는 `error`나 error set이어야 한다('The error type of a result (`Result[T, E]`) must be `error` or an error set ...'). choice는 i64 태그(선언 순서 인덱스) + 최대 payload를 8 정렬로 올린 크기다(`declare_choice_cases`, `src/sema_type.zig:581`, 크기 계산 `:653`).
+Result는 `Result[T, E]`이고(0.5.5에서 파라미터가 둘이 됐다), `!T`는 `Result[T, error]`, `E!T`는 `Result[T, E]`다. `resolveResultType`(`src/sema_type.zig:1699`)은 태그 8바이트 + max(8, payload)로 크기를 정하고 case를 `error`=0, `result`=1로 둔다. `E`는 `error`나 error set이어야 한다('The error type of a result (`Result[T, E]`) must be `error` or an error set ...'). choice는 i64 태그(선언 순서 인덱스) + 최대 payload를 8 정렬로 올린 크기다(`declare_choice_cases`, `src/sema_type.zig:592`, 크기 계산 `:669`).
 
 6.3의 덤프가 이 표현을 직접 보여 준다. `?int(42)`는 `[1, 42]`, `?^P(none)`은 `[0]`, `Shape.rect(P{7, 8})`는 `[1, 7, 8]`, `Shape.circle(1.0)`은 `[0, 0x3FF0000000000000]`, `Fail!int`의 실패는 `[0, 53]`이다. 53은 그 프로그램의 심볼 표에서 `Neg`의 id이고, `Fail.Neg`와 그것을 열린 `error`로 넓힌 값이 같은 53이다. 집합은 런타임에 흔적이 없다.
 
-`.?`는 언제나 검사한다. 태그 있는 Option은 `UnwrapAddr`(태그 == 1인가), zero_union은 `UnwrapNZ`(0이 아닌가)이고 실패하면 둘 다 'Expected active choice tag `1`, found `0`.' panic이다(`src/vm.c:1362`, `:1374`). Option이 choice의 특수형이라는 구현이 문구에 드러난다. 검사 없는 경로는 `meta.access_option_payload` 같은 `#[bind, unsafe]` 함수뿐이다.
+`.?`는 언제나 검사한다. 태그 있는 Option은 `UnwrapAddr`(태그 == 1인가), zero_union은 `UnwrapNZ`(0이 아닌가)이고 실패하면 둘 다 'Expected active choice tag `1`, found `0`.' panic이다(`src/vm.c:1360`, `:1372`). Option이 choice의 특수형이라는 구현이 문구에 드러난다. 검사 없는 경로는 `meta.access_option_payload` 같은 `#[bind, unsafe]` 함수뿐이다.
 
 ### 4.6 typed error set
 
 #### 4.6.1 표현
 
-error set은 새 kind가 아니라 64비트 `.raw` 타입이고, `Raw.err_set: ?*ErrorSet`가 정렬된 심볼 id 배열을 든다(`src/types.zig:838`, `ErrorSet` `:850`). 선언 `type E error:`는 파서가 `enumDecl`(`is_error_set = true`)로 만들고, `reserve_error_set`(`src/sema_type.zig:392`)이 각 case 이름을 전역 심볼로 확보한 뒤(`ensureSymbol`) 정렬해 `createType(.raw, .{ .bits = 64, .distinct = true, .err_set = set })`을 만든다. 원소가 같은 집합은 `Sema.err_set_map`으로 같은 타입이 된다(이름 있는 두 집합은 다른 타입이지만 서로 암시 변환된다). `isSubsetOf`는 이진 탐색 기반 O(|E1| log |E2|)이다.
+error set은 새 kind가 아니라 64비트 `.raw` 타입이고, `Raw.err_set: ?*ErrorSet`가 정렬된 심볼 id 배열을 든다(`src/types.zig:881`, `ErrorSet` `:893`). 선언 `type E error:`는 파서가 `enumDecl`(`is_error_set = true`)로 만들고, `reserve_error_set`(`src/sema_type.zig:394`)이 각 case 이름을 전역 심볼로 확보한 뒤(`ensureSymbol`) 정렬해 `createType(.raw, .{ .bits = 64, .distinct = true, .err_set = set })`을 만든다. 원소가 같은 집합은 `Sema.err_set_map`으로 같은 타입이 된다(이름 있는 두 집합은 다른 타입이지만 서로 암시 변환된다). `isSubsetOf`는 이진 탐색 기반 O(|E1| log |E2|)이다.
 
 같은 이름은 집합이 달라도 같은 값이다. `FsError.NotFound == ParseError.NotFound`가 `true`다(6.4). 집합은 이름의 묶음이지 이름 공간이 아니다. Zig와 같고, Rust의 enum-per-module과 다르다.
 
@@ -198,11 +199,11 @@ error set은 새 kind가 아니라 64비트 `.raw` 타입이고, `Raw.err_set: ?
 검사는 `src/sema_err.zig`에 모여 있다.
 
 - `fitTarget`(`:236`): 집합 값 → 더 큰 집합 · `error` · `?E2` · 결과로의 변환. 값이 같으므로 IR은 `bitcast`다. 오류 값은 결과의 payload 타입이 집합이어도(`B!A`) 언제나 오류 case로 들어간다. 한때 payload에 넣는 규칙을 두었다가 `f()!`로 넘긴 실패가 성공이 되는 버그를 리뷰가 찾아 되돌렸다(`project_error_sets.md` "리뷰 반영").
-- `checkPropagate`(`:344`): `f()!`의 전파는 피호출자 집합 ⊆ 호출자 집합이어야 한다. 열린 `!U`를 닫힌 함수 안에서 `!`로 넘기면 오류다(6.4 `errset_prop.cy`).
-- `checkCompareLit`(`:376`): `err == error.X`에서 X가 `err`의 집합에 없으면 오류. 0.5.4까지 조용히 죽은 분기가 되던 오타가 컴파일 오류가 됐다(6.4 `errset_typo.cy`).
+- `checkPropagate`(`:348`): `f()!`의 전파는 피호출자 집합 ⊆ 호출자 집합이어야 한다. 열린 `!U`를 닫힌 함수 안에서 `!`로 넘기면 오류다(6.4 `errset_prop.cy` · `errset_prop_open.cy`).
+- `checkCompareLit`(`:380`): `err == error.X`에서 X가 `err`의 집합에 없으면 오류. 0.5.4까지 조용히 죽은 분기가 되던 오타가 컴파일 오류가 됐다(6.4 `errset_typo.cy`).
 - `switch` 완전성: 닫힌 집합의 `switch`는 모든 이름을 다루면 `else`가 필요 없고, 빠지면 빠진 이름을 나열한다(`sema_switch.zig`). 0.5.7부터 enum · choice도 같은 문구로 빠진 case를 나열하고 `case .X:` + `panic('TODO')` fix를 싣는다.
 - 점 리터럴(0.5.7): 대상이 닫힌 집합이면 `.X`가 `error.X`다. 열린 `error`에서는 추론하지 않는다('Can not infer `.X` from an open `error` ...'). 어떤 이름이든 받는 자리에서 추론하면 오타를 잡지 못하기 때문이다.
-- `!else |err|`의 `err`는 결과의 집합 타입이고, `try ... else |err|`는 본문 `!`들의 집합의 합(`joinErrTypes`, `:390`)이다. 하나라도 열려 있으면 `error`다.
+- `!else |err|`의 `err`는 결과의 집합 타입이고, `try ... else |err|`는 본문 `!`들의 집합의 합(`joinErrTypes`, `:394`)이다. 하나라도 열려 있으면 `error`다.
 
 #### 4.6.3 합 `||`
 
@@ -210,19 +211,26 @@ error set은 새 kind가 아니라 64비트 `.raw` 타입이고, `Raw.err_set: ?
 
 #### 4.6.4 variance
 
-0.5.7(2026-12-01 결정)에서 반환 타입만 covariant가 됐다. `sigFits`(`src/sema_err.zig:151`)는 파라미터 개수 · `extern_` · `scope` 파라미터 위치가 같고 파라미터 타입이 비트 단위로 같으며 `retFits`(`:163`)가 참일 때 맞는다. `retFits`는 같은 payload에서 `errTypeFits(from.err_t, to.err_t)`, 즉 E1 ⊆ E2이거나 to가 열린 `error`인지만 본다. 적용 지점은 함수 심볼을 함수 타입 자리에 넣을 때, 함수 포인터 · `Func` · `&OpaqueFunc` 변환, 그리고 trait 구현 찾기(`get_trait_method_impl`, `src/types.zig:677`)다. 그래서 `io.Reader.read -> !int`를 `os.File.read -> os.Error!int`가 구현한다.
+0.5.7(2026-12-01 결정)에서 반환 타입만 covariant가 됐다. `sigFits`(`src/sema_err.zig:151`)는 파라미터 개수 · `extern_` · `scope` 파라미터 위치가 같고 파라미터 타입이 비트 단위로 같으며 `retFits`(`:163`)가 참일 때 맞는다. `retFits`는 같은 payload에서 `errTypeFits(from.err_t, to.err_t)`, 즉 E1 ⊆ E2이거나 to가 열린 `error`인지만 본다. 적용 지점은 함수 심볼을 함수 타입 자리에 넣을 때, 함수 포인터 · `Func` · `&OpaqueFunc` 변환, 그리고 trait 구현 찾기(`get_trait_method_impl`, `src/types.zig:720`)다. 그래서 `io.Reader.read -> !int`를 `os.File.read -> os.Error!int`가 구현한다.
 
 파라미터는 invariant다(6.4 `errset_contra.cy`: `fn(AB) -> int`는 `fn(A) -> int` 자리에 들어가지 않는다). contravariance는 sound하지만 "결과가 파라미터인 일이 드물고 오버로드 맞추기를 단순하게 둔다"는 이유로 열지 않았다. 컨테이너 안의 집합(`[]A!T`, `Box[A!T]`)도 invariant다. 쓰기가 있으므로 covariant이면 집합 밖 이름이 들어간다. Java 배열의 실수를 피한 선택이다. 모든 변환이 bitcast라는 사실이 이 규칙을 가능하게 했다. Rust처럼 `E`가 임의 타입이면 `From` 변환이 값을 바꾸므로 함수 타입 수준의 covariance를 줄 수 없다.
 
 #### 4.6.5 `%E!%T`: 집합 infer 파라미터(0.5.10)
 
-고차 함수가 `op fn() -> !%T`를 받으면 결과가 열린 `!T`로 넓어져 호출자의 오타 검사와 닫힌 함수의 `!` 전파가 무너진다. 계기는 `retry` 모듈이었다(`project_error_sets.md` "집합 infer 파라미터"). 0.5.10은 타입 자리의 `%E!%T`를 열었다. `sema_func.inferCtArgs`(`src/sema_func.zig:2604`)의 `.error_union` 갈래(`:2677`)가 `err`가 infer 파라미터이면 `Result`의 둘째 파라미터로 묶는다. 열린 `!T`를 넘기면 `E = error`다. 묶인 뒤에는 뒤따르는 파라미터에서 쓸 수 있다(`when fn(E) -> bool`). 6.5에서 `retry_open`은 `!str`, `retry`는 `NetError!str`을 돌려주고, lambda 안의 `e == .TimedOut` 오타가 잡힌다.
+고차 함수가 `op fn() -> !%T`를 받으면 결과가 열린 `!T`로 넓어져 호출자의 오타 검사와 닫힌 함수의 `!` 전파가 무너진다. 계기는 `retry` 모듈이었다(`project_error_sets.md` "집합 infer 파라미터"). 0.5.10은 타입 자리의 `%E!%T`를 열었다. `sema_func.inferCtArgs`(`src/sema_func.zig:3212`)의 `.error_union` 갈래(`:3289`)가 `err`가 infer 파라미터이면 `Result`의 둘째 파라미터로 묶는다. 열린 `!T`를 넘기면 `E = error`다. 묶인 뒤에는 뒤따르는 파라미터에서 쓸 수 있다(`when fn(E) -> bool`). 6.5에서 `retry_open`은 `!str`, `retry`는 `NetError!str`을 돌려주고, lambda 안의 `e == .TimedOut` 오타가 잡힌다.
 
 제한이 셋 있다. (1) "오류 타입 파라미터 하나"이고 합집합 추론(`E1 || E2`)은 없다. Kotlin KEEP-0462는 union 하나에 `Error`로 bound된 generic 파라미터를 하나만 허용하고("there might be only one generic parameter bounded by the `Error` type in a union"), Swift SE-0413은 여러 throw 지점의 union을 계산하지 않고 `throws(E)`의 `E` 하나만 둔다. 같은 자리의 제한이다. (2) lambda 파라미터 타입은 앞선 인자로 정하므로 `E`를 쓰는 lambda는 `E`를 묶는 인자 뒤에 와야 한다(`retry.run_if`가 `(policy, op, when)` 순서인 이유). (3) 블록 lambda의 `return error.X`와 본문 `!`는 여전히 열린 `!U`로 무너진다. 식 lambda만 본문의 닫힌 결과 타입을 그대로 쓴다(0.5.7).
 
 #### 4.6.6 FFI 경계: `CHK_ERR_SET`
 
-정적 보장이 런타임 검사로 바뀌는 곳이 하나 있다. `#[bind]` 호스트 함수가 집합을 돌려준다고 선언하면, 컴파일러는 그 선언을 믿고 `else` 없는 `switch`를 허용한다. 호스트 코드가 집합 밖 이름을 돌려주면 어떤 case에도 맞지 않는다. 그래서 `bc_gen`의 `push_chk_err_set`(`src/bc_gen.zig:1767`)이 `call_host` 직후(`:1758`, 결과를 버리는 호출은 제외) opcode `CHK_ERR_SET`을 넣는다. VM은 오류 case(태그 0)일 때만 `zCheckErrSet`을 부르고(`src/vm.c:2005`), 그 함수가 `ErrorSet.has`로 찾아 없으면 'Native function `os.f` returned `error.Foo`, which is not in `os.Error`.'로 panic한다(`src/vm.zig:1517`). 성공 경로 비용은 dispatch 하나와 태그 비교 하나다. 함수 값(`call_ptr`) · trait vtable · 결과를 버리는 호출 · 컴파일 타임 평가는 검사하지 않는다(`project_error_sets.md`). 그 경로는 열린 구멍이고, 문서는 "네이티브가 낼 수 있는 이름은 모두 집합에 넣는다"는 규약으로 막는다. 2026-12-01 점검 기준 std · core에 닫힌 집합을 돌려주는 `#[bind]`는 없어서 이 opcode는 지금 임베딩 호스트를 위한 장치다(코드 판독, 실행 예제 없음).
+정적 보장이 런타임 검사로 바뀌는 곳이 하나 있다. `#[bind]` 호스트 함수가 집합을 돌려준다고 선언하면, 컴파일러는 그 선언을 믿고 `else` 없는 `switch`를 허용한다. 호스트 코드가 집합 밖 이름을 돌려주면 어떤 case에도 맞지 않는다. 그래서 코드 생성이 호출 직후에 opcode `CHK_ERR_SET`을 넣는다. 0.5.13에서 그 자리는 MIR을 바이트코드로 내리는 `mir_bc.zig`의 호출 갈래다(`src/mir_bc.zig:2233` 이하). 방출 함수는 둘이다(`src/bc_emit.zig`).
+
+- `push_chk_err_set`(`:507`): 직접 호출한 `hostFunc`. 피연산자에 `*cy.Func`를 싣는다(`mir_bc.zig:2236`).
+- `push_chk_err_set_dyn_reg`(`:518`): 함수 값(`call_ptr`) · 함수 union(`call_union`) · trait(`call_trait`)를 거친 호출. 피호출자를 컴파일 타임에 모르므로 반환 타입 `*cy.Type`을 싣고 mode의 둘째 비트를 켠다(`mir_bc.zig:2242`, `:2247`). 0.5.11이 더했다(O-15).
+
+둘 다 반환 타입이 닫힌 집합(`-> E`)이거나 그것을 든 결과(`-> E!T`)일 때만 명령을 내고, 결과를 버리는 호출(`dest == null`)에는 내지 않는다. VM은 결과가 `E!T`이면 오류 case(태그 0)일 때만 `zCheckErrSet`을 부르고(`src/vm.c:2014`), 그 함수가 `ErrorSet.has`로 찾아 없으면 panic한다(`src/vm.zig:1595`). 문구는 직접 호출이면 'Native function `os.f` returned `error.Foo`, which is not in `os.Error`.', 값을 거친 호출이면 'A native function called through a function value or a trait returned `error.Foo`, which is not in `mod.Error`.'다(`writeNativeErrSetPanic`, `:1619`). 성공 경로 비용은 dispatch 하나와 태그 비교 하나다. 값을 거친 호출은 피호출자가 스크립트 함수여도 반환이 닫힌 집합이면 같은 명령을 지난다(스크립트 함수는 집합을 어길 수 없으므로 언제나 통과하는 검사다).
+
+0.5.10에서는 직접 호출만 검사했다. 같은 호스트 함수를 `f := host.check`로 부르면 집합 밖 이름이 통과했고, 그 값이 `else` 없는 `switch`에 닿으면 호스트 프로세스가 abort했다(10장 O-15). 0.5.13에서 닫혔다. 이 장은 호스트 프로그램을 만들지 않았고, `src/lib_test/api.zig:234`의 시험 "A bind function that returns an error set panics for an error outside the set."가 직접 호출 · 함수 값 · 함수 포인터 파라미터 · `Func` · `^Dyn` 다섯 경로의 panic 문구를 확인하며 `adade453`에서 통과한다(회귀 시험 확인). 지금도 검사하지 않는 것은 셋이다(코드 판독, `0.5.11.md` "함수 값으로 부른 `#[bind]`의 error set 검사"): 다른 타입 안에 든 집합(`?E`, 필드), 결과를 버리는 호출, 컴파일 타임 호출. 문서는 "네이티브가 낼 수 있는 이름은 모두 집합에 넣는다"는 규약으로 막는다. std · core에 닫힌 집합을 돌려주는 `#[bind]`가 없다는 2026-12-01 점검은 0.5.13에서 다시 하지 않았다(기록 인용).
 
 #### 4.6.7 버린 것
 
@@ -230,11 +238,11 @@ payload(실패 내용은 struct · choice 반환이나 `Diag` 인자로), 선언
 
 ### 4.7 newtype(branded type)
 
-`type UserId(int)`는 파서의 `parseUnnamedTupleField`가 이름이 `0`인 필드 하나로 읽은 tuple struct다. 별도 kind가 없고 `Struct.tuple = true`(`src/types.zig:1122`)다. 그래서 레이아웃은 필드 타입과 같다(`type.size(UserId)`는 8, 6.6). `==` · 출력 · `Map` 키는 struct 일반 규칙으로 선언 없이 된다. `Map` 키는 0.5.4에서 core `AutoHash`의 struct 분기(필드 해시를 `splitmix64`로 섞음)가 들어오며 풀렸다. Rust `#[derive(Hash)]`가 매크로로 impl을 생성하는 것과 달리, core가 컴파일 타임 reflection(`#for`로 필드 순회)으로 해시 함수 본문을 인스턴스마다 펼친다.
+`type UserId(int)`는 파서의 `parseUnnamedTupleField`가 이름이 `0`인 필드 하나로 읽은 tuple struct다. 별도 kind가 없고 `Struct.tuple = true`(`src/types.zig:1195`)다. 그래서 레이아웃은 필드 타입과 같다(`type.size(UserId)`는 8, 6.6). `==` · 출력 · `Map` 키는 struct 일반 규칙으로 선언 없이 된다. `Map` 키는 0.5.4에서 core `AutoHash`의 struct 분기(필드 해시를 `splitmix64`로 섞음)가 들어오며 풀렸다. Rust `#[derive(Hash)]`가 매크로로 impl을 생성하는 것과 달리, core가 컴파일 타임 reflection(`#for`로 필드 순회)으로 해시 함수 본문을 인스턴스마다 펼친다.
 
-연산자 상속은 `with Ops[...]`다. 이것은 trait 구현이 아니다. `resolveOpsImpl`(`src/sema_type.zig:1313`)은 `with` 이름이 core의 표지 trait `Ops`(`sema.ops_sym`, `src/builtins/core.cy:1225`)로 풀릴 때만 인자 목록을 연산자로 읽어 `Struct.field_ops` 비트(`BinaryExprOp`마다 1비트, `src/types.zig:1156`)에 남기고 impls 배열에는 넣지 않는다. 스크립트가 선언한 `Ops` trait는 보통 trait다. 검사 `checkOpsField`(`:1362`)는 필드가 정확히 하나이고 수 타입(int · float · error set이 아닌 raw)이며 같은 연산자 메서드를 따로 선언하지 않았는지 본다. `==` · `!=`를 적으면 오류다(선언 없이 이미 되므로).
+연산자 상속은 `with Ops[...]`다. 이것은 trait 구현이 아니다. `resolveOpsImpl`(`src/sema_type.zig:1355`)은 `with` 이름이 core의 표지 trait `Ops`(`sema.ops_sym`, `src/builtins/core.cy:1271`)로 풀릴 때만 인자 목록을 연산자로 읽어 `Struct.field_ops` 비트(`BinaryExprOp`마다 1비트, `src/types.zig:1199`)에 남기고 impls 배열에는 넣지 않는다. 스크립트가 선언한 `Ops` trait는 보통 trait다. 검사 `checkOpsField`(`:1404`)는 필드가 정확히 하나이고 수 타입(int · float · error set이 아닌 raw)이며 같은 연산자 메서드를 따로 선언하지 않았는지 본다. `==` · `!=`를 적으면 오류다(선언 없이 이미 되므로).
 
-낮춤은 `sema_expr.semaBinExpr`가 연산자 메서드를 찾기 전에 `fieldOpOf`(`src/sema_expr.zig:3320`)로 비트를 보고, 필드를 꺼내 기존 수 연산 경로로 계산한 뒤 산술이면 다시 감싼다. 6.6의 `cyber compile` 덤프에서 `fn add_m(a Meters, b Meters) -> Meters: return a + b`는 `.fadd: %7 = %5 + %6` 뒤 `.mov` 하나로, `fn add_f(a float, b float)`의 `.fadd: %0 = %5 + %6`과 명령 하나 차이다. "zero-cost"라기보다 "할당 없는 struct + 수 명령으로의 낮춤"이고, 남는 비용은 감싸기에서 생긴 레지스터 이동이다.
+낮춤은 `sema_expr.semaBinExpr`가 연산자 메서드를 찾기 전에 `fieldOpOf`(`src/sema_expr.zig:3681`, 부르는 곳은 `semaBinExpr`의 `:3308`과 단항 `-`의 `:2784`)로 비트를 보고, 필드를 꺼내 기존 수 연산 경로로 계산한 뒤 산술이면 다시 감싼다. 6.6의 `cyber compile` 덤프에서 `fn add_m(a Meters, b Meters) -> Meters: return a + b`는 `.fadd: %7 = %5 + %6` 뒤 `.mov` 하나로, `fn add_f(a float, b float)`의 `.fadd: %0 = %5 + %6`과 명령 하나 차이다. 코드 생성이 트리 IR → MIR → 바이트코드로 바뀐 0.5.13에서도 이 두 함수의 명령열은 0.5.10과 같고 `mov`도 그대로 남는다(실행 확인). "zero-cost"라기보다 "할당 없는 struct + 수 명령으로의 낮춤"이고, 남는 비용은 감싸기에서 생긴 레지스터 이동이다.
 
 버린 대안과 이유(`project_branded_types.md`): Go식 전부 상속(`UserId + UserId`가 열림), 맨 `with Ops` = 전부, 연산자 묶음(`Ops[arith]`), `distinct` 원시 타입(`.int` kind 분기가 src에 34곳 넘게 있어 새 원시 정체성을 모든 경로에 통과시켜야 함). 수가 아닌 필드(`str`의 `+`)는 관리 값의 move · copy를 낮춤에서 다뤄야 해서 받지 않는다. 이름이 다른 피연산자가 필요한 연산(길이 × 수)은 메서드로 선언한다(6.6의 ``fn (Meters) `*`(k float) -> Meters``).
 
@@ -242,15 +250,25 @@ Haskell의 `GeneralizedNewtypeDeriving`과 비교하면 둘 다 "기반 타입�
 
 ### 4.8 trait, `Dyn`, default method, `Display`
 
-`type Shape trait:`는 `generic_trait` 타입이고 메서드는 `Func(.trait)`로 예약되어 선언 순서대로 vtable 인덱스를 받는다(`resolve_trait_type`, `src/sema_type.zig:152`). 구현 선언 `with Shape`는 struct(0.4 이전부터), enum · choice(0.5.0, `project_enum_traits.md`)에서 받는다. 실제 구현 검사는 모든 본문이 끝난 뒤 `resolveImplFuncs`(`src/compiler.zig:2579`)에서 하고, 메서드를 찾는 것은 `get_trait_method_impl`(`src/types.zig:677`)이다. 0.4.4(F-22) 이후 규칙: 파라미터 개수와 모든 파라미터 타입이 정확히 같고, 반환은 같거나 `retFits`(error set covariance)여야 한다. 암시 변환(`int` → `float`)은 세지 않는다. 같은 시그니처면 공유 수신자 `&T`를 고르고, 다른 수신자(값 · `^T` · `sink T` · `&&T`)는 호출자가 거부하도록 넘긴다.
+`type Shape trait:`는 `generic_trait` 타입이고 메서드는 `Func(.trait)`로 예약되어 선언 순서대로 vtable 인덱스를 받는다(`resolve_trait_type`, `src/sema_type.zig:154`). 구현 선언 `with Shape`는 struct(0.4 이전부터), enum · choice(0.5.0, `project_enum_traits.md`)에서 받는다. 실제 구현 검사는 모든 본문이 끝난 뒤 `resolveImplFuncs`(`src/compiler.zig:2669`)에서 하고, 메서드를 찾는 것은 `get_trait_method_impl`(`src/types.zig:720`)이다. 0.4.4(F-22) 이후 규칙: 파라미터 개수와 모든 파라미터 타입이 정확히 같고, 반환은 같거나 `retFits`(error set covariance)여야 한다. 암시 변환(`int` → `float`)은 세지 않는다. 같은 시그니처면 공유 수신자 `&T`를 고르고, 다른 수신자(값 · `^T` · `sink T` · `&&T`)는 호출자가 거부하도록 넘긴다.
 
-`Dyn` 쪽 제약은 Rust의 dyn compatibility(옛 이름 object safety: trait를 `dyn Trait`로 쓸 수 있는 조건)에 해당하는 것을 수신자 규칙 하나로 줄였다. trait 메서드는 수신자 없이 선언되고 언제나 shared borrow(`&T`)로 호출되므로, `&&T` 메서드는 trait를 구현하지 못하고, 값 · `^T` · `sink T` 수신자는 template 제약으로는 구현이지만 `Dyn`으로 쓸 수 없다(`checkDynReceivers`, `src/sema_type.zig:1882`; 6.7 `dyn_receiver.cy`). Rust의 규칙 가운데 dispatch되는 메서드가 타입 파라미터를 가질 수 없다는 조항에 대응하는 것으로는 "default method는 template 파라미터를 가질 수 없다"('A default method of a trait can not have a template parameter.')가 있다.
+`Dyn` 쪽 제약은 Rust의 dyn compatibility(옛 이름 object safety: trait를 `dyn Trait`로 쓸 수 있는 조건)에 해당하는 것을 수신자 규칙 하나로 줄였다. trait 메서드는 수신자 없이 선언되고 언제나 shared borrow(`&T`)로 호출되므로, `&&T` 메서드는 trait를 구현하지 못하고, 값 · `^T` · `sink T` 수신자는 template 제약으로는 구현이지만 `Dyn`으로 쓸 수 없다(`checkDynReceivers`, `src/sema_type.zig:2047`; 6.7 `dyn_receiver.cy`). Rust의 규칙 가운데 dispatch되는 메서드가 타입 파라미터를 가질 수 없다는 조항에 대응하는 것으로는 "default method는 template 파라미터를 가질 수 없다"('A default method of a trait can not have a template parameter.')가 있다.
 
-default method(0.4.19)는 `reserveDefaultMethods`(`src/sema_type.zig:1402`)가 구현 타입마다 수신자 `&T`인 메서드를 만들어 trait 메서드 본문을 붙인다. 본문 안 `self`의 타입은 `&Dyn[Trait]`라서 다른 trait 메서드 호출은 동적 dispatch이고 필드에는 접근할 수 없다. 즉 default method는 Haskell type class의 default처럼 사전 위에서만 동작하고, 구현 타입마다 본문을 따로 검사 · 생성한다(monomorphized default + dynamic self). 같은 이름 · 같은 파라미터의 메서드가 있으면 그것이 덮는다.
+default method(0.4.19)는 `reserveDefaultMethods`(`src/sema_type.zig:1444`)가 구현 타입마다 수신자 `&T`인 메서드를 만들어 trait 메서드 본문을 붙인다. 본문 안 `self`의 타입은 `&Dyn[Trait]`라서 다른 trait 메서드 호출은 동적 dispatch이고 필드에는 접근할 수 없다. 즉 default method는 Haskell type class의 default처럼 사전 위에서만 동작하고, 구현 타입마다 본문을 따로 검사 · 생성한다(monomorphized default + dynamic self). 같은 이름 · 같은 파라미터의 메서드가 있으면 그것이 덮는다.
 
-`Display`(0.5.0, `src/builtins/core.cy:1241`)는 `fn text() -> str` 하나의 nominal trait다. `text()`만 있는 타입은 바뀌지 않는다(Go `Stringer`의 structural 만족과 반대). core의 `to_print_string`과 `str :: @init`이 `type.implements(T, Display)`를 컴파일 타임에 물어 갈라지므로, 컨테이너 안 원소(`[]Side{...}`의 `{H, T, H}`)도 따른다(6.7).
+`Display`(0.5.0, `src/builtins/core.cy:1287`)는 `fn text() -> str` 하나의 nominal trait다. `text()`만 있는 타입은 바뀌지 않는다(Go `Stringer`의 structural 만족과 반대). core의 `to_print_string`과 `str :: @init`이 `type.implements(T, Display)`를 컴파일 타임에 물어 갈라지므로, 컨테이너 안 원소(`[]Side{...}`의 `{H, T, H}`)도 따른다(6.7).
 
-trait의 또 다른 얼굴은 제약이다. `fn total[T Shape](xs []T)`의 `T Shape`, `fn less(a Shape, b Shape)`처럼 trait를 파라미터 타입에 직접 쓰면 함수가 generic이 된다(docs.md "Generic types"; 6.7 `trait_param.cy`에서 `less(Circle, Sq)`가 동작). 멤버 없이 `@predicate(T type) -> bool`만 가진 trait(`Copyable`, `src/builtins/core.cy:1213`)는 컴파일 타임 술어 실행으로 만족 여부를 정한다(`implements`, `src/sema_type.zig:1902`). Haskell의 type class 제약과 겉은 같지만, 4.10에서 보듯 제약은 인스턴스를 만들 때 검사하는 관문일 뿐 본문 검사의 근거가 아니다.
+trait의 또 다른 얼굴은 제약이다. `fn total[T Shape](xs []T)`의 `T Shape`, `fn less(a Shape, b Shape)`처럼 trait를 파라미터 타입에 직접 쓰면 함수가 generic이 된다(docs.md "Generic types"; 6.7 `trait_param.cy`에서 `less(Circle, Sq)`가 동작). 멤버 없이 `@predicate(T type) -> bool`만 가진 trait(`Copyable`, `src/builtins/core.cy:1259`)는 컴파일 타임 술어 실행으로 만족 여부를 정한다(`implements`, `src/sema_type.zig:2067`). Haskell의 type class 제약과 겉은 같지만, 4.10에서 보듯 제약은 인스턴스를 만들 때 검사하는 관문일 뿐 본문 검사의 근거가 아니다.
+
+trait · `Dyn[T]` · `Any`는 값의 타입이 아니다. trait는 구현 타입들의 이름이고, `Dyn[T]`는 `^` · `&` 뒤에서만 fat pointer가 되는 크기 없는 타입이며, `Any`는 템플릿 파라미터의 제약이다. 0.5.10까지 이 구분은 부분적으로만 강제됐다. 0.4.5가 `[]Shape` · `?Shape` · 필드 · `Map` 키를 막았지만, `fn f(s Dyn[Shape])` · `fn f(n int) -> Shape`는 컴파일러가 'TODO: Dyn'으로 panic했고(앞의 것은 `rs10`에서 종료 코드 134로 실행 확인, 뒤의 것은 릴리스 노트 인용), `fn f(p ^Shape)`는 부르지 않으면 통과했으며(`rs10` 실행 확인), `fn show(x Any)`는 선언은 통과한 뒤 호출에서 'Expected type `Any`. Found `int`.'가 났다(N-101 · N-102). 0.5.13은 선언에서 막는다. 검사는 셋이다(`src/sema_type.zig`).
+
+| 검사 | 자리 | 문구(실행 확인, 6.7) |
+|---|---|---|
+| `requireValueType`(`:1573`) | 파라미터 · 반환 · 지역 · 전역 변수 · lambda · `fn(...)` 타입 · 역참조 | 'The type `Dyn[Shape]` has no size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.', '`Any` is not the type of a value. It can not be the type of a parameter. It only constrains a template parameter, such as `[T Any]`. A function parameter of any type is written `x %T`.' |
+| `requirePointee`(`:1591`) | `^T` · `&T` · `Ptr[T]`의 대상 | 'The trait `Shape` is not the type of a value. It can not be the target of a reference. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.' |
+| `requireHeldTypes`(`:1609`) | core 컨테이너 템플릿(`Slice` · `Map` · `Set` · `Future` 등)의 타입 인자 | 'The trait `Shape` is not the type of a value. It can not be held by `[]Shape`. Use a reference `^Dyn[Shape]`.', '`Any` is not the type of a value. It can not be held by `[]Any`. ...' |
+
+필드 · 옵션 · 벡터 원소 · case payload는 0.5.11의 `requireSize`(`:1560`)가 'The type `Dyn[Shape]` has no size. It can not be the type of a field.' 꼴로 막는다. `requireHeldTypes`가 따로 있는 이유는 레이아웃만 보아서는 드러나지 않기 때문이다: `Slice[T]`는 `Ptr[T]`만 갖고 `Map`은 메서드 안에서만 값을 읽는다(함수 주석). 그래서 0.5.10의 `[]Shape{}`는 core 본문 안의 'The type `Shape` has no size.' + "While specializing `new_slice_buffer[Shape]`"로 떨어졌고(`rs10` 실행 확인), 부르지 않는 함수의 시그니처에서는 통과했다. 예외는 하나다. trait를 이름 있는 함수의 파라미터 타입으로 쓰는 것(`fn less(a Shape, b Shape)`)은 전처럼 함수를 generic으로 만든다. `requireValueType`의 주석이 이 예외를 명시하고, core의 `meta` 함수가 선언하는 `-> Any`도 builtin chunk에 한해 통과시킨다. 이로써 "같은 generic type인데 `Any`만 파라미터 자리에서 다르게 동작한다"는 앞 판 8절의 열린 문제는 "trait 이름은 generic 파라미터, `Any`는 `%T`로 쓰라는 오류"로 정리됐다.
 
 ### 4.9 template와 infer 파라미터
 
@@ -258,17 +276,17 @@ trait의 또 다른 얼굴은 제약이다. `fn total[T Shape](xs []T)`의 `T Sh
 
 `type Box[T Any]`는 `Template` 심볼이고 틀에는 파라미터 이름만 있다. 인스턴스는 `Instance`(`src/template.zig:16`)이고, `expand_template2`(`:382`)가 `VariantKey{param_types, params}`로 `template.instance_cache`를 찾는다. 없으면 인스턴스를 만들고 캐시에 먼저 넣은 뒤(주석 "Allow circular reference by resolving after the new symbol has been added to the cache.") `reserve_template_instance`로 껍데기 타입을 만든다. 본문 안의 확장은 `resolve_new_types = true`로 레이아웃까지 즉시, 선언 위치(시그니처)는 핸들만 만든다. 캐시 덕분에 `Box[int]`는 어디서 써도 같은 `*Type`이고 타입 동일성이 포인터 비교로 충분하다. 그래서 캐시 키의 `eql`은 타입 시스템 soundness의 일부다.
 
-0.4.2의 `VariantKeyContext.eql`은 Type이 아닌 파라미터를 비교한 자리에서 `return`해 뒤 파라미터를 보지 않았고, 해시 지문이 우연히 같으면 `Buf[1, 47]`이 `Buf[1, 45]`의 인스턴스로 대체됐다(F-23, 2026-11-08 `1ec8d581`). 지금의 `eql`(`src/template.zig:222`)은 모든 파라미터를 비교하고 다르면 `false`다. 6.8의 `cache_keys.cy`는 `Buf[1, k]`를 k = 1..599로 만들어 `type.size`가 k와 다른 경우를 세고, 0을 출력했다(두 플랫폼).
+0.4.2의 `VariantKeyContext.eql`은 Type이 아닌 파라미터를 비교한 자리에서 `return`해 뒤 파라미터를 보지 않았고, 해시 지문이 우연히 같으면 `Buf[1, 47]`이 `Buf[1, 45]`의 인스턴스로 대체됐다(F-23, 2026-11-08 `1ec8d581`). 지금의 `eql`(`src/template.zig:222`)은 모든 파라미터를 비교하고 다르면 `false`다. 6.8의 `cache_keys.cy`는 `Buf[1, k]`를 k = 1..599로 만들어 `type.size`가 k와 다른 경우를 세고, 0.5.13에서도 0을 출력했다.
 
 #### 4.9.2 const 파라미터
 
-`const` 템플릿 파라미터의 타입은 `is_const_param_type`(`src/template.zig:590`)이 정한다: `type`, 모든 폭의 정수 · raw, `bool`, `EvalInt`, `EvalStr`, enum, 함수 심볼, 그리고 내부용 `PartialStructLayout` · `FuncSig`. 밖은 'Unsupported `const` parameter type ...' 컴파일 오류다. 0.4.2에서는 해시 · 비교 · 이름 출력이 지원하는 종류가 서로 달라 `Flag[true]` · `Tag['a']` · `ByLvl[.high]`가 컴파일러 panic이었다(F-28, `bb5d1a05`). 6.8에서 `Flag[true, .high, 'tag']`의 이름이 `Flag[true, Lvl.high, 'tag']`로 나온다. `float`가 빠진 이유(값 동일성과 NaN · -0.0)는 `project_template_const_params.md`가 다룬다.
+`const` 템플릿 파라미터의 타입은 `is_const_param_type`(`src/template.zig:591`)이 정한다: `type`, 모든 폭의 정수 · raw, `bool`, `EvalInt`, `EvalStr`, enum, 함수 심볼, 그리고 내부용 `PartialStructLayout` · `FuncSig`. 밖은 'Unsupported `const` parameter type ...' 컴파일 오류다. 0.4.2에서는 해시 · 비교 · 이름 출력이 지원하는 종류가 서로 달라 `Flag[true]` · `Tag['a']` · `ByLvl[.high]`가 컴파일러 panic이었다(F-28, `bb5d1a05`). 6.8에서 `Flag[true, .high, 'tag']`의 이름이 `Flag[true, Lvl.high, 'tag']`로 나온다. `float`가 빠진 이유(값 동일성과 NaN · -0.0)는 `project_template_const_params.md`가 다룬다.
 
 C++ non-type template parameter와 비교하면 같은 값 기반 monomorphization이고, Rust const generics(RFC 2000)보다 넓게 문자열과 함수 심볼까지 받는다. 반면 Zig `comptime`처럼 임의의 구조체 값을 키로 쓰지는 않는다(키는 해시 가능한 원시 값에 한정).
 
 #### 4.9.3 `%T`: local inference
 
-`fn pick(a %T, b T) -> T`처럼 타입 자리에 `%T`를 쓰면 함수가 `FuncKind.generic`이 되고 호출 인자에서 T를 묶는다(0.4.19). 매칭은 왼쪽에서 오른쪽이고, 앞선 인자가 묶은 파라미터를 뒤 파라미터 타입이 쓰거나 새로 선언할 수 있다(`fn second(x %T, p Pair[T, %U])`). 추론 lambda `|x| expr`은 자기 타입이 없으므로 파라미터 타입은 앞선 인자가 묶은 함수 타입에서 받고, 반환 쪽 infer 파라미터(`fn(T) -> %U`)는 lambda 본문 타입에서 묶는다. 이것이 Pierce & Turner식 local inference의 꼴이다. 기대 타입이 lambda로 흐르는 방향(checking)과 lambda 본문에서 U가 나오는 방향(synthesis)이 한 호출 안에 섞인다. sema는 모든 식 해석에 `Cstr`(`src/sema.zig:659`)을 내려보내고 그 안의 `target_t`가 기대 타입이다. `target_t`가 없으면 synthesis, `reqTypeCstr`와 함께 있으면 checking에 해당하고, `fit_target = false`이면 기대 타입이 검사가 아닌 hint로만 쓰이는 셋째 상태가 있다(주석 "`target_t` serves as simply a type hint"). 그러므로 기대 타입의 하향 전파라는 뜻에서는 bidirectional이라 부를 수 있지만, 식의 형태마다 모드를 정해 둔 규율(introduction은 checking, elimination은 synthesis)로 명세된 것은 아니고 hint 상태가 그 구분을 흐린다. 이 장에서는 "기대 타입 전파가 있는 한 번의 전진 통과"라고만 부르고, 모드의 세부는 03장으로 넘긴다. Pierce & Turner와의 차이는 타입 인자 쪽이 더 크다. 그들의 local type argument synthesis는 호출 하나의 인자 전체에서 제약을 모아 가장 좋은 타입 인자를 고르지만, Cyber는 처음 묶인 값으로 고정한다. `pick(1, 2.5)`는 `int → float` 암시 변환이 있는데도 'Expected type `int`. Found `float`.'이고(실행 확인, 두 플랫폼), `pick(none, 3)`은 뒤 인자를 보지 않고 'Could not determine optional type for `none`.'이다. 6.8에서 `b.map(|x| 'n%{x}')`이 `Box[str]`, `map({1, 2, 3}, |x| x * 1.5)`가 `{1.5, 3.0, 4.5}`, `map({1, 2}, |x| x > 1)`의 타입이 `[]bool`이다.
+`fn pick(a %T, b T) -> T`처럼 타입 자리에 `%T`를 쓰면 함수가 `FuncKind.generic`이 되고 호출 인자에서 T를 묶는다(0.4.19). 매칭은 왼쪽에서 오른쪽이고, 앞선 인자가 묶은 파라미터를 뒤 파라미터 타입이 쓰거나 새로 선언할 수 있다(`fn second(x %T, p Pair[T, %U])`). 추론 lambda `|x| expr`은 자기 타입이 없으므로 파라미터 타입은 앞선 인자가 묶은 함수 타입에서 받고, 반환 쪽 infer 파라미터(`fn(T) -> %U`)는 lambda 본문 타입에서 묶는다. 이것이 Pierce & Turner식 local inference의 꼴이다. 기대 타입이 lambda로 흐르는 방향(checking)과 lambda 본문에서 U가 나오는 방향(synthesis)이 한 호출 안에 섞인다. sema는 모든 식 해석에 `Cstr`(`src/sema.zig:704`)을 내려보내고 그 안의 `target_t`가 기대 타입이다. `target_t`가 없으면 synthesis, `reqTypeCstr`와 함께 있으면 checking에 해당하고, `fit_target = false`이면 기대 타입이 검사가 아닌 hint로만 쓰이는 셋째 상태가 있다(주석 "`target_t` serves as simply a type hint"). 그러므로 기대 타입의 하향 전파라는 뜻에서는 bidirectional이라 부를 수 있지만, 식의 형태마다 모드를 정해 둔 규율(introduction은 checking, elimination은 synthesis)로 명세된 것은 아니고 hint 상태가 그 구분을 흐린다. 이 장에서는 "기대 타입 전파가 있는 한 번의 전진 통과"라고만 부르고, 모드의 세부는 03장으로 넘긴다. Pierce & Turner와의 차이는 타입 인자 쪽이 더 크다. 그들의 local type argument synthesis는 호출 하나의 인자 전체에서 제약을 모아 가장 좋은 타입 인자를 고르지만, Cyber는 처음 묶인 값으로 고정한다. `pick(1, 2.5)`는 `int → float` 암시 변환이 있는데도 'Expected type `int`. Found `float`.'이고(0.5.13 실행 확인), `pick(none, 3)`은 뒤 인자를 보지 않고 'Could not determine optional type for `none`.'이다. 6.8에서 `b.map(|x| 'n%{x}')`이 `Box[str]`, `map({1, 2, 3}, |x| x * 1.5)`가 `{1.5, 3.0, 4.5}`, `map({1, 2}, |x| x > 1)`의 타입이 `[]bool`이다.
 
 함수 템플릿 `fn add[T Any](a T, b T)`는 호출에서 추론하지 않는다(`add[int](1, 2)`로 확장, 아니면 오류가 `%`를 쓰라고 안내). 0.4.20부터 템플릿 오버로드가 infer 파라미터 타입의 꼴(`[]%T` 대 `?%T`)로 갈린다. 0.5.10부터 블록 lambda도 식 lambda처럼 추론 후보에 맞는다(호환성 변경: `conv(1, |x|):` 블록이 `fn(float) -> float` 후보 대신 `conv(x %T, f fn(T) -> %U)`로 간다).
 
@@ -281,10 +299,10 @@ C++ non-type template parameter와 비교하면 같은 값 기반 monomorphizati
 STORY 4절의 확인 항목이다. 결론: 정의 시점 검사는 없다. 근거는 세 가지다.
 
 1. `resolveTemplate`(`src/sema_resolve.zig:166`)은 파라미터 이름 배열만 만든다. 본문 AST는 건드리지 않는다.
-2. 템플릿 본문을 다른 경로로 해석하려 하면 `getResolvedName`이 파라미터 값이 `Any` 자리표시자일 때 `error.FoundDependentType`을 던진다(`src/sema_resolve.zig:1199`). 의존 이름을 미루는 C++ two-phase lookup의 1단계에 해당하는 장치가 없고, 의존 타입을 만나면 중단하는 쪽이다.
+2. 템플릿 본문을 다른 경로로 해석하려 하면 `getResolvedName`이 파라미터 값이 `Any` 자리표시자일 때 `error.FoundDependentType`을 던진다(`src/sema_resolve.zig:1257`). 의존 이름을 미루는 C++ two-phase lookup의 1단계에 해당하는 장치가 없고, 의존 타입을 만나면 중단하는 쪽이다.
 3. trait 제약(`[T Shape]`)은 `check_instance_func_cstr`(`:150`)와 `implements`에서 인스턴스 인자를 거르는 관문으로만 쓰인다. 제약을 근거로 본문을 검사하는 코드는 없다.
 
-실행 확인(6.10): 호출하지 않은 보통 함수의 `return 'xyz'`(`-> int`)는 컴파일 오류지만, `fn bad[T Shape](x T) -> int: return x.no_such_method() + 'xyz'`와 인스턴스를 만들고 부르지 않은 `Bad[int].m`은 둘 다 조용히 통과한다. 부르는 순간 오류가 나고, 0.4.16부터 'While specializing `Bad[int]` here:'가 사용 지점을 함께 보여 준다(`src/chunk.zig:832`, 인스턴스의 `site`).
+실행 확인(6.10): 호출하지 않은 보통 함수의 `return 'xyz'`(`-> int`)는 컴파일 오류지만, `fn bad[T Shape](x T) -> int: return x.no_such_method() + 'xyz'`와 인스턴스를 만들고 부르지 않은 `Bad[int].m`은 둘 다 조용히 통과한다. 부르는 순간 오류가 나고, 0.4.16부터 'While specializing `Bad[int]` here:'가 사용 지점을 함께 보여 준다(`src/chunk.zig:881`, 인스턴스의 `site`).
 
 결과적으로 Cyber의 `%T` · template은 C++ templates처럼 duck typing이다. 6.7의 `duck.cy`에서 `Shape`를 선언하지 않은 `Blob`도 `area()`만 있으면 `fn total(xs []%T)`에 들어가고, `int`를 넣으면 'Can not find the symbol `area` in `&int`.' + 'While specializing `total[int]`'가 난다. 제약을 원하면 `[T Shape]`를 써야 하고 그때 `Blob`은 '`Blob` does not implement `Shape`, which the parameter requires.'로 거부된다(nominal). 즉 같은 언어 안에 "선언한 trait로만 만족하는 nominal 제약"과 "본문이 쓰는 이름으로 만족하는 structural duck typing"이 공존한다. C++에 옮기면 앞은 `requires`가 붙은 template, 뒤는 제약 없는 template이고, 어느 쪽도 본문을 정의 시점에 검사하지 않는다는 점까지 C++20과 같다. 다른 점은 만족 판정이다: C++20 concept은 식의 유효성으로 판정하는 structural 술어이고, Cyber의 trait 제약은 `with` 선언을 요구한다(`@predicate` trait만 술어 실행이다).
 
@@ -298,7 +316,7 @@ STORY 4절의 확인 항목이다. 결론: 정의 시점 검사는 없다. 근�
 | `Func[fn(int) -> int]` | `func` | 8 | 위 + 클로저(힙 객체, managed) |
 | `&OpaqueFunc[fn(int) -> int]` | borrow | 8 | 무엇이든 borrow로 받음(`sort`의 `less`) |
 
-`Func`와 `OpaqueFunc`는 core 템플릿이다(`src/builtins/core.cy:3026`, `:3033`). 6.12에서 `var p fn(int) -> int = |x| x + k`는 'Expected type `fn(int) -> int`, got `Func[fn(int) -> int]`.'다. 캡처가 있는 lambda의 타입은 처음부터 `Func`이고, 함수 포인터 → `Func` 방향의 암시 변환만 있다. 클로저는 0.5.0부터 값 복사 캡처라서 `k = 99` 뒤에도 `c(1)`은 11이다. `&OpaqueFunc`는 borrow라 lambda가 호출 동안만 살면 된다(`apply(|x| x * k, 2)`는 198). 0.5.10부터 서명이 다른 함수나 캡처 없는 lambda를 `&OpaqueFunc[F]`에 넘기면 컴파일 오류다. 전에는 컴파일되고 실행 중 'Expected active choice tag' panic이었다(릴리스 노트 "호환성"). 오류 집합만 작은 함수는 covariance로 넘어간다.
+`Func`와 `OpaqueFunc`는 core 템플릿이다(`src/builtins/core.cy:3299`, `:3306`). 세 타입은 `fn` ⊂ `Func` ⊂ `OpaqueFunc`의 포함 관계다: `Func[F]`는 클로저 전용이 아니라 함수 · 캡처 없는 lambda · 클로저를 담는 union이고, `OpaqueFunc`는 거기에 pinned closure(borrow를 캡처해 호출 동안만 사는 클로저)까지 받는다. 6.12에서 `var p fn(int) -> int = |x| x + k`는 'Expected type `fn(int) -> int`, got `Func[fn(int) -> int]`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` can not hold. Use the type `Func[fn(int) -> int]` to hold it.'다. 둘째 문장부터는 0.5.13이 더한 힌트이고(`sema_hint.funcValueHint`, `src/sema_hint.zig:453`), 0.5.10은 첫 문장만 냈다(두 바이너리로 실행 확인). 캡처가 있는 lambda의 타입은 처음부터 `Func`이고, 함수 포인터 → `Func` 방향의 암시 변환만 있다. `Func`인 파라미터 · 지역을 캡처한 lambda는 0.5.12까지 pinned closure(`OpaqueFunc`)가 되어 함수 밖으로 돌려줄 수 없었고, 0.5.13부터 `^T` 캡처처럼 참조를 잡아 `Func`가 된다(N-110, 릴리스 노트 인용. 캡처 규칙은 06장). `Generator[int]` · `Func[int]`처럼 함수 타입이 아닌 인자는 0.5.13에서 '`Func` takes a function type, such as `Func[fn() -> int]`. Found `int`.' 컴파일 오류다(N-129, 실행 확인). 클로저는 0.5.0부터 값 복사 캡처라서 `k = 99` 뒤에도 `c(1)`은 11이다. `&OpaqueFunc`는 borrow라 lambda가 호출 동안만 살면 된다(`apply(|x| x * k, 2)`는 198). 0.5.10부터 서명이 다른 함수나 캡처 없는 lambda를 `&OpaqueFunc[F]`에 넘기면 컴파일 오류다. 전에는 컴파일되고 실행 중 'Expected active choice tag' panic이었다(릴리스 노트 "호환성"). 오류 집합만 작은 함수는 covariance로 넘어간다.
 
 ### 4.12 정수 · float 혼합 연산
 
@@ -308,22 +326,24 @@ STORY 4절의 확인 항목이다. 결론: 정의 시점 검사는 없다. 근�
 
 ## 5. 소스 읽기 지도
 
-1. `src/sym.zig:16` `SymType` → `:47` `Sym` → `:427` `Metadata` → `:547` `FuncSym` → `:899` `FuncKind` → `:923` `FuncInfo`(특히 `reached`) → `:980` `Func`.
-2. `src/module.zig:25` `Module` → `:59` `isFuncUnique` → `:100` `addUniqueSym` → `:813` `is_sym_visible` → `:839` `getResolvedSym` → `:890` 인스턴스 메서드의 지연 생성.
-3. `src/chunk.zig:58` `lazy_bodies`, `:277` `fallback_modules`, `:280` `syms`, `:284` `funcs`, `:832` "While specializing" 출력.
-4. `src/compiler.zig:902` `compileInner`(1040~1110 구간의 단계 순서) → `:1386` `needsBody` → `:1406` `semaReachedFuncs` → `:2000` `loadChunk` → `:2118` `reserveChunkSyms` → `:2272` `resolveSym` → `:2326` `resolveChunkSyms` → `:2579` `resolveImplFuncs`.
-5. `src/sema_resolve.zig:1189` `getResolvedName`, `:166` `resolveTemplate`, `:150` `check_instance_func_cstr`.
-6. `src/types.zig:17` `TypeKind` → `:53` `TypeInfo` → `:84` `Type` → `:243` `reg_size` → `:406` `alignment` → `:446` `size` → `:677` `get_trait_method_impl` → `:838` `Raw`(`err_set`) → `:850` `ErrorSet` → `:973` `Result` → `:994` `Option` → `:1122` `Struct`(`tuple`, `field_ops`).
-7. `src/sema_type.zig:191` `ensure_resolved_type` → `:392` `reserve_error_set` → `:581` `declare_choice_cases` → `:1021` `resolveStructFields` → `:1313` `resolveOpsImpl` → `:1362` `checkOpsField` → `:1402` `reserveDefaultMethods` → `:1555` `resolveResultType` → `:1613` `resolveOptionType` → `:1882` `checkDynReceivers` → `:1902` `implements`.
-8. `src/sema_err.zig:140` `errTypeFits` → `:151` `sigFits` → `:163` `retFits` → `:236` `fitTarget` → `:344` `checkPropagate` → `:376` `checkCompareLit` → `:390` `joinErrTypes`.
-9. `src/template.zig:16` `Instance` → `:163` `VariantKeyContext`(hash · eql) → `:382` `expand_template2` → `:590` `is_const_param_type`.
-10. newtype 낮춤 `src/sema_expr.zig:3081`, `:3320` `fieldOpOf`. infer `src/sema_func.zig:2604` `inferCtArgs`.
-11. FFI 경계 `src/bc_gen.zig:1758`, `:1767` → `src/vm.c:2005` → `src/vm.zig:1517`.
-12. core 선언: `src/builtins/core.cy:1213` `Copyable`, `:1225` `Ops`, `:1241` `Display`, `:3026` `Func`, `:3033` `OpaqueFunc`, `:5949` `Result`, `:5969` `Option`, `:6662` `Dyn`. 생성 함수 `src/builtins/core.zig:878` `createOptionType`, `:601` `create_dyn_type`.
+줄 번호는 `adade453` 기준이다. 어긋나면 `rg -n 'fn 이름' src/`로 다시 찾는다.
+
+1. `src/sym.zig:16` `SymType` → `:47` `Sym` → `:427` `Metadata` → `:547` `FuncSym` → `:899` `FuncKind` → `:923` `FuncInfo`(특히 `:972` `reached`) → `:980` `Func`.
+2. `src/module.zig:25` `Module` → `:59` `isFuncUnique` → `:100` `addUniqueSym` → `:828` `is_sym_visible` → `:854` `getResolvedSym` → `:905` 인스턴스 메서드의 지연 생성.
+3. `src/chunk.zig:58` `lazy_bodies`, `:371` `fallback_modules`, `:374` `syms`, `:378` `funcs`, `:881` "While specializing" 출력.
+4. `src/compiler.zig:985` `compileInner`(1090 ~ 1195 구간의 단계 순서) → `:1465` `needsBody` → `:1485` `semaReachedFuncs` → `:2081` `loadChunk` → `:2199` `reserveChunkSyms` → `:2353` `resolveSym` → `:2407` `resolveChunkSyms` → `:2669` `resolveImplFuncs`.
+5. `src/sema_resolve.zig:1246` `getResolvedName`, `:166` `resolveTemplate`, `:150` `check_instance_func_cstr`.
+6. `src/types.zig:17` `TypeKind` → `:53` `TypeInfo` → `:84` `Type` → `:284` `reg_size` → `:447` `alignment` → `:489` `size` → `:533` `cast` → `:720` `get_trait_method_impl` → `:881` `Raw`(`err_set`) → `:893` `ErrorSet` → `:1016` `Result` → `:1037` `Option` → `:1165` `Struct`(`:1195` `tuple`, `:1199` `field_ops`).
+7. `src/sema_type.zig:193` `ensure_resolved_type` → `:394` `reserve_error_set` → `:592` `declare_choice_cases` → `:1056` `resolveStructFields` → `:1355` `resolveOpsImpl` → `:1404` `checkOpsField` → `:1444` `reserveDefaultMethods` → `:1557` `max_value_size` → `:1560` `requireSize` → `:1573` `requireValueType` → `:1591` `requirePointee` → `:1609` `requireHeldTypes` → `:1699` `resolveResultType` → `:1759` `resolveOptionType` → `:2047` `checkDynReceivers` → `:2067` `implements`.
+8. `src/sema_err.zig:140` `errTypeFits` → `:151` `sigFits` → `:163` `retFits` → `:236` `fitTarget` → `:348` `checkPropagate` → `:380` `checkCompareLit` → `:394` `joinErrTypes`.
+9. `src/template.zig:16` `Instance` → `:163` `VariantKeyContext`(`:164` hash · `:222` eql) → `:382` `expand_template2` → `:591` `is_const_param_type` → `:737` `expandResolvedFuncTemplate`.
+10. newtype 낮춤 `src/sema_expr.zig:3284` `semaBinExpr`(`:3308`), `:3681` `fieldOpOf`. infer `src/sema_func.zig:3212` `inferCtArgs`. 함수 값 오류의 힌트 `src/sema_hint.zig:453` `funcValueHint`.
+11. FFI 경계 `src/mir_bc.zig:2236` · `:2242` · `:2247` → `src/bc_emit.zig:507` `push_chk_err_set`, `:518` `push_chk_err_set_dyn_reg` → `src/vm.c:2014` → `src/vm.zig:1595` `zCheckErrSet`. 패딩 0 채우기 `src/bc_emit.zig:1427` `push_zero_gaps`. 0.5.10의 `src/bc_gen.zig`는 없어졌다(트리 IR → MIR → 바이트코드, 04장).
+12. core 선언: `src/builtins/core.cy:1259` `Copyable`, `:1271` `Ops`, `:1287` `Display`, `:1546` `Slice`, `:2159` `AsSpan`, `:2172` `ConstSpan`, `:3299` `Func`, `:3306` `OpaqueFunc`, `:6434` `Result`, `:6454` `Option`, `:7257` `Dyn`. 생성 함수 `src/builtins/core.zig:904` `createOptionType`, `:624` `create_dyn_type`.
 
 ## 6. 실험
 
-예제는 `ex/02/` 아래에 두었다(작업 폴더, 저장소 밖). 모든 예제를 macOS와 Linux 바이너리로 실행했다. 경로를 파일 이름으로 줄인 뒤의 출력은 아래에서 따로 적은 두 경우(6.10, 6.13) 말고는 바이트 단위로 같다. 두 경우의 차이도 stdout과 stderr가 섞이는 순서뿐이다(Linux는 docker가 두 스트림을 합친다).
+예제는 `ex/02/` 아래에 두었다(작업 폴더, 저장소 밖). 앞 판의 예제 파일은 남아 있지 않아 본문의 코드 블록에서 다시 만들었고, 줄여 적었던 예제(`layout.cy`, 6.3의 덤프, 오류 예제들)는 같은 내용으로 새로 썼다. 모든 예제를 0.5.13 macOS aarch64 ReleaseSafe 바이너리로 실행했다(실행 확인). 아래 출력은 따로 적지 않으면 0.5.10 판의 출력과 글자 단위로 같았다. 달라진 곳은 6.6의 덤프 주소, 6.11의 표, 6.12의 오류 문구, 새로 더한 6.14다. Linux aarch64(musl 정적, alpine 컨테이너)로는 `order_cycle.cy` · `layout.cy` · `repr.cy` · `old_padding.cy` · `old_unwrap2.cy` · `numeric.cy` 여섯 개와 6.6의 덤프만 다시 돌렸고, 경로 접두(`/w/`)와 stdout · stderr가 섞이는 순서 말고는 macOS와 같았다. 나머지 예제의 Linux 출력은 0.5.13에서 다시 확인하지 않았다. x86_64는 이번에 돌리지 않았다.
 
 ### 6.1 선언 순서와 순환
 
@@ -355,7 +375,7 @@ const K = 10
 30
 ```
 
-`a.b = none` 줄을 빼면 출력 뒤에 'Reference cycle: 2 heap objects are still alive after the program ended: `A` x1, `B` x1. ...' panic으로 끝난다(두 플랫폼 같음, 06장의 순환 탐지). 값으로 서로를 담으면(`type A: b B` / `type B: a A`):
+`a.b = none` 줄을 빼면 출력 뒤에 'Reference cycle: 2 heap objects are still alive after the program ended: `A` x1, `B` x1. ...' panic으로 끝난다(종료 코드 1, macOS · Linux 같음. 06장의 순환 탐지). 값으로 서로를 담으면(`type A: b B` / `type B: a A`):
 
 ```
 CompileError: Structs can not contain a circular dependency.
@@ -373,7 +393,7 @@ type A:
 
 ### 6.2 크기
 
-`layout.cy`는 `type.size(T)`를 타입마다 찍는다. 출력은 4.5.3의 표와 같다(`?&P` 16, `??int` 24, `!P` 24, `Fail` 8, `^Dyn[Display]` 16 등).
+`layout.cy`는 `type.size(T)`를 타입마다 찍는다. 출력은 4.5.3의 표와 같다(`?&P` 16, `??int` 24, `!P` 24, `Fail` 8, `^Dyn[Display]` 16, `[&const]int` 16 등, macOS · Linux 같음). 크기 한도는 `bigval2.cy`로 확인했다: `type.size([8191]int)`는 65528, `[8192]int`는 4.5.3의 'too large' 컴파일 오류다.
 
 ### 6.3 런타임 표현 덤프
 
@@ -412,7 +432,7 @@ Fail.Neg: 53
 error(Fail.Neg): 53
 ```
 
-`4607182418800017408`은 `0x3FF0000000000000`(1.0). 이 예제는 `as[Ptr[int]]`를 쓰므로 `deny_raw_ptrs`를 켠 임베딩에서는 컴파일 오류다(F-06, 08장).
+`4607182418800017408`은 `0x3FF0000000000000`(1.0). 심볼 id 53은 0.5.10 판과 같은 값이 나왔다(macOS · Linux 같음). 이 예제는 `as[Ptr[int]]`를 쓰므로 `deny_raw_ptrs`를 켠 임베딩에서는 컴파일 오류다(F-06, 08장).
 
 ### 6.4 error set
 
@@ -475,7 +495,7 @@ body of x
 failed
 ```
 
-별칭 없이 쓴 `(FsError || ParseError)!int`가 `LoadError!int`로 출력된다. 원소가 같은 합을 처음 resolve된 별칭 이름으로 찍는 규칙(`ErrorSet.alias`)이다. 실패 넷(모두 두 플랫폼 같음):
+별칭 없이 쓴 `(FsError || ParseError)!int`가 `LoadError!int`로 출력된다. 원소가 같은 합을 처음 resolve된 별칭 이름으로 찍는 규칙(`ErrorSet.alias`)이다. 실패 다섯(0.5.13 실행 확인):
 
 ```
 -- errset_typo.cy: if err == error.NotFoud:
@@ -487,11 +507,14 @@ CompileError: The `switch` on the error set `FsError` does not handle `error.Den
 -- errset_prop.cy: fn load() -> FsError!str: return fetch()!   (fetch -> NetError!str)
 CompileError: `!` would return `error.Timeout` from a function that returns `FsError!str`, and the error set `FsError` does not have it. Add it to `FsError`, or handle the error here with `!else` or `try`.
 
+-- errset_prop_open.cy: fn load() -> FsError!str: return fetch()!   (fetch -> !str)
+CompileError: `!` would return any `error` from a function that returns `FsError!str`, and only the names of `FsError` can leave it. The call returns an open `!T`. Handle the error here with `!else` or `try`, or give the function an open `!T` return type.
+
 -- errset_contra.cy: var g fn(A) -> int = takes_ab   (takes_ab(e AB), AB = A || B)
 CompileError: Expected type `fn(A) -> int`, got `fn(AB) -> int`.
 ```
 
-마지막은 파라미터 invariance의 실행 확인이다. sound한 contravariance였다면 통과했을 코드다. 덧붙여, `fn main()` 안에서 `f('x')!`를 쓰면 'Expected a `!T` or `error` return type for `!`. The function `main` returns `void` ...'다. 최상위 main 블록(함수 없이 쓴 스크립트)에서만 `!`가 panic으로 동작한다.
+마지막은 파라미터 invariance의 실행 확인이다. sound한 contravariance였다면 통과했을 코드다. 덧붙여, `fn main()` 안에서 `f('x')!`를 쓰면 'Expected a `!T` or `error` return type for `!`. The function `main` returns `void`, so `!` can not pass the error on. Declare it `-> !void`, or handle the error here with `!else` or `try`.'다. 최상위 main 블록(함수 없이 쓴 스크립트)에서만 `!`가 panic으로 동작한다('panic: Unwrapped error `error.Empty`.', `errset_top_bang.cy`).
 
 ### 6.5 `%E!%T`
 
@@ -591,17 +614,17 @@ Meters{4.5}
 
 ```
 --0 `fn add_m`
-0:228 .chk_stk: ret=1, frame=8
-0:231 .fadd: %7 = %5 + %6
-0:235 .mov: %0 = %7
-0:238 .ret:
+0:184 .chk_stk: ret=1, frame=8
+0:187 .fadd: %7 = %5 + %6
+0:191 .mov: %0 = %7
+0:194 .ret: 
 --1 `fn add_f`
-0:242 .chk_stk: ret=1, frame=7
-0:245 .fadd: %0 = %5 + %6
-0:249 .ret:
+0:198 .chk_stk: ret=1, frame=7
+0:201 .fadd: %0 = %5 + %6
+0:205 .ret: 
 ```
 
-이 덤프는 macOS와 Linux에서 다섯 줄이 달랐고, 모두 `.const_64`로 박힌 포인터 값(`6562765358656` 대 `3426269021760`, 주소)이다. 명령열은 같다.
+0.5.10 판의 덤프와 견주면 pc가 44씩 작아졌을 뿐 두 함수의 명령은 같다. 함수 사이에는 디버그 정보용 `.nop32` 한 줄이 있다(발췌에서 뺐다). 이 덤프는 macOS와 Linux에서 여덟 줄이 달랐다. 한 줄은 chunk 경로이고 나머지는 모두 `.const_64`로 박힌 포인터 값(`2562833663712` 대 `3735628170976`, 주소)이다. 명령열은 같다.
 
 ### 6.7 trait · `Dyn` · default method · `Display` · 제약
 
@@ -699,11 +722,42 @@ duck_fail.cy:7:11:
           ^~~~~~~~~~~~~
 ```
 
-`trait_param.cy`의 `fn less(a Shape, b Shape) -> bool`은 `less(Circle{r=1.0}, Sq{s=2.0})`과 `less(Sq{s=1.0}, Sq{s=2.0})`에 모두 `true`다(파라미터마다 따로 묶인다). 값 수신자 메서드로 구현한 타입을 `Dyn`에 담으면:
+`trait_param.cy`의 `fn less(a Shape, b Shape) -> bool`은 `less(Circle{r=1.0}, Sq{s=2.0})`과 `less(Sq{s=1.0}, Sq{s=2.0})`에 모두 `true`다(파라미터마다 따로 묶인다). 값 수신자 메서드로 구현한 타입을 `Dyn`에 담으면(`var d ^Dyn[Sized] = ^Unit{n=1}`):
 
 ```
 CompileError: `Unit` can not be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.
 ```
+
+값 자리의 trait · `Dyn` · `Any`(4.8의 표, 0.5.13에서 선언 시점 오류가 된 것):
+
+```
+-- valtype8.cy: fn f(s Dyn[Shape]): pass        (부르지 않는다)
+CompileError: The type `Dyn[Shape]` has no size. It can not be the type of a parameter. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+
+-- old_any.cy: fn show(x Any): print(x)
+CompileError: `Any` is not the type of a value. It can not be the type of a parameter. It only constrains a template parameter, such as `[T Any]`. A function parameter of any type is written `x %T`.
+
+-- valtype7.cy: var a Any = 1
+CompileError: `Any` is not the type of a value. It can not be the type of a variable. It only constrains a template parameter, such as `[T Any]`.
+
+-- valtype2.cy: xs := []Shape{}
+CompileError: The trait `Shape` is not the type of a value. It can not be held by `[]Shape`. Use a reference `^Dyn[Shape]`.
+
+-- valtype4.cy: var m Map[str, Shape] = {}
+CompileError: The trait `Shape` is not the type of a value. It can not be held by `Map[str, Shape]`. Use a reference `^Dyn[Shape]`.
+
+-- valtype3.cy: xs := []Any{}
+CompileError: `Any` is not the type of a value. It can not be held by `[]Any`. It only constrains a template parameter, such as `[T Any]`.
+
+-- valtype5.cy: fn f(p ^Shape): pass          (부르지 않는다)
+CompileError: The trait `Shape` is not the type of a value. It can not be the target of a reference. Use a reference `^Dyn[Shape]` or a borrow `&Dyn[Shape]`.
+
+-- valtype.cy: type H: d Dyn[Shape]   /   valtype6.cy: fn f(p ?Shape)
+CompileError: The type `Dyn[Shape]` has no size. It can not be the type of a field.
+CompileError: The type `Shape` has no size. It can not be the child of an option.
+```
+
+같은 파일을 0.5.10 바이너리로 돌리면 `valtype8.cy`는 컴파일러 panic 'TODO: Dyn'(종료 134), `valtype5.cy`는 통과해 `1`을 찍고, `old_any.cy`는 호출 자리에서 'Expected type `Any`. Found `int`.', `valtype2.cy`는 core 본문 안의 'The type `Shape` has no size.' + "While specializing `new_slice_buffer[Shape]`"였다(`rs10` 실행 확인).
 
 ### 6.8 template
 
@@ -781,7 +835,7 @@ fn (&Email) text() -> str:
     return 7
 ```
 
-`use mail 'mods/email.cy'`로 `mail.Email.parse('a@b.c').?.text()`는 `a@b.c`, `parse('nope') == none`은 `true`다. 경계를 넘는 세 시도:
+`use mail 'mods/email.cy'`로 `mail.Email.parse('a@b.c').?.text()`는 `a@b.c`, `parse('nope') == none`은 `true`다. 경계를 넘는 세 시도(0.5.13 실행 확인):
 
 ```
 -- mail.Email{'not-an-email'}
@@ -847,25 +901,61 @@ lazy_tmpl_use.cy:6:10:
          ^~~~~~~~
 ```
 
-trace는 메서드가 아니라 타입 인스턴스를 처음 요구한 자리(`site`)를 가리킨다. core · 표준 모듈의 lazy body는 사용자 스크립트로 오류를 재현할 수 없어 코드 판독과 릴리스 노트로만 적었다.
+trace는 메서드가 아니라 타입 인스턴스를 처음 요구한 자리(`site`)를 가리킨다. core · 표준 모듈의 lazy body는 사용자 스크립트로 오류를 재현할 수 없어 코드 판독과 릴리스 노트로만 적었다. 함수 템플릿을 타입 인자 없이 부르면(`fn add[T Any](a T, b T)`에 `add(1, 2)`) '`add` is a function template, so a call does not infer its template parameters. Give them, `add[int](...)`, or declare them in the parameter types with `%`, `fn add(x %T)`.'다(`tmplfn.cy`).
 
 ### 6.11 옛 02장 발견의 재확인
 
-| 옛 항목 | 0.5.10 실행 결과 | 상태 |
-|---|---|---|
-| trait 파라미터 미검사, 적은 파라미터에서 컴파일러 panic | 6.7의 규칙대로 컴파일 오류(이 장에서는 재실행하지 않고 F-22의 테스트 `src/test/types/trait_param_*_error.cy`에 의존) | 0.4.4 `40bfa711`(F-22) |
-| 반환만 다른 오버로드 | 오류 | 0.4.4 `cf4aa84a`(F-21) |
-| 템플릿 캐시 `eql` 조기 return | `mismatches: 0`(6.8) | `1ec8d581`(F-23) |
-| `bool` · `EvalStr` · enum const 파라미터 panic | `Flag[true, Lvl.high, 'tag']`(6.8) | `bb5d1a05`(F-28) |
-| `type X const:`가 결과 타입 개명, `Pick[int]{...}`가 'Unsupported: type_const' | `IntBox` · `IntBox` · `5` | 개명은 `ab8163bc`, 멤버 규칙은 F-272(2026-12-05) |
-| `-` 가시성 미강제 | 6.9의 오류 | `2646638d`(F-30) |
-| `Object.toString()` 뒤 종료 시 'integer overflow' | 메서드 이름이 `to_string`으로 바뀌었고 `Object(^'s')` · `Object(^5)`의 `to_string()` · `downcast(^int)` 뒤 `end`까지 정상 | 해소. 어느 커밋인지는 확인하지 못함 |
-| `fn show(x Any)` 호출이 'Expected type `Any`. Found `int`.' | 같음 | 남음. docs.md "Generic types" 절은 여전히 `Any`를 "generic function parameters"에 쓴다고 적는다(8절) |
-| 제약 위반 문구 'Expected type `Showable`. Found `type`.' | '`Blob` does not implement `Shape`, which the parameter requires.' | 개선됨. 커밋 미확인 |
-| `?int + 1`의 문구에 힌트 없음 | '... Unwrap it with `.?` first, or give a default with `?else`.' | 개선됨 |
-| docs.md 표의 `^T -> Object`, Type embedding "Planned" | 표에서 `Object` 행이 빠졌고 embedding 절에 Planned 표시가 없음. `var o Object = ^5`는 여전히 'Expected type `Object`, got `^int`.' | 문서가 코드에 맞춰짐 |
-| struct 패딩 미초기화 | `Mixed{a=1, b=2, c=3}`의 셋째 워드: 하위 바이트(`&& 0xff`)는 3, 워드 전체 `== 3`은 `false` | 2026-12-12 고침(빈칸을 0으로, O-21) |
-| `.?` 실패 문구 | 'Expected active choice tag `1`, found `0`.' | 그대로 |
+0.4.2 기준 옛 02장이 적은 발견과 0.5.10 판이 더한 발견을 0.5.13으로 다시 돌렸다. "실행"은 이 장의 예제를 0.5.13 바이너리로 돌린 것, "회귀 시험"은 `adade453`의 `src/test/`에 그 시험이 있고 `src/behavior_test.zig`에 등록돼 있으며 behavior 시험 전체(1739개)가 통과한 것이다.
+
+| 옛 항목 | 0.5.13 결과 | 검증 | 상태 |
+|---|---|---|---|
+| trait 파라미터 미검사, 적은 파라미터에서 컴파일러 panic | 타입이 다른 구현(`f22.cy`)과 파라미터가 모자란 구현(`f22b.cy`) 모두 '`C` does not implement `fn scale(Shape, float) -> float` from `Shape`.' | 실행. 회귀 시험 `types/trait_param_type_error.cy` · `trait_param_count_error.cy` · `trait_param_extra_error.cy` | 닫힘. 0.4.4 `40bfa711`(F-22) |
+| 반환만 다른 오버로드 | '`f` has already been declared with the same parameters. Overloads must differ in their parameter types, not only in the return type.' | 실행(`f21.cy`) | 닫힘. 0.4.4 `cf4aa84a`(F-21) |
+| 템플릿 캐시 `eql` 조기 return | `mismatches: 0`(6.8) | 실행(`cache_keys.cy`) | 닫힘. `1ec8d581`(F-23) |
+| `bool` · `EvalStr` · enum const 파라미터 panic | `Flag[true, Lvl.high, 'tag']`(6.8) | 실행 | 닫힘. `bb5d1a05`(F-28) |
+| `type X const:`가 결과 타입 개명, `Pick[int]{...}`가 'Unsupported: type_const' | `IntBox` · `IntBox` · `5` | 실행(`typeconst.cy`) | 닫힘. 개명은 `ab8163bc`, 멤버 규칙은 F-272(2026-12-05) |
+| `-` 가시성 미강제 | 6.9의 오류 | 실행 | 닫힘. `2646638d`(F-30) |
+| `Object.toString()` 뒤 종료 시 'integer overflow' | `Object(^'s')` · `Object(^5)`의 `to_string()` · `downcast(^int)` 뒤 `end`까지 정상 | 실행(`old_object.cy`) | 해소. 어느 커밋인지는 확인하지 못함 |
+| `fn show(x Any)` 호출이 'Expected type `Any`. Found `int`.' | 선언에서 '`Any` is not the type of a value. ...'(6.7) | 실행(`old_any.cy`, `rs10`은 옛 문구) | 닫힘. 0.5.13(N-102) |
+| 제약 위반 문구 'Expected type `Showable`. Found `type`.' | '`Blob` does not implement `Shape`, which the parameter requires.' | 실행(`duck_bound.cy`) | 개선됨. 커밋 미확인 |
+| `?int + 1`의 문구에 힌트 없음 | 'Can not find the symbol `+` for `?int`. Unwrap it with `.?` first, or give a default with `?else`.' | 실행(`old_optplus.cy`) | 개선됨 |
+| docs.md 표의 `^T -> Object`, Type embedding "Planned" | `var o Object = ^5`는 여전히 'Expected type `Object`, got `^int`.' | 실행(`old_objassign.cy`). docs.md 쪽은 다시 읽지 않음 | 문서가 코드에 맞춰짐(0.5.10 판의 확인, 기록 인용) |
+| struct 패딩 미초기화(10장 O-21) | `Mixed{a=1, b=2, c=3}`의 셋째 워드: 스택 값과 힙 값(`^Mixed{...}`) 모두 `p[2] == 3`이 `true`. 같은 파일이 0.5.10 바이너리에서는 둘 다 `false` | 실행(`old_padding.cy`, macOS · Linux. `rs10`과 비교). 회귀 시험 `types/struct_padding_zeroed.cy` | 닫힘. 0.5.11(2026-12-12, 빈칸을 0으로) |
+| `.?` 실패 문구 | 'Expected active choice tag `1`, found `0`.'(태그 있는 `?int`, zero_union `?^P` 둘 다) | 실행(`old_unwrap.cy`, `old_unwrap2.cy`) | 그대로 |
+| `AsSpan[%T]`에서 `T`를 추론하지 못함(10장 O-5, F-225) | 'Expected template `AsSpan`. Found `Slice`.' | 실행(`f225_asspan.cy`) | 열림 |
+
+O-21의 재현은 앞 판보다 엄격하게 했다. 값을 만들기 전에 같은 스택 자리를 `-1`로 채우는 함수를 부르고(`fill()`), 스택 값과 힙 값을 둘 다 읽는다.
+
+```cy
+-- old_padding.cy
+type Mixed:
+    a byte
+    b int
+    c byte
+fn fill() -> int:
+    x := [4]int{-1, -1, -1, -1}
+    return x[0] + x[3]
+fn mk() -> Mixed:
+    return Mixed{a=1, b=2, c=3}
+fn main():
+    print(fill())
+    m := mk()
+    p := as[Ptr[int]] &m
+    print(p[2] && 0xff)
+    print(p[2] == 3)
+    h := ^Mixed{a=1, b=2, c=3}
+    q := as[Ptr[int]] h
+    print(q[2] == 3)
+```
+
+```
+-2
+3
+true
+true
+```
+
+0.5.10 바이너리의 출력은 `-2` · `3` · `false` · `false`다. 고친 방식은 값을 만드는 자리에서 필드가 덮지 않는 바이트를 첫 빈칸부터 마지막 빈칸까지 `memsetz` 명령 하나로 0으로 채우는 것이다(`push_zero_gaps`, `src/bc_emit.zig:1427`). struct · 옵션 · choice · result · `cunion` · 배열이 같고, `cunion` case 대입(`u.i = 7`)은 C처럼 나머지 바이트를 그대로 둔다(`0.5.11.md` "값의 패딩 바이트를 0으로", 뒤 절반은 기록 인용).
 
 ### 6.12 함수 타입
 
@@ -898,7 +988,13 @@ fn main():
 fn(int, int) -> int
 ```
 
-`var p fn(int) -> int = |x| x + k`는 'Expected type `fn(int) -> int`, got `Func[fn(int) -> int]`.'다.
+`var p fn(int) -> int = |x| x + k`는 0.5.13에서 캡처한 지역과 쓸 타입을 짚는다(`functype_err.cy`). 0.5.10은 첫 문장뿐이었다.
+
+```
+CompileError: Expected type `fn(int) -> int`, got `Func[fn(int) -> int]`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` can not hold. Use the type `Func[fn(int) -> int]` to hold it.
+```
+
+서명이 다른 함수를 `&OpaqueFunc`에 넘기면(`apply(two, 2)`, `two`는 `fn(int, int) -> int`) 'Expected argument `&OpaqueFunc[fn(int) -> int]`, found `fn(int, int) -> int`, when calling `fn apply(&OpaqueFunc[fn(int) -> int], int) -> int`.'다(`opaque_err.cy`).
 
 ### 6.13 수 혼합
 
@@ -935,9 +1031,53 @@ numeric.cy:14:11 main:
 numeric.cy: main
 ```
 
-Linux 출력은 panic 블록이 stdout 일곱 줄보다 먼저 나왔다(stderr와 stdout이 docker에서 합쳐지는 순서 차이, 내용은 같음). 6.11의 `old_unwrap2.cy`도 같은 종류의 순서 차이가 있었다. `small < 300`처럼 i8 비교에 범위 밖 정수 리터럴을 쓰면 'Integer literal does not fit the target type.'이다(리터럴은 왼쪽 타입으로 맞춰진다). `var n int = i * f`는 'Expected type `int`, got `float`.'다.
+Linux 출력은 경로가 `/w/numeric.cy`인 것 말고 같다. stdout과 stderr를 docker가 합치므로 두 스트림의 순서는 실행마다 달라질 수 있다(이번에는 `order_cycle.cy`에서 panic 줄이 stdout 두 줄보다 먼저 나왔다). `small < 300`처럼 i8 비교에 범위 밖 정수 리터럴을 쓰면 'Integer literal does not fit the target type.'이다(리터럴은 왼쪽 타입으로 맞춰진다). `var n int = i * f`는 'Expected type `int`, got `float`.'다.
 
-## 7. 0.4.2 → 0.5.10: 무엇이 왜 바뀌었나
+### 6.14 0.5.11 ~ 0.5.13의 타입 쪽 변경
+
+읽기 전용 span `[&const]T`(0.5.11, N-3). `str.span()`은 `[&const]byte`를 돌려주고, `[&const]T` 파라미터는 `[]T` · `[&]T`를 받지만 반대 방향은 거부한다.
+
+```cy
+-- constspan.cy
+fn w(d [&]byte):
+    d[0] = 'J'
+fn sum(d [&const]int) -> int:
+    t := 0
+    for d |x|:
+        t += x
+    return t
+fn main():
+    s := 'hello'
+    sp := s.span()
+    print(type.name(type.of(sp)))
+    xs := []int{1, 2, 3}
+    print(sum(xs.span()))
+    print(type.size([&const]int))
+```
+
+```
+[&const]byte
+6
+16
+```
+
+끝에 `w(s.span())`을 더하면 'Expected argument `[&]byte`, found `[&const]byte`, when calling `fn w([&]byte) -> void`.'다. 0.5.10에서는 이 호출이 통과해 문자열 리터럴을 바꿨다(N-3. `rs10`에서 `w(s.span())` 뒤의 `print('hello')`가 `Jello`를 찍는다, 실행 확인). `[&const]T`는 새 kind가 아니라 core의 struct 템플릿 `ConstSpan[T]`(`src/builtins/core.cy:2172`)이고 레이아웃은 `[&]T`와 같다(포인터 + 길이, 16바이트). const는 타입 이름에만 있고 런타임 표현에는 없다. 이 장의 원칙("검사는 sema에, 표현은 그대로")의 또 한 사례다.
+
+`never`(N-103). `if (c) panic('x') else 5`는 다른 가지의 타입 `int`를 따르고(`never.cy`가 `5`를 찍는다), 값이 필요한 자리의 `never` 식은 내부 문구 대신 이유를 말한다.
+
+```
+-- never2.cy: x := die() + 1     (fn die() -> never)
+CompileError: This operand of `+` has the type `never`, which has no value. Write an expression that does not return as a statement of its own.
+
+-- never3.cy: var x int = int(die())
+CompileError: Can not convert `never` to `int`.
+```
+
+0.5.10은 `never2.cy`에 'Can not find the symbol `+` for `never`.'를 냈다(`rs10` 실행 확인).
+
+함수 타입이 아닌 인자(N-129): `fn f(g Generator[int])`는 '`Generator` takes a function type, such as `Generator[fn() -> int]`. Found `int`.', `fn f(g Func[int])`는 '`Func` takes a function type, such as `Func[fn() -> int]`. Found `int`.'다(`n129.cy`, `n129b.cy`).
+
+## 7. 0.4.2 → 0.5.13: 무엇이 왜 바뀌었나
 
 | 릴리스 | 변경 | 근거 |
 |---|---|---|
@@ -951,21 +1091,25 @@ Linux 출력은 panic 블록이 stdout 일곱 줄보다 먼저 나왔다(stderr�
 | 0.5.5 | typed error set(`type E error:`, `E!T`, `||`, 전파 · 비교 · `switch` 검사), `Result[T, E]` 두 파라미터, `CHK_ERR_SET` | `0.5.5.md`, `project_error_sets.md` |
 | 0.5.7 | 점 리터럴, 반환 covariance, 식 lambda가 본문의 닫힌 집합을 유지, enum · choice의 빠진 case 나열과 fix, `else` 힌트 | `0.5.7.md` |
 | 0.5.10 | `%E!%T`, 블록 lambda의 결과 타입 추론, `&OpaqueFunc` 서명 검사, `type X const:` 멤버 규칙(F-272), core · 표준 모듈 lazy body | `0.5.10.md`, `project_type_const_members.md`, `project_startup_compile_cost.md` |
+| 0.5.11 | 읽기 전용 span `[&const]T`(N-3), 함수 값 · 함수 union · trait를 거친 `#[bind]` 호출의 `CHK_ERR_SET`(O-15), 값의 패딩 바이트를 0으로(O-21), 값 타입 크기 한도 65535바이트(N-24), 크기 없는 타입(`fnsym`, trait)의 필드 · 벡터 원소 · payload를 컴파일 오류로(N-27), 타입 자리의 함수 이름은 언제나 오류(N-25), 오버로드된 함수를 함수 타입 자리에서 서명으로 고르기(N-26), choice 값의 상수(N-34) | `0.5.11.md`, `project_const_span.md`, `project_error_sets.md` |
+| 0.5.12 | 타입 쪽 변경 없음(코드 생성이 MIR 경유로 바뀐 릴리스. 04장) | `0.5.12.md` |
+| 0.5.13 | `Dyn[T]` · `Any` · trait를 값 자리와 core 컨테이너 타입 인자에 쓰면 선언에서 오류(N-101 · N-102 · N-132), `never` 피연산자 · 변환의 문구와 `if`의 `never` 가지(N-103), 함수 타입이 아닌 `Generator[int]` · `Func[int]`(N-129), 이름이 아닌 타입의 수신자 문구와 `fn (Ptr[Node])` 수신자(N-130), 클로저가 `fn(...)` · `Func` 자리에 맞지 않을 때 캡처와 쓸 타입을 짚는 힌트, `Func` 캡처는 참조를 잡아 `Func`로 남음(N-110), `bool`을 돌려주는 `` `!=` `` 메서드 선언은 오류 | `0.5.13.md` |
 
-흐름을 요약하면 0.4.x는 검사기가 구멍을 내던 자리(F-21 · 22 · 23 · 28 · 30, F-196 계열)를 막는 일이었고, 0.5.x는 같은 sema 위에 새 정적 정보를 얹는 일이었다. 두 단계 모두 런타임 표현은 거의 바꾸지 않았다. error set은 `.raw` 타입 하나와 opcode 하나, newtype은 struct 비트 하나(`field_ops`), covariance는 bitcast다.
+흐름을 요약하면 0.4.x는 검사기가 구멍을 내던 자리(F-21 · 22 · 23 · 28 · 30, F-196 계열)를 막는 일이었고, 0.5.x는 같은 sema 위에 새 정적 정보를 얹는 일이었다. 두 단계 모두 런타임 표현은 거의 바꾸지 않았다. error set은 `.raw` 타입 하나와 opcode 하나, newtype은 struct 비트 하나(`field_ops`), covariance는 bitcast다. 0.5.11 ~ 0.5.13의 타입 쪽 일은 다시 첫째 종류다. 새 타입 구성은 `[&const]T` 하나뿐이고(그것도 표현은 `[&]T`와 같다), 나머지는 "타입 표기로는 쓸 수 있지만 값이 없는 타입"이 컴파일러 panic이나 뒤늦은 오류로 떨어지던 자리를 선언 시점 오류로 바꾼 것이다. 표현이 바뀐 것은 패딩 0 채우기와 크기 한도 둘이다. 코드 생성은 그 사이 트리 IR에서 MIR 경유로 통째로 바뀌었지만(0.5.12, 트리 경로는 2026-12-20에 삭제), 이 장이 다루는 심볼 · 타입 · 템플릿 층의 구조와 6절 예제의 출력은 그대로였다.
 
 ## 8. 열린 문제 · 건전성 구멍 · 미완 지점
 
 1. 템플릿 본문의 정의 시점 검사. 지금은 인스턴스를 만들지 않은 템플릿 코드의 오류가 숨는다(6.10). 0.5.10의 lazy body는 비템플릿 std 코드까지 같은 성질을 갖게 했고, 그쪽은 오류 복구 모드 테스트가 전수 검사로 보완하지만 템플릿 본문에는 대응 장치가 없다. 질문: trait가 bound 역할을 하게 하려면(Rust · Nimony식) `FoundDependentType`을 던지는 지금의 조회를 "의존 이름은 trait 멤버로만 푼다"로 바꿀 수 있는가. 그러면 4.10의 duck typing(`fn total(xs []%T)`)은 깨지는데, 그것을 허용하는 `%T`와 금지하는 `[T Shape]`를 문법으로 나눌 것인가.
-2. `CHK_ERR_SET`이 덮지 않는 경로. 함수 값 · trait vtable로 부른 `#[bind]` 함수, 결과를 버리는 호출, 컴파일 타임 평가는 집합 밖 이름을 그대로 통과시킨다(4.6.6). 닫힌 `switch`는 그 값에서 어떤 case에도 맞지 않는다. 이 구멍이 실제로 어떤 동작(조용한 낙하인지 panic인지)으로 드러나는지는 실행으로 확인하지 못했다. 호스트 함수 테이블에 집합 메타데이터를 두고 `call_ptr` 경로에서도 검사하는 비용을 재는 일이 남았다.
+2. `CHK_ERR_SET`이 덮지 않는 경로. 0.5.10에서 열려 있던 함수 값 · 함수 union · trait vtable 경로는 0.5.11이 닫았다(O-15, 4.6.6. 회귀 시험 확인). 그 경로의 실제 증상은 08장과 10장이 0.5.10에서 확인한 대로 호스트 abort였다. 남은 것은 다른 타입 안에 든 집합(`?E`, 필드), 결과를 버리는 호출, 컴파일 타임 호출이다(코드 판독). 고친 방식은 호스트 함수 테이블에 메타데이터를 두는 것이 아니라 호출 자리의 정적 반환 타입으로 검사하는 것이어서, 반환이 닫힌 집합인 모든 함수 값 호출이 피호출자가 스크립트 함수여도 검사 명령을 하나 지난다. 그 비용을 잰 기록은 찾지 못했다.
 3. payload 없는 오류의 표현력. `Diag` 인자 관용구가 `%E!%T` 고차 함수와 합성되는가. `retry(op, when)`의 `when`은 이름만 보고 판단할 수 있지만, 실패 내용이 필요한 재시도 정책은 `Diag`를 클로저로 캡처해야 하고 클로저는 값 복사 캡처라 결과를 바깥으로 돌려받으려면 `^Diag`가 필요하다.
 4. 집합 추론의 경계. 식 lambda와 `try` · `!else`에서만 지역 추론하고 블록 lambda의 `return error.X`는 열린 `!U`로 무너진다(4.6.5). `scope` 블록은 블록 안 추론을 하되 `s`가 수신자 밖으로 새면 열린 `error`로 물러난다. 이 경계가 사용자에게 예측 가능한가.
 5. R 채널. effect.ts의 context `R`을 error set과 같은 규칙(합, 부분집합 변환, 파라미터 하나)으로 들일 수 있는가. Scala 3 context function, Koka effect row와 어떤 자리에 서는가(`project_error_sets.md` "계기"의 남은 과제).
-6. `Any`의 이중 의미. docs.md는 `Any`가 "template parameters and generic function parameters"에 쓰인다고 하지만 `fn show(x Any)`는 'Expected type `Any`. Found `int`.'이고, trait를 파라미터 타입에 쓰면(`fn less(a Shape, b Shape)`) 함수가 generic이 된다. 같은 "generic type"인데 `Any`만 파라미터 타입 자리에서 거부된다. 문서를 고칠지, `Any`를 trait 제약처럼 받을지의 결정이 없다.
-7. struct 패딩. 패딩 바이트가 초기화되지 않는다(6.11). `AutoHash`는 필드 단위라 영향이 없지만, 메모리 비교 · 직렬화 · FFI로 struct를 통째로 다루는 코드에는 비결정성의 근원이다.
-8. `cast()`의 Release 무검사. kind 불일치가 Trace 빌드에서만 잡힌다(`src/types.zig:490`). 타입 검사기의 논리 오류가 메모리 해석 오류로 번지는 경로를 컴파일러 자신이 막지 않는다. F-22 · F-196이 이 구조에서 나왔다.
-9. Option 정렬. `resolveOptionType` · `resolveResultType` · choice는 자식 정렬이 8을 넘으면 `std.debug.panic`이다. 지금 사용자 타입으로 그 정렬을 만들 수 있는지 확인하지 못했다. 만들 수 있다면 컴파일러 panic 경로다.
-10. 이름 있는 집합의 동일성. 원소가 같은 두 이름 있는 집합은 다른 타입이지만 값으로는 서로 암시 변환된다. 함수 타입 · trait 메서드에서는 covariance(`errTypeFits`의 부분집합 판정)로 다시 맞는다. "이름이 다른 같은 집합"이 어느 자리에서 구분되는지 사용자 문서가 따로 설명하지 않는다.
+6. `Any`의 이중 의미(0.5.13에서 정리됨). 0.5.10에서는 `fn show(x Any)`가 선언은 통과하고 호출에서 'Expected type `Any`. Found `int`.'였다. 0.5.13은 "`Any`는 값의 타입이 아니다"로 정해 선언에서 막고 `x %T`를 안내한다(N-102, 4.8 · 6.7). 남은 비대칭은 설계로 남았다: trait를 파라미터 타입에 쓰면(`fn less(a Shape, b Shape)`) 함수가 generic이 되는데 `Any`는 같은 자리에서 오류다. 즉 "제약 없는 generic 파라미터"의 표기는 `%T` 하나이고, trait 이름만 암시적 generic의 표기다. docs.md의 `Any` 설명이 이 결정에 맞게 고쳐졌는지는 이 장에서 다시 읽지 않았다.
+7. struct 패딩(0.5.11에서 닫힘, O-21). 0.5.10에서는 패딩 바이트가 초기화되지 않았다. 지금은 값을 만들 때 0으로 채운다(6.11 실행 확인). 남은 자리는 `cunion` case 대입 뒤의 나머지 바이트(C와 같게 둔 설계)와, 값을 만든 뒤 raw pointer로 패딩에 직접 쓴 경우다. `==`와 `AutoHash`는 여전히 필드 단위라 패딩을 보지 않는다.
+8. `cast()`의 Release 무검사(10장 S-4, 0.5.13에서도 열림, 코드 판독). kind 불일치가 Trace 빌드에서만 잡힌다(`src/types.zig:533`). 타입 검사기의 논리 오류가 메모리 해석 오류로 번지는 경로를 컴파일러 자신이 막지 않는다. F-22 · F-196이 이 구조에서 나왔다.
+9. Option 정렬. `resolveOptionType`(`src/sema_type.zig:1785`) · `resolveResultType`(`:1727`) · choice(`:653`)는 자식 정렬이 8을 넘으면 `std.debug.panic`이다(0.5.13에서도 그대로, 코드 판독). 지금 사용자 타입으로 그 정렬을 만들 수 있는지 확인하지 못했다. 만들 수 있다면 컴파일러 panic 경로다.
+10. `AsSpan[%T]` 추론(10장 O-5, 열림). infer 파라미터는 템플릿 인스턴스의 구조적 일치(`Slice[%T]`에 `Slice[int]`)로만 묶이고, trait `AsSpan[T]`를 구현한 타입에서 `T`를 끌어내지 않는다(6.11 실행 확인: 'Expected template `AsSpan`. Found `Slice`.'). 4.9.3의 "처음 묶인 값으로 고정"과 같은 뿌리이고, Rust라면 associated type이 푸는 문제다.
+11. 이름 있는 집합의 동일성. 원소가 같은 두 이름 있는 집합은 다른 타입이지만 값으로는 서로 암시 변환된다. 함수 타입 · trait 메서드에서는 covariance(`errTypeFits`의 부분집합 판정)로 다시 맞는다. "이름이 다른 같은 집합"이 어느 자리에서 구분되는지 사용자 문서가 따로 설명하지 않는다.
 
 ## 9. 이해도 확인 Q&A
 
@@ -995,7 +1139,7 @@ A. 프로그램의 실행 의미는 바꾸지 않았지만 "어떤 프로그램�
 
 Q7. `?^P`는 8바이트, `?&P`는 16바이트다. 둘 다 0이 될 수 없는 포인터인데 왜 다른가?
 
-A. zero_union 판정이 "값이 0이 될 수 없다"는 의미 규칙이 아니라 자식 kind 목록(`pointer`, `func_ptr`, `eval_ref`)이다(`src/builtins/core.zig:888`). `&P`는 `borrow` kind라 목록에 없다. 의미상 borrow도 0이 아니므로 8바이트로 줄일 여지가 있다. 바꾸면 `UnwrapNZ` 경로와 `?&T`의 `borrow_only` 전파는 그대로 쓸 수 있지만, `?&T`를 다루는 bc_gen · VM 코드가 태그 슬롯을 가정하는 곳을 모두 찾아야 한다(확인하지 않은 비용).
+A. zero_union 판정이 "값이 0이 될 수 없다"는 의미 규칙이 아니라 자식 kind 목록(`pointer`, `func_ptr`, `eval_ref`)이다(`src/builtins/core.zig:914`). `&P`는 `borrow` kind라 목록에 없다. 의미상 borrow도 0이 아니므로 8바이트로 줄일 여지가 있다. 바꾸면 `UnwrapNZ` 경로와 `?&T`의 `borrow_only` 전파는 그대로 쓸 수 있지만, `?&T`를 다루는 코드 생성(`mir_lower` · `mir_bc` · `bc_emit`) · VM 코드가 태그 슬롯을 가정하는 곳을 모두 찾아야 한다(확인하지 않은 비용).
 
 Q8. typed error set을 effect system이라 부르면 안 되는 이유를 메커니즘으로 말하라.
 
@@ -1039,9 +1183,9 @@ A. effect system은 식마다 효과를 추적하고 효과 다형성(row 변수
 
 저장소
 
-- `docs/decisions/project_error_sets.md`, `project_branded_types.md`, `project_display_trait.md`, `project_enum_traits.md`, `project_enum_cases.md`, `project_symbol_visibility.md`, `project_template_const_params.md`, `project_type_const_members.md`, `project_number_operands.md`, `project_startup_compile_cost.md`, `project_os_error_names.md`.
+- `docs/decisions/project_error_sets.md`, `project_branded_types.md`, `project_display_trait.md`, `project_enum_traits.md`, `project_enum_cases.md`, `project_symbol_visibility.md`, `project_template_const_params.md`, `project_type_const_members.md`, `project_number_operands.md`, `project_startup_compile_cost.md`, `project_os_error_names.md`, `project_const_span.md`.
 - `docs/history/type_system.md`, `docs/history/error_handling.md`(0.3 → 0.4의 동적 타입 제거 경위. 옛 02장 6절의 커밋 표는 이 문서와 `git show`로 재구성할 수 있다).
-- `docs/releases/0.4.4.md`, `0.4.5.md`, `0.4.16.md`, `0.4.19.md`, `0.4.20.md`, `0.5.0.md`, `0.5.4.md`, `0.5.5.md`, `0.5.7.md`, `0.5.10.md`.
+- `docs/releases/0.4.4.md`, `0.4.5.md`, `0.4.16.md`, `0.4.19.md`, `0.4.20.md`, `0.5.0.md`, `0.5.4.md`, `0.5.5.md`, `0.5.7.md`, `0.5.10.md`, `0.5.11.md`, `0.5.13.md`.
 - `docs/docs.md`의 "Newtypes.", "Traits.", "Type templates.", "Infer parameter.", "Function pointer types.", "Function union types.", "`error` set type.", "Variance of error sets.", "Implicit casts.", "Generic types." 절.
-- 발견 표: [10-findings-register.md](10-findings-register.md)의 F-21 · F-22 · F-23 · F-28 · F-30 · F-196 · F-197 · F-201 · F-237 · F-249 · F-272.
+- 발견 표: [10-findings-register.md](10-findings-register.md)의 F-21 · F-22 · F-23 · F-28 · F-30 · F-196 · F-197 · F-201 · F-237 · F-249 · F-272, O-5 · O-15 · O-21 · S-4, N-3 · N-24 · N-101 · N-102 · N-103 · N-110 · N-129 · N-132.
 - 이어서: [03 의미 분석과 IR](03-sema-and-ir.md)(`semaFitTarget`, 호출 해석, 컴파일 타임 평가), [04 바이트코드 생성](04-bytecode-gen.md)(`reg_size`, vtable, `CALL_TRAIT`), [06 ownership · borrow](06-memory-ownership.md)(managed · copy 비트의 소비자), [08 임베딩](08-embedding-builtins-tests.md)(`#[bind]`, `deny_raw_ptrs`).

@@ -276,6 +276,11 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
                 // Overrides `Span[T].init_sequence` (and that of `ConstSpan[T]`) and extends the lifetime of the
                 // vector.
                 const elem_t = instance.params[0].asPtr(*cy.Type);
+                if (isLargeLit(elem_t, init_lit.args.len)) {
+                    const elem_name = try c.sema.allocTypeName(elem_t);
+                    defer c.alloc.free(elem_name);
+                    return c.reportErrorFmt("A span literal kept in a local holds its elements in the function frame, at most 65535 bytes: {} elements of `{}` are more. Keep them in a list (`xs := []{}{...}`) and take a span of it (`xs.span()`).", &.{v(init_lit.args.len), v(elem_name), v(elem_name)}, node);
+                }
 
                 const vec_t = try sema.getVectorType(c, elem_t, @intCast(init_lit.args.len));
                 const vec_var = try sema_local.reserveLocalName(c, "_vec", vec_t, true, true, node);
@@ -414,6 +419,9 @@ pub fn semaInitLitTarget(c: *cy.Chunk, init_lit: *ast.InitLit, target_t: *cy.Typ
     } else {
         const type_name = try c.sema.allocTypeName(target_t);
         defer c.alloc.free(type_name);
+        if (target_t.kind() == .choice) {
+            return c.reportErrorFmt("`{}` is a choice, which `{...}` does not make. Name a case and pass its payload: `.case(value)`.", &.{v(type_name)}, @ptrCast(init_lit));
+        }
         return c.reportErrorFmt("Can not infer initializer type `{}`.", &.{v(type_name)}, @ptrCast(init_lit));
     }
 }
@@ -484,9 +492,24 @@ pub fn semaInferSliceLit(c: *cy.Chunk, lit: *ast.InitLit) !sema.ExprResult {
     var res = try c.semaExpr(first, .{});
     res = try sema_move.semaOwn(c, res, first);
     const elem_t = res.type;
-    args[0] = res.ir;
-    try sema_move.seqPush(c, &args[0], true, first);
+    var large_buf: LargeLit = undefined;
+    var large: ?*LargeLit = null;
+    var slice_init: *cy.sym.FuncSym = undefined;
+    if (isLargeLit(elem_t, nargs)) {
+        const slice_t = try sema.get_slice_type(c, elem_t);
+        slice_init = try sema_call.requireFuncSym(c, (try c.getResolvedSym(@ptrCast(slice_t.sym()), "@init_sequence", node)).?, node);
+        try large_buf.begin(c, slice_init, elem_t, nargs, node);
+        large = &large_buf;
+        // The first element was analyzed before the slice: as an element with a call.
+        try large_buf.start(c, null);
+        large_buf.elem_calls -%= 1;
+        try large_buf.add(c, res.ir, first);
+    } else {
+        args[0] = res.ir;
+        try sema_move.seqPush(c, &args[0], true, first);
+    }
     for (lit.args.slice()[1..], 1..) |arg, i| {
+        if (large) |l| try l.start(c, arg);
         // The list has the type of its first element. A literal of another kind is not converted to it:
         // `{1, 'a'}` is not `{1, 97}` and `{1.5, 2}` is not `{1.5, 2.0}`. The same note is given in either order
         // when the first element is a `str`, an integer, a float or a `bool`: `{'a', 1}`.
@@ -506,9 +529,14 @@ pub fn semaInferSliceLit(c: *cy.Chunk, lit: *ast.InitLit) !sema.ExprResult {
         }
         res = try c.semaExprCstr(arg, elem_t);
         res = try sema_move.semaOwn(c, res, arg);
+        if (large) |l| {
+            try l.add(c, res.ir, arg);
+            continue;
+        }
         args[i] = res.ir;
         try sema_move.seqPush(c, &args[i], true, arg);
     }
+    if (large) |l| return l.end(c, slice_init, node);
     try sema_move.seqSettle(c, seq_start);
     sema_move.seqPop(c, seq_start);
 
@@ -541,6 +569,16 @@ fn semaInitSequence(c: *cy.Chunk, init_seq: *cy.Sym, lit: *ast.InitLit) !sema.Ex
         const ptr = try c.semaConst(0, borrow_t, node);
         const init_span = try sema_span(c, span_t, ptr, 0, node);
         return c.semaCallFuncSym1(func_sym, node, init_span, node);
+    } else if (isLargeLit(elem_t, lit.args.len)) {
+        var large: LargeLit = undefined;
+        try large.begin(c, func_sym, elem_t, lit.args.len, node);
+        for (lit.args.slice()) |arg| {
+            try large.start(c, arg);
+            var res = try c.semaExprCstr(arg, elem_t);
+            res = try sema_move.semaOwn(c, res, arg);
+            try large.add(c, res.ir, arg);
+        }
+        return large.end(c, func_sym, node);
     } else {
         const nargs = lit.args.len;
         const args = try c.ir.allocArray(*ir.Expr, nargs);
@@ -565,9 +603,13 @@ fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, bo
     // The elements are first a temporary vector `[N]T` in the frame, which holds at most 65535 bytes.
     const elem_size = elem_t.size();
     if (elem_size > 0 and args.len > cy.sema_type.max_value_size / elem_size) {
-        const elem_name = try c.sema.allocTypeName(elem_t);
-        defer c.alloc.free(elem_name);
-        return c.reportErrorFmt("The literal has {} elements. A literal can hold at most {} elements of `{}` ({} bytes each, 65535 bytes in all). Split it into smaller literals and add them together (`xs += {...}`, `m[k] = v`), or read the data from a file.", &.{v(args.len), v(cy.sema_type.max_value_size / elem_size), v(elem_name), v(elem_size)}, node);
+        var large: LargeLit = undefined;
+        try large.begin(c, init, elem_t, args.len, node);
+        for (args) |arg| {
+            try large.start(c, null);
+            try large.add(c, arg, node);
+        }
+        return large.end(c, init, node);
     }
     const vec_t = try sema.getVectorType(c, elem_t, @intCast(args.len));
     const loc = try c.ir.newExpr(.init, vec_t, node, .{
@@ -594,6 +636,235 @@ fn sema_call_init_span(c: *cy.Chunk, init: *cy.sym.FuncSym, span_t: *cy.Type, bo
     }
     return res;
 }
+
+/// Whether `n` elements of `elem_t` take more than the 65535 bytes of a vector (`LargeLit`).
+fn isLargeLit(elem_t: *cy.Type, n: usize) bool {
+    const size = elem_t.size();
+    return size > 0 and n > cy.sema_type.max_value_size / size;
+}
+
+/// A literal whose elements take more than the 65535 bytes of a vector: they go into a `[]T` on the heap
+/// (`Slice.@lit_new`). Simple elements (no call, no hidden local) go up to `chunk` at a time, each part a vector in
+/// the frame that `@lit_push_span` moves from: a call for each would make a block of the body for each (`mir_bc`), which
+/// is slow to lay out by the thousand. An element with a call goes by itself (`@lit_push`), after the simple ones
+/// before it, and ends the hidden locals of its expression: thousands of elements would use up the locals of the
+/// function, and holding the elements before it (`seqFlush`) costs a local for each. A `[]T` literal is that slice;
+/// any other initializer gets the elements as a span (`Map[K, V]{...}`), and the slice ends with the statement.
+const LargeLit = struct {
+    const chunk = 32;
+
+    lit: sema.LocalId,
+    slice_t: *cy.Type,
+    elem_t: *cy.Type,
+    push_fn: *cy.Func,
+    push_span_fn: *cy.Func,
+    to_slice: bool,
+    n: usize,
+    added: usize = 0,
+    /// The elements of a part: `chunk`, or fewer when they take more than 65535 bytes. A part of one is no part.
+    part_len: usize,
+    /// The vector of a full part, reserved before any element.
+    part_var: ?sema.LocalId = null,
+    pending: [chunk]*ir.Expr = undefined,
+    len: usize = 0,
+    /// Where the hidden locals of the pending elements start, and their `seq_pending`.
+    var_start: usize = 0,
+    seq_start: usize = 0,
+    /// `start`: the locals and calls before the element.
+    elem_vars: usize = 0,
+    elem_calls: u32 = 0,
+
+    fn begin(self: *LargeLit, c: *cy.Chunk, init: *cy.sym.FuncSym, elem_t: *cy.Type, n: usize, node: *ast.Node) !void {
+        // A `[]T` holds only elements that can be copied.
+        if (!elem_t.is_copyable()) {
+            const elem_name = try c.sema.allocTypeName(elem_t);
+            defer c.alloc.free(elem_name);
+            const size = elem_t.size();
+            return c.reportErrorFmt("The literal has {} elements of `{}`. A literal of elements that can not be copied holds them in the function frame, at most {} elements ({} bytes each, 65535 bytes in all). Split it into smaller literals and add them one after another, or read the data from a file.", &.{v(n), v(elem_name), v(cy.sema_type.max_value_size / size), v(size)}, node);
+        }
+        const slice_t = try sema.get_slice_type(c, elem_t);
+        const slice_sym: *cy.Sym = @ptrCast(slice_t.sym());
+        const slice_init = try sema_call.requireFuncSym(c, (try c.getResolvedSym(slice_sym, "@init_sequence", node)).?, node);
+        const new_fn = (try sema_call.requireFuncSym(c, (try c.getResolvedSym(slice_sym, "@lit_new", node)).?, node)).first;
+        const push_fn = (try sema_call.requireFuncSym(c, (try c.getResolvedSym(slice_sym, "@lit_push", node)).?, node)).first;
+        const push_span_fn = (try sema_call.requireFuncSym(c, (try c.getResolvedSym(slice_sym, "@lit_push_span", node)).?, node)).first;
+        const cap = try c.semaConst(@bitCast(@as(i64, @intCast(n))), c.sema.i64_t, node);
+        const new_args = try c.ir.allocArray(*ir.Expr, 1);
+        new_args[0] = cap.ir;
+        const new_call = try sema_call.sema_call_ir(c, new_fn, new_args, node);
+        const lit = try sema_local.declareHiddenLocal(c, "_lit", slice_t, new_call, node);
+        self.* = .{
+            .lit = lit.id, .slice_t = slice_t, .elem_t = elem_t, .push_fn = push_fn, .push_span_fn = push_span_fn,
+            .to_slice = init == slice_init, .n = n,
+            .part_len = @min(chunk, cy.sema_type.max_value_size / elem_t.size()),
+        };
+        if (self.part_len > 1 and n >= self.part_len) {
+            // Declared now and set later (`flushPart`): an element can declare hidden locals, and the IR locals have
+            // to be declared in the order they were reserved.
+            const vec_t = try sema.getVectorType(c, elem_t, @intCast(self.part_len));
+            const id = try sema_local.reserveLocalName(c, "_part", vec_t, true, true, node);
+            const local = &c.varStack.items[id];
+            const decl = try c.ir.pushStmt(.declare_local, node, .{
+                .name_ptr = local.namePtr,
+                .name_len = @as(u16, @intCast(local.nameLen)),
+                .decl_t = vec_t,
+                .id = local.inner.local.id,
+                .init = null,
+            });
+            local.inner.local.declIrStart = decl;
+            local.type = .dead;
+            self.part_var = id;
+        }
+        self.var_start = c.varStack.items.len;
+    }
+
+    /// Before the expression `elem_n` of the next element. One that can add a statement (a call, a branch) would hold
+    /// each pending element in a local (`seqFlush`): they go first.
+    fn start(self: *LargeLit, c: *cy.Chunk, elem_n: ?*ast.Node) !void {
+        if (elem_n) |n| {
+            if (!isPlainNode(n)) {
+                try self.pushPending(c, n);
+                try sema_local.popLocals(c, self.var_start, n);
+                self.var_start = c.varStack.items.len;
+            }
+        }
+        self.elem_vars = c.varStack.items.len;
+        self.elem_calls = c.ir.call_count;
+    }
+
+    /// Whether `node` is built of literals, names, members, operators that do not branch and literals of them
+    /// (`v`, `.red`, `p.x * 60`, `P{name='a', n=k}`), which add no statement in the usual case. A wrong guess costs
+    /// only time: `seqFlush` keeps the order.
+    fn isPlainNode(node: *ast.Node) bool {
+        return switch (node.type()) {
+            .decLit, .hexLit, .binLit, .octLit, .floatLit, .trueLit, .falseLit, .noneLit, .string_lit, .sq_string_lit,
+            .raw_string_lit, .string_multi_lit, .sq_string_multi_lit, .raw_string_multi_lit, .special_string_lit,
+            .ident, .dot_lit => true,
+            .accessExpr => isPlainNode(node.cast(.accessExpr).left),
+            .unary_expr => isPlainNode(node.cast(.unary_expr).child),
+            .binExpr => b: {
+                const bin = node.cast(.binExpr);
+                break :b bin.op != .and_op and bin.op != .or_op and isPlainNode(bin.left) and isPlainNode(bin.right);
+            },
+            .group => isPlainNode(node.cast(.group).child),
+            .as_expr => isPlainNode(node.cast(.as_expr).expr),
+            .keyValue => isPlainNode(node.cast(.keyValue).value),
+            .init_expr => isPlainNode(@ptrCast(node.cast(.init_expr).lit)),
+            .init_lit => {
+                for (node.cast(.init_lit).args.slice()) |arg| {
+                    if (!isPlainNode(arg)) return false;
+                }
+                return true;
+            },
+            else => false,
+        };
+    }
+
+    /// Adds the owned element `elem`, whose expression began at `start`.
+    fn add(self: *LargeLit, c: *cy.Chunk, elem: *ir.Expr, node: *ast.Node) !void {
+        self.added += 1;
+        const simple = c.ir.call_count == self.elem_calls and c.varStack.items.len == self.elem_vars;
+        if (!simple) {
+            // The simple elements before it are held already where the expression added a statement.
+            try self.pushPending(c, node);
+            try self.pushOne(c, elem, node);
+            try sema_local.popLocals(c, @min(self.var_start, self.elem_vars), node);
+            self.var_start = c.varStack.items.len;
+            return;
+        }
+        if (self.len == 0) {
+            self.var_start = self.elem_vars;
+            self.seq_start = c.seq_pending.items.len;
+        }
+        self.pending[self.len] = elem;
+        // Evaluated before a statement that a later element adds (`seqFlush`).
+        try sema_move.seqPush(c, &self.pending[self.len], true, node);
+        self.len += 1;
+        if (self.len == self.part_len) {
+            if (self.part_var != null) {
+                try self.flushPart(c, node);
+            } else {
+                try self.pushPending(c, node);
+                try sema_local.popLocals(c, self.var_start, node);
+            }
+        } else if (self.added == self.n) {
+            try self.pushPending(c, node);
+            try sema_local.popLocals(c, self.var_start, node);
+        }
+    }
+
+    /// The pending simple elements, one by one.
+    fn pushPending(self: *LargeLit, c: *cy.Chunk, node: *ast.Node) !void {
+        if (self.len == 0) return;
+        try sema_move.seqSettle(c, self.seq_start);
+        sema_move.seqPop(c, self.seq_start);
+        for (self.pending[0..self.len]) |e| try self.pushOne(c, e, node);
+        self.len = 0;
+    }
+
+    fn pushOne(self: *LargeLit, c: *cy.Chunk, elem: *ir.Expr, node: *ast.Node) !void {
+        // An object is managed from the caller side (`sema_func.ownOrManageArg`): the callee retains what it keeps.
+        const arg = if (self.elem_t.isObjectLike())
+            (try sema_move.semaManage(c, sema.ExprResult.initOwned(elem), node)).ir
+        else
+            elem;
+        const lit = try sema_expr.semaLocal(c, self.lit, node);
+        const args = try c.ir.allocArray(*ir.Expr, 2);
+        args[0] = try c.ir.newExpr(.address_of, try sema.get_ex_borrow_type(c, self.slice_t), node, .{ .expr = lit.ir });
+        args[1] = arg;
+        const call = try sema_call.sema_call_ir(c, self.push_fn, args, node);
+        _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
+    }
+
+    /// A full part of simple elements, through the vector, which is dead again after: its elements were moved.
+    fn flushPart(self: *LargeLit, c: *cy.Chunk, node: *ast.Node) !void {
+        try sema_move.seqSettle(c, self.seq_start);
+        sema_move.seqPop(c, self.seq_start);
+        const var_id = self.part_var.?;
+        const vec_t = try sema.getVectorType(c, self.elem_t, @intCast(self.part_len));
+        const args = try c.ir.allocArray(*ir.Expr, self.part_len);
+        @memcpy(args, self.pending[0..self.part_len]);
+        const vec_init = try sema_expr.semaVector(c, vec_t, args, node);
+        _ = try c.ir.pushStmt(.set_local, node, .{
+            .id = c.varStack.items[var_id].inner.local.id,
+            .right = vec_init.ir,
+        });
+        c.varStack.items[var_id].type = .local;
+
+        const lit = try sema_expr.semaLocal(c, self.lit, node);
+        const vec = try sema_expr.semaLocal(c, var_id, node);
+        const span_t = self.push_span_fn.sig.params()[1].get_type();
+        const borrow = sema.ExprResult.init2(try c.ir.newExpr(.address_of, try sema.getBorrowType(c, self.elem_t), node, .{ .expr = vec.ir }));
+        const span = try sema_span(c, span_t, borrow, @intCast(self.part_len), node);
+        const call_args = try c.ir.allocArray(*ir.Expr, 2);
+        call_args[0] = try c.ir.newExpr(.address_of, try sema.get_ex_borrow_type(c, self.slice_t), node, .{ .expr = lit.ir });
+        call_args[1] = span.ir;
+        const call = try sema_call.sema_call_ir(c, self.push_span_fn, call_args, node);
+        _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
+        c.varStack.items[var_id].type = .dead;
+        try sema_local.popLocals(c, self.var_start, node);
+        self.len = 0;
+    }
+
+    fn end(self: *LargeLit, c: *cy.Chunk, init: *cy.sym.FuncSym, node: *ast.Node) !sema.ExprResult {
+        if (self.to_slice) {
+            return sema.ExprResult.initOwned(try sema_expr.takeHiddenResult(c, self.lit, node));
+        }
+        // The span borrows the slice, which the initializer copies from before the statement ends.
+        c.varStack.items[self.lit].lifetime = .initTemp();
+        const slice_sym: *cy.Sym = @ptrCast(self.slice_t.sym());
+        const span_fn = (try sema_call.requireFuncSym(c, (try c.getResolvedSym(slice_sym, "span", node)).?, node)).first;
+        const args = try c.ir.allocArray(*ir.Expr, 1);
+        const local = try sema_expr.semaLocal(c, self.lit, node);
+        args[0] = try c.ir.newExpr(.address_of, try sema.getBorrowType(c, self.slice_t), node, .{ .expr = local.ir });
+        const span_call = try sema_call.sema_call_ir(c, span_fn, args, node);
+        var res = try c.semaCallFuncSym1(init, node, sema.ExprResult.init(span_call.ir, span_call.ir.type), node);
+        if (res.resType == .value and res.type.info.borrow_only and res.data.value.parent_local == null) {
+            res.data.value.parent_local = self.lit;
+        }
+        return res;
+    }
+};
 
 fn semaEmptyRecord(c: *cy.Chunk, func_sym: *cy.sym.FuncSym, span_t: *cy.Type, borrow_t: *cy.Type, node: *ast.Node) !sema.ExprResult {
     const ptr = try c.semaConst(0, borrow_t, node);
@@ -640,7 +911,13 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
     if (init_n.args.len == 0) {
         return semaEmptyRecord(c, func_sym, span_t, borrow_t, node);
     } else {
-        const pairs = try c.ir.allocArray(*ir.Expr, init_n.args.len);
+        var large_buf: LargeLit = undefined;
+        var large: ?*LargeLit = null;
+        if (isLargeLit(pair_t, init_n.args.len)) {
+            try large_buf.begin(c, func_sym, pair_t, init_n.args.len, node);
+            large = &large_buf;
+        }
+        const pairs = try c.ir.allocArray(*ir.Expr, if (large != null) 0 else init_n.args.len);
         const seq_start = c.seq_pending.items.len;
         errdefer sema_move.seqPop(c, seq_start);
         for (init_n.args.slice(), 0..) |arg, i| {
@@ -648,6 +925,7 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
                 return c.reportError("Expected key value pair.", arg);
             }
             const kv = arg.cast(.keyValue);
+            if (large) |l| try l.start(c, arg);
 
             var key: sema.ExprResult = undefined;
             if (kv.key.type() == .ident) {
@@ -664,9 +942,14 @@ fn semaInitRecord(c: *cy.Chunk, init_pairs: *cy.Sym, init_n: *ast.InitLit) !sema
             try sema_move.seqSettle(c, key_start);
             sema_move.seqPop(c, key_start);
             const pair = try semaInitPair(c, pair_t, key, val, arg);
+            if (large) |l| {
+                try l.add(c, pair.ir, arg);
+                continue;
+            }
             pairs[i] = pair.ir;
             try sema_move.seqPush(c, &pairs[i], true, arg);
         }
+        if (large) |l| return l.end(c, func_sym, node);
         try sema_move.seqSettle(c, seq_start);
         sema_move.seqPop(c, seq_start);
         return sema_call_init_span(c, func_sym, span_t, borrow_t, pair_t, pairs, node);

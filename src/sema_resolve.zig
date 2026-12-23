@@ -1093,6 +1093,7 @@ pub fn resolveUserVar(c: *cy.Chunk, sym: *cy.sym.UserVar) !void {
 
     const decl_n = sym.decl.?;
     const var_t = try cte.eval_type2(c, true, decl_n.typeSpec);
+    try sema_type.requireValueType(c, var_t, "the type of a variable", decl_n.typeSpec);
     if (var_t.info.borrow_only) {
         // A global outlives every local that a borrow in it could point to.
         const type_name = try c.sema.allocTypeName(var_t);
@@ -1155,6 +1156,7 @@ pub fn resolveExternVar(c: *cy.Chunk, sym: *cy.sym.ExternVar) !void {
 
     const decl = sym.decl.?;
     sym.type = try cte.eval_type2(c, true, decl.typeSpec);
+    try sema_type.requireValueType(c, sym.type, "the type of a variable", decl.typeSpec);
     var extern_name = sym.head.name();
     const attr = cy.ast.findAttr(sym.decl.?.attrs.slice(), .extern_).?;
     if (try attr.getString()) |str| {
@@ -1250,7 +1252,8 @@ pub fn getResolvedName(c: *cy.Chunk, name: []const u8, node: *ast.Node) !?NameRe
     if (ctx.ct_params.size > 0) {
         if (ctx.ct_params.get(name)) |param| {
             const param_t = param.getType();
-            if (param_t.id() == bt.Type and param.value.asPtr(*cy.Type).id() == bt.Any) {
+            if (param_t.id() == bt.Type and param.value.asPtr(*cy.Type).id() == bt.Dependent) {
+                // A parameter that no argument is bound to yet. A real argument can be `Any` (`Set[Any]`).
                 return error.FoundDependentType;
             }
 
@@ -1459,11 +1462,11 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
                 param_group_end = indexOfTypedParam(params, i + 1) orelse {
                     return c.reportError("Expected parameter type.", @ptrCast(param));
                 };
-                param_group_t = try sema_type.resolveAnyParamType(c, i, resolve_new_types, params[param_group_end].type.?, variant);
+                param_group_t = try sema_type.resolveAnyParamType(c, i, resolve_new_types, params[param_group_end].type.?, param.template_param, variant);
             }
             type_ = param_group_t.?;
         } else {
-            type_ = try sema_type.resolveAnyParamType(c, i, resolve_new_types, param.type.?, variant);
+            type_ = try sema_type.resolveAnyParamType(c, i, resolve_new_types, param.type.?, param.template_param, variant);
         }
 
         if (!has_ct_only_param and type_.info.ct and !param.template_param) {
@@ -1473,7 +1476,7 @@ fn resolveFuncSig(c: *cy.Chunk, func: *cy.Func, resolve_new_types: bool, out_gen
         if (param.template_param) {
             if (!variant) {
                 const ctx = getResolveContext(c);
-                const value = TypeValue.init(c.sema.type_t, Value.initPtr(c.sema.any_t));
+                const value = TypeValue.init(c.sema.type_t, Value.initPtr(c.sema.dependent_t));
                 try ctx.initCtParam(c.alloc, paramName, value);
 
                 try c.func_template_param_stack.append(c.alloc, .{
@@ -1562,7 +1565,9 @@ pub fn pushLambdaFuncParams(c: *cy.Chunk, params: []const *ast.FuncParam) !void 
         } else {
             type_ = try cte.eval_type2(c, false, param.type.?);
         }
-        try sema_type.checkSigType(c, type_, false, param.type orelse params[param_group_end].type.?);
+        const type_n = param.type orelse params[param_group_end].type.?;
+        try sema_type.checkSigType(c, type_, false, type_n);
+        try sema_type.requireValueType(c, type_, sema_type.param_type_what, type_n);
         try c.func_param_stack.append(c.alloc, .init(type_));
     }
     if (params.len > sema_local.max_func_params) {
@@ -1600,6 +1605,38 @@ pub const DeclNamePathResult = struct {
     variant: bool,
 };
 
+/// `parent` of the declaration of `name` is not the name of a type or `T[]`: a receiver `&Dyn[Shape]`, `&Box[int]`,
+/// `[]int`.
+fn reportDeclParent(c: *cy.Chunk, mod: *cy.Sym, name: []const u8, parent: *ast.Node) anyerror {
+    const text = c.nodeString(parent);
+    if (parent.type() == .index_expr and parent.cast(.index_expr).left.type() == .ident) {
+        const left = parent.cast(.index_expr).left.as_name();
+        if (mod.getMod().?.getSym(left)) |left_sym| {
+            // An earlier eval of the session declared the template.
+            const sym = if (left_sym.type == .use_alias) left_sym.cast(.use_alias).sym else left_sym;
+            if (sym.type == .template) {
+                return c.reportErrorFmt("`{}` can not be declared for `{}`, a single instance of a template. Declare it for all of them with `{}[]`.", &.{
+                    v(name), v(text), v(left)}, parent);
+            }
+        } else if (std.mem.eql(u8, left, "Dyn")) {
+            return c.reportErrorFmt("`{}` can not be declared for `{}`. Declare a default method in the trait, or a function that takes a `&{}`.", &.{
+                v(name), v(text), v(text)}, parent);
+        }
+    }
+    return c.reportErrorFmt("`{}` can not be declared for `{}`. A method or a member is declared for the name of a type, in the module that declares the type. Declare a function that takes the value instead.", &.{
+        v(name), v(text)}, parent);
+}
+
+/// `p + 1` and `p[i]` of a pointer never reach a method of the type that it points to.
+fn isPtrOp(name: []const u8) bool {
+    if (name.len == 0) return false;
+    if (name[0] == '@') {
+        return std.mem.startsWith(u8, name, "@index") or std.mem.eql(u8, name, "@set_index") or std.mem.eql(u8, name, "@slice");
+    }
+    // An operator method. A name in another script is not ASCII.
+    return name[0] < 0x80 and !std.ascii.isAlphanumeric(name[0]) and name[0] != '_';
+}
+
 pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, name_n: *ast.Node) !DeclNamePathResult {
     const name = name_n.getNamePathBase();
     var parent = parent_opt orelse {
@@ -1616,6 +1653,18 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
         parent = parent.cast(.ex_borrow).child;
     } else if (parent.type() == .ref) {
         parent = parent.cast(.ref).child;
+    } else if (parent.type() == .index_expr) {
+        // `fn (Ptr[Node]) inc()`
+        const index = parent.cast(.index_expr);
+        if (index.args.len == 1 and index.left.type() == .ident and std.mem.eql(u8, index.left.as_name(), "Ptr") and
+            mod.getMod().?.getSym("Ptr") == null)
+        {
+            if (isPtrOp(name.name)) {
+                return c.reportErrorFmt("`{}` can not be declared for a pointer receiver `{}`: a pointer has its own operators and indexing. Declare it for a borrow of the type.", &.{
+                    v(name.name), v(c.nodeString(parent))}, parent);
+            }
+            parent = index.args.ptr[0];
+        }
     }
 
     var parent_name: []const u8 = undefined;
@@ -1626,7 +1675,7 @@ pub fn ensureDeclNamePath(c: *cy.Chunk, mod: *cy.Sym, parent_opt: ?*ast.Node, na
         variant = true;
         parent_name = parent.cast(.generic_expand).left.as_name();
     } else {
-        return c.reportErrorFmt("TODO", &.{}, parent);
+        return reportDeclParent(c, mod, name.name, parent);
     }
     var sym = mod.getMod().?.getSym(parent_name) orelse {
         return c.reportErrorFmt("Undeclared symbol: `{}`", &.{v(parent_name)}, parent);

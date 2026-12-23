@@ -48,6 +48,9 @@ borrow: the result is not tied to an argument. Call the function by its name.' �
 panic이다. 같은 `return`의 뒤 호출이 빌린 자리를 바꿀 수 있으면(`return P{p=&h.xs[0], k=f(h)}`) 컴파일 오류다('..., and a later call, change or release of
 a temporary in this `return` could change the place before the caller gets the borrow. ...'). `f(h)`를 앞 문장에서 계산한다.
 
+지역에 담은 빌림도 더 따라간다. span의 원소(`r := &s[1]`), 분기 안의 리터럴(`w := if (c) W{p=h.at(1)} else W{p=h.at(2)}`), 옵션 변환(`?W(W{p=r})`), 빌림을 담은 벡터의 복사
+순회(`for v |x|: last = x`)로 만든 빌림이 표시가 끝난 뒤까지 남으면 해제된 메모리를 읽었다. 이제 자리를 바꿀 때 panic하거나 블록 밖 지역에 담을 때 컴파일 오류다.
+
 ## 전역에서 꺼낸 값을 호출 중에 바꾸기 (finding N-149)
 
 전역이나 람다가 잡은 참조의 맵 · 리스트를 제자리에서 바꾸는 호출(`g.m.get_or_put(k, v)`, `G.clear()`) 중에 `hash` · `==` · `@deinit`이 같은 자리를

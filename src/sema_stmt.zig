@@ -596,7 +596,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     deep_capture: ?[]const u8 = null,
                     /// The name of the capture when it copies an element of a list (`Local.elem_copy`).
                     elem_capture: ?[]const u8 = null,
-                    /// The mark of the iterable, when the capture `borrow_capture` borrows an element of it.
+                    /// The mark of the iterable, when the capture `borrow_capture` borrows an element of it. The capture
+                    /// can also copy an element that is a borrow, without this mark.
                     loop_mark: ?sema.LocalId = null,
                     iterable: *ir.Expr,
                     borrow_capture: ?[]const u8 = null,
@@ -767,15 +768,17 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         .stmt = stmt,
                         .counterv = counterv,
                         .outer = outer,
-                        .iterable = iterable_expr.ir,
+                        // As written: `v[..]` is read out of a hidden local by now.
+                        .iterable = iter_ir,
                         .deep_capture = if (each_n != null and each_n.?.type() == .ident and deep_iter) c.nodeString(each_n.?) else null,
                     };
                     // `next` of a vector or a span copies an element: the capture points where the element points.
                     const copies = std.mem.eql(u8, next_name, "next") and
                         (iterable_init.type.isInstanceOf(c.sema.vector_tmpl) or sema.isSpanLike(c, iterable_init.type));
                     const elem_of: ?sema.LocalId = if (copies) iterable_v.id else null;
-                    if (each_n != null and each_n.?.type() == .ident and !copies and next.type.info.borrow_only) {
-                        closure_data.loop_mark = loop_mark;
+                    if (each_n != null and each_n.?.type() == .ident and next.type.info.borrow_only) {
+                        // A copied element (`for v |x|` of `v [1]&int`) holds what the vector holds, not a place in it.
+                        if (!copies) closure_data.loop_mark = loop_mark;
                         closure_data.borrow_capture = c.nodeString(each_n.?);
                     }
                     // `|&&x|` changes the elements of a list or of a vector in place, so a write to a field of the

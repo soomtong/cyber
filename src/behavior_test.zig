@@ -761,6 +761,13 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_return_own_object_valid.cy");
     run.case("memory/alias_return_slice_deinit_panic.cy");
     run.case("memory/alias_return_span_elem_deinit_panic.cy");
+    run.case("memory/alias_return_moved_deinit_panic.cy");
+    run.case("memory/alias_return_trait_lit_deinit_panic.cy");
+    run.case("memory/alias_return_trait_branch_deinit_panic.cy");
+    run.case("memory/alias_return_span_branch_deinit_panic.cy");
+    run.case("memory/alias_return_loop_copy_deinit_panic.cy");
+    run.case("memory/alias_return_branch_lit_deinit_panic.cy");
+    run.case("memory/alias_hold_copied_value_valid.cy");
     run.case("memory/global_take_user_type_len.cy");
     run.case("memory/global_take_hook_change_panic.cy");
     run.case("memory/global_take_hook_read.cy");

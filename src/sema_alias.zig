@@ -1075,7 +1075,7 @@ const ScopeReceiver = struct {
     by_value: bool = false,
     /// With `trait`: the `^Dyn[T]` is an argument of a `scope` function (`go(d)` of `scope d ^Dyn[T]`, `go(&d)`).
     trait_arg: bool = false,
-    /// With `trait_arg`: that `^Dyn[T]`, or null when it can not be read again.
+    /// With `trait`: that `^Dyn[T]`, or null when it can not be read again.
     dyn: ?*ir.Expr = null,
 };
 
@@ -1112,7 +1112,8 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
             // A trait declaration binds a returned borrow to the receiver without naming it (`cy.NullU8`).
             if (call.scope_idx == cy.NullU8 or call.scope_idx == 0) {
                 // A borrow that a method of a trait object returns borrows the object behind the reference.
-                return .{ .place = null, .target = null, .ex = false, .node = call.trait.node, .unheld = true, .trait = true };
+                return .{ .place = null, .target = null, .ex = false, .node = call.trait.node, .unheld = true, .trait = true,
+                    .dyn = substOrig(c, call.trait) };
             }
             if (call.scope_idx >= call.nargs) return null;
             // The result borrows another argument (`d.sel(&s)`), not the object.
@@ -2051,6 +2052,7 @@ fn releaseMayChange(c: *cy.Chunk, local: sema.Local) bool {
 pub fn holdReturn(c: *cy.Chunk, expr: *ir.Expr, var_start: usize, stmt_start: usize, late: *std.ArrayListUnmanaged(sema.LocalId)) !void {
     const saved = c.alias_return;
     defer c.alias_return = saved;
+    c.alias_return_trait = false;
     c.alias_return = for (c.varStack.items[var_start..]) |local| {
         // The caller owns a reference that a function takes.
         if (local.type == .local and local.inner.local.isParam and local.decl_t.isObjectLike()) continue;
@@ -2066,7 +2068,7 @@ pub fn holdReturn(c: *cy.Chunk, expr: *ir.Expr, var_start: usize, stmt_start: us
     try holdSliceBuffers(c, pending, c.alias_stmt_slice_created, c.alias_stmt_local_writes);
     try addMarks(c, made_start, c.varStack.items.len, late);
     // The object of a trait method call (`return d.at(1)`) was marked by the call (`markTraitReceiver`).
-    if (try traitCallUnder(c, expr) != null) {
+    if (c.alias_return_trait) {
         for (c.varStack.items[stmt_start..made_start], stmt_start..) |local, id| {
             if (local.type != .local or !isMark(local)) continue;
             const init = local.inner.local.declIrStart.cast(.declare_local).init orelse continue;
@@ -2076,10 +2078,6 @@ pub fn holdReturn(c: *cy.Chunk, expr: *ir.Expr, var_start: usize, stmt_start: us
     var srcs: std.ArrayListUnmanaged(sema.LocalId) = .empty;
     defer srcs.deinit(c.alloc);
     try sourceLocals(c, expr, &srcs);
-    if (srcs.items.len == 0) {
-        // An element of a span that a local holds (`return &s[1]`).
-        if (indexedLocal(c, expr)) |src| try srcs.append(c.alloc, src);
-    }
     for (srcs.items) |src| {
         // The marks of the elements of a managed slice (`holdSliceBuffers`) have no holder, only the owner.
         for (c.alias_holds.items) |hold| {
@@ -2095,30 +2093,6 @@ pub fn holdReturn(c: *cy.Chunk, expr: *ir.Expr, var_start: usize, stmt_start: us
                 if (hold.first == h.first) break hold.end;
             } else h.first + 1;
             try addMarks(c, h.first, end, late);
-        }
-    }
-}
-
-/// The local that holds the span whose element `expr` is (`&s[1]`, `&s[1].name`).
-fn indexedLocal(c: *cy.Chunk, expr: *ir.Expr) ?sema.LocalId {
-    var cur = expr;
-    while (true) {
-        switch (cur.code) {
-            .local => return liveLocalOfIr(c, cur.cast(.local).id),
-            .field => cur = cur.cast(.field).rec,
-            .deref => cur = cur.cast(.deref).expr,
-            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
-            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
-            .address_of => cur = cur.cast(.address_of).expr,
-            .lift => cur = cur.cast(.lift).child,
-            .init_case => cur = cur.cast(.init_case).child,
-            .bitcast => cur = cur.cast(.bitcast).expr,
-            .call => {
-                const call = cur.cast(.call);
-                if (call.numArgs == 0 or !builtinIndex(c, call.func)) return null;
-                cur = call.args[0];
-            },
-            else => return null,
         }
     }
 }
@@ -2329,6 +2303,14 @@ fn noteScopeValue(c: *cy.Chunk, res: sema.ExprResult, call_only: bool) !void {
             .init_case => cur = cur.cast(.init_case).child,
             else => break,
         }
+    }
+    if (cur.code == .init or isOptionInit(c, cur)) {
+        // A literal that a branch gives (`if (c) W{p=h.at(1)} else ...`): the calls in it.
+        const init = if (cur.code == .init) cur.cast(.init) else cur.cast(.call).args[0].cast(.init);
+        for (init.args[0..init.nargs]) |arg| {
+            if (arg.type.info.borrow_only) try noteScopeValue(c, sema.ExprResult.init2(arg), call_only);
+        }
+        return;
     }
     if (cur.code != .call and cur.code != .call_trait) return;
     const rec = (try scopeReceiver(c, cur)) orelse return;
@@ -2650,7 +2632,51 @@ fn sourceLocal(c: *cy.Chunk, expr: *ir.Expr) ?sema.LocalId {
     }
 }
 
-/// The live locals that the value `expr` copies borrows from: `sourceLocal`, and those of the values that a struct
+/// The local that the value `expr` is read from like in `sourceLocal`, dead or alive, also through an element of a span
+/// that it holds (`&s[1]`) and the hidden local that keeps the result of a call (`&s[0..3][1]`).
+fn valueLocal(c: *cy.Chunk, expr: *ir.Expr) ?*ir.Expr {
+    var cur = expr;
+    while (true) {
+        cur = substOrig(c, cur);
+        switch (cur.code) {
+            .local => cur = tempSrc(c, cur) orelse return cur,
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .bitcast => cur = cur.cast(.bitcast).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs > 0 and builtinIndex(c, call.func)) {
+                    cur = call.args[0];
+                    continue;
+                }
+                const idx = call.func.sig.scope_param_idx;
+                if (idx == cy.NullU8 or idx >= call.numArgs) return null;
+                cur = call.args[idx];
+            },
+            else => return null,
+        }
+    }
+}
+
+/// The local with the IR id `id` that a `return` moved out (`return w`, `return move w`): the caller gets its borrows.
+fn returnedLocal(c: *cy.Chunk, id: u8) ?sema.LocalId {
+    if (c.alias_return == .none) return null;
+    var k = c.varStack.items.len;
+    while (k > c.proc().varStart) {
+        k -= 1;
+        const local = c.varStack.items[k];
+        // Not the hidden local of a branch expression that ended (`return if (c) r else r`).
+        if (local.type == .dead and local.inner.local.id == id and !local.inner.local.hidden) return @intCast(k);
+    }
+    return null;
+}
+
+/// The live locals that the value `expr` copies borrows from: `valueLocal`, and those of the values that a struct
 /// literal or an option (`?&T` is built with `.init`) holds (`out = r` of `out ?&T`, `w = W{p=r}`).
 fn sourceLocals(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema.LocalId)) !void {
     return sourceLocals2(c, expr, out, true);
@@ -2659,19 +2685,31 @@ fn sourceLocals(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema.
 /// `branches`: a value read out of a hidden local takes the sources of the statement's branches. Not when they are
 /// being recorded (`noteBranchValue`): those of an inner branch expression are there already.
 fn sourceLocals2(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(sema.LocalId), branches: bool) !void {
-    if (sourceLocal(c, expr)) |src| return out.append(c.alloc, src);
-    switch (expr.code) {
+    // A raw pointer that is an element (`last = s[0]`) is not followed to the span: it is the program's to check.
+    const raw = expr.type.kind() == .pointer and !expr.type.isRefPointer();
+    if (raw) {
+        if (sourceLocal(c, expr)) |src| return out.append(c.alloc, src);
+    } else if (valueLocal(c, expr)) |local| {
+        if (liveLocalOfIr(c, local.cast(.local).id) orelse returnedLocal(c, local.cast(.local).id)) |src| {
+            return out.append(c.alloc, src);
+        }
         // A value read out of a hidden local of the statement (`out = if (c) r else r`): the locals that the branches
         // of the statement gave.
-        .local => {
-            if (!branches) return;
-            const items = c.alias_branch_srcs.items;
-            try out.appendSlice(c.alloc, items[@min(c.alias_stmt_branch_srcs, items.len)..]);
-        },
+        if (!branches) return;
+        const items = c.alias_branch_srcs.items;
+        return out.appendSlice(c.alloc, items[@min(c.alias_stmt_branch_srcs, items.len)..]);
+    }
+    switch (expr.code) {
         .init => {
             const init = expr.cast(.init);
-            for (init.args[0..init.nargs]) |arg| try sourceLocals2(c, arg, out, branches);
+            for (init.args[0..init.nargs]) |arg| {
+                // A value read out of a borrow (`P{p=r, k=s[1]}` with `k int`) holds none.
+                if (!isBorrowType(arg.type) and !arg.type.info.borrow_only and arg.type.kind() != .pointer) continue;
+                try sourceLocals2(c, arg, out, branches);
+            }
         },
+        // A conversion to an option (`?W(W{p=r})`).
+        .call => if (isOptionInit(c, expr)) try sourceLocals2(c, expr.cast(.call).args[0], out, branches),
         .init_case => try sourceLocals2(c, expr.cast(.init_case).child, out, branches),
         .lift => try sourceLocals2(c, expr.cast(.lift).child, out, branches),
         .trait => if (expr.type.kind() == .borrow_trait) try sourceLocals2(c, expr.cast(.trait).ref, out, branches),
@@ -2746,9 +2784,14 @@ fn collectUnheld(c: *cy.Chunk, rec: ScopeReceiver) !void {
         .none => return reportUnheldRef(c, rec),
         .plain => {},
         .releases => {
-            if (rec.trait and !rec.trait_arg) return;
+            const method = rec.trait and !rec.trait_arg;
+            if (method) c.alias_return_trait = true;
             const ref = rec.dyn orelse return reportUnheldRef(c, rec);
-            if (!plainPath(c, ref)) return reportUnheldRef(c, rec);
+            if (!plainPath(c, ref) or readsGoneLocal(c, ref, 0)) {
+                // The mark of the call lasts to the end of the `return`, except in a branch (`if (c) d.at(1) else ...`).
+                if (method) return;
+                return reportUnheldRef(c, rec);
+            }
             _ = try markDyn(c, ref, rec.node, null);
         },
     }

@@ -1,4 +1,4 @@
-# HANDOFF (2026-12-23): 0.5.14 릴리스 뒤
+# HANDOFF (2026-12-24): 0.5.15 릴리스 뒤
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
@@ -11,15 +11,15 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 브랜치
 
-`master`. 최근 릴리스 0.5.14(2026-12-23, 태그 `40a22b6c`, `build-700-40a22b6`, Latest, 기록은 `project_fork_release_ci.md` 끝).
+`master`. 최근 릴리스 0.5.15(2026-12-24, 태그 `5df9bb7d`, `build-757-5df9bb7`, Latest, 기록은 `project_fork_release_ci.md` 끝).
 그 뒤 변경은 `docs/releases/unreleased.md`에 모은다. push는 지시 때만.
 
 ## 현재 상태
 
 - 에이전트 스킬(2026-12-23, 브랜치 `worktree-agent-skills-plan`에서 작업해 master에 fast-forward로 병합): 1~7단계 끝, 남은 일은
   아래 "다음 할 일"의 첫 항목. 계획 · 단계별 기록은 `docs/decisions/project_agent_skill.md`
-- tars-agent는 0.5.13으로 올림(0.5.14로는 아직)(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
-  `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
+- tars-agent는 0.5.15로 올려 push함(`90d0e5a`, 안내 · 스파이크 · 명세, s1 56개 통과). cyber.nvim은 `min_lsp_version` 0.5.15로 커밋함
+  (push는 아직, 2026-12-24)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - 로컬 VM 시험(2026-12-22 ~ 23, PR #15 merge): `task vm:test OS=ubuntu|fedora|windows`가 VMPal 골든 VM의 복제본에서 CI 단계를 돈다
     (`src/tools/vm-test.sh`, `project_local_vm_test.md`). VMPal은 메인 PC에만 있고 원격 CI를 대신하지 않는다. Ubuntu · Fedora
@@ -72,20 +72,12 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
     "결정할 것"): 5 평가 비용(144회를 줄일지), 6 `cyber check` 제한 모드(`meta.load` · URL import를 막는 기본값 + `--allow-*`)
   - 8단계 평가: 같은 문서 "평가" 절. 과제 8개 × 조건 3(스킬 없음 / `--for-agents` / 스킬 설치) × 모델 × 3회, 판정 도구는 Cyber
     스크립트로, 결과는 `docs/study/agent-skill-eval.md`(3단계 스파이크 결과가 이미 있음)에 이어 쓴다
-  - push · 릴리스: README · `skills/cyber-lang/SKILL.md`의 `--skill` · `cyber check` 안내는 다음 릴리스부터 된다. 0.5.14에는 없어
-    문서에 "0.5.14 다음부터"와 `--for-agents` 대안을 적어 두었다. push는 지시가 있을 때만
-  - tars-agent 알림: `project_agent_skill.md` "임베딩 호스트" 절 끝 목록. tars-agent 저장소에서 할 일(사용자 몫)
   - 안내를 고친 뒤: `zig-out/bin/cyber doc --skill --source > skills/cyber-lang/SKILL.md`(cli 테스트가 비교). 안내에 `##` 절을
     더하면 `src/doc_cli.zig`의 `skill_sections` · `skill_refs`에 넣는다. 새 std 모듈은 안내 "Modules"에 `- `name`: ...` 항목이
     있어야 cli 테스트가 통과한다(`docs/dev-notes.md`의 해당 줄)
   - `task verify`는 이 작업 때 약 9분이었다. 스파이크용 모델: opencode · omp는 `google/gemini-3.6-flash`만 됐다(opencode 무료 ·
     OpenRouter `:free` · HF · cerebras는 키 만료 · 권한 · 결제로 실패, groq는 요청 크기 초과, omp 기본 cerebras 모델은 보관됨).
     유료일 수 있어 회당 약 $1, 쓰기 전에 사용자에게 알린다
-- [x] 실제 x86_64 Windows PC에서 `File.@send` 점검(2026-12-23, 끝): `concurrency/spawn_send_file.cy`가 Debug · ReleaseSafe에서 30번씩
-  통과. `GetProcessHandleCount`로 센 핸들은 인자 2000번 · 결과 2000번 뒤 그대로, 받는 쪽 panic 500번씩 여섯 묶음에서도 고정. 복제
-  핸들은 상속되지 않고, 열린 파일은 지울 수 없어(`error.PermissionDenied`) `all_closed` 검사가 유효하다
-- [x] Windows `cli_test` 실패 둘(2026-12-23, 고침): `os.cmd` `pipe`(`CmdRelay`), `path.relative`, `cyber check` 중복 경로
-- [x] N-176(2026-12-23, 고침): Windows의 `stdout_append` · `stderr_to_stdout`은 `CmdRelay`가 쓰고, `detach`와 함께면 `error.Unsupported`
 - [ ] N-174, N-175(2026-12-23, N-171 ~ N-173 리뷰): 옵션 · choice · 벡터 · 맵 안의 관리형 슬라이스를 빌려 준 `scope` 호출, 빌림을 담은 리터럴을 바로
   `switch`하거나 도는 것. 재현은 `docs/study/repro/`
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림

@@ -422,3 +422,10 @@ Latest Build 세 번(전 `44236296335`, 후 `44329139922` · `44522794178`). 시
   51111384249는 arm64 미배정 재시도 여섯째에 성공(약 1시간 50분) → `gh release edit --latest` → `install.sh 0.5.14` 설치로 버전 ·
   LSP `initialize` · 예제 · N-142 · N-143 재현 확인. 새 문법 · LSP 기능이 없어 cyber.nvim은 그대로.
   - `latest-build.yml`은 `cancel-in-progress: true`라 새 push가 도는 run을 취소한다. 볼 run이 끝날 때까지 push하지 않는다.
+- 0.5.15는 2026-12-24에 `5df9bb7d`로 찍었다(`build-757-5df9bb7`, 에셋 15개). 순서: N-178 고침 `f98f5d0b` push → 앞선 run 둘에서
+  시험 둘을 고침(`270c52b0` lib_test 메모리 측정, `e1a0fb06` `fiber_offload`) → 로컬 16단계 rc=0 → 릴리스 커밋의 run 51388178543은
+  macOS job 둘(arm64 · Intel)만 러너 미배정으로 취소, 나머지 성공 → annotated 태그 → 릴리스 run 51394437752는 Intel을 포함해 통과하고
+  arm64는 미배정 재시도 다섯 번 뒤 성공(약 2시간 25분, 시도마다 15분) → `gh release edit --latest` → `install.sh 0.5.15` 설치로 버전 ·
+  LSP `initialize` · 예제 · `cyber check` · `doc --skill` · N-178 시험 확인. 언어 서버 고침(rename 충돌 검사 등)이 있어 cyber.nvim
+  `min_lsp_version`을 0.5.15로 올림.
+  - 재시도는 성공하지 못한 job이 모두 `steps=0`(러너 없음)일 때만 `gh run rerun --failed`로 한다. 단계가 있는 실패는 원인을 본다.

@@ -1402,3 +1402,11 @@ ip_country) 모두 끝.
 - 남은 한계(`project_net.md`): `connect`가 숫자 주소에도 `getaddrinfo`, 
   `f(?T)` · `f(T)` 겹쳐 싣기에 상수는 모호, send 도중 panic 누수, 세 레코드 넘는 상호 재귀 send, Listener RST 경쟁,
   fiber와 소켓 연동(이벤트 루프) 없음, `if` 식의 옵션 캡처 없음
+
+## 2026-12-24에 옮긴 항목 (0.5.15 릴리스)
+
+- [x] 실제 x86_64 Windows PC에서 `File.@send` 점검(2026-12-23, 끝): `concurrency/spawn_send_file.cy`가 Debug · ReleaseSafe에서 30번씩
+  통과. `GetProcessHandleCount`로 센 핸들은 인자 2000번 · 결과 2000번 뒤 그대로, 받는 쪽 panic 500번씩 여섯 묶음에서도 고정. 복제
+  핸들은 상속되지 않고, 열린 파일은 지울 수 없어(`error.PermissionDenied`) `all_closed` 검사가 유효하다
+- [x] Windows `cli_test` 실패 둘(2026-12-23, 고침): `os.cmd` `pipe`(`CmdRelay`), `path.relative`, `cyber check` 중복 경로
+- [x] N-176(2026-12-23, 고침): Windows의 `stdout_append` · `stderr_to_stdout`은 `CmdRelay`가 쓰고, `detach`와 함께면 `error.Unsupported`

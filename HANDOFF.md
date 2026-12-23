@@ -16,8 +16,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 현재 상태
 
-- 에이전트 스킬(2026-12-23, 브랜치 `worktree-agent-skills-plan`, master에 미병합, push 안 함): 1~7단계 끝, 남은 일은 아래
-  "다음 할 일"의 첫 항목. 계획 · 단계별 기록은 `docs/decisions/project_agent_skill.md`
+- 에이전트 스킬(2026-12-23, 브랜치 `worktree-agent-skills-plan`에서 작업해 master에 fast-forward로 병합): 1~7단계 끝, 남은 일은
+  아래 "다음 할 일"의 첫 항목. 계획 · 단계별 기록은 `docs/decisions/project_agent_skill.md`
 - tars-agent는 0.5.13으로 올림(0.5.14로는 아직)(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
   `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
@@ -63,8 +63,7 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
 
 ## 다음 할 일
 
-- [ ] 에이전트 스킬 마무리(브랜치 `worktree-agent-skills-plan`, 워크트리 `.claude/worktrees/agent-skills-plan`, 마지막 커밋
-  `ca0bfcf2`, master는 `30a6224a`에서 한 번 병합함)
+- [ ] 에이전트 스킬 마무리(1~7단계는 브랜치 `worktree-agent-skills-plan`에서 끝내고 master에 병합. 남은 일은 master에서 해도 된다)
   - 끝난 것: `cyber check`(`src/check_cli.zig`), 안내의 "Write this, not that"과 인용 오류 검사, 파서의 외래 키워드 · `->` 누락 ·
     `!else |e| 값` · `cyber -e` 힌트, `cyber doc --skill [dir]`(`src/doc_cli.zig` `exportSkill` · `skillMd`, 머리
     `docs/agent-skill.md`, 저장소 사본 `skills/cyber-lang/SKILL.md`), 레시피 11개(`docs/agent-recipes.md`, cli 테스트가 실행),
@@ -73,13 +72,13 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
     "결정할 것"): 5 평가 비용(144회를 줄일지), 6 `cyber check` 제한 모드(`meta.load` · URL import를 막는 기본값 + `--allow-*`)
   - 8단계 평가: 같은 문서 "평가" 절. 과제 8개 × 조건 3(스킬 없음 / `--for-agents` / 스킬 설치) × 모델 × 3회, 판정 도구는 Cyber
     스크립트로, 결과는 `docs/study/agent-skill-eval.md`(3단계 스파이크 결과가 이미 있음)에 이어 쓴다
-  - 병합 시점: README · SKILL.md 사본이 master에 들어가면 다음 릴리스 전까지 `--skill` 안내가 0.5.14에서 안 된다(문서에
-    "0.5.14 다음부터"를 적어 둠). 릴리스와 맞춰 병합할지 사용자에게 묻는다. 병합 · push는 지시가 있을 때만
+  - push · 릴리스: README · `skills/cyber-lang/SKILL.md`의 `--skill` · `cyber check` 안내는 다음 릴리스부터 된다. 0.5.14에는 없어
+    문서에 "0.5.14 다음부터"와 `--for-agents` 대안을 적어 두었다. push는 지시가 있을 때만
   - tars-agent 알림: `project_agent_skill.md` "임베딩 호스트" 절 끝 목록. tars-agent 저장소에서 할 일(사용자 몫)
   - 안내를 고친 뒤: `zig-out/bin/cyber doc --skill --source > skills/cyber-lang/SKILL.md`(cli 테스트가 비교). 안내에 `##` 절을
     더하면 `src/doc_cli.zig`의 `skill_sections` · `skill_refs`에 넣는다. 새 std 모듈은 안내 "Modules"에 `- `name`: ...` 항목이
     있어야 cli 테스트가 통과한다(`docs/dev-notes.md`의 해당 줄)
-  - 이 브랜치에서 `task verify`는 약 9분. 스파이크용 모델: opencode · omp는 `google/gemini-3.6-flash`만 됐다(opencode 무료 ·
+  - `task verify`는 이 작업 때 약 9분이었다. 스파이크용 모델: opencode · omp는 `google/gemini-3.6-flash`만 됐다(opencode 무료 ·
     OpenRouter `:free` · HF · cerebras는 키 만료 · 권한 · 결제로 실패, groq는 요청 크기 초과, omp 기본 cerebras 모델은 보관됨).
     유료일 수 있어 회당 약 $1, 쓰기 전에 사용자에게 알린다
 - [ ] 실제 x86_64 Windows PC에서 `File.@send` 점검(2026-12-22 구현)

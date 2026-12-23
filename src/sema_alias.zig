@@ -186,8 +186,8 @@ fn traitCallUnder(c: *cy.Chunk, place: *ir.Expr) !?ScopeReceiver {
 /// (`&hh.fst().*`, `&hh.efst().name`). The place borrows what the call borrows.
 fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
     var cur = place;
-    var depth: usize = 0;
-    while (depth < 32) : (depth += 1) {
+    // Without a limit: the path is a finite tree, and a place that is not followed to its end is not checked.
+    while (true) {
         cur = substOrig(c, cur);
         switch (cur.code) {
             .field => cur = cur.cast(.field).rec,
@@ -219,7 +219,6 @@ fn tempCallUnder(c: *cy.Chunk, place: *ir.Expr) ?*ir.Expr {
             else => return null,
         }
     }
-    return null;
 }
 
 /// The `scope` call whose result the hidden local `local` of the statement holds, or the hidden local that it copies
@@ -312,10 +311,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                     if (script == null) script = callMayRunScript(c, callee, args, skip);
                     if (!script.?) continue;
                     if (rec.unheld) return reportUnheldRef(c, rec);
-                    for ([2]?*ir.Expr{ rec.place, rec.target }) |opt_place| {
-                        const place = opt_place orelse continue;
-                        try markArg(c, place, rec.ex, node, node, key, i == scope_idx);
-                    }
+                    try markReceiver(c, rec, node, key, i == scope_idx);
                     continue;
                 }
                 // Borrows that a struct literal or an option holds (`usew(W{p=&m.*})`, `&m.*` for `n ?&M`, N-18).
@@ -357,10 +353,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
                 if (script == null) script = callMayRunScript(c, callee, args, skip);
                 if (!script.?) continue;
                 if (rec.unheld) return reportUnheldRef(c, rec);
-                for ([2]?*ir.Expr{ rec.place, rec.target }) |opt_place| {
-                    const place = opt_place orelse continue;
-                    try markArg(c, place, rec.ex, node, node, key, i == scope_idx);
-                }
+                try markReceiver(c, rec, node, key, i == scope_idx);
             }
             continue;
         }
@@ -391,12 +384,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             // be borrowed through a copy of the slice. Checked once, not marked: an element receiver is common in
             // loops (`xs[i].bump()`).
             if (ex) try checkSliceElemWrite(c, place, node);
-            if (!from_ptr) {
-                var under: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
-                defer under.deinit(c.alloc);
-                try unmarkedPlacesUnder(c, place, &under);
-                for (under.items) |p| try markArg(c, p.place, p.ex, node, p.node, key, i == scope_idx);
-            }
+            if (!from_ptr) try markPlacesUnder(c, place, node, key, i == scope_idx);
             try markArg(c, place, ex, node, node, key, i == scope_idx);
         } else {
             try checkWrite(c, place, node);
@@ -407,6 +395,24 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             if (cy.sema_call.mapEntryRunsScript(func)) try markMapEntry(c, &args[scope_idx], nodes[scope_idx], key);
         }
     }
+}
+
+/// Marks what the value of a `scope` call borrows (`scopeReceiver`), for the call that takes the value.
+fn markReceiver(c: *cy.Chunk, rec: ScopeReceiver, node: *ast.Node, key: usize, scope_arg: bool) !void {
+    // The receiver can itself be read out of another `scope` call (`go(d)[0].span()`).
+    if (rec.place) |place| try markPlacesUnder(c, place, node, key, scope_arg);
+    for ([2]?*ir.Expr{ rec.place, rec.target }) |opt_place| {
+        const place = opt_place orelse continue;
+        try markArg(c, place, rec.ex, node, node, key, scope_arg);
+    }
+}
+
+/// Marks the `unmarkedPlacesUnder` of `place`.
+fn markPlacesUnder(c: *cy.Chunk, place: *ir.Expr, node: *ast.Node, key: usize, scope_arg: bool) !void {
+    var under: std.ArrayListUnmanaged(BorrowedPlace) = .empty;
+    defer under.deinit(c.alloc);
+    try unmarkedPlacesUnder(c, place, &under);
+    for (under.items) |p| try markArg(c, p.place, p.ex, node, p.node, key, scope_arg);
 }
 
 /// Marks the map at `slot`, the receiver of `m[k]` or `m.get_or_put(k, v)`, for the `hash` and `==` of its key
@@ -618,7 +624,10 @@ fn wrappedPlaces(c: *cy.Chunk, slot: **ir.Expr, w: *Wrapped) !void {
                 const holds = (rec.place != null and pathHolds(rec.place.?)) or rec.target != null;
                 if (w.after_call and holds) return reportWrappedAfterCall(c, rec.node);
                 if (w.in_local and holds) return reportWrappedInLocal(c, rec.node);
-                if (rec.place) |place| try w.places.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
+                if (rec.place) |place| {
+                    try unmarkedPlacesUnder(c, place, &w.places);
+                    try w.places.append(c.alloc, .{ .place = place, .ex = rec.ex, .node = rec.node });
+                }
                 if (rec.target) |target| try w.places.append(c.alloc, .{ .place = target, .ex = rec.ex, .node = rec.node });
             } else if (scopeValueBase(slot)) |base| {
                 // A value that `scope` calls by value point into (`VS{..}.sp[..]`, N-20).
@@ -1073,8 +1082,7 @@ fn scopeReceiver(c: *cy.Chunk, expr: *ir.Expr) !?ScopeReceiver {
 /// borrow argument points to. The borrow arguments themselves are marked to the end of the statement.
 fn unmarkedPlacesUnder(c: *cy.Chunk, place_: *ir.Expr, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     var place = place_;
-    var depth: usize = 0;
-    while (depth < 32) : (depth += 1) {
+    while (true) {
         const call = tempCallUnder(c, place) orelse return;
         const rec = (try scopeReceiver(c, call)) orelse return;
         if (rec.unheld) {

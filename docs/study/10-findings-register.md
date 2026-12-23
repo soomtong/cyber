@@ -73,8 +73,8 @@ free)으로 부른다(3절). Csmith의 두 범주는 "호스트 abort"와 "조�
   - `rs10`: c2e4dbd0(0.5.10) ReleaseSafe. "0.5.10에서는 이랬다"를 확인할 때만 쓴다.
   - `rshead` · `dbghead`: f3dd45bc. "0.5.13 뒤 고침"을 확인한다. N-140 · N-141은 84825676의 Debug 빌드로 봤다.
   - C 호스트가 필요한 항목(O-14 · O-15 · S-7 · N-135 등)은 adade453의 `zig build lib` 산출물(`libcyber.a`)에 호스트 프로그램을 링크했다.
-  - Linux aarch64(musl 정적, alpine 컨테이너)는 플랫폼 차이를 말하는 곳(S-2 · S-3, 9절 표본 재실행)만 다시 돌렸다. x86_64는 이번에 돌리지
-    않았다. 다시 돌리지 않은 Linux · x86_64 서술은 지우거나 0.5.10 판의 기록임을 밝혔다.
+  - Linux aarch64(musl 정적, alpine 컨테이너)는 플랫폼 차이를 말하는 곳(S-2 · S-3, 9절 표본 재실행)만 다시 돌렸다. x86_64는 6절 끝의
+    0.5.13 · 0.5.14 비교와 N-150부터의 항목만 돌렸다. 다시 돌리지 않은 Linux · x86_64 서술은 지우거나 0.5.10 판의 기록임을 밝혔다.
   - adade453의 시험 전체: behavior 1,739/1,739(네 shard, 종료 0), lib-test 214/214, cli-test 20/20, lsp-test 69/69.
 - 재현 파일. 열린 N 항목의 재현은 저장소의 `docs/study/repro/`에 있다(검증 칸의 `repro/…`). 그 밖의 재현(`ex/10o/…` O · S 항목,
   `ex/10n/…` N 항목, `ex/10f/fNNN_*.cy` 닫힌 F 항목)은 세션 scratchpad에 두었으므로, 닫힌 항목은 행의 서술과 회귀 시험이 원본이다. 출력의
@@ -580,6 +580,8 @@ Linux 칸(발견 당시 증상)을 옮긴 것이고 다시 돌린 것이 아니�
   프레임이 없음), N-103(`never` 문구 둘), N-127 · N-128(컴파일러 한도, 남은 것은 행에)
 - 성능 · 시험 체계: N-144(sleep하는 fiber N개가 N², 0.5.10 대비 회귀), N-146(Debug 빌드의 cte 호출 비용, F-271 회귀), N-147(등록 안 된 behavior
   시험 파일 셋)
+- 0.5.13 뒤에 등록한 것(위 수에 넣지 않았다): N-148(건전성 구멍), N-149(의미 불일치), N-150 ~ N-152(수 리터럴의 힌트가 만드는 조용한 오답과
+  cte의 어긋남), N-153(`cyber.h`의 span), N-154 · N-155 · N-157(진단), N-156(보간 토큰화). 0.5.14에서도 그대로다. N-154 · N-157은 macOS arm64의 0.5.14로도 확인했고, N-153은 0.5.13에서만 돌렸다
 
 0.5.10 판 뒤의 기록과 달라진 판정.
 
@@ -745,6 +747,14 @@ Linux 칸(발견 당시 증상)을 옮긴 것이고 다시 돌린 것이 아니�
 | N-147(2026-12-22, F-64 · F-139 재판정) | (0.5.13 뒤 고침, 2026-12-23: 셋을 등록함. 목록에 없는 파일을 잡는 검사는 여전히 없음) behavior 시험 파일 셋이 `src/behavior_test.zig`에 등록되지 않아 돌지 않는다: `functions/inline_arg_order.cy`, `functions/inline_ptr_args_stack_move.cy`, `memory/coalesce_ptr_stack_move.cy`. 모두 `efc4409b`(2026-12-18)가 더했고 `docs/specs/2026-12-14-mid-ir-plan.md`가 시험으로 든다. 직접 돌리면 셋 다 통과한다. `control_flow/unreachable_error.cy`는 여전히 주석 처리(`behavior_test.zig:1826`)이고 지금 문법으로는 ParseError인 죽은 시험이다. f3dd45bc도 같다 | 테스트 체계 | behavior 시험은 수작업 목록이고(F-64 · F-139와 같은 꼴) 목록에 없는 파일을 잡는 검사가 없다 | 열림 | 실행 확인(`repro/n147_unregistered_tests.sh`의 대조: `.cy` 1,770개, `run.case` 1,738개, 등록 안 된 것은 bench · `cli_test.cy` · `main.cy` · `stdin/stdin.cy` 말고 위 셋. 셋을 rs13으로 직접 돌려 통과) |
 | N-148(2026-12-23, N-142 후속 리뷰) | (0.5.13 뒤 등록, 열림) 지역 borrow 선언문 `r := &h.xs[idx(^T{id=1})]`의 임시 `^T`는 문장 끝에 해제된다. 그 `@deinit`이 전역 별칭으로 `h.xs`를 바꾸면 `r`이 해제된 메모리를 읽고, `r`에 쓰면 Debug가 'write after free'로 죽는다. `Map` · `HashMap` · 리스트가 같다. borrow를 지역에 담지 않는 문장은 안전하다 | 건전성 구멍 | 선언문 자신의 임시 해제가 지역 borrow의 기록에 걸리지 않는다 | 열림 | 실행 확인(`repro/n148_borrow_decl_temp_deinit.cy`: 40a22b6c Debug가 `1` 대신 `6148914691236517205`) |
 | N-149(2026-12-23, N-142 후속 리뷰) | (0.5.13 뒤 등록, 열림) 전역이나 람다가 잡은 참조에서 시작하는 `g.?.c.get_or_put(k, v)`는 키의 `hash`가 그 맵에 한 변경을 panic 없이 버린다. 지역 `^H`에서 시작하면 N-142의 panic이 난다. 메모리는 안전하다 | 의미 불일치 | `sema_move.finishGlobalTake`가 맵을 자리에서 꺼내 호출하고 되돌려 놓는다 | 열림 | 실행 확인(`repro/n149_get_or_put_take_drops_hook_change.cy`: `hash` 안에서는 `has7=true`, 뒤에는 `has7=false`) |
+| N-150(2026-12-23, 03장 예제 확충) | (0.5.13 뒤 등록, 열림) 리터럴 이항식을 인자로 넘기면 overload 선언 순서가 부르는 함수와 계산 값을 바꾼다. `g(7 / 2)`가 `g(x float)`를 먼저 선언하면 `float 3.5`, `g(x int)`를 먼저 선언하면 `int 3`이다. 모호성 오류도 없다. O-23의 "인자가 식"과 같은 계열이지만 감싸는 타입이 아니라 값이 달라진다 | 조용한 오답 | 정확 일치 패스에서 매개변수 타입이 리터럴 피연산자의 힌트로 넘어간다. `literal_fits_exact`(`src/sema_func.zig:2891`)는 맨 리터럴만 보고 이항식은 모호성 검사에서 빠진다 | 열림 | 실행 확인(`repro/n150_overload_literal_expr_order.cy`: Linux x86_64 배포 바이너리 0.5.10 · 0.5.13 · 0.5.14 모두 같음) |
+| N-151(2026-12-23, 03장 예제 확충) | (0.5.13 뒤 등록, 열림) 기대 타입 `float`의 힌트가 리터럴 피연산자에만 닿아, 더하기의 두 항을 바꾸면 값이 달라진다. `i`가 7일 때 `var a float = 7 / 2 + i / 2`는 6.5, `i / 2 + 7 / 2`는 6.0이다 | 조용한 오답(의미 정의) | N-150과 같은 힌트. `docs/decisions/project_number_operands.md`는 목표 타입이 식 안으로 번지지 않는다고 적는데 리터럴은 따른다 | 열림 | 실행 확인(`repro/n151_literal_hint_operand_order.cy`: Linux x86_64 배포 바이너리 0.5.10 · 0.5.13 · 0.5.14 모두 같음) |
+| N-152(2026-12-23, 03장 예제 확충) | (0.5.13 뒤 등록, 열림) cte와 런타임의 수 변환이 갈린다. (1) 같은 `g(7 / 2)`가 `const`에서는 `int` 쪽, 런타임에서는 `float` 쪽을 부른다. (2) `fn half(n int) -> float: return n / 2`는 런타임에 되지만 `const H = half(7)`은 'Expected type `float`. Found `int`.'다 | 조용한 오답(1) · rejects-valid(2) | cte에 리터럴 힌트가 없고 `evalFitTarget`(`src/cte.zig:1632`)에 `int` → `float` 변환이 없다. 계통 D(두 번째 해석기) | 열림 | 실행 확인(`repro/n152_cte_runtime_overload.cy`, `repro/n152_cte_no_int_to_float.cy`: Linux x86_64 배포 바이너리 0.5.10 · 0.5.13 · 0.5.14 모두 같음) |
+| N-153(2026-12-23, 08장 예제 확충) | (0.5.13 뒤 등록, 열림) `cyber.h`에 `[&]T` 매개변수를 읽는 구조체와 접근자가 없다. 헤더는 빌리기만 할 때 `[&]T`로 선언하라고 하지만, 그것을 `cl_thread_slice`로 읽으면 두 워드 자리에서 네 워드 `CLSlice`를 읽어 segfault한다(종료 139). `{ptr, len}`을 직접 선언해 `cl_thread_param(t, 16)`으로 읽으면 된다 | API · 문서 불일치 | span의 C 쪽 표현이 공개 API에 없다 | 열림 | 실행 확인(되는 꼴은 08장 4.3의 `x08_host_bind.c`, 0.5.13 Linux x86_64 `libcyber.a`) |
+| N-154(2026-12-23, 08장 예제 확충) | (0.5.13 뒤 등록, 열림) 호스트 함수가 값으로 받은 `str`에 `cl_str_deinit`을 빠뜨리면 eval이 'Reference cycle: 1 heap object is still alive ... `StrBuffer` x1 ...' panic으로 끝난다. 순환이 아니라 호스트의 누수인데 문구가 스크립트의 `^T`를 고치라고 안내한다 | 진단 | 종료 시 순환 검사는 남은 객체의 수만 보고 원인을 가르지 않는다 | 열림 | 실행 확인(08장 4.3의 `x08_host_bind.c`, `size_leak`) |
+| N-155(2026-12-23, 09장 예제 확충) | (0.5.13 뒤 등록, 열림) `m.get(w) + 1`의 오류 문구 '... or give a default with `?else`.'를 그대로 따른 `m.get(w) ?else 0 + 1`은 컴파일되지만 `+ 1`이 기본값 쪽에 붙어 세기가 늘 1이다. `(m.get(w) ?else 0) + 1`이 맞는 꼴이다 | 진단 | `?else`의 우선순위가 `+`보다 낮고 문구에 괄호 안내가 없다 | 열림 | 실행 확인(`repro/n155_else_default_precedence.cy`: Linux x86_64 배포 바이너리 0.5.10 · 0.5.13 · 0.5.14 모두 같음) |
+| N-156(2026-12-23, 01장 예제 확충) | (0.5.13 뒤 등록, 열림) 문자열 보간의 `}` 앞 공백이 뒤 보간의 인덱스를 깨뜨린다. `'%{a} %{xs[0]}'`는 되고 `'%{a } %{xs[0]}'`는 'Expected right brace.'다 | rejects-valid | `tokenizeOne`이 보간 중 중괄호에서 `after_whitespace`가 선 상태를 그대로 넘겨, 다음 `[`가 `space_left_bracket`이 된다(`src/tokenizer.zig:334-360`) | 열림 | 실행 확인(`repro/n156_interp_space_bracket.cy`: Linux x86_64 배포 바이너리 0.5.10 · 0.5.13 · 0.5.14 모두 같음) |
+| N-157(2026-12-23, 01장 예제 확충) | (0.5.13 뒤 등록, 열림) 복구 모드(`cyber-lsp`)에서 문장 뒤에 토큰이 남는 오류(`z := x 1`)가 나면 그 함수의 나머지 줄의 오류가 진단에서 빠진다 | 진단 | `parseBodyStatements`가 본문을 닫은 뒤 최상위에서 들여쓰기 0으로 재동기화한다 | 열림 | 실행 확인(01장 4.8의 `x01_recover.cy`, 0.5.13 `cyber-lsp`) |
 
 표의 번호 없는 세 행(06장 `17_alias_direct`, F-273 확장, O-14)은 0.5.10 판이 O 항목의 재현으로 실은 것이고, 셋 다 0.5.13에서 닫혀 있다. 0.5.10
 판이 이 표 끝에 붙였던 O-15 ~ O-23의 두 플랫폼 요약 행은 뺐다. 그 항목들의 0.5.13 판정과 출력은 5절(O-23)과 9절 끝(닫힌 O 항목)에 있다.
@@ -760,6 +770,254 @@ N-1은 결정 문서가 "남은 구멍"으로 이미 적은 것이라 엄밀히�
 플랫폼. 이 표는 macOS aarch64에서만 다시 돌렸다. 0.5.10 판이 적은 플랫폼 차이(해제 · 미초기화 메모리를 읽은 값, abort의 종료 코드가
 macOS는 2차 panic 뒤 SIGABRT 134이고 Linux musl 정적 빌드는 139인 것(S-3), 경쟁 결과의 분포, 컨테이너 안 stdout의 블록 버퍼링으로 프로그램
 끝 panic이 앞의 `print`보다 먼저 보이는 것)는 S-2 · S-3과 9절의 표본 재실행에서만 0.5.13으로 다시 확인했다.
+
+### Linux x86_64에서 0.5.13과 0.5.14 견주기
+
+위 표의 "0.5.13" 칸은 macOS aarch64의 판정이다. 같은 재현 파일을 배포 바이너리(Linux x86_64 glibc, `build-670-adade45`와
+`build-700-40a22b6`)로 다시 돌려, 플랫폼이 바뀌어도 판정이 서는지와 0.5.14가 무엇을 바꿨는지를 함께 봤다. 아래는 두 판에서 결과가
+갈리거나, 둘 다 프로세스를 끝내는 것만 추린 것이다(실행 확인). 종료 코드 134는 SIGABRT, 1은 문구가 있는 panic이나 컴파일 오류다.
+
+| 재현(`repro/`) | 0.5.13 | 0.5.14 | 0.5.14가 바꾼 것 |
+| --- | --- | --- | --- |
+| `n124_ref_cycle_live_thread.cy` | 134 | 1 | 스레드를 멈춘 뒤 정리한다. 남는 것은 원래의 'Reference cycle' panic이다 |
+| `n133_global_take_after_args.cy` | 0, `false` · `0` | 0, `true` · `1` | 제자리 호출이 인자 뒤에 자리를 찾아 값이 새 객체로 간다. 종료 코드로는 보이지 않던 오답 |
+| `n134_global_deinit_order.cy` | 1 | 0 | 전역을 선언 역순으로 소멸한다 |
+| `n134_session_global.cy` | 134 | 0 | 세션 전역이 세션 끝까지 산다 |
+| `n140_switch_fall_int_as_str.cy` | 134 | 1 | 컴파일 오류가 됐다 |
+| `n140_switch_fall_str_as_int.cy` | 0, 틀린 값 | 1 | 같은 오류. 반대 방향은 조용한 오답이었다 |
+| `n142_map_index_hash_mutates.cy` | 134 | 1 | 자리를 찾는 동안만 유효한 borrow 기록에 걸려 panic한다 |
+| `n143_cancel_deinit_panic_host.cy` | 134 | 0 | 취소 중 panic도 문구와 trace를 남기고, 같은 VM을 이어 쓴다 |
+| `n43_trait_span_for.cy` | 134 | 134 | 그대로 열려 있다 |
+| `n56_call_slice_write.cy` | 134 | 134 | 그대로 열려 있다 |
+
+0.5.13에서 134인 것 가운데 다섯(N-43 · N-56 · N-124 · N-140 · N-142)를 네 번씩 돌렸고 매번 134였다. use-after-free의 결과는 할당기의 재사용
+순서에 달리므로 "늘 죽는다"가 보장은 아니다. 종료 코드 0인 두 행(N-133, N-140의 반대 방향)이 더 고약하다. 시험이 출력까지 대조하지 않으면
+아무 신호도 없다. crash만 찾는 퍼저도 이 부류를 놓친다.
+
+### 예제로 보기: 같은 별칭, 잡히는 꼴과 새는 꼴 (N-43)
+
+열린 두 구멍은 규칙이 아예 없는 자리가 아니라, 옆 구문에는 있는 표시가 그 구문에만 없는 자리다. 그래서 조금 고쳐 쓰면 검사가 살아난다.
+N-43의 재현은 trait 객체의 메서드가 돌려준 span을 `for`로 돈다. 같은 일을 구체 타입의 필드로 하면 이렇다.
+
+```cy
+-- x10_direct_span.cy
+type H3:
+    xs []str
+
+fn direct(h1 ^H3, h2 ^H3):
+    for h1.xs |x|:
+        h2.xs = {'zz'}
+        print(x.len())
+
+h := ^H3{xs={'a'.repeat(30), 'b'.repeat(30)}}
+direct(h, h)
+```
+
+```
+panic: Cannot change `h2.xs` while a call or a loop up the stack borrows `h1.xs`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+
+x10_direct_span.cy:7:9 direct:
+        h2.xs = {'zz'}
+        ^
+x10_direct_span.cy:11:1 main:
+direct(h, h)
+^
+exit=1
+```
+
+`h1`과 `h2`는 같은 객체를 가리키는 두 `^H3`이다. 이름이 다르므로 지역 단위 borrow 계수로는 충돌이 보이지 않고(06장 4.9), `for`가 순회 대상
+`h1.xs`의 자리를 실행 시간 표에 적어 둔 덕에 `h2.xs = …`가 같은 메모리를 보고 panic한다(`markLoop`, `src/sema_alias.zig:1131`). 순회 대상이
+필드가 아니라 메서드의 결과여도, 수신자가 구체 타입이면 잡힌다.
+
+```cy
+-- x10_method_span.cy
+type H3:
+    xs []str
+fn (scope &H3) items() -> scope [&]str:
+    return self.xs.span()
+fn viadyn(d ^H3, h2 ^H3):
+    for d.items() |x|:
+        h2.xs = {'zz'}
+        print(x.len())
+h := ^H3{xs={'a'.repeat(30), 'b'.repeat(30)}}
+viadyn(h, h)
+```
+
+```
+panic: Cannot change `h2.xs` while a call or a loop up the stack borrows `d`, which shares its memory: the borrow would point to freed memory. Change it after that call or loop ends.
+
+x10_method_span.cy:8:9 viadyn:
+        h2.xs = {'zz'}
+        ^
+x10_method_span.cy:11:1 main:
+viadyn(h, h)
+^
+exit=1
+```
+
+문구의 borrow 대상이 `h1.xs`에서 `d`로 넓어졌다. 시그니처 `-> scope [&]str`은 "결과가 수신자에 묶인다"까지만 말하므로, 어느 필드인지 모르는 호출자는
+수신자가 가리키는 객체 전체를 표시한다. 그러려면 주소와 크기가 필요하고, 크기는 타입 `H3`에서 정적으로 나온다.
+
+`d`가 `^Dyn[Fst]`이면 그 크기를 모른다. 실제 타입이 실행 시간에 정해지기 때문이다. 0.5.13은 이 경우를 둘로 나눴다. 결과를 지역에 담는 꼴은 'A method
+of the trait object `d` returns a borrow, which a local or a call that can change the object can not keep: ...' 컴파일 오류로 막는다(`:1032`).
+`for`로 바로 도는 꼴은 표시 없이 통과한다. 흔하고 대개 맞는 코드라 오류로 막기 어렵고, 표시하려면 VM이 객체 헤더의 type id로 크기를 찾아야 한다는 것이
+결정 문서의 이유다(`docs/decisions/project_alias_exclusivity.md`). 그 자리가 use-after-free로 남았다.
+
+| 순회 대상 | 호출자가 아는 것 | 0.5.13의 처리 |
+| --- | --- | --- |
+| `h1.xs` | 필드의 주소와 크기 | 필드를 표시, 충돌은 panic |
+| `d.items()`, `d ^H3` | 수신자의 주소와 크기 | 객체 전체를 표시, 충돌은 panic |
+| `s := d.items()`, `d ^Dyn[Fst]` | 주소뿐 | 컴파일 오류 |
+| `for d.items()`, `d ^Dyn[Fst]` | 주소뿐 | 표시 없음, 충돌은 use-after-free |
+
+Rust라면 `items(&self) -> &[String]`의 결과가 살아 있는 동안 `self` 전체가 borrow되고, 그 판정은 lifetime으로 하므로 `dyn Fst`여도 크기가 필요 없다. 대신
+`Rc` 두 개로 같은 객체를 바꾸는 코드는 `RefCell`을 거쳐야 하고, 그때의 `borrow_mut()` panic이 Cyber의 이 panic과 같은 자리다.
+
+고칠 때까지 쓸 수 있는 꼴은 span을 꺼내지 않는 것이다. trait에 개수와 원소를 묻는 메서드를 두면 매번 값을 복사해 받으므로, 도는 중에 객체가 바뀌어도
+읽을 버퍼가 없다.
+
+```cy
+-- x10_trait_span_index.cy
+type Fst trait:
+    fn count() -> int
+    fn item(i int) -> str
+
+type H3:
+    with Fst
+    xs []str
+
+fn (&H3) count() -> int:
+    return self.xs.len()
+
+fn (&H3) item(i int) -> str:
+    return self.xs[i]
+
+fn viadyn(d ^Dyn[Fst], h2 ^H3):
+    i := 0
+    while i < d.count():
+        x := d.item(i)
+        h2.xs = {'zz'}
+        print(x.len())
+        i += 1
+
+h := ^H3{xs={'a'.repeat(30), 'b'.repeat(30)}}
+viadyn(h, h)
+```
+
+```
+30
+exit=0
+```
+
+둘째 반복에서 `count()`가 1을 돌려주어 루프가 끝난다. 안전해진 대가는 반복마다 동적 호출 둘과 원소 복사 하나(`str`은 참조 계수 증가)이고, 순회의
+의미도 "시작할 때의 목록"에서 "지금의 목록"으로 바뀐다.
+
+### 예제로 보기: 식의 모양이 검사를 끄는 경우 (N-56)
+
+N-56은 `id(xs)[0] = E{…}`처럼 호출의 결과에 바로 쓰는 대입이다. 결과를 지역에 담기만 해도 결과가 달라진다.
+
+```cy
+-- x10_slice_write.cy
+type E:
+    tags []str
+
+fn id(es []E) -> []E:
+    return es
+
+xs := []E{E{tags={'tag long string that is on the heap for sure'}}}
+r := &xs[0].tags[0]
+ys := id(xs)
+ys[0] = E{tags={'replaced long string that is on the heap'}}
+print(r.*)
+```
+
+```
+panic: Cannot change `ys[0]` while a local borrows `xs[0].tags[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+
+x10_slice_write.cy:11:1 main:
+ys[0] = E{tags={'replaced long string that is on the heap'}}
+^
+exit=1
+```
+
+슬라이스 `[]E`를 값으로 돌려주면 버퍼는 복사되지 않고 공유된다. `ys[0]`과 `xs[0]`은 같은 메모리이고, `r`은 그 안의 `tags` 버퍼를 가리킨다. 이 꼴에서는
+대입의 뿌리가 지역 `ys`라서 표시와 검사가 모두 붙는다. `id(xs)[0]`에서는 뿌리가 이름 없는 임시 값이라 검사가 견줄 바깥 슬라이스가 없다(`docs/decisions/project_alias_exclusivity.md` '남은 것').
+두 프로그램의 데이터 흐름은 같은데 하나는 panic, 하나는 segfault다. 7.1절이 말하는 "검사의 단위가 표면 문법"이 이 차이다. MIR처럼 임시 값에도 이름이
+붙은 표현 위에서 검사하면 `id(xs)[0]`과 `ys[0]`은 같은 문장이 된다.
+
+원래 하려던 일이 "바꾸기 전 값을 기억하기"였다면 borrow 대신 값을 잡는 것이 맞는 꼴이다.
+
+```cy
+-- x10_slice_write_ok.cy
+type E:
+    tags []str
+
+fn id(es []E) -> []E:
+    return es
+
+xs := []E{E{tags={'tag long string that is on the heap for sure'}}}
+old := xs[0].tags[0]
+ys := id(xs)
+ys[0] = E{tags={'replaced long string that is on the heap'}}
+print(old)
+print(xs[0].tags[0])
+```
+
+```
+tag long string that is on the heap for sure
+replaced long string that is on the heap
+exit=0
+```
+
+`old`는 `str` 값의 복사라 참조 계수로 자기 버퍼를 붙들고, `ys[0]` 대입이 옛 `E`를 해제해도 살아 있다. 마지막 줄이 새 문자열인 것이 `xs`와 `ys`가 버퍼를 나눠
+갖는다는 증거다.
+
+### 예제로 보기: 평가 순서가 값을 버리는 경우 (N-136)
+
+메모리는 안전하지만 값이 사라지는 쪽이다. 0.5.14가 N-133을 고쳤는데도 인자가 borrow를 돌려주면 옛 순서가 남아 있다.
+
+```cy
+-- x10_borrow_arg_split.cy
+type N:
+    xs []int = {}
+
+fn mk() -> ^N:
+    return ^N{}
+
+global R ^N = mk()
+
+fn viewx(scope b &[]int) -> scope [&]int:
+    R = mk()
+    return b.span()
+
+loc := []int{1, 2, 3}
+R.xs.append(viewx(&loc))
+print(R.xs.len())
+
+v := viewx(&loc)
+R.xs.append(v)
+print(R.xs.len())
+```
+
+```
+0
+3
+exit=0
+```
+
+첫 `append`를 단계로 풀면 다음과 같다.
+
+| 단계 | 하는 일 | `R`이 가리키는 객체 | 값이 가는 곳 |
+| --- | --- | --- | --- |
+| 1 | 받는 쪽 `R.xs`의 자리를 찾는다 | 옛 객체 | |
+| 2 | `viewx(&loc)`가 `R = mk()`를 한다 | 새 객체 | |
+| 3 | 결과 span을 1의 자리에 덧붙인다 | 새 객체 | 옛 객체의 `xs`(곧 해제) |
+| 4 | `R.xs.len()`을 읽는다 | 새 객체 | 0 |
+
+인자를 지역 `v`에 먼저 담은 둘째 `append`는 2가 1보다 앞서므로 3이 나온다. 사용자가 손으로 한 이 재배열을 N-133의 수정은 컴파일러가 하게 했다.
+그 수정에서 빠진 것이 인자가 borrow를 돌려주는 호출이다(borrow는 미룬 계산을 담는 `_seq`에 넣을 수 없다. 위 표의 N-136 행). 언어 비교로는, 받는 쪽을 먼저 평가하는 것 자체는 흔한 선택이다(Java, Python은 받는 쪽 객체 참조를 먼저 잡는다).
+Cyber에서 문제가 되는 것은 필드 대입 `R.xs = f()`는 새 객체에 쓰고 `R.xs.append(f())`는 옛 객체에 쓴다는 비일관성이다. 어느 순서든 하나로 정해져 있으면
+함정이 아니라 규칙이다.
 
 ## 7. 결함 계통 분석
 

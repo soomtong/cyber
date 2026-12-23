@@ -17,7 +17,7 @@ tags:
 > 대상 소스: `src/sym.zig`, `src/module.zig`, `src/chunk.zig`, `src/compiler.zig`(선언 처리 부분), `src/types.zig`, `src/sema_type.zig`, `src/template.zig`, `src/sema_resolve.zig`, `src/sema_err.zig`, `src/builtins/core.cy` · `core.zig`(타입 선언과 생성 함수), `src/mir_bc.zig` · `src/bc_emit.zig`(error set 검사 명령과 패딩 0 채우기를 내는 자리).
 > 설계 근거: `docs/decisions/project_error_sets.md`, `project_branded_types.md`, `project_display_trait.md`, `project_enum_traits.md`, `project_symbol_visibility.md`, `project_template_const_params.md`, `project_type_const_members.md`, `project_number_operands.md`, `project_startup_compile_cost.md`, `project_const_span.md`.
 > 선행: [00 언어 투어](00-language-tour.md), [01 파이프라인과 프런트엔드](01-pipeline-front-end.md). 후행: [03 의미 분석과 IR](03-sema-and-ir.md).
-> 실험: 6절의 모든 예제는 `adade453`에서 ReleaseSafe로 빌드한 macOS aarch64 바이너리로 다시 실행했다(`--version`은 `Cyber 0.5.13-DEV build-0-local`). "0.5.10에서는 이랬다"는 비교는 `c2e4dbd0`의 ReleaseSafe 바이너리로 확인한 것만 적었다. Linux aarch64(musl 정적) 바이너리로는 6.1 · 6.2 · 6.3 · 6.11 · 6.13의 여섯 예제만 다시 돌렸다(6절 머리). 출력 속 경로는 파일 이름만 남겼다. 회귀 시험을 근거로 든 곳은 `adade453`의 behavior 시험 1739개와 lib 시험 214개가 모두 통과한 것을 확인하고 적었다.
+> 실험: "예제로 보기"의 예제는 배포된 0.5.13 Linux x86_64(glibc) 바이너리로 실행했고, 마지막 줄의 `exit=`는 종료 코드다. 6절의 모든 예제는 `adade453`에서 ReleaseSafe로 빌드한 macOS aarch64 바이너리로 다시 실행했다(`--version`은 `Cyber 0.5.13-DEV build-0-local`). "0.5.10에서는 이랬다"는 비교는 `c2e4dbd0`의 ReleaseSafe 바이너리로 확인한 것만 적었다. Linux aarch64(musl 정적) 바이너리로는 6.1 · 6.2 · 6.3 · 6.11 · 6.13의 여섯 예제만 다시 돌렸다(6절 머리). 출력 속 경로는 파일 이름만 남겼다. 회귀 시험을 근거로 든 곳은 `adade453`의 behavior 시험 1739개와 lib 시험 214개가 모두 통과한 것을 확인하고 적었다.
 
 ## 1. 한줄 요약
 
@@ -104,6 +104,37 @@ soundness는 Milner(1978)의 "well-typed programs cannot go wrong", Wright & Fel
 
 템플릿 인스턴스의 메서드는 조회할 때 처음 만들어진다. `getResolvedSym2`가 인스턴스 모듈에서 이름을 못 찾으면 템플릿의 `variant_func`를 찾아 그 자리에서 예약 · 해석한다(`src/module.zig:905`, 주석 "Lazily load instance sym."). enum은 선언하지 않은 `E.cases()` 같은 함수를 core의 `EnumFns[E]` 인스턴스에서 빌려 온다(같은 함수 끝부분).
 
+#### 예제로 보기: 가리기는 이름 단위이고 오버로드를 합치지 않는다
+
+`fn print(x int)`만 선언한 파일에서 `print('one')`은 'Expected argument `int`, found `str`, when calling `fn print(int) -> void`.'다(실행 확인). 조회 순서 5번(자기 모듈)에서 `print`가 풀리면 6번(core)은 보지 않는다. 오류가 'found `str`'에서 끝나고 core의 후보를 언급하지 않는 것이 그 증거다. overload resolution은 `FuncSym` 하나에 매달린 `Func` 목록 안에서만 일어나고, 다른 모듈의 같은 이름은 다른 `FuncSym`이다. C++에서 안쪽 scope의 함수가 바깥 scope의 오버로드를 가리는 규칙과 같은 모양이다(C++은 `using`이나 ADL로 되살린다).
+
+되살리는 길은 core를 이름으로 부르는 것이다.
+
+```cy
+-- x02_shadow_ok.cy
+use core
+
+fn print(x int):
+    core.print('<%{x}>')
+
+fn print(x %T):              -- 나머지 타입은 core로 넘긴다
+    core.print(x)
+
+fn main():
+    print(1)
+    print('one')
+    print([]int{1, 2})
+```
+
+```
+<1>
+one
+{1, 2}
+exit=0
+```
+
+`print(x int)` 안의 `core.print`는 core 쪽 `FuncSym`이라 자기 재귀가 아니다. 한정 이름은 4.2의 순서를 타지 않고 core 모듈의 `symMap`을 바로 본다. 이 규칙의 이득은 core가 새 오버로드를 더해도 사용자의 `print(1)`이 다른 후보로 옮겨 가지 않는다는 것이고, 대가는 한 타입만 특별 취급하려 해도 나머지를 직접 넘겨야 한다는 것이다.
+
 ### 4.3 가시성 `-`와 모듈 경계
 
 `-`를 붙인 선언은 그 모듈 안에서만 보인다. 0.4.2까지는 파서만 이 표시를 읽고 함수 · 필드 · 변수에서는 강제하지 않았다(옛 02장의 재현). 2026-11-09 `2646638d`(F-30)부터 `module.reserve*` · `declareField` · `reserveTypeSym`이 `hidden`을 `Sym.metadata.private`로 옮기고, 조회가 `check_sym_visible`(`src/module.zig:844`)로 막는다. 판정 `is_sym_visible`(`:828`)은 "접근 노드의 chunk가 선언 chunk와 같은 모듈인가"다. 현재 chunk(`c`)가 아니라 노드의 chunk를 보는 이유는, core 템플릿 본문이 사용자 타입으로 확장될 때 그 본문 안의 core `-fn` 호출을 계속 허용해야 하기 때문이다(`project_symbol_visibility.md`). `use` 별칭은 언제나 private이지만 별칭 자체가 아니라 경로로 통과한다(`libc.macos.Stat`).
@@ -176,6 +207,73 @@ semaReachedFuncs        lazy body 중 도달한 것 (:1193, 정의 :1485)
 | `^Dyn[Display]`, `&Dyn[Display]` | 16 | fat pointer |
 | `[&]int`, `[&const]int` | 16 | span: 포인터 + 길이. `[&const]T`는 0.5.11 |
 
+#### 예제로 보기: 필드 오프셋과 패딩
+
+크기 표의 24와 16이 어디서 갈리는지를 오프셋으로 본다. `type.info`가 주는 `offset`은 sema가 정한 값 그대로다.
+
+```cy
+-- x02_layout.cy
+use meta
+
+type Wide:
+    a byte
+    n int
+    b byte
+    c i32
+
+type Tight:
+    n int
+    c i32
+    a byte
+    b byte
+
+type Nested:
+    flag byte
+    t Tight
+
+fn dump[T Any]():
+    #info := type.info(T).!struct
+    print('%{type.name(T)}: size %{type.size(T)}')
+    #for 0..info.fields.len() |i|:
+        #f := info.fields[i]
+        print('  +%{#{f.offset}} %{#{f.name}} %{type.name(#{f.type})}')
+
+fn main():
+    dump[Wide]()
+    dump[Tight]()
+    dump[Nested]()
+```
+
+```
+Wide: size 24
+  +0 a byte
+  +8 n int
+  +16 b byte
+  +20 c i32
+Tight: size 16
+  +0 n int
+  +8 c i32
+  +12 a byte
+  +13 b byte
+Nested: size 24
+  +0 flag byte
+  +8 t Tight
+exit=0
+```
+
+`resolveStructFields`(`src/sema_type.zig:1056`)는 필드를 선언 순서로 한 번 돌며 `offset`을 필드 정렬로 올리고, 끝에서 전체를 최대 정렬로 올린다. 두 타입의 차이를 단계로 적으면 이렇다.
+
+| 단계 | `Wide`(byte, int, byte, i32) | `Tight`(int, i32, byte, byte) |
+|---|---|---|
+| 필드 합 | 1 + 8 + 1 + 4 = 14 | 14 |
+| 사이 패딩 | `a` 뒤 7, `b` 뒤 3 | 0 |
+| 꼬리 패딩 | 0 | 2 |
+| 크기 | 24(3칸) | 16(2칸) |
+
+`Nested`는 `Tight`의 정렬 8을 물려받아 `flag` 뒤에 7바이트를 비운다. 안쪽의 꼬리 패딩 2바이트는 바깥 필드가 재사용하지 않는다.
+
+같은 필드의 Rust struct를 rustc 1.97로 재면 기본 표현은 `n+0 c+8 a+12 b+13`으로 재배치되어 16바이트이고, `#[repr(C)]`는 `a+0 n+8 b+16 c+20`으로 24바이트다(x86_64 실행 확인). Cyber의 모든 struct는 `repr(C)` 쪽이다. C 레이아웃을 얻으려고 표시를 붙일 필요가 없고 `type.info`의 순서가 메모리 순서라는 이득이 있다. 대신 크기는 작성자의 필드 순서가 정하고, `reg_size`가 3칸이면 값 복사와 인자 전달도 3칸이다. 컴파일러는 이 낭비를 알리지 않는다.
+
 #### 4.5.4 Option · Result · choice의 런타임 표현
 
 Option은 core 생성 함수 `createOptionType`의 한 줄이 갈래를 정한다(`src/builtins/core.zig:914`, 함수는 `:904`): 자식 kind가 `pointer`, `func_ptr`, `eval_ref`이면 `zero_union`이고 0이 none이다(Rust의 null pointer optimization과 같은 자리). 그 밖은 i64 태그(none=0, some=1) + payload다(`resolveOptionType`, `src/sema_type.zig:1759`). 자식의 정렬이 8을 넘으면 `std.debug.panic("Unsupported alignment.")`인데, 사용자 코드로 8 초과 정렬을 만들 수단이 있는지는 확인하지 못했다.
@@ -185,6 +283,66 @@ Result는 `Result[T, E]`이고(0.5.5에서 파라미터가 둘이 됐다), `!T`�
 6.3의 덤프가 이 표현을 직접 보여 준다. `?int(42)`는 `[1, 42]`, `?^P(none)`은 `[0]`, `Shape.rect(P{7, 8})`는 `[1, 7, 8]`, `Shape.circle(1.0)`은 `[0, 0x3FF0000000000000]`, `Fail!int`의 실패는 `[0, 53]`이다. 53은 그 프로그램의 심볼 표에서 `Neg`의 id이고, `Fail.Neg`와 그것을 열린 `error`로 넓힌 값이 같은 53이다. 집합은 런타임에 흔적이 없다.
 
 `.?`는 언제나 검사한다. 태그 있는 Option은 `UnwrapAddr`(태그 == 1인가), zero_union은 `UnwrapNZ`(0이 아닌가)이고 실패하면 둘 다 'Expected active choice tag `1`, found `0`.' panic이다(`src/vm.c:1360`, `:1372`). Option이 choice의 특수형이라는 구현이 문구에 드러난다. 검사 없는 경로는 `meta.access_option_payload` 같은 `#[bind, unsafe]` 함수뿐이다.
+
+#### 예제로 보기: Option이 태그를 더하는 경우
+
+왼쪽이 `T`, 오른쪽이 `?T`의 크기다. 표 아래 출력은 중첩 Option의 두 none과 zero_union의 풀기 검사를 본다.
+
+```cy
+-- x02_option_size.cy
+type P:
+    x int
+
+fn one() -> int:
+    return 1
+
+fn main():
+    print('^P       %{type.size(^P)} -> %{type.size(?^P)}')
+    print('fn()     %{type.size(fn() -> int)} -> %{type.size(?fn() -> int)}')
+    print('&P       %{type.size(&P)} -> %{type.size(?&P)}')
+    print('Func     %{type.size(Func[fn() -> int])} -> %{type.size(?Func[fn() -> int])}')
+    print('byte     %{type.size(byte)} -> %{type.size(?byte)}')
+    print('str      %{type.size(str)} -> %{type.size(?str)}')
+    print('?^P      %{type.size(?^P)} -> %{type.size(??^P)}')
+    var a ??^P = none
+    var b ??^P = ?^P(none)
+    print(a == none)
+    print(b == none)
+    print(b.? == none)
+    var f ?fn() -> int = one
+    print(f.?())
+    f = none
+    print(f.?())
+```
+
+```
+^P       8 -> 8
+fn()     8 -> 8
+&P       8 -> 16
+Func     8 -> 16
+byte     1 -> 16
+str      24 -> 32
+?^P      8 -> 16
+true
+false
+true
+1
+panic: Expected active choice tag `1`, found `0`.
+
+x02_option_size.cy:24:11 main:
+    print(f.?())
+          ^
+x02_option_size.cy: main
+exit=1
+```
+
+크기가 그대로인 것은 `createOptionType`의 kind 목록(`pointer`, `func_ptr`)에 든 앞의 둘뿐이다. 나머지는 태그 8바이트가 붙고, `byte`도 8바이트 정렬에 맞춰 16이 된다. `Func`는 힙 객체를 가리키는 8바이트 값이라 0이 될 수 없지만 kind가 `func`여서 태그를 단다. Q7의 `&P`와 같은 경우다.
+
+`??^P`에서 바깥은 태그를 쓰고 안쪽은 0을 쓴다. 안쪽의 kind가 `option`이라 zero_union 대상이 아니기 때문이다. 그래서 `a`는 `[0, _]`, `b`는 `[1, 0]`이고 두 none이 구분된다. 만약 zero_union을 중첩에도 적용했다면 두 상태가 한 값 0으로 겹친다.
+
+같은 자리를 Rust(rustc 1.97, x86_64 실행 확인)로 재면 `Option<Box<i64>>` · `Option<&i64>` · `Option<fn() -> i64>`가 8, `Option<String>`은 24로 그대로, `Option<u8>`은 2, `Option<Option<Box<i64>>>`는 16이다. Rust는 타입마다 쓰지 않는 비트 패턴(niche)을 계산해 `String`까지 줄이고, Cyber는 kind 셋만 본다. 판정이 한 줄이고 태그의 위치가 언제나 첫 칸이라는 단순함을 8바이트와 바꾼 것이다.
+
+마지막 panic의 'choice tag'는 태그가 없는 zero_union에서도 나온다. `UnwrapNZ`가 `UnwrapAddr`와 같은 문구를 쓰기 때문이고, 여기서 `found 0`은 태그가 아니라 함수 포인터 값 0이다.
 
 ### 4.6 typed error set
 
@@ -205,6 +363,72 @@ error set은 새 kind가 아니라 64비트 `.raw` 타입이고, `Raw.err_set: ?
 - 점 리터럴(0.5.7): 대상이 닫힌 집합이면 `.X`가 `error.X`다. 열린 `error`에서는 추론하지 않는다('Can not infer `.X` from an open `error` ...'). 어떤 이름이든 받는 자리에서 추론하면 오타를 잡지 못하기 때문이다.
 - `!else |err|`의 `err`는 결과의 집합 타입이고, `try ... else |err|`는 본문 `!`들의 집합의 합(`joinErrTypes`, `:394`)이다. 하나라도 열려 있으면 `error`다.
 
+#### 예제로 보기: 막힌 전파를 고치는 세 가지
+
+`NetError!str`을 돌려주는 함수를 다른 집합의 함수에서 `!`로 넘기면 `checkPropagate`가 막는다(6.4 `errset_prop.cy`). 고치는 꼴은 셋이고, 호출자가 받는 정보가 서로 다르다.
+
+```cy
+-- x02_errset_map.cy
+type NetError error:
+    case Timeout
+    case Refused
+
+type FsError error:
+    case NotFound
+
+fn fetch(n int) -> NetError!str:
+    if n == 0:
+        return .Timeout
+    if n == 1:
+        return .Refused
+    return 'body'
+
+-- 1. 합집합으로 넓힌다
+fn load_union(n int) -> (NetError || FsError)!str:
+    return fetch(n)!
+
+-- 2. 자기 집합의 이름으로 바꾼다
+type LoadError error:
+    case Unavailable
+    case Retry
+
+fn load_map(n int) -> LoadError!str:
+    return fetch(n) !else |err|:
+        return switch err:
+            case .Timeout => .Retry
+            case .Refused => .Unavailable
+
+-- 3. 열린 !T로 놓는다
+fn load_open(n int) -> !str:
+    return fetch(n)!
+
+fn show(r !str) -> str:          -- 닫힌 결과도 !str 자리에 들어온다
+    v := r !else |err|:
+        return str(err)
+    return v
+
+fn main():
+    for 0..3 |n|:
+        print('%{n}: %{show(load_union(n))} | %{show(load_map(n))} | %{show(load_open(n))}')
+```
+
+```
+0: error.Timeout | error.Retry | error.Timeout
+1: error.Refused | error.Unavailable | error.Refused
+2: body | body | body
+exit=0
+```
+
+| 꼴 | 부분집합 검사 | 호출자가 아는 것 | 피호출자에 이름이 늘면 |
+|---|---|---|---|
+| 합 `(NetError \|\| FsError)!str` | `NetError` ⊆ 합 | 모든 이름 | 합이 함께 커지고, 완전 `switch`를 쓴 호출자가 오류를 받는다 |
+| 이름 바꾸기 `LoadError!str` | 새 이름만 검사 | 추상화된 이름 | 안쪽 `switch err`가 오류를 받는다 |
+| 열린 `!str` | 언제나 통과 | 없음 | 아무 데서도 오류가 나지 않는다 |
+
+둘째 꼴의 `switch err`에 `else`가 없는 것이 핵심이다. `err`의 타입이 열린 `error`가 아니라 `NetError`라서 완전성 검사가 걸리고, `.Timeout`과 `.Retry`는 각각 `NetError`와 `LoadError`에서 풀리는 점 리터럴이다. Rust라면 `impl From<NetError> for LoadError`에 한 번 적고 `?`가 부르는 변환을, Cyber는 호출 자리마다 적는다. 변환 코드가 숨지 않는 대신 같은 매핑이 여러 자리에 반복될 수 있다.
+
+`show(r !str)`가 세 결과를 모두 받는 것은 `fitTarget`이 `NetError!T` · `LoadError!T`를 `!T`로 바꾸는 bitcast다. 반대 방향(`!str`을 `LoadError!str`에)은 어떤 이름이 들었는지 정적으로 알 수 없어 거부된다.
+
 #### 4.6.3 합 `||`
 
 `||`는 이미 있던 비트 OR 연산자를 타입 피연산자에서 집합 합으로 읽은 것이다. 홑 `|`를 쓰지 않은 이유는 그것이 캡처 · lambda 구분자(`|err|`, `|a, b|`, `if opt |v|:`)이기 때문이다(`project_error_sets.md` "합치기 연산자"). Zig에서 `A || B!T`가 `A || (B!T)`로 읽히는 함정을 피하려고 괄호 없는 꼴은 파서가 거부하고, 반환 타입에서는 `(A || B)!T`나 별칭 `type LoadError = A || B`를 쓴다. 피연산자가 열린 `error`이면 거부한다(열린 집합과의 합은 그냥 `!T`).
@@ -214,6 +438,86 @@ error set은 새 kind가 아니라 64비트 `.raw` 타입이고, `Raw.err_set: ?
 0.5.7(2026-12-01 결정)에서 반환 타입만 covariant가 됐다. `sigFits`(`src/sema_err.zig:151`)는 파라미터 개수 · `extern_` · `scope` 파라미터 위치가 같고 파라미터 타입이 비트 단위로 같으며 `retFits`(`:163`)가 참일 때 맞는다. `retFits`는 같은 payload에서 `errTypeFits(from.err_t, to.err_t)`, 즉 E1 ⊆ E2이거나 to가 열린 `error`인지만 본다. 적용 지점은 함수 심볼을 함수 타입 자리에 넣을 때, 함수 포인터 · `Func` · `&OpaqueFunc` 변환, 그리고 trait 구현 찾기(`get_trait_method_impl`, `src/types.zig:720`)다. 그래서 `io.Reader.read -> !int`를 `os.File.read -> os.Error!int`가 구현한다.
 
 파라미터는 invariant다(6.4 `errset_contra.cy`: `fn(AB) -> int`는 `fn(A) -> int` 자리에 들어가지 않는다). contravariance는 sound하지만 "결과가 파라미터인 일이 드물고 오버로드 맞추기를 단순하게 둔다"는 이유로 열지 않았다. 컨테이너 안의 집합(`[]A!T`, `Box[A!T]`)도 invariant다. 쓰기가 있으므로 covariant이면 집합 밖 이름이 들어간다. Java 배열의 실수를 피한 선택이다. 모든 변환이 bitcast라는 사실이 이 규칙을 가능하게 했다. Rust처럼 `E`가 임의 타입이면 `From` 변환이 값을 바꾸므로 함수 타입 수준의 covariance를 줄 수 없다.
+
+#### 예제로 보기: 작은 집합이 큰 집합을 대신하는 자리와 못 하는 자리
+
+`A` ⊆ `AB`일 때 `A!int`가 들어갈 수 있는 자리를 모은다. 값, 함수 타입의 반환, trait 구현의 반환, 옵션의 payload다.
+
+```cy
+-- x02_errset_slots.cy
+type A error:
+    case X
+type AB error:
+    case X
+    case Y
+
+type Reader trait:
+    fn read() -> AB!int
+
+type Src:
+    with Reader
+    n int
+
+fn (&Src) read() -> A!int:       -- 더 작은 집합으로 구현한다
+    if self.n < 0:
+        return .X
+    return self.n
+
+fn small() -> A!int:
+    return .X
+
+fn main():
+    var v AB!int = small()       -- 값
+    print(v !else -1)
+    var f fn() -> AB!int = small -- 함수 타입의 반환 자리
+    print(f() !else -2)
+    var g fn() -> !int = f
+    print(g() !else -3)
+    var d ^Dyn[Reader] = ^Src{n=-1}
+    print(d.read() !else -4)
+    var o ?AB = A.X              -- 옵션의 payload로 들어가는 값
+    print(o.?)
+```
+
+```
+-1
+-2
+-3
+-4
+error.X
+exit=0
+```
+
+네 자리 모두 받는 쪽이 읽기만 한다. 넓힌 타입으로 쓴 값이 옛 타입의 자리로 돌아가는 길이 없으므로 covariance가 안전하다. `f`와 `g`의 대입에 thunk가 없다는 점도 볼 만하다. `sigFits`가 참이면 `semaFitTarget`의 `func_ptr` 갈래가 같은 포인터에 bitcast만 씌운다(`src/sema_lit.zig:461`).
+
+가변 컨테이너는 사정이 다르다.
+
+```cy
+-- x02_errset_invariant.cy
+type A error:
+    case X
+type AB error:
+    case X
+    case Y
+
+fn fill(xs &&[]AB!int):
+    xs += error.Y
+
+fn main():
+    xs := []A!int{1, 2}
+    fill(&&xs)
+```
+
+```
+CompileError: Expected argument `&&[]AB!int`, found `&&[]A!int`, when calling `fn fill(&&[]AB!int) -> void`.
+
+x02_errset_invariant.cy:13:10:
+    fill(&&xs)
+         ^~~~
+exit=1
+```
+
+이 호출을 받으면 `fill`이 `xs`에 `error.Y`를 넣고, `main`에서 `[]A!int`의 원소를 푼 뒤 `case .X`만 적은 `switch`가 완전하다고 통과한다. 그 `switch`에 `Y`가 도달하면 맞는 case가 없다. 4.6.6의 호스트 함수가 일으키는 것과 같은 상태다. Java 배열은 같은 상황을 저장할 때의 런타임 검사로 막고, Cyber는 원소 타입에 `retFits`를 적용하지 않는 것으로 막는다. 읽기 전용인 `&[]AB!int`나 `[&const]AB!int`라면 covariant여도 sound하지만 그 구분은 두지 않았다. 원소 타입이 다른 인스턴스는 포인터가 다른 별개의 타입이라는 규칙(4.9.1)이 우선한다.
 
 #### 4.6.5 `%E!%T`: 집합 infer 파라미터(0.5.10)
 
@@ -248,6 +552,48 @@ payload(실패 내용은 struct · choice 반환이나 `Diag` 인자로), 선언
 
 Haskell의 `GeneralizedNewtypeDeriving`과 비교하면 둘 다 "기반 타입의 인스턴스를 골라 물려받기"지만, Cyber는 연산자 목록에 한정되고 양쪽 피연산자가 같은 newtype이어야 한다. GND가 표현이 같다는 사실(GHC 7.8 이후 `Coercible`과 role)을 근거로 인스턴스 사전을 통째로 재사용하는 것과 달리, `with Ops`는 연산자마다 sema가 낮춤을 생성한다. 차원이 깨지는 `Meters * Meters -> Meters`도 ``with Ops[`*`]``라고 적으면 열린다(실행 확인: `Meters{1.5} * Meters{1.5}`가 `Meters{2.25}`). 막는 것은 언어가 아니라 목록이고, 그 판단을 선언에 드러내는 것이 결정의 목적이다. `Meters * float`처럼 피연산자 타입이 다른 연산은 목록으로 열 수 없어 메서드로 선언한다.
 
+#### 예제로 보기: `Ops`로 여는 연산과 메서드로 적는 연산
+
+같은 차원을 지키는 연산은 목록으로, 타입이 바뀌거나 필드가 수가 아닌 연산은 메서드로 선언한다.
+
+```cy
+-- x02_ops.cy
+type Meters(float):
+    with Ops[`+`, `<`]
+
+type Seconds(float):
+    with Ops[`+`]
+
+type Speed(float)
+
+type Path(str)
+
+fn (Meters) `/`(t Seconds) -> Speed:       -- 차원이 바뀌는 연산은 메서드
+    return Speed{self.0 / t.0}
+
+fn (&Path) `/`(name str) -> Path:          -- 수가 아닌 필드의 연산도 메서드
+    return Path{self.0 + '/' + name}
+
+fn main():
+    d := Meters{100.0} + Meters{50.0}
+    print(d / Seconds{10.0})
+    print(Path{'usr'} / 'lib' / 'cyber')
+    print(Meters{1.0} < d)
+```
+
+```
+Speed{15.0}
+Path{'usr/lib/cyber'}
+true
+exit=0
+```
+
+`+`와 `<`는 `fieldOpOf`에서 수 명령으로 낮춰지고(`src/sema_expr.zig:3706` `semaFieldOp`), 두 `/`는 `opMethodSym`(`:3755`)이 찾은 메서드의 호출이다. `Meters / Seconds -> Speed`가 목록으로 될 수 없는 이유는 `field_ops`가 연산자마다 1비트라서 결과 타입을 적을 자리가 없기 때문이다. 결과는 산술이면 같은 newtype, 비교면 `bool`로 고정된다.
+
+목록에 `+`가 있어도 피연산자는 같은 newtype이어야 한다. `Seconds`에도 `+`를 연 뒤 `Meters{1.0} + Seconds{2.0}`을 쓰면 'Expected type `Meters`, got `Seconds`.'다(실행 확인). 필드 타입만 보면 둘 다 `float`라서 계산할 수 있지만, `semaFieldOp`는 오른쪽을 왼쪽 newtype을 기대 타입으로 검사한 뒤에야 필드를 꺼낸다. `Meters{1.0} + 2.0`도 같은 이유로 거부된다.
+
+필드가 수가 아니면(`type Path(str)`에 ``with Ops[`+`]``) 선언에서 멈춘다: '`with Ops` takes the operators of a number type, and `Path` wraps `str`. Declare the operator as a method.'(실행 확인). `checkOpsField`가 이 오류를 내는 자리는 타입 선언이지 `+`를 쓴 자리가 아니다. 아무도 `+`를 부르지 않아도 오류다. 템플릿 본문처럼 쓰일 때까지 미루는 검사(4.10)와 대비된다.
+
 ### 4.8 trait, `Dyn`, default method, `Display`
 
 `type Shape trait:`는 `generic_trait` 타입이고 메서드는 `Func(.trait)`로 예약되어 선언 순서대로 vtable 인덱스를 받는다(`resolve_trait_type`, `src/sema_type.zig:154`). 구현 선언 `with Shape`는 struct(0.4 이전부터), enum · choice(0.5.0, `project_enum_traits.md`)에서 받는다. 실제 구현 검사는 모든 본문이 끝난 뒤 `resolveImplFuncs`(`src/compiler.zig:2669`)에서 하고, 메서드를 찾는 것은 `get_trait_method_impl`(`src/types.zig:720`)이다. 0.4.4(F-22) 이후 규칙: 파라미터 개수와 모든 파라미터 타입이 정확히 같고, 반환은 같거나 `retFits`(error set covariance)여야 한다. 암시 변환(`int` → `float`)은 세지 않는다. 같은 시그니처면 공유 수신자 `&T`를 고르고, 다른 수신자(값 · `^T` · `sink T` · `&&T`)는 호출자가 거부하도록 넘긴다.
@@ -270,6 +616,130 @@ trait · `Dyn[T]` · `Any`는 값의 타입이 아니다. trait는 구현 타입
 
 필드 · 옵션 · 벡터 원소 · case payload는 0.5.11의 `requireSize`(`:1560`)가 'The type `Dyn[Shape]` has no size. It can not be the type of a field.' 꼴로 막는다. `requireHeldTypes`가 따로 있는 이유는 레이아웃만 보아서는 드러나지 않기 때문이다: `Slice[T]`는 `Ptr[T]`만 갖고 `Map`은 메서드 안에서만 값을 읽는다(함수 주석). 그래서 0.5.10의 `[]Shape{}`는 core 본문 안의 'The type `Shape` has no size.' + "While specializing `new_slice_buffer[Shape]`"로 떨어졌고(`rs10` 실행 확인), 부르지 않는 함수의 시그니처에서는 통과했다. 예외는 하나다. trait를 이름 있는 함수의 파라미터 타입으로 쓰는 것(`fn less(a Shape, b Shape)`)은 전처럼 함수를 generic으로 만든다. `requireValueType`의 주석이 이 예외를 명시하고, core의 `meta` 함수가 선언하는 `-> Any`도 builtin chunk에 한해 통과시킨다. 이로써 "같은 generic type인데 `Any`만 파라미터 자리에서 다르게 동작한다"는 앞 판 8절의 열린 문제는 "trait 이름은 generic 파라미터, `Any`는 `%T`로 쓰라는 오류"로 정리됐다.
 
+#### 예제로 보기: default method의 `self`
+
+default method의 본문이 정적으로 묶이는지 vtable을 거치는지를 덮어쓴 메서드로 구분한다.
+
+```cy
+-- x02_default_dispatch.cy
+type Shape trait:
+    fn name() -> str
+    fn describe() -> str:
+        return 'a ' + self.name()        -- self는 &Dyn[Shape]: vtable로 부른다
+
+type Sq:
+    with Shape
+    s int
+
+fn (&Sq) name() -> str:
+    return 'square'
+
+type Wide:
+    with Shape
+    sq Sq
+
+fn (&Wide) name() -> str:
+    return 'wide'
+
+fn (&Wide) describe() -> str:
+    return self.sq.describe() + ' inside ' + self.name()
+
+fn by_dyn(s &Dyn[Shape]) -> str:
+    return s.describe()
+
+fn by_bound[T Shape](s &T) -> str:
+    return s.describe()
+
+fn main():
+    w := Wide{sq=Sq{s=1}}
+    print(w.describe())
+    print(by_dyn(&w))
+    print(by_bound[Wide](&w))
+    print(by_dyn(&w.sq))
+```
+
+```
+a square inside wide
+a square inside wide
+a square inside wide
+a square
+exit=0
+```
+
+`Wide`는 `describe`를 덮으므로 세 경로(직접 호출, `&Dyn[Shape]`, `[T Shape]`) 모두 `Wide`의 것을 부른다. 직접 호출과 템플릿은 컴파일 타임에, `Dyn`은 vtable에서 고르지만 채워진 함수가 같다. `Wide.describe` 안의 `self.sq.describe()`는 `Sq`에 심긴 default이고, 그 안의 `self.name()`은 `square`를 부른다. `self`가 `Sq`를 가리키는 `&Dyn[Shape]`이기 때문이다. 바깥의 `Wide`가 안쪽 default의 `name` 호출을 가로채지 못한다. 구현 상속이 있는 언어에서 부모 메서드의 `this.name()`이 자식으로 내려가는 것과 달리, 여기서는 포함(`sq Sq`)이라 두 값의 vtable이 따로다.
+
+`self`가 `&Dyn[Shape]`라는 사실은 필드를 읽을 때 드러난다. `describe`의 본문을 `'a %{self.s}'`로 바꾸면 'Field `s` does not exist in `&Dyn[Shape]`. A default method of a trait can not access the fields of the implementing type, only the methods of the trait.'다(실행 확인). 본문은 구현 타입마다 한 번씩 검사되므로(`reserveDefaultMethods`) 컴파일러는 이 시점에 `Sq`에 `s`가 있음을 안다. 그런데도 거부하는 것은 `semaMethodBody2`(`src/sema_local.zig:78`)가 default의 `self`를 `Dyn`으로 다시 묶기 때문이다. 어떤 구현에서는 통과하고 어떤 구현에서는 실패하는 default를 막아, trait 선언만 읽어도 본문의 옳고 그름이 정해지게 한다. 템플릿 본문이 인스턴스마다 다르게 판정되는 것과 반대쪽 선택이다.
+
+#### 예제로 보기: 수신자마다 허용되는 다형성
+
+값 수신자로 구현한 타입은 template 제약은 만족하지만 `Dyn`은 되지 못한다.
+
+```cy
+-- x02_receiver_ok.cy
+type Sized trait:
+    fn size() -> int
+
+type Unit:
+    with Sized
+    n int
+
+fn (Unit) size() -> int:            -- 값 수신자
+    return self.n
+
+
+fn bound[T Sized](x T) -> int:
+    return x.size()
+
+fn main():
+    print(bound[Unit](Unit{n=3}))
+```
+
+```
+3
+exit=0
+```
+
+```cy
+-- x02_dyn_value.cy
+type Sized trait:
+    fn size() -> int
+
+type Unit:
+    with Sized
+    n int
+
+fn (Unit) size() -> int:
+    return self.n
+
+fn by_dyn(x &Dyn[Sized]) -> int:
+    return x.size()
+
+fn main():
+    u := Unit{n=3}
+    print(by_dyn(&u))
+```
+
+```
+CompileError: `Unit` can not be used as `Dyn[Sized]`. The method `size` takes the receiver as `Unit`, but a call through `Dyn` passes a shared borrow `&Unit`. Declare the method as `fn (&Unit) size(...)`.
+
+x02_dyn_value.cy:17:18:
+    print(by_dyn(&u))
+                 ^~
+exit=1
+```
+
+`bound[Unit]`은 인스턴스마다 `Unit.size`를 직접 부르는 코드를 만들어 수신자를 값으로 넘길 수 있다. `by_dyn`의 코드는 하나이고 넘길 수 있는 것은 데이터 포인터뿐이다. 이 검사가 없으면 값 수신자 메서드가 포인터 비트를 `n`으로 읽는다. 거부는 `&u`를 `&Dyn[Sized]`로 바꾸는 자리(`checkDynReceivers`)에서 일어나므로, `Dyn`으로 쓰지 않는 한 값 수신자 구현은 문제가 없다.
+
+배타 수신자는 더 일찍, `with` 선언 자체에서 막힌다. `fn (&&Counter) size() -> int`로 구현한 `Counter`는 한 번도 쓰지 않아도 '`Counter` does not implement `fn size(Sized) -> int` from `Sized`. The method `size` takes an exclusive borrow `&&Counter`, but a trait method takes a shared borrow `&Counter`. ...'다(실행 확인).
+
+| 구현의 수신자 | `with Trait` | `[T Trait]` | `&Dyn[Trait]` |
+|---|---|---|---|
+| `&T` | 통과 | 통과 | 통과 |
+| `T`, `^T`, `sink T` | 통과 | 통과 | 변환 자리에서 오류 |
+| `&&T` | 선언에서 오류 | | |
+
+`&&T`만 선언에서 막는 이유는 trait의 호출이 언제나 shared borrow라는 약속에 있다. `x &T`를 받은 제약 함수가 `x.size()`를 부를 때 값이 바뀐다면 호출자는 trait 선언만 보고는 그것을 알 수 없다. Rust는 이 정보를 trait 메서드의 수신자(`&self`, `&mut self`)에 적게 하고, Cyber는 적지 않는 대신 한쪽을 금지한다. 상태를 바꾸는 구현은 오류 문구가 말하는 대로 바꿀 것을 `^T` 뒤에 둔다.
+
 ### 4.9 template와 infer 파라미터
 
 #### 4.9.1 인스턴스 캐시
@@ -289,6 +759,48 @@ C++ non-type template parameter와 비교하면 같은 값 기반 monomorphizati
 `fn pick(a %T, b T) -> T`처럼 타입 자리에 `%T`를 쓰면 함수가 `FuncKind.generic`이 되고 호출 인자에서 T를 묶는다(0.4.19). 매칭은 왼쪽에서 오른쪽이고, 앞선 인자가 묶은 파라미터를 뒤 파라미터 타입이 쓰거나 새로 선언할 수 있다(`fn second(x %T, p Pair[T, %U])`). 추론 lambda `|x| expr`은 자기 타입이 없으므로 파라미터 타입은 앞선 인자가 묶은 함수 타입에서 받고, 반환 쪽 infer 파라미터(`fn(T) -> %U`)는 lambda 본문 타입에서 묶는다. 이것이 Pierce & Turner식 local inference의 꼴이다. 기대 타입이 lambda로 흐르는 방향(checking)과 lambda 본문에서 U가 나오는 방향(synthesis)이 한 호출 안에 섞인다. sema는 모든 식 해석에 `Cstr`(`src/sema.zig:704`)을 내려보내고 그 안의 `target_t`가 기대 타입이다. `target_t`가 없으면 synthesis, `reqTypeCstr`와 함께 있으면 checking에 해당하고, `fit_target = false`이면 기대 타입이 검사가 아닌 hint로만 쓰이는 셋째 상태가 있다(주석 "`target_t` serves as simply a type hint"). 그러므로 기대 타입의 하향 전파라는 뜻에서는 bidirectional이라 부를 수 있지만, 식의 형태마다 모드를 정해 둔 규율(introduction은 checking, elimination은 synthesis)로 명세된 것은 아니고 hint 상태가 그 구분을 흐린다. 이 장에서는 "기대 타입 전파가 있는 한 번의 전진 통과"라고만 부르고, 모드의 세부는 03장으로 넘긴다. Pierce & Turner와의 차이는 타입 인자 쪽이 더 크다. 그들의 local type argument synthesis는 호출 하나의 인자 전체에서 제약을 모아 가장 좋은 타입 인자를 고르지만, Cyber는 처음 묶인 값으로 고정한다. `pick(1, 2.5)`는 `int → float` 암시 변환이 있는데도 'Expected type `int`. Found `float`.'이고(0.5.13 실행 확인), `pick(none, 3)`은 뒤 인자를 보지 않고 'Could not determine optional type for `none`.'이다. 6.8에서 `b.map(|x| 'n%{x}')`이 `Box[str]`, `map({1, 2, 3}, |x| x * 1.5)`가 `{1.5, 3.0, 4.5}`, `map({1, 2}, |x| x > 1)`의 타입이 `[]bool`이다.
 
 함수 템플릿 `fn add[T Any](a T, b T)`는 호출에서 추론하지 않는다(`add[int](1, 2)`로 확장, 아니면 오류가 `%`를 쓰라고 안내). 0.4.20부터 템플릿 오버로드가 infer 파라미터 타입의 꼴(`[]%T` 대 `?%T`)로 갈린다. 0.5.10부터 블록 lambda도 식 lambda처럼 추론 후보에 맞는다(호환성 변경: `conv(1, |x|):` 블록이 `fn(float) -> float` 후보 대신 `conv(x %T, f fn(T) -> %U)`로 간다).
+
+#### 예제로 보기: 묶는 인자와 맞추는 인자
+
+타입을 정하는 인자는 `%T`가 붙은 하나뿐이고, 나머지는 정해진 타입에 맞춰진다. 통과하는 꼴을 모은다.
+
+```cy
+-- x02_pick.cy
+fn pick(a %T, b T) -> T:
+    return a
+
+fn first(xs []%T, fallback T) -> T:
+    if xs.len() == 0:
+        return fallback
+    return xs[0]
+
+fn invert(m &Map[%K, %V]) -> Map[V, K]:
+    out := Map[V, K]{}
+    for m.* |e|:
+        out[e.value] = e.key
+    return out
+
+fn main():
+    print(type.name(type.of(pick(1.5, 2))))        -- T = float, 2는 float로 변환
+    print(type.name(type.of(pick(float(1), 2.5)))) -- 앞 인자의 타입을 적어 묶는다
+    print(type.name(type.of(pick(?int(none), 3)))) -- none에 타입을 준다
+    print(first([]float{}, 1))                     -- []%T가 T를 묶고 1이 맞춰진다
+    var m Map[str, int] = {a=1}
+    print(type.name(type.of(invert(&m))))
+```
+
+```
+float
+float
+?int
+1.0
+Map[int, str]
+exit=0
+```
+
+첫 줄에서 `2`는 `T = float`가 정해진 뒤에 분석되어 처음부터 `float` 리터럴로 만들어진다. `first([]float{}, 1)`도 같다. `invert`는 `&Map[%K, %V]`처럼 borrow와 템플릿 인스턴스를 겹친 꼴에서도 `inferCtArgs`(`src/sema_func.zig:3212`)가 매개변수의 타입 식과 인자 타입을 나란히 내려가며 두 변수를 묶는 것을 보여 준다.
+
+순서를 뒤집은 `pick(1, 2.5)`와 첫 인자에 타입이 없는 `pick(none, 3)`은 위 본문이 적은 대로 오류다. 두 오류는 다른 이유로 난다. 앞의 것은 `T = int`가 이미 정해진 뒤 `2.5`가 맞지 않는 것이고, 뒤의 것은 묶을 타입 자체가 없는 것이다. 뒤 인자 `3`이 `int`라는 정보가 있어도 첫 인자를 분석하는 시점에는 보지 않는다. 고친 꼴은 `x02_pick.cy`의 둘째와 셋째 줄처럼 첫 인자에 타입을 적는 것이다. 두 인자의 최소 공통 타입을 고르는 규칙이 없으므로, 두 인자가 대등한 API(`min(a, b)` 꼴)는 어느 쪽을 `%T`로 할지가 공개 계약의 일부가 된다.
 
 #### 4.9.4 `type X const:`
 
@@ -318,9 +830,84 @@ STORY 4절의 확인 항목이다. 결론: 정의 시점 검사는 없다. 근�
 
 `Func`와 `OpaqueFunc`는 core 템플릿이다(`src/builtins/core.cy:3299`, `:3306`). 세 타입은 `fn` ⊂ `Func` ⊂ `OpaqueFunc`의 포함 관계다: `Func[F]`는 클로저 전용이 아니라 함수 · 캡처 없는 lambda · 클로저를 담는 union이고, `OpaqueFunc`는 거기에 pinned closure(borrow를 캡처해 호출 동안만 사는 클로저)까지 받는다. 6.12에서 `var p fn(int) -> int = |x| x + k`는 'Expected type `fn(int) -> int`, got `Func[fn(int) -> int]`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` can not hold. Use the type `Func[fn(int) -> int]` to hold it.'다. 둘째 문장부터는 0.5.13이 더한 힌트이고(`sema_hint.funcValueHint`, `src/sema_hint.zig:453`), 0.5.10은 첫 문장만 냈다(두 바이너리로 실행 확인). 캡처가 있는 lambda의 타입은 처음부터 `Func`이고, 함수 포인터 → `Func` 방향의 암시 변환만 있다. `Func`인 파라미터 · 지역을 캡처한 lambda는 0.5.12까지 pinned closure(`OpaqueFunc`)가 되어 함수 밖으로 돌려줄 수 없었고, 0.5.13부터 `^T` 캡처처럼 참조를 잡아 `Func`가 된다(N-110, 릴리스 노트 인용. 캡처 규칙은 06장). `Generator[int]` · `Func[int]`처럼 함수 타입이 아닌 인자는 0.5.13에서 '`Func` takes a function type, such as `Func[fn() -> int]`. Found `int`.' 컴파일 오류다(N-129, 실행 확인). 클로저는 0.5.0부터 값 복사 캡처라서 `k = 99` 뒤에도 `c(1)`은 11이다. `&OpaqueFunc`는 borrow라 lambda가 호출 동안만 살면 된다(`apply(|x| x * k, 2)`는 198). 0.5.10부터 서명이 다른 함수나 캡처 없는 lambda를 `&OpaqueFunc[F]`에 넘기면 컴파일 오류다. 전에는 컴파일되고 실행 중 'Expected active choice tag' panic이었다(릴리스 노트 "호환성"). 오류 집합만 작은 함수는 covariance로 넘어간다.
 
+#### 예제로 보기: 세 함수 타입이 받는 것
+
+같은 세 함수에 이름 있는 함수, 캡처 없는 lambda, 값을 캡처한 lambda, borrow를 캡처한 lambda를 차례로 넘긴다.
+
+```cy
+-- x02_func_slots.cy
+type Counter:
+    n int
+
+fn twice(x int) -> int:
+    return x * 2
+
+fn by_ptr(f fn(int) -> int) -> int:
+    return f(10)
+fn by_func(f Func[fn(int) -> int]) -> int:
+    return f(10)
+fn by_opaque(f &OpaqueFunc[fn(int) -> int]) -> int:
+    return f(10)
+
+fn adder(k int) -> Func[fn(int) -> int]:
+    return |x| x + k                 -- 값 캡처: 함수를 벗어날 수 있다
+
+fn main():
+    print('%{by_ptr(twice)} %{by_func(twice)} %{by_opaque(twice)}')
+    print('%{by_ptr(|x| x + 1)} %{by_func(|x| x + 1)} %{by_opaque(|x| x + 1)}')
+    k := 5
+    print('%{by_func(|x| x + k)} %{by_opaque(|x| x + k)}')
+    c := Counter{n=0}
+    b := &c
+    print(by_opaque(|x| x + b.n))    -- borrow 캡처(pinned): 호출 동안만
+    print(adder(3)(4))
+```
+
+```
+20 20 20
+11 11 11
+15 15
+10
+7
+exit=0
+```
+
+| 넘기는 것 | `fn(int) -> int` | `Func[...]` | `&OpaqueFunc[...]` |
+|---|---|---|---|
+| 함수, 캡처 없는 lambda | 통과 | 통과 | 통과 |
+| 값 캡처 lambda | 오류(6.12) | 통과 | 통과 |
+| borrow 캡처 lambda | 오류 | 오류 | 통과 |
+
+`adder`가 돌려준 lambda가 `k`의 scope가 끝난 뒤에도 동작하는 것은 `Func`가 `k`의 사본을 가진 힙 객체이기 때문이다. borrow를 캡처한 lambda는 그렇게 할 수 없고, 그 자리를 타입이 막는다.
+
+```cy
+-- x02_func_pinned.cy
+type Counter:
+    n int
+
+fn by_func(f Func[fn(int) -> int]) -> int:
+    return f(10)
+
+fn main():
+    c := Counter{n=0}
+    b := &c
+    print(by_func(|x| x + b.n))
+```
+
+```
+CompileError: Expected argument `Func[fn(int) -> int]`, found `OpaqueFunc[fn(int) -> int]`, when calling `fn by_func(Func[fn(int) -> int]) -> int`. The lambda captures the borrow `b`, so it is a pinned closure, which `Func[fn(int) -> int]` can not hold. Declare the parameter as `&OpaqueFunc[fn(int) -> int]`.
+
+x02_func_pinned.cy:11:19:
+    print(by_func(|x| x + b.n))
+                  ^~~~~~~~~~~
+exit=1
+```
+
+`by_func`가 `f`를 전역이나 필드에 저장하지 않는다는 사실은 본문을 보면 알 수 있지만, 검사는 시그니처만 본다. `Func` 파라미터는 "보관할 수 있다", `&OpaqueFunc` 파라미터는 "이 호출 동안만 부른다"는 선언이고, 힌트도 후자로 바꾸라고 안내한다. Rust라면 `impl Fn(i64) -> i64 + 'static`과 `&dyn Fn(i64) -> i64`의 차이에 해당한다. Rust는 lifetime 변수로 그 사이(함수보다 짧지만 호출보다 긴 수명)를 적을 수 있고, Cyber에는 두 단계만 있다. 콜백을 부르기만 하는 API가 `Func`로 선언되면 borrow 캡처를 쓸 수 없게 되므로, `sort`의 `less`가 `&OpaqueFunc`인 것이 표준 모듈의 관례다.
+
 ### 4.12 정수 · float 혼합 연산
 
-이항 산술(`+ - * / % **`)과 비교의 두 피연산자가 수이고 타입이 다르면, 오른쪽을 왼쪽 타입으로 바꿔 보고 안 되면 왼쪽을 오른쪽 타입으로 바꾼다(0.4.20, `project_number_operands.md`). 새 변환은 없다. 암시 변환 표의 `Int[X] → Float[W]`, `f32 → f64`, 정수 넓히기를 양쪽에 쓸 뿐이다. 결과는 정수로 돌아가지 않는다(`var n int = i * f`는 'Expected type `int`, got `float`.'). 정수 나눗셈은 그대로라서 `var h float = i / 2`는 `3.0`이다. 목표 타입이 식 안으로 번지지 않는다. 비트 연산자는 바뀌지 않았고, `symbol` · `error`는 raw kind지만 distinct라 수로 변환되지 않는다(F-201). Julia의 `promote` 규칙에 가깝지만 Julia처럼 사용자 확장 가능한 승격 표는 아니다.
+이항 산술(`+ - * / % **`)과 비교의 두 피연산자가 수이고 타입이 다르면, 오른쪽을 왼쪽 타입으로 바꿔 보고 안 되면 왼쪽을 오른쪽 타입으로 바꾼다(0.4.20, `project_number_operands.md`). 새 변환은 없다. 암시 변환 표의 `Int[X] → Float[W]`, `f32 → f64`, 정수 넓히기를 양쪽에 쓸 뿐이다. 결과는 정수로 돌아가지 않는다(`var n int = i * f`는 'Expected type `int`, got `float`.'). 정수 나눗셈은 그대로라서 `var h float = i / 2`는 `3.0`이다. 목표 타입은 변수나 호출이 든 식 안으로 번지지 않는다. 숫자 리터럴만은 예외여서 `var h float = 7 / 2`는 `3.5`다(03장 4.3의 예제). 비트 연산자는 바뀌지 않았고, `symbol` · `error`는 raw kind지만 distinct라 수로 변환되지 않는다(F-201). Julia의 `promote` 규칙에 가깝지만 Julia처럼 사용자 확장 가능한 승격 표는 아니다.
 
 이 변경과 함께 왼쪽이 float인 산술이 오른쪽 타입을 검사하지 않아 비트를 그대로 float로 읽던 구멍(F-196: `f + 'abc'`가 오류 없이 `2.5`)과 컴파일 타임 평가의 같은 구멍(F-197)이 닫혔다. 이것도 "타입 검사기의 구멍이 곧 메모리 해석 오류"인 구조의 사례다. 부호 있는 정수 overflow는 0.5.0부터 panic('Integer overflow.')이고 감싸기는 `wrapping_add` 같은 메서드로 명시한다(6.13, 자세한 것은 05장).
 

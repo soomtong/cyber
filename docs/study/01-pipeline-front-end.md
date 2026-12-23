@@ -16,7 +16,7 @@ tags:
 
 > 기준: Cyber 0.5.13, 커밋 `adade453`("Release 0.5.13", 2026-12-22). 소스 위치는 모두 이 커밋 기준이다. 앞 판은 0.5.10(`c2e4dbd0`) 기준이었다.
 > 대상 소스: `src/compiler.zig`, `src/codegen.zig`, `src/chunk.zig`, `src/tokenizer.zig`, `src/parser.zig`, `src/ast.zig`, `src/format.zig`, `src/lsp/`, `src/lsp_main.zig`, `src/builtins/cy.cy` · `cy.zig`, `exts/tree-sitter/`.
-> 실행 환경: `adade453`에서 ReleaseSafe로 빌드한 macOS aarch64 CLI(`--version`은 `Cyber 0.5.13-DEV build-0-local`). 6절의 예제는 모두 이 바이너리로 다시 돌렸다. 비교가 필요한 곳(6.3 · 6.10절)은 `c2e4dbd0`에서 빌드한 0.5.10 바이너리를 함께 돌렸다. 언어 서버 실험(6.9절)은 같은 커밋에서 따로 빌드한 macOS `cyber-lsp`로 했다. Linux(musl) · x86_64는 이번 판에서 다시 돌리지 않았다. 실행 결과와 코드 판독은 문장마다 구분해 적는다.
+> 실행 환경: `adade453`에서 ReleaseSafe로 빌드한 macOS aarch64 CLI(`--version`은 `Cyber 0.5.13-DEV build-0-local`). 6절의 예제는 모두 이 바이너리로 다시 돌렸다. 비교가 필요한 곳(6.3 · 6.10절)은 `c2e4dbd0`에서 빌드한 0.5.10 바이너리를 함께 돌렸다. 언어 서버 실험(6.9절)은 같은 커밋에서 따로 빌드한 macOS `cyber-lsp`로 했다. Linux(musl) · x86_64는 이번 판에서 다시 돌리지 않았다. 실행 결과와 코드 판독은 문장마다 구분해 적는다. 4절의 "예제로 보기"(`x01_*.cy`)는 배포된 0.5.13 Linux x86_64 바이너리로 돌렸다.
 > 선행: [00-language-tour.md](00-language-tour.md). 다음: [02-symbols-and-types.md](02-symbols-and-types.md).
 
 ## 1. 한줄 요약
@@ -194,6 +194,78 @@ pub const Token = extern struct {        // src/tokenizer.zig:174
 
 `TokenizeState`(`src/tokenizer.zig:214`)는 `whitespace` · `token` · `stringt_part` · `stringt_expr` · `end` 다섯 상태와 `open_braces: u8`을 갖는 상태기계다. `%{` 안에서는 일반 토큰을 내되 `{`마다 `open_braces`를 올리고(340), 0일 때의 `}`가 템플릿 부분으로 돌아간다(348). 보간 안의 보간은 0.4.11부터 전용 오류로 거절된다('An interpolated string can not ...', `docs/releases/0.4.11.md`).
 
+#### 예제로 보기: 토큰 열
+
+들여쓰기와 보간이 실제로 어떤 토큰이 되는지 본다.
+
+```cy
+-- x01_tokens.cy
+xs := []int{7, 8}
+if xs.len()>1:
+    print('n=%{xs[1]+-1}!')
+```
+
+```
+n=7!
+exit=0
+```
+
+아래 표는 이 파일의 토큰 배열이다. 0.5.13의 `tokenizer.zig` · `parser.zig`에 출력문만 끼운 사본으로 얻었다(이 장의 다른 추적도 같다). 첫 줄 주석은 토큰이 아니고 그 줄의 `new_line`만 남는다. `pos`는 소스 바이트 오프셋이다.
+
+| 번호 | 토큰(`tag@pos`) | 소스 |
+|---|---|---|
+| 0 | `new_line@16` | 주석 줄의 끝 |
+| 1-11 | `ident@17` `colon_equal@20` `space_left_bracket@23` `right_bracket@24` `ident@25` `left_brace@28` `dec@29` `comma@30` `dec@32` `right_brace@33` `new_line@34` | `xs := []int{7, 8}` |
+| 12-21 | `if_k@35` `ident@38` `dot@40` `ident@41` `left_paren@44` `right_paren@45` `right_angle@46` `dec@47` `colon@48` `new_line@49` | `if xs.len()>1:` |
+| 22 | `indent@50`, `data.indent = 4` | 공백 4칸 |
+| 23-24 | `ident@54` `left_paren@59` | `print(` |
+| 25-27 | `stringt@60` `stringt_part@61` `stringt_expr@63` | `'`, `n=`, `%{` |
+| 28-35 | `ident@65` `left_bracket@67` `dec@68` `right_bracket@69` `plus@70` `minus@71` `dec@72` `right_brace@73` | `xs[1]+-1}` |
+| 36-37 | `stringt_part@74` `stringt@75` | `!`, `'` |
+| 38-39 | `right_paren@76` `new_line@77` | `)` |
+
+읽을 것이 셋 있다.
+
+- `if` 본문이 끝나는 자리(39 뒤)에 아무 토큰도 없다. Python이라면 DEDENT가 온다. 블록이 끝났다는 사실은 토큰 열에 없고 parser가 계산한다(4.3절).
+- 문자열 하나가 `stringt` 짝으로 열리고 닫히며 사이에 보통의 토큰이 끼어 있다. 보간의 식은 문자열로 저장됐다가 나중에 다시 parse되는 것이 아니라 바깥과 같은 배열에 있다. 그래서 보간 안의 오류도 원본 위치를 그대로 갖는다.
+- `[`는 앞에 공백이 있으면 `space_left_bracket`, 없으면 `left_bracket`이다. 공백 자체는 토큰이 아니므로, 후위 인덱스(`xs[1]`)와 타입 · 리터럴의 시작(`[]int`)을 가르는 데 필요한 한 비트를 lexer가 tag에 실어 보낸다. 후위 체인 루프는 `left_bracket`만 받으므로 `xs [1]`은 인덱스가 아니다.
+
+저장소의 `src/tokenizer.cy`는 이 tokenizer를 Cyber로 옮긴 것이고, 실행하면 자기 예제 소스의 토큰을 stderr에 찍는다. Zig를 빌드하지 않고 토큰 열을 보고 싶을 때 쓸 수 있다.
+
+#### 예제로 보기: 상태에 남은 공백 비트
+
+위의 한 비트는 `TokenizeState.after_whitespace`에 있다. 이 상태가 보간을 지나 살아남는 경우가 있어서, 뜻이 같은 두 줄 가운데 하나만 컴파일된다.
+
+```cy
+-- x01_interp_space.cy
+xs := []int{7, 8}
+a := 1
+print('%{a} %{xs[0]}')
+print('%{a } %{xs[0]}')
+```
+
+```
+ParseError: Expected right brace.
+
+x01_interp_space.cy:5:18:
+print('%{a } %{xs[0]}')
+                 ^
+exit=1
+```
+
+4행은 문제가 없고 5행은 `%{a }`의 공백 하나 때문에 다음 보간의 `xs[0]`에서 멈췄다. 상태를 따라가면 이유가 보인다.
+
+| 읽은 것 | `tokenizeOne`의 결과 | `after_whitespace` |
+|---|---|---|
+| `a` | `ident`. 보간 루프는 `.token` 상태를 버리고 바깥 `state`로 계속한다 | false |
+| 공백 | `next.after_whitespace = true`인 상태로 자신을 다시 부른다(`src/tokenizer.zig:552`) | true |
+| `}` | `next = state`를 복사해 `stringt_part`로 돌려준다(344-353). 비트도 복사된다 | true |
+| ` %{` | `tokenizeStringOne`이 또 `next = state`로 돌려준다 | true |
+| `xs` | `ident`. 상태는 갱신되지 않는다 | true |
+| `[` | `state.after_whitespace`가 true라 `space_left_bracket`(357) | true |
+
+보통의 코드에서는 토큰을 낸 뒤 `.{ .stateT = .token }`으로 새 상태를 만들어 비트가 저절로 꺼진다. 보간에서만 `open_braces`를 보존하려고 상태를 통째로 복사하고, 거기에 수명이 다른 비트가 함께 실려 나간다. `'%{f( {xs[0]})}'`도 안쪽 `{` 때문에 같은 경로로 'Expected closing brace.'가 된다(실행 확인). 고친 꼴은 `}` 앞의 공백을 지우는 것이다. 토큰 하나 동안만 유효한 사실과 문자열 하나 동안 유효한 사실을 같은 struct에 두었을 때 생기는 종류의 결함이다.
+
 #### 숫자
 
 자릿수 구분자 `_`(0.4.6)는 tokenizer만 바꿨다. `_`는 앞이 숫자이고 바로 뒤도 같은 진법의 숫자일 때만 구분자다(`isDigitSeparator`, `src/tokenizer.zig:1026`). 값 변환은 원래 `_`를 건너뛰었다. 그래서 `1_`는 `1`과 `_` 두 토큰, `0x_ff`는 `0x` 뒤의 `_ff`가 따로 식별자 토큰이 되어 parser 단계의 오류가 되고, `1e_5`만 tokenizer 오류('Expected number.')다(6.6절). 세 문구 모두 구분자 규칙을 말하지 않는다.
@@ -213,6 +285,78 @@ parser 쪽 규칙은 세 함수가 나눠 갖는다(코드 판독).
 블록은 `:` 뒤에서만 열린다. `:` 뒤가 줄바꿈이 아니면 문장 하나만 읽는 한 줄 블록이다(`parseSingleOrIndentedBodyStmts`, 365). 그래서 `if x < 0: return 'neg'`와 `else x == 0: return 'zero'`가 가능하다(6.2절). `else if`는 없고 `else cond:`로 쓴다. 이 실수에는 고치는 법을 말한다: 'Expected a condition or `:`. Write `else cond:`, not `else if cond:`.'(2173, 6.12절). `elif`도 같다('`elif` is not a keyword. Write `else cond:`, not `elif cond:`.', 3470, 0.4.11).
 
 탭과 공백의 종류 비교는 `res ^ req < 0x80000000`(최상위 비트가 같은가)로 한다. 앞 판(0.5.10)은 여기서 버그를 찾았다(O-18). 블록이 공백으로 시작했는데 다음 문장이 탭이면 'Expected tabs for indentation.', 반대면 'Expected spaces for indentation.'이 나와 뜻과 거꾸로였다. `consumeNextLineIndent`가 기대값 `req_indent`가 아니라 찾은 값 `res`의 탭 비트로 문구를 골랐기 때문이다. 0.5.11(`ac761782`)이 고쳤다. 지금은 `req_indent`의 탭 비트를 보고(291-296, 주석 "Name the style the block expects, not the one just read."), 같은 검사를 하는 `parseFirstChildIndent`(510-514, `fromIndent`를 본다)와 문구가 맞는다(6.3절에서 실행 확인). 같은 커밋이 최상위 줄 앞의 탭도 공백처럼 'Unexpected indentation.'으로 바꿨다(`req_indent == 0`이면 종류를 묻지 않는다, 287). 회귀 시험은 `src/test/syntax/next_line_tabs_error.cy` · `change_to_spaces_error.cy` · `root_tab_indent_error.cy`이고, 블록 첫 줄 경로는 전부터 `change_to_tabs_error.cy`가 검사한다.
+
+#### 예제로 보기: 두 단계 dedent의 추적
+
+DEDENT 없이 블록이 닫히는 과정을 따라간다. 본문마다 들여쓰기 폭이 다르고, 가운데에 얕은 주석 줄이 있다.
+
+```cy
+-- x01_offside.cy
+fn grade(x int) -> int:
+  if x > 0:
+        if x > 10:
+         return 2
+
+  -- 주석뿐인 줄의 깊이는 보지 않는다
+        return 1
+  return 0
+print(grade(11) * 100 + grade(5) * 10 + grade(-1))
+```
+
+```
+210
+exit=0
+```
+
+`return 2` 줄이 끝난 뒤의 토큰은 이렇다.
+
+```text
+28 new_line
+29 new_line                빈 줄
+30 indent(2) 31 new_line   주석뿐인 줄
+32 indent(8) 33 return_k 34 dec 35 new_line
+36 indent(2) 37 return_k 38 dec 39 new_line
+40 ident ...
+```
+
+parser의 호출을 순서대로 적으면 다음과 같다. `cur`은 그때의 `cur_indent`이고 이것이 유일한 "스택"이다. 옛 값은 `parseBodyStatements` 호출마다의 지역 `prevIndent`에 있다.
+
+| 호출 | 시작 토큰 | 본 indent | 결과 | 효과 |
+|---|---|---|---|---|
+| `parseFirstChildIndent(0)` | 11 | 2 | 2 | 함수 본문을 연다. cur 0 → 2 |
+| `parseFirstChildIndent(2)` | 18 | 8 | 8 | 바깥 `if`. cur 2 → 8 |
+| `parseFirstChildIndent(8)` | 25 | 9 | 9 | 안쪽 `if`. cur 8 → 9 |
+| `consumeNextLineIndent(9)` | 28 | 8 | false | `next_pos`를 28로 되돌리고 cur 9 → 8 |
+| `consumeNextLineIndent(8)` | 28 | 8 | true | 토큰 33에서 다음 문장 |
+| `consumeNextLineIndent(8)` | 35 | 2 | false | 되돌리고 cur 8 → 2 |
+| `consumeNextLineIndent(2)` | 35 | 2 | true | 토큰 37에서 다음 문장 |
+| `consumeNextLineIndent(2)` | 39 | 0 | false | 함수 본문 끝. cur 2 → 0 |
+| `consumeNextLineIndent(0)` | 39 | 0 | true | 최상위 다음 문장 |
+
+토큰 28부터의 같은 구간을 두 번 읽었다. 블록 하나가 "내 깊이가 아니다"를 확인할 때마다 되돌리고 부모가 다시 묻는 구조라, d단을 한꺼번에 닫으면 d번 다시 읽는다. Python tokenizer는 스택을 한 번 훑으며 DEDENT를 d개 낸다. 하는 일의 양은 비슷하고 차이는 정보의 위치다. 주석뿐인 줄(30-31)은 `indent` 뒤에 바로 `new_line`이 오므로 빈 줄과 같은 갈래로 건너뛴다. 주석이 토큰이 아니라는 결정이 여기서 규칙 하나를 줄인다.
+
+폭이 2, 8, 9로 제각각이어도 되는 것은 비교가 "부모보다 깊은가"와 "첫 문장과 같은가" 둘뿐이기 때문이다. 어느 열린 블록과도 맞지 않는 깊이로 돌아오면 모두 false를 돌려주고, 최상위까지 풀린 뒤에 오류가 난다.
+
+```cy
+-- x01_dedent_err.cy
+fn grade(x int) -> int:
+    if x > 0:
+            return 1
+        return 2
+    return 0
+print(grade(1))
+```
+
+```
+ParseError: Unexpected indentation.
+
+x01_dedent_err.cy:5:9:
+        return 2
+        ^
+exit=1
+```
+
+깊이 8은 12도 4도 0도 아니다. `consumeNextLineIndent`가 12, 4, 0으로 세 번 불려 모두 false이고, 마지막에 `consumeRootEnd`가 indent가 남은 줄을 보고 보고한다. Python은 같은 모양에 'unindent does not match any outer indentation level'이라고 말한다(python3로 실행). 스택을 가진 lexer는 그 시점에 바깥 깊이의 목록을 알지만, Cyber는 `consumeRootEnd`에 도달했을 때 그 목록(각 호출의 `prevIndent`)이 이미 풀려 있다. 문구가 "Unexpected indentation."에 그치는 이유다. 고친 꼴은 5행을 4칸이나 12칸으로 맞추는 것이다(둘 다 실행 확인).
 
 ### 4.4 줄 잇기
 
@@ -243,6 +387,144 @@ fn chainContinuation(self: *Parser) ?u32 {
 같은 깊이의 `.name` 줄은 체인이 아니라 새 문장이다. 새 문장 `.to_upper()`는 dot literal 호출로 parse되고, 오류는 sema에서 'Can not infer symbol from `.to_upper`.'로 난다(6.4절). 덜 들여 쓴 줄만 parser가 체인 규칙을 설명하는 문구를 낸다(`consumeRootEnd`, 423: 'Unexpected indentation. A line that continues a chain with `.name` is indented deeper than the statement it continues.').
 
 깨진 것은 하나다: 호출 인자에서 줄 끝을 인자 구분으로 쓴 `f(.red\n    .green)`이 이제 `f(.red.green)`이다. 저장소의 `.cy`에서 `.`으로 시작하는 줄은 0개였다(결정 문서 4번).
+
+#### 예제로 보기: 같은 줄바꿈이 자리마다 다르다
+
+연산자를 줄 끝에 두는가 줄 머리에 두는가에 따라 결과가 갈린다. 문장, 호출 인자, 리스트 리터럴 순서로 본다.
+
+```cy
+-- x01_wrap_ok.cy
+a := 1 +
+
+    -- 연산자 뒤라면 빈 줄과 주석 줄도 넘는다
+2 *
+        3
+b := a > 0 and
+    not (a == 6)
+print('%{a} %{b}')
+```
+
+```
+7 true
+exit=0
+```
+
+3번째 줄부터 빈 줄, 주석 줄, 0칸에서 시작하는 `2 *`를 모두 건넜다. `parseRightExpr`가 연산자 뒤에서 부르는 `consumeWhitespaceTokens`(`src/parser.zig:3716`)는 `new_line`과 `indent`를 종류만 보고 버리므로 깊이 조건이 없다. 체인 잇기가 "문장보다 깊게"를 요구하는 것과 대조된다. 덕분에 연산자 뒤에서는 어떤 배치도 되지만, 미완성 줄이 다음 선언까지 삼키는 문제(4.8절)도 여기서 나온다.
+
+연산자를 줄 머리에 두면 문장에서는 오류다.
+
+```cy
+-- x01_wrap_plus.cy
+a := 1
+    + 2
+print(a)
+```
+
+```
+ParseError: Unexpected indentation.
+
+x01_wrap_plus.cy:3:5:
+    + 2
+    ^
+exit=1
+```
+
+`1`에서 문장이 끝났고, 더 깊은 줄은 체인 토큰으로 시작하지 않으므로 이을 수 없다. 오류라서 다행인 경우다. 호출 인자에서는 같은 배치가 다른 뜻으로 통과한다.
+
+```cy
+-- x01_newline_arg.cy
+fn show(a int) -> str:
+    return 'one %{a}'
+fn show(a int, b int) -> str:
+    return 'two %{a} %{b}'
+
+print(show(5
+    - 2))
+print(show(5 -
+    2))
+```
+
+```
+two 5 -2
+one 3
+exit=0
+```
+
+첫 호출은 `show(5, -2)`다. `parseCallArgs`(4052)의 반복은 `comma`와 `new_line`을 같은 구분자로 보고(4071의 조건), 다음 인자를 읽는 `parseCallArg`는 `-`를 단항으로 읽는다. 같은 줄바꿈을 Python과 JS는 `show(3)`으로 읽고, Go는 'syntax error: unexpected newline in argument list; possibly missing comma or )'로 거부한다(셋 다 실행). 이 예제가 조용히 통과한 것은 인자 둘짜리 overload가 있어서다. 한 개짜리만 있으면 'Expected `1` arguments, found `2`, when calling the function `fn show(int) -> int`.' 꼴로 타입 단계에서 걸린다(실행 확인). 연산자로 시작하는 줄을 이어쓰기로 받지 않은 이유(3.2절의 단항 `-` · `*` · `&`)가 바로 이 모호함이다.
+
+리스트 리터럴은 괄호의 한 종류처럼 보이지만 줄 끝을 구분자로 받지 않는다.
+
+```cy
+-- x01_newline_list.cy
+xs := []int{
+    5
+    6
+}
+print(xs)
+```
+
+```
+ParseError: Expected closing brace.
+
+x01_newline_list.cy:4:5:
+    6
+    ^
+exit=1
+```
+
+리터럴의 반복은 원소 뒤에서 `consumeWhitespaceTokens`로 줄 끝을 버린 다음 쉼표를 요구한다. 정리하면 이렇다.
+
+| 자리 | 항 뒤의 줄 끝 | 연산자 뒤의 줄 끝 |
+|---|---|---|
+| 문장 | 문장 끝(더 깊은 `.name`이면 잇기) | 건너뜀 |
+| 호출 인자 `(...)` | 인자 구분자 | 건너뜀 |
+| 리터럴 `{...}` | 공백. 쉼표는 따로 필요하다 | 건너뜀 |
+| 묶음 `(...)` | 오류(`)`를 기대, 6.5절) | 건너뜀 |
+
+어느 자리에서도 뜻이 같은 배치는 "연산자와 쉼표를 줄 끝에 둔다" 하나다.
+
+#### 예제로 보기: `cur_indent`와 `case_indent`의 판정
+
+6.4절은 `switch`에서 거부되는 체인 줄을 보였다. 여기서는 통과하는 쪽을 추적한다.
+
+```cy
+-- x01_chain_nested.cy
+fn pick(k int) -> str:
+    s := ' ab '
+    switch k:
+        case 1: return s
+            .trim()
+            .upper()
+        else:
+            return s
+              .trim()
+
+xs := []int{3, 1}
+print(pick(1))
+print(pick(2))
+print([]str{'a',
+    'b'}
+    .join('-'))
+```
+
+```
+AB
+ab
+a-b
+exit=0
+```
+
+`chainContinuation`이 불린 자리마다 비교한 값은 다음과 같다(식이 줄 끝을 만날 때마다 불린다).
+
+| 줄 끝의 위치 | `cur_indent` | `case_indent` | 다음 줄의 indent | 다음 토큰 | 판정 |
+|---|---|---|---|---|---|
+| `case 1: return s` 뒤 | 4 | 8 | 12 | `.trim` | 12 > max(4, 8), 잇는다 |
+| `.trim()` 뒤 | 4 | 8 | 12 | `.upper` | 잇는다 |
+| `.upper()` 뒤 | 4 | 8 | 8 | `else` | 8 > 8이 아니다. 끝 |
+| `return s`(`else` 본문) 뒤 | 12 | 8 | 14 | `.trim` | 14 > max(12, 8), 잇는다 |
+| `'b'}` 뒤 | 0 | 0 | 4 | `.join` | 4 > 0, 잇는다 |
+
+첫 두 행이 `case_indent`가 있어야 하는 이유다. 한 줄 `case`의 본문은 블록을 열지 않으므로 `cur_indent`는 함수 본문의 4에 머문다. 그 값만 보면 `case`와 같은 깊이(8)의 `.len()` 줄도 `8 > 4`로 이어지고, 6.4절의 `e05_chain_switch.cy`가 컴파일되며 읽는 사람이 보는 구조와 어긋난다. 비교 대상은 언제나 문장이 시작한 깊이이고 체인의 앞 줄이 아니다. 그래서 둘째 체인 줄을 첫째보다 얕게 들여 써도 문장보다 깊기만 하면 이어진다(실행 확인).
 
 ### 4.5 식: 세 층과 precedence climbing
 
@@ -290,11 +572,251 @@ if (getBinOpPrecedence(rightOp) > op_prec) {          // 오른쪽으로 파고�
 
 복합 대입은 토큰이 아니다. tokenizer에 `+=`가 없고, `parseExprWithLeft`가 `+ - * / ~ || && << >>` 뒤에 `=`가 오면 멈추며(5267), 문장 parser가 두 토큰을 `op_assign_stmt`로 묶는다(5907). 그래서 `a + = 2`가 `a += 2`와 같고, `%` · `**`는 그 목록에 없어 `a %= 3`, `a **= 2`가 'Expected right operand.'다(6.8절, 0.4.2 이후 그대로).
 
+#### 예제로 보기: precedence climbing의 재귀 추적
+
+`parseExprWithLeft`, `parseRightExpr`, `parseRightExpr2`를 항이 이름 · 숫자뿐인 식으로 줄여 Cyber로 옮기고, 함수마다 무엇을 읽고 돌려주는지를 찍는다. `right`가 뒤의 두 함수를 합친 것이다.
+
+```cy
+-- x01_climb.cy
+type Lexer:
+    toks []str
+    i int = 0
+
+fn prec(op str) -> int:
+    switch op:
+        case '**': return 11
+        case '*': return 10
+        case '+', '-': return 9
+        case '<<': return 8
+        case '==': return 3
+        case 'and': return 2
+        else: return -1         -- 연산자가 아니다
+
+fn (&&Lexer) peek() -> str:
+    return if (self.i < self.toks.len()) self.toks[self.i] else 'end'
+
+fn (&&Lexer) take() -> str:
+    t := self.peek()
+    self.i += 1
+    return t
+
+fn trace(d int, s str):
+    print('%{'  '.repeat(d)}%{s}')
+
+--| parseRightExpr + parseRightExpr2: `op`의 오른쪽 피연산자 하나를 끝까지 읽는다.
+fn (&&Lexer) right(op str, d int) -> str:
+    left := self.take()
+    trace(d, 'right(%{op}): 항 %{left}, 다음 %{self.peek()}')
+    base := prec(op)
+    while prec(self.peek()) > base:
+        op2 := self.take()
+        r := self.right(op2, d + 1)
+        left = '(%{left} %{op2} %{r})'
+        trace(d, 'right(%{op}): 접음 %{left}, 다음 %{self.peek()}')
+    return left
+
+--| parseExprWithLeft: 우선순위를 묻지 않고 왼쪽으로 접는다.
+fn (&&Lexer) expr() -> str:
+    left := self.take()
+    while prec(self.peek()) >= 0:
+        op := self.take()
+        r := self.right(op, 1)
+        left = '(%{left} %{op} %{r})'
+        trace(0, 'expr: 접음 %{left}, 다음 %{self.peek()}')
+    return left
+
+for {'x + a * b ** 2 + 1 == c', '9 - 3 - 2', '2 ** 3 ** 2'} |src|:
+    print('# %{src}')
+    lx := Lexer{toks=src.split(' ')}
+    print(lx.expr())
+```
+
+```
+# x + a * b ** 2 + 1 == c
+  right(+): 항 a, 다음 *
+    right(*): 항 b, 다음 **
+      right(**): 항 2, 다음 +
+    right(*): 접음 (b ** 2), 다음 +
+  right(+): 접음 (a * (b ** 2)), 다음 +
+expr: 접음 (x + (a * (b ** 2))), 다음 +
+  right(+): 항 1, 다음 ==
+expr: 접음 ((x + (a * (b ** 2))) + 1), 다음 ==
+  right(==): 항 c, 다음 end
+expr: 접음 (((x + (a * (b ** 2))) + 1) == c), 다음 end
+(((x + (a * (b ** 2))) + 1) == c)
+# 9 - 3 - 2
+  right(-): 항 3, 다음 -
+expr: 접음 (9 - 3), 다음 -
+  right(-): 항 2, 다음 end
+expr: 접음 ((9 - 3) - 2), 다음 end
+((9 - 3) - 2)
+# 2 ** 3 ** 2
+  right(**): 항 3, 다음 **
+expr: 접음 (2 ** 3), 다음 **
+  right(**): 항 2, 다음 end
+expr: 접음 ((2 ** 3) ** 2), 다음 end
+((2 ** 3) ** 2)
+exit=0
+```
+
+첫 식을 바깥에서 보면 `expr`는 연산자를 셋(`+`, `+`, `==`)만 직접 접었다. `*`와 `**`는 `right(+)` 안에서 소비됐다. `right(op)`의 계약은 "`op`보다 엄격히 강한 연산자를 모두 먹고, 같거나 약한 연산자 앞에서 멈춘다"이고, 멈춘 연산자는 토큰 위치를 옮기지 않은 채 호출자에게 남는다. 숫자 `2` 뒤의 `+`가 `right(**)`, `right(*)`, `right(+)` 세 단계에서 차례로 거절되고 `expr`가 받는 과정이 추적의 "다음 +" 세 줄이다.
+
+같은 식을 실제 parser에 넣고 비교를 찍으면 순서가 같다.
+
+```text
+parseRightExpr(plus)      항 a
+  star(10) > plus(9)                  파고든다
+  parseRightExpr(star)    항 b
+    pow(11) > star(10)                파고든다
+    parseRightExpr(pow)   항 2
+      plus(9) > pow(11)     거짓      2를 돌려준다
+    while: plus(9) > star(10)  거짓   b ** 2 를 돌려준다
+  while: plus(9) > plus(9)     거짓   a * (b ** 2) 를 돌려준다
+parseRightExpr(plus)      항 1
+  equal_equal(3) > plus(9)     거짓   1을 돌려준다
+parseRightExpr(equal_equal) 항 c
+```
+
+`plus(9) > plus(9)`가 거짓이라는 한 줄이 왼쪽 결합 전체를 만든다. 둘째 `+`가 첫 `+`의 오른쪽 피연산자 안으로 들어가지 못하고 바깥 루프로 돌아가서 이미 만든 왼쪽 트리에 접힌다. 추적의 `9 - 3 - 2`가 `(9 - 3) - 2`인 것도, `2 ** 3 ** 2`가 `(2 ** 3) ** 2`인 것도 같은 비교의 결과다. Python 문법은 `**`만 오른쪽 결합으로 따로 두므로 512가 나온다. 이 구조에서 오른쪽 결합을 원하면 그 연산자에서만 비교를 `>=`로 바꾸면 되고(9절 Q2), 단계마다 함수를 두는 방식처럼 새 비단말을 만들 필요는 없다.
+
+`parseExprWithLeft`가 우선순위를 전혀 보지 않는 것이 처음에는 이상해 보이지만, `right`의 계약이 근거다. `right(op)`가 끝난 시점에 다음 연산자는 `op`보다 강할 수 없으므로 지금까지의 왼쪽을 통째로 접어도 된다.
+
+#### 예제로 보기: 0.4.6이 고친 한 변수
+
+`parseRightExpr2` 안쪽 `while`에서 둘째 연산자의 오른쪽 항을 읽을 때, 넘길 연산자는 "방금 읽은 연산자"여야 한다. 0.4.5까지는 첫 연산자를 넘겼다(`docs/releases/0.4.6.md`). 모형에 그 버그를 되살려 두 판을 비교한다.
+
+```cy
+-- x01_climb_bug.cy
+fn prec(op str) -> int:
+    switch op:
+        case '*': return 10
+        case '+': return 9
+        case '==': return 3
+        else: return -1
+
+fn right(toks []str, i &int, op str, stale bool) -> str:
+    left := toks[i.*]
+    i.* += 1
+    first := toks[i.*]                  -- 첫 연산자
+    while prec(toks[i.*]) > prec(op):
+        op2 := toks[i.*]
+        i.* += 1
+        -- stale: 두 번째 이후 연산자의 오른쪽도 첫 연산자의 세기로 읽는다
+        r := right(toks, i, if (stale) first else op2, stale)
+        left = '(%{left} %{op2} %{r})'
+    return left
+
+toks := '26 == 2 * 3 + 4 * 5 end'.split(' ')
+for {true, false} |stale|:
+    i := 2
+    print(right(toks, &i, '==', stale))
+print(((2 * 3) + 4) * 5)
+```
+
+```
+(((2 * 3) + 4) * 5)
+((2 * 3) + (4 * 5))
+50
+exit=0
+```
+
+`==`의 오른쪽 `2 * 3 + 4 * 5`를 읽는 중이다. `2 * 3`을 접은 뒤 `+`를 읽고 오른쪽 항을 구하러 가는데, stale 판은 `right('*')`를 부른다. 다음 `*`가 `*`보다 강하지 않으므로 `4`에서 멈추고, 남은 `* 5`를 바깥 `while`이 `(2 * 3) + 4` 전체에 접는다. 값이 26이 아니라 50이다. 버그가 드러나려면 약한 연산자 뒤에 강함 · 중간 · 강함이 이어져야 한다. `2 * 3 + 4 * 5`만 쓰면 `+`를 읽는 것이 바깥 `parseExprWithLeft`라 정상이고, 그래서 흔한 산술 시험을 통과한 채 남을 수 있었다. 우선순위 parser의 시험은 연산자 쌍이 아니라 적어도 세 단계의 우선순위와 네 개의 연산자를 섞어야 이 갈래를 지난다.
+
+#### 예제로 보기: 접두 · 후위가 묶이는 세기
+
+표에 없는 연산자(단항, `not`, 후위 체인, 범위)가 이항 연산자와 섞일 때의 트리는 `cy.parse`로 확인할 수 있다. 이번에는 모형이 아니라 실제 parser의 AST다. `[...]`는 소스의 묶음 괄호(`group` 노드)다.
+
+```cy
+-- x01_sexpr.cy
+use cy
+use meta
+
+fn sx(n ^cy.Node) -> str:
+    switch n.*:
+        case .ident |x|: return x.name
+        case .dec_lit |x|: return x.value
+        case .bin_expr |x|: return '(%{meta.enum_name(x.op)} %{sx(x.left)} %{sx(x.right)})'
+        case .unary_expr |x|: return '(%{meta.enum_name(x.op)} %{sx(x.child)})'
+        case .group |x|: return '[%{sx(x.child)}]'
+        case .call_expr |x|:
+            out := '(call %{sx(x.callee)}'
+            for x.args |a|: out = out + ' ' + sx(a)
+            return out + ')'
+        case .access_expr |x|: return '(. %{sx(x.left)} %{sx(x.right)})'
+        case .range |x|: return '(range %{sx(x.start.?)} %{sx(x.end.?)})'
+        else: return '<%{meta.enum_name(meta.choice_tag(n.*))}>'
+
+for {
+    '-a ** b', '-(a ** b)', 'a * -b',
+    'not a == b and c', '!a == b and c', 'not (a) == b',
+    'a - (b) * c', '(a).f(b) + c',
+    '0..n + 1', 'a == b == c', 'a < b && m',
+    'x + a * b ** 2 + 1 == c', 'f(a\n    -b)', 'f(a -\n    b)',
+} |src|:
+    root := cy.parse('v := ' + src).root.?.!root
+    print('%{src.replace('\n', '⏎')} => %{sx(root.stmts[0].!var_decl.right)}')
+```
+
+```
+-a ** b => (pow (minus a) b)
+-(a ** b) => (minus [(pow a b)])
+a * -b => (star a (minus b))
+not a == b and c => (and_op (lnot (equal_equal a b)) c)
+!a == b and c => (and_op (equal_equal (lnot a) b) c)
+not (a) == b => (lnot (equal_equal [a] b))
+a - (b) * c => (minus a (star [b] c))
+(a).f(b) + c => (plus (call (. [a] f) b) c)
+0..n + 1 => (range 0 (plus n 1))
+a == b == c => (equal_equal (equal_equal a b) c)
+a < b && m => (less a (bitwiseAnd b m))
+x + a * b ** 2 + 1 == c => (equal_equal (plus (plus x (star a (pow b 2))) 1) c)
+f(a⏎    -b) => (call f a (minus b))
+f(a -⏎    b) => (call f (minus a b))
+exit=0
+```
+
+세 층(이 절 첫머리의 1 ~ 3)이 그대로 보인다.
+
+- 단항 `-`와 `!`는 층 2(`parseTightTermLeft`)에서 항의 일부로 끝나므로 모든 이항 연산자보다 강하다. `-a ** b`가 `(-a) ** b`인 이유이고, 수학 표기대로 쓰려면 둘째 식처럼 묶어야 한다.
+- `not`은 층 1에서 항을 읽은 뒤 `parseRightExpr2(.and_op, term)`를 부른다. `and`보다 강한 `==`는 흡수하고 `and`는 남긴다. `!a == b`와 `not a == b`의 트리가 다른 것은 두 이름이 다른 층에 있기 때문이다. 타입이 `bool`이면 둘 다 컴파일되고, `!a == b`와 `not a == b`는 둘 다 `a != b`라서 값은 우연히 같다. 수에서는 갈린다. `not 1 < 2`는 `false`로 컴파일되고, `!1 == 2`는 `!1`이 먼저 묶여 '`not` takes a `bool`. Found `int`.'다(실행 확인).
+- `(b) * c`에서 묶음은 층 1이 항으로 끝낸다. F-154가 이 자리였다.
+- 비교는 연쇄하지 않는다. `a == b == c`는 `(a == b) == c`이고, Python의 `a == b and b == c`가 아니다.
+- 범위는 가장 약해서 `0..n + 1`이 `0..(n + 1)`이다.
+- 마지막 두 줄은 4.4절의 인자 구분을 AST로 본 것이다. 같은 토큰 `-`가 줄 머리에서는 `minus` 단항으로 새 인자를 열고, 줄 끝에서는 이항이다.
+
 ### 4.6 리터럴과 이름
 
 - symbol 리터럴은 0.4.7에 `@usd`에서 `symbol.usd`로 바뀌었다. 이것은 lexer · parser의 리터럴이 아니다. parser에게 `symbol.usd`는 보통의 `accessExpr`이고, sema가 왼쪽이 `symbol` 타입 심볼이면 리터럴로 바꾼다(`src/sema_access.zig:758`, `error.Name`과 같은 경로). 옛 `@usd`는 tokenizer가 여전히 `at_ident`로 읽고 sema가 고치는 법을 말한다('Undeclared `@usd`. A symbol literal is written `symbol.usd`.', `src/sema_lit.zig:880`). 문법을 늘리지 않고 이름 해석으로 리터럴 꼴을 얻은 선택이다. 대가는 `symbol`이라는 이름의 지역 변수가 타입을 가린다는 점이다(`docs/releases/0.4.7.md`).
 - dot literal(`.red`)은 `.`과 이름이 붙어 있어야 한다(0.4.6). parser가 `.`부터 이름 끝까지를 원문으로 잡아 공백이 값에 들어갔기 때문이다. 지금 문구는 'Expected the name right after `.`.'(4638).
 - 키워드 처리는 여전히 고르지 않다. `struct := 1`, `void := 1`은 통과하고 `scope := 1`은 'Unknown token: scope_k', `spawn := 1`은 'Expected a function call after `spawn`.'이다(6.7절). `parseTightTermLeft`가 `struct_k` · `void_k`를 식 자리에서 이름처럼 받기 때문이다(코드 판독). 0.4.2의 F-78이 지적한 그대로 남아 있다(O-6). 다만 0.5.11이 매뉴얼 쪽을 맞췄다. `docs/docs.md` "Keywords."는 이제 예약어 35개를 tokenizer와 맞춰 나열하고, `struct` · `void` · `self` · `Self`는 문맥 키워드, `error`는 이름으로 쓸 수 있는 리터럴로 적는다. 그래서 `struct := 1`이 통과하는 것은 이제 문서화된 동작이다. 반대 방향의 예외는 0.5.13에 하나 생겼다. `spawn`은 키워드지만 메서드 이름과 `.` 뒤 이름으로는 쓸 수 있다(`fn (&T) spawn(...)`, `s.spawn(...)`, `src/parser.zig:981-984`, 6.15절). `Scope.spawn` 때문이다.
+
+#### 예제로 보기: `symbol`을 가리는 지역
+
+`symbol.usd`가 문법이 아니라 이름 해석이라는 점은 같은 식이 두 뜻을 갖는 프로그램으로 확인된다.
+
+```cy
+-- x01_symbol_shadow.cy
+type Box:
+    usd int
+
+fn before() -> symbol:
+    return symbol.usd
+
+fn after() -> int:
+    symbol := Box{usd=7}
+    return symbol.usd
+
+print(before())
+print(after())
+```
+
+```
+symbol.usd
+7
+exit=0
+```
+
+두 함수의 `return symbol.usd`는 토큰도 AST(`access_expr`)도 같다. `before`에서는 왼쪽이 `symbol` 타입 심볼로 풀려 리터럴이 되고(`src/sema_access.zig:757`), `after`에서는 지역이 먼저 잡혀 필드 읽기가 된다. 오류도 경고도 없다. 여기서는 반환 타입이 달라 헷갈릴 여지가 적지만, 구문만 보는 도구는 둘을 구별하지 못한다. 예약어로 만들었다면 `symbol`이라는 흔한 이름을 변수로 쓰는 프로그램이 모두 깨졌을 것이다. 옛 `@usd`는 반대로 lexer가 뜻을 정했고 가려질 일이 없었다.
 
 ### 4.7 AST
 
@@ -327,6 +849,57 @@ parser의 모든 오류는 `reportErrorAtSrc`(`src/parser.zig:3668`)를 지난�
 
 0.4.x 후반의 큰 흐름 하나는 오류 문구가 고치는 법을 말하게 된 것이다. parser 안에만도 '`#`은 주석이 아니다'(`checkPoundComment`, 3680: 'A comment starts with `--`, not `#`.'), '`!else`는 붙여 쓴다'(3704), `else if`(2173) · `elif`(3470), `A || B!T`(5276), `?.` 대입(5885), 옛 `spawn(f, {a, b})` 꼴(4990), `|&&x|`의 반복 대상(2946)이 있다. "모델이 쓰는 스크립트도 기준"(`project_direction.md` 설계 원칙 6)이 프런트엔드에 남긴 자국이다.
 
+#### 예제로 보기: 재동기화가 고르는 줄
+
+구문 오류가 여섯 곳(3 · 4 · 6 · 7 · 9 · 11행)에 있는 파일이다. CLI는 첫 오류에서 끝난다.
+
+```cy
+-- x01_recover.cy
+fn f(x int) -> int:
+    if x > :
+        y := x )
+        return y
+    z := x 1
+    return )
+
+print(f(1)
+w := 3
+print(w w)
+```
+
+```
+ParseError: Expected right operand.
+
+x01_recover.cy:3:12:
+    if x > :
+           ^
+exit=1
+```
+
+배포된 0.5.13 `cyber-lsp`에 같은 파일을 열면 넷이 나온다(LSP의 `initialize` · `didOpen` 뒤 `publishDiagnostics`를 받음, Linux에서 실행).
+
+```text
+3:12 Expected right operand.
+6:12 Expected end of line or file. Got dec.
+10:3 Expected closing parenthesis.
+11:9 Expected closing parenthesis.
+```
+
+오류마다 `resumePos`가 받은 값과 고른 줄은 다음과 같다(복구 모드를 켠 추적).
+
+| 오류 위치 | 실패한 단위의 시작 | `req_indent` | 다시 시작한 줄 | 건너뛴 줄 |
+|---|---|---|---|---|
+| 3:12 `if x > :` | 3행 `if` 문 | 4 | 6행 | 4 · 5행(더 깊다) |
+| 6:12 `z := x 1`의 `1` | 최상위(문장 밖) | 0 | 9행 | 7행 `return )` |
+| 10:3 `:=` | 9행 `print(f(1)` | 0 | 11행 | 10행(오류 위치가 이 줄 안) |
+| 11:9 `w` | 11행 | 0 | 파일 끝 | |
+
+4행의 `y := x )`가 빠진 것은 "더 깊은 줄은 실패한 문장의 것"이라는 규칙대로다. 조건식이 고쳐져야 본문의 오류가 보인다.
+
+7행의 `return )`가 빠진 이유는 다르다. `z := x`까지는 성공한 문장이고, 남은 `1`은 어느 문장의 실패도 아니다. `parseBodyStatements`는 `consumeNextLineIndent`에 다음 줄을 묻는데 현재 토큰이 `new_line`이 아니므로 false를 받고 본문을 닫는다. 함수 선언이 정상으로 끝나고 최상위의 `consumeRootEnd`가 비로소 남은 토큰을 본다. 그때의 `req_indent`는 0이라 함수의 나머지 줄이 모두 "더 깊은 줄"이 된다. 문장 뒤에 토큰이 남는 부류의 오류에서는 동기화 단위가 문장이 아니라 최상위 선언인 셈이다. 문장 하나를 읽은 직후에 줄 끝을 요구했다면 실패가 그 문장의 것이 되어 7행부터 이을 수 있다.
+
+10행은 9행의 닫히지 않은 괄호가 `w`를 인자로 읽다가 `:=`에서 멈춘 결과다. 선언 `w := 3`은 트리에 없고, 11행에서 `w`는 선언되지 않은 이름이 된다. sema를 돌렸다면 사용자가 쓰지 않은 'Undeclared' 오류가 하나 더 나왔을 자리이며, 구문 오류가 있으면 sema를 멈추는 규칙이 막는 것이 이런 연쇄다.
+
 ### 4.9 parser를 공유하는 도구들
 
 #### `cyber fmt`
@@ -339,6 +912,43 @@ parser의 모든 오류는 `reportErrorAtSrc`(`src/parser.zig:3668`)를 지난�
 4. 결과를 다시 parse해 원본과 AST(위치 제외) · 주석 목록을 비교한다(`Comparer`, 1129). 다르면 `VerifyError`로 아무것도 쓰지 않는다.
 
 이 설계는 formatter가 "토큰을 잃거나 순서를 바꿀 수 없다"를 구조로 보장하고, 남은 위험(공백만 바꿨는데 뜻이 바뀌는 경우, 예: `a [1]` 대 `a[1]`, `- -x`)은 검증 단계가 잡는다. 대가는 Wadler식 줄 재배치가 원리적으로 불가능하다는 것이다. 체인 잇기(0.5.10)는 formatter를 고치지 않았다: 토큰을 다시 내보내는 방식이라 이어진 줄은 문장에 대한 상대 들여쓰기를 유지한다(6.13절). 0.5.10 이후 `src/format.zig`에는 커밋이 없다(`git log c2e4dbd0..adade453 -- src/format.zig`가 비어 있다). `[&const]T`, `|&&x|`, `s.spawn` 같은 새 문법도 formatter를 고치지 않고 들어왔다. 구조가 준 이득이다.
+
+#### 예제로 보기: formatter가 바꾸는 것과 두는 것
+
+```cy
+-- x01_fmt_guard.cy
+a  :=  3
+print( - -a )
+xs:=[]int{ 1,2 }
+print(xs[ 1 ]+a*2)
+x := 1+
+    2   *   3   -- 줄 나눔은 그대로
+print( x )
+```
+
+```
+3
+8
+7
+exit=0
+```
+
+같은 파일의 `cyber fmt --stdout`(종료 코드 0):
+
+```text
+-- x01_fmt_guard.cy
+a := 3
+print(- -a)
+xs := []int{1, 2}
+print(xs[1] + a * 2)
+x := 1 +
+    2 * 3   -- 줄 나눔은 그대로
+print(x)
+```
+
+`- -a`의 공백은 남고 `xs[ 1 ]`의 공백은 사라졌다. 토큰 열만 보면 둘 다 "연산자와 항 사이의 공백"이지만, 앞의 것을 붙이면 `--a`가 주석이 되어 `print(`가 닫히지 않는다. `spacing`은 공백을 없앨 때 두 토큰을 붙인 글자가 다른 토큰으로 읽히는지를 보고, 놓친 경우가 있더라도 재parse와 AST 비교가 막는다. 두 겹인 이유가 있다. `spacing`의 판단은 토큰 두 개만 보는 지역 규칙이고, 검증은 파일 전체의 뜻을 본다.
+
+`1+` 뒤의 줄바꿈과 이어지는 줄은 그대로다. `x := 1 + 2 * 3`이 한 줄에 들어가지만 합치지 않는다. 합치거나 나누는 formatter라면 4.4절 표의 "연산자 뒤에서만 끊는다"를 알고 있어야 하는데, 토큰을 순서대로 내보내는 formatter는 작성자가 이미 고른, parser를 통과한 자리를 옮기지 않으므로 그 지식이 필요 없다.
 
 #### `cyber-lsp`
 

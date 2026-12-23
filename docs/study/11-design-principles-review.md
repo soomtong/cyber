@@ -13,7 +13,8 @@ tags:
 
 기준: 저장소 커밋 `adade453`(Release 0.5.13, 2026-12-22). 소스 위치는 모두 이 커밋 기준이다. 실행 결과는 같은 커밋에서 ReleaseSafe로 빌드한
 macOS aarch64 바이너리와 Linux aarch64(musl, 정적) 바이너리(`--version`은 `Cyber 0.5.13-DEV build-0-local`)로 얻었다. 실행으로 확인한
-주장에는 "실행 확인", 소스만 읽은 주장에는 "코드 판독"이라고 적는다. 이 장의 앞 판은 0.5.10(`c2e4dbd0`) 기준이었다. 그 사이
+주장에는 "실행 확인", 소스만 읽은 주장에는 "코드 판독"이라고 적는다. "예제로 보기" 절의 `x11_` 예제는 0.5.13 배포판의
+Linux x86_64(glibc) 바이너리로 돌렸다. 이 장의 앞 판은 0.5.10(`c2e4dbd0`) 기준이었다. 그 사이
 코드 생성이 트리 IR → MIR → 바이트코드로 바뀌었고(0.5.12, 트리 경로 삭제는 0.5.13), 빌림 검사의 구멍을 닫는 작업(0.5.11 ~ 0.5.13)과
 `s.spawn`(0.5.13)이 들어왔다. 0.5.10 판의 판정이 뒤집힌 곳은 본문에 "0.5.10 판은 …"으로 밝혔다.
 
@@ -314,6 +315,56 @@ error-safe call `|.`을 새로 둔다. 표의 Kotlin 열은 0462 기준이다.
 - 표기의 원칙: 합 연산자로 새 기호 대신 비트 OR `||`를 재해석했다(원칙 3). 홑 `|`는 캡처 구분자(`|err|`)라 중위 연산자로 쓰면 `if opt |v|:`와
   부딪친다. Zig의 함정 `A || B!T`(`A || (B!T)`)는 괄호를 쓰라는 컴파일 오류로 막았다.
 
+#### 예제로 보기: 좁히기를 손으로 적기
+
+집합 셋 가운데 하나(`NotFound`)를 처리하고 나머지 둘만 돌려주는 함수를 적어 본다. effect.ts의 `catchTag`가 타입으로 하는 일이다. 먼저 떠오르는 꼴은 `!else
+|err|:` 안에서 `if err == .NotFound: return default` 뒤에 `return err`를 두는 것이지만 거절된다(`x11_set_narrow_err.cy`):
+'Expected `ReadError!int`, got `LoadError`. The error set `ReadError` does not have `error.NotFound`. Add it
+to `ReadError`, or handle the error before with `!else`, `try` or `switch`.' 비교 뒤에도 `err`의 타입은 `LoadError`
+그대로다. 받아들여지는 것은 이름을 하나씩 다시 적는 꼴이다.
+
+```cy
+-- x11_set_narrow_ok.cy
+type LoadError error:
+    case NotFound
+    case Denied
+    case Syntax
+
+type ReadError error:
+    case Denied
+    case Syntax
+
+fn load(path str) -> LoadError!int:
+    if path == '': return .NotFound
+    if path == 'x': return .Denied
+    return 1
+
+fn load_or(path str, default int) -> ReadError!int:
+    return load(path) !else |err|:
+        switch err:
+            case .NotFound: return default
+            case .Denied: return .Denied
+            case .Syntax: return .Syntax
+
+print(load_or('', 7)!)
+try:
+    print(load_or('x', 7)!)
+else |err|:
+    print(err)
+```
+
+```
+7
+error.Denied
+exit=0
+```
+
+`case .Denied: return .Denied`는 런타임에 아무것도 바꾸지 않는다. 같은 심볼을 다른 정적 집합의 값으로 다시 만들 뿐이다. 그래도 이 중복이 검사를
+하나 산다. `LoadError`에 이름을 더하면 이 `switch`가 완전하지 않다는 오류가 나서, 새 오류를 흘려보낼지 처리할지를 이 자리에서 정하게 된다.
+뒤의 두 줄을 `else: return err`로 줄일 수는 없다. `else`의 `err`도 전체 집합이라 위와 같은 오류다(실행 확인). Zig는 `switch`의 `else => |e|`에서 남은 이름만 가진
+집합을 준다(일반 지식, 실행하지 않음). Cyber가 그 한 자리만 좁히는 것도 전진 통과와 부딪치지 않으므로, 좁히기의 최소 후보는 흐름 민감 타이핑이
+아니라 이 `else` 갈래다.
+
 ### 5.2 newtype (0.5.4)
 
 결정 `docs/decisions/project_branded_types.md`(2026-11-30). 표기는 `type UserId(int)`(이름 없는 필드 하나, 이름은 `0`),
@@ -372,6 +423,79 @@ Cyber 쪽의 특징은 셋이다.
 
 같은 결정이 float → int 변환(F-222)에도 이어졌다. Rust `as`의 포화(NaN은 0) 대신 NaN이나 범위 밖은 panic이다. "포화가 필요하면 범위를 먼저
 검사한다." 이것이 9절의 원칙 B("조용히 틀린 값보다 panic")가 가장 선명하게 드러난 자리다.
+
+#### 예제로 보기: 같은 네 식을 여덟 실행 환경에서
+
+정책의 차이는 같은 입력을 넣어 보면 드러난다. 컴파일러가 상수로 접지 않도록 정적 언어에서는 피연산자를 명령줄 인자로 넘겼다. 64비트 정수 기준이고,
+Linux x86_64에서 모두 실행한 결과다(gcc 13.3 `-O2`, rustc 1.97.0, go 1.27.5, Python 3.13, Ruby 3.3, Node 22, Perl 5.38).
+
+| 환경 | `MAX + 1` | `1 << 64` | `MIN % -1` | NaN → 정수 |
+| --- | --- | --- | --- | --- |
+| C | `-9223372036854775808`(UB) | `1`(UB) | SIGFPE, 종료 136(UB) | `-9223372036854775808`(UB) |
+| Rust debug | panic | panic | panic | `0` |
+| Rust `-O` | `-9223372036854775808` | `1` | panic | `0` |
+| Go | `-9223372036854775808` | `0` | `0` | `-9223372036854775808`(구현 정의) |
+| Python | `9223372036854775808` | `18446744073709551616` | `0` | `ValueError` |
+| Ruby | `9223372036854775808` | `18446744073709551616` | `0` | `FloatDomainError` |
+| Node(`Number`) | `9223372036854776000` | `1` | `-0` | `0`(`NaN \| 0`) |
+| Perl | `9223372036854775808` | `0` | `0` | `NaN`(`int` 결과) |
+| Cyber 0.5.13 | panic | `0` | `0` | panic |
+
+표는 세 갈래로 나뉜다. 정수를 넓혀서 문제를 없앤 언어(Python, Ruby), 폭 안에서 감거나 다른 수 표현으로 옮겨 조용한 값을 내는 언어(C, Rust `-O`, Go, Node,
+Perl), 멈추는 언어(Rust debug, Cyber)다. Cyber가 대신하려는 언어가 Python · Perl인데 정수 폭은 C · Rust 쪽이라는 점이 넘침 panic의 필요를 만든다.
+Python에서 옮긴 스크립트가 큰 수에서 조용히 음수를 내는 것이 가장 나쁜 결과이기 때문이다. C 열의 SIGFPE는 5.3의 2가 적은 "임베딩 호스트가 죽을 수 있었다"의 실물이다.
+
+Cyber 안에서는 같은 원칙이 연산마다 다른 답을 낸다.
+
+```cy
+-- x11_b_ladder.cy
+fn half(n int) -> int:
+    return 100 / n
+
+n := 64
+print(1 << n)                 -- 값: 폭 이상의 시프트는 0
+print(int.min % -1)           -- 값: 수학적으로 0
+print(int.max.checked_add(1)) -- 값: 넘침을 묻는 쪽이 고른다
+try:
+    print(half(0))            -- panic: 오류 값이 아니므로 try가 받지 않는다
+else |err|:
+    print(err)
+print('unreached')
+```
+
+```
+0
+0
+none
+panic: Division by zero.
+
+x11_b_ladder.cy:3:12 half:
+    return 100 / n
+           ^
+x11_b_ladder.cy:10:11 main:
+    print(half(0))            -- panic: 오류 값이 아니므로 try가 받지 않는다
+          ^
+exit=1
+```
+
+`int.min % -1`은 수학적으로 답이 0 하나다. `1 << 64`는 비트를 밀어내는 연산이라 64칸을 밀면 0이 남는다고 정했다(5.7절). 넘침과 0 나눗셈은 `int` 안에 답이 없어서
+멈춘다. 멈춤이 오류 값이 아니라 panic이라 `try`에 걸리지 않는다는 것도 같은 선이다. `error`는 호출자가 다룰 수 있는 실패이고 panic은 프로그램의 결함이다. 답을 미리 묻고
+싶으면 `checked_add`처럼 옵션을 돌려주는 메서드를 부른다. 상수에서는 같은 넘침이 한 단계 앞으로 당겨진다.
+
+```cy
+-- x11_b_const.cy
+const Limit = int.max + 1
+print(Limit)
+```
+
+```
+CompileError: Integer overflow.
+
+x11_b_const.cy:2:15:
+const Limit = int.max + 1
+              ^~~~~~~~~~~
+exit=1
+```
 
 ### 5.4 연산자 우선순위 재조정 (0.5.3, 0.5.7)
 
@@ -440,6 +564,47 @@ Cyber는 두 번에 나눠 옮겼다. 0.5.3에서 시프트를 `+ -` 아래로 �
   (`spawn:` 블록은 캡처를 인자로 끌어올려야 하고 반환 타입 추론이 필요해 "나중"으로 미뤘다).
 - 남은 한계(결정 문서 N-122 절, 기록 인용): 대기 없이 `resume`만 도는 수동 fiber 안의 scope는 취소 뒤에도 블록 뒤 코드가 돈다. 취소 중의
   `@deinit`은 그 전에 띄운 스레드를 `await`할 수 없다('The spawned thread was cancelled.').
+
+#### 예제로 보기: `return`이 기다리는 곳
+
+`scope` 블록 안의 `return`에서 합류와 반환식 계산의 순서를 본다. fiber 하나를 띄우고 곧바로 `return`한다.
+
+```cy
+-- x11_scope_return.cy
+fn work(log ^ArrayStore[str]) -> !void:
+    log << 'work: start'
+    suspend
+    log << 'work: end'
+
+fn answer(log ^ArrayStore[str], v int) -> int:
+    log << 'return expression'
+    return v
+
+fn run(log ^ArrayStore[str]) -> !int:
+    scope |s|:
+        s.start(work, {log})
+        log << 'body'
+        return answer(log, 42)
+
+log := ^ArrayStore[str]{}
+v := run(log)!
+log << 'caller got %{v}'
+for log |line|: print(line)
+```
+
+```
+body
+work: start
+work: end
+return expression
+caller got 42
+exit=0
+```
+
+`return answer(log, 42)`에는 `await`도 `suspend`도 없지만, `work`가 처음부터 끝까지 도는 것이 그 줄에서다. 반환식은 합류 뒤에 계산되므로 `return
+expression`이 `work: end` 다음이다. 순서를 뒤집어 반환식을 먼저 계산하면 값이 fiber가 아직 쓰고 있는 상태에서 읽히므로, 블록 안에서 띄운 일의
+결과를 반환식에 쓰는 흔한 꼴(`return total.*`)이 틀린다. "보이지 않는 대기"를 받아들인 대가로 얻은 것이 이것이다. 5.5의 LSP inlay hint `waits for
+fibers`가 붙는 자리도 이 줄이다.
 
 ### 5.6 줄 잇기 규칙 (0.5.10)
 
@@ -1243,6 +1408,358 @@ CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, 
 - J. 결정 문서가 먼저(공식 목록에 없음. `project_direction.md` "upstream과의 관계"의 "바꿀 때는 `docs/decisions`에 결정을 먼저
   적는다"). 구현 뒤 독립 리뷰를 받는 절차는 원칙으로 적힌 곳이 없고, 결정 문서들의 "코드 리뷰 수정" · "Fable 리뷰 반영" 절
   (`project_last_use.md`, `project_alias_exclusivity.md`, `project_print_view.md`, `project_net.md`)에 흔적으로 남아 있다. 거버넌스로는 단일 결정자 + AI 리뷰이고, Rust RFC · Swift Evolution의 공개 검토와 다르다.
+
+#### 예제로 보기: 원칙 A, 표현은 그대로
+
+error set, newtype, 읽기 전용 span이 런타임에 정말 아무것도 더하지 않는지를 크기와 바이트코드로 확인한다.
+
+```cy
+-- x11_a_layout.cy
+type Fail error:
+    case TimedOut
+
+type Meters(float):
+    with Ops[`+`]
+
+fn add_f(a float, b float) -> float:
+    return a + b
+
+fn add_m(a Meters, b Meters) -> Meters:
+    return a + b
+
+print('%{type.size(!int)} %{type.size(Fail!int)}')
+print('%{type.size(float)} %{type.size(Meters)}')
+print('%{type.size([&]byte)} %{type.size([&const]byte)}')
+print(add_f(1.0, 2.0))
+print(add_m(Meters{1.0}, Meters{2.0}))
+```
+
+```
+16 16
+8 8
+16 16
+3.0
+Meters{3.0}
+exit=0
+```
+
+짝지은 크기가 모두 같다. `cyber compile`로 본 두 함수의 본문도 하는 일이 같다.
+
+```
+--0 `fn add_f`
+0:601 .chk_stk: ret=1, frame=7
+0:604 .fadd: %0 = %5 + %6
+0:608 .ret:
+--1 `fn add_m`
+0:612 .chk_stk: ret=1, frame=8
+0:615 .fadd: %7 = %5 + %6
+0:619 .mov: %0 = %7
+0:622 .ret:
+```
+
+`Meters`의 `+`는 메서드 호출이 아니라 `float`와 같은 `fadd`다. sema가 `T{a.0 + b.0}`로 낮췄기 때문이다(5.2절). 남은 `mov` 하나는 그 struct 생성의
+흔적으로, 임시에 만든 값을 결과 슬롯으로 옮긴다. 그러므로 "표현은 그대로"는 정확하지만 "비용이 0"은 이 바이트코드에서 명령 하나만큼 틀리다. 네이티브
+백엔드라면 레지스터 할당이 지웠을 복사가 VM에서는 명령으로 남는다.
+
+#### 예제로 보기: 원칙 C와 G, 같은 파일을 두 릴리스에서
+
+예제가 드러낸 함정을 언어가 오류로 바꾸는 과정을 같은 파일을 두 바이너리로 돌려 본다. 아래는 0.5.13의 출력이다.
+
+```cy
+-- x11_c_copy_capture.cy
+type Task:
+    name str
+    done bool
+
+tasks := []Task{{name='a', done=false}, {name='b', done=false}}
+for tasks |t|:
+    t.done = true
+print(tasks[0].done)
+```
+
+```
+CompileError: `t` is a copy of the element, and this changes only the copy. Write `|&&t|` to change the elements in place, or assign the copy to a new variable.
+
+x11_c_copy_capture.cy:8:5:
+    t.done = true
+    ^~~~~~~~~~~~~
+exit=1
+```
+
+0.5.10에서는 이 파일이 `false`를 찍고 정상 종료한다(실행 확인). 사용자가 적은 대입이 복사본에만 닿고 사라진 것이다. 고치는 방법은 `for tasks |&&t|:`(0.5.13에
+생긴 문법, `x11_c_copy_capture_ok.cy`)나 `tasks[i].done = true`(`x11_c_copy_capture_fix.cy`)이고 둘 다 `true`를 찍는다. 오류를
+더하면서 그 오류가 가리킬 문법을 함께 넣었다는 점이 원칙 C와 H가 만나는 자리다.
+
+뜻이 바뀐 식은 오류도 없이 다른 값을 낸다.
+
+```cy
+-- x11_g_breaks.cy
+fn bump(n &&int) -> int:
+    n.* += 10
+    return n.*
+
+n := 1
+print(n + bump(&&n))
+s := 64
+print(1 << s)
+```
+
+```
+12
+0
+exit=0
+```
+
+0.5.10은 `22`와 `1`이다(실행 확인). 첫 줄은 왼쪽 피연산자 `n`을 읽는 시점이 `bump` 뒤에서 앞으로 옮겨졌고(N-38), 둘째 줄은 x86_64의 마스크된 시프트가
+정의된 0으로 바뀌었다. 두 변경은 성격이 다르다. 앞의 `|t|` 대입은 옛 코드를 컴파일 오류로 만들어 고칠 자리를 알려 주지만, 이 둘은 옛 코드가 그대로
+컴파일되고 결과만 달라진다. 원칙 G의 "경고 단계 없이"가 비싸지는 쪽은 뒤의 것이고, 1.0 전에만 할 수 있는 변경도 이쪽이다.
+
+#### 예제로 보기: 원칙 D, 연산자를 선언이 고른다
+
+금액 타입에서 어떤 연산이 열리고 어떤 연산이 선언을 요구하는지를 본다.
+
+```cy
+-- x11_d_ops.cy
+type Won(int):
+    with Ops[`+`, `-`, `<`]
+
+-- `Won * Won`은 뜻이 없고 `Won * float`에는 반올림 정책이 필요하다. 그 정책을 선언이 말한다
+fn (Won) `*`(rate float) -> Won:
+    return Won{int(float(self.0) * rate + 0.5)}
+
+price := Won{1005}
+print(price + Won{500})
+print(price * 0.1)
+print(price < Won{2000})
+print(price == Won{1005})      -- 비교 · 해시 · 출력은 구조에서 온다
+```
+
+```
+Won{1505}
+Won{101}
+true
+true
+exit=0
+```
+
+반올림(`+ 0.5`)이 `Won`의 선언 옆에 적힌 것이 요점이다. Go의 `type Won int64`였다면 `price * 2`와 `price * price`가 함께 열리고, 할인율 계산은 부르는
+자리마다 `Won(float64(price)*0.1 + 0.5)`를 적게 된다. 닫힌 기본값은 상수에도 적용된다.
+
+```cy
+-- x11_d_ops_err.cy
+type Won(int):
+    with Ops[`+`, `-`, `<`]
+
+print(Won{1005} + 500)
+```
+
+```
+CompileError: Expected type `Won`, got `int`.
+
+x11_d_ops_err.cy:5:19:
+print(Won{1005} + 500)
+                  ^~~
+exit=1
+```
+
+Go는 타입 없는 상수 `500`을 `Won`으로 바꿔 준다(5.2절의 표). Cyber는 바꾸지 않으므로 `Won{500}`으로 적는다. 토큰 몇 개의 비용으로 "단위를 적지 않은 수"가
+금액에 섞이는 길을 닫은 것이고, 9.2절 2가 말하는 D와 H의 긴장이 가장 작은 크기로 나타난 자리다.
+
+#### 예제로 보기: 원칙 E, 한 기호의 두 뜻
+
+`||`와 `!`가 타입 자리와 값 자리에서 어떻게 갈리는지를 한 파일에 모았다.
+
+```cy
+-- x11_e_syntax.cy
+type NetError error:
+    case TimedOut
+
+type DiskError error:
+    case Full
+
+type IoError = NetError || DiskError     -- `||`: 집합의 합
+
+type Bytes(int):
+    with Ops[`+`, `<`]                    -- `with`: 연산자 목록
+
+fn save(n Bytes) -> IoError!Bytes:       -- `!`: 결과 타입
+    if Bytes{100} < n: return .Full
+    return n + Bytes{1}
+
+fn run() -> IoError!void:
+    print(save(Bytes{1})!)               -- `!`: 전파
+    ok := not false
+    print(0b01 || 0b10)                  -- `||`: 비트 OR
+    print(ok)
+    print(save(Bytes{200})!)
+
+try:
+    run()!
+else |err|:
+    print(err)
+```
+
+```
+Bytes{2}
+3
+true
+error.Full
+exit=0
+```
+
+| 표기 | 값 자리 | 타입 자리 | 가르는 것 |
+| --- | --- | --- | --- |
+| `a \|\| b` | 비트 OR | error set의 합 | 피연산자가 타입인가(sema) |
+| `!` | 후위 `f()!`: 전파 | 전치 `!T` · 중위 `E!T`: 결과 타입 | 자리(파서) |
+| `with` | 없음 | trait 구현 · 연산자 목록 | 뒤에 오는 이름이 core의 `Ops`로 풀리는가(sema) |
+
+부정은 `not`이 맡으므로 `!`에 셋째 뜻은 없다. 두 뜻이 "같은 계열"이라는 원칙의 조건도 표에서 확인된다. 비트 OR은 비트 집합의 합집합이고 error set의 합은 이름 집합의
+합집합이다. 걱정할 만한 오해는 `||`를 논리 OR로 읽는 C 계열의 습관인데, 조건 자리에서는 조용히 틀리지 않는다. `if a || b:`는 `a`, `b`가 `int`면 'Expected
+type `bool`, got `int`.', `bool`이면 'Can not find the symbol `||` for `bool`.'이다(실행 확인). 정수를 조건으로 받지 않는 규칙이 기호
+재사용의 위험을 막아 준다.
+
+#### 예제로 보기: 원칙 F, 이름을 바꾸면 통과한다
+
+프로그램의 뜻은 지역 이름에 의존하지 않아야 한다(α-동치). 텍스트 판정은 이 성질을 깬다. 아래 `last`는 구조체 필드 이름과 우연히 같다.
+
+```cy
+-- x11_f_name.cy
+type P:
+    last int
+
+a := Array[int]{1, 2}
+last := &a[1]
+print(last.*)
+a << 3
+p := P{last=a.len()}
+print(p.last)
+```
+
+```
+CompileError: Expected exclusive access. There is another active borrow to `a`.
+
+x11_f_name.cy:8:1:
+a << 3
+^
+exit=1
+```
+
+지역 이름만 `last`에서 `tail`로 바꾼 파일은 통과한다.
+
+```cy
+-- x11_f_name_ok.cy
+type P:
+    last int
+
+a := Array[int]{1, 2}
+tail := &a[1]
+print(tail.*)
+a << 3
+p := P{last=a.len()}
+print(p.last)
+```
+
+```
+2
+3
+exit=0
+```
+
+9행의 `P{last=...}`가 borrow를 거기까지 늘렸고, 오류는 8행을 가리키므로 두 줄의 관계는 문구에 없다. AST의 이름 해소 결과로 판정하면 두 파일이 같은
+답을 내고, CFG 위의 liveness까지 가지 않아도 이 오탐은 사라진다. 원칙 F의 비용이 표현력 손실(갈래 · 반복문)과 예측 가능성 손실(이름) 둘로
+나뉜다는 것, 뒤의 것은 전진 통과를 지키면서도 줄일 수 있다는 것을 이 짝이 보여 준다(10절의 "텍스트 last-use의 예측 가능성").
+
+#### 예제로 보기: 원칙 H, 문구만 따라 고치기
+
+원칙 H를 시험하는 방법은 문구가 시키는 대로만 고쳐 통과하는지 보는 것이다. 7.9절의 `closure_hint.cy`를 온전한 파일로 적는다.
+
+```cy
+-- x11_h_step1.cy
+fn apply(f fn(int) -> int, x int) -> int:
+    return f(x)
+
+k := 3
+print(apply(|x| x + k, 1))
+```
+
+```
+CompileError: Expected argument `fn(int) -> int`, found `Func[fn(int) -> int]`, when calling `fn apply(fn(int) -> int, int) -> int`. The lambda captures `k`, so it is a closure, which `fn(int) -> int` can not hold. Declare the parameter as `Func[fn(int) -> int]`, or `&OpaqueFunc[fn(int) -> int]` if the function only calls it.
+
+x11_h_step1.cy:6:13:
+print(apply(|x| x + k, 1))
+            ^~~~~~~~~
+exit=1
+```
+
+'Declare the parameter as `Func[fn(int) -> int]`'를 `apply`의 매개변수 `f`에 그대로 옮기면 끝난다.
+
+```cy
+-- x11_h_step2.cy
+fn apply(f Func[fn(int) -> int], x int) -> int:
+    return f(x)
+
+k := 3
+print(apply(|x| x + k, 1))
+```
+
+```
+4
+exit=0
+```
+
+문구는 원인이 된 지역(`k`), 규칙(그 타입은 클로저를 담지 못함), 고칠 표기 둘과 고르는 기준('if the function only calls it')을 담고, 0.5.10의 문구('A
+closure is passed to a `Func[fn(...)]` or a `&OpaqueFunc[fn(...)]` parameter.')에는 원인과 기준이 없었다(실행 확인).
+
+같은 시험에서 떨어지는 예도 있다. 필드 타입을 `Dyn[Shape]`로 적은 `x11_h_dyn_err.cy`는 'The type `Dyn[Shape]` has no size. It can not
+be the type of a field.'에서 끝나 다음에 무엇을 적을지 말하지 않는다. 답은 `^Dyn[Shape]`와 `^Sq{3}`이다.
+
+```cy
+-- x11_h_dyn_ok.cy
+type Shape trait:
+    fn area() -> int
+
+type Sq(int):
+    with Shape
+
+fn (&Sq) area() -> int:
+    return self.0 * self.0
+
+type Box:
+    s ^Dyn[Shape]
+
+b := Box{s=^Sq{3}}
+print(b.s.area())
+```
+
+```
+9
+exit=0
+```
+
+매개변수나 원소 자리의 검사(`src/sema_type.zig:1580` · `:1625`)는 같은 상황에서 'Use a reference `^Dyn[Shape]`'까지 말한다. 필드 자리만
+별도의 문구(`:903` · `:1132`)를 쓰기 때문에 생긴 차이다. 진단이 검사 자리마다 문자열로 흩어져 있으면 원칙 H는 자리 수만큼 따로 지켜야 한다.
+
+#### 예제로 보기: 원칙 I, 시작 비용
+
+`print(1)` 하나를 도는 프로세스의 벽시계 시간이다. Linux x86_64 가상 머신(4코어)에서 환경마다 100번씩 번갈아 돌린 최솟값과 중앙값이고, 다른 작업이 함께 돌고
+있어 순위와 크기 정도만 읽는다(비결정적).
+
+| 환경 | 최솟값(ms) | 중앙값(ms) |
+| --- | --- | --- |
+| `perl -e` | 2.0 | 2.9 |
+| `python3 -I -S -c` | 8.0 | 11.5 |
+| Cyber 0.5.10 `print(1)` / `use os` + `print(1)` | 7.2 / 11.8 | 11.1 / 18.0 |
+| Cyber 0.5.13 `print(1)` / `use os` + `print(1)` | 9.8 / 12.9 | 14.6 / 19.1 |
+| `python3 -c` | 11.0 | 16.7 |
+| `python3 -c`, `import json, subprocess` | 23.0 | 34.0 |
+| `node -e` | 23.4 | 29.3 |
+| `ruby -e` | 45.7 | 71.4 |
+
+시작 비용이 일급 지표인 까닭이 표에 있다. Cyber의 숫자에는 소스에서 바이트코드까지의 컴파일이 매번 들어 있는데(바이트코드 캐시가 없다), 비교 대상인 Python은 표준 모듈을 `.pyc`로
+읽는다. 0.5.10과 0.5.13의 차이는 릴리스 셋의 변화가 섞인 것이라 MIR의 몫만은 아니다(9.2절 7의 약 9%와 견주면 더 크다). `use os` 한 줄의 차이가 4.1.1의 lazy
+function bodies가 줄이려는 몫이다. `needsBody`의 주석 (`src/compiler.zig:1462`)은 이 두 줄짜리 프로그램에서 본문 696개를 검사했고 실제로 닿는 것은 약
+120개였다고 적는다. 원칙 I가 사용자 코드에는 적용되지 않는다는 것도 짚어 둔다. 사용자 함수의 본문은 부르지 않아도 모두 검사한다(`fn f() -> int: return true`를 선언만
+해도 'Expected type `int`, got `bool`.', 실행 확인). 시작 비용과 이른 오류가 부딪칠 때 표준 라이브러리는 앞을, 사용자 코드는 뒤를 골랐다.
 
 ### 9.2 원칙끼리의 긴장
 

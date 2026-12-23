@@ -81,13 +81,14 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   - `task verify`는 이 작업 때 약 9분이었다. 스파이크용 모델: opencode · omp는 `google/gemini-3.6-flash`만 됐다(opencode 무료 ·
     OpenRouter `:free` · HF · cerebras는 키 만료 · 권한 · 결제로 실패, groq는 요청 크기 초과, omp 기본 cerebras 모델은 보관됨).
     유료일 수 있어 회당 약 $1, 쓰기 전에 사용자에게 알린다
-- [ ] 실제 x86_64 Windows PC에서 `File.@send` 점검(2026-12-22 구현)
-  - VM은 끝남(2026-12-23): VMPal Windows VM(x64 에뮬레이션)에서 `concurrency/spawn_send_file.cy`가 Debug · ReleaseSafe 통과
-  - 실제 x86_64 PC: 사용자가 나중에 켠다(2026-12-23 저녁일 수 있음). 준비됐다고 하면 ssh로 한다
-  - 코드: `src/std/os.cy` `dup_handle`의 Windows 갈래(`DuplicateHandle`, 선언은 `src/std/windows/kernel32.cy`),
-    `src/std/os.zig` `fdGuardFor` · `fdCleanup`(`NtClose`)
-  - 시험: `src/test/concurrency/spawn_send_file.cy`. 핸들 누수는 Windows에서 파일을 지울 수 있는지로 본다(`all_closed`)
-  - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
+- [x] 실제 x86_64 Windows PC에서 `File.@send` 점검(2026-12-23, 끝): `concurrency/spawn_send_file.cy`가 Debug · ReleaseSafe에서 30번씩
+  통과. `GetProcessHandleCount`로 센 핸들은 인자 2000번 · 결과 2000번 뒤 그대로, 받는 쪽 panic 500번씩 여섯 묶음에서도 고정. 복제
+  핸들은 상속되지 않고, 열린 파일은 지울 수 없어(`error.PermissionDenied`) `all_closed` 검사가 유효하다
+- [ ] Windows `cli_test` 실패 둘(2026-12-23, 같은 PC에서 네이티브 `zig build test`, Debug · ReleaseSafe 같음, behavior 1923개는 모두
+  통과). `@send`와 무관하고 원인은 아직 보지 않았다
+  - `doc: every recipe runs`: `docs/agent-recipes.md` 예제 4가 상대 경로 대신 `../C:/Users/...`를 얻고, 예제 6(`printf` · `sort` ·
+    `uniq` 파이프)은 `error.Unknown`
+  - `check: a directory is searched in order, ...`(`src/check_cli.zig:194`): 파일 3개여야 하는데 4개(같은 경로를 두 번 세는 듯, 추정)
 - [ ] N-174, N-175(2026-12-23, N-171 ~ N-173 리뷰): 옵션 · choice · 벡터 · 맵 안의 관리형 슬라이스를 빌려 준 `scope` 호출, 빌림을 담은 리터럴을 바로
   `switch`하거나 도는 것. 재현은 `docs/study/repro/`
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림

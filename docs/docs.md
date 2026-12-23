@@ -5185,15 +5185,11 @@ the missing member at runtime. Filling the hole with a default value is not done
 The partial state belongs to the variable `f` alone and never leaves it. To move the whole value, make it whole first by reassigning it.
 
 ### Borrows.
-Borrows are safe references to values that can never escape the stack.
-Unlike unsafe pointers, a borrow is never concerned with when to free or deinitialize a value since that responsibility always belongs to the value's owner.
-A borrow is guaranteed to point to an active value because they never outlive the lifetime of the active value.
+A borrow is a safe reference to a value that something else owns. The owner stays responsible for freeing and deinitializing the value, so a borrow, unlike an unsafe pointer, never has to. A borrow always points to an active value, because it can never escape the stack or outlive the value.
 
-Borrows grant **mutability** or read/write access to a value. 
-**Multiple** borrows can be alive at once as long as there is no exclusive borrow alive at the same time.
+A borrow grants **mutability**, or read/write access, to the value. **Multiple** borrows can be alive at once, as long as no exclusive borrow is alive at the same time.
 
-A borrow type is denoted as `&T` where `T` is the type that the borrow points to.
-The `&` operator is used to obtain a borrow to a value:
+A borrow type is written `&T`, where `T` is the type that the borrow points to. The `&` operator borrows a value:
 ```cy
 a := 123
 ref := &a
@@ -5210,7 +5206,7 @@ fn inc(a &int):
     a.* = a.* + 1
 ```
 
-A borrow can not outlive the value it's referencing:
+A borrow cannot outlive the value that it references:
 ```cy
 a := 123
 ref := &a
@@ -5220,11 +5216,16 @@ if true:
     --> error: `ref` can not outlive `b`.
 ```
 
-A borrow stored in a local variable is alive until the last statement of its block that names the variable. When that statement is a loop or an `if`, the borrow lives through all of it. A borrow that is only passed as an argument or used inside an expression ends with its statement. A local whose type has a destructor (a struct that holds a borrow and a managed field, a lambda that captures a borrow) keeps its borrow until the end of the block, where the destructor runs. A statement names the variable when the name is in its code, also in a nested block, a lambda or an interpolation (`'%{r}'`), but not in a comment, in the literal part of a string or after a `.` (`h.r` is a member). The declarations of the top level (functions, types, `const`, `global`, `use`) are not statements of the block for this.
+How long a borrow lives depends on where it is kept:
+* A borrow that is only passed as an argument or used inside an expression ends with its statement.
+* A borrow stored in a local variable lives until the last statement of its block that names the variable. When that statement is a loop or an `if`, the borrow lives through all of it.
+* A local whose type has a destructor keeps its borrow until the end of the block, where the destructor runs. Examples are a struct that holds a borrow and a managed field, and a lambda that captures a borrow.
 
-A local that another live local points into keeps its borrows while that local lives, also after its own last statement: a borrow of it (`hr := &h`), or a value that holds a borrow of a place in it (`g := H{b=&w.x}` keeps `w`). Other locals of the block still end after their last statement. After `&&h` is passed to a function, `h` can hold a borrow of a place in any local, and every local of the block stays while `h` lives.
+A statement names the variable when the name is in its code, also in a nested block, a lambda or an interpolation (`'%{r}'`). A name in a comment, in the literal part of a string or after a `.` (`h.r` is a member) does not count. The declarations of the top level (functions, types, `const`, `global`, `use`) are not statements of the block for this.
 
-The borrow checker goes through a loop body once, with the borrows that the locals hold when the loop begins. So a local declared before a loop can get a borrow of another owner in the loop only when the loop names it nowhere else: the next iteration would begin with the new borrow, and a statement before the assignment could copy it (`q = t`) or read it after the owner changed:
+A local that another live local points into keeps its borrows for as long as that other local lives, even after its own last statement. This is the case for a borrow of the local (`hr := &h`) and for a value that holds a borrow of a place in it (`g := H{b=&w.x}` keeps `w`). Other locals of the block still end after their last statement. After `&&h` is passed to a function, `h` can hold a borrow of a place in any local, so every local of the block stays while `h` lives.
+
+A local declared before a loop can get a borrow of another owner in the loop only when the loop names the local nowhere else. The borrow checker goes through a loop body only once, with the borrows that the locals hold when the loop begins. The next iteration would begin with the new borrow, and a statement before the assignment could copy it (`q = t`) or read it after the owner changed:
 ```cy
 s1 := []str{'a'}
 s2 := []str{'b'}
@@ -5235,11 +5236,27 @@ for 0..2 |i|:
     t = &s2[0]
     --> error: `t` gets a borrow of `s2` in this loop that it did not hold when the loop began, ...
 ```
-The whole message is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again: the next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.' For the same reason the loop can not name the new owner outside the assignment, unless the loop itself borrows it (the list of `for ys |&y|:`): an earlier statement of the next iteration could change it while the local borrows it (`if i == 1: s2 = {...}`, then `if i == 0: t = &s2[0]`). That is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop names `s2` elsewhere: the next iteration could change `s2` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.' A name in a comment, in the literal part of a string or as a field of a literal (`P{hit=1}`) does not count,. A read counts too (`for 0..xs.len() |i|: if xs[i].len() > 3: best = &xs[i]`): the check can not tell it from a change such as `xs[0] << v`. Iterate the list instead (`for xs |&x|: if x.len() > 3: best = x`), or keep the index. A `scope` or `&self` owner that the loop's list borrows (`for self.items |&it|`), and the capture of a loop around it, do not count.
+The whole message is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop uses `t` again: the next iteration would use that borrow before the checker sees it. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.'
 
-A borrow stored in a field (`h.b = &s2[0]`) counts for the local that has the field, a borrow of another field of the owner (`&p.b[0]` after `&p.a[0]`) is a new borrow, and a local that held no borrow when the loop began (`var prev ?&str = none`) gets a new one too (a `for` loop can still carry it, see below). A borrow of an owner the local already held is no new borrow (`for xs |&x|: if x.len() > best.len(): best = x`), and a local that the loop assigns but names nowhere else is read after the loop with both borrows (`for ys |&y|: if y.len() > 1: found = y`).
+For the same reason, the loop cannot name the new owner outside the assignment. An earlier statement of the next iteration could change the owner while the local borrows it (`if i == 1: s2 = {...}`, then `if i == 0: t = &s2[0]`). That error is '`t` gets a borrow of `s2` in this loop that it did not hold when the loop began, and the loop names `s2` elsewhere: the next iteration could change `s2` before the checker sees the borrow. Declare `t` in the loop, or keep an index or a reference (`^T`) instead.'
 
-A `for` loop whose list the new owner is can carry the borrow to the next iteration: the loop borrows the list until it ends, so nothing in the loop changes it. This works when the loop names no other local declared before it that can hold a borrow (one that a statement before the assignment could copy the borrow to), nothing points into the local, and, in a function with a `scope` parameter, the list is that parameter:
+A read of the owner counts as well (`for 0..xs.len() |i|: if xs[i].len() > 3: best = &xs[i]`), because the check cannot tell it from a change such as `xs[0] << v`. Iterate the list instead (`for xs |&x|: if x.len() > 3: best = x`), or keep the index.
+
+The loop can name the owner when the loop itself borrows it (the list of `for ys |&y|:`). The same holds for a `scope` or `&self` owner that the loop's list borrows (`for self.items |&it|`), and for the capture of a loop around it. A name in a comment, in the literal part of a string or as a field of a literal (`P{hit=1}`) never counts, neither for the local nor for the owner.
+
+Whether a borrow in a loop is a new one is decided like this:
+* A borrow stored in a field (`h.b = &s2[0]`) counts for the local that has the field.
+* A borrow of another field of the owner is a new borrow (`&p.b[0]` after `&p.a[0]`).
+* A local that held no borrow when the loop began (`var prev ?&str = none`) gets a new one too. A `for` loop can still carry it, as described below.
+* A borrow of an owner that the local already held is not a new borrow (`for xs |&x|: if x.len() > best.len(): best = x`).
+
+A local that the loop assigns but names nowhere else is read after the loop with both borrows (`for ys |&y|: if y.len() > 1: found = y`).
+
+A `for` loop can carry a borrow to its next iteration when the new owner is the list that it iterates. The loop borrows the list until it ends, so nothing in the loop changes it. This works under these conditions:
+* The loop names no other local declared before it that can hold a borrow. A statement before the assignment could copy the borrow to such a local.
+* Nothing points into the local that carries the borrow.
+* In a function with a `scope` parameter, the list is that parameter.
+
 ```cy
 fn pairs(xs []str):
     var prev ?&str = none
@@ -5248,9 +5265,13 @@ fn pairs(xs []str):
             print('%{p.*} -> %{x.*}')
         prev = x
 ```
-With another such local or parameter in the loop (`keep = prev`, `set(&&w, prev)`) it is the error above, and so is a borrow stored in a field (`h.r = x`) or one that an outer loop carries (the list of an inner loop is borrowed only while the inner loop runs). A `while` loop over the indexes does not borrow the list; there, compare `xs[i-1]` and `xs[i]`. A `break` right after the assignment, on the next line of code in the same block, leaves the loop before its next iteration, so that loop does not count (`hit = &xs[i]`, then `break`); a loop around it still does. A loop over the indexes whose head names the list (`for 0..ys.len() |i|: ... hit = &ys[i]`) does not borrow the list and names the owner outside the assignment: it is the second error above unless a `break` follows the assignment.
+Outside these conditions the rules above apply, so a loop that names the local again is an error. That includes a loop with another such local or parameter (`keep = prev`, `set(&&w, prev)`), a borrow stored in a field (`h.r = x`), and a borrow that an outer loop carries, since the list of an inner loop is borrowed only while the inner loop runs.
 
-A local that holds a borrow can be borrowed again for one statement. The new borrow can not be kept in another local when it conflicts with the one the first local holds:
+A `while` loop over the indexes does not borrow the list. Compare `xs[i-1]` and `xs[i]` there. A loop over the indexes whose head names the list does not borrow it either (`for 0..ys.len() |i|: ... hit = &ys[i]`). It names the owner outside the assignment, so it is the second error above unless a `break` follows the assignment.
+
+A `break` right after the assignment, on the next line of code in the same block, leaves the loop before its next iteration (`hit = &xs[i]`, then `break`). The rules above then do not apply to that loop, but they still apply to a loop around it.
+
+A local that holds a borrow can be borrowed again for one statement. The new borrow cannot be kept in another local when it conflicts with the one that the first local holds:
 ```cy
 type Foo:
     xs []int
@@ -5277,9 +5298,9 @@ fn read(b &^H) -> int:
 h := ^H{n=5}
 print(read(&h))   --> 10
 ```
-An index (`xs[0]`), `.?` and `.!` take only one `.*` on their own: write `lr.*[0]` for a `lr &^[]int`.
+An index (`xs[0]`), `.?` and `.!` take only one `.*` on their own. For `lr &^[]int`, write `lr.*[0]`.
 
-Some dynamic data structure types allow borrowing a reference to an inner element:
+Some dynamic data structures let you borrow an inner element:
 ```cy
 a := Array[int]{1, 2, 3}
 elem := &a[2]
@@ -5288,7 +5309,7 @@ elem.* = 300
 print(a)
 --> {1, 2, 300}
 ```
-The element that `elem` points to can be mutated because the `Array` guarantees that the address remains stable.
+The element that `elem` points to can be mutated because `Array` guarantees that its address remains stable.
 
 ### Exclusive borrows.
 Like borrows, an exclusive borrow also grants **mutability** to a value.

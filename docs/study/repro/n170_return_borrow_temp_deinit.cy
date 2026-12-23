@@ -1,4 +1,5 @@
--- 1이 나와야 한다. `^Q`의 @deinit이 반환할 빌림의 리스트를 비운다
+-- `^Q`의 @deinit이 반환할 빌림의 리스트를 비운다
+-- 고침(2026-12-23, 0.5.14 뒤): 'Cannot change `g.?.xs` while a local borrows ...' panic
 type H:
     with NoCopy
     xs []int

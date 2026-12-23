@@ -2,7 +2,7 @@
 
 진행 중인 일과 다음 할 일만 적는다. 끝난 항목의 원문은 `docs/history/handoff-archive-2026-12.md`(맨 끝 절들이 2026-12-21에
 옮긴 MIR · `s.spawn` · 열린 결함 정리 · Networking 절). 작업 방식 · 릴리스 · 테스트 요령 · 구현 함정은 `docs/dev-notes.md`,
-결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-169, 머리에 열린 항목 현황).
+결정은 `docs/decisions/INDEX.md`, 발견 이슈는 `docs/study/10-findings-register.md`(6절에 N-1 ~ N-173, 머리에 열린 항목 현황).
 
 ## 목표
 
@@ -68,8 +68,8 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
     `src/std/os.zig` `fdGuardFor` · `fdCleanup`(`NtClose`)
   - 시험: `src/test/concurrency/spawn_send_file.cy`. 핸들 누수는 Windows에서 파일을 지울 수 있는지로 본다(`all_closed`)
   - 볼 것: 인자 · 결과로 보내기, 위치 공유, 보낸 쪽 panic 뒤 쓰기, 받은 쪽 panic 뒤 핸들이 닫혀 파일을 지울 수 있는지, 표준 스트림
-- [ ] N-170: `scope h ^H` 함수의 `return &h.xs[qn(^Q{n=1})]`에서 임시나 지역의 `@deinit`이 `h.xs`를 바꾸면 부른 쪽이 해제된 메모리를 읽는다(전부터 있음).
-  재현은 `docs/study/repro/n170_return_borrow_temp_deinit.cy`
+- [ ] N-171 ~ N-173(2026-12-23, N-170 리뷰): `switch`의 `|&x|` 캡처, 관리형 슬라이스 원소의 빌림(`scope` 호출 결과 · 뒤 호출), 옮긴 필드 기록이
+  같은 자리의 다음 지역에 남아 중단. 재현은 `docs/study/repro/`
 - [ ] 람다가 잡은 참조의 `m[k]`: `&&` 메서드가 'Expected parent local.', panic 문구의 자리 이름이 `n.inner.c.inner`로 틀림
 - [ ] 새 `.cy` 시험을 `behavior_test.zig`에 등록하지 않으면 조용히 빠진다(N-147). 목록에 없는 파일을 잡는 검사를 둔다
 - [ ] Data 예제의 다음 후보를 정한다(`table_convert` · `log_stats` · `table_join`은 끝)

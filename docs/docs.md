@@ -5745,6 +5745,8 @@ for h.xs |x|:
   - The temporaries of the statement are released after the record is made, so a `@deinit` of one that changes the place
     (`r := &h.xs[idx(^T{id=1})]`) panics too. In a branch of an `if` or `switch` expression such a temporary is a
     compile error: keep it in a local first.
+  - A `return` of a borrow (`return &h.xs[t.n]` of `scope h ^H`) records the place while the function releases its locals.
+    A later call in the same `return` that could change the place (`return P{p=&h.xs[0], k=f(h)}`) is a compile error.
   - The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
     `if c: r = &h.xs[1]` with `r` declared before the `if` is the compile error '`r` would keep a borrow of a place behind
     a reference past this block, which checks the place only while the block runs. Declare a new local in this block

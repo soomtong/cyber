@@ -1292,12 +1292,29 @@ pub fn reportElseBlockEnd(c: *cy.Chunk, kind: enum { result, option }, node: *as
 
 /// Assumes `expr` is owned or has unmanaged type.
 pub fn semaReturnExpr(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !void {
+    return semaReturnExpr2(c, expr, null, node);
+}
+
+/// `value_start`: `expr` is the value of a `return` of the program, whose hidden locals start there. Null for an error that
+/// leaves the function (`f()!`).
+fn semaReturnExpr2(c: *cy.Chunk, expr: sema.ExprResult, value_start: ?usize, node: *ast.Node) !void {
     _ = try c.ir.pushStmt(.set_ret, node, .{
         .right = expr.ir,
     });
 
     const b = c.procBlock();
-    try sema_local.semaDestructBlock2(c, b);
+    var late: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer late.deinit(c.alloc);
+    if (value_start) |start| {
+        if (c.proc().func != null and expr.type.info.borrow_only) {
+            try cy.sema_alias.holdReturn(c, expr.ir, b.varStart, start, &late);
+        }
+    }
+    if (late.items.len > 0) {
+        try cy.sema_alias.destructBeforeMarks(c, b.varStart, late.items, node);
+    } else {
+        try sema_local.semaDestructBlock2(c, b);
+    }
 
     if (c.proc().func == null) {
         try sema.sema_program_deinit(c);
@@ -1485,10 +1502,10 @@ pub fn semaReturnExprStmt2(c: *cy.Chunk, child: *ast.Node, ret_opt: ?*cy.Type, o
     if (moved_local) |local_id| {
         c.varStack.items[local_id].type = .dead;
         defer c.varStack.items[local_id].type = .local;
-        try semaReturnExpr(c, expr, node);
+        try semaReturnExpr2(c, expr, var_start, node);
     } else {
         expr = try sema_move.semaOwn(c, expr, child);
-        try semaReturnExpr(c, expr, node);
+        try semaReturnExpr2(c, expr, var_start, node);
     }
     try sema_local.popLocals2(c, var_start, false, node);
     return expr.type;

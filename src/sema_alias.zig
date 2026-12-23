@@ -2042,6 +2042,129 @@ fn releaseMayChange(c: *cy.Chunk, local: sema.Local) bool {
     return cy.sema_call.destructMayRunScript(c, local.decl_t, 0);
 }
 
+/// The value `expr` of a `return` borrows places behind a reference (`&h.xs[0]` of `scope h ^H`), which the caller does not
+/// mark while the function runs. The locals and the temporaries of the function are released after the value is computed: the
+/// places are marked first, so that a `@deinit` that changes one panics (N-170). `late` gets the marks of what the value
+/// borrows, for `destructBeforeMarks`: the new ones, and those of the locals that the value copies its borrows from
+/// (`return r`). Another mark ends in the order of the locals: it can be of an object that the function releases.
+/// The hidden locals of the statement start at `stmt_start`.
+pub fn holdReturn(c: *cy.Chunk, expr: *ir.Expr, var_start: usize, stmt_start: usize, late: *std.ArrayListUnmanaged(sema.LocalId)) !void {
+    const saved = c.alias_return;
+    defer c.alias_return = saved;
+    c.alias_return = for (c.varStack.items[var_start..]) |local| {
+        // The caller owns a reference that a function takes.
+        if (local.type == .local and local.inner.local.isParam and local.decl_t.isObjectLike()) continue;
+        if (releaseMayChange(c, local) and !isMark(local)) break .releases;
+    } else .plain;
+    const made_start = c.varStack.items.len;
+    const pending = AliasPending{ .target = cy.NullId, .owner = cy.NullId, .init = expr, .proc = c.semaProcs.items.len, .target_ir = 0 };
+    var places = try keptPlaces(c, pending, c.alias_stmt_created, c.alias_stmt_global_created);
+    defer places.deinit(c.alloc);
+    for (places.items) |place| try checkNoLaterCall(c, place, pending.proc);
+    if (c.alias_return == .plain) return;
+    for (places.items) |place| _ = try holdPlace(c, cy.NullId, place);
+    try holdSliceBuffers(c, pending, c.alias_stmt_slice_created, c.alias_stmt_local_writes);
+    try addMarks(c, made_start, c.varStack.items.len, late);
+    // The object of a trait method call (`return d.at(1)`) was marked by the call (`markTraitReceiver`).
+    if (try traitCallUnder(c, expr) != null) {
+        for (c.varStack.items[stmt_start..made_start], stmt_start..) |local, id| {
+            if (local.type != .local or !isMark(local)) continue;
+            const init = local.inner.local.declIrStart.cast(.declare_local).init orelse continue;
+            if (init.code == .call and init.cast(.call).func == c.sema.borrow_mark_dyn_fn) try late.append(c.alloc, @intCast(id));
+        }
+    }
+    var srcs: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer srcs.deinit(c.alloc);
+    try sourceLocals(c, expr, &srcs);
+    if (srcs.items.len == 0) {
+        // An element of a span that a local holds (`return &s[1]`).
+        if (indexedLocal(c, expr)) |src| try srcs.append(c.alloc, src);
+    }
+    for (srcs.items) |src| {
+        // The marks of the elements of a managed slice (`holdSliceBuffers`) have no holder, only the owner.
+        for (c.alias_holds.items) |hold| {
+            if (hold.owner == cy.NullId or hold.owner != c.varStack.items[src].parent_local) continue;
+            const held = for (c.alias_holders.items) |h| {
+                if (h.first == hold.first) break true;
+            } else false;
+            if (!held) try addMarks(c, hold.first, hold.end, late);
+        }
+        for (c.alias_holders.items) |h| {
+            if (h.holder != src) continue;
+            const end = for (c.alias_holds.items) |hold| {
+                if (hold.first == h.first) break hold.end;
+            } else h.first + 1;
+            try addMarks(c, h.first, end, late);
+        }
+    }
+}
+
+/// The local that holds the span whose element `expr` is (`&s[1]`, `&s[1].name`).
+fn indexedLocal(c: *cy.Chunk, expr: *ir.Expr) ?sema.LocalId {
+    var cur = expr;
+    while (true) {
+        switch (cur.code) {
+            .local => return liveLocalOfIr(c, cur.cast(.local).id),
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .bitcast => cur = cur.cast(.bitcast).expr,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0 or !builtinIndex(c, call.func)) return null;
+                cur = call.args[0];
+            },
+            else => return null,
+        }
+    }
+}
+
+fn addMarks(c: *cy.Chunk, start: usize, end: usize, out: *std.ArrayListUnmanaged(sema.LocalId)) !void {
+    for (c.varStack.items[start..end], start..) |local, id| {
+        if (local.type == .local and isMark(local)) try out.append(c.alloc, @intCast(id));
+    }
+}
+
+/// The `return` whose value is looked at (`holdReturn`).
+pub const ReturnHold = enum {
+    none,
+    /// No release of the function can run a `@deinit` of the program.
+    plain,
+    releases,
+};
+
+/// Destructs the locals of the function from `var_start` up for a `return` of a borrow, from the youngest down, and the marks
+/// `late` after all of them.
+pub fn destructBeforeMarks(c: *cy.Chunk, var_start: usize, late: []const sema.LocalId, node: *ast.Node) !void {
+    var done: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer done.deinit(c.alloc);
+    // Code after the `return` is on other paths, where the locals are alive.
+    defer for (done.items) |id| {
+        c.varStack.items[id].type = .local;
+    };
+    for ([_]bool{ false, true }) |marks| {
+        var i = c.varStack.items.len;
+        while (i > var_start) {
+            i -= 1;
+            if (c.varStack.items[i].type != .local) continue;
+            const is_late = std.mem.indexOfScalar(sema.LocalId, late, @intCast(i)) != null;
+            if (is_late != marks) continue;
+            try cy.sema_local.semaDestructLocal(c, &c.varStack.items[i], node);
+            // The pad of a fiber that is cancelled in a later destructor leaves it out.
+            c.varStack.items[i].type = .dead;
+            try done.append(c.alloc, @intCast(i));
+        }
+    }
+}
+
+fn isMark(local: sema.Local) bool {
+    return local.inner.local.hidden and std.mem.eql(u8, local.name(), "_mark");
+}
+
 /// Temporaries of a statement that are released after the borrows that it keeps are marked.
 pub const KeptTemps = struct {
     start: sema.LocalId,
@@ -2457,6 +2580,9 @@ fn checkNoLaterCall(c: *cy.Chunk, place: BorrowedPlace, proc: usize) !void {
         deinit = deinit orelse e.later_deinit;
     }
     if (found and later) {
+        if (c.alias_return != .none) {
+            return c.reportErrorFmt("`{}` borrows a place behind a reference, and a later call, change or release of a temporary in this `return` could change the place before the caller gets the borrow. Compute what needs it in a statement before the `return`.", &.{v(placeText(c, place.node))}, place.node);
+        }
         if (deinit) |type_| {
             const type_name = try c.sema.allocTypeName(type_);
             defer c.alloc.free(type_name);
@@ -2564,7 +2690,7 @@ const BorrowedPlace = struct {
 fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(BorrowedPlace)) !void {
     switch (expr.code) {
         .address_of => {
-            if (try traitCallUnder(c, expr.cast(.address_of).expr)) |rec| return reportUnheldRef(c, rec);
+            if (try traitCallUnder(c, expr.cast(.address_of).expr)) |rec| return collectUnheld(c, rec);
             // An element of the span that a `scope` call returned (`&hh.items()[0]`): what the call borrows.
             if (tempCallUnder(c, expr.cast(.address_of).expr)) |call| try collectPlaces(c, call, out);
             const ex = expr.type.kind() == .ex_borrow;
@@ -2581,7 +2707,7 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
                 }
             }
             if (try scopeReceiver(c, expr)) |rec| {
-                if (rec.unheld) return reportUnheldRef(c, rec);
+                if (rec.unheld) return collectUnheld(c, rec);
                 if (rec.place) |place| {
                     // A receiver read out of another `scope` call (`hh.elems()[0].tags.span()`): what that call borrows.
                     if (tempCallUnder(c, place)) |call| try collectPlaces(c, call, out);
@@ -2610,6 +2736,21 @@ fn collectPlaces(c: *cy.Chunk, expr: *ir.Expr, out: *std.ArrayListUnmanaged(Borr
             }
         },
         else => {},
+    }
+}
+
+/// `collectPlaces` for a borrow of an object that has no place (`ScopeReceiver.unheld`). A local can not keep it. For a
+/// `return` (`holdReturn`) the object is marked to the end of the statement, by the call of the trait method or here.
+fn collectUnheld(c: *cy.Chunk, rec: ScopeReceiver) !void {
+    switch (c.alias_return) {
+        .none => return reportUnheldRef(c, rec),
+        .plain => {},
+        .releases => {
+            if (rec.trait and !rec.trait_arg) return;
+            const ref = rec.dyn orelse return reportUnheldRef(c, rec);
+            if (!plainPath(c, ref)) return reportUnheldRef(c, rec);
+            _ = try markDyn(c, ref, rec.node, null);
+        },
     }
 }
 

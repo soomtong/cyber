@@ -44,6 +44,10 @@ borrow: the result is not tied to an argument. Call the function by its name.' �
 읽었다(finding N-148). 이제 'Cannot change `g.xs` while a local borrows `h.xs[idx(^T{id=1})]`, ...' panic이다. `if` · `switch` 식의 갈래 안에 있는 그런
 임시는 컴파일 오류다('..., and a temporary `^T` of this statement is released before the local that keeps the borrow is checked: ...'). 임시를 먼저 지역에 담는다.
 
+`scope h ^H` 함수가 빌림을 반환할 때(`return &h.xs[t.n]`) 지역이나 임시의 `@deinit`이 `h.xs`를 바꾸면 부른 쪽이 해제된 메모리를 읽었다(finding N-170). 이제 같은
+panic이다. 같은 `return`의 뒤 호출이 빌린 자리를 바꿀 수 있으면(`return P{p=&h.xs[0], k=f(h)}`) 컴파일 오류다('..., and a later call, change or release of
+a temporary in this `return` could change the place before the caller gets the borrow. ...'). `f(h)`를 앞 문장에서 계산한다.
+
 ## 전역에서 꺼낸 값을 호출 중에 바꾸기 (finding N-149)
 
 전역이나 람다가 잡은 참조의 맵 · 리스트를 제자리에서 바꾸는 호출(`g.m.get_or_put(k, v)`, `G.clear()`) 중에 `hash` · `==` · `@deinit`이 같은 자리를

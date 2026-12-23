@@ -110,6 +110,103 @@ export fn cl_vm_evalx(vm: *cy.VM, uri: C.Bytes, src: C.Bytes, config: C.EvalConf
 
 결과 값은 `fn main() -> T`의 반환, 또는 `persist_main` eval의 마지막 맨 표현식이다(`cyber.h:448-460`). 값은 VM이 소유하고 다음 eval · reset · deinit · `cl_vm_release_result`까지 유효하다(0.4.9). 0.4.2 장이 "마지막 표현식은 값이 아니다"라고 적은 문제(F-52)는 0.4.x에서 두 경로로 정리됐다.
 
+#### 예제로 보기: 최소 호스트와 세션 규칙
+
+위 표의 세 행(뒤 eval의 컴파일 오류, panic, 결과 값)을 파일 하나로 확인한다. 이 장의 C 예제는 모두 완결된 파일이고 다음 명령으로 만든다. `<lib>`는 `zig build lib -Doptimize=ReleaseSafe --prefix <lib>`의 산출물이다.
+
+```sh
+zig cc -O1 -o x08_host_min x08_host_min.c -I<lib>/include <lib>/lib/libcyber.a
+```
+
+`examples/libcyber/*.c`의 머리 주석은 "any C compiler"라고 적지만, 이 절을 돌린 Linux x86_64의 `libcyber.a`를 `gcc`로 링크하면 'undefined reference to `__zig_probe_stack`'로 실패했다. 그 심볼은 Zig의 compiler_rt에 있고 `zig cc`는 그것을 스스로 링크한다.
+
+```c
+// x08_host_min.c
+#include <stdio.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "cyber.h"
+
+static void printer(CLThread* t, CLBytes s) {
+    (void)t;
+    fwrite(s.ptr, 1, s.len, stdout);
+}
+
+static void turn(CLVM* vm, CLEvalConfig cfg, char* src) {
+    CLEvalResult res;
+    CLResultCode code = cl_vm_evalx(vm, CL_BYTES("main"), CL_BYTES(src), cfg, &res);
+    CLBytes name = clResultName(code);
+    printf("[%.*s] ", (int)name.len, name.ptr);
+    if (code == CL_SUCCESS) {
+        if (res.res_t == CL_TYPE_I64) {
+            printf("value = %lld\n", (long long)*(int64_t*)res.res);
+        } else {
+            printf("%s\n", res.res_t == CL_TYPE_VOID ? "no value" : "a value of another type");
+        }
+    } else if (code == CL_ERROR_COMPILE) {
+        CLCompileError e;
+        cl_vm_compile_error(vm, &e);
+        printf("%u:%u+%u %.*s\n", e.line + 1, e.col + 1, e.len, (int)e.msg.len, e.msg.ptr);
+    } else {
+        CLBytes s = cl_thread_panic_summary(cl_vm_main_thread(vm));
+        printf("%.*s", (int)s.len, s.ptr);
+        cl_vm_freeb(vm, s);
+    }
+}
+
+int main(void) {
+    CLVM* vm = cl_vm_init();
+    if (vm == NULL) return 1;
+    cl_vm_set_printer(vm, printer);
+    CLEvalConfig cfg = clDefaultEvalConfig();
+    cfg.persist_main = true;
+
+    turn(vm, cfg, "x := 40\nfn twice(n int) -> int:\n    return n * 2\n");
+    turn(vm, cfg, "x + 2");                      // a bare last expression is the value
+    turn(vm, cfg, "y := x\nprint(x.length)\n");  // a compile error keeps the session
+    turn(vm, cfg, "x\n");
+    turn(vm, cfg, "x = 7\npanic('boom')\n");     // a panic drops the locals
+    turn(vm, cfg, "x\n");
+    turn(vm, cfg, "twice(21)\n");                // and keeps the declarations
+    cl_vm_release_result(vm);
+    printf("live objects: %zu\n", cl_thread_count_objects(cl_vm_main_thread(vm)));
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+[Success] no value
+[Success] value = 42
+[CompileError] 2:9+6 Field `length` does not exist in `int`.
+[Success] value = 40
+[PanicError] panic: boom
+
+main:2:1 main:
+panic('boom')
+^
+[CompileError] 1:1+1 Undeclared variable `x`.
+[Success] value = 42
+live objects: 0
+exit=0
+```
+
+턴마다 상태가 이렇게 움직인다.
+
+| 턴 | 결과 | 지역 `x` | 함수 `twice` |
+|---|---|---|---|
+| 1 `x := 40`, `fn twice` | Success | 40, `copyMainLocalSaves`가 VM 버퍼로 옮김 | 등록 |
+| 2 `x + 2` | 값 42 | 40 | |
+| 3 `y := x`, `x.length` | 컴파일 오류, 실행 전 | 40 | |
+| 4 `x` | 값 40 | 40 | |
+| 5 `x = 7`, `panic` | panic, `x = 7`은 실행됨 | 없음 | 남음 |
+| 6 `x` | 'Undeclared variable `x`.' | 없음 | 남음 |
+| 7 `twice(21)` | 값 42 | 없음 | 남음 |
+
+3턴과 5턴의 차이가 세션 규칙의 뼈대다. 3턴은 `y := x`가 앞줄에 있어도 아무것도 실행되지 않았다. 컴파일이 eval 전체에 대해 먼저 끝나므로 "반쯤 실행된 컴파일 오류"가 없다. 5턴은 이미 돌던 프로그램의 실패이고 힙이 통째로 비워지므로, 40으로 되돌리지 않고 변수를 없앤다. 실패한 턴을 트랜잭션처럼 되감는 설계(앞 값의 복사본을 두고 panic에 복원)도 가능하지만 턴마다 지역이 가리키는 힙까지 복사해야 한다.
+
+C 쪽에서 볼 것은 셋이다. `CLCompileError`의 `line` · `col`은 0부터라 사람에게 보일 때 1을 더한다. `clResultName`의 문자열과 `CLCompileError.msg`는 빌린 것이고, `cl_thread_panic_summary`는 호스트가 `cl_vm_freeb`로 놓는다. 결과 값의 타입은 `res_t`로만 알 수 있다. 태그 없는 슬롯이라 `CL_TYPE_I64`인지 보지 않고 `*(int64_t*)res.res`를 읽으면 `str`의 포인터를 정수로 읽게 된다.
+
 ### 4.3 호스트 함수: `#[bind]`에서 `CALL_HOST`까지
 
 경로는 0.4.2와 같은 골격이고, 세 곳이 바뀌었다(인자 읽기 순서, 오류 집합 검사, 할당 실패 표시). 0.5.12부터 바이트코드는 트리 IR에서 바로 나오지 않고 MIR을 거친다(04장). 호출 명령을 내는 자리가 옛 `bc_gen.zig`(0.5.13에서 삭제)에서 `mir_bc.zig`의 `genCall`과 방출기 `bc_emit.zig`로 옮겨 갔을 뿐 나오는 명령과 VM 쪽은 같다.
@@ -187,6 +284,159 @@ pub fn push_chk_err_set_dyn_reg(c: *Chunk, ret: Reg, ret_t: *cy.Type, node: *ast
 
 이 검사의 계보는 타입 없는 쪽에서 온 값을 정적 타입 쪽 경계에서 런타임 검사로 지키는 연구들이다. Findler · Felleisen("Contracts for Higher-Order Functions", ICFP 2002)은 함수 값의 contract는 그 자리에서 검사할 수 없으므로 함수를 검사하는 wrapper로 감싸야 한다는 것을 보였고, Siek · Taha("Gradual Typing for Functional Languages", Scheme and Functional Programming Workshop 2006)는 한 언어 안에서 dynamic 타입 `?`와 정적 타입이 만나는 자리에 컴파일러가 cast를 넣는 체계를 정식화했다. Cyber의 경우는 `?` 타입이 있는 gradual typing이 아니다. 타입 없는 외부 구성 요소(C 호스트)가 준 값을 선언된 타입에 맞춰 보는 경계 contract 쪽이고, 검사하는 것도 타입 전체가 아니라 error set의 소속 하나다. 0.5.10까지 검사는 직접 호출에만 있었다. 함수 값 · trait를 거친 호출에는 `chk_err_set`이 생성되지 않아(옛 `bc_gen.zig`의 조건이 `expr.func.type == .hostFunc`인 직접 호출 경로뿐), Findler · Felleisen이 다룬 higher-order 경우, 곧 값이 된 함수가 경계 검사를 벗어나는 경우가 그대로 구멍이었다. 집합 밖 이름이 `else` 없는 `switch`에 닿으면 Zig 안전 검사 'integer does not fit in destination type'으로 호스트 프로세스가 abort했다(10장 O-15, 0.5.10 판 E6의 기록). 0.5.11이 이것을 닫았다(`docs/releases/0.5.11.md` "함수 값으로 부른 `#[bind]`의 error set 검사"). 해법은 Findler · Felleisen식 wrapper(함수를 값으로 만들 때 검사하는 thunk로 감싸기)가 아니라 호출 자리를 넓히는 쪽이다. 간접 호출의 서명이 닫힌 집합을 돌려주면 피호출자가 무엇이든 호출 뒤에 검사한다. 정적 타입 언어라 함수 값의 서명에 집합이 실려 있어 가능한 선택이고, 값마다 wrapper를 할당하지 않는 대신 Cyber 함수를 가리키는 함수 값 호출도 검사 명령 하나를 치른다. panic 문구는 피호출자를 모르므로 이름 없이 'A native function called through a function value or a trait returned `error.Gone`, which is not in `host.Err`.'다(`src/vm.zig:1620-1632`). `docs/docs.md`("`#[bind]` hooks.")도 이 문구로 바뀌었다. 6절 실험 E6이 0.5.13의 결과를 보인다.
 
+#### 예제로 보기: 인자의 소유와 검사 없는 경계
+
+"값으로 받은 `str`은 피호출자가 놓는다"와 "타입 검사가 없다"가 어겨질 때 무엇이 보이는지를 일부러 틀린 함수 둘(`size_leak`, `wrong`)로 본다.
+
+```c
+// x08_host_bind.c
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "cyber.h"
+
+// `cyber.h` has no struct for `[&]T`. A span is two words, and `cl_thread_param` reads them by size.
+typedef struct IntSpan {
+    int64_t* ptr;
+    uint64_t len;
+} IntSpan;
+
+// Borrows the elements: a `[&]int` parameter is not released here.
+static CLRet total(CLThread* t) {
+    int64_t* ret = cl_thread_ret(t, sizeof(int64_t));
+    IntSpan xs = *(IntSpan*)cl_thread_param(t, sizeof(IntSpan));
+    int64_t sum = 0;
+    for (uint64_t i = 0; i < xs.len; i++) sum += xs.ptr[i];
+    *ret = sum;
+    return CL_RET_OK;
+}
+
+// Owns `s`: a by-value `str` belongs to the callee.
+static CLRet size_of(CLThread* t) {
+    int64_t* ret = cl_thread_ret(t, sizeof(int64_t));
+    CLstr s = cl_thread_str(t);
+    *ret = (int64_t)cl_str_bytes(s).len;
+    cl_str_deinit(t, &s);
+    return CL_RET_OK;
+}
+
+// The same function without the release.
+static CLRet size_leak(CLThread* t) {
+    int64_t* ret = cl_thread_ret(t, sizeof(int64_t));
+    CLstr s = cl_thread_str(t);
+    *ret = (int64_t)cl_str_bytes(s).len;
+    return CL_RET_OK;
+}
+
+// Declared `(ratio float) -> int` but read as an `int`: the bits of the float come through unchecked.
+static CLRet wrong(CLThread* t) {
+    int64_t* ret = cl_thread_ret(t, sizeof(int64_t));
+    *ret = cl_thread_int(t);
+    return CL_RET_OK;
+}
+
+// A host function fails the script, not the process.
+static CLRet refuse(CLThread* t) {
+    cl_thread_ret(t, 0);
+    return cl_thread_ret_panic(t, CL_BYTES("host.refuse: not today"));
+}
+
+static bool loader(CLVM* vm, CLSym* mod, CLBytes uri, CLLoaderResult* out) {
+    if (uri.len != 4 || memcmp(uri.ptr, "host", 4) != 0) return cl_default_loader(vm, mod, uri, out);
+    cl_mod_add_func(mod, CL_BYTES("total"), CL_BIND_FUNC(total));
+    cl_mod_add_func(mod, CL_BYTES("size_of"), CL_BIND_FUNC(size_of));
+    cl_mod_add_func(mod, CL_BYTES("size_leak"), CL_BIND_FUNC(size_leak));
+    cl_mod_add_func(mod, CL_BYTES("wrong"), CL_BIND_FUNC(wrong));
+    cl_mod_add_func(mod, CL_BYTES("refuse"), CL_BIND_FUNC(refuse));
+    out->src = CL_BYTES(
+        "#[bind] fn total(xs [&]int) -> int\n"
+        "#[bind] fn size_of(s str) -> int\n"
+        "#[bind] fn size_leak(s str) -> int\n"
+        "#[bind] fn wrong(ratio float) -> int\n"
+        "#[bind] fn refuse()\n"
+        "fn mean(xs [&]int) -> float:\n"
+        "    return float(total(xs)) / float(xs.len())\n");
+    out->manage_src = false;
+    return true;
+}
+
+static void printer(CLThread* t, CLBytes s) {
+    (void)t;
+    fwrite(s.ptr, 1, s.len, stdout);
+}
+
+static void run(CLVM* vm, char* src) {
+    CLEvalResult res;
+    if (cl_vm_eval(vm, CL_BYTES(src), &res) != CL_SUCCESS) {
+        CLBytes s = cl_vm_error_summary(vm);
+        printf("%.*s", (int)s.len, s.ptr);
+        cl_vm_freeb(vm, s);
+    }
+    cl_vm_release_result(vm);
+    printf("-- live objects: %zu\n", cl_thread_count_objects(cl_vm_main_thread(vm)));
+}
+
+int main(void) {
+    CLVM* vm = cl_vm_init();
+    if (vm == NULL) return 1;
+    cl_vm_set_printer(vm, printer);
+    cl_vm_set_loader(vm, loader);
+
+    run(vm, "use host\nxs := []int{1, 2, 4}\nprint(host.total(xs))\nprint(host.mean(xs))\n");
+    run(vm, "use host\nn := 3\nprint(host.size_of('item %{n}'))\n");
+    run(vm, "use host\nprint(host.wrong(1.0))\n");
+    run(vm, "use host\nhost.refuse()\n");
+    run(vm, "use host\nprint(host.total('abc'))\n");
+    run(vm, "#[bind] fn total(xs [&]int) -> int\nprint(total({1}))\n");
+    run(vm, "use host\nn := 3\nprint(host.size_leak('item %{n}'))\n");
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+7
+2.3333333333333335
+-- live objects: 0
+6
+-- live objects: 0
+4607182418800017408
+-- live objects: 0
+panic: host.refuse: not today
+
+eval:2:1 main:
+host.refuse()
+^
+-- live objects: 0
+CompileError: Expected argument `[&]int`, found `str`, when calling `fn total([&]int) -> int`.
+
+eval:2:18:
+print(host.total('abc'))
+                 ^~~~~
+-- live objects: 0
+CompileError: Host func `total` failed to load.
+
+eval:1:1:
+#[bind] fn total(xs [&]int) -> int
+^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+-- live objects: 0
+6
+panic: Reference cycle: 1 heap object is still alive after the program ended: `StrBuffer` x1. A cycle of `^T` references keeps it alive, and its `@deinit` did not run. Point back to a parent with an index or a key instead of a `^T`.
+
+-- live objects: 0
+exit=0
+```
+
+순서대로 읽는다.
+
+- `total(xs)`: `[]int`를 `[&]int` 매개변수에 넘기면 컴파일러가 span을 빌려 준다. 호스트가 받는 것은 `{ptr, len}` 두 워드이고 놓을 것이 없다. `cyber.h`에는 이 두 워드의 구조체도 접근자도 없다. `cl_thread_slice`는 값으로 받는 `[]T`(네 워드 `CLSlice`)용이라, span에 쓰면 `ptr` 자리에서 길이를 읽는다. 이 예제의 첫 판이 그렇게 썼다가 segfault(종료 139)로 끝났다. `src/std/*.zig`의 Zig 바인딩은 `t.param(cy.heap.Span)`을 쓰지만 C 호스트는 구조체를 직접 선언해야 한다.
+- `mean`은 `#[bind]` 선언과 같은 모듈 소스에 쓴 보통 Cyber 함수다. 호스트는 C로 최소한만 묶고 나머지를 Cyber로 얹을 수 있다.
+- `wrong(1.0)`의 `4607182418800017408`은 `0x3FF0000000000000`, 곧 `1.0`의 IEEE 754 비트다. 선언은 `float`인데 C가 `cl_thread_int`로 읽었고 어느 쪽도 불평하지 않는다. Lua라면 `lua_tointeger`가 태그를 보고 1로 변환한다.
+- 반대 방향의 검사는 있다. 스크립트가 `host.total('abc')`를 쓰면 `#[bind]` 선언에 대한 보통 타입 검사가 컴파일 오류를 낸다. 경계에서 검사되는 것은 스크립트와 선언의 일치이고, 선언과 C의 일치가 아니다.
+- main에 쓴 `#[bind] fn total`은 'Host func `total` failed to load.'다. 같은 이름의 C 함수가 등록돼 있어도 `host` chunk의 표에 있을 뿐이고 main chunk의 표는 비어 있다(위 "호스트 함수 표는 선언된 chunk의 것이다").
+- `size_leak`은 값 `6`을 제대로 돌려준 뒤 eval이 panic으로 끝난다. 문구는 `^T` 순환을 말하지만 원인은 C 쪽의 빠진 `cl_str_deinit`이다. `checkCycles`(`src/vm.zig:709`)는 "프로그램이 끝났는데 객체가 남았다"만 알고, 순환과 호스트의 누수를 구별하지 못한다. 그 검사는 `persist_main`이나 `single_run`에서는 돌지 않으므로(같은 함수의 첫 줄, 코드 판독) 세션 호스트의 같은 실수는 조용히 쌓인다. 호스트 함수의 시험을 `persist_main` 없는 VM에서 한 번 돌리는 것이 이 누수를 찾는 값싼 방법이다.
+
 ### 4.4 모듈 로더와 허용 표
 
 모듈은 두 콜백으로 들어온다. resolver(`CLResolverFn`)는 `use`마다 불리고 가져오는 쪽 `curUri`와 지정자 `uri`를 받아 해석된 uri를 돌려준다. loader(`CLModuleLoaderFn`)는 해석된 uri의 모듈이 처음 올라올 때 한 번 불려 소스와 호스트 함수 표를 채운다. 라이브러리 기본 loader는 24개 모듈을 안다(0.5.10은 15개. 0.5.11이 `encoding`부터 아홉을 더했다).
@@ -248,6 +498,89 @@ resolver가 거부한 `use`의 컴파일 오류에는 위치가 없다(`has_loc 
 
 - 같은 주소 공간. deny 옵션은 스크립트가 표준 라이브러리의 버그(예: 런타임 안쪽의 `catch fatal()`, `project_capi_alloc_failure.md` "남은 것")를 밟아 호스트를 죽이는 것을 막지 못한다. Wasmtime의 선형 메모리처럼 하드웨어 경계를 쓰지 않는 이상, 안전은 언어 검사와 런타임 구현의 정확성에 그대로 기대고 있다.
 
+#### 예제로 보기: 세 deny가 가르는 선
+
+같은 소스를 옵션을 모두 끈 채와 모두 켠 채 컴파일만 해서, 무엇이 막히고 무엇이 그대로인지 나란히 본다. E4가 거부 쪽만 보였다면 여기서는 통과하는 쪽이 요점이다.
+
+```c
+// x08_host_deny.c
+#include <stdio.h>
+#include <string.h>
+#include <stdbool.h>
+#include "cyber.h"
+
+typedef struct Case { const char* name; char* src; } Case;
+
+static Case cases[] = {
+    {"list index", "xs := []int{1, 2}\nxs[0] = 5\n"},
+    {"^int", "p := ^3\np.* += 1\n"},
+    {"[]int slice", "xs := []int{1, 2}\ns := xs[1..]\n"},
+    {"alloc(int)", "p := alloc(int)\nfree(p)\n"},
+    {"infer from call", "xs := []int{1, 2}\np := xs[..].ptr\n"},
+    {"fiber", "fn f():\n    pass\nfb := fiber f()\n_ = fb.resume()\n"},
+    {"spawn", "fn f() -> int:\n    return 1\nfut := spawn f()\n"},
+    {"extern unused", "use c\n#[extern] fn getpid() -> i32\n"},
+    {"use math", "use math\n_ = math.sqrt(2.0)\n"},
+};
+
+// Compiles only. `cl_vm_compile` resets the VM first, so the cases do not see each other.
+static void check(CLVM* vm, char* src, CLCompileConfig cfg, char* out, size_t cap) {
+    if (cl_vm_compile(vm, CL_BYTES("main"), CL_BYTES(src), cfg) == CL_SUCCESS) {
+        snprintf(out, cap, "ok");
+        return;
+    }
+    CLCompileError e;
+    cl_vm_compile_error(vm, &e);
+    snprintf(out, cap, "%u:%u %.*s", e.line + 1, e.col + 1, (int)e.msg.len, e.msg.ptr);
+}
+
+int main(void) {
+    CLVM* vm = cl_vm_init();
+    if (vm == NULL) return 1;
+    CLCompileConfig open = clDefaultCompileConfig();
+    CLCompileConfig shut = open;
+    shut.deny_raw_ptrs = true;
+    shut.deny_spawn = true;
+    shut.deny_ffi = true;
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        char a[512], b[512];
+        check(vm, cases[i].src, open, a, sizeof a);
+        check(vm, cases[i].src, shut, b, sizeof b);
+        printf("%-16s open: %s\n%-16s shut: %s\n", cases[i].name, a, "", b);
+    }
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+list index       open: ok
+                 shut: ok
+^int             open: ok
+                 shut: ok
+[]int slice      open: ok
+                 shut: ok
+alloc(int)       open: ok
+                 shut: 1:6 Raw pointer type `Ptr[int]` is not allowed. The host disabled raw pointers for this script (`deny_raw_ptrs`).
+infer from call  open: ok
+                 shut: 2:6 Raw pointer type `Ptr[int]` is not allowed. The host disabled raw pointers for this script (`deny_raw_ptrs`).
+fiber            open: ok
+                 shut: ok
+spawn            open: ok
+                 shut: 3:8 `spawn` is not allowed. The host disabled threads for this script (`deny_spawn`). Use `fiber` or a `scope` block for concurrent work.
+extern unused    open: ok
+                 shut: 1:1 The module `c` is not allowed. The host disabled C FFI for this script (`deny_ffi`).
+use math         open: ok
+                 shut: ok
+exit=0
+```
+
+- 위의 세 줄은 메모리를 가리키는 값을 쓰지만 막히지 않는다. `xs[0] = 5`는 bounds 검사가 있는 명령이고 `^int` · `[]int`는 refcount가 붙은 안전한 참조다. 막는 기준이 "포인터처럼 보이는 일"이 아니라 식의 결과 타입이 `Ptr[T]`인가(`check_raw_ptr`, `src/sema_expr.zig:978`)라서 이 구분이 저절로 나온다.
+- `xs[..].ptr`에는 `Ptr`라는 글자가 없다. 그래도 필드의 타입이 `Ptr[int]`라 걸린다. 소스 텍스트를 훑는 필터라면 놓치는 꼴이다.
+- `fiber`는 통과하고 `spawn`만 막힌다. 한도와 호스트 함수가 기대하는 것은 "eval의 스레드 하나"이고 fiber는 그 스레드 안에서 돈다.
+- `extern unused`는 한 번도 부르지 않는 선언인데도 오류다. 여기서는 앞줄의 `use c`가 먼저 걸렸다. `use c`를 빼면 옵션을 끈 쪽은 'An `#[extern]` function needs the `c` module. Add `use c`.', 켠 쪽은 '`#[extern]` is not allowed. ...'가 된다.
+- `use math`는 그 안에서 `c`를 가져오고 extern을 선언하지만 통과한다. 표준 모듈은 `isBuiltinModuleNode`로 면제된다. 이 면제가 이 모델에서 신뢰하는 코드의 범위 전체다.
+
 ### 4.6 컴파일 오류의 구조화와 오류 복구
 
 0.4.5(F-52)가 요약 문자열에서 ANSI 색을 빼고(`cl_vm_set_error_color`로 켬) `CLCompileError {kind, msg, uri, has_loc, line, col, len}`(`cl_vm_compile_error`)을 더했다. 0.4.10이 LSP를 위해 `cl_vm_set_error_recovery`와 `CLReport`(범위, 바이트 오프셋, note 사슬) · `cl_vm_compile_report_count/report/report_note`를 더했고, 0.5.7이 `CLReport`에 quick fix(`fix_pos` · `fix_end_pos` · `fix_text` · `fix_title`)를 붙였다. 0.4.2 장이 "오류 복구 없음(F-78)"이라 적은 것은 0.4.10 ~ 0.4.16에 걸쳐 바뀌었다. 기본은 여전히 꺼져 있어 CLI와 기본 임베딩은 첫 오류에서 멈추고, 켜면 본문을 실패한 문장 없이 다시 검사한다(본문당 최대 10번, 선언 오류는 건너뛰고 다음 선언, `cyber.h:741-752`).
@@ -273,6 +606,107 @@ fuel과 interrupt가 같은 검사점을 쓰는 것은 Wasmtime의 fuel/epoch과
 `cl_vm_add_cleanup`은 RAII의 소멸자가 panic sweep에서 불리지 않는 문제를 호스트 쪽 표로 보완한다. Cyber의 panic은 C++ 예외나 Rust의 기본 panic(소멸자 실행), Go의 panic(defer 실행)처럼 unwind하지 않고 스레드 힙을 통째로 sweep한다(05장 3.6절). 가까운 선례는 Erlang process의 종료다. process가 죽으면 그 heap은 객체별 정리 없이 한 번에 버려지고, 바깥 자원(port)은 process에 묶인 소유 관계로 닫힌다. Cyber에는 그 묶음이 없어서 호스트 자원(열린 파일, 자식 프로세스)이 샜고, `cl_vm_add_cleanup`의 표가 그 역할을 한다. 0.4.21은 `os.File` · 디렉터리 · `os.cmd` 프로세스에 이 정리를 붙였다(F-209 · F-210). `cl_vm_add_cleanup`의 표는 VM에 하나라 main 스레드의 sweep에서만 돌았고, spawn 스레드가 panic하면 그 스레드가 연 자원은 VM이 끝날 때까지 남았다. 0.5.13의 `cl_thread_add_cleanup(t, fn, ctx)`은 등록에 스레드를 적어 그 스레드의 panic에서도 돌게 하고, 표준 모듈의 `os.Process`가 이것으로 옮겨 갔다(`src/std/os.zig:1079`). 스레드가 정상으로 끝날 때 남은 등록은 `cl_vm_add_cleanup`의 것처럼 VM에 남는다.
 
 0.5.13은 C 콜백(C가 부른 본문 있는 `#[extern]` 함수) 안의 정지도 정의했다. C 프레임은 되감을 수 없으므로 콜백 안에서 eval이 멈추면(`cl_vm_interrupt`, fuel) 콜백은 C에 0을 돌려주고 C는 그 값으로 계속 돌며, C 함수가 돌아온 뒤 `CALL_HOST`가 결과를 쓰기 전에 eval을 멈춘다. 콜백 안의 panic은 보고를 찍고 프로세스를 종료 코드 1로 끝낸다(임베딩 호스트도 프로세스가 끝난다, `cyber.h:583-585`). 이것은 FFI를 켠 빌드에서만 닿는 경로이고, `deny_ffi`를 켠 호스트의 스크립트는 `#[extern]`을 선언할 수 없어 닿지 않는다(`docs/releases/0.5.13.md` "FFI", cli 시험 "A stop in a C callback returns zeroes to C and stops the eval when the C call returns."의 회귀 시험 확인. 이 장에서 따로 실행하지 않았다).
+
+#### 예제로 보기: 한도는 무엇을 세는가
+
+네 한도가 모두 "멈춘다"는 것은 E5가 보였다. 여기서는 어디서 멈추는지를 센다. 스크립트가 마지막으로 찍은 수가 멈춘 자리다.
+
+```c
+// x08_host_limits.c
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "cyber.h"
+
+// The last number that the script printed.
+static char last[32];
+
+static void printer(CLThread* t, CLBytes s) {
+    (void)t;
+    if (s.len > 0 && s.ptr[0] != '\n') snprintf(last, sizeof last, "%.*s", (int)s.len, s.ptr);
+}
+
+static void run(CLVM* vm, const char* label, char* src) {
+    CLEvalResult res;
+    strcpy(last, "-");
+    CLResultCode code = cl_vm_eval(vm, CL_BYTES(src), &res);
+    CLBytes name = clResultName(code);
+    printf("%-23s %-14.*s last print: %s", label, (int)name.len, name.ptr, last);
+    if (code != CL_SUCCESS) {
+        CLBytes s = cl_thread_panic_summary(cl_vm_main_thread(vm));
+        char* end = memchr(s.ptr, '\n', s.len);
+        printf("  [%.*s]", (int)(end ? (size_t)(end - s.ptr) : s.len), s.ptr);
+        cl_vm_freeb(vm, s);
+    }
+    printf("\n");
+}
+
+int main(void) {
+    CLVM* vm = cl_vm_init();
+    if (vm == NULL) return 1;
+    cl_vm_set_printer(vm, printer);
+    char* count = "i := 0\nwhile true:\n    i += 1\n    if i % 100 == 0:\n        print(i)\n";
+    char* call = "fn step(n int) -> int:\n    return n + 1\ni := 0\nwhile true:\n    i = step(i)\n    if i % 100 == 0:\n        print(i)\n";
+    char* rec = "fn depth(n int) -> int:\n    if n == 0:\n        return 0\n    return depth(n - 1) + 1\ni := 0\nwhile true:\n    i += 1\n    _ = depth(10)\n    if i % 100 == 0:\n        print(i)\n";
+    char* deep = "fn down(n int) -> int:\n    if n % 1000 == 0:\n        print(n)\n    return down(n + 1) + 1\nprint(down(1))\n";
+    char* grow = "xs := []str{}\nfor 1..1_000_000 |i|:\n    xs.append('item'.repeat(256))\n    if i % 1000 == 0:\n        print(i)\n";
+
+    run(vm, "first eval", "print(1)\n");
+    cl_vm_set_fuel(vm, 10000);
+    run(vm, "fuel 10000, loop", count);
+    run(vm, "fuel 10000, again", count);
+    run(vm, "fuel 10000, small call", call);
+    run(vm, "fuel 10000, depth(10)", rec);
+    run(vm, "fuel 10000, straight", "x := 1\nprint(x + 1)\n");
+    cl_vm_set_fuel(vm, 0);
+
+    cl_vm_set_stack_limit(vm, 256 * 1024);
+    run(vm, "stack 256 KiB", deep);
+    cl_vm_set_stack_limit(vm, 512 * 1024);
+    run(vm, "stack 512 KiB", deep);
+
+    size_t before = cl_vm_memory_used(vm);
+    cl_vm_set_memory_limit(vm, (int64_t)(before + 4 * 1024 * 1024));
+    run(vm, "memory used + 4 MiB", grow);
+    cl_vm_set_memory_limit(vm, (int64_t)(before + 8 * 1024 * 1024));
+    run(vm, "memory used + 8 MiB", grow);
+    run(vm, "after the limits", "print('ok')\n");
+    printf("live objects: %zu\n", cl_thread_count_objects(cl_vm_main_thread(vm)));
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+first eval              Success        last print: 1
+fuel 10000, loop        InterruptError last print: 10000  [panic: Out of fuel.]
+fuel 10000, again       InterruptError last print: 10000  [panic: Out of fuel.]
+fuel 10000, small call  InterruptError last print: 10000  [panic: Out of fuel.]
+fuel 10000, depth(10)   InterruptError last print: 1600  [panic: Out of fuel.]
+fuel 10000, straight    Success        last print: 2
+stack 256 KiB           PanicError     last print: 8000  [panic: Stack overflow. The stack limit is 262144 bytes.]
+stack 512 KiB           PanicError     last print: 16000  [panic: Stack overflow. The stack limit is 524288 bytes.]
+memory used + 4 MiB     PanicError     last print: 3000  [panic: OutOfMemory]
+memory used + 8 MiB     PanicError     last print: 7000  [panic: OutOfMemory]
+after the limits        Success        last print: ok
+live objects: 0
+exit=0
+```
+
+fuel. 두 번 돌려도 같은 자리에서 멈춘다. 벽시계 한도로는 얻을 수 없는 성질이고, 실패를 재현할 수 있게 한다. 다만 세는 단위는 소스의 호출이 아니라 바이트코드의 `CALL` 계열 명령과 뒤로 가는 `JUMP`다.
+
+| 스크립트 | 한 바퀴의 checkpoint | 10,000에서 멈춘 바퀴 |
+|---|---|---|
+| 빈 증가 루프 | back edge 1 | 10,000 |
+| `step(i)`를 부르는 루프 | back edge 1. `step`은 inline되어 `CALL`이 없다 | 10,000 |
+| `depth(10)`을 부르는 루프 | back edge 1 + 실제 `CALL` 5 | 1,600과 1,699 사이 |
+
+`depth(10)`은 소스로는 호출 열한 번이지만 `inline_policy.zig`가 재귀를 한 겹씩 펼쳐 실제 `CALL`은 다섯이다(1,600대라는 값이 바퀴당 6과 맞는다. `cyber compile` 덤프에도 `depth` 본문 안의 `depth` 호출이 두 겹에 하나만 남는다). `print`가 내려가는 `CALL_HOST`는 checkpoint가 아니라서 출력 횟수도 세지 않는다. 그래서 fuel은 한 빌드 안에서는 결정적이지만 릴리스 사이에서는 아니다. inline 한도가 바뀌면 같은 스크립트의 소비량이 바뀐다. 호스트가 fuel을 과금이나 계약의 단위로 쓰면 안 되고, 폭주를 끊는 넉넉한 상한으로만 써야 하는 이유다. Wasmtime의 fuel은 모듈에 적힌 wasm 명령을 기준으로 세므로 소스 언어 컴파일러의 inline이 이미 끝난 뒤의 단위다.
+
+스택. 상한을 두 배로 하면 깊이가 두 배다(8,000대에서 16,000대). `CHK_STK`가 프레임 크기를 더한 주소를 `stack_end`와 비교할 뿐이고, 기계 스택이 아니라 VM 스택이라 호스트의 C 스택 크기와 무관하다. fuel만으로는 이 재귀를 상한 근처에서 끊을 수 없으므로 둘 다 필요하다.
+
+메모리. 문자열 하나가 1 KiB인데 4 MiB에서 3,000개대, 8 MiB에서 7,000개대에 멈춘다. 상한은 문자열 본문의 합이 아니라 VM이 할당자에서 가져온 바이트 전체(객체 머리, 자라는 `[]str`의 버퍼 포함)에 걸리므로 4,096개와 8,192개보다 일찍 멈춘다. 검사 자리는 `Heap.reserve`와 스택 증가 둘뿐이다(`src/mem_account.zig` 머리 주석). 마지막 두 줄이 뒤처리다. 한도에 여덟 번 걸린 VM이 다음 eval을 받고 살아 있는 객체는 0이다.
 
 ### 4.8 호스트 대기: `CL_AWAIT`와 timer
 
@@ -324,6 +758,158 @@ Cyber 소스와 Zig의 나눔은 성능 측정으로 정한다. 표준 모듈의
 임베딩 호스트도 `cl_mod_lazy_bodies(mod)`(`src/lib.zig:937-940`)로 자기 모듈에 같은 규칙을 쓸 수 있다. 실험 E8은 그 의미론적 대가를 보인다: 지연 모듈은 닿지 않은 본문의 타입 오류를 보고하지 않는다. 컴파일이 성공하는 프로그램의 집합이 모듈 적재 방식에 따라 달라지는 것이고, 이것은 C++ 템플릿의 "인스턴스화되지 않은 본문은 검사가 약하다"와 같은 종류의 비단조성이다.
 
 `#[bind]`가 붙은 선언과 사용자 바인딩이 같은 규약이라는 것은 dogfooding의 이점이다. core의 `Array.append`가 `alloc_`(`src/builtins/core.zig:86`)로 내려가는 길과 tars-agent의 `fs.read`가 호스트로 내려가는 길이 같은 `CALL_HOST`다. 대가는 core 바인딩이 쓰는 세 kind(`CONST_EVAL` · `BUILTIN` · `DECL`)가 C 호스트에게 닫혀 있어 규약이 실제로는 두 층이라는 점이다.
+
+#### 예제로 보기: 표준 모듈이 타입을 읽는 방식
+
+`json` · `csv` · `toml`은 순수 Cyber다(위 표, Zig는 bind뿐). struct 선언 하나로 세 형식을 읽고 쓰는 것과, 실패가 어디를 가리키는지를 본다.
+
+```cy
+-- x08_std_records.cy
+use csv
+use json
+use toml
+
+type Host:
+    name str
+    port int = 22
+    tag ?str
+
+fn load(text str) -> str:
+    diag := json.Diag{}
+    hosts := json.decode([]Host, text, &&diag) !else |err|:
+        return '%{err} path=%{diag.path} pos=%{diag.line}:%{diag.col} %{diag.msg}'
+    return json.encode(hosts)
+
+-- One struct, three formats. A field with a default or a `?T` may be missing.
+print(load('[{"name": "web"}, {"name": "db", "port": 5432, "tag": "prod"}]'))
+print(load('[{"name": "web"}, {"name": "db", "port": "5432"}]'))
+print(load('[{"port": 1}]'))
+print(load('[{"name": "web"'))
+
+rows := csv.decode(Host, 'name,port,tag\nweb,80,\n"db, old",5432,prod\n')!
+print(json.encode(rows))
+prints(csv.encode(rows))
+
+one := toml.decode(Host, 'name = "web"\nport = 8080\n')!
+prints(toml.encode(one)!)
+```
+
+```
+[{"name":"web","port":22,"tag":null},{"name":"db","port":5432,"tag":"prod"}]
+error.Type path=$[1].port pos=0:0 Expected an integer, found string.
+error.MissingField path=$[0] pos=0:0 Missing the field `name`.
+error.Syntax path= pos=1:16 Expected `,` or `}` in an object, found the end of input.
+[{"name":"web","port":80,"tag":null},{"name":"db, old","port":5432,"tag":"prod"}]
+name,port,tag
+web,80,
+"db, old",5432,prod
+name = "web"
+port = 8080
+exit=0
+```
+
+`Host`에는 직렬화 표시(Rust serde의 `#[derive(Deserialize)]`)가 없다. `json.decode(T type, src str)`의 `T`는 컴파일 타임 매개변수이고, 본문이 `#for`로 `T`의 필드를 돌며 필드마다 코드를 펼친다(`src/std/json.cy:700-720`). `port`의 기본값 22는 `meta.has_field_default`가 참일 때만 생기는 분기에서 온다. 런타임 reflection이 아니므로 Go의 `encoding/json`처럼 실행 중에 타입 표를 걷지 않고, 대신 쓰는 타입마다 본문 하나가 컴파일된다.
+
+오류는 이름과 위치로 나뉜다. `error.Type` · `error.MissingField` · `error.Syntax`는 스크립트가 `switch`로 가를 값이고, 어디인지는 `&&diag`로 넘긴 별도 구조체에 쓴다. 오류 값이 정수 하나 크기의 이름뿐이라 데이터를 실을 수 없기 때문이다(02장). 변환 실패는 `path`(`$[1].port`)만, 구문 오류는 `line` · `col`만 채운다. 둘 다 찍는 이 예제에서 빈 쪽이 `path=`와 `pos=0:0`으로 보인다. 외부 입력을 읽는 스크립트는 `err`만 찍으면 고칠 자리를 잃는다.
+
+`csv.decode`의 `tag`는 빈 칸을 `none`으로 읽고, `csv.encode`는 쉼표가 든 `db, old`만 따옴표로 감싼다. `line.split(',')`로 대신하면 이 행에서 열이 하나 밀린다.
+
+#### 예제로 보기: `regex`의 캡처, 치환 함수, escape
+
+E1이 선형 시간과 거부 문구를 보였으므로 여기서는 스크립트가 매일 쓰는 꼴을 본다.
+
+```cy
+-- x08_std_regex.cy
+use regex
+
+line := '10.0.0.7 - GET /items/42?q=a 503 0.120s'
+re := regex.compile('(?P<ip>[\\d.]+) - (?P<method>[A-Z]+) (?P<path>\\S+) (?P<code>\\d{3})')!
+if re.captures(line) |c|:
+    print('%{c['method']} %{c['path']} -> %{int.parse(c['code'])!}')
+    print(c.get('user') == none)       -- `get` of a name that is not a group
+print(re.captures('no match') == none)
+
+-- In a replacement text `$id` is the group. A function gets the groups and returns the text.
+print(regex.compile('/items/(?P<id>\\d+)')!.replace_all(line, '/items/<$id>'))
+print(regex.compile('\\d+')!.replace_all('3 cats, 12 dogs', |c| str(int(c[0]) * 2)))
+
+-- User input is a pattern until it is escaped.
+word := 'a.b'
+print(regex.compile(word)!.find_all('a.b axb').len())
+print(regex.compile(regex.escape(word))!.find_all('a.b axb').len())
+```
+
+```
+GET /items/42?q=a -> 503
+true
+true
+10.0.0.7 - GET /items/<42>?q=a 503 0.120s
+6 cats, 24 dogs
+2
+1
+exit=0
+```
+
+`re.captures(s)`는 `?Captures`다. 맞지 않는 줄은 `none`이라 `if ... |c|:`를 거치지 않고는 그룹에 닿을 수 없다. Perl에서 매치에 실패한 뒤 `$1`을 읽으면 앞선 매치의 값이 남아 있는 실수가 여기서는 쓸 수 없는 코드가 된다. 그룹 이름은 문자열이므로 틀린 이름까지 막지는 못한다. `c.get('user')`는 `none`이고 `c['user']`는 런타임 panic이다.
+
+치환은 두 overload다. 문자열이면 `$id`를 해석하고, 함수면 돌려준 글자를 그대로 넣는다. 함수판은 `captures_all`로 매치를 모두 모은 다음 Cyber 쪽 루프에서 함수를 부른다(`src/std/regex.cy:340-349`). Zig의 PikeVM 루프는 위치만 찾고 돌아온 뒤라, 스크립트의 함수가 호스트 프레임 위에서 도는 일이 없다.
+
+마지막 두 줄의 2와 1은 `.`이 메타 문자인가 글자인가의 차이다. 입력이 밖에서 온 패턴이면 `regex.escape`를 거친다. 엔진이 선형이라 escape를 잊어도 시간 폭발(ReDoS)은 없지만 틀린 매치는 남는다.
+
+#### 예제로 보기: 어느 본문이 검사되는가
+
+지연 본문은 표준 모듈의 규칙이고 사용자 소스는 전부 검사한다고 했다. 사용자 소스 안에도 검사되지 않는 본문이 하나 있다. 부르지 않은 보통 함수와 부르지 않은 템플릿을 견준다.
+
+```cy
+-- x08_unused_body.cy
+type Box[T Any]:
+    v T
+
+fn (&Box[]) twice() -> T:
+    return self.v + self.v
+
+fn never_called() -> int:
+    return 'not an int'
+
+print(Box[int]{v=2}.v)
+```
+
+```
+CompileError: Expected type `int`, got `str`.
+
+x08_unused_body.cy:9:12:
+    return 'not an int'
+           ^~~~~~~~~~~~
+exit=1
+```
+
+```cy
+-- x08_unused_template.cy
+fn twice(x %T) -> T:
+    return x + x
+
+fn lost(x %T) -> int:
+    return 'not an int'
+
+print(twice(2))
+print(twice('ab'))
+```
+
+```
+4
+abab
+exit=0
+```
+
+두 파일의 `return 'not an int'`는 같은 실수다. 첫 파일은 `never_called`를 아무도 부르지 않아도 `needsBody`(`src/compiler.zig:1465`)가 사용자 chunk라 참을 돌려주어 검사된다. 둘째 파일의 `lost`는 `%T`가 정해지기 전에는 검사할 타입이 없으므로 통과한다. `lost(2)`를 더하면 같은 오류에 'While specializing `lost[int]` here:'가 붙어 나온다(실행 확인).
+
+| 본문 | 쓰지 않으면 | 근거 |
+|---|---|---|
+| 사용자의 보통 함수 | 검사한다 | `Chunk.lazy_bodies`가 꺼져 있다 |
+| 사용자의 템플릿 | 검사하지 않는다 | 인스턴스가 없으면 타입이 없다 |
+| 표준 모듈 · `cl_mod_lazy_bodies` 모듈 | 검사하지 않는다 | `reached`가 켜질 때까지 미룬다(E8) |
+
+Python은 첫 경우도 실행 전에는 모른다. Rust는 `T: Add<Output = T>` 같은 bound에 대해 본문을 선언 자리에서 검사하므로 둘째 경우도 잡는다. Cyber와 C++ · Zig가 bound를 요구하지 않고 얻은 짧은 선언의 값이 이 빈칸이다.
 
 ### 4.10 도구들은 C API의 첫 사용자다
 
@@ -385,6 +971,64 @@ behavior 케이스는 파일 하나가 하나의 golden 테스트다. 파일 끝
 - CI(`.github/workflows/pr-build.yml`): ubuntu-24.04(x86_64-linux-gnu, selinux), macos-26-intel, macos-26(aarch64), windows-2022(gnu, msvc는 `-Dffi=false` 라이브러리), wasm32-wasi. Windows 러너는 0.5.10에서 timer 테스트 둘이 "호스트의 sleep이 VM 시계보다 몇 ms 일찍 끝난다"는 이유로 실패해 하네스가 `cl_vm_next_timer`를 다시 읽는 루프로 바뀌었다(`docs/releases/0.5.10.md`, `src/lib_test/await.zig:333-345`). 플랫폼 차이가 API 계약("resume 뒤 다시 읽는다")으로 올라간 사례다. macOS aarch64 러너는 Debug 테스트를 건너뛴다(`pr-build.yml:171`의 조건. 그 공백은 커밋 전 `verify.sh`가 메운다). 0.5.11의 `net` 대기 때문에 Windows의 정적 `libcyber`와 C 예제가 `ws2_32`를 링크한다(`build.zig:313` · `:831`).
 
 Rust의 ui 테스트(rustc의 진단 텍스트를 `.stderr` 파일로 고정)와 비교하면, Cyber의 `*_error.cy`는 같은 golden 방식이지만 기대 텍스트가 같은 파일의 주석에 있어 소스와 기대가 함께 움직인다. 반면 bless(기대를 자동 갱신하는 `--bless`) 도구는 저장소에 없다(`rg bless src docs/dev-notes.md` 결과 없음).
+
+#### 예제로 보기: golden 비교를 직접 해 보기
+
+`case2`가 하는 일의 뼈대를 `cy.VM`으로 옮겼다. 파일 하나에 소스와 기대가 함께 있고, `--`가 Cyber의 주석이라 케이스 전체가 그대로 실행 가능한 소스라는 점이 이 형식의 요령이다.
+
+```cy
+-- x08_golden.cy
+use cy
+
+-- `text` is a case as `src/test` writes it: the source, `--cytest: <kind>`, then the report in comments.
+fn check(name, text str) -> str:
+    at := text.index('--cytest: ') ?else text.len()
+    tail := text[at..].lines()
+    kind := tail[0].replace('--cytest: ', '')
+    expected := []str{}
+    for tail[1..] |line|:
+        expected.append(line[2..])
+    vm := cy.VM()
+    res := vm.eval(text)
+    actual := switch kind:
+        case 'error' => vm.compile_error_summary()
+        case 'panic' => vm.panic_summary().lines()[0]     -- the head, without the trace
+        else => ''
+    if actual.trim() == expected.join('\n').trim():
+        return 'ok   %{name}'
+    return 'FAIL %{name} (code %{res.code})\n%{actual.trim()}'
+
+moved := """xs := []int{1}
+ys := move xs
+print(xs.len())
+--cytest: error
+--CompileError: `xs` was moved at 2:12. Borrow it with `&xs` or clone it to use it here.
+--
+--eval:3:7:
+--print(xs.len())
+--      ^~
+"""
+print(check('move_error', moved))
+print(check('index_panic', "xs := []int{1}\nprint(xs[1])\n--cytest: panic\n--panic: Out of bounds index: 1\n"))
+-- The compiler changed its words, or the line moved: the case fails with the new text.
+print(check('move_error, one line lower', '-- a comment\n' + moved))
+```
+
+```
+ok   move_error
+ok   index_panic
+FAIL move_error, one line lower (code 2)
+CompileError: `xs` was moved at 3:12. Borrow it with `&xs` or clone it to use it here.
+
+eval:4:7:
+print(xs.len())
+      ^~
+exit=0
+```
+
+앞의 두 케이스는 통과한다. 셋째는 소스 앞에 주석 한 줄을 더했을 뿐인데 실패한다. 진단의 의미는 그대로이고 줄 번호만 2 · 3에서 3 · 4로 밀렸다. 문구와 위치를 글자까지 고정하는 방식의 이득(문구가 나빠지는 변경이 diff로 드러난다)과 비용(무관한 편집에도 기대를 고쳐야 한다)이 여기서 함께 보인다. 실제 하네스가 panic 케이스에서 머리와 꼬리만 맞추고 가운데를 `[trace]`로 비워 두는 것도 같은 까닭이다. trace에는 `core:1692` 같은 표준 라이브러리의 줄 번호가 들어가 core를 고칠 때마다 움직인다(E4의 마지막 항목).
+
+이 축소판에 없는 것은 끝난 뒤의 불변식(객체 0, 블록 0)이다. 출력이 맞는 프로그램이 새는지는 기대 텍스트로는 알 수 없어서 하네스가 따로 센다.
 
 ### 4.12 빌드와 배포: `build.zig.zon` 의존
 

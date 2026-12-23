@@ -16,7 +16,7 @@ tags:
 > 기준: 저장소 커밋 `adade453`(0.5.13, 2026-12-22). 소스 위치 `src/file:줄`은 모두 이 커밋 기준이다. 옛 판은 `c2e4dbd0`(0.5.10) 기준이었다.
 > 대상 소스: `src/vm.c`(인터프리터 루프, 2073줄), `src/vm.h`(C · Zig 공유 구조체와 opcode 표, 957줄), `src/vm.zig`(VM, eval 진입, C가 부르는 Zig 헬퍼, 1873줄), `src/thread.zig`(스레드, 스택 성장 · 상한 · 포인터 보정, panic unwind, 2000줄), `src/heap.zig` · `src/heap_value.zig`(sweep), `src/debug.zig`(pc → 소스 위치), `src/value.zig`, `src/runtime.zig`, `src/mem_account.zig`, `src/string.zig`(SIMD 검색), `src/lib.zig`(C API).
 > 선행: [04-bytecode-gen.md](04-bytecode-gen.md)(트리 IR → MIR → 바이트코드, 레지스터 배정, 인라인). 힙 객체와 ownership은 [06](06-memory-ownership.md), generator · fiber 명령은 [07](07-coroutines-concurrency.md), 임베딩 API 전반은 [08](08-embedding-builtins-tests.md).
-> 실행 환경: Apple M1 Max, macOS(aarch64). `adade453`의 ReleaseSafe 빌드이고 `--version`은 `Cyber 0.5.13-DEV build-0-local`이다. 0.5.10과의 비교는 `c2e4dbd0`의 ReleaseSafe 빌드로, 0.5.13 뒤 고친 것의 확인은 `f3dd45bc` 빌드로 했다. Linux(aarch64, musl 정적, Docker `alpine`) 바이너리로는 플랫폼 차이를 말하는 예제만 다시 돌렸다(E1 · E3 · E8 · E9, D-3, 8절 10번). 임베딩 실험은 같은 커밋의 `zig build lib -Doptimize=ReleaseSafe`(macOS)로 만든 `libcyber.a`에 작은 C 호스트를 링크했다.
+> 실행 환경: Apple M1 Max, macOS(aarch64). `adade453`의 ReleaseSafe 빌드이고 `--version`은 `Cyber 0.5.13-DEV build-0-local`이다. 0.5.10과의 비교는 `c2e4dbd0`의 ReleaseSafe 빌드로, 0.5.13 뒤 고친 것의 확인은 `f3dd45bc` 빌드로 했다. Linux(aarch64, musl 정적, Docker `alpine`) 바이너리로는 플랫폼 차이를 말하는 예제만 다시 돌렸다(E1 · E3 · E8 · E9, D-3, 8절 10번). 4절의 "예제로 보기"는 0.5.13 배포 바이너리(Linux x86_64 glibc)로 돌렸고, 덤프는 `nop32` 줄을 뺀 발췌에 `#` 주석을 더한 것이다(`exit=`가 없는 블록이 덤프다). 6절의 임베딩 실험은 같은 커밋의 `zig build lib -Doptimize=ReleaseSafe`(macOS)로 만든 `libcyber.a`에 작은 C 호스트를 링크했다.
 > 표기: [실행]은 0.5.13 macOS 바이너리로 돌려 출력을 확인한 것(Linux로도 돌린 것은 따로 적는다), [판독]은 소스만 읽고 실행하지 않은 것, [문서]는 저장소 결정 문서 · 릴리스 노트의 서술을 옮긴 것이다. 예제 파일은 저장소 밖(스크래치 디렉터리 `ex/05/`)에 두었고 본문에 소스를 실었다.
 
 ## 1. 한줄 요약
@@ -309,6 +309,62 @@ static inline bool fitsBits(i64 v, u16 bits) {
 
 컴파일 타임 평가(`cte`)도 같은 결과를 낸다: 넘치는 상수 식은 'Integer overflow.' 컴파일 오류이고(실험 E4), 폭 이상의 시프트도 런타임과 같은 0이다(8절 1번의 `o22_shift.cy`). 0.5.10의 매뉴얼은 이 자리에 "an integer wraps at its width"라고 적어 0.5.0 이전 서술이 남아 있었다(발견 D-1). 0.5.11이 고쳐, 지금 매뉴얼(`docs/docs.md:7213`)은 "a signed integer that overflows is the compile error 'Integer overflow.', a raw integer (`byte`, `r16`, ...) wraps at its width, ... a shift of the width or more gives `0`"라고 적는다.
 
+#### 예제로 보기: 감김이 의도일 때 쓰는 세 가지 꼴
+
+해시는 감기는 산술에 기대는 대표적인 코드다. raw 정수, `wrapping_*`, 그냥 `int`로 쓴 해시를 나란히 돌린다.
+
+```cy
+-- x05_hash.cy
+fn fnv_raw(s str) -> r64:
+    h := r64(0xcbf29ce484222325)
+    for 0..s.len() |i|:
+        h ~= r64(s[i])
+        h *= r64(0x100000001b3)
+    return h
+
+fn poly_wrap(s str) -> int:
+    h := 7
+    for 0..s.len() |i|:
+        h = h.wrapping_mul(31).wrapping_add(int(s[i]))
+    return h
+
+fn poly(s str) -> int:
+    h := 7
+    for 0..s.len() |i|:
+        h = h * 31 + int(s[i])
+    return h
+
+print(fnv_raw('hello'))
+print(poly_wrap('hello, world!'))
+print(poly('hello'))
+print(poly('hello, world!'))
+```
+
+```
+0xa430d84680aabd0b
+-2756936021711904914
+299566379
+panic: Integer overflow.
+
+x05_hash.cy:18:13 poly:
+        h = h * 31 + int(s[i])
+            ^
+x05_hash.cy:24:7 main:
+print(poly('hello, world!'))
+      ^
+exit=1
+```
+
+| 함수 | 곱셈 명령 | 긴 입력에서 |
+|---|---|---|
+| `fnv_raw` | `mul`(u64) | 감긴다. 결과 `0xa430d84680aabd0b`는 `hello`의 FNV-1a 64비트 값이다 |
+| `poly_wrap` | 인라인된 `wrapping_mul`의 `mul` | 감긴다. 같은 식을 mod 2^64로 계산한 뒤 부호 있는 64비트로 읽은 값과 같다(Python으로 대조) |
+| `poly` | `mul_ovf` | panic |
+
+- `poly`가 짧은 입력에서 맞는 값을 내고 긴 입력에서만 멈춘다는 점이 검사의 성격을 보여 준다. 타입은 통과하고, 실패는 데이터에 달려 있다. 감기는 언어에서는 같은 자리가 조용히 다른 값을 낸다. 그 값이 의도(해시)인지 버그(합계)인지 실행 시스템은 모르므로, Cyber는 버그 쪽을 기본으로 놓고 의도를 타입이나 메서드 이름으로 적게 한다.
+- 트레이스의 열이 `h * 31`의 시작(18:13)을 가리킨다. 넘친 것이 곱셈이지 뒤의 `+`가 아니라는 뜻이다. 검사 명령마다 디버그 심볼이 있어(`pushFCode`) 한 줄에 연산이 여럿이어도 갈린다.
+- 넘침이 입력 오류라면 셋째 길로 `checked_mul(31) ?else ...`가 있다(E1의 `checked_add`). panic은 잡을 수 없으므로, 신뢰할 수 없는 수를 다루는 코드에서 `*` 뒤에 복구를 붙이는 방법은 없다.
+
 ### 4.7 스택: 성장, 상한, 포인터 보정
 
 스레드 스택은 `Value[]` 하나이고 511슬롯(약 4 KB, `InitStackLen`, `src/thread.zig:39`)에서 시작한다. `CHK_STK`(또는 generator 재개 `GEN_NEXT` · `GEN_END`)가 `RES_STACK_OVERFLOW`를 내면 `growStackAuto`(`src/thread.zig:1412`)가 1.5배(최소 16슬롯)로 키운다. fiber는 자기 스택을 64슬롯(512 B, `InitFiberStackLen`, `src/thread.zig:42`. 인자가 많으면 그만큼 더, `:589`)에서 시작해 같은 규칙으로 키운다.
@@ -356,6 +412,98 @@ fiber 스택이 들어오면서 보정 대상도 늘었다. 멈춘 fiber는 자�
 
 이 구조의 근본 약점은 "포인터가 어디 있는지를 런타임이 모른다"는 2.1절의 대가 그대로다. Go는 같은 문제를 GC용 stack map과 공유해서 GC 테스트가 함께 지켜 주지만, Cyber의 `ptr_table`은 스택 이동 한 곳에서만 쓰이고(`get_ptr_layout`의 호출처는 `growStackPrecise`와 `patchFiberPtrs`) 이동이 제자리 확장으로 끝나면 구멍이 드러나지도 않는다. 0.5.10 판이 열린 위험으로 적은 "C 콜백으로 VM에 다시 들어간 뒤의 이동"은 그대로 결함이었고(위 표의 N-77) 0.5.13에 닫혔다. 대가도 문서화됐다: 스택이 옮겨지므로 C가 콜백을 가로질러 VM 지역의 포인터를 쥐고 있으면 해제된 메모리를 가리킨다(`docs/releases/0.5.13.md`). [실행] 실험 E8은 함수 포인터 호출(`call_ptr`) 아래 20만 단계 재귀로 스택을 옮긴 뒤 main의 `&x`와 인자로 넘긴 `&x`가 모두 맞는 값을 읽음을 보인다.
 
+#### 예제로 보기: 스택이 정말 옮겨졌는지
+
+실험 E8은 보정된 값이 맞다는 것만 보인다. 여기서는 지역의 주소를 정수로 적어 두고 이동 자체를 관찰한다.
+
+```cy
+-- x05_move.cy
+fn depth(n int) -> int:
+    if n == 0:
+        return 0
+    return depth(n - 1) + 1
+
+x := 42
+p := &x
+before := as[r64] *x
+print(depth(10))
+print(as[r64] *x == before)
+print(depth(100000))
+print(as[r64] *x == before)
+p.* += 1
+print(x)
+```
+
+```
+10
+true
+100000
+false
+43
+exit=0
+```
+
+- `before`는 `r64`라서 보정되지 않는다. 포인터 레이아웃은 타입이 스택 포인터를 담을 수 있는 슬롯만 표시한다. 그래서 옛 주소가 그대로 남고, 새로 얻은 `*x`와 비교해 이동을 알 수 있다. 같은 프레임의 `p`(`&int`)는 보정되므로 `p.* += 1`이 새 자리의 `x`를 `43`으로 만든다.
+- `depth(10)`은 첫 511슬롯 안에서 끝나 주소가 같다. `depth(100000)`은 약 40만 슬롯이 필요하고, 511에서 1.5배씩이면 17번째 성장에서 502,848슬롯이 된다. 그 가운데 제자리 `resize`가 한 번이라도 실패하면 주소가 바뀐다. 제자리 확장의 성패는 할당자에 달렸으므로 `false`는 보장된 값이 아니라 이 플랫폼의 관찰이다.
+- 이 예제가 raw pointer의 위험도 보여 준다. `*x`를 정수나 `Ptr[int]`로 적어 두었다가 깊은 호출 뒤에 쓰면 해제된 스택을 가리킨다. 보정은 `&T`에 대한 약속이다. C는 스택을 옮기지 않아 이 문제가 없고, Go는 `uintptr`로 바꾼 주소가 추적되지 않는 같은 제약을 갖는다.
+
+#### 예제로 보기: 재귀 한 단계의 스택 비용
+
+상한을 바꿔 가며 끝까지 도는 최대 깊이를 이분 탐색으로 찾는 C 호스트다. 0.5.13 소스로 만든 Linux x86_64 `libcyber.a`에 `zig cc -O1 -Isrc/include x05_host_stack.c libcyber.a`로 링크했다(이 절 뒤의 호스트 예제도 같다. 시스템 gcc로 링크하면 Zig의 compiler-rt에 든 `__zig_probe_stack`이 없어 실패한다).
+
+```c
+// x05_host_stack.c
+#include <stdio.h>
+#include "cyber.h"
+
+static int max_depth(CLVM* vm) {
+    int lo = 0, hi = 1 << 22;
+    char src[256];
+    while (hi - lo > 1) {
+        int mid = lo + (hi - lo) / 2;
+        snprintf(src, sizeof src,
+            "fn down(n int) -> int:\n    if n == 0:\n        return 0\n"
+            "    return down(n - 1) + 1\n_ = down(%d)\n", mid);
+        CLEvalResult res;
+        if (cl_vm_eval(vm, CL_BYTES(src), &res) == CL_SUCCESS) lo = mid; else hi = mid;
+    }
+    return lo;
+}
+
+int main(void) {
+    CLVM* vm = cl_vm_init();
+    for (int kib = 64; kib <= 1024; kib *= 4) {
+        cl_vm_set_stack_limit(vm, kib * 1024);
+        int depth = max_depth(vm);
+        printf("%4d KiB = %6d slots: depth %5d, %.2f slots per level\n",
+            kib, kib * 128, depth, kib * 128.0 / depth);
+    }
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+  64 KiB =   8192 slots: depth  2044, 4.01 slots per level
+ 256 KiB =  32768 slots: depth  8188, 4.00 slots per level
+1024 KiB = 131072 slots: depth 32764, 4.00 slots per level
+exit=0
+```
+
+한 단계에 4슬롯(32바이트)이라는 값은 덤프에서 그대로 나온다.
+
+```
+--0 `fn down`
+0:138 .chk_stk: ret=1, frame=15
+...
+0:181 .sub_ovf: %13 = %7 - %14 i64
+0:186 .call: %8 = d.down(%13..%14) 0
+```
+
+- 피호출자의 fp는 호출자의 `%8`이다. `frame=15`이지만 다음 프레임은 8슬롯 뒤에서 시작한다. 그리고 인라이너가 재귀를 한 단계 펼쳐 `call` 하나가 두 단계를 내려간다. 8 / 2 = 4슬롯이다.
+- 상한은 정확하다. 깊이 32764에서 쓴 131,056슬롯에 맨 위 프레임의 여유(`CHK_STK`는 `stack + frame_size`를 본다)를 더하면 상한 131,072에 닿는다. 기본 상한 128 MiB(16 Mi 슬롯)라면 이 함수는 약 419만 단계까지 간다. E5에서 생략된 프레임이 2,097,111개인 것도 `call` 하나에 8슬롯이라는 같은 계산이다.
+- 이분 탐색의 절반은 'Stack overflow.' panic으로 끝난 eval이다. 같은 VM이 그 뒤에도 계속 돌고 결과가 어긋나지 않는 것은 `failExec`가 스택을 511슬롯으로 되돌리기 때문이다(4.1절).
+
 ### 4.8 panic, unwind, sweep
 
 panic은 두 곳에서 시작한다. VM 명령은 `panicStaticMsg`(`src/vm.c:314`)로 메시지 포인터와 길이를 `panic_payload` 한 칸(하위 48비트 포인터, 상위 16비트 길이)에 싣고 `RETURN(RES_PANIC)`. 호스트 함수는 `t.ret_panic(msg)`(`src/thread.zig:1350`)로 메시지를 복사하고 0이 아닌 값을 돌려준다. 그 뒤는 같다.
@@ -386,6 +534,132 @@ panic이 아닌데 같은 sweep으로 끝나는 길이 하나 더 있다. 프로
 
 - N-124(0.5.13에서 열림, 0.5.13 뒤 `f3dd45bc`에서 고침). `handleInterrupt`는 힙을 쓸기 전에 `stopSpawnedThreads`를 부르지만 0.5.13의 `checkCycles`는 부르지 않는다. 버려진 future의 spawn 스레드가 아직 도는 동안 힙을 쓸고 `runCleanups`가 그 스레드가 쓰는 `Process`를 해제한다. [실행] 저장소의 회귀 시험(`src/test/concurrency/ref_cycle_live_thread.cy`, `f3dd45bc`에 추가)의 본문을 0.5.13으로 돌리면 두 번 모두 'reached unreachable code' 뒤 'integer does not fit in destination type'으로 abort(134)하고, `f3dd45bc` 빌드는 'Reference cycle: 2 heap objects are still alive ...' panic(종료 1)이다.
 - N-134(0.5.13에서 열림, 0.5.13 뒤 `79662d1f`에서 고침). 0.5.13은 프로그램 끝에서 전역을 선언 순서로 소멸한다. 뒤 전역의 `@deinit`이 앞 전역을 쓰면 이미 소멸한 값에 닿는다. [실행] `n134_global_order.cy`(`global DONE []int = {}` 뒤 `global G D = D{id=1}`, `D.@deinit`이 `DONE << self.id`)는 0.5.13에서 `end`를 찍은 뒤 틀린 진단 'Reference cycle: 1 heap object is still alive after the program ended: `RawBuffer` x1. ...'로 끝난다(종료 1, Linux musl도 같음). `f3dd45bc` 빌드는 선언 역순으로 소멸해 `end`만 찍고 종료 0이다. 그 빌드는 소멸한 전역을 쓰는 반대 순서의 프로그램을 'Cannot use the global `done`: it is deinitialized already. ...' panic으로 막는다(`vm.zCheckGlobal`, 0.5.13에는 없는 검사).
+
+#### 예제로 보기: 소멸자가 도는 끝과 돌지 않는 끝
+
+오류 반환, fiber 취소, panic이 같은 `@deinit`을 어떻게 다루는지 한 프로그램에서 본다.
+
+```cy
+-- x05_panic_drop.cy
+type Res:
+    name str
+
+fn (&Res) @deinit():
+    print('drop %{self.name}')
+
+fn may_fail(ok bool) -> !int:
+    r := Res{name='in error path'}
+    if !ok:
+        return error.Refused
+    return 1
+
+fn work():
+    r := Res{name='in cancelled fiber'}
+    suspend
+    print('unreachable')
+
+print(may_fail(false) !else -1)
+
+f := fiber work()
+_ = f.resume()
+_ = f.cancel()
+
+boxed := ^Res{name='boxed'}
+plain := Res{name='plain'}
+print('before panic')
+panic('stop')
+```
+
+```
+drop in error path
+-1
+drop in cancelled fiber
+before panic
+panic: stop
+
+x05_panic_drop.cy:28:1 main:
+panic('stop')
+^
+exit=1
+```
+
+| 끝나는 길 | 정리하는 쪽 | `@deinit` |
+|---|---|---|
+| `return error.Refused` | 컴파일러가 `return` 앞에 넣은 소멸 호출 | 돈다 |
+| `f.cancel()` | cancel pad(04장 4.9절) | 돈다 |
+| `panic('stop')` | `freeHeapPages`의 sweep | 돌지 않는다. `boxed`의 메모리는 해제되고 `plain`은 스택과 함께 버려진다 |
+
+`drop boxed`도 `drop plain`도 없다. 힙에 있는 `boxed`조차 `destroyObject(obj, fatal=true)`가 사용자 소멸자를 부르지 않는다. `@deinit`은 바이트코드라 부르려면 VM을 다시 돌려야 하고, sweep은 객체 사이의 의존을 무시하고 페이지 순서로 해제하므로 그 소멸자가 읽을 필드가 이미 없어졌을 수 있다.
+
+같은 모양(박스 하나, 지역 하나, panic)을 다른 언어로 돌리면 이렇다.
+
+| 프로그램 | panic 뒤에 찍힌 것 | 종료 코드 |
+|---|---|---|
+| Rust, 기본(`panic=unwind`) | `drop plain`, `drop boxed` | 101 |
+| Rust, `-C panic=abort` | 없음 | 134(SIGABRT) |
+| Go, `defer fmt.Println("deferred")` | `deferred` | 2 |
+| Cyber | 없음 | 1 |
+
+출력만 보면 Cyber는 `panic=abort`와 같다. 다른 점은 프로세스가 아니라 eval이 끝난다는 것이고, 그래서 메모리는 sweep이, 호스트 자원은 `cl_vm_add_cleanup`이 맡는다. 반드시 실행돼야 하는 정리(잠금 파일 지우기, 원격 해제)를 `@deinit`에만 두면 panic 때 빠진다. 실패가 예상되는 자리는 `!T`로 돌려주는 것이 고친 꼴이고, `may_fail`이 그 예다.
+
+#### 예제로 보기: 스택 둘에 걸친 trace
+
+fiber는 자기 스택을 가지므로 fiber 안의 panic은 프레임 사슬이 스택 경계에서 끊긴다. `allocContextTrace`가 그 경계를 어떻게 잇는지 본다.
+
+```cy
+-- x05_fiber_panic.cy
+fn check(n int):
+    if n > 1:
+        panic('bad value %{n}')
+
+fn work():
+    for 0..5 |i|:
+        check(i)
+        suspend
+
+fn drive():
+    f := fiber work()
+    while f.resume() == .suspended:
+        print('suspended')
+
+drive()
+```
+
+```
+suspended
+suspended
+panic: bad value 2
+
+x05_fiber_panic.cy:4:9 check:
+        panic('bad value %{n}')
+        ^
+x05_fiber_panic.cy:8:9 work:
+        check(i)
+        ^
+core:6952:5 @fiber_entry[<FuncSig>]:
+    @call(func, &args)
+    ^
+core:6892:34 Fiber.resume:
+    return @bitCast(FiberStatus, @fiber_resume(self.state))
+                                 ^
+x05_fiber_panic.cy:13:11 drive:
+    while f.resume() == .suspended:
+          ^
+x05_fiber_panic.cy:16:1 main:
+drive()
+^
+exit=1
+```
+
+```
+fiber 스택            check → work → @fiber_entry            unwindStack 한 번. 여기서 사슬이 끝난다
+                                          │ fiber.prev_stack_ptr · prev_fp · prev_pc
+main 스택             Fiber.resume → drive → main            FIBER_RESUME 명령의 pc(prev_pc - 3)에서 다시 unwindStack
+```
+
+- `@fiber_entry`는 fiber 스택의 바닥(offset 0) 프레임이다. 호출자가 없으므로 `Fiber` 객체에 적어 둔 재개한 쪽의 문맥으로 건너간다. 재개가 겹쳐 있으면(`prev_fiber`) 이 걸음을 반복한다.
+- 읽는 사람에게 필요한 답은 둘이다. 어디서 났는가(`check` · `work`)와 누가 그때 재개했는가(`drive`의 13행). 만든 자리(12행의 `fiber work()`)는 trace에 없다. 비동기 런타임들이 겪는 "만든 곳과 돌린 곳이 다르다"는 문제이고, Cyber는 돌린 곳만 기록한다.
+- fiber의 panic은 `resume()`의 결과로 돌아오지 않고 스레드 전체를 끝낸다. `'suspended'`가 두 번 찍힌 뒤 `drive`의 루프로 돌아오지 않은 것이 그 때문이다. 0.5.14에서는 `core`의 두 줄 번호만 다르다(6976, 6916).
 
 ### 4.9 interrupt와 fuel
 
@@ -432,11 +706,228 @@ LBB1_22: add x25, x21, x8, lsl #1 ...   ; pc += offset, 다음 dispatch
 
 fuel의 결정성: fuel은 시간이 아니라 검사점 수라서 같은 바이트코드면 같은 지점에서 멈춘다. 그러나 "같은 소스면 같은 바이트코드"는 성립하지 않는다. 실험 E11에서 같은 소스 줄 `print(n)`이 `f` 본문의 원래 자리에서는 `call_host int_fmt`(검사점 없음)로, `f(n + 1)`이 호출자(main과 `f` 자신)에 한 단계 인라인된 자리에서는 `call core.to_print_string`(검사점 하나)으로 내려갔다. 재귀 호출 `call f`도 인라인 때문에 두 단계에 한 번만 남는다. 인라이너의 결정, 0.5.10의 lazy function body(본문을 닿을 때만 컴파일), core의 구현 변경이 모두 fuel 소비를 바꾼다. 0.5.12의 MIR 전환은 코드 생성기를 통째로 바꿨는데도 E11의 두 스크립트는 0.5.10과 같은 줄 수를 찍었다. 인라인 정책(`src/inline_policy.zig`)과 검사점의 위치가 그대로 옮겨졌기 때문이지 보장된 성질은 아니다. 에이전트 재현성에 fuel을 쓰려면 "같은 Cyber 빌드 + 같은 소스"까지만 결정적이라고 봐야 한다.
 
+#### 예제로 보기: 검사점 수를 재는 호스트
+
+fuel N이 검사점 N개를 통과시키므로, 끝까지 도는 가장 작은 fuel이 곧 프로그램이 지난 검사점의 수다. 이것을 이분 탐색으로 찾으면 fuel이 무엇을 세는지가 보인다.
+
+```c
+// x05_host_fuel.c
+#include <stdio.h>
+#include "cyber.h"
+
+static CLResultCode eval_with(CLVM* vm, const char* src, int64_t fuel) {
+    CLEvalResult res;
+    cl_vm_set_fuel(vm, fuel);
+    return cl_vm_eval(vm, CL_BYTES(src), &res);
+}
+
+// The smallest fuel that lets the script end: the number of checkpoints it passes.
+static void count(CLVM* vm, const char* label, const char* src) {
+    int64_t lo = 0, hi = 1 << 20;
+    if (eval_with(vm, src, hi) != CL_SUCCESS) { printf("%-28s failed\n", label); return; }
+    while (hi - lo > 1) {
+        int64_t mid = (lo + hi) / 2;
+        if (eval_with(vm, src, mid) == CL_SUCCESS) hi = mid; else lo = mid;
+    }
+    // Fuel 0 means no limit, so 0 and 1 checkpoints look the same.
+    if (hi == 1) printf("%-28s 0 or 1\n", label);
+    else printf("%-28s %lld\n", label, (long long)hi);
+}
+
+int main(void) {
+    CLVM* vm = cl_vm_init();
+    count(vm, "straight line", "a := 1\nb := a + 2\n_ = b\n");
+    count(vm, "loop x100", "s := 0\nfor 0..100 |i|:\n    s += i\n");
+    count(vm, "loop x100, long body",
+        "s := 0\nfor 0..100 |i|:\n    s += i * i - i\n    s = s % 1000 + i * 3\n    s = s * 7 - i\n");
+    count(vm, "loop x100, inlined call",
+        "fn tiny(x int) -> int:\n    return x * 3 + 1\n"
+        "s := 0\nfor 0..100 |i|:\n    s += tiny(i)\n");
+    count(vm, "loop x100, call through ptr",
+        "fn tiny(x int) -> int:\n    return x * 3 + 1\n"
+        "type Fn1 = fn(int) -> int\nvar f Fn1 = tiny\n"
+        "s := 0\nfor 0..100 |i|:\n    s += f(i)\n");
+    count(vm, "recursion depth 100",
+        "fn down(n int) -> int:\n    if n == 0:\n        return 0\n    return down(n - 1) + 1\n"
+        "_ = down(100)\n");
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+straight line                0 or 1
+loop x100                    100
+loop x100, long body         100
+loop x100, inlined call      100
+loop x100, call through ptr  200
+recursion depth 100          50
+exit=0
+```
+
+| 줄 | 검사점의 출처 |
+|---|---|
+| `loop x100` | back-edge `jump` 100 |
+| `long body` | 같은 100. 본문이 몇 명령이든 세지 않는다 |
+| `inlined call` | 같은 100. `tiny`가 펼쳐져 `call`이 없다 |
+| `call through ptr` | `jump` 100 + `call_ptr` 100. 함수 값의 대상은 실행 때 정해지므로 인라인되지 않는다 |
+| `recursion depth 100` | `call` 50. 재귀가 한 단계 펼쳐져 두 단계에 하나다 |
+
+- 둘째와 넷째 줄의 소스는 다른 일을 하는데 fuel이 같고, 넷째와 다섯째 줄은 같은 일을 하는데 fuel이 두 배다. fuel은 일의 양이 아니라 "돌아올 기회의 수"다. 무한 실행을 막는 데는 충분하고(끝없는 실행은 검사점을 끝없이 지난다), 과금이나 공정한 분배의 단위로는 맞지 않는다.
+- 검사점 사이의 최대 거리는 함수 본문 크기로 묶이므로, 시간 상한이 필요하면 fuel에 `cl_vm_interrupt` 타이머를 함께 건다. 둘은 같은 조건식에서 검사되어 추가 비용이 없다.
+- 이 표의 수는 0.5.13의 인라인 정책에 묶인 값이다. 호스트가 특정 fuel 값에 맞춘 시험을 쓰면 컴파일러가 바뀔 때 깨진다.
+
+#### 예제로 보기: 호스트 함수 안의 멈춤 요청
+
+100 ms 뒤 다른 스레드가 `cl_vm_interrupt`를 부른다. 스크립트 루프, 요청을 보지 않는 호스트 함수, 10 ms마다 보는 호스트 함수에서 멈추는 때를 비교한다. 시간은 구간으로만 찍는다.
+
+```c
+// x05_host_stop.c
+#include <pthread.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
+#include "cyber.h"
+
+static long now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+// Blocks for `ms` and never looks at the stop request.
+static CLRet nap_deaf(CLThread* t) {
+    int64_t* ret = cl_thread_ret(t, sizeof(int64_t));
+    int64_t ms = cl_thread_int(t);
+    usleep(ms * 1000);
+    *ret = ms;
+    return CL_RET_OK;
+}
+
+// Waits in slices of 10 ms and returns early when the eval is asked to stop.
+static CLRet nap_polite(CLThread* t) {
+    int64_t* ret = cl_thread_ret(t, sizeof(int64_t));
+    int64_t ms = cl_thread_int(t);
+    int64_t done = 0;
+    while (done < ms && !cl_thread_interrupted(t)) { usleep(10 * 1000); done += 10; }
+    *ret = done;
+    return CL_RET_OK;
+}
+
+static bool loader(CLVM* vm, CLSym* mod, CLBytes uri, CLLoaderResult* res) {
+    if (uri.len == 4 && uri.ptr[0] == 'h' && uri.ptr[1] == 'o') {
+        cl_mod_add_func(mod, CL_BYTES("deaf"), CL_BIND_FUNC(nap_deaf));
+        cl_mod_add_func(mod, CL_BYTES("polite"), CL_BIND_FUNC(nap_polite));
+        res->src = CL_BYTES("#[bind] fn deaf(ms int) -> int\n#[bind] fn polite(ms int) -> int\n");
+        return true;
+    }
+    return cl_default_loader(vm, mod, uri, res);
+}
+
+static void print_out(CLThread* t, CLBytes s) { (void)t; printf("%.*s", (int)s.len, s.ptr); }
+
+static void* stop_after_100ms(void* vm) {
+    usleep(100 * 1000);
+    cl_vm_interrupt(vm);
+    return NULL;
+}
+
+static void run(CLVM* vm, const char* label, const char* src) {
+    CLEvalResult res;
+    pthread_t th;
+    long start = now_ms();
+    pthread_create(&th, NULL, stop_after_100ms, vm);
+    CLResultCode code = cl_vm_eval(vm, CL_BYTES(src), &res);
+    long took = now_ms() - start;
+    pthread_join(th, NULL);
+    printf("[%s] %s, stopped %s\n", label, code == CL_ERROR_INTERRUPT ? "CL_ERROR_INTERRUPT" : "other",
+        took < 100 ? "early" : took < 250 ? "within 150 ms of the request" : "only when the call returned");
+}
+
+int main(void) {
+    CLVM* vm = cl_vm_init();
+    cl_vm_set_loader(vm, loader);
+    cl_vm_set_printer(vm, print_out);
+    run(vm, "loop", "while:\n    pass\n");
+    run(vm, "deaf", "use host\nx := host.deaf(1000)\nprint('after the call')\n");
+    run(vm, "polite", "use host\nx := host.polite(1000)\nprint('after the call')\n");
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+[loop] CL_ERROR_INTERRUPT, stopped within 150 ms of the request
+[deaf] CL_ERROR_INTERRUPT, stopped only when the call returned
+[polite] CL_ERROR_INTERRUPT, stopped within 150 ms of the request
+exit=0
+```
+
+- `deaf`는 요청이 100 ms에 왔는데도 1초를 다 잔다. VM은 C 프레임을 중간에 끊을 방법이 없다. `polite`는 `cl_thread_interrupted`를 보고 스스로 돌아온다. 멈춤의 지연은 호스트 함수의 폴링 간격이 정한다.
+- 두 경우 모두 `after the call`이 찍히지 않는다. `CALL_HOST`는 `CHECKPOINT()`가 없지만 호스트 함수가 돌아온 직후 `*interrupt || fuel < 0`을 본다(`src/vm.c:1047`). 그래서 다음 명령이 돌기 전에 멈춘다. `polite`가 도중에 돌려준 값(`done`)도 스크립트에는 보이지 않는다.
+- 호스트 함수를 쓰는 쪽의 규칙은 하나다. 막힐 수 있는 호출은 짧게 나눠 기다리고 사이마다 `cl_thread_interrupted`를 본다. std의 `net`과 timer가 100 ms 단위로 하는 일이 이것이다.
+
 ### 4.10 메모리 한도
 
 0.4.5(`b7fdf554`, F-41)부터 VM의 모든 할당은 계수 래퍼 `MemAccount`(`src/mem_account.zig`)를 지난다. 래퍼는 요청을 거부하지 않는다. 한도 검사는 깨끗한 panic으로 끝낼 수 있는 성장 지점에만 있다: 스레드 힙(`Heap.growHeapPages` `src/heap.zig:505`, `allocBigObject` `:1145`, `new_byte_buffer` `:1410`)과 스택(`growStackAuto` · `growStackPrecise`). 한도에 걸린 성장은 'OutOfMemory' panic이고, panic 뒤 `releaseFreePages`와 `resetStack`이 메모리를 돌려주어 같은 한도로 다음 eval이 돈다. [문서: `project_memory_limit.md`]
 
 설계 선택의 요점은 두 가지다. (1) "할당자가 거부하면 VM이 오류를 돌려준다"는 모델을 버렸다. 퍼즈(N번째 할당만 실패)에서 컴파일러 · 런타임의 할당 지점 수백 곳이 실패를 삼키거나 누수하거나 프로세스를 죽였기 때문이다. 대신 한도를 "스크립트가 무언가를 키우는 곳"에서만 본다. (2) 한도는 힙이 아니라 VM 전체 바이트(컴파일러 · 로드한 모듈 약 2 MiB 포함)다. 호스트가 지키려는 것은 프로세스 메모리이기 때문이다. 대가: 컴파일 단계와 호스트 함수의 할당은 세기만 하고 막지 않으며, `fits`와 실제 할당이 원자적이지 않아 spawn 스레드 여럿이 동시에 자라면 한 번의 성장 크기만큼 넘을 수 있다. 스택은 복사 중 옛 블록과 새 블록을 같이 쥐므로 여유의 약 40%까지만 자란다.
+
+#### 예제로 보기: 한도는 성장 지점에서만 걸린다
+
+이미 쓰고 있는 양보다 낮은 한도(1바이트)를 걸고 두 스크립트를 돌린 뒤, 한도를 올려 간다.
+
+```c
+// x05_host_memory.c
+#include <stdio.h>
+#include "cyber.h"
+
+static void print_out(CLThread* t, CLBytes s) { (void)t; printf("%.*s", (int)s.len, s.ptr); }
+
+static void run(CLVM* vm, const char* label, const char* src) {
+    CLEvalResult res;
+    if (cl_vm_eval(vm, CL_BYTES(src), &res) == CL_SUCCESS) { printf("[%s] ok\n", label); return; }
+    CLBytes s = cl_vm_error_summary(vm);
+    int n = 0;
+    while (n < (int)s.len && s.ptr[n] != '\n') n++;
+    printf("[%s] %.*s\n", label, n, s.ptr);
+    cl_vm_freeb(vm, s);
+}
+
+int main(void) {
+    const char* sum = "s := 0\nfor 0..1000 |i|:\n    s += i\nprint(s)\n";
+    const char* grow = "xs := Array[int]{}\nwhile xs.len() < 1000000:\n    xs.append(1)\nprint(xs.len())\n";
+    const int64_t mib = 1024 * 1024;
+    CLVM* vm = cl_vm_init();
+    cl_vm_set_printer(vm, print_out);
+    cl_vm_set_memory_limit(vm, 1);
+    run(vm, "limit 1 byte, sum", sum);
+    run(vm, "limit 1 byte, append", grow);
+    cl_vm_set_memory_limit(vm, cl_vm_memory_used(vm) + 4 * mib);
+    run(vm, "+4 MiB, append", grow);
+    cl_vm_set_memory_limit(vm, cl_vm_memory_used(vm) + 12 * mib);
+    run(vm, "+12 MiB, append", grow);
+    cl_vm_set_memory_limit(vm, cl_vm_memory_used(vm) + 64 * mib);
+    run(vm, "+64 MiB, append", grow);
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+499500
+[limit 1 byte, sum] ok
+[limit 1 byte, append] panic: OutOfMemory
+[+4 MiB, append] panic: OutOfMemory
+[+12 MiB, append] panic: OutOfMemory
+1000000
+[+64 MiB, append] ok
+exit=0
+```
+
+- 1바이트 한도에서 `sum`이 끝까지 돈다. 컴파일러의 할당은 세기만 하고, 스크립트가 힙이나 스택을 키우지 않으면 한도를 보는 코드에 닿지 않는다. 한도가 "넘으면 실패"가 아니라 "키우려 할 때 실패"라는 정의가 드러나는 자리다.
+- 백만 개의 `int`는 8 MB(7.6 MiB)인데 12 MiB로도 모자란다. `ensure_cap`이 새 버퍼를 잡고 복사한 뒤 옛 버퍼를 놓으므로 둘이 함께 잡혀 있는 순간이 있다. 1.5배 성장이면 옛 용량이 새 용량의 약 2/3이라, 마지막 성장에는 적어도 8 MB의 5/3인 13.3 MB가 필요하고 12 MiB(12.6 MB)를 넘는다. 4.10절이 스택에 대해 적은 "옛 블록과 새 블록을 같이 쥔다"가 `Array`에도 그대로 있다. 호스트가 한도를 정할 때는 데이터 크기가 아니라 이 순간 최대치를 기준으로 잡아야 한다.
+- 세 번 실패한 VM이 마지막 줄에서 백만 개를 채운다. panic마다 sweep과 `releaseFreePages`가 메모리를 돌려주었다는 뜻이고, `cl_vm_memory_used(vm) + N`이 매번 다시 재는 값이어야 하는 이유이기도 하다. 컴파일한 청크는 남아 바닥이 조금씩 오르기 때문이다.
 
 ### 4.11 `cl_vm_validate`는 세션을 리셋하지 않는다
 
@@ -446,7 +937,7 @@ fuel의 결정성: fuel은 시간이 아니라 검사점 수라서 같은 바이
 
 `str.index`는 `src/string.zig`의 `indexOf`(`:310`)로 가고, 첫 바이트와 마지막 바이트를 동시에 거르는 SIMD strstr(0x80.pl 방식)을 `std.simd.suggestVectorLength(u8)` 크기(NEON 16, AVX2 32, AVX-512 64)로 돈다. 0.4.2 이후 8개 벡터씩 `@reduce(.Min)`으로 축약하는 2단계 루프를 더해 첫 바이트가 드문 입력(`index_rare`)에서 57 → 33 ms가 됐다(Apple Silicon, `project_string_index_simd.md`). [문서]
 
-F-160(0.4.14, `4d47ac76`)은 이 장의 이식성 주제의 표본이다. 한 바이트 검색 `indexOfCharSimdFixed4`가 AVX2용 inline asm이었는데, 128바이트 블록의 넷째 32바이트(96 ~ 127)에서 맞으면 셋째 벡터의 마스크(0)로 `@ctz`를 계산해 `블록 시작 + 128`을 돌려줬다. 또 뒤의 asm 문이 앞 asm 문의 `ymm1` ~ `ymm3`을 선언 없이 읽었다. 배포된 Linux x64 바이너리에서 `s.split('\n')`이 두 줄을 이어 붙이는 식으로 조용히 틀렸고, arm64와 AVX2 없는 x86_64는 맞았다. CI의 문서 생성 단계가 `endswith` 하나를 빠뜨린 것에서 발견됐다. 수정은 asm을 Zig `@Vector` 코드로 바꾸는 것이었고(LLVM이 같은 `vpcmpeqb` · `vpor` · `vpmovmskb`를 낸다는 주석, `src/string.zig:137` ~ `140`), 테스트는 벡터 크기 16 · 32 · 64를 모두 돌려 이 기계에 없는 x86 경로의 논리도 확인한다. 이 장의 실험 기계는 aarch64뿐이라 AVX2 경로는 실행하지 못했다. 교훈은 "아키텍처별 손 최적화 경로는 그 아키텍처의 CI에서 같은 테스트가 돌 때만 안전하다"는 것이고, F-220(`IDIV`)과 같은 축이다.
+F-160(0.4.14, `4d47ac76`)은 이 장의 이식성 주제의 표본이다. 한 바이트 검색 `indexOfCharSimdFixed4`가 AVX2용 inline asm이었는데, 128바이트 블록의 넷째 32바이트(96 ~ 127)에서 맞으면 셋째 벡터의 마스크(0)로 `@ctz`를 계산해 `블록 시작 + 128`을 돌려줬다. 또 뒤의 asm 문이 앞 asm 문의 `ymm1` ~ `ymm3`을 선언 없이 읽었다. 배포된 Linux x64 바이너리에서 `s.split('\n')`이 두 줄을 이어 붙이는 식으로 조용히 틀렸고, arm64와 AVX2 없는 x86_64는 맞았다. CI의 문서 생성 단계가 `endswith` 하나를 빠뜨린 것에서 발견됐다. 수정은 asm을 Zig `@Vector` 코드로 바꾸는 것이었고(LLVM이 같은 `vpcmpeqb` · `vpor` · `vpmovmskb`를 낸다는 주석, `src/string.zig:137` ~ `140`), 테스트는 벡터 크기 16 · 32 · 64를 모두 돌려 이 기계에 없는 x86 경로의 논리도 확인한다. 이 장에서 AVX2 경로는 실행하지 못했다. 6절의 기계는 aarch64이고, 4절의 예제를 돌린 0.5.13 배포 Linux x86_64 바이너리에는 `ymm` 레지스터를 쓰는 명령이 없다(`objdump -d`로 0건). 교훈은 "아키텍처별 손 최적화 경로는 그 아키텍처의 CI에서 같은 테스트가 돌 때만 안전하다"는 것이고, F-220(`IDIV`)과 같은 축이다.
 
 ### 4.13 성능: 시작 비용이 일급 지표다
 
@@ -491,6 +982,60 @@ CASE(GLOBAL_ADDR): {
 ```
 
 전역은 VM에 하나이고 힙은 스레드마다 따로라는 구조(07장)에서, spawn 스레드가 힙 값을 든 전역을 쓰면 다른 스레드의 참조 계수와 경쟁하거나 제 힙의 값을 전역에 남긴다. 정적 검사 대신 명령 하나에 스레드 번호 비교를 넣어 panic으로 막았다(`zPanicGlobalOffMain`, `src/vm.zig:1586`). main 스레드의 비용은 로드 하나와 분기 하나이고, 값만 든 전역(`int` 등)은 여전히 `const_64`다. 이 장의 주제로 보면 2.1절의 대가("런타임이 슬롯의 의미를 모른다")를 컴파일러가 명령 선택으로 메운 또 하나의 예다: 어느 전역이 힙 값을 드는지는 타입이 알고, VM은 그 결론을 opcode로만 받는다. 0.5.13 뒤(`79662d1f`)에는 소멸한 전역의 사용을 막는 검사(`zCheckGlobal`)가 같은 자리에 더해졌다(4.8절의 N-134). [판독. 동작은 07장 · 10장 O-1 · O-2의 실행]
+
+#### 예제로 보기: 스레드에서 닿는 전역의 경계
+
+`int` 전역과 `[]str` 전역을 spawn 스레드에서 쓰고, 막힌 쪽의 고친 꼴을 함께 둔다.
+
+```cy
+-- x05_global_thread.cy
+global COUNT int = 0
+global NAMES []str = {}
+
+fn bump() -> int:
+    COUNT += 1
+    return COUNT
+
+fn add(s str) -> int:
+    NAMES << s
+    return NAMES.len()
+
+fn added(names []str, s str) -> []str:
+    var res []str = names
+    res << s
+    return res
+
+print(add('main'))
+print(spawn bump().await())
+NAMES = spawn added(NAMES, 'worker').await()
+print(NAMES)
+print(spawn add('worker').await())
+```
+
+```
+1
+1
+{'main', 'worker'}
+panic: Spawned thread panicked: A spawned thread cannot use the global `NAMES`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.
+
+core:6476:5 Future.await:
+    @await_(as[&FutureValue[T]] self.inner)
+    ^
+x05_global_thread.cy:22:7 main:
+print(spawn add('worker').await())
+      ^
+exit=1
+```
+
+| 스레드의 함수 | 전역의 타입 | 주소를 얻는 명령 | 결과 |
+|---|---|---|---|
+| `bump` | `int` | `const_64` | 통과. main과 같은 메모리를 잠금 없이 고친다 |
+| `add` | `[]str` | `global_addr` | main에서는 통과, 스레드에서는 panic |
+| `added` | 전역을 쓰지 않음 | 없음 | 인자는 스레드 힙으로 복사되고, 결과는 `await`가 main 힙으로 복사한다 |
+
+- 같은 `add`가 첫 줄에서는 `1`을 찍고 마지막 줄에서는 멈춘다. 검사가 함수의 타입이 아니라 실행하는 스레드의 번호(`t->c.id`)를 보기 때문이다. Rust라면 `static mut`이나 `Sync` 경계로 컴파일 때 거절할 일이고, 대신 "이 함수는 어느 스레드에서 불리는가"를 타입에 적어야 한다. Cyber는 그 표기를 요구하지 않고 실행 때의 분기 하나를 낸다.
+- 메시지가 'Spawned thread panicked: '로 시작하는 것은 panic이 스레드에서 끝나고 `await`가 main에서 새 panic을 내기 때문이다. 그래서 trace는 `await` 자리만 가리키고 `add`의 줄은 없다.
+- `bump`가 통과한다는 것이 안전하다는 뜻은 아니다. 힙이 관여하지 않아 메모리가 깨지지 않을 뿐, 두 스레드가 함께 `COUNT += 1`을 하면 읽기와 쓰기 사이에 끼어들 수 있다. 이 예제는 `await`로 순서를 세워 두었다. 0.5.14에서는 `core`의 줄 번호만 다르다(6500).
 
 ## 5. 소스 읽기 지도
 
@@ -894,16 +1439,16 @@ rc=0
    0.5.10   rt: 1 -1 -9223372036854775808 1 -9223372036854775808 -1 -9223372036854775808      ct: 1 -1
    ```
 
-   0.5.10의 줄은 UB가 실제로 무엇을 냈는지의 기록이다(횟수 255와 −1은 mod 64로 63이 됐다). 남은 것은 "부호 있는 `>>`는 논리 시프트"(`docs/docs.md:590`이 명시)라는 선택이고, 이것은 결함이 아니라 의미다. x86_64에서는 이번에 돌리지 않았다(0.5.11 릴리스 노트는 고치기 전의 값이 aarch64 · x86_64 모두 횟수 mod 64였다고 적는다).
+   0.5.10의 줄은 UB가 실제로 무엇을 냈는지의 기록이다(횟수 255와 −1은 mod 64로 63이 됐다). 남은 것은 "부호 있는 `>>`는 논리 시프트"(`docs/docs.md:590`이 명시)라는 선택이고, 이것은 결함이 아니라 의미다. 같은 `rt` 식 일곱을 배포 Linux x86_64 바이너리로 돌려도 두 버전 모두 위의 줄과 같다 [실행]. 고치기 전의 값이 aarch64 · x86_64 모두 횟수 mod 64였다는 0.5.11 릴리스 노트의 서술과 맞는다.
 2. 검사점 배치의 충분조건. 현재 불변식은 "모든 루프는 오프셋 <= 0인 `JUMP`를 지나고 모든 재귀는 `CALL` 계열을 지난다"이고, F-208은 그 불변식이 명령의 의미가 아니라 오프셋의 부호에서 추론되었기 때문에 샜다. 구조적 대안은 back-edge 전용 opcode(`LOOP`)를 두어 코드 생성기가 루프에만 내게 하는 것이다. 0.5.12의 MIR 코드 생성기는 뒤로 뛰는 점프를 내는 함수를 따로 뒀지만(`Chunk.pushJumpBackTo`, `src/chunk.zig:796`) 내는 명령은 여전히 같은 `JUMP`이고 VM은 오프셋의 부호로 판단한다(CPython 3.11 이후의 `JUMP_BACKWARD`가 이 분리이고 eval breaker 확인이 그 명령에 붙어 있다. Lua 5.4는 수치 `for`에만 전용 `OP_FORLOOP`를 두고 `while`은 음수 오프셋의 `OP_JMP`라 Cyber와 같은 처지다). 또 호스트 함수가 VM을 다시 부르는 경로(`callFunc3`, `src/thread.zig:813`)의 재귀는 `CALL_HOST`에 검사점이 없어 안쪽 `CALL`에서만 잡힌다. 0.5.13은 그 안쪽에서 멈춘 요청을 바깥 `CALL_HOST`가 돌아오자마자 이어받게 했다(4.5절).
 3. panic의 의미. sweep은 이중 해제가 없고 빠르지만 스크립트 소멸자를 돌리지 않는다. 호스트 자원은 `cl_vm_add_cleanup`에 기대고, 스크립트가 직접 연 자원(소멸자로 닫히는 `File`류)은 panic 경로에서 닫히는지가 표준 라이브러리 구현에 달려 있다. 같은 eval에서 cancel은 소멸자를 돌고 panic은 안 도는 비대칭을 문서가 사용자에게 어떻게 약속하는지가 열려 있다. 0.5.13은 정리의 소유를 스레드 단위로 나눴지만(N-59) 이 비대칭은 그대로다. 종료 경로에는 결함이 이어졌다: 순환 panic이 도는 스레드를 멈추지 않던 N-124와 전역 소멸 순서 N-134가 0.5.13에 열려 있고(4.8절, 둘 다 0.5.13 뒤 고침), `stopSpawnedThreads`가 스레드를 기다리는 동안 온 `cl_vm_interrupt` 요청을 지우는 N-139도 열려 있다(`src/vm.zig:613` ~ `617`: 플래그를 0 → 2로 바꾸는 데 성공했으면 기다린 뒤 값을 보지 않고 0으로 되돌린다. 그 사이 호스트가 쓴 1이 사라진다. 판독. eval이 이미 panic으로 끝나는 중이라 영향은 작다). "panic 중 panic"은 여전히 `std.debug.panic("Panic during unwinding. TODO: Abort.")`으로 호스트를 끝낸다(`src/thread.zig:921`). C 콜백 안의 panic도 C 프레임을 되감을 수 없어 보고를 찍고 프로세스를 종료 코드 1로 끝낸다(0.5.13, N-108. 임베딩 호스트도 끝난다).
 4. fuel의 결정성 범위(4.9절, E11). 인라인 결정과 lazy body가 fuel 소비를 바꾼다. 0.5.12의 MIR 전환에서 E11의 수는 바뀌지 않았지만 그것은 관찰이지 계약이 아니다. 에이전트 재현성을 위해 fuel을 "검사점 수"가 아니라 "소스 수준 사건 수"(반복, 사용자 함수 호출)로 정의할 수 있는가. 인라이너가 검사점을 보존(인라인된 호출 자리에 fuel 감소만 남김)하면 가능하지만 비용이 든다.
 5. `ptr_table` 의존. 스택 이동의 정확성이 컴파일러 표의 완전성에 걸려 있고, 그 표는 이동이 일어날 때만 시험된다. 0.5.10 판이 "재현되지 않은 위험"으로 적은 C 콜백 재진입 아래의 이동은 실제 결함으로 드러나 0.5.13에 닫혔고(N-77), 0.5.12의 MIR 전환 중에도 구멍 셋이 더 나왔다(N-86 · N-89 · N-95, 4.7절). 0.4.2 뒤 아홉 번째까지 온 셈이다. 결정 문서 `project_stack_ptr_patch.md`의 "남은 것" 절은 아직 0.5.10 시점의 서술(`callFunc2`, `genCallExternPtr`, `src/bc_gen.zig`)이라 갱신이 필요하다. 남은 후보 하나는 재현되지 않았다: `Thread.callFunc`(`src/thread.zig:794`)가 인자 자리를 위해 `ensureTotalStackCapacity` → `growStackPrecise`를 부르면, 그 함수 머리의 `switch (self.c.pc[0].opcode())`가 `chk_stk` · `gen_next` · `gen_end`가 아닌 pc에서 `unreachable`에 닿을 수 있다(`src/thread.zig:1503` ~ `1507`. 판독, HANDOFF의 후보). 대안으로 결정 문서도 테스트도 다루지 않은 것은 가상 메모리 예약으로 스택을 고정 주소에 두는 방식이다(상한이 이미 있으므로 128 MiB 예약은 64비트에서 싸다). wasm32에는 쓸 수 없다.
 6. 메모리 한도의 정확도. `fits`와 할당이 원자적이지 않고, 컴파일 단계 · 호스트 함수 할당은 막지 않는다. 한도가 "넘으면 panic"이 아니라 "다음 성장에서 panic"이라는 점은 상한이 엄격하지 않다는 뜻이다(측정한 초과는 여유의 절반 이하, 결정 문서).
-7. 아키텍처별 의미 차이를 남기지 않는 방법. F-160(AVX2 asm), F-220(`idiv`), F-222(`cvttsd2si`류), 1번의 시프트는 모두 "한 아키텍처에서만 드러나는 결함"이었고 지금은 모두 닫혔다. 이 장의 실험은 aarch64뿐이었다. x86_64 CI에서 behavior 테스트가 도는 것이 현재의 방어선이다.
+7. 아키텍처별 의미 차이를 남기지 않는 방법. F-160(AVX2 asm), F-220(`idiv`), F-222(`cvttsd2si`류), 1번의 시프트는 모두 "한 아키텍처에서만 드러나는 결함"이었고 지금은 모두 닫혔다. 6절의 실험은 aarch64에서 돌렸고, E1 · E3의 프로그램과 E2의 `int.min / -1`은 배포 Linux x86_64 바이너리로도 같은 출력을 확인했다 [실행]. x86_64 CI에서 behavior 테스트가 도는 것이 현재의 방어선이다.
 8. 죽은 코드. `vm.h`의 NaN-boxing 매크로, `value.zig`의 없는 메서드를 부르는 함수들, `runtime.zig`의 `prepThrowError`, `SAVE_STATE` · `RESTORE_STATE`는 0.5.11이 지웠다(D-2 닫힘). 남은 것은 컴파일되지 않는 `switch` 경로 하나다(D-4, S-1). Zig의 lazy analysis 덕에 "컴파일된다"가 "옳다"를 뜻하지 않는다는 교훈은 그대로이고, C 쪽 `#else` 갈래도 같은 처지다: 아무도 빌드하지 않는 갈래는 깨진 채 남는다.
 9. debug sym 조회는 선형이다(`src/debug.zig:97`). panic 비용이 함수 수에 비례한다. 에이전트 루프에서 panic이 잦은 스크립트라면 측정할 가치가 있다.
-10. segfault 처리기의 2차 panic(S-3, 열림). VM이 잘못된 주소를 읽으면 처리기가 'Segmentation fault at address 0x8'을 찍은 뒤 'panic: integer does not fit in destination type'이 한 번 더 난다. [실행] `s3_segv.cy`(`p := as[Ptr[int]] 8`, `print(p.*)`): macOS는 종료 134(SIGABRT), Linux musl은 같은 두 줄 뒤 종료 139다. 4.8절의 N-124 재현도 같은 2차 panic으로 끝난다. 호스트가 종료 코드로 원인을 가르기 어렵게 만든다.
+10. segfault 처리기의 2차 panic(S-3, 열림). VM이 잘못된 주소를 읽으면 처리기가 'Segmentation fault at address 0x8'을 찍은 뒤 'panic: integer does not fit in destination type'이 한 번 더 난다. [실행] `s3_segv.cy`(`p := as[Ptr[int]] 8`, `print(p.*)`): macOS는 종료 134(SIGABRT), Linux musl은 같은 두 줄 뒤 종료 139, 배포 Linux x86_64(glibc) 바이너리는 종료 134다. 4.8절의 N-124 재현도 같은 2차 panic으로 끝난다. 호스트가 종료 코드로 원인을 가르기 어렵게 만든다.
 
 ### 8.1 이 장에서 찾은 문서 불일치와 결함 후보
 

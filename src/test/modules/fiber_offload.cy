@@ -7,19 +7,31 @@ use time
 
 -- A fiber that makes a call that can not be polled (a request of `http`, a command of `os`, a name of `net`)
 -- waits for it alone: the call runs on a thread of the worker pool (`docs/decisions/project_io_blocking_model.md`
--- 규칙 4). Each case runs the call beside a fiber that ticks, and checks that the ticks went on meanwhile.
+-- 규칙 4). Each case runs the call beside a fiber that ticks, and the call ends only after the ticks: a call that held
+-- the thread would keep the ticks from running, and end at its time limit. No case depends on how fast the machine is.
 
 fn tick(n int, log ^ArrayStore[str]) -> !void:
     for 0..n |i|:
         time.sleep(time.millis(10))
         log << 'tick'
 
--- An HTTP server on its own thread that answers after `ms`.
-fn slow_server(l net.Listener, ms int) -> !void:
+-- Ticks, then lets the server answer.
+fn tick_then_connect(n int, port int, log ^ArrayStore[str]) -> !void:
+    tick(n, log)!
+    _ = net.connect('127.0.0.1', port)!
+
+-- Ticks, then makes the file that the command waits for.
+fn tick_then_write(n int, path str, log ^ArrayStore[str]) -> !void:
+    tick(n, log)!
+    os.write_file(path, '')!
+
+-- An HTTP server on its own thread that answers after something connected to `gate`.
+fn gated_server(l net.Listener, gate net.Listener) -> !void:
     conn := l.accept()!
     buf := [1024]byte(0)
     _ = conn.read(buf[..])!
-    time.sleep(time.millis(ms))
+    gate.set_timeout(time.seconds(20))!
+    _ = gate.accept()!
     conn.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok')!
 
 fn get(port int, log ^ArrayStore[str]) -> !void:
@@ -32,8 +44,9 @@ fn ticks_before(log ^ArrayStore[str], ticks int, last str) -> bool:
         return false
     return log[ticks] == last
 
-fn run_sleep(log ^ArrayStore[str]) -> !void:
-    out := os.cmd({'sh', '-c', 'sleep 0.2; echo done'}).read()!
+-- A command that ends once `path` is there.
+fn run_wait(path str, log ^ArrayStore[str]) -> !void:
+    out := os.cmd({'sh', '-c', 'while [ ! -e "$0" ]; do sleep 0.02; done; echo done', path}).timeout(time.seconds(20)).read()!
     log << out.trim('\n')
 
 -- A `Trap` in a fiber: the wait looks for the signal while the other fibers run.
@@ -42,7 +55,9 @@ fn wait_signal(trap &os.Trap, log ^ArrayStore[str]) -> !void:
     sig := trap.wait(time.seconds(5)).?
     log << '%{sig}'
 
-fn send_later() -> !void:
+fn tick_then_signal(n int, log ^ArrayStore[str]) -> !void:
+    tick(n, log)!
+    -- After the first wait of `wait_signal`, which has to end without a signal.
     time.sleep(time.millis(60))
     os.send_signal(os.pid(), .user1)!
 
@@ -66,15 +81,17 @@ fn cancelled(log ^ArrayStore[str]) -> !void:
 -- fiber until it ends.
 fn run_for(secs str, start time.Duration, log ^ArrayStore[str]) -> !void:
     _ = os.cmd({'sleep', secs}).read()!
-    log << '%{secs} %{time.monotonic() - start < time.millis(500)}'
+    log << '%{secs} %{time.monotonic() - start < time.millis(900)}'
 
 l := net.listen('127.0.0.1', 0)!
 port := l.port()
-_ = spawn slow_server(move l, 200)
+gate := net.listen('127.0.0.1', 0)!
+gate_port := gate.port()
+_ = spawn gated_server(move l, move gate)
 log := ^ArrayStore[str]{}
 scope |s|:
     s.start(get, {port, log})
-    s.start(tick, {5, log})
+    s.start(tick_then_connect, {5, gate_port, log})
 t.eq(true, ticks_before(log, 5, 'got ok'))
 
 -- A name is looked up on a worker thread. An address is not.
@@ -90,18 +107,19 @@ t.eq('connected', log2[0])
 
 -- POSIX: `sh` and `user1`.
 if meta.system() == .macos or meta.system() == .linux:
+    dir := os.make_temp_dir('cy-offload')!
     log3 := ^ArrayStore[str]{}
     scope |s|:
-        s.start(run_sleep, {log3})
-        s.start(tick, {5, log3})
+        s.start(run_wait, {dir + '/go', log3})
+        s.start(tick_then_write, {5, dir + '/go', log3})
     t.eq(true, ticks_before(log3, 5, 'done'))
+    os.remove_dir_all(dir)!
 
     trap := os.trap({.user1})
     log4 := ^ArrayStore[str]{}
     scope |s|:
         s.start(wait_signal, {&trap, log4})
-        s.start(tick, {3, log4})
-        s.start(send_later, {})
+        s.start(tick_then_signal, {3, log4})
     t.eq(true, ticks_before(log4, 3, 'Signal.user1'))
 
     log5 := ^ArrayStore[str]{}

@@ -104,6 +104,8 @@ ident.'였다.
 - `for i, x in enumerate(xs):`: 'Expected `:` or `|x|:`. The index and the value are written `for xs |i, x|:`, not `for i, x in
   enumerate(xs):`.' 전에는 값을 리스트 리터럴에 넣으라는 엉뚱한 힌트였다.
 - `from`은 같은 줄에 `import`가 있을 때만 힌트를 낸다.
+- `x := f() !else |e| 1`처럼 `!else |e|` 뒤에 블록 대신 값을 쓰면 'Expected `:`. `!else |e|` takes a block, ...'로 블록 · 점프 ·
+  `!else value` 세 길을 말한다. 전에는 'Expected colon.'이었다.
 - `fn main() !void:`, `fn f() int:`처럼 반환 타입 앞에 `->`가 없으면 'A return type comes after `->`: write `-> !void:`.'다. 전에는
   'Expected end of line or file. Got bang.'이었다.
 - `cyber -e 'code'`, `cyber -c 'code'`는 'error: Cyber has no `-e` option. Write the code to a file and run `cyber file.cy`.'를
@@ -115,13 +117,17 @@ ident.'였다.
 
 `cyber doc --skill <dir>`가 에이전트 안내를 에이전트 스킬 `cyber-lang`으로 `<dir>/cyber-lang/`에 쓴다. `SKILL.md`에는 머리말, 실행과
 확인, 원칙, Write this, not that이, `references/`에는 나머지 절(`python.md` · `methods.md` · `modules.md` · `ownership.md` ·
-`errors.md` · `examples.md`)과 매뉴얼 절 id 목록 `topics.md`가 들어간다. Claude Code · opencode · omp는 `.claude/skills/`에서
+`errors.md` · `examples.md`), 과제형 레시피 `recipes.md`(`docs/agent-recipes.md`), 매뉴얼 절 id 목록 `topics.md`가 들어간다. Claude Code · opencode · omp는 `.claude/skills/`에서
 스킬을 찾는다(`docs/study/agent-skill-eval.md`).
 
 - `<dir>`이 없으면 만들지 않고 1로 끝난다. 이미 있는 `cyber-lang`은 앞선 `--skill`이 쓴 것(`.cyber-skill` 파일)일 때만 통째로
   바뀐다. 아니면 건드리지 않고 1.
 - 디렉터리 없이 부르면 `SKILL.md`를 출력한다. 저장소의 `skills/cyber-lang/SKILL.md`는 `cyber doc --skill --source`로 만든 버전 없는
   사본이다.
+- 레시피 11개: 파일의 단어 세기, stdin을 줄마다 읽기(선언만), 디렉터리의 파일 이름 바꾸기(충돌 거부, `os.rename_new`), 트리에서
+  파일 찾기(`glob`), 옵션 · 인자 · 종료 코드, 다른 프로그램 실행과 파이프, JSON 읽고 쓰기,
+  CSV 열로 합계, 로그 줄에서 필드 뽑기, 웹 페이지 가져오기(선언만), 스레드 여러 개로 일하기. 블록마다 cli 테스트가 실행해 본다.
+- 안내의 메서드 목록에 `s.split()`(인자 없이 공백으로 나누기)을 더했다.
 - 안내 본문: "Differences from Python"에서 "Write this, not that"과 겹치던 줄을 덜어 냈다. 머리말의 버전 문장과 메서드 목록
   참조를 스킬로 나뉘어도 맞게 고쳤다.
 

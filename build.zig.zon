@@ -19,6 +19,7 @@
         "docs/docs.md",
         "docs/agent-guide.md",
         "docs/agent-skill.md",
+        "docs/agent-recipes.md",
         "docs/api.json",
     },
 }

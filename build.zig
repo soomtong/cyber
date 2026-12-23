@@ -732,6 +732,7 @@ fn create_cli_module(b: *std.Build, vmc: *std.Build.Module, lib: *std.Build.Step
     mod.addAnonymousImport("docs_md", .{ .root_source_file = b.path("docs/docs.md") });
     mod.addAnonymousImport("agents_md", .{ .root_source_file = b.path("docs/agent-guide.md") });
     mod.addAnonymousImport("agent_skill_md", .{ .root_source_file = b.path("docs/agent-skill.md") });
+    mod.addAnonymousImport("agent_recipes_md", .{ .root_source_file = b.path("docs/agent-recipes.md") });
     // `cyber doc --api` reads the module API from `docs/api.json`, embedded without its whitespace.
     mod.addAnonymousImport("api_json", .{ .root_source_file = compactJson(b, b.path("docs/api.json")) });
     mod.linkLibrary(lib);

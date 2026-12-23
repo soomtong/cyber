@@ -12,6 +12,8 @@ pub const docs_md = @embedFile("docs_md");
 pub const agents_md = @embedFile("agents_md");
 /// The head of the skill: its frontmatter, the version line and the table of references.
 pub const skill_head_md = @embedFile("agent_skill_md");
+/// Whole programs for common tasks, `references/recipes.md` of the skill.
+pub const recipes_md = @embedFile("agent_recipes_md");
 /// `docs/api.json` without whitespace: the functions and types of the core and std modules.
 pub const api_json = @embedFile("api_json");
 
@@ -616,6 +618,7 @@ fn exportSkill(alloc: std.mem.Allocator, toc: *const Toc, guide: *const Toc, dir
             try refMd(alloc, &out, guide, ref);
             try refs.writeFile(io, .{ .sub_path = ref.file, .data = out.items });
         }
+        try refs.writeFile(io, .{ .sub_path = "recipes.md", .data = recipes_md });
         out.clearRetainingCapacity();
         try topicsMd(alloc, &out, toc);
         try refs.writeFile(io, .{ .sub_path = "topics.md", .data = out.items });
@@ -631,7 +634,7 @@ fn exportSkill(alloc: std.mem.Allocator, toc: *const Toc, guide: *const Toc, dir
     } else {
         try std.Io.Dir.rename(parent, new_name, parent, skill_dir, io);
     }
-    return .{ .done = skill_refs.len + 1 };
+    return .{ .done = skill_refs.len + 2 };
 }
 
 /// `cyber doc --api [module]`. Prints the entries of `docs/api.json` for one module: its functions, then its types
@@ -856,37 +859,61 @@ test "doc: the guide for agents lists the topics." {
 fn quietPrint(_: ?*C.Thread, _: C.Bytes) callconv(.c) void {}
 
 test "doc: every example of the guide for agents runs." {
+    try t.expect(try runExamples("docs/agent-guide.md", agents_md) >= 10);
+}
+
+test "doc: every recipe runs." {
+    try t.expect(try runExamples("docs/agent-recipes.md", recipes_md) >= 8);
+}
+
+/// Whether an example starts programs or threads, or makes a temporary directory, which wasm32-wasi can not.
+fn needsHost(code: []const u8) bool {
+    for ([_][]const u8{ "os.cmd(", "spawn ", "os.make_temp_dir(" }) |needs| {
+        if (std.mem.indexOf(u8, code, needs) != null) return true;
+    }
+    return false;
+}
+
+/// Runs each `~~~cy` block of `md` and returns how many there are. Fails when one does not compile or panics.
+/// On wasm32-wasi a block that starts programs, threads or makes a temporary directory is skipped.
+fn runExamples(name: []const u8, md: []const u8) !usize {
     var fence: ?usize = null;
     var num: usize = 0;
     var failed: usize = 0;
     var pos: usize = 0;
-    while (pos < agents_md.len) {
-        const line_end = std.mem.indexOfScalarPos(u8, agents_md, pos, '\n') orelse agents_md.len;
-        const line = agents_md[pos..line_end];
-        const next = @min(line_end + 1, agents_md.len);
+    while (pos < md.len) {
+        const line_end = std.mem.indexOfScalarPos(u8, md, pos, '\n') orelse md.len;
+        const line = md[pos..line_end];
+        const next = @min(line_end + 1, md.len);
         if (fence) |start| {
             if (std.mem.eql(u8, line, "~~~")) {
                 fence = null;
                 num += 1;
+                const code = md[start..pos];
+                if (builtin.os.tag == .wasi and needsHost(code)) {
+                    pos = next;
+                    continue;
+                }
                 const vm = C.vm_initx(t.allocator);
                 defer C.vm_deinit(vm);
                 try cli.init_cli(vm, t.allocator);
                 defer cli.deinit_cli(vm);
                 C.vm_set_printer(vm, quietPrint);
+                C.vm_set_eprinter(vm, quietPrint);
                 // The example is an in-memory chunk, not a file, so the resolver must not `realpath` its uri.
                 const app: *cli.App = @ptrCast(@alignCast(C.vm_user_data(vm)));
                 try app.mod_uris.putNoClobber(t.allocator, "main", "main");
 
                 var res: C.EvalResult = undefined;
-                const code = C.vm_evalx(vm, "main", agents_md[start..pos], C.defaultEvalConfig(), &res);
-                if (code != C.Success) {
+                const res_code = C.vm_evalx(vm, "main", code, C.defaultEvalConfig(), &res);
+                if (res_code != C.Success) {
                     failed += 1;
-                    const report = if (code == C.ErrorCompile)
+                    const report = if (res_code == C.ErrorCompile)
                         C.vm_compile_error_summary(vm)
                     else
                         C.thread_panic_summary(C.vm_main_thread(vm));
                     defer C.vm_freeb(vm, report);
-                    std.debug.print("docs/agent-guide.md example {} failed:\n{s}\n", .{ num, report });
+                    std.debug.print("{s} example {} failed:\n{s}\n", .{ name, num, report });
                 }
             }
         } else if (std.mem.eql(u8, line, "~~~cy")) {
@@ -894,8 +921,8 @@ test "doc: every example of the guide for agents runs." {
         }
         pos = next;
     }
-    try t.expect(num >= 10);
     try t.expectEqual(@as(usize, 0), failed);
+    return num;
 }
 
 /// The `##` section of the guide for agents that starts with `title`, without its heading line.
@@ -1069,12 +1096,13 @@ test "doc: SKILL.md fills its head and keeps to the limits of a skill." {
         try t.expect(std.mem.indexOf(u8, md, try std.fmt.bufPrint(&buf, "`references/{s}`", .{ref.file})) != null);
     }
     try t.expect(std.mem.indexOf(u8, md, "`references/topics.md`") != null);
+    try t.expect(std.mem.indexOf(u8, md, "`references/recipes.md`") != null);
     // Every file in the table is written.
     var it = std.mem.splitSequence(u8, md, "`references/");
     _ = it.next();
     while (it.next()) |rest| {
         const file = rest[0 .. std.mem.indexOfScalar(u8, rest, '`') orelse return error.TestUnexpectedResult];
-        if (std.mem.eql(u8, file, "topics.md")) continue;
+        if (std.mem.eql(u8, file, "topics.md") or std.mem.eql(u8, file, "recipes.md")) continue;
         for (skill_refs) |ref| {
             if (std.mem.eql(u8, ref.file, file)) break;
         } else if (file.len > 0) {
@@ -1120,7 +1148,7 @@ test "doc: --skill writes the tree and replaces only its own." {
     const path = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
     defer t.allocator.free(path);
 
-    try t.expectEqual(@as(usize, skill_refs.len + 1), (try exportSkill(t.allocator, &toc, &guide, path, "1.0.0")).done);
+    try t.expectEqual(@as(usize, skill_refs.len + 2), (try exportSkill(t.allocator, &toc, &guide, path, "1.0.0")).done);
     const skill = try tmp.dir.readFileAlloc(io, "cyber-lang/SKILL.md", t.allocator, .limited(1 << 20));
     defer t.allocator.free(skill);
     try t.expect(std.mem.indexOf(u8, skill, "matches Cyber 1.0.0.") != null);
@@ -1128,6 +1156,7 @@ test "doc: --skill writes the tree and replaces only its own." {
     defer t.allocator.free(methods);
     try t.expect(std.mem.startsWith(u8, methods, "# Methods and sorting\n\n## Methods that exist\n"));
     try tmp.dir.access(io, "cyber-lang/references/topics.md", .{});
+    try tmp.dir.access(io, "cyber-lang/references/recipes.md", .{});
 
     // A second run replaces the tree: a file that it does not write is gone.
     try tmp.dir.writeFile(io, .{ .sub_path = "cyber-lang/references/stale.md", .data = "old" });

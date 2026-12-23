@@ -72,6 +72,9 @@
 - `docs/agent-guide.md`나 `docs/agent-skill.md`를 고치면 빌드한 뒤 `zig-out/bin/cyber doc --skill --source > skills/cyber-lang/SKILL.md`로
   저장소 사본을 다시 만든다(cli 테스트 `doc: skills/cyber-lang/SKILL.md is the SKILL.md of the source.`가 어긋남을 잡는다). 안내에 `##`
   절을 더하면 `src/doc_cli.zig`의 `skill_sections`나 `skill_refs` 중 한 곳에 넣는다.
+- `docs/agent-recipes.md`의 `~~~cy` 블록은 cli 테스트 `doc: every recipe runs.`가 실행한다. 레시피는 필요한 파일을 임시 디렉터리에
+  만들고 `use test`로 결과를 확인해 혼자 돈다. 네트워크가 필요한 일은 함수 선언만 둔다. wasm32-wasi에서는 `os.cmd(` · `spawn ` ·
+  `os.make_temp_dir(`가 든 블록을 건너뛴다.
 - `core.cy`를 고쳐 줄이 밀리면 기대 출력의 `--core:N:` 위치가 깨진다. 커밋 전에 `python3 src/tools/remap_core_lines.py`를
   한 번 돌린다(HEAD의 core와 diff해 옮김, 두 번 돌리면 두 번 밀린다).
 - 오류 테스트(`--cytest: error`): 기대 출력은 Debug CLI 출력에서 경로를 `@MainPath()`로 바꿔 만들고, 마지막 `--` 줄 뒤 줄바꿈

@@ -133,5 +133,5 @@ switch grade(95):
 | Modules: files and processes (`os`), `json`, `csv`, `http`, `regex`, `time` ... | `references/modules.md`, then `cyber doc --api <module>` |
 | `?T`, `!T`, `try`, references and borrows | `references/ownership.md` |
 | A compile error or panic whose message does not say the fix | `references/errors.md` |
-| Whole programs | `references/examples.md` |
+| Whole programs for common tasks: files, arguments, other programs, JSON, CSV, logs, HTTP, threads | `references/recipes.md`, then `references/examples.md` for the language |
 | Any other topic of the language | `references/topics.md` (the section ids of the manual), then `cyber doc <id>` |

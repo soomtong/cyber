@@ -1,7 +1,7 @@
 # 코딩 에이전트용 Cyber 스킬 (2026-12-23)
 
-상태: [진행] 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1~4단계 끝, 다음은
-5단계(레시피). 범위(작성만)와 평가 비용은 아직 열려 있다.
+상태: [진행] 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1~5단계 끝, 다음은
+6단계(메서드 snippet 검사와 모듈 이름 대조). 범위(작성만)와 평가 비용은 아직 열려 있다.
 
 ## 계기
 
@@ -221,7 +221,13 @@ finish gate에 "실행하지 않고 컴파일만"이 필요하다. `cyber check 
    2026-12-23 끝. 분배 표는 `src/doc_cli.zig`의 `skill_sections` · `skill_refs`. 버전 줄은 `docs/agent-skill.md`에서
    `{{release}}`(내보낸 트리) · `{{source}}`(저장소 사본) 접두사로 고른다. 저장소 사본은 `cyber doc --skill --source`로 만든다.
    `recipes.md`는 5단계에서 더한다. "Differences from Python"은 새 절과 겹치는 줄을 덜고 남은 정보만 두었다.
-5. 레시피: `docs/agent-recipes.md`. 후보는 파일 훑기와 이름 바꾸기, JSON · CSV 가공, 외부 명령 파이프, CLI 인자와 종료 코드,
+5. 레시피: `docs/agent-recipes.md`. 2026-12-23 끝. 11개(단어 세기, stdin 줄 읽기 선언만, 이름 바꾸기, 트리 훑기, 옵션과 종료 코드,
+   다른 프로그램, JSON, CSV, 로그 정규식, HTTP 선언만, `spawn`). 리뷰가 잡은 것: 문서의 `error.ExitError`(실제 값은
+   `error.ExitStatus`), 이름 바꾸기가 같은 이름으로 덮어쓰던 것, 검사 실패 때 남는 임시 디렉터리. 쓰다가 `!else |e| 값`의
+   'Expected colon.'에 고칠 길을 더했다. 예제 실행기를 `runExamples`로 묶어 안내와 레시피에 함께 쓴다. 쓰다가 안내의 메서드 목록에
+   `s.split()`(공백으로 나누기)이 빠진 것을 찾아 더했다. `--for-agents` 출력에는 레시피를 넣지 않았다(토큰). 호스트가 원하면 나중에
+   본다.
+   원래 계획: 후보는 파일 훑기와 이름 바꾸기, JSON · CSV 가공, 외부 명령 파이프, CLI 인자와 종료 코드,
    HTTP 내려받기(컴파일만), 병렬 작업(`scope`), 로그 집계. `examples/`에서 골라 다듬고 `use test` 검사를 붙인다.
 6. 메서드 snippet 검사와 모듈 이름 대조.
 7. 문서와 알림: README 절, unreleased, docs.md, dev-notes, tars-agent 알림.

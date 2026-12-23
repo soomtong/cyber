@@ -5467,7 +5467,7 @@ pub const Parser = struct {
                         self.advance();
 
                         if (self.peek().tag() != .colon and !isJumpKeyword(self.peek().tag())) {
-                            return self.reportError("Expected colon.", &.{});
+                            return self.reportError("Expected `:`. `!else |e|` takes a block, `!else |e|:` with statements below, or a jump such as `!else |e| return ...`. For a fallback value write `!else value`, without `|e|`.", &.{});
                         }
                         if (self.peek().tag() == .colon) self.advance();
                         try self.pushBlock();

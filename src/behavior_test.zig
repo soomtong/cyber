@@ -132,6 +132,7 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/for_enumerate_error.cy");
     run.case("syntax/func_return_no_arrow_error.cy");
     run.case("syntax/func_return_no_arrow_ident_error.cy");
+    run.case("syntax/else_capture_value_error.cy");
     run.case("syntax/foreign_decl_dyn_typed_error.cy");
     run.case("syntax/foreign_class_error.cy");
     run.case("syntax/foreign_decl_dyn_error.cy");

@@ -798,7 +798,7 @@ rename은 새 이름이 다른 이름과 겹치는지 보지 않았다("referenc
   컴파일 리포트가 바꾸기 전보다 늘어도 다르다. 거절 문구는 첫 차이의 줄을 준다.
 - 지역 · 매개변수: 그 문서에서. 바꾸기 전 리포트 수는 문서의 마지막 컴파일에서 읽는다(오류가 있는 문서도 rename할 수 있게).
 - 선언: 선언이 있는 소스에서만, 그 소스는 오류가 없어야 한다(`renameEverywhere`가 이미 요구). 쓰기만 하는 소스는 모듈의 옛
-  이름을 그대로 읽으므로 이 방식으로는 검사하지 못한다. 그 소스에서 `use lib.*` 같은 이름 가져오기가 새 이름과 겹치면 놓친다.
+  이름을 그대로 읽으므로 이 방식으로는 검사하지 못한다. 그 소스에서 `use * './lib.cy'` 같은 이름 가져오기가 새 이름과 겹치면 놓친다.
 - 비용: 지역 rename은 컴파일 한 번, 선언 rename은 선언 소스에서 한 번 더.
 
 확인: `A rename that would change what a name refers to is refused.`, `Rename of a declaration across the sources of the workspace.`

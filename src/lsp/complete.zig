@@ -59,22 +59,79 @@ fn lineEnd(text: []const u8, offset: usize) usize {
     return std.mem.findScalarPos(u8, text, offset, '\n') orelse text.len;
 }
 
-/// The closing brackets for the ones that `text` opens and does not close, innermost first.
-fn appendClosers(alloc: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8) !void {
-    var stack: std.ArrayList(u8) = .empty;
+/// A bracket or a string that is open while `appendClosers` scans.
+const Opened = struct {
+    /// The closing bracket, or the quote.
+    close: u8,
+    /// The number of quotes that end the string: 1 or 3. 0 for a bracket.
+    quotes: u8 = 0,
+};
+
+/// What closes the brackets and the strings that `text` opens from `start` on, innermost first. The brackets in a string
+/// or a comment are not counted, those in the `%{...}` of a string are. The text before `start` is read only to know
+/// whether a string of several lines is open there.
+fn appendClosers(alloc: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8, start: usize) !void {
+    var stack: std.ArrayList(Opened) = .empty;
     defer stack.deinit(alloc);
-    for (text) |ch| {
+    var i: usize = 0;
+    var at_start = false;
+    while (i < text.len) {
+        if (!at_start and i >= start) {
+            at_start = true;
+            const top = stack.getLastOrNull();
+            stack.clearRetainingCapacity();
+            if (top) |t| if (t.quotes > 0) stack.appendAssumeCapacity(t);
+        }
+        const ch = text[i];
+        if (stack.getLastOrNull()) |top| if (top.quotes > 0) {
+            if (ch == top.close) {
+                if (top.quotes == 1 or isTriple(text, i)) {
+                    _ = stack.pop();
+                    i += top.quotes;
+                    continue;
+                }
+            } else if (ch == '\n' and top.quotes == 1) {
+                // A string that is being typed does not reach into the next line.
+                _ = stack.pop();
+            } else if (ch == '\\' and top.close != '`') {
+                i += 2;
+                continue;
+            } else if (ch == '%' and top.close != '`' and i + 1 < text.len and text[i + 1] == '{') {
+                try stack.append(alloc, .{ .close = '}' });
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        };
         switch (ch) {
-            '(' => try stack.append(alloc, ')'),
-            '[' => try stack.append(alloc, ']'),
-            '{' => try stack.append(alloc, '}'),
+            '(' => try stack.append(alloc, .{ .close = ')' }),
+            '[' => try stack.append(alloc, .{ .close = ']' }),
+            '{' => try stack.append(alloc, .{ .close = '}' }),
             ')', ']', '}' => {
-                if (stack.items.len > 0 and stack.items[stack.items.len - 1] == ch) _ = stack.pop();
+                if (stack.getLastOrNull()) |top| if (top.close == ch) {
+                    _ = stack.pop();
+                };
+            },
+            '\'', '"', '`' => {
+                const quotes: u8 = if (isTriple(text, i)) 3 else 1;
+                try stack.append(alloc, .{ .close = ch, .quotes = quotes });
+                i += quotes;
+                continue;
+            },
+            '-' => if (i + 1 < text.len and text[i + 1] == '-') {
+                i = lineEnd(text, i);
+                continue;
             },
             else => {},
         }
+        i += 1;
     }
-    while (stack.pop()) |ch| try out.append(alloc, ch);
+    while (stack.pop()) |e| try out.appendNTimes(alloc, e.close, @max(e.quotes, 1));
+}
+
+fn isTriple(text: []const u8, i: usize) bool {
+    return i + 2 < text.len and text[i + 1] == text[i] and text[i + 2] == text[i];
 }
 
 /// The start of the receiver that ends at `end`: names, `.`, and call or index brackets with what is in them.
@@ -201,7 +258,7 @@ pub fn patchCompletion(alloc: std.mem.Allocator, text: []const u8, offset_: usiz
             if (kind == .scope) {
                 try out.appendSlice(alloc, if (start == offset) placeholder else text[start..offset]);
             }
-            try appendClosers(alloc, &out, text[line_start..head_end]);
+            try appendClosers(alloc, &out, text[0..head_end], line_start);
             try out.appendSlice(alloc, text[lineEnd(text, offset)..]);
         },
         2 => {
@@ -255,9 +312,12 @@ pub fn enclosingCall(alloc: std.mem.Allocator, text: []const u8, offset_: usize)
         else => return if (inComment(text, offset)) null else enclosingCallInBytes(text, offset),
     };
     const tokens = tokenizer.tokens.items;
-    // A string still open at the cursor can hold `--` on the cursor's line: it is not a comment.
-    const in_string = tokens.len > 0 and tokens[tokens.len - 1].tag() == .err and tokens[tokens.len - 1].data.end >= offset;
-    if (!in_string and inComment(text, offset)) return null;
+    // Only spaces and comments are not in a token. A string still open at the cursor is one, whatever it holds.
+    const last_end = if (tokens.len > 0) tokens[tokens.len - 1].data.end else 0;
+    if (last_end < offset) {
+        const rest = text[@max(last_end, lineStart(text, offset))..offset];
+        if (std.mem.find(u8, rest, "--") != null) return null;
+    }
     var depth: usize = 0;
     var commas: u32 = 0;
     var i = tokens.len;
@@ -265,16 +325,16 @@ pub fn enclosingCall(alloc: std.mem.Allocator, text: []const u8, offset_: usize)
         i -= 1;
         switch (tokens[i].tag()) {
             .right_paren, .right_bracket, .right_brace => depth += 1,
-            .left_bracket, .space_left_bracket, .left_brace => {
-                // The cursor is inside a literal or an index, not directly in a call.
+            .left_bracket, .space_left_bracket, .left_brace, .stringt_expr => {
+                // The cursor is inside a literal, an index or the `%{` of a string, not directly in a call.
                 if (depth == 0) return null;
                 depth -= 1;
             },
             .left_paren => {
                 if (depth == 0) {
-                    // A call has the name right before its `(`: `(1 + ` is a group.
+                    // A call has the name right before its `(`: `(1 + ` is a group. The name can be a keyword (`meta.error(`).
                     const paren = tokens[i].pos();
-                    if (i == 0 or tokens[i - 1].tag() != .ident or tokens[i - 1].data.end != paren) return null;
+                    if (paren == 0 or !isIdent(text[paren - 1])) return null;
                     return .{ .callee_end = paren, .arg = commas };
                 }
                 depth -= 1;
@@ -361,7 +421,7 @@ pub fn patchCall(alloc: std.mem.Allocator, text: []const u8, offset_: usize, cal
                 try out.appendSlice(alloc, " " ++ placeholder);
             }
             // The call can be an argument of another one: everything opened on its line is closed.
-            try appendClosers(alloc, &out, text[lineStart(text, call.callee_end)..offset]);
+            try appendClosers(alloc, &out, text[0..offset], lineStart(text, call.callee_end));
             try out.appendSlice(alloc, text[lineEnd(text, offset)..]);
             return try out.toOwnedSlice(alloc);
         },
@@ -507,6 +567,19 @@ test "The call around the cursor and the parameters of a signature." {
     try t.expectEqual(@as(u32, 1), call.arg);
     // A cursor in a comment is in no call. `--` in a string that is still open is not a comment.
     try t.expectEqual(@as(?Call, null), try enclosingCall(alloc, "-- add(1, ", 10));
+
+    // The `%{` of a string opens what its `}` closes, a `--` in a string that ended is no comment, and a keyword can
+    // be the name of a function.
+    const interp = "add('a', '%{x} b', ";
+    call = (try enclosingCall(alloc, interp, interp.len)).?;
+    try t.expectEqual(@as(usize, 3), call.callee_end);
+    try t.expectEqual(@as(u32, 2), call.arg);
+    try t.expectEqual(@as(?Call, null), try enclosingCall(alloc, "add('%{x", 8));
+    const lines = "add('''\na -- b''', ";
+    call = (try enclosingCall(alloc, lines, lines.len)).?;
+    try t.expectEqual(@as(u32, 1), call.arg);
+    call = (try enclosingCall(alloc, "meta.error(", 11)).?;
+    try t.expectEqual(@as(usize, 10), call.callee_end);
     const multi = "add(1, \'\'\'\n  a -- b";
     call = (try enclosingCall(alloc, multi, multi.len)).?;
     try t.expectEqual(@as(u32, 1), call.arg);
@@ -546,4 +619,27 @@ test "The call around the cursor and the parameters of a signature." {
     const none = try signatureParams(t.allocator, "fn now() -> int");
     defer t.allocator.free(none);
     try t.expectEqual(@as(usize, 0), none.len);
+}
+
+test "The closers of a text skip its strings and comments." {
+    const t = std.testing;
+    const S = struct {
+        fn check(exp: []const u8, text: []const u8, start: usize) !void {
+            var out: std.ArrayList(u8) = .empty;
+            defer out.deinit(t.allocator);
+            try appendClosers(t.allocator, &out, text, start);
+            try t.expectEqualStrings(exp, out.items);
+        }
+    };
+    try S.check(")", "add('a, b', ')', ", 0);
+    try S.check("])", "add([1, ", 0);
+    try S.check("')", "add('(", 0);
+    try S.check(")}')", "add('%{f(1, ", 0);
+    try S.check(")", "add('%{x}', `raw \\`, '\\'(', ", 0);
+    try S.check(")", "add(1, -- it's (\n  2, ", 0);
+    // Only what is opened from `start` on, but a string of several lines that is open there ends in the text.
+    try S.check(")", "f(\nadd(", 3);
+    try S.check(")", "x := '''a\nb''' + f(", 11);
+    // A string left open on a line before.
+    try S.check(")", "x := 'a\nadd(", 8);
 }

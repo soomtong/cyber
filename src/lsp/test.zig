@@ -1067,6 +1067,12 @@ test "Signature help shows the function that is being called." {
     try t.expectEqualStrings("times int", str(sig_params[1], &.{"label"}));
     try t.expectEqual(@as(i64, 1), int(reply, &.{ "result", "activeParameter" }));
 
+    // Brackets and commas in the strings before the cursor, whose call has to be closed to compile.
+    reply = try S.help(&s, 5, "n := add('a, b', ')', ");
+    try t.expectEqual(@as(i64, 2), int(reply, &.{ "result", "activeParameter" }));
+    reply = try S.help(&s, 5, "n := add('%{v.x}', ");
+    try t.expectEqual(@as(i64, 1), int(reply, &.{ "result", "activeParameter" }));
+
     // The inner call of a nested one.
     reply = try S.help(&s, 6, "n := add(1, add(");
     try t.expectEqual(@as(i64, 0), int(reply, &.{ "result", "activeParameter" }));
@@ -2375,5 +2381,3 @@ test "The else of a switch that takes more than three names of an error set gets
     );
     try t.expectEqual(@as(usize, 0), actions.len);
 }
-
-

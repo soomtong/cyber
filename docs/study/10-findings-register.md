@@ -581,7 +581,7 @@ Linux 칸(발견 당시 증상)을 옮긴 것이고 다시 돌린 것이 아니�
 - 성능 · 시험 체계: N-144(sleep하는 fiber N개가 N², 0.5.10 대비 회귀), N-146(Debug 빌드의 cte 호출 비용, F-271 회귀), N-147(등록 안 된 behavior
   시험 파일 셋)
 - 0.5.13 뒤에 등록한 것(위 수에 넣지 않았다): N-148(건전성 구멍), N-149(의미 불일치), N-150 ~ N-152(수 리터럴의 힌트가 만드는 조용한 오답과
-  cte의 어긋남), N-153(`cyber.h`의 span), N-154 · N-155 · N-157(진단), N-156(보간 토큰화). 0.5.14에서도 그대로이고, N-153 · N-154 · N-157은 0.5.13에서만 돌렸다
+  cte의 어긋남), N-153(`cyber.h`의 span), N-154 · N-155 · N-157(진단), N-156(보간 토큰화). 0.5.14에서도 그대로다. N-154 · N-157은 macOS arm64의 0.5.14로도 확인했고, N-153은 0.5.13에서만 돌렸다
 
 0.5.10 판 뒤의 기록과 달라진 판정.
 
@@ -753,7 +753,7 @@ Linux 칸(발견 당시 증상)을 옮긴 것이고 다시 돌린 것이 아니�
 | N-153(2026-12-23, 08장 예제 확충) | (0.5.13 뒤 등록, 열림) `cyber.h`에 `[&]T` 매개변수를 읽는 구조체와 접근자가 없다. 헤더는 빌리기만 할 때 `[&]T`로 선언하라고 하지만, 그것을 `cl_thread_slice`로 읽으면 두 워드 자리에서 네 워드 `CLSlice`를 읽어 segfault한다(종료 139). `{ptr, len}`을 직접 선언해 `cl_thread_param(t, 16)`으로 읽으면 된다 | API · 문서 불일치 | span의 C 쪽 표현이 공개 API에 없다 | 열림 | 실행 확인(되는 꼴은 08장 4.3의 `x08_host_bind.c`, 0.5.13 Linux x86_64 `libcyber.a`) |
 | N-154(2026-12-23, 08장 예제 확충) | (0.5.13 뒤 등록, 열림) 호스트 함수가 값으로 받은 `str`에 `cl_str_deinit`을 빠뜨리면 eval이 'Reference cycle: 1 heap object is still alive ... `StrBuffer` x1 ...' panic으로 끝난다. 순환이 아니라 호스트의 누수인데 문구가 스크립트의 `^T`를 고치라고 안내한다 | 진단 | 종료 시 순환 검사는 남은 객체의 수만 보고 원인을 가르지 않는다 | 열림 | 실행 확인(08장 4.3의 `x08_host_bind.c`, `size_leak`) |
 | N-155(2026-12-23, 09장 예제 확충) | (0.5.13 뒤 등록, 열림) `m.get(w) + 1`의 오류 문구 '... or give a default with `?else`.'를 그대로 따른 `m.get(w) ?else 0 + 1`은 컴파일되지만 `+ 1`이 기본값 쪽에 붙어 세기가 늘 1이다. `(m.get(w) ?else 0) + 1`이 맞는 꼴이다 | 진단 | `?else`의 우선순위가 `+`보다 낮고 문구에 괄호 안내가 없다 | 열림 | 실행 확인(`repro/n155_else_default_precedence.cy`: Linux x86_64 배포 바이너리 0.5.10 · 0.5.13 · 0.5.14 모두 같음) |
-| N-156(2026-12-23, 01장 예제 확충) | (0.5.13 뒤 등록, 열림) 문자열 보간의 `}` 앞 공백이 뒤 보간의 인덱스를 깨뜨린다. `'%{a} %{xs[0]}'`는 되고 `'%{a } %{xs[0]}'`는 'Expected right brace.'다 | rejects-valid | `tokenizeOne`이 보간 중 중괄호에서 `after_whitespace`가 선 상태를 그대로 넘겨, 다음 `[`가 `space_left_bracket`이 된다(`src/tokenizer.zig:334-353`) | 열림 | 실행 확인(`repro/n156_interp_space_bracket.cy`: Linux x86_64 배포 바이너리 0.5.10 · 0.5.13 · 0.5.14 모두 같음) |
+| N-156(2026-12-23, 01장 예제 확충) | (0.5.13 뒤 등록, 열림) 문자열 보간의 `}` 앞 공백이 뒤 보간의 인덱스를 깨뜨린다. `'%{a} %{xs[0]}'`는 되고 `'%{a } %{xs[0]}'`는 'Expected right brace.'다 | rejects-valid | `tokenizeOne`이 보간 중 중괄호에서 `after_whitespace`가 선 상태를 그대로 넘겨, 다음 `[`가 `space_left_bracket`이 된다(`src/tokenizer.zig:334-360`) | 열림 | 실행 확인(`repro/n156_interp_space_bracket.cy`: Linux x86_64 배포 바이너리 0.5.10 · 0.5.13 · 0.5.14 모두 같음) |
 | N-157(2026-12-23, 01장 예제 확충) | (0.5.13 뒤 등록, 열림) 복구 모드(`cyber-lsp`)에서 문장 뒤에 토큰이 남는 오류(`z := x 1`)가 나면 그 함수의 나머지 줄의 오류가 진단에서 빠진다 | 진단 | `parseBodyStatements`가 본문을 닫은 뒤 최상위에서 들여쓰기 0으로 재동기화한다 | 열림 | 실행 확인(01장 4.8의 `x01_recover.cy`, 0.5.13 `cyber-lsp`) |
 
 표의 번호 없는 세 행(06장 `17_alias_direct`, F-273 확장, O-14)은 0.5.10 판이 O 항목의 재현으로 실은 것이고, 셋 다 0.5.13에서 닫혀 있다. 0.5.10
@@ -790,7 +790,7 @@ macOS는 2차 panic 뒤 SIGABRT 134이고 Linux musl 정적 빌드는 139인 것
 | `n43_trait_span_for.cy` | 134 | 134 | 그대로 열려 있다 |
 | `n56_call_slice_write.cy` | 134 | 134 | 그대로 열려 있다 |
 
-134인 0.5.13의 다섯 가지(N-43 · N-56 · N-124 · N-140 · N-142)를 네 번씩 돌렸고 매번 134였다. use-after-free의 결과는 할당기의 재사용
+0.5.13에서 134인 것 가운데 다섯(N-43 · N-56 · N-124 · N-140 · N-142)를 네 번씩 돌렸고 매번 134였다. use-after-free의 결과는 할당기의 재사용
 순서에 달리므로 "늘 죽는다"가 보장은 아니다. 종료 코드 0인 두 행(N-133, N-140의 반대 방향)이 더 고약하다. 시험이 출력까지 대조하지 않으면
 아무 신호도 없다. crash만 찾는 퍼저도 이 부류를 놓친다.
 
@@ -859,7 +859,7 @@ exit=1
 수신자가 가리키는 객체 전체를 표시한다. 그러려면 주소와 크기가 필요하고, 크기는 타입 `H3`에서 정적으로 나온다.
 
 `d`가 `^Dyn[Fst]`이면 그 크기를 모른다. 실제 타입이 실행 시간에 정해지기 때문이다. 0.5.13은 이 경우를 둘로 나눴다. 결과를 지역에 담는 꼴은 'A method
-of the trait object `d` returns a borrow, which a local or a call that can change the object can not keep: ...' 컴파일 오류로 막는다(`:1058`).
+of the trait object `d` returns a borrow, which a local or a call that can change the object can not keep: ...' 컴파일 오류로 막는다(`:1032`).
 `for`로 바로 도는 꼴은 표시 없이 통과한다. 흔하고 대개 맞는 코드라 오류로 막기 어렵고, 표시하려면 VM이 객체 헤더의 type id로 크기를 찾아야 한다는 것이
 결정 문서의 이유다(`docs/decisions/project_alias_exclusivity.md`). 그 자리가 use-after-free로 남았다.
 

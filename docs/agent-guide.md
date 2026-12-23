@@ -2,7 +2,7 @@
 
 Cyber looks like Python: blocks are made by indentation, statements end at a newline, and `for`, `while`, `if`, `fn`, `use` and `print` feel almost the same. But Cyber is statically typed, has value ownership, and has no exceptions. Do not guess an unfamiliar construct from Python. Check the lists below first, then the manual.
 
-This guide is built into the `cyber` executable, so it matches that version (`cyber version`). Older Cyber syntax in your training data (`my`, `dyn`, `func`, `throw`, `catch`, `'$(x)'`, `#[generator] fn f()`, the symbol literal `@name`) is wrong. Write `generator fn f()` and `symbol.name`. If the guide and the compiler disagree, the compiler is right.
+This text is built into the `cyber` executable and matches the version that prints or exports it (`cyber version`). Older Cyber syntax in your training data (`my`, `dyn`, `func`, `throw`, `catch`, `'$(x)'`, `#[generator] fn f()`, the symbol literal `@name`) is wrong. Write `generator fn f()` and `symbol.name`. If the guide and the compiler disagree, the compiler is right.
 
 When Cyber runs inside another program (an embedding host), the host can load fewer modules, add its own modules, and run code without the `cyber` command. If the host's instructions differ from this guide about running code or about modules, follow the host.
 
@@ -11,7 +11,7 @@ When Cyber runs inside another program (an embedding host), the host can load fe
 While you write:
 
 - `cyber main.cy` compiles and runs a program. A compile error is reported before anything runs, with the file, line and column.
-- When you are not sure that a construct or a method exists, run a small file first.
+- When you are not sure that a construct or a method exists, run a small file first. There is no `cyber -e 'code'` as in `python -c`: write the file.
 - `cyber doc <id>` prints a section of the manual, and `cyber doc --list` lists the ids. `cyber doc --api <module>` prints the functions and types of a module.
 - For tests, write `use test` and call `test.eq(expected, actual)`. A failed check ends the program with a panic and a non-zero exit code.
 
@@ -27,7 +27,7 @@ Before you finish:
 - Use heap references `^T`, borrows `&T`, `move`, traits, templates, generators, fibers and `spawn` only when you must.
 - A call that returns `!T` needs `!` before you print or use the value: `print(f()!)`, not `print(f())`.
 - Declare every new variable with `:=` the first time, also inside loops and `if` blocks. `x = ...` only changes a variable that already exists.
-- Call only the common methods that this guide lists, or ones you have checked with `cyber doc --api`. Method names are snake_case.
+- Call only the common methods listed under "Methods that exist" (in the skill: `references/methods.md`), or ones you have checked with `cyber doc --api`. Method names are snake_case.
 - Most compile errors say how to fix the code. Do what the message says.
 
 ## Write this, not that
@@ -38,6 +38,7 @@ Habits from Python, Rust, JavaScript and older Cyber, each with the Cyber form. 
 - `class P:` becomes `type P:` with a field per line such as `name str`. A method is `fn (&P) m():`.
 - `import os`, `from os import path` become `use os`. For a file: `use g 'geo.cy'`.
 - `x = 1` for a new variable becomes `x := 1`. `x = 2` only changes a variable that exists.
+- `if __name__ == '__main__': main()` becomes top-level statements, or `fn main():` alone, which runs without a call ('Body statement is not allowed when main function is declared.'). A failure of `main` is written `fn main() -> !void:`.
 - `let mut x = 1`, `var x = 1`, `my x = 1` become `x := 1`, or `var x int = 1` for a type.
 - `elif c:` and `else if c:` become `else c:`.
 - `for x in xs:`, `for i, x in enumerate(xs):`, `for i in range(n):` become `for xs |x|:`, `for xs |i, x|:`, `for 0..n |i|:`.
@@ -122,33 +123,28 @@ switch grade(95):
 
 ## Differences from Python
 
-Syntax. Each line is Python, then the Cyber form.
+Syntax that "Write this, not that" does not cover. A line that starts with Python code gives the Cyber form after it.
 
-- `# comment` becomes `-- comment`
-- `x = 1` (declare and assign are the same) becomes `x := 1` to declare and `x = 2` to reassign. `:=` again in the same block is an error.
-- `def f(a, b):` becomes `fn f(a, b int) -> int:`. Parameter types and the return type are required. Group equal types as `a, b int`.
-- `elif c:` becomes `else c:` (not `else if`)
-- `for x in xs:` becomes `for xs |x|:`. With the index: `for xs |i, x|:` (the index comes first)
-- `x` is a copy: `x.field = v` is a compile error. To change the elements in place write `for xs |&&x|: x.field = v` (`x.* += 1` for numbers). `xs` is a variable or a field path, not a call or a global
+- Declaring the same name with `:=` again in the same block is an error.
+- Parameters of the same type are grouped: `fn f(a, b int, s str) -> int:`.
+- In `for xs |x|:`, `x` is a copy: `x.field = v` is a compile error. To change the elements in place write `for xs |&&x|: x.field = v` (`x.* += 1` for numbers). `xs` is a variable or a field path, not a call or a global
 - `for x in ['a', 'b']:` becomes `for {'a', 'b'} |x|:`
-- `for i in range(n):` becomes `for 0..n |i|:` (end excluded). `0..=n` includes the end. `n..>0` counts down.
-- `f"{x}"` becomes `'%{x}'` interpolation. Expressions work: `'%{a + b}'`
-- `x if c else y` becomes `if (c) x else y`. The parentheses around the condition are required.
+- `for 0..n |i|:` excludes the end. `0..=n` includes the end. `n..>0` counts down.
+- Interpolation takes expressions: `'%{a + b}'`.
+- The parentheses around the condition of `if (c) x else y` are required.
 - `a // b` becomes `a / b`. Integer division truncates toward zero. `//` is an error. Power `**` is the same.
-- `import math` becomes `use math`. For a file: `use g 'geo.cy'`
 - A function is declared only at the top level, not inside `if`, `for` or another function.
-- `class P:` becomes `type P:` with fields such as `name str` below it. A method is `fn (&P) m():` and uses `self` inside. A method that changes the value is `fn (&&P) m():`. A `&P` method can write a number or bool field, but not a `str`, list or Map field: 'Cannot replace a managed value through a shared borrow.' or 'Cannot borrow exclusively through a shared borrow.' means that the method needs `&&P`.
+- A method `fn (&P) m():` uses `self` inside. A method that changes the value is `fn (&&P) m():`. A `&P` method can write a number or bool field, but not a `str`, list or Map field: 'Cannot replace a managed value through a shared borrow.' or 'Cannot borrow exclusively through a shared borrow.' means that the method needs `&&P`.
 - `P(name='a', n=1)` becomes `P{name='a', n=1}`. A field is set with `=`, not `:`.
-- `print(a, b)` becomes `print(x)`. It takes exactly one argument. Join values with interpolation.
-- `len(xs)` becomes `xs.len()`. It is a method. `xs.len` is an error.
+- `print` takes exactly one argument. Join values with interpolation.
+- `xs.len()` is a method call. `xs.len` without the parentheses is an error.
 - `xs.append(1)` stays `xs.append(1)` (or `xs += 1`). It changes `xs` in place and returns nothing.
-- `x in xs` becomes `xs.contains(x)`, and for a Map `m.contains(k)`
-- `[1, 2, 3]` becomes `{1, 2, 3}`. The list takes the type of its first element (`[]int`), and every other element must have that type. An empty list needs the type: `[]int{}`. You can always write the type: `[]str{'a', 'b'}`.
-- `{"a": 1, "b": 2}` becomes `Map[str, int]{a=1, b=2}`. A bare name is a string key. Put an expression key in parentheses: `Map[str, int]{(k)=1}`. An empty Map is `Map[str, int]{}`.
+- For a Map, `k in m` becomes `m.contains(k)`.
+- In `{1, 2, 3}`, the list takes the type of its first element (`[]int`), and every other element must have that type. An empty list needs the type: `[]int{}`. You can always write the type: `[]str{'a', 'b'}`.
+- In `Map[str, int]{a=1, b=2}`, a bare name is a string key. Put an expression key in parentheses: `Map[str, int]{(k)=1}`. An empty Map is `Map[str, int]{}`.
 - `(1, 2)` tuple becomes `type Pt(x, y float)` for a named tuple, or a struct
-- `None` becomes `none`. Only inside a `?T` type.
+- `none` is a value only of a `?T` type.
 - `assert` becomes `use test`, then `test.eq(expected, actual)`
-- `if __name__ ...`: top-level statements are the program. Or declare `fn main()` (mixing the two is an error).
 
 Semantics:
 

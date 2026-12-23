@@ -69,6 +69,11 @@ pub fn main(init: std.process.Init.Minimal) !void {
                 backend = c.BackendVM;
             } else if (std.mem.eql(u8, arg, "-jit")) {
                 backend = c.BackendJIT;
+            } else if (cmd == .repl and isEvalOption(arg)) {
+                // `python -c`, `perl -e`, `node -e`: a one-line program. Unrecognized options are ignored, so without this
+                // the code would be read as the path of the source file.
+                std.debug.print("error: Cyber has no `{s}` option. Write the code to a file and run `cyber file.cy`.\n", .{arg});
+                exit(2);
             } else if (isRemovedBackendOption(arg)) {
                 // Unrecognized options are ignored, so say that these two are gone instead of running on the VM.
                 std.debug.print("error: The C backend ({s}) was removed. Run without the option.\n", .{arg});
@@ -190,6 +195,16 @@ const Command = enum {
 fn stderrTakesColor(alloc: std.mem.Allocator) bool {
     const mode = std.Io.Terminal.Mode.detect(stdx.io(), std.Io.File.stderr(), envIsSet(alloc, "NO_COLOR"), envIsSet(alloc, "CLICOLOR_FORCE")) catch return false;
     return mode == .escape_codes;
+}
+
+fn isEvalOption(arg: []const u8) bool {
+    return std.mem.eql(u8, arg, "-e") or std.mem.eql(u8, arg, "-c");
+}
+
+test "CLI: -e and -c ask for a file." {
+    try std.testing.expect(isEvalOption("-e"));
+    try std.testing.expect(isEvalOption("-c"));
+    try std.testing.expect(!isEvalOption("-r"));
 }
 
 /// Present and not empty.

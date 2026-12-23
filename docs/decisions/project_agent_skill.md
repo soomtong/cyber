@@ -1,7 +1,7 @@
 # 코딩 에이전트용 Cyber 스킬 (2026-12-23)
 
-상태: [검토] 계획. 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1단계(`cyber check`)부터
-진행한다. 범위(작성만)와 평가 비용은 아직 열려 있다.
+상태: [진행] 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1 · 2 · 3단계 끝, 다음은
+4단계(내보내기). 범위(작성만)와 평가 비용은 아직 열려 있다.
 
 ## 계기
 
@@ -127,7 +127,7 @@ C'를 권한다. README 프롬프트가 어차피 "설치하라"고 하므로 �
 ```markdown
 ---
 name: cyber-lang
-description: Write, run and fix Cyber (.cy) scripts with the `cyber` CLI. Use when a task touches .cy files, asks for a Cyber script, replaces a Python, Perl or shell script with Cyber, or needs a Cyber compile error or panic explained.
+description: Write, run, check and fix Cyber (.cy) scripts with the `cyber` CLI. Use when a task touches .cy files, asks for a Cyber script, replaces a Python, Perl or shell script with Cyber, or needs a Cyber compile error or panic explained.
 ---
 ```
 
@@ -214,6 +214,9 @@ finish gate에 "실행하지 않고 컴파일만"이 필요하다. `cyber check 
    겹친다. 4단계에서 SKILL.md와 `references/python.md`로 나눌 때 Differences 쪽을 새 절에 없는 항목만 남기게 줄인다.
 3. 스파이크: `docs/agent-skill.md`를 쓰고 손으로 SKILL.md를 만들어 Claude Code · opencode에서 자동 진입을 시험한다.
    description 문구를 여기서 정한다.
+   2026-12-23 끝. Claude Code · opencode · omp 12회(`docs/study/agent-skill-eval.md`). 스킬을 둔 6회 모두 스스로 진입했고, 세
+   하네스 모두 `.claude/skills/<name>/SKILL.md`를 찾는다. description은 초안대로 둔다. 에이전트가 걸린 곳에서 `cyber -e` 오류,
+   반환 타입 앞 `->` 누락 힌트, `fn main()`을 부르지 말라는 안내 한 줄을 더했다.
 4. 내보내기: `cyber doc --skill [dir]`, 분배 표, 덮어쓰기 규칙, 버전 치환, 커밋 사본 비교 테스트. `skills/cyber-lang/SKILL.md` 커밋.
 5. 레시피: `docs/agent-recipes.md`. 후보는 파일 훑기와 이름 바꾸기, JSON · CSV 가공, 외부 명령 파이프, CLI 인자와 종료 코드,
    HTTP 내려받기(컴파일만), 병렬 작업(`scope`), 로그 집계. `examples/`에서 골라 다듬고 `use test` 검사를 붙인다.

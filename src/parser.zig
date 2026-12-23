@@ -934,9 +934,32 @@ pub const Parser = struct {
         }
     }
 
+    /// A return type written without `->` before the `:` of a declaration: `fn main() !void:`, `fn f() int:`.
+    fn reportMissingReturnArrow(self: *Parser) !void {
+        const first = self.peek();
+        const looks_like_type = switch (first.tag()) {
+            .bang => true,
+            .ident => self.tokenAt(self.next_pos + 1).tag() == .colon,
+            else => false,
+        };
+        if (!looks_like_type) return;
+        var i = self.next_pos;
+        while (i < self.tokens.len) : (i += 1) {
+            switch (self.tokens[i].tag()) {
+                .colon => break,
+                .new_line, .null, .equal_right_angle => return,
+                else => {},
+            }
+        } else return;
+        const ty = std.mem.trim(u8, self.ast.src[first.pos()..self.tokens[i].pos()], " \t");
+        if (ty.len == 0 or ty.len > 40) return;
+        return self.reportError("A return type comes after `->`: write `-> {}:`.", &.{v(ty)});
+    }
+
     fn parseFuncReturn(self: *Parser, config: ParseTermConfig) !?FuncReturn {
         var scope_ret = false;
         if (self.peek().tag() != .minus_right_angle) {
+            try self.reportMissingReturnArrow();
             return null;
         } else if (self.peek().tag() == .colon) {
             return null;

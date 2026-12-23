@@ -327,7 +327,8 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             try checkArgsUnmarkedLater(c, args, skip);
         }
     }
-    if (script_ and callee != null and callee.?.type != .trait and callee.?.sig.ret.info.borrow_only and
+    // `markTraitReceiver` holds the receiver of a trait method, not another `scope` argument (`s.sel(d)`).
+    if (script_ and callee != null and (callee.?.type != .trait or scope_param != 0) and callee.?.sig.ret.info.borrow_only and
         scope_param < args.len and scope_param < params.len and !(scope_param < skip.len and skip[scope_param]))
     {
         try holdScopeRef(c, &args[scope_param], params[scope_param].get_type(), nodes[scope_param]);

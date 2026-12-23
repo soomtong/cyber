@@ -742,6 +742,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_builtin_span_elem_panic.cy");
     run.case("memory/alias_scope_call_valid.cy");
     run.case("memory/alias_loop_scope_trait_held.cy");
+    run.case("memory/alias_loop_scope_trait_method_held.cy");
     run.case("memory/alias_branch_field_later_index_error.cy");
     run.case("memory/scope_return_local_elem_behind_ref_error.cy");
     run.case("memory/scope_return_trait_elem_error.cy");

@@ -32,7 +32,7 @@ borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인�
 - 표시할 수 없는 호출 뒤에 스크립트 코드를 부르는 인덱스 · 인자(`go(d)[f()]`, `two(&go(d)[0], f())`, `r.rows.span()[f()]`,
   `(if (c) d.its() else e)[f()]`)는 'A value borrows `d` behind a reference, and a later index or argument could change the place before the
   borrow is used. ...' 컴파일 오류다. 상관없는 것을 바꾸는 `f`도 거부되니 앞 문장에서 계산한다. 메서드(`d.its()[f()]`)는 그대로 된다.
-- `scope d ^Dyn[T]` 함수에 임시 값을 넘기거나(`god(mk())`) 도는 중에 그 참조를 다시 대입하면(`for god(d) |x|: d = ...`) 해제된 메모리를
+- `scope d ^Dyn[T]` 함수나 trait 메서드에 임시 값을 넘기거나(`god(mk())`) 도는 중에 그 참조를 다시 대입하면(`for god(d) |x|: d = ...`) 해제된 메모리를
   읽었다. 이제 부르는 쪽이 객체를 붙잡아 맞는 값을 낸다.
 - `for d.its()[swap(&&d)..] |x|`처럼 뒤 인덱스가 지역을 배타로 빌리는 것, 다른 참조 뒤의 빌림 반환(`return self.h.res()!`)도 컴파일 오류다.
 

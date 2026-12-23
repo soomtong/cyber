@@ -761,4 +761,5 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
   `scope_return_*_behind_ref_error`, `alias_scope_call_valid`.
 - `^Dyn[T]`를 값으로 받는 함수는 인자를 소유하고 돌아올 때 해제한다(`^T`는 부르는 쪽이 갖고 있다). 결과가 빌림이면 부르는 쪽이 참조를 하나 더
   문장 끝까지 갖는다(`holdScopeRef`). 표시는 호출 뒤에 시작한다. 함수가 돌아오기 전에 객체를 바꾸는 것은 맞는 코드다.
+  trait 메서드의 수신자가 아닌 `scope` 인자(`s.sel(d)`)도 같다. 수신자는 `markTraitReceiver`가 붙잡는다.
 - 남은 것: 함수 값으로 부른 `scope` 함수(N-169).

@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.14-dev 732-20cb5b1</div>
+    <div class="sub-title">v0.5.14-dev 748-6ca6488</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -5854,6 +5854,8 @@ to freed memory. Change it after the last use of that local.' After <code>print(
 <li>The temporaries of the statement are released after the record is made, so a <code>@deinit</code> of one that changes the place
 (<code>r := &h.xs[idx(^T{id=1})]</code>) panics too. In a branch of an <code>if</code> or <code>switch</code> expression such a temporary is a
 compile error: keep it in a local first.</li>
+<li>A <code>return</code> of a borrow (<code>return &h.xs[t.n]</code> of <code>scope h ^H</code>) records the place while the function releases its locals.
+A later call in the same <code>return</code> that could change the place (<code>return P{p=&h.xs[0], k=f(h)}</code>) is a compile error.</li>
 <li>The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
 <code>if c: r = &h.xs[1]</code> with <code>r</code> declared before the <code>if</code> is the compile error '<code>r</code> would keep a borrow of a place behind
 a reference past this block, which checks the place only while the block runs. Declare a new local in this block
@@ -9798,6 +9800,7 @@ typedef struct MyNode {
 <h1 id="cli">CLI. <a href="#cli">#</a></h1>
 <ul>
 <li><a href="#run-program" title="">Run program.</a></li>
+<li><a href="#check-source" title="">Check source.</a></li>
 <li><a href="#help" title="">Help.</a></li>
 <li><a href="#repl" title="">REPL.</a></li>
 <li><a href="#format-source" title="">Format source.</a></li>
@@ -9810,6 +9813,16 @@ typedef struct MyNode {
 <pre><code class="language-bash">cyber main.cy
 cyber path/to/main.cy
 </code></pre>
+<p>There is no option that runs code given on the command line, as <code>python -c</code> or <code>perl -e</code> do. <code>cyber -e</code> and <code>cyber -c</code> stop with an error that asks for a file.</p>
+<a href="#cli">^topic</a>
+<h2 id="check-source">Check source. <a href="#check-source">#</a></h2>
+<p><code>cyber check</code> compiles files and the modules they import without running the program, and prints the compile errors in the same form as a run. Nothing else is printed when every file compiles:</p>
+<pre><code class="language-bash">cyber check main.cy          # Check one file.
+cyber check src tools        # Check every `.cy` file under the directories.
+</code></pre>
+<p>Compile-time code still runs, as it does before a run: <code>const</code> initializers, <code>#{...}</code> and <code>#</code> statements, so <code>meta.log</code> prints, and a <code>use</code> of an <code>https://</code> URL downloads the module into the cache. Check code you do not trust as you would run it.</p>
+<p>Each file is compiled on its own as a main file, so a directory of modules is checked module by module, and a file that is named twice is checked once. A directory is searched like <code>cyber fmt</code> searches (see <a href="#format-source" title="">Format source.</a>). A named file is checked whatever its extension. Reading stdin is not supported: pass <code>/dev/stdin</code>. The exit code is 1 when a file does not compile or can not be read, or when a directory has no <code>.cy</code> file, and 2 for a wrong argument. A script named <code>check</code> without an extension is run as <code>cyber ./check</code>.</p>
+<p><code>cyber compile</code> also compiles without running, but it prints the bytecode. <code>cyber check</code> is meant for scripts, editors and coding agents that only need to know whether the code compiles.</p>
 <a href="#cli">^topic</a>
 <h2 id="help">Help. <a href="#help">#</a></h2>
 <p>To see more options and commands, print the help screen:</p>
@@ -9995,9 +10008,12 @@ cyber doc unwrap-or-panic
 cyber doc --list          # Print every section id, indented by level.
 cyber doc --for-agents    # Print a short guide for coding agents and the topic index.
 cyber doc --api json      # Print the functions and types of the json module.
+cyber doc --skill .claude/skills  # Write the guide as the agent skill `cyber-lang`.
 </code></pre>
 <p>A section id is the anchor of the section on the docs site: the heading text in lower case, with spaces replaced by <code>-</code> and <code>.</code>, <code>/</code>, <code>$</code>, <code>[</code>, <code>]</code> and <code>#</code> removed. A repeated heading gets <code>-1</code>, <code>-2</code> and so on. The heading text also works (<code>cyber doc 'Optionals.'</code>). A part of an id works when only one section contains it. Otherwise the matching ids are listed and the exit code is 1.</p>
 <p><code>cyber doc --for-agents</code> prints <code>docs/agent-guide.md</code> of the source tree: the differences from Python, the common methods, the modules, examples, and the compile errors whose message does not say the fix. It ends with the chapters and their section ids. A project that is written in Cyber can point its agent instructions (<code>AGENTS.md</code>, <code>CLAUDE.md</code>) at this command instead of keeping a copy of the guide.</p>
+<p><code>cyber doc --skill <dir></code> writes the same guide as an agent skill in <code><dir>/cyber-lang/</code>: <code>SKILL.md</code> holds the intro, the steps for running and checking code, the principles and "Write this, not that", and <code>references/</code> holds the other sections, one file per topic, with <code>recipes.md</code> (whole programs for common tasks: files, arguments, other programs, JSON, CSV, logs, HTTP, threads) and <code>topics.md</code> for the section ids of this manual. Agents that read skills (Claude Code, opencode and others that look in <code>.claude/skills/</code>) load <code>SKILL.md</code> when a task touches Cyber and read a reference only when they need it. Give the skills directory of your agent, such as <code>.claude/skills</code> in a project or <code>~/.claude/skills</code> for every project. The directory must exist. A <code>cyber-lang</code> in it is replaced as a whole when an earlier <code>cyber doc --skill</code> wrote it (it has a <code>.cyber-skill</code> file), so run the command again after you update <code>cyber</code>. Another <code>cyber-lang</code> is left alone and the exit code is 1. Without a directory, <code>cyber doc --skill</code> prints <code>SKILL.md</code>.</p>
+<p>The repository has the <code>SKILL.md</code> of the source in <code>skills/cyber-lang/</code> (<code>cyber doc --skill --source</code>), for an agent that reads the repository before Cyber is installed. It has no version and no <code>references/</code>.</p>
 <p><code>cyber doc --api <module></code> prints the functions of a module, then its types with their methods (<code>fn (&T) m(...)</code>) and type functions (<code>fn T :: f(...)</code>), each with its signature and the first line of its doc. <code>cyber doc --api</code> lists the modules. The source is <code>docs/api.json</code>, which <code>docs/gen-api-json.cy</code> makes from the module sources. The file is in the source tree and in the Zig package, so a host that embeds Cyber can read it at build time, and every entry has a <code>module</code> field to filter by. The docs site has the same API as <code>api.html</code>.</p>
 <p>Since <code>doc</code> is a command, a script file named <code>doc</code> without an extension is run as <code>cyber ./doc</code>.</p>
 <a href="#cli">^topic</a>

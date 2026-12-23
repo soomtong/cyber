@@ -75,6 +75,12 @@
 - `docs/agent-recipes.md`의 `~~~cy` 블록은 cli 테스트 `doc: every recipe runs.`가 실행한다. 레시피는 필요한 파일을 임시 디렉터리에
   만들고 `use test`로 결과를 확인해 혼자 돈다. 네트워크가 필요한 일은 함수 선언만 둔다. wasm32-wasi에서는 `os.cmd(` · `spawn ` ·
   `os.make_temp_dir(`가 든 블록을 건너뛴다.
+- 안내의 "Methods that exist" 목록은 cli 테스트 `doc: every method that the guide lists compiles.`가 호출마다 작은 프로그램으로
+  컴파일해 본다(실행하지 않음). 변수 `s` · `xs` · `m` 등은 테스트의 `method_preludes`에 있고, `xs`는 int 목록과 str 목록 둘로 해 본다.
+  `` `A` is `B` ``처럼 ` is ` · ` are ` 앞의 span은 쓰지 말라는 코드로 보고 건너뛴다. 새 변수 이름을 쓰면 prelude에 더한다.
+- "Modules" 절은 `doc: the guide names every module, ...`가 `docs/api.json`의 모듈이 모두 나오는지, 목록 머리의 이름이 `use name`으로
+  컴파일되는지 본다. 모듈마다 `- `name`: ...`로 시작하는 항목이 있어야 한다. 새 표준 모듈을 더하면 안내에 한 줄을 쓴다.
+  메서드 목록에서 `` `code` is a compile error ``라고 쓴 span은 컴파일이 실패해야 한다.
 - `core.cy`를 고쳐 줄이 밀리면 기대 출력의 `--core:N:` 위치가 깨진다. 커밋 전에 `python3 src/tools/remap_core_lines.py`를
   한 번 돌린다(HEAD의 core와 diff해 옮김, 두 번 돌리면 두 번 밀린다).
 - 오류 테스트(`--cytest: error`): 기대 출력은 Debug CLI 출력에서 경로를 `@MainPath()`로 바꿔 만들고, 마지막 `--` 줄 뒤 줄바꿈

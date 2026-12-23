@@ -1,7 +1,7 @@
 # 코딩 에이전트용 Cyber 스킬 (2026-12-23)
 
-상태: [진행] 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1~5단계 끝, 다음은
-6단계(메서드 snippet 검사와 모듈 이름 대조). 범위(작성만)와 평가 비용은 아직 열려 있다.
+상태: [진행] 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1~6단계 끝, 다음은
+7단계(README 절과 알림). 범위(작성만)와 평가 비용은 아직 열려 있다.
 
 ## 계기
 
@@ -229,7 +229,13 @@ finish gate에 "실행하지 않고 컴파일만"이 필요하다. `cyber check 
    본다.
    원래 계획: 후보는 파일 훑기와 이름 바꾸기, JSON · CSV 가공, 외부 명령 파이프, CLI 인자와 종료 코드,
    HTTP 내려받기(컴파일만), 병렬 작업(`scope`), 로그 집계. `examples/`에서 골라 다듬고 `use test` 검사를 붙인다.
-6. 메서드 snippet 검사와 모듈 이름 대조.
+6. 메서드 snippet 검사와 모듈 이름 대조. 2026-12-23 끝. 메서드: "Methods that exist"의 span 중 변수(`s` · `xs` · `m` · `path`
+   등)로 시작하는 호출을 C API `vm_compile`로 컴파일만 한다. 값을 내는 호출은 `probe := call`, 아무것도 내지 않는 호출은 문장으로,
+   `xs`는 int 목록과 str 목록으로 해 본다(`_ = xs.appended(x)`는 새 목록을 버린다는 오류라서 변수에 받는다). ` is ` · ` are ` 앞의
+   span은 바꿀 대상이라 뺀다. 모듈: api.json의 모듈이 모두 "Modules"에 나오는지, 목록 머리의 이름이 `use name`으로 컴파일되는지.
+   첫 실행에서 `random` · `retry`가 안내에 없음을 잡았다. 리뷰 반영: `a` is `b`, `c` is `d` 줄에서 `b`를 빠뜨리던 규칙 수정,
+   "is a compile error"라는 span은 거꾸로 컴파일이 실패하는지 확인(낡은 `g.append(g.len())` 문장을 잡음), 모듈은 목록 머리 이름과
+   대조(`http` · `cli` 항목 추가), Windows에서 `use libc`는 건너뜀.
 7. 문서와 알림: README 절, unreleased, docs.md, dev-notes, tars-agent 알림.
 8. 평가(아래).
 

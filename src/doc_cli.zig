@@ -1181,6 +1181,272 @@ test "doc: --skill writes the tree and replaces only its own." {
     try t.expect((try exportSkill(t.allocator, &toc, &guide, absent, "1.0.0")) == .no_dir);
 }
 
+/// Compiles `src` as the main source without running it. Returns null when it compiles, or the summary of the first
+/// compile error.
+fn compileError(src: []const u8) !?[]u8 {
+    // A Debug build prints the error return trace of each compile error.
+    const prev_silent = C.silent();
+    C.setSilent(true);
+    defer C.setSilent(prev_silent);
+    const vm = C.vm_initx(t.allocator);
+    defer C.vm_deinit(vm);
+    try cli.init_cli(vm, t.allocator);
+    defer cli.deinit_cli(vm);
+    // An in-memory chunk, not a file: the resolver must not `realpath` its uri.
+    const app: *cli.App = @ptrCast(@alignCast(C.vm_user_data(vm)));
+    try app.mod_uris.putNoClobber(t.allocator, "main", "main");
+    if (C.vm_compile(vm, "main", src, C.defaultCompileConfig()) == C.Success) return null;
+    const report = C.vm_compile_error_summary(vm);
+    defer C.vm_freeb(vm, report);
+    return try t.allocator.dupe(u8, report);
+}
+
+const CodeSpan = struct {
+    text: []const u8,
+    /// The text between the end of the span and the next span or the end of the line.
+    after: []const u8,
+};
+
+/// The backtick spans of a line, each with the text that follows it.
+fn codeSpans(alloc: std.mem.Allocator, line: []const u8) ![]CodeSpan {
+    var spans: std.ArrayList(CodeSpan) = .empty;
+    errdefer spans.deinit(alloc);
+    var i: usize = 0;
+    while (std.mem.indexOfScalarPos(u8, line, i, '`')) |open| {
+        const close = std.mem.indexOfScalarPos(u8, line, open + 1, '`') orelse break;
+        try spans.append(alloc, .{ .text = line[open + 1 .. close], .after = "" });
+        i = close + 1;
+    }
+    for (spans.items, 0..) |*sp, idx| {
+        const end = @intFromPtr(sp.text.ptr) - @intFromPtr(line.ptr) + sp.text.len + 1;
+        const next_start = if (idx + 1 < spans.items.len) @intFromPtr(spans.items[idx + 1].text.ptr) - @intFromPtr(line.ptr) - 1 else line.len;
+        sp.after = line[end..next_start];
+    }
+    return spans.toOwnedSlice(alloc);
+}
+
+fn isReplacedBy(after: []const u8) bool {
+    return std.mem.startsWith(u8, after, " is ") or std.mem.startsWith(u8, after, " are ");
+}
+
+/// The spans of a line that show Cyber code, not the code that it replaces. A run of spans joined by `, ` or ` and `
+/// and followed by ` is ` or ` are ` names what not to write: `s.strip()` is `s.trim()`, `xs = xs.remove(0)` is a
+/// compile error. A span right after ` is ` or ` are ` is the Cyber code. The spans that the line calls a compile
+/// error go to `errors`.
+fn cyberSpans(alloc: std.mem.Allocator, line: []const u8, out: *std.ArrayList([]const u8), errors: ?*std.ArrayList([]const u8)) !void {
+    const spans = try codeSpans(alloc, line);
+    defer alloc.free(spans);
+    var run_start: usize = 0;
+    var after_is = false;
+    for (spans, 0..) |sp, i| {
+        if (after_is) {
+            // `a` is `b`, `c` is `d`: `b` does not start a run with `c`.
+            try out.append(alloc, sp.text);
+            run_start = i + 1;
+            after_is = isReplacedBy(sp.after);
+            continue;
+        }
+        const joins = std.mem.eql(u8, sp.after, ", ") or std.mem.eql(u8, sp.after, " and ") or std.mem.eql(u8, sp.after, ", and ");
+        if (joins and i + 1 < spans.len) continue;
+        after_is = isReplacedBy(sp.after);
+        if (!after_is) {
+            for (spans[run_start .. i + 1]) |kept| try out.append(alloc, kept.text);
+        } else if (std.mem.startsWith(u8, sp.after, " is a compile error")) {
+            if (errors) |list| {
+                for (spans[run_start .. i + 1]) |e| try list.append(alloc, e.text);
+            }
+            // What follows a compile error is not its replacement.
+            after_is = false;
+        }
+        run_start = i + 1;
+    }
+}
+
+test "doc: the spans of a line that show Cyber code." {
+    var out: std.ArrayList([]const u8) = .empty;
+    defer out.deinit(t.allocator);
+    var errors: std.ArrayList([]const u8) = .empty;
+    defer errors.deinit(t.allocator);
+    try cyberSpans(t.allocator, "- `s.startswith(p)` and `s.endswith(p)` are `s.starts_with(p)` and `s.ends_with(p)`", &out, &errors);
+    try cyberSpans(t.allocator, "- `len(m)` is `m.size()`. `m.items()` is `for m |e|:`", &out, &errors);
+    try cyberSpans(t.allocator, "- `xs.pop()` gives `?T`: each changes `xs` in place. `xs = xs.remove(0)` is a compile error", &out, &errors);
+    try cyberSpans(t.allocator, "- `a(p)` is `b(p)`, `c(p)` is `d(p)` and `e(p)` is `f(p)`", &out, &errors);
+    const want = [_][]const u8{ "s.starts_with(p)", "s.ends_with(p)", "m.size()", "for m |e|:", "xs.pop()", "?T", "xs", "b(p)", "d(p)", "f(p)" };
+    try t.expectEqual(want.len, out.items.len);
+    for (want, out.items) |w, got| try t.expectEqualStrings(w, got);
+    try t.expectEqual(@as(usize, 1), errors.items.len);
+    try t.expectEqualStrings("xs = xs.remove(0)", errors.items[0]);
+}
+
+/// The variables that the methods of the guide are called on. A call compiles with the list of ints or with the list
+/// of strings.
+const method_preludes = [_][]const u8{
+    \\use path
+    \\s := 'a b-c'
+    \\t := 'x'
+    \\sub := 'b'
+    \\p := 'a'
+    \\sep := ','
+    \\old := 'b'
+    \\new := 'c'
+    \\a := 'x'
+    \\b := 'y'
+    \\n := 3
+    \\i := 0
+    \\k := 'a'
+    \\v := 1
+    \\m := Map[str, int]{a = 1}
+    \\args := []str{'a'}
+    \\x := 2
+    \\xs := []int{1, 2, 3}
+    \\ys := []int{}
+    \\
+    ,
+    \\use path
+    \\s := 'a b-c'
+    \\t := 'x'
+    \\sub := 'b'
+    \\p := 'a'
+    \\sep := ','
+    \\old := 'b'
+    \\new := 'c'
+    \\a := 'x'
+    \\b := 'y'
+    \\n := 3
+    \\i := 0
+    \\k := 'a'
+    \\v := 1
+    \\m := Map[str, int]{a = 1}
+    \\args := []str{'a'}
+    \\x := 'a'
+    \\xs := []str{'a', 'b'}
+    \\ys := []str{}
+    \\
+};
+
+test "doc: every method that the guide lists compiles." {
+    const section = guideSection("Methods that exist");
+    try t.expect(section.len > 0);
+    var calls: std.ArrayList([]const u8) = .empty;
+    defer calls.deinit(t.allocator);
+    var errors: std.ArrayList([]const u8) = .empty;
+    defer errors.deinit(t.allocator);
+    var lines = std.mem.splitScalar(u8, section, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, line, "- ")) try cyberSpans(t.allocator, line, &calls, &errors);
+    }
+
+    var checked: usize = 0;
+    var failed: usize = 0;
+    for (calls.items) |call| {
+        // A call on one of the variables of the preludes, or an index of the Map.
+        const dot = std.mem.indexOfAny(u8, call, ".[") orelse continue;
+        const recv = call[0..dot];
+        for ([_][]const u8{ "s", "t", "xs", "ys", "m", "args", "path" }) |name| {
+            if (std.mem.eql(u8, recv, name)) break;
+        } else continue;
+        // `xs.sort(|a, b| ...)`: the `...` is left to the reader.
+        if (std.mem.indexOf(u8, call, "...") != null) continue;
+        checked += 1;
+        var last: ?[]u8 = null;
+        defer if (last) |e| t.allocator.free(e);
+        const ok = outer: for (method_preludes) |prelude| {
+            // A call that returns a value is kept in a variable, since a new list can not be dropped with `_ =`. A call
+            // that returns nothing is a statement.
+            for ([_][2][]const u8{ .{ "probe := ", "\n_ = probe" }, .{ "", "" } }) |form| {
+                const src = try std.fmt.allocPrint(t.allocator, "{s}{s}{s}{s}\n", .{ prelude, form[0], call, form[1] });
+                defer t.allocator.free(src);
+                if (try compileError(src)) |err| {
+                    if (last) |e| t.allocator.free(e);
+                    last = err;
+                } else break :outer true;
+            }
+        } else false;
+        if (!ok) {
+            failed += 1;
+            std.debug.print("docs/agent-guide.md lists `{s}`, which does not compile:\n{s}\n", .{ call, last.? });
+        }
+    }
+    try t.expect(checked >= 40);
+
+    // What the guide calls a compile error does not compile.
+    try t.expect(errors.items.len >= 1);
+    for (errors.items) |code| {
+        for (method_preludes) |prelude| {
+            const src = try std.fmt.allocPrint(t.allocator, "{s}{s}\n", .{ prelude, code });
+            defer t.allocator.free(src);
+            if (try compileError(src)) |err| {
+                t.allocator.free(err);
+            } else {
+                failed += 1;
+                std.debug.print("docs/agent-guide.md says that `{s}` is a compile error, but it compiles.\n", .{code});
+                break;
+            }
+        }
+    }
+    try t.expectEqual(@as(usize, 0), failed);
+}
+
+test "doc: the guide names every module, and each name it gives is a module." {
+    const section = guideSection("Modules");
+    try t.expect(section.len > 0);
+
+    // Every module that `use name` imports has a list item that starts with its name. `core` is always loaded.
+    const parsed = try std.json.parseFromSlice(std.json.Value, t.allocator, api_json, .{});
+    defer parsed.deinit();
+    var modules: std.ArrayList([]const u8) = .empty;
+    defer modules.deinit(t.allocator);
+    for ([_][]const u8{ "funcs", "types" }) |key| {
+        for (parsed.value.object.get(key).?.array.items) |e| {
+            const module = str(e, "module");
+            for (modules.items) |m| {
+                if (std.mem.eql(u8, m, module)) break;
+            } else try modules.append(t.allocator, module);
+        }
+    }
+    try t.expect(modules.items.len >= 20);
+    var missing: usize = 0;
+
+    // The names at the head of a list item, before its first `:`, are modules: `- `json`, `toon`: ...`.
+    var heads: std.ArrayList([]const u8) = .empty;
+    defer heads.deinit(t.allocator);
+    var lines = std.mem.splitScalar(u8, section, '\n');
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, "- `")) continue;
+        const spans = try codeSpans(t.allocator, line);
+        defer t.allocator.free(spans);
+        for (spans) |sp| {
+            if (sp.text.len == 0 or !std.ascii.isLower(sp.text[0])) break;
+            for (sp.text) |ch| {
+                if (!std.ascii.isLower(ch)) break;
+            } else {
+                try heads.append(t.allocator, sp.text);
+                // The CLI does not load `libc` on Windows.
+                if (builtin.os.tag == .windows and std.mem.eql(u8, sp.text, "libc")) continue;
+                const src = try std.fmt.allocPrint(t.allocator, "use {s}\n", .{sp.text});
+                defer t.allocator.free(src);
+                if (try compileError(src)) |err| {
+                    defer t.allocator.free(err);
+                    std.debug.print("\"Modules\" of docs/agent-guide.md names `{s}`, which is not a module:\n{s}\n", .{ sp.text, err });
+                    missing += 1;
+                }
+            }
+            if (std.mem.indexOfScalar(u8, sp.after, ':') != null) break;
+        }
+    }
+    try t.expect(heads.items.len >= 20);
+    for (modules.items) |module| {
+        if (std.mem.eql(u8, module, "core")) continue;
+        for (heads.items) |h| {
+            if (std.mem.eql(u8, h, module)) break;
+        } else {
+            std.debug.print("The module `{s}` of docs/api.json has no item `- `{s}`: ...` in \"Modules\" of docs/agent-guide.md.\n", .{ module, module });
+            missing += 1;
+        }
+    }
+    try t.expectEqual(@as(usize, 0), missing);
+}
+
 test "doc: --api prints a module of the embedded api.json." {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(t.allocator);

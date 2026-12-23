@@ -191,7 +191,7 @@ str (strings do not change; every method returns a new value):
 - `xs.join(sep)` for `[]str`, gives `str`
 - `xs.append(x)`, `xs.insert(i, x)`, `xs.remove(i)`, `xs.clear()`, `xs.pop()` gives `?T`: each changes `xs` in place. `xs = xs.remove(0)` is a compile error
 - `xs.appended(x)`, `xs.inserted(i, x)`, `xs.removed(i)`, `xs + x`: each gives a new list and leaves `xs` as it was
-- The in-place methods also work on a global list (`global log []str = {}`, then `log.append(s)` in a function). An argument can not read the same global: `g.append(g.len())` is a compile error, so write `n := g.len()` first
+- The in-place methods also work on a global list (`global log []str = {}`, then `log.append(s)` in a function). An argument reads the global as it was before the call: `g.append(g.len())` works
 - `xs.reverse()` reverses in place and returns nothing, like `xs.sort()`
 - `xs.sort()` sorts in place in ascending order (numbers and strings). `xs.sort(|a, b| ...)` sorts by a function that returns true when `a` goes first. Both return nothing.
 
@@ -250,8 +250,11 @@ list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` an
 - `toml`: `toml.decode(Config, text)!` into a struct (fields with defaults or `?T` may be missing, `diag.unknown` lists keys no field took), `toml.parse(text)! -> toml.Table`, `toml.encode(&cfg)!`. Dates: `time.DateTime`, `time.Date`, `toml.LocalDateTime`, `toml.LocalTime`. Comments are not kept when writing.
 - `binary`: `binary.read(r32, data, at, .big)`, `binary.write(data[..], at, value, .little)`, `binary.append(&&buf, i16(x), .little)`, cursor `r := binary.Reader(data)` with `r.read(r16, .big)!`, `r.take(n)!`, `r.skip(n)!`. Wrap an unsigned result in `int(...)` before printing or math.
 - `compress`: `compress.gzip(data) -> []byte`, `compress.gunzip(bytes)!`, `compress.unpack(bytes)!` (gzip, zlib, zstd or xz by the first bytes), `compress.pack(.zlib, bytes, 9)`. Text of the result: `str(bytes)`.
-- `regex`: a regular expression engine without backtracking (linear time). `peg`: parsing expression grammars.
+- `regex`: a regular expression engine without backtracking (linear time).
+- `peg`: parsing expression grammars.
 - `time`: clocks, durations, dates and IANA time zones.
+- `random`: `random.int(1..=6)` (the range decides the bounds), `random.float()`, `random.choice(xs)` gives `?T`, `random.shuffle(&&xs)`, `random.seed(42)` for a run that repeats. For secrets: `random.secure_int(r)`, `random.token_hex(16)`, `random.uuid4()`.
+- `retry`: `retry.run(retry.exponential(time.millis(100)).times(5), |_| http.get(url))!` calls again after an error, waiting as the policy says (`spaced`, `exponential`, `fixed`, with `times`, `up_to`, `cap`), and returns the last error when the policy gives up.
 - `encoding`: `encoding.base64_encode(x)`, `base64_decode(t)!` (bytes), `hex_encode` · `hex_decode`; `{url=true, pad=false}` for URL-safe base64.
 - `hash`: `hash.sha256(x).hex()`, `hash.file(.sha256, path)!`, `hash.Hasher(.blake3)` with `update` and `finish`, `hash.hmac(.sha256, key, msg).matches(hex)`.
 - `url`: `url.parse(text)!` gives a `url.Url` (`scheme`, `host` (`?str`), `port` (`?int`), `path`, `query` (`?str`)), `u.join(href)!`, `u.params()!.get('q')`, `url.Query` (`add`, `text()`), `url.encode_component(s)`.
@@ -264,8 +267,9 @@ list comprehensions, the `lambda` keyword (a lambda is written `|a, b| a + b` an
 - Inside `scope |s|:` start CPU work with `fut := s.spawn(f, {args})`, not a bare `spawn`: the block waits for the thread on every way out, also for a dropped future (`_ = s.spawn(...)`), an `E!T` error of `f` fails the block, and `fut.await()` works after the block too. After an error or at a deadline the block cancels the thread where it waits (`await`, `time.sleep`, a nested `scope`); `await` of a cancelled thread's future panics, so take results inside the block when a cancel can happen. The arguments are sent like `spawn`'s (no `&T`).
 - A spawned thread can not use a global that holds heap values (`str`, `[]T`, `Array`, `Map`, `^T`): it panics 'A spawned thread cannot use the global ...'. Pass the value as an argument of `spawn` and return the result. Number globals are shared.
 - `net`: `net.connect_unix(path)` / `net.listen_unix(path)` give the TCP `Conn` / `Listener` (remove the socket file yourself after); UDP is `sock := net.udp_bind('0.0.0.0', 0)!`, `sock.send_to(data, host, port)!`, `d := sock.recv_from(buf.span())!` (`d.size`, `d.host`, `d.port`).
-- Large HTTP downloads: `res := http.download(url, 'file.zip')!` writes a 2xx body straight to the file (`res.size` bytes; on failure `path` is left as it was; `path` must be a regular file or new); check `res.ok()`, since another status leaves the file alone and its body is in `res.body`.
-- `meta`, `cy` (the Cyber parser), `c` and `libc` (FFI) are for advanced use.
+- `http`: `res := http.get(url)!` returns a response for any status (`res.status`, `res.ok()`, `res.text()!`, `res.header(name)`); its errors are those of the request (a name that does not resolve, a timeout, a bad URL). Options such as `{timeout=time.seconds(10)}`.
+  Large downloads: `res := http.download(url, 'file.zip')!` writes a 2xx body straight to the file (`res.size` bytes; on failure `path` is left as it was; `path` must be a regular file or new); check `res.ok()`, since another status leaves the file alone and its body is in `res.body`.
+- `meta`, `cy` (the Cyber parser), `cli` (the REPL and a VM with the modules of the CLI), `c` and `libc` (FFI) are for advanced use.
 
 An embedding host can refuse a module. Then `use name` fails with 'Failed to load module: name', 'Failed to resolve module `name`.' or a message from the host. Do not retry it; use what the host provides.
 

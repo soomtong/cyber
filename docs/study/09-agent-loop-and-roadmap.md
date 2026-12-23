@@ -61,6 +61,82 @@ direct 모드 331바이트, CodeAct 모드는 Cyber 안내를 포함해 20,897 ~
 안팎이다. 제공자의 prompt cache가 덮는 몫은 회차에 따라 DeepSeek 95 ~ 97%, OpenRouter의 Qwen 45 ~ 48%였다. 즉 CodeAct의 고정비는 캐시 정책에
 크게 의존한다.
 
+#### 예제로 보기: 한 스텝에 드는 일
+
+접근 로그를 읽어 경로별로 모으고, 전체 결과는 파일로, 요점만 출력으로 내는 스크립트다. JSON 도구 호출이라면 `read_file` → (모델이 로그 전체를 읽고 셈) → `write_file`의 세 왕복이다.
+
+```cy
+-- x09_log_report.cy
+use json
+use os
+use path
+
+type Route:
+    path     str
+    hits     int
+    errors   int
+    worst_ms int
+
+type Report:
+    routes  []Route
+    skipped []int
+
+fn parse_line(line str) -> !Route:
+    parts := line.split(' ')
+    if parts.len() != 4:
+        return error.BadLine
+    code := int.parse(parts[2])!
+    ms := int.parse(parts[3])!
+    return Route{path=parts[1], hits=1, errors=if (code >= 500) 1 else 0, worst_ms=ms}
+
+fn summarize(text str) -> Report:
+    by_path := Map[str, Route]{}
+    skipped := []int{}
+    for text.lines() |i, line|:
+        r := parse_line(line) !else |err|:
+            skipped.append(i + 1)
+            continue
+        old := by_path.get(r.path) ?else Route{path=r.path, hits=0, errors=0, worst_ms=0}
+        by_path[r.path] = Route{
+            path     = r.path,
+            hits     = old.hits + 1,
+            errors   = old.errors + r.errors,
+            worst_ms = max(old.worst_ms, r.worst_ms),
+        }
+    routes := by_path.values()
+    routes.sort(|a, b| a.errors > b.errors or (a.errors == b.errors and a.path < b.path))
+    return Report{routes=routes, skipped=skipped}
+
+-- 1. Make the input. A real script starts at step 2.
+dir := os.make_temp_dir('x09-')!
+log := path.join(dir, 'access.log')
+os.write_file(log, 'GET /items 200 12\nGET /items 503 900\nGET /login 200 30\n-- rotated --\nGET /items 200 15\nPOST /login 5x0 31\n')!
+
+-- 2. Read, summarize, write the whole result to a file and print only what the caller needs.
+report := summarize(os.read_file(log)!)
+out := path.join(dir, 'report.json')
+os.write_file(out, json.stringify(json.from(report), 2))!
+for report.routes |r|:
+    if r.errors > 0:
+        print('%{r.path}: %{r.errors} of %{r.hits} failed, worst %{r.worst_ms} ms')
+print('skipped lines %{report.skipped}, %{os.read_file(out)!.len()} bytes in %{path.base(out)}')
+os.remove_dir_all(dir)!
+```
+
+```
+/items: 1 of 3 failed, worst 900 ms
+skipped lines {4, 6}, 242 bytes in report.json
+exit=0
+```
+
+위 표의 행이 코드의 어디인지 짚으면 이렇다.
+
+1. 중간 값. `by_path`와 `report`는 VM 안에만 있다. 모델의 컨텍스트로 돌아가는 것은 두 줄이고, 242바이트짜리 `report.json`은 다음 스텝이 필요할 때 다시 읽는다. 로그가 100 MB여도 돌아가는 양은 같다.
+2. 실패 처리. `parse_line`의 `!Route`는 열 수가 틀린 줄(4행)과 숫자가 아닌 코드(6행의 `5x0`)를 같은 길로 돌려준다. `continue`로 끝나는 `!else |err|:` 블록이 줄 번호를 모으고 다음 줄로 간다. 직접 도구 호출이면 이 판단이 다음 스텝의 모델 몫이다.
+3. 분기. 오류가 있는 경로만 찍는 `if`가 스크립트 안에 있다. "무엇을 컨텍스트에 올릴지"가 코드가 된다.
+
+`errors=if (code >= 500) 1 else 0`과 `by_path.get(...) ?else ...`는 Python의 삼항과 `dict.get(k, d)` 자리이고, 모델이 자주 틀리는 자리다(3.6.3절, 5.3절). 파일을 실제로 읽고 쓰는 `os`는 CLI의 모듈이다. tars-agent의 세션이라면 `os.read_file`이 능력 `fs.read`로 바뀌고 나머지는 그대로다(3.3절).
+
 ### 1.2 LLM이 쓰는 코드의 실행 언어: 사람용 설계 기준과 갈라지는 곳
 
 사람이 쓰는 스크립트 언어의 설계 기준(표현력, 학습 곡선, 생태계)과 모델이 쓰는 코드의 실행 언어 기준은 네 군데서 갈라진다.
@@ -75,6 +151,72 @@ direct 모드 331바이트, CodeAct 모드는 Cyber 안내를 포함해 20,897 ~
    이득이 있어야 한다. 조용히 틀리는 코드(오류 이름 오타, 섞인 id)를 컴파일 오류로 바꾸는 것이 우선이다."
 4. 신뢰 경계. 사람의 스크립트는 작성자를 신뢰하지만, 모델이 쓴 코드는 프롬프트 인젝션의 출구다. 실행 언어는 untrusted code 실행기여야
    하고, 동시에 같은 VM을 턴마다 다시 써야 한다(세션 상태).
+
+#### 예제로 보기: 오류가 나지 않는 차이
+
+사전 지식의 비대칭에서 비싼 쪽은 컴파일 오류가 아니라 두 언어가 같은 표기에 다른 값을 주는 자리다. 오류가 없으니 모델에게 돌아갈 문구도 없다.
+
+```cy
+-- x09_silent.cy
+print(int('5x0'))
+print(int.parse('5x0') !else -1)
+z := 'Z'
+print(int(z))
+print(int('Z'))
+print('%{-7 / 2} %{-7 % 2}')
+s := 'héllo'
+print('%{s.len()} %{s.count()} %{s[1..3]}')
+xs := []int{3, 1, 2}
+ys := xs
+ys.sort()
+print(xs)
+```
+
+```
+0
+-1
+0
+90
+-3 -1
+6 5 é
+{1, 2, 3}
+exit=0
+```
+
+```python
+# x09_silent.py
+try:
+    print(int('5x0'))
+except ValueError as e:
+    print(e)
+print(ord('Z'))
+print(-7 // 2, -7 % 2)
+s = 'héllo'
+print(len(s), len(s.encode()), s[1:3])
+xs = [3, 1, 2]
+ys = xs
+ys.sort()
+print(xs)
+```
+
+```
+invalid literal for int() with base 10: '5x0'
+90
+-4 1
+5 6 él
+[1, 2, 3]
+exit=0
+```
+
+| 식 | Cyber | Python | 이유 |
+|---|---|---|---|
+| `int('5x0')` | 0 | `ValueError` | `@init`의 문자열 갈래가 `Self.parse(x) !else 0`이다(`src/builtins/core.cy:741`). 검사가 필요하면 `int.parse` |
+| `int(z)`와 `int('Z')` | 0과 90 | 둘 다 `ValueError` | 변수는 문자열로 parse하고, 한 글자 리터럴은 정수 자리에서 code point가 된다 |
+| `-7 / 2`, `-7 % 2` | -3, -1 | `//`는 -4, `%`는 1 | 0 쪽으로 자른다(C · Rust와 같다). Python은 floor다 |
+| `s.len()`, `s[1..3]` | 바이트 6, `é` | 문자 5, `él` | 인덱스와 길이가 바이트다. 문자 수는 `count()` |
+| `ys := xs` 뒤 `ys.sort()` | `xs`도 바뀐다 | 같다 | `[]T`는 버퍼를 공유한다. 여기서는 Python의 기대가 맞는다 |
+
+설계 원칙 6의 "조용히 틀리는 코드를 컴파일 오류로 바꾸는 것이 우선"이라는 기준으로 보면 첫 두 행이 남은 후보다. 5.3절의 표에 든 실수들은 오류 문구가 한 스텝 안에 고쳐 주지만, 이 표의 실수는 틀린 결과가 다음 스텝의 입력이 된다. `agent-guide.md`가 이 항목들을 문장으로 적어 두는 것은 진단이 닿지 못하는 자리라서다.
 
 ### 1.3 다른 시스템들은 어떻게 풀었나
 
@@ -210,6 +352,51 @@ dict 하나로 이 문제를 풀고, 그 대가로 "정의 순서와 실행 순�
 선형으로 는다(0.5.10 판에서는 10.6 ~ 10.9 KiB. 등록부 S-7, 0.5.13에서도 열림). 원인은 eval마다 만든 main 청크(구조체, AST · IR 노드, 함수 심볼, 디버그 표)가 VM 수명 동안 남기 때문이다. 앞 eval의
 바이트코드 · IR · 타입 표를 뒤 eval의 값과 stack trace가 쓸 수 있어서, 어떤 청크를 놓아도 되는지 알려면 도달성 분석이 필요하고 그
 분석은 없다(`project_memory_limit.md` "eval마다 남는 메모리"). 현재 답은 "오래 도는 세션은 VM을 주기적으로 새로 만든다"이다.
+
+#### 예제로 보기: 세션의 이월과 borrow
+
+C 호스트 없이 `cy.VM`으로 같은 세션을 만들어 이월 규칙의 경계를 본다. 턴마다 결과 코드와 문구의 첫 줄을 찍는다.
+
+```cy
+-- x09_session.cy
+use cy
+
+vm := cy.VM()
+fn turn(vm &cy.VM, src str):
+    config := cy.EvalConfig{persist_main=true}
+    res := vm.eval('main', src, config)
+    head := switch res.code:
+        case 0 => 'ok'
+        case 2 => vm.compile_error_summary().lines()[0]
+        else => vm.panic_summary().lines()[0]
+    print('   [%{res.code}] %{head}')
+
+turn(&vm, "xs := []int{3, 1, 2}\nfn top(xs []int) -> int:\n    ys := []int{} + xs\n    ys.sort()\n    return ys.last()")
+turn(&vm, "first := &xs[0]")
+turn(&vm, "if true:\n    first := &xs[0]\n    first.* = 9")
+turn(&vm, "print(xs)\nprint(top(xs))")
+turn(&vm, "n := xs.len()\nprint(xs[n])")
+turn(&vm, "print(xs)")
+turn(&vm, "xs := []int{5, 6}\nprint(top(xs))")
+```
+
+```
+   [0] ok
+   [2] CompileError: Cannot persist local `first` of borrow type `&int` across evals. Declare it inside a block or use an owned type.
+   [0] ok
+{9, 1, 2}
+9
+   [0] ok
+   [3] panic: Out of bounds index: 3
+   [2] CompileError: Undeclared variable `xs`.
+6
+   [0] ok
+exit=0
+```
+
+`first := &xs[0]`은 최상위에서는 오류이고, 같은 문장을 `if true:` 블록 안에 두면 통과한다. 검사 조건이 그대로 "borrow 타입이고, `persist_main`이고, 함수 밖이고, 가장 바깥 블록"이다(`src/sema_local.zig:414`). 블록 안의 지역은 턴이 끝나기 전에 사라지므로 이월할 것이 없고, 블록 안에서 `first.*`로 쓴 9는 owner인 `xs`에 남아 다음 턴에 `{9, 1, 2}`로 보인다.
+
+다섯째 턴의 `n := xs.len()`은 실행됐지만 panic 뒤에는 `n`도 `xs`도 없다. 여섯째 턴의 문구는 `xs`가 사라진 까닭을 말하지 않는다. 컴파일러가 아는 것은 "그런 이름이 없다"뿐이고, 앞 턴의 panic이 원인이라는 사실은 호스트만 안다. tars-agent가 결과 끝에 "top-level variables were reset"을 붙이는 것이 이 빈칸을 메우는 장치다. 마지막 턴에서 `xs`를 다시 만들면 첫 턴의 함수 `top`은 선언 없이 그대로 쓰인다.
 
 ### 3.3 샌드박스 경계: 표면의 층
 
@@ -383,6 +570,152 @@ tars-agent ADR 0011의 "버린 대안" 표는 이 설계 공간을 잘 요약한
 실행 중간에 멈출 수 있어야 했다. Claude Code의 Code Mode 문서가 auto mode 분류기에 대해 "실행 중에 계산된 값은 보지 못한다"고 적는다는
 tars-agent 참고 문서의 기록은 같은 문제를 반대쪽에서 본 것이다.
 
+#### 예제로 보기: 승인을 VM 밖에서 받는 호스트
+
+`user.ask(cmd)`가 사람의 답을 기다리는 능력이라고 하자. 스크립트의 반복문 한가운데서 eval을 세 번 떠났다 돌아오고, 그 사이에 호스트가 할 수 있는 일과 없는 일을 본다. 만드는 명령은 08장 4.2절과 같다.
+
+```c
+// x09_host_approve.c
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "cyber.h"
+
+static char asked[8][64];
+static uint64_t num_asked = 0;
+
+// Records the request and returns a pending future at once. The tag is the number of the request, from 1.
+static CLRet ask_async(CLThread* t) {
+    CLValue* ret = cl_thread_ret(t, sizeof(CLValue));
+    CLstr what = cl_thread_str(t);
+    CLBytes b = cl_str_bytes(what);
+    CLType* future_t = cl_find_type(cl_thread_vm(t), CL_BYTES("Future[!str]"));
+    snprintf(asked[num_asked % 8], sizeof asked[0], "%.*s", (int)b.len, b.ptr);
+    *ret = (CLValue)(uintptr_t)cl_future_new(t, future_t, ++num_asked);
+    cl_str_deinit(t, &what);
+    return CL_RET_OK;
+}
+
+static bool loader(CLVM* vm, CLSym* mod, CLBytes uri, CLLoaderResult* out) {
+    if (uri.len != 4 || memcmp(uri.ptr, "user", 4) != 0) return cl_default_loader(vm, mod, uri, out);
+    cl_mod_add_func(mod, CL_BYTES("ask_async"), CL_BIND_FUNC(ask_async));
+    out->src = CL_BYTES(
+        "#[bind] fn ask_async(what str) -> Future[!str]\n"
+        "fn ask(what str) -> !str:\n"
+        "    return ask_async(what).await()\n");
+    out->manage_src = false;
+    return true;
+}
+
+static void printer(CLThread* t, CLBytes s) {
+    (void)t;
+    fwrite(s.ptr, 1, s.len, stdout);
+}
+
+// Answers the one request that the eval waits for. The VM is not on the C stack here.
+static void answer(CLVM* vm) {
+    CLFuture* f = cl_vm_pending_future(vm);
+    const char* what = asked[(cl_future_tag(f) - 1) % 8];
+    CLEvalResult res;
+    CLResultCode other = cl_vm_eval(vm, CL_BYTES("print(1)\n"), &res);
+    printf("  host: request #%llu '%s' (another eval now gives %d)\n",
+        (unsigned long long)cl_future_tag(f), what, other);
+    if (strstr(what, "rm") != NULL) {
+        cl_future_complete_error(vm, f, cl_error(vm, CL_BYTES("Denied")));
+    } else {
+        CLstr s = cl_str_init(cl_vm_main_thread(vm), CL_BYTES("yes"));
+        cl_future_complete(vm, f, &s);     // the future owns `s` now
+    }
+    cl_vm_interrupt(vm);                   // a wall clock timer that fires too late: the resume clears it
+}
+
+static void run(CLVM* vm, char* src) {
+    CLEvalResult res;
+    int waits = 0;
+    CLResultCode code = cl_vm_eval(vm, CL_BYTES(src), &res);
+    for (; code == CL_AWAIT; waits++) {
+        answer(vm);
+        code = cl_vm_resume(vm, &res);
+    }
+    CLBytes name = clResultName(code);
+    printf("-- %.*s after %d wait(s)\n", (int)name.len, name.ptr, waits);
+    if (code == CL_ERROR_INTERRUPT) {
+        CLBytes s = cl_thread_panic_summary(cl_vm_main_thread(vm));
+        printf("%.*s", (int)s.len, s.ptr);
+        cl_vm_freeb(vm, s);
+    }
+}
+
+int main(void) {
+    CLVM* vm = cl_vm_init();
+    if (vm == NULL) return 1;
+    cl_vm_set_printer(vm, printer);
+    cl_vm_set_loader(vm, loader);
+
+    run(vm,
+        "use user\n"
+        "done := 0\n"
+        "for {'ls', 'rm -r x', 'cat a'} |cmd|:\n"
+        "    try:\n"
+        "        a := user.ask(cmd)!\n"
+        "        done += 1\n"
+        "        print('script: %{cmd} -> %{a}')\n"
+        "    else |err|:\n"
+        "        print('script: %{cmd} -> %{err}, going on')\n"
+        "print('script: %{done} of 3')\n");
+
+    cl_vm_set_fuel(vm, 1000);
+    run(vm,
+        "use user\n"
+        "for 1..100 |i|:\n"
+        "    for 0..450:\n"
+        "        pass\n"
+        "    _ = user.ask('step %{i}')!\n");
+    printf("live objects: %zu\n", cl_thread_count_objects(cl_vm_main_thread(vm)));
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+  host: request #1 'ls' (another eval now gives 6)
+script: ls -> yes
+  host: request #2 'rm -r x' (another eval now gives 6)
+script: rm -r x -> error.Denied, going on
+  host: request #3 'cat a' (another eval now gives 6)
+script: cat a -> yes
+script: 2 of 3
+-- Success after 3 wait(s)
+  host: request #4 'step 1' (another eval now gives 6)
+  host: request #5 'step 2' (another eval now gives 6)
+-- InterruptError after 2 wait(s)
+panic: Out of fuel.
+
+eval:3:5 main:
+    for 0..450:
+    ^
+live objects: 0
+exit=0
+```
+
+첫 스크립트의 한 바퀴를 단계로 쪼개면 다음과 같다.
+
+| 단계 | 실행 중인 쪽 | 상태 |
+|---|---|---|
+| `user.ask(cmd)` | VM | 래퍼 `ask`가 `CALL_HOST`로 `ask_async`를 부른다. C는 기다리지 않고 태그 붙은 future를 돌려준다. 이때 C 프레임은 이미 끝났다 |
+| `.await()` | VM | 완료되지 않았고 스레드 안의 누구도 완료할 수 없다. `zAwait`가 `RES_AWAIT`를 돌려주고 `execBytecode`가 끝난다 |
+| `answer(vm)` | 호스트 | VM 스택에는 main과 `ask`의 프레임, `done`, 리스트 반복 상태가 그대로 있다. C 스택에는 VM이 없다 |
+| `cl_future_complete` | 호스트 | 문자열의 소유가 future로 간다 |
+| `cl_vm_resume` | VM | 같은 `AWAIT` 명령을 다시 실행하고, 이번에는 완료됐으므로 통과한다 |
+
+- 멈춘 동안 같은 VM에 다른 eval을 걸면 6(`CL_ERROR_SUSPENDED`)이다. VM 스택이 하나이고 그 위에 멈춘 프로그램이 있기 때문이다. 기다리는 동안 다른 스크립트를 돌리려면 VM을 하나 더 만든다.
+- 거부된 `rm -r x`는 `error.Denied`가 되어 스크립트의 `else |err|:`로 갔고 반복은 이어졌다. 앞서 끝난 `ls`의 결과(`done == 1`)가 살아 있다. "거부 후 재시도"였다면 모델이 스크립트를 다시 쓰고 `ls`부터 다시 돌렸을 것이다.
+- `cl_vm_interrupt`를 멈춘 동안 불러도 resume이 지운다(`resumeEval`, `src/vm.zig:773`). 승인 대기 중에 울린 벽시계 타이머가 스크립트를 죽이지 않는 까닭이다. 정말 끊으려면 `cl_vm_abandon`이다.
+- 둘째 스크립트는 fuel 1,000에 한 바퀴 450 남짓을 쓴다. 두 번 묻고 셋째 바퀴에서 멈춘 것은 resume이 fuel을 다시 채우지 않는다는 뜻이다. 채워 준다면 `ask`를 끼운 무한 루프가 한도를 피해 간다.
+
+Python으로 같은 호스트를 만든다면 능력을 `async def`로 두고 모델에게 `await`를 쓰게 하거나, 스크립트를 스레드에서 돌리고 그 스레드를 막아야 한다. 앞의 것은 모델이 `await`를 빠뜨리는 실수를 새로 만들고, 뒤의 것은 이 절의 표에서 버린 첫 대안이다.
+
 ### 3.6 모델이 쓰는 코드를 위한 진단 설계
 
 #### 3.6.1 문구 정책
@@ -424,6 +757,131 @@ tars-agent 참고 문서의 기록은 같은 문제를 반대쪽에서 본 것�
 붙인다(`sema_hint.funcValueHint`, `src/sema_hint.zig:453`. 호출 · 템플릿 인자 · 대입 · 반환 · 필드 · 원소 · `as`에 적용, `HANDOFF.md`).
 함수 값의 세 층(`fn` ⊂ `Func` ⊂ `OpaqueFunc`)은 모델이 Python · JS의 "함수는 그냥 값"이라는 기대로 가장 쉽게 틀리는 자리라서,
 타입 이름을 바꾸는 대신 문구로 대응한 사례다(3.7절 끝의 "언어를 바꿀 것인가 문구로 가르칠 것인가").
+
+#### 예제로 보기: 구조화된 진단으로 되먹임 고리 줄이기
+
+`CLReport`의 두 성질, 오류를 한 번에 여럿 받는 것과 `fix`를 기계가 적용하는 것을 호스트 하나로 써 본다. 호스트는 validate하고, 이름을 바꾸는 fix만 적용해 다시 validate하며, 남은 오류를 모델에게 돌려줄 꼴로 찍는다.
+
+```c
+// x09_host_feedback.c
+#include <stdio.h>
+#include <string.h>
+#include <stdbool.h>
+#include "cyber.h"
+
+static void printer(CLThread* t, CLBytes s) {
+    (void)t;
+    fwrite(s.ptr, 1, s.len, stdout);
+}
+
+// Applies the fixes that write a name over a range, from the last one to the first so that the offsets stay valid.
+// A fix with a title is an edit of another kind ("Add the missing cases" writes `panic('TODO')` bodies).
+static int apply_fixes(CLVM* vm, char* src, size_t cap) {
+    int applied = 0;
+    uint32_t below = UINT32_MAX;
+    for (;;) {
+        CLReport best = {0}, r;
+        bool found = false;
+        for (size_t i = 0; cl_vm_compile_report(vm, i, &r); i++) {
+            if (r.has_fix && r.fix_title.len == 0 && r.fix_end_pos <= below && (!found || r.fix_pos > best.fix_pos)) {
+                best = r;
+                found = true;
+            }
+        }
+        if (!found) return applied;
+        size_t len = strlen(src), cut = best.fix_end_pos - best.fix_pos;
+        if (len - cut + best.fix_text.len + 1 > cap) return applied;
+        memmove(src + best.fix_pos + best.fix_text.len, src + best.fix_end_pos, len - best.fix_end_pos + 1);
+        memcpy(src + best.fix_pos, best.fix_text.ptr, best.fix_text.len);
+        below = best.fix_pos;
+        applied++;
+    }
+}
+
+// One turn of the loop: check, apply what is mechanical, and report the rest for the model.
+static bool check(CLVM* vm, char* src, size_t cap) {
+    for (int pass = 1; pass <= 4; pass++) {
+        if (cl_vm_validate(vm, CL_BYTES(src)) == CL_SUCCESS) {
+            printf("pass %d: ok\n", pass);
+            return true;
+        }
+        size_t n = cl_vm_compile_report_count(vm);
+        printf("pass %d: %zu error(s)\n", pass, n);
+        CLReport r;
+        for (size_t i = 0; cl_vm_compile_report(vm, i, &r); i++) {
+            printf("  %u:%u %.*s", r.line + 1, r.col + 1, (int)r.msg.len, r.msg.ptr);
+            if (r.has_fix) printf(" [fix: %.*s]", (int)r.fix_text.len, r.fix_text.ptr);
+            printf("\n");
+        }
+        if (apply_fixes(vm, src, cap) == 0) return false;
+    }
+    return false;
+}
+
+static void turn(CLVM* vm, CLEvalConfig cfg, const char* draft) {
+    char src[1024];
+    snprintf(src, sizeof src, "%s", draft);
+    CLEvalResult res;
+    if (check(vm, src, sizeof src)) cl_vm_evalx(vm, CL_BYTES("main"), CL_BYTES(src), cfg, &res);
+}
+
+int main(void) {
+    CLVM* vm = cl_vm_init();
+    if (vm == NULL) return 1;
+    cl_vm_set_printer(vm, printer);
+    CLEvalConfig cfg = clDefaultEvalConfig();
+    cfg.persist_main = true;
+    CLEvalResult res;
+    cl_vm_evalx(vm, CL_BYTES("main"), CL_BYTES("use path\n"), cfg, &res);
+
+    const char* wrong_names =
+        "p := '/srv/app/Main.TXT'\n"
+        "name := path.basename(p)\n"
+        "if name.endswith('.TXT'):\n"
+        "    print(name.toLower())\n";
+    const char* wrong_types =
+        "xs := []int{3, 1, 2}\n"
+        "if xs.len():\n"
+        "    print(xs.lenght())\n"
+        "print(totl)\n";
+
+    printf("== first error only\n");
+    turn(vm, cfg, wrong_types);
+    cl_vm_set_error_recovery(vm, true);
+    printf("== error recovery\n");
+    turn(vm, cfg, wrong_types);
+    printf("== error recovery, wrong names\n");
+    turn(vm, cfg, wrong_names);
+    cl_vm_deinit(vm);
+    return 0;
+}
+```
+
+```
+== first error only
+pass 1: 1 error(s)
+  2:4 Expected type `bool`, got `int`.
+== error recovery
+pass 1: 2 error(s)
+  2:4 Expected type `bool`, got `int`.
+  4:7 Undeclared variable `totl`.
+== error recovery, wrong names
+pass 1: 1 error(s)
+  2:14 Can not find the symbol `basename` in `path`. Did you mean `base`? [fix: base]
+pass 2: 1 error(s)
+  3:9 Can not find the symbol `endswith` in `str`. Did you mean `ends_with`? [fix: ends_with]
+pass 3: 1 error(s)
+  4:16 Can not find the symbol `toLower` in `str`. Did you mean `lower`? [fix: lower]
+pass 4: ok
+main.txt
+exit=0
+```
+
+첫 두 묶음은 같은 초안이다. 오류 복구를 끄면 하나, 켜면 둘이 한 왕복에 온다. 그런데 초안의 실수는 셋이다. `xs.lenght()`가 빠졌다. `if xs.len():`의 조건이 실패하자 그 `if` 문 전체가 "실패한 문장"으로 빠졌고, 안쪽 본문은 다시 검사되지 않았기 때문이다(`semaStmt1`의 `recover_skip`, `src/sema_stmt.zig:282`). 문장 단위 재검사는 구현이 작은 대신 복합문의 머리에서 난 오류가 본문의 오류를 가린다.
+
+셋째 묶음은 pass마다 하나씩이다. `name := path.basename(p)`가 실패하면 `name`이 없으므로, 뒤의 `name.endswith`를 '선언되지 않은 변수'로 잘못 보고하는 대신 블록을 거기서 끝낸다(`:39`의 `declaresLocal`). 연쇄 오류를 피하는 규칙의 값이 왕복 수다. 그 왕복을 여기서는 호스트가 대신 돌았다. 세 이름 모두 모델을 다시 부르지 않고 고쳐졌고 넷째 validate 뒤에 실행됐다.
+
+기계로 적용할 fix와 아닌 것은 `fix_title`이 가른다. 비어 있으면 범위에 이름이나 타입을 덮어쓰는 것이고, 'Add the missing cases'처럼 제목이 있으면 다른 편집이다. 뒤쪽의 본문은 `panic('TODO')`라서(`missingCasesFix`, `src/sema_switch.zig:827`) 호스트가 자동으로 적용하면 컴파일 오류가 실행 중 panic으로 바뀔 뿐이다. 이름의 fix도 편집 거리의 추측이므로, 고친 소스를 모델에게 함께 보여 주지 않으면 모델이 기억하는 코드와 실제로 돈 코드가 갈라진다.
 
 #### 3.6.3 빈 곳
 
@@ -467,6 +925,185 @@ tars-agent 참고 문서의 기록은 같은 문제를 반대쪽에서 본 것�
 list와 같은 꼴, 0.4.12의 `xs = xs.append(v)`는 이제 고칠 꼴을 말하는 오류), 0.5.9의 `Set[T]`. 다른 하나는 반대 방향의 판단도 있다는 것이다:
 `for x in xs:`는 언어를 바꾸지 않고 문구로만 대응했다(`for xs |x|:`가 캡처 문법과 통일돼 있어 바꿀 이유가 약하다). 어느 쪽을 고를지의
 기준은 아직 명시돼 있지 않다(8절 연구 과제).
+
+#### 예제로 보기: 부작용 앞에서 멈추는 검사
+
+3.1절의 "컴파일 오류는 부작용 전에 난다"를 Python과 나란히 놓는다. 둘째 호출이 틀린 타입을 넘긴다.
+
+```cy
+-- x09_before_run.cy
+fn save(name str, n int):
+    print('saved %{name} = %{n}')
+
+save('retries', 3)
+save('timeout', '30s')
+```
+
+```
+CompileError: Expected argument `int`, found `str`, when calling `fn save(str, int) -> void`.
+
+x09_before_run.cy:6:17:
+save('timeout', '30s')
+                ^~~~~
+exit=1
+```
+
+```python
+# x09_before_run.py
+def save(name, n):
+    print(f"saved {name} = {n + 0}")
+
+save("retries", 3)
+save("timeout", "30s")
+```
+
+```
+saved retries = 3
+Traceback (most recent call last):
+  File "x09_before_run.py", line 6, in <module>
+    save("timeout", "30s")
+    ~~~~^^^^^^^^^^^^^^^^^^
+  File "x09_before_run.py", line 3, in save
+    print(f"saved {name} = {n + 0}")
+                            ~~^~~
+TypeError: can only concatenate str (not "int") to str
+exit=1
+```
+
+Python은 첫 저장을 마친 뒤 둘째에서 멈춘다. 모델이 고쳐서 다시 돌리면 `retries`는 두 번 저장된다. `print` 자리에 파일 쓰기나 요금 청구가 있다고 보면 이 차이가 validate 단계의 값이다. 대신 Cyber는 `n`의 타입을 선언에 적게 하고, 보장도 타입 오류까지다. 둘째 호출의 실수가 값(`-1`)이었다면 두 언어가 똑같이 첫 저장 뒤에야 안다.
+
+#### 예제로 보기: 빠뜨린 오류 이름
+
+오류 이름의 오타는 위에서 보았다. 같은 error set이 잡는 다른 실수는 다루지 않은 이름이다.
+
+```cy
+-- x09_errors1.cy
+type FsError error:
+    case NotFound
+    case Denied
+    case Busy
+
+fn next_step(err FsError) -> str:
+    switch err:
+        case .NotFound: return 'create it'
+        case .Denied: return 'ask the user'
+
+print(next_step(error.Busy))
+```
+
+```
+CompileError: The `switch` on the error set `FsError` does not handle `error.Busy`. Add a `case` for each, or an `else`.
+
+x09_errors1.cy:8:5:
+    switch err:
+    ^~~~~~~~~~~
+exit=1
+```
+
+```cy
+-- x09_errors2.cy
+type FsError error:
+    case NotFound
+    case Denied
+    case Busy
+
+fn read(name str) -> FsError!str:
+    if name == 'a':
+        return 'text of a'
+    if name == 'b':
+        return error.Busy
+    return error.NotFound
+
+fn next_step(err FsError) -> str:
+    switch err:
+        case .NotFound: return 'create it'
+        case .Denied: return 'ask the user'
+        case .Busy: return 'try again'
+
+for {'a', 'b', 'c'} |name|:
+    try:
+        print('%{name}: %{read(name)!}')
+    else |err|:
+        print('%{name}: %{err}, %{next_step(err)}')
+```
+
+```
+a: text of a
+b: error.Busy, try again
+c: error.NotFound, create it
+exit=0
+```
+
+`switch`가 `else` 없이 통과하려면 `FsError`의 이름을 모두 다뤄야 한다(`src/sema_switch.zig:785`). 나중에 집합에 이름이 하나 늘면 이 `switch`들이 모두 컴파일 오류가 되어 고칠 자리의 목록이 된다. `else:`를 두면 그 신호가 꺼지므로, 모든 이름에 같은 일을 하는 자리에서만 쓴다. Python의 `except`는 빠진 예외를 위로 흘려보내고, Go의 `errors.Is` 사슬은 빠진 값을 조용히 지나친다.
+
+고친 판에서 `try:` 블록 안의 `read(name)!`는 실패를 `else |err|:`로 보내고, `err`의 타입은 `error`가 아니라 `FsError`다. 그래서 `next_step(err)`에 변환 없이 넘어간다.
+
+#### 예제로 보기: 숫자가 아닌 칸의 합계
+
+한 줄 도구들이 하던 일을 옮길 때 가장 자주 바뀌는 성질이다. 둘째 줄의 `n/a`를 각 언어가 어떻게 다루는지 본다.
+
+```sh
+# x09_sum.sh
+data='/items 12
+/login n/a
+/items 30'
+printf '%s\n' "$data" | awk '{ t += $2 } END { print "awk", t }'
+printf '%s\n' "$data" | perl -ane '$t += $F[1]; END { print "perl $t\n" }'
+printf '%s\n' "$data" | perl -wane '$t += $F[1]; END { print "perl -w $t\n" }'
+```
+
+```
+awk 42
+perl 42
+Argument "n/a" isn't numeric in addition (+) at -e line 1, <> line 2.
+perl -w 42
+exit=0
+```
+
+```cy
+-- x09_sum2.cy
+data := '/items 12\n/login n/a\n/items 30'
+total := 0
+for data.lines() |line|:
+    total += int.parse(line.split(' ')[1])
+print(total)
+```
+
+```
+CompileError: Expected `int`, found `ParseIntError!int`.
+
+x09_sum2.cy:5:14:
+    total += int.parse(line.split(' ')[1])
+             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+exit=1
+```
+
+```cy
+-- x09_sum3.cy
+data := '/items 12\n/login n/a\n/items 30'
+total := 0
+bad := []int{}
+for data.lines() |i, line|:
+    total += int.parse(line.split(' ')[1]) !else |err|:
+        bad.append(i + 1)
+        continue
+print('%{total}, not a number on lines %{bad}')
+```
+
+```
+42, not a number on lines {2}
+exit=0
+```
+
+| 도구 | `n/a`의 처리 | 결과를 받는 쪽이 아는 것 |
+|---|---|---|
+| awk, perl | 0으로 센다 | 아무것도 |
+| `perl -w` | 0으로 세고 stderr에 경고 | stderr를 읽는 사람만. 종료 코드는 0 |
+| Python `sum(int(...) for ...)` | `ValueError`로 끝난다 | 첫 나쁜 줄. 앞의 합은 잃는다 |
+| Cyber `int(s)` | 0으로 센다 | 아무것도(1.2절의 표) |
+| Cyber `int.parse(s)` | 처리하지 않으면 컴파일 오류 | 스크립트가 정한 대로 |
+
+`int.parse`의 이점은 나쁜 줄을 만나기 전에, 좋은 입력만 있어도 "실패하면 어떻게 할지"를 묻는다는 것이다. 다만 `x09_sum2.cy`의 문구 'Expected `int`, found `ParseIntError!int`.'는 고칠 꼴을 말하지 않는다. 같은 실수를 `print`에서 하면 "Unwrap it with `!` first"가 붙는데(5.3절 `m04`) 산술의 피연산자 자리에는 그 힌트가 없다(`t = t + int.parse(..)`도 같다). 3.6.3절의 빈 곳에 더할 항목이다.
 
 ### 3.8 시작 비용과 크기
 
@@ -883,6 +1520,180 @@ tars-agent 회차에서 되풀이된 실수와 이 장이 더한 몇 가지를 0
 20개 중 18개가 고칠 꼴을 말한다. 말하지 않는 둘(삼항, 지역 이름 오타)은 3.6.3절의 빈 곳이다. 진단의 구문 구조도 일관된다: 첫 문장은
 무엇이 틀렸는지, 둘째 문장은 Cyber의 꼴, 그리고 흔히 "not <다른 언어의 꼴>"로 끝난다. 마지막 부분은 사람에게는 군더더기지만 모델에게는
 "네가 쓴 것이 다른 언어의 관용구"라는 신호다.
+
+#### 예제로 보기: 초안 넷에서 답까지
+
+위 표는 실수를 하나씩 떼어 보였다. 실제로는 한 스크립트에 여러 실수가 겹치고 고침이 다음 실수를 드러낸다. "가장 많이 나온 단어 둘"을 Python 습관으로 쓴 초안에서 시작해 진단을 따라가 본다.
+
+```cy
+-- x09_draft1.cy
+text := 'the cat and the hat and the bat'
+counts := Map[str, int]{}
+for w in text.split(' '):
+    if w not in counts:
+        counts[w] = 0
+    counts[w] += 1
+```
+
+```
+ParseError: Expected `:` or `|x|:`. A `for` loop is written `for xs |x|:` or `for 0..n |i|:`, not `for x in xs:`.
+
+x09_draft1.cy:4:7:
+for w in text.split(' '):
+      ^
+exit=1
+```
+
+문구대로 `for`를 고치고, 다음 줄의 `not in`은 `counts.get`으로 바꾼다. 파서는 첫 오류에서 멈췄으므로 `not in`에 대한 말은 없었다.
+
+```cy
+-- x09_draft2.cy
+text := 'the cat and the hat and the bat'
+counts := Map[str, int]{}
+for text.split(' ') |w|:
+    counts[w] = counts.get(w) + 1
+```
+
+```
+CompileError: Can not find the symbol `+` for `?int`. Unwrap it with `.?` first, or give a default with `?else`.
+
+x09_draft2.cy:5:17:
+    counts[w] = counts.get(w) + 1
+                ^~~~~~~~~~~~~~~~~
+exit=1
+```
+
+`get`은 `?int`다. 문구가 준 두 길 가운데 `?else`를 골라 그대로 끼워 넣는다.
+
+```cy
+-- x09_draft3.cy
+text := 'the cat and the hat and the bat'
+counts := Map[str, int]{}
+for text.split(' ') |w|:
+    counts[w] = counts.get(w) ?else 0 + 1
+print(counts)
+```
+
+```
+{'hat': 1, 'bat': 1, 'and': 1, 'cat': 1, 'the': 1}
+exit=0
+```
+
+컴파일도 되고 종료 코드도 0인데 답이 틀렸다. `the`는 3이어야 한다. `?else`는 오른쪽 식 전체를 기본값으로 삼으므로 `counts.get(w) ?else (0 + 1)`로 묶인다. 키가 없으면 1, 있으면 옛 값 그대로다. 두 갈래의 타입이 모두 `int`라 검사할 것이 없다. Python에서 `d.get(w, 0) + 1`을 옮기면 자연스럽게 나오는 꼴이고, 이 네 초안 가운데 유일하게 출력을 읽어야만 알 수 있는 실수다. 진단을 충실히 따른 결과라는 점도 눈여겨볼 만하다. 컴파일러는 이 오류가 `+`의 왼쪽에서 났음을 알므로 "`(x ?else 0) + 1`처럼 괄호로 묶는다"까지 말할 여지가 있다.
+
+```cy
+-- x09_draft4.cy
+text := 'the cat and the hat and the bat'
+counts := Map[str, int]{}
+for text.split(' ') |w|:
+    counts[w] = (counts.get(w) ?else 0) + 1
+names := counts.keys()
+names.sort(|a, b| counts[a] > counts[b])
+print(names[..2])
+```
+
+```
+CompileError: A lambda captures a copy of a local, but `counts` of the type `Map[str, int]` can not be copied (`NoCopy`). Declare it with `^T`, or borrow it before the lambda (`b := &counts`) and use `b` in the lambda.
+
+x09_draft4.cy:7:19:
+names.sort(|a, b| counts[a] > counts[b])
+                  ^~~~~~
+exit=1
+```
+
+괄호를 넣고 정렬을 더하면 이번에는 lambda의 캡처다. `Map`은 `NoCopy`라 복사 캡처가 안 된다. 문구가 borrow를 먼저 뜨는 방법까지 적는다. Python의 클로저는 바깥 변수를 참조로 잡으므로 이 구분이 없다.
+
+```cy
+-- x09_final.cy
+text := 'the cat and the hat and the bat'
+counts := Map[str, int]{}
+for text.split(' ') |w|:
+    counts.get_or_put(w, 0).* += 1
+c := &counts
+names := counts.keys()
+names.sort(|a, b| c[a] > c[b] or (c[a] == c[b] and a < b))
+for names[..2] |n|:
+    print('%{counts[n]} %{n}')
+```
+
+```
+3 the
+2 and
+exit=0
+```
+
+두 가지를 더 고쳤다. `get_or_put(w, 0).* += 1`은 이미 있는 키를 한 번만 찾고(`get` 뒤 대입은 두 번) `?else`의 우선순위 문제도 없앤다. 비교 함수의 둘째 조건은 동점(`and`가 2이고 나머지는 1)의 순서를 정한다. `keys()`는 해시 순서라 이것이 없으면 동점의 순서는 해시가 정한 채로 남는다. 같은 입력의 출력이 턴마다 같아야 하는 스크립트에서는 이 조건을 빼지 않는다(8.6절).
+
+| 초안 | 막은 단계 | 문구가 고칠 꼴을 말했나 |
+|---|---|---|
+| 1 `for w in ...` | parser | 예 |
+| 2 `?int + 1` | sema | 예. 그러나 그대로 따르면 3이 된다 |
+| 3 `?else 0 + 1` | 없음 | 해당 없음 |
+| 4 `Map` 캡처 | sema | 예 |
+
+#### 예제로 보기: 셸 파이프라인을 옮길 때
+
+셸에서 옮겨 오는 스크립트는 문자열 분해와 종료 코드에서 뜻이 바뀐다. 먼저 셸 쪽이다.
+
+```sh
+# x09_pipe.sh
+dir=$(mktemp -d); cd "$dir"
+printf 'x\ny\n' > a.txt; printf 'x\ny\n' > 'b c.txt'
+for f in $(ls); do wc -l $f; done 2>&1
+false | sort; echo "code $?"
+```
+
+```
+2 a.txt
+wc: b: No such file or directory
+wc: c.txt: No such file or directory
+code 0
+exit=0
+```
+
+이름에 공백이 든 `b c.txt`가 두 인자로 갈라졌고, `false | sort`의 실패는 마지막 단계의 종료 코드 0에 가려졌다. 고치는 법은 알려져 있다(`"$f"`, bash의 `set -o pipefail`). 문제는 둘 다 기본값이 아니라는 것이다.
+
+```cy
+-- x09_pipe.cy
+use os
+use path
+
+dir := os.make_temp_dir('x09-')!
+for {'a.txt', 'b c.txt', '$(id).txt'} |name|:
+    os.write_file(path.join(dir, name), 'x\ny\n')!
+
+-- Each argument is one string, so a space or `$(...)` in a name has no meaning.
+for os.read_dir(dir)! |e|:
+    n := os.cmd({'wc', '-l', e.name}).dir(dir).read()!
+    print(n.trim())
+
+-- `sort | uniq -c | sort -rn` without a shell.
+words := 'b\na\nb\nc\nb\na\n'
+top := os.cmd({'sort'}).stdin(words).pipe(os.cmd({'uniq', '-c'})).pipe(os.cmd({'sort', '-rn'})).read()!
+print(top.lines()[0].trim())
+
+-- A failed exit is an error value, also in the middle of a pipe. `run_status` gives the code instead.
+try:
+    print(os.cmd({'false'}).pipe(os.cmd({'sort'})).read()!)
+else |err|:
+    print(err)
+print(os.cmd({'false'}).run_status()!.code)
+os.remove_dir_all(dir)!
+```
+
+```
+2 $(id).txt
+2 a.txt
+2 b c.txt
+3 b
+error.ExitStatus
+1
+exit=0
+```
+
+`os.cmd`는 인자 목록을 받고 셸을 띄우지 않는다. 그래서 공백이나 `$(id)`가 든 이름이 그대로 인자 하나이고, 모델이 만든 문자열이 명령으로 해석되는 길이 없다. 파이프의 어느 단계든 0이 아닌 코드로 끝나면 `read()`가 `error.ExitStatus`를 돌려준다. `pipefail`이 기본값인 셈이고, 결과가 `!str`이라 무시할 수도 없다. 0이 아닌 코드가 정상인 명령(`grep`, `diff`)에는 `run_status()`를 쓴다.
+
+대가는 길이다. `sort | uniq -c | sort -rn`이 `.pipe(os.cmd({...}))` 두 번이 된다. 짧은 파이프라면 `os.cmd`로 옮기기보다 앞 예제처럼 `Map`으로 세는 편이 프로세스 셋을 아끼고 오류 자리도 하나로 줄인다.
 
 ### 5.4 측정 요약
 

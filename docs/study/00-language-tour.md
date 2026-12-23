@@ -11,7 +11,7 @@ tags:
 
 # 00. Cyber 0.5.13 언어 투어: 설계자를 위한 지도
 
-> 기준: 커밋 `adade453`(Release 0.5.13, 2026-12-22). 줄 번호는 모두 이 커밋 기준이다. 이 장의 앞선 판은 0.5.10(`c2e4dbd0`) 기준이었다.
+> 기준: 커밋 `adade453`(Release 0.5.13, 2026-12-22). 줄 번호는 모두 이 커밋 기준이다. 이 장의 앞선 판은 0.5.10(`c2e4dbd0`) 기준이었다. "예제로 보기" 절의 예제(`x00_*.cy`)는 배포된 0.5.13 Linux x86_64 바이너리로 돌렸다.
 > 근거 문서: `docs/docs.md`(언어 매뉴얼), `docs/agent-guide.md`(`cyber doc --for-agents`로 바이너리에 들어가는 안내), `docs/releases/0.5.0.md` ~ `0.5.13.md`, `docs/decisions/*.md`.
 > 실행: `adade453`에서 ReleaseSafe로 빌드한 macOS aarch64 바이너리(`--version`은 `Cyber 0.5.13-DEV build-0-local`). 이 장의 코드 블록 가운데 "실행 확인"이라 적은 것은 그 바이너리로 돌린 출력을 그대로 실었다. 경로 접두만 지웠다. 4절의 예제는 같은 커밋의 Debug 빌드로도 돌려 누수 보고가 없음을 확인했다. 같은 커밋의 Linux aarch64(musl 정적) 바이너리로도 모든 예제 파일을 돌렸고, 차이는 6절에 적었다. "코드 판독"은 실행하지 않고 소스만 읽은 것이다.
 > 다음 장: [01-pipeline-front-end.md](01-pipeline-front-end.md)
@@ -88,6 +88,30 @@ cyber version            버전(--version도 같다)
 
 0.5.10에서 시작 비용 모델이 바뀌었다. core와 표준 모듈의 함수 본문은 프로그램이 닿을 때만(호출, 함수 값, trait 구현, 소멸자) 검사 · 생성한다(`src/compiler.zig:1485` `semaReachedFuncs`, `:1462` 이하의 판정, `src/chunk.zig:58` `lazy_bodies`). `use os` + `print(1)`이 컴파일하던 함수가 696개에서 168개로 줄었고, M1 Max에서 17.8 ms가 9.8 ms가 됐다(`docs/releases/0.5.10.md` "성능"). 그 뒤의 기록은 0.5.11이 extern 바인딩을 늦춰 9.6 ms → 8.6 ms(`docs/releases/0.5.11.md`), 0.5.12의 MIR이 약 +9%(0.8 ms)다(`docs/releases/0.5.12.md`). 셋 다 기록 인용이고 이 판에서 다시 재지 않았다. 사용자 스크립트와 사용자 모듈은 여전히 전부 검사한다. 이것은 Zig의 lazy 선언 분석이나 rustc의 query 기반 demand-driven 컴파일과 같은 방향이지만, 범위는 "표준 라이브러리 함수 본문"으로 좁다. 대가는 닿지 않은 표준 함수 본문의 컴파일 오류가 보고되지 않는다는 것이고, 테스트 "Every body of the standard modules compiles."(`src/cli.zig:745`)가 그 구멍을 따로 막는다. 자세한 것은 03장.
 
+#### 예제로 보기: 부르지 않는 함수의 타입 오류와 첫 문장
+
+최상위 문장이 곧 프로그램이라도 실행은 파일 전체의 sema가 끝난 뒤에 시작한다. 부르지 않는 함수에 타입 오류를 두면 첫 `print`도 돌지 않는다.
+
+```cy
+-- x00_check_first.cy
+print('first')
+fn never_called() -> int:
+    return 'xy' + 1
+```
+
+```
+CompileError: Can not apply `+` to `str` and `int`. To join them, write `'xy%{1}'`.
+
+x00_check_first.cy:4:19:
+    return 'xy' + 1
+                  ^
+exit=1
+```
+
+`first`가 찍히지 않았다. 같은 모양의 Python 프로그램은 `first`를 찍고, `never_called`를 부르지 않으므로 끝까지 정상 종료한다. Perl과 셸도 이런 타입 오류를 실행 전에 말하지 않는다. 사용자 청크는 lazy body 대상이 아니라서(위 문단) 도달 여부와 무관하게 `performChunkSema`가 본문을 본다. 스크립트에서 이 차이가 큰 곳은 부작용의 원자성이다. 파일을 지우는 첫 문장 뒤의 오타가 "반쯤 실행된 스크립트"를 만들지 않는다. 다만 막는 것은 컴파일 오류뿐이고, panic과 처리하지 않은 `error`는 앞 문장의 부작용이 남은 뒤에 난다.
+
+`fn main()`과 최상위 문장을 섞는 것도 같은 단계에서 거부된다. `fn main(): ...` 아래에 `print('top')`을 두면 'Body statement is not allowed when main function is declared.'다(`src/sema.zig:909`, 실행 확인). 두 진입점의 실행 순서를 규칙으로 정하는 대신 하나만 허용한 것이다.
+
 ### 4.2 문법 표면
 
 - 블록은 `:` 뒤의 줄바꿈과 들여쓰기다. 한 문장이면 같은 줄에 쓴다(`if ok: print(1)`). 빈 블록은 `pass`.
@@ -100,6 +124,72 @@ cyber version            버전(--version도 같다)
 - `[N]T{...}`의 원소 수는 `N`과 같아야 한다(0.5.11). `[2]int{1, 2, 3}`은 '`[2]int` takes 2 elements, found 3. Write `[N]T(v)` for `N` copies of `v`, or `[_]T{...}` to count the elements.'다(실행 확인). 0.5.10은 조용히 `[3]int`로 만들었다(10장 O-16).
 
 Python과 표면이 비슷하지만 의미 규칙은 다르다. truthiness가 없고(`if xs:`는 오류), `and`/`or`/`not`이 논리, `&&`/`||`/`~`가 비트 연산이다. `||`는 error set의 합에도 쓰인다(4.6절). 문법 세부와 토크나이저의 indent 처리는 01장.
+
+#### 예제로 보기: Python과 갈라지는 표면 규칙
+
+위 목록에서 문장으로만 적은 규칙(점 리터럴, 다중 대입, 논리와 비트 연산자의 이름)을 한 파일에 모았다.
+
+```cy
+-- x00_surface.cy
+type Color enum:
+    case red
+    case green
+
+fn name(c Color) -> str:
+    switch c:
+        case .red: return 'red'
+        case .green: return 'green'
+
+fn yes(tag str) -> bool:
+    print('eval %{tag}')
+    return true
+
+xs := []int{0}
+if xs.len() > 0 and xs[0] == 0:         -- 빈 목록 · 0을 비교로 적는다
+    print('has zero')
+if yes('a') or yes('b'):                -- or는 short-circuit
+    print(6 && 3)                       -- 비트 AND
+    print(6 || 3)                       -- 비트 OR
+print(name(.green))                     -- 목표 타입 Color가 .green을 정한다
+a, b := 1, 2
+a, b = b, a + b
+print('%{a} %{b}')
+var o ?int = 3
+print(if (o == none) 'none' else 'some')
+```
+
+```
+has zero
+eval a
+2
+7
+green
+2 3
+some
+exit=0
+```
+
+`eval b`가 없으므로 `or`는 short-circuit이다. `&&`와 `||`는 정수를 받는 비트 연산이라 `6 && 3`이 `2`, `6 || 3`이 `7`이다. C 계열에서 온 독자가 `if a && b`라고 쓰면 피연산자가 `bool`이라 조용히 다른 뜻이 되는 대신 'Can not find the symbol `&&` for `bool`.'로 걸린다(실행 확인). `a, b = b, a + b`의 결과 `2 3`은 오른쪽을 모두 읽은 뒤 쓴다는 규칙의 확인이다. 차례로 대입했다면 `2 4`다.
+
+truthiness가 없다는 규칙의 거부 쪽은 이렇다.
+
+```cy
+-- x00_truthy.cy
+xs := []int{1}
+if xs:
+    print('non-empty')
+```
+
+```
+CompileError: Expected type `bool`, got `[]int`.
+
+x00_truthy.cy:3:4:
+if xs:
+   ^~
+exit=1
+```
+
+고친 꼴은 `if xs.len() > 0:`이다. Python의 `if xs:`는 빈 목록 · `None` · `0`을 같은 갈래로 보내므로 "값이 없다"와 "값이 비었다"가 섞인다. Cyber에서 둘은 `?[]T`의 `if x |v|:`와 `len()` 비교로 갈리고, 조건 자리의 목표 타입이 `bool` 하나라서 sema는 변환 규칙을 둘 필요가 없다.
 
 ### 4.3 값 의미론과 affine move
 
@@ -158,6 +248,101 @@ print(arr.len())
 
 메커니즘 비교. Rust는 조건부 move 뒤의 소멸 여부를 drop flag로 런타임에 기록한다. RFC 320(non-zeroing dynamic drop, 2014)이 값 안에 숨겨 두던 flag와 drop 뒤의 zeroing을 없애고, 정적으로 정해지지 않는 경로에만 함수 프레임의 stack-local boolean flag를 두게 했다. Cyber는 drop flag를 두지 않는다. 대신 move를 "선언한 블록 또는 그 블록 안의 갈래"로 제한하고, move하지 않은 갈래(암시적 `else` 포함)의 끝에서 소멸자를 부른다. 그래서 `@deinit`이 블록 끝보다 일찍 돌 수 있다. 반복 본문이 바깥 변수를 move하려면 `break`/`return`으로 나가거나 다음 반복 전에 다시 대입해야 한다(`docs/docs.md` "Moving.", `docs/decisions/project_last_use.md`). move 뒤 사용 오류는 `src/sema_expr.zig:431`, 바깥 블록 재대입 오류는 `src/sema_assign.zig:1317`이 낸다. 이 규칙 덕에 "블록 끝의 상태가 런타임 flag 없이 정해진다". 대가는 표현력이다: 갈래 바깥의 다른 블록에서 다시 대입하는 코드는 'Cannot assign to `acc` here: it was moved at 5:6 and it is declared in an outer block. ...'로 거부된다(실행 확인). 부분 move(`move f.b`)는 허용하지만 그 값을 통째로 쓰는 것은 다시 채울 때까지 금지다. 06장이 이 분석을 IR 수준에서 따라간다.
 
+#### 예제로 보기: 갈래 끝의 소멸 시점
+
+drop flag가 없다는 결정이 관찰되는 곳은 `@deinit`이 도는 시점이다. 한 갈래에서만 move되는 `g`와 move되지 않는 `keep`을 비교한다.
+
+```cy
+-- x00_branch_move.cy
+type Guard:
+    with NoCopy
+    name str
+
+fn (&Guard) @deinit():
+    print('deinit %{self.name}')
+
+fn eat(g Guard):
+    print('eat %{g.name}')
+
+fn run(give bool):
+    g := Guard{name='g'}
+    keep := Guard{name='keep'}
+    if give:
+        eat(g)
+    print('after if')
+    print(keep.name)
+
+run(true)
+print('--')
+run(false)
+```
+
+```
+eat g
+deinit g
+after if
+keep
+deinit keep
+--
+deinit g
+after if
+keep
+deinit keep
+exit=0
+```
+
+`run(false)`에서 `g`는 아무도 가져가지 않았는데도 `after if`보다 먼저 소멸했다. `if` 문이 끝나는 점에서 두 경로의 상태를 맞추려고, sema가 move하지 않은 암시적 `else`에 소멸 문장을 넣기 때문이다(`src/sema_stmt.zig:2766` `joinBranchMoves`). 어느 갈래에서도 move되지 않은 `keep`은 함수 끝까지 산다.
+
+같은 프로그램을 Rust로 옮겨 돌리면 `run(false)` 쪽이 다르다(rustc로 실행).
+
+```text
+          Cyber             Rust
+          deinit g          after if
+          after if          keep
+          keep              drop keep
+          deinit keep       drop g
+```
+
+Rust는 `g`의 stack-local flag를 함수 끝에서 읽어 소멸 여부를 정하므로 소멸 시점이 렉시컬 범위의 끝으로 고정된다. Cyber에서는 `g`가 lock guard나 임시 파일이라면, `if` 안에 `eat(g)` 한 줄을 넣는 것만으로 move하지 않는 경로의 해제 시점까지 앞당겨진다. 뒤 문장이 그 자원에 암묵적으로 기대면(값을 이름으로 쓰지 않으면) 컴파일러도 말해 주지 않는다. 가드의 범위를 유지하려면 조건부 move를 가드가 아닌 다른 값에 하거나, `if` 뒤에 가드의 이름을 쓰는 문장을 두어 'was moved' 오류로 드러나게 한다.
+
+#### 예제로 보기: `[]T` 사본이 갈라지는 순간
+
+앞의 예제는 `ys`만 늘렸다. 공유 버퍼를 양쪽에서 늘리거나 범위로 잘라 늘리면 어떻게 되는가가 Go slice와 갈라지는 지점이다.
+
+```cy
+-- x00_slice_share.cy
+xs := []int{1, 2, 3}
+ys := xs
+xs.append(10)
+ys.append(20)
+print('%{xs} %{ys}')
+xs[0] = 7
+print('%{xs[0]} %{ys[0]}')
+zs := xs[0..2]
+zs[1] = 99
+print('%{xs} %{ys} %{zs}')
+zs.append(5)
+print('%{xs} %{zs}')
+```
+
+```
+{1, 2, 3, 10} {1, 2, 3, 20}
+7 1
+{7, 99, 3, 10} {1, 2, 3, 20} {7, 99}
+{7, 99, 3, 10} {7, 99, 5}
+exit=0
+```
+
+| 문장 | 버퍼 | 이유 |
+|---|---|---|
+| `ys := xs` | 하나를 공유 | 헤더 복사 |
+| `xs.append(10)` | `xs`가 새 버퍼로 | 공유 중이라 `reserve_own`이 복사한다(`src/builtins/core.cy:1909`) |
+| `ys.append(20)` | `ys`가 옛 버퍼의 유일한 소유자 | `xs`가 떠난 뒤라 서로 덮어쓰지 않는다 |
+| `zs := xs[0..2]`, `zs[1] = 99` | `xs`와 `zs`가 공유 | 범위는 뷰다. 원소 쓰기는 양쪽에 보인다 |
+| `zs.append(5)` | `zs`가 새 버퍼로 | 크기를 바꾸는 연산만 분리한다 |
+
+Go에서 `xs := []int{1, 2, 3}`, `zs := xs[0:2]`, `zs[1] = 99`, `zs = append(zs, 5)`는 `[1 99 5] [1 99 5]`를 찍는다(go로 실행). `zs`의 용량이 3이라 append가 `xs[2]`를 덮어쓴 것이다. Cyber는 "길이를 바꾸는 연산은 버퍼를 혼자 가진 뒤에 한다"로 이 별칭을 끊었다. 대신 원소 쓰기는 copy-on-write가 아니다. 그래서 `[]T`는 완전한 값 의미론이 아니고, 두 이름이 서로를 보는지는 그 사이에 크기 변경이 있었는지에 달려 있다. 독립 사본이 필요한 자리에서는 `clone()`을 적거나 `NoCopy`인 `Array[T]`를 쓴다.
+
 ### 4.4 `&T`, `&&T`, `^T`
 
 세 가지 간접 참조가 있다.
@@ -166,7 +351,7 @@ print(arr.len())
 - `&&T`: exclusive borrow. 살아 있는 동안 같은 owner의 다른 borrow가 없다. 크기를 바꾸는 연산(`append`, `clear`, 관리되는 값의 대입)이 요구한다.
 - `^T`: 힙 객체의 ARC 참조. 여러 owner가 있고, 배타 규칙이 `^T` 뒤에서는 정적으로 걸리지 않는다.
 
-lifetime 관계는 lifetime 파라미터 대신 `scope` 수식어 하나로 적는다. 함수는 `scope` 매개변수에서 온 borrow만 돌려줄 수 있고(`fn (scope &Acc) first() -> scope &str`), lambda와 함수 타입은 borrow를 돌려줄 수 없다(0.5.6, 건전성 수정). borrow는 `[]T`, `Map` 같은 버퍼형 컨테이너의 원소가 될 수 없다. Rust의 lifetime이 "여러 입력 중 어느 것에 묶이는가"를 이름으로 구별하는 것과 달리, Cyber는 "묶인다/아니다"만 적는다. 이것은 second-class reference(Osvald 외, OOPSLA 2016: 2nd-class 값은 저장하거나 반환할 수 없어 만들어진 호출의 범위를 벗어나지 못한다)의 방향에 가깝지만 그대로는 아니다. Cyber의 borrow는 `scope` 매개변수에 묶이면 반환되고 borrow container(`?&T`, `OpaqueFunc[F]`, `docs/docs.md` "Borrows.")에 담기므로 엄밀한 2nd-class가 아니고, 반환 경로를 `scope` 한 비트로만 연 중간 지점이다. 이 한 비트가 Rust의 이름 붙은 lifetime 대신 잃는 것은 입력 둘 가운데 하나에만 묶인 반환을 구별하는 능력이다(06장).
+lifetime 관계는 lifetime 파라미터 대신 `scope` 수식어 하나로 적는다. 함수는 `scope` 매개변수에서 온 borrow만 돌려줄 수 있고(`fn (scope &Acc) first() -> scope &str`), lambda와 함수 타입은 borrow를 돌려줄 수 없다(0.5.6, 건전성 수정). borrow는 `[]T`, `Map` 같은 버퍼형 컨테이너의 원소가 될 수 없다. Rust의 lifetime이 "여러 입력 중 어느 것에 묶이는가"를 이름으로 구별하는 것과 달리, Cyber는 "묶인다/아니다"만 적는다. 이것은 second-class reference(Osvald 외, OOPSLA 2016: 2nd-class 값은 저장하거나 반환할 수 없어 만들어진 호출의 범위를 벗어나지 못한다)의 방향에 가깝지만 그대로는 아니다. Cyber의 borrow는 `scope` 매개변수에 묶이면 반환되고 borrow container(`?&T`, `OpaqueFunc[F]`, `docs/docs.md` "Borrows.")에 담기므로 엄밀한 2nd-class가 아니고, 반환 경로를 `scope` 한 비트로만 연 중간 지점이다. `scope` 매개변수는 함수마다 하나뿐이라 결과는 언제나 입력 하나에만 묶인다. 이 한 비트가 Rust의 이름 붙은 lifetime 대신 잃는 것은 입력 둘 가운데 어느 쪽에서도 올 수 있는 반환(`longest`)을 적는 능력이다(아래 예제, 06장).
 
 실행 확인:
 
@@ -207,6 +392,77 @@ print(h.hits)
 ```
 
 `&Acc` 수신자에서 `self.log.append(s)`를 쓰면 'Cannot borrow exclusively through a shared borrow. Declare the borrow as `&&T`.'다(실행 확인).
+
+#### 예제로 보기: `scope` 한 비트가 말하는 것
+
+`scope`를 붙인 매개변수에만 결과가 묶이므로, 호출자는 다른 인자의 owner를 바로 바꿀 수 있다.
+
+```cy
+-- x00_scope_ok.cy
+fn first(scope a &[]str, b &[]str) -> scope &str:
+    print(b.len())                  -- b는 읽기만 하고 반환에 쓰지 않는다
+    return &a[0]
+
+a := []str{'one'}
+b := []str{'three'}
+r := first(&a, &b)
+b.append('four')                    -- 결과 r은 a에만 묶인다
+print(r.*)
+a.append('two')                     -- r의 마지막 사용 뒤
+print('%{a.len()} %{b.len()}')
+```
+
+```
+1
+one
+2 2
+exit=0
+```
+
+`r`이 살아 있는 동안 `b.append('four')`는 통과했다. 같은 자리에서 `a`를 바꾸면 거부된다.
+
+```cy
+-- x00_scope_hold.cy
+fn first(scope a &[]str, b &[]str) -> scope &str:
+    return &a[0]
+
+a := []str{'one'}
+b := []str{'three'}
+r := first(&a, &b)
+a.append('two')
+print(r.*)
+```
+
+```
+CompileError: Expected exclusive access. There is another active borrow to `a`.
+
+x00_scope_hold.cy:8:1:
+a.append('two')
+^
+exit=1
+```
+
+호출자가 보는 것은 시그니처뿐이다. `first`의 본문을 다시 분석하지 않고도 "결과는 첫 인자의 owner에 대한 borrow"로 계수를 올린다. 정의 쪽은 그 약속을 지키는지만 검사한다. 본문이 `return &b[0]`이면 'Expected to return a borrow from the same scope as `a`.'다(`src/sema_borrow.zig:178`, 실행 확인).
+
+둘 가운데 긴 쪽을 돌려주는 함수, 곧 Rust lifetime 설명의 표준 예제인 `longest<'a>(x: &'a str, y: &'a str) -> &'a str`는 쓸 수 없다.
+
+```cy
+-- x00_scope_two.cy
+fn longer(scope a &[]str, scope b &[]str) -> scope &str:
+    if a[0].len() > b[0].len(): return &a[0]
+    return &b[0]
+```
+
+```
+CompileError: Expected only one parameter with the `scope` modifier.
+
+x00_scope_two.cy:2:33:
+fn longer(scope a &[]str, scope b &[]str) -> scope &str:
+                                ^
+exit=1
+```
+
+`scope` 매개변수는 함수마다 하나다(`src/sema_resolve.zig:1492`). 결과가 묶일 수 있는 owner가 언제나 하나이므로 호출자의 장부도 "borrow 하나, owner 하나"로 끝난다. 이름 붙은 lifetime이 필요 없는 이유가 여기 있고, 대가는 owner의 합집합에 묶인 결과를 표현하지 못한다는 것이다. 우회로는 값을 복사해 돌려주거나(`-> str`), 어느 쪽인지를 `bool`이나 인덱스로 돌려주고 호출자가 직접 빌리는 것이다.
 
 borrow가 끝나는 지점이 이 언어의 특징이다. 지역에 담긴 borrow는 "그 블록에서 이름이 텍스트로 나오는 마지막 문장"까지 산다. 구현은 `src/sema_stmt.zig:169` `lastNamingStmt`이고, 문장의 소스 텍스트(`:222` `stmtText`, 다음 문장 시작까지)에서 이름을 단어로 찾는다(`:204` `countNames`, 앞이 `.` 하나면 멤버라 세지 않는다). 0.5.10은 주석과 문자열 리터럴 속 이름까지 세어, `xs.append(4)    -- e is dead here`의 주석 하나가 borrow `e`를 늘려 그 줄을 거부했다(10장 S-5). 0.5.11이 이것을 고쳤다(`332715c5`, N-51): 이름이 걸린 문장은 주석과 문자열의 리터럴 부분을 지운 사본(`sema_borrow.codeText`)으로 한 번 더 본다. 매뉴얼의 지금 문구는 "also in a nested block, a lambda or an interpolation (`'%{r}'`), but not in a comment, in the literal part of a string or after a `.`"(`docs/docs.md:5169`)이다. 아래 프로그램은 0.5.10에서 컴파일 오류였고 0.5.13에서는 통과한다(실행 확인, 0.5.10 바이너리로도 다시 돌려 오류를 확인).
 
@@ -399,6 +655,43 @@ none
 
 `?.`의 규칙은 Swift · Kotlin · TypeScript의 optional chaining과 같은 단락(short-circuit) 의미다: 왼쪽이 `none`이면 체인의 나머지 인자를 평가하지 않고, 이미 `?T`인 멤버는 다시 감싸지 않는다(Swift의 flattening과 같다). 다른 점은 ownership과 얽힌 부분이다. 체인의 나머지는 조건부로 평가되므로 바깥 변수를 move할 수 없고, `?.`는 place가 아니라서 `b?.v = 2`는 parse 오류다(`docs/docs.md` "Optional chaining."). Option과 Result가 choice라는 사실은 4.8절의 trait, 02장의 타입 표현과 이어진다.
 
+#### 예제로 보기: `none`에서 평가되지 않는 것
+
+`?.` 체인의 인자와 `?else`의 오른쪽이 각각 어느 경우에 평가되는지를 출력으로 본다.
+
+```cy
+-- x00_optchain.cy
+type User:
+    name str
+    boss ?^User
+
+fn (&User) greet(n int) -> str:
+    return '%{self.name} x%{n}'
+
+fn arg() -> int:
+    print('arg')
+    return 2
+
+fn dflt() -> str:
+    print('dflt')
+    return '?'
+
+top := ^User{name='kim', boss=none}
+sub := ^User{name='lee', boss=top}
+print(sub.boss?.greet(arg()) ?else dflt())
+print(top.boss?.greet(arg()) ?else dflt())
+```
+
+```
+arg
+kim x2
+dflt
+?
+exit=0
+```
+
+첫 줄은 `boss`가 있어 `arg`가 돌고 `dflt`는 돌지 않았다. 둘째 줄은 반대다. `none`을 만나면 `greet` 호출뿐 아니라 그 인자 목록 전체가 건너뛰어지고, 결과의 `none`이 `?else`를 깨운다. `a?.b(f())`는 `if a |x|: x.b(f())`로 읽어야 하고, 인자를 먼저 계산하는 보통의 호출로 읽으면 안 된다. 체인의 나머지에서 바깥 변수를 move할 수 없다는 규칙도 여기서 나온다. move가 일어났는지가 `boss`의 런타임 값에 달리게 되는데, 4.3절의 분석에는 그것을 기록할 flag가 없다. 체인을 분기로 내리는 곳은 `src/sema_expr.zig:2306` `semaOptChain`이다.
+
 ### 4.6 typed error set과 `%E!%T`
 
 예외가 없다. 실패는 `!T` 값이고 `panic`은 잡을 수 없다. 전파는 후위 `!`(Rust `?`, Zig `try`에 해당), 처리는 `!else`, 여러 문장을 묶는 것은 `try:` ... `else |err|:` 블록이다(0.4.4, F-32). `try` 블록은 런타임 catch가 아니라 각 `!`를 분기로 낮춘 것이다.
@@ -478,6 +771,118 @@ try: error.NotFound
 마지막 줄이 `%E`의 요점이다. `attempt`가 `!T`로 넓혔다면 `on_err`의 `e`는 열린 `error`이고 오타는 항상 거짓인 비교로 조용히 통과한다. 이름 검사는 `src/sema_err.zig:64` `reportNotInSet`.
 
 설계 비교. Zig의 error set도 이름의 평평한 집합이고 payload가 없지만, Zig는 함수 본문에서 집합을 추론한다(`!T` 반환 타입의 inferred error set). Cyber는 "선언된 반환 타입만 함수에 집합을 준다"(`docs/docs.md` "Results.")로 추론을 막았다. 시그니처가 API 계약이 되고, 집합 추론의 비용(재귀 함수, 상호 재귀의 고정점)을 피한다. Swift typed throws(SE-0413)는 오류 타입 하나를 적고 payload를 허용한다. Java checked exception은 `throws` 절로 집합을 적는다. `throws` 절에는 type variable도 올 수 있어(JLS 8.4.6) `<X extends Throwable> ... throws X` 꼴의 인터페이스를 직접 정의하면 예외 타입 하나는 고차 함수를 건너 보존된다. 그러나 `java.util.function`의 표준 함수형 인터페이스는 `throws`를 선언하지 않고, type variable 하나가 여러 예외의 합을 나르지도 못해서 `Stream` 계열 API에서는 checked exception을 unchecked로 감싸는 관용구가 굳었다. `%E!%T`는 그 자리, 곧 "고차 함수가 인자 함수의 집합을 보존한다"를 집합 단위로 좁게 연 것이다(`E`는 이름 하나가 아니라 집합 전체에 묶인다). effect system 계보(Lucassen & Gifford 1988, Koka의 row-polymorphic effect)로 보면 Cyber는 효과 변수 하나(`E`)를 파라미터로 받을 수 있지만, row 다형성(나머지 효과를 변수로 두기)은 없다. 매개변수의 집합은 invariant이고 컨테이너 안의 집합도 invariant다. 02장과 8절.
+
+#### 예제로 보기: 집합을 넓힌 고차 함수가 놓치는 오타
+
+위 표의 마지막 줄을 두 꼴로 나란히 돌린다. `wide`는 인자 함수의 집합을 열린 `!T`로 받고, `narrow`는 `%E`로 끌고 온다. `wide`에 넘긴 콜백에는 오타(`NotFoud`)가 있다.
+
+```cy
+-- x00_err_set.cy
+type FsError error:
+    case NotFound
+    case Denied
+
+fn read(path str) -> FsError!str:
+    if path == '': return .NotFound
+    return 'data'
+
+fn wide(op fn() -> !%T, d T, on_missing fn(error) -> bool) -> T:
+    return op() !else |err|:
+        print('missing: %{on_missing(err)}')
+        return d
+
+fn narrow(op fn() -> %E!%T, d T, on_missing fn(E) -> bool) -> T:
+    return op() !else |err|:
+        print('missing: %{on_missing(err)}')
+        return d
+
+print(wide(|_| read(''), 'd', |e| e == error.NotFoud))
+print(narrow(|_| read(''), 'd', |e| e == .NotFound))
+```
+
+```
+missing: false
+d
+missing: true
+d
+exit=0
+```
+
+`read('')`는 `NotFound`로 실패했는데 `wide`의 판정은 `false`다. 컴파일러가 보기에 `error.NotFoud`는 열린 `error`가 가질 수 있는 이름이라 틀렸다고 말할 근거가 없다. 재시도 여부를 이 콜백이 정한다면 결과는 "재시도하지 않는 프로그램"이고 오류 문구는 어디에도 없다. 같은 오타를 `narrow`에 넣으면 컴파일이 멈춘다.
+
+```cy
+-- x00_err_set_typo.cy
+type FsError error:
+    case NotFound
+    case Denied
+
+fn read(path str) -> FsError!str:
+    if path == '': return .NotFound
+    return 'data'
+
+fn wide(op fn() -> !%T, d T, on_missing fn(error) -> bool) -> T:
+    return op() !else |err|:
+        print('missing: %{on_missing(err)}')
+        return d
+
+fn narrow(op fn() -> %E!%T, d T, on_missing fn(E) -> bool) -> T:
+    return op() !else |err|:
+        print('missing: %{on_missing(err)}')
+        return d
+
+print(narrow(|_| read(''), 'd', |e| e == .NotFoud))
+```
+
+```
+CompileError: `.NotFoud` is not in the error set `FsError`. Did you mean `.NotFound`? Its names are `Denied` and `NotFound`.
+
+x00_err_set_typo.cy:20:42:
+print(narrow(|_| read(''), 'd', |e| e == .NotFoud))
+                                         ^~~~~~~~
+exit=1
+```
+
+`E`는 첫 인자의 반환 타입 `FsError!str`에서 묶이고, 뒤 매개변수 `fn(E) -> bool`이 inferred lambda에 `e`의 타입을 준다. 4.9절의 "왼쪽에서 오른쪽으로 묶는다"는 규칙이 오류 집합에도 그대로 쓰인 것이라, 콜백 매개변수를 `op`보다 앞으로 옮기면 'Can not infer the template parameter `E` from the lambda for `on_missing`. ...'으로 거부된다(실행 확인).
+
+#### 예제로 보기: `try` 블록은 분기다
+
+`try:`가 런타임 catch가 아니라 `!`마다의 분기라면, 실패한 `!`에서 `else`로 가는 길목에서 본문의 지역이 소멸해야 한다.
+
+```cy
+-- x00_try_lower.cy
+type Res:
+    with NoCopy
+    n int
+
+fn (&Res) @deinit():
+    print('close %{self.n}')
+
+fn step(n int) -> !int:
+    print('step %{n}')
+    if n == 2: return error.Bad
+    return n
+
+try:
+    a := Res{n=1}
+    print(step(1)!)
+    print(step(2)!)
+    print(step(3)!)
+else |err|:
+    print('else %{err}')
+print('next')
+```
+
+```
+step 1
+1
+step 2
+close 1
+else error.Bad
+next
+exit=0
+```
+
+`close 1`이 `else error.Bad`보다 먼저 찍혔다. `step(2)!`의 실패 갈래가 `a`를 소멸시키고 `else`로 뛴다. 예외 언어에서는 handler 표를 찾아 프레임을 풀며 정리 코드를 부르지만, 여기서는 sema가 `!`의 자리마다 정리와 이동을 넣는다(`src/sema_stmt.zig:2467` `sema_try_stmt`, `:2635` `semaTryExit`). 그래서 실패할 수 있는 지점은 소스에 `!`로 모두 보이고, `step`이 `panic`하면 `else`는 돌지 않는다. 대가는 코드 크기다. 정리할 지역이 많은 본문에 `!`가 n개면 정리 경로도 n개 생긴다.
 
 ### 4.7 newtype: `type UserId(int)`, `with Ops`
 
@@ -594,6 +999,68 @@ Rust의 default method 본문도 구현 타입의 필드를 보지 못한다. �
 
 trait 이름을 이름 있는 함수의 파라미터 타입으로 쓰는 것(`fn less(a Shape, b Shape)`)은 전처럼 generic 함수다(`docs/releases/0.5.13.md` "타입", 기록 인용).
 
+#### 예제로 보기: trait 메서드가 상태를 바꾸는 법
+
+수신자가 언제나 `&T`라는 규칙은 상태를 가진 구현에서 처음 걸린다.
+
+```cy
+-- x00_trait_ex.cy
+type Counter trait:
+    fn bump()
+
+type C:
+    with Counter
+    log []int
+
+fn (&&C) bump():
+    self.log.append(1)
+
+c := C{log={}}
+c.bump()
+```
+
+```
+CompileError: `C` does not implement `fn bump(Counter) -> void` from `Counter`. The method `bump` takes an exclusive borrow `&&C`, but a trait method takes a shared borrow `&C`. Keep what `bump` changes behind a reference `^T`, or call `bump` on `C` without the trait.
+
+x00_trait_ex.cy:6:10:
+    with Counter
+         ^~~~~~~
+x00_trait_ex.cy:5:1:
+type C:
+^~~~~~~
+exit=1
+```
+
+이 검사는 구현 목록을 보는 단계(`src/compiler.zig:2709`)에서 난다. `c.bump()`가 정적 호출이라 실제로는 안전하다는 사실은 상관없다. `with Counter`는 "이 타입은 `&Dyn[Counter]`로도 불릴 수 있다"는 선언이고, 그 경로에서는 다른 borrow가 살아 있을 수 있다. 오류 문구가 권하는 대로 관리되는 값을 `^T` 뒤로 옮긴다.
+
+```cy
+-- x00_trait_ok.cy
+type Counter trait:
+    fn bump()
+
+type C:
+    with Counter
+    hits int
+    log  ^[]int
+
+fn (&C) bump():
+    self.hits += 1                  -- 관리되지 않는 필드는 &C로 쓴다
+    self.log.*.append(self.hits)    -- 관리되는 값은 ^T 뒤에 둔다
+
+c := ^C{hits=0, log=^[]int{}}
+var d ^Dyn[Counter] = c
+d.bump()
+d.bump()
+print('%{c.hits} %{c.log.*}')
+```
+
+```
+2 {1, 2}
+exit=0
+```
+
+`hits`는 관리되지 않는 필드라 `&C`로도 바뀌고(4.4절), `log`는 `^[]int`를 거쳐 닿으므로 정적 배타 검사가 런타임 표로 옮겨 간다. Rust라면 `trait Counter { fn bump(&mut self); }`로 적고 `&mut dyn Counter`를 넘긴다. 배타성이 trait 시그니처에 남는 대신 여러 곳이 같은 객체를 들려면 `RefCell`이 필요하다. Cyber는 전자의 선택지를 없앴으므로, 관리되는 값을 바꾸는 구현은 항상 후자 쪽 비용(간접 참조 한 번과 런타임 검사)을 낸다.
+
 ### 4.9 template과 infer 파라미터 `%T`
 
 제네릭은 두 가지 꼴이다. `fn add[T Any](a T, b T)`는 명시적 인스턴스화(`add[int]`)가 필요하고, `fn add(a %T, b T)`는 인자에서 `T`를 묶는다. 둘 다 인스턴스화마다 본문을 새로 검사 · 생성하고 같은 인자의 인스턴스는 memoize한다(monomorphization). 인자는 왼쪽에서 오른쪽으로 맞추며, 앞 인자가 묶은 파라미터를 뒤 파라미터 타입이 쓴다. 함수 타입 안의 `%U`는 넘긴 함수의 반환 타입에서, inferred lambda(`|x| expr`)면 본문의 타입에서 묶는다(`docs/docs.md` "Infer parameter."). 프로그램 전체에 걸친 unification 변수 없이 호출 하나의 인접 정보만으로 type argument를 정한다는 점에서 Pierce & Turner의 local type inference 계보이고, HM식 전역 unification은 없다. 다만 Cyber의 규칙은 인자 순서에 의존하는 greedy 결속이다. 앞 인자가 묶은 것이 뒤 인자의 기대 타입이 된다는 점은 Scala 2가 parameter list 단위로 type parameter를 확정하는 방식(그래서 `foldLeft(z)(op)`가 curry되어 있다)과 닮았고, Cyber는 그 단위가 인자 하나다. 그래서 lambda가 묶어야 할 파라미터를 앞 인자가 정하지 않으면 'Can not infer the template parameter `T` from the lambda for `f`. ...'다.
@@ -624,6 +1091,48 @@ print(info[Circle](Circle{r=1}))
 ```
 
 `info[int](1)`은 '`int` does not implement `Shape`, which the parameter requires.'(`src/cte.zig:1759`), 제약 없는 `total[int]`은 본문에서 'Can not find the symbol `area` in `int`.'와 함께 'While specializing `total[int]` here:'로 호출 자리를 짚는다(둘 다 실행 확인). C++20 concepts와 같은 모델이다: 제약은 호출 쪽 술어이고 템플릿 정의는 검사하지 않는다. Rust trait bound나 Haskell type class처럼 "본문이 bound만으로 타입 검사된다"(parametricity의 근거)는 성질이 없으므로, 제약은 문서와 오류 문구의 도구이지 추상화 경계가 아니다. 02장, 03장.
+
+#### 예제로 보기: 매개변수 순서가 추론을 정한다
+
+greedy 결속의 결과는 API 설계에 바로 드러난다. 함수를 앞에, 값을 뒤에 두면 lambda를 검사할 때 `T`가 아직 없다.
+
+```cy
+-- x00_infer_order.cy
+fn apply(f fn(%T) -> %U, x T) -> U:
+    return f(x)
+print(apply(|v| v + 1, 2))
+```
+
+```
+CompileError: Can not infer the template parameter `T` from the lambda for `f`. The type of the lambda parameter `v` must be known from the arguments before the lambda. Declare the types of the lambda (`fn(x T) -> U: ...`), or declare `%T type` as its own parameter and pass the type in the call.
+
+x00_infer_order.cy:4:13:
+print(apply(|v| v + 1, 2))
+            ^~~~~~~~~
+exit=1
+```
+
+순서만 바꾸면 통과한다.
+
+```cy
+-- x00_infer_order_ok.cy
+fn apply(x %T, f fn(T) -> %U) -> U:
+    return f(x)
+fn twice(a %T, b T) -> T:
+    return a + b
+print(apply(2, |v| v + 1))
+print(apply(2, |v| 'n%{v}'))
+print(twice(1.5, 2))
+```
+
+```
+3
+n2
+3.5
+exit=0
+```
+
+`apply(2, |v| 'n%{v}')`에서 `T`는 첫 인자가 `int`로 묶고, 그 덕에 `v`의 타입이 정해져 본문을 검사할 수 있고, 본문의 타입 `str`이 `U`를 묶는다. `twice(1.5, 2)`의 `2`는 이미 `float`로 정해진 `T`를 목표 타입으로 받아 `2.0`이 된다. 인자를 뒤집은 `twice(2, 1.5)`는 첫 인자가 `T`를 `int`로 굳히므로 'Expected type `int`. Found `float`.'다(실행 확인). 두 인자의 공통 타입을 찾는 언어라면 두 호출이 같은 결과를 낸다. Cyber는 한 번 묶은 변수를 다시 열지 않으므로 추론이 인자 수에 선형이고 오류 위치가 언제나 인자 하나를 가리키지만, 대칭인 연산이 비대칭이 된다. 고차 함수를 새로 설계한다면 lambda의 매개변수 타입을 정하는 인자를 언제나 lambda보다 앞에 두어야 한다.
 
 ### 4.10 lambda: copy capture와 블록 결과 추론
 
@@ -681,6 +1190,39 @@ true
 
 비교(`docs/decisions/project_closure_copy_capture.md` "비교"). Python과 Go 1.22 이전은 참조 캡처라 반복 안의 lambda가 마지막 값을 보는 late binding 문제가 있었고, Go 1.22는 `for` 변수를 반복마다 새로 만들어 고쳤다. Cyber는 값 복사라 문제가 처음부터 없다. C++ `[=]`(`mutable` 없이)처럼 복사에 대한 대입을 막아 "바깥이 바뀐다"는 오해를 컴파일 오류로 바꾼다. Rust는 사용 방식에서 `Fn`/`FnMut`/`FnOnce`를 추론하지만 Cyber는 캡처 방식을 지역의 선언 타입(`^T`, `&T`, 값)이 정한다. 클로저는 `Sendable`이 아니므로 `spawn`의 진입이 될 수 없다. 블록 lambda의 결과 추론은 "첫 `return`이 정한다"는 단순한 규칙이라 join(최소 상위 타입) 계산이 없고, 그래서 `return parse(s)`가 먼저 나오면 뒤의 다른 집합의 `!`가 맞지 않고, `return 1` 뒤의 `return 1.5`는 'Expected type `int`, got `float`.'다(실행 확인, `08_lambda_join.cy`). 클로저를 함수 포인터 타입 `fn(int) -> int` 자리에 넘길 때의 오류는 0.5.13부터 캡처한 지역의 이름과 쓸 타입(`Func[...]`, `&OpaqueFunc[...]`)을 말한다(`src/sema_hint.zig` `funcValueHint`, 코드 판독). 03장, 06장.
 
+#### 예제로 보기: 반복 안의 캡처 두 가지
+
+값 캡처와 `^T` 캡처를 같은 반복 안에서 비교한다.
+
+```cy
+-- x00_loop_capture.cy
+fs := []Func[fn() -> int]{}
+for 0..3 |i|:
+    fs += fn() -> int => i * 10     -- 만들 때의 i를 복사한다
+for fs |f|:
+    print(f())
+
+total := ^0
+gs := []Func[fn() -> int]{}
+for 1..4 |i|:
+    gs += |_| total.*
+    total.* += i                    -- 만든 뒤의 변경도 ^T를 통해 보인다
+for gs |g|:
+    print(g())
+```
+
+```
+0
+10
+20
+6
+6
+6
+exit=0
+```
+
+첫 묶음은 lambda마다 자기 `i`를 가져 `0 10 20`이다. 같은 꼴의 Python(`[lambda: i*10 for i in range(3)]`)은 `[20, 20, 20]`이다(python3로 실행). 둘째 묶음은 셋 모두 `6`이다. 복사된 것은 `^int` 참조이고 셋이 객체 하나를 가리키므로, 만든 뒤에 더한 값이 모두 보인다. "캡처는 언제나 복사"라는 규칙 하나가 두 결과를 다 설명한다. 공유 여부는 lambda가 아니라 지역의 선언 타입에 적혀 있다. 두 lambda 목록의 원소 타입이 `fn() -> int`가 아니라 `Func[fn() -> int]`인 것은 캡처가 있는 함수 값이 환경을 따로 들기 때문이다.
+
 ### 4.11 정수 넘침: panic과 `wrapping_` · `checked_`
 
 0.5.0부터 부호 있는 정수(`int` = `i64`, `i32`, `i16`, `i8`)의 `+ - * **`, 단항 `-`, `/`가 넘치면 빌드 모드와 상관없이 'Integer overflow.' panic이다. 상수 식이면 컴파일 오류다. raw 정수(`byte` = `r8`, `r16`, `r32`, `r64`)는 폭에서 감긴다. `x % -1`은 언제나 0이다. 감김과 검사는 연산자(`+%`) 대신 메서드다(`docs/decisions/project_int_overflow.md` "결정"). VM은 `src/vm.c:341`의 매크로 `INT_OVF_BINOP`(`:1868`의 `INT_OVF_BINOP(__builtin_add_overflow)` 계열)로 검사하고, 상수 평가는 `src/cte.zig:2872` 근처에서 같은 문구를 낸다. 0.5.13에서 `checked_div` · `checked_rem`이 더해졌고(0으로 나누기와 `int.min / -1`에서 `none`), 0.5.11부터 `<<` · `>>`의 횟수가 타입 폭 이상이면 `0`이다(전에는 C의 undefined behavior, 10장 O-22). 둘 다 4.16절 예제에서 실행으로 확인했다.
@@ -723,6 +1265,40 @@ print(n + 1)
 ```
 
 `const k = int.max + 1`은 'CompileError: Integer overflow.', `i8(100) + i8(28)`은 실행 중 같은 panic이다(실행 확인). Rust는 debug에서 panic, release에서 감김이고, Zig는 Debug · ReleaseSafe에서 panic, ReleaseFast에서 illegal behavior다. Cyber는 VM 하나라 모드가 없고 Swift의 trap과 같은 자리다. 비용은 연산마다 넘침 분기 하나다. 05장.
+
+#### 예제로 보기: 감김이 필요한 코드는 타입으로 고른다
+
+해시는 넘침이 정상 동작인 대표 사례다. FNV-1a를 `r32`로 쓰면 연산자를 그대로 두고 감김을 얻는다.
+
+```cy
+-- x00_hash.cy
+fn fnv(s str) -> r32:
+    var h r32 = 2166136261
+    for s.span() |b|:
+        h = (h ~ r32(b)) * 16777619
+    return h
+print(int(fnv('a')))
+print(int(fnv('hello')))
+var i i32 = 2147483647
+print(i.wrapping_add(1))
+print(i.checked_add(1))
+print(i + 1)
+```
+
+```
+3826002220
+1335831723
+-2147483648
+none
+panic: Integer overflow.
+
+x00_hash.cy:12:7 main:
+print(i + 1)
+      ^
+exit=1
+```
+
+두 해시 값은 Python에서 `& 0xffffffff`를 붙여 계산한 값과 같다(python3로 실행). `r32`의 곱은 넘침 검사 없이 감기고, 부호 있는 `i32`의 `+`는 같은 폭에서도 panic한다. 어느 쪽인지는 연산자가 아니라 피연산자의 타입이 정하므로 식만 보고는 알 수 없고 선언을 봐야 한다. Zig의 `+%`, Rust의 `wrapping_add`는 그 정보를 연산 자리에 둔다. `print(int(...))`로 감싼 것은 32비트 raw 정수를 그대로 `print`하면 code point로 읽어 글자를 찍기 때문이다(`var c r32 = 65`의 `print(c)`가 `A`, 실행 확인).
 
 ### 4.12 `for`와 실패할 수 있는 iterator
 
@@ -938,6 +1514,54 @@ under 1s: true
 둘째 블록이 5초를 기다리지 않고 끝난 것이 취소를 보여 준다. fiber의 `s.start`와 다른 점은 둘이다. 스레드는 블록 합류 때가 아니라 호출 때 시작해 본문과 병렬로 돌고, 힙이 따로라서 블록 이름에서도 borrow 인자를 받지 못한다: `s.spawn(add, {&x})`는 'Cannot borrow a value across threads. The parameter type is `&int`. Take the value instead.'다(실행 확인). Swift의 `withTaskGroup`이나 Rust `std::thread::scope`와 같은 자리인데, Rust의 scoped thread가 borrow를 넘길 수 있는 것은 공유 힙과 `Send`/`Sync` 검사가 있어서이고, Cyber는 스레드별 힙이라 값 전송만 남는다.
 
 스레드별 힙의 다른 귀결도 0.5.11에서 닫혔다. 전역은 VM에 하나인데 힙 값은 스레드의 것이므로, spawn 스레드가 힙 값을 담은 전역(`str`, `[]T`, `Map` 등)을 쓰면 panic이다(0.5.10에서는 future를 버리면 use-after-free, 두 스레드가 함께 쓰면 data race였다, 10장 O-1 · O-2). `global names []str`에 `names << 'w'`를 하는 함수를 `spawn`하고 `await`하면 'Spawned thread panicked: A spawned thread cannot use the global `names`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.'다(실행 확인, `18_spawn_global.cy`, 문구는 `src/vm.zig:1589`). 0.5.10 바이너리는 같은 프로그램에 원인과 무관한 'Reference cycle: 1 heap object is still alive after the thread ended: `RawBuffer` x1. ...' panic을 냈다(실행 확인).
+
+#### 예제로 보기: 취소가 지나가는 길
+
+취소가 예외가 아니라는 말은 두 가지로 확인된다. 취소된 fiber의 `try` ... `else`는 돌지 않고, 지역의 `@deinit`은 돈다.
+
+```cy
+-- x00_cancel.cy
+use time
+
+type Lock:
+    with NoCopy
+    name str
+
+fn (&Lock) @deinit():
+    print('unlock %{self.name}')
+
+fn wait_forever(name str) -> !void:
+    l := Lock{name=name}
+    try:
+        time.sleep(time.seconds(60))
+        print('woke %{name}')
+    else |err|:
+        print('caught %{err}')
+    print('unreached')
+
+fn fail() -> !void:
+    time.sleep(time.millis(10))
+    return error.Boom
+
+try:
+    scope |s|:
+        s.start(wait_forever, {'a'})
+        s.start(wait_forever, {'b'})
+        s.start(fail, {})
+else |err|:
+    print('scope: %{err}')
+```
+
+```
+unlock a
+unlock b
+scope: error.Boom
+exit=0
+```
+
+`fail`의 오류가 블록을 실패시키면 60초를 자던 두 fiber가 멈춘 자리에서 끝난다. `caught`도 `unreached`도 없다. `time.sleep`의 호출 자리에 붙은 cancel pad가 `l`을 소멸시키고 함수를 떠날 뿐, `!`의 실패 갈래를 타지 않는다. 형제 둘의 정리가 끝난 뒤에 `Boom`이 바깥 `try`로 나간다.
+
+Python의 `asyncio`는 취소를 `CancelledError` 예외로 던지므로 넓은 `except`가 취소를 삼키는 버그가 생기고, 지금은 `Exception`이 아니라 `BaseException`의 하위 클래스로 두어 `except Exception`에는 걸리지 않게 한다(python3로 실행 확인). 여기서는 사용자 코드가 취소를 볼 방법이 없으니 삼킬 수도 없다. 잃는 것은 취소에만 반응하는 코드다. 정리는 모두 `@deinit`에 넣어야 하고, "취소되면 부분 결과를 돌려준다" 같은 처리는 바깥 `scope`에서 공유 상태(`^T`)를 읽는 식으로 옮겨야 한다.
 
 ### 4.15 표준 모듈
 

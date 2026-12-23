@@ -15,7 +15,7 @@ tags:
 
 > 기준: Cyber 0.5.13, 커밋 `adade453`("Release 0.5.13", 2026-12-22). 소스 위치는 모두 이 커밋 기준이다.
 > 대상 소스: `src/codegen.zig`(드라이버, 78줄), `src/mir.zig`(MIR 모델 · 출력기 · 검증기, 1,484줄), `src/mir_lower.zig`(트리 IR → MIR, 2,431줄), `src/mir_opt.zig`(주소 전달, 463줄), `src/mir_coalesce.zig`(레지스터 합치기, 704줄), `src/mir_bc.zig`(MIR → 바이트코드, 2,411줄), `src/bc_emit.zig`(방출기, 1,503줄), `src/inline_policy.zig`(인라인 정책, 223줄), `src/bytecode.zig`(명령 정의 · 길이 · 덤프 · 부가 표), `src/chunk.zig`(명령 푸시 · 점프 검사 · 디버그 심볼), `src/vm.c` · `src/vm.h`(명령 의미의 정답), `src/thread.zig` · `src/debug.zig`(부가 표를 소비하는 쪽).
-> 실행 환경: macOS aarch64, `adade453`에서 빌드한 ReleaseSafe 바이너리(`Cyber 0.5.13-DEV build-0-local`). MIR 덤프는 같은 커밋의 `-Dtrace=true` 빌드, 비교는 `c2e4dbd0`(0.5.10)의 ReleaseSafe 빌드로 했다. Linux와 x86_64에서는 이번 판에 다시 돌리지 않았다. "실행 확인"과 "코드 판독"을 구분해 적었다.
+> 실행 환경: macOS aarch64, `adade453`에서 빌드한 ReleaseSafe 바이너리(`Cyber 0.5.13-DEV build-0-local`). MIR 덤프는 같은 커밋의 `-Dtrace=true` 빌드, 비교는 `c2e4dbd0`(0.5.10)의 ReleaseSafe 빌드로 했다. 6절의 실험은 Linux와 x86_64에서 다시 돌리지 않았다. 4절의 "예제로 보기"는 0.5.13 배포 바이너리(Linux x86_64 glibc)로 돌린 것이고, 그 덤프는 `cyber compile`에서 말하는 함수만 발췌해 `nop32` 줄을 빼고 `...`로 생략을, `#` 뒤에 주석을 더한 것이다(`exit=`가 없는 블록이 덤프다). "실행 확인"과 "코드 판독"을 구분해 적었다.
 > 앞 장: [03. 의미 분석과 IR](03-sema-and-ir.md). 뒷 장: [05. VM 실행 루프](05-vm-runtime.md)가 이 장의 명령을 실행한다.
 > 0.5.10 판과의 차이: 0.5.10까지 이 단계는 `src/bc_gen.zig` 한 파일이 트리 IR을 걸으며 바로 명령을 냈다. 0.5.12에서 중간 IR(MIR)을 거치는 경로가 기본이 됐고, 0.5.13에서 옛 경로를 지웠다(`docs/decisions/project_mid_ir.md`). 이 장의 4절은 지금 구조로 다시 썼고, 옛 구조는 4.3절 끝과 7.4절에 과거로 짧게 남겼다.
 
@@ -198,6 +198,50 @@ bb0:                                     storage_live _2                        
 
 낮추기가 받지 않는 꼴은 `error.MirUnsupported`다. 0.5.12에서는 그런 함수만 옛 트리 경로로 물러났지만, 0.5.13에는 물러날 곳이 없어 'Internal error: the code generator does not cover …' 컴파일 오류가 된다(`reportUnsupported`, `:93`). sema가 막는다고 본 갈래이므로 닿으면 컴파일러 결함이다. `mir_lower.zig`의 머리 주석은 아직 "Covered now: … scalars … structs that need no cleanup"이라는 1단계 시절의 범위를 적고 있지만, 지금은 모든 함수가 이 경로다(코드 판독: `codegen.zig`에 다른 갈래가 없다).
 
+#### 예제로 보기: 인자 자리의 옛 값을 지키는 `mov`
+
+`lowerArgs`가 "뒤에 코드를 돌리는 인자가 있으면 앞의 자리 읽기를 임시에 복사한다"는 규칙을 명령 하나로 확인한다. 같은 두 인자를 순서만 바꿔 부른다.
+
+```cy
+-- x04_evalarg.cy
+fn set(p &&int, v int) -> int:
+    p.* = v
+    return v
+
+fn two(a int, b int) -> int:
+    return a * 100 + b
+
+x := 1
+print(two(x, set(&&x, 7)))
+print(two(set(&&x, 3), x))
+```
+
+```
+107
+303
+exit=0
+```
+
+두 호출은 `set` · `two` 모두 main에 인라인된다. main 부분의 덤프 발췌다(`print`의 명령은 뺐다).
+
+```
+0:88 .const_16s: %1 = 1                       # x
+0:91 .mov: %3 = %1                            # two(x, set(..)): 옛 x를 a의 자리에 복사
+0:94 .const_16s: %1 = 7                       # set의 p.* = v. 주소 전달이 p.*를 x로 바꿨다
+0:97 .const_16s: %5 = 100
+0:100 .mul_ovf: %4 = %3 * %5 i64              # a * 100은 복사본 %3을 읽는다
+0:105 .add_ovf: %2 = %4 + %1 i64              # b는 7. x와 합쳐져 %1을 그대로 읽는다
+...
+0:138 .const_16s: %1 = 3                      # two(set(..), x): set이 먼저 x를 3으로
+0:141 .mov: %3 = %1                           # set의 결과(a)
+0:147 .mul_ovf: %4 = %3 * %5 i64
+0:152 .add_ovf: %2 = %4 + %1 i64              # x는 마지막 인자라 복사 없이 읽힌다
+```
+
+- 첫 호출의 `mov %3 = %1`이 규칙의 비용 전부다. 이것이 없으면 `a`와 `b`가 모두 `%1`을 읽어 `707`이 된다. 합치기도 이 `mov`를 지우지 못한다. `%1`이 다시 쓰이는 지점에 `a`의 값이 살아 있어 둘이 간섭하기 때문이다(4.3절).
+- 둘째 호출의 마지막 인자 `x`에는 보호할 이유가 없다. `lowerArgs`는 마지막 "단순하지 않은" 인자(`last_complex`)보다 앞의 자리 읽기만 복사한다.
+- C는 인자의 평가 순서를 정하지 않는다. 같은 모양의 프로그램(`two(x, set(&x, 7))`, `two(set(&x, 3), x)`)을 x86_64에서 돌리면 clang은 `107` · `303`, gcc 13.3은 오른쪽부터 평가해 `707` · `307`이다. 순서를 정한 언어는 이 `mov`를 의무로 지고, 정하지 않은 언어는 결과를 컴파일러에 맡긴다. 전역 `x`로 옮겨 쓴 Python 3도 `107` · `303`이다.
+
 ### 4.2 함수와 main이 버퍼에 놓이는 모양
 
 ```zig
@@ -244,6 +288,101 @@ side code는 따로 다룬다. 본문의 지역이 패드에서 살아 있다고
 
 지역 위의 영역은 명령 하나 단위로 쓰고 버리는 scratch다(`takeScratch`, `:1368`). 시작점은 `liveTop()`(`:1353`), 곧 그 시점에 저장소가 살아 있을 수 있는 지역들의 맨 위다. 이미 끝난 지역의 슬롯은 덮어써도 되므로 프레임이 살아 있는 지역만큼만 커진다. 레지스터에 있어야 하는 상수(`sub_ovf`의 오른쪽 피연산자 같은 것)와 호출 프레임이 여기 놓인다.
 
+#### 예제로 보기: 레지스터 수명 추적
+
+배정이 쓰는 것은 값의 수명이 아니라 저장소의 수명이다. 같은 계산을 이름 넷으로, 이름 하나로, 블록에 나눠 쓴 세 함수로 차이를 본다.
+
+```cy
+-- x04_lifetimes.cy
+fn named(x int, y int) -> int:
+    a := x * x
+    b := a + y
+    c := b * b
+    d := c + 7
+    return d - x
+
+fn reused(x int, y int) -> int:
+    a := x * x
+    a += y
+    a *= a
+    a += 7
+    return a - x
+
+fn blocks(x int, y int) -> int:
+    r := 0
+    if x > 0:
+        a := x * x
+        b := a + y
+        r = b * b
+    if y > 0:
+        c := r + 7
+        r = c - x
+    return r
+
+print(named(3, 4))
+print(reused(3, 4))
+print(blocks(3, 4))
+```
+
+```
+173
+173
+173
+exit=0
+```
+
+```
+--0 `fn named`
+0:219 .chk_stk: ret=1, frame=11
+0:222 .mul_ovf: %7 = %5 * %5 i64              # a
+0:227 .add_ovf: %8 = %7 + %6 i64              # b
+0:232 .mul_ovf: %9 = %8 * %8 i64              # c
+0:237 .add_i16_ovf: %10 = %9 + 7 i64          # d
+0:242 .sub_ovf: %0 = %10 - %5 i64
+0:247 .ret:
+--1 `fn reused`
+0:251 .chk_stk: ret=1, frame=8
+0:254 .mul_ovf: %7 = %5 * %5 i64
+0:259 .add_ovf: %7 = %7 + %6 i64
+0:264 .mul_ovf: %7 = %7 * %7 i64
+0:269 .add_i16_ovf: %7 = %7 + 7 i64
+0:274 .sub_ovf: %0 = %7 - %5 i64
+0:279 .ret:
+--2 `fn blocks`
+0:283 .chk_stk: ret=1, frame=11
+0:286 .const_16s: %7 = 0                      # r
+0:289 .const_16s: %9 = 0                      # 상수 0은 scratch: liveTop은 조건 임시 %8 다음
+0:292 .gt: %8 = %5 > %9
+0:296 .jump_f: if (!%8) jmp @314
+0:299 .mul_ovf: %9 = %5 * %5 i64              # a
+0:304 .add_ovf: %10 = %9 + %6 i64             # b
+0:309 .mul_ovf: %7 = %10 * %10 i64
+0:314 .const_16s: %9 = 0
+0:317 .gt: %8 = %6 > %9                       # 둘째 조건: 첫 조건의 %8을 다시 쓴다
+0:321 .jump_f: if (!%8) jmp @334
+0:324 .add_i16_ovf: %9 = %7 + 7 i64           # c: a가 쓰던 %9
+0:329 .sub_ovf: %7 = %9 - %5 i64
+0:334 .mov: %0 = %7
+0:337 .ret:
+```
+
+`blocks`의 슬롯을 pc 구간별로 적으면 이렇다. `■`는 저장소가 배정 구간 안, `s`는 명령 하나짜리 scratch, 빈칸은 비어 있음이다. `%0`(반환)과 `%5` · `%6`(매개변수)은 함수 내내 고정이라 뺐다.
+
+| pc | `%7` | `%8` | `%9` | `%10` |
+|---|---|---|---|---|
+| 286 | `r` ■ | | | |
+| 289 ~ 296 | `r` ■ | 조건 1 ■ | s | |
+| 299 | `r` ■ | (조건 1) ■ | `a` ■ | |
+| 304 ~ 309 | `r` ■ | (조건 1) ■ | `a` ■ | `b` ■ |
+| 314 ~ 321 | `r` ■ | 조건 2 ■ | s | |
+| 324 ~ 329 | `r` ■ | (조건 2) ■ | `c` ■ | |
+| 334 | `r` ■ | | | |
+
+- `named`에서 `b`의 값은 pc 232가 마지막 읽기지만 `d`는 `%8`이 아니라 새 슬롯 `%10`을 받는다. 이름 있는 지역의 `storage_dead`는 블록 끝에 있고, linear scan은 그 구간만 본다. 값 활성을 쓰는 것은 합치기이고, `d = c + 7`은 복사가 아니어서 후보가 아니다. 프레임은 11슬롯이고 `reused`는 8슬롯이다.
+- 명령 수는 `named`와 `reused`가 같다. 중간 이름은 실행 명령을 늘리지 않고 프레임만 늘린다. 프레임이 커지는 비용은 깊은 재귀에서 스택 상한(05장 4.7절)으로 나타난다.
+- `blocks`의 괄호 친 `(조건 1)`은 구간 안의 구멍이다. 조건 임시는 참 갈래의 첫머리와 `if` 다음 블록에서 각각 끝나므로(`lowerIf`의 `killTemps`) 배치 순서로 이은 구간 하나가 참 갈래 전체를 덮는다. 값은 이미 읽혔는데도 `a`가 `%8`을 못 쓰고 `%9`로 밀린다. live range를 조각으로 나누는 linear scan이라면 이 슬롯을 돌려받고, 대신 구간 비교가 복잡해진다.
+- 블록이 끝난 뒤의 재사용은 된다. `c`는 `a`의 `%9`를, 둘째 조건은 첫째 조건의 `%8`을 받는다.
+
 #### 합치기(`mir_coalesce.zig`)
 
 복사 `d = s`는 `mov` 하나의 비용이다. `d`와 `s`가 둘 다 필요한 지점에서 서로 다른 값을 가진 적이 없으면 같은 슬롯을 쓰고, `bc_emit.push_mov`(`src/bc_emit.zig:1025`)가 자기 자신으로의 이동을 건너뛰어 `mov`가 사라진다. 파일 머리 주석이 규칙을 적는다.
@@ -258,6 +397,76 @@ side code는 따로 다룬다. 본문의 지역이 패드에서 살아 있다고
 합치기는 MIR을 고쳐 쓰지 않는다. 문장과 저장소 표시는 그대로 두고 배정만 바꾼다. 그래서 스택 이동 보정(4.10절)이 쓰는 "어느 지역의 저장소가 살아 있는가"가 흐트러지지 않는다. 방출 쪽에도 작은 전달이 하나 있다. `t = <값>` 바로 뒤에 `x = move t`가 이어지면(`forwardLen`, `src/mir_bc.zig:1601`) 값을 처음부터 `x`의 자리에 만든다. 0.5.10의 destination-driven 생성(목적지를 위에서 내려 주는 `Cstr`)이 하던 일의 남은 조각이다.
 
 6.1절의 main이 결과를 보여 준다. `print(n + m)`의 MIR은 인라인 세 단계가 매개변수마다 만든 `_11 = copy _10`, `_13 = copy _11`을 그대로 담지만, 셋이 한 그룹이 되어 바이트코드에는 인자 슬롯으로 가는 `mov` 하나만 남는다. 0.5.10에서 같은 자리는 `mov` 셋이었다(6.1절).
+
+#### 예제로 보기: 합쳐지는 복사와 남는 복사
+
+복사 `a := n` 하나를 세 처지에 놓고 `mov`가 남는지를 본다.
+
+```cy
+-- x04_coalesce.cy
+fn merged(n int) -> int:
+    a := n
+    b := a
+    return b * 2
+
+fn split(n int) -> int:
+    a := n
+    a += 1
+    return a * n
+
+fn fill(p &int, n int):
+    for 0..n |i|:
+        p.* += i * i + n * 2 - 1
+
+fn escaped(n int) -> int:
+    a := n
+    fill(&a, 3)
+    return a * 2
+
+print(merged(5))
+print(split(5))
+print(escaped(5))
+```
+
+```
+10
+30
+50
+exit=0
+```
+
+```
+--0 `fn merged`
+0:238 .chk_stk: ret=1, frame=7
+0:241 .const_16s: %6 = 2
+0:244 .mul_ovf: %0 = %5 * %6 i64              # a · b · n이 모두 %5
+0:249 .ret:
+--1 `fn split`
+0:253 .chk_stk: ret=1, frame=7
+0:256 .mov: %6 = %5                           # a := n
+0:259 .add_i16_ovf: %6 = %6 + 1 i64
+0:264 .mul_ovf: %0 = %6 * %5 i64              # n의 옛 값이 필요하다
+0:269 .ret:
+...
+--3 `fn escaped`
+0:335 .chk_stk: ret=1, frame=13
+0:338 .mov: %6 = %5                           # a := n
+0:341 .addr: %11 = &%6
+0:344 .const_16s: %12 = 3
+0:347 .call: x04_coalesce.fill(%11..%13) 2
+0:352 .const_16s: %7 = 2
+0:355 .mul_ovf: %0 = %6 * %7 i64              # 피호출자가 바꾼 a를 다시 읽는다
+0:360 .ret:
+0:361 .ret:
+```
+
+| 함수 | `a`와 `n`의 관계 | 결과 |
+|---|---|---|
+| `merged` | `a`가 쓰이는 지점은 복사 자신뿐이고, 그때 둘의 값이 같다 | 한 그룹. `mov` 0개 |
+| `split` | `a += 1`이 `a`를 쓰는 지점에 `n`이 살아 있다(`a * n`) | 간섭. `mov` 1개 |
+| `escaped` | 호출 뒤 `n`은 죽지만 `a`의 주소가 `fill`로 나간다 | 주소 잡힌 지역은 후보에서 빠진다. `mov` 1개 |
+
+`escaped`에서 `n`은 복사 뒤에 다시 읽히지 않으므로 사람이 보면 `%5`를 그대로 써도 된다. 분석이 `&a`를 만나면 포기하는 것은 포인터를 통한 쓰기가 어느 지점의 쓰기인지 모르기 때문이다. `fill`이 인라인될 만큼 작으면 사정이 달라진다. 그때는 `forwardAddrs`가 `p.*`를 `a`로 바꿔 주소 자체가 사라지고, `a`는 다시 합치기 후보가 된다. 6.8절의 `sum(&q)`가 그 경우다. 곧 인라인, 주소 전달, 합치기는 이 순서로 서로를 가능하게 한다.
 
 #### 주소 전달(`mir_opt.forwardAddrs`)
 
@@ -279,6 +488,63 @@ MIR을 고쳐 쓰는 패스는 이것 하나다(`src/mir_opt.zig:53`). 지역 `p
 
 struct를 좁은 필드와 함께 메모리 경로로 초기화할 때는 필드 사이의 빈 바이트를 `memsetz`로 0으로 채운다(`push_zero_gaps`, `src/bc_emit.zig:1427`. 6.8절의 `Flag`). 0.5.10에서 등록부 O-21로 올랐던 "좁은 필드가 든 워드의 나머지 바이트가 초기화되지 않는다"를 고친 것이다(실행 확인: 6.8절 덤프의 `memsetz: [%9+1..8] = 0`. 0.5.10 바이너리의 같은 덤프에는 `store_8`만 있다).
 
+#### 예제로 보기: `sext`가 붙는 자리
+
+"정규화는 소비자가 한다"는 규약에서 `sext`가 어느 명령 앞에 생기고 어디에는 생기지 않는지 본다.
+
+```cy
+-- x04_narrow.cy
+fn avg(a i8, b i8) -> i8:
+    return a.wrapping_add(b) / i8(2)
+
+fn less(a i8, b i8) -> bool:
+    return a.wrapping_add(b) < a
+
+fn wide(a i8, b i8) -> int:
+    return int(a) + int(b)
+
+print(avg(100, 100))
+print(less(100, 100))
+print(wide(100, 100))
+```
+
+```
+-28
+true
+200
+exit=0
+```
+
+```
+--0 `fn avg`
+0:250 .chk_stk: ret=1, frame=9
+0:253 .add: %7 = %5 + %6                      # 100 + 100 = 200. 슬롯에는 200이 그대로 있다
+0:257 .const_16: %8 = 2
+0:260 .sext: %7 = sext(8, %7)                 # 나눗셈이 읽기 직전에 -56으로
+0:264 .sext: %8 = sext(8, %8)
+0:268 .idiv: %0 = %7 / %8
+0:273 .ret:
+--1 `fn less`
+0:277 .chk_stk: ret=1, frame=9
+0:280 .mov: %8 = %5
+0:283 .add: %7 = %8 + %6
+0:287 .sext: %7 = sext(8, %7)
+0:291 .sext: %5 = sext(8, %5)                 # 매개변수 슬롯을 제자리에서 확장한다
+0:295 .lt: %0 = %7 < %5
+0:299 .ret:
+--2 `fn wide`
+0:303 .chk_stk: ret=1, frame=9
+0:306 .sext: %7 = sext(8, %5)                 # int(a): 넓히는 변환
+0:310 .sext: %8 = sext(8, %6)
+0:314 .add_ovf: %0 = %7 + %8 i64
+0:319 .ret:
+```
+
+- `wrapping_add`는 64비트 `add` 하나로 끝난다. 결과 슬롯의 위쪽 비트는 `i8`의 값이 아니다(200). `sext` 없이 나누면 `avg`가 `100`이 되고, 비교하면 `less`가 `200 < 100`, 곧 `false`가 된다. 05장 4.6절의 F-82가 이 `sext`를 빠뜨린 결함이었다.
+- `less`의 `sext: %5 = sext(8, %5)`는 피연산자의 슬롯을 제자리에서 고친다. 4.3절이 `trunc`를 복사로 치지 않는 이유가 여기 있다. `n i64`와 `i8(n)`이 한 슬롯을 쓰면 이 `sext`가 `n`의 위쪽 비트를 지운다.
+- 상수 `2`에도 `sext`가 붙는다. `widthBin` · `.idiv` 갈래는 피연산자가 상수인지 보지 않는다. 덤프에서 바로 보이는 남는 명령이고, 상수를 이미 확장된 꼴로 실으면 지울 수 있다.
+- 생산자가 정규화하는 규약이라면 `sext`가 `add` 뒤에 붙고 소비자 쪽은 깨끗해진다. 어느 쪽이 싼지는 한 값이 몇 번 소비되는가에 달렸다. `a.wrapping_add(b).wrapping_mul(c)` 같은 사슬에서는 소비자 쪽이, 한 번 만든 값을 여러 번 비교하는 루프에서는 생산자 쪽이 유리하다.
+
 ### 4.5 호출 규약: 호출자의 임시 영역이 피호출자의 프레임이 된다
 
 ```
@@ -299,6 +565,81 @@ struct를 좁은 필드와 함께 메모리 경로로 초기화할 때는 필드
 3. 피호출자의 첫 명령 `CHK_STK`(`src/vm.c:971`): fp를 `ret_size`만큼 당겨 반환 슬롯이 프레임 맨 앞(`%0`)이 되게 하고, `stack + frame_size >= stack_end`면 `RES_STACK_OVERFLOW`로 빠진다. Zig 쪽이 스택을 키운 뒤 같은 `chk_stk`를 다시 실행한다. 반환 슬롯은 0으로 채우지 않는다(`a = foo(&a)`에서 인자가 그 슬롯을 읽을 수 있다는 주석, `src/vm.c:977-978`). 6.4절의 `dump_frame`이 `%0`에 남은 쓰레기 값을 보여 준다.
 
 반환은 복귀 정보만 읽는다. `RET_0` · `RET` · `RET_N n`(`src/vm.c:1066-1084`)은 각각 반환 슬롯 0 · 1 · n개 위의 반환 pc와 호출자 fp를 읽는다. 값은 이미 `%0..`에 있다.
+
+#### 예제로 보기: 세 프레임이 겹친 스택
+
+main → `mid` → `leaf`의 매개변수 주소를 main의 지역 `m`에서 몇 슬롯 떨어졌는지로 찍어, 덤프의 슬롯 번호와 맞춘다. 주소의 차이만 쓰므로 출력은 실행마다 같다.
+
+```cy
+-- x04_overlap.cy
+fn leaf(a int, b int, base r64) -> int:
+    print('leaf.a = base + %{int(as[r64] *a - base) / 8}')
+    print('leaf.b = base + %{int(as[r64] *b - base) / 8}')
+    return a + b
+
+fn mid(x int, base r64) -> int:
+    print('mid.x  = base + %{int(as[r64] *x - base) / 8}')
+    y := x * 2
+    z := leaf(y, x, base)
+    return z + 1
+
+m := 5
+base := as[r64] *m
+print(mid(m, base))
+```
+
+```
+mid.x  = base + 7
+leaf.a = base + 14
+leaf.b = base + 15
+16
+exit=0
+```
+
+호출 부분만 발췌한 덤프다.
+
+```
+--start
+0:88 .const_16s: %1 = 5                       # m
+0:91 .addr: %2 = &%1                          # base
+0:94 .mov: %8 = %1
+0:97 .mov: %9 = %2
+0:100 .call: %3 = x04_overlap.mid(%8..%10) 1
+...
+--1 `fn mid`
+0:666 .mul_ovf: %12 = %5 * %13 i64            # y를 처음부터 leaf의 첫 인자 자리에
+0:671 .mov: %13 = %5
+0:674 .mov: %14 = %6
+0:677 .call: %7 = x04_overlap.leaf(%12..%15) 0
+0:682 .add_i16_ovf: %0 = %7 + 1 i64
+```
+
+main의 fp를 슬롯 0으로 놓고 세 프레임을 한 배열 위에 그리면 이렇다.
+
+```
+ 슬롯   main (fp = 0)     mid (fp = 3)         leaf (fp = 10)
+  1     %1  m
+  2     %2  base
+  3     %3  반환 받을 곳   %0  반환
+  4                       %1  callinfo
+  5                       %2  반환 pc
+  6                       %3  main의 fp
+  7                       %4  callee
+  8     %8  인자 m         %5  x                                    ← mid.x  = base + 7
+  9     %9  인자 base      %6  base
+ 10                       %7  z                %0  반환
+ 11                       %8                   %1  callinfo
+ 12                       %9                   %2  반환 pc
+ 13                       %10                  %3  mid의 fp
+ 14                       %11                  %4  callee
+ 15                       %12 y                %5  a                ← leaf.a = base + 14
+ 16                       %13 인자 x           %6  b                ← leaf.b = base + 15
+ 17                       %14 인자 base        %7  base
+```
+
+- 덤프의 `call: %N = f(..)`에서 `%N`이 곧 피호출자의 `%0`이다. 그래서 프레임의 fp는 호출자의 fp에 `N`을 더한 값이고(0 + 3, 3 + 7), 매개변수는 그 fp에서 `r + 4 = 5`슬롯 뒤다. `base`가 슬롯 1이므로 출력은 8 − 1, 15 − 1, 16 − 1이다.
+- `mid`의 지역 `y`와 `z`에는 자기 슬롯이 따로 없다. `y`의 슬롯이 `leaf`의 `a`이고 `z`의 슬롯이 `leaf`의 반환 자리다. 명령으로 남은 복사는 호출 뒤에도 살아 있거나 매개변수로 고정된 값(`x`, `base`)뿐이다.
+- 겹치는 것은 인자와 반환만이 아니다. 피호출자의 프레임은 호출자의 끝난 임시 위로도 놓인다. 이 덤프에서 `mid`의 프레임 크기는 38이지만 `leaf`는 그 끝이 아니라 7번 슬롯에서 시작한다. `mid`의 `print`가 쓰던 큰 임시 영역이 호출 시점에는 끝나 있기 때문이다. 재귀 한 단계가 먹는 스택은 `frame`이 아니라 `call`의 `%N`으로 읽어야 한다(05장 4.7절의 `x05_host_stack.c`가 실측한다).
 
 #### 값을 처음부터 호출 슬롯에 둔다
 
@@ -399,6 +740,96 @@ fiber가 `suspend` · `await` · 호출 중에 멈춰 있을 때 `Fiber.cancel()
 
 C++ landing pad와의 차이는 3.6절에 적었다. 하나 더: 패드는 지점의 레지스터 상태를 그대로 쓰므로 패드 하나는 지점 하나(또는 같은 상태의 지점들)의 "정적 스냅숏"이다. 소멸자가 다시 멈추는 경우(`@deinit` 안의 `suspend`)를 위해 패드 안의 호출 지점은 `keep`으로 표에 붙고, 소멸 루틴 사슬은 패드 대신 `PcCancelPad.keep`(`src/bytecode.zig:880`)을 받아 끝까지 돈다(`project_coroutines.md` "`@deinit` 안의 취소", 코드 판독).
 
+#### 예제로 보기: 멈춘 자리마다 다른 패드
+
+같은 함수를 0 ~ 3번 재개한 뒤 취소해, `cancel_table`이 멈춘 pc마다 어느 패드를 고르는지를 출력과 덤프로 맞춘다.
+
+```cy
+-- x04_cancel.cy
+type Res:
+    id int
+
+fn (&Res) @deinit():
+    print('drop %{self.id}')
+
+fn work():
+    a := Res{id=1}
+    suspend
+    b := Res{id=2}
+    suspend
+    print(a.id + b.id)
+
+fn run(steps int):
+    print('resume %{steps}, cancel')
+    f := fiber work()
+    for 0..steps:
+        _ = f.resume()
+    _ = f.cancel()
+
+run(0)
+run(1)
+run(2)
+run(3)
+```
+
+```
+resume 0, cancel
+resume 1, cancel
+drop 1
+resume 2, cancel
+drop 2
+drop 1
+resume 3, cancel
+3
+drop 2
+drop 1
+exit=0
+```
+
+```
+--1 `fn work`
+0:317 .chk_stk: ret=0, frame=20
+0:320 .const_16s: %4 = 1                      # a
+0:323 .suspend_op:
+0:324 .const_16s: %5 = 2                      # b
+0:327 .suspend_op:
+0:328 .add_ovf: %6 = %4 + %5 i64
+...
+0:361 .addr: %10 = &%5                        # 본문의 정상 정리: b, a
+0:364 .call: core.@destruct(%10..%11) 9
+0:369 .addr: %10 = &%4
+0:372 .call: core.@destruct(%10..%11) 9
+0:377 .ret_0:
+0:378 .addr: %7 = &%4                         # 패드 A: a만
+0:381 .mov: %12 = %7
+0:384 .call: core.@destruct(%12..%13) 9
+0:389 .ret_0:
+0:390 .addr: %7 = &%5                         # 패드 B: b, a
+0:393 .mov: %18 = %7
+0:396 .call: core.@destruct(%18..%19) 9
+0:401 .addr: %7 = &%4
+0:404 .mov: %18 = %7
+0:407 .call: core.@destruct(%18..%19) 9
+0:412 .ret_0:
+0:413 .jump: jmp @390                         # 패드 C: 인라인된 print 안의 지점들
+0:415 .addr: %7 = &%4                         # 패드 D: b의 소멸 호출 중. a만 남았다
+0:418 .mov: %15 = %7
+0:421 .call: core.@destruct(%15..%16) 9
+0:426 .ret_0:
+0:427 .ret_0:                                 # 패드 E: a의 소멸 호출 중. 남은 것이 없다
+```
+
+| `resume` 횟수 | `Fiber.pc` | 살아 있는 지역 | 하는 일 |
+|---|---|---|---|
+| 0 | 시작 전 | 없음 | `unwindFiber`가 돌릴 프레임이 없다. 본문도 패드도 돌지 않는다 |
+| 1 | 324 | `a` | 패드 A: `drop 1` |
+| 2 | 328 | `a`, `b` | 패드 B: `drop 2`, `drop 1` |
+| 3 | 끝남 | 없음 | 본문이 끝나며 정상 정리가 돌았다. `cancel()`은 할 일이 없다 |
+
+- 표의 키가 `suspend_op`의 pc(323, 327)가 아니라 다음 명령의 pc인 것은 `SUSPEND`가 `Fiber.pc = pc + 1`로 저장하기 때문이다. 런타임은 값을 하나도 검사하지 않고 "a가 초기화됐는가"를 안다. 그 답이 pc에 들어 있다.
+- 정상 경로에는 이 다섯 패드를 위한 명령이 없다. 실행 중 플래그를 두는 방식(Rust의 drop flag처럼 조건부로 초기화된 지역에 쓰는 것)과 비교하면, 비용이 실행 시간에서 코드 크기로 옮겨 갔다. `work`는 본문이 61유닛, 패드가 50유닛이다.
+- 소멸 순서는 정상 종료와 취소가 같다(선언의 역순). panic은 이 표를 읽지 않으므로 어느 `drop`도 찍히지 않는다. 그 대비는 05장 4.8절의 `x05_panic_drop.cy`에 있다.
+
 ### 4.10 스택 이동과 pointer layout
 
 borrow(`&x`)와 `[&]T`는 스택 주소다. VM 스택은 `Value[]` 하나이고 `growStackAuto`(`src/thread.zig:1412`)가 1.5배로 키우며, 제자리 `resize`가 실패하면 새 배열로 복사한다(`growStackPrecise`, `:1499`). 그러면 슬롯 안의 스택 주소를 모두 고쳐야 한다.
@@ -430,6 +861,101 @@ Go의 `copystack`도 같은 두 단계다: 프레임마다 컴파일러가 남�
 | `heap/heap.cy` | 339.1M, 32.0 ms | 330.3M, 30.8 ms | 428.5M, 39.8 ms | −23% |
 
 코드 크기 쪽은 `cyber compile examples/fmt.cy` 덤프의 명령 줄 수가 인라인을 끄면 21,886, 켜면 24,753(+13%)이고 `examples/port_scanner.cy`는 24,894에서 28,480(+14%)이다. 결정 문서가 적은 0.4.3의 수치(호출 지점 규칙 없이 +133%, 규칙 A · B · C로 +27%, `project_bc_inline.md`)보다 작다. 0.5.10 대 0.5.13의 본문 속도는 이 세 벤치에서 ±3% 안이다. MIR 결정 문서가 적은 "for −9%, heap −10%"(`project_mid_ir.md` "기본 전환", 트리 경로 대비 본문 시간)는 시작 비용을 뺀 본문만의 값이라 이 표와 직접 비교되지 않는다.
+
+#### 예제로 보기: 같은 함수가 지점에 따라 호출로도, 본문으로도 남는다
+
+`inlineCost`의 세 갈래(작은 본문, 루프 안 지점, `#[inline]`)를 한 프로그램에서 가른다. `sumsq`와 `sumsq2`는 속성만 다르다.
+
+```cy
+-- x04_inline.cy
+fn tiny(x int) -> int:
+    return x * 3 + 1
+
+fn sumsq(n int) -> int:
+    s := 0
+    for 0..n |i|:
+        s += i * i + n
+    return s
+
+#[inline]
+fn sumsq2(n int) -> int:
+    s := 0
+    for 0..n |i|:
+        s += i * i + n
+    return s
+
+fn cold(n int) -> int:
+    return tiny(n) + sumsq(n) + sumsq2(n)
+
+fn hot(n int) -> int:
+    t := 0
+    for 0..n |k|:
+        t += sumsq(k)
+    return t
+
+print(cold(4))
+print(hot(4))
+```
+
+```
+73
+20
+exit=0
+```
+
+`cold`는 전부, `hot`은 안쪽 루프까지 실었다.
+
+```
+--3 `fn cold`
+0:398 .chk_stk: ret=1, frame=14
+0:401 .const_16s: %9 = 3                      # tiny: 본문이 16노드 이하라 어디서나 펼친다
+0:404 .mul_ovf: %8 = %5 * %9 i64
+0:409 .add_i16_ovf: %7 = %8 + 1 i64
+0:414 .mov: %13 = %5
+0:417 .call: %8 = x04_inline.sumsq(%13..%14) 1   # 루프 밖 지점이고 속성이 없다: 호출
+0:422 .add_ovf: %6 = %7 + %8 i64
+0:427 .const_16s: %9 = 0                      # sumsq2: #[inline]이라 같은 본문을 펼친다
+0:430 .const_16s: %10 = 0
+0:433 .lt: %11 = %10 < %5
+0:437 .jump_f: if (!%11) jmp @461
+0:440 .mul_ovf: %13 = %10 * %10 i64
+0:445 .add_ovf: %12 = %13 + %5 i64
+0:450 .add_ovf: %9 = %9 + %12 i64
+0:455 .add_i16: %10 = %10 + 1
+0:459 .jump: jmp @433
+0:461 .add_ovf: %0 = %6 + %9 i64
+0:466 .ret:
+0:467 .ret:
+--4 `fn hot`
+0:471 .chk_stk: ret=1, frame=15
+0:474 .const_16s: %6 = 0
+0:477 .const_16s: %7 = 0
+0:480 .lt: %8 = %7 < %5                       # 바깥 루프
+0:484 .jump_f: if (!%8) jmp @535
+0:487 .mov: %10 = %7                          # sumsq의 매개변수 n
+0:490 .const_16s: %9 = 0
+0:493 .const_16s: %11 = 0
+0:496 .lt: %12 = %11 < %10                    # 안쪽 루프: 속성 없는 sumsq가 펼쳐졌다
+0:500 .jump_f: if (!%12) jmp @524
+0:503 .mul_ovf: %14 = %11 * %11 i64
+0:508 .add_ovf: %13 = %14 + %10 i64
+0:513 .add_ovf: %9 = %9 + %13 i64
+0:518 .add_i16: %11 = %11 + 1
+0:522 .jump: jmp @496
+0:524 .add_ovf: %6 = %6 + %9 i64
+```
+
+| 지점 | 본문 크기 | 루프 안 | 속성 | 결과 |
+|---|---|---|---|---|
+| `cold`의 `tiny(n)` | 16노드 이하 | 아니오 | 없음 | 인라인 |
+| `cold`의 `sumsq(n)` | 16노드 초과 | 아니오 | 없음 | `call` |
+| `cold`의 `sumsq2(n)` | 16노드 초과 | 아니오 | `#[inline]` | 인라인 |
+| `hot`의 `sumsq(k)` | 16노드 초과 | 예 | 없음 | 인라인 |
+
+- 결정은 함수가 아니라 지점의 성질이다. 그래서 `sumsq`는 `cold`에서 `call`이고 `hot`에서 본문이며, 독립된 `fn sumsq`의 코드도 따로 남는다(발췌에서는 뺐다).
+- `cold`의 끝에는 `ret`이 하나 더 있다. 남은 `call` 지점의 빈 cancel pad다. `hot`에는 호출 지점이 없어 패드도 없다. 인라인은 호출 명령만이 아니라 취소 지점까지 없앤다.
+- 루프 카운터는 `add_i16`이고 `s += ...`는 `add_ovf`다. range `for`의 카운터는 MIR의 `wadd`라서 검사가 없다(4.6절). 끝 값이 `int`이고 그보다 작을 때만 1을 더하므로 넘칠 수 없다.
+- 인라인 여부는 관찰 가능한 의미를 바꾸지 않지만 fuel 소비는 바꾼다. 펼쳐진 지점은 `call`의 검사점을 잃는다. 05장 4.9절의 `x05_host_fuel.c`가 그 수를 센다.
 
 ### 4.12 명령 집합: 0.4.2의 132개에서 0.5.13의 145개로
 

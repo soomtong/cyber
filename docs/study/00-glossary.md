@@ -1007,3 +1007,199 @@ tags:
 - 정의: 1.0 전까지 깨지는 변경을 허용하고, 구멍은 경고 단계 없이 바로 오류로 만드는 정책.
 - Cyber: 설계 원칙 7. 0.5.x의 연산자 우선순위 변경, R6 같은 borrow 규칙 추가가 모두 이 정책 아래 들어왔다.
 - 처음 설명: [11 2 · 9](11-design-principles-review.md)
+
+## 12. 코드로 잇는 용어
+
+항목마다 따로 읽은 jargon이 한 프로그램 안에서 어떻게 맞물리는지를 세 조각으로 묶었다. 셋 다 0.5.13 Linux x86_64 배포 바이너리로 돌린 출력이다(실행 확인).
+주석의 용어가 위 항목의 표제다.
+
+### ownership 쪽
+
+```cy
+-- x00g_ownership_terms.cy
+type Conn:
+    with NoCopy                       -- affine type: 많아야 한 번 소비한다
+    name str
+
+fn (&Conn) @deinit():                  -- destructor: owner가 끝나는 자리에 sema가 넣는다
+    print('close %{self.name}')
+
+type Node:
+    val int
+
+fn eat(c Conn):                       -- 값 매개변수: 호출된 쪽이 owner가 된다
+    print('eat %{c.name}')
+
+fn peek(c &Conn) -> int:              -- shared borrow: owner는 그대로다
+    return c.name.len()
+
+fn rename(c &&Conn, name str):         -- exclusive borrow: 쓰는 동안 다른 접근이 없다
+    c.name = name
+
+fn first(scope xs &[]str) -> scope &str: -- scope: 결과의 lifetime이 인자에 묶인다
+    return &xs[0]
+
+a := Conn{name='a'}
+print(peek(&a))
+rename(&&a, 'a2')
+eat(move a)                           -- move: 뒤에서 a를 쓰면 컴파일 오류
+
+names := []str{'x', 'y'}
+print(first(&names).*)
+
+n := ^Node{val=1}                     -- ARC: ^T는 참조 계수로 나눠 갖는다
+m := n
+m.val = 2
+print(n.val)
+```
+
+```
+1
+eat a2
+close a2
+x
+2
+exit=0
+```
+
+- `close a2`가 `x`보다 먼저다. `a`의 owner가 `eat`의 매개변수로 옮겨 갔으므로 destructor는 프로그램 끝이 아니라 `eat`이 끝나는 자리에서 돈다. main 쪽의 소멸
+  코드는 sema가 만들지 않는다. 죽은 지역이라는 것을 컴파일 타임에 알기 때문이고, 그래서 drop flag가 없다([06 4.2](06-memory-ownership.md)).
+- `peek(&a)`와 `rename(&&a, ...)`가 나란히 되는 것은 각 borrow가 자기 문장에서 끝나서다([06 4.4](06-memory-ownership.md)).
+- `first`의 두 `scope`는 Rust의 `fn first<'a>(xs: &'a [String]) -> &'a String`에서 `'a`가 하는 일이다. 이름이 없으므로 lifetime을 둘 이상 구별해 적을 수는 없다
+  ([06 4.5](06-memory-ownership.md)).
+- 마지막 넷은 다른 세계다. `^Node`에서는 `m := n`이 move가 아니라 참조 계수 증가이고, `m`으로 쓴 것이 `n`으로 보인다. affine과 공유가 한 언어에 있으므로
+  "대입이 무엇을 하는가"의 답은 타입이 정한다.
+
+### 타입 쪽
+
+```cy
+-- x00g_type_terms.cy
+type UserId(int)                      -- newtype: 표현은 int 그대로, 이름만 다른 타입
+
+type LoadError error:                 -- typed error set: 닫힌 이름 집합
+    case NotFound
+    case Denied
+
+type Shape trait:
+    fn area() -> int
+
+type Square:
+    with Shape
+    side int
+
+type Rect:
+    with Shape
+    w int
+    h int
+
+fn (&Square) area() -> int:
+    return self.side * self.side
+
+fn (&Rect) area() -> int:
+    return self.w * self.h
+
+fn twice(s ^Dyn[Shape]) -> int:       -- existential: 실제 타입은 실행 시간에 안다
+    return s.area() * 2
+
+fn same(a %T, b T) -> bool:           -- monomorphization: T마다 함수 본문이 따로 생긴다
+    return a == b
+
+fn load(id UserId) -> LoadError!int:  -- 집합은 정적 정보이고 레이아웃은 !int와 같다
+    if id.0 == 0:
+        return .NotFound
+    return id.0 * 10
+
+fn keep(op &OpaqueFunc[fn() -> %E!%T]) -> E!T:  -- %E!%T: 고차 함수가 인자의 집합을 그대로 돌려준다
+    return op()
+
+print(type.size(UserId) == type.size(int))
+print(type.size(LoadError!int) == type.size(!int))
+print(twice(^Square{side=3}) + twice(^Rect{w=2, h=5}))
+print(same(1, 1))
+print(same('a', 'b'))
+
+fn describe(id int) -> str:
+    n := keep(|_| load(UserId{id})) !else |err|:
+        return switch err:            -- 집합이 닫혀 있어 else가 필요 없다
+            case .NotFound => 'not found'
+            case .Denied => 'denied'
+    return str(n)
+
+print(describe(0))
+print(describe(4))
+```
+
+```
+true
+true
+38
+true
+false
+not found
+40
+exit=0
+```
+
+- 앞의 두 `true`가 "검사는 컴파일 타임에, 런타임 표현은 그대로"를 재는 줄이다. newtype은 감싼 타입과 크기가 같고, 닫힌 error set은 열린 `!T`와 크기가 같다. Haskell의
+  `newtype`, Zig의 error set과 같은 자리다([02 4.6 · 4.7](02-symbols-and-types.md)).
+- `twice`와 `same`은 다형성의 두 방식이다. `twice`는 바이트코드가 하나이고 `area` 호출이 표를 거친다. `same`은 `int`판과 `str`판이 따로 생기며 `==`가
+  각각 정수 비교와 문자열 비교로 정해진다([02 4.8 · 4.9](02-symbols-and-types.md)).
+- `describe`의 `switch`에 `else`가 없는데 컴파일되는 것은 `keep`이 `%E`로 받은 집합을 `E!T`로 되돌려주기 때문이다. `keep`의 시그니처가 `!%T`였다면 집합은 이
+  경계에서 열린 `error`로 넓어지고, 완전성 검사도 함께 잃는다([02 6.5](02-symbols-and-types.md)).
+- `keep`의 매개변수가 `fn() -> ...`가 아니라 `&OpaqueFunc[...]`인 것은 `id`를 캡처한 lambda가 클로저라서다. `fn(...)`은 환경 없는 코드 포인터만 담는다
+  ([02 4.11](02-symbols-and-types.md)).
+
+### 동시성 쪽
+
+```cy
+-- x00g_concurrency_terms.cy
+generator fn count(n int) -> int:     -- generator(stackless): 자기 프레임만 저장한다
+    for 0..n |i|:
+        yield i
+
+fn deep(n int):                       -- 안쪽 호출에서 멈춘다: 프레임 하나로는 담지 못한다
+    if n == 0:
+        suspend
+        return
+    deep(n - 1)
+
+fn put(out &int, n int):
+    suspend
+    out.* = n
+
+fn both() -> !int:                    -- structured concurrency: 블록이 fiber의 lifetime을 가둔다
+    a := 0
+    b := 0
+    scope |s|:
+        s.start(put, {&a, 1})
+        s.start(put, {&b, 2})
+    return a + b                      -- 여기서는 둘 다 끝나 있다
+
+g := count(3)
+sum := 0
+for g |x|: sum += x
+print(sum)
+
+f := fiber deep(3)                    -- fiber(stackful): 호출 사슬 전체를 보존한다
+_ = f.resume()
+print(f.status() == .done)
+_ = f.resume()
+print(f.status() == .done)
+
+print(both()!)
+```
+
+```
+3
+false
+true
+3
+exit=0
+```
+
+- `deep`은 네 겹 안쪽에서 `suspend`한다. 첫 `resume` 뒤의 `false`는 네 프레임이 모두 fiber의 스택에 남아 있다는 뜻이고, 둘째 `resume`이 그 자리에서 이어 네 번
+  return해 `true`가 된다. generator는 자기 프레임 하나만 힙에 두므로 `yield`를 본문에 직접 써야 한다. stackful과 stackless의 표현력 차이가 이것이다
+  ([07 4.2 · 4.3](07-coroutines-concurrency.md)).
+- `both`에서 `&a`를 fiber에 넘길 수 있는 근거가 structured concurrency다. `scope` 블록이 두 fiber의 합류를 보장하므로 borrow가 `a`보다 오래 살 수 없다. 블록 뒤의
+  `a + b`가 늘 3인 이유이기도 하다([07 4.5](07-coroutines-concurrency.md)).
+- `deep`과 `put`의 시그니처에는 멈출 수 있다는 표시가 없다. 이것이 colorless의 뜻이고, 대가는 호출하는 쪽이 시그니처만 보고 멈춤 여부를 알 수 없다는 것이다.

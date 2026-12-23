@@ -25,7 +25,8 @@ tags:
 돌려 본 것이다. 누수 · 이중 해제 검사가 필요한 곳은 같은 커밋의 Debug 빌드로도 돌렸고, "0.5.10에서는"이라 적은 비교는 c2e4dbd0의
 ReleaseSafe 빌드로, "0.5.13 뒤 고침"은 f3dd45bc 빌드로 확인했다. 예제는 `scratchpad/ex/06/`의 `.cy` 87개이고 6절에 싣는다. 모두 같은
 커밋의 Linux aarch64 musl 정적 바이너리(alpine 컨테이너)로도 돌렸고, 다른 곳은 예제에 적었다. "코드 판독"은 소스만 읽고 실행하지 않은
-것이다. 저장소 결정 문서를 옮긴 것은 경로를 붙인다.
+것이다. 저장소 결정 문서를 옮긴 것은 경로를 붙인다. "예제로 보기" 절의 `x06_` 예제는 0.5.13 배포판의 Linux x86_64(glibc) 바이너리로
+돌렸고, 견준 Rust 코드는 rustc 1.97.0으로 컴파일했다.
 
 ## 1. 한줄 요약
 
@@ -39,7 +40,7 @@ borrow(마지막 사용까지), `scope` 함수의 결과, 전역 자리의 borro
 프로그램 끝에 남은 객체를 세어 panic한다. 이 근사들이 새는 자리는 8절에 반례와 함께 적는다. 옛 판이 첫째로 꼽은 구멍(지역에 담은 `^T` 뒤
 원소 borrow + 다른 별칭으로 교체)은 0.5.11에서 panic으로 닫혔다(6.9). 0.5.13에 남은 것 가운데 셋은 실행으로 확인했다. 호출이 돌려준
 슬라이스를 거친 원소 쓰기(등록부 N-56의 남은 꼴), `m[k]` 자리가 부르는 키의 `hash`가 그 맵을 바꾸는 경우(N-142), trait 메서드가 돌려준
-span의 순회(N-43의 남은 꼴)는 지금도 해제된 메모리에 닿아 호스트 프로세스가 죽는다(6.12).
+span의 순회(N-43의 남은 꼴, 0.5.14 뒤 고침)는 해제된 메모리에 닿아 호스트 프로세스가 죽는다(6.12).
 
 ## 2. 이 장이 다루는 설계 문제
 
@@ -326,6 +327,184 @@ the next iteration reads it. ...', 6.1). 본문이 move한 뒤 `break` · `retur
 조건부로 평가되는 식(`and` · `or`의 오른쪽, `?else` · `!else`의 기본값)은 `none`으로 남았다. 식마다 갈래 합류를 만들어야 해서 하지 않기로
 했다(`project_last_use.md` "`and` · `or`의 왼쪽과 `scope` 블록").
 
+#### 예제로 보기: 갈래마다의 상태와 합류
+
+한 지역이 갈래마다 다른 상태로 끝날 때 소멸이 어디에 들어가는지를 본다. 네 갈래는 각각 move, 읽기만, move 뒤 되살림, 함수 탈출이다.
+
+```cy
+-- x06_branch_states.cy
+type R:
+    with NoCopy
+    id int
+
+fn (&R) @deinit():
+    print('    deinit %{self.id}')
+
+fn take(r R):
+    print('    take %{r.id}')
+
+-- 갈래마다 상태가 다르다: move / 그대로 / move 뒤 되살림 / 함수를 떠남
+fn run(k int):
+    print('run(%{k})')
+    a := R{id=k}
+    switch k:
+        case 0: take(a)
+        case 1: print('    look %{a.id}')
+        case 2:
+            take(a)
+            a = R{id=20}
+        else:
+            return
+    print('    join')
+
+for 0..4 |k|:
+    run(k)
+```
+
+```
+run(0)
+    take 0
+    deinit 0
+    join
+run(1)
+    look 1
+    deinit 1
+    join
+run(2)
+    take 2
+    deinit 2
+    deinit 20
+    join
+run(3)
+    deinit 3
+exit=0
+```
+
+갈래 끝에서 `a`의 상태와 `joinBranchMoves`가 한 일은 다음과 같다.
+
+| 갈래 | 갈래 끝의 `a` | 합류에 닿는가 | 넣은 소멸 |
+|---|---|---|---|
+| `case 0` | 죽음(`take`가 소유) | 예 | 없음 |
+| `case 1` | 살아 있음 | 예 | 갈래 끝(`deinit 1`) |
+| `case 2` | 살아 있음(되살린 20) | 예 | 갈래 끝(`deinit 20`) |
+| `else` | 살아 있음 | 아니오(`return`) | `return`이 나가며 지역을 정리(`deinit 3`) |
+
+볼 것은 `case 2`다. 이 갈래만 놓고 보면 `a`는 온전하지만, `case 0`이 `a`를 죽였으므로 합류 뒤의 상태를 하나로 맞추려고 되살린 값까지 `join`
+전에 소멸한다. 합류의 규칙은 "한 갈래라도 죽었으면 모두 죽는다"이고, 살아 있음 쪽으로 맞출 방법은 없다(죽은 값을 만들어 낼 수 없다). 함수를
+떠나는 갈래는 합류에 닿지 않으므로 이 계산에서 빠진다.
+
+합류 뒤에 `a`를 쓰는 코드는 실제로 도는 경로와 상관없이 거절된다(`x06_branch_after_err.cy`: `if cond: take(a)` 뒤 `print(a.id)`, 부르는 곳은
+`run(false)`뿐. '`a` was moved at 12:14. Borrow it with `&a` or clone it to use it here.'). 고쳐 쓰는 꼴은 셋이다.
+
+```cy
+-- x06_branch_after_ok.cy
+type R:
+    with NoCopy
+    id int
+
+fn (&R) @deinit():
+    print('deinit %{self.id}')
+
+fn take(r R):
+    print('take %{r.id}')
+
+-- 꼴 1: 쓰는 자리를 갈래 안으로 옮긴다
+fn split(cond bool):
+    a := R{id=1}
+    if cond:
+        take(a)
+    else:
+        print(a.id)
+
+-- 꼴 2: move한 갈래가 다시 채운다. 모든 갈래의 끝에서 살아 있으므로 합류 뒤에도 쓴다
+fn refill(cond bool):
+    b := R{id=2}
+    if cond:
+        take(b)
+        b = R{id=3}
+    print(b.id)
+
+-- 꼴 3: 있을 수도 없을 수도 있음을 값으로 옮긴다(손으로 만든 drop flag)
+fn option(cond bool):
+    c := ?R(R{id=4})
+    if cond:
+        if move c |r|: take(r)
+        c = none
+    if c == none:
+        print('gone')
+    else:
+        print(c.?.id)
+
+split(false)
+refill(true)
+option(true)
+option(false)
+```
+
+```
+1
+deinit 1
+take 2
+deinit 2
+3
+deinit 3
+take 4
+deinit 4
+gone
+4
+deinit 4
+exit=0
+```
+
+셋은 같은 정보를 다른 곳에 둔다. 꼴 1은 프로그램 카운터에(어느 갈래에 있는지가 곧 상태다), 꼴 2는 불변식에(언제나 살아 있다), 꼴 3은 값에
+둔다. `?R`의 태그는 Rust가 프레임에 숨겨 두는 drop flag를 프로그래머가 타입으로 적은 것과 같고, 읽는 쪽도 그 태그를 검사해야 한다. Cyber는
+flag를 없앤 것이 아니라 필요한 자리에만 드러내게 한 셈이다.
+
+반복문은 같은 규칙에 back-edge가 더해진 경우다. 본문 끝이 다음 반복의 시작과 합류하므로, 본문 끝에서 살아 있거나 본문 끝에 닿지 않아야 한다.
+
+```cy
+-- x06_loop_move.cy
+type Buf:
+    with NoCopy
+    xs []int
+
+fn send(b Buf):
+    print('send %{b.xs}')
+
+fn peek(b &Buf) -> int:
+    return b.xs.len()
+
+-- 되살림: 본문이 끝날 때 `buf`는 언제나 살아 있다
+buf := Buf{xs={}}
+for 0..5 |i|:
+    buf.xs << i
+    if peek(&buf) == 2:
+        send(buf)
+        buf = Buf{xs={}}
+print('rest %{buf.xs}')
+
+-- 떠남: move 뒤에 다음 반복이 없다
+one := Buf{xs={7}}
+for 0..5 |i|:
+    if i == 3:
+        send(one)
+        break
+print('end')
+```
+
+```
+send {0, 1}
+send {2, 3}
+rest {4}
+send {7}
+end
+exit=0
+```
+
+첫 반복문은 move한 갈래 안에서 다시 대입하므로 어느 경로로 끝나도 `buf`가 살아 있다. 둘째는 move 뒤 `break`라 back-edge에 닿지 않는다.
+둘째에서 `break`를 지우고 범위를 `0..4`로 줄이면 move가 마지막 반복에서만 일어나 실제로는 안전하지만, 오류는 그대로다(실행 확인).
+`checkLoopMoves`(`src/sema_stmt.zig:1157`)는 반복 횟수를 모르고 "move한 뒤 본문 끝에 닿는 길이 있는가"만 본다.
+
 #### 4.2.4 move한 지역에 다시 대입, 부분 move
 
 대입문은 오른쪽을 본 뒤 왼쪽 지역이 죽어 있으면 옛 값 소멸을 건너뛰고 되살린다(`reviveLocal`, `src/sema_assign.zig:1290`). 그래서
@@ -336,6 +515,41 @@ the next iteration reads it. ...', 6.1). 본문이 move한 뒤 `break` · `retur
 하위 필드 상태를 펼치고, `@deinit`이 있는 타입의 멤버는 move할 수 없다('Cannot move a member out of `Res`. The type has a custom
 `@deinit`.'). 부분 move된 값을 통째로 복사 · borrow · move하면 오류(6.10)이고, move해 나간 멤버에 대입하면 그 칸이 되살아난다(Rust와 같다).
 "구멍 난 값을 다른 변수로 넘기는" 안은 그 순간 상태가 지역 경계를 넘어 런타임 flag나 부분 타입이 필요해지므로 버렸다(같은 문서 "설계 메모").
+
+#### 예제로 보기: `@deinit`이 있는 타입에서 멤버 꺼내기
+
+멤버를 비운 채로 사용자 `@deinit`을 부르면 소멸자가 해제된 필드를 읽는다. 그래서 아래 `Conn`에서 `log := move c.log`는 'Cannot move a member
+out of `Conn`. The type has a custom `@deinit`.'이다(`x06_partial_deinit_err.cy`). 고치는 꼴은 구멍을 내지 않고 같은 자리에 빈 값을 끼우는 것이다.
+
+```cy
+-- x06_partial_deinit_ok.cy
+type Conn:
+    name str
+    log  []str
+
+fn (&Conn) @deinit():
+    print('close %{self.name}, %{self.log.len()} lines')
+
+-- 멤버를 구멍 내지 않고 바꿔 낀다. `c`는 언제나 온전하다
+fn (&&Conn) take_log() -> []str:
+    out := self.log
+    self.log = {}
+    return out
+
+c := Conn{name='db', log={'open'}}
+log := c.take_log()
+print(log)
+```
+
+```
+{'open'}
+close db, 0 lines
+exit=0
+```
+
+Rust가 `Drop`을 구현한 struct의 필드 move를 E0509로 막고 `std::mem::take(&mut self.log)`를 쓰게 하는 것과 같은 자리다. 차이는 `out :=
+self.log`가 move가 아니라 복사(버퍼 참조 하나 증가)라는 점이다. 필드가 `Array`처럼 `NoCopy`면 이 꼴은 'Cannot copy `Array[int]`, type
+implements `NoCopy`.'로 막힌다(실행 확인). 그때는 `@deinit`이 필요한 부분을 따로 struct로 떼어, 바깥 struct가 부분 move될 수 있게 나눈다.
 
 ### 4.3 borrow: 지역 단위 계수 모델
 
@@ -426,6 +640,62 @@ grow(&&xs))`) 막는다. Rust의 two-phase borrow가 받는 `a.append(a.len())`�
 없는 값 인자"이기 때문이다. 같은 꼴이라도 인자가 관리형 값이면 다르다. `xs.append(xs)`는 인자를 `AsSpan[T]`로 복사하는 overload가 먼저
 잡혀 된다(`project_span_arg.md` "오버로드에서는 마지막 수단").
 
+#### 예제로 보기: 계수가 오르내리는 자리
+
+주인 `d` 하나에 대해 `active_borrows`가 어떻게 바뀌는지를 문장마다 따라간다.
+
+```cy
+-- x06_count.cy
+type Doc:
+    title str
+    body  Array[int]
+
+fn grow(d &&Doc):
+    d.body << 9
+
+d := Doc{title='t', body={1, 2}}
+r := &d.body[0]        -- 공유 1
+r2 := r                -- 공유 2 (사본도 자기 몫을 센다)
+print(r.*)             -- r의 마지막 문장: 공유 1
+print(r2.*)            -- r2의 마지막 문장: 공유 0
+grow(&&d)              -- 배타 borrow를 만들 수 있다
+print(d.body.len())
+```
+
+```
+1
+1
+3
+exit=0
+```
+
+| 문장 | 한 일 | `d.active_borrows` |
+|---|---|---|
+| `r := &d.body[0]` | `bindBorrowLocal`: `r.parent_local = d` | 1 |
+| `r2 := r` | 사본도 `parent_local = d`로 묶임 | 2 |
+| `print(r.*)` | `r`의 이름이 나오는 마지막 문장 → `unbindBorrowLocal` | 1 |
+| `print(r2.*)` | `r2`도 끝 | 0 |
+| `grow(&&d)` | 규칙 2의 검사(`checkExclusiveBorrow`)가 0을 봄 | 0 |
+
+사본을 따로 세지 않으면 `print(r.*)` 뒤에 0이 되어, `grow(&&d)`를 그 자리로 당기고 `r2`를 나중에 읽는 프로그램이 통과했을 것이다. `r2`가
+읽는 자리는 `grow`가 버퍼를 옮긴 뒤의 옛 메모리다. 지금은 거절된다(아래 표의 첫 줄).
+
+계수는 주인 지역 하나에 붙지만, 규칙 7 · 8의 검사는 계수가 0이 아닐 때 어느 borrow가 정말 겹치는지를 한 번 더 거른다
+(`checkExclusiveBorrowOfField`, `src/sema_borrow.zig:1414`). 거르는 단위는 필드까지이고 원소는 아니다.
+
+| 파일 | 꼴 | 결과 |
+|---|---|---|
+| `x06_count_copy_err.cy` | `r`의 마지막 사용 뒤, `r2`의 사용 앞에 `grow(&&d)` | 거절: 'Expected exclusive access. There is another active borrow to `d`.' |
+| `x06_disjoint.cy` | 위의 `d`에서 `r := &d.body[0]` 뒤 `d.title = 'new'`, `print(r.*)` | 수락(`1`). `borrow_field`가 `body`라 `title`과 겹치지 않음 |
+| `x06_elem_disjoint.cy` | `xs := Array[str]{'a', 'b'}`, `r := &xs[0]` 뒤 `xs[1] = 'c'`, `print(r.*)` | 거절: 'Expected exclusive access. There is another active borrow to `xs`.' |
+| `x06_outlive_err.cy` | 규칙 5. `r := &a[0]` 뒤 안쪽 블록에서 `b := Array[int]{7, 8}`, `r = &b[0]` | 거절: '`r` can not outlive `b`.' |
+| `x06_outlive_ok.cy` | 같은 프로그램에서 `b`의 선언을 `if` 앞으로 | 수락(`7`) |
+
+필드 번호는 컴파일 타임 상수라 비교할 수 있지만 원소 번호는 일반적으로 값이라 비교할 수 없다. `0`과 `1`처럼 리터럴인 경우만 특별히 받는 것은
+하지 않았다. Rust도 `Vec`에서 같은 선을 긋고 `split_at_mut`로 넘는다.
+
+규칙 5는 계수가 아니라 위치를 본다. region을 추론하는 대신 "주인을 `r`과 같은 블록이나 더 바깥에 선언한다"는 위치 규칙 하나로 줄인 것이라, 고치는 방법도 선언을 옮기는 것뿐이다.
+
 #### 4.3.4 `&T`는 Rust의 shared reference가 아니다
 
 규칙 8의 예외가 이 모델의 성격을 정한다. 관리형이 아닌 값(`int`, 그런 필드만 가진 struct)의 제자리 대입은 borrow와 충돌하지 않는다. `c := &x;
@@ -508,6 +778,49 @@ Rust NLL과의 차이를 메커니즘으로 적는다.
 부분에 실제 코드가 없어야 한다. 그 판정이 토크나이저와 어긋나면(따옴표 · 보간 중괄호의 짝을 잘못 세면) 사용을 놓칠 수 있고, 그때도
 `borrow_ended` 안전망이 컴파일을 멈춘다.
 
+#### 예제로 보기: 같은 갈래 코드를 두 checker에 넣기
+
+6.2의 `03_nll_branch.cy`(한 `if` 문의 두 갈래가 각각 사용과 변경)를 Rust로 옮기면 컴파일되고 `4`를 찍는다(rustc 1.97.0).
+NLL에서 `elem`은 `else` 갈래의 시작점에서 이미 죽어 있다. 거기서 출발해 `elem`을 읽는 길이 없기 때문이다. Cyber에서 `elem`의
+끝은 `lastNamingStmt`가 고른 문장, 곧 `if` ... `else` 전체의 끝이므로 `else` 안에서는 계수가 1이다.
+
+받아들여지는 꼴은 `if` 문이 `elem`의 마지막 문장이 되지 않게 하거나, `elem`을 그 안에 가두거나, borrow를 만들지 않는 것이다.
+
+```cy
+-- x06_nll_forms.cy
+a := Array[int]{1, 2, 3}
+c := false
+
+-- 꼴 1: 사용과 변경을 다른 문장으로 가른다. 조건은 값이라 두 번 물어도 된다
+elem := &a[2]
+if c: print(elem.*)
+if not c: a.append(4)
+
+-- 꼴 2: borrow를 갈래 안에서 만든다
+if c:
+    e := &a[2]
+    print(e.*)
+else:
+    a.append(5)
+
+-- 꼴 3: 복사할 수 있는 원소면 borrow 대신 값을 꺼낸다
+v := a[2]
+if c: print(v)
+else: a.append(6)
+print('%{a.len()} %{v}')
+```
+
+```
+6 3
+exit=0
+```
+
+반복문에서는 두 checker가 다시 같은 답을 낸다. `r := &a[0]` 뒤 `for 0..2 |i|:` 안에서 `i == 0`이면 `r`을 읽고 `i == 1`이면 `a.append(3)`을 하는
+프로그램(`x06_nll_loop.cy`)은 실제 실행이 안전하지만 둘 다 거절한다. Cyber는 'Expected exclusive access. There is another active borrow to
+`a`.', rustc는 E0502다. 거절의 이유는 다르다. rustc는 back-edge를 따라 "다음 반복이 `r`을 읽을 수 있다"를 계산했고, Cyber는 반복문이 한 문장이라서 거절했다. 진단의
+차이도 여기서 나온다. rustc는 borrow를 만든 곳과 살려 둔 사용을 둘 다 가리키는데, 그 두 점은 liveness 계산이 이미 갖고 있는 값이다. Cyber도
+`BorrowEnds.last`에 마지막 문장의 번호를 갖고 있지만 `checkExclusiveBorrow`에는 계수만 전해져 문구가 '다른 borrow가 있다'에서 멈춘다.
+
 ### 4.5 함수 경계: `scope` 하나
 
 lifetime 매개변수가 없으므로 함수가 borrow를 돌려주려면 반환 타입과 매개변수 하나에 `scope`를 붙여 "반환된 borrow는 그 인자와 같은 주인을 갖는다"고
@@ -526,6 +839,59 @@ Rust로 옮기면 `fn first<'a>(xs: &'a [i32]) -> &'a i32`의 `'a`가 하나뿐�
 것은 "매개변수 저장 규칙"(0.4.23)이 푼다. 매개변수 뒤의 값(`&&H` 등)에는 그 함수의 `scope` 매개변수가 borrow한 것만 넣을 수 있고, 부르는 쪽은
 `scope` 인자를 다른 borrow 컨테이너 인자에 "넣은 것처럼" 검사한다(`ArgBorrows.lendScopeArg`, `src/sema_func.zig:883`). 함수가 실제로 넣지 않아도
 넣은 것으로 본다. 본문 요약을 호출 자리에 전달하는 안은 검사 순서(뒤에 오는 함수, 재귀)와 함수 값에서 알 수 없어 버렸다.
+
+#### 예제로 보기: 두 인자 중 하나를 돌려주기
+
+`longest`를 적어 보면 `scope` 하나라는 제약이 두 단계로 막는다. 두 매개변수에 모두 붙이면 선언이 거절되고(`x06_longest_err.cy`: 'Expected only one
+parameter with the `scope` modifier.', `src/sema_resolve.zig:1492`), `x`에만 붙이면 `return y`가
+거절된다(`x06_longest_one_err.cy`: 'Expected to return a borrow from the same scope as `x`.'). 같은 일을 하는 두 꼴이다.
+
+```cy
+-- x06_longest_ok.cy
+-- 꼴 1: 어느 쪽인지를 값으로 돌려주고, borrow는 부르는 쪽이 만든다
+fn first_longer(x &Array[int], y &Array[int]) -> bool:
+    return x.len() > y.len()
+
+a := Array[int]{1, 2}
+b := Array[int]{3}
+r := if (first_longer(&a, &b)) &a[0] else &b[0]
+print(r.*)
+a << 9
+b << 9
+
+-- 꼴 2: 주인을 하나로 모은다
+type Both:
+    x Array[int]
+    y Array[int]
+
+fn (scope &Both) longest() -> scope &Array[int]:
+    if self.x.len() > self.y.len(): return &self.x
+    return &self.y
+
+both := Both{x=a, y=b}
+print(both.longest().len())
+```
+
+```
+1
+3
+exit=0
+```
+
+꼴 1이 되는 이유는 `if` 식의 결과 borrow가 주인을 둘 다 갖기 때문이다(`joinBranchOwner`, `src/sema_borrow.zig:346`). `r`이 살아 있는 동안
+`b << 9`를 하면 실제로 `&a[0]`이 골라졌어도 거절된다(`x06_join_owner_err.cy`: 'Expected exclusive access. There is another active borrow
+to `b`.'). Rust에서 `longest(&a, &b)`의 결과를 든 채 `b.push(9)`를 하면 나는 E0502와 같은 판정이다(rustc 1.97.0으로 확인). 즉 "주인이 둘인
+borrow"는 함수 안에서는 표현되고, 함수 경계를 넘을 때만 표현되지 않는다. 막힌 것은 checker의 상태가 아니라 시그니처의 어휘다. 꼴 2는 두 주인을
+struct 하나로 묶어 어휘에 맞춘 것이고, 대신 결과가 사는 동안 `both` 전체가 묶인다.
+
+#### 예제로 보기: `scope` 매개변수는 저장된 것으로 본다
+
+매개변수 저장 규칙의 과잉 근사는 `scope`를 필요 없이 붙였을 때 드러난다. borrow 필드 `p &int` 하나를 가진 `Slot`을 받아 `q`를 읽기만 하는 `fn peek(s
+&&Slot, scope q &int)`에, `s`보다 안쪽 블록의 지역 `y`를 넘기면 '`s` can not outlive `y`.'다(`x06_store_param.cy`). 부르는 쪽은
+본문을 보지 않고 시그니처만으로 `s`가 `y`의 borrow를 얻었다고 보고, `y`가 `s`보다 먼저 죽으므로 규칙 5를 적용한다. `peek`에서 `scope`를 빼면 `2`, `1`을 찍고
+끝난다. 반대로 저장하는 `put`에서 `scope`를 빼면 이번에는 본문이 거절된다(`x06_store_noscope_err.cy`: 'The value behind `s` can not
+outlive `q`.', `src/sema_borrow.zig:1644`). 그래서 `scope`는 호출자와 본문 사이의 계약으로 양쪽에서 검사된다. 없으면 본문이 저장할 수 없고, 있으면
+호출자가 저장됐다고 가정한다. 거짓으로 붙이는 것은 안전하고 거짓으로 빼는 것은 컴파일되지 않는다.
 
 #### lambda와 함수 타입은 borrow를 반환할 수 없다(0.5.6)
 
@@ -573,6 +939,74 @@ generator의 프레임은 `yield`에서 힙에 저장되었다가 소비자가 `
 비교하면 Cyber의 캡처는 Rust `move` 클로저 · Swift 캡처 목록 `[x]` · C++ `[=]`와 같은 계열이고, 공유가 필요하면 `^T`로 지역 자체를 힙에 두는
 것이 Swift · Nim · Go의 참조 캡처에 해당한다. 두 방식이 선언 타입으로 갈린다.
 
+#### 예제로 보기: 캡처 종류 넷과 클로저의 타입
+
+지역을 무엇으로 선언했는가가 캡처의 뜻과 클로저의 타입을 함께 정한다.
+
+```cy
+-- x06_capture_modes.cy
+type Fn = Func[fn() -> int]
+
+-- 복사: 클로저마다 자기 `n`
+fn by_copy() -> Fn:
+    n := 1
+    f := fn() => n
+    n = 100
+    return f
+
+-- 공유: 바깥과 클로저가 같은 객체를 본다
+fn by_ref() -> Fn:
+    n := ^1
+    f := fn() => n.*
+    n.* = 100
+    return f
+
+-- 복사본의 `&&` 메서드: 클로저 안에서만 늘어난다
+fn by_copy_state() -> Fn:
+    xs := []int{}
+    return fn() -> int:
+        xs.append(0)
+        return xs.len()
+
+print(by_copy()())
+print(by_ref()())
+g := by_copy_state()
+h := by_copy_state()
+print('%{g()} %{g()} %{h()}')
+
+-- borrow: NoCopy 값을 옮기지 않고 본다. 클로저가 사는 동안 `m`이 빌려진 상태다
+m := Map[str, int]{a=7}
+b := &m
+look := fn() => b['a']
+print(look())
+print(type.name(type.of(look)))
+```
+
+```
+1
+100
+1 2 1
+7
+OpaqueFunc[fn() -> int]
+exit=0
+```
+
+`by_copy`와 `by_ref`의 본문은 선언(`1` 대 `^1`)과 `.*`만 다르다. 바뀐 값을 보는지(`1` 대 `100`)가 람다가 아니라 지역의 타입에서 결정된다. `g`와
+`h`는 각자의 `xs` 사본을 갖고 호출 사이에 상태를 이어 가므로 `1 2 1`이다. 마지막 `look`은 `Func`가 아니라 `OpaqueFunc`다. borrow를 품은
+클로저는 `borrow_only` 값이라 4.3의 규칙이 그대로 적용되고, 결과가 둘 나온다.
+
+첫째, 함수 밖으로 나갈 수 없다. `Map` 지역의 borrow `b`를 잡은 람다를 `Func[fn() -> int]`로 돌려주면 'Expected type `Func[fn() -> int]`,
+got `OpaqueFunc[fn() -> int]`. The lambda captures the borrow `b`, so it is a pinned closure,
+...'다(`x06_capture_escape_err.cy`). 지역을 `m := ^Map[str, int]{a=7}`로 선언하고 `fn() => m['a']`를 돌려주면
+된다(`x06_capture_escape_ok.cy`, `7`). 소유를 지역에서 힙 객체로 옮긴 것이다.
+
+둘째, pinned closure는 소멸자가 있어 non-lexical 종료를 받지 못한다. 마지막 호출이 끝났어도 borrow는 블록 끝까지 산다. `b := &m`, `look := fn()
+=> b['a']`, `print(look())` 뒤의 `m['b'] = 8`은 `look`을 더 부르지 않아도 'Expected exclusive access. There is another
+active borrow to `m`.'이다(`x06_capture_hold_err.cy`). `endBorrowsAfter`가 `isManaged()`인 지역을 건너뛰기 때문이다(4.4의 표에서
+"소멸자 있는 지역"). 지역 수명을 줄이는 수단은 블록뿐이라, 앞의 세 문장을 `begin:` 블록에 넣으면 된다(`x06_capture_hold_ok.cy`). Rust에서 같은 모양의
+클로저(`let look = || b["a"]`)는 drop할 것이 없어 마지막 호출에서 borrow가 끝나고, 블록 없이 컴파일된다(실행 확인). 차이는 규칙이 아니라 표현에서 온다. Cyber의
+클로저는 캡처를 타입에 드러내지 않고 `OpaqueFunc[F]` 하나로 지우므로, 소멸이 필요한 캡처가 들었는지 타입으로 알 수 없다.
+
 ### 4.7 컨테이너 자리: `m[k]`, `get_or_put`, 평가 순서
 
 0.5.8 전까지 `m[k].append(x)`는 컴파일되고 실행되지만 아무 일도 하지 않았다(F-259). `m[k]`가 `@index`로 값을 복사해 돌려주고 메서드는 그
@@ -612,6 +1046,70 @@ generator의 프레임은 `yield`에서 힙에 저장되었다가 소비자가 `
 Release 3만 번에 340.7 ms 대 2.0 ms였다고 `project_last_use.md`가 적는다).
 
 6.8의 측정(실행 확인, 3만 번, macOS): 재사용 경로 1 ms, 옛 값을 다른 이름이 들고 있어 매번 복사하는 경로 약 310 ms.
+
+#### 예제로 보기: 재사용이 켜지고 꺼지는 조건
+
+결과 값은 언제나 같으므로 재사용 여부는 버퍼 주소로만 보인다. 네 함수는 `xs.removed(0)`의 앞뒤만 다르다.
+
+```cy
+-- x06_reuse.cy
+type P:
+    xs int
+
+fn addr(xs []int) -> int:
+    return as[int] xs.ptr
+
+fn last_use() -> bool:
+    xs := []int{1, 2, 3}
+    p := addr(xs)
+    ys := xs.removed(0)
+    return p == addr(ys)
+
+fn used_later() -> bool:
+    xs := []int{1, 2, 3}
+    p := addr(xs)
+    ys := xs.removed(0)
+    _ = xs.len()
+    return p == addr(ys)
+
+fn named_later() -> bool:
+    xs := []int{1, 2, 3}
+    p := addr(xs)
+    ys := xs.removed(0)
+    q := P{xs=1}
+    return p == addr(ys)
+
+fn shared() -> bool:
+    keep := []int{1, 2, 3}
+    xs := keep
+    p := addr(xs)
+    ys := xs.removed(0)
+    return p == addr(ys) or keep.len() != 3   -- keep이 바뀌었다면 true
+
+print(last_use())
+print(used_later())
+print(named_later())
+print(shared())
+```
+
+```
+true
+false
+false
+false
+exit=0
+```
+
+| 함수 | 정적 판정(`reuseSliceBuffer`) | 런타임 유일성 | 결과 |
+|---|---|---|---|
+| `last_use` | 뒤 문장이 `xs`를 부르지 않음: `_reuse := move xs` | 유일 | 제자리 |
+| `used_later` | 뒤 문장이 `xs`를 읽음: null을 돌려주고 평범한 `removed` | 보지 않음 | 복사 |
+| `named_later` | 필드 이름 `P{xs=1}`을 지역 `xs`로 셈 | 보지 않음 | 복사(놓친 기회) |
+| `shared` | 마지막 사용으로 판정해 move | `keep`과 나눠 가짐 | 제자리 메서드가 먼저 복사 |
+
+`shared`가 안전의 근거를 보여 준다. 정적 판정은 "이름 `xs`가 끝났다"만 말하고 "버퍼의 주인이 하나다"는 말하지 않는다. 뒤의 것은 런타임 검사가
+맡으므로 정적 판정이 별칭을 몰라도 `keep`은 온전하다. 반대로 `named_later`는 값이 틀리지 않으면서 할당과 복사가 하나 더 생기는 경우다.
+`appended`라면 분할 상환 O(1)이 O(n)이 되는 성능 절벽인데 진단은 없다.
 
 ### 4.9 지역 계수가 닿지 않는 별칭: 런타임 exclusivity(0.5.8, 0.5.11 ~ 0.5.13에 확장)
 
@@ -707,6 +1205,174 @@ N-61은 그 빈칸을 하나씩 메운 기록이다([10장](10-findings-register
 기대므로 호출 결과나 계산 키 아래의 자리는 적히지 않는다(미탐, 8.1의 1). 반대로 표시의 단위가 그릇 전체 · 슬라이스 전체이고 읽기와 쓰기를
 가리지 않아, 겹치지 않는 원소의 쓰기도 panic이다(오탐, 8.2).
 
+#### 예제로 보기: 표에 줄이 생기고 지워지는 순서
+
+별칭 `h`와 `h2`가 같은 객체를 가리킬 때, 표의 내용이 문장마다 어떻게 바뀌는지를 주석에 적었다.
+
+```cy
+-- x06_excl_seq.cy
+type H:
+    xs []str
+    n  int
+
+fn set(h ^H, v str):
+    h.xs = {v}
+
+h := ^H{xs={'aa'}, n=0}
+h2 := h
+
+h2.n = 1               -- 1. 표가 비어 있다
+r := &h.xs[0]          -- 2. 문장 끝에 h.xs 자리를 적는다
+h2.n = 2               -- 3. 다른 필드, 관리형도 아니다: 검사 없음
+print(r.*)             -- 4. r의 마지막 문장: 표시를 지운다
+set(h2, 'bb')          -- 5. 표가 비어 있다
+q := &h.xs[0]          -- 6. 다시 적는다
+print('%{h.n} %{q.*}') -- 7. 지운다
+s := &h.xs[0]          -- 8. 적는다
+set(h2, 'cc')          -- 9. h2.xs는 같은 주소다: panic
+print(s.*)
+```
+
+```
+aa
+2 bb
+panic: Cannot change `h.xs` while a local borrows `h.xs[0]`, which shares its memory: the borrow would point to freed memory. Change it after the last use of that local.
+
+x06_excl_seq.cy:7:5 set:
+    h.xs = {v}
+    ^
+x06_excl_seq.cy:20:1 main:
+set(h2, 'cc')          -- 9. h2.xs는 같은 주소다: panic
+^
+exit=1
+```
+
+5와 9는 넘기는 문자열만 다른 같은 호출이고, 결과를 가르는 것은 표의 내용이다. `set`은 자기를 부른 쪽이 무엇을 빌리고 있는지 모르며, 정적으로는 `set`의 `h`와 main의
+`h2`, `h` 사이에 아무 관계도 기록되지 않는다. 0.5.10에서는 9가 통과하고 마지막 줄이 해제된 문자열을 읽어 호스트가 abort했다(종료 134, 실행
+확인).
+
+`RefCell`과 견주면 검사의 끝이 다르다. `r`의 마지막 사용 뒤에 다른 이름으로 바꾸는 프로그램을 본다. Cyber로 적은 것(`r := &h.xs[0]`, `print(r.*)`,
+`h2.xs = {'bb'}`, `print('done')`. `x06_refcell_same.cy`)은 `aa`, `done`으로 끝난다. Rust에서 `xs`를
+`RefCell<Vec<String>>`로, `h`를 `Rc<H>`로 두고 `let guard = h.xs.borrow(); let r = &guard[0]; println!("{}", r);
+*h2.xs.borrow_mut() = ...`로 적은 것을 실행하면 `aa` 뒤에 'RefCell already borrowed'로 panic한다(rustc 1.97.0, 종료 101).
+`RefCell`의 계수는 guard 값의 `Drop`이 내리고 drop은 어휘 범위 끝에서 돈다. NLL이 줄여 주는 것은 참조의 region이지 guard의 수명이 아니다. Cyber의 표시도
+숨은 지역 `BorrowMark_`의 `@deinit`이 지우지만, `endFreeHolds`가 정적 계수의 종료 시점에 그 소멸을 당겨 넣는다. 그래서 런타임 검사이면서 끝은 정적 판정을 따른다.
+대가는 4.4의 텍스트 판정이 실행 시간 동작에 들어온다는 것이다.
+
+#### 예제로 보기: exclusivity panic을 고치는 세 꼴
+
+6.9의 `10_exclusivity_panic.cy`처럼 순회하는 리스트를 다른 이름으로 바꾸는 프로그램을, 무엇을 하려던 것인지에 따라 고친다.
+
+```cy
+-- x06_excl_fix.cy
+type H:
+    xs []str
+
+global g ^H = ^H{xs={'a', 'b'}}
+
+fn drop_all():
+    g.xs = {}
+
+h := g
+
+-- 꼴 1: 순회할 값을 먼저 꺼낸다. 버퍼의 몫을 하나 더 쥐므로 교체가 해제로 이어지지 않는다
+snap := h.xs
+for snap |x|:
+    drop_all()
+    print(x)
+print(g.xs.len())
+
+-- 꼴 2: 읽는 동안에는 할 일만 모으고, 반복문이 끝난 뒤 바꾼다
+g.xs = {'c', 'd'}
+clear := false
+for h.xs |x|:
+    if x == 'd': clear = true
+if clear: drop_all()
+print(g.xs.len())
+
+-- 꼴 3: borrow의 마지막 사용을 쓰기 앞에 둔다
+g.xs = {'e'}
+r := &h.xs[0]
+print(r.len())
+drop_all()
+print(g.xs.len())
+```
+
+```
+a
+b
+0
+0
+1
+0
+exit=0
+```
+
+꼴 1에서 `snap`은 `^` 뒤 자리가 아니라 지역이라 이 반복문은 표에 적지 않고, 버퍼의 참조가 하나 늘어 `g.xs = {}`가 버퍼를 해제하지 않는다. 비용은 참조 증감
+한 번이지만 반복 중의 변경은 보이지 않는다(`a`, `b`를 모두 돈다). 꼴 2는 변경이 다음 순회에 보여야 할 때, 꼴 3은 borrow가 필요 이상으로 길 때
+쓴다. panic 문구의 'Change it after that call or loop ends.'는 꼴 2를, 'after the last use of that local'은 꼴 3을 가리키고, 가장 흔히 맞는
+꼴 1은 말하지 않는다.
+
+#### 예제로 보기: 지역 경로와 `^T` 경로의 바이트코드
+
+"지역만 거치는 코드는 비용이 0"이라는 주장은 덤프로 확인할 수 있다. 두 함수는 같은 원소 borrow를 한쪽은 지역에서, 한쪽은 `^H` 뒤에서 만든다.
+
+```cy
+-- x06_mark_cost.cy
+type H:
+    xs Array[int]
+
+fn first_local() -> int:
+    h := H{xs={1, 2}}
+    r := &h.xs[0]
+    return r.*
+
+fn first_ref(h ^H) -> int:
+    r := &h.xs[0]
+    return r.*
+
+print(first_local())
+print(first_ref(^H{xs={3}}))
+```
+
+```
+1
+3
+exit=0
+```
+
+`cyber compile x06_mark_cost.cy`에서 `r`을 만들고 읽는 부분만 옮긴다.
+
+```
+--0 `fn first_local`                                (발췌)
+0:236 .addr: %13 = &%5
+0:239 .const_16s: %14 = 0
+0:242 .call: %8 = Array.@index_addr(%13..%15) 8
+0:247 .load_64: %0 = [%8 + 0]
+
+--1 `fn first_ref`                                  (발췌)
+0:283 .mov: %11 = %5
+0:286 .const_16s: %12 = 0
+0:289 .call: %6 = Array.@index_addr(%11..%13) 8
+0:294 .mov: %12 = %5
+0:297 .const_16s: %13 = 24
+0:300 .false: %14 = false
+0:302 .true: %15 = true
+0:304 .const_str: %8..%11 = 'h.xs[0]' ascii=true
+...
+0:332 .call_host: %19 = @borrow_push(%24..%29)
+...
+0:345 .load_64: %0 = [%6 + 0]
+0:349 .mov: %14 = %7
+0:352 .call_host: %10 = @borrow_pop(%14..%15)
+```
+
+`@borrow_push`의 인자가 4.9.1의 `BorrowMark` 필드와 그대로 대응한다. `%12`는 그릇의 주소, `24`는 `size`(`Array[int]` 전체이고 원소
+8바이트가 아니다), `false`는 `ex`, `true`는 `local`, 문자열은 `what`이다. 문구에 쓸 소스 텍스트가 정상 경로에서도 인자로 만들어져 넘어간다.
+호출 자체보다 이 준비가 명령 수로는 더 많다. 원소 하나를 읽는 함수에서 원래 일은 넷(`mov`, `const`, `call`, `load`)이고 나머지가 검사 비용이다.
+같은 값을 `return h.xs[0]`으로 읽으면 담아 둔 borrow가 없어 `@borrow_push`도 없다(덤프로 확인).
+0.5.14에서는 `@borrow_push`의 인자 `entry`가 하나 늘어 슬롯과 pc가 조금 다르다.
+
 ### 4.10 `^T`의 ARC와 종료 시 순환 검사(0.5.9)
 
 약한 참조는 2026-11-24에 계획에서 뺐다(`project_planned_features.md`). 순환은 지원할 구조가 아니라 버그라는 입장이고, 0.5.9가 매뉴얼의 약속
@@ -743,6 +1409,57 @@ CLI: main 지역 release를 건너뛰고 sweep), 호스트가 들고 있는 값�
 
 비교: Swift ARC와 Rust `Rc`는 `weak`으로 순환을 끊게 하고 수거하지 않으며 누수는 조용하다. CPython과 Nim ORC는 수거한다. Cyber는 수거도 weak도
 없이 "끝에서 크게 실패"한다. 1.0 전에는 구멍을 경고 없이 오류로 만든다는 프로젝트 방침과 맞물린 선택이다.
+
+#### 예제로 보기: 부모 포인터 순환과 색인으로 고치기
+
+순환이 가장 흔히 생기는 꼴은 자식이 부모를 가리키는 트리다. `Node{name, parent ?^Node, children []^Node}`에서 `leaf.parent = root`와
+`root.children << leaf`를 함께 두고, 순환 밖의 `lone`도 하나 만든 프로그램(`x06_cycle_parent_err.cy`)은 `end`, `deinit lone` 뒤에
+'Reference cycle: 3 heap objects are still alive after the program ended: `Node` x2, `RawBuffer` x1. ...'로
+panic한다. `Node` 둘은 순환이고 `RawBuffer`는 `root.children`의 버퍼로 순환에 매달린 것이다. 검사는 어느 변수가 순환을 만들었는지 모른다. 남은 객체의 타입별
+개수가 전부라서, 문구의 타입 이름으로 `^` 간선을 되짚는 것은 사람의 일이다.
+
+간선을 하나 끊으면(`x06_cycle_break.cy`: 끝에 `root.children = {}`) `end`, `deinit leaf`, `deinit root`로 끝난다. 끊는 자리를 잊을 수 있으므로
+문구가 권하는 것은 구조를 바꾸는 쪽이다.
+
+```cy
+-- x06_cycle_index.cy
+type Node:
+    name     str
+    parent   int           -- 부모의 번호. 소유하지 않는다
+    children []int
+
+type Tree:
+    nodes []Node
+
+fn (&&Tree) add(name str, parent int) -> int:
+    id := self.nodes.len()
+    self.nodes << Node{name=name, parent=parent, children={}}
+    if parent >= 0: self.nodes[parent].children << id
+    return id
+
+fn (&Tree) path(id int) -> str:
+    n := self.nodes[id]
+    if n.parent < 0: return n.name
+    return self.path(n.parent) + '/' + n.name
+
+t := Tree{nodes={}}
+root := t.add('root', -1)
+lib := t.add('lib', root)
+os := t.add('os', lib)
+print(t.path(os))
+print(t.nodes[root].children)
+```
+
+```
+root/lib/os
+{1}
+exit=0
+```
+
+노드의 주인은 `Tree.nodes` 하나이고 `parent`와 `children`은 번호다. 소유 그래프가 트리가 되므로 순환이 생길 수 없고, `^`도 없어 런타임 표도
+쓰지 않는다. 대신 검사가 옮겨 갔을 뿐 없어진 것은 아니다. 지운 노드의 번호를 다시 쓰면 컴파일러도 순환 검사도 말해 주지 않고 다른 노드를
+조용히 읽는다. Rust에서 arena와 색인을 쓸 때의 대가와 같고, weak reference를 두지 않은 결정(`project_planned_features.md`)이 이 비용을 자료
+구조 쪽에 넘긴 것이다.
 
 ## 5. 소스 읽기 지도
 
@@ -900,6 +1617,66 @@ exit=1
 
 0.5.10에서는 이 파일이 컴파일되고 `q`가 해제된 `s2`의 버퍼를 읽어 호스트가 'integer does not fit in destination type'으로 abort했다(종료 134,
 실행 확인. 등록부 N-46).
+
+#### 예제로 보기: drop flag가 있는 Rust와 없는 Cyber
+
+위의 `02_branch_move.cy`를 Rust로 옮겨 소멸 순서를 견준다.
+
+```rust
+// x06_drop_order.rs
+struct R(i32);
+impl Drop for R {
+    fn drop(&mut self) { println!("deinit {}", self.0); }
+}
+fn take(r: R) { println!("take {}", r.0); }
+
+fn run(flag: bool) {
+    let a = R(1);
+    if flag { take(a); }
+    println!("  join");
+    let _b = R(2);
+    println!("  end of run");
+}
+
+fn main() {
+    println!("run(true)");
+    run(true);
+    println!("run(false)");
+    run(false);
+}
+```
+
+```
+run(true)
+take 1
+deinit 1
+  join
+  end of run
+deinit 2
+run(false)
+  join
+  end of run
+deinit 2
+deinit 1
+```
+
+(rustc 1.97.0.) `run(true)`는 같고 `run(false)`의 `deinit 1`만 자리가 다르다. Rust의 `a`는 `b`보다 뒤, 선언의 역순으로 소멸한다. 위의 Cyber
+프로그램을 `x06_drop_order.cy`로 저장해 `cyber compile`로 덤프한 `run`의 머리(발췌)에서 flag가 없다는 것을 확인할 수 있다.
+
+```
+0:629 .const_16s: %5 = 1
+0:632 .jump_f: if (!%4) jmp @645
+0:635 .mov: %10 = %5
+0:638 .call: x06_drop_order.take(%10..%11) 1
+0:643 .jump: jmp @653
+0:645 .addr: %10 = &%5
+0:648 .call: core.@destruct(%10..%11) 9
+0:653 .const_str: %6..%9 = '  join' ascii=true
+```
+
+`if flag:`의 조건 분기(`jump_f`) 하나가 move와 소멸을 함께 가른다. 645 ~ 648이 소스에 없는 암시적 `else`이고, 두 갈래는 653에서 `%5`가 어느
+쪽으로 왔든 죽은 상태로 만난다. drop flag 방식이라면 flag를 세우는 명령과 함수 끝에서 flag를 읽는 둘째 분기가 필요하다. 순서가 중요한
+자원(예: `b`가 `a`를 쓰는 동안 `a`가 살아 있어야 함)이라면 `b`가 `a`를 borrow하게 적는다. 그러면 합류 뒤의 `&a`가 'was moved at' 오류가 되어, 앞당긴 소멸이 조용히 지나가지 않는다.
 
 ### 6.2 문장 단위 borrow 종료와 텍스트 판정
 
@@ -1498,7 +2275,7 @@ N-137(전역 필드의 `&&self` 메서드가 suspend한 채 fiber가 취소되�
    매뉴얼이 계약으로 적어 둔 한계지만 어기면 use-after-free다. `==` 쪽은 돌리지 않았다.
 3. borrow를 돌려주는 builtin 메서드(`@index_addr`, `span`) 일반. 2의 뿌리다. 호출 동안 표시하지 않으므로, 그 본문이 부르는 프로그램 코드가
    수신자를 바꿀 수 있는 다른 경로가 있으면 같은 구멍이다(코드 판독, `src/sema_call.zig:633`).
-4. trait 메서드가 돌려준 span의 순회(`for d.items() |x|`, N-43의 남은 것). 표시하려면 trait 객체의 대상 크기를 VM에서 찾아야 해 한계로
+4. trait 메서드가 돌려준 span의 순회(`for d.items() |x|`, N-43의 남은 것, 0.5.14 뒤 고침). 표시하려면 trait 객체의 대상 크기를 VM에서 찾아야 해 한계로
    두었다(`project_alias_exclusivity.md` "마감 판정"). 반복문 안에서 다른 이름으로 그 객체의 리스트를 바꾸면 해제된 버퍼를 읽는다(실행
    확인: `docs/study/repro/n43_trait_span_for.cy`가 `30`을 찍은 뒤 'Segmentation fault at address 0xaaaaaaaaaaaaaaa6', 종료 134).
 5. 사용자 `@send`가 만든 자원의 소유(N-126, 0.5.13에서 열림. 그 뒤 `File.@send`로 `File`은 고쳤고 `Trap`은 남음). 보내는 스레드의 정리가 받는 쪽이 쥔 fd를 닫을 수 있다. 메모리가 아니라 fd

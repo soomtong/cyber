@@ -214,6 +214,133 @@ memcpy(gen->frame_ptr, stack + ret_size + CALL_ARG_START, gen->frame_len * sizeo
 
 실험 6.11에서 지역 하나짜리 generator의 `next()` 100만 번이 약 44 ms, 32칸 지역 배열을 가진 generator가 약 82 ms였다(배열 인덱싱 비용도 섞여 있어 순수한 memcpy 비용은 아니다. 0.5.10은 25 ms와 57 ms였고, 늘어난 몫은 `next()` 호출마다 붙는 런타임 exclusivity 기록이다. 6.11). 같은 조건의 fiber `resume`+`suspend` 왕복은 프레임 크기와 무관하게 약 20 ms다.
 
+#### 예제로 보기: 프레임 저장과 복원의 추적
+
+본문이 언제 도는지와, 지역이 재개마다 소비자 스택의 다른 자리에 놓이는지를 본다. 두 번째 재개만 다섯 단 깊은 호출에서 한다.
+
+```cy
+-- x07_gen_trace.cy
+generator fn sums(n int, seen ^ArrayStore[int]) -> int:
+    print('  body starts')
+    sum := 0
+    for 0..n |i|:
+        sum += i + 1
+        seen << as[int] *sum         -- 이번 재개에서 sum이 놓인 주소
+        print('  yield i=%{i}')
+        yield sum
+    print('  body ends')
+
+fn deep(g ^Generator[fn(int, ^ArrayStore[int]) -> int], d int) -> ?int:
+    if d == 0:
+        return g.next()
+    return deep(g, d - 1)
+
+seen := ^ArrayStore[int]{}
+g := sums(3, seen)
+print('created, %{g.status()}')
+print(deep(g, 0))
+print(deep(g, 5))
+print(deep(g, 0))
+print('%{g.status()}')
+print(deep(g, 0))
+print('%{g.status()}')
+print('address: 2nd == 1st %{seen[1] == seen[0]}, 3rd == 1st %{seen[2] == seen[0]}')
+```
+
+```
+created, GeneratorStatus.suspended
+  body starts
+  yield i=0
+1
+  yield i=1
+3
+  yield i=2
+6
+GeneratorStatus.suspended
+  body ends
+none
+GeneratorStatus.done
+address: 2nd == 1st false, 3rd == 1st true
+exit=0
+```
+
+| 단계 | 명령 | 힙 버퍼(`gen->frame_ptr`) | 소비자 스택 |
+| --- | --- | --- | --- |
+| `sums(3, seen)` | `RET_GEN` | 매개변수 `n` · `seen`이 든 프레임을 처음 복사 | 본문의 자리는 사라진다. 'body starts'는 아직 없다 |
+| 1번째 `next` | `GEN_NEXT` → 본문 → `RET_Y` | `sum=1`, 루프 상태가 되저장된다 | `deep(g, 0)` 프레임 위에 복원 |
+| 2번째 `next` | 같음 | `sum=3` | `deep(g, 5)`의 다섯 단 위에 복원. `sum`의 주소가 다르다 |
+| 3번째 `next` | 같음 | `sum=6` | 첫 번째와 같은 깊이라 주소도 같다 |
+| 4번째 `next` | `GEN_NEXT` → 루프 끝 → `RET_Y`(`done=true`) | 더 쓰지 않는다 | `none`을 돌려준다 |
+
+값은 이어지는데 주소는 이어지지 않는다. 주소를 정하는 것은 generator가 아니라 `next()`를 부른 프레임의 `base`이고, 같은 깊이에서 부르면 우연히 같아진다. C#이나 Rust의 상태 기계라면 셋이 같은 필드 하나의 주소다. 다음 절의 borrow 금지는 '2nd == 1st false' 한 줄에서 나온다. 우연히 같은 주소가 나오는 경우가 흔하므로(보통의 `for` 루프가 그렇다) 검사 없이 두면 시험을 통과하다가 호출 깊이가 달라진 날 깨지는 결함이 된다.
+
+#### 예제로 보기: 중간에 버린 generator의 정리
+
+끝까지 돌지 않은 generator가 쥔 값은 누가 언제 소멸시키는가. `break`로 떠난 `for`, 직접 부른 `end()`, 한 번도 재개하지 않은 generator를 본다.
+
+```cy
+-- x07_gen_drop.cy
+type Res:
+    name str
+
+fn (&Res) @deinit():
+    print('  close %{self.name}')
+
+generator fn rows(n int) -> int:
+    conn := Res{name = 'conn'}
+    for 0..n |i|:
+        row := Res{name = 'row%{i}'}
+        yield i
+        print('  after yield %{i}')
+    print('  body end')
+
+fn first_only():
+    for rows(3) |i|:
+        print('got %{i}')
+        break
+    print('left loop')
+
+first_only()
+print('--')
+g := rows(3)
+_ = g.next()
+g.end()
+print(g.status())
+print('--')
+h := rows(3)              -- 본문에 한 번도 들어가지 않았다
+h.end()
+print(h.status())
+print('--')
+print(g.next())
+```
+
+```
+got 0
+  close row0
+  close conn
+left loop
+--
+  close row0
+  close conn
+GeneratorStatus.done
+--
+GeneratorStatus.done
+--
+panic: Generator is already done.
+
+core:6783:12 Generator.next:
+    return @gen_next(self.*)
+           ^
+x07_gen_drop.cy:33:7 main:
+print(g.next())
+      ^
+exit=1
+```
+
+`for`를 떠나면 임시 `^Generator`가 해제되고 `Generator.@deinit`(`core.cy:6768`)이 `end()`를 부른다. `GEN_END`(`src/vm.c:1532`)는 `GEN_NEXT`와 같은 방식으로 프레임을 스택에 되부은 뒤 `resume_pc`가 아니라 `deinit_pc`로 뛴다. `deinit_pc`는 `RET_Y`가 `yield`마다 적어 두는 정리 블록이다. 그래서 그 `yield`에서 살아 있던 `row0`과 `conn`만 안쪽부터 소멸하고 'after yield 0'은 찍히지 않는다. 한 번도 재개하지 않은 `h`에는 `conn`이 아직 없으므로 닫을 것도 없다.
+
+Python 제너레이터의 `close()`는 멈춘 `yield` 자리에 `GeneratorExit`를 던지고 `finally`가 정리를 맡는다. 본문이 그 예외를 잡고 다시 `yield`할 수 있어 'RuntimeError: generator ignored GeneratorExit'라는 실행 시간 규칙이 따로 필요하다. Cyber의 정리 블록은 사용자 코드가 가로챌 수 없는 별도 경로라 그 규칙이 없다. 끝난 뒤의 `next()`도 다르다. Python은 `StopIteration`을 몇 번이고 다시 내지만 Cyber는 `none`을 한 번 준 뒤에는 'Generator is already done.' panic이다(`end()`로 끝낸 것은 첫 `next()`부터 panic). `for`와 `collect`는 `none`을 보거나 `status()`를 확인하므로 닿지 않고, `next()`를 직접 부르는 코드만 `status()`를 봐야 한다.
+
 #### `yield`를 건너는 borrow와 borrow 매개변수
 
 프레임이 재개마다 옮겨지므로 두 가지가 금지된다(`project_generator_borrow_params.md`).
@@ -222,6 +349,72 @@ memcpy(gen->frame_ptr, stack + ret_size + CALL_ARG_START, gen->frame_len * sizeo
 - 지역 borrow가 `yield`를 건넘: `checkNoBorrowAcrossYield`(`src/sema_stmt.zig:59`)가 `yield` 문장에서 활성 borrow가 남은 지역을 찾아 '`x` is borrowed across a `yield`. A generator moves its variables while it waits, ...'로 거부한다(0.5.3). `yield p.*`가 그 borrow의 마지막 사용이면 last-use로 그 문장에서 끝나므로 허용된다(06장의 비어휘적 borrow 종료와 같은 규칙). `^T`를 거친 borrow(`r := &acc.sum`, `acc`가 `^Acc`)는 가리키는 곳이 힙이라 허용된다.
 
 이것은 Rust가 `Pin`으로 "움직이지 않게" 해서 자기 참조를 허용한 것과 정반대의 선택이다. Cyber는 "항상 움직인다"를 받아들이고 그 결과를 sema 검사로 막는다.
+
+#### 예제로 보기: `yield` 앞뒤의 borrow, 통과하는 꼴
+
+6.1의 `g2_borrow_yield.cy`가 거부되는 꼴이다. 같은 일을 하는 통과 꼴은 셋이다: 재개 뒤 다시 빌리기, 힙(`^T`)을 빌리기, 인덱스로 돌기.
+
+```cy
+-- x07_gen_borrow_ok.cy
+type Acc:
+    sum int
+
+generator fn again() -> int:
+    x := 1
+    p := &x
+    p.* += 1
+    yield p.*            -- p의 마지막 사용: borrow가 여기서 끝난다
+    q := &x              -- 재개 뒤 새 자리에서 다시 빌린다
+    q.* += 10
+    yield q.*
+
+generator fn boxed() -> int:
+    acc := ^Acc{sum = 0}
+    r := &acc.sum        -- 힙을 가리킨다: 프레임이 옮겨져도 그대로
+    for 1..4 |i|:
+        r.* += i
+        yield r.*
+
+generator fn indexed() -> int:
+    xs := []int{5, 6, 7}
+    for 0..xs.len() |i|: -- `for xs |x|`는 목록을 빌린 채 돌아 거부된다
+        yield xs[i]
+
+print(again().collect())
+print(boxed().collect())
+print(indexed().collect())
+```
+
+```
+{2, 12}
+{1, 3, 6}
+{5, 6, 7}
+exit=0
+```
+
+`again`의 `p`와 `q`는 같은 `x`를 가리키지만 서로 다른 재개에서 만든 주소다. `p`는 `yield p.*`가 마지막 사용이라 그 문장에서 끝나고, `checkNoBorrowAcrossYield`가 볼 활성 borrow가 남지 않는다. `boxed`의 `r`은 `yield`를 세 번 건너지만 가리키는 곳이 상자 안이다. 프레임과 함께 옮겨지는 것은 상자의 포인터이지 상자가 아니다.
+
+셋째 꼴이 필요한 까닭은 `for`가 목록을 빌린 채 돌기 때문이다. 원소를 값으로 받아도 같다.
+
+```cy
+-- x07_gen_loop_err.cy
+generator fn each() -> int:
+    xs := []int{5, 6, 7}
+    for xs |x|:
+        yield x
+print(each().collect())
+```
+
+```
+CompileError: `xs` is borrowed by the `for` loop across a `yield`. A generator moves its variables while it waits, so the loop could not go on after `yield`. Loop over the indexes instead (`for 0..xs.len() |i|:`, then `yield xs[i]`), or keep the value in a `^T`.
+
+x07_gen_loop_err.cy:5:9:
+        yield x
+        ^~~~~~~
+exit=1
+```
+
+사용자가 쓴 `&`가 하나도 없는데 borrow 오류다. 반복 상태가 `xs`의 주소를 쥐고 `yield`를 건너는 것이 이유이고, 진단은 변수가 아니라 "the `for` loop"를 주어로 삼아 고친 꼴까지 적는다. 프레임을 옮기는 설계의 대가가 사용자 코드에 드러나는 자리다. 지역 컬렉션을 훑으며 내보내는 것은 generator의 기본 용도인데, 그 꼴을 인덱스 루프로 써야 한다.
 
 #### `take` · `collect` · `for`
 
@@ -268,6 +461,63 @@ pc = f->pc;  stack = f->fp;
 
 루트 맥락(어느 fiber도 아님)의 `suspend`는 no-op이다(`vm.c:1611~1615`). Lua는 오류, Squirrel은 VM을 호스트로 돌려준다. Cyber는 `CL_YIELD`를 넣지 않기로 했다(2026-11-20).
 
+#### 예제로 보기: 중첩 fiber의 전환 순서
+
+fiber 안에서 다른 fiber를 만들어 재개하고, 바깥 fiber는 보통 함수 `helper` 안에서 멈춘다. 들여쓰기는 어느 스택에서 도는지를 나타낸다.
+
+```cy
+-- x07_fiber_order.cy
+fn inner():
+    print('      inner 1')
+    suspend
+    print('      inner 2')
+
+fn helper():
+    print('    helper: suspend')
+    suspend
+    print('    helper: back')
+
+fn outer():
+    f := fiber inner()
+    print('  outer: resume inner')
+    print('  outer: inner is %{f.resume()}')
+    helper()
+    print('  outer: inner is %{f.resume()}')
+
+f := fiber outer()
+print('root: created %{f.status()}')
+print('root: outer is %{f.resume()}')
+print('root: between')
+print('root: outer is %{f.resume()}')
+```
+
+```
+root: created FiberStatus.suspended
+  outer: resume inner
+      inner 1
+  outer: inner is FiberStatus.suspended
+    helper: suspend
+root: outer is FiberStatus.suspended
+root: between
+    helper: back
+      inner 2
+  outer: inner is FiberStatus.done
+root: outer is FiberStatus.done
+exit=0
+```
+
+| 순서 | 명령 | 떠난 스택 → 들어간 스택 | `cur_fiber` | `prev_fiber` 사슬 |
+| --- | --- | --- | --- | --- |
+| 1 | `outer` resume | 루트 → outer | outer | outer → 없음 |
+| 2 | `inner` resume | outer → inner | inner | inner → outer |
+| 3 | `inner`의 `suspend` | inner → outer | outer | outer → 없음 |
+| 4 | `helper`의 `suspend` | outer(깊이 2) → 루트 | 없음 | 없음 |
+| 5 | `outer` resume | 루트 → outer의 `helper` 안 | outer | outer → 없음 |
+| 6 | `inner` resume, `FIBER_END` | outer → inner → outer | outer | outer → 없음 |
+| 7 | `outer`의 `FIBER_END` | outer → 루트 | 없음 | 없음 |
+
+`suspend`에는 목적지가 없다. 언제나 `prev_*`에 적힌 resume한 쪽으로 돌아가고(asymmetric), 그 값은 resume할 때마다 새로 적힌다. 4에서 루트로 나간 동안 `inner`는 멈춘 채 `outer`의 지역으로 남아 있다. 루트가 `inner`를 재개할 길은 없다. `Fiber`가 `NoCopy`이고 owner가 `outer`의 프레임이기 때문이다. 5에서 실행이 `outer`의 처음이 아니라 `helper`의 `suspend` 다음 줄에서 이어지는 것이 stackful의 뜻이다. `helper`의 시그니처에는 멈춤 표시가 없고, stackless인 Python 제너레이터로 같은 것을 쓰려면 `helper`도 제너레이터여야 하고 호출은 `yield from helper()`가 된다.
+
 #### 스택 성장과 borrow 패치
 
 fiber 스택이 512 B에서 시작하므로 자주 옮겨진다. 옮겨질 때 그 스택 안을 가리키는 borrow를 고치는 일이 06장의 포인터 레이아웃 표(`get_ptr_layout`, `thread.zig:285`)다. fiber가 추가한 어려움은 "다른 스택의 프레임이 이 스택을 borrow하고 있을 수 있다"는 것이다. `scope` 블록의 fiber가 블록 밖 값을 borrow하기 때문이다. `growStackPrecise`(`thread.zig:1499`)는 자기 프레임을 고친 뒤 `Thread.patchFiberPtrs`(`thread.zig:1475`)로 스레드의 모든 멈춘 fiber의 프레임을 걸어 옮겨진 범위를 가리키는 레지스터를 고친다. 실행 중인 사슬은 걷지 않는다. borrow를 가진 fiber는 borrow를 내준 프레임의 `Scope`를 통해서만 resume되므로, borrow를 내준 스택이 실행 중일 때 borrow한 fiber는 멈춰 있다는 논증이다(`project_coroutines.md` "범위 안 borrow 구현"). 이 영역의 결함(F-156 ~ F-159)이 0.4.13에 고쳐졌고, 0.5.13이 둘을 더 닫았다: 프레임이 새 fiber 스택보다 큰 진입 함수(큰 구조체 인자)의 첫 `resume`이 VM을 죽이던 것(N-100), `spawn` 인자 · 결과가 새 스레드의 첫 스택보다 클 때 스택 끝을 넘겨 쓰던 것(N-114). 둘은 릴리스 노트의 기록 인용이다.
@@ -303,6 +553,70 @@ fiber 안의 `await`는 큐에 쌓인 spawn 작업을 직접 돌리지 않는다
 
 fiber를 멈추는 내장 호출과 런타임 exclusivity. 0.5.10까지 내장 함수 호출은 "스크립트 코드를 돌리지 않는다"고 보아 borrow 인자를 런타임 표(06장 4.9)에 적지 않았다. 그런데 fiber를 멈추는 호출(`Future.await`, `time.sleep`, `Scope.join`) 동안에는 같은 스레드의 다른 fiber가 돈다. 그 fiber가 borrow된 자리를 바꾸면 깨어난 호출이 해제된 메모리를 읽었다(전역 리스트의 `G[0].await()` 도중 `G = {}`에서 segfault). 0.5.11부터 그런 함수는 `#[runs_script]`로 표시하고(`Future.await` `core.cy:6474`, `Fiber.resume` · `cancel`, `Scope.join` · `abort`, `time.sleep`), 표시 없이 fiber를 멈추거나 이어 돌리는 표준 모듈 본문은 컴파일 오류다(`project_io_blocking_model.md` "빌림 기록"). 대가는 그런 호출마다 붙는 `@borrow_push` · `@borrow_pop`이다. 같은 기록이 `^Generator`의 `next()`에도 붙는다. 타입 인자가 프로그램 코드를 실을 수 있는 builtin 템플릿 인스턴스의 메서드는 스크립트를 돌릴 수 있는 호출로 보기 때문이다(`sema_call.instanceRunsScript`, `src/sema_call.zig:629`. 10장 N-5의 수정). 실험 6.11의 generator 수치가 그 비용을 보인다.
 
+#### 예제로 보기: 라이브러리 콜백 안의 `await`
+
+색이 실제로 아픈 자리는 직접 부르는 함수가 아니라 고차 함수다. 콜백이 멈출 수 있으려면 색 있는 언어에서는 `sort`나 `map` 자체가 async 판이어야 한다. 표준 라이브러리의 `sort_by_key`에 `await`하는 키 함수를 넘긴다.
+
+```cy
+-- x07_color_hof.cy
+-- 보통 함수: fiber도 Future도 모른다
+fn describe(id int, look &OpaqueFunc[fn(int) -> int]) -> str:
+    return 'id %{id} -> %{look(id)}'
+
+fn show(name str, futs ^ArrayStore[Future[int]]):
+    ids := []int{0, 1, 2}
+    ids.sort_by_key(|i| futs[i].await())       -- 표준 라이브러리의 정렬 한가운데서 멈춘다
+    print('  %{name}: by score %{ids}')
+    print('  %{name}: %{describe(0, |i| futs[i].await())}')
+
+rs := []FutureResolver[int]{FutureResolver.new(int), FutureResolver.new(int), FutureResolver.new(int)}
+futs := ^ArrayStore[Future[int]]{}
+for rs |r|:
+    futs << r.future()
+
+f := fiber show('fiber', futs)
+print(f.resume())
+for {30, 10, 20} |i, score|:
+    rs[i].complete(score)
+    print('complete %{i}: %{f.resume()}')
+
+show('root', futs)                             -- 같은 함수, 이미 끝난 Future
+```
+
+```
+FiberStatus.suspended
+complete 0: FiberStatus.suspended
+complete 1: FiberStatus.suspended
+  fiber: by score {1, 2, 0}
+  fiber: id 0 -> 30
+complete 2: FiberStatus.done
+  root: by score {1, 2, 0}
+  root: id 0 -> 30
+exit=0
+```
+
+`sort_by_key`(`core.cy:2119`)는 원소마다 키 함수를 한 번 부르는 보통 Cyber 함수다. 첫 `resume`은 0번 키에서, `complete 0` 뒤의 `resume`은 1번 키에서 다시 멈춘다. 그때마다 스택에는 `show` → `sort_by_key` → lambda → `await`의 프레임이 그대로 남아 있고, 라이브러리에도 `describe`에도 fiber를 위한 코드가 없다. 같은 `show`가 루트에서는 멈춤 없이 지나간다.
+
+JS의 `Array.prototype.sort`에 async 비교 함수를 넘기면 오류 없이 틀린다(node 22.24.0에서 실행).
+
+```js
+const futs = [30, 10, 20].map((v) => Promise.resolve(v));
+const ids = [0, 1, 2];
+ids.sort(async (a, b) => (await futs[a]) - (await futs[b]));
+console.log("async comparator:", ids);
+(async () => {
+  const keys = await Promise.all(futs);
+  console.log("keys first:", [0, 1, 2].sort((a, b) => keys[a] - keys[b]));
+})();
+```
+
+```text
+async comparator: [ 0, 1, 2 ]
+keys first: [ 1, 2, 0 ]
+```
+
+비교 함수가 수가 아니라 Promise를 돌려주고, 그것이 `NaN`으로 바뀌어 "같다"로 취급된다. 고치려면 키를 먼저 모두 기다린 뒤 동기 정렬을 해야 한다. Cyber가 치르는 대가는 반대편에 있다. `ids.sort_by_key(...)`라는 호출 한 줄이 다른 fiber에 실행을 내줄 수 있다는 사실이 타입에도 호출 자리에도 보이지 않는다. 그 사이 다른 fiber가 `ids`를 건드리는 문제는 정적 borrow와 위에 적은 런타임 borrow 기록이 맡는다. 또 콜백을 부르는 쪽이 Cyber 함수일 때만 성립한다. C 함수가 부르는 콜백이면 'Cannot await across a host call.'이다.
+
 ### 4.5 `scope |s|:`: structured concurrency와 borrow
 
 #### 낮추기
@@ -324,6 +638,75 @@ s := @scope_new()
 마지막 규칙을 비교할 때는 범위가 문법 블록인지 클로저인지를 먼저 가른다. 바깥 함수의 `return` · `break`가 범위를 직접 가로지를 수 있는 것은 블록꼴뿐이다. Trio의 `async with` nursery와 asyncio `TaskGroup`은 그때 자식을 기다린다(취소하지 않는다). Java `StructuredTaskScope`(try-with-resources)는 `join()` 없이 닫히면 `close()`가 scope를 취소하고 스레드가 끝나기를 기다린 뒤 `IllegalStateException`을 던진다. 자식이 범위보다 오래 살지 않는다는 불변식은 같지만 조기 탈출을 프로그래밍 오류로 본다. 클로저꼴(Kotlin `coroutineScope { }`, Swift `withTaskGroup`, Rust `thread::scope`)에서는 `return`이 클로저만 끝내므로 같은 질문이 "본문이 자식보다 먼저 끝나면"으로 바뀌고, 답은 셋 다 기다림이다: Kotlin은 블록과 그 안에서 시작한 coroutine이 모두 끝나야 반환하고, Swift는 정상 반환이면 남은 child task를 암묵적으로 await하고 throw면 취소한 뒤 await하며(SE-0304), Rust는 join하지 않은 스레드를 함수 반환 전에 join한다. Cyber는 블록꼴이면서 기다림 쪽이고, 본문의 오류는 Swift의 throw처럼 취소 후 합류다(`project_coroutines.md` "다른 언어의 블록 안 조기 탈출". 그 문서가 "기억, 미확인"이라 적은 Kotlin · Rust · asyncio 칸은 이 장에서 각 공식 문서로 확인했다). flake8-async ASYNC121('return, continue, and break inside a TaskGroup / Nursery can lead to counterintuitive behaviour.')이 같은 지점을 lint로 경고한다는 선례를 따라 LSP 알림을 둔 것이다.
 
 함수 안의 `scope` 블록은 `!T` · `error` 반환이나 바깥 `try`가 필요하다. 오류가 나갈 길이 있어야 해서다. `void` fiber만 쓰는 블록에도 요구한다(규칙을 하나로). 0.5.7부터 블록의 오류 타입은 `s.start`로 시작한 fiber들의 오류 집합의 합이다(`void`는 기여 없음, 열린 `!void`가 하나라도 있으면 열린 `error`). 0.5.13부터 `s.spawn`의 진입 함수가 `E!T`를 돌려주면 그 `E`도 더한다(`addScopeMember`, `sema_stmt.zig:2247`). `s.timeout(...)`은 `noteScopeTimeout`(`sema_stmt.zig:2225`)이 `TimeoutError`(`core.cy:818`)를 합친다. 블록 이름을 `s.start` · `s.spawn` · `s.active` · `s.timeout` · `s.cancel_after` 밖으로 쓰면(다른 함수에 `&s`를 넘기는 등) 아무 fiber나 시작될 수 있으므로 열린 `error`로 본다. 0.5.11부터 `Scope`의 메서드는 `&&Scope`가 아니라 `&Scope`를 받는다(상태가 힙에 있어 shared borrow로 충분하다. `join`이 도는 동안 fiber가 같은 `^Scope`에 `start`할 수 있다).
+
+#### 예제로 보기: 본문에서 fiber를 기다리면
+
+`s.start`의 fiber는 합류에서 돌고 `s.spawn`의 스레드는 호출 때 시작한다. 본문에서 결과를 기다릴 수 있는가가 여기서 갈린다.
+
+```cy
+-- x07_start_body_wait.cy
+fn work(r FutureResolver[int]):
+    print('  work runs')
+    r.complete(42)
+
+fn twice(n int) -> int:
+    return n * 2
+
+scope |s|:
+    f := s.spawn(twice, {21})
+    print('thread result in the body: %{f.await()}')
+
+r := FutureResolver.new(int)
+scope |s|:
+    s.start(work, {r})
+    print('active=%{s.active()}, body waits for the fiber')
+    print(r.future().await())
+```
+
+```
+thread result in the body: 42
+active=1, body waits for the fiber
+panic: Abandoned while awaiting a future.
+
+core:6476:5 Future.await:
+    @await_(as[&FutureValue[T]] self.inner)
+    ^
+x07_start_body_wait.cy:17:11 main:
+    print(r.future().await())
+          ^
+exit=1
+```
+
+둘째 블록의 'work runs'는 찍히지 않는다. 본문의 `await`는 루트 맥락의 대기라 fiber를 돌리지 않고, `work`를 돌릴 `Scope.run`은 본문이 끝나야 불린다. 완료할 주체가 없는 대기이므로 CLI가 버린다(6.4의 `f3_root_abandon.cy`와 같은 경로). 결과를 쓰는 일도 fiber로 옮기면 순서가 풀린다.
+
+```cy
+-- x07_start_body_fix.cy
+fn work(r FutureResolver[int]):
+    print('  work runs')
+    r.complete(42)
+
+fn use_result(f Future[int], out &int):
+    print('  use_result waits')
+    out.* = f.await() + 1
+
+r := FutureResolver.new(int)
+out := 0
+scope |s|:
+    s.start(use_result, {r.future(), &out})
+    s.start(work, {r})
+    print('body end')
+print('out=%{out}')
+```
+
+```
+body end
+  use_result waits
+  work runs
+out=43
+exit=0
+```
+
+`use_result`가 먼저 돌아 대기 표에 들어가고, `work`의 `complete`가 그것을 준비 큐로 옮긴다. 값은 블록보다 먼저 선언한 `out`을 빌려 밖으로 낸다. asyncio `TaskGroup`이라면 본문의 `await`가 이벤트 루프로 돌아가므로 첫 꼴도 진행한다. Cyber에는 루트 맥락에서 돌고 있는 루프가 없고, 본문을 "무엇을 시작할지 적는 구간"으로 한정한 것이 그 자리의 답이다. 대신 본문이 fiber와 번갈아 돌지 않으므로, 본문이 끝날 때까지 빌려준 값을 다른 fiber가 바꾸는 일도 없다.
 
 #### borrow 규칙
 
@@ -370,6 +753,68 @@ while:
 
 `members()`는 끝나지 않은 fiber 수와 scope가 끝을 보지 못한 스레드 수의 합이다(`core.cy:7064`). fiber 진입은 `@scope_entry[Sig]`(`core.cy:7228`)다. 반환 타입이 `!void`이면 `try`로 받아 `ScopeState.err`에 첫 오류만 둔다. 실패한 fiber가 있으면 같은 바퀴의 뒤쪽 형제도 그 바퀴 안에서 취소된다(F-110 수정 뒤 확정 규칙 4).
 
+#### 예제로 보기: 한 fiber가 실패했을 때의 취소 순서
+
+fiber 다섯 개 가운데 셋째가 실패한다. 앞의 둘은 한 함수 안쪽에서 기다리는 중이고, 뒤의 둘은 아직 시작하지 않았다.
+
+```cy
+-- x07_cancel_order.cy
+type Res:
+    name str
+
+fn (&Res) @deinit():
+    print('  close %{self.name}')
+
+fn hold(name str, f Future[int]) -> !void:
+    outer := Res{name = '%{name}.outer'}
+    print('  %{name}: wait')
+    use_it(name, f)
+    print('  %{name}: never')
+
+fn use_it(name str, f Future[int]):
+    inner := Res{name = '%{name}.inner'}
+    _ = f.await()
+
+fn fail(name str) -> !void:
+    r := Res{name = name}
+    print('  %{name}: fail')
+    return error.Boom
+
+r := FutureResolver.new(int)
+try:
+    scope |s|:
+        s.start(hold, {'a', r.future()})
+        s.start(hold, {'b', r.future()})
+        s.start(fail, {'c'})
+        s.start(hold, {'d', r.future()})
+        s.start(fail, {'e'})
+else |err|:
+    print('scope: %{err}')
+```
+
+```
+  a: wait
+  b: wait
+  c: fail
+  close c
+  close a.inner
+  close a.outer
+  close b.inner
+  close b.outer
+scope: error.Boom
+exit=0
+```
+
+| 시점 | 준비 큐 | 기다림(park) | 한 일 |
+| --- | --- | --- | --- |
+| 본문 끝 | a b c d e | | `@scope_join` → `run` |
+| 바퀴 1 · 2 | c d e | a b | a와 b가 `await`에서 멈춤 |
+| 바퀴 3 | d e | a b | c가 오류를 반환. 자기 지역(`close c`)을 먼저 정리하고 `ScopeState.err`에 적음 |
+| 바퀴 4의 앞부분 | | | `err`를 보고 `cancel_all`: a → b → d → e |
+| 끝 | | | 멤버가 0이라 루프를 떠나고 `join`이 `error.Boom`을 돌려줌 |
+
+순서는 두 겹이다. fiber 사이는 시작한 순서(`@scope_first` · `@scope_next`가 걷는 목록)이고, 한 fiber 안에서는 안쪽 프레임부터다. 한 fiber의 정리가 완전히 끝난 뒤에 다음 fiber로 간다. d와 e는 이름이 한 번도 찍히지 않는다. 한 번도 resume하지 않은 fiber의 취소는 진입 함수를 부르지 않고 인자만 해제하기 때문이다. 그래서 e의 오류는 생기지도 않는다. 오류를 모두 모으는 asyncio `TaskGroup`(`ExceptionGroup`)과 달리 `scope`는 첫 오류 하나만 내보낸다. 시작 순서에 기댄 정리 의존(예: b의 자원이 a의 자원을 쓴다)은 역순이 아니므로 fiber 사이에 두지 말고 블록 밖의 owner에 두어야 한다.
+
 ### 4.6 취소: cancel pad를 통한 강제 unwind
 
 #### 메커니즘
@@ -393,6 +838,131 @@ generator 본문도 패드를 받는다. generator proc의 패드는 `.ret` 대�
 - 취소 도중 `@deinit`이 다시 `suspend` · `await`하면 그 `@deinit`도 그 자리에서 끝난다(0.4.13. 그 전에는 'A fiber was suspended while it was cancelled.' panic). Kotlin(`finally` 안의 suspend가 곧바로 `CancellationException`)과 Trio(취소된 범위의 checkpoint가 곧바로 `Cancelled`)와 같은 선택이고, asyncio(`finally` 안 await를 끝까지 돌림)와 반대다. 근거: 취소가 Future를 기다리며 막힐 수 있고, "멈춘 함수는 더 돌지 않는다"는 규칙이 둘로 갈린다. 실험 6.6 (1)에서 `@deinit`의 `suspend` 뒤 줄이 출력되지 않는다. 같은 `@deinit`이 정상 경로에서는 `suspend` 뒤까지 돈다(6.6 (2)).
 - 한 번도 resume하지 않은 fiber는 `@fiber_cancel`이 `cancelled` 플래그를 켜고 한 번 resume한다. `@fiber_entry`(`core.cy:6949`)가 `@fiber_cancelled()`를 보고 호출 없이 반환하면 진입 프레임의 매개변수(인자)가 해제된다. `Sig`를 아는 해제 함수를 따로 둘 필요가 없는 대신 fiber 시작마다 호스트 함수 호출이 한 번 든다.
 - 취소할 수 없는 fiber(실행 중, 패드 없는 지점)를 소멸하면 'Fiber is still in progress.' panic이다. 'A fiber that was cancelled stopped where it can not be cancelled.'은 스크립트로 닿는 경로가 알려지지 않은 불변식 보호다.
+
+#### 예제로 보기: 멈춘 자리마다 다른 패드
+
+같은 함수를 1 ~ 4번 resume한 뒤 취소한다. 그때 살아 있는 지역만 소멸해야 한다.
+
+```cy
+-- x07_cancel_pad.cy
+type Res:
+    name str
+
+fn (&Res) @deinit():
+    print('  close %{self.name}')
+
+fn eat(r Res):
+    suspend
+    print('  eat done')
+
+fn steps():
+    a := Res{name = 'a'}
+    suspend
+    if true:
+        b := Res{name = 'b'}
+        suspend
+    c := Res{name = 'c'}
+    eat(move c)
+    suspend
+
+for 1..5 |k|:
+    print('cancel after %{k} resumes:')
+    f := fiber steps()
+    for 0..k:
+        _ = f.resume()
+    print('  -> %{f.cancel()}')
+```
+
+```
+cancel after 1 resumes:
+  close a
+  -> true
+cancel after 2 resumes:
+  close b
+  close a
+  -> true
+cancel after 3 resumes:
+  close b
+  close c
+  close a
+  -> true
+cancel after 4 resumes:
+  close b
+  eat done
+  close c
+  close a
+  -> true
+exit=0
+```
+
+2번 뒤에는 `b`가 살아 있고, 3번 뒤에는 `b`가 이미 블록 끝에서 소멸했다('close b'가 resume 도중에 찍힌 것이다). 3번 뒤의 `c`는 `eat`의 매개변수로 옮겨졌으므로 `eat`의 패드가 닫고, `steps`의 패드는 `a`만 닫는다. 'eat done'이 없는 것은 `eat`이 `suspend` 뒤로 이어지지 않고 패드에서 반환했기 때문이다. 4번 뒤에는 정상 반환으로 `c`가 이미 닫혔다.
+
+"지금 무엇이 살아 있는가"를 실행 중에 기록하지 않는다. `cyber compile`의 덤프에서 `steps`의 뒷부분이 그 답이다.
+
+```text
+0:868 .suspend_op:
+0:869 .addr: %18 = &%4
+0:872 .call: core.@destruct(%18..%19) 16
+0:877 .ret_0:                                    <- 정상 경로의 끝
+0:878 .addr: %10 = &%4                           <- 패드: a
+...
+0:889 .ret_0:
+0:890 .addr: %10 = &%4                           <- 패드: a
+...
+0:902 .ret_0:                                    <- 패드: 소멸할 것 없음
+0:903 .addr: %10 = &%7                           <- 패드: b 다음 a
+0:906 .mov: %15 = %10
+0:909 .call: core.@destruct(%15..%16) 16
+0:914 .addr: %10 = &%4
+0:917 .mov: %15 = %10
+0:920 .call: core.@destruct(%15..%16) 16
+0:925 .ret_0:
+0:926 .addr: %10 = &%4                           <- 패드: a
+...
+```
+
+(`...`는 줄인 자리다.) 정상 경로는 `0:877`에서 끝나고 패드 다섯 개가 그 뒤에 놓인다. 어느 패드로 갈지는 멈춘 pc로 `cancel_table`에서 찾으므로, 취소가 없으면 지불하는 것은 코드 크기뿐이다. C++의 예외 표와 같은 거래다.
+
+#### 예제로 보기: 취소를 예외로 주는 asyncio와의 대조
+
+같은 두 상황(정리 중의 `await`, 취소를 잡는 코드)을 Python으로 돌린다(python3 3.13.18에서 실행).
+
+```python
+import asyncio
+
+async def cleanup(log):
+    try:
+        await asyncio.sleep(5)
+    finally:
+        log.append("finally: begin")
+        await asyncio.sleep(0.01)
+        log.append("finally: after await")
+
+async def swallow(log):
+    try:
+        await asyncio.sleep(5)
+    except BaseException as e:
+        log.append(f"caught {type(e).__name__}")
+    log.append("ran on")
+
+async def main():
+    for fn in (cleanup, swallow):
+        log = []
+        t = asyncio.create_task(fn(log))
+        await asyncio.sleep(0.01)
+        t.cancel()
+        await asyncio.wait([t])
+        print(fn.__name__, log, "cancelled:", t.cancelled())
+
+asyncio.run(main())
+```
+
+```text
+cleanup ['finally: begin', 'finally: after await'] cancelled: True
+swallow ['caught CancelledError', 'ran on'] cancelled: False
+```
+
+`cleanup`은 정리 안의 `await`를 끝까지 기다린다. 비동기 정리를 쓸 수 있는 대신, 정리가 멈추면 취소한 쪽도 멈춘다. Cyber의 `@deinit`은 6.6의 (1)처럼 그 자리에서 끝난다. `swallow`는 취소를 받고도 계속 돌아 정상 완료로 기록된다. Cyber에는 이 함수에 대응하는 코드를 쓸 문법이 없다. 패드는 `try`가 볼 수 있는 값을 만들지 않고 호출자의 패드로 반환할 뿐이다.
 
 #### panic sweep과의 비대칭
 
@@ -419,6 +989,70 @@ panic은 이 경로를 타지 않는다. panic은 05장에서 본 대로 스레�
 
 0.4.22 릴리스의 측정(ReleaseFast)은 fiber 8000개가 각자 Future를 기다리고 드라이버가 한 바퀴에 하나를 완료하는 경우 1767 ms → 6 ms다. 같은 시나리오를 0.5.13 ReleaseSafe로 재면 macOS 5 ms, Linux 6 ms였다(실험 6.9). 같은 기계에서 `scope` 없이 손으로 짠 pull 루프는 N=1000/2000/4000에서 27/109/434 ms로 N²였다. `Fiber.waiting` · `Fiber.wait_ready`의 계약은 그대로 pull이라, scope를 쓰지 않는 스케줄러는 여전히 이 비용을 진다.
 
+#### 예제로 보기: 준비 큐의 시간 순서
+
+두 fiber는 Future를 기다리고, 하나는 `suspend`만 하고, 하나는 기다리는 순서와 반대로 완료한다. 시계를 쓰지 않으므로 순서가 정해져 있다.
+
+```cy
+-- x07_ready_queue.cy
+fn waiter(name str, f Future[int]):
+    print('  %{name}: await')
+    v := f.await()
+    print('  %{name}: got %{v}')
+
+fn yielder():
+    for 0..3 |i|:
+        print('  y: turn %{i}')
+        suspend
+
+fn driver(ra FutureResolver[int], rb FutureResolver[int]):
+    print('  d: complete b')
+    rb.complete(2)
+    suspend
+    print('  d: complete a')
+    ra.complete(1)
+
+ra := FutureResolver.new(int)
+rb := FutureResolver.new(int)
+scope |s|:
+    s.start(waiter, {'a', ra.future()})
+    s.start(waiter, {'b', rb.future()})
+    s.start(yielder, {})
+    s.start(driver, {ra, rb})
+    print('body end, active=%{s.active()}')
+print('joined')
+```
+
+```
+body end, active=4
+  a: await
+  b: await
+  y: turn 0
+  d: complete b
+  y: turn 1
+  b: got 2
+  d: complete a
+  y: turn 2
+  a: got 1
+joined
+exit=0
+```
+
+| 바퀴 | 꺼낸 fiber | 한 일 | 바퀴 끝의 준비 큐 | 대기 표 |
+| --- | --- | --- | --- | --- |
+| 1 | a | `await` → park | b y d | a |
+| 2 | b | `await` → park | y d | a b |
+| 3 | y | 'turn 0', `suspend` | d y | a b |
+| 4 | d | b를 완료(`wakeFuture`가 b를 큐 끝에), `suspend` | y b d | a |
+| 5 | y | 'turn 1' | b d y | a |
+| 6 | b | 'got 2', 끝 | d y | a |
+| 7 | d | a를 완료, 끝 | y a | |
+| 8 | y | 'turn 2' | a y | |
+| 9 | a | 'got 1', 끝 | y | |
+| 10 | y | 루프가 끝남 | | |
+
+세 가지를 확인할 수 있다. 먼저 시작한 a가 나중에 끝난다: 순서를 정하는 것은 시작이 아니라 완료다. `complete`는 대기자를 큐에 넣을 뿐 그 자리에서 전환하지 않는다: 바퀴 4에서 d는 b를 완료한 뒤에도 자기 `suspend`까지 돈다. 그리고 기다리는 fiber는 바퀴를 쓰지 않는다: a는 1과 9에서만 꺼내진다. 0.4.9의 pull 방식이면 바퀴마다 a와 b에 `waiting()`을 물었을 것이다. 큐가 FIFO이고 `suspend`가 큐 끝으로 가므로 `y`처럼 계속 준비 상태인 fiber도 다른 fiber를 굶기지 못한다. 굶기는 것은 `suspend` 없는 계산이다(4.8의 예제).
+
 ### 4.8 timer와 시한 (0.5.10)
 
 0.5.9까지 "시간으로 깨어나는 대기"가 없었다. `time.sleep`은 스레드 전체를 100 ms 조각으로 막아, `scope` 안 fiber 5개가 각자 100 ms를 자면 약 520 ms였다(`project_schedule.md` 측정).
@@ -432,6 +1066,70 @@ panic은 이 경로를 타지 않는다. panic은 05장에서 본 대로 스레�
 2층: scope 시한. `Scope.timeout(d)`(Trio `fail_after`, Kotlin `withTimeout`)와 `Scope.cancel_after(d)`(Trio `move_on_after`)는 같은 heap에 `kind = .scope` 항목을 넣는다(`setDeadline`, `fiber_wait.zig:394`). 만료되면 `deadlineDue`(`fiber_wait.zig:327`)가 `ScopeQueue.deadline_due`를 켜고 waiter를 깨우며, `Scope.run`이 `@scope_deadline_due`로 그것을 보고 `timeout`이면 `err = TimeoutError.TimedOut`, `cancel_after`면 `cancel_all`한다. 0.5.10에서는 core가 `time` 모듈을 볼 수 없어 `d %D`를 받고 `type.name(D) == 'Duration'`을 compile time에 확인했다(이름만 보는 검사였다). 0.5.11부터 `Duration`이 core의 타입이고(`core.cy:7407`) `timeout(d Duration)` · `cancel_after(d Duration)`이 그것을 직접 받는다(`set_deadline`, `core.cy:7098`). `s.timeout(20)`은 호출 줄을 가리키는 'Expected argument `Duration`, found `int`, ...' 오류다(0.5.11 릴리스 노트).
 
 취소는 fiber가 멈춘 자리에서만 일어난다. `suspend` 없이 계산만 하는 fiber, 스레드를 막는 호출(파일, C 함수, 실행 중인 `os.Process`의 메서드), 그냥 `spawn`한 스레드의 일은 시한에 끊기지 않는다. 0.5.10 판은 여기에 "비동기 I/O 리액터가 없기 때문"이라고 적었고, `project_schedule.md`는 "가장 이른 마감까지 대기"가 리액터의 대기 자리이므로 나중에 fd 준비 대기를 같은 루프에 더할 수 있다고 적었다. 0.5.11이 그 자리에 소켓 `poll`을 넣었다(4.12). 그래서 fiber 안의 `net` 대기는 이제 취소 지점이고, scope의 시한이 소켓을 기다리는 fiber에도 걸린다. `s.spawn`의 스레드도 기다리는 자리에서 취소된다(4.11).
+
+#### 예제로 보기: 계산이 timer와 시한을 늦추는 방식
+
+80 ms 동안 멈추지 않는 fiber를 자는 fiber들과 함께 돌리고, 20 ms 시한을 두 가지 상황에 건다.
+
+```cy
+-- x07_starve.cy
+use time
+
+fn nap(name str, ms int, t0 Duration) -> !void:
+    time.sleep(time.millis(ms))
+    late := (time.monotonic() - t0).millis() >= 80
+    print('  %{name}: woke, late=%{late}')
+
+fn busy(t0 Duration) -> !void:
+    while (time.monotonic() - t0).millis() < 80:
+        pass
+    print('  busy: done')
+
+t0 := time.monotonic()
+scope |s|:
+    s.start(nap, {'n30', 30, t0})
+    s.start(nap, {'n10', 10, t0})
+    s.start(nap, {'n20', 20, t0})
+    s.start(busy, {t0})
+
+print('timeout 20 ms, only busy:')
+t1 := time.monotonic()
+scope |s|:
+    s.timeout(time.millis(20))
+    s.start(busy, {t1})
+print('  no error')
+
+print('timeout 20 ms, busy and a sleeper:')
+t2 := time.monotonic()
+try:
+    scope |s|:
+        s.timeout(time.millis(20))
+        s.start(nap, {'n10', 10, t2})
+        s.start(nap, {'n200', 200, t2})
+        s.start(busy, {t2})
+else |err|:
+    print('  %{err}')
+```
+
+```
+  busy: done
+  n10: woke, late=true
+  n20: woke, late=true
+  n30: woke, late=true
+timeout 20 ms, only busy:
+  busy: done
+  no error
+timeout 20 ms, busy and a sleeper:
+  busy: done
+  error.TimedOut
+exit=0
+```
+
+첫 블록. timer는 스스로 발화하지 않는다. `fireTimers`는 `Scope.run`이 바퀴를 돌 때 불리므로, `busy`가 스레드를 쥔 80 ms 동안 만료된 timer 셋은 heap에 그대로 있다. `busy`가 끝난 다음 바퀴에서 셋이 한꺼번에 발화하고, 마감이 이른 것부터 꺼내므로 시작 순서(30, 10, 20)와 무관하게 n10, n20, n30이다. `time.sleep(d)`의 계약은 "d 이상"이지 "d 뒤"가 아니다. 협력 스케줄링이 공유하는 성질이다. Go는 계산하는 goroutine을 선점하고 다른 P가 timer를 처리할 수 있어 이 꼴로는 막히지 않는다.
+
+둘째 블록. 시한을 네 배 넘겼는데 오류가 없다. `run`은 `self.members() > 0`일 때만 시한을 보고(`Scope.run`, `core.cy:7130`), `busy`가 끝나며 멤버가 0이 됐기 때문이다. 시한은 걸린 시간의 단언이 아니라 "아직 끝나지 않은 것을 취소하라"는 지시다. asyncio의 `timeout`도 `await` 없이 끝난 본문에는 오류를 내지 않는다(python3 3.13.18에서 확인).
+
+셋째 블록에서는 남은 멤버가 있어 `error.TimedOut`이다. n10의 줄이 없는 것에 주의한다. n10의 마감 10 ms는 시한 20 ms보다 이르지만, 둘 다 `busy`가 끝난 뒤 같은 `fireTimers`(`@scope_deadline_due`가 부른 것)에서 발화한다. n10은 준비 큐에 들어갔으나 `run`은 큐에서 꺼내기 전에 시한을 먼저 보므로 돌지 못하고 취소된다. 늦게 본 시한은 그 전에 준비된 일보다 앞선다.
 
 #### 호스트 대기 프로토콜
 
@@ -466,6 +1164,62 @@ spawn한 스레드나 호스트 함수 안(`host_depth != 0`)처럼 eval이 VM�
 - 전역(0.5.11, `project_spawn_globals.md`). 전역은 VM에 하나이고 힙은 스레드마다 따로다. 0.5.10까지 `@check_sendable`은 인자 · 결과만 보았고 진입 함수가 전역을 쓰는지는 보지 않았다. spawn 스레드가 관리 타입 전역에 쓴 값은 그 스레드 힙에 있어 스레드가 끝나면 전역이 dangling이었고(10장 O-1, F-273), main과 같은 전역 컨테이너를 동시에 쓰면 data race였다(O-2). 지금은 힙 값을 담은 전역(`Type.isManaged()`)의 주소를 `const_64` 대신 `global_addr` 명령으로 얻고(`bc_emit.pushGlobalAddr`, `src/bc_emit.zig:426`), 그 명령이 스레드 id가 0(main)이 아니면 panic한다(`GLOBAL_ADDR`, `src/vm.c:2029`): 'A spawned thread cannot use the global `names`: a global that holds heap values belongs to the main thread. Pass the value as an argument of `spawn`, and send the result back through the future.'. 읽기도 쓰기도 같다(값 복사가 refcount를 잠금 없이 바꾸므로 읽기만으로도 경쟁이다). 힙 값이 없는 전역(`int`, 숫자 구조체)은 전처럼 공유한다. 경쟁은 있지만 VM 메모리를 깨지 않는다. Rust(`static`은 `Sync`, `static mut`은 `unsafe`)나 Swift 6(전역 가변 변수는 global actor 격리)의 정적 검사가 아니라 실행 시간 검사를 고른 이유는 함수 값 · trait 호출 너머의 전역 접근을 호출 그래프로 따라갈 수 없어서다. 대가는 관리 타입 전역 접근마다 비교 하나이고, panic은 스레드가 그 줄에 닿아야 난다. 실험 6.15가 O-1 · O-2의 0.5.13 판정이다.
 - 프로그램 끝의 순환 panic과 살아 있는 스레드(N-124). 0.5.13에서는 열려 있다. 프로그램 끝에 `^T` 순환이 남으면 `VM.checkCycles`(`src/vm.zig:709`)가 spawn 스레드를 멈추지 않은 채 힙을 쓸고 자원 정리를 부른다. 버린 future의 스레드가 아직 `os.Process`를 기다리고 있으면 호스트가 abort한다(실험 6.15의 둘째 예제, 종료 134). 0.5.13 뒤 `f3dd45bc`가 먼저 `stopSpawnedThreads`를 부르게 해 닫았다.
 
+#### 예제로 보기: 복사로 건너는 값, 공유로 건너는 값
+
+슬라이스를 가진 레코드를 스레드에 보내 양쪽에서 고치고, 같은 일을 fiber와 `^T`로 한 번 더 한다.
+
+```cy
+-- x07_spawn_copy.cy
+type Job:
+    name  str
+    parts []int
+
+fn edit(job Job) -> Job:
+    job.parts[0] = 100
+    job.parts << 4
+    job.name += '!'
+    return job
+
+fn edit_shared(job ^Job):
+    job.parts[0] = 100
+    job.name += '!'
+
+job := Job{name = 'a', parts = {1, 2, 3}}
+fut := spawn edit(job)
+job.parts[1] = -1                    -- 보낸 뒤의 변경은 스레드에 보이지 않는다
+got := fut.await()
+print('mine   %{job.name} %{job.parts}')
+print('theirs %{got.name} %{got.parts}')
+
+got.parts[2] = 7                     -- 받은 뒤에는 내 힙의 보통 슬라이스다
+print('again  %{fut.await().parts}')
+
+box := ^Job{name = 'b', parts = {1, 2, 3}}
+f := fiber edit_shared(box)          -- fiber는 같은 힙: 공유한다
+_ = f.resume()
+print('fiber  %{box.name} %{box.parts}')
+```
+
+```
+mine   a {1, -1, 3}
+theirs a! {100, 2, 3, 4}
+again  {100, 2, 7, 4}
+fiber  b! {100, 2, 3}
+exit=0
+```
+
+| 시점 | 부모 힙의 `job.parts` | 스레드 힙의 `job.parts` | 부모 힙의 결과 |
+| --- | --- | --- | --- |
+| `spawn` 호출 | {1, 2, 3} | {1, 2, 3}(부모 스레드가 `@send`로 복사) | |
+| `job.parts[1] = -1` | {1, -1, 3} | 그대로 | |
+| `edit` 실행 | 그대로 | {100, 2, 3, 4} | |
+| 첫 `await` | | `@receive`가 읽고 스레드를 해제 | {100, 2, 3, 4} |
+| `got.parts[2] = 7` | {1, -1, 3} | (없음) | {100, 2, 7, 4} |
+
+`spawn` 뒤의 변경이 스레드에 보이지 않는 것은 타이밍의 우연이 아니다. 인자 복사는 `@spawn` 안에서 스레드를 시작하기 전에 끝난다. 격리는 두 경계에서만 일어난다는 것도 보인다. 결과는 첫 `await`에서 한 번 복사돼 `FutureValue.data`에 남고, 그 뒤로는 보통의 슬라이스라 `got`과 future가 같은 버퍼를 가리킨다. 그래서 두 번째 `await`가 7이 든 목록을 준다.
+
+같은 `edit`을 Go의 goroutine으로 돌리면(go 1.27.5에서 실행, `Job`을 값으로 넘김) 부모의 목록도 `[100 2 3]`이 된다. 구조체는 복사돼도 슬라이스 헤더가 가리키는 배열은 공유되기 때문이고, 채널로 동기화하지 않으면 그대로 data race다. Cyber는 같은 스레드 안에서는 Go와 같은 공유 의미를 두고(마지막 줄의 fiber) 스레드 경계에서만 깊은 복사를 한다. 대가는 목록 크기에 비례하는 복사가 왕복으로 두 번이라는 것이다.
+
 ### 4.10 `retry` 모듈
 
 `retry`(`src/std/retry.cy`, 0.5.10)는 정책을 합성 대수(effect.ts `Schedule`의 `union` · `intersect` · `andThen`) 대신 값 필드를 가진 struct `Policy`와 체이닝 메서드(`spaced` · `exponential` · `fixed`, `times` · `up_to` · `cap` · `jitter`)로 둔다. 지터는 Brooker("Exponential Backoff And Jitter", AWS Architecture Blog, 2015)가 정리한 "실패한 클라이언트가 함께 재시도하지 않게"의 대칭 ±f 판이다. 언어 설계에서 흥미로운 점은 시그니처다.
@@ -478,6 +1232,65 @@ fn repeat(policy Policy, op &OpaqueFunc[fn() -> %E!void]) -> E!void
 ```
 
 처음 구현은 `fn() -> !%T`를 받아 닫힌 오류 집합을 열린 `!T`로 넓혔고, `run_if`의 `err == error.TimedOt` 오타를 잡지 못했다. 이것을 라이브러리에서 우회하지 않고 언어에 `%E!%T`(오류 집합의 infer 파라미터)를 열어 고쳤다(02장 · `project_error_sets.md`). `when`이 `op` 뒤에 오는 것도 lambda 매개변수 타입을 앞 인자에서 정하기 때문이다. 실험 6.13에서 `.TimedOt`가 '`.TimedOt` is not in the error set `NetError`. Did you mean `.TimedOut`?'으로 잡힌다. 대기는 `time.sleep`이므로 fiber 안에서는 그 fiber만 자고, 취소가 오류 값이 아니라 프레임 unwind이므로 `!else`가 취소를 삼킬 수 없다.
+
+#### 예제로 보기: 시한 안의 재시도
+
+바로 실패하는 연산과 영영 끝나지 않는 연산을, 40 ms 간격으로 아홉 번까지 재시도하는 정책과 100 ms 시한으로 돌린다. `retry.run`의 오류는 `!else`가 받는다.
+
+```cy
+-- x07_retry_cancel.cy
+use retry
+use time
+
+fn flaky(log ^ArrayStore[str]) -> !int:
+    log << 'try %{log.len() + 1}'
+    return error.Down
+
+fn hang(log ^ArrayStore[str], never Future[int]) -> !int:
+    log << 'try %{log.len() + 1}'
+    return never.await()
+
+fn job(op Func[fn() -> !int], log ^ArrayStore[str]) -> !void:
+    v := retry.run(retry.spaced(time.millis(40)).times(9), |_| op()) !else |err|:
+        log << 'gave up: %{err}'
+        return
+    log << 'ok %{v}'
+
+fn run(name str, op Func[fn() -> !int], log ^ArrayStore[str]):
+    try:
+        scope |s|:
+            s.timeout(time.millis(100))
+            s.start(job, {op, log})
+    else |err|:
+        log << 'scope: %{err}'
+    for log |l|:
+        print('%{name}: %{l}')
+
+a := ^ArrayStore[str]{}
+run('flaky', |_| flaky(a), a)
+b := ^ArrayStore[str]{}
+never := FutureResolver.new(int)
+run('hang', |_| hang(b, never.future()), b)
+```
+
+```
+flaky: try 1
+flaky: try 2
+flaky: try 3
+flaky: scope: error.TimedOut
+hang: try 1
+hang: scope: error.TimedOut
+exit=0
+```
+
+| 시각(약) | flaky | hang |
+| --- | --- | --- |
+| 0 ms | try 1 실패, `time.sleep(40 ms)` | try 1, `await`에서 멈춤 |
+| 40 ms | try 2 실패, 다시 잠 | 멈춤 |
+| 80 ms | try 3 실패, 120 ms까지 잠 | 멈춤 |
+| 100 ms | `sleep` 안의 `await`에서 취소 | `never.await()`에서 취소 |
+
+'gave up' 줄이 어느 쪽에도 없다. 시한은 `op`의 실패로 보이지 않고, 재시도 횟수를 쓰지 않으며, `!else`에도 닿지 않는다. fiber가 `op` 안에 있든 재시도 사이의 잠에 있든 `retry.run`의 프레임은 패드로 풀리고, `error.TimedOut`은 fiber 밖의 `scope`가 만든다. `retry` 모듈에는 취소를 다루는 코드가 없다. 연산 하나의 시한을 재시도하고 싶다면 층을 바꿔 `op` 안에 `scope`와 `s.timeout`을 둔다. 그러면 `TimedOut`이 `op`의 보통 오류가 되어 정책이 센다. 어느 시한이 재시도 대상인지가 블록의 위치로 정해진다.
 
 ### 4.11 `s.spawn`: `scope`에 묶인 스레드와 협력 취소 (0.5.13)
 
@@ -573,6 +1386,8 @@ fn repeat(policy Policy, op &OpaqueFunc[fn() -> %E!void]) -> E!void
 ## 6. 실험
 
 모든 예제는 0.5.13(`adade453`)의 macOS 바이너리로 다시 돌렸고, 6.1 ~ 6.13의 기능 예제는 0.5.10 바이너리의 출력과도 비교했다. 달라진 것은 trace의 core 줄 번호뿐이다. 같은 커밋의 Linux musl 바이너리로도 돌려, 표준 출력과 표준 오류의 섞이는 순서(6.4의 `f3_root_abandon`)와 6.16(musl 빌드는 FFI가 꺼져 있어 `net`의 이름 찾기가 'Calling an extern function requires FFI, which this build disables (-Dffi=false).' panic이다. 10장 S-2와 같은 플랫폼 차이)을 빼면 출력이 같았다(diff로 확인). 아래에는 macOS 출력을 싣고 다른 점만 따로 적는다. 6.14 ~ 6.18은 이 판에서 더한 실험이다. 시간 측정은 10코어 Apple Silicon 한 대에서 macOS는 직접, Linux는 같은 기계의 Docker(aarch64 Linux VM) 안에서 쟀다. ReleaseSafe 빌드라 릴리스 노트의 ReleaseFast 수치와 직접 비교할 수 없다.
+
+4절의 '예제로 보기'(`x07_*.cy`)는 같은 커밋의 Linux x86_64(glibc) 배포 바이너리로 돌렸다. 0.5.14에서는 trace의 core 줄 번호만 다르고(`Generator.next` 6783 → 6807, `Future.await` 6476 → 6500) 나머지 출력은 같다.
 
 ### 6.1 generator 지역 보존(F-01 · F-02 · F-14 회귀)
 

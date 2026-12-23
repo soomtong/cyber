@@ -17,6 +17,7 @@ tags:
 > 대상 소스: `src/sema.zig`와 주제별 `src/sema_*.zig` 17개, 합쳐 18개 파일(32,401줄), `src/cte.zig`(3,780줄), `src/ct_inline.zig`(477줄), `src/ir.zig`(960줄), `src/compiler.zig`(지휘 부분), `src/global_init.zig`, `src/chunk.zig`(컨텍스트 필드).
 > 선행: [01 파이프라인과 프런트엔드](01-pipeline-front-end.md), [02 심볼과 타입](02-symbols-and-types.md). 후행: [04 바이트코드 생성](04-bytecode-gen.md), [06 ownership · borrow](06-memory-ownership.md).
 > 실험 환경: `adade453`을 따로 풀어 ReleaseSafe로 빌드한 macOS aarch64 CLI(`Cyber 0.5.13-DEV build-0-local`)와 Linux aarch64(musl, 정적) CLI(alpine 컨테이너). IR 로그(`-v`)는 같은 소스를 `-Dtrace=true -Doptimize=ReleaseSafe`로 빌드한 macOS CLI(이하 trace CLI)로 얻었다. 0.5.10과의 비교는 `c2e4dbd0`의 ReleaseSafe CLI를 같이 돌렸다. 예제 파일은 저장소 밖(작업용 scratchpad의 `ex/03/`)에 두었고, 본문의 코드 블록이 첫 줄 주석(`-- 이름.cy`)까지 그대로 파일이다(오류 위치의 줄 번호가 그 기준). 출력의 절대 경로는 파일 이름만 남겼다. 시간 측정은 Apple M1 Max, `hyperfine -N`이고 같은 기계에서 다른 작업 여럿이 돌고 있어 평균의 편차가 크다. 최솟값을 함께 적는다.
+> "예제로 보기"의 예제는 배포된 0.5.13 Linux x86_64(glibc) 바이너리로 실행했고, 마지막 줄의 `exit=`는 종료 코드다.
 > 표기: "실행 확인"은 0.5.13 바이너리로 돌려 본 것(따로 적지 않으면 macOS와 Linux 둘 다), "코드 판독"은 소스만 읽고 판단한 것, "기록 인용"은 릴리스 노트 · 결정 문서를 옮기고 다시 돌리지 않은 것이다.
 
 ## 1. 한줄 요약
@@ -222,9 +223,172 @@ bidirectional이라고 부를 수 있는가. 판정 근거는 세 가지다.
 
 - check 모드에서만 타입이 정해지는 형태가 실제로 있다. `none`은 `target_t`가 없으면 'Could not determine optional type for `none`.'(`src/sema_expr.zig:1031`), 결과 타입을 추론하는 lambda가 `none` · `{...}` · `.name`만 돌려주면 'Can not infer the result type of the lambda: ...'(`:4225`), 추론 lambda(`|x| ...`)는 기대 타입이 함수 타입이 아니면 매개변수 타입을 얻지 못한다(`inferLambdaSig` `:4249`, `isLambdaTarget` `:4281`). 정수 리터럴은 기대 타입의 폭으로 만들어진다(`semaInferSignedLit` `src/sema_lit.zig:731`). 이것은 bidirectional 체계에서 도입 형태를 check 모드로 다루는 것과 같은 모양이다.
 - 그러나 모드가 값으로 존재하지 않는다. `target_t == null`이 synthesize, 그 밖이 세 강도의 check인데, 대부분의 형태는 기대 타입을 무시하고 합성한 뒤 `checkExprCstr`에서 비교 · 변환한다. 이것은 bidirectional 체계의 subsumption 규칙(합성한 타입이 기대 타입의 subtype이면 통과) 하나에 거의 모든 일을 맡긴 꼴이다.
-- 기대 타입이 형태 안으로 전파되는 범위가 좁다. if · switch 식은 갈래로 내려보내고(`soft_fits`, `join_hint`), 호출은 매개변수 타입을 인자로 내려보낸다. 그러나 이항 산술은 결과의 기대 타입을 피연산자로 넘기지 않는다. `var h float = i / 2`가 정수 나눗셈 3의 `float` 변환(3.0)인 이유다(`project_number_operands.md` "따라오는 결과").
+- 기대 타입이 형태 안으로 전파되는 범위가 좁다. if · switch 식은 갈래로 내려보내고(`soft_fits`, `join_hint`), 호출은 매개변수 타입을 인자로 내려보낸다. 그러나 이항 산술은 결과의 기대 타입을 힌트로만, 그것도 가장 왼쪽 피연산자(왼쪽이 정수 리터럴이면 오른쪽)에만 넘긴다. 변수와 호출은 힌트를 무시하므로 `var h float = i / 2`는 정수 나눗셈 3의 `float` 변환(3.0)이다(`project_number_operands.md` "따라오는 결과"). 숫자 리터럴은 힌트를 따르므로 `var h float = 7 / 2`는 3.5다(아래 예제). 결정 문서의 "목표 타입이 식 안으로 번지지 않는다"는 리터럴에는 맞지 않는다.
 
 정리: 넓은 뜻의 local type inference(호출 지점의 국소 타입 인자 추론 + 기대 타입 힌트)에 check 모드가 필요한 몇 형태를 붙인 구조다. "bidirectional 성격의 contextual typing"이라고 쓰는 것이 정확하고, Dunfield–Krishnaswami의 의미의 bidirectional type checker(모드가 규칙 체계에 들어간 것)라고 부를 근거는 코드에 없다. `Cstr`의 플래그들(`fit_target`, `reqTypeCstr`, `return_infer_error`, `soft_fits`, `join_hint`)은 모드가 아니라 "맞지 않을 때 무엇을 할 것인가"의 정책이다. 같은 형태가 같은 규칙으로 분석되고 불일치의 처리만 달라진다. Pierce–Turner와의 차이는 둘이다. 그들의 체계는 subtyping 위에서 최소해를 고르지만 Cyber에는 subtyping이 없고 암시적 변환(coercion)이 `semaFitTarget`의 표로 있다. 그리고 타입 인자를 제약 풀이가 아니라 왼쪽부터의 matching으로 정한다(4.5절).
+
+#### 예제로 보기: 기대 타입이 닿는 형태
+
+타입을 스스로 내지 못하는 식이 어느 자리에서 타입을 얻는지 본다.
+
+```cy
+-- x03_target.cy
+type Color enum:
+    case red
+    case blue
+
+type P:
+    x int
+    y int
+
+fn paint(c Color, at P, alpha ?float) -> str:
+    return '%{c} %{at.x},%{at.y} %{alpha}'
+
+fn origin(c Color) -> P:
+    return if (c == .red) {x=0, y=0} else {x=9, y=9}   -- return -> 갈래 -> 레코드
+
+fn main():
+    var small i8 = 5                       -- 리터럴의 폭
+    print(type.name(type.of(small)))
+    var o ?int = none                      -- Option 타입
+    print(o)
+    print(paint(.red, {x=1, y=2}, none))   -- 매개변수 타입이 인자로 내려간다
+    print(paint(.blue, origin(.blue), 1))  -- ?float의 자식까지 내려가 1.0
+```
+
+```
+i8
+none
+Color.red 1,2 none
+Color.blue 9,9 1.0
+exit=0
+```
+
+`paint(.red, {x=1, y=2}, none)`의 세 인자는 모두 합성할 타입이 없다. `matchArg`가 매개변수 타입을 `Cstr.target_t`에 넣어 분석하므로 각각 `Color.red`, `P{...}`, `?float(none)`이 된다. 마지막 줄의 `1`은 두 단계를 내려간다. `semaInferSignedLit`은 기대 타입이 `option`이면 자식 타입으로 다시 부르고(`src/sema_lit.zig:731`), 만들어진 `float` 1.0을 `semaFitTarget`이 `some`으로 감싼다. `origin`은 `return` → `if` 식 → 레코드 리터럴로 이어지는 전파다.
+
+`if` 식은 기대 타입의 유무로 결과가 갈린다.
+
+```cy
+-- x03_branch_ok.cy
+fn half(n int) -> ?int:
+    return if (n % 2 == 0) n / 2 else none
+
+fn main():
+    c := false
+    var x float = if (c) 1 else 2.5          -- 기대 타입이 있으면 두 갈래가 float로 맞춰진다
+    print(x)
+    y := if (c) 1 else none                  -- 기대 타입 없이도 none은 첫 갈래에서 ?int를 얻는다
+    print(type.name(type.of(y)))
+    print('%{half(8)} %{half(7)}')
+```
+
+```
+2.5
+?int
+4 none
+exit=0
+```
+
+첫 `if` 식에서 `var x float`를 `x :=`로 바꾸면 'Expected type `int`, got `float`.'다(실행 확인). 기대 타입이 있으면 두 갈래가 각각 그 타입으로 분석된다. 없으면 첫 갈래의 합성 타입이 둘째 갈래의 기대 타입이 되고, `float`를 `int`로 바꾸는 암시적 변환은 없으므로 오류다. `else none`만은 예외로, `noneDefaultOption`(`src/sema_expr.zig:4441`)이 첫 갈래를 미리 `?int`로 감싼다. 앞을 보고 감싸는 이 규칙은 한 방향뿐이라, `if (c) none else 1`은 첫 갈래에서 'Could not determine optional type for `none`.'이다(실행 확인).
+
+#### 예제로 보기: 산술 안으로 들어가는 힌트
+
+기대 타입은 산술식에서 검사가 아니라 힌트로 내려간다. 힌트를 따르는 것은 숫자 리터럴뿐이다.
+
+```cy
+-- x03_lit_hint.cy
+fn half(x float) -> float:
+    return x
+
+fn main():
+    i := 7
+    var a float = i / 2          -- 지역 int: 정수 나눗셈 뒤에 변환
+    var b float = 7 / 2          -- 리터럴끼리: 두 리터럴이 float로 만들어진다
+    print('%{a} %{b}')
+    print('%{half(i / 2)} %{half(7 / 2)}')
+    c := 7 / 2                   -- 기대 타입이 없으면 int
+    print(c)
+    var d float = 7 / 2 + i / 2  -- 힌트는 가장 왼쪽 피연산자로만 간다
+    var e float = i / 2 + 7 / 2
+    print('%{d} %{e}')
+    print(float(i) / 2)          -- 뜻을 적은 꼴
+```
+
+```
+3.0 3.5
+3.0 3.5
+3
+6.5 6.0
+3.5
+exit=0
+```
+
+왼쪽부터 처리되는 과정을 풀면 이렇다.
+
+| 식(기대 타입 `float`) | 왼쪽 | 오른쪽 | 결과 |
+|---|---|---|---|
+| `i / 2` | `i`는 힌트를 무시하고 `int` | `2`는 왼쪽 타입 `int` | `int` 3 → 변환 3.0 |
+| `7 / 2` | `7`은 오른쪽 타입 `float` | `2`가 먼저, 힌트를 따라 `float` | 3.5 |
+| `7 / 2 + i / 2` | `7 / 2`가 힌트를 받아 3.5 | `i / 2`는 `int` 3 → 3.0 | 6.5 |
+| `i / 2 + 7 / 2` | `i / 2`는 `int` 3 | `7 / 2`의 힌트는 왼쪽 타입 `int`, 3 | 6 → 6.0 |
+
+`semaBinExpr`는 왼쪽이 정수 리터럴이면 오른쪽을 `semaExprHint(right_n, expr.target_t)`로 먼저 분석하고(`src/sema_expr.zig:3333`), 아니면 `semaArithLeft`가 같은 힌트를 가장 왼쪽 피연산자에 넘긴다(`:3401`). 오른쪽 피연산자의 기대 타입은 바깥의 것이 아니라 왼쪽의 타입이다. 그 결과 `+`의 두 항을 바꾸면 값이 달라진다.
+
+`var d i8 = 3 * 4`처럼 폭을 정하는 데는 이 힌트가 필요하다. 없으면 `3 * 4`가 `int`가 되어 `i8`에 들어가지 않는다(지역 `n int`를 쓴 `n + 100`은 'Expected type `i8`, got `int`.'다, 실행 확인). 정수 폭에서는 힌트가 없었다면 컴파일 오류였을 식을 받아 줄 뿐이지만, `float`에서는 나눗셈의 뜻이 바뀐다. Go의 untyped constant는 이 자리를 다르게 푼다: `7 / 2`는 문맥과 상관없이 정수 상수 나눗셈 3이고, 그 상수가 나중에 `float64`로 바뀐다(`var a float64 = 7/2`가 3, 실행 확인). Cyber에서 소수 나눗셈이 필요하면 `float(i) / 2`나 `7.0 / 2`처럼 피연산자에 적는 편이 식의 위치에 흔들리지 않는다.
+
+#### 예제로 보기: 암시적 변환이 한 번인 자리와 두 번인 자리
+
+`int` 지역을 `!float`와 `?float`에 넣는다. 감싸는 타입에 따라 결과가 다르다.
+
+```cy
+-- x03_fit.cy
+fn res(x !float) -> str:
+    v := x !else -1
+    return 'res %{v}'
+fn opt(x ?float) -> str:
+    return 'opt %{x}'
+
+fn main():
+    f := 2.5
+    n := 3
+    print(res(f))              -- float -> !float
+    print(res(n))              -- int -> float -> !float
+    print(opt(f))              -- float -> ?float
+    print(opt(3))              -- 리터럴은 float로 만들어진 뒤 감싸인다
+    print(opt(float(n)))
+```
+
+```
+res 2.5
+res 3.0
+opt 2.5
+opt 3.0
+opt 3.0
+exit=0
+```
+
+```cy
+-- x03_fit_opt.cy
+fn opt(x ?float) -> str:
+    return 'opt %{x}'
+
+fn main():
+    n := 3
+    print(opt(n))              -- int -> float -> ?float는 찾지 않는다
+```
+
+```
+CompileError: Expected argument `?float`, found `int`, when calling `fn opt(?float) -> str`.
+
+x03_fit_opt.cy:7:15:
+    print(opt(n))              -- int -> float -> ?float는 찾지 않는다
+              ^
+exit=1
+```
+
+`res(n)`은 `int` → `float` → `!float`로 두 번 변환되고 `opt(n)`은 거부된다. `semaFitTarget`의 두 갈래가 다르게 적혀 있기 때문이다. `.result` 갈래는 자식 타입이 다르면 자기 자신을 재귀로 불러 자식에 먼저 맞추고(`src/sema_lit.zig:371`), `.option` 갈래는 자식 타입과 같을 때와 `^T`를 `^Dyn[Trait]`로 바꿀 때만 감싼다(`:344-356`). `opt(3)`이 되는 것은 변환이 아니라 리터럴이 처음부터 `float`로 만들어지기 때문이다.
+
+변환표를 전이적으로 닫지 않은 설계에서 흔히 생기는 비대칭이다. C++은 "표준 변환 하나 + 사용자 정의 변환 하나"처럼 사슬의 길이를 규칙으로 못 박고, Rust는 여기서 어떤 변환도 하지 않는다. Cyber의 규칙은 목표 타입의 kind마다 따로 적혀 있어, 사용자가 외워야 할 것은 "`?T`에는 `T`를 맞춰서 넣는다"이다.
 
 ### 4.4 호출과 overload resolution
 
@@ -259,7 +423,7 @@ matchFuncSymAll (:1147)
 
 설계상 특징을 넷 꼽는다.
 
-(1) 선언 순서는 의미를 정하지 않는다는 원칙과, 그 원칙의 예외. 1단계는 순서와 무관하다(F-21, `cf4aa84a`). 2단계는 순서대로지만 모호성 검사가 "첫 후보가 더 구체적이지 않은 두 후보"를 오류로 막는다. 예외는 검사가 건너뛰는 인자다. 0.5.10에서는 인자가 호출식 · lambda · 블록이면 건너뛰어, `h(get())`이 `?int` · `!int` 두 후보 가운데 먼저 선언한 쪽으로 갔다(10장 O-23). 0.5.11(`2aa23e90`)이 호출식을 닫았다. 호출식은 리터럴과 달리 타입이 매개변수에 따라 달라지지 않으므로, 기대 타입 없이 한 번만 분석하고(`Argument.probe_resolved`) 후보마다 그 결과가 맞는지만 본다. 6.2절 `overload_hole.cy` · `overload_hole2.cy`가 이제 둘 다 'The call is ambiguous'인 것을 실행으로 확인한다. 남은 예외는 lambda · 블록 인자와 "그 밖의 식"이다. `h(get() + 1)`이나 `h(if (c) get() else 4)`처럼 호출식이 아닌 합성 식은 여전히 검사를 건너뛰고 2단계의 선언 순서가 의미를 정한다(6.2절 `overload_hole3.cy`, 실행 확인). 결정 문서가 "람다 · 블록과 그 밖의 식(`a + b`, `x!`)은 전처럼 건너뛴다"로 적어 둔 범위다(`project_overload_exact_match.md` "호출식 인자").
+(1) 선언 순서는 의미를 정하지 않는다는 원칙과, 그 원칙의 예외. 1단계는 순서와 무관하다(F-21, `cf4aa84a`. 단 리터럴로만 이뤄진 이항식은 예외다. 이 절 끝의 예제). 2단계는 순서대로지만 모호성 검사가 "첫 후보가 더 구체적이지 않은 두 후보"를 오류로 막는다. 예외는 검사가 건너뛰는 인자다. 0.5.10에서는 인자가 호출식 · lambda · 블록이면 건너뛰어, `h(get())`이 `?int` · `!int` 두 후보 가운데 먼저 선언한 쪽으로 갔다(10장 O-23). 0.5.11(`2aa23e90`)이 호출식을 닫았다. 호출식은 리터럴과 달리 타입이 매개변수에 따라 달라지지 않으므로, 기대 타입 없이 한 번만 분석하고(`Argument.probe_resolved`) 후보마다 그 결과가 맞는지만 본다. 6.2절 `overload_hole.cy` · `overload_hole2.cy`가 이제 둘 다 'The call is ambiguous'인 것을 실행으로 확인한다. 남은 예외는 lambda · 블록 인자와 "그 밖의 식"이다. `h(get() + 1)`이나 `h(if (c) get() else 4)`처럼 호출식이 아닌 합성 식은 여전히 검사를 건너뛰고 2단계의 선언 순서가 의미를 정한다(6.2절 `overload_hole3.cy`, 실행 확인). 결정 문서가 "람다 · 블록과 그 밖의 식(`a + b`, `x!`)은 전처럼 건너뛴다"로 적어 둔 범위다(`project_overload_exact_match.md` "호출식 인자").
 
 (2) "더 구체적"의 정의가 작다. `moreSpecificSig`는 매개변수마다 같거나 `T`가 `?T` · `!T`의 자식일 때만 참이다. C++의 승격 > 변환 순위, Julia의 타입 격자 위 subtype 관계가 없다. 대신 `interchangeableSigs`가 "설계상 모호하지 않은 쌍"을 화이트리스트로 뺀다: 수 타입끼리만 다른 후보(`float(x)`에 `i32`), 문자열 리터럴 자리에서 `str`과 정수만 다른 후보(`v['n']`). 0.4.21 도입 때 계측 빌드로 저장소 전체를 컴파일해 걸리는 곳을 세고(12곳 → 화이트리스트 뒤 1곳) 넣었다. probe가 세는 후보는 8개까지다(`checkAmbiguousArgs`의 `matched: [8]*cy.Func`, `:1520`). 아홉째부터는 맞아도 견주지 않는다(10장 S-9).
 
@@ -270,6 +434,121 @@ matchFuncSymAll (:1147)
 인자 하나의 매칭은 `matchArg`(`:2852`) → `resolveRtArg`(`:1955`)다. receiver면 필요할 때 `&` · `&&`를 자동으로 넣고, 매개변수 타입을 기대 타입으로 인자를 분석하고, `ownOrManageArg`(`:1888`)로 ownership을 정하고, borrow 기록(`ArgBorrows`, `:718`)에 넣는다. `ArgBorrows`가 256칸 배열 8개여서 호출 매칭마다 약 20 KB를 채우던 것을 0.5.10에서 인자 수만큼으로 줄였다(`project_startup_compile_cost.md` 2번, `0a5eb985`).
 
 비용 쪽에서 0.5.11이 닫은 것이 하나 더 있다. overload 호출의 인자 안에 overload 호출이 겹치면 바깥 후보마다 안쪽 호출 전체가 다시 매칭되어 겹마다 곱으로 늘었다(N-31. 결정 문서의 기록으로 후보 셋인 함수의 14겹이 Debug 12초, 겹마다 약 2.4배). `matchFuncSym` 머리의 `overload_picked`가 "같은 본문 · 같은 노드의 안쪽 호출이 전에 고른 후보와 그 패스"를 기억해 한 번만 다시 맞춘다. 본문을 식별하는 `bodyId`는 lambda가 부모 후보마다 새 `Func`로 만들어지는 것을 견디려고 포인터가 아니라 (lambda 노드, 서명, form)의 사슬을 해시한다. 4.2절의 추론 lambda 메모와 같은 처방이고, 둘 다 "투기적 재분석이 겹치면 곱으로 는다"(10장 계통 O)에 대한 답이다.
+
+#### 예제로 보기: 단계마다 이기는 후보
+
+위 순서의 각 단계가 정하는 호출을 하나씩 모은다.
+
+```cy
+-- x03_ovl.cy
+fn f(x ?int) -> str:
+    return '?int'
+fn f(x float) -> str:
+    return 'float'
+fn f(x str) -> str:
+    return 'str'
+
+fn g(x f32) -> str:
+    return 'f32'
+fn g(x float) -> str:
+    return 'float'
+
+fn r(x int) -> str:
+    return 'int %{x}'
+fn r(x str) -> str:
+    return 'str %{x}'
+
+fn only(x int) -> str:
+    return 'int %{x}'
+
+fn t(x %T) -> str:
+    return 'template ' + type.name(T)
+fn t(x float) -> str:
+    return 'float'
+
+fn u(x float) -> str:
+    return 'float'
+fn u(x %T) -> str:
+    return 'template ' + type.name(T)
+
+fn main():
+    n := 1
+    var small i8 = 1
+    print(f(none))          -- none은 ?int에만 맞는다
+    print(f(2.5))
+    print(g(small))         -- 둘 다 변환 일치: 수 타입끼리는 선언 순서
+    print(r('a'))           -- 한 글자 리터럴은 먼저 str
+    print(only('a'))        -- str 후보가 없으면 rune
+    print(t(2.5))           -- 정확 일치가 템플릿보다 앞선다
+    print(t(n))             -- 변환 일치와 템플릿은 선언 순서
+    print(u(n))
+```
+
+```
+?int
+float
+f32
+str a
+int 97
+float
+template int
+float
+exit=0
+```
+
+| 호출 | 정하는 단계 | 이유 |
+|---|---|---|
+| `f(none)` | 정확 일치 | `none`은 `float` · `str` 후보에서 `infer_error`로 탈락 |
+| `f(2.5)` | 정확 일치 | `?int`는 맞지 않는다 |
+| `g(small)` | 변환 일치 | 둘 다 맞지만 수 타입끼리라 `interchangeableSigs`가 모호로 보지 않고 선언 순서 |
+| `r('a')` | 정확 일치 | `literal_fits_exact`가 문자열 리터럴을 정수 매개변수에서 뺀다 |
+| `only('a')` | 후보 하나 | 받을 `str` 후보가 없으므로 rune 97 |
+| `t(2.5)` | 정확 일치 | 템플릿 후보는 이 패스에서 맞지 않는다 |
+| `t(n)`, `u(n)` | 변환 일치 | 템플릿과 비템플릿 변환 일치가 같은 줄에 서고, 먼저 선언한 쪽 |
+
+마지막 두 호출은 후보의 집합이 같고 선언 순서만 다르다. 템플릿 후보가 있으면 모호성 검사를 하지 않으므로 이 차이는 오류로 드러나지 않는다. C++이라면 `t(n)`과 `u(n)` 모두 템플릿이 이긴다. `T = int`의 정확 일치가 `int` → `double` 변환보다 높은 순위이기 때문이다(g++로 실행 확인).
+
+수 타입의 짝이 아니면 선언 순서로 넘어가지 않고 멈춘다. `f(n)`은 'The call is ambiguous: both `fn f(?int) -> str` and `fn f(float) -> str` match, and neither is more specific. Write `f(?int(n))` or `f(float(n))`.'다(실행 확인). `n`에서 `?int`로는 감싸기, `float`로는 넓히기다. 둘 다 변환 한 번이고 `moreSpecificSig`는 `T`와 `?T`의 관계만 알므로 순위를 매길 근거가 없다. 문구가 적어 주는 두 꼴(`f(?int(n))`, `f(float(n))`)은 모두 정확 일치 패스에서 끝나는 호출이다.
+
+#### 예제로 보기: 리터럴 이항식은 정확 일치 패스에서도 순서를 탄다
+
+4.3의 힌트가 overload와 만나는 자리다. `g`와 `h`는 두 후보의 선언 순서만 다르다.
+
+```cy
+-- x03_ovl_litexpr.cy
+fn g(x float) -> str:
+    return 'float %{x}'
+fn g(x int) -> str:
+    return 'int %{x}'
+
+fn h(x int) -> str:
+    return 'int %{x}'
+fn h(x float) -> str:
+    return 'float %{x}'
+
+fn main():
+    print('%{g(7)} | %{h(7)}')              -- 맨 리터럴: 순서와 무관하게 int
+    print('%{g(7 / 2)} | %{h(7 / 2)}')      -- 리터럴끼리의 이항식: 먼저 선언한 쪽
+    n := 7
+    print('%{g(n / 2)} | %{h(n / 2)}')      -- 지역이 섞이면 다시 int
+    print('%{g(int(7) / 2)} | %{h(float(7) / 2)}')
+```
+
+```
+int 7 | int 7
+float 3.5 | int 3
+int 3 | int 3
+int 3 | float 3.5
+exit=0
+```
+
+둘째 줄에서 같은 인자 `7 / 2`가 `3.5`와 `3`으로 갈린다. 과정은 이렇다.
+
+1. 인자가 이항식이라 `isProbeSafeArg`가 거짓이고 모호성 검사를 건너뛴다.
+2. 정확 일치 패스는 첫 후보의 매개변수 타입을 `fit_target` 없는 `target_t`로 넘긴다. 변환은 막지만 힌트는 살아 있다.
+3. `g`의 첫 후보에서는 힌트가 `float`라 `7 / 2`가 `float` 식으로 만들어지고, 타입이 매개변수와 같으므로 정확 일치다. `h`에서는 같은 일이 `int`로 일어난다.
+
+맨 리터럴에서 이 문제가 없는 것은 `literal_fits_exact`(`src/sema_func.zig:2891`)가 정수 리터럴의 정확 일치를 정수 매개변수로 제한하기 때문이다. 그 검사는 인자 노드가 리터럴 자신일 때만 걸리고 리터럴로 이뤄진 식은 보지 않는다. 6.2의 `overload_hole3.cy`가 보인 순서 의존은 감싸는 타입만 바꾸지만, 여기서는 계산 결과가 바뀐다. 가장 왼쪽 피연산자가 변수면(`n / 2`) 타입이 힌트에 흔들리지 않아 다시 순서와 무관해진다. 0.5.10에서도 출력이 같다.
 
 ### 4.5 템플릿 인자 추론과 lambda 결과 타입 추론
 
@@ -301,9 +580,55 @@ lambda 인자는 `resolveInferLambdaArg`(`:2240`)가 따로 다룬다. 매개변
 3. 왼쪽이 `float`: 오른쪽이 다른 수 타입이면 넓히고, 수가 아니면 'Expected `float`, found `str`.'(실행 확인. F-196 전에는 비트를 float로 읽었다).
 4. 사용자 타입: newtype 필드 연산(`fieldOpOf` `:3681`), 왼쪽 타입의 연산자 메서드(`opMethodSym` `:3755`, 메서드 이름이 연산자 문자열 그대로), 그다음 모듈 수준 연산자 함수(`freeOpSym` `:3836`). 모듈 수준 함수는 피연산자 타입을 선언한 모듈에서만 찾는다(0.4.21, `project_operator_lookup.md`). 선언 쪽 검사(`module.checkFreeOperatorFunc` `src/module.zig:569`, 0.5.10과 같은 자리)가 "매개변수 중 하나는 이 모듈이 선언한 타입"을 강제하는데, 결정 문서가 Rust의 orphan rule과 같은 뜻이라고 적은 규칙이다. 조회 범위를 피연산자 타입의 모듈로 좁혀 두었기 때문에 다른 곳의 정의는 애초에 불리지 않는다(coherence를 조회 범위로 얻는다).
 
-비교(`< <= > >=`)는 왼쪽 타입의 메서드만 보고, `==`는 `semaEq`(`:3557`)가 단순 타입이면 `binary_op`, Option · choice · struct면 합성된 `@eq` 호출로 낮춘다. 반사 메서드(Python `__rmul__`)는 들이지 않았다. 새 개념 없이 기존 자유 함수 overload로 된다는 것이 근거다. 0.5.13은 `!=`의 규칙을 하나 더했다. `==` 메서드가 `bool`이 아닌 값(원소별 마스크 `[]bool`)을 돌려주는 타입은 `` `!=` `` 메서드를 따로 선언해야 하고, `bool`을 돌려주는 `!=` 선언은 컴파일 오류다('`!=` is the negation of `==` when `==` returns `bool`. ...', `docs/releases/0.5.13.md` "연산자", 기록 인용). `!=`는 `==`의 부정이라는 불변식을 타입으로 지키는 방식이다.
+비교(`< <= > >=`)는 왼쪽 타입의 메서드만 보고, `==`는 `semaEq`(`:3557`)가 단순 타입이면 `binary_op`, Option · choice · struct면 합성된 `@eq` 호출로 낮춘다. 반사 메서드(Python `__rmul__`)는 들이지 않았다. 새 개념 없이 기존 자유 함수 overload로 된다는 것이 근거다. 0.5.13은 `!=`의 규칙을 하나 더했다. `==` 메서드가 `bool`이 아닌 값(원소별 마스크 `[]bool`)을 돌려주는 타입은 `` `!=` `` 메서드를 따로 선언해야 하고, `bool`을 돌려주는 `!=` 선언은 컴파일 오류다('`!=` is the negation of `==` when `==` returns `bool`. ...', `docs/releases/0.5.13.md` "연산자", 이 절 끝의 예제). `!=`는 `==`의 부정이라는 불변식을 타입으로 지키는 방식이다.
 
 산술 · 비트 연산자의 긴 사슬(`a + b + c ...`)은 AST에서 왼쪽으로 한 단씩 깊어진다. sema는 왼쪽 피연산자로 재귀했고, 0.5.11이 네이티브 스택 넘침을 막으려고 중첩 한도(식 · 문장 256단, `sema.enterNest` `src/sema.zig:87`, N-21)를 넣은 뒤 0.5.11 · 0.5.12에서는 257항부터 'The code nests too deeply. ...'였다. 0.5.13의 `semaArithLeft`(`src/sema_expr.zig:3401`)가 왼쪽 가지를 모아 안쪽부터 반복으로 분석해, 한도는 파서의 약 990항이 됐다(`project_compiler_limits.md` "산술 체인", N-128. 900항 사슬이 컴파일되는 것은 실행 확인). 재귀를 반복으로 바꾼 것일 뿐 각 단이 받는 힌트 · 검사는 같다. 호출이 드는 연산자(`str`의 `+`, 연산자 메서드)의 사슬은 연산자마다 숨은 지역을 쓰므로 약 250항에서 'Too many local variables...'다(기록 인용).
+
+#### 예제로 보기: `==`가 마스크를 돌려줄 때의 `!=`
+
+원소별 비교를 돌려주는 타입과 `bool`을 돌려주는 타입에서 `!=`가 어떻게 풀리는지 비교한다.
+
+```cy
+-- x03_ne.cy
+type V:
+    xs []int
+
+fn (&V) `==`(o V) -> []bool:
+    out := []bool{}
+    for self.xs |i, x|:
+        out += x == o.xs[i]
+    return out
+
+fn (&V) `!=`(o V) -> []bool:
+    out := []bool{}
+    for self.xs |i, x|:
+        out += x != o.xs[i]
+    return out
+
+type W:
+    n int
+
+fn (&W) `==`(o W) -> bool:
+    return self.n % 10 == o.n % 10
+
+fn main():
+    a := V{xs={1, 2, 3}}
+    b := V{xs={1, 0, 3}}
+    print(a == b)
+    print(a != b)
+    print(W{n=3} != W{n=13})    -- 선언하지 않은 !=는 ==의 부정
+```
+
+```
+{true, false, true}
+{false, true, false}
+false
+exit=0
+```
+
+`W`에는 `!=`가 없지만 `W{n=3} != W{n=13}`이 `false`다. `semaBinExpr`의 `.bang_equal` 갈래가 `semaEq`를 부른 뒤 결과가 `bool`이면 `lnot`을 씌운다. 사용자 `==`의 "10으로 나눈 나머지가 같다"는 뜻이 부정에도 그대로 간다. `V`의 `==`는 `[]bool`이라 `lnot`을 씌울 수 없고, 선언한 `!=` 메서드를 부른다.
+
+`W`에 `bool`을 돌려주는 `!=`를 따로 선언하면 선언에서 멈춘다: '`!=` is the negation of `==` when `==` returns `bool`. Declare `!=` only for an `==` that returns another type.'(실행 확인. `module.checkCompareMethod`, `src/module.zig:616`). 이 메서드를 받으면 `W{n=1} == W{n=1}`과 `W{n=1} != W{n=1}`이 동시에 참일 수 있다. Python은 `__ne__`를 따로 정의하게 두고(기본 구현만 `__eq__`의 부정이다) Rust의 `PartialEq::ne`도 덮을 수 있어, 두 연산자의 일관성은 작성자의 책임으로 남는다. Cyber는 결과가 `bool`인 경우에 한해 그 자유를 없앴다.
 
 ### 4.7 평가 순서와 트리형 IR
 
@@ -320,7 +645,158 @@ IR의 식은 트리이고, 식을 분석하다 필요한 문장(수신자 임시
 | 0.5.12 (N-87) | trait 호출의 `^Dyn[T]` 수신자와 함수 값 callee는 인자보다 먼저 읽는데, 인자가 그 자리를 바꾸면 해제된 객체로 호출했다 | 읽은 순서대로 옛 값을 부르되, 호출이 사본(`_callee`, 참조 +1)을 문장 끝까지 쥔다 | `sema_call.holdCallee`(`src/sema_call.zig:1039`) |
 | 0.5.12 · 0.5.13 (N-64 · N-79) | 대입의 받는 자리를 우변보다 먼저 찾아, 우변이 그 자리의 그릇(전역, 옵션, 리스트 버퍼)을 바꾸면 해제된 메모리에 썼다(`R.v = swap()`이 0.5.10에서 옛 객체에 씀) | 대입은 자리의 인덱스 · 키 → 우변 → 자리 찾기 순서다 | `sema_assign.StorePlace`(`src/sema_assign.zig:452`), `sema_move.placeFoundEarly`(`:368`) · `seqPushPlaceKeys`(`:409`). 우변이 호출하면 우변을 숨은 지역 `_res`에 먼저 담는다 |
 
-6.5절 `eval_place.cy`가 첫째와 넷째를 0.5.10과 나란히 돌린다. 이 표의 넷 가운데 적어도 둘(N-87 · N-79)은 평가 순서의 문제이면서 메모리 안전의 문제였다. 순서가 어긋난 읽기가 해제된 메모리에 닿았기 때문이다. 트리형 IR에서 순서 보장이 왜 건전성의 일부인지를 보여 준다. 판정은 여전히 근사다. 다른 별칭(`fn f(a &K, b &K)`의 `a.x + inc(&&b.x)`, 전역 · `^T`로 닿는 같은 메모리)은 보지 않고, 복합 대입 좌변의 지역 키(`xs[i] += inc(&&i)`)는 우변 분석 전에 정해진다(결정 문서 "남김", 기록 인용). 열린 평가 순서 항목은 10장 6절의 N-80 · N-81 · N-136 · N-137이다.
+6.5절 `eval_place.cy`가 첫째와 넷째를 0.5.10과 나란히 돌린다. 이 표의 넷 가운데 적어도 둘(N-87 · N-79)은 평가 순서의 문제이면서 메모리 안전의 문제였다. 순서가 어긋난 읽기가 해제된 메모리에 닿았기 때문이다. 트리형 IR에서 순서 보장이 왜 건전성의 일부인지를 보여 준다. 판정은 여전히 근사다. 다른 별칭(`fn f(a &K, b &K)`의 `a.x + inc(&&b.x)`, 전역 · `^T`로 닿는 같은 메모리)은 보지 않고, 결정 문서가 "남김"으로 적은 복합 대입 좌변의 지역 키(`xs[i] += inc(&&i)`가 `xs[0]`을 읽고 `xs[1]`에 쓰던 것)는 0.5.13에서 재현되지 않는다(아래 예제. 어느 커밋이 닫았는지는 확인하지 못함). 열린 평가 순서 항목은 10장 6절의 N-80 · N-81 · N-136 · N-137이다.
+
+#### 예제로 보기: 자리마다의 평가 순서
+
+피연산자마다 이름을 찍는 함수로 순서를 적는다.
+
+```cy
+-- x03_eval_trace.cy
+type P:
+    x int
+    y int
+
+fn t(name str, n int) -> int:
+    print('  ' + name)
+    return n
+
+fn three(a int, b int, c int) -> int:
+    return a + b + c
+
+fn main():
+    print('call')
+    _ = three(t('a', 1), t('b', 2), t('c', 3))
+    print('init')
+    _ = P{y=t('y', 1), x=t('x', 2)}
+    xs := []int{0, 0, 0}
+    print('assign')
+    xs[t('key', 1)] = t('rhs', 5)
+    print('op-assign')
+    xs[t('key', 1)] += t('rhs', 5)
+    print(xs)
+    print('and / or')
+    _ = t('l', 0) == 1 and t('r', 1) == 1
+    _ = t('l', 1) == 1 or t('r', 1) == 1
+    print('mul before add')
+    print(t('p', 1) + t('q', 2) * t('r', 3))
+```
+
+```
+call
+  a
+  b
+  c
+init
+  x
+  y
+assign
+  key
+  rhs
+op-assign
+  key
+  rhs
+{0, 10, 0}
+and / or
+  l
+  l
+mul before add
+  p
+  q
+  r
+7
+exit=0
+```
+
+`mul before add`에서 `*`가 `+`보다 강하게 묶여도 `p`가 먼저 평가된다. 우선순위는 트리의 모양을 정하고, 평가 순서는 그 트리를 왼쪽부터 내려가는 순서다. 대입은 키가 우변보다 먼저이고, 복합 대입의 키는 한 번만 평가된다(`stabilizeOpAssignLeft`).
+
+예외는 `init`이다. 소스는 `P{y=..., x=...}`인데 `x`가 먼저 찍힌다. `sema_init.zig`는 이니셜라이저를 필드 번호 순의 배열에 옮긴 뒤 그 배열을 돈다(`src/sema_init.zig:173`, 주석 "The order is the order of the fields in the type."). 0.4.8 릴리스 노트가 적은 동작이지만 docs.md의 평가 순서 절은 이 예외를 말하지 않는다. 같은 모양의 Rust 코드(`P{y: t("y", 1), x: t("x", 2)}`)와 Python의 키워드 인자는 `y`, `x` 순으로 찍는다(실행 확인). 필드 순서를 바꾸는 리팩터링이 초기화식의 부작용 순서를 바꾼다는 뜻이므로, 부작용이 있는 초기값은 먼저 지역에 담는 편이 안전하다.
+
+#### 예제로 보기: 뒤 피연산자가 앞의 자리를 바꿀 때
+
+대입의 키로 쓴 지역을 우변이 바꾸는 경우다.
+
+```cy
+-- x03_opassign_key.cy
+fn inc(p &&int) -> int:
+    p.* += 1
+    return p.*
+
+fn main():
+    i := 0
+    xs := []int{10, 20, 30}
+    xs[i] = inc(&&i)
+    print('%{xs} i=%{i}')
+    i = 0
+    ys := []int{10, 20, 30}
+    ys[i] += inc(&&i)
+    print('%{ys} i=%{i}')
+```
+
+```
+{1, 20, 30} i=1
+{11, 20, 30} i=1
+exit=0
+```
+
+두 대입 모두 `i`가 0일 때의 자리에 쓴다. 0.5.10에서는 둘째 줄이 `{10, 11, 30} i=1`이었다. `xs[0]`의 10을 읽고 1을 더한 11을 `xs[1]`에 썼다(실행 확인).
+
+값은 이렇게 먼저 읽어 두면 되지만 borrow는 그럴 수 없다. 메서드 수신자가 그 경우이고, 순서를 정하는 대신 거부한다.
+
+```cy
+-- x03_recv_borrow.cy
+type V:
+    n int
+
+fn (&V) add(x int) -> int:
+    return self.n + x
+
+fn bump(v &&V) -> int:
+    v.n += 1
+    return v.n
+
+fn main():
+    v := V{n=10}
+    print(v.add(bump(&&v)))
+```
+
+```
+CompileError: Cannot borrow `v` exclusively while the receiver `v` is still borrowed in this expression: it would see the change. Assign the inner call to a local first.
+
+x03_recv_borrow.cy:14:22:
+    print(v.add(bump(&&v)))
+                     ^~~
+exit=1
+```
+
+```cy
+-- x03_recv_borrow_ok.cy
+type V:
+    n int
+
+fn (&V) add(x int) -> int:
+    return self.n + x
+
+fn bump(v &&V) -> int:
+    v.n += 1
+    return v.n
+
+fn main():
+    v := V{n=10}
+    x := bump(&&v)             -- 바꾸는 쪽을 먼저: 11 + 11
+    print(v.add(x))
+    w := V{n=10}
+    old := w                   -- 옛 값을 먼저 복사: 10 + 11
+    print(old.add(bump(&&w)))
+```
+
+```
+22
+21
+exit=0
+```
+
+`add`의 수신자는 `&V`라서 미리 읽어 두어도 가리키는 값이 바뀐다. 받아들였다면 `v.add(...)`는 바뀐 값 11을 보고 22를 내는데, 같은 뜻으로 보이는 `v.n + bump(&&v)`는 왼쪽을 먼저 읽어 21이다. `checkOuterHeld`는 두 답 가운데 하나를 고르지 않고 사용자가 고르게 한다. 고친 파일의 두 꼴이 그 선택이다. 값 피연산자의 숨은 복사는 `int` 하나면 싸지만 수신자는 크기를 알 수 없고 `NoCopy`일 수도 있어, 같은 해법을 넓히지 않은 것이 결정 문서의 이유다.
 
 ### 4.8 컴파일 타임 평가: cte와 ct_inline
 
@@ -370,6 +846,140 @@ Zig의 backward branch quota와 같은 생각이다: 반복과 호출만 세면 
 
 결정 문서 `project_cte_op_assign.md` "남은 것"이 처방을 적었다: 회귀 테스트를 "같은 함수를 런타임과 `const`로 모두 실행해 비교"하는 모양으로 둔다(`src/test/meta/ct_op_assign.cy`). 이것은 differential testing(McKeeman 1998)을 두 엔진 사이에 쓰는 것이다. 구조적 해법(cte를 VM 위에서 돌리기)은 8절의 열린 문제다.
 
+#### 예제로 보기: cte에 맞춰 고쳐 쓴 함수들
+
+6.7절의 거부 셋(`while`, 문자열 보간, lambda)을 같은 뜻의 받아들이는 꼴로 바꾸고, 결과를 런타임과 비교한다.
+
+```cy
+-- x03_cte_ok.cy
+fn sum_to(n int) -> int:
+    s := 0
+    for 0..n |i|:             -- while 대신 범위 for
+        s += i
+    return s
+
+fn label(n int) -> str:
+    return 'n=' + str(n)      -- 보간 대신 이어 붙이기
+
+fn double(x int) -> int:      -- lambda 대신 이름 있는 함수
+    return x * 2
+
+fn collatz(n int, steps int) -> int:   -- 횟수를 모르는 반복은 재귀로
+    if n == 1:
+        return steps
+    if n % 2 == 0:
+        return collatz(n / 2, steps + 1)
+    return collatz(3 * n + 1, steps + 1)
+
+const S = sum_to(10)
+const L = label(3)
+const D = double(21)
+const C = collatz(6, 0)
+
+fn main():
+    print(S == sum_to(10))
+    print(L == label(3))
+    print(D == double(21))
+    print('%{C} %{C == collatz(6, 0)}')
+```
+
+```
+true
+true
+true
+8 true
+exit=0
+```
+
+`collatz`처럼 반복 횟수를 미리 알 수 없는 계산을 재귀로 옮기면 단계 예산(100만)보다 호출 깊이 100이 먼저 걸린다. 27의 collatz는 111단계라 같은 함수로 계산할 수 없다. `for 0..상한 |i|` 안에서 조건을 만나면 `return`하는 꼴이 깊이를 쓰지 않는 대안이다(상한 1000으로 두 쪽 모두 111, 실행 확인).
+
+#### 예제로 보기: 두 엔진이 갈리는 자리
+
+같은 함수를 런타임은 받고 cte는 거부한다.
+
+```cy
+-- x03_cte_conv.cy
+fn half(n int) -> float:
+    return n / 2
+
+print(half(7))              -- 런타임: int 3을 float로 바꿔 돌려준다
+const H = half(7)
+```
+
+```
+CompileError: Expected type `float`. Found `int`.
+
+x03_cte_conv.cy:3:12:
+    return n / 2
+           ^~~~~
+x03_cte_conv.cy:6:11:
+const H = half(7)
+          ^~~~~~~
+exit=1
+```
+
+`return float(n / 2)`로 적으면 두 쪽 모두 `3.0`이다(실행 확인). 런타임 sema는 `semaFitTarget`으로 `int`를 `float`로 바꾼다. cte의 대응 함수 `evalFitTarget`(`src/cte.zig:1632`)은 옵션 감싸기와 `EvalStr` · `EvalInt` 변환만 갖고 수 타입 변환이 없다. 0.4.20이 맞춘 것은 이항 연산의 피연산자(`evalFitNumbers`)이고 `return` · `var` · 인자 자리는 그 범위 밖이다. 언어를 두 번 구현할 때 변환표도 두 벌이 된다는 것의 실례다. 여기서는 오류라서 드러난다.
+
+리터럴 이항식의 힌트(4.3)도 cte에는 없는데, 이쪽은 조용하다.
+
+```cy
+-- x03_cte_ovl.cy
+fn g(x float) -> str:
+    return 'float'
+fn g(x int) -> str:
+    return 'int'
+
+const A = g(7 / 2)            -- 컴파일 타임
+print('%{A} %{g(7 / 2)}')     -- 런타임
+```
+
+```
+int float
+exit=0
+```
+
+런타임은 첫 후보의 매개변수 타입 `float`를 힌트로 받아 `7 / 2`를 `float` 식으로 만든다. cte는 `7 / 2`를 힌트 없이 `int`로 계산한 뒤 후보와 견주어 `int`를 고른다. 식 하나가 `const` 안과 밖에서 다른 함수를 부른다. 결정 문서가 처방한 차등 시험(같은 함수를 두 쪽에서 실행해 비교)을 overload와 리터럴의 조합까지 넓혀야 잡히는 종류다. 뜻을 적으면(`g(7.0 / 2)`) 두 쪽이 모두 `float`다(실행 확인).
+
+#### 예제로 보기: `#if`는 갈래를 검사에서 뺀다
+
+타입에 따라 본문이 달라지는 템플릿에서 `#if`와 `if`를 비교한다.
+
+```cy
+-- x03_cte_if.cy
+type Tag:
+    with Display
+    n int
+
+fn (&Tag) text() -> str:
+    return '#%{self.n}'
+
+fn show[T Any](x &T) -> str:
+    #if type.implements(T, Display):
+        return x.text()                  -- T = int 인스턴스에서는 검사하지 않는다
+    #else:
+        return 'value of %{type.name(T)}'
+
+fn show_rt[T Any](x &T) -> str:
+    if type.implements(T, Display):
+        return x.text()
+    return 'value of %{type.name(T)}'
+
+t := Tag{n=7}
+i := 3
+print(show[Tag](&t))
+print(show[int](&i))
+print(show_rt[Tag](&t))
+```
+
+```
+#7
+value of int
+#7
+exit=0
+```
+
+이 파일 끝에 `print(show_rt[int](&i))` 한 줄을 더하면 `show_rt`의 `x.text()`에서 'Can not find the symbol `text` in `&int`.' + 'While specializing `show_rt[int]` here:'가 난다(실행 확인). `show[int]`는 같은 줄을 갖고도 통과했다. `if`의 조건도 컴파일 타임에 `false`로 정해지는 값이지만, 갈래를 지울지는 sema 뒤의 문제다. sema는 두 갈래의 타입을 모두 검사하므로 `T = int`에서 `x.text()`가 실패한다. `#if`는 `ct_inline.ifStmt`가 고른 갈래의 문장만 `semaStmts`에 넘겨, `int` 인스턴스에는 `x.text()`가 존재하지 않는다. C++17의 `if constexpr`과 같은 자리이고, C++처럼 대가도 같다. 고르지 않은 갈래의 오타는 그 갈래를 고르는 인스턴스가 생길 때까지 숨는다(02장 4.10).
+
 ### 4.9 전역 초기화 순서
 
 (`global_init.zig`는 0.5.10과 줄 번호까지 같다.) 전역은 프로그램 시작 때 초기화된다. 0.4.10의 F-88 전에는 초기화식이 부른 함수의 본문을 보지 않아, 아직 초기화되지 않은 전역을 읽는 프로그램이 정의되지 않은 메모리를 읽었다(정수는 쓰레기 값, 관리형은 세그폴트). 검토한 셋(정적 검사, 전역마다 런타임 플래그, 초기화식의 사용자 함수 호출 금지) 가운데 정적 검사를 골랐다(`docs/decisions/project_global_init_order.md`).
@@ -379,6 +989,42 @@ Zig의 backward branch quota와 같은 생각이다: 반복과 호출만 세면 
 - 검사: 모든 본문의 sema 뒤에 `global_init.check`(`:187`)가 초기화 순서대로 각 초기화식에서 호출 그래프를 따라가, 자기보다 늦게 초기화되는 전역이나 자기 자신에 닿으면 오류. 간접 호출이 하나라도 있으면 "값으로 쓰인 적이 있는 함수 전부 + trait 구현 전부"로 번진다고 보는 보수적 근사다.
 
 이 검사는 "도달할 수 있음"을 보므로 오탐이 있고(`if false:` 안의 접근도 접근), 대처는 선언 순서다. Go가 패키지 안 변수 초기화를 의존성 순서로 재배열하는 것과 달리 Cyber는 재배열하지 않고 거부한다. 6.8절이 오류와 순서를 바꾼 통과를 보여 준다.
+
+#### 예제로 보기: 간접 호출의 보수적 근사
+
+초기화식이 실제로 부르는 것은 `one`뿐인데 `uses_b` 때문에 거부되는 프로그램이다.
+
+```cy
+-- x03_global_indirect.cy
+global a int = apply(one)
+global b int = 7
+
+fn one() -> int:
+    return 1
+
+fn uses_b() -> int:
+    return b
+
+fn apply(f fn() -> int) -> int:
+    return f()
+
+print(a)
+g := uses_b
+print(g())
+```
+
+```
+CompileError: The initializer of `a` can reach `uses_b`, which accesses the global `b`. `b` is initialized after `a`.
+
+x03_global_indirect.cy:2:16:
+global a int = apply(one)
+               ^~~~~~~~~~
+exit=1
+```
+
+`apply`의 본문에는 함수 값 호출 `f()`가 있어 `recordIndirectCall`이 표시를 남긴다. `check`는 그 표시를 만나면 `collectIndirectTargets`(`src/global_init.zig:170`)가 모은 함수 전부를 피호출자로 본다. `uses_b`는 `g := uses_b`에서 값으로 쓰였으므로 그 목록에 있고, 어느 함수 값이 어디로 흘렀는지는 따지지 않는다. 그 대입이 초기화보다 뒤에 실행된다는 사실도 보지 않는다.
+
+`b`의 선언을 `a` 앞으로 옮기기만 하면 통과해 `1`과 `7`을 찍는다(실행 확인). `one`은 어느 순서에서도 `b`를 읽지 않으므로 실행 결과에는 차이가 없고, 검사만 만족시킨다. 어떤 순서로도 풀리지 않는 경우(두 초기화식이 서로의 전역에 닿을 수 있는 경우)는 초기값을 상수로 두고 `main`에서 채워야 한다. 함수 값의 흐름을 추적하면 오탐이 줄지만, 무관해 보이는 줄 하나(`g := uses_b`)가 멀리 있는 초기화식의 오류를 만드는 지금의 성질은 그 정밀도를 포기한 대가다.
 
 ### 4.10 lazy function bodies (0.5.10에 들어옴)
 
@@ -1309,7 +1955,7 @@ forward_move.cy:18:12:
 
 ### Q1. Cyber의 sema를 "bidirectional type checker"라고 부르면 무엇이 틀리는가?
 
-A: 기대 타입을 내려보내는 통로(`Cstr.target_t`)와 check 모드에서만 타입이 정해지는 형태(`none`, `.name`, `{...}`, 추론 lambda, 정수 리터럴의 폭)는 있다. 그러나 모드가 값으로 존재하지 않고, 대부분의 형태는 기대 타입을 무시하고 합성한 뒤 `checkExprCstr`(`src/sema_expr.zig:951`) 한 곳에서 비교 · 변환한다. 이항 산술은 결과의 기대 타입을 피연산자로 전파하지도 않는다(`var h float = i / 2`가 3.0). 규칙 체계로서의 bidirectional typing이 아니라, 호출 지점의 국소 타입 인자 추론과 기대 타입 힌트로 이뤄진 넓은 뜻의 local type inference다. Pierce–Turner의 알고리즘과도 같지 않다: 제약을 모아 풀지 않고 왼쪽부터 묶으며, subtyping이 아니라 coercion 표를 쓴다.
+A: 기대 타입을 내려보내는 통로(`Cstr.target_t`)와 check 모드에서만 타입이 정해지는 형태(`none`, `.name`, `{...}`, 추론 lambda, 정수 리터럴의 폭)는 있다. 그러나 모드가 값으로 존재하지 않고, 대부분의 형태는 기대 타입을 무시하고 합성한 뒤 `checkExprCstr`(`src/sema_expr.zig:951`) 한 곳에서 비교 · 변환한다. 이항 산술은 결과의 기대 타입을 힌트로만 넘겨 숫자 리터럴만 그것을 따른다(`var h float = i / 2`는 3.0, `7 / 2`는 3.5). 규칙 체계로서의 bidirectional typing이 아니라, 호출 지점의 국소 타입 인자 추론과 기대 타입 힌트로 이뤄진 넓은 뜻의 local type inference다. Pierce–Turner의 알고리즘과도 같지 않다: 제약을 모아 풀지 않고 왼쪽부터 묶으며, subtyping이 아니라 coercion 표를 쓴다.
 
 ### Q2. 템플릿 인자 추론이 unification이 아니라는 것은 프로그램에서 어떻게 드러나는가?
 

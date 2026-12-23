@@ -212,3 +212,10 @@ Cyber 형태와, 오류가 고칠 길을 말하지 않을 때 그 첫 줄을 적
 ## `stderr_to_stdout().run()`
 
 `os.cmd(..).stderr_to_stdout().run()`이 stderr를 이 프로세스의 stdout으로 보낸다. 전에는 모든 시스템에서 stderr로 나갔다.
+
+## spawn 스레드를 기다리는 동안의 교착 (findings N-178)
+
+`f.await()`, `Future.wait_any`, `Fiber.wait_ready`, `scope`가 기다리는 동안 큐에 있는 다른 spawn 스레드를 그 자리에서 실행하던 것을 고쳤다.
+그 스레드가 기다리는 쪽이 뒤에 할 일(서버의 `accept`와 뒤에 할 `connect`)을 기다리면 영원히 멈췄다. 이제 `await`는 기다리는 그 스레드가
+아직 큐에 있을 때만 직접 실행하고, 나머지는 워커에게 맡기며 자기 CPU 자리를 내준다. 그래서 기다리는 스레드가 많으면 OS 스레드가
+전보다 많이 뜰 수 있다(CPU 수에 더해 256개까지). 그 한도를 다 쓰면 전처럼 기다리는 스레드가 큐의 스레드를 실행한다.

@@ -1032,7 +1032,7 @@ test "A spawned thread runs to its end when its future is dropped before it star
     C.vm_set_loader(vm, @ptrCast(&S.loader));
     var res: C.EvalResult = undefined;
     // Most of the 100 futures are dropped while their task is still queued. Fire and forget: each task still
-    // runs. `await` runs the queued tasks, so the loop ends on a machine without spare workers too.
+    // runs, on a worker: the pool has two at least, so the loop ends on a machine with one CPU too.
     try zt.eq(C.Success, C.vm_eval(vm,
         \\use mod
         \\fn job(n int) -> int:

@@ -60,6 +60,9 @@ pub const FutureSyncState = extern struct {
     /// which holds no reference. Written by the producer before `ended`.
     err_set: u8 = 0,
     err_val: u64 = 0,
+    /// The `worker.Task` of the thread while it waits in the queue of the pool, for `Pool.runTaskOf`. Protected by
+    /// `Pool.mutex`.
+    queued_task: ?*anyopaque = null,
     /// The position in `VM.shared_states`, for an O(1) removal. Protected by `VM.shared_state_mutex`.
     index: usize = 0,
     panic_msg_ptr: ?[*]const u8 = null,

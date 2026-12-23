@@ -1336,6 +1336,7 @@ fn test_modules(run: *Runner) void {
             // They wait on sockets of `net`.
             run.case("concurrency/spawn_back_to_back.cy");
             run.case("concurrency/spawn_blocking_pool.cy");
+            run.case("concurrency/await_queued_server.cy");
             // `os` on a worker thread.
             run.case("concurrency/spawn_errno.cy");
             run.case("concurrency/spawn_panic_cleanup.cy");

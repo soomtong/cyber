@@ -12,7 +12,7 @@ const TaskKind = enum(u8) {
 
 pub const Task = struct {
     kind: TaskKind,
-    node: std.SinglyLinkedList.Node,
+    node: std.DoublyLinkedList.Node,
     data: union {
         thread: struct {
             thread: *cy.Thread,
@@ -45,12 +45,15 @@ pub const Pool = struct {
     // Workers for the CPU: `active_workers - blocked_workers` that run code stay below this, and `workers` has room
     // for `MaxBlockedWorkers` more that wait in a blocking call (a socket, a sleep).
     cpu_workers: usize,
-    // Active workers between `enterBlocking` and `exitBlocking` (`c.blocking_begin()`, a socket of `net`).
+    // Active workers between `enterBlocking` and `exitBlocking` (`c.blocking_begin()`, a socket of `net`), or between
+    // `beginWait` and `endWait` (`await`).
     blocked_workers: usize,
     // Tasks in `task_queue`.
     queued_tasks: usize,
-    task_queue: std.SinglyLinkedList,
-    last_task_node: ?*std.SinglyLinkedList.Node,
+    task_queue: std.DoublyLinkedList,
+    // Threads that are not workers (the main thread) between `beginWait` and `endWait`. Each leaves its CPU to one more
+    // worker.
+    waiting_threads: usize,
     // Set by `deinit`. Workers that wake up exit instead of waiting again.
     shutdown: bool,
 
@@ -68,7 +71,7 @@ pub const Pool = struct {
             .blocked_workers = 0,
             .active_workers = 0,
             .queued_tasks = 0,
-            .last_task_node = null,
+            .waiting_threads = 0,
             .task_queue = .{},
             .num_workers = 0,
             .shutdown = false,
@@ -164,12 +167,23 @@ pub const Pool = struct {
         // A single-threaded target (wasm32) never spawns workers. Keeps `std.Thread.spawn` out of its analysis.
         if (comptime builtin.single_threaded) return error.Unsupported;
         // The CPU is taken: the task waits in the queue for a worker that ends a task or blocks.
-        if (self.active_workers - self.blocked_workers + self.queued_tasks >= self.cpu_workers) return;
+        if (self.active_workers - self.blocked_workers + self.queued_tasks >= self.cpu_workers + self.waiting_threads) return;
         // An idle worker takes one queued task: the task being added needs a worker of its own when the queued ones
         // already have all the idle workers. Otherwise a second `spawn` right after a first waits until a task ends,
         // which a task that waits on the main thread (a server) never does.
         if (self.active_workers + self.queued_tasks < self.num_workers) return;
         try self.startWorker();
+    }
+
+    /// A thread began to wait: one more worker starts when tasks wait in the queue, no idle worker can take them, and
+    /// fewer workers than CPUs run code.
+    // Assumes in critical section.
+    fn startWorkerForQueue(self: *Pool) !void {
+        const idle = self.num_workers - self.active_workers;
+        if (self.queued_tasks <= idle) return;
+        if (self.active_workers - self.blocked_workers >= self.cpu_workers + self.waiting_threads) return;
+        try self.startWorker();
+        self.cond.signal(stdx.io());
     }
 
     // Assumes in critical section.
@@ -194,7 +208,7 @@ pub const Pool = struct {
             self.mutex.lockUncancelable(stdx.io());
             defer self.mutex.unlock(stdx.io());
 
-            // Without a new worker the task still runs: on an idle worker, or in an `await`.
+            // Without a new worker the task still runs: on an idle worker, or in an `await` (`beginWait`).
             self.request_idle_worker() catch {};
 
             const task = try self.alloc.create(Task);
@@ -208,17 +222,13 @@ pub const Pool = struct {
                     .ret_size = @intCast(ret_size),
                 }},
             };
-            if (self.last_task_node) |last| {
-                last.insertAfter(&task.node);
-            } else {
-                self.task_queue.first = &task.node;
-            }
-            self.last_task_node = &task.node;
+            self.task_queue.append(&task.node);
+            sync_state.queued_task = task;
             self.queued_tasks += 1;
         }
 
         self.cond.signal(stdx.io());
-        // A thread that waits in `await` can run the task itself.
+        // A thread that waits can have to run the task itself (`beginWait`).
         self.notifyProgress();
         log.tracev("signal new thread task", .{});
     }
@@ -226,26 +236,83 @@ pub const Pool = struct {
     // Assumes in critical section.
     fn pop_task(self: *Pool) ?*Task {
         const node = self.task_queue.popFirst() orelse return null;
-        self.queued_tasks -= 1;
-        if (self.task_queue.first == null) {
-            // No more tasks in queue.
-            self.last_task_node = null;
-        }
-        return @fieldParentPtr("node", node);
+        const task: *Task = @fieldParentPtr("node", node);
+        self.tookTask(task);
+        return task;
     }
 
-    /// Whether a worker takes the queued tasks without the help of a waiting thread: one is idle, or the pool has
-    /// room to start one. A pool without workers (one CPU) or with all of them busy needs the help.
-    pub fn workersCanTake(self: *Pool) bool {
+    // Assumes in critical section.
+    fn tookTask(self: *Pool, task: *Task) void {
+        self.queued_tasks -= 1;
+        task.data.thread.fut_sync_state.queued_task = null;
+    }
+
+    /// Runs the task of `state` on the calling OS thread when no worker has taken it yet. For a thread that waits only
+    /// for this task: it would do nothing else until the task ends. Returns false when the task is not in the queue.
+    pub fn runTaskOf(self: *Pool, state: *cy.sync.FutureSyncState) bool {
         if (comptime builtin.single_threaded) return false;
         self.mutex.lockUncancelable(stdx.io());
-        defer self.mutex.unlock(stdx.io());
-        return self.num_workers > self.active_workers or self.num_workers < self.workers.len;
+        const task: *Task = @ptrCast(@alignCast(state.queued_task orelse {
+            self.mutex.unlock(stdx.io());
+            return false;
+        }));
+        self.task_queue.remove(&task.node);
+        self.tookTask(task);
+        self.mutex.unlock(stdx.io());
+        self.run_task(task);
+        return true;
     }
 
-    /// Runs one queued task on the calling OS thread. Called by a thread that waits in `await`
-    /// (a worker or the main thread) so a full pool can not deadlock on queued tasks.
-    /// Returns false when the queue was empty.
+    /// The calling thread is about to wait for other threads, until `endWait`. It does not run the queued tasks
+    /// itself: a task runs to its end before the wait looks again, and it can wait for what the calling thread does
+    /// next (a server whose client is the calling thread). The thread leaves its place for the CPU to a worker instead,
+    /// and one more starts when the queue needs it.
+    /// Returns false when no worker can take the queued tasks (the pool can not grow) and `can_help`: the thread does not
+    /// wait then, and runs one (`run_queued_task`), so that threads that wait on each other's queued tasks go on.
+    pub fn beginWait(self: *Pool, can_help: bool) bool {
+        if (comptime builtin.single_threaded) return true;
+        self.mutex.lockUncancelable(stdx.io());
+        defer self.mutex.unlock(stdx.io());
+        self.leaveCpu();
+        var can_start = self.num_workers < self.workers.len;
+        self.startWorkerForQueue() catch {
+            can_start = false;
+        };
+        if (!can_help or self.queued_tasks == 0 or self.num_workers > self.active_workers or can_start) return true;
+        self.takeCpu();
+        return false;
+    }
+
+    /// The wait of `beginWait` ended.
+    pub fn endWait(self: *Pool) void {
+        if (comptime builtin.single_threaded) return;
+        self.mutex.lockUncancelable(stdx.io());
+        defer self.mutex.unlock(stdx.io());
+        self.takeCpu();
+    }
+
+    // Assumes in critical section.
+    fn leaveCpu(self: *Pool) void {
+        if (current_pool != self) {
+            self.waiting_threads += 1;
+            return;
+        }
+        blocking_depth += 1;
+        if (blocking_depth == 1) self.blocked_workers += 1;
+    }
+
+    // Assumes in critical section.
+    fn takeCpu(self: *Pool) void {
+        if (current_pool != self) {
+            self.waiting_threads -= 1;
+            return;
+        }
+        blocking_depth -= 1;
+        if (blocking_depth == 0) self.blocked_workers -= 1;
+    }
+
+    /// Runs one queued task on the calling OS thread, for a wait that no worker can help (`beginWait`) and for
+    /// `wait_idle`, which waits for all of them. Returns false when the queue was empty.
     pub fn run_queued_task(self: *Pool) bool {
         if (comptime builtin.single_threaded) return false;
         self.mutex.lockUncancelable(stdx.io());
@@ -472,11 +539,7 @@ pub fn enterBlocking() void {
     pool.mutex.lockUncancelable(stdx.io());
     defer pool.mutex.unlock(stdx.io());
     pool.blocked_workers += 1;
-    const idle = pool.num_workers - pool.active_workers;
-    if (pool.queued_tasks > idle and pool.active_workers - pool.blocked_workers < pool.cpu_workers) {
-        pool.startWorker() catch return;
-        pool.cond.signal(stdx.io());
-    }
+    pool.startWorkerForQueue() catch {};
 }
 
 /// The blocking call of `enterBlocking` returned.

@@ -561,7 +561,7 @@ pub const ScopeQueue = struct {
     cancel_src: ?*cy.sync.FutureSyncState = null,
     /// The scope that runs the entry of a scope's thread (`@scope_link_cancel`): the state of the thread, for good
     /// (`cancel_src` is taken). A blocking call of a standard module in its fiber runs on the thread, as it did before
-    /// the entry ran in a fiber (`@offload_blocking`). Its waits see requests to stop as they come (`helpQueue`). The
+    /// the entry ran in a fiber (`@offload_blocking`). Its waits see requests to stop as they come (`waitForThreads`). The
     /// threads that the scopes of the thread start link to it (`FutureSyncState.parent`, `entryState`).
     entry_state: ?*cy.sync.FutureSyncState = null,
     prev: ?*ScopeQueue = null,

@@ -2074,10 +2074,11 @@ pub fn await_any(t: *cy.Thread) anyerror!C.Ret {
         for (futures) |future| {
             if (!future.completed and cy.fiber_wait.isTimer(t, future)) has_timer = true;
         }
-        if (!has_timer and !cy.fiber_wait.needsThread(t) and pool.run_queued_task()) {
-            continue;
-        }
-        cy.fiber_wait.waitProgress(t, epoch);
+        const can_help = !has_timer and !cy.fiber_wait.needsThread(t);
+        // Only when it is the one future: with more, another one can be done first, and the task can wait for what
+        // this thread does then.
+        if (can_help and futures.len == 1 and pool.runTaskOf(futures[0].shared_state.?)) continue;
+        waitForThreads(t, epoch, can_help);
     }
 }
 
@@ -2763,14 +2764,6 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             fiber.await_yielded = true;
             return vmc.RET_FIBER_AWAIT;
         }
-        // The root context waits. It runs queued thread tasks itself like `await` does, which also covers a
-        // pool without workers. Not while threads of a scope wait and a worker can take the tasks (`helpQueue`).
-        // Only for one fiber that waits, and not while fibers wait for timers or sockets: the task would hold the
-        // other fibers until it ends, such as a command of `os` that a fiber handed to the pool.
-        const responsive = t.scope_threads > 0;
-        if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and helpQueue(t, responsive)) {
-            continue;
-        }
         if (!has_shared) {
             const buf = awaitBuf(t);
             buf.list.clearRetainingCapacity();
@@ -2796,7 +2789,7 @@ pub fn fibers_wait(t: *cy.Thread) anyerror!C.Ret {
             ret.* = -1;
             return C.RetOk;
         }
-        waitProgressYielding(t, epoch, responsive);
+        waitForThreads(t, epoch, canHelp(t));
     }
 }
 
@@ -3090,7 +3083,7 @@ fn scope_next(t: *cy.Thread) callconv(.c) C.Ret {
 /// one: no fiber of the thread awaits a future.
 /// In a fiber, the fiber gives control back. It is woken when a fiber of the scope is put in the queue
 /// (`fiber_wait.wakeFiber`), and the call returns true when it is resumed. The root context waits like
-/// `Fiber.wait_ready`: it runs queued thread tasks, sleeps until the worker pool makes progress, or suspends the
+/// `Fiber.wait_ready`: it leaves queued thread tasks to the workers, sleeps until the worker pool makes progress, or suspends the
 /// eval (`CL_AWAIT`) when only the host can complete the futures.
 fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(bool);
@@ -3135,14 +3128,6 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
             return vmc.RET_FIBER_AWAIT;
         }
         const has_shared = t.shared_waits.items.len > 0 or t.scope_threads > 0;
-        // Threads of a scope wait here, or this is a scope's thread: the wait must see their errors and a request to
-        // stop as they come.
-        const responsive = t.scope_threads > 0 or q.entry_state != null or q.cancel_src != null;
-        // Only for one fiber that waits, and not while fibers wait for timers or sockets: the task would hold the
-        // other fibers until it ends, such as a command of `os` that a fiber handed to the pool.
-        if (has_shared and t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t) and helpQueue(t, responsive)) {
-            continue;
-        }
         if (!has_shared) {
             const buf = awaitBuf(t);
             buf.list.clearRetainingCapacity();
@@ -3167,29 +3152,30 @@ fn scope_wait(t: *cy.Thread) anyerror!C.Ret {
         if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
             return C.RetOk;
         }
-        waitProgressYielding(t, epoch, responsive);
+        waitForThreads(t, epoch, canHelp(t));
     }
 }
 
-/// `fiber_wait.waitProgress`. A wait that does not run queued tasks (`helpQueue`, `responsive`) leaves the place of a
-/// worker for the CPU to another one, which takes them.
-fn waitProgressYielding(t: *cy.Thread, epoch: u32, responsive: bool) void {
-    if (!responsive) return cy.fiber_wait.waitProgress(t, epoch);
-    cy.worker.enterBlocking();
-    defer cy.worker.exitBlocking();
+/// `fiber_wait.waitProgress` for a wait of the root context. The queued thread tasks are left to the workers
+/// (`Pool.beginWait`): a task that this thread ran would run to its end before the wait looks again, and it can wait for
+/// what this thread does next, or be a thread of the same scope that sleeps until it is cancelled. Only when no worker
+/// can take them, and with `can_help`, this thread runs one: errors and a cancel are seen late then, but the threads do
+/// not wait on each other forever.
+fn waitForThreads(t: *cy.Thread, epoch: u32, can_help: bool) void {
+    const pool = &t.c.vm.worker_pool;
+    if (!pool.beginWait(can_help)) {
+        _ = pool.run_queued_task();
+        return;
+    }
+    defer pool.endWait();
     cy.fiber_wait.waitProgress(t, epoch);
 }
 
-/// Runs a queued thread task on this thread, so that a full pool can not deadlock on queued tasks. A wait that must
-/// see errors and requests to stop of scope threads (`responsive`) leaves the tasks to the workers while one can take
-/// them: the task runs to its end before the wait looks again, and it can be a thread of the same scope that sleeps
-/// until it is cancelled. A worker that waits so leaves its place to another one (`waitProgressYielding`). When no
-/// worker can take them (no workers, or the pool can not grow), the wait helps: a cancel comes late then, but the
-/// threads do not wait on each other forever.
-fn helpQueue(t: *cy.Thread, responsive: bool) bool {
-    const pool = &t.c.vm.worker_pool;
-    if (responsive and pool.workersCanTake()) return false;
-    return pool.run_queued_task();
+/// Whether a wait for fibers can run a queued task when no worker can: only for one fiber that waits, and not while
+/// fibers wait for timers or sockets. The task would hold the other fibers until it ends, such as a command of `os`
+/// that a fiber handed to the pool.
+fn canHelp(t: *const cy.Thread) bool {
+    return t.waits.count() <= 1 and !cy.fiber_wait.needsThread(t);
 }
 
 /// Marks a fiber that was never resumed as cancelled. Returns whether it did.

@@ -6434,9 +6434,9 @@ Types that don't implement `Sendable` include:
 * Function unions. (Closures are not `Sendable`)
 
 ### Worker threads.
-Spawned threads run on a pool of operating system threads that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores. A spawned thread that no worker picks up stays queued, and a thread that waits in `await` runs the queued threads itself.
+Spawned threads run on a pool of operating system threads that belongs to the VM. A worker is started when a thread is spawned and no worker is idle, up to one less than the number of CPU cores. A spawned thread that no worker picks up stays queued. A thread that waits in `await` runs the thread it waits for itself when that one is still queued, and leaves the others to the workers.
 
-A worker that waits without the CPU, in a socket of `net`, an `http` request or `time.sleep`, does not count against the CPUs: while threads are queued another worker starts, up to 256 more than the CPUs, as Go starts a thread for a goroutine in a system call. So 64 threads that each wait on the network take about as long as one. A C function that waits (`#[extern]`) is marked the same way with `c.blocking_begin()` before the call and `c.blocking_end()` after it, on the same thread; on the main thread both do nothing.
+A worker that waits without the CPU, in a socket of `net`, an `http` request, `time.sleep` or for another thread (`await`, `Future.wait_any`, a `scope`), does not count against the CPUs: while threads are queued another worker starts, up to 256 more than the CPUs, as Go starts a thread for a goroutine in a system call. So 64 threads that each wait on the network take about as long as one. A C function that waits (`#[extern]`) is marked the same way with `c.blocking_begin()` before the call and `c.blocking_end()` after it, on the same thread; on the main thread both do nothing.
 
 The WebAssembly builds have no threads: `spawn` is not available there and stops the VM. Fibers, `scope` blocks and generators work on every target.
 
@@ -6494,7 +6494,28 @@ counts := spawn count({'a', 'b', 'a'}).await()
 print(counts['a'])    --> 2
 ```
 
-While a thread waits, it runs other spawned threads that are still queued, so waiting on nested `spawn` calls does not deadlock the worker pool.
+While a thread waits, its place for the CPU goes to another spawned thread, so waiting on nested `spawn` calls does not deadlock the [worker pool](#worker-threads). The waiting thread goes on as soon as the result is there, also when other spawned threads run on, such as a server that waits for what this thread does next:
+```cy
+use net
+
+fn serve(l net.Listener) -> !str:
+    conn := l.accept()!
+    return str(conn.read_all()!)
+
+fn quick() -> int:
+    return 1
+
+l := net.listen('127.0.0.1', 0)!
+port := l.port()
+first := spawn quick()
+server := spawn serve(move l)
+print(first.await())      --> 1
+conn := net.connect('127.0.0.1', port)!
+conn.write('hi')!
+conn.close()
+print(server.await()!)    --> hi
+```
+When more than 256 threads wait at the same time and no worker is left, a waiting thread runs queued threads itself. It goes on only after such a thread ended.
 
 If the spawned thread panicked, `await` panics with `Spawned thread panicked: <message>`. If the spawned thread was interrupted or ran out of fuel, the waiting thread is interrupted too.
 

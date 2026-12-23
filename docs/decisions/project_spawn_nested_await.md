@@ -1,6 +1,6 @@
 # spawn 스레드 안의 `await`와 스레드 panic 메시지 전달 (2026-11-08)
 
-상태: 구현됨(`56af553f`). 발견 이슈 F-07(07장 표의 8번 · 10번).
+상태: 구현됨(`56af553f`). 결정 2(큐의 작업을 직접 실행)는 2026-12-23에 바뀌었다(끝 절, N-178). 발견 이슈 F-07(07장 표의 8번 · 10번).
 
 ## 배경
 
@@ -67,3 +67,23 @@
 - (해결) `Future`를 await하지 않고 버리면 worker가 완료 값을 main 힙의 `FutureValue`에 쓰는 시점에 그 객체가 이미 해제됐을 수
   있었다. 2026-11-22: `project_spawn_result_ownership.md`. worker는 `FutureValue`도 부모 힙도 쓰지 않고, 버린 future는 상태 6으로
   표시해 나중에 끝나는 쪽이 spawn된 스레드를 해제한다.
+
+## 결정 2의 변경 (2026-12-23, N-178)
+
+기다리는 스레드가 큐의 아무 작업이나 직접 돌리면, 그 작업이 이 스레드가 `await` 뒤에 할 일을 기다릴 때 교착한다
+(`docs/study/repro/n178_await_runs_other_task.cy`). 돌리는 작업은 끝까지 가야 대기가 다시 상태를 보기 때문이다. CI의 Linux release
+시험이 `modules/http_proxy.cy`에서 1시간 넘게 멈춘 까닭으로 본다(로컬 Linux에서 같은 시험이 멈추는 것을 확인).
+
+- `await`는 기다리는 그 작업이 큐에 있을 때만 직접 돌린다(`Pool.runTaskOf`, 큐는 이중 연결 리스트, `FutureSyncState.queued_task`로
+  O(1)에 찾는다). 그 작업의 끝 말고는 기다리는 것이 없으니 새 의존이 생기지 않는다. `Future.wait_any`는 future가 하나일 때만
+  그렇게 한다. 둘 이상이면 다른 것이 먼저 끝날 수 있다.
+- 나머지는 워커에게 맡긴다(`Pool.beginWait` · `endWait`). 기다리는 워커는 블로킹 호출처럼 `blocked_workers`로 센다. 워커가 아닌
+  스레드(main)는 `waiting_threads`로 세어 워커 하나를 더 돌게 한다. 그래서 main이 돕지 않아도 CPU를 다 쓴다.
+- 워커를 더 띄울 수 없으면(`MaxBlockedWorkers` 256, 스레드 만들기 실패) 전처럼 큐의 작업을 하나 돌린다. 이때는 N-178 꼴의 교착이
+  남지만, 돕지 않으면 중첩 `await`가 확실히 교착한다.
+- 버린 안: 큐의 작업을 fiber처럼 멈출 수 있게 돌리기(스레드마다 힙 · 스택이 달라 대기 루프에서 두 스레드를 번갈아 돌려야 한다),
+  워커 수를 제한 없이 늘리기.
+- `scope` 스레드의 대기(`responsive`)가 이미 이 방식이라 `fibers_wait` · `scope_wait`의 갈래를 없애고 하나로 합쳤다(`waitForThreads`).
+- 비용(ReleaseSafe, M 시리즈 Mac, 3회씩): 중첩 spawn `fib(27)` 0.02 s로 같고 최대 메모리 67 → 34 MB, CPU 작업 200개 0.16 → 0.15 s,
+  작은 작업 3만 개 0.14 s로 같다.
+- 시험: `concurrency/await_queued_server.cy`(기다리는 자리마다, 그리고 한도를 넘긴 600개).

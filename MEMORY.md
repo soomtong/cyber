@@ -35,7 +35,7 @@
 ## 런타임 · 동시성
 
 - [코루틴](docs/decisions/project_coroutines.md) — 제너레이터, fiber, `CL_AWAIT`, 취소 · `scope`, `Future.wait_any`, Scope 준비 큐
-- [spawn 스레드의 await](docs/decisions/project_spawn_nested_await.md) — 기다리는 스레드가 큐 작업을 직접 돌림(F-07)
+- [spawn 스레드의 await](docs/decisions/project_spawn_nested_await.md) — 기다리는 그 작업만 직접 돌리고 나머지는 CPU 자리를 내주고 워커에게 맡김(F-07, N-178)
 - [spawn 결과 소유권](docs/decisions/project_spawn_result_ownership.md) — `@sendable` 규칙, 버린 future는 끝까지 돈다
 - [spawn과 전역](docs/decisions/project_spawn_globals.md) — 힙 값을 담은 전역은 main 것, spawn 스레드가 쓰면 panic(`global_addr`)
 - [scope의 스레드](docs/decisions/project_scope_spawn.md) — `s.spawn` 1단계(2026-12-20) 엄격 합류 · 빌림 거부, 2단계(2026-12-21) 협력 취소: 진입을 스레드 위 fiber로, 취소된 future의 `await`는 panic, 취소에 반응할 대기는 큐를 돕지 않음

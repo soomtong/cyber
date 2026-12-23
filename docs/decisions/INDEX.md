@@ -93,7 +93,7 @@
 
 - [coroutines](project_coroutines.md) — 코루틴: 옛 fiber API의 제거 경위와 현재 상태
 - [generator_take](project_generator_take.md) — 제너레이터의 `take`
-- [spawn_nested_await](project_spawn_nested_await.md) — spawn 스레드 안의 `await`와 스레드 panic 메시지 전달
+- [spawn_nested_await](project_spawn_nested_await.md) — spawn 스레드 안의 `await`(기다리는 작업만 직접 돌리고 나머지는 워커에게, N-178)와 스레드 panic 메시지 전달
 - [spawn_result_ownership](project_spawn_result_ownership.md) — spawn 결과의 전달과 Future 소유권
 - [spawn_globals](project_spawn_globals.md) — 힙 값을 담은 전역은 main 스레드의 것, spawn 스레드가 쓰면 panic(`global_addr`)
 - [scope_spawn](project_scope_spawn.md) [1단계 구현] — `scope` 블록의 스레드 `s.spawn`: 엄격 합류(스레드가 블록 밖으로 새지 않음), 취소는 2단계

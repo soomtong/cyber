@@ -1331,8 +1331,8 @@ pub fn futureDone(future: *const cy.heap.FutureValue) bool {
 }
 
 /// An `await` inside a fiber: whether it can go on. The fiber is suspended otherwise.
-/// It does not run queued thread tasks like the blocking wait does: the task would run to its end inside this
-/// fiber while the other fibers stand still. `Fiber.wait_ready` runs them when every fiber waits.
+/// It does not run its task when that is still queued, as the blocking wait does (`zAwait`): the task would run to its
+/// end inside this fiber while the other fibers stand still. The workers take it.
 fn zFiberSetOwner(fiber: *vmc.Fiber, owner: ?*vmc.Fiber) callconv(.c) void {
     cy.thread.setFiberOwner(fiber, owner);
 }
@@ -1380,10 +1380,10 @@ fn zAwait(t: *cy.Thread, fut_value_bits: u64) callconv(.c) vmc.ResultCode {
     if (future.shared_state) |shared_state| {
         // Block until the future is done. Stops for an interrupt, and when the spawned thread failed
         // (it panicked, was interrupted or ran out of fuel).
-        // A spawned thread awaits the same way. While it waits it runs queued thread tasks itself, so
-        // awaiting inside spawned threads can not exhaust the worker pool and deadlock: the task it waits
-        // for is either running on another worker or in the queue where it can pick it up.
-        // The main thread helps too, which also covers a pool without workers (one cpu).
+        // A spawned thread awaits the same way. The task it waits for is run here when it is still in the queue.
+        // Other queued tasks are left to the workers (`Pool.beginWait`): one can wait for what this thread does after
+        // the `await` (N-178). The place of the thread for the CPU goes to a worker meanwhile, so awaiting inside
+        // spawned threads can not exhaust the worker pool.
         const pool = &t.c.vm.worker_pool;
         while (true) {
             const epoch = pool.progressEpoch();
@@ -1411,10 +1411,13 @@ fn zAwait(t: *cy.Thread, fut_value_bits: u64) callconv(.c) vmc.ResultCode {
             if (@atomicLoad(u8, t.c.interrupt, .acquire) != 0) {
                 return vmc.RES_INTERRUPT;
             }
-            if (pool.run_queued_task()) {
+            if (pool.runTaskOf(shared_state)) continue;
+            if (!pool.beginWait(true)) {
+                _ = pool.run_queued_task();
                 continue;
             }
             pool.waitProgress(epoch);
+            pool.endWait();
         }
     } else {
         while (!future.completed) {

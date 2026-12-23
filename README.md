@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/soomtong/cyber/master/install.sh | 
   - Arch Linux User Repository (AUR): [cyber](https://aur.archlinux.org/packages/cyber-bin), [cyber(alternative)](https://aur.archlinux.org/packages/cyberscript)
 
 ### With a coding agent
-Cyber is young, so a coding agent knows little of it and guesses from Python or from older Cyber. Give it the guide that comes with `cyber`, which matches the version you run (`--skill` comes after 0.5.14; every version has `--for-agents`):
+Cyber is young, so a coding agent knows little of it and guesses from Python or from older Cyber. Give it the guide that comes with `cyber`, which matches the version you run (`--skill` needs 0.5.15 or later; every version has `--for-agents`):
 - As an agent skill, for agents that read `.claude/skills/` (Claude Code, opencode and others). The agent loads it when a task touches Cyber.
   ```sh
   mkdir -p .claude/skills && cyber doc --skill .claude/skills      # this project

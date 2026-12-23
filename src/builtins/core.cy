@@ -7671,3 +7671,9 @@ fn @fiber_sleep(ns int):
         return dump_str(&view[i], indent)
     #else:
         return dump_str(&val[i], indent)
+
+-- After a call that took the value of the place `what` out: `n` elements were put there meanwhile, which the value
+-- that moves back would replace.
+-fn @taken_check(n int, what str):
+    if n != 0:
+        panic("Cannot change `%{what}` while a call up the stack borrows it: the change would be lost. Change it after that call ends.")

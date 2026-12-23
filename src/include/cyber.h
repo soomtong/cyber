@@ -117,6 +117,12 @@ typedef struct CLSlice {
     uint64_t header;
 } CLSlice;
 
+// Type layout of a span (`[&]T`, `[&const]T`) at runtime. A span borrows its elements: it is not released.
+typedef struct CLSpan {
+    void* ptr;
+    uint64_t len;
+} CLSpan;
+
 // A host function is bound to a runtime function symbol declared with `#[bind]`.
 typedef CLRet (*CLHostFn)(CLThread* t);
 
@@ -1033,7 +1039,11 @@ uint64_t cl_thread_r64(CLThread* t);
 uint32_t cl_thread_r32(CLThread* t);
 uint16_t cl_thread_r16(CLThread* t);
 uint8_t cl_thread_byte(CLThread* t);
+// Reads a `[]T` parameter, which the host function owns and releases with `cl_slice_deinit`.
 CLSlice cl_thread_slice(CLThread* t);
+// Reads a `[&]T` or `[&const]T` parameter. The elements belong to the caller and are valid until the host function
+// returns. `ptr` can be null when `len` is 0.
+CLSpan cl_thread_span(CLThread* t);
 
 void cl_thread_release(CLThread* t, CLValue val);
 void cl_thread_retain(CLThread* t, CLValue val);

@@ -1019,6 +1019,10 @@ pub const GlobalTake = struct {
     rec: *ast.Node,
     /// Whether the value of the place moved into `local` (`finishGlobalTake`).
     done: bool = false,
+    /// The mark of the place while the call runs code of the program (`sema_alias.markTaken`).
+    mark: ?sema.LocalId = null,
+    /// The call can run code of the program, and the place is not marked: it is checked after the call.
+    check: bool = false,
 };
 
 pub fn isIdentChar(ch: u8) bool {
@@ -1204,7 +1208,8 @@ pub fn seqPushTakeArg(c: *cy.Chunk, slot: **ir.Expr, node: *ast.Node) !void {
 /// `args` and `nodes` are the arguments after the receiver. An argument that can not be held in a local (a borrow,
 /// a place of a managed value) is evaluated inside the call, where the place is empty: it is an error for it to read
 /// the place.
-pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *ast.Node) !void {
+/// `script`: the call can run code of the program, which could change the place while it is empty (N-149).
+pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *ast.Node, script: bool) !void {
     var take = c.global_take orelse return;
     if (take.done) return;
     const node = take.rec;
@@ -1233,6 +1238,12 @@ pub fn finishGlobalTake(c: *cy.Chunk, args: []const *ir.Expr, nodes: []const *as
         .right = (try sema_expr.semaLocal(c, swap.id, node)).ir,
     });
     c.varStack.items[swap.id].type = .dead;
+    if (script) {
+        // A mark of a place in the memory of another value (`G[k]`) would mark all of that value, which the call can
+        // change.
+        if (!take.through_call) take.mark = try cy.sema_alias.markTaken(c, take.place.ir, node);
+        take.check = take.mark == null;
+    }
     take.done = true;
     c.global_take = take;
 
@@ -1328,6 +1339,7 @@ pub fn restoreGlobal(c: *cy.Chunk, take: GlobalTake, res: sema.ExprResult, node:
         }
         out = try sema_expr.semaLocal(c, tmp.id, node);
     }
+    if (take.check) try checkTakenEmpty(c, take, node);
     // Destruct the empty value, then move the taken value back.
     const read = try c.ir.newExpr(.deref, take.type, node, .{ .expr = try takeAddr(c, take, node) });
     const cur = try sema_local.declareHiddenLocal(c, "_temp", take.type, sema.ExprResult.init(read, take.type), node);
@@ -1336,5 +1348,32 @@ pub fn restoreGlobal(c: *cy.Chunk, take: GlobalTake, res: sema.ExprResult, node:
     const taken = try sema_expr.semaLocal(c, take.local, node);
     _ = try c.ir.pushStmt(.set_deref, node, .{ .ptr = try takeAddr(c, take, node), .right = taken.ir });
     c.varStack.items[take.local].type = .dead;
+    if (take.mark) |id| {
+        if (c.varStack.items[id].type == .local) {
+            try sema_local.semaDestructLocal(c, &c.varStack.items[id], node);
+            c.varStack.items[id].type = .dead;
+        }
+    }
     return out;
+}
+
+/// Panics when the place that `take` left empty holds elements after the call: they would be lost. Only for a builtin
+/// list or map: a `len` of a type of the program can mean something else.
+fn checkTakenEmpty(c: *cy.Chunk, take: GlobalTake, node: *ast.Node) !void {
+    if (!take.type.sym().head.getRootChunk().is_builtin) return;
+    const sym = (try c.accessResolvedSym(take.type, "len", node)) orelse (try c.accessResolvedSym(take.type, "size", node)) orelse return;
+    if (sym.type != .func) return;
+    const place = try c.ir.newExpr(.deref, take.type, node, .{ .expr = try takeAddr(c, take, node) });
+    var rec = sema.ExprResult.init(place, take.type);
+    rec.addressable = true;
+    const borrow_t = try sema.getBorrowType(c, take.type);
+    const arg = try sema_expr.semaAddressOf(c, rec, borrow_t, node);
+    const n = try cy.sema_call.semaCallFuncSym1(c, sym.cast(.func), node, arg, node);
+    if (n.type.id() != bt.I64) return;
+    const what = try cy.sema_lit.semaString(c, c.nodeString(take.rec), node);
+    const args = try c.ir.allocArray(*ir.Expr, 2);
+    args[0] = n.ir;
+    args[1] = what.ir;
+    const call = try cy.sema_call.sema_call_ir(c, c.sema.taken_check_fn, args, node);
+    _ = try c.ir.pushStmt(.discard, node, .{ .expr = call.ir });
 }

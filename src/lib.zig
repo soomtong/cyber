@@ -212,6 +212,10 @@ export fn cl_thread_slice(t: *cy.Thread) cy.heap.Slice {
     return t.param(cy.heap.Slice);
 }
 
+export fn cl_thread_span(t: *cy.Thread) cy.heap.Span {
+    return t.param(cy.heap.Span);
+}
+
 export fn cl_thread_str(t: *cy.Thread) cy.heap.Str {
     return t.param(cy.heap.Str);
 }

@@ -338,6 +338,8 @@ pub const Tokenizer = struct {
                 if (state.stateT == .stringt_expr) {
                     var next = state;
                     next.open_braces += 1;
+                    // The whitespace was before this brace, not before the next token (N-156).
+                    next.after_whitespace = false;
                     return next;
                 }
             },
@@ -345,6 +347,7 @@ pub const Tokenizer = struct {
                 try t.pushToken(.right_brace, start);
                 if (state.stateT == .stringt_expr) {
                     var next = state;
+                    next.after_whitespace = false;
                     if (state.open_braces == 0) {
                         next.stateT = .stringt_part;
                     } else {

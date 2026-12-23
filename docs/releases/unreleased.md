@@ -36,6 +36,31 @@ borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인�
   읽었다. 이제 부르는 쪽이 객체를 붙잡아 맞는 값을 낸다.
 - `for d.its()[swap(&&d)..] |x|`처럼 뒤 인덱스가 지역을 배타로 빌리는 것, 다른 참조 뒤의 빌림 반환(`return self.h.res()!`)도 컴파일 오류다.
 
+빌림을 반환하는 함수를 함수 값으로 부르면(`g := go`, `g(d)`) 컴파일 오류다(finding N-169). 'A call of a function value can not return a
+borrow: the result is not tied to an argument. Call the function by its name.' 결과가 어느 인자에도 묶이지 않아 빌린 값을 바꾸거나 옮기거나 해제한 뒤에도 읽을 수
+있었다. 직접 적은 함수 타입(`fn(&int) -> &int`)에는 전부터 있던 규칙이다. 함수 이름이나 `use g = go`로 부른다.
+
+`r := &h.xs[idx(^T{id=1})]`의 임시 `^T`는 `r`이 빌린 자리가 검사되기 전에 해제됐다. 그 `@deinit`이 다른 이름으로 `h.xs`를 바꾸면 `r`이 해제된 메모리를
+읽었다(finding N-148). 이제 'Cannot change `g.xs` while a local borrows `h.xs[idx(^T{id=1})]`, ...' panic이다. `if` · `switch` 식의 갈래 안에 있는 그런
+임시는 컴파일 오류다('..., and a temporary `^T` of this statement is released before the local that keeps the borrow is checked: ...'). 임시를 먼저 지역에 담는다.
+
+`scope h ^H` 함수가 빌림을 반환할 때(`return &h.xs[t.n]`) 지역이나 임시의 `@deinit`이 `h.xs`를 바꾸면 부른 쪽이 해제된 메모리를 읽었다(finding N-170). 이제 같은
+panic이다. 같은 `return`의 뒤 호출이 빌린 자리를 바꿀 수 있으면(`return P{p=&h.xs[0], k=f(h)}`) 컴파일 오류다('..., and a later call, change or release of
+a temporary in this `return` could change the place before the caller gets the borrow. ...'). `f(h)`를 앞 문장에서 계산한다.
+
+지역에 담은 빌림도 더 따라간다. span의 원소(`r := &s[1]`), 분기 안의 리터럴(`w := if (c) W{p=h.at(1)} else W{p=h.at(2)}`), 옵션 변환(`?W(W{p=r})`), 빌림을 담은 벡터의 복사
+순회(`for v |x|: last = x`)로 만든 빌림이 표시가 끝난 뒤까지 남으면 해제된 메모리를 읽었다. 이제 자리를 바꿀 때 panic하거나 블록 밖 지역에 담을 때 컴파일 오류다.
+
+## 전역에서 꺼낸 값을 호출 중에 바꾸기 (finding N-149)
+
+전역이나 람다가 잡은 참조의 맵 · 리스트를 제자리에서 바꾸는 호출(`g.m.get_or_put(k, v)`, `G.clear()`) 중에 `hash` · `==` · `@deinit`이 같은 자리를
+바꾸면 그 변경이 조용히 사라졌다. 이제 'Cannot change `g.m` while a call or a loop up the stack borrows it: ...' panic이다. 다른 컨테이너 속
+자리(`G[k].clear()`)는 호출이 끝날 때 '... the change would be lost. ...'로 panic한다. 읽으면 전처럼 빈 값을 본다.
+
+## fiber 여럿의 시작 (finding N-144)
+
+`scope`에서 fiber N개를 시작하고 각자 `time.sleep`하면 시작 시간이 N의 제곱으로 늘었다(0.5.13의 회귀). 4000개가 약 1.3초에서 53 ms가 됐다.
+
 ## 숫자 리터럴만의 식 (findings N-150 ~ N-152)
 
 `7 / 2`가 자리에 따라 3이나 3.5가 됐다. 항이나 overload 선언의 순서를 바꾸거나 `const`에 담으면 오류 없이 값이 달라졌다. 이제 숫자
@@ -61,8 +86,20 @@ borrows the object of `d`, which it takes as a trait object, ...'). `scope` 인�
 - `const`는 변수 · 상수가 섞인 식에서도 런타임과 같은 타입과 값을 낸다.
 - `f32`의 `**`가 1.0이나 0.0을 내던 것을 고쳤다. `2.5 ** 2`는 6.25다.
 
+## C API와 진단 (findings N-153 ~ N-156)
+
+- `cyber.h`에 `[&]T` · `[&const]T` 매개변수를 읽는 `CLSpan`과 `cl_thread_span`이 생겼다. `cl_thread_slice`로 읽으면 segfault했다. span은
+  빌린 것이라 놓지 않는다.
+- 호스트 함수가 `str` 매개변수를 놓지 않으면 'Reference cycle: ...' 대신 'Memory leak: 1 heap object is still alive after the program ended:
+  `StrBuffer` x1. No cycle of `^T` references keeps it alive. A host function did not release a value that it owns, ...'라고 한다.
+- `'%{a } %{xs[0]}'`처럼 보간의 `}` 앞에 공백이 있으면 뒤 보간의 인덱스가 ParseError였다. 이제 된다.
+- `m.get(w) + 1`의 오류가 기본값을 괄호로 적으라고 한다: '... or give a default in parentheses: `(x ?else y)`.' 괄호 없이 `m.get(w) ?else 0 + 1`로 적으면
+  `+ 1`이 기본값에 붙는다. `!else`의 문구도 같다. `not x`의
+  문구는 `?bool` · `!bool`일 때만 기본값을 권한다.
+
 ## 언어 서버
 
+- 문장 뒤에 토큰이 남거나(`z := x 1`) 더 깊은 줄이 이어지는 구문 오류 뒤에 그 함수의 나머지 줄도 진단한다(finding N-157).
 - `textDocument/rename`이 새 이름이 다른 이름과 겹치는지 보지 않았다. 안쪽 블록의 `b`를 바깥 지역 `t`로 바꾸면 `t := 10`이
   바깥 `t`를 가려 `return t + b`가 진단 없이 `return t + t`가 됐다. 지역을 매개변수 이름으로, 함수를 같은 시그니처의 다른 함수
   이름으로 바꾸는 것도 받아들였다(이쪽은 다음 검사에서 컴파일 오류). 이제 바꾼 소스를 다시 컴파일해 컴파일러가 찾는 쓰임이

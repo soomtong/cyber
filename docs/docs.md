@@ -1949,7 +1949,10 @@ print(log.pop().?)      --> !
   method takes `g` out while it runs, so this argument can not read `g`. Read it into a local first.' Another field of
   the same global is fine: `st.xs.append(st.ys)`.
 - Code that runs inside the method and reads the global by its name sees the empty list. The methods of `Slice` and
-  `Array` do not, but a `@deinit` of an element type that reads the global would.
+  `Array` do not, but a `@deinit` of an element type, or the `hash` or `==` of a map key, that reads the global would.
+  Any change that such code makes to the place panics, since it could be lost: 'Cannot change `g` while a call or a loop
+  up the stack borrows it: ...'. For a built-in list or map inside another one (`G[k].clear()`) the panic comes when the
+  method returns, and only if the place holds elements then: '... the change would be lost. ...'.
 - Only a type with an empty value (`[]T`, `Array[T]`) can be taken.
 
 A global value that owns no memory (an `int`, a struct of numbers) is lent by `&&` without a take: `G.inc()` and
@@ -5526,7 +5529,7 @@ The caller checks that target also when the reference is lent through a borrow (
 
 A method of a trait object (`d.fst()` of `d ^Dyn[Fst]`) that returns a borrow borrows the object behind the reference, whose type and size are not known to check it. Its result can be used in the same expression (`print(d.fst().*)`), but a local or a call that can change the object can not keep it: 'A method of the trait object `d` returns a borrow, which a local or a call that can change the object can not keep: the object behind the reference can not be checked while the borrow lives. Read the value in the same expression (`print(d.fst().*)`), or call the method on the concrete type.' The same holds for an element of a span that such a method returns (`r := &d.items()[0]`) and for the result converted to an option (`?&str(d.fst())`). A loop over such a span (`for d.items() |x|:`, `for ds[i].items()[1..] |x|:`) is checked while it runs, like one over the span of a concrete type: a change of the object in the body through another reference is the panic 'Cannot change `h.xs` while a call or a loop up the stack borrows `d`, which shares its memory: ...'. The loop holds the object, so the body can give `d` a new one. Every method called on a `^Dyn[T]` marks the object like this while it runs, and to the end of the statement when it returns a borrow (`d.items()[change(h)]`); an argument that changes the object (`d.put(grow(h))`) runs before that. A `scope` function can not return a borrow of the object of a `^Dyn[T]` field or local (`return self.d.items()`), as with a `^T`. The borrow that a `scope` function returns for a `^Dyn[T]` argument (`go(d)`) can not be kept either: 'A `scope` call borrows the object of `d`, which it takes as a trait object, ...'. On a concrete type, the element (`r := &h.items()[0]`) or the option keeps `h` borrowed like the result itself. So do a place read through the result (`r := &h.fst().*`, `r := &h.efst().name`), a `scope` call on an element of the span (`s := h.elems()[0].tags.span()`), and these borrows given by a branch of an `if` or `switch` expression or of `?else` (`r := if (c) &h.items()[0] else &h.items()[1]`).
 
-Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (`&T`, `?&T`, `!&T`, a struct with a borrow member): a lambda has no `scope` parameter, and a call of a function value does not tie its result to an argument. `fn(n int) -> &int: return &n` is the compile error 'A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.', and so is a lambda whose inferred return type is a borrow (`fn(n int) => &n`). A function type `fn(&int) -> &int` is 'A function type can not return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.'
+Only a named function returns a borrow. A lambda and a function type can not return a borrow or a borrow container (`&T`, `?&T`, `!&T`, a struct with a borrow member): a lambda has no `scope` parameter, and a call of a function value does not tie its result to an argument. `fn(n int) -> &int: return &n` is the compile error 'A lambda can not return a borrow (`&int`). Declare a named function with a `scope` parameter and a `scope` return type.', and so is a lambda whose inferred return type is a borrow (`fn(n int) => &n`). A function type `fn(&int) -> &int` is 'A function type can not return a borrow. Only a named function with a `scope` parameter and a `scope` return type can.' A function that returns a borrow can be a value (`g := first`), but calling it through the value (`g(&xs)`, `fs[0](&xs)`, or in a generic function that got it) is 'A call of a function value can not return a borrow: the result is not tied to an argument. Call the function by its name.' A `use g = first` alias is a name.
 
 Any type that contains a borrow member becomes a borrow container and requires the `scope` binding:
 ```cy
@@ -5739,6 +5742,11 @@ for h.xs |x|:
   ```
   The message is 'Cannot change `h2.xs` while a local borrows `h.xs[0]`, which shares its memory: the borrow would point
   to freed memory. Change it after the last use of that local.' After `print(r.len())`, `h2.xs = {'zz'}` works.
+  - The temporaries of the statement are released after the record is made, so a `@deinit` of one that changes the place
+    (`r := &h.xs[idx(^T{id=1})]`) panics too. In a branch of an `if` or `switch` expression such a temporary is a
+    compile error: keep it in a local first.
+  - A `return` of a borrow (`return &h.xs[t.n]` of `scope h ^H`) records the place while the function releases its locals.
+    A later call in the same `return` that could change the place (`return P{p=&h.xs[0], k=f(h)}`) is a compile error.
   - The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
     `if c: r = &h.xs[1]` with `r` declared before the `if` is the compile error '`r` would keep a borrow of a place behind
     a reference past this block, which checks the place only while the block runs. Declare a new local in this block
@@ -5815,6 +5823,9 @@ a.next = b
   exits with status 1.
 - The check counts the objects on the heap once at the end. It costs nothing while the program runs, and it does not say
   where the cycle was made: look for a `^T` field that points back to an owner.
+- When only strings or the buffers of lists are left, the message is 'Memory leak: 1 heap object is still alive after the
+  program ended: `StrBuffer` x1. ...'. A host function did not release a value that it owns, such as a `str` parameter
+  (`cl_str_deinit`), or a list or a closure holds itself.
 - A spawned thread is checked after its result is destructed. `await` on its `Future` panics with 'Spawned thread
   panicked: Reference cycle: ... after the thread ended: ...'. When the `Future` is dropped without `await`, the cycle is
   freed without a report.

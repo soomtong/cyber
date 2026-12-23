@@ -789,6 +789,37 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_scope_call_valid.cy");
     run.case("memory/alias_loop_scope_trait_held.cy");
     run.case("memory/alias_loop_scope_trait_method_held.cy");
+    run.case("memory/func_value_borrow_result_error.cy");
+    run.case("memory/func_value_borrow_result_elem_error.cy");
+    run.case("memory/func_value_borrow_result_generic_error.cy");
+    run.case("memory/func_value_borrow_result_method_error.cy");
+    run.case("memory/func_value_borrow_result_valid.cy");
+    run.case("memory/alias_local_temp_deinit_panic.cy");
+    run.case("memory/alias_local_temp_deinit_assign_panic.cy");
+    run.case("memory/alias_local_temp_deinit_branch_error.cy");
+    run.case("memory/alias_local_temp_deinit_valid.cy");
+    run.case("memory/alias_local_temp_ref_deinit_panic.cy");
+    run.case("memory/alias_loop_branch_temp_deinit_error.cy");
+    run.case("memory/alias_return_deinit_panic.cy");
+    run.case("memory/alias_return_local_deinit_panic.cy");
+    run.case("memory/alias_return_later_change_error.cy");
+    run.case("memory/alias_return_deinit_valid.cy");
+    run.case("memory/alias_return_own_object_valid.cy");
+    run.case("memory/alias_return_slice_deinit_panic.cy");
+    run.case("memory/alias_return_span_elem_deinit_panic.cy");
+    run.case("memory/alias_return_moved_deinit_panic.cy");
+    run.case("memory/alias_return_trait_lit_deinit_panic.cy");
+    run.case("memory/alias_return_trait_branch_deinit_panic.cy");
+    run.case("memory/alias_return_span_branch_deinit_panic.cy");
+    run.case("memory/alias_return_loop_copy_deinit_panic.cy");
+    run.case("memory/alias_return_branch_lit_deinit_panic.cy");
+    run.case("memory/alias_hold_copied_value_valid.cy");
+    run.case("memory/global_take_user_type_len.cy");
+    run.case("memory/global_take_hook_change_panic.cy");
+    run.case("memory/global_take_hook_read.cy");
+    run.case("memory/global_take_elem_change_panic.cy");
+    run.case("syntax/interp_space_bracket.cy");
+    run.case("core/option_default_hint_error.cy");
     run.case("memory/alias_branch_field_later_index_error.cy");
     run.case("memory/scope_return_local_elem_behind_ref_error.cy");
     run.case("memory/scope_return_trait_elem_error.cy");
@@ -1471,6 +1502,8 @@ fn test_concurrency(run: *Runner) void {
     run.case("concurrency/spawn_method_entry_error.cy");
     run.case("concurrency/spawn_borrow_param_error.cy");
     run.case("concurrency/scope_spawn_borrow_error.cy");
+    run.case("concurrency/scope_nested_borrow_stack_grow.cy");
+    run.case("concurrency/scope_return_borrow_cancel.cy");
     run.case("concurrency/spawn_closure_error.cy");
 }
 

@@ -2864,8 +2864,14 @@ pub fn semaUnExpr(c: *cy.Chunk, unary: *ast.Unary, expr: sema.Cstr) !sema.ExprRe
                 const type_name = try c.sema.allocTypeName(child.type);
                 defer c.alloc.free(type_name);
                 const hint: []const u8 = switch (child.type.kind()) {
-                    .option => " For an option, compare with `none` (`x == none`), unwrap it with `if x |v|:`, or give a default with `?else`.",
-                    .result => " Unwrap the result with `!` first, or handle the error with `!else` or `try`.",
+                    .option => if (child.type.cast(.option).child_t.id() == bt.Bool)
+                        " For an option, compare with `none` (`x == none`), unwrap it with `if x |v|:`, or give a default in parentheses: `not (x ?else y)`."
+                    else
+                        " For an option, compare with `none` (`x == none`) or unwrap it with `if x |v|:`.",
+                    .result => if (child.type.cast(.result).child_t.id() == bt.Bool)
+                        " Unwrap the result with `!` first, or handle the error with `not (x !else y)` or `try`."
+                    else
+                        " Unwrap the result with `!` first, or handle the error with `!else` or `try`.",
                     else => "",
                 };
                 return c.reportErrorFmt("`not` takes a `bool`. Found `{}`.{}", &.{v(type_name), v(hint)}, node);

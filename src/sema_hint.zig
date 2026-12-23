@@ -73,10 +73,10 @@ pub fn suggestMember(c: *cy.Chunk, rec_t: *cy.Type, name: []const u8, node: *ast
     if (name.len == 0 or name.len > 64) return "";
 
     if (base_t.kind() == .result and try hasMember(c, base_t.cast(.result).child_t, name, node)) {
-        return " Unwrap it with `!` first, or handle the error with `!else` or `try`.";
+        return " Unwrap it with `!` first, or handle the error with `(x !else y)` or `try`.";
     }
     if (base_t.kind() == .option and try hasMember(c, base_t.cast(.option).child_t, name, node)) {
-        return " Unwrap it with `.?` first, or give a default with `?else`.";
+        return " Unwrap it with `.?` first, or give a default in parentheses: `(x ?else y)`.";
     }
     if (base_t.id() == bt.Str and std.mem.eql(u8, name, "join")) {
         return " `join` is a method of a list: `xs.join(sep)`.";

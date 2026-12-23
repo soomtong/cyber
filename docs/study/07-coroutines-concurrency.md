@@ -522,7 +522,7 @@ exit=0
 
 fiber 스택이 512 B에서 시작하므로 자주 옮겨진다. 옮겨질 때 그 스택 안을 가리키는 borrow를 고치는 일이 06장의 포인터 레이아웃 표(`get_ptr_layout`, `thread.zig:285`)다. fiber가 추가한 어려움은 "다른 스택의 프레임이 이 스택을 borrow하고 있을 수 있다"는 것이다. `scope` 블록의 fiber가 블록 밖 값을 borrow하기 때문이다. `growStackPrecise`(`thread.zig:1499`)는 자기 프레임을 고친 뒤 `Thread.patchFiberPtrs`(`thread.zig:1475`)로 스레드의 모든 멈춘 fiber의 프레임을 걸어 옮겨진 범위를 가리키는 레지스터를 고친다. 실행 중인 사슬은 걷지 않는다. borrow를 가진 fiber는 borrow를 내준 프레임의 `Scope`를 통해서만 resume되므로, borrow를 내준 스택이 실행 중일 때 borrow한 fiber는 멈춰 있다는 논증이다(`project_coroutines.md` "범위 안 borrow 구현"). 이 영역의 결함(F-156 ~ F-159)이 0.4.13에 고쳐졌고, 0.5.13이 둘을 더 닫았다: 프레임이 새 fiber 스택보다 큰 진입 함수(큰 구조체 인자)의 첫 `resume`이 VM을 죽이던 것(N-100), `spawn` 인자 · 결과가 새 스레드의 첫 스택보다 클 때 스택 끝을 넘겨 쓰던 것(N-114). 둘은 릴리스 노트의 기록 인용이다.
 
-모든 멈춘 fiber를 걷는다는 것은 비용이기도 하다. 스택이 한 번 옮겨질 때의 일이 그 스레드의 멈춘 fiber 수에 비례하므로, fiber N개가 각자 한 번씩 스택을 키우면 N²이다. 0.5.13에서는 fiber 안의 `time.sleep` 한 번이 새 fiber의 64칸 스택을 넘겨, 자는 fiber 2000개의 시작이 0.5.10의 52 ms에서 약 0.9 s로 늘었다(실험 6.18, 이 판에서 찾은 성능 회귀 N-144).
+모든 멈춘 fiber를 걷는다는 것은 비용이기도 하다. 스택이 한 번 옮겨질 때의 일이 그 스레드의 멈춘 fiber 수에 비례하므로, fiber N개가 각자 한 번씩 스택을 키우면 N²이다. 0.5.13에서는 fiber 안의 `time.sleep` 한 번이 새 fiber의 64칸 스택을 넘겨, 자는 fiber 2000개의 시작이 0.5.10의 52 ms에서 약 0.9 s로 늘었다(실험 6.18, 이 판에서 찾은 성능 회귀 N-144). 0.5.14 뒤에는 다른 fiber를 시작한 적이 없는 스택(`Fiber.has_started`)이 옮겨지면 걷지 않는다. 스택의 borrow는 그 스택에서 시작한 fiber의 인자로만 밖에 나가기 때문이다. 자는 fiber는 다시 N과 무관하게 약 52 ms다.
 
 ### 4.4 `Future`와 colorless `await`
 

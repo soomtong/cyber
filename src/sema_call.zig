@@ -646,6 +646,24 @@ pub fn instanceRunsScript(func: *cy.Func) bool {
     return false;
 }
 
+/// Whether `func` is a function of a builtin module, and no type argument of it or of the types around it can carry code
+/// of the program.
+pub fn builtinInstanceRunsNone(c: *cy.Chunk, func: *cy.Func) bool {
+    const decl = func.decl orelse return false;
+    if (func.type == .userLambda or !c.compiler.chunks.items[decl.src()].is_builtin or funcRunsScript(func)) return false;
+    var path: TypePath = .{};
+    if (func.instance) |inst| {
+        if (instanceArgsRunScript(inst, &path)) return false;
+    }
+    var cur: ?*cy.Sym = func.parent;
+    while (cur) |sym| : (cur = sym.parent) {
+        if (sym.type == .chunk) return true;
+        const inst = sym.instance() orelse continue;
+        if (instanceArgsRunScript(inst, &path)) return false;
+    }
+    return true;
+}
+
 /// Whether `func` finds an entry of a map and returns a borrow of it, and can run code of the program for that: the
 /// `hash` and `==` of the key, the functions of a `HashMap`, and the `@deinit` of the key or of a value that is not put.
 /// Its receiver gets marks that hold only while the map looks for the entry (`sema_alias.markMapEntry`, N-142).
@@ -1019,7 +1037,20 @@ pub fn semaCallValue(c: *cy.Chunk, callee_: sema.ExprResult, callee_n: *ast.Node
     }
 }
 
+/// The result of a function value is not tied to an argument, so nothing would check a borrow in it: the borrowed value
+/// could be freed while the result lives (N-169). A function type that is written out can not return one either
+/// (`sema_type.resolveFuncType`), but the type of `g := go` is inferred from the function.
+fn checkFuncValueRet(c: *cy.Chunk, sig: *sema.FuncSig, node: *ast.Node) !void {
+    if (!sig.ret.info.borrow_only) return;
+    const what: []const u8 = switch (sig.ret.kind()) {
+        .borrow, .ex_borrow, .borrow_trait => "a borrow",
+        else => "a borrow container",
+    };
+    return c.reportErrorFmt("A call of a function value can not return {}: the result is not tied to an argument. Call the function by its name.", &.{v(what)}, node);
+}
+
 pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
+    try checkFuncValueRet(c, sig, node);
     const ir_args = try c.ir.allocArray(*ir.Expr, args.len);
     var match_err: sema_func.FuncMatchError = undefined;
     // The callee is evaluated before a statement that an argument adds (`seqFlush`).
@@ -1046,6 +1077,7 @@ pub fn semaCallPtr(c: *cy.Chunk, func_: sema.ExprResult, sig: *sema.FuncSig, arg
 }
 
 pub fn semaCallUnion(c: *cy.Chunk, func: sema.ExprResult, func_n: *ast.Node, sig: *sema.FuncSig, args: []*ast.Node, node: *ast.Node) !sema.ExprResult {
+    try checkFuncValueRet(c, sig, node);
     var managed = try sema_move.semaManage(c, func, func_n);
     const root: CalleeRoot = if (!managed.owned) calleeRoot(managed.ir) else .stable;
     if (root == .changeable) managed = try holdCallee(c, managed, func_n);

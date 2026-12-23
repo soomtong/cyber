@@ -480,8 +480,89 @@ test "Every syntax error gets a diagnostic." {
     try t.expectEqual(@as(i64, 0), get(blank[0], &.{ "range", "start", "line" }).?.integer);
     try t.expectEqual(@as(i64, 3), get(blank[1], &.{ "range", "start", "line" }).?.integer);
 
-    // Fixing them brings the errors of the checks after parsing.
+    // Tokens after a statement, or a line indented deeper, do not end the body: the errors after them are found (N-157).
     try s.change(main_uri, 3,
+        \\fn f(x int) -> int:
+        \\    if x > 1:
+        \\        z := x 1
+        \\        y := )
+        \\    z := x 1
+        \\    return )
+        \\
+        \\fn g():
+        \\    a := 1
+        \\      b := 2
+        \\    c := )
+        \\
+    );
+    out = try s.flush();
+    const rest = items(out[0], &.{ "params", "diagnostics" });
+    try t.expectEqual(@as(usize, 6), rest.len);
+    for (rest, [_]i64{ 2, 3, 4, 5, 9, 10 }) |d, line| {
+        try t.expectEqual(line, get(d, &.{ "range", "start", "line" }).?.integer);
+    }
+
+    // An `else` after the body with the error, and errors before it in the same function, which are not reported twice.
+    try s.change(main_uri, 4,
+        \\fn f(x int) -> int:
+        \\    a := )
+        \\    if x > 1:
+        \\        z := x 1
+        \\    else:
+        \\        y := )
+        \\    foo(1,
+        \\
+        \\fn g():
+        \\    z := 1 1
+        \\    y := )
+        \\
+    );
+    out = try s.flush();
+    const again = items(out[0], &.{ "params", "diagnostics" });
+    try t.expectEqual(@as(usize, 6), again.len);
+    for (again, [_]i64{ 1, 3, 5, 8, 9, 10 }) |d, line| {
+        try t.expectEqual(line, get(d, &.{ "range", "start", "line" }).?.integer);
+    }
+
+    // What is around a body can take the tokens after it: a list, a multiple assignment, the cases of a `switch`.
+    try s.change(main_uri, 5,
+        \\fn ap(n int, f fn(int) -> int) -> int:
+        \\    return f(n)
+        \\fn m():
+        \\    print(ap(2, fn(x int) -> int:
+        \\        y := x
+        \\        return y + 1))
+        \\    print(ap(2, fn(x int) -> int:
+        \\        return x + 1
+        \\            ))
+        \\    r := ap('x%{1}'.len(), fn(x int) -> int:
+        \\        return x + r2())
+        \\    print(r)
+        \\fn r2() -> int:
+        \\    return 1
+        \\fn o() -> ?int:
+        \\    return 5
+        \\fn k(x int) -> int:
+        \\    for 0..2 |i|:
+        \\        a, b := o() ?else:
+        \\            continue, 2
+        \\        print(a + b)
+        \\    switch x:
+        \\        case 1:
+        \\          return 1
+        \\        case 2:
+        \\       return 2
+        \\        else:
+        \\       return 3
+        \\m()
+        \\print(k(2))
+        \\
+    );
+    out = try s.flush();
+    try t.expectEqual(@as(usize, 0), items(out[0], &.{ "params", "diagnostics" }).len);
+
+    // Fixing them brings the errors of the checks after parsing.
+    try s.change(main_uri, 7,
         \\fn a() -> int:
         \\    return nope
         \\

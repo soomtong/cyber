@@ -268,6 +268,12 @@ pub fn semaStmt(c: *cy.Chunk, node: *ast.Node) !void {
     const saved_local_writes = c.alias_stmt_local_writes;
     c.alias_stmt_local_writes = mark.local_writes;
     defer c.alias_stmt_local_writes = saved_local_writes;
+    const saved_pending = c.alias_stmt_pending;
+    c.alias_stmt_pending = mark.pending;
+    defer c.alias_stmt_pending = saved_pending;
+    const saved_block = c.alias_stmt_block;
+    c.alias_stmt_block = c.semaBlocks.items.len;
+    defer c.alias_stmt_block = saved_block;
     const saved_srcs = c.alias_stmt_branch_srcs;
     c.alias_stmt_branch_srcs = mark.branch_srcs;
     defer c.alias_stmt_branch_srcs = saved_srcs;
@@ -590,7 +596,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                     deep_capture: ?[]const u8 = null,
                     /// The name of the capture when it copies an element of a list (`Local.elem_copy`).
                     elem_capture: ?[]const u8 = null,
-                    /// The mark of the iterable, when the capture `borrow_capture` borrows an element of it.
+                    /// The mark of the iterable, when the capture `borrow_capture` borrows an element of it. The capture
+                    /// can also copy an element that is a borrow, without this mark.
                     loop_mark: ?sema.LocalId = null,
                     iterable: *ir.Expr,
                     borrow_capture: ?[]const u8 = null,
@@ -761,15 +768,17 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
                         .stmt = stmt,
                         .counterv = counterv,
                         .outer = outer,
-                        .iterable = iterable_expr.ir,
+                        // As written: `v[..]` is read out of a hidden local by now.
+                        .iterable = iter_ir,
                         .deep_capture = if (each_n != null and each_n.?.type() == .ident and deep_iter) c.nodeString(each_n.?) else null,
                     };
                     // `next` of a vector or a span copies an element: the capture points where the element points.
                     const copies = std.mem.eql(u8, next_name, "next") and
                         (iterable_init.type.isInstanceOf(c.sema.vector_tmpl) or sema.isSpanLike(c, iterable_init.type));
                     const elem_of: ?sema.LocalId = if (copies) iterable_v.id else null;
-                    if (each_n != null and each_n.?.type() == .ident and !copies and next.type.info.borrow_only) {
-                        closure_data.loop_mark = loop_mark;
+                    if (each_n != null and each_n.?.type() == .ident and next.type.info.borrow_only) {
+                        // A copied element (`for v |x|` of `v [1]&int`) holds what the vector holds, not a place in it.
+                        if (!copies) closure_data.loop_mark = loop_mark;
                         closure_data.borrow_capture = c.nodeString(each_n.?);
                     }
                     // `|&&x|` changes the elements of a list or of a vector in place, so a write to a field of the
@@ -1040,6 +1049,8 @@ fn semaStmt2(c: *cy.Chunk, node: *ast.Node) !void {
 }
 
 pub fn check_locals(c: *cy.Chunk, exp_var_start: usize, node: *ast.Node) !void {
+    // The statement releases some of its temporaries after this (`sema_alias.keepTemps`).
+    if (c.alias_kept_temps.items.len > 0) return;
     if (exp_var_start != c.varStack.items.len) {
         return c.reportErrorFmt("Expected var_start {}, found {}.", &.{v(exp_var_start), v(c.varStack.items.len)}, node);
     }
@@ -1049,6 +1060,7 @@ pub fn semaBreakTo(c: *cy.Chunk, block_idx: usize, node: *ast.Node) !void {
     const start = c.proc().block_start;
     try sema_assign.checkAssignMoveJump(c, block_idx, node);
     const b = &c.semaBlocks.items[block_idx];
+    cy.sema_alias.markDeinitLater(c, b.varStart);
     try sema_local.semaDestructBlock2(c, b);
     _ = try c.ir.pushStmt(.break_, node, .{ .block_offset = @intCast(block_idx - start) });
     c.block().endReachable = false;
@@ -1283,12 +1295,29 @@ pub fn reportElseBlockEnd(c: *cy.Chunk, kind: enum { result, option }, node: *as
 
 /// Assumes `expr` is owned or has unmanaged type.
 pub fn semaReturnExpr(c: *cy.Chunk, expr: sema.ExprResult, node: *ast.Node) !void {
+    return semaReturnExpr2(c, expr, null, node);
+}
+
+/// `value_start`: `expr` is the value of a `return` of the program, whose hidden locals start there. Null for an error that
+/// leaves the function (`f()!`).
+fn semaReturnExpr2(c: *cy.Chunk, expr: sema.ExprResult, value_start: ?usize, node: *ast.Node) !void {
     _ = try c.ir.pushStmt(.set_ret, node, .{
         .right = expr.ir,
     });
 
     const b = c.procBlock();
-    try sema_local.semaDestructBlock2(c, b);
+    var late: std.ArrayListUnmanaged(sema.LocalId) = .empty;
+    defer late.deinit(c.alloc);
+    if (value_start) |start| {
+        if (c.proc().func != null and expr.type.info.borrow_only) {
+            try cy.sema_alias.holdReturn(c, expr.ir, b.varStart, start, &late);
+        }
+    }
+    if (late.items.len > 0) {
+        try cy.sema_alias.destructBeforeMarks(c, b.varStart, late.items, node);
+    } else {
+        try sema_local.semaDestructBlock2(c, b);
+    }
 
     if (c.proc().func == null) {
         try sema.sema_program_deinit(c);
@@ -1476,10 +1505,10 @@ pub fn semaReturnExprStmt2(c: *cy.Chunk, child: *ast.Node, ret_opt: ?*cy.Type, o
     if (moved_local) |local_id| {
         c.varStack.items[local_id].type = .dead;
         defer c.varStack.items[local_id].type = .local;
-        try semaReturnExpr(c, expr, node);
+        try semaReturnExpr2(c, expr, var_start, node);
     } else {
         expr = try sema_move.semaOwn(c, expr, child);
-        try semaReturnExpr(c, expr, node);
+        try semaReturnExpr2(c, expr, var_start, node);
     }
     try sema_local.popLocals2(c, var_start, false, node);
     return expr.type;

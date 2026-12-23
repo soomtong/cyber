@@ -295,7 +295,7 @@ pub fn matchGenericFuncRt(c: *cy.Chunk, func: *cy.Func,
     }
 
     if (tookReceiver(c, pre_args) and arg_idx > 0) {
-        try sema_move.finishGlobalTake(c, args[1..arg_idx], borrows.nodes[1..arg_idx]);
+        try sema_move.finishGlobalTake(c, args[1..arg_idx], borrows.nodes[1..arg_idx], true);
     }
 
     const func_instance = try genFunc(c, template, &template_ctx, node);
@@ -702,7 +702,7 @@ pub fn matchFuncSig(c: *cy.Chunk, sig: *cy.FuncSig, pre_args: []const Argument, 
     if (scope_arg_idx) |idx| try borrows.lendScopeArg(c, idx, arg_idx);
 
     if (tookReceiver(c, pre_args) and arg_idx > 0) {
-        try sema_move.finishGlobalTake(c, args[1..arg_idx], borrows.nodes[1..arg_idx]);
+        try sema_move.finishGlobalTake(c, args[1..arg_idx], borrows.nodes[1..arg_idx], cy.sema_alias.takenMayChange(c, callee, args[1..arg_idx]));
     }
 
     // The result borrows only from the `scope` argument, so the owners that the other arguments note end with the

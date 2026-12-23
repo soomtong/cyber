@@ -84,7 +84,7 @@ Cyber라는 작은 정적 타입 스크립트 언어의 구현을 따라가며, 
 
 1. choice `switch`의 타입 혼동(N-140, 0.5.13 뒤 고침). 본문 없는 `case .c`가 payload 타입이 다른 `case .s |x|: ...`로 이어지면 타입 검사 없이 `int`를 `str` 포인터로 읽어 segfault한다(종료 134). 반대 방향은 조용히 0이다. 0.5.10에도 있었고 `84825676`이 컴파일 오류로 닫았다. 이 책의 건전성 구멍 가운데 borrow와 무관한 드문 예다. 10장 6절.
 2. 세션과 다시 쓰는 VM의 전역(N-134 · N-135). `persist_main` 세션에서 힙 값 `global`을 선언한 뒤 다음 eval이 그것을 쓰면 segfault한다(N-134, `79662d1f`가 고침). 세션이 아닌 VM을 다시 쓸 때의 모듈 전역도 같다(N-135. `f3dd45bc`에서는 안전한 panic이지만 그 전역을 쓸 수 없다는 한계는 남는다). 에이전트 루프의 세션 호스트에 직접 닿는다. [09장](09-agent-loop-and-roadmap.md) 5.1.4.
-3. 별칭 exclusivity의 남은 구멍 셋. 0.5.11의 "빌림 마감"은 런타임 표시를 크게 넓혔지만, 표시가 닿지 않는 자리가 남아 있다. trait 객체의 span을 `for`로 도는 중 객체를 바꾸기(N-43), 호출이 돌려준 슬라이스에 쓰기 `id(xs)[0] = E{...}`(N-56), `m[k]` 자리가 부르는 키의 사용자 `hash`가 그 맵을 바꾸기(N-142). 셋 다 use-after-free이고 0.5.13 ReleaseSafe에서 segfault한다. 결정 문서와 매뉴얼은 셋을 "한계"로 적어 두었고 등록부의 열린 목록에는 없었다. [06장](06-memory-ownership.md) 6.12 · 8절.
+3. 별칭 exclusivity의 남은 구멍 셋. 0.5.11의 "빌림 마감"은 런타임 표시를 크게 넓혔지만, 표시가 닿지 않는 자리가 남아 있다. trait 객체의 span을 `for`로 도는 중 객체를 바꾸기(N-43, 0.5.14 뒤 고침), 호출이 돌려준 슬라이스에 쓰기 `id(xs)[0] = E{...}`(N-56), `m[k]` 자리가 부르는 키의 사용자 `hash`가 그 맵을 바꾸기(N-142). 셋 다 use-after-free이고 0.5.13 ReleaseSafe에서 segfault한다. 결정 문서와 매뉴얼은 셋을 "한계"로 적어 두었고 등록부의 열린 목록에는 없었다. [06장](06-memory-ownership.md) 6.12 · 8절.
 4. 정리 경로의 abort. 멈춘 fiber를 취소할 때 그 지역의 `@deinit`이 panic하면 ReleaseSafe는 'unexpected 4'로 끝나고, 같은 VM의 다음 panic이 'Panic during unwinding. TODO: Abort.'로 호스트를 끝낸다(N-143). 프로그램 끝의 순환 panic이 살아 있는 spawn 스레드와 겹치면 abort한다(N-124, `f3dd45bc`가 고침). [07장](07-coroutines-concurrency.md) 8절, [09장](09-agent-loop-and-roadmap.md) 5.1.5.
 
 ### 5.2 조용히 틀리거나 느려지는 것

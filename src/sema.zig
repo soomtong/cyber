@@ -1169,6 +1169,7 @@ pub const Sema = struct {
     destruct_box_fn: ?*cy.Func = null,
     /// `@borrow_mark` and `@borrow_check` of the runtime exclusivity check (`sema_alias.zig`).
     borrow_mark_fn: *cy.Func = undefined,
+    borrow_mark_dyn_fn: *cy.Func = undefined,
     borrow_check_fn: *cy.Func = undefined,
     /// `@global_end`, called before a global is deinitialized at the end of the program.
     global_end_fn: *cy.Func = undefined,

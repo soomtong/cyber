@@ -285,16 +285,20 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
     const key = @intFromPtr(args.ptr);
     // From the signature: a call of a function value (`f := id`, `f(&h.m.*)`) has no callee.
     const scope_idx: usize = scope_param;
-    for (args, nodes, 0..) |*slot, node, i| {
+    for (args, nodes, 0..) |*arg_slot, node, i| {
         if (i < skip.len and skip[i]) continue;
         if (i >= params.len) break;
+        var slot = arg_slot;
+        // A borrow given as a trait object (`f(&h.*)` for `d &Dyn[T]`) is a borrow of the same place.
+        const dyn = params[i].get_type().kind() == .borrow_trait and slot.*.code == .trait;
+        if (dyn) slot = &slot.*.cast(.trait).ref;
         const arg = slot.*;
         // A borrow into a list or a map that a global holds, read out of a hidden local (`take(if (c) &G.xs[0] else
         // ...)`, `take(G.get_or_put(k, v))`): no mark names the global, and the callee could change it (N-47).
         if (script_ and arg.type.info.borrow_only and cy.sema_borrow.borrowsIntoGlobalBufferByLocal(c, arg)) {
             return c.reportErrorFmt("`{}` borrows into a list or a map that a global holds through the value of an `if` or `switch` expression, `?else` or a call such as `G.get_or_put(k, v)`, and this call can change the global and move what the borrow points to. Pass the place itself (`&G.xs[0]`, `&G[k]`), or copy the value.", &.{v(c.nodeString(node))}, node);
         }
-        const ex = switch (params[i].get_type().kind()) {
+        const ex = if (dyn) false else switch (params[i].get_type().kind()) {
             .borrow => false,
             .ex_borrow => true,
             else => {
@@ -1215,6 +1219,68 @@ pub fn markLoopGlobalCall(c: *cy.Chunk, iterable: *ir.Expr, node: *ast.Node) !?b
         }
     }
     return false;
+}
+
+/// Marks for a loop the object whose trait method the iterable reads (`for d.items() |x|:` of `d ^Dyn[Fst]`, N-43),
+/// also through the span (`d.items()[1..]`). Its type is not known here: the runtime reads the size from the object.
+/// The loop holds a reference to the object, so that a new value of `d` in the body does not free it. The object of a
+/// `&Dyn[Fst]` was marked, or counted by the borrow checker, where it was lent.
+pub fn markLoopTrait(c: *cy.Chunk, iterable: *ir.Expr, node: *ast.Node) !void {
+    var cur = iterable;
+    var steps: usize = 0;
+    while (steps < 64) : (steps += 1) {
+        switch (cur.code) {
+            .field => cur = cur.cast(.field).rec,
+            .deref => cur = cur.cast(.deref).expr,
+            .case => cur = cur.cast(.case).child,
+            .unwrap_nz => cur = cur.cast(.unwrap_nz).option,
+            .unwrap_addr => cur = cur.cast(.unwrap_addr).choice,
+            .address_of => cur = cur.cast(.address_of).expr,
+            .lift => cur = cur.cast(.lift).child,
+            .init_case => cur = cur.cast(.init_case).child,
+            .call => {
+                const call = cur.cast(.call);
+                if (call.numArgs == 0) return;
+                const idx = call.func.sig.scope_param_idx;
+                cur = call.args[if (idx != cy.NullU8 and idx < call.numArgs) idx else 0];
+            },
+            .local => cur = tempSrc(c, cur) orelse return,
+            .call_trait => {
+                if (!cur.type.info.borrow_only) return;
+                const call = cur.cast(.call_trait);
+                if (call.scope_idx != cy.NullU8 and call.scope_idx != 0) {
+                    // The result borrows another argument (`d.sel(s.items())`), not the object.
+                    if (call.scope_idx >= call.nargs) return;
+                    cur = call.args[call.scope_idx];
+                    continue;
+                }
+                if (call.trait.type.kind() != .ref_trait) return;
+                // A hidden local or a local of the program (`sema_call.holdTraitReceiver`).
+                if (call.trait.code != .local) {
+                    const unheld = (try scopeReceiver(c, cur)) orelse return;
+                    return reportUnheldRef(c, unheld);
+                }
+                return markTraitObject(c, try clonePlace(c, call.trait), node);
+            },
+            else => return,
+        }
+    }
+}
+
+/// Marks the object of `rec` (a local `^Dyn[T]`) to the end of the block, with a reference that keeps it.
+fn markTraitObject(c: *cy.Chunk, rec: *ir.Expr, node: *ast.Node) !void {
+    var src = sema.ExprResult.init(rec, rec.type);
+    src.addressable = true;
+    const copy = try sema_expr.sema_copy(c, src, node);
+    const held = try sema_local.declareHiddenLocal(c, "_ref", rec.type, copy, node);
+    const func = c.sema.borrow_mark_dyn_fn;
+    const obj_t = func.sig.params()[0].get_type();
+    const ref = try sema_expr.semaLocal(c, held.id, node);
+    const args = try c.ir.allocArray(*ir.Expr, 2);
+    args[0] = (try sema_expr.sema_bitcast_nocheck(c, ref, obj_t, node)).ir;
+    args[1] = (try sema_lit.semaString(c, placeText(c, node), node)).ir;
+    const call = try sema_call.sema_call_ir(c, func, args, node);
+    _ = try sema_local.declareHiddenLocal(c, "_mark", func.sig.ret, call, node);
 }
 
 /// Whether `expr` is read out of the hidden local of a branch expression of the statement (`created` on), through

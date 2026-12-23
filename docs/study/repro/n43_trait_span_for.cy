@@ -1,6 +1,7 @@
 -- N-43 (remaining): a `for` over the span that a trait object method returns is not marked, so changing the
 -- object in the loop frees the buffer the loop reads. 0.5.13 ReleaseSafe: prints 30, then a segfault (exit 134).
--- Debug: "Retaining untracked heap object". Documented limit (project_alias_exclusivity.md, docs.md trait section).
+-- Fixed after 0.5.14: a panic 'Cannot change `h2.xs` while a call or a loop up the stack borrows `d.items()`, ...'.
+-- Debug then: "Retaining untracked heap object". Documented limit (project_alias_exclusivity.md, docs.md trait section).
 type Fst trait:
     fn items() -> scope [&]str
 

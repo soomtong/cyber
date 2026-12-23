@@ -321,6 +321,7 @@ pub fn semaCallFuncSymRec2(c: *cy.Chunk, sym: *cy.sym.FuncSym, args: []const Arg
         }
         // Trait function will always match first argument.
         const res = try sema_func.matchFuncSym(c, sym, call_args, &.{}, false, node);
+        try holdTraitReceiver(c, res.func.sig.ret, res.data.rt.args, args[0].node);
         try cy.global_init.recordIndirectCall(c);
         const loc = try c.ir.newExpr(.call_trait, res.func.sig.ret, node, .{
             .trait = res.data.rt.args[0], // The receiver after `matchFuncSym`: a temporary is released.
@@ -565,6 +566,7 @@ fn semaCallFuncSymRecInner(c: *cy.Chunk, sym: *cy.sym.FuncSym, rec: *ast.Node, r
         if (args.len > 0 and localMayChange(c, rec_root, borrows_start)) {
             res.data.rt.args[0] = (try holdCallee(c, sema.ExprResult.init2(res.data.rt.args[0]), rec)).ir;
         }
+        try holdTraitReceiver(c, res.func.sig.ret, res.data.rt.args, rec);
         try cy.global_init.recordIndirectCall(c);
         const loc = try c.ir.newExpr(.call_trait, res.func.sig.ret, node, .{
             .trait = res.data.rt.args[0], // The receiver after `matchFuncSym`: a temporary is released.
@@ -1077,6 +1079,13 @@ fn holdCallee(c: *cy.Chunk, res: sema.ExprResult, node: *ast.Node) !sema.ExprRes
     const held = try sema_local.declareHiddenLocal(c, "_callee", res.type, copy, node);
     c.varStack.items[held.id].lifetime = .initTemp();
     return sema_expr.semaLocal(c, held.id, node);
+}
+
+/// Holds the `^Dyn[T]` that a trait method is called on, when the method returns a borrow of the object: a loop over the
+/// borrow reads the reference again to mark the object (`sema_alias.markLoopTrait`), also from an element (`ds[i]`).
+fn holdTraitReceiver(c: *cy.Chunk, ret_t: *cy.Type, args: [*]*ir.Expr, node: *ast.Node) !void {
+    if (!ret_t.info.borrow_only or args[0].type.kind() != .ref_trait or args[0].code == .local) return;
+    args[0] = (try holdCallee(c, sema.ExprResult.init2(args[0]), node)).ir;
 }
 
 /// Where a callee is read from, for whether an argument can replace it.

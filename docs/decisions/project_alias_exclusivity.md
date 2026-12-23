@@ -547,7 +547,7 @@ Cyber의 `^T`는 Swift 클래스, 전역은 Swift 전역과 같은 자리다. Ru
   - 다시 묶어 표시가 끝난 지역의 lambda 캡처 거부(N-53 리뷰 D), 전역 리스트 값 순회 중 원소 교체 panic(N-52 리뷰 R2).
 - `deepRef`의 꼴별 갈래는 남긴다. 식 자체 경로(`return &hr.next.?.xs[0]`)를 보는 데 쓰이고, 지역 흐름은 빌림 검사기의 깊은
   비트 전파(N-42 결정)가 맡는다. 새 꼴을 더하지 않는다.
-- N-43의 trait span 순회(`for d.items() |x|`)는 한계로 둔다. 표시하려면 `heap.Trait.impl` 객체 주소와 헤더 type id로 크기를
+- (2026-12-23에 뒤집음, 끝 절 'trait 객체 span의 순회') N-43의 trait span 순회(`for d.items() |x|`)는 한계로 둔다. 표시하려면 `heap.Trait.impl` 객체 주소와 헤더 type id로 크기를
   찾는 VM 쪽 조회가 필요하다. 컴파일 오류로 막으면 흔한 유효 코드를 거부한다. `docs.md` trait 절에 적었다.
 - N-56(`[]T` 사본의 버퍼 공유)은 1.0 전 설계 항목으로 둔다(위 세션 3 절).
 - 대입 뒤 `break`, 앞 원소 기억(`prev`)은 완화했다(`project_borrow_model.md` N-46 절).
@@ -683,3 +683,22 @@ Fable이 19abbb92에서 새 구멍 일곱을 재현했다. 고친 것:
 - 슬라이스 버퍼 표시(`markLoopSlice`)는 넣지 않았다. 지역 리스트의 `best = x`는 흔하고, 사본을 거친 변경은 위 '남은 것'의 구멍이다.
 - 테스트 `memory/alias_loop_prebind`, `alias_loop_prebind_panic`, `alias_loop_capture_error`, `alias_loop_capture_ref_error`,
   `alias_loop_capture_lambda_error`, `alias_loop_nested_capture_error`.
+
+## trait 객체 span의 순회 (2026-12-23, findings N-43)
+
+`for d.items() |x|`(`d ^Dyn[Fst]`)의 본문이 다른 참조로 객체를 바꾸면 해제된 버퍼를 읽었다. 0.5.13 재판정에서 "문서화된 한계"가
+segfault임을 확인하고 한계 결정을 뒤집었다.
+
+- 결정: 구체 타입과 같은 실행 시간 표시. 컴파일 오류는 흔한 유효 코드를 거부하므로 버린다. 대상 크기는 정적으로 모르지만
+  `^Dyn[T]`의 둘째 워드가 힙 객체이고 헤더에 타입 id가 있어 실행 시간에 안다(`@dyn_size`).
+- 구현: `sema_alias.markLoopTrait`가 반복 대상에서 trait 호출까지 내려가(슬라이스 `[1..]`, `!`, `scope` 호출, `_temp` 너머도) 수신자를 숨은
+  지역에 복사하고 `@borrow_mark_dyn`으로 표시한다. 복사본이 객체를 잡으므로 본문의 `d = 새 값`이 순회 중인 객체를 해제하지 않는다
+  (전에는 `d`가 유일한 소유자면 이것도 use-after-free).
+- 수신자를 다시 읽을 수 있게, 빌림을 돌려주는 trait 메서드의 `^Dyn` 수신자는 지역이 아니면 항상 숨은 지역에 잡는다
+  (`sema_call.holdTraitReceiver`, `ds[i].items()`).
+- `&Dyn[T]` 인자(`f(&h.*)`)는 `&T` 인자와 같이 호출 동안 표시한다(`markCallArgs`). 그래서 `&Dyn` 수신자의 순회는 빌려준 쪽의 표시가 맡는다.
+- 그대로 둔 것: 지역이나 대상을 바꿀 수 있는 호출이 trait 결과 빌림을 담는 것과 갈래 값의 순회(`for (if (c) d.items() else ...)`)는 여전히
+  컴파일 오류다. 같은 실행 시간 표시로 풀 수 있지만 오탐 쪽이라 급하지 않다.
+- 테스트 `memory/alias_trait_span_loop`, `alias_trait_span_loop_panic`, `alias_trait_span_elem_loop_panic`, `alias_trait_res_span_loop_panic`,
+  `alias_trait_borrow_arg_panic`.
+- 리뷰가 찾은, 이 변경 전부터의 구멍은 N-150 ~ N-155로 등록했다.

@@ -700,6 +700,11 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_else_kept_later_error.cy");
     run.case("memory/alias_trait_scope_error.cy");
     run.case("memory/alias_trait_span_elem_error.cy");
+    run.case("memory/alias_trait_span_loop_panic.cy");
+    run.case("memory/alias_trait_res_span_loop_panic.cy");
+    run.case("memory/alias_trait_span_elem_loop_panic.cy");
+    run.case("memory/alias_trait_borrow_arg_panic.cy");
+    run.case("memory/alias_trait_span_loop.cy");
     run.case("memory/alias_trait_option_conv_error.cy");
     run.case("memory/alias_scope_span_elem_panic.cy");
     run.case("memory/alias_scope_option_conv_panic.cy");

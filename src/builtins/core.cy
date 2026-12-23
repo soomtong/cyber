@@ -7409,6 +7409,7 @@ fn @call(func funcptr_t[%Sig], args &FnTuple[Sig]) -> Sig.ret()
 -- project_alias_exclusivity.md`). The compiler adds the calls.
 #[bind] fn @borrow_push(addr int, size int, ex bool, local bool, what str, entry bool) -> int
 #[bind] fn @borrow_pop(id int)
+#[bind] fn @dyn_size(obj int) -> int
 #[bind] fn @borrow_check(addr int, size int, what str)
 #[bind] fn @global_end(sym int)
 
@@ -7422,6 +7423,15 @@ fn (&BorrowMark_) @deinit():
 
 -fn @borrow_mark(addr int, size int, ex bool, local bool, what str, entry bool) -> BorrowMark_:
     return {id=@borrow_push(addr, size, ex, local, what, entry)}
+
+-- The words of a `^Dyn[T]`: the vtable and the object, whose header names its type.
+-type DynRef_:
+    vtable int
+    obj    int
+
+-- A loop borrows the object that `d` refers to (`for d.items() |x|`).
+-fn @borrow_mark_dyn(d DynRef_, what str) -> BorrowMark_:
+    return {id=@borrow_push(d.obj, @dyn_size(d.obj), false, false, what, false)}
 
 -- Held while a map looks for an entry with a `hash` or `==` of the program: the marks with `entry` hold meanwhile.
 -fn @mark_map_scan() -> BorrowMark_:

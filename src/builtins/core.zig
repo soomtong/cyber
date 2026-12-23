@@ -114,6 +114,7 @@ const funcs = [_]struct{[]const u8, C.BindFunc}{
     .{"@isUniqueRef",   zErrFunc(isUniqueRef)},
     .{"@borrow_push",   zErrFunc(borrow_push)},
     .{"@borrow_pop",    zErrFunc(borrow_pop)},
+    .{"@dyn_size",      zErrFunc(dyn_size)},
     .{"@borrow_check",  zErrFunc(borrow_check)},
     .{"@global_end",    zErrFunc(global_end)},
     .{"@unsafeCast",    zErrBuiltinFunc(unsafeCast, null)},
@@ -1506,6 +1507,14 @@ pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
             break;
         }
     }
+    return C.RetOk;
+}
+
+/// The size of the object at `obj`, which a `^Dyn[T]` refers to.
+pub fn dyn_size(t: *cy.Thread) anyerror!C.Ret {
+    const ret = t.ret(i64);
+    const obj: *cy.HeapObject = @ptrFromInt(@as(usize, @truncate(@as(u64, @bitCast(t.param(i64))))));
+    ret.* = @intCast(@max(t.heap.getType(obj.getTypeId()).size(), 1));
     return C.RetOk;
 }
 

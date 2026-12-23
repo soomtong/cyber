@@ -1810,6 +1810,8 @@ fn semaExprNoCheck2(c: *cy.Chunk, node: *ast.Node, cstr: sema.Cstr) anyerror!sem
             const res_addr = try semaAddressOf(c, res_expr, borrow_t, unwrap_res.res);
             const res_local = try sema_local.declareHiddenLocal(c, "_res_addr", borrow_t, res_addr, node);
             const res = try semaLocal(c, res_local.id, node);
+            // A loop over the payload (`for d.res()! |x|`) finds the call that it borrows from.
+            try c.alias_temp_src.append(c.alloc, .{ .local = res.ir, .orig = res_addr.ir });
             const cond = try c.semaIsError(res, node);
 
             // Push error branch.

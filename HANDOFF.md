@@ -20,9 +20,9 @@ Cyber fork를 Python · Perl · Shell 대체 스크립트 CLI로 다듬는다. �
   1단계 `cyber check`(`src/check_cli.zig`), 2단계(안내의 "Write this, not that", 인용 오류 대조 검사, 파서의 외래 키워드 힌트),
   3단계(스킬 머리 `docs/agent-skill.md`, Claude Code · opencode · omp 스파이크 `docs/study/agent-skill-eval.md`) 끝.
   4단계 `cyber doc --skill [dir]`(`src/doc_cli.zig`, 저장소 사본 `skills/cyber-lang/SKILL.md`) 끝. 5단계 레시피
-  `docs/agent-recipes.md` 끝. 6단계 메서드 snippet 검사 · 모듈 대조 끝. 다음은
-  7단계(README 절과 알림).
-  tars-agent에는 안내의 새 절과 `cyber check` 줄, 바뀐 오류 문구(`-e`, 반환 타입 `->` 포함)를 알리면 된다(호스트 우선 규칙). cyber.nvim은 CLI 연동이 없어 해당 없음
+  `docs/agent-recipes.md` 끝. 6단계 메서드 snippet 검사 · 모듈 대조, 7단계 README 절 · 알림 정리 끝.
+  다음은 8단계(평가, 결정 3 · 5가 먼저).
+  tars-agent에 알릴 것은 `project_agent_skill.md`의 "임베딩 호스트" 절 끝에 모았다. cyber.nvim은 CLI 연동이 없어 해당 없음
 - tars-agent는 0.5.13으로 올림(0.5.14로는 아직)(안내 · 스파이크 · 명세, s1 56개 통과), cyber.nvim `634759c`(health 시험의 비동기 `:checkhealth` 대기,
   `min_lsp_version` 0.5.13)까지 push함(2026-12-22)
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):

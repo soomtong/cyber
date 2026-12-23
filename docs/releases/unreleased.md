@@ -130,7 +130,8 @@ ident.'였다.
 
 - `def f(x):`, `func f():`, `function f():`: 'Cyber has no `def`. Declare a function with `fn name(a int) -> int:`.'
 - `class P:`: 'Cyber has no `class`. Declare a type with `type Name:` and fields such as `name str` below it.'
-- `import os`, `from os import path`: 'Cyber has no `import`. Write `use name`, or `use name 'file.cy'` for a file.'
+- `import os`: 'Cyber has no `import`. Write `use name`, or `use name 'file.cy'` for a file.' `from os import path`는 같은 문구에서
+  `import` 자리가 `from ... import`이다.
 - `raise E()`, `throw error.X`: 'Cyber has no `raise`. Return a failure with `return error.Name` from a function that returns `!T`.'
   (`throw`면 'Cyber has no `throw`. ...')
 - `match x:`: 'Cyber has no `match`. Write `switch x:` with a `case value:` line for each case.'
@@ -159,6 +160,8 @@ ident.'였다.
 
 - `<dir>`이 없으면 만들지 않고 1로 끝난다. 이미 있는 `cyber-lang`은 앞선 `--skill`이 쓴 것(`.cyber-skill` 파일)일 때만 통째로
   바뀐다. 아니면 건드리지 않고 1.
+- README에 "With a coding agent" 절. `install.sh`는 설치한 `cyber`에 `--skill`이 있으면 끝에 사용법을 한 줄 알린다(스킬을 직접
+  설치하지는 않는다).
 - 디렉터리 없이 부르면 `SKILL.md`를 출력한다. 저장소의 `skills/cyber-lang/SKILL.md`는 `cyber doc --skill --source`로 만든 버전 없는
   사본이다.
 - 레시피 11개: 파일의 단어 세기, stdin을 줄마다 읽기(선언만), 디렉터리의 파일 이름 바꾸기(충돌 거부, `os.rename_new`), 트리에서

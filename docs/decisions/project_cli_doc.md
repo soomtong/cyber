@@ -11,7 +11,7 @@ tars-agent는 Cyber 안내(`prompt/cyber-subset*.md`)를 자기 저장소에 두
 - 명령 이름은 `cyber doc`이다. `spec`은 형식 명세로 읽히지만 내용은 사용 매뉴얼이다.
 - `docs/docs.md`와 `docs/agent-guide.md`를 `@embedFile`로 실행 파일에 넣는다(`src`밖이라 `build.zig`가 anonymous import로 넘긴다).
   실행 파일이 약 230KB 커진다. 문서와 `cyber version`이 항상 맞고 오프라인에서 된다.
-- 통째로 출력하지 않는다. `docs.md`는 2026-11-29 기준 313KB라 에이전트 컨텍스트를 낭비한다. `--for-agents`는 안내(`agent-guide.md` 23KB, 출력은 약 25KB)와 장 · 절 id 목록만,
+- 통째로 출력하지 않는다. `docs.md`는 2026-11-29 기준 313KB(2026-12-23 581KB)라 에이전트 컨텍스트를 낭비한다. `--for-agents`는 안내(`agent-guide.md` 23KB, 출력은 약 25KB. 2026-12-23 35KB, 출력 약 37KB)와 장 · 절 id 목록만,
   나머지는 `cyber doc <id>`로 절 단위로 찾는다.
 - 절 id는 `docs/gen-docs.cy`의 anchor 규칙을 그대로 쓴다(공백은 `-`, `./$[]#` 제거, 소문자, 중복은 `-1`). 사이트 링크와 같은 id다.
   id 목록은 실행 때 `docs.md`의 heading에서 만들므로 손으로 고칠 목록이 없다.
@@ -47,3 +47,6 @@ tars-agent는 Cyber 안내(`prompt/cyber-subset*.md`)를 자기 저장소에 두
   인자를 지나쳤다(`cyber doc --for-agents --bogus`가 종료 코드 0, `cyber doc optionals --list`는 토픽을 버림). 옵션과 토픽, 옵션 둘을
   함께 쓰면 종료 코드 2다. `--help`는 다른 오류보다 먼저다(모르는 옵션은 예외).
 - 정규화하면 빈 문자열이 되는 토픽(`""` · `.` · `` ` ``)은 모든 id에 부분 일치해 276줄을 냈다. 이제 일치 없음(종료 코드 1)이다.
+
+2026-12-23: 같은 안내를 에이전트 스킬로 쓰는 `cyber doc --skill <dir>`이 생겼다. `SKILL.md`는 머리말과 확인 단계 · 원칙 ·
+Write this, not that만 싣고 나머지 절은 `references/`로 나눠, 30KB 넘는 안내를 한 번에 읽지 않게 한다(`project_agent_skill.md`).

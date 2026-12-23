@@ -34,3 +34,14 @@ curl -fsSL https://raw.githubusercontent.com/soomtong/cyber/master/install.sh | 
 - Install from [Downloads](https://github.com/soomtong/cyber/releases). The `cyber` executable is self-contained (bundles before 0.4.7 also need the `src/` directory next to it).
 - Packages
   - Arch Linux User Repository (AUR): [cyber](https://aur.archlinux.org/packages/cyber-bin), [cyber(alternative)](https://aur.archlinux.org/packages/cyberscript)
+
+### With a coding agent
+Cyber is young, so a coding agent knows little of it and guesses from Python or from older Cyber. Give it the guide that comes with `cyber`, which matches the version you run (`--skill` comes after 0.5.14; every version has `--for-agents`):
+- As an agent skill, for agents that read `.claude/skills/` (Claude Code, opencode and others). The agent loads it when a task touches Cyber.
+  ```sh
+  mkdir -p .claude/skills && cyber doc --skill .claude/skills      # this project
+  mkdir -p ~/.claude/skills && cyber doc --skill ~/.claude/skills  # every project
+  ```
+  Run it again after you update `cyber`: it replaces the `cyber-lang` directory that it wrote before.
+- Or point the instructions of the agent (`AGENTS.md`, `CLAUDE.md`) at `cyber doc --for-agents`, which prints the same guide.
+- An agent that starts without Cyber can begin with this prompt: "Install Cyber from https://github.com/soomtong/cyber and read https://github.com/soomtong/cyber/blob/master/skills/cyber-lang/SKILL.md."

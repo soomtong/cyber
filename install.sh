@@ -111,3 +111,9 @@ if [[ -f "${CYBER_HOME}/cyber-lsp" ]]
 then
   echo "The language server is linked as ${CYBER_BIN}/cyber-lsp."
 fi
+# Releases before the agent skill have no `--skill`. The skill is not installed here: the directory is the user's
+# and differs from agent to agent.
+if "${CYBER_HOME}/cyber" doc --help 2>/dev/null | grep -q -- '--skill'
+then
+  echo "For a coding agent: cyber doc --skill <dir> writes the Cyber skill, for example into ~/.claude/skills."
+fi

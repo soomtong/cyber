@@ -5,7 +5,7 @@ description: Write, run, check and fix Cyber (.cy) scripts with the `cyber` CLI.
 
 # Cyber
 
-This copy is built from the source of Cyber. The `references/` files of the table at the end are only in the tree that `cyber doc --skill <dir>` writes: install Cyber, then run it with your skills directory (for example `.claude/skills`) to get the skill of your version. The compiler and its built-in manual win over this file.
+This copy is built from the source of Cyber. The `references/` files of the table at the end are only in the tree that `cyber doc --skill <dir>` writes: install Cyber, then run it with your skills directory (for example `.claude/skills`) to get the skill of your version. A `cyber` up to 0.5.14 has no `--skill` and no `cyber check`: read `cyber doc --for-agents` instead, and check a script by running it. The compiler and its built-in manual win over this file.
 
 Without `cyber`, install it first:
 

@@ -1,7 +1,7 @@
 # 코딩 에이전트용 Cyber 스킬 (2026-12-23)
 
-상태: [진행] 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1~6단계 끝, 다음은
-7단계(README 절과 알림). 범위(작성만)와 평가 비용은 아직 열려 있다.
+상태: [진행] 2026-12-23 사용자 결정: 방향 C', 스킬 이름 `cyber-lang`, 확인 명령 `cyber check`. 1~7단계 끝, 다음은
+8단계(평가). 결정 3 · 5가 남았다. 범위(작성만)와 평가 비용은 아직 열려 있다.
 
 ## 계기
 
@@ -193,6 +193,20 @@ finish gate에 "실행하지 않고 컴파일만"이 필요하다. `cyber check 
   따로 쓰지 않고 머리말 규칙에 맡긴다.
 - 호스트가 스킬 트리를 원하면 C API로 내보내기 함수를 열지는 나중에 본다.
 
+tars-agent에 알릴 것(2026-12-23, 이 브랜치 전체. 알리는 일은 tars-agent 저장소에서 한다):
+
+- `agent-guide.md`: "Write this, not that" 절, "Running and checking code"를 쓰는 동안 · 끝내기 전으로 나눔, "Differences from
+  Python"에서 겹치던 줄을 덜어 냄, 메서드 목록에 `s.split()`, "Modules"에 `random` · `retry` · `http` · `cli` 항목, 낡은
+  `g.append(g.len())` 문장 수정, `cyber -e`가 없다는 줄. 호스트 우선 규칙은 그대로다.
+- 새 CLI: `cyber check path...`(컴파일만), `cyber doc --skill [dir]`, `cyber -e` · `cyber -c`는 2로 끝나는 오류. `check`가 하위
+  명령이 되어 확장자 없는 스크립트 `check`는 `cyber ./check`로 부른다.
+- 안내의 "Before you finish"는 `cyber check` · `cyber fmt --check`를 시킨다. `cyber`가 없는 호스트는 머리말의 호스트 우선 규칙에
+  기대거나 프롬프트에서 자기 검사 도구를 지시한다.
+- 바뀐 오류 문구: `def` · `func` · `function` · `class` · `import` · `from` · `raise` · `throw` · `match` · 옛 `my` · `dyn`로 시작하는
+  문장, `for i, x in enumerate(xs):`, 반환 타입 앞 `->` 누락, `!else |e| 값`. 전에는 대부분 'Expected end of line or file. Got
+  ...'이나 'Expected colon.'이었다. 오류 문구를 맞춰 보는 시험이 있으면 확인한다.
+- 레시피(`docs/agent-recipes.md`)는 스킬에만 있고 `--for-agents`에는 없다.
+
 ## 같이 바꿀 곳
 
 - `build.zig`: `agent_skill_md` · `agent_recipes_md` anonymous import. `build.zig.zon` `.paths`에 두 파일.
@@ -236,7 +250,9 @@ finish gate에 "실행하지 않고 컴파일만"이 필요하다. `cyber check 
    첫 실행에서 `random` · `retry`가 안내에 없음을 잡았다. 리뷰 반영: `a` is `b`, `c` is `d` 줄에서 `b`를 빠뜨리던 규칙 수정,
    "is a compile error"라는 span은 거꾸로 컴파일이 실패하는지 확인(낡은 `g.append(g.len())` 문장을 잡음), 모듈은 목록 머리 이름과
    대조(`http` · `cli` 항목 추가), Windows에서 `use libc`는 건너뜀.
-7. 문서와 알림: README 절, unreleased, docs.md, dev-notes, tars-agent 알림.
+7. 문서와 알림: README 절, unreleased, docs.md, dev-notes, tars-agent 알림. 2026-12-23 끝. README에 "With a coding agent" 절,
+   `install.sh`는 설치한 `cyber`에 `--skill`이 있을 때만 끝에 한 줄 안내, `project_cli_doc.md` 수치 갱신, tars-agent에 알릴 것은
+   "임베딩 호스트" 절 끝에 모았다.
 8. 평가(아래).
 
 각 단계는 구현 하나로 보고 서브에이전트 리뷰를 받는다.

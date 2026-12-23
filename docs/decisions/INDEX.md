@@ -179,7 +179,7 @@
 - [fmt](project_fmt.md) — `cyber fmt` 포매터
 - [fmt_brace_style](project_fmt_brace_style.md) — 포매터의 중괄호 리터럴 스타일과 주변 포매터의 구성 철학
 - [cli_doc](project_cli_doc.md) — `cyber doc` 매뉴얼과 에이전트 안내
-- [agent_skill](project_agent_skill.md) — [진행] 코딩 에이전트용 Cyber 스킬: `cyber doc --skill` 내보내기와 drift 검사 계획, 6단계까지 끝
+- [agent_skill](project_agent_skill.md) — [진행] 코딩 에이전트용 Cyber 스킬: `cyber doc --skill` 내보내기와 drift 검사 계획, 7단계까지 끝
 - [repl_result](project_repl_result.md) — REPL 맨 표현식의 값 출력
 - [repl_commands](project_repl_commands.md) — REPL 조회 명령: `.doc` · `.which` · `.bc`
 - [repl_modules](project_repl_modules.md) — REPL 세션이 가져오는 모듈: CLI가 자기 VM에 준다

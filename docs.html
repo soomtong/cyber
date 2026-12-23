@@ -1054,7 +1054,7 @@ strong {
 <body id="table-of-contents">
 <header>
     <h1 class="title">Cyber Docs</h1>
-    <div class="sub-title">v0.5.14-dev 731-c3b3d52</div>
+    <div class="sub-title">v0.5.14-dev 732-20cb5b1</div>
     <ul>
         <li><a href="https://cyberscript.dev" target="_blank" rel="noopener">Homepage</a></li>
         <li><a href="api.html">API Docs</a></li>
@@ -2662,7 +2662,10 @@ returns an error) leaves the global as it was.</li>
 method takes <code>g</code> out while it runs, so this argument can not read <code>g</code>. Read it into a local first.' Another field of
 the same global is fine: <code>st.xs.append(st.ys)</code>.</li>
 <li>Code that runs inside the method and reads the global by its name sees the empty list. The methods of <code>Slice</code> and
-<code>Array</code> do not, but a <code>@deinit</code> of an element type that reads the global would.</li>
+<code>Array</code> do not, but a <code>@deinit</code> of an element type, or the <code>hash</code> or <code>==</code> of a map key, that reads the global would.
+Any change that such code makes to the place panics, since it could be lost: 'Cannot change <code>g</code> while a call or a loop
+up the stack borrows it: ...'. For a built-in list or map inside another one (<code>G[k].clear()</code>) the panic comes when the
+method returns, and only if the place holds elements then: '... the change would be lost. ...'.</li>
 <li>Only a type with an empty value (<code>[]T</code>, <code>Array[T]</code>) can be taken.</li>
 </ul>
 <p>A global value that owns no memory (an <code>int</code>, a struct of numbers) is lent by <code>&&</code> without a take: <code>G.inc()</code> and
@@ -5848,6 +5851,9 @@ print(r.len())
 </code></pre>
 The message is 'Cannot change <code>h2.xs</code> while a local borrows <code>h.xs[0]</code>, which shares its memory: the borrow would point
 to freed memory. Change it after the last use of that local.' After <code>print(r.len())</code>, <code>h2.xs = {'zz'}</code> works.<ul>
+<li>The temporaries of the statement are released after the record is made, so a <code>@deinit</code> of one that changes the place
+(<code>r := &h.xs[idx(^T{id=1})]</code>) panics too. In a branch of an <code>if</code> or <code>switch</code> expression such a temporary is a
+compile error: keep it in a local first.</li>
 <li>The record lives in the block that takes the borrow, so a local of an outer block can not keep it:
 <code>if c: r = &h.xs[1]</code> with <code>r</code> declared before the <code>if</code> is the compile error '<code>r</code> would keep a borrow of a place behind
 a reference past this block, which checks the place only while the block runs. Declare a new local in this block

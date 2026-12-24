@@ -1206,9 +1206,34 @@ pub const Tokenizer = struct {
 
     fn reportErrorAt(self: *Tokenizer, format: []const u8, args: []const cy.fmt.FmtValue, pos: u32) anyerror!void {
         self.has_error = true;
+        // An apostrophe in a `// comment` fails here, before the parser sees the `//`.
+        for (self.tokens.items, 0..) |token, i| {
+            if (token.tag() != .slash) continue;
+            const after_operand = i > 0 and switch (self.tokens.items[i - 1].tag()) {
+                .ident, .dec, .float, .right_paren, .right_bracket, .right_brace => true,
+                else => false,
+            };
+            const msg = foreignComment(self.src, token.pos(), after_operand) orelse continue;
+            return self.reportFn(self.ctx, "{}", &.{v(msg)}, token.pos());
+        }
         try self.reportFn(self.ctx, format, args, pos);
     }
 };
+
+/// The error for a `//` or a `/*` at `pos`, which start a comment in other languages. Null if there is none. Outside of a
+/// string, neither is part of a valid program: a division by the pointer `*p` is written `a / *p`.
+/// `after_operand` is whether the `//` can be meant as the integer division of Python.
+pub fn foreignComment(src: []const u8, pos: usize, after_operand: bool) ?[]const u8 {
+    if (pos + 1 >= src.len or src[pos] != '/') return null;
+    return switch (src[pos + 1]) {
+        '*' => "A comment starts with `--`, not `/*`. It ends with the line, so start each line of the comment with `--`.",
+        '/' => if (after_operand)
+            "A comment starts with `--`, not `//`. To divide integers, use `/`, which rounds toward zero."
+        else
+            "A comment starts with `--`, not `//`.",
+        else => null,
+    };
+}
 
 /// The maximum length of a source in bytes. A token keeps its start position in 24 bits.
 pub const MaxSrcLen: usize = (1 << 24) - 1;

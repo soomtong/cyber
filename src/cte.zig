@@ -480,7 +480,9 @@ fn fitAssignValue(c: *cy.Chunk, res: TypeValue, target_t: *cy.Type, node: *ast.N
     defer c.alloc.free(exp_name);
     const act_name = try c.sema.allocTypeName(res.type);
     defer c.alloc.free(act_name);
-    return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_name), v(act_name)}, node);
+    var hint_buf: [512]u8 = undefined;
+    const hint = cy.sema_hint.redeclaredTypeHint(target_t, res.type, .expected_found, &hint_buf);
+    return c.reportErrorFmt("Expected type `{}`, found `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, node);
 }
 
 /// Checks a compile-time vector index and returns the element address.
@@ -1803,7 +1805,9 @@ fn evalExpr2(c: *cy.Chunk, node: *ast.Node, cstr: ExprCstr) anyerror!Expr {
         defer c.alloc.free(exp_name);
         const act_name = try c.sema.allocTypeName(res_val.type);
         defer c.alloc.free(act_name);
-        return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_name), v(act_name)}, node);
+        var hint_buf: [512]u8 = undefined;
+        const hint = cy.sema_hint.redeclaredTypeHint(target_t, res_val.type, .expected_found, &hint_buf);
+        return c.reportErrorFmt("Expected type `{}`, found `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, node);
     }
     // The copy of a compile-time variable is not returned.
     if (res.kind == .ct_var) c.heap.destructValue(res_val);
@@ -3290,7 +3294,9 @@ fn evalFitNumbers(c: *cy.Chunk, left: *TypeValue, right: *TypeValue, right_n: *a
     defer c.alloc.free(exp_name);
     const act_name = try c.sema.allocTypeName(right.type);
     defer c.alloc.free(act_name);
-    return c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_name), v(act_name)}, right_n);
+    var hint_buf: [512]u8 = undefined;
+    const hint = cy.sema_hint.redeclaredTypeHint(left.type, right.type, .expected_found, &hint_buf);
+    return c.reportErrorFmt("Expected type `{}`, found `{}`.{}", &.{v(exp_name), v(act_name), v(hint)}, right_n);
 }
 
 /// An integer, a raw integer that is not a name (`symbol`, `error`), or a float.

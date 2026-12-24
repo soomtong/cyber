@@ -2524,6 +2524,44 @@ test "deny_ffi rejects C FFI in script chunks." {
     }
 }
 
+test "A type that a later eval of a session declares again is told apart in an error." {
+    // Both types have the same name, so without the hint the error is 'Expected type `P`, found `P`.'
+    const vm = C.vm_initx(zt.alloc);
+    defer C.vm_deinit(vm);
+    C.setSilent(true);
+    defer C.setSilent(false);
+    var config = C.defaultEvalConfig();
+    config.persist_main = true;
+    var res: C.EvalResult = undefined;
+    try zt.eq(C.Success, C.vm_evalx(vm, "main", "type P:\n    x int\ntype Box[T Any]:\n    v T\nfn sum(p P) -> int:\n    return p.x\nfn all(ps []P) -> int:\n    return ps.len()\nfn maybe(p ?P) -> int:\n    return 1\nfn apply(f fn(P) -> int) -> int:\n    return 1\nfn (&P) `+`(o P) -> int:\n    return 1\ntype Kd enum:\n    case a\ntype Tag[const D Kd]:\n    v int\nfn tag(t Tag[Kd.a]) -> int:\n    return t.v\na := P{x=1}\nbox := Box[int]{v=1}", config, &res));
+    try zt.eq(C.Success, C.vm_evalx(vm, "main", "type Kd enum:\n    case a\n    case b\ntype P:\n    x int\n    y int\nfn (&P) `+`(o P) -> int:\n    return 1\ntype Box[T Any]:\n    v T\n    w int\nb := P{x=1, y=2}", config, &res));
+
+    const again = " is from an earlier input. `P` was declared again since. Declare or make again what has the earlier one.";
+    const expected = " The expected `P`" ++ again;
+    const value = " The `P` that was found" ++ again;
+    const cases = [_][2][]const u8{
+        .{ "sum(b)", "Expected argument `P`, found `P`, when calling `fn sum(P) -> int`." ++ expected },
+        .{ "all([]P{b})", "Expected argument `[]P`, found `[]P`, when calling `fn all([]P) -> int`." ++ expected },
+        .{ "a = b", "Expected type `P`, found `P`." ++ expected },
+        .{ "b = a", "Expected type `P`, found `P`." ++ value },
+        .{ "xs := []P{b}\nxs[0] = a", "An element of `[]P` must be `P`, found `P`." ++ value },
+        .{ "box = Box[int]{v=1, w=2}", "Expected type `Box[int]`, found `Box[int]`. The expected `Box` is from an earlier input. `Box` was declared again since. Declare or make again what has the earlier one." },
+        .{ "maybe(b)", "Expected argument `?P`, found `P`, when calling `fn maybe(?P) -> int`." ++ expected },
+        .{ "fn g(p P) -> int:\n    return p.x\napply(g)", "Expected argument `fn(P) -> int`, found `fn(P) -> int`, when calling `fn apply(fn(P) -> int) -> int`." ++ expected },
+        .{ "a + b", "Cannot apply `+` to `P` and `P`. The `P` on the left" ++ again },
+        .{ "b + a", "Cannot apply `+` to `P` and `P`. The `P` on the right" ++ again },
+        .{ "tag(Tag[Kd.a]{v=1})", "Expected type `Kd`, found `Kd`. The expected `Kd` is from an earlier input. `Kd` was declared again since. Declare or make again what has the earlier one." },
+        // Types that have different names are told apart by them.
+        .{ "sum(1)", "Expected argument `P`, found `int`, when calling `fn sum(P) -> int`." },
+    };
+    for (cases) |case| {
+        try zt.eq(C.ErrorCompile, C.vm_evalx(vm, "main", case[0], config, &res));
+        var err: C.CompileError = undefined;
+        try zt.expect(C.vm_compile_error(vm, &err));
+        try zt.eqStr(case[1], C.from_bytes(err.msg));
+    }
+}
+
 test "A chunk whose code is done keeps no room it does not use." {
     // A session keeps the chunk of every eval until the VM ends. The instruction buffer used to keep the room
     // for 2048 instructions that it was allocated with, and the work stacks of sema and codegen kept theirs.

@@ -1780,6 +1780,11 @@ fn test_core(run: *Runner) void {
     run.case("syntax/comment_pound_error.cy");
     run.case("syntax/bang_else_space_error.cy");
     run.case("syntax/comment_pound_line_end_error.cy");
+    run.case("syntax/comment_slash_error.cy");
+    run.case("syntax/comment_slash_operand_error.cy");
+    run.case("syntax/comment_slash_quote_error.cy");
+    run.case("syntax/comment_block_error.cy");
+    run.case("syntax/comment_block_operand_error.cy");
     run.case("syntax/dot_bang_without_case_error.cy");
     run.case("control_flow/for_each_swapped_error.cy");
     run.case("syntax/func_return_tuple_error.cy");

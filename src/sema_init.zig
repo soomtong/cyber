@@ -1088,7 +1088,7 @@ pub const InitBuilder = struct {
     pub fn pushArg2(b: *InitBuilder, expr: sema.ExprResult, exp_t: *cy.Type, node: *cy.ast.Node) !void {
         std.debug.assert(b.argIdx < b.fields.len);
         if (expr.type != exp_t) {
-            return b.c.reportErrorFmt("Expected type `{}`, found `{}`.", &.{v(exp_t.name()), v(expr.type.name())}, node);
+            return sema_expr.reportIncompatType(b.c, exp_t, expr.type, node);
         }
         b.irArgs[b.argIdx] = expr.ir;
         b.argIdx += 1;

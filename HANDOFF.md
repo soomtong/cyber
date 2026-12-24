@@ -15,7 +15,9 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
 
 ## 현재 브랜치
 
-`master`. 문서 사이트 개편(`docs-site-upgrade`)을 2026-12-24에 fast-forward로 병합했다(push 전). 최근 릴리스는 0.5.15다(2026-12-24, 태그 `5df9bb7d`, `build-757-5df9bb7`, Latest). 기록은
+`master`. 문서 사이트 개편(`docs-site-upgrade`)을 2026-12-24에 fast-forward로 병합해 push했고(`361578a7`), Gen Docs가
+배포했다. 0.5.16 릴리스 run이 도는 동안에는 master push가 Latest Build의 릴리스 run을 취소하므로(`concurrency: latest`)
+릴리스가 끝난 뒤에 push한다. 최근 릴리스는 0.5.15다(2026-12-24, 태그 `5df9bb7d`, `build-757-5df9bb7`, Latest). 기록은
 `project_fork_release_ci.md` 끝에 있다. 그 뒤 변경은 `docs/releases/unreleased.md`에 모은다. push는 지시가 있을 때만
 한다.
 
@@ -85,7 +87,7 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
 
 ## 다음 할 일
 
-- [ ] 문서 사이트 개편의 배포와 마무리. master에 병합했고 push는 아직이다. 내용은 `docs/decisions/project_docs_site.md`에 있다. 로컬에서
+- [ ] 문서 사이트 개편의 마무리. 배포는 끝났다(2026-12-24). 내용은 `docs/decisions/project_docs_site.md`에 있다. 로컬에서
   `task docs:site`(wasm이 있으면 playground · tour 포함) 뒤 `task docs:serve`로 본다. master를 push하면
   `gen-docs.yml`이 tour를 검사하고 배포한다. 남은 것: README의 Homepage · Playground 링크(지금은
   upstream 주소), tour 수업을 더 늘릴지(스레드 · fiber는 wasm 빌드에 없어 뺐다). `docs.md`나 `tour.md`를 고치면

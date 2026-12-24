@@ -36,6 +36,8 @@ const VMC = extern struct {
 
     types_ptr: [*]vmc.TypeInfo,
     types_len: usize,
+
+    vtables: ?[*]vmc.VTable,
 };
 
 /// Cleanups that hosts registered with `cl_vm_add_cleanup` or `cl_thread_add_cleanup`. They all run when the main
@@ -113,7 +115,7 @@ pub const VM = struct {
     task_nodes: std.ArrayList(cy.heap.AsyncTaskNode),
 
     /// vtables for trait impls, each vtable contains func ids.
-    vtables: std.ArrayList([]u64),
+    vtables: std.ArrayList(vmc.VTable),
 
     /// Sorted by buffer pointer.
     debug_tables: []const cy.DebugTableEntry, 
@@ -184,6 +186,7 @@ pub const VM = struct {
             .c = .{
                 .types_ptr = undefined,
                 .types_len = 0,
+                .vtables = null,
                 .rw_lock = .{},
             },
             .next_thread_id = 1,
@@ -390,7 +393,7 @@ pub const VM = struct {
         }
 
         for (self.vtables.items) |vtable| {
-            self.alloc.free(vtable);
+            self.alloc.free(vtable.ptr[0..vtable.len]);
         }
         if (reset) {
             self.vtables.clearRetainingCapacity();
@@ -1182,7 +1185,7 @@ fn zCallTrait(t: *cy.Thread, pc: [*]cy.Inst, fp: [*]Value, vtable_idx: u16, base
     // Get func from vtable.
     const trait_vtable: usize = @intCast(fp[base+3].val);
     const vtable = t.c.vm.vtables.items[trait_vtable];
-    const ptr_info = vtable[vtable_idx];
+    const ptr_info = vtable.ptr[vtable_idx];
     const ptr: *anyopaque = @ptrFromInt(@as(usize, @intCast(ptr_info & ~(@as(u64, 1) << 63))));
     const host_func = (ptr_info >> 63) != 0;
 
@@ -1598,6 +1601,27 @@ fn zCheckRetainDanglingPointer(t: *cy.Thread, obj: *cy.HeapObject) callconv(.c) 
     }
 }
 
+fn zBorrowMark(t: *cy.Thread, addr: u64, size: u64, flags: u16, what: [*]const u8, what_len: usize) callconv(.c) i64 {
+    return borrowMark(t, @truncate(addr), @truncate(size), @bitCast(flags), what[0..what_len]);
+}
+
+fn zBorrowMarkDyn(t: *cy.Thread, obj: *cy.HeapObject, what: [*]const u8, what_len: usize) callconv(.c) i64 {
+    const size = core.dynSize(t, obj);
+    return borrowMark(t, @intFromPtr(obj), size, .{ .ex = false, .local = false, .entry = false }, what[0..what_len]);
+}
+
+inline fn borrowMark(t: *cy.Thread, addr: usize, size: usize, flags: cy.mir.MarkFlags, what: []const u8) i64 {
+    const id = core.borrowMark(t, addr, size, flags, what) catch |err| {
+        _ = core.prepPanicZError(t, err, null);
+        return 0;
+    };
+    return id orelse 0;
+}
+
+fn zBorrowEnd(t: *cy.Thread, id: i64) callconv(.c) void {
+    core.borrowEnd(t, id);
+}
+
 fn z_panic_unexpected_choice(t: *cy.Thread, exp: i64, act: i64) callconv(.c) void {
     const msg = t.alloc.print("Expected a value with the choice tag `{}`, found `{}`.", .{exp, act}) catch |err| {
         if (err == error.OutOfMemory) {
@@ -1709,6 +1733,9 @@ comptime {
     @export(&zFireTimers, .{ .name = "zFireTimers", .linkage = .strong });
     @export(&z_panic_unexpected_choice, .{ .name = "z_panic_unexpected_choice", .linkage = .strong });
     @export(&zAllocBigObject, .{ .name = "zAllocBigObject", .linkage = .strong });
+    @export(&zBorrowMark, .{ .name = "zBorrowMark", .linkage = .strong });
+    @export(&zBorrowMarkDyn, .{ .name = "zBorrowMarkDyn", .linkage = .strong });
+    @export(&zBorrowEnd, .{ .name = "zBorrowEnd", .linkage = .strong });
     @export(&zAllocPoolObject, .{ .name = "zAllocPoolObject", .linkage = .strong });
     @export(&z_ret_generator, .{ .name = "z_ret_generator", .linkage = .strong });
     @export(&zAllocClosure, .{ .name = "zAllocClosure", .linkage = .strong });

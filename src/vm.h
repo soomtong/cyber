@@ -289,6 +289,12 @@ typedef enum {
     CodeExternFunc,
     CodeCHK_ERR_SET,
     CodeGLOBAL_ADDR,
+    CodeLOOP_INC_LT,
+    CodeReleaseOnly,
+    CodeFREE_OBJECT,
+    CodeBORROW_MARK,
+    CodeBORROW_MARK_DYN,
+    CodeBORROW_END,
     CodeNOP32,
     CodeNOPS,
     CodeTRAP,
@@ -410,6 +416,8 @@ typedef struct Trait {
 
 #define FUNC_PTR_BC 0
 #define FUNC_PTR_HOST 1
+// `heap.zig` `FuncKind.host`.
+#define FUNC_UNION_HOST 1
 
 typedef union FuncData {
     struct {
@@ -586,8 +594,15 @@ typedef struct Fiber {
     void* waiting_in;
 } Fiber;
 
+// A free slot of an object page.
+typedef struct FreeSpan {
+    u64 unused;
+    union HeapObject* next;
+} FreeSpan;
+
 // Unused members are declared for debugging.
 typedef union HeapObject {
+    FreeSpan free_span;
     Object object;
     Trait trait;
     Range range;
@@ -795,6 +810,12 @@ typedef struct TypeInfo {
     size_t name_len;
 } TypeInfo;
 
+// The methods of a type for one trait: the address of the bytecode, or of a host function with the top bit set.
+typedef struct VTable {
+    u64* ptr;
+    size_t len;
+} VTable;
+
 typedef struct ZVM ZVM;
 typedef struct VM {
     u8 rw_lock;
@@ -802,6 +823,9 @@ typedef struct VM {
     // Trace mode type info. Protected by `rw_lock`.
     TypeInfo* types_ptr;
     size_t types_len;
+
+    // `VM.vtables.items`, for `CALL_TRAIT`. Set when a vtable is added.
+    VTable* vtables;
 } VM;
 
 typedef struct ZThread ZThread;
@@ -821,6 +845,9 @@ typedef struct Heap {
     u64 trace_event;
     u64 trace_panic_at_event;
     u64 trace_track_object_event;
+
+    // The free slots of the object pages (`Heap.freeHead`), a list through `FreeSpan.next`.
+    HeapObject* free_head;
 } Heap;
 
 // `ZHeap` and `ZVM` padding is the offset of `c` in the Zig `Heap` and `VM` structs.
@@ -830,9 +857,9 @@ typedef struct Heap {
 typedef struct ZHeap {
 #if !defined(__wasm__)
 #if RT_SAFETY
-    u8 padding[120];
+    u8 padding[112];
 #else
-    u8 padding[96];
+    u8 padding[88];
 #endif
 #endif
     Heap c;
@@ -999,6 +1026,10 @@ extern Inst fiber_end_code[1];
 PcFpResult zCallPtr(ZThread* t, Inst* pc, Value* stack, uint16_t base);
 PcFpResult zCallUnion(ZThread* t, Inst* pc, Value* stack, uint16_t base);
 HeapObjectResult zAllocPoolObject(ZThread* t, TypeId id);
+// Returns the id of the mark, or 0 after a panic.
+i64 zBorrowMark(ZThread* t, u64 addr, u64 size, u16 flags, u8* what, size_t what_len);
+i64 zBorrowMarkDyn(ZThread* t, HeapObject* obj, u8* what, size_t what_len);
+void zBorrowEnd(ZThread* t, i64 id);
 HeapObjectResult zAllocBigObject(ZThread* t, TypeId id, size_t size);
 ValueResult zAllocClosure(ZThread* t, Value* fp, Inst* func_pc, TypeId ptr_t, Inst* captures, u16 ncaptures, bool stack_func);
 ValueResult zAllocFuncUnion(ZThread* t, TypeId id, Value func_ptr);

@@ -1463,8 +1463,47 @@ fn mapScans(t: *cy.Thread) bool {
     return false;
 }
 
+/// Panics for a borrow of `what` that cannot be with the mark `m`.
+fn borrowConflict(t: *cy.Thread, m: *const cy.thread.BorrowMark, ex: bool, what: []const u8) C.Ret {
+    @branchHint(.cold);
+    const same = std.mem.eql(u8, what, m.what);
+    if (ex) {
+        if (m.local) {
+            if (same) return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a local borrows it. Borrow it after the last use of that local.", &.{v(what)});
+            return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a local borrows `{}`, which shares its memory. Borrow it after the last use of that local.", &.{v(what), v(m.what)});
+        }
+        if (same) return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows it. Read what that one needs into a local first.", &.{v(what)});
+        return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows `{}`, which shares its memory. Read what that one needs into a local first.", &.{v(what), v(m.what)});
+    }
+    if (m.local) {
+        if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows it exclusively.", &.{v(what)});
+        return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
+    }
+    if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a call or a loop up the stack borrows it exclusively.", &.{v(what)});
+    return t.ret_panic_fmt("Cannot borrow `{}` while a call or a loop up the stack borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
+}
+
 /// Records that a call, a loop or a local borrows the place at `addr`, reached through a global or a reference. An
 /// exclusive borrow cannot overlap another borrow, and a shared one cannot overlap an exclusive one.
+/// Returns the id of the mark, or null when it panicked.
+pub fn borrowMark(t: *cy.Thread, addr: usize, size: usize, flags: cy.mir.MarkFlags, what: []const u8) !?i64 {
+    const ex = flags.ex;
+    const entry = flags.entry;
+    // A mark for the lookup of an entry (`m[k]`) is recorded but not checked against the other marks. The statement
+    // did no such check before the mark was added (N-142, where the `hash` of a key changes the map).
+    for (if (entry or size == 0) t.borrow_marks.items[0..0] else t.borrow_marks.items) |m| {
+        if (!ex and !m.ex) continue;
+        if (!borrowOverlap(m, addr, size)) continue;
+        if (m.entry and !mapScans(t)) continue;
+        _ = borrowConflict(t, &m, ex, what);
+        return null;
+    }
+    const id = t.next_borrow_mark;
+    t.next_borrow_mark += 1;
+    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .local = flags.local, .entry = entry, .what = what });
+    return id;
+}
+
 pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const addr: usize = @truncate(@as(u64, @bitCast(t.param(i64))));
@@ -1474,38 +1513,18 @@ pub fn borrow_push(t: *cy.Thread) anyerror!C.Ret {
     const str = t.param(cy.heap.Str);
     const what = borrowWhat(t, &str);
     const entry = t.param(bool);
-    // A mark for the lookup of an entry (`m[k]`) is recorded but not checked against the other marks. The statement
-    // did no such check before the mark was added (N-142, where the `hash` of a key changes the map).
-    for (if (entry or size == 0) t.borrow_marks.items[0..0] else t.borrow_marks.items) |m| {
-        if (!borrowOverlap(m, addr, size)) continue;
-        if (!ex and !m.ex) continue;
-        if (m.entry and !mapScans(t)) continue;
-        const same = std.mem.eql(u8, what, m.what);
-        if (ex) {
-            if (m.local) {
-                if (same) return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a local borrows it. Borrow it after the last use of that local.", &.{v(what)});
-                return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a local borrows `{}`, which shares its memory. Borrow it after the last use of that local.", &.{v(what), v(m.what)});
-            }
-            if (same) return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows it. Read what that one needs into a local first.", &.{v(what)});
-            return t.ret_panic_fmt("Cannot borrow `{}` exclusively while a call or a loop up the stack borrows `{}`, which shares its memory. Read what that one needs into a local first.", &.{v(what), v(m.what)});
-        }
-        if (m.local) {
-            if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows it exclusively.", &.{v(what)});
-            return t.ret_panic_fmt("Cannot borrow `{}` while a local borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
-        }
-        if (same) return t.ret_panic_fmt("Cannot borrow `{}` while a call or a loop up the stack borrows it exclusively.", &.{v(what)});
-        return t.ret_panic_fmt("Cannot borrow `{}` while a call or a loop up the stack borrows `{}` exclusively, which shares its memory.", &.{v(what), v(m.what)});
-    }
-    const id = t.next_borrow_mark;
-    t.next_borrow_mark += 1;
-    try t.borrow_marks.append(t.alloc, .{ .id = id, .addr = addr, .size = size, .ex = ex, .local = local, .entry = entry, .what = what });
-    ret.* = id;
+    ret.* = try borrowMark(t, addr, size, .{ .ex = ex, .local = local, .entry = entry }, what) orelse return C.RetInterrupt;
     return C.RetOk;
 }
 
 pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
     _ = t.ret(void);
-    const id = t.param(i64);
+    borrowEnd(t, t.param(i64));
+    return C.RetOk;
+}
+
+/// Ends the borrow with the mark `id`.
+pub fn borrowEnd(t: *cy.Thread, id: i64) void {
     var i = t.borrow_marks.items.len;
     // The newest mark is usually the last.
     while (i > 0) {
@@ -1515,15 +1534,18 @@ pub fn borrow_pop(t: *cy.Thread) anyerror!C.Ret {
             break;
         }
     }
-    return C.RetOk;
 }
 
 /// Returns the size of the object at `obj`, which a `^Dyn[T]` refers to.
 pub fn dyn_size(t: *cy.Thread) anyerror!C.Ret {
     const ret = t.ret(i64);
     const obj: *cy.HeapObject = @ptrFromInt(@as(usize, @truncate(@as(u64, @bitCast(t.param(i64))))));
-    ret.* = @intCast(@max(t.heap.getType(obj.getTypeId()).size(), 1));
+    ret.* = @intCast(dynSize(t, obj));
     return C.RetOk;
+}
+
+pub fn dynSize(t: *cy.Thread, obj: *cy.HeapObject) usize {
+    return @max(t.heap.getType(obj.getTypeId()).size(), 1);
 }
 
 /// Records that the program is about to deinitialize the global `sym` (a `*cy.sym.UserVar`). From here on,

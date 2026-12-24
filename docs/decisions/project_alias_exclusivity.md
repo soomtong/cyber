@@ -74,7 +74,8 @@ Cyber의 `^T`는 Swift 클래스와, 전역 변수는 Swift 전역 변수와 같
 
 - 표는 `Thread.borrow_marks`이고, `builtins/core.zig`의 `@borrow_push` · `@borrow_pop` · `@borrow_check`가 다룬다. 숨은
   지역 변수의 타입은 `core.cy` 끝의 `BorrowMark_`다(소멸자가 pop). core.cy 끝에 둔 것은 테스트가 core의 줄 번호를 적어
-  두기 때문이다.
+  두기 때문이다. 2026-12-25부터 겹침이 없을 때 표시하고 지우는 일은 VM 명령 `borrow_mark` · `borrow_mark_dyn` ·
+  `borrow_end`가 한다(`project_vm_fast_calls.md`).
 - 표에 적는 자리는 `sema_alias.anchorOf`가 잎에서 뿌리로 걸으며 찾는다.
   - 리스트 · 맵 원소(`@index_addr(&c, k).*`)를 만나면 그릇 `c`로 바꾼다.
   - 포인터를 지나면(필드의 수신자가 포인터, 포인터의 `deref`) 거기서 멈춘다.
@@ -891,8 +892,8 @@ Fable이 19abbb92에서 새 구멍 일곱을 재현했다. 고친 것은 다섯�
   - `if` 식이 고른 borrow의 뒤 피연산자(N-164).
   - borrow 캡처를 거친 반환(N-165).
 - 비용(ReleaseSafe, arm64 macOS, 본문이 덧셈 하나인 메서드를 300만 번): trait 호출은 26 → 74 ns가 됐고, 표시가 있던 구체
-  호출은 41 ~ 47 ns다. 본문이 있는 메서드에서는 묻히므로 받아들인다. 줄이려면 `@dyn_size`와 `@borrow_push`를 host 함수
-  하나로 합친다.
+  호출은 41 ~ 47 ns다. 본문이 있는 메서드에서는 묻히므로 받아들인다. 2026-12-25에 표시와 해제를 VM 명령으로
+  바꿔 `trait/shapes` 벤치의 시간이 절반 아래가 됐다(`project_vm_fast_calls.md`).
 - 반환 검사(N-160): `call_trait`의 결과는 수신자나 `scope` 인자를 주인으로 삼는다(`traitCallResult`, `deepRef`).
   `^Dyn[T]` 필드 · 지역 변수의 객체를 빌려 반환하면 구체 타입과 같은 컴파일 오류다.
 - 테스트 `memory/alias_trait_self_loop_panic`, `alias_trait_later_operand_panic`, `alias_trait_arg_order`,

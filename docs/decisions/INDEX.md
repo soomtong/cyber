@@ -89,6 +89,7 @@
 - [compile_alloc_failure](project_compile_alloc_failure.md) — 컴파일 단계의 할당 실패 처리
 - [mid_ir](project_mid_ir.md) [진행] — 중간 IR(MIR) 한 층: MLIR이 아니라 소유권을 아는 CFG IR. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`. 2026-12-18 기본 경로, 2026-12-20 트리 경로 삭제(M5)
 - [mir_opt](project_mir_opt.md) — MIR 최적화 패스: 집합체 나누기 · 복사와 상수 전달 · 경계 검사 제거 · 분기 잇기, 지켜야 할 것(fuel · panic 순서 · `undef`), 하지 않는 일
+- [vm_fast_calls](project_vm_fast_calls.md) — trait · 함수 값 호출, 풀 할당, 참조 계수, 빌림 표시를 VM 명령으로. 옵션의 `str` · `^Dyn[T]`는 캡처로 옮긴다(`^T`는 왜 아닌지, N-211)
 
 ## 런타임 · 동시성
 

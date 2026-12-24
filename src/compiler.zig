@@ -2014,6 +2014,16 @@ fn loadBuiltinChunk(c: *cy.Chunk) !void {
     c.sema.borrow_mark_fn = try resolveFirstFunc(c, mod, "@borrow_mark");
     c.sema.borrow_mark_dyn_fn = try resolveFirstFunc(c, mod, "@borrow_mark_dyn");
     c.sema.borrow_check_fn = try resolveFirstFunc(c, mod, "@borrow_check");
+    c.sema.borrow_mark_fn.info.gen_intrinsic = @backingInt(bc_emit.Intrinsic.borrow_mark);
+    c.sema.borrow_mark_dyn_fn.info.gen_intrinsic = @backingInt(bc_emit.Intrinsic.borrow_mark_dyn);
+    for ([_]struct { []const u8, bc_emit.Intrinsic }{
+        .{ "@retain", .retain },
+        .{ "@releaseOnly", .release_only },
+        .{ "@freeObject", .free_object },
+        .{ "@borrow_pop", .borrow_end },
+    }) |x| {
+        (try resolveFirstFunc(c, mod, x[0])).info.gen_intrinsic = @backingInt(x[1]);
+    }
     c.sema.taken_check_fn = try resolveFirstFunc(c, mod, "@taken_check");
     c.sema.global_end_fn = try resolveFirstFunc(c, mod, "@global_end");
     c.sema.to_print_string_fn = try resolveFirstFunc(c, mod, "to_print_string");

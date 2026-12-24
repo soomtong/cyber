@@ -242,14 +242,14 @@ pub const Stmt = struct {
         /// +1 on the reference count of the value at the place.
         retain: Place,
         /// A function that the VM runs as one instruction (`bc_emit.Intrinsic`): no frame, no script code.
-        intrinsic: struct { dest: ?Place, kind: Intrinsic, args: []const Operand },
+        intrinsic: struct { dest: ?Place, kind: Intrinsic, args: []const Operand, text: []const u8 = "" },
         nop: []const u8,
         /// `breakpoint`: stops in a debugger.
         breakpoint,
     };
 };
 
-/// The `str` functions that are one instruction each.
+/// The functions of `core` that are one instruction each. They run no code of the program.
 pub const Intrinsic = enum(u8) {
     /// `@destruct[str](&s)`: releases the buffer of the string behind the pointer.
     dtor_str,
@@ -257,6 +257,27 @@ pub const Intrinsic = enum(u8) {
     cmp_str,
     /// `@copy[str](&s)`: the string behind the pointer, with its buffer retained.
     copy_str,
+    /// `@retain(obj)`.
+    retain,
+    /// `@releaseOnly(obj)`: takes one off the count of the object. A `bool`: whether that was the last one.
+    release_only,
+    /// `@freeObject(obj, size)`.
+    free_object,
+    /// `@borrow_mark(addr, size, ex, local, what, entry)`: records a borrow and returns the `BorrowMark_`. The operands are
+    /// the address, the size and the `MarkFlags`. `text` is `what`. It can panic.
+    borrow_mark,
+    /// `@borrow_mark_dyn(d, what)`: the same for the object of a `^Dyn[T]`. The operand is the address of the object.
+    borrow_mark_dyn,
+    /// `@borrow_pop(id)`.
+    borrow_end,
+};
+
+/// The flags of a borrow mark, as in `vm.c` `BORROW_MARK` and `core.zig` `borrowMark`.
+pub const MarkFlags = packed struct(u16) {
+    ex: bool,
+    local: bool,
+    entry: bool,
+    pad: u13 = 0,
 };
 
 pub const SwitchCase = struct {
@@ -957,6 +978,7 @@ pub fn writeStmt(w: *std.Io.Writer, stmt: Stmt) !void {
             try w.print("{s}(", .{@tagName(x.kind)});
             try writeOperands(w, x.args);
             try w.writeAll(")");
+            if (x.text.len > 0) try w.print(" {f}", .{std.zig.fmtString(x.text)});
         },
         .nop => |label| try w.print("nop {f}", .{std.zig.fmtString(label)}),
         .breakpoint => try w.writeAll("breakpoint"),

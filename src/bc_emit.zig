@@ -225,6 +225,13 @@ pub const Intrinsic = enum {
     dtor_str,
     cmp_str,
     copy_str,
+    // These are set as soon as `core` is resolved (`Compiler`).
+    retain,
+    release_only,
+    free_object,
+    borrow_mark,
+    borrow_mark_dyn,
+    borrow_end,
 };
 
 pub fn reserveVtables(c: *cy.Compiler, sym: *cy.Sym) !void {
@@ -235,10 +242,12 @@ pub fn reserveVtables(c: *cy.Compiler, sym: *cy.Sym) !void {
     for (impl_t.impls()) |impl| {
         // Reserved first, so that a vtable that was allocated is always handed to `vm.vtables`.
         try c.vm.vtables.ensureUnusedCapacity(c.alloc, 1);
+        // The buffer can have moved. An allocation that fails below must not leave the old pointer.
+        c.vm.c.vtables = c.vm.vtables.items.ptr;
         try c.gen_vtables.ensureUnusedCapacity(c.alloc, 1);
         const vtable = try c.alloc.alloc(u64, impl.funcs.len);
         const vtable_idx = c.vm.vtables.items.len;
-        c.vm.vtables.appendAssumeCapacity(vtable);
+        c.vm.vtables.appendAssumeCapacity(.{ .ptr = vtable.ptr, .len = vtable.len });
         c.gen_vtables.putAssumeCapacity(VtableKey{ .type = impl_t.id(), .trait = impl.trait.base.id() }, @intCast(vtable_idx));
     }
 }
@@ -253,7 +262,7 @@ pub fn fillVtables(c: *cy.Compiler, chunk: *cy.Chunk, sym: *cy.Sym) void {
         const vtable = c.vm.vtables.items[vtable_idx];
         for (impl.funcs, 0..) |func, i| {
             // A host function has no bytecode: the entry is the function pointer with the top bit set (`zCallTrait`).
-            vtable[i] = if (func.type == .hostFunc)
+            vtable.ptr[i] = if (func.type == .hostFunc)
                 @as(u64, @intFromPtr(func.data.hostFunc.ptr)) | (@as(u64, 1) << 63)
             else
                 @intFromPtr(&chunk.buf.ops.items[c.genSymMap.get(func).?.func.pc]);

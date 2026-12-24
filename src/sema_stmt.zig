@@ -1732,9 +1732,18 @@ fn semaIfUnwrapBlock2(c: *cy.Chunk, opt: sema.ExprResult, opt_n: *ast.Node, opt_
     }
 }
 
+/// Whether a capture takes the payload `t` out of the option, since a copy would only count one more reference: a `str`
+/// or a `^Dyn[T]`. A `^T` or a function value stays a copy. A call reads such an argument without counting it
+/// (`sema_func.ownOrManageArg`), and the reference in the option keeps the object when a later argument replaces the
+/// capture (`show(r, set(&&r))`, N-211).
+fn movesToCapture(t: *cy.Type) bool {
+    return t.id() == bt.Str or t.kind() == .ref_trait;
+}
+
 /// Declares the capture of an option unwrap in the branch that has the payload.
-/// - `opt_id` is the hidden local that owns the option. A `NoCopy` payload moves out of it to the capture. The option
-///   is then dead in the branch, since it has nothing left to destruct.
+/// - `opt_id` is the hidden local that owns the option. A `NoCopy` payload moves out of it to the capture, and so does
+///   one whose copy would only count a reference (`movesToCapture`). The option is then dead in the branch, since it
+///   has nothing left to destruct.
 /// - `opt_owner` is the local that the option was read from, or `opt_id` for a new value. A borrow payload points to
 ///   what `opt_owner` borrows, so the capture borrows from `opt_owner` until the branch ends.
 /// - `elem_of` is the local through which a `for` loop reads the elements of a vector or a span
@@ -1759,7 +1768,7 @@ fn semaCaptureUnwrap(c: *cy.Chunk, opt: sema.ExprResult, opt_id: sema.LocalId, o
         return c.reportErrorFmt("Unsupported unwrap declaration: {}", &.{v(capture.type())}, capture);
     }
     var unwrap_init = try sema_access.semaUnwrapOptionNoCheck(c, get_opt, capture);
-    if (unwrap_t.info.no_copy and capture.type() == .ident) {
+    if ((unwrap_t.info.no_copy or movesToCapture(unwrap_t)) and capture.type() == .ident) {
         unwrap_init.owned = true;
         c.varStack.items[opt_id].type = .dead;
     } else {

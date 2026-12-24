@@ -955,7 +955,7 @@ const FuncInfo = packed struct {
     extern_: bool,
 
     /// When > 0, indicates to the applicable backend that calls to this function can be replaced with an intrinsic.
-    gen_intrinsic: u2 = 0,
+    gen_intrinsic: u4 = 0,
 
     /// Bytecode inline candidacy cache: 0 unknown, 1 inlinable, 2 not inlinable.
     bc_inline: u2 = 0,

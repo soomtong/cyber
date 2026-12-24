@@ -1084,6 +1084,7 @@ F-24)부터 65535바이트를 넘는 리터럴은 'The string literal is too lon
 - 값 타입 지역 변수: `addr` + `call core.@destruct[T]`다. `str`은 intrinsic이라 `addr` + `dtor_str` 한 쌍이다.
 - 소멸자 안: 0.5.8의 alias exclusivity(06장)가 `@destruct[Res]` 안에 `@borrow_push` · `@borrow_pop` 호스트 호출을
   넣는다(6.5절 덤프, 실행 확인). 사용자 `@deinit`이 빌린 값을 다른 경로로 수정하지 못하게 하는 런타임 표 검사다.
+  0.5.16 뒤에는 이 둘이 VM 명령 `borrow_mark` · `borrow_end`다(`docs/decisions/project_vm_fast_calls.md`).
 
 인라인 규칙 하나가 해제 코드와 얽힌다. `never`를 돌려주는 호출로 끝나는 문장 목록은 오류 경로다. 낮추기는 이런 목록에서
 `cold_depth`를 올려 그 안의 호출을 인라인하지 않는다(`inline_policy.stmts_end_in_never`, `src/inline_policy.zig:11`.

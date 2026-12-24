@@ -44,9 +44,8 @@ pub const Heap = struct {
 
     /// Object heap pages.
     heapPages: std.ArrayList(*cy.heap.HeapPage),
-    heapFreeHead: ?*HeapObject,
 
-    /// Trace mode.
+    /// Trace mode. The last slot of the free list, whose head is `freeHead`.
     heapFreeTail: ?*HeapObject,
 
     buffers: std.AutoHashMapUnmanaged([*]align(8) u8, usize),
@@ -93,7 +92,6 @@ pub const Heap = struct {
             .heapPages = .empty,
             .buffers = .empty,
             .pinned_closures = .empty,
-            .heapFreeHead = null,
             .heapFreeTail = if (cy.Trace) null else undefined,
             .objectTraceMap = .empty,
             .countFrees = false,
@@ -106,17 +104,27 @@ pub const Heap = struct {
                 .numReleases = 0,
                 .refCounts = 0,
                 .trace_event = 1,
+                .free_head = null,
             },
         };
 
         // Initialize heap.
         errdefer new.heapPages.deinit(alloc);
         const list = try new.growHeapPages(1);
-        new.heapFreeHead = list.head;
+        new.setFreeHead(list.head);
         if (cy.Trace) {
             new.heapFreeTail = list.tail;
         }
         return new;
+    }
+
+    /// The first free slot of the object pages. `vm.c` takes and gives back slots here too.
+    fn freeHead(self: *const Heap) ?*HeapObject {
+        return @ptrCast(@alignCast(self.c.free_head));
+    }
+
+    fn setFreeHead(self: *Heap, obj: ?*HeapObject) void {
+        self.c.free_head = @ptrCast(obj);
     }
 
     pub fn deinit(self: *Heap, reset: bool) void {
@@ -315,7 +323,7 @@ pub const Heap = struct {
             obj.free_span.next = null;
             if (self.heapFreeTail == null) {
                 self.heapFreeTail = obj;
-                self.heapFreeHead = obj;
+                self.setFreeHead(obj);
             } else {
                 self.heapFreeTail.?.free_span.next = obj;
             }
@@ -325,8 +333,8 @@ pub const Heap = struct {
                 .meta = NullId,
                 .len = 0,
             };
-            obj.free_span.next = self.heapFreeHead;
-            self.heapFreeHead = obj;
+            obj.free_span.next = self.freeHead();
+            self.setFreeHead(obj);
         }
     }
 
@@ -543,7 +551,7 @@ pub const Heap = struct {
         }
         self.heapPages.shrinkAndFree(self.alloc, 1);
         const list = initHeapPage(self.heapPages.items[0]);
-        self.heapFreeHead = list.head;
+        self.setFreeHead(list.head);
         if (cy.Trace) {
             self.heapFreeTail = list.tail;
         }
@@ -1187,20 +1195,20 @@ fn untakePoolObject(self: *Heap, ptr: *HeapObject) void {
         .meta = NullId,
         .len = 0,
     };
-    self.heapFreeHead = ptr;
+    self.setFreeHead(ptr);
 }
 
 pub fn allocBigObjectPtr(self: *Heap) !*HeapObject {
-    if (self.heapFreeHead == null) {
+    if (self.freeHead() == null) {
         const list = try self.growHeapPages(@max(1, self.heapPages.items.len));
-        self.heapFreeHead = list.head;
+        self.setFreeHead(list.head);
         if (cy.Trace) {
             self.heapFreeTail = list.tail;
         }
     }
-    const ptr = self.heapFreeHead.?;
+    const ptr = self.freeHead().?;
 
-    self.heapFreeHead = ptr.free_span.next;
+    self.setFreeHead(ptr.free_span.next);
     const header = ptr.header();
     header.object = .{
         .meta = BigObjectPtrType,
@@ -1214,7 +1222,7 @@ pub fn allocBigObjectPtr(self: *Heap) !*HeapObject {
         };
         if (self.heapFreeTail == ptr) {
             // Ensure tail is updated if it was the same segment as head.
-            self.heapFreeTail = self.heapFreeHead;
+            self.heapFreeTail = self.freeHead();
         }
     }
     log.tracevIf(log_mem, "alloc big object ptr: {*}", .{ptr});
@@ -1224,16 +1232,16 @@ pub fn allocBigObjectPtr(self: *Heap) !*HeapObject {
 
 /// Allocates with RC = 1.
 pub fn allocPoolObject(self: *Heap, type_id: cy.TypeId) !*HeapObject {
-    if (self.heapFreeHead == null) {
+    if (self.freeHead() == null) {
         const list = try self.growHeapPages(@max(1, self.heapPages.items.len));
-        self.heapFreeHead = list.head;
+        self.setFreeHead(list.head);
         if (cy.Trace) {
             self.heapFreeTail = list.tail;
         }
     }
-    const ptr = self.heapFreeHead.?;
+    const ptr = self.freeHead().?;
 
-    self.heapFreeHead = ptr.free_span.next;
+    self.setFreeHead(ptr.free_span.next);
     const header = ptr.header();
     header.object = .{
         .meta = type_id,
@@ -1248,7 +1256,7 @@ pub fn allocPoolObject(self: *Heap, type_id: cy.TypeId) !*HeapObject {
         };
         if (self.heapFreeTail == ptr) {
             // Ensure tail is updated if it was the same segment as head.
-            self.heapFreeTail = self.heapFreeHead;
+            self.heapFreeTail = self.freeHead();
         }
         self.c.refCounts += 1;
         self.c.numRetains += 1;

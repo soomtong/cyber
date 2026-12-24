@@ -781,7 +781,11 @@ fn boxMark(ref_t: *cy.Type) *cy.Type {
 }
 
 fn semaReleaseLocal(c: *cy.Chunk, local: *sema.Local, optional: bool, type_: *cy.Type, node: *ast.Node) !void {
-    const deinit_obj = try sema.getDeinitObjFunc(c, type_, node);
+    // The type of the object of a `^Dyn[T]` is known only at runtime.
+    const deinit_obj = if (type_.kind() == .ref_trait)
+        c.sema.destruct_box_fn.?
+    else
+        try sema.getDeinitObjFunc(c, type_, node);
 
     try sema_expr.semaTraceNopFmt(c, "release: {s}", .{local.name()}, node);
     const stmt = try c.ir.pushStmt(.release, node, .{
@@ -853,7 +857,7 @@ pub fn semaDestructLocal(c: *cy.Chunk, local: *sema.Local, node: *ast.Node) !voi
                     try semaDestructLocalCall(c, local, node);
                 },
                 .ref_trait => {
-                    try semaDestructLocalCall(c, local, node);
+                    try semaReleaseLocal(c, local, false, local.decl_t, node);
                 },
                 .func => {
                     try semaReleaseLocal(c, local, false, local.decl_t, node);

@@ -580,8 +580,23 @@ pub fn write_inst(vm: *cy.VM, w: *std.Io.Writer, code: OpCode, chunk_id: ?usize,
         .release_opt,
         .release => {
             const reg = pc[1].val;
-            const jump = @as(i16, @bitCast(pc[2].val));
+            const jump = pc[2].val;
             try w.print("%{}.rc -= 1; jmp {}", .{reg, jump});
+        },
+        .release_only => {
+            try w.print("%{} = %{}.rc -= 1", .{pc[1].val, pc[2].val});
+        },
+        .free_object => {
+            try w.print("%{}, size=%{}", .{pc[1].val, pc[2].val});
+        },
+        .borrow_mark => {
+            try w.print("%{} = %{}..+%{} flags={}", .{pc[1].val, pc[2].val, pc[3].val, pc[4].val});
+        },
+        .borrow_mark_dyn => {
+            try w.print("%{} = %{}", .{pc[1].val, pc[2].val});
+        },
+        .borrow_end => {
+            try w.print("%{}", .{pc[1].val});
         },
         .dtor_str => {
             const reg = @as(*const align(1) u16, @ptrCast(pc + 1)).*;
@@ -979,6 +994,7 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .false,
         .dtor_str,
         .dtor_str_l,
+        .borrow_end,
         .ret_n,
         .call_ptr,
         .call_union,
@@ -988,6 +1004,8 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .fiber_resume,
         .copy_str,
         .copy_str_l,
+        .release_only,
+        .free_object,
         .const_16s,
         .const_16 => {
             return 3;
@@ -1115,6 +1133,7 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
         .j_fnle,
         .j_feq,
         .j_fne,
+        .loop_inc_lt,
         .loop_lt,
         .loop_le,
         .loop_ult,
@@ -1188,9 +1207,11 @@ pub fn getInstLenAt(pc: [*]const Inst) u8 {
             return 6;
         },
         .and_64,
+        .borrow_mark_dyn,
         .const_str => {
             return 7;
         },
+        .borrow_mark,
         .global_addr => {
             return 9;
         },
@@ -1438,6 +1459,19 @@ pub const OpCode = enum(u8) {
     /// Follows a call of a `#[bind]` function that returns an error set. Panics when the error is not in the set.
     /// [ret reg] [0: `E`, 1: `E!T`, | 2: through a value, the operand is the return type] [*cy.Func or *cy.Type u48]
     chk_err_set = vmc.CodeCHK_ERR_SET,
+
+    /// `@releaseOnly`: takes one off the count of an object and says whether that was the last one.
+    release_only = vmc.CodeReleaseOnly,
+    /// `add_i16 x, x, 1` and `loop_lt x, end` in one: the end of a loop over a range.
+    loop_inc_lt = vmc.CodeLOOP_INC_LT,
+    /// `@freeObject`: object, size.
+    free_object = vmc.CodeFREE_OBJECT,
+    /// Records a borrow that a call, a loop or a local keeps, and gives its id: address, size, flags (`mir.MarkFlags`),
+    /// the text of the place (4 words). It panics when the borrow cannot be with another.
+    borrow_mark = vmc.CodeBORROW_MARK,
+    /// The same for a trait object, whose header gives the size: the object, the text of the place (4 words).
+    borrow_mark_dyn = vmc.CodeBORROW_MARK_DYN,
+    borrow_end = vmc.CodeBORROW_END,
     /// `const_64` for the address of a global that holds heap values: panics in a spawned thread.
     /// [dst] [address u64] [*cy.Sym u48]
     global_addr = vmc.CodeGLOBAL_ADDR,
@@ -1457,7 +1491,7 @@ pub const OpCode = enum(u8) {
 };
 
 test "bytecode internals." {
-    try t.eq(202, std.enums.values(OpCode).len);
+    try t.eq(208, std.enums.values(OpCode).len);
     try t.eq(@sizeOf(Inst), 2);
     try t.eq(@sizeOf(DebugSym), 16);
 }

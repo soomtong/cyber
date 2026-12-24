@@ -484,12 +484,13 @@ const Lowerer = struct {
                 const local = try self.irLocal(data.reg);
                 const t = self.body.locals.items[local].type;
                 // `?^T` is released by `release_opt`, which skips none.
-                const ok = if (data.optional) isZeroUnion(t) and isCounted(t.cast(.option).child_t) else isCounted(t);
+                const dyn = t.kind() == .ref_trait and !data.optional;
+                const ok = if (data.optional) isZeroUnion(t) and isCounted(t.cast(.option).child_t) else isCounted(t) or dyn;
                 if (!ok) return error.MirUnsupported;
                 const cancel = try self.lowerCancel(@intFromPtr(stmt));
                 const next = try self.body.addBlock();
                 self.terminate(.{ .drop = .{
-                    .place = Place.of(local),
+                    .place = if (dyn) try self.dynObject(Place.of(local)) else Place.of(local),
                     .optional = data.optional,
                     .deinit = data.deinit_obj,
                     .next = next,
@@ -1766,28 +1767,69 @@ const Lowerer = struct {
         return .{ .aggregate = .{ .kind = .init_case, .type = t, .case = case, .operands = ops } };
     }
 
-    /// Lowers a call of a `str` function that is one instruction. It runs no script code, so it is a statement and not
-    /// a terminator.
+    /// Lowers a call of a function of `core` that is one instruction. It runs no script code, so it is a statement and
+    /// not a terminator.
     fn lowerIntrinsic(self: *Lowerer, call: *ir.Call, dest: ?Place) Error!void {
         const kind: mir.Intrinsic = switch (@as(bc_emit.Intrinsic, @fromBackingInt(@intCast(call.func.info.gen_intrinsic)))) {
             .null => return error.MirUnsupported,
             .dtor_str => .dtor_str,
             .cmp_str => .cmp_str,
             .copy_str => .copy_str,
+            .retain => .retain,
+            .release_only => .release_only,
+            .free_object => .free_object,
+            .borrow_end => .borrow_end,
+            .borrow_mark => .borrow_mark,
+            .borrow_mark_dyn => .borrow_mark_dyn,
         };
         const ret_t = call.func.sig.ret;
         if (dest != null and (!isValue(ret_t) or call.base.type != ret_t)) return error.MirUnsupported;
         const args = call.args[0..call.numArgs];
+        if (kind == .borrow_mark or kind == .borrow_mark_dyn) return self.lowerMark(call, kind, dest);
         for (args) |arg| {
             if (!isScalar(arg.type)) return error.MirUnsupported;
         }
         // `copy_str` and `cmp_str` for their effects only are nothing.
-        if (dest == null and kind != .dtor_str) {
+        if (dest == null and (kind == .copy_str or kind == .cmp_str)) {
             for (args) |arg| try self.lowerDiscard(arg);
             return;
         }
         const ops = try self.lowerArgs(args);
         try self.push(.{ .intrinsic = .{ .dest = dest, .kind = kind, .args = ops } }, call.base.node);
+    }
+
+    /// The second word of the `^Dyn[T]` at `dyn`: the address of the object.
+    fn dynObject(self: *Lowerer, dyn: Place) Error!Place {
+        const proj = try self.alloc().alloc(mir.Proj, dyn.proj.len + 1);
+        @memcpy(proj[0..dyn.proj.len], dyn.proj);
+        proj[dyn.proj.len] = .{ .field = .{ .offset = 8, .type = self.c.sema.i64_t } };
+        return .{ .local = dyn.local, .proj = proj };
+    }
+
+    /// Lowers a mark of a borrow (`sema_alias.mark3`, `markDyn`). The flags and the text are literals.
+    fn lowerMark(self: *Lowerer, call: *ir.Call, kind: mir.Intrinsic, dest: ?Place) Error!void {
+        const args = call.args[0..call.numArgs];
+        const place = dest orelse return error.MirUnsupported;
+        const what = args[if (kind == .borrow_mark) 4 else 1];
+        if (what.code != .string) return error.MirUnsupported;
+        var ops: []Operand = undefined;
+        if (kind == .borrow_mark_dyn) {
+            ops = try self.alloc().alloc(Operand, 1);
+            ops[0] = .{ .copy = try self.dynObject(try self.lowerPlace(args[0])) };
+        } else {
+            const addr = try self.lowerArgs(args[0..2]);
+            var flags: [3]bool = undefined;
+            for ([_]usize{ 2, 3, 5 }, 0..) |i, k| {
+                const op = try self.lowerOperand(args[i]);
+                if (op != .constant) return error.MirUnsupported;
+                flags[k] = op.constant.bits != 0;
+            }
+            const bits: u16 = @bitCast(mir.MarkFlags{ .ex = flags[0], .local = flags[1], .entry = flags[2] });
+            ops = try self.alloc().alloc(Operand, 3);
+            @memcpy(ops[0..2], addr);
+            ops[2] = .{ .constant = .{ .type = self.c.sema.i64_t, .bits = bits } };
+        }
+        try self.push(.{ .intrinsic = .{ .dest = place, .kind = kind, .args = ops, .text = what.cast(.string).raw() } }, call.base.node);
     }
 
     /// Where a frame goes when its fiber is cancelled at the site whose tree IR node is at `key`

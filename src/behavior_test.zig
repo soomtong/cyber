@@ -111,6 +111,7 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/bracket_list_literal_error.cy");
     run.case("syntax/bracket_list_one_error.cy");
     run.case("control_flow/checked_index.cy");
+    run.case("control_flow/for_step_jump.cy");
     run.case("control_flow/checked_index_negative_panic.cy");
     run.case("control_flow/cmp_jump.cy");
     run.case("control_flow/for_range_no_start_error.cy");
@@ -780,6 +781,7 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_trait_self_loop_panic.cy");
     run.case("memory/alias_trait_later_operand_panic.cy");
     run.case("memory/alias_trait_arg_order.cy");
+    run.case("memory/option_capture_order.cy");
     run.case("memory/alias_trait_branch_args.cy");
     run.case("memory/alias_trait_scope_other_arg_panic.cy");
     run.case("memory/alias_trait_scope_value_error.cy");

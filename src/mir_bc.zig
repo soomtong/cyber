@@ -394,6 +394,8 @@ const Fixup = struct {
 const Cond = union(enum) {
     reg: Reg,
     test_: Test,
+    /// `@releaseOnly` of the object in the register: true when that was the last reference (`release`).
+    release: Reg,
 
     const Test = struct {
         /// With an immediate one of `lt`, `ge`, `ult`, `uge`, `eq` and `ne`.
@@ -546,6 +548,10 @@ const Gen = struct {
     /// The address that the last instruction made, when only the next read of its register needs it. That read can take
     /// the instruction back and make the address itself (`takeAddr`).
     last_addr: ?LastAddr = null,
+    /// Where the last `x = x + 1` is (`takeInc`).
+    last_inc: ?u32 = null,
+    /// The last pc that a jump can lead to.
+    label_pc: u32 = 0,
     /// Whether each local may hold a pointer into the stack (`emit.may_hold_stack_ptr`): the site layouts skip the
     /// others.
     stack_ptrs: []bool = &.{},
@@ -761,9 +767,11 @@ const Gen = struct {
             const addr = self.last_addr;
             self.startBlock(b);
             // Only the block before leads here, so the code goes on as in one block.
-            if (i > 0 and self.pred_counts[b] == 1) {
-                const prev = body.blocks.items[order[i - 1]].term.?.kind;
-                if (prev == .goto and prev.goto == b) self.last_addr = addr;
+            const prev = if (i > 0 and self.pred_counts[b] == 1) body.blocks.items[order[i - 1]].term.?.kind else null;
+            if (prev != null and prev.? == .goto and prev.?.goto == b) {
+                self.last_addr = addr;
+            } else {
+                self.label_pc = self.block_pc[b];
             }
             if (cy.Trace) {
                 try self.checkLiveRegs(b, side);
@@ -854,8 +862,17 @@ const Gen = struct {
     /// `t = is_zero x`, where the jump reads the temporary `t`. A moved temporary is not read again. Returns null,
     /// with no code made, for any other statement and for a comparison that has no `j_x`.
     fn genCond(self: *Gen, stmt: mir.Stmt, term: mir.Terminator) !?Cond {
-        if (term.kind != .switch_ or stmt.kind != .assign) return null;
+        if (term.kind != .switch_) return null;
         const s = term.kind.switch_;
+        if (stmt.kind == .intrinsic and stmt.kind.intrinsic.kind == .release_only) {
+            const d = stmt.kind.intrinsic.dest orelse return null;
+            if (s.cases.len != 1 or s.discr != .move) return null;
+            const x = s.discr.move;
+            if (x.proj.len != 0 or d.proj.len != 0 or d.local != x.local or self.body.locals.items[x.local].kind != .temp) return null;
+            // The code of the last reference has to follow, since `release` jumps when there are others.
+            return .{ .release = try self.operandReg(stmt.kind.intrinsic.args[0], stmt.node) };
+        }
+        if (stmt.kind != .assign) return null;
         const a = stmt.kind.assign;
         if (s.cases.len != 1 or s.discr != .move) return null;
         const x = s.discr.move;
@@ -1855,7 +1872,7 @@ const Gen = struct {
                 const reg = try self.operandReg(.{ .copy = p }, stmt.node);
                 try self.c.pushCode(.retain, &.{reg}, stmt.node);
             },
-            .intrinsic => |x| try self.genIntrinsic(x.dest, x.kind, x.args, stmt.node),
+            .intrinsic => |x| try self.genIntrinsic(x.dest, x.kind, x.args, x.text, stmt.node),
         }
     }
 
@@ -1894,11 +1911,12 @@ const Gen = struct {
         }
     }
 
-    /// A `str` function that is one instruction (`mir.Intrinsic`). The operands are pointers in registers.
-    fn genIntrinsic(self: *Gen, dest: ?mir.Place, kind: mir.Intrinsic, args: []const mir.Operand, node: *ast.Node) !void {
+    /// A function of `core` that is one instruction (`mir.Intrinsic`). The operands are scalars in registers.
+    fn genIntrinsic(self: *Gen, dest: ?mir.Place, kind: mir.Intrinsic, args: []const mir.Operand, text: []const u8,
+        node: *ast.Node) !void {
         const c = self.c;
         var regs: [2]Reg = undefined;
-        for (args, 0..) |arg, i| regs[i] = try self.operandReg(arg, node);
+        for (args[0..@min(args.len, 2)], 0..) |arg, i| regs[i] = try self.operandReg(arg, node);
         switch (kind) {
             .dtor_str => if (self.takeAddr(.addr, regs[0])) |a| {
                 try c.pushCode(.dtor_str_l, &.{a[2]}, node);
@@ -1912,6 +1930,24 @@ const Gen = struct {
             } else {
                 try c.pushCode(.copy_str, &.{ self.placeReg(dest.?), regs[0] }, node);
             },
+            .retain => try c.pushCode(.retain, &.{regs[0]}, node),
+            .release_only => {
+                const reg = if (dest) |d| self.placeReg(d) else try self.takeScratch(1);
+                try c.pushCode(.release_only, &.{ reg, regs[0] }, node);
+            },
+            .free_object => try c.pushCode(.free_object, &.{ regs[0], regs[1] }, node),
+            .borrow_mark, .borrow_mark_dyn => {
+                const what = try c.buf.getOrPushConstString(text[0..@min(text.len, emit.max_str_literal_len)]);
+                const reg = self.placeReg(dest.?);
+                if (kind == .borrow_mark) {
+                    try c.pushFCode(.borrow_mark, &.{ reg, regs[0], regs[1], @intCast(args[2].constant.bits), 0, 0, 0, 0 }, node);
+                } else {
+                    try c.pushFCode(.borrow_mark_dyn, &.{ reg, regs[0], 0, 0, 0, 0 }, node);
+                }
+                const bits = (@as(u64, @intFromPtr(what.slice.ptr)) & 0xffffffffffff) | (@as(u64, what.slice.len) << 48);
+                c.buf.setOpArgU64(c.buf.ops.items.len - 4, bits);
+            },
+            .borrow_end => try c.pushCode(.borrow_end, &.{regs[0]}, node),
         }
     }
 
@@ -1981,12 +2017,21 @@ const Gen = struct {
         if (pc + len != buf.ops.items.len) return null;
         var res: [5]u16 = undefined;
         for (buf.ops.items[pc..], res[0..len]) |x, *y| y.* = x.val;
+        self.takeBack(pc);
+        self.block_pc[self.cur_block] = @min(self.block_pc[self.cur_block], pc);
+        self.last_addr = null;
+        return res;
+    }
+
+    /// Removes the last instruction, which starts at `pc`, with what the tables say about it.
+    fn takeBack(self: *Gen, pc: u32) void {
+        const buf = &self.c.buf;
         buf.ops.items.len = pc;
         if (cy.bytecode.RecordOpcodes) buf.opcodes.items.len -= 1;
         const syms = &buf.debugTable;
         while (syms.items.len > 0 and syms.items[syms.items.len - 1].pc >= pc) syms.items.len -= 1;
-        // The address can come from an inline site that ended after it, or from the block before. Nothing jumps to the
-        // blocks in between.
+        // The instruction can come from an inline site that ended after it, or from the block before. Nothing jumps to
+        // the blocks in between.
         const entries = buf.inline_sites.items;
         var i = entries.len;
         while (i > 0) {
@@ -1997,9 +2042,6 @@ const Gen = struct {
             entries[i].end = @min(entries[i].end, pc);
             if (last_piece) break;
         }
-        self.block_pc[self.cur_block] = @min(self.block_pc[self.cur_block], pc);
-        self.last_addr = null;
-        return res;
     }
 
     /// `bc_emit.push_load`. A load through the address of an element takes in the instruction that made the address.
@@ -2331,6 +2373,7 @@ const Gen = struct {
                         if (op == .add and ovf_bits != null) {
                             try c.pushFCode(.add_i16_ovf, &.{ dst, l, @bitCast(imm), ovf_bits.? }, node);
                         } else {
+                            if (dst == l and imm == 1) self.last_inc = @intCast(c.buf.ops.items.len);
                             try c.pushCode(.add_i16, &.{ dst, l, @bitCast(imm) }, node);
                         }
                         return;
@@ -2822,6 +2865,24 @@ const Gen = struct {
                 const inst = Cond.inst(t, jump_when);
                 try c.pushCode(inst.code, &.{ inst.left, inst.right, 0 }, node);
             },
+            .release => |r| {
+                // `release` jumps when there are other references. For the opposite it jumps over a jump that is
+                // always taken.
+                try c.pushCode(.release, &.{ r, 0 }, node);
+                if (jump_when) {
+                    const at: u32 = @intCast(c.buf.ops.items.len);
+                    try c.pushCode(.j_eq, &.{ r, r, 0 }, node);
+                    c.buf.ops.items[pc + 2].val = @intCast(c.buf.ops.items.len - pc);
+                    if (placed) {
+                        const len = c.buf.ops.items.len - at;
+                        try c.pushJumpBackTo(self.block_pc[target], node);
+                        c.buf.ops.items[at + len - 1].val = @intCast(c.buf.ops.items.len - at);
+                        return;
+                    }
+                    try self.fixups.append(c.alloc, .{ .pc = at, .kind = .test_, .target = target, .node = node });
+                    return;
+                }
+            },
         }
         if (placed) {
             const len = c.buf.ops.items.len - pc;
@@ -2829,7 +2890,7 @@ const Gen = struct {
             c.buf.ops.items[pc + len - 1].val = @intCast(c.buf.ops.items.len - pc);
             return;
         }
-        try self.fixups.append(c.alloc, .{ .pc = pc, .kind = if (cond == .reg) .cond else .test_, .target = target, .node = node });
+        try self.fixups.append(c.alloc, .{ .pc = pc, .kind = if (cond == .test_) .test_ else .cond, .target = target, .node = node });
     }
 
     /// Whether a jump back to the loop head `b` can run a copy of the head instead (`genHeadCopy`): the head is short
@@ -2850,6 +2911,11 @@ const Gen = struct {
             n += 1;
         }
         if (n > max_head_stmts) return false;
+        if (block.stmts.items.len > 0) {
+            // There is no `loop_x` for the condition of a `release`.
+            const last = block.stmts.items[block.stmts.items.len - 1].kind;
+            if (last == .intrinsic and last.intrinsic.kind == .release_only) return false;
+        }
         const then = s.cases[0].target;
         if (self.isPlaced(then) == self.isPlaced(s.otherwise)) return false;
         const inner = if (self.isPlaced(then)) then else s.otherwise;
@@ -2875,14 +2941,19 @@ const Gen = struct {
         const target = if (to_case) case.target else s.otherwise;
         const exit = if (to_case) s.otherwise else case.target;
         const when = (case.value != 0) == to_case;
+        // The step of a `for` and its test are one instruction.
+        const inc = cond == .test_ and Cond.inst(cond.test_, when).code == .j_lt and
+            self.takeInc(Cond.inst(cond.test_, when).left);
         const pc = c.buf.ops.items.len;
         const dist = try c.checkJump(pc - self.block_pc[target], Chunk.max_cond_jump, node);
         switch (cond) {
             .reg => |r| try c.pushFCode(if (when) .loop_t else .loop_f, &.{ r, dist }, node),
             .test_ => |t| {
                 const inst = Cond.inst(t, when);
-                try c.pushFCode(cy.bytecode.loopOf(inst.code), &.{ inst.left, inst.right, dist }, node);
+                const code = if (inc) .loop_inc_lt else cy.bytecode.loopOf(inst.code);
+                try c.pushFCode(code, &.{ inst.left, inst.right, dist }, node);
             },
+            .release => unreachable,
         }
         if (next == exit) return;
         // The exit can be as far as the test in the head can jump, which is farther than a `jump`. A register is equal
@@ -2890,10 +2961,21 @@ const Gen = struct {
         const reg = switch (cond) {
             .reg => |r| r,
             .test_ => |t| t.left,
+            .release => unreachable,
         };
         const exit_pc: u32 = @intCast(c.buf.ops.items.len);
         try c.pushCode(.j_eq, &.{ reg, reg, 0 }, node);
         try self.fixups.append(c.alloc, .{ .pc = exit_pc, .kind = .test_, .target = exit, .node = node });
+    }
+
+    /// Takes back the instruction before this pc when it is `reg = reg + 1` and no jump leads here.
+    fn takeInc(self: *Gen, reg: Reg) bool {
+        const buf = &self.c.buf;
+        const pc = self.last_inc orelse return false;
+        if (pc + 4 != buf.ops.items.len or pc < self.label_pc or buf.ops.items[pc + 1].val != reg) return false;
+        self.takeBack(pc);
+        self.last_inc = null;
+        return true;
     }
 
     fn isPlaced(self: *Gen, b: BlockId) bool {

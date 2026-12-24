@@ -1336,6 +1336,8 @@ borrow checker는 지역 변수만 센다. 하지만 전역 변수는 어느 함
     표시는 배타 표시와 겹치면 panic이다.
   - `@borrow_check`(`borrow_check`, `:1500`)는 쓰기 자리가 어떤 표시와든 겹치면 panic이다.
   - `@borrow_pop`(`:1484`)은 id로 지운다.
+  - 0.5.16 뒤에는 `@borrow_mark`와 `@borrow_pop` 호출이 host 호출이 아니라 VM 명령 `borrow_mark` · `borrow_end`로 나온다
+    (`project_vm_fast_calls.md`). 아래 덤프는 그 전의 것이다.
 - 숨은 지역 변수 `BorrowMark_`(`core.cy:7391`)가 표의 줄을 갖고 그 `@deinit`이 pop한다. 그래서 `return` · `break` · 오류
   · 취소에서도 지워진다.
 - 단위는 주소 범위다. `h.xs`를 도는 동안 `h.ys` 교체는 된다. Swift의 stored property 단위와 같다(6.9

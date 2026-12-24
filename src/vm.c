@@ -161,7 +161,16 @@ static inline void freeObject(ZThread* t, HeapObject* obj, size_t size) {
         z_log(t, buf_arr, len)
     )
     if (size <= 8 * 4) {
+#if TRACE
         zFreePoolObject(t, obj);
+#else
+        // `Heap.freePoolObject`.
+        ObjectHeader* head = (ObjectHeader*)((intptr_t)obj - 8);
+        head->meta = UINT32_MAX;
+        head->rc = 0;
+        obj->free_span.next = t->heap.c.free_head;
+        t->heap.c.free_head = obj;
+#endif
     } else {
         zFreeBigObject(t, obj, size);
     }
@@ -252,6 +261,17 @@ static inline HeapObjectResult allocObjectInit(ZThread* t, TypeId typeId, u16 si
     // First slot holds the typeId and rc.
     HeapObjectResult res;
     if (size <= 4 * 8) {
+#if !TRACE
+        // `Heap.allocPoolObject`.
+        HeapObject* obj = t->heap.c.free_head;
+        if (LIKELY(obj != NULL)) {
+            t->heap.c.free_head = obj->free_span.next;
+            ObjectHeader* head = (ObjectHeader*)((intptr_t)obj - 8);
+            head->meta = typeId;
+            head->rc = 1;
+            return (HeapObjectResult){ .obj = obj, .code = RES_SUCCESS };
+        }
+#endif
         res = zAllocPoolObject(t, typeId);
     } else {
         res = zAllocBigObject(t, typeId, size);
@@ -395,6 +415,19 @@ Inst fiber_end_code[1] = { CodeFIBER_END };
         if (UNLIKELY(*(volatile u8*)t->c.interrupt || --t->c.fuel < 0)) { \
             RETURN(RES_INTERRUPT); \
         } \
+    } while (false)
+
+// Goes on at the bytecode `callee`, whose frame is at `base` (`Thread.callPtrInst`). A function starts with `CHK_STK`.
+// Running it here saves a dispatch.
+#define CALL_FUNC(callee, base, inst_len) \
+    do { \
+        uintptr_t ret_fp = (uintptr_t)stack; \
+        stack += (base); \
+        stack[0] = VALUE_CALLINFO(false, (inst_len), 0); \
+        stack[1] = (uintptr_t)(pc + (inst_len)); \
+        stack[2] = ret_fp; \
+        pc = (Inst*)(uintptr_t)(callee); \
+        NEXT(); \
     } while (false)
 
 // The two forms of a comparison with a jump. The end of a loop runs the checkpoint in both directions: the test at the
@@ -714,6 +747,12 @@ ResultCode execBytecode(ZThread* t) {
         JENTRY(ExternFunc),
         JENTRY(CHK_ERR_SET),
         JENTRY(GLOBAL_ADDR),
+        JENTRY(LOOP_INC_LT),
+        JENTRY(ReleaseOnly),
+        JENTRY(FREE_OBJECT),
+        JENTRY(BORROW_MARK),
+        JENTRY(BORROW_MARK_DYN),
+        JENTRY(BORROW_END),
         JENTRY(NOP32),
         JENTRY(NOPS),
         JENTRY(TRAP),
@@ -1052,11 +1091,11 @@ beginSwitch:
     CASE(ReleaseOpt): {
         // The option is a pointer: on wasm32 only the lower half of the register is its value.
         if ((uintptr_t)stack[pc[1]] == 0) {
-            pc += (uintptr_t)(int16_t)pc[2];
+            pc += pc[2];
             NEXT();
         }
         if (!releaseOnly(t, (HeapObject*)stack[pc[1]])) {
-            pc += (uintptr_t)(int16_t)pc[2];
+            pc += pc[2];
             NEXT();
         }
         pc += 3;
@@ -1064,10 +1103,57 @@ beginSwitch:
     }
     CASE(Release): {
         if (!releaseOnly(t, (HeapObject*)(size_t)stack[pc[1]])) {
-            pc += (uintptr_t)(int16_t)pc[2];
+            pc += pc[2];
             NEXT();
         }
         pc += 3;
+        NEXT();
+    }
+    CASE(LOOP_INC_LT): {
+        // The checkpoint comes first: an eval that goes on after it runs the instruction again.
+        CHECKPOINT();
+        i64 next = (i64)(stack[pc[1]] + 1);
+        stack[pc[1]] = (u64)next;
+        if (LIKELY(next < (i64)stack[pc[2]])) {
+            pc -= pc[3];
+            NEXT();
+        }
+        pc += 4;
+        NEXT();
+    }
+    CASE(ReleaseOnly): {
+        stack[pc[1]] = releaseOnly(t, (HeapObject*)(size_t)stack[pc[2]]);
+        pc += 3;
+        NEXT();
+    }
+    CASE(FREE_OBJECT): {
+        freeObject(t, (HeapObject*)(size_t)stack[pc[1]], (size_t)stack[pc[2]]);
+        pc += 3;
+        NEXT();
+    }
+    CASE(BORROW_MARK): {
+        u64 what = READ_U64(5);
+        i64 id = zBorrowMark(t, stack[pc[2]], stack[pc[3]], pc[4], (u8*)(size_t)(what & 0xffffffffffff), what >> 48);
+        if (UNLIKELY(id == 0)) {
+            RETURN(RES_PANIC);
+        }
+        stack[pc[1]] = BITCAST(u64, id);
+        pc += 9;
+        NEXT();
+    }
+    CASE(BORROW_MARK_DYN): {
+        u64 what = READ_U64(3);
+        i64 id = zBorrowMarkDyn(t, (HeapObject*)(size_t)stack[pc[2]], (u8*)(size_t)(what & 0xffffffffffff), what >> 48);
+        if (UNLIKELY(id == 0)) {
+            RETURN(RES_PANIC);
+        }
+        stack[pc[1]] = BITCAST(u64, id);
+        pc += 7;
+        NEXT();
+    }
+    CASE(BORROW_END): {
+        zBorrowEnd(t, VALUE_AS_INTEGER(stack[pc[1]]));
+        pc += 2;
         NEXT();
     }
     CASE(DTOR_STR): {
@@ -1203,6 +1289,10 @@ beginSwitch:
         CHECKPOINT();
         u16 base = pc[1];
         u16 vtable_idx = pc[2];
+        u64 callee = t->c.vm->c.vtables[stack[base + 3]].ptr[vtable_idx];
+        if (LIKELY((callee >> 63) == 0)) {
+            CALL_FUNC(callee, base, CALL_TRAIT_INST_LEN);
+        }
         PcFpResult res = zCallTrait(t, pc, stack, vtable_idx, base);
         if (res.code != RES_SUCCESS) {
             RETURN(res.code);
@@ -1234,6 +1324,10 @@ beginSwitch:
         DUMP_OP()
         CHECKPOINT();
         u16 base = pc[1];
+        u64 callee = stack[base + 3];
+        if (LIKELY((callee >> 63) == 0)) {
+            CALL_FUNC(callee, base, CALL_PTR_INST_LEN);
+        }
 
         PcFpResult res = zCallPtr(t, pc, stack, base);
         if (LIKELY(res.code == RES_SUCCESS)) {
@@ -1247,6 +1341,11 @@ beginSwitch:
         DUMP_OP()
         CHECKPOINT();
         u16 base = pc[1];
+        FuncUnion* func = (FuncUnion*)(size_t)stack[base + 3];
+        // The address of the bytecode is at the same place for a function and a closure.
+        if (LIKELY(func->kind != FUNC_UNION_HOST)) {
+            CALL_FUNC(func->data.bc.pc, base, CALL_UNION_INST_LEN);
+        }
 
         PcFpResult res = zCallUnion(t, pc, stack, base);
         if (LIKELY(res.code == RES_SUCCESS)) {

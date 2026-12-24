@@ -88,6 +88,7 @@
 - [compile_error_report](project_compile_error_report.md) — 컴파일 오류 요약의 ANSI 색 · 구조화된 위치 · eval 결과 주석
 - [compile_alloc_failure](project_compile_alloc_failure.md) — 컴파일 단계의 할당 실패 처리
 - [mid_ir](project_mid_ir.md) [진행] — 중간 IR(MIR) 한 층: MLIR이 아니라 소유권을 아는 CFG IR. 계획 `docs/specs/2026-12-14-mid-ir-plan.md`. 2026-12-18 기본 경로, 2026-12-20 트리 경로 삭제(M5)
+- [mir_opt](project_mir_opt.md) — MIR 최적화 패스: 집합체 나누기 · 복사와 상수 전달 · 경계 검사 제거 · 분기 잇기, 지켜야 할 것(fuel · panic 순서 · `undef`), 하지 않는 일
 
 ## 런타임 · 동시성
 

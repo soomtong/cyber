@@ -383,7 +383,7 @@ fn copyOf(op: mir.Operand) ?LocalId {
     };
 }
 
-fn hasDeref(p: mir.Place) bool {
+pub fn hasDeref(p: mir.Place) bool {
     for (p.proj) |proj| {
         if (proj == .deref) return true;
     }
@@ -460,7 +460,7 @@ pub fn termPlaces(t: *mir.Terminator, v: anytype) !void {
     }
 }
 
-fn opPlace(o: *const mir.Operand, v: anytype) !void {
+pub fn opPlace(o: *const mir.Operand, v: anytype) !void {
     switch (o.*) {
         .copy, .move => |*p| try v.use(@constCast(p), .read),
         .constant => {},

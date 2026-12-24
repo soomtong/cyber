@@ -12,4 +12,6 @@ fn g(x %T) -> int:
     var a5 [8191]int = undef
     var a6 [8191]int = undef
     var a7 [8191]int = undef
-    return ret()[0] + ret()[1]
+    n := ret()[0] + ret()[1]
+    -- Locals that nothing reads take no registers.
+    return n + a1[0] + a2[0] + a3[0] + a4[0] + a5[0] + a6[0] + a7[0]

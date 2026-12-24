@@ -111,6 +111,31 @@ const PeakAlloc = struct {
     }
 };
 
+test "The memory of a compile grows with the length of a chain of comparisons, not with its square." {
+    // Each `if x >= k: return` tells the code after it something more (`mir_prop.Less`).
+    var peaks: [2]usize = undefined;
+    for ([_]usize{ 500, 2000 }, &peaks) |n, *peak| {
+        var src = std.Io.Writer.Allocating.init(zt.alloc);
+        defer src.deinit();
+        try src.writer.writeAll("fn f(x int) -> int:\n");
+        for (0..n) |i| try src.writer.print("    if x >= {}: return {}\n", .{ i, i });
+        try src.writer.writeAll("    return -1\n_ = f(-3)\n");
+
+        var host = PeakAlloc{ .child = zt.alloc };
+        const vm = C.vm_initx(host.allocator());
+        defer C.vm_deinit(vm);
+        // Without the core module, which both have.
+        var res: C.EvalResult = undefined;
+        try zt.eq(C.Success, C.vm_eval(vm, "_ = 1", &res));
+        const before = host.held.load(.monotonic);
+        host.peak.store(before, .monotonic);
+        try zt.eq(C.Success, C.vm_compile(vm, "main", src.written(), C.defaultCompileConfig()));
+        peak.* = host.peak.load(.monotonic) - before;
+    }
+    if (peaks[1] >= peaks[0] * 8) std.debug.print("peaks {any}\n", .{peaks});
+    try zt.expect(peaks[1] < peaks[0] * 8);
+}
+
 test "cl_vm_set_memory_limit turns runaway allocation into a panic." {
     // F-41. Leak-checking allocator below the VM: the panic frees what the script allocated.
     var host = PeakAlloc{ .child = zt.alloc };

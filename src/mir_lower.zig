@@ -498,6 +498,8 @@ const Lowerer = struct {
                 self.cur = next;
             },
             .nop_label => {
+                // The labels are for the dumps of a trace build.
+                if (!cy.Trace) return;
                 // The label of a pad or of an inlined body belongs to the chunk that analyzed it.
                 if (self.in_pad or self.inline_ctx != null) return;
                 const data = stmt.cast(.nop_label);
@@ -612,6 +614,7 @@ const Lowerer = struct {
 
     fn lowerLoop(self: *Lowerer, stmt: *ir.LoopBlock, node: *ast.Node) Error!void {
         const head = try self.body.addBlock();
+        self.body.blocks.items[head].loop_head = true;
         self.terminate(.{ .goto = head }, node);
         self.cur = head;
         try self.pushScope(.{ .local_start = self.ir_locals.items.len, .cont = head });
@@ -652,6 +655,7 @@ const Lowerer = struct {
 
         const counter = try self.newTemp(i64_t, node);
         const end = try self.newTemp(i64_t, node);
+        self.body.locals.items[counter].flags.counter = stmt.increment and !stmt.end_inclusive and stmt.step == null;
         try self.lowerInto(Place.of(counter), stmt.start);
         try self.lowerInto(Place.of(end), stmt.end);
         var step: LocalId = undefined;
@@ -666,6 +670,8 @@ const Lowerer = struct {
         const head = try self.body.addBlock();
         const body_b = try self.body.addBlock();
         const exit = try self.body.addBlock();
+        // With a step the loop goes back to the body, and else to the comparison.
+        self.body.blocks.items[if (stmt.step != null) body_b else head].loop_head = true;
         self.terminate(.{ .goto = head }, node);
 
         self.cur = head;

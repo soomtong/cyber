@@ -50,7 +50,9 @@ pub const LocalFlags = packed struct(u8) {
     borrow: bool = false,
     /// A `_seq` local (`ir.DeclareLocal.seq`): later code does not change it before it is read.
     seq: bool = false,
-    padding: u4 = 0,
+    /// The counter of a range `for` that goes up to an end it does not include: adding 1 to it does not wrap.
+    counter: bool = false,
+    padding: u3 = 0,
 };
 
 pub const Local = struct {
@@ -405,6 +407,10 @@ pub const Block = struct {
     /// over the statements does not step over them.
     marks: std.ArrayList(Mark) = .empty,
     term: ?Terminator = null,
+    /// The start of a loop: a jump back to this block repeats it.
+    loop_head: bool = false,
+    /// A pass has emptied the block and nothing leads to it.
+    dead: bool = false,
 };
 
 /// `storage_live` or `storage_dead` of a local: where its storage starts or ends. It comes before the statement
@@ -1324,12 +1330,12 @@ const Verifier = struct {
 
         const order = try reversePostorder(body, alloc);
         defer alloc.free(order);
-        if (order.len != nb) {
+        {
             var reached = try std.DynamicBitSetUnmanaged.initEmpty(alloc, nb);
             defer reached.deinit(alloc);
             for (order) |b| reached.set(b);
             for (0..nb) |b| {
-                if (!reached.isSet(b)) return .{ .kind = .unreachable_block, .block = @intCast(b) };
+                if (reached.isSet(b) == body.blocks.items[b].dead) return .{ .kind = .unreachable_block, .block = @intCast(b) };
             }
         }
 

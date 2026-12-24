@@ -110,6 +110,8 @@ fn test_syntax(run: *Runner) void {
     run.case("syntax/init_infer_pairs_error.cy");
     run.case("syntax/bracket_list_literal_error.cy");
     run.case("syntax/bracket_list_one_error.cy");
+    run.case("control_flow/checked_index.cy");
+    run.case("control_flow/checked_index_negative_panic.cy");
     run.case("control_flow/cmp_jump.cy");
     run.case("control_flow/for_range_no_start_error.cy");
     run.case("control_flow/for_in_error.cy");
@@ -1539,6 +1541,7 @@ fn test_concurrency(run: *Runner) void {
         run.case("concurrency/spawn_drop.cy");
         run.case("concurrency/ref_cycle_spawn_panic.cy");
         run.case("concurrency/spawn_global_read_panic.cy");
+        run.case("concurrency/spawn_global_unused_panic.cy");
         run.case("concurrency/spawn_global_write_panic.cy");
         run.case("concurrency/spawn_global_plain.cy");
         run.case("concurrency/spawn_global_deinit_panic.cy");

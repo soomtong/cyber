@@ -364,20 +364,20 @@ test "Jumps past the one-slot offset are compile errors, not panics or runtime c
         var res: C.EvalResult = undefined;
         try zt.eq(C.Success, C.vm_eval(vm, lw.written(), &res));
     }
-    // A loop whose test is not one comparison: the backward `jump` at the end of the body (i16).
+    // A loop with two tests: the second one, a forward `j_x` over the body.
     {
         const vm = C.vm_init();
         defer C.vm_deinit(vm);
         lw.clearRetainingCapacity();
-        try repeat_src(w, "s := 0\ni := 0\nwhile i < 2 and s >= 0:\n    i += 1\n", "    s += 1\n", "", 9000, "print(s)\n");
-        try expect_limit_error(vm, lw.written(), jump_msg);
+        try repeat_src(w, "s := 0\ni := 0\nwhile i < 2 and s != 7:\n    i += 1\n", "    s += 1\n", "", 14000, "print(s)\n");
+        try expect_limit_error(vm, lw.written(), cond_jump_msg);
     }
     // `if` without `else`: the forward `jump_f` over the body (u16).
     {
         const vm = C.vm_init();
         defer C.vm_deinit(vm);
         lw.clearRetainingCapacity();
-        try repeat_src(w, "s := 0\nif s == 0:\n", "    s += 1\n", "", 17000, "print(s)\n");
+        try repeat_src(w, "fn f(n int):\n    s := n\n    if s == 0:\n", "        s += 1\n", "", 17000, "    print(s)\nf(0)\n");
         try expect_limit_error(vm, lw.written(), cond_jump_msg);
     }
     // Long `else` body: the forward `jump` at the end of the `if` body (i16). This one used to compile and crash at runtime.
@@ -385,7 +385,7 @@ test "Jumps past the one-slot offset are compile errors, not panics or runtime c
         const vm = C.vm_init();
         defer C.vm_deinit(vm);
         lw.clearRetainingCapacity();
-        try repeat_src(w, "s := 1\nif s == 1:\n    s = -1\nelse:\n", "    s += 1\n", "", 9000, "print(s)\n");
+        try repeat_src(w, "fn f(n int):\n    s := n\n    if s == 1:\n        s = -1\n    else:\n", "        s += 1\n", "", 9000, "    print(s)\nf(1)\n");
         try expect_limit_error(vm, lw.written(), jump_msg);
     }
     // Inside the limits the bodies compile and run: a loop body of 12000 `add_i16_ovf` (5 slots each) and an `if` body
@@ -654,6 +654,79 @@ test "Hot callee sites." {
     try zt.eq(3, count_debug_frames(vm, "big"));
     try zt.eq(2, count_debug_frames(vm, "wrap_hot"));
     try zt.eq(2, count_debug_frames(vm, "wrap_cold"));
+}
+
+/// Counts the instructions `code` in the body of `name` in the main chunk.
+fn count_insts(vm: ?*C.VM, name: []const u8, code: cy.OpCode) !u32 {
+    const zvm: *cy.VM = @ptrCast(@alignCast(vm.?));
+    const chunk = zvm.compiler.main_chunk;
+    var start: ?u32 = null;
+    var iter = chunk.buf.markers.iterator();
+    while (iter.next()) |e| {
+        if (std.mem.eql(u8, e.value_ptr.*.name(), name)) start = e.key_ptr.*;
+    }
+    const ops = chunk.buf.ops.items;
+    var pc: usize = start orelse return error.FuncNotFound;
+    var n: u32 = 0;
+    while (pc < ops.len and ops[pc].opcode() != .nop32) {
+        if (ops[pc].opcode() == code) n += 1;
+        pc += cy.bytecode.getInstLenAt(ops.ptr + pc);
+    }
+    return n;
+}
+
+test "An index that can be negative keeps its check." {
+    if (cy.NoInline) return error.SkipZigTest;
+    const vm = C.vm_init();
+    defer C.vm_deinit(vm);
+
+    try zt.eq(C.Success, C.vm_compile(vm, "main",
+        \\type Pos:
+        \\  i int
+        \\  k int
+        \\
+        \\fn none_(xs []int) -> int:
+        \\  return xs.len()
+        \\
+        \\fn counted(xs []int) -> int:
+        \\  t := 0
+        \\  i := 0
+        \\  while i < xs.len():
+        \\    t += xs[i]
+        \\    i += 1
+        \\  return t
+        \\
+        \\fn undef_local(xs []int) -> int:
+        \\  t := 0
+        \\  var i int = undef
+        \\  while i < xs.len():
+        \\    t += xs[i]
+        \\    i += 1
+        \\  return t
+        \\
+        \\fn undef_field(xs []int, n int) -> int:
+        \\  t := 0
+        \\  var p Pos = undef
+        \\  while p.i < xs.len():
+        \\    t += xs[p.i]
+        \\    p.i += 1
+        \\  if n > 100:
+        \\    p = Pos{i=0, k=1}
+        \\    t += p.i + p.k
+        \\  return t
+        \\
+        \\_ = none_({1})
+        \\_ = counted({1})
+        \\_ = undef_local({1})
+        \\_ = undef_field({1}, 3)
+    , C.defaultCompileConfig()));
+
+    // The panic of a check ends with a `trap`. A Trace build ends each function with one more.
+    const base = try count_insts(vm, "none_", .trap);
+    try zt.eq(base, try count_insts(vm, "counted", .trap));
+    // What was in the register before can be negative.
+    try zt.eq(base + 1, try count_insts(vm, "undef_local", .trap));
+    try zt.eq(base + 1, try count_insts(vm, "undef_field", .trap));
 }
 
 /// Counts the instructions after the last `ret` of `name`'s body in the main chunk (from its `markers` entry to the

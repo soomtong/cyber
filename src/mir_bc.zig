@@ -20,6 +20,8 @@ const emit = @import("bc_emit.zig");
 const mir_lower = @import("mir_lower.zig");
 const mir_coalesce = @import("mir_coalesce.zig");
 const mir_opt = @import("mir_opt.zig");
+const mir_flow = @import("mir_flow.zig");
+const mir_prop = @import("mir_prop.zig");
 const inline_policy = @import("inline_policy.zig");
 const log = cy.log.scoped(.mir_bc);
 
@@ -34,8 +36,7 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !void {
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .func, stmt.func, stmt.base.node);
     const body = &cache.body.?;
     try mir_lower.lowerFuncBlock(c, stmt, body, &cache.lower);
-    try body.buildSuccs();
-    try mir_opt.forwardAddrs(c.alloc, body, &cache.opt);
+    try optimize(c.alloc, body, cache);
 
     if (cy.Trace) {
         try verifyBody(c, body, stmt.func.name());
@@ -61,6 +62,20 @@ pub fn genFuncBlock(c: *Chunk, stmt: *ir.FuncBlock, node: *ast.Node) !void {
         return;
     }
     return reportFrameTooLarge(c, node, too_large);
+}
+
+/// Runs the passes on a lowered body. The successors of the blocks are set after it.
+fn optimize(alloc: std.mem.Allocator, body: *mir.Body, cache: *Cache) !void {
+    try body.buildSuccs();
+    try mir_opt.forwardAddrs(alloc, body, &cache.opt);
+    try mir_prop.scalarize(alloc, body, &cache.prop);
+    if (try mir_flow.simplify(alloc, body, cache.prop.addressed.items, &cache.flow)) try body.buildSuccs();
+    if (try mir_prop.propagate(alloc, body, &cache.prop)) {
+        // A test that the facts decide.
+        if (try mir_flow.simplify(alloc, body, cache.prop.addressed.items, &cache.flow)) try body.buildSuccs();
+    }
+    try mir_prop.removeDead(alloc, body, &cache.prop);
+    try mir_flow.exitsLast(alloc, body, &cache.flow);
 }
 
 /// Reports that no policy fits the function's frame in `emit.max_frame_regs` registers. The error is at the local or
@@ -98,8 +113,7 @@ pub fn genMainBlock(c: *Chunk, stmt: *ir.MainBlock, node: *ast.Node) !void {
     if (cache.body == null) cache.body = mir.Body.init(c.alloc, .main, null, stmt.base.node);
     const body = &cache.body.?;
     try mir_lower.lowerMainBlock(c, stmt, body, &cache.lower);
-    try body.buildSuccs();
-    try mir_opt.forwardAddrs(c.alloc, body, &cache.opt);
+    try optimize(c.alloc, body, cache);
     if (cy.Trace) {
         try verifyBody(c, body, "main");
         dumpBody(c, body, "main");
@@ -228,6 +242,7 @@ pub const Cache = struct {
     ins: std.ArrayList(std.DynamicBitSetUnmanaged) = .empty,
     ranges: std.ArrayList(LiveRange) = .empty,
     by_start: std.ArrayList(LocalId) = .empty,
+    start_at: std.ArrayList(u32) = .empty,
     order_at: std.ArrayList(u32) = .empty,
     active: std.ArrayList(LiveRange) = .empty,
     fixups: std.ArrayList(Fixup) = .empty,
@@ -236,6 +251,8 @@ pub const Cache = struct {
     order_scratch: mir.OrderScratch = .{},
     coalesce: mir_coalesce.Lists = .{},
     opt: mir_opt.Lists = .{},
+    flow: mir_flow.Lists = .{},
+    prop: mir_prop.Lists = .{},
     eligible: std.ArrayList(bool) = .empty,
     group: std.ArrayList(LocalId) = .empty,
     lead: std.ArrayList(LocalId) = .empty,
@@ -256,6 +273,8 @@ pub const Cache = struct {
     pub fn deinit(self: *Cache, alloc: std.mem.Allocator) void {
         self.coalesce.deinit(alloc);
         self.opt.deinit(alloc);
+        self.flow.deinit(alloc);
+        self.prop.deinit(alloc);
         self.eligible.deinit(alloc);
         self.group.deinit(alloc);
         self.lead.deinit(alloc);
@@ -284,6 +303,7 @@ pub const Cache = struct {
         self.ins.deinit(alloc);
         self.ranges.deinit(alloc);
         self.by_start.deinit(alloc);
+        self.start_at.deinit(alloc);
         self.order_at.deinit(alloc);
         self.active.deinit(alloc);
         self.fixups.deinit(alloc);
@@ -1404,6 +1424,10 @@ const Gen = struct {
         // Only the leads that start before that other lead give up their slots. The frame of the call is then placed
         // when the first lead left starts, above the other lead. A lead that gives up the slot of a later call goes
         // back to the return slot of its own call (`Want.dest`), which is checked again.
+        // The other leads are the ones after it in `by_start`, up to the point of the call.
+        const by_start = self.cache.by_start.items;
+        const start_at = try take(u32, alloc, &self.cache.start_at, nl);
+        for (by_start, 0..) |x, i| start_at[x] = @intCast(i);
         var again = true;
         while (again) {
             again = false;
@@ -1411,11 +1435,11 @@ const Gen = struct {
                 if (w.call == none_block or lead[x] != x or ranges[x].start == std.math.maxInt(u32)) continue;
                 const pos = term_pos[w.call];
                 const call = body.blocks.items[w.call].term.?.kind.call;
-                for (lead[first..], first..) |ly, y| {
-                    if (ly != y or y == x or want[y].call == w.call) continue;
+                for (by_start[start_at[x] + 1 ..]) |y| {
                     const r = ranges[y];
-                    if (r.start == std.math.maxInt(u32) or !LiveRange.lessThan({}, ranges[x], r) or r.start > pos or r.end < pos) continue;
-                    if (!self.needsAtCall(@intCast(y), next, w.call, call.callee, call.args)) continue;
+                    if (r.start > pos) break;
+                    if (r.end < pos or y < first or lead[y] != y or want[y].call == w.call) continue;
+                    if (!self.needsAtCall(y, next, w.call, call.callee, call.args)) continue;
                     for (want, 0..) |*o, z| {
                         if (o.call != w.call or !LiveRange.lessThan({}, ranges[z], r)) continue;
                         if (o.dest != none_block and o.dest != w.call) {
@@ -1844,7 +1868,21 @@ const Gen = struct {
                 // `p.* = v`: the value is made in scratch registers and stored. A local's
                 // value is stored from its registers.
                 const src = switch (rv) {
-                    .use => |op| try self.operandReg(op, node),
+                    .use => |op| b: {
+                        const size = t.size();
+                        if (op == .constant and (size == 8 or size == 1)) {
+                            // The constant is loaded after the address is taken back, and not over what it is made of.
+                            if (self.takeAddr(.add_mul_i16, m.ptr)) |a| {
+                                var reg = try self.takeScratch(1);
+                                while (reg == a[2] or reg == a[3]) reg = try self.takeScratch(1);
+                                try self.loadConst(reg, op.constant, node);
+                                const code: cy.OpCode = if (size == 8) .store_64x else .store_8x;
+                                try self.c.pushCode(code, &.{ a[2], a[3], a[4], m.off, reg }, node);
+                                return;
+                            }
+                        }
+                        break :b try self.operandReg(op, node);
+                    },
                     else => b: {
                         const reg = try self.takeScratch(emit.type_reg_size(t));
                         try self.genAssign(t, reg, rv, node);
@@ -2487,7 +2525,13 @@ const Gen = struct {
                 if (call.cancel != .none) {
                     try self.cancel_sites.append(c.alloc, .{ .pc = pc, .cancel = call.cancel });
                 }
-                try self.jumpTo(call.next, next, node);
+                // A call that does not return needs no way on.
+                if (!mir_flow.neverReturns(call.callee)) {
+                    try self.jumpTo(call.next, next, node);
+                } else if (next != call.next) {
+                    // A host function can return by mistake. The code of another block follows.
+                    try c.pushFCode(.trap, &.{}, node);
+                }
             },
             .drop => |d| {
                 const pc = try self.genDrop(d.place, d.optional, d.deinit, node);
@@ -2716,7 +2760,11 @@ const Gen = struct {
         var reg = args_reg;
         for (args) |arg| {
             const t = self.body.operandType(arg).?;
-            n += emit.mark_stack_ptr_regs(c, t, reg, .{});
+            const may_hold = switch (arg) {
+                .copy, .move => |p| p.proj.len != 0 or self.stack_ptrs[p.local],
+                .constant => true,
+            };
+            if (may_hold) n += emit.mark_stack_ptr_regs(c, t, reg, .{});
             reg += emit.type_reg_size(t);
         }
         c.cur_proc.num_ptr_locals = n;
@@ -2794,7 +2842,14 @@ const Gen = struct {
             .switch_ => |s| s,
             else => return false,
         };
-        if (s.cases.len != 1 or block.stmts.items.len > max_head_stmts) return false;
+        if (s.cases.len != 1) return false;
+        var n: usize = 0;
+        for (block.stmts.items) |stmt| {
+            // These make no code.
+            if (stmt.kind == .nop or (stmt.kind == .assign and stmt.kind.assign.rvalue == .undef)) continue;
+            n += 1;
+        }
+        if (n > max_head_stmts) return false;
         const then = s.cases[0].target;
         if (self.isPlaced(then) == self.isPlaced(s.otherwise)) return false;
         const inner = if (self.isPlaced(then)) then else s.otherwise;

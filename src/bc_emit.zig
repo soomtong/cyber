@@ -423,6 +423,12 @@ pub fn pushNopLabel(c: *Chunk, label: []const u8, node: *ast.Node) !void {
     c.buf.setOpArgU64(pc + 1, ptr_len);
 }
 
+/// Whether a global holds heap values. It belongs to the main thread then, and `global_addr` panics in a spawned thread
+/// (`docs/decisions/project_spawn_globals.md`).
+pub fn isMainGlobal(global: *cy.Sym) bool {
+    return global.type != .extern_var and global.getValueType().?.isManaged();
+}
+
 /// Loads the address of a global into `dst`, through a relocation.
 pub fn pushGlobalAddr(c: *Chunk, dst: Reg, global: *cy.Sym, node: *ast.Node) !void {
     const global_id = c.compiler.genSymMap.get(global).?.varSym.id;
@@ -432,9 +438,7 @@ pub fn pushGlobalAddr(c: *Chunk, dst: Reg, global: *cy.Sym, node: *ast.Node) !vo
         try pushNopLabel(c, label, node);
     }
     const pc = c.buf.len();
-    if (global.type != .extern_var and global.getValueType().?.isManaged()) {
-        // A global that holds heap values belongs to the main thread: `global_addr` panics in a spawned thread.
-        // See `docs/decisions/project_spawn_globals.md`.
+    if (isMainGlobal(global)) {
         try c.pushFCode(.global_addr, &.{dst, 0, 0, 0, 0, 0, 0, 0}, node);
         c.buf.setOpArgU48(pc + 6, @intCast(@intFromPtr(global)));
     } else {

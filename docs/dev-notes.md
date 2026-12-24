@@ -107,6 +107,9 @@
     이름을 쓰면 prelude에 더한다.
   - `` `A` is `B` ``처럼 ` is ` · ` are ` 앞에 있는 span은 쓰지 말라는 코드로 보고 건너뛴다.
   - `` `code` is a compile error ``라고 쓴 span은 컴파일이 실패해야 한다.
+- behavior 하네스는 첫 실패에서 그 shard를 멈춘다(`failFast`). 환경 탓에 늘 실패하는 케이스(IPv6가 없는 컨테이너의
+  `modules/net_unix_udp.cy` 등)가 있으면 뒤의 케이스 수백 개가 돌지 않는다. 그때는 `CYBER_TEST_FILTER=core/`처럼
+  디렉터리마다 다시 돌리고, 로그의 `test:` 줄을 등록된 목록과 견준다.
 - `src/lsp/rank_uses.zig`(완성 순서의 사용 횟수 표)는 `src/tools/lsp_rank.py gen`이 예제에서 만든다. 낡아도 순서만 조금
   나빠지므로 검사하는 시험은 없다. 자주 쓰일 이름을 core나 std에 더하고 예제에 썼으면 다시 만든다. 순서를 정하는 코드를
   바꾸면 `lsp_rank.py measure`로 앞뒤를 잰다(ReleaseSafe 서버로 약 10초).

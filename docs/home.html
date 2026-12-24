@@ -53,12 +53,12 @@
     }
     .topbar .brand { color: var(--accent); font-weight: 700; font-size: 1.1rem; }
     .topbar nav { display: flex; gap: 0.25rem; margin-left: 0.5rem; overflow-x: auto; }
-    .topbar nav a { color: var(--text); font-size: 0.93rem; padding: 0.3rem 0.65rem; border-radius: 6px; white-space: nowrap; }
+    .topbar nav a { color: var(--text); font-size: 0.93rem; padding: 0.3rem 0.65rem; border-radius: 3px; white-space: nowrap; }
     .topbar nav a:hover { background-color: var(--bg-hover); text-decoration: none; }
     .spacer { flex: 1; }
     .icon-button {
         width: 2.1rem; height: 2.1rem; padding: 0;
-        border: 1px solid var(--border); border-radius: 6px;
+        border: 1px solid var(--border); border-radius: 3px;
         background: transparent; color: var(--text-muted); font-size: 1rem; cursor: pointer;
     }
     .icon-button:hover { color: var(--accent); border-color: var(--accent); }
@@ -77,7 +77,7 @@
     .actions { display: flex; flex-wrap: wrap; gap: 0.7rem; }
     .action {
         display: inline-block; padding: 0.6rem 1.15rem;
-        border: 1px solid var(--border); border-radius: 8px;
+        border: 1px solid var(--border); border-radius: 3px;
         color: var(--text); font-weight: 600; font-size: 0.97rem;
     }
     .action:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
@@ -86,7 +86,7 @@
 
     pre {
         margin: 0; padding: 1.1rem 1.25rem;
-        border: 1px solid var(--border); border-radius: 10px;
+        border: 1px solid var(--border); border-radius: 3px;
         background-color: var(--bg-code);
         font-family: var(--mono); font-size: 0.86rem; line-height: 1.6;
         overflow-x: auto;
@@ -105,7 +105,7 @@
     .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
     .card {
         display: block; padding: 1.1rem 1.2rem;
-        border: 1px solid var(--border); border-radius: 10px;
+        border: 1px solid var(--border); border-radius: 3px;
         background-color: var(--bg-raised); color: var(--text);
     }
     a.card:hover { border-color: var(--accent); text-decoration: none; }

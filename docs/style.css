@@ -135,7 +135,7 @@ a:hover {
     color: var(--text);
     font-size: 0.93rem;
     padding: 0.3rem 0.65rem;
-    border-radius: 6px;
+    border-radius: 3px;
     white-space: nowrap;
 }
 .topbar nav a:hover {
@@ -159,7 +159,7 @@ a:hover {
     height: 2.1rem;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     background-color: transparent;
     color: var(--text-muted);
     font-size: 1rem;
@@ -200,7 +200,7 @@ a:hover {
     width: 100%;
     padding: 0.45rem 2rem 0.45rem 0.7rem;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 3px;
     background-color: var(--bg-raised);
     color: var(--text);
     font: inherit;
@@ -215,7 +215,7 @@ a:hover {
     transform: translateY(-50%);
     padding: 0 0.35rem;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: 3px;
     color: var(--text-muted);
     font-family: var(--mono);
     font-size: 0.72rem;
@@ -230,7 +230,7 @@ a:hover {
 .sidebar a {
     display: block;
     padding: 0.22rem 0.5rem;
-    border-radius: 5px;
+    border-radius: 3px;
     color: var(--text-muted);
     overflow-wrap: anywhere;
 }
@@ -411,7 +411,7 @@ code {
     font-size: 0.88em;
     padding: 0.1em 0.35em;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: 3px;
     background-color: var(--bg-raised);
     color: var(--accent-soft);
     overflow-wrap: anywhere;
@@ -423,7 +423,7 @@ pre {
     margin: 1.1rem 0;
     padding: 0.9rem 1.1rem;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 3px;
     background-color: var(--bg-code);
     overflow-x: auto;
     line-height: 1.55;
@@ -455,7 +455,7 @@ pre:hover .code-tools, .code-tools:focus-within {
 .code-tools button, .code-tools a {
     padding: 0.15rem 0.55rem;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: 3px;
     background-color: var(--bg);
     color: var(--text-muted);
     font-family: var(--sans);
@@ -484,7 +484,7 @@ blockquote {
     margin: 1.2rem 0;
     padding: 0.6rem 1rem;
     border-left: 3px solid var(--border);
-    border-radius: 0 6px 6px 0;
+    border-radius: 0 3px 3px 0;
     background-color: var(--bg-raised);
     color: var(--text);
 }
@@ -500,7 +500,7 @@ blockquote.note-planned {
     margin-bottom: 0;
     padding: 0.1rem 0.7rem;
     border: 1px solid var(--planned);
-    border-radius: 999px;
+    border-radius: 3px;
     background: none;
     color: var(--planned);
     font-size: 0.8rem;

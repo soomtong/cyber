@@ -27,8 +27,8 @@
 3. 배경 설명은 인용문으로 쓴다: `> _Background._ ...`. 이미 쓰던 `> _Planned Feature_`와 같은 꼴이라 GitHub와
    `cyber doc`에서도 읽히고, 사이트는 첫 강조 글자를 보고 모양을 입힌다. 내용은 결정 문서와 `docs/history`에 근거가
    있는 것만 쓴다. upstream의 의도처럼 근거가 해석뿐인 것은 사실만 적는다.
-4. 매뉴얼 예제는 기준선과 비교한다(`src/tools/check_doc_examples.py`, `task docs:check`). 매뉴얼의 `cy` 블록 703개 중
-   283개는 조각이거나 오류를 보이는 예라서 컴파일되지 않는다. 그래서 실패 자체가 아니라 `docs/examples-baseline.tsv`와
+4. 매뉴얼 예제는 기준선과 비교한다(`src/tools/check_doc_examples.py`, `task docs:check`). 매뉴얼의 `cy` 블록 705개 중
+   285개는 조각이거나 오류를 보이는 예라서 컴파일되지 않는다. 그래서 실패 자체가 아니라 `docs/examples-baseline.tsv`와
    달라진 것을 본다. 표준 모듈의 `use`만 빠진 블록은 붙여서 다시 검사한다. URL import가 있는 블록은 건너뛴다.
 5. tour의 원본은 Markdown 한 파일이다(`tour.md`). 페이지와 검사기가 같은 파서(`tour-parse.js`)를 쓴다. 검사기
    (`check-tour.mjs`, `task tour:check`)는 수업마다 시작 코드와 풀이를 wasm 빌드로 돌려 기대 출력과 비교하고, 배포

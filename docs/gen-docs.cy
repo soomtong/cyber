@@ -498,7 +498,8 @@ fn gen_func_decl(parse_res &cy.ParseResult, id str, decl cy.FuncDecl, tparams_s 
         self := decl.params[0].!func_param
         self_scope_s := if (self.scope_param) '<span class="keyword">scope</span> ' else ''
         self_t := '%{self_scope_s}%{parse_res.node_text(self.type.?)}'
-        return '<blockquote><code><span class="keyword">fn</span> (<span class="type">%{self_t}</span>) <span class="decl">%{name}</span>%{tparams_s}(%{params_s}) %{ret_s}</code><br />%{docs}</blockquote>'
+        id_s := if (id.len() > 0) ' id="%{id}"' else ''
+        return '<blockquote%{id_s}><code><span class="keyword">fn</span> (<span class="type">%{self_t}</span>) <span class="decl">%{name}</span>%{tparams_s}(%{params_s}) %{ret_s}</code><br />%{docs}</blockquote>'
     else:
         parent_s := ''
         if decl.parent |parent|:

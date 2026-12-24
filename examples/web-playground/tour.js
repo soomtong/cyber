@@ -232,6 +232,8 @@
     }
 
     function open(lesson) {
+        // A program of the lesson that is left would print into this one.
+        if (running) stop();
         current = lesson;
         const n = lessons.indexOf(lesson);
         document.title = lesson.title + ' - A Tour of Cyber';
@@ -247,13 +249,18 @@
         editor.clearHistory();
         loading = false;
 
-        output.textContent = '';
+        clearOutput();
         setResult(store.done[lesson.id] ? 'Solved' : '', 'ok');
         if (ready) setStatus('Ready. Ctrl+Enter runs the program.');
     }
 
     function route() {
-        const id = decodeURIComponent(location.hash.slice(1));
+        let id = '';
+        try {
+            id = decodeURIComponent(location.hash.slice(1));
+        } catch (err) {
+            // A malformed fragment opens the first lesson.
+        }
         const lesson = lessons.find(l => l.id === id) || lessons[0];
         if (lesson !== current) open(lesson);
     }
@@ -269,7 +276,7 @@
     resetButton.onclick = () => {
         if (!current) return;
         editor.setValue(current.starter);
-        output.textContent = '';
+        clearOutput();
         setResult('', '');
         editor.focus();
     };
@@ -294,18 +301,51 @@
         status.className = 'status ' + (className || 'muted');
     }
 
-    function appendOutput(text, className) {
-        // Program output is always inserted as text, never as HTML.
-        const last = output.lastChild;
-        if (last && last.className === className) {
-            last.textContent += text;
-        } else {
-            const span = document.createElement('span');
-            span.className = className;
-            span.textContent = text;
-            output.appendChild(span);
+    // A program in a loop can print faster than the page can draw. The output is collected and drawn once per
+    // frame, and a run that prints more than the limit is stopped, so that the page stays usable.
+    const OUTPUT_LIMIT = 200000;
+    let queued = [];
+    let printed = 0;
+    let drawing = false;
+
+    function draw() {
+        drawing = false;
+        for (const piece of queued) {
+            // Program output is always inserted as text, never as HTML.
+            const last = output.lastChild;
+            if (last && last.className === piece.className) {
+                last.appendChild(document.createTextNode(piece.text));
+            } else {
+                const span = document.createElement('span');
+                span.className = piece.className;
+                span.textContent = piece.text;
+                output.appendChild(span);
+            }
         }
+        queued = [];
         output.scrollTop = output.scrollHeight;
+    }
+
+    function appendOutput(text, className) {
+        if (printed > OUTPUT_LIMIT) return;
+        printed += text.length;
+        const last = queued[queued.length - 1];
+        if (last && last.className === className) last.text += text;
+        else queued.push({ text, className });
+        if (printed > OUTPUT_LIMIT) {
+            queued.push({ text: '\nStopped: the program printed more than ' + OUTPUT_LIMIT + ' characters.\n', className: 'error' });
+            stop();
+        }
+        if (!drawing) {
+            drawing = true;
+            requestAnimationFrame(draw);
+        }
+    }
+
+    function clearOutput() {
+        queued = [];
+        printed = 0;
+        output.textContent = '';
     }
 
     function updateButtons() {
@@ -383,7 +423,7 @@
         running = true;
         stdout = '';
         runLesson = current;
-        output.textContent = '';
+        clearOutput();
         setResult('', '');
         setStatus('Running...');
         updateButtons();

@@ -63,8 +63,8 @@
             link.rel = 'noopener';
             // The link is made on demand: encoding 700 blocks at load time is wasted work.
             link.href = hasPlayground;
-            link.addEventListener('mouseenter', () => { link.href = hasPlayground + '#code=' + encodeSource(code.textContent); });
-            link.addEventListener('focus', () => { link.href = hasPlayground + '#code=' + encodeSource(code.textContent); });
+            const fill = () => { link.href = hasPlayground + '#code=' + encodeSource(code.textContent); };
+            for (const name of ['pointerdown', 'mouseenter', 'focus', 'click']) link.addEventListener(name, fill);
             tools.appendChild(link);
         }
 
@@ -142,6 +142,14 @@
     if (input && results) {
         let index = null;
 
+        // The text of a node without the buttons of its code blocks.
+        function textOf(node) {
+            if (!node.querySelector('.code-tools')) return node.textContent;
+            const copy = node.cloneNode(true);
+            for (const tools of copy.querySelectorAll('.code-tools')) tools.remove();
+            return copy.textContent;
+        }
+
         function buildIndex() {
             index = [];
             let chapter = '';
@@ -155,10 +163,11 @@
                 } else if (node.tagName === 'BLOCKQUOTE' && node.id) {
                     // An API declaration.
                     const text = node.textContent.trim();
-                    const title = text.split('\n')[0].slice(0, 120);
+                    const code = node.querySelector('code');
+                    const title = (code ? code.textContent : text).trim().slice(0, 120);
                     index.push({ id: node.id, title, lower: title.toLowerCase(), chapter, body: text.toLowerCase(), raw: text });
                 } else if (entry) {
-                    entry.raw = (entry.raw || '') + ' ' + node.textContent;
+                    entry.raw = (entry.raw || '') + ' ' + textOf(node);
                 }
             }
             for (const e of index) {
@@ -171,13 +180,24 @@
             return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         }
 
+        // Marks the words in the text. The words are found in the text itself, in one pass, and each piece is
+        // escaped by itself, so that a word never matches inside a tag or an entity.
         function highlight(text, words) {
-            let html = escapeHtml(text);
-            for (const w of words) {
-                const re = new RegExp(escapeHtml(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig');
-                html = html.replace(re, m => '<mark>' + m + '</mark>');
+            const pattern = words.filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+            if (!pattern) return escapeHtml(text);
+            const re = new RegExp(pattern, 'ig');
+            let html = '';
+            let last = 0;
+            let m;
+            while ((m = re.exec(text)) !== null) {
+                if (m[0] === '') {
+                    re.lastIndex++;
+                    continue;
+                }
+                html += escapeHtml(text.slice(last, m.index)) + '<mark>' + escapeHtml(m[0]) + '</mark>';
+                last = m.index + m[0].length;
             }
-            return html;
+            return html + escapeHtml(text.slice(last));
         }
 
         function search() {

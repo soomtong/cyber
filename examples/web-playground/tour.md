@@ -87,7 +87,7 @@ The shop of this tour keeps money as a whole number of cents. A float cannot hol
 
 > _Try it._ Three items at 19.99 cost 59.97. The program prints `59`, because both sides of the division are integers. Make it print `59.97`.
 
-> _Background._ An `int` that overflows does not wrap around silently. The program stops with the panic 'Integer overflow.', in every build mode, the same side that Zig and Swift take. A wrong number that travels on is harder to find than a stop at the place where it happened. Where you want wrapping, for a hash for example, ask for it by name: `a.wrapping_add(b)`. `a.checked_add(b)` gives `none` instead of a panic.
+> _Background._ An `int` that overflows does not wrap around silently. The program stops with the panic 'Integer overflow.', in every build mode. Zig in its safe modes and Swift make the same choice. A wrong number that travels on is harder to find than a stop at the place where it happened. Where you want wrapping, for a hash for example, ask for it by name: `a.wrapping_add(b)`. `a.checked_add(b)` gives `none` instead of a panic.
 
 ```cy editor
 unit_cents := 1999
@@ -477,7 +477,7 @@ names := {'bob', 'Ann', 'cy'}
 names.sort(|a, b| a.lower() < b.lower())
 ```
 
-A lambda that uses a local variable of the code around it is a closure. It copies the variable when it is created and does not see a later change.
+A lambda that uses a local variable of the code around it is a closure. It copies the variable when it is created and does not see a later change. A closure carries those copies with it, so its type is `Func[fn(int) -> int]`. A plain `fn(int) -> int`, such as `Rule`, holds only a function that captures nothing.
 
 There is no `map`, `filter` or `reduce` method on a list. A loop that feeds each result into the next step does the work of a fold.
 
@@ -538,7 +538,7 @@ type Line:
 
 A struct is a value, not an object with an identity. Assigning it copies it: `b := a` gives `b` its own fields. So a function that "changes" a line takes the line and returns a new one, and the caller's value stays as it was.
 
-A method names its receiver in parentheses before the method name and uses `self` inside: `fn (&Line) total() -> int`. `&Line` reads the value. `&&Line` is for a method that changes it in place.
+A method names its receiver in parentheses before the method name and uses `self` inside: `fn (&Line) total() -> int`. `&Line` reads the value and can change a plain field such as a number. `&&Line` is for a method that replaces a string or grows a list.
 
 > _Try it._ `with_qty` should return a copy of the line with another quantity. The program then prints `1 5` and `1250`: the line `a` still has the quantity 1.
 
@@ -606,7 +606,7 @@ A `switch` on a choice captures the payload between bars. It must cover every ca
 
 > _Try it._ The shop now takes bank transfers. Add a case `transfer` with the name of the bank as a `str`, and handle it in `describe`. The last line then prints `transfer from Acme Bank`.
 
-> _Background._ A choice is a tagged union, the sum type of ML and F#. It replaces two habits of scripts: a dictionary with a `'kind'` key, and a struct with a field for every case of which most are empty. Both let a case go unhandled until the program meets it at run time. The optional `?T` and the result `!T` of the later steps are choices too, declared in Cyber itself.
+> _Background._ A choice is a tagged union, the sum type of ML and F#. It replaces two habits of scripts: a dictionary with a `'kind'` key, and a struct with a field for every case of which most are empty. Both let a case go unhandled until the program meets it at run time. The optional `?T` and the result `!T` of the later steps work the same way: a value is one of two cases, and you must say what happens in each.
 
 ```cy editor fails
 type Payment enum:
@@ -677,7 +677,7 @@ c := CustomerId{7}
 print(c.0)          --> 7: the wrapped value
 ```
 
-A newtype has no operators unless you ask for them. `with Ops[...]` lists the ones that make sense for the value: money adds, but two amounts do not multiply into an amount, and ids do not add at all.
+A newtype compares with `==`, but it has no arithmetic and no ordering unless you ask for them. `with Ops[...]` lists the ones that make sense for the value: money adds, but two amounts do not multiply into an amount, and ids do not add at all.
 
 ```cy
 type Cents(int):
@@ -748,7 +748,7 @@ fn send_reset(to Verified):
     print('reset link sent to %{to.0}')
 ```
 
-`send_reset` takes a `Verified`. There is no way to call it with an unverified address, and it needs no check inside. The `-` makes the field private: another module can read a `Verified` but cannot make one, so the only way to get one is through `verify`.
+`send_reset` takes a `Verified`. There is no way to call it with an unverified address, and it needs no check inside. The `-` makes the field private: another module can hold a `Verified` and pass it on, but it can neither make one nor read the field. The only way to get one is through `verify`.
 
 > _Try it._ `verify` should turn an unverified address into a verified one when the code is 1234, and return the value unchanged otherwise. The program then sends one reset link and reports that the other address is still unverified.
 
@@ -1220,7 +1220,7 @@ The signature of `place` now tells three things: what it needs (`Deps`), how it 
 
 > _Try it._ `place` asks for the price but never looks at the stock. Use `deps.in_stock` and fail with `.OutOfStock` when there is not enough. With the fake stock of 5 pieces, the second order is then rejected.
 
-> _Background._ An effect system such as Effect for TypeScript or ZIO for Scala puts all three into one type, `Effect<Success, Error, Requirements>`, and the compiler checks that every requirement is provided before the program runs. Cyber has no effect system: the compiler tracks the errors in `E!T`, but it does not track what a function touches. Passing the dependencies as parameters gets the part that matters most in a script, a core that is pure and a thin shell that does the input and output. Wlaschin describes the same pattern for F# under the name dependency injection by parameters.
+> _Background._ An effect system puts all three into one type, such as `Effect<Success, Error, Requirements>` in Effect for TypeScript, and the compiler checks that every requirement is provided before the program runs. Cyber has no effect system: the compiler tracks the errors in `E!T`, but it does not track what a function touches. Passing the dependencies as parameters gets the part that matters most in a script, a core that is pure and a thin shell that does the input and output. Wlaschin describes the same approach for F#: pass the dependencies as parameters.
 
 ```cy editor
 type Cents(int)
@@ -1326,7 +1326,7 @@ print(a.n)              --> 2
 
 `a.*` is the whole value behind a reference. For a reference to a number, write `count.* += 1`.
 
-A list `[]T` behaves like a Python list here: assigning it shares the elements.
+A list `[]T` is in between. Assigning it shares the elements, so writing `b[0]` shows in `a`. But appending changes only the variable that it is done on. The next step shows how a function grows the list of its caller.
 
 > _Try it._ `visit` gets a copy of the struct, so the caller's count stays 0. Change `stats` into a reference and the parameter into `^Stats`. The program then prints `3`.
 

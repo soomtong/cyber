@@ -50,14 +50,17 @@ def blocks(text):
     i = 0
     while i < len(lines):
         line = lines[i]
-        fence = re.match(r'^(```|~~~)\s*(\w*)\s*$', line)
+        # A fence can be indented, inside a list item. Its body is then indented by as much.
+        fence = re.match(r'^(\s*)(```|~~~)\s*(\w*).*$', line)
         if fence:
+            indent = fence.group(1)
             j = i + 1
-            while j < len(lines) and not lines[j].startswith(fence.group(1)):
+            while j < len(lines) and not lines[j].strip().startswith(fence.group(2)):
                 j += 1
-            if fence.group(2) == 'cy':
+            if fence.group(3) == 'cy':
                 count[heading] = count.get(heading, 0) + 1
-                yield '%s#%d' % (heading, count[heading]), i + 2, '\n'.join(lines[i + 1:j]) + '\n'
+                body = [l[len(indent):] if l.startswith(indent) else l for l in lines[i + 1:j]]
+                yield '%s#%d' % (heading, count[heading]), i + 2, '\n'.join(body) + '\n'
             i = j + 1
             continue
         if line.startswith('#'):

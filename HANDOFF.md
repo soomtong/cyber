@@ -90,6 +90,7 @@ Cyber fork를 Python · Perl · Shell을 대신하는 스크립트 CLI로 다듬
   `gen-docs.yml`이 tour를 검사하고 배포한다. 남은 것: 사용자의 화면 확인, README의 Homepage · Playground 링크(지금은
   upstream 주소), tour 수업을 더 늘릴지(스레드 · fiber는 wasm 빌드에 없어 뺐다). `docs.md`나 `tour.md`를 고치면
   `task docs:check` · `task tour:check`를 돌린다.
+  두 검사는 아직 `task verify`와 PR CI에 들어 있지 않다(tour 검사만 배포 workflow에 있다). 넣을지 정한다.
 - [ ] 에이전트 스킬 마무리. 1~7단계는 브랜치 `worktree-agent-skills-plan`에서 끝내고 master에 병합했다. 남은 일은
   master에서 해도 된다.
   - 끝난 것: `cyber check`(`src/check_cli.zig`), 안내의 "Write this, not that"과 인용 오류 검사, 파서의 외래 키워드 ·

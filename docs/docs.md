@@ -854,7 +854,7 @@ print(i8(100) + i8(28)) --> panic: Integer overflow.
 const k = int.max + 1  -- error: Integer overflow.
 ```
 
-> _Background._ Before 0.5.0 a signed integer wrapped around silently. The rule now is the one of Zig, Nim and Swift, and of Rust in debug builds: an overflow stops the program where it happens, in every build mode. Wrapping is a method (`wrapping_add`) and not an operator such as `+%`, because it is rarely wanted.
+> _Background._ Before 0.5.0 a signed integer wrapped around silently. An overflow now stops the program where it happens, in every build mode. Swift and Nim make the same choice, as do Zig in its safe modes and Rust in debug builds. Wrapping is a method (`wrapping_add`) and not an operator such as `+%`, because it is rarely wanted.
 Converting a float to an integer with `int(x)` cuts off the fraction (`int(-2.9)` is `-2`). NaN or a float outside of the range of `int` panics with 'The float is NaN or out of the range of `int`.' instead of giving some value. In a constant it is a compile error. `float(n)` and `int(x)` also work in a constant: `const max = float(MaxYears)`.
 
 When a result may not fit, use `checked_add`, `checked_sub` and `checked_mul`, which return `none` instead of panicking. `checked_div` and `checked_rem` return `none` where `/` and `%` panic. Both do so for a zero divisor, and `checked_div` does so for `int.min / -1` too. `int.min.checked_rem(-1)` is `0`, like `%`. To tell a zero divisor from an overflow, check the divisor first:

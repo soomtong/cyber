@@ -180,6 +180,8 @@ scope-parameter#5	CompileError: `r` cannot outlive `y`.
 sink-parameter#1	CompileError: Undeclared symbol `Array`.
 deinitializers#1	CompileError: Undeclared variable `C`.
 deinitializers#2	CompileError: Cannot find the symbol `Log`.
+changing-a-borrowed-place-through-another-name#2	CompileError: Undeclared variable `h`.
+changing-a-borrowed-place-through-another-name#3	CompileError: `best` would keep a borrow of a loop capture after the loop ends, but the place behind a reference is checked only while the loop runs. Borrow the place before the loop and iterate that (`l := &p.*`, then `for l |&x|:`), or keep a copy of the value.
 error-literal#2	CompileError: Undeclared variable `err`.
 error-set-type#2	CompileError: Cannot find the symbol `FsError`.
 error-set-type#3	CompileError: Cannot find the symbol `LoadError`.

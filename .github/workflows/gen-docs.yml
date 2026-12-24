@@ -8,6 +8,8 @@ on:
     paths:
       - 'docs/**'
       - 'src/builtins/**'
+      # The standard modules: api.html, and the tour uses some of them.
+      - 'src/std/**'
       # `member_aliases` for api.json.
       - 'src/sema_hint.zig'
       - 'examples/web-playground/**'

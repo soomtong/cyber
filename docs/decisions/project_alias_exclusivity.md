@@ -849,7 +849,7 @@ trait 수신자와 결과의 원소를 막은 뒤에도, 결과에서 값을 꺼
 - 두 읽기 사이에 참조를 바꾸는 코드는 `later` 검사가 막는다. 이 검사에서 빠져 있던 것을 채웠다: 프로그램이 정의한 `@init` · `@index` · `@index_addr`
   (`definedByProgram`), `hash` · `==`를 정의한 키의 맵 조회와 타입 인자가 프로그램의 코드를 부를 수 있는 내장 `@` 함수
   (옵션 · 구조체의 `==`인 `@eq`, `Display`의 `str(x)`, `Set[K]{...}`, `noteScriptCall`), 값 옵션의 payload(`refAnchored`).
-- 내장 `@copy`는 뺀다. 대부분 참조 복사인데 넣으면 `k := d.sel(e.its())` 같은 맞는 코드가 거부된다. 이름으로 `@eq`만 보던 첫 판은
-  `str(x)`와 `p, n := &h.xs[0], Set[K]{...}`를 놓쳤다.
-- 남은 것: 암시적 복사가 부르는 프로그램의 `@copy`(`two(&h.xs.span()[0], if (W{c=c, n=5}.n > 3) 1 else 2)`)는 아직 `later`로 치지 않는다.
-  `&^N` 인자로 빌려 주는 맵 값(`one(via(&g.m[s]))`)은 키를 두 번 놓는다(`scopeReceiver`의 `target`). 둘 다 이 변경 전부터 있었다.
+- 암시적 복사(`@copy`)는 타입 인자가 아니라 복사가 닿는 값에 프로그램의 `@copy`가 있는지로 본다(`copyRunsProgram`): 필드, 옵션 ·
+  choice · result의 payload, `[N]T`의 원소. 타입 인자로 보면 참조만 복사하는 `k := d.sel(e.its())` 같은 맞는 코드가 거부된다.
+- 남은 것: `&^N` 인자로 빌려 주는 맵 값(`one(via(&g.m[s]))`)은 키를 두 번 놓는다(`scopeReceiver`의 `target`).
+  이 변경 전부터 있었다.

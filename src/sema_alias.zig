@@ -35,7 +35,7 @@ fn anchorOf(c: *cy.Chunk, place: *ir.Expr, lifetime: ?sema.Lifetime, node: *ast.
 /// (`BorrowedPlace.declared`). That initializer can not read the pointer of the last hop out of a hidden local that comes
 /// after it, so a copy of the path is anchored: the pointer is read a second time. Code of the program that could change it
 /// between the two reads, in an index or an argument after the span, is rejected (`checkUnmarkedLater`), and so is a path
-/// that runs such code itself (`readsTwice`). A `@copy` of the program that an implicit copy runs is not seen yet.
+/// that runs such code itself (`readsTwice`).
 fn anchorOf2(c: *cy.Chunk, place: *ir.Expr, declared: bool, lifetime: ?sema.Lifetime, node: *ast.Node) !?*ir.Expr {
     var cur = place;
     var anchor = place;
@@ -382,10 +382,7 @@ pub fn markCallArgs(c: *cy.Chunk, callee: ?*cy.Func, params: []const sema.FuncPa
             try noteCallOfCreated(c, callee, scope_param, args, skip, script_ or entry);
         } else if (!std.mem.eql(u8, callee.?.name(), "@destruct")) {
             try checkArgsUnmarkedLater(c, args, skip);
-            // A copy of a reference, which most are, runs none. The `@copy` of the program is not told apart here.
-            const quiet = callee.?.sig.scope_param_idx != cy.NullU8 or std.mem.eql(u8, callee.?.name(), "@copy") or
-                cy.sema_call.builtinInstanceRunsNone(c, callee.?);
-            if (entry or !quiet) try noteScriptCall(c, args, skip);
+            if (entry or builtinHookRunsScript(c, callee.?, args)) try noteScriptCall(c, args, skip);
         }
     }
     // `markTraitReceiver` holds the receiver of a trait method, not another `scope` argument (`s.sel(d)`).
@@ -1987,6 +1984,17 @@ fn noteCallOfCreated(c: *cy.Chunk, callee: ?*cy.Func, scope_param: u8, args: []c
             else => {},
         }
     }
+}
+
+/// Whether the builtin `@` function `func`, not one that finds an entry of a map, can run code of the program.
+fn builtinHookRunsScript(c: *cy.Chunk, func: *cy.Func, args: []const *ir.Expr) bool {
+    if (func.sig.scope_param_idx != cy.NullU8) return false;
+    if (std.mem.eql(u8, func.name(), "@copy") and args.len == 1 and args[0].type.kind() == .pointer) {
+        // A copy calls no other hook of the type (`sema_expr.sema_copy`).
+        var path: cy.sema_call.TypePath = .{};
+        return cy.sema_call.copyRunsProgram(args[0].type.cast(.pointer).child_t, &path);
+    }
+    return !cy.sema_call.builtinInstanceRunsNone(c, func);
 }
 
 /// Whether `func` is declared in a module of the program, not in a builtin one.

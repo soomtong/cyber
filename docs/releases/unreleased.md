@@ -31,6 +31,7 @@
   - 프로그램이 정의한 `@init` · `@index` · `@index_addr`: `two(&h.xs.span()[0], C(5).k)`
   - `==`를 정의한 타입을 담은 옵션 · choice · 구조체의 `==`: `two(&h.xs.span()[0], if (a == b) 1 else 2)`
   - `Display`를 구현한 타입의 `str(x)`, `hash`를 정의한 원소의 `Set[K]{...}`: `p, n := &h.xs[0], str(d)`
+  - `@copy`를 정의한 타입의 값이나 그런 값을 담은 값의 복사: `two(&h.xs.span()[0], if (W{c=c, n=5}.n > 3) 1 else 2)`
   - 먼저 계산할 값을 앞 문장으로 옮긴다(`n := m[K{k=1}]`).
 - 값 옵션의 payload에서 빌린 원소 뒤에 그 옵션을 바꿀 수 있는 인자가 오면 컴파일 오류다(`two(&h.o.?.xs.span()[0], change())`). 전에는
   해제된 메모리를 읽었다.

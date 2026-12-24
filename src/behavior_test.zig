@@ -820,6 +820,8 @@ fn test_memory(run: *Runner) void {
     run.case("memory/alias_span_init_later_error.cy");
     run.case("memory/alias_span_option_eq_later_error.cy");
     run.case("memory/alias_span_str_later_error.cy");
+    run.case("memory/alias_span_copy_later_error.cy");
+    run.case("memory/alias_span_copy_later.cy");
     run.case("memory/alias_kept_set_literal_later_error.cy");
     run.case("memory/alias_span_option_payload_later_error.cy");
     run.case("memory/alias_scope_call_valid.cy");

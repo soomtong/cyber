@@ -27,8 +27,8 @@ Homebrew `soomtong/tap/cyber`). 기록은
 - 에이전트 스킬(2026-12-23): 1~7단계가 끝났다. 브랜치 `worktree-agent-skills-plan`에서 작업해 master에 fast-forward로
   병합했다. 남은 일은 아래 "다음 할 일"의 첫 항목에 있다. 계획과 단계별 기록은 `docs/decisions/project_agent_skill.md`에
   있다.
-- tars-agent는 0.5.15로 올려 push했다(`90d0e5a`, 안내 · 스파이크 · 명세, s1 56개 통과). cyber.nvim은 `min_lsp_version`을
-  0.5.15로 올려 push했다(`daa1db9`, 2026-12-24). 그 뒤 `::`를 붙여 쓰는 표기에 맞춘 커밋(`1877963`)이 로컬에 있다.
+- tars-agent는 0.5.16으로 올려 push했다(`a310628`, 안내의 오류 표 · 스파이크 · 명세, s1 56개 통과). cyber.nvim은
+  `min_lsp_version`을 0.5.16으로 올려 push했다(`ac0f525`, 2026-12-24).
 - 최근 끝낸 일(상세는 보관 파일과 결정 문서):
   - URL 캐시(2026-12-24, N-201 ~ N-206): `~/.cyber/url`에 SHA-256 이름으로 두고 읽을 때 내용을 대조한다. loopback이 아닌
     `http://` import는 컴파일 오류다. 결정과 남은 단계는 `project_flix_seven_questions.md`에 있다.
